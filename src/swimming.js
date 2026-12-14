@@ -3,8 +3,6 @@ const { sin, cos, abs, hypot, exp, min, max } = Math
 const cycle = Math.PI * 2
 export function resetSwimming(p) {
   Object.assign(p, {
-    wake: [],
-    lastWake: -10,
     swimming: false,
     diving: false,
     swimBlend: 0,
@@ -118,17 +116,6 @@ export function buoyancy(p, bed, travel, forward, dt, time) {
     p.vy = max(0, p.vy)
   }
   if (below > 0 && p.y >= level) p.impact(p.x, p.z, time, 0.44)
-  if (time - p.lastWake > 0.148 && p.y > level - 0.15 && p.effort > 0.05) {
-    const back = 0.52 * p.effort
-    p.wake.push([
-      p.x + sin(p.heading) * back,
-      p.z + cos(p.heading) * back,
-      time,
-      p.effort * (0.69 + 0.27 * sin(cycle * p.stroke)),
-    ])
-    if (p.wake.length > 12) p.wake.shift()
-    p.lastWake = time
-  }
   const angle = p.diving ? -1.51 + clamp(p.vy * 0.475, -0.55, 0.54) : -0.33 - 1.01 * p.effort
   p.swimTilt += (angle - p.swimTilt) * (1 - exp(-dt * 4.9))
   p.lift = p.landing = 0

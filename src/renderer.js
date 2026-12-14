@@ -50,6 +50,7 @@ export function createView(renderer, loaded) {
   u.eyeDepth = uniform(0)
   u.poolMap = uniform(null)
   u.wavelets = uniform(null)
+  u.wakeRegion = uniform(new T.Vector4())
   u.rockWet = uniform(swash.contact.wet)
   u.waveMap = uniform(loaded.tex.swell)
   u.advancedLight = uniform(true)
