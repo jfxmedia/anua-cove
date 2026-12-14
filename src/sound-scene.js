@@ -1,0 +1,289 @@
+import { clamp, land, pigments, smooth, trail, rng } from './coast.js'
+import { entryProfile } from './stone-entry.js'
+import { clips } from './sound-clips.js'
+import { barriers, bearing, sampleBand, shoreSensors, streamPower } from './sound-field.js'
+
+const { sin, max, min, hypot } = Math
+const falloff = (d, reach) => 1 / (1 + (d / reach) ** 1.85)
+
+// The same interface drives the live context and the offline listening test.
+// Listener location follows the body through camera zoom. Immersion follows
+// the rendered eye, including the third-person boom crossing the surface.
+export function soundScene({ swash, water, colliders, camera }, p, bus, seed) {
+  const random = rng(seed),
+    last = {},
+    rocks = barriers(colliders)
+  const { bands, streams } = shoreSensors(swash)
+  const stats = { steps: 0, wet: 0, stones: 0, crests: 0, slaps: 0, drips: 0, dives: 0, scans: 0 }
+  let scan = -Infinity,
+    first = -Infinity,
+    second = -Infinity,
+    nextDrip = 0,
+    nextBubble = 0,
+    lastLanding = -Infinity,
+    immersed = false,
+    wake = 0
+
+  function pick(id, choices) {
+    const k = Math.floor(random() * choices.length)
+    const j = choices[k] === last[id] ? (k + 1) % choices.length : k
+    return (last[id] = choices[j])
+  }
+
+  function footfall(x, z, heading, side, t, force) {
+    // Both soles make marks on a jump landing. Give them one heavier attack.
+    if (force > 1.3) {
+      if (t === lastLanding) return
+      lastLanding = t
+      side = 0
+    }
+    const y = land(x, z),
+      depth = swash.level(x, z, t) - y
+    const wet = swash.sample(x, z),
+      soil = pigments(x, z, y)[0]
+    const pan = side * 0.13,
+      leg = side < 0 ? 'L' : 'R'
+    const variant = pick(leg, [1, 2, 3])
+    stats.steps++
+    if (depth < 0.14) {
+      const pitch = (0.96 + 0.115 * random()) * (1 - 0.12 * wet - 0.14 * (force - 1))
+      const level = (0.24 + 0.06 * random()) * force * (1 - 0.33 * wet) * (1 - smooth(0, 0.14, depth))
+      bus.play(
+        leg + variant,
+        level,
+        pitch,
+        pan,
+        depth > 0.009 ? 1250 : 4600 + 4750 * soil - 1350 * wet,
+        { priority: 3 },
+      )
+      if (soil > 0.35 && depth < 0.009)
+        bus.play(
+          (side < 0 ? 'R' : 'L') + pick('leaf', [1, 2, 3]),
+          soil * 0.066,
+          1.27 + random() * 0.15,
+          pan,
+          9800,
+          { delay: 0.033 },
+        )
+    }
+    if (depth <= 0.009) return
+    stats.wet++
+    const deep = smooth(0, 0.38, depth)
+    const key = 'drop' + pick('step', deep > 0.6 ? [2, 8, 10, 11, 13, 15] : [2, 3, 6, 8, 14, 15])
+    const gain = force * (0.115 + 0.107 * smooth(0, 0.105, depth))
+    bus.play(key, gain, (1.08 + random() * 0.14) * (1 - 0.32 * deep), pan, 10300 - 3400 * deep, {
+      priority: 3,
+      trim: max(0, clips[key][2] - 0.079),
+    })
+    if (deep > 0.1)
+      bus.play('drop' + pick('drain', [5, 6, 14]), gain * 0.41, 0.82 + random() * 0.18, -pan, 7450, {
+        delay: 0.12 + random() * 0.075,
+      })
+    if (deep > 0.45) bus.play((variant % 2) + 1, 0.05, 1.1 - 0.2 * deep, pan, 7100, { delay: 0.042 })
+  }
+
+  function impact(x, z, t, amp, b) {
+    // Wet steps already reached footfall. Their second callback only adds
+    // the visible wavelet. Untagged impacts include strokes and takeoff.
+    if (b?.kind === 'foot' || (!b && t === lastLanding)) return
+    const r = bearing(p, x, z, 0, rocks)
+    if (b?.kind !== 'stone') {
+      const pan = clamp(r.pan * 1.35, -0.65, 0.65)
+      bus.play(
+        'drop' + pick('stroke', [2, 8, 10, 13, 15]),
+        min(0.32, 0.4 * amp),
+        0.74 + 0.25 * random(),
+        pan,
+        7900,
+        { priority: 2 },
+      )
+      return
+    }
+    const { energy, delay } = entryProfile(b.vx, b.vy, b.vz, b.depth)
+    const level = (energy * (1 - r.block * 0.41)) / (1 + 0.079 * r.d)
+    const arrival = r.d / 343,
+      point = { x, z }
+    stats.stones++
+    bus.play('entry', 0.77 * level, 1.13 - 0.11 * energy, r.pan, 10500 - 6700 * r.block, {
+      priority: 4,
+      point,
+      delay: arrival,
+      trim: 0.027,
+    })
+    bus.play(0, 0.53 * level, 1.08 - 0.16 * energy, r.pan, 6800, {
+      priority: 3,
+      point,
+      delay: arrival + 0.012,
+    })
+    bus.play('drop11', 0.5 * level, 1.02, r.pan, 8200, {
+      priority: 3,
+      point,
+      delay: arrival + delay,
+      trim: 0.24,
+    })
+    bus.play(2, 0.35 * level, 0.82, r.pan, 8800, { point, delay: arrival + delay + 0.02 })
+    for (let j = 0; j < 5 * energy; j++) {
+      const dt = 0.16 + random() * 0.64
+      bus.play(
+        'drop' + pick('returns', [3, 5, 6, 14]),
+        level * (0.12 - 0.123 * dt),
+        0.99 + random() * 0.45,
+        r.pan + (random() - 0.5) * 0.39,
+        7800,
+        { delay: arrival + dt, length: 0.23 },
+      )
+    }
+  }
+
+  function breaker(t, x, z, slap, power) {
+    const r = bearing(p, x, z, 0.2, rocks)
+    if (t - second < 0.45 || r.d > (slap ? 8.6 : 15)) return
+    second = first
+    first = t
+    const group = slap ? 'slap' : 'crest',
+      key = group + pick(group, [1, 2, 3, 4])
+    const trim = max(0, clips[key][2] - (slap ? 0.18 : 0.43))
+    const gain = falloff(r.d, slap ? 4 : 6.6) * (1 - 0.44 * r.block) * clamp(power, 0.75, 1.3)
+    stats[slap ? 'slaps' : 'crests']++
+    bus.play(
+      key,
+      gain * (slap ? 0.218 : 0.41),
+      (slap ? 1.03 : 0.89) + random() * 0.17,
+      0.86 * r.pan,
+      (11800 * (1 - 0.74 * r.block)) / (1 + 0.033 * r.d),
+      { priority: 0, delay: r.d / 343, point: { x, z }, trim },
+    )
+  }
+
+  function runoff(t) {
+    if (t < nextDrip) return
+    let best = 0,
+      outlet
+    for (const a of water.wash.ledges) {
+      if (a.load < 0.08 || Math.abs(a.x - p.x) > 4 || Math.abs(a.z - p.z) > 4) continue
+      const weight = (a.load * a.flow) / (1 + (a.x - p.x) ** 2 + (a.z - p.z) ** 2)
+      if (weight <= best || swash.level(a.x, a.z, t) >= a.y - 0.012) continue
+      best = weight
+      outlet = a
+    }
+    nextDrip = t + 0.1
+    if (best < 0.012) return
+    const r = bearing(p, outlet.x, outlet.z, outlet.y)
+    nextDrip += 0.16 + random() * 0.61
+    stats.drips++
+    bus.play(
+      'drop' + pick('drips', [3, 6, 14]),
+      0.106 * Math.sqrt(best),
+      1.23 + random() * 0.4,
+      r.pan,
+      9200,
+      { delay: 0.055, priority: 0 },
+    )
+  }
+
+  function bed(id, bank, x, z, h, level, reach, cutoff, width, pitch, offset, spread = 0) {
+    const direct = level * falloff(hypot(x - p.x, z - p.z), reach)
+    if (direct < 0.007) {
+      bus.loop(id, bank, 0, 0, cutoff, pitch, offset)
+      return
+    }
+    const r = bearing(p, x, z, h, rocks)
+    const gain = direct * (1 - 0.37 * r.block)
+    const hz = (cutoff * (1 - 0.74 * r.block) * (0.78 + 0.22 * r.facing)) / (1 + 0.04 * r.d)
+    bus.loop(id, bank, gain, r.pan * width + spread, max(480, hz), pitch, offset)
+  }
+
+  function update(t, hour) {
+    const dt = t - scan
+    if (dt >= 0 && dt < 0.059) return
+    scan = t
+    stats.scans++
+    bus.follow(p)
+    const eye = camera.position
+    const depth = swash.level(eye.x, eye.z, t) - eye.y
+    const under = depth > (immersed ? -0.045 : 0.045)
+    if (under !== immersed) {
+      immersed = under
+      bus.immerse(under)
+      if (under) {
+        stats.dives++
+        nextBubble = t + 0.42
+        bus.play(0, 0.37, 0.64, 0, 3200, { wet: true, priority: 3 })
+      } else bus.play('drop8', 0.24, 0.78, 0, 8400, { priority: 2 })
+    }
+    if (under && t >= nextBubble) {
+      bus.play(
+        pick('air', [1, 2]),
+        0.075 + 0.07 * p.effort,
+        0.53 + random() * 0.39,
+        random() * 0.6 - 0.3,
+        3900,
+        { wet: true },
+      )
+      nextBubble = t + 0.45 + random() * 1.6
+    }
+
+    let activity = 0
+    for (const b of bands) {
+      sampleBand(b, swash)
+      activity += b.power
+      if (b.crest(b.power, t)) breaker(t, b.waveX, b.waveZ, false, b.power / 0.45)
+      if (b.slap(b.attack, t)) breaker(t, b.hitX, b.hitZ, true, b.attack / 0.068)
+    }
+    runoff(t)
+    const forest = smooth(-6, 2, p.z - trail(p.x))
+    const high = 12600 * (1 - 0.63 * forest)
+    const pulse = activity / bands.length
+    bed('west', 'sea', -6, -4, 0.1, 0.32 + 0.41 * pulse, 15, high, 0.56, 1, 1.5, -0.22)
+    bed('east', 'wash', 7, -3, 0.1, 0.23 + 0.47 * pulse, 12, high, 0.56, 1, 1.2, 0.22)
+    // The retreat is broad. Blend the nearest shore sections on each side.
+    for (let j = 0; j < 2; j++) {
+      let x = 0,
+        z = 0,
+        sum = 0
+      for (const b of bands) {
+        const w = clamp((b.wash - 0.074) * 1.7) * falloff(hypot(p.x - b.x, p.z - b.z), 4.3)
+        const power = w * (j ? smooth(-4, 4, b.x - p.x) : smooth(4, -4, b.x - p.x))
+        x += b.x * power
+        z += b.z * power
+        sum += power
+      }
+      const r = bearing(p, x / (sum || 1), z / (sum || 1), 0.12, rocks)
+      bus.loop(
+        'retreat' + j,
+        'wash',
+        min(sum, 0.46) * (1 - 0.42 * r.block),
+        r.pan * 0.81,
+        9900 * (1 - 0.73 * r.block),
+        0.91 + j * 0.065,
+        7 + 17 * j,
+      )
+    }
+    for (const [i, s] of streams.entries())
+      bed(
+        'stream' + i,
+        'creek',
+        s.x,
+        s.z,
+        0.28,
+        streamPower(swash.spring, s),
+        3.35,
+        11900,
+        0.82,
+        0.88 + i * 0.063,
+        i * 7.3,
+      )
+    const gust = 0.9 + 0.1 * sin(0.93 * p.x + 0.49 * p.z - 1.87 * t)
+    const day = smooth(5.4, 6.7, hour) * smooth(18.75, 17.45, hour)
+    bed('palms', 'leaves', -4, 17, 4, gust * (0.08 + 0.33 * forest), 18, 9900, 0.6, 0.96, 5)
+    bed('grove', 'leaves', 9, 19, 6, 0.086 + 0.26 * forest, 18, 9800, 0.65, 1.07, 19)
+    bed('birds', 'calls', -4.7, 14.2, 5, day * 0.12, 9.5, 12300, 0.9, 1, 8)
+    bed('pool', 'calls', 10.3, 16.9, 4, day * 0.094, 8.6, 12200, 0.86, 0.96, 20)
+    const strength = water.wavelets.wake.pose?.strength || 0
+    wake = max(strength, wake * Math.exp(-max(0, dt) * 2.4))
+    bus.loop('wake', 'creek', 0.125 * wake, 0.08 * sin(t * 2.4), 6700, 1.17, 14)
+    bus.loop('below', 'sea', under ? 0.39 + 0.1 * p.effort : 0, 0, 780, 0.59, 26, true)
+  }
+
+  return { footfall, impact, update, stats }
+}

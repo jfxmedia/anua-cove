@@ -3,6 +3,7 @@ import { waterSettings } from './quality.js'
 import { assets } from './geometry.js'
 import { makeRenderer, createView } from './renderer.js'
 import { Walker } from './physics.js'
+import { coveSound } from './sound.js'
 import { controls } from './input.js'
 import { createDisplay, isHandheld } from './display.js'
 import { desktopInstall } from './desktop-install.js'
@@ -48,14 +49,21 @@ async function main() {
   await view.prepare(initialHour, stage)
   const player = new Walker(
     view.colliders,
-    (...a) => view.water.impact(...a),
-    (...a) => view.memory.stepAt(...a),
+    (...a) => {
+      view.water.impact(...a)
+      sound.impact(...a)
+    },
+    (...a) => {
+      view.memory.stepAt(...a)
+      sound.footfall(...a)
+    },
     (x, z, t) => view.swash.level(x, z, t),
   )
   let storage
   try {
     if (!params.has('verify')) storage = window.localStorage
   } catch {}
+  const sound = coveSound(view, player, storage)
   const timeline = islandClock(Date.now(), storage, params.get('hour'))
   let hour = timeline.read(Date.now()),
     time = 1.3,
@@ -173,6 +181,7 @@ async function main() {
     player.reset()
     time = 1.3
     view.reset()
+    sound.reset()
     input.clear()
   }
   function beginTest() {
@@ -430,6 +439,10 @@ async function main() {
     if (benchmark) endTest(false)
     note('Rendering interrupted. Waiting for the device…')
   })
+  function draw(run) {
+    view.render(player, time, hour, player.pebble, run)
+    sound.update(time, hour)
+  }
   function tick() {
     if (manual) return
     const now = performance.now(),
@@ -475,7 +488,7 @@ async function main() {
       player.move(input.read(), dt, time)
     }
     swimControls()
-    view.render(player, time, hour, player.pebble, benchmark)
+    draw(benchmark)
     if (ready) requestAnimationFrame(tick)
   }
   // Fresh loads start on the sand beside the west outcrop. Reset and the
@@ -523,6 +536,9 @@ async function main() {
     window.anua = {
       player,
       driver,
+      get audio() {
+        return sound.stats
+      },
       get graphics() {
         return { ...waterSettings }
       },
@@ -556,19 +572,19 @@ async function main() {
         Object.assign(player, { x, z, y: land(x, z) + 1.62, yaw, pitch })
         time = t
         swimControls()
-        view.render(player, time, hour, player.pebble)
+        draw()
       },
       advance(dt) {
         time += dt
         player.move(input.read(), dt, time)
         swimControls()
-        view.render(player, time, hour, player.pebble)
+        draw()
       },
       route(from, to) {
         runStep(player, from, to, time + to - from)
         time += to - from
         swimControls()
-        view.render(player, time, hour, player.pebble)
+        draw()
       },
     }
   }
@@ -579,6 +595,7 @@ async function main() {
   progress.value = 99
   await settleGpu(gl)
   ready = true
+  sound.listen()
   last = sampled = performance.now()
   frames.length = 0
   progress.value = 100

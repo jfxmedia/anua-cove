@@ -4,7 +4,12 @@ import { extname } from 'node:path'
 const root = process.argv[2] || 'dist'
 const load = (path) => readFile(root + '/' + path)
 let html = (await load('index.html')).toString()
-const mime = { '.webp': 'image/webp', '.png': 'image/png', '.glb': 'model/gltf-binary' }
+const mime = {
+  '.webp': 'image/webp',
+  '.png': 'image/png',
+  '.glb': 'model/gltf-binary',
+  '.ogg': 'audio/ogg',
+}
 const files = {}
 for (const name of await readdir(root + '/assets')) {
   const type = mime[extname(name)]

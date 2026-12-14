@@ -35,6 +35,12 @@
           <rect x="2.5" y="9" width="19" height="12" rx="2.6" />
           <path d="M18.5 13v4M5 6a8 8 0 0 1 12-1M17 1.8V5.5h-3.7" />
         </symbol>
+        <symbol viewBox="0 0 24 24" id="soundIcon">
+          <path d="M3 9h4l5-4v14l-5-4H3zM16 8a5.8 5.8 0 0 1 0 8m2.8-11a10 10 0 0 1 0 14" />
+        </symbol>
+        <symbol viewBox="0 0 24 24" id="quietIcon">
+          <path d="M3 9h4l5-4v14l-5-4H3zM16 9l6 6m0-6-6 6" />
+        </symbol>
         <symbol viewBox="0 0 24 24" id="adjust">
           <path d="M3 7h5m4 0h9M3 17h10m4 0h4" />
           <circle cx="10" cy="7" r="2.25" />
@@ -155,6 +161,14 @@
                 <button id="firstPerson">First person</button>
                 <button id="thirdPerson">Third person</button>
               </div>
+            </div>
+            <div class="row sound">
+              <label for="volume">Sound</label>
+              <button id="mute" aria-label="Mute sound">
+                <svg aria-hidden="true"><use href="#soundIcon" /></svg>
+              </button>
+              <input type="range" id="volume" min="0" max="100" step="1" value="78" />
+              <output for="volume" id="volumeValue">78%</output>
             </div>
           </div>
           <div class="readings">
