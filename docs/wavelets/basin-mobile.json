@@ -1,0 +1,14 @@
+{
+  "width": 512,
+  "height": 224,
+  "openFar": 0.11015983581542968,
+  "solidFar": 0,
+  "submergedFar": 0.11015983581542968,
+  "reflectedNear": 0.14612129211425773,
+  "reinforce": 168,
+  "cancel": 136,
+  "superpositionRelativeRms": 0.036910094223185565,
+  "openSquaredHeight": 0.48425094604492114,
+  "lateSquaredHeight": 0.04281234741210964,
+  "glError": 0
+}

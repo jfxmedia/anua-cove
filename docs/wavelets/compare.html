@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anua Cove · Rock pools</title>
+<style>
+:root{color-scheme:dark;background:#0a1616;color:#f8f6ed;font:15px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0}
+main{width:min(92vw,960px);margin:0 auto;padding:28px 0 36px}
+header,nav,aside,footer{display:flex;gap:12px;justify-content:space-between;align-items:center}
+header{margin:0 0 20px;flex-wrap:wrap}
+h1{margin:3px 0 0;font:normal clamp(26px,4.2vw,42px)/1.12 Georgia,serif;letter-spacing:-.022em}
+header small{font:600 11px/1.3 system-ui;letter-spacing:.15em;color:#a7d3bd;text-transform:uppercase}
+a{font-weight:500;text-decoration:none;border-bottom:1px solid #84ab9b;color:#cde6cd}
+figure{margin:0;aspect-ratio:16/9;isolation:isolate;position:relative;overflow:hidden;border-radius:9px;background:#182f2d;--split:48%}
+figure img,figure input{position:absolute;inset:0;width:100%;height:100%;margin:0;user-select:none}
+#base{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+.line{position:absolute;inset:0 auto 0 var(--split);width:2px;transform:translateX(-1px);background:#fffcf2;box-shadow:0 1px 8px #000a}
+.line:before{content:'‹   ›';position:absolute;top:50%;left:1px;transform:translate(-50%,-50%);display:grid;place-items:center;background:#fffcef;color:#19382e;font:600 20px system-ui;white-space:pre;width:38px;height:38px;border-radius:40px}
+figure span{position:absolute;left:12px;top:12px;padding:5px 10px;background:#0e191ada;border-radius:5px;font-size:13px}
+figure span+span{left:auto;right:12px}
+input{opacity:0;cursor:ew-resize;touch-action:pan-y}
+figure:focus-within{outline:2px solid #f8cb97;outline-offset:4px}
+aside,footer{font-size:13px;color:#afc3b9;flex-wrap:wrap;gap:4px 10px}
+aside{margin:9px 0 17px}
+nav{gap:8px}
+button{flex:1;border:1px solid #38534d;background:#162925;color:#e8f0e6;font:inherit;padding:10px 15px;text-align:left;border-radius:6px;cursor:pointer}
+button small{float:right;font-variant-numeric:tabular-nums;opacity:.79;line-height:1.8}
+button[aria-pressed=true]{border-color:#c6e4cd;background:#c6e4cd;color:#113226}
+button:hover{border-color:#95bcaa}
+p{margin:16px 0 20px;max-width:79ch}
+footer{border-top:1px solid #29443f;padding-top:12px}
+@media(max-width:590px){main{padding-top:15px}header{margin-bottom:13px}button{padding:8px}button small{float:none;display:block}figure span{font-size:12px;top:8px;left:8px}figure span+span{left:auto;right:8px}aside,footer{font-size:12px}.line:before{width:30px;height:30px;font-size:17px}}
+@media(max-height:560px) and (orientation:landscape){main{padding-top:8px}header{margin:0 0 8px}header small{display:none}h1{font-size:22px}figure{height:68vh;margin:auto;max-width:100%;width:auto}aside{margin:6px 0}button{padding:6px 12px}}
+
+#trace{margin:20px 0 26px;border-top:1px solid #29443f;padding-top:16px}
+#trace h2{font:normal clamp(22px,3vw,30px)/1.15 Georgia,serif;margin:0 0 12px}
+#trace p{font-size:14px;color:#b8ccc1;max-width:82ch;margin:10px 0 14px}
+#trace .key{display:flex;align-items:center;flex-wrap:wrap;gap:5px 21px;font-size:14px;font-variant-numeric:tabular-nums}
+#inside{color:#fed698}
+#skin{color:#96ddff}
+#trace svg{display:block;width:100%;height:clamp(130px,23vw,192px);overflow:visible;background:linear-gradient(#ffffff11 1px,transparent 1px) 0 0/100% 25%;border-bottom:1px solid #ffffff25}
+#trace polyline{fill:none;stroke-width:2.3;vector-effect:non-scaling-stroke;stroke-linecap:round;stroke-linejoin:round}
+#trace input{position:static;display:block;accent-color:#bdf1d9;cursor:ew-resize;opacity:1;width:100%;height:23px;margin:2px 0}
+#trace .label{display:flex;justify-content:space-between;font-size:12px;color:#a6bbb0}
+#trace .plot{margin:18px 8px 0;cursor:crosshair;touch-action:pan-y}
+</style>
+<main>
+<header><div><small>Anua Cove &nbsp; / &nbsp; Water</small><h1>Rock pools</h1></div><a href="https://anua-cove.jesf777.workers.dev/?quality=high&amp;view=first&amp;start=rocks&amp;hour=8.2" rel="noreferrer">Play at the reef</a></header>
+<figure>
+<img id="full" alt="">
+<img id="base" alt="">
+<span id="left"></span><span id="right"></span><div class="line"></div>
+<input type="range" id="divider" aria-label="Image comparison" min="0" max="100" value="48">
+</figure>
+<aside><span>Drag across the view or use the arrow keys.</span><span>High · GI off · 1008 × 567</span></aside>
+<nav aria-label="Compare water effects">
+<button data-name="waves">Wavelets <small>08:12</small></button>
+<button data-name="stone">Wet stone <small>09:48</small></button>
+</nav>
+<p id="look" aria-live="polite"></p>
+<footer>Each pair uses the same game clock and camera in Chromium. Drag all the way left for the full effect.</footer>
+<section id="trace" hidden>
+<h2>How long does the stone stay wet?</h2>
+<p>Two washes reach the same patch of stone 25 cm above mean sea level. Follow the blue line as the shiny film drains. The amber line shows how much water stays in the pores. These are simulated values on a scale from 0 to 100%.</p>
+<div class="key"><output for="scrub" id="seconds"></output><span id="inside"></span><span id="skin"></span></div>
+<div class="plot">
+<svg viewBox="0 0 640 100" preserveAspectRatio="none" role="img" aria-label="Surface film peaks near seven and ten seconds, then falls to one percent. Retained moisture at sixteen seconds is 86 percent.">
+<polyline id="soaked" stroke="#fed698"/><polyline id="coated" stroke="#96ddff"/><line y1="0" y2="100" stroke="#f6fff6" vector-effect="non-scaling-stroke" id="cursor"/>
+</svg>
+</div>
+<input aria-label="Elapsed simulation time" id="scrub" type="range" min="0" max="64" value="64">
+<div class="label"><span>0 s</span><span>4 s</span><span>8 s</span><span>12 s</span><span>16 s</span></div>
+</section>
+</main>
+<script src="trace.js"></script>
+<script>
+const images = {}
+const pairs={
+ waves:[['without-wavelets','Off'],['rocks','Full'],'Watch the dark reflection just left of the rock and the small bright ridges crossing it. Water returning from the rock meets the next incoming wave. Larger drops add their own ripples.'],
+ stone:[['without-history','Fresh wash only'],['wash','Repeated wash'],'Slide the divider across the stone just above the white foam. Water in the pores darkens patches of the face. Fresh runoff catches the sky in narrow streaks. Both views keep the immediate wet edge.']
+}
+const divider=document.querySelector('input'),frame=document.querySelector('figure')
+divider.oninput=()=>{
+ frame.style.setProperty('--split',divider.value+'%')
+ divider.setAttribute('aria-valuetext',divider.value+'% '+document.getElementById('left').textContent)
+}
+divider.onpointermove=e=>{if(e.buttons===1){const r=divider.getBoundingClientRect();divider.value=100*(e.clientX-r.x)/r.width;divider.oninput()}}
+const buttons=document.querySelectorAll('nav button')
+for(const b of buttons)b.onclick=()=>{
+ for(const item of buttons)item.setAttribute('aria-pressed',item===b)
+ document.getElementById('trace').hidden=b.dataset.name!=='stone'
+ const [a,z,note]=pairs[b.dataset.name]
+ for(const [id,side,[name,label]] of [['base','left',a],['full','right',z]]){
+  const file='high/'+name+'.png',img=document.getElementById(id)
+  img.alt=label
+  img.src=images[file]||file
+  document.getElementById(side).textContent=label
+ }
+ divider.setAttribute('aria-label',a[1]+' compared with '+z[1])
+ divider.oninput()
+ document.getElementById('look').textContent=note
+}
+buttons[0].click()
+const el=id=>document.getElementById(id), scrub=el('scrub')
+for(const [id,key] of [['soaked',1],['coated',2]])el(id).setAttribute('points',absorption.map(r=>r[0]*40+','+100*(1-r[key])).join(' '))
+scrub.oninput=()=>{
+ const [t,wet,film]=absorption[+scrub.value]
+ el('seconds').textContent=t.toFixed(2)+' s'
+ el('inside').textContent='Pores '+Math.round(wet*100)+'%'
+ el('skin').textContent='Film '+Math.round(film*100)+'%'
+ scrub.setAttribute('aria-valuetext',[el('seconds'),el('inside'),el('skin')].map(e=>e.textContent).join(', '))
+ for(const key of ['x1','x2'])el('cursor').setAttribute(key,t*40)
+}
+const plot=document.querySelector('.plot')
+function follow(e){
+ const r=plot.getBoundingClientRect()
+ scrub.value=Math.round(64*(e.clientX-r.left)/r.width)
+ scrub.oninput()
+}
+plot.onpointerdown=e=>{plot.setPointerCapture(e.pointerId);follow(e)}
+plot.onpointermove=e=>{if(e.buttons===1)follow(e)}
+scrub.oninput()
+</script>
+</html>

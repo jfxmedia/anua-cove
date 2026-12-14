@@ -1,0 +1,12 @@
+{
+  "waves": {
+    "changedAtLeast8": 187231,
+    "pixels": 571536,
+    "meanAbsoluteRGB": 6.793989646613103
+  },
+  "stone": {
+    "changedAtLeast8": 38770,
+    "pixels": 571536,
+    "meanAbsoluteRGB": 1.2841629107061205
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "rays": {
+    "changedAtLeast8": 365916,
+    "pixels": 518400,
+    "meanAbsoluteRGB": 12.074960133744856
+  },
+  "mist": {
+    "changedAtLeast8": 24200,
+    "pixels": 518400,
+    "meanAbsoluteRGB": 2.94612204218107
+  },
+  "rock": {
+    "changedAtLeast8": 289974,
+    "pixels": 518400,
+    "meanAbsoluteRGB": 18.58361947016461
+  }
+}

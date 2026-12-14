@@ -1,0 +1,169 @@
+{
+  "url": "https://anua-cove.jesf777.workers.dev/",
+  "errors": [],
+  "maps": [
+    "/assets/gi-bounce.png",
+    "/assets/gi-shape.png"
+  ],
+  "initial": {
+    "quality": "High",
+    "gi": "off",
+    "lighting": "advanced",
+    "graphics": {
+      "caustics": 2,
+      "reflections": 2,
+      "mist": true,
+      "foam": 1
+    },
+    "size": [
+      844,
+      390
+    ],
+    "location": [
+      -1.4,
+      -0.69,
+      false
+    ],
+    "grid": 1,
+    "bytes": 526500,
+    "gl": 0
+  },
+  "waterToggles": {
+    "quality": "High",
+    "gi": "off",
+    "lighting": "advanced",
+    "graphics": {
+      "caustics": 0,
+      "reflections": 0,
+      "mist": false,
+      "foam": 1.25
+    },
+    "size": [
+      844,
+      390
+    ],
+    "location": [
+      -1.4,
+      -0.69,
+      false
+    ],
+    "grid": 1,
+    "bytes": 526500,
+    "gl": 0
+  },
+  "mobile": {
+    "quality": "Mobile",
+    "gi": "off",
+    "lighting": "advanced",
+    "graphics": {
+      "caustics": 1,
+      "reflections": 1,
+      "mist": true,
+      "foam": 1
+    },
+    "size": [
+      844,
+      390
+    ],
+    "location": [
+      -1.4,
+      -0.69,
+      false
+    ],
+    "grid": 1,
+    "bytes": 526500,
+    "gl": 0
+  },
+  "compact": {
+    "quality": "Mobile",
+    "gi": "compact",
+    "lighting": "advanced",
+    "graphics": {
+      "caustics": 1,
+      "reflections": 1,
+      "mist": true,
+      "foam": 1
+    },
+    "size": [
+      844,
+      390
+    ],
+    "location": [
+      -1.4,
+      -0.69,
+      false
+    ],
+    "grid": 64,
+    "bytes": 2106000,
+    "gl": 0
+  },
+  "kept": {
+    "quality": "High",
+    "gi": "compact",
+    "lighting": "advanced",
+    "graphics": {
+      "caustics": 2,
+      "reflections": 2,
+      "mist": true,
+      "foam": 1
+    },
+    "size": [
+      844,
+      390
+    ],
+    "location": [
+      -1.4,
+      -0.69,
+      false
+    ],
+    "grid": 64,
+    "bytes": 2106000,
+    "gl": 0
+  },
+  "full": {
+    "quality": "High",
+    "gi": "full",
+    "lighting": "advanced",
+    "graphics": {
+      "caustics": 2,
+      "reflections": 2,
+      "mist": true,
+      "foam": 1
+    },
+    "size": [
+      844,
+      390
+    ],
+    "location": [
+      -1.4,
+      -0.69,
+      false
+    ],
+    "grid": 128,
+    "bytes": 3685500,
+    "gl": 0
+  },
+  "restored": {
+    "quality": "High",
+    "gi": "off",
+    "lighting": "advanced",
+    "graphics": {
+      "caustics": 2,
+      "reflections": 2,
+      "mist": true,
+      "foam": 1
+    },
+    "size": [
+      844,
+      390
+    ],
+    "location": [
+      -1.4,
+      -0.69,
+      false
+    ],
+    "grid": 128,
+    "bytes": 526500,
+    "gl": 0
+  }
+}

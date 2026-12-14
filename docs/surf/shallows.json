@@ -1,0 +1,50 @@
+{
+  "url": "https://anua-cove.jesf777.workers.dev/?quality=high&view=first&start=shallows&hour=9.1&verify",
+  "start": {
+    "location": [
+      -2.3,
+      -6,
+      false
+    ],
+    "gi": "off",
+    "time": "09:06",
+    "splashes": 0,
+    "passes": 1,
+    "gl": 0
+  },
+  "stone": {
+    "location": [
+      -2.3,
+      -6,
+      false
+    ],
+    "gi": "off",
+    "time": "09:06",
+    "splashes": 1,
+    "passes": 2,
+    "gl": 0
+  },
+  "cycle": [
+    "base",
+    "compact",
+    "full",
+    "off"
+  ],
+  "maps": [
+    "/assets/gi-bounce.png",
+    "/assets/gi-shape.png"
+  ],
+  "reset": {
+    "location": [
+      -0.45,
+      14.1,
+      false
+    ],
+    "gi": "off",
+    "time": "09:06",
+    "splashes": 0,
+    "passes": 3,
+    "gl": 0
+  },
+  "errors": []
+}

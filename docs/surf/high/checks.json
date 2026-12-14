@@ -1,0 +1,161 @@
+{
+  "mode": "high",
+  "browser": "156.0.8078.79",
+  "errors": [],
+  "frames": [
+    {
+      "name": "surf",
+      "t": 8.42,
+      "hour": 9.7,
+      "passes": 2,
+      "spray": 545,
+      "crest": 336,
+      "mist": 197,
+      "clouds": 172,
+      "glError": 0
+    },
+    {
+      "name": "break",
+      "t": 6.1,
+      "hour": 9.7,
+      "passes": 3,
+      "spray": 532,
+      "crest": 108,
+      "mist": 188,
+      "clouds": 175,
+      "glError": 0
+    },
+    {
+      "name": "sun",
+      "t": 5.54,
+      "hour": 9.1,
+      "passes": 4,
+      "spray": 299,
+      "crest": 201,
+      "mist": 116,
+      "clouds": 109,
+      "glError": 0,
+      "signal": {
+        "w": 1280,
+        "h": 640,
+        "bright": 689,
+        "samples": 5600,
+        "mean": 0.9500000000000101,
+        "movement": 0
+      }
+    },
+    {
+      "name": "no-rays",
+      "t": 5.54,
+      "hour": 9.1,
+      "passes": 4,
+      "spray": 299,
+      "crest": 201,
+      "mist": 116,
+      "clouds": 109,
+      "glError": 0
+    },
+    {
+      "name": "wade",
+      "t": 5.89,
+      "hour": 9.1,
+      "passes": 5,
+      "spray": 483,
+      "crest": 177,
+      "mist": 158,
+      "clouds": 142,
+      "glError": 0,
+      "signal": {
+        "w": 1280,
+        "h": 640,
+        "bright": 620,
+        "samples": 5600,
+        "mean": 0.9148445378151348,
+        "movement": 0.5434663865546157
+      }
+    },
+    {
+      "name": "shore",
+      "t": 6.3,
+      "hour": 14.25,
+      "passes": 6,
+      "spray": 687,
+      "crest": 183,
+      "mist": 228,
+      "clouds": 215,
+      "glError": 0
+    },
+    {
+      "name": "pool",
+      "t": 9.78,
+      "hour": 10.75,
+      "passes": 7,
+      "spray": 1044,
+      "crest": 258,
+      "mist": 290,
+      "clouds": 277,
+      "glError": 0
+    },
+    {
+      "name": "clear",
+      "t": 9.78,
+      "hour": 10.75,
+      "passes": 8,
+      "spray": 1044,
+      "crest": 258,
+      "mist": 0,
+      "clouds": 0,
+      "glError": 0
+    },
+    {
+      "name": "retreat",
+      "t": 7.82,
+      "hour": 9.7,
+      "passes": 9,
+      "spray": 475,
+      "crest": 87,
+      "mist": 150,
+      "clouds": 139,
+      "glError": 0
+    },
+    {
+      "name": "shallows",
+      "t": 8.76,
+      "hour": 10.8,
+      "passes": 10,
+      "spray": 259,
+      "crest": 390,
+      "mist": 128,
+      "clouds": 112,
+      "glError": 0
+    }
+  ],
+  "start": {
+    "gi": "off",
+    "lighting": "advanced",
+    "graphics": {
+      "caustics": 2,
+      "reflections": 2,
+      "mist": true,
+      "foam": 1
+    },
+    "localGI": 0,
+    "passes": 1,
+    "driver": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "internal": [
+      960,
+      540
+    ],
+    "error": 0
+  },
+  "sunlight": {
+    "pixels": 518400,
+    "changedAtLeast8": 365916,
+    "meanAbs": 12.074960133744856
+  },
+  "mist": {
+    "pixels": 518400,
+    "changedAtLeast8": 24200,
+    "meanAbs": 2.94612204218107
+  }
+}

@@ -1,0 +1,95 @@
+{
+  "url": "http://127.0.0.1:3000/?quality=mobile&view=first&start=rocks&hour=8.2",
+  "initial": {
+    "location": [
+      5.85,
+      -7.84,
+      false
+    ],
+    "gi": "off",
+    "driver": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "resolution": [
+      760,
+      396
+    ],
+    "settings": {
+      "caustics": 1,
+      "reflections": 1,
+      "wavelets": 2,
+      "mist": true,
+      "foam": 1
+    },
+    "steps": 101,
+    "drops": 193,
+    "impacts": 0
+  },
+  "frames": [
+    {
+      "name": "rocks",
+      "pose": [
+        5.85,
+        -7.84,
+        -2.33,
+        -0.5,
+        8.44,
+        8.2
+      ],
+      "grid": [
+        512,
+        224
+      ],
+      "peakMm": 38.4180790960452,
+      "rmsMm": 5.165417489070391,
+      "solid": 1376,
+      "count": 11392,
+      "wet": 473,
+      "film": 393,
+      "spray": 646,
+      "steps": 106,
+      "drops": 237,
+      "impacts": 0,
+      "gl": 0,
+      "other": "without-wavelets",
+      "difference": {
+        "pixels": 300960,
+        "changedByMoreThanFive": 92136,
+        "meanAbsoluteDifference": 5.792678982810487,
+        "largestMeanDifference": 193.66666666666666
+      }
+    },
+    {
+      "name": "wash",
+      "pose": [
+        -4.85,
+        -5.4,
+        2.55,
+        -0.48,
+        10.91,
+        9.8
+      ],
+      "grid": [
+        512,
+        224
+      ],
+      "peakMm": 37.85310734463277,
+      "rmsMm": 4.380839081286806,
+      "solid": 1097,
+      "count": 13144,
+      "wet": 368,
+      "film": 289,
+      "spray": 672,
+      "steps": 106,
+      "drops": 266,
+      "impacts": 0,
+      "gl": 0,
+      "other": "without-history",
+      "difference": {
+        "pixels": 300960,
+        "changedByMoreThanFive": 19097,
+        "meanAbsoluteDifference": 1.1419081162502125,
+        "largestMeanDifference": 126.33333333333333
+      }
+    }
+  ],
+  "errors": []
+}
