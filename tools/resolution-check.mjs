@@ -89,12 +89,14 @@ async function persist(touch, percent) {
   await checkSize(page, percent)
   if (touch) {
     await page.setViewportSize({ width: 760, height: 384 })
-    await page.waitForFunction(() =>
-      document.querySelector('#internal').textContent.includes('608 × 307'),
-    )
+    await page.waitForFunction(() => document.querySelector('#scene').width > 384, null, {
+      polling: 100,
+      timeout: 15000,
+    })
     await checkSize(page, percent)
     await page.tap('#settings')
     await page.screenshot({ path: out + '/landscape.png' })
+    assert(await page.locator('#panel').evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
   }
   assert.deepEqual(errors, [])
   await page.close()
