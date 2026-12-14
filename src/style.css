@@ -125,8 +125,7 @@ h1 {
   filter: drop-shadow(0 1px 3px #0004);
 }
 .glass,
-section,
-#telemetry {
+section {
   background: #10211ff0;
   border: 1px solid #ffffff38;
   box-shadow: 0 3px 15px #0001;
@@ -267,25 +266,28 @@ i {
   opacity: 1;
 }
 #telemetry {
-  position: absolute;
-  top: calc(var(--y) + 57px);
-  left: var(--x);
-  font:
-    12px/1.55 ui-monospace,
-    monospace;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  color: #fff;
+  font: 550 13px/1.36 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
   white-space: nowrap;
-  background: #0a1c1b9c;
-  padding: 8px 13px;
-  border-radius: 12px;
+  text-align: center;
+  text-shadow: 0 1px 3px #0008;
+  background: #0e201f9c;
+  border: 1px solid #ffffff29;
+  padding: 7px 15px;
+  border-radius: 24px;
+  pointer-events: none;
 }
-#telemetry > div {
-  white-space: pre;
+#internal {
+  border-left: 1px solid #ffffff54;
+  padding-left: 14px;
+  font-weight: 450;
 }
 .menu #telemetry {
   display: none;
-}
-#internal {
-  color: #e1eae7;
 }
 section {
   position: absolute;
@@ -558,9 +560,25 @@ progress::-webkit-progress-value {
     bottom: calc(var(--b) + 120px);
   }
 }
-@media (max-width: 545px) {
+@container (max-width: 820px) {
   #telemetry {
+    flex-direction: column;
+    gap: 0;
     font-size: 11px;
+    padding: 4px 11px;
+  }
+  #internal {
+    padding: 0;
+    border: none;
+  }
+}
+@container (max-width: 519px) {
+  #telemetry {
+    position: absolute;
+    top: calc(100% + 10px);
+    left: 0;
+    border-radius: 13px;
+    align-items: start;
   }
 }
 .turned section {

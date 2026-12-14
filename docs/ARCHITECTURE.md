@@ -4,7 +4,7 @@ Use this page for the shipped path. The [README source map](../README.md#source-
 
 ## Runtime
 
-The game is a Vite-built JavaScript application with Three.js r187 and custom GLSL on WebGL 2. Chrome renders it locally. Cloudflare serves the static application. The Windows launcher under tools/windows starts Chrome with its own profile and GPU preference against the same site. Confirm the actual adapter with **P**. The OS and browser choose the GPU.
+The game is a Vite-built JavaScript application with Three.js r187 and custom GLSL on WebGL 2. Chrome renders it locally. Cloudflare serves the static application. The Windows launcher under tools/windows starts Chrome with its own profile and GPU preference against the same site. Confirm the actual adapter with **M**. **P** toggles the top-bar performance display. The OS and browser choose the GPU.
 
 - src/main.js owns loading, the animation loop, clock control, HUD, measurements and optional sharing. src/input.js and src/display.js map mouse, keyboard, touch and screen orientation. src/physics.js, swimming.js and camera.js own motion, flotation and the eye. The third-person rig is in traveler.js and swim-pose.js.
 - Coordinates use metres, Y up and negative Z out to sea. src/coast.js supplies terrain and placement. src/spring-layout.js cuts the channel and defines the elevated spring. Use `land(x,z)` for ground and `swash.level(x,z,t)` for the moving water surface. Simulation time is in seconds. The solar clock in day.js maps six real hours to 24 island hours.

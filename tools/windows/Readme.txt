@@ -4,6 +4,11 @@ Extract both files, then double-click Anua Cove.cmd. You can move the CMD
 file to your desktop. It only starts installed Google Chrome. The public
 game downloads from the same Cloudflare address as before.
 
+The launcher requests a landscape window of 1400 by 840 (5:3) each time
+you start it. For 4:3, change 1400,840 to 1200,900 in the CMD file. Close
+all game windows first. Chrome or Windows may clamp the size to your work
+area or restore a maximized window. Ordinary tabs keep their current size.
+
 Your everyday Chrome windows can stay open. Leave the Windows GPU preference
 for Google Chrome at its previous setting. Do not set Chrome's global GPU
 flag. This shortcut requests the high-performance GPU for a new instance
@@ -31,7 +36,7 @@ Chrome, open chrome://version and copy the Executable Path. Put the quoted
 path first in the shortcut target, followed by a space and these arguments
 on the same line.
 
---user-data-dir="%LOCALAPPDATA%\AnuaCove\Chrome" --force-high-performance-gpu --no-first-run --no-default-browser-check --app="https://anua-cove.jesf777.workers.dev/"
+--user-data-dir="%LOCALAPPDATA%\AnuaCove\Chrome" --force-high-performance-gpu --window-size=1400,840 --no-first-run --no-default-browser-check --app="https://anua-cove.jesf777.workers.dev/"
 
 If the game still reports Intel, check that your AC adapter is plugged in
 and the NVIDIA GPU is available. On supported ASUS models, Armoury Crate

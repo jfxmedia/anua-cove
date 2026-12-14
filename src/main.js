@@ -517,7 +517,7 @@ async function main() {
   setPerspective(player.third)
   clock(hour)
   resize()
-  if (params.has('stats')) showMetrics(true)
+  showMetrics(params.get('stats') !== '0')
   // An opt-in inspection API for the automated browser checks. No external I/O.
   if (params.has('verify')) {
     window.anua = {

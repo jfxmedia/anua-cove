@@ -149,7 +149,7 @@ On a phone held upright, tap the rotating phone icon below the top-right control
 | Toss a stone | F | Tap the stone and ripples icon |
 | Change island time | M or the sun / moon | Tap the sun / moon |
 | Return to the jungle trail | R | **Return to trail** in settings |
-| Show renderer, internal size and frame timing | P or settings | **Show performance** in settings |
+| Toggle top-bar FPS, frame time, renderer and resolution (on by default) | P or settings | **Show performance** in settings |
 | Run the measured route | B | **Run coast walk** in settings |
 | Hide or restore the interface | H | Fullscreen icon keeps the touch controls available |
 
