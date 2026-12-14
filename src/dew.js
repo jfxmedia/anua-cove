@@ -1,3 +1,4 @@
+import { flutter } from './leaf-wind.js'
 import * as T from 'three'
 import { land, rng, clamp, smooth } from './coast.js'
 import { first } from './atmosphere.js'
@@ -5,13 +6,13 @@ import { first } from './atmosphere.js'
 // Keep this evaluation identical to the FLEX tip in surfaces.js.
 function attachment(tip, brush, t, out) {
   const { x, y, z, wind, id } = tip
-  const wave = Math.sin(x * 0.93 + z * 0.49 - t * 1.87) + 0.52 * Math.sin(t * 2.85 + z * 1.53 + y)
+  const pulse = wind * flutter(id, x, z, t)
   const leaf = brush.hinges[id]
   out.set(x, y, z)
   if (leaf) out.sub(leaf.pivot).applyQuaternion(leaf.rotation).add(leaf.pivot)
-  out.x += 0.055 * wind * wave
-  out.y += 0.012 * wind * wave
-  out.z += 0.025 * wind * wave
+  out.x += 0.76 * pulse
+  out.y += 0.63 * pulse
+  out.z += 0.27 * pulse
   return out
 }
 export function leafDew(world, u, size, brush, tips, deposit = () => {}) {

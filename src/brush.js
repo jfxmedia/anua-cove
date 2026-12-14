@@ -21,7 +21,7 @@ uniform sampler2D rotations;
 vec3 turnBlade(vec3 v, vec4 q) {
  return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);
 }
-void flexPlant(inout vec3 p, inout vec3 n) {
+float flexPlant(inout vec3 p, inout vec3 n) {
  #ifdef SOFT
  int slot=int(firstBlade+hinge.w);
  vec3 pivot=(instanceMatrix*vec4(hinge.xyz,1.)).xyz;
@@ -29,10 +29,11 @@ void flexPlant(inout vec3 p, inout vec3 n) {
  int slot=int(hinge.w);
  vec3 pivot=hinge.xyz;
  #endif
- if(slot==0)return;
+ if(slot==0)return 0.;
  vec4 q=texelFetch(rotations,ivec2(slot%${side},slot/${side}),0);
  p=pivot+turnBlade(p-pivot,q);
  n=turnBlade(n,q);
+ return float(slot);
 }
 #endif
 `
