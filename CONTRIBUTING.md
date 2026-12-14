@@ -1,6 +1,8 @@
 # Working in parallel
 
-Use one private GitHub repository, one task per session and one integrator for releases. A branch isolates history. A separate checkout isolates the files that a running session edits.
+Use the public [jfxmedia/anua-cove](https://github.com/jfxmedia/anua-cove) repository, one task per session and one integrator for releases. A branch isolates history. A separate checkout isolates the files that a running session edits.
+
+This is a public project. Keep all credentials, account information and device reports outside the repository. Public visibility does not grant a license to redistribute original code or art. Third-party items retain the [listed licenses](public/credits.txt).
 
 ## First five minutes
 
@@ -36,7 +38,7 @@ Use a GitHub issue or the task brief for ownership. Reserve shared wiring for on
 - `npm run check` runs simulation, privacy and Git isolation tests, builds the game, checks shipped assets and bundles the Worker into .build/ outside the public tree.
 - `npm run check:webgl` needs a built dist/ and Chromium. Set CHROME to the executable if needed. It runs the shadow edge fixture, limited-sampler views and the first-turn GPU checks offline. Captures stay in captures/.
 - `npm start` serves dist/ locally on port 3000. Set PORT for concurrent previews. `node tools/standalone.mjs` regenerates the portable HTML. Neither build output is checked in.
-- The GitHub workflow runs **Test and build** on PRs targeting main or manual dispatch. It has read-only repository permissions, no deployment credentials, and cancels superseded jobs for the same PR. Standard private GitHub Actions minute quotas apply. Keep paid overages off. Device and WebGL reviews remain separate.
+- The GitHub workflow runs **Test and build** on PRs targeting main or manual dispatch. It has read-only repository permissions, no deployment credentials, and cancels superseded jobs for the same PR. Use standard public-repository runners. Keep paid features off. Device and WebGL reviews remain separate.
 
 ```sh
 git fetch origin

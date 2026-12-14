@@ -1,6 +1,6 @@
 # Working on Anua Cove
 
-This repository contains the browser game and its build inputs. Keep the earlier Tidal Cove project separate. Prioritize a believable eye-level view in motion on Chrome for Galaxy S26 Ultra and ASUS G16. Target 30 and 60 FPS respectively, and report actual device evidence separately from software rendering.
+This is a public repository for the browser game and its build inputs. Keep the earlier Tidal Cove project separate. Prioritize a believable eye-level view in motion on Chrome for Galaxy S26 Ultra and ASUS G16. Target 30 and 60 FPS respectively, and report actual device evidence separately from software rendering.
 
 ## Before editing
 
@@ -21,4 +21,4 @@ This repository contains the browser game and its build inputs. Keep the earlier
 - Run `npm run check`. For rendering changes also run `npm run check:webgl` with Chromium, plus targeted motion tests. Compare the same pose, time, renderer and internal resolution. Document what ran, what failed and which physical devices still need testing.
 - Keep diagnostics in captures/ or a task-specific temporary directory. Some older tools write into docs/ by default. Inspect the diff and stage only intended paths.
 - Push only the task branch when authorized. Use a draft PR for coordination and update it after integrating current main. Never force push, reset shared history, discard another session's edits or silently resolve a conflict by picking a whole side.
-- One integrator merges and releases. Feature sessions leave Cloudflare untouched. An authorized release uses the reviewed commit on main and the existing anua-cove Worker only. Preserve the WALKS binding, invite-only write path and single public URL. Never add preview deployments, upload reports, enable paid services or expose source without the owner's approval.
+- One integrator merges and releases. Feature sessions leave Cloudflare untouched. An authorized release uses the reviewed commit on main and the existing anua-cove Worker only. Preserve the WALKS binding, invite-only write path and single public URL. Never add preview deployments, upload reports, enable paid services or share additional private files without the owner's approval.
