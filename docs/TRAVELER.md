@@ -1,15 +1,16 @@
 # Walking the cove in third person
 
-Press **V** or choose **Third person** in the camera settings to follow the traveler. Walk toward the gap between the palms, pause and drag to orbit, then turn toward the shallows and continue. The traveler faces the direction of travel. Turning the view while stationary leaves the feet in place. On a phone, the left thumb moves and the right thumb orbits. To see small ripples from eye height, use **Camera** in the settings panel or press **V**. A reset keeps the selected view. Each fresh load opens in first person. The main link starts on the sand by the western rocks.
+Press **V** or tap the eye icon to follow the traveler. Start at the western rocks, walk onto the open sand and orbit while standing still. The mouse wheel moves the camera closer. On a phone, the left thumb moves and the right thumb orbits. Each fresh load opens in first person.
 
-Tap the up arrow beside **Drop stone** or press Space to jump. Water slows the takeoff, and the landing can kick up spray. See [the field guide](UNDERSTORY.md) for the movement and vegetation checks.
+Press **Space** or tap the jump arrow. In chest-deep water the traveler begins to float and the same control initiates a dive. See [the field guide](UNDERSTORY.md) for the movement and vegetation checks.
 
 ## Camera and motion
 
 - `camera.js` follows a point 1.44 m above the terrain. A shoulder offset leaves the center of the view clear. The offset and follow distance decrease in portrait. A clearance test shortens the camera arm for solid footprints, the bed and passing waves. When space opens it eases back out. If the camera is pressed close to the traveler the body is temporarily hidden. The main view also fades leaves between the subject and lens. Their shadows remain intact.
-- `physics.js` integrates walking, turning and stone flight. It times alternating contacts from distance traveled. The front foot samples the same displaced water used for the tide. An impact at that foot drives the local ripple and spray.
-- `traveler.js` drives a 15-joint skeleton. Each leg has a two-segment inverse kinematics solve. Ankle targets use local bed height and slope, with extra lift in water. The torso, head, hands and shoulders also respond to gait, camera direction and throws. `surfaces.js` applies the same skin matrices for the sun, mirrored camera and primary view.
-- The gait is procedural. Sharp turns can still slide a foot and the terrain sampler cannot resolve every small stone. Clothes follow the rig. Rocks and trunks use collision proxies. The reflected image is reprojected between mirror updates, so small details in a reflection can lag the direct view.
+- `physics.js` captures the world point and direction of each footfall at the same substep that stamps sand or disturbs water. The first contact comes after 40 cm of travel from rest. Alternating steps then occur every 75 cm. Only grounded movement advances the stride.
+- `footing.js` indexes static runoff props before the first visibility pass compacts the instance buffers. A one-metre grid rejects distant objects. Probes compare the terrain with the top of nearby triangles under the heel, forefoot, centre and sides. The probe ignores props smaller than 8.3 cm and rises over 32 cm. Collision proxies still block large rocks and trunks. High boulders remain outside the walking route.
+- `stride.js` holds the loaded foot in place, rolls from heel through ball and swings toward a predicted landing. Reversals pivot on the support foot. Braking finishes the free step before shifting weight. A jump carries the departure pose into a knee tuck and extends toward the two landing contacts. `traveler.js` limits pelvis height using both legs' reach, solves the knees and compensates with the spine, shoulders and head. The stone blends from the grip to the physics trajectory. `swim-pose.js` takes over in deeper water. Hidden first-person frames skip the pose solver.
+- The 26-joint rig is procedural. Sharp turns may still pivot across a small stone and a narrow lip between sample points can intersect the foot. Cloth follows the skeleton. The face has no speech or expression rig. The primary, reflection and sun passes share the same skin matrices and hair cutout.
 
 ## Rebuild the character
 
@@ -21,7 +22,13 @@ npm run build
 node tools/standalone.mjs
 ```
 
-The script downloads missing source files, including the large MakeHuman asset packs, and checks their SHA-256 hashes against [the source manifest](../tools/traveler-sources.json). It fits the adult body, polo and cargo shorts, removes covered geometry, builds the woven hat, remaps joint weights and exports the result. Geometry, joint names and UVs live in `public/assets/traveler.glb`. The separate texture files use the mesh names. See [credits](../public/credits.txt) for authors and source licenses.
+The script downloads missing source files, including the large MakeHuman asset packs, and checks their SHA-256 hashes against [the source manifest](../tools/traveler-sources.json). It fits the adult body and clothing, removes covered geometry and remaps source weights. `tools/tailoring.py` shapes the camp collar and frays the hems. `tools/island-wear.mjs` bakes the original leaf, hibiscus, turtle and toucan print into the fitted shirt. `tools/surfer_hair.py` builds a layered crown and facial hair around the jaw. `tools/strands.mjs` bakes the shared clump texture. Hair tips follow a weighted joint while facial hair stays attached to the head. The exporter writes a single portable `public/assets/traveler.glb` and separate WebP maps. See [credits](../public/credits.txt) for authors and source licenses.
+
+## Motion checks
+
+Run `node tests/traveler.test.mjs` for rig integrity, independent incline contact even after visibility culling, planted-foot drift at 30, 60 and 144 Hz, jump, reversal, orbit and stone release. These are simulated time steps. Use `npm run check` followed by `npm run check:webgl` to check the production bundle.
+
+For a repeatable third-person inspection on the desktop, start on the western beach and press **V**. Walk and stop on uneven sand, reverse direction, sprint, jump and throw a stone. Orbit the front and back, then wade and swim. On a local verification build, standing at x 3.3633 and z 2.6982 with heading zero puts the right foot on a shore stone. Check from a rear quarter angle with the camera looking downward. Repeat after ten minutes to check for throttling.
 
 ## Checking the shadow fix
 

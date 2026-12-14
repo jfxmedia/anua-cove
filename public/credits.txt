@@ -81,12 +81,13 @@ https://github.com/makehumancommunity/makehuman/tree/a8bc2d54ff0ac92e78ff71431b1
   MakeHuman contributors, Data Collection AB, Joel Palmius and Jonas Hauquier
   hm08 base, adult morphs, default skeleton and vertex weights
 https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html
-  MakeHuman system assets, skin, Short02 hair, low-poly eyes, iris and eyebrows
+  MakeHuman system assets, skin, low-poly eyes, iris and eyebrows
 https://static.makehumancommunity.org/assets/assetpacks/shirts01.html
   Namuhekam, Polo T-shirt, refitted and recolored
 https://static.makehumancommunity.org/assets/assetpacks/pants01.html
   Cortu Johnstone, Cargo Pants, cropped, refitted and recolored
-The traveler uses a reduced skeleton, a custom sun hat and procedural animation.
+Original for Anua Cove, the 26-joint rig adaptation and procedural animation,
+layered dark hair and beard, camp collar, cut edges and botanical fabric print.
 Exact source files and hashes are in tools/traveler-sources.json in the source archive.
 
 Original for Anua Cove

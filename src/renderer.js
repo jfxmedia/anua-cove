@@ -164,6 +164,7 @@ export function createView(renderer, loaded) {
     marks.draw(renderer, player, time, hour)
     const show = chase.update(player, time)
     avatar.update(player, time, show)
+    if (pebble) avatar.followGrip(player, stone.position)
     camera.updateMatrixWorld()
     projection.eyeToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
     u.eyeDepth.value = swash.level(camera.position.x, camera.position.z, time) - camera.position.y
