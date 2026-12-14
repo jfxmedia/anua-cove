@@ -1,0 +1,7 @@
+dist/index.html matched
+dist/assets/index-DLad5ygL.js matched
+dist/assets/index-CN02ULTp.css matched
+dist/assets/light.png matched
+dist/assets/swell.png matched
+assets/gi-shape.png returned 404
+assets/gi-bounce.png returned 404

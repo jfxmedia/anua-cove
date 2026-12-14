@@ -1,0 +1,1557 @@
+{
+  "version": "156.0.8078.79",
+  "errors": [],
+  "samples": [
+    {
+      "name": "forest",
+      "run": 0,
+      "ms": 9034.200000000186,
+      "stages": [
+        {
+          "pass": "768x336",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 7.8
+        },
+        {
+          "pass": "768x336",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 6.9
+        },
+        {
+          "pass": "768x336",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 7.4
+        },
+        {
+          "pass": "768x336",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 6.4
+        },
+        {
+          "pass": "768x336",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 3.8
+        },
+        {
+          "pass": "1280x1280",
+          "tri": 0,
+          "draws": 1,
+          "stats": {
+            "Wet soles and leaf drip deposits": 0
+          },
+          "ms": 1
+        },
+        {
+          "pass": "wind",
+          "tri": 1320705,
+          "draws": 91,
+          "stats": {
+            "Coconut crowns": 60960,
+            "leaves-lo": 97960,
+            "leaves": 32949,
+            "calathea-lo": 10750,
+            "calathea": 43120,
+            "fern-lo": 19270,
+            "fern": 44550,
+            "arum-lo": 60021,
+            "arum": 66671,
+            "bloom0": 45120,
+            "bloom1": 67620,
+            "bloom2": 41730,
+            "Curved blades, runners and litter": 311768,
+            "Petioles": 78656,
+            "Coastal sedges": 339560
+          },
+          "ms": 724.3
+        },
+        {
+          "pass": "1280x1600",
+          "tri": 775415,
+          "draws": 1,
+          "stats": {
+            "-": 775415
+          },
+          "ms": 1787.2
+        },
+        {
+          "pass": "mirror",
+          "tri": 1178499,
+          "draws": 71,
+          "stats": {
+            "Forest floor, sand fan and seabed": 318208,
+            "tor": 18098,
+            "shard-lo": 3710,
+            "shard": 8396,
+            "granite": 28400,
+            "granite-lo": 2640,
+            "reef-lo": 13000,
+            "reef": 14398,
+            "Coconut trunks": 20150,
+            "Coconut crowns": 47520,
+            "leaves-lo": 139040,
+            "leaves": 32949,
+            "tree": 12150,
+            "tree-lo": 35880,
+            "calathea": 43120,
+            "calathea-lo": 3440,
+            "fern-lo": 5330,
+            "fern": 44550,
+            "arum-lo": 8721,
+            "arum": 66671,
+            "Curved blades, runners and litter": 311040,
+            "Kloofendal sky": 1088
+          },
+          "ms": 615.8
+        },
+        {
+          "pass": "land",
+          "tri": 2266326,
+          "draws": 152,
+          "stats": {
+            "Forest floor, sand fan and seabed": 318208,
+            "tor": 18098,
+            "shard-lo": 3710,
+            "shard": 8396,
+            "granite": 28400,
+            "granite-lo": 2640,
+            "reef-lo": 13000,
+            "reef": 14398,
+            "pebble": 114170,
+            "pebble-lo": 27720,
+            "shell": 45000,
+            "Coconut trunks": 20150,
+            "Coconut crowns": 47520,
+            "leaves-lo": 139040,
+            "leaves": 32949,
+            "tree": 12150,
+            "tree-lo": 35880,
+            "calathea-lo": 18490,
+            "calathea": 43120,
+            "fern-lo": 37720,
+            "fern": 44550,
+            "arum-lo": 80541,
+            "arum": 66671,
+            "Exposed roots": 84267,
+            "Stranded wood": 13676,
+            "Bark curls": 75124,
+            "moss0": 29450,
+            "moss1": 11754,
+            "bloom0": 45120,
+            "bloom2": 41730,
+            "bloom1": 67620,
+            "Curved blades, runners and litter": 311040,
+            "Petioles": 77056,
+            "Coastal sedges": 335240,
+            "-": 640,
+            "Kloofendal sky": 1088,
+            "Water beads, drip tails and impacts": 0
+          },
+          "ms": 5226.5
+        },
+        {
+          "pass": "land",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 199.1
+        },
+        {
+          "pass": "sea",
+          "tri": 520302,
+          "draws": 3,
+          "stats": {
+            "-": 520302
+          },
+          "ms": 365.5
+        },
+        {
+          "pass": "1x1",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 3.8
+        },
+        {
+          "pass": "320x180",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 5.4
+        },
+        {
+          "pass": "160x90",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 4.2
+        },
+        {
+          "pass": "80x45",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0.6
+        },
+        {
+          "pass": "40x23",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0.3
+        },
+        {
+          "pass": "tonemap",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 5.6
+        }
+      ],
+      "tri": 6061271,
+      "calls": 330,
+      "error": 0
+    },
+    {
+      "name": "sea",
+      "run": 0,
+      "ms": 5406.300000000279,
+      "stages": [
+        {
+          "pass": "wind",
+          "tri": 1320705,
+          "draws": 91,
+          "stats": {
+            "Coconut crowns": 60960,
+            "leaves-lo": 97960,
+            "leaves": 32949,
+            "calathea-lo": 10750,
+            "calathea": 43120,
+            "fern-lo": 19270,
+            "fern": 44550,
+            "arum-lo": 60021,
+            "arum": 66671,
+            "bloom0": 45120,
+            "bloom1": 67620,
+            "bloom2": 41730,
+            "Curved blades, runners and litter": 311768,
+            "Petioles": 78656,
+            "Coastal sedges": 339560
+          },
+          "ms": 649.2
+        },
+        {
+          "pass": "1280x1600",
+          "tri": 775415,
+          "draws": 1,
+          "stats": {
+            "-": 775415
+          },
+          "ms": 1776.8
+        },
+        {
+          "pass": "mirror",
+          "tri": 750102,
+          "draws": 74,
+          "stats": {
+            "Forest floor, sand fan and seabed": 318208,
+            "earth": 98510,
+            "Offshore canopy": 24264,
+            "tor": 18098,
+            "tor-lo": 23000,
+            "shard-lo": 20140,
+            "shard": 16792,
+            "granite": 14200,
+            "granite-lo": 31680,
+            "reef-lo": 65000,
+            "reef": 14398,
+            "Coconut trunks": 4732,
+            "Coconut crowns": 10752,
+            "leaves-lo": 70310,
+            "tree-lo": 17250,
+            "Curved blades, runners and litter": 1680,
+            "Kloofendal sky": 1088
+          },
+          "ms": 268.6
+        },
+        {
+          "pass": "land",
+          "tri": 812452,
+          "draws": 84,
+          "stats": {
+            "Forest floor, sand fan and seabed": 318208,
+            "earth": 98510,
+            "Offshore canopy": 24264,
+            "tor": 18098,
+            "tor-lo": 23000,
+            "shard-lo": 20140,
+            "shard": 16792,
+            "granite": 14200,
+            "granite-lo": 31680,
+            "reef-lo": 39000,
+            "reef": 14398,
+            "pebble-lo": 24310,
+            "pebble": 26950,
+            "shell": 27500,
+            "Coconut trunks": 4004,
+            "Coconut crowns": 26976,
+            "leaves-lo": 59250,
+            "tree-lo": 14950,
+            "Stranded wood": 6814,
+            "Curved blades, runners and litter": 1680,
+            "-": 640,
+            "Kloofendal sky": 1088,
+            "Water beads, drip tails and impacts": 0
+          },
+          "ms": 1863.1
+        },
+        {
+          "pass": "land",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 100.7
+        },
+        {
+          "pass": "sea",
+          "tri": 520302,
+          "draws": 3,
+          "stats": {
+            "-": 520302
+          },
+          "ms": 707.6
+        },
+        {
+          "pass": "1x1",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 1.1
+        },
+        {
+          "pass": "320x180",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 2.8
+        },
+        {
+          "pass": "160x90",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 22.8
+        },
+        {
+          "pass": "80x45",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 1.2
+        },
+        {
+          "pass": "40x23",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0.5
+        },
+        {
+          "pass": "tonemap",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 5.7
+        }
+      ],
+      "tri": 4178990,
+      "calls": 260,
+      "error": 0
+    },
+    {
+      "name": "trail",
+      "run": 0,
+      "ms": 5005.200000000186,
+      "stages": [
+        {
+          "pass": "1280x1280",
+          "tri": 0,
+          "draws": 1,
+          "stats": {
+            "Wet soles and leaf drip deposits": 0
+          },
+          "ms": 0.6
+        },
+        {
+          "pass": "wind",
+          "tri": 1320705,
+          "draws": 91,
+          "stats": {
+            "Coconut crowns": 60960,
+            "leaves-lo": 97960,
+            "leaves": 32949,
+            "calathea-lo": 10750,
+            "calathea": 43120,
+            "fern-lo": 19270,
+            "fern": 44550,
+            "arum-lo": 60021,
+            "arum": 66671,
+            "bloom0": 45120,
+            "bloom1": 67620,
+            "bloom2": 41730,
+            "Curved blades, runners and litter": 311768,
+            "Petioles": 78656,
+            "Coastal sedges": 339560
+          },
+          "ms": 732.1
+        },
+        {
+          "pass": "1280x1600",
+          "tri": 775415,
+          "draws": 1,
+          "stats": {
+            "-": 775415
+          },
+          "ms": 1703.8
+        },
+        {
+          "pass": "mirror",
+          "tri": 792795,
+          "draws": 34,
+          "stats": {
+            "Forest floor, sand fan and seabed": 318208,
+            "granite-lo": 2640,
+            "reef-lo": 6500,
+            "Coconut trunks": 9870,
+            "Coconut crowns": 21600,
+            "leaves-lo": 112970,
+            "leaves": 25627,
+            "tree-lo": 32890,
+            "tree": 9450,
+            "calathea": 43120,
+            "calathea-lo": 3440,
+            "fern-lo": 5330,
+            "fern": 44550,
+            "arum-lo": 8721,
+            "arum": 66671,
+            "Curved blades, runners and litter": 80120,
+            "Kloofendal sky": 1088
+          },
+          "ms": 163.6
+        },
+        {
+          "pass": "land",
+          "tri": 1554336,
+          "draws": 72,
+          "stats": {
+            "Forest floor, sand fan and seabed": 318208,
+            "shard": 8396,
+            "granite-lo": 2640,
+            "reef-lo": 6500,
+            "pebble-lo": 8030,
+            "pebble": 16660,
+            "shell": 8750,
+            "Coconut trunks": 14100,
+            "Coconut crowns": 33600,
+            "leaves-lo": 112970,
+            "leaves": 25627,
+            "tree-lo": 32890,
+            "tree": 9450,
+            "calathea": 43120,
+            "calathea-lo": 11180,
+            "fern-lo": 22960,
+            "fern": 44550,
+            "arum-lo": 41553,
+            "arum": 66671,
+            "Exposed roots": 57779,
+            "Stranded wood": 6862,
+            "Bark curls": 61632,
+            "moss0": 29450,
+            "moss1": 11754,
+            "bloom0": 41280,
+            "bloom2": 37450,
+            "bloom1": 62790,
+            "Curved blades, runners and litter": 204008,
+            "Petioles": 38848,
+            "Coastal sedges": 172900,
+            "-": 640,
+            "Kloofendal sky": 1088,
+            "Water beads, drip tails and impacts": 0
+          },
+          "ms": 1886.3
+        },
+        {
+          "pass": "land",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 149
+        },
+        {
+          "pass": "sea",
+          "tri": 520302,
+          "draws": 3,
+          "stats": {
+            "-": 520302
+          },
+          "ms": 318.6
+        },
+        {
+          "pass": "1x1",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 12.5
+        },
+        {
+          "pass": "320x180",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 4.5
+        },
+        {
+          "pass": "160x90",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 1.9
+        },
+        {
+          "pass": "80x45",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0.7
+        },
+        {
+          "pass": "40x23",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0.4
+        },
+        {
+          "pass": "tonemap",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 23.8
+        }
+      ],
+      "tri": 4963567,
+      "calls": 208,
+      "error": 0
+    },
+    {
+      "name": "outlet",
+      "run": 0,
+      "ms": 6245.100000000093,
+      "stages": [
+        {
+          "pass": "1280x1280",
+          "tri": 0,
+          "draws": 1,
+          "stats": {
+            "Wet soles and leaf drip deposits": 0
+          },
+          "ms": 1.2
+        },
+        {
+          "pass": "wind",
+          "tri": 1320705,
+          "draws": 91,
+          "stats": {
+            "Coconut crowns": 60960,
+            "leaves-lo": 97960,
+            "leaves": 32949,
+            "calathea-lo": 10750,
+            "calathea": 43120,
+            "fern-lo": 19270,
+            "fern": 44550,
+            "arum-lo": 60021,
+            "arum": 66671,
+            "bloom0": 45120,
+            "bloom1": 67620,
+            "bloom2": 41730,
+            "Curved blades, runners and litter": 311768,
+            "Petioles": 78656,
+            "Coastal sedges": 339560
+          },
+          "ms": 756
+        },
+        {
+          "pass": "1280x1600",
+          "tri": 775415,
+          "draws": 1,
+          "stats": {
+            "-": 775415
+          },
+          "ms": 1762.7
+        },
+        {
+          "pass": "mirror",
+          "tri": 688436,
+          "draws": 60,
+          "stats": {
+            "Forest floor, sand fan and seabed": 318208,
+            "earth": 98510,
+            "Offshore canopy": 24264,
+            "tor": 18098,
+            "tor-lo": 13800,
+            "shard": 12594,
+            "shard-lo": 14840,
+            "granite": 28400,
+            "granite-lo": 19800,
+            "reef-lo": 41600,
+            "reef": 14398,
+            "driftwood": 2442,
+            "Coconut trunks": 7506,
+            "Coconut crowns": 16992,
+            "leaves-lo": 41080,
+            "tree-lo": 11960,
+            "Curved blades, runners and litter": 2856,
+            "Kloofendal sky": 1088
+          },
+          "ms": 607.1
+        },
+        {
+          "pass": "land",
+          "tri": 790790,
+          "draws": 68,
+          "stats": {
+            "Forest floor, sand fan and seabed": 318208,
+            "earth": 98510,
+            "Offshore canopy": 21456,
+            "tor": 18098,
+            "tor-lo": 13800,
+            "shard": 12594,
+            "shard-lo": 14840,
+            "granite": 28400,
+            "granite-lo": 19800,
+            "reef-lo": 41600,
+            "reef": 14398,
+            "driftwood": 2442,
+            "pebble-lo": 23320,
+            "pebble": 65660,
+            "shell": 32500,
+            "Coconut trunks": 2548,
+            "Coconut crowns": 4992,
+            "leaves-lo": 41080,
+            "tree-lo": 11960,
+            "Curved blades, runners and litter": 2856,
+            "-": 640,
+            "Kloofendal sky": 1088,
+            "Water beads, drip tails and impacts": 0
+          },
+          "ms": 2158.6
+        },
+        {
+          "pass": "land",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 124.7
+        },
+        {
+          "pass": "sea",
+          "tri": 520302,
+          "draws": 3,
+          "stats": {
+            "-": 520302
+          },
+          "ms": 811.8
+        },
+        {
+          "pass": "1x1",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 1.9
+        },
+        {
+          "pass": "320x180",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 3.4
+        },
+        {
+          "pass": "160x90",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 1.5
+        },
+        {
+          "pass": "80x45",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 2.3
+        },
+        {
+          "pass": "40x23",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0.5
+        },
+        {
+          "pass": "tonemap",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 7.2
+        }
+      ],
+      "tri": 4095662,
+      "calls": 230,
+      "error": 0
+    },
+    {
+      "name": "forest",
+      "run": 1,
+      "ms": 7886,
+      "stages": [
+        {
+          "pass": "768x336",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0.4
+        },
+        {
+          "pass": "768x336",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "768x336",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "1280x1280",
+          "tri": 0,
+          "draws": 1,
+          "stats": {
+            "Wet soles and leaf drip deposits": 0
+          },
+          "ms": 0.1
+        },
+        {
+          "pass": "wind",
+          "tri": 1320705,
+          "draws": 91,
+          "stats": {
+            "Coconut crowns": 60960,
+            "leaves-lo": 97960,
+            "leaves": 32949,
+            "calathea-lo": 10750,
+            "calathea": 43120,
+            "fern-lo": 19270,
+            "fern": 44550,
+            "arum-lo": 60021,
+            "arum": 66671,
+            "bloom0": 45120,
+            "bloom1": 67620,
+            "bloom2": 41730,
+            "Curved blades, runners and litter": 311768,
+            "Petioles": 78656,
+            "Coastal sedges": 339560
+          },
+          "ms": 0.9
+        },
+        {
+          "pass": "1280x1600",
+          "tri": 775415,
+          "draws": 1,
+          "stats": {
+            "-": 775415
+          },
+          "ms": 0.1
+        },
+        {
+          "pass": "mirror",
+          "tri": 1178499,
+          "draws": 71,
+          "stats": {
+            "Forest floor, sand fan and seabed": 318208,
+            "tor": 18098,
+            "shard-lo": 3710,
+            "shard": 8396,
+            "granite": 28400,
+            "granite-lo": 2640,
+            "reef-lo": 13000,
+            "reef": 14398,
+            "Coconut trunks": 20150,
+            "Coconut crowns": 47520,
+            "leaves-lo": 139040,
+            "leaves": 32949,
+            "tree": 12150,
+            "tree-lo": 35880,
+            "calathea": 43120,
+            "calathea-lo": 3440,
+            "fern-lo": 5330,
+            "fern": 44550,
+            "arum-lo": 8721,
+            "arum": 66671,
+            "Curved blades, runners and litter": 311040,
+            "Kloofendal sky": 1088
+          },
+          "ms": 1.1
+        },
+        {
+          "pass": "land",
+          "tri": 2266326,
+          "draws": 152,
+          "stats": {
+            "Forest floor, sand fan and seabed": 318208,
+            "tor": 18098,
+            "shard-lo": 3710,
+            "shard": 8396,
+            "granite": 28400,
+            "granite-lo": 2640,
+            "reef-lo": 13000,
+            "reef": 14398,
+            "pebble": 114170,
+            "pebble-lo": 27720,
+            "shell": 45000,
+            "Coconut trunks": 20150,
+            "Coconut crowns": 47520,
+            "leaves-lo": 139040,
+            "leaves": 32949,
+            "tree": 12150,
+            "tree-lo": 35880,
+            "calathea-lo": 18490,
+            "calathea": 43120,
+            "fern-lo": 37720,
+            "fern": 44550,
+            "arum-lo": 80541,
+            "arum": 66671,
+            "Exposed roots": 84267,
+            "Stranded wood": 13676,
+            "Bark curls": 75124,
+            "moss0": 29450,
+            "moss1": 11754,
+            "bloom0": 45120,
+            "bloom2": 41730,
+            "bloom1": 67620,
+            "Curved blades, runners and litter": 311040,
+            "Petioles": 77056,
+            "Coastal sedges": 335240,
+            "-": 640,
+            "Kloofendal sky": 1088,
+            "Water beads, drip tails and impacts": 0
+          },
+          "ms": 1.5
+        },
+        {
+          "pass": "land",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "sea",
+          "tri": 520300,
+          "draws": 3,
+          "stats": {
+            "-": 520300
+          },
+          "ms": 0.1
+        },
+        {
+          "pass": "1x1",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0.1
+        },
+        {
+          "pass": "320x180",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "160x90",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0.1
+        },
+        {
+          "pass": "80x45",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "40x23",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "tonemap",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        }
+      ],
+      "tri": 6061265,
+      "calls": 328,
+      "error": 0
+    },
+    {
+      "name": "sea",
+      "run": 1,
+      "ms": 5560.899999999907,
+      "stages": [
+        {
+          "pass": "wind",
+          "tri": 1320705,
+          "draws": 91,
+          "stats": {
+            "Coconut crowns": 60960,
+            "leaves-lo": 97960,
+            "leaves": 32949,
+            "calathea-lo": 10750,
+            "calathea": 43120,
+            "fern-lo": 19270,
+            "fern": 44550,
+            "arum-lo": 60021,
+            "arum": 66671,
+            "bloom0": 45120,
+            "bloom1": 67620,
+            "bloom2": 41730,
+            "Curved blades, runners and litter": 311768,
+            "Petioles": 78656,
+            "Coastal sedges": 339560
+          },
+          "ms": 0.8
+        },
+        {
+          "pass": "1280x1600",
+          "tri": 775415,
+          "draws": 1,
+          "stats": {
+            "-": 775415
+          },
+          "ms": 0.2
+        },
+        {
+          "pass": "mirror",
+          "tri": 750102,
+          "draws": 74,
+          "stats": {
+            "Forest floor, sand fan and seabed": 318208,
+            "earth": 98510,
+            "Offshore canopy": 24264,
+            "tor": 18098,
+            "tor-lo": 23000,
+            "shard-lo": 20140,
+            "shard": 16792,
+            "granite": 14200,
+            "granite-lo": 31680,
+            "reef-lo": 65000,
+            "reef": 14398,
+            "Coconut trunks": 4732,
+            "Coconut crowns": 10752,
+            "leaves-lo": 70310,
+            "tree-lo": 17250,
+            "Curved blades, runners and litter": 1680,
+            "Kloofendal sky": 1088
+          },
+          "ms": 1.2
+        },
+        {
+          "pass": "land",
+          "tri": 812452,
+          "draws": 84,
+          "stats": {
+            "Forest floor, sand fan and seabed": 318208,
+            "earth": 98510,
+            "Offshore canopy": 24264,
+            "tor": 18098,
+            "tor-lo": 23000,
+            "shard-lo": 20140,
+            "shard": 16792,
+            "granite": 14200,
+            "granite-lo": 31680,
+            "reef-lo": 39000,
+            "reef": 14398,
+            "pebble-lo": 24310,
+            "pebble": 26950,
+            "shell": 27500,
+            "Coconut trunks": 4004,
+            "Coconut crowns": 26976,
+            "leaves-lo": 59250,
+            "tree-lo": 14950,
+            "Stranded wood": 6814,
+            "Curved blades, runners and litter": 1680,
+            "-": 640,
+            "Kloofendal sky": 1088,
+            "Water beads, drip tails and impacts": 0
+          },
+          "ms": 0.8
+        },
+        {
+          "pass": "land",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0.1
+        },
+        {
+          "pass": "sea",
+          "tri": 520300,
+          "draws": 3,
+          "stats": {
+            "-": 520300
+          },
+          "ms": 0.1
+        },
+        {
+          "pass": "1x1",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "320x180",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "160x90",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "80x45",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "40x23",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "tonemap",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0.2
+        }
+      ],
+      "tri": 4178988,
+      "calls": 260,
+      "error": 0
+    },
+    {
+      "name": "trail",
+      "run": 1,
+      "ms": 4885.300000000279,
+      "stages": [
+        {
+          "pass": "1280x1280",
+          "tri": 0,
+          "draws": 1,
+          "stats": {
+            "Wet soles and leaf drip deposits": 0
+          },
+          "ms": 0.3
+        },
+        {
+          "pass": "wind",
+          "tri": 1320705,
+          "draws": 91,
+          "stats": {
+            "Coconut crowns": 60960,
+            "leaves-lo": 97960,
+            "leaves": 32949,
+            "calathea-lo": 10750,
+            "calathea": 43120,
+            "fern-lo": 19270,
+            "fern": 44550,
+            "arum-lo": 60021,
+            "arum": 66671,
+            "bloom0": 45120,
+            "bloom1": 67620,
+            "bloom2": 41730,
+            "Curved blades, runners and litter": 311768,
+            "Petioles": 78656,
+            "Coastal sedges": 339560
+          },
+          "ms": 0.7
+        },
+        {
+          "pass": "1280x1600",
+          "tri": 775415,
+          "draws": 1,
+          "stats": {
+            "-": 775415
+          },
+          "ms": 0.2
+        },
+        {
+          "pass": "mirror",
+          "tri": 792795,
+          "draws": 34,
+          "stats": {
+            "Forest floor, sand fan and seabed": 318208,
+            "granite-lo": 2640,
+            "reef-lo": 6500,
+            "Coconut trunks": 9870,
+            "Coconut crowns": 21600,
+            "leaves-lo": 112970,
+            "leaves": 25627,
+            "tree-lo": 32890,
+            "tree": 9450,
+            "calathea": 43120,
+            "calathea-lo": 3440,
+            "fern-lo": 5330,
+            "fern": 44550,
+            "arum-lo": 8721,
+            "arum": 66671,
+            "Curved blades, runners and litter": 80120,
+            "Kloofendal sky": 1088
+          },
+          "ms": 0.8
+        },
+        {
+          "pass": "land",
+          "tri": 1554336,
+          "draws": 72,
+          "stats": {
+            "Forest floor, sand fan and seabed": 318208,
+            "shard": 8396,
+            "granite-lo": 2640,
+            "reef-lo": 6500,
+            "pebble-lo": 8030,
+            "pebble": 16660,
+            "shell": 8750,
+            "Coconut trunks": 14100,
+            "Coconut crowns": 33600,
+            "leaves-lo": 112970,
+            "leaves": 25627,
+            "tree-lo": 32890,
+            "tree": 9450,
+            "calathea": 43120,
+            "calathea-lo": 11180,
+            "fern-lo": 22960,
+            "fern": 44550,
+            "arum-lo": 41553,
+            "arum": 66671,
+            "Exposed roots": 57779,
+            "Stranded wood": 6862,
+            "Bark curls": 61632,
+            "moss0": 29450,
+            "moss1": 11754,
+            "bloom0": 41280,
+            "bloom2": 37450,
+            "bloom1": 62790,
+            "Curved blades, runners and litter": 204008,
+            "Petioles": 38848,
+            "Coastal sedges": 172900,
+            "-": 640,
+            "Kloofendal sky": 1088,
+            "Water beads, drip tails and impacts": 0
+          },
+          "ms": 1
+        },
+        {
+          "pass": "land",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "sea",
+          "tri": 520300,
+          "draws": 3,
+          "stats": {
+            "-": 520300
+          },
+          "ms": 0.2
+        },
+        {
+          "pass": "1x1",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0.1
+        },
+        {
+          "pass": "320x180",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "160x90",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0.2
+        },
+        {
+          "pass": "80x45",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "40x23",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "tonemap",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0.2
+        }
+      ],
+      "tri": 4963565,
+      "calls": 208,
+      "error": 0
+    },
+    {
+      "name": "outlet",
+      "run": 1,
+      "ms": 6505.600000000093,
+      "stages": [
+        {
+          "pass": "1280x1280",
+          "tri": 0,
+          "draws": 1,
+          "stats": {
+            "Wet soles and leaf drip deposits": 0
+          },
+          "ms": 0.2
+        },
+        {
+          "pass": "wind",
+          "tri": 1320705,
+          "draws": 91,
+          "stats": {
+            "Coconut crowns": 60960,
+            "leaves-lo": 97960,
+            "leaves": 32949,
+            "calathea-lo": 10750,
+            "calathea": 43120,
+            "fern-lo": 19270,
+            "fern": 44550,
+            "arum-lo": 60021,
+            "arum": 66671,
+            "bloom0": 45120,
+            "bloom1": 67620,
+            "bloom2": 41730,
+            "Curved blades, runners and litter": 311768,
+            "Petioles": 78656,
+            "Coastal sedges": 339560
+          },
+          "ms": 0.6
+        },
+        {
+          "pass": "1280x1600",
+          "tri": 775415,
+          "draws": 1,
+          "stats": {
+            "-": 775415
+          },
+          "ms": 0.4
+        },
+        {
+          "pass": "mirror",
+          "tri": 688436,
+          "draws": 60,
+          "stats": {
+            "Forest floor, sand fan and seabed": 318208,
+            "earth": 98510,
+            "Offshore canopy": 24264,
+            "tor": 18098,
+            "tor-lo": 13800,
+            "shard": 12594,
+            "shard-lo": 14840,
+            "granite": 28400,
+            "granite-lo": 19800,
+            "reef-lo": 41600,
+            "reef": 14398,
+            "driftwood": 2442,
+            "Coconut trunks": 7506,
+            "Coconut crowns": 16992,
+            "leaves-lo": 41080,
+            "tree-lo": 11960,
+            "Curved blades, runners and litter": 2856,
+            "Kloofendal sky": 1088
+          },
+          "ms": 0.9
+        },
+        {
+          "pass": "land",
+          "tri": 790790,
+          "draws": 68,
+          "stats": {
+            "Forest floor, sand fan and seabed": 318208,
+            "earth": 98510,
+            "Offshore canopy": 21456,
+            "tor": 18098,
+            "tor-lo": 13800,
+            "shard": 12594,
+            "shard-lo": 14840,
+            "granite": 28400,
+            "granite-lo": 19800,
+            "reef-lo": 41600,
+            "reef": 14398,
+            "driftwood": 2442,
+            "pebble-lo": 23320,
+            "pebble": 65660,
+            "shell": 32500,
+            "Coconut trunks": 2548,
+            "Coconut crowns": 4992,
+            "leaves-lo": 41080,
+            "tree-lo": 11960,
+            "Curved blades, runners and litter": 2856,
+            "-": 640,
+            "Kloofendal sky": 1088,
+            "Water beads, drip tails and impacts": 0
+          },
+          "ms": 0.8
+        },
+        {
+          "pass": "land",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "sea",
+          "tri": 520300,
+          "draws": 3,
+          "stats": {
+            "-": 520300
+          },
+          "ms": 0.1
+        },
+        {
+          "pass": "1x1",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0.1
+        },
+        {
+          "pass": "320x180",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "160x90",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "80x45",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0.1
+        },
+        {
+          "pass": "40x23",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        },
+        {
+          "pass": "tonemap",
+          "tri": 2,
+          "draws": 1,
+          "stats": {
+            "-": 2
+          },
+          "ms": 0
+        }
+      ],
+      "tri": 4095660,
+      "calls": 230,
+      "error": 0
+    }
+  ],
+  "gl": [
+    "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    640,
+    360
+  ]
+}

@@ -1,0 +1,66 @@
+{
+  "day": {
+    "beforeCalls": 162,
+    "afterCalls": 162,
+    "changedPixels": 0,
+    "meanAbsChannelCode": 0,
+    "maxAbsChannelCode": 0,
+    "changedOver5": 0,
+    "region": null
+  },
+  "sunset": {
+    "beforeCalls": 170,
+    "afterCalls": 170,
+    "changedPixels": 0,
+    "meanAbsChannelCode": 0,
+    "maxAbsChannelCode": 0,
+    "changedOver5": 0,
+    "region": null
+  },
+  "calm": {
+    "beforeCalls": 98,
+    "afterCalls": 98,
+    "changedPixels": 0,
+    "meanAbsChannelCode": 0,
+    "maxAbsChannelCode": 0,
+    "changedOver5": 0,
+    "region": null
+  },
+  "spring": {
+    "beforeCalls": 203,
+    "afterCalls": 203,
+    "changedPixels": 0,
+    "meanAbsChannelCode": 0,
+    "maxAbsChannelCode": 0,
+    "changedOver5": 0,
+    "region": null
+  },
+  "crest": {
+    "beforeCalls": 165,
+    "afterCalls": 165,
+    "changedPixels": 41213,
+    "meanAbsChannelCode": 4.192381291547958,
+    "maxAbsChannelCode": 180,
+    "changedOver5": 33711,
+    "region": [
+      0,
+      135,
+      779,
+      278
+    ]
+  },
+  "strike": {
+    "beforeCalls": 94,
+    "afterCalls": 94,
+    "changedPixels": 44421,
+    "meanAbsChannelCode": 2.831499287749288,
+    "maxAbsChannelCode": 198,
+    "changedOver5": 28281,
+    "region": [
+      261,
+      101,
+      512,
+      322
+    ]
+  }
+}

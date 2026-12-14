@@ -1,0 +1,72 @@
+{
+  "browser": "156.0.8078.79",
+  "clock": "injected wall time in ms",
+  "emulatedTouch": true,
+  "samples": [
+    {
+      "advance": 0,
+      "time": "09:42",
+      "icon": "#sun",
+      "selected": "09:42",
+      "first": "true"
+    },
+    {
+      "advance": 0,
+      "time": "06:00",
+      "icon": "#sun",
+      "selected": "06:00",
+      "first": "true"
+    },
+    {
+      "advance": 10785000,
+      "time": "17:59",
+      "icon": "#sun",
+      "selected": "17:59",
+      "first": "true"
+    },
+    {
+      "advance": 15000,
+      "time": "18:00",
+      "icon": "#moon",
+      "selected": "18:00",
+      "first": "true"
+    },
+    {
+      "advance": 5400000,
+      "time": "00:00",
+      "icon": "#moon",
+      "selected": "00:00",
+      "first": "true"
+    },
+    {
+      "advance": 5400000,
+      "time": "06:00",
+      "icon": "#sun",
+      "selected": "06:00",
+      "first": "true"
+    },
+    {
+      "advance": 0,
+      "time": "23:57",
+      "icon": "#moon",
+      "selected": "23:57",
+      "first": "true"
+    },
+    {
+      "advance": 0,
+      "time": "00:01",
+      "icon": "#moon",
+      "selected": "00:01",
+      "first": "true"
+    }
+  ],
+  "errors": [],
+  "samplerCount": 21,
+  "maxTextures": 32,
+  "renderer": "WebKit WebGL",
+  "size": [
+    780,
+    360
+  ],
+  "error": 0
+}

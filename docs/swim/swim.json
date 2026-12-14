@@ -1,0 +1,142 @@
+{
+  "url": "https://anua-cove.jesf777.workers.dev/?verify&start=swim&hour=9.7",
+  "errors": [],
+  "browser": "156.0.8078.79",
+  "touch": false,
+  "launch": {
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "gl": 0,
+    "size": [
+      864,
+      486
+    ],
+    "gi": "off",
+    "action": "Dive",
+    "pos": [
+      -2.2752377365064147,
+      0.24129347828831882,
+      -15.661788300998785
+    ],
+    "camera": [
+      -2.7211073047296406,
+      1.0159058078444136,
+      -13.077835807743337
+    ],
+    "angle": [
+      -0.39,
+      -0.26,
+      -0.32345243873435764
+    ],
+    "depth": 1.9060999920196915,
+    "waterY": 0.013655183055758505,
+    "swimming": true,
+    "diving": false,
+    "strokes": 0,
+    "bubbles": 0,
+    "dives": 0,
+    "under": 0,
+    "swam": 0.012900568916935334
+  },
+  "swimming": {
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "gl": 0,
+    "size": [
+      864,
+      486
+    ],
+    "gi": "off",
+    "action": "Dive",
+    "pos": [
+      -1.774426140291732,
+      0.1945822442341896,
+      -16.8747134519018
+    ],
+    "camera": [
+      -2.2186812375849834,
+      0.9719426652632801,
+      -14.294688586976445
+    ],
+    "angle": [
+      -0.39,
+      -0.26,
+      -1.322215504880015
+    ],
+    "depth": 2.1507901950948654,
+    "waterY": 0.024453144548060038,
+    "swimming": true,
+    "diving": false,
+    "strokes": 2,
+    "bubbles": 0,
+    "dives": 0,
+    "under": 0,
+    "swam": 1.325305302988195
+  },
+  "dive": {
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "gl": 0,
+    "size": [
+      864,
+      486
+    ],
+    "gi": "off",
+    "action": "Surface",
+    "pos": [
+      -0.9678361062362579,
+      -1.7706472673934326,
+      -18.72623247687637
+    ],
+    "camera": [
+      -1.412090805446348,
+      -1.3456472672414,
+      -16.146208580393786
+    ],
+    "angle": [
+      -0.39,
+      -0.26,
+      -1.90987584271357
+    ],
+    "depth": 2.8128851956756438,
+    "waterY": 0.014943148000961557,
+    "swimming": true,
+    "diving": true,
+    "strokes": 2,
+    "bubbles": 26,
+    "dives": 1,
+    "under": 1.3805970149253757,
+    "swam": 3.34490996898152
+  },
+  "surface": {
+    "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "gl": 0,
+    "size": [
+      864,
+      486
+    ],
+    "gi": "off",
+    "action": "Dive",
+    "pos": [
+      -0.6562356865406451,
+      0.45111413465823164,
+      -19.29795496142977
+    ],
+    "camera": [
+      -0.8535650628859384,
+      2.2721666291734026,
+      -21.273987338566684
+    ],
+    "angle": [
+      2.95,
+      -0.72,
+      -0.33004211977075565
+    ],
+    "depth": 3.292900241691169,
+    "waterY": 0.06884355492198728,
+    "swimming": true,
+    "diving": false,
+    "strokes": 2,
+    "bubbles": 26,
+    "dives": 1,
+    "under": 3.761451715780041,
+    "swam": 4.01849982831062
+  }
+}

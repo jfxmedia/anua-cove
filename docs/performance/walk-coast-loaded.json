@@ -1,0 +1,122 @@
+{
+  "timestamp": "2026-12-14T14:16:30.101Z",
+  "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+  "renderer": "Three.js r187 · WebGL 2",
+  "driver": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "view": "First person",
+  "movingShadowFrames": 8,
+  "quality": "High",
+  "lighting": "Advanced",
+  "gi": "Off",
+  "water": {
+    "caustics": 2,
+    "reflections": 2,
+    "wavelets": 2,
+    "mist": true,
+    "foam": 1.5
+  },
+  "causticFrames": 8,
+  "rockSpray": 58,
+  "ledgeDrips": 89,
+  "diveBubbles": 0,
+  "crestSpray": 24,
+  "shoreImplementation": "WebAssembly",
+  "sections": {
+    "trail": {
+      "frames": 1,
+      "mean": 10571.400000000373,
+      "p95": 10571.400000000373,
+      "fps": 0.09459485025634871,
+      "meanDraws": 300,
+      "meanTriangles": 5446342,
+      "shoreCpuMs": 16.299999999813735,
+      "shoreCpuP95Ms": 16.299999999813735
+    },
+    "aroundRock": {
+      "frames": 3,
+      "mean": 5583.766666666605,
+      "p95": 7022.399999999441,
+      "fps": 0.17909057804469106,
+      "meanDraws": 180.66666666666666,
+      "meanTriangles": 2727286.6666666665,
+      "shoreCpuMs": 33,
+      "shoreCpuP95Ms": 35.60000000055879
+    },
+    "wade": {
+      "frames": 3,
+      "mean": 3473.566666666729,
+      "p95": 4396.100000000559,
+      "fps": 0.2878885295613487,
+      "meanDraws": 102.33333333333333,
+      "meanTriangles": 1296837,
+      "shoreCpuMs": 31.46666666616996,
+      "shoreCpuP95Ms": 33.39999999944121
+    },
+    "lookBack": {
+      "frames": 1,
+      "mean": 7752,
+      "p95": 7752,
+      "fps": 0.12899896800825594,
+      "meanDraws": 262,
+      "meanTriangles": 5242569,
+      "shoreCpuMs": 40.5,
+      "shoreCpuP95Ms": 40.5
+    }
+  },
+  "creek": {
+    "inflow": 0.2413306986630946,
+    "exchange": 0.43335387468293607,
+    "skipped": 36.34340000000042,
+    "steps": 57
+  },
+  "shallowWater": {
+    "steps": 169,
+    "exchange": -0.22310389418578236,
+    "skipped": 36.343400000000436,
+    "addedFoam": 0.12806597184298074,
+    "impacts": 0,
+    "infiltrated": 0
+  },
+  "sandPools": {
+    "steps": 169,
+    "exchange": 0.020320549563499844,
+    "skipped": 36.343400000000436,
+    "addedFoam": 0.017864564500054397,
+    "impacts": 1,
+    "infiltrated": 0.0024550540448140807
+  },
+  "swimming": {
+    "seconds": 0,
+    "metres": 0,
+    "submergedSeconds": 0,
+    "dives": 0,
+    "strokes": 0
+  },
+  "waveletSteps": 71,
+  "sprayReturns": 465,
+  "rippleImpacts": 27,
+  "seaMist": 48,
+  "probeBytes": 526500,
+  "localProbeFrames": 0,
+  "resolution": "640 × 360",
+  "scale": 1,
+  "hour": 9.7,
+  "seconds": 45.49540000000037,
+  "frames": 8,
+  "mean": 5686.925000000047,
+  "p95": 10571.400000000373,
+  "fps": 0.17584195325241528,
+  "metres": 53.24727517746048,
+  "wetSteps": 26,
+  "stoneSplashes": 1,
+  "frameIntervalsMs": [
+    10571.400000000373,
+    4819.700000000186,
+    7022.399999999441,
+    4909.200000000186,
+    4396.100000000559,
+    3183.699999999255,
+    2840.9000000003725,
+    7752
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "http": 200,
+  "freshContext": true,
+  "emulatedTouch": true,
+  "version": "156.0.8078.79",
+  "size": [
+    780,
+    360
+  ],
+  "firstPerson": "true",
+  "glError": 0,
+  "assets": 110,
+  "errors": []
+}
