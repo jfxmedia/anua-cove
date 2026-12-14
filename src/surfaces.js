@@ -7,6 +7,7 @@ import * as T from 'three'
 import { first, uniform } from './atmosphere.js'
 import { groundHelpers, groundShader } from './ground-shader.js'
 import { wavesGLSL } from './surf.js'
+import { windGLSL } from './leaf-wind.js'
 import { hingeGLSL } from './brush.js'
 import { materialLightGLSL } from './contact-light.js'
 import { reflectionGLSL } from './reflection.js'
@@ -16,6 +17,7 @@ const vert =
   wavesGLSL +
   waveletGLSL +
   hingeGLSL +
+  windGLSL +
   `
 #ifdef FLEX
 attribute float breeze;
@@ -52,12 +54,15 @@ void main(){
  norm=normalize(mat3(modelMatrix)*n);
  coord=uv;
  #ifdef FOLIAGE
-  float wave=sin(pos.x*.93+pos.z*.49-t*1.87)+.52*sin(t*2.85+pos.z*1.53+pos.y);
   #ifdef FROND
+   // Exposed crowns catch passing gusts. Keep the base tied to the trunk.
    float bend=uv.y*uv.y;
-   pos+=vec3(.138,.18,.082)*wave*bend+vec3(.0,.072,.009)*sin(t*4.6+pos.x*3.8+pos.y)*bend;
+   float gust=.48+.26*sin(.57*t-.21*pos.z)+.18*sin(.93*t+.37*pos.x);
+   float wave=sin(pos.x*.63+pos.z*.39-t*1.52)+.47*sin(t*2.49+pos.z*.95+pos.y);
+   pos+=bend*gust*(vec3(.138,.18,.082)*wave+vec3(.0,.056,.009)*sin(t*4.6+pos.x*3.8+pos.y));
   #elif defined(FLEX) || defined(SOFT)
-   flexPlant(pos,norm);
+   vec2 rest=pos.xz;
+   float slot=flexPlant(pos,norm);
    #ifdef FLEX
     float wind=breeze;
    #else
@@ -66,10 +71,14 @@ void main(){
      wind*=.43;
     #endif
    #endif
-   pos+=vec3(.055,.012,.025)*wave*wind;
-   norm=normalize(norm+.21*wind*wave*vec3(.3,.28,.17));
+   float pulse=wind*flutter(slot,rest,t);
+   pos+=vec3(.76,.63,.27)*pulse;
+   norm=normalize(norm+vec3(.6,1.6,.4)*pulse);
   #else
-   pos+=vec3(.055,.012,.025)*wave*smoothstep(0.,.75,position.y);
+   // Each broadleaf crown has its own lulls. The scanned wood stays still.
+   vec2 root=instanceMatrix[3].xz;
+   float seed=1.+floor(4095.*fract(dot(root,vec2(.271,.614))));
+   pos+=vec3(.71,.52,.28)*flutter(seed,root,t)*smoothstep(.24,.92,position.y);
   #endif
  #endif
  #ifndef SUN_PASS

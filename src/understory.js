@@ -137,7 +137,7 @@ function rosettes(env, tips) {
   function stalk(x, y, z, ex, ey, ez, r, curve, id = 0) {
     const g = cell(stalks, x, z),
       o = g.P.length / 3
-    const n = 4
+    const n = Math.abs(ey - y) < 0.46 ? 2 : 4
     for (let i = 0; i <= n; i++) {
       const t = i / n,
         d = t * (1 + curve * (1 - t))
@@ -167,7 +167,7 @@ function rosettes(env, tips) {
       g = cell(batches, x, z)
     const curl = rand() - 0.5,
       lean = (rand() - 0.5) * 0.72
-    const steps = near
+    const originalSteps = near
       ? env.compact
         ? 12
         : 20
@@ -180,7 +180,12 @@ function rosettes(env, tips) {
             ? 6
             : 9
           : 7
-    const spans = near ? (env.compact ? 6 : 10) : dying || runner ? (env.compact ? 2 : 4) : 4
+    // Keep specimen silhouettes and the wet tips at their full resolution.
+    // A short runner or fallen leaf needs only a midrib and two edges.
+    const originalSpans = near ? (env.compact ? 6 : 10) : dying || runner ? (env.compact ? 2 : 4) : 4
+    const light = !near && (dying || runner || len < 0.51)
+    const spans = light ? 2 : originalSpans
+    const steps = light ? (dying ? 4 : 5) : originalSteps
     const begin = g.P.length / 3
     const lift = dying ? 0.006 : 0,
       wind = dying ? 0.026 : runner ? 0.19 : 1
@@ -232,6 +237,9 @@ function rosettes(env, tips) {
           tips.push({ x: X, y: Y, z: Z, id, wind, floor: land(X, Z) })
       }
     }
+    // The original scatter stream includes a tone sample per vertex.
+    // Advance it to keep every subsequent plant in its authored position.
+    for (let i = (steps + 1) * (spans + 1); i < (originalSteps + 1) * (originalSpans + 1); i++) rand()
   }
   function rosette(type, x, z, S, start, extent, feature) {
     const y = land(x, z) - 0.028,

@@ -57,7 +57,7 @@ export const mats = [
   [2, -19.5, 46.6, 2.8, 1.84, 0.27, false],
 ]
 
-const stands = [
+export const stands = [
   // Windward headlands, dense western slope and a fern hollow
   [-31, -5, 9, 4, 1.42, 5, 38],
   [-29, 10, 10, 6, 1.06, 6, 46],

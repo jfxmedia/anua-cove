@@ -199,6 +199,7 @@ export function sceneryVisibility(world, light) {
     else if (flags.ROOTS || flags.MOSS || id === 'pebble' || id === 'shell') reach = 24
     else if (flags.MUSA) reach = 42
     else if (flags.FLEX || flags.SOFT) reach = 30
+    reach = mesh.userData.foliageRange ?? reach
     if (Number.isFinite(reach)) {
       const activate = job
       const bounds = new T.Sphere(origin, reach)
