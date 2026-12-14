@@ -1,0 +1,88 @@
+# Refraction, shadows and shoreline reflections
+
+Stand thigh-deep at the spring, press **V**, zoom in and orbit until the hat crosses a sunlit patch of the bed. The shadow of a frond should continue past the brim. Turn toward the sand to see the short shadows of the low plants beside the softer palms. Wade out and look back at the wet rocks from near water level.
+
+| Previous build | Updated build |
+| --- | --- |
+| ![Pixels that lost refraction highlighted in pink](water-light/legacy-mask.png) | ![Same wading camera in the updated game](water-light/brim.png) |
+| ![Palm shadow and shoulder before](water-light/legacy-shade.png) | ![Palm shadow and shoulder after](water-light/shade.png) |
+
+These are local WebGL renders. The pink diagnostic runs only in the offline check.
+
+## What caused the second outline
+
+[The water shader](../src/water.js) looks up the bottom at a displaced screen coordinate. The opaque buffer also contains the hat, shirt, banks and stones. When that lookup landed on something close, the old code switched instantly to the original coordinate. These pixels saw a different part of the sand. The outline traced the foreground object displaced by the refraction offset.
+
+The replacement reconstructs height along the displaced camera ray. It checks a little past the intended lookup and tests halfway along long displacements near the camera. Only where a crossing is detected does it bisect the interval to find safe water, allowing for the bilinear colour footprint. A smooth ramp eases the bend before the edge. In third person the projected dry portion of the body also limits the bend around thin features like the brim. Submerged body parts, caustics and reflections remain visible.
+
+A screen buffer can never reveal the ground hidden behind an opaque object. Thin, overlapping surfaces can still exhaust the safe interval. The diagnostic counts pixels where the guard had to revert immediately, across the **whole frame**. The count only measures this particular failure mode.
+
+| Fixed 580 × 600 view | Previous hard fallback | Remaining hard fallback |
+| --- | ---: | ---: |
+| Hat against the stream | 4,074 | 14 |
+| Across the pool | 3,903 | 0 |
+| Shoulder crossing a palm shadow | 2,554 | 0 |
+
+The remaining 14 pixels were all in the top 104 rows near the distant coast. The diagnostic counts a saturated magenta marker after exposure. The shots use the same camera, time and sun position in both builds.
+
+## Direct sun
+
+[The palm grove](https://everythingplayadelcarmen.com/wp-content/uploads/2014/06/DSC02225.jpg) and [the open spring](https://everythingplayadelcarmen.com/wp-content/uploads/2014/06/DSC02223-e1424978183368.jpg) at Punta Esmeralda show soft merging palm shadows, tighter dark detail at the feet of objects, and a readable bottom between patches of reflected sky. These photographs from [Everything Playa del Carmen](https://everythingplayadelcarmen.com/the-secret-beach-in-playa-del-carmen-where-locals-have-fun-shhhhh/) were visual references only.
+
+The solar disc spans roughly 0.53°. At 6 m from the caster a straight edge on a surface normal to the sun has a full transition around 56 mm wide. Its central 10–90% band is about 38 mm for a uniform disc. The two existing 3072 × 3072 sun maps cover 40 m, giving 13 mm texels. A map under a close camera needs stable fractional coverage.
+
+[The filter](../src/atmosphere.js) groups adjacent weights into hardware bilinear depth comparisons. Fixed geometry gets a compact 3 × 3 filter in four reads. Leaves and the moving character get a 5 × 5 filter in nine. A fully shadowed fixed sample can skip the second kernel. Short contact rays still ground nearby detail. The high path uses at most 13 filtered comparisons for this function, previously 14. The wind animation, shadow update cadence and map sizes are unchanged.
+
+The old kernel switched radius using two blocker tests at the centre. The new widths are approximations for each caster group. The filter does not measure the height of each individual leaf. Full PCSS would require a raw blocker-depth search and more filtering work. The ocean already uses all 16 guaranteed fragment samplers.
+
+| Controlled WebGL edge | Previous 10–90% | Updated 10–90% | Previous → updated distinct 8-bit levels |
+| --- | ---: | ---: | ---: |
+| Fixed | 16.68 mm | 28.48 mm | 126 → 192 |
+| Moving | 32.15 mm | 37.43 mm | 182 → 236 |
+
+The edge test runs the actual fragment functions over eight map texels at 64 samples per texel. Both transitions were monotonic. The largest step fell from 4 to 2 levels and the new grouped kernels matched the direct weighted reference to within 0.5 of one level on SwiftShader. This measures filter behaviour, independent of material detail, animation or display resolution.
+
+## Reflections
+
+![Shore reflected in the sea at a low angle](water-light/reef.png)
+
+[One cached mirror](../src/reflection.js) follows the resting water height up the channel to the pool at +0.234 m. The mirrored scene rejects submerged pieces of the bank, scanned rocks and swimmer at their local waterline. Its alpha stores a compressed camera depth. Both wet sand and water project a world-space reflected ray into that same view. The estimated hit distance lets a nearby rock shift less than distant leaves. The shader filters that lookup as the projected normal variation grows, and suppresses direct sky reflections from downward-facing rays. The water uses the unpolarised Fresnel equations at an air-to-water index ratio of 1.333.
+
+The extra mirror-depth lookup uses the existing colour texture. There is no new scene pass, render target, sampler, or increase in reflection frequency. A single plane cannot reproduce multiple bounces or resolve every overlapping surface and off-screen object. The shader blends to sky at the mirror boundary. Individual waves still affect normals and positions.
+
+## Reproduce locally
+
+Run from the project directory with Chromium and the npm dependencies installed. Set CHROME to the path of the executable if needed. The tools load the build from disk and only write local captures.
+
+```sh
+npm run build
+node --test --test-isolation=none tests/*.test.mjs
+node tools/shadow-edge.mjs
+W=580 H=600 VIEWS=glancing,reef,brim,brim-mask,wade,wade-mask,shade,shade-mask,bank,frond,swimming,night node tools/water-light-check.mjs
+DRAW_LIMIT=1 W=460 H=280 VIEWS=inland,night,creek node tools/sampler-check.mjs captures/light-limit
+W=460 H=280 RUNS=5 TOUCH=1 VIEWS=shade,palm,reef node tools/water-light-check.mjs captures/light-motion
+```
+
+Use ARCHIVE pointing to a saved dist directory to test an older build. For the edge test use BASELINE pointing to the previous src/atmosphere.js. Chromium 156 with ANGLE SwiftShader passed the 16-fragment-texture compatibility check. All 69 programs linked, the sea used 16 and the rock shader used 15. All 95 project tests passed.
+
+## Short motion comparison
+
+The [previous build](water-light/motion-before.json) and [release](water-light/motion-after.json) ran sequentially in Chromium 156 on ANGLE SwiftShader, with a 460 × 280 drawing buffer and touch emulation. For each view the driver captured five frames at 1/60 s simulation intervals. Timing excludes each reset frame, includes two cached and two refreshed mirror frames per view, and ends after a synchronous GPU readback. These are software capture costs. The four samples per camera do not establish sustained performance or predict a laptop or phone frame rate.
+
+| Camera | Previous mean ms | Updated mean ms | Mean draws in both |
+| --- | ---: | ---: | ---: |
+| Wading in shade | 3,909.9 | 4,117.6 | 197 |
+| Palm grove | 4,289.7 | 4,411.1 | 176.25 |
+| Reef | 7,124.9 | 7,460.3 | 227.5 |
+| All 12 measured frames | 5,108.2 | 5,329.7 | 200.25 |
+
+The mean capture time increased 4.34%. Both versions used 107 textures and 69 programs. In the wading shot, the average number of pixels changing by more than 40 luma codes per frame dropped from 38.25 to 7. That count covers the full width from row 73 down, using absolute changes of 0.2126 R + 0.7152 G + 0.0722 B on the rendered 8-bit channels. It includes legitimate wave motion as well as discontinuities. It is a diagnostic for this shot only.
+
+For hardware checks, press **P** to verify the renderer and internal resolution. Run the timed walk after a fresh load and again after ten minutes at the same resolution. Also orbit the wading character and compare the worst frame times in the pool. The timed walk follows the original beach route.
+
+## Reading
+
+- [GPU Gems 2 on refraction masks](https://developer.nvidia.com/gpugems/gpugems2/part-ii-shading-lighting-and-shadows/chapter-19-generic-refraction-simulation) and [Looking Through Water](https://catlikecoding.com/unity/tutorials/flow/looking-through-water/) illustrate foreground contamination in screen-space refraction.
+- [GPU Gems on shadow map antialiasing](https://developer.nvidia.com/gpugems/gpugems/part-ii-lighting-and-shadows/chapter-11-shadow-map-antialiasing), [MJP’s sample](https://therealmjp.github.io/posts/shadow-maps/) and [Filament’s shadow shader](https://github.com/google/filament/blob/main/shaders/src/surface_shadowing.fs) cover bilinear comparisons and Ignacio Castaño’s optimised PCF technique.
+- [NVIDIA’s integration paper](https://developer.download.nvidia.com/whitepapers/2008/PCSS_Integration.pdf) explains the costs of contact-hardening soft shadows. [Three.js LightShadow](https://threejs.org/docs/pages/LightShadow.html) describes the banding and bias tradeoffs of simply increasing the radius.
+- [Filament’s material model](https://google.github.io/filament/Filament.md.html) covers dielectric response and filtering of specular detail.

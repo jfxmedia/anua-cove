@@ -1,0 +1,20 @@
+{
+  "inland": {
+    "meanAbsRGB": 0.05616485507246377,
+    "max": 6,
+    "channelsOverTen": 0,
+    "totalChannels": 1104000
+  },
+  "opening": {
+    "meanAbsRGB": 0.041702898550724635,
+    "max": 21,
+    "channelsOverTen": 16,
+    "totalChannels": 1104000
+  },
+  "night": {
+    "meanAbsRGB": 0.020178442028985506,
+    "max": 23,
+    "channelsOverTen": 3,
+    "totalChannels": 1104000
+  }
+}

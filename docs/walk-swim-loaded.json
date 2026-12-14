@@ -1,0 +1,71 @@
+{
+  "timestamp": "2026-12-14T03:23:32.555Z",
+  "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+  "renderer": "Three.js r187 · WebGL 2",
+  "driver": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "view": "Third person",
+  "movingShadowFrames": 6,
+  "quality": "High",
+  "lighting": "Advanced",
+  "gi": "Off",
+  "water": {
+    "caustics": 2,
+    "reflections": 2,
+    "wavelets": 2,
+    "mist": true,
+    "foam": 1.5
+  },
+  "causticFrames": 6,
+  "rockSpray": 53,
+  "ledgeDrips": 7,
+  "diveBubbles": 0,
+  "crestSpray": 9,
+  "shallowWater": {
+    "steps": 121,
+    "exchange": 0.8023106863400479,
+    "skipped": 32.492899999998556,
+    "addedFoam": 0.0700541930701295,
+    "impacts": 0,
+    "infiltrated": 0
+  },
+  "sandPools": {
+    "steps": 121,
+    "exchange": 0.033693081824855746,
+    "skipped": 32.492899999998556,
+    "addedFoam": 0.05951909775879029,
+    "impacts": 2,
+    "infiltrated": 0.0026992139734663303
+  },
+  "swimming": {
+    "seconds": 0,
+    "metres": 0,
+    "submergedSeconds": 0,
+    "dives": 0,
+    "strokes": 0
+  },
+  "waveletSteps": 51,
+  "sprayReturns": 372,
+  "rippleImpacts": 23,
+  "seaMist": 41,
+  "probeBytes": 526500,
+  "localProbeFrames": 0,
+  "resolution": "640 × 360",
+  "scale": 1,
+  "hour": 9.7,
+  "seconds": 41.52770000000298,
+  "frames": 6,
+  "mean": 6921.28333333383,
+  "p95": 8962.70000000298,
+  "fps": 0.14448187595266698,
+  "metres": 47.720127669036046,
+  "wetSteps": 23,
+  "stoneSplashes": 1,
+  "frameIntervalsMs": [
+    8962.70000000298,
+    5410.19999999553,
+    6867.60000000149,
+    5306.5,
+    6945.89999999851,
+    8034.80000000447
+  ]
+}

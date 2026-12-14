@@ -1,0 +1,45 @@
+{
+  "chromium": "156.0.8078.79",
+  "args": [],
+  "results": [
+    {
+      "target": "gl",
+      "actual": "WebGL2",
+      "driver": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "width": 640,
+      "height": 360,
+      "frames": 32,
+      "mean": 65.4375,
+      "fps": 15.281757402101242,
+      "p95": 81.69999999995343,
+      "triangles": 97558,
+      "draws": 4
+    },
+    {
+      "target": "gpu",
+      "actual": "WebGL2",
+      "driver": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "width": 640,
+      "height": 360,
+      "frames": 32,
+      "mean": 78.61874999999964,
+      "fps": 12.719612051832478,
+      "p95": 100,
+      "triangles": 97559,
+      "draws": 5
+    },
+    {
+      "target": "compat",
+      "actual": "WebGL2",
+      "driver": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "width": 640,
+      "height": 360,
+      "frames": 32,
+      "mean": 78.765625,
+      "fps": 12.695893671890499,
+      "p95": 103.5,
+      "triangles": 97559,
+      "draws": 5
+    }
+  ]
+}

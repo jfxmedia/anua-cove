@@ -1,0 +1,41 @@
+{
+  "chromium": "156.0.8078.79",
+  "args": [
+    "--enable-unsafe-webgpu",
+    "--enable-features=Vulkan",
+    "--use-vulkan=swiftshader",
+    "--disable-vulkan-surface"
+  ],
+  "results": [
+    {
+      "target": "gpu",
+      "error": "Device was destroyed."
+    },
+    {
+      "target": "gl",
+      "actual": "WebGL2",
+      "driver": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "width": 640,
+      "height": 360,
+      "frames": 32,
+      "mean": 66.33750000000146,
+      "fps": 15.074429998115365,
+      "p95": 79.20000000001164,
+      "triangles": 97558,
+      "draws": 4
+    },
+    {
+      "target": "compat",
+      "actual": "WebGL2",
+      "driver": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "width": 640,
+      "height": 360,
+      "frames": 32,
+      "mean": 76.43437499999891,
+      "fps": 13.083118688417539,
+      "p95": 89.10000000003492,
+      "triangles": 97559,
+      "draws": 5
+    }
+  ]
+}

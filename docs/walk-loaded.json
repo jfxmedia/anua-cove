@@ -1,0 +1,32 @@
+{
+  "timestamp": "2026-12-13T23:47:36.594Z",
+  "browser": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36",
+  "renderer": "Three.js r187 · WebGL 2",
+  "driver": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+  "view": "Third person",
+  "movingShadowFrames": 10,
+  "quality": "Mobile",
+  "resolution": "640 × 360",
+  "scale": 1,
+  "hour": 9.7,
+  "seconds": 37.86839999999851,
+  "frames": 10,
+  "mean": 3786.839999999851,
+  "p95": 7304.5,
+  "fps": 0.26407241922025737,
+  "metres": 47.753673352975326,
+  "wetSteps": 27,
+  "stoneSplashes": 1,
+  "frameIntervalsMs": [
+    7304.5,
+    5015.39999999851,
+    6364.699999999255,
+    5014.20000000298,
+    2608.099999997765,
+    2626,
+    2932.199999999255,
+    1460.2000000029802,
+    1469.0999999977648,
+    3074
+  ]
+}
