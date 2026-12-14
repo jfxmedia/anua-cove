@@ -1,0 +1,221 @@
+// Sparse forces in metres on an 8 m patch. The GPU owns the evolving
+// surface and tracers. CPU work here only touches the source footprints.
+const { abs, hypot, sin, round, max, min } = Math
+const byte = (v) => min(255, max(0, round(v)))
+const sat = (v) => min(1, max(0, v))
+
+export class WakeInput {
+  constructor(size = 160) {
+    this.n = size
+    this.ppm = size / 8
+    this.bytes = new Uint8Array(4 * size * size)
+    this.empty = new Uint8Array(this.bytes.length).fill(128)
+    for (let i = 3; i < this.empty.length; i += 4) this.empty[i] = 0
+    this.pending = []
+    this.eddies = []
+    this.props = new Map()
+    this.reset()
+  }
+  reset() {
+    this.x = this.z = this.dx = this.dz = 0
+    this.last = this.pose = null
+    this.until = -Infinity
+    this.active = false
+    this.pending.length = this.eddies.length = 0
+    this.props.clear()
+    this.shed = 0
+    this.side = 1
+    this.bytes.set(this.empty)
+  }
+  // A disturbance stays in world coordinates until the next 60 Hz tick.
+  // A negative impulse is the upward return jet of a closing cavity.
+  hit(x, z, power, drop = false) {
+    if (this.pending.length < 512) this.pending.push({ x, z, power, drop })
+  }
+  // Register an immersed moving prop each frame. Velocity is relative
+  // to the water. Repeated reports of one prop before a tick coalesce.
+  moving(id, x, z, vx, vz, radius, depth, time) {
+    const speed = hypot(vx, vz)
+    if (speed <= 0.04 || depth < 0.006) {
+      this.props.delete(id)
+      return
+    }
+    if (!this.props.has(id) && this.props.size >= 16) return
+    const r = max(0.07, min(0.55, radius))
+    this.props.set(id, {
+      x,
+      z,
+      fx: vx / speed,
+      fz: vz / speed,
+      r,
+      time,
+      power: sat(depth / r) * sat(speed / 1.7),
+    })
+  }
+  follow(player, time) {
+    if (!player) return
+    const { x, z, depth, lift, swimming, y, waterY, stroke, strideMetres } = player
+    const previous = this.last
+    this.last = { x, z, time }
+    const dt = previous ? time - previous.time : 0
+    const vx = dt > 0 ? (x - previous.x) / dt : 0
+    const vz = dt > 0 ? (z - previous.z) / dt : 0
+    // Use real travel after collision resolution. A held key at a wall,
+    // a teleport, an airborne sole or a deep dive cannot leave a surface wake.
+    const speed = hypot(vx, vz)
+    const cut = !previous || dt <= 0 || dt > 0.32 || speed > 5.8
+    const depthGain = swimming ? sat((y - waterY + 0.36) / 0.46) : sat((depth - lift - 0.008) / 0.16)
+    this.pose = {
+      x,
+      z,
+      vx: cut ? 0 : vx,
+      vz: cut ? 0 : vz,
+      time,
+      strength: cut ? 0 : depthGain * sat((speed - 0.06) / 1.52),
+      phase: swimming ? stroke * 2 * Math.PI : (strideMetres * Math.PI) / 0.75,
+      swimming,
+    }
+    if (cut) {
+      this.until = -Infinity
+      this.eddies.length = this.shed = 0
+    }
+  }
+  step(t) {
+    const p = this.pose
+    const k = this.ppm
+    const x = round(((p ? p.x + p.vx * (t - p.time) : 0) - 4) * k)
+    const z = round(((p ? p.z + p.vz * (t - p.time) : 0) - 4) * k)
+    const keep = this.active && t < this.until
+    this.dx = keep ? x - this.x : this.n
+    this.dz = keep ? z - this.z : this.n
+    this.x = x
+    this.z = z
+    if (p?.strength > 0) this.until = t + 4.2
+    if (this.pending.length || p?.strength > 0 || keep || this.props.size) this.bytes.set(this.empty)
+    for (const [id, body] of this.props) {
+      if (t - body.time > 0.05) {
+        this.props.delete(id)
+        continue
+      }
+      if (!p || abs(body.x - p.x) > 4 + body.r || abs(body.z - p.z) > 4 + body.r) continue
+      this.until = t + 4.2
+      for (const side of [-1, 1]) {
+        this.stamp(
+          body.x - body.fz * side * body.r * 0.7,
+          body.z + body.fx * side * body.r * 0.7,
+          body.r * 1.65,
+          body.fx,
+          body.fz,
+          body.power,
+          side,
+        )
+      }
+    }
+    if (p?.strength > 0) {
+      const px = p.x + p.vx * (t - p.time),
+        pz = p.z + p.vz * (t - p.time)
+      const a = 1 / hypot(p.vx, p.vz)
+      const fx = p.vx * a,
+        fz = p.vz * a
+      const phase = sin(p.phase + (t - p.time) * (p.swimming ? 5 : 6.8))
+      // Separate alternating legs at the waterline. Swimming widens the
+      // separation and moves the shear back to the shoulders.
+      for (const side of [-1, 1]) {
+        const fore = p.swimming ? -0.16 + side * phase * 0.14 : side * phase * 0.17
+        const across = side * (p.swimming ? 0.245 : 0.118)
+        this.stamp(
+          px + fx * fore - fz * across,
+          pz + fz * fore + fx * across,
+          p.swimming ? 0.34 : 0.24,
+          fx,
+          fz,
+          p.strength * (0.88 + 0.34 * phase * side),
+          side,
+        )
+      }
+      // Shed finite vortices into the wake. Carry a little of the
+      // travel velocity outwards, then let the spin diffuse and decay.
+      this.shed += 1 / (60 * a)
+      if (this.shed > 0.247 && this.eddies.length < 24) {
+        this.shed -= 0.247
+        this.side = -this.side
+        const side = this.side,
+          span = side * (p.swimming ? 0.32 : 0.168)
+        this.eddies.push({
+          x: px - fx * 0.09 - fz * span,
+          z: pz - fz * 0.09 + fx * span,
+          vx: 0.12 * fx - side * 0.38 * fz,
+          vz: 0.12 * fz + side * 0.38 * fx,
+          side,
+          born: t,
+          strength: p.strength * (0.88 + 0.28 * side * phase),
+        })
+      }
+    }
+    for (let i = this.eddies.length - 1; i >= 0; i--) {
+      const eddy = this.eddies[i],
+        age = t - eddy.born
+      if (age > 1.24) {
+        this.eddies.splice(i, 1)
+        continue
+      }
+      const drift = 0.72 * (1 - Math.exp(-1.66 * age))
+      this.stamp(
+        eddy.x + eddy.vx * drift,
+        eddy.z + eddy.vz * drift,
+        0.205 + 0.23 * age,
+        0,
+        0,
+        eddy.strength * (1 - age / 1.24) ** 2,
+        eddy.side,
+      )
+    }
+    for (const { x, z, power, drop } of this.pending) {
+      if (abs(x * k - this.x - this.n / 2) >= 4 * k || abs(z * k - this.z - this.n / 2) >= 4 * k)
+        continue
+      if (!p) continue
+      this.until = max(this.until, t + (drop ? 1.9 : 4.2))
+      const r = drop ? 0.126 : 0.21 + 0.061 * abs(power)
+      this.stamp(x, z, r, 0, 0, power * (drop ? 0.23 : 1), 0)
+    }
+    this.pending.length = 0
+    this.active = t < this.until
+    return this.active
+  }
+  stamp(x, z, radius, fx, fz, power, side) {
+    const { n, bytes: b, ppm } = this
+    const cx = x * ppm - this.x - 0.5,
+      cy = z * ppm - this.z - 0.5,
+      r = radius * ppm
+    for (let j = max(1, Math.ceil(cy - r)); j <= min(n - 2, cy + r); j++) {
+      for (let i = max(1, Math.ceil(cx - r)); i <= min(n - 2, cx + r); i++) {
+        const u = (i - cx) / r,
+          v = (j - cy) / r
+        const d = u * u + v * v
+        if (d >= 1) continue
+        const w = power * (1 - d) ** 2
+        const a = 4 * (j * n + i)
+        if (side && fx === 0 && fz === 0) {
+          b[a + 1] = byte(b[a + 1] - side * 49 * v * w)
+          b[a + 2] = byte(b[a + 2] + side * 49 * u * w)
+          b[a + 3] = byte(b[a + 3] + max(0, side * u) * 21 * w)
+        } else if (side) {
+          const f = u * fx + v * fz
+          // Leading compression, trailing trough and opposite signed
+          // circulation on either flank. Lift bubbles on the aft shear.
+          b[a] = byte(b[a] + 53 * f * w)
+          b[a + 1] = byte(b[a + 1] + (14 * fx + 38 * u - side * 115 * v) * w)
+          b[a + 2] = byte(b[a + 2] + (14 * fz + 38 * v + side * 115 * u) * w)
+          b[a + 3] = byte(b[a + 3] + max(0, 14 - 48 * f) * w)
+        } else {
+          // Integral over the disc is zero. The rim receives the volume
+          // removed from the centre and the radial impulse pushes it out.
+          b[a] = byte(b[a] + 88 * (4 * d - 1) * w)
+          b[a + 1] = byte(b[a + 1] + 320 * u * w)
+          b[a + 2] = byte(b[a + 2] + 320 * v * w)
+          b[a + 3] = byte(b[a + 3] + 222 * abs(w))
+        }
+      }
+    }
+  }
+}

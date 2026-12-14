@@ -25,6 +25,9 @@ vec2 windSlope(vec2 p,float tm){
 }
 vec2 wakeSlope(vec2 delta,float age,float power,out float rings){
  float r=length(delta),q=r-1.24*age,tail=r-.83*age;
+ // Only keep sub-grid capillary detail at the actual point of entry.
+ // The two propagation grids carry the longer, reflected waves.
+ power*=.49*(1.-smoothstep(.075,.34,age));
  float shape=exp(-24.01*q*q)*(1.-smoothstep(.03,2.65,age))*power;
  float ripple=exp(-37.21*tail*tail)*(1.-smoothstep(.04,1.74,age))*power;
  rings=(shape*.41+ripple*.14)*(1.-.88*smoothstep(.32,1.19,age));
@@ -53,12 +56,13 @@ void main(){
  float local=smoothstep(.006,.084,wave.x-position.y);
  float column=max(0.,wave.x-position.y+secondary.z*local);
  vec2 gradient=seaGradient(p,t);
- vec2 slope=lensSlope(p,gradient,column,t)+secondary.xy*local;
+ vec2 slope=lensSlope(p,gradient,column,t);
  float creek=channelMix(p);
  if(creek>.0)slope=mix(slope,gradient+.48*windSlope(p,t),creek*springAt(p).b*.81);
+ slope+=secondary.xy*local;
  for(int i=0;i<7;i++){
   vec4 e=events[i];float age=t-e.z;
-  if(age<.0||age>2.65)continue;
+  if(age<.0||age>.34)continue;
   float ring;
   slope+=wakeSlope(p-e.xy,age,e.w,ring);
  }

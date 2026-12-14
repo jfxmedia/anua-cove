@@ -4,7 +4,7 @@ Use this page for the shipped path. The [README source map](../README.md#source-
 
 ## Runtime
 
-The game is a Vite-built JavaScript application with Three.js r187 and custom GLSL on WebGL 2. Chrome renders it locally. Cloudflare serves the static application. The Windows launcher under tools/windows starts Chrome with its own profile and GPU preference against the same site. Confirm the actual adapter with **P**. The OS and browser choose the GPU.
+The game is a Vite-built JavaScript application with Three.js r187 and custom GLSL on WebGL 2. Chrome renders it locally. Cloudflare serves the static application. The Windows launcher under tools/windows starts Chrome with its own profile and GPU preference against the same site. Confirm the actual adapter with **M**. **P** toggles the top-bar performance display. The OS and browser choose the GPU.
 
 - src/main.js owns loading, the animation loop, clock control, HUD, measurements and optional sharing. src/input.js and src/display.js map mouse, keyboard, touch and screen orientation. src/physics.js, swimming.js and camera.js own motion, flotation and the eye. The third-person rig is in traveler.js and swim-pose.js.
 - Coordinates use metres, Y up and negative Z out to sea. src/coast.js supplies terrain and placement. src/spring-layout.js cuts the channel and defines the elevated spring. Use `land(x,z)` for ground and `swash.level(x,z,t)` for the moving water surface. Simulation time is in seconds. The solar clock in day.js maps six real hours to 24 island hours.
@@ -14,7 +14,7 @@ The game is a Vite-built JavaScript application with Three.js r187 and custom GL
 
 ## Water and shore
 
-Use the smallest scale that represents the change. src/surf.js, sets.js and wave-layout.js define the large waves and shoaling. swash.js owns the shared coastal state. shallow-water.js, tide-pool.js and spring.js solve the local water and transport. rock-flow.js, rock-contact.js and foam-trails.js handle boundaries, wetting and foam. wavelets.js adds local disturbances. spray.js, sea-haze.js, air-bubbles.js and bioluminescence.js handle particles and emission. Keep impact position, time, energy and wetness consistent across systems.
+Use the smallest scale that represents the change. src/surf.js, sets.js and wave-layout.js define the large waves and shoaling. swash.js owns the shared coastal state. shallow-water.js, tide-pool.js and spring.js solve the local water and transport. rock-flow.js, rock-contact.js and foam-trails.js handle boundaries, wetting and foam. wavelets.js handles both the shore grid and a moving interaction patch. wake-input.js injects limb and object motion, wake-field.js propagates waves and transports bubbles and momentum, and stone-entry.js builds the transient crown and jet. See [wake integration and tests](WAKES.md). spray.js, sea-haze.js, air-bubbles.js and bioluminescence.js handle particles and emission. Keep impact position, time, energy and wetness consistent across systems.
 
 The optional native/shore.cpp kernels run as embedded WebAssembly through src/shore-kernel.js with typed views and a JavaScript fallback. The normal build needs no native compiler. For kernel edits use Zig 0.13.0 with `node tools/compile-shore.mjs` and include src/shore-binary.js. Test both implementations and compare at equal simulation times. See [measurements and regeneration](performance/README.md).
 

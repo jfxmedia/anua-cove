@@ -14,6 +14,12 @@ The main link opens in **first person** on the sand at the western rocks, facing
 
 [Waterline fix, palm shadows, wet reflections and matched camera tests](docs/WATER-LIGHT.md)
 
+## Read the wake
+
+White text at the top shows live FPS, mean frame time, renderer and actual internal pixel dimensions. **P** hides or shows it. The Windows launcher requests a **1400 × 840** window on each fresh launch. Ordinary tabs keep their existing size.
+
+Walk through the cenote and look back. The same surface model follows the traveler out to sea. Try throwing a stone near the edge of the pool or a boulder. See [wake physics, measurements and object integration](docs/WAKES.md).
+
 ## The six-hour island clock
 
 Tap the sun or moon to set the time. One island minute takes 15 real seconds. Day and night last three real hours each. Time advances through pauses and reloads on the same browser when local storage is available. The automated walk always starts at 09:42, then returns to your clock.
@@ -149,7 +155,7 @@ On a phone held upright, tap the rotating phone icon below the top-right control
 | Toss a stone | F | Tap the stone and ripples icon |
 | Change island time | M or the sun / moon | Tap the sun / moon |
 | Return to the jungle trail | R | **Return to trail** in settings |
-| Show renderer, internal size and frame timing | P or settings | **Show performance** in settings |
+| Toggle top-bar FPS, frame time, renderer and resolution (on by default) | P or settings | **Show performance** in settings |
 | Run the measured route | B | **Run coast walk** in settings |
 | Hide or restore the interface | H | Fullscreen icon keeps the touch controls available |
 

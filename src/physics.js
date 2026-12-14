@@ -182,8 +182,14 @@ export class Walker {
         const x = this.x + shift * hc - 0.385 * hs,
           z = this.z - 0.385 * hc - shift * hs
         this.footfall(x, z, this.heading, Math.sign(shift), time, 1 + 0.14 * this.running)
-        if (this.surface(x, z, time) > land(x, z) + 0.009) {
-          this.impact(x, z, time, 0.58)
+        const depth = this.surface(x, z, time) - land(x, z)
+        if (depth > 0.009) {
+          this.impact(x, z, time, 0.58, {
+            kind: 'foot',
+            vx: this.vx,
+            vz: this.vz,
+            depth,
+          })
           this.wetSteps++
         }
       }
@@ -201,7 +207,13 @@ export class Walker {
       water = this.surface(b.x, b.z, time)
     if (b.y <= Math.max(water, bed)) {
       if (water > bed) {
-        this.impact(b.x, b.z, time, 1.23)
+        this.impact(b.x, b.z, time, 1.23, {
+          kind: 'stone',
+          vx: b.vx,
+          vy: b.vy,
+          vz: b.vz,
+          depth: water - bed,
+        })
         this.splashes++
       }
       this.pebble = null

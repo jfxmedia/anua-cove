@@ -12,6 +12,7 @@ import { reflectionGLSL } from './reflection.js'
 import { grid, series } from './geometry.js'
 import { wavesGLSL } from './surf.js'
 import { first, uniform } from './atmosphere.js'
+import { entryProfile, stoneEntry, throwSpray } from './stone-entry.js'
 import { rockSpray } from './spray.js'
 import { rng, land } from './coast.js'
 const waveVert =
@@ -54,8 +55,6 @@ vec4 chopAt(vec2 p,float level){return textureLod(seaMaps,vec3(p,1.),level);}
   `
 uniform int mirrorDetail;
 uniform float foamAmount;
-uniform vec4 wakeTrail[12];
-uniform int wakeCount;
 uniform mat4 projectionMatrix;
 uniform sampler2D currentMap;
 vec3 advect(vec2 p,vec2 v,float rate,float scale,float seed){
@@ -123,6 +122,7 @@ void main(){
  vec3 view=normalize(cameraPosition-pos);
  vec2 p=pos.xz;
  vec4 scatter=rippleAt(p);
+ vec4 trail=wakeMotion(p);
  float column=min(waterDepth,thickness*max(view.y,.025));
  float shore=smoothstep(0.,.38,column);
  vec4 history=beach(p);
@@ -230,8 +230,8 @@ void main(){
   vec4 e=events[i];float age=t-e.z;
   if(age<0.||age>2.65)continue;
   vec2 offset=p-e.xy;
-  float ring;
-  slope+=wakeSlope(offset,age,e.w,ring);
+  float ring=0.;
+  if(age<.34)slope+=wakeSlope(offset,age,e.w,ring);
   rings+=ring;
   if(plankton>0. && age<.78){
    // Light originates in the turbulent impact pocket. Only the first
@@ -247,22 +247,14 @@ void main(){
   sediment+=exp(-dot(cloud,cloud)/(radius*radius))*e.w*
     smoothstep(.01,.18,age)*(1.-smoothstep(.19,2.52,age));
  }
- float stirred=0.;
- if(wakeCount>0&&here<13.){
-   for(int j=0;j<12;j++){
-     if(j>=wakeCount)break;
-     vec4 impulse=wakeTrail[j];
-     float age=t-impulse.z;
-     if(age<0.||age>1.94)continue;
-     vec2 dp=p-impulse.xy;
-     float r=length(dp);
-     float q=r-.17-.82*age;
-     float strength=impulse.w*exp(-1.46*age);
-     float packet=strength*exp(-19.*q*q);
-     slope+=dp/(.018+r)*.128*packet*sin(25.*q);
-     stirred+=strength*exp(-dot(dp,dp)/(.037+.11*age))+.19*packet;
-   }
- }
+ // Surface turbulence and fine entrained air share the moving field.
+ // Air collects in the shed vortices. Refraction and foam move together.
+ float churn=trail.w*local;
+ float entrained=trail.z*local;
+ float stirred=min(1.6,.72*churn+.43*entrained);
+ vec2 shear=trail.xy*local;
+ slope+=(.16*churn+.082*entrained)*(c+.68*sparkle)+.083*shear;
+ slope+=rebound*(.24+.34*churn);
  vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
  float excitation=0.,pixel=0.;
  vec2 warp=.017*a+.008*b+.075*rebound;
@@ -373,12 +365,12 @@ void main(){
  // records backwash. Depth differences also catch irregular vertical rock faces.
  // A thin patch of foam compresses on the leading side of a ripple,
  // then thins and stretches as the surface flattens.
- vec2 current=p-.19*slide+.14*a+.044*b+.215*rebound;
+ vec2 current=p-.17*shear-.19*slide+.14*a+.044*b+.215*rebound;
  // Resolve foam clumps in the narrow inlet where they are pushed
  // around the sides of small ledges. Fine bubbles break up their edges.
  if(pool>0.)rafts=mix(rafts,raftDensity(p+.032*a+.015*b+scatter.xy*.03),.44);
 
- vec3 f=advect(current,velocity,.64,.58,.0);
+ vec3 f=advect(current,velocity+shear,.64,.58,.0);
  vec3 g=advect(current+.09*b,velocity,.42,.237,.38);
  float rim=(1.-smoothstep(.003,.052+(g.r-.28)*.096,column))*(1.-smoothstep(14.,30.,here));
  float bubbles=advect(p+a*.064,velocity,.81,1.65,.13).b;
@@ -401,7 +393,7 @@ void main(){
  oldFoam*=clamp(.96+scatter.z*7.5+.22*rippleEdge,.57,1.16);
  float agitation=max(oldFoam,crestSheet)+.36*collision+.33*collar+.19*rippleEdge;
  agitation=mix(agitation,history.g*(.64+.08*rippleEdge)+.47*rafts+.069*solved.y+.043*collision+.064*rippleEdge,pool);
- agitation+=.43*min(1.64,stirred)*(.54+.65*f.g);
+ agitation+=.29*min(1.64,stirred)*(.54+.65*f.g);
  float coverage=clamp(agitation+rim*.38+contact*.44+rings*.83,0.,1.34);
  float island=clamp((f.r-.47)*1.13+(g.r-.53)*1.44+.11*streaks,-.6,.52);
  float network=.69*f.g+.32*g.g+.22*bubbles;
@@ -430,7 +422,19 @@ void main(){
  white*=.74+.21*bubbles+.098*f.g+.061*g.r;
  white*=1.+.113*rippleEdge;
  foam*=1.-.985*headwater;
- foam*=1.-.21*min(1.,length(rebound)*5.)*(1.-.62*cap);
+ // Clear spring water suppresses sea foam, but newly entrained air
+ // still scatters the light for a few moments behind a passing body.
+ vec2 trace=p-.16*shear+.021*a+.036*rebound;
+ float texelSpan=max(length(dFdx(p)),length(dFdy(p)))*float(textureSize(seaMaps,0).x);
+ if(entrained>.003){
+   // Filter the smallest air pockets to their screen footprint. Broader
+   // folds follow the advected field and the measured current on the bed.
+   vec3 beads=foamAt(trace*1.16,clamp(log2(max(1.,texelSpan)),.0,5.)).rgb;
+   float fold=smoothstep(.34,.67,.47*f.g+.25*g.r+.28*beads.r);
+   float flecks=smoothstep(.32,.68,.65*beads.g+.29*beads.b+.16*bubbles);
+   float whitewater=entrained*(.041+.51*flecks+.17*churn)*(.31+.87*fold);
+   foam=max(foam,min(.84,whitewater*(1.-.28*fresh)));
+ }
  water=mix(water,white,foam*smoothstep(.001,.025,thickness));
  if(excitation>.001){
    vec3 light=radiate(excitation,p,velocity,warp,pixel,foam,fragments);
@@ -458,12 +462,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     ...series(5, 19, compact ? 87 : 155).slice(1),
   ]
   const events = u.events.value
-  const wakeTrail = Array.from({ length: 12 }, () => new T.Vector4())
   const params = {
     ...u,
     ...projection,
-    wakeTrail: uniform(wakeTrail),
-    wakeCount: uniform(0),
     currentMap: uniform(swash.currentMap),
   }
   const geometry = grid(xs, zs, () => 0, true)
@@ -529,6 +530,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   waterScene.add(copy, plane)
   let random = rng(1234)
   const wash = rockSpray(swash, compact)
+  const entry = stoneEntry(waterScene, params, swash)
   const air = diveBubbles(world, params, swash)
   const drifting = streamLife(world, params, swash.spring)
   const count = compact ? 450 : 770
@@ -565,12 +567,14 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
       fragmentShader:
         first +
         `
+       uniform sampler2D depth;
+       uniform vec2 size;
        varying float coverage,sparkle;
        varying vec3 point;
        void main(){
          vec2 q=gl_PointCoord*2.-1.;
          float r=dot(q,q);
-         if(r>1.)discard;
+         if(r>1.||gl_FragCoord.z>texture2D(depth,gl_FragCoord.xy/size).r)discard;
          vec3 norm=transpose(mat3(viewMatrix))*vec3(q.x,-q.y,sqrt(1.-r));
          vec3 ray=reflect(normalize(point-cameraPosition),norm);
          float shade=visibility(point,vec3(0.,1.,0.));
@@ -581,29 +585,47 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     }),
   )
   particles.frustumCulled = false
-  world.add(particles)
+  // Draw spray over the composed water. The composite depth rejects
+  // submerged fragments, while the base depth rejects scenery in front.
+  particles.renderOrder = 2
+  waterScene.add(particles)
   let index = 0,
     total = 0
-  function impact(x, z, t, amplitude) {
+  function impact(x, z, t, amplitude, body) {
+    const stone = body?.kind === 'stone'
+    let profile
+    if (stone) {
+      profile = entryProfile(body.vx, body.vy, body.vz, body.depth)
+      amplitude = profile.power
+      entry.start(x, z, t, profile)
+    } else if (body?.kind === 'foot') {
+      amplitude *=
+        (Math.min(1.39, Math.hypot(body.vx, body.vz) * 0.48) * Math.min(1, 0.28 + body.depth * 7)) /
+        (1 + 0.92 * body.depth)
+    }
     const y = swash.level(x, z, t)
     swash.local(x).splash(x, z, amplitude)
     wavelets.disturb(x, z, amplitude)
     events[index++ % 7].set(x, z, t, amplitude)
     total++
     haze.burst(x, y, z, t, amplitude * 0.44)
-    for (let i = 0; i < 46 * amplitude; i++) {
-      const a = random() * Math.PI * 2,
-        speed = (0.16 + random() * 0.95) * amplitude
-      drops.push({
-        x,
-        y,
-        z,
-        t,
-        vx: Math.sin(a) * speed,
-        vy: (1.12 + random() * 1.94) * Math.sqrt(amplitude),
-        vz: Math.cos(a) * speed,
-        r: (0.0026 + 0.0081 * random()) * amplitude,
-      })
+    if (stone) {
+      throwSpray(drops, random, x, y, z, t, profile)
+    } else {
+      for (let i = 0; i < 46 * amplitude; i++) {
+        const a = random() * Math.PI * 2,
+          speed = (0.16 + random() * 0.95) * amplitude
+        drops.push({
+          x,
+          y,
+          z,
+          t,
+          vx: Math.sin(a) * speed + 0.31 * (body?.vx ?? 0),
+          vy: (1.12 + random() * 1.94) * Math.sqrt(amplitude),
+          vz: Math.cos(a) * speed + 0.31 * (body?.vz ?? 0),
+          r: (0.0026 + 0.0081 * random()) * amplitude,
+        })
+      }
     }
     if (drops.length > count) drops.splice(0, drops.length - count)
   }
@@ -613,9 +635,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   }
   function step(t, p) {
     u.flashBlend.value = flashes.advance(t, u.plankton.value)
-    let wakeCount = 0
-    for (const point of p.wake ?? []) if (t - point[2] < 1.94) wakeTrail[wakeCount++].fromArray(point)
-    params.wakeCount.value = wakeCount
+    entry.step(t, wavelets.wake)
     wash.step(t, p, emit)
     haze.step(t, p)
     air.step(t, p)
@@ -624,6 +644,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     for (let i = drops.length - 1; i >= 0; i--) {
       const d = drops[i],
         age = t - d.t
+      if (age < 0) continue
       const y = d.y + d.vy * age - 4.905 * age * age
       const X = d.x + d.vx * age,
         Z = d.z + d.vz * age
@@ -659,7 +680,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
       light[n] = sprayLight(d, age, u.plankton.value, swash.spring)
       radii[n++] = d.r
     }
-    wavelets.advance(t)
+    wavelets.advance(t, p)
     particles.visible = n > 0
     g.setDrawRange(0, n)
     g.attributes.position.needsUpdate =
@@ -672,6 +693,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     flashes.reset()
     wavelets.reset()
     wash.reset()
+    entry.reset()
     haze.reset()
     air.reset()
     drifting.reset()
@@ -685,6 +707,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
       tiles.select(view)
     },
     wavelets,
+    entry,
     air,
     drifting,
     wash,

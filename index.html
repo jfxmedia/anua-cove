@@ -91,6 +91,10 @@
         <div class="wordmark">
           <img src="./mark.svg" width="38" height="38" alt="" /><span>Anua Cove</span>
         </div>
+        <div id="telemetry">
+          <div id="numbers">Measuring…</div>
+          <div id="internal"></div>
+        </div>
         <div class="tools glass">
           <button id="clock" aria-label="Change time of day">
             <svg aria-hidden="true"><use href="#sun" /></svg>
@@ -110,10 +114,6 @@
           <svg aria-hidden="true"><use href="#turnPhone" /></svg>
         </button>
       </header>
-      <div id="telemetry" hidden>
-        <div id="numbers">Measuring…</div>
-        <div id="internal"></div>
-      </div>
       <div id="joystick" aria-hidden="true"><div></div></div>
       <div class="actions">
         <button id="jump" class="glass" aria-label="Jump">
@@ -162,7 +162,7 @@
               <span id="resolution"></span><span id="rates"></span><small id="driver"></small>
               <small id="opening"></small>
             </div>
-            <label class="row pin" for="pin">Show performance <input type="checkbox" id="pin" /></label>
+            <label class="row pin" for="pin">Show performance <input type="checkbox" id="pin" checked /></label>
           </div>
           <button class="action" id="benchmark">
             <svg><use href="#play" /></svg>Run coast walk <small>40 s</small>

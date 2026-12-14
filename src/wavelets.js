@@ -2,6 +2,8 @@
 // displacements are signed fixed point, so the solver works on WebGL 2
 // without a float framebuffer or float blending on the phone.
 import * as T from 'three'
+import { WakeInput } from './wake-input.js'
+import { wakeSolve, wakeSample } from './wake-field.js'
 import { uniform } from './atmosphere.js'
 
 const hz = 60,
@@ -33,9 +35,12 @@ const propagate =
 uniform sampler2D survey,sea,kicks;
 uniform float t,dt;
 uniform bool firstStep,emit;
+${wakeSolve}
 
 void main(){
  ivec2 at=ivec2(gl_FragCoord.xy);
+ int width=textureSize(survey,0).x;
+ if(at.x>=width){gl_FragColor=localWater(at-ivec2(width,0),width);return;}
  vec2 p=gl_FragCoord.xy/density-vec2(16.,11.);
  vec2 margin=min(p+vec2(16.,11.),vec2(16.,3.)-p);
  float border=min(margin.x,margin.y);
@@ -92,53 +97,56 @@ const gradient =
   common +
   `
 uniform float blend;
+uniform vec4 wakeRegion;
 float surface(vec4 v,float center){
  return v.r==0.?center:mix(readHeight(v.ba),readHeight(v.rg),blend);
 }
 void main(){
  ivec2 at=ivec2(gl_FragCoord.xy);
+ int edge=textureSize(state,0).x-int(wakeRegion.z);
+ bool nearField=at.x>=edge;
+ if(nearField && at.y>=int(wakeRegion.z)){
+   gl_FragColor=texelFetch(state,at,0);
+   return;
+ }
+ float ppm=nearField?wakeRegion.z*.125:density;
  vec4 here=texelFetch(state,at,0);
  if(here.r==0.){gl_FragColor=vec4(vec3(128./255.),0.);return;}
  float h=surface(here,0.);
  float e=surface(texelFetch(state,at+X,0),h),w=surface(texelFetch(state,at-X,0),h);
  float n=surface(texelFetch(state,at+Z,0),h),s=surface(texelFetch(state,at-Z,0),h);
- vec2 slope=.5*density*vec2(e-w,n-s);
- float focus=max(0.,4.*h-e-w-n-s)*density;
+ vec2 slope=.5*ppm*vec2(e-w,n-s);
+ float focus=max(0.,4.*h-e-w-n-s)*ppm;
  gl_FragColor=vec4((128.+vec3(slope*142.,h*1770.))/255.,min(1.,focus*3.4));
 }
 `
 
-// RGB = resolved tangent slopes and vertical displacement, A = convex
-// water curvature for foam compression. All three passes use the same map.
-export const waveletGLSL = `
-uniform sampler2D wavelets;
-vec4 rippleAt(vec2 p){
- vec2 uv=(p+vec2(16.,11.))/vec2(32.,14.);
- vec2 edges=min(uv,1.-uv)*vec2(32.,14.);
- vec4 r=textureLod(wavelets,uv,0.);
- return vec4((r.rgb*255.-128.)/vec3(142.,142.,1770.),r.a)*
-        smoothstep(.10,1.15,min(edges.x,edges.y));
-}
-`
+export const waveletGLSL = wakeSample
 
 export function waveletField(renderer, swash, u) {
   const { w, ppm } = swash.rocks,
     h = 14 * ppm
+  const wake = new WakeInput(Math.min(160, h / 2))
+  const forcing = new T.DataTexture(wake.bytes, wake.n, wake.n)
   const target = () =>
-    new T.WebGLRenderTarget(w, h, {
-      minFilter: T.NearestFilter,
-      magFilter: T.NearestFilter,
+    new T.WebGLRenderTarget(w + wake.n, h, {
+      minFilter: T.LinearFilter,
+      magFilter: T.LinearFilter,
       depthBuffer: false,
     })
   let src = target(),
     dst = target()
-  const resolved = new T.WebGLRenderTarget(w, h, { depthBuffer: false })
+  const resolved = new T.WebGLRenderTarget(w + wake.n, h, { depthBuffer: false })
   u.wavelets.value = resolved.texture
   const kicks = new Uint8Array(w * h).fill(128)
   const impulses = new T.DataTexture(kicks, w, h, T.RedFormat)
   const uniforms = {
     state: uniform(src.texture),
     survey: uniform(swash.rocks.texture),
+    wakeRegion: u.wakeRegion,
+    wakeInput: uniform(forcing),
+    currents: uniform(swash.currentMap),
+    scroll: uniform(new T.Vector2()),
     sea: uniform(swash.contact.forcing),
     kicks: uniform(impulses),
     density: uniform(ppm),
@@ -170,18 +178,22 @@ export function waveletField(renderer, swash, u) {
   function reset() {
     clock = null
     previous = -Infinity
+    wake.reset()
+    u.wakeRegion.value.set(0, 0, wake.n, 0)
+    forcing.needsUpdate = true
     kicks.fill(128)
     dirty = false
     Object.assign(stats, { steps: 0, drops: 0, impacts: 0 })
   }
   reset()
   function disturb(x, z, power, drop = false) {
+    wake.hit(x, z, power, drop)
     const cx = (x + 16) * ppm - 0.5,
       cy = (z + 11) * ppm - 0.5
     if (cx < 1 || cx >= w - 1 || cy < 1 || cy >= h - 1) return
     const radius = drop ? Math.max(1.18, ppm * 0.064) : ppm * (0.113 + 0.035 * power)
     const size = Math.ceil(radius * 2.2)
-    const gain = (drop ? 0.01 : 0.029) * power
+    const gain = (drop ? 0.006 : 0.012) * power
     for (let j = Math.max(1, Math.floor(cy) - size); j <= Math.min(h - 2, Math.ceil(cy) + size); j++) {
       for (let i = Math.max(1, Math.floor(cx) - size); i <= Math.min(w - 2, Math.ceil(cx) + size); i++) {
         const d = ((i - cx) ** 2 + (j - cy) ** 2) / (radius * radius)
@@ -196,6 +208,12 @@ export function waveletField(renderer, swash, u) {
     else stats.impacts++
   }
   function pass(time, first) {
+    if (!first) {
+      const active = wake.step(time)
+      u.wakeRegion.value.set(wake.x / wake.ppm, wake.z / wake.ppm, wake.n, +active)
+      uniforms.scroll.value.set(wake.dx, wake.dz)
+      if (active) forcing.needsUpdate = true
+    }
     uniforms.state.value = src.texture
     uniforms.t.value = time
     uniforms.firstStep.value = first
@@ -213,9 +231,10 @@ export function waveletField(renderer, swash, u) {
     }
     if (!first) stats.steps++
   }
-  function advance(time) {
+  function advance(time, player) {
     if (time === previous) return
     if (time < previous) reset()
+    wake.follow(player, time)
     const restore = renderer.getRenderTarget()
     if (clock === null) {
       clock = time - dt
@@ -240,12 +259,13 @@ export function waveletField(renderer, swash, u) {
     reset,
     disturb,
     resolved,
+    wake,
     stats,
     get state() {
       return src
     },
     dispose() {
-      for (const o of [src, dst, resolved, impulses, mesh.geometry, solve, normals]) o.dispose()
+      for (const o of [src, dst, resolved, impulses, forcing, mesh.geometry, solve, normals]) o.dispose()
     },
   }
 }
