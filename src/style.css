@@ -330,6 +330,24 @@ input[type='range'] {
   height: 22px;
   cursor: pointer;
 }
+.pixels {
+  margin: 5px 0;
+  gap: 6px;
+}
+#renderScale {
+  font: inherit;
+  color: var(--mint);
+  background: #213835;
+  border: 1px solid #bbebd84d;
+  border-radius: 12px;
+  min-height: 40px;
+  padding: 0 9px;
+  cursor: pointer;
+}
+#renderScale:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
 .sound label {
   margin-right: 6px;
 }

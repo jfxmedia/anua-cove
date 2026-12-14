@@ -52,12 +52,30 @@ void main(){
 
 const finish = `
 uniform sampler2D source,exposureMap,smallHalo,wideHalo;
+uniform vec2 texelStep;
+uniform float sharpen;
 varying vec2 coord;
 vec3 srgb(vec3 c){
  return mix(c*12.92,1.055*pow(max(vec3(0.),c),vec3(1./2.4))-.055,step(.0031308,c));
 }
+// Reconstruct the smaller linear-filtered image in compressed radiance.
+// Weight the two axes independently. Avoid halos along high contrast
+// leaf edges and cap the correction at the local colour range.
+vec3 reconstruct(){
+ vec3 c=texture2D(source,coord).rgb;
+ if(sharpen<=0.)return c;
+ vec2 dx=vec2(texelStep.x,0.),dy=vec2(0.,texelStep.y);
+ vec3 w=texture2D(source,coord-dx).rgb,e=texture2D(source,coord+dx).rgb;
+ vec3 n=texture2D(source,coord+dy).rgb,s=texture2D(source,coord-dy).rgb;
+ vec3 luma=vec3(.2126,.7152,.0722);
+ vec2 edge=abs(vec2(dot(e-w,luma),dot(n-s,luma)));
+ vec2 gain=sharpen/(1.+edge*4.);
+ vec3 lifted=c+gain.x*(c-.5*(e+w))+gain.y*(c-.5*(n+s));
+ vec3 lo=min(min(w,e),min(n,s)),hi=max(max(w,e),max(n,s));
+ return clamp(lifted,min(lo,c),max(hi,c));
+}
 void main(){
- vec3 c=readLight(texture2D(source,coord).rgb);
+ vec3 c=readLight(reconstruct());
  float stops=dot(texture2D(exposureMap,vec2(.5)).rg,vec2(5.,5./255.))-1.;
  vec3 tight=readLight(texture2D(smallHalo,coord).rgb);
  vec3 wide=readLight(texture2D(wideHalo,coord).rgb);
@@ -115,6 +133,8 @@ export function exposure(compact, darkness = uniform(0)) {
     input = out
   }
   const screen = {
+    texelStep: uniform(new T.Vector2()),
+    sharpen: uniform(0),
     source,
     exposureMap: uniform(old.texture),
     smallHalo: uniform(targets[1].out.texture),
@@ -123,8 +143,11 @@ export function exposure(compact, darkness = uniform(0)) {
   const develop = pass(finish, screen)
   return {
     composite,
-    resize(width, height) {
+    resize(width, height, outputWidth = width, outputHeight = height) {
       composite.setSize(width, height)
+      screen.texelStep.value.set(1 / width, 1 / height)
+      const ratio = Math.min(width / outputWidth, height / outputHeight)
+      screen.sharpen.value = Math.min(0.42, (1 - ratio) * 1.6)
       let w = width,
         h = height
       for (const [i, { out, pixel }] of targets.entries()) {
