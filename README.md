@@ -225,8 +225,8 @@ The main bundle contains Three.js and the custom passes together. Keeping a sing
 | `visibility.js` | View-dependent terrain, vegetation, water and shadow culling. |
 | `shore-kernel.js`, `native/shore.cpp` | Shared shore state and the compiled waves, wetting and shallow water kernels. |
 | `quality.js` | Shared fixed water parameters for rendering and the measurement export. |
-| `vegetation.js`, `garden.js`, `understory.js`, `island.js`, `musa.js` | Palms, hand-placed planting beds, leaf geometry, ground cover, exposed roots and tree colliders. |
-| `brush.js`, `fronds.js`, `dew.js` | Bone and leaf contact, angular springs, attached water beads, drips and floor height for mist. |
+| `vegetation.js`, `garden.js`, `understory.js`, `island.js`, `musa.js`, `thicket.js`, `lianas.js` | Palms, hand-placed planting beds, hanging vines, leaf geometry, ground cover, exposed roots and tree colliders. |
+| `brush.js`, `fronds.js`, `dew.js`, `leaf-wind.js` | Intermittent wind, bone and leaf contact, angular springs, attached water beads, drips and floor height for mist. |
 | `physics.js`, `collisions.js`, `input.js`, `display.js` | Walking, jumping, projectiles, collision, touch, keyboard, mouse, orientation lock and phone viewport mapping. |
 | `route.js`, `telemetry.js`, `main.js` | Scripted walk, frame statistics, settings and frame loop. |
 
