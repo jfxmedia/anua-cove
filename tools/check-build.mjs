@@ -1,0 +1,61 @@
+// Check the byte-for-byte asset copies and bundle the private endpoint outside dist.
+import assert from 'node:assert/strict'
+import { readdir, readFile, mkdir } from 'node:fs/promises'
+import { build } from 'esbuild'
+import { createHash } from 'node:crypto'
+import { wetAssets } from '../src/wet-assets.js'
+
+const files = async (dir) =>
+  (await readdir(dir, { recursive: true, withFileTypes: true }))
+    .filter((f) => f.isFile())
+    .map((f) => (f.parentPath + '/' + f.name).replaceAll('\\', '/').slice(dir.length + 1))
+    .sort()
+const assets = await files('public')
+const shipped = await files('dist')
+const page = await readFile('dist/index.html', 'utf8')
+assert(page.includes(await readFile('public/credits.txt', 'utf8')), 'missing embedded credits')
+const manifest = JSON.parse(await readFile('dist/app.webmanifest'))
+for (const icon of manifest.icons) assert(assets.includes(icon.src.replace(/^\//, '')), icon.src)
+for (const [name, a] of Object.entries(wetAssets)) {
+  for (const path of [(a.model || name) + '.glb', name + '-runoff.png', (a.material || name) + '.webp'])
+    assert(assets.includes('assets/' + path), path)
+}
+for (const name of ['traveler.glb', 'swell.png', 'light.png', 'capillary.png', 'foam.png'])
+  assert(assets.includes('assets/' + name), name)
+for (const key of assets) {
+  const bytes = await readFile('public/' + key)
+  assert(bytes.length && bytes.equals(await readFile('dist/' + key)), key)
+  if (key.endsWith('.glb'))
+    assert(bytes.toString('ascii', 0, 4) === 'glTF' && bytes.readUInt32LE(8) === bytes.length, key)
+}
+const extra = shipped.filter((f) => !assets.includes(f))
+assert(extra.includes('index.html'))
+for (const ext of ['js', 'css']) {
+  const entries = extra.filter((file) => file.startsWith('assets/index-') && file.endsWith('.' + ext))
+  assert.equal(entries.length, 1, ext + ' entry for standalone export')
+  assert(page.includes('/' + entries[0]), entries[0])
+}
+assert.equal(extra.length, 3, 'unexpected public files')
+const digest = createHash('sha256')
+for (const f of shipped)
+  digest.update(f + '\0').update(
+    createHash('sha256')
+      .update(await readFile('dist/' + f))
+      .digest(),
+  )
+await mkdir('.build', { recursive: true })
+await build({
+  entryPoints: ['worker/walks.js'],
+  bundle: true,
+  platform: 'browser',
+  format: 'esm',
+  target: 'es2022',
+  outfile: '.build/worker.mjs',
+})
+const worker = await import('../.build/worker.mjs')
+assert.equal(
+  (await worker.default.fetch(new Request('https://anua-cove.jesf777.workers.dev/api/coast-walk'), {}))
+    .status,
+  404,
+)
+console.log(shipped.length, 'files verified. Static SHA-256', digest.digest('hex'))

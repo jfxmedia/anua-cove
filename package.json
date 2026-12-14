@@ -7,12 +7,17 @@
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
     "build": "vite build",
     "start": "node tools/serve.mjs",
-    "test": "node --test tests/*.test.mjs"
+    "test": "node --test tests/*.test.mjs",
+    "guard": "node tools/session.mjs --guard",
+    "session": "node tools/session.mjs",
+    "check": "npm test && npm run build && node tools/check-build.mjs",
+    "check:webgl": "node tools/check-webgl.mjs"
   },
   "dependencies": {
     "three": "0.187.0"
   },
   "devDependencies": {
+    "esbuild": "0.28.2",
     "vite": "^7.2.0",
     "meshoptimizer": "^1.0.1",
     "sharp": "^0.34.5",

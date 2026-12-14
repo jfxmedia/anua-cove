@@ -1,0 +1,13 @@
+* text=auto eol=lf
+*.glb binary
+*.webp binary
+*.png binary
+*.jpg binary
+*.wasm binary
+*.mp4 binary
+*.cmd text eol=crlf
+tools/windows/*.txt text eol=crlf
+src/shore-binary.js -diff -merge linguist-generated
+src/twilight-data.js -diff -merge linguist-generated
+src/rock-outlets.js -diff -merge linguist-generated
+docs/**/*.html linguist-generated

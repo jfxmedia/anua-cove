@@ -1,5 +1,7 @@
 # Anua Cove
 
+[Parallel session workflow](CONTRIBUTING.md) · [Agent instructions](AGENTS.md) · [Current architecture](docs/ARCHITECTURE.md)
+
 [Play on Cloudflare](https://anua-cove.jesf777.workers.dev/) · [Sharing and hosting](docs/HOSTING.md)
 
 The main link opens in **first person** on the sand at the western rocks, facing the slanted boulder and the clear shallows. Walk around the rock on the right to wade in. Use the framed person icon or press **V** to switch to third person. Tap the eye or press **V** again to return. Reload to return to the same beach view. The sun or moon opens the 24-hour slider, camera selector and performance tools. All rendering, movement and water run on the device.
@@ -170,14 +172,14 @@ node tools/compare-runs.mjs cold.json warm.json
 
 ## Develop
 
-From this directory with Node 22.12 or newer, install the locked dependencies and start Vite.
+From this directory with Node 24 (see `.nvmrc`), install the locked dependencies and start Vite.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Visit [the development server](http://127.0.0.1:5173/). The following commands run the simulation tests, update the prebuilt site and create the single-file export.
+Visit [the development server](http://127.0.0.1:5173/). The following commands run the simulation tests, build the site and create the single-file export.
 
 ```sh
 npm test

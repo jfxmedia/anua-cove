@@ -7,3 +7,24 @@ Anua-Cove.html
 captures/
 Anua-Light.html
 Anua-Occlusion.html
+
+# Credentials, private captures and machine-specific settings
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+.wrangler/
+*.pem
+*.key
+*.log
+*.bundle
+.private/
+private-reports/
+coverage/
+playwright-report/
+test-results/
+.worktrees/
+.build/
+__pycache__/
+*.pyc

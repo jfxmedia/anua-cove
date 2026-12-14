@@ -1,0 +1,59 @@
+# Working in parallel
+
+Use one private GitHub repository, one task per session and one integrator for releases. A branch isolates history. A separate checkout isolates the files that a running session edits.
+
+## First five minutes
+
+Open **jfxmedia/anua-cove** in a new Codex task for each feature. Each task needs access to the repository, its own checkout and the Node version in `.nvmrc`. Use the assigned feature branch when one exists. In a fresh clone on main, create a branch with `git switch -c astra/issue-42-waves` after fetching the latest main. Choose a unique name. Keep a clean main checkout for integration.
+
+For sessions using the **same machine**, run from a clean, up-to-date main clone with an origin remote.
+
+```sh
+npm run guard
+npm run session -- water-wakes
+npm run session -- desktop-hud
+```
+
+The latter commands print different working directories, branches and base commits. Give each session exactly one directory. The helper fetches origin/main, uses a random suffix, creates a sibling worktree and leaves the original files and branch alone. It works before dependency installation. For an environment restricted to a single checkout, use separate cloud tasks instead.
+
+In each working directory run the following, choosing a different free port per session. The lockfile includes the libraries for the tests and bundler.
+
+```sh
+npm ci
+npm run dev -- --port 5175
+```
+
+The opt-in guard installs a repository-local pre-push hook for that clone and its worktrees. It blocks pushes to main or master, rewriting published history, replacing tags and deleting refs. It preserves existing hooks and fails with instructions if a hook manager already exists. Other clones must opt in. GitHub UI/API writes are outside a local hook's control. To disable just this project's installed path use `git config --local --unset core.hooksPath '^\.githooks$'`.
+
+## Copy into a session
+
+> Read AGENTS.md. Work only on [task] in your isolated branch. Own [files]. Coordinate [shared interface] before changing it. Success means [observable result]. Check open PRs, run the relevant tests and submit a draft PR with matching before and after evidence. Leave main and Cloudflare untouched.
+
+Use a GitHub issue or the task brief for ownership. Reserve shared wiring for one session. For example the water session owns the impulse generator and wavelets, the desktop session owns the launcher and HUD, and the integrator wires both into the frame loop. Two changes to distant lines can still disagree about units or lifetimes.
+
+## Checks and review
+
+- `npm run check` runs simulation, privacy and Git isolation tests, builds the game, checks shipped assets and bundles the Worker into .build/ outside the public tree.
+- `npm run check:webgl` needs a built dist/ and Chromium. Set CHROME to the executable if needed. It runs the shadow edge fixture, limited-sampler views and the first-turn GPU checks offline. Captures stay in captures/.
+- `npm start` serves dist/ locally on port 3000. Set PORT for concurrent previews. `node tools/standalone.mjs` regenerates the portable HTML. Neither build output is checked in.
+- The GitHub workflow runs **Test and build** on PRs targeting main or manual dispatch. It has read-only repository permissions, no deployment credentials, and cancels superseded jobs for the same PR. Standard private GitHub Actions minute quotas apply. Keep paid overages off. Device and WebGL reviews remain separate.
+
+```sh
+git fetch origin
+git merge origin/main
+npm run check
+git diff --check
+git status --short
+git push --set-upstream origin HEAD
+```
+
+Commit the intended files on the feature branch before publishing. To open a PR when authorized use `gh pr create --draft --base main`. Link overlapping PRs. For a conflict, agree on the combined behaviour, inspect both diffs, resolve by hand, regenerate affected maps and test again. Git can also auto-merge changes with semantic conflicts. A green check cannot replace a motion review.
+
+## Integration and recovery
+
+1. Pick one PR. Refresh against current main and retest the combined result. Review the exact head commit. Squash merge through GitHub. Repeat for the next PR after updating its branch. Never batch two unverified releases.
+2. Where the plan permits, configure a main branch ruleset requiring a pull request, resolving conversations, passing **Test and build** against current main, and blocking force pushes and deletion. With one GitHub identity leave the formal approval count at zero to avoid self-review deadlock. Use a separate review session. Add an independent approver when available. Confirm enforcement in GitHub settings. The local guard works independently.
+3. Release only a requested, tested main commit using [the hosting guide](docs/HOSTING.md). Record its commit and Worker version. Keep one production URL. Use a release tag after verification. For a regression, roll back the existing Worker to the previous verified release if authorized and use a revert PR to bring main into agreement.
+4. Remove only your own clean worktree after its PR is merged, with `git worktree remove <path>` from the parent checkout. Keep any uncommitted changes safe. Do not force cleanup.
+
+The tag `baseline-2026-12-14` preserves the imported game and its studies before collaboration tooling. Older inlined builds, transient captures and dependencies can be recreated or kept as local artifacts. For a separate offline backup, use `git bundle create ../anua-backup.bundle --all` and verify it with `git bundle verify ../anua-backup.bundle`.

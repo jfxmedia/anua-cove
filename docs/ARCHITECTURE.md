@@ -1,0 +1,37 @@
+# Anua Cove system map
+
+Use this page for the shipped path. The [README source map](../README.md#source-map) lists smaller modules. Some galleries and benchmark files describe previous experiments.
+
+## Runtime
+
+The game is a Vite-built JavaScript application with Three.js r187 and custom GLSL on WebGL 2. Chrome renders it locally. Cloudflare serves the static application. The Windows launcher under tools/windows starts Chrome with its own profile and GPU preference against the same site. Confirm the actual adapter with **P**. The OS and browser choose the GPU.
+
+- src/main.js owns loading, the animation loop, clock control, HUD, measurements and optional sharing. src/input.js and src/display.js map mouse, keyboard, touch and screen orientation. src/physics.js, swimming.js and camera.js own motion, flotation and the eye. The third-person rig is in traveler.js and swim-pose.js.
+- Coordinates use metres, Y up and negative Z out to sea. src/coast.js supplies terrain and placement. src/spring-layout.js cuts the channel and defines the elevated spring. Use `land(x,z)` for ground and `swash.level(x,z,t)` for the moving water surface. Simulation time is in seconds. The solar clock in day.js maps six real hours to 24 island hours.
+- src/renderer.js owns render targets and orders work. Prepare both the visible and reflected cameras. Update shadows, projected caustics and the cached coast mirror, then opaque scenery, local lighting, water composition and exposure. visibility.js keeps pass-specific culling and tile selection separate. startup.js prepares cold shaders, buffers and textures before control passes to the player.
+- The shadow maps separate fixed scenery and animated foliage and skin. atmosphere.js filters their comparison textures. reflection.js reuses mirror alpha for distance, and water.js guards foreground silhouettes during refraction. See [water and light](WATER-LIGHT.md). The shipped high path uses contact shading and baked sky visibility. The dynamic GI experiment is retired. Preserve the single quality profile in quality.js.
+- The ocean already occupies 16 fragment samplers. material-arrays.js and packed fields are part of the compatibility budget. WebGL shader compile errors can leave the coast invisible while foliage still draws. Test the actual render paths, including night, underwater and a fast camera turn.
+
+## Water and shore
+
+Use the smallest scale that represents the change. src/surf.js, sets.js and wave-layout.js define the large waves and shoaling. swash.js owns the shared coastal state. shallow-water.js, tide-pool.js and spring.js solve the local water and transport. rock-flow.js, rock-contact.js and foam-trails.js handle boundaries, wetting and foam. wavelets.js adds local disturbances. spray.js, sea-haze.js, air-bubbles.js and bioluminescence.js handle particles and emission. Keep impact position, time, energy and wetness consistent across systems.
+
+The optional native/shore.cpp kernels run as embedded WebAssembly through src/shore-kernel.js with typed views and a JavaScript fallback. The normal build needs no native compiler. For kernel edits use Zig 0.13.0 with `node tools/compile-shore.mjs` and include src/shore-binary.js. Test both implementations and compare at equal simulation times. See [measurements and regeneration](performance/README.md).
+
+## Asset dependencies
+
+| Edited source | Revisit |
+| --- | --- |
+| Terrain, wave bands or coastline | Run `node tools/wave-field.mjs` for swell.png. Check the creek, wet line, collisions and the camera path. |
+| Registered rock or wet prop | Update src/wet-assets.js, model and maps. Regenerate drainage with `node tools/rock-drainage.mjs`. Check both contact and reflected geometry. |
+| Rocks, terrain, palms or canopy | Recheck the [lighting bake](LIGHTING.md#reproduce-the-baseline), placement and shadow bounds. |
+| Atmosphere table | Run `node tools/bake-sky.mjs` and include src/twilight-data.js. |
+| Traveler mesh | See [rig and asset preparation](TRAVELER.md). Retest wading and swimming in both cameras. |
+
+Game-ready GLB, PNG and WebP inputs are tracked under public/assets/. The [credits](../public/credits.txt) ship with the game. High-resolution originals and one-off generator toolchains are optional. Consult [the preparation commands](../README.md#art-sources) before rebuilding. Avoid rerunning all bakes during a normal setup. Some older scripts default to tracked docs/ paths.
+
+## Evidence and release
+
+Run the same route cold and after ten minutes. **B** runs the timed walk. Record GPU, actual drawing buffer, mean and P95 frame time, long frames, draw calls and pass timings where available. Use matching view, orientation and time of day. Include the inland turn, a low water angle and a look back toward the beach. [Opening measurements](performance/opening/README.md) distinguish startup stalls from warm throughput. Desktop touch emulation and Linux SwiftShader cannot establish phone or laptop frame rates.
+
+Only dist/ is served publicly. The optional worker/walks.js accepts one invited POST through /api/coast-walk with an existing WALKS binding. Raw captures, tickets and reports stay out of Git. No deployment hook runs on pushes or pull requests. See [hosting and the one-hour report](HOSTING.md).
