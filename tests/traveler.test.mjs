@@ -1,0 +1,178 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import * as T from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { Walker } from '../src/physics.js'
+import { cove, land } from '../src/coast.js'
+import { footholds, seat } from '../src/footing.js'
+import { traveler } from '../src/traveler.js'
+
+const bytes = await readFile('public/assets/traveler.glb')
+const model = (await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '')).scene
+const forward = { side: 0, forward: 1, fast: false }
+function fixture(world = new T.Scene()) {
+  const p = new Walker(
+    [],
+    () => {},
+    () => {},
+    () => -10,
+  )
+  p.yaw = p.heading = 0
+  const soles = new T.Vector4()
+  const rig = traveler(
+    world,
+    { material: () => new T.MeshBasicMaterial() },
+    { traveler: model },
+    { soles: { value: soles } },
+  )
+  const bone = (name) => rig.actor.getObjectByName(name)
+  const point = (name, y = 0, z = 0) => new T.Vector3(0, y, z).applyMatrix4(bone(name).matrixWorld)
+  function pose(t) {
+    rig.update(p, t, true)
+    rig.actor.updateMatrixWorld(true)
+  }
+  return { p, rig, soles, pose, bone, point }
+}
+
+test('portable traveler has one groom, no hat, and a fully weighted articulated skeleton', () => {
+  const { rig, bone } = fixture()
+  assert.equal(bone('brim'), undefined)
+  for (const key of ['Locks', 'Neck', 'Spine', 'ClavicleL', 'FingersR', 'TipsL', 'ToeR'])
+    assert(bone(key).isBone)
+  assert.equal(bone('hair').skeleton.bones.length, 26)
+  let meshes = 0
+  rig.actor.traverse((o) => {
+    if (!o.isSkinnedMesh) return
+    meshes++
+    const { skinWeight: w, skinIndex: ix } = o.geometry.attributes
+    const v = new T.Vector4()
+    for (let j = 0; j < w.count; j++) {
+      v.fromBufferAttribute(w, j)
+      assert(Math.abs(v.x + v.y + v.z + v.w - 1) < 1e-5)
+      v.fromBufferAttribute(ix, j)
+      assert(Math.max(v.x, v.y, v.z, v.w) < 26)
+    }
+  })
+  assert.equal(meshes, 6)
+})
+
+test('inclined, instanced foothold raises one sole and rolls that ankle without moving the other', () => {
+  const world = new T.Scene()
+  const x = cove.start[0] + 0.123,
+    z = cove.start[1] - 0.009,
+    y = land(x, z)
+  const mat = new T.MeshBasicMaterial({ side: T.DoubleSide })
+  mat.defines = { RUNOFF: 1 }
+  const batch = new T.InstancedMesh(new T.BoxGeometry(), mat, 2)
+  const matrix = new T.Matrix4()
+  const q = new T.Quaternion().setFromEuler(new T.Euler(0.18, 0, 0.155))
+  batch.setMatrixAt(
+    0,
+    matrix.compose(new T.Vector3(x, y + 0.065, z), q, new T.Vector3(0.18, 0.16, 0.32)),
+  )
+  batch.setMatrixAt(1, matrix.makeTranslation(x + 1, y + 0.45, z))
+  world.add(batch)
+  const ground = footholds(world)
+  const target = seat({}, ground, x, z, 0)
+  assert(target.pitch > 0.15 && target.roll > 0.12)
+  assert.equal(ground(x + 1, z), land(x + 1, z), 'reject high face')
+  const { pose, point } = fixture(world)
+  // Simulate the compacted draw list of a camera facing away from the rock.
+  batch.count = 0
+  batch.setMatrixAt(0, matrix.makeTranslation(100, 100, 100))
+  pose(0)
+  const r = point('FootR', -0.073, -0.062),
+    l = point('FootL', -0.073, -0.062)
+  assert(Math.abs(r.y - target.y) < 0.002)
+  assert(Math.abs(l.y - land(l.x, l.z)) < 0.01)
+  assert(r.y - l.y > 0.12)
+  assert(point('FootR', 0, -0.15).y > point('FootR').y + 0.019)
+  assert(point('KneeR').distanceTo(point('KneeL')) > 0.19)
+})
+
+test('planted foot stays over the physics footprint across refresh rates, orbit and pauses', () => {
+  for (const hz of [30, 60, 144]) {
+    const { p, pose, point, rig, soles } = fixture()
+    pose(0)
+    let frames = 0
+    for (let j = 1; j <= hz; j++) {
+      p.move(forward, 1 / hz, j / hz)
+      pose(j / hz)
+      const f = (p.gaitDistance % 0.75) / 1.5
+      if (!p.step || f < 0.14 || f > 0.36) continue
+      const i = (p.step + 1) % 2,
+        plant = p.plants[i]
+      const foot = point(i ? 'FootR' : 'FootL', -0.073, -0.062)
+      assert(Math.hypot(foot.x - plant.x, foot.z - plant.z) < 0.002)
+      assert.equal(soles.getComponent(2 * i), plant.x)
+      frames++
+    }
+    assert(frames > hz * 0.18)
+    for (let j = 1; j <= hz; j++) {
+      p.move({ ...forward, forward: 0 }, 1 / hz, 1 + j / hz)
+      pose(1 + j / hz)
+    }
+    const l = point('FootL'),
+      r = point('FootR')
+    p.yaw += 1.33
+    pose(2.04)
+    assert(l.distanceTo(point('FootL')) < 1e-5 && r.distanceTo(point('FootR')) < 1e-5)
+    rig.update(p, 2.07, false)
+    assert(!rig.actor.visible && soles.toArray().every((n) => n === 100))
+  }
+})
+
+test('jump tucks one leg more, frees the contact mask, compresses on landing and recovers', () => {
+  const { p, pose, point, soles, bone } = fixture()
+  pose(0)
+  const height = bone('Hips').position.y
+  p.jump(0)
+  let low = Infinity
+  for (let j = 1; j <= 84; j++) {
+    p.move({ ...forward, forward: 0 }, 1 / 60, j / 60)
+    pose(j / 60)
+    if (p.airborne) assert(soles.toArray().every((x) => x === 100))
+    else low = Math.min(low, bone('Hips').position.y)
+    if (j === 20) {
+      assert(point('KneeL').y - point('KneeR').y > 0.06)
+      assert(point('FootL').y > land(p.x, p.z) + 0.75)
+    }
+  }
+  assert(height - low > 0.085 && Math.abs(height - bone('Hips').position.y) < 0.015)
+})
+
+test('walking reversal retains support and front orbit has no neck snap', () => {
+  for (const hz of [30, 60, 144]) {
+    const { p, pose, soles, bone } = fixture()
+    p.x = -1.4
+    p.z = 9
+    pose(0)
+    for (let j = 1; j <= hz * 2; j++) {
+      const t = j / hz
+      p.move({ ...forward, forward: t > 0.9 ? -1 : 1 }, 1 / hz, t)
+      pose(t)
+      assert(soles.x !== 100 || soles.z !== 100)
+    }
+    p.yaw = p.heading + Math.PI - 0.01
+    pose(2.02)
+    const q = bone('Head').quaternion.clone()
+    p.yaw = p.heading + Math.PI + 0.01
+    pose(2.02)
+    assert(q.angleTo(bone('Head').quaternion) < 0.01)
+  }
+})
+
+test('stone follows the grip during windup and rejoins its unchanged flight before impact', () => {
+  const { rig, p, pose, point } = fixture()
+  p.drop()
+  const pos = new T.Vector3()
+  for (let j = 1; j <= 18; j++) {
+    p.move({ ...forward, forward: 0 }, 1 / 60, j / 60)
+    pose(j / 60)
+    pos.copy(p.pebble)
+    rig.followGrip(p, pos)
+    if (j < 7) assert(pos.distanceTo(point('FingersR')) < 1e-5)
+    if (j >= 16) assert(pos.distanceTo(p.pebble) < 1e-5)
+  }
+})

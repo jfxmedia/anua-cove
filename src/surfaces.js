@@ -200,7 +200,7 @@ ${groundShader}
   ao=.39+.47*smoothstep(-.43,.75,coord.y);
   spec=.004;
  #else
-  #if defined(GRASS) || defined(STALK) || defined(PART_BRIM)
+  #if defined(GRASS) || defined(STALK)
    vec4 tex=vec4(1.);
   #else
    vec4 tex=texture2D(albedo,coord);
@@ -265,21 +265,22 @@ ${groundShader}
     base*=vec3(.85,.65,.54);
     rough=.62;
     spec=.024;
-   #elif defined(PART_BRIM)
-    // Alternating warp and weft, folded crown and a dark grosgrain ribbon.
-    vec2 st=vec2(coord.x,1.-coord.y);
-    float weave=sin(st.x*955.+1.2*sin(st.y*351.))*sin(st.y*238.);
-    base=vec3(.59,.37,.148)*(.85+.14*weave+.11*cos(st.y*141.));
-    if(st.y>.535 && st.y<.659)base=vec3(.045,.027,.017)*(.89+.17*weave);
-    if(!gl_FrontFacing)base*=.62;
-   #elif defined(PART_BROWS) || defined(PART_HAIR)
+   #elif defined(PART_HAIR)
     if(tex.a<.39)discard;
-    base*=vec3(.19,.14,.12);
+    // Soft, broad sheen along a clump. Its UV runs from root to tip.
+    rough=.49;
+    spec=.016;
+    ao=.66+.33*smoothstep(.12,.76,coord.y);
+   #elif defined(PART_EYES)
+    rough=.24;
+    spec=.036;
+   #elif defined(PART_BROWS)
+    if(tex.a<.49)discard;
+    base*=vec3(.34,.25,.21);
    #elif defined(PART_SHIRT)
-    base=mix(base,vec3(dot(base,vec3(.25,.58,.17))),.7)*vec3(1.42,1.27,.97);
     base*=.945+.11*texture2D(grit,coord*8.).b;
    #elif defined(PART_SHORTS)
-    base*=vec3(.67,1.08,1.43);
+    rough=.82;
    #endif
    float depth=seaLine-pos.y;
    float stain=1.-smoothstep(-.043,.04,pos.y-legLine+.032*(detail-.5));
@@ -514,6 +515,11 @@ ${groundShader}
  #elif defined(TRAVELER)
    #ifdef PART_SKIN
     col+=vec3(.82,.274,.112)*base*direct*sh*.31*max(0.,.45-dot(n,sun))*pow(grazing,2.);
+   #elif defined(PART_HAIR)
+    vec3 fiber=dFdx(pos)*dFdy(coord.x)-dFdy(pos)*dFdx(coord.x);
+    fiber*=inversesqrt(max(1.e-18,dot(fiber,fiber)));
+    float along=dot(fiber,normalize(v+sun));
+    col+=direct*sh*vec3(.021,.016,.011)*pow(max(0.,1.-along*along),16.)*max(0.,dot(n,sun));
    #elif defined(PART_SHIRT) || defined(PART_SHORTS)
     col+=base*(fill+direct*sh*max(.0,dot(v,-sun)))*.38*pow(grazing,3.);
    #endif

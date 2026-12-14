@@ -70,21 +70,26 @@ test('foot contact comes from stride distance, goes quiet in flight and resumes 
     (...args) => hits.push(args),
   )
   const input = { side: 0, forward: 1, fast: false }
+  // Mid-stance start, then alternating plants every 75 cm.
   p.move(input, 1, 1)
   assert.deepEqual(
     hits.map((h) => h[3]),
-    [-1, 1],
+    [-1, 1, -1],
   )
+  const along = (hit) => -hit[0] * Math.sin(p.heading) - hit[1] * Math.cos(p.heading)
+  for (let i = 1; i < hits.length; i++) {
+    assert(Math.abs(along(hits[i]) - along(hits[i - 1]) - 0.75) < 0.027)
+  }
   p.jump(1)
   p.move(input, 0.55, 1.55)
-  assert.equal(hits.length, 2)
+  assert.equal(hits.length, 3)
   p.move(input, 0.26, 1.81)
-  assert.equal(hits.length, 4)
+  assert.equal(hits.length, 5)
   assert.deepEqual(
     hits.slice(-2).map((h) => h[3]),
     [-1, 1],
   )
-  assert.equal(hits[2][4], hits[3][4])
+  assert.equal(hits[3][4], hits[4][4])
 })
 test('rising water can throw spray off the exposed face but never off an empty water tile', () => {
   const s = new Swash()

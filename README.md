@@ -218,7 +218,7 @@ The main bundle contains Three.js and the custom passes together. Keeping a sing
 | `ground-shader.js`, `impressions.js`, `spray.js` | Height and roughness blending, local foot pressure, drops, water transfer and wave-driven spray. |
 | `swimming.js`, `swim-pose.js` | Buoyancy, stroke forces, drag, dive, surface and joint animation. |
 | `immersion.js`, `air-bubbles.js` | Underwater attenuation, shafts, refraction from below and bubbles. |
-| `camera.js`, `traveler.js` | First person and orbit, camera clearance, rig, terrain-aware stride and throw. |
+| `camera.js`, `traveler.js`, `stride.js`, `footing.js` | First person and orbit, camera clearance, castaway rig, planted feet, surface probes and throw. |
 | `shadows.js`, `atmosphere.js`, `surfaces.js`, `light-field.js`, `contact-light.js`, `exposure.js`, `renderer.js` | Daylight and sky, materials, contact shadows, light shafts, metering and render targets. |
 | `probe-layout.js`, `irradiance.js`, `radiance.js` | Sky visibility, canopy direction, local occlusion and radiance encoding. |
 | `day.js`, `atmosphere.js`, `tools/bake-sky.mjs` | Island clock, solar and lunar lighting, and the offline scattering table. |

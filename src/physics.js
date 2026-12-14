@@ -55,6 +55,8 @@ export class Walker {
       jumps: 0,
       waterLandings: 0,
       strideMetres: 0,
+      gaitDistance: 0.35,
+      plants: [null, null],
       stride: 0,
       running: 0,
       throwTime: 1,
@@ -67,6 +69,12 @@ export class Walker {
       splashes: 0,
       depth: 0,
     })
+  }
+  plant(x, z, heading, side, time, load) {
+    // Retain the substep point that made the print, sound and ripple. The
+    // renderer can miss a physics step without moving a planted foot.
+    this.plants[side < 0 ? 0 : 1] = { x, z, heading }
+    this.footfall(x, z, heading, side, time, load)
   }
   jump(time) {
     if (this.swimming) return dive(this, time)
@@ -153,10 +161,11 @@ export class Walker {
           this.airborne = false
           this.vy = 0
           this.landedAgo = 0
+          this.gaitDistance = this.step * 0.75 + 0.35
           for (const side of [-1, 1]) {
             const dx = side * 0.11,
               dz = side * 0.069
-            this.footfall(
+            this.plant(
               this.x + dx * cos(this.heading) + dz * sin(this.heading),
               this.z - dx * sin(this.heading) + dz * cos(this.heading),
               this.heading,
@@ -170,10 +179,15 @@ export class Walker {
             this.waterLandings++
           }
         }
-      } else this.strideMetres += travelled
+      } else {
+        this.strideMetres += travelled
+        // Start from mid-stance, so the first step only needs half a stride.
+        if (this.stride < 0.025 && moving < 0.025) this.gaitDistance = this.step * 0.75 + 0.35
+        else this.gaitDistance += travelled
+      }
       const u = this.landedAgo / 0.23
       this.landing = u < 1 ? Math.sin(Math.PI * u) ** 2 : 0
-      const next = Math.floor(this.strideMetres / 0.75)
+      const next = Math.floor(this.gaitDistance / 0.75)
       if (next > this.step) {
         this.step = next
         const shift = next % 2 ? -0.09 : 0.09,
@@ -181,7 +195,7 @@ export class Walker {
           hs = sin(this.heading)
         const x = this.x + shift * hc - 0.385 * hs,
           z = this.z - 0.385 * hc - shift * hs
-        this.footfall(x, z, this.heading, Math.sign(shift), time, 1 + 0.14 * this.running)
+        this.plant(x, z, this.heading, Math.sign(shift), time, 1 + 0.14 * this.running)
         const depth = this.surface(x, z, time) - land(x, z)
         if (depth > 0.009) {
           this.impact(x, z, time, 0.58, {

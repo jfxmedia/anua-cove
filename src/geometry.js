@@ -65,6 +65,7 @@ export async function assets(progress) {
         'earth',
         'bark',
         'frond',
+        'hair',
         'reef',
         'tor',
         'granite',

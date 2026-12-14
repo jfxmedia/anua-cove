@@ -2,9 +2,7 @@
 Requires numpy, Node and sharp. Use only the CC0 MakeHuman packs listed below.
 """
 import hashlib
-import io
 import json
-import math
 import re
 import struct
 import subprocess
@@ -14,6 +12,8 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import numpy as np
+from tailoring import tailor
+from surfer_hair import groom
 
 src = Path(sys.argv[1] if len(sys.argv) > 1 else 'originals/traveler')
 src.mkdir(exist_ok=True, parents=True)
@@ -67,22 +67,32 @@ def joint(name):
 
 bones = {}
 bones['Hips'] = (None, .5 * (joint('upperleg01.L') + joint('upperleg01.R')))
-bones['Chest'] = ('Hips', joint('spine04'))
-bones['Head'] = ('Chest', joint('neck01'))
+bones['Spine'] = ('Hips', joint('spine04'))
+bones['Chest'] = ('Spine', joint('spine02'))
+bones['Neck'] = ('Chest', joint('neck01'))
+bones['Head'] = ('Neck', joint('neck03'))
+bones['Locks'] = ('Head', np.array([0., 1.692, -.028]))
 for side in ['L', 'R']:
     for name, parent, bone in [
-        ('Arm', 'Chest', 'upperarm01'), ('Elbow', 'Arm'+side, 'lowerarm01'),
-        ('Hand', 'Elbow'+side, 'wrist'), ('Thigh', 'Hips', 'upperleg01'),
-        ('Knee', 'Thigh'+side, 'lowerleg01'), ('Foot', 'Knee'+side, 'foot')]:
+        ('Clavicle', 'Chest', 'clavicle'), ('Arm', 'Clavicle'+side, 'upperarm01'),
+        ('Elbow', 'Arm'+side, 'lowerarm01'), ('Hand', 'Elbow'+side, 'wrist'),
+        ('Fingers', 'Hand'+side, 'finger3-1'), ('Tips', 'Fingers'+side, 'finger3-2'),
+        ('Thigh', 'Hips', 'upperleg01'), ('Knee', 'Thigh'+side, 'lowerleg01'),
+        ('Foot', 'Knee'+side, 'foot'), ('Toe', 'Foot'+side, 'toe1-1')]:
         bones[name+side] = (parent, joint(bone+'.'+side))
 
 
 def reduce_bone(b):
-    if b.startswith(('upperarm','lowerarm','upperleg','lowerleg','foot','toe','wrist','finger','metacarpal')):
-        keys = {'upperarm':'Arm','lowerarm':'Elbow','upperleg':'Thigh','lowerleg':'Knee','foot':'Foot','toe':'Foot','wrist':'Hand','finger':'Hand','metacarpal':'Hand'}
-        return next(v for k, v in keys.items() if b.startswith(k)) + b[-1]
-    if b.startswith(('shoulder','clavicle','breast')) or b in ('spine01','spine02','spine03','spine04'): return 'Chest'
+    keys = {'upperarm':'Arm', 'lowerarm':'Elbow', 'upperleg':'Thigh', 'lowerleg':'Knee',
+            'foot':'Foot', 'toe':'Toe', 'wrist':'Hand', 'finger1':'Hand', 'metacarpal':'Hand',
+            'shoulder':'Clavicle', 'clavicle':'Clavicle'}
+    for prefix, name in keys.items():
+        if b.startswith(prefix): return name + b[-1]
+    if b.startswith('finger'): return ('Fingers' if '-1.' in b else 'Tips') + b[-1]
+    if b.startswith('breast') or b in ('spine01','spine02'): return 'Chest'
+    if b in ('spine03','spine04'): return 'Spine'
     if b.startswith(('pelvis','root','spine05')): return 'Hips'
+    if b in ('neck01','neck02'): return 'Neck'
     return 'Head'
 
 
@@ -116,7 +126,6 @@ def fitted(archive, folder):
 
 shirt = fitted(shirts,'clothes/namuhekam_male_polo_shirt')
 shorts = fitted(pants,'clothes/cortu_cargo_pants')
-hair = fitted(system,'hair/short02')
 eyes = fitted(system,'eyes/low-poly')
 brows = fitted(system,'eyebrows/eyebrow001')
 
@@ -152,27 +161,11 @@ for i,(x,y,z) in enumerate(shirt[0]):
         shirt[3][i,:] = 0
         shirt[3][i,0]=1
 
-# An original woven sun hat with a rolled brim, crown crease and ribbon.
-def hat():
-    rings=[(.086,.101,1.704,0),(.153,.177,1.690,.253),(.165,.188,1.686,.291),
-           (.166,.189,1.689,.317),(.165,.188,1.693,.334),(.156,.179,1.695,.365),
-           (.098,.116,1.713,.52),(.096,.115,1.717,.54),(.096,.115,1.742,.65),
-           (.094,.113,1.744,.662),(.090,.111,1.78,.781),(.079,.096,1.806,.843),
-           (.065,.080,1.807,.89),(.048,.064,1.792,.93),(.001,.001,1.795,1)]
-    n=72
-    pos,tex,quad=[],[],[]
-    for j,(rx,rz,y,v) in enumerate(rings):
-        for i in range(n+1):
-            u=i/n;a=u*math.tau;h=y
-            h+=(.009*math.cos(2*a)+.004*math.sin(3*a)+.006*math.cos(a))*max(0,(rx-.092)/.074)
-            if j>=10: h+=.005*math.sin(2*a)
-            pos.append([rx*math.sin(a),h,rz*math.cos(a)-.041])
-            tex.append([u,v])
-            k=len(pos)-1
-            if i*j: quad.append([(m,m) for m in (k-n-2,k-n-1,k,k-1)])
-    weights=np.zeros((len(pos),len(bones)))
-    weights[:,2]=1
-    return np.array(pos),np.array(tex),quad,weights
+shirt = tailor(shirt, True)
+shorts = tailor(shorts, False)
+
+# Keep the hair a single skinned primitive, including the tapered flyaways.
+hair = groom(list(bones))
 
 # Write a portable glTF skeleton, per-part UVs and four influences per vertex.
 buffer=bytearray()
@@ -236,7 +229,7 @@ def piece(name, data):
     doc['meshes'].append({'name':name,'primitives':[{'attributes':attrs,'indices':attr(faces,'<u2','SCALAR')}]})
     print(name,len(pos),len(faces)//3)
 
-for name, data in [('skin',skin),('shirt',shirt),('shorts',shorts),('eyes',eyes),('brows',brows),('hair',hair),('brim',hat())]:
+for name, data in [('skin',skin),('shirt',shirt),('shorts',shorts),('eyes',eyes),('brows',brows),('hair',hair)]:
     piece(name,data)
 
 doc['buffers']=[{'byteLength':len(buffer)}]
@@ -251,7 +244,11 @@ for name, archive, path, width in [
     ('shirt-n',shirts,'clothes/namuhekam_male_polo_shirt/Polo_Normal_OpenGL.png',768),
     ('shorts',pants,'clothes/cortu_cargo_pants/cargo_pants_diff.png',512),
     ('shorts-n',pants,'clothes/cortu_cargo_pants/cargo_pants_norm.png',512),
-    ('hair',system,'hair/short02/short02_diffuse.png',512),
     ('eyes',system,'eyes/materials/brown_eye.png',128),
     ('brows',system,'eyebrows/eyebrow001/eyebrow001.png',128)]:
+    if name in ('shirt', 'shorts'):
+        subprocess.run(['node','tools/island-wear.mjs',name],input=archive.read(path),check=True)
+        continue
     subprocess.run(['node','-e',f"require('sharp')(require('fs').readFileSync(0)).resize({width}).webp({{quality:87}}).toFile('public/assets/{name}.webp')"],input=archive.read(path),check=True)
+
+subprocess.run(['node', 'tools/strands.mjs'], check=True)
