@@ -330,6 +330,24 @@ input[type='range'] {
   height: 22px;
   cursor: pointer;
 }
+#playPage .pixels.row:first-child {
+  margin: 5px 0;
+  gap: 6px;
+}
+#renderScale {
+  font: inherit;
+  color: var(--mint);
+  background: #213835;
+  border: 1px solid #bbebd84d;
+  border-radius: 12px;
+  min-height: 40px;
+  padding: 0 9px;
+  cursor: pointer;
+}
+#renderScale:focus-visible {
+  outline: 2px solid var(--mint);
+  outline-offset: 2px;
+}
 .sound label {
   margin-right: 6px;
 }
@@ -656,10 +674,10 @@ progress::-webkit-progress-value {
     transform: translate(50%, -50%);
     width: min(660px, 100% - 2 * var(--x));
     max-height: calc(100% - 2 * max(var(--b), var(--y)));
-    padding: 10px 19px 15px;
+    padding: 8px 19px 12px;
   }
   #panel > .row {
-    margin: 0 0 8px;
+    margin: 0 0 4px;
   }
   #panel h1 {
     font-size: 23px;
@@ -682,9 +700,15 @@ progress::-webkit-progress-value {
   #playPage .ends {
     margin-bottom: 12px;
   }
-  #data {
+  #playPage .pixels.row:first-child {
     margin: 0 0 5px;
-    padding: 8px 12px;
+  }
+  #data {
+    margin: 0;
+    padding: 6px 12px;
+  }
+  #data small {
+    margin-top: 3px;
   }
   .pin {
     margin-bottom: 0;

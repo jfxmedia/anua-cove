@@ -67,6 +67,7 @@ void main(){
  float stepM=farT/float(SUN_TAPS);
  float mu=dot(sun,viewRay);
  // Henyey-Greenstein forward scattering, g=.58, with a diffuse floor.
+ float dew=smoothstep(.3,1.4,humidity);
  float phase=.088+.254/pow(max(.15,1.3364-1.16*mu),1.5);
  for(int i=0;i<SUN_TAPS;i++){
   float along=(float(i)+dither)/float(SUN_TAPS);
@@ -75,7 +76,7 @@ void main(){
   float inside=1.-smoothstep(.397,.493,max(abs(sampleP.x-.5),abs(sampleP.y-.5)));
   float light=mix(1.,min(texture(shadowTex,stoneOrigin+along*stoneRay),texture(movingTex,sampleP)),inside);
   float garden=smoothstep(3.,10.1,w.z+.27*abs(w.x))*(1.-smoothstep(54.,65.,w.z))*(1.-smoothstep(35.,44.,abs(w.x)));
-  float blanket=0.;
+  float blanket=0.,shaft=1.;
   if(garden>.002 && w.y<10.){
     float bed=forestFloor(w.xz);
     garden*=smoothstep(.28,.69,bed);
@@ -89,12 +90,14 @@ void main(){
     float density=smoothstep(.355,.689,curl*.58+thread*.42);
     float heightFalloff=exp(-max(0.,alt-.25)*1.07)*smoothstep(-.21,.16,alt);
     float low=heightFalloff*(.06+1.62*density*density)*(1.-.82*disturbed);
-    float veil=(.047+.31*density)*(1.-smoothstep(2.1,6.8,alt));
+    // Keep shafts in pockets of suspended moisture, strongest near dawn.
+    float veil=(.018+.34*density*density)*(1.-smoothstep(1.65,6.8,alt));
     blanket=garden*(low+veil)*smoothstep(.05,1.66,along*farT);
+    shaft=mix(1.,mix(.42,1.28+.64*dew,density),garden);
   }
   float thickness = humidity*blanket*stepM*.028;
   float beam = inside*smoothstep(.13,1.5,w.y)*(1.-smoothstep(4.9,10.,w.y));
-  lit+=light*phase*(beam*stepM*.004+thickness*(1.95+.23*phase))*(1.-fog);
+  lit+=light*phase*(beam*shaft*stepM*.004+thickness*(1.95+.23*phase))*(1.-fog);
   fog+=thickness*(1.-fog);
  }
  gl_FragColor=vec4(ao,sqrt(min(lit,1.)),log2(1.+z)*.11,min(.72,fog));
@@ -142,7 +145,10 @@ vec3 localLight(vec4 surface,vec2 uv,float z,vec3 sunlight){
   // MSAA foliage keeps the coverage channel. Estimate the indirect share
   // from the brightness of its thin, transmitting tissue.
   float share=surface.a>.84?mix(.84,.19,smoothstep(.014,.19,lum)):min(1.,surface.a*1.25);
+  // Layered leaves trap more diffuse light at contact. Preserve the
+  // directional sunflecks and keep the depth-aware silhouette filter.
   float ao=r.x;
+  if(surface.a>.84)ao+=.29*ao*(1.-ao)*share;
   float shadow=nearLight.a;
   vec3 albedo=clamp(color*(.59+2.66*share),vec3(0.),vec3(.88));
   // A pale surface returns more of the blocked diffuse energy than dark

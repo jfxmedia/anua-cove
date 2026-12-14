@@ -2,16 +2,20 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { atmosphere } from '../src/atmosphere.js'
-import { layout, islandLayout } from '../src/probe-layout.js'
+import { layout, islandLayout, leafLayout } from '../src/probe-layout.js'
 import { irradiance } from '../src/irradiance.js'
 
-test('Both sky visibility fields decode within WebGL 2 limits', async () => {
+test('Sky and leaf visibility fields decode within WebGL 2 limits', async () => {
   const { nx, ny, nz, keys } = layout
   const { data, info } = await sharp('public/assets/light.png')
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true })
   const wide = await sharp('public/assets/island-light.png')
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const near = await sharp('public/assets/leaf-shelter.png')
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true })
@@ -23,7 +27,7 @@ test('Both sky visibility fields decode within WebGL 2 limits', async () => {
       let pixels
       return {
         drawImage(image) {
-          pixels = image === info ? data : wide.data
+          pixels = image === info ? data : image === wide.info ? wide.data : near.data
         },
         getImageData() {
           return { data: pixels }
@@ -35,7 +39,7 @@ test('Both sky visibility fields decode within WebGL 2 limits', async () => {
   globalThis.document = { createElement: () => canvas }
   try {
     const u = {}
-    const field = irradiance(u, info, wide.info)
+    const field = irradiance(u, info, wide.info, near.info)
     const sky = u.canopyLight.value.image
     assert.equal(field.mode, 'off')
     const island = u.islandSky.value.image
@@ -44,10 +48,19 @@ test('Both sky visibility fields decode within WebGL 2 limits', async () => {
       [islandLayout.nx, islandLayout.nz, islandLayout.ny],
     )
     assert(Math.max(island.width, island.height, island.depth) <= 256)
-    assert.equal(field.bytes, nx * ny * nz * 4 + island.data.length)
+    const leaf = u.leafShelter.value.image
+    assert.deepEqual(
+      [leaf.width, leaf.height, leaf.depth],
+      [leafLayout.nx, leafLayout.nz, leafLayout.ny],
+    )
+    assert(Math.max(leaf.width, leaf.height, leaf.depth) <= 256)
+    assert.equal(leaf.data.length, leaf.width * leaf.height * leaf.depth)
+    assert(leaf.data.some((a) => a > 100) && leaf.data.some((a) => a === 0))
+    for (let i = 0; i < leaf.data.length; i += 997) assert.equal(leaf.data[i], near.data[4 * i])
+    assert.equal(field.bytes, nx * ny * nz * 4 + island.data.length + leaf.data.length)
     const open = (x, z) => island.data[4 * (x + 50 + island.width * (z + 33 + island.height * 5))]
     assert(open(0, 62) > open(-5, 35))
-    assert.deepEqual(Object.keys(u), ['canopyLight', 'islandSky'])
+    assert.deepEqual(Object.keys(u), ['leafShelter', 'canopyLight', 'islandSky'])
     assert.equal(field.choose, undefined)
     assert.deepEqual([sky.width, sky.height, sky.depth], [nx, nz, ny])
     const address = (x, z, y) => 4 * ((x + 20) * 2 + nx * ((z + 10) * 2 + nz * (y + 1.5) * 2))
@@ -79,4 +92,19 @@ test('Daylight stays aligned to the sampled sun path and warms near the horizon'
   assert(morning.y < noon.y && morning.y > 0)
   assert(morning.b / morning.r < noon.b / noon.r)
   assert.equal(noon.y, Math.sin(1.098))
+})
+
+test('Leaf transmission fits in the existing normal maps, independently of coverage', async () => {
+  for (const species of ['blade', 'musa', 'epiphyte']) {
+    const path = 'public/assets/' + species
+    const color = await sharp(path + '.webp').metadata()
+    const { data, info } = await sharp(path + '-n.webp').raw().toBuffer({ resolveWithObject: true })
+    assert.deepEqual([info.width, info.height, info.channels], [color.width, color.height, 4])
+    assert(color.hasAlpha)
+    const levels = new Set()
+    for (let i = 3; i < data.length; i += 4) levels.add(data[i])
+    assert(Math.min(...levels) >= 62 && Math.min(...levels) <= 66, species)
+    assert(Math.max(...levels) >= 200 && Math.max(...levels) <= 246, species)
+    assert(levels.size >= 10, species)
+  }
 })

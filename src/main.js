@@ -1,4 +1,5 @@
 import { islandClock, formatTime, isNight, initialHour, hourMs } from './day.js'
+import { percentages, readResolution, saveResolution, renderSize } from './resolution.js'
 import { waterSettings } from './quality.js'
 import { assets } from './geometry.js'
 import { makeRenderer, createView } from './renderer.js'
@@ -67,7 +68,8 @@ async function main() {
   const timeline = islandClock(Date.now(), storage, params.get('hour'))
   let hour = timeline.read(Date.now()),
     time = 1.3,
-    scale = 1,
+    percent = readResolution(storage),
+    pixels,
     last = 0,
     sampled = 0,
     notice,
@@ -88,23 +90,31 @@ async function main() {
   })
   const frames = [],
     opening = openingFrames()
-  const resolution = () => canvas.width + ' × ' + canvas.height
-  // Native device pixels, limited only by the largest supported target.
+  const selector = $('renderScale')
+  for (const value of percentages) {
+    const label = value === 100 ? '100% · Native' : value + '%'
+    selector.add(new Option(label, String(value)))
+  }
+  selector.value = String(percent)
+  selector.onchange = () => {
+    if (benchmark) endTest(false)
+    percent = Number(selector.value)
+    resize()
+    if (!saveResolution(storage, percent) && !params.has('verify')) note('Resolution set for this visit')
+  }
+  const resolution = () => pixels.width + ' × ' + pixels.height
+  // The canvas keeps its native size up to the device limits.
   const gl = renderer.getContext()
   const maxSide = Math.min(
     gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
     gl.getParameter(gl.MAX_TEXTURE_SIZE),
   )
   const [maxWidth, maxHeight] = gl.getParameter(gl.MAX_VIEWPORT_DIMS)
+  const limits = { width: Math.min(maxSide, maxWidth), height: Math.min(maxSide, maxHeight) }
   function resize() {
-    scale = Math.min(
-      1,
-      Math.min(maxSide, maxWidth) / (display.width * devicePixelRatio),
-      Math.min(maxSide, maxHeight) / (display.height * devicePixelRatio),
-    )
-    const w = Math.max(2, Math.round(display.width * devicePixelRatio * scale)),
-      h = Math.max(2, Math.round(display.height * devicePixelRatio * scale))
-    view.resize(w, h, display.width / display.height)
+    pixels = renderSize(display, devicePixelRatio, limits, percent)
+    const { width, height, outputWidth, outputHeight } = pixels
+    view.resize(width, height, display.width / display.height, outputWidth, outputHeight)
     $('internal').textContent = 'WebGL 2  ·  ' + resolution()
     $('resolution').textContent = 'Three.js · WebGL 2 · ' + resolution()
     frames.length = 0
@@ -265,7 +275,7 @@ async function main() {
       probeBytes: view.indirect.bytes,
       localProbeFrames: 0,
       resolution: resolution(),
-      scale,
+      scale: pixels.scale,
       hour,
       seconds: run.elapsed,
       ...data,

@@ -11,10 +11,20 @@ test('one fixed water profile, maximum detail', () => {
   }, TypeError)
 })
 
-test('the game exposes only play and measurement controls', async () => {
+test('the panel offers resolution alongside play and measurement controls', async () => {
   const html = await readFile('index.html', 'utf8')
   const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]))
-  for (const id of ['firstPerson', 'thirdPerson', 'hour', 'pin', 'benchmark', 'reset', 'jump', 'drop'])
+  for (const id of [
+    'firstPerson',
+    'thirdPerson',
+    'hour',
+    'renderScale',
+    'pin',
+    'benchmark',
+    'reset',
+    'jump',
+    'drop',
+  ])
     assert(ids.has(id), id)
   for (const id of [
     'gi',

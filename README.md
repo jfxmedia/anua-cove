@@ -6,6 +6,8 @@
 
 The main link opens in **first person** on the sand at the western rocks, facing the slanted boulder and the clear shallows. Walk around the rock on the right to wade in. Use the framed person icon or press **V** to switch to third person. Tap the eye or press **V** again to return. Reload to return to the same beach view. The sun or moon opens the 24-hour slider, camera selector and performance tools. All rendering, movement and water run on the device.
 
+Open **Cove settings** with the gear or **M**. **Render resolution** starts at **100% · Native**. Try 90% or 85% on a PC, and 80% on a phone. Each browser profile remembers its own choice when local storage is available. Compare the same timed walk with **B**. See [jungle lighting and render resolution](docs/CANOPY.md).
+
 [Phone view](docs/start/public.png) · [Desktop view](docs/start/local.png)
 
 **Return to trail** and the timed walk both start on the inland jungle trail. They keep the selected perspective and reset zoom so runs can be compared. To [cross the island](docs/ISLAND.md), choose **Return to trail**, turn around and walk past the banana groves to the far beach. The whole island is open to exploration.
@@ -70,7 +72,7 @@ The larger swell arrives at irregular intervals, roughly once a minute. Look at 
 
 ## One graphics configuration
 
-Every phone and computer uses High with the full vegetation, mesh detail and 3072 × 3072 moving shadow map. Advanced ambient occlusion, contact shadows, sky visibility, direct sunlight, exposure and reflections stay active. The renderer requests four samples for antialiasing when supported. It renders at the browser's device pixel ratio with only hardware target limits. There is no frame-rate based downscaling. The former GI modes, shortcut, scene passes and download assets are gone. Saved links to older graphics modes open with this configuration.
+Every phone and computer uses High with the full vegetation, mesh detail and 3072 × 3072 moving shadow map. Advanced ambient occlusion, contact shadows, sky visibility, direct sunlight, exposure and reflections stay active. The renderer requests four samples for antialiasing when supported. The default uses the browser's device pixel ratio up to hardware target limits. Lower render resolutions scale the 3D view and keep the controls at display resolution. The game never changes the selected percentage automatically. The former GI modes, shortcut, scene passes and download assets are gone. Saved links to older graphics modes open with this configuration.
 
 The water uses the highest former settings for caustics, reflections and wavelets. Mist stays on. The foam multiplier is 150%, the top of the previous slider. See [the landscape menu](docs/high/touch/landscape-panel.png) and [the performance log](docs/walk-swim-loaded.json).
 

@@ -47,7 +47,12 @@ export function createView(renderer, loaded) {
   const world = new T.Scene(),
     camera = new T.PerspectiveCamera(65, 1, 0.035, 425)
   const { u, clock } = atmosphere(loaded.tex.sky)
-  const indirect = irradiance(u, loaded.tex.light.image, loaded.tex['island-light'].image)
+  const indirect = irradiance(
+    u,
+    loaded.tex.light.image,
+    loaded.tex['island-light'].image,
+    loaded.tex['leaf-shelter'].image,
+  )
   u.eyeDepth = uniform(0)
   u.poolMap = uniform(null)
   u.wavelets = uniform(null)
@@ -131,15 +136,16 @@ export function createView(renderer, loaded) {
     lastHour = -1,
     lastPos = new T.Vector3(100, 0, 0),
     lastRot = new T.Quaternion()
-  function resize(width, height, aspect) {
-    renderer.setSize(width, height, false)
-    renderer.getDrawingBufferSize(projection.size.value)
+  function resize(width, height, aspect, outputWidth = width, outputHeight = height) {
+    if (renderer.domElement.width !== outputWidth || renderer.domElement.height !== outputHeight)
+      renderer.setSize(outputWidth, outputHeight, false)
+    projection.size.value.set(width, height)
     camera.aspect = aspect
     camera.fov = aspect < 1 ? Math.min(91, 64 / Math.pow(aspect, 0.47)) : 64
     camera.updateProjectionMatrix()
     base.setSize(width, height)
     lighting.resize(width, height)
-    metering.resize(width, height)
+    metering.resize(width, height, outputWidth, outputHeight)
     fitMirror()
   }
   function fitMirror() {

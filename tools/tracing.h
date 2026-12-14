@@ -33,13 +33,13 @@ template<class T> void readBlock(T *p,size_t n=1) {
  if(fread(p,sizeof(T),n,stdin)!=n) throw runtime_error("truncated scene");
 }
 static int texel(float x){return int(floorf(x*256.f))&255;}
-static bool intersect(V org,V dir,Hit* out=nullptr) {
+static bool intersect(V org,V dir,Hit* out=nullptr,float limit=44.f) {
  RTCRayHit r{};
  r.ray.org_x=org.x;r.ray.org_y=org.y;r.ray.org_z=org.z;
  r.ray.dir_x=dir.x;r.ray.dir_y=dir.y;r.ray.dir_z=dir.z;
  r.ray.mask=0xffffffff;r.ray.tnear=.009f;
  for(int skip=0;skip<28;skip++){
-  r.ray.tfar=44.f;
+  r.ray.tfar=limit;
   r.hit.geomID=RTC_INVALID_GEOMETRY_ID;
   rtcIntersect1(scene,&r);
   if(r.hit.geomID==RTC_INVALID_GEOMETRY_ID)return false;

@@ -19,7 +19,7 @@ function noise(x, y) {
   )
 }
 const color = Buffer.alloc(N * N * 4),
-  normal = Buffer.alloc(N * N * 3)
+  normal = Buffer.alloc(N * N * 4)
 const relief = new Float32Array(N * N)
 const byte = (x) => min(255, max(0, round(x)))
 const ridge = (x) => exp(-x * x)
@@ -83,6 +83,7 @@ function fern(id, u, t, fine, cloud) {
     b * wash,
     1.74 * mid + 1.12 * costa + 0.46 * vein + 0.59 * cos(d * 5) + 0.62 * spots + 0.42 * rim,
     edges(mask, 180),
+    (fresh ? 0.98 : 0.84) - 0.76 * mid - 0.49 * costa - 0.19 * vein - 0.25 * spots,
   ]
 }
 function leaf(id, u, t, fine, cloud, x, y) {
@@ -96,6 +97,7 @@ function leaf(id, u, t, fine, cloud, x, y) {
       32 + 20 * glow,
       1.99 * pad + 0.48 * fine,
       edges(0.925 + pad * 0.22 - Math.hypot(u, t * 2 - 1), 39),
+      0,
     ]
   }
   if (id === 'coin' || id === 'fallen') {
@@ -114,6 +116,7 @@ function leaf(id, u, t, fine, cloud, x, y) {
       litter ? 39 * wash : 66 * wash,
       2.46 * rib + 0.67 * lateral + 0.37 * edge - 0.24 * tan,
       edges(max(shape - m, 0.025 - m), 146),
+      litter ? 0.06 : 0.39 - 0.32 * rib - 0.12 * lateral,
     ]
   }
   // Straps and bracts taper in the mesh. Fine parallel conducting
@@ -137,6 +140,7 @@ function leaf(id, u, t, fine, cloud, x, y) {
       (37 - 17 * t) * wash,
       h,
       1,
+      0.63 - 0.38 * mid,
     ]
   return [
     ((air ? 101 : 53) + 34 * mid + 24 * t + 34 * scales + 52 * rust) * wash,
@@ -144,6 +148,7 @@ function leaf(id, u, t, fine, cloud, x, y) {
     ((air ? 95 : 59) + 38 * scales + 10 * mid - 28 * rust) * wash,
     h,
     1,
+    (air ? 0.42 : 0.28) + 0.23 * t - 0.23 * mid - 0.26 * rust,
   ]
 }
 const gutter = 8
@@ -156,9 +161,11 @@ for (const [id, [ox, oy, w, h]] of Object.entries(plates)) {
       const fine = noise(0.38 * x, 0.41 * y)
       const cloud =
         noise(u * 4, t * 9) + 0.58 * noise(u * 11, t * 18) + 0.34 * noise(x * 0.097, y * 0.082)
-      const [r, g, b, height, a] =
+      const [r, g, b, height, a, light] =
         oy === 0 ? fern(id, u, t, fine, cloud) : leaf(id, u, t, fine, cloud, x, y)
       color.set([byte(r), byte(g), byte(b), byte(255 * a)], 4 * i)
+      // Keep normal RGB accurate even on the least translucent tissue.
+      normal[i * 4 + 3] = 64 + 12 * round(15 * clamp(light))
       relief[i] = height + 0.13 * fine + 0.23 * cloud
     }
 }
@@ -167,11 +174,11 @@ for (let i = 0; i < N * N; i++) {
   const dx = (relief[i - 1] - relief[i + 1]) * 0.47 || 0
   const dy = (relief[i + N] - relief[i - N]) * 0.47 || 0
   const k = 127 / Math.hypot(dx, dy, 1)
-  normal.set([byte(128 + k * dx), byte(128 + k * dy), byte(128 + k)], i * 3)
+  normal.set([byte(128 + k * dx), byte(128 + k * dy), byte(128 + k)], i * 4)
 }
 for (const [data, channels, suffix] of [
   [color, 4, ''],
-  [normal, 3, '-n'],
+  [normal, 4, '-n'],
 ])
   await sharp(data, { raw: { width: N, height: N, channels } })
     .webp({ quality: 91, alphaQuality: 100 })

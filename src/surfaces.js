@@ -150,7 +150,7 @@ void main(){
  vec3 v=normalize(cameraPosition-pos);
  vec3 base;
  float film=0.,subsurface=0.,glaze=0.;
- float alpha=1.,rough=.74,ao=1.,wet=0.,back=0.,occ=1.,spec=.036;
+ float alpha=1.,rough=.74,ao=1.,wet=0.,occ=1.,spec=.036;
  vec4 coast=beach(pos.xz);
  float detail=texture2D(grit,pos.xz*.157).r;
  #ifdef GROUND
@@ -406,7 +406,12 @@ ${groundShader}
    base*=1.-.12*cavity;
   #endif
   #ifdef FOLIAGE
-   back=max(0.,-dot(n,sun));
+   // Scanned leaves have no thickness channel. Hand-grown species store
+   // transmission in normal alpha so cutout coverage remains independent.
+   float tissue=.78;
+   #ifdef LEAF_MASK
+    tissue=1.27*sat((sampleN.a*255.-64.)/180.);
+   #endif
    base=mix(base,vec3(dot(base,vec3(.22,.63,.15))),.055);
    rough=.58;
    spec=.024;
@@ -417,6 +422,7 @@ ${groundShader}
     rough=.7;
     spec=.016;
    #elif defined(STALK)
+    tissue=0.;
     base*=vec3(.21,.23,.135);
    #elif defined(BLADE)
     float dead=step(.5,coord.x)*step(.5,coord.y);
@@ -442,8 +448,14 @@ ${groundShader}
  #endif
  // Keep shadow bias on the geometric surface. Filter the sharpest
  // highlights where many normal variations occupy one display pixel.
- float sh=visibility(pos,geometric);
- #if defined(GROUND) || defined(STONE) || defined(BLADE)
+ #ifdef FOLIAGE
+  // Beyond the moving shadow projection a crowded crown is still shaded.
+  float outside=mix(1.,.12+.88*sat(roomLight.r*1.28),smoothstep(9.,17.,pos.z));
+  float sh=visibility(pos,geometric,outside);
+ #else
+  float sh=visibility(pos,geometric);
+ #endif
+ #if defined(GROUND) || defined(STONE) || defined(LEAF_MASK)
   vec3 dxN=dFdx(n),dyN=dFdy(n);
   float variance=min(.062,.036*(dot(dxN,dxN)+dot(dyN,dyN)));
   rough=sqrt(sqrt(square(square(rough))+square(variance)));
@@ -467,6 +479,13 @@ ${groundShader}
  #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)
   sunFlux=solarFocus(pos,seaLine-pos.y,nl*sh);
  #endif
+ #ifdef FOLIAGE
+  float leafY=dot(base,vec3(.2126,.7152,.0722));
+  float green=smoothstep(.01,.12,base.g-max(base.r,base.b));
+  float keyLight=sh*max(0.,dot(geometric,sun));
+  base=mix(base,vec3(leafY)*vec3(1.05,1.,.89),(.095+.105*keyLight)*green);
+  base*=1.-green*keyLight*(.13+.18*smoothstep(.12,.39,leafY));
+ #endif
  vec3 col=base*(fill+direct*(nl*sh*occ*sunFlux));
  #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)
   col*=exp(-max(.0,seaLine-pos.y)*vec3(.255,.094,.061));
@@ -477,9 +496,11 @@ ${groundShader}
    // Thin tissue scatters some green and yellow light toward the eye.
    // Both the translucent side and the wax sheen see the same moving gaps.
    float through=pow(max(0.,dot(-v,sun)),7.);
-   float tissue=(back*(.49+1.42*through)+.037);
-   col+=sqrt(max(vec3(0.),base))*vec3(.286,.361,.092)*direct*sh*tissue;
-   vec3 leafFill=base*ambient*(.079+.115*openSky)*ao;
+   float sunBack=max(0.,-dot(geometric,sun));
+   vec3 transmission=base*vec3(.46,.57,.29)*tissue;
+   col+=transmission*direct*sh*sunBack*(.48+.84*through);
+   float opening=sat(openSky+.48*direction);
+   vec3 leafFill=base*ambient*(.079+.115*openSky)*ao*access*(.18+.82*opening);
    col+=leafFill;
    indirectPart+=leafFill;
    vec3 leafRay=reflect(-v,n);
@@ -488,7 +509,7 @@ ${groundShader}
    #ifdef BLADE
     sheen+=bead*(.13+.31*max(.0,leafRay.y));
    #endif
-   col+=ambient*gap*sheen*access;
+   col+=ambient*gap*sheen*access*(.40+.60*openSky);
  #elif defined(TRAVELER)
    #ifdef PART_SKIN
     col+=vec3(.82,.274,.112)*base*direct*sh*.31*max(0.,.45-dot(n,sun))*pow(grazing,2.);
@@ -550,6 +571,7 @@ export function makeSurface(u, textures, id, flags = []) {
   const use = Object.fromEntries(flags.map((f) => [f, 1]))
   if (!u.multisample.value) use.MOBILE = 1
   if (textures[textureId + '-n']) use.NORMAL_MAP = 1
+  if (['blade', 'musa', 'epiphyte'].includes(textureId)) use.LEAF_MASK = 1
   if (asset?.arm) use.PACKED_ARM = 1
   if (id === 'pebble') use.PEBBLE = 1
   const uniforms = {

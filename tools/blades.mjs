@@ -9,7 +9,7 @@ const N = 640,
   R = rng(218350),
   n = W * W
 const color = new Uint8ClampedArray(4 * n),
-  normal = new Uint8ClampedArray(3 * n)
+  normal = new Uint8ClampedArray(4 * n)
 const channel = new Float32Array(n),
   droplets = new Float32Array(n)
 function noise(size) {
@@ -96,6 +96,14 @@ for (let species = 0; species < 4; species++) {
         bleached * 61 + yellow * 8,
         bleached * 18 - 13 * yellow,
       )
+      // Normal alpha stores transmission. The color alpha is already
+      // used for coverage, holes and dew. Thicker veins block more light.
+      normal[4 * k + 3] =
+        64 +
+        12 *
+          Math.round(
+            15 * clamp((old ? 0.14 : 0.62 + 0.22 * v) - 0.72 * mid - 0.37 * vein - 0.08 * hairline),
+          )
       channel[k] =
         1.88 * mid -
         0.24 * lip +
@@ -123,6 +131,7 @@ for (let species = 0; species < 4; species++) {
           for (let c = 0; c < 3; c++) color[k * 4 + c] *= lens
         } else {
           const scorch = smooth(0.07, 0.45, 1 - r + R() * 0.17)
+          normal[4 * k + 3] = 64 + (normal[4 * k + 3] - 64) * (1 - 0.53 * scorch)
           const rim = gauss((r - 0.69) / 0.183)
           for (let c = 0; c < 3; c++)
             color[4 * k + c] =
@@ -148,13 +157,13 @@ for (let k = 0; k < n; k++) {
   let x = (at(k - 1) - at(k + 1)) * 0.56,
     y = (at(k - W) - at(k + W)) * 0.76
   const l = 127 / hypot(x, y, 1)
-  normal[k * 3] = 128 + x * l
-  normal[k * 3 + 1] = 128 + y * l
-  normal[k * 3 + 2] = 128 + l
+  normal[k * 4] = 128 + x * l
+  normal[k * 4 + 1] = 128 + y * l
+  normal[k * 4 + 2] = 128 + l
 }
 for (const [name, data, channels] of [
   ['blade', color, 4],
-  ['blade-n', normal, 3],
+  ['blade-n', normal, 4],
 ]) {
   await sharp(Buffer.from(data), { raw: { width: W, height: W, channels } })
     .webp({ quality: 91, alphaQuality: 98 })
