@@ -1,3 +1,4 @@
+import { pageIndex, nearbySources } from './shore-pages.js'
 // Light carried by airborne salt droplets, separate from the forest fog.
 // Emit small expanding wind-blown volumes only at a source of churn.
 import * as T from 'three'
@@ -75,10 +76,10 @@ export function seaHaze(scene, params, compact, swash) {
     (c) =>
       c.y < -0.055 &&
       c.y > -0.53 &&
-      Math.abs(c.x) < 15 &&
-      c.i % 5 === 0 &&
-      Math.floor(c.i / swash.w) % 4 === 0,
+      pageIndex(c.x, c.z) === +(c.i >= swash.pageSize) &&
+      (c.i >= swash.pageSize ? c.i % 3 === 0 : c.i % 5 === 0 && Math.floor(c.i / swash.w) % 4 === 0),
   )
+  const nearby = nearbySources(sites, 16)
   let random = rng(425),
     last = -1,
     total = 0
@@ -113,7 +114,7 @@ export function seaHaze(scene, params, compact, swash) {
       haze.visible = false
       return
     }
-    for (const site of sites) {
+    for (const site of nearby(player)) {
       const { x, z, i } = site
       if (Math.abs(x - player.x) > 14 || Math.abs(z - player.z) > 16) continue
       const activity = swash.current[4 * i + 2] / 255

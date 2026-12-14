@@ -67,10 +67,60 @@ function instances(mesh) {
   }
 }
 
+// r187 exposes multi-draw via the BatchedMesh render path. Only our own
+// single-transform shaders use this adapter. They never fetch a batch ID,
+// transform or colour texture. Keep the normal buffer path on other revisions.
+export function supportsTileBatches(renderer) {
+  return T.REVISION === '187' && renderer.extensions.has('WEBGL_multi_draw')
+}
+
+function visible(box, frustum, layer, extra) {
+  return (
+    (layer !== 2 || box.max.y >= -0.046) &&
+    (!frustum || frustum.intersectsBox(box) || extra?.intersectsBox(box))
+  )
+}
+
+function residentTiles(mesh, geometry, src, tiles) {
+  const offsets = new Int32Array(tiles.length)
+  const counts = new Int32Array(tiles.length)
+  geometry.setIndex(new T.BufferAttribute(src, 1))
+  Object.assign(mesh, {
+    isBatchedMesh: true,
+    _multiDrawStarts: offsets,
+    _multiDrawCounts: counts,
+    _multiDrawCount: 0,
+    _colorsTexture: null,
+    _matricesTexture: null,
+    _indirectTexture: null,
+  })
+  // Each pass consumes its spans immediately. Join consecutive tiles to
+  // limit driver work. Starts are byte offsets, counts are index elements.
+  function select(frustum, layer = 0, extra = null) {
+    let end = -1,
+      runs = 0,
+      total = 0
+    for (const tile of tiles) {
+      if (!visible(tile.box, frustum, layer, extra)) continue
+      if (tile.start === end) counts[runs - 1] += tile.count
+      else {
+        offsets[runs] = tile.start * src.BYTES_PER_ELEMENT
+        counts[runs++] = tile.count
+      }
+      end = tile.start + tile.count
+      total += tile.count
+    }
+    mesh._multiDrawCount = runs
+    geometry.setDrawRange(0, total)
+    return geometry
+  }
+  return { select, dispose() {} }
+}
+
 // Cluster existing triangles by the position of one corner, then bound
 // all three. Keep the shared vertex attributes, including all original
 // normals and UVs. No per-frame copying unless a tile changes visibility.
-export function tileIndex(geometry, size, expand = (b) => b) {
+export function tileIndex(geometry, size, expand = (b) => b, batchMesh = null) {
   const a = geometry.index.array,
     p = geometry.attributes.position
   const n = Math.min(geometry.drawRange.count, a.length)
@@ -103,6 +153,7 @@ export function tileIndex(geometry, size, expand = (b) => b) {
     src[tile.cursor++] = a[j + 1]
     src[tile.cursor++] = a[j + 2]
   }
+  if (batchMesh) return residentTiles(batchMesh, geometry, src, tiles)
   for (const tile of tiles) tile.indices = src.subarray(tile.start, tile.start + tile.count)
   const views = new Map()
   function select(frustum, layer = 0, extra = null) {
@@ -123,11 +174,7 @@ export function tileIndex(geometry, size, expand = (b) => b) {
     let dirty = false
     for (let i = 0; i < tiles.length; i++) {
       const b = tiles[i].box
-      const keep =
-        (!frustum || frustum.intersectsBox(b) || extra?.intersectsBox(b)) &&
-        (layer !== 2 || b.max.y >= -0.046)
-          ? 1
-          : 0
+      const keep = visible(b, frustum, layer, extra) ? 1 : 0
       if (keep !== mask[i]) {
         mask[i] = keep
         dirty = true
@@ -158,7 +205,7 @@ export function tileIndex(geometry, size, expand = (b) => b) {
   }
 }
 
-export function sceneryVisibility(world, light) {
+export function sceneryVisibility(world, light, multiDraw = false) {
   const jobs = [[], [], [], []],
     disposers = []
   const eye = new T.Frustum(),
@@ -182,7 +229,12 @@ export function sceneryVisibility(world, light) {
     let job
     if (mesh.isInstancedMesh && mesh.instanceColor) job = instances(mesh)
     else if (flags.LOCAL_COLOR && mesh.geometry.index && mesh.geometry.index.count > 2800) {
-      const index = tileIndex(mesh.geometry, flags.GROUND ? 2.6 : 1.85, (b) => motionBounds(b, flags))
+      const index = tileIndex(
+        mesh.geometry,
+        flags.GROUND ? 2.6 : 1.85,
+        (b) => motionBounds(b, flags),
+        multiDraw ? mesh : null,
+      )
       mesh.frustumCulled = false
       job = (volume, layer) => {
         mesh.geometry = index.select(volume, layer)

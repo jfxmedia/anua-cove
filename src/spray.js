@@ -1,18 +1,21 @@
 import { rng, clamp, smooth } from './coast.js'
+import { pageIndex, nearbySources } from './shore-pages.js'
 import { tide } from './surf.js'
 
 // A driven spray source, sampled on the sea side of the mean rock cut.
 // Trigger only while the wave rises into the face. Shared shore levels
 // determine whether the sampled cell is actually submerged.
 export function rockSpray(swash, compact) {
+  const selected = (c) => !swash.pageSize || pageIndex(c.x, c.z) === +(c.i >= swash.pageSize)
   const sites = []
   const { w, cells, flow } = swash
   const data = flow.map.image.data
-  for (const { i, x, y, z } of cells) {
-    if (y > 0.17 || flow.distance[i] !== 1 || Math.abs(x) > 15.5) continue
+  for (const cell of cells) {
+    const { i, x, y, z, fx, fz } = cell
+    if (y > 0.17 || flow.distance[i] !== 1 || !selected(cell)) continue
     const nx = (data[i * 4] - 128) / 127,
       nz = (data[i * 4 + 1] - 128) / 127
-    if (nz > 0.32) continue
+    if (nx * fx + nz * fz > 0.32) continue
     sites.push({ i, x, y, z, nx, nz })
   }
   // Discrete droplets torn off a spilling crest. Its longer-lived foam
@@ -21,9 +24,8 @@ export function rockSpray(swash, compact) {
     (c) =>
       c.y < -0.032 &&
       c.y > -0.51 &&
-      Math.abs(c.x) < 14.9 &&
-      c.i % 4 === 0 &&
-      Math.floor(c.i / w) % 3 === 0,
+      selected(c) &&
+      (c.i >= swash.pageSize ? c.i % 2 === 0 : c.i % 4 === 0 && Math.floor(c.i / w) % 3 === 0),
   )
   // The mouths are the ends of the same irregular paths used by the
   // material. Discard outlets that would drip into a neighboring rock.
@@ -34,6 +36,11 @@ export function rockSpray(swash, compact) {
     if (edge && edge[1] > y - 0.01) continue
     ledges.push({ ...lip, load: 0 })
   }
+  const nearbyLips = nearbySources(lips, 6)
+  const nearbySites = nearbySources(sites, 10)
+  const nearbyLedges = nearbySources(ledges, 12, (a) => {
+    a.load = 0
+  })
   let dripRandom = rng(62157)
   let drips = 0
   let lipTotal = 0,
@@ -54,7 +61,7 @@ export function rockSpray(swash, compact) {
     const dt = previous < 0 ? 0 : Math.min(0.125, t - previous)
     previous = t
     if (!dt) return
-    for (const { i, x, z, y, fx, fz } of lips) {
+    for (const { i, x, z, y, fx, fz } of nearbyLips(p)) {
       if (Math.abs(x - p.x) > 6 || Math.abs(z - p.z) > 6) continue
       const foam = swash.current[4 * i + 2] / 255
       if (foam < 0.56 || random() > dt * (compact ? 1.34 : 2.5) * foam * foam) continue
@@ -81,7 +88,11 @@ export function rockSpray(swash, compact) {
         lipTotal++
       }
     }
-    for (const a of ledges) {
+    for (const a of nearbyLedges(p)) {
+      if (Math.abs(a.x - p.x) > 12 || Math.abs(a.z - p.z) > 12) {
+        a.load = 0
+        continue
+      }
       const thickness = swash.level(a.x, a.z, t) - a.y
       if (thickness > 0.001) {
         a.load = Math.min(1, a.load + dt * 9 * smooth(0, 0.021, thickness))
@@ -113,7 +124,7 @@ export function rockSpray(swash, compact) {
       drips++
     }
     const k = compact ? 11 : 17
-    for (const { x, y, z, i, nx, nz } of sites) {
+    for (const { x, y, z, i, nx, nz } of nearbySites(p)) {
       if (Math.abs(x - p.x) > 10 || Math.abs(z - p.z) > 10) continue
       const nearby = 1 - 0.75 * smooth(2, 8, Math.hypot(x - p.x, z - p.z))
       const contact = swash.surge[i]

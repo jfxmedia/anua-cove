@@ -211,6 +211,7 @@ export class Spring {
       dirty = true
     }
     if (dirty) this.surface()
+    return dirty
   }
   splash(x, z, strength, spray = false) {
     const i = this.index(x, z)

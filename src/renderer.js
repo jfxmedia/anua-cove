@@ -1,7 +1,7 @@
 import { indexObstacles } from './collisions.js'
 import { prepareCove } from './startup.js'
 import { materialArrays } from './material-arrays.js'
-import { sceneryVisibility } from './visibility.js'
+import { sceneryVisibility, supportsTileBatches } from './visibility.js'
 import { causticProjector } from './caustics.js'
 import { installWaves } from './surf.js'
 import * as T from 'three'
@@ -39,11 +39,11 @@ export function makeRenderer(canvas) {
 export function createView(renderer, loaded) {
   const compact = false
   if (!loaded.wavesReady) {
-    installWaves(loaded.tex.swell)
+    loaded.tex.swell = installWaves(loaded.tex.swell)
     loaded.wavesReady = true
   }
   const colliders = [],
-    swash = new Swash(compact)
+    swash = new Swash(compact, true)
   const world = new T.Scene(),
     camera = new T.PerspectiveCamera(65, 1, 0.035, 425)
   const { u, clock } = atmosphere(loaded.tex.sky)
@@ -56,6 +56,8 @@ export function createView(renderer, loaded) {
   u.eyeDepth = uniform(0)
   u.poolMap = uniform(null)
   u.wavelets = uniform(null)
+  u.rippleOrigin = uniform(new T.Vector2(-16, -11))
+  u.causticCenter = uniform(new T.Vector2())
   u.wakeRegion = uniform(new T.Vector4())
   u.rockWet = uniform(swash.contact.wet)
   u.waveMap = uniform(loaded.tex.swell)
@@ -103,7 +105,7 @@ export function createView(renderer, loaded) {
   const chase = followCamera(camera, u)
   const avatar = traveler(world, env, loaded, u)
   const shadows = sunShadows(world, u, compact)
-  const visibility = sceneryVisibility(world, u.sun.value)
+  const visibility = sceneryVisibility(world, u.sun.value, supportsTileBatches(renderer))
   const base = new T.WebGLRenderTarget(1, 1)
   base.samples = u.multisample.value ? 4 : 0
   base.depthTexture = new T.DepthTexture(1, 1, T.UnsignedIntType)
@@ -165,8 +167,10 @@ export function createView(renderer, loaded) {
     clock(hour)
     const beforeShore = benchmark ? performance.now() : 0
     const priorShore = swash.last
-    swash.update(time, hour)
+    swash.update(time, hour, player)
     const afterShore = benchmark ? performance.now() : 0
+    const sample = benchmark?.gpu?.sample(benchmark.elapsed)
+    sample?.mark('ripples')
     water.step(time, player)
     const afterEffects = benchmark ? performance.now() : 0
     marks.draw(renderer, player, time, hour)
@@ -207,11 +211,10 @@ export function createView(renderer, loaded) {
       )
     }
     visibility.cameras(camera, mirrorCam)
-    const sample = benchmark?.gpu?.sample(benchmark.elapsed)
     sample?.mark('shadows')
     shadows.render(renderer, hour, visibility, player)
     sample?.mark('caustics')
-    caustics.render(renderer, visibility)
+    caustics.render(renderer, visibility, player)
     water.cull(visibility.eye)
     if (refresh) {
       sample?.mark('mirror')

@@ -48,7 +48,16 @@ function detail(samples, intervals) {
   const quiet = samples.filter((s) => !s.shoreUpdated)
   const gpu = samples.map((s) => s.gpu).filter((s) => s && Number.isFinite(s.exposure))
   const gpuMs = {}
-  for (const pass of ['shadows', 'caustics', 'mirror', 'scenery', 'lighting', 'sea', 'exposure']) {
+  for (const pass of [
+    'ripples',
+    'shadows',
+    'caustics',
+    'mirror',
+    'scenery',
+    'lighting',
+    'sea',
+    'exposure',
+  ]) {
     const times = summarize(gpu.map((p) => p[pass]).filter(Number.isFinite))
     if (times) gpuMs[pass] = { samples: times.frames, mean: times.mean, p95: times.p95 }
   }

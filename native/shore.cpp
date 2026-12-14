@@ -13,6 +13,7 @@ static inline double smooth(double a, double b, double x) {
 }
 static inline Byte pack(double x) { return (unsigned) (lo(255, hi(0,x)) + .5); }
 static inline double breaking(double swell, double rise, double depth, double y) {
+    if (swell <= .014 || rise <= -.085 || depth <= .01) return 0;
     const double h = lo(.124, swell);
     return smooth(.014, .075, swell) * smooth(-.085, .225, rise) * smooth(.01, .08, depth)
         * (1 - smooth(.06 + 1.32*h, .22 + 3.35*h, hi(0,-y)));
@@ -23,18 +24,20 @@ static inline double breaking(double swell, double rise, double depth, double y)
 struct Site { double i, y, fx, fz, prox, nx, nz, weight, stream; };
 struct State { double level, rate, crest, shear, u, v, foam; };
 
-extern "C" void swash(int count, int w, int n, const Site* sites, const State* state,
+extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, const State* state,
     float* film, float* wet, float* vx, float* vz, float* prev, float* high,
     float* drain, float* surge, const float* foam, float* next, Byte* data,
     Byte* current, Byte* signal, const Byte* active, float* dose, Byte* coat,
     double dt, double rate, int first, double decay, double drainFilm, double surgeDecay,
     double foamDecay, double momentum, double retention, double skinDecay, double runoff) {
-    const double step = lo(.115, dt), k = lo(.18,dt)*w/48, load = lo(1,step*10);
+    const double step = lo(.115, dt), scale = lo(.18,dt)*w, load = lo(1,step*10);
     Byte* front = data + 4*n;
     for (int id=0; id<count; ++id) {
         const Site& b=sites[id];
         const State& s=state[id];
         const int i=int(b.i), j=4*i;
+        const bool outer = i >= pageSize;
+        const double k=scale/(outer ? 136 : 48);
         const double level=s.level, depth=level-b.y, prox=b.prox;
         const double contact=smooth(-.003,.005,depth), shelter=data[j+2]/255.;
         film[i]=hi(contact,film[i]*drainFilm);
@@ -43,14 +46,14 @@ extern "C" void swash(int count, int w, int n, const Site* sites, const State* s
         const double rise=s.rate*ocean+a*(first ? 0 : (level-prev[i])/dt);
         const double swell=s.crest*ocean+(b.stream ? 0 : level*a);
         const double turbulence=s.shear*a;
-        const double br=ocean*breaking(swell,rise,depth,b.y)+turbulence*.85;
+        const double br=(ocean ? ocean*breaking(swell,rise,depth,b.y) : 0)+turbulence*.85;
         const double speed=lo(1.42,hi(-.77,.98*rise+4.9*swell+.34*br));
-        const double incoming=speed*(b.fx*b.nx+b.fz*b.nz)*ocean+a*(s.u*b.nx+s.v*b.nz);
+        const double incoming=prox ? speed*(b.fx*b.nx+b.fz*b.nz)*ocean+a*(s.u*b.nx+s.v*b.nz) : 0;
         const double push=prox*(lo(0,incoming)*1.36+hi(0,incoming)*.46);
         const double flow=smooth(-.031,.081,depth);
         const double out=(1-smooth(-.07,.095,rise))*(1-smooth(0,.25,depth))*.29;
-        const double tx=flow*(speed*b.fx-push*b.nx)*ocean+a*s.u;
-        const double tz=flow*(speed*b.fz-push*b.nz-out)*ocean+a*s.v;
+        const double tx=flow*(speed*b.fx-push*b.nx-(outer?out*b.fx:0))*ocean+a*s.u;
+        const double tz=flow*(speed*b.fz-push*b.nz-(outer?out*b.fz:out))*ocean+a*s.v;
         const double meet=sat(-2.4*(vx[i]*tx+vz[i]*tz)+.34*turbulence);
         const double mix=momentum+(1-momentum)*a;
         vx[i]+=(tx-vx[i])*mix;
@@ -59,7 +62,7 @@ extern "C" void swash(int count, int w, int n, const Site* sites, const State* s
         current[j+1]=pack(128.+80.*vz[i]);
         current[j+2]=pack(255*br);
         current[j+3]=pack(255*sat(meet+.83*prox*hi(0,-incoming)));
-        const double attack=sat(.44*speed+.86*hi(0,-incoming))*prox*smooth(-.105,.139,level)*(.63+.37*flow);
+        const double attack=prox ? sat(.44*speed+.86*hi(0,-incoming))*prox*smooth(-.105,.139,level)*(.63+.37*flow) : 0;
         const double power=sat(.94*absd(rise)+.35*absd(speed)*ocean+.33*turbulence+.29*br+.28*meet);
         signal[j]=pack(128+level*312);
         signal[j+1]=pack(255*power);
@@ -90,10 +93,18 @@ extern "C" void swash(int count, int w, int n, const Site* sites, const State* s
         front[j+2]=pack(255*(drain[i]+.34));
         front[j+3]=pack(255.*surge[i]);
         prev[i]=level;
+        // In a fully local cell, only the pool or spring contributes foam.
+        // Keep all the wetting and momentum work above for the rock faces.
+        data[j]=pack(255.*wet[i]);
+        if(!ocean){
+            next[i]=s.foam;
+            data[j+1]=pack(255.*next[i]);
+            continue;
+        }
         const double du=-k*vx[i], dv=-k*vz[i], x=__builtin_floor(du), y=__builtin_floor(dv);
         const double u=du-x, v=dv-y;
         const int m=i+int(x)+int(y)*w;
-        const double advected=(m<0||m+w+1>=n)?0:
+        const double advected=(m<(outer?pageSize:0)||m+w+1>=(outer?n:pageSize))?0:
             (foam[m]*(1-u)+foam[m+1]*u)*(1-v)+(foam[m+w]*(1-u)+foam[m+w+1]*u)*v;
         const double lead=(1-smooth(.004,.064,absd(depth)))*(.16+.73*smooth(-.13,.57,speed));
         const double ejected=prox*smooth(-.035,.105,depth)*sat(attack*1.85+hi(0,-incoming)*.58);
@@ -101,7 +112,7 @@ extern "C" void swash(int count, int w, int n, const Site* sites, const State* s
         const double aged=hi(advected,foam[i]*(.48+.32*prox))*foamDecay;
         const double base=sat(hi(src,aged)+.17*src*aged*(1-aged));
         next[i]=base*ocean+a*s.foam;
-        data[j]=pack(255.*wet[i]); data[j+1]=pack(255.*next[i]);
+        data[j+1]=pack(255.*next[i]);
     }
 }
 

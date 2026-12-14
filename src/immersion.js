@@ -18,6 +18,7 @@ export const volumeGLSL =
   `
 uniform mat4 eyeToWorld;
 uniform sampler2D causticMap;
+uniform vec2 causticCenter;
 vec3 submergedScene(vec3 c,vec2 uv,float z){
  if(eyeDepth<-.028)return c;
  vec4 farPoint=eyeToWorld*vec4(2.*uv-1.,1.,1.);
@@ -33,7 +34,7 @@ vec3 submergedScene(vec3 c,vec2 uv,float z){
  for(int j=0;j<5;j++){
     vec3 pt=cameraPosition+ray*(dist*(.1+float(j)*.2));
     vec2 focus=pt.xz+beam.xz*max(0.,2.25+pt.y)/max(.32,-beam.y);
-    vec2 st=(focus+vec2(16.,21.))/vec2(32.,24.);
+    vec2 st=(focus-causticCenter+vec2(16.,21.))/vec2(32.,40.);
     float edge=max(abs(st.x-.5),abs(st.y-.5));
     float f=textureLod(causticMap,st,2.).r*6.;
     intensity+=max(0.,f-.56)*(1.-smoothstep(.37,.50,edge))*exp(-.17*abs(pt.y));

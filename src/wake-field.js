@@ -2,7 +2,8 @@
 // passes. Upper tile holds horizontal momentum, entrained air and agitation.
 // Lower tile uses the shore's fixed point pair of surface displacements.
 export const wakeSolve = `
-uniform sampler2D wakeInput, currents;
+uniform sampler2D wakeInput;
+uniform highp sampler2DArray currents;
 uniform vec4 wakeRegion; // lower world corner, tile width in texels, active
 uniform ivec2 scroll;
 const vec4 still=vec4(128./255.,128./255.,0.,0.);
@@ -17,15 +18,15 @@ vec4 localWater(ivec2 tile,int width){
  if(wakeRegion.w==0.||firstStep||outside(tile,n))return dry;
  float cells=float(n)*.125;
  vec2 p=wakeRegion.xy+(vec2(tile)+.5)/cells;
- vec2 uv=(p+vec2(24.,12.))/vec2(48.,36.);
- bool offshore=p.y< -11.9;
+ vec3 uv=shoreUV(p);
+ bool offshore=shoreMask(uv)<.001;
  vec4 seaCell=textureLod(sea,uv,0.);
  float level=(seaCell.r*255.-128.)/312.;
  float depth=offshore?2.:level-(seaCell.b*1.12-.66);
  if(depth<.006)return dry;
  // The same survey covers the sea, channel and elevated spring. Let a
  // submerged ledge pass the pulse, but reflect it at an exposed wall.
- ivec2 stone=ivec2(floor((p+vec2(16.,11.))*density));
+ ivec2 stone=ivec2(floor((p-surveyOrigin)*density));
  if(all(greaterThanEqual(stone,ivec2(0)))&&all(lessThan(stone,textureSize(survey,0)))){
    vec2 span=(texelFetch(survey,stone,0).rg*255.-128.)/254.;
    if(span.y>=level && span.x<=level)return upper?still:vec4(0.,0.,1.,0.);
@@ -97,6 +98,7 @@ vec4 localWater(ivec2 tile,int width){
 // for the water shader at the WebGL 2 minimum of 16 texture units.
 export const wakeSample = `
 uniform sampler2D wavelets;
+uniform vec2 rippleOrigin;
 uniform vec4 wakeRegion;
 float patchAt(vec2 p,out vec2 uv){
  uv=(p-wakeRegion.xy)*.125;
@@ -116,7 +118,7 @@ vec4 fromRipple(vec4 r){
  return vec4((r.rgb*255.-128.)/vec3(142.,142.,1770.),r.a);
 }
 vec4 rippleAt(vec2 p){
- vec2 uv=(p+vec2(16.,11.))/vec2(32.,14.);
+ vec2 uv=(p-rippleOrigin)/vec2(32.,14.);
  vec2 edges=min(uv,1.-uv)*vec2(32.,14.);
  vec2 size=vec2(textureSize(wavelets,0));
  float w=size.x-wakeRegion.z;

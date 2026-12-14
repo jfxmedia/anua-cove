@@ -25,6 +25,7 @@ export async function settleGpu(gl, pause = nextPaint) {
 // A geometry can be shared by several instance batches.
 export function drawSamples(renderer, scene, camera, target) {
   const states = [],
+    batches = [],
     ranges = new Map()
   try {
     scene.traverse((obj) => {
@@ -35,6 +36,13 @@ export function drawSamples(renderer, scene, camera, target) {
       obj.visible = true
       obj.frustumCulled = false
       if (obj.isInstancedMesh) obj.count = 1
+      // Multi-draw uses explicit spans instead of the geometry draw range.
+      if (obj.isBatchedMesh) {
+        batches.push([obj, obj._multiDrawCount, obj._multiDrawStarts[0], obj._multiDrawCounts[0]])
+        obj._multiDrawCount = 1
+        obj._multiDrawStarts[0] = 0
+        obj._multiDrawCounts[0] = 3
+      }
       if (!ranges.has(g)) {
         ranges.set(g, [g.drawRange.start, g.drawRange.count, g.instanceCount])
         g.setDrawRange(0, obj.isPoints ? 1 : 3)
@@ -44,6 +52,11 @@ export function drawSamples(renderer, scene, camera, target) {
     renderer.setRenderTarget(target)
     renderer.render(scene, camera)
   } finally {
+    for (const [obj, n, start, count] of batches) {
+      obj._multiDrawCount = n
+      obj._multiDrawStarts[0] = start
+      obj._multiDrawCounts[0] = count
+    }
     for (const [g, [start, count, n]] of ranges) {
       g.setDrawRange(start, count)
       if (g.isInstancedBufferGeometry) g.instanceCount = n

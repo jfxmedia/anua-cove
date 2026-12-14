@@ -1,4 +1,6 @@
-import { tileIndex } from './visibility.js'
+import { islandWaves, fieldWidth } from './island-waves.js'
+import { shorePagesGLSL } from './shore-pages.js'
+import { tileIndex, supportsTileBatches } from './visibility.js'
 import * as T from 'three'
 import { waveletGLSL } from './wavelets.js'
 import { uniform } from './atmosphere.js'
@@ -40,21 +42,31 @@ vec2 lensSlope(vec2 p,vec2 slope,float depth,float tm){
 }
 `
 const vertex =
+  shorePagesGLSL +
   wavesGLSL +
   facetsGLSL +
   `
 uniform vec3 sun;
 uniform float t;
-uniform sampler2D shoreMap;
+uniform highp sampler2DArray shoreMap;
+uniform vec2 causticCenter;
 attribute vec2 bedSlope;
 varying vec2 source;
 varying float flux;
 void main(){
- vec2 p=position.xz;
+ vec2 p=position.xz+causticCenter;
+ float bed=position.y;
+ vec2 tilt=bedSlope;
+ if(any(notEqual(causticCenter,vec2(0.)))){
+   vec2 dx=vec2(1./3.,0.);
+   bed=islandPath(p).a*7.-6.;
+   tilt=(vec2(islandPath(p+dx).a,islandPath(p+dx.yx).a)-
+         vec2(islandPath(p-dx).a,islandPath(p-dx.yx).a))*10.5;
+ }
  vec3 wave=seaPulse(p,t);
  vec4 secondary=rippleAt(p);
- float local=smoothstep(.006,.084,wave.x-position.y);
- float column=max(0.,wave.x-position.y+secondary.z*local);
+ float local=smoothstep(.006,.084,wave.x-bed);
+ float column=max(0.,wave.x-bed+secondary.z*local);
  vec2 gradient=seaGradient(p,t);
  vec2 slope=lensSlope(p,gradient,column,t);
  float creek=channelMix(p);
@@ -69,15 +81,15 @@ void main(){
  vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
  vec3 ray=refract(-sun,n,1./1.333);
  // Intersection with the local tangent plane of the surveyed seabed.
- float path=column/max(.36,-ray.y+dot(ray.xz,bedSlope));
+ float path=column/max(.36,-ray.y+dot(ray.xz,tilt));
  vec2 hit=p+ray.xz*path;
- vec2 uv=(p+vec2(24.,12.))/vec2(48.,36.);
- float foam=textureLod(shoreMap,vec2(uv.x,.5*uv.y),0.).g*smoothstep(-12.,-11.,p.y);
- float broken=breakerStrength(wave,column,position.y);
+ vec3 st=shoreUV(p);
+ float foam=shoreRead(shoreMap,p,0.).g*shoreMask(st);
+ float broken=breakerStrength(wave,column,bed);
  float facing=clamp(dot(n,sun)/max(.20,sun.y),0.,1.35);
  flux=facing*(1.-.78*max(foam,broken))*(1.-.12*min(1.,path));
  source=p;
- gl_Position=vec4((hit+vec2(0.,1.))/vec2(16.,20.),0.,1.);
+ gl_Position=vec4((hit-causticCenter+vec2(0.,1.))/vec2(16.,20.),0.,1.);
 }`
 const fragment = `
 varying vec2 source;
@@ -91,10 +103,11 @@ void main(){
 }`
 export const receiveGLSL = `
 uniform sampler2D causticMap;
+uniform vec2 causticCenter;
 uniform float causticQuality;
 float solarFocus(vec3 p,float d,float facing){
  if(causticQuality<.5||d<=.012||facing<=.001)return 1.;
- vec2 uv=(p.xz+vec2(16.,21.))/vec2(32.,40.);
+ vec2 uv=(p.xz-causticCenter+vec2(16.,21.))/vec2(32.,40.);
  vec2 edge=min(uv,1.-uv)*vec2(32.,40.);
  float amount=smoothstep(.016,.29,d)*(1.-smoothstep(2.2,5.5,d))*smoothstep(.10,.43,sun.y);
  amount*=smoothstep(.06,1.7,min(edge.x,edge.y));
@@ -116,20 +129,23 @@ function rayGrid(columns) {
     slopes[2 * i] = ((p.getY(i + 1) - p.getY(i - 1)) * columns) / 64
     slopes[2 * i + 1] = ((p.getY(i + row) - p.getY(i - row)) * columns) / 64
   }
-  // The ocean and the creek share a single continuous projection.
-  // Cull the dry sides inland of the beach from the ray grid.
-  const index = mesh.index.array
-  let used = 0
-  for (let j = 0; j < index.length; j += 3) {
-    const i = index[j]
-    if (p.getZ(i) > 4 && (p.getX(i) < 1.7 || p.getX(i) > 12.9)) continue
-    index[used++] = i
-    index[used++] = index[j + 1]
-    index[used++] = index[j + 2]
-  }
-  mesh.setDrawRange(0, used)
   mesh.setAttribute('bedSlope', new T.BufferAttribute(slopes, 2))
   return mesh
+}
+
+// Conservative bound for the same bilinear bathymetry used by the
+// projector. Only revisit it when the player crosses a 4 m tile boundary.
+function minimumBed(box) {
+  const map = islandWaves()
+  const x0 = Math.floor((box.min.x + 64) * 3 - 0.5),
+    x1 = Math.ceil((box.max.x + 64) * 3 - 0.5)
+  const z0 = Math.floor((box.min.z + 44) * 3 - 0.5),
+    z1 = Math.ceil((box.max.z + 44) * 3 - 0.5)
+  if (x0 < 0 || z0 < 0 || x1 >= fieldWidth || z1 >= fieldWidth) return -6
+  let least = 255
+  for (let j = z0; j <= z1; j++)
+    for (let i = x0; i <= x1; i++) least = Math.min(least, map[4 * (i + j * fieldWidth) + 3])
+  return (least * 7) / 255 - 6
 }
 
 export function causticProjector(u) {
@@ -160,7 +176,38 @@ export function causticProjector(u) {
   let tiles,
     grid = null,
     passes = 0
-  function render(renderer, visibility) {
+  const center = u.causticCenter.value
+  let volume, full
+  const bounds = {
+    intersectsBox: (tile) => {
+      if (tile.cx !== center.x || tile.cz !== center.y) {
+        tile.cx = center.x
+        tile.cz = center.y
+        const b = tile.box.copy(tile).translate(tile.offset.set(center.x, 0, center.y))
+        const home = !center.x && !center.y
+        // The original inlet is the only water inland of the cove.
+        const bottom = home ? b.min.y : minimumBed(b)
+        tile.dry = bottom > 0.72 || (home && b.min.z > 4 && (b.max.x < 1.7 || b.min.x > 12.9))
+        const reach = Math.max(0, 1.1 - bottom) / 0.36 + 0.72
+        b.min.y = -6.7
+        b.max.y = 1.1
+        b.min.x -= reach
+        b.max.x += reach
+        b.min.z -= reach
+        b.max.z += reach
+      }
+      return (
+        !tile.dry &&
+        (full || volume.eye.intersectsBox(tile.box) || volume.mirror.intersectsBox(tile.box))
+      )
+    },
+  }
+  function render(renderer, visibility, player) {
+    const x = player?.x || 0,
+      z = player?.z || 0
+    if (Math.abs(x) < 10 && z >= -13 && z < 15) center.set(0, 0)
+    else center.set(Math.round(x / 4) * 4, Math.round(z / 4) * 4)
+
     const quality = u.causticQuality.value
     if (!quality) {
       u.causticMap.value = null
@@ -176,25 +223,25 @@ export function causticProjector(u) {
       // An oblique refracted ray can land in a different tile. Bound
       // its full travel at the shader denominator limit plus the coarsest
       // sampled mip footprint. Keep deep receivers through the full fade.
-      tiles = tileIndex(grid.geometry, 1.6, (b) => {
-        const reach = Math.max(0, 1.1 - b.min.y) / 0.36 + 0.72
-        b.min.y = -6.7
-        b.max.y = 1.1
-        b.min.x -= reach
-        b.max.x += reach
-        b.min.z -= reach
-        b.max.z += reach
-        return b
-      })
+      tiles = tileIndex(
+        grid.geometry,
+        1.6,
+        (b) => {
+          b.box = new T.Box3()
+          b.offset = new T.Vector3()
+          return b
+        },
+        supportsTileBatches(renderer) ? grid : null,
+      )
       grid.frustumCulled = false
       scene.add(grid)
       density.value = width / 32
       target.setSize(width, width * 1.25)
     }
     // Submerged volume lighting samples along refracted eye rays.
-    const full = u.eyeDepth.value >= -0.028 || !visibility
-    // Keep a stable tile list between mirror frames to avoid needless index uploads.
-    tiles.select(full ? null : visibility.eye, 0, visibility?.mirror)
+    full = u.eyeDepth.value >= -0.028 || !visibility
+    volume = visibility
+    tiles.select(bounds)
     renderer.setRenderTarget(target)
     renderer.render(scene, camera)
     u.causticMap.value = target.texture
