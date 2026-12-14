@@ -8,6 +8,9 @@ const archive = resolve(process.env.ARCHIVE || 'dist')
 const out = resolve(process.argv[2] || 'captures/island')
 await mkdir(out, { recursive: true })
 const views = {
+  dawn: [-0.34, 18.15, 3.07, 0.19, 6.7],
+  dusk: [-0.34, 18.15, 3.07, 0.19, 17.7],
+  moon: [-0.34, 18.15, 3.07, 0.19, 23.8],
   fern: [0.38, 28.13, -1.97, -0.13],
   air: [-1.69, 20.65, 1.56, 0.81],
   tank: [0.79, 20.02, -2.12, 0.21],
@@ -102,7 +105,7 @@ try {
         } else if (name === 'overhead') {
           Object.assign(player, { x: pose[0], z: pose[1], y: 90, yaw: pose[2], pitch: pose[3] })
           view.render(player, 1.375, 9.7, null)
-        } else anua.frame(...pose, 1.375, 9.7)
+        } else anua.frame(...pose.slice(0, 4), 1.375, pose[4] ?? 9.7)
         const gl = renderer.getContext()
         return {
           name,

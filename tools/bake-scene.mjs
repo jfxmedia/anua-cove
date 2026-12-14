@@ -12,12 +12,22 @@ import { plant } from '../src/vegetation.js'
 import { groundCover } from '../src/understory.js'
 import { Swash } from '../src/swash.js'
 import { atmosphere } from '../src/atmosphere.js'
-import { layout, islandLayout } from '../src/probe-layout.js'
+import { layout, islandLayout, leafLayout } from '../src/probe-layout.js'
 
 const dir = process.argv[2]
 if (!dir) throw Error('Pass a scratch directory as the first argument')
-const island = process.argv.includes('--island')
-const { nx, nz, ny, origin, pitch, keys: directions, start, step } = island ? islandLayout : layout
+const shelter = process.argv.includes('--shelter')
+const island = shelter || process.argv.includes('--island')
+const {
+  nx,
+  nz,
+  ny,
+  origin,
+  pitch,
+  keys: directions,
+  start,
+  step,
+} = shelter ? leafLayout : island ? islandLayout : layout
 const keys = process.argv.includes('--sky-only') ? 0 : directions
 const output = await open(join(dir, 'scene.bin'), 'w')
 const put = (a) => output.writeFile(Buffer.from(a.buffer, a.byteOffset, a.byteLength))

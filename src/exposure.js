@@ -18,13 +18,13 @@ void main(){
   sum+=weight*log2(mix(.012,.0008,darkness)+min(1.68,luma));
   weights+=weight;
  }
- // Weight the low end at scotopic levels. A dark canopy needs more
- // adaptation than open moonlit sand. Stay below the old cap in daylight.
+ // Leave a daylight path in shade even after the eye has adapted.
+ // Preserve the extra range needed for moonlit paths.
  float avg=sum/weights;
- float target=clamp((log2(.213)-avg)*.34,-.31,.87);
+ float target=clamp((log2(.213)-avg)*.34,-.31,mix(.69,.87,darkness));
  target+=darkness*(.24+2.19*smoothstep(6.99,9.37,-avg));
  float last=dot(texture2D(previous,vec2(.5)).rg,vec2(5.,5./255.))-1.;
- float value=dt<0.?target:mix(last,target,1.-exp(-dt*(last>target?3.1:mix(1.35,.67,darkness))));
+ float value=dt<0.?target:mix(last,target,1.-exp(-dt*(last>target?3.1:mix(1.05,.67,darkness))));
  float e=51.*(value+1.);
  gl_FragColor=vec4(floor(e)/255.,fract(e),0.,1.);
 }`

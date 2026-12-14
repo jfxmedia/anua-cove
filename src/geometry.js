@@ -40,6 +40,7 @@ export async function assets(progress) {
     'swell',
     'light',
     'island-light',
+    'leaf-shelter',
     'skin',
     'shirt',
     'shirt-n',
@@ -60,7 +61,8 @@ export async function assets(progress) {
   for (const id of new Set(maps))
     jobs.push(async () => {
       const ext =
-        ['foam', 'capillary', 'light', 'island-light', 'swell'].includes(id) || id.endsWith('-runoff')
+        ['foam', 'capillary', 'light', 'island-light', 'leaf-shelter', 'swell'].includes(id) ||
+        id.endsWith('-runoff')
           ? '.png'
           : '.webp'
       const map = await images.loadAsync(url(id + ext))

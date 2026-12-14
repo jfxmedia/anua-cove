@@ -264,7 +264,7 @@ float canopyFilter(vec3 point){
  return (a.y*canopyRow(u,low.y,point.z,a.x,b.x)+7.*canopyRow(u,mid.y,point.z,a.x,b.x)
           +b.y*canopyRow(u,high.y,point.z,a.x,b.x))*(1./144.);
 }
-float visibility(vec3 p,vec3 n){
+float visibility(vec3 p,vec3 n,float outside){
  float cosine=dot(n,sun);
  vec3 offsetN=cosine<0.?-n:n;
  // Reduce the gap at normal incidence. Widen the normal bias on
@@ -273,7 +273,7 @@ float visibility(vec3 p,vec3 n){
  vec4 receiver=vec4(p+offsetN*bias,1.);
  vec3 sp=(lightVP*receiver).xyz*.5+.5;
  float edge=max(abs(sp.x-.5),abs(sp.y-.5));
- if(edge>.5||sp.z>1.)return 1.;
+ if(edge>.5||sp.z>1.)return outside;
  vec3 rockP=(fixedVP*receiver).xyz*.5+.5;
  sp.z-=.00016;
  rockP.z-=.00016;
@@ -286,7 +286,10 @@ float visibility(vec3 p,vec3 n){
     vis=canopyFilter(sp);
    #endif
  }
- return mix(min(fixedVis,vis),1.,smoothstep(.438,.499,edge));
+ return mix(min(fixedVis,vis),outside,smoothstep(.438,.499,edge));
+}
+float visibility(vec3 p,vec3 n){
+ return visibility(p,n,1.);
 }
 float ggx(vec3 n,vec3 view, float rough,float f0){
  vec3 H=normalize(sun+view);

@@ -19,7 +19,7 @@ function noise(x, y) {
   )
 }
 const color = Buffer.alloc(N * N * 4),
-  normal = Buffer.alloc(N * N * 3)
+  normal = Buffer.alloc(N * N * 4)
 const height = new Float32Array(N * N)
 const byte = (v) => Math.min(255, Math.max(0, round(v)))
 const line = (x) => exp(-x * x)
@@ -53,6 +53,7 @@ for (let layer = 0; layer < 4; layer++) {
         r = (151 + 9 * husk) * wash
         g = (174 - 73 * husk) * wash
         b = (79 - 21 * husk) * wash
+        normal[i * 4 + 3] = 64
         relief = 0.32 * strand + 0.37 * fiber + 0.1 * cloud
       } else {
         const arc = t - m * (0.046 + 0.046 * t) + 0.015 * m * m + 0.0025 * noise(m * 4, t * 19)
@@ -81,6 +82,10 @@ for (let layer = 0; layer < 4; layer++) {
           3.7 * rib +
           0.19 * cloud -
           rust * 0.46
+        // The blade thins away from the petiole, with a darker central
+        // rib, transverse veins and dry margins in the transmission mask.
+        const light = clamp(0.72 + 0.17 * t - 0.11 * layer - 0.69 * rib - 0.26 * vein - 0.39 * rust)
+        normal[4 * i + 3] = 64 + 12 * round(15 * light)
         for (const split of splits) {
           if (u * split.side < split.depth) continue
           const gap = abs(arc - split.at + 0.00042 * fine)
@@ -104,13 +109,13 @@ for (let i = 0; i < N * N; i++) {
   const dx = i % stripe === 0 || i % stripe === stripe - 1 ? 0 : (height[i - 1] - height[i + 1]) * 0.55
   const dy = i < N || i >= N * (N - 1) ? 0 : (height[i + N] - height[i - N]) * 0.39
   const s = 127 / Math.hypot(dx, dy, 1)
-  normal[3 * i] = byte(128 + s * dx)
-  normal[3 * i + 1] = byte(128 + s * dy)
-  normal[3 * i + 2] = byte(128 + s)
+  normal[4 * i] = byte(128 + s * dx)
+  normal[4 * i + 1] = byte(128 + s * dy)
+  normal[4 * i + 2] = byte(128 + s)
 }
 for (const [data, channels, suffix] of [
   [color, 4, ''],
-  [normal, 3, '-n'],
+  [normal, 4, '-n'],
 ])
   await sharp(data, { raw: { width: N, height: N, channels } })
     .webp({ quality: 92, alphaQuality: 100 })

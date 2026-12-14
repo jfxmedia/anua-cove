@@ -20,7 +20,15 @@ for (const [name, a] of Object.entries(wetAssets)) {
   for (const path of [(a.model || name) + '.glb', name + '-runoff.png', (a.material || name) + '.webp'])
     assert(assets.includes('assets/' + path), path)
 }
-for (const name of ['traveler.glb', 'swell.png', 'light.png', 'capillary.png', 'foam.png'])
+for (const name of [
+  'traveler.glb',
+  'swell.png',
+  'light.png',
+  'island-light.png',
+  'leaf-shelter.png',
+  'capillary.png',
+  'foam.png',
+])
   assert(assets.includes('assets/' + name), name)
 for (const key of assets) {
   const bytes = await readFile('public/' + key)

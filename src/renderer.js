@@ -47,7 +47,12 @@ export function createView(renderer, loaded) {
   const world = new T.Scene(),
     camera = new T.PerspectiveCamera(65, 1, 0.035, 425)
   const { u, clock } = atmosphere(loaded.tex.sky)
-  const indirect = irradiance(u, loaded.tex.light.image, loaded.tex['island-light'].image)
+  const indirect = irradiance(
+    u,
+    loaded.tex.light.image,
+    loaded.tex['island-light'].image,
+    loaded.tex['leaf-shelter'].image,
+  )
   u.eyeDepth = uniform(0)
   u.poolMap = uniform(null)
   u.wavelets = uniform(null)
