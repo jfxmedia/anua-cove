@@ -1,12 +1,12 @@
 import { section, head, channelWeight } from './spring-layout.js'
 import * as T from 'three'
 import { geometry } from './geometry.js'
-import { inlandShift, land, rng, clamp, smooth, trail, verge, station } from './coast.js'
+import { crossing, inlandShift, land, rng, clamp, smooth, trail, verge, station } from './coast.js'
 import { rootBeds, wrack, hummocks, specimens, vineBeds, flowers } from './garden.js'
 const { sin, cos, PI, max, min, abs, exp, sqrt } = Math,
   tau = 2 * PI
-const empty = () => ({ P: [], I: [], U: [], C: [], F: [] })
-function cell(table, x, z, span = 8) {
+const empty = () => ({ P: [], I: [], U: [], C: [], F: [], H: [] })
+function cell(table, x, z, span = 16) {
   const key = Math.floor((x + span / 2) / span) + ':' + Math.floor((z - 2) / span)
   if (!table.has(key)) table.set(key, empty())
   return table.get(key)
@@ -15,7 +15,10 @@ function place(env, table, id, label, flags, cast = true, mirror = false) {
   const material = env.material(id, flags)
   for (const b of table.values()) {
     const geo = geometry(b.P, b.I, b.U, b.C)
-    if (b.F.length) geo.setAttribute('flex', new T.Float32BufferAttribute(b.F, 3))
+    if (b.F.length) {
+      geo.setAttribute('breeze', new T.Float32BufferAttribute(b.F, 1))
+      geo.setAttribute('hinge', new T.Float32BufferAttribute(b.H, 4))
+    }
     const mesh = env.add(geo, material, cast, mirror)
     mesh.name = label
   }
@@ -131,7 +134,7 @@ function rosettes(env, tips) {
   const batches = new Map(),
     stalks = new Map()
   const rand = rng(1504)
-  function stalk(x, y, z, ex, ey, ez, r, curve) {
+  function stalk(x, y, z, ex, ey, ez, r, curve, id = 0) {
     const g = cell(stalks, x, z),
       o = g.P.length / 3
     const n = 4
@@ -145,7 +148,10 @@ function rosettes(env, tips) {
         g.P.push(x + (ex - x) * d + b * cos(angle), y + (ey - y) * t, z + (ez - z) * d + b * sin(angle))
         g.U.push(0.25, 0.007 + t * 0.006)
         g.C.push(0.32 + 0.25 * t, 0.54 + 0.3 * t, 0.23 + 0.25 * t)
-        g.F.push(0.25 * t, max(0, (ey - y) * t), 0.1 * t)
+        g.F.push(0.1 * t)
+        g.H.push(x, y, z, id)
+        if (id && j === 0 && i > 0)
+          env.brush.sample(id, x + (ex - x) * d, y + (ey - y) * t, z + (ez - z) * d, r + 0.025)
         if (i) {
           const l = j === 3 ? k - 3 : k + 1
           g.I.push(k - 4, k, l, l, l - 4, k - 4)
@@ -153,7 +159,7 @@ function rosettes(env, tips) {
       }
     }
   }
-  function leaf(type, x, y, z, angle, len, width, rise, arch, shade, near, tip = false) {
+  function leaf(type, x, y, z, angle, len, width, rise, arch, shade, near, tip = false, id = 0) {
     const dying = type === 3,
       runner = type === 2
     const A = cos(angle),
@@ -181,7 +187,7 @@ function rosettes(env, tips) {
     const hue = dying
       ? [0.79 + rand() * 0.43, 0.75 + rand() * 0.62, 0.82 + rand() * 0.49]
       : [rand() * 0.52 + 0.58, rand() * 0.31 + 0.79, rand() * 0.35 + 0.68]
-    const flex = dying ? 0.032 : runner ? 0.12 : min(0.56, 0.09 + len * 0.51)
+    const root = env.brush?.hinges[id]?.pivot
     for (let j = 0; j <= steps; j++) {
       const f = j / steps
       const phi = sin(f * PI)
@@ -210,23 +216,20 @@ function rosettes(env, tips) {
         const Y = dying
           ? land(X, Z) + lift + arch * phi + flap * 0.59 + rise * f
           : y + rise * f + arch * phi + flap
-        const strain = dying
-          ? flex * (0.45 + 0.5 * f)
-          : runner
-            ? flex * (0.22 + 0.78 * f)
-            : 0.25 * (1 - f) + flex * f
-        const h = dying ? 0.012 : max(0.08, Y - land(x, z))
         g.P.push(X, Y, Z)
         g.U.push(
           ((type % 2) + 0.019 + (0.962 * b) / spans) * 0.5,
           ((type >> 1) + 0.019 + 0.962 * f) * 0.5,
         )
-        g.F.push(strain, h, wind * (0.1 + 0.9 * f))
+        g.F.push(wind * (0.1 + 0.9 * f))
+        g.H.push(root?.x ?? x, root?.y ?? y, root?.z ?? z, id)
+        if (id && b === spans / 2 && (j % 2 === 0 || j === steps))
+          env.brush.sample(id, X, Y, Z, min(0.15, 0.026 + half * 0.76))
         const c = shade * (0.56 + 0.44 * smooth(0, 0.6, f)) * (0.98 + 0.05 * rand())
         g.C.push(c * hue[0], c * hue[1], c * hue[2])
         if (b * j) g.I.push(k - spans - 2, k - 1, k, k, k - spans - 1, k - spans - 2)
         if (tip && j === steps && b === spans / 2)
-          tips.push({ x: X, y: Y, z: Z, flex: strain, h, wind, floor: land(X, Z) })
+          tips.push({ x: X, y: Y, z: Z, id, wind, floor: land(X, Z) })
       }
     }
   }
@@ -245,7 +248,8 @@ function rosettes(env, tips) {
       const X = x + d * cos(a),
         Z = z + d * sin(a)
       const h = y + alt
-      stalk(x, y, z, X, h, Z, S * (type === 0 ? 0.009 : 0.014), -0.39)
+      const id = env.brush?.register(x, y, z) ?? 0
+      stalk(x, y, z, X, h, Z, S * (type === 0 ? 0.009 : 0.014), -0.39, id)
       const rise = S * ((type === 0 ? -0.24 : -0.26) + f * (type === 0 ? 0.99 : 0.71) + rand() * 0.096)
       const dy = max(land(X + cos(a) * len, Z + sin(a) * len) + 0.12 - h, rise)
       leaf(
@@ -261,6 +265,7 @@ function rosettes(env, tips) {
         0.72 + 0.49 * rand(),
         feature,
         feature && (i < 4 || i === 6),
+        id,
       )
     }
   }
@@ -271,6 +276,23 @@ function rosettes(env, tips) {
     const s = 0.36 + rand() * 0.75
     if (verge(x, z) < 0.96 || land(x, z) < 0.47 || (env.compact && i > 84)) continue
     rosette(i % 3 === 0 ? 1 : 0, x, z, s, rand() * tau, 1, false)
+  }
+  // Shaded hollows have low, broad rosettes. The open verge carries
+  // clumps of ginger, little seedlings and pockets of curled litter.
+  const floorRand = rng(56021)
+  for (let i = 0; i < 145; i++) {
+    const z = 22 + 34 * floorRand(),
+      side = i % 2 ? 1 : -1
+    const x = crossing(z) + side * (1.1 + 4.7 * floorRand())
+    const scale = 0.34 + 0.83 * floorRand()
+    if (land(x, z) < 0.54) continue
+    rosette(i % 3 ? 0 : 1, x, z, scale, side > 0 ? PI : 0, 1, false)
+    for (let k = 0; k < 5; k++) {
+      const X = x + (floorRand() - 0.5) * 2,
+        Z = z + floorRand() - 0.5
+      const l = 0.09 + 0.2 * floorRand()
+      leaf(3, X, land(X, Z), Z, floorRand() * tau, l, 0.21 * l, 0.006, 0.018, 0.92, false)
+    }
   }
   // Trailing vines follow the relief. Each alternating leaf turns outwards.
   for (const [cx, cz, rx, rz, count] of vineBeds)
@@ -355,6 +377,49 @@ function rosettes(env, tips) {
       false,
     )
   }
+  // Edges of the side clearings: narrow bands of seedlings turn
+  // toward the light, leaf litter gathers around the parent clumps.
+  for (const [cx, cz, dir] of [
+    [-28, 6, 3.3],
+    [-20, 14, 1.4],
+    [-30, 21, 2.4],
+    [-22, 20, 0.5],
+    [-13, 26, -0.8],
+    [-28, 32, -2.1],
+    [-16, 36, 0.4],
+    [-31, 40, 2.8],
+    [-20, 45, 1.2],
+    [-11, 51, 0.6],
+    [-32, 49, 2.2],
+    [-8, 32, 0],
+    [15, 23, 1.6],
+    [22, 19, -0.6],
+    [31, 12, 0.5],
+    [26, 30, -2.3],
+    [14, 33, 1.9],
+    [21, 40, 1],
+    [33, 36, 0.1],
+    [28, 45, 0.88],
+    [18, 49, 1.3],
+    [10, 51, 0.6],
+    [29, 3, -0.8],
+    [11, 40, 1],
+  ]) {
+    for (let i = 0; i < 6; i++) {
+      const d = i - 2.5,
+        lateral = floorRand() - 0.5
+      const x = cx - sin(dir) * d * 0.89 + cos(dir) * lateral
+      const z = cz + cos(dir) * d * 0.89 + sin(dir) * lateral
+      if (land(x, z) < 0.56) continue
+      rosette(i % 2, x, z, 0.29 + 0.89 * floorRand(), dir, 0.87, false)
+      for (let j = 0; j < 6; j++) {
+        const X = x + floorRand() * 1.7 - 0.85,
+          Z = z + floorRand() * 1.7 - 0.85
+        const len = 0.071 + 0.23 * floorRand()
+        leaf(3, X, land(X, Z), Z, dir + floorRand() * 4, len, 0.2 * len, 0.008, 0.013, 0.86, false)
+      }
+    }
+  }
   place(
     env,
     batches,
@@ -383,10 +448,13 @@ function sedges(env) {
   let tufts = 0
   function tuft(x, z, h, thickness, count) {
     if (land(x, z) < 0.34) return
-    const g = cell(batches, x, z, 7),
+    const g = cell(batches, x, z, 14),
       hue = 0.69 + 0.53 * rand()
     env.swash.brush(x, z, 0.55 * h, 0.54 * h, 0.61, 0.52)
     tufts++
+    const pivot = land(x, z)
+    const id = env.brush?.register(x, pivot, z, 1.16) ?? 0
+    if (id) env.brush.sample(id, x, pivot + h * 0.52, z, 0.065)
     const rich = abs(x) < 3.4 && z > 6.1 + inlandShift && z < 16 + inlandShift
     const segments = rich ? 5 : 3
     for (let j = 0; j < count; j++) {
@@ -420,7 +488,8 @@ function sedges(env) {
           const tone = hue * (0.21 + 0.83 * f ** 0.72) * (1 + side * 0.1)
           const col = old ? [0.255, 0.157, 0.047] : [0.079, 0.179 * green, 0.025]
           g.C.push(...col.map((v) => v * tone))
-          g.F.push(f * r * 0.82, alt, 0.67 * f * f)
+          g.F.push(0.67 * f * f)
+          g.H.push(x, pivot, z, id)
         }
         if (i) g.I.push(k - 2, k, k - 1, k - 1, k, k + 1)
       }
@@ -445,6 +514,12 @@ function sedges(env) {
       const f = smooth(-0.54, 0.22, l)
       tuft(u, v, h * (0.64 + 0.43 * rand()) * (0.35 + 0.65 * f), hue, env.compact ? 6 : 10)
     }
+  }
+  for (let i = 0; i < 165; i++) {
+    const z = 22 + 35 * rand(),
+      x = crossing(z) + (i % 2 ? 1 : -1) * (0.79 + 2 * rand())
+    for (let j = 0; j < 4; j++)
+      tuft(x + rand() * 0.55 - 0.27, z + rand() * 0.56, 0.08 + 0.29 * rand(), 0.008, 8)
   }
   place(
     env,

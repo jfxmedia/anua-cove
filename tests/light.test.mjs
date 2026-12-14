@@ -2,12 +2,16 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { atmosphere } from '../src/atmosphere.js'
-import { layout } from '../src/probe-layout.js'
+import { layout, islandLayout } from '../src/probe-layout.js'
 import { irradiance } from '../src/irradiance.js'
 
-test('The packed cove field decodes into a sky visibility volume within WebGL 2 limits', async () => {
+test('Both sky visibility fields decode within WebGL 2 limits', async () => {
   const { nx, ny, nz, keys } = layout
   const { data, info } = await sharp('public/assets/light.png')
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const wide = await sharp('public/assets/island-light.png')
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true })
@@ -16,10 +20,13 @@ test('The packed cove field decodes into a sky visibility volume within WebGL 2 
   // Stand in for Canvas2D after PNG decoding, then use the runtime unpacker.
   const canvas = {
     getContext() {
+      let pixels
       return {
-        drawImage() {},
+        drawImage(image) {
+          pixels = image === info ? data : wide.data
+        },
         getImageData() {
-          return { data }
+          return { data: pixels }
         },
       }
     },
@@ -28,11 +35,19 @@ test('The packed cove field decodes into a sky visibility volume within WebGL 2 
   globalThis.document = { createElement: () => canvas }
   try {
     const u = {}
-    const field = irradiance(u, info)
+    const field = irradiance(u, info, wide.info)
     const sky = u.canopyLight.value.image
     assert.equal(field.mode, 'off')
-    assert.equal(field.bytes, nx * ny * nz * 4)
-    assert.deepEqual(Object.keys(u), ['canopyLight'])
+    const island = u.islandSky.value.image
+    assert.deepEqual(
+      [island.width, island.height, island.depth],
+      [islandLayout.nx, islandLayout.nz, islandLayout.ny],
+    )
+    assert(Math.max(island.width, island.height, island.depth) <= 256)
+    assert.equal(field.bytes, nx * ny * nz * 4 + island.data.length)
+    const open = (x, z) => island.data[4 * (x + 50 + island.width * (z + 33 + island.height * 5))]
+    assert(open(0, 62) > open(-5, 35))
+    assert.deepEqual(Object.keys(u), ['canopyLight', 'islandSky'])
     assert.equal(field.choose, undefined)
     assert.deepEqual([sky.width, sky.height, sky.depth], [nx, nz, ny])
     const address = (x, z, y) => 4 * ((x + 20) * 2 + nx * ((z + 10) * 2 + nz * (y + 1.5) * 2))

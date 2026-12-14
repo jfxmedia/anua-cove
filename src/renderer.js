@@ -1,3 +1,4 @@
+import { indexObstacles } from './collisions.js'
 import { prepareCove } from './startup.js'
 import { materialArrays } from './material-arrays.js'
 import { sceneryVisibility } from './visibility.js'
@@ -46,7 +47,7 @@ export function createView(renderer, loaded) {
   const world = new T.Scene(),
     camera = new T.PerspectiveCamera(65, 1, 0.035, 425)
   const { u, clock } = atmosphere(loaded.tex.sky)
-  const indirect = irradiance(u, loaded.tex.light.image)
+  const indirect = irradiance(u, loaded.tex.light.image, loaded.tex['island-light'].image)
   u.eyeDepth = uniform(0)
   u.poolMap = uniform(null)
   u.wavelets = uniform(null)
@@ -62,6 +63,7 @@ export function createView(renderer, loaded) {
   u.events = uniform(Array.from({ length: 7 }, () => new T.Vector4(0, 0, -10, 0)))
   const brush = new BrushField()
   u.brushMap = uniform(brush.texture)
+  u.rotations = uniform(brush.rotations)
   u.shoreMap.value = swash.map
   u.grit.value = loaded.tex.foam
   u.bladeAtlas = uniform(loaded.tex.blade)
@@ -76,6 +78,7 @@ export function createView(renderer, loaded) {
   const marks = impressions(u, swash, compact)
   const deposit = (...args) => marks.memory.deposit(...args)
   const env = scenery(world, u, loaded, swash, colliders, compact)
+  env.brush = brush
   const tile = placements()
   terrain(env)
   geology(env, tile.rocks)
@@ -84,6 +87,7 @@ export function createView(renderer, loaded) {
   plant(env, tile.palms)
   const garden = groundCover(env)
   env.flush()
+  indexObstacles(colliders)
   const dome = skyDome(u)
   dome.layers.enable(2)
   world.add(dome)
@@ -153,8 +157,6 @@ export function createView(renderer, loaded) {
     }
     u.t.value = time
     clock(hour)
-    brush.step(player, time)
-    dew.step(time, hour)
     const beforeShore = benchmark ? performance.now() : 0
     const priorShore = swash.last
     swash.update(time, hour)
@@ -164,6 +166,8 @@ export function createView(renderer, loaded) {
     marks.draw(renderer, player, time, hour)
     const show = chase.update(player, time)
     avatar.update(player, time, show)
+    brush.step(avatar.body, time)
+    dew.step(time, hour)
     if (pebble) avatar.followGrip(player, stone.position)
     camera.updateMatrixWorld()
     projection.eyeToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
@@ -199,7 +203,7 @@ export function createView(renderer, loaded) {
     visibility.cameras(camera, mirrorCam)
     const sample = benchmark?.gpu?.sample(benchmark.elapsed)
     sample?.mark('shadows')
-    shadows.render(renderer, hour, visibility)
+    shadows.render(renderer, hour, visibility, player)
     sample?.mark('caustics')
     caustics.render(renderer, visibility)
     water.cull(visibility.eye)

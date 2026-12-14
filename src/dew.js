@@ -3,17 +3,16 @@ import { land, rng, clamp, smooth } from './coast.js'
 import { first } from './atmosphere.js'
 
 // Keep this evaluation identical to the FLEX tip in surfaces.js.
-function attachment(tip, brush, t, push, out) {
-  const { x, y, z, flex, h, wind } = tip
-  brush.read(x, z, push)
+function attachment(tip, brush, t, out) {
+  const { x, y, z, wind, id } = tip
   const wave = Math.sin(x * 0.93 + z * 0.49 - t * 1.87) + 0.52 * Math.sin(t * 2.85 + z * 1.53 + y)
-  const r = push[0] ** 2 + push[1] ** 2
-  const lower = Math.min(h * 0.81, 0.38 * flex * r + Math.min(0.32, h * 0.66) * push[2])
-  return out.set(
-    x + push[0] * flex + 0.055 * wind * wave,
-    y - lower + 0.012 * wind * wave,
-    z + push[1] * flex + 0.025 * wind * wave,
-  )
+  const leaf = brush.hinges[id]
+  out.set(x, y, z)
+  if (leaf) out.sub(leaf.pivot).applyQuaternion(leaf.rotation).add(leaf.pivot)
+  out.x += 0.055 * wind * wave
+  out.y += 0.012 * wind * wave
+  out.z += 0.025 * wind * wave
+  return out
 }
 export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
   const random = rng(9179)
@@ -79,7 +78,6 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
   points.name = 'Water beads, drip tails and impacts'
   points.frustumCulled = false
   world.add(points)
-  const push = [0, 0, 0]
   let previous = -1,
     count = 0
   const stats = { anchors: tips.length, released: 0, shaken: 0, falling: 0, landed: 0 }
@@ -114,8 +112,8 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
         : 0.29 + 0.71 * (1 - smooth(8.7, 13.6, hour)) + 0.23 * smooth(16.1, 17.9, hour)
     count = stats.falling = 0
     for (const d of drops) {
-      const a = attachment(d.tip, brush, t, push, d.anchor)
-      const touch = push[2] > 0.18 || push[0] ** 2 + push[1] ** 2 > 0.3
+      const a = attachment(d.tip, brush, t, d.anchor)
+      const touch = brush.hinges[d.tip.id]?.angle.lengthSq() > 0.003
       const shake = touch && !d.touch && d.phase > 0.28
       d.touch = touch
       d.phase += (dt * moisture) / d.wait

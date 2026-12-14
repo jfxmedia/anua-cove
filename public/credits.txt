@@ -166,3 +166,6 @@ Fantozzi, Footsteps
 https://opengameart.org/content/fantozzis-footsteps-grasssand-stone
 rubberduck, Water Splash and Slime Sounds
 https://opengameart.org/content/40-cc0-water-splash-slime-sfx
+
+Island vegetation
+Musa models, fruit, blade and sheath colour and relief maps are original procedural assets for Anua Cove. See src/musa.js and tools/musa-maps.mjs. The island planting reuses the credited local scans above.

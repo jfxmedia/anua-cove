@@ -1,3 +1,4 @@
+import { nearby } from './collisions.js'
 import { resetSwimming, dive, propulsion, flotation, buoyancy } from './swimming.js'
 import { land, cove, clamp } from './coast.js'
 import { tide } from './surf.js'
@@ -6,8 +7,10 @@ const radius = 0.255
 // Solve a disc against oriented ellipses in the obstacle's local frame.
 // The extended axes provide a conservative walking radius around the scans.
 export function resolve(p, colliders, pad = radius) {
-  for (let iter = 0; iter < 3; iter++)
-    for (const o of colliders) {
+  for (let iter = 0; iter < 3; iter++) {
+    let candidates = nearby(colliders, p.x, p.z, pad)
+    for (let i = 0; i < candidates.length; i++) {
+      const o = candidates[i]
       const dx = p.x - o.x,
         dz = p.z - o.z
       if (Math.max(Math.abs(dx), Math.abs(dz)) > Math.max(o.rx, o.rz) + pad) continue
@@ -26,7 +29,14 @@ export function resolve(p, colliders, pad = radius) {
       }
       p.x = o.x + c * x + s * z
       p.z = o.z - s * x + c * z
+      // Deep overlaps can eject the player across cell boundaries. Keep
+      // original obstacle order for the remainder of that solver pass.
+      if (candidates !== colliders && candidates !== nearby(colliders, p.x, p.z, pad)) {
+        candidates = colliders
+        i = colliders.indexOf(o)
+      }
     }
+  }
 }
 export class Walker {
   constructor(colliders, impact, footfall = () => {}, surface = tide) {
@@ -128,11 +138,6 @@ export class Walker {
     this.x += this.vx * dt
     this.z += this.vz * dt
     resolve(this, this.colliders)
-    if (!this.swimming) {
-      const shoreWidth = 14.75 + clamp((-this.z - 7) * 0.55, 0, 3.6)
-      this.x = clamp(this.x, -shoreWidth, shoreWidth)
-    }
-    this.z = Math.min(this.z, 24.6)
     const travelled = hypot(this.x - x0, this.z - z0)
     const moving = travelled / dt
     this.throwTime += dt
@@ -233,7 +238,11 @@ export class Walker {
       this.pebble = null
       return
     }
-    if (this.colliders.some((o) => o.top > b.y && hypot(o.x - b.x, o.z - b.z) < Math.min(o.rx, o.rz)))
+    if (
+      nearby(this.colliders, b.x, b.z).some(
+        (o) => o.top > b.y && hypot(o.x - b.x, o.z - b.z) < Math.min(o.rx, o.rz),
+      )
+    )
       this.pebble = null
   }
 }

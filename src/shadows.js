@@ -57,7 +57,13 @@ export function sunShadows(world, u, compact) {
       renderer.initRenderTarget(fixed)
       renderer.initRenderTarget(motion)
     },
-    render(renderer, hour, visibility) {
+    render(renderer, hour, visibility, player = target) {
+      // Preserve texel density as the traveler crosses the island. Only
+      // recenter after leaving the inner portion of the cached projection.
+      if (Math.max(Math.abs(player.x - target.x), Math.abs(player.z - target.z)) > 10) {
+        target.set(Math.round(player.x / 8) * 8, 2, Math.round((player.z - 6) / 8) * 8 + 6)
+        cachedDirection.set(0, 0, 0)
+      }
       key.position.copy(u.sun.value).multiplyScalar(43).add(target)
       key.lookAt(target)
       key.updateMatrixWorld()
@@ -72,6 +78,7 @@ export function sunShadows(world, u, compact) {
       passes.moving++
     },
     reset() {
+      target.set(0, 2, 6)
       cachedDirection.set(0, 0, 0)
     },
     dispose() {

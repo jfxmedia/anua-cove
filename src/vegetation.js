@@ -1,6 +1,8 @@
-import { setback, inlandShift } from './coast.js'
+import { trunk } from './collisions.js'
+import { leePalms, gap, plantStands } from './island.js'
+import { bananas } from './musa.js'
+import { setback, inlandShift, coveSurvey, land, trail, rng } from './coast.js'
 import { geometry } from './geometry.js'
-import { land, trail, rng } from './coast.js'
 const { PI, sin, cos, abs } = Math
 // Arch each blade along its rib and fold the two sides independently.
 // Geometry holds up when looking straight into a crown from below.
@@ -12,10 +14,7 @@ function palms(env, trees, rand) {
   for (const [x, z, H, lx, lz, R] of trees) {
     const near = abs(x) < 12 && z < 19,
       base = land(x, z) - 0.17
-    if (abs(x) < 18 && z < 22) {
-      colliders.push({ x, z, rx: 0.216, rz: 0.216, a: 0, top: base + H, kind: 'palm' })
-      swash.brush(x, z, 0.75, 0.75, 0, 0.88)
-    }
+    swash.brush(x, z, 0.75, 0.75, 0, 0.88)
     const key = Math.floor((x + 7) / 14) + '/' + Math.floor((z + 7) / 15)
     const make = () => ({ P: [], U: [], I: [], C: [] })
     if (!chunks.has(key)) chunks.set(key, [make(), make()])
@@ -25,6 +24,19 @@ function palms(env, trees, rand) {
       tone = 0.64 + rand() * 0.35
     let start = bark.P.length / 3
     const drift = (rand() - 0.5) * 1.02
+    const chest = Math.min(1, 1.57 / H)
+    const lean = chest * chest * (2.32 - 1.32 * chest)
+    colliders.push(
+      trunk(
+        x,
+        z,
+        lx * lean + sin(chest * PI) * drift,
+        lz * lean,
+        0.191 * (0.72 + H * 0.038),
+        base + H,
+        'palm',
+      ),
+    )
     for (let j = 0; j <= L; j++) {
       const t = j / L,
         q = t * t * (2.32 - 1.32 * t)
@@ -96,20 +108,21 @@ export function plant(env, trees) {
   const { batch, material, colliders, swash, compact } = env,
     rand = rng(778)
   palms(env, trees, rand)
+  palms(env, leePalms, rng(7083))
   const leaves = material('leaves', ['FOLIAGE', 'DOUBLE']),
     wood = material('tree', ['DOUBLE', 'WOOD'])
-  function broadleaf(x, z, s, near = false) {
+  function broadleaf(x, z, s, near = false, yaw) {
     const y = land(x, z) - s * 0.059,
-      a = rand() * 6.28,
+      a = yaw ?? rand() * 6.28,
       tone = 0.5 + 0.53 * rand()
-    const id = near ? '' : '-lo',
-      cast = Math.abs(x) < 26 && z < 28
-    batch('tree' + id, wood, x, y, z, s, s, s, a, [0.66, 0.62, 0.57], cast, true)
-    batch('leaves' + id, leaves, x, y, z, s, s, s, a, [tone * 0.87, tone, tone * 0.82], cast, true)
-    if (Math.abs(x) < 18 && z < 26) {
-      if (s > 1.5) colliders.push({ x, z, rx: 0.045 * s, rz: 0.045 * s, a: 0, top: y + s, kind: 'tree' })
-      swash.brush(x, z, 0.42 * s, 0.42 * s, 0, 0.72)
-    }
+    if (z > 21 && gap(x, z)) return
+    const id = near ? '' : '-lo'
+    batch('tree' + id, wood, x, y, z, s, s, s, a, [0.66, 0.62, 0.57])
+    batch('leaves' + id, leaves, x, y, z, s, s, s, a, [tone * 0.87, tone, tone * 0.82])
+    // The scanned tree forks towards local -Z above the root flare.
+    const lean = 0.042 * s
+    if (s > 1.5) colliders.push(trunk(x, z, -sin(a) * lean, -cos(a) * lean, 0.023 * s, y + s, 'tree'))
+    swash.brush(x, z, 0.42 * s, 0.42 * s, 0, 0.72)
   }
   for (const [x, z, h] of [
     [-3.4, 11.7, 5.24],
@@ -127,13 +140,13 @@ export function plant(env, trees) {
   for (let i = 0; i < (compact ? 132 : 218); i++) {
     const x = rand() * 65 - 32.5,
       z = trail(x) + rand() * 27 + 1.14
-    if ((abs(x) < 4.85 && z < 18.4 + inlandShift) || land(x, z) < 0.5) continue
+    if ((abs(x) < 4.85 && z < 18.4 + inlandShift) || coveSurvey(x, z) < 0.5) continue
     broadleaf(x, z, (0.32 + rand() * 0.81) * (z > 18 ? 8 : 6.5))
   }
   for (let i = 0; i < (compact ? 58 : 95); i++) {
     const x = (i % 2 ? 1 : -1) * (18 + rand() * 19),
       z = -26 + rand() * 22
-    if (land(x, z) < 0.24) continue
+    if (coveSurvey(x, z) < 0.24) continue
     broadleaf(x, z, 2.6 + rand() * 5.1)
   }
   for (let i = 0; i < (compact ? 188 : 356); i++) {
@@ -143,7 +156,8 @@ export function plant(env, trees) {
       x = (rand() * 4.22 + 1.03) * (i % 2 ? 1 : -1)
       z = 8 + setback(x) + rand() * 9
     }
-    if ((abs(x - 0.49 * sin(z * 0.71)) < 0.92 && z < 17.3 + inlandShift) || land(x, z) < 0.36) continue
+    if ((abs(x - 0.49 * sin(z * 0.71)) < 0.92 && z < 17.3 + inlandShift) || coveSurvey(x, z) < 0.36)
+      continue
     const s = (rand() ** 1.48 * 2.37 + 0.64) * (abs(x) < 2 ? 0.74 : 1.09)
     const id = ['calathea', 'fern', 'arum', 'fern', 'arum'][i % 5],
       color = 0.57 + rand() * 0.62
@@ -167,7 +181,7 @@ export function plant(env, trees) {
   for (let i = 0; i < 74; i++) {
     const x = rand() * 29 - 14.5,
       z = trail(x) + 1.58 + rand() * 5.4
-    if (abs(x) < 1.75 || land(x, z) < 0.32) continue
+    if (abs(x) < 1.75 || coveSurvey(x, z) < 0.32) continue
     const s = 1.3 + rand() * 2.2
     batch(
       'arum-lo',
@@ -185,4 +199,9 @@ export function plant(env, trees) {
     )
     swash.brush(x, z, s * 0.48, s * 0.48, 0, 0.68)
   }
+  plantStands(env, broadleaf)
+  // On the lower ridge let one crown arch over the path from the
+  // spring side. Keep the trunk out of the line to the cove.
+  broadleaf(1.68, 13.68, 8.45, true, 1.89)
+  bananas(env)
 }

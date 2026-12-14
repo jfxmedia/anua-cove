@@ -1,119 +1,215 @@
 import * as T from 'three'
-import { clamp, land, smooth } from './coast.js'
+import { clamp, land } from './coast.js'
 
-// The 12.5 cm samples store elastic bend in X/Z, compression and an
-// immutable terrain height for mist. Only disturbed springs need integration.
+// Static height for the morning ground mist. Leaf motion has its own sparse
+// table, so it needn't upload a survey of the whole island on every frame.
 export const brushGLSL = `
 uniform sampler2D brushMap;
-vec4 brushAt(vec2 p) {
- return texture2D(brushMap,(p+vec2(16.,1.))/vec2(32.,27.));
+float forestFloor(vec2 p) {
+ return 6.*texture2D(brushMap,(p+vec2(48.,34.))/vec2(96.,104.)).r-1.;
 }
 `
+
+const side = 192
+export const hingeGLSL = `
+#if defined(FLEX) || defined(SOFT)
+attribute vec4 hinge;
+#ifdef SOFT
+attribute float firstBlade;
+#endif
+uniform sampler2D rotations;
+vec3 turnBlade(vec3 v, vec4 q) {
+ return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);
+}
+void flexPlant(inout vec3 p, inout vec3 n) {
+ #ifdef SOFT
+ int slot=int(firstBlade+hinge.w);
+ vec3 pivot=(instanceMatrix*vec4(hinge.xyz,1.)).xyz;
+ #else
+ int slot=int(hinge.w);
+ vec3 pivot=hinge.xyz;
+ #endif
+ if(slot==0)return;
+ vec4 q=texelFetch(rotations,ivec2(slot%${side},slot/${side}),0);
+ p=pivot+turnBlade(p-pivot,q);
+ n=turnBlade(n,q);
+}
+#endif
+`
+
+const key = (x, z) => x + 512 * z
+const V = T.Vector3
+// Each stalk and blade share a pivot. Sample their actual arc once at plant
+// time. Only the cells swept by the rig and hinges settling back are live.
 export class BrushField {
   constructor() {
-    const w = (this.w = 256),
-      h = (this.h = 216),
-      n = w * h
-    this.state = new Float32Array(n * 6)
+    this.cells = new Map()
+    this.hinges = [null]
     this.active = new Set()
-    this.data = new Uint8Array(n * 4)
-    this.texture = new T.DataTexture(this.data, w, h)
-    this.texture.magFilter = this.texture.minFilter = T.LinearFilter
-    this.texture.needsUpdate = true
-    for (let i = 0; i < n; i++) {
-      this.data[4 * i] = this.data[4 * i + 1] = 128
-      this.data[4 * i + 3] = Math.round(
-        255 * clamp((land(((i % w) + 0.5) / 8 - 16, (((i / w) | 0) + 0.5) / 8 - 1) + 1) / 10),
+    this.time = -1
+    this.rig = []
+    this.margin = 0
+    this.data = new Float32Array(side * side * 4)
+    this.rotations = new T.DataTexture(this.data, side, side, T.RGBAFormat, T.FloatType)
+    this.rotations.needsUpdate = true
+    this.dirty = new Set()
+    this.rotations.onUpdate = () => {
+      this.ready = true
+      this.dirty.clear()
+    }
+    const w = 384,
+      h = 416
+    const data = new Uint8Array(w * h)
+    for (let i = 0; i < w * h; i++) {
+      data[i] = Math.round(
+        255 * clamp((land(((i % w) + 0.5) / 4 - 48, (((i / w) | 0) + 0.5) / 4 - 34) + 1) / 6),
       )
     }
-    this.reset()
+    this.texture = new T.DataTexture(data, w, h, T.RedFormat)
+    this.texture.magFilter = this.texture.minFilter = T.LinearFilter
+    this.texture.needsUpdate = true
+  }
+  register(x, y, z, compliance = 1) {
+    const id = this.hinges.length
+    if (id >= side * side) throw Error('Foliage hinge table full')
+    this.hinges.push({
+      id,
+      pivot: new V(x, y, z),
+      compliance,
+      angle: new V(),
+      speed: new V(),
+      target: new V(),
+      rotation: new T.Quaternion(),
+      weight: 0,
+    })
+    this.data[id * 4 + 3] = 1
+    return id
+  }
+  sample(id, x, y, z, radius) {
+    this.margin = Math.max(this.margin, radius)
+    const index = key(Math.floor(x), Math.floor(z))
+    if (!this.cells.has(index)) this.cells.set(index, [])
+    this.cells.get(index).push({ hinge: this.hinges[id], x, y, z, radius })
   }
   reset() {
-    for (const i of this.active) {
-      this.data[4 * i] = this.data[4 * i + 1] = 128
-      this.data[4 * i + 2] = 0
+    for (const b of this.active) {
+      b.speed.set(0, 0, 0)
+      b.angle.set(0, 0, 0)
+      b.rotation.identity().toArray(this.data, b.id * 4)
+      this.dirty.add(b.id)
+      b.weight = 0
     }
-    this.texture.needsUpdate = true
+    this.upload()
     this.active.clear()
-    this.state.fill(0)
     this.time = -1
   }
-  step(p, t) {
-    if (t < this.time) this.reset()
-    let dt = this.time < 0 ? 1 / 60 : t - this.time
-    if (dt === 0) return
-    const { w, h, active, state: a, data: q } = this
-    if (dt > 0.48) this.reset()
-    const start = this.time < 0
-    this.time = t
-    dt = start ? 1 / 60 : dt
+  // A capsule follows each bone between frames. Fixed maximum substeps
+  // catch swinging hands and feet even when the display runs at 30 Hz.
+  step(body, time) {
+    if (time === this.time) return
+    if (time < this.time || time - this.time > 0.28) this.reset()
+    const first = this.time < 0
+    const dt = first ? 1 / 60 : time - this.time
+    this.time = time
     const steps = Math.ceil(dt * 90),
-      step = dt / steps
-    for (let j = 1; j <= steps; j++) {
-      const px = start ? p.x : this.x + ((p.x - this.x) * j) / steps
-      const pz = start ? p.z : this.z + ((p.z - this.z) * j) / steps
-      const x = Math.floor((px + 16) * 8),
-        z = Math.floor((pz + 1) * 8)
-      const vx = clamp(p.vx * 0.18, -0.46, 0.46),
-        vz = clamp(p.vz * 0.18, -0.46, 0.46)
-      for (let v = Math.max(1, z - 7); v <= Math.min(h - 2, z + 7); v++)
-        for (let u = Math.max(1, x - 7); u <= Math.min(w - 2, x + 7); u++) active.add(v * w + u)
-      for (const i of active) {
-        const dx = ((i % w) + 0.5) / 8 - 16 - px,
-          dz = (((i / w) | 0) + 0.5) / 8 - 1 - pz
-        const r = Math.sqrt(0.003 + dx * dx + dz * dz)
-        const f =
-          (1 - smooth(0.14, 0.73 + 0.13 * p.landing, r)) * (1 - 0.61 * smooth(0.11, 0.52, p.lift))
-        const press = (1 - smooth(0.17, 0.52, r)) * (1 - smooth(0.01, 0.23, p.lift))
-        const k = i * 6,
-          o = i * 4
-        // Stiffer on loading. A little overshoot on release keeps stalks alive.
-        const spring = f > 0 ? 372 : 92,
-          friction = f > 0 ? 27 : 11
-        const force = 0.91 * f
-        a[k + 3] += ((force * (dx / r + vx) - a[k]) * spring - a[k + 3] * friction) * step
-        a[k + 4] += ((force * (dz / r + vz) - a[k + 1]) * spring - a[k + 4] * friction) * step
-        a[k + 5] += ((press - a[k + 2]) * (press ? 280 : 54) - a[k + 5] * (press ? 27 : 13)) * step
-        for (let j = 0; j < 3; j++) a[k + j] += step * a[k + j + 3]
-        if (
-          !f &&
-          Math.abs(a[k]) +
-            Math.abs(a[k + 1]) +
-            Math.abs(a[k + 2]) +
-            0.08 * (Math.abs(a[k + 3]) + Math.abs(a[k + 4]) + Math.abs(a[k + 5])) <
-            0.004
-        ) {
-          a.fill(0, k, k + 6)
-          active.delete(i)
+      h = dt / steps
+
+    for (let s = 1; s <= steps; s++) {
+      for (let i = 0; i < body.length; i++) {
+        const { a, b, radius } = body[i]
+        const prev = (this.rig[i] ??= { a: a.clone(), b: b.clone() })
+        if (first || prev.a.distanceToSquared(a) > 2.25) {
+          prev.a.copy(a)
+          prev.b.copy(b)
         }
-        q[o] = Math.round(128 + 102 * clamp(a[k], -1.24, 1.24))
-        q[o + 1] = Math.round(128 + 102 * clamp(a[k + 1], -1.24, 1.24))
-        q[o + 2] = Math.round(255 * clamp(a[k + 2]))
+        const inv = 1 / (steps + 1 - s)
+        const vx = (b.x - prev.b.x) * inv
+        const vz = (b.z - prev.b.z) * inv
+        prev.a.lerp(a, inv)
+        prev.b.lerp(b, inv)
+        this.touch(prev.a, prev.b, radius, vx, vz)
+      }
+      for (const b of this.active) {
+        this.dirty.add(b.id)
+        const { angle, speed, target, rotation, weight } = b
+        const spring = weight ? 680 : 103
+        speed.addScaledVector(target, spring * h).addScaledVector(angle, -spring * h)
+        speed.multiplyScalar(1 / (1 + h * (weight ? 36 : 12)))
+        angle.addScaledVector(speed, h)
+        b.weight = 0
+        target.set(0, 0, 0)
+        const r = angle.length()
+        if (!weight && r < 0.001 && speed.lengthSq() < 0.00025) {
+          this.active.delete(b)
+          speed.set(0, 0, 0)
+          angle.set(0, 0, 0)
+          rotation.identity()
+        } else {
+          const scale = r ? Math.sin(0.5 * r) / r : 0
+          rotation.set(angle.x * scale, angle.y * scale, angle.z * scale, Math.cos(0.5 * r))
+        }
+        rotation.toArray(this.data, b.id * 4)
       }
     }
-    this.x = p.x
-    this.z = p.z
-    this.texture.needsUpdate = true
+    this.upload()
   }
-  // Same bilinear lookup as the position shader. Dew leaves a moving tip
-  // with its velocity at release, then falls independently.
-  read(x, z, out) {
-    const { w, h, data } = this
-    const u = clamp((x + 16) * 8 - 0.5, 0, w - 1.01),
-      v = clamp((z + 1) * 8 - 0.5, 0, h - 1.01)
-    const a = u % 1,
-      b = v % 1,
-      k = ((u | 0) + w * (v | 0)) * 4
-    for (let c = 0; c < 3; c++) {
-      const i = k + c
-      const n =
-        (data[i] * (1 - a) + data[i + 4] * a) * (1 - b) +
-        (data[i + w * 4] * (1 - a) + data[i + w * 4 + 4] * a) * b
-      out[c] = c === 2 ? n / 255 : (n - 128) / 102
+  upload() {
+    if (!this.dirty.size) return
+    // The first upload initializes every rest quaternion. After that
+    // Three merges adjacent RGBA texels into a single sub-image upload.
+    if (this.ready) {
+      this.rotations.clearUpdateRanges()
+      for (const id of this.dirty) this.rotations.addUpdateRange(id * 4, 4)
     }
-    return out
+    this.rotations.needsUpdate = true
+  }
+  touch(a, b, radius, vx, vz) {
+    const dx = b.x - a.x,
+      dy = b.y - a.y,
+      dz = b.z - a.z
+    const inv = 1 / Math.max(0.00001, dx * dx + dy * dy + dz * dz)
+    const margin = radius + this.margin
+    for (let z = Math.floor(Math.min(a.z, b.z) - margin); z <= Math.max(a.z, b.z) + margin; z++)
+      for (let x = Math.floor(Math.min(a.x, b.x) - margin); x <= Math.max(a.x, b.x) + margin; x++) {
+        const cell = this.cells.get(key(x, z))
+        if (!cell) continue
+        for (const p of cell) {
+          const reach = radius + p.radius
+          let y = p.y - a.y
+          if (y < Math.min(0, dy) - reach || y > Math.max(0, dy) + reach) continue
+          let u = p.x - a.x,
+            v = p.z - a.z
+          const f = clamp((u * dx + y * dy + v * dz) * inv)
+          u -= dx * f
+          v -= dz * f
+          y -= dy * f
+          const d2 = u * u + v * v + y * y
+          if (d2 >= reach * reach) continue
+          const leaf = p.hinge
+          const pressure = 1 - Math.sqrt(d2) / reach
+          if (pressure <= leaf.weight) continue
+          const r = leaf.pivot
+          const rx = p.x - r.x,
+            ry = p.y - r.y,
+            rz = p.z - r.z
+          // Use the moment about the root. Friction carries the petiole
+          // along with a moving limb, then the spring releases it.
+          u += 2.1 * vx
+          v += 2.1 * vz
+          y -= 0.035
+          const axis = leaf.target.set(ry * v - rz * y, rz * u - rx * v, rx * y - ry * u)
+          const lever = Math.max(0.22, Math.hypot(rx, ry, rz))
+          axis.multiplyScalar(
+            Math.min(1.08, (leaf.compliance * pressure * (reach + 0.09)) / lever) /
+              Math.max(0.003, axis.length()),
+          )
+          leaf.weight = pressure
+          this.active.add(leaf)
+        }
+      }
   }
   dispose() {
     this.texture.dispose()
+    this.rotations.dispose()
   }
 }

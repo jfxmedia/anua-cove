@@ -94,14 +94,26 @@ export function traveler(world, env, loaded, u) {
     turn = 0,
     speed = 0,
     acceleration = 0
+  // Drive foliage from the same pose in either camera. Each pair of
+  // endpoints is sampled once, before any of the render passes.
+  const body = []
+  function capsule(from, to, radius) {
+    body.push({ from, to, radius, a: new V(), b: new V() })
+  }
+  capsule(Hips, Chest, 0.183)
+  capsule(Chest, Neck, 0.155)
+  capsule(Head, Head, 0.143)
+  for (const leg of legs) {
+    capsule(leg.arm, leg.elbow, 0.082)
+    capsule(leg.elbow, leg.fingers, 0.068)
+    capsule(leg.thigh, leg.knee, 0.095)
+    capsule(leg.knee, leg.foot, 0.073)
+    capsule(leg.foot, leg.toe, 0.069)
+  }
   function update(p, time, show) {
     actor.visible = show
     const soles = u.soles.value
     soles.set(100, 100, 100, 100)
-    if (!show) {
-      lastTime = -Infinity
-      return
-    }
     const y = land(p.x, p.z)
     const heading = p.heading,
       dt = time - lastTime
@@ -262,10 +274,17 @@ export function traveler(world, env, loaded, u) {
       swimPose(p, y)
       soles.set(100, 100, 100, 100)
     }
+    if (!show) soles.set(100, 100, 100, 100)
+    actor.updateMatrixWorld(true)
+    for (const part of body) {
+      part.a.setFromMatrixPosition(part.from.matrixWorld)
+      part.b.setFromMatrixPosition(part.to.matrixWorld)
+    }
   }
   return {
     update,
     actor,
+    body,
     // Blend the rendered stone from the closing fingers to its ballistic
     // path. Physics, impact time and the first-person trajectory are shared.
     followGrip(p, position) {

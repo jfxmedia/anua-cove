@@ -10,3 +10,14 @@ export const layout = {
   start: 6,
   step: 1.5,
 }
+
+// A second, coarser visibility field covers the rest of the forest. The
+// original half-metre cove volume retains priority inside its footprint.
+export const islandLayout = {
+  nx: 101,
+  nz: 107,
+  ny: 15,
+  origin: [-50, -33, -1.5],
+  pitch: 1,
+  keys: 0,
+}

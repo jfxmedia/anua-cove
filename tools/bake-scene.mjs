@@ -12,11 +12,13 @@ import { plant } from '../src/vegetation.js'
 import { groundCover } from '../src/understory.js'
 import { Swash } from '../src/swash.js'
 import { atmosphere } from '../src/atmosphere.js'
-import { layout } from '../src/probe-layout.js'
+import { layout, islandLayout } from '../src/probe-layout.js'
 
 const dir = process.argv[2]
 if (!dir) throw Error('Pass a scratch directory as the first argument')
-const { nx, nz, ny, origin, pitch, keys, start, step } = layout
+const island = process.argv.includes('--island')
+const { nx, nz, ny, origin, pitch, keys: directions, start, step } = island ? islandLayout : layout
+const keys = process.argv.includes('--sky-only') ? 0 : directions
 const output = await open(join(dir, 'scene.bin'), 'w')
 const put = (a) => output.writeFile(Buffer.from(a.buffer, a.byteOffset, a.byteLength))
 const index = (...a) => put(new Uint32Array(a))
@@ -88,7 +90,7 @@ for (const [id, { f, objects }] of byMat) {
       if (o.isInstancedMesh) o.getMatrixAt(i, m)
       m.premultiply(o.matrixWorld)
       const b = g.boundingBox.clone().applyMatrix4(m)
-      if (b.min.x > 28 || b.max.x < -28 || b.max.z < -16 || b.min.z > 31) continue
+      if (!island && (b.min.x > 28 || b.max.x < -28 || b.max.z < -16 || b.min.z > 31)) continue
       groups.push({ g, m })
       nv += g.attributes.position.count
       nt += g.index.count / 3
