@@ -8,6 +8,13 @@ const archive = resolve(process.env.ARCHIVE || 'dist')
 const out = resolve(process.argv[2] || 'captures/island')
 await mkdir(out, { recursive: true })
 const views = {
+  fern: [0.38, 28.13, -1.97, -0.13],
+  air: [-1.69, 20.65, 1.56, 0.81],
+  tank: [0.79, 20.02, -2.12, 0.21],
+  garden: [-0.51, 19.56, -2.03, 0.03],
+  bank: [-1.07, 15.04, 1.11, 0.57],
+  bulb: [0.63, 27.92, -2.07, 0.55],
+  litter: [-0.75, 21.43, 2.56, -0.98],
   cove: [-5.1, 1.51, 0.245, -0.43],
   path: [-0.45, 19.35, -0.027, -0.146],
   into: [-0.45, 19.35, Math.PI, -0.11],

@@ -1,3 +1,5 @@
+import { forestFloor } from './forest-floor.js'
+import { epiphytes } from './epiphytes.js'
 import { thicket } from './thicket.js'
 import { trunk } from './collisions.js'
 import { leePalms, gap, plantStands } from './island.js'
@@ -7,7 +9,7 @@ import { geometry } from './geometry.js'
 const { PI, sin, cos, abs } = Math
 // Arch each blade along its rib and fold the two sides independently.
 // Geometry holds up when looking straight into a crown from below.
-function palms(env, trees, rand) {
+function palms(env, trees, rand, trunks) {
   const { add, material, colliders, swash, compact } = env
   const stem = material('bark', ['LOCAL_COLOR', 'DOUBLE', 'BARK'])
   const leaf = material('frond', ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'FROND'])
@@ -24,6 +26,7 @@ function palms(env, trees, rand) {
       L = near ? 36 : 13,
       tone = 0.64 + rand() * 0.35
     let start = bark.P.length / 3
+    if (z >= 14 && z < 57) trunks.push({ x, y: base, z, h: H, bark: bark.P, start, sides: m, rings: L })
     const drift = (rand() - 0.5) * 1.02
     const chest = Math.min(1, 1.57 / H)
     const lean = chest * chest * (2.32 - 1.32 * chest)
@@ -108,8 +111,9 @@ function palms(env, trees, rand) {
 export function plant(env, trees) {
   const { batch, material, colliders, swash, compact } = env,
     rand = rng(778)
-  palms(env, trees, rand)
-  palms(env, leePalms, rng(7083))
+  const trunks = []
+  palms(env, trees, rand, trunks)
+  palms(env, leePalms, rng(7083), trunks)
   const leaves = material('leaves', ['FOLIAGE', 'DOUBLE']),
     wood = material('tree', ['DOUBLE', 'WOOD'])
   const hosts = []
@@ -118,8 +122,8 @@ export function plant(env, trees) {
       a = yaw ?? rand() * 6.28,
       tone = 0.5 + 0.53 * rand()
     if (z > 21 && gap(x, z)) return
-    if (s >= 5 && (z > 13 || abs(x) > 19)) hosts.push({ x, y, z, h: s, a })
     const id = near ? '' : '-lo'
+    if (s >= 5 && (z > 13 || abs(x) > 19)) hosts.push({ x, y, z, h: s, a, model: 'tree' + id })
     batch('tree' + id, wood, x, y, z, s, s, s, a, [0.66, 0.62, 0.57])
     batch('leaves' + id, leaves, x, y, z, s, s, s, a, [tone * 0.87, tone, tone * 0.82])
     // The scanned tree forks towards local -Z above the root flare.
@@ -207,5 +211,5 @@ export function plant(env, trees) {
   // spring side. Keep the trunk out of the line to the cove.
   broadleaf(1.68, 13.68, 8.45, true, 1.89)
   bananas(env)
-  return thicket(env, hosts)
+  return { ...thicket(env, hosts), ...epiphytes(env, hosts, trunks), ...forestFloor(env, hosts) }
 }

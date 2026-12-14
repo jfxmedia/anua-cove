@@ -25,6 +25,20 @@ The trail photographs from [Cahuita](https://www.twoweeksincostarica.com/cahuita
 - `src/leaf-wind.js` gives each flexible shoot or blade its own timing. The short pulses start and end at rest. Near the heart of the island, a full-strength tip can flutter up to 14 mm. The wind term is zero for about 91% of each cycle. Palms keep a separate gust response and ground litter stays still. Shaders use the same blade identity after culling, and morning dew follows the same motion in JavaScript.
 - The new plants share five mesh batches. The renderer culls seedlings beyond 13 m, most new growth beyond 23 m and young palms beyond 27 m. The near-path specimens keep their original detail. The folded geometry of small background leaves and litter uses fewer triangles. The two sky fields must be regenerated after changes to planting, using the commands below.
 
+## Epiphytes and woodland herbs
+
+Use **Return to trail**, then turn inland. On the first pair of palms a flowering bromeliad is on your left and a silver-green air plant is on your right. Walk past the first banana mat to the next bend. Look at the trunk on your left for a run of resurrection ferns. Look down along either verge for much smaller maidenhair and spikemoss patches.
+
+The field references below are Costa Rican occurrence records from the Osa area. They informed form and placement. The artwork is original. The planting combines hand-placed colonies along the trail with seeded groups on the other inland trunks.
+
+- [Resurrection fern, *Pleopeltis polypodioides*](https://www.gbif.org/occurrence/3031957124) grows in 161 patches with 1,853 fronds. Young fans, mature deeply lobed fronds and some curled upper fronds share the same bark. These are fixed growth and moisture states. There is no rain-driven uncurling cycle.
+- [Bulbous air plant, *Tillandsia bulbosa*](https://www.gbif.org/occurrence/5932649886) inspired the 101 twisting rosettes. Red inner leaves and violet tubes appear on flowering plants. The 84 broader [*Guzmania lingulata*](https://www.gbif.org/occurrence/6579561382) rosettes include 20 with scarlet bracts and small pale florets. Moss cushions and 58 trailing [*Peperomia rotundifolia*](https://www.gbif.org/occurrence/1257547879) shoots break up the edges.
+- [*Adiantum latifolium*](https://www.gbif.org/occurrence/4949996480) and [*Selaginella arthritica*](https://www.gbif.org/occurrence/1253659195) informed the 477 maidenhair and 392 spikemoss tufts. The 1,891 curled fallen leaves follow the terrain. Their clusters leave stretches of open ground between trees.
+
+`src/epiphytes.js` samples the generated palm triangles and casts short rays from the measured branch of each scanned tree during planting. It skips missed attachments. `src/botany.js` integrates the curved ribs and folded leaf surfaces. `src/forest-floor.js` places the ground plants. The two batches share one 2048 × 2048 color atlas and one matching normal map, with 1,213,646 bytes of new WebP files. Trunk plants cast moving shadows and are culled by tile at 14 m. Ground details are culled at 11 m and skip the separate shadow draw. Both contribute to baked sky occlusion.
+
+Each flexible frond pivots independently. Flowers and trailing shoots share a pivot with their stalk. Moss and fallen leaves stay still. Soft tips use at most 19% of the local wind pulse. The planting adds no rigid obstacles or changes to the water, terrain, landing rocks or controls.
+
 ## Motion and cost
 
 The rig in `src/traveler.js` describes the traveler with 13 capsules attached to the animated skeleton. Both camera modes evaluate the same pose. `src/brush.js` interpolates the endpoints across substeps no longer than 1/90 s and probes only nearby one-metre cells. A touched blade rotates about its base. The lever arm, overlap and limb movement set its target angle. A damped spring holds the bend while the body is present and settles after release. The camera fades a narrow sightline through nearby leaves without moving them.
@@ -39,6 +53,7 @@ Run these commands from the repository root with the project's Node version and 
 
 ```sh
 node tools/musa-maps.mjs
+node tools/epiphyte-maps.mjs
 work=$(mktemp -d)
 g++ -std=c++17 -O3 -fopenmp tools/trace.cpp -lembree4 -o "$work/trace"
 for field in --sky-only --island
@@ -92,3 +107,24 @@ These matching captures compare `f48bc11` with the rainforest update. Chromium u
 | `cove` | 131 | 135 | 2,020,852 | 2,050,524 | +1.5% |
 
 Run `W=720 H=432 VIEWS=into,walk,bend,ridge,clearing,return,west,path,cove node tools/island-check.mjs captures/forest` to repeat the comparison. The additional `arch`, `climber`, `lianas` and `grove` cameras show the planting above eye level. The round-trip test took 1,783 steps, with 12 of 41,385 hinges active at its busiest point. Thick beds off the path can engage more. The contact test also moves a hanging shoot and checks that its anchor stays in place.
+
+## Epiphyte verification
+
+The round trip covered 1,783 movement steps. At most 12 of 51,719 hinges were active at once on that route. Going off the path into the nearest rosettes engages more. The test touches a fern with a fingertip, checks the pivot against an actual palm triangle and waits for the frond to settle. Both side crossings remain open. The 749 rigid colliders are unchanged.
+
+The following views compare the rainforest release `2345ced` with this planting across all passes at 720 × 432 in Chromium SwiftShader. Island time is 09:42 at 1.375 s, except the moving frame at 22/30 s. These counts describe submitted work. Sustained frame rates on the Galaxy S26 Ultra and ASUS G16 remain unmeasured.
+
+| View | Previous draws | New draws | Previous triangles | New triangles | Triangle change |
+|---|---:|---:|---:|---:|---:|
+| `walk` | 214 | 217 | 3,012,981 | 3,167,896 | +5.1% |
+| `arch` | 230 | 233 | 3,602,223 | 3,740,644 | +3.8% |
+| `into` | 266 | 269 | 4,204,106 | 4,336,691 | +3.2% |
+| `bend` | 200 | 203 | 2,121,568 | 2,223,756 | +4.8% |
+| `ridge` | 166 | 169 | 1,668,769 | 1,748,706 | +4.8% |
+| `clearing` | 140 | 143 | 939,724 | 988,081 | +5.1% |
+| `return` | 288 | 291 | 5,265,953 | 5,293,919 | +0.5% |
+| `west` | 68 | 70 | 256,733 | 262,541 | +2.3% |
+| `path` | 261 | 264 | 5,056,688 | 5,082,941 | +0.5% |
+| `cove` | 135 | 135 | 2,050,524 | 2,050,524 | 0.0% |
+
+Run `W=720 H=432 VIEWS=fern,air,tank,litter,walk,arch,into,bend,ridge,clearing,return,west,path,cove node tools/island-check.mjs captures/epiphytes` for the same comparison and four close-ups. The lighting, texture-unit, first-turn, offline launch and movement checks also passed. Regenerating both WebP files reproduced the same bytes.

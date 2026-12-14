@@ -20,7 +20,7 @@ const limb = [
   [0.65, 0.017, -0.226, 0.007],
   [0.72, 0.0, -0.244, 0.005],
 ]
-function onTree(host, t, phase = 0, wrap = 0) {
+export function onTree(host, t, phase = 0, wrap = 0) {
   const { x, y, z, h, a } = host
   let index = 1
   while (t > limb[index][0] && index < limb.length - 1) index++

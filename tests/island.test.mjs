@@ -52,6 +52,10 @@ test('walk both ways between beaches through the planted scene', async (t) => {
   t.diagnostic(JSON.stringify(plants))
   assert(plants.seedlings > 2000 && plants.saplings > 1800 && plants.palms > 400)
   assert(plants.climbers > 100 && plants.spans > 45 && plants.trailers > 12)
+  assert(plants.fernMats > 130 && plants.fronds > 1600)
+  assert(plants.bromeliads > 50 && plants.airPlants > 50 && plants.runners > 30)
+  assert(plants.flowers > 8 && plants.flowers < plants.bromeliads / 2)
+  assert(plants.maidenhairs > 200 && plants.spikemoss > 200 && plants.litter > 1000)
   // Cell culling and batching must keep every surface on the correct pivot.
   const parts = [
     'Understory and climbing leaves',
@@ -82,6 +86,67 @@ test('walk both ways between beaches through the planted scene', async (t) => {
     }
   }
   assert(triangles < 650000)
+  // The two new batches share the same material. Slot zero is reserved
+  // for fixed moss and dead leaves. No root or litter on the beach.
+  const gardens = world.getObjectByName('Bark gardens')
+  const banks = world.getObjectByName('Fern banks and leaf litter')
+  assert.equal(banks.material, gardens.material)
+  assert(gardens.material.defines.NORMAL_MAP)
+  assert(gardens.layers.isEnabled(1) && !banks.layers.isEnabled(1))
+  const fronds = new Set()
+  let added = 0
+  for (const { geometry: g } of [gardens, banks]) {
+    const { position, hinge, breeze, uv } = g.attributes
+    const indices = g.index.array
+    added += indices.length / 3
+    assert.equal(position.count, hinge.count)
+    for (let i = 0; i < position.count; i++) {
+      assert(hinge.getZ(i) > 13)
+      const slot = hinge.getW(i)
+      if (!slot) assert.equal(breeze.getX(i), 0)
+      else assert(brush.hinges[slot])
+      if (uv.getY(i) < 0.5 && g === gardens.geometry) fronds.add(slot)
+    }
+    for (let i = 0; i < indices.length; i += 3) {
+      assert.equal(hinge.getW(indices[i]), hinge.getW(indices[i + 1]))
+      assert.equal(hinge.getW(indices[i]), hinge.getW(indices[i + 2]))
+    }
+  }
+  assert.equal(fronds.size, plants.fronds)
+  assert(added < 340000)
+  // Probe an eye-level fern with a fingertip, then let it settle. Its
+  // attachment must be on a rendered trunk triangle even after contact.
+  const sites = Array.from(brush.cells.values()).flat()
+  const lobe = sites.find(
+    (s) =>
+      fronds.has(s.hinge.id) &&
+      Math.abs(s.hinge.pivot.x + 2.21) < 0.22 &&
+      Math.abs(s.hinge.pivot.z - 20.65) < 0.2 &&
+      Math.abs(s.y - 3.2) < 0.21,
+  )
+  assert(lobe)
+  const fixed = lobe.hinge.pivot.clone()
+  const triangle = new T.Triangle(),
+    closest = new T.Vector3()
+  assert(
+    world.children.some((o) => {
+      if (o.name !== 'Coconut trunks') return false
+      const g = o.geometry
+      for (let i = 0; i < g.index.count; i += 3) {
+        for (const [k, v] of [triangle.a, triangle.b, triangle.c].entries())
+          v.fromBufferAttribute(g.attributes.position, g.index.getX(i + k))
+        if (triangle.closestPointToPoint(fixed, closest).distanceTo(fixed) < 0.00001) return true
+      }
+      return false
+    }),
+  )
+  const finger = new T.Vector3(lobe.x + 0.021, lobe.y, lobe.z)
+  brush.step([{ a: finger, b: finger, radius: 0.045 }], 0)
+  assert(lobe.hinge.angle.length() > 0)
+  for (let i = 1; i <= 60; i++) brush.step([], i / 30)
+  assert.equal(lobe.hinge.angle.length(), 0)
+  assert.deepEqual(lobe.hinge.pivot, fixed)
+  brush.reset()
   // Select a reachable pendant shoot by its high pivot and low contact
   // site. Its leaves must move on contact without moving the anchor.
   const stems = world.getObjectByName('Sapling stems').geometry.attributes.hinge
@@ -90,9 +155,7 @@ test('walk both ways between beaches through the planted scene', async (t) => {
     if (stems.getY(i) - land(stems.getX(i), stems.getZ(i)) > 2.4) trailers.add(stems.getW(i))
   }
   assert.equal(trailers.size, plants.trailers)
-  const tip = Array.from(brush.cells.values())
-    .flat()
-    .find((s) => trailers.has(s.hinge.id) && s.y - land(s.x, s.z) < 1.62)
+  const tip = sites.find((s) => trailers.has(s.hinge.id) && s.y - land(s.x, s.z) < 1.62)
   assert(tip)
   const anchor = tip.hinge.pivot.clone()
   const hand = new T.Vector3(tip.x + 0.048, tip.y, tip.z)
@@ -121,6 +184,7 @@ test('walk both ways between beaches through the planted scene', async (t) => {
       if (mesh.count > 1) assert.equal(firstBlade.getX(1) - firstBlade.getX(0), count)
     }
   }
+  assert(brush.hinges.length < 56000)
   const avatar = traveler(world, env, loaded, u)
   const p = new Walker(colliders, () => {})
   assert.equal(avatar.body.length, 13)

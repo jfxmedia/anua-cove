@@ -23,6 +23,8 @@ export async function assets(progress) {
     'frond',
     'musa',
     'musa-n',
+    'epiphyte',
+    'epiphyte-n',
     'sky',
     'roots-arm',
     ...Object.entries(wetAssets).flatMap(([id, a]) => [
@@ -72,6 +74,7 @@ export async function assets(progress) {
         'bark',
         'frond',
         'musa',
+        'epiphyte',
         'hair',
         'reef',
         'tor',
