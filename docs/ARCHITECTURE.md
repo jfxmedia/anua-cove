@@ -9,6 +9,7 @@ The game is a Vite-built JavaScript application with Three.js r187 and custom GL
 - src/main.js owns loading, the animation loop, clock control, HUD, measurements and optional sharing. src/input.js and src/display.js map mouse, keyboard, touch and screen orientation. src/physics.js, swimming.js and camera.js own motion, flotation and the eye. The third-person rig is in traveler.js and swim-pose.js.
 - Coordinates use metres, Y up and negative Z out to sea. src/coast.js supplies terrain and placement. src/spring-layout.js cuts the channel and defines the elevated spring. Use `land(x,z)` for ground and `swash.level(x,z,t)` for the moving water surface. Simulation time is in seconds. The solar clock in day.js maps six real hours to 24 island hours.
 - src/renderer.js owns render targets and orders work. Prepare both the visible and reflected cameras. Update shadows, projected caustics and the cached coast mirror, then opaque scenery, local lighting, water composition and exposure. visibility.js keeps pass-specific culling and tile selection separate. startup.js prepares cold shaders, buffers and textures before control passes to the player.
+- src/resolution.js reads a local percentage per browser profile. src/main.js sizes the scene and output separately. The main camera uses the display aspect ratio. Depth reconstruction, water, reflection and light targets follow the scene resolution. The final pass in src/exposure.js reconstructs the image at the output size. See [canopy lighting and resolution](CANOPY.md).
 - The shadow maps separate fixed scenery and animated foliage and skin. atmosphere.js filters their comparison textures. reflection.js reuses mirror alpha for distance, and water.js guards foreground silhouettes during refraction. See [water and light](WATER-LIGHT.md). The shipped high path uses contact shading and baked sky visibility. The dynamic GI experiment is retired. Preserve the single quality profile in quality.js.
 - The ocean already occupies 16 fragment samplers. material-arrays.js and packed fields are part of the compatibility budget. WebGL shader compile errors can leave the coast invisible while foliage still draws. Test the actual render paths, including night, underwater and a fast camera turn.
 
@@ -28,7 +29,7 @@ The [Web Audio system](SOUND.md) consumes the existing Walker callbacks, wake po
 | --- | --- |
 | Terrain, wave bands or coastline | Run `node tools/wave-field.mjs` for swell.png. Check the creek, wet line, collisions and the camera path. |
 | Registered rock or wet prop | Update src/wet-assets.js, model and maps. Regenerate drainage with `node tools/rock-drainage.mjs`. Check both contact and reflected geometry. |
-| Rocks, terrain, palms or canopy | Recheck the [lighting bake](LIGHTING.md#reproduce-the-baseline), placement and shadow bounds. |
+| Rocks, terrain, palms or canopy | Recheck the [lighting bake](LIGHTING.md#reproduce-the-baseline), [nearby leaf shelter](CANOPY.md#rebuilding-the-assets), placement and shadow bounds. |
 | Atmosphere table | Run `node tools/bake-sky.mjs` and include src/twilight-data.js. |
 | Traveler mesh | See [rig and asset preparation](TRAVELER.md). Retest wading and swimming in both cameras. |
 
