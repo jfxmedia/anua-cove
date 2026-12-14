@@ -1,0 +1,79 @@
+[
+  {
+    "name": "shard",
+    "size": 896,
+    "points": 34899,
+    "texels": 412126,
+    "paths": 39052,
+    "sinks": 8987,
+    "joins": 74,
+    "lips": 155,
+    "bytes": 423740
+  },
+  {
+    "name": "granite",
+    "size": 640,
+    "points": 31797,
+    "texels": 307562,
+    "paths": 20578,
+    "sinks": 18785,
+    "joins": 66,
+    "lips": 132,
+    "bytes": 291397
+  },
+  {
+    "name": "tor",
+    "size": 768,
+    "points": 63028,
+    "texels": 359182,
+    "paths": 45138,
+    "sinks": 17268,
+    "joins": 124,
+    "lips": 404,
+    "bytes": 444290
+  },
+  {
+    "name": "reef",
+    "size": 640,
+    "points": 38665,
+    "texels": 263475,
+    "paths": 22323,
+    "sinks": 16406,
+    "joins": 92,
+    "lips": 180,
+    "bytes": 271313
+  },
+  {
+    "name": "pebble",
+    "size": 256,
+    "points": 23486,
+    "texels": 34506,
+    "paths": 2436,
+    "sinks": 1519,
+    "joins": 54,
+    "lips": 65,
+    "bytes": 41785
+  },
+  {
+    "name": "shell",
+    "size": 192,
+    "points": 24161,
+    "texels": 27292,
+    "paths": 1633,
+    "sinks": 696,
+    "joins": 52,
+    "lips": 65,
+    "bytes": 31196
+  },
+  {
+    "name": "driftwood",
+    "size": 512,
+    "points": 2447,
+    "texels": 71696,
+    "paths": 692,
+    "sinks": 3407,
+    "joins": 1,
+    "lips": 3,
+    "bytes": 47091
+  }
+]

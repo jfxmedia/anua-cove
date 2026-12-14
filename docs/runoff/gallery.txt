@@ -1,0 +1,3 @@
+1100 850 five comparisons loaded
+390 844 five comparisons loaded
+844 390 five comparisons loaded

@@ -1,0 +1,77 @@
+{
+  "narrow": {
+    "desktop": true,
+    "turned": false,
+    "landscapeButtonVisible": false,
+    "canvas": [
+      440,
+      700
+    ]
+  },
+  "url": "https://anua-cove.jesf777.workers.dev/?quality=high&view=first&start=pool&hour=9.5",
+  "verifiedAt": "2026-12-14T02:25:44.692Z",
+  "chromium": "156.0.8078.79",
+  "freshContext": true,
+  "signedIn": false,
+  "requests": 103,
+  "errors": [],
+  "start": {
+    "driver": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "renderer": "Three.js r187 · WebGL 2",
+    "size": [
+      960,
+      540
+    ],
+    "clock": "09:30",
+    "lighting": "advanced",
+    "gi": "off",
+    "graphics": {
+      "caustics": 2,
+      "reflections": 2,
+      "wavelets": 2,
+      "mist": true,
+      "foam": 1
+    },
+    "shallowWater": {
+      "steps": 249,
+      "exchange": 3.3299092410350863,
+      "skipped": 0,
+      "addedFoam": 3.6886031419076133,
+      "impacts": 0
+    },
+    "wavelets": {
+      "steps": 125,
+      "drops": 1007,
+      "impacts": 0
+    },
+    "caustics": 1,
+    "localProbes": 0,
+    "probeBytes": 526500,
+    "high": "true",
+    "player": [
+      -8.28,
+      -0.27,
+      -0.32,
+      false
+    ],
+    "movingPasses": 1,
+    "desktopCanvas": 1,
+    "landscapeButtonVisible": false,
+    "glError": 0,
+    "programs": 43,
+    "stone": {
+      "splashes": 1,
+      "hits": 1,
+      "steps": 313
+    }
+  },
+  "end": {
+    "x": -0.2773295436245051,
+    "z": 12.990568957285893,
+    "third": true,
+    "yaw": -0.1544,
+    "travel": 1.12278774710211,
+    "movingPasses": 5,
+    "glError": 0
+  }
+}

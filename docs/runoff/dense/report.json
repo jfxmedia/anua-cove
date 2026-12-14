@@ -1,0 +1,29 @@
+{
+  "base": "https://anua-cove.jesf777.workers.dev/",
+  "errors": [],
+  "frames": [
+    {
+      "t": 21.4,
+      "width": 1182,
+      "height": 2139,
+      "delta": 0,
+      "level": 0.022764348854410078,
+      "gl": 0,
+      "drips": 296
+    }
+  ],
+  "launch": {
+    "pose": [
+      -11.83,
+      -1.56,
+      -1.093,
+      -0.745
+    ],
+    "third": false,
+    "gl": 0,
+    "renderer": "WebGL 2.0 (OpenGL ES 3.0 Chromium)",
+    "ledges": 677,
+    "width": 1182,
+    "height": 2139
+  }
+}
