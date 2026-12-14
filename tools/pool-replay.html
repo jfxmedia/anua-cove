@@ -1,0 +1,175 @@
+<!doctype html><html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Where the water stays · Anua Cove</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--pale:#ebf3ed;--soft:#abc3bd;--line:#314848;--mint:#75e7cb;--sand:#ffd190;--ocean:#0a191c}
+body{margin:0;background:var(--ocean);color:var(--pale);font:16px/1.5 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main{width:min(1150px,91%);margin:0 auto;padding:clamp(20px,4vw,56px) 0 32px}
+header,.row,nav,.metrics,.controls,.tags{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{margin-bottom:clamp(20px,3vw,36px)}
+header .row{justify-content:start;gap:10px}
+header span{font-size:13px;letter-spacing:.17em;text-transform:uppercase;font-weight:600} header svg{color:var(--mint)}
+a{color:var(--mint);font-size:14px;text-underline-offset:4px}
+h1,h2,p{margin:0}
+h1{font:400 clamp(32px,4.6vw,60px)/1.1 Georgia,serif;letter-spacing:-.035em}
+.sub{margin:12px 0 26px;max-width:770px;font-size:clamp(15px,1.45vw,18px);color:#c5d6d3}
+section{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(280px,1fr);gap:clamp(24px,3vw,40px)}
+figure{margin:0;position:relative;border-radius:12px;overflow:hidden;isolation:isolate;background:#172d30;aspect-ratio:16/9}
+canvas{width:100%;height:100%;display:block}
+.pin{position:absolute;width:11px;height:11px;border-radius:50%;transform:translate(-50%,-50%);color:var(--mint);background:currentColor;box-shadow:0 0 0 2px #0a191c99,0 0 0 6px #0a191c32}
+.pin span,.pin:after{position:absolute;top:50%;transform:translateY(-50%)}
+.pin:after{content:"";height:1px;background:currentColor;box-shadow:0 1px 2px #0009;width:clamp(24px,5vw,66px)}
+.pin span{font-size:clamp(12px,1.14vw,15px);line-height:1.3;white-space:nowrap;font-weight:600;background:#071417e6;border-radius:6px;padding:6px 9px}
+#a{color:var(--sand)}
+#a:after{right:100%}#a span{right:calc(100% + clamp(24px,5vw,66px))}
+#b:after{left:100%}#b span{left:calc(100% + clamp(24px,5vw,66px))}
+button,input{cursor:pointer;font:inherit;font-variant-numeric:tabular-nums}
+button{color:var(--pale);background:none;border:1px solid #496060;border-radius:9px;padding:9px 13px;font-size:14px}
+button:hover{background-color:#1b3437;border-color:#71918d}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:3px solid white;outline-offset:4px}
+.controls{margin-top:14px;gap:16px}
+#play{display:grid;place-items:center;width:44px;height:44px;border:0;border-radius:50%;background:var(--mint);color:var(--ocean);padding:0}
+#play:hover{background:#b1ffea}
+#cursor{accent-color:var(--mint);min-width:45px;margin:0;height:40px;flex:1}
+#time{font-size:14px;white-space:nowrap}
+nav{justify-content:flex-start;gap:8px;margin-top:14px;flex-wrap:wrap}
+#probes{margin-left:auto;color:var(--soft);border:0;text-decoration:underline;text-underline-offset:4px}
+aside{padding-top:3px}
+@media(min-width:901px){#meters{margin-bottom:22px}}
+h2{font-weight:500;font-size:19px}
+.metrics{justify-content:flex-start;padding:18px 0 21px;border-block:1px solid var(--line);margin:17px 0 23px;gap:20%}
+label,small{font-size:13px;color:var(--soft)}
+strong{display:block;font-size:clamp(24px,2.6vw,34px);line-height:1.2;font-weight:500;letter-spacing:-.035em}
+.unit{font-size:.5em;letter-spacing:0}
+#spd{margin:7px 0 2px;font-size:clamp(28px,3vw,39px)}
+#direction{color:var(--soft)}
+.tags{margin-top:6px;font-size:14px;justify-content:flex-start;gap:16px}
+.mint{color:var(--mint)}.sand{color:var(--sand)}
+.tags span:before{content:"";display:inline-block;vertical-align:middle;width:14px;height:3px;background:currentColor;margin-right:6px;border-radius:2px}
+#graph{width:100%;overflow:visible;display:block;margin:12px 0 0;touch-action:pan-y;cursor:ew-resize}
+footer{border-top:1px solid var(--line);margin-top:26px;padding-top:16px;color:var(--soft);font-size:13px;max-width:100%}
+@media(max-width:900px){
+main{max-width:740px}section{grid-template-columns:auto;gap:25px}
+aside{display:grid;grid-template-columns:1fr 1.2fr;gap:20px;border-top:1px solid var(--line);padding-top:18px}
+.metrics{border:0;margin:0;padding:10px 0 15px;gap:13%}h2{font-size:17px}
+}
+@media(max-width:560px){
+.pin{width:8px;height:8px}.pin span{padding:5px 6px;font-size:11px}
+.controls{gap:12px;margin-top:10px}#time{font-size:12px}#play{width:40px;height:40px}
+nav{margin-top:8px;gap:6px}button{font-size:13px;padding:8px 9px}#probes{padding-inline:4px}
+aside{grid-template-columns:100%;gap:18px}#meters{display:flex;align-items:flex-start;justify-content:space-between;gap:10px}
+#spd{font-size:24px;margin-top:8px}.metrics{margin:0;gap:14px;padding:8px 0 0}
+h2{font-size:15px}#direction{font-size:13px}
+#graph{margin:6px 0 0}header span{font-size:11px}.sub{margin-bottom:17px}
+}
+@media(max-width:370px){#meters{flex-wrap:wrap}#probes{margin-left:0}}
+</style></head>
+<body>
+<main>
+<header><div class="row"><svg width="32" height="29" viewBox="0 0 32 29" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M2 15a14 14 0 0 1 28 0M1 18q7-6 15-3t15-1M4 23q7-5 13-3t11-1M10 27q4-3 11-1"/><circle cx="19" cy="8" r="2"/></svg><span>Anua Cove</span></div>
+<a href="https://anua-cove.jesf777.workers.dev/?quality=high&amp;view=first&amp;start=pool&amp;hour=9.5" target="_blank" rel="noreferrer">Explore the pool <svg viewBox="0 0 14 14" width="12" height="12" aria-hidden="true"><path d="M2 12 12 2M3 2h9v9" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></a></header>
+<h1>Where the water stays</h1>
+<p class="sub">Watch the first wave cross the rock shelf. As the inlet drains, the hollow behind it holds water until the next wave arrives.</p>
+<section>
+<div>
+<figure>
+<canvas width="704" height="396" id="view" aria-label="Game capture looking out through the west inlet"></canvas>
+<div id="a" class="pin"><span></span></div><div id="b" class="pin"><span></span></div>
+</figure>
+<div class="controls">
+<button id="play" aria-label="Play" type="button"><svg viewBox="0 0 24 24" width="22" height="22" fill="currentColor"><path id="glyph" d="M6 3L21 12L6 21Z"/></svg></button>
+<input id="cursor" type="range" min="0" max="77" value="9" aria-label="Replay frame">
+<output id="time"></output>
+</div>
+<nav aria-label="Wave phases">
+<button data-frame="9">Surge</button><button data-frame="47">Backwash</button><button data-frame="70">Next wave</button>
+<button id="probes" aria-pressed="true">Hide labels</button>
+</nav>
+</div>
+<aside>
+<div id="meters"><div><h2>Water depth</h2><div class="metrics">
+<div><label class="sand" for="inlet">Inlet</label><strong><output id="inlet"></output><span class="unit"> cm</span></strong></div>
+<div><label class="mint" for="pool">Pool</label><strong><output id="pool"></output><span class="unit"> cm</span></strong></div></div></div>
+<div><h2>Inlet current</h2><strong id="spd"><output id="v"></output><span class="unit"> m/s</span></strong><p id="direction"></p></div>
+</div>
+<div>
+<h2>Depth over time (cm)</h2>
+<div class="tags"><span class="sand">Inlet</span><span class="mint">Pool</span></div>
+<svg id="graph" viewBox="-35 -10 335 175" role="img" aria-label="Depth in centimetres at the gap and inside the pool over five seconds"></svg>
+</div>
+</aside>
+</section>
+<footer>Mobile preset · 704 × 396 · 78 game frames captured at 15 frames per simulated second. Each marker follows one 12.5 cm grid cell. Current is the component toward or away from shore. Playback speed is independent of device performance.</footer>
+</main>
+<script id="payload" type="application/json">DATA_RECORD</script>
+<script>
+const {log,stills,fps} = JSON.parse(document.getElementById('payload').textContent)
+const el=id=>document.getElementById(id)
+const ctx=el('view').getContext('2d',{alpha:false})
+const n=log.length,points=i=>300*i/(n-1),height=d=>130-130*d/.35
+const graph=el('graph'), c=el('cursor')
+const path=d=>log.map((r,i)=>(i?'L':'M')+points(i)+','+height(r[d])).join(' ')
+graph.innerHTML='<g fill="#a9c6c2" font-size="12">'+[0,10,20,30].map(q=>'<text x="-9" y="'+(height(q/100)+4)+'" text-anchor="end">'+q+'</text><path d="M0 '+height(q/100)+'h300" stroke="#365050"/>').join('')+[0,1,2,3,4,5].map(t=>'<text x="'+points(t*fps)+'" y="153" text-anchor="middle">'+t+(t===5?' s':'')+'</text>').join('')+'</g><g stroke-width="2.7" stroke-linejoin="round" fill="none"><path d="'+path('inletDepth')+'" stroke="#ffd190"/><path d="'+path('depth')+'" stroke="#75e7cb"/></g><g id="line"><path d="M0 0v130" stroke="#e4fcf7" opacity=".75"/><circle id="gapPoint" r="4.6" fill="#ffd190" stroke="#092326"/><circle id="poolPoint" r="4.6" fill="#75e7cb" stroke="#092326"/></g>'
+const imgs=stills.map(src=>{const im=new Image();im.src='data:image/webp;base64,'+src;return im})
+let frame=9,playing=false,request=0
+const cm=d=>(d*100).toFixed(1)
+function draw(i){
+ frame=Math.max(0,Math.min(n-1,Math.round(i)))
+ const r=log[frame]
+ if(imgs[frame].complete)ctx.drawImage(imgs[frame],0,0)
+ c.value=frame
+ el('time').textContent=(frame/fps).toFixed(2)+' / '+(n/fps).toFixed(2)+' s'
+ el('inlet').value=cm(r.inletDepth)
+ el('pool').value=cm(r.depth)
+ const speed=r.inletDepth<.002?0:r.inletVelocity
+ el('v').value=Math.abs(speed).toFixed(2)
+ el('direction').textContent=r.inletDepth<.002?'Nearly dry':Math.abs(speed)<.04?'Slack water':speed>0?'Toward shore':'Out to sea'
+ for(const id of ['a','b']){
+  const marker=el(id)
+  marker.style.left=r[id][0]+'%'
+  marker.style.top=r[id][1]+'%'
+  marker.firstChild.textContent=(id==='a'?'Inlet  '+cm(r.inletDepth):'Pool  '+cm(r.depth))+' cm'
+ }
+ el('line').setAttribute('transform','translate('+points(frame)+' 0)')
+ el('gapPoint').setAttribute('cy',height(r.inletDepth))
+ el('poolPoint').setAttribute('cy',height(r.depth))
+}
+function run(on){
+ playing=on
+ cancelAnimationFrame(request)
+ el('play').setAttribute('aria-label',on?'Pause':'Play')
+ el('glyph').setAttribute('d',on?'M5 3H10V21H5Z M14 3H19V21H14Z':'M6 3L21 12L6 21Z')
+ if(!on)return
+ const start=performance.now(),initial=frame===n-1?0:frame
+ function tick(now){
+  const next=initial+Math.floor(Math.max(0,now-start)*fps/1000)
+  if(next!==frame)draw(next)
+  if(next>=n){run(false);return}
+  request=requestAnimationFrame(tick)
+ }
+ request=requestAnimationFrame(tick)
+}
+el('play').onclick=()=>run(!playing)
+function seek(i){run(false);draw(i)}
+c.oninput=()=>seek(Number(c.value))
+document.querySelectorAll('button[data-frame]').forEach(b=>b.onclick=()=>seek(Number(b.dataset.frame)))
+el('probes').onclick=()=>{
+ const hidden=!el('a').hidden
+ el('a').hidden=el('b').hidden=hidden
+ el('probes').setAttribute('aria-pressed',String(!hidden))
+ el('probes').textContent=hidden?'Show labels':'Hide labels'
+}
+function pick(e){
+ const q=new DOMPoint(e.clientX,e.clientY).matrixTransform(graph.getScreenCTM().inverse())
+ seek((n-1)*q.x/300)
+}
+graph.onpointerdown=e=>{graph.setPointerCapture(e.pointerId);pick(e)}
+graph.onpointermove=e=>{if(graph.hasPointerCapture(e.pointerId))pick(e)}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)run(false)})
+draw(frame)
+imgs[frame].decode().then(()=>draw(frame))
+Promise.all(imgs.map(im=>im.decode())).then(()=>{draw(frame);document.body.dataset.ready='yes'})
+</script>
+</body></html>

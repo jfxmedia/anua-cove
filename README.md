@@ -1,0 +1,266 @@
+# Anua Cove
+
+[Play on Cloudflare](https://anua-cove.jesf777.workers.dev/) · [Sharing and hosting](docs/HOSTING.md)
+
+The main link opens in **first person** on the sand at the western rocks, facing the slanted boulder and the clear shallows. Walk around the rock on the right to wade in. Use the framed person icon or press **V** to switch to third person. Tap the eye or press **V** again to return. Reload to return to the same beach view. The sun or moon opens the 24-hour slider, camera selector and performance tools. All rendering, movement and water run on the device.
+
+[Phone view](docs/start/public.png) · [Desktop view](docs/start/local.png)
+
+**Return to trail** and the timed walk both start on the inland jungle trail. They keep the selected perspective and reset zoom so runs can be compared.
+
+[WebGL 2 compatibility, coastal renders and 16-unit shader check](docs/compatibility/README.md)
+
+[Waterline fix, palm shadows, wet reflections and matched camera tests](docs/WATER-LIGHT.md)
+
+## The six-hour island clock
+
+Tap the sun or moon to set the time. One island minute takes 15 real seconds. Day and night last three real hours each. Time advances through pauses and reloads on the same browser when local storage is available. The automated walk always starts at 09:42, then returns to your clock.
+
+[Rendering and shoreline measurements, sky research and device checks](docs/performance/README.md)
+
+## Night surf
+
+Set the clock to **21:00** and look past the western rocks. Watch for small blue patches gathering in the moving crest. The bright water breaks up as the roller collapses and the foam outlasts it. Walk in on the right, drop a stone or swim, then compare the same actions upstream at the spring.
+
+[Footage references, implementation and test captures](docs/bioluminescence/README.md)
+
+## Walk from spring to sea
+
+[Compare the renders](docs/spring/compare.html) · [References, tests and adding wet objects](docs/spring/README.md)
+
+From the regular start, turn right along the beach and go past the large boulder. Follow the water inland to a clear pool under the palms. At the outlet, watch foam turn back toward the sea as the larger waves retreat. The first-person beach start still has the same position and direction.
+
+![Two bends across the beach with the sea beyond](docs/spring/creek.png)
+
+## Watch the western slab drain
+
+[Compare five moments](docs/runoff/compare.html) · [Full resolution](docs/runoff/dense/21.4.png)
+
+Keep the camera still as the foam recedes. Look where the sun catches the left shoulder of the nearer slab.
+
+The drainage paths come from the registered upright objects, including four boulders, a pebble, a shell and driftwood. The bake uses mesh geometry and any available relief and occlusion maps. A priority flood finds the lowest way out of a hollow. Tributaries add their flow together, and the path to the outlet sets the timing of passing pulses. The scan maps store local water retention and flow. The shader uses filtered samples across each channel to bend the reflection, so the moving waterline never gets differentiated in screen space. A receding wave leaves mobile water, pockets of moisture and a damp stain with different lifetimes. Drops can separate at exposed channel lips after overtopping and rejoin the existing splash and wavelet systems.
+
+This is a surface model. The paths are precomputed, and the wave history controls their strength in real time. A tilted or deformed scan would need its drainage recomputed. Rebuild after changing a source scan with `node tools/rock-drainage.mjs` and `npm run build`. Maps and lip positions are included in the project.
+
+[Reproduction and measurements](docs/runoff/README.md)
+
+## Swim out and look back
+
+[Compare five rendered views](docs/swim/compare.html) · [Water research and measurements](docs/SWIMMING.md)
+
+From the western rocks, head into the water to the right of the slanted boulder. From the trail, pass the main boulder on its left. At chest depth the traveler treads water. Push forward to swim. On touch screens the up arrow changes to a down arrow. Tap it or press **Space** to submerge. Look down or up as you swim to steer vertically. Press again to surface or stop swimming for a few seconds to float up. In first person, look up to see the sky refract through the waves.
+
+The larger swell arrives at irregular intervals, roughly once a minute. Look at the western shelf as it washes over the low stones. After the crest, water stays in hollows as the surrounding sand drains.
+
+![Morning glints at the edge of the cove](docs/swim/shore/sparkles.png)
+
+## One graphics configuration
+
+Every phone and computer uses High with the full vegetation, mesh detail and 3072 × 3072 moving shadow map. Advanced ambient occlusion, contact shadows, sky visibility, direct sunlight, exposure and reflections stay active. The renderer requests four samples for antialiasing when supported. It renders at the browser's device pixel ratio with only hardware target limits. There is no frame-rate based downscaling. The former GI modes, shortcut, scene passes and download assets are gone. Saved links to older graphics modes open with this configuration.
+
+The water uses the highest former settings for caustics, reflections and wavelets. Mist stays on. The foam multiplier is 150%, the top of the previous slider. See [the landscape menu](docs/high/touch/landscape-panel.png) and [the performance log](docs/walk-swim-loaded.json).
+
+## Follow a wave
+
+[Scrub the wave comparison](docs/rollers/compare.html) · [Shore observations and measurements](docs/ROLLERS.md)
+
+The slow swell now runs beneath a sequence of smaller waves. Wait for the first crest to split near the boulder and see how far the next one travels. The beach and the west inlet share the same arrival times. The local pool responds to each rush independently. The earlier pool replay below was captured before the change in swell.
+
+![Small spilling breaker at the public High start](docs/high/live.png)
+
+[Scrub the wave and read both depths](docs/pool/replay.html) · [Water model and measurements](docs/TIDE-POOL.md)
+
+At the west inlet, a narrow rock shelf separates the sea from a hollow in the sand. Watch foam turn as the rush reverses. Press **F** or tap the stone and ripples icon and walk forward through the gap. The water level, current, foam and wet stone here use a shallow-water simulation. Reset returns to the trailhead.
+
+![Anua Cove on High at the western inlet](docs/pool/live.png)
+
+[Compare wavelets and wet stone](docs/wavelets/compare.html) · [Research, solver and measurements](docs/WAVELETS.md)
+
+At the reef, watch the reflection beside the nearest rock, then throw a stone into the water. The incoming swell, ripples from returning spray, footfalls and stone impacts meet in one local wave field. The rock face holds a film and a longer-lasting stain.
+
+The ocean is a displaced triangle mesh. A local 768 × 336 GPU height field takes steps of 1/60 s and changes the height and slope of that surface. Diffraction around rocks, overlapping impulses and damping all occur on the grid. Short-lived analytic rings add definition around new impacts. Two shallow-water grids integrate at 1/120 s, with 80 × 72 cells at the west inlet and 48 × 44 cells over the sand hollows. The solvers cap catch-up work on a stalled frame.
+
+Airborne drops are individual point particles with gravity. Up to 770 can be active. A drop can wet stone, dampen sand or disturb the water. Large enough returns add waves and bubbles. Foam travels with the current, with up to 2,360 extra surface patches in the west pool. Wind carries mist on small transparent planes. These techniques approximate spilling waves and splash. The mesh has one water height per point, so it cannot fold over into a hollow breaking barrel.
+
+[Drag to compare](docs/surf/compare.html) · [Water, research and checks](docs/SURF.md)
+
+![Sunlight under the moving surface in High](docs/surf/high/sun.png)
+
+[How the lighting works](docs/LIGHTING.md) · [Drag to compare the two builds](docs/lighting/compare.html)
+
+![Breaking wave on the shore in High](docs/surf/high/surf.png)
+
+[Wet surfaces and footprints](docs/MOISTURE.md) · [Interactive waterline readings](docs/waterline.html) · [Forest walkthrough and field test](docs/UNDERSTORY.md) · [Jump](docs/jump.png) · [Leaves in first person](docs/leaves.png)
+
+Wade in just left of the main boulder. Walk back toward the palms, stop on dry sand and turn around. Look down in first person to see the damp heel, arch and toes on the way back. Watch how a new breaker changes the lowest prints. At the rock, the gloss fades before the stone loses its darker stain.
+
+[Wet tracks](docs/tracks.png) · [Rock wash](docs/runup.png) · [Retreating wave](docs/drawdown.png) · [Wet leaf tips](docs/rainforest.png)
+
+## Play the included build
+
+With Node.js 22.12+ installed, open a terminal inside this folder and run
+
+```sh
+node tools/serve.mjs
+```
+
+Open [the local cove](http://127.0.0.1:3000/) in Chrome on that computer. This serves the included `dist` directory on loopback with no package installation. Stop it with Ctrl+C. The public HTTPS site serves the contents of `dist`. The Cloudflare link is independent of the temporary Codex Cloud preview. A phone's own loopback address refers to the phone.
+
+The separate single-file download embeds the code and models. Save it as an HTML file, then open it in Chrome where local scripts are allowed. Some managed browsers and Android file handlers restrict local HTML. Use the HTTPS preview or the local server in that case.
+
+## Install on a Windows laptop
+
+Open the public site in Chrome. Press **M** and select **Install Anua Cove** if Chrome offers it. You can also use Chrome’s **⋮ → Cast, save, and share → Install page as app**. Pin the app to the taskbar. Close and reopen it after a release, or reload the window. Both use the same online build. There is no separate updater or offline cache. The local single-file copy stays at the version you downloaded.
+
+### Request the dedicated GPU for Anua Cove only
+
+On a dual-GPU Windows laptop, double-click [Anua Cove.cmd](tools/windows/Anua%20Cove.cmd) each time to play. The [included guide](tools/windows/Readme.txt) also gives a manual shortcut. This launcher opens the same online build in a dedicated instance of installed Chrome. Leave ordinary Chrome and Windows graphics settings alone. There is one Cloudflare deployment. The launch file stays on the PC and contains no game code.
+
+Chrome uses the [data directory](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/docs/user_data_dir.md) to [separate browser instances](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/browser/process_singleton.h). The launcher supplies a fresh data directory under local app data and requests the [high-performance GPU](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/content/browser/gpu/gpu_process_host.cc) for that instance. The preference covers any windows in that instance. Keep it dedicated to the game and close it after playing. A normal Chrome tab or installed web app opened from your work profile shares its GPU selection. The game requests high performance in WebGL in every window, but this is a browser hint.
+
+Press **M** to check the renderer and internal dimensions. GPU availability depends on [Windows adapter selection](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/gpu/ipc/service/gpu_init.cc), browser support and laptop power settings. On [ASUS laptops](https://www.asus.com/us/support/faq/1043747/), Eco mode can disable the discrete GPU. Compare the same first-person walk on AC power using **B** at matching resolution.
+
+The camera remembers a separate zoom for each view during play. First person changes the field of view without moving the player. Third person adjusts the follow distance and pulls closer around collisions. Use **Esc** to release mouse capture for the toolbar. **V** works while the mouse is captured.
+
+### Choosing a faster PC renderer
+
+An [Electron](https://www.electronjs.org/docs/latest/) executable bundles Chromium. [Tauri on Windows](https://v2.tauri.app/reference/webview-versions/) uses Edge WebView2. Moving this WebGL game into either wrapper still runs web shaders. Compare the 40-second walk section and GPU timings first. If shadows, water or vegetation dominate, measure the same view and resolution with one revised pass in WebGPU. If a native implementation warrants a separate download, reuse the portable terrain, models and C++ shoreline solver and benchmark a [wgpu](https://wgpu.rs/) or [Dawn](https://dawn.googlesource.com/dawn/+/refs/heads/main/README.md) Direct3D 12 prototype. A native build would also need Windows packaging, signing and delivery.
+
+[Chrome installation guide](https://support.google.com/chrome/answer/9658361?hl=en&co=GENIE.Platform%3DDesktop) · [Windows graphics preference](https://support.microsoft.com/en-us/windows/optimizations-for-windowed-games-in-windows-11-3f006843-2c7e-4ed0-9a5e-f9389e535952)
+
+## Playing in landscape
+
+On a phone held upright, tap the rotating phone icon below the top-right controls. Hold the phone sideways. Chrome requests fullscreen and a landscape lock. If rotation is blocked, the game turns the whole view and both thumb controls together. In that case, turn the top edge of the phone to the left. Tap the inward corners at the top right to exit. When Chrome already has a wide viewport, the game uses it directly. Desktop Chrome keeps a single view that follows the window.
+
+[Portrait button](docs/high/touch/portrait.png) · [Wide layout](docs/high/touch/wide.png) · [Touch and orientation checks](docs/high/touch/checks.json)
+
+## Controls
+
+| Action | PC | Touch |
+|---|---|---|
+| Walk or swim | WASD or arrow keys, Shift to move faster | Left thumb on the stick or elsewhere on the left |
+| Orbit or look | Drag, or click for mouse capture and Esc to release | Drag on the right while walking |
+| Switch between third and first person | V or the framed person / eye icon | Tap the framed person / eye icon |
+| Zoom | Roll the mouse wheel forward to zoom in or backward to pull out | A connected wheel works here too |
+| Jump | Space | Tap the up arrow, including while moving and turning |
+| Dive or return to the surface while afloat | Space | Tap the down arrow, then the up arrow |
+| Toss a stone | F | Tap the stone and ripples icon |
+| Change island time | M or the sun / moon | Tap the sun / moon |
+| Return to the jungle trail | R | **Return to trail** in settings |
+| Show renderer, internal size and frame timing | P or settings | **Show performance** in settings |
+| Run the measured route | B | **Run coast walk** in settings |
+| Hide or restore the interface | H | Fullscreen icon keeps the touch controls available |
+
+Walk close enough that the stone will land in the water. Sunrise is at 06:00 and sunset at 18:00. Early morning has the strongest ground mist and most frequent drips. Watch a hanging leaf when you brush past it, then turn back to see it recover. Your first visit starts at 09:42. Use `?hour=7.1` for 07:06, or `?hour=17.4` for 17:24. Add `&start=palms&view=first` for a close view under the palms. The camera moves in around obstructions. In first person the standing eye height is 1.62 metres. The beach is about 30 metres wide. Movement slows while wading, then changes to swimming. A return current gradually strengthens beyond about 30 metres offshore to keep you within the modeled cove. The outer islands and headlands are scenery.
+
+## Check the first turn
+
+Reload the main game. Immediately turn inland, look both ways and turn back. Stay in the foreground for 15 seconds. **M** shows the longest frame and the number over 50 ms during that opening period. These readings stay local. The [first-turn report](docs/performance/opening/README.md) includes the GPU upload counts and comparison procedure.
+
+## Repeat the same walk cold and warm
+
+1. Start with a cool device. Open [Anua Cove](https://anua-cove.jesf777.workers.dev/) in Chrome. Use landscape on the phone. On Windows, check that the settings panel names the intended GPU. Keep orientation, fullscreen, brightness and power mode consistent.
+2. Once loaded, press B or choose **Run coast walk**. The 40-second route takes you past the rock into the shallows and turns back. It resets time, waves and player. **Copy summary** gives the five section timings and optional GPU pass timings. **Save measurements** retains the full report. The timed route excludes download and startup. Resizing or hiding the tab cancels it.
+3. Let the game keep rendering in the foreground for ten minutes, then repeat with the same camera. Save the second result. Compare mean FPS, mean frame time, 95th percentile frame time and reported internal pixel dimensions. Check how often intervals exceed 33.3 ms on the phone and 16.7 ms on the G16. Those are the requested 30 and 60 FPS targets. There is no automatic quality reduction.
+4. To compare the saved files, use the command below in this folder. The tool compares the driver, renderer, camera, resolution, scale, light, water and hour. It assigns each frame interval to its starting section. The exports also include the raw frame times, splash and wet step counts, spray returns, local wave steps and caustic and shadow activity. Normal runs are local. A separate [invited walk](docs/HOSTING.md) offers one private summary upload after an explicit click.
+
+```sh
+node tools/compare-runs.mjs cold.json warm.json
+```
+
+## Develop
+
+From this directory with Node 22.12 or newer, install the locked dependencies and start Vite.
+
+```sh
+npm ci
+npm run dev
+```
+
+Visit [the development server](http://127.0.0.1:5173/). The following commands run the simulation tests, update the prebuilt site and create the single-file export.
+
+```sh
+npm test
+npm run build
+node tools/standalone.mjs
+```
+
+The main bundle contains Three.js and the custom passes together. Keeping a single JS entry makes the inlined export simple. Vite reports a size advisory at 500 kB. The compressed geometry and maps are the larger part of the download.
+
+### Source map
+
+| Files under `src` | Responsibility |
+|---|---|
+| `coast.js`, `geometry.js` | Deterministic metre-based layout, terrain height, glTF loading, mesh levels, instances and terrain generation. Y is up. Negative Z faces the sea. |
+| `spring-layout.js`, `spring.js`, `stream-life.js` | Bed sections, spring pressure, breaking waves over the east shelf, freshwater fraction, bubbles and leaves. |
+| `wet-assets.js`, `rock-outlets.js` | Drainage registry and generated release points for wet props. |
+| `tide-pool.js`, `shallow-water.js`, `foam-trails.js` | Local water levels, momentum and foam transport through the west inlet and sand hollows. |
+| `sets.js`, `wave-layout.js`, `surf.js`, `rock-flow.js`, `swash.js` | Wave frequencies, measured profiles shared by JS and shaders, scan contours, current, wetness and foam transport. |
+| `rock-contact.js`, `wavelets.js` | Vertical spans from rock triangles, wet film and pore history, wave propagation and local pressure inputs. |
+| `water.js`, `caustics.js`, `sea-haze.js` | Refraction, reflection, impacts, projected underwater sunlight and wind-driven sea spray. |
+| `material-arrays.js` | Full-resolution terrain and surf layers for 16-unit WebGL 2 drivers. |
+| `bioluminescence.js` | Solar visibility, drifting flash response, spray light and local emission in breaking water. |
+| `ground-shader.js`, `impressions.js`, `spray.js` | Height and roughness blending, local foot pressure, drops, water transfer and wave-driven spray. |
+| `swimming.js`, `swim-pose.js` | Buoyancy, stroke forces, drag, dive, surface and joint animation. |
+| `immersion.js`, `air-bubbles.js` | Underwater attenuation, shafts, refraction from below and bubbles. |
+| `camera.js`, `traveler.js` | First person and orbit, camera clearance, rig, terrain-aware stride and throw. |
+| `shadows.js`, `atmosphere.js`, `surfaces.js`, `light-field.js`, `contact-light.js`, `exposure.js`, `renderer.js` | Daylight and sky, materials, contact shadows, light shafts, metering and render targets. |
+| `probe-layout.js`, `irradiance.js`, `radiance.js` | Sky visibility, canopy direction, local occlusion and radiance encoding. |
+| `day.js`, `atmosphere.js`, `tools/bake-sky.mjs` | Island clock, solar and lunar lighting, and the offline scattering table. |
+| `visibility.js` | View-dependent terrain, vegetation, water and shadow culling. |
+| `shore-kernel.js`, `native/shore.cpp` | Shared shore state and the compiled waves, wetting and shallow water kernels. |
+| `quality.js` | Shared fixed water parameters for rendering and the measurement export. |
+| `vegetation.js`, `garden.js`, `understory.js` | Palms, hand-placed planting beds, leaf geometry, ground cover, exposed roots and tree colliders. |
+| `brush.js`, `dew.js` | Damped vegetation response, attached water beads and gravitational drips. The brush texture carries terrain height for local fog. |
+| `physics.js`, `input.js`, `display.js` | Walking, jumping, projectiles, collision, touch, keyboard, mouse, orientation lock and phone viewport mapping. |
+| `route.js`, `telemetry.js`, `main.js` | Scripted walk, frame statistics, settings and frame loop. |
+
+For a second tile, start with another layout in the same world units, offset its origin and ensure heights match along the seam. The current tile origin, bounds and wetness extent are fixed. Replace those with per-tile extents before streaming. Keep the global phase in `surf.js` for a continuous sea. The portable GLBs contain geometry and UVs. Matching textures are applied by name in `geometry.js` and `surfaces.js`.
+
+Wildlife, weather beyond time-dependent humidity and streaming are deferred. A future wildlife module can receive the world scene plus the `land(x,z)` and `swash.level(x,z,t)` samplers, and update agents separately from the player. Local water disturbances can call the existing `water.impact(x,z,time,strength)` entry point. A future animal can leave a track by adding another sole shape to the local impressions pass.
+
+### Art sources
+
+[Credits and licenses](public/credits.txt) list the CC0 scans, materials, sky and derived work. All processed assets are included. See [the traveler and shadow guide](docs/TRAVELER.md) for the character build and animation. For an optional scenery rebuild, the manifest lists upstream URLs and SHA-256 checksums. The full upstream downloads are omitted. The first command needs network access. The remaining commands replace the processed maps and geometry in this project.
+
+```sh
+node tools/originals.mjs
+node tools/pack.mjs
+node tools/understory.mjs
+node tools/blades.mjs
+node tools/materials.mjs
+node tools/wave-field.mjs
+node tools/relief.mjs
+node tools/rock-drainage.mjs
+npm run build
+node tools/standalone.mjs
+```
+
+Regenerate `swell.png` with `node tools/wave-field.mjs` after changing rocks, the beach or the main wave bands. After moving rocks, terrain or palms, follow [the baseline bake](docs/LIGHTING.md#reproduce-the-bake). The packer writes two columns of visibility tiles to `public/assets/light.png`. Research files in `tools/gi/study` stay outside the browser build. The supplied assets are ready to use.
+
+## Verification and limits
+
+[Launch and reload on desktop](docs/start/local.json) · [Public phone layout](docs/start/public.json) · [Engine comparison](docs/RENDERING.md) · [Timed walk](docs/walk-swim-loaded.json) · [Public game test](docs/swim/release/public.json) · [Touch test](docs/high/touch/checks.json) · [Wave height checks](docs/swim/parity.json) · [Offline frame](docs/start/offline.png)
+
+These checks use headless Chromium on Linux with SwiftShader. The scripted walk samples real animation callbacks. Software rendering produces too few intervals to estimate performance on either target device. The other tests use controlled steps for input and water interactions. The mobile check emulates touch, orientation and denied browser permissions. The offline check supplies the single HTML file as the only document in a network-disabled browser and verifies a 900 × 563 drawing buffer at 125% scale. Thermal behavior and sustained frame rates need measurements on the actual devices.
+
+To repeat the browser checks, set `CHROME` if your Chromium executable is elsewhere than `/usr/bin/chromium`. With packages installed and the prebuilt site running on port 3000, run these separately. The public check expects the published files to match the local build.
+
+```sh
+node tools/start-check.mjs
+COVE_URL=https://anua-cove.jesf777.workers.dev/ node tools/start-check.mjs
+node tools/swash-study.mjs
+node tools/roller-parity.mjs
+node tools/shore-check.mjs
+node tools/crossing-check.mjs
+SHOTS=docs/swim/touch node tools/swim-check.mjs --touch
+COVE_URL=https://anua-cove.jesf777.workers.dev/ node tools/swim-check.mjs
+node tools/swim-gallery.mjs
+node tools/swim-gallery-check.mjs
+node tools/landscape-check.mjs
+node tools/profile.mjs --after-load
+node tools/offline-check.mjs
+node tools/release-check.mjs
+```
+
+The `?verify` flag exposes a local inspection interface for these tests. Earlier studies in `docs` and their capture tools record older builds, including removed settings. The comparison galleries preserve those original captures. The above commands exercise the current game.

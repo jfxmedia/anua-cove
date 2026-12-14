@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "Anua Cove",
+  "short_name": "Anua Cove",
+  "description": "Explore a tropical cove, follow the spring through the palms and swim across a changing shoreline.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "theme_color": "#102a2a",
+  "background_color": "#0c2728",
+  "categories": ["games", "simulation"],
+  "icons": [
+    { "src": "/app-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/app-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/app-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

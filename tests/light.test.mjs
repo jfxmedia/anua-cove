@@ -1,0 +1,67 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import sharp from 'sharp'
+import { atmosphere } from '../src/atmosphere.js'
+import { layout } from '../src/probe-layout.js'
+import { irradiance } from '../src/irradiance.js'
+
+test('The packed cove field decodes into a sky visibility volume within WebGL 2 limits', async () => {
+  const { nx, ny, nz, keys } = layout
+  const { data, info } = await sharp('public/assets/light.png')
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  assert.equal(info.channels, 4)
+  assert(ny * keys <= 256)
+  // Stand in for Canvas2D after PNG decoding, then use the runtime unpacker.
+  const canvas = {
+    getContext() {
+      return {
+        drawImage() {},
+        getImageData() {
+          return { data }
+        },
+      }
+    },
+  }
+  const previous = globalThis.document
+  globalThis.document = { createElement: () => canvas }
+  try {
+    const u = {}
+    const field = irradiance(u, info)
+    const sky = u.canopyLight.value.image
+    assert.equal(field.mode, 'off')
+    assert.equal(field.bytes, nx * ny * nz * 4)
+    assert.deepEqual(Object.keys(u), ['canopyLight'])
+    assert.equal(field.choose, undefined)
+    assert.deepEqual([sky.width, sky.height, sky.depth], [nx, nz, ny])
+    const address = (x, z, y) => 4 * ((x + 20) * 2 + nx * ((z + 10) * 2 + nz * (y + 1.5) * 2))
+    const trail = address(-0.5, 14, 2.5),
+      sand = address(0, 3, 1),
+      lagoon = address(0, -3, 0.5)
+    assert(sky.data[trail] > 2 && sky.data[trail] < sky.data[sand] / 3)
+    assert(sky.data[lagoon] > sky.data[sand])
+    assert(sky.data[sand + 2] < 115, 'main opening faces seaward')
+    field.dispose()
+  } finally {
+    if (previous === undefined) delete globalThis.document
+    else globalThis.document = previous
+  }
+})
+
+test('Daylight stays aligned to the sampled sun path and warms near the horizon', () => {
+  const { clock, u } = atmosphere(null)
+  const at = (t) => {
+    clock(t)
+    assert(Math.abs(u.sun.value.length() - 1) < 1e-6)
+    return { x: u.sun.value.x, y: u.sun.value.y, b: u.direct.value.b, r: u.direct.value.r }
+  }
+  const morning = at(7.5),
+    noon = at(12),
+    evening = at(16.5)
+  assert(morning.x > 0 && evening.x < 0)
+  assert(Math.abs(morning.x + evening.x) < 1e-5)
+  assert(morning.y < noon.y && morning.y > 0)
+  assert(morning.b / morning.r < noon.b / noon.r)
+  assert.equal(noon.y, Math.sin(1.098))
+})

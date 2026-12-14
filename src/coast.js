@@ -1,0 +1,337 @@
+import { carve } from './spring-layout.js'
+export const inlandShift = 5.25
+// Metres, Y up. The sea lies towards negative Z. Positions are in tile-local space.
+export const cove = {
+  id: 'anua-01',
+  origin: [0, 0],
+  start: [-0.45, 14.1 + inlandShift],
+  landmark: [2.15, -0.1],
+  // name, x, z, longest axis (m), rotation around up, burial as fraction of width, height multiplier
+  rocks: [
+    ['tor', 2.15, -0.1, 3.66, -1.16, 0.176, 0.896],
+    ['shard', 3.85, 0.28, 1.45, 0.8, 0.1],
+    ['granite', 3.45, -1.4, 1.78, -1.5, 0.13],
+    ['reef', 4.3, 0.03, 0.65, 0.45, 0.15],
+    ['shard', 1.94, 1.66, 0.53, 0.7, 0.12],
+    ['granite', -6.35, -1.73, 2.73, 1.16, 0.11],
+    ['shard', -5.5, -1.65, 1.28, 2.26, 0.095],
+    ['reef', -7.1, -0.55, 1.9, 0.8, 0.18],
+    ['shard', -9.27, -2.84, 3.56, -1.09, 0.222, 0.77],
+    ['granite', -9.72, -1.05, 2.47, -0.24, 0.13, 0.78],
+    ['reef', -5.45, -0.77, 0.88, 1, 0.15],
+    ['shard', -3.65, 7.75, 2.55, 0.65, 0.19],
+    ['granite', -4.96, 7.16, 2.85, 1.69, 0.15],
+    ['reef', 4.85, 8.86, 3.65, -1.2, 0.16],
+    ['shard', 3.6, 9.3, 1.15, -0.32, 0.1],
+    ['granite', -2.5, 13, 1.9, 0.7, 0.1],
+    ['shard', 2.63, 12.6, 2.5, 0.82, 0.14],
+    ['reef', -2.17, 16.8, 2.75, -0.44, 0.19],
+    ['granite', 1.25, 18.3, 2.25, 1.2, 0.12],
+    ['reef', 9, -5.05, 3.3, 1.5, 0.08],
+    ['shard', 7.3, -5.25, 2.76, 0.81, 0.11],
+    ['granite', 9.65, -4.3, 3.05, -0.7, 0.08],
+    ['shard', 7.4, -4.6, 1.4, 1.2, 0.08],
+    ['reef', -14.4, 1.8, 4.95, 0.8, 0.21],
+    ['granite', 12.55, 3.45, 3.6, 0.38, 0.14],
+    ['shard', -14.68, 0.4, 3.9, 1.1, 0.1],
+    ['granite', 14.1, 4.5, 3.3, -0.7, 0.13],
+  ],
+  // x, z, height, crown offset X and Z, crown radius
+  palms: [
+    [-2.18, 9.56, 7.35, 1.5, -1.7, 3.7],
+    [2.68, 10.75, 8.4, -0.9, -1.4, 3.9],
+    [-1.85, 15.4, 6.5, -1.15, 0.32, 3.1],
+    [2.08, 15.19, 5.6, -1.32, -0.32, 3.05],
+    [-5.54, 6.15, 7.3, -2.72, -2.77, 3.64],
+    [-6.83, 6.52, 9.1, -0.3, -0.72, 3.98],
+    [5.6, 7.6, 8.3, 2.42, -2.8, 3.91],
+    [7.35, 5.8, 6.55, 2.4, -1.83, 3.33],
+    [-10.12, 4.45, 8.31, 2.82, -3.03, 4.3],
+    [-12.71, 4.63, 6.63, -0.2, -1.55, 3.8],
+    [13.86, 3.86, 7.96, -1.4, -2.98, 3.82],
+    [12.3, 4.1, 10.16, -0.11, -2.24, 4.3],
+    [1.85, 19.5, 11, 1.62, -0.93, 4.62],
+  ],
+}
+export const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x))
+export function smooth(a, b, x) {
+  const u = clamp((x - a) / (b - a))
+  return u * u * (3 - 2 * u)
+}
+export function rng(seed) {
+  return () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
+}
+const { sin, cos, exp, abs, max } = Math
+const bell = (x, z) => exp(-x * x - z * z)
+export function shore(x) {
+  return -0.013 * x * x + 0.42 * sin(0.56 * x + 0.8) + 0.23 * sin(0.99 * x - 0.9) - 0.12
+}
+export function setback(x) {
+  return (
+    (inlandShift + 5.86 * smooth(1.7, 5.1, x) * (1 - smooth(10.6, 15.3, x)) + 1.5 * smooth(2.4, 7, -x)) *
+    (1 - smooth(11.9, 18, abs(x)))
+  )
+}
+export function trail(x) {
+  return setback(x) + 8.15 - abs(x) * 0.35 + 0.88 * sin(1.27 * x) + 0.48 * cos(x * 0.54)
+}
+// Survey stations on the worn line inland from the fan. Distances in m.
+// z, centre x, half-width of compact earth, bed elevation, moisture.
+const stations = [
+  [4, 0.02, 1.9, 0.37, 0.0],
+  [5.5, -0.18, 1.51, 0.48, 0.02],
+  [6.7, -0.33, 1.11, 0.68, 0.08],
+  [7.9, -0.08, 0.85, 0.77, 0.22],
+  [8.65, 0.14, 0.76, 0.82, 0.37],
+  [9.6, 0.22, 0.61, 0.88, 0.48],
+  [10.3, 0.12, 0.63, 0.97, 0.44],
+  [11.45, -0.22, 0.52, 1.22, 0.84],
+  [12.3, -0.08, 0.55, 1.39, 0.73],
+  [13.3, -0.02, 0.69, 1.52, 0.49],
+  [14.1, -0.34, 0.71, 1.67, 0.52],
+  [15.14, -0.62, 0.61, 1.82, 0.74],
+  [16.7, -0.77, 0.56, 2.01, 0.91],
+  [18.7, 0.04, 0.69, 2.53, 0.69],
+  [21.6, -1.25, 0.47, 3.26, 0.4],
+]
+export function station(z, channel = 1) {
+  z -= inlandShift
+  let k = 1
+  while (k < stations.length - 1 && z > stations[k][0]) k++
+  const a = stations[k - 1],
+    b = stations[k]
+  const u = clamp((z - a[0]) / (b[0] - a[0]))
+  const lo = stations[Math.max(0, k - 2)],
+    hi = stations[Math.min(stations.length - 1, k + 1)]
+  const m = ((b[0] - a[0]) * (b[channel] - lo[channel])) / (b[0] - lo[0])
+  const n = ((b[0] - a[0]) * (hi[channel] - a[channel])) / (hi[0] - a[0])
+  return (
+    a[channel] + (b[channel] - a[channel]) * u * u * (3 - 2 * u) + u * (1 - u) * (m * (1 - u) - n * u)
+  )
+}
+export const verge = (x, z) => abs(x - station(z)) - station(z, 2)
+// Interpolated painting masks. Red is soil, green is the wet understory,
+// blue is the narrow ridge of washed-up fragments above the swash.
+export function pigments(x, z, y) {
+  const w = verge(x, z)
+  const toe = trail(x) + 0.34 * sin(3 * x + 0.61 * z) - 0.94
+  const wood = smooth(-1.6, 1.4, z - toe)
+  const path =
+    (1 - smooth(-0.47, 0.43, w)) *
+    smooth(4, 7, z - inlandShift) *
+    (1 - smooth(17.5, 22, z - inlandShift))
+  const wet =
+    station(z, 4) * (0.54 + 0.46 * wood) + 0.42 * bell((x - 1.1) / 0.78, (z - 10 - inlandShift) / 2.12)
+  const ridge =
+    0.27 * bell((x + 2.4) / 2.1, (z - 4.4) / 1.2) + 0.72 * bell((x - 4.8) / 2, (z - 3.7) / 1.7)
+  const strand = bell((z - shore(x) - 3.39 - 0.23 * sin(2.3 * x)) / 1.16, 0)
+  return [
+    wood * (1 - 0.63 * path) + path * 0.31 * smooth(7, 12, z - inlandShift),
+    wet * wood * (1 - 0.63 * path),
+    clamp(ridge + 0.7 * strand + 0.21 * smooth(0.39, 0.79, y)),
+  ]
+}
+export function land(x, z) {
+  // Preserve the original rocky coast. Between the dune and the new
+  // tree line extend the berm with a gently undulating foredune.
+  if (z <= -4.5 || abs(x) >= 18) return nativeBed(x, z)
+  const shift = setback(x)
+  const q =
+    smooth(2.24 - 1.75 * smooth(4, 9, x), 5.65 - 1.92 * smooth(4, 9, x), z) * smooth(0, 2.8, shift)
+  let y = nativeBed(x, z)
+  if (q > 0) {
+    const f = smooth(3.8, 7.55, z - shift)
+    const sand =
+      0.321 +
+      0.0178 * (z - 3.6) +
+      0.043 * sin(1.11 * x + 0.52 * z) +
+      0.025 * sin(1.73 * z - 0.57 * x) +
+      0.025 * cos(0.87 * z - 1.2 * x) +
+      0.011 * cos(3.1 * x + 1.4 * z)
+    const dune = nativeBed(x, z - shift) + 0.019 * shift
+    y += q * (sand + f * (dune - sand) - y)
+  }
+  return carve(x, z, y)
+}
+function nativeBed(x, z) {
+  const d = z - shore(x),
+    inland = smooth(4, 14, d),
+    sand = smooth(0.5, 6, d)
+  let h =
+    0.086 * d +
+    0.036 * sin(1.36 * x + 0.55 * z) +
+    0.026 * sin(1.7 * z - 0.6 * x) +
+    0.009 * cos(3.86 * x + 1.71 * z)
+  h += sand * (0.13 * sin(0.65 * x + 0.34 * z) * cos(0.73 * z) + 0.046 * sin(2.44 * x) * cos(z * 2.78))
+  h +=
+    inland *
+    (0.44 +
+      0.22 * sin(0.87 * x + 0.33 * z) +
+      0.38 * cos(0.35 * z) * sin(0.63 * x) +
+      0.33 * sin(2.3 * x + 0.24 * z) * cos(0.95 * z))
+  h -= 0.21 * smooth(7, 12, d) * exp(-0.8 * (x - 0.52 * sin(z * 0.71)) ** 2)
+  h +=
+    4.75 * bell((x + 14) / 6, (z - 15) / 9) +
+    3.57 * bell((x - 12) / 5, (z - 12) / 8) +
+    5.3 * bell((x - 2) / 11, (z - 28) / 8)
+  // Scour on the sheltered side of the western outcrop. The low saddle
+  // in the throat controls the final waterline as the ocean recedes.
+  if (x > -11.25 && x < -3.75 && z > -5.25 && z < 1.5) {
+    const dx = x + 7.92,
+      dz = z + 1.06
+    const mask = smooth(0, 0.55, Math.min(x + 11.25, -3.75 - x, z + 5.25, 1.5 - z))
+    h +=
+      mask *
+      (-0.221 * bell((dx - 0.24 * dz) / 1.08, dz / 0.85) -
+        0.068 * bell((dx - 0.62) / 0.5, (dz - 0.34) / 0.55) -
+        0.065 * bell((dx + 0.32 * dz - 0.28) / 0.46, (dz + 0.88) / 0.65) +
+        0.04 * bell((dx - 0.3) / 0.96, (dz + 1.31 - 0.14 * dx) / 0.36) +
+        0.036 * bell((dx - 0.99) / 0.58, (dz - 0.57) / 0.34))
+  }
+  // Scalloped depressions and an off-center sill in the sand fan.
+  // Between bores the low lip sets the depth of each stranded pool.
+  if (x > -3.75 && x < 0.75 && z > -1.125 && z < 3) {
+    const a = x + 1.69,
+      b = z - 0.69,
+      c = x + 0.61,
+      e = z - 0.33
+    const taper = smooth(0, 0.48, Math.min(x + 3.75, 0.75 - x, z + 1.125, 3 - z))
+    h +=
+      taper *
+      (-0.091 * bell((a + 0.38 * b) / 0.63, (b - 0.075 * sin(5 * a)) / 0.415) -
+        0.046 * bell((a + 0.52) / 0.33, (b - 0.25) / 0.28) +
+        0.029 * bell((a - 0.14) / 0.53, (b + 0.43 - 0.17 * a) / 0.174) -
+        0.067 * bell((c - 0.38 * e) / 0.37, e / 0.29) +
+        0.034 * bell((c + 0.06) / 0.43, (e + 0.3 + 0.14 * c) / 0.16) -
+        0.066 * bell((a + 1.04 + 0.36 * b) / 0.37, (b + 0.58) / 0.29))
+  }
+  // Two root-bound banks and a shallow runoff channel pinch the footpath.
+  if (z > 4.6 && z < 23 && abs(x) < 7) {
+    const fade = smooth(4.6, 6.8, z) * (1 - smooth(19.6, 23, z))
+    const seam = verge(x, z + inlandShift)
+    const bed =
+      station(z + inlandShift, 3) +
+      0.021 * sin(5.4 * z + 1.1 * x) +
+      0.011 * sin(x * 8.4 - 3.2 * z) +
+      0.034 * seam
+    const banks =
+      0.29 * bell((x + 1.51) / 0.79, (z - 11.3) / 1.71) +
+      0.23 * bell((x - 1.91) / 1.14, (z - 13.58) / 1.53) +
+      0.15 * bell((x + 2.38) / 1.58, (z - 7.05) / 1.51) -
+      0.135 * bell((x - 1.19 - 0.22 * sin(z * 2)) / 0.46, (z - 10.5) / 1.43) +
+      0.15 * bell((x - 3.64) / 1.34, (z - 6.85) / 0.61)
+    h +=
+      fade * (banks * (1 - smooth(5, 6.9, abs(x))) + (bed - h) * (1 - smooth(-0.43, 0.76, seam)) * 0.88)
+  }
+  h -= 0.095 * max(0, -d - 9)
+  const wing = smooth(14, 32, abs(x))
+  h += wing * (2.1 + 1.54 * sin(0.28 * x + z * 0.18) + 0.83 * sin(0.59 * z) * sin(x * 0.75))
+  h += 8 * bell((x + 32) / 8, (z + 17) / 11) + 6 * bell((x - 29) / 7, (z + 11) / 10)
+  return h - 0.041 * max(0, abs(x) - 34) ** 2 + Math.min(0, z + 18) * 0.48
+}
+export function placements() {
+  const random = rng(165),
+    rocks = cove.rocks.map((v) => v.slice()),
+    palms = cove.palms.map((v) => v.slice())
+  for (const row of rocks) if (row[2] > 4.2) row[2] += setback(row[1])
+  for (const row of palms) row[1] += setback(row[0])
+  for (let i = 0; i < 100; i++) {
+    const side = i % 2 ? 1 : -1,
+      x = side * (15 + random() * 20),
+      z = shore(x) - 2 + random() * 8
+    rocks.push([
+      ['granite', 'reef', 'shard'][i % 3],
+      x,
+      z,
+      1.1 + random() * 6.7,
+      random() * 6,
+      0.18 + random() * 0.09,
+      1 + random() * 0.46,
+    ])
+  }
+  for (let i = 0; i < 75; i++) {
+    const x = random() * 60 - 30,
+      z = trail(x) + 1 + random() * 21
+    if (
+      (Math.abs(x) < 7 && z < 18 + inlandShift) ||
+      land(x, z) < 0.37 ||
+      palms.some(([a, b]) => (a - x) ** 2 + (b - z) ** 2 < 2.58)
+    )
+      continue
+    const h = 4.1 + random() * 8.25
+    palms.push([x, z, h, random() * 4 - 2, random() * 3 - 2.75, 2.36 + random() * 1.47])
+  }
+  // A few leaning trees mark the two outer points of the cove.
+  palms.push(
+    [-17.35, -4.2, 6.75, 3.85, -2.88, 3.45],
+    [-19, -6.35, 8.2, 1.3, -2.48, 3.91],
+    [-21.7, -9.8, 5.6, 2.66, -1.63, 3.02],
+    [17.48, -5.9, 7.15, -3.6, -3.95, 3.82],
+    [19.8, -8.38, 8.73, -1.87, -2.35, 4.1],
+    [20.3, -10.43, 6.7, -3.01, -2.35, 3.06],
+    [23.52, -8.15, 10.17, -2.46, 0.73, 4.02],
+  )
+  rocks.push(
+    ['tor', 16.52, -6.6, 3.8, 0.74, 0.24],
+    ['granite', 17.9, -9.6, 3.7, 1.3, 0.21],
+    ['granite', -16.9, -6.75, 3.1, 0.78, 0.17],
+    ['tor', -18.4, -8.14, 2.93, -0.7, 0.14],
+  )
+  // The two steep outer points project much further than shore(x).
+  // Trace the actual terrain and place a broken talus line at the water.
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < 44; i++) {
+      const x = side * (18.1 + random() ** 1.9 * 17.4)
+      let z = -34
+      while (z < 0 && land(x, z) < 0) z += 0.12
+      z += random() * 3.7 - 1.27
+      const span = 2.1 + random() ** 1.6 * 5.2
+      rocks.push([
+        ['granite', 'tor', 'reef', 'shard'][i % 4],
+        x,
+        z,
+        span,
+        random() * 6.28,
+        0.19 + random() * 0.1,
+        0.86 + random() * 0.77,
+      ])
+      if (i % 5 === 0)
+        palms.push([
+          x + side * 0.7,
+          z + 2,
+          4 + random() * 4.2,
+          -side * (1 + random() * 2),
+          -1.6,
+          2.6 + random() * 0.95,
+        ])
+    }
+  }
+  // Spring-head limestone, a low sill, and a few isolated wetted cobbles.
+  rocks.push(
+    ['reef', 4.19, 14.93, 1.16, -0.57, 0.28, 0.63],
+    ['granite', 5.44, 16.44, 1.23, -1.24, 0.26, 0.71],
+    ['reef', 7.22, 16.56, 1.59, -0.85, 0.27, 0.82],
+    ['shard', 8.14, 16.31, 0.94, 0.93, 0.28],
+    ['tor', 9.94, 14.66, 1.46, 1.5, 0.3, 0.75],
+    ['reef', 9.85, 13.53, 0.59, -1, 0.2],
+    ['granite', 4.43, 13.34, 0.72, 1.8, 0.235, 0.8],
+    ['shard', 4.63, 13.02, 0.36, 0.3, 0.22],
+    ['shard', 6.82, 14.83, 0.71, 0.56, 0.22],
+    ['reef', 6.94, 14.13, 0.43, 1.22, 0.18],
+    ['reef', 7.39, 14.42, 0.56, 2.44, 0.18],
+    ['granite', 5.61, 11.52, 0.73, 0.31, 0.24, 0.73],
+    ['shard', 8.39, 11.72, 0.43, -1, 0.26],
+    ['reef', 4.26, 8.39, 0.46, 0.71, 0.21],
+    ['shard', 9.19, 3.63, 0.45, -0.65, 0.2],
+    ['reef', 5.06, -0.35, 0.42, -0.55, 0.2],
+    ['driftwood', 6.81, 5.17, 0.91, 1.21, 0.13, 1],
+    ['driftwood', 5.42, 1.0, 0.71, 3.97935, 0.082, 1],
+  )
+  palms.push(
+    [4.05, 15.6, 6.73, 1.46, -2.08, 3.62],
+    [10.4, 13.54, 7.74, -1.22, -2.42, 3.76],
+    [11.06, 13.66, 6.08, 1.56, -1.21, 3.01],
+    [5.78, 17.35, 8.26, 0.17, -1.64, 4.21],
+  )
+  return { rocks, palms }
+}

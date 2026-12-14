@@ -1,0 +1,237 @@
+// Conservative view culling. All tests are in cove metres. The eye,
+// its reflection and the moving sun each have an independent frustum.
+import * as T from 'three'
+const matrix = new T.Matrix4()
+export function viewVolume(camera, out = new T.Frustum()) {
+  return out.setFromProjectionMatrix(
+    matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+  )
+}
+function expanded(box, pad) {
+  box.min.x -= pad
+  box.min.z -= pad
+  box.max.x += pad
+  box.max.z += pad
+  return box
+}
+function motionBounds(box, flags, lens) {
+  // Bound all shader displacement, including maximum saturated brush
+  // pressure, wind and the third-person lens corridor.
+  if (!flags.FOLIAGE) return box
+  const soft = flags.SOFT || flags.FLEX
+  const pad = (lens ? 0.47 : 0) + (soft ? 0.96 : flags.FROND ? 0.26 : 0.09)
+  box.min.y -= (lens ? 0.47 : 0) + (soft ? 1.54 : flags.FROND ? 0.36 : 0.025)
+  box.max.y += (lens ? 0.47 : 0) + (flags.FROND ? 0.36 : 0.025)
+  return expanded(box, pad)
+}
+function instances(mesh) {
+  const geo = mesh.geometry
+  if (!geo.boundingBox) geo.computeBoundingBox()
+  const transforms = mesh.instanceMatrix.array.slice()
+  const colors = mesh.instanceColor.array.slice()
+  const ids = new Int32Array(mesh.count).fill(-1)
+  const boxes = [],
+    eye = []
+  mesh.computeBoundingSphere()
+  mesh.frustumCulled = false
+  for (let j = 0; j < mesh.count; j++) {
+    const box = geo.boundingBox.clone().applyMatrix4(matrix.fromArray(transforms, j * 16))
+    const flags = mesh.material.defines
+    boxes.push(motionBounds(box.clone(), flags, false))
+    eye.push(motionBounds(box, flags, true))
+  }
+  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+  mesh.instanceColor.setUsage(T.DynamicDrawUsage)
+  return (frustum, layer) => {
+    const bounds = layer === 0 ? eye : boxes
+    let count = 0,
+      changed = false
+    for (let j = 0; j < bounds.length; j++) {
+      const box = bounds[j]
+      if ((layer === 2 && box.max.y < -0.046) || !frustum.intersectsBox(box)) continue
+      if (ids[count] !== j) {
+        ids[count] = j
+        for (let k = 0; k < 16; k++) mesh.instanceMatrix.array[count * 16 + k] = transforms[j * 16 + k]
+        for (let k = 0; k < 3; k++) mesh.instanceColor.array[count * 3 + k] = colors[j * 3 + k]
+        changed = true
+      }
+      count++
+    }
+    mesh.visible = count > 0
+    mesh.count = count
+    if (changed) {
+      mesh.instanceMatrix.needsUpdate = true
+      mesh.instanceColor.needsUpdate = true
+    }
+  }
+}
+
+// Cluster existing triangles by the position of one corner, then bound
+// all three. Keep the shared vertex attributes, including all original
+// normals and UVs. No per-frame copying unless a tile changes visibility.
+export function tileIndex(geometry, size, expand = (b) => b) {
+  const a = geometry.index.array,
+    p = geometry.attributes.position
+  const n = Math.min(geometry.drawRange.count, a.length)
+  const tiles = [],
+    map = new Map(),
+    v = new T.Vector3()
+  const belongs = new Uint32Array(n / 3)
+  for (let j = 0; j < n; j += 3) {
+    const id = Math.floor(p.getX(a[j]) / size) + 65536 * Math.floor(p.getZ(a[j]) / size)
+    let tile = map.get(id)
+    if (!tile) {
+      tile = { id: tiles.length, box: new T.Box3(), count: 0 }
+      map.set(id, tile)
+      tiles.push(tile)
+    }
+    belongs[j / 3] = tile.id
+    for (let k = 0; k < 3; k++) tile.box.expandByPoint(v.fromBufferAttribute(p, a[j + k]))
+    tile.count += 3
+  }
+  const src = new a.constructor(n)
+  let start = 0
+  for (const tile of tiles) {
+    tile.start = tile.cursor = start
+    start += tile.count
+    tile.box = expand(tile.box)
+  }
+  for (let j = 0; j < n; j += 3) {
+    const tile = tiles[belongs[j / 3]]
+    src[tile.cursor++] = a[j]
+    src[tile.cursor++] = a[j + 1]
+    src[tile.cursor++] = a[j + 2]
+  }
+  for (const tile of tiles) tile.indices = src.subarray(tile.start, tile.start + tile.count)
+  const views = new Map()
+  function select(frustum, layer = 0, extra = null) {
+    let state = views.get(layer)
+    if (!state) {
+      // Give each pass its own index stream. Drawing a shadow never
+      // invalidates the visible index buffer for an unmoving camera.
+      const g = views.size ? new T.BufferGeometry() : geometry
+      if (g !== geometry) {
+        for (const key in geometry.attributes) g.setAttribute(key, geometry.attributes[key])
+        g.setIndex(new T.BufferAttribute(new a.constructor(n), 1))
+      }
+      g.index.setUsage(T.DynamicDrawUsage)
+      state = { g, mask: new Int8Array(tiles.length).fill(-1) }
+      views.set(layer, state)
+    }
+    const { g, mask } = state
+    let dirty = false
+    for (let i = 0; i < tiles.length; i++) {
+      const b = tiles[i].box
+      const keep =
+        (!frustum || frustum.intersectsBox(b) || extra?.intersectsBox(b)) &&
+        (layer !== 2 || b.max.y >= -0.046)
+          ? 1
+          : 0
+      if (keep !== mask[i]) {
+        mask[i] = keep
+        dirty = true
+      }
+    }
+    if (dirty) {
+      let count = 0
+      for (let i = 0; i < tiles.length; i++)
+        if (mask[i]) {
+          const part = tiles[i].indices
+          g.index.array.set(part, count)
+          count += part.length
+        }
+      g.setDrawRange(0, count)
+      if (count) {
+        g.index.clearUpdateRanges()
+        g.index.addUpdateRange(0, count)
+        g.index.needsUpdate = true
+      }
+    }
+    return g
+  }
+  return {
+    select,
+    dispose(keep) {
+      for (const { g } of views.values()) if (g !== keep) g.dispose()
+    },
+  }
+}
+
+export function sceneryVisibility(world, light) {
+  const jobs = [[], [], [], []],
+    disposers = []
+  const eye = new T.Frustum(),
+    sun = new T.Frustum(),
+    mirror = new T.Frustum()
+  const moving = {
+    intersectsBox: (b) =>
+      sun.intersectsBox(b) &&
+      (shadowReach(b, eye.planes, light) || shadowReach(b, mirror.planes, light)),
+  }
+  function cameras(main, reflection) {
+    viewVolume(main, eye)
+    viewVolume(reflection, mirror)
+  }
+  world.traverse((mesh) => {
+    if (!mesh.isMesh || mesh.isSkinnedMesh || !mesh.frustumCulled) return
+    const flags = mesh.material.defines
+    let job
+    if (mesh.isInstancedMesh && mesh.instanceColor) job = instances(mesh)
+    else if (flags.LOCAL_COLOR && mesh.geometry.index && mesh.geometry.index.count > 2800) {
+      const index = tileIndex(mesh.geometry, flags.GROUND ? 2.6 : 1.85, (b) =>
+        motionBounds(b, flags, true),
+      )
+      mesh.frustumCulled = false
+      job = (volume, layer) => {
+        mesh.geometry = index.select(volume, layer)
+        mesh.visible = mesh.geometry.drawRange.count > 0
+      }
+      disposers.push(() => index.dispose(mesh.geometry))
+    } else return
+    for (let i = 0; i < 4; i++) if (mesh.layers.isEnabled(i)) jobs[i].push(job)
+  })
+  function prepare(camera, layer) {
+    const view = viewVolume(camera, layer === 0 ? eye : layer === 2 ? mirror : sun)
+    for (const activate of jobs[layer]) activate(layer === 3 ? moving : view, layer)
+    return view
+  }
+  return {
+    prepare,
+    // Only during loading. Materialize each pass's independent index buffer
+    // once, even for batches completely behind the starting camera.
+    prepareAll(layer) {
+      const all = { intersectsBox: () => true }
+      for (const activate of jobs[layer]) activate(all, layer)
+    },
+    eye,
+    mirror,
+    cameras,
+    dispose() {
+      for (const release of disposers) release()
+    },
+  }
+}
+
+// The moving map covers far more trees than can shadow the image. Sweep
+// caster bounds along the sun ray and clip the interval against every
+// camera plane. The gutter covers the filter kernel, bias and thin mist.
+// This never applies to the static depth map reused across camera moves.
+function shadowReach(box, planes, sun) {
+  let enter = 0,
+    exit = 80
+  for (let i = 0; i < 6; i++) {
+    const { normal: n, constant } = planes[i]
+    const d =
+      constant +
+      0.28 +
+      n.x * (n.x > 0 ? box.max.x : box.min.x) +
+      n.y * (n.y > 0 ? box.max.y : box.min.y) +
+      n.z * (n.z > 0 ? box.max.z : box.min.z)
+    const rate = n.dot(sun)
+    if (rate > 0) exit = Math.min(exit, d / rate)
+    else if (rate < 0) enter = Math.max(enter, d / rate)
+    else if (d < 0) return false
+    if (exit < enter) return false
+  }
+  return true
+}

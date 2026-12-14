@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Water studies · Anua Cove</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        color-scheme: dark;
+        font:
+          15px/1.45 system-ui,
+          sans-serif;
+        color: #f4f4eb;
+        background: #0b1d20;
+      }
+      body {
+        margin: 0;
+      }
+      main {
+        width: min(100% - 36px, 1000px);
+        margin: 0 auto;
+        padding: 26px 0 40px;
+      }
+      header,
+      nav,
+      section,
+      footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      header {
+        padding-bottom: 18px;
+        border-bottom: 1px solid #ffffff30;
+      }
+      svg {
+        width: 32px;
+        vertical-align: middle;
+        margin-right: 10px;
+        color: #9cdbcd;
+      }
+      header span {
+        font:
+          24px Georgia,
+          serif;
+        letter-spacing: -0.7px;
+      }
+      a {
+        font-size: 14px;
+        color: #a2e0d1;
+        text-decoration: none;
+        font-weight: 600;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      h1 {
+        font:
+          clamp(29px, 4vw, 42px)/1.08 Georgia,
+          serif;
+        margin: 0;
+        letter-spacing: -0.9px;
+      }
+      nav {
+        justify-content: start;
+        gap: 24px;
+      }
+      button {
+        background: none;
+        padding: 18px 0 14px;
+        border: 0;
+        border-bottom: 2px solid transparent;
+        font: inherit;
+        color: #a3b9b8;
+        cursor: pointer;
+      }
+      button[aria-pressed='true'],
+      button:hover {
+        color: #fff;
+        border-color: #98dbca;
+      }
+      figure {
+        margin: 0;
+        aspect-ratio: 1.81;
+        position: relative;
+        background: #163238;
+        overflow: hidden;
+        border-radius: 3px;
+        --at: 48%;
+      }
+      img,
+      figure input {
+        width: 100%;
+        height: 100%;
+        inset: 0;
+        position: absolute;
+        object-fit: cover;
+        display: block;
+        user-select: none;
+      }
+      #left {
+        clip-path: inset(0 calc(100% - var(--at)) 0 0);
+      }
+      figure b {
+        position: absolute;
+        top: 13px;
+        left: 14px;
+        padding: 6px 10px;
+        font-size: 12px;
+        font-weight: 550;
+        border-radius: 3px;
+        background: #071a20ac;
+      }
+      #b {
+        left: auto;
+        right: 14px;
+      }
+      figure input {
+        margin: 0;
+        cursor: ew-resize;
+        opacity: 0;
+        touch-action: pan-y;
+      }
+      figure:focus-within {
+        outline: 3px solid #9ce1d5;
+        outline-offset: 3px;
+      }
+      i {
+        position: absolute;
+        left: var(--at);
+        height: 100%;
+        width: 2px;
+        background: white;
+        box-shadow: 0 0 5px #0006;
+      }
+      i::after {
+        position: absolute;
+        content: '‹  ›';
+        white-space: pre;
+        border-radius: 50%;
+        background: #f9f8ef;
+        color: #0c282c;
+        font: bold 22px/39px Georgia;
+        text-align: center;
+        width: 41px;
+        height: 41px;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        box-shadow: 0 2px 6px #081b1d40;
+      }
+      section {
+        gap: 36px;
+        margin: 24px 0;
+      }
+      p {
+        color: #c0d1cf;
+        margin: 0;
+        max-width: 50%;
+        text-wrap: pretty;
+      }
+      footer {
+        border-top: 1px solid #ffffff25;
+        padding-top: 14px;
+        color: #93adab;
+        font-size: 12px;
+        gap: 15px;
+      }
+      @media (max-width: 680px) {
+        main {
+          width: calc(100% - 28px);
+          padding-top: 14px;
+        }
+        header {
+          padding-bottom: 11px;
+        }
+        header span {
+          font-size: 20px;
+        }
+        header a {
+          font-size: 12px;
+        }
+        nav {
+          gap: 0;
+          justify-content: space-between;
+        }
+        button {
+          font-size: 13px;
+          padding: 13px 0 10px;
+        }
+        section,
+        footer {
+          display: block;
+          margin: 18px 0;
+        }
+        p {
+          max-width: none;
+          margin-top: 10px;
+          font-size: 14px;
+        }
+        footer span {
+          display: block;
+          margin-bottom: 6px;
+        }
+        figure b {
+          font-size: 10px;
+          top: 8px;
+          left: 8px;
+          padding: 4px 7px;
+        }
+        #b {
+          right: 8px;
+        }
+        i::after {
+          font-size: 17px;
+          width: 32px;
+          height: 32px;
+          line-height: 30px;
+        }
+      }
+      @media (max-height: 545px) and (orientation: landscape) {
+        main {
+          padding-top: 6px;
+          width: min(calc(100% - 34px), 1060px);
+          display: grid;
+          grid-template-columns: 61% 1fr;
+          gap: 0 20px;
+        }
+        header,
+        nav,
+        footer {
+          grid-column: 1/-1;
+        }
+        button {
+          padding: 6px 0;
+        }
+        header {
+          padding-bottom: 5px;
+        }
+        section {
+          display: block;
+          margin: 10px 18px 12px 0;
+        }
+        p {
+          max-width: none;
+          margin-top: 10px;
+          font-size: 13px;
+        }
+        h1 {
+          font-size: 25px;
+        }
+        footer {
+          padding-top: 9px;
+          margin-top: 8px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <span
+          ><svg viewBox="0 0 32 26" fill="none" stroke="currentColor" stroke-width="1.65">
+            <path d="M3 14a13 13 0 0 1 26 0M1 18q6 0 11-4t11 0q4 3 8 3M2 23q5 0 11-3t10 0q4 2 7 2" />
+            <circle cx="16.5" cy="7.8" r="2.1" /></svg
+          >Anua Cove</span
+        ><a id="play" rel="noopener" target="_blank">Play this scene</a>
+      </header>
+      <nav aria-label="Water studies"></nav>
+      <figure>
+        <img id="right" draggable="false" alt="" />
+        <img id="left" draggable="false" alt="" />
+        <b id="a"></b><b id="b"></b><i aria-hidden="true"></i>
+        <input
+          type="range"
+          aria-label="Percentage of the left image visible"
+          min="0"
+          max="100"
+          value="48"
+        />
+      </figure>
+      <section aria-live="polite">
+        <h1></h1>
+        <p></p>
+      </section>
+      <footer>
+        <span>Drag the divider to compare two game captures.</span
+        ><span>Chromium · WebGL 2 · Measurements from the simulation</span>
+      </footer>
+    </main>
+    <script>
+      const { frames, comparisons } = GALLERY_DATA
+      const find = (q) => document.querySelector(q)
+      const bar = find('input')
+      function slide() {
+        find('figure').style.setProperty('--at', bar.value + '%')
+      }
+      bar.addEventListener('input', slide)
+      const tabs = comparisons.map((row, j) => {
+        const btn = document.createElement('button')
+        btn.textContent = row[2]
+        btn.addEventListener('click', () => {
+          const [l, r, name, a, b, h, caption, url] = row
+          tabs.forEach((button, i) => button.setAttribute('aria-pressed', String(i === j)))
+          find('#left').src = frames[l]
+          find('#right').src = frames[r]
+          find('#left').alt = name + ' · ' + a
+          find('#right').alt = name + ' · ' + b
+          find('#a').textContent = a
+          find('#b').textContent = b
+          find('h1').textContent = h
+          find('p').textContent = caption
+          find('#play').href = url
+          bar.value = 48
+          slide()
+        })
+        find('nav').appendChild(btn)
+        return btn
+      })
+      tabs[0].click()
+    </script>
+  </body>
+</html>

@@ -1,0 +1,328 @@
+import { prepareCove } from './startup.js'
+import { materialArrays } from './material-arrays.js'
+import { sceneryVisibility } from './visibility.js'
+import { causticProjector } from './caustics.js'
+import { installWaves } from './surf.js'
+import * as T from 'three'
+import { atmosphere, skyDome, uniform } from './atmosphere.js'
+import { placements } from './coast.js'
+import { impressions } from './impressions.js'
+import { Swash } from './swash.js'
+import { scenery, terrain, geology } from './geometry.js'
+import { leafDew } from './dew.js'
+import { BrushField } from './brush.js'
+import { groundCover } from './understory.js'
+import { plant } from './vegetation.js'
+import { lightField } from './light-field.js'
+import { waterSettings } from './quality.js'
+import { irradiance } from './irradiance.js'
+import { exposure } from './exposure.js'
+import { traveler } from './traveler.js'
+import { followCamera } from './camera.js'
+import { sunShadows } from './shadows.js'
+import { mirrorHeight } from './reflection.js'
+import { ocean } from './water.js'
+export function makeRenderer(canvas) {
+  const renderer = new T.WebGLRenderer({
+    canvas,
+    alpha: false,
+    powerPreference: 'high-performance',
+    antialias: false,
+  })
+  renderer.info.autoReset = false
+  const gl = renderer.getContext(),
+    ext = gl.getExtension('WEBGL_debug_renderer_info')
+  const driver = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
+  return { renderer, driver }
+}
+export function createView(renderer, loaded) {
+  const compact = false
+  if (!loaded.wavesReady) {
+    installWaves(loaded.tex.swell)
+    loaded.wavesReady = true
+  }
+  const colliders = [],
+    swash = new Swash(compact)
+  const world = new T.Scene(),
+    camera = new T.PerspectiveCamera(65, 1, 0.035, 425)
+  const { u, clock } = atmosphere(loaded.tex.sky)
+  const indirect = irradiance(u, loaded.tex.light.image)
+  u.eyeDepth = uniform(0)
+  u.poolMap = uniform(null)
+  u.wavelets = uniform(null)
+  u.rockWet = uniform(swash.contact.wet)
+  u.waveMap = uniform(loaded.tex.swell)
+  u.advancedLight = uniform(true)
+  u.causticMap = uniform(null)
+  u.causticQuality = uniform(waterSettings.caustics)
+  u.mirrorDetail = uniform(waterSettings.reflections)
+  u.seaMist = uniform(waterSettings.mist)
+  u.foamAmount = uniform(waterSettings.foam)
+  u.events = uniform(Array.from({ length: 7 }, () => new T.Vector4(0, 0, -10, 0)))
+  const brush = new BrushField()
+  u.brushMap = uniform(brush.texture)
+  u.shoreMap.value = swash.map
+  u.grit.value = loaded.tex.foam
+  u.bladeAtlas = uniform(loaded.tex.blade)
+  const layers = materialArrays(renderer, loaded.tex)
+  u.terrainMaps = uniform(layers.terrain)
+  u.seaMaps = uniform(layers.sea)
+  u.sandReflection = uniform(null)
+  u.mirrorVP = uniform(new T.Matrix4())
+  u.multisample = uniform(!compact && renderer.capabilities.maxSamples >= 4)
+  u.focus = uniform(new T.Vector4())
+  u.soles = uniform(new T.Vector4(100, 100, 100, 100))
+  const marks = impressions(u, swash, compact)
+  const deposit = (...args) => marks.memory.deposit(...args)
+  const env = scenery(world, u, loaded, swash, colliders, compact)
+  const tile = placements()
+  terrain(env)
+  geology(env, tile.rocks)
+  u.rockFlow = uniform(swash.flow.bake())
+  u.poolMap.value = swash.installPool(compact)
+  plant(env, tile.palms)
+  const garden = groundCover(env)
+  env.flush()
+  const dome = skyDome(u)
+  dome.layers.enable(2)
+  world.add(dome)
+  const stone = new T.Mesh(loaded.meshes.pebble, env.material('pebble', ['DOUBLE']))
+  stone.scale.set(0.127, 0.21, 0.115)
+  stone.visible = false
+  world.add(stone)
+  const chase = followCamera(camera, u)
+  const avatar = traveler(world, env, loaded, u)
+  const shadows = sunShadows(world, u, compact)
+  const visibility = sceneryVisibility(world, u.sun.value)
+  const base = new T.WebGLRenderTarget(1, 1)
+  base.samples = u.multisample.value ? 4 : 0
+  base.depthTexture = new T.DepthTexture(1, 1, T.UnsignedIntType)
+  const caustics = causticProjector(u)
+  const reflection = new T.WebGLRenderTarget(1, 1, {
+    generateMipmaps: true,
+    minFilter: T.LinearMipmapLinearFilter,
+  })
+  const mirrorCam = new T.PerspectiveCamera()
+  mirrorCam.layers.set(2)
+  const projection = {
+    eyeToWorld: uniform(new T.Matrix4()),
+    mirror: uniform(reflection.texture),
+    under: uniform(base.texture),
+    depth: uniform(base.depthTexture),
+    clip: uniform(new T.Vector2(camera.near, camera.far)),
+    size: uniform(new T.Vector2()),
+    reflectionVP: u.mirrorVP,
+    sunlight: u.direct,
+  }
+  const dew = leafDew(world, u, projection.size, brush, garden.tips, deposit)
+  const lighting = lightField(u, projection, compact)
+  const metering = exposure(compact, u.darkness)
+  const water = ocean(u, compact, world, projection, deposit, swash, renderer)
+  const dir = new T.Vector3(),
+    eye = new T.Vector3(),
+    center = new T.Vector3()
+  let oldReflection = -10,
+    reflectedActor = false,
+    lastHour = -1,
+    lastPos = new T.Vector3(100, 0, 0),
+    lastRot = new T.Quaternion()
+  function resize(width, height, aspect) {
+    renderer.setSize(width, height, false)
+    renderer.getDrawingBufferSize(projection.size.value)
+    camera.aspect = aspect
+    camera.fov = aspect < 1 ? Math.min(91, 64 / Math.pow(aspect, 0.47)) : 64
+    camera.updateProjectionMatrix()
+    base.setSize(width, height)
+    lighting.resize(width, height)
+    metering.resize(width, height)
+    fitMirror()
+  }
+  function fitMirror() {
+    const { x: width, y: height } = projection.size.value
+    const sc = [0, 0.36, 0.58][u.mirrorDetail.value]
+    reflection.setSize(Math.max(1, Math.ceil(width * sc)), Math.max(1, Math.ceil(height * sc)))
+    oldReflection = -10
+  }
+  function render(player, time, hour, pebble, benchmark = null) {
+    renderer.info.reset()
+    stone.visible = !!pebble
+    if (pebble) {
+      stone.position.copy(pebble)
+      stone.rotation.set(time * 11, time * 6, time * 10)
+    }
+    u.t.value = time
+    clock(hour)
+    brush.step(player, time)
+    dew.step(time, hour)
+    const beforeShore = benchmark ? performance.now() : 0
+    const priorShore = swash.last
+    swash.update(time, hour)
+    const afterShore = benchmark ? performance.now() : 0
+    water.step(time, player)
+    const afterEffects = benchmark ? performance.now() : 0
+    marks.draw(renderer, player, time, hour)
+    const show = chase.update(player, time)
+    avatar.update(player, time, show)
+    camera.updateMatrixWorld()
+    projection.eyeToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
+    u.eyeDepth.value = swash.level(camera.position.x, camera.position.z, time) - camera.position.y
+    // Reflections reproject the last mirrored view between updates.
+    const moved =
+      camera.projectionMatrix.elements[5] !== mirrorCam.projectionMatrix.elements[5] ||
+      camera.position.distanceToSquared(lastPos) > 0.49 ||
+      1 - Math.abs(lastRot.dot(camera.quaternion)) > 0.001
+    const refresh =
+      u.mirrorDetail.value > 0 &&
+      (time - oldReflection > (u.mirrorDetail.value === 1 ? 0.064 : 0.022) ||
+        moved ||
+        Math.abs(hour - lastHour) > 0.001 ||
+        reflectedActor !== show)
+    if (refresh) {
+      reflectedActor = show
+      eye.copy(camera.position)
+      eye.y = 2 * mirrorHeight(player.x, player.z) - eye.y
+      camera.getWorldDirection(dir)
+      dir.y *= -1
+      mirrorCam.position.copy(eye)
+      mirrorCam.up.set(0, -1, 0)
+      mirrorCam.lookAt(center.addVectors(eye, dir))
+      mirrorCam.projectionMatrix.copy(camera.projectionMatrix)
+      mirrorCam.projectionMatrixInverse.copy(camera.projectionMatrixInverse)
+      mirrorCam.updateMatrixWorld()
+      projection.reflectionVP.value.multiplyMatrices(
+        mirrorCam.projectionMatrix,
+        mirrorCam.matrixWorldInverse,
+      )
+    }
+    visibility.cameras(camera, mirrorCam)
+    const sample = benchmark?.gpu?.sample(benchmark.elapsed)
+    sample?.mark('shadows')
+    shadows.render(renderer, hour, visibility)
+    sample?.mark('caustics')
+    caustics.render(renderer, visibility)
+    water.cull(visibility.eye)
+    if (refresh) {
+      sample?.mark('mirror')
+      u.sandReflection.value = null
+      u.reflected.value = true
+      visibility.prepare(mirrorCam, 2)
+      renderer.setRenderTarget(reflection)
+      renderer.render(world, mirrorCam)
+      u.reflected.value = false
+      u.sandReflection.value = reflection.texture
+      oldReflection = time
+      lastPos.copy(camera.position)
+      lastRot.copy(camera.quaternion)
+    }
+    sample?.mark('scenery')
+    lastHour = hour
+    visibility.prepare(camera, 0)
+    renderer.setRenderTarget(base)
+    renderer.render(world, camera)
+    sample?.mark('lighting')
+    lighting.render(renderer, camera)
+    sample?.mark('sea')
+    renderer.setRenderTarget(metering.composite)
+    renderer.render(water.waterScene, camera)
+    sample?.mark('exposure')
+    metering.render(renderer, time)
+    sample?.mark()
+    if (benchmark)
+      benchmark.workload.push({
+        at: benchmark.elapsed,
+        shoreMs: afterShore - beforeShore,
+        shoreUpdated: priorShore !== swash.last,
+        effectsMs: afterEffects - afterShore,
+        callbackMs: performance.now() - benchmark.tickStart,
+        mirror: refresh,
+        gpu: sample?.values,
+        draws: renderer.info.render.calls,
+        triangles: renderer.info.render.triangles,
+      })
+  }
+  function dispose() {
+    const materials = new Set(),
+      geometries = new Set()
+    for (const root of [world, water.waterScene])
+      root.traverse((o) => {
+        if (o.material) materials.add(o.material)
+        if (o.geometry) geometries.add(o.geometry)
+        if (o.isInstancedMesh) o.dispose()
+      })
+    materials.forEach((m) => {
+      m.sunPass?.dispose()
+      m.dispose()
+    })
+    geometries.forEach((g) => g.dispose())
+    visibility.dispose()
+    layers.dispose()
+    u.twilightMap.value.dispose()
+    lighting.dispose()
+    metering.dispose()
+    marks.dispose()
+    indirect.dispose()
+    brush.dispose()
+    swash.pool.dispose()
+    swash.sand.dispose()
+    swash.atlas.dispose()
+    swash.map.dispose()
+    swash.contact.dispose()
+    swash.rocks.texture.dispose()
+    water.wavelets.dispose()
+    swash.currentMap.dispose()
+    swash.flow.map.dispose()
+    shadows.dispose()
+    avatar.dispose()
+    base.dispose()
+    reflection.dispose()
+    caustics.dispose()
+  }
+  function reset() {
+    oldReflection = -10
+    lighting.reset()
+    shadows.reset()
+    chase.reset()
+    metering.reset()
+    water.reset()
+    dew.reset()
+    marks.reset()
+    brush.reset()
+    swash.reset()
+  }
+  return {
+    lighting,
+    indirect,
+    caustics,
+    dew,
+    memory: marks.memory,
+    swash,
+    brush,
+    garden,
+    avatar,
+    shadows,
+    colliders,
+    water,
+    resize,
+    render,
+    dispose,
+    camera,
+    zoom: chase.zoom,
+    prepare(hour, progress) {
+      clock(hour)
+      projection.size.value.set(4, 4)
+      return prepareCove(
+        renderer,
+        {
+          world,
+          sea: water.waterScene,
+          imprints: marks.scene,
+          shadows,
+          visibility,
+          samples: base.samples,
+        },
+        progress,
+      )
+    },
+    reset,
+  }
+}

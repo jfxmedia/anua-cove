@@ -1,0 +1,102 @@
+// Small surface patches ride the depth-averaged current. They supply
+// visible streaks and clear gaps on top of the conserved tracer, without
+// simulating or transferring any additional water.
+import { clamp, rng } from './coast.js'
+
+export class FoamTrails {
+  constructor(w, h, dx, compact) {
+    this.w = w
+    this.h = h
+    this.dx = dx
+    this.limit = compact ? 1350 : 2360
+    this.live = []
+    this.reset()
+  }
+  reset() {
+    this.live.length = 0
+    this.random = rng(571922)
+    this.emitted = 0
+  }
+  // Coordinates measured in solver cells. Ignore velocities inside walls.
+  drift(field, x, z) {
+    const i = (x | 0) + (z | 0) * this.w,
+      j = i + this.w
+    const r = x - (x | 0),
+      s = z - (z | 0)
+    return (
+      (field[i] * (1 - r) + field[i + 1] * r) * (1 - s) + (field[j] * (1 - r) + field[j + 1] * r) * s
+    )
+  }
+  advance(pool, dt) {
+    const { live, w, h, random } = this
+    const { u, v, c, depth, n } = pool.model
+    const k = dt / this.dx
+    let kept = 0
+    for (const drop of live) {
+      const { x, z } = drop
+      drop.age += dt
+      if (drop.age >= drop.life) continue
+      const a = x + 0.5 * k * this.drift(u, x, z)
+      const b = z + 0.5 * k * this.drift(v, x, z)
+      if (a < 1 || a >= w - 2 || b < 1 || b >= h - 2) continue
+      const xx = x + k * this.drift(u, a, b)
+      const zz = z + k * this.drift(v, a, b)
+      if (xx < 1 || xx >= w - 2 || zz < 1 || zz >= h - 2) continue
+      const i = Math.round(xx) + Math.round(zz) * w
+      if (depth[i] < 0.0025 || c[i] < 0.015) continue
+      drop.x = xx
+      drop.z = zz
+      drop.strength = clamp(c[i] * 1.7) * clamp(drop.age * 13) * clamp((drop.life - drop.age) * 2.5)
+      live[kept++] = drop
+    }
+    live.length = kept
+    // Take a random sample of turbulent wet cells. Small groups start
+    // together, stretch out in shear and converge on the lee side.
+    const trials = Math.ceil(n * 0.24 * dt * 60)
+    for (let t = 0; t < trials && live.length < this.limit - 4; t++) {
+      const i = (random() * n) | 0
+      if (depth[i] < 0.012 || pool.weight[i] < 0.15 || c[i] < 0.12) continue
+      if (random() > (0.012 + 0.08 * pool.shear[i]) * c[i]) continue
+      const x = i % w,
+        z = Math.floor(i / w)
+      if (x < 2 || z < 2 || x > w - 3 || z > h - 3) continue
+      const a = random() * Math.PI * 2,
+        dx = Math.cos(a),
+        dz = Math.sin(a)
+      for (let j = -1; j < 2; j++) {
+        const xx = x + dx * j * 0.55 + (random() - 0.5) * 0.59,
+          zz = z + dz * j * 0.55 + (random() - 0.5) * 0.59
+        if (depth[Math.round(xx) + w * Math.round(zz)] < 0.004) continue
+        live.push({
+          x: xx,
+          z: zz,
+          life: 0.82 + random() * 2.48,
+          age: 0,
+          radius: 0.8 + random() * 1.56,
+          strength: 0,
+        })
+        this.emitted++
+      }
+    }
+  }
+  // Splat sub-cell densities into the top 3/4 of the shared pool atlas.
+  // Blending in water material space keeps occlusion, shadows and relief.
+  paint(bytes) {
+    const pitch = 3 * this.w
+    bytes.fill(0, 4 * pitch * this.h)
+    for (const p of this.live) {
+      const x = 3 * p.x + 1,
+        z = 3 * p.z + 1 + this.h
+      const r = p.radius,
+        inv = 1 / (r * r)
+      for (let b = Math.ceil(z - r); b <= z + r; b++) {
+        for (let a = Math.ceil(x - r); a <= x + r; a++) {
+          const f = 1 - ((a - x) ** 2 + (b - z) ** 2) * inv
+          if (f <= 0) continue
+          const j = 4 * (b * pitch + a)
+          bytes[j] += Math.round((255 - bytes[j]) * p.strength * f * f)
+        }
+      }
+    }
+  }
+}

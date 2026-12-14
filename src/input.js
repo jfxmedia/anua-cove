@@ -1,0 +1,174 @@
+import { clamp } from './coast.js'
+// Normalise mouse notches, precise trackpads and line/page based wheels.
+export function wheelSteps(e) {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return 0
+  const units = e.deltaMode === 1 ? 1 / 3 : e.deltaMode === 2 ? 2 : 0.01
+  if (!Number.isFinite(e.deltaY) || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return 0
+  return clamp(e.deltaY * units, -3, 3)
+}
+
+export function controls(canvas, player, actions, display) {
+  const keys = new Set(),
+    stick = document.querySelector('#joystick'),
+    knob = stick.firstElementChild
+  let left = null,
+    right = null,
+    dx = 0,
+    dy = 0,
+    baseX = 0,
+    baseY = 0,
+    prevX,
+    prevY,
+    drag = 0
+  const moveKeys = [
+    'KeyW',
+    'KeyS',
+    'KeyA',
+    'KeyD',
+    'ArrowUp',
+    'ArrowDown',
+    'ArrowLeft',
+    'ArrowRight',
+    'ShiftLeft',
+    'ShiftRight',
+  ]
+  function look(x, y, touch) {
+    const rate =
+      (touch ? 2.24 / Math.min(display.width, display.height) : 0.0026) / actions.magnification()
+    player.yaw -= x * rate
+    player.pitch = clamp(player.pitch - y * rate, -1.45, 1.4)
+  }
+  function center() {
+    dx = dy = 0
+    left = null
+    knob.style.transform = ''
+    stick.style.left = ''
+    stick.style.top = ''
+    stick.classList.remove('pressed')
+  }
+  function clear() {
+    keys.clear()
+    right = null
+    center()
+  }
+  window.addEventListener('blur', clear)
+  document.addEventListener('visibilitychange', clear)
+  window.addEventListener('keydown', (e) => {
+    if (e.metaKey || e.altKey || e.ctrlKey) return
+    if (e.code === 'Escape') {
+      actions.escape()
+      clear()
+      return
+    }
+    if ((e.target.matches('input,select') && e.code !== 'KeyH') || e.repeat) return
+    if (e.code === 'Space' && actions.active()) {
+      e.preventDefault()
+      actions.jump()
+      return
+    }
+    if (moveKeys.includes(e.code)) {
+      e.preventDefault()
+      if (!actions.active()) return
+      keys.add(e.code)
+    } else if (e.code === 'KeyF' && actions.active()) actions.drop()
+    else if (e.code === 'KeyV' && actions.active()) actions.toggleView()
+    else if (e.code === 'KeyR') actions.reset()
+    else if (e.code === 'KeyH') actions.toggleUI()
+    else if (e.code === 'KeyP') actions.metrics()
+    else if (e.code === 'KeyB') actions.test()
+    else if (e.code === 'KeyM') actions.settings()
+  })
+  window.addEventListener('keyup', (e) => keys.delete(e.code))
+  function joystick(point) {
+    const x = point.x - baseX,
+      y = point.y - baseY,
+      r = Math.max(42, Math.hypot(x, y))
+    dx = x / r
+    dy = y / r
+    knob.style.transform = 'translate(' + dx * 32 + 'px,' + dy * 32 + 'px)'
+  }
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!actions.active()) {
+      actions.escape()
+      return
+    }
+    if (e.button !== 0 || document.pointerLockElement) return
+    const touch = e.pointerType !== 'mouse'
+    const point = display.point(e.clientX, e.clientY)
+    if (touch && display.mobile && point.x < display.width * 0.46 && left === null) {
+      left = e.pointerId
+      const r = stick.getBoundingClientRect()
+      const center = display.point(r.left + r.width / 2, r.top + r.height / 2)
+      baseX = center.x
+      baseY = center.y
+      if (Math.hypot(baseX - point.x, baseY - point.y) > 62) {
+        baseX = point.x
+        baseY = point.y
+        stick.style.left = baseX + 'px'
+        stick.style.top = baseY + 'px'
+      }
+      stick.classList.add('pressed')
+      joystick(point)
+    } else if (right === null) {
+      right = e.pointerId
+      prevX = point.x
+      prevY = point.y
+      drag = 0
+    } else return
+    canvas.setPointerCapture(e.pointerId)
+  })
+  canvas.addEventListener('pointermove', (e) => {
+    const point = display.point(e.clientX, e.clientY)
+    if (e.pointerId === left) joystick(point)
+    if (e.pointerId === right) {
+      const x = point.x - prevX,
+        y = point.y - prevY
+      drag += Math.abs(x) + Math.abs(y)
+      prevX = point.x
+      prevY = point.y
+      look(x, y, e.pointerType !== 'mouse')
+    }
+  })
+  function up(e) {
+    if (e.pointerId === left) center()
+    if (e.pointerId !== right) return
+    right = null
+    if (e.type === 'pointerup' && e.pointerType === 'mouse' && drag < 5 && canvas.requestPointerLock) {
+      try {
+        canvas.requestPointerLock()?.catch(() => actions.note('Drag to look around'))
+      } catch {
+        actions.note('Drag to look around')
+      }
+    }
+  }
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'])
+    canvas.addEventListener(name, up)
+  document.addEventListener('mousemove', (e) => {
+    if (document.pointerLockElement === canvas && actions.active()) look(e.movementX, e.movementY, false)
+  })
+  document.addEventListener('pointerlockchange', () => {
+    document.body.classList.toggle('locked', !!document.pointerLockElement)
+    clear()
+  })
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault())
+  canvas.addEventListener(
+    'wheel',
+    (event) => {
+      if (!actions.active()) return
+      const steps = wheelSteps(event)
+      if (!steps) return
+      event.preventDefault()
+      actions.zoom(steps)
+    },
+    { passive: false },
+  )
+  const down = (a, b) => Number(keys.has(a) || keys.has(b))
+  return {
+    clear,
+    read: () => ({
+      side: clamp(dx + down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft'), -1, 1),
+      forward: clamp(-dy + down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown'), -1, 1),
+      fast: !!down('ShiftLeft', 'ShiftRight'),
+    }),
+  }
+}

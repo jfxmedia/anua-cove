@@ -1,0 +1,267 @@
+import * as T from 'three'
+import { brushGLSL } from './brush.js'
+import { uniform } from './atmosphere.js'
+import { radianceGLSL } from './radiance.js'
+import { contactGLSL } from './contact-light.js'
+
+// Reconstruct view-space geometry from the actual eye depth. Shade intersections
+// below the shadow-map texel size, then integrate sunlight through the canopy
+// along the same ray. RG holds occlusion and light, B holds logarithmic depth and A is fog extinction.
+const evaluate =
+  radianceGLSL +
+  brushGLSL +
+  `
+uniform sampler2D grit;
+uniform float t,humidity;
+uniform sampler2D depth;
+uniform highp sampler2DShadow shadowTex,movingTex;
+uniform mat4 lightVP,fixedVP;
+uniform vec2 size,clip,tanFov;
+uniform vec3 sun;
+varying vec2 coord;
+float eyeDepth(vec2 at){
+ float raw=texture2D(depth,at).x;
+ return clip.x*clip.y/(clip.y+raw*(clip.x-clip.y));
+}
+vec3 eyePoint(vec2 at){
+ return eyeDepth(at)*vec3((2.*at-1.)*tanFov,-1.);
+}
+#ifdef CONTACT
+${contactGLSL}
+#endif
+vec3 nearer(vec3 a,vec3 b){return abs(a.z)<abs(b.z)?a:b;}
+void main(){
+ vec2 px=1./size;
+ vec2 st=(floor(coord*size)+.5)*px;
+ vec3 p=eyePoint(st);
+ float z=-p.z;
+ float dither=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+ float ao=0.;
+ #ifdef CONTACT
+  localReturn=vec4(.0);
+ #endif
+ if(z<35.){
+  // Pick short differences on each side of a depth discontinuity.
+  vec3 h=nearer(eyePoint(st+vec2(px.x,0.))-p,p-eyePoint(st-vec2(px.x,0.)));
+  vec3 v=nearer(eyePoint(st+vec2(0.,px.y))-p,p-eyePoint(st-vec2(0.,px.y)));
+  vec3 n=normalize(cross(h,v));
+  #ifdef CONTACT
+   if(z<26.){
+    float raw=traceHemispheres(st,p,n,fract(dither+newAngle));
+    ao=stabilize(raw,st,p);
+    float shadow=sunContact(p,n,st,fract(dither*7.17))*smoothstep(.0,.115,sun.y);
+    localReturn=vec4(.0,.0,.0,shadow);
+   }
+  #endif
+ }
+ vec3 viewRay=normalize(transpose(mat3(viewMatrix))*p);
+ float farT=min(23.,length(p));
+ float lit=0.,fog=0.;
+ vec3 from=(lightVP*vec4(cameraPosition,1.)).xyz*.5+.5;
+ vec3 ray=mat3(lightVP)*viewRay*.5*farT;
+ vec3 stoneOrigin=(fixedVP*vec4(cameraPosition,1.)).xyz*.5+.5;
+ vec3 stoneRay=mat3(fixedVP)*viewRay*.5*farT;
+ // Integrate the moving vapor along the view ray up to the nearest
+ // opaque surface. The shelter of the trees holds more mist at dawn.
+ float stepM=farT/float(SUN_TAPS);
+ float mu=dot(sun,viewRay);
+ // Henyey-Greenstein forward scattering, g=.58, with a diffuse floor.
+ float phase=.088+.254/pow(max(.15,1.3364-1.16*mu),1.5);
+ for(int i=0;i<SUN_TAPS;i++){
+  float along=(float(i)+dither)/float(SUN_TAPS);
+  vec3 sampleP=from+along*ray;
+  vec3 w=cameraPosition+along*farT*viewRay;
+  float inside=1.-smoothstep(.397,.493,max(abs(sampleP.x-.5),abs(sampleP.y-.5)));
+  float light=mix(1.,min(texture(shadowTex,stoneOrigin+along*stoneRay),texture(movingTex,sampleP)),inside);
+  float garden=smoothstep(3.,10.1,w.z+.27*abs(w.x))*(1.-smoothstep(17.,23.,w.z))*(1.-smoothstep(12.,16.,abs(w.x)));
+  float blanket=0.;
+  if(garden>.002 && w.y<10.){
+    vec4 foot=brushAt(w.xz);
+    float alt=w.y-(10.*foot.a-1.);
+    vec2 drift=w.xz-vec2(.296,-.107)*t;
+    float curl=textureLod(grit,drift*.066+vec2(.063,.12)*w.y,2.).r;
+    vec2 uv=drift*.127+vec2(w.y*.23+curl*.2,alt*.18-.021*t);
+    float thread=textureLod(grit,uv,2.).r;
+    float density=smoothstep(.355,.689,curl*.58+thread*.42);
+    float heightFalloff=exp(-max(0.,alt-.25)*1.07)*smoothstep(-.21,.16,alt);
+    float low=heightFalloff*(.06+1.62*density*density)*(1.-.82*foot.b);
+    float veil=(.047+.31*density)*(1.-smoothstep(2.1,6.8,alt));
+    blanket=garden*(low+veil)*smoothstep(.05,1.66,along*farT);
+  }
+  float thickness = humidity*blanket*stepM*.028;
+  float beam = inside*smoothstep(.13,1.5,w.y)*(1.-smoothstep(4.9,10.,w.y));
+  lit+=light*phase*(beam*stepM*.004+thickness*(1.95+.23*phase))*(1.-fog);
+  fog+=thickness*(1.-fog);
+ }
+ gl_FragColor=vec4(ao,sqrt(min(lit,1.)),log2(1.+z)*.11,min(.72,fog));
+}`
+
+// The same response is used for the opaque view and the refracted sea floor.
+const fieldFilter = `
+uniform sampler2D extraLight;
+uniform sampler2D lightField;
+uniform vec2 lightPixel;
+
+// Match depths before interpolation. Avoid sampling across the silhouette
+// of a palm or the traveler even when the second layer is just behind it.
+vec3 gatherLocal(vec2 uv,float logDepth,out vec4 detail){
+ vec2 grid=uv/lightPixel;
+ vec2 origin=floor(grid)+.5;
+ vec3 sum=vec3(0.);
+ detail=vec4(0.);
+ float total=.0001;
+ for(int i=0;i<9;i++){
+  vec2 off=origin+vec2(i%3-1,i/3-1);
+  vec2 tap=off*lightPixel;
+  vec4 q=texture2D(lightField,tap);
+  vec2 delta=off-grid;
+  float w=exp2(-.91*dot(delta,delta))*(1.-smoothstep(.0022,.013,abs(logDepth-q.b)));
+  sum+=w*q.rga;
+  vec4 e=texture2D(extraLight,tap);
+  detail+=w*vec4(e.rgb*e.rgb,e.a);
+  total+=w;
+ }
+ detail/=total;
+ return sum/total;
+}
+`
+export const resolveLight =
+  fieldFilter +
+  `
+vec3 localLight(vec4 surface,vec2 uv,float z,vec3 sunlight){
+ float logDepth=log2(1.+z)*.11;
+ vec3 r;
+ vec3 color=readLight(surface.rgb);
+  vec4 nearLight;
+  r=gatherLocal(uv,logDepth,nearLight);
+  float lum=dot(color,vec3(.2126,.7152,.0722));
+  // MSAA foliage keeps the coverage channel. Estimate the indirect share
+  // from the brightness of its thin, transmitting tissue.
+  float share=surface.a>.84?mix(.84,.19,smoothstep(.014,.19,lum)):min(1.,surface.a*1.25);
+  float ao=r.x;
+  float shadow=nearLight.a;
+  vec3 albedo=clamp(color*(.59+2.66*share),vec3(0.),vec3(.88));
+  // A pale surface returns more of the blocked diffuse energy than dark
+  // humus. Do not multiply direct sun or its sharp reflections by AO.
+  vec3 loss=vec3(ao)*(1.-albedo*.46)*share;
+  color*=max(vec3(.065),1.-loss-(1.-share)*shadow*.86);
+ // A small forward-scattered component in humid air. Keep open sand clear.
+ vec3 diffuse=mix(vec3(.074,.107,.132),vec3(.109,.086,.066),clamp((sunlight.r-sunlight.b)*.89-.26,.0,1.));
+ vec3 scatter=diffuse*(1.-.938*darkness)*r.z+sunlight*r.y*r.y*.218;
+ return color*(1.-r.z)+scatter;
+}
+`
+export function lightField(u, projection, compact) {
+  const scene = new T.Scene()
+  const makeField = () =>
+    new T.WebGLRenderTarget(1, 1, {
+      count: 2,
+      depthBuffer: false,
+      minFilter: T.NearestFilter,
+      magFilter: T.NearestFilter,
+    })
+  let field = makeField(),
+    previous = makeField()
+  const lastVP = new T.Matrix4()
+  const lastSun = new T.Vector3()
+  const toHistory = uniform(new T.Matrix4()),
+    newAngle = uniform(0),
+    retention = uniform(0)
+  const lastField = uniform(null)
+  let then = -Infinity
+  function reset() {
+    then = -Infinity
+    newAngle.value = retention.value = 0
+  }
+  const { depth, clip, size } = projection
+  const tanFov = uniform(new T.Vector2())
+  projection.lightField = uniform(field.texture)
+  projection.extraLight = uniform(null)
+  projection.lightPixel = uniform(new T.Vector2())
+  const common = {
+    depth,
+    clip,
+    size,
+    tanFov,
+    under: projection.under,
+    shadowTex: u.shadowTex,
+    movingTex: u.movingTex,
+    lightVP: u.lightVP,
+    fixedVP: u.fixedVP,
+    sun: u.sun,
+    t: u.t,
+    humidity: u.humidity,
+    brushMap: u.brushMap,
+    grit: u.grit,
+  }
+  const material = (fragmentShader, uniforms, defines = {}) =>
+    new T.ShaderMaterial({
+      depthTest: false,
+      depthWrite: false,
+      defines,
+      uniforms,
+      vertexShader: 'varying vec2 coord;void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader,
+    })
+  const advanced = material(
+    evaluate,
+    { ...common, toHistory, newAngle, retention, lastField },
+    {
+      CONTACT: 1,
+      SUN_TAPS: compact ? 14 : 30,
+      SLICES: compact ? 2 : 3,
+      RINGS: compact ? 3 : 5,
+      CONTACT_STEPS: compact ? 5 : 8,
+    },
+  )
+  const mesh = new T.Mesh(new T.PlaneGeometry(2, 2), advanced)
+  mesh.frustumCulled = false
+  scene.add(mesh)
+  function resize(width, height) {
+    const factor = compact ? 0.5 : 0.69
+    const w = Math.ceil(width * factor),
+      h = Math.ceil(height * factor)
+    field.setSize(w, h)
+    previous.setSize(w, h)
+    reset()
+    projection.lightPixel.value.set(1 / w, 1 / h)
+  }
+  return {
+    reset,
+    get mode() {
+      return 'advanced'
+    },
+    get target() {
+      return field
+    },
+    get historyWeight() {
+      return retention.value
+    },
+    resize,
+    render(renderer, camera, sampleTime = u.t.value) {
+      // The lens can change without a resize. Reconstruct positions with
+      // the same projection as the depth buffer and the water pass.
+      const lens = camera.projectionMatrix.elements
+      tanFov.value.set(1 / lens[0], 1 / lens[5])
+      const dt = sampleTime - then
+      const reuse = dt > 0 && dt < 0.13 && lastSun.dot(u.sun.value) > 0.99998
+      newAngle.value = reuse ? (newAngle.value + 0.618033989) % 1 : 0
+      retention.value = reuse ? Math.min(0.84, Math.exp(-dt * 10.5)) : 0
+      toHistory.value.multiplyMatrices(lastVP, camera.matrixWorld)
+      lastVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+      lastSun.copy(u.sun.value)
+      then = sampleTime
+      const swap = previous
+      previous = field
+      field = swap
+      lastField.value = reuse ? previous.texture : null
+      projection.lightField.value = field.texture
+      projection.extraLight.value = field.textures[1]
+      renderer.setRenderTarget(field)
+      renderer.render(scene, camera)
+    },
+    dispose() {
+      for (const resource of [advanced, mesh.geometry, field, previous]) resource.dispose()
+    },
+  }
+}

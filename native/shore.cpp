@@ -1,0 +1,200 @@
+// Scalar WebAssembly kernels for the two dense loops. No libc, allocator,
+// imports, fast-math, lower precision or new integration time steps.
+// See tools/compile-shore.mjs. swash.js and shallow-water.js remain the
+// reference path and are exercised against these equations in Node.
+using Byte = unsigned char;
+static inline double lo(double a, double b) { return a < b ? a : b; }
+static inline double hi(double a, double b) { return a > b ? a : b; }
+static inline double sat(double x) { return lo(1, hi(0,x)); }
+static inline double absd(double a) { return __builtin_fabs(a); }
+static inline double smooth(double a, double b, double x) {
+    double t = sat((x - a) / (b - a));
+    return t*t*(3 - 2*t);
+}
+static inline Byte pack(double x) { return (unsigned) (lo(255, hi(0,x)) + .5); }
+static inline double breaking(double swell, double rise, double depth, double y) {
+    const double h = lo(.124, swell);
+    return smooth(.014, .075, swell) * smooth(-.085, .225, rise) * smooth(.01, .08, depth)
+        * (1 - smooth(.06 + 1.32*h, .22 + 3.35*h, hi(0,-y)));
+}
+
+// Immutable coefficients and the time-varying boundary samples, in
+// ascending shoreline-cell order. JS supplies the same analytical waves.
+struct Site { double i, y, fx, fz, prox, nx, nz, weight, stream; };
+struct State { double level, rate, crest, shear, u, v, foam; };
+
+extern "C" void swash(int count, int w, int n, const Site* sites, const State* state,
+    float* film, float* wet, float* vx, float* vz, float* prev, float* high,
+    float* drain, float* surge, const float* foam, float* next, Byte* data,
+    Byte* current, Byte* signal, const Byte* active, float* dose, Byte* coat,
+    double dt, double rate, int first, double decay, double drainFilm, double surgeDecay,
+    double foamDecay, double momentum, double retention, double skinDecay, double runoff) {
+    const double step = lo(.115, dt), k = lo(.18,dt)*w/48, load = lo(1,step*10);
+    Byte* front = data + 4*n;
+    for (int id=0; id<count; ++id) {
+        const Site& b=sites[id];
+        const State& s=state[id];
+        const int i=int(b.i), j=4*i;
+        const double level=s.level, depth=level-b.y, prox=b.prox;
+        const double contact=smooth(-.003,.005,depth), shelter=data[j+2]/255.;
+        film[i]=hi(contact,film[i]*drainFilm);
+        wet[i]=hi(smooth(-.011,.003,depth),wet[i]*(decay+(1-decay)*.37*shelter));
+        const double a=b.weight, ocean=1-a;
+        const double rise=s.rate*ocean+a*(first ? 0 : (level-prev[i])/dt);
+        const double swell=s.crest*ocean+(b.stream ? 0 : level*a);
+        const double turbulence=s.shear*a;
+        const double br=ocean*breaking(swell,rise,depth,b.y)+turbulence*.85;
+        const double speed=lo(1.42,hi(-.77,.98*rise+4.9*swell+.34*br));
+        const double incoming=speed*(b.fx*b.nx+b.fz*b.nz)*ocean+a*(s.u*b.nx+s.v*b.nz);
+        const double push=prox*(lo(0,incoming)*1.36+hi(0,incoming)*.46);
+        const double flow=smooth(-.031,.081,depth);
+        const double out=(1-smooth(-.07,.095,rise))*(1-smooth(0,.25,depth))*.29;
+        const double tx=flow*(speed*b.fx-push*b.nx)*ocean+a*s.u;
+        const double tz=flow*(speed*b.fz-push*b.nz-out)*ocean+a*s.v;
+        const double meet=sat(-2.4*(vx[i]*tx+vz[i]*tz)+.34*turbulence);
+        const double mix=momentum+(1-momentum)*a;
+        vx[i]+=(tx-vx[i])*mix;
+        vz[i]+=(tz-vz[i])*mix;
+        current[j]=pack(128.+80.*vx[i]);
+        current[j+1]=pack(128.+80.*vz[i]);
+        current[j+2]=pack(255*br);
+        current[j+3]=pack(255*sat(meet+.83*prox*hi(0,-incoming)));
+        const double attack=sat(.44*speed+.86*hi(0,-incoming))*prox*smooth(-.105,.139,level)*(.63+.37*flow);
+        const double power=sat(.94*absd(rise)+.35*absd(speed)*ocean+.33*turbulence+.29*br+.28*meet);
+        signal[j]=pack(128+level*312);
+        signal[j+1]=pack(255*power);
+        signal[j+3]=pack(128+126*lo(1,hi(-1,rise*2)));
+        if(active[i]){
+            const double drive=sat((1.12*attack+.24*power*flow)*(.72+.28*smooth(-.12,.14,rise)));
+            const double reach=level+drive*(.225+.14*smooth(0,.42,rise));
+            double down=0;
+            for(int band=5;band>=0;--band){
+                const int z=2*(i+n*band);
+                const double y=band*.125, immersed=smooth(-.046,.04,level-y)*contact;
+                const double touch=hi(immersed,smooth(-.14,.085,reach-y)*drive);
+                const double run=dose[z+1]*skinDecay+down;
+                const double skin=lo(1,run+(1-run)*touch*load);
+                const double held=dose[z]*retention, fraction=step*(1.59*touch+.38*skin);
+                const double pore=held+((1-held)*fraction)/(1+.52*fraction);
+                down=dose[z+1]*runoff;
+                dose[z]=pore; dose[z+1]=skin;
+                coat[z]=pack(255*pore); coat[z+1]=pack(255*skin);
+            }
+        }
+        const double reach=level+.21*attack;
+        high[i]=hi(reach,high[i]-dt*.015*rate*(1-.29*shelter));
+        drain[i]=hi(reach,drain[i]-dt*.18);
+        surge[i]=hi(attack,surge[i]*surgeDecay);
+        front[j]=pack(255.*film[i]);
+        front[j+1]=pack(255*(high[i]+.34));
+        front[j+2]=pack(255*(drain[i]+.34));
+        front[j+3]=pack(255.*surge[i]);
+        prev[i]=level;
+        const double du=-k*vx[i], dv=-k*vz[i], x=__builtin_floor(du), y=__builtin_floor(dv);
+        const double u=du-x, v=dv-y;
+        const int m=i+int(x)+int(y)*w;
+        const double advected=(m<0||m+w+1>=n)?0:
+            (foam[m]*(1-u)+foam[m+1]*u)*(1-v)+(foam[m+w]*(1-u)+foam[m+w+1]*u)*v;
+        const double lead=(1-smooth(.004,.064,absd(depth)))*(.16+.73*smooth(-.13,.57,speed));
+        const double ejected=prox*smooth(-.035,.105,depth)*sat(attack*1.85+hi(0,-incoming)*.58);
+        const double src=hi(hi(lead,ejected),hi(.8*br,hi(meet*.9,.63*prox*flow*smooth(0,.12,level))));
+        const double aged=hi(advected,foam[i]*(.48+.32*prox))*foamDecay;
+        const double base=sat(hi(src,aged)+.17*src*aged*(1-aged));
+        next[i]=base*ocean+a*s.foam;
+        data[j]=pack(255.*wet[i]); data[j+1]=pack(255.*next[i]);
+    }
+}
+
+// Identical face order and hydrostatic reconstruction to ShallowWater.
+// Preserve double precision, especially for almost dry cells.
+extern "C" int integrate(int w,int n,double dt,double dx,
+    double* bed,double* depth,double* u,double* v,double* c,double* next,
+    double* qx,double* qz,double* mass,double* head,double* speed){
+    const double lambda=dt/dx,maxSpeed=.48/lambda,cap=lo(2.45,maxSpeed);
+    constexpr double g=9.81;
+    int limited=0;
+    for(int i=0;i<n;i++){
+        const double d=depth[i];
+        head[i]=bed[i]+d;speed[i]=__builtin_sqrt(g*d);
+        next[i]=d;mass[i]=d*c[i];qx[i]=d*u[i];qz[i]=d*v[i];
+    }
+    for(int axis=0;axis<2;axis++){
+        const int offset=axis?w:1;
+        const double* normal=axis?v:u;
+        const double* tangent=axis?u:v;
+        double* qn=axis?qz:qx;
+        double* qt=axis?qx:qz;
+        for(int a=0,b=offset;b<n;++a,++b){
+            if((axis==0 && b%w==0)||depth[a]+depth[b]==0)continue;
+            const double sill=hi(bed[a],bed[b]);
+            const double l=hi(0,head[a]-sill),r=hi(0,head[b]-sill);
+            const double ul=normal[a],ur=normal[b];
+            if(l+r<=1e-6){
+                if(ul>0)qn[a]-=lambda*ul*depth[a]*(ul+speed[a]);
+                if(ur<0)qn[b]-=lambda*ur*depth[b]*(speed[b]-ur);
+                continue;
+            }
+            const double s=lo(maxSpeed,hi(absd(ul)+__builtin_sqrt(g*l),absd(ur)+__builtin_sqrt(g*r)));
+            const double f=.5*lambda*(l*(ul+s)+r*(ur-s));
+            const int donor=f>=0?a:b;
+            const double ft=f*tangent[donor],dye=f*c[donor];
+            next[a]-=f;next[b]+=f;mass[a]-=dye;mass[b]+=dye;qt[a]-=ft;qt[b]+=ft;
+            const double adv=.5*lambda*(l*ul*(ul+s)+r*ur*(ur-s));
+            const double p=.25*g*lambda*(r*r-l*l);
+            qn[a]-=adv+p;qn[b]+=adv-p;
+        }
+    }
+    for(int i=0;i<n;i++){
+        const double d=depth[i]=hi(0,next[i]);
+        c[i]=d>0?hi(0,mass[i]/d):0;
+        if(d<=1e-6){u[i]=v[i]=0;continue;}
+        const double a=qx[i]/d,b=qz[i]/d,vel=__builtin_sqrt(a*a+b*b);
+        double scale=1/(1+dt*(.092+(.021*vel)/hi(.002,d)));
+        if(vel*scale>cap){scale=cap/vel;limited++;}
+        u[i]=a*scale;v[i]=b*scale;
+    }
+    return limited;
+}
+
+// The same retarded wave train as surf.js. JS computes the shared clock,
+// angular frequencies and set schedule once per call, including all trig.
+// The three outputs are surface height, rate of rise and crest height.
+extern "C" void waves(int count,const float* coeff,const Byte* train,const double* f,
+                      double* dst,int stride){
+    const double t=f[0], length=f[20], pitch=f[21];
+    for(int j=0;j<count;++j,coeff+=16,dst+=stride){
+        const double shape=coeff[11];
+        if(shape<0){dst[0]=dst[1]=dst[2]=0;continue;}
+        double base=0,rate=0;
+        for(int i=0;i<3;i++){
+            base+=coeff[i]*f[9+i]-coeff[i+3]*f[12+i];
+            rate-=(coeff[i]*f[12+i]+coeff[i+3]*f[9+i])*f[15+i];
+        }
+        const double tau=t-coeff[10]+f[18];
+        const double m=coeff[12]*f[1]+coeff[13]*f[2],n=coeff[14]*f[3]+coeff[15]*f[4];
+        const double tick=(tau+.176*m+.058*n)*f[19];
+        const double whole=__builtin_floor(tick), frac=tick-whole;
+        const double index=whole-__builtin_floor(whole/length)*length;
+        const Byte* b=train+3*int(index+__builtin_floor(index/pitch));
+        const double broad=(b[0]+frac*(b[3]-b[0])-128)/1024;
+        const double lip=(b[1]+frac*(b[4]-b[1])-128)/1024;
+        const double gain=(.95+.22*m-.15*n)*(.89+.67*shape);
+        const double roll=gain*(broad+(lip-broad)*shape);
+        rate+=gain*(b[2]+frac*(b[5]-b[2])-128)/140;
+        double surge=0;
+        for(int at=22;at<31;at+=3){
+            const double age=tau+.067*m-f[at];
+            if(absd(age)>5.1)continue;
+            const double width=(age<0?3.25-.75*shape:4.36)*f[at+1];
+            const double u=age/width,q=.44-.09*shape;
+            const double x=hi(0,1-(u*u)/(q*q)),y=hi(0,1-u*u);
+            const double scale=(f[at+2]*(.88+.16*shape)*(.98+.109*n))/(1-q);
+            rate+=(scale*6*u/width)*(q*y*y-(x*x)/(q*q));
+            surge=scale*(x*x*x-q*y*y*y);
+            break;
+        }
+        dst[0]=base+roll+surge+coeff[6]*f[5]-coeff[7]*f[6]+coeff[8]*f[7]-coeff[9]*f[8];
+        dst[1]=rate;
+        dst[2]=roll+surge;
+    }
+}

@@ -1,0 +1,597 @@
+import { flashFieldGLSL } from './bioluminescence.js'
+import { wetAssets } from './wet-assets.js'
+import { saturationGLSL } from './rock-contact.js'
+import { waveletGLSL } from './wavelets.js'
+import { receiveGLSL } from './caustics.js'
+import * as T from 'three'
+import { first, uniform } from './atmosphere.js'
+import { groundHelpers, groundShader } from './ground-shader.js'
+import { wavesGLSL } from './surf.js'
+import { brushGLSL } from './brush.js'
+import { materialLightGLSL } from './contact-light.js'
+import { reflectionGLSL } from './reflection.js'
+import { probeVertex } from './irradiance.js'
+const vert =
+  probeVertex +
+  wavesGLSL +
+  waveletGLSL +
+  brushGLSL +
+  `
+#ifdef FLEX
+attribute vec3 flex;
+#endif
+#include <skinning_pars_vertex>
+uniform float t;
+varying float seaLine;
+uniform bool reflected;
+uniform vec4 focus;
+varying vec3 pos,norm,tint;
+varying vec2 coord;
+void main(){
+ vec3 p=position;
+ vec3 n=normal;
+ #ifdef USE_SKINNING
+  #include <skinbase_vertex>
+  mat4 skin=bindMatrixInverse*(boneMatX*skinWeight.x+boneMatY*skinWeight.y+boneMatZ*skinWeight.z+boneMatW*skinWeight.w)*bindMatrix;
+  p=(skin*vec4(p,1.)).xyz;
+  n=mat3(skin)*n;
+ #endif
+ tint=vec3(1.);
+ #ifdef USE_INSTANCING
+  p=(instanceMatrix*vec4(p,1.)).xyz;
+  mat3 m=mat3(instanceMatrix);
+  n=m*(n/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])));
+ #endif
+ #ifdef USE_INSTANCING_COLOR
+  tint=instanceColor;
+ #endif
+ #ifdef LOCAL_COLOR
+  tint*=shade;
+ #endif
+ pos=(modelMatrix*vec4(p,1.)).xyz;
+ norm=normalize(mat3(modelMatrix)*n);
+ coord=uv;
+ #ifdef FOLIAGE
+  float wave=sin(pos.x*.93+pos.z*.49-t*1.87)+.52*sin(t*2.85+pos.z*1.53+pos.y);
+  #ifdef FROND
+   float bend=uv.y*uv.y;
+   pos+=vec3(.138,.18,.082)*wave*bend+vec3(.0,.072,.009)*sin(t*4.6+pos.x*3.8+pos.y)*bend;
+  #elif defined(FLEX) || defined(SOFT)
+   vec3 contact=brushAt(pos.xz).xyz;
+   vec2 impulse=(contact.xy-vec2(128./255.))*2.5;
+   #ifdef FLEX
+    float bend=flex.x;
+    float stalk=flex.y;
+    float wind=flex.z;
+   #else
+    float stalk=max(.0,length(instanceMatrix[1].xyz)*position.y);
+    float bend=.54*smoothstep(0.,.75,stalk);
+    float wind=smoothstep(0.,.62,stalk);
+    #ifdef BLOOM
+     bend=.26*smoothstep(0.,.24,stalk);
+     wind=smoothstep(0.,.29,stalk)*.43;
+    #endif
+   #endif
+   float pressure=contact.b;
+   float shove=dot(impulse,impulse);
+   vec2 delta=impulse*bend;
+   float lower=min(stalk*.81,.38*bend*shove+min(.32,stalk*.66)*pressure);
+   #ifdef GRASS
+    lower=min(.88*stalk,lower*1.48);
+    delta*=.91;
+   #endif
+   pos.xz+=delta;
+   pos.y-=lower;
+   pos+=vec3(.055,.012,.025)*wave*wind;
+   norm=normalize(norm+vec3(impulse.x,.0,impulse.y)*bend*norm.y+.21*wind*wave*vec3(.3,.28,.17));
+   tint*=1.-.14*pressure;
+  #else
+   pos+=vec3(.055,.012,.025)*wave*smoothstep(0.,.75,position.y);
+  #endif
+  #ifndef SUN_PASS
+   // Give close foliage some physical clearance around the lens before
+   // resorting to the short final visibility fade.
+   if(!reflected && focus.w<.5){
+     // Let flexible stems part at eye height on the first-person walk.
+     vec3 radial=pos-cameraPosition;
+     float d=length(radial);
+     pos.xz+=radial.xz*(.42*(1.-smoothstep(.19,.76,d))/max(.12,length(radial.xz)));
+   }
+   if(!reflected && focus.w>.5){
+     vec3 ray=focus.xyz-cameraPosition,delta=pos-cameraPosition;
+     float h=clamp(dot(ray,delta)/max(.0001,dot(ray,ray)),0.,1.);
+     vec3 radial=delta-ray*h;
+     float d=length(radial);
+     float bendLens=(1.-smoothstep(.21,.89,d))*(1.-smoothstep(.21,.86,h));
+     pos+=radial*(.46*bendLens/max(.16,d));
+   }
+  #endif
+ #endif
+ #ifndef SUN_PASS
+  incidentLight(pos,norm);
+  #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)
+   seaLine=pos.y<.68?seaPulse(pos.xz,t).x:0.;
+   #if defined(STONE)||defined(STRANDED)||defined(TRAVELER)||defined(GROUND)
+    if(pos.y<.39 && pos.y>-.42)seaLine+=rippleAt(pos.xz).z;
+   #endif
+  #endif
+ #endif
+ gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
+}`
+const shadow = `
+varying vec2 coord;
+uniform sampler2D albedo;
+void main(){
+ #if (defined(FOLIAGE) && !defined(GRASS) && !defined(STALK)) || defined(PART_HAIR) || defined(PART_BROWS)
+ if(texture2D(albedo,coord).a<.39)discard;
+ #endif
+ gl_FragColor=vec4(1.);
+}`
+const frag =
+  first +
+  reflectionGLSL +
+  materialLightGLSL +
+  receiveGLSL +
+  saturationGLSL +
+  '\n#ifdef RUNOFF\n' +
+  wavesGLSL +
+  waveletGLSL +
+  flashFieldGLSL +
+  '\n#endif\n' +
+  `
+varying float seaLine;
+varying vec3 pos,norm,tint;
+varying vec2 coord;
+varying vec4 roomLight;
+uniform sampler2D sandReflection;
+uniform int mirrorDetail;
+uniform float legLine;
+uniform mat4 mirrorVP;
+uniform bool multisample;
+uniform vec4 focus, soles;
+uniform sampler2D albedo,normalTex,armTex,earth,earthN,strata,strataN;
+${groundHelpers}
+vec3 perturb(vec3 n,vec2 uv,vec3 map){
+ vec3 dx=dFdx(pos),dy=dFdy(pos);
+ vec2 tx=dFdx(uv),ty=dFdy(uv);
+ vec3 a=cross(dy,n),b=cross(n,dx);
+ vec3 T=a*tx.x+b*ty.x,B=a*tx.y+b*ty.y;
+ // On a close-up stone, the chart gradients can be tiny at high DPI.
+ // Preserve the scanned grain beneath the much smoother film.
+ #ifdef RUNOFF
+  const float floorLength=1.e-15;
+ #else
+  const float floorLength=1.e-10;
+ #endif
+ return normalize(n*map.z+(T*map.x+B*map.y)*inversesqrt(max(floorLength,max(dot(T,T),dot(B,B)))));
+}
+void main(){
+ #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)
+  if(reflected && pos.y<seaLine-.018)discard;
+ #else
+  if(reflected && pos.y<-.045)discard;
+ #endif
+ vec3 n=normalize(norm);
+ vec3 geometric=n;
+ vec3 v=normalize(cameraPosition-pos);
+ vec3 base;
+ float film=0.,subsurface=0.,glaze=0.;
+ float alpha=1.,rough=.74,ao=1.,wet=0.,back=0.,occ=1.,spec=.036;
+ vec4 coast=beach(pos.xz);
+ float detail=texture2D(grit,pos.xz*.157).r;
+ #ifdef GROUND
+${groundShader}
+ #elif defined(HEADLAND)
+  vec2 rockUV=pos.xy*.074+pos.z*.046;
+  vec3 strata=linearize(texture2D(earth,rockUV).rgb);
+  float bushes=texture2D(grit,pos.xz*.123).g;
+  base=mix(vec3(.011,.029,.016),vec3(.068,.108,.041),detail*.58+bushes*.54);
+  float stone=smoothstep(.45,.76,n.y+detail*.41-.23)*smoothstep(.14,1.3,pos.y+detail);
+  base=mix(vec3(.13,.12,.104)*(.31+strata*3.),base,stone);
+  ao=.68;
+  spec=.006;
+ #elif defined(CANOPY)
+  vec2 edge=texture2D(grit,pos.xy*.24+pos.z*.068).rg;
+  float r=dot(coord,coord);
+  if(r>.41+.41*edge.x+.31*edge.y)discard;
+  n=vec3(-n.z*coord.x,coord.y,n.x*coord.x)+n*sqrt(max(.01,1.-r));
+  n=normalize(n+vec3(edge.x-.5,.15,edge.y-.5)*1.6);
+  base=vec3(.06,.116,.041)*(.42+.72*edge.x+.32*edge.y)*tint;
+  ao=.39+.47*smoothstep(-.43,.75,coord.y);
+  spec=.004;
+ #else
+  #if defined(GRASS) || defined(STALK) || defined(PART_BRIM)
+   vec4 tex=vec4(1.);
+  #else
+   vec4 tex=texture2D(albedo,coord);
+  #endif
+  #ifdef FOLIAGE
+   #ifdef BLADE
+    float bead=1.-smoothstep(.61,.983,tex.a);
+    if(tex.a>.4)tex.a=1.;
+   #endif
+   // Clear only the view corridor. Leaves still cast their full shadows.
+   if(!reflected && focus.w<.5){
+    float clearance=smoothstep(.18,.34,length(pos-cameraPosition));
+    if(multisample)tex.a*=clearance;
+    else if(clearance<.5)discard;
+   }
+   if(!reflected && focus.w>.5){
+    vec3 delta=pos-cameraPosition, ray=focus.xyz-cameraPosition;
+    float h=clamp(dot(delta,ray)/max(.0001,dot(ray,ray)),0.,1.);
+    float d=length(delta-h*ray);
+    float corridor=.12+.37*smoothstep(.04,.68,h)-.56*smoothstep(.81,1.,h);
+    float coverage=smoothstep(.16,.29,length(delta))*smoothstep(corridor-.07,corridor+.07,d);
+    if(multisample)tex.a*=coverage;
+    else if(coverage<.52)discard;
+   }
+   if(multisample && !reflected){
+    float spread=clamp(fwidth(tex.a),.085,.72);
+    alpha=smoothstep(.395-.5*spread,.395+.5*spread,tex.a);
+    if(alpha<.035)discard;
+   } else if(tex.a<.39)discard;
+  #endif
+  if(!gl_FrontFacing)n=-n;
+  geometric=n;
+  base=linearize(tex.rgb)*tint;
+  float cavity=.5;
+  #ifdef NORMAL_MAP
+   vec4 sampleN=texture2D(normalTex,coord);
+   vec3 bump=sampleN.rgb*2.-1.;
+   #if !defined(BLADE) && !defined(TRAVELER)
+    // Poly Haven normal maps use positive Y up. Images load unflipped.
+    bump.y=-bump.y;
+   #endif
+   #if defined(RUNOFF) || defined(BARK) || defined(ROOTS) || defined(PEBBLE)
+    cavity=sat(.5+1.64*(.52-sampleN.a));
+    float height=(sampleN.a-.52);
+    #ifdef BARK
+     bump.xy*=1.17;
+     vec3 ridge=surfaceSlope(n,height*.0055);
+    #else
+     vec3 ridge=surfaceSlope(n,height*.0017);
+    #endif
+    n=normalize(perturb(n,coord,bump)-ridge);
+   #else
+    #ifdef BLADE
+     bump.xy*=1.-.58*bead*(1.-sat(humidity));
+    #endif
+    n=perturb(n,coord,bump);
+   #endif
+  #endif
+  #ifdef TRAVELER
+   rough=.73;
+   #ifdef PART_SKIN
+    base*=vec3(.85,.65,.54);
+    rough=.62;
+    spec=.024;
+   #elif defined(PART_BRIM)
+    // Alternating warp and weft, folded crown and a dark grosgrain ribbon.
+    vec2 st=vec2(coord.x,1.-coord.y);
+    float weave=sin(st.x*955.+1.2*sin(st.y*351.))*sin(st.y*238.);
+    base=vec3(.59,.37,.148)*(.85+.14*weave+.11*cos(st.y*141.));
+    if(st.y>.535 && st.y<.659)base=vec3(.045,.027,.017)*(.89+.17*weave);
+    if(!gl_FrontFacing)base*=.62;
+   #elif defined(PART_BROWS) || defined(PART_HAIR)
+    if(tex.a<.39)discard;
+    base*=vec3(.19,.14,.12);
+   #elif defined(PART_SHIRT)
+    base=mix(base,vec3(dot(base,vec3(.25,.58,.17))),.7)*vec3(1.42,1.27,.97);
+    base*=.945+.11*texture2D(grit,coord*8.).b;
+   #elif defined(PART_SHORTS)
+    base*=vec3(.67,1.08,1.43);
+   #endif
+   float depth=seaLine-pos.y;
+   float stain=1.-smoothstep(-.043,.04,pos.y-legLine+.032*(detail-.5));
+   wet=max(stain,smoothstep(-.054,.0,depth));
+   subsurface=smoothstep(.004,.057,depth);
+   film=wet*(1.-subsurface)*.52;
+   base*=mix(1.,.76,wet);
+   rough=mix(rough,.285,wet);
+  #endif
+  #ifdef ROOTS
+   vec3 cavities=texture2D(armTex,coord).rgb;
+   vec2 ringsUV=pos.xz*1.12+pos.y*vec2(.51,.34);
+   float furrow=texture2D(grit,ringsUV).b;
+   vec3 bark=texture2D(earth,ringsUV*.73).rgb;
+   base*=mix(vec3(.94,1.,.96),bark*2.49,.45)*(.64+.48*furrow+.23*detail);
+   float lichen=smoothstep(.49,.94,detail*.57+bark.g*.68+furrow*.29)*smoothstep(.0,.8,n.y);
+   base=mix(base,vec3(.051,.079,.019),.65*lichen);
+   base*=.39+.61*cavities.r;
+   ao=.28+.66*cavities.r;
+   vec2 grain=texture2D(earthN,ringsUV).rg*2.-1.;
+   n=normalize(n+.29*vec3(grain.x,0.,-grain.y));
+   rough=clamp(.72*cavities.g+.125,.36,.88);
+   spec=.023;
+  #endif
+  #ifdef MOSS
+   base*=mix(vec3(.69,.75,.7),vec3(.47,.71,.44),smoothstep(.06,.82,n.y+.35*detail));
+   rough=.83;
+   ao=.81;
+  #endif
+  #if defined(ROOTS) || defined(MOSS) || defined(BARK) || defined(WOOD)
+   #ifdef BARK
+    rough=tex.a;
+    ao=1.-.24*cavity;
+   #endif
+   float shadeDamp=sat(.43*humidity+.32*detail+.26*coast.b);
+   wet=sat((.09+.61*cavity)*shadeDamp);
+   #ifdef MOSS
+    wet*=.66;
+   #endif
+   rough=mix(rough,.43,wet);
+   base*=mix(vec3(1.),vec3(.62,.68,.57),wet);
+   film=.19*wet*wet;
+  #endif
+  #if defined(STONE) && defined(PACKED_ARM)
+   vec3 arm=texture2D(armTex,coord).rgb;
+   ao=.16+.84*arm.r;
+   rough=.4+.55*arm.g;
+   cavity=sat(cavity*.76+.56*(1.-arm.r));
+   base=mix(base,vec3(dot(base,vec3(.2126,.7152,.0722))),.55)*.94;
+   base*=.88+.2*texture2D(grit,pos.xy*1.3+pos.z*.69).r;
+   ao*=.72+.28*smoothstep(-.04,.27,pos.y);
+  #elif defined(RUNOFF)
+   vec3 arm=vec3(1.,rough,0.);
+  #endif
+  #ifdef RUNOFF
+   // Sample the moving waterline at the pixel. Keep incident spray,
+   // the draining skin and moisture held in the stone separate.
+   vec4 front=runoffFront(pos.xz+.034*geometric.xz);
+   float level=seaLine;
+   if(pos.y<.69&&pos.y>-.44)level=seaPulse(pos.xz,t).x+rippleAt(pos.xz).z;
+   float depth=level-pos.y;
+   float width=clamp(fwidth(depth),.002,.025);
+   float contact=smoothstep(-.018-width,.006+width,depth);
+   subsurface=smoothstep(.006,.075,depth);
+   float skin=1.-subsurface;
+   vec2 damp=stoneWater(pos.xz+.085*geometric.xz,pos.y+.018*(.49-cavity));
+   vec2 sizeUV=vec2(textureSize(drainageMap,0));
+   float pixel=max(length(dFdx(coord)*sizeUV),length(dFdy(coord)*sizeUV));
+   float lod=max(.0,log2(max(1.,pixel))+.18);
+   // Time to each outlet decreases downstream. Vary the supply speed
+   // without changing the course of the channels from one wave to another.
+   float phase=3.15*t+.53*sin(1.45*t+11.*tint.r)+23.*tint.r;
+   vec2 clock=vec2(cos(phase),-sin(phase));
+   vec3 route=riverProfile(coord,lod,clock);
+   float cavityTrace=smoothstep(.13,.68,cavity);
+   float wick=.006+.033*cavityTrace+.023*route.r+.019*(detail-.42);
+   float high=max(level,front.g);
+   float rim=1.-smoothstep(-.028,.060,pos.y-high-wick);
+   float spray=coast.a*(1.-smoothstep(.08,.32,pos.y-high))*front.a;
+   float supply=sat(damp.y+.34*spray);
+   float recent=smoothstep(.005,.34,supply);
+   float retreat=smoothstep(.003,.052,-depth);
+   float moving=retreat*recent*(.53+.47*smoothstep(.0,.078,high-level));
+   float sheet=max(contact,1.-smoothstep(-.037-width,.037+width,
+                    pos.y-max(level,front.b)-.45*wick-.028*route.g*recent));
+   // Low spots hold water after the crown has cleared. The trailing
+   // stain is diffuse and cannot continue feeding a moving rivulet.
+   float storage=route.r*smoothstep(.002,.24,supply);
+   float stream=(.59*route.g+.79*route.b)*moving;
+   // As the water retreats the convex ridges clear first. Keep a
+   // continuous reflecting sheet only at the advancing contact.
+   float clearRidge=retreat*(1.-sat(.32*route.r+.81*route.g));
+   float coat=sat(max(sheet*(1.-.72*clearRidge),.32*supply)+stream+.83*storage+.08*spray);
+   float pore=smoothstep(.016,.64,damp.x*(.78+.34*cavityTrace+.21*arm.g+.23*route.r));
+   wet=sat(max(max(contact,.92*rim),.92*pore)+.22*spray);
+   base*=mix(vec3(1.),vec3(.39,.414,.398),wet);
+   base*=1.-.12*cavity-.19*stream;
+   film=skin*sat(.17*wet+.91*coat);
+   glaze=skin*sat(.11*wet+.90*coat);
+   rough=mix(rough,.405,wet);
+   rough=mix(rough,.209+.086*arm.g,skin*coat);
+   rough=mix(rough,.158,skin*sat(stream+.8*storage));
+   vec3 coatN=normalize(mix(n,geometric,skin*(.44*coat+.12*wet)));
+   // Thicknesses in metres. Convert the chart gradient to a surface
+   // gradient using the local scale and orientation, even on mirrored UVs.
+   vec2 slope=vec2(0.);
+   if(skin>.001 && (moving>.001 || supply>.002)){
+     vec2 stepUV=1.16*exp2(lod)/sizeUV;
+     vec3 weight=vec3(.00133*smoothstep(.002,.24,supply),.0031*moving,.004*moving);
+     slope=filmSlope(coord,stepUV,lod,clock,weight);
+   }
+   vec3 dx=dFdx(pos),dy=dFdy(pos);
+   vec3 ax=cross(dy,geometric),ay=cross(geometric,dx);
+   float area=dot(dx,ax);
+   vec3 grad=(ax*dot(slope,dFdx(coord))+ay*dot(slope,dFdy(coord)))
+             *sign(area)/max(abs(area),1.e-10);
+   n=normalize(coatN-grad*skin*inversesqrt(1.+12.*dot(grad,grad)));
+   spec=mix(spec,.0204,glaze);
+  #elif defined(STRANDED) || defined(WOOD)
+   float level=seaLine;
+   vec4 front=tidalFront(pos.xz);
+   float depth=level-pos.y;
+   // Retain water in pockmarks. Runnels share a slowly changing
+   // horizontal pattern over the vertical face, with unequal drainage.
+   vec2 flowUV=pos.xz*1.12+pos.y*vec2(.042,.073);
+   float channel=texture2D(grit,flowUV).r;
+   float streak=smoothstep(.45,.82,channel+.14*cavity);
+   float wick=.015+.064*cavity+.095*(detail-.5);
+   float width=clamp(fwidth(depth),.002,.025);
+   float contact=smoothstep(-.018-width,.006+width,depth);
+   float highWater=max(level,front.g);
+   float cleft=sin(15.*pos.x+8.*pos.z+channel*3.+1.5*sin(pos.y*7.));
+   float finger=.012*cleft+.016*(channel-.5)+.009*sin(11.*pos.z-5.*pos.x+4.*pos.y);
+   float rim=1.-smoothstep(-.04,.082,pos.y-highWater-wick-finger);
+   float recede=smoothstep(.009,.106,highWater-level);
+   float tongue=finger*(1.+recede)+recede*.036*streak;
+   float runoff=1.-smoothstep(-.033-width,.052+width,pos.y-max(level,front.b)-wick*.39-.046*streak-tongue);
+   float dribble=smoothstep(.11,.33,highWater-level)*rim*streak*
+     (.26+.31*cavity+.13*sin(pos.y*34.+t*5.1+7.*channel));
+   float sheet=max(contact,sat(runoff+.82*dribble));
+   float spray=coast.a*(1.-smoothstep(.11,.36,pos.y-highWater))*front.a;
+   float woodWet=wet;
+   wet=max(wet,sat(max(contact,rim*.9)+.29*spray));
+   float seep=smoothstep(.04,.29,wet-woodWet);
+   subsurface=smoothstep(.006,.075,depth);
+   film=(1.-subsurface)*sat(.18*rim+.82*sheet+.18*spray);
+   rough=mix(rough,mix(.47,.19,sheet),max(contact,rim));
+   base*=mix(vec3(1.),vec3(.47,.456,.421),seep*wet);
+   base*=1.-.12*cavity;
+  #endif
+  #ifdef FOLIAGE
+   back=max(0.,-dot(n,sun));
+   base=mix(base,vec3(dot(base,vec3(.22,.63,.15))),.055);
+   rough=.58;
+   spec=.024;
+   ao=.62+.32*smoothstep(.035,.63,coord.y);
+   #ifdef GRASS
+    base*=vec3(1.03,1.04,1.);
+    ao=.51+.49*coord.y;
+    rough=.7;
+    spec=.016;
+   #elif defined(STALK)
+    base*=vec3(.21,.23,.135);
+   #elif defined(BLADE)
+    float dead=step(.5,coord.x)*step(.5,coord.y);
+    ao=.65+.32*fract(coord.y*2.);
+    float runner=(1.-step(.5,coord.x))*step(.5,coord.y);
+    base*=mix(vec3(1.),vec3(.67,.79,.89),dead)*mix(vec3(1.),vec3(.73,.8,.89),runner);
+    base*=.94+.115*texture2D(grit,pos.xz*1.68+pos.y*.14).r;
+    bead*=sat(.078+.82*humidity);
+    rough=mix(.465-.046*humidity,.142,bead)+.35*dead;
+    spec=.025+.012*bead;
+    base*=vec3(.9,.93,.84);
+   #elif defined(SOFT)
+    rough=.46;
+   #endif
+   #ifdef FROND
+    ao=.46+.49*smoothstep(0.,.86,coord.y);
+    base*=vec3(.68,.84,.84);
+   #endif
+  #endif
+ #endif
+ // Keep shadow bias on the geometric surface. Filter the sharpest
+ // highlights where many normal variations occupy one display pixel.
+ float sh=visibility(pos,geometric);
+ #if defined(GROUND) || defined(STONE) || defined(BLADE)
+  vec3 dxN=dFdx(n),dyN=dFdy(n);
+  float variance=min(.062,.036*(dot(dxN,dxN)+dot(dyN,dyN)));
+  rough=sqrt(sqrt(square(square(rough))+square(variance)));
+ #endif
+ float nl=max(0.,dot(n,sun));
+ #if defined(STONE) || defined(ROOTS) || defined(BARK) || defined(GROUND) || defined(WOOD)
+  if(advancedLight)sh*=microVisibility(ao,sat(dot(geometric,sun)));
+ #endif
+ // The canopy opening controls the directional skylight.
+ float openSky=sat(roomLight.r);
+ float enclosure=1.-openSky;
+ float access=1.-.77*roomLight.a;
+ float direction=dot(n.xz,roomLight.gb);
+ float hemi=max(.055,.57+.43*n.y);
+ float skyWeight=max(.018,hemi*(.294+.706*openSky)+.66*direction);
+ vec3 canopyTint=mix(vec3(1.),vec3(.91,1.02,.97),enclosure*enclosure);
+ vec3 sky=ambient*skyWeight*canopyTint;
+ vec3 ground=vec3(.057,.046,.033)*air*(1.-.74*n.y)*(.8+.2*openSky);
+ vec3 fill=(sky+ground)*access*ao;
+ float sunFlux=1.;
+ #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)
+  sunFlux=solarFocus(pos,seaLine-pos.y,nl*sh);
+ #endif
+ vec3 col=base*(fill+direct*(nl*sh*occ*sunFlux));
+ #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)
+  col*=exp(-max(.0,seaLine-pos.y)*vec3(.255,.094,.061));
+ #endif
+ vec3 indirectPart=base*fill;
+ float grazing=1.-sat(dot(n,v));
+ #ifdef FOLIAGE
+   // Thin tissue scatters some green and yellow light toward the eye.
+   // Both the translucent side and the wax sheen see the same moving gaps.
+   float through=pow(max(0.,dot(-v,sun)),7.);
+   float tissue=(back*(.49+1.42*through)+.037);
+   col+=sqrt(max(vec3(0.),base))*vec3(.286,.361,.092)*direct*sh*tissue;
+   vec3 leafFill=base*ambient*(.079+.115*openSky)*ao;
+   col+=leafFill;
+   indirectPart+=leafFill;
+   vec3 leafRay=reflect(-v,n);
+   float gap=sat(.12+.88*openSky+dot(leafRay.xz,roomLight.gb)*1.49);
+   float sheen=(.012+.115*pow(grazing,4.))*(.16+.84*max(0.,leafRay.y));
+   #ifdef BLADE
+    sheen+=bead*(.13+.31*max(.0,leafRay.y));
+   #endif
+   col+=ambient*gap*sheen*access;
+ #elif defined(TRAVELER)
+   #ifdef PART_SKIN
+    col+=vec3(.82,.274,.112)*base*direct*sh*.31*max(0.,.45-dot(n,sun))*pow(grazing,2.);
+   #elif defined(PART_SHIRT) || defined(PART_SHORTS)
+    col+=base*(fill+direct*sh*max(.0,dot(v,-sun)))*.38*pow(grazing,3.);
+   #endif
+ #endif
+ col+=direct*sh*ggx(n,v,rough,spec)*(.74-.32*film)*(1.-.93*subsurface);
+ if(film>.014){
+  vec3 refl=reflect(-v,n);
+  float fres=pow(1.-sat(dot(n,v)),4.);
+  float skyAccess=sat(.06+.94*openSky+dot(refl.xz,roomLight.gb));
+  vec3 reflectedColor=mix(fill*.36,skyColor(refl),skyAccess*smoothstep(-.08,.19,refl.y));
+  #ifdef GROUND
+   // Reuse the same mirrored coast as the water, with blur from sand roughness.
+   if(mirrorDetail>0&&!reflected && pos.y>-.3 && pos.y<.48){
+    float blur=clamp(rough*rough*11.+.17*length(cameraPosition-pos),.0,4.);
+    vec3 coastColor=coastReflection(sandReflection,mirrorVP,pos,refl,blur,reflectedColor);
+    reflectedColor=mix(reflectedColor,coastColor,.85);
+   }
+  #endif
+  #ifdef RUNOFF
+   // Water coating reflects the bright sky and the lagoon, including
+   // a low-frequency return on facets that face down into the water.
+   vec3 seaLight=ambient*vec3(.26,.51,.54)+direct*vec3(.093,.153,.141)*(.4+.6*sh);
+   // Faint return from turbulent water just outside the wet face.
+   if(plankton>0. && abs(pos.y-seaLine)<.44){
+     vec2 basinPoint=pos.xz+.20*geometric.xz+.14*refl.xz;
+     float local=plankton*lingeringLight(basinPoint)*(1.-smoothstep(.018,.44,abs(pos.y-seaLine)));
+     seaLight+=vec3(.004,.19,.37)*local;
+     col+=base*vec3(.001,.046,.081)*local*wet;
+   }
+   reflectedColor=mix(reflectedColor,seaLight,.72*glaze*openSky*(1.-smoothstep(-.55,.02,refl.y)));
+   col+=direct*sh*glaze*ggx(n,v,mix(.33,.172,glaze)+.04*cavity,.0204)*.52;
+  #endif
+  float fresnel=(.0204+.73*fres)*film*(.47+.53*sh);
+  col=mix(col,reflectedColor,fresnel);
+  indirectPart*=1.-fresnel;
+ }
+ if(advancedLight&&!reflected){
+  // Keep the leaf coverage output intact for MSAA. Other surfaces get
+  // an estimate of how much light should respond to local occlusion.
+  #ifndef FOLIAGE
+   alpha=.80*indirectRatio(indirectPart,col);
+  #endif
+ }
+ if(reflected)alpha=1./(1.+8.*gl_FragCoord.w);
+ gl_FragColor=vec4(storeLight(mist(col,pos)),alpha);
+}`
+export function makeSurface(u, textures, id, flags = []) {
+  const asset = wetAssets[id]
+  if (asset) flags = [...flags, 'RUNOFF']
+  const textureId = asset?.material || id
+  const use = Object.fromEntries(flags.map((f) => [f, 1]))
+  if (!u.multisample.value) use.MOBILE = 1
+  if (textures[textureId + '-n']) use.NORMAL_MAP = 1
+  if (asset?.arm) use.PACKED_ARM = 1
+  if (id === 'pebble') use.PEBBLE = 1
+  const uniforms = {
+    ...u,
+    albedo: uniform(textures[textureId]),
+    normalTex: uniform(textures[textureId + '-n']),
+    armTex: uniform(textures[textureId + '-arm']),
+    drainageMap: uniform(textures[id + '-runoff']),
+    strata: uniform(textures.strata),
+    strataN: uniform(textures['strata-n']),
+    earth: uniform(textures.earth),
+    earthN: uniform(textures['earth-n']),
+  }
+  const create = (depth) =>
+    new T.ShaderMaterial({
+      name: id + (depth ? ' depth' : ''),
+      uniforms,
+      defines: depth ? { ...use, SUN_PASS: 1 } : use,
+      colorWrite: !depth,
+      alphaToCoverage: Boolean(use.FOLIAGE && !depth && u.multisample.value),
+      side: flags.includes('DOUBLE') || depth ? T.DoubleSide : T.FrontSide,
+      vertexShader: (use.LOCAL_COLOR ? 'attribute vec3 shade;\n' : '') + vert,
+      fragmentShader: depth ? shadow : frag,
+    })
+  const m = create(false)
+  m.sunPass = create(true)
+  return m
+}

@@ -1,0 +1,55 @@
+<!doctype html><meta charset=utf-8><title>Anua • renderer probe</title>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/webgpu":"/node_modules/three/build/three.webgpu.js","three/tsl":"/node_modules/three/build/three.tsl.js"}}</script>
+<script type="module">
+const target = location.search.slice(1)
+const T = await import(target==='gl'?'three':'three/webgpu')
+const {GLTFLoader} = await import('/node_modules/three/examples/jsm/loaders/GLTFLoader.js')
+const options = {antialias:false}
+const renderer = target==='gl'?new T.WebGLRenderer(options):new T.WebGPURenderer({...options, forceWebGL:target==='compat'})
+if (target!=='gl') await renderer.init()
+const gpu = !!renderer.backend?.isWebGPUBackend
+if(gpu)renderer.backend.device.lost.then(info=>{console.error('Device lost',info.reason,info.message);window.result={target,error:info.message||info.reason}})
+const context = gpu ? null:renderer.domElement.getContext('webgl2')
+const debug = context?.getExtension('WEBGL_debug_renderer_info')
+const driver = gpu? renderer.backend.device.adapterInfo?.description :debug?context.getParameter(debug.UNMASKED_RENDERER_WEBGL):'WebGL 2'
+renderer.setSize(640,360)
+document.body.append(renderer.domElement)
+const camera = new T.PerspectiveCamera(61,16/9,.05,100)
+const scene = new T.Scene()
+scene.background = new T.Color(0xc1deec)
+const sun=new T.DirectionalLight(0xffefe4,2.6);sun.position.set(4,6,2)
+scene.add(sun,new T.HemisphereLight(0xcfeaff,0xffead4,1.4))
+const loader = new T.TextureLoader()
+const sand = await loader.loadAsync('/public/assets/sand.webp')
+sand.colorSpace=T.SRGBColorSpace;sand.wrapS=sand.wrapT=T.RepeatWrapping;sand.repeat.set(7,7)
+const ground=new T.Mesh(new T.PlaneGeometry(34,34,72,72),new T.MeshStandardMaterial({map:sand}))
+ground.rotation.x=-1.49;scene.add(ground)
+const water=new T.Mesh(new T.PlaneGeometry(34,20,144,84),new T.MeshStandardMaterial({color:0x2b938d,transparent:true,opacity:.64,roughness:.12}))
+water.rotation.x=-Math.PI/2;water.position.z=-9;scene.add(water)
+const read=async id=>(await new GLTFLoader().loadAsync('/public/assets/'+id+'.glb')).scene.children[0].geometry
+const stone=await read('reef'), plant=await read('fern')
+const boulder=new T.Mesh(stone,new T.MeshStandardMaterial({color:0x827770,roughness:.6}))
+boulder.position.set(0,-.26,-.6);scene.add(boulder)
+const fronds = await loader.loadAsync('/public/assets/fern.webp')
+fronds.flipY=false;fronds.colorSpace=T.SRGBColorSpace
+const plants=new T.InstancedMesh(plant,new T.MeshStandardMaterial({map:fronds,alphaTest:.48,side:T.DoubleSide}),36)
+for(let i=0;i<36;i++)plants.setMatrixAt(i,new T.Matrix4().makeScale(1.9,1.9,1.9).setPosition((i%2?-1:1)*(1.6+i%5*.67),.04,1+i%7*.47))
+scene.add(plants)
+const tick=()=>new Promise(requestAnimationFrame)
+const samples=[]
+let last
+for(let i=0;i<=38;i++){
+ await tick()
+ const t=performance.now()
+ if(i>6)samples.push(t-last)
+ last=t
+ camera.position.set(Math.sin(i*.08),1.7,4.6);camera.lookAt(0,.36,0)
+ water.position.y=.14*Math.sin(i*.18)
+ renderer.render(scene,camera)
+}
+if(gpu) await renderer.backend.device.queue.onSubmittedWorkDone()
+else context.finish()
+const mean=samples.reduce((a,b)=>a+b)/samples.length
+const stats=renderer.info.render
+window.result={target,actual:gpu?'WebGPU':'WebGL2',driver,width:renderer.domElement.width,height:renderer.domElement.height,frames:samples.length,mean,fps:1000/mean,p95:samples.sort((a,b)=>a-b)[Math.ceil(samples.length*.95)-1],triangles:stats.triangles,draws:stats.drawCalls||stats.calls}
+</script>

@@ -1,0 +1,71 @@
+import assert from 'node:assert/strict'
+import { swellTest as test } from './swell-fixture.mjs'
+import { section, vent, head, channelWeight } from '../src/spring-layout.js'
+import { Spring } from '../src/spring.js'
+import { land, setback } from '../src/coast.js'
+import { wetAssets } from '../src/wet-assets.js'
+import sharp from 'sharp'
+
+test('continuous sandy channel with opposing bends, a deep source and a beach apron', () => {
+  assert(setback(0) > 5 && setback(7) > 10)
+  assert(section(3.82) > section(8.45) + 2.8)
+  assert(section(14) > section(8.45) + 1.5)
+  assert.equal(channelWeight(14.6, -3.6), 1)
+  assert(head(vent[1]) - land(...vent) > 1)
+  for (let z = -1; z <= 15; z += 0.1) {
+    const x = section(z)
+    assert.equal(channelWeight(x, z), 1)
+    assert(head(z) - land(x, z) > 0.1)
+    if (z < 2 || z > 11) continue
+    assert(land(x - section(z, 2) * 1.4, z) > head(z))
+    assert(land(x + section(z, 3) * 1.4, z) > head(z))
+  }
+})
+test('a breaker reverses the outlet without stopping the upper current or losing water', () => {
+  const stream = new Spring()
+  const m = stream.model
+  const lower = [],
+    upper = [],
+    mixed = []
+  for (let i = 0; i <= 1040; i++) {
+    stream.advance(i / 40)
+    if (i < 640 || i > 960) continue
+    lower.push(stream.sample(m.v, section(0.1), 0.1))
+    upper.push(stream.sample(m.v, section(7.4), 7.4))
+    mixed.push(stream.sample(m.c, section(-1.12), -1.12))
+  }
+  assert(Math.min(...lower) < -0.12 && Math.max(...lower) > 0.07)
+  assert(Math.max(...upper) < -0.1)
+  assert(Math.max(...mixed) - Math.min(...mixed) > 0.12)
+  assert(m.c.every((v) => v >= 0 && v <= 1))
+  assert(m.depth.every((v) => v >= 0 && Number.isFinite(v)))
+  assert.equal(stream.stats.skipped, 0)
+  assert.equal(m.stats.limited, 0)
+  assert(Math.abs(m.volume() - stream.initial - stream.stats.inflow - stream.stats.exchange) < 1e-7)
+  assert(stream.stats.inflow > 0)
+})
+test('a local splash changes foam and momentum without creating volume', () => {
+  const stream = new Spring()
+  stream.advance(10)
+  const x = section(7),
+    z = 7,
+    i = stream.index(x, z)
+  const m = stream.model,
+    before = m.volume(),
+    speed = m.u[i + 1]
+  stream.splash(x, z, 0.9)
+  assert(stream.foam[i] > 0.33)
+  assert(m.u[i + 1] > speed + 0.17)
+  assert.equal(m.volume(), before)
+  stream.advance(0)
+  assert.equal(stream.stats.steps, 1)
+  assert(stream.foam[i] < 0.01)
+})
+test('every registered wet prop has a baked drainage texture of the requested size', async () => {
+  for (const [id, asset] of Object.entries(wetAssets)) {
+    const map = await sharp('public/assets/' + id + '-runoff.png').metadata()
+    assert.equal(map.width, asset.size)
+    assert.equal(map.height, asset.size)
+    assert.equal(map.channels, 3)
+  }
+})

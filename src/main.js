@@ -1,0 +1,596 @@
+import { islandClock, formatTime, isNight, initialHour, hourMs } from './day.js'
+import { waterSettings } from './quality.js'
+import { assets } from './geometry.js'
+import { makeRenderer, createView } from './renderer.js'
+import { Walker } from './physics.js'
+import { controls } from './input.js'
+import { createDisplay, isHandheld } from './display.js'
+import { desktopInstall } from './desktop-install.js'
+import { duration, runStep } from './route.js'
+import { settleGpu } from './startup.js'
+import {
+  openingFrames,
+  summarize,
+  metricString,
+  walkProfile,
+  sectionNames,
+  walkSummary,
+} from './telemetry.js'
+import { gpuTiming } from './gpu-timing.js'
+import { takeInvitation, submitWalk } from './private-walk.js'
+import { land } from './coast.js'
+const $ = (id) => document.getElementById(id),
+  body = document.body,
+  canvas = $('scene')
+const params = new URLSearchParams(location.search)
+const invitation = takeInvitation(location, window.history)
+const touch = isHandheld()
+body.classList.toggle('touch', touch)
+if (!touch && location.protocol === 'https:') desktopInstall(window, $('install'))
+async function main() {
+  const { renderer, driver } = makeRenderer(canvas)
+  // Install this before allocating the first GPU resources, including on mobile.
+  canvas.addEventListener('webglcontextrestored', () => location.reload())
+  $('driver').textContent = driver
+  const progress = $('loading').querySelector('progress')
+  const stage = (label, value) => {
+    $('state').textContent = label
+    progress.value = value
+  }
+  const loaded = await assets((p) => {
+    progress.value = p * 60
+  })
+  stage('Preparing light and water', 62)
+  await new Promise(requestAnimationFrame)
+  const view = createView(renderer, loaded)
+  stage('Preparing the coast', 70)
+  await new Promise(requestAnimationFrame)
+  await view.prepare(initialHour, stage)
+  const player = new Walker(
+    view.colliders,
+    (...a) => view.water.impact(...a),
+    (...a) => view.memory.stepAt(...a),
+    (x, z, t) => view.swash.level(x, z, t),
+  )
+  let storage
+  try {
+    if (!params.has('verify')) storage = window.localStorage
+  } catch {}
+  const timeline = islandClock(Date.now(), storage, params.get('hour'))
+  let hour = timeline.read(Date.now()),
+    time = 1.3,
+    scale = 1,
+    last = 0,
+    sampled = 0,
+    notice,
+    benchmark = null,
+    lastRun = null,
+    ready = false,
+    manual = false
+  const display = createDisplay({
+    mobile: touch,
+    landscape: $('landscape'),
+    fullscreen: $('fullscreen'),
+    note,
+    resize() {
+      input.clear()
+      if (benchmark) endTest(false)
+      resize()
+    },
+  })
+  const frames = [],
+    opening = openingFrames()
+  const resolution = () => canvas.width + ' × ' + canvas.height
+  // Native device pixels, limited only by the largest supported target.
+  const gl = renderer.getContext()
+  const maxSide = Math.min(
+    gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
+    gl.getParameter(gl.MAX_TEXTURE_SIZE),
+  )
+  const [maxWidth, maxHeight] = gl.getParameter(gl.MAX_VIEWPORT_DIMS)
+  function resize() {
+    scale = Math.min(
+      1,
+      Math.min(maxSide, maxWidth) / (display.width * devicePixelRatio),
+      Math.min(maxSide, maxHeight) / (display.height * devicePixelRatio),
+    )
+    const w = Math.max(2, Math.round(display.width * devicePixelRatio * scale)),
+      h = Math.max(2, Math.round(display.height * devicePixelRatio * scale))
+    view.resize(w, h, display.width / display.height)
+    $('internal').textContent = 'WebGL 2  ·  ' + resolution()
+    $('resolution').textContent = 'Three.js · WebGL 2 · ' + resolution()
+    frames.length = 0
+  }
+  function setPerspective(third) {
+    if (benchmark) return
+    player.third = third
+    const swap = $('swapView')
+    swap.setAttribute('aria-label', third ? 'Switch to first person' : 'Switch to third person')
+    swap.querySelector('use').setAttribute('href', third ? '#eyeView' : '#personView')
+    for (const [id, active] of [
+      ['firstPerson', !third],
+      ['thirdPerson', third],
+    ]) {
+      $(id).classList.toggle('selected', active)
+      $(id).setAttribute('aria-pressed', active)
+    }
+  }
+  function toggleView() {
+    setPerspective(!player.third)
+  }
+  let lastMinute = -1
+  function clock(h, seek = false) {
+    hour = h
+    const minute = Math.floor(h * 60 + 1e-7)
+    if (!seek && minute === lastMinute) return
+    lastMinute = minute
+    const stamp = formatTime(h)
+    if (!seek) $('hour').value = Math.min(23.95, h)
+    $('hour').setAttribute('aria-valuetext', stamp)
+    $('time').textContent = stamp
+    $('clock')
+      .querySelector('use')
+      .setAttribute('href', isNight(h) ? '#moon' : '#sun')
+    $('clock').setAttribute('aria-label', 'Island time ' + stamp + ', change time of day')
+  }
+  function note(text) {
+    $('note').textContent = text
+    $('note').hidden = false
+    clearTimeout(notice)
+    notice = setTimeout(() => ($('note').hidden = true), 2700)
+  }
+  function close() {
+    $('invitation').hidden = $('panel').hidden = $('result').hidden = true
+    body.classList.remove('menu')
+    $('settings').setAttribute('aria-expanded', 'false')
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+  }
+  function lockOff() {
+    if (document.pointerLockElement) document.exitPointerLock()
+    body.classList.remove('clean')
+    input.clear()
+  }
+  function settings() {
+    if (!$('panel').hidden) {
+      close()
+      return
+    }
+    if (benchmark) endTest(false)
+    lockOff()
+    close()
+    body.classList.add('menu')
+    $('panel').hidden = false
+    $('panel').scrollTop = 0
+    $('settings').setAttribute('aria-expanded', 'true')
+  }
+  function showMetrics(on = !$('pin').checked) {
+    $('pin').checked = on
+    $('telemetry').hidden = !on
+  }
+  function reset() {
+    if (benchmark) endTest(false)
+    close()
+    player.reset()
+    time = 1.3
+    view.reset()
+    input.clear()
+  }
+  function beginTest() {
+    if (!ready) return
+    if (benchmark) {
+      endTest(false)
+      return
+    }
+    lockOff()
+    reset()
+    clock(initialHour)
+    showMetrics(true)
+    $('note').hidden = true
+    $('running').hidden = false
+    $('swapView').disabled = true
+    body.classList.add('testing')
+    benchmark = {
+      shadows: view.shadows.passes.moving,
+      fixed: view.shadows.passes.static,
+      lightFrames: view.caustics.passes,
+      start: null,
+      elapsed: 0,
+      frames: [],
+      workload: [],
+      gpu: gpuTiming(gl),
+      previous: null,
+    }
+    $('running').querySelector('div').style.width = '0%'
+  }
+  function endTest(success) {
+    const run = benchmark
+    benchmark = null
+    if (!run) return
+    run.gpu?.dispose()
+    body.classList.remove('testing')
+    $('running').hidden = true
+    $('swapView').disabled = false
+    if (!success) {
+      note(run.ticket ? 'Walk stopped. Nothing sent.' : 'Walk stopped')
+      return
+    }
+    const data = summarize(run.frames)
+    if (!data) {
+      note('No frame samples')
+      return
+    }
+    lastRun = {
+      timestamp: new Date().toISOString(),
+      browser: navigator.userAgent,
+      renderer: 'Three.js r187 · WebGL 2',
+      driver,
+      view: player.third ? 'Third person' : 'First person',
+      fixedShadowFrames: view.shadows.passes.static - run.fixed,
+      movingShadowFrames: view.shadows.passes.moving - run.shadows,
+      quality: 'High',
+      lighting: 'Advanced',
+      gi: 'Off',
+      water: { ...waterSettings },
+      causticFrames: view.caustics.passes - run.lightFrames,
+      rockSpray: view.water.wash.total,
+      ledgeDrips: view.water.wash.drips,
+      diveBubbles: view.water.air.total,
+      crestSpray: view.water.wash.lipTotal,
+      shoreImplementation: view.swash.kernel ? 'WebAssembly' : 'JavaScript',
+      sections: walkProfile(run.frames, run.workload),
+      gpuTimerAvailable: !!run.gpu,
+      creek: { ...view.swash.spring.stats },
+      shallowWater: { ...view.swash.pool.stats },
+      sandPools: { ...view.swash.sand.stats },
+      swimming: {
+        seconds: player.swimTime,
+        metres: player.swam,
+        submergedSeconds: player.underTime,
+        dives: player.dives,
+        strokes: player.strokes,
+      },
+      waveletSteps: view.water.wavelets.stats.steps,
+      sprayReturns: view.water.wavelets.stats.drops,
+      rippleImpacts: view.water.wavelets.stats.impacts,
+      seaMist: view.water.haze.total,
+      probeBytes: view.indirect.bytes,
+      localProbeFrames: 0,
+      resolution: resolution(),
+      scale,
+      hour,
+      seconds: run.elapsed,
+      ...data,
+      metres: player.distance,
+      wetSteps: player.wetSteps,
+      stoneSplashes: player.splashes,
+      frameIntervalsMs: run.frames,
+    }
+    $('report').innerHTML =
+      '<b>' +
+      metricString(data) +
+      '</b>95th percentile &nbsp; ' +
+      data.p95.toFixed(1) +
+      ' ms<br>' +
+      lastRun.quality +
+      ' · ' +
+      lastRun.lighting +
+      ' · ' +
+      resolution() +
+      ' · WebGL 2<br>' +
+      data.frames +
+      ' frames · ' +
+      run.elapsed.toFixed(1) +
+      ' seconds'
+    $('previous').hidden = false
+    $('previous').textContent = 'Last walk · ' + metricString(data) + ' · ' + resolution()
+    $('walkDriver').textContent = driver
+    const table = $('splits').tBodies[0]
+    table.replaceChildren()
+    for (const [key, stats] of Object.entries(lastRun.sections)) {
+      const row = table.insertRow()
+      row.insertCell().textContent = sectionNames[key]
+      for (const n of [stats.fps, stats.p95, stats.shoreCpuMs]) {
+        row.insertCell().textContent = n.toFixed(1)
+      }
+    }
+    $('copyReport').textContent = 'Copy summary'
+    $('delivery').hidden = !run.ticket
+    if (run.ticket) deliver(run.ticket, lastRun)
+    $('result').hidden = false
+    $('result').scrollTop = 0
+    body.classList.add('menu')
+  }
+  async function deliver(ticket, result) {
+    $('delivery').textContent = 'Sending private report…'
+    const sent = await submitWalk(ticket, result).catch(() => false)
+    if (lastRun === result) {
+      $('delivery').textContent = sent
+        ? 'Report sent privately. Expires within one hour.'
+        : 'Delivery unconfirmed. Copy the summary or save your measurements.'
+    }
+  }
+  async function copyReport() {
+    if (!lastRun) return
+    try {
+      await navigator.clipboard.writeText(walkSummary(lastRun))
+      $('copyReport').textContent = 'Summary copied'
+    } catch {
+      $('copyReport').textContent = 'Copy blocked. Use Save measurements'
+    }
+  }
+  function download() {
+    if (!lastRun) return
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(
+      new Blob([JSON.stringify(lastRun, null, 2)], { type: 'application/json' }),
+    )
+    a.download = 'anua-' + Date.now() + '.json'
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+  }
+  function drop() {
+    player.drop()
+    if (player.z > 4.6) note('Walk closer to the water for a splash')
+  }
+  let lastAction = 'Jump',
+    offshore = false
+  function swimControls() {
+    const action = player.swimming ? (player.diving ? 'Surface' : 'Dive') : 'Jump'
+    if (action !== lastAction) {
+      const button = $('jump')
+      button.setAttribute('aria-label', action)
+      button.querySelector('use').setAttribute('href', action === 'Dive' ? '#diveIcon' : '#jumpIcon')
+      $('drop').hidden = player.diving
+      lastAction = action
+    }
+    if (player.returnFlow > 0.22 && !offshore) note('The current turns back toward the cove')
+    offshore = player.returnFlow > 0.22
+  }
+  function jump() {
+    if (player.jump(time)) swimControls()
+  }
+  const input = controls(
+    canvas,
+    player,
+    {
+      jump,
+      active: () => ready && !benchmark && !body.classList.contains('menu'),
+      magnification: () => view.camera.zoom,
+      zoom: (steps) => view.zoom(steps, player.third),
+      escape: () => {
+        if (benchmark) endTest(false)
+        close()
+        body.classList.remove('clean')
+      },
+      settings,
+      note,
+      drop,
+      reset,
+      toggleView,
+      metrics: showMetrics,
+      test: beginTest,
+      toggleUI: () => {
+        close()
+        body.classList.toggle('clean')
+      },
+    },
+    display,
+  )
+  for (const [id, fn] of Object.entries({
+    settings,
+    dismiss: close,
+    clock: () => {
+      settings()
+      if (!$('panel').hidden) $('hour').focus({ preventScroll: true })
+    },
+    reset,
+    benchmark: beginTest,
+    decline: close,
+    localWalk: beginTest,
+    shareWalk: (event) => {
+      if (!event.isTrusted || !invitation || $('invitation').hidden || benchmark || document.hidden)
+        return
+      beginTest()
+      benchmark.ticket = invitation
+    },
+    copyReport,
+    save: download,
+    again: beginTest,
+    closeResult: close,
+    stopWalk: () => endTest(false),
+    firstPerson: () => setPerspective(false),
+    thirdPerson: () => setPerspective(true),
+  }))
+    $(id).onclick = fn
+  // Chrome may suppress the synthetic click after a drag or a second
+  // finger. Act at touch-down, including while the stick is held.
+  for (const [id, action] of Object.entries({ jump, drop, swapView: toggleView })) {
+    $(id).addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'touch') {
+        event.preventDefault()
+        action()
+      }
+    })
+    $(id).onclick = (event) => {
+      if (event.pointerType !== 'touch') action()
+    }
+  }
+  $('hour').oninput = (e) => {
+    const now = Date.now()
+    timeline.set(+e.target.value, now)
+    clock(timeline.read(now), true)
+  }
+  $('pin').onchange = (e) => showMetrics(e.target.checked)
+  document.addEventListener('visibilitychange', () => {
+    last = 0
+    frames.length = 0
+    if (document.hidden && benchmark) endTest(false)
+  })
+  canvas.addEventListener('webglcontextlost', () => {
+    if (benchmark) endTest(false)
+    note('Rendering interrupted. Waiting for the device…')
+  })
+  function tick() {
+    if (manual) return
+    const now = performance.now(),
+      ms = last ? now - last : 0
+    last = now
+    if (ms > 0) frames.push(ms)
+    if (ready && !opening.complete && !document.hidden) {
+      opening.add(ms)
+      if (opening.complete || now - sampled >= 550) $('opening').textContent = opening.label()
+    }
+    if (now - sampled >= 550 && frames.length) {
+      const data = summarize(frames)
+      $('numbers').textContent = $('rates').textContent = metricString(data)
+      frames.length = 0
+      sampled = now
+    }
+    if (benchmark) {
+      const b = benchmark
+      b.tickStart = now
+      if (b.start === null) {
+        b.start = now
+        b.previous = now
+      } else {
+        b.frames.push(now - b.previous)
+        b.previous = now
+      }
+      const progress = Math.min(duration, (now - b.start) / 1000)
+      // Benchmark at a repeatable starting phase with the same moving sun.
+      clock(initialHour + (progress * 1000) / hourMs)
+      time += progress - b.elapsed
+      runStep(player, b.elapsed, progress, time)
+      b.elapsed = progress
+      $('timer').textContent = Math.ceil(duration - progress) + ' s'
+      $('running').querySelector('div').style.width = (100 * progress) / duration + '%'
+      if (progress >= duration) {
+        b.elapsed = (now - b.start) / 1000
+        endTest(true)
+      }
+    } else {
+      clock(timeline.read(Date.now()))
+      const dt = Math.min(0.18, ms * 0.001)
+      time += dt
+      player.move(input.read(), dt, time)
+    }
+    swimControls()
+    view.render(player, time, hour, player.pebble, benchmark)
+    if (ready) requestAnimationFrame(tick)
+  }
+  // Fresh loads start on the sand beside the west outcrop. Reset and the
+  // measured walk still use the jungle trail. Entries store x, z, yaw, pitch,
+  // wave time and the number of steps used to warm up the shore.
+  const start = params.get('start')
+  const starts = new Map([
+    ['beach', [-5.1, 1.51, 0.245, -0.43, 1.3, 18]],
+    ['palms', [-0.4, 14.5, -1.22, 0.07, 1.3, 0]],
+    ['set', [-8.28, -0.27, 0.19, -0.449, 16.4, 32]],
+    ['cenote', [5.08, 15.91, -0.54, -0.44, 11.9, 22]],
+    ['creek', [7.77, 10.4, 0.39, -0.42, 12.1, 22]],
+    ['outlet', [4.86, 1.82, -0.53, -0.46, 17.25, 28]],
+    ['runoff', [-11.83, -1.56, -1.093, -0.745, 18.85, 42]],
+    ['pools', [-2.65, 2.27, -0.46, -0.7, 21.04, 38]],
+    ['swim', [-2.27, -15.65, -0.39, -0.26, 7.5, 12]],
+    ['rollers', [-2.68, 0.85, -0.53, -0.35, 2.22, 30]],
+    ['surf', [-1.4, -0.69, -0.38, -0.39, 8.42, 12]],
+    ['shallows', [-2.3, -6, -0.25, -1.02, 5.54, 12]],
+    ['rocks', [5.85, -7.84, -2.33, -0.5, 8.44, 25]],
+    ['pool', [-8.28, -0.27, -0.32, -0.78, 2.13, 31]],
+    ['inlet', [-6.9, -4.05, 2.71, -0.63, 2.26, 33]],
+    ['wash', [-4.85, -5.4, 2.55, -0.48, 10.91, 25]],
+  ])
+  if (start !== 'trail') {
+    const [x, z, yaw, pitch, t, steps] = starts.get(start) ?? starts.get('beach')
+    Object.assign(player, { x, z, y: land(x, z) + 1.62, yaw, heading: yaw, pitch })
+    time = t
+    // Start with some swash history even when a link opens at the beach.
+    for (let j = steps; j > 0; j--) {
+      view.swash.update(time - j / 15, hour)
+      view.water.step(time - j / 15, player)
+    }
+  }
+  if (start === 'swim') {
+    player.y = player.surface(player.x, player.z, time) + 0.22
+    player.move({ forward: 0, side: 0 }, 0.8, time)
+  }
+  setPerspective(player.third)
+  clock(hour)
+  resize()
+  if (params.has('stats')) showMetrics(true)
+  // An opt-in inspection API for the automated browser checks. No external I/O.
+  if (params.has('verify')) {
+    window.anua = {
+      player,
+      driver,
+      get graphics() {
+        return { ...waterSettings }
+      },
+      renderer,
+      read: input.read,
+      get view() {
+        return view
+      },
+      get result() {
+        return lastRun
+      },
+      get hour() {
+        return hour
+      },
+      get t() {
+        return time
+      },
+      stop() {
+        manual = true
+      },
+      resume() {
+        if (manual) {
+          manual = false
+          last = 0
+          requestAnimationFrame(tick)
+        }
+      },
+      frame(x, z, yaw, pitch, t = time, h = hour) {
+        manual = true
+        clock(h)
+        Object.assign(player, { x, z, y: land(x, z) + 1.62, yaw, pitch })
+        time = t
+        swimControls()
+        view.render(player, time, hour, player.pebble)
+      },
+      advance(dt) {
+        time += dt
+        player.move(input.read(), dt, time)
+        swimControls()
+        view.render(player, time, hour, player.pebble)
+      },
+      route(from, to) {
+        runStep(player, from, to, time + to - from)
+        time += to - from
+        swimControls()
+        view.render(player, time, hour, player.pebble)
+      },
+    }
+  }
+  // Run the actual opening frame behind the cover too. This includes the
+  // full-size post passes, caustics and water targets. Don't count the
+  // startup queue or advance gameplay physics while waiting on the GPU.
+  tick()
+  progress.value = 99
+  await settleGpu(gl)
+  ready = true
+  last = sampled = performance.now()
+  frames.length = 0
+  progress.value = 100
+  $('loading').hidden = true
+  body.dataset.ready = 'true'
+  if (invitation) {
+    body.classList.add('menu')
+    $('invitation').hidden = false
+  } else if (params.has('bench')) beginTest()
+  requestAnimationFrame(tick)
+}
+main().catch((error) => {
+  console.error(error)
+  $('state').textContent = 'Could not start the cove. Check WebGL 2 and reload. ' + error.message
+})

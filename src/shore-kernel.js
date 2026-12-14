@@ -1,0 +1,176 @@
+import { binary } from './shore-binary.js'
+import { waveTrain, waveClock } from './surf.js'
+import { smooth } from './coast.js'
+
+// One fixed memory per loaded coast. Texture images, spray and the solver all
+// use the same typed views. No copying the full survey across the JS/Wasm
+// boundary each frame. Compile once and fall back to JS on restricted pages.
+let module
+export function shoreKernel(s) {
+  if (!s.cells.length || !s.flow.map || !s.cells[0].wave) return null
+  const cells = s.cells,
+    contact = s.contact
+  const shoreKeys = [
+    'film',
+    'wet',
+    'velocityX',
+    'velocityZ',
+    'previousHeight',
+    'runup',
+    'drain',
+    'surge',
+    'foam',
+    'nextFoam',
+    'data',
+    'current',
+  ]
+  const surveyKeys = ['signal', 'active', 'dose', 'bytes']
+  const modelKeys = ['bed', 'depth', 'u', 'v', 'c', 'next', 'qx', 'qz', 'mass', 'head', 'speed']
+  const models = [s.pool.model, s.sand.model, s.spring.model]
+  const tables = []
+  function plan(target, keys) {
+    for (const key of keys) tables.push({ target, key, source: target[key] })
+  }
+  plan(s, shoreKeys)
+  plan(contact, surveyKeys)
+  for (const m of models) plan(m, modelKeys)
+  const bands = { train: new Uint8Array(waveTrain()), frame: new Float64Array(31) }
+  if (!bands.train.length) return null
+  plan(bands, ['train', 'frame'])
+  const batches = [s, s.pool, s.sand, s.spring].map((owner) => {
+    const list = owner === s ? s.cells : owner.mouth || owner.open
+    const batch = { owner, list, coeff: new Float32Array(list.length * 16) }
+    plan(batch, ['coeff'])
+    if (owner !== s) {
+      batch.output = new Float64Array(list.length * 3)
+      plan(batch, ['output'])
+    }
+    return batch
+  })
+  let api, base
+  try {
+    module ??= new WebAssembly.Module(Uint8Array.from(atob(binary), (x) => x.charCodeAt(0)))
+    api = new WebAssembly.Instance(module).exports
+    base = api.__heap_base.value
+    let end = base + cells.length * 16 * 8
+    for (const entry of tables) {
+      entry.offset = end
+      end += (entry.source.byteLength + 7) & ~7
+    }
+    api.memory.grow(Math.max(0, Math.ceil((end - api.memory.buffer.byteLength) / 65536)))
+  } catch {
+    return null
+  }
+  const buffer = api.memory.buffer
+  const site = new Float64Array(buffer, base, cells.length * 9)
+  const state = new Float64Array(buffer, base + site.byteLength, cells.length * 7)
+  const q = s.flow.map.image.data
+  for (let id = 0; id < cells.length; id++) {
+    const { i, y, fx, fz, blend, basin } = cells[id]
+    const j = 4 * i,
+      prox = 1 - smooth(0, 1.15, q[j + 2] / 127.5)
+    site.set(
+      [
+        i,
+        y,
+        fx,
+        fz,
+        prox,
+        prox ? (q[j] - 128) / 127 : 0,
+        prox ? (q[j + 1] - 128) / 127 : 0,
+        blend || 0,
+        basin === s.spring ? 1 : 0,
+      ],
+      id * 9,
+    )
+  }
+  for (const { target, key, source, offset } of tables) {
+    const a = new source.constructor(buffer, offset, source.length)
+    a.set(source)
+    target[key] = a
+  }
+  s.front = s.data.subarray(4 * s.w * s.h)
+  s.map.image.data = s.data
+  s.currentMap.image.data = s.current
+  contact.forcing.image.data = contact.signal
+  contact.wet.image.data = contact.bytes
+  for (const m of models) {
+    const pointers = modelKeys.map((k) => m[k].byteOffset)
+    m.integrate = (dt) => api.integrate(m.w, m.n, dt, m.dx, ...pointers)
+  }
+  const local = []
+  for (const { owner, list, coeff, output } of batches) {
+    for (let j = 0; j < list.length; j++) {
+      const cell = list[j]
+      const params = cell.wave || cell.coeff
+      if (owner === s && cell.blend === 1) coeff[j * 16 + 11] = -1
+      else coeff.set(params, j * 16)
+      if (owner === s && cell.blend) local.push(j)
+    }
+    const destination = output || state
+    owner.bulkWaves = (t) => {
+      waveClock(t, bands.frame)
+      api.waves(
+        list.length,
+        coeff.byteOffset,
+        bands.train.byteOffset,
+        bands.frame.byteOffset,
+        destination.byteOffset,
+        owner === s ? 7 : 3,
+      )
+      return destination
+    }
+  }
+  return function step(t, dt, rate, first, decay, drainFilm, surgeDecay, foamDecay, momentum) {
+    s.bulkWaves(t)
+    for (let j = 0; j < local.length; j++) {
+      const id = local[j],
+        cell = cells[id],
+        k = id * 7
+      const pool = cell.basin,
+        at = cell.poolIndex,
+        m = pool.model
+      const stream = pool === s.spring
+      const h = stream ? pool.sample(pool.waterline, cell.x, cell.z) : pool.waterline[at]
+      state[k] += (h - state[k]) * cell.blend
+      state[k + 3] = pool.shear[at]
+      state[k + 4] = m.u[at]
+      state[k + 5] = m.v[at]
+      state[k + 6] = stream ? pool.foam[at] : m.c[at]
+    }
+    api.swash(
+      cells.length,
+      s.w,
+      s.w * s.h,
+      site.byteOffset,
+      state.byteOffset,
+      s.film.byteOffset,
+      s.wet.byteOffset,
+      s.velocityX.byteOffset,
+      s.velocityZ.byteOffset,
+      s.previousHeight.byteOffset,
+      s.runup.byteOffset,
+      s.drain.byteOffset,
+      s.surge.byteOffset,
+      s.foam.byteOffset,
+      s.nextFoam.byteOffset,
+      s.data.byteOffset,
+      s.current.byteOffset,
+      contact.signal.byteOffset,
+      contact.active.byteOffset,
+      contact.dose.byteOffset,
+      contact.bytes.byteOffset,
+      dt,
+      rate,
+      +first,
+      decay,
+      drainFilm,
+      surgeDecay,
+      foamDecay,
+      momentum,
+      contact.retention,
+      contact.film,
+      contact.runoff,
+    )
+  }
+}

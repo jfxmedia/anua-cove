@@ -1,0 +1,412 @@
+import { wetAssets } from './wet-assets.js'
+import { head, section, channelWeight } from './spring-layout.js'
+import * as T from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { outlets } from './rock-outlets.js'
+import { makeSurface } from './surfaces.js'
+import { land, rng, shore, smooth, pigments } from './coast.js'
+function url(path) {
+  return globalThis.anuaFiles?.[path] || './assets/' + path
+}
+export async function assets(progress) {
+  const meshes = {},
+    tex = {}
+  const models = [...Object.keys(wetAssets), 'tree', 'leaves', 'fern', 'calathea', 'arum']
+  const maps = [
+    ...models.map((id) => wetAssets[id]?.material || id),
+    ...['roots', 'moss', 'bloom', 'chip', 'stick', 'strata', 'blade'].flatMap((id) => [id, id + '-n']),
+    'sand',
+    'earth',
+    'dune',
+    'bark',
+    'frond',
+    'sky',
+    'roots-arm',
+    ...Object.entries(wetAssets).flatMap(([id, a]) => [
+      id + '-runoff',
+      ...(a.arm ? [(a.material || id) + '-arm'] : []),
+      ...(a.normal ? [(a.material || id) + '-n'] : []),
+    ]),
+    ...['leaves', 'fern', 'calathea', 'arum', 'sand', 'earth', 'dune', 'bark'].map((id) => id + '-n'),
+    'foam',
+    'shell-n',
+    'tree-n',
+    'capillary',
+    'swell',
+    'light',
+    'skin',
+    'shirt',
+    'shirt-n',
+    'shorts',
+    'shorts-n',
+    'brows',
+    'hair',
+    'eyes',
+  ]
+  const loader = new GLTFLoader(),
+    images = new T.TextureLoader()
+  let traveler
+  const jobs = [
+    async () => {
+      traveler = (await loader.loadAsync(url('traveler.glb'))).scene
+    },
+  ]
+  for (const id of new Set(maps))
+    jobs.push(async () => {
+      const ext =
+        ['foam', 'capillary', 'light', 'swell'].includes(id) || id.endsWith('-runoff') ? '.png' : '.webp'
+      const map = await images.loadAsync(url(id + ext))
+      map.wrapS = map.wrapT = T.RepeatWrapping
+      if (id === 'sky') map.wrapT = T.ClampToEdgeWrapping
+      map.flipY = id === 'frond'
+      map.anisotropy = [
+        'sand',
+        'dune',
+        'earth',
+        'bark',
+        'frond',
+        'reef',
+        'tor',
+        'granite',
+        'shard',
+        'roots',
+        'blade',
+        'strata',
+        'moss',
+      ].includes(id.replace(/-n$/, ''))
+        ? id.endsWith('-n')
+          ? 2
+          : 4
+        : 1
+      if (id === 'swell') {
+        map.wrapS = map.wrapT = T.ClampToEdgeWrapping
+        map.minFilter = map.magFilter = T.LinearFilter
+        map.generateMipmaps = false
+      }
+      tex[id] = map
+    })
+  const extras = [
+    'roots0',
+    'roots1',
+    'roots2',
+    'bloom0',
+    'bloom1',
+    'bloom2',
+    'moss0',
+    'moss1',
+    'stick0',
+    'stick1',
+    'stick2',
+    'chip0',
+    'chip1',
+  ]
+  for (const id of [
+    ...extras,
+    ...models.flatMap((id) => (wetAssets[id] && !wetAssets[id].low ? [id] : [id, id + '-lo'])),
+  ])
+    jobs.push(async () => {
+      const gltf = await loader.loadAsync(url((wetAssets[id]?.model || id) + '.glb'))
+      const g = gltf.scene.children[0].geometry
+      if (wetAssets[id.replace(/-lo$/, '')]) {
+        g.computeBoundingBox()
+        const box = g.boundingBox,
+          c = box.getCenter(new T.Vector3()),
+          size = box.getSize(new T.Vector3())
+        const k = 1 / Math.max(size.x, size.z)
+        g.translate(-c.x, -box.min.y, -c.z)
+        g.scale(k, k, k)
+        g.computeBoundingBox()
+      }
+      meshes[id] = g
+    })
+  let i = 0,
+    n = 0
+  await Promise.all(
+    Array.from({ length: 8 }, async () => {
+      while (i < jobs.length) {
+        await jobs[i++]()
+        progress(++n / jobs.length)
+      }
+    }),
+  )
+  return { meshes, tex, traveler }
+}
+export function geometry(P, I, U = null, C = null) {
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.Float32BufferAttribute(P, 3))
+  if (U) g.setAttribute('uv', new T.Float32BufferAttribute(U, 2))
+  if (C) g.setAttribute('shade', new T.Float32BufferAttribute(C, 3))
+  g.setIndex(I)
+  g.computeVertexNormals()
+  return g
+}
+export function grid(xs, zs, getY, trim = false) {
+  const P = [],
+    I = [],
+    n = xs.length
+  for (let j = 0; j < zs.length; j++)
+    for (let i = 0; i < n; i++) {
+      const x = xs[i],
+        z = zs[j],
+        k = i + j * n
+      P.push(x, getY(x, z), z)
+      if (i * j && (!trim || z <= 5 || (x > 1.8 && x < 12.9)))
+        I.push(k - n - 1, k - 1, k - n, k - 1, k, k - n)
+    }
+  return geometry(P, I)
+}
+export const series = (a, b, n) => Array.from({ length: n + 1 }, (_, i) => a + ((b - a) * i) / n)
+export function scenery(scene, u, loaded, swash, colliders, compact) {
+  const { meshes, tex } = loaded
+  const materials = {}
+  const batches = new Map(),
+    v = new T.Object3D(),
+    shade = new T.Color()
+  function material(id, flags = []) {
+    const key = id + flags.join()
+    return (materials[key] ??= makeSurface(u, tex, id, flags))
+  }
+  // Layer 0 is the main view, 1 opts into sunlight and 2 adds reflection.
+  // sunShadows moves wind-blown and skinned casters from 1 to 3 at setup.
+  function add(g, m, cast = true, reflect = true) {
+    const o = new T.Mesh(g, m)
+    if (cast) o.layers.enable(1)
+    if (reflect) o.layers.enable(2)
+    scene.add(o)
+    return o
+  }
+  function batch(id, m, x, y, z, sx, sy, sz, a, color, cast = true, reflect = true, rz = 0) {
+    const key = [id, cast, reflect].join('/')
+    if (!batches.has(key)) batches.set(key, { id, m, cast, reflect, items: [] })
+    v.position.set(x, y, z)
+    v.scale.set(sx, sy, sz)
+    v.rotation.set(0, a, rz, 'YXZ')
+    v.updateMatrix()
+    const keyId = id.replace(/-lo$/, '')
+    if (swash.rocks && m.defines.RUNOFF && sx > 0.105) {
+      swash.rocks.capture(meshes[id], v.matrix)
+      // Use the actual instance transform, including non-uniform scale.
+      // Very small cobbles share the wet layer but don't spawn subpixel drops.
+      if (sx > 0.27 && y < 0.55 && z < 18.65 && z > -14 && Math.abs(x) < 19) {
+        swash.rocks.register(outlets[keyId], v.matrix, color[0], land, keyId)
+      }
+    }
+    batches.get(key).items.push([v.matrix.clone(), color])
+  }
+  function flush() {
+    for (const { id, m, cast, reflect, items } of batches.values()) {
+      const mesh = new T.InstancedMesh(meshes[id], m, items.length)
+      items.forEach(([matrix, col], i) => {
+        mesh.setMatrixAt(i, matrix)
+        mesh.setColorAt(i, shade.setRGB(...col))
+      })
+      mesh.name = id
+      if (cast) mesh.layers.enable(1)
+      if (reflect) mesh.layers.enable(2)
+      scene.add(mesh)
+    }
+    batches.clear()
+  }
+  return { meshes, swash, colliders, compact, material, add, batch, flush }
+}
+export function terrain(env) {
+  const { add, material, compact } = env
+  const nx = compact ? 153 : 247,
+    nz = compact ? 152 : 245
+  const xs = [
+    ...series(-78, -16, 35).slice(0, -1),
+    ...series(-16, 16, nx),
+    ...series(16, 78, 35).slice(1),
+  ]
+  const zs = [
+    ...series(-80, -30, 7).slice(0, -1),
+    ...series(-30, -10, compact ? 18 : 74).slice(0, -1),
+    ...series(-10, 20, nz),
+    ...series(20, 26, 62).slice(1),
+    ...series(26, 65, 30).slice(1),
+  ]
+  if (!compact) {
+    for (const axis of [xs, zs]) {
+      const min = axis === xs ? -3.75 : -1.125,
+        max = axis === xs ? 0.75 : 3
+      for (let j = axis.length - 1; j > 0; j--)
+        if (axis[j] >= min && axis[j] <= max) axis.splice(j, 0, (axis[j - 1] + axis[j]) * 0.5)
+    }
+  }
+  const floor = grid(xs, zs, land)
+  const vertices = floor.attributes.position,
+    paint = []
+  for (let i = 0; i < vertices.count; i++)
+    paint.push(...pigments(vertices.getX(i), vertices.getZ(i), vertices.getY(i)))
+  floor.setAttribute('shade', new T.Float32BufferAttribute(paint, 3))
+  add(floor, material('sand', ['GROUND', 'LOCAL_COLOR']), false, true).name =
+    'Forest floor, sand fan and seabed'
+  // Layered eroded silhouettes beyond the mouth. Leave a span of open horizon.
+  const ridge = material('earth', ['HEADLAND'])
+  const forest = material('earth', ['CANOPY', 'LOCAL_COLOR', 'DOUBLE'])
+  const rand = rng(78976)
+  for (const [cx, cz, span, height, depth, seed] of [
+    [-81, -98, 60, 12, 23, 9],
+    [95, -120, 67, 14, 29, 7],
+    [-122, -177, 106, 27, 37, 5],
+    [112, -214, 106, 29, 46, 2],
+    [13, -151, 9, 3.8, 8, 13],
+  ]) {
+    const shape = (x, z) => {
+      let a = (x - cx) / span,
+        b = (z - cz) / depth
+      const { sin, cos } = Math
+      const strength = Math.max(0, 1 - a * a - b * b)
+      const u = x + 3.7 * sin(z * 0.176 + seed) + 1.5 * cos(x * 0.29 + z * 0.38)
+      const v = z + 4.1 * cos(x * 0.13 + seed)
+      let h = 0.64 + 0.19 * sin(u * 0.121 + seed) + 0.14 * cos(0.31 * u + v * 0.173)
+      h +=
+        0.13 * Math.abs(sin(v * 0.36 - u * 0.274)) +
+        0.043 * sin(u * 0.72 + z * 0.53) +
+        0.018 * cos(x * 1.92 - z * 1.467)
+      return -1.8 + Math.pow(strength, 0.81) * height * h
+    }
+    const horizontal = Math.ceil(span * (compact ? 1.69 : 2.5))
+    const vertical = Math.ceil(depth * (compact ? 1 : 1.6))
+    add(
+      grid(series(cx - span, cx + span, horizontal), series(cz - depth, cz + depth, vertical), shape),
+      ridge,
+      false,
+      true,
+    )
+    // At a hundred metres the trees project to a few pixels each. Scatter
+    // clumps down each slope, oriented toward the playable part of the coast.
+    const P = [],
+      I = [],
+      C = [],
+      U = []
+    for (let j = 0; j < span * depth * (compact ? 0.88 : 1.61); j++) {
+      const x = cx + (rand() * 2 - 1) * span,
+        z = cz + (rand() * 2 - 1) * depth,
+        y = shape(x, z)
+      if (y < 0.21) continue
+      const gradient = Math.hypot(
+        shape(x + 0.7, z) - shape(x - 0.7, z),
+        shape(x, z + 0.7) - shape(x, z - 0.7),
+      )
+      if (gradient > 1.77 + rand() * 1.6) continue
+      const r = 0.36 + rand() * 0.65,
+        h = (0.72 + 0.52 * rand()) * r
+      const a = Math.atan2(-x, -z)
+      const dx = Math.cos(a) * r,
+        dz = -Math.sin(a) * r
+      const k = P.length / 3
+      const tone = (0.42 + 0.51 * rand()) * (0.63 + 0.37 * smooth(0.2, 3, y))
+      const hue = 0.68 + rand() * 0.52
+      for (const [u, v] of [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
+      ]) {
+        P.push(x + dx * u, y + h * (v + 0.13), z + dz * u)
+        U.push(u, v)
+        C.push(tone * hue, tone, tone * 0.87)
+      }
+      I.push(k, k + 1, k + 2, k + 2, k + 1, k + 3)
+    }
+    add(geometry(P, I, U, C), forest, false, true).name = 'Offshore canopy'
+  }
+}
+export function geology(env, rocks) {
+  const { meshes, batch, material, colliders, swash, compact } = env,
+    rand = rng(839)
+  for (const [id, x, z, size, a, burial, ys = 1] of rocks) {
+    const y = land(x, z) - burial * size
+    const near = Math.abs(x) < (compact ? 6.3 : 13) && z < 19
+    const asset = wetAssets[id]
+    if (!asset) throw Error('Add ' + id + ' to wet-assets.js and bake its drainage data')
+    const name = id + (!asset.low || (near && size > 1.38) ? '' : '-lo')
+    const box = meshes[id].boundingBox.getSize(new T.Vector3())
+    const shade = 0.77 + rand() * 0.37
+    batch(
+      name,
+      material(id, [asset.stone ? 'STONE' : asset.wood ? 'WOOD' : 'STRANDED', 'DOUBLE']),
+      x,
+      y,
+      z,
+      size,
+      size * ys,
+      size,
+      a,
+      [shade, shade * 0.99, shade * 0.98],
+      Math.abs(x) < 21 && z > -17,
+      true,
+    )
+    if (Math.abs(x) < 19 && z < 22) {
+      const rx = size * box.x * 0.483,
+        rz = size * box.z * 0.483
+      swash.brush(x, z, rx, rz, a, 0.87, true)
+      const relative = y - head(z) * channelWeight(x, z)
+      if (relative <= 0 && relative + size * ys * box.y >= 0)
+        swash.flow.cut(meshes[name], x, relative, z, size, a, ys)
+      if (size > 0.61)
+        colliders.push({
+          x,
+          z,
+          rx,
+          rz,
+          a,
+          top: y + box.y * size * ys,
+          kind: asset.wood ? 'wood' : 'rock',
+        })
+    }
+  }
+  for (let i = 0; i < (compact ? 278 : 435); i++) {
+    const k = rocks[(rand() * 21) | 0],
+      ring = i % 3 !== 0
+    const x = ring ? k[1] + (rand() - 0.5) * (k[3] + 2.9) : rand() * 28 - 14,
+      z = ring ? k[2] + (rand() - 0.5) * (k[3] + 2.3) : shore(x) + rand() * 10 - 4
+    const shell = i % 18 === 1,
+      sz = shell ? 0.065 + rand() * 0.1 : 0.032 + rand() ** 3 * (ring ? 0.43 : 0.17)
+    const id = shell ? 'shell' : 'pebble'
+    const tone = 0.57 + rand() * 1.27
+    batch(
+      shell ? id : id + (sz < 0.19 ? '-lo' : ''),
+      material(id, ['DOUBLE', 'STRANDED']),
+      x,
+      land(x, z) - sz * (shell ? 0.053 : 0.075),
+      z,
+      sz,
+      sz * (shell ? 1 : 1.46),
+      sz,
+      rand() * 6.28,
+      [tone, tone, tone],
+      sz > 0.12,
+      false,
+      (rand() - 0.5) * 0.29,
+    )
+    swash.brush(x, z, sz * 0.42, sz * 0.49, 0, 0.77)
+  }
+  // Sparse, sorted fragments on the pool rim and inside bends. The
+  // shallow sandy middle of the channel stays open and easy to read.
+  for (let i = 0; i < 188; i++) {
+    const z = 1.28 + rand() * 15.09,
+      side = Math.sin(1.25 * z + rand() * 2.1) > 0.07 ? -1 : 1
+    const x = section(z) + side * section(z, side === 1 ? 3 : 2) * (0.71 + 0.24 * rand() + 0.36 * rand())
+    const size = (0.021 + rand() ** 3 * 0.139) * (z > 11.6 ? 1.44 : 0.71)
+    const id = i % 13 === 2 ? 'shell' : 'pebble',
+      tone = 0.84 + rand() * 0.68
+    const y = land(x, z) - 0.11 * size
+    batch(
+      id,
+      material(id, ['STRANDED', 'DOUBLE']),
+      x,
+      y,
+      z,
+      size,
+      size * 1.38,
+      size,
+      rand() * 6.28,
+      [tone, tone * 0.98, tone * 0.92],
+      size > 0.13,
+      false,
+    )
+  }
+  swash.contact?.survey(swash.rocks)
+}

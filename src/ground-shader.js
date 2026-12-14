@@ -1,0 +1,163 @@
+// Source swatches contain diffuse RGB + roughness and GL normals + height.
+// All samples, including the mirror, address the same world-space trail.
+export const groundHelpers = `
+#ifdef GROUND
+uniform sampler2D printMap;
+uniform highp sampler2DArray terrainMaps;
+const float SAND_COLOR=0., SAND_RELIEF=1., DUNE_COLOR=2., DUNE_RELIEF=3., SOIL_COLOR=4., SOIL_RELIEF=5.;
+vec4 groundMap(float layer, vec2 uv){
+ return texture(terrainMaps,vec3(uv,layer));
+}
+uniform vec2 printCenter;
+vec4 biomeTex(sampler2D bank,vec2 uv,vec2 tile){
+ return textureGrad(bank,.5*tile+.0078125+fract(uv)*.484375,dFdx(uv)*.484375,dFdy(uv)*.484375);
+}
+#endif
+
+// Differentiate a scalar height in metres, using the actual deformed surface.
+// Project its gradient into the tangent plane even on steep banks.
+vec3 surfaceSlope(vec3 n,float h){
+ vec3 dx=dFdx(pos),dy=dFdy(pos);
+ vec3 a=cross(dy,n),b=cross(n,dx);
+ float det=dot(dx,a);
+ vec3 g=sign(det)*(a*dFdx(h)+b*dFdy(h))/max(abs(det),1.e-9);
+ return g*inversesqrt(1.+dot(g,g)*1.7);
+}
+`
+export const groundShader = `
+  vec2 location=pos.xz;
+  float macro=texture2D(grit,location*.046).r;
+  float grain=texture2D(grit,location*1.43).b;
+  float dapple=texture2D(grit,location*.39).r;
+  float feather=(macro-.5)*.32+(detail-.5)*.58+(dapple-.5)*.32+.114*(grain-.5);
+  float soil=smoothstep(.015,.87,tint.r+feather)*smoothstep(.17,.73,pos.y);
+  float dry=smoothstep(-.16,.73,pos.y+macro*.37+detail*.27-.33);
+  float shelly=smoothstep(.21,.9,tint.b+feather+.18*(dapple-.5))*smoothstep(.05,.32,pos.y);
+  float rot=smoothstep(.17,.63,tint.g+feather*.87);
+  float damp=smoothstep(.47,.86,tint.g+feather*1.17+.043*grain);
+  float mat=smoothstep(.34,.87,tint.r+.93*feather);
+  float depth=seaLine-pos.y;
+  vec4 front=tidalFront(location);
+  vec2 offset=(location-printCenter)*.1;
+  vec4 print=texture2D(printMap,offset+.5)*(1.-smoothstep(.41,.495,max(abs(offset.x),abs(offset.y))));
+  print*=1.-smoothstep(.0,.045,depth);
+  // A pressure depression and the much smaller displaced lip. The offset
+  // affects surface relief only, never the shoreline or the physics bed.
+  float printHeight=(.0035*print.g-.0135*print.r)*(.9+.20*grain);
+  float nearDetail=1.-smoothstep(3.,8.,length(pos-cameraPosition));
+  vec2 shift=v.xz*nearDetail/max(.42,dot(n,v));
+  location+=shift*printHeight;
+  vec2 uv=location*.47;
+  vec2 sandUV=uv*.87+detail*.032;
+  vec2 soilUV=uv*.78;
+  vec2 duv=location*.48+vec2(.71,.14)*macro;
+  vec2 shellUV=location*.76+detail*.047;
+  vec2 muv=location*.65+detail*.064;
+  #ifndef MOBILE
+   // Close to the eye, use the measured variation in relief to shift
+   // the albedo and normal together. Keep UVs continuous at atlas seams.
+   vec2 moveUV=shift*(1.-smoothstep(-.03,.24,depth));
+   uv+=moveUV*.0053*(groundMap(SAND_RELIEF,uv).a-.52);
+   sandUV+=moveUV*.0034*(groundMap(DUNE_RELIEF,sandUV).a-.52);
+   soilUV+=moveUV*.007*(groundMap(SOIL_RELIEF,soilUV).a-.52);
+   duv+=moveUV*.011*(biomeTex(strataN,duv,vec2(0.,0.)).a-.52);
+   shellUV+=moveUV*.009*(biomeTex(strataN,shellUV,vec2(1.)).a-.52);
+  #endif
+  vec4 a=groundMap(SAND_COLOR,uv), b=groundMap(DUNE_COLOR,sandUV);
+  a.rgb*=vec3(1.49,1.55,1.63);
+  b.rgb*=vec3(1.04,1.104,1.21);
+  vec4 surface=mix(a,b,.27+.51*dry);
+  surface.rgb*=.87+.23*macro;
+  vec4 bumps=mix(groundMap(SAND_RELIEF,uv),groundMap(DUNE_RELIEF,sandUV),dry*.58);
+  vec4 gritColor=biomeTex(strata,shellUV,vec2(1.));
+  gritColor.rgb*=vec3(1.24,1.29,1.31);
+  vec4 gritNormal=biomeTex(strataN,shellUV,vec2(1.));
+  float shellMix=shelly*smoothstep(.04,.8,.51+gritNormal.a-bumps.a*.83);
+  surface=mix(surface,gritColor,.69*shellMix);
+  bumps=mix(bumps,gritNormal,shellMix*.78);
+  // Raised fragments of curled litter persist where the different
+  // ground materials interleave. Fine humus settles in the hollows.
+  vec4 mulch=biomeTex(strata,duv,vec2(0.));
+  vec4 decay=biomeTex(strata,duv*1.29,vec2(1.,0.));
+  vec4 shoots=biomeTex(strata,muv,vec2(0.,1.));
+  mulch.rgb*=vec3(.78,.85,.72);
+  decay.rgb*=vec3(.88,.87,.83);
+  shoots.rgb*=vec3(.86,1.,.77);
+  vec4 coverN=biomeTex(strataN,duv,vec2(0.));
+  mulch=mix(mulch,decay,rot*.66);
+  mulch=mix(mulch,shoots,damp*.79);
+  coverN=mix(coverN,biomeTex(strataN,duv*1.29,vec2(1.,0.)),rot*.66);
+  coverN=mix(coverN,biomeTex(strataN,muv,vec2(0.,1.)),damp*.79);
+  vec4 humus=groundMap(SOIL_COLOR,soilUV);
+  humus.rgb*=vec3(1.06,1.035,.99);
+  vec4 dirtNormal=groundMap(SOIL_RELIEF,soilUV);
+  mat=sat(mat+1.63*(coverN.a-dirtNormal.a)*mat*(1.-mat));
+  surface=mix(surface,mix(humus,mulch,mat),soil);
+  bumps=mix(bumps,mix(dirtNormal,coverN,mat),soil);
+  base=linearize(surface.rgb)*(.89+.19*detail)*(.925+.14*grain);
+  float steep=smoothstep(14.,23.,abs(pos.x))*smoothstep(.34,1.7,pos.y+(macro-.5)*2.);
+  vec3 scrub=mix(vec3(.053,.075,.028),vec3(.11,.155,.047),detail*macro);
+  base=mix(base,scrub*(.6+.48*texture2D(grit,pos.xz*.23).g),steep);
+  float pore=sat(.5+1.56*(.52-bumps.a)+.31*(.5-grain)+.23*print.r);
+  float micro=smoothstep(.33,.95,pore);
+  // Capillary darkening lasts beyond the glossy water film. Soil
+  // moisture follows the mapped hollows and morning humidity.
+  float soilWater=soil*sat((.12+.46*damp+.39*tint.g)*(.65+.49*humidity)+.12*(dapple-.5));
+  float poreWater=max(coast.r,.14*(1.-smoothstep(.01,.22,pos.y+detail*.071)));
+  // Capillary moisture climbs the bank a few centimetres above the
+  // free surface. Keep a wider dark zone behind the thin bright film.
+  float streamBank=smoothstep(.23,2.32,pos.z)*smoothstep(1.93,3.64,pos.x)*
+      (1.-smoothstep(10.7,12.48,pos.x))*(1.-smoothstep(16.04,17.65,pos.z));
+  float seep=streamBank*smoothstep(-.148,-.008,depth+.041*(grain-.54)+.047*(dapple-.37));
+  poreWater=max(poreWater,seep);
+  float free=max(front.r,smoothstep(-.009,.0,depth));
+  wet=max(soilWater,max(poreWater,smoothstep(-.023,.0,depth)));
+  wet=sat(wet+(.62*micro-.16)*wet*(1.-wet)+print.b*(1.-wet)*.96+print.r*.19);
+  float liquid=sat(max(max(free,print.a),seep*seep*.53)+.22*soilWater*micro+.29*wet*wet*micro);
+  float pooling=smoothstep(.09,.91,liquid+(.68*micro-.25)*liquid*(1.-liquid));
+  float exposed=1.-smoothstep(-.003,.019,depth);
+  film=exposed*sat(.23*wet*wet+.80*pooling);
+  float matte=clamp(surface.a*.91+.025-.07*soil,.43,.98);
+  rough=mix(matte,.53,.89*wet);
+  rough=mix(rough,.195+.147*(1.-pore)+.047*grain,pooling*exposed);
+  // Sample the GL maps in image-row order. Tangent +V points toward
+  // increasing Z whereas the stored green points toward decreasing rows.
+  vec3 slope=bumps.rgb*2.-1.;
+  slope.y=-slope.y;
+  slope.xy*=1.+.09*soil;
+  #ifndef MOBILE
+   vec2 sandFine=groundMap(SAND_RELIEF,location*2.68).rg*2.-1.;
+   slope.xy+=vec2(sandFine.x,-sandFine.y)*.22*nearDetail*(1.-soil);
+  #endif
+  float bedMark=streamBank*smoothstep(.013,.148,depth);
+  // Crossbeds from successive small shifts of the sandy channel bed.
+  float ruffle=sin(29.*pos.z+3.7*pos.x+1.7*sin(2.8*pos.x+.73*pos.z)+2.4*dapple+1.56*macro);
+  float bedRelief=.0018*ruffle*bedMark*(.18+.82*dapple);
+  float lift=bedRelief+(bumps.a-.52)*(.0022+.0031*soil);
+  vec3 shortSlope=surfaceSlope(n,lift);
+  vec3 trackSlope=surfaceSlope(n,printHeight);
+  vec3 tangent=vec3(slope.x,0.,slope.y);
+  tangent-=n*dot(n,tangent);
+  float flatten=1.-.57*pooling*exposed-.18*print.r;
+  n=normalize(n+(tangent-shortSlope)*max(.16,flatten)-trackSlope);
+  base*=1.-.082*coast.g*wet;
+  base*=mix(vec3(1.),vec3(.89,1.057,1.101)*(.97+.05*ruffle),bedMark);
+  base*=1.-.107*seep*(1.-bedMark);
+  base*=mix(vec3(1.),mix(vec3(.461,.417,.377),vec3(.55,.59,.56),soil),wet);
+  base*=1.-.13*micro-.39*print.r+.13*print.g;
+  base*=1.-.14*soil*damp;
+  subsurface=smoothstep(.014,.127,depth);
+
+  // Stranded foam breaks up on the grains behind the outgoing wave.
+  float residue=smoothstep(.0,.09,-depth)*coast.g*coast.g;
+  vec2 strand=texture2D(grit,pos.xz*.96+.033*vec2(detail,grain)).gb;
+  base=mix(base,vec3(.58,.61,.57),residue*.55*smoothstep(.69,1.19,strand.x*.88+.55*strand.y));
+  ao=(1.-coast.b*.76)*(1.-soil*.3)*(1.-.09*micro-.17*print.r);
+  vec2 footA=pos.xz-soles.xy,footB=pos.xz-soles.zw;
+  float feet=min(dot(footA,footA),dot(footB,footB));
+  float contact=1.-.5*exp(-feet*76.)-.17*exp(-feet*13.);
+  ao*=contact;
+  base*=mix(1.,contact,.42);
+  occ=1.-soil*.14;
+  spec=mix(.028,.021,pooling);
+`

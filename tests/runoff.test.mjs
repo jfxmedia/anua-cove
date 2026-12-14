@@ -1,0 +1,97 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { drainage } from '../tools/rock-drainage.mjs'
+import { rockSpray } from '../src/spray.js'
+import { wetAssets } from '../src/wet-assets.js'
+import { outlets } from '../src/rock-outlets.js'
+
+test('a rock hollow drains over its lower sill, merging two streams without a cycle', () => {
+  function node(x, y, z) {
+    return { x, y, z, ny: 1, potential: y, links: [] }
+  }
+  function link(a, b) {
+    const d = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z)
+    a.links.push({ q: b, d })
+    b.links.push({ q: a, d })
+  }
+  const exit = node(0, 0, 0),
+    high = node(-0.1, 0.22, 0),
+    low = node(0.1, 0.16, 0)
+  const pit = node(0, 0.12, 0.1),
+    a = node(0.1, 0.31, 0.2),
+    b = node(-0.1, 0.27, 0.2)
+  link(exit, high)
+  link(exit, low)
+  link(low, pit)
+  link(high, pit)
+  link(pit, a)
+  link(pit, b)
+  const list = drainage([high, exit, pit, a, low, b])
+  assert.equal(pit.fill, low.y)
+  assert.equal(pit.basin, 1)
+  assert.equal(pit.out, low)
+  assert.equal(pit.flux, 3)
+  assert.equal(low.flux, 4)
+  assert.equal(exit.flux, 6)
+  for (const p of list)
+    if (p.out) {
+      assert(p.rank > p.out.rank)
+      assert(p.distance > p.out.distance)
+      assert(p.fill >= p.out.fill)
+    }
+})
+
+test('each baked scan supplies distinct outlets with finite paths', () => {
+  for (const id of Object.keys(wetAssets)) {
+    const paths = outlets[id]
+    assert(paths.length > 1)
+    for (const [x, y, z, angle, flow, distance] of paths) {
+      assert([x, y, z, angle, flow, distance].every(Number.isFinite))
+      assert(Math.abs(x) <= 0.5 && Math.abs(z) <= 0.5 && y >= 0)
+      assert(flow > 0 && flow <= 1 && distance > 0)
+    }
+  }
+})
+
+test('only exposed mouths drip after a retreat, then exhaust the water or reset', () => {
+  const mouth = {
+    x: 0.375,
+    y: 0.135,
+    z: -0.81,
+    dx: 0.85,
+    dz: Math.sqrt(1 - 0.85 ** 2),
+    flow: 1,
+    shade: 0.98,
+    phase: 0.16,
+  }
+  let level = 0
+  const swash = {
+    cells: [],
+    flow: { map: { image: { data: [] } } },
+    level: () => level,
+    rocks: { outlets: [mouth, { ...mouth, x: -1 }], at: (x) => (x < 0 ? [0, 0.24] : null) },
+  }
+  const spray = rockSpray(swash, false)
+  assert.equal(spray.ledges.length, 1)
+  const drops = []
+  const run = (begin, end) => {
+    for (let i = begin; i < end; i++) spray.step(i / 30, { x: 0, z: 0 }, (d) => drops.push(d))
+  }
+  run(0, 60)
+  level = 0.18
+  run(60, 90)
+  assert.equal(drops.length, 0)
+  level = 0.001
+  run(90, 160)
+  assert(drops.length > 0)
+  for (const d of drops) {
+    assert(d.vy < 0 && d.vx > 0 && d.vz > 0 && d.y > level)
+    assert(Math.hypot(d.x - mouth.x, d.z - mouth.z) < 0.03)
+  }
+  const count = drops.length
+  run(160, 300)
+  assert.equal(drops.length, count)
+  spray.reset()
+  assert.equal(spray.drips, 0)
+  assert.equal(spray.ledges[0].load, 0)
+})

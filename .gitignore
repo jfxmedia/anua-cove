@@ -1,0 +1,9 @@
+node_modules/
+dist/
+originals/
+Anua-Cove.html
+*.zip
+.DS_Store
+captures/
+Anua-Light.html
+Anua-Occlusion.html

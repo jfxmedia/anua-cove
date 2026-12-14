@@ -1,0 +1,211 @@
+import { tileIndex } from './visibility.js'
+import * as T from 'three'
+import { waveletGLSL } from './wavelets.js'
+import { uniform } from './atmosphere.js'
+import { wavesGLSL } from './surf.js'
+import { land } from './coast.js'
+
+// The same short gravity waves tilt the visible surface and bend the sun.
+// The impact terms let a moving ring briefly interrupt the light pattern.
+export const facetsGLSL =
+  waveletGLSL +
+  `
+uniform vec4 events[7];
+vec2 windSlope(vec2 p,float tm){
+ // Longer undulations stretch and turn the short trains, breaking up
+ // the interference lattice without changing their transport direction.
+ p+=.065*sin(vec2(2.6*p.y+1.27*p.x-3.41*tm,2.1*p.x-2.3*p.y+2.4*tm));
+ vec4 kx=vec4(4.85,-12.1,16.2,-4.8);
+ vec4 kz=vec4(10.7,7.4,5.3,21.1);
+ vec4 a=vec4(.0094,.0068,.0053,.0037);
+ vec4 c=cos(p.x*kx+p.y*kz-vec4(10.74,11.80,12.93,14.56)*tm+vec4(2.,1.12,4.,6.4));
+ vec3 shortX=vec3(21.5,5.8,-18.3),shortZ=vec3(10.7,-23.8,19.9);
+ vec3 fine=cos(p.x*shortX+p.y*shortZ-vec3(15.34,15.5,16.28)*tm+vec3(2.4,.17,1.2))*vec3(.0033,.0026,.0018);
+ return vec2(dot(a*c,kx)+dot(fine,shortX),dot(a*c,kz)+dot(fine,shortZ));
+}
+vec2 wakeSlope(vec2 delta,float age,float power,out float rings){
+ float r=length(delta),q=r-1.24*age,tail=r-.83*age;
+ float shape=exp(-24.01*q*q)*(1.-smoothstep(.03,2.65,age))*power;
+ float ripple=exp(-37.21*tail*tail)*(1.-smoothstep(.04,1.74,age))*power;
+ rings=(shape*.41+ripple*.14)*(1.-.88*smoothstep(.32,1.19,age));
+ // Near-field crown. The propagated field takes over and sees obstacles.
+ return (1.-.86*smoothstep(.26,.97,age))*delta/(.001+r)*(sin(32.*q)*shape*.31+sin(56.*tail)*ripple*.103);
+}
+vec2 lensSlope(vec2 p,vec2 slope,float depth,float tm){
+ float s=smoothstep(0.,.38,depth);
+ return slope*mix(.42,.94,s)+windSlope(p,tm)*mix(.17,.91,s);
+}
+`
+const vertex =
+  wavesGLSL +
+  facetsGLSL +
+  `
+uniform vec3 sun;
+uniform float t;
+uniform sampler2D shoreMap;
+attribute vec2 bedSlope;
+varying vec2 source;
+varying float flux;
+void main(){
+ vec2 p=position.xz;
+ vec3 wave=seaPulse(p,t);
+ vec4 secondary=rippleAt(p);
+ float local=smoothstep(.006,.084,wave.x-position.y);
+ float column=max(0.,wave.x-position.y+secondary.z*local);
+ vec2 gradient=seaGradient(p,t);
+ vec2 slope=lensSlope(p,gradient,column,t)+secondary.xy*local;
+ float creek=channelMix(p);
+ if(creek>.0)slope=mix(slope,gradient+.48*windSlope(p,t),creek*springAt(p).b*.81);
+ for(int i=0;i<7;i++){
+  vec4 e=events[i];float age=t-e.z;
+  if(age<.0||age>2.65)continue;
+  float ring;
+  slope+=wakeSlope(p-e.xy,age,e.w,ring);
+ }
+ vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
+ vec3 ray=refract(-sun,n,1./1.333);
+ // Intersection with the local tangent plane of the surveyed seabed.
+ float path=column/max(.36,-ray.y+dot(ray.xz,bedSlope));
+ vec2 hit=p+ray.xz*path;
+ vec2 uv=(p+vec2(24.,12.))/vec2(48.,36.);
+ float foam=textureLod(shoreMap,vec2(uv.x,.5*uv.y),0.).g*smoothstep(-12.,-11.,p.y);
+ float broken=breakerStrength(wave,column,position.y);
+ float facing=clamp(dot(n,sun)/max(.20,sun.y),0.,1.35);
+ flux=facing*(1.-.78*max(foam,broken))*(1.-.12*min(1.,path));
+ source=p;
+ gl_Position=vec4((hit+vec2(0.,1.))/vec2(16.,20.),0.,1.);
+}`
+const fragment = `
+varying vec2 source;
+varying float flux;
+uniform float pixelsPerMetre;
+void main(){
+ vec2 x=dFdx(source)*pixelsPerMetre,y=dFdy(source)*pixelsPerMetre;
+ // Inverse Jacobian of the ray mapping, including focus, shear and folds.
+ float density=abs(x.x*y.y-x.y*y.x);
+ gl_FragColor=vec4(min(5.8,density)*flux/6.,0.,0.,1.);
+}`
+export const receiveGLSL = `
+uniform sampler2D causticMap;
+uniform float causticQuality;
+float solarFocus(vec3 p,float d,float facing){
+ if(causticQuality<.5||d<=.012||facing<=.001)return 1.;
+ vec2 uv=(p.xz+vec2(16.,21.))/vec2(32.,40.);
+ vec2 edge=min(uv,1.-uv)*vec2(32.,40.);
+ float amount=smoothstep(.016,.29,d)*(1.-smoothstep(2.2,5.5,d))*smoothstep(.10,.43,sun.y);
+ amount*=smoothstep(.06,1.7,min(edge.x,edge.y));
+ float lod=clamp(log2(max(1.,length(p-cameraPosition)*.16)),0.,3.5);
+ float radiance=textureLod(causticMap,uv,lod+.32).r*6.;
+ return mix(1.,clamp(radiance,.18,3.65),amount*.96);
+}`
+
+function rayGrid(columns) {
+  const mesh = new T.PlaneGeometry(32, 40, columns, columns * 1.25)
+  mesh.rotateX(-Math.PI / 2)
+  mesh.translate(0, 0, -1)
+  const p = mesh.attributes.position,
+    slopes = new Float32Array(p.count * 2)
+  for (let i = 0; i < p.count; i++) p.setY(i, land(p.getX(i), p.getZ(i)))
+  const row = columns + 1
+  for (let i = row; i < p.count - row; i++) {
+    if (i % row === 0 || i % row === columns) continue
+    slopes[2 * i] = ((p.getY(i + 1) - p.getY(i - 1)) * columns) / 64
+    slopes[2 * i + 1] = ((p.getY(i + row) - p.getY(i - row)) * columns) / 64
+  }
+  // The ocean and the creek share a single continuous projection.
+  // Cull the dry sides inland of the beach from the ray grid.
+  const index = mesh.index.array
+  let used = 0
+  for (let j = 0; j < index.length; j += 3) {
+    const i = index[j]
+    if (p.getZ(i) > 4 && (p.getX(i) < 1.7 || p.getX(i) > 12.9)) continue
+    index[used++] = i
+    index[used++] = index[j + 1]
+    index[used++] = index[j + 2]
+  }
+  mesh.setDrawRange(0, used)
+  mesh.setAttribute('bedSlope', new T.BufferAttribute(slopes, 2))
+  return mesh
+}
+
+export function causticProjector(u) {
+  const target = new T.WebGLRenderTarget(1, 1, {
+    format: T.RedFormat,
+    depthBuffer: false,
+    minFilter: T.LinearMipmapLinearFilter,
+    magFilter: T.LinearFilter,
+    generateMipmaps: true,
+  })
+  const density = uniform(0)
+  const shader = new T.ShaderMaterial({
+    uniforms: { ...u, pixelsPerMetre: density },
+    vertexShader: vertex,
+    fragmentShader: fragment,
+    side: T.DoubleSide,
+    depthTest: false,
+    depthWrite: false,
+    transparent: true,
+    forceSinglePass: true,
+    blending: T.CustomBlending,
+    blendEquation: T.AddEquation,
+    blendSrc: T.OneFactor,
+    blendDst: T.OneFactor,
+  })
+  const scene = new T.Scene(),
+    camera = new T.Camera()
+  let tiles,
+    grid = null,
+    passes = 0
+  function render(renderer, visibility) {
+    const quality = u.causticQuality.value
+    if (!quality) {
+      u.causticMap.value = null
+      return
+    }
+    const width = quality === 2 ? 1280 : 640
+    if (target.width !== width) {
+      if (grid) {
+        scene.remove(grid)
+        grid.geometry.dispose()
+      }
+      grid = new T.Mesh(rayGrid(width / 2), shader)
+      // An oblique refracted ray can land in a different tile. Bound
+      // its full travel at the shader denominator limit plus the coarsest
+      // sampled mip footprint. Keep deep receivers through the full fade.
+      tiles = tileIndex(grid.geometry, 1.6, (b) => {
+        const reach = Math.max(0, 1.1 - b.min.y) / 0.36 + 0.72
+        b.min.y = -6.7
+        b.max.y = 1.1
+        b.min.x -= reach
+        b.max.x += reach
+        b.min.z -= reach
+        b.max.z += reach
+        return b
+      })
+      grid.frustumCulled = false
+      scene.add(grid)
+      density.value = width / 32
+      target.setSize(width, width * 1.25)
+    }
+    // Submerged volume lighting samples along refracted eye rays.
+    const full = u.eyeDepth.value >= -0.028 || !visibility
+    // Keep a stable tile list between mirror frames to avoid needless index uploads.
+    tiles.select(full ? null : visibility.eye, 0, visibility?.mirror)
+    renderer.setRenderTarget(target)
+    renderer.render(scene, camera)
+    u.causticMap.value = target.texture
+    passes++
+  }
+  return {
+    render,
+    target,
+    get passes() {
+      return passes
+    },
+    dispose() {
+      grid?.geometry.dispose()
+      shader.dispose()
+      target.dispose()
+    },
+  }
+}

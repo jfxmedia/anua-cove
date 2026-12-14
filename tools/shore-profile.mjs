@@ -1,0 +1,128 @@
+// Profile the main-thread water simulation independently of GPU time.
+import { flashField } from '../src/bioluminescence.js'
+import { rockSpray } from '../src/spray.js'
+
+import * as T from 'three'
+import sharp from 'sharp'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { createHash } from 'node:crypto'
+import { readFile, writeFile } from 'node:fs/promises'
+import { assets, geology, scenery } from '../src/geometry.js'
+import { setSwellField } from '../src/surf.js'
+import { Swash } from '../src/swash.js'
+import { placements } from '../src/coast.js'
+setSwellField(await sharp('public/assets/swell.png').raw().toBuffer())
+T.TextureLoader.prototype.loadAsync = async () => new T.Texture()
+GLTFLoader.prototype.loadAsync = async function (path) {
+  if (path.endsWith('traveler.glb')) return { scene: null }
+  const b = await readFile('public/' + path)
+  return this.parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '')
+}
+import { plant } from '../src/vegetation.js'
+import { groundCover } from '../src/understory.js'
+const loaded = await assets(() => {})
+const shore = new Swash()
+const blockers = []
+const world = scenery(new T.Scene(), { multisample: { value: true } }, loaded, shore, blockers, false)
+const tile = placements()
+geology(world, tile.rocks)
+plant(world, tile.palms)
+groundCover(world)
+shore.flow.bake()
+shore.installPool(false, !process.env.REFERENCE)
+console.log('wasm', !!shore.kernel)
+const rate = Number(process.env.HZ || 30),
+  ticks = rate * +(process.env.STUDY_SECONDS || 5)
+const spray = rockSpray(shore, false)
+const flashes = process.env.NIGHT === '1' ? flashField(shore) : null
+const records = []
+const groups = ['pool', 'sand', 'spring']
+let current
+for (const group of groups) {
+  const update = shore[group].advance
+  shore[group].advance = function (t) {
+    const begin = performance.now()
+    update.call(this, t)
+    current[group] = performance.now() - begin
+  }
+}
+const p = { x: 5.82, z: 1.75 }
+const noop = () => {}
+const digest = createHash('sha256')
+console.log(
+  'size',
+  shore.cells.length,
+  shore.cells.filter((a) => shore.contact.active[a.i]).length,
+  shore.cells.filter((a) => a.blend === 1).length,
+  spray.sites.length,
+  spray.ledges.length,
+)
+for (let i = -rate * 3; i < ticks; i++) {
+  const t = 18 + i / rate
+  if (process.env.IMPACTS && i % rate === 0) {
+    shore.pool.splash(-7.35, -1.04, 0.91)
+    shore.sand.splash(-1.59, 0.5, 0.7)
+    shore.spring.splash(6.1, 0.25, 0.8)
+    shore.contact.splash(5.6, 0.08, 0.72, 0.003)
+    shore.bubbles(5.72, 0.31, 0.86)
+  }
+  current = {}
+  const before = performance.now()
+  const old = shore.last
+  shore.update(t, flashes ? 21 : 9.7)
+  const mid = performance.now()
+  if (flashes) flashes.advance(t, 1)
+  const sprayStart = flashes ? performance.now() : mid
+  spray.step(t, p, noop)
+  const end = performance.now()
+  const other = mid - before - current.pool - current.sand - current.spring
+  records.push({
+    ...current,
+    shore: other,
+    flash: sprayStart - mid,
+    spray: end - sprayStart,
+    ms: end - before,
+    full: old !== shore.last,
+  })
+  if (i % rate === 0 || i === ticks - 1) {
+    for (const f of [
+      shore.data,
+      shore.contact.bytes,
+      shore.contact.signal,
+      shore.atlas.image.data,
+      shore.current,
+    ])
+      digest.update(f)
+    digest.update(JSON.stringify([spray.total, spray.drips, spray.lipTotal]))
+  }
+}
+const samples = records.slice(-ticks)
+function stats(rows) {
+  const n = rows.length
+  const mean = (k) => +(rows.reduce((a, v) => a + v[k], 0) / n).toFixed(3)
+  const qs = rows.map((v) => v.ms).sort((a, b) => a - b)
+  return {
+    ...Object.fromEntries([...groups, 'shore', 'spray', 'ms'].map((k) => [k, mean(k)])),
+    ...(flashes
+      ? {
+          flash: mean('flash'),
+          flashP95: rows.map((v) => v.flash).sort((a, b) => a - b)[Math.ceil(n * 0.95) - 1],
+        }
+      : {}),
+    p50: qs[n >> 1],
+    p95: qs[Math.ceil(n * 0.95) - 1],
+  }
+}
+const report = {
+  wasm: !!shore.kernel,
+  impacts: !!process.env.IMPACTS,
+  rate,
+  ticks,
+  all: stats(samples),
+  full: stats(samples.filter((v) => v.full)),
+  hash: digest.digest('hex'),
+  droplets: spray.drips,
+  cells: shore.cells.length,
+}
+console.log(report)
+if (process.argv[2]) await writeFile(process.argv[2], JSON.stringify(report, null, 2))

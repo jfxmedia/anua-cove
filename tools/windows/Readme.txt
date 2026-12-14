@@ -1,0 +1,41 @@
+ANUA COVE  |  Windows game launcher
+
+Extract both files, then double-click Anua Cove.cmd. You can move the CMD
+file to your desktop. It only starts installed Google Chrome. The public
+game downloads from the same Cloudflare address as before.
+
+Your everyday Chrome windows can stay open. Leave the Windows GPU preference
+for Google Chrome at its previous setting. Do not set Chrome's global GPU
+flag. This shortcut requests the high-performance GPU for a new instance
+dedicated to Anua Cove. It cannot turn on a GPU disabled by the laptop.
+
+Press M in the game. Look for NVIDIA GeForce RTX 4090 Laptop GPU in the
+renderer line. Close settings and press B to run the 40-second coast walk.
+For a direct comparison, match the internal resolution and first-person
+view of your previous run. Copy summary keeps the results local.
+
+Close the game window when finished. The GPU request applies to all windows
+in this separate instance, so use it only for the game. Launch it with this
+file each time. An app installed from your regular Chrome shares that
+browser's GPU selection. There is no need to sign in to Chrome.
+
+Chrome keeps the game's own cookies, settings, clock and cache under
+%LOCALAPPDATA%\AnuaCove\Chrome. Your existing profile is separate. No
+Windows graphics preferences, startup items or drivers are changed.
+The launcher has no installer or update service. Reload to get a release.
+
+MANUAL SHORTCUT
+
+You can use a normal Windows shortcut instead of the CMD file. In regular
+Chrome, open chrome://version and copy the Executable Path. Put the quoted
+path first in the shortcut target, followed by a space and these arguments
+on the same line.
+
+--user-data-dir="%LOCALAPPDATA%\AnuaCove\Chrome" --force-high-performance-gpu --no-first-run --no-default-browser-check --app="https://anua-cove.jesf777.workers.dev/"
+
+If the game still reports Intel, check that your AC adapter is plugged in
+and the NVIDIA GPU is available. On supported ASUS models, Armoury Crate
+Eco mode disables the discrete GPU. Standard allows hybrid graphics.
+Close only the dedicated game windows and launch the game again after any
+change. Browser versions, device policies and power modes can affect GPU
+selection. If the browser is managed, follow your organization's policies.

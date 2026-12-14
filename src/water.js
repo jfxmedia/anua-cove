@@ -1,0 +1,699 @@
+import { flashField, planktonGLSL, sprayLight } from './bioluminescence.js'
+import { tileIndex } from './visibility.js'
+import { streamLife } from './stream-life.js'
+import { diveBubbles } from './air-bubbles.js'
+import { immersionGLSL, volumeGLSL, undersideGLSL } from './immersion.js'
+import { waveletGLSL, waveletField } from './wavelets.js'
+import { facetsGLSL } from './caustics.js'
+import { seaHaze } from './sea-haze.js'
+import * as T from 'three'
+import { resolveLight } from './light-field.js'
+import { reflectionGLSL } from './reflection.js'
+import { grid, series } from './geometry.js'
+import { wavesGLSL } from './surf.js'
+import { first, uniform } from './atmosphere.js'
+import { rockSpray } from './spray.js'
+import { rng, land } from './coast.js'
+const waveVert =
+  wavesGLSL +
+  waveletGLSL +
+  `
+attribute float floorHeight;
+uniform float t;
+varying vec3 pos;
+varying vec2 gradient;
+varying float crest,waterDepth;
+varying vec2 pulse;
+void main(){
+ pos=position;
+ vec3 wave=seaPulse(pos.xz,t);
+ float fade=1.-smoothstep(24.,87.,length(pos.xz));
+ vec4 perturbation=rippleAt(pos.xz);
+ pos.y=wave.x*fade+perturbation.z*smoothstep(.006,.084,wave.x-floorHeight);
+ waterDepth=max(.0,pos.y-floorHeight);
+ gradient=seaGradient(pos.xz,t);
+ pulse=wave.yz;
+ crest=wave.x;
+ gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
+}`
+const waveFrag =
+  first +
+  reflectionGLSL +
+  wavesGLSL +
+  facetsGLSL +
+  resolveLight +
+  immersionGLSL +
+  `
+uniform highp sampler2DArray seaMaps;
+vec4 foamAt(vec2 p){return texture(seaMaps,vec3(p,0.));}
+vec4 foamAt(vec2 p,float level){return textureLod(seaMaps,vec3(p,0.),level);}
+vec4 chopAt(vec2 p){return texture(seaMaps,vec3(p,1.));}
+vec4 chopAt(vec2 p,float level){return textureLod(seaMaps,vec3(p,1.),level);}
+` +
+  planktonGLSL +
+  `
+uniform int mirrorDetail;
+uniform float foamAmount;
+uniform vec4 wakeTrail[12];
+uniform int wakeCount;
+uniform mat4 projectionMatrix;
+uniform sampler2D currentMap;
+vec3 advect(vec2 p,vec2 v,float rate,float scale,float seed){
+ // Crossfade the two moving samples as each approaches its reset.
+ float a=fract(t*rate+seed),b=fract(a+.5);
+ vec2 offset=.68*v/rate;
+ vec3 f=foamAt((p-offset*(a-.5))*scale).rgb;
+ vec3 g=foamAt((p-offset*(b-.5))*scale+vec2(.34,.7)).rgb;
+ return mix(f,g,abs(2.*a-1.));
+}
+uniform vec2 size,clip;
+uniform mat4 reflectionVP;
+uniform vec4 focus;
+uniform sampler2D mirror,under,depth,rockFlow;
+varying vec3 pos;
+varying vec2 gradient;
+varying float crest,waterDepth;
+varying vec2 pulse;
+float distanceToEye(vec2 uv){
+ float z=textureLod(depth,uv,0.).r;
+ return clip.x*clip.y/((clip.x-clip.y)*z+clip.y);
+}
+// An opaque silhouette in front of the water must not be copied into
+// its refraction. Reconstruct height on the *sample* ray. Its crossing
+// of the local water plane is usually nearer than the starting pixel.
+float refractionDepth(vec2 uv,vec2 offset,float here,float thickness,out vec2 behind){
+ float drop=cameraPosition.y-pos.y;
+ vec2 down=vec2(drop/here,-2.*dot(offset,viewMatrix[1].xy/
+           vec2(projectionMatrix[0][0],projectionMatrix[1][1])));
+ float pixels=length(offset*size);
+ if(drop<=.001||pixels<.4){behind=uv;return thickness+here;}
+ behind=uv+offset;
+ float z=distanceToEye(behind);
+ // Look ahead past the target, so that the bend eases off *before*
+ // crossing the object. Refine just the narrow band beside a blocker.
+ float lo=0.,hi=0.;
+ float guard=drop+.006;
+ if(z*(down.x+down.y)<guard)hi=1.;
+ else if(pixels>1. && distanceToEye(uv+offset*1.8)*(down.x+1.8*down.y)<guard){
+   lo=1.;hi=1.8;
+ }
+ if(pixels>8. && here<12. && distanceToEye(uv+offset*.5)*(down.x+.5*down.y)<guard){
+   lo=0.;hi=.5;
+ }
+ if(hi>0.){
+   for(int i=0;i<6;i++){
+     float mid=.5*(lo+hi);
+     if(distanceToEye(uv+offset*mid)*(down.x+mid*down.y)<guard)hi=mid;
+     else lo=mid;
+   }
+   // Stay inside the valid interval, including the bilinear colour footprint.
+   float bend=smoothstep(.0,1.8,max(0.,lo-1.32/pixels));
+   behind=uv+offset*bend;
+   z=distanceToEye(behind);
+   if(z*(down.x+down.y*bend)<drop){behind=uv;z=thickness+here;}
+ }
+ return z;
+}
+${undersideGLSL}
+void main(){
+ vec2 uv=gl_FragCoord.xy/size;
+ float here=1./gl_FragCoord.w;
+ float thickness=distanceToEye(uv)-here;
+ if(thickness<=.0)discard;
+ vec3 view=normalize(cameraPosition-pos);
+ vec2 p=pos.xz;
+ vec4 scatter=rippleAt(p);
+ float column=min(waterDepth,thickness*max(view.y,.025));
+ float shore=smoothstep(0.,.38,column);
+ vec4 history=beach(p);
+ // A clamped contour at the edge of this tile must never seed an
+ // unbounded streak of foam across the horizon.
+ vec2 flowUV=(p+vec2(24.,12.))/vec2(48.,36.);
+ float boundary=max(abs(flowUV.x-.5),abs(flowUV.y-.5));
+ vec3 flow=mix(texture2D(rockFlow,flowUV).rgb,vec3(.502,.502,1.),smoothstep(.461,.5,boundary));
+ float edge=flow.b*2.;
+ vec2 away=(flow.rg-vec2(.502))*2.;
+ float eddy=1.-smoothstep(.03,1.08,edge);
+ float swirl=max(.36*history.a,eddy);
+ vec4 transported=texture2D(currentMap,flowUV);
+ float validFlow=1.-smoothstep(.445,.5,boundary);
+ vec2 velocity=(transported.rg*255.-128.)/80.*validFlow;
+ float collision=transported.a*validFlow;
+ float breaking=max(transported.b*validFlow,breakerStrength(vec3(crest,pulse),waterDepth,crest-waterDepth));
+ float channel=channelMix(p);
+ vec4 stream=vec4(0.);
+ if(channel>0.)stream=springAt(p);
+ // A dry bank has zero tracer mass. Extend the clear-water optical
+ // state to its last subpixel so white surf never outlines inland stones.
+ float headwater=channel*smoothstep(1.85,5.48,p.y);
+ float fresh=max(headwater,channel*stream.b);
+ float pool=poolMix(p);
+ float rafts=0.;
+ vec2 solved=vec2(0.);
+ if(pool>0.){
+   solved=basin(p).ba;
+   rafts=raftDensity(p+scatter.xy*.037);
+   history.g=mix(history.g,solved.x,pool);
+   breaking=mix(breaking,.69*solved.y,pool);
+ }
+ // Foam is carried by the surface current. The freshwater tracer
+ // diffuses independently, including when a roller reverses the mouth.
+ if(channel>0.){
+   history.g=mix(history.g,stream.a,channel);
+   breaking*=1.-.88*fresh;
+   collision*=1.-.69*fresh;
+ }
+ // Small spilling waves keep a transparent crest out in deeper water.
+ // Only the steep, advancing face entrains a thin bright line of air.
+ float rising=smoothstep(.015,.35,pulse.y);
+ float ridge=(1.-pool)*smoothstep(.017,.101,pulse.x)*(.28+.72*rising);
+ float wash=smoothstep(-.10,.14,crest);
+ vec2 turn=vec2(-away.y,away.x);
+ vec2 slide=(turn*dot(velocity,turn)+away*(.16+.43*pulse.y))*eddy;
+ vec2 drift=vec2(-.05,.24)*t;
+ vec2 a=chopAt(p*vec2(.26,.205)-drift*.27).rg-.5;
+ vec2 b=chopAt(p.yx*vec2(.58,.49)+drift*.19).gr-.5;
+ vec2 c=chopAt(p*1.47-drift*.71+a*.06).rg-.5;
+ vec2 sparkle=chopAt(mat2(.72,-.69,.69,.72)*p*2.41-drift*.44+b*.086).gr-.5;
+ vec2 localGradient=gradient;
+ #ifndef MOBILE
+ // Evaluate continuous slopes close to the eye. Reflected sun and the
+ // lensing of the bottom stay smooth across triangle boundaries.
+ if(here<7.)localGradient=mix(seaGradient(p,t),gradient,smoothstep(3.,7.,here));
+ #endif
+ vec2 slope=lensSlope(p,localGradient,waterDepth,t)+(.083+.12*shore)*(a+.76*b+.53*c+.36*sparkle);
+ float offshore=smoothstep(5.,21.,here);
+ float lod=clamp(log2(here*.37),.0,4.35);
+ vec2 seaA=chopAt(p*vec2(.154,.194)-drift*.37,lod).rg-.5;
+ vec2 seaB=chopAt(mat2(.73,.68,-.68,.73)*p*.061+drift*.122,lod*.73).rg-.5;
+ slope=mix(slope,seaA*.48+seaB*.36+gradient*.45,offshore);
+ // The resolved pressure waves turn the same facets that bend sunlight.
+ float local=smoothstep(.007,.095,waterDepth)*(1.-smoothstep(7.,17.,here));
+ vec2 rebound=scatter.xy*local;
+ float cap=scatter.w*local;
+ // Rocks screen the short wind chop within a few decimetres of the wall.
+ float sheltered=eddy*(1.-smoothstep(.02,.19,breaking));
+ float calm=pool*(1.-smoothstep(.09,.95,length(velocity)));
+ slope=mix(slope,localGradient,.58*calm);
+ slope=mix(slope,localGradient*.84,.41*sheltered);
+ slope+=rebound+.048*eddy*b;
+ // Give the traveling face more relief than the quieter water behind it.
+ slope=mix(slope,localGradient*1.19+rebound+.045*(a+.82*b),.60*ridge*(1.-offshore));
+ slope+=(.153*collision+.28*breaking)*(a+.77*c);
+ if(channel>.0){
+   vec2 flow=velocity;
+   float speed=length(flow);
+   vec2 dir=flow/max(.045,speed);
+   vec2 along=vec2(-dir.y,dir.x);
+   vec2 textureFlow=advect(p+.037*b,flow,.93,.71,.26).gb-.5;
+   vec2 small=advect(p+.014*a,flow,1.42,1.78,.48).rg-.5;
+   float seam=4.*fresh*(1.-fresh);
+   vec2 roughWater=dir*dot(textureFlow,dir)+.53*along*dot(textureFlow,along);
+   vec2 ripples=roughWater*.123+small*.067;
+   // A slowly varying train of fine riffles over sand. The same current
+   // that carries leaves stretches the moving glints into the bend.
+   vec2 bubbleUV=vec2(.43,.64)*p+a*.094+b*.07;
+   vec2 windlet=advect(bubbleUV,flow*vec2(.43,.64),.53,4.02,.15).gb-.5;
+   ripples+=.041*windlet;
+   float turbulence=clamp(1.13*speed+.84*breaking+.26*collision,0.,1.);
+   vec2 riverSlope=localGradient*.92+rebound+
+     (.39+.27*turbulence)*(slope-localGradient-rebound)+ripples*(.23+1.19*turbulence);
+   slope=mix(slope,riverSlope,fresh);
+   slope+=seam*channel*(.082*textureFlow+.047*small);
+   vec2 vent=p-vec2(7.05,14.47)+.037*a;
+   float ventR=length(vent);
+   float swell=sin(28.*ventR-7.3*t+.72*sin(t*2.41)+1.72*textureFlow.g);
+   slope+=(.044*vent/(.06+ventR)*swell+.146*small+.096*windlet)*exp(-2.17*ventR*ventR);
+ }
+ float rings=0.,sediment=0.,strike=0.;
+ for(int i=0;i<7;i++){
+  vec4 e=events[i];float age=t-e.z;
+  if(age<0.||age>2.65)continue;
+  vec2 offset=p-e.xy;
+  float ring;
+  slope+=wakeSlope(offset,age,e.w,ring);
+  rings+=ring;
+  if(plankton>0. && age<.78){
+   // Light originates in the turbulent impact pocket. Only the first
+   // short, steep part of a pressure ring can trigger more flashes.
+   vec2 d=offset-velocity*age*.65+.029*b+.021*a;
+   float radius=.091+.069*e.w+.24*age;
+   float impulse=exp(-dot(d,d)/(radius*radius));
+   strike+=e.w*smoothstep(.0,.027,age)*exp(-5.9*age)*(1.89*impulse+.44*ring);
+  }
+  // Local silty water spreads and clears as suspended fines settle.
+  vec2 cloud=offset+age*vec2(.035,-.107)+b*.36+a*.22;
+  float radius=.092+.162*age;
+  sediment+=exp(-dot(cloud,cloud)/(radius*radius))*e.w*
+    smoothstep(.01,.18,age)*(1.-smoothstep(.19,2.52,age));
+ }
+ float stirred=0.;
+ if(wakeCount>0&&here<13.){
+   for(int j=0;j<12;j++){
+     if(j>=wakeCount)break;
+     vec4 impulse=wakeTrail[j];
+     float age=t-impulse.z;
+     if(age<0.||age>1.94)continue;
+     vec2 dp=p-impulse.xy;
+     float r=length(dp);
+     float q=r-.17-.82*age;
+     float strength=impulse.w*exp(-1.46*age);
+     float packet=strength*exp(-19.*q*q);
+     slope+=dp/(.018+r)*.128*packet*sin(25.*q);
+     stirred+=strength*exp(-dot(dp,dp)/(.037+.11*age))+.19*packet;
+   }
+ }
+ vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
+ float excitation=0.,pixel=0.;
+ vec2 warp=.017*a+.008*b+.075*rebound;
+ if(plankton>0.){
+   pixel=length(fwidth(p))*.71;
+   float marine=1.-smoothstep(.04,.74,fresh);
+   float volume=smoothstep(.005,.069,waterDepth)*smoothstep(.002,.034,thickness);
+   // The crest starts to spill before it reaches the beach. Do not
+   // excite long, gently rising offshore swell or a static foam edge.
+   float steep=ridge*smoothstep(.072,.36,pulse.y)*smoothstep(.031,.087,pulse.x)
+                *(1.-smoothstep(.22,1.14,waterDepth));
+   float forcing=max(breaking,collision);
+   float moving=max(.51*steep,.58*smoothstep(.07,.89,forcing));
+   float current=lingeringLight(p+warp-.041*velocity);
+   float splash=.31*smoothstep(.15,.72,cap)*smoothstep(.012,.097,length(rebound));
+   float wake=.79*smoothstep(.065,1.41,stirred);
+   excitation=plankton*marine*volume*min(1.72,moving+.73*current+strike+splash+wake);
+ }
+ if(!gl_FrontFacing){
+    vec3 below=towardAir(n,-view,pos,length(cameraPosition-pos),sat(history.g*.7+.35*breaking));
+    if(excitation>.001){
+      vec3 lit=radiate(excitation,p,velocity,warp,pixel,history.g,cap);
+      below+=lit*exp(-length(cameraPosition-pos)*vec3(.311,.116,.084))*.8;
+    }
+    gl_FragColor=vec4(storeLight(below),1.);
+    return;
+ }
+ float ndv=sat(dot(n,view));
+ float reflectance=waterFresnel(ndv);
+ float vis=mix(.66,visibility(pos,vec3(0.,1.,0.)),smoothstep(.0,.058,sun.y));
+ // Trace the bent ray to a local horizontal bed. Constrain the screen
+ // footprint to avoid pulling land silhouettes through a foreground crest.
+ vec3 underRay=refract(-view,n,1./1.333);
+ float distanceWet=min(2.6,waterDepth/max(.43,-underRay.y));
+ vec4 focusUV=projectionMatrix*viewMatrix*vec4(pos+underRay*distanceWet,1.);
+ vec2 offset=.5+.5*focusUV.xy/max(.05,focusUV.w)-uv;
+ offset=clamp(offset,vec2(-.064,-.093),vec2(.064,.093))*.73*smoothstep(.0,.16,column);
+ vec2 room=mix(uv,1.-uv,step(vec2(.0),offset));
+ // Gradually relinquish the bend as a refracted sample leaves the view.
+ // Clamping a long run of rays to one border texel would smear the bottom.
+ offset*=smoothstep(vec2(.0),2.25*abs(offset)+.008,room);
+ offset*=mix(.06,1.,smoothstep(.018,.56,thickness));
+ if(focus.w>.5){
+   // A single layer has no bed below the traveller's dry silhouette.
+   // Ease the bend around the projected body before a narrow brim or
+   // arm can cross the ray. Keep the ripples, light and reflection live.
+   vec3 centre=focus.xyz-cameraPosition;
+   vec3 base=centre-view*dot(centre,view);
+   vec3 up=vec3(0.,1.,0.)-view*view.y;
+   float waterline=clamp(pos.y-focus.y-.05,-.53,.32);
+   float axis=clamp(-base.y/max(.0001,dot(up,up)),waterline,.59);
+   float r=length(base+axis*up);
+   offset*=mix(.08,1.,smoothstep(.26,1.06,r));
+ }
+ vec2 behind;
+ float baseDepth=refractionDepth(uv,offset,here,thickness,behind);
+ float path=max(.0,baseDepth-here);
+ vec3 bottom=localLight(texture2D(under,behind),behind,baseDepth,direct);
+ // Beer-Lambert extinction with green-blue particulate in-scattering.
+ float bentPath=waterDepth/max(.42,-underRay.y);
+ float optical=min(path,bentPath*1.39);
+ bottom=mix(bottom,vec3(.41,.385,.292)*air,smoothstep(1.18,5.,path/max(.01,bentPath))*smoothstep(.04,.65,column));
+ vec3 trans=exp(-min(optical,45.)*mix(vec3(.96,.479,.441),vec3(.72,.215,.167),fresh));
+ vec3 lagoon=mix(vec3(.008,.229,.239),vec3(.004,.066,.128),smoothstep(.89,4.7,waterDepth));
+ lagoon=mix(lagoon,vec3(.023,.313,.291),fresh);
+ lagoon*=air*(.39+.61*vis)*vec3(1.+.08*warm,1.-.35*warm,1.-.45*warm);
+ vec3 water=bottom*trans+lagoon*(1.-trans);
+ float aerated=sat(.48*breaking+.53*collision+.37*history.g)*smoothstep(.056,.4,column);
+ vec3 froth=(ambient*.73+vis*direct*.28)*vec3(.26,.53,.48);
+ water=mix(water,froth,aerated*smoothstep(-.2,.3,a.y+b.x+.23));
+ float silt=sat(sediment*(.64+2.6*b.x+1.4*a.y))*smoothstep(.017,.16,column)*(1.-smoothstep(.52,1.4,waterDepth));
+ water=mix(water,air*vec3(.35,.306,.183)*(.43+.57*vis),.56*silt);
+ vec3 dxN=dFdx(n),dyN=dFdy(n);
+ float footprint=dot(dxN,dxN)+dot(dyN,dyN);
+ vec3 ray=reflect(-view,n);
+ // A downward ray sees another wave, never a patch of clear sky.
+ // Blend back into the local water radiance over the facet footprint.
+ float horizonWidth=.025+min(.075,.71*sqrt(footprint));
+ float escape=smoothstep(-.007,horizonWidth,ray.y);
+ vec3 sky=skyColor(ray);
+ float distant=smoothstep(8.,27.,here);
+ // Integrate subpixel normal changes over the reflected footprint.
+ // At high DPI even a small slope change can span several mirror texels.
+ float cone=.26*float(textureSize(mirror,0).y);
+ float reflectionLod=.12+.5*log2(1.+min(42.,cone*cone*footprint))+.94*breaking+.81*collision;
+ vec3 refl=sky;
+ if(mirrorDetail>0)refl=mix(coastReflection(mirror,reflectionVP,pos,ray,reflectionLod,sky),sky,.84*distant);
+ // A distant pixel averages many facets. Mask the low, grazing
+ // reflections which would be occluded by the neighbouring wavelets.
+ refl=mix(refl,horizon*vec3(.15,.33,.43),distant*.62);
+ reflectance=min(reflectance,.95-.49*offshore)*escape;
+ 
+ water=mix(water,refl,reflectance*(1.-.48*offshore));
+ vec3 facets=normalize(n+vec3(sparkle.x,.0,sparkle.y)*.069);
+ float glint=ggx(facets,view,.125+min(.16,.34*sqrt(footprint)),.0204);
+ // Unresolved capillary facets integrate the sun disc over the pixel's
+ // angular footprint. Glints track the actual sun and die out in shade.
+ vec3 H=normalize(view+sun);
+ float grazing=max(.09,dot(facets,view));
+ float spread=clamp(.013+.27*sqrt(footprint)+.025*breaking,.013,.096);
+ float var=spread*spread;
+ float angular=max(0.,1.-dot(facets,H));
+ float fres=.0204+.9796*pow(1.-sat(dot(view,H)),5.);
+ float pin=min(15.,exp(-angular/var)*fres/(25.1327*var*grazing));
+ pin*=smoothstep(.015,.24,dot(facets,sun))*smoothstep(.008,.092,column);
+ water+=direct*vis*(.48*glint+.64*pin)*(1.-.62*breaking);
+ // Foam filaments break up and are carried inland, while a second field
+ // records backwash. Depth differences also catch irregular vertical rock faces.
+ // A thin patch of foam compresses on the leading side of a ripple,
+ // then thins and stretches as the surface flattens.
+ vec2 current=p-.19*slide+.14*a+.044*b+.215*rebound;
+ // Resolve foam clumps in the narrow inlet where they are pushed
+ // around the sides of small ledges. Fine bubbles break up their edges.
+ if(pool>0.)rafts=mix(rafts,raftDensity(p+.032*a+.015*b+scatter.xy*.03),.44);
+
+ vec3 f=advect(current,velocity,.64,.58,.0);
+ vec3 g=advect(current+.09*b,velocity,.42,.237,.38);
+ float rim=(1.-smoothstep(.003,.052+(g.r-.28)*.096,column))*(1.-smoothstep(14.,30.,here));
+ float bubbles=advect(p+a*.064,velocity,.81,1.65,.13).b;
+ float contact=swirl*(1.-smoothstep(.025,.61,thickness));
+ float collar=(1.-smoothstep(.008,.16+.23*wash,edge))*(.18+.42*wash+.53*collision);
+ float streaks=foamAt(p*vec2(.71,.34)+slide*.23-drift*.26).g;
+ float activeSurf=max(breaking,collision);
+ float crestSheet=breaking*(.69+.30*wash);
+ float lip=breaking*(1.-pool)*smoothstep(.045,.29,pulse.y)*smoothstep(.017,.11,column);
+ float fragments=smoothstep(.26,.77,.44*g.g+.34*f.b+.45*streaks);
+ float lather=foamAt(p*vec2(.24,.12)-drift*.37+.054*b).g;
+ float spill=smoothstep(.18,.83,.57*lather+.26*g.r+.30*fragments);
+ // Foam caught in the pool follows the tracer. Let isolated quiet
+ // pockets clear, even along the rock where the sea usually foams.
+ collar*=1.-pool*.84;
+ contact*=1.-pool*.52;
+ rim*=1.-pool*.54;
+ float oldFoam=history.g*(.802-.36*activeSurf);
+ float rippleEdge=cap*smoothstep(.02,.21,eddy+history.g+collision);
+ oldFoam*=clamp(.96+scatter.z*7.5+.22*rippleEdge,.57,1.16);
+ float agitation=max(oldFoam,crestSheet)+.36*collision+.33*collar+.19*rippleEdge;
+ agitation=mix(agitation,history.g*(.64+.08*rippleEdge)+.47*rafts+.069*solved.y+.043*collision+.064*rippleEdge,pool);
+ agitation+=.43*min(1.64,stirred)*(.54+.65*f.g);
+ float coverage=clamp(agitation+rim*.38+contact*.44+rings*.83,0.,1.34);
+ float island=clamp((f.r-.47)*1.13+(g.r-.53)*1.44+.11*streaks,-.6,.52);
+ float network=.69*f.g+.32*g.g+.22*bubbles;
+ float cluster=smoothstep(.23,.99,coverage+island);
+ float film=smoothstep(.28,.86,coverage*.74+island+.38*network-.12);
+ float lace=smoothstep(.29,.79,network+.18*island)*smoothstep(.09,.46,coverage);
+ float foam=sat(foamAmount*(film*(.61+f.b*.196+bubbles*.21)*cluster+.36*lace+
+                   rim*.095+contact*.11+activeSurf*.112));
+ float cellular=smoothstep(.20,.75,foamAt((p+.014*a+.025*b)*3.23).g);
+ foam=mix(foam,max(foam*(.45+.41*cellular),foamAmount*rafts*(.39+.56*cellular)),pool);
+ if(channel>0.){
+   float seam=4.*fresh*(1.-fresh);
+   float airLine=stream.a*channel*(.51+1.25*fragments)+seam*channel*(.053+.24*breaking)*lace;
+   float foamJet=smoothstep(.047,.65,airLine)*(.36+.64*f.b);
+   foam=mix(foam,max(.66*foam,foamJet),channel);
+   foam*=1.-.955*fresh;
+   foam+=fresh*(.16*rings+.051*collision)*bubbles;
+ }
+ float diffuse=.20+.49*max(.0,dot(normalize(vec3(-slope.x*.53,1.,-slope.y*.53)),sun));
+ vec3 white=vec3(.85,.89,.86)*(ambient*.81+direct*vis*diffuse*.89);
+ // A thin sheet turns translucent as air drains between the lamellae.
+ float pinholes=smoothstep(.26,.72,f.b*.53+.63*bubbles);
+ foam*=.71+.29*pinholes;
+ foam=max(foam,sat(foamAmount*lip*(.18+.87*fragments)*(.84+.16*bubbles)));
+ foam*=1.-(1.-pool)*(.60-.64*spill)*smoothstep(.035,.59,breaking);
+ white*=.74+.21*bubbles+.098*f.g+.061*g.r;
+ white*=1.+.113*rippleEdge;
+ foam*=1.-.985*headwater;
+ foam*=1.-.21*min(1.,length(rebound)*5.)*(1.-.62*cap);
+ water=mix(water,white,foam*smoothstep(.001,.025,thickness));
+ if(excitation>.001){
+   vec3 light=radiate(excitation,p,velocity,warp,pixel,foam,fragments);
+   water+=light*(1.-reflectance*(.77-.54*foam));
+ }
+ water=mix(water,horizon*.62,.78*(1.-exp(-here*.0033)));
+ gl_FragColor=vec4(storeLight(water),1.);
+}`
+export function ocean(u, compact, world, projection, deposit, swash, renderer) {
+  const flashes = flashField(swash)
+  u.flashUV.value.fromArray(flashes.uv)
+  const wavelets = waveletField(renderer, swash, u)
+  const x = compact ? 176 : 428,
+    z = compact ? 142 : 336
+  const xs = [
+    ...series(-480, -17, 44).slice(0, -1),
+    ...series(-17, 17, x),
+    ...series(17, 480, 44).slice(1),
+  ]
+  const zs = [
+    ...series(-495, -45, 14).slice(0, -1),
+    ...series(-45, -25, 54).slice(0, -1),
+    ...series(-25, -18, 58).slice(0, -1),
+    ...series(-18, 5, z),
+    ...series(5, 19, compact ? 87 : 155).slice(1),
+  ]
+  const events = u.events.value
+  const wakeTrail = Array.from({ length: 12 }, () => new T.Vector4())
+  const params = {
+    ...u,
+    ...projection,
+    wakeTrail: uniform(wakeTrail),
+    wakeCount: uniform(0),
+    currentMap: uniform(swash.currentMap),
+  }
+  const geometry = grid(xs, zs, () => 0, true)
+  const vertices = geometry.attributes.position
+  const bed = Float32Array.from({ length: vertices.count }, (_, i) =>
+    land(vertices.getX(i), vertices.getZ(i)),
+  )
+  geometry.setAttribute('floorHeight', new T.BufferAttribute(bed, 1))
+  // The signed water atlas spans +/-1 m. Reserve additional room for
+  // wakes before testing bounds, including when looking up from below.
+  const tiles = tileIndex(geometry, 2.2, (b) => {
+    b.min.y = -1.1
+    b.max.y = 1.1
+    return b
+  })
+  const plane = new T.Mesh(
+    geometry,
+    new T.ShaderMaterial({
+      uniforms: params,
+      defines: compact ? { MOBILE: 1 } : {},
+      vertexShader: waveVert,
+      fragmentShader: waveFrag,
+      depthTest: true,
+      depthWrite: true,
+      side: T.DoubleSide,
+    }),
+  )
+  plane.renderOrder = 1
+  plane.frustumCulled = false
+  const waterScene = new T.Scene()
+  const copy = new T.Mesh(
+    new T.PlaneGeometry(2, 2),
+    new T.ShaderMaterial({
+      uniforms: params,
+      depthTest: false,
+      depthWrite: false,
+      vertexShader: 'varying vec2 coord;void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}',
+      fragmentShader:
+        first +
+        volumeGLSL +
+        resolveLight +
+        `
+  varying vec2 coord;
+  uniform sampler2D under,depth;
+  uniform vec3 sunlight;
+  uniform vec2 size,clip;
+  void main(){
+   vec4 centerPixel=texture2D(under,coord);
+   vec3 c=centerPixel.rgb;
+   vec2 px=1./size;
+   vec3 l=texture2D(under,coord-vec2(px.x,0.)).rgb,r=texture2D(under,coord+vec2(px.x,0.)).rgb;
+   vec3 a=texture2D(under,coord-vec2(0.,px.y)).rgb,b=texture2D(under,coord+vec2(0.,px.y)).rgb;
+   vec3 avg=(a+b+l+r)*.25;
+   float contrast=length(r-l)+length(a-b);
+   float d=texture2D(depth,coord).x;
+   float z=clip.x*clip.y/(clip.y+d*(clip.x-clip.y));
+   vec3 lit=localLight(vec4(mix(c,avg,.29*smoothstep(.28,1.1,contrast)),centerPixel.a),coord,z,sunlight);
+   gl_FragColor=vec4(storeLight(submergedScene(lit,coord,z)),1.);
+  }`,
+    }),
+  )
+  copy.frustumCulled = false
+  waterScene.add(copy, plane)
+  let random = rng(1234)
+  const wash = rockSpray(swash, compact)
+  const air = diveBubbles(world, params, swash)
+  const drifting = streamLife(world, params, swash.spring)
+  const count = compact ? 450 : 770
+  const haze = seaHaze(waterScene, params, compact, swash)
+  const spray = new Float32Array(count * 3),
+    drops = [],
+    radii = new Float32Array(count),
+    light = new Float32Array(count)
+  const g = new T.BufferGeometry()
+  g.setAttribute('position', new T.BufferAttribute(spray, 3))
+  g.setAttribute('radius', new T.BufferAttribute(radii, 1))
+  g.setAttribute('flash', new T.BufferAttribute(light, 1))
+  const particles = new T.Points(
+    g,
+    new T.ShaderMaterial({
+      uniforms: params,
+      transparent: true,
+      depthWrite: false,
+      vertexShader: `
+      attribute float radius,flash;
+      varying float sparkle;
+      uniform vec2 size;
+      varying float coverage;
+      varying vec3 point;
+      void main(){
+        vec4 p=projectionMatrix*viewMatrix*vec4(position,1.);
+        gl_Position=p;
+        point=position;
+        sparkle=flash;
+        float projected=size.y*radius*projectionMatrix[1][1]/max(.02,p.w);
+        gl_PointSize=clamp(projected,1.4,18.);
+        coverage=smoothstep(.19,1.46,projected);
+      }`,
+      fragmentShader:
+        first +
+        `
+       varying float coverage,sparkle;
+       varying vec3 point;
+       void main(){
+         vec2 q=gl_PointCoord*2.-1.;
+         float r=dot(q,q);
+         if(r>1.)discard;
+         vec3 norm=transpose(mat3(viewMatrix))*vec3(q.x,-q.y,sqrt(1.-r));
+         vec3 ray=reflect(normalize(point-cameraPosition),norm);
+         float shade=visibility(point,vec3(0.,1.,0.));
+         vec3 color=ambient*(.42+.67*r)+direct*shade*(.24+.39*r+2.4*pow(max(.0,dot(ray,sun)),15.));
+         color+=vec3(.009,.38,.73)*sparkle*(1.-r*.56);
+         gl_FragColor=vec4(storeLight(color),coverage*(.51+.37*r)*(1.-smoothstep(.74,1.,r)));
+       }`,
+    }),
+  )
+  particles.frustumCulled = false
+  world.add(particles)
+  let index = 0,
+    total = 0
+  function impact(x, z, t, amplitude) {
+    const y = swash.level(x, z, t)
+    swash.local(x).splash(x, z, amplitude)
+    wavelets.disturb(x, z, amplitude)
+    events[index++ % 7].set(x, z, t, amplitude)
+    total++
+    haze.burst(x, y, z, t, amplitude * 0.44)
+    for (let i = 0; i < 46 * amplitude; i++) {
+      const a = random() * Math.PI * 2,
+        speed = (0.16 + random() * 0.95) * amplitude
+      drops.push({
+        x,
+        y,
+        z,
+        t,
+        vx: Math.sin(a) * speed,
+        vy: (1.12 + random() * 1.94) * Math.sqrt(amplitude),
+        vz: Math.cos(a) * speed,
+        r: (0.0026 + 0.0081 * random()) * amplitude,
+      })
+    }
+    if (drops.length > count) drops.splice(0, drops.length - count)
+  }
+  const emit = (d) => {
+    if (drops.length < count - 100) drops.push(d)
+    if (d.haze) haze.burst(d.x, d.y, d.z, d.t, d.haze)
+  }
+  function step(t, p) {
+    u.flashBlend.value = flashes.advance(t, u.plankton.value)
+    let wakeCount = 0
+    for (const point of p.wake ?? []) if (t - point[2] < 1.94) wakeTrail[wakeCount++].fromArray(point)
+    params.wakeCount.value = wakeCount
+    wash.step(t, p, emit)
+    haze.step(t, p)
+    air.step(t, p)
+    drifting.step(t)
+    let n = 0
+    for (let i = drops.length - 1; i >= 0; i--) {
+      const d = drops[i],
+        age = t - d.t
+      const y = d.y + d.vy * age - 4.905 * age * age
+      const X = d.x + d.vx * age,
+        Z = d.z + d.vz * age
+      // Returning spray goes to one receiver. Large drops that re-enter
+      // moving water add momentum and bubbles, without spawning more spray.
+      const stone = swash.rocks.at(X, Z)
+      if (stone && age > 0.026 && y > stone[0] && y < stone[1] && y > swash.level(X, Z, t)) {
+        swash.contact.splash(X, y, Z, d.r)
+        drops.splice(i, 1)
+        continue
+      }
+      if (age > d.vy / 9.81) {
+        const floor = land(X, Z),
+          surface = swash.level(X, Z, t)
+        if (y <= Math.max(floor, surface)) {
+          if (floor > surface) deposit(X, Z, d.r, t)
+          else if (d.r > 0.0034 && (!stone || surface > stone[1] || surface < stone[0])) {
+            const strength = Math.min(1.23, d.r * 93 * Math.min(1.55, (9.81 * age - d.vy) * 0.53))
+            if (strength > 0.115) {
+              wavelets.disturb(X, Z, strength, true)
+              swash.bubbles(X, Z, strength)
+            }
+          }
+          drops.splice(i, 1)
+          continue
+        }
+      }
+      spray[n * 3] = X
+      spray[n * 3 + 1] = y
+      spray[n * 3 + 2] = Z
+      // A few drops carry a still-flashing population out of the lip.
+      // Use the launch site, so crossing the mouth in flight cannot relight it.
+      light[n] = sprayLight(d, age, u.plankton.value, swash.spring)
+      radii[n++] = d.r
+    }
+    wavelets.advance(t)
+    particles.visible = n > 0
+    g.setDrawRange(0, n)
+    g.attributes.position.needsUpdate =
+      g.attributes.radius.needsUpdate =
+      g.attributes.flash.needsUpdate =
+        true
+  }
+  function reset() {
+    total = index = 0
+    flashes.reset()
+    wavelets.reset()
+    wash.reset()
+    haze.reset()
+    air.reset()
+    drifting.reset()
+    random = rng(1234)
+    drops.length = 0
+    events.forEach((e) => e.set(0, 0, -10, 0))
+  }
+  return {
+    waterScene,
+    cull(view) {
+      tiles.select(view)
+    },
+    wavelets,
+    air,
+    drifting,
+    wash,
+    haze,
+    impact,
+    step,
+    reset,
+    get total() {
+      return total
+    },
+  }
+}

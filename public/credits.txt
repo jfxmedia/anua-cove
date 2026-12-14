@@ -1,0 +1,147 @@
+ANUA COVE
+Artwork and source attributions
+
+Poly Haven | CC0 1.0 Universal
+https://polyhaven.com/license
+https://creativecommons.org/publicdomain/zero/1.0/
+
+Source                         Contributors                                In this build
+https://polyhaven.com/a/namaqualand_boulder_04
+  Jenelle van Heerden                                                       tor, hero rock
+https://polyhaven.com/a/namaqualand_boulder_03
+  Jenelle van Heerden, Dario Barresi                                         reef
+https://polyhaven.com/a/namaqualand_boulder_06
+  Greg Zaal, Jenelle van Heerden                                             granite
+https://polyhaven.com/a/rock_07
+  Jenelle van Heerden                                                       shard
+https://polyhaven.com/a/rock_09
+  Jenelle van Heerden                                                       pebble
+https://polyhaven.com/a/fern_02
+  Rob Tuytel, Rico Cilliers                                                 fern
+https://polyhaven.com/a/anthurium_botany_01
+  Rob Tuytel, Rico Cilliers                                                 arum
+https://polyhaven.com/a/pachira_aquatica_01
+  Rob Tuytel, Rico Cilliers                                                 tree and leaves
+https://polyhaven.com/a/calathea_orbifolia_01
+  Rob Tuytel, Rico Cilliers                                                 calathea
+https://polyhaven.com/a/lambis_shell
+  Kuutti Siitonen                                                           shell
+https://polyhaven.com/a/coast_sand_01
+  Rob Tuytel                                                                sand
+https://polyhaven.com/a/sand_01
+  Rob Tuytel                                                                dune
+https://polyhaven.com/a/forest_ground_04
+  Rob Tuytel, Rico Cilliers                                                 earth
+https://polyhaven.com/a/palm_tree_bark
+  Dimitrios Savva, Rico Cilliers                                            bark
+https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
+  Greg Zaal, Jarod Guest                                                    HDR sky
+
+The cove light atlas was traced offline against the placed scans and generated geometry
+using Intel Embree 4 (Apache 2.0). The browser receives only the resulting light data.
+https://www.embree.org/
+
+https://polyhaven.com/a/root_cluster_02
+  Jenelle van Heerden                                                       exposed root networks
+https://polyhaven.com/a/bark_debris_01
+  Greg Zaal, Jenelle van Heerden                                             bark curls
+https://polyhaven.com/a/dry_branches_medium_01
+  Rico Cilliers                                                              deadfall and strand line
+https://polyhaven.com/a/rock_moss_set_01
+  Kless Gyzen                                                                mossy stones
+https://polyhaven.com/a/periwinkle_plant
+  Amal Kumar                                                                 periwinkle flowers
+https://polyhaven.com/a/forest_leaves_02
+  Rob Tuytel                                                                 forest litter
+https://polyhaven.com/a/dry_decay_leaves
+  Amal Kumar                                                                 decaying litter
+https://polyhaven.com/a/brown_mud_leaves_01
+  Rob Tuytel                                                                 damp hollows
+https://polyhaven.com/a/coast_sand_03
+  Rob Tuytel                                                                 coarse strand material
+
+The source meshes were decimated with meshoptimizer, grouped by material and
+saved as glTF binary geometry. The WebP maps include packed plant opacity.
+Ground and bark swatches include matching height and roughness channels.
+Rocks and roots use additional relief recovered from the scanned normals,
+ambient occlusion and, where useful, displacement. The landmark and reef
+use the measured normals and occlusion without a displacement input.
+The seven runoff maps and drip locations were computed from the Poly Haven
+scans above, using relief and occlusion maps where available. The driftwood
+reuses the dry branches scan. The spring, creek bed and interacting flow
+were authored for Anua Cove. Reference photos and video are not included.
+The upper sky was exposed and compressed from a 4K radiance panorama.
+Some rock and foliage sizes and tones have been changed to suit the setting.
+“Tide-worn” is the art direction. The landmark is a Namaqualand scan with
+a simulated wet line. It was not documented as an intertidal specimen.
+
+MakeHuman | CC0 1.0 Universal
+https://static.makehumancommunity.org/about/license.html
+https://github.com/makehumancommunity/makehuman/tree/a8bc2d54ff0ac92e78ff71431b1023eda42bf482/makehuman/data
+  MakeHuman contributors, Data Collection AB, Joel Palmius and Jonas Hauquier
+  hm08 base, adult morphs, default skeleton and vertex weights
+https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html
+  MakeHuman system assets, skin, Short02 hair, low-poly eyes, iris and eyebrows
+https://static.makehumancommunity.org/assets/assetpacks/shirts01.html
+  Namuhekam, Polo T-shirt, refitted and recolored
+https://static.makehumancommunity.org/assets/assetpacks/pants01.html
+  Cortu Johnstone, Cargo Pants, cropped, refitted and recolored
+The traveler uses a reduced skeleton, a custom sun hat and procedural animation.
+Exact source files and hashes are in tools/traveler-sources.json in the source archive.
+
+Original for Anua Cove
+Cove layout, terrain and mountain meshes, foliage placement, coconut palm
+geometry and frond atlas, understory and fallen leaf geometry, leaf color,
+vein, cuticle and normal maps, sedge geometry, vegetation response, dew,
+mist, trail and material masks, footprint impressions, moisture retention,
+shore spray, wave and foam fields, shaders, motion,
+simulation, user interface and mark. No assets from Palm Cove or Thunder
+Passage were used.
+
+Three.js and its addons
+https://threejs.org/
+The MIT License
+
+Copyright © 2010-2026 three.js authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+
+Offline geometry processing with meshoptimizer
+https://github.com/zeux/meshoptimizer
+MIT License
+
+Copyright (c) 2016-2026 Arseny Kapoulkine
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

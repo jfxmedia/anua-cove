@@ -1,0 +1,248 @@
+// Temporary current and long-lived pore water are separate. Height bands
+// keep a wet ledge above a receding wave without coloring the entire mesh.
+import * as T from 'three'
+import { clamp, smooth } from './coast.js'
+
+const layers = 6
+export class ContactHistory {
+  constructor(w, h) {
+    this.w = w
+    this.h = h
+    this.signal = new Uint8Array(w * h * 4)
+    this.forcing = new T.DataTexture(this.signal, w, h)
+    this.active = new Uint8Array(w * h)
+    this.dose = new Float32Array(w * h * layers * 2)
+    this.bytes = new Uint8Array(this.dose.length)
+    this.wet = new T.DataTexture(this.bytes, w, h * layers, T.RGFormat)
+    for (const tex of [this.forcing, this.wet]) {
+      tex.minFilter = tex.magFilter = T.LinearFilter
+      tex.needsUpdate = true
+    }
+    this.reset()
+  }
+  // Expand each scanned column by a filtering margin. Only those cells
+  // contribute to the stone material, so avoid integrating all six layers
+  // over empty water, while retaining both sides of small sloping scans.
+  survey(profile) {
+    this.active.fill(0)
+    const { w, h, ppm, bytes } = profile
+    for (let j = 0; j < h; j++) {
+      const z = Math.floor(((1 + (j + 0.5) / ppm) * this.w) / 48)
+      for (let i = 0; i < w; i++) {
+        if (!bytes[(j * w + i) * 2]) continue
+        const x = Math.floor(((8 + (i + 0.5) / ppm) * this.w) / 48)
+        if (this.active[z * this.w + x] === 2) continue
+        for (let b = Math.max(0, z - 2); b <= Math.min(z + 2, this.h - 1); b++) {
+          for (let a = Math.max(0, x - 2); a <= Math.min(x + 2, this.w - 1); a++)
+            this.active[b * this.w + a] ||= 1
+        }
+        this.active[z * this.w + x] = 2
+      }
+    }
+  }
+  reset() {
+    // Preserve the static seabed in B.
+    for (let i = 0; i < this.signal.length; i += 4) {
+      this.signal[i] = this.signal[i + 3] = 128
+      this.signal[i + 1] = 0
+    }
+    this.bytes.fill(0)
+    this.dose.fill(0)
+    this.signalsDirty()
+  }
+  signalsDirty() {
+    this.wet.needsUpdate = this.forcing.needsUpdate = true
+  }
+  dispose() {
+    this.wet.dispose()
+    this.forcing.dispose()
+  }
+  // Time constants are in seconds. Water drains off the face into lower
+  // bands within a second. The pores take many wave periods to dry out.
+  begin(dt, rate) {
+    this.step = Math.min(0.115, dt)
+    this.retention = Math.exp((-dt * rate) / 33)
+    this.film = Math.exp(-dt * 1.79)
+    this.runoff = Math.min(0.48, 1 - this.film) * 0.76
+    this.signalsDirty()
+  }
+  splash(x, y, z, radius) {
+    const a = Math.floor(((x + 24) * this.w) / 48),
+      b = Math.floor(((z + 12) * this.w) / 48)
+    const band = Math.max(0, Math.round(y / 0.125))
+    if (a < 0 || a >= this.w || b < 0 || b >= this.h || band >= layers) return
+    const j = 2 * (a + (b + band * this.h) * this.w)
+    const ratio = clamp(radius * 26)
+    this.dose[j] += ratio * 0.23 * (1 - this.dose[j])
+    this.dose[j + 1] += ratio * (1 - this.dose[j + 1])
+  }
+  soak(i, level, drive, rise, water) {
+    const stride = this.w * this.h * 2
+    let drain = 0
+    const reach = level + drive * (0.225 + 0.14 * smooth(0, 0.42, rise))
+    const load = Math.min(1, this.step * 10)
+    for (let band = layers - 1; band >= 0; --band) {
+      const k = 2 * i + stride * band
+      const y = band * 0.125
+      const immersed = smooth(-0.046, 0.04, level - y) * water
+      const spray = smooth(-0.14, 0.085, reach - y) * drive
+      const touch = Math.max(immersed, spray)
+      const run = this.dose[k + 1] * this.film + drain
+      const skin = Math.min(1, run + (1 - run) * touch * load)
+      const retained = this.dose[k] * this.retention
+      const kdt = this.step * (1.59 * touch + 0.38 * skin)
+      const dose = retained + ((1 - retained) * kdt) / (1 + 0.52 * kdt)
+      drain = this.dose[k + 1] * this.runoff
+      this.dose[k] = dose
+      this.dose[k + 1] = skin
+      this.bytes[k] = Math.round(255 * dose)
+      this.bytes[k + 1] = Math.round(255 * skin)
+    }
+  }
+}
+// Height profile through the scan triangles at the wavelet resolution.
+// These are metre-space vertical spans, independent of camera visibility.
+// At high water the smaller cobbles become submerged and stop reflecting.
+export class StoneProfile {
+  constructor(ppm) {
+    this.outlets = []
+    this.ppm = ppm
+    this.w = 32 * ppm
+    this.h = 30 * ppm
+    this.bytes = new Uint8Array(this.w * this.h * 2)
+    this.texture = new T.DataTexture(this.bytes, this.w, this.h, T.RGFormat)
+    this.texture.needsUpdate = true
+  }
+  register(paths, matrix, shade, ground, asset) {
+    const v = new T.Vector3(),
+      n = new T.Vector3(),
+      normal = new T.Matrix3().getNormalMatrix(matrix)
+    for (const [x, y, z, angle, flow, distance] of paths) {
+      v.set(x, y, z).applyMatrix4(matrix)
+      if (
+        v.y < 0.015 ||
+        v.y > 0.56 ||
+        Math.abs(v.x) > 15.5 ||
+        v.z > 18.65 ||
+        v.z < -10.9 ||
+        v.y < ground(v.x, v.z) + 0.025
+      )
+        continue
+      n.set(Math.cos(angle), 0, Math.sin(angle)).applyNormalMatrix(normal)
+      this.outlets.push({
+        asset,
+        x: v.x,
+        y: v.y,
+        z: v.z,
+        dx: n.x,
+        dz: n.z,
+        flow,
+        shade,
+        phase: (2 * Math.PI * distance) / 0.164,
+      })
+    }
+  }
+  capture(geometry, matrix) {
+    const { w, h, ppm, bytes } = this
+    const m = matrix.elements
+    if (m[13] > 0.61 || m[14] > 20 || m[14] < -14 || Math.abs(m[12]) > 19) return
+    const vertices = geometry.attributes.position,
+      ix = geometry.index.array
+    const v = new T.Vector3(),
+      p = new Float32Array(3 * vertices.count)
+    for (let i = 0; i < vertices.count; i++) {
+      v.fromBufferAttribute(vertices, i).applyMatrix4(matrix)
+      p[3 * i] = (v.x + 16) * ppm - 0.5
+      p[3 * i + 1] = v.y
+      p[3 * i + 2] = (v.z + 11) * ppm - 0.5
+    }
+    for (let i = 0; i < ix.length; i += 3) {
+      const ia = ix[i] * 3,
+        ib = ix[i + 1] * 3,
+        ic = ix[i + 2] * 3
+      const x = p[ia],
+        z = p[ia + 2]
+      const u = p[ib] - x,
+        v = p[ib + 2] - z,
+        r = p[ic] - x,
+        s = p[ic + 2] - z
+      const det = u * s - v * r
+      if (Math.abs(det) < 1e-7) continue
+      const left = Math.max(0, Math.ceil(x + Math.min(0, u, r)))
+      const right = Math.min(w - 1, Math.floor(x + Math.max(0, u, r)))
+      const top = Math.max(0, Math.ceil(z + Math.min(0, v, s)))
+      const bottom = Math.min(h - 1, Math.floor(z + Math.max(0, v, s)))
+      for (let row = top; row <= bottom; row++)
+        for (let col = left; col <= right; col++) {
+          const b = ((col - x) * s - (row - z) * r) / det
+          const c = ((row - z) * u - (col - x) * v) / det
+          if (b < 0 || c < 0 || b + c > 1) continue
+          const y = p[ia + 1] * (1 - b - c) + p[ib + 1] * b + p[ic + 1] * c
+          const height = Math.min(255, Math.max(1, 128 + Math.round(y * 254)))
+          const k = 2 * (row * w + col)
+          bytes[k] = bytes[k] ? Math.min(bytes[k], height) : height
+          bytes[k + 1] = Math.max(bytes[k + 1], height)
+        }
+    }
+  }
+  at(x, z) {
+    const a = Math.floor((x + 16) * this.ppm),
+      b = Math.floor((z + 11) * this.ppm)
+    if (a < 0 || a >= this.w || b < 0 || b >= this.h) return null
+    const j = 2 * (b * this.w + a)
+    return this.bytes[j] ? [(this.bytes[j] - 128) / 254, (this.bytes[j + 1] - 128) / 254] : null
+  }
+}
+
+export const saturationGLSL = `
+#ifdef RUNOFF
+uniform sampler2D rockWet,drainageMap;
+// R stores local storage, GB is the travel phase weighted by the amount
+// arriving from upslope. Its length goes to zero outside the runnels.
+vec3 riverProfile(vec2 uv,float lod,vec2 clock){
+ vec3 raw=textureLod(drainageMap,uv,lod).rgb;
+ vec2 z=(raw.gb*255.-128.)/126.;
+ float flow=min(1.,length(z));
+ float pulse=max(0.,.34*flow+.66*dot(z,clock));
+ return vec3(raw.r,flow,pulse*pulse);
+}
+// Differentiate only the continuous, band-limited film in the scan chart.
+// Screen derivatives of a moving, thresholded foam texture produce 2x2
+// blocks in the sun reflection. Keep the wave mask out of this derivative.
+vec2 filmSlope(vec2 uv,vec2 stepUV,float lod,vec2 clock,vec3 weight){
+ vec3 dx=riverProfile(uv+vec2(stepUV.x,0.),lod,clock)-riverProfile(uv-vec2(stepUV.x,0.),lod,clock);
+ vec3 dy=riverProfile(uv+vec2(0.,stepUV.y),lod,clock)-riverProfile(uv-vec2(0.,stepUV.y),lod,clock);
+ return vec2(dot(dx,weight),dot(dy,weight))/(2.*stepUV);
+}
+
+// Cubic B-spline reconstruction expressed as four weighted bilinear samples.
+// The dose and draining front remain differentiable across the cell joins.
+vec4 smoothFilm(sampler2D grid, vec2 uv){
+ vec2 dims=vec2(textureSize(grid,0)),cell=uv*dims-.5;
+ vec2 f=fract(cell),a=1.-f;
+ vec2 w0=a*a*a/6.,w3=f*f*f/6.;
+ vec2 pair=w0+(4.-6.*f*f+3.*f*f*f)/6.;
+ vec2 base=floor(cell)+.5;
+ vec2 lo=(base-w0/pair)/dims,hi=(base+1.+w3/(1.-pair))/dims;
+ vec4 low=mix(textureLod(grid,vec2(hi.x,lo.y),0.),textureLod(grid,lo,0.),pair.x);
+ vec4 high=mix(textureLod(grid,hi,0.),textureLod(grid,vec2(lo.x,hi.y),0.),pair.x);
+ return mix(high,low,pair.y);
+}
+vec4 runoffFront(vec2 p){
+ vec2 uv=(p+vec2(24.,12.))/vec2(48.,36.);
+ vec4 f=smoothFilm(shoreMap,vec2(uv.x,.5+.5*uv.y));
+ f*=1.-smoothstep(.44,.50,max(abs(uv.x-.5),abs(uv.y-.5)));
+ f.gb-=.34;
+ return f;
+}
+vec2 stoneWater(vec2 p, float y){
+  vec2 uv=(p+vec2(24.,12.))/vec2(48.,36.);
+  vec2 safe=clamp(uv,.004,.996);
+  float weight=smoothstep(.0,.015,min(min(uv.x,uv.y),min(1.-uv.x,1.-uv.y)));
+  float z=clamp(8.*y,0.,4.9999);
+  vec2 at=vec2(safe.x,(safe.y+floor(z))/6.);
+  return mix(smoothFilm(rockWet,at).rg,smoothFilm(rockWet,at+vec2(0.,1./6.)).rg,fract(z))*
+     weight*(1.-smoothstep(.54,.7,y));
+}
+#endif
+`

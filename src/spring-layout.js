@@ -1,0 +1,89 @@
+// Metres in the eastern bay. +Z is upstream. Each survey row is a
+// cross-section of the bed, with independently shaped sand shoulders.
+const { min, max, abs, cos, sin, exp } = Math
+export const vent = [7.05, 14.47]
+export const channelBounds = { left: 2.25, south: -7.5, width: 14.625, span: 26.25, dx: 0.1875 }
+const rows = [
+  //   z, center, west and east radius, bed, resting surface
+  [-4.6, 6.62, 2.16, 2.53, -0.37, 0.0],
+  [-2.0, 6.42, 1.87, 1.84, -0.272, 0.0],
+  [-0.85, 6.18, 1.56, 1.48, -0.224, 0.001],
+  [0.14, 6.17, 1.23, 1.38, -0.19, 0.011],
+  [1.35, 6.69, 1.05, 1.23, -0.155, 0.028],
+  [2.55, 7.78, 1.32, 1.08, -0.142, 0.047],
+  [3.82, 8.32, 1.21, 0.96, -0.155, 0.064],
+  [4.84, 8.04, 1.09, 1.16, -0.125, 0.082],
+  [6.08, 6.84, 1.48, 1.2, -0.093, 0.103],
+  [7.42, 5.54, 1.17, 1.32, -0.114, 0.13],
+  [8.45, 5.19, 1.04, 1.2, -0.092, 0.153],
+  [9.66, 5.62, 1.09, 1.34, -0.052, 0.174],
+  [10.72, 6.59, 1.42, 1.08, -0.035, 0.19],
+  [11.53, 7.1, 1.48, 1.64, -0.058, 0.209],
+  [12.46, 7.32, 2.17, 2.56, -0.181, 0.226],
+  [13.65, 7.03, 2.95, 3.21, -0.323, 0.232],
+  [14.72, 6.83, 2.65, 3.14, -0.49, 0.234],
+  [15.56, 6.49, 2.2, 2.61, -0.23, 0.234],
+  [16.53, 6.28, 1.24, 1.68, 0.112, 0.234],
+  [17.4, 6.58, 1.21, 1.42, 0.413, 0.234],
+  [18.8, 6.73, 1.24, 1.49, 0.625, 0.234],
+]
+export function section(z, col = 1) {
+  let j = 1
+  while (j < rows.length - 1 && z > rows[j][0]) j++
+  const p = rows[max(0, j - 2)],
+    a = rows[j - 1],
+    b = rows[j],
+    n = rows[min(rows.length - 1, j + 1)]
+  const d = b[0] - a[0],
+    u = min(1, max(0, (z - a[0]) / d))
+  const m = (d * (b[col] - p[col])) / (b[0] - p[0]),
+    k = (d * (n[col] - a[col])) / (n[0] - a[0])
+  return a[col] + u * u * (3 - 2 * u) * (b[col] - a[col]) + u * (1 - u) * (m * (1 - u) - k * u)
+}
+export function ease(a, b, x) {
+  const q = max(0, min(1, (x - a) / (b - a)))
+  return q * q * (3 - 2 * q)
+}
+export function head(z) {
+  return section(z, 5)
+}
+export function channelWeight(x, z) {
+  // The outer shelf curves seaward around the eastern headland. Finish
+  // breaking the wave before it encounters any exposed sand in its lee.
+  const b = channelBounds,
+    east = b.left + b.width,
+    north = b.south + b.span
+  if (z <= b.south || z >= north || x <= b.left || x >= east) return 0
+  const shoreward = z + 3 * ease(8.15, 13, x)
+  return ease(-4.48, -1.3, shoreward) * ease(0, 1.18, min(x - b.left, east - x, north - z))
+}
+export function hollow(x, z) {
+  const d = x - section(z)
+  return (
+    d / (section(z, d < 0 ? 2 : 3) + 0.064 * sin(3.18 * z + 0.7 * x) + 0.028 * cos(6.3 * z - 1.72 * x))
+  )
+}
+export function carve(x, z, h) {
+  // Keep the authored channel fixed when the ocean coupling area changes.
+  const w = ease(-4.48, -1.3, z) * ease(0, 1.18, min(x - 2.25, 12.375 - x, 18.75 - z))
+  if (!w) return h
+  const u = hollow(x, z),
+    v = abs(u)
+  const bank = ease(0.82, 2.22, v)
+  const pool = ease(11.35, 13.1, z)
+  const below = section(z, 4)
+  const relief =
+    0.011 * cos(2.67 * x + 0.81 * z) + 0.009 * sin(z * 3.7 - x * 4.1) + 0.0036 * sin(8.8 * x + 1.27 * z)
+  // The deepest part runs off center on a bend. Rippled sand shoals
+  // accumulate on the inside. A low tongue separates still and moving water.
+  const slip = 0.29 * sin(0.685 * z - 1.18) * (1 - pool)
+  const across = u - slip * (1 - u * u) * 0.83
+  const profile = min(1.4, abs(across) ** 1.87)
+  let bed = below + (head(z) - below) * profile + relief
+  bed += 0.043 * exp(-((x - 6.1) ** 2 / 0.44 + (z - 5.95) ** 2 / 0.82))
+  bed += 0.055 * exp(-((x - 7.39) ** 2 / 0.17 + (z - 1.58) ** 2 / 0.44))
+  bed -= 0.405 * exp(-((x - vent[0]) ** 2 / 0.37 + (z - vent[1]) ** 2 / 0.48))
+  bed += pool * (0.056 * sin(x * 2.5 + z * 0.74) * cos(1.89 * z) + 0.013 * cos(x * 6.7 - z * 2.17))
+  if (v > 1) bed = min(bed, head(z) + 0.31 * (v - 1) + relief + max(0, below - head(z)))
+  return h + w * (1 - bank) * (bed - h)
+}
