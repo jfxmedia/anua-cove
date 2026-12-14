@@ -6,7 +6,9 @@ This is a public project. Keep all credentials, account information and device r
 
 ## First five minutes
 
-Open **jfxmedia/anua-cove** in a new Codex task for each feature. Each task needs access to the repository, its own checkout and the Node version in `.nvmrc`. Use the assigned feature branch when one exists. In a fresh clone on main, create a branch with `git switch -c astra/issue-42-waves` after fetching the latest main. Choose a unique name. Keep a clean main checkout for integration.
+Read [AGENTS.md](AGENTS.md) at the start of every request and resume. Follow its pull and push steps each time you work on a change. If an older checkout has different instructions, fetch origin and read `git show origin/main:AGENTS.md` before continuing.
+
+Open **jfxmedia/anua-cove** in a new Codex task for each feature. Each task needs access to the repository, its own checkout and the Node version in `.nvmrc`. Use the assigned feature branch when one exists. In a fresh clone on main, fetch origin and use `git switch --no-track -c astra/issue-42-waves origin/main` to start from the current remote commit. Choose a unique name. Keep a clean main checkout for integration.
 
 For sessions using the **same machine**, run from a clean, up-to-date main clone with an origin remote.
 
@@ -29,7 +31,7 @@ The opt-in guard installs a repository-local pre-push hook for that clone and it
 
 ## Copy into a session
 
-> Read AGENTS.md. Work only on [task] in your isolated branch. Own [files]. Coordinate [shared interface] before changing it. Success means [observable result]. Check open PRs, run the relevant tests and submit a draft PR with matching before and after evidence. Leave main and Cloudflare untouched.
+> Reread AGENTS.md on every request and resume. Pull before work, check for updates before handoff and push verified checkpoints to your own branch. Work only on [task] in your isolated branch. Own [files]. Coordinate [shared interface] before changing it. Success means [observable result]. Check open PRs, run the relevant tests and submit a draft PR with matching before and after evidence. Leave main and Cloudflare untouched.
 
 Use a GitHub issue or the task brief for ownership. Reserve shared wiring for one session. For example the water session owns the impulse generator and wavelets, the desktop session owns the launcher and HUD, and the integrator wires both into the frame loop. Two changes to distant lines can still disagree about units or lifetimes.
 
@@ -40,13 +42,27 @@ Use a GitHub issue or the task brief for ownership. Reserve shared wiring for on
 - `npm start` serves dist/ locally on port 3000. Set PORT for concurrent previews. `node tools/standalone.mjs` regenerates the portable HTML. Neither build output is checked in.
 - The GitHub workflow runs **Test and build** on PRs targeting main or manual dispatch. It has read-only repository permissions, no deployment credentials, and cancels superseded jobs for the same PR. Use standard public-repository runners. Keep paid features off. Device and WebGL reviews remain separate.
 
+Start each work cycle and repeat before publishing from your own feature checkout. Preserve local changes before integrating. Inspect any remote changes and resolve unexpected divergence before continuing.
+
 ```sh
-git fetch origin
+git status --short --branch
+git branch -vv
+git fetch --no-tags origin
+# For an existing branch tracking its own matching origin branch
+git pull --ff-only
+# Inspect changes and merge current main when it has advanced
 git merge origin/main
+```
+
+Review the diff and commit only the intended files. Run the applicable checks, then publish and verify the checkpoint. The two commit IDs must match.
+
+```sh
 npm run check
-git diff --check
-git status --short
+git diff --check origin/main...HEAD
 git push --set-upstream origin HEAD
+git rev-parse HEAD
+git ls-remote --heads origin "refs/heads/$(git branch --show-current)"
+git status --short --branch
 ```
 
 Commit the intended files on the feature branch before publishing. To open a PR when authorized use `gh pr create --draft --base main`. Link overlapping PRs. For a conflict, agree on the combined behaviour, inspect both diffs, resolve by hand, regenerate affected maps and test again. Git can also auto-merge changes with semantic conflicts. A green check cannot replace a motion review.
