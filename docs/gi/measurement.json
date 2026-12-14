@@ -1,0 +1,386 @@
+{
+  "checkedRGB": 3553875,
+  "different": 0,
+  "referenceRaysPerSite": 65536,
+  "gridRaysPerSite": 192,
+  "sites": 24,
+  "hours": [
+    7.5,
+    9,
+    10.5,
+    12,
+    13.5,
+    15,
+    16.5
+  ],
+  "groups": {
+    "all": {
+      "cases": 4368,
+      "secondFraction": 0.03608030383396086,
+      "errors": {
+        "current": {
+          "relativeRMS": 0.21031413507758615,
+          "relativeAbsolute": 0.2312174651719519
+        },
+        "vertical": {
+          "relativeRMS": 0.2065604870925342,
+          "relativeAbsolute": 0.23162983398529016
+        },
+        "firstLinear": {
+          "relativeRMS": 0.10072665270871847,
+          "relativeAbsolute": 0.10481722691376531
+        },
+        "firstQuadratic": {
+          "relativeRMS": 0.07921885078480752,
+          "relativeAbsolute": 0.08069356932361456
+        },
+        "linear": {
+          "relativeRMS": 0.09484904745536987,
+          "relativeAbsolute": 0.09883985261970053
+        },
+        "axis": {
+          "relativeRMS": 0.08686390596265317,
+          "relativeAbsolute": 0.08739070344982328
+        },
+        "quadratic": {
+          "relativeRMS": 0.07068597453341831,
+          "relativeAbsolute": 0.0702772153257814
+        },
+        "shIdeal": {
+          "relativeRMS": 0.008486054189156557,
+          "relativeAbsolute": 0.00887218751845408
+        },
+        "estimateA": {
+          "relativeRMS": 0.0011537764009797236,
+          "relativeAbsolute": 0.0014223318387049026
+        },
+        "estimateB": {
+          "relativeRMS": 0.00115377640097972,
+          "relativeAbsolute": 0.0014223318387049033
+        }
+      }
+    },
+    "trail": {
+      "cases": 1092,
+      "secondFraction": 0.11846108967656369,
+      "errors": {
+        "current": {
+          "relativeRMS": 0.45349217696507715,
+          "relativeAbsolute": 0.431988601121562
+        },
+        "vertical": {
+          "relativeRMS": 0.450978470685147,
+          "relativeAbsolute": 0.4352007567029999
+        },
+        "firstLinear": {
+          "relativeRMS": 0.28199931843384146,
+          "relativeAbsolute": 0.26175694322349835
+        },
+        "firstQuadratic": {
+          "relativeRMS": 0.252892015008088,
+          "relativeAbsolute": 0.23259966196228915
+        },
+        "linear": {
+          "relativeRMS": 0.27655603791063144,
+          "relativeAbsolute": 0.2526139551504894
+        },
+        "axis": {
+          "relativeRMS": 0.2635013352573503,
+          "relativeAbsolute": 0.23387115959470223
+        },
+        "quadratic": {
+          "relativeRMS": 0.24672782838705382,
+          "relativeAbsolute": 0.21960311345266767
+        },
+        "shIdeal": {
+          "relativeRMS": 0.026710661707962224,
+          "relativeAbsolute": 0.02621039613247931
+        },
+        "estimateA": {
+          "relativeRMS": 0.008976389347852455,
+          "relativeAbsolute": 0.009472949990792212
+        },
+        "estimateB": {
+          "relativeRMS": 0.008976389347852467,
+          "relativeAbsolute": 0.009472949990792205
+        }
+      }
+    },
+    "palms": {
+      "cases": 1092,
+      "secondFraction": 0.0508716886496214,
+      "errors": {
+        "current": {
+          "relativeRMS": 0.31396366445213447,
+          "relativeAbsolute": 0.34601344806406914
+        },
+        "vertical": {
+          "relativeRMS": 0.311054968159894,
+          "relativeAbsolute": 0.3497279481244867
+        },
+        "firstLinear": {
+          "relativeRMS": 0.14978135610466958,
+          "relativeAbsolute": 0.15428790796147226
+        },
+        "firstQuadratic": {
+          "relativeRMS": 0.11177395773992084,
+          "relativeAbsolute": 0.11425136255416371
+        },
+        "linear": {
+          "relativeRMS": 0.14375391976540672,
+          "relativeAbsolute": 0.1499939835812783
+        },
+        "axis": {
+          "relativeRMS": 0.136665390090645,
+          "relativeAbsolute": 0.14204710002618484
+        },
+        "quadratic": {
+          "relativeRMS": 0.10262642472333763,
+          "relativeAbsolute": 0.10602817487676333
+        },
+        "shIdeal": {
+          "relativeRMS": 0.01114726142453654,
+          "relativeAbsolute": 0.012448272882868646
+        },
+        "estimateA": {
+          "relativeRMS": 0.0022032199128876667,
+          "relativeAbsolute": 0.002667350089855822
+        },
+        "estimateB": {
+          "relativeRMS": 0.002203219912887667,
+          "relativeAbsolute": 0.002667350089855829
+        }
+      }
+    },
+    "beach": {
+      "cases": 1092,
+      "secondFraction": 0.02528973838686514,
+      "errors": {
+        "current": {
+          "relativeRMS": 0.15204110057182663,
+          "relativeAbsolute": 0.15650105413920992
+        },
+        "vertical": {
+          "relativeRMS": 0.14930355154657676,
+          "relativeAbsolute": 0.1565114842485293
+        },
+        "firstLinear": {
+          "relativeRMS": 0.0683197832397576,
+          "relativeAbsolute": 0.06626599639511958
+        },
+        "firstQuadratic": {
+          "relativeRMS": 0.05352909785074855,
+          "relativeAbsolute": 0.04909553464871146
+        },
+        "linear": {
+          "relativeRMS": 0.06485171502044242,
+          "relativeAbsolute": 0.060794869338185634
+        },
+        "axis": {
+          "relativeRMS": 0.05361380934756363,
+          "relativeAbsolute": 0.047177421679040835
+        },
+        "quadratic": {
+          "relativeRMS": 0.04832881091269798,
+          "relativeAbsolute": 0.04023016801547007
+        },
+        "shIdeal": {
+          "relativeRMS": 0.007665574185153632,
+          "relativeAbsolute": 0.00692613650090894
+        },
+        "estimateA": {
+          "relativeRMS": 0.0008500123388027335,
+          "relativeAbsolute": 0.0008342360653341717
+        },
+        "estimateB": {
+          "relativeRMS": 0.0008500123388027318,
+          "relativeAbsolute": 0.0008342360653341705
+        }
+      }
+    },
+    "shore": {
+      "cases": 1092,
+      "secondFraction": 0.044006088126848995,
+      "errors": {
+        "current": {
+          "relativeRMS": 0.33794041458680224,
+          "relativeAbsolute": 0.3190709826557421
+        },
+        "vertical": {
+          "relativeRMS": 0.3306256122957441,
+          "relativeAbsolute": 0.3181660956024957
+        },
+        "firstLinear": {
+          "relativeRMS": 0.1704222723569557,
+          "relativeAbsolute": 0.15190344480985993
+        },
+        "firstQuadratic": {
+          "relativeRMS": 0.13665936634543793,
+          "relativeAbsolute": 0.12173577665515173
+        },
+        "linear": {
+          "relativeRMS": 0.15813667013880164,
+          "relativeAbsolute": 0.14395941197894702
+        },
+        "axis": {
+          "relativeRMS": 0.15266497780433275,
+          "relativeAbsolute": 0.13600041486046688
+        },
+        "quadratic": {
+          "relativeRMS": 0.11938207710581197,
+          "relativeAbsolute": 0.10655185458759937
+        },
+        "shIdeal": {
+          "relativeRMS": 0.010157129335917515,
+          "relativeAbsolute": 0.00983435673309608
+        },
+        "estimateA": {
+          "relativeRMS": 0.001366047704747409,
+          "relativeAbsolute": 0.001387866072145142
+        },
+        "estimateB": {
+          "relativeRMS": 0.001366047704747402,
+          "relativeAbsolute": 0.00138786607214514
+        }
+      }
+    },
+    "walls": {
+      "cases": 1344,
+      "secondFraction": 0.037827823197869995,
+      "errors": {
+        "current": {
+          "relativeRMS": 0.23930303209296455,
+          "relativeAbsolute": 0.2353814529831202
+        },
+        "vertical": {
+          "relativeRMS": 0.23676731647750346,
+          "relativeAbsolute": 0.23553672892595284
+        },
+        "firstLinear": {
+          "relativeRMS": 0.10302707843136265,
+          "relativeAbsolute": 0.09577272652831591
+        },
+        "firstQuadratic": {
+          "relativeRMS": 0.09336616016714921,
+          "relativeAbsolute": 0.08214993379636161
+        },
+        "linear": {
+          "relativeRMS": 0.09718371690791741,
+          "relativeAbsolute": 0.0910073999345799
+        },
+        "axis": {
+          "relativeRMS": 0.08247071757073779,
+          "relativeAbsolute": 0.07325572151321504
+        },
+        "quadratic": {
+          "relativeRMS": 0.079894573925876,
+          "relativeAbsolute": 0.06857643470627815
+        },
+        "shIdeal": {
+          "relativeRMS": 0.007311327738617976,
+          "relativeAbsolute": 0.007275758212684618
+        },
+        "estimateA": {
+          "relativeRMS": 0.001469343918793742,
+          "relativeAbsolute": 0.0015928965409723527
+        },
+        "estimateB": {
+          "relativeRMS": 0.0014693439187937415,
+          "relativeAbsolute": 0.0015928965409723512
+        }
+      }
+    },
+    "up": {
+      "cases": 168,
+      "secondFraction": 0.19808775954280106,
+      "errors": {
+        "current": {
+          "relativeRMS": 1.2422421263445258,
+          "relativeAbsolute": 1.0792674082650806
+        },
+        "vertical": {
+          "relativeRMS": 1.4538003640695298,
+          "relativeAbsolute": 1.2858001029188424
+        },
+        "firstLinear": {
+          "relativeRMS": 0.6523088403997694,
+          "relativeAbsolute": 0.5665775752891242
+        },
+        "firstQuadratic": {
+          "relativeRMS": 0.3992858266350852,
+          "relativeAbsolute": 0.34664154260731717
+        },
+        "linear": {
+          "relativeRMS": 0.6407623141672298,
+          "relativeAbsolute": 0.5813699864068941
+        },
+        "axis": {
+          "relativeRMS": 0.35991626693118206,
+          "relativeAbsolute": 0.3439761855166052
+        },
+        "quadratic": {
+          "relativeRMS": 0.35991626693118206,
+          "relativeAbsolute": 0.3439761855166052
+        },
+        "shIdeal": {
+          "relativeRMS": 0.22571892104531505,
+          "relativeAbsolute": 0.16331588371807185
+        },
+        "estimateA": {
+          "relativeRMS": 0.010241585673535955,
+          "relativeAbsolute": 0.009274695510019087
+        },
+        "estimateB": {
+          "relativeRMS": 0.010241585673535947,
+          "relativeAbsolute": 0.00927469551001907
+        }
+      }
+    },
+    "down": {
+      "cases": 168,
+      "secondFraction": 0.019057514698981672,
+      "errors": {
+        "current": {
+          "relativeRMS": 0.1715889447000937,
+          "relativeAbsolute": 0.17311178080771045
+        },
+        "vertical": {
+          "relativeRMS": 0.16094783201389054,
+          "relativeAbsolute": 0.1631982184074444
+        },
+        "firstLinear": {
+          "relativeRMS": 0.09682838466139296,
+          "relativeAbsolute": 0.09855095210385213
+        },
+        "firstQuadratic": {
+          "relativeRMS": 0.06933206753890865,
+          "relativeAbsolute": 0.07135023763991563
+        },
+        "linear": {
+          "relativeRMS": 0.0898460323865634,
+          "relativeAbsolute": 0.09151880601419289
+        },
+        "axis": {
+          "relativeRMS": 0.06472478924524529,
+          "relativeAbsolute": 0.06393501388833567
+        },
+        "quadratic": {
+          "relativeRMS": 0.06472478924524529,
+          "relativeAbsolute": 0.06393501388833567
+        },
+        "shIdeal": {
+          "relativeRMS": 0.010928360552467417,
+          "relativeAbsolute": 0.010319482685417046
+        },
+        "estimateA": {
+          "relativeRMS": 0.0005316101512807084,
+          "relativeAbsolute": 0.0005275771403676573
+        },
+        "estimateB": {
+          "relativeRMS": 0.0005316101512806949,
+          "relativeAbsolute": 0.0005275771403676314
+        }
+      }
+    }
+  }
+}

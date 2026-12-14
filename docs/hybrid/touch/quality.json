@@ -1,0 +1,32 @@
+{
+  "url": "https://anua-cove.jesf777.workers.dev/",
+  "errors": [],
+  "maps": [
+    "/assets/gi-bounce.png",
+    "/assets/gi-shape.png"
+  ],
+  "initial": {
+    "quality": "High",
+    "gi": "full",
+    "lighting": "advanced",
+    "grid": 128,
+    "bytes": 3685500,
+    "gl": 0
+  },
+  "mobile": {
+    "quality": "Mobile",
+    "gi": "compact",
+    "lighting": "advanced",
+    "grid": 64,
+    "bytes": 2106000,
+    "gl": 0
+  },
+  "high": {
+    "quality": "High",
+    "gi": "full",
+    "lighting": "advanced",
+    "grid": 128,
+    "bytes": 3685500,
+    "gl": 0
+  }
+}

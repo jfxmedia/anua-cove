@@ -1,0 +1,178 @@
+{
+  "url": "https://anua-cove.jesf777.workers.dev/",
+  "browser": "156.0.8078.79",
+  "errors": [],
+  "portrait": {
+    "viewport": [
+      390,
+      844
+    ],
+    "size": [
+      390,
+      844
+    ],
+    "lighting": "advanced",
+    "aspect": 0.46208530805687204,
+    "turned": false,
+    "button": true,
+    "full": false,
+    "exit": "Fullscreen",
+    "bounds": [
+      0,
+      0,
+      390,
+      844
+    ],
+    "x": -0.45,
+    "z": 14.1,
+    "yaw": -0.027,
+    "pitch": -0.146,
+    "forward": 0,
+    "lift": 0
+  },
+  "firstTap": {
+    "viewport": [
+      390,
+      844
+    ],
+    "size": [
+      844,
+      390
+    ],
+    "lighting": "advanced",
+    "aspect": 2.164102564102564,
+    "turned": true,
+    "button": false,
+    "full": true,
+    "exit": "Exit landscape",
+    "bounds": [
+      0,
+      0,
+      390,
+      844
+    ],
+    "x": -0.45,
+    "z": 14.1,
+    "yaw": -0.027,
+    "pitch": -0.146,
+    "forward": 0,
+    "lift": 0
+  },
+  "denials": [
+    "fullscreen",
+    "landscape"
+  ],
+  "fallback": {
+    "viewport": [
+      390,
+      844
+    ],
+    "size": [
+      844,
+      390
+    ],
+    "lighting": "advanced",
+    "aspect": 2.164102564102564,
+    "turned": true,
+    "button": false,
+    "full": false,
+    "exit": "Exit landscape",
+    "bounds": [
+      0,
+      0,
+      390,
+      844
+    ],
+    "x": -0.45,
+    "z": 14.1,
+    "yaw": -0.027,
+    "pitch": -0.146,
+    "forward": 0,
+    "lift": 0
+  },
+  "gesture": {
+    "viewport": [
+      390,
+      844
+    ],
+    "size": [
+      844,
+      390
+    ],
+    "lighting": "advanced",
+    "aspect": 2.164102564102564,
+    "turned": true,
+    "button": false,
+    "full": false,
+    "exit": "Exit landscape",
+    "bounds": [
+      0,
+      0,
+      390,
+      844
+    ],
+    "x": -0.1843916100733366,
+    "z": 13.677432226002647,
+    "yaw": -0.5611538461538462,
+    "pitch": -0.3010769230769231,
+    "forward": 1,
+    "lift": 0.6727406041945734
+  },
+  "physicalRotation": {
+    "viewport": [
+      844,
+      390
+    ],
+    "size": [
+      844,
+      390
+    ],
+    "lighting": "advanced",
+    "aspect": 2.164102564102564,
+    "turned": false,
+    "button": false,
+    "full": false,
+    "exit": "Exit landscape",
+    "bounds": [
+      0,
+      0,
+      844,
+      390
+    ],
+    "x": -0.10452089562908452,
+    "z": 13.550362482386475,
+    "yaw": -0.5611538461538462,
+    "pitch": -0.3010769230769231,
+    "forward": 0,
+    "lift": 0
+  },
+  "return": {
+    "viewport": [
+      390,
+      844
+    ],
+    "size": [
+      390,
+      844
+    ],
+    "lighting": "advanced",
+    "aspect": 0.46208530805687204,
+    "turned": false,
+    "button": true,
+    "full": false,
+    "exit": "Fullscreen",
+    "bounds": [
+      0,
+      0,
+      390,
+      844
+    ],
+    "x": -0.10452089562908452,
+    "z": 13.550362482386475,
+    "yaw": -0.5611538461538462,
+    "pitch": -0.3010769230769231,
+    "forward": 0,
+    "lift": 0
+  },
+  "gl": 0
+}

@@ -1,0 +1,18 @@
+{
+  "stone": {
+    "meanAbsoluteRGB": 2.0089712962962962,
+    "fractionAtLeast8": 0.1337861111111111
+  },
+  "trail": {
+    "meanAbsoluteRGB": 0.1936284722222222,
+    "fractionAtLeast8": 0.0020355902777777777
+  },
+  "palms": {
+    "meanAbsoluteRGB": 0.32768888888888886,
+    "fractionAtLeast8": 0.013052777777777778
+  },
+  "tide": {
+    "meanAbsoluteRGB": 0.7907694444444444,
+    "fractionAtLeast8": 0.031041666666666665
+  }
+}

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anua Cove · Light and occlusion</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101918;color:#faf6e9;font-family:system-ui,sans-serif;min-height:100svh;display:grid;place-items:center}
+main{width:min(880px,96vw);padding:22px 0}
+header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h1{font:normal clamp(25px,4.4vw,43px)/1.12 Georgia,serif;margin:0 0 .46em;letter-spacing:-.03em}
+header span,footer{font-size:13px;color:#bdcbc6}
+figure{margin:0;position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:7px;background:#182725;--boundary:46%;isolation:isolate}
+figure img{width:100%;height:100%;display:block;object-fit:contain;position:absolute;inset:0}
+#old{clip-path:inset(0 calc(100% - var(--boundary)) 0 0)}
+figure span{font-size:12px;color:white;background:rgba(12,22,19,.74);position:absolute;top:10px;left:10px;padding:5px 10px;border-radius:4px}
+figure span+span{left:auto;right:10px}
+#line{position:absolute;top:0;bottom:0;width:2px;background:#fff;left:var(--boundary);transform:translateX(-50%);box-shadow:1px 0 8px #0006}
+#line:after{content:'‹  ›';font:600 21px/38px system-ui;white-space:pre;text-align:center;position:absolute;width:38px;height:38px;left:1px;top:50%;transform:translate(-50%,-50%);border-radius:50%;background:#fbf7ed;color:#142724}
+input{position:absolute;inset:0;width:100%;height:100%;margin:0;cursor:ew-resize;opacity:0;touch-action:pan-y}
+figure:focus-within{outline:2px solid #e6bea1;outline-offset:3px}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:13px 0 18px}
+button{font:inherit;font-size:clamp(12px,2.3vw,15px);text-align:left;padding:11px 13px;background:#202d2a;border:1px solid transparent;border-radius:6px;color:#ebede5;cursor:pointer}
+button small{display:block;margin-top:4px;font-variant-numeric:tabular-nums;opacity:.77}
+button[aria-pressed=true]{color:#0c2924;background:#cfdfd4}
+button:hover{border-color:#e6dfce}
+a{color:#d8e8df;text-underline-offset:3px}
+@media(max-width:560px){nav{grid-template-columns:1fr 1fr}button small{float:right;margin-top:1px}main{width:94vw}}
+
+#controls{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:13px}
+#controls>div{display:flex;align-items:center;gap:6px}
+#controls>div button{font-size:13px;min-height:40px;padding:8px 12px;border-radius:32px}
+#tip{margin:2px 0 15px;color:#eceddf;font:normal 16px/1.45 system-ui;min-height:3em}
+a{font-weight:500;font-size:14px}
+[data-look=ao] #line,[data-look=ao] input,[data-look=ao] #old,[data-look=ao] #left{display:none}
+@media (max-width:440px){#controls>div{flex:1}#controls>div button{flex:1;text-align:center;white-space:nowrap}#tip{font-size:14px}}
+</style>
+<main>
+<header><h1>Anua Cove <i>under the canopy</i></h1><span>High · 880 × 495 · WebGL 2</span></header>
+<div id="controls">
+ <div role="group" aria-label="Lighting view"><button id="split" aria-pressed="true">Compare lighting</button><button id="ao" aria-pressed="false">AO only</button></div>
+ <a href="https://anua-cove.jesf777.workers.dev/?quality=high&amp;lighting=advanced" target="_blank" rel="noreferrer">Play with Advanced ↗</a>
+</div>
+<figure id="scene" aria-label="Lighting at the same camera and time">
+ <img id="now" alt="Advanced lighting">
+ <img id="old" alt="Standard lighting">
+ <span id="left">Standard</span><span id="right">Advanced</span>
+ <div id="line" aria-hidden="true"></div>
+ <input id="compare" type="range" aria-label="Amount of Standard lighting visible" min="0" max="100" value="46">
+</figure>
+<nav aria-label="Choose a location">
+ <button data-name="stone">Rock face<small>09:42</small></button>
+ <button data-name="roots">Roots<small>09:15</small></button>
+ <button data-name="dawn">Palms<small>07:06</small></button>
+ <button data-name="tide">Waterline<small>14:15</small></button>
+</nav>
+<p id="tip" aria-live="polite"></p>
+<footer>Matched captures from Chromium. Drag the divider or use the arrow keys.
+<a href="https://anua-cove.jesf777.workers.dev/?quality=high&amp;lighting=ao" target="_blank" rel="noreferrer">Walk in AO only ↗</a></footer>
+</main>
+<script>
+const files = {}
+const byId=id=>document.getElementById(id),bar=byId('compare')
+function show(value){byId('scene').style.setProperty('--boundary',value+'%')}
+bar.oninput=()=>show(bar.value)
+bar.onpointermove=e=>{if(e.buttons===1){const b=bar.getBoundingClientRect();bar.value=100*(e.clientX-b.x)/b.width;show(bar.value)}}
+const buttons=document.querySelectorAll('nav button')
+const tips={
+ stone:'Follow the ledges down the shaded side of the rock. Check the light in the crevices and the reflected sky on the wet ground.',
+ roots:'Look under the broad leaves and along the edge of the sandy track. A slim stem blocks only a small part of the sky.',
+ dawn:'Check the overlapping fronds against the morning sun. The large shafts of sunlight come from the same atmospheric lighting in both views.',
+ tide:'Watch where the feet meet the sand. The contact shadow is separate from the longer shadow cast by the traveler.'
+}
+let place='stone',diagnostic=false
+function update(){
+ byId('scene').dataset.look=diagnostic?'ao':'split'
+ byId('split').setAttribute('aria-pressed',!diagnostic)
+ byId('ao').setAttribute('aria-pressed',diagnostic)
+ for(const b of buttons)b.setAttribute('aria-pressed',b.dataset.name===place)
+ for(const [key,suffix] of [['old','standard'],['now',diagnostic?'ao':'advanced']]){
+  const path=place+'-'+suffix+'.png'
+  byId(key).src=files[path]||path
+ }
+ const name=diagnostic?'Ambient occlusion':'Advanced'
+ byId('now').alt=name+' at '+place
+ byId('right').textContent=name
+ byId('tip').textContent=diagnostic?'Darker areas receive less ambient light from their immediate surroundings. This view shows opaque surfaces, including the seabed. It skips the water surface, mist and direct sunlight.':tips[place]
+}
+byId('split').onclick=()=>{diagnostic=false;update()}
+byId('ao').onclick=()=>{diagnostic=true;update()}
+for(const b of buttons)b.onclick=()=>{place=b.dataset.name;update()}
+update()
+</script>
+</html>

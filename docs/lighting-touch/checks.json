@@ -1,0 +1,382 @@
+{
+  "chromium": "156.0.8078.79",
+  "multiTouch": {
+    "before": {
+      "x": -0.45,
+      "y": 3.3023490860737095,
+      "z": 14.1,
+      "yaw": -0.027,
+      "pitch": -0.146,
+      "distance": 0,
+      "wetSteps": 0,
+      "splashes": 0,
+      "depth": 0,
+      "input": {
+        "side": 0,
+        "forward": 0,
+        "fast": false
+      },
+      "third": true,
+      "lift": 0,
+      "airborne": false,
+      "jumps": 0,
+      "waterLandings": 0,
+      "dew": {
+        "anchors": 120,
+        "released": 0,
+        "shaken": 0,
+        "falling": 0,
+        "landed": 0
+      },
+      "sedges": 1780,
+      "heading": -0.027,
+      "visible": true,
+      "camera": [
+        0.031699220605010514,
+        3.834929496598322,
+        17.37729995871679
+      ],
+      "distanceToCamera": 3.355051572213327,
+      "movingShadows": 1,
+      "water": 0,
+      "draws": 584,
+      "triangles": 3564441
+    },
+    "during": {
+      "x": 0.10818265012681612,
+      "y": 3.1632959082369476,
+      "z": 13.234199112932512,
+      "yaw": -0.5726410256410257,
+      "pitch": -0.3068205128205128,
+      "distance": 1.030135450777928,
+      "wetSteps": 0,
+      "splashes": 0,
+      "depth": 0,
+      "input": {
+        "side": 0,
+        "forward": 1,
+        "fast": false
+      },
+      "third": true,
+      "lift": 0,
+      "airborne": false,
+      "jumps": 0,
+      "waterLandings": 0,
+      "dew": {
+        "anchors": 120,
+        "released": 8,
+        "shaken": 0,
+        "falling": 8,
+        "landed": 0
+      },
+      "sedges": 1780,
+      "heading": -0.5723812764342134,
+      "visible": true,
+      "camera": [
+        -1.0962278403594379,
+        4.182995158445993,
+        16.15431294597529
+      ],
+      "distanceToCamera": 3.3192553364268322,
+      "movingShadows": 2,
+      "water": 0,
+      "draws": 447,
+      "triangles": 2928645
+    },
+    "held": {
+      "x": 0.10818265012681612,
+      "y": 3.1632959082369476,
+      "z": 13.234199112932512,
+      "yaw": -0.5726410256410257,
+      "pitch": -0.3068205128205128,
+      "distance": 1.030135450777928,
+      "wetSteps": 0,
+      "splashes": 0,
+      "depth": 0,
+      "input": {
+        "side": 0,
+        "forward": 1,
+        "fast": false
+      },
+      "third": true,
+      "lift": 0,
+      "airborne": false,
+      "jumps": 0,
+      "waterLandings": 0,
+      "dew": {
+        "anchors": 120,
+        "released": 8,
+        "shaken": 0,
+        "falling": 8,
+        "landed": 0
+      },
+      "sedges": 1780,
+      "heading": -0.5723812764342134,
+      "visible": true,
+      "camera": [
+        -1.0962278403594379,
+        4.182995158445993,
+        16.15431294597529
+      ],
+      "distanceToCamera": 3.3192553364268322,
+      "movingShadows": 2,
+      "water": 0,
+      "draws": 447,
+      "triangles": 2928645
+    },
+    "after": {
+      "x": 0.10818265012681612,
+      "y": 3.1632959082369476,
+      "z": 13.234199112932512,
+      "yaw": -0.5726410256410257,
+      "pitch": -0.3068205128205128,
+      "distance": 1.030135450777928,
+      "wetSteps": 0,
+      "splashes": 0,
+      "depth": 0,
+      "input": {
+        "side": 0,
+        "forward": 0,
+        "fast": false
+      },
+      "third": true,
+      "lift": 0,
+      "airborne": false,
+      "jumps": 0,
+      "waterLandings": 0,
+      "dew": {
+        "anchors": 120,
+        "released": 8,
+        "shaken": 0,
+        "falling": 8,
+        "landed": 0
+      },
+      "sedges": 1780,
+      "heading": -0.5723812764342134,
+      "visible": true,
+      "camera": [
+        -1.0962278403594379,
+        4.182995158445993,
+        16.15431294597529
+      ],
+      "distanceToCamera": 3.3192553364268322,
+      "movingShadows": 2,
+      "water": 0,
+      "draws": 447,
+      "triangles": 2928645
+    }
+  },
+  "threeFingerJump": {
+    "jumpBox": {
+      "x": 600.8125,
+      "y": 328,
+      "width": 89.1875,
+      "height": 46
+    },
+    "airborne": {
+      "x": 0.6385366531643896,
+      "y": 3.717432478837561,
+      "z": 12.889591911588802,
+      "yaw": -1.1182820512820513,
+      "pitch": -0.4676410256410256,
+      "distance": 1.6679250408914803,
+      "wetSteps": 0,
+      "splashes": 0,
+      "depth": 0,
+      "input": {
+        "side": 0,
+        "forward": 1,
+        "fast": false
+      },
+      "third": true,
+      "lift": 0.6468952540995279,
+      "airborne": true,
+      "jumps": 1,
+      "waterLandings": 0,
+      "dew": {
+        "anchors": 120,
+        "released": 14,
+        "shaken": 0,
+        "falling": 8,
+        "landed": 6
+      },
+      "sedges": 1780,
+      "heading": -1.0743056004702245,
+      "visible": true,
+      "camera": [
+        -1.6938283216066012,
+        5.027714598521968,
+        14.65728463743677
+      ],
+      "distanceToCamera": 3.2064783145561684,
+      "movingShadows": 3,
+      "water": 0,
+      "draws": 404,
+      "triangles": 2764795
+    },
+    "landed": {
+      "x": 0.7752506414760955,
+      "y": 2.9305406493341053,
+      "z": 12.821374161895202,
+      "yaw": -1.1182820512820513,
+      "pitch": -0.4676410256410256,
+      "distance": 1.8207137053052778,
+      "wetSteps": 0,
+      "splashes": 0,
+      "depth": 0,
+      "input": {
+        "side": 0,
+        "forward": 0,
+        "fast": false
+      },
+      "third": true,
+      "lift": 0,
+      "airborne": false,
+      "jumps": 1,
+      "waterLandings": 0,
+      "dew": {
+        "anchors": 120,
+        "released": 25,
+        "shaken": 0,
+        "falling": 15,
+        "landed": 10
+      },
+      "sedges": 1780,
+      "heading": -1.1072160708977452,
+      "visible": true,
+      "camera": [
+        -1.5571143332948951,
+        4.503378129019886,
+        14.58906688774317
+      ],
+      "distanceToCamera": 3.322421057912231,
+      "movingShadows": 4,
+      "water": 0,
+      "draws": 399,
+      "triangles": 2732429
+    }
+  },
+  "touchWalk": {
+    "x": 0.08959605961472307,
+    "y": 1.1154917379298788,
+    "z": -5.880182644417457,
+    "yaw": -0.027,
+    "pitch": -0.146,
+    "distance": 19.987467633790665,
+    "wetSteps": 8,
+    "splashes": 0,
+    "depth": 0.520501859686457,
+    "input": {
+      "side": 0,
+      "forward": 0,
+      "fast": false
+    },
+    "third": true,
+    "lift": 0,
+    "airborne": false,
+    "jumps": 0,
+    "waterLandings": 0,
+    "dew": {
+      "anchors": 120,
+      "released": 0,
+      "shaken": 0,
+      "falling": 0,
+      "landed": 0
+    },
+    "sedges": 1780,
+    "heading": -0.027000000000000093,
+    "visible": true,
+    "camera": [
+      0.5712952802197336,
+      1.6501131048500624,
+      -2.602882685700663
+    ],
+    "distanceToCamera": 3.3553761584216124,
+    "movingShadows": 6,
+    "water": 8,
+    "draws": 341,
+    "triangles": 2021815
+  },
+  "touchStone": {
+    "x": 0.09229203152012741,
+    "y": 1.1145841635693612,
+    "z": -5.98000919080228,
+    "yaw": -0.027,
+    "pitch": -0.5825128205128205,
+    "distance": 20.08733057800741,
+    "wetSteps": 8,
+    "splashes": 1,
+    "depth": 0.46437676253343374,
+    "input": {
+      "side": 0,
+      "forward": 0,
+      "fast": false
+    },
+    "third": true,
+    "lift": 0,
+    "airborne": false,
+    "jumps": 0,
+    "waterLandings": 0,
+    "dew": {
+      "anchors": 120,
+      "released": 12,
+      "shaken": 0,
+      "falling": 12,
+      "landed": 0
+    },
+    "sedges": 1780,
+    "heading": -0.027000000000000003,
+    "visible": true,
+    "camera": [
+      0.5903847997894714,
+      2.9599390765729314,
+      -3.3097301149978233
+    ],
+    "distanceToCamera": 3.283872942643752,
+    "movingShadows": 7,
+    "water": 9,
+    "draws": 246,
+    "triangles": 1555689
+  },
+  "twoFingerStone": {
+    "x": 0.12145231456897675,
+    "y": 1.067274520101243,
+    "z": -7.059757218789963,
+    "yaw": -0.027,
+    "pitch": -0.5825128205128205,
+    "distance": 21.16747229373307,
+    "wetSteps": 10,
+    "splashes": 2,
+    "depth": 0.5315678494761787,
+    "input": {
+      "side": 0,
+      "forward": 1,
+      "fast": false
+    },
+    "third": true,
+    "lift": 0,
+    "airborne": false,
+    "jumps": 0,
+    "waterLandings": 0,
+    "dew": {
+      "anchors": 120,
+      "released": 25,
+      "shaken": 0,
+      "falling": 13,
+      "landed": 12
+    },
+    "sedges": 1780,
+    "heading": -0.026999999999999993,
+    "visible": true,
+    "camera": [
+      0.6195450828383208,
+      2.8920071294045226,
+      -4.3894781429855065
+    ],
+    "distanceToCamera": 3.272328810485902,
+    "movingShadows": 8,
+    "water": 12,
+    "draws": 235,
+    "triangles": 1500511
+  }
+}

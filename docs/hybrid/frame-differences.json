@@ -1,0 +1,17 @@
+{
+  "stone": {
+    "changedAtLeast8": 35754,
+    "pixels": 360000,
+    "meanAbsoluteRGB": 1.554100925925926
+  },
+  "trail": {
+    "changedAtLeast8": 854,
+    "pixels": 360000,
+    "meanAbsoluteRGB": 0.21959166666666666
+  },
+  "tide": {
+    "changedAtLeast8": 6640,
+    "pixels": 360000,
+    "meanAbsoluteRGB": 0.8153518518518519
+  }
+}

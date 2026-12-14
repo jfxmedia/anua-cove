@@ -1,0 +1,85 @@
+{
+  "browser": "156.0.8078.79",
+  "size": {
+    "width": 800,
+    "height": 450
+  },
+  "high": true,
+  "errors": [],
+  "frames": [
+    {
+      "name": "trail",
+      "mode": "Base",
+      "err": 0,
+      "w": 800,
+      "h": 450
+    },
+    {
+      "name": "trail",
+      "mode": "Compact",
+      "err": 0,
+      "w": 800,
+      "h": 450
+    },
+    {
+      "name": "trail",
+      "mode": "Full",
+      "err": 0,
+      "w": 800,
+      "h": 450
+    },
+    {
+      "name": "stone",
+      "mode": "Base",
+      "err": 0,
+      "w": 800,
+      "h": 450
+    },
+    {
+      "name": "stone",
+      "mode": "Full",
+      "err": 0,
+      "w": 800,
+      "h": 450
+    },
+    {
+      "name": "palms",
+      "mode": "Base",
+      "err": 0,
+      "w": 800,
+      "h": 450
+    },
+    {
+      "name": "palms",
+      "mode": "Full",
+      "err": 0,
+      "w": 800,
+      "h": 450
+    },
+    {
+      "name": "tide",
+      "mode": "Base",
+      "err": 0,
+      "w": 800,
+      "h": 450
+    },
+    {
+      "name": "tide",
+      "mode": "Full",
+      "err": 0,
+      "w": 800,
+      "h": 450
+    }
+  ],
+  "init": [
+    "true",
+    "Full",
+    "advanced",
+    0,
+    "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)"
+  ],
+  "moved": {
+    "metres": 0.8599086122973365,
+    "error": 0
+  }
+}

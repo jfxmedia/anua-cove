@@ -1,0 +1,49 @@
+{
+  "initial": {
+    "gi": "compact",
+    "lighting": "advanced",
+    "sunPair": 2,
+    "bytes": 2106000,
+    "size": 64,
+    "updates": 1,
+    "gl": 0
+  },
+  "initialAssets": [
+    "/assets/gi-bounce.png"
+  ],
+  "errors": [],
+  "ground": {
+    "maxByteDifference": 0,
+    "compared": 12480,
+    "changedWithMotion": 433,
+    "darkerWhenWet": 714,
+    "brighterWhenWet": 0
+  },
+  "full": {
+    "gi": "full",
+    "lighting": "advanced",
+    "sunPair": 6,
+    "bytes": 3685500,
+    "size": 128,
+    "updates": 8,
+    "gl": 0
+  },
+  "base": {
+    "gi": "base",
+    "lighting": "advanced",
+    "sunPair": -1,
+    "bytes": 5265000,
+    "size": 128,
+    "updates": 8,
+    "gl": 0
+  },
+  "restored": {
+    "gi": "compact",
+    "lighting": "advanced",
+    "sunPair": 0,
+    "bytes": 2106000,
+    "size": 64,
+    "updates": 9,
+    "gl": 0
+  }
+}

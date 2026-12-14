@@ -1,0 +1,71 @@
+{
+  "url": "http://127.0.0.1:3000/",
+  "browser": "156.0.8078.79",
+  "errors": [],
+  "setup": {
+    "driver": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+    "initial": "standard",
+    "size": [
+      640,
+      360
+    ]
+  },
+  "standard": {
+    "field": [
+      320,
+      180
+    ],
+    "firstWeight": 0,
+    "filteredWeight": 0,
+    "afterPause": 0,
+    "glError": 0,
+    "occluded": 11199,
+    "contact": 0,
+    "bounce": 0,
+    "passMs": [
+      47.100000001490116,
+      63,
+      77,
+      49.399999998509884,
+      80,
+      82.19999999552965,
+      92.30000000447035,
+      70.5,
+      52.600000001490116,
+      35.19999999552965
+    ],
+    "medianMs": 66.75
+  },
+  "advanced": {
+    "field": [
+      320,
+      180
+    ],
+    "firstWeight": 0,
+    "filteredWeight": 0.8394570207692079,
+    "afterPause": 0,
+    "glError": 0,
+    "occluded": 5672,
+    "contact": 1288,
+    "bounce": 1180,
+    "passMs": [
+      64.89999999850988,
+      68.60000000149012,
+      73,
+      46,
+      64.10000000149012,
+      66.5,
+      54.599999994039536,
+      65.80000000447035,
+      105.79999999701977,
+      56.80000000447035
+    ],
+    "medianMs": 65.35000000149012
+  },
+  "motion": {
+    "weight": 0.8365240568773934,
+    "afterSunChange": 0,
+    "movingShadows": 2,
+    "glError": 0
+  }
+}

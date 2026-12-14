@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Anua Cove · Where the light comes from</title>
+<style>
+:root{color-scheme:dark;background:#0c1919;color:#f3f2e8;font:15px/1.48 system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0}
+main{max-width:1220px;width:94%;margin:auto;padding:30px 0 44px}
+header,aside,.row,nav,.methods{display:flex;align-items:center;justify-content:space-between;gap:12px}
+header{padding-bottom:20px;flex-wrap:wrap;border-bottom:1px solid #334742;margin-bottom:22px}
+h1,h2{margin:0;font:normal 38px/1.13 Georgia,serif;letter-spacing:-.025em}
+h2{font-size:26px;margin-bottom:12px}
+p{margin:12px 0 4px}
+header small,.eyebrow{display:block;font-size:11px;font-weight:600;letter-spacing:.16em;color:#a7d2c2;text-transform:uppercase;margin-bottom:7px}
+header a,a{color:#c0e8dc;text-decoration-thickness:1px;text-underline-offset:4px}
+#grid{display:grid;grid-template-columns:minmax(0,2.2fr) minmax(282px,1fr);gap:28px}
+figure{position:relative;overflow:hidden;isolation:isolate;aspect-ratio:16/9;margin:0;border-radius:8px;--split:49%;background:#152e2a}
+figure img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#base{clip-path:inset(0 calc(100% - var(--split)) 0 0)}
+.line{position:absolute;inset:0 auto 0 var(--split);transform:translateX(-50%);width:2px;background:#fffff7;box-shadow:0 0 7px #000a}
+.line:before{content:'‹  ›';font:600 21px/39px system-ui;letter-spacing:.03em;position:absolute;left:1px;top:50%;transform:translate(-50%,-50%);border-radius:32px;background:#f3f2e8;color:#112620;width:39px;height:39px;text-align:center;white-space:pre;box-shadow:0 2px 18px #0005}
+input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:pan-y}
+figure:focus-within{outline:2px solid #e9c293;outline-offset:3px}
+figure small{position:absolute;top:12px;left:12px;background:#0b191acf;color:white;padding:5px 10px;border-radius:4px}
+figure small+small{left:auto;right:12px}
+aside{margin:8px 0 14px;flex-wrap:wrap;font-size:13px;color:#aec4bb}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+button,select{border:1px solid #39514b;background:#182e2b;font:inherit;color:inherit;border-radius:6px;padding:10px 12px;text-align:left;cursor:pointer}
+button[aria-pressed=true]{background:#c0e2ce;color:#112c24;border-color:transparent}
+button:hover,select:hover{border-color:#c0e2ce}
+button small{display:block;font-variant-numeric:tabular-nums;margin-top:3px;opacity:.78}
+.row{margin:16px 0 13px}
+.row select{width:100%;font-size:14px}
+.bar{margin:0 0 15px}
+.bar div{display:flex;justify-content:space-between;gap:7px;font-size:14px;font-variant-numeric:tabular-nums}
+.bar i{height:7px;display:block;background:#203430;margin-top:5px;border-radius:6px;overflow:hidden}
+.bar span{height:100%;display:block;border-radius:6px;transition:width .2s}
+#numbers{border-left:1px solid #334742;padding-left:26px}
+#scope,.caption{font-size:13px;color:#b6c9c3}
+.methods{align-items:start;border-top:1px solid #334742;margin-top:28px;padding-top:22px;gap:32px}
+.methods div{flex:1}
+.methods p{color:#c3d1ce;font-size:14px}
+details{border-top:1px solid #334742;margin-top:23px;padding-top:17px}
+summary{cursor:pointer;color:#bcdfce}
+@media(max-width:870px){main{max-width:740px}#grid{display:block}#numbers{border:0;border-top:1px solid #334742;margin-top:18px;padding:21px 0 0}.methods{display:block}.methods>div+div{margin-top:24px}}
+@media(max-width:510px){h1{font-size:30px}main{padding-top:19px}nav{grid-template-columns:1fr 1fr}button small{float:right;margin:2px 0 0}button{font-size:14px}aside{gap:3px;font-size:12px}figure small{font-size:11px;top:7px}#numbers{margin-top:14px}}
+</style>
+<main>
+<header><div><small>Anua Cove &nbsp; / &nbsp; Global illumination study</small><h1>Where the light comes from</h1></div><a href="https://anua-cove.jesf777.workers.dev/?quality=high&amp;lighting=advanced&amp;gi=base" rel="noreferrer" target="_blank">Play the public baseline</a></header>
+<div id="grid">
+<section>
+<figure id="scene">
+ <img id="full" alt="Full directional bounce">
+ <img id="base" alt="Existing bounce">
+ <small>Base</small><small>Full GI</small>
+ <div class="line"></div><input type="range" id="divider" aria-label="Amount of Base shown" value="49" min="0" max="100">
+</figure>
+<aside><span>Drag to compare or use the arrow keys.</span><span id="preset"></span></aside>
+<nav aria-label="Camera position">
+ <button data-name="stone">Boulder <small>09:42</small></button>
+ <button data-name="palms">Roots <small>09:15</small></button>
+ <button data-name="trail">Trail <small>09:42</small></button>
+ <button data-name="tide">Tide <small>14:15</small></button>
+</nav>
+<p id="look" aria-live="polite"></p>
+</section>
+<section id="numbers">
+ <span class="eyebrow">Ray-traced comparison</span>
+ <h2>Reflected sunlight error</h2>
+ <div class="caption">Lower is closer to the reference. The measure covers the sun’s diffuse bounce at probe positions, before exposure and direct light.</div>
+ <div class="row">
+ <select id="region" aria-label="Measurement area">
+  <option value="all">All 24 positions</option><option value="trail">Jungle trail</option><option value="palms">Canopy edge</option><option value="beach">Beach</option><option value="shore">Waterline and rock</option>
+ </select>
+ </div>
+ <div id="scores" aria-live="polite"></div>
+ <p id="interpret"></p><p id="scope"></p>
+</section>
+</div>
+<div class="methods">
+ <div><span class="eyebrow">Base</span><h2>One bounce</h2><p>Our existing light volume stores reflected sunlight in color and a measure of how high it comes from. Two walls facing opposite directions can receive the same estimate.</p></div>
+ <div><span class="eyebrow">Compact · Two bounces</span><h2>Which side is lit?</h2><p>Three directional terms let a rock face pick up warm light from the beach or cooler light from vegetation. This version needs fewer texture samples than Full.</p></div>
+ <div><span class="eyebrow">Full · Two bounces</span><h2>How wide is the light?</h2><p>Five more terms describe the spread of returning light. Full uses a compressed second-order spherical harmonic model. It works with the existing moving shadows and screen-space contact lighting.</p></div>
+</div>
+<details><summary>Method, limits and library references</summary>
+<p>Each matched pair is a Chromium WebGL 2 capture using the same camera, simulation time and Advanced lighting. Only the indirect sun response changes. These are software-rendered captures. The difference is intentionally local and may be subtle.</p>
+<p>For each of 24 positions we traced two independent sets of 32,768 paths through the same simplified scene, integrated the diffuse cosine directly at 26 orientations and sampled seven sun times. The chart divides the RGB error norm by the reference RGB norm. The test excludes sky fill, water, direct light and postprocessing. Orientations share samples and are not statistically independent.</p>
+<p>The baked volume stores nine times of day and 131,625 probes. The interaction of moving foliage, water and the traveler with offscreen bounce remains approximate. The separate trial keeps all modes resident to allow instant switching. An isolated phone build would need its own memory and sustained frame-time test.</p>
+<p><a href="https://threejs.org/docs/pages/LightProbeGridWebGL.html">Three.js probe grids</a> · <a href="https://threejs.org/docs/pages/VXGINode.html">Voxel GI</a> · <a href="https://graphics.stanford.edu/papers/envmap/">Spherical harmonics</a> · <a href="https://research.nvidia.com/labs/rtr/publication/xu2026generalizable/">Neural GI research</a></p>
+</details>
+</main>
+<script>
+const images = {}
+const data = null
+const el=id=>document.getElementById(id)
+const bar=el('divider'),figure=el('scene')
+const tips={stone:'Look at the right side of the rock. Warm light reaches it from the sunlit sand even when that sand is outside the view.',palms:'Follow the undersides of the large leaves and the sloping ground at the edge of the shade.',trail:'Check the light on the back of the shirt and the leaves facing the trail. Direct sun still shines through the same canopy gaps.',tide:'Look at the shaded boulder and the traveler’s legs. Reflections on the water come from the same mirror pass in both views.'}
+const buttons=document.querySelectorAll('nav button')
+for(const button of buttons)button.onclick=()=>{
+ const name=button.dataset.name,mobile=name==='trail'
+ for(const b of buttons)b.setAttribute('aria-pressed',b===button)
+ for(const type of ['Base','Full']){
+  const path=(mobile?'mobile':'high')+'/'+name+'-'+type+'.png'
+  el(type.toLowerCase()).src=images[path]||path
+ }
+ el('look').textContent=tips[name]
+ el('preset').textContent=mobile?'Mobile · 640 × 360':'High · 800 × 450'
+}
+buttons[0].click()
+bar.oninput=()=>figure.style.setProperty('--split',bar.value+'%')
+bar.onpointermove=e=>{if(e.buttons===1){const b=bar.getBoundingClientRect();bar.value=100*(e.clientX-b.x)/b.width;bar.oninput()}}
+function graph(groups){
+ const fmt=x=>(x*100).toFixed(1)+'%'
+ const draw=()=>{
+  const row=groups[el('region').value]
+  const bars=el('scores');bars.replaceChildren()
+  const names=[['current','Base','#c6ae94'],['vertical','Second bounce only','#c6ae94'],['linear','Compact','#8fcabc'],['quadratic','Full','#c5eeb2']]
+  for(const [key,label,color] of names){
+   const value=row.errors[key].relativeRMS
+   const div=document.createElement('div')
+   div.className='bar'
+   div.innerHTML='<div>'+label+' <b>'+fmt(value)+'</b></div><i><span style="background:'+color+';width:'+200*value+'%"></span></i>'
+   bars.append(div)
+  }
+  el('interpret').textContent='The second bounce supplied '+fmt(row.secondFraction)+' of the two-bounce reflected sunlight in this sample.'
+  el('scope').textContent=row.cases.toLocaleString('en-US')+' orientation and sun cases · Relative RMS error · Scale 0–50%'
+ }
+ el('region').onchange=draw
+ draw()
+}
+if(data)graph(data.groups)
+else fetch('measurement.json').then(r=>r.json()).then(r=>graph(r.groups)).catch(()=>{el('scope').textContent='Open the standalone study or serve this folder with HTTP to load the measurements.'})
+</script>
+</html>

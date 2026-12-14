@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Anua Cove · Light study</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#101918;color:#faf6e9;font-family:system-ui,sans-serif;min-height:100svh;display:grid;place-items:center}
+main{width:min(960px,96vw);padding:22px 0}
+header,nav,footer{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+h1{font:normal clamp(25px,4.4vw,43px)/1.12 Georgia,serif;margin:0 0 .46em;letter-spacing:-.03em}
+header span,footer{font-size:13px;color:#bdcbc6}
+figure{margin:0;position:relative;aspect-ratio:16/9;overflow:hidden;border-radius:7px;background:#182725;--boundary:46%;isolation:isolate}
+figure img{width:100%;height:100%;display:block;object-fit:contain;position:absolute;inset:0}
+#old{clip-path:inset(0 calc(100% - var(--boundary)) 0 0)}
+figure span{font-size:12px;color:white;background:rgba(12,22,19,.74);position:absolute;top:10px;left:10px;padding:5px 10px;border-radius:4px}
+figure span+span{left:auto;right:10px}
+#line{position:absolute;top:0;bottom:0;width:2px;background:#fff;left:var(--boundary);transform:translateX(-50%);box-shadow:1px 0 8px #0006}
+#line:after{content:'‹  ›';font:600 21px/38px system-ui;white-space:pre;text-align:center;position:absolute;width:38px;height:38px;left:1px;top:50%;transform:translate(-50%,-50%);border-radius:50%;background:#fbf7ed;color:#142724}
+input{position:absolute;inset:0;width:100%;height:100%;margin:0;cursor:ew-resize;opacity:0;touch-action:pan-y}
+figure:focus-within{outline:2px solid #e6bea1;outline-offset:3px}
+nav{display:grid;grid-template-columns:repeat(4,1fr);gap:7px;margin:13px 0 18px}
+button{font:inherit;font-size:clamp(12px,2.3vw,15px);text-align:left;padding:11px 13px;background:#202d2a;border:1px solid transparent;border-radius:6px;color:#ebede5;cursor:pointer}
+button small{display:block;margin-top:4px;font-variant-numeric:tabular-nums;opacity:.77}
+button[aria-pressed=true]{color:#0c2924;background:#cfdfd4}
+button:hover{border-color:#e6dfce}
+a{color:#d8e8df;text-underline-offset:3px}
+@media(max-width:560px){nav{grid-template-columns:1fr 1fr}button small{float:right;margin-top:1px}main{width:94vw}}
+</style>
+<main>
+<header><h1>Anua Cove <i>in light</i></h1><span>Same camera and time · High · 800 × 450</span></header>
+<figure id="scene" aria-label="Drag to compare two renders of the same moment">
+ <img id="now" alt="New light">
+ <img id="old" alt="Previous light">
+ <span>Before</span><span>After</span>
+ <div id="line" aria-hidden="true"></div>
+ <input id="compare" type="range" aria-label="Amount of the old scene visible" min="0" max="100" value="46">
+</figure>
+<nav aria-label="Choose a view">
+ <button data-name="dawn">First light <small>07:06</small></button>
+ <button data-name="trail">Trail <small>09:42</small></button>
+ <button data-name="shore">Boulder <small>14:15</small></button>
+ <button data-name="sun">Shallows <small>17:26</small></button>
+</nav>
+<footer>Drag the divider or use the arrow keys. Each frame is a capture from Chromium.
+<a href="https://anua-cove.jesf777.workers.dev/?quality=high&amp;hour=7.1&amp;start=palms&amp;view=first" target="_blank" rel="noreferrer">Walk at first light ↗</a></footer>
+</main>
+<script>
+const files = {}
+const byId=id=>document.getElementById(id),bar=byId('compare')
+function show(value){byId('scene').style.setProperty('--boundary',value+'%')}
+bar.oninput=()=>show(bar.value)
+bar.onpointermove=e=>{if(e.buttons===1){const b=bar.getBoundingClientRect();bar.value=100*(e.clientX-b.x)/b.width;show(bar.value)}}
+const buttons=document.querySelectorAll('button')
+for(const button of buttons)button.onclick=()=>{
+ const id=button.dataset.name
+ for(const b of buttons)b.setAttribute('aria-pressed',b===button)
+ for(const [key,suffix] of [['old','before'],['now','after']]){
+  const path=id+'-'+suffix+'.png'
+  byId(key).src=files[path]||path
+ }
+}
+buttons[0].click()
+</script>
+</html>
