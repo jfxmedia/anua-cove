@@ -10,7 +10,7 @@ float forestFloor(vec2 p) {
 }
 `
 
-const side = 192
+const side = 256
 export const hingeGLSL = `
 #if defined(FLEX) || defined(SOFT)
 attribute vec4 hinge;

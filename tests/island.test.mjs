@@ -48,7 +48,58 @@ test('walk both ways between beaches through the planted scene', async (t) => {
   const env = scenery(world, u, loaded, { brush() {}, flow: { cut() {} } }, colliders, false)
   env.brush = brush
   geology(env, tile.rocks)
-  plant(env, tile.palms)
+  const plants = plant(env, tile.palms)
+  t.diagnostic(JSON.stringify(plants))
+  assert(plants.seedlings > 2000 && plants.saplings > 1800 && plants.palms > 400)
+  assert(plants.climbers > 100 && plants.spans > 45 && plants.trailers > 12)
+  // Cell culling and batching must keep every surface on the correct pivot.
+  const parts = [
+    'Understory and climbing leaves',
+    'Forest seedlings',
+    'Understory palms',
+    'Sapling stems',
+    'Woody lianas',
+  ]
+  let triangles = 0
+  for (const name of parts) {
+    const mesh = world.getObjectByName(name)
+    assert(mesh.userData.foliageRange <= 30)
+    const { position, hinge } = mesh.geometry.attributes
+    const indices = mesh.geometry.index.array
+    triangles += indices.length / 3
+    mesh.geometry.computeBoundingSphere()
+    assert(Number.isFinite(mesh.geometry.boundingSphere.radius))
+    if (!hinge) {
+      assert.equal(name, 'Woody lianas')
+      continue
+    }
+    assert.equal(position.count, hinge.count)
+    for (let i = 0; i < indices.length; i += 3) {
+      const slot = hinge.getW(indices[i])
+      assert(brush.hinges[slot])
+      assert.equal(hinge.getW(indices[i + 1]), slot)
+      assert.equal(hinge.getW(indices[i + 2]), slot)
+    }
+  }
+  assert(triangles < 650000)
+  // Select a reachable pendant shoot by its high pivot and low contact
+  // site. Its leaves must move on contact without moving the anchor.
+  const stems = world.getObjectByName('Sapling stems').geometry.attributes.hinge
+  const trailers = new Set()
+  for (let i = 0; i < stems.count; i++) {
+    if (stems.getY(i) - land(stems.getX(i), stems.getZ(i)) > 2.4) trailers.add(stems.getW(i))
+  }
+  assert.equal(trailers.size, plants.trailers)
+  const tip = Array.from(brush.cells.values())
+    .flat()
+    .find((s) => trailers.has(s.hinge.id) && s.y - land(s.x, s.z) < 1.62)
+  assert(tip)
+  const anchor = tip.hinge.pivot.clone()
+  const hand = new T.Vector3(tip.x + 0.048, tip.y, tip.z)
+  brush.step([{ a: hand, b: hand, radius: 0.072 }], 0)
+  assert(tip.hinge.angle.length() > 0)
+  assert.deepEqual(tip.hinge.pivot, anchor)
+  brush.reset()
   groundCover(env)
   env.flush()
   indexObstacles(colliders)

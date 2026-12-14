@@ -1,3 +1,4 @@
+import { thicket } from './thicket.js'
 import { trunk } from './collisions.js'
 import { leePalms, gap, plantStands } from './island.js'
 import { bananas } from './musa.js'
@@ -111,11 +112,13 @@ export function plant(env, trees) {
   palms(env, leePalms, rng(7083))
   const leaves = material('leaves', ['FOLIAGE', 'DOUBLE']),
     wood = material('tree', ['DOUBLE', 'WOOD'])
+  const hosts = []
   function broadleaf(x, z, s, near = false, yaw) {
     const y = land(x, z) - s * 0.059,
       a = yaw ?? rand() * 6.28,
       tone = 0.5 + 0.53 * rand()
     if (z > 21 && gap(x, z)) return
+    if (s >= 5 && (z > 13 || abs(x) > 19)) hosts.push({ x, y, z, h: s, a })
     const id = near ? '' : '-lo'
     batch('tree' + id, wood, x, y, z, s, s, s, a, [0.66, 0.62, 0.57])
     batch('leaves' + id, leaves, x, y, z, s, s, s, a, [tone * 0.87, tone, tone * 0.82])
@@ -204,4 +207,5 @@ export function plant(env, trees) {
   // spring side. Keep the trunk out of the line to the cove.
   broadleaf(1.68, 13.68, 8.45, true, 1.89)
   bananas(env)
+  return thicket(env, hosts)
 }
