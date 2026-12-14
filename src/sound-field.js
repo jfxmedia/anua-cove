@@ -1,3 +1,4 @@
+import { pageIndex } from './shore-pages.js'
 // World-space probes consume the same CPU maps on either shore solver.
 // No camera rays, textures or per-droplet messages from the GPU.
 import { clamp, shore, smooth } from './coast.js'
@@ -56,8 +57,31 @@ export function shoreSensors(swash) {
     crest: gate(0.45, 2.05),
     slap: gate(0.068, 1.06),
   }))
-  // Decimate once, across both axes. Preserve coverage of narrow edges.
+  // Decimate once. Group exterior cells by their position along the real
+  // waterline and resolve incoming and returning flow along its local normal.
+  const exterior = new Map()
   for (const cell of swash.cells) {
+    if (cell.i >= swash.pageSize) {
+      if (!pageIndex(cell.x, cell.z) || cell.y < -0.48 || cell.y > 0.14 || cell.i % 2) continue
+      const key = Math.floor(cell.x / 5) + 64 * Math.floor(cell.z / 5)
+      if (!exterior.has(key))
+        exterior.set(key, {
+          x: 0,
+          z: 0,
+          fx: 0,
+          fz: 0,
+          cells: [],
+          crest: gate(0.45, 2.05),
+          slap: gate(0.068, 1.06),
+        })
+      const band = exterior.get(key)
+      band.x += cell.x
+      band.z += cell.z
+      band.fx += cell.fx
+      band.fz += cell.fz
+      band.cells.push(cell.i, cell.x, cell.z, cell.y)
+      continue
+    }
     const b = bands[Math.floor((cell.x + 14) / 4)]
     if (b && cell.i % 5 === 1 && cell.z > b.z - 4.2 && cell.z < b.z + 2)
       b.cells.push(cell.i, cell.x, cell.z, cell.y)
@@ -69,7 +93,19 @@ export function shoreSensors(swash) {
     z,
     i: swash.spring.index(x, z),
   }))
-  return { bands, streams }
+  const outer = []
+  for (const b of exterior.values()) {
+    const count = b.cells.length / 4
+    if (count < 6) continue
+    b.x /= count
+    b.z /= count
+    const length = Math.max(0.001, hypot(b.fx, b.fz))
+    b.fx /= length
+    b.fz /= length
+    b.cells = new Float32Array(b.cells)
+    outer.push(b)
+  }
+  return { bands, streams, outer }
 }
 
 export function sampleBand(band, swash) {
@@ -89,7 +125,7 @@ export function sampleBand(band, swash) {
       z = a[j + 2]
     if (previousHeight[i] - a[j + 3] < 0.004) continue
     const k = 4 * i,
-      v = (current[k + 1] - 128) / 80,
+      v = ((current[k] - 128) * (band.fx ?? 0) + (current[k + 1] - 128) * (band.fz ?? 1)) / 80,
       foam = data[k + 1] / 255,
       b = (current[k + 2] / 255) ** 2,
       hit = (current[k + 3] / 255) * surge[i]

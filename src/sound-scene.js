@@ -13,7 +13,8 @@ export function soundScene({ swash, water, colliders, camera }, p, bus, seed) {
   const random = rng(seed),
     last = {},
     rocks = barriers(colliders)
-  const { bands, streams } = shoreSensors(swash)
+  const { bands: coveBands, streams, outer } = shoreSensors(swash)
+  const bands = []
   const stats = { steps: 0, wet: 0, stones: 0, crests: 0, slaps: 0, drips: 0, dives: 0, scans: 0 }
   let scan = -Infinity,
     first = -Infinity,
@@ -223,6 +224,22 @@ export function soundScene({ swash, water, colliders, camera }, p, bus, seed) {
       nextBubble = t + 0.45 + random() * 1.6
     }
 
+    // Reuse the original two surf voices. Their sources follow nearby
+    // breaking fronts around the island rather than staying in the inlet.
+    bands.length = 0
+    let nearest = null,
+      range = Infinity
+    if (swash.sectors?.outer)
+      for (const b of outer) {
+        const d = (p.x - b.x) ** 2 + (p.z - b.z) ** 2
+        if (d > 17 ** 2) continue
+        if (d < range) {
+          nearest = b
+          range = d
+        }
+        bands.push(b)
+      }
+    if (!nearest || (Math.abs(p.x) < 23 && p.z > -14 && p.z < 15)) bands.push(...coveBands)
     let activity = 0
     for (const b of bands) {
       sampleBand(b, swash)
@@ -231,11 +248,40 @@ export function soundScene({ swash, water, colliders, camera }, p, bus, seed) {
       if (b.slap(b.attack, t)) breaker(t, b.hitX, b.hitZ, true, b.attack / 0.068)
     }
     runoff(t)
-    const forest = smooth(-6, 2, p.z - trail(p.x))
+    const forest = smooth(-6, 2, p.z - trail(p.x)) * smooth(0.16, 0.9, land(p.x, p.z))
     const high = 12600 * (1 - 0.63 * forest)
     const pulse = activity / bands.length
-    bed('west', 'sea', -6, -4, 0.1, 0.32 + 0.41 * pulse, 15, high, 0.56, 1, 1.5, -0.22)
-    bed('east', 'wash', 7, -3, 0.1, 0.23 + 0.47 * pulse, 12, high, 0.56, 1, 1.2, 0.22)
+    const outside = nearest && range < 14 ** 2
+    const x = outside ? nearest.x - 2 * nearest.fx : 0
+    const z = outside ? nearest.z - 2 * nearest.fz : 0
+    bed(
+      'west',
+      'sea',
+      outside ? x - 4 * nearest.fz : -6,
+      outside ? z + 4 * nearest.fx : -4,
+      0.1,
+      0.32 + 0.41 * pulse,
+      15,
+      high,
+      0.56,
+      1,
+      1.5,
+      -0.22,
+    )
+    bed(
+      'east',
+      'wash',
+      outside ? x + 4 * nearest.fz : 7,
+      outside ? z - 4 * nearest.fx : -3,
+      0.1,
+      0.23 + 0.47 * pulse,
+      12,
+      high,
+      0.56,
+      1,
+      1.2,
+      0.22,
+    )
     // The retreat is broad. Blend the nearest shore sections on each side.
     for (let j = 0; j < 2; j++) {
       let x = 0,

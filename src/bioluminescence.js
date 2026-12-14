@@ -1,3 +1,5 @@
+import { channelWeight } from './spring-layout.js'
+import { surveyIndex } from './shore-pages.js'
 import { smooth } from './coast.js'
 
 // Use the actual solar height. The key light becomes the moon at night.
@@ -6,13 +8,12 @@ export const planktonVisibility = (solarY) => 1 - smooth(-0.42, -0.09, solarY)
 // Individual flashes in airborne spray are short enough to die before
 // the main arc peaks. Only a fraction of the drops contain enough cells.
 export function sprayLight(drop, age, visible, spring) {
-  if (!visible || age < 0 || age >= 0.142 || drop.vy <= 0 || drop.z >= 2.3) return 0
+  if (!visible || age < 0 || age >= 0.142 || drop.vy <= 0) return 0
   const seed = (drop.r * 12437) % 1
   if (seed < 0.53) return 0
-  const ocean =
-    drop.x < 2.25 || drop.z < -4.5
-      ? 1
-      : 1 - smooth(0.06, 0.7, spring.sample(spring.model.c, drop.x, drop.z))
+  const ocean = !channelWeight(drop.x, drop.z)
+    ? 1
+    : 1 - smooth(0.06, 0.7, spring.sample(spring.model.c, drop.x, drop.z))
   return (
     visible * ocean * smooth(0.53, 0.97, seed) * smooth(0, 0.016, age) * (1 - smooth(0.028, 0.142, age))
   )
@@ -37,10 +38,11 @@ export function flashField(shore) {
     (y0 + 7.5 * scale) / atlas.height,
   ]
   let last, span, old, next, spent
+  const shift = { x: 0, z: 0 }
   function reset() {
     last = undefined
   }
-  function advance(time, visible) {
+  function advance(time, visible, player) {
     if (!visible) {
       reset()
       return 0
@@ -52,7 +54,12 @@ export function flashField(shore) {
       next = new Float32Array(w * h)
       spent = new Float32Array(w * h)
     }
-    const first = last === undefined || now < last || now - last > 0.36
+    const x0world = player && Math.abs(player.x) > 9 ? Math.round(player.x / 4) * 4 : 0
+    const z0world = player && (player.z < -6 || player.z > 2) ? Math.round((player.z + 2.25) / 2) * 2 : 0
+    const moved = shift.x !== x0world || shift.z !== z0world
+    shift.x = x0world
+    shift.z = z0world
+    const first = moved || last === undefined || now < last || now - last > 0.36
     const dt = first ? 0.05 : now - last
     span = Math.min(0.069, dt)
     last = now
@@ -69,15 +76,27 @@ export function flashField(shore) {
       let out = 4 * (x0 + (y0 + j) * atlas.width)
       for (let i = 0; i < w; i++, at += 8, out += 4) {
         const k = j * w + i
+        const x = (i + 0.5) / scale - 13.5 + shift.x,
+          z = (j + 0.5) / scale - 7.5 + shift.z
+        if (shift.x || shift.z) {
+          const index = surveyIndex(x, z, stride, shore.pages)
+          if (
+            index < 0 ||
+            index % stride === stride - 1 ||
+            (index % shore.pageSize) + stride + 1 >= shore.pageSize
+          ) {
+            next[k] = spent[k] = data[out] = data[out + 1] = 0
+            continue
+          }
+          at = index * 4
+        }
         const east = at + 4,
           north = at + 4 * stride
         const shear = (flow[at + 2] + flow[east + 2] + flow[north + 2] + flow[north + 6]) / 1020
         const hit = (flow[at + 3] + flow[east + 3] + flow[north + 3] + flow[north + 7]) / 1020
         let stimulus = smooth(0.055, 0.87, Math.max(shear, hit * 1.16))
-        if (stimulus && i >= 15.75 * scale && j >= 5.1 * scale) {
+        if (stimulus && channelWeight(x, z) > 0) {
           // Only ocean cells at the river mouth can contribute.
-          const x = (i + 0.5) / scale - 13.5,
-            z = (j + 0.5) / scale - 7.5
           stimulus *= 1 - smooth(0.08, 0.73, shore.spring.sample(shore.spring.model.c, x, z))
         }
         const fatigue = first ? 0 : spent[k] * recovery
@@ -106,16 +125,19 @@ export function flashField(shore) {
     const tmp = old
     old = next
     next = tmp
-    // The shore writes the other tiles before this step and flags upload.
+    // Away from the cove the pool clocks can sleep. The flash strip still changes.
+    shore.atlas.needsUpdate = true
     return first ? 1 : 0
   }
-  return { advance, reset, uv }
+  return { advance, reset, uv, shift }
 }
 
 export const flashFieldGLSL = `
 uniform float plankton,flashBlend;
 uniform vec4 flashUV;
+uniform vec2 flashShift;
 float lingeringLight(vec2 p){
+ p-=flashShift;
  vec2 edge=vec2(13.5,5.25)-abs(p+vec2(0.,2.25));
  float inside=smoothstep(.18,1.32,min(edge.x,edge.y));
  if(inside<=0.)return 0.;

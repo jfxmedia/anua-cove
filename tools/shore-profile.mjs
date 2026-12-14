@@ -21,7 +21,8 @@ GLTFLoader.prototype.loadAsync = async function (path) {
 import { plant } from '../src/vegetation.js'
 import { groundCover } from '../src/understory.js'
 const loaded = await assets(() => {})
-const shore = new Swash()
+const island = process.env.ISLAND !== '0'
+const shore = new Swash(false, island)
 const blockers = []
 const world = scenery(new T.Scene(), { multisample: { value: true } }, loaded, shore, blockers, false)
 const tile = placements()
@@ -42,11 +43,12 @@ for (const group of groups) {
   const update = shore[group].advance
   shore[group].advance = function (t) {
     const begin = performance.now()
-    update.call(this, t)
+    const dirty = update.call(this, t)
     current[group] = performance.now() - begin
+    return dirty
   }
 }
-const p = { x: 5.82, z: 1.75 }
+const p = { x: Number(process.env.SHORE_X ?? 5.82), z: Number(process.env.SHORE_Z ?? 1.75) }
 const noop = () => {}
 const digest = createHash('sha256')
 console.log(
@@ -64,14 +66,15 @@ for (let i = -rate * 3; i < ticks; i++) {
     shore.sand.splash(-1.59, 0.5, 0.7)
     shore.spring.splash(6.1, 0.25, 0.8)
     shore.contact.splash(5.6, 0.08, 0.72, 0.003)
-    shore.bubbles(5.72, 0.31, 0.86)
+    if (Math.abs(p.x) > 19 || p.z > 22 || p.z < -10) shore.bubbles(p.x, p.z, 0.86)
+    else shore.bubbles(5.72, 0.31, 0.86)
   }
-  current = {}
+  current = { pool: 0, sand: 0, spring: 0 }
   const before = performance.now()
   const old = shore.last
-  shore.update(t, flashes ? 21 : 9.7)
+  shore.update(t, flashes ? 21 : 9.7, island ? p : null)
   const mid = performance.now()
-  if (flashes) flashes.advance(t, 1)
+  if (flashes) flashes.advance(t, 1, p)
   const sprayStart = flashes ? performance.now() : mid
   spray.step(t, p, noop)
   const end = performance.now()
@@ -123,6 +126,7 @@ const report = {
   hash: digest.digest('hex'),
   droplets: spray.drips,
   cells: shore.cells.length,
+  activeCells: shore.sectors.count,
 }
 console.log(report)
 if (process.argv[2]) await writeFile(process.argv[2], JSON.stringify(report, null, 2))

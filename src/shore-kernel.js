@@ -98,79 +98,102 @@ export function shoreKernel(s) {
     const pointers = modelKeys.map((k) => m[k].byteOffset)
     m.integrate = (dt) => api.integrate(m.w, m.n, dt, m.dx, ...pointers)
   }
-  const local = []
+
   for (const { owner, list, coeff, output } of batches) {
     for (let j = 0; j < list.length; j++) {
       const cell = list[j]
       const params = cell.wave || cell.coeff
       if (owner === s && cell.blend === 1) coeff[j * 16 + 11] = -1
       else coeff.set(params, j * 16)
-      if (owner === s && cell.blend) local.push(j)
     }
     const destination = output || state
-    owner.bulkWaves = (t) => {
+    owner.bulkWaves = (t, start = 0, count = list.length) => {
       waveClock(t, bands.frame)
       api.waves(
-        list.length,
-        coeff.byteOffset,
+        count,
+        coeff.byteOffset + start * 64,
         bands.train.byteOffset,
         bands.frame.byteOffset,
-        destination.byteOffset,
+        destination.byteOffset + start * (owner === s ? 56 : 24),
         owner === s ? 7 : 3,
       )
       return destination
     }
   }
-  return function step(t, dt, rate, first, decay, drainFilm, surgeDecay, foamDecay, momentum) {
-    s.bulkWaves(t)
-    for (let j = 0; j < local.length; j++) {
-      const id = local[j],
-        cell = cells[id],
-        k = id * 7
-      const pool = cell.basin,
-        at = cell.poolIndex,
-        m = pool.model
-      const stream = pool === s.spring
-      const h = stream ? pool.sample(pool.waterline, cell.x, cell.z) : pool.waterline[at]
-      state[k] += (h - state[k]) * cell.blend
-      state[k + 3] = pool.shear[at]
-      state[k + 4] = m.u[at]
-      state[k + 5] = m.v[at]
-      state[k + 6] = stream ? pool.foam[at] : m.c[at]
+  // The mapping between the three local grids and the coast never moves.
+  // Gather by basin in flat tables so the hot loop reads consecutive data
+  // instead of walking the graph of shoreline cells for each swash tick.
+  const connections = [s.pool, s.sand, s.spring].map((pool) => {
+    const stream = pool === s.spring
+    const table = []
+    for (let id = 0; id < cells.length; id++) {
+      const cell = cells[id]
+      if (cell.basin !== pool || !cell.blend) continue
+      table.push(id * 7, cell.poolIndex, cell.blend)
+      if (stream) table.push(cell.x, cell.z)
     }
-    api.swash(
-      cells.length,
-      s.w,
-      s.w * s.h,
-      site.byteOffset,
-      state.byteOffset,
-      s.film.byteOffset,
-      s.wet.byteOffset,
-      s.velocityX.byteOffset,
-      s.velocityZ.byteOffset,
-      s.previousHeight.byteOffset,
-      s.runup.byteOffset,
-      s.drain.byteOffset,
-      s.surge.byteOffset,
-      s.foam.byteOffset,
-      s.nextFoam.byteOffset,
-      s.data.byteOffset,
-      s.current.byteOffset,
-      contact.signal.byteOffset,
-      contact.active.byteOffset,
-      contact.dose.byteOffset,
-      contact.bytes.byteOffset,
-      dt,
-      rate,
-      +first,
-      decay,
-      drainFilm,
-      surgeDecay,
-      foamDecay,
-      momentum,
-      contact.retention,
-      contact.film,
-      contact.runoff,
-    )
+    const sites = new Float64Array(table)
+    const {
+      waterline,
+      shear,
+      model: { u, v, c },
+    } = pool
+    return () => {
+      // The spring swaps foam buffers on transport. Its surface is sampled
+      // between grid points, while both tidal grids align with the survey.
+      const foam = stream ? pool.foam : c
+      for (let j = 0; j < sites.length; ) {
+        const k = sites[j++],
+          at = sites[j++],
+          weight = sites[j++]
+        const h = stream ? pool.sample(waterline, sites[j++], sites[j++]) : waterline[at]
+        state[k] += (h - state[k]) * weight
+        state[k + 3] = shear[at]
+        state[k + 4] = u[at]
+        state[k + 5] = v[at]
+        state[k + 6] = foam[at]
+      }
+    }
+  })
+  return function step(t, dt, rate, first, decay, drainFilm, surgeDecay, foamDecay, momentum) {
+    for (const { start, count } of s.sectors.ranges) {
+      s.bulkWaves(t, start, count)
+      if (!start && s.sectors.cove) for (const gather of connections) gather()
+      api.swash(
+        count,
+        s.w,
+        s.w * s.h,
+        s.pageSize,
+        site.byteOffset + start * 72,
+        state.byteOffset + start * 56,
+        s.film.byteOffset,
+        s.wet.byteOffset,
+        s.velocityX.byteOffset,
+        s.velocityZ.byteOffset,
+        s.previousHeight.byteOffset,
+        s.runup.byteOffset,
+        s.drain.byteOffset,
+        s.surge.byteOffset,
+        s.foam.byteOffset,
+        s.nextFoam.byteOffset,
+        s.data.byteOffset,
+        s.current.byteOffset,
+        contact.signal.byteOffset,
+        contact.active.byteOffset,
+        contact.dose.byteOffset,
+        contact.bytes.byteOffset,
+        dt,
+        rate,
+        +first,
+        decay,
+        drainFilm,
+        surgeDecay,
+        foamDecay,
+        momentum,
+        contact.retention,
+        contact.film,
+        contact.runoff,
+      )
+    }
   }
 }

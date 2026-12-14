@@ -1,3 +1,4 @@
+import { shorePagesGLSL } from './shore-pages.js'
 // Local wave propagation over the scanned shore. The two most recent
 // displacements are signed fixed point, so the solver works on WebGL 2
 // without a float framebuffer or float blending on the phone.
@@ -32,28 +33,38 @@ float rock(vec4 pixel){
 const propagate =
   common +
   `
-uniform sampler2D survey,sea,kicks;
+${shorePagesGLSL}
+uniform sampler2D survey,kicks;
+uniform highp sampler2DArray sea;
+uniform vec2 surveyOrigin,rippleOrigin;
+uniform ivec2 shift;
 uniform float t,dt;
 uniform bool firstStep,emit;
 ${wakeSolve}
 
 void main(){
  ivec2 at=ivec2(gl_FragCoord.xy);
- int width=textureSize(survey,0).x;
+ int width=textureSize(kicks,0).x;
  if(at.x>=width){gl_FragColor=localWater(at-ivec2(width,0),width);return;}
- vec2 p=gl_FragCoord.xy/density-vec2(16.,11.);
- vec2 margin=min(p+vec2(16.,11.),vec2(16.,3.)-p);
+ vec2 localPoint=gl_FragCoord.xy/density;
+ vec2 p=localPoint+rippleOrigin;
+ vec2 margin=min(localPoint,vec2(32.,14.)-localPoint);
  float border=min(margin.x,margin.y);
- vec4 signal=texture2D(sea,(p+vec2(24.,12.))/vec2(48.,36.));
+ vec3 uv=shoreUV(p);
+ vec4 signal=texture(sea,uv);
  float level=(signal.r*255.-128.)/312.;
- float column=level-(signal.b*1.12-.66);
- vec2 interval=(texelFetch(survey,at,0).rg*255.-128.)/254.;
+ float column=shoreMask(uv)<.001?2.:level-(signal.b*1.12-.66);
+ ivec2 stone=ivec2(floor((p-surveyOrigin)*density));
+ vec2 interval=vec2(-.51);
+ if(all(greaterThanEqual(stone,ivec2(0)))&&all(lessThan(stone,textureSize(survey,0))))
+   interval=(texelFetch(survey,stone,0).rg*255.-128.)/254.;
  float hit=step(interval.x,level)*step(level,interval.y);
  if(border<1./density||column<.004||hit>.5){
   gl_FragColor=vec4(0.,0.,hit,0.);
   return;
  }
- if(firstStep){gl_FragColor=vec4(storeHeight(0.),storeHeight(0.));return;}
+ at+=shift;
+ if(firstStep||any(lessThan(at,ivec2(1)))||any(greaterThanEqual(at,textureSize(kicks,0)-1))){gl_FragColor=vec4(storeHeight(0.),storeHeight(0.));return;}
  vec4 local=texelFetch(state,at,0);
  vec4 E=texelFetch(state,at+X,0), W=texelFetch(state,at-X,0);
  vec4 N=texelFetch(state,at+Z,0), S=texelFetch(state,at-Z,0);
@@ -124,7 +135,8 @@ void main(){
 export const waveletGLSL = wakeSample
 
 export function waveletField(renderer, swash, u) {
-  const { w, ppm } = swash.rocks,
+  const { ppm } = swash.rocks,
+    w = 32 * ppm,
     h = 14 * ppm
   const wake = new WakeInput(Math.min(160, h / 2))
   const forcing = new T.DataTexture(wake.bytes, wake.n, wake.n)
@@ -143,6 +155,9 @@ export function waveletField(renderer, swash, u) {
   const uniforms = {
     state: uniform(src.texture),
     survey: uniform(swash.rocks.texture),
+    surveyOrigin: uniform(new T.Vector2(swash.rocks.left, swash.rocks.south)),
+    rippleOrigin: u.rippleOrigin,
+    shift: uniform(new T.Vector2()),
     wakeRegion: u.wakeRegion,
     wakeInput: uniform(forcing),
     currents: uniform(swash.currentMap),
@@ -179,6 +194,8 @@ export function waveletField(renderer, swash, u) {
     clock = null
     previous = -Infinity
     wake.reset()
+    u.rippleOrigin.value.set(-16, -11)
+    uniforms.shift.value.set(0, 0)
     u.wakeRegion.value.set(0, 0, wake.n, 0)
     forcing.needsUpdate = true
     kicks.fill(128)
@@ -188,8 +205,8 @@ export function waveletField(renderer, swash, u) {
   reset()
   function disturb(x, z, power, drop = false) {
     wake.hit(x, z, power, drop)
-    const cx = (x + 16) * ppm - 0.5,
-      cy = (z + 11) * ppm - 0.5
+    const cx = (x - u.rippleOrigin.value.x) * ppm - 0.5,
+      cy = (z - u.rippleOrigin.value.y) * ppm - 0.5
     if (cx < 1 || cx >= w - 1 || cy < 1 || cy >= h - 1) return
     const radius = drop ? Math.max(1.18, ppm * 0.064) : ppm * (0.113 + 0.035 * power)
     const size = Math.ceil(radius * 2.2)
@@ -222,6 +239,7 @@ export function waveletField(renderer, swash, u) {
     mesh.material = solve
     renderer.setRenderTarget(dst)
     renderer.render(scene, camera)
+    uniforms.shift.value.set(0, 0)
     const tmp = src
     src = dst
     dst = tmp
@@ -235,6 +253,15 @@ export function waveletField(renderer, swash, u) {
     if (time === previous) return
     if (time < previous) reset()
     wake.follow(player, time)
+    // Scroll by whole cells only on solver ticks. The old state is read
+    // at its original world coordinates, including across a page crossing.
+    if (player && (clock === null || clock + dt <= time + 1e-7)) {
+      const origin = u.rippleOrigin.value
+      const x = Math.abs(player.x) < 10 ? -16 : Math.round(player.x / 4) * 4 - 16
+      const z = player.z >= -8 && player.z <= 0.5 ? -11 : Math.round(player.z / 2) * 2 - 7
+      uniforms.shift.value.set((x - origin.x) * ppm, (z - origin.y) * ppm)
+      origin.set(x, z)
+    }
     const restore = renderer.getRenderTarget()
     if (clock === null) {
       clock = time - dt

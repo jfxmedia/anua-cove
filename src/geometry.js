@@ -199,7 +199,7 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
       swash.rocks.capture(meshes[id], v.matrix)
       // Use the actual instance transform, including non-uniform scale.
       // Very small cobbles share the wet layer but don't spawn subpixel drops.
-      if (sx > 0.27 && y < 0.55 && z < 18.65 && z > -14 && Math.abs(x) < 19) {
+      if (sx > 0.27 && y < 0.55) {
         swash.rocks.register(outlets[keyId], v.matrix, color[0], land, keyId)
       }
     }
@@ -359,7 +359,7 @@ export function geology(env, rocks) {
     )
     const rx = size * box.x * 0.483
     const rz = size * box.z * 0.483
-    if (Math.abs(x) < 19 && z < 22) {
+    if ((Math.abs(x) < 19 && z < 22) || (swash.pages > 1 && y < 0.6)) {
       swash.brush(x, z, rx, rz, a, 0.87, true)
       const relative = y - head(z) * channelWeight(x, z)
       if (relative <= 0 && relative + size * ys * box.y >= 0)

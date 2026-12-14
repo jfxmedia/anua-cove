@@ -1,3 +1,5 @@
+import * as T from 'three'
+import { islandWaves, outerWave, islandWaveGLSL, fieldWidth } from './island-waves.js'
 import { channelBounds } from './spring-layout.js'
 import { longWave, setsGLSL, writeSetClock } from './sets.js'
 import { train, sandBounds, poolBounds, seaGrid, swellBands, shortBands } from './wave-layout.js'
@@ -45,6 +47,14 @@ export function installWaves(texture) {
   }
   canvas.width = canvas.height = 1
   setSwellField(b)
+  if (fieldWidth !== w) throw Error('Wrong island wave width')
+  const packed = new Uint8Array(w * (4 * h + w) * 4)
+  packed.set(data)
+  packed.set(islandWaves(), data.length)
+  const map = new T.DataTexture(packed, w, 4 * h + w)
+  map.minFilter = map.magFilter = T.LinearFilter
+  map.needsUpdate = true
+  return map
 }
 function clock(t) {
   if (t === stamp) return
@@ -81,6 +91,7 @@ export function coefficients(x, z, out = new Float32Array(16)) {
     v = pz % 1
   const edge = Math.min(24 - Math.abs(x), z + 12, 6 - z)
   const blend = smooth(0.3, 1.7, edge)
+  const pathBlend = blend * (1 - smooth(14.5, 17.7, Math.abs(x)))
   for (let j = 0; j < 3; j++) {
     const [a, kx, kz, , phase] = swellBands[j],
       p = kx * x + kz * z + phase
@@ -95,13 +106,15 @@ export function coefficients(x, z, out = new Float32Array(16)) {
   out[8] = Math.sin(c)
   out[9] = Math.cos(c)
   const j = i + 6 * w * h
-  const outside = (z + 12) / 3.15 + 0.037 * x
+  outerWave(x, z, out)
+  const outside = out[10]
   const inner = (256 * interp(j, u, v) * 80 + interp(j + 1, u, v) * 80 + 32896) / 3072 - 4
-  out[10] = outside + (inner - outside) * blend
-  out[11] = (blend * (128 + 80 * interp(j + 2, u, v))) / 255
+  out[10] = outside + (inner - outside) * pathBlend
+  out[11] = out[11] * (1 - pathBlend) + (pathBlend * (128 + 80 * interp(j + 2, u, v))) / 255
   const tau = train.advance - out[10]
-  const m = 0.462 * x + 0.49 * tau,
-    n = 1.063 * x - 0.838 * tau
+  const along = x + smooth(16, 36, Math.abs(x)) * 12.6 * Math.sin(0.05 * z)
+  const m = 0.462 * along + 0.49 * tau,
+    n = 1.063 * along - 0.838 * tau
   out[12] = Math.sin(m)
   out[13] = Math.cos(m)
   out[14] = Math.sin(n)
@@ -176,6 +189,7 @@ const vec2 poolOffset=${vector(-poolBounds.left, -poolBounds.south)},poolSize=${
 const vec2 sandOffset=${vector(-sandBounds.left, -sandBounds.south)},sandSize=${vector(sandBounds.width, sandBounds.span)};
 const vec2 atlasSize=vec2(poolSize.x+sandSize.x,poolSize.y);
 uniform sampler2D waveMap,poolMap;
+${islandWaveGLSL}
 const float springWidth=${channelBounds.width / channelBounds.dx}.;
 const vec2 springOrigin=${vector(channelBounds.left, channelBounds.south)};
 float channelMix(vec2 p){
@@ -228,14 +242,21 @@ vec3 seaPulse(vec2 p,float tm){
  float tile=smoothstep(.3,1.7,edge);
  vec3 a,b;
  float arrival=(p.y+12.)/3.15+.037*p.x;
+ float pathBlend=tile*(1.-smoothstep(14.5,17.7,abs(p.x)));
  float shoal=0.;
+ if(pathBlend<1. && (abs(p.x)>=12.||p.y<=-8.||p.y>=14.) && abs(p.x)<63. && p.y>-43. && p.y<83.){
+   vec4 chart=islandPath(p);
+   arrival=dot(chart.rg,vec2(65280.,255.))*(64./65535.)-16.;
+   shoal=chart.b;
+ }
  if(tile>0.){
-   vec2 uv=st*vec2(1.,.25);
+   float part=${h}./float(textureSize(waveMap,0).y);
+   vec2 uv=st*vec2(1.,part);
    a=(textureLod(waveMap,uv,.0).rgb*255.-128.)/80.;
-   b=(textureLod(waveMap,uv+vec2(.0,.25),.0).rgb*255.-128.)/80.;
-   vec3 path=textureLod(waveMap,uv+vec2(.0,.50),.0).rgb;
-   arrival=mix(arrival,dot(path.rg,vec2(65280.,255.))/3072.-4.,tile);
-   shoal=path.b*tile;
+   b=(textureLod(waveMap,uv+vec2(.0,part),.0).rgb*255.-128.)/80.;
+   vec3 path=textureLod(waveMap,uv+vec2(.0,2.*part),.0).rgb;
+   arrival=mix(arrival,dot(path.rg,vec2(65280.,255.))/3072.-4.,pathBlend);
+   shoal=mix(shoal,path.b,pathBlend);
  }else{a=vec3(0.);b=vec3(0.);}
  if(tile<1.){
    vec3 phase=p.x*${v3(1)}+p.y*${v3(2)}+${v3(4)};
@@ -248,11 +269,12 @@ vec3 seaPulse(vec2 p,float tm){
  float r=-dot(a*si+b*co,omega);
  float ch=${shortBands[0][0]}*sin(dot(p,vec2(-.91,2.44))+2.1-3.18*tm)+${shortBands[1][0]}*sin(dot(p,vec2(1.87,3.34))-.2-4.66*tm);
  float tau=tm-arrival+${train.advance};
- vec2 meander=sin(vec2(.462,1.063)*p.x+vec2(.49,-.838)*tau);
+ float along=p.x+smoothstep(16.,36.,abs(p.x))*12.6*sin(.05*p.y);
+ vec2 meander=sin(vec2(.462,1.063)*along+vec2(.49,-.838)*tau);
  float frame=(tau+dot(meander,vec2(.176,.058)))*${train.rate}.;
  float row=floor(frame/${train.stride}.);
  vec2 coord=vec2(frame-row*${train.stride}.,mod(row,${h}.)+${3 * h}.);
- vec3 line=textureLod(waveMap,(coord+.5)/vec2(${w}.,${4 * h}.),0.).rgb*255.-128.;
+ vec3 line=textureLod(waveMap,(coord+.5)/vec2(textureSize(waveMap,0)),0.).rgb*255.-128.;
  float gain=(.95+dot(meander,vec2(.22,-.15)))*(.89+.67*shoal);
  vec2 setWave=longWave(tau+.067*meander.x,shoal,meander.y);
  float roller=gain*mix(line.r,line.g,shoal)/1024.+setWave.x;

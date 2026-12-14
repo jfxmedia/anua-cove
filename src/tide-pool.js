@@ -284,5 +284,6 @@ export class TidePool {
       this.stats.steps += count
       this.resolve()
     }
+    return count > 0
   }
 }

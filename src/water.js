@@ -1,5 +1,5 @@
 import { flashField, planktonGLSL, sprayLight } from './bioluminescence.js'
-import { tileIndex } from './visibility.js'
+import { tileIndex, supportsTileBatches } from './visibility.js'
 import { streamLife } from './stream-life.js'
 import { diveBubbles } from './air-bubbles.js'
 import { immersionGLSL, volumeGLSL, undersideGLSL } from './immersion.js'
@@ -56,7 +56,7 @@ vec4 chopAt(vec2 p,float level){return textureLod(seaMaps,vec3(p,1.),level);}
 uniform int mirrorDetail;
 uniform float foamAmount;
 uniform mat4 projectionMatrix;
-uniform sampler2D currentMap;
+uniform highp sampler2DArray currentMap,rockFlow;
 vec3 advect(vec2 p,vec2 v,float rate,float scale,float seed){
  // Crossfade the two moving samples as each approaches its reset.
  float a=fract(t*rate+seed),b=fract(a+.5);
@@ -68,7 +68,7 @@ vec3 advect(vec2 p,vec2 v,float rate,float scale,float seed){
 uniform vec2 size,clip;
 uniform mat4 reflectionVP;
 uniform vec4 focus;
-uniform sampler2D mirror,under,depth,rockFlow;
+uniform sampler2D mirror,under,depth;
 varying vec3 pos;
 varying vec2 gradient;
 varying float crest,waterDepth;
@@ -128,15 +128,19 @@ void main(){
  vec4 history=beach(p);
  // A clamped contour at the edge of this tile must never seed an
  // unbounded streak of foam across the horizon.
- vec2 flowUV=(p+vec2(24.,12.))/vec2(48.,36.);
- float boundary=max(abs(flowUV.x-.5),abs(flowUV.y-.5));
- vec3 flow=mix(texture2D(rockFlow,flowUV).rgb,vec3(.502,.502,1.),smoothstep(.461,.5,boundary));
+ vec3 flowUV=shoreUV(p);
+ float validFlow=shoreMask(flowUV);
+ // Keep moving breakers in the distance. Only local foam history and
+ // advection fade before the sector stops ticking.
+ float live=1.-smoothstep(10.,16.,length(p-cameraPosition.xz));
+ history.g*=live;
+ vec3 flow=mix(vec3(.502,.502,1.),shoreRead(rockFlow,p,0.).rgb,validFlow);
  float edge=flow.b*2.;
  vec2 away=(flow.rg-vec2(.502))*2.;
  float eddy=1.-smoothstep(.03,1.08,edge);
  float swirl=max(.36*history.a,eddy);
- vec4 transported=texture2D(currentMap,flowUV);
- float validFlow=1.-smoothstep(.445,.5,boundary);
+ vec4 transported=shoreRead(currentMap,p,0.);
+ validFlow*=live;
  vec2 velocity=(transported.rg*255.-128.)/80.*validFlow;
  float collision=transported.a*validFlow;
  float breaking=max(transported.b*validFlow,breakerStrength(vec3(crest,pulse),waterDepth,crest-waterDepth));
@@ -484,13 +488,6 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     land(vertices.getX(i), vertices.getZ(i)),
   )
   geometry.setAttribute('floorHeight', new T.BufferAttribute(bed, 1))
-  // The signed water atlas spans +/-1 m. Reserve additional room for
-  // wakes before testing bounds, including when looking up from below.
-  const tiles = tileIndex(geometry, 2.2, (b) => {
-    b.min.y = -1.1
-    b.max.y = 1.1
-    return b
-  })
   const plane = new T.Mesh(
     geometry,
     new T.ShaderMaterial({
@@ -505,6 +502,18 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   )
   plane.renderOrder = 1
   plane.frustumCulled = false
+  // The signed water atlas spans +/-1 m. Reserve additional room for
+  // wakes before testing bounds, including when looking up from below.
+  const tiles = tileIndex(
+    geometry,
+    2.2,
+    (b) => {
+      b.min.y = -1.1
+      b.max.y = 1.1
+      return b
+    },
+    supportsTileBatches(renderer) ? plane : null,
+  )
   const waterScene = new T.Scene()
   const copy = new T.Mesh(
     new T.PlaneGeometry(2, 2),
@@ -645,7 +654,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     if (d.haze) haze.burst(d.x, d.y, d.z, d.t, d.haze)
   }
   function step(t, p) {
-    u.flashBlend.value = flashes.advance(t, u.plankton.value)
+    u.flashBlend.value = flashes.advance(t, u.plankton.value, p)
+    u.flashShift.value.set(flashes.shift.x, flashes.shift.z)
     entry.step(t, wavelets.wake)
     wash.step(t, p, emit)
     haze.step(t, p)

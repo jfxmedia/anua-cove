@@ -1,3 +1,4 @@
+import { shorePagesGLSL } from './shore-pages.js'
 import { planktonVisibility } from './bioluminescence.js'
 import * as T from 'three'
 import { radianceGLSL } from './radiance.js'
@@ -33,6 +34,7 @@ export function atmosphere(sky) {
     solar: uniform(new T.Vector3()),
     darkness: uniform(0),
     plankton: uniform(0),
+    flashShift: uniform(new T.Vector2()),
     flashUV: uniform(new T.Vector4()),
     flashBlend: uniform(1),
     sidereal: uniform(new T.Vector2()),
@@ -104,6 +106,7 @@ export function atmosphere(sky) {
   return { u, clock }
 }
 export const first =
+  shorePagesGLSL +
   radianceGLSL +
   `
 uniform float t,air,warm,texel,humidity;
@@ -116,7 +119,8 @@ uniform float twilightSlice;
 uniform highp sampler3D twilightMap;
 uniform vec3 skyGrid;
 uniform highp sampler2DShadow shadowTex,movingTex;
-uniform sampler2D skyMap,shoreMap,grit;
+uniform sampler2D skyMap,grit;
+uniform highp sampler2DArray shoreMap;
 uniform bool reflected;
 float sat(float k){return clamp(k,0.,1.);}
 float square(float k){return k*k;}
@@ -223,14 +227,12 @@ vec3 mist(vec3 c,vec3 p){
  return mix(c,tint,sat(fog+humid*.028+coastal));
 }
 vec4 beach(vec2 p){
- vec2 uv=(p+vec2(24.,12.))/vec2(48.,36.);
- return texture2D(shoreMap,vec2(uv.x,uv.y*.5))*smoothstep(0.,.06,min(min(uv.x,1.-uv.x),min(uv.y,1.-uv.y)));
+ vec3 uv=shoreUV(p);
+ return shoreRead(shoreMap,p,0.)*shoreMask(uv);
 }
 vec4 tidalFront(vec2 p){
- vec2 uv=(p+vec2(24.,12.))/vec2(48.,36.);
- vec4 front=texture2D(shoreMap,vec2(uv.x,.5+uv.y*.5));
- float edge=max(abs(uv.x-.5),abs(uv.y-.5));
- front*=1.-smoothstep(.44,.50,edge);
+ vec3 uv=shoreUV(p);
+ vec4 front=shoreRead(shoreMap,p,2.)*shoreMask(uv);
  front.gb-=.34;
  return front;
 }
