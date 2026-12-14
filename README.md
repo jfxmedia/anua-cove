@@ -14,6 +14,12 @@ The main link opens in **first person** on the sand at the western rocks, facing
 
 [Waterline fix, palm shadows, wet reflections and matched camera tests](docs/WATER-LIGHT.md)
 
+## Listen to the shore
+
+Click, tap or press a game key to start sound in Chrome. The speaker and volume slider in **Cove settings** remember your choice on this device. Turn beside the rocks to hear the surf move across the stereo field. Try the same throw in the cenote, then swim out and dive. **B** starts a repeatable walk with sand, shallow steps and a stone entering the sea at about 34.4 seconds.
+
+[Sound implementation, recordings and test procedure](docs/SOUND.md)
+
 ## Read the wake
 
 White text at the top shows live FPS, mean frame time, renderer and actual internal pixel dimensions. **P** hides or shows it. The Windows launcher requests a **1400 × 840** window on each fresh launch. Ordinary tabs keep their existing size.
@@ -153,6 +159,7 @@ On a phone held upright, tap the rotating phone icon below the top-right control
 | Jump | Space | Tap the up arrow, including while moving and turning |
 | Dive or return to the surface while afloat | Space | Tap the down arrow, then the up arrow |
 | Toss a stone | F | Tap the stone and ripples icon |
+| Adjust volume or mute | M, then Sound | Settings, then Sound |
 | Change island time | M or the sun / moon | Tap the sun / moon |
 | Return to the jungle trail | R | **Return to trail** in settings |
 | Toggle top-bar FPS, frame time, renderer and resolution (on by default) | P or settings | **Show performance** in settings |

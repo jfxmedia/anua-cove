@@ -330,6 +330,23 @@ input[type='range'] {
   height: 22px;
   cursor: pointer;
 }
+.sound label {
+  margin-right: 6px;
+}
+#volume {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  height: 36px;
+  touch-action: none;
+}
+#volumeValue {
+  min-width: 48px;
+  text-align: right;
+}
+#mute {
+  color: var(--mint);
+}
 .ends {
   display: flex;
   justify-content: space-between;

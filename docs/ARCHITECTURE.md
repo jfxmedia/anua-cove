@@ -18,6 +18,10 @@ Use the smallest scale that represents the change. src/surf.js, sets.js and wave
 
 The optional native/shore.cpp kernels run as embedded WebAssembly through src/shore-kernel.js with typed views and a JavaScript fallback. The normal build needs no native compiler. For kernel edits use Zig 0.13.0 with `node tools/compile-shore.mjs` and include src/shore-binary.js. Test both implementations and compare at equal simulation times. See [measurements and regeneration](performance/README.md).
 
+## Sound
+
+The [Web Audio system](SOUND.md) consumes the existing Walker callbacks, wake pose, ledge loads, swash arrays and spring solver after each scene update. src/sound.js owns gesture activation, the stored local volume and visibility. src/sound-field.js aggregates shore measurements and tests acoustic screening. src/sound-scene.js maps those and discrete events to src/sound-mixer.js. There is no audio dependency in physics or rendering. Rebuild src/sound-clips.js and the six Ogg files together with tools/sound-bank.py when replacing recordings. Preserve offline export and local serving for new media types.
+
 ## Asset dependencies
 
 | Edited source | Revisit |

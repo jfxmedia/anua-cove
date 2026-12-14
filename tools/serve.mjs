@@ -9,6 +9,7 @@ const types = {
   '.html': 'text/html;charset=utf-8',
   '.js': 'text/javascript',
   '.css': 'text/css',
+  '.ogg': 'audio/ogg',
   '.webp': 'image/webp',
   '.glb': 'model/gltf-binary',
   '.png': 'image/png',
