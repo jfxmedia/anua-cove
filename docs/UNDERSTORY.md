@@ -26,7 +26,7 @@
 
 ## Contact, drops and mist
 
-`brush.js` keeps a grid of damped springs at 12.5 cm spacing. The system only integrates active cells. The traveler displaces them radially and in the direction of travel. Low blades flatten near the soles. On release the horizontal spring relaxes with slight overshoot. The foot pressure channel also breaks up the low mist. This is a local approximation. It does not solve every leaf-to-leaf collision, and close leaves can intersect. Larger trunks, roots and rocks stay rigid. The lens clears foreground leaves in the main view to keep the traveler visible.
+The [island contact system](ISLAND.md#motion-and-cost) follows the limbs, head and torso in either camera. Blades rotate around their stems and spring back after contact. A narrow fade at the lens keeps the sightline clear. The original screenshots on this page show the earlier forest edge.
 
 `dew.js` tracks 120 hanging points on the carefully placed plants. It shares tip motion with the foliage shader, uses a slower refill under the midday sun and lets contact release a bead early. After detachment, drops inherit part of the tip velocity and fall under gravity. The tiny impact is a pair of secondary droplets at the terrain. The highlight speckles elsewhere are part of the procedural surface. There is no accumulating rain or water transfer between leaves.
 

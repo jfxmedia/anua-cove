@@ -13,6 +13,7 @@ const evaluate =
   `
 uniform sampler2D grit;
 uniform float t,humidity;
+uniform vec4 focus;
 uniform sampler2D depth;
 uniform highp sampler2DShadow shadowTex,movingTex;
 uniform mat4 lightVP,fixedVP;
@@ -73,18 +74,21 @@ void main(){
   vec3 w=cameraPosition+along*farT*viewRay;
   float inside=1.-smoothstep(.397,.493,max(abs(sampleP.x-.5),abs(sampleP.y-.5)));
   float light=mix(1.,min(texture(shadowTex,stoneOrigin+along*stoneRay),texture(movingTex,sampleP)),inside);
-  float garden=smoothstep(3.,10.1,w.z+.27*abs(w.x))*(1.-smoothstep(17.,23.,w.z))*(1.-smoothstep(12.,16.,abs(w.x)));
+  float garden=smoothstep(3.,10.1,w.z+.27*abs(w.x))*(1.-smoothstep(54.,65.,w.z))*(1.-smoothstep(35.,44.,abs(w.x)));
   float blanket=0.;
   if(garden>.002 && w.y<10.){
-    vec4 foot=brushAt(w.xz);
-    float alt=w.y-(10.*foot.a-1.);
+    float bed=forestFloor(w.xz);
+    garden*=smoothstep(.28,.69,bed);
+    float alt=w.y-bed;
+    vec2 offset=w.xz-mix(cameraPosition.xz,focus.xz,focus.w);
+    float disturbed=1.-smoothstep(.025,.39,dot(offset,offset));
     vec2 drift=w.xz-vec2(.296,-.107)*t;
     float curl=textureLod(grit,drift*.066+vec2(.063,.12)*w.y,2.).r;
     vec2 uv=drift*.127+vec2(w.y*.23+curl*.2,alt*.18-.021*t);
     float thread=textureLod(grit,uv,2.).r;
     float density=smoothstep(.355,.689,curl*.58+thread*.42);
     float heightFalloff=exp(-max(0.,alt-.25)*1.07)*smoothstep(-.21,.16,alt);
-    float low=heightFalloff*(.06+1.62*density*density)*(1.-.82*foot.b);
+    float low=heightFalloff*(.06+1.62*density*density)*(1.-.82*disturbed);
     float veil=(.047+.31*density)*(1.-smoothstep(2.1,6.8,alt));
     blanket=garden*(low+veil)*smoothstep(.05,1.66,along*farT);
   }
@@ -192,6 +196,7 @@ export function lightField(u, projection, compact) {
     t: u.t,
     humidity: u.humidity,
     brushMap: u.brushMap,
+    focus: u.focus,
     grit: u.grit,
   }
   const material = (fragmentShader, uniforms, defines = {}) =>

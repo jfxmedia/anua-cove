@@ -1,3 +1,4 @@
+import { nearby } from './collisions.js'
 import * as T from 'three'
 import { land, clamp, smooth } from './coast.js'
 import { tide } from './surf.js'
@@ -12,7 +13,7 @@ export function clearance(start, end, colliders, time, surface = tide, swim = fa
       y = start.y + t * (end.y - start.y),
       z = start.z + t * (end.z - start.z)
     if (y < land(x, z) + 0.24 || (!swim && y < surface(x, z, time) + 0.24)) return (i - 1) / count
-    for (const o of colliders) {
+    for (const o of nearby(colliders, x, z)) {
       if (y > o.top + 0.2) continue
       const X = x - o.x,
         Z = z - o.z

@@ -14,14 +14,13 @@ function expanded(box, pad) {
   box.max.z += pad
   return box
 }
-function motionBounds(box, flags, lens) {
-  // Bound all shader displacement, including maximum saturated brush
-  // pressure, wind and the third-person lens corridor.
+function motionBounds(box, flags) {
+  // Keep room for angular deflection and wind in every pass.
   if (!flags.FOLIAGE) return box
   const soft = flags.SOFT || flags.FLEX
-  const pad = (lens ? 0.47 : 0) + (soft ? 0.96 : flags.FROND ? 0.26 : 0.09)
-  box.min.y -= (lens ? 0.47 : 0) + (soft ? 1.54 : flags.FROND ? 0.36 : 0.025)
-  box.max.y += (lens ? 0.47 : 0) + (flags.FROND ? 0.36 : 0.025)
+  const pad = soft ? 0.96 : flags.FROND ? 0.26 : 0.09
+  box.min.y -= soft ? 1.1 : flags.FROND ? 0.36 : 0.025
+  box.max.y += soft ? 0.74 : flags.FROND ? 0.36 : 0.025
   return expanded(box, pad)
 }
 function instances(mesh) {
@@ -29,21 +28,21 @@ function instances(mesh) {
   if (!geo.boundingBox) geo.computeBoundingBox()
   const transforms = mesh.instanceMatrix.array.slice()
   const colors = mesh.instanceColor.array.slice()
+  const hinge = geo.attributes.firstBlade
+  const hinges = hinge?.array.slice()
   const ids = new Int32Array(mesh.count).fill(-1)
-  const boxes = [],
-    eye = []
+  const boxes = []
   mesh.computeBoundingSphere()
   mesh.frustumCulled = false
   for (let j = 0; j < mesh.count; j++) {
     const box = geo.boundingBox.clone().applyMatrix4(matrix.fromArray(transforms, j * 16))
     const flags = mesh.material.defines
-    boxes.push(motionBounds(box.clone(), flags, false))
-    eye.push(motionBounds(box, flags, true))
+    boxes.push(motionBounds(box, flags))
   }
   mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
   mesh.instanceColor.setUsage(T.DynamicDrawUsage)
   return (frustum, layer) => {
-    const bounds = layer === 0 ? eye : boxes
+    const bounds = boxes
     let count = 0,
       changed = false
     for (let j = 0; j < bounds.length; j++) {
@@ -53,6 +52,7 @@ function instances(mesh) {
         ids[count] = j
         for (let k = 0; k < 16; k++) mesh.instanceMatrix.array[count * 16 + k] = transforms[j * 16 + k]
         for (let k = 0; k < 3; k++) mesh.instanceColor.array[count * 3 + k] = colors[j * 3 + k]
+        if (hinge) hinge.array[count] = hinges[j]
         changed = true
       }
       count++
@@ -62,6 +62,7 @@ function instances(mesh) {
     if (changed) {
       mesh.instanceMatrix.needsUpdate = true
       mesh.instanceColor.needsUpdate = true
+      if (hinge) hinge.needsUpdate = true
     }
   }
 }
@@ -163,12 +164,15 @@ export function sceneryVisibility(world, light) {
   const eye = new T.Frustum(),
     sun = new T.Frustum(),
     mirror = new T.Frustum()
+  const all = { intersectsBox: () => true }
+  const origin = new T.Vector3()
   const moving = {
     intersectsBox: (b) =>
       sun.intersectsBox(b) &&
       (shadowReach(b, eye.planes, light) || shadowReach(b, mirror.planes, light)),
   }
   function cameras(main, reflection) {
+    origin.copy(main.position)
     viewVolume(main, eye)
     viewVolume(reflection, mirror)
   }
@@ -178,9 +182,7 @@ export function sceneryVisibility(world, light) {
     let job
     if (mesh.isInstancedMesh && mesh.instanceColor) job = instances(mesh)
     else if (flags.LOCAL_COLOR && mesh.geometry.index && mesh.geometry.index.count > 2800) {
-      const index = tileIndex(mesh.geometry, flags.GROUND ? 2.6 : 1.85, (b) =>
-        motionBounds(b, flags, true),
-      )
+      const index = tileIndex(mesh.geometry, flags.GROUND ? 2.6 : 1.85, (b) => motionBounds(b, flags))
       mesh.frustumCulled = false
       job = (volume, layer) => {
         mesh.geometry = index.select(volume, layer)
@@ -188,6 +190,26 @@ export function sceneryVisibility(world, light) {
       }
       disposers.push(() => index.dispose(mesh.geometry))
     } else return
+    // The far beach is behind the island. Do not submit its tiny shell,
+    // litter and herb meshes through several dozen metres of forest.
+    // Keep all canopy, palms, large rock silhouettes and terrain.
+    let reach = Infinity
+    const id = mesh.material.name
+    if (flags.GRASS || flags.BLOOM || id === 'chip') reach = 20
+    else if (flags.ROOTS || flags.MOSS || id === 'pebble' || id === 'shell') reach = 24
+    else if (flags.MUSA) reach = 42
+    else if (flags.FLEX || flags.SOFT) reach = 30
+    if (Number.isFinite(reach)) {
+      const activate = job
+      const bounds = new T.Sphere(origin, reach)
+      const nearby = { intersectsBox: (b) => bounds.intersectsBox(b) && nearby.volume.intersectsBox(b) }
+      job = (volume, layer) => {
+        nearby.volume = volume
+        // Fixed shadow caches and startup buffers must stay independent
+        // of the current eye. Wind casters track the same range as color.
+        activate(layer === 1 || volume === all ? volume : nearby, layer)
+      }
+    }
     for (let i = 0; i < 4; i++) if (mesh.layers.isEnabled(i)) jobs[i].push(job)
   })
   function prepare(camera, layer) {
@@ -200,7 +222,6 @@ export function sceneryVisibility(world, light) {
     // Only during loading. Materialize each pass's independent index buffer
     // once, even for batches completely behind the starting camera.
     prepareAll(layer) {
-      const all = { intersectsBox: () => true }
       for (const activate of jobs[layer]) activate(all, layer)
     },
     eye,

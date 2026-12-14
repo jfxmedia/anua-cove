@@ -21,14 +21,7 @@ export function footholds(world, bed = land) {
       matrix.premultiply(batch.matrixWorld)
       const box = g.boundingBox.clone().applyMatrix4(matrix)
       const { min, max } = box
-      if (
-        Math.max(max.x - min.x, max.z - min.z) < 0.083 ||
-        max.x < -16 ||
-        min.x > 16 ||
-        max.z < -16 ||
-        min.z > 26
-      )
-        continue
+      if (Math.max(max.x - min.x, max.z - min.z) < 0.083) continue
       const item = { geometry: g, material: batch.material, transform: matrix.clone(), box }
       for (let z = Math.floor(min.z); z <= max.z; z++)
         for (let x = Math.floor(min.x); x <= max.x; x++) {

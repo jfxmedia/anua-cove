@@ -1,8 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
-import { layout } from '../src/probe-layout.js'
-const { nx, nz, ny, keys } = layout
+import { layout, islandLayout } from '../src/probe-layout.js'
+const island = process.argv.includes('--island')
+const { nx, nz, ny, keys: directions } = island ? islandLayout : layout
+const keys = process.argv.includes('--sky-only') ? 0 : directions
 const b = await readFile(join(process.argv[2], 'probes.bin'))
 const a = new Float32Array(b.buffer, b.byteOffset, b.byteLength / 4)
 const n = nx * nz * ny,
@@ -48,28 +50,33 @@ for (let i = 0; i < n; i++) {
     )
   }
 }
+if (keys)
+  await sharp(bytes, { raw: { width, height, channels: 3 } })
+    .png({ compressionLevel: 9 })
+    .toFile('tools/gi/study/light.png')
 const output = await sharp(bytes, { raw: { width, height, channels: 3 } })
-  .png({ compressionLevel: 9 })
-  .toFile('tools/gi/study/light.png')
-await sharp(bytes, { raw: { width, height, channels: 3 } })
   .extract({ left: 0, top: 0, width: 2 * nx, height })
   .png({ compressionLevel: 9 })
-  .toFile('public/assets/light.png')
+  .toFile(island ? 'public/assets/island-light.png' : 'public/assets/light.png')
 console.log('Light atlas', output.width, output.height, output.size)
-for (const [x, z, y] of [
-  [-0.5, 14, 2.5],
-  [0.5, 11, 1.5],
-  [0.5, 7.5, 1],
-  [0, 3, 1],
-  [0, -3, 0.5],
-  [0.5, 0, 0.5],
-  [2, 0, 2.5],
-  [1.5, 14, 2],
-]) {
-  const p =
-    stride * (Math.round(x * 2 + 40) + nx * (Math.round(z * 2 + 20) + nz * Math.round(y * 2 + 3)))
-  console.log(
-    [x, z, y],
-    Array.from([...a.slice(p, p + 4), ...a.slice(p + 12, p + 16)], (v) => +v.toFixed(3)).join(' '),
-  )
-}
+if (!island)
+  for (const [x, z, y] of [
+    [-0.5, 14, 2.5],
+    [0.5, 11, 1.5],
+    [0.5, 7.5, 1],
+    [0, 3, 1],
+    [0, -3, 0.5],
+    [0.5, 0, 0.5],
+    [2, 0, 2.5],
+    [1.5, 14, 2],
+  ]) {
+    const p =
+      stride * (Math.round(x * 2 + 40) + nx * (Math.round(z * 2 + 20) + nz * Math.round(y * 2 + 3)))
+    console.log(
+      [x, z, y],
+      Array.from(
+        [...a.slice(p, p + 4), ...(keys ? a.slice(p + 12, p + 16) : [])],
+        (v) => +v.toFixed(3),
+      ).join(' '),
+    )
+  }

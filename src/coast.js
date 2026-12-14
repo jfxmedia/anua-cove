@@ -113,6 +113,24 @@ export const verge = (x, z) => abs(x - station(z)) - station(z, 2)
 // Interpolated painting masks. Red is soil, green is the wet understory,
 // blue is the narrow ridge of washed-up fragments above the swash.
 export function pigments(x, z, y) {
+  const grove = groveWeight(x, z)
+  if (grove > 0) {
+    const distance = abs(x - crossing(z))
+    const worn = (1 - smooth(0.34, 1.22, distance + 0.16 * sin(z * 1.37))) * smooth(18, 25, z)
+    const forest = smooth(0.38, 0.93, y + 0.082 * sin(z * 0.6 + x * 0.9))
+    const wet = 0.51 + 0.19 * sin(0.26 * x - 0.4 * z) + 0.19 * cos(0.62 * x + 0.21 * z)
+    const outer = [
+      forest * (1 - 0.59 * worn),
+      wet * forest * (1 - 0.8 * worn),
+      0.48 * bell((y - 0.34) / 0.13, 0),
+    ]
+    if (grove === 1) return outer
+    const original = beachPaint(x, z, y)
+    return outer.map((v, i) => original[i] + grove * (v - original[i]))
+  }
+  return beachPaint(x, z, y)
+}
+function beachPaint(x, z, y) {
   const w = verge(x, z)
   const toe = trail(x) + 0.34 * sin(3 * x + 0.61 * z) - 0.94
   const wood = smooth(-1.6, 1.4, z - toe)
@@ -131,7 +149,80 @@ export function pigments(x, z, y) {
     clamp(ridge + 0.7 * strand + 0.21 * smooth(0.39, 0.79, y)),
   ]
 }
+// The trail bends between the two ridges and opens onto the lee beach.
+export function crossing(z) {
+  return station(z) + smooth(22, 32, z) * (2.7 * sin((z - 26) * 0.22) + 3.5 * smooth(34, 55, z) - 1.2)
+}
+
+// Inset from the outer beaches in metres. The two points at the mouth
+// still use the original submerged survey, including its rock sills.
+export function inset(x, z) {
+  const east = 44.5 + 1.46 * sin(0.22 * z) - 2.6 * bell((z - 26) / 6, 0)
+  const west = 44 + 1.35 * cos(0.19 * z) - 3.4 * bell((z - 13) / 7, 0)
+  const back = 65.7 + 1.55 * sin(0.21 * x) - 3.6 * bell((x - 7) / 5.8, 0)
+  const u = x / (x < 0 ? west : east)
+  const v = (z - 19) / (z < 19 ? 53 : back - 19)
+  return 44 * (1 - Math.pow(u ** 4 + v ** 4, 0.25))
+}
+
+function groveWeight(x, z) {
+  return Math.max(
+    smooth(10, 20, z),
+    smooth(8, 15, abs(x)) * smooth(4.8, 10.4, z),
+    smooth(19 - 2.5 * smooth(3, 7, z), 24, abs(x)),
+  )
+}
+
 export function land(x, z) {
+  // Keep all of the original beach, shoals and inlet. Lower only the
+  // dry backs of the outer points. Ease the escarpment into low hills.
+  const blend = groveWeight(x, z)
+  const rim = (1 - smooth(6, 11.5, z)) * (1 - smooth(34, 40, abs(x)))
+  let old = 0
+  if (blend < 1 || rim > 0) {
+    old = survey(x, z)
+    if (old > 0.46) {
+      const shoulder = smooth(11, 14.8, abs(x)) * smooth(2.8, 5.4, z)
+      const rise = 0.16 + 0.76 * smooth(15.6, 19.8, abs(x))
+      old -= shoulder * (old - 0.46 - rise * Math.tanh((old - 0.46) / rise))
+    }
+    if (blend === 0) return carve(x, z, old)
+  }
+  const edge = inset(x, z)
+  const wash = 0.105 * edge + 0.026 * sin(1.17 * x + 0.74 * z) + 0.018 * sin(1.57 * z - x)
+  if (edge < -4) {
+    const bottom = wash + 0.16 * (edge + 4)
+    return bottom + rim * Math.min(0, old - bottom)
+  }
+  const undulation =
+    0.054 * sin(x * 0.73 + z * 0.51) +
+    0.039 * cos(z * 1.26 - x * 0.37) +
+    0.022 * sin(2.07 * x + 1.56 * z)
+  const tread = bell((x - crossing(z)) / 1.25, 0)
+  const hill =
+    0.87 +
+    1.56 * bell((x + 12) / 13, (z - 31) / 14) +
+    1.14 * bell((x - 17) / 11, (z - 40) / 16) +
+    0.73 * bell((x + 25) / 11, (z - 2) / 10) +
+    0.31 * bell(x / 8, (z - 20) / 11) +
+    undulation * (1 - 0.86 * tread) -
+    0.044 * tread
+  const woods = smooth(4, 14, edge)
+  let surface = wash + woods * (hill - wash)
+  if (rim > 0) {
+    const point = Math.min(surface, old + smooth(0.46, 1.45, old) * (surface - old))
+    surface += rim * (point - surface)
+  }
+  return carve(x, z, old + blend * (surface - old))
+}
+
+// Keep the original scatter decisions independent of new inland heights.
+// All rendered geometry and collisions use land() for their final height.
+export function coveSurvey(x, z) {
+  return carve(x, z, survey(x, z))
+}
+
+function survey(x, z) {
   // Preserve the original rocky coast. Between the dune and the new
   // tree line extend the berm with a gently undulating foredune.
   if (z <= -4.5 || abs(x) >= 18) return nativeBed(x, z)
@@ -151,7 +242,7 @@ export function land(x, z) {
     const dune = nativeBed(x, z - shift) + 0.019 * shift
     y += q * (sand + f * (dune - sand) - y)
   }
-  return carve(x, z, y)
+  return y
 }
 function nativeBed(x, z) {
   const d = z - shore(x),
@@ -254,7 +345,7 @@ export function placements() {
       z = trail(x) + 1 + random() * 21
     if (
       (Math.abs(x) < 7 && z < 18 + inlandShift) ||
-      land(x, z) < 0.37 ||
+      coveSurvey(x, z) < 0.37 ||
       palms.some(([a, b]) => (a - x) ** 2 + (b - z) ** 2 < 2.58)
     )
       continue
@@ -283,7 +374,7 @@ export function placements() {
     for (let i = 0; i < 44; i++) {
       const x = side * (18.1 + random() ** 1.9 * 17.4)
       let z = -34
-      while (z < 0 && land(x, z) < 0) z += 0.12
+      while (z < 0 && survey(x, z) < 0) z += 0.12
       z += random() * 3.7 - 1.27
       const span = 2.1 + random() ** 1.6 * 5.2
       rocks.push([

@@ -1,3 +1,4 @@
+import { fronds } from './fronds.js'
 import { wetAssets } from './wet-assets.js'
 import { head, section, channelWeight } from './spring-layout.js'
 import * as T from 'three'
@@ -20,6 +21,8 @@ export async function assets(progress) {
     'dune',
     'bark',
     'frond',
+    'musa',
+    'musa-n',
     'sky',
     'roots-arm',
     ...Object.entries(wetAssets).flatMap(([id, a]) => [
@@ -34,6 +37,7 @@ export async function assets(progress) {
     'capillary',
     'swell',
     'light',
+    'island-light',
     'skin',
     'shirt',
     'shirt-n',
@@ -54,7 +58,9 @@ export async function assets(progress) {
   for (const id of new Set(maps))
     jobs.push(async () => {
       const ext =
-        ['foam', 'capillary', 'light', 'swell'].includes(id) || id.endsWith('-runoff') ? '.png' : '.webp'
+        ['foam', 'capillary', 'light', 'island-light', 'swell'].includes(id) || id.endsWith('-runoff')
+          ? '.png'
+          : '.webp'
       const map = await images.loadAsync(url(id + ext))
       map.wrapS = map.wrapT = T.RepeatWrapping
       if (id === 'sky') map.wrapT = T.ClampToEdgeWrapping
@@ -65,6 +71,7 @@ export async function assets(progress) {
         'earth',
         'bark',
         'frond',
+        'musa',
         'hair',
         'reef',
         'tor',
@@ -151,8 +158,7 @@ export function grid(xs, zs, getY, trim = false) {
         z = zs[j],
         k = i + j * n
       P.push(x, getY(x, z), z)
-      if (i * j && (!trim || z <= 5 || (x > 1.8 && x < 12.9)))
-        I.push(k - n - 1, k - 1, k - n, k - 1, k, k - n)
+      if (i * j && (!trim || trim(x, z))) I.push(k - n - 1, k - 1, k - n, k - 1, k, k - n)
     }
   return geometry(P, I)
 }
@@ -196,9 +202,13 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
   }
   function flush() {
     for (const { id, m, cast, reflect, items } of batches.values()) {
-      const mesh = new T.InstancedMesh(meshes[id], m, items.length)
+      const contact = m.defines.SOFT && env.brush
+      const geo = contact ? meshes[id].clone() : meshes[id]
+      const mesh = new T.InstancedMesh(geo, m, items.length)
+      const bind = contact && fronds(meshes[id], mesh, m.name, env.brush)
       items.forEach(([matrix, col], i) => {
         mesh.setMatrixAt(i, matrix)
+        if (bind) bind(matrix, i)
         mesh.setColorAt(i, shade.setRGB(...col))
       })
       mesh.name = id
@@ -208,23 +218,28 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
     }
     batches.clear()
   }
-  return { meshes, swash, colliders, compact, material, add, batch, flush }
+  const env = { meshes, swash, colliders, compact, material, add, batch, flush }
+  return env
 }
+
 export function terrain(env) {
   const { add, material, compact } = env
   const nx = compact ? 153 : 247,
     nz = compact ? 152 : 245
   const xs = [
-    ...series(-78, -16, 35).slice(0, -1),
+    ...series(-85, -48, 12).slice(0, -1),
+    ...series(-48, -16, 94).slice(0, -1),
     ...series(-16, 16, nx),
-    ...series(16, 78, 35).slice(1),
+    ...series(16, 48, 94).slice(1),
+    ...series(48, 85, 12).slice(1),
   ]
   const zs = [
     ...series(-80, -30, 7).slice(0, -1),
     ...series(-30, -10, compact ? 18 : 74).slice(0, -1),
     ...series(-10, 20, nz),
     ...series(20, 26, 62).slice(1),
-    ...series(26, 65, 30).slice(1),
+    ...series(26, 71, 126).slice(1),
+    ...series(71, 112, 12).slice(1),
   ]
   if (!compact) {
     for (const axis of [xs, zs]) {
@@ -336,27 +351,18 @@ export function geology(env, rocks) {
       size,
       a,
       [shade, shade * 0.99, shade * 0.98],
-      Math.abs(x) < 21 && z > -17,
-      true,
     )
+    const rx = size * box.x * 0.483
+    const rz = size * box.z * 0.483
     if (Math.abs(x) < 19 && z < 22) {
-      const rx = size * box.x * 0.483,
-        rz = size * box.z * 0.483
       swash.brush(x, z, rx, rz, a, 0.87, true)
       const relative = y - head(z) * channelWeight(x, z)
       if (relative <= 0 && relative + size * ys * box.y >= 0)
         swash.flow.cut(meshes[name], x, relative, z, size, a, ys)
-      if (size > 0.61)
-        colliders.push({
-          x,
-          z,
-          rx,
-          rz,
-          a,
-          top: y + box.y * size * ys,
-          kind: asset.wood ? 'wood' : 'rock',
-        })
     }
+    const top = y + box.y * size * ys
+    if (size > 0.61 && top - land(x, z) > 0.21)
+      colliders.push({ x, z, rx, rz, a, top, kind: asset.wood ? 'wood' : 'rock' })
   }
   for (let i = 0; i < (compact ? 278 : 435); i++) {
     const k = rocks[(rand() * 21) | 0],

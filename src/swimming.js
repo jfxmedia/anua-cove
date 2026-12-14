@@ -77,8 +77,8 @@ export function propulsion(p, forward, side, fast, dt, time) {
     c * side * multiplier -
     s * f +
     0.025 * cos(time * 0.57) -
-    Math.sign(p.x) * 2.38 * smooth(13.5, 20, abs(p.x))
-  const tz = -s * side * multiplier - c * f + drift + 2.41 * refuge
+    Math.sign(p.x) * 2.38 * smooth(54, 69, abs(p.x))
+  const tz = -s * side * multiplier - c * f + drift + 2.41 * (refuge - smooth(79, 94, p.z))
   const drag = 1 - exp(-dt * (1.36 + 1.29 * hypot(p.vx, p.vz) + 1.3 * effort))
   p.vx += (tx - p.vx) * drag
   p.vz += (tz - p.vz) * drag

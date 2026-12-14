@@ -1,0 +1,116 @@
+// Capture matching offline cameras, counting GPU work independently of frame time.
+import { launch } from './browser.mjs'
+import { mkdir, writeFile } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import assert from 'node:assert/strict'
+
+const archive = resolve(process.env.ARCHIVE || 'dist')
+const out = resolve(process.argv[2] || 'captures/island')
+await mkdir(out, { recursive: true })
+const views = {
+  cove: [-5.1, 1.51, 0.245, -0.43],
+  path: [-0.45, 19.35, -0.027, -0.146],
+  into: [-0.45, 19.35, Math.PI, -0.11],
+  mat: [-0.59, 23.13, 1.78, 0.043],
+  bend: [-1.18, 27, -2, 0.08],
+  ridge: [0.52, 32.83, -2.78, -0.1],
+  clearing: [-3, 44, 2.39, -0.04],
+  lee: [0.35, 55.28, Math.PI, -0.15],
+  return: [0.35, 61, 0, -0.08],
+  east: [38, 29, -1.55, -0.16],
+  west: [-37, 26, 1.55, -0.16],
+  dive: [0, 81, 0, -0.15],
+  walk: [-0.59, 21.46, Math.PI, -0.14],
+  overhead: [0, 20, 0, -Math.PI / 2],
+}
+const browser = await launch()
+try {
+  const page = await browser.newPage({
+    viewport: { width: +(process.env.W || 640), height: +(process.env.H || 384) },
+  })
+  const errors = []
+  page.setDefaultTimeout(240000)
+  page.on('pageerror', (e) => {
+    console.error(e)
+    errors.push(e.message)
+  })
+  page.on('console', (m) => {
+    if (m.type() === 'error') {
+      console.error(m.text().slice(-800))
+      errors.push(m.text().slice(-200))
+    }
+  })
+  await page.route('**/*', (route) => {
+    const path = new URL(route.request().url()).pathname
+    const file = resolve(archive, '.' + (path === '/' ? '/index.html' : path))
+    return file.startsWith(archive + '/') ? route.fulfill({ path: file }) : route.abort()
+  })
+  await page.goto('http://127.0.0.1:3191/?verify')
+  await page.waitForFunction(() => {
+    window.anua?.stop()
+    return (
+      document.body.dataset.ready === 'true' ||
+      document.querySelector('#state')?.textContent.includes('failed')
+    )
+  })
+  const report = await page.evaluate(() => {
+    document.querySelector('#hud').hidden = true
+    return {
+      driver: anua.driver,
+      width: innerWidth,
+      height: innerHeight,
+      colliders: anua.view.colliders.length,
+      hinges: anua.view.brush.hinges?.length,
+      frames: [],
+    }
+  })
+  console.log(report)
+  for (const name of (process.env.VIEWS || Object.keys(views).join(',')).split(',')) {
+    const frame = await page.evaluate(
+      ({ name, pose }) => {
+        const { view, renderer, player } = anua
+        view.reset()
+        player.reset()
+        player.third = name === 'into' || name === 'walk'
+        player.heading = pose[2]
+        player.diving = player.swimming = name === 'dive'
+        player.swimBlend = name === 'dive' ? 1 : 0
+        if (name === 'walk') {
+          // Advance the real walker and pose in small steps between GPU
+          // snapshots. Exercise both full and partial rotation uploads.
+          anua.frame(...pose, 0, 9.7)
+          for (let i = 1; i <= 22; i++) {
+            const t = i / 30
+            player.move({ forward: 1, side: 0 }, 1 / 30, t)
+            if (i === 17 || i === 22) view.render(player, t, 9.7, null)
+            else {
+              view.avatar.update(player, t, true)
+              view.brush.step(view.avatar.body, t)
+            }
+          }
+        } else if (name === 'overhead') {
+          Object.assign(player, { x: pose[0], z: pose[1], y: 90, yaw: pose[2], pitch: pose[3] })
+          view.render(player, 1.375, 9.7, null)
+        } else anua.frame(...pose, 1.375, 9.7)
+        const gl = renderer.getContext()
+        return {
+          name,
+          draws: renderer.info.render.calls,
+          triangles: renderer.info.render.triangles,
+          active: view.brush.active?.size,
+          error: gl.getError(),
+        }
+      },
+      { name, pose: views[name] },
+    )
+    await page.screenshot({ path: out + '/' + name + '.png' })
+    report.frames.push(frame)
+    console.log(frame)
+    await writeFile(out + '/views.json', JSON.stringify({ ...report, errors }, null, 2))
+    if (name === 'walk') assert(frame.active > 0, 'expected a brush with the verge')
+    assert.equal(frame.error, 0)
+    assert.deepEqual(errors, [])
+  }
+} finally {
+  await browser.close()
+}

@@ -8,7 +8,7 @@ The main link opens in **first person** on the sand at the western rocks, facing
 
 [Phone view](docs/start/public.png) · [Desktop view](docs/start/local.png)
 
-**Return to trail** and the timed walk both start on the inland jungle trail. They keep the selected perspective and reset zoom so runs can be compared.
+**Return to trail** and the timed walk both start on the inland jungle trail. They keep the selected perspective and reset zoom so runs can be compared. To [cross the island](docs/ISLAND.md), choose **Return to trail**, turn around and walk past the banana groves to the far beach. The whole island is open to exploration.
 
 [WebGL 2 compatibility, coastal renders and 16-unit shader check](docs/compatibility/README.md)
 
@@ -166,7 +166,7 @@ On a phone held upright, tap the rotating phone icon below the top-right control
 | Run the measured route | B | **Run coast walk** in settings |
 | Hide or restore the interface | H | Fullscreen icon keeps the touch controls available |
 
-Walk close enough that the stone will land in the water. Sunrise is at 06:00 and sunset at 18:00. Early morning has the strongest ground mist and most frequent drips. Watch a hanging leaf when you brush past it, then turn back to see it recover. Your first visit starts at 09:42. Use `?hour=7.1` for 07:06, or `?hour=17.4` for 17:24. Add `&start=palms&view=first` for a close view under the palms. The camera moves in around obstructions. In first person the standing eye height is 1.62 metres. The beach is about 30 metres wide. Movement slows while wading, then changes to swimming. A return current gradually strengthens beyond about 30 metres offshore to keep you within the modeled cove. The outer islands and headlands are scenery.
+Walk close enough that the stone will land in the water. Sunrise is at 06:00 and sunset at 18:00. Early morning has the strongest ground mist and most frequent drips. Watch a hanging leaf when you brush past it, then turn back to see it recover. Your first visit starts at 09:42. Use `?hour=7.1` for 07:06, or `?hour=17.4` for 17:24. Add `&start=palms&view=first` for a close view under the palms. The camera moves in around obstructions. In first person the standing eye height is 1.62 metres. The original beach is about 30 metres wide. The opposite shore lies about 65 metres inland. Movement slows while wading, then changes to swimming. A return current gradually strengthens offshore. Distant islands are scenery.
 
 ## Check the first turn
 
@@ -225,9 +225,9 @@ The main bundle contains Three.js and the custom passes together. Keeping a sing
 | `visibility.js` | View-dependent terrain, vegetation, water and shadow culling. |
 | `shore-kernel.js`, `native/shore.cpp` | Shared shore state and the compiled waves, wetting and shallow water kernels. |
 | `quality.js` | Shared fixed water parameters for rendering and the measurement export. |
-| `vegetation.js`, `garden.js`, `understory.js` | Palms, hand-placed planting beds, leaf geometry, ground cover, exposed roots and tree colliders. |
-| `brush.js`, `dew.js` | Damped vegetation response, attached water beads and gravitational drips. The brush texture carries terrain height for local fog. |
-| `physics.js`, `input.js`, `display.js` | Walking, jumping, projectiles, collision, touch, keyboard, mouse, orientation lock and phone viewport mapping. |
+| `vegetation.js`, `garden.js`, `understory.js`, `island.js`, `musa.js` | Palms, hand-placed planting beds, leaf geometry, ground cover, exposed roots and tree colliders. |
+| `brush.js`, `fronds.js`, `dew.js` | Bone and leaf contact, angular springs, attached water beads, drips and floor height for mist. |
+| `physics.js`, `collisions.js`, `input.js`, `display.js` | Walking, jumping, projectiles, collision, touch, keyboard, mouse, orientation lock and phone viewport mapping. |
 | `route.js`, `telemetry.js`, `main.js` | Scripted walk, frame statistics, settings and frame loop. |
 
 For a second tile, start with another layout in the same world units, offset its origin and ensure heights match along the seam. The current tile origin, bounds and wetness extent are fixed. Replace those with per-tile extents before streaming. Keep the global phase in `surf.js` for a continuous sea. The portable GLBs contain geometry and UVs. Matching textures are applied by name in `geometry.js` and `surfaces.js`.
@@ -251,7 +251,7 @@ npm run build
 node tools/standalone.mjs
 ```
 
-Regenerate `swell.png` with `node tools/wave-field.mjs` after changing rocks, the beach or the main wave bands. After moving rocks, terrain or palms, follow [the baseline bake](docs/LIGHTING.md#reproduce-the-bake). The packer writes two columns of visibility tiles to `public/assets/light.png`. Research files in `tools/gi/study` stay outside the browser build. The supplied assets are ready to use.
+Regenerate `swell.png` with `node tools/wave-field.mjs` after changing rocks, the beach or the main wave bands. After moving rocks, terrain or palms, [rebuild both visibility fields](docs/ISLAND.md#reproduction). The packer writes `public/assets/light.png` and `public/assets/island-light.png`. Research files in `tools/gi/study` stay outside the browser build. The supplied assets are ready to use.
 
 ## Verification and limits
 

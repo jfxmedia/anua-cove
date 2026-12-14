@@ -7,7 +7,7 @@ import * as T from 'three'
 import { first, uniform } from './atmosphere.js'
 import { groundHelpers, groundShader } from './ground-shader.js'
 import { wavesGLSL } from './surf.js'
-import { brushGLSL } from './brush.js'
+import { hingeGLSL } from './brush.js'
 import { materialLightGLSL } from './contact-light.js'
 import { reflectionGLSL } from './reflection.js'
 import { probeVertex } from './irradiance.js'
@@ -15,10 +15,10 @@ const vert =
   probeVertex +
   wavesGLSL +
   waveletGLSL +
-  brushGLSL +
+  hingeGLSL +
   `
 #ifdef FLEX
-attribute vec3 flex;
+attribute float breeze;
 #endif
 #include <skinning_pars_vertex>
 uniform float t;
@@ -57,54 +57,19 @@ void main(){
    float bend=uv.y*uv.y;
    pos+=vec3(.138,.18,.082)*wave*bend+vec3(.0,.072,.009)*sin(t*4.6+pos.x*3.8+pos.y)*bend;
   #elif defined(FLEX) || defined(SOFT)
-   vec3 contact=brushAt(pos.xz).xyz;
-   vec2 impulse=(contact.xy-vec2(128./255.))*2.5;
+   flexPlant(pos,norm);
    #ifdef FLEX
-    float bend=flex.x;
-    float stalk=flex.y;
-    float wind=flex.z;
+    float wind=breeze;
    #else
-    float stalk=max(.0,length(instanceMatrix[1].xyz)*position.y);
-    float bend=.54*smoothstep(0.,.75,stalk);
-    float wind=smoothstep(0.,.62,stalk);
+    float wind=smoothstep(0.,.62,length(instanceMatrix[1].xyz)*position.y);
     #ifdef BLOOM
-     bend=.26*smoothstep(0.,.24,stalk);
-     wind=smoothstep(0.,.29,stalk)*.43;
+     wind*=.43;
     #endif
    #endif
-   float pressure=contact.b;
-   float shove=dot(impulse,impulse);
-   vec2 delta=impulse*bend;
-   float lower=min(stalk*.81,.38*bend*shove+min(.32,stalk*.66)*pressure);
-   #ifdef GRASS
-    lower=min(.88*stalk,lower*1.48);
-    delta*=.91;
-   #endif
-   pos.xz+=delta;
-   pos.y-=lower;
    pos+=vec3(.055,.012,.025)*wave*wind;
-   norm=normalize(norm+vec3(impulse.x,.0,impulse.y)*bend*norm.y+.21*wind*wave*vec3(.3,.28,.17));
-   tint*=1.-.14*pressure;
+   norm=normalize(norm+.21*wind*wave*vec3(.3,.28,.17));
   #else
    pos+=vec3(.055,.012,.025)*wave*smoothstep(0.,.75,position.y);
-  #endif
-  #ifndef SUN_PASS
-   // Give close foliage some physical clearance around the lens before
-   // resorting to the short final visibility fade.
-   if(!reflected && focus.w<.5){
-     // Let flexible stems part at eye height on the first-person walk.
-     vec3 radial=pos-cameraPosition;
-     float d=length(radial);
-     pos.xz+=radial.xz*(.42*(1.-smoothstep(.19,.76,d))/max(.12,length(radial.xz)));
-   }
-   if(!reflected && focus.w>.5){
-     vec3 ray=focus.xyz-cameraPosition,delta=pos-cameraPosition;
-     float h=clamp(dot(ray,delta)/max(.0001,dot(ray,ray)),0.,1.);
-     vec3 radial=delta-ray*h;
-     float d=length(radial);
-     float bendLens=(1.-smoothstep(.21,.89,d))*(1.-smoothstep(.21,.86,h));
-     pos+=radial*(.46*bendLens/max(.16,d));
-   }
   #endif
  #endif
  #ifndef SUN_PASS
@@ -212,7 +177,7 @@ ${groundShader}
    #endif
    // Clear only the view corridor. Leaves still cast their full shadows.
    if(!reflected && focus.w<.5){
-    float clearance=smoothstep(.18,.34,length(pos-cameraPosition));
+    float clearance=smoothstep(.045,.14,length(pos-cameraPosition));
     if(multisample)tex.a*=clearance;
     else if(clearance<.5)discard;
    }
@@ -220,7 +185,7 @@ ${groundShader}
     vec3 delta=pos-cameraPosition, ray=focus.xyz-cameraPosition;
     float h=clamp(dot(delta,ray)/max(.0001,dot(ray,ray)),0.,1.);
     float d=length(delta-h*ray);
-    float corridor=.12+.37*smoothstep(.04,.68,h)-.56*smoothstep(.81,1.,h);
+    float corridor=.075+.145*smoothstep(.04,.68,h)-.32*smoothstep(.78,1.,h);
     float coverage=smoothstep(.16,.29,length(delta))*smoothstep(corridor-.07,corridor+.07,d);
     if(multisample)tex.a*=coverage;
     else if(coverage<.52)discard;
@@ -454,6 +419,9 @@ ${groundShader}
     rough=mix(.465-.046*humidity,.142,bead)+.35*dead;
     spec=.025+.012*bead;
     base*=vec3(.9,.93,.84);
+   #elif defined(MUSA)
+    rough=.37+.11*(1.-humidity);
+    spec=.032;
    #elif defined(SOFT)
     rough=.46;
    #endif

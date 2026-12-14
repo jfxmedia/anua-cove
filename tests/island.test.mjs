@@ -1,0 +1,135 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import * as T from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { assets, geology, scenery } from '../src/geometry.js'
+import { plant } from '../src/vegetation.js'
+import { groundCover } from '../src/understory.js'
+import { land, crossing, placements } from '../src/coast.js'
+import { BrushField } from '../src/brush.js'
+import { indexObstacles, nearby } from '../src/collisions.js'
+import { Walker, resolve } from '../src/physics.js'
+import { traveler } from '../src/traveler.js'
+
+test('original beach survey, low interior, and sea on every side', () => {
+  for (const [x, z, y] of [
+    [-7.78, -1, -0.1353952141],
+    [-5, 1.5, 0.2260563049],
+    [12, 3, 0.4599921822],
+    [0, 4, 0.3420154048],
+    [5, 1, 0.1519537776],
+    [-14, -7, -0.2691577999],
+  ])
+    assert(Math.abs(land(x, z) - y) < 1e-8)
+  for (let z = -36; z <= 70; z += 0.5) {
+    assert(land(-48, z) < 0 && land(48, z) < 0)
+    for (let x = -48; x <= 48; x += 0.5) {
+      const h = land(x, z)
+      if (z === 70 || z === -36) assert(h < 0)
+      if (z > 20) assert(h < 2.65)
+      if (z > 24 && z < 53 && Math.abs(x) < 35) assert(h > 0.28)
+    }
+  }
+})
+
+test('walk both ways between beaches through the planted scene', async (t) => {
+  t.mock.method(T.TextureLoader.prototype, 'loadAsync', async () => new T.Texture())
+  t.mock.method(GLTFLoader.prototype, 'loadAsync', async function (path) {
+    const b = await readFile('public/' + path)
+    return this.parseAsync(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength), '')
+  })
+  const loaded = await assets(() => {}),
+    world = new T.Scene(),
+    tile = placements()
+  const u = { multisample: { value: true }, soles: { value: new T.Vector4() } }
+  const colliders = [],
+    brush = new BrushField()
+  const env = scenery(world, u, loaded, { brush() {}, flow: { cut() {} } }, colliders, false)
+  env.brush = brush
+  geology(env, tile.rocks)
+  plant(env, tile.palms)
+  groundCover(env)
+  env.flush()
+  indexObstacles(colliders)
+  // Each connected frond stays rigid under contact, including paired
+  // calathea stalks and blades, even in the reduced geometry batches.
+  const expected = { fern: 20, arum: 9, calathea: 8 }
+  for (const [id, count] of Object.entries(expected)) {
+    for (const suffix of ['', '-lo']) {
+      const mesh = world.getObjectByName(id + suffix)
+      const { hinge, firstBlade } = mesh.geometry.attributes
+      const slots = new Set()
+      for (let i = 0; i < hinge.count; i++) slots.add(hinge.getW(i))
+      assert.equal(slots.size, count, id + suffix)
+      const index = mesh.geometry.index.array
+      for (let j = 0; j < index.length; j += 3) {
+        assert.equal(hinge.getW(index[j]), hinge.getW(index[j + 1]))
+        assert.equal(hinge.getW(index[j]), hinge.getW(index[j + 2]))
+      }
+      if (mesh.count > 1) assert.equal(firstBlade.getX(1) - firstBlade.getX(0), count)
+    }
+  }
+  const avatar = traveler(world, env, loaded, u)
+  const p = new Walker(colliders, () => {})
+  assert.equal(avatar.body.length, 13)
+  const full = colliders.slice()
+  for (const o of colliders) {
+    const a = { x: o.x + 0.075, z: o.z - 0.055 },
+      b = { ...a }
+    resolve(a, colliders)
+    resolve(b, full)
+    assert.deepEqual(a, b)
+  }
+  assert(nearby(colliders, 0, 17).length < colliders.length / 10)
+  p.x = crossing(1)
+  p.z = 1
+  p.y = land(p.x, p.z) + 1.62
+  let peak = 0
+  const times = []
+  brush.rotations.onUpdate()
+  let frames = 0,
+    touches = 0
+  for (const sign of [1, -1]) {
+    const goal = sign === 1 ? 66 : 0.3
+    for (let i = 0; i < 1200 && (goal - p.z) * sign > 0; i++) {
+      const time = ++frames / 30
+      p.yaw = Math.atan2(p.x - crossing(p.z + 0.8 * sign), -0.8 * sign)
+      p.move({ forward: 1, side: 0 }, 1 / 30, time)
+      assert(!p.swimming)
+      avatar.update(p, time, sign > 0)
+      const before = performance.now()
+      brush.step(avatar.body, time)
+      times.push(performance.now() - before)
+      peak = Math.max(peak, brush.active.size)
+      brush.rotations.clearUpdateRanges()
+      brush.rotations.onUpdate()
+      if (brush.active.size) touches++
+    }
+    assert((goal - p.z) * sign <= 0, 'blocked at ' + p.x + ',' + p.z)
+  }
+  assert(touches > 0)
+  times.sort((a, b) => a - b)
+  t.diagnostic(
+    JSON.stringify({
+      frames,
+      touches,
+      peak,
+      hinges: brush.hinges.length - 1,
+      brushP95Ms: times[Math.floor(0.95 * frames)],
+      brushMeanMs: times.reduce((a, b) => a + b) / frames,
+    }),
+  )
+  // Cross the two former lateral walls well away from the path.
+  for (const sign of [-1, 1]) {
+    p.reset()
+    p.x = sign * 13.25
+    p.z = 42
+    p.y = land(p.x, p.z) + 1.62
+    p.yaw = -sign * Math.PI * 0.5
+    for (let i = 1; i <= 540; i++) p.move({ forward: 1, side: 0 }, 1 / 30, i / 30)
+    assert(sign * p.x > 44, 'blocked on lateral traverse at ' + p.x + ',' + p.z)
+  }
+  avatar.dispose()
+  brush.dispose()
+})

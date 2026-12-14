@@ -14,7 +14,7 @@ import { wavesGLSL } from './surf.js'
 import { first, uniform } from './atmosphere.js'
 import { entryProfile, stoneEntry, throwSpray } from './stone-entry.js'
 import { rockSpray } from './spray.js'
-import { rng, land } from './coast.js'
+import { rng, land, inset } from './coast.js'
 const waveVert =
   wavesGLSL +
   waveletGLSL +
@@ -28,7 +28,7 @@ varying vec2 pulse;
 void main(){
  pos=position;
  vec3 wave=seaPulse(pos.xz,t);
- float fade=1.-smoothstep(24.,87.,length(pos.xz));
+ float fade=1.-smoothstep(107.,230.,length(pos.xz));
  vec4 perturbation=rippleAt(pos.xz);
  pos.y=wave.x*fade+perturbation.z*smoothstep(.006,.084,wave.x-floorHeight);
  waterDepth=max(.0,pos.y-floorHeight);
@@ -450,9 +450,11 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   const x = compact ? 176 : 428,
     z = compact ? 142 : 336
   const xs = [
-    ...series(-480, -17, 44).slice(0, -1),
+    ...series(-480, -54, 42).slice(0, -1),
+    ...series(-54, -17, 105).slice(0, -1),
     ...series(-17, 17, x),
-    ...series(17, 480, 44).slice(1),
+    ...series(17, 54, 105).slice(1),
+    ...series(54, 480, 42).slice(1),
   ]
   const zs = [
     ...series(-495, -45, 14).slice(0, -1),
@@ -460,6 +462,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     ...series(-25, -18, 58).slice(0, -1),
     ...series(-18, 5, z),
     ...series(5, 19, compact ? 87 : 155).slice(1),
+    ...series(19, 78, 175).slice(1),
+    ...series(78, 495, 46).slice(1),
   ]
   const events = u.events.value
   const params = {
@@ -467,7 +471,14 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     ...projection,
     currentMap: uniform(swash.currentMap),
   }
-  const geometry = grid(xs, zs, () => 0, true)
+  // A shared edge at the creek and headlands avoids cracks between grids.
+  // Skip the dry interior without dropping the far side of any beach.
+  const geometry = grid(
+    xs,
+    zs,
+    () => 0,
+    (x, z) => z <= 5 || (z <= 19 && x > 1.8 && x < 12.9) || inset(x, z) < 8,
+  )
   const vertices = geometry.attributes.position
   const bed = Float32Array.from({ length: vertices.count }, (_, i) =>
     land(vertices.getX(i), vertices.getZ(i)),
