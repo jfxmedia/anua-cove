@@ -48,6 +48,12 @@ The following sources were used for observation only. The game contains original
 - [Front view](https://stock.adobe.com/video/393808147), frames 98–145, and [three synchronized 24-frame animations](https://en.wikipedia.org/wiki/Breaststroke) informed the high elbow catch and the narrow recovery. See also [Swim England coaching](https://www.swimming.org/masters/improving-your-breaststroke-technique/).
 - [Exercise sequences](https://github.com/yuhonas/free-exercise-db/tree/main/exercises) for standing long jump, single-leg stride jump, knee tuck and repeated box jumps informed the countermovement and arm drive.
 
+## Fitting the shirt and shorts
+
+For the standing profile, compare the [Patagonia Go To](https://www.patagonia.com/product/mens-go-to-lightweight-button-down-shirt/52691.html) worn over shorts and the back views of the [Faherty Breeze](https://fahertybrand.com/products/ss-breeze-shirt-molokai-scenic-tropical-1) and [camp shirt](https://fahertybrand.com/products/ss-breeze-camp-shirt-golden-beach-stripe). These are visual references only. The fabric hangs from the upper back, clears the waist and curves up at the side seams near wrist height. Check that the hips rest over the ankles with the knees relaxed. The change in posture blends out as the traveler moves.
+
+`tools/tailoring.py` shapes the shirt and subdivides the shorts offline. The front of the shirt follows a raised thigh more closely than the back. Both thighs influence the shorts at the inseam. The cuff follows the upper shin slightly during a deep bend. Check high steps, the knee tuck, the final pull onto a ledge and the breaststroke recovery for intersections. Cloth uses bone weights, so tight folds can still intersect at extreme joint angles. The standing test in `tests/traveler.test.mjs` measures the posed shirt at four heights from 91 to 118 cm above the feet.
+
 ## Rebuild the character
 
 The game ships with the processed GLB and WebP textures. This optional offline asset step uses Python 3 with NumPy and the Node dependencies installed by `npm ci`. Run it from the project root.

@@ -161,7 +161,8 @@ export function traveler(world, env, loaded, u) {
     const bank = turn * min(1, pace * 0.39) * landWeight
     const push = thrust * p.approach
     const lean =
-      (0.078 +
+      (0.078 -
+        0.042 * rest +
         0.056 * gait +
         0.094 * jog +
         0.456 * jump.swing +
@@ -181,7 +182,7 @@ export function traveler(world, env, loaded, u) {
     // against the pelvis and split gaze between the neck and skull.
     Hips.position.copy(root)
     Hips.position.x += 0.033 * sway + swayIdle + 0.027 * p.lead * (load - push + 0.56 * brace)
-    Hips.position.z += 0.024 * rest + 0.134 * load + 0.124 * brace - 0.021 * gait - 0.042 * jump.air
+    Hips.position.z += -0.011 * rest + 0.134 * load + 0.124 * brace - 0.021 * gait - 0.042 * jump.air
     Hips.rotation.set(
       -0.015 - 0.28 * lean,
       0.107 * swing + 0.178 * p.lead * push + 0.028 * weight,
@@ -232,7 +233,8 @@ export function traveler(world, env, loaded, u) {
     let pelvis =
       root.y -
       0.022 +
-      0.004 * breath -
+      0.024 * rest +
+      0.002 * breath -
       strideDrop * gait -
       0.015 * jog -
       0.172 * brace -
@@ -271,6 +273,7 @@ export function traveler(world, env, loaded, u) {
         -sign * (0.106 + 0.155 * jog) + reachArm * 0.27 * release,
         sign *
           (-0.444 +
+            0.035 * rest +
             0.21 * wade +
             0.088 * jog +
             0.018 * Math.abs(bank) +
@@ -295,7 +298,8 @@ export function traveler(world, env, loaded, u) {
       )
       swingArms(p, i, jump, lean, reach * landWeight * (1 - reachArm * max(cock, release)))
       const curl =
-        (0.45 +
+        (0.45 -
+          0.09 * rest +
           0.29 * jog +
           0.02 * breath -
           0.088 * reach +

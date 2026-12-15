@@ -12,7 +12,7 @@ from pathlib import Path
 from zipfile import ZipFile
 
 import numpy as np
-from tailoring import tailor
+from tailoring import tailor, camp_shirt, walking_shorts
 from surfer_hair import groom
 
 src = Path(sys.argv[1] if len(sys.argv) > 1 else 'originals/traveler')
@@ -133,35 +133,13 @@ brows = fitted(system,'eyebrows/eyebrow001')
 body = world(base)
 def exposed(face):
     x,y,z=body[[v for v,t in face]].mean(axis=0)
-    return y < .715 or (y>1.43 and abs(x)<.107) or (abs(x)>.246 and y<1.365) or y>1.53
+    return y < .653 or (y>1.43 and abs(x)<.107) or (abs(x)>.246 and y<1.365) or y>1.53
 skin = body, base_uv, [face for face in faces if exposed(face)], weights
 
-# Let the bottom of the shirt drape from the hips. Cut the trousers at
-# an existing edge loop above the knee and flare the legs very slightly.
-p, uv, polys, w = shorts
-polys = [face for face in polys if min(p[i,1] for i,t in face) > .56]
-for i,(x,y,z) in enumerate(p):
-    # Taper the covered waistband under the hem. Lock it to the same
-    # bone as the shirt so it cannot cut through in a long stride.
-    if y > .81:
-        coverage = min(1, (y - .81) / .132)
-        p[i,0] *= 1 - .14 * coverage
-        p[i,2] *= 1 - .28 * coverage
-        w[i,:] *= 1 - coverage
-        w[i,0] += coverage
-    if y < .76:
-        p[i,0] += (x-np.sign(x)*.136)*.09
-        p[i,2] = (z+.018)*1.11-.018
-        w[i,:] = 0
-        w[i,list(bones).index('Thigh'+('L' if x<0 else 'R'))] = 1
-shorts=p,uv,polys,w
-for i,(x,y,z) in enumerate(shirt[0]):
-    if y < 1.06:
-        shirt[0][i,:] += np.array([x*.055,0,z*.080]) * min(1,(1.06-y)/.118)
-        shirt[3][i,:] = 0
-        shirt[3][i,0]=1
-
-shirt = tailor(shirt, True)
+hem_y = shirt[0][:,1].copy()
+camp_shirt(shirt, list(bones))
+shorts = walking_shorts(shorts, list(bones))
+shirt = tailor(shirt, True, hem_y)
 shorts = tailor(shorts, False)
 
 # Keep the hair a single skinned primitive, including the tapered flyaways.
