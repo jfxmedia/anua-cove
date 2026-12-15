@@ -183,6 +183,38 @@ svg {
   stroke-linejoin: round;
   flex-shrink: 0;
 }
+#gi {
+  position: relative;
+  touch-action: none;
+}
+#gi[aria-pressed='true'] {
+  color: #0b322a;
+  background: var(--mint);
+}
+#gi[aria-pressed='false'] .rays {
+  display: none;
+}
+#gi[aria-busy='true']::after {
+  content: '';
+  position: absolute;
+  width: 28px;
+  height: 28px;
+  border: 2px solid #bbebd844;
+  border-top-color: var(--mint);
+  border-radius: 50%;
+  animation: gi-load 0.8s linear infinite;
+}
+@keyframes gi-load {
+  to {
+    transform: rotate(1turn);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #gi[aria-busy='true']::after {
+    animation: none;
+  }
+}
+#gi:disabled:not([aria-busy='true']),
 #swapView:disabled {
   opacity: 0.4;
   cursor: default;
@@ -270,7 +302,9 @@ i {
   align-items: center;
   gap: 14px;
   color: #fff;
-  font: 550 13px/1.36 system-ui, sans-serif;
+  font:
+    550 13px/1.36 system-ui,
+    sans-serif;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   text-align: center;
@@ -607,7 +641,7 @@ progress::-webkit-progress-value {
     border: none;
   }
 }
-@container (max-width: 519px) {
+@container (max-width: 575px) {
   #telemetry {
     position: absolute;
     top: calc(100% + 10px);
@@ -632,7 +666,7 @@ progress::-webkit-progress-value {
     visibility: hidden;
   }
 }
-@container (max-width: 339px) {
+@container (max-width: 399px) {
   .wordmark span {
     display: none;
   }

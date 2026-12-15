@@ -10,8 +10,27 @@ The game is a Vite-built JavaScript application with Three.js r187 and custom GL
 - Coordinates use metres with Y up. Negative Z points out to sea at the original cove. Elsewhere use the local shore normal. src/coast.js supplies terrain and placement. src/spring-layout.js cuts the channel and defines the elevated spring. Use `land(x,z)` for ground and `swash.level(x,z,t)` for the moving water surface. Simulation time is in seconds. The solar clock in day.js maps six real hours to 24 island hours.
 - src/renderer.js owns render targets and orders work. Prepare both the visible and reflected cameras. Update shadows, projected caustics and the cached coast mirror, then opaque scenery, local lighting, water composition and exposure. visibility.js keeps pass-specific culling and tile selection separate. startup.js prepares cold shaders, buffers and textures before control passes to the player.
 - src/resolution.js reads a local percentage per browser profile. src/main.js sizes the scene and output separately. The main camera uses the display aspect ratio. Depth reconstruction, water, reflection and light targets follow the scene resolution. The final pass in src/exposure.js reconstructs the image at the output size. See [canopy lighting and resolution](CANOPY.md).
-- The shadow maps separate fixed scenery and animated foliage and skin. atmosphere.js filters their comparison textures. reflection.js reuses mirror alpha for distance, and water.js guards foreground silhouettes during refraction. See [water and light](WATER-LIGHT.md). The shipped high path uses contact shading and baked sky visibility. The dynamic GI experiment is retired. Preserve the single quality profile in quality.js.
+- The shadow maps separate fixed scenery and animated foliage and skin. atmosphere.js filters their comparison textures. reflection.js reuses mirror alpha for distance, and water.js guards foreground silhouettes during refraction. See [water and light](WATER-LIGHT.md). The shipped high path uses contact shading and baked sky visibility. The temporary lightbulb and **G** switch add a separate two-bounce field on demand. See [the GI comparison](#temporary-gi-comparison). Preserve the single quality profile in quality.js.
 - The ocean already occupies 16 fragment samplers. material-arrays.js and packed fields are part of the compatibility budget. WebGL shader compile errors can leave the coast invisible while foliage still draws. Test the actual render paths, including night, underwater and a fast camera turn.
+
+## Temporary GI comparison
+
+The optional `gi-island.png` in `src/irradiance.js` stores two diffuse bounces from the static island. Filtering the nine 90-minute samples follows the day arc. At night the moon uses the same arc approximation, scaled by the live moon colour and intensity. Geometry receives the result through the shaded normal, including the reflected camera. Moving plants and the traveler can receive this light. They do not regenerate the field. The historical GI study files are separate.
+
+The main page starts with GI off. The first explicit press loads one atlas, retained for the session (11,671,560 bytes of RGBA8 texture data). The sampler is vertex-only. Sky visibility, contact shading, exposure, water and direct shadows stay active either way. The embedded file already contains the PNG. Pressing **B** locks the selected mode for the walk.
+
+After planting, terrain, albedo or sun-path changes, regenerate the optional atlas using the same Embree 4 tools as the sky bake.
+
+```sh
+work=$(mktemp -d)
+node tools/bake-scene.mjs "$work" --bounce
+g++ -std=c++17 -O3 -fopenmp tools/gi/bake.cpp -lembree4 -o "$work/bounce"
+OMP_NUM_THREADS=4 "$work/bounce" < "$work/scene.bin" > "$work/transport.bin"
+node tools/gi/pack-island.mjs "$work"
+npm run build
+node tools/gi-toggle-check.mjs captures/gi-desktop
+TOUCH=1 node tools/gi-toggle-check.mjs captures/gi-touch
+```
 
 ## Water and shore
 

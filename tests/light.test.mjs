@@ -60,7 +60,17 @@ test('Sky and leaf visibility fields decode within WebGL 2 limits', async () => 
     assert.equal(field.bytes, nx * ny * nz * 4 + island.data.length + leaf.data.length)
     const open = (x, z) => island.data[4 * (x + 50 + island.width * (z + 33 + island.height * 5))]
     assert(open(0, 62) > open(-5, 35))
-    assert.deepEqual(Object.keys(u), ['leafShelter', 'canopyLight', 'islandSky'])
+    assert.deepEqual(Object.keys(u), [
+      'leafShelter',
+      'canopyLight',
+      'islandSky',
+      'bounceMap',
+      'bounceKey',
+    ])
+    assert.equal(field.available, false)
+    assert.equal(field.update(9.7), false)
+    assert.equal(u.bounceMap.value, null)
+    assert.equal(u.bounceKey.value, -1)
     assert.equal(field.choose, undefined)
     assert.deepEqual([sky.width, sky.height, sky.depth], [nx, nz, ny])
     const address = (x, z, y) => 4 * ((x + 20) * 2 + nx * ((z + 10) * 2 + nz * (y + 1.5) * 2))

@@ -1,7 +1,6 @@
-// Only sky visibility, direction of the canopy opening and local occlusion.
-// No time-indexed emissive or diffuse bounce data is part of the game.
 import * as T from 'three'
-import { layout, islandLayout, leafLayout } from './probe-layout.js'
+import { layout, islandLayout, leafLayout, bounceLayout } from './probe-layout.js'
+import { wrapHour } from './day.js'
 import { uniform } from './atmosphere.js'
 const { nx, nz, ny, pitch, origin } = layout
 function volume(image, grid) {
@@ -38,6 +37,30 @@ function volume(image, grid) {
   return sky
 }
 
+// The existing sky visibility and shelter volumes always stay active.
+// Only the temporary comparison needs the extra light transport texture.
+export function bounceTime(hour) {
+  return (wrapHour(hour - bounceLayout.start) % 12) / bounceLayout.step
+}
+async function loadBounce() {
+  const file = 'gi-island.png'
+  const image = await new T.ImageLoader().loadAsync(globalThis.anuaFiles?.[file] || './assets/' + file)
+  const { nx, ny, nz, keys } = bounceLayout
+  if (image.width !== nx * 2 * keys || image.height !== ny * nz)
+    throw Error('Unexpected bounce atlas dimensions')
+  const c = document.createElement('canvas')
+  c.width = image.width
+  c.height = image.height
+  const ctx = c.getContext('2d')
+  ctx.drawImage(image, 0, 0)
+  const pixels = ctx.getImageData(0, 0, c.width, c.height).data
+  c.width = c.height = 1
+  const atlas = new T.Data3DTexture(new Uint8Array(pixels.buffer), 2 * nx, nz, ny * keys)
+  atlas.minFilter = atlas.magFilter = T.LinearFilter
+  atlas.needsUpdate = true
+  return atlas
+}
+
 export function irradiance(u, image, islandImage, shelterImage) {
   const sky = volume(image, layout)
   const island = volume(islandImage, islandLayout)
@@ -45,10 +68,40 @@ export function irradiance(u, image, islandImage, shelterImage) {
   u.leafShelter = uniform(shelter)
   u.canopyLight = uniform(sky)
   u.islandSky = uniform(island)
+  u.bounceMap = uniform(null)
+  u.bounceKey = uniform(-1)
+  let loaded = null
+  let enabled = false
   return Object.freeze({
-    mode: 'off',
-    bytes: sky.image.data.byteLength + island.image.data.byteLength + shelter.image.data.byteLength,
+    get mode() {
+      return enabled ? 'on' : 'off'
+    },
+    get bytes() {
+      return (
+        sky.image.data.byteLength +
+        island.image.data.byteLength +
+        shelter.image.data.byteLength +
+        (loaded?.image.data.byteLength ?? 0)
+      )
+    },
+    get available() {
+      return !!loaded
+    },
+    async prepareBounce() {
+      // Keep a previously loaded map resident for instant A/B comparisons.
+      loaded = await loadBounce()
+      u.bounceMap.value = loaded
+    },
+    toggle() {
+      if (loaded) enabled = !enabled
+    },
+    update(hour) {
+      const previous = u.bounceKey.value >= 0
+      u.bounceKey.value = enabled ? bounceTime(hour) : -1
+      return enabled !== previous
+    },
     dispose() {
+      loaded?.dispose()
       sky.dispose()
       island.dispose()
       shelter.dispose()
@@ -62,6 +115,35 @@ uniform highp sampler3D canopyLight,islandSky;
 uniform highp sampler3D leafShelter;
 #endif
 varying vec4 roomLight;
+uniform highp sampler3D bounceMap;
+uniform float bounceKey;
+varying vec3 bounceEnergy,bounceAxis;
+// X and Z are the horizontal axes. Adjacent height slices contain the
+// nine lighting times. Clamp to texel centers before packing each lookup.
+void bouncedLight(vec3 at,float borderFade){
+ bounceEnergy=vec3(0.);
+ bounceAxis=vec3(0.);
+ if(bounceKey<0.||borderFade>=1.)return;
+ vec3 dims=vec3(${bounceLayout.nx}.,${bounceLayout.nz}.,${bounceLayout.ny}.);
+ vec3 uv=(clamp(at,vec3(0.),dims-1.)+.5)/dims;
+ const float stepZ=1./${bounceLayout.keys}.;
+ uv.x*=.5;
+ uv.z=(floor(bounceKey)+uv.z)*stepZ;
+ vec3 nextUV=uv+vec3(0.,0.,stepZ);
+ vec3 lo=texture(bounceMap,uv).rgb;
+ vec3 hi=texture(bounceMap,nextUV).rgb;
+ vec3 offset=vec3(.5,0.,0.);
+ vec3 a=2.*texture(bounceMap,uv+offset).rgb-1.;
+ vec3 b=2.*texture(bounceMap,nextUV+offset).rgb-1.;
+ float f=fract(bounceKey);
+ lo=lo*lo*(1.-f);
+ hi=hi*hi*f;
+ // Blend in linear energy. Near-dark probes must not steer the brighter key.
+ const vec3 luma=vec3(.2126,.7152,.0722);
+ float x=dot(lo,luma),y=dot(hi,luma);
+ bounceAxis=(a*x+b*y)/max(.0001,x+y);
+ bounceEnergy=.4*(lo+hi)*(1.-borderFade);
+}
 void incidentLight(vec3 p,vec3 n){
  vec3 dims=vec3(${nx}.,${nz}.,${ny}.);
  vec3 local=(p.xzy+.17*n.xzy-vec3(${origin.join(',')}))/${pitch};
@@ -74,7 +156,9 @@ void incidentLight(vec3 p,vec3 n){
  vec4 wide=texture(islandSky,border);
  wide.yz-=vec2(128./255.);
  float outer=max(abs(2.*border.x-1.),abs(2.*border.y-1.));
- wide=mix(wide,vec4(1.,0.,0.,0.),max(smoothstep(.87,1.,outer),smoothstep(.8,1.,border.z)));
+ float fade=max(smoothstep(.87,1.,outer),smoothstep(.8,1.,border.z));
+ wide=mix(wide,vec4(1.,0.,0.,0.),fade);
+ bouncedLight(q,fade);
  roomLight=wide;
  if(valid>0.){
   vec4 sky=texture(canopyLight,uv);

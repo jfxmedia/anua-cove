@@ -165,6 +165,7 @@ export function createView(renderer, loaded) {
     }
     u.t.value = time
     clock(hour)
+    if (indirect.update(hour)) oldReflection = -10
     const beforeShore = benchmark ? performance.now() : 0
     const priorShore = swash.last
     swash.update(time, hour, player)
