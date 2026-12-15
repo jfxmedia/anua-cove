@@ -1,3 +1,4 @@
+import { rockShape } from './rock-shape.js'
 import { section, head, channelWeight } from './spring-layout.js'
 import * as T from 'three'
 import { geometry } from './geometry.js'
@@ -100,6 +101,7 @@ function floorDetails(env) {
         top: h + 0.4 * span,
         a,
         kind: 'rock',
+        shape: rockShape(env.meshes['moss' + id], x, h - s * 0.14, z, s, a),
       })
   }
   for (const [x, z, r, count] of flowers) {

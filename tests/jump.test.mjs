@@ -105,3 +105,50 @@ test('a rising waterline cancels pending toe-off, and Space goes straight into a
   assert(p.swimming && !p.airborne && !p.launchIn)
   assert(p.jump(0.16) && p.diving)
 })
+
+test('a running jump lands on the driven leg and holds its foothold into the next stride', () => {
+  for (const pre of [56, 78]) {
+    const { p, point, advance } = fixture(120, true)
+    advance(pre)
+    assert(p.jump(pre / 120))
+    const lead = p.lead
+    advance(40)
+    for (let n = 0; n < 130 && p.airborne; n++) advance(1)
+    assert(!p.airborne)
+    const [front, rear] = lead < 0 ? ['L', 'R'] : ['R', 'L']
+    assert.equal(p.step % 2 ? -1 : 1, lead)
+    assert(point('Foot' + front).z < point('Foot' + rear).z - 0.18)
+    const support = point('Foot' + front)
+    advance(4)
+    assert(point('Foot' + front).distanceTo(support) < 0.035)
+  }
+})
+
+test('a higher vertical impact compresses the pelvis more without disturbing fixed heels', () => {
+  const mild = fixture(120),
+    hard = fixture(120)
+  for (const [f, speed] of [
+    [mild, 1.6],
+    [hard, 4.2],
+  ]) {
+    f.p.landingSpeed = speed
+    f.p.landedAgo = 0
+    f.advance(12)
+  }
+  assert(hard.point('Hips').y < mild.point('Hips').y - 0.1)
+  for (const foot of ['FootL', 'FootR']) assert(hard.point(foot).distanceTo(mild.point(foot)) < 0.006)
+})
+
+test('jumping again during recovery preserves the arm follow-through and existing knee bend', () => {
+  const hz = 240
+  const { p, point, advance } = fixture(hz)
+  assert(p.jump(0))
+  advance(hz)
+  assert(!p.airborne && p.landedAgo < 0.19)
+  const hand = point('HandR')
+  const head = point('Head')
+  assert(p.jump(1))
+  advance(1)
+  assert(point('HandR').distanceTo(hand) < 0.04)
+  assert(point('Head').distanceTo(head) < 0.02)
+})

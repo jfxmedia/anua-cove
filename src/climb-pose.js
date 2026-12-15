@@ -1,0 +1,157 @@
+import * as T from 'three'
+import { clamp, smooth } from './coast.js'
+
+// Solve in the character's frame. All targets are locked in the approach
+// frame, so looking around cannot drag a loaded hand along the cliff.
+export function climber(joints, limbs) {
+  const { Hips, Spine, Chest, Neck, Head } = joints
+  const V = T.Vector3,
+    Q = T.Quaternion
+  const delta = new V(),
+    pole = new V(),
+    upper = new V(),
+    lower = new V()
+  const goal = new V(),
+    origin = new V(),
+    direction = new V()
+  const parent = new Q(),
+    end = new Q(),
+    target = new Q(),
+    aQ = new Q(),
+    bQ = new Q()
+  const angles = new T.Euler()
+  const frame = new T.Matrix4(),
+    x = new V(),
+    z = new V()
+  function orient(q, axis, guide) {
+    x.crossVectors(axis, guide).normalize()
+    z.crossVectors(x, axis)
+    return q.setFromRotationMatrix(frame.makeBasis(x, axis, z))
+  }
+  const bind = limbs.map((l) => {
+    const arm = l.elbow.position.clone().normalize(),
+      forearm = l.hand.position.clone().normalize()
+    return {
+      arm,
+      forearm,
+      axis: orient(new Q(), arm, forearm).invert(),
+      a: l.elbow.position.length(),
+      b: l.hand.position.length(),
+      fingers: l.fingers.position.clone().normalize(),
+    }
+  })
+  function angle(b, rx, ry, rz, w) {
+    b.quaternion.slerp(target.setFromEuler(angles.set(rx, ry, rz)), w)
+  }
+  // The elbow and knee describe a circle perpendicular to the contact
+  // direction. Pick the point closest to the bend hint. Never stretch bone
+  // lengths or drive a hinge straight through its singularity.
+  function chain(root, hinge, tip, u, v, a, b, weight, hint, armBasis) {
+    delta.subVectors(goal, origin)
+    const length = clamp(delta.length(), Math.abs(a - b) + 0.065, a + b - 0.002)
+    delta.normalize()
+    const along = (length * length + a * a - b * b) / (2 * length)
+    pole.addScaledVector(delta, -pole.dot(delta)).normalize()
+    if (elapsed < 0.1) limitBend(hint)
+    hint.copy(pole)
+    const across = Math.sqrt(Math.max(0, a * a - along * along))
+    upper.copy(delta).multiplyScalar(along).addScaledVector(pole, across).normalize()
+    lower
+      .copy(delta)
+      .multiplyScalar(length - along)
+      .addScaledVector(pole, -across)
+      .normalize()
+    if (armBasis) {
+      orient(aQ, upper, lower).multiply(armBasis)
+      direction.copy(v).applyQuaternion(aQ)
+      bQ.setFromUnitVectors(direction, lower).multiply(aQ)
+    } else {
+      aQ.setFromUnitVectors(u, upper)
+      bQ.setFromUnitVectors(v, lower)
+    }
+    root.quaternion.slerp(target.copy(parent).invert().multiply(aQ), weight)
+    hinge.quaternion.slerp(target.copy(aQ).invert().multiply(bQ), weight)
+    tip.quaternion.slerp(target.copy(bQ).invert().multiply(end), weight)
+  }
+
+  // The bend normal becomes ill-defined when a target passes close to
+  // the shoulder. Bound its rotation in the bend plane, preserving reach.
+  const hints = Array.from({ length: 4 }, () => new V())
+  const wrists = [new Q(), new Q()]
+  let clock, active, elapsed
+  const prior = new V()
+  function limitBend(hint) {
+    prior.copy(hint).addScaledVector(delta, -hint.dot(delta)).normalize()
+    const turn = Math.atan2(direction.crossVectors(prior, pole).dot(delta), prior.dot(pole))
+    const speed = 11 * elapsed
+    if (Math.abs(turn) > speed) pole.copy(prior).applyAxisAngle(delta, clamp(turn, -speed, speed))
+  }
+  return function climbPose(r) {
+    elapsed = active === r ? Math.abs(r.time - clock) : 1
+    active = r
+    clock = r.time
+    const [d, y, lateral, lean, twist, bank] = r.body
+    const w = smooth(0, 0.157, r.time) * smooth(0, 0.114, r.duration - r.time)
+    const brace = r.kind === 'step' ? 0 : smooth(0, 0.3, r.time) * smooth(0, 0.38, r.duration - r.time)
+    Hips.position.lerp(goal.set(0, 0.92, 0), w)
+    angle(Hips, -lean * 0.42, twist, -bank * 0.75, w)
+    angle(Spine, -lean * 0.36, -twist * 0.87, bank * 0.47, w)
+    angle(Chest, -lean * 0.22, -twist * 0.83, bank * 0.83, w)
+    const look = lean * 0.58 + brace * (0.28 - 0.45 * smooth(r.press - 0.15, r.press + 0.32, r.time))
+    angle(Neck, look * 0.43, twist * 0.23, 0, w)
+    angle(Head, look * 0.57, twist * 0.28, bank * 0.21, w)
+    function relative(point) {
+      goal.set(point[2] - lateral, 0.92 + point[1] - y, d - point[0])
+    }
+    for (let i = 0; i < 2; i++) {
+      const limb = limbs[i],
+        s = limb.sign,
+        rest = bind[i]
+      const { arm, elbow, hand, clavicle, thigh, knee, foot } = limb
+      const grip = r.points[i + 1],
+        shoe = r.points[i + 3]
+      relative(shoe)
+      origin.copy(thigh.position).applyQuaternion(Hips.quaternion).add(Hips.position)
+      parent.copy(Hips.quaternion)
+      const open = brace * smooth(0.12, 0.41, goal.y)
+      const over = smooth(r.press + 0.06, r.press + 0.375, r.time - (r.side === s ? 0 : 0.39))
+      pole.set(
+        s * (0.21 + open * (2.03 - 1.18 * over)),
+        0.32 - 0.34 * open,
+        -1 + (1.247 - 1.502 * over) * open,
+      )
+      end.setFromEuler(angles.set(shoe[3], -s * (0.087 + open * 0.53), -s * 0.09 * open))
+      chain(thigh, knee, foot, limb.upper, limb.lower, limb.a, limb.b, w, hints[i])
+      limb.toe.rotation.x *= 1 - w
+      const reach = grip[4] * w
+      const wrist = wrists[i]
+      if (reach <= 0) {
+        wrist.copy(hand.quaternion)
+        continue
+      }
+      relative(grip)
+      angle(clavicle, 0, s * 0.152, s * clamp((goal.y - 1.22) * 0.55, -0.16, 0.314), reach)
+      origin.copy(arm.position)
+      parent.identity()
+      for (let b = clavicle; b !== Hips.parent; b = b.parent) {
+        origin.applyQuaternion(b.quaternion).add(b.position)
+        parent.premultiply(b.quaternion)
+      }
+      const high = smooth(1.26, 1.82, goal.y)
+      // Clear the rising knee by opening the elbow of the released hand.
+      const free =
+        s === r.side && r.kind !== 'step'
+          ? smooth(0.095, 0.278, r.time - r.press) * smooth(0, 0.26, r.duration - r.time)
+          : 0
+      pole.set(s * (0.86 - 0.28 * high + 0.36 * free), -0.53 + 1.05 * free, 0.71)
+      direction.set(-s * 0.12, grip[3] * 1.02 - 0.14, -1 + 0.73 * grip[3]).normalize()
+      end.setFromUnitVectors(rest.fingers, direction)
+      chain(arm, elbow, hand, rest.arm, rest.forearm, rest.a, rest.b, reach, hints[i + 2], rest.axis)
+      // Follow a fast regrip without snapping the palm through the joint.
+      if (elapsed < 0.1) hand.quaternion.copy(wrist.rotateTowards(hand.quaternion, 17 * elapsed))
+      wrist.copy(hand.quaternion)
+      angle(limb.fingers, 0.12 + 0.22 * grip[3], s * 0.14, -s * 0.08, reach)
+      angle(limb.tips, 0.17 + 0.23 * grip[3], s * 0.18, -s * 0.11, reach)
+    }
+  }
+}
