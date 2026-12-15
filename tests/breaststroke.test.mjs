@@ -10,8 +10,10 @@ import { WakeInput } from '../src/wake-input.js'
 
 const bytes = await readFile('public/assets/traveler.glb')
 const model = (await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '')).scene
+const file = await readFile('public/assets/strokes.glb')
+const { animations: strokes } = await new GLTFLoader().parseAsync(Uint8Array.from(file).buffer, '')
 const input = { forward: 1, side: 0 }
-function setup(surface = () => 0, impact = () => {}) {
+function setup(surface = () => 0, impact = () => {}, clips = strokes) {
   const p = new Walker([], impact, () => {}, surface)
   Object.assign(p, {
     x: 0,
@@ -28,7 +30,7 @@ function setup(surface = () => 0, impact = () => {}) {
   const rig = traveler(
     new T.Scene(),
     { material: () => new T.MeshBasicMaterial() },
-    { traveler: model },
+    { traveler: model, strokes: clips },
     { soles: { value: new T.Vector4() } },
   )
   const point = (name, y = 0, z = 0) =>
@@ -48,6 +50,60 @@ function setup(surface = () => 0, impact = () => {}) {
   }
   return { p, rig, point, frame }
 }
+
+test('both baked actions target only limbs and close exactly at the physics seam', () => {
+  assert.deepEqual(
+    strokes.map((clip) => clip.name),
+    ['Surface', 'Dive'],
+  )
+  const names = ['Clavicle', 'Arm', 'Elbow', 'Hand', 'Fingers', 'Tips', 'Thigh', 'Knee', 'Foot', 'Toe']
+  const expected = new Set(
+    names.flatMap((name) => ['L', 'R'].map((side) => name + side + '.quaternion')),
+  )
+  for (const clip of strokes) {
+    assert(clip.validate())
+    assert(Math.abs(clip.duration - 1.6) < 1e-6)
+    assert.equal(clip.tracks.length, expected.size)
+    assert.deepEqual(new Set(clip.tracks.map((track) => track.name)), expected)
+    for (const { times, values } of clip.tracks) {
+      assert.equal(times.length, 65)
+      assert.deepEqual(values.slice(-4), values.slice(0, 4))
+      const q = new T.Quaternion()
+      for (let i = 0; i < times.length; i++) {
+        q.fromArray(values, 4 * i)
+        assert(Math.abs(q.length() - 1) < 1e-6)
+      }
+    }
+  }
+})
+
+test('the baked pose follows absolute phase, blends at depth and releases to the live rig', () => {
+  const fallback = setup(undefined, undefined, null)
+  const live = setup()
+  const modified = strokes.map((clip) => clip.clone())
+  const track = modified[1].tracks.find((t) => t.name === 'KneeR.quaternion')
+  const q = new T.Quaternion().fromArray(track.values, 32 * 4)
+  q.multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), 0.2)).toArray(
+    track.values,
+    32 * 4,
+  )
+  const edited = setup(undefined, undefined, modified)
+  for (const depth of [0, 0.5, 1, 1, 0]) {
+    for (const { p } of [live, edited, fallback]) {
+      Object.assign(p, { submersion: depth, swimTilt: -1.38 - 0.13 * depth, y: 0.18 - 1.54 * depth })
+    }
+    const base = live.frame(0.5)
+    const changed = edited.frame(0.5)
+    const reference = fallback.frame(0.5)
+    assert(base.knee.distanceTo(reference.knee) < 0.005)
+    assert(base.chin.distanceTo(changed.chin) < 1e-7)
+    const distance = base.foot.distanceTo(changed.foot)
+    assert(Math.abs(distance - depth * 0.089) < 0.005)
+    assert(live.frame(0.8).foot.distanceTo(edited.frame(0.8).foot) < 1e-6)
+  }
+  for (const fixture of [live, fallback]) fixture.p.swimBlend = 0
+  assert(live.frame(0.5).hand.distanceTo(fallback.frame(0.5).hand) < 1e-7)
+})
 
 test('the skinned rig pulls with high elbows, gathers below the chin, then kicks and glides', () => {
   const { frame, point, rig } = setup()

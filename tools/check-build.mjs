@@ -22,6 +22,7 @@ for (const [name, a] of Object.entries(wetAssets)) {
 }
 for (const name of [
   'traveler.glb',
+  'strokes.glb',
   'swell.png',
   'light.png',
   'island-light.png',

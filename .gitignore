@@ -28,3 +28,7 @@ test-results/
 .build/
 __pycache__/
 *.pyc
+
+# Local Blender projects and backups
+*.blend
+*.blend[0-9]*

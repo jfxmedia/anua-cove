@@ -89,7 +89,7 @@ export function traveler(world, env, loaded, u) {
   }
   const place = strides(world, legs)
   const jump = {}
-  const swimPose = swimmer(actor, joints, legs, root)
+  const swimPose = swimmer(actor, joints, legs, root, loaded.strokes)
   const { Spine, Neck, Locks } = joints
   let lastHeading = 0,
     lastTime = -Infinity,

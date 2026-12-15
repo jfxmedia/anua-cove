@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { strokeClips } from './stroke-clips.js'
 import { clamp, smooth } from './coast.js'
 import { arms, axis, legs as kick } from './breaststroke.js'
 
@@ -8,7 +9,8 @@ const mix = (a, b, w) => a + (b - a) * w
 // Re-rig the bind-space bones as two linked arm frames. A direction
 // alone leaves roll undefined, particularly when reaching overhead.
 // Carry an elbow flexion plane even while the arm is straight.
-export function swimmer(actor, joints, limbs, root) {
+export function swimmer(actor, joints, limbs, root, clips) {
+  const sample = strokeClips(joints, clips)
   const x = new T.Vector3(),
     y = new T.Vector3(),
     z = new T.Vector3()
@@ -52,15 +54,18 @@ export function swimmer(actor, joints, limbs, root) {
     weight = smooth(0, 1, p.swimBlend)
     const t = p.stroke % 1,
       phase = p.swimTime * 2.52
-    arms(t, a)
     axis(t, torso)
-    kick(t, leg)
     const deep = p.submersion
     const swim = Math.max(smooth(0.21, 1.21, -p.swimTilt), deep)
     // Releasing movement underwater settles into a long, balanced
     // float with small sculling corrections instead of a stationary kick.
     const drift = deep * (1 - smooth(0.04, 0.58, p.effort))
     const idle = 1 - swim
+    const strength = sample ? smooth(0.58, 0.995, swim * weight) * (1 - drift) : 0
+    if (strength < 1) {
+      arms(t, a)
+      kick(t, leg)
+    }
     if (drift > 0) {
       a[0] = mix(a[0], 0.36 + 0.11 * sin(phase), drift)
       a[1] = mix(a[1], 0.9, drift)
@@ -125,6 +130,9 @@ export function swimmer(actor, joints, limbs, root) {
       actor.position.y += (clearance > 0.02 ? clearance : 0.02 * k * k) * breathe
     }
 
+    // Cruise uses only the Blender limb tracks. Keep the analytic solve for
+    // wading, sculling, transitions and builds without the optional clips.
+    if (strength === 1) return sample(t, deep, 1)
     const slope = -(tilt + PI / 2 + 0.185) * swim * breathe
     const gather = smooth(0.23, 0.41, t) * (1 - smooth(0.53, 0.79, t))
     const tuck = clamp((0.99 - (hipY - bed)) * 2.1)
@@ -195,5 +203,6 @@ export function swimmer(actor, joints, limbs, root) {
       foot.quaternion.slerp(target.slerp(lower.invert().multiply(parent), swim), weight)
       turn(toe, 0.055 * swim * leg[5], 0, 0)
     }
+    if (strength > 0) sample(t, deep, strength)
   }
 }
