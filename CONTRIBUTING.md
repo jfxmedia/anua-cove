@@ -8,7 +8,7 @@ This is a public project. Keep all credentials, account information and device r
 
 Read [AGENTS.md](AGENTS.md) at the start of every request and resume. Follow its pull and push steps each time you work on a change. If an older checkout has different instructions, fetch origin and read `git show origin/main:AGENTS.md` before continuing.
 
-Open **jfxmedia/anua-cove** in a new Codex task for each feature. Each task needs access to the repository, its own checkout and the Node version in `.nvmrc`. Use the assigned feature branch when one exists. In a fresh clone on main, fetch origin and use `git switch --no-track -c astra/issue-42-waves origin/main` to start from the current remote commit. Choose a unique name. Keep a clean main checkout for integration.
+Open **jfxmedia/anua-cove** in a new Codex task for each feature. Each task needs access to the repository, its own checkout and the Node version in `.nvmrc`. Start a fresh branch from current main for every new task. Only resume your own unmerged branch on that same task. In a fresh clone on main, fetch origin and use `git switch --no-track -c astra/issue-42-waves origin/main` to start from the current remote commit. Choose a unique name. Keep a clean main checkout for integration.
 
 For sessions using the **same machine**, run from a clean, up-to-date main clone with an origin remote.
 
@@ -42,7 +42,7 @@ Use a GitHub issue or the task brief for ownership. Reserve shared wiring for on
 - `npm start` serves dist/ locally on port 3000. Set PORT for concurrent previews. `node tools/standalone.mjs` regenerates the portable HTML. Neither build output is checked in.
 - The GitHub workflow runs **Test and build** on PRs targeting main or manual dispatch. It has read-only repository permissions, no deployment credentials, and cancels superseded jobs for the same PR. Use standard public-repository runners. Keep paid features off. Device and WebGL reviews remain separate.
 
-Start each work cycle and repeat before publishing from your own feature checkout. Preserve local changes before integrating. Inspect any remote changes and resolve unexpected divergence before continuing.
+Run this sequence before starting work, before every push including the first and immediately before each merge. Preserve local changes before integrating. Inspect any remote changes and resolve unexpected divergence before continuing.
 
 ```sh
 git status --short --branch
@@ -50,8 +50,8 @@ git branch -vv
 git fetch --no-tags origin
 # For an existing branch tracking its own matching origin branch
 git pull --ff-only
-# Inspect changes and merge current main when it has advanced
-git merge origin/main
+# Every feature branch, including an unpublished branch
+git pull --no-rebase origin main
 ```
 
 Review the diff and commit only the intended files. Run the applicable checks, then publish and verify the checkpoint. The two commit IDs must match.
@@ -65,12 +65,12 @@ git ls-remote --heads origin "refs/heads/$(git branch --show-current)"
 git status --short --branch
 ```
 
-Commit the intended files on the feature branch before publishing. To open a PR when authorized use `gh pr create --draft --base main`. Link overlapping PRs. For a conflict, agree on the combined behaviour, inspect both diffs, resolve by hand, regenerate affected maps and test again. Git can also auto-merge changes with semantic conflicts. A green check cannot replace a motion review.
+Commit the intended files on the feature branch before publishing. To open a PR use `gh pr create --draft --base main`. Link overlapping PRs. For a conflict, agree on the combined behaviour, inspect both diffs, resolve by hand, regenerate affected maps and test again. Git can also auto-merge changes with semantic conflicts. A green check cannot replace a motion review.
 
 ## Integration and recovery
 
 1. Any session may merge its own PR. Repeat the sync commands above in your clean feature checkout before merging. Resolve overlaps with the latest `origin/main`, test the combined result, push the feature branch and review the exact commit. Confirm **Test and build** passed for that revision. Fetch again immediately before merging and check that the PR head still matches your tested commit and that it contains the current tip of main. If either branch advanced, repeat the sync, review, checks and push. Squash merge through GitHub with the reviewed head SHA, then fetch and verify the merge on `origin/main`. Leave other sessions' checkouts alone.
-2. Where the plan permits, configure a main branch ruleset requiring a pull request, resolving conversations, passing **Test and build** against current main, and blocking force pushes and deletion. With one GitHub identity leave the formal approval count at zero to avoid self-review deadlock. Use a separate review session. Add an independent approver when available. An owner can download [the ruleset](docs/main-ruleset.json) and use **Settings → Rules → Rulesets → New ruleset → Import a ruleset**. Confirm the check name, save and verify enforcement in GitHub settings. The local guard works independently.
+2. Where the plan permits, configure a main branch ruleset requiring a pull request, resolving conversations, passing **Test and build** against current main, and blocking force pushes and deletion. With one GitHub identity leave the formal approval count at zero to avoid self-review deadlock. Seek independent review when useful. An owner can download [the ruleset](docs/main-ruleset.json) and use **Settings → Rules → Rulesets → New ruleset → Import a ruleset**. Confirm the check name, save and verify enforcement in GitHub settings. The local guard works independently.
 3. Release only a requested, tested main commit using [the hosting guide](docs/HOSTING.md). Record its commit and Worker version. Keep one production URL. Use a release tag after verification. For a regression, roll back the existing Worker to the previous verified release if authorized and use a revert PR to bring main into agreement.
 4. Remove only your own clean worktree after its PR is merged, with `git worktree remove <path>` from the parent checkout. Keep any uncommitted changes safe. Do not force cleanup.
 
