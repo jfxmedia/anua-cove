@@ -20,7 +20,13 @@ const host = process.env.HOST || '127.0.0.1',
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://127.0.0.1')
-    const rel = decodeURIComponent(url.pathname === '/' ? '/index.html' : url.pathname)
+    if (url.pathname === '/inlet') {
+      res.writeHead(308, { Location: '/inlet/' + url.search }).end()
+      return
+    }
+    const rel = decodeURIComponent(
+      url.pathname.endsWith('/') ? url.pathname + 'index.html' : url.pathname,
+    )
     const path = resolve(root, '.' + rel)
     if (!path.startsWith(root) || !types[extname(path)] || !['GET', 'HEAD'].includes(req.method))
       throw Error()

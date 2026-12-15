@@ -1,14 +1,9 @@
-// Keep this self-contained experiment out of the shipping build and Worker.
+// The hosted entry reuses the island assets. Only the portable copy embeds them.
+import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { build } from 'esbuild'
 import { files } from '../inlet/assets.js'
-const mime = { webp: 'image/webp', png: 'image/png', glb: 'model/gltf-binary', ogg: 'audio/ogg' }
-const assets = {}
-for (const name of files) {
-  const type = mime[name.split('.').pop()]
-  const bytes = await readFile('public/assets/' + name)
-  assets[name] = 'data:' + type + ';base64,' + bytes.toString('base64')
-}
+const hosted = process.argv.includes('--hosted')
 const js = await build({
   entryPoints: ['inlet/app.js'],
   format: 'esm',
@@ -24,21 +19,40 @@ const credits =
   (await readFile('public/credits.txt', 'utf8')) +
   '\n' +
   (await readFile('node_modules/three/LICENSE', 'utf8'))
-const script = 'globalThis.inletFiles=' + JSON.stringify(assets) + ';\n' + js.outputFiles[0].text
+const dir = hosted ? 'dist/inlet' : 'captures'
+await mkdir(dir, { recursive: true })
+const code = js.outputFiles[0].text
+let entry
+if (hosted) {
+  const hash = createHash('sha256').update(code).digest('hex').slice(0, 16)
+  const name = 'app-' + hash + '.js'
+  await writeFile(dir + '/' + name, code)
+  entry = '<script type="module" src="/inlet/' + name + '"></script>'
+} else {
+  const mime = { webp: 'image/webp', png: 'image/png', glb: 'model/gltf-binary', ogg: 'audio/ogg' }
+  const assets = {}
+  for (const name of files) {
+    const type = mime[name.split('.').pop()]
+    const bytes = await readFile('public/assets/' + name)
+    assets[name] = 'data:' + type + ';base64,' + bytes.toString('base64')
+  }
+  const script = 'globalThis.inletFiles=' + JSON.stringify(assets) + ';\n' + code
+  entry = '<script type="module">' + script.replace(/<\/script/gi, '<\\/script') + '</script>'
+}
 const html = template
   .replace(/<link rel="stylesheet" href="\.\/style\.css"\s*\/?>/, () => '<style>' + style + '</style>')
   .replace(
     '<script type="module" src="./app.js"></script>',
-    () =>
-      '<script type="module">' +
-      script.replace(/<\/script/gi, '<\\/script') +
-      '</script><pre hidden>' +
-      credits.replaceAll('&', '&amp;').replaceAll('<', '&lt;') +
-      '</pre>',
+    () => entry + '<pre hidden>' + credits.replaceAll('&', '&amp;').replaceAll('<', '&lt;') + '</pre>',
   )
-if (!html.includes('globalThis.inletFiles=') || !html.includes('<style>'))
-  throw Error('Inlet entry tags changed')
-const file = 'captures/Anua-Inlet.html'
-await mkdir('captures', { recursive: true })
+if (!html.includes(entry) || !html.includes('<style>')) throw Error('Inlet entry tags changed')
+const file = dir + (hosted ? '/index.html' : '/Anua-Inlet.html')
 await writeFile(file, html)
-console.log(file, Buffer.byteLength(html), 'bytes including', files.length, 'assets')
+console.log(
+  file,
+  Buffer.byteLength(html),
+  'bytes',
+  hosted ? 'sharing' : 'including',
+  files.length,
+  'assets',
+)

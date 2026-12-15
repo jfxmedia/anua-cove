@@ -3,8 +3,10 @@ import { resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import sharp from 'sharp'
 import { launch } from './browser.mjs'
+import { files } from '../inlet/assets.js'
 
 const gpu = process.argv.includes('--webgpu')
+const hosted = process.argv.includes('--hosted')
 const backend = gpu ? 'webgpu' : 'webgl'
 const browser = await launch(
   gpu
@@ -33,6 +35,15 @@ try {
   })
   await page.route('**/*', (route) => {
     const u = new URL(route.request().url())
+    if (hosted && u.origin === origin) {
+      if (u.pathname === '/inlet/')
+        return route.fulfill({ path: resolve('dist/inlet/index.html'), contentType: 'text/html' })
+      if (
+        /^\/inlet\/app-[a-f0-9]{16}\.js$/.test(u.pathname) ||
+        files.some((name) => u.pathname === '/assets/' + name)
+      )
+        return route.fulfill({ path: resolve('dist' + u.pathname) })
+    }
     if (u.origin === origin && u.pathname === '/inlet/')
       return route.fulfill({ path: resolve('captures/Anua-Inlet.html'), contentType: 'text/html' })
     errors.push('Unexpected external request ' + u.origin)

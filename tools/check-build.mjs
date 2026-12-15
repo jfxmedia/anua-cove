@@ -4,6 +4,7 @@ import { readdir, readFile, mkdir } from 'node:fs/promises'
 import { build } from 'esbuild'
 import { createHash } from 'node:crypto'
 import { wetAssets } from '../src/wet-assets.js'
+import { files as inletFiles } from '../inlet/assets.js'
 
 const files = async (dir) =>
   (await readdir(dir, { recursive: true, withFileTypes: true }))
@@ -44,7 +45,22 @@ for (const ext of ['js', 'css']) {
   assert.equal(entries.length, 1, ext + ' entry for standalone export')
   assert(page.includes('/' + entries[0]), entries[0])
 }
-assert.equal(extra.length, 3, 'unexpected public files')
+const inlet = await readFile('dist/inlet/index.html', 'utf8')
+const inletEntry = inlet.match(/src="\/(inlet\/app-[a-f0-9]{16}\.js)"/)?.[1]
+assert(inletEntry && extra.includes(inletEntry), 'missing hosted inlet bundle')
+assert.equal(
+  inletEntry,
+  'inlet/app-' +
+    createHash('sha256')
+      .update(await readFile('dist/' + inletEntry))
+      .digest('hex')
+      .slice(0, 16) +
+    '.js',
+)
+assert(!page.includes(inletEntry), 'main page must load independently')
+assert(!inlet.includes('globalThis.inletFiles='), 'hosted inlet must reuse public assets')
+for (const name of inletFiles) assert(assets.includes('assets/' + name), name)
+assert.equal(extra.length, 5, 'unexpected public files')
 const digest = createHash('sha256')
 for (const f of shipped)
   digest.update(f + '\0').update(
