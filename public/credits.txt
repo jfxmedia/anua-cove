@@ -92,10 +92,20 @@ https://static.makehumancommunity.org/assets/assetpacks/shirts01.html
   Namuhekam, Polo T-shirt, refitted and recolored
 https://static.makehumancommunity.org/assets/assetpacks/pants01.html
   Cortu Johnstone, Cargo Pants, cropped, refitted and recolored
-Original for Anua Cove, the 26-joint rig adaptation, procedural motion,
+Original for Anua Cove, the 26-joint rig adaptation, contact solvers,
 Blender-authored surface and dive clips,
 layered dark hair and beard, camp collar, cut edges and botanical fabric print.
 Exact source files and hashes are in tools/traveler-sources.json in the source archive.
+
+Climbing motion
+The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+Carnegie Mellon University Motion Capture Database, 01_02 and 81_14.
+BVH conversion by Bruce Hahne. Sampled and retimed for hip, foot and torso movement.
+https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt
+Quaternius, Universal Animation Library 2 Standard, ClimbUp_1m_RM.
+CC0 1.0. Sampled knee directions during the transfer onto the ledge.
+https://opengameart.org/content/universal-animation-library-2
+https://creativecommons.org/publicdomain/zero/1.0/
 
 Original for Anua Cove
 Cove layout, terrain and mountain meshes, foliage placement, coconut palm

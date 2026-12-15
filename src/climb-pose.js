@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { bend } from './climb-motion.js'
 import { clamp, smooth } from './coast.js'
 
 // Solve in the character's frame. All targets are locked in the approach
@@ -48,9 +49,24 @@ export function climber(joints, limbs) {
   // lengths or drive a hinge straight through its singularity.
   function chain(root, hinge, tip, u, v, a, b, weight, hint, armBasis) {
     delta.subVectors(goal, origin)
-    const length = clamp(delta.length(), Math.abs(a - b) + 0.065, a + b - 0.002)
+    const limit = a + b - 0.002
+    let length = clamp(delta.length(), Math.abs(a - b) + 0.065, limit)
+    // Ease into the last few centimetres of leg extension. Otherwise a
+    // small change of reach produces a large knee rotation at lockout.
+    if (!armBasis) {
+      const slack = limit - delta.length()
+      const band = 0.043
+      if (Math.abs(slack) < band) length = limit - (slack + band) ** 2 / (4 * band)
+    }
     delta.normalize()
     const along = (length * length + a * a - b * b) / (2 * length)
+    // Form a forward hinge in the leg's sagittal plane. Unlike a fixed
+    // world-space pole this continues to lift the knee as the heel passes
+    // underneath the hip. The X component carries the sampled turnout.
+    if (!armBasis) {
+      const norm = Math.max(0.001, Math.hypot(delta.y, delta.z))
+      pole.set(pole.x, -delta.z / norm, delta.y / norm)
+    }
     pole.addScaledVector(delta, -pole.dot(delta)).normalize()
     if (elapsed < 0.1) limitBend(hint)
     hint.copy(pole)
@@ -113,14 +129,18 @@ export function climber(joints, limbs) {
       relative(shoe)
       origin.copy(thigh.position).applyQuaternion(Hips.quaternion).add(Hips.position)
       parent.copy(Hips.quaternion)
-      const open = brace * smooth(0.12, 0.41, goal.y)
-      const over = smooth(r.press + 0.06, r.press + 0.375, r.time - (r.side === s ? 0 : 0.39))
-      pole.set(
-        s * (0.21 + open * (2.03 - 1.18 * over)),
-        0.32 - 0.34 * open,
-        -1 + (1.247 - 1.502 * over) * open,
-      )
-      end.setFromEuler(angles.set(shoe[3], -s * (0.087 + open * 0.53), -s * 0.09 * open))
+      const lead = r.side === s
+      const phase =
+        r.kind === 'step' ? (r.time - r.press) / r.duration + 0.43 : (r.time - r.press - 0.24) / 0.81
+      const cursor = clamp(phase) * (bend.length - 1)
+      const slot = Math.min(Math.floor(cursor), bend.length - 2)
+      const k = lead ? 0 : 1
+      const swing = bend[slot][k] + (cursor - slot) * (bend[slot + 1][k] - bend[slot][k])
+      const fold = smooth(0.05, 0.45, goal.y)
+      const wall = brace * smooth(0.46, 0, phase)
+      const out = 0.12 + wall * (0.12 + 0.17 * fold) + swing * fold
+      pole.x = s * out
+      end.setFromEuler(angles.set(shoe[3], -s * (0.07 + 0.45 * out), -s * 0.055 * wall))
       chain(thigh, knee, foot, limb.upper, limb.lower, limb.a, limb.b, w, hints[i])
       limb.toe.rotation.x *= 1 - w
       const reach = grip[4] * w
@@ -141,7 +161,7 @@ export function climber(joints, limbs) {
       // Clear the rising knee by opening the elbow of the released hand.
       const free =
         s === r.side && r.kind !== 'step'
-          ? smooth(0.095, 0.278, r.time - r.press) * smooth(0, 0.26, r.duration - r.time)
+          ? smooth(0.128, 0.251, r.time - r.press) * smooth(0.98, 0.763, r.time - r.press)
           : 0
       pole.set(s * (0.86 - 0.28 * high + 0.36 * free), -0.53 + 1.05 * free, 0.71)
       direction.set(-s * 0.12, grip[3] * 1.02 - 0.14, -1 + 0.73 * grip[3]).normalize()
