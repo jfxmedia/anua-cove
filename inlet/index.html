@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#102720" />
+    <title>Anua Cove · Inlet study</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="./style.css" />
+  </head>
+  <body>
+    <svg style="display: none" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <symbol id="cloud" viewBox="0 0 24 24">
+        <path d="M6 15a5 5 0 0 1 0-10 6 6 0 0 1 11 2 4.2 4.2 0 0 1 1.5 8M9 13l-2 5m7-5-3 8m7-5-1.5 4" />
+      </symbol>
+      <symbol id="limb" viewBox="0 0 24 24">
+        <path d="m4 19 9-9 2-6m-5 9-1-7M13 10l7-2m-13 8 8-1m-3-3 5 3 4-1" />
+      </symbol>
+      <symbol id="resetIcon" viewBox="0 0 24 24"><path d="M4 4v6h6M4 10a8.5 8.5 0 1 1 1.2 7" /></symbol>
+      <symbol id="pauseIcon" viewBox="0 0 24 24"><path d="M8 5v14m8-14v14" stroke-width="3.5" /></symbol>
+      <symbol id="playIcon" viewBox="0 0 24 24"><path d="m7 4 12 8-12 8z" fill="currentColor" /></symbol>
+      <symbol id="mute" viewBox="0 0 24 24"><path d="M3 9h4l5-5v16l-5-5H3zm13 1 5 5m0-5-5 5" /></symbol>
+      <symbol id="unmute" viewBox="0 0 24 24">
+        <path d="M3 9h4l5-5v16l-5-5H3zm13-1q3.5 4 0 8m3-11q6 7 0 14" />
+      </symbol>
+      <symbol id="sliders" viewBox="0 0 24 24">
+        <path d="M3 7h3m4 0h11M3 17h11m4 0h3" />
+        <circle cx="8" cy="7" r="2.2" />
+        <circle cx="16" cy="17" r="2.2" />
+      </symbol>
+      <symbol id="nextIcon" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6" /></symbol>
+      <symbol id="closeIcon" viewBox="0 0 24 24"><path d="M6 6l12 12M6 18 18 6" /></symbol>
+    </svg>
+    <main id="stage" aria-label="Interactive tropical inlet"></main>
+    <header>
+      <div class="brand">
+        <svg viewBox="0 0 52 50" aria-hidden="true">
+          <circle cx="25" cy="21" r="16" />
+          <path
+            d="M3 32q10-7 21-2t25-2M5 38q10-7 19-2t22-1M11 43q6-4 14-1t14-1M19 27q0-8-6-13m-6 8q1-8 6-8t10 4M4 14q5-4 9 0 2-6 7-6M13 14q-3-7-7-8"
+          />
+        </svg>
+        <div>Anua Cove<span class="eyebrow">Inlet study &nbsp; / &nbsp; 01</span></div>
+      </div>
+      <div class="utility">
+        <button class="glass" id="sound" title="Sound on or off" aria-label="Sound" aria-pressed="false">
+          <svg><use href="#mute" /></svg>
+        </button>
+        <button
+          class="glass"
+          id="settings"
+          title="Graphics and measurements"
+          aria-label="Graphics and measurements"
+          aria-expanded="false"
+          aria-controls="panel"
+        >
+          <i></i><span id="api">Starting</span><svg><use href="#sliders" /></svg>
+        </button>
+      </div>
+    </header>
+    <aside id="panel" class="glass" hidden>
+      <div class="row">
+        <h2>Graphics</h2>
+        <button id="close" aria-label="Close">
+          <svg><use href="#closeIcon" /></svg>
+        </button>
+      </div>
+      <div id="results" role="status" hidden></div>
+      <label class="row"
+        >Renderer
+        <select id="backend">
+          <option value="auto">Prefer WebGPU</option>
+          <option value="webgl">WebGL 2</option>
+        </select></label
+      >
+      <label class="row"
+        >Resolution
+        <select id="scale"></select
+      ></label>
+      <small id="hardware"></small>
+      <div id="pacing"></div>
+      <button id="run">Run 20 s comparison</button>
+      <small id="details"
+        >Switching renderer reloads this study. The comparison starts a fresh storm and crosses the
+        waterline twice.</small
+      >
+    </aside>
+    <footer>
+      <div id="cameras">
+        <button class="glass" id="prev" aria-label="Previous view">
+          <svg style="transform: rotate(180deg)"><use href="#nextIcon" /></svg>
+        </button>
+        <div>
+          <span class="eyebrow" id="count">View 01 / 04</span><span id="angle">Creek mouth</span>
+        </div>
+        <button class="glass" id="next" aria-label="Next view">
+          <svg><use href="#nextIcon" /></svg>
+        </button>
+      </div>
+      <section id="center">
+        <div id="hint">Drag to look &nbsp; · &nbsp; Tap the water</div>
+        <div id="tray" class="glass">
+          <button id="storm">
+            <svg><use href="#cloud" /></svg><span>Start storm</span>
+          </button>
+          <button id="branch">
+            <svg><use href="#limb" /></svg><span>Drop branch</span>
+          </button>
+          <div class="divider"></div>
+          <button id="pause" aria-label="Pause" title="Pause or resume">
+            <svg><use href="#pauseIcon" /></svg>
+          </button>
+          <button id="reset" aria-label="Reset" title="Reset scene">
+            <svg><use href="#resetIcon" /></svg>
+          </button>
+        </div>
+      </section>
+      <div id="gauge">
+        <span class="eyebrow">Pool depth</span><strong id="depth"></strong><span id="caught"></span>
+      </div>
+    </footer>
+    <div id="loading" role="status">
+      <h1>Anua Cove</h1>
+      <span class="eyebrow" id="progress">Entering the inlet</span
+      ><a id="retry" hidden>Retry in WebGL 2</a>
+    </div>
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>
