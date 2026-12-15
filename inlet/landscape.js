@@ -14,7 +14,6 @@ import {
   atan,
   exp2,
   max,
-  uv,
 } from 'three/tsl'
 import { rng, smooth } from '../src/coast.js'
 import { coconut } from '../src/palms.js'
@@ -117,6 +116,9 @@ function canopy(scene, maps, { rain, t }) {
   Object.assign(sun.shadow.camera, { left: -9, right: 9, top: 9, bottom: -9, near: 0.1, far: 35 })
   sun.shadow.camera.updateProjectionMatrix()
   sun.shadow.mapSize.set(1536, 1536)
+  // Both eyes of the planar reflection use the same directional light.
+  // A single refresh also keeps the falling branch's shadow in sync.
+  sun.shadow.autoUpdate = false
   sun.shadow.normalBias = 0.016
   sun.shadow.bias = -0.00022
   const fill = new T.HemisphereLight(0xe0f6ff, 0xaebe8b, 1.38)
@@ -125,6 +127,7 @@ function canopy(scene, maps, { rain, t }) {
   const air = new T.Color(0xc4e6ec),
     cloudy = new T.Color(0x8ca6b2)
   return (s, under) => {
+    sun.shadow.needsUpdate = true
     sun.intensity = 3.8 - 3.33 * s.rain
     fill.intensity = 1.38 - 0.27 * s.rain
     if (under) {
@@ -134,6 +137,32 @@ function canopy(scene, maps, { rain, t }) {
       scene.fog.color.copy(air).lerp(cloudy, s.rain)
       scene.fog.density = 0.017 + 0.04 * s.rain
     }
+  }
+}
+
+// Far headlands only contribute to the silhouette and the reflected sky.
+// A low, irregular saddle leads up to each crown, with bare rock at sea level.
+function headlands(scene) {
+  const random = rng(4216)
+  const material = new T.MeshStandardNodeMaterial({ vertexColors: true, roughness: 1 })
+  for (const side of [-1, 1]) {
+    const g = new T.PlaneGeometry(52, 20, 120, 34).rotateX(-PI / 2)
+    const { position } = g.attributes
+    const colors = []
+    for (let i = 0; i < position.count; i++) {
+      const u = position.getX(i) * side,
+        v = position.getZ(i)
+      const d = u + 26
+      const rise = smooth(0, 16, d) * (6.5 + 1.4 * cos(0.36 * u + side) + 1.67 * cos(0.74 * v + 0.4 * u))
+      const ridge = 1 - smooth(1, 10, Math.abs(v - 1.9 * cos(0.29 * u)))
+      const y = (rise + 1.8 + 1.2 * random()) * ridge - 1.92
+      const color = new T.Color(y < 0.63 + random() * 0.45 ? 0x605447 : 0x24432a)
+      colors.push(...color.multiplyScalar(0.43 + random() * 0.69).toArray())
+      position.setXYZ(i, side * (d + 10.2 + side * 2.1), y, v - 46 + side * 3)
+    }
+    g.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+    g.computeVertexNormals()
+    scene.add(new T.Mesh(g, material))
   }
 }
 
@@ -236,21 +265,7 @@ export function landscape(scene, { meshes, maps }, uniforms) {
     const id = i % 3 === 0 ? 'calathea-lo' : i % 3 === 1 ? 'arum-lo' : 'fern-lo'
     place(id, x, y, z, 0.64 + rand() * 1.92, rand() * 2 * PI, 0.72 + 0.47 * rand())
   }
-  // Two low headlands frame the open water.
-  for (const sign of [-1, 1]) {
-    for (let i = 0; i < 17; i++) {
-      const s = 3 + rand() * 6
-      place(
-        'reef-lo',
-        sign * (22 + i * 2.1),
-        -2.8,
-        -49 + 10 * rand(),
-        [s, s * 0.66, s],
-        rand() * 6.28,
-        0.45,
-      )
-    }
-  }
+  headlands(scene)
   for (const [id, list] of instances) {
     const name = id === 'leaf' ? 'pachira' : id.replace('-lo', '').replace(/\d$/, '')
     const plant = ['fern', 'calathea', 'arum', 'pachira'].includes(name)

@@ -36,8 +36,8 @@ import { w, h, west, south, cell } from './model.js'
 import { patch } from './landscape.js'
 import { rng, clamp as sat, smooth } from '../src/coast.js'
 
-// A single upload feeds the water, bed and wet rocks on either renderer.
-// RGBA = free surface, water column, suspended sand, foam. No GPU readback.
+// Two RGBA8 maps feed water, bed and wet rocks on both renderers.
+// Surface, depth, suspended sand and foam, then planar velocity and film.
 export function waterState() {
   const data = new Uint8Array(w * h * 4)
   const map = new T.DataTexture(data, w, h)
@@ -88,8 +88,8 @@ export function waterState() {
 // derivatives of a height texture. Broad swell and playable depth stay separate.
 function waveTile(renderer, { t, rain }) {
   const size = 256
-  const random = rng(2110)
   const evaluate = Fn(([p]) => {
+    const random = rng(2110)
     const slope = vec2(0).toVar(),
       height = float(0).toVar()
     for (let i = 0; i < 16; i++) {
@@ -198,9 +198,17 @@ export function water(scene, renderer, { maps }, state) {
       .clamp(-0.62, 0.62)
     const ripple = texture(wind.map, p.div(6.4)).rg.sub(0.5)
     const fine = texture(maps.capillary, p.mul(0.89).sub(t.mul(vec2(0.024, 0.087)))).rg.sub(0.5)
-    const gradient = grade.add(
-      ripple.mul(0.32).add(fine.mul(0.098)).mul(close).mul(rain.mul(1.6).add(1)),
-    )
+    // The offshore wind is less sheltered. Keep the larger, crossing
+    // wavelets past the distance where we filter out capillary detail.
+    const crossing = texture(wind.map, p.yx.mul(vec2(0.068, -0.074))).rg.sub(0.5)
+    const offshore = crossing
+      .mul(0.54)
+      .add(ripple.mul(0.27))
+      .mul(sea)
+      .mul(smoothstep(17, 57, distance).oneMinus())
+    const gradient = grade
+      .add(offshore)
+      .add(ripple.mul(0.32).add(fine.mul(0.098)).mul(close).mul(rain.mul(1.6).add(1)))
     const n = normalize(vec3(gradient.x.negate(), 1, gradient.y.negate()))
     const distortion = cameraViewMatrix
       .mul(vec4(n.x, 0, n.z, 0))
@@ -224,7 +232,7 @@ export function water(scene, renderer, { maps }, state) {
       .add(distortion.mul(vec2(-0.17, 0.12)))
       .clamp(0.002, 0.998)
     const cosine = dot(n, v).abs().clamp(0, 1)
-    const fresnel = cosine.oneMinus().pow(5).mul(0.94).add(0.027)
+    const fresnel = cosine.oneMinus().pow(5).mul(0.94).add(0.027).mul(sea.mul(-0.21).add(1))
     const highlight = dot(reflect(v.negate(), n), vec3(0.457, 0.83, -0.316))
       .max(0)
       .pow(290)

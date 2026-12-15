@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Inlet, index, dt, w, cell, west, south, limb } from '../inlet/model.js'
+import { Inlet, index, dt, w, cell, west, south, limb, ground } from '../inlet/model.js'
+import { routePose, routeTicks, summary, views } from '../inlet/route.js'
 
 function advance(model, seconds) {
   for (let i = 0; i < Math.round(seconds / dt); i++) model.step()
@@ -65,4 +66,41 @@ test('inlet contact disturbs the school locally and replay is independent of dis
   assert.deepEqual(a.leaves, b.leaves)
   assert.ok(a.fish.every((f) => a.flow.depth[index(f.x, f.z)] > 0.12))
   assert.ok(Math.abs(a.flow.volume() - a.exchange - a.initial) < 1e-8)
+})
+
+test('inlet comparison crosses the moving surface twice and clears the creek bed', () => {
+  const inlet = new Inlet()
+  inlet.storm()
+  let underwater = false
+  const crossings = []
+  for (let i = 0; i <= routeTicks; i++) {
+    const [x, y, z] = routePose(inlet.time)
+    assert.ok(y > ground(x, z) + 0.25)
+    const below = y < inlet.level(x, z)
+    if (below !== underwater) crossings.push(inlet.time)
+    underwater = below
+    if (i !== routeTicks) inlet.step()
+  }
+  assert.equal(inlet.time, 20)
+  assert.equal(crossings.length, 2)
+  assert.ok(crossings[0] < 12 && crossings[1] > 16)
+  assert.ok(inlet.foam.every((x) => x >= 0 && x <= 1))
+  assert.ok(inlet.film.every((x) => Number.isFinite(x) && x >= -1))
+  assert.deepEqual(routePose(inlet.time), views[1].slice(1))
+  assert.equal(
+    summary([...Array(19).fill(10), 70]),
+    '76.9 fps · 13.0 ms mean · 10.0 ms P95 · 1 over 50 ms',
+  )
+})
+
+test('lifting the branch during the first gust cancels the scheduled fall', () => {
+  const inlet = new Inlet()
+  inlet.storm()
+  inlet.changeBranch()
+  advance(inlet, 1)
+  assert.equal(inlet.submerged, 1)
+  inlet.changeBranch()
+  advance(inlet, 4)
+  assert.equal(inlet.submerged, 0)
+  assert.equal(inlet.rain, 1)
 })
