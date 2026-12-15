@@ -1,6 +1,9 @@
 // Three owns the CPU geometry. Keep static buffers resident and upload
 // changed instance lists before each independently culled view.
+import { tileBatches } from './tiles.js'
+
 export function geometryBuffers(device) {
+  const tiles = tileBatches(device)
   const cache = new WeakMap()
   const zero = device.createBuffer({ size: 16, usage: GPUBufferUsage.VERTEX })
   function buffer(attr, index = false) {
@@ -79,20 +82,17 @@ export function geometryBuffers(device) {
     const count = Math.min(g.drawRange.count, (index || g.attributes.position).count - first)
     if (!instances || count <= 0) return
     for (let i = 0; i < attrs.length; i++) pass.setVertexBuffer(i, attrs[i] ? buffer(attrs[i]) : zero)
-    if (index) {
+    if (mesh.isBatchedMesh) tiles.draw(pass, mesh, count)
+    else if (index) {
       const wide = index.array instanceof Uint32Array
       pass.setIndexBuffer(buffer(index, true), wide ? 'uint32' : 'uint16')
-      if (mesh.isBatchedMesh) {
-        for (let i = 0; i < mesh._multiDrawCount; i++)
-          pass.drawIndexed(mesh._multiDrawCounts[i], 1, mesh._multiDrawStarts[i] / (wide ? 4 : 2))
-        stats.calls += mesh._multiDrawCount - 1
-      } else pass.drawIndexed(count, instances, first)
+      pass.drawIndexed(count, instances, first)
     } else if (mesh.isPoints) pass.draw(6, count, 0, first)
     else pass.draw(count, instances, first)
     stats.calls++
     stats.triangles += mesh.isPoints ? count * 2 : (count * instances) / 3
   }
-  return { layout, draw }
+  return { layout, draw, compact: tiles.compact }
 }
 
 // Match the compiler's vec4 slots. One upload per pass, with a dynamic

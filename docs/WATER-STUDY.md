@@ -19,7 +19,7 @@ The comparison measures the combined cost of all enhanced effects. Original uses
 
 ## Implementation
 
-The build bundles the same game entry a second time with the water mode enabled. The normal production build removes the hooks. Both use the same island geometry, high-quality materials, assets, world coordinates, hardware-independent game logic and controls. Only the two files in `dist/water/` are added to the site.
+The build bundles the same game entry with the water mode enabled. The normal production build removes the hooks. Both use the same island geometry, high-quality materials, assets, world coordinates, hardware-independent game logic and controls. The WebGL 2 comparison lives in `dist/water/`. The [full WebGPU renderer](WEBGPU.md) uses the same water mode in `dist/gpu/`.
 
 - [BranchFlow](../water/flow.js) moves a local sill on the 40 Hz spring grid. It preserves the volume of the displaced columns. A separate passive tracer models suspended fines. The water shader reads this field below the stream in unused atlas rows. Freshwater transport is independent.
 - The [wood](../water/branch.js) pivots at a fixed bank position. The obstruction approximates the wood and trapped material in a depth-averaged solver. It can be stepped through and does not have rigid-body collisions. Fish steer in the solved current and dart after splashes. Leaves slide along the obstruction. Fish and leaves do not displace water.

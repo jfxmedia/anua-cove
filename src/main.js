@@ -244,7 +244,7 @@ async function main() {
       elapsed: 0,
       frames: [],
       workload: [],
-      gpu: gl ? gpuTiming(gl) : null,
+      gpu: gl ? gpuTiming(gl) : renderer.timing(),
       previous: null,
     }
     $('running').querySelector('div').style.width = '0%'

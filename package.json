@@ -11,7 +11,8 @@
     "guard": "node tools/session.mjs --guard",
     "session": "node tools/session.mjs",
     "check": "npm test && npm run build && node tools/check-build.mjs",
-    "check:webgl": "node tools/check-webgl.mjs"
+    "check:webgl": "node tools/check-webgl.mjs",
+    "check:webgpu": "node tools/check-webgpu.mjs"
   },
   "dependencies": {
     "three": "0.187.0"

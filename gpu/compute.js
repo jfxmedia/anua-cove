@@ -2,7 +2,7 @@
 // Keep the depth and wind fields resident on the same device as the island.
 import * as T from 'three'
 
-export function depthResolver(device) {
+export function depthResolver(device, timer) {
   const pipeline = device.createComputePipeline({
     layout: 'auto',
     compute: {
@@ -29,7 +29,7 @@ export function depthResolver(device) {
       ],
     })
     return (encoder) => {
-      const pass = encoder.beginComputePass()
+      const pass = encoder.beginComputePass({ timestampWrites: timer() })
       pass.setPipeline(pipeline)
       pass.setBindGroup(0, group)
       pass.dispatchWorkgroups(Math.ceil(output.width / 8), Math.ceil(output.height / 8))
@@ -38,7 +38,7 @@ export function depthResolver(device) {
   }
 }
 
-export function windField(device, register, size, spectrum) {
+export function windField(device, register, size, spectrum, timer) {
   const texture = new T.Texture()
   texture.wrapS = texture.wrapT = T.RepeatWrapping
   texture.generateMipmaps = false
@@ -84,7 +84,7 @@ export function windField(device, register, size, spectrum) {
       seconds[0] = time
       device.queue.writeBuffer(clock, 0, seconds)
       const commands = device.createCommandEncoder()
-      const pass = commands.beginComputePass()
+      const pass = commands.beginComputePass({ timestampWrites: timer() })
       pass.setPipeline(pipeline)
       pass.setBindGroup(0, group)
       pass.dispatchWorkgroups(size / 8, size / 8)

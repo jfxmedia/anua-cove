@@ -3,7 +3,7 @@ import { depthResolver } from './compute.js'
 
 // One reusable downsample pipeline per format. Limit every view to one
 // layer and mip so the source and destination subresources never overlap.
-function downsample(device) {
+function downsample(device, timer) {
   const formats = new Map()
   const module = device.createShaderModule({
     code: `
@@ -58,6 +58,7 @@ function downsample(device) {
     return (commands) => {
       for (const { view, group } of levels) {
         const pass = commands.beginRenderPass({
+          timestampWrites: timer(),
           colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store' }],
         })
         pass.setPipeline(pipeline)
@@ -82,12 +83,12 @@ function wrap(mode) {
 }
 const levels = (t, w, h) => (t.generateMipmaps ? 1 + Math.floor(Math.log2(Math.max(w, h))) : 1)
 
-export function textureStore(device) {
+export function textureStore(device, timer) {
   const U = GPUTextureUsage,
     images = new WeakMap(),
     targets = new WeakMap()
-  const mipmaps = downsample(device),
-    resolve = depthResolver(device)
+  const mipmaps = downsample(device, timer),
+    resolve = depthResolver(device, timer)
   const empty = new Map()
   function register(t, image, owned = false) {
     const dimension = t.isDataArrayTexture ? '2d-array' : image.dimension

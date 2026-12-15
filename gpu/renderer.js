@@ -1,6 +1,7 @@
 // Native WebGPU renderer for Anua's scene graph and custom materials.
 // All passes, including the mirrored camera, use the same queue.
 import * as T from 'three'
+import { timestamps } from './timing.js'
 import { textureStore } from './textures.js'
 import { windField } from './compute.js'
 import { geometryBuffers, parameters } from './buffers.js'
@@ -9,7 +10,9 @@ import { materialPipelines } from './pipelines.js'
 export async function makeGpuRenderer(canvas, onError) {
   const adapter = await navigator.gpu?.requestAdapter()
   if (!adapter) throw Error('A WebGPU adapter is unavailable on this browser or device.')
-  const device = await adapter.requestDevice()
+  const requiredFeatures = adapter.features.has('timestamp-query') ? ['timestamp-query'] : []
+  const device = await adapter.requestDevice({ requiredFeatures })
+  const timer = timestamps(device)
   let failure
   const lost = (message) => {
     if (failure) return
@@ -24,7 +27,7 @@ export async function makeGpuRenderer(canvas, onError) {
   const response = await fetch(ANUA_SHADERS)
   if (!response.ok) throw Error('Could not load the island shaders')
   const library = await response.json()
-  const images = textureStore(device),
+  const images = textureStore(device, timer.writes),
     geometry = geometryBuffers(device),
     uniforms = parameters(device)
   const materials = materialPipelines(device, library, geometry, uniforms, images)
@@ -78,7 +81,9 @@ export async function makeGpuRenderer(canvas, onError) {
     // The simulation can repack instance lists and modify texture layers
     // between views. Submit before the next pass overwrites those inputs.
     const commands = device.createCommandEncoder()
+    geometry.compact(commands, draws, timer.writes)
     const pass = commands.beginRenderPass({
+      timestampWrites: timer.writes(),
       colorAttachments: out.colors,
       depthStencilAttachment: out.depth,
     })
@@ -115,7 +120,8 @@ export async function makeGpuRenderer(canvas, onError) {
     initRenderTarget: images.target,
     initTexture: images.texture,
     copyTextureToTexture: images.copyTextureToTexture,
-    wind: (size, spectrum) => windField(device, images.register, size, spectrum),
+    wind: (size, spectrum) => windField(device, images.register, size, spectrum, timer.writes),
+    timing: timer.begin,
     compileAsync: materials.compileAsync,
     render,
     async settle() {

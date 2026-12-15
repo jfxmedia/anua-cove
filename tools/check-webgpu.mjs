@@ -1,0 +1,176 @@
+// Exercise the built island offline, including real WebGPU draws and compute.
+// SwiftShader checks correctness only. Do not publish these timings as FPS.
+import { launch } from './browser.mjs'
+import assert from 'node:assert/strict'
+import { mkdir } from 'node:fs/promises'
+import { resolve } from 'node:path'
+import sharp from 'sharp'
+
+const root = resolve('dist')
+const folder = process.env.TOUCH ? 'captures/webgpu-touch' : 'captures/webgpu'
+await mkdir(folder, { recursive: true })
+const browser = await launch([
+  '--enable-unsafe-webgpu',
+  '--use-angle=swiftshader',
+  '--enable-features=Vulkan',
+  '--use-vulkan=swiftshader',
+])
+const errors = []
+const touch = !!process.env.TOUCH
+const url = 'http://127.0.0.1:45872/gpu/?verify&stats=0&hour=9.7'
+async function open(supported) {
+  const page = await browser.newPage({
+    viewport: touch ? { width: 320, height: 480 } : { width: 480, height: 288 },
+    isMobile: touch,
+    hasTouch: touch,
+  })
+  page.setDefaultTimeout(240000)
+  await page.route('**/*', (r) => {
+    const { pathname, origin } = new URL(r.request().url())
+    const path = resolve(root, '.' + (pathname === '/gpu/' ? '/gpu/index.html' : pathname))
+    if (
+      origin !== 'http://127.0.0.1:45872' ||
+      !path.startsWith(root + '/') ||
+      pathname.startsWith('/api/')
+    ) {
+      errors.push('Unexpected request ' + pathname)
+      return r.abort()
+    }
+    return r.fulfill({ path })
+  })
+  page.on('pageerror', (e) => errors.push(e.message))
+  page.on('console', (m) => {
+    if (m.type() === 'error' && (supported || !m.text().includes('WebGPU adapter')))
+      errors.push(m.text().slice(0, 500))
+  })
+  await page.addInitScript((supported) => {
+    if (!supported) Object.defineProperty(navigator, 'gpu', { value: undefined })
+    const proto = HTMLCanvasElement.prototype,
+      get = proto.getContext
+    window.graphics = []
+    proto.getContext = function (type, ...args) {
+      if (type === 'webgpu' || type.startsWith('webgl')) graphics.push(type)
+      return get.call(this, type, ...args)
+    }
+    // Stop before the first free-running frame, even on very fast adapters.
+    new MutationObserver(() => {
+      if (document.body?.dataset.ready && !window.stopped) {
+        window.stopped = true
+        window.anua.stop()
+      }
+    }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-ready'] })
+  }, supported)
+  await page.goto(url)
+  await page.waitForFunction(() => document.body.dataset.ready || document.querySelector('#state a'))
+  return page
+}
+try {
+  const unsupported = await open(false)
+  assert.equal(await unsupported.locator('#state a').getAttribute('href'), '/water/')
+  assert.deepEqual(await unsupported.evaluate(() => window.graphics), [])
+  await unsupported.close()
+  const page = await open(true)
+  assert.deepEqual(errors, [])
+  assert.equal(await page.evaluate(() => document.body.dataset.ready), 'true')
+  assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
+  assert.match(await page.locator('#resolution').textContent(), /WebGPU/)
+  assert.equal(await page.evaluate(() => anua.view.indirect.mode), 'off')
+  assert.equal(await page.evaluate(() => anua.study.waves.backend), 'WebGPU')
+  assert((await page.evaluate(() => anua.study.waves.dispatches)) > 0)
+  await page.addStyleTag({ content: '#hud { display:none!important }' })
+  const frames = new Set()
+  async function capture(name) {
+    const info = await page.evaluate(async () => {
+      await anua.renderer.settle()
+      return anua.renderer.info.render
+    })
+    assert(
+      info.calls > 10 && info.calls < 600 && info.triangles > 10000,
+      name + ' ' + JSON.stringify(info),
+    )
+    const image = await page.screenshot({ path: folder + '/' + name + '.png' })
+    const stats = await sharp(image).stats()
+    assert(stats.channels[0].stdev > 2, name + ' has no detail')
+    frames.add(image.toString('base64'))
+    console.log(name, info.calls, 'draws', info.triangles, 'triangles')
+    assert.deepEqual(errors, [])
+  }
+  await capture('spring')
+  if (touch) {
+    const session = await page.context().newCDPSession(page)
+    const send = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints })
+    const a = { x: 54, y: 232, id: 17 },
+      b = { x: 201, y: 218, id: 25 }
+    const yaw = await page.evaluate(() => anua.player.yaw)
+    await send('touchStart', [a])
+    await send('touchStart', [a, b])
+    await send('touchMove', [
+      { ...a, y: 173 },
+      { ...b, x: 255 },
+    ])
+    const state = await page.evaluate(() => ({ forward: anua.read().forward, yaw: anua.player.yaw }))
+    assert(state.forward > 0.9 && state.yaw < yaw - 0.2)
+    await send('touchEnd', [])
+    assert.equal(await page.evaluate(() => anua.read().forward), 0)
+  }
+  await page.evaluate(() => anua.frame(-0.52, 2.38, -0.53, -0.27, 3.2, 9.7))
+  await capture('beach')
+  await page.evaluate(() => anua.frame(-1.06, -5.6, Math.PI + 0.24, 0.13, 4, 9.7))
+  await capture('turn')
+  await page.keyboard.press('v')
+  await page.keyboard.down('w')
+  const moved = await page.evaluate(() => {
+    anua.frame(-0.45, 19.35, -0.027, -0.146, 5, 9.7)
+    const z = anua.player.z
+    anua.advance(0.12)
+    return anua.player.third && anua.player.z < z
+  })
+  await page.keyboard.up('w')
+  assert(moved)
+  await capture('traveler')
+  await page.keyboard.press('v')
+  await page.keyboard.press('g')
+  await page.waitForFunction(() => anua.view.indirect.mode === 'on')
+  await page.evaluate(() => {
+    const selector = document.querySelector('#renderScale')
+    selector.value = '67'
+    selector.dispatchEvent(new Event('change'))
+    anua.frame(0.38, 28.13, -1.97, -0.13, 6, 9.7)
+  })
+  await capture('forest')
+  assert.match(await page.locator('#internal').textContent(), touch ? /214 × 322/ : /322 × 193/)
+  const timer = await page.evaluate(async () => {
+    const { renderer, view, player, t, hour } = anua
+    const gpu = renderer.timing()
+    if (!gpu) return null
+    const run = { gpu, elapsed: 1, tickStart: performance.now(), workload: [] }
+    view.render(player, t + 0.05, hour, undefined, run)
+    await renderer.settle()
+    await new Promise((r) => setTimeout(r, 50))
+    gpu.dispose()
+    return run.workload[0].gpu
+  })
+  if (timer) {
+    for (const name of ['scenery', 'sea', 'exposure'])
+      assert(Number.isFinite(timer[name]), name + ' timing')
+    console.log('Timestamp samples', Object.keys(timer))
+  }
+  await page.keyboard.press('g')
+  await page.evaluate(() => {
+    anua.study.active = false
+    anua.frame(-1.1, 1.2, 0.25, -0.21, 8, 21)
+  })
+  await capture('night')
+  await page.evaluate(() => {
+    anua.study.active = true
+    Object.assign(anua.player, { x: -2.27, z: -15.65, y: -0.86, yaw: 2.83, pitch: 0.08, diving: true })
+    anua.view.render(anua.player, 9.6, 9.7)
+  })
+  await capture('dive')
+  assert.equal(frames.size, 7)
+  assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
+  assert.deepEqual(errors, [])
+  console.log('WebGPU island passed on', await page.evaluate(() => anua.driver))
+} finally {
+  await browser.close()
+}
