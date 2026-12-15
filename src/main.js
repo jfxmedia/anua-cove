@@ -44,6 +44,8 @@ async function main() {
   })
   stage('Preparing light and water', 62)
   await new Promise(requestAnimationFrame)
+  if (import.meta.env.MODE === 'water')
+    loaded.study = (await import('../water/study.js')).createStudy()
   const view = createView(renderer, loaded)
   stage('Preparing the coast', 70)
   await new Promise(requestAnimationFrame)
@@ -503,7 +505,9 @@ async function main() {
       frames.length = 0
       sampled = now
     }
-    if (benchmark) {
+    if (import.meta.env.MODE === 'water' && loaded.study.running) {
+      loaded.study.frame(now)
+    } else if (benchmark) {
       const b = benchmark
       b.tickStart = now
       if (b.start === null) {
@@ -557,6 +561,13 @@ async function main() {
     ['inlet', [-6.9, -4.05, 2.71, -0.63, 2.26, 33]],
     ['wash', [-4.85, -5.4, 2.55, -0.48, 10.91, 25]],
   ])
+  if (import.meta.env.MODE === 'water') {
+    loaded.study.attach({
+      start, starts, player, driver, reset, setPerspective, lockOff, note,
+      busy: () => !ready || benchmark || body.classList.contains('menu'),
+      resolution, clock, seek: (t) => { time = t },
+    })
+  }
   if (start !== 'trail') {
     const [x, z, yaw, pitch, t, steps] = starts.get(start) ?? starts.get('beach')
     Object.assign(player, { x, z, y: land(x, z) + 1.62, yaw, heading: yaw, pitch })
@@ -631,6 +642,7 @@ async function main() {
         draw()
       },
     }
+    if (import.meta.env.MODE === 'water') window.anua.study = loaded.study
   }
   // Run the actual opening frame behind the cover too. This includes the
   // full-size post passes, caustics and water targets. Don't count the

@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { swellTest as test } from './swell-fixture.mjs'
 import { Spring } from '../src/spring.js'
 import { BranchFlow } from '../water/flow.js'
+import { Swash } from '../src/swash.js'
+import { measurement, shot } from '../water/route.js'
 
 function steps(stream, flow, n) {
   for (let j = 0; j < n; j++) {
@@ -49,7 +51,7 @@ test('resetting midway restores the bed and the tracer stays in spare atlas rows
     flow = new BranchFlow(stream),
     bed = stream.model.bed.slice()
   flow.down = true
-  steps(stream, flow, 27)
+  steps(stream, flow, 30)
   assert.notDeepEqual(stream.model.bed, bed)
   const { w, h } = stream,
     width = 2 * w,
@@ -62,4 +64,36 @@ test('resetting midway restores the bed and the tracer stays in spare atlas rows
   assert(data.some((v) => v > 127))
   flow.reset()
   assert.deepEqual(stream.model.bed, bed)
+})
+
+test('branch, plume and stream remain in step on JS and WebAssembly', () => {
+  const pair = [false, true].map((fast) => {
+    const swash = new Swash(true)
+    swash.flow.bake()
+    swash.installPool(true, fast)
+    assert.equal(!!swash.kernel, fast)
+    return new BranchFlow(swash.spring)
+  })
+  for (const closed of [true, false]) {
+    for (const flow of pair) {
+      flow.down = closed
+      steps(flow.spring, flow, 60)
+    }
+    const [a, b] = pair
+    for (const key of ['bed', 'depth', 'u', 'v', 'c'])
+      assert.deepEqual(a.spring.model[key], b.spring.model[key])
+    assert.deepEqual(a.silt, b.silt)
+  }
+})
+
+test('comparison uses elapsed time, independent of renderer and frame rate', () => {
+  const route = (fps) => Array.from({ length: 12 * fps }, (_, i) => shot(i / fps))
+  const phone = route(30),
+    pc = route(60)
+  for (let i = 0; i < phone.length; i++) assert.deepEqual(phone[i], pc[i * 2])
+  assert.equal(shot(0).name, 'Spring')
+  assert.equal(shot(4).name, 'Breakers')
+  assert(shot(10).y < -0.9)
+  assert.equal(measurement([20, 21, 30, 55]).stalls, 1)
+  assert.equal(measurement([20, 21, 30, 55]).p95, 55)
 })

@@ -49,7 +49,7 @@ export class BranchFlow {
     const before = this.fall
     this.fall = clamp(before + dt * (this.down ? 1.25 : -0.83))
     if (this.fall === before) return
-    const weight = smooth(0.72, 1, this.fall)
+    const weight = smooth(0.89, 0.96, this.fall)
     for (const { i, bed, rise } of this.footprint) {
       model.bed[i] = bed + rise * weight
       if (weight > 0 && model.depth[i] > 0.012) {
@@ -59,7 +59,7 @@ export class BranchFlow {
         this.elapsed = 0
       }
     }
-    if (before < 0.82 && this.fall >= 0.82) this.hit = true
+    if (before < 0.92 && this.fall >= 0.92) this.hit = true
   }
   after() {
     if (!this.dirty) return
@@ -100,7 +100,7 @@ export class BranchFlow {
     }
   }
   deflect(leaf, dt) {
-    if (this.fall < 0.82) return
+    if (this.fall < 0.92) return
     const a = along(leaf.x, leaf.z),
       b = across(leaf.x, leaf.z)
     if (a < 0 || a > snag.length || b < -0.04 || b > 0.17) return

@@ -25,7 +25,7 @@ try {
   // Playwright fulfills all assets directly from the local dist tree.
   await page.route('**/*', (route) => {
     const { pathname } = new URL(route.request().url())
-    const file = resolve(archive, '.' + (pathname === '/' ? '/index.html' : pathname))
+    const file = resolve(archive, '.' + pathname + (pathname.endsWith('/') ? 'index.html' : ''))
     return file.startsWith(archive + '/') ? route.fulfill({ path: file }) : route.abort()
   })
   await page.addInitScript((drawLimited) => {
@@ -162,7 +162,8 @@ try {
   page.on('console', (m) => {
     if (m.text().startsWith('SAMPLERS')) console.log(m.text())
   })
-  await page.goto('http://127.0.0.1:3191/?verify')
+  const route = process.argv.includes('--water') ? '/water/' : '/'
+  await page.goto('http://127.0.0.1:3191' + route + '?verify')
   await page.waitForFunction(() => {
     window.anua?.stop()
     return document.body.dataset.ready === 'true'

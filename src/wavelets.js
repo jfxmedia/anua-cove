@@ -181,6 +181,7 @@ export function waveletField(renderer, swash, u) {
     })
   const solve = material(propagate),
     normals = material(gradient)
+  if (import.meta.env?.MODE === 'water') swash.spring.study.waves.install(normals)
   const mesh = new T.Mesh(new T.PlaneGeometry(2, 2), solve),
     camera = new T.Camera(),
     scene = new T.Scene()

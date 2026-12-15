@@ -60,7 +60,19 @@ assert.equal(
 assert(!page.includes(inletEntry), 'main page must load independently')
 assert(!inlet.includes('globalThis.inletFiles='), 'hosted inlet must reuse public assets')
 for (const name of inletFiles) assert(assets.includes('assets/' + name), name)
-assert.equal(extra.length, 5, 'unexpected public files')
+const water = await readFile('dist/water/index.html', 'utf8')
+const waterEntry = water.match(/src="\/(water\/app-[a-f0-9]{16}\.js)"/)?.[1]
+assert(waterEntry && extra.includes(waterEntry), 'missing full island water study')
+const bundle = await readFile('dist/' + waterEntry)
+assert.equal(
+  waterEntry,
+  'water/app-' + createHash('sha256').update(bundle).digest('hex').slice(0, 16) + '.js',
+)
+assert(bundle.includes('Drop branch') && water.includes('<base href="/">'))
+assert(
+  !water.includes('src="/assets/index-') && !page.includes(waterEntry) && !inlet.includes(waterEntry),
+)
+assert.equal(extra.length, 7, 'unexpected public files')
 const digest = createHash('sha256')
 for (const f of shipped)
   digest.update(f + '\0').update(

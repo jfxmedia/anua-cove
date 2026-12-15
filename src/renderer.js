@@ -106,6 +106,7 @@ export function createView(renderer, loaded) {
   world.add(stone)
   const chase = followCamera(camera, u)
   const avatar = traveler(world, env, loaded, u)
+  if (import.meta.env?.MODE === 'water') loaded.study.build(env, renderer, world, u)
   const shadows = sunShadows(world, u, compact)
   const visibility = sceneryVisibility(world, u.sun.value, supportsTileBatches(renderer))
   // Install after static visibility indexing so the moving chips keep their transforms.
@@ -267,6 +268,7 @@ export function createView(renderer, loaded) {
       })
   }
   function dispose() {
+    if (import.meta.env?.MODE === 'water') loaded.study.dispose()
     const materials = new Set(),
       geometries = new Set()
     for (const root of [world, water.waterScene])
