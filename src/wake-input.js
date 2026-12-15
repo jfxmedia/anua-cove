@@ -1,3 +1,5 @@
+import { pullLoad, kickLoad } from './breaststroke.js'
+
 // Sparse forces in metres on an 8 m patch. The GPU owns the evolving
 // surface and tracers. CPU work here only touches the source footprints.
 const { abs, hypot, sin, round, max, min } = Math
@@ -72,7 +74,8 @@ export class WakeInput {
       vz: cut ? 0 : vz,
       time,
       strength: cut ? 0 : depthGain * sat((speed - 0.06) / 1.52),
-      phase: swimming ? stroke * 2 * Math.PI : (strideMetres * Math.PI) / 0.75,
+      phase: swimming ? stroke : (strideMetres * Math.PI) / 0.75,
+      rate: swimming ? (player.strokeRate ?? 0) : 6.8,
       swimming,
     }
     if (cut) {
@@ -117,25 +120,42 @@ export class WakeInput {
       const a = 1 / hypot(p.vx, p.vz)
       const fx = p.vx * a,
         fz = p.vz * a
-      const phase = sin(p.phase + (t - p.time) * (p.swimming ? 5 : 6.8))
-      // Separate alternating legs at the waterline. Swimming widens the
-      // separation and moves the shear back to the shoulders.
+      const clock = p.phase + (t - p.time) * p.rate
+      const phase = sin(clock)
+      const stroke = clock - Math.floor(clock)
+      const pull = p.swimming ? pullLoad(stroke) : 0
+      const kick = p.swimming ? kickLoad(stroke) : 0
+      // During the glide only the shoulders part the water. On the
+      // catch both forearms load together. The delayed kick sheds
+      // a second pair of vortices behind the hips.
       for (const side of [-1, 1]) {
-        const fore = p.swimming ? -0.16 + side * phase * 0.14 : side * phase * 0.17
-        const across = side * (p.swimming ? 0.245 : 0.118)
+        const fore = p.swimming ? 0.32 + 0.14 * pull : side * phase * 0.17
+        const across = side * (p.swimming ? 0.19 + 0.22 * pull : 0.118)
         this.stamp(
           px + fx * fore - fz * across,
           pz + fz * fore + fx * across,
-          p.swimming ? 0.34 : 0.24,
+          p.swimming ? 0.31 : 0.24,
           fx,
           fz,
-          p.strength * (0.88 + 0.34 * phase * side),
+          p.strength * (p.swimming ? 0.56 + 0.64 * pull : 0.88 + 0.34 * phase * side),
           side,
         )
+        if (kick > 0) {
+          const heel = side * (0.17 + 0.26 * kick)
+          this.stamp(
+            px - fx * 0.57 - fz * heel,
+            pz - fz * 0.57 + fx * heel,
+            0.32,
+            fx,
+            fz,
+            p.strength * kick * 0.84,
+            side,
+          )
+        }
       }
       // Shed finite vortices into the wake. Carry a little of the
       // travel velocity outwards, then let the spin diffuse and decay.
-      this.shed += 1 / (60 * a)
+      this.shed += (p.swimming ? 0.48 + 0.8 * pull + 1.2 * kick : 1) / (60 * a)
       if (this.shed > 0.247 && this.eddies.length < 24) {
         this.shed -= 0.247
         this.side = -this.side
@@ -148,7 +168,8 @@ export class WakeInput {
           vz: 0.12 * fz + side * 0.38 * fx,
           side,
           born: t,
-          strength: p.strength * (0.88 + 0.28 * side * phase),
+          strength:
+            p.strength * (p.swimming ? 0.46 + 0.4 * pull + 0.52 * kick : 0.88 + 0.28 * side * phase),
         })
       }
     }

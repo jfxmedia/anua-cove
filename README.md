@@ -64,7 +64,7 @@ This is a surface model. The paths are precomputed, and the wave history control
 
 [Compare five rendered views](docs/swim/compare.html) · [Water research and measurements](docs/SWIMMING.md)
 
-From the western rocks, head into the water to the right of the slanted boulder. From the trail, pass the main boulder on its left. At chest depth the traveler treads water. Push forward to swim. On touch screens the up arrow changes to a down arrow. Tap it or press **Space** to submerge. Look down or up as you swim to steer vertically. Press again to surface or stop swimming for a few seconds to float up. In first person, look up to see the sky refract through the waves.
+From the western rocks, head into the water to the right of the slanted boulder. From the trail, pass the main boulder on its left. At chest depth the traveler treads water. Push forward for a head-up breaststroke. Press **V** to see the hands gather, heels draw up and legs whip together. Release movement to tread in place while the current carries you. On touch screens the up arrow changes to a down arrow. Tap it or press **Space** to submerge. Look down or up as you swim to steer vertically. Press again to surface or stop swimming for a few seconds to float up. In first person, look up to see the sky refract through the waves.
 
 The larger swell arrives at irregular intervals, roughly once a minute. Look at the western shelf as it washes over the low stones. After the crest, water stays in hollows as the surrounding sand drains.
 
