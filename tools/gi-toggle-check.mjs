@@ -52,15 +52,7 @@ try {
     await page.keyboard.press('Escape')
     assert.equal(await page.locator('body.clean').count(), 0)
     await gi.hover()
-    await page.waitForFunction(
-      () => {
-        const b = document.getElementById('gi')
-        const label = getComputedStyle(b, '::before')
-        return label.visibility === 'visible' && label.content.includes('Global illumination')
-      },
-      null,
-      { timeout: 10000 },
-    )
+    assert.equal(await gi.evaluate((b) => getComputedStyle(b, '::before').content), 'none')
     await page.mouse.move(0, 0)
   }
   await page.screenshot({ path: dir + '/before.png' })
