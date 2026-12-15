@@ -109,6 +109,28 @@ test('a high face interrupts the jump with one grip, carries the body over the r
   }
 })
 
+test('faster routes retain the jump catch and traverse the whole contact track in both directions', () => {
+  for (const rise of [0.86, 1.56, 2.95]) {
+    const { p, tick } = leap(60, 1.5, rise)
+    while (p.airborne) tick()
+    const r = p.climb
+    const end = r.tracks[0].at(-1)[0]
+    assert(Math.abs(r.duration / end - (r.kind === 'step' ? 0.9 : 0.835)) < 1e-5)
+    r.sample(r.catchDuration * 0.75)
+    assert(Math.abs(r.clipTime - r.catchDuration * 0.75) < 1e-6)
+    r.sample(r.press)
+    const atPress = r.clipTime
+    for (const t of [r.press - 0.12, r.press + 0.06]) {
+      r.sample(t)
+      if (r.kind !== 'step') assert(Math.abs(r.clipTime - atPress - (t - r.press)) < 1e-6)
+    }
+    r.sample(r.duration)
+    assert(Math.abs(r.clipTime - end) < 1e-6)
+    r.sample(0)
+    assert.equal(r.clipTime, 0)
+  }
+})
+
 test('backing out of an airborne grip restores gravity instead of a floating stance', () => {
   const { p, tick } = leap(60, 1.44, 2.3)
   while (p.airborne) tick()

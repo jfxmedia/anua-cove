@@ -6,6 +6,10 @@ import { nearby } from './collisions.js'
 const { sin, cos, min, max, abs, hypot } = Math
 const mix = (a, b, f) => a + (b - a) * f
 
+// A 40 ms velocity ramp at the boundaries between travel and loading.
+// Outside the ramp this is exactly max(0, t), with no cumulative drift.
+const ramp = (t) => (t <= -0.02 ? 0 : t >= 0.02 ? t : (t + 0.02) ** 2 / 0.08)
+
 // Timed contacts in the approach frame, in metres. Equal adjacent targets
 // are planted in world space. A monotone cubic keeps the weight moving
 // between keys without overshooting a narrow ledge.
@@ -89,8 +93,7 @@ function path(r) {
     return null
   }
   const approach = max(0, front - (step ? 0.36 : 0.452))
-  // Shorten the first plant, leaving loaded holds and the final transfer
-  // at their original speed. A jumper is already driving into the face.
+  // A jumper is already driving into the face.
   const entry = r.catchDuration
     ? r.catchDuration * (tall ? 0.88 : 0.58)
     : (step ? 0.112 : tall ? 0.246 : 0.177) + approach * 0.38
@@ -122,6 +125,12 @@ function path(r) {
   const mount = press + 0.55,
     finish = mount + 0.92
   const duration = step ? entry + 0.5 + 0.42 * h : finish
+  // The contact keys use the source clip clock. Speed up travel between
+  // holds but reserve the whole jump blend and the loaded two-hand press.
+  const settle = r.catchDuration || 0
+  const planted = step ? 0 : 0.24
+  const free = duration - settle - planted
+  const pace = 1 - ((step ? 0.1 : 0.165) * duration) / free
   let extra = 0
   // Settle into the wall and alternate weight between feet. The chest is
   // near the surface while the loaded hip turns in under the reaching arm.
@@ -182,7 +191,7 @@ function path(r) {
     hip(press + 0.355, lip - 0.304, h + 0.29, -lead * 0.01, lean[2], -0.047 * lead, 0.116 * lead)
     // A broad scan can jut out below waist height. Limit the mean
     // horizontal speed as the hips cross this part of the shelf.
-    extra = max(0, abs(body.at(-1)[1] - body.at(-2)[1]) / 3.45 - 0.165)
+    extra = max(0, abs(body.at(-1)[1] - body.at(-2)[1]) / (3.45 * pace) - 0.165)
     hip(mount, lip - 0.115, h + 0.413, lead * 0.025, lean[3] * 0.87, 0.11 * lead, 0.085 * lead)
     hip(mount + 0.15, lip - 0.007, h + 0.467, lead * 0.075, lean[4] * 0.87, 0.223 * lead, -0.057 * lead)
     hip(mount + 0.32, lip + 0.079, h + 0.509, lead * 0.065, lean[5], 0.156 * lead, -0.067 * lead)
@@ -394,15 +403,25 @@ function path(r) {
     }
   }
   const tracks = [body, ...arms, ...legs]
+  r.tracks = tracks
+  r.clipTime = 0
   r.points = tracks.map((keys) => keys[0].slice(1))
   r.body = r.points[0]
-  r.duration = duration + extra
+  r.duration = settle + planted + (free + extra) * pace
   r.time = 0
-  r.press = step ? duration * 0.52 : press
+  r.press = step ? r.duration * 0.52 : settle + 0.15 + (press - settle - 0.15) * pace
   r.sample = (t) => {
-    // Retime all limb tracks together to keep the supporting palms fixed.
-    r.poseTime = t - extra * clamp((t - press - 0.19) / (0.165 + extra))
-    tracks.forEach((track, i) => sample(track, r.poseTime, r.points[i]))
+    // Keep r.time, press and duration in seconds. Every limb samples the
+    // same clip instant in both directions, including during a retreat.
+    const atGrip = t - r.press + 0.15
+    const moving =
+      (settle ? ramp(t - settle) : t) - (planted ? ramp(atGrip) - ramp(atGrip - planted) : 0)
+    const clip = t + moving * (1 / pace - 1)
+    const pose = clip - extra * clamp((clip - press - 0.19) / (0.165 + extra))
+    // The knee and elbow guides use clip time relative to the press.
+    r.poseTime = r.press + (pose - press)
+    r.clipTime = pose
+    tracks.forEach((track, i) => sample(track, pose, r.points[i]))
   }
   return true
 }
