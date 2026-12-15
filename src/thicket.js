@@ -2,6 +2,7 @@
 // material, then let the normal spatial index cull each pass independently.
 import * as T from 'three'
 import { geometry } from './geometry.js'
+import { trunk } from './collisions.js'
 import { crossing, land, rng, smooth } from './coast.js'
 import { stands } from './island.js'
 import { lianas } from './lianas.js'
@@ -203,6 +204,12 @@ export function thicket(env, hosts) {
     const tone = 0.74 + 0.72 * random()
     if (kind === 3) {
       stats.palms++
+      // The rigid core is the shared base of the six stalks. Their fans
+      // remain soft and keep using the existing brush hinges.
+      const radius = min(0.098, 0.033 + 0.031 * height)
+      const stem = trunk(x, z, 0, 0, radius, y + min(0.94, height * 0.69), 'palm')
+      stem.clearance = 0.115 + 0.14 * smooth(0.68, 1.46, height)
+      env.colliders.push(stem)
       for (let i = 0; i < 6; i++) {
         const opening = i / 5,
           len = height * (0.87 + random() * 0.36)

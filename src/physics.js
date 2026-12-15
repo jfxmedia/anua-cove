@@ -1,5 +1,6 @@
+import { stepLength, footLead, footWidth } from './gait.js'
 import { standingHeight, trackRock } from './rock-floor.js'
-import { startClimb, advanceClimb } from './climb.js'
+import { startClimb, advanceClimb, catchRock } from './climb.js'
 import { landingZ } from './jump-pose.js'
 import { nearby } from './collisions.js'
 import { resetSwimming, dive, propulsion, flotation, buoyancy } from './swimming.js'
@@ -16,7 +17,10 @@ export function resolve(p, colliders, pad = radius) {
       const o = candidates[i]
       // Large ellipses overlap even where the scanned ledges are clear.
       // Resolve actual neighbouring surfaces in trackRock while elevated.
-      if (o.shape && (p.support || p.departed)) continue
+      if (o.shape && (p.support || p.departed || (p.airborne && p.launchSpeed > 0))) continue
+      // The eye rises with the jump. Ground-level obstacles have no
+      // lower limit, but upper trunk sections can pass overhead.
+      if (o.bottom > p.y + 0.14) continue
       const dx = p.x - o.x,
         dz = p.z - o.z
       if (Math.max(Math.abs(dx), Math.abs(dz)) > Math.max(o.rx, o.rz) + pad) continue
@@ -24,10 +28,12 @@ export function resolve(p, colliders, pad = radius) {
         s = sin(o.a)
       let x = dx * c - dz * s,
         z = dx * s + dz * c
-      const k = hypot(x / (o.rx + pad), z / (o.rz + pad))
+      // Short palm rosettes need only ankle clearance.
+      const clearance = Math.min(pad, o.clearance ?? pad)
+      const k = hypot(x / (o.rx + clearance), z / (o.rz + clearance))
       if (k >= 1) continue
       if (k < 0.0001) {
-        x = o.rx + pad
+        x = o.rx + clearance
         z = 0
       } else {
         x /= k
@@ -71,6 +77,8 @@ export class Walker {
       climb: null,
       support: null,
       departed: null,
+      jumpSource: null,
+      missedGrips: new Set(),
       supportY: 0,
       approach: 0,
       lead: -1,
@@ -113,6 +121,8 @@ export class Walker {
     this.pushTime =
       (0.146 - 0.092 * Math.min(1, this.approach * 1.22)) * (1 - 0.31 * Math.min(this.depth, 1))
     this.launchIn = this.pushTime
+    this.jumpSource = this.support
+    this.missedGrips.clear()
     this.jumps++
     return true
   }
@@ -155,13 +165,17 @@ export class Walker {
     flotation(this, dt, time, eta)
     if (this.swimming) {
       this.launchIn = 0
+      this.jumpSource = null
       propulsion(this, forward, side, fast, dt, time)
     } else {
       const factor =
           (fast ? 3.54 : 2.32) /
-          (1 + Math.min(1, this.depth) * 0.96) /
+          (1 + clamp(this.depth - this.lift) * 0.96) /
           Math.max(1, hypot(forward, side)),
-        blend = 1 - exp(-14 * dt)
+        // Coasting off a rock retains horizontal momentum through the
+        // gap. Keep some steering, without a mid-air stop on key release.
+        drag = this.airborne && this.jumpSource ? (forward || side ? 3.8 : 0.38) : 14,
+        blend = 1 - exp(-drag * dt)
       this.vx += ((c * side - s * forward) * factor - this.vx) * blend
       this.vz += ((-s * side - c * forward) * factor - this.vz) * blend
     }
@@ -174,7 +188,13 @@ export class Walker {
       this.x = x0
       this.z = z0
     }
-    if (this.support || this.departed) trackRock(this, x0, z0, start, dt)
+    const leaping = this.airborne && this.launchSpeed > 0
+    if (leaping && this.throwTime > 0.38 && forward >= 0 && catchRock(this, start + this.lift)) {
+      this.throwTime += dt
+      this.projectile(dt, time)
+      return
+    }
+    if (this.support || this.departed || leaping) trackRock(this, x0, z0, start, dt)
     const travelled = hypot(this.x - x0, this.z - z0)
     const moving = travelled / dt
     this.throwTime += dt
@@ -215,6 +235,7 @@ export class Walker {
         if (this.lift <= 0 && airDt > 0) {
           this.lift = 0
           this.airborne = false
+          this.jumpSource = null
           this.landingSpeed = -this.vy
           this.vy = 0
           this.landedAgo = 0
@@ -244,7 +265,7 @@ export class Walker {
         this.strideMetres += travelled
         // Start from mid-stance, so the first step only needs half a stride.
         if (this.stride < 0.025 && moving < 0.025) this.gaitDistance = this.step * 0.75 + 0.35
-        else this.gaitDistance += travelled
+        else this.gaitDistance += (0.75 * travelled) / stepLength(this)
       }
       // Fast absorption followed by slower extension out of the landing.
       const u = this.landedAgo / 0.072
@@ -253,11 +274,12 @@ export class Walker {
       const next = Math.floor(this.gaitDistance / 0.75)
       if (next > this.step) {
         this.step = next
-        const shift = next % 2 ? -0.09 : 0.09,
+        const shift = (next % 2 ? -1 : 1) * footWidth(this),
+          lead = footLead(this),
           hc = cos(this.heading),
           hs = sin(this.heading)
-        const x = this.x + shift * hc - 0.385 * hs,
-          z = this.z - 0.385 * hc - shift * hs
+        const x = this.x + shift * hc - lead * hs,
+          z = this.z - lead * hc - shift * hs
         this.plant(x, z, this.heading, Math.sign(shift), time, 1 + 0.14 * this.running)
         const depth = this.surface(x, z, time) - (this.support ? floor : land(x, z))
         if (depth > 0.009) {
@@ -270,7 +292,9 @@ export class Walker {
           this.wetSteps++
         }
       }
-      const bob = this.airborne ? 0 : 0.023 * sin(this.strideMetres * 8.37758) * Math.min(1, moving)
+      const bob = this.airborne
+        ? 0
+        : 0.023 * -cos(this.gaitDistance * 8.37758 - 1.82 * this.running) * this.stride
       // Crossing a cliff edge changes the floor reference in a single step.
       // Keep the eye on the same world-space arc as the body.
       if (lastLift || this.airborne) this.y += floor - start + this.lift - lastLift
@@ -305,7 +329,7 @@ export class Walker {
     }
     if (
       nearby(this.colliders, b.x, b.z).some(
-        (o) => o.top > b.y && hypot(o.x - b.x, o.z - b.z) < Math.min(o.rx, o.rz),
+        (o) => o.top > b.y && !(o.bottom > b.y) && hypot(o.x - b.x, o.z - b.z) < Math.min(o.rx, o.rz),
       )
     )
       this.pebble = null

@@ -1,6 +1,7 @@
 import { clamp, smooth } from './coast.js'
 import { lift, lean } from './climb-motion.js'
 import { findRoute, locate } from './climb-route.js'
+import { nearby } from './collisions.js'
 
 const { sin, cos, min, max, abs, hypot } = Math
 const mix = (a, b, f) => a + (b - a) * f
@@ -88,7 +89,11 @@ function path(r) {
     return null
   }
   const approach = max(0, front - (step ? 0.36 : 0.452))
-  const entry = (step ? 0.14 : tall ? 0.31 : 0.224) + max(0, approach) * 0.44
+  // Shorten the first plant, leaving loaded holds and the final transfer
+  // at their original speed. A jumper is already driving into the face.
+  const entry = r.catchDuration
+    ? r.catchDuration * (tall ? 0.88 : 0.58)
+    : (step ? 0.112 : tall ? 0.246 : 0.177) + approach * 0.38
   hip(0, 0, 0.92)
   // The scan may bell out above its base. Leave room for the head
   // before the climber commits weight to the first pair of holds.
@@ -104,7 +109,7 @@ function path(r) {
   hip(
     entry,
     step ? approach - 0.035 : min(approach - 0.015, max(-0.21, setback(0.795))),
-    0.795,
+    r.catchDuration ? 0.92 + clamp(r.arrival * 0.048, -0.12, 0.08) : 0.795,
     -0.052 * lead,
     step ? 0.33 : tall ? 0.334 : 0.39,
     0.08 * lead,
@@ -112,11 +117,12 @@ function path(r) {
   const high = max(0.83, h - 0.78)
   const count = tall ? Math.ceil((high - 0.816) / 0.244) : 0
   const beat = 0.635
-  const grab = entry + (tall ? 0.37 : 0.263) + beat * count
+  const grab = entry + (tall ? 0.34 : r.catchDuration ? 0.132 : 0.219) + beat * count
   const press = grab + 0.285 + 0.132 * hypot(lip - front, 0.4)
   const mount = press + 0.55,
     finish = mount + 0.92
   const duration = step ? entry + 0.5 + 0.42 * h : finish
+  let extra = 0
   // Settle into the wall and alternate weight between feet. The chest is
   // near the surface while the loaded hip turns in under the reaching arm.
   if (tall) {
@@ -174,6 +180,9 @@ function path(r) {
       0.105 * lead,
     )
     hip(press + 0.355, lip - 0.304, h + 0.29, -lead * 0.01, lean[2], -0.047 * lead, 0.116 * lead)
+    // A broad scan can jut out below waist height. Limit the mean
+    // horizontal speed as the hips cross this part of the shelf.
+    extra = max(0, abs(body.at(-1)[1] - body.at(-2)[1]) / 3.45 - 0.165)
     hip(mount, lip - 0.115, h + 0.413, lead * 0.025, lean[3] * 0.87, 0.11 * lead, 0.085 * lead)
     hip(mount + 0.15, lip - 0.007, h + 0.467, lead * 0.075, lean[4] * 0.87, 0.223 * lead, -0.057 * lead)
     hip(mount + 0.32, lip + 0.079, h + 0.509, lead * 0.065, lean[5], 0.156 * lead, -0.067 * lead)
@@ -387,20 +396,62 @@ function path(r) {
   const tracks = [body, ...arms, ...legs]
   r.points = tracks.map((keys) => keys[0].slice(1))
   r.body = r.points[0]
-  r.duration = duration
+  r.duration = duration + extra
   r.time = 0
   r.press = step ? duration * 0.52 : press
-  r.sample = (t) => tracks.forEach((track, i) => sample(track, t, r.points[i]))
+  r.sample = (t) => {
+    // Retime all limb tracks together to keep the supporting palms fixed.
+    r.poseTime = t - extra * clamp((t - press - 0.19) / (0.165 + extra))
+    tracks.forEach((track, i) => sample(track, r.poseTime, r.points[i]))
+  }
   return true
 }
 
 export function startClimb(p) {
   const r = findRoute(p)
-  if (!r || !path(r)) return false
+  if (!r) return false
+  // Leave space to jump between rocks. A close wall or a deliberate
+  // standing mount still uses the normal hands-and-feet approach.
+  if (p.support && (r.rise < 0.55 || (r.front > 0.43 && hypot(p.vx, p.vz) > 0.4))) return false
+  return mount(p, r)
+}
+
+// A single probe just ahead of the body, within arm's reach. Only
+// attempt an expensive route search if the ballistic arc will fall short.
+export function catchRock(p, feet) {
+  const speed = hypot(p.vx, p.vz)
+  if (speed < 0.42 || p.vy < -5.4) return false
+  const reach = 0.42
+  const dx = p.vx / speed,
+    dz = p.vz / speed
+  if (-dx * sin(p.heading) - dz * cos(p.heading) < 0.5) return false
+  const x = p.x + dx * reach,
+    z = p.z + dz * reach
+  const t = min(reach / speed, max(0, p.vy / 9.81))
+  const clearance = feet + t * (p.vy - 4.905 * t)
+  for (const rock of nearby(p.colliders, x, z)) {
+    if (!rock.shape || rock === p.support || rock === p.jumpSource || p.missedGrips.has(rock)) continue
+    if (rock.top <= clearance + 0.045 || rock.shape.height(x, z) <= clearance + 0.045) continue
+    const r = findRoute(p, rock, feet, Math.atan2(-dx, -dz))
+    if (r && r.front <= 0.58 && r.lip <= 1.02) {
+      r.catchDuration = r.kind === 'step' ? 0.148 : 0.198
+      r.arrival = p.vy
+      r.releaseLift = p.lift
+      if (mount(p, r)) return true
+    }
+    // Overlapping, ungrippable rocks cost at most one search each per leap.
+    p.missedGrips.add(rock)
+  }
+  return false
+}
+
+function mount(p, r) {
+  if (!path(r)) return false
   r.heading = p.heading
   r.startY = p.y
   p.climb = r
   p.airborne = false
+  p.jumpSource = null
   p.lift = p.vy = p.landing = p.launchIn = p.pushTime = 0
   p.plants = [null, null]
   return true
@@ -433,6 +484,14 @@ export function advanceClimb(p, dt, forward, level) {
       p.support = r.rock
       p.supportY = r.base + r.rise
       p.departed = null
+    } else if (r.catchDuration) {
+      // Releasing a mid-air grip cannot leave a character standing in
+      // empty space. Return to the catch height and fall under gravity.
+      p.lift = r.releaseLift
+      p.airborne = true
+      p.launchSpeed = 0
+      p.vy = -0.45
+      if (!p.support) p.departed = r.rock
     }
     p.climb = null
     p.gaitDistance = p.step * 0.75 + 0.35

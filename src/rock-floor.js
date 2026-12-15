@@ -34,7 +34,7 @@ export function trackRock(p, x0, z0, oldFloor, dt) {
     if (!other.shape) continue
     if (onFootprint(other, p.x, p.z, 0.29)) overlap = other
     const height = other.shape.height(p.x, p.z)
-    if (height > oldFloor + p.lift + 0.13) {
+    if (height > oldFloor + p.lift + (p.airborne ? 0.045 : 0.13)) {
       p.x = x0
       p.z = z0
       return
@@ -45,6 +45,13 @@ export function trackRock(p, x0, z0, oldFloor, dt) {
     }
   }
   const drop = oldFloor - y
+  // Preserve a queued toe-off on the last patch of stone. Otherwise
+  // the takeoff crouch can cross the edge and turn a jump into a fall.
+  if (drop > 0.19 && p.launchIn > 0) {
+    p.x = x0
+    p.z = z0
+    return
+  }
   p.support = support
   p.supportY = y
   p.departed = support ? null : overlap

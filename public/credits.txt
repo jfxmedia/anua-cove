@@ -97,9 +97,9 @@ Blender-authored surface and dive clips,
 layered dark hair and beard, camp collar, cut edges and botanical fabric print.
 Exact source files and hashes are in tools/traveler-sources.json in the source archive.
 
-Climbing motion
+Walking, running and climbing motion
 The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
-Carnegie Mellon University Motion Capture Database, 01_02 and 81_14.
+Carnegie Mellon University Motion Capture Database, 35_01 and 09_01 for walk and run references, 01_02 and 81_14 for climbing.
 BVH conversion by Bruce Hahne. Sampled and retimed for hip, foot and torso movement.
 https://github.com/una-dinosauria/cmu-mocap/blob/master/READMEFIRST.txt
 Quaternius, Universal Animation Library 2 Standard, ClimbUp_1m_RM.

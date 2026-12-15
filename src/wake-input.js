@@ -74,7 +74,7 @@ export class WakeInput {
       vz: cut ? 0 : vz,
       time,
       strength: cut ? 0 : depthGain * sat((speed - 0.06) / 1.52),
-      phase: swimming ? stroke : (strideMetres * Math.PI) / 0.75,
+      phase: swimming ? stroke : ((player.gaitDistance ?? strideMetres) * Math.PI) / 0.75,
       rate: swimming ? (player.strokeRate ?? 0) : 6.8,
       swimming,
     }

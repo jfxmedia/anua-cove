@@ -108,7 +108,9 @@ export function bananas(env) {
     const girth = (0.095 + height * 0.019) * scale
     tube(base, (t) => girth * (1 + 0.23 * (1 - t) ** 6 - 0.52 * t * t), sheath, 9, 12)
     const lean = min(1, 1.37 / h) ** 2
-    if (h > 0.83) env.colliders.push(trunk(x, z, dx * lean, dz * lean, girth, y + h, 'banana'))
+    // A daughter pseudostem is solid even before it reaches waist
+    // height. The newest low suckers are still soft, as are the leaves.
+    if (age >= 0.23) env.colliders.push(trunk(x, z, dx * lean, dz * lean, girth, y + h, 'banana'))
     const count = age < 0.23 ? 4 : age < 0.79 ? 7 : 11
     for (let j = 0; j < count; j++) {
       const f = j / (count - 1),

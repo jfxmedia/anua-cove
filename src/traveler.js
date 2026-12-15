@@ -1,5 +1,5 @@
 import { climber } from './climb-pose.js'
-import { jumpArms, jumpPose } from './jump-pose.js'
+import { armAxes, jumpArms, jumpPose } from './jump-pose.js'
 import { strides } from './stride.js'
 import { swimmer } from './swim-pose.js'
 import * as T from 'three'
@@ -91,7 +91,17 @@ export function traveler(world, env, loaded, u) {
   }
   const place = strides(world, legs)
   const jump = {}
-  const swingArms = jumpArms(legs)
+  const axes = armAxes(legs)
+  const swingArms = jumpArms(legs, axes)
+  const armTarget = new Q(),
+    armAngle = new T.Euler()
+  const shoulder = new Q()
+  // Take a single local-space snapshot on the first frame of a catch.
+  // The moving root remains controlled by the rock and gravity.
+  const catchBones = Object.values(joints)
+  const flightPose = catchBones.map(() => new Q())
+  const flightHip = new V()
+  let catching = null
   const climbPose = climber(joints, legs)
   const swimPose = swimmer(actor, joints, legs, root, loaded.strokes)
   const { Spine, Neck, Locks } = joints
@@ -117,6 +127,20 @@ export function traveler(world, env, loaded, u) {
     capsule(leg.foot, leg.toe, 0.069)
   }
   function update(p, time, show) {
+    if (p.climb !== catching) {
+      catching = null
+      // A short jump can launch and reach the wall between two frames.
+      if (
+        p.climb?.catchDuration &&
+        time >= lastTime &&
+        time - lastTime < 0.25 &&
+        Math.hypot(actor.position.x - p.x, actor.position.z - p.z) < 0.85
+      ) {
+        catching = p.climb
+        flightHip.copy(Hips.position)
+        for (let i = 0; i < catchBones.length; i++) flightPose[i].copy(catchBones[i].quaternion)
+      }
+    }
     actor.visible = show
     const soles = u.soles.value
     soles.set(100, 100, 100, 100)
@@ -144,7 +168,10 @@ export function traveler(world, env, loaded, u) {
     const phi = (tau * p.gaitDistance) / 1.5
     const jog = p.running * gait,
       wade = smooth(0.04, 0.82, p.depth) * gait
-    const sway = sin(phi - 0.09) * gait
+    // Midstance happens sooner on a run. Absorb the landing, then
+    // extend through push-off while the other heel recovers.
+    const compression = cos(2 * phi - 1.72)
+    const sway = sin(phi + 0.12 + 0.47 * p.running) * gait
     const swing = cos(phi - 0.19) * gait
     const rest = (1 - gait) * (1 - reach) * landWeight
     const weight = sin(time * 0.72 + 0.67 * sin(time * 0.33)) * rest
@@ -163,35 +190,39 @@ export function traveler(world, env, loaded, u) {
     const lean =
       (0.078 -
         0.042 * rest +
-        0.056 * gait +
-        0.094 * jog +
+        (0.019 + 0.022 * cos(2 * phi - 0.72)) * gait +
+        (0.204 + 0.048 * compression - 0.025 * sin(2 * phi + 0.66)) * jog +
         0.456 * jump.swing +
         0.406 * brace +
         0.058 * reach +
         0.218 * tuck +
         0.069 * push +
         0.178 * jump.catch +
-        0.007 * acceleration) *
+        0.007 * acceleration +
+        0.012 * acceleration * gait) *
       landWeight
     const twist =
-      0.13 * swing +
+      0.12 * swing +
+      0.013 * jog * cos(phi + 0.35) +
       0.24 * cock -
       0.26 * release +
       0.155 * p.lead * (push + 0.24 * thrust - 0.34 * jump.flare)
     // Carry weight over the support leg. Counter-rotate the rib cage
     // against the pelvis and split gaze between the neck and skull.
     Hips.position.copy(root)
-    Hips.position.x += 0.033 * sway + swayIdle + 0.027 * p.lead * (load - push + 0.56 * brace)
-    Hips.position.z += -0.011 * rest + 0.134 * load + 0.124 * brace - 0.021 * gait - 0.042 * jump.air
+    Hips.position.x +=
+      (0.037 - 0.021 * p.running) * sway + swayIdle + 0.027 * p.lead * (load - push + 0.56 * brace)
+    Hips.position.z +=
+      -0.011 * rest + 0.134 * load + 0.124 * brace - 0.021 * gait - 0.041 * jog - 0.042 * jump.air
     Hips.rotation.set(
       -0.015 - 0.28 * lean,
-      0.107 * swing + 0.178 * p.lead * push + 0.028 * weight,
-      -0.045 * sway + 0.019 * bank - 0.025 * weight + 0.061 * p.lead * push,
+      0.111 * swing - 0.042 * jog * cos(phi - 0.56) + 0.178 * p.lead * push + 0.028 * weight,
+      -0.056 * sway + 0.019 * bank - 0.025 * weight + 0.061 * p.lead * push,
     )
     Spine.rotation.set(
       -0.42 * lean + 0.012 * breath,
       -0.89 * twist + 0.097 * view,
-      0.066 * sway + 0.014 * bank + 0.041 * weight,
+      0.084 * sway + 0.014 * bank + 0.041 * weight,
     )
     Chest.rotation.set(
       -0.3 * lean + 0.013 * breath,
@@ -229,14 +260,15 @@ export function traveler(world, env, loaded, u) {
     const heightGap = clamp(right.pose.y - left.pose.y, -0.19, 0.19) * min(support, other)
     Hips.rotation.z += heightGap * 0.35
     Chest.rotation.z -= heightGap * 0.25
-    const strideDrop = 0.038 + 0.03 * cos(2 * phi - 0.24)
+    const strideDrop = 0.021 + 0.022 * cos(2 * phi - 0.26)
+    const runDrop = 0.035 + 0.037 * compression
     let pelvis =
       root.y -
       0.022 +
       0.024 * rest +
       0.002 * breath -
       strideDrop * gait -
-      0.015 * jog -
+      (runDrop - strideDrop) * jog -
       0.172 * brace -
       0.147 * load -
       0.042 * tuck +
@@ -251,11 +283,17 @@ export function traveler(world, env, loaded, u) {
       delta.copy(thigh.position).applyQuaternion(Hips.quaternion)
       const dx = ankle.x - Hips.position.x - delta.x,
         dz = ankle.z - Hips.position.z - delta.z
-      const extension = leg.a + leg.b - 0.003
-      pelvis = min(
-        pelvis,
-        ankle.y - delta.y + sqrt(max(0.19, extension * extension - dx * dx - dz * dz)),
-      )
+      const extension = leg.a + leg.b - 0.004
+      const available = sqrt(max(0.19, extension * extension - dx * dx - dz * dz))
+      // In recovery let the ankle follow the hip. A foot that has
+      // already lifted should never pull the head down over a slope.
+      const limit = ankle.y - delta.y + available
+      if (!p.airborne && leg.lift > 0) {
+        ankle.y += max(0, pelvis + 0.009 - limit) * smooth(0.0, 0.23, leg.lift)
+      }
+      const ceiling = ankle.y - delta.y + available
+      const reserve = max(0, 0.036 - Math.abs(pelvis - ceiling))
+      pelvis = min(pelvis, ceiling) - (reserve * reserve) / 0.144
 
       // Elbow flexion trails shoulder reversal. Fingers curl into a loose
       // fist during a sprint and open on release and when paddling.
@@ -296,7 +334,31 @@ export function traveler(world, env, loaded, u) {
         sign * (0.15 + 0.085 * flex * gait),
         sign * 0.073,
       )
-      swingArms(p, i, jump, lean, reach * landWeight * (1 - reachArm * max(cock, release)))
+      // Calibrate against this rig's bent rest arms. Work relative to the
+      // trunk so the forward hand can sweep inward as the elbow draws back.
+      const free = 1 - reachArm * max(cock, release)
+      if (gait * free > 0) {
+        const axis = axes[i]
+        const armPhase = sign * cos(phi + 0.14 - 0.36 * p.running)
+        const driveAngle = -0.135 - 0.282 * armPhase + p.running * (-0.305 - 0.202 * armPhase)
+        const flexion =
+          0.48 - 0.092 * armPhase + 0.116 * flex + p.running * (1.073 - 0.046 * armPhase - 0.027 * flex)
+        const across = sign * (0.08 + 0.18 * p.running - 0.046 * armPhase)
+        const out = sign * (0.159 + 0.068 * p.running + 0.17 * wade + 0.013 * Math.abs(bank))
+        shoulder
+          .copy(Hips.quaternion)
+          .multiply(Spine.quaternion)
+          .multiply(Chest.quaternion)
+          .multiply(clavicle.quaternion)
+          .invert()
+        armTarget
+          .setFromEuler(armAngle.set(driveAngle, across, out, 'XZY'))
+          .multiply(axis.arm)
+          .premultiply(shoulder)
+        arm.quaternion.slerp(armTarget, gait * free)
+        elbow.quaternion.slerp(armTarget.setFromAxisAngle(axis.x, flexion - axis.flex), gait * free)
+      }
+      swingArms(p, i, jump, lean, reach * landWeight * free)
       const curl =
         (0.45 -
           0.09 * rest +
@@ -313,6 +375,11 @@ export function traveler(world, env, loaded, u) {
     legs.forEach(solve)
     if (p.climb) {
       climbPose(p.climb)
+      if (catching && catching.time < catching.catchDuration) {
+        const w = 1 - smooth(0, catching.catchDuration, catching.time)
+        Hips.position.lerp(flightHip, w)
+        for (let i = 0; i < catchBones.length; i++) catchBones[i].quaternion.slerp(flightPose[i], w)
+      }
       soles.set(100, 100, 100, 100)
     } else if (p.swimBlend > 0) {
       swimPose(p, y, time)

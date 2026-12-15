@@ -21,7 +21,7 @@ export function clearance(start, end, colliders, time, surface = tide, swim = fa
     if (y < land(x, z) + 0.24 || (!swim && y < surface(x, z, time) + 0.24))
       return Math.min(safe, (i - 1) / count)
     for (const o of nearby(colliders, x, z)) {
-      if (y > o.top + cushion) continue
+      if (y > o.top + cushion || y + 0.14 < o.bottom) continue
       if (o.shape && (falling || player?.climb || player?.support || player?.departed)) {
         const gap = y - o.shape.height(x, z)
         if (gap < 0.14) return Math.min(safe, (i - 1) / count)
