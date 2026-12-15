@@ -54,8 +54,9 @@ export function flotation(p, dt, time, level) {
     p.swimming = p.diving = false
     p.vy = 0
     p.landedAgo = 1
-    p.diveDepth = p.submersion = 0
+    p.diveDepth = 0
   }
+  if (!p.swimming) p.submersion = max(0, p.submersion - 4 * dt)
   p.swimBlend += ((p.swimming ? 1 : 0) - p.swimBlend) * (1 - exp(-dt * 6.2))
   if (p.swimBlend < 0.0001) {
     p.swimBlend = p.swimTilt = p.effort = p.strokeRate = 0
@@ -69,10 +70,7 @@ export function propulsion(p, forward, side, fast, dt, time) {
   p.effort += (effort - p.effort) * (1 - exp(-dt * 4.1))
   // Treading has its own scull. A stroke starts with a pull and
   // pauses as the feet drop underneath the swimmer at rest.
-  p.strokeRate = max(
-    0.33 * p.submersion,
-    smooth(0.012, 0.28, p.effort) * (0.38 + p.effort * (fast ? 0.43 : 0.245)),
-  )
+  p.strokeRate = smooth(0.012, 0.28, p.effort) * (0.38 + p.effort * (fast ? 0.43 : 0.245))
   const old = p.stroke
   p.stroke += dt * p.strokeRate
   const pull = drive(p.stroke % 1)
