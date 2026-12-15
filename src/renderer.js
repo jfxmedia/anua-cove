@@ -18,6 +18,7 @@ import { lightField } from './light-field.js'
 import { waterSettings } from './quality.js'
 import { irradiance } from './irradiance.js'
 import { exposure } from './exposure.js'
+import { rockGrit } from './rock-grit.js'
 import { traveler } from './traveler.js'
 import { followCamera } from './camera.js'
 import { sunShadows } from './shadows.js'
@@ -107,6 +108,13 @@ export function createView(renderer, loaded) {
   const avatar = traveler(world, env, loaded, u)
   const shadows = sunShadows(world, u, compact)
   const visibility = sceneryVisibility(world, u.sun.value, supportsTileBatches(renderer))
+  // Install after static visibility indexing so the moving chips keep their transforms.
+  const grit = rockGrit(
+    world,
+    loaded.meshes['pebble-lo'],
+    env.material('pebble', ['DOUBLE', 'STRANDED']),
+    avatar.actor,
+  )
   const base = new T.WebGLRenderTarget(1, 1)
   base.samples = u.multisample.value ? 4 : 0
   base.depthTexture = new T.DepthTexture(1, 1, T.UnsignedIntType)
@@ -178,6 +186,7 @@ export function createView(renderer, loaded) {
     marks.draw(renderer, player, time, hour)
     const show = chase.update(player, time)
     avatar.update(player, time, show)
+    grit.update(player, time)
     brush.step(avatar.body, time)
     dew.step(time, hour)
     if (pebble) avatar.followGrip(player, stone.position)
@@ -302,6 +311,7 @@ export function createView(renderer, loaded) {
     metering.reset()
     water.reset()
     dew.reset()
+    grit.reset()
     marks.reset()
     brush.reset()
     swash.reset()

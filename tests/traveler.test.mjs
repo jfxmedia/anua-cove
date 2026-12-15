@@ -225,3 +225,38 @@ test('stone follows the grip during windup and rejoins its unchanged flight befo
     if (j >= 16) assert(pos.distanceTo(p.pebble) < 1e-5)
   }
 })
+
+test('brisk walking and running have distinct, frame-rate independent whole-body strides', () => {
+  for (const hz of [30, 60, 144]) {
+    for (const fast of [false, true]) {
+      const { p, pose, point } = fixture()
+      Object.assign(p, { x: -8.25, z: 5.25, heading: -Math.PI / 2, yaw: -Math.PI / 2 })
+      let steps,
+        leanSum = 0,
+        recovery = 0,
+        flexSum = 0
+      for (let frame = 1; frame <= 3 * hz; frame++) {
+        const time = frame / hz
+        p.move({ ...forward, fast }, 1 / hz, time)
+        pose(time)
+        if (frame === hz) steps = p.gaitDistance / 0.75
+        if (frame <= hz) continue
+        const hip = point('Hips')
+        const spine = point('Neck').sub(hip)
+        const elbow = point('ElbowL')
+        const upper = elbow.clone().sub(point('ArmL'))
+        flexSum += upper.angleTo(point('HandL').sub(elbow))
+        leanSum += Math.atan2(spine.x, spine.y)
+        recovery = Math.max(recovery, hip.x - point('FootL').x)
+      }
+      const toMeanDegrees = 180 / (Math.PI * 2 * hz)
+      const lean = leanSum * toMeanDegrees,
+        bend = flexSum * toMeanDegrees
+      const cadence = (p.gaitDistance / 0.75 - steps) * 30
+      assert(Math.abs(cadence - (fast ? 174 : 162)) < 2, 'contact cadence ' + cadence)
+      assert(fast ? lean > 14 && lean < 23 : lean > 4 && lean < 11, 'forward lean ' + lean)
+      assert(fast ? bend > 75 && bend < 105 : bend > 12 && bend < 44, 'elbow flexion ' + bend)
+      assert(fast ? recovery > 0.49 : recovery > 0.34, 'rearward ankle recovery ' + recovery)
+    }
+  }
+})

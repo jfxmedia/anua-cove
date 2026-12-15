@@ -25,7 +25,7 @@ export function nearby(list, x, z, radius = 0) {
 
 // Orient a trunk's footprint along the lean between its base and chest
 // height. High overhangs remain walkable even on the low coconut palms.
-export function trunk(x, z, dx, dz, width, top, kind) {
+export function trunk(x, z, dx, dz, width, top, kind, bottom) {
   const span = Math.hypot(dx, dz)
   return {
     x: x + dx * 0.5,
@@ -34,6 +34,7 @@ export function trunk(x, z, dx, dz, width, top, kind) {
     rz: width,
     a: Math.atan2(-dz, dx),
     top,
+    bottom,
     kind,
   }
 }

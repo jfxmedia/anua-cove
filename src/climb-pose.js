@@ -107,7 +107,9 @@ export function climber(joints, limbs) {
     active = r
     clock = r.time
     const [d, y, lateral, lean, twist, bank] = r.body
-    const w = smooth(0, 0.157, r.time) * smooth(0, 0.114, r.duration - r.time)
+    const poseTime = r.poseTime ?? r.time
+    // Catches blend from the last rendered jump in the traveler rig.
+    const w = (r.catchDuration ? 1 : smooth(0, 0.136, r.time)) * smooth(0, 0.114, r.duration - r.time)
     const brace = r.kind === 'step' ? 0 : smooth(0, 0.3, r.time) * smooth(0, 0.38, r.duration - r.time)
     Hips.position.lerp(goal.set(0, 0.92, 0), w)
     angle(Hips, -lean * 0.42, twist, -bank * 0.75, w)
@@ -131,7 +133,7 @@ export function climber(joints, limbs) {
       parent.copy(Hips.quaternion)
       const lead = r.side === s
       const phase =
-        r.kind === 'step' ? (r.time - r.press) / r.duration + 0.43 : (r.time - r.press - 0.24) / 0.81
+        r.kind === 'step' ? (r.time - r.press) / r.duration + 0.43 : (poseTime - r.press - 0.24) / 0.81
       const cursor = clamp(phase) * (bend.length - 1)
       const slot = Math.min(Math.floor(cursor), bend.length - 2)
       const k = lead ? 0 : 1
@@ -161,7 +163,7 @@ export function climber(joints, limbs) {
       // Clear the rising knee by opening the elbow of the released hand.
       const free =
         s === r.side && r.kind !== 'step'
-          ? smooth(0.128, 0.251, r.time - r.press) * smooth(0.98, 0.763, r.time - r.press)
+          ? smooth(0.128, 0.251, poseTime - r.press) * smooth(0.98, 0.763, poseTime - r.press)
           : 0
       pole.set(s * (0.86 - 0.28 * high + 0.36 * free), -0.53 + 1.05 * free, 0.71)
       direction.set(-s * 0.12, grip[3] * 1.02 - 0.14, -1 + 0.73 * grip[3]).normalize()

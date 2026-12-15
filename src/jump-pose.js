@@ -85,8 +85,8 @@ export function jumpPose(p, out) {
 // Calibrate the shoulder and hinge axes once from the actual mesh. Shoulder
 // flexion now sweeps about the ribcage, elbow flexion about the upper arm.
 // The open palm trails each reversal and the leading wrist softens at apex.
-export function jumpArms(legs) {
-  const neutral = legs.map(({ elbow, hand }) => {
+export function armAxes(legs) {
+  return legs.map(({ elbow, hand }) => {
     const axis = elbow.position.clone().normalize()
     const radial = hand.position.clone().normalize()
     const x = axis.clone().cross(radial).normalize()
@@ -94,6 +94,8 @@ export function jumpArms(legs) {
     const arm = new T.Quaternion().setFromRotationMatrix(basis).invert()
     return { arm, x, flex: axis.angleTo(radial) }
   })
+}
+export function jumpArms(legs, neutral = armAxes(legs)) {
   const target = new T.Quaternion()
   const angles = new T.Euler()
   return (p, i, jump, lean, weight) => {

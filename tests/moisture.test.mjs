@@ -70,7 +70,7 @@ test('foot contact comes from stride distance, goes quiet in flight and resumes 
     (...args) => hits.push(args),
   )
   const input = { side: 0, forward: 1, fast: false }
-  // Mid-stance start, then alternating plants every 75 cm.
+  // The brisk walk stamps the sand at the new 86 cm spacing.
   p.move(input, 1, 1)
   assert.deepEqual(
     hits.map((h) => h[3]),
@@ -78,7 +78,7 @@ test('foot contact comes from stride distance, goes quiet in flight and resumes 
   )
   const along = (hit) => -hit[0] * Math.sin(p.heading) - hit[1] * Math.cos(p.heading)
   for (let i = 1; i < hits.length; i++) {
-    assert(Math.abs(along(hits[i]) - along(hits[i - 1]) - 0.75) < 0.027)
+    assert(Math.abs(along(hits[i]) - along(hits[i - 1]) - 0.86) < 0.027)
   }
   p.jump(1)
   p.move(input, 0.55, 1.55)

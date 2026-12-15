@@ -1,4 +1,5 @@
 import { land } from './coast.js'
+import { nearby } from './collisions.js'
 import { standingHeight, onFootprint } from './rock-floor.js'
 
 // Climb coordinates in metres: distance into the wall, elevation relative
@@ -9,10 +10,11 @@ export function locate(route, d, side = 0) {
 
 function clear(route, list, d, y, pad) {
   const [x, z] = locate(route, d)
-  for (const o of list) {
+  for (const o of nearby(list, x, z, pad)) {
     if (
       o === route.rock ||
       o === route.from ||
+      o.bottom > route.base + y + 1.74 ||
       o.top <= route.base + y + 0.08 ||
       !onFootprint(o, x, z, pad)
     )
@@ -36,7 +38,7 @@ function landing(r, list) {
   for (let k = 1; k <= 42; k++) {
     const d = k * 0.055
     const y = r.height(d)
-    if (y < 0.13) continue
+    if (y < r.minRise) continue
     high = Math.max(y, high)
     if (edge === undefined) {
       edge = d
@@ -81,27 +83,30 @@ function landing(r, list) {
   }
 }
 
-// Probe only on a new jump request. The broad phase tests a short fan,
-// then inspect the actual transformed scan. Ignore trees and driftwood.
-export function findRoute(p) {
-  const base = standingHeight(p)
+// Probe on a jump request or a detected mid-air contact. At contact
+// test only that scan, relative to the airborne feet and travel direction.
+export function findRoute(p, target, base = standingHeight(p), heading = p.yaw) {
   const candidates = []
-  for (const rock of p.colliders) {
-    if (!rock.shape || rock === p.support || rock.top < base + 0.13) continue
+  // On foot a 13 cm lip is walkable. In the air the same margin
+  // would let the legs pass into a shelf on the descending arc.
+  const minRise = target ? 0.045 : 0.13
+  for (const rock of target ? [target] : p.colliders) {
+    if (!rock.shape || rock === p.support || rock.top < base + minRise) continue
     const x = rock.x - p.x,
       z = rock.z - p.z
     const d = Math.hypot(x, z)
     if (d > Math.max(rock.rx, rock.rz) + 1.21) continue
     const yaw = Math.atan2(-x, -z)
-    const delta = Math.atan2(Math.sin(yaw - p.yaw), Math.cos(yaw - p.yaw))
+    const delta = Math.atan2(Math.sin(yaw - heading), Math.cos(yaw - heading))
     if (Math.abs(delta) > 1.12) continue
-    const aim = p.yaw + delta * 0.61
+    const aim = heading + delta * 0.61
     candidates.push({
       rock,
       from: p.support,
       x: p.x,
       z: p.z,
       base,
+      minRise,
       aim,
       dx: -Math.sin(aim),
       dz: -Math.cos(aim),

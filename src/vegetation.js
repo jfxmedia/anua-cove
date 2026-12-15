@@ -7,12 +7,13 @@ import { thicket } from './thicket.js'
 import { trunk } from './collisions.js'
 import { leePalms, gap, plantStands } from './island.js'
 import { bananas } from './musa.js'
+import { onTree } from './lianas.js'
 import { setback, inlandShift, coveSurvey, land, trail, rng } from './coast.js'
 import { geometry } from './geometry.js'
 const { PI, sin, cos, abs } = Math
 // Arch each blade along its rib and fold the two sides independently.
 // Geometry holds up when looking straight into a crown from below.
-function palms(env, trees, rand, trunks) {
+function palms(env, trees, rand, trunks, limbs) {
   const { add, material, colliders, swash, compact } = env
   const stem = material('bark', ['LOCAL_COLOR', 'DOUBLE', 'BARK', 'COCONUT'])
   const leaf = material('frond', ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'FROND'])
@@ -32,7 +33,8 @@ function palms(env, trees, rand, trunks) {
     if (z >= 14 && z < 57) trunks.push({ x, y: base, z, h: H, bark: bark.P, start, sides: m, rings: L })
     const drift = (rand() - 0.5) * 1.02
     const chest = Math.min(1, 1.57 / H)
-    const lean = chest * chest * (2.32 - 1.32 * chest)
+    const curve = (t) => t * t * (2.32 - 1.32 * t)
+    const lean = curve(chest)
     colliders.push(
       trunk(
         x,
@@ -44,9 +46,26 @@ function palms(env, trees, rand, trunks) {
         'palm',
       ),
     )
+    // At head height the strongly leaning coconuts have already
+    // curved clear of their chest-height footprint. Follow the bark
+    // through the upper reach of a jump, leaving room to walk under it.
+    let from = chest
+    for (const height of [1.99, 2.35, 2.72]) {
+      const t = Math.min(1, height / H)
+      const q = curve(t)
+      const u = curve(from)
+      const rx = x + lx * u + sin(from * PI) * drift,
+        rz = z + lz * u
+      const dx = x + lx * q + sin(t * PI) * drift - rx,
+        dz = z + lz * q - rz
+      if (Math.hypot(dx, dz) < 0.085) continue
+      const width = (0.183 - 0.078 * from) * (0.72 + H * 0.038)
+      limbs.push(trunk(rx, rz, dx, dz, width, base + t * H, 'palm', base + from * H))
+      from = t
+    }
     for (let j = 0; j <= L; j++) {
       const t = j / L,
-        q = t * t * (2.32 - 1.32 * t)
+        q = curve(t)
       const cx = x + lx * q + sin(t * PI) * drift,
         cz = z + lz * q
       const radius =
@@ -76,9 +95,10 @@ function palms(env, trees, rand, trunks) {
 export function plant(env, trees) {
   const { batch, material, colliders, swash, compact } = env,
     rand = rng(778)
-  const trunks = []
-  palms(env, trees, rand, trunks)
-  palms(env, leePalms, rng(7083), trunks)
+  const trunks = [],
+    limbs = []
+  palms(env, trees, rand, trunks, limbs)
+  palms(env, leePalms, rng(7083), trunks, limbs)
   const leaves = material('pachira', ['FOLIAGE', 'LOCAL_COLOR', 'COMPOUND', 'DOUBLE']),
     wood = material('tree', ['DOUBLE', 'WOOD'])
   const hosts = []
@@ -92,8 +112,24 @@ export function plant(env, trees) {
     batch('tree' + id, wood, x, y, z, s, s, s, a, [0.66, 0.62, 0.57])
     batch('leaves' + id, leaves, x, y, z, s, s, s, a, [tone * 0.87, tone, tone * 0.82])
     // The scanned tree forks towards local -Z above the root flare.
-    const lean = 0.042 * s
-    if (s > 1.5) colliders.push(trunk(x, z, -sin(a) * lean, -cos(a) * lean, 0.023 * s, y + s, 'tree'))
+    const lean = 0.042 * s,
+      dx = -sin(a) * lean,
+      dz = -cos(a) * lean
+    colliders.push(trunk(x, z, dx, dz, 0.023 * s, y + s, 'tree'))
+    // Both detail levels of Pachira have the same three-way fork.
+    // Match the main branch used by the vines and the two lower boughs
+    // measured on the wood scan. Stop at the reach of a jumping player.
+    const t = Math.min(0.45, 0.059 + 2.37 / s)
+    const tip = onTree({ x, y, z, h: s, a }, t)
+    function fork(u, v, radius) {
+      limbs.push(trunk(x + dx, z + dz, u - dx, v - dz, radius * s, y + t * s, 'tree', y + 0.13 * s))
+    }
+    fork(tip.x - x, tip.z - z, 0.016)
+    function side(u, v, radius) {
+      fork(s * (cos(a) * u + sin(a) * v), s * (cos(a) * v - sin(a) * u), radius)
+    }
+    side(-Math.min(0.11, 0.028 + 0.58 * (t - 0.14)), -0.055, 0.012)
+    side(-Math.min(0.057, 0.014 + 0.26 * (t - 0.2)), -0.016 + 0.5 * (t - 0.2), 0.018)
     swash.brush(x, z, 0.42 * s, 0.42 * s, 0, 0.72)
   }
   for (const [x, z, h] of [
@@ -173,6 +209,9 @@ export function plant(env, trees) {
   // On the lower ridge let one crown arch over the path from the
   // spring side. Keep the trunk out of the line to the cove.
   broadleaf(1.68, 13.68, 8.45, true, 1.89)
+  // Stand spacing uses the original root centers. Register overhead
+  // limbs only after that layout is fixed so no planted meshes move.
+  colliders.push(...limbs)
   bananas(env)
   return { ...thicket(env, hosts), ...epiphytes(env, hosts, trunks), ...forestFloor(env, hosts) }
 }
