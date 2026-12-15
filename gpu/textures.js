@@ -1,0 +1,247 @@
+import * as T from 'three'
+import { depthResolver } from './compute.js'
+
+// One reusable downsample pipeline per format. Limit every view to one
+// layer and mip so the source and destination subresources never overlap.
+function downsample(device, timer) {
+  const formats = new Map()
+  const module = device.createShaderModule({
+    code: `
+  @group(0) @binding(0) var src: texture_2d<f32>;
+  @group(0) @binding(1) var tap: sampler;
+  struct Corner { @builtin(position) p:vec4f, @location(0) uv:vec2f }
+  @vertex fn vertex(@builtin(vertex_index) id:u32)->Corner {
+    let uv=vec2f(f32((id<<1u)&2u),f32(id&2u));
+    return Corner(vec4f(uv*vec2f(2,-2)+vec2f(-1,1),0,1),uv);
+  }
+  @fragment fn fragment(in:Corner)->@location(0) vec4f {
+    return textureSampleLevel(src,tap,in.uv,0.);
+  }`,
+  })
+  const sampler = device.createSampler({ minFilter: 'linear', magFilter: 'linear' })
+  return (image) => {
+    const { format } = image
+    if (!formats.has(format))
+      formats.set(
+        format,
+        device.createRenderPipeline({
+          layout: 'auto',
+          vertex: { module },
+          fragment: { module, targets: [{ format }] },
+        }),
+      )
+    const pipeline = formats.get(format),
+      levels = []
+    for (let layer = 0; layer < image.depthOrArrayLayers; layer++) {
+      let prev
+      for (let mip = 0; mip < image.mipLevelCount; mip++) {
+        const view = image.createView({
+          dimension: '2d',
+          baseArrayLayer: layer,
+          arrayLayerCount: 1,
+          baseMipLevel: mip,
+          mipLevelCount: 1,
+        })
+        if (prev) {
+          const group = device.createBindGroup({
+            layout: pipeline.getBindGroupLayout(0),
+            entries: [
+              { binding: 0, resource: prev },
+              { binding: 1, resource: sampler },
+            ],
+          })
+          levels.push({ view, group })
+        }
+        prev = view
+      }
+    }
+    return (commands) => {
+      for (const { view, group } of levels) {
+        const pass = commands.beginRenderPass({
+          timestampWrites: timer(),
+          colorAttachments: [{ view, loadOp: 'clear', storeOp: 'store' }],
+        })
+        pass.setPipeline(pipeline)
+        pass.setBindGroup(0, group)
+        pass.draw(3)
+        pass.end()
+      }
+    }
+  }
+}
+function formatOf(t) {
+  if (t.format === T.RedFormat) return 'r8unorm'
+  if (t.format === T.RGFormat) return 'rg8unorm'
+  return t.type === T.FloatType ? 'rgba32float' : 'rgba8unorm'
+}
+function wrap(mode) {
+  return mode === T.RepeatWrapping
+    ? 'repeat'
+    : mode === T.MirroredRepeatWrapping
+      ? 'mirror-repeat'
+      : 'clamp-to-edge'
+}
+const levels = (t, w, h) => (t.generateMipmaps ? 1 + Math.floor(Math.log2(Math.max(w, h))) : 1)
+
+export function textureStore(device, timer) {
+  const U = GPUTextureUsage,
+    images = new WeakMap(),
+    targets = new WeakMap()
+  const mipmaps = downsample(device, timer),
+    resolve = depthResolver(device, timer)
+  const empty = new Map()
+  function register(t, image, owned = false) {
+    const dimension = t.isDataArrayTexture ? '2d-array' : image.dimension
+    const view = image.createView({ dimension })
+    const nearest =
+      t.magFilter === T.NearestFilter || t.type === T.FloatType || image.format === 'r32float'
+    const filter = nearest ? 'nearest' : 'linear'
+    const sampler = device.createSampler({
+      addressModeU: wrap(t.wrapS),
+      addressModeV: wrap(t.wrapT),
+      addressModeW: wrap(t.wrapR),
+      minFilter: filter,
+      magFilter: filter,
+      mipmapFilter: filter,
+      maxAnisotropy: nearest ? 1 : Math.min(t.anisotropy, 16),
+      compare: t.compareFunction ? 'less-equal' : undefined,
+    })
+    const record = { image, view, sampler, version: t.version, owned }
+    images.set(t, record)
+    return record
+  }
+  function target(rt) {
+    if (targets.has(rt)) return targets.get(rt)
+    const { width, height } = rt,
+      size = [width, height],
+      sampleCount = rt.samples || 1
+    const cleanup = [],
+      finish = []
+    function create(params) {
+      const image = device.createTexture({ size, ...params })
+      cleanup.push(image)
+      return image
+    }
+    const formats = rt.textures.map(formatOf)
+    const colors = rt.textures.map((t, i) => {
+      const format = formats[i]
+      const image = create({
+        format,
+        usage: U.RENDER_ATTACHMENT | U.TEXTURE_BINDING,
+        mipLevelCount: levels(t, width, height),
+      })
+      register(t, image)
+      if (image.mipLevelCount > 1) finish.push(mipmaps(image))
+      const out = image.createView({ mipLevelCount: 1 })
+      if (sampleCount === 1) return { view: out, loadOp: 'clear', storeOp: 'store' }
+      const multi = create({ format, sampleCount, usage: U.RENDER_ATTACHMENT })
+      return { view: multi.createView(), resolveTarget: out, loadOp: 'clear', storeOp: 'discard' }
+    })
+    let depth
+    if (rt.depthBuffer) {
+      const t = rt.depthTexture
+      const image = create({
+        format: 'depth24plus',
+        sampleCount,
+        usage: U.RENDER_ATTACHMENT | (t ? U.TEXTURE_BINDING : 0),
+      })
+      depth = {
+        view: image.createView(),
+        depthLoadOp: 'clear',
+        depthClearValue: 1,
+        depthStoreOp: t ? 'store' : 'discard',
+      }
+      if (t?.compareFunction) register(t, image)
+      else if (t) {
+        if (sampleCount !== 4) throw Error('Expected four-sample coast depth')
+        const output = create({ format: 'r32float', usage: U.STORAGE_BINDING | U.TEXTURE_BINDING })
+        register(t, output)
+        finish.push(resolve(depth.view, output))
+      }
+    }
+    const result = { colors, depth, formats, sampleCount, finish, width, height }
+    targets.set(rt, result)
+    function dispose() {
+      rt.removeEventListener('dispose', dispose)
+      for (const image of cleanup) image.destroy()
+      for (const t of rt.textures) images.delete(t)
+      if (rt.depthTexture) images.delete(rt.depthTexture)
+      targets.delete(rt)
+    }
+    rt.addEventListener('dispose', dispose)
+    return result
+  }
+  function copy(layer, image, z = 0, generate = true) {
+    device.queue.copyExternalImageToTexture(
+      { source: layer.image, flipY: layer.flipY },
+      { texture: image, origin: [0, 0, z], premultipliedAlpha: false },
+      [image.width, image.height],
+    )
+    if (generate && image.mipLevelCount > 1) {
+      const encoder = device.createCommandEncoder()
+      mipmaps(image)(encoder)
+      device.queue.submit([encoder.finish()])
+    }
+  }
+  function texture(t, kind) {
+    if (!t) {
+      if (!empty.has(kind)) {
+        const data =
+          kind === 'sampler3D'
+            ? new T.Data3DTexture(new Uint8Array(4), 1, 1, 1)
+            : new T.DataTexture(new Uint8Array(4), 1, 1)
+        empty.set(kind, texture(data))
+      }
+      return empty.get(kind)
+    }
+    let rec = images.get(t)
+    if (!rec && t.renderTarget) {
+      target(t.renderTarget)
+      rec = images.get(t)
+    }
+    if (rec && (!rec.owned || rec.version === t.version)) return rec
+    const { width, height, depth = 1, data } = t.image
+    if (!rec) {
+      const format = formatOf(t)
+      const image = device.createTexture({
+        format,
+        size: [width, height, depth],
+        dimension: t.isData3DTexture ? '3d' : '2d',
+        mipLevelCount: levels(t, width, height),
+        usage: U.COPY_DST | U.TEXTURE_BINDING | (data ? 0 : U.RENDER_ATTACHMENT),
+      })
+      rec = register(t, image, true)
+      rec.version = -1
+      t.addEventListener('dispose', function dispose() {
+        t.removeEventListener('dispose', dispose)
+        images.delete(t)
+        image.destroy()
+      })
+    }
+    if (data) {
+      const bytesPerRow = data.byteLength / (height * depth)
+      const write = (z, n) =>
+        device.queue.writeTexture(
+          { texture: rec.image, origin: [0, 0, z] },
+          data,
+          { offset: z * height * bytesPerRow, bytesPerRow, rowsPerImage: height },
+          [width, height, n],
+        )
+      if (rec.version !== -1 && t.layerUpdates?.size) {
+        for (const z of t.layerUpdates) write(z, 1)
+      } else write(0, depth)
+      t.clearLayerUpdates?.()
+      t.onUpdate?.(t)
+    } else if (!t.isDataArrayTexture) copy(t, rec.image)
+    rec.version = t.version
+    return rec
+  }
+  return {
+    texture,
+    target,
+    register,
+    copyTextureToTexture(layer, t, region, offset) {
+      copy(layer, texture(t).image, offset.z, t.mipmapsAutoUpdate)
+    },
+  }
+}

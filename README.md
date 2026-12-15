@@ -4,6 +4,8 @@
 
 [Play on Cloudflare](https://anua-cove.jesf777.workers.dev/) · [Sharing and hosting](docs/HOSTING.md)
 
+Try the full island in [WebGPU](https://anua-cove.jesf777.workers.dev/gpu/?hour=9.7) or [WebGL 2](https://anua-cove.jesf777.workers.dev/water/?hour=9.7). Both comparisons start at the same spring in daylight. See [how to compare the two renderers](docs/WEBGPU.md).
+
 The main link opens in **first person** on the sand at the western rocks, facing the slanted boulder and the clear shallows. Walk around the rock on the right to wade in. Use the framed person icon or press **V** to switch to third person. Tap the eye or press **V** again to return. Reload to return to the same beach view. The sun or moon opens the 24-hour slider, camera selector and performance tools. All rendering, movement and water run on the device.
 
 Open **Cove settings** with the gear or **M**. **Render resolution** starts at **100% · Native**. Try 90% or 85% on a PC, and 80% on a phone. Each browser profile remembers its own choice when local storage is available. Compare the same timed walk with **B**. See [jungle lighting and render resolution](docs/CANOPY.md).

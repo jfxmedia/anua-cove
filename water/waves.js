@@ -148,10 +148,11 @@ export function windWaves(renderer, enabled) {
   const mesh = new T.Mesh(new T.PlaneGeometry(2, 2), material),
     camera = new T.Camera()
   mesh.frustumCulled = false
-  let gpu = null,
+  let gpu = renderer.wind?.(size, waves(true)) ?? null,
     last = -1,
     count = 0,
     disposed = false
+  if (gpu) map.value = gpu.texture
   function fallback() {
     const old = gpu
     gpu = null
@@ -179,7 +180,9 @@ export function windWaves(renderer, enabled) {
           float focus=max(`,
         )
     },
+    native: !!renderer.isAnuaGPU,
     async useGPU(onLost) {
+      if (renderer.isAnuaGPU) return
       if (gpu) {
         fallback()
         return

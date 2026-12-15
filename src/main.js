@@ -25,12 +25,17 @@ const $ = (id) => document.getElementById(id),
   body = document.body,
   canvas = $('scene')
 const params = new URLSearchParams(location.search)
-const invitation = takeInvitation(location, window.history)
+const gpuIsland = import.meta.env.MODE === 'water' && import.meta.env.ANUA_GPU
+const api = gpuIsland ? 'WebGPU' : 'WebGL 2'
+const invitation = gpuIsland ? null : takeInvitation(location, window.history)
 const touch = isHandheld()
 body.classList.toggle('touch', touch)
 if (!touch && location.protocol === 'https:') desktopInstall(window, $('install'))
 async function main() {
-  const { renderer, driver } = makeRenderer(canvas)
+  const { renderer, driver } =
+    import.meta.env.MODE === 'water' && import.meta.env.ANUA_GPU
+      ? await (await import('../gpu/renderer.js')).makeGpuRenderer(canvas, showFailure)
+      : makeRenderer(canvas)
   // Install this before allocating the first GPU resources, including on mobile.
   canvas.addEventListener('webglcontextrestored', () => location.reload())
   $('driver').textContent = driver
@@ -44,8 +49,7 @@ async function main() {
   })
   stage('Preparing light and water', 62)
   await new Promise(requestAnimationFrame)
-  if (import.meta.env.MODE === 'water')
-    loaded.study = (await import('../water/study.js')).createStudy()
+  if (import.meta.env.MODE === 'water') loaded.study = (await import('../water/study.js')).createStudy()
   const view = createView(renderer, loaded)
   stage('Preparing the coast', 70)
   await new Promise(requestAnimationFrame)
@@ -106,19 +110,18 @@ async function main() {
   }
   const resolution = () => pixels.width + ' × ' + pixels.height
   // The canvas keeps its native size up to the device limits.
-  const gl = renderer.getContext()
-  const maxSide = Math.min(
-    gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),
-    gl.getParameter(gl.MAX_TEXTURE_SIZE),
-  )
-  const [maxWidth, maxHeight] = gl.getParameter(gl.MAX_VIEWPORT_DIMS)
+  const gl = gpuIsland ? null : renderer.getContext()
+  const maxSide = gpuIsland
+    ? renderer.capabilities.maxTextureSize
+    : Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), gl.getParameter(gl.MAX_TEXTURE_SIZE))
+  const [maxWidth, maxHeight] = gpuIsland ? [maxSide, maxSide] : gl.getParameter(gl.MAX_VIEWPORT_DIMS)
   const limits = { width: Math.min(maxSide, maxWidth), height: Math.min(maxSide, maxHeight) }
   function resize() {
     pixels = renderSize(display, devicePixelRatio, limits, percent)
     const { width, height, outputWidth, outputHeight } = pixels
     view.resize(width, height, display.width / display.height, outputWidth, outputHeight)
-    $('internal').textContent = 'WebGL 2  ·  ' + resolution()
-    $('resolution').textContent = 'Three.js · WebGL 2 · ' + resolution()
+    $('internal').textContent = api + '  ·  ' + resolution()
+    $('resolution').textContent = 'Three.js · ' + api + ' · ' + resolution()
     frames.length = 0
   }
   function setPerspective(third) {
@@ -241,7 +244,7 @@ async function main() {
       elapsed: 0,
       frames: [],
       workload: [],
-      gpu: gpuTiming(gl),
+      gpu: gl ? gpuTiming(gl) : renderer.timing(),
       previous: null,
     }
     $('running').querySelector('div').style.width = '0%'
@@ -267,7 +270,7 @@ async function main() {
     lastRun = {
       timestamp: new Date().toISOString(),
       browser: navigator.userAgent,
-      renderer: 'Three.js r187 · WebGL 2',
+      renderer: 'Three.js r187 · ' + api,
       driver,
       view: player.third ? 'Third person' : 'First person',
       fixedShadowFrames: view.shadows.passes.static - run.fixed,
@@ -323,7 +326,9 @@ async function main() {
       lastRun.gi +
       ' · ' +
       resolution() +
-      ' · WebGL 2<br>' +
+      ' · ' +
+      api +
+      '<br>' +
       data.frames +
       ' frames · ' +
       run.elapsed.toFixed(1) +
@@ -563,9 +568,20 @@ async function main() {
   ])
   if (import.meta.env.MODE === 'water') {
     loaded.study.attach({
-      start, starts, player, driver, reset, setPerspective, lockOff, note,
+      start,
+      starts,
+      player,
+      driver,
+      reset,
+      setPerspective,
+      lockOff,
+      note,
       busy: () => !ready || benchmark || body.classList.contains('menu'),
-      resolution, clock, seek: (t) => { time = t },
+      resolution,
+      clock,
+      seek: (t) => {
+        time = t
+      },
     })
   }
   if (start !== 'trail') {
@@ -649,7 +665,8 @@ async function main() {
   // startup queue or advance gameplay physics while waiting on the GPU.
   tick()
   progress.value = 99
-  await settleGpu(gl)
+  if (gpuIsland) await renderer.settle()
+  else await settleGpu(gl)
   ready = true
   sound.listen()
   last = sampled = performance.now()
@@ -663,7 +680,16 @@ async function main() {
   } else if (params.has('bench')) beginTest()
   requestAnimationFrame(tick)
 }
-main().catch((error) => {
+function showFailure(error) {
   console.error(error)
-  $('state').textContent = 'Could not start the cove. Check WebGL 2 and reload. ' + error.message
-})
+  $('loading').hidden = false
+  $('state').textContent = 'Could not run the cove with ' + api + '. ' + error.message.slice(0, 160)
+  if (gpuIsland) {
+    const link = document.createElement('a')
+    link.href = '/water/'
+    link.textContent = 'Open the WebGL 2 island'
+    link.style.color = 'inherit'
+    $('state').append(document.createElement('br'), link)
+  }
+}
+main().catch(showFailure)

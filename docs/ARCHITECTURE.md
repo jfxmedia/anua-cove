@@ -4,6 +4,8 @@ Use this page for the shipped path. The [README source map](../README.md#source-
 
 ## Runtime
 
+The [WebGPU island](WEBGPU.md) at `/gpu/` runs the full water study with the native command renderer in gpu/. The root game and `/water/` use the WebGL 2 path below. All three share the same world and simulation.
+
 The game is a Vite-built JavaScript application with Three.js r187 and custom GLSL on WebGL 2. Chrome renders it locally. Cloudflare serves the static application. The Windows launcher under tools/windows starts Chrome with its own profile and GPU preference against the same site. Confirm the actual adapter with **M**. **P** toggles the top-bar performance display. The OS and browser choose the GPU.
 
 - src/main.js owns loading, the animation loop, clock control, HUD, measurements and optional sharing. src/input.js and src/display.js map mouse, keyboard, touch and screen orientation. src/physics.js, swimming.js and camera.js own motion, flotation and the eye. The [third-person rig](TRAVELER.md) uses traveler.js, gait.js, stride.js and jump-pose.js on land. On stone, rock-shape.js indexes the exact GLB surfaces, rock-floor.js tracks the current support, climb-route.js selects the landing, climb.js drives timed contact targets and climb-pose.js solves limbs. Use `standingHeight(player)` for the character reference when elevated. In water, swim-pose.js solves the skeleton and breaststroke.js shares the stroke timing with propulsion and wake-input.js.
