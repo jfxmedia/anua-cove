@@ -154,6 +154,28 @@ for (const x of [254, 346, 438, 530]) {
 }
 art += '</svg>'
 
+// The cargo atlas mirrors the back panels. Draft a matching pair of
+// patch pockets in this space, including the rolled top and worn stitches.
+// The taper follows the change in spacing of the UV rows down the thigh.
+function pocket(x, y) {
+  if (y < 138 || y > 231 || x < 134 || x > 221) return 1
+  const v = y - 153 - 0.059 * (x - 172) - 0.45 * sin(0.18 * x)
+  const u = x - 173 - 0.202 * v - 0.48 * sin(y * 0.13)
+  const edge = Math.min(27 - 0.055 * v - Math.abs(u), 67 - v - 0.56 * Math.abs(u), v)
+  if (edge < -5) return 1
+  const band = (d, w) => Math.exp(-((d / w) ** 2))
+  const seam = band(edge - 1.8, 0.59) * (0.5 + 0.5 * cos(2.65 * (u + v)))
+  const lip = band(v - 4, 0.95) * band(Math.max(0, Math.abs(u) - 25), 1.3)
+  return (
+    1 -
+    0.225 * band(edge + 0.6, 1.24) +
+    0.111 * band(edge - 1.1, 0.8) +
+    0.19 * seam -
+    0.126 * lip -
+    (edge > 0 ? 0.052 + 0.018 * cos(u * 0.25 - v * 0.14) : 0)
+  )
+}
+
 const shirt = process.argv[2] === 'shirt'
 const side = shirt ? n : 512
 const cloth = await sharp(readFileSync(0)).resize(side).removeAlpha().raw().toBuffer()
@@ -164,6 +186,7 @@ for (let y = 0; y < side; y++)
     const base = 3 * (x + side * y)
     const wear = sin(0.063 * x + sin(y * 0.06)) + cos(0.054 * y + 3 * sin(x * 0.016))
     const grain = 5 * (random() - 0.5) + 1.7 * sin(x * 2.8) + 1.7 * cos(y * 3.1)
+    const twill = shirt ? 1 : pocket(x, y)
     const fade = 0.093 + 0.026 * wear + 0.088 * random() ** 4
     for (let c = 0; c < 3; c++) {
       const v = cloth[base + c]
@@ -171,7 +194,7 @@ for (let y = 0; y < side; y++)
         ? v < 70
           ? [81, 58, 37][c]
           : pigment[base + c] * (0.28 + v / 201)
-        : [123, 106, 80][c] * Math.pow(v / 34, 0.87)
+        : [123, 106, 80][c] * twill * Math.pow(v / 34, 0.87)
       bytes[base + c] = Math.min(
         255,
         Math.max(0, color * (1 - fade) + [202, 193, 161][c] * fade + grain),

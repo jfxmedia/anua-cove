@@ -57,6 +57,30 @@ test('portable traveler has one groom, no hat, and a fully weighted articulated 
   assert.equal(meshes, 6)
 })
 
+test('standing hips balance over the feet and the untucked shirt falls smoothly over the waist', () => {
+  const { pose, point, bone, rig } = fixture()
+  pose(0)
+  const ankles = point('FootL').lerp(point('FootR'), 0.5)
+  const shirt = bone('shirt')
+  const v = new T.Vector3()
+  // Sample the back panel at four heights in metres, clear of each sleeve.
+  const levels = [0.91, 1.0, 1.11, 1.18]
+  const back = levels.map(() => -Infinity)
+  for (let i = 0; i < shirt.geometry.attributes.position.count; i++) {
+    shirt.getVertexPosition(i, v).applyMatrix4(shirt.matrixWorld).sub(rig.actor.position)
+    if (Math.abs(v.x) > 0.13) continue
+    for (let j = 0; j < levels.length; j++)
+      if (Math.abs(v.y - levels[j]) < 0.035) back[j] = Math.max(back[j], v.z)
+  }
+
+  assert(Math.abs(point('Hips').z - ankles.z) < 0.02, 'pelvis stays over the ankle line')
+  assert(
+    back.every((z) => z > 0.08 && z < 0.15),
+    'fabric covers the back at every height',
+  )
+  assert(Math.max(...back) - Math.min(...back) < 0.035, 'no pinched waist or flared tail')
+})
+
 test('inclined, instanced foothold raises one sole and rolls that ankle without moving the other', () => {
   const world = new T.Scene()
   const x = cove.start[0] + 0.123,
