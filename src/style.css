@@ -124,6 +124,19 @@ h1 {
 .wordmark img {
   filter: drop-shadow(0 1px 3px #0004);
 }
+#version {
+  display: block;
+  font:
+    550 11px/1.25 system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.06em;
+  color: #fffdf3ed;
+  text-shadow:
+    0 1px 3px #000c,
+    0 0 7px #0006;
+  margin-left: 1px;
+}
 .glass,
 section {
   background: #10211ff0;
@@ -609,6 +622,9 @@ progress::-webkit-progress-value {
     width: 30px;
     height: 30px;
   }
+  #version {
+    font-size: 10px;
+  }
   .tools {
     padding: 1px 3px;
   }
@@ -669,6 +685,10 @@ progress::-webkit-progress-value {
 @container (max-width: 399px) {
   .wordmark span {
     display: none;
+  }
+  .wordmark {
+    flex-direction: column;
+    gap: 1px;
   }
 }
 

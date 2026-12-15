@@ -21,7 +21,7 @@ const host = process.env.HOST || '127.0.0.1',
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://127.0.0.1')
-    if (['/inlet', '/water', '/gpu'].includes(url.pathname)) {
+    if (['/inlet', '/water', '/gpu', '/pc'].includes(url.pathname)) {
       res.writeHead(308, { Location: url.pathname + '/' + url.search }).end()
       return
     }

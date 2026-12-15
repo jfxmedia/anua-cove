@@ -5,6 +5,7 @@ import { build } from 'esbuild'
 import { createHash } from 'node:crypto'
 import { wetAssets } from '../src/wet-assets.js'
 import { files as inletFiles } from '../inlet/assets.js'
+import { buildVersion } from './versions.mjs'
 
 const files = async (dir) =>
   (await readdir(dir, { recursive: true, withFileTypes: true }))
@@ -91,7 +92,18 @@ for (const p of Object.values(programs)) {
   assert(modules[p.vertex].includes('@vertex') && modules[p.fragment].includes('@fragment'))
   for (const stage of [1, 2]) assert(p.textures.filter((t) => t.visibility & stage).length <= 16)
 }
-assert.equal(extra.length, 10, 'unexpected public files')
+const pc = await readFile('dist/pc/index.html', 'utf8')
+assert(
+  pc.includes('data-pc') && pc.includes('src="/' + gpuEntry + '"') && pc.includes('<base href="/">'),
+)
+assert(!gpu.includes('data-pc'))
+for (const entry of [page, inlet, water, gpu, pc]) {
+  assert.deepEqual(
+    [...entry.matchAll(/id="version">([^<]+)</g)].map((m) => m[1]),
+    [buildVersion],
+  )
+}
+assert.equal(extra.length, 11, 'unexpected public files')
 const digest = createHash('sha256')
 for (const f of shipped)
   digest.update(f + '\0').update(

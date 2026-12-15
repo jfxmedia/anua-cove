@@ -130,7 +130,9 @@ The separate single-file download embeds the code and models. Save it as an HTML
 
 ## Install on a Windows laptop
 
-Open the public site in Chrome. Press **M** and select **Install Anua Cove** if Chrome offers it. You can also use Chrome’s **⋮ → Cast, save, and share → Install page as app**. Pin the app to the taskbar. Close and reopen it after a release, or reload the window. Both use the same online build. There is no separate updater or offline cache. The local single-file copy stays at the version you downloaded.
+Open the public site in Chrome. Press **M** and select **Install Anua Cove** if Chrome offers it. You can also use Chrome’s **⋮ → Cast, save, and share → Install page as app**. Pin the app to the taskbar. On Windows the installed app and the original launcher both open [Anua Cove for PC](https://anua-cove.jesf777.workers.dev/pc/). WebGPU starts on the western beach with enhanced water. If WebGPU cannot start, the PC page opens the enhanced WebGL 2 island.
+
+Reload or relaunch after a release. The small number under the game name matches all live pages and appears in copied coast walk results. Each publish advances the number by 0.001. The local single-file copy stays at the version you downloaded.
 
 ### Request the dedicated GPU for Anua Cove only
 

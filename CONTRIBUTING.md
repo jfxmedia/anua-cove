@@ -39,6 +39,8 @@ Use a GitHub issue or the task brief for ownership. Reserve shared wiring for on
 
 - `npm run check` runs simulation, privacy and Git isolation tests, builds the game, checks shipped assets and bundles the Worker into .build/ outside the public tree.
 - `npm run check:webgl` needs a built dist/ and Chromium. Set CHROME to the executable if needed. It runs the shadow edge fixture, limited-sampler views and the first-turn GPU checks offline. Captures stay in captures/.
+- `npm run check:webgpu` exercises the island renderer. `npm run check:pc` checks an isolated Chrome app window, the existing Windows shortcut, the WebGPU preference, beach spawn and WebGL fallback. Both run locally against dist/.
+- For an authorized release, run [the numbered release checks](docs/HOSTING.md#updating-the-cove) and all three browser checks. Every release includes the PC page and all existing game links at the same version.
 - `npm start` serves dist/ locally on port 3000. Set PORT for concurrent previews. `node tools/standalone.mjs` regenerates the portable HTML. Neither build output is checked in.
 - The GitHub workflow runs **Test and build** on PRs targeting main or manual dispatch. It has read-only repository permissions, no deployment credentials, and cancels superseded jobs for the same PR. Use standard public-repository runners. Keep paid features off. Device and WebGL reviews remain separate.
 

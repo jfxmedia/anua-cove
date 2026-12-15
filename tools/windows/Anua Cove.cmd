@@ -8,7 +8,7 @@ for %%D in ("%ProgramW6432%" "%ProgramFiles%" "%ProgramFiles(x86)%" "%LOCALAPPDA
 )
 if not defined browser goto chrome_error
 
-start "Anua Cove" "%browser%" --user-data-dir="%LOCALAPPDATA%\AnuaCove\Chrome" --force-high-performance-gpu --window-size=1400,840 --no-first-run --no-default-browser-check --app="https://anua-cove.jesf777.workers.dev/"
+start "Anua Cove" "%browser%" --user-data-dir="%LOCALAPPDATA%\AnuaCove\Chrome" --force-high-performance-gpu --window-size=1400,840 --no-first-run --no-default-browser-check --app="https://anua-cove.jesf777.workers.dev/pc/"
 if errorlevel 1 goto chrome_error
 exit /b 0
 

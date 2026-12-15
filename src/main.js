@@ -7,7 +7,7 @@ import { Walker } from './physics.js'
 import { coveSound } from './sound.js'
 import { controls } from './input.js'
 import { createDisplay, isHandheld } from './display.js'
-import { desktopInstall } from './desktop-install.js'
+import { desktopInstall, windowsLaunch } from './desktop-install.js'
 import { duration, runStep } from './route.js'
 import { settleGpu } from './startup.js'
 import {
@@ -26,6 +26,8 @@ const $ = (id) => document.getElementById(id),
   canvas = $('scene')
 const params = new URLSearchParams(location.search)
 const gpuIsland = import.meta.env.MODE === 'water' && import.meta.env.ANUA_GPU
+const pc = gpuIsland && document.documentElement.hasAttribute('data-pc')
+const openPC = import.meta.env.MODE === 'production' && windowsLaunch(window)
 const api = gpuIsland ? 'WebGPU' : 'WebGL 2'
 const invitation = gpuIsland ? null : takeInvitation(location, window.history)
 const touch = isHandheld()
@@ -34,7 +36,7 @@ if (!touch && location.protocol === 'https:') desktopInstall(window, $('install'
 async function main() {
   const { renderer, driver } =
     import.meta.env.MODE === 'water' && import.meta.env.ANUA_GPU
-      ? await (await import('../gpu/renderer.js')).makeGpuRenderer(canvas, showFailure)
+      ? await (await import('../gpu/renderer.js')).makeGpuRenderer(canvas, showFailure, pc)
       : makeRenderer(canvas)
   // Install this before allocating the first GPU resources, including on mobile.
   canvas.addEventListener('webglcontextrestored', () => location.reload())
@@ -269,6 +271,7 @@ async function main() {
     }
     lastRun = {
       timestamp: new Date().toISOString(),
+      version: $('version').textContent,
       browser: navigator.userAgent,
       renderer: 'Three.js r187 · ' + api,
       driver,
@@ -547,7 +550,7 @@ async function main() {
   // Fresh loads start on the sand beside the west outcrop. Reset and the
   // measured walk still use the jungle trail. Entries store x, z, yaw, pitch,
   // wave time and the number of steps used to warm up the shore.
-  const start = params.get('start')
+  const start = params.get('start') ?? (pc ? 'beach' : null)
   const starts = new Map([
     ['beach', [-5.1, 1.51, 0.245, -0.43, 1.3, 18]],
     ['palms', [-0.4, 14.5, -1.22, 0.07, 1.3, 0]],
@@ -681,6 +684,13 @@ async function main() {
   requestAnimationFrame(tick)
 }
 function showFailure(error) {
+  // Keep the high-performance window playable when WebGPU cannot start.
+  // The comparison page itself always reports an unsupported device.
+  if (pc && !body.dataset.ready) {
+    if (!params.has('start')) params.set('start', 'beach')
+    location.replace('/water/?' + params)
+    return
+  }
   console.error(error)
   $('loading').hidden = false
   $('state').textContent = 'Could not run the cove with ' + api + '. ' + error.message.slice(0, 160)
@@ -692,4 +702,5 @@ function showFailure(error) {
     $('state').append(document.createElement('br'), link)
   }
 }
-main().catch(showFailure)
+if (openPC) location.replace('/pc/')
+else main().catch(showFailure)

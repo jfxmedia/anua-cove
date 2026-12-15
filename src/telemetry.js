@@ -119,7 +119,7 @@ export const sectionNames = {
 export function walkSummary(run) {
   const lines = [
     [
-      'Anua Cove',
+      run.version ? 'Anua Cove ' + run.version : 'Anua Cove',
       run.renderer,
       run.resolution,
       run.view,

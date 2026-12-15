@@ -2,6 +2,8 @@
 
 Open [WebGPU in daylight](https://anua-cove.jesf777.workers.dev/gpu/?hour=9.7) and compare it with [WebGL 2 in daylight](https://anua-cove.jesf777.workers.dev/water/?hour=9.7). Use a current Chrome browser over HTTPS or localhost. Both pages open at the spring with Enhanced water. If WebGPU is unavailable or the device is lost, the loading screen offers the WebGL 2 island. The root game and small inlet keep their own entries.
 
+The [Windows PC game](https://anua-cove.jesf777.workers.dev/pc/) uses the same WebGPU code and shaders. It requests the high-performance adapter, starts on the western beach and opens the enhanced WebGL 2 island automatically if WebGPU cannot start. Use **M** to see which renderer actually started. The label under the game name and the copied **B** walk summary show the same release number.
+
 ## Testing on a phone and PC
 
 1. Open one tab at a time. Use the same orientation and browser profile. In the gear menu check the graphics API, adapter and internal pixel dimensions. Browser privacy rules can hide the model. Leave the bulb off, use first person and match the saved resolution.

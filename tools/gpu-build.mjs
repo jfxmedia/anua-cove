@@ -53,4 +53,10 @@ const page = (await readFile('dist/water/index.html', 'utf8'))
 await writeFile(dir + shaders, library)
 await writeFile(dir + entry, code)
 await writeFile(dir + 'index.html', page)
+// The PC window always ships the same program, assets and shader library.
+const pc = page
+  .replace('<html lang="en">', '<html lang="en" data-pc>')
+  .replace('Anua Cove · WebGPU', 'Anua Cove · PC')
+await mkdir('dist/pc', { recursive: true })
+await writeFile('dist/pc/index.html', pc)
 console.log('WebGPU island:', Object.keys(programs).length, 'materials,', ids.size, 'WGSL modules')
