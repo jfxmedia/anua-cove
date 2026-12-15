@@ -19,7 +19,7 @@ const vert =
   hingeGLSL +
   windGLSL +
   `
-#ifdef FLEX
+#if defined(FLEX) || defined(FROND) || defined(COMPOUND)
 attribute float breeze;
 #endif
 #include <skinning_pars_vertex>
@@ -56,7 +56,7 @@ void main(){
  #ifdef FOLIAGE
   #ifdef FROND
    // Exposed crowns catch passing gusts. Keep the base tied to the trunk.
-   float bend=uv.y*uv.y;
+   float bend=breeze;
    float gust=.48+.26*sin(.57*t-.21*pos.z)+.18*sin(.93*t+.37*pos.x);
    float wave=sin(pos.x*.63+pos.z*.39-t*1.52)+.47*sin(t*2.49+pos.z*.95+pos.y);
    pos+=bend*gust*(vec3(.138,.18,.082)*wave+vec3(.0,.056,.009)*sin(t*4.6+pos.x*3.8+pos.y));
@@ -78,7 +78,13 @@ void main(){
    // Each broadleaf crown has its own lulls. The scanned wood stays still.
    vec2 root=instanceMatrix[3].xz;
    float seed=1.+floor(4095.*fract(dot(root,vec2(.271,.614))));
-   pos+=vec3(.71,.52,.28)*flutter(seed,root,t)*smoothstep(.24,.92,position.y);
+   #ifdef COMPOUND
+    float amount=breeze;
+    root+=.44*(pos.xz-root);
+   #else
+    float amount=smoothstep(.24,.92,position.y);
+   #endif
+   pos+=vec3(.71,.52,.28)*flutter(seed,root,t)*amount;
   #endif
  #endif
  #ifndef SUN_PASS
@@ -225,6 +231,15 @@ ${groundShader}
     #else
      vec3 ridge=surfaceSlope(n,height*.0017);
     #endif
+    #ifdef COCONUT
+     // Scars from shed leaves. Suppress the narrow lip below a pixel.
+     float phase=coord.y*13.2+.15*sin(coord.y*6.31)+.067*sin(12.566*coord.x+coord.y*4.9)+.055*height;
+     float resolved=1.-smoothstep(.08,.39,fwidth(phase));
+     float ring=fract(phase+.5)-.5;
+     float lip=1.-smoothstep(.015,.132,abs(ring));
+     base*=1.+resolved*(.115*lip-.21*(1.-smoothstep(.014,.084,abs(ring-.105))));
+     bump.y+=resolved*lip*ring*4.7;
+    #endif
     n=normalize(perturb(n,coord,bump)-ridge);
    #else
     #ifdef BLADE
@@ -278,6 +293,19 @@ ${groundShader}
    n=normalize(n+.29*vec3(grain.x,0.,-grain.y));
    rough=clamp(.72*cavities.g+.125,.36,.88);
    spec=.023;
+  #endif
+  #ifdef WOOD
+   // Vertical bark grain and patches of pale crustose lichen on the
+   // sheltered, upper faces of mature forks. No extra texture bindings.
+   vec2 grainUV=vec2(.67*pos.x+.52*pos.z,.27*pos.y-.18*pos.z);
+   vec3 grain=texture2D(grit,grainUV*3.17).rgb;
+   float pores=grain.g-.5;
+   n=normalize(n-surfaceSlope(n,.0016*pores));
+   base=mix(base,vec3(dot(base,vec3(.32,.57,.11)))*vec3(1.08,1.,.89),.36);
+   base*=.89+.27*grain.r+.29*pores;
+   float crust=smoothstep(.60,.75,.49*grain.b+.39*detail+.12*humidity+.13*geometric.y);
+   base=mix(base,vec3(.16,.169,.119),crust*.67);
+   rough=.79;
   #endif
   #ifdef MOSS
    base*=mix(vec3(.69,.75,.7),vec3(.47,.71,.44),smoothstep(.06,.82,n.y+.35*detail));
@@ -417,10 +445,17 @@ ${groundShader}
    spec=.024;
    ao=.62+.32*smoothstep(.035,.63,coord.y);
    #ifdef GRASS
-    base*=vec3(1.03,1.04,1.);
-    ao=.51+.49*coord.y;
-    rough=.7;
-    spec=.016;
+    // A folded sedge blade. Suppress its narrow keel at a distance.
+    float bladeX=coord.x*2.-1.;
+    float visibleRib=1.-smoothstep(.12,.73,fwidth(bladeX));
+    float keel=1.-smoothstep(.03,.24,abs(bladeX));
+    n=perturb(n,coord,vec3(.24*visibleRib*bladeX,.0,1.));
+    base*=1.+visibleRib*(.31*keel+.12*smoothstep(.72,1.,abs(bladeX)));
+    base*=mix(vec3(1.),vec3(1.45,.82,.65),smoothstep(.82,.999,coord.y));
+    tissue=.86-.37*keel;
+    ao=.54+.46*coord.y;
+    rough=.52+.12*keel;
+    spec=.021;
    #elif defined(STALK)
     tissue=0.;
     base*=vec3(.21,.23,.135);
@@ -437,12 +472,15 @@ ${groundShader}
    #elif defined(MUSA)
     rough=.37+.11*(1.-humidity);
     spec=.032;
+   #elif defined(COMPOUND)
+    ao=.73+.25*fract(2.*coord.y);
+    rough=.445;
    #elif defined(SOFT)
     rough=.46;
    #endif
    #ifdef FROND
     ao=.46+.49*smoothstep(0.,.86,coord.y);
-    base*=vec3(.68,.84,.84);
+    base*=vec3(.9,.98,.88);
    #endif
   #endif
  #endif
@@ -501,6 +539,10 @@ ${groundShader}
    col+=transmission*direct*sh*sunBack*(.48+.84*through);
    float opening=sat(openSky+.48*direction);
    vec3 leafFill=base*ambient*(.079+.115*openSky)*ao*access*(.18+.82*opening);
+   // Diffuse light enters the shaded back of a thin blade through
+   // the opposite hemisphere, including skylight through overhead gaps.
+   float backSky=sat(.53-.47*geometric.y-.59*direction);
+   leafFill+=transmission*ambient*backSky*(.091+.31*openSky)*ao*access;
    col+=leafFill;
    indirectPart+=leafFill;
    vec3 leafRay=reflect(-v,n);
@@ -571,7 +613,7 @@ export function makeSurface(u, textures, id, flags = []) {
   const use = Object.fromEntries(flags.map((f) => [f, 1]))
   if (!u.multisample.value) use.MOBILE = 1
   if (textures[textureId + '-n']) use.NORMAL_MAP = 1
-  if (['blade', 'musa', 'epiphyte'].includes(textureId)) use.LEAF_MASK = 1
+  if (['blade', 'musa', 'epiphyte', 'parlor', 'frond', 'pachira'].includes(textureId)) use.LEAF_MASK = 1
   if (asset?.arm) use.PACKED_ARM = 1
   if (id === 'pebble') use.PEBBLE = 1
   const uniforms = {

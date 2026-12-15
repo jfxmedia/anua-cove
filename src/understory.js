@@ -184,7 +184,7 @@ function rosettes(env, tips) {
     // A short runner or fallen leaf needs only a midrib and two edges.
     const originalSpans = near ? (env.compact ? 6 : 10) : dying || runner ? (env.compact ? 2 : 4) : 4
     const light = !near && (dying || runner || len < 0.51)
-    const spans = light ? 2 : originalSpans
+    const spans = light ? (runner || type === 1 ? 4 : 2) : originalSpans
     const steps = light ? (dying ? 4 : 5) : originalSteps
     const begin = g.P.length / 3
     const lift = dying ? 0.006 : 0,
@@ -195,42 +195,56 @@ function rosettes(env, tips) {
     const root = env.brush?.hinges[id]?.pivot
     for (let j = 0; j <= steps; j++) {
       const f = j / steps
-      const phi = sin(f * PI)
+      // Taro petioles meet the underside inside the blade. Reserve a
+      // complete row behind the insertion, including the small rear sinus.
+      const origin = type === 1 ? max(1, Math.round(steps * 0.14)) : 0
+      const t = type === 1 ? (j - origin) / (steps - origin) : f
+      const phi = sin(t * PI)
       const half =
         width *
         (type === 1
-          ? (0.57 + 0.94 * sin(f * PI) ** 0.61) * (1 - f) ** 0.67
+          ? (0.53 + 1.23 * sin(f * PI) ** 0.68) * (1 - f) ** 0.78
           : type === 2
-            ? phi ** 0.47 * (0.68 + 0.61 * f)
+            ? sin(f * PI * 0.82) ** 0.61 * (0.68 + 0.61 * f)
             : phi ** 0.74 * (1.12 - 0.25 * f))
       for (let b = 0; b <= spans; b++) {
         const u = (b / spans) * 2 - 1,
           w = abs(u),
           k = begin + j * (spans + 1) + b
-        const lobe = type === 1 ? -0.2 * len * exp(-((w - 0.67) ** 2) * 4) * (1 - f) ** 6 : 0
-        const cleft = runner ? -0.115 * len * exp(-w * w * 4) * f ** 6 : 0
-        const reach = f * len + lobe + cleft
+        const lobe = type === 1 ? -0.133 * len * sin(w * PI * 0.76) * (1 - f) ** 6 : 0
+        const cleft = runner ? -len * (0.19 * (1 - w) ** 4 + 0.105 * w ** 4) * f ** 5 : 0
+        const reach = (type === 1 && t < 0 ? t * 0.45 : t) * len + lobe + cleft
         const a =
           u *
             max(0.0008, half) *
             (1 + 0.042 * sin(f * 31 + curl * 4 + u) + 0.13 * curl * sin(f * 14 + u * 5)) +
-          curl * len * 0.16 * f * f
+          curl * len * 0.16 * t * t
         const X = x + A * reach - B * a,
           Z = z + B * reach + A * a
-        const flap = half * (w * (0.23 - 0.57 * w * w) + 0.11 * w * sin(f * 28 + 3 * u) + lean * u * f)
+        const scallop = sin(f * 28 + 3 * u + 9 * curl) + 0.42 * sin(f * 61 + 9 * u + angle)
+        const cup =
+          type === 1
+            ? 0.39 - 0.71 * w * w + 0.09 * scallop
+            : runner
+              ? 0.39 - 0.24 * w + 0.078 * scallop
+              : 0.17 - 0.44 * w * w + 0.092 * scallop
+        const flap = half * (w * cup + lean * u * f)
         const Y = dying
           ? land(X, Z) + lift + arch * phi + flap * 0.59 + rise * f
-          : y + rise * f + arch * phi + flap
+          : y + rise * t + arch * phi + flap
         g.P.push(X, Y, Z)
         g.U.push(
           ((type % 2) + 0.019 + (0.962 * b) / spans) * 0.5,
           ((type >> 1) + 0.019 + 0.962 * f) * 0.5,
         )
-        g.F.push(wind * (0.1 + 0.9 * f))
+        g.F.push(wind * (0.1 + 0.9 * abs(t)))
         g.H.push(root?.x ?? x, root?.y ?? y, root?.z ?? z, id)
         if (id && b === spans / 2 && (j % 2 === 0 || j === steps))
           env.brush.sample(id, X, Y, Z, min(0.15, 0.026 + half * 0.76))
-        const c = shade * (0.56 + 0.44 * smooth(0, 0.6, f)) * (0.98 + 0.05 * rand())
+        const c =
+          shade *
+          (0.56 + 0.44 * smooth(0, 0.6, f)) *
+          (0.98 + 0.05 * (light && spans === 4 && b % 2 ? 0.5 : rand()))
         g.C.push(c * hue[0], c * hue[1], c * hue[2])
         if (b * j) g.I.push(k - spans - 2, k - 1, k, k, k - spans - 1, k - spans - 2)
         if (tip && j === steps && b === spans / 2)
@@ -247,11 +261,11 @@ function rosettes(env, tips) {
     env.swash.brush(x, z, 0.48 * S, 0.48 * S, 0, 0.69)
     for (let i = 0; i < count; i++) {
       const f = i / (count - 1),
-        a = start + i * 2.39996 + (i ? rand() * 0.31 : 0)
+        a = start + i * (type === 0 ? PI + 0.064 : 2.39996) + (i ? rand() * 0.31 : 0)
       const len =
         S * (type === 0 ? 0.71 : 0.57) * (0.96 - 0.41 * f + 0.16 * rand()) * (i === 0 ? extent : 1)
       const w = S * (type === 0 ? 0.092 : 0.203) * (0.67 + rand() * 0.37)
-      const d = S * (type === 0 ? 0.25 : 0.39) * (1 - f * 0.72)
+      const d = S * (type === 0 ? 0.116 : 0.39) * (1 - f * 0.72)
       const alt = S * (0.56 + 0.21 * rand() + 0.37 * f) * (type === 1 ? 1.16 : 0.74)
       const X = x + d * cos(a),
         Z = z + d * sin(a)
@@ -475,7 +489,7 @@ function sedges(env) {
         Z = z + s * b,
         Y = land(X, Z) - 0.016
       const r = h * (0.53 + 0.61 * rand()) * (old ? 0.84 : 1)
-      const arc = 0.28 + rand() * 1.5,
+      const arc = 0.28 + rand() * 1.5 + (old ? 0.51 : 0),
         width = thickness * (0.57 + 0.81 * rand())
       const twist = (rand() - 0.5) * 3.22,
         off = g.P.length / 3
@@ -484,13 +498,13 @@ function sedges(env) {
         const f = i / segments,
           d = (r * (1 - cos(f * arc))) / arc,
           alt = (r * sin(f * arc)) / arc
-        const angle = a + 0.36 + twist * f
+        const angle = a + 0.36 + twist * f * (0.64 + 0.36 * f)
         const w = width * (1 - f ** 1.58) + 0.00035
         const k = off + i * 2
         for (const side of [-1, 1]) {
           const xx = X + c * d - sin(angle) * side * w,
             zz = Z + s * d + cos(angle) * side * w
-          const y = Y + alt + 0.32 * side * w
+          const y = Y + alt + (0.21 + 0.17 * sin(a + f * 4)) * side * w
           g.P.push(xx, y, zz)
           g.U.push(side * 0.5 + 0.5, f)
           const tone = hue * (0.21 + 0.83 * f ** 0.72) * (1 + side * 0.1)

@@ -1,3 +1,6 @@
+import { plantSize } from './fronds.js'
+import { Float32BufferAttribute } from 'three'
+import { coconut } from './palms.js'
 import { forestFloor } from './forest-floor.js'
 import { epiphytes } from './epiphytes.js'
 import { thicket } from './thicket.js'
@@ -11,7 +14,7 @@ const { PI, sin, cos, abs } = Math
 // Geometry holds up when looking straight into a crown from below.
 function palms(env, trees, rand, trunks) {
   const { add, material, colliders, swash, compact } = env
-  const stem = material('bark', ['LOCAL_COLOR', 'DOUBLE', 'BARK'])
+  const stem = material('bark', ['LOCAL_COLOR', 'DOUBLE', 'BARK', 'COCONUT'])
   const leaf = material('frond', ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'FROND'])
   const chunks = new Map()
   for (const [x, z, H, lx, lz, R] of trees) {
@@ -19,13 +22,13 @@ function palms(env, trees, rand, trunks) {
       base = land(x, z) - 0.17
     swash.brush(x, z, 0.75, 0.75, 0, 0.88)
     const key = Math.floor((x + 7) / 14) + '/' + Math.floor((z + 7) / 15)
-    const make = () => ({ P: [], U: [], I: [], C: [] })
+    const make = () => ({ P: [], U: [], I: [], C: [], B: [] })
     if (!chunks.has(key)) chunks.set(key, [make(), make()])
     const [bark, crown] = chunks.get(key)
     const m = near ? 12 : 7,
       L = near ? 36 : 13,
       tone = 0.64 + rand() * 0.35
-    let start = bark.P.length / 3
+    const start = bark.P.length / 3
     if (z >= 14 && z < 57) trunks.push({ x, y: base, z, h: H, bark: bark.P, start, sides: m, rings: L })
     const drift = (rand() - 0.5) * 1.02
     const chest = Math.min(1, 1.57 / H)
@@ -47,8 +50,8 @@ function palms(env, trees, rand, trunks) {
       const cx = x + lx * q + sin(t * PI) * drift,
         cz = z + lz * q
       const radius =
-        (0.105 + 0.078 * (1 - t) + 0.085 * Math.exp(-t * 22) + 0.042 * sin(t ** 10 * PI)) *
-        (0.94 + 0.135 * rand()) *
+        (0.105 + 0.078 * (1 - t) + 0.128 * Math.exp(-t * 20) + 0.042 * sin(t ** 10 * PI)) *
+        (0.971 + 0.067 * rand()) *
         (0.72 + H * 0.038)
       for (let i = 0; i <= m; i++) {
         const a = (i / m) * 2 * PI,
@@ -56,56 +59,18 @@ function palms(env, trees, rand, trunks) {
         bark.P.push(cx + sin(a) * radius, base + t * H + 0.021 * cos(a + 2 * t), cz + cos(a) * radius)
         bark.U.push(i / m, t * H * 0.48)
         let shade = tone * (0.6 + 0.34 * rand()) * (1 - 0.61 * t ** 6)
+        if (i === m) shade = bark.C[3 * (k - m)]
         bark.C.push(shade, shade, shade * 0.94)
         if (i * j) bark.I.push(k - m - 2, k - m - 1, k, k - m - 2, k, k - 1)
       }
     }
-    const count = near ? 23 : compact ? 11 : 16,
-      offset = rand() * 6.28
-    for (let i = 0; i < count; i++) {
-      const f = i / (count - 1),
-        a = offset + 2.39996 * i + rand() * 0.39
-      const A = cos(a),
-        B = sin(a)
-      const len = R * (0.48 + 0.49 * sin(f * 2.91) + 0.13 * rand()),
-        width = R * (0.119 + 0.092 * rand())
-      const lift = R * (0.96 - 1.77 * f + 0.18 * rand()),
-        arch = R * (0.19 + 0.186 * rand())
-      const sweep = (rand() - 0.5) * 1.42,
-        twist = (rand() - 0.5) * 1.46
-      const dry = f > 0.92 && rand() < 0.83
-      const hue = dry
-        ? [1.42, 0.61, 0.46]
-        : [0.55 + rand() * 0.49, 0.68 + rand() * 0.43, 0.57 + rand() * 0.51]
-      const steps = near ? (compact ? 8 : 12) : 6,
-        cols = near ? 4 : 2
-      start = crown.P.length / 3
-      for (let j = 0; j <= steps; j++) {
-        const t = j / steps,
-          u = t * (1.12 - 0.12 * t)
-        for (let b = 0; b <= cols; b++) {
-          const v = (b * 2) / cols - 1,
-            k = start + j * (cols + 1) + b
-          const side = v * width,
-            dist = len * u + 0.07 * abs(v) * t,
-            shift = sweep * t * t + side * (1 - 0.19 * t)
-          const cx = x + lx + A * dist - B * shift,
-            cz = z + lz + B * dist + A * shift
-          const fold = side * twist * (0.2 + t) - abs(v) ** 1.5 * width * (0.4 + 0.41 * t)
-          const y =
-            base + H - 0.2 * f + t * lift + arch * sin(t * PI) + fold + 0.05 * v * sin(t * 16 + a)
-          crown.P.push(cx, y, cz)
-          crown.U.push(b / cols, t)
-          const shade = (0.47 + 0.51 * t + 0.15 * rand()) * (1 - 0.19 * f)
-          crown.C.push(shade * hue[0], shade * hue[1], shade * hue[2])
-          if (j * b) crown.I.push(k - cols - 2, k - cols - 1, k, k - cols - 2, k, k - 1)
-        }
-      }
-    }
+    coconut(crown, x + lx, base + H, z + lz, R, near, compact, rand, trees === leePalms && H < 7.6)
   }
   for (const [b, c] of chunks.values()) {
     add(geometry(b.P, b.I, b.U, b.C), stem).name = 'Coconut trunks'
-    add(geometry(c.P, c.I, c.U, c.C), leaf).name = 'Coconut crowns'
+    const geo = geometry(c.P, c.I, c.U, c.C)
+    geo.setAttribute('breeze', new Float32BufferAttribute(c.B, 1))
+    add(geo, leaf).name = 'Coconut crowns'
   }
 }
 export function plant(env, trees) {
@@ -114,13 +79,13 @@ export function plant(env, trees) {
   const trunks = []
   palms(env, trees, rand, trunks)
   palms(env, leePalms, rng(7083), trunks)
-  const leaves = material('leaves', ['FOLIAGE', 'DOUBLE']),
+  const leaves = material('pachira', ['FOLIAGE', 'LOCAL_COLOR', 'COMPOUND', 'DOUBLE']),
     wood = material('tree', ['DOUBLE', 'WOOD'])
   const hosts = []
   function broadleaf(x, z, s, near = false, yaw) {
     const y = land(x, z) - s * 0.059,
       a = yaw ?? rand() * 6.28,
-      tone = 0.5 + 0.53 * rand()
+      tone = 0.68 + 0.48 * rand()
     if (z > 21 && gap(x, z)) return
     const id = near ? '' : '-lo'
     if (s >= 5 && (z > 13 || abs(x) > 19)) hosts.push({ x, y, z, h: s, a, model: 'tree' + id })
@@ -169,42 +134,40 @@ export function plant(env, trees) {
     const id = ['calathea', 'fern', 'arum', 'fern', 'arum'][i % 5],
       color = 0.57 + rand() * 0.62
     const near = abs(x) < (compact ? 3.86 : 5.5) && z > 5 && z < 17.65 + inlandShift
+    const dimensions = plantSize(id, x, z, s)
     batch(
       id + (near && s > 1.18 ? '' : '-lo'),
       material(id, ['DOUBLE', 'FOLIAGE', 'SOFT']),
       x,
       land(x, z) - 0.034,
       z,
-      s,
-      s,
-      s,
+      ...dimensions,
       rand() * 6.28,
       [color * (0.69 + 0.31 * rand()), color, color * 0.85],
       near || s > 1.7,
       near,
     )
-    swash.brush(x, z, s * 0.46, s * 0.46, 0, 0.68)
+    swash.brush(x, z, dimensions[0] * 0.46, dimensions[2] * 0.46, 0, 0.68)
   }
   for (let i = 0; i < 74; i++) {
     const x = rand() * 29 - 14.5,
       z = trail(x) + 1.58 + rand() * 5.4
     if (abs(x) < 1.75 || coveSurvey(x, z) < 0.32) continue
     const s = 1.3 + rand() * 2.2
+    const dimensions = plantSize('arum', x, z, s)
     batch(
       'arum-lo',
       material('arum', ['DOUBLE', 'FOLIAGE', 'SOFT']),
       x,
       land(x, z) - 0.08,
       z,
-      s,
-      s,
-      s,
+      ...dimensions,
       rand() * 6.28,
       [0.57, 0.76, 0.63],
       true,
       false,
     )
-    swash.brush(x, z, s * 0.48, s * 0.48, 0, 0.68)
+    swash.brush(x, z, dimensions[0] * 0.48, dimensions[2] * 0.48, 0, 0.68)
   }
   plantStands(env, broadleaf)
   // On the lower ridge let one crown arch over the path from the

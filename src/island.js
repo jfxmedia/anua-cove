@@ -1,3 +1,4 @@
+import { plantSize } from './fronds.js'
 // Planted in world metres. Each patch has a long axis, a direction, a
 // canopy count and an understory count. The edges deliberately overlap.
 import { crossing, land, rng } from './coast.js'
@@ -128,9 +129,7 @@ export function plantStands(env, broadleaf) {
         x,
         y - 0.029,
         z,
-        h,
-        h,
-        h,
+        ...plantSize(id, x, z, h),
         rand() * 6.28,
         [tone * 0.91, tone, tone * 0.84],
         h > 1.05,

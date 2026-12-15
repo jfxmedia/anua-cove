@@ -94,8 +94,13 @@ export function thicket(env, hosts) {
     const palm = kind === 3,
       heart = kind === 1
     const g = palm ? palms : juvenile ? sprouts : understory
-    const sections = palm ? 5 : heart || length > 0.39 ? 5 : 3
-    const cols = palm || length > 0.53 || heart ? 2 : 1
+    // Extra silhouette samples on the leaves you can inspect at eye level.
+    const close =
+      !juvenile &&
+      length > 0.24 &&
+      (abs(start.x - crossing(start.z)) < 1.81 || (start.z > 51 && abs(start.x) < 2.3))
+    const sections = close ? (palm ? 10 : 9) : palm ? 7 : heart || length > 0.45 ? 6 : juvenile ? 4 : 5
+    const cols = close || palm || length > 0.5 || heart ? 2 : 1
     const curl = (random() - 0.5) * 0.35,
       twist = (random() - 0.5) * 1.35
     const color =
@@ -110,33 +115,61 @@ export function thicket(env, hosts) {
       s = sin(a),
       p = new T.Vector3()
     const step = cols + 1
+    // A short vascular connection joins the sinus to the shoot. The
+    // climber blade curls down from that joint, with two rounded ears.
+    const petiole = heart ? 0.16 : 0
+    if (petiole) {
+      const k = g.p.length / 3
+      for (let end = 0; end <= 1; end++) {
+        for (const sign of [-1, 1]) {
+          const side = sign * (0.0016 + length * 0.003)
+          p.set(
+            start.x + end * c * length * petiole - side * s,
+            start.y + end * length * 0.083,
+            start.z + end * s * length * petiole + side * c,
+          )
+          vertex(g, p, 0.25 + sign * 0.001, 0.021 + end * 0.12, color, 0.81 * tone, 0, axis)
+        }
+      }
+      g.indices.push(k, k + 1, k + 3, k, k + 3, k + 2)
+    }
     for (let i = 0; i <= sections; i++) {
-      const t = i / sections
-      const l = t * length
-      const alt = start.y + rise * t + arch * 4 * t * (1 - t)
+      const t = (0.54 * i) / sections + 0.46 * (0.5 - 0.5 * cos((PI * i) / sections))
+      const l = length * (petiole + (1 - petiole) * t)
+      const alt = start.y + rise * t + length * (petiole ? 0.083 : 0) * (1 - t) + arch * 4 * t * (1 - t)
+      const slope = (rise + arch * 4 * (1 - 2 * t)) / length
+      const upright = 1 / Math.sqrt(1 + slope * slope)
       const w =
         width *
         (palm
-          ? 0.26 + 0.74 * sin(PI * t) ** 0.5
+          ? 0.91 + 0.09 * sin(PI * t)
           : heart
-            ? (0.57 + 0.9 * sin(PI * t) ** 0.72) * (1 - t) ** 0.8
-            : sin(PI * t) ** 0.71)
+            ? (0.89 + 0.91 * sin(PI * t) ** 0.56) * (1 - t) ** 1.18 * 1.07
+            : sin(PI * t) ** (kind === 0 ? 0.74 : 0.55) * (0.96 + 0.12 * t) * (1 - 0.19 * t ** 5))
       const offset = curl * l * t
       if (i && (i === sections || i === 2 || palm)) {
         p.set(start.x + c * l - s * offset, alt, start.z + s * l + c * offset)
         site(axis, p, min(0.137, 0.022 + w * 0.74))
       }
-      for (let j = 0; j <= cols; j++) {
-        const u = (2 * j) / cols - 1,
-          side = u * max(0.001, w) + offset
-        const run = l - (heart ? 0.42 * abs(u) * w * (1 - t) ** 4 : 0)
-        p.set(
-          start.x + c * run - s * side,
-          alt + w * (twist * t * u - 0.27 * abs(u)),
-          start.z + s * run + c * side,
-        )
-        const U = palm ? j / cols : ((kind % 2) + 0.025 + (0.95 * j) / cols) * 0.5
-        const V = palm ? t : ((kind >> 1) + 0.025 + 0.95 * t) * 0.5
+      const pointed = !palm && (i === sections || (!i && !heart && !close))
+      for (let j = 0; j <= (pointed ? 0 : cols); j++) {
+        const u = pointed ? 0 : (2 * j) / cols - 1,
+          side =
+            u * max(close ? 0.004 : 0.0006, w) * (1 + 0.038 * sin(14 * t + a + u) + 0.05 * curl * u) +
+            offset
+        const rib = l - (heart ? 0.37 * abs(u) * w * (1 - t) ** 6 : 0)
+        const pleat = palm
+          ? 0.16 * sin(t * 9 + a + u) + 0.06 - 0.39 * t
+          : -0.23 + 0.095 * sin(14 * t + u + a)
+        // Fold around the tangent, even on the steep emerging blades.
+        const fold =
+          (abs(u) * pleat * w + w * twist * t * u + (heart ? 0.095 * w * abs(u) * (1 - t) : 0)) * upright
+        const run = rib - fold * slope
+        p.set(start.x + c * run - s * side, alt + fold, start.z + s * run + c * side)
+        const U = palm
+          ? ((curl > 0 ? 1 : 0) + 0.5 + 0.493 * u) * 0.5
+          : ((kind % 2) + 0.5 + 0.475 * u) * 0.5
+        const V = palm ? 0.002 + 0.996 * t : ((kind >> 1) + 0.025 + 0.95 * t) * 0.5
         const k = g.p.length / 3
         vertex(
           g,
@@ -148,7 +181,13 @@ export function thicket(env, hosts) {
           min(1, length * 1.9) * t * t,
           axis,
         )
-        if (i && j) g.indices.push(k - step - 1, k - 1, k, k, k - step, k - step - 1)
+        // Use one midrib vertex at pointed ends instead of slivers.
+        if (i && pointed) {
+          for (let edge = 0; edge < cols; edge++) g.indices.push(k, k - step + edge + 1, k - step + edge)
+        } else if (i && j) {
+          if (i === 1 && !heart && !palm && !close) g.indices.push(k - j - 1, k - 1, k)
+          else g.indices.push(k - step - 1, k - 1, k, k, k - step, k - step - 1)
+        }
       }
     }
   }
@@ -172,7 +211,7 @@ export function thicket(env, hosts) {
           pivot(root, 0.79),
           a + turn * i,
           len * (0.32 + 0.49 * opening),
-          len * (0.13 + 0.09 * random()),
+          len * (0.191 + 0.077 * random()),
           len * (1.1 - 0.86 * opening),
           len * (0.13 + 0.16 * opening),
           3,
@@ -198,7 +237,7 @@ export function thicket(env, hosts) {
         nodes.push(node)
         site(axis, node, 0.043)
       }
-      cord(stems, nodes, 0.006 + 0.006 * height, [0.62, 0.78, 0.37], axis, 0.74)
+      cord(stems, nodes, 0.007 + 0.006 * height, [0.62, 0.78, 0.37], axis, 0.57)
     }
     for (let i = 0; i < count; i++) {
       const f = i / (count - 1),
@@ -210,7 +249,7 @@ export function thicket(env, hosts) {
       blade(
         node,
         axis,
-        a + turn * i + random() * 0.46,
+        a + (kind === 0 ? PI + 0.061 : turn) * i + random() * 0.46,
         len,
         w,
         up,
@@ -234,7 +273,15 @@ export function thicket(env, hosts) {
   const flags = ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'BLADE', 'FLEX']
   finish(env, understory, 'Understory and climbing leaves', 'blade', flags)
   finish(env, sprouts, 'Forest seedlings', 'blade', flags, false, 13)
-  finish(env, palms, 'Understory palms', 'frond', ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'FLEX'], true, 27)
+  finish(
+    env,
+    palms,
+    'Understory palms',
+    'parlor',
+    ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'FLEX'],
+    true,
+    27,
+  )
   finish(
     env,
     stems,

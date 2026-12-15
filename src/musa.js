@@ -143,33 +143,53 @@ export function bananas(env) {
         const half = rolled
           ? rib * 1.46
           : rib + width * sin(PI * v ** 0.76) ** 0.58 * smooth(0.0, 0.12, v)
-        for (let k = 0; k <= cols; k++) {
-          const b = (2 * k) / cols - 1
-          const across = b * half * (1 + 0.03 * sin(t * 27 + az))
-          const fold =
-            half * (0.19 * abs(b) - 0.46 * b * b + 0.14 * sin(27 * t + az) * b * b + twist * b * t)
-          const dist = d - sin(pitch) * fold + 0.038 * abs(b) * v * scale
-          const off = across + 0.17 * twist * t * t * scale
-          const X = pivot.x + dist * c - off * s,
-            Z = pivot.z + dist * s + off * c
-          const Y = pivot.y + rise + cos(pitch) * fold
-          const tone = (0.69 + 0.33 * t) * (1 - 0.17 * f)
-          point(
-            X,
-            Y,
-            Z,
-            layer,
-            0.5 + 0.5 * b * min(1, (half / width) * 2.2),
-            t,
-            tint,
-            tone,
-            t * t * scale,
-            pivot,
-            id,
-          )
-          if (k * i) link(cols)
-          if (id && i > 0 && k % 2 === 0 && (k === cols / 2 || (half > 0.165 && abs(b) === 0.5)))
-            env.brush.sample(id, X, Y, Z, min(0.137, 0.046 + half * 0.32))
+        // A mature blade splits inward along a lateral vein. Duplicate
+        // just this row so adjacent panels can separate, sharing the rib.
+        const split =
+          age > 0.35 && !rolled && t > 0.32 && t < 0.94 && sin(11.7 * i + 7 * az) > 0.995 - 0.37 * f * f
+        const rim = sin(i * 3 + az) > 0 ? 1 : -1
+        for (let bank = 0; bank <= (split ? 1 : 0); bank++) {
+          for (let k = 0; k <= cols; k++) {
+            const b = (2 * k) / cols - 1
+            const flap = split ? smooth(0.14 + 0.27 * (1 - f), 1, rim * b) : 0
+            const across = b * half * (1 + 0.03 * sin(t * 27 + az) - 0.041 * flap * bank)
+            const fold =
+              half *
+              (flap * (0.07 - bank * (0.24 + 0.24 * f)) +
+                0.19 * abs(b) -
+                0.46 * b * b +
+                0.14 * sin(27 * t + az) * b * b +
+                twist * b * t)
+            const dist =
+              d + (bank - 0.5) * flap * 0.028 * scale - sin(pitch) * fold + 0.038 * abs(b) * v * scale
+            const off = across + 0.17 * twist * t * t * scale
+            const X = pivot.x + dist * c - off * s,
+              Z = pivot.z + dist * s + off * c
+            const Y = pivot.y + rise + cos(pitch) * fold
+            const tone = (0.69 + 0.33 * t) * (1 - 0.17 * f)
+            point(
+              X,
+              Y,
+              Z,
+              layer,
+              0.5 + 0.5 * b * min(1, (half / width) * 2.2),
+              t,
+              tint,
+              tone,
+              (t * t + 0.28 * bank * flap) * scale,
+              pivot,
+              id,
+            )
+            if (k * i && !bank) link(cols)
+            if (
+              !bank &&
+              id &&
+              i > 0 &&
+              k % 2 === 0 &&
+              (k === cols / 2 || (half > 0.165 && abs(b) === 0.5))
+            )
+              env.brush.sample(id, X, Y, Z, min(0.137, 0.046 + half * 0.32))
+          }
         }
       }
     }

@@ -1,3 +1,4 @@
+import { pachira } from './pachira.js'
 import { fronds } from './fronds.js'
 import { wetAssets } from './wet-assets.js'
 import { head, section, channelWeight } from './spring-layout.js'
@@ -12,7 +13,7 @@ function url(path) {
 export async function assets(progress) {
   const meshes = {},
     tex = {}
-  const models = [...Object.keys(wetAssets), 'tree', 'leaves', 'fern', 'calathea', 'arum']
+  const models = [...Object.keys(wetAssets), 'tree', 'fern', 'calathea', 'arum']
   const maps = [
     ...models.map((id) => wetAssets[id]?.material || id),
     ...['roots', 'moss', 'bloom', 'chip', 'stick', 'strata', 'blade'].flatMap((id) => [id, id + '-n']),
@@ -21,6 +22,11 @@ export async function assets(progress) {
     'dune',
     'bark',
     'frond',
+    'frond-n',
+    'parlor',
+    'parlor-n',
+    'pachira',
+    'pachira-n',
     'musa',
     'musa-n',
     'epiphyte',
@@ -32,7 +38,7 @@ export async function assets(progress) {
       ...(a.arm ? [(a.material || id) + '-arm'] : []),
       ...(a.normal ? [(a.material || id) + '-n'] : []),
     ]),
-    ...['leaves', 'fern', 'calathea', 'arum', 'sand', 'earth', 'dune', 'bark'].map((id) => id + '-n'),
+    ...['fern', 'calathea', 'arum', 'sand', 'earth', 'dune', 'bark'].map((id) => id + '-n'),
     'foam',
     'shell-n',
     'tree-n',
@@ -68,13 +74,15 @@ export async function assets(progress) {
       const map = await images.loadAsync(url(id + ext))
       map.wrapS = map.wrapT = T.RepeatWrapping
       if (id === 'sky') map.wrapT = T.ClampToEdgeWrapping
-      map.flipY = id === 'frond'
+      map.flipY = false
       map.anisotropy = [
         'sand',
         'dune',
         'earth',
         'bark',
         'frond',
+        'parlor',
+        'pachira',
         'musa',
         'epiphyte',
         'hair',
@@ -115,6 +123,7 @@ export async function assets(progress) {
   ]
   for (const id of [
     ...extras,
+    'leaves-lo',
     ...models.flatMap((id) => (wetAssets[id] && !wetAssets[id].low ? [id] : [id, id + '-lo'])),
   ])
     jobs.push(async () => {
@@ -142,6 +151,9 @@ export async function assets(progress) {
       }
     }),
   )
+  const guide = meshes['leaves-lo']
+  meshes.leaves = pachira(guide, meshes.tree, true)
+  meshes['leaves-lo'] = pachira(guide, meshes['tree-lo'], false)
   return { meshes, tex, traveler }
 }
 export function geometry(P, I, U = null, C = null) {
