@@ -119,6 +119,46 @@ test('jump at a rock selects a step, mantle or sustained climb and finishes with
   }
 })
 
+test('a loaded knee drives forward while the opposite leg unfolds, including a reversed wall climb', () => {
+  // Measure the posed leg chains, not the planned shoe targets. The
+  // previous solver exceeded a metre of separation with both heels close.
+  for (const hz of [30, 60, 144]) {
+    for (const height of [0.46, 0.8, 1.46, 2.64, 3.2]) {
+      const { p, tick, point } = setup(hz, rock(height))
+      p.jump(0)
+      const r = p.climb
+      assert(r)
+      const reverse = height === 3.2
+      let contacts = 0,
+        peakForward = 0
+      const loaded = new Set()
+      while (p.climb && contacts < 14 * hz) {
+        tick(reverse && r.time > r.press - 0.35 ? -1 : 0)
+        const gap = point('KneeR').x - point('KneeL').x
+        assert(gap > 0.08 && gap < 0.61, 'lateral knee spacing ' + gap)
+        for (const id of ['L', 'R']) {
+          const hip = point('Thigh' + id),
+            knee = point('Knee' + id),
+            ankle = point('Foot' + id)
+          assert(Math.abs(knee.x - hip.x) < 0.222, 'knee swings wide')
+          const drive = (ankle.z + hip.z) * 0.5 - knee.z
+          peakForward = Math.max(peakForward, drive)
+          assert(drive > -0.04, 'knee folded backwards')
+          if (r.kind === 'wall' && r.time > 0.69 && r.time < r.press - 0.42 && drive > 0.24) {
+            const other = id === 'L' ? 'R' : 'L'
+            if (point('Thigh' + other).distanceTo(point('Foot' + other)) > 0.705) loaded.add(id)
+          }
+        }
+        contacts++
+      }
+      assert(!p.climb && peakForward > 0.24)
+      if (r.kind === 'wall')
+        assert.equal(loaded.size, 2, 'both sides drive against a longer support leg')
+      assert.equal(!!p.support, !reverse)
+    }
+  }
+})
+
 test('a turn away, narrow spire or tree blocking the lip leaves the normal jump available', () => {
   const tree = { kind: 'palm', x: 0, z: 9.32, a: 0, rx: 0.38, rz: 0.38, top: base + 4 }
   for (const [yaw, ...rocks] of [

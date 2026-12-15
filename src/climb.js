@@ -1,4 +1,5 @@
 import { clamp, smooth } from './coast.js'
+import { lift, lean } from './climb-motion.js'
 import { findRoute, locate } from './climb-route.js'
 
 const { sin, cos, min, max, abs, hypot } = Math
@@ -54,11 +55,25 @@ function path(r) {
       const length = at ? hypot(f - 0.062 - b[0] - 0.485 * sin(b[3]), y + offset - b[1] - 0.512) : 0
       const cost = f * 0.29 + abs(offset) * 0.75 + max(0, length - 0.48) * 5
       if (f > -0.32 && cost < score && f < lip + 0.39) {
-        best = [f - (foot ? 0.18 : 0.061), y + offset, x, foot ? 0.23 : 1, 1]
+        best = [f - (foot ? 0.176 : 0.061), y + offset, x, foot ? 0.23 : 1, 1]
         score = cost
       }
     }
     return best
+  }
+  // Look toward the far side first so the palm can take body weight
+  // as the shoulders move over the ledge. Keep the target on the scan.
+  function replant(s, hand) {
+    for (const [d, x] of [
+      [lip + 0.399, 0.354],
+      [end + 0.111, 0.316],
+      [end + 0.066, 0.258],
+      [end, 0.193],
+    ]) {
+      const top = r.height(d, s * x)
+      if (abs(top - h) < 0.12) return [d, top + 0.067, s * x, 0.139, 1]
+    }
+    return hand
   }
   const shelf = (s, x) => {
     for (const u of [0.03, 0.08, 0.135, 0.19, 0.24]) {
@@ -72,28 +87,35 @@ function path(r) {
     }
     return null
   }
-  const approach = max(0, front - 0.36)
+  const approach = max(0, front - (step ? 0.36 : 0.452))
   const entry = (step ? 0.14 : tall ? 0.31 : 0.224) + max(0, approach) * 0.44
   hip(0, 0, 0.92)
   // The scan may bell out above its base. Leave room for the head
   // before the climber commits weight to the first pair of holds.
   const clearance = (y) =>
     min(r.face(y) - 0.301, r.face(y + 0.415) - 0.253, r.face(y + 0.653) - 0.249, lip - 0.18)
+  // Reserve space for the bent leg below the rib cage, including
+  // asymmetry across a sloped face. The chest leans toward the grip.
+  function setback(y) {
+    const head = clearance(y)
+    const near = min(r.face(y - 0.145, -0.211), r.face(y - 0.145, 0.211))
+    return max(head - 0.213, min(head - 0.115, near - 0.451))
+  }
   hip(
     entry,
-    tall ? min(approach - 0.035, clearance(0.795)) : approach - 0.035,
+    step ? approach - 0.035 : min(approach - 0.015, max(-0.21, setback(0.795))),
     0.795,
     -0.052 * lead,
-    tall ? 0.188 : 0.33,
+    step ? 0.33 : tall ? 0.334 : 0.39,
     0.08 * lead,
   )
   const high = max(0.83, h - 0.78)
-  const count = tall ? Math.ceil((high - 0.78) / 0.31) : 0
-  const beat = 0.475
+  const count = tall ? Math.ceil((high - 0.816) / 0.244) : 0
+  const beat = 0.635
   const grab = entry + (tall ? 0.37 : 0.263) + beat * count
   const press = grab + 0.285 + 0.132 * hypot(lip - front, 0.4)
-  const mount = press + 0.432,
-    finish = mount + 0.658
+  const mount = press + 0.55,
+    finish = mount + 0.92
   const duration = step ? entry + 0.5 + 0.42 * h : finish
   // Settle into the wall and alternate weight between feet. The chest is
   // near the surface while the loaded hip turns in under the reaching arm.
@@ -101,9 +123,28 @@ function path(r) {
     for (let i = 0; i <= count; i++) {
       const y = mix(0.816, high, i / count)
       const dir = lead * (i % 2 ? -1 : 1)
-      const d = clearance(y)
-      if (!Number.isFinite(d) || d < -0.58) return false
-      hip(entry + 0.235 + i * beat, d, y, dir * 0.049, 0.128, -dir * 0.23, dir * 0.082)
+      const d = setback(y)
+      if (!Number.isFinite(d) || d < -0.77) return false
+      const t = entry + 0.235 + i * beat
+      if (i) {
+        const [, d0, y0] = body.at(-1)
+        // One retimed CMU push. Load the old foot, transfer to the
+        // opposite hip and settle slightly when the lifted foot catches.
+        for (const frame of [1, 3, 5, 7, 9]) {
+          const f = lift[frame][0]
+          const shift = dir * (2 * f - 1)
+          hip(
+            t - beat + beat * 0.84 * (frame / 10),
+            mix(d0, d, f),
+            mix(y0, y, f),
+            shift * 0.046,
+            0.41 + 0.071 * sin(Math.PI * f),
+            -shift * 0.214,
+            shift * 0.076,
+          )
+        }
+      }
+      hip(t, d, y, dir * 0.046, 0.41, -dir * 0.214, dir * 0.076)
     }
   }
   if (step) {
@@ -112,33 +153,33 @@ function path(r) {
     hip(at(0.61), lip + 0.015, 0.8 + 0.69 * h, lead * 0.053, 0.32, -0.09 * lead)
     hip(at(0.86), end - 0.04, h + 0.886, lead * 0.034, 0.16)
   } else {
-    // Draw the waist up against the face, get the shoulders ahead of the
-    // fingers, then press down. A high outside knee replaces the near palm.
-    const loadY = max(0.68, h - 0.705)
-    const close = tall ? body.at(-1)[1] : max(approach - 0.2, min(front - 0.28, lip - 0.295))
-    hip(grab, close, loadY, -lead * 0.028, h < 1.1 ? 0.68 : 0.232, 0.095 * lead)
-    const waist = max(0.71, h - 0.285)
-    hip(
-      press,
-      min(lip - 0.288, r.face(waist) - 0.242),
-      waist,
-      -lead * 0.066,
-      h < 1.1 ? 0.825 : 0.51,
-      -0.16 * lead,
-      0.055 * lead,
-    )
+    // Re-time the kneel, gather and stand from the reverse ledge
+    // transfer. A low lip needs a deeper initial hinge at the waist.
+    const loadY = max(0.72, h - 0.705)
+    const close = tall
+      ? body.at(-1)[1]
+      : max(approach - 0.23, min(front - 0.432, lip - 0.457, setback(loadY)))
+    hip(grab, close, loadY, -lead * 0.028, h < 1.1 ? 0.74 : 0.345, 0.11 * lead)
+    const waist = max(0.728, h - 0.24)
+    const support = (y) => r.face(y, -lead * 0.22)
+    const pull = min(lip - 0.438, r.face(waist) - 0.428, support(waist - 0.16) - 0.427)
+    hip(press, pull, waist, -lead * 0.046, h < 1.1 ? 0.84 : lean[0], -0.16 * lead, 0.064 * lead)
     hip(
       press + 0.19,
-      min(lip - 0.206, r.face(h - 0.098) - 0.22),
-      max(0.749, h + 0.04),
-      -lead * 0.045,
-      0.928,
-      -0.21 * lead,
-      0.11 * lead,
+      min(lip - 0.405, r.face(h - 0.12) - 0.411, support(h - 0.214) - 0.413),
+      h + 0.066,
+      -lead * 0.039,
+      lean[1],
+      -0.15 * lead,
+      0.105 * lead,
     )
-    hip(mount, lip - 0.06, h + 0.312, 0.018 * lead, 1.206, 0.134 * lead, 0.12 * lead)
-    hip(mount + 0.225, lip + 0.099, h + 0.518, 0.095 * lead, 0.923, 0.204 * lead, -0.061 * lead)
-    hip(finish - 0.177, end - 0.061, h + 0.788, 0.056 * lead, 0.385, 0.072 * lead)
+    hip(press + 0.355, lip - 0.304, h + 0.29, -lead * 0.01, lean[2], -0.047 * lead, 0.116 * lead)
+    hip(mount, lip - 0.115, h + 0.413, lead * 0.025, lean[3] * 0.87, 0.11 * lead, 0.085 * lead)
+    hip(mount + 0.15, lip - 0.007, h + 0.467, lead * 0.075, lean[4] * 0.87, 0.223 * lead, -0.057 * lead)
+    hip(mount + 0.32, lip + 0.079, h + 0.509, lead * 0.065, lean[5], 0.156 * lead, -0.067 * lead)
+    hip(mount + 0.456, lip + 0.121, h + 0.54, lead * 0.036, lean[6], 0.098 * lead)
+    hip(mount + 0.565, end - 0.059, h + 0.63, lead * 0.021, lean[7] * 0.84, 0.064 * lead)
+    hip(finish - 0.187, end - 0.027, h + 0.82, lead * 0.012, lean[8] * 0.79, 0.032 * lead)
   }
   hip(duration, end, h + 0.92)
   for (let i = 0; i < 2; i++) {
@@ -184,49 +225,62 @@ function path(r) {
           0.9,
         ])
         reach(arm, initial, grip)
-        const brace = contact(first ? 0.371 : 0.199, s * 0.215, true)
+        const brace = contact(first ? 0.401 : 0.183, s * 0.161, true)
         if (!brace) return false
         hold(leg, entry + (first ? 0.005 : 0.11))
         reach(leg, entry + (first ? 0.21 : 0.33), brace)
         for (let j = 1; j <= count; j++) {
           const y = mix(0.816, high, j / count)
           const t = entry + 0.235 + j * beat
-          // Move one hand and the opposite foot at different times.
-          // Keep three points loaded while changing a grip.
+          // Start reaching before the opposite foot leaves the wall.
+          // Let the toes brush the surface as the new hand takes load.
           if ((j % 2 === 1) === first) {
             const shoulder = []
-            sample(body, t - beat * 0.47, shoulder)
+            sample(body, t - beat * 0.62, shoulder)
             const distance = hypot(hand[0] - shoulder[0] - 0.072, hand[1] - shoulder[1] - 0.505)
             const pt =
               y + 0.779 >= h - 0.084 && distance < 0.544
                 ? hand
-                : contact(min(y + 0.737, h - 0.19), s * 0.235, false, t - beat * 0.47)
+                : contact(min(y + 0.737, h - 0.19), s * 0.235, false, t - beat * 0.62)
             if (!pt) return false
             hold(arm, t - beat + 0.01)
-            reach(arm, t - beat * 0.71, [
+            reach(arm, t - beat * 0.813, [
               min(grip[0], pt[0]) - 0.069,
               mix(grip[1], pt[1], 0.55),
               s * 0.451,
               0.83,
               1,
             ])
-            reach(arm, t - beat * 0.47, pt)
+            reach(arm, t - beat * 0.62, pt)
             grip = pt
           } else {
-            const pt = contact(y - 0.287, s * 0.228, true)
+            const pt = contact(y - 0.39, s * 0.142, true)
             if (!pt) return false
-            hold(leg, t - beat * 0.54)
-            reach(leg, t - beat * 0.275, [pt[0] - 0.094, pt[1] - 0.253, s * 0.315, -0.23, 1])
+            const prev = leg.at(-1)
+            hold(leg, t - beat * 0.805)
+            for (const frame of [2, 4, 6, 8]) {
+              const f = frame / 10
+              const arc = sin(Math.PI * f)
+              reach(leg, t - beat * 0.805 * (1 - f), [
+                mix(prev[1], pt[0], f) - 0.093 * arc,
+                mix(prev[2], pt[1], lift[frame][1]),
+                s * (0.16 + 0.036 * arc),
+                0.23 - 0.57 * arc,
+                1,
+              ])
+            }
             reach(leg, t, pt)
           }
         }
-        const up = grip === hand ? grab : grab + (first ? 0.098 : 0.151)
+        // Finish the last reach as the rising shoulder comes within arm length.
+        // Leave the full palm planted through the weight transfer.
+        const up = grip === hand ? grab : press - (first ? 0.19 : 0.138)
         if (grip !== hand) {
           const last = arm.at(-1)[0]
-          const begin = max(last + 0.001, up - 0.266)
+          const begin = max(last + 0.001, up - 0.355)
           hold(arm, begin)
-          reach(arm, mix(begin, up, 0.56), [
-            min(hand[0] - 0.18, grip[0] - 0.068),
+          reach(arm, mix(begin, up, 0.446), [
+            min(hand[0] - 0.18, grip[0] - 0.032),
             hand[1] - 0.036,
             s * 0.244,
             0.864,
@@ -244,51 +298,89 @@ function path(r) {
           0.66,
         ])
         reach(arm, at, hand)
-        if (h > 1.09) {
-          const pt = contact(h - 0.87, s * 0.21, true)
+        if (h > 1.09 && first) {
+          const pt = contact(h - 1.027, s * 0.168, true)
           if (pt) {
-            hold(leg, grab - (first ? 0.213 : 0.01))
-            reach(leg, grab + (first ? 0.036 : 0.205), pt)
+            hold(leg, grab - 0.143)
+            reach(leg, grab + 0.128, pt)
           }
         }
       }
-      // Keep both palms stationary through the initial press. Move the
-      // inside hand away just before the knee comes up outside the elbow.
-      hold(arm, first ? press + 0.067 : mount - 0.086)
-      reach(arm, first ? mount - 0.09 : mount + 0.139, [
-        hand[0] + (first ? 0.372 : 0.116),
-        h + (first ? 0.49 : 0.187),
-        s * (first ? 0.526 : 0.368),
-        0.1,
-        first ? 1 : 0.81,
+      // Walk the near hand along the shelf while the other supports
+      // the body. Replant before the knee lands, then release in order.
+      if (first) {
+        const brace = replant(s, hand)
+        hold(arm, press + 0.143)
+        reach(arm, press + 0.268, [mix(hand[0], brace[0], 0.47), h + 0.184, s * 0.408, 0.217, 1])
+        reach(arm, press + 0.415, brace)
+        hold(arm, mount + 0.056)
+      } else {
+        hold(arm, mount - 0.129)
+      }
+      reach(arm, mount + (first ? 0.285 : 0.176), [
+        end + (first ? 0.367 : 0.227),
+        h + (first ? 0.415 : 0.324),
+        s * (first ? 0.456 : 0.396),
+        0.11,
+        0.84,
       ])
-      if (first) reach(arm, mount + 0.284, [end + 0.321, h + 0.619, s * 0.57, 0.15, 0.96])
-      reach(arm, mount + (first ? 0.471 : 0.309), [end + 0.289, h + 0.55, s * 0.382, 0.2, 0.536])
+      reach(arm, mount + (first ? 0.54 : 0.421), [end + 0.297, h + 0.606, s * 0.357, 0.19, 0.55])
       reach(arm, finish, relaxed(s, end, h))
-      // Replant the trailing shoe partway through the press so the
-      // hips can rise without stretching the support leg past full reach.
-      if (!first && h > 0.99) {
+      if (first && tall) {
+        // Take a final short step before driving up. The last alternating
+        // stance can leave this foot too low to reach the rim smoothly.
         const last = leg.at(-1)
-        const push = contact(h - 0.487, s * 0.191, true)
+        const stepUp = contact(h - 0.987, s * 0.155, true)
+        if (stepUp && last[2] < stepUp[1] - 0.093) {
+          const begin = max(last[0] + 0.005, grab - 0.23)
+          hold(leg, begin)
+          reach(leg, mix(begin, grab + 0.125, 0.53), [
+            min(last[1], stepUp[0]) - 0.067,
+            mix(last[2], stepUp[1], 0.5),
+            s * 0.17,
+            -0.21,
+            1,
+          ])
+          reach(leg, grab + 0.125, stepUp)
+        }
+      }
+      // Raise the pushing foot before it runs out of reach.
+      if (!first && h > 1.06) {
+        const last = leg.at(-1)
+        const push = contact(h - 0.659, s * 0.152, true)
         if (push && last[2] < push[1] - 0.11) {
-          hold(leg, max(last[0] + 0.01, press - 0.256))
-          reach(leg, press + 0.012, push)
+          const begin = max(last[0] + 0.005, press - 0.308)
+          hold(leg, begin)
+          reach(leg, mix(begin, press + 0.122, 0.54), [
+            min(last[1], push[0]) - 0.095,
+            mix(last[2], push[1], 0.46),
+            s * 0.168,
+            -0.19,
+            1,
+          ])
+          reach(leg, press + 0.122, push)
         }
       }
-      if (first && tall && leg.at(-1)[2] < h - 1.02) {
-        const highStep = contact(h - 0.773, s * 0.234, true)
-        if (highStep) {
-          hold(leg, max(leg.at(-1)[0] + 0.015, grab - 0.205))
-          reach(leg, grab + 0.101, highStep)
-        }
+      // Draw the free heel back and fold the knee toward the chest.
+      // Keep the pushing leg long until the new knee clears the edge.
+      const up = first ? press - 0.068 : press + 0.19
+      const wide = s * (first ? 0.182 : 0.151)
+      const pass = min(lip - 0.276, r.face(h - 0.36, wide) - 0.197, r.face(h - 0.116, wide) - 0.196)
+      const last = leg.at(-1)
+      hold(leg, max(last[0] + 0.01, up))
+      if (first) {
+        reach(leg, press + 0.163, [min(last[1] - 0.176, pass - 0.203), h - 0.522, wide, -0.66, 1])
+        reach(leg, press + 0.31, [pass - 0.138, h - 0.227, wide, -1, 1])
+        reach(leg, press + 0.46, [lip - 0.367, h + 0.062, wide, -0.981, 1])
+        reach(leg, mount + 0.078, [lip - 0.243, h + 0.147, wide, -0.741, 1])
+        reach(leg, mount + 0.256, [end - 0.091, h + 0.138, s * 0.17, -0.117, 1])
+        reach(leg, mount + 0.354, standing)
+      } else {
+        reach(leg, mount - 0.042, [pass - 0.136, h - 0.33, wide, -0.794, 1])
+        reach(leg, mount + 0.131, [lip - 0.31, h - 0.018, wide, -1.037, 1])
+        reach(leg, mount + 0.287, [lip - 0.118, h + 0.167, wide, -0.525, 1])
+        reach(leg, mount + 0.472, standing)
       }
-      const up = first ? press + 0.041 : mount + 0.035
-      hold(leg, up)
-      const wide = s * (first ? 0.456 : 0.212)
-      const pass = min(lip - 0.238, r.face(h - 0.29, wide) - 0.2, r.face(h - 0.134, wide) - 0.185)
-      reach(leg, up + 0.158, [pass, h - 0.288, wide, -0.24, 1])
-      reach(leg, up + 0.301, [lip - 0.062, h + 0.129, wide, -0.14, 1])
-      reach(leg, up + 0.442, first ? [end - 0.048, h + 0.081, s * 0.201, 0.03, 1] : standing)
       if (first) reach(leg, finish, standing)
     }
   }
