@@ -8,6 +8,15 @@ const archive = resolve(process.env.ARCHIVE || 'dist')
 const out = resolve(process.argv[2] || 'captures/island')
 await mkdir(out, { recursive: true })
 const views = {
+  strand: [-5.1, 1.51, -2.97, 0.36],
+  crown: [-5.65, 8.08, 0.32, 0.89],
+  parlor: [0.06, 58.8, -1.74, -0.28],
+  strandPalm: [0.34, 60.99, -0.39, 0.56],
+  arum: [0.04, 17.67, 1.63, -0.42],
+  cards: [-1.27, 15.93, -2.84, 0.25],
+  sedge: [-0.24, 16.23, -2.03, -1.13],
+  broad: [-0.51, 32.4, -0.97, 0.52],
+  flower: [-0.86, 22.8, 2.29, 0.23],
   dawn: [-0.34, 18.15, 3.07, 0.19, 6.7],
   dusk: [-0.34, 18.15, 3.07, 0.19, 17.7],
   moon: [-0.34, 18.15, 3.07, 0.19, 23.8],

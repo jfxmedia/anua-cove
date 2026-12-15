@@ -72,6 +72,12 @@ reuses the dry branches scan. The spring, creek bed and interacting flow
 were authored for Anua Cove. Reference photos and video are not included.
 The upper sky was exposed and compressed from a 4K radiance panorama.
 Some rock and foliage sizes and tones have been changed to suit the setting.
+The compound leaf sprays use individual leaflets and relief from the
+CC0 Pachira aquatica 01 scan credited above. The scanned branches and
+terminal cluster positions guide the new shoots. Coconut and parlor palm
+maps, palm fruit, ginger, taro, beach runners and climbing leaf textures
+were authored procedurally for Anua Cove. Methods and plant references
+are listed in docs/FLORA.md in the source repository.
 “Tide-worn” is the art direction. The landmark is a Namaqualand scan with
 a simulated wet line. It was not documented as an intertidal specimen.
 

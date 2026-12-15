@@ -115,6 +115,7 @@ vec3 gatherLocal(vec2 uv,float logDepth,out vec4 detail){
  vec2 grid=uv/lightPixel;
  vec2 origin=floor(grid)+.5;
  vec3 sum=vec3(0.);
+ vec3 veil=vec3(0.);
  detail=vec4(0.);
  float total=.0001;
  for(int i=0;i<9;i++){
@@ -122,14 +123,25 @@ vec3 gatherLocal(vec2 uv,float logDepth,out vec4 detail){
   vec2 tap=off*lightPixel;
   vec4 q=texture2D(lightField,tap);
   vec2 delta=off-grid;
-  float w=exp2(-.91*dot(delta,delta))*(1.-smoothstep(.0022,.013,abs(logDepth-q.b)));
+  float spatial=exp2(-.91*dot(delta,delta));
+  float dz=logDepth-q.b;
+  float w=spatial*(1.-smoothstep(.0022,.013,abs(dz)));
+  // Subpixel leaflets can miss all nine depth matches. The *air*
+  // along adjacent rays still overlaps. Accumulate a broader estimate
+  // from those same taps, attenuating paths cut short by a near leaf.
+  float sharedPath=clamp(1.+5.2*dz,.025,1.);
+  float range=max(.025,1.-3.2*abs(dz));
+  veil+=vec3(q.ga*sharedPath,1.)*(spatial*range*range);
   sum+=w*q.rga;
   vec4 e=texture2D(extraLight,tap);
   detail+=w*vec4(e.rgb*e.rgb,e.a);
   total+=w;
  }
  detail/=total;
- return sum/total;
+ vec3 resolved=sum/total;
+ // Keep the strict depth gate for occlusion and contact shadows.
+ resolved.yz=mix(veil.xy/max(veil.z,.00001),resolved.yz,smoothstep(.0001,.09,total));
+ return resolved;
 }
 `
 export const resolveLight =

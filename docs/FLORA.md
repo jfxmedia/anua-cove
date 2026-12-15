@@ -1,0 +1,65 @@
+# Vegetation in Anua Cove
+
+Use the path from the ocean to the lee beach as a scale reference. The player looks up through coconut crowns, walks between broad leaves and can get within centimetres of individual stems. The island combines tropical species from several regions. It is an art-directed setting. The names below identify botanical references and the source scans.
+
+## Plant survey
+
+The field counts are from the full planted scene. Counts of meshes differ because the renderer shares geometry across instances and culls groups by cell.
+
+| Plant or layer | What to look for and what changed |
+| --- | --- |
+| 132 [coconut palms](https://en.wikipedia.org/wiki/Coconut) | A flared stem carries old leaf scars, overlapping bases and occasional three-ridged fruit. The newest fronds stand up. Successively older ribs bow out and down. The exposed lower fronds on selected trees have individually curved pinnae. Other fronds use two folded, twisted cutouts with 83 or 94 pinnae per side, plus weathering, gaps and broken ends. |
+| 557 [parlor palms](https://plants.ces.ncsu.edu/plants/chamaedorea-elegans/) | These previously shared the tall palms' dense texture. Two new patterns carry 10 or 13 pairs of wider lance-shaped pinnae with staggered attachments, a thin rachis and a freer tip. Six independently moving fronds per plant. |
+| 354 [Pachira](https://plants.ces.ncsu.edu/plants/pachira-aquatica/) trees | Enlarging a small scan also enlarged each compound leaf. Keep its wood and use the 38 terminal groups to guide new shoots, each attached to a real vertex of its wood mesh. Four branching patterns carry palmate groups of five or seven. Sample the original CC0 leaf colour and normal along each midrib. Reorient the normal for the new leaflet direction. Heights and leaf sizes vary, with larger than botanical leaves on some tall trees for distant coverage. |
+| [Bananas](https://en.wikipedia.org/wiki/Musa_acuminata) | Keep overlapping generations, rolled central leaves, fibrous sheaths, fruit and the hanging flower. Older blades now split from the margin inward. Two sides of a tear can flutter apart, while the midrib and the contact pivot remain shared. |
+| 2,254 shoots and 2,769 seedlings, including [ginger](https://plants.ces.ncsu.edu/plants/zingiber-zerumbet/) forms | Alternate narrow blades in two ranks. Fold about the local tangent on upright shoots. Use finer curves along the trail, a sturdier terminal stem and fewer triangles at pointed tips. Wider woodland shoots carry an offset spiral of leaves. |
+| [Taro](https://plants.ces.ncsu.edu/plants/colocasia-esculenta/) and [heartleaf climbers](https://plants.ces.ncsu.edu/plants/philodendron-hederaceum/) | A taro petiole attaches beneath the blade with tissue extending behind it. A climber has two lobes flanking the end of a short petiole. Curved secondaries, fine branching vein networks, rim wear and small water beads share a material with different UV regions. Retain woody lianas, hanging roots and reachable shoots. |
+| [Beach morning glory](https://en.wikipedia.org/wiki/Ipomoea_pes-caprae) and sedges | The runner tip now opens into two rounded lobes around a notch. Blades in the 4,879 sedge tufts twist, fold at the keel and arch farther as they age. Fade the narrow rib below pixel scale. |
+| 642 ferns, 493 [Anthurium](https://plants.ces.ncsu.edu/plants/anthurium-andraeanum/) and 192 [round-leaved Goeppertia](https://plants.ces.ncsu.edu/plants/goeppertia-orbifolia/) | Retain the detailed Poly Haven scans, their paired colour and normal maps and independent moving blades. Reduce the largest clumps, vary height and spread separately and apply the same transformation to contact samples. |
+| 161 [resurrection fern](https://plants.ces.ncsu.edu/plants/pleopeltis-polypodioides/) patches, 101 [air plants](https://en.wikipedia.org/wiki/Tillandsia_bulbosa), 84 [tank bromeliads](https://plants.ces.ncsu.edu/plants/guzmania-lingulata/) and 58 runners | Retain the attached garden's curled lobes, swollen air plant bases, folded rosettes and occasional coloured bracts. Palm attachments follow the actual trunk triangles. See [island planting](ISLAND.md). |
+| Forest floor and horizon | Keep the existing maidenhairs, spikemoss, periwinkles, moss, roots, twigs and fallen litter. Fallen broad blades also use the new vein material. The offshore ridges still use small clusters at their projected scale. |
+
+Reference photos above informed shape and scale. Only authored content and the [credited assets](../public/credits.txt) ship with the game.
+
+## Editing plants
+
+- `src/vegetation.js` places scans and trunks. `src/palms.js` builds exposed coconut geometry in the existing spatial batches. `src/pachira.js` generates two shared crown meshes once when assets load. It reads the small leaf scan as a layout guide. The original colour and normal maps are generator inputs.
+- `src/thicket.js`, `src/understory.js` and `src/musa.js` own the smaller palms, climbing leaves, ground plants and bananas. `src/fronds.js` pairs scan parts and calculates plant contact. Keep the placement random stream stable when adding detail.
+- `tools/leaf-plate.mjs` pairs opacity with normal and transmission data. Texture V increases toward the tip. On the coconut plate, the first two 3/8-width panels are complete fronds. The next two 1/16 panels are single pinnae. The last eighth wraps ribs, fruit and leaf bases. Never interpolate a triangle across panels.
+- In `src/surfaces.js` the same vertex motion drives the view and the moving shadow pass. Thin leaves admit light from the opposite hemisphere. In `src/light-field.js` unmatched fine silhouettes can reuse the air along neighbouring rays. Contact shadows and occlusion still require a depth match.
+
+Regenerate the authored maps with Node and the locked dependencies.
+
+```sh
+node tools/palm-maps.mjs
+node tools/pachira-maps.mjs
+node tools/blades.mjs
+```
+
+After changes to shape, position or opacity, rebuild **both** sky fields using [the island commands](ISLAND.md) and the [local shelter field](CANOPY.md#rebuilding-the-assets). The light fields are baked offline using Embree. Chrome needs no native installation.
+
+## Repeating the inspection
+
+```sh
+npm run check
+npm run check:webgl
+W=784 H=474 VIEWS=lee,broad,path,return,walk,crown,strand,strandPalm,parlor,climber,garden,into,flower,bank,arum,cards,fern,sedge,air,grove,cove,east,dawn,dusk,moon node tools/island-check.mjs captures/foliage
+```
+
+Use `ARCHIVE` to compare against a saved build. The ordinary static poses use 09:42 at 1.375 seconds. The walk moves a third-person traveler and exercises the contact field. Dawn, dusk and moon use their own local hours. Record device frame times separately. The software renderer tests placement, shader compilation, input and workload.
+
+## Matching cameras against the island surf build
+
+The comparison uses commit `990ea90233`, Chromium WebGL 2 on SwiftShader, 784 × 474, and the camera script above. Triangle totals include every pass submitted for the frame. No phone or laptop timing can be inferred from these counts.
+
+| View | Prior draws | New draws | Prior triangles | New triangles |
+| --- | ---: | ---: | ---: | ---: |
+| Coconut crown | 103 | 98 | 1,330,866 | 1,346,553 |
+| Broadleaf canopy | 185 | 185 | 2,229,809 | 2,311,872 |
+| Trail towards the cove | 263 | 263 | 4,675,437 | 4,811,220 |
+| Lee beach, facing inland | 291 | 286 | 4,645,928 | 4,743,324 |
+| Walk through plants | 217 | 217 | 3,162,238 | 3,286,690 |
+
+The new maps account for most of the 3.24 MB increase in the built directory. The five thicket batches total 636,546 triangles across the island before culling. The two shared Pachira meshes use 608 and 3,648 triangles per instance. The full walk test recorded 506 plant contacts in 1,783 simulation steps. The rendered walk also produced visible contact.
+
+For device checks, run the same in-game walk with **B** from a fresh load, then again after ten minutes, keeping render scale, orientation and power mode unchanged. Record mean and P95 frame times, the renderer and the internal resolution. Check backlit palm tips while turning into the forest and the narrow leaves against the horizon at the other exit.

@@ -1,11 +1,25 @@
 import * as T from 'three'
 
+// Keep the scanned roots and every independent blade pivot. Different
+// amounts of light and lateral space produce taller or spreading clumps.
+// The same instance transform feeds contact samples and rendered normals.
+export function plantSize(id, x, z, h) {
+  const spread = Math.sin(x * 4.66 + z * 1.92)
+  const width = Math.sin(z * 7.18 - x * 0.372)
+  const limit = id === 'arum' ? 1.48 : id === 'calathea' ? 1.84 : 1.93
+  const size = Math.min(h, limit) + Math.max(0, h - limit) * 0.32
+  return [
+    size * (1 + 0.145 * spread),
+    size * (1 - 0.116 * spread + 0.07 * width),
+    size * (1 + 0.13 * width),
+  ]
+}
+
 // Label connected triangles once per scan. The simplified models retain
 // their frond boundaries. In the calathea each blade is a separate shell
 // from the petiole, so pair them at their closest seam before labeling.
-function groups(geo, points, id) {
-  const all = points.map((_, i) => i)
-  if (id === 'bloom') return [all]
+export function connectedParts(geo) {
+  const all = Array.from({ length: geo.attributes.position.count }, (_, i) => i)
   const parent = all.slice()
   function root(i) {
     while (parent[i] !== i) i = parent[i]
@@ -16,7 +30,11 @@ function groups(geo, points, id) {
     parent[root(a[i + 1])] = root(a[i])
     parent[root(a[i + 2])] = root(a[i])
   }
-  const parts = Object.values(Object.groupBy(all, root))
+  return Object.values(Object.groupBy(all, root))
+}
+function groups(geo, points, id) {
+  if (id === 'bloom') return [points.map((_, i) => i)]
+  const parts = connectedParts(geo)
   if (id !== 'calathea') return parts
   const bases = parts.filter((part) => part.some((i) => points[i].y < 0.025))
   const pairs = []

@@ -32,6 +32,7 @@ The [Web Audio system](SOUND.md) consumes the existing Walker callbacks, wake po
 | Terrain, wave bands or coastline | Run `node tools/wave-field.mjs` for swell.png. Check the creek, wet line, collisions and the camera path. |
 | Registered rock or wet prop | Update src/wet-assets.js, model and maps. Regenerate drainage with `node tools/rock-drainage.mjs`. Check both contact and reflected geometry. |
 | Rocks, terrain, palms or canopy | Recheck the [lighting bake](LIGHTING.md#reproduce-the-baseline), [nearby leaf shelter](CANOPY.md#rebuilding-the-assets), placement and shadow bounds. |
+| Leaf silhouettes, attachments and material maps | See [plant references and generation steps](FLORA.md). Regenerate the three light and shelter fields after changing geometry or opacity. |
 | Atmosphere table | Run `node tools/bake-sky.mjs` and include src/twilight-data.js. |
 | Traveler mesh | See [rig and asset preparation](TRAVELER.md). Retest wading and swimming in both cameras. |
 

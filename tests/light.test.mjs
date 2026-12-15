@@ -95,15 +95,18 @@ test('Daylight stays aligned to the sampled sun path and warms near the horizon'
 })
 
 test('Leaf transmission fits in the existing normal maps, independently of coverage', async () => {
-  for (const species of ['blade', 'musa', 'epiphyte']) {
+  for (const species of ['blade', 'musa', 'epiphyte', 'frond', 'parlor', 'pachira']) {
     const path = 'public/assets/' + species
     const color = await sharp(path + '.webp').metadata()
-    const { data, info } = await sharp(path + '-n.webp').raw().toBuffer({ resolveWithObject: true })
+    const { data, info } = await sharp(path + '-n.webp')
+      .raw()
+      .toBuffer({ resolveWithObject: true })
     assert.deepEqual([info.width, info.height, info.channels], [color.width, color.height, 4])
     assert(color.hasAlpha)
     const levels = new Set()
     for (let i = 3; i < data.length; i += 4) levels.add(data[i])
-    assert(Math.min(...levels) >= 62 && Math.min(...levels) <= 66, species)
+    const darkest = species === 'pachira' ? 74 : 64
+    assert(Math.abs(Math.min(...levels) - darkest) <= 2, species)
     assert(Math.max(...levels) >= 200 && Math.max(...levels) <= 246, species)
     assert(levels.size >= 10, species)
   }

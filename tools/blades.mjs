@@ -4,7 +4,7 @@
 import sharp from 'sharp'
 import { clamp, rng, smooth } from '../src/coast.js'
 const { cos, sin, exp, sqrt, abs, max, min, floor, hypot, PI } = Math
-const N = 640,
+const N = 768,
   W = N * 2,
   R = rng(218350),
   n = W * W
@@ -30,6 +30,24 @@ function noise(size) {
 }
 const [cloud, mottle, freckle, pore] = [4, 17, 51, 206].map(noise)
 const gauss = (x) => exp(-x * x)
+// Seeded, branching areoles interrupt the primary veins. Work in leaf
+// space so they thin toward the tip and follow the lateral veins.
+const network = rng(231810)
+const cells = Float32Array.from({ length: 128 * 128 * 2 }, () => 0.16 + 0.68 * network())
+function areole(x, y) {
+  let first = 10,
+    second = 10
+  for (let j = floor(y) - 1; j <= floor(y) + 1; j++)
+    for (let i = floor(x) - 1; i <= floor(x) + 1; i++) {
+      const k = 2 * ((i & 127) + 128 * (j & 127))
+      const d = (x - i - cells[k]) ** 2 + (y - j - cells[k + 1]) ** 2
+      if (d < first) {
+        second = first
+        first = d
+      } else if (d < second) second = d
+    }
+  return gauss((sqrt(second) - sqrt(first)) * 16)
+}
 const byte = (i, base, gain, red, green, blue, alpha = 255) => {
   color[4 * i] = base[0] * gain + red
   color[4 * i + 1] = base[1] * gain + green
@@ -40,9 +58,9 @@ for (let species = 0; species < 4; species++) {
   const offset = (species % 2) * N + (species >> 1) * W * N
   const old = species === 3
   const tint = [
-    [81, 123, 47],
-    [49, 99, 54],
-    [85, 128, 54],
+    [87, 133, 49],
+    [60, 121, 62],
+    [92, 137, 58],
     [152, 94, 42],
   ][species]
   for (let j = 0; j < N; j++)
@@ -56,21 +74,44 @@ for (let species = 0; species < 4; species++) {
       const fuzz = freckle(u, v),
         fine = pore(u, v),
         patina = cloud(u, v) * 0.25 + 0.15 * mottle(u, v) + 0.085 * fuzz
-      const mid = gauss(a / (0.009 + 0.023 * (1 - v) ** 1.9))
+      const mid = gauss(a / (0.006 + 0.021 * (1 - v) ** 1.9))
       const lip = gauss((a - 0.04) / 0.031)
-      // Straight parallel ribs in ginger, arched loops on taro, radiating
-      // veins on beach morning glory, denser minor veins on the dry leaves.
-      const cross = [
-        v - 0.088 * a * (1.2 - v * 0.57) + 0.01 * sin(8 * v + a * 2),
-        v - 0.105 * a - 0.115 * a * a * (1 - v) - 0.02 * sin(a * 3.7 + v * 8),
-        v / (1 + 0.41 * a) - a * a * 0.22 * (1 - v),
-        v - a * 0.19 * (1 - 0.27 * v) - 0.012 * sin(v * 18 + 5 * a),
-      ][species]
-      const rate = [22, 7.8, 6.5, 10.7][species]
-      const along = cross * rate + (f ? 0.23 : 0) + fuzz * 0.018 + fine * 0.007
-      const fade = smooth(0, 0.06, a) * (1 - 0.65 * smooth(0.5, 1, a))
-      const vein = gauss((along - Math.round(along)) / (species === 0 ? 0.048 : 0.025)) * fade
-      const hairline = gauss((along * 4.0 - Math.round(along * 4.0)) / 0.079) * fade
+      // A peltate insertion on taro, oblique parallel veins on ginger
+      // and palmate forks between the two lobes on a beach runner.
+      const root = species === 1 ? 0.143 : 0.02
+      const side = f ? -0.014 : 0.011
+      const bend = a * (1 - 0.42 * v)
+      const cross =
+        [
+          v - 0.108 * bend - 0.021 * a * a + 0.005 * sin(9 * v + 4 * a),
+          (v - root - 0.13 * bend - 0.093 * a * a) / (1 + 0.385 * a),
+          (v - root - 0.057 * a - 0.093 * a * a) / (1 + 0.65 * a),
+          v - 0.19 * bend - 0.012 * sin(v * 18 + 5 * a),
+        ][species] + side
+      const rate = [32, 7.45, 6.5, 10.7][species]
+      const along = cross * rate + 0.079 * sin(23 * cross + 2 * a) + 0.012 * fuzz + 0.005 * fine
+      const fade = smooth(0, 0.045, a) * (1 - 0.81 * smooth(0.59, 1, a))
+      const rays =
+        species === 1 || species === 2
+          ? Math.atan2(v - root, a * 0.45 + 0.002) * 3.43 + 0.035 * fuzz + 0.07 * sin(4 * a)
+          : 0
+      const fan = rays
+        ? gauss((rays - Math.round(rays)) / (0.035 + 0.081 * (1 - a) ** 6)) *
+          smooth(0, 0.066, a) *
+          (1 - smooth(0.14, 0.69, v))
+        : 0
+      const vein = max(fan, gauss((along - Math.round(along)) / (species === 0 ? 0.054 : 0.022)) * fade)
+      const hairline =
+        gauss(
+          (along * 3.7 +
+            0.38 * sin(9 * a + v * 6) -
+            Math.round(along * 3.7 + 0.38 * sin(9 * a + v * 6))) /
+            0.07,
+        ) * fade
+      const net = areole(
+        signed * (species === 0 ? 14 : 27) + 0.37 * sin(22 * v) + 0.19 * fuzz,
+        cross * 61 + 0.5 * patina + 0.28 * fuzz,
+      )
       const thread =
         0.45 * cos(along * PI * 12 + sin(v * 80) + 1.6 * fuzz) +
         0.42 * sin(100 * a + 12 * sin(v * 23) + 2.1 * fuzz)
@@ -83,10 +124,11 @@ for (let species = 0; species < 4; species++) {
         patina +
         0.027 * fine +
         0.025 * thread +
-        0.08 * rib +
+        0.045 * rib +
+        0.046 * net +
         0.08 * (R() - 0.5) -
         0.1 * lip
-      const bleached = mid * (0.6 + 0.46 * (1 - v)) + vein * 0.47 + hairline * 0.085 + 0.26 * edge
+      const bleached = mid * (0.6 + 0.46 * (1 - v)) + vein * 0.36 + hairline * 0.055 + 0.19 * edge
       const gain = body * (1 + 0.14 * yellow)
       byte(
         k,
@@ -102,14 +144,22 @@ for (let species = 0; species < 4; species++) {
         64 +
         12 *
           Math.round(
-            15 * clamp((old ? 0.14 : 0.62 + 0.22 * v) - 0.72 * mid - 0.37 * vein - 0.08 * hairline),
+            15 *
+              clamp(
+                (old ? 0.14 : 0.62 + 0.22 * v) -
+                  0.72 * mid -
+                  0.37 * vein -
+                  0.06 * hairline -
+                  0.049 * net,
+              ),
           )
       channel[k] =
         1.88 * mid -
         0.24 * lip +
         0.56 * vein +
         0.084 * hairline +
-        0.34 * rib +
+        0.21 * rib +
+        0.086 * net +
         0.26 * edge +
         0.48 * patina +
         0.045 * thread +
@@ -140,14 +190,14 @@ for (let species = 0; species < 4; species++) {
         }
       }
   }
-  for (let i = 0; i < (old ? 420 : 91); i++) {
-    const r = 0.32 + R() ** 4 * 6.4
+  for (let i = 0; i < (old ? 420 : 53); i++) {
+    const r = 0.32 + R() ** 4 * (old ? 6.4 : 3.5)
     spot(R(), R(), r * 1.48, r, 1)
   }
-  for (let i = 0; i < (old ? 35 : 7); i++)
-    spot(i % 2 ? 0.997 : 0.008, 0.14 + 0.84 * R(), 3 + R() ** 3 * 64, 2 + R() * 9, 2)
+  for (let i = 0; i < (old ? 35 : 5); i++)
+    spot(i % 2 ? 0.997 : 0.008, 0.14 + 0.84 * R(), 3 + R() ** 3 * (old ? 64 : 27), 2 + R() * 9, 2)
   if (!old)
-    for (let i = 0; i < 204; i++) {
+    for (let i = 0; i < 135; i++) {
       const r = 1.1 + R() ** 5 * 6
       spot(0.03 + 0.94 * R(), 0.065 + 0.92 * R(), r * (species === 1 ? 1.13 : 1.65), r * 0.89, 0)
     }
