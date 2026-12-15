@@ -1,6 +1,6 @@
 # Working in parallel
 
-Use the public [jfxmedia/anua-cove](https://github.com/jfxmedia/anua-cove) repository, one task per session and one integrator for releases. A branch isolates history. A separate checkout isolates the files that a running session edits.
+Use the public [jfxmedia/anua-cove](https://github.com/jfxmedia/anua-cove) repository with one task per session. Each session can merge its own reviewed PR after syncing and testing. Coordinate one authorized deployment at a time. A branch isolates history. A separate checkout isolates the files that a running session edits.
 
 This is a public project. Keep all credentials, account information and device reports outside the repository. Public visibility does not grant a license to redistribute original code or art. Third-party items retain the [listed licenses](public/credits.txt).
 
@@ -31,7 +31,7 @@ The opt-in guard installs a repository-local pre-push hook for that clone and it
 
 ## Copy into a session
 
-> Reread AGENTS.md on every request and resume. Pull before work, check for updates before handoff and push verified checkpoints to your own branch. Work only on [task] in your isolated branch. Own [files]. Coordinate [shared interface] before changing it. Success means [observable result]. Check open PRs, run the relevant tests and submit a draft PR with matching before and after evidence. Leave main and Cloudflare untouched.
+> Reread AGENTS.md on every request and resume. Pull before work, check for updates before handoff and push verified checkpoints to your own branch. Work only on [task] in your isolated branch. Own [files]. Coordinate [shared interface] before changing it. Success means [observable result]. Check open PRs, run the relevant tests and submit a draft PR with matching before and after evidence. Follow the integration steps below to merge your own PR. Leave Cloudflare untouched unless the owner authorizes a deployment.
 
 Use a GitHub issue or the task brief for ownership. Reserve shared wiring for one session. For example the water session owns the impulse generator and wavelets, the desktop session owns the launcher and HUD, and the integrator wires both into the frame loop. Two changes to distant lines can still disagree about units or lifetimes.
 
@@ -69,7 +69,7 @@ Commit the intended files on the feature branch before publishing. To open a PR 
 
 ## Integration and recovery
 
-1. Pick one PR. Refresh against current main and retest the combined result. Review the exact head commit. Squash merge through GitHub. Repeat for the next PR after updating its branch. Never batch two unverified releases.
+1. Any session may merge its own PR. Repeat the sync commands above in your clean feature checkout before merging. Resolve overlaps with the latest `origin/main`, test the combined result, push the feature branch and review the exact commit. Confirm **Test and build** passed for that revision. Fetch again immediately before merging and check that the PR head still matches your tested commit and that it contains the current tip of main. If either branch advanced, repeat the sync, review, checks and push. Squash merge through GitHub with the reviewed head SHA, then fetch and verify the merge on `origin/main`. Leave other sessions' checkouts alone.
 2. Where the plan permits, configure a main branch ruleset requiring a pull request, resolving conversations, passing **Test and build** against current main, and blocking force pushes and deletion. With one GitHub identity leave the formal approval count at zero to avoid self-review deadlock. Use a separate review session. Add an independent approver when available. An owner can download [the ruleset](docs/main-ruleset.json) and use **Settings → Rules → Rulesets → New ruleset → Import a ruleset**. Confirm the check name, save and verify enforcement in GitHub settings. The local guard works independently.
 3. Release only a requested, tested main commit using [the hosting guide](docs/HOSTING.md). Record its commit and Worker version. Keep one production URL. Use a release tag after verification. For a regression, roll back the existing Worker to the previous verified release if authorized and use a revert PR to bring main into agreement.
 4. Remove only your own clean worktree after its PR is merged, with `git worktree remove <path>` from the parent checkout. Keep any uncommitted changes safe. Do not force cleanup.
