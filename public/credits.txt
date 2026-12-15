@@ -92,7 +92,8 @@ https://static.makehumancommunity.org/assets/assetpacks/shirts01.html
   Namuhekam, Polo T-shirt, refitted and recolored
 https://static.makehumancommunity.org/assets/assetpacks/pants01.html
   Cortu Johnstone, Cargo Pants, cropped, refitted and recolored
-Original for Anua Cove, the 26-joint rig adaptation and procedural animation,
+Original for Anua Cove, the 26-joint rig adaptation, procedural motion,
+Blender-authored surface and dive clips,
 layered dark hair and beard, camp collar, cut edges and botanical fabric print.
 Exact source files and hashes are in tools/traveler-sources.json in the source archive.
 

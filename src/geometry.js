@@ -58,10 +58,17 @@ export async function assets(progress) {
   ]
   const loader = new GLTFLoader(),
     images = new T.TextureLoader()
-  let traveler
+  let traveler, strokes
   const jobs = [
     async () => {
       traveler = (await loader.loadAsync(url('traveler.glb'))).scene
+    },
+    async () => {
+      try {
+        strokes = (await loader.loadAsync(url('strokes.glb'))).animations
+      } catch (error) {
+        console.warn('Using the analytic swim pose until the next load', error)
+      }
     },
   ]
   for (const id of new Set(maps))
@@ -154,7 +161,7 @@ export async function assets(progress) {
   const guide = meshes['leaves-lo']
   meshes.leaves = pachira(guide, meshes.tree, true)
   meshes['leaves-lo'] = pachira(guide, meshes['tree-lo'], false)
-  return { meshes, tex, traveler }
+  return { meshes, tex, traveler, strokes }
 }
 export function geometry(P, I, U = null, C = null) {
   const g = new T.BufferGeometry()

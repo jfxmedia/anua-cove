@@ -53,6 +53,7 @@ The [Web Audio system](SOUND.md) consumes the existing Walker callbacks, wake po
 | Rocks, terrain, palms or canopy | Recheck the [lighting bake](LIGHTING.md#reproduce-the-baseline), [nearby leaf shelter](CANOPY.md#rebuilding-the-assets), placement and shadow bounds. |
 | Leaf silhouettes, attachments and material maps | See [plant references and generation steps](FLORA.md). Regenerate the three light and shelter fields after changing geometry or opacity. |
 | Atmosphere table | Run `node tools/bake-sky.mjs` and include src/twilight-data.js. |
+| Swim actions | [Blender and Rigify authoring](ANIMATION.md) and the [Codex MCP tools](../tools/animation/bridge/README.md). The shipped rotations follow the physics stroke in src/stroke-clips.js. |
 | Traveler mesh | See [rig and asset preparation](TRAVELER.md). Retest wading and swimming in both cameras. |
 
 Game-ready GLB, PNG and WebP inputs are tracked under public/assets/. The [credits](../public/credits.txt) ship with the game. High-resolution originals and one-off generator toolchains are optional. Consult [the preparation commands](../README.md#art-sources) before rebuilding. Avoid rerunning all bakes during a normal setup. Some older scripts default to tracked docs/ paths.

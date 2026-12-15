@@ -16,6 +16,7 @@ This is a public repository for the browser game and its build inputs. Keep the 
 - Keep the standalone local WebGL 2 experience, a single high-quality configuration, first-person western beach start, V camera switch and simultaneous touch controls. Experimental GI defaults off on every load. Keep the temporary bulb and G comparison opt-in. Preserve full-resolution assets and moving shadows unless the task changes those decisions.
 - Share world coordinates, height, water level and simulation time across gameplay, contact, foam and render paths. Keep JS and Wasm in parity. Regenerate derived inputs with their documented tools. Never hand-merge generated blobs.
 - Observe the 16 fragment texture unit minimum. Exercise the actual scene when changing shaders. Test multiple angles, movement and the first turn. Avoid synchronous GPU readback in play.
+- For character motion read the [animation guide](docs/ANIMATION.md). Use the cloud Blender tools with a private take or a new project from the current clips. Keep the master, preview renders and Codex profile out of public assets.
 - Only ship licensed assets. Record attribution and generation steps. Never commit secrets, browser state, personal telemetry or walk invitations. Keep tests and ordinary play local by default.
 
 ## Before handoff
