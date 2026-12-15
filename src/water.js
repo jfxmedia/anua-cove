@@ -7,6 +7,7 @@ import { waveletGLSL, waveletField } from './wavelets.js'
 import { facetsGLSL } from './caustics.js'
 import { seaHaze } from './sea-haze.js'
 import * as T from 'three'
+import { changedItems } from './dynamic-attributes.js'
 import { resolveLight } from './light-field.js'
 import { reflectionGLSL } from './reflection.js'
 import { grid, series } from './geometry.js'
@@ -707,10 +708,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     wavelets.advance(t, p)
     particles.visible = n > 0
     g.setDrawRange(0, n)
-    g.attributes.position.needsUpdate =
-      g.attributes.radius.needsUpdate =
-      g.attributes.flash.needsUpdate =
-        true
+    changedItems(g.attributes.position, n)
+    changedItems(g.attributes.radius, n)
+    changedItems(g.attributes.flash, n)
   }
   function reset() {
     total = index = 0

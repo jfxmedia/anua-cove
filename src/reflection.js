@@ -8,6 +8,20 @@ export function mirrorHeight(x, z) {
   return head(z) * weight * (1 - ease(1.15, 3.1, Math.abs(hollow(x, z))))
 }
 
+// At phone frame rates a full shore step and a fresh mirror often fall
+// on the same frame. Reproject only on those busy frames. Refresh on
+// the next quiet frame, and never extend the cache past 55 ms of age.
+export function refreshMirror(adaptive, shoreStep, age, distanceSq, rotationDelta, actor, detail = 2) {
+  if (age < 0 || distanceSq > 0.49 || rotationDelta > 0.001) return true
+  if (detail === 1) return age > 0.064
+  if (age <= 0.022) return false
+  // 15 cm and about 2 degrees of camera rotation. Moving actors and
+  // thrown stones need their fresh reflection even with a still camera.
+  return (
+    !adaptive || !shoreStep || actor || age > 0.055 || distanceSq > 0.15 ** 2 || rotationDelta > 0.00015
+  )
+}
+
 export const reflectionGLSL = `
 // The mirror's otherwise unused alpha stores z / (z + 8). Sky has a=1.
 // Start at the actual surface and project the reflected world ray in

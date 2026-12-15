@@ -186,6 +186,13 @@
               <input type="range" id="volume" min="0" max="100" step="1" value="78" />
               <output for="volume" id="volumeValue">78%</output>
             </div>
+            <div class="row pixels">
+              <label for="reflections">Reflections</label>
+              <select id="reflections">
+                <option value="adaptive">Adaptive</option>
+                <option value="standard">Standard</option>
+              </select>
+            </div>
           </div>
           <div class="readings">
             <div class="row pixels">
@@ -216,9 +223,8 @@
             walk.
           </p>
           <p class="phone">
-            Move with your left thumb and drag on the right to look. Tap the arrow to jump, dive or
-            surface. Tap the ripples to drop a stone. The framed figure and eye switch views. Tap the
-            lightbulb to toggle global illumination.
+            Move on the left, look on the right. Tap the arrow to jump, dive or surface. Tap ripples
+            to drop a stone, the figure or eye to switch views, and the bulb for global illumination.
           </p>
           <div id="previous" hidden></div>
         </div>

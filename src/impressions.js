@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { changedItems } from './dynamic-attributes.js'
 import { land, clamp, smooth } from './coast.js'
 import { tide } from './surf.js'
 import { dryingRate } from './swash.js'
@@ -200,7 +201,8 @@ export function impressions(u, swash, compact) {
       }
     }
     geo.instanceCount = count
-    pose.needsUpdate = mass.needsUpdate = true
+    changedItems(pose, count)
+    changedItems(mass, count)
     renderer.getClearColor(clear)
     const alpha = renderer.getClearAlpha()
     renderer.setClearColor(0, 0)

@@ -25,7 +25,12 @@ async function open(supported) {
     hasTouch: touch,
   })
   page.setDefaultTimeout(240000)
-  await page.route('**/*', (r) => {
+  // Gate the shader response to prove that rendering assets can load in
+  // parallel. Unsupported browsers must skip both heavy downloads.
+  const firstAsset = Promise.withResolvers()
+  let shaders = false,
+    assets = false
+  await page.route('**/*', async (r) => {
     const { pathname, origin } = new URL(r.request().url())
     const path = resolve(root, '.' + (pathname === '/gpu/' ? '/gpu/index.html' : pathname))
     if (
@@ -35,6 +40,17 @@ async function open(supported) {
     ) {
       errors.push('Unexpected request ' + pathname)
       return r.abort()
+    }
+    if (/^\/assets\/.*\.(webp|glb)$/.test(pathname)) {
+      assets = true
+      firstAsset.resolve()
+    }
+    if (/^\/gpu\/island-.*\.json$/.test(pathname)) {
+      shaders = true
+      const timeout = setTimeout(() => firstAsset.resolve(), 10000)
+      await firstAsset.promise
+      clearTimeout(timeout)
+      if (!assets) errors.push('Asset downloads waited for the shader library')
     }
     return r.fulfill({ path })
   })
@@ -62,6 +78,8 @@ async function open(supported) {
   }, supported)
   await page.goto(url)
   await page.waitForFunction(() => document.body.dataset.ready || document.querySelector('#state a'))
+  assert.equal(shaders, supported)
+  assert.equal(assets, supported)
   return page
 }
 try {

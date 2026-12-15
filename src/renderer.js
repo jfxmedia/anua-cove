@@ -22,7 +22,7 @@ import { rockGrit } from './rock-grit.js'
 import { traveler } from './traveler.js'
 import { followCamera } from './camera.js'
 import { sunShadows } from './shadows.js'
-import { mirrorHeight } from './reflection.js'
+import { mirrorHeight, refreshMirror } from './reflection.js'
 import { ocean } from './water.js'
 export function makeRenderer(canvas) {
   const renderer = new T.WebGLRenderer({
@@ -143,7 +143,8 @@ export function createView(renderer, loaded) {
   const dir = new T.Vector3(),
     eye = new T.Vector3(),
     center = new T.Vector3()
-  let oldReflection = -10,
+  let adaptive = false,
+    oldReflection = -10,
     reflectedActor = false,
     lastHour = -1,
     lastPos = new T.Vector3(100, 0, 0),
@@ -195,16 +196,21 @@ export function createView(renderer, loaded) {
     projection.eyeToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
     u.eyeDepth.value = swash.level(camera.position.x, camera.position.z, time) - camera.position.y
     // Reflections reproject the last mirrored view between updates.
-    const moved =
-      camera.projectionMatrix.elements[5] !== mirrorCam.projectionMatrix.elements[5] ||
-      camera.position.distanceToSquared(lastPos) > 0.49 ||
-      1 - Math.abs(lastRot.dot(camera.quaternion)) > 0.001
+    const shoreStep = priorShore !== swash.last
     const refresh =
       u.mirrorDetail.value > 0 &&
-      (time - oldReflection > (u.mirrorDetail.value === 1 ? 0.064 : 0.022) ||
-        moved ||
+      (camera.projectionMatrix.elements[5] !== mirrorCam.projectionMatrix.elements[5] ||
         Math.abs(hour - lastHour) > 0.001 ||
-        reflectedActor !== show)
+        reflectedActor !== show ||
+        refreshMirror(
+          adaptive,
+          shoreStep,
+          time - oldReflection,
+          camera.position.distanceToSquared(lastPos),
+          1 - Math.abs(lastRot.dot(camera.quaternion)),
+          show || !!pebble,
+          u.mirrorDetail.value,
+        ))
     if (refresh) {
       reflectedActor = show
       eye.copy(camera.position)
@@ -222,7 +228,7 @@ export function createView(renderer, loaded) {
         mirrorCam.matrixWorldInverse,
       )
     }
-    visibility.cameras(camera, mirrorCam)
+    visibility.cameras(camera, mirrorCam, refresh)
     sample?.mark('shadows')
     shadows.render(renderer, hour, visibility, player)
     sample?.mark('caustics')
@@ -258,7 +264,7 @@ export function createView(renderer, loaded) {
       benchmark.workload.push({
         at: benchmark.elapsed,
         shoreMs: afterShore - beforeShore,
-        shoreUpdated: priorShore !== swash.last,
+        shoreUpdated: shoreStep,
         effectsMs: afterEffects - afterShore,
         callbackMs: performance.now() - benchmark.tickStart,
         mirror: refresh,
@@ -336,6 +342,10 @@ export function createView(renderer, loaded) {
     dispose,
     camera,
     zoom: chase.zoom,
+    setAdaptiveReflections(enabled) {
+      adaptive = enabled
+      oldReflection = -10
+    },
     prepare(hour, progress) {
       clock(hour)
       projection.size.value.set(4, 4)

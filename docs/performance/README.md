@@ -1,5 +1,7 @@
 # Cove rendering, shore simulation and the six-hour sky
 
+[Mobile frame costs, controlled comparisons and test procedure](MOBILE.md)
+
 [First-turn measurements, GPU preparation and reproduction steps](opening/README.md)
 
 ## Repeat on a phone or a PC

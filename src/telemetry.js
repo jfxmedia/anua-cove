@@ -125,6 +125,7 @@ export function walkSummary(run) {
       run.view,
       run.shoreImplementation,
       'GI ' + (run.gi ?? 'Off'),
+      ...(run.reflections ? ['Reflections ' + run.reflections] : []),
     ].join(' · '),
     run.driver,
     metricString(run) + ' · P95 ' + run.p95.toFixed(1) + ' ms · ' + run.frames + ' frames',

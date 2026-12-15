@@ -1,4 +1,4 @@
-import { pages, surveyIndex, layered, sectors, uploadPage } from './shore-pages.js'
+import { pages, surveyIndex, layered, sectors, uploadPage, shoreRows } from './shore-pages.js'
 import { shoreKernel } from './shore-kernel.js'
 import { Spring } from './spring.js'
 import { channelWeight } from './spring-layout.js'
@@ -97,6 +97,15 @@ export class Swash {
       this.cells.push({ x, z, y, i, poolIndex: -1, wave, fx: fx / speed, fz: fz / speed })
     }
     this.sectors = sectors(this.cells, this.pageSize)
+    // Only surveyed cells can write velocity, forcing or the upper film.
+    // The lower foam map also receives off-grid splashes, so keep that
+    // whole layer. First uploads and resets always initialize every row.
+    const bands = shoreRows(this.cells, this.w, rows, this.pages)
+    this.currentMap.userData.updateRows = this.contact.forcing.userData.updateRows = bands
+    this.map.userData.updateRows = new Array(this.pages).concat(bands)
+    this.contact.wet.userData.updateRows = Array(this.contact.wet.image.depth / this.pages)
+      .fill(bands)
+      .flat()
     this.sectors.select()
     this.reset()
   }

@@ -30,7 +30,20 @@ export function geometryBuffers(device) {
       padded.set(new Uint8Array(data.buffer, data.byteOffset, data.byteLength))
       data = padded
     }
-    device.queue.writeBuffer(rec.buffer, 0, data)
+    // Upload an entire fresh allocation, even when the startup pass draws
+    // just one primitive. Only packed Float32 attributes use component spans.
+    const span = attr.updateRanges?.[0]
+    if (
+      rec.version !== undefined &&
+      span &&
+      attr.updateRanges.length === 1 &&
+      data === attr.array &&
+      data instanceof Float32Array &&
+      !attr.isInterleavedBufferAttribute
+    ) {
+      device.queue.writeBuffer(rec.buffer, span.start * 4, data, span.start, span.count)
+    } else device.queue.writeBuffer(rec.buffer, 0, data)
+    attr.clearUpdateRanges?.()
     rec.version = version
     return rec.buffer
   }

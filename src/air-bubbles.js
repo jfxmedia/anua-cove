@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { changedItems } from './dynamic-attributes.js'
 import { rng } from './coast.js'
 import { radianceGLSL } from './radiance.js'
 
@@ -108,7 +109,8 @@ export function diveBubbles(world, uniforms, swash) {
     particles.visible = kept > 0
     if (!kept) return
     geometry.setDrawRange(0, kept)
-    position.needsUpdate = radius.needsUpdate = true
+    changedItems(position, kept)
+    changedItems(radius, kept)
   }
   return {
     step,

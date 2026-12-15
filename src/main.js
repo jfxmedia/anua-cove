@@ -1,5 +1,12 @@
 import { islandClock, formatTime, isNight, initialHour, hourMs } from './day.js'
-import { percentages, readResolution, saveResolution, renderSize } from './resolution.js'
+import {
+  percentages,
+  readResolution,
+  saveResolution,
+  renderSize,
+  readReflections,
+  saveReflections,
+} from './resolution.js'
 import { waterSettings } from './quality.js'
 import { assets } from './geometry.js'
 import { makeRenderer, createView } from './renderer.js'
@@ -34,21 +41,27 @@ const touch = isHandheld()
 body.classList.toggle('touch', touch)
 if (!touch && location.protocol === 'https:') desktopInstall(window, $('install'))
 async function main() {
-  const { renderer, driver } =
-    import.meta.env.MODE === 'water' && import.meta.env.ANUA_GPU
-      ? await (await import('../gpu/renderer.js')).makeGpuRenderer(canvas, showFailure, pc)
-      : makeRenderer(canvas)
   // Install this before allocating the first GPU resources, including on mobile.
   canvas.addEventListener('webglcontextrestored', () => location.reload())
-  $('driver').textContent = driver
   const progress = $('loading').querySelector('progress')
   const stage = (label, value) => {
     $('state').textContent = label
     progress.value = value
   }
-  const loaded = await assets((p) => {
-    progress.value = p * 60
-  })
+  // Check adapter support before starting asset downloads. On WebGPU the
+  // shader library can then load alongside the first models and textures.
+  // Keep the branch static so each bundle includes only its own renderer.
+  const startRenderer =
+    import.meta.env.MODE === 'water' && import.meta.env.ANUA_GPU
+      ? await (await import('../gpu/renderer.js')).prepareGpuRenderer(canvas, showFailure, pc)
+      : () => makeRenderer(canvas)
+  const [{ renderer, driver }, loaded] = await Promise.all([
+    startRenderer(),
+    assets((p) => {
+      progress.value = p * 60
+    }),
+  ])
+  $('driver').textContent = driver
   stage('Preparing light and water', 62)
   await new Promise(requestAnimationFrame)
   if (import.meta.env.MODE === 'water') loaded.study = (await import('../water/study.js')).createStudy()
@@ -99,6 +112,15 @@ async function main() {
   const frames = [],
     opening = openingFrames()
   const selector = $('renderScale')
+  const reflections = $('reflections')
+  reflections.value = readReflections(storage, touch)
+  view.setAdaptiveReflections(reflections.value === 'adaptive')
+  reflections.onchange = () => {
+    if (benchmark) endTest(false)
+    view.setAdaptiveReflections(reflections.value === 'adaptive')
+    if (!saveReflections(storage, reflections.value) && !params.has('verify'))
+      note('Reflections set for this visit')
+  }
   for (const value of percentages) {
     const label = value === 100 ? '100% · Native' : value + '%'
     selector.add(new Option(label, String(value)))
@@ -279,6 +301,7 @@ async function main() {
       fixedShadowFrames: view.shadows.passes.static - run.fixed,
       movingShadowFrames: view.shadows.passes.moving - run.shadows,
       quality: 'High',
+      reflections: reflections.value,
       lighting: 'Advanced',
       gi: view.indirect.mode === 'on' ? 'On' : 'Off',
       water: { ...waterSettings },

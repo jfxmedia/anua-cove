@@ -78,6 +78,10 @@ async function persist(touch, percent) {
   await checkSize(page, 100)
   if (touch) await page.tap('#settings')
   else await page.click('#settings')
+  const reflections = page.locator('#reflections')
+  assert.equal(await reflections.inputValue(), touch ? 'adaptive' : 'standard')
+  const choice = touch ? 'standard' : 'adaptive'
+  await reflections.selectOption(choice)
   await page.selectOption('#renderScale', String(percent))
   await checkSize(page, percent)
   assert(
@@ -87,6 +91,7 @@ async function persist(touch, percent) {
   await page.reload()
   await ready(page)
   await checkSize(page, percent)
+  assert.equal(await reflections.inputValue(), choice)
   if (touch) {
     await page.setViewportSize({ width: 760, height: 384 })
     await page.waitForFunction(() => document.querySelector('#scene').width > 384, null, {

@@ -2,6 +2,7 @@ import { pageIndex, nearbySources } from './shore-pages.js'
 // Light carried by airborne salt droplets, separate from the forest fog.
 // Emit small expanding wind-blown volumes only at a source of churn.
 import * as T from 'three'
+import { changedItems } from './dynamic-attributes.js'
 import { rng, clamp } from './coast.js'
 import { first } from './atmosphere.js'
 
@@ -142,7 +143,8 @@ export function seaHaze(scene, params, compact, swash) {
     }
     haze.visible = count > 0
     geometry.instanceCount = count
-    position.needsUpdate = state.needsUpdate = true
+    changedItems(position, count)
+    changedItems(state, count)
   }
   return {
     step,
