@@ -7,8 +7,10 @@ import { windField } from './compute.js'
 import { geometryBuffers, parameters } from './buffers.js'
 import { materialPipelines } from './pipelines.js'
 
-export async function makeGpuRenderer(canvas, onError) {
-  const adapter = await navigator.gpu?.requestAdapter()
+export async function makeGpuRenderer(canvas, onError, highPerformance = false) {
+  const adapter = await navigator.gpu?.requestAdapter(
+    highPerformance ? { powerPreference: 'high-performance' } : {},
+  )
   if (!adapter) throw Error('A WebGPU adapter is unavailable on this browser or device.')
   const requiredFeatures = adapter.features.has('timestamp-query') ? ['timestamp-query'] : []
   const device = await adapter.requestDevice({ requiredFeatures })

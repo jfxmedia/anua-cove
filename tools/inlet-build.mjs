@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { build } from 'esbuild'
 import { files } from '../inlet/assets.js'
+import { stampVersion } from './versions.mjs'
 const hosted = process.argv.includes('--hosted')
 const js = await build({
   entryPoints: ['inlet/app.js'],
@@ -13,7 +14,7 @@ const js = await build({
   minify: true,
   legalComments: 'inline',
 })
-const template = await readFile('inlet/index.html', 'utf8')
+const template = stampVersion(await readFile('inlet/index.html', 'utf8'))
 const style = await readFile('inlet/style.css', 'utf8')
 const credits =
   (await readFile('public/credits.txt', 'utf8')) +

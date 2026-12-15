@@ -1,3 +1,16 @@
+// Older copies of the Windows CMD and installed Chrome apps open the bare
+// root in a standalone window. Leave normal tabs and explicit links alone.
+export function windowsLaunch(host) {
+  const { location, navigator } = host
+  return (
+    location.pathname === '/' &&
+    !location.search &&
+    !location.hash &&
+    (navigator.userAgentData?.platform === 'Windows' || /^Win/.test(navigator.platform)) &&
+    host.matchMedia('(display-mode: standalone)').matches
+  )
+}
+
 // Only Chrome can decide whether the native install prompt is available.
 // Keep the browser menu available and leave standalone windows alone.
 export function desktopInstall(host, button) {

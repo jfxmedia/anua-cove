@@ -146,6 +146,11 @@ select:focus-visible {
 .brand .eyebrow {
   margin: 7px 0 0 2px;
 }
+#version {
+  text-transform: none;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
 #settings {
   padding: 0 16px;
   gap: 11px;
