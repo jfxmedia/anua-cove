@@ -20,8 +20,8 @@ const host = process.env.HOST || '127.0.0.1',
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://127.0.0.1')
-    if (url.pathname === '/inlet') {
-      res.writeHead(308, { Location: '/inlet/' + url.search }).end()
+    if (['/inlet', '/water'].includes(url.pathname)) {
+      res.writeHead(308, { Location: url.pathname + '/' + url.search }).end()
       return
     }
     const rel = decodeURIComponent(

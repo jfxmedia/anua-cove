@@ -1,0 +1,160 @@
+#waterBar,
+#waterScore,
+#stopWater {
+  position: absolute;
+  bottom: var(--b);
+  left: 50%;
+  transform: translateX(-50%);
+  color: var(--ivory);
+  background: #0c2322d9;
+  font-size: 13px;
+  white-space: nowrap;
+  pointer-events: auto;
+}
+#waterBar {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+}
+#waterBar button,
+#waterView {
+  font: inherit;
+  padding: 0 13px;
+  border-radius: 24px;
+  font-weight: 550;
+  min-height: 40px;
+  touch-action: manipulation;
+  cursor: pointer;
+}
+#waterView {
+  background: #183532;
+  border: 0;
+  color: inherit;
+  pointer-events: auto;
+  padding-right: 4px;
+}
+#waterMode[aria-pressed='true'] {
+  color: #0d3029;
+  background: var(--mint);
+}
+#waterCompare {
+  border: 1px solid #fff5;
+}
+#waterPass {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  touch-action: none;
+}
+#stopWater {
+  padding: 0 9px 0 18px;
+  min-height: 46px;
+  gap: 10px;
+  font-variant-numeric: tabular-nums;
+}
+#waterScore {
+  bottom: calc(var(--b) + 62px);
+  border-radius: 20px;
+  padding: 16px 21px;
+  font-variant-numeric: tabular-nums;
+}
+#waterScore table {
+  width: 100%;
+  font-size: inherit;
+  text-align: right;
+  border-spacing: 0 4px;
+}
+#waterScore :is(td, th):first-child {
+  text-align: left;
+}
+#waterScore td {
+  min-width: 53px;
+}
+#waterScore strong {
+  font-size: 16px;
+}
+#waterScore tr:last-child td {
+  color: var(--mint);
+}
+#waterScore th,
+#waterScore small,
+#waterDetails,
+#waveInfo {
+  color: #c5d9d3;
+  font-size: 11px;
+  font-weight: 400;
+}
+#waterDetails {
+  margin: 3px 0 6px;
+}
+#dismissWater {
+  position: absolute;
+  right: 3px;
+  top: 3px;
+  font-size: 22px;
+}
+#waveInfo {
+  display: block;
+  max-width: 360px;
+  white-space: normal;
+  line-height: 1.45;
+}
+#hud #note {
+  bottom: calc(var(--b) + 64px);
+}
+.menu :is(#waterBar, #waterScore),
+.testing :is(#waterBar, #waterScore),
+.comparing :is(.actions, #joystick, .tools, #landscape) {
+  display: none !important;
+}
+.comparing #scene {
+  pointer-events: none;
+}
+.clean #hud #waterBar,
+.clean #hud #waterScore,
+.clean #hud #waterView {
+  pointer-events: none;
+}
+@container (max-width:800px) {
+  #waterBar {
+    font-size: 12px;
+    gap: 1px;
+  }
+  #waterBar button,
+  #waterView {
+    padding: 0 9px;
+  }
+  #waterView {
+    padding-right: 2px;
+  }
+}
+@container (max-width:670px) {
+  .touch #waterBar {
+    bottom: calc(var(--b) + 123px);
+  }
+  .touch #waterScore,
+  .touch #hud #note {
+    bottom: calc(var(--b) + 182px);
+  }
+  #waterScore {
+    padding: 12px 14px;
+    font-size: 12px;
+  }
+  #waterBar button,
+  #waterView {
+    padding: 0 6px;
+  }
+}
+@container (max-width:370px) {
+  #waterBar {
+    font-size: 11px;
+  }
+  #waterBar button,
+  #waterView {
+    padding: 0 4px;
+  }
+  #waterScore td {
+    min-width: 43px;
+  }
+}

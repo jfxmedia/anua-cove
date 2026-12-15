@@ -20,7 +20,10 @@ export function sunShadows(world, u, compact) {
   const lists = { 1: [], 3: [] }
   world.traverse((object) => {
     if (!object.isMesh || !object.layers.isEnabled(1)) return
-    const moving = object.material.defines.FOLIAGE || object.isSkinnedMesh
+    const moving =
+      (import.meta.env?.MODE === 'water' && object.userData.movingBranch) ||
+      object.material.defines.FOLIAGE ||
+      object.isSkinnedMesh
     if (moving) {
       object.layers.disable(1)
       object.layers.enable(3)

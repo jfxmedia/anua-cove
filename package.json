@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 5173 --strictPort",
-    "build": "vite build && node tools/inlet-build.mjs --hosted",
+    "build": "vite build && node tools/inlet-build.mjs --hosted && node tools/water-build.mjs",
     "start": "node tools/serve.mjs",
     "test": "node --test tests/*.test.mjs",
     "guard": "node tools/session.mjs --guard",
