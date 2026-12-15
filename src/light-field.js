@@ -14,6 +14,7 @@ const evaluate =
 uniform sampler2D grit;
 uniform float t,humidity;
 uniform vec4 focus;
+uniform vec3 heels[2];
 uniform sampler2D depth;
 uniform highp sampler2DShadow shadowTex,movingTex;
 uniform mat4 lightVP,fixedVP;
@@ -49,6 +50,15 @@ void main(){
   #ifdef CONTACT
    if(z<26.){
     float raw=traceHemispheres(st,p,n,fract(dither+newAngle));
+    // A heel is much thinner than the default 22.5 cm depth slab.
+    // Limit excess occlusion near either moving foot before reprojection.
+    // World distances keep the footprint stable as the camera zooms.
+    if(focus.w>.5 && z<10.){
+     vec3 w=cameraPosition+transpose(mat3(viewMatrix))*p;
+     vec3 a=w-heels[0],b=w-heels[1];
+     float d2=min(dot(a,a),dot(b,b));
+     raw*=mix(.39,1.,smoothstep(.008,.061,d2));
+    }
     ao=stabilize(raw,st,p);
     float shadow=sunContact(p,n,st,fract(dither*7.17))*smoothstep(.0,.115,sun.y);
     localReturn=vec4(.0,.0,.0,shadow);
@@ -215,6 +225,7 @@ export function lightField(u, projection, compact) {
     humidity: u.humidity,
     brushMap: u.brushMap,
     focus: u.focus,
+    heels: u.heels,
     grit: u.grit,
   }
   const material = (fragmentShader, uniforms, defines = {}) =>

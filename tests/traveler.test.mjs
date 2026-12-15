@@ -20,11 +20,12 @@ function fixture(world = new T.Scene()) {
   )
   p.yaw = p.heading = 0
   const soles = new T.Vector4()
+  const heels = [new T.Vector3(), new T.Vector3()]
   const rig = traveler(
     world,
     { material: () => new T.MeshBasicMaterial() },
     { traveler: model },
-    { soles: { value: soles } },
+    { soles: { value: soles }, heels: { value: heels } },
   )
   const bone = (name) => rig.actor.getObjectByName(name)
   const point = (name, y = 0, z = 0) => new T.Vector3(0, y, z).applyMatrix4(bone(name).matrixWorld)
@@ -32,7 +33,7 @@ function fixture(world = new T.Scene()) {
     rig.update(p, t, true)
     rig.actor.updateMatrixWorld(true)
   }
-  return { p, rig, soles, pose, bone, point }
+  return { p, rig, soles, heels, pose, bone, point }
 }
 
 test('portable traveler has one groom, no hat, and a fully weighted articulated skeleton', () => {
@@ -113,6 +114,30 @@ test('inclined, instanced foothold raises one sole and rolls that ankle without 
   assert(r.y - l.y > 0.12)
   assert(point('FootR', 0, -0.15).y > point('FootR').y + 0.019)
   assert(point('KneeR').distanceTo(point('KneeL')) > 0.19)
+})
+
+test('contact lighting tracks both animated heels and clears them in first person', () => {
+  const { p, rig, pose, point, heels, soles } = fixture()
+  let airborneHeel = false
+  for (let frame = 0; frame <= 60; frame++) {
+    if (frame) p.move(forward, 1 / 60, frame / 60)
+    pose(frame / 60)
+    for (const [i, name] of ['FootL', 'FootR'].entries()) {
+      const anchor = point(name, -0.023, 0.022)
+      assert(heels[i].distanceTo(anchor) < 1e-5)
+      if (soles.getComponent(2 * i) === 100) airborneHeel = true
+      else {
+        const offset = Math.hypot(
+          heels[i].x - soles.getComponent(2 * i),
+          heels[i].z - soles.getComponent(2 * i + 1),
+        )
+        assert(offset < 0.13)
+      }
+    }
+  }
+  assert(airborneHeel)
+  rig.update(p, 1.01, false)
+  assert(heels.every((h) => h.y < -90))
 })
 
 test('planted foot stays over the physics footprint across refresh rates, orbit and pauses', () => {

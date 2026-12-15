@@ -320,6 +320,15 @@ export function traveler(world, env, loaded, u) {
     }
     if (!show || p.support) soles.set(100, 100, 100, 100)
     actor.updateMatrixWorld(true)
+    // Track the moving heel even on the swing leg. The locked sole
+    // separately controls whether there is a contact on the sand.
+    if (u.heels) {
+      for (let i = 0; i < 2; i++) {
+        const heel = u.heels.value[i]
+        if (show) heel.set(0, -0.023, 0.022).applyMatrix4(legs[i].foot.matrixWorld)
+        else heel.set(0, -100, 0)
+      }
+    }
     for (const part of body) {
       part.a.setFromMatrixPosition(part.from.matrixWorld)
       part.b.setFromMatrixPosition(part.to.matrixWorld)

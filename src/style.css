@@ -187,6 +187,30 @@ svg {
   position: relative;
   touch-action: none;
 }
+#gi svg {
+  width: 25px;
+  height: 25px;
+}
+@media (hover: hover) and (pointer: fine) {
+  body:not(.locked, .touch) #gi::before {
+    content: attr(aria-label) ' · ' attr(aria-keyshortcuts);
+    position: absolute;
+    top: calc(100% + 10px);
+    padding: 6px 11px;
+    white-space: nowrap;
+    pointer-events: none;
+    background: #10211ff0;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    color: var(--ivory);
+    font-size: 13px;
+    visibility: hidden;
+  }
+  body:not(.locked, .touch) #gi:is(:hover, :focus-visible)::before {
+    visibility: visible;
+    transition: visibility 0s 0.35s;
+  }
+}
 #gi[aria-pressed='true'] {
   color: #0b322a;
   background: var(--mint);

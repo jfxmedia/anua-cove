@@ -9,6 +9,17 @@ vec4 groundMap(float layer, vec2 uv){
  return texture(terrainMaps,vec3(uv,layer));
 }
 uniform vec2 printCenter;
+uniform vec3 heels[2];
+// A short heel-to-ball capsule follows each planted foot. Keep the
+// diffuse contact off the sand below raised feet and elevated supports.
+float soleShade(vec3 p,vec2 middle,vec3 heel){
+ vec2 d=p.xz-middle;
+ if(dot(d,d)>.052)return 0.;
+ vec2 axis=middle-heel.xz;
+ d-=axis*clamp(dot(d,axis)/max(.001,dot(axis,axis)),-1.,1.);
+ float planted=1.-smoothstep(.075,.16,heel.y-p.y);
+ return planted*(1.-smoothstep(.0004,.0072,dot(d,d)));
+}
 vec4 biomeTex(sampler2D bank,vec2 uv,vec2 tile){
  return textureGrad(bank,.5*tile+.0078125+fract(uv)*.484375,dFdx(uv)*.484375,dFdy(uv)*.484375);
 }
@@ -153,11 +164,7 @@ export const groundShader = `
   vec2 strand=texture2D(grit,pos.xz*.96+.033*vec2(detail,grain)).gb;
   base=mix(base,vec3(.58,.61,.57),residue*.55*smoothstep(.69,1.19,strand.x*.88+.55*strand.y));
   ao=(1.-coast.b*.76)*(1.-soil*.3)*(1.-.09*micro-.17*print.r);
-  vec2 footA=pos.xz-soles.xy,footB=pos.xz-soles.zw;
-  float feet=min(dot(footA,footA),dot(footB,footB));
-  float contact=1.-.5*exp(-feet*76.)-.17*exp(-feet*13.);
-  ao*=contact;
-  base*=mix(1.,contact,.42);
+  float soleMask=max(soleShade(pos,soles.xy,heels[0]),soleShade(pos,soles.zw,heels[1]));
   occ=1.-soil*.14;
   spec=mix(.028,.021,pooling);
 `
