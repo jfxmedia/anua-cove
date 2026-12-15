@@ -72,7 +72,9 @@ The larger swell arrives at irregular intervals, roughly once a minute. Look at 
 
 ## One graphics configuration
 
-Every phone and computer uses High with the full vegetation, mesh detail and 3072 × 3072 moving shadow map. Advanced ambient occlusion, contact shadows, sky visibility, direct sunlight, exposure and reflections stay active. The renderer requests four samples for antialiasing when supported. The default uses the browser's device pixel ratio up to hardware target limits. Lower render resolutions scale the 3D view and keep the controls at display resolution. The game never changes the selected percentage automatically. The former GI modes, shortcut, scene passes and download assets are gone. Saved links to older graphics modes open with this configuration.
+Every phone and computer uses High with the full vegetation, mesh detail and 3072 × 3072 moving shadow map. Advanced ambient occlusion, contact shadows, sky visibility, direct sunlight, exposure and reflections stay active. The renderer requests four samples for antialiasing when supported. The default uses the browser's device pixel ratio up to hardware target limits. Lower render resolutions scale the 3D view and keep the controls at display resolution. The game never changes the selected percentage automatically. Saved links to older graphics modes open with this configuration.
+
+**Temporary lighting comparison** — Tap the lightbulb beside the clock or press **G**. A mint background means global illumination is on. It starts off on every load. First use fetches a 7.04 MB map of bounced light. Try toggling beside the shaded face of the boulder and under trees facing bright sand. Each timed walk keeps the chosen lighting mode and includes it in the local results.
 
 The water uses the highest former settings for caustics, reflections and wavelets. Mist stays on. The foam multiplier is 150%, the top of the previous slider. See [the landscape menu](docs/high/touch/landscape-panel.png) and [the performance log](docs/walk-swim-loaded.json).
 

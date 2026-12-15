@@ -37,7 +37,7 @@ https://polyhaven.com/a/palm_tree_bark
 https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
   Greg Zaal, Jarod Guest                                                    HDR sky
 
-The cove light atlas and local leaf shelter were traced offline against the placed scans and generated geometry
+The sky, local leaf shelter and optional two-bounce GI maps were traced offline against the placed scans and generated geometry
 using Intel Embree 4 (Apache 2.0). The browser receives only the resulting light data.
 https://www.embree.org/
 

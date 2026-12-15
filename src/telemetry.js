@@ -118,7 +118,14 @@ export const sectionNames = {
 // A small, human-readable clipboard report. No browser ID or raw traces.
 export function walkSummary(run) {
   const lines = [
-    ['Anua Cove', run.renderer, run.resolution, run.view, run.shoreImplementation].join(' · '),
+    [
+      'Anua Cove',
+      run.renderer,
+      run.resolution,
+      run.view,
+      run.shoreImplementation,
+      'GI ' + (run.gi ?? 'Off'),
+    ].join(' · '),
     run.driver,
     metricString(run) + ' · P95 ' + run.p95.toFixed(1) + ' ms · ' + run.frames + ' frames',
     'Section | FPS | P95 ms | Callback ms | Shore ms | Effects ms | Frames >50 ms | Draws | Triangles',

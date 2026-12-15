@@ -136,6 +136,28 @@ async function main() {
   function toggleView() {
     setPerspective(!player.third)
   }
+  // Temporary A/B control. Do not persist a setting or change the
+  // lighting in the middle of a measured walk, even on a slow download.
+  const giButton = $('gi')
+  async function toggleGI() {
+    if (!ready || benchmark || giButton.disabled) return
+    if (!view.indirect.available) {
+      giButton.disabled = true
+      giButton.setAttribute('aria-busy', 'true')
+      try {
+        await view.indirect.prepareBounce()
+      } catch {
+        note('GI failed to load. Tap the bulb to retry.')
+        return
+      } finally {
+        giButton.setAttribute('aria-busy', 'false')
+        giButton.disabled = !!benchmark
+      }
+      if (benchmark) return
+    }
+    view.indirect.toggle()
+    giButton.setAttribute('aria-pressed', view.indirect.mode === 'on')
+  }
   let lastMinute = -1
   function clock(h, seek = false) {
     hour = h
@@ -207,6 +229,7 @@ async function main() {
     $('note').hidden = true
     $('running').hidden = false
     $('swapView').disabled = true
+    giButton.disabled = true
     body.classList.add('testing')
     benchmark = {
       shadows: view.shadows.passes.moving,
@@ -229,6 +252,7 @@ async function main() {
     body.classList.remove('testing')
     $('running').hidden = true
     $('swapView').disabled = false
+    giButton.disabled = giButton.getAttribute('aria-busy') === 'true'
     if (!success) {
       note(run.ticket ? 'Walk stopped. Nothing sent.' : 'Walk stopped')
       return
@@ -248,7 +272,7 @@ async function main() {
       movingShadowFrames: view.shadows.passes.moving - run.shadows,
       quality: 'High',
       lighting: 'Advanced',
-      gi: 'Off',
+      gi: view.indirect.mode === 'on' ? 'On' : 'Off',
       water: { ...waterSettings },
       causticFrames: view.caustics.passes - run.lightFrames,
       rockSpray: view.water.wash.total,
@@ -293,6 +317,8 @@ async function main() {
       lastRun.quality +
       ' · ' +
       lastRun.lighting +
+      ' · GI ' +
+      lastRun.gi +
       ' · ' +
       resolution() +
       ' · WebGL 2<br>' +
@@ -301,7 +327,8 @@ async function main() {
       run.elapsed.toFixed(1) +
       ' seconds'
     $('previous').hidden = false
-    $('previous').textContent = 'Last walk · ' + metricString(data) + ' · ' + resolution()
+    $('previous').textContent =
+      'Last walk · ' + metricString(data) + ' · ' + resolution() + ' · GI ' + lastRun.gi
     $('walkDriver').textContent = driver
     const table = $('splits').tBodies[0]
     table.replaceChildren()
@@ -386,6 +413,7 @@ async function main() {
       drop,
       reset,
       toggleView,
+      toggleGI,
       metrics: showMetrics,
       test: beginTest,
       toggleUI: () => {
@@ -423,7 +451,7 @@ async function main() {
     $(id).onclick = fn
   // Chrome may suppress the synthetic click after a drag or a second
   // finger. Act at touch-down, including while the stick is held.
-  for (const [id, action] of Object.entries({ jump, drop, swapView: toggleView })) {
+  for (const [id, action] of Object.entries({ jump, drop, swapView: toggleView, gi: toggleGI })) {
     $(id).addEventListener('pointerdown', (event) => {
       if (event.pointerType === 'touch') {
         event.preventDefault()

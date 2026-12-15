@@ -44,7 +44,7 @@ try {
         water: anua.graphics,
         poolWidth: anua.view.swash.pool.w,
         hasControls: !!document.querySelector(
-          '#gi, #giOff, #graphicsTab, #waterTab, #graphicsPage, #waterPage, #scale, #foam, #high, #mobile',
+          '#giFull, #giOff, #graphicsTab, #waterTab, #graphicsPage, #waterPage, #scale, #foam, #high, #mobile',
         ),
         hasSwitches: !!(
           anua.view.selectGI ||
@@ -73,7 +73,7 @@ try {
     window.anua?.stop()
     return document.body.dataset.ready === 'true'
   })
-  await page.keyboard.press('g')
+  assert.equal(await page.locator('#gi').getAttribute('aria-pressed'), 'false')
   report.portrait = await state()
   console.log('Ready', report.portrait)
   assert(report.portrait.button)

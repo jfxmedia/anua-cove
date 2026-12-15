@@ -60,7 +60,7 @@ try {
       probeBytes: view.indirect.bytes,
       poolWidth: view.swash.pool.w,
       hasControls: !!document.querySelector(
-        '#gi, #giOff, #graphicsPage, #waterPage, #graphicsTab, #waterTab, #scale, #foam, #high, #mobile',
+        '#giFull, #giOff, #graphicsPage, #waterPage, #graphicsTab, #waterTab, #scale, #foam, #high, #mobile',
       ),
       player: [player.x, player.z, player.yaw, player.third],
       movingPasses: view.shadows.passes.moving,

@@ -12,12 +12,13 @@ import { plant } from '../src/vegetation.js'
 import { groundCover } from '../src/understory.js'
 import { Swash } from '../src/swash.js'
 import { atmosphere } from '../src/atmosphere.js'
-import { layout, islandLayout, leafLayout } from '../src/probe-layout.js'
+import { layout, islandLayout, leafLayout, bounceLayout } from '../src/probe-layout.js'
 
 const dir = process.argv[2]
 if (!dir) throw Error('Pass a scratch directory as the first argument')
 const shelter = process.argv.includes('--shelter')
-const island = shelter || process.argv.includes('--island')
+const bounce = process.argv.includes('--bounce')
+const island = shelter || bounce || process.argv.includes('--island')
 const {
   nx,
   nz,
@@ -27,7 +28,7 @@ const {
   keys: directions,
   start,
   step,
-} = shelter ? leafLayout : island ? islandLayout : layout
+} = shelter ? leafLayout : bounce ? bounceLayout : island ? islandLayout : layout
 const keys = process.argv.includes('--sky-only') ? 0 : directions
 const output = await open(join(dir, 'scene.bin'), 'w')
 const put = (a) => output.writeFile(Buffer.from(a.buffer, a.byteOffset, a.byteLength))
@@ -37,7 +38,9 @@ await index(nx, nz, ny, keys)
 await vector(...origin, pitch)
 const { u, clock } = atmosphere(null)
 for (let k = 0; k < keys; k++) {
-  clock(start + k * step)
+  // At exactly 18:00 the game hands the light over to the rising moon.
+  const hour = start + k * step
+  clock(bounce ? Math.min(hour, 18 - 1e-6) : hour)
   await vector(...u.sun.value.toArray())
 }
 const floors = []
@@ -89,6 +92,24 @@ for (const [id, { f, objects }] of byMat) {
   const tex = sharp('public/assets/' + texId + '.webp')
   if (loaded.tex[texId].flipY) tex.flip()
   const image = await tex.resize(256, 256, { fit: 'fill' }).ensureAlpha().raw().toBuffer()
+  // The study's cove-only sand estimate predates the rest of the island.
+  // For the optional GI bake, reuse the actual soil mask and height to
+  // address a palette of diffuse responses, also on the lee beach.
+  const palette = bounce && f.GROUND
+  if (palette) {
+    const sand = [0.51, 0.435, 0.31],
+      floor = [0.047, 0.106, 0.101],
+      soil = [0.105, 0.069, 0.037]
+    for (let z = 0; z < 256; z++)
+      for (let x = 0; x < 256; x++) {
+        const at = 4 * (x + 256 * z)
+        for (let c = 0; c < 3; c++) {
+          const shore = sand[c] + ((floor[c] - sand[c]) * z) / 255
+          image[at + c] = Math.round(255 * Math.sqrt(shore + ((soil[c] - shore) * x) / 255))
+        }
+        image[at + 3] = 255
+      }
+  }
   const groups = []
   let nv = 0,
     nt = 0
@@ -106,7 +127,7 @@ for (const [id, { f, objects }] of byMat) {
       nt += g.index.count / 3
     }
   }
-  await index(nv, nt, f.GROUND ? 1 : f.FOLIAGE ? 2 : 0)
+  await index(nv, nt, palette ? 0 : f.GROUND ? 1 : f.FOLIAGE ? 2 : 0)
   await output.writeFile(image)
   const verts = new Float32Array(nv * 5),
     tri = new Uint32Array(nt * 3)
@@ -120,7 +141,11 @@ for (const [id, { f, objects }] of byMat) {
       v.fromBufferAttribute(p, i)
         .applyMatrix4(m)
         .toArray(verts, j * 5)
-      if (uv) {
+      if (palette) {
+        const encode = (value) => (0.5 + 255 * T.MathUtils.clamp(value, 0, 1)) / 256
+        verts[j * 5 + 3] = encode(g.attributes.shade.getX(i))
+        verts[j * 5 + 4] = encode(0.6 - v.y * 3.4)
+      } else if (uv) {
         verts[j * 5 + 3] = uv.getX(i)
         verts[j * 5 + 4] = uv.getY(i)
       }

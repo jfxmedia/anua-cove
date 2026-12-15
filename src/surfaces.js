@@ -123,6 +123,8 @@ varying float seaLine;
 varying vec3 pos,norm,tint;
 varying vec2 coord;
 varying vec4 roomLight;
+varying vec3 bounceEnergy,bounceAxis;
+uniform float bounceKey;
 uniform sampler2D sandReflection;
 uniform int mirrorDetail;
 uniform float legLine;
@@ -513,6 +515,12 @@ ${groundShader}
  vec3 sky=ambient*skyWeight*canopyTint;
  vec3 ground=vec3(.057,.046,.033)*air*(1.-.74*n.y)*(.8+.2*openSky);
  vec3 fill=(sky+ground)*access*ao;
+ // First-order cosine response to two diffuse bounces. Use the final
+ // normal, including leaf backs and the relief on wet rock and sand.
+ if(bounceKey>=0.){
+  float response=max(0.,1.+2.*dot(n,bounceAxis));
+  fill+=direct*bounceEnergy*(response*ao);
+ }
  float sunFlux=1.;
  #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)
   sunFlux=solarFocus(pos,seaLine-pos.y,nl*sh);

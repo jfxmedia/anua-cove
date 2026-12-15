@@ -22,6 +22,15 @@ export const islandLayout = {
   keys: 0,
 }
 
+// The opt-in experiment bakes direct-light transport across the entire island.
+// Match the day arc, using the same hour keys as the original cove study.
+export const bounceLayout = {
+  ...islandLayout,
+  keys: layout.keys,
+  start: layout.start,
+  step: layout.step,
+}
+
 // A single R8 volume for near-field shelter, at 25 cm spacing. X is
 // contiguous. Each horizontal XZ slice follows the previous one in Y.
 export const leafLayout = { nx: 256, nz: 192, ny: 24, origin: [-32, 12, 0.5], pitch: 0.25, keys: 0 }

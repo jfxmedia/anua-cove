@@ -71,6 +71,7 @@ export function controls(canvas, player, actions, display) {
       if (!actions.active()) return
       keys.add(e.code)
     } else if (e.code === 'KeyF' && actions.active()) actions.drop()
+    else if (e.code === 'KeyG' && actions.active()) actions.toggleGI()
     else if (e.code === 'KeyV' && actions.active()) actions.toggleView()
     else if (e.code === 'KeyR') actions.reset()
     else if (e.code === 'KeyH') actions.toggleUI()
