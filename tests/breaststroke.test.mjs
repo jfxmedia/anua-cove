@@ -61,7 +61,7 @@ test('the skinned rig pulls with high elbows, gathers below the chin, then kicks
   const tuck = frame(0.555)
   assert(tuck.hand.z < tuck.hips.z - 0.87 && tuck.foot.z < tuck.hips.z + 0.4)
   assert(tuck.foot.y > tuck.knee.y + 0.32)
-  const whip = frame(0.64)
+  const whip = frame(0.692)
   assert(whip.foot.x > whip.knee.x + 0.18)
   const close = frame(0.84)
   assert(close.foot.x < 0.1 && close.foot.z > close.hips.z + 0.78)
@@ -83,6 +83,70 @@ test('the skinned rig pulls with high elbows, gathers below the chin, then kicks
     previous = pose
   }
   for (const part in glide) assert(previous[part].distanceTo(glide[part]) < 1e-6)
+})
+
+test('knees load before the feet open at the surface and at depth', () => {
+  for (const deep of [0, 1]) {
+    const { p, rig, frame, point } = setup()
+    if (deep) Object.assign(p, { diving: true, submersion: 1, y: -1.36, swimTilt: -1.51 })
+    const glide = frame(0)
+    const gather = frame(0.42)
+    const tuck = frame(0.525)
+    const sweep = frame(0.69)
+    const close = frame(0.87)
+    assert(gather.knee.z < glide.knee.z - 0.115)
+    assert(gather.foot.x < gather.knee.x - 0.08)
+    assert(tuck.knee.z < glide.knee.z - 0.22)
+    assert(tuck.knee.x > 0.235 && tuck.foot.x < 0.125)
+    assert(sweep.knee.x < tuck.knee.x - 0.06)
+    assert(sweep.foot.x > 0.385 && sweep.foot.z > tuck.foot.z + 0.29)
+    assert(close.foot.x < 0.075 && close.foot.z > sweep.foot.z)
+    if (deep) {
+      const crest = frame(0.35)
+      assert(crest.chin.y > tuck.chin.y + 0.075)
+      assert(tuck.hips.y < close.hips.y - 0.026)
+    }
+
+    // Track actual toe travel as well as ankle rotation. A fast turn
+    // of the foot alone would pass a simple left/right symmetry check.
+    const ankle = rig.actor.getObjectByName('FootR')
+    const hz = 300
+    frame(0)
+    let toe = point('ToeR')
+    const prev = ankle.quaternion.clone()
+    for (let i = 1; i <= 480; i++) {
+      frame(i / 480)
+      const tip = point('ToeR')
+      assert(tip.distanceTo(toe) * hz < 4.1)
+      assert(ankle.quaternion.angleTo(prev) * hz < 6.3)
+      toe = tip
+      prev.copy(ankle.quaternion)
+    }
+  }
+})
+
+test('stopping under water releases the full kick into a relaxed scull', () => {
+  const { p, point, rig } = setup()
+  Object.assign(p, {
+    y: -1.36,
+    submersion: 1,
+    diving: true,
+    diveDepth: 1.36,
+    swimTilt: -1.51,
+    stroke: 0.28,
+  })
+  p.move({ forward: 0, side: 0 }, 1.7, 1.7)
+  rig.update(p, 1.7, true)
+  const stroke = p.stroke,
+    hand = point('HandR'),
+    knee = point('KneeR')
+  p.move({ forward: 0, side: 0 }, 0.87, 2.57)
+  rig.update(p, 2.57, true)
+  assert(p.diving && p.stroke === stroke)
+  assert(point('HandR').distanceTo(hand) > 0.045)
+  assert(point('KneeR').distanceTo(knee) < 0.09)
+  p.move(input, 0.8, 3.37)
+  assert(p.stroke > stroke + 0.29)
 })
 
 test('the surface stroke clears waves under the chin and eye, then dives and returns at 30/60/144 Hz', () => {
@@ -122,7 +186,7 @@ test('hand disturbances are paired, two drive peaks conserve mean speed and curr
   )
   let mean = 0
   for (let i = 0; i < 1000; i++) mean += drive(i / 1000) / 1000
-  assert(Math.abs(mean - 1) < 0.00001 && drive(0.635) > drive(0.27) && drive(0.27) > drive(0.88))
+  assert(Math.abs(mean - 1) < 0.00001 && drive(0.685) > drive(0.27) && drive(0.27) > drive(0.88))
   p.move(input, 0.48, 0.48)
   assert.equal(p.strokes, 1)
   assert.equal(hits.length, 2)
@@ -150,7 +214,7 @@ test('the two hand loads and the delayed foot loads occur on opposite ends of th
     return sources
   }
   const pull = stamps(0.27),
-    kick = stamps(0.635),
+    kick = stamps(0.685),
     rest = stamps(0.9)
   assert.equal(pull.length, 2)
   assert(pull.every((v) => v.z < -0.4 && Math.abs(v.x) > 0.35))

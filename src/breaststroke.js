@@ -1,7 +1,7 @@
 // Phase zero is the end of the glide. One arm pull and one delayed
 // whip kick, shared by the skeleton, propulsion and near-field water.
 export const catchPhase = 0.2
-export const kickPhase = 0.6
+export const kickPhase = 0.65
 
 // Compact raised cosines keep each impulse smooth at both ends. Their
 // integrals equal their half widths, so average drive stays at one.
@@ -10,8 +10,8 @@ function pulse(t, center, width) {
   return Math.abs(x) < 1 ? 0.5 + 0.5 * Math.cos(Math.PI * x) : 0
 }
 export const pullLoad = (t) => pulse(t, catchPhase + 0.07, 0.145)
-export const kickLoad = (t) => pulse(t, kickPhase + 0.035, 0.135)
-export const drive = (t) => 1 + 0.79 * (pullLoad(t) - 0.145) + 1.2 * (kickLoad(t) - 0.135)
+export const kickLoad = (t) => pulse(t, kickPhase + 0.035, 0.121)
+export const drive = (t) => 1 + 0.79 * (pullLoad(t) - 0.145) + 1.2 * (kickLoad(t) - 0.121)
 
 // Nonuniform Hermite tracks. A reversal (folded heel, high elbow, etc.)
 // has a zero tangent, so angles cannot overshoot their anatomical stops.
@@ -55,12 +55,14 @@ export const arms = track([
   [.22,   .92,.44,-.06,   .43,.36,-.87,   .37, .14],
   [.275,  .93,.04,-.32,  -.24,-.06,-.96,  .02,-.13],
   [.325,  .67,-.42,-.62, -.70,.41,-.59,   -.14,-.34],
-  [.38,   .28,-.54,-.83, -.46,.87,-.13,  -.08,-.43],
-  [.42,  -.08,-.32,-.95, -.235,.93,.16,     .13,-.49],
-  [.475, -.19,.44,-.88,  -.192,.95,.12,    .5, -.4],
-  [.545, -.12,.93,-.39,  -.235,.96,-.13,   .9, -.12],
-  [.62,  -.13,1,-.14,    -.27,1,-.12,    1,    .01],
-  [.77,  -.14,1,-.02,    -.24,1,-.06,    1,    .08],
+  [.37,   .285,-.49,-.83, -.445,.86,-.16, -.055,-.435],
+  [.412, -.001,-.266,-.96,-.294,.924,.12,  .11, -.48],
+  [.46,  -.15, .18,-.975,-.212,.97,.15,    .4,  -.425],
+  [.51,  -.168,.667,-.741,-.194,.975,.04,  .685,-.27],
+  [.568, -.124,.917,-.398,-.238,.96,-.08,  .87, -.105],
+  [.64,  -.12,1,-.18,    -.258,1,-.11,    .94,   .01],
+  [.768, -.145,1,-.033,  -.255,1,-.09,   1.04,   .058],
+  [.902, -.15,1, .008,   -.235,1,-.017,  1.06,   .069],
   [1,    -.14,1,.02,     -.24,1,.01,     1,    .08],
 ])
 
@@ -80,21 +82,27 @@ export const axis = track([
   [1,    .015, .305, .01,  .157],
 ])
 
-// phase | hip flex | thigh spread | twist | knee flex | ankle | turnout
-// Keep the knees narrower than the feet during propulsion. The sole
-// presents backwards briefly before the pointed insteps snap together.
+// phase | thigh pitch | knee half-width (m) | shin pitch | ankle
+// half-width (m) | plantar flexion | turnout. Angles are radians in
+// the pelvis frame, widths are measured from the swimmer's midline.
+// Draw the knees under the hips, hold heels INSIDE the knees until
+// loaded, then pull the knees in as the shins sweep out and back.
 // prettier-ignore
 export const legs = track([
-  [0,   -.055,-.14, 0,    .075,-1.14, .04],
-  [.24, -.065,-.14,  0,    .09, -1.14, .04],
-  [.34, -.04, -.115,-.03,  .25, -1,    .06],
-  [.42,  .24, -.03, -.08, 1.02, -.79,  .12],
-  [.51,  .78,  .14, -.2,  2.08, -.38,  .33],
-  [.555, .94,  .23, -.13, 2.32,  .02,  .85],
-  [.602, .78,  .28,  .22, 2.05,  .12, 1.12],
-  [.66,  .34,  .225, .36, 1.02, -.09,  .85],
-  [.725, .045, .07,  .13,  .22, -.64,  .42],
-  [.805,-.06, -.14, .01,  .07,-1.11, .08],
-  [.895,-.07, -.142, 0,    .06,-1.15, .04],
-  [1,   -.055,-.14, 0,    .075,-1.14, .04],
+  [0,     .015, .090, -.035, .065, -1.135, .085],
+  [.185,  .01,  .090, -.05,  .065, -1.135, .085],
+  [.265,  .064, .099, -.068, .07,  -1.11,  .09],
+  [.335,  .255, .146, -.237, .079, -1.04,  .106],
+  [.405,  .632, .203, -.708, .095, -.84,   .152],
+  [.47,   .923, .243,-1.238, .099, -.542,  .233],
+  [.525,  1.048, .256,-1.486, .109, -.204,  .373],
+  [.563,  1.027, .248,-1.496, .142, -.085,  .558],
+  [.60,   .894, .222,-1.391,  .225, -.012,  .716],
+  [.65,   .608, .194,-1.021, .372, -.06,   .785],
+  [.692,  .317, .174,-.627,  .408, -.24,   .725],
+  [.745,  .105, .147,-.255,  .306, -.561,  .522],
+  [.803,  .025, .108,-.096,  .161, -.929,  .258],
+  [.868,  .0,   .088,-.058,  .061,-1.125,  .085],
+  [.93,   .005, .088,-.044,  .063,-1.143,  .079],
+  [1,     .015, .090,-.035,  .065,-1.135,  .085],
 ])

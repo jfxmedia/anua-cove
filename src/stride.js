@@ -36,8 +36,14 @@ export function strides(world, legs) {
 
   return function step(p, time, ground, soles, jump) {
     const dt = time - lastTime
+    // Keep the last grounded pose through the handoff to flotation.
+    // Once fully buoyant, refresh hidden contacts for the return.
     const reset =
-      dt < 0 || dt > 0.24 || hypot(lastX - p.x, lastZ - p.z) > 0.76 || p.step < lastStep || p.swimming
+      dt < 0 ||
+      dt > 0.24 ||
+      hypot(lastX - p.x, lastZ - p.z) > 0.76 ||
+      p.step < lastStep ||
+      p.swimBlend > 0.98
     const c = cos(p.heading),
       s = sin(p.heading)
     const stopped = p.stride < 0.09 || (p.stride < 0.82 && hypot(p.vx, p.vz) < 0.33)
@@ -80,7 +86,7 @@ export function strides(world, legs) {
           depart.z -= p.z
           depart.y -= ground
           depart.kick = leg.kick
-          depart.roll = leg.roll
+          depart.footRoll = leg.roll
         }
         const dx = sign * 0.123,
           dz = landingZ(p, sign)
@@ -103,7 +109,7 @@ export function strides(world, legs) {
         pose.y = mix(pose.y, ground, fly)
         const carry = (1 - fly) * (1 - extend)
         kick = depart.kick * carry + jump.tuck * (lead ? 0.32 + 0.029 * spread : 0.127 + 0.034 * spread)
-        roll = depart.roll * carry - 0.37 * jump.roll - fly * (lead ? 0.24 : 0.67 + 0.23 * spread)
+        roll = depart.footRoll * carry - 0.37 * jump.roll - fly * (lead ? 0.24 : 0.67 + 0.23 * spread)
         bend = 0.28 * jump.roll
       } else if (stopped || p.swimming) {
         // Set down the free foot first. Avoid dragging both feet inward
@@ -115,14 +121,14 @@ export function strides(world, legs) {
         ) {
           if (leg.returnTime < 0) {
             leg.returnTime = time + (f < push && !leg.active ? 0.115 : 0)
-            Object.assign(depart, pose, { kick: leg.kick, roll: leg.roll })
+            Object.assign(depart, pose, { kick: leg.kick, footRoll: leg.roll })
           }
           seat(goal, height, idleX, idleZ, p.heading)
           const t = clamp((time - leg.returnTime) / 0.188)
           const r = smooth(0, 1, t)
           blend(pose, depart, goal, r)
           kick = depart.kick * (1 - r) + 0.049 * sin(t * PI)
-          roll = depart.roll * (1 - r)
+          roll = depart.footRoll * (1 - r)
           if (t === 1) {
             Object.assign(anchor, goal)
             leg.resting = true

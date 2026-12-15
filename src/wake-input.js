@@ -141,10 +141,12 @@ export class WakeInput {
           side,
         )
         if (kick > 0) {
-          const heel = side * (0.17 + 0.26 * kick)
+          // Heel pressure travels backwards as the knees extend.
+          const heel = side * (0.14 + 0.28 * kick)
+          const trail = 0.25 + 0.65 * sat((stroke - 0.56) / 0.25)
           this.stamp(
-            px - fx * 0.57 - fz * heel,
-            pz - fz * 0.57 + fx * heel,
+            px - fx * trail - fz * heel,
+            pz - fz * trail + fx * heel,
             0.32,
             fx,
             fz,
