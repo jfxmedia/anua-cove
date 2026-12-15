@@ -13,11 +13,22 @@ This is a public repository for the browser game and its build inputs. Keep the 
 
 ## Non-negotiable project constraints
 
-- Keep the standalone local WebGL 2 experience, a single high-quality configuration, first-person western beach start, V camera switch and simultaneous touch controls. Experimental GI defaults off on every load. Keep the temporary bulb and G comparison opt-in. Preserve full-resolution assets and moving shadows unless the task changes those decisions.
+- Keep the standalone local WebGL 2 experience, first-person western beach start, V camera switch and simultaneous touch controls. Experimental GI defaults off on every load. Keep the temporary bulb and G comparison opt-in. Preserve full-resolution assets and moving shadows in the high-quality reference configuration.
 - Share world coordinates, height, water level and simulation time across gameplay, contact, foam and render paths. Keep JS and Wasm in parity. Regenerate derived inputs with their documented tools. Never hand-merge generated blobs.
 - Observe the 16 fragment texture unit minimum. Exercise the actual scene when changing shaders. Test multiple angles, movement and the first turn. Avoid synchronous GPU readback in play.
 - For character motion read the [animation guide](docs/ANIMATION.md). Use the cloud Blender tools with a private take or a new project from the current clips. Keep the master, preview renders and Codex profile out of public assets.
 - Only ship licensed assets. Record attribution and generation steps. Never commit secrets, browser state, personal telemetry or walk invitations. Keep tests and ordinary play local by default.
+
+## PC and Android
+
+Use one codebase, one browser build and one shared simulation. A player loading the same save on either device must find the same trees, paths, collisions and water levels. Today the game ships one high-quality profile and saves render scale per browser. Use the following plan for future work.
+
+1. **Separate world generation from rendering first.** Give interactive objects stable IDs. Keep placement randomness, physics and simulation time independent of graphics settings. Avoid switching `compact` by device in `src/renderer.js` while it changes vegetation placement, rock sampling and water simulation. Replay the same inputs from the same seed across profiles and compare world state at equal simulation times.
+2. **Scale rendering to the hardware.** Choose the Automatic preset using graphics capabilities and sustained frame times. Offer Performance, Balanced, High, Ultra and Custom in the gear menu. Save manual choices per browser profile, separately from world saves. Honor explicit overrides including `anua.renderScale`. Keep the interface at display resolution and the GI comparison opt-in.
+3. **Load only the detail needed.** Evaluate compressed textures (KTX2), mesh levels of detail and cheaper distant foliage. Scale shadow and reflection cost, atmospheric effects and cosmetic particles while keeping nearby interactions and visible obstacles consistent.
+4. **Persist changes to the island.** Record changes such as felled trees, trampled plants and flooding against stable object IDs or terrain cells. Update affected collisions, shadows and local lighting together. Keep baked lighting for stable scenery and correct it locally where the world changes. Test loading the same changes across profiles.
+
+**Measure on both devices as you go.** Repeat the same **B** walk cold and after ten minutes. Target 60 FPS on ASUS G16 (16.7 ms per frame) and 30 FPS on Galaxy S26 Ultra (33.3 ms). Record profile, actual render size, mean and P95 frame times and stalls per the [measurement guide](docs/ARCHITECTURE.md#evidence-and-release). Use measured bottlenecks to decide whether to explore WebGPU or a native renderer.
 
 ## Before handoff
 
