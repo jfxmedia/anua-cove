@@ -82,6 +82,7 @@ export function createView(renderer, loaded) {
   u.multisample = uniform(!compact && renderer.capabilities.maxSamples >= 4)
   u.focus = uniform(new T.Vector4())
   u.soles = uniform(new T.Vector4(100, 100, 100, 100))
+  u.heels = uniform([new T.Vector3(), new T.Vector3()])
   const marks = impressions(u, swash, compact)
   const deposit = (...args) => marks.memory.deposit(...args)
   const env = scenery(world, u, loaded, swash, colliders, compact)

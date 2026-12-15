@@ -46,6 +46,23 @@ try {
   })
   await state('off')
   assert.equal(downloads, 0)
+  if (!touch) {
+    await page.keyboard.press('h')
+    assert(await page.locator('body.clean').count())
+    await page.keyboard.press('Escape')
+    assert.equal(await page.locator('body.clean').count(), 0)
+    await gi.hover()
+    await page.waitForFunction(
+      () => {
+        const b = document.getElementById('gi')
+        const label = getComputedStyle(b, '::before')
+        return label.visibility === 'visible' && label.content.includes('Global illumination')
+      },
+      null,
+      { timeout: 10000 },
+    )
+    await page.mouse.move(0, 0)
+  }
   await page.screenshot({ path: dir + '/before.png' })
   const capture = async (name, pose) => {
     const stats = await page.evaluate((pose) => {

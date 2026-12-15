@@ -504,6 +504,10 @@ ${groundShader}
  #if defined(STONE) || defined(ROOTS) || defined(BARK) || defined(GROUND) || defined(WOOD)
   if(advancedLight)sh*=microVisibility(ao,sat(dot(geometric,sun)));
  #endif
+ #ifdef GROUND
+  // Contact blocks sky fill, without changing albedo or direct sunlight.
+  ao*=1.-.38*soleMask;
+ #endif
  // The canopy opening controls the directional skylight.
  float openSky=sat(roomLight.r);
  float enclosure=1.-openSky;
