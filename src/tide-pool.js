@@ -73,8 +73,12 @@ export class TidePool {
     }
     // Extend the wet edge under stone only for mesh interpolation. This
     // prevents a wall above the waterline from becoming a spike in the sea.
-    const stencils = []
-    for (const i of this.rock) {
+    // Each wall reads at most three fixed neighbours. Cache the distance
+    // denominators once, preserving the order and precision of the solve.
+    this.neighbors = new Int32Array(3 * this.rock.length).fill(-1)
+    this.distance = new Float64Array(this.neighbors.length)
+    for (let k = 0; k < this.rock.length; k++) {
+      const i = this.rock[k]
       const near = []
       for (let b = -3; b <= 3; b++)
         for (let a = -3; a <= 3; a++) {
@@ -83,9 +87,11 @@ export class TidePool {
           if (model.bed[j] <= this.base[j] + 0.012) near.push([j, a * a + b * b])
         }
       near.sort((a, b) => a[1] - b[1])
-      stencils.push(near.slice(0, 3).map((a) => a[0]))
+      for (let j = 0; j < min(3, near.length); j++) {
+        this.neighbors[3 * k + j] = near[j][0]
+        this.distance[3 * k + j] = 0.55 + near[j][1]
+      }
     }
-    this.stencils = stencils
     this.stats = { steps: 0, exchange: 0, skipped: 0, addedFoam: 0, impacts: 0, infiltrated: 0 }
     this.reset()
   }
@@ -224,13 +230,12 @@ export class TidePool {
     for (let j = 0; j < this.rock.length; j++) {
       const i = this.rock[j]
       if (depth[i] > 0.004) continue
-      const neighbors = this.stencils[j]
       let sum = 0,
         weight = 0
-      for (const k of neighbors) {
-        const d2 =
-          ((i % this.w) - (k % this.w)) ** 2 + (Math.floor(i / this.w) - Math.floor(k / this.w)) ** 2
-        const q = smooth(0.0003, 0.01, depth[k]) / (0.55 + d2)
+      for (let at = 3 * j; at < 3 * j + 3; at++) {
+        const k = this.neighbors[at]
+        if (k === -1) break
+        const q = smooth(0.0003, 0.01, depth[k]) / this.distance[at]
         sum += q * h[k]
         weight += q
       }
@@ -238,13 +243,16 @@ export class TidePool {
       // Virtual heights inside stone cannot cross its top.
       h[i] = min(bed[i] - 0.001, weight > 0 ? sum / weight : Math.min(bed[i] - 0.014, 0.032))
     }
-    for (let i = 0; i < n; i++) {
-      const q = clamp(Math.round(32768 + 32768 * h[i]), 0, 65535)
-      const j = 4 * (i + 2 * this.w * Math.floor(i / this.w))
-      bytes[j] = q >> 8
-      bytes[j + 1] = q & 255
-      bytes[j + 2] = Math.round(255 * c[i])
-      bytes[j + 3] = Math.round(255 * this.shear[i])
+    for (let i = 0, row = 0; i < n; i += this.w, row += 12 * this.w) {
+      for (let x = 0; x < this.w; x++) {
+        const at = i + x
+        const q = clamp(Math.round(32768 + 32768 * h[at]), 0, 65535)
+        const j = row + 4 * x
+        bytes[j] = q >> 8
+        bytes[j + 1] = q & 255
+        bytes[j + 2] = Math.round(255 * c[at])
+        bytes[j + 3] = Math.round(255 * this.shear[at])
+      }
     }
     this.trails.paint(bytes)
     this.texture.needsUpdate = true

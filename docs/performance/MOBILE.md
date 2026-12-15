@@ -1,0 +1,97 @@
+# Mobile frame audit
+
+## What changed
+
+The biggest avoidable spike in this test was drawing the island twice on frames that also update the shore. At 25 display frames per second a frame spans 40 ms. The original high reflection timer expired after 22 ms and the full shore update ran at intervals of at least 45 ms. At that cadence every frame redrew the mirror and every other frame also did a full shore update.
+
+**Adaptive** keeps the same mirror texture and reprojects the previous view on eligible shore frames. A new view replaces it on the next quiet frame. The extra deferral is limited to 55 ms of image age, 15 cm of travel and roughly two degrees of rotation. A quick turn, a visible character or a thrown pebble keeps the usual refresh path. Resizing, a clock jump, a changed camera projection or switching the setting invalidates history. Moving shadows and projected caustics can skip coverage needed solely by a mirror that will not be drawn. The fixed sun cache still covers its own independent volume.
+
+**Standard** retains the high refresh timer. Phones start with Adaptive, PCs with Standard. The gear menu stores the choice under `anua.reflections`. The existing `anua.renderScale` override remains independent. Both renderers share the island, clock, movement, interactive plants, shaders' world inputs and water fields. All foliage distances, shadow resolution, antialiasing, texture detail and render scale are unchanged. GI still starts off. See [the system map](../ARCHITECTURE.md).
+
+## Controlled rendering measurements
+
+The baseline is main at `594fecf`. Chromium with SwiftShader ran the actual built water study on WebGL 2 and WebGPU. The touch viewport and internal scene were both 288 × 432, in first person at 09:42 with GI off. Each of five fixed poses has an uncounted settling frame and two measured frames, 40 ms apart in **simulation time**. One measured frame updates the full shore and one does not. These ten frames per renderer deliberately isolate a repeatable workload. They do not measure a device's frame rate, battery use, sustained thermal behavior or memory bandwidth.
+
+| Total across ten frames | WebGL 2 before → after | WebGPU before → after |
+| --- | ---: | ---: |
+| Full shore updates | 5 → 5 | 5 → 5 |
+| Mirror draws of the world | 10 → 5 | 10 → 5 |
+| Draw calls | 1,327 → 1,143 | 1,317 → 1,133 |
+| Submitted triangles | 22,543,548 → 20,234,079 | 22,554,208 → 20,244,739 |
+| Dynamic vertex bytes submitted | 1,765,184 → 254,440 | 1,710,656 → 254,440 |
+| WebGPU queue texture writes in bytes | — | 39,806,464 → 36,156,928 |
+| WebGPU other buffer writes in bytes | — | 1,491,072 → 1,213,128 |
+
+The draw count fell about 14% and submitted triangles fell 10.2%. Concentrating that change on the five shore frames removed 20.5% of their triangles. Changes varied considerably by view.
+
+| Shore frame | WebGL 2 triangles before → after | WebGPU triangles before → after | Draws saved in either path |
+| --- | ---: | ---: | ---: |
+| Trail | 3,236,577 → 2,664,140 | 3,237,501 → 2,665,064 | 51 |
+| Beach | 1,273,738 → 1,037,366 | 1,274,808 → 1,038,436 | 27 |
+| Boulder | 1,717,196 → 1,345,998 | 1,718,226 → 1,347,028 | 39 |
+| Shallows | 866,835 → 750,229 | 867,971 → 751,365 | 12 |
+| Looking inland from the water | 4,177,433 → 3,164,577 | 4,178,537 → 3,165,681 | 55 |
+
+For the paired fixed views all ten quiet images matched byte for byte in RGB. The largest single-image mean absolute RGB difference on an update frame was 0.0084 on a 0–255 scale. In the worst WebGPU view six pixels out of 124,416 differed by more than ten levels in any channel. Comparing within each renderer avoids conflating backend differences with the change. Small captures can hide edge artifacts. Check full-resolution leaf edges, shore foam and highlights in motion on hardware.
+
+Counters cover WebGL array-buffer `bufferSubData`, WebGPU `writeBuffer` and `writeTexture` payloads. Driver copies, external image uploads, render target stores and internal compression are outside those counters. The WebGL layer updates still submit full selected layers. The reduction in texture writes above is specific to WebGPU.
+
+## Simulation time
+
+The independent Node 24.22.3 shore harness used a three-second warm-up and 625 measured iterations per run. It applied impacts once per second beside the boulder, including splashes in the pool, sand, stream and contact fields. Three paired runs alternated order (AB, BA, AB) on one cloud CPU environment. Values are averages of run summaries in milliseconds.
+
+| Water CPU cost | Baseline | Optimized |
+| --- | ---: | ---: |
+| All iterations, mean | 10.334 | 10.111 |
+| All iterations, P95 | 16.348 | 16.017 |
+| Full shore iterations, mean | 15.068 | 14.773 |
+| Full shore iterations, P95 | 16.938 | 16.528 |
+
+The roughly 2% mean change is small relative to run variance. A separate CPU sample trace identified swash, wave forcing, integration and the tide-pool boundaries as the main places to investigate. This fixture had 89,952 surveyed cells, 54,918 selected cells and 16,920 fully coupled sites across the survey. The Wasm kernel skips unused ocean terms at full coupling. The basin caches its three nearest wall neighbors and squared-distance denominators, and packs the output by row. These changes preserve the original step intervals and floating-point precision.
+
+All six Wasm runs and a JavaScript reference run produced 1,380 droplets each and the same digest of the sampled shore, wetness, forcing, basin, current fields and spray counters, `cd1870b85ef7bd2b07ad7e9a8afafb45a36cdbc2296dfa2457799bd08b8a7411`. The digest checks the sampled outputs, with separate unit coverage for the two solver paths.
+
+## Where the rest of the time goes
+
+| Area | What the current build does | Evidence and next decision |
+| --- | --- | --- |
+| Startup | Checks the WebGPU device first, then overlaps the shader library with the eight-worker asset queue. The unavailable-adapter test requires zero island model, texture or shader requests. The supported test deliberately holds the shader response until assets start. | The shader JSON alone is 2,477,998 bytes on disk. Parallel loading removes a serial dependency. A cold network trace is needed to quantify load time. |
+| Textures | Uses WebP and PNG for delivery. The optional bounced-light atlas loads on demand. Mipmaps and anisotropic filtering support oblique surfaces. | The WebP inputs total 24.25 MB on disk. Summing their width × height × 4 gives **382.3 MiB** if each were expanded to RGBA8 once at its top level. Actual residency depends on reuse, mip chains, array copies and the driver. Start a KTX2 trial with leaf color and normal maps, preserving alpha coverage and tangent-space precision. Keep numerical fields lossless. |
+| Geometry and visibility | Existing spatial batches, independent eye, sun and mirror culling and WebGPU tile compaction remain in place. Changed instance matrices, colors and hinge IDs now submit a single dirty span. Sparse effects submit the live prefix. Pending changes survive a skipped draw. | Looking inland still submits over three million triangles on a deferred frame across all passes. Measure each pass, then try screen-space levels of detail for distant crowns and shadow casters, retaining silhouettes, close contacts and world placement. Keep local coordinates precise before packing positions. |
+| Foliage and character | The existing near-body capsule tests, articulated plant hinges and fixed substeps continue to run. WebGPU initializes the entire 1 MiB rotation map once and groups subsequent changes into at most eight row writes. | A single changed row costs 4 KiB. The five fixed views had zero active leaves, so the table above gives this change no credit. The island traversal test also checks collisions and connected plant parts. |
+| Water and foam | The 120 Hz tide pools and 40 Hz stream run on independent fixed clocks. WebGPU sends only surveyed row spans of changed current, forcing, upper film and wetness layers. First allocation and reset initialize the entire field. Offshore droplets can reach outside surveyed cells, so their foam layer stays complete. | The CPU profile still favors work on swash and wave forcing. Resolve the independent cell work in smaller batches only if a device trace shows shore-related stalls. Preserve seam transport and deterministic updates before considering a worker or GPU compute. |
+| Render targets | The opaque pass uses four samples when available. Each 3072 × 3072 shadow pass needs depth alone afterward. WebGL invalidates only its unused R8 color buffer. WebGPU discards that color attachment and uses transient allocations when supported for disposable color and depth, preserving sampled and resolved outputs. | The discarded R8 target represents 9 MiB of logical pixels per pass. Actual external-memory savings depend on tiling and compression. Changing the shadow dimensions or cadence needs a moving-leaf comparison. |
+| Lighting and composition | High-quality caustics use a 1280 × 1600 target. Reflection width and height are each 58% of scene dimensions. The lighting pass uses 69% per dimension. The ocean still fits the WebGL 2 minimum of 16 fragment samplers. | At 80% render scale the scene has 64% of its native pixel count. Fixed-size shadows and caustics, physics, asset sizes and geometry do not scale with that control. Compare native and 80% separately to test whether fragment work dominates. |
+| Input, clock and frame pacing | The simulation uses the shared clock, bounded movement steps, simultaneous touch controls and a timed route. The HUD samples periodically. GPU timings are asynchronous where supported. The local walk records reflection mode. | JavaScript callback duration includes submission and possible driver stalls. It overlaps GPU work and does not prove which processor is limiting throughput. Track P95, intervals over 50 ms and frame correlation with shore updates. Avoid synchronous readback during play. |
+
+### Published guidance applied
+
+- [MDN WebGL best practices](https://developer.mozilla.org/en-US/docs/Web/API/WebGL_API/WebGL_best_practices) covers batching, a smaller back buffer, invalidating unused attachments, the memory budget per pixel and avoiding blocking API calls.
+- [WebGPU texture usage and render passes](https://www.w3.org/TR/webgpu/) defines transient attachments and clear/discard restrictions. [Arm's tile rendering overview](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/the-mali-gpu-an-abstract-machine-part-2---tile-based-rendering) explains why avoiding an external store can help on tiled GPUs. A specific mobile GPU still needs a hardware trace.
+- [Android vertex data management](https://developer.android.com/games/optimize/vertex-data-management) and [Android texture optimization](https://developer.android.com/games/optimize/textures) support reducing data movement and choosing compression formats with explicit quality checks. WebGPU and WebGL have different capability queries. Retain fallback assets until both paths pass.
+- [WebGPU optimization](https://webgpufundamentals.org/webgpu/lessons/webgpu-optimization.html) and [timing](https://webgpufundamentals.org/webgpu/lessons/webgpu-timing.html) distinguish isolated measurements, throughput and GPU timestamps. This audit reports work counters and CPU timings separately.
+
+## Reproduce locally
+
+Keep an earlier built directory outside the current dist. Run the same audit script from this checkout against both builds. The script intercepts project requests locally. A Chromium installation with SwiftShader and WebGPU support is required. Results stay under captures/.
+
+```sh
+npm run check
+DIST=captures/baseline/dist node tools/frame-audit.mjs captures/before
+node tools/frame-audit.mjs captures/after
+MOTION=1 DIST=captures/baseline/dist node tools/frame-audit.mjs captures/moving-before
+MOTION=1 node tools/frame-audit.mjs captures/moving-after
+IMPACTS=1 HZ=25 STUDY_SECONDS=25 node tools/shore-profile.mjs captures/shore.json
+REFERENCE=1 IMPACTS=1 HZ=25 STUDY_SECONDS=25 node tools/shore-profile.mjs captures/reference.json
+node tools/resolution-check.mjs captures/scales
+npm run check:webgl
+npm run check:webgpu
+TOUCH=1 npm run check:webgpu
+npm run check:pc
+```
+
+- Each route has a `work.json`. Sum frames 1 and 2 for the fixed-view totals. Compare same-named PNGs from the same renderer in RGB. Frame 0 includes a cut and settling work. Captures wait for the renderer outside play. The motion variant moves 7 cm per frame and checks both a slow pan and a fast turn.
+- Run the shore profile from each revision with the same assets and Node version. Keep background work idle during CPU measurements. For a sample trace, add `--cpu-prof --cpu-prof-dir=captures` immediately after `node`. Avoid using instrumented times as the benchmark.
+- On each physical device start with the previous renderer, internal resolution and orientation. Keep first person, High, GI off and WebAssembly enabled. Run **B** or **Run coast walk** once cold and after ten minutes. Save the measurements locally. Use the same route for at least three alternating Standard and Adaptive pairs after warm-up. Keep the display refresh rate and power mode fixed. Note any thermal throttling. Then try 80% at the same reflection setting in a separate comparison.
+- Record mean and P95 frame interval, frames over 50 ms, mirror frames, shore and callback time, section counts and GPU timestamps when present. `node tools/compare-runs.mjs first.json second.json` reports differences in reflection policy. Compare WebGPU separately against the enhanced WebGL water route, keeping all other choices fixed. A renderer switch needs its own baseline.
+- Inspect the first turn, leaf silhouettes and reflections beside the boulder, circling back toward the jungle, rapidly turning in the shallows, throwing a pebble and switching to third person. Watch for glare, pop-in, delayed reflections, trailing foliage or a mismatched waterline. Keep Standard available if reprojection is distracting. The targets are sustained 30 FPS on Android and 60 FPS on PC, with fewer long frames. Only physical devices can confirm them.

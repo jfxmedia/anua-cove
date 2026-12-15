@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { changedItems } from './dynamic-attributes.js'
 import { locate } from './climb-route.js'
 import { land, smooth } from './coast.js'
 
@@ -169,7 +170,8 @@ export function rockGrit(world, geometry, material, actor, random = Math.random)
     }
     mesh.count = n
     mesh.visible = n > 0
-    if (n) mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true
+    changedItems(mesh.instanceMatrix, n)
+    changedItems(mesh.instanceColor, n)
   }
   return { update, reset }
 }

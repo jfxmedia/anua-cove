@@ -10,6 +10,8 @@ The main link opens in **first person** on the sand at the western rocks, facing
 
 Open **Cove settings** with the gear or **M**. **Render resolution** starts at **100% · Native**. Try 90% or 85% on a PC, and 80% on a phone. Each browser profile remembers its own choice when local storage is available. Compare the same timed walk with **B**. See [jungle lighting and render resolution](docs/CANOPY.md).
 
+**Reflections** starts on **Adaptive** for phones and **Standard** for desktop. Adaptive can reuse the last reflection during a heavy shore update when the camera moves slowly. The size of the reflection, plant density, moving shadows and water simulation stay the same. Choose Standard to compare refresh timing. Your browser saves this separately from resolution. See the [mobile performance audit](docs/performance/MOBILE.md).
+
 [Phone view](docs/start/public.png) · [Desktop view](docs/start/local.png)
 
 **Return to trail** and the timed walk both start on the inland jungle trail. They keep the selected perspective and reset zoom so runs can be compared. To [cross the island](docs/ISLAND.md), choose **Return to trail**, turn around and walk past the banana groves to the far beach. The whole island is open to exploration.
@@ -188,7 +190,7 @@ Reload the main game. Immediately turn inland, look both ways and turn back. Sta
 1. Start with a cool device. Open [Anua Cove](https://anua-cove.jesf777.workers.dev/) in Chrome. Use landscape on the phone. On Windows, check that the settings panel names the intended GPU. Keep orientation, fullscreen, brightness and power mode consistent.
 2. Once loaded, press B or choose **Run coast walk**. The 40-second route takes you past the rock into the shallows and turns back. It resets time, waves and player. **Copy summary** gives the five section timings and optional GPU pass timings. **Save measurements** retains the full report. The timed route excludes download and startup. Resizing or hiding the tab cancels it.
 3. Let the game keep rendering in the foreground for ten minutes, then repeat with the same camera. Save the second result. Compare mean FPS, mean frame time, 95th percentile frame time and reported internal pixel dimensions. Check how often intervals exceed 33.3 ms on the phone and 16.7 ms on the G16. Those are the requested 30 and 60 FPS targets. There is no automatic quality reduction.
-4. To compare the saved files, use the command below in this folder. The tool compares the driver, renderer, camera, resolution, scale, light, water and hour. It assigns each frame interval to its starting section. The exports also include the raw frame times, splash and wet step counts, spray returns, local wave steps and caustic and shadow activity. Normal runs are local. A separate [invited walk](docs/HOSTING.md) offers one private summary upload after an explicit click.
+4. To compare the saved files, use the command below in this folder. The tool compares the driver, renderer, camera, resolution, scale, light, reflections, water and hour. It assigns each frame interval to its starting section. The exports also include the raw frame times, splash and wet step counts, spray returns, local wave steps and caustic and shadow activity. Normal runs are local. A separate [invited walk](docs/HOSTING.md) offers one private summary upload after an explicit click.
 
 ```sh
 node tools/compare-runs.mjs cold.json warm.json

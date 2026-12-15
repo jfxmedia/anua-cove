@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { changedItems } from '../src/dynamic-attributes.js'
 import { first } from '../src/atmosphere.js'
 import { receiveGLSL } from '../src/caustics.js'
 import { clamp, land } from '../src/coast.js'
@@ -191,7 +192,8 @@ export function shoals(world, u, swash) {
         }
       mesh.visible = n > 0
       mesh.count = n
-      if (n) mesh.instanceMatrix.needsUpdate = phase.needsUpdate = true
+      changedItems(mesh.instanceMatrix, n)
+      changedItems(phase, n)
     },
   }
 }

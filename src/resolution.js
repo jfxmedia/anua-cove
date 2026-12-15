@@ -1,5 +1,22 @@
 // Keep each browser profile independent, including the desktop launcher.
 const key = 'anua.renderScale'
+const mirrorKey = 'anua.reflections'
+export function readReflections(storage, handheld) {
+  try {
+    const choice = storage?.getItem(mirrorKey)
+    if (choice === 'standard' || choice === 'adaptive') return choice
+  } catch {}
+  return handheld ? 'adaptive' : 'standard'
+}
+export function saveReflections(storage, choice) {
+  if (!storage || (choice !== 'standard' && choice !== 'adaptive')) return false
+  try {
+    storage.setItem(mirrorKey, choice)
+    return true
+  } catch {
+    return false
+  }
+}
 export const percentages = Object.freeze([100, 90, 85, 80, 75, 67, 50])
 
 export function readResolution(storage) {

@@ -21,7 +21,7 @@ This is a public repository for the browser game and its build inputs. Keep the 
 
 ## PC and Android
 
-Use one codebase, one browser build and one shared simulation. A player loading the same save on either device must find the same trees, paths, collisions and water levels. Today the game ships one high-quality profile and saves render scale per browser. Use the following plan for future work.
+Use one codebase, one browser build and one shared simulation. A player loading the same save on either device must find the same trees, paths, collisions and water levels. Today the game ships one high-quality profile and saves render scale and [reflection timing](docs/performance/MOBILE.md) per browser. Record both for comparisons. Use the following plan for future work.
 
 1. **Separate world generation from rendering first.** Give interactive objects stable IDs. Keep placement randomness, physics and simulation time independent of graphics settings. Avoid switching `compact` by device in `src/renderer.js` while it changes vegetation placement, rock sampling and water simulation. Replay the same inputs from the same seed across profiles and compare world state at equal simulation times.
 2. **Scale rendering to the hardware.** Choose the Automatic preset using graphics capabilities and sustained frame times. Offer Performance, Balanced, High, Ultra and Custom in the gear menu. Save manual choices per browser profile, separately from world saves. Honor explicit overrides including `anua.renderScale`. Keep the interface at display resolution and the GI comparison opt-in.

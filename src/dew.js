@@ -1,5 +1,6 @@
 import { flutter } from './leaf-wind.js'
 import * as T from 'three'
+import { changedItems } from './dynamic-attributes.js'
 import { land, rng, clamp, smooth } from './coast.js'
 import { first } from './atmosphere.js'
 
@@ -172,7 +173,8 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
       }
     }
     geo.setDrawRange(0, count)
-    geo.attributes.position.needsUpdate = geo.attributes.bead.needsUpdate = true
+    changedItems(geo.attributes.position, count)
+    changedItems(geo.attributes.bead, count)
   }
   return { stats, step, reset }
 }

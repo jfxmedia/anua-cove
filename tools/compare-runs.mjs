@@ -8,7 +8,10 @@ const [first, second] = await Promise.all(paths.map(async (p) => JSON.parse(awai
 for (const run of [first, second]) {
   run.lighting ??= 'Standard'
   run.gi ??= 'Base'
+  run.reflections ??= 'standard'
 }
+if (first.reflections !== second.reflections)
+  console.log('Comparing reflection updates', first.reflections, 'and', second.reflections)
 if (first.gi !== second.gi) console.log('Comparing global illumination', first.gi, 'and', second.gi)
 if (first.lighting !== second.lighting)
   console.log('Comparing lighting modes', first.lighting, 'and', second.lighting)

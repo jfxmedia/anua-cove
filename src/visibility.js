@@ -1,6 +1,7 @@
 // Conservative view culling. All tests are in cove metres. The eye,
 // its reflection and the moving sun each have an independent frustum.
 import * as T from 'three'
+import { changedItems } from './dynamic-attributes.js'
 const matrix = new T.Matrix4()
 export function viewVolume(camera, out = new T.Frustum()) {
   return out.setFromProjectionMatrix(
@@ -44,7 +45,8 @@ function instances(mesh) {
   return (frustum, layer) => {
     const bounds = boxes
     let count = 0,
-      changed = false
+      first = bounds.length,
+      end = 0
     for (let j = 0; j < bounds.length; j++) {
       const box = bounds[j]
       if ((layer === 2 && box.max.y < -0.046) || !frustum.intersectsBox(box)) continue
@@ -53,16 +55,17 @@ function instances(mesh) {
         for (let k = 0; k < 16; k++) mesh.instanceMatrix.array[count * 16 + k] = transforms[j * 16 + k]
         for (let k = 0; k < 3; k++) mesh.instanceColor.array[count * 3 + k] = colors[j * 3 + k]
         if (hinge) hinge.array[count] = hinges[j]
-        changed = true
+        first = Math.min(first, count)
+        end = count + 1
       }
       count++
     }
     mesh.visible = count > 0
     mesh.count = count
-    if (changed) {
-      mesh.instanceMatrix.needsUpdate = true
-      mesh.instanceColor.needsUpdate = true
-      if (hinge) hinge.needsUpdate = true
+    if (end) {
+      changedItems(mesh.instanceMatrix, end, first)
+      changedItems(mesh.instanceColor, end, first)
+      if (hinge) changedItems(hinge, end, first)
     }
   }
 }
@@ -213,15 +216,17 @@ export function sceneryVisibility(world, light, multiDraw = false) {
     mirror = new T.Frustum()
   const all = { intersectsBox: () => true }
   const origin = new T.Vector3()
+  let needsMirror = true
   const moving = {
     intersectsBox: (b) =>
       sun.intersectsBox(b) &&
-      (shadowReach(b, eye.planes, light) || shadowReach(b, mirror.planes, light)),
+      (shadowReach(b, eye.planes, light) || (needsMirror && shadowReach(b, mirror.planes, light))),
   }
-  function cameras(main, reflection) {
+  function cameras(main, reflection, refresh = true) {
+    needsMirror = refresh
     origin.copy(main.position)
     viewVolume(main, eye)
-    viewVolume(reflection, mirror)
+    if (refresh) viewVolume(reflection, mirror)
   }
   world.traverse((mesh) => {
     if (!mesh.isMesh || mesh.isSkinnedMesh || !mesh.frustumCulled) return
@@ -278,7 +283,9 @@ export function sceneryVisibility(world, light, multiDraw = false) {
       for (const activate of jobs[layer]) activate(all, layer)
     },
     eye,
-    mirror,
+    get mirror() {
+      return needsMirror ? mirror : null
+    },
     cameras,
     dispose() {
       for (const release of disposers) release()

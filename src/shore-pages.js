@@ -12,6 +12,19 @@ export function pageIndex(x, z) {
   return Math.abs(x) > 20 || z < -9.5 || z > 21 ? 1 : 0
 }
 
+export function shoreRows(cells, width, rows, pages) {
+  const bands = new Array(pages).fill(null)
+  for (const { i } of cells) {
+    const y = Math.floor(i / width)
+    const row = y % rows
+    const band = (bands[Math.floor(y / rows)] ??= { start: row, count: 1 })
+    const end = Math.max(band.start + band.count, row + 1)
+    band.start = Math.min(row, band.start)
+    band.count = end - band.start
+  }
+  return bands
+}
+
 export function surveyIndex(x, z, w, pageCount) {
   const layer = pageCount === 1 ? 0 : pageIndex(x, z)
   const { left, south, span } = pages[layer]

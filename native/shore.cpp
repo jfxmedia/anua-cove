@@ -49,11 +49,16 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
         const double br=(ocean ? ocean*breaking(swell,rise,depth,b.y) : 0)+turbulence*.85;
         const double speed=lo(1.42,hi(-.77,.98*rise+4.9*swell+.34*br));
         const double incoming=prox ? speed*(b.fx*b.nx+b.fz*b.nz)*ocean+a*(s.u*b.nx+s.v*b.nz) : 0;
-        const double push=prox*(lo(0,incoming)*1.36+hi(0,incoming)*.46);
         const double flow=smooth(-.031,.081,depth);
-        const double out=(1-smooth(-.07,.095,rise))*(1-smooth(0,.25,depth))*.29;
-        const double tx=flow*(speed*b.fx-push*b.nx-(outer?out*b.fx:0))*ocean+a*s.u;
-        const double tz=flow*(speed*b.fz-push*b.nz-(outer?out*b.fz:out))*ocean+a*s.v;
+        // A fully coupled basin has no ocean contribution. Its own
+        // velocity already accounts for the bed and contact boundaries.
+        double tx=s.u, tz=s.v;
+        if(ocean) {
+            const double push=prox*(lo(0,incoming)*1.36+hi(0,incoming)*.46);
+            const double out=(1-smooth(-.07,.095,rise))*(1-smooth(0,.25,depth))*.29;
+            tx=flow*(speed*b.fx-push*b.nx-(outer?out*b.fx:0))*ocean+a*s.u;
+            tz=flow*(speed*b.fz-push*b.nz-(outer?out*b.fz:out))*ocean+a*s.v;
+        }
         const double meet=sat(-2.4*(vx[i]*tx+vz[i]*tz)+.34*turbulence);
         const double mix=momentum+(1-momentum)*a;
         vx[i]+=(tx-vx[i])*mix;
@@ -135,8 +140,10 @@ extern "C" int integrate(int w,int n,double dt,double dx,
         const double* tangent=axis?u:v;
         double* qn=axis?qz:qx;
         double* qt=axis?qx:qz;
+        int rowEnd=w;
         for(int a=0,b=offset;b<n;++a,++b){
-            if((axis==0 && b%w==0)||depth[a]+depth[b]==0)continue;
+            if(!axis && b==rowEnd){ rowEnd+=w; continue; }
+            if(depth[a]+depth[b]==0)continue;
             const double sill=hi(bed[a],bed[b]);
             const double l=hi(0,head[a]-sill),r=hi(0,head[b]-sill);
             const double ul=normal[a],ur=normal[b];

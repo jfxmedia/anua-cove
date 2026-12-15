@@ -1,0 +1,167 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import * as T from 'three'
+import { geometryBuffers } from '../gpu/buffers.js'
+import { textureStore, writeChangedRows } from '../gpu/textures.js'
+import { changedItems } from '../src/dynamic-attributes.js'
+import { refreshMirror } from '../src/reflection.js'
+import { readReflections, saveReflections } from '../src/resolution.js'
+import { layered, shoreRows } from '../src/shore-pages.js'
+
+test('adaptive reflections defer only short, quiet camera moves on busy shore frames', () => {
+  const refresh = (age, distance = 0, turn = 0, actor = false) =>
+    refreshMirror(true, true, age, distance ** 2, 1 - Math.cos((turn * Math.PI) / 360), actor)
+  assert.equal(refresh(0.04, 0.1, 1.5), false)
+  assert.equal(refreshMirror(true, false, 0.04, 0, 0, false), true)
+  assert.equal(refreshMirror(false, true, 0.04, 0, 0, false), true)
+  for (const force of [
+    refresh(-1),
+    refresh(0.056),
+    refresh(0.04, 0.16),
+    refresh(0.04, 0, 2.1),
+    refresh(0.04, 0, 0, true),
+    refresh(0.01, 1),
+    refresh(0.01, 0, 6),
+  ])
+    assert.equal(force, true)
+  assert.equal(refresh(0.016), false)
+  assert.equal(refreshMirror(false, true, 0.04, 0, 0, false, 1), false)
+  function passes(adaptive) {
+    let last = -1,
+      count = 0
+    for (let i = 0; i < 100; i++) {
+      const t = i / 25
+      if (refreshMirror(adaptive, i % 2 === 1, t - last, 0, 0, false)) {
+        count++
+        last = t
+      }
+      assert(t - last <= 0.055)
+    }
+    return count
+  }
+  assert.equal(passes(false), 100)
+  assert.equal(passes(true), 50)
+})
+
+test('mirror defaults respect device type, manual override and blocked storage', () => {
+  const storage = new Map([['anua.renderScale', '80']])
+  const saved = { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) }
+  assert.equal(readReflections(null, true), 'adaptive')
+  assert.equal(readReflections(saved, false), 'standard')
+  assert(saveReflections(saved, 'standard'))
+  assert.equal(readReflections(saved, true), 'standard')
+  assert(!saveReflections(saved, 'disabled'))
+  assert.equal(storage.get('anua.renderScale'), '80')
+  const blocked = () => {
+    throw new Error('Blocked')
+  }
+  assert.equal(readReflections({ getItem: blocked }, true), 'adaptive')
+  assert(!saveReflections({ setItem: blocked }, 'adaptive'))
+})
+
+// Capture the exact API parameters, including byte offsets, without GPU readback.
+function recorder(t) {
+  for (const key of ['GPUBufferUsage', 'GPUTextureUsage']) {
+    const old = Object.getOwnPropertyDescriptor(globalThis, key)
+    if (old) continue
+    globalThis[key] = { VERTEX: 1, COPY_DST: 2, TEXTURE_BINDING: 4 }
+    t.after(() => {
+      delete globalThis[key]
+    })
+  }
+  const writes = []
+  const device = {
+    createShaderModule() {},
+    createComputePipeline() {},
+    createSampler() {},
+    createTexture(options) {
+      return { ...options, createView() {} }
+    },
+    createBuffer(options) {
+      return options
+    },
+    queue: {
+      writeBuffer(buffer, offset, data, start = 0, count = data.length) {
+        writes.push([offset, start, count])
+      },
+      writeTexture({ origin }, data, { offset, bytesPerRow }, size) {
+        writes.push([origin, offset, bytesPerRow, size])
+      },
+    },
+  }
+  return { writes, device }
+}
+
+test('resident attributes retain pending changes across culls, then consume one span', (t) => {
+  const { device, writes } = recorder(t)
+  const geometry = new T.BufferGeometry()
+  const attr = new T.BufferAttribute(new Float32Array(90), 3)
+  geometry.setAttribute('position', attr)
+  const buffers = geometryBuffers(device)
+  const draw = () =>
+    buffers.draw({ setVertexBuffer() {}, draw() {} }, { geometry }, [attr], { calls: 0, triangles: 0 })
+  changedItems(attr, 3)
+  draw()
+  changedItems(attr, 14, 11)
+  geometry.setDrawRange(0, 0)
+  draw()
+  changedItems(attr, 9, 5)
+  geometry.setDrawRange(0, 30)
+  draw()
+  changedItems(attr, 0)
+  draw()
+  assert.deepEqual(writes, [
+    [0, 0, 90],
+    [60, 15, 27],
+  ])
+  assert.deepEqual(attr.updateRanges, [])
+})
+
+test('sparse brush writes initialize every hinge once and stay bounded under heavy contact', (t) => {
+  const { device, writes } = recorder(t)
+  const { texture } = textureStore(device)
+  const map = new T.DataTexture(new Float32Array(256 * 256 * 4), 256, 256, T.RGBAFormat, T.FloatType)
+  map.addUpdateRange(4, 4)
+  texture(map)
+  map.addUpdateRange(2048 + 16, 4)
+  map.addUpdateRange(2048, 4)
+  map.needsUpdate = true
+  texture(map)
+  texture(map)
+  assert.deepEqual(writes, [
+    [[0, 0, 0], 0, 4096, [256, 256, 1]],
+    [[0, 2, 0], 8192, 4096, [256, 1, 1]],
+  ])
+  assert.deepEqual(map.updateRanges, [])
+  const requests = Array.from({ length: 30 }, (_, i) => ({
+    start: 1024 * 4 * i + 1020,
+    count: 8,
+  })).reverse()
+  const bands = []
+  writeChangedRows(requests, 1024, (_z, _n, y, h) => bands.push([y, y + h]))
+  assert.equal(bands.length, 8)
+  for (const { start } of requests)
+    assert(bands.some(([a, b]) => a * 1024 <= start && b * 1024 >= start + 8))
+})
+
+test('shore rows handle unsorted cells, independent pages, full foam and reset', (t) => {
+  const { device, writes } = recorder(t)
+  const { texture } = textureStore(device)
+  const bands = shoreRows([{ i: 79 }, { i: 12 }, { i: 44 }, { i: 15 }], 10, 4, 3)
+  assert.deepEqual(bands, [{ start: 1, count: 1 }, { start: 0, count: 4 }, null])
+  const map = layered(new Uint8Array(10 * 4 * 3 * 4), 10, 12, 3)
+  map.userData.updateRows = bands
+  texture(map)
+  map.addLayerUpdate(0)
+  map.addLayerUpdate(2)
+  map.needsUpdate = true
+  texture(map)
+  map.needsUpdate = true
+  texture(map)
+  assert.deepEqual(writes, [
+    [[0, 0, 0], 0, 40, [10, 4, 3]],
+    [[0, 1, 0], 40, 40, [10, 1, 1]],
+    [[0, 0, 2], 320, 40, [10, 4, 1]],
+    [[0, 0, 0], 0, 40, [10, 4, 3]],
+  ])
+})

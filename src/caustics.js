@@ -198,7 +198,7 @@ export function causticProjector(u) {
       }
       return (
         !tile.dry &&
-        (full || volume.eye.intersectsBox(tile.box) || volume.mirror.intersectsBox(tile.box))
+        (full || volume.eye.intersectsBox(tile.box) || volume.mirror?.intersectsBox(tile.box))
       )
     },
   }

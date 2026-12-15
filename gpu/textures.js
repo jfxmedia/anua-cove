@@ -83,10 +83,32 @@ function wrap(mode) {
 }
 const levels = (t, w, h) => (t.generateMipmaps ? 1 + Math.floor(Math.log2(Math.max(w, h))) : 1)
 
+// Brush contacts provide component ranges in a 256 by 256 quaternion map.
+// Merge nearby rows and bound the number of queue writes even in dense scrub.
+export function writeChangedRows(ranges, stride, write) {
+  ranges.sort((a, b) => a.start - b.start)
+  let first = Math.floor(ranges[0].start / stride)
+  let end = first,
+    writes = 0
+  for (const { start, count } of ranges) {
+    const row = Math.floor(start / stride)
+    if (row > end + 1 && writes < 7) {
+      write(0, 1, first, end - first)
+      writes++
+      first = row
+    }
+    end = Math.max(end, Math.ceil((start + count) / stride))
+  }
+  write(0, 1, first, end - first)
+}
+
 export function textureStore(device, timer) {
   const U = GPUTextureUsage,
     images = new WeakMap(),
     targets = new WeakMap()
+  // Single-pass attachments always clear and discard. Older browsers
+  // still get those operations without the transient allocation hint.
+  const temporary = U.RENDER_ATTACHMENT | (U.TRANSIENT_ATTACHMENT ?? 0)
   const mipmaps = downsample(device, timer),
     resolve = depthResolver(device, timer)
   const empty = new Map()
@@ -125,6 +147,10 @@ export function textureStore(device, timer) {
     const formats = rt.textures.map(formatOf)
     const colors = rt.textures.map((t, i) => {
       const format = formats[i]
+      if (t.userData.discard) {
+        const image = create({ format, sampleCount, usage: temporary })
+        return { view: image.createView(), loadOp: 'clear', storeOp: 'discard' }
+      }
       const image = create({
         format,
         usage: U.RENDER_ATTACHMENT | U.TEXTURE_BINDING,
@@ -134,7 +160,7 @@ export function textureStore(device, timer) {
       if (image.mipLevelCount > 1) finish.push(mipmaps(image))
       const out = image.createView({ mipLevelCount: 1 })
       if (sampleCount === 1) return { view: out, loadOp: 'clear', storeOp: 'store' }
-      const multi = create({ format, sampleCount, usage: U.RENDER_ATTACHMENT })
+      const multi = create({ format, sampleCount, usage: temporary })
       return { view: multi.createView(), resolveTarget: out, loadOp: 'clear', storeOp: 'discard' }
     })
     let depth
@@ -143,7 +169,7 @@ export function textureStore(device, timer) {
       const image = create({
         format: 'depth24plus',
         sampleCount,
-        usage: U.RENDER_ATTACHMENT | (t ? U.TEXTURE_BINDING : 0),
+        usage: t ? U.RENDER_ATTACHMENT | U.TEXTURE_BINDING : temporary,
       })
       depth = {
         view: image.createView(),
@@ -220,16 +246,23 @@ export function textureStore(device, timer) {
     }
     if (data) {
       const bytesPerRow = data.byteLength / (height * depth)
-      const write = (z, n) =>
+      const write = (z, n, y = 0, rows = height) =>
         device.queue.writeTexture(
-          { texture: rec.image, origin: [0, 0, z] },
+          { texture: rec.image, origin: [0, y, z] },
           data,
-          { offset: z * height * bytesPerRow, bytesPerRow, rowsPerImage: height },
-          [width, height, n],
+          { offset: (z * height + y) * bytesPerRow, bytesPerRow, rowsPerImage: height },
+          [width, rows, n],
         )
       if (rec.version !== -1 && t.layerUpdates?.size) {
-        for (const z of t.layerUpdates) write(z, 1)
+        for (const z of t.layerUpdates) {
+          const band = t.userData.updateRows?.[z]
+          if (band) write(z, 1, band.start, band.count)
+          else write(z, 1)
+        }
+      } else if (rec.version !== -1 && t.isDataTexture && t.updateRanges.length) {
+        writeChangedRows(t.updateRanges, data.length / height, write)
       } else write(0, depth)
+      t.clearUpdateRanges()
       t.clearLayerUpdates?.()
       t.onUpdate?.(t)
     } else if (!t.isDataArrayTexture) copy(t, rec.image)
