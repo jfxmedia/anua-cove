@@ -6,7 +6,7 @@ import { build } from 'esbuild'
 
 const { outputFiles } = await build({
   entryPoints: ['src/main.js'],
-  define: { 'import.meta.env.MODE': '"water"' },
+  define: { 'import.meta.env.MODE': '"water"', 'import.meta.env.ANUA_GPU': 'false' },
   bundle: true,
   minify: true,
   write: false,

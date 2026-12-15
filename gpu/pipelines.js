@@ -1,0 +1,185 @@
+import * as T from 'three'
+import { shaderKey } from './layout.js'
+
+function bindings(device, p) {
+  const entries = [
+    { binding: 0, visibility: 3, buffer: { hasDynamicOffset: true, minBindingSize: p.slots * 16 } },
+  ]
+  for (const { name, type, binding, visibility } of p.textures) {
+    const compare = type === 'sampler2DShadow'
+    const raw = ['rotations', 'boneTexture', 'depth'].includes(name)
+    const viewDimension = type === 'sampler3D' ? '3d' : type === 'sampler2DArray' ? '2d-array' : '2d'
+    entries.push({
+      binding,
+      visibility,
+      texture: { viewDimension, sampleType: compare ? 'depth' : raw ? 'unfilterable-float' : 'float' },
+    })
+    entries.push({
+      binding: binding + 1,
+      visibility,
+      sampler: {
+        type: compare ? 'comparison' : raw ? 'non-filtering' : 'filtering',
+      },
+    })
+  }
+  return device.createBindGroupLayout({ entries })
+}
+
+function blending(material) {
+  if (!material.transparent) return
+  if (material.blending === T.CustomBlending) {
+    const sum = { srcFactor: 'one', dstFactor: 'one' }
+    return { color: sum, alpha: sum }
+  }
+  return {
+    color: { srcFactor: 'src-alpha', dstFactor: 'one-minus-src-alpha' },
+    alpha: { srcFactor: 'one', dstFactor: 'one-minus-src-alpha' },
+  }
+}
+
+export function materialPipelines(device, library, geometry, parameters, images) {
+  const shaders = new Map(),
+    programs = new Map(),
+    materials = new WeakMap()
+  function shader(id) {
+    if (!shaders.has(id)) shaders.set(id, device.createShaderModule({ code: library.modules[id] }))
+    return shaders.get(id)
+  }
+  function prepare(mesh) {
+    const m = mesh.material
+    let variants = materials.get(m)
+    if (!variants) materials.set(m, (variants = new Map()))
+    const flags =
+      (mesh.isInstancedMesh ? 1 : 0) |
+      (mesh.instanceColor ? 2 : 0) |
+      (mesh.isSkinnedMesh ? 4 : 0) |
+      (mesh.isPoints ? 8 : 0)
+    if (variants.has(flags)) return variants.get(flags)
+    const id = shaderKey(mesh)
+    let p = programs.get(id)
+    if (!p) {
+      const source = library.programs[id]
+      if (!source) throw Error('Missing WebGPU material ' + id + ' ' + (mesh.name || m.name))
+      const layout = bindings(device, source)
+      p = {
+        ...source,
+        id,
+        layout,
+        vertex: shader(source.vertex),
+        fragment: shader(source.fragment),
+        pipelineLayout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
+        pipelines: new Map(),
+        cache: new WeakMap(),
+      }
+      programs.set(id, p)
+    }
+    variants.set(flags, p)
+    return p
+  }
+
+  function group(mesh, p) {
+    const m = mesh.material
+    let cached = p.cache.get(m)
+    if (!cached) {
+      cached = { images: [] }
+      p.cache.set(m, cached)
+    }
+    let changed = !cached.group
+    for (let i = 0; i < p.textures.length; i++) {
+      const { name, type } = p.textures[i]
+      const t = name === 'boneTexture' ? mesh.skeleton.boneTexture : m.uniforms[name]?.value
+      const record = images.texture(t, type)
+      if (cached.images[i] !== record) {
+        cached.images[i] = record
+        changed = true
+      }
+    }
+    if (changed) {
+      const entries = [{ binding: 0, resource: { buffer: parameters.buffer, size: p.slots * 16 } }]
+      for (const [i, { binding }] of p.textures.entries()) {
+        const { view, sampler } = cached.images[i]
+        entries.push({ binding, resource: view }, { binding: binding + 1, resource: sampler })
+      }
+      cached.group = device.createBindGroup({ label: p.id, layout: p.layout, entries })
+    }
+    return cached.group
+  }
+  function pipeline(mesh, p, out, shape) {
+    const m = mesh.material
+    const frontFace = mesh.matrixWorld.determinant() < 0 !== !!out.screen ? 'ccw' : 'cw'
+    const key = [
+      out.formats,
+      out.sampleCount,
+      !!out.depth,
+      frontFace,
+      shape.key,
+      m.side,
+      m.transparent,
+      m.blending,
+      m.depthTest,
+      m.depthWrite,
+      m.colorWrite,
+      m.alphaToCoverage,
+    ].join('/')
+    if (!p.pipelines.has(key)) {
+      const blend = blending(m)
+      const pipeline = device.createRenderPipeline({
+        label: p.id,
+        layout: p.pipelineLayout,
+        vertex: { module: p.vertex, buffers: shape.layouts },
+        fragment: {
+          module: p.fragment,
+          targets: out.formats.map((format) => ({ format, blend, writeMask: m.colorWrite ? 15 : 0 })),
+        },
+        primitive: {
+          frontFace,
+          cullMode: m.side === T.DoubleSide ? 'none' : m.side === T.BackSide ? 'front' : 'back',
+        },
+        depthStencil: out.depth
+          ? {
+              format: 'depth24plus',
+              depthCompare: m.depthTest ? 'less-equal' : 'always',
+              depthWriteEnabled: m.depthTest && m.depthWrite,
+            }
+          : undefined,
+        multisample: {
+          count: out.sampleCount,
+          alphaToCoverageEnabled: out.sampleCount > 1 && m.alphaToCoverage,
+        },
+      })
+      p.pipelines.set(key, pipeline)
+    }
+    return p.pipelines.get(key)
+  }
+  function draw(pass, mesh, out, builtins, stats) {
+    if (mesh.isSkinnedMesh) {
+      if (!mesh.skeleton.boneTexture) mesh.skeleton.computeBoneTexture()
+      mesh.skeleton.update()
+    }
+    const p = prepare(mesh)
+    let shape = p.cache.get(mesh)
+    if (!shape || shape.geometry !== mesh.geometry) {
+      shape = { ...geometry.layout(mesh, p), geometry: mesh.geometry }
+      p.cache.set(mesh, shape)
+    }
+    pass.setPipeline(pipeline(mesh, p, out, shape))
+    const offset = parameters.write(p, mesh, builtins)
+    pass.setBindGroup(0, group(mesh, p), [offset])
+    geometry.draw(pass, mesh, shape.attrs, stats)
+  }
+  return {
+    draw,
+    async compileAsync(scene) {
+      scene.traverse((o) => {
+        if (o.material?.isShaderMaterial) prepare(o)
+      })
+      await Promise.all(
+        [...shaders.values()].map(async (module) => {
+          const result = await module.getCompilationInfo()
+          for (const message of result.messages)
+            if (message.type === 'error') throw Error(message.message)
+        }),
+      )
+    },
+  }
+}

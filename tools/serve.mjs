@@ -8,6 +8,7 @@ const types = {
   '.txt': 'text/plain;charset=utf-8',
   '.html': 'text/html;charset=utf-8',
   '.js': 'text/javascript',
+  '.json': 'application/json',
   '.css': 'text/css',
   '.ogg': 'audio/ogg',
   '.webp': 'image/webp',
@@ -20,7 +21,7 @@ const host = process.env.HOST || '127.0.0.1',
 const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://127.0.0.1')
-    if (['/inlet', '/water'].includes(url.pathname)) {
+    if (['/inlet', '/water', '/gpu'].includes(url.pathname)) {
       res.writeHead(308, { Location: url.pathname + '/' + url.search }).end()
       return
     }

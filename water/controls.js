@@ -122,7 +122,10 @@ export function controls(study, game) {
       labels()
     }
   }
-  if (!navigator.gpu) {
+  if (study.waves.native) {
+    gpu.hidden = true
+    info.textContent = 'WebGPU renders the full island and computes the Enhanced wind waves.'
+  } else if (!navigator.gpu) {
     gpu.disabled = true
     info.textContent = 'WebGPU is unavailable in this browser. Wind waves use WebGL 2.'
   }

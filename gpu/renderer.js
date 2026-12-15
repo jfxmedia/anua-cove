@@ -1,0 +1,131 @@
+// Native WebGPU renderer for Anua's scene graph and custom materials.
+// All passes, including the mirrored camera, use the same queue.
+import * as T from 'three'
+import { textureStore } from './textures.js'
+import { windField } from './compute.js'
+import { geometryBuffers, parameters } from './buffers.js'
+import { materialPipelines } from './pipelines.js'
+
+export async function makeGpuRenderer(canvas, onError) {
+  const adapter = await navigator.gpu?.requestAdapter()
+  if (!adapter) throw Error('A WebGPU adapter is unavailable on this browser or device.')
+  const device = await adapter.requestDevice()
+  let failure
+  const lost = (message) => {
+    if (failure) return
+    failure = new Error(message)
+    onError(failure)
+  }
+  device.lost.then(({ message }) => lost('WebGPU device lost. ' + message))
+  device.onuncapturederror = (event) => lost(event.error.message)
+  const context = canvas.getContext('webgpu')
+  const format = navigator.gpu.getPreferredCanvasFormat()
+  context.configure({ device, format, alphaMode: 'opaque' })
+  const response = await fetch(ANUA_SHADERS)
+  if (!response.ok) throw Error('Could not load the island shaders')
+  const library = await response.json()
+  const images = textureStore(device),
+    geometry = geometryBuffers(device),
+    uniforms = parameters(device)
+  const materials = materialPipelines(device, library, geometry, uniforms, images)
+  const clear = new T.Color(0),
+    vp = new T.Matrix4(),
+    frustum = new T.Frustum()
+  const builtins = { cameraPosition: new T.Vector3() }
+  const stats = { calls: 0, triangles: 0 }
+  let target = null,
+    alpha = 1
+  function render(scene, camera) {
+    if (failure) throw failure
+    if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld()
+    if (!camera.parent && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld()
+    frustum.setFromProjectionMatrix(
+      vp.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+    )
+    builtins.cameraPosition.setFromMatrixPosition(camera.matrixWorld)
+    builtins.projectionMatrix = camera.projectionMatrix
+    builtins.viewMatrix = camera.matrixWorldInverse
+    const draws = []
+    scene.traverseVisible((o) => {
+      if (!(o.isMesh || o.isPoints) || !o.layers.test(camera.layers) || !o.material.visible) return
+      if (o.frustumCulled && !frustum.intersectsObject(o)) return
+      draws.push(o)
+    })
+    draws.sort(
+      (a, b) =>
+        Number(a.material.transparent) - Number(b.material.transparent) ||
+        a.renderOrder - b.renderOrder ||
+        a.material.id - b.material.id ||
+        a.id - b.id,
+    )
+    const out = target
+      ? images.target(target)
+      : {
+          screen: true,
+          formats: [format],
+          sampleCount: 1,
+          width: canvas.width,
+          height: canvas.height,
+          colors: [
+            { view: context.getCurrentTexture().createView(), loadOp: 'clear', storeOp: 'store' },
+          ],
+          finish: [],
+        }
+    builtins.width = out.width
+    builtins.height = out.height
+    builtins.direction = out.screen ? -1 : 1
+    for (const color of out.colors) color.clearValue = [clear.r, clear.g, clear.b, alpha]
+    // The simulation can repack instance lists and modify texture layers
+    // between views. Submit before the next pass overwrites those inputs.
+    const commands = device.createCommandEncoder()
+    const pass = commands.beginRenderPass({
+      colorAttachments: out.colors,
+      depthStencilAttachment: out.depth,
+    })
+    for (const mesh of draws) materials.draw(pass, mesh, out, builtins, stats)
+    pass.end()
+    for (const finalize of out.finish) finalize(commands)
+    uniforms.upload()
+    device.queue.submit([commands.finish()])
+  }
+  const renderer = {
+    isAnuaGPU: true,
+    domElement: canvas,
+    capabilities: { maxSamples: 4, maxTextureSize: device.limits.maxTextureDimension2D },
+    info: {
+      render: stats,
+      reset() {
+        stats.calls = stats.triangles = 0
+      },
+    },
+    setSize(width, height) {
+      canvas.width = width
+      canvas.height = height
+    },
+    getRenderTarget: () => target,
+    setRenderTarget(t) {
+      target = t
+    },
+    setClearColor(value, a) {
+      clear.set(value)
+      alpha = a
+    },
+    getClearColor: (c) => c.copy(clear),
+    getClearAlpha: () => alpha,
+    initRenderTarget: images.target,
+    initTexture: images.texture,
+    copyTextureToTexture: images.copyTextureToTexture,
+    wind: (size, spectrum) => windField(device, images.register, size, spectrum),
+    compileAsync: materials.compileAsync,
+    render,
+    async settle() {
+      await device.queue.onSubmittedWorkDone()
+      if (failure) throw failure
+    },
+  }
+  const { vendor, architecture, description } = adapter.info
+  return {
+    renderer,
+    driver: [vendor, architecture, description].filter(Boolean).join(' · ') || 'WebGPU',
+  }
+}

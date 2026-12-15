@@ -72,7 +72,26 @@ assert(bundle.includes('Drop branch') && water.includes('<base href="/">'))
 assert(
   !water.includes('src="/assets/index-') && !page.includes(waterEntry) && !inlet.includes(waterEntry),
 )
-assert.equal(extra.length, 7, 'unexpected public files')
+const gpu = await readFile('dist/gpu/index.html', 'utf8')
+const gpuEntry = gpu.match(/src="\/(gpu\/app-[a-f0-9]{16}\.js)"/)?.[1]
+assert(gpuEntry && extra.includes(gpuEntry) && gpu.includes('<base href="/">'))
+const gpuBundle = await readFile('dist/' + gpuEntry)
+const shaderEntry = gpuBundle.toString().match(/\/(gpu\/island-[a-f0-9]{16}\.json)/)?.[1]
+assert(shaderEntry && extra.includes(shaderEntry))
+const shaders = await readFile('dist/' + shaderEntry)
+for (const [name, bytes] of [
+  [gpuEntry, gpuBundle],
+  [shaderEntry, shaders],
+]) {
+  assert(name.includes(createHash('sha256').update(bytes).digest('hex').slice(0, 16)))
+  for (const source of [page, inlet, water, bundle]) assert(!source.includes(name))
+}
+const { modules, programs } = JSON.parse(shaders)
+for (const p of Object.values(programs)) {
+  assert(modules[p.vertex].includes('@vertex') && modules[p.fragment].includes('@fragment'))
+  for (const stage of [1, 2]) assert(p.textures.filter((t) => t.visibility & stage).length <= 16)
+}
+assert.equal(extra.length, 10, 'unexpected public files')
 const digest = createHash('sha256')
 for (const f of shipped)
   digest.update(f + '\0').update(
