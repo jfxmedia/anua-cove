@@ -1,0 +1,226 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import * as T from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { followCamera } from '../src/camera.js'
+import { land } from '../src/coast.js'
+import { indexObstacles } from '../src/collisions.js'
+import { Walker } from '../src/physics.js'
+import { standingHeight } from '../src/rock-floor.js'
+import { rockShape } from '../src/rock-shape.js'
+import { traveler } from '../src/traveler.js'
+
+const bytes = await readFile('public/assets/traveler.glb')
+const model = (await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '')).scene
+const start = 10
+const base = land(0, start)
+
+function rock(rise, width = 2, z = start - 1.33) {
+  const g = new T.BoxGeometry(width, rise, 2)
+  return {
+    x: 0,
+    z,
+    rx: width / 2,
+    rz: 1,
+    a: 0,
+    top: base + rise,
+    kind: 'rock',
+    shape: rockShape(g, 0, base + rise / 2, z, 1, 0),
+  }
+}
+
+function setup(hz, ...rocks) {
+  indexObstacles(rocks)
+  const steps = []
+  const p = new Walker(
+    rocks,
+    () => {},
+    (...a) => steps.push(a),
+    () => -10,
+  )
+  Object.assign(p, { x: 0, z: start, heading: 0, yaw: 0, pitch: 0, y: base + 1.62, third: true })
+  const u = { soles: { value: new T.Vector4() }, focus: { value: new T.Vector4() } }
+  const rig = traveler(
+    new T.Scene(),
+    { material: () => new T.MeshBasicMaterial() },
+    { traveler: model },
+    u,
+  )
+  const point = (name) =>
+    new T.Vector3().setFromMatrixPosition(rig.actor.getObjectByName(name).matrixWorld)
+  const camera = new T.PerspectiveCamera(64, 16 / 9, 0.035, 425)
+  const follow = followCamera(camera, u)
+  let t = 0
+  function tick(forward = 0) {
+    t += 1 / hz
+    p.move({ forward, side: 0 }, 1 / hz, t)
+    rig.update(p, t, true)
+    follow.update(p, t)
+  }
+  function until(done, forward = 0) {
+    const limit = t + 10
+    while (!done() && t < limit) tick(forward)
+    assert(done(), 'movement timed out')
+  }
+  return { p, steps, point, tick, until, camera, u }
+}
+
+test('jump at a rock selects a step, mantle or sustained climb and finishes with both feet planted', () => {
+  for (const [height, kind] of [
+    [0.4, 'step'],
+    [1.4, 'mantle'],
+    [3.2, 'wall'],
+  ]) {
+    const ledge = rock(height)
+    for (const hz of [30, 60, 144]) {
+      const { p, point, tick, u, steps } = setup(hz, ledge)
+      assert(p.jump(0))
+      const r = p.climb
+      assert.equal(r?.kind, kind)
+      assert(!p.jump(0.01))
+      p.drop()
+      assert(!p.pebble)
+      let frames = 0,
+        held = 0,
+        palms
+      while (p.climb && frames < 10 * hz) {
+        tick()
+        frames++
+        assert(!p.airborne)
+        assert(Number.isFinite(point('Head').y))
+        if (kind !== 'step' && r.time >= r.press - 0.12 && r.time < r.press + 0.06) {
+          // Orbit while pressing the lip and measure the skinned wrists.
+          p.yaw += 0.5 / hz
+          const hands = [point('HandL'), point('HandR')]
+          palms ??= hands
+          for (const [i, hand] of hands.entries()) {
+            assert(hand.distanceTo(palms[i]) < 0.005)
+            assert(Math.abs(hand.y - ledge.top) < 0.09)
+          }
+          held++
+        }
+      }
+      if (kind !== 'step') assert(held / hz > 0.12)
+      assert(!p.climb && p.support === ledge)
+      assert.equal(p.jumps, 0)
+      assert.equal(steps.length, 0)
+      assert(Math.abs(frames / hz - r.duration) <= 1 / hz)
+      assert(Math.abs(standingHeight(p) - ledge.top) < 1e-5)
+      for (const name of ['FootL', 'FootR']) {
+        const ankle = point(name)
+        assert(Math.abs(ankle.y - ledge.shape.height(ankle.x, ankle.z) - 0.073) < 0.012)
+      }
+      assert(
+        u.soles.value.toArray().every((v) => v === 100),
+        'rock contacts should not dent the sand',
+      )
+    }
+  }
+})
+
+test('a turn away, narrow spire or tree blocking the lip leaves the normal jump available', () => {
+  const tree = { kind: 'palm', x: 0, z: 9.32, a: 0, rx: 0.38, rz: 0.38, top: base + 4 }
+  for (const [yaw, ...rocks] of [
+    [Math.PI, rock(1.4)],
+    [0, rock(1.4, 0.25)],
+    [0, rock(1.4), tree],
+  ]) {
+    const { p } = setup(60, ...rocks)
+    p.yaw = yaw
+    assert(p.jump(0))
+    assert(!p.climb && p.launchIn > 0 && p.jumps === 1)
+  }
+})
+
+test('backing down the wall retraces the climb with independently planted hands', () => {
+  const { p, point, tick, until } = setup(60, rock(3.2))
+  assert(p.jump(0))
+  const r = p.climb
+  const anchors = [point('HandL'), point('HandR')]
+  const transfers = [0, 0]
+  for (let i = 0; i < 600 && r.time < r.press - 0.58; i++) {
+    tick()
+    for (const [i, hand] of [point('HandL'), point('HandR')].entries()) {
+      if (r.time > 0.65 && hand.distanceTo(anchors[i]) < 0.002) transfers[i]++
+      anchors[i] = hand
+    }
+  }
+  assert(transfers.every((locked) => locked > 60))
+  tick(-1)
+  assert(r.reverse)
+  until(() => !p.climb)
+  assert(!p.airborne && !p.support)
+  assert(Math.hypot(p.x, p.z - start) < 0.001)
+  assert(Math.abs(p.y - base - 1.62) < 0.01)
+})
+
+test('overlapping rock footprints block walking into the next wall and allow a second mantle', () => {
+  const lower = rock(1.4),
+    upper = rock(2.6, 2, 6.88)
+  const { p, until, tick, steps } = setup(60, lower, upper)
+  assert(p.jump(0))
+  until(() => !p.climb)
+  for (let i = 0; i < 60; i++) tick(1)
+  assert(p.support === lower && p.z >= upper.shape.bounds.max.z)
+  assert(steps.length > 0 && steps.every((event) => event.at(-1) === true))
+  assert(p.jump(3))
+  assert.equal(p.climb?.kind, 'mantle')
+  assert(Math.abs(p.climb.rise - 1.2) < 1e-5)
+  until(() => !p.climb)
+  assert(p.support === upper && Math.abs(standingHeight(p) - upper.top) < 1e-5)
+})
+
+test('walking and leaping off a high edge preserve world height, gravity and camera continuity', () => {
+  for (const hz of [30, 60, 144])
+    for (const leap of [false, true]) {
+      const ledge = rock(3.2)
+      const { p, until, tick, u, camera } = setup(hz, ledge)
+      assert(p.jump(0))
+      until(() => !p.climb)
+      if (leap) {
+        until(() => p.z < 8.7, 1)
+        assert(p.jump(6) && p.launchIn > 0)
+      }
+      let peak = 0,
+        fall = 0
+      for (let i = 0; i < 2 * hz; i++) {
+        const eye = p.y,
+          pivot = u.focus.value.y
+        const before = standingHeight(p) + p.lift,
+          boom = camera.position.clone()
+        tick(1)
+        const now = standingHeight(p) + p.lift
+        peak = Math.max(peak, now - ledge.top)
+        if (p.airborne && p.vy < 0) fall++
+        assert(Math.abs(now - before) * hz < 10)
+        assert(Math.abs(p.y - eye) * hz < 10, 'eye jumped as support changed')
+        assert(Math.abs(u.focus.value.y - pivot) * hz < 10, 'camera pivot jumped at the lip')
+        // The fastest pull-in clears a three-metre lip in a fraction of a second.
+        const cameraSpeed = boom.distanceTo(camera.position) * hz
+        assert(cameraSpeed < 24, 'boom retracted at ' + cameraSpeed + ' m/s at ' + hz + ' Hz')
+      }
+      assert(peak > (leap ? 0.47 : -0.01) && peak < (leap ? 0.58 : 0.01))
+      assert(fall / hz > 0.65 && p.landingSpeed > 7)
+      assert(!p.support && !p.airborne && !p.lift && !p.departed)
+      assert.equal(standingHeight(p), land(p.x, p.z))
+    }
+})
+
+test('descending across overlapping stone shelves transfers support without an ejection', () => {
+  const inFront = rock(1.4)
+  const far = rock(1.16, 2, 6.97)
+  const { p, tick, until } = setup(60, inFront, far)
+  assert(p.jump(0))
+  until(() => !p.climb)
+  assert.equal(p.support, inFront)
+  let transfers = 0
+  for (let k = 0; k < 150; k++) {
+    const last = p.z
+    tick(1)
+    assert(Math.abs(last - p.z) < 0.06)
+    if (p.support === far) transfers++
+  }
+  assert(transfers > 20)
+  assert(!p.support && !p.departed && !p.airborne)
+})

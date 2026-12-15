@@ -1,3 +1,4 @@
+import { standingHeight } from './rock-floor.js'
 import { nearby } from './collisions.js'
 import * as T from 'three'
 import { land, clamp, smooth } from './coast.js'
@@ -5,16 +6,28 @@ import { tide } from './surf.js'
 
 // Trace the shoulder boom through the same obstacle footprints used for walking.
 // Retract immediately on contact and damp the return to avoid a hard pop.
-export function clearance(start, end, colliders, time, surface = tide, swim = false) {
+export function clearance(start, end, colliders, time, surface = tide, swim = false, player) {
+  // Allow the boom to close progressively before crossing a lip on the
+  // way down. Otherwise a fall retracts the entire arm in a single frame.
+  const falling = player?.airborne && player.vy < 0 && (player.lift > 0.52 || player.vy < -3.35)
+  const cushion = falling ? 0.2 + 1.69 * smooth(0.4, 2.7, -player.vy) : 0.2
+  let safe = 1
   const count = Math.ceil(start.distanceTo(end) / 0.054)
   for (let i = 1; i <= count; i++) {
     const t = i / count
     const x = start.x + t * (end.x - start.x),
       y = start.y + t * (end.y - start.y),
       z = start.z + t * (end.z - start.z)
-    if (y < land(x, z) + 0.24 || (!swim && y < surface(x, z, time) + 0.24)) return (i - 1) / count
+    if (y < land(x, z) + 0.24 || (!swim && y < surface(x, z, time) + 0.24))
+      return Math.min(safe, (i - 1) / count)
     for (const o of nearby(colliders, x, z)) {
-      if (y > o.top + 0.2) continue
+      if (y > o.top + cushion) continue
+      if (o.shape && (falling || player?.climb || player?.support || player?.departed)) {
+        const gap = y - o.shape.height(x, z)
+        if (gap < 0.14) return Math.min(safe, (i - 1) / count)
+        if (falling) safe = Math.min(safe, t + (1 - t) * smooth(0.14, cushion, gap))
+        continue
+      }
       const X = x - o.x,
         Z = z - o.z
       const pad = o.kind === 'rock' ? 0.27 : 0.14
@@ -22,10 +35,10 @@ export function clearance(start, end, colliders, time, surface = tide, swim = fa
       const c = Math.cos(o.a),
         s = Math.sin(o.a)
       if (((X * c - Z * s) / (o.rx + pad)) ** 2 + ((Z * c + X * s) / (o.rz + pad)) ** 2 < 1)
-        return (i - 1) / count
+        return Math.min(safe, (i - 1) / count)
     }
   }
-  return 1
+  return safe
 }
 export function followCamera(camera, u) {
   const anchor = new T.Vector3(),
@@ -78,7 +91,13 @@ export function followCamera(camera, u) {
       previous = time
       // Smooth out individual heel strikes without delaying orbit input.
       const swim = player.swimBlend
-      const standing = land(x, z) + 1.44 + 0.73 * player.lift - 0.045 * player.landing
+      const standing = player.climb
+        ? y - 0.22
+        : standingHeight(player) +
+          1.44 +
+          player.lift -
+          0.27 * Math.min(0.56, player.lift) -
+          0.045 * player.landing
       const seat = standing * (1 - swim) + (y - 0.095) * swim
       height = restart ? seat : height + (seat - height) * (1 - Math.exp(-14 * dt))
       anchor.set(x, height, z)
@@ -101,7 +120,15 @@ export function followCamera(camera, u) {
         )
         wanted.y += (high + (low - high) * dive - wanted.y) * swim
       }
-      const limit = clearance(anchor, wanted, player.colliders, time, player.surface, swim > 0.01)
+      const limit = clearance(
+        anchor,
+        wanted,
+        player.colliders,
+        time,
+        player.surface,
+        swim > 0.01,
+        player,
+      )
       fraction = restart
         ? limit
         : Math.min(limit, fraction + (limit - fraction) * (1 - Math.exp(-5.8 * dt)))

@@ -55,7 +55,7 @@ async function main() {
       sound.impact(...a)
     },
     (...a) => {
-      view.memory.stepAt(...a)
+      if (!a[6]) view.memory.stepAt(...a)
       sound.footfall(...a)
     },
     (x, z, t) => view.swash.level(x, z, t),
@@ -381,12 +381,18 @@ async function main() {
   let lastAction = 'Jump',
     offshore = false
   function swimControls() {
-    const action = player.swimming ? (player.diving ? 'Surface' : 'Dive') : 'Jump'
+    const action = player.climb
+      ? 'Climb'
+      : player.swimming
+        ? player.diving
+          ? 'Surface'
+          : 'Dive'
+        : 'Jump'
     if (action !== lastAction) {
       const button = $('jump')
       button.setAttribute('aria-label', action)
       button.querySelector('use').setAttribute('href', action === 'Dive' ? '#diveIcon' : '#jumpIcon')
-      $('drop').hidden = player.diving
+      $('drop').hidden = player.diving || !!player.climb
       lastAction = action
     }
     if (player.returnFlow > 0.22 && !offshore) note('The current turns back toward the cove')

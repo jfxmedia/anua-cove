@@ -31,7 +31,7 @@ export function soundScene({ swash, water, colliders, camera }, p, bus, seed) {
     return (last[id] = choices[j])
   }
 
-  function footfall(x, z, heading, side, t, force) {
+  function footfall(x, z, heading, side, t, force, stone = false) {
     // Both soles make marks on a jump landing. Give them one heavier attack.
     if (force > 1.3) {
       if (t === lastLanding) return
@@ -39,9 +39,9 @@ export function soundScene({ swash, water, colliders, camera }, p, bus, seed) {
       side = 0
     }
     const y = land(x, z),
-      depth = swash.level(x, z, t) - y
-    const wet = swash.sample(x, z),
-      soil = pigments(x, z, y)[0]
+      depth = stone ? 0 : swash.level(x, z, t) - y
+    const wet = stone ? 0 : swash.sample(x, z),
+      soil = stone ? 0 : pigments(x, z, y)[0]
     const pan = side * 0.13,
       leg = side < 0 ? 'L' : 'R'
     const variant = pick(leg, [1, 2, 3])

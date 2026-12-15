@@ -1,6 +1,7 @@
 import { pachira } from './pachira.js'
 import { fronds } from './fronds.js'
 import { wetAssets } from './wet-assets.js'
+import { prepareRock, rockShape } from './rock-shape.js'
 import { head, section, channelWeight } from './spring-layout.js'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -136,7 +137,8 @@ export async function assets(progress) {
     jobs.push(async () => {
       const gltf = await loader.loadAsync(url((wetAssets[id]?.model || id) + '.glb'))
       const g = gltf.scene.children[0].geometry
-      if (wetAssets[id.replace(/-lo$/, '')]) {
+      const wet = wetAssets[id.replace(/-lo$/, '')]
+      if (wet) {
         g.computeBoundingBox()
         const box = g.boundingBox,
           c = box.getCenter(new T.Vector3()),
@@ -145,6 +147,8 @@ export async function assets(progress) {
         g.translate(-c.x, -box.min.y, -c.z)
         g.scale(k, k, k)
         g.computeBoundingBox()
+        // Prepare the shared probes during loading, before the first approach.
+        if (wet.stone) prepareRock(g)
       }
       meshes[id] = g
     })
@@ -385,8 +389,11 @@ export function geology(env, rocks) {
         swash.flow.cut(meshes[name], x, relative, z, size, a, ys)
     }
     const top = y + box.y * size * ys
-    if (size > 0.61 && top - land(x, z) > 0.21)
-      colliders.push({ x, z, rx, rz, a, top, kind: asset.wood ? 'wood' : 'rock' })
+    if (size > 0.61 && top - land(x, z) > 0.21) {
+      const obstacle = { x, z, rx, rz, a, top, kind: asset.wood ? 'wood' : 'rock' }
+      if (asset.stone) obstacle.shape = rockShape(meshes[name], x, y, z, size, a, ys)
+      colliders.push(obstacle)
+    }
   }
   for (let i = 0; i < (compact ? 278 : 435); i++) {
     const k = rocks[(rand() * 21) | 0],

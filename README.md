@@ -160,7 +160,8 @@ On a phone held upright, tap the rotating phone icon below the top-right control
 | Orbit or look | Drag, or click for mouse capture and Esc to release | Drag on the right while walking |
 | Switch between third and first person | V or the framed person / eye icon | Tap the framed person / eye icon |
 | Zoom | Roll the mouse wheel forward to zoom in or backward to pull out | A connected wheel works here too |
-| Jump | Space | Tap the up arrow, including while moving and turning |
+| Jump or climb a nearby rock | Space | Tap the up arrow, including while moving and turning |
+| Back down before the final pull-up | S | Pull back on the stick |
 | Dive or return to the surface while afloat | Space | Tap the down arrow, then the up arrow |
 | Toss a stone | F | Tap the stone and ripples icon |
 | Adjust volume or mute | M, then Sound | Settings, then Sound |
@@ -169,6 +170,8 @@ On a phone held upright, tap the rotating phone icon below the top-right control
 | Toggle top-bar FPS, frame time, renderer and resolution (on by default) | P or settings | **Show performance** in settings |
 | Run the measured route | B | **Run coast walk** in settings |
 | Hide or restore the interface | H | Fullscreen icon keeps the touch controls available |
+
+Press **V** or tap the eye to watch the traveler. Face a boulder within arm’s reach and press jump once. He steps onto a low shelf, braces both hands on a taller ledge or climbs a tall face in stages. Let go of forward movement to stop at the top. Turn away to jump normally. [How rock climbing works](docs/TRAVELER.md#rock-climbing)
 
 Walk close enough that the stone will land in the water. Sunrise is at 06:00 and sunset at 18:00. Early morning has the strongest ground mist and most frequent drips. Watch a hanging leaf when you brush past it, then turn back to see it recover. Your first visit starts at 09:42. Use `?hour=7.1` for 07:06, or `?hour=17.4` for 17:24. Add `&start=palms&view=first` for a close view under the palms. The camera moves in around obstructions. In first person the standing eye height is 1.62 metres. The original beach is about 30 metres wide. The opposite shore lies about 65 metres inland. Movement slows while wading, then changes to swimming. A return current gradually strengthens offshore. Distant islands are scenery.
 
@@ -231,6 +234,7 @@ The main bundle contains Three.js and the custom passes together. Keeping a sing
 | `quality.js` | Shared fixed water parameters for rendering and the measurement export. |
 | `vegetation.js`, `garden.js`, `understory.js`, `island.js`, `musa.js`, `thicket.js`, `lianas.js` | Palms, hand-placed planting beds, hanging vines, leaf geometry, ground cover, exposed roots and tree colliders. |
 | `brush.js`, `fronds.js`, `dew.js`, `leaf-wind.js` | Intermittent wind, bone and leaf contact, angular springs, attached water beads, drips and floor height for mist. |
+| `rock-shape.js`, `rock-floor.js`, `climb-route.js`, `climb.js`, `climb-pose.js` | Scanned stone contacts, support, ledge selection, weight transfer and limb placement. |
 | `physics.js`, `collisions.js`, `input.js`, `display.js` | Walking, jumping, projectiles, collision, touch, keyboard, mouse, orientation lock and phone viewport mapping. |
 | `route.js`, `telemetry.js`, `main.js` | Scripted walk, frame statistics, settings and frame loop. |
 

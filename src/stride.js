@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { clamp, smooth } from './coast.js'
+import { stepHeight } from './rock-floor.js'
 import { landingZ } from './jump-pose.js'
 import { footholds, seat } from './footing.js'
 
@@ -18,11 +19,12 @@ function blend(out, a, b, t) {
 // The physics clock advances in metres. Lock each foot from heel strike
 // through push-off, then aim its swing at the next predicted contact.
 export function strides(world, legs) {
-  const height = footholds(world)
+  const base = footholds(world)
   let lastTime = -Infinity,
     lastX,
     lastZ,
     lastStep,
+    lastSupport,
     wasFlying = false
   const pivot = new T.Vector3(),
     orient = new T.Quaternion()
@@ -35,6 +37,15 @@ export function strides(world, legs) {
   }
 
   return function step(p, time, ground, soles, jump) {
+    let height = p.support ? (x, z) => stepHeight(p, x, z) : base
+    if (p.climb) {
+      const r = p.climb
+      // Fade out to the same sloped stance used on the first walking frame.
+      height =
+        r.time > r.duration - 0.14
+          ? (x, z) => clamp(r.rock.shape.height(x, z), ground - 0.17, ground + 0.23)
+          : () => ground
+    }
     const dt = time - lastTime
     // Keep the last grounded pose through the handoff to flotation.
     // Once fully buoyant, refresh hidden contacts for the return.
@@ -43,11 +54,12 @@ export function strides(world, legs) {
       dt > 0.24 ||
       hypot(lastX - p.x, lastZ - p.z) > 0.76 ||
       p.step < lastStep ||
+      p.support !== lastSupport ||
+      !!p.climb ||
       p.swimBlend > 0.98
     const c = cos(p.heading),
       s = sin(p.heading)
     const stopped = p.stride < 0.09 || (p.stride < 0.82 && hypot(p.vx, p.vz) < 0.33)
-    const fly = jump.lift
     const cycle = p.gaitDistance / 1.5
     for (let i = 0; i < 2; i++) {
       const leg = legs[i]
@@ -91,26 +103,35 @@ export function strides(world, legs) {
         const dx = sign * 0.123,
           dz = landingZ(p, sign)
         seat(landing, height, p.x + c * dx + s * dz, p.z + c * dz - s * dx, p.heading)
-        const lead = sign === p.lead
+        const lead = sign === p.lead,
+          fly = lead ? jump.lift : jump.trail
         const extend = smooth(-0.36, 1.44, -p.vy)
         Object.assign(pose, depart)
         pose.x += p.x
         pose.z += p.z
         pose.y += ground
         blend(pose, pose, landing, extend)
-        // Let the toes trail first, then drive one knee as the other heel
-        // folds up. Unfold before contact instead of hanging in a squat.
-        const spread = p.approach
-        const forward = lead
-          ? -0.12 - 0.175 * spread - 0.069 * jump.tuck
-          : 0.087 + 0.215 * spread + 0.094 * jump.tuck
-        pose.x = mix(pose.x, p.x + dx * c + forward * s, fly)
-        pose.z = mix(pose.z, p.z - dx * s + forward * c, fly)
-        pose.y = mix(pose.y, ground, fly)
+        // The knee leads while the trailing heel folds up later in flight.
+        // Reconstruct an ankle from two opposite sagittal arcs, using the
+        // actual femur and tibia lengths. Push through the toes before release.
+        const run = p.approach,
+          coil = jump.tuck,
+          pull = jump.drive,
+          recover = jump.recover
+        const thigh = lead
+          ? 0.216 + 0.792 * coil + 0.285 * run + 0.19 * pull
+          : -0.106 + 0.628 * coil - 0.346 * run + 0.313 * recover
+        const shin = lead
+          ? 0.367 + 0.325 * coil + 0.109 * pull - 0.276 * run - 0.21 * recover
+          : 0.29 + 0.54 * coil + 0.48 * run
         const carry = (1 - fly) * (1 - extend)
-        kick = depart.kick * carry + jump.tuck * (lead ? 0.32 + 0.029 * spread : 0.127 + 0.034 * spread)
-        roll = depart.footRoll * carry - 0.37 * jump.roll - fly * (lead ? 0.24 : 0.67 + 0.23 * spread)
-        bend = 0.28 * jump.roll
+        kick = depart.kick * carry
+        roll = depart.footRoll * carry - 0.49 * jump.roll
+        bend = 0.33 * jump.roll
+        leg.flight = fly
+        leg.elevation = 0.91 - 0.042 * coil - leg.a * cos(thigh) - leg.b * cos(shin)
+        leg.reach = 0.021 - 0.042 * jump.air - leg.a * sin(thigh) + leg.b * sin(shin)
+        leg.pitch = lead ? -0.16 - 0.37 * pull + 0.065 * recover : -0.25 - 0.64 * coil - 0.22 * run
       } else if (stopped || p.swimming) {
         // Set down the free foot first. Avoid dragging both feet inward
         // simultaneously when stopping halfway through a stride.
@@ -208,8 +229,8 @@ export function strides(world, legs) {
       // first flight frame would apply the toe pivot twice.
       leg.roll = roll
       if (p.launchIn > 0) {
-        roll -= 0.37 * jump.roll
-        bend += 0.28 * jump.roll
+        roll -= 0.49 * jump.roll
+        bend += 0.33 * jump.roll
       }
       // Roll around the heel or ball, including the ground slope. The toe
       // counter-rotates at push-off so it stays flat while the heel rises.
@@ -227,6 +248,13 @@ export function strides(world, legs) {
       orient.setFromEuler(angles)
       pivot.set(0, -0.073, axis - 0.062).applyQuaternion(orient)
       ankle.sub(pivot)
+      if (p.airborne) {
+        const w = leg.flight
+        ankle.x = mix(ankle.x, sign * (0.126 + 0.027 * jump.tuck), w)
+        ankle.y = mix(ankle.y, leg.elevation, w)
+        ankle.z = mix(ankle.z, leg.reach, w)
+        angles.x = mix(angles.x, leg.pitch, w)
+      }
       leg.toe.rotation.x = bend * (1 - p.swimBlend)
       if (!p.airborne && kick < 0.022) {
         soles.setComponent(2 * i, pose.x)
@@ -237,6 +265,7 @@ export function strides(world, legs) {
     lastX = p.x
     lastZ = p.z
     lastStep = p.step
+    lastSupport = p.support
     wasFlying = p.airborne
   }
 }
