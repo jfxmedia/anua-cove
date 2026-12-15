@@ -72,6 +72,8 @@ export class Inlet {
     this.events = []
     this.exchange = 0
     this.foam = new Float32Array(w * h)
+    this.nextFoam = new Float32Array(w * h)
+    this.film = new Float32Array(w * h).fill(-1)
     this.movingBed = []
     this.inlets = []
     const f = this.flow
@@ -114,16 +116,18 @@ export class Inlet {
     return this.time - this.stormAt
   }
   get pitch() {
-    return 1.2 - 1.26 * this.fall ** 2
+    return 1.2 - 1.237 * this.fall ** 2
   }
   get submerged() {
     return smooth(0.79, 1, this.fall)
   }
   storm() {
     this.stormAt = this.time
+    this.dropAt = this.tick + 210
     this.down = false
   }
   changeBranch() {
+    this.dropAt = null
     this.down = !this.down
   }
   leaf(id, z = 8.7) {
@@ -168,7 +172,7 @@ export class Inlet {
       f = this.flow
     this.rain = smooth(0, 4, this.age) * (1 - smooth(10, 18, this.age))
     const surge = 0.145 * smooth(1.5, 6, this.age) * (1 - smooth(9, 17, this.age))
-    if (this.tick === Math.round(this.stormAt / dt) + 210) this.down = true
+    if (this.tick === this.dropAt) this.down = true
     const last = this.submerged
     this.fall = clamp(this.fall + (this.down ? 1 : -1) / 57)
     const now = this.submerged
@@ -199,10 +203,27 @@ export class Inlet {
     f.advance(dt)
     for (let k = 0; k < f.n; k++) {
       f.c[k] *= 0.998
+      // Keep the local high-water mark as a film, draining by 3 cm/s.
+      this.film[k] = max(-1, this.film[k] - 0.03 * dt, f.depth[k] > 0.002 ? f.bed[k] + f.depth[k] : -1)
+      if (f.depth[k] < 0.002) {
+        this.nextFoam[k] = 0
+        continue
+      }
       const speed2 = f.u[k] ** 2 + f.v[k] ** 2
       const broken = f.depth[k] < 0.2 ? max(0, speed2 - 0.23) * 0.034 : 0
-      this.foam[k] = min(1, 0.971 * this.foam[k] + broken)
+      // First-order upwind transport for the short-lived surface foam.
+      const x = k % w
+      const prevX = clamp(x - Math.sign(f.u[k]), 0, w - 1) - x + k
+      const prevZ = clamp(k - w * Math.sign(f.v[k]), x, f.n - w + x)
+      const here = this.foam[k]
+      const advected =
+        here +
+        (dt / cell) * (abs(f.u[k]) * (this.foam[prevX] - here) + abs(f.v[k]) * (this.foam[prevZ] - here))
+      this.nextFoam[k] = min(1, 0.974 * advected + broken)
     }
+    const previous = this.foam
+    this.foam = this.nextFoam
+    this.nextFoam = previous
   }
   // Gameplay and the camera sample the same surface as the water vertices.
   level(x, z) {
