@@ -147,6 +147,10 @@ async function run(route) {
       )
       assert.deepEqual(errors, [])
       if (frame > 0) {
+        if (name === 'brush') {
+          assert(stats.leaves > 0 && stats.rotations > 0)
+          if (config.reflections) assert(stats.rotations < 1024 * 1024)
+        }
         assert.equal(stats.shoreUpdated, frame === 2)
         assert.equal(stats.mirror, !config.reflections || frame === 1 || name === 'turn')
       }

@@ -50,13 +50,13 @@ async function main() {
   }
   // Check adapter support before starting asset downloads. On WebGPU the
   // shader library can then load alongside the first models and textures.
-  const gpu =
+  // Keep the branch static so each bundle includes only its own renderer.
+  const startRenderer =
     import.meta.env.MODE === 'water' && import.meta.env.ANUA_GPU
-      ? await import('../gpu/renderer.js')
-      : null
-  const device = gpu && (await gpu.requestIslandDevice(pc))
+      ? await (await import('../gpu/renderer.js')).prepareGpuRenderer(canvas, showFailure, pc)
+      : () => makeRenderer(canvas)
   const [{ renderer, driver }, loaded] = await Promise.all([
-    gpu ? gpu.makeGpuRenderer(canvas, showFailure, device) : makeRenderer(canvas),
+    startRenderer(),
     assets((p) => {
       progress.value = p * 60
     }),

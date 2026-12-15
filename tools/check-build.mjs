@@ -77,6 +77,9 @@ const gpu = await readFile('dist/gpu/index.html', 'utf8')
 const gpuEntry = gpu.match(/src="\/(gpu\/app-[a-f0-9]{16}\.js)"/)?.[1]
 assert(gpuEntry && extra.includes(gpuEntry) && gpu.includes('<base href="/">'))
 const gpuBundle = await readFile('dist/' + gpuEntry)
+// The fallback is a link to /water/. Bundling WebGLRenderer here adds over
+// 200 kB of unused JavaScript to every PC and WebGPU launch.
+assert(!gpuBundle.includes('THREE.WebGLRenderer: Error creating WebGL context'))
 const shaderEntry = gpuBundle.toString().match(/\/(gpu\/island-[a-f0-9]{16}\.json)/)?.[1]
 assert(shaderEntry && extra.includes(shaderEntry))
 const shaders = await readFile('dist/' + shaderEntry)
