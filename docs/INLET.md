@@ -4,6 +4,8 @@ The study is a small, separate creek mouth for comparing browser graphics on the
 
 ## Try it
 
+[Play the inlet on Cloudflare](https://anua-cove.jesf777.workers.dev/inlet/). On Android, open the link in Chrome and rotate to landscape for a wider view. The study shares the island's public assets and uses a separate script loaded only on this route.
+
 With the repository dependencies installed, run `npm run dev -- --port 5175` on a free port and open `/inlet/`. To make a portable version run `node tools/inlet-build.mjs` and open `captures/Anua-Inlet.html` in Chrome. The file embeds the models, textures, sound, code and credits. Keep this local artifact out of dist/ and Git.
 
 1. Look out to sea, drag to turn the camera, or use the view arrows. The mouse wheel adjusts zoom. Tap the pool near a fish to disturb it. Sound starts on request.
@@ -34,9 +36,11 @@ node tools/inlet-build.mjs
 node tools/inlet-check.mjs
 node tools/inlet-check.mjs --webgpu
 npm run check
+node tools/inlet-check.mjs --hosted
+node tools/inlet-check.mjs --hosted --webgpu
 npm run check:webgl
 ```
 
-The browser checks use the local HTML, intercept the page request and reject external requests. Chromium needs its SwiftShader Vulkan libraries for the WebGPU check. Its test-only flags are unnecessary on a supported hardware browser. Each check requires the requested backend, prints a state digest at tick 420 and captures matched views under captures/. Compare the digests and inspect the opening, impact, overhead, dive, surface crossings and touch layouts. The checks use controlled simulation steps and cannot measure physical device performance.
+The browser checks use the local HTML, intercept requests and reject external traffic. The `--hosted` option tests the production files in dist/ with the shared asset URLs. Chromium needs its SwiftShader Vulkan libraries for the WebGPU check. Its test-only flags are unnecessary on a supported hardware browser. Each check requires the requested backend, prints a state digest at tick 420 and captures matched views under captures/. Compare the digests and inspect the opening, impact, overhead, dive, surface crossings and touch layouts. The checks use controlled simulation steps and cannot measure physical device performance.
 
 To review a flow change, [inlet.test.mjs](../tests/inlet.test.mjs) compares two identical storms with and without the automatic fall. It checks reduced flow across the trunk, increased flow in the opening, sediment transport, trapping, release, fish response and the water budget. It also checks display cadence independence, the camera path and the manual branch override.
