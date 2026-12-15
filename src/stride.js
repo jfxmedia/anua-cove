@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { clamp, smooth } from './coast.js'
+import { landingZ } from './jump-pose.js'
 import { footholds, seat } from './footing.js'
 
 const { sin, cos, atan2, min, max, PI, hypot } = Math
@@ -33,14 +34,14 @@ export function strides(world, legs) {
     leg.landing = {}
   }
 
-  return function step(p, time, ground, soles) {
+  return function step(p, time, ground, soles, jump) {
     const dt = time - lastTime
     const reset =
       dt < 0 || dt > 0.24 || hypot(lastX - p.x, lastZ - p.z) > 0.76 || p.step < lastStep || p.swimming
     const c = cos(p.heading),
       s = sin(p.heading)
     const stopped = p.stride < 0.09 || (p.stride < 0.82 && hypot(p.vx, p.vz) < 0.33)
-    const fly = p.airborne ? smooth(0, 0.23, p.lift) : 0
+    const fly = jump.lift
     const cycle = p.gaitDistance / 1.5
     for (let i = 0; i < 2; i++) {
       const leg = legs[i]
@@ -62,7 +63,8 @@ export function strides(world, legs) {
       if (plant && plant !== leg.plant) {
         seat(anchor, height, plant.x, plant.z, plant.heading)
         leg.plant = plant
-        leg.active = leg.resting = false
+        leg.active = false
+        leg.resting = wasFlying && stopped
         leg.returnTime = -1
       }
       let kick = 0,
@@ -80,24 +82,29 @@ export function strides(world, legs) {
           depart.kick = leg.kick
           depart.roll = leg.roll
         }
-        const dx = sign * 0.11,
-          dz = sign * 0.069
+        const dx = sign * 0.123,
+          dz = landingZ(p, sign)
         seat(landing, height, p.x + c * dx + s * dz, p.z + c * dz - s * dx, p.heading)
-        const extend = smooth(-0.5, 1.8, -p.vy)
-        const tuck = smooth(0, 0.34, p.lift)
+        const lead = sign === p.lead
+        const extend = smooth(-0.36, 1.44, -p.vy)
         Object.assign(pose, depart)
         pose.x += p.x
         pose.z += p.z
         pose.y += ground
-        blend(pose, pose, landing, smooth(-0.4, 1.74, -p.vy))
-        const lead = sign < 0
-        const forward = lead ? -0.28 + 0.115 * extend : 0.24 - 0.085 * extend
+        blend(pose, pose, landing, extend)
+        // Let the toes trail first, then drive one knee as the other heel
+        // folds up. Unfold before contact instead of hanging in a squat.
+        const spread = p.approach
+        const forward = lead
+          ? -0.12 - 0.175 * spread - 0.069 * jump.tuck
+          : 0.087 + 0.215 * spread + 0.094 * jump.tuck
         pose.x = mix(pose.x, p.x + dx * c + forward * s, fly)
         pose.z = mix(pose.z, p.z - dx * s + forward * c, fly)
         pose.y = mix(pose.y, ground, fly)
-        kick = depart.kick * (1 - extend) * (1 - tuck) + tuck * (lead ? 0.287 : 0.19)
-        roll = depart.roll * (1 - extend) * (1 - tuck) - fly * (lead ? 0.21 : 0.89)
-        bend = 0.17 * fly
+        const carry = (1 - fly) * (1 - extend)
+        kick = depart.kick * carry + jump.tuck * (lead ? 0.32 + 0.029 * spread : 0.127 + 0.034 * spread)
+        roll = depart.roll * carry - 0.37 * jump.roll - fly * (lead ? 0.24 : 0.67 + 0.23 * spread)
+        bend = 0.28 * jump.roll
       } else if (stopped || p.swimming) {
         // Set down the free foot first. Avoid dragging both feet inward
         // simultaneously when stopping halfway through a stride.
@@ -148,6 +155,7 @@ export function strides(world, legs) {
           leg.active = true
           leg.start = leg.resting || f - push > 0.13 ? min(f, 0.95) : push
           leg.startRoll = leg.roll
+          leg.landingSwing = p.landedAgo < 0.06
           Object.assign(depart, pose)
         }
         if (leg.active) {
@@ -165,7 +173,10 @@ export function strides(world, legs) {
             seat(goal, height, x, z, p.heading)
           const r = smooth(0, 1, t)
           blend(pose, depart, goal, r)
-          lift = sin(PI * t)
+          // The first, shorter swing after a landing starts on a flat
+          // foot. Let the heel rise progressively while the knees flex.
+          const arc = leg.landingSwing ? r : t
+          lift = sin(PI * arc) * (leg.landingSwing ? 0.64 : 1)
           const wade = smooth(0.025, 0.67, p.depth)
           const obstacle = height(pose.x, pose.z)
           const rise = max(0, goal.y - depart.y)
@@ -173,7 +184,7 @@ export function strides(world, legs) {
           kick = max(kick, (obstacle - pose.y) * smooth(0, 0.24, lift) + 0.032 * lift)
           roll =
             leg.startRoll * (1 - t) -
-            (0.43 + 0.31 * p.running) * sin(PI * min(1, t * 1.48)) +
+            (0.43 + 0.31 * p.running) * sin(PI * min(1, arc * 1.48)) +
             0.19 * smooth(0.65, 0.98, t)
           bend = max(0, -leg.startRoll) * (1 - smooth(0, 0.55, t))
         } else {
@@ -187,7 +198,13 @@ export function strides(world, legs) {
       }
       leg.lift = lift
       leg.kick = kick
+      // Save the gait roll before adding heel release. Otherwise the
+      // first flight frame would apply the toe pivot twice.
       leg.roll = roll
+      if (p.launchIn > 0) {
+        roll -= 0.37 * jump.roll
+        bend += 0.28 * jump.roll
+      }
       // Roll around the heel or ball, including the ground slope. The toe
       // counter-rotates at push-off so it stays flat while the heel rises.
       const yaw = angle(pose.heading - p.heading) - sign * 0.069

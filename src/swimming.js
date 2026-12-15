@@ -1,3 +1,4 @@
+import { catchPhase, drive } from './breaststroke.js'
 import { clamp, smooth } from './coast.js'
 const { sin, cos, abs, hypot, exp, min, max } = Math
 const cycle = Math.PI * 2
@@ -7,6 +8,8 @@ export function resetSwimming(p) {
     diving: false,
     swimBlend: 0,
     stroke: 0,
+    strokeRate: 0,
+    submersion: 0,
     effort: 0,
     swimTilt: 0,
     dwell: 0,
@@ -51,20 +54,28 @@ export function flotation(p, dt, time, level) {
     p.swimming = p.diving = false
     p.vy = 0
     p.landedAgo = 1
-    p.diveDepth = 0
+    p.diveDepth = p.submersion = 0
   }
   p.swimBlend += ((p.swimming ? 1 : 0) - p.swimBlend) * (1 - exp(-dt * 6.2))
-  if (p.swimBlend < 0.0001) p.swimBlend = 0
+  if (p.swimBlend < 0.0001) {
+    p.swimBlend = p.swimTilt = p.effort = p.strokeRate = 0
+    p.stroke = 0
+  }
 }
 // Quadratic drag, a pulsed propulsive stroke and a small wave orbital
 // velocity. The return flow strengthens on the open side of the finite cove.
 export function propulsion(p, forward, side, fast, dt, time) {
   const effort = min(1, hypot(forward, side))
   p.effort += (effort - p.effort) * (1 - exp(-dt * 4.1))
-  const rate = 0.38 + p.effort * (fast ? 0.59 : 0.36)
+  // Treading has its own scull. A stroke starts with a pull and
+  // pauses as the feet drop underneath the swimmer at rest.
+  p.strokeRate = max(
+    0.33 * p.submersion,
+    smooth(0.012, 0.28, p.effort) * (0.38 + p.effort * (fast ? 0.43 : 0.245)),
+  )
   const old = p.stroke
-  p.stroke += dt * rate
-  const pull = 1 + 0.32 * sin(cycle * p.stroke - 0.7)
+  p.stroke += dt * p.strokeRate
+  const pull = drive(p.stroke % 1)
   const speed = (fast ? 1.89 : 1.26) * (p.diving ? 1.09 : 1)
   const multiplier = (speed * pull) / max(1, hypot(forward, side))
   const f = forward * multiplier * (p.diving ? max(0.32, cos(p.pitch)) : 1)
@@ -82,13 +93,22 @@ export function propulsion(p, forward, side, fast, dt, time) {
   const drag = 1 - exp(-dt * (1.36 + 1.29 * hypot(p.vx, p.vz) + 1.3 * effort))
   p.vx += (tx - p.vx) * drag
   p.vz += (tz - p.vz) * drag
-  if (Math.floor(old * 2) !== Math.floor(p.stroke * 2) && !p.diving && p.y > p.waterY - 0.08) {
-    const side = Math.floor(p.stroke * 2) % 2 ? -1 : 1,
-      h = p.heading
-    const x = p.x + side * 0.39 * cos(h) - 0.12 * sin(h),
-      z = p.z - side * 0.39 * sin(h) - 0.12 * cos(h)
-    p.impact(x, z, time, 0.14 + 0.32 * p.effort)
+  // Count the pair once. Both hands disturb the same patch of water
+  // together, ahead of the shoulder line rather than at alternating hips.
+  if (Math.floor(old - catchPhase) !== Math.floor(p.stroke - catchPhase) && p.effort > 0.18) {
     p.strokes++
+    if (!p.diving && p.y > p.waterY - 0.08) {
+      const h = p.heading,
+        right = cos(h),
+        lateral = sin(h)
+      const reach = 0.24 + 0.46 * p.effort,
+        span = 0.31 + 0.23 * p.effort
+      const power = 0.082 + 0.175 * p.effort
+      const x = p.x - reach * lateral,
+        z = p.z - reach * right
+      p.impact(x - span * right, z + span * lateral, time, power)
+      p.impact(x + span * right, z - span * lateral, time, power)
+    }
   }
 }
 // Integrate the eye in world space. The submerged fraction provides a
@@ -105,7 +125,7 @@ export function buoyancy(p, bed, travel, forward, dt, time) {
     p.diveDepth = clamp(p.diveDepth - 1.43 * dt * forward * sin(p.pitch), 0, min(6.4, p.depth - 0.5))
     if (p.dwell > 3.2 || p.diveDepth < 0.12 || p.depth < 1.16) p.diving = false
   }
-  const waterline = 0.221 - 0.067 * p.effort + 0.024 * sin(p.stroke * cycle)
+  const waterline = 0.221 - 0.041 * p.effort + 0.023 * sin((p.stroke - 0.09) * cycle) * p.effort
   const error = level + (p.diving ? -p.diveDepth : waterline) - p.y
   const force = clamp(error * (p.diving ? 10.5 : 26), -6.6, 6.1)
   const damping = (p.diving ? 3.65 : 5.05) + 0.64 * abs(p.vy)
@@ -115,8 +135,17 @@ export function buoyancy(p, bed, travel, forward, dt, time) {
     p.y = bed + 0.48
     p.vy = max(0, p.vy)
   }
+  // Damping can lag a steep crest. Keep the eye dry until an explicit
+  // dive, without snapping it back up when surfacing from depth.
+  if (p.diving || p.submersion > 0) {
+    p.submersion = smooth(-0.11, 0.38, level - p.y)
+    if (p.diving) p.submersion = max(p.submersion, 0.0001)
+  }
+  if (!p.diving && !p.submersion) p.y = max(p.y, level + 0.092)
   if (below > 0 && p.y >= level) p.impact(p.x, p.z, time, 0.44)
-  const angle = p.diving ? -1.51 + clamp(p.vy * 0.475, -0.55, 0.54) : -0.33 - 1.01 * p.effort
+  const angle = p.diving
+    ? -1.51 + clamp(p.vy * 0.475, -0.55, 0.54)
+    : -0.33 - 1.05 * smooth(0.015, 0.78, p.effort) * smooth(1.07, 1.32, p.depth)
   p.swimTilt += (angle - p.swimTilt) * (1 - exp(-dt * 4.9))
   p.lift = p.landing = 0
 }

@@ -1,3 +1,4 @@
+import { landingZ } from './jump-pose.js'
 import { nearby } from './collisions.js'
 import { resetSwimming, dive, propulsion, flotation, buoyancy } from './swimming.js'
 import { land, cove, clamp } from './coast.js'
@@ -58,6 +59,11 @@ export class Walker {
       pitch: -0.146,
       heading: -0.027,
       airborne: false,
+      launchIn: 0,
+      pushTime: 0,
+      launchSpeed: 0,
+      approach: 0,
+      lead: -1,
       lift: 0,
       vy: 0,
       landing: 0,
@@ -88,12 +94,14 @@ export class Walker {
   }
   jump(time) {
     if (this.swimming) return dive(this, time)
-    if (this.airborne || this.landedAgo < 0.16) return false
-    const depth = Math.max(0, this.surface(this.x, this.z, time) - land(this.x, this.z))
-    this.vy = 3.32 / (1 + 0.76 * depth)
-    this.airborne = true
+    if (this.launchIn > 0 || this.airborne || this.landedAgo < 0.16) return false
+    // Take a short countermovement before leaving the ground. A runner
+    // pushes off the current support leg and drives the free knee ahead.
+    this.approach = clamp(hypot(this.vx, this.vz) / 2.8)
+    this.lead = this.approach > 0.23 && this.gaitDistance % 1.5 >= 0.75 ? 1 : -1
+    this.pushTime = 0.104 - 0.063 * Math.min(1, this.approach * 1.28)
+    this.launchIn = this.pushTime
     this.jumps++
-    if (depth > 0.015) this.impact(this.x, this.z, time, 0.47)
     return true
   }
   drop() {
@@ -125,8 +133,10 @@ export class Walker {
     const eta = this.surface(x0, z0, time)
     this.depth = Math.max(0, eta - land(x0, z0))
     flotation(this, dt, time, eta)
-    if (this.swimming) propulsion(this, forward, side, fast, dt, time)
-    else {
+    if (this.swimming) {
+      this.launchIn = 0
+      propulsion(this, forward, side, fast, dt, time)
+    } else {
       const factor =
           (fast ? 3.54 : 2.32) /
           (1 + Math.min(1, this.depth) * 0.96) /
@@ -141,13 +151,16 @@ export class Walker {
     const travelled = hypot(this.x - x0, this.z - z0)
     const moving = travelled / dt
     this.throwTime += dt
-    const direction =
-      moving > (this.swimming ? 0.19 : 0.06) && (!this.swimming || this.effort > 0.1)
-        ? Math.atan2(x0 - this.x, z0 - this.z)
-        : this.heading
+    // A current can carry a swimmer sideways or backwards. Steer the
+    // torso with the stroke, not the resulting drift over the seabed.
+    let direction = this.heading
+    if (this.swimming) {
+      if (hypot(forward, side) > 0.05) direction = this.yaw + Math.atan2(-side, forward)
+    } else if (moving > 0.06) direction = Math.atan2(x0 - this.x, z0 - this.z)
     const target = this.throwTime < 0.38 ? this.yaw : direction
     const arc = target - this.heading
-    this.heading += Math.atan2(sin(arc), cos(arc)) * (1 - exp(-dt * (this.throwTime < 0.38 ? 26 : 15)))
+    const rotation = Math.atan2(sin(arc), cos(arc)) * (1 - exp(-dt * (this.throwTime < 0.38 ? 26 : 15)))
+    this.heading += this.swimming ? clamp(rotation, -5.4 * dt, 5.4 * dt) : rotation
     this.stride += (clamp(moving * 1.34) - this.stride) * (1 - exp(-dt * 14))
     this.running += (clamp((moving - 2.35) / 1.08) - this.running) * (1 - exp(-dt * 10))
     this.distance += travelled
@@ -156,20 +169,34 @@ export class Walker {
     else {
       const lastLift = this.lift
       this.landedAgo += dt
+      // Integrate only the free part of the substep containing toe-off.
+      // Keep the takeoff impulse and the water contact at that same point.
+      const airDt = dt - this.launchIn
+      if (this.launchIn > 0) {
+        this.launchIn = Math.max(0, this.launchIn - dt)
+        if (this.launchIn === 0) {
+          this.launchSpeed = this.vy = 3.32 / (1 + 0.76 * this.depth)
+          this.airborne = true
+          if (this.depth > 0.015) this.impact(x0, z0, time - airDt, 0.47)
+        }
+      }
       // Integrate the soles in world space, so a downhill leap lasts longer.
       // Only grounded travel advances the footfall sequence.
       if (this.airborne) {
-        this.lift = land(x0, z0) + this.lift + dt * (this.vy - 4.905 * dt) - floor
-        this.vy -= dt * 9.81
-        if (this.lift <= 0) {
+        const start = land(x0, z0)
+        this.lift += (start - floor) * (airDt / dt) + airDt * (this.vy - 4.905 * airDt)
+        this.vy -= airDt * 9.81
+        if (this.lift <= 0 && airDt > 0) {
           this.lift = 0
           this.airborne = false
           this.vy = 0
           this.landedAgo = 0
-          this.gaitDistance = this.step * 0.75 + 0.35
+          // Give the first running swing room to unfold. Restarting
+          // halfway through it snapped the knee up just after impact.
+          this.gaitDistance = this.step * 0.75 + 0.35 - 0.26 * clamp(moving / 2.55)
           for (const side of [-1, 1]) {
-            const dx = side * 0.11,
-              dz = side * 0.069
+            const dx = side * 0.123,
+              dz = landingZ(this, side)
             this.plant(
               this.x + dx * cos(this.heading) + dz * sin(this.heading),
               this.z - dx * sin(this.heading) + dz * cos(this.heading),
@@ -184,14 +211,16 @@ export class Walker {
             this.waterLandings++
           }
         }
-      } else {
+      } else if (this.launchIn === 0) {
         this.strideMetres += travelled
         // Start from mid-stance, so the first step only needs half a stride.
         if (this.stride < 0.025 && moving < 0.025) this.gaitDistance = this.step * 0.75 + 0.35
         else this.gaitDistance += travelled
       }
-      const u = this.landedAgo / 0.23
-      this.landing = u < 1 ? Math.sin(Math.PI * u) ** 2 : 0
+      // Fast absorption followed by slower extension out of the landing.
+      const u = this.landedAgo / 0.078
+      const rise = clamp((0.208 - this.landedAgo) / 0.13)
+      this.landing = u < 1 ? u * (1.5 - 0.5 * u * u) : rise * rise * (3 - 2 * rise)
       const next = Math.floor(this.gaitDistance / 0.75)
       if (next > this.step) {
         this.step = next
@@ -214,7 +243,9 @@ export class Walker {
       }
       const bob = this.airborne ? 0 : 0.023 * sin(this.strideMetres * 8.37758) * Math.min(1, moving)
       this.y += this.lift - lastLift
-      this.y += (floor + this.lift + 1.62 + bob - this.landing * 0.1 - this.y) * (1 - exp(-14 * dt))
+      const dip = this.launchIn > 0 ? 0.064 * sin((Math.PI * this.launchIn) / this.pushTime) : 0
+      this.y +=
+        (floor + this.lift + 1.62 + bob - dip - this.landing * 0.1 - this.y) * (1 - exp(-14 * dt))
     }
     const b = this.pebble
     if (!b) return

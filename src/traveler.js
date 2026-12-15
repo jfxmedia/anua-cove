@@ -1,3 +1,4 @@
+import { jumpPose } from './jump-pose.js'
 import { strides } from './stride.js'
 import { swimmer } from './swim-pose.js'
 import * as T from 'three'
@@ -87,6 +88,7 @@ export function traveler(world, env, loaded, u) {
     foot.quaternion.copy(rot).invert().multiply(inv.setFromEuler(angles))
   }
   const place = strides(world, legs)
+  const jump = {}
   const swimPose = swimmer(actor, joints, legs, root)
   const { Spine, Neck, Locks } = joints
   let lastHeading = 0,
@@ -129,17 +131,20 @@ export function traveler(world, env, loaded, u) {
     speed = pace
     actor.position.set(p.x, y + p.lift, p.z)
     actor.rotation.set(0, heading, 0, 'YXZ')
-    place(p, time, y, soles)
+    jumpPose(p, jump)
+    place(p, time, y, soles, jump)
     const landWeight = 1 - p.swimBlend
-    const fly = smooth(0, 0.24, p.lift)
+    const { load, drive: thrust, reach, tuck } = jump
     const brace = p.landing
-    const gait = p.stride * (1 - fly) * landWeight
+    const gait = p.stride * (1 - reach) * landWeight
     const phi = (tau * p.gaitDistance) / 1.5
     const jog = p.running * gait,
       wade = smooth(0.04, 0.82, p.depth) * gait
     const sway = sin(phi - 0.09) * gait
     const swing = cos(phi - 0.19) * gait
-    const swayIdle = sin(time * 1.14) * 0.008 * (1 - gait)
+    const rest = (1 - gait) * (1 - reach) * landWeight
+    const weight = sin(time * 0.72 + 0.67 * sin(time * 0.33)) * rest
+    const swayIdle = 0.023 * weight
     const breath = sin(time * 1.87 + 0.23 * sin(time * 0.61))
     const toss = p.throwTime
     const cock = smooth(0, 0.078, toss) * (1 - smooth(0.078, 0.212, toss))
@@ -150,27 +155,42 @@ export function traveler(world, env, loaded, u) {
     const view = clamp(gaze, -1.34, 1.34) * (1 - smooth(1.55, 2.93, Math.abs(gaze)))
     const pitch = clamp(p.pitch, -0.95, 0.95)
     const bank = turn * min(1, pace * 0.39) * landWeight
+    const push = thrust * p.approach
     const lean =
-      (0.04 * gait + 0.109 * jog + 0.24 * brace + 0.171 * fly + 0.007 * acceleration) * landWeight
-    const twist = 0.13 * swing + 0.24 * cock - 0.26 * release
+      (0.078 +
+        0.056 * gait +
+        0.094 * jog +
+        0.321 * jump.swing +
+        0.316 * brace +
+        0.046 * reach +
+        0.142 * tuck +
+        0.044 * push +
+        0.007 * acceleration) *
+      landWeight
+    const twist = 0.13 * swing + 0.24 * cock - 0.26 * release + 0.095 * p.lead * push
     // Carry weight over the support leg. Counter-rotate the rib cage
     // against the pelvis and split gaze between the neck and skull.
     Hips.position.copy(root)
     Hips.position.x += 0.033 * sway + swayIdle
-    Hips.rotation.set(-0.018 - 0.21 * lean, 0.107 * swing, -0.045 * sway + 0.019 * bank)
-    Spine.rotation.set(
-      -0.43 * lean + 0.006 * breath,
-      -0.89 * twist + 0.097 * view,
-      0.066 * sway + 0.014 * bank,
+    Hips.position.z += 0.024 * rest + 0.099 * load + 0.094 * brace - 0.021 * gait
+    Hips.rotation.set(
+      -0.015 - 0.28 * lean,
+      0.107 * swing + 0.14 * p.lead * push + 0.028 * weight,
+      -0.045 * sway + 0.019 * bank - 0.025 * weight,
     )
-    Chest.rotation.set(-0.36 * lean + 0.008 * breath, -twist + 0.062 * view, 0.014 * sway + 0.012 * bank)
+    Spine.rotation.set(
+      -0.42 * lean + 0.012 * breath,
+      -0.89 * twist + 0.097 * view,
+      0.066 * sway + 0.014 * bank + 0.041 * weight,
+    )
+    Chest.rotation.set(-0.3 * lean + 0.013 * breath, -twist + 0.062 * view, 0.014 * sway + 0.012 * bank)
     Neck.rotation.set(
-      0.28 * lean + 0.055 * pitch,
+      0.28 * lean + 0.055 * pitch - 0.047 * brace,
       0.21 * view + 0.047 * swing,
       -0.009 * bank - 0.014 * sway,
     )
     Head.rotation.set(
-      0.028 + 0.39 * lean + 0.22 * pitch + 0.009 * sin(time * 1.54),
+      0.028 + 0.39 * lean + 0.22 * pitch + 0.009 * sin(time * 1.54) - 0.072 * tuck,
       0.36 * view + 0.038 * swing + 0.041 * turn,
       -0.024 * bank - 0.018 * sway,
     )
@@ -198,12 +218,13 @@ export function traveler(world, env, loaded, u) {
     const strideDrop = 0.038 + 0.03 * cos(2 * phi - 0.24)
     let pelvis =
       root.y -
-      0.012 +
-      0.0025 * breath -
+      0.022 +
+      0.004 * breath -
       strideDrop * gait -
       0.015 * jog -
-      0.125 * brace -
-      0.029 * fly +
+      0.158 * brace -
+      0.115 * load -
+      0.022 * tuck +
       0.78 * bed
     // Limit extension using the actual displaced hip on each side, in 3D.
     // A small reserve prevents the knee from snapping completely straight.
@@ -212,14 +233,21 @@ export function traveler(world, env, loaded, u) {
       delta.copy(thigh.position).applyQuaternion(Hips.quaternion)
       const dx = ankle.x - Hips.position.x - delta.x,
         dz = ankle.z - Hips.position.z - delta.z
-      const reach = leg.a + leg.b - 0.003
-      pelvis = min(pelvis, ankle.y - delta.y + sqrt(max(0.19, reach * reach - dx * dx - dz * dz)))
+      const extension = leg.a + leg.b - 0.003
+      pelvis = min(
+        pelvis,
+        ankle.y - delta.y + sqrt(max(0.19, extension * extension - dx * dx - dz * dz)),
+      )
 
       // Elbow flexion trails shoulder reversal. Fingers curl into a loose
       // fist during a sprint and open on release and when paddling.
       const drive = -sign * cos(phi - 0.32) * (0.398 * gait + 0.207 * jog - 0.11 * wade)
       const reachArm = sign > 0 ? 1 : 0
-      const lift = fly * (0.62 + 0.37 * clamp((p.vy + 2) / 4))
+      // Opposite arm and knee lead when running. From rest both arms
+      // sweep back, rise together and fan out to balance the landing.
+      const opposite = -sign * p.lead
+      const swingUp = thrust * (0.678 + 0.084 * opposite) + push * (0.878 * opposite - 0.67)
+      const lift = 0.33 * reach + swingUp
       const throwArm = reachArm * (1.33 * release - 0.76 * cock)
       clavicle.rotation.set(
         (drive * 0.104 + throwArm * 0.11) * landWeight,
@@ -227,19 +255,14 @@ export function traveler(world, env, loaded, u) {
         sign * (0.07 * lift + 0.04 * wade + 0.04 * brace + 0.021 * breath) * landWeight,
       )
       arm.rotation.set(
-        -0.09 +
-          drive +
-          throwArm +
-          lift * (sign < 0 ? -0.34 : 1.02) -
-          0.51 * brace -
-          0.11 * lean +
-          0.02 * breath,
+        -0.09 + drive + throwArm + lift - 0.32 * jump.swing + 0.42 * brace + 0.39 * lean + 0.02 * breath,
         -sign * (0.106 + 0.155 * jog) + reachArm * 0.27 * release,
         sign *
           (-0.444 +
             0.21 * wade +
-            0.14 * brace +
-            0.43 * fly +
+            0.23 * brace +
+            0.17 * reach -
+            0.132 * thrust +
             0.088 * jog +
             0.018 * Math.abs(bank) +
             reachArm * (0.59 * cock + 0.164 * release)),
@@ -247,23 +270,30 @@ export function traveler(world, env, loaded, u) {
       )
       const flex = -sign * sin(phi + 0.72)
       elbow.rotation.set(
-        -0.565 +
-          0.178 * gait +
+        -0.47 +
+          0.11 * gait +
           0.586 * jog +
           0.074 * wade +
           0.14 * flex * gait +
-          0.404 * lift +
+          0.7 * thrust +
+          0.15 * reach +
+          0.17 * push +
           reachArm * (0.99 * cock - 0.17 * release),
-        sign * (0.041 + 0.234 * jog),
-        -sign * (0.15 + 0.128 * jog),
+        sign * (0.041 + 0.234 * jog + 0.29 * thrust),
+        -sign * (0.15 + 0.128 * jog + 0.133 * thrust),
       )
       hand.rotation.set(
-        -0.152 + 0.099 * drive + 0.135 * fly,
+        -0.152 + 0.099 * drive + 0.105 * reach - 0.059 * thrust,
         sign * (0.15 + 0.085 * flex * gait),
         sign * 0.073,
       )
       const curl =
-        (0.45 + 0.29 * jog + 0.02 * breath - 0.156 * fly + reachArm * (0.23 * cock - 0.2 * release)) *
+        (0.45 +
+          0.29 * jog +
+          0.02 * breath -
+          0.088 * reach +
+          0.31 * thrust +
+          reachArm * (0.23 * cock - 0.2 * release)) *
         landWeight
       fingers.rotation.set(0.22 * curl, sign * 0.6 * curl, -sign * 0.67 * curl)
       tips.rotation.set(0.32 * curl, sign * 0.71 * curl, -sign * 0.81 * curl)
@@ -271,7 +301,7 @@ export function traveler(world, env, loaded, u) {
     Hips.position.y = pelvis
     legs.forEach(solve)
     if (p.swimBlend > 0) {
-      swimPose(p, y)
+      swimPose(p, y, time)
       soles.set(100, 100, 100, 100)
     }
     if (!show) soles.set(100, 100, 100, 100)
