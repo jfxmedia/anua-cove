@@ -12,4 +12,4 @@ Describe what changed and where to see it. Link the task and any overlapping PR.
 
 ## Release notes
 
-Mention shared interfaces, generated data, risks and rollback. Feature PRs leave production alone.
+Mention shared interfaces, generated data, risks and rollback. After merge, follow the [routine release rules](https://github.com/jfxmedia/anua-cove/blob/main/AGENTS.md#routine-releases). Record the verified release or why it was skipped.
