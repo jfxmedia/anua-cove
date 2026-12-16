@@ -85,17 +85,18 @@ float distanceToEye(vec2 uv){
 // An opaque silhouette in front of the water must not be copied into
 // its refraction. Reconstruct height on the *sample* ray. Its crossing
 // of the local water plane is usually nearer than the starting pixel.
-float refractionDepth(vec2 uv,vec2 offset,float here,float thickness,out vec2 behind){
+float refractionDepth(vec2 uv,vec2 offset,float here,float thickness,out vec2 behind,out float submerged){
  float drop=cameraPosition.y-pos.y;
  vec2 down=vec2(drop/here,-2.*dot(offset,viewMatrix[1].xy/
            vec2(projectionMatrix[0][0],projectionMatrix[1][1])));
  float pixels=length(offset*size);
+ submerged=thickness*down.x;
  if(drop<=.001||pixels<.4){behind=uv;return thickness+here;}
  behind=uv+offset;
  float z=distanceToEye(behind);
  // Look ahead past the target, so that the bend eases off *before*
  // crossing the object. Refine just the narrow band beside a blocker.
- float lo=0.,hi=0.;
+ float lo=0.,hi=0.,bend=1.;
  float guard=drop+.006;
  if(z*(down.x+down.y)<guard)hi=1.;
  else if(pixels>1. && distanceToEye(uv+offset*1.8)*(down.x+1.8*down.y)<guard){
@@ -111,11 +112,12 @@ float refractionDepth(vec2 uv,vec2 offset,float here,float thickness,out vec2 be
      else lo=mid;
    }
    // Stay inside the valid interval, including the bilinear colour footprint.
-   float bend=smoothstep(.0,1.8,max(0.,lo-1.32/pixels));
+   bend=smoothstep(.0,1.8,max(0.,lo-1.32/pixels));
    behind=uv+offset*bend;
    z=distanceToEye(behind);
-   if(z*(down.x+down.y*bend)<drop){behind=uv;z=thickness+here;}
+   if(z*(down.x+down.y*bend)<drop){behind=uv;return thickness+here;}
  }
+ submerged=z*(down.x+down.y*bend)-drop;
  return z;
 }
 ${undersideGLSL}
@@ -285,6 +287,11 @@ void main(){
  float grain=sat(threads+.51*b.x+.33*c.y);
  vec4 toe=swashFront(bedX,bedY,waterDepth,column,velocity,gl_FrontFacing?sand:0.,grain);
  slope+=toe.xy;
+ // A pixel can cover several short wind waves along a grazing ray.
+ // Move their unresolved tilt into the reflected cone and sun lobe.
+ float span2=dot(bedX.xy,bedX.xy)+dot(bedY.xy,bedY.xy);
+ float unresolved=span2/(.0484+span2);
+ slope*=1.-.44*unresolved;
  vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
  float excitation=0.,pixel=0.;
  vec2 warp=.017*a+.008*b+.075*rebound;
@@ -312,21 +319,28 @@ void main(){
     gl_FragColor=vec4(storeLight(below),1.);
     return;
  }
- float ndv=sat(dot(n,view));
- float reflectance=waterFresnel(ndv);
+ float ndv=sat(dot(n,view)),ct;
+ float reflectance=waterFresnel(ndv,ct);
  float vis=mix(.66,visibility(pos,vec3(0.,1.,0.)),smoothstep(.0,.058,sun.y));
  // Trace the bent ray to a local horizontal bed. Constrain the screen
  // footprint to avoid pulling land silhouettes through a foreground crest.
- vec3 underRay=refract(-view,n,1./1.333);
- float distanceWet=min(2.6,waterDepth/max(.43,-underRay.y));
- vec4 focusUV=projectionMatrix*viewMatrix*vec4(pos+underRay*distanceWet,1.);
- vec2 offset=.5+.5*focusUV.xy/max(.05,focusUV.w)-uv;
- offset=clamp(offset,vec2(-.064,-.093),vec2(.064,.093))*.73*smoothstep(.0,.16,column);
+ vec3 underRay=(ndv*n-view)/1.333-ct*n;
+ float perMetre=1./max(.43,-underRay.y);
+ float bentPath=waterDepth*perMetre;
+ // Convert the first opaque hit from camera Z to vertical clearance.
+ // A submerged rock can shorten the ray. On unobstructed sand the
+ // bend already goes to zero in proportion to the water depth.
+ float clearance=max(.0,thickness*(cameraPosition.y-pos.y)/here);
+ float distanceWet=min(2.6,min(bentPath,1.25*clearance*perMetre));
+ vec3 delta=mat3(viewMatrix)*underRay*distanceWet;
+ vec2 lens=vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
+ vec2 offset=(.5*lens*delta.xy+(uv-.5)*delta.z)/max(.05,here-delta.z);
+ float strength=mix(.94,.73,smoothstep(.24,1.2,waterDepth));
+ offset=clamp(offset,vec2(-.064,-.093),vec2(.064,.093))*strength*smoothstep(.0,.036,clearance);
  vec2 room=mix(uv,1.-uv,step(vec2(.0),offset));
  // Gradually relinquish the bend as a refracted sample leaves the view.
  // Clamping a long run of rays to one border texel would smear the bottom.
  offset*=smoothstep(vec2(.0),2.25*abs(offset)+.008,room);
- offset*=mix(.06,1.,smoothstep(.018,.56,thickness));
  if(focus.w>.5){
    // A single layer has no bed below the traveller's dry silhouette.
    // Ease the bend around the projected body before a narrow brim or
@@ -340,12 +354,15 @@ void main(){
    offset*=mix(.08,1.,smoothstep(.26,1.06,r));
  }
  vec2 behind;
- float baseDepth=refractionDepth(uv,offset,here,thickness,behind);
+ float submerged;
+ float baseDepth=refractionDepth(uv,offset,here,thickness,behind,submerged);
  float path=max(.0,baseDepth-here);
  vec3 bottom=localLight(texture2D(under,behind),behind,baseDepth,direct);
  // Beer-Lambert extinction with green-blue particulate in-scattering.
- float bentPath=waterDepth/max(.42,-underRay.y);
- float optical=min(path,bentPath*1.39);
+ // The bed already carries its incident-light attenuation. Tint only
+ // the return path, measured along the transmitted ray in the shallows.
+ float returnPath=clamp(submerged*perMetre,0.,1.16*bentPath);
+ float optical=mix(min(path,bentPath*1.39),returnPath,smoothstep(.025,.17,view.y));
  bottom=mix(bottom,vec3(.41,.385,.292)*air,smoothstep(1.18,5.,path/max(.01,bentPath))*smoothstep(.04,.65,column));
  vec3 trans=exp(-min(optical,45.)*mix(vec3(.96,.479,.441),vec3(.72,.215,.167),fresh));
  vec3 lagoon=mix(vec3(.008,.229,.239),vec3(.004,.066,.128),smoothstep(.89,4.7,waterDepth));
@@ -382,35 +399,38 @@ void main(){
  vec3 dxN=dFdx(n),dyN=dFdy(n);
  float footprint=dot(dxN,dxN)+dot(dyN,dyN);
  vec3 ray=reflect(-view,n);
- // A downward ray sees another wave, never a patch of clear sky.
- // Blend back into the local water radiance over the facet footprint.
- float horizonWidth=.025+min(.075,.71*sqrt(footprint));
- float escape=smoothstep(-.007,horizonWidth,ray.y);
- vec3 sky=skyColor(ray);
- float distant=smoothstep(8.,27.,here);
+ // Integrate visibility through the horizon. A single downward ray
+ // hits another wave, but some neighbouring facets still see sky.
+ float sigma=sqrt(footprint+.0081*unresolved);
+ float width=.022+min(.32,1.12*sigma);
+ float escape=smoothstep(-.73*width,width,ray.y);
  // Integrate subpixel normal changes over the reflected footprint.
  // At high DPI even a small slope change can span several mirror texels.
  float cone=.26*float(textureSize(mirror,0).y);
- float reflectionLod=.12+.5*log2(1.+min(42.,cone*cone*footprint))+.94*breaking+.81*collision;
- vec3 refl=sky;
- if(mirrorDetail>0)refl=mix(coastReflection(mirror,reflectionVP,pos,ray,reflectionLod,sky),sky,.84*distant);
- // A distant pixel averages many facets. Mask the low, grazing
- // reflections which would be occluded by the neighbouring wavelets.
- refl=mix(refl,horizon*vec3(.15,.33,.43),distant*.62);
- reflectance=min(reflectance,.95-.49*offshore)*escape;
- 
+ float reflectionLod=.12+.5*log2(1.+min(42.,cone*cone*sigma*sigma))+.94*breaking+.81*collision;
+ // Most of the mirror already contains the sky. Only evaluate the
+ // atmospheric shader again outside its coverage or with it disabled.
+ vec4 coast=vec4(0.);
+ if(mirrorDetail>0)coast=coastReflection(mirror,reflectionVP,pos,ray,reflectionLod);
+ vec3 refl=coast.rgb;
+ if(coast.a<1.)refl=mix(skyColor(ray,0.),refl,coast.a);
+ // Resolved facets use exact Fresnel. For many slopes per pixel use
+ // a broad, masking-limited mean about the level surface. Keep the
+ // local sky and headland colours even at grazing angles.
+ float mean=.0204+.42*square(square(1.-sat(view.y)));
+ reflectance=mix(reflectance*escape,mean,.74*unresolved);
  float brokenLight=sat(.63*aerated+.64*churn+.48*entrained);
  reflectance*=1.-.39*brokenLight;
- water=mix(water,refl,reflectance*(1.-.48*offshore));
+ water=mix(water,refl,reflectance);
  // Carry the fine glints with the same moving cells along the rock.
  vec2 glintSlope=.069*sparkle+.068*jet*(microFilm.rb-vec2(.51,.56));
  vec3 facets=normalize(n+vec3(glintSlope.x,0.,glintSlope.y));
- float glint=ggx(facets,view,.125+min(.21,.34*sqrt(footprint)+.094*brokenLight),.0204);
+ float glint=ggx(facets,view,.125+min(.21,.34*sigma+.094*brokenLight),.0204);
  // Unresolved capillary facets integrate the sun disc over the pixel's
  // angular footprint. Glints track the actual sun and die out in shade.
  vec3 H=normalize(view+sun);
  float grazing=max(.09,dot(facets,view));
- float spread=clamp(.013+.27*sqrt(footprint)+.025*breaking,.013,.096);
+ float spread=min(.096,.013+.27*sigma+.025*breaking);
  float var=spread*spread;
  float angular=max(0.,1.-dot(facets,H));
  float fres=.0204+.9796*pow(1.-sat(dot(view,H)),5.);

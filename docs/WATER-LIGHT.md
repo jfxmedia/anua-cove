@@ -50,6 +50,16 @@ The edge test runs the actual fragment functions over eight map texels at 64 sam
 
 The extra mirror-depth lookup uses the existing colour texture. There is no new scene pass, render target, sampler, or increase in reflection frequency. A single plane cannot reproduce multiple bounces or resolve every overlapping surface and off-screen object. The shader blends to sky at the mirror boundary. Individual waves still affect normals and positions.
 
+## Beach optics around the island
+
+The cove and the outer survey use the same surface shader. In [clear shallows](https://mixkit.co/free-stock-video/crystal-clear-water-flowing-over-the-sand-51667/) the bed stays visible while its edges bend. [Low sunlight](https://mixkit.co/free-stock-video/sunrise-over-ocean-waves-7491/) breaks into glints over waves and stretches across the draining film. [Soft light in Thailand](https://www.pexels.com/video/beach-in-thailand-7356537/) still reflects off the sand behind the foam.
+
+- Reuse the transmitted cosine for [Snell and Fresnel](https://pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission). The vertical clearance to the first opaque surface limits the projected bend. The accepted sample's submerged height sets the return path. Keep [bed lighting and return attenuation](https://pubmed.ncbi.nlm.nih.gov/18286131/) separate. Screen edges, occlusion and nearly horizontal views still need bounded approximations.
+- As a pixel spans more short waves, reduce resolved tilt and widen the reflection filter and sun highlight. This is a small approximation to [Bruneton, Neyret and Holzschuch](https://www-evasion.imag.fr/Publications/2010/BNH10/). The 22 cm footprint scale and grazing response are visual fits. Keep the coast in the existing mirror. Evaluate the fallback sky only where the mirror has incomplete coverage.
+- Keep [direct glints](https://www.oceanopticsbook.info/view/surfaces/cox-munk-sea-surface-slope-statistics) shadowed and omit the duplicate solar disc in the mirror. Let the thin film on exposed sand reflect its surroundings even in shade. These changes reuse the existing targets and reflection schedule.
+
+For a short eye-level check, try the east beach at (43.6, 17) near 06:39, the opposite shore at (0, 65) at noon and the west beach at (−40, 17) near 17:21. Turn across the glint, then look down at the shallows near the cove rocks. Inspect the moving waterline and silhouette edges.
+
 ## Reproduce locally
 
 Run from the project directory with Chromium and the npm dependencies installed. Set CHROME to the path of the executable if needed. The tools load the build from disk and only write local captures.
