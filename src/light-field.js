@@ -61,7 +61,7 @@ void main(){
     }
     ao=stabilize(raw,st,p);
     float shadow=sunContact(p,n,st,fract(dither*7.17))*smoothstep(.0,.115,sun.y);
-    localReturn=vec4(.0,.0,.0,shadow);
+    localReturn=vec4(shadow,.0,.0,.0);
    }
   #endif
  }
@@ -83,11 +83,16 @@ void main(){
   float along=(float(i)+dither)/float(SUN_TAPS);
   vec3 sampleP=from+along*ray;
   vec3 w=cameraPosition+along*farT*viewRay;
+  // Both veil and shaft vanish above the canopy. A descending ray can
+  // still enter it. Keep the same sample positions for all remaining taps.
+  if(w.y>=10.){
+    if(viewRay.y>=0.)break;
+    continue;
+  }
   float inside=1.-smoothstep(.397,.493,max(abs(sampleP.x-.5),abs(sampleP.y-.5)));
-  float light=mix(1.,min(texture(shadowTex,stoneOrigin+along*stoneRay),texture(movingTex,sampleP)),inside);
   float garden=smoothstep(3.,10.1,w.z+.27*abs(w.x))*(1.-smoothstep(54.,65.,w.z))*(1.-smoothstep(35.,44.,abs(w.x)));
   float blanket=0.,shaft=1.;
-  if(garden>.002 && w.y<10.){
+  if(garden>.002){
     float bed=forestFloor(w.xz);
     garden*=smoothstep(.28,.69,bed);
     float alt=w.y-bed;
@@ -107,6 +112,13 @@ void main(){
   }
   float thickness = humidity*blanket*stepM*.028;
   float beam = inside*smoothstep(.13,1.5,w.y)*(1.-smoothstep(4.9,10.,w.y));
+  if(beam==0. && thickness==0.)continue;
+  float light=1.;
+  if(inside>0.){
+   // Both maps are single-level. Divergent rays cannot use implicit LOD.
+   float stone=textureLod(shadowTex,stoneOrigin+along*stoneRay,0.);
+   light=mix(1.,min(stone,textureLod(movingTex,sampleP,0.)),inside);
+  }
   lit+=light*phase*(beam*shaft*stepM*.004+thickness*(1.95+.23*phase))*(1.-fog);
   fog+=thickness*(1.-fog);
  }
@@ -121,12 +133,12 @@ uniform vec2 lightPixel;
 
 // Match depths before interpolation. Avoid sampling across the silhouette
 // of a palm or the traveler even when the second layer is just behind it.
-vec3 gatherLocal(vec2 uv,float logDepth,out vec4 detail){
+vec3 gatherLocal(vec2 uv,float logDepth,out float detail){
  vec2 grid=uv/lightPixel;
  vec2 origin=floor(grid)+.5;
  vec3 sum=vec3(0.);
  vec3 veil=vec3(0.);
- detail=vec4(0.);
+ detail=0.;
  float total=.0001;
  for(int i=0;i<9;i++){
   vec2 off=origin+vec2(i%3-1,i/3-1);
@@ -143,8 +155,7 @@ vec3 gatherLocal(vec2 uv,float logDepth,out vec4 detail){
   float range=max(.025,1.-3.2*abs(dz));
   veil+=vec3(q.ga*sharedPath,1.)*(spatial*range*range);
   sum+=w*q.rga;
-  vec4 e=texture2D(extraLight,tap);
-  detail+=w*vec4(e.rgb*e.rgb,e.a);
+  detail+=w*texture2D(extraLight,tap).r;
   total+=w;
  }
  detail/=total;
@@ -161,8 +172,8 @@ vec3 localLight(vec4 surface,vec2 uv,float z,vec3 sunlight){
  float logDepth=log2(1.+z)*.11;
  vec3 r;
  vec3 color=readLight(surface.rgb);
-  vec4 nearLight;
-  r=gatherLocal(uv,logDepth,nearLight);
+  float shadow;
+  r=gatherLocal(uv,logDepth,shadow);
   float lum=dot(color,vec3(.2126,.7152,.0722));
   // MSAA foliage keeps the coverage channel. Estimate the indirect share
   // from the brightness of its thin, transmitting tissue.
@@ -171,7 +182,6 @@ vec3 localLight(vec4 surface,vec2 uv,float z,vec3 sunlight){
   // directional sunflecks and keep the depth-aware silhouette filter.
   float ao=r.x;
   if(surface.a>.84)ao+=.29*ao*(1.-ao)*share;
-  float shadow=nearLight.a;
   vec3 albedo=clamp(color*(.59+2.66*share),vec3(0.),vec3(.88));
   // A pale surface returns more of the blocked diffuse energy than dark
   // humus. Do not multiply direct sun or its sharp reflections by AO.
@@ -185,13 +195,18 @@ vec3 localLight(vec4 surface,vec2 uv,float z,vec3 sunlight){
 `
 export function lightField(u, projection, compact) {
   const scene = new T.Scene()
-  const makeField = () =>
-    new T.WebGLRenderTarget(1, 1, {
+  const makeField = () => {
+    const target = new T.WebGLRenderTarget(1, 1, {
       count: 2,
       depthBuffer: false,
       minFilter: T.NearestFilter,
       magFilter: T.NearestFilter,
     })
+    // Only the contact shadow uses the second attachment. Match the
+    // original alpha precision while reading one byte per tap.
+    target.textures[1].format = T.RedFormat
+    return target
+  }
   let field = makeField(),
     previous = makeField()
   const lastVP = new T.Matrix4()

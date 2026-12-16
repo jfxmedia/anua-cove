@@ -20,8 +20,13 @@ float soleShade(vec3 p,vec2 middle,vec3 heel){
  float planted=1.-smoothstep(.075,.16,heel.y-p.y);
  return planted*(1.-smoothstep(.0004,.0072,dot(d,d)));
 }
-vec4 biomeTex(sampler2D bank,vec2 uv,vec2 tile){
- return textureGrad(bank,.5*tile+.0078125+fract(uv)*.484375,dFdx(uv)*.484375,dFdy(uv)*.484375);
+// Compute derivatives before wrapping atlas UVs or branching on material.
+struct BiomeTap { vec2 uv; vec2 dx; vec2 dy; };
+BiomeTap biomeTap(vec2 uv,vec2 tile){
+ return BiomeTap(.5*tile+.0078125+fract(uv)*.484375,dFdx(uv)*.484375,dFdy(uv)*.484375);
+}
+vec4 biomeTex(sampler2D bank,BiomeTap tap){
+ return textureGrad(bank,tap.uv,tap.dx,tap.dy);
 }
 #endif
 
@@ -71,8 +76,8 @@ export const groundShader = `
    uv+=moveUV*.0053*(groundMap(SAND_RELIEF,uv).a-.52);
    sandUV+=moveUV*.0034*(groundMap(DUNE_RELIEF,sandUV).a-.52);
    soilUV+=moveUV*.007*(groundMap(SOIL_RELIEF,soilUV).a-.52);
-   duv+=moveUV*.011*(biomeTex(strataN,duv,vec2(0.,0.)).a-.52);
-   shellUV+=moveUV*.009*(biomeTex(strataN,shellUV,vec2(1.)).a-.52);
+   duv+=moveUV*.011*(biomeTex(strataN,biomeTap(duv,vec2(0.))).a-.52);
+   shellUV+=moveUV*.009*(biomeTex(strataN,biomeTap(shellUV,vec2(1.))).a-.52);
   #endif
   vec4 a=groundMap(SAND_COLOR,uv), b=groundMap(DUNE_COLOR,sandUV);
   a.rgb*=vec3(1.49,1.55,1.63);
@@ -80,31 +85,41 @@ export const groundShader = `
   vec4 surface=mix(a,b,.27+.51*dry);
   surface.rgb*=.87+.23*macro;
   vec4 bumps=mix(groundMap(SAND_RELIEF,uv),groundMap(DUNE_RELIEF,sandUV),dry*.58);
-  vec4 gritColor=biomeTex(strata,shellUV,vec2(1.));
-  gritColor.rgb*=vec3(1.24,1.29,1.31);
-  vec4 gritNormal=biomeTex(strataN,shellUV,vec2(1.));
-  float shellMix=shelly*smoothstep(.04,.8,.51+gritNormal.a-bumps.a*.83);
-  surface=mix(surface,gritColor,.69*shellMix);
-  bumps=mix(bumps,gritNormal,shellMix*.78);
-  // Raised fragments of curled litter persist where the different
-  // ground materials interleave. Fine humus settles in the hollows.
-  vec4 mulch=biomeTex(strata,duv,vec2(0.));
-  vec4 decay=biomeTex(strata,duv*1.29,vec2(1.,0.));
-  vec4 shoots=biomeTex(strata,muv,vec2(0.,1.));
-  mulch.rgb*=vec3(.78,.85,.72);
-  decay.rgb*=vec3(.88,.87,.83);
-  shoots.rgb*=vec3(.86,1.,.77);
-  vec4 coverN=biomeTex(strataN,duv,vec2(0.));
-  mulch=mix(mulch,decay,rot*.66);
-  mulch=mix(mulch,shoots,damp*.79);
-  coverN=mix(coverN,biomeTex(strataN,duv*1.29,vec2(1.,0.)),rot*.66);
-  coverN=mix(coverN,biomeTex(strataN,muv,vec2(0.,1.)),damp*.79);
-  vec4 humus=groundMap(SOIL_COLOR,soilUV);
-  humus.rgb*=vec3(1.06,1.035,.99);
-  vec4 dirtNormal=groundMap(SOIL_RELIEF,soilUV);
-  mat=sat(mat+1.63*(coverN.a-dirtNormal.a)*mat*(1.-mat));
-  surface=mix(surface,mix(humus,mulch,mat),soil);
-  bumps=mix(bumps,mix(dirtNormal,coverN,mat),soil);
+  BiomeTap shellTap=biomeTap(shellUV,vec2(1.));
+  if(shelly>0. && soil<1.){
+    vec4 gritColor=biomeTex(strata,shellTap);
+    gritColor.rgb*=vec3(1.24,1.29,1.31);
+    vec4 gritNormal=biomeTex(strataN,shellTap);
+    float shellMix=shelly*smoothstep(.04,.8,.51+gritNormal.a-bumps.a*.83);
+    surface=mix(surface,gritColor,.69*shellMix);
+    bumps=mix(bumps,gritNormal,shellMix*.78);
+  }
+  // Eight forest-floor reads have exactly zero contribution on bare sand.
+  BiomeTap mulchTap=biomeTap(duv,vec2(0.));
+  BiomeTap decayTap=biomeTap(duv*1.29,vec2(1.,0.));
+  BiomeTap shootsTap=biomeTap(muv,vec2(0.,1.));
+  vec2 soilDx=dFdx(soilUV),soilDy=dFdy(soilUV);
+  if(soil>0.){
+    // Raised fragments of curled litter persist where the different
+    // ground materials interleave. Fine humus settles in the hollows.
+    vec4 mulch=biomeTex(strata,mulchTap);
+    vec4 decay=biomeTex(strata,decayTap);
+    vec4 shoots=biomeTex(strata,shootsTap);
+    mulch.rgb*=vec3(.78,.85,.72);
+    decay.rgb*=vec3(.88,.87,.83);
+    shoots.rgb*=vec3(.86,1.,.77);
+    vec4 coverN=biomeTex(strataN,mulchTap);
+    mulch=mix(mulch,decay,rot*.66);
+    mulch=mix(mulch,shoots,damp*.79);
+    coverN=mix(coverN,biomeTex(strataN,decayTap),rot*.66);
+    coverN=mix(coverN,biomeTex(strataN,shootsTap),damp*.79);
+    vec4 humus=textureGrad(terrainMaps,vec3(soilUV,SOIL_COLOR),soilDx,soilDy);
+    humus.rgb*=vec3(1.06,1.035,.99);
+    vec4 dirtNormal=textureGrad(terrainMaps,vec3(soilUV,SOIL_RELIEF),soilDx,soilDy);
+    mat=sat(mat+1.63*(coverN.a-dirtNormal.a)*mat*(1.-mat));
+    surface=mix(surface,mix(humus,mulch,mat),soil);
+    bumps=mix(bumps,mix(dirtNormal,coverN,mat),soil);
+  }
   base=linearize(surface.rgb)*(.89+.19*detail)*(.925+.14*grain);
   float steep=1.-smoothstep(.55,.85,n.y);
   vec3 scrub=mix(vec3(.053,.075,.028),vec3(.11,.155,.047),detail*macro);

@@ -6,6 +6,7 @@ import { waveletGLSL } from './wavelets.js'
 import { uniform } from './atmosphere.js'
 import { wavesGLSL } from './surf.js'
 import { land } from './coast.js'
+import { rayGrid } from './ray-grid.js'
 
 // The same short gravity waves tilt the visible surface and bend the sun.
 // The impact terms let a moving ring briefly interrupt the light pattern.
@@ -116,23 +117,6 @@ float solarFocus(vec3 p,float d,float facing){
  return mix(1.,clamp(radiance,.18,3.65),amount*.96);
 }`
 
-function rayGrid(columns) {
-  const mesh = new T.PlaneGeometry(32, 40, columns, columns * 1.25)
-  mesh.rotateX(-Math.PI / 2)
-  mesh.translate(0, 0, -1)
-  const p = mesh.attributes.position,
-    slopes = new Float32Array(p.count * 2)
-  for (let i = 0; i < p.count; i++) p.setY(i, land(p.getX(i), p.getZ(i)))
-  const row = columns + 1
-  for (let i = row; i < p.count - row; i++) {
-    if (i % row === 0 || i % row === columns) continue
-    slopes[2 * i] = ((p.getY(i + 1) - p.getY(i - 1)) * columns) / 64
-    slopes[2 * i + 1] = ((p.getY(i + row) - p.getY(i - row)) * columns) / 64
-  }
-  mesh.setAttribute('bedSlope', new T.BufferAttribute(slopes, 2))
-  return mesh
-}
-
 // Conservative bound for the same bilinear bathymetry used by the
 // projector. Only revisit it when the player crosses a 4 m tile boundary.
 function minimumBed(box) {
@@ -156,6 +140,8 @@ export function causticProjector(u) {
     magFilter: T.LinearFilter,
     generateMipmaps: true,
   })
+  // solarFocus reaches 3.5 + .32. The underwater volume reads level 2.
+  target.texture.userData.maxSampleLod = 3.5 + 0.32
   const density = uniform(0)
   const shader = new T.ShaderMaterial({
     uniforms: { ...u, pixelsPerMetre: density },
@@ -219,7 +205,7 @@ export function causticProjector(u) {
         scene.remove(grid)
         grid.geometry.dispose()
       }
-      grid = new T.Mesh(rayGrid(width / 2), shader)
+      grid = new T.Mesh(rayGrid(width / 2, land), shader)
       // An oblique refracted ray can land in a different tile. Bound
       // its full travel at the shader denominator limit plus the coarsest
       // sampled mip footprint. Keep deep receivers through the full fade.

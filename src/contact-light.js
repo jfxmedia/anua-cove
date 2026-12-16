@@ -9,12 +9,17 @@ uniform mat4 toHistory;
 uniform float newAngle,retention;
 layout(location=1) out highp vec4 localReturn;
 
-// GLSL ES 3.00 has shifts but not bitCount. Count in parallel in each byte.
 float population(highp uint v){
+ #ifdef ANUA_WEBGPU
+ // Compiles to the WGSL countOneBits intrinsic.
+ return float(bitCount(v));
+ #else
+ // GLSL ES 3.00 has shifts but not bitCount. Count in parallel in each byte.
  v=v-((v>>1u)&0x55555555u);
  v=(v&0x33333333u)+((v>>2u)&0x33333333u);
  v=(v+(v>>4u))&0x0f0f0f0fu;
  return float((v*0x01010101u)>>24u);
+ #endif
 }
 highp uint spanMask(float a,float b){
  uint lo=uint(clamp(floor(min(a,b)+.5),0.,32.));

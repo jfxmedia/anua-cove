@@ -501,7 +501,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
       side: T.DoubleSide,
     }),
   )
-  plane.renderOrder = 1
+  plane.renderOrder = 0
   plane.frustumCulled = false
   // The signed water atlas spans +/-1 m. Reserve additional room for
   // wakes before testing bounds, including when looking up from below.
@@ -520,9 +520,11 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     new T.PlaneGeometry(2, 2),
     new T.ShaderMaterial({
       uniforms: params,
-      depthTest: false,
+      // Draw at the clear depth after the sea. Rejected water fragments
+      // leave holes for land and sky. Keep depth intact for spray and haze.
+      depthTest: true,
       depthWrite: false,
-      vertexShader: 'varying vec2 coord;void main(){coord=uv;gl_Position=vec4(position.xy,0.,1.);}',
+      vertexShader: 'varying vec2 coord;void main(){coord=uv;gl_Position=vec4(position.xy,1.,1.);}',
       fragmentShader:
         first +
         volumeGLSL +
@@ -547,6 +549,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   }`,
     }),
   )
+  copy.renderOrder = 1
   copy.frustumCulled = false
   waterScene.add(copy, plane)
   if (import.meta.env?.MODE === 'water') swash.spring.study.shade(plane.material, copy.material)

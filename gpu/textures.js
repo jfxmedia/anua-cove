@@ -81,7 +81,14 @@ function wrap(mode) {
       ? 'mirror-repeat'
       : 'clamp-to-edge'
 }
-const levels = (t, w, h) => (t.generateMipmaps ? 1 + Math.floor(Math.log2(Math.max(w, h))) : 1)
+// Only explicit-LOD consumers can declare a bound. Include both sides of
+// fractional LODs for trilinear filtering, even on non-square targets.
+export function mipLevelCount(t, w, h) {
+  if (!t.generateMipmaps) return 1
+  const last = Math.floor(Math.log2(Math.max(w, h)))
+  const lod = t.userData?.maxSampleLod
+  return 1 + (Number.isFinite(lod) && lod >= 0 ? Math.min(last, Math.ceil(lod)) : last)
+}
 
 // Brush contacts provide component ranges in a 256 by 256 quaternion map.
 // Merge nearby rows and bound the number of queue writes even in dense scrub.
@@ -154,7 +161,7 @@ export function textureStore(device, timer) {
       const image = create({
         format,
         usage: U.RENDER_ATTACHMENT | U.TEXTURE_BINDING,
-        mipLevelCount: levels(t, width, height),
+        mipLevelCount: mipLevelCount(t, width, height),
       })
       register(t, image)
       if (image.mipLevelCount > 1) finish.push(mipmaps(image))
@@ -233,7 +240,7 @@ export function textureStore(device, timer) {
         format,
         size: [width, height, depth],
         dimension: t.isData3DTexture ? '3d' : '2d',
-        mipLevelCount: levels(t, width, height),
+        mipLevelCount: mipLevelCount(t, width, height),
         usage: U.COPY_DST | U.TEXTURE_BINDING | (data ? 0 : U.RENDER_ATTACHMENT),
       })
       rec = register(t, image, true)

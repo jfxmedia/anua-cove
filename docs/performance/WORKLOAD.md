@@ -46,8 +46,26 @@ The first four ideas together produced identical final RGB values and the same d
 
 Drawing rocks first or moving the ground to the end of the main opaque group reduced some covered writes. Both variants changed occasional pixels at surface intersections. Depth ties, leaf boundaries and motion need review before adopting either order. No experimental rendering path is enabled by the measurement update.
 
+## Implementation and follow-up measurements
+
+The subsequent renderer update retains the full water grid, world, textures, camera, moving shadows, sample counts and resolution settings. It implements the first four experiments above, plus the following changes.
+
+- The WebGPU compiler specializes the mirror flag. Startup prepares the single-sample mirror with the flag on and the multisampled eye with it off. Contact visibility uses WGSL `countOneBits`. WebGL keeps its portable bit count.
+- The caustic map only needs levels 0 through 4. The highest sample is 3.82, with trilinear filtering. Reflections need levels 0 through 5, covering both the ocean footprint and rough sand. WebGPU allocates and generates those levels only. Revisit these bounds when changing any consumer, including the water comparison shaders.
+- The light projector builds typed position, slope and index buffers directly in [ray-grid.js](../../src/ray-grid.js). Its 640 × 800 cells retain the original two oriented triangles each. It saves 10,268,820 bytes of position-independent normal and UV arrays at construction. Those attributes were unused by this shader. The 6 × 16 cell blocks keep related wave calculations close in index order. This order is specific to additive light projection. The normal scenery order stays intact.
+
+Run `node tools/ray-grid-study.mjs` to compare the original and blocked orders after tile grouping. A 32-entry FIFO model needs 673,194 vertex evaluations instead of 1,088,000. Batches of 128 triangles reduce modeled evaluations by 12.5%. A 128-entry FIFO regresses by 5.8%. The models span different assumptions about vertex reuse. They cannot identify the device's actual cache or predict GPU milliseconds.
+
+Chromium with SwiftShader compared the same 12 small views on WebGPU and WebGL 2 against `9d0195a`, plus three larger WebGPU views against the earlier reference. Final RGB, draw counts and triangle counts matched in all 27 pairs. Across the 12 small WebGPU frames, the render pass count fell from 497 to 389. Downsampling accounted for the entire difference, from 216 passes to 108. These frames all refreshed the mirror. The removed mip levels cover few pixels. The benefit to test is reduced pass setup and synchronization. Both versions created 100 WebGPU render pipelines by the first measured view and zero additional pipelines during the sequence.
+
+Reordering additive caustic draws can change intermediate rounding. Comparing level zero before filtering found nine values that differed by one 8-bit step across the 12 WebGPU scenes. One was in the look back view and eight in the dive. None affected displayed RGB in these tests.
+
+For device validation, repeat the same coast walk at the same output and internal sizes. Compare caustics, scenery, lighting and sea timings separately. Check the first turn, leaf cutouts, moving reflections, wave edges and the submerged view. Compare both average and P95 time after sustained play.
+
 ## References
 
+- [Khronos specialization constants](https://docs.vulkan.org/samples/latest/samples/performance/specialization_constants/README.html), [WGSL pipeline constants](https://www.w3.org/TR/WGSL/#override-decls) and [WebGPU constants](https://www.w3.org/TR/webgpu/#dom-gpuprogrammablestage-constants) cover compile-time specialization.
+- [Vertex cache optimization](https://meshoptimizer.org/#vertex-cache-optimization) explains why reuse is hardware dependent.
 - [Android GPU Inspector on render passes and binning](https://developer.android.com/agi/frame-trace/renderpasses) and [Mesa's Adreno architecture notes](https://docs.mesa3d.org/drivers/freedreno.html) explain what to measure on a tile-based device. Browser access to hardware counters depends on the driver and device.
 - [Early depth testing experiments](https://therealmjp.github.io/posts/to-earlyz-or-not-to-earlyz/) show why discard, depth writes and driver behavior matter. The results are architecture dependent.
 - [WGSL texture comparison at mip zero](https://www.w3.org/TR/WGSL/#texturesamplecomparelevel) and [explicit gradients](https://www.w3.org/TR/WGSL/#texturesamplegrad) describe the sampling rules.

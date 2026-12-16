@@ -124,6 +124,9 @@ export function createView(renderer, loaded) {
     generateMipmaps: true,
     minFilter: T.LinearMipmapLinearFilter,
   })
+  // The water cone is capped at 42 and both foam terms are normalized.
+  // Wet sand reaches level 4, the screen-edge fade 2.4 and ray correction 1.65.
+  reflection.texture.userData.maxSampleLod = 0.12 + 0.5 * Math.log2(1 + 42) + 0.94 + 0.81
   const mirrorCam = new T.PerspectiveCamera()
   mirrorCam.layers.set(2)
   const projection = {
@@ -359,6 +362,7 @@ export function createView(renderer, loaded) {
           shadows,
           visibility,
           samples: base.samples,
+          reflected: u.reflected,
         },
         progress,
       )
