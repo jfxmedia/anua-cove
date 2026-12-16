@@ -46,10 +46,19 @@ export class TidePool {
     this.stride = compact ? 3 : 4
     this.base = new Float32Array(n)
     this.weight = new Float32Array(n)
+    this.permeability = this.porous ? new Float32Array(n) : null
     this.curl = new Float32Array(n)
     this.shear = new Float32Array(n)
     this.front = new Float32Array(n)
-    this.breaker = { time: -Infinity, x: 0, z: 0, power: 0 }
+    this.breaker = { time: -Infinity, x: 0, z: 0, power: 0, nx: 0, nz: 1 }
+    this.strikes = []
+    this.strikeHistory = []
+    this.axes = [
+      [w, 0, 1],
+      [1, 1, 0],
+      [w + 1, Math.SQRT1_2, Math.SQRT1_2],
+      [w - 1, -Math.SQRT1_2, Math.SQRT1_2],
+    ]
     this.previousDepth = new Float32Array(n)
     this.mouth = []
     this.rock = []
@@ -57,6 +66,13 @@ export class TidePool {
       const x = left + ((i % w) + 0.5) * dx,
         z = south + (Math.floor(i / w) + 0.5) * dx
       const y = (this.base[i] = land(x, z))
+      // Narrow, meandering tracks of compacted wet sand drain more
+      // slowly than loose grains between them. Change infiltration only.
+      if (this.porous) {
+        const track = x + 0.16 * z + 0.057 * Math.sin(4.3 * z + 2.7 * x)
+        const slit = Math.sin(11.7 * track) + 0.51 * Math.sin(18.3 * track - 1.7 * z)
+        this.permeability[i] = smooth(-0.77, 0.9, slit)
+      }
       const stone = profile.at(x, z)
       // Exposed ledges can be overtopped. High scan columns are walls.
       const top = stone && stone[0] < 0.38 ? max(y, stone[1]) : y
@@ -105,6 +121,7 @@ export class TidePool {
     this.curl.fill(0)
     this.shear.fill(0)
     this.front.fill(0)
+    this.strikes.length = this.strikeHistory.length = 0
     this.breaker.time = -Infinity
     this.breaker.power = 0
     this.previousDepth.set(this.model.depth)
@@ -201,16 +218,35 @@ export class TidePool {
   }
   // Generate at compressing, fast, shallow fronts and shear layers.
   // The concentration then travels with the solver's conserved face flux.
+  recordStrike(i, power, nx, nz) {
+    const { strikes, w, dx, bounds, time } = this
+    const x = bounds.left + ((i % w) + 0.5) * dx
+    const z = bounds.south + (Math.floor(i / w) + 0.5) * dx
+    // Suppress neighbours along a single seam before retaining the four
+    // strongest independent impacts. A spent seam must not emit again.
+    let slot = -1
+    for (let j = 0; j < strikes.length; j++) {
+      const hit = strikes[j]
+      if ((x - hit.x) ** 2 + (z - hit.z) ** 2 < 0.38) {
+        if (power <= hit.power) return
+        slot = j
+        break
+      }
+    }
+    if (slot < 0 && strikes.length === 4) {
+      slot = 0
+      for (let j = 1; j < 4; j++) if (strikes[j].power < strikes[slot].power) slot = j
+      if (power <= strikes[slot].power) return
+    }
+    strikes[slot < 0 ? strikes.length : slot] = { x, z, nx, nz, power, time }
+  }
   whitewater(dt) {
     const { u, v, depth, c, n, w } = this.model
     const k = 0.5 / this.dx,
       decay = Math.exp(-dt * 0.81),
       drain = Math.exp(-dt / 0.1)
     const { front, previousDepth, weight, breaker } = this
-    // Retain just the strongest new collision for spray. The optical
-    // history below may linger but cannot keep firing particles.
-    let peak = 0.18,
-      hit = -1
+    this.strikes.length = 0
     for (let i = w + 1; i < n - w - 1; i++) {
       if (i % w === 0 || i % w === w - 1) continue
       const d = depth[i]
@@ -221,24 +257,33 @@ export class TidePool {
       // A returning sheet can meet the next wave at nearly zero centre
       // speed. Mark a rising fold only between wet, opposing flows. This
       // measurement leaves the solved momentum and tracer untouched.
-      const squeeze = min(v[i - w], -v[i + w])
       let fold = 0
-      if (
-        squeeze > 0.1 &&
-        d > 0.01 &&
-        previousDepth[i] > 0.01 &&
-        depth[i - w] > 0.01 &&
-        depth[i + w] > 0.01 &&
-        weight[i] === 1 &&
-        weight[i - w] === 1 &&
-        weight[i + w] === 1
-      ) {
-        const rise = (d - previousDepth[i]) / dt
-        fold = 0.65 * smooth(0.1, 0.32, squeeze) * smooth(0.015, 0.16, rise) * smooth(0.01, 0.035, d)
-        if (fold > peak) {
-          peak = fold
-          hit = i
+      const rise = (d - previousDepth[i]) / dt
+      if (rise > 0.015 && d > 0.01 && previousDepth[i] > 0.01 && weight[i] === 1) {
+        let squeeze = 0.1,
+          nx = 0,
+          nz = 0
+        for (let axis = 0; axis < 4; axis++) {
+          const [step, ax, az] = this.axes[axis]
+          const l = i - step,
+            r = i + step
+          const closing = min(u[l] * ax + v[l] * az, -u[r] * ax - v[r] * az)
+          if (closing <= squeeze || min(depth[l], depth[r]) <= 0.01 || min(weight[l], weight[r]) < 1)
+            continue
+          // Do not mistake tangential shear or solid corners for head-on flow.
+          if (abs((u[l] - u[r]) * az - (v[l] - v[r]) * ax) > 3 * closing) continue
+          if (axis > 1 && min(depth[i - 1], depth[i + 1], depth[i - w], depth[i + w]) <= 0.01) continue
+          squeeze = closing
+          // The stencil picks a pair of cells. Their actual relative
+          // velocity gives a continuous spray direction between axes.
+          const vx = u[l] - u[r],
+            vz = v[l] - v[r],
+            norm = 1 / sqrt(vx * vx + vz * vz)
+          nx = vx * norm
+          nz = vz * norm
         }
+        fold = 0.65 * smooth(0.1, 0.32, squeeze) * smooth(0.015, 0.16, rise) * smooth(0.01, 0.035, d)
+        if (fold > 0.18) this.recordStrike(i, fold / 0.65, nx, nz)
       }
       front[i] = d > 0.01 ? max(fold, front[i] * drain) : 0
       const curl = (v[i + 1] - v[i - 1] - u[i + w] + u[i - w]) * k
@@ -254,11 +299,15 @@ export class TidePool {
       c[i] = c[i] * decay + amount
       this.stats.addedFoam += amount * d * this.dx * this.dx
     }
-    if (hit >= 0) {
-      breaker.x = this.bounds.left + ((hit % w) + 0.5) * this.dx
-      breaker.z = this.bounds.south + (Math.floor(hit / w) + 0.5) * this.dx
-      breaker.power = peak / 0.65
-      breaker.time = this.time
+    // Spray consumes a half-open time interval per display frame. Retain
+    // all four possible 30 Hz samples in its 125 ms catch-up window.
+    const history = this.strikeHistory
+    while (history.length && history[0].time <= this.time - 0.125) history.shift()
+    if (this.strikes.length) {
+      this.strikes.sort((a, b) => b.power - a.power)
+      Object.assign(breaker, this.strikes[0])
+      history.push(...this.strikes)
+      if (history.length > 16) history.splice(0, history.length - 16)
     }
     previousDepth.set(depth)
   }
@@ -321,7 +370,9 @@ export class TidePool {
         for (let k = 0; k < n; k++) {
           const d = depth[k]
           if (d <= 0) continue
-          const seep = min(d, dt * (0.00085 + 0.00085 * smooth(0.0, 0.042, d)) * this.weight[k])
+          const sheet = 1 - smooth(0.004, 0.036, d)
+          const rate = 0.0017 + sheet * (0.0048 * this.permeability[k] - 0.00136)
+          const seep = min(d, dt * rate * this.weight[k])
           depth[k] -= seep
           infiltrated += seep
         }

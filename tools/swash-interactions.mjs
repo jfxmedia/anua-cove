@@ -8,6 +8,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { placements, smooth } from '../src/coast.js'
 import { assets, geology, scenery } from '../src/geometry.js'
 import { setSwellField } from '../src/surf.js'
+import { spillingCrests } from '../src/spilling.js'
 import { Swash } from '../src/swash.js'
 import { groundCover } from '../src/understory.js'
 import { plant } from '../src/vegetation.js'
@@ -135,11 +136,23 @@ function study(pool) {
 const rock = study(shore.pool)
 const sand = study(shore.sand)
 const snapshots = []
+const lips = spillingCrests(new T.Scene(), {}, shore)
+const beach = { x: -2, z: -1 }
+const breakers = { samples: 0, maxSegments: 0, collapses: 0, simultaneous: 0 }
+function collapse() {
+  breakers.collapses++
+}
 const observer = { x: -4, z: 0 }
 const sampleFrames = new Set([541, 555, 576, 590, 617, 630, 645, 690])
 for (let frame = 0; frame < 40 * hz; frame++) {
   const time = frame / hz
   shore.update(time, 9.7, observer)
+  if (frame <= 22 * hz) {
+    lips.step(time, beach, collapse)
+    breakers.samples++
+    breakers.maxSegments = Math.max(breakers.maxSegments, lips.count)
+    if (shore.pool.strikes.length > 1 || shore.sand.strikes.length > 1) breakers.simultaneous++
+  }
   rock.step(time)
   sand.step(time)
   if (sampleFrames.has(frame)) {
@@ -148,4 +161,6 @@ for (let frame = 0; frame < 40 * hz; frame++) {
   }
 }
 for (const pool of [shore.pool, shore.sand]) assert.equal(pool.stats.skipped, 0)
-console.log(JSON.stringify({ rock: rock.result, sand: sand.result, snapshots }, null, 2))
+assert(breakers.maxSegments > 0 && breakers.maxSegments < 160)
+assert(breakers.collapses > 0 && breakers.simultaneous > 0)
+console.log(JSON.stringify({ rock: rock.result, sand: sand.result, snapshots, breakers }, null, 2))

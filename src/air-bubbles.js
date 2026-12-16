@@ -1,12 +1,13 @@
 import * as T from 'three'
 import { changedItems } from './dynamic-attributes.js'
-import { rng } from './coast.js'
+import { surveyIndex } from './shore-pages.js'
+import { rng, land, smooth } from './coast.js'
 import { radianceGLSL } from './radiance.js'
 
 // A short burst of air trapped on the swimmer at entry, then small,
 // intermittent releases. Each bubble ends at the moving free surface.
 export function diveBubbles(world, uniforms, swash) {
-  const max = 104
+  const max = 164
   const geometry = new T.BufferGeometry()
   const position = new T.BufferAttribute(new Float32Array(max * 3), 3)
   const radius = new T.BufferAttribute(new Float32Array(max), 1)
@@ -21,24 +22,30 @@ export function diveBubbles(world, uniforms, swash) {
       vertexShader: `
  attribute float radius;
  uniform vec2 size;
- varying float coverage;
+ varying float coverage, dust;
  void main(){
     vec4 p=projectionMatrix*viewMatrix*vec4(position,1.);
     gl_Position=p;
-    float diameter=size.y*projectionMatrix[1][1]*radius/max(.01,p.w);
-    gl_PointSize=clamp(diameter,1.15,16.);
+    dust=step(radius,0.);
+    float diameter=size.y*projectionMatrix[1][1]*abs(radius)/max(.01,p.w);
+    gl_PointSize=clamp(diameter,1.15,mix(16.,63.,dust));
     coverage=smoothstep(.15,1.56,diameter)*smoothstep(.14,.42,p.w);
  }`,
       fragmentShader:
         radianceGLSL +
         `
- varying float coverage;
+ varying float coverage, dust;
  uniform vec3 ambient,direct,sun;
  uniform float darkness;
  void main(){
    vec2 q=2.*gl_PointCoord-1.;
    float r=dot(q,q);
    if(r>1.)discard;
+   if(dust>.5){
+     vec3 sand=vec3(.44,.36,.23)*(ambient+.37*direct);
+     gl_FragColor=vec4(storeLight(sand),coverage*.129*(1.-r)*(1.-r));
+     return;
+   }
    vec3 n=vec3(q.x,-q.y,sqrt(1.-r));
    vec3 L=mat3(viewMatrix)*sun;
    float glint=pow(max(0.,dot(n,normalize(L+vec3(.0,.0,1.)))),16.);
@@ -57,6 +64,49 @@ export function diveBubbles(world, uniforms, swash) {
     next = 0,
     total = 0
   const live = []
+  const plumes = Array.from({ length: 7 }, () => new T.Vector4())
+  let random = rng(8149)
+  let impacts = 0
+  function burst(x, y, z, t, energy, dx, dz, slot = -1, foot = false) {
+    const bed = land(x, z)
+    const rock = swash.rocks.at(x, z)
+    const floor = rock && rock[0] < y ? Math.max(rock[1], bed) : bed
+    const depth = y - floor
+    const power = Math.min(1, energy)
+    // Only contact with a loose bottom lifts grains. Trapped air can
+    // still be driven down in deep water or over the top of a rock.
+    const sand = slot >= 0 && floor === bed ? power * (1 - smooth(0.11, foot ? 0.38 : 0.53, depth)) : 0
+    if (slot >= 0) plumes[slot].set(x, z, depth > 0.01 ? sand : 0, t)
+    if (depth < 0.025 || power < 0.18) return
+    const n = Math.floor((foot ? 7 : 18) * power)
+    for (let j = 0; j < n && live.length < max - 36; j++) {
+      const dust = random() < 0.45 * sand
+      const q = 6.283 * random(),
+        spread = 0.019 + random() * 0.078
+      const r = dust ? 0.032 + random() * 0.036 : 0.0018 + 0.006 * random() ** 2
+      const penetration = Math.min(depth * 0.77, 0.042 + 0.27 * power)
+      live.push({
+        x: x + spread * Math.sin(q),
+        z: z + spread * Math.cos(q),
+        y: dust ? bed + 0.01 : y - penetration * (0.18 + 0.82 * random()),
+        t,
+        q,
+        r,
+        dust,
+        impact: true,
+        vertical: dust ? 0.052 + 0.087 * random() : 0.093 + r * 21,
+        dx: dx * 0.034 + spread * Math.sin(q),
+        dz: dz * 0.034 + spread * Math.cos(q),
+      })
+      impacts++
+    }
+  }
+  function advect(o, dt, k) {
+    const i = surveyIndex(o.x, o.z, swash.w, swash.pages)
+    if (i < 0) return
+    o.x += k * dt * swash.velocityX[i]
+    o.z += k * dt * swash.velocityZ[i]
+  }
   function reset() {
     last = -10
     under = false
@@ -65,9 +115,28 @@ export function diveBubbles(world, uniforms, swash) {
     live.length = 0
     particles.visible = false
     seed = rng(4023)
+    random = rng(8149)
+    impacts = 0
+    for (const plume of plumes) plume.set(0, 0, 0, 0)
   }
   function step(t, p) {
     if (t < last) reset()
+    const dt = Math.min(0.1, t - last)
+    for (const cloud of plumes) {
+      if (!cloud.z) continue
+      const age = t - cloud.w
+      if (age > 2.65 || age < 0) {
+        cloud.z = 0
+        continue
+      }
+      const cell = surveyIndex(cloud.x, cloud.y, swash.w, swash.pages)
+      if (cell < 0) continue
+      const step = Math.min(age, dt) * 0.61
+      cloud.x += swash.velocityX[cell] * step
+      cloud.y += swash.velocityZ[cell] * step
+      const rock = swash.rocks.at(cloud.x, cloud.y)
+      if (rock && rock[1] > swash.level(cloud.x, cloud.y, t)) cloud.z = 0
+    }
     last = t
     const immersed = p.swimming && p.waterY - p.y > 0.095
     if (immersed && (!under || t > next)) {
@@ -97,12 +166,22 @@ export function diveBubbles(world, uniforms, swash) {
     for (const b of live) {
       const age = t - b.t,
         k = 1 - Math.exp(-age * 3)
+      if (b.impact) advect(b, Math.min(age, dt), b.dust ? 0.54 : 0.78)
       const x = b.x + b.dx * k + 0.029 * age + 0.019 * Math.sin(b.q + age * 12)
       const z = b.z + b.dz * k + 0.018 * Math.cos(b.q + age * 9)
-      const y = b.y + age * b.vertical
-      if (age >= 4.7 || y >= swash.level(x, z, t) - b.r) continue
+      const y = b.y + (b.dust ? b.vertical * k - age * 0.054 : age * b.vertical)
+      if (age >= 4.7 || y >= swash.level(x, z, t) - (b.dust ? 0.008 : b.r)) continue
+      if (b.impact) {
+        const stone = swash.rocks.at(x, z)
+        if (stone && stone[0] < y && stone[1] > y) continue
+        const at = surveyIndex(x, z, swash.w, swash.pages)
+        if (at >= 0 && y < (swash.contact.signal[at * 4 + 2] * 1.12) / 255 - 0.66) continue
+      }
       position.setXYZ(kept, x, y, z)
-      radius.setX(kept, b.r * Math.min(1, (4.7 - age) * 2))
+      radius.setX(
+        kept,
+        b.dust ? -b.r * (0.52 + k) * (1 - smooth(0.52, 2.64, age)) : b.r * Math.min(1, (4.7 - age) * 2),
+      )
       live[kept++] = b
     }
     live.length = kept
@@ -115,6 +194,11 @@ export function diveBubbles(world, uniforms, swash) {
   return {
     step,
     reset,
+    burst,
+    plumes,
+    get impacts() {
+      return impacts
+    },
     get total() {
       return total
     },

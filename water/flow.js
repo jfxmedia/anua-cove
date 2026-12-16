@@ -3,6 +3,7 @@ import { clamp, smooth } from '../src/coast.js'
 // The bole pivots from the west bank. Along and across are metres in the
 // horizontal projection of the same local frame used to draw the wood.
 export const snag = { x: 5.25, z: 12, y: 0.355, yaw: 0.27, length: 2.25 }
+export const pitch = (fall) => 1.04 * (1 - Math.min(1, fall / 0.94) ** 2) - 0.085
 const c = Math.cos(snag.yaw),
   s = Math.sin(snag.yaw)
 const along = (x, z) => (x - snag.x) * c - (z - snag.z) * s
@@ -37,11 +38,37 @@ export class BranchFlow {
     for (const { i, bed } of this.footprint) this.spring.model.bed[i] = bed
     this.silt.fill(0)
     this.next.fill(0)
+    this.lastPose = null
     this.fall = 0
     this.down = false
     this.dirty = false
     this.hit = false
     this.elapsed = 0
+  }
+  displace(wake, time) {
+    const angle = pitch(this.fall)
+    const { spring, lastPose } = this
+    const dt = lastPose ? time - lastPose.time : 0
+    const reach = Math.cos(angle)
+    const speed = dt > 0 && dt < 0.16 ? (reach - lastPose.reach) / dt : 0
+    this.lastPose = { time, reach }
+    if (this.fall < 0.73) return
+    // The same rotating, tapered trunk as the visible snag. Sample flow
+    // on its upstream side, outside the cells occupied by the log.
+    for (let j = 0; j < 6; j++) {
+      const d = 0.81 + j * 0.278,
+        radius = 0.143 - (0.077 * d) / snag.length
+      const x = snag.x + c * d * reach,
+        z = snag.z - s * d * reach
+      const y = snag.y + d * Math.sin(angle)
+      const px = x + s * 0.25,
+        pz = z + c * 0.25
+      const water = spring.sample(spring.waterline, px, pz)
+      const depth = Math.min(2 * radius, water - y + radius, spring.sample(spring.model.depth, px, pz))
+      const vx = c * d * speed - spring.sample(spring.model.u, px, pz)
+      const vz = -s * d * speed - spring.sample(spring.model.v, px, pz)
+      wake.moving(j, x, z, vx, vz, radius, depth, time)
+    }
   }
   before() {
     if (!this.down && this.fall === 0) return

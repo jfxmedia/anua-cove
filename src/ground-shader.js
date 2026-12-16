@@ -136,13 +136,19 @@ export const groundShader = `
       (1.-smoothstep(10.7,12.48,pos.x))*(1.-smoothstep(16.04,17.65,pos.z));
   float seep=streamBank*smoothstep(-.148,-.008,depth+.041*(grain-.54)+.047*(dapple-.37));
   poreWater=max(poreWater,seep);
-  float free=max(front.r,smoothstep(-.009,.0,depth));
+  float retreat=smoothstep(.012,.091,-depth)*smoothstep(.005,.077,front.g-seaLine);
+  float rill=.5;
+  if(retreat*front.r>.001)rill=sandRill(pos.xz);
+  float draining=retreat*(1.-streamBank);
+  float retained=front.r*(1.-draining*(.84-.78*rill));
+  float free=max(retained,smoothstep(-.009,.0,depth));
   wet=max(soilWater,max(poreWater,smoothstep(-.023,.0,depth)));
   wet=sat(wet+(.62*micro-.16)*wet*(1.-wet)+print.b*(1.-wet)*.96+print.r*.19);
   float liquid=sat(max(max(free,print.a),seep*seep*.53)+.22*soilWater*micro+.29*wet*wet*micro);
   float pooling=smoothstep(.09,.91,liquid+(.68*micro-.25)*liquid*(1.-liquid));
   float exposed=1.-smoothstep(-.003,.019,depth);
-  film=exposed*sat(.23*wet*wet+.80*pooling);
+  film=exposed*sat(.17*wet*wet+.82*pooling);
+  film*=1.-.36*draining*(1.-micro);
   float matte=clamp(surface.a*.91+.025-.07*soil,.43,.98);
   rough=mix(matte,.53,.89*wet);
   rough=mix(rough,.195+.147*(1.-pore)+.047*grain,pooling*exposed);
@@ -175,9 +181,11 @@ export const groundShader = `
   subsurface=smoothstep(.014,.127,depth);
 
   // Stranded foam breaks up on the grains behind the outgoing wave.
+  float stranded=draining*front.r*smoothstep(-.16,.014,front.b-pos.y);
   float residue=smoothstep(.0,.09,-depth)*coast.g*coast.g;
+  residue=max(residue,stranded*(.27+.53*rill)*sqrt(coast.g));
   vec2 strand=texture2D(grit,pos.xz*.96+.033*vec2(detail,grain)).gb;
-  base=mix(base,vec3(.58,.61,.57),residue*.55*smoothstep(.69,1.19,strand.x*.88+.55*strand.y));
+  base=mix(base,vec3(.58,.61,.57),residue*.73*smoothstep(.63,1.12,strand.x*.88+.55*strand.y));
   ao=(1.-coast.b*.76)*(1.-soil*.3)*(1.-.09*micro-.17*print.r);
   float soleMask=max(soleShade(pos,soles.xy,heels[0]),soleShade(pos,soles.zw,heels[1]));
   occ=1.-soil*.14;

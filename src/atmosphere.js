@@ -236,6 +236,14 @@ vec4 tidalFront(vec2 p){
  front.gb-=.34;
  return front;
 }
+// A shared, stationary grain pattern cuts narrow fingers in the last
+// centimetre of swash and holds streaks of liquid on the exposed sand.
+float sandRill(vec2 p){
+ // Follow the same permeability bands as the porous sand solver.
+ float track=p.x+.16*p.y+.057*sin(4.3*p.y+2.7*p.x);
+ float slit=sin(11.7*track)+.51*sin(18.3*track-1.7*p.y);
+ return 1.-smoothstep(-.77,.9,slit);
+}
 // Sum adjacent weights before sampling. The hardware bilinear depth
 // comparator supplies their weighted average, including the *fractional*
 // position of the receiver in a texel. No moving noise or radius switches.
