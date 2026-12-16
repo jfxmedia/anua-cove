@@ -285,7 +285,7 @@ void main(){
  if(sheetEdge*live>.001 && channel<.5)threads=sandRill(p);
  float sand=(1.-channel)*(1.-swirl)*live*smoothstep(.0,.12,view.y);
  float grain=sat(threads+.51*b.x+.33*c.y);
- vec4 toe=swashFront(bedX,bedY,waterDepth,column,velocity,gl_FrontFacing?sand:0.,grain);
+ vec4 toe=swashFront(bedX,bedY,waterDepth,column,velocity,pulse.y,gl_FrontFacing?sand:0.,grain);
  slope+=toe.xy;
  // A pixel can cover several short wind waves along a grazing ray.
  // Move their unresolved tilt into the reflected cone and sun lobe.
@@ -540,9 +540,7 @@ void main(){
    if(closeAir>.005){
      vec2 cell=(p-.067*shear+.016*a+.012*b+.014*rebound)*27.;
      cell.x+=.39*cell.y;
-     vec3 seed=fract(floor(cell).xyx*vec3(.1031,.103,.0973));
-     seed+=dot(seed,seed.yzx+33.33);
-     seed=fract((seed.xxy+seed.yzz)*seed.zyx);
+     vec3 seed=bubbleSeed(cell);
      vec2 delta=fract(cell)-.5-(seed.xy-.5)*.32;
      delta.x-=.32*delta.y;
      float age=fract(t*(1.7+1.9*seed.x)+seed.z);
@@ -558,16 +556,36 @@ void main(){
      white+=visible*filmEdge*(.19*fill+ivory*(.32+1.43*dot(delta,sun.xz)));
    }
  }
- // Gather flecks of existing foam across the rounded shoulder. Keep
- // clear gaps between them, and a little occlusion under the nose.
- float foamEdge=max(0.,toe.z-.53*toe.w)*min(1.,foamAmount)*(.27+.47*cellular+.24*web);
- water=mix(water,white,max(foamEdge,foam*smoothstep(.001,.025,thickness)));
+ water=mix(water,white,foam*smoothstep(.001,.025,thickness));
  water*=1.-.54*toe.w;
  // Fade the specular return into the actual wet bed instead of exposing
  // the triangles at the intersection of the two meshes.
  float sheet=smoothstep(.0005,.007+.016*(1.-threads),column);
  sheet=max(sheet,min(1.,toe.z+toe.w));
  water=mix(water,bottom,(1.-sheet)*live*(1.-channel)*(1.-swirl));
+ // The fresh bubbles sit on top of the dark contact with the sand.
+ // The moving, mip-filtered film supplies most of the pattern at eye height.
+ if(toe.z+toe.w>.001 && foamAmount>0.){
+   float clumps=.43*f.r+.57*microFilm.r+.12*(f.b-.55);
+   float air=sat(.95*history.g+.69*breaking+.38*collision);
+   float flecks=smoothstep(.21,.57,.46*microFilm.g+.39*bubbles+.15*f.g);
+   float fringe=swashFoam(toe.zw,clumps,flecks,air);
+   float closeUp=(1.-smoothstep(.0023,.008,pixelWidth))*smoothstep(.012,.25,toe.w);
+   float glisten=0.;
+   if(closeUp>.001){
+     // Crossfade short drifts just like advect(), without sampling a map.
+     float u=fract(2.4*t),v=fract(u+.5);
+     vec2 travel=.29*velocity;
+     vec2 filmPos=p+.011*(vec2(microFilm.r,f.r)-.5);
+     vec2 bead=mix(swashBead(filmPos-travel*(u-.5),t,pixelWidth),
+                   swashBead(filmPos-travel*(v-.5)+vec2(.34,.7),t,pixelWidth),abs(2.*u-1.));
+     closeUp*=.19+.81*smoothstep(.28,.67,.6*clumps+.4*bubbles);
+     glisten=bead.x*closeUp;
+     fringe=mix(fringe*(1.-.73*bead.y*closeUp),min(1.,toe.z+1.6*toe.w),glisten);
+   }
+   vec3 caps=white+(.12+.16*flecks)*fill+(.14+.43*glisten)*ivory;
+   water=mix(water,caps,fringe*min(1.,foamAmount));
+ }
  if(excitation>.001){
    vec3 light=radiate(excitation,p,velocity,warp,pixel,foam,fragments);
    water+=light*(1.-reflectance*(.77-.54*foam));
