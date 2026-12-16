@@ -1,7 +1,7 @@
 // The advancing toe of a thin sheet on sand, below the scale of the
 // breaking crest mesh. Return the extra surface slope, roll and contact.
 export const swashFrontGLSL = `
-vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float sand,float grain){
+vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float rise,float sand,float grain){
  if(depth>=.025 || column<=.0005 || sand<=.0)return vec4(0.);
  // Invert the screen-space derivatives of (world X,Z,bed depth). Point
  // toward thinner water regardless of camera yaw or framebuffer Y sign.
@@ -9,7 +9,14 @@ vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float san
  vec2 outward=axis.xy*sign(axis.z);
  float magnitude=length(outward);
  vec2 dir=outward/max(magnitude,max(.025*abs(axis.z),1.e-12));
- float rush=smoothstep(.10,.41,dot(velocity,dir));
+ float forward=dot(velocity,dir);
+ float rush=smoothstep(.10,.41,forward);
+ // The coarser outer shore attenuates current at the wet/dry boundary.
+ // Estimate the contour speed from dh/dt divided by the depth gradient.
+ // The local solver supplies zero rise, so it still uses its own flow.
+ float speed=rise*abs(axis.z)/max(magnitude,max(.07*abs(axis.z),1.e-12));
+ float arriving=smoothstep(.012,.036,rise)*smoothstep(.11,.48,speed);
+ rush=max(rush,arriving*dot(dir,dir)*smoothstep(-.11,.0,forward));
  // About 8 cm at a 15% depth gradient. Keep the width continuous
  // across mesh edges and fade when a pixel spans most of the roll.
  float span=.012*(.78+.44*grain);
@@ -23,5 +30,36 @@ vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float san
  float u=max(0.,1.-column/span);
  float roll=6.75*u*u*(1.-u);
  return scale*vec4(-dir*(.38*u*(3.*u-2.)),roll,u*u*u);
+}
+
+// Pile air up against the contact point. At the back of the roll only
+// the denser, aerated lobes carry any of the new foam with them.
+float swashFoam(vec2 front,float patchiness,float lace,float air){
+ float tuft=smoothstep(.36,.62,patchiness+.054*air);
+ float breadth=.10+.18*tuft+.15*air+.11*lace;
+ float ridge=min(1.,(2.38+.62*lace)*front.y+breadth*front.x);
+ return ridge*(.25+.59*tuft+.16*air)*(.52+.48*lace);
+}
+
+vec3 bubbleSeed(vec2 cell){
+ vec3 seed=fract(floor(cell).xyx*vec3(.1031,.103,.0973));
+ seed+=dot(seed,seed.yzx+33.33);
+ return fract((seed.xxy+seed.yzz)*seed.zyx);
+}
+// Only the larger bubbles resolve into rims and clear centres. Slowly
+// drain each one on its own clock, fading before its age wraps.
+vec2 swashBead(vec2 p,float time,float pixelWidth){
+ vec2 cell=p*44.;
+ cell.x+=.47*cell.y;
+ vec3 seed=bubbleSeed(cell);
+ float radius=.074+.243*seed.y*seed.y;
+ vec2 d=fract(cell)-.5-(seed.xz-.5)*(.76-1.7*radius);
+ d.x-=.47*d.y;
+ float age=fract(time*(1.1+2.2*seed.x)+seed.z);
+ float dist=length(d)-radius*smoothstep(.0,.21,age);
+ float blur=max(.026,22.*pixelWidth);
+ float rim=1.-smoothstep(.012,.048+blur,abs(dist));
+ float core=1.-smoothstep(-blur,.0,dist);
+ return vec2(rim,core)*smoothstep(.0,.14,age)*(1.-smoothstep(.79,.98,age));
 }
 `

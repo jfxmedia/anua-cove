@@ -88,6 +88,15 @@ export function spillingCrests(scene, params, shore, sheets) {
         if(impact){
           airFill=.72+.28*pores.g;
           alpha=sheet.y*smoothstep(.0,.27,sheet.x)*(.26+.91*smoothstep(.13,.67,pores.g+.19*pores.b));
+        }else{
+          // The forward turn is between rows five and six. Keep the
+          // froth on the moving curl, thinning where the sheet opens.
+          float edge=sheet.x+.14*(pores.r-.5);
+          float curl=smoothstep(.54,.74,edge)*(1.-smoothstep(.86,1.,edge));
+          float beads=smoothstep(.21,.64,.46*pores.g+.36*pores.b+.18*pores.r);
+          float seam=curl*(.26+.74*beads);
+          airFill=mix(airFill,1.,seam);
+          alpha=max(alpha,sheet.y*seam);
         }
         if(alpha<.015||gl_FragCoord.z>texture2D(depth,gl_FragCoord.xy/size).r)discard;
         vec3 eye=normalize(cameraPosition-point);

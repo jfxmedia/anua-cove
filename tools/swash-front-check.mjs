@@ -25,8 +25,20 @@ export async function checkSwashFront(page) {
       if(k==5)v=vec2(.0);
       if(k==6)dx.z=0.;
       if(k==7)dx*=100.;
-      vec4 toe=swashFront(dx,dy,h,k==8?0.:h,v,k==9?0.:1.,.5);
-      samples[128*k+i]=k==2?toe.yxzw:toe;
+      // Weak current at a coarse shoreline, rising or draining.
+      if(k==10||k==11)v=vec2(-.04,0.);
+      float rise=k==10?.09:(k==11?-.09:0.);
+      vec4 toe=swashFront(dx,dy,h,k==8?0.:h,v,rise,k==9?0.:1.,.5);
+      vec4 value=k==2?toe.yxzw:toe;
+      if(k==12)value=vec4(swashFoam(toe.zw,.25,.0,.0),
+                          swashFoam(toe.zw,.65,1.,.0),
+                          swashFoam(toe.zw,.65,1.,1.),
+                          swashFoam(vec2(.0),.65,1.,1.));
+      if(k==13){
+        vec2 p=vec2(.001*float(i),.01);
+        value=vec4(swashBead(p,.0,.001),swashBead(p,.18,.001));
+      }
+      samples[128*k+i]=value;
     }`
   const source = glslang().compileGLSL(shader, 'compute', true)
   const code = translate({ from: 'spirv', to: 'wgsl', source })
@@ -37,7 +49,8 @@ export async function checkSwashFront(page) {
         layout: 'auto',
         compute: { module: device.createShaderModule({ code }) },
       })
-      const size = 128 * 10 * 16
+      const count = 14
+      const size = 128 * count * 16
       const buffer = device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC })
       const read = device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
       const group = device.createBindGroup({
@@ -48,26 +61,36 @@ export async function checkSwashFront(page) {
       const pass = encoder.beginComputePass()
       pass.setPipeline(pipeline)
       pass.setBindGroup(0, group)
-      pass.dispatchWorkgroups(2, 10)
+      pass.dispatchWorkgroups(2, count)
       pass.end()
       encoder.copyBufferToBuffer(buffer, 0, read, 0, size)
       device.queue.submit([encoder.finish()])
       await read.mapAsync(GPUMapMode.READ)
       const data = new Float32Array(read.getMappedRange())
-      return Array.from({ length: 10 }, (_, i) => [...data.slice(512 * i, 512 * (i + 1))])
+      return Array.from({ length: count }, (_, i) => [...data.slice(512 * i, 512 * (i + 1))])
     } finally {
       device.destroy()
     }
   }, code)
-  const [advance, flipped, rotated, ...quiet] = rows
-  for (const row of [flipped, rotated])
+  const [advance, flipped, rotated, ...quiet] = rows.slice(0, 10)
+  const [rising, draining, foam, beads] = rows.slice(10)
+  for (const row of [flipped, rotated, rising])
     assert(row.every((value, i) => Math.abs(value - advance[i]) < 1e-5))
   const roll = advance.filter((_, i) => i % 4 === 2)
   const peak = roll.indexOf(Math.max(...roll))
   assert(roll[peak] > 0.99 && peak >= 24 && peak <= 29)
   assert(advance[16 * 4] > 0.09 && advance[52 * 4] < -0.07)
   assert(advance[16 * 4 + 3] > 0.35)
-  for (const row of [...quiet, advance.slice(0, 4), advance.slice(80 * 4)])
+  for (const row of [...quiet, draining, advance.slice(0, 4), advance.slice(80 * 4), foam.slice(80 * 4)])
     assert(row.every((value) => value === 0))
-  console.log('WebGPU swash profile and orientation verified, peak at', peak + 0.5, 'mm')
+  const fringe = foam.filter((_, i) => i % 4 === 2)
+  const front = fringe.indexOf(Math.max(...fringe))
+  assert(front > 0 && front < peak && fringe[front] > 0.95 && fringe[60] < 0.36)
+  for (let i = 0; i < foam.length; i += 4) {
+    assert(foam[i] <= foam[i + 1] && foam[i + 1] <= foam[i + 2] && foam[i + 3] === 0)
+  }
+  assert(beads.every((v) => v >= 0 && v <= 1))
+  assert(beads.some((v, i) => i % 4 === 0 && v > 0.7 && beads[i + 1] < 0.2))
+  assert(beads.some((v, i) => i % 4 === 0 && Math.abs(v - beads[i + 2]) > 0.25))
+  console.log('WebGPU swash verified, roll and bubble peaks in mm', peak + 0.5, front + 0.5)
 }
