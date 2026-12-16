@@ -98,7 +98,8 @@ function separate(body, images) {
 }
 
 export function compile(program, debug = () => {}) {
-  const { defines, vert, frag } = program
+  const { vert, frag } = program
+  const defines = { ...program.defines, ANUA_WEBGPU: 1 }
   const varyings = new Map(),
     images = new Map(),
     fields = new Map(),
@@ -147,6 +148,11 @@ export function compile(program, debug = () => {}) {
   const literals = Object.entries(defines)
     .map(([k, value]) => '#define ' + k + ' ' + value + '\n')
     .join('')
+  // The camera and mirror already have different sample counts. Specialize
+  // their existing pipelines so solid camera materials can lose the clip
+  // discard. Never fold actual leaf cutouts or the moving waterline.
+  const mirrorVariant = fields.get('reflected') === 'bool' && uses(f, 'reflected') && !uses(v, 'reflected')
+  if (mirrorVariant) fields.delete('reflected')
   const uniforms = []
   let slots = 1,
     globals = '',
@@ -223,6 +229,12 @@ export function compile(program, debug = () => {}) {
           'int corners[6]=int[6](0,1,2,2,1,3);int corner=corners[gl_VertexIndex%6];pointUV=vec2(corner&1,corner>>1);gl_Position.xy+=(pointUV*2.-1.)*vec2(1.,-1.)*pointSize*gl_Position.w/frame.slots[0].xy;\n'
       exit += 'gl_Position.y*=frame.slots[0].z;gl_Position.z=(gl_Position.z+gl_Position.w)*.5;'
     } else {
+      if (mirrorVariant) {
+        // Use a private variable for negation. The SPIR-V reader accepts
+        // OpSpecConstant but cannot import OpSpecConstantOp for !mirrorPass.
+        header += 'layout(constant_id=0) const bool mirrorPass=false; bool reflected;\n'
+        enter += 'reflected=mirrorPass;\n'
+      }
       header += 'layout(location=0) out vec4 outColor;\n'
       body = body.replaceAll('gl_FragColor', 'outColor')
     }
@@ -263,6 +275,7 @@ export function compile(program, debug = () => {}) {
   return {
     vertex,
     fragment,
+    mirrorVariant: mirrorVariant || undefined,
     slots,
     attributes,
     uniforms,

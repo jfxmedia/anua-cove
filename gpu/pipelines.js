@@ -107,7 +107,9 @@ export function materialPipelines(device, library, geometry, parameters, images)
   function pipeline(mesh, p, out, shape) {
     const m = mesh.material
     const frontFace = mesh.matrixWorld.determinant() < 0 !== !!out.screen ? 'ccw' : 'cw'
+    const mirror = p.mirrorVariant && !!m.uniforms.reflected.value
     const key = [
+      mirror,
       out.formats,
       out.sampleCount,
       !!out.depth,
@@ -129,6 +131,7 @@ export function materialPipelines(device, library, geometry, parameters, images)
         vertex: { module: p.vertex, buffers: shape.layouts },
         fragment: {
           module: p.fragment,
+          constants: p.mirrorVariant ? { 0: Number(mirror) } : undefined,
           targets: out.formats.map((format) => ({ format, blend, writeMask: m.colorWrite ? 15 : 0 })),
         },
         primitive: {

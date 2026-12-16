@@ -6,7 +6,7 @@ import { clamp, land } from './coast.js'
 export const brushGLSL = `
 uniform sampler2D brushMap;
 float forestFloor(vec2 p) {
- return 6.*texture2D(brushMap,(p+vec2(48.,34.))/vec2(96.,104.)).r-1.;
+ return 6.*textureLod(brushMap,(p+vec2(48.,34.))/vec2(96.,104.),0.).r-1.;
 }
 `
 

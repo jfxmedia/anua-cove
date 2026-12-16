@@ -92,7 +92,7 @@ function surfaceTextures(world) {
 
 export async function prepareCove(
   renderer,
-  { world, sea, imprints, shadows, visibility, samples },
+  { world, sea, imprints, shadows, visibility, samples, reflected },
   progress,
 ) {
   const original = renderer.getRenderTarget()
@@ -138,7 +138,15 @@ export async function prepareCove(
     await nextPaint()
     visibility.prepareAll(2)
     camera.layers.set(2)
-    drawSamples(renderer, world, camera, target)
+    // WebGPU specializes the reflected flag when creating a pipeline.
+    // Warm the actual mirror variant at one sample, then the eye at MSAA.
+    const previous = reflected.value
+    try {
+      reflected.value = true
+      drawSamples(renderer, world, camera, target)
+    } finally {
+      reflected.value = previous
+    }
     progress('Preparing the jungle', 94)
     await nextPaint()
     visibility.prepareAll(0)
