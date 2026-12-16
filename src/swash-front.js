@@ -62,4 +62,24 @@ vec2 swashBead(vec2 p,float time,float pixelWidth){
  float core=1.-smoothstep(-blur,.0,dist);
  return vec2(rim,core)*smoothstep(.0,.14,age)*(1.-smoothstep(.79,.98,age));
 }
+
+// Two staggered drifts keep the cells moving through a reset.
+vec2 driftingBeads(vec2 p,vec2 travel,float phase,float clock,float pixelWidth){
+ float u=fract(phase),v=fract(u+.5);
+ return mix(swashBead(p-travel*(u-.5),clock,pixelWidth),
+            swashBead(p-travel*(v-.5)+vec2(.34,.7),clock,pixelWidth),abs(2.*u-1.));
+}
+
+// The advancing face can meet a returning sheet well before the dry line.
+// Follow the rising roller through its background height, leading it by
+// 14 ms. Local basins replace that pulse with solved surface and current.
+// Return signed distance in metres (positive behind the front) and activity.
+vec2 breakerFoot(vec2 pulse,vec2 gradient,vec2 velocity,float basinWeight,float depth){
+ float grade=length(gradient);
+ float forward=-dot(velocity,gradient)/max(.04,grade);
+ float drive=max(smoothstep(.065,.21,pulse.y),basinWeight*smoothstep(.12,.53,forward));
+ drive*=smoothstep(.035,.115,grade)*smoothstep(.006,.023,depth)*(1.-smoothstep(.31,.68,depth));
+ float front=pulse.x+.014*pulse.y+basinWeight*(depth-.024);
+ return vec2(front/max(.055,grade+.095*basinWeight),drive);
+}
 `

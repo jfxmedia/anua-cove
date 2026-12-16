@@ -99,6 +99,44 @@ try {
     const reflected = solid.map.map((v, i) => v - open.map[i])
     for (let i = 10; i <= 35; i++) f.advance(i / 10, p)
     const late = read()
+    // A steady current normal to the exposed wall. Probe the actual
+    // shore field in millimetres, independently of the moving wake tile.
+    const row = new Uint8Array(24 * 4)
+    function current(x, z) {
+      const map = currentMap.image.data
+      for (let i = 0; i < map.length; i += 4) {
+        map[i] = 128 + 80 * x
+        map[i + 1] = 128 + 80 * z
+      }
+      currentMap.needsUpdate = true
+    }
+    function pressure(x, z) {
+      current(x, z)
+      f.reset()
+      f.advance(0, p)
+      const profile = []
+      for (const tick of [2, 12, 22, 32]) {
+        f.advance(tick / 60, p)
+        profile.push(section())
+      }
+      const [front, near, far, lee] = profile.at(-1)
+      return { initial: profile[0][0], front, near, far, lee }
+    }
+    function section() {
+      renderer.readRenderTargetPixels(f.state, 16 * rocks.ppm - 12, 7 * rocks.ppm, 24, 1, row)
+      const mm = (i) => (256 * row[4 * i] + row[4 * i + 1] - 32768) / 320
+      return [mm(11), mm(9), mm(4), mm(18)]
+    }
+    const submerged = pressure(1, 0)
+    current(0, 0)
+    run('rock', false)
+    const parallel = pressure(0, 1)
+    const slow = pressure(0.45, 0)
+    const fast = pressure(1, 0)
+    current(0, 0)
+    for (let i = 42; i <= 92; i += 10) f.advance(i / 60, p)
+    const released = section()[0]
+    const reverse = pressure(-1, 0)
     const g = renderer.getContext()
     const result = {
       still: energy(still.map),
@@ -111,6 +149,7 @@ try {
       reflectedNear: energy(reflected, -2, -0.16),
       openEnergy: energy(open.map),
       lateEnergy: energy(late),
+      head: { submerged, parallel, slow, fast, reverse, released },
       idleStepMs: still.ms,
       activeStepMs: open.ms,
       error: g.getError(),
@@ -131,6 +170,16 @@ try {
   assert.equal(m.bankFar, 0)
   assert(m.reflectedNear > 0)
   assert(m.lateEnergy < m.openEnergy * 0.2)
+  const { submerged, parallel, fast, slow, reverse, released } = m.head
+  assert.equal(submerged.front, 0)
+  assert.equal(parallel.front, 0)
+  assert(fast.initial > 0 && fast.initial < fast.front)
+  assert(fast.front > fast.near && fast.near > fast.far && fast.far > 0)
+  assert(slow.front > 0 && 3 * slow.front < fast.front && fast.front < 48)
+  assert.equal(fast.lee, 0)
+  assert.equal(reverse.front, 0)
+  assert(Math.abs(reverse.lee - fast.front) < 1)
+  assert(Math.abs(released) < 0.25 * fast.front)
 } finally {
   await browser.close()
 }

@@ -29,6 +29,9 @@ float neighbour(vec4 pixel,float center){
 float rock(vec4 pixel){
  return pixel.r==0. && pixel.b>.5?1.:0.;
 }
+// Dry rock has no previous wave height. Its spare byte records how far
+// the top is exposed so that a passing crest can overtop a low stone.
+float exposureAt(vec4 v){return rock(v)*v.a;}
 `
 const propagate =
   common +
@@ -60,7 +63,7 @@ void main(){
    interval=(texelFetch(survey,stone,0).rg*255.-128.)/254.;
  float hit=step(interval.x,level)*step(level,interval.y);
  if(border<1./density||column<.004||hit>.5){
-  gl_FragColor=vec4(0.,0.,hit,0.);
+  gl_FragColor=vec4(0.,0.,hit,hit*smoothstep(.0,.035,interval.y-level));
   return;
  }
  at+=shift;
@@ -85,13 +88,24 @@ void main(){
  float front=rock(N)-rock(S), side=rock(E)-rock(W);
  float area=abs(front)+abs(side);
  if(area>0.){
+  // Sample outside the cells that already turn the current along the wall.
+  // Only the incoming normal component can generate stagnation head.
+  vec2 inward=normalize(vec2(side,front));
+  vec2 approach=(shoreRead(currents,p-.23*inward,0.).rg*255.-128.)/80.;
+  float speed=max(.0,dot(approach,inward));
+  float exposed=max(max(exposureAt(E),exposureAt(W)),max(exposureAt(N),exposureAt(S)));
+  float load=exposed*smoothstep(.004,.026,column)*smoothstep(.04,.34,speed);
+  float head=min(min(.048,.54*column),.84*speed*speed/19.62);
+  // Damped approach to a bounded height. A steady current must not add
+  // another impulse on every tick. The existing wave step spreads the rise.
+  velocity+=load*(.14*(head-h)-.31*velocity);
   float rise=(signal.a*255.-128.)/126.;
   float drive=sqrt(signal.g)*(.68+.32*smoothstep(-.32,.38,rise));
   float face=clamp(.6+front*.29+abs(side)*.11,.28,1.);
   float phase=sin(2.7*p.x+.82*p.y)+.52*sin(5.6*p.y-1.5*p.x);
   float packet=.81*sin(12.3*t+phase)+.56*sin(19.7*t-1.8*phase+2.3*p.x)
                +.28*cos(27.6*t+4.9*p.y+1.53*p.x);
-  velocity+=(.0108*courant)*drive*face*packet*min(1.32,area);
+  velocity+=(.0108*courant)*drive*face*packet*min(1.32,area)*(.37+.63*load);
  }
  if(emit){
   // A height impulse with a raised rim has nearly zero volume. Add it
@@ -122,13 +136,29 @@ void main(){
  }
  float ppm=nearField?wakeRegion.z*.125:density;
  vec4 here=texelFetch(state,at,0);
- if(here.r==0.){gl_FragColor=vec4(vec3(128./255.),0.);return;}
+ if(here.r==0. && (nearField||here.b<.5)){gl_FragColor=vec4(vec3(128./255.),0.);return;}
+ // Wet cells always have a one-texel border. A rock on that border
+ // must not read outside its own tile when extending the surface.
+ if(here.r==0. && (at.x==0||at.x==edge-1||at.y==0||at.y==textureSize(state,0).y-1)){
+   gl_FragColor=vec4(vec3(128./255.),0.);
+   return;
+ }
+ vec4 E=texelFetch(state,at+X,0),W=texelFetch(state,at-X,0);
+ vec4 N=texelFetch(state,at+Z,0),S=texelFetch(state,at-Z,0);
  float h=surface(here,0.);
- float e=surface(texelFetch(state,at+X,0),h),w=surface(texelFetch(state,at-X,0),h);
- float n=surface(texelFetch(state,at+Z,0),h),s=surface(texelFetch(state,at-Z,0),h);
+ float e=surface(E,h),w=surface(W,h),n=surface(N,h),s=surface(S,h);
+ // Continue the positive contact height one sample under the mesh to
+ // keep bilinear filtering from pulling the water down at the wall.
+ if(here.r==0.){
+   h=max(.0,max(max(e,w),max(n,s)));
+   gl_FragColor=vec4((128.+vec3(0.,0.,h*1770.))/255.,smoothstep(.001,.016,h));
+   return;
+ }
  vec2 slope=.5*ppm*vec2(e-w,n-s);
  float focus=max(0.,4.*h-e-w-n-s)*ppm;
- gl_FragColor=vec4((128.+vec3(slope*142.,h*1770.))/255.,min(1.,focus*3.4));
+ float wall=max(max(rock(E),rock(W)),max(rock(N),rock(S)));
+ float foam=wall*smoothstep(.001,.016,h);
+ gl_FragColor=vec4((128.+vec3(slope*142.,h*1770.))/255.,max(foam,min(1.,focus*3.4)));
 }
 `
 

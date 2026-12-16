@@ -42,6 +42,33 @@ test('wake strength comes from wet travel after collisions, surface swimming and
   assert(gas(move({})) > gas(move({ depth: 0.06 })))
   assert(gas(move({ swimming: true, y: 0.3 })) > 0)
 })
+test('a faster immersed object loads and aerates the incoming side, then releases it', () => {
+  const w = new WakeInput()
+  w.follow(pose(), 0)
+  const bow = (speed, depth) => {
+    w.moving('float', 7, 14, speed, 0, 0.16, depth, 0)
+    w.step(0)
+    let lift = 0,
+      air = 0,
+      net = 0
+    for (let i = 0; i < w.n * w.n; i++) {
+      const height = w.bytes[4 * i] - 128
+      net += height
+      if (i % w.n >= w.n / 2) {
+        lift += height
+        air += w.bytes[4 * i + 3]
+      }
+    }
+    assert(Math.abs(net) <= 2)
+    return { lift, air }
+  }
+  const slow = bow(0.35, 0.14)
+  const fast = bow(1.3, 0.14)
+  assert(slow.lift > 0 && fast.lift > slow.lift && fast.air > slow.air)
+  assert(bow(-1.3, 0.14).lift < 0)
+  assert.deepEqual(bow(1.3, 0), { lift: 0, air: 0 })
+})
+
 test('the two flanks shed opposite angular momentum and a bow wave', () => {
   const { bytes: b, n } = move({})
   const moment = [0, 0]

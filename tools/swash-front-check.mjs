@@ -38,6 +38,20 @@ export async function checkSwashFront(page) {
         vec2 p=vec2(.001*float(i),.01);
         value=vec4(swashBead(p,.0,.001),swashBead(p,.18,.001));
       }
+      if(k==14){
+        // A wave moves 32 mm over water already 16 cm deep.
+        float x=float(i)*.001;
+        vec2 slope=vec2(-.3,0.);
+        value=vec4(breakerFoot(vec2(.3*(.048-x),.3),slope,v,.0,.16),
+                   breakerFoot(vec2(.3*(.080-x),.3),slope,v,.0,.16));
+      }
+      if(k==15){
+        vec2 g=vec2(.16,0.);
+        value=vec4(breakerFoot(vec2(.01,-.3),g,v,.0,.16).y,
+                   breakerFoot(vec2(.01,.3),g,v,.0,1.).y,
+                   breakerFoot(vec2(0.),g,v,1.,.024).y,
+                   breakerFoot(vec2(0.),g,-v,1.,.024).y);
+      }
       samples[128*k+i]=value;
     }`
   const source = glslang().compileGLSL(shader, 'compute', true)
@@ -49,7 +63,7 @@ export async function checkSwashFront(page) {
         layout: 'auto',
         compute: { module: device.createShaderModule({ code }) },
       })
-      const count = 14
+      const count = 16
       const size = 128 * count * 16
       const buffer = device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC })
       const read = device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
@@ -73,7 +87,7 @@ export async function checkSwashFront(page) {
     }
   }, code)
   const [advance, flipped, rotated, ...quiet] = rows.slice(0, 10)
-  const [rising, draining, foam, beads] = rows.slice(10)
+  const [rising, draining, foam, beads, roller, limits] = rows.slice(10)
   for (const row of [flipped, rotated, rising])
     assert(row.every((value, i) => Math.abs(value - advance[i]) < 1e-5))
   const roll = advance.filter((_, i) => i % 4 === 2)
@@ -92,5 +106,9 @@ export async function checkSwashFront(page) {
   assert(beads.every((v) => v >= 0 && v <= 1))
   assert(beads.some((v, i) => i % 4 === 0 && v > 0.7 && beads[i + 1] < 0.2))
   assert(beads.some((v, i) => i % 4 === 0 && Math.abs(v - beads[i + 2]) > 0.25))
+  const crossing = (offset) => roller.findIndex((v, i) => i % 4 === offset && v < 0) >> 2
+  assert.equal(crossing(2) - crossing(0), 32)
+  assert(roller.every((v, i) => i % 2 === 0 || v === 1))
+  assert.deepEqual(limits.slice(0, 4), [0, 0, 1, 0])
   console.log('WebGPU swash verified, roll and bubble peaks in mm', peak + 0.5, front + 0.5)
 }
