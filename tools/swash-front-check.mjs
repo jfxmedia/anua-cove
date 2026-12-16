@@ -1,8 +1,5 @@
-// Run the material's profile through the same GLSL -> SPIR-V -> WGSL
-// translation used by the island. Only this offline probe reads back results.
 import assert from 'node:assert/strict'
-import glslang from '@webgpu/glslang'
-import { translate } from 'naga-wasm'
+import { readProfiles } from './gpu-profile.mjs'
 import { swashFrontGLSL } from '../src/swash-front.js'
 
 export async function checkSwashFront(page) {
@@ -54,38 +51,7 @@ export async function checkSwashFront(page) {
       }
       samples[128*k+i]=value;
     }`
-  const source = glslang().compileGLSL(shader, 'compute', true)
-  const code = translate({ from: 'spirv', to: 'wgsl', source })
-  const rows = await page.evaluate(async (code) => {
-    const device = await (await navigator.gpu.requestAdapter()).requestDevice()
-    try {
-      const pipeline = await device.createComputePipelineAsync({
-        layout: 'auto',
-        compute: { module: device.createShaderModule({ code }) },
-      })
-      const count = 16
-      const size = 128 * count * 16
-      const buffer = device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC })
-      const read = device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
-      const group = device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(0),
-        entries: [{ binding: 0, resource: { buffer } }],
-      })
-      const encoder = device.createCommandEncoder()
-      const pass = encoder.beginComputePass()
-      pass.setPipeline(pipeline)
-      pass.setBindGroup(0, group)
-      pass.dispatchWorkgroups(2, count)
-      pass.end()
-      encoder.copyBufferToBuffer(buffer, 0, read, 0, size)
-      device.queue.submit([encoder.finish()])
-      await read.mapAsync(GPUMapMode.READ)
-      const data = new Float32Array(read.getMappedRange())
-      return Array.from({ length: count }, (_, i) => [...data.slice(512 * i, 512 * (i + 1))])
-    } finally {
-      device.destroy()
-    }
-  }, code)
+  const rows = await readProfiles(page, shader, 16)
   const [advance, flipped, rotated, ...quiet] = rows.slice(0, 10)
   const [rising, draining, foam, beads, roller, limits] = rows.slice(10)
   for (const row of [flipped, rotated, rising])

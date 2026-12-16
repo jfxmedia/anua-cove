@@ -10,6 +10,8 @@ const W = +(process.env.W || 640),
   H = +(process.env.H || 600),
   repeats = +(process.env.RUNS || 1)
 const poses = {
+  knees: [-2.4, -5.9, 0, 0.096, 4.7, 9.7, true, Math.PI, -2],
+  rocks: [-4.85, -5.4, 2.55, -0.48, 10.91, 9.7],
   brim: [6.48, 14.16, 0.47, -0.56, 7.2, 9.72, true, -1.84, -3.35],
   wade: [7.79, 14.75, -2.09, -0.69, 4.82, 9.72, true, 0.38, -3.35],
   shade: [6.24, 14.25, 1.32, -0.65, 5.26, 9.82, true, -2.66, -2.8],
@@ -93,18 +95,25 @@ try {
                 'if(path<=.015){',
                 'if(path<=.015){gl_FragColor=vec4(.95,0.,.7,1.);return;',
               )
-            else
+            else {
+              const fallback = [
+                'if(foreground(z,bend,down,drop,here))return thickness+here;',
+                'if(z*(down.x+down.y*bend)<drop){behind=uv;return thickness+here;}',
+                'behind=uv;z=thickness+here;',
+              ].find((guard) => saved.includes(guard))
+              if (!fallback) throw new Error('Missing refraction guard')
               plane.fragmentShader = saved
-                .replace('behind=uv;z=thickness+here;', 'behind=uv;z=-1.;')
+                .replace(fallback, fallback.replace('thickness+here', '-1.'))
                 .replace(
                   'float path=max(.0,baseDepth-here);',
                   'if(baseDepth<0.){gl_FragColor=vec4(.95,0.,.7,1.);return;}float path=max(.0,baseDepth-here);',
                 )
+            }
           }
           if (mode === 'flat')
             plane.fragmentShader = saved.replace(
-              'offset*=mix(.06,1.,smoothstep(.018,.56,thickness));',
-              'offset=vec2(0.);',
+              'float baseDepth=refractionDepth(',
+              'offset=vec2(0.);float baseDepth=refractionDepth(',
             )
           if (mode === 'nomirror') plane.fragmentShader = saved.replace(/water=mix\(water,refl,.*?;/, '')
           if (mode !== 'normal' && saved === plane.fragmentShader)

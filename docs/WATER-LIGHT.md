@@ -13,9 +13,17 @@ These are local WebGL renders. The pink diagnostic runs only in the offline chec
 
 [The water shader](../src/water.js) looks up the bottom at a displaced screen coordinate. The opaque buffer also contains the hat, shirt, banks and stones. When that lookup landed on something close, the old code switched instantly to the original coordinate. These pixels saw a different part of the sand. The outline traced the foreground object displaced by the refraction offset.
 
-The replacement reconstructs height along the displaced camera ray. It checks a little past the intended lookup and tests halfway along long displacements near the camera. Only where a crossing is detected does it bisect the interval to find safe water, allowing for the bilinear colour footprint. A smooth ramp eases the bend before the edge. In third person the projected dry portion of the body also limits the bend around thin features like the brim. Submerged body parts, caustics and reflections remain visible.
+The earlier fix checked the height along the displaced camera ray. In third person it also reduced refraction within 1.06 m of the projected body. That made lines of light on the bottom curl around the character, even in water with no obstruction.
+
+The [shared refraction shader](../src/refraction.js) now uses the same depth tests in both cameras. It limits the projected ray as a whole at grazing angles and near the frame border. The water surface, sun patterns and mirror keep their own motion.
+
+- On a submerged surface, reciprocal camera depth varies linearly along the screen projection of a straight ray. When the ray passes behind the measured surface, interpolate the crossing in reciprocal depth and check the corrected sample once. This is exact for a single plane within the tested interval.
+- At a foreground silhouette, check beyond the target and halfway along long local displacements. Refine a detected crossing at most six times and ease back to leave room for the bilinear colour sample. All lookups use the existing opaque depth texture.
+- Run `npm run check:webgpu` to exercise the actual shader against a sloped shelf, a post, a moving silhouette and the viewport edge. For the scene check use `VIEWS=knees,knees-mask,rocks,rocks-mask node tools/water-light-check.mjs`.
 
 A screen buffer can never reveal the ground hidden behind an opaque object. Thin, overlapping surfaces can still exhaust the safe interval. The diagnostic counts pixels where the guard had to revert immediately, across the **whole frame**. The count only measures this particular failure mode.
+
+Historical measurements from the original outline fix follow.
 
 | Fixed 580 × 600 view | Previous hard fallback | Remaining hard fallback |
 | --- | ---: | ---: |

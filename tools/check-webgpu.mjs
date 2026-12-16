@@ -2,6 +2,7 @@
 // SwiftShader checks correctness only. Do not publish these timings as FPS.
 import { launch } from './browser.mjs'
 import { checkSwashFront } from './swash-front-check.mjs'
+import { checkRefraction } from './refraction-check.mjs'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -223,6 +224,7 @@ try {
   await capture('dive')
   assert.equal(frames.size, 7)
   await checkSwashFront(page)
+  await checkRefraction(page)
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
   assert.deepEqual(errors, [])
   console.log('WebGPU island passed on', await page.evaluate(() => anua.driver))
