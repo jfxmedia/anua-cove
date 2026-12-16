@@ -1,0 +1,218 @@
+import { smooth } from './coast.js'
+import { surveyIndex } from './shore-pages.js'
+import { channelWeight } from './spring-layout.js'
+
+// Follow the two wet faces across ~half a metre. The component shared by
+// both flows carries a glancing seam along the shore. Only the inward
+// components make a fold. A rotating eddy has no net compression.
+const D = Math.SQRT1_2
+const directions = [
+  [1, 0],
+  [0, 1],
+  [D, D],
+  [D, -D],
+]
+
+function thickness(s, i) {
+  return s.previousHeight[i] - ((s.contact.signal[4 * i + 2] * 1.12) / 255 - 0.66)
+}
+
+export function crossing(s, i, step, depth, rise, hit) {
+  if (depth <= 0.008 || rise <= 0.012) return 0
+  const { velocityX: u, velocityZ: v, w, advected, flow } = s
+  const row = step * w
+  const compression = u[i - step] - u[i + step] + v[i - row] - v[i + row]
+  if (compression < 0.13 || flow.distance[i] <= step) return 0
+  let best = 0.066
+  for (let axis = 0; axis < 4; axis++) {
+    const [ax, az] = directions[axis]
+    const stride = Math.sign(ax) + Math.sign(az) * w
+    const off = step * stride
+    const l = i - off,
+      r = i + off
+    const closing = Math.min(u[l] * ax + v[l] * az, -u[r] * ax - v[r] * az)
+    if (closing <= best || !advected[l] || !advected[r]) continue
+    const dx = u[l] - u[r],
+      dz = v[l] - v[r]
+    if (Math.abs(dx * az - dz * ax) > 2.6 * closing) continue
+    // Do not bridge a dry tongue or a thin rock between the two probes.
+    let wet = true
+    for (let k = 1; k <= step; k++) {
+      const a = i - k * stride,
+        b = i + k * stride
+      if (
+        !advected[a] ||
+        !advected[b] ||
+        flow.distance[a] === 0 ||
+        flow.distance[b] === 0 ||
+        thickness(s, a) < 0.006 ||
+        thickness(s, b) < 0.006
+      )
+        wet = false
+    }
+    if (!wet) continue
+    best = closing
+    const norm = 1 / Math.sqrt(dx * dx + dz * dz)
+    hit.nx = dx * norm
+    hit.nz = dz * norm
+  }
+  return (
+    smooth(0.066, 0.34, best) *
+    smooth(0.012, 0.17, rise) *
+    smooth(0.008, 0.033, depth) *
+    (1 - smooth(0.19, 0.56, depth))
+  )
+}
+
+// The mobile load comes from a turbulent bore on a shallow bed. A swift
+// return current can rework sand, but slow drainage cannot keep it aloft.
+export function pickup(depth, rise, speed2, breaker, fold) {
+  const energy = Math.max(fold, breaker, smooth(0.018, 0.19, rise))
+  const stir = Math.max(
+    energy * smooth(0.009, 0.26, speed2),
+    0.63 * fold,
+    0.47 * smooth(0.36, 1.24, speed2),
+  )
+  return stir * smooth(0.001, 0.009, depth) * (1 - smooth(0.04, 0.185, depth))
+}
+
+// Reuse BA above the sand tile. Night flashes own RG. The grid follows the
+// player in whole cells so surface filaments and sand keep world positions
+// across steps, camera turns and transitions between the two shore surveys.
+export function surfContact(s) {
+  const atlas = s.atlas.image
+  const left = 3 * s.pool.w,
+    top = 4 * s.sand.h + 4
+  const scale = s.w / 96,
+    size = 15 * scale
+  if (size > 3 * s.sand.w || top + size > atlas.height) throw Error('No space for swash contact')
+  const uv = [
+    scale / atlas.width,
+    scale / atlas.height,
+    (left + size / 2) / atlas.width,
+    (top + size / 2) / atlas.height,
+  ]
+  const shift = { x: 0, z: 0 }
+  const event = { power: 0 }
+  const hit = { nx: 0, nz: 0 }
+  const indices = new Int32Array(size * size)
+  let old = new Float32Array(2 * size * size),
+    next = new Float32Array(old.length)
+  let last,
+    prevX,
+    prevZ,
+    nextSpray = 0,
+    active = false
+  function reset() {
+    last = undefined
+    nextSpray = 0
+  }
+  function advance(p) {
+    const time = s.last
+    if (last === time) return
+    const dt = time - last
+    const fresh = last === undefined || dt <= 0 || dt >= 0.36
+    const x0 = Math.round(p.x * scale),
+      z0 = Math.round(p.z * scale)
+    const dx = x0 - prevX,
+      dz = z0 - prevZ
+    prevX = x0
+    prevZ = z0
+    last = time
+    shift.x = x0 / scale
+    shift.z = z0 / scale
+    const decay = fresh ? 0 : Math.exp(-dt / 0.52)
+    const settle = fresh ? 0 : Math.exp(-dt / 0.19)
+    const w = s.w,
+      signal = s.contact.signal
+    event.power = 0
+    if (fresh) nextSpray = time + 0.04
+    const moved = fresh || dx !== 0 || dz !== 0
+    let visible = false
+    for (let b = 0; b < size; b++) {
+      const z = (z0 + b + 0.5) / scale - 7.5
+      let out = 4 * (left + (top + b) * atlas.width) + 2
+      for (let a = 0; a < size; a++, out += 4) {
+        const x = (x0 + a + 0.5) / scale - 7.5
+        const k = 2 * (a + b * size)
+        next[k] = next[k + 1] = atlas.data[out] = atlas.data[out + 1] = 0
+        if (moved) {
+          const i = surveyIndex(x, z, w, s.pages)
+          indices[k / 2] =
+            i < 0 ||
+            !s.advected[i] ||
+            s.flow.distance[i] <= 1 ||
+            s.data[4 * i + 3] > 128 ||
+            channelWeight(x, z) > 0.1
+              ? -1
+              : i
+        }
+        const i = indices[k / 2]
+        if (i < 0) continue
+        const d = thickness(s, i)
+        if (d < 0.001 || d > 0.58) continue
+        const outer = i >= s.pageSize
+        if (outer ? !s.sectors.outer : !s.sectors.cove) continue
+        const u = s.velocityX[i],
+          v = s.velocityZ[i]
+        const rise = (signal[4 * i + 3] - 128) / 252
+        const step = outer ? 1 : Math.round(w / 192)
+        const col = i % w,
+          row = i % s.pageSize
+        const fold =
+          col >= step && col < w - step && row >= step * w && row < s.pageSize - step * w
+            ? crossing(s, i, step, d, rise, hit)
+            : 0
+        let sand = pickup(d, rise, u * u + v * v, s.current[4 * i + 2] / 255, fold)
+        let remnant = 0
+        if (!fresh) {
+          const ax = a + dx - u * dt * scale,
+            az = b + dz - v * dt * scale
+          if (ax >= 0 && az >= 0 && ax < size - 1 && az < size - 1) {
+            const j = 2 * ((ax | 0) + size * (az | 0))
+            const fx = ax - (ax | 0),
+              fz = az - (az | 0)
+            for (let c = 0; c < 2; c++) {
+              const m = j + c,
+                n = m + 2 * size
+              const carried =
+                (old[m] * (1 - fx) + old[m + 2] * fx) * (1 - fz) +
+                (old[n] * (1 - fx) + old[n + 2] * fx) * fz
+              if (c) remnant = carried * decay
+              else sand = Math.max(sand, carried * settle)
+            }
+          }
+        }
+        const seam = Math.max(remnant, fold)
+        if (sand < 0.002 && seam < 0.002) continue
+        visible = true
+        next[k] = sand
+        next[k + 1] = seam
+        atlas.data[out] = Math.round(255 * sand)
+        atlas.data[out + 1] = Math.round(255 * seam)
+        // Pick one nearby fresh impact. The spray pass coalesces it
+        // with any overlap from the existing basin or rock emitters.
+        if (time < nextSpray || fold < 0.58 || remnant > 0.23) continue
+        const distance2 = (x - p.x) ** 2 + (z - p.z) ** 2
+        const power = 0.52 * fold * (1 - smooth(4, 36, distance2))
+        if (power > Math.max(0.14, event.power)) {
+          event.power = power
+          event.x = x
+          event.y = s.previousHeight[i]
+          event.z = z
+          event.nx = hit.nx
+          event.nz = hit.nz
+          event.along = 0.5 * (hit.nx * v - hit.nz * u)
+        }
+      }
+    }
+    const tmp = old
+    old = next
+    next = tmp
+    if (event.power) nextSpray = time + 0.14
+    if (visible || active) s.atlas.needsUpdate = true
+    active = visible
+    if (event.power) return event
+  }
+  return { advance, reset, uv, shift }
+}

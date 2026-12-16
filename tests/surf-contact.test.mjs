@@ -1,0 +1,167 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { crossing, pickup, surfContact } from '../src/surf-contact.js'
+import { rockSpray } from '../src/spray.js'
+import { surveyIndex } from '../src/shore-pages.js'
+import { Swash } from '../src/swash.js'
+import { swellTest } from './swell-fixture.mjs'
+
+function flat(w) {
+  const n = (w * w * 3) / 4
+  const signal = new Uint8Array(n * 4)
+  for (let i = 0; i < n; i++) {
+    signal[4 * i + 2] = 150
+    signal[4 * i + 3] = 180
+  }
+  return {
+    w,
+    pages: 1,
+    pageSize: n,
+    previousHeight: new Float32Array(n).fill(0.04),
+    velocityX: new Float32Array(n),
+    velocityZ: new Float32Array(n),
+    advected: new Uint8Array(n).fill(1),
+    contact: { signal },
+    flow: { distance: new Float32Array(n).fill(99) },
+  }
+}
+
+test('a wet rising glancing collision follows relative motion and rejects shear or dry gaps', () => {
+  const s = flat(24)
+  const i = 12 + 8 * s.w
+  const hit = {}
+  const meet = () => crossing(s, i, 2, 0.04, 0.19, hit)
+  s.velocityX.fill(0.4)
+  assert.equal(meet(), 0)
+  s.velocityZ.fill(0.4)
+  s.velocityX[i + 2] = -0.4
+  assert.equal(meet(), 1)
+  assert.equal(hit.nx, 1)
+  assert.equal(hit.nz, 0)
+  assert.equal(crossing(s, i, 2, 0.04, -0.2, hit), 0)
+  assert.equal(crossing(s, i, 2, 0.002, 0.2, hit), 0)
+  s.previousHeight[i - 1] = -0.02
+  assert.equal(meet(), 0)
+  s.previousHeight[i - 1] = 0.04
+  s.flow.distance[i] = 1
+  assert.equal(meet(), 0)
+  s.flow.distance[i] = 99
+  s.velocityZ[i + 2 * s.w] = 1.3
+  assert.equal(meet(), 0)
+  s.velocityX.fill(0)
+  s.velocityZ.fill(0)
+  s.velocityX[i - 2 * s.w] = 0.9
+  s.velocityX[i + 2 * s.w] = -0.9
+  assert.equal(meet(), 0)
+})
+
+test('sand needs energy and a shallow bed, with weaker resuspension in fast backwash', () => {
+  const bore = pickup(0.03, 0.24, 0.75, 0.1, 0)
+  const backwash = pickup(0.03, -0.24, 0.75, 0, 0)
+  assert(bore > backwash && backwash > 0)
+  assert.equal(pickup(0.03, 0, 0, 0, 0), 0)
+  assert.equal(pickup(0.32, 0.24, 0.75, 1, 1), 0)
+  assert.equal(pickup(0.0005, 0.24, 0.75, 1, 1), 0)
+  assert(pickup(0.03, 0.08, 0, 0, 1) > 0.5)
+})
+
+test('a moving tile keeps world history, clears sand before foam and never replays spray', () => {
+  const s = flat(384)
+  const atlas = { width: 350, height: 216, data: new Uint8Array(350 * 216 * 4).fill(73) }
+  Object.assign(s, {
+    sectors: { cove: true },
+    current: new Uint8Array(4 * s.pageSize),
+    data: new Uint8Array(4 * s.pageSize),
+    pool: { w: 60 },
+    sand: { w: 36, h: 33 },
+    atlas: { image: atlas },
+    last: 0,
+  })
+  const field = surfContact(s)
+  const p = { x: 0, z: 0 }
+  const x = -0.125,
+    z = 0.125
+  const i = surveyIndex(x, z, s.w, 1)
+  function sample() {
+    const [sx, sz, ox, oz] = field.uv
+    const col = Math.floor((ox + sx * (x - field.shift.x)) * atlas.width)
+    const row = Math.floor((oz + sz * (z - field.shift.z)) * atlas.height)
+    const k = 4 * (row * atlas.width + col)
+    return Array.from(atlas.data.slice(k, k + 4))
+  }
+  field.advance(p)
+  s.last = 0.05
+  s.velocityX[i - 2] = 0.5
+  s.velocityX[i + 2] = -0.5
+  const event = field.advance(p)
+  assert(event.power > 0)
+  assert.equal(field.advance(p), undefined)
+  const spray = rockSpray({ cells: [], rocks: { outlets: [] }, flow: { map: { image: {} } } }, false)
+  const drops = [],
+    hits = []
+  const tick = (time, event) =>
+    spray.step(
+      time,
+      p,
+      (d) => drops.push(d),
+      (e) => hits.push(e),
+      event,
+    )
+  tick(0)
+  tick(0.05, event)
+  tick(0.065, field.advance(p))
+  assert.equal(hits.length, 1)
+  assert.equal(hits[0].wall, false)
+  assert(drops.some((d) => d.vx > 0) && drops.some((d) => d.vx < 0))
+  assert(drops.every((d) => d.vy < 1.55))
+  const initial = sample()
+  assert(initial[2] > 100 && initial[3] === 255)
+  s.velocityX.fill(0)
+  p.x = 1
+  for (const t of [0.15, 0.25, 0.35, 0.45]) {
+    s.last = t
+    field.advance(p)
+  }
+  const [r, g, sand, seam] = sample()
+  assert.equal(r, 73)
+  assert.equal(g, 73)
+  assert(sand < 25 && seam > 100)
+  field.reset()
+  field.advance(p)
+  assert.deepEqual(sample(), [73, 73, 0, 0])
+})
+
+swellTest('the same contact field runs on the outer shore in JS and Wasm', () => {
+  const s = new Swash(true, true)
+  s.flow.bake()
+  s.installPool(true)
+  const p = { x: 0, z: 64.83 }
+  const wasm = s.kernel
+  assert.ok(wasm)
+  function trace(kernel) {
+    s.kernel = kernel
+    s.reset()
+    const field = surfContact(s)
+    const values = []
+    for (let j = 0; j < 16; j++) {
+      s.update(18 + j / 15, 9.7, p)
+      field.advance(p)
+      const { data, width } = s.atlas.image
+      let sand = 0,
+        seam = 0
+      for (let y = 0; y < 60; y++)
+        for (let x = 0; x < 60; x++) {
+          const k = 4 * ((y + 4 * s.sand.h + 4) * width + 3 * s.pool.w + x)
+          sand = Math.max(sand, data[k + 2])
+          seam = Math.max(seam, data[k + 3])
+        }
+      values.push([sand, seam])
+    }
+    return values
+  }
+  const fast = trace(wasm)
+  assert(fast.some(([sand]) => sand > 60))
+  assert(fast.some(([, seam]) => seam > 60))
+  const ref = trace(null)
+  fast.forEach((v, i) => v.forEach((x, j) => assert(Math.abs(x - ref[i][j]) <= 1)))
+})

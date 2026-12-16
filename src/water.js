@@ -17,6 +17,7 @@ import { first, uniform } from './atmosphere.js'
 import { entryProfile, stoneEntry, throwSpray } from './stone-entry.js'
 import { spillingCrests } from './spilling.js'
 import { swashFrontGLSL } from './swash-front.js'
+import { surfContact } from './surf-contact.js'
 import { rockSpray } from './spray.js'
 import { rockSheets } from './rock-sheets.js'
 import { rng, land, inset } from './coast.js'
@@ -62,6 +63,8 @@ vec4 chopAt(vec2 p,float level){return textureLod(seaMaps,vec3(p,1.),level);}
   `
 uniform int mirrorDetail;
 uniform float foamAmount;
+uniform vec4 surfUV;
+uniform vec2 surfShift;
 uniform vec4 clouds[7];
 uniform mat4 projectionMatrix;
 uniform highp sampler2DArray currentMap,rockFlow;
@@ -120,6 +123,17 @@ void main(){
  float collision=transported.a*validFlow;
  float breaking=max(transported.b*validFlow,breakerStrength(vec3(crest,pulse),waterDepth,crest-waterDepth));
  float channel=channelMix(p);
+ // Only nearby shallows need the two transported fields. Filter the last
+ // metre well inside the tile, including when a camera follows from behind.
+ vec2 load=vec2(0.);
+ vec2 at=p-surfShift;
+ float range=max(abs(at.x),abs(at.y));
+ if(range<7.2 && waterDepth<.59 && channel<.99){
+   load=textureLod(poolMap,at*surfUV.xy+surfUV.zw,0.).ba;
+   load*=(1.-smoothstep(5.9,7.2,range))*(1.-channel)*live;
+ }
+ float foldStrength=load.y*smoothstep(.005,.025,column)*(1.-smoothstep(.31,.59,waterDepth));
+ collision=max(collision,smoothstep(.19,.92,foldStrength));
  vec4 stream=vec4(0.);
  if(channel>0.)stream=springAt(p);
  // A dry bank has zero tracer mass. Extend the clear-water optical
@@ -350,6 +364,27 @@ void main(){
  vec2 transport=velocity*(1.+.46*jet);
  vec3 microFilm=advect(p+a*.064,transport,.81,1.65,.13);
  float bubbles=microFilm.b;
+ // A moving bore lifts sand just behind the millimetre-thin contact.
+ // Mix into the transmitted ray below the air, reflections and foam.
+ float lifted=0.;
+ if(waterDepth<.22 && sand>.0){
+   float roll=max(toe.z+.55*toe.w, .82*sheetEdge*speedMask*max(rising,breaking));
+   lifted=max(load.x,roll)*sand*(1.-history.a)*smoothstep(.001,.008,column)
+          *(1.-smoothstep(.085,.22,waterDepth));
+   float billow=sat(.19+.69*microFilm.r+.37*grain+.81*c.y);
+   vec3 grains=vec3(.43,.26,.115)*(.55*ambient+.48*vis*direct);
+   // Wind the finest aggregates through the travelling folds. Below a
+   // pixel they merge into the warm translucent suspension.
+   float closeSand=lifted*(1.-smoothstep(.000006,.000087,span2));
+   if(closeSand>.025){
+     vec2 cell=(p+.022*c+.015*microFilm.rg)*93.;
+     vec3 seed=bubbleSeed(cell);
+     vec2 delta=fract(cell)-.5-(seed.xy-.5)*.61;
+     float speck=1.-smoothstep(.005,.046+4600.*span2,dot(delta,delta));
+     grains*=1.+closeSand*speck*(3.2*seed.z-1.1);
+   }
+   water=mix(water,grains,lifted*(.23+.5*billow));
+ }
  float aerated=sat(.49*breaking+.53*collision+.32*history.g+.27*raft.g+.17*ridge*rising);
  aerated*=smoothstep(.024,.32,column)*(1.-headwater);
  vec3 froth=(ambient*.76+vis*direct*.31)*vec3(.29,.62,.57);
@@ -521,6 +556,15 @@ void main(){
  float loaded=max(scatter.w*max(eddy,history.a),trail.w);
  float bow=smoothstep(.001,.012,scatter.z)*smoothstep(.08,.65,loaded)*live*
            smoothstep(.003,.024,column)*min(1.,foamAmount);
+ // A short white fold at a crossing. As the load settles out, leave
+ // just the drifting walls around open cells over the visible bed.
+ float shallow=sand*history.g*smoothstep(.003,.022,column)*(1.-smoothstep(.048,.145,waterDepth));
+ float churning=max(foldStrength, lifted*sheetEdge);
+ float strands=web*web*(.22+.78*cellular);
+ foam*=1.-.49*shallow*(1.-strands)*(1.-foldStrength);
+ float edging=churning*(.18+.57*strands+.25*bubbles)+.36*shallow*strands;
+ foam=max(foam,min(1.,foamAmount)*sat(edging));
+ bow=max(bow,min(1.,foamAmount)*smoothstep(.33,.96,churning)*(.42+.5*web));
  if(bow>.003){
    vec2 along=velocity+shear+.27*turn*dot(velocity,turn);
    vec2 cell=driftingBeads(.74*(p+.024*rebound),.095*along,8.*t,4.4*t,.74*pixelWidth);
@@ -575,6 +619,7 @@ void main(){
    float air=sat(.95*history.g+.69*breaking+.38*collision);
    float flecks=smoothstep(.21,.57,.46*microFilm.g+.39*bubbles+.15*f.g);
    float fringe=swashFoam(toe.zw,clumps,flecks,air);
+   fringe=max(fringe,lifted*toe.z*(.35+.65*flecks));
    float closeUp=(1.-smoothstep(.0023,.008,pixelWidth))*smoothstep(.012,.25,toe.w);
    float glisten=0.;
    if(closeUp>.001){
@@ -596,6 +641,7 @@ void main(){
 }`
 export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   const flashes = flashField(swash)
+  const surf = surfContact(swash)
   u.flashUV.value.fromArray(flashes.uv)
   const wavelets = waveletField(renderer, swash, u)
   const x = compact ? 176 : 428,
@@ -621,6 +667,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     ...u,
     ...projection,
     currentMap: uniform(swash.currentMap),
+    surfUV: uniform(new T.Vector4(...surf.uv)),
+    surfShift: uniform(new T.Vector2()),
   }
   // A shared edge at the creek and headlands avoids cracks between grids.
   // Skip the dry interior without dropping the far side of any beach.
@@ -849,10 +897,12 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     wavelets.wake.aerate(x, z, t, power, wall ? nx : 0, wall ? nz : 0)
   }
   function step(t, p) {
+    const crossing = surf.advance(p)
+    params.surfShift.value.set(surf.shift.x, surf.shift.z)
     u.flashBlend.value = flashes.advance(t, u.plankton.value, p)
     u.flashShift.value.set(flashes.shift.x, flashes.shift.z)
     entry.step(t, wavelets.wake)
-    wash.step(t, p, emit, onBreak)
+    wash.step(t, p, emit, onBreak, crossing)
     sheets.step(t, p, emit)
     lips.step(t, p, collapse)
     if (import.meta.env?.MODE === 'water') swash.spring.study.step(t, p, impact, emit, wavelets.wake)
@@ -912,6 +962,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   function reset() {
     total = index = 0
     flashes.reset()
+    surf.reset()
     wavelets.reset()
     wash.reset()
     sheets.reset()

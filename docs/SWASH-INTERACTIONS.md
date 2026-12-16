@@ -15,6 +15,14 @@ This is an offline study of the [v0.052 source](https://github.com/jfxmedia/anua
 
 The first two clips are identified as Thailand by their publishers. The last two are detail references for more energetic events. All times are clip positions. There is no calibrated distance or clock for estimating speeds from these shots.
 
+## Crossings and sand pickup
+
+In [the incoming sheet at 00:05–00:11](https://mixkit.co/free-stock-video/beach-shore-with-foamy-waves-arriving-51481/) the compact white edge spreads into islands of foam separated by open water. [The stronger breaking shore at 00:03–00:08](https://mixkit.co/free-stock-video/sea-waves-reaching-the-beach-sand-35094/) shows a warmer, cloudier band close to the bed. Color alone cannot identify suspended sand. [Swash zone dynamics](https://www.coastalwiki.org/wiki/Swash_zone_dynamics) describes pickup by the collapsing bore and local shear, transport in the uprush and renewed pickup in fast backwash. [Swash](https://www.coastalwiki.org/wiki/Swash) discusses settling and infiltration.
+
+[Surf contact](../src/surf-contact.js) samples the completed velocity and depth fields on both coastal surveys. Rising water with converging wet neighbors can fold at an angle or head-on. A fast parallel current, a rotating eddy and a dry gap do not qualify. The strongest fresh impact can feed the existing two-sided spray and bubble emitters. This responds to motion resolved by the shore simulation and leaves the source wave heights and momentum unchanged.
+
+A 15 m square around the player carries sand and foam independently. With no new source the concentration falls to about 37% after 0.19 s for sand and 0.52 s for the collision foam. These are visual tuning values. They do not measure individual grain velocities or sediment mass. The water shader colors the transmitted light below the foam and suppresses unresolved specks. The fields share the blue and alpha channels above the sand tile with nighttime flashes in red and green, so the sampler count stays fixed.
+
 ## A wave in the existing game simulation
 
 The [inlet](TIDE-POOL.md) and [sand](ROLLERS.md) already have a depth-averaged, finite-volume solver with a mobile foam tracer. These are fixed cells in that model. Positive Z points inland here.

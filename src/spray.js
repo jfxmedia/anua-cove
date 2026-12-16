@@ -64,7 +64,7 @@ export function rockSpray(swash, compact) {
     dripRandom = rng(62157)
     for (const a of ledges) a.load = 0
   }
-  function step(t, p, add, onBreak) {
+  function step(t, p, add, onBreak, crossing) {
     if (t < previous) reset()
     const dt = previous < 0 ? 0 : Math.min(0.125, t - previous)
     previous = t
@@ -173,6 +173,10 @@ export function rockSpray(swash, compact) {
         const along = 0.38 * (nx * pool.model.v[i] - nz * pool.model.u[i])
         burst(x, pool.level(x, z, t), z, power, nx, nz, along, false)
       }
+    }
+    if (crossing) {
+      const { x, y, z, power, nx, nz, along } = crossing
+      burst(x, y, z, power, nx, nz, along, false)
     }
     const k = compact ? 11 : 17
     for (const { x, y, z, i, nx, nz, wave } of nearbySites(p)) {
