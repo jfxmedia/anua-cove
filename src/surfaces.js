@@ -623,16 +623,23 @@ ${groundShader}
  col+=direct*sh*ggx(n,v,rough,spec)*(.74-.32*film)*(1.-.93*subsurface);
  if(film>.014){
   vec3 refl=reflect(-v,n);
-  float fres=pow(1.-sat(dot(n,v)),4.);
   float skyAccess=sat(.06+.94*openSky+dot(refl.xz,roomLight.gb));
-  vec3 reflectedColor=mix(fill*.36,skyColor(refl),skyAccess*smoothstep(-.08,.19,refl.y));
   #ifdef GROUND
+   // A draining sheet reflects the coast even in a palm's shadow.
+   // Direct sunlight is already shadowed in the specular term above.
+   float ct;
+   float fresnel=waterFresnel(sat(dot(n,v)),ct)*film*(.64+.36*film);
+   vec3 reflectedColor=mix(fill*.36,skyColor(refl,0.),skyAccess*smoothstep(-.08,.19,refl.y));
    // Reuse the same mirrored coast as the water, with blur from sand roughness.
    if(mirrorDetail>0&&!reflected && pos.y>-.3 && pos.y<.48){
     float blur=clamp(rough*rough*11.+.17*length(cameraPosition-pos),.0,4.);
-    vec3 coastColor=coastReflection(sandReflection,mirrorVP,pos,refl,blur,reflectedColor);
-    reflectedColor=mix(reflectedColor,coastColor,.85);
+    vec4 coastColor=coastReflection(sandReflection,mirrorVP,pos,refl,blur);
+    reflectedColor=mix(reflectedColor,coastColor.rgb,.85*coastColor.a);
    }
+  #else
+   float fres=pow(1.-sat(dot(n,v)),4.);
+   float fresnel=(.0204+.73*fres)*film*(.47+.53*sh);
+   vec3 reflectedColor=mix(fill*.36,skyColor(refl),skyAccess*smoothstep(-.08,.19,refl.y));
   #endif
   #ifdef RUNOFF
    // Water coating reflects the bright sky and the lagoon, including
@@ -648,7 +655,6 @@ ${groundShader}
    reflectedColor=mix(reflectedColor,seaLight,.72*glaze*openSky*(1.-smoothstep(-.55,.02,refl.y)));
    col+=direct*sh*glaze*ggx(n,v,mix(.33,.172,glaze)+.04*cavity,.0204)*.52;
   #endif
-  float fresnel=(.0204+.73*fres)*film*(.47+.53*sh);
   col=mix(col,reflectedColor,fresnel);
   indirectPart*=1.-fresnel;
  }

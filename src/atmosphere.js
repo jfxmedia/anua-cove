@@ -143,7 +143,9 @@ float starField(vec3 v){
  return point*pow(flux,16.)*min(.7,.0026/(size*size));
 }
 #endif
-vec3 skyColor(vec3 v){
+// The sea integrates the solar disc on its shadowed facets. Keep the
+// surrounding sky and aureole in the reflection.
+vec3 skyColor(vec3 v,float sunDisc){
  float y=max(0.,v.y);
  float alt=asin(min(y,1.));
  float u=atan(v.x,v.z)-atan(solar.x,solar.z);
@@ -154,7 +156,7 @@ vec3 skyColor(vec3 v){
  float d=clamp(dot(solar,v),-1.,1.);
  float facing=max(0.,d);
  float low=exp(-y*3.85);
- float disk=1.-smoothstep(.00364,.00584,length(solar-v));
+ float disk=sunDisc*(1.-smoothstep(.00364,.00584,length(solar-v)));
  vec3 day=vec3(.0);
  if(solar.y>.078){
  float amber=warm*low;
@@ -209,6 +211,7 @@ vec3 skyColor(vec3 v){
  }
  return sky;
 }
+vec3 skyColor(vec3 v){return skyColor(v,1.);}
 vec3 mist(vec3 c,vec3 p){
  float dist=length(p-cameraPosition);
  float density=.00102+.0029*smoothstep(77.,235.,dist)+.0012*warm;
@@ -322,7 +325,7 @@ export function skyDome(u) {
       vertexShader: `varying vec3 ray;void main(){ray=position;vec4 p=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);gl_Position=p.xyww;}`,
       fragmentShader:
         first +
-        `varying vec3 ray;void main(){gl_FragColor=vec4(storeLight(skyColor(normalize(ray))),1.);}`,
+        `varying vec3 ray;void main(){gl_FragColor=vec4(storeLight(skyColor(normalize(ray),reflected?0.:1.)),1.);}`,
     }),
   )
   mesh.frustumCulled = false

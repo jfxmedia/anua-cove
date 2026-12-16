@@ -27,7 +27,7 @@ export const reflectionGLSL = `
 // Start at the actual surface and project the reflected world ray in
 // the same camera that rendered the cached mirror. A near rock moves
 // less than a distant treetop. Smooth depth across thin leaf silhouettes.
-vec3 coastReflection(sampler2D source,mat4 vp,vec3 p,vec3 ray,float lod,vec3 fallback){
+vec4 coastReflection(sampler2D source,mat4 vp,vec3 p,vec3 ray,float lod){
  vec4 start=vp*vec4(p,1.);
  vec4 dir=vp*vec4(ray,0.);
  vec2 origin=.5+.5*start.xy/max(.01,start.w);
@@ -42,14 +42,14 @@ vec3 coastReflection(sampler2D source,mat4 vp,vec3 p,vec3 ray,float lod,vec3 fal
  float valid=(1.-smoothstep(.498,.55,edge))*smoothstep(.01,.17,hit.w);
  float blur=2.4*smoothstep(.487,.536,edge);
  vec3 rgb=textureLod(source,clamp(uv,.002,.998),max(lod,blur)).rgb;
- return mix(fallback,readLight(rgb),valid);
+ return vec4(readLight(rgb),valid);
 }
 
-// Unpolarised air to water Fresnel at n=1.333. Use the same transmitted
-// angle as Snell refraction, including the stronger grazing reflection.
-float waterFresnel(float c){
+// Air to water. Share the transmitted cosine between Snell and both
+// polarisations of the Fresnel term (there is no critical angle here).
+float waterFresnel(float c,out float ct){
  const float ior=1.333;
- float ct=sqrt(1.-(1.-c*c)/(ior*ior));
+ ct=sqrt(1.-(1.-c*c)/(ior*ior));
  vec2 i=vec2(c,c*ior),j=vec2(ior*ct,ct);
  vec2 f=(i-j)/(i+j);
  return .5*dot(f,f);
