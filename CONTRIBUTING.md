@@ -10,7 +10,28 @@ Read [AGENTS.md](AGENTS.md) at the start of every request and resume. Follow its
 
 Open **jfxmedia/anua-cove** in a new Codex task for each feature. Each task needs access to the repository, its own checkout and the Node version in `.nvmrc`. Start a fresh branch from current main for every new task. Only resume your own unmerged branch on that same task. In a fresh clone on main, fetch origin and use `git switch --no-track -c astra/issue-42-waves origin/main` to start from the current remote commit. Choose a unique name. Keep a clean main checkout for integration.
 
-For sessions using the **same machine**, run from a clean, up-to-date main clone with an origin remote.
+### Codex Cloud
+
+Choose the saved **anua-cove** environment for a new task. Each task gets an isolated checkout at `/workspace/anua-cove`. Reuse it. A restored snapshot may contain an older commit, installed dependencies and old build outputs. Check the branch and files before starting a server.
+
+1. For a new change, inspect the clean checkout and open PRs, fetch `origin` and create a uniquely named branch from `origin/main` as above. Follow the pull sequence below. If the request continues unfinished work, check the PR state, head SHA and local edits first. Resume that branch only when ownership is clear. A merged PR starts a new task from main.
+2. Some cloud checkouts fetch only main. Check `git config --get-all remote.origin.fetch`. If it covers only main, verify your published branch with `git ls-remote --heads origin "refs/heads/$branch"` using its exact name in `branch`. Fetch it explicitly with `git fetch --no-tags origin "refs/heads/$branch:refs/remotes/origin/$branch"`. On that clean branch, use `git pull --ff-only origin "$branch"` for the upstream pull if Git cannot resolve the upstream. Still integrate main separately.
+3. In each shell, use `export npm_config_cache=/workspace/.npm-cache`. Match `.nvmrc` and run `npm ci --no-fund --no-audit` if dependencies are absent or the Node version or dependency files changed. Use `npm run dev` for live editing at the root. Check the port is free or already serving this checkout.
+4. For all five pages, run `npm run check` and then `npm start`. Rebuild after edits. Vite can return the root HTML with status 200 for `/water/`, `/gpu/` and `/pc/`. Verify the page title and actual renderer before comparing views.
+
+| Built path | Expected starting point |
+| --- | --- |
+| `/` | WebGL 2, western beach in a regular tab |
+| `/water/` | WebGL 2 water study, spring |
+| `/gpu/` | WebGPU water study, spring |
+| `/pc/` | Western beach, high-performance WebGPU request with WebGL 2 fallback |
+| `/inlet/` | Separate inlet study |
+
+For a matched shore comparison, use `/water/?start=east&hour=9.7` and `/gpu/?start=east&hour=9.7`. Match effect settings, resolution and simulation time too. See the [eastern pool observations](docs/TIDE-POOL.md#eastern-shelf) and [renderer comparison](docs/WEBGPU.md).
+
+### Shared local clone
+
+For sessions using the **same clone**, run from a clean, up-to-date main clone with an origin remote.
 
 ```sh
 npm run guard
@@ -28,6 +49,15 @@ npm run dev -- --port 5175
 ```
 
 The opt-in guard installs a repository-local pre-push hook for that clone and its worktrees. It blocks pushes to main or master, rewriting published history, replacing tags and deleting refs. It preserves existing hooks and fails with instructions if a hook manager already exists. Other clones must opt in. GitHub UI/API writes are outside a local hook's control. To disable just this project's installed path use `git config --local --unset core.hooksPath '^\.githooks$'`.
+
+## Handoff
+
+Keep the next step with the task or draft PR so a fresh chat can recover it. Use the following short checklist. Leave private captures, invitations and personal device reports out of public GitHub text.
+
+- **Work** — branch, verified commit, PR, owned files, shared interfaces and any unpushed changes.
+- **Reproduce** — route, start, time, input sequence, renderer, viewport, internal resolution and relevant settings.
+- **Evidence** — observed result, tests passed or outstanding, software or physical device, and any regression.
+- **Continue** — first unresolved question, next check and expected result. Record merge and deployment status separately, including any hold.
 
 ## Copy into a session
 
