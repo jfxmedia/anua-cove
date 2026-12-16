@@ -69,3 +69,23 @@ test('every registered wet prop has a baked drainage texture of the requested si
     assert.equal(map.channels, 3)
   }
 })
+
+test('eastern pockets hold water behind dry sills, then accept a set and spill back', () => {
+  const s = new Spring()
+  const pool = s.index(11.13, -2.29),
+    small = s.index(12.64, -2.68),
+    lip = s.index(11.4, -3.12)
+  const m = s.model
+  assert(m.depth[pool] > 0.17 && m.depth[small] > 0.11 && m.depth[lip] === 0)
+  let surge = 0,
+    returnFlow = 0,
+    depth = 0
+  for (let i = 0; i < 130; i++) {
+    s.advance(14 + i * 0.1)
+    surge = Math.max(surge, m.v[lip])
+    returnFlow = Math.min(returnFlow, m.v[lip])
+    depth = Math.max(depth, m.depth[pool])
+  }
+  assert(surge > 0.35 && returnFlow < -0.1)
+  assert(depth > 0.26 && m.depth[pool] > 0.16 && m.depth[small] > 0.1)
+})

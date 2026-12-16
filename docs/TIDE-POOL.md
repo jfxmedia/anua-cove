@@ -78,3 +78,13 @@ COVE_URL=https://anua-cove.jesf777.workers.dev/ SCREENSHOTS=docs/pool/settings n
 ```
 
 The initial code and rendering references are in [Rendering](RENDERING.md), [Surf](SURF.md) and [Wavelets](WAVELETS.md). The bed treatment follows the hydrostatic reconstruction approach of [Audusse et al., 2004](https://doi.org/10.1137/S1064827503431090).
+
+## Eastern shelf
+
+[Start above the eastern pools](https://anua-cove.jesf777.workers.dev/gpu/?start=east). Watch the two gaps on the seaward side through the set at about 19–21 seconds of simulation time. The entry starts at 16.4 seconds.
+
+The two pockets use the existing 18.75 cm eastern shallow-water grid. The bed in `src/coast.js` and the scanned boulders set the wet volume. The low saddles feed an asymmetric jet into each pool. The solver carries foam through the return flow. The spray pass checks for a fast inflow meeting a deepening water column. Edge bubbles are a visual approximation driven by depth, foam and current. Shell deposits are stationary.
+
+The shell meshes in `src/strand.js` are original parametric surfaces. The NACRE material generates markings in shell coordinates and uses the existing noise texture for variation. No external models or images are needed for these four forms. Broken valves use a fixed seed around hand-placed crevices. The existing rock scans share their normal and drainage maps. After sculpting the bed, regenerate the swell field with `node tools/wave-field.mjs` and follow the sky and bounce recipes in [Island](ISLAND.md) and [Architecture](ARCHITECTURE.md). The shell banks are excluded from the light bake.
+
+References include [NOAA on retained water and wave replenishment](https://oceanservice.noaa.gov/facts/tide-pool.html), [rocky shoreline footage](https://www.pexels.com/video/breaking-waves-on-a-rocky-shore-11167093/), [cowrie shells](https://en.wikipedia.org/wiki/Mauritia_mauritiana) and [flared conch lips](https://en.wikipedia.org/wiki/Lambis_lambis).

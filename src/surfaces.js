@@ -219,6 +219,30 @@ ${groundShader}
   if(!gl_FrontFacing)n=-n;
   geometric=n;
   base=linearize(tex.rgb)*tint;
+  #ifdef NACRE
+   // Species occupy separate integer UV intervals. Keep growth lines
+   // in shell space and filter the fine ridges at a distance.
+   float kind=floor(coord.x);
+   float u=fract(coord.x),vShell=coord.y;
+   float linePhase=6.283185*(u*(kind==2.?36.:73.)+.33*sin(vShell*13.)+.32*tex.r);
+   float lines=sin(linePhase)*(1.-smoothstep(.65,3.1,fwidth(linePhase)));
+   float bands=.5+.5*cos(32.*vShell+2.6*sin(82.*u)+2.7*tex.g);
+   float marks=smoothstep(.37,.66,.39*tex.g+.47*bands+.23*tex.b);
+   vec3 ivory=vec3(.845,.795,.68);
+   vec3 enamel=mix(ivory,vec3(.32,.103,.036),marks);
+   if(kind==0.)enamel=mix(enamel,vec3(.94,.48,.32),smoothstep(.92,.997,u));
+   if(kind==1.){
+     vec2 spot=vec2(u*12.,vShell*23.)+tex.gb*.74;
+     spot.x+=.4*sin(spot.y*2.);
+     float fleck=1.-smoothstep(.16,.32,length(fract(spot)-.5));
+     enamel=mix(vec3(.086,.026,.014),vec3(.92,.71,.42),fleck+.19*marks);
+     enamel=mix(enamel,ivory,smoothstep(.36,.49,abs(vShell-.5)));
+   }
+   if(kind==2.)enamel=mix(ivory,vec3(.65,.33,.205),(.36+.58*marks)*(1.-u));
+   base=enamel*tint*(.89+.16*tex.r+.067*lines);
+   n=normalize(n-surfaceSlope(geometric,.000085*lines+.00016*tex.b));
+   rough=kind==1.?.22:.47;
+  #endif
   float cavity=.5;
   #ifdef NORMAL_MAP
    vec4 sampleN=texture2D(normalTex,coord);
