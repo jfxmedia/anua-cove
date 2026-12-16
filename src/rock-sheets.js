@@ -3,7 +3,7 @@ import { land, rng, smooth } from './coast.js'
 import { nearbySources, surveyIndex } from './shore-pages.js'
 import { head, channelWeight } from './spring-layout.js'
 
-const strips = 4
+export const strips = 8
 const maxFans = 12
 export const fanStrips = maxFans * strips
 
@@ -30,6 +30,9 @@ export function rockSites(sites, geometry, matrix) {
   }
   const bins = Math.ceil(8 * size)
   const faces = new Array(bins)
+  const normals = geometry.attributes.normal
+  const normalMatrix = new T.Matrix3().getNormalMatrix(matrix)
+  const normal = new T.Vector3()
   for (let j = 0; j < points.count; j++) {
     v.fromBufferAttribute(points, j).applyMatrix4(matrix)
     const dy = Math.abs(v.y - datum - 0.045)
@@ -38,9 +41,25 @@ export function rockSites(sites, geometry, matrix) {
       dz = v.z - z
     const k = Math.floor((Math.atan2(dz, dx) / (2 * Math.PI) + 0.5) * bins) % bins
     const r = Math.hypot(dx, dz)
-    const score = r - 1.7 * dy
-    if (r < 0.03 || faces[k]?.score >= score) continue
-    faces[k] = { x: v.x, z: v.z, y: v.y, nx: dx / r, nz: dz / r, score }
+    if (r < 0.03) continue
+    // A radial normal misreads a glancing blow on an elongated rock.
+    // Measure the face after instance scaling, rejecting inward folds.
+    if (normals) normal.fromBufferAttribute(normals, j).applyNormalMatrix(normalMatrix)
+    else normal.set(dx / r, 0, dz / r)
+    const horizontal = Math.hypot(normal.x, normal.z)
+    if (horizontal < 0.38 || normal.x * dx + normal.z * dz < 0.22 * horizontal * r) continue
+    const steep = 1 - smooth(0.17, 0.84, Math.abs(normal.y))
+    const score = r - 1.7 * dy + 0.062 * steep
+    if (faces[k]?.score >= score) continue
+    faces[k] = {
+      x: v.x,
+      z: v.z,
+      y: v.y,
+      nx: normal.x / horizontal,
+      nz: normal.z / horizontal,
+      steep,
+      score,
+    }
   }
   for (const f of faces) {
     if (!f) continue
@@ -96,21 +115,23 @@ export function rockSheets(shore) {
       if (depth < 0.003 || (!a.radius && Math.abs(surface - a.y) > 0.21)) continue
       const clearance = a.radius ? a.top - surface : Infinity
       if (a.radius && clearance < -Math.min(0.024, radius)) continue
-      const power = smooth(0.44, 1.37, speed) * smooth(0.003, 0.029, depth)
+      const steep = a.radius ? 0 : (a.steep ?? 1)
+      const power = smooth(0.44, 1.28, speed) * smooth(0.003, 0.029, depth)
       const fade = (1 - smooth(25, 49, r2)) * Math.sqrt(power)
       if (fade < 0.09 || fans.some((f) => (x - f.x) ** 2 + (z - f.z) ** 2 < 0.065)) continue
       // Gravity limits the head the jet can clear. Low crowns spill
       // forward, a steep face sends the burst back out and alongshore.
-      const lift = Math.min(1.94, speed * (0.85 + 0.29 * random()))
+      const lift = Math.min(2.07, speed * (0.85 + 0.29 * random() + 0.62 * steep * fade))
       const over = clearance < (lift * lift) / 19.62
-      const normal = speed * (over ? -0.67 : 0.33)
-      const tangent = 0.52 * (v * nx - u * nz) + (random() - 0.5) * speed * 0.36
+      const normal = speed * (over ? -0.67 : 0.33 - 0.23 * steep)
+      const tangent = 0.44 * (v * nx - u * nz) + (random() - 0.5) * speed * 0.25
       const vx = normal * nx - tangent * nz,
         vz = normal * nz + tangent * nx
-      const width = Math.min(0.085, a.radius || 0.076)
-      const spread = speed * (0.24 + 0.25 * random())
+      const width = Math.min(0.085, a.radius || 0.068) * (0.72 + 0.28 * fade)
+      const spread = speed * (0.18 + 0.18 * random())
       const y = surface + 0.003
-      const life = (2 * lift) / 9.81 + 0.092
+      const duration = 0.078 - 0.027 * steep
+      const life = ((2 - 0.72 * steep) * lift) / 9.81 + duration
       fans.push({
         x,
         y,
@@ -125,47 +146,57 @@ export function rockSheets(shore) {
         width,
         fade,
         life,
+        duration,
         age: 0,
         phase: 6.28 * random(),
       })
       a.until = t + life + 0.12 + 0.24 * random()
       shore.bubbles(x, z, 0.34 * power)
       shore.contact.splash(a.x, surface + Math.min(clearance, (lift * lift) / 19.62), a.z, 0.012 * power)
-      for (let k = 0; k < Math.ceil(11 * fade); k++) {
+      for (let k = 0; k < Math.ceil((11 + 6 * steep) * fade); k++) {
         const side = (random() - 0.5) * 2.9 * spread
         const offset = (0.58 * width * side) / spread
+        // Part of the thin jet lands back against the face. The rest
+        // clears the lip or scatters back into the water.
+        const scatter = steep * speed * (random() - 0.53) * 0.82
         emit({
           x: x - offset * nz,
           y,
           z: z + offset * nx,
           t,
-          vx: vx - side * nz,
-          vz: vz + side * nx,
-          vy: lift * (0.64 + 0.91 * random()),
-          r: 0.0017 + 0.0047 * random(),
+          vx: vx - side * nz + scatter * nx,
+          vz: vz + side * nx + scatter * nz,
+          vy: lift * (0.71 + 0.62 * random()),
+          r: 0.0014 + 0.0036 * random(),
           natural: true,
         })
       }
     }
   }
 
-  // Four connected strips in the existing spilling-crest draw. Each row
-  // leaves the rock slightly later, stretches, and falls back under gravity.
+  // The narrow tongues separate near the apex. Only the droplets
+  // continue their full arcs on steep faces, with no long mesh tail.
   function write(pos, film, count, rows) {
     for (const f of fans) {
       for (let i = 0; i <= strips; i++) {
         const across = (2 * i) / strips - 1
-        const lift = f.lift * (1 - 0.25 * across * across + 0.09 * Math.sin(f.phase + i * 2.3))
-        const delay = Math.abs(across) * (0.022 + 0.014 * Math.sin(f.phase + i * 3.8))
-        const strength = f.fade * (1 - across ** 4) * (1 - smooth(f.life * 0.62, f.life, f.age))
+        const finger = 0.5 + 0.5 * Math.sin(f.phase + i * 2.3)
+        const lift = f.lift * (0.88 - 0.17 * across * across + 0.23 * finger)
+        const delay = Math.abs(across) * (0.016 + 0.011 * Math.sin(f.phase + i * 3.8))
+        const breakup = smooth(0.21, 0.69, f.age / f.life)
+        const strength = f.fade * (1 - across ** 4) * (1 - smooth(0.5, 1, f.age / f.life))
         for (let j = 0; j < rows; j++) {
           const s = j / (rows - 1)
-          const age = Math.max(0, f.age - 0.092 * (1 - s) - delay)
+          const age = Math.max(0, f.age - f.duration * (1 - s) - delay)
           const side = across * (f.width + f.spread * age)
           const x = f.x + f.vx * age - f.nz * side,
             z = f.z + f.vz * age + f.nx * side
           const y = f.y + age * (lift - 4.905 * age)
-          const alpha = strength * smooth(0, 0.022, age) * (1 - smooth(0.83, 1, s))
+          const alpha =
+            strength *
+            smooth(0, 0.013, age) *
+            (1 - smooth(0.83, 1, s)) *
+            (1 - breakup * (1 - finger ** 2))
           const index = (count * 2 + i * 2) * rows + j
           if (i < strips) {
             pos.setXYZ(index, x, y, z)

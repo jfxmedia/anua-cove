@@ -78,7 +78,7 @@ export function spillingCrests(scene, params, shore, sheets) {
         // The third coordinate above one spans the width of a rock
         // splash. Carry the holes in the foam with the stretching film.
         bool impact=sheet.z>1.5;
-        if(impact)uv=.52*point.xz+vec2(.108*sheet.z,.143*sheet.x);
+        if(impact)uv=.87*point.xz+vec2(.18*sheet.z,.23*sheet.x+.43*point.y);
         vec3 pores=texture(seaMaps,vec3(uv,0.)).rgb;
         vec3 n=normalize(cross(dFdx(point),dFdy(point)));
         n=normalize(n+.27*(pores-.5));
@@ -86,8 +86,9 @@ export function spillingCrests(scene, params, shore, sheets) {
         float airFill=smoothstep(.33,.91,pores.g+.28*rim+.09*sheet.z);
         float alpha=sheet.y*smoothstep(.0,.26,sheet.x)*mix(1.,airFill,rim);
         if(impact){
-          airFill=.72+.28*pores.g;
-          alpha=sheet.y*smoothstep(.0,.27,sheet.x)*(.26+.91*smoothstep(.13,.67,pores.g+.19*pores.b));
+          float beads=smoothstep(.18,.62,pores.g+.21*pores.b);
+          airFill=.49+.34*beads+.16*rim;
+          alpha=sheet.y*smoothstep(.0,.21,sheet.x)*(.16*(1.-rim)+1.23*beads);
         }else{
           // The forward turn is between rows five and six. Keep the
           // froth on the moving curl, thinning where the sheet opens.

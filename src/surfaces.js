@@ -371,16 +371,27 @@ ${groundShader}
    float recent=smoothstep(.005,.34,supply);
    float retreat=smoothstep(.003,.052,-depth);
    float moving=retreat*recent*(.53+.47*smoothstep(.0,.078,high-level));
-   float sheet=max(contact,1.-smoothstep(-.037-width,.037+width,
-                    pos.y-max(level,front.b)-.45*wick-.028*route.g*recent));
+   float sheet=max(contact,1.-smoothstep(-.016-width,.016+width,
+                    pos.y-max(level,front.b)-.32*wick-.014*route.g*recent));
    // Low spots hold water after the crown has cleared. The trailing
    // stain is diffuse and cannot continue feeding a moving rivulet.
    float storage=route.r*smoothstep(.002,.24,supply);
-   float stream=(.59*route.g+.79*route.b)*moving;
+   // Resolve narrow wet paths inside the scan's drainage channels.
+   // World-space XZ keeps them vertical on a wall and the same physical
+   // size on every instance. A bead moves down each irregular path.
+   vec3 dx=dFdx(pos),dy=dFdy(pos);
+   float footprint=max(length(dx),length(dy));
+   float closeFilm=(1.-smoothstep(.0016,.0065,footprint))*(1.-smoothstep(.55,.91,abs(geometric.y)));
+   vec2 paths=texture2D(grit,1.43*pos.xz+pos.y*vec2(.054,-.036)).rg;
+   float thread=smoothstep(.41,.67,paths.g+.13*(paths.r-.5));
+   float bulge=max(.0,cos(pos.y*87.+t*16.+5.*paths.r+23.*tint.r));
+   float drops=thread*bulge*bulge;
+   float stream=(.43*route.g+.81*route.b)*moving*mix(1.,.36+.78*thread+.52*drops,closeFilm);
+   vec3 beadSlope=surfaceSlope(geometric,.00035*thread+.00092*drops);
    // As the water retreats the convex ridges clear first. Keep a
    // continuous reflecting sheet only at the advancing contact.
    float clearRidge=retreat*(1.-sat(.32*route.r+.81*route.g));
-   float coat=sat(max(sheet*(1.-.72*clearRidge),.32*supply)+stream+.83*storage+.08*spray);
+   float coat=sat(max(sheet*(1.-.87*clearRidge),.19*supply)+stream+.56*storage+.08*spray);
    float pore=smoothstep(.016,.64,damp.x*(.78+.34*cavityTrace+.21*arm.g+.23*route.r));
    wet=sat(max(max(contact,.92*rim),.92*pore)+.22*spray);
    #if defined(STONE) || defined(PEBBLE)
@@ -436,15 +447,15 @@ ${groundShader}
    // gradient using the local scale and orientation, even on mirrored UVs.
    vec2 slope=vec2(0.);
    if(skin>.001 && (moving>.001 || supply>.002)){
-     vec2 stepUV=1.16*exp2(lod)/sizeUV;
-     vec3 weight=vec3(.00133*smoothstep(.002,.24,supply),.0031*moving,.004*moving);
+     vec2 stepUV=.88*exp2(lod)/sizeUV;
+     vec3 weight=vec3(.00077*smoothstep(.002,.24,supply),.00091*moving,.00175*moving);
      slope=filmSlope(coord,stepUV,lod,clock,weight);
    }
-   vec3 dx=dFdx(pos),dy=dFdy(pos);
    vec3 ax=cross(dy,geometric),ay=cross(geometric,dx);
    float area=dot(dx,ax);
    vec3 grad=(ax*dot(slope,dFdx(coord))+ay*dot(slope,dFdy(coord)))
              *sign(area)/max(abs(area),1.e-10);
+   grad+=beadSlope*(moving*route.g*closeFilm);
    n=normalize(coatN-grad*skin*inversesqrt(1.+12.*dot(grad,grad)));
    spec=mix(spec,.0204,glaze);
   #elif defined(STRANDED) || defined(WOOD)
