@@ -15,10 +15,10 @@ function walk() {
     shoreMs: i === 1 || i === 3 ? 8 : 2,
     effectsMs: 1,
     gpu: [
-      { scenery: 15, sea: 5, exposure: 1 },
+      { scenery: 15, sea: 5, exposure: 1, compaction: 0.35 },
       {},
       { scenery: 4, sea: 10, mirror: 3, exposure: 1 },
-      { mirror: 7 },
+      { mirror: 7, compaction: 5 },
     ][i],
   }))
   return {
@@ -93,6 +93,7 @@ test('clipboard includes comparison settings, pacing and sample counts without w
   assert.ok(text.includes('both 51.0/51.0 (1, 1)'))
   assert.ok(text.includes('All · sum 19.5/21.0 (2)'))
   assert.ok(text.includes('mirror 3.00 (1)'))
+  assert.ok(text.includes('Geometry compaction included above · mean/P95 ms 0.35/0.35 (1)'))
   assert.doesNotMatch(text, /private|undefined|NaN|Infinity|16\.666666/)
   const shared = privateReport(run)
   assert.equal('totals' in shared, false)
@@ -100,6 +101,7 @@ test('clipboard includes comparison settings, pacing and sample counts without w
   assert.equal('effectScale' in shared, false)
   assert.equal('effectSizes' in shared, false)
   assert.equal('sampledGpuMs' in shared.sections.trail, false)
+  assert.equal('compactionMs' in shared.sections.trail, false)
   assert.equal('foregroundSeconds' in shared, false)
 })
 

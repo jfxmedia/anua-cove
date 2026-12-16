@@ -1,25 +1,66 @@
-// Visibility selects exact runs of pre-clustered triangles for each camera.
-// Send only those runs to the GPU. Split long spans for load balancing and
-// keep original triangle order so depth ties behave like the WebGL draws.
+// Keep exactly one GPU output buffer per mesh. The sorted runs selected by
+// residentTiles can shift as a camera moves or we switch to a shadow view.
+// Slide firstIndex to keep matching runs in place, then gather just the gaps.
 const chunk = 1024
-export function describeTiles(mesh, table) {
-  const bytes = mesh.geometry.index.array.BYTES_PER_ELEMENT
-  let output = 0,
-    n = 0,
-    dirty = false
-  for (let i = 0; i < mesh._multiDrawCount; i++) {
-    const start = mesh._multiDrawStarts[i] / bytes
-    const count = mesh._multiDrawCounts[i]
-    for (let j = 0; j < count; j += chunk) {
-      const take = Math.min(chunk, count - j)
-      if (table[n] !== start + j || table[n + 1] !== output || table[n + 2] !== take) dirty = true
-      table[n++] = start + j
-      table[n++] = output
-      table[n++] = take
-      output += take
+export function tilePlan(mesh) {
+  const { array } = mesh.geometry.index
+  const starts = mesh._multiDrawStarts,
+    counts = mesh._multiDrawCounts
+  const previous = new Uint32Array(starts.length * 3) // source, end, destination
+  const anchors = new Int32Array(starts.length)
+  const table = new Uint32Array((starts.length + Math.ceil(array.length / chunk)) * 3)
+  let used = 0
+
+  function update() {
+    const runs = mesh._multiDrawCount
+    const space = array.length - mesh.geometry.drawRange.count
+    // Center a cold fill, leaving room for growth in either direction.
+    let first = Math.floor(space / 6) * 3
+    let prev = 0,
+      output = 0,
+      best = 0,
+      streak = 0
+    for (let i = 0; i < runs; i++) {
+      const start = starts[i] / array.BYTES_PER_ELEMENT
+      const count = counts[i]
+      while (prev < used && previous[prev + 1] <= start) prev += 3
+      let anchor = -1
+      if (prev < used && previous[prev] <= start && start + count <= previous[prev + 1]) {
+        const base = previous[prev + 2] + (start - previous[prev]) - output
+        if (base >= 0 && base <= space) anchor = base
+      }
+      anchors[i] = anchor
+      // Choose the longest consecutive group with the same required offset.
+      streak = i && anchors[i - 1] === anchor ? streak + count : count
+      if (anchor >= 0 && streak > best) {
+        best = streak
+        first = anchor
+      }
+      output += count
     }
+
+    let dst = first,
+      n = 0
+    used = 0
+    for (let i = 0; i < runs; i++) {
+      const start = starts[i] / array.BYTES_PER_ELEMENT
+      const count = counts[i]
+      previous[used++] = start
+      previous[used++] = start + count
+      previous[used++] = dst
+      // Only a proven match can skip work. Forget any older suffix on shrink.
+      if (anchors[i] !== first) {
+        for (let j = 0; j < count; j += chunk) {
+          table[n++] = start + j
+          table[n++] = dst + j
+          table[n++] = Math.min(chunk, count - j)
+        }
+      }
+      dst += count
+    }
+    return { first, groups: n / 3 }
   }
-  return { dirty, groups: n / 3, count: output }
+  return { table, update }
 }
 
 export function tileBatches(device) {
@@ -45,10 +86,10 @@ export function tileBatches(device) {
   })
   function allocate(mesh) {
     const index = mesh.geometry.index
-    const groups = mesh._multiDrawStarts.length + Math.ceil(index.count / chunk)
-    const table = new Uint32Array(groups * 3)
+    const { table, update } = tilePlan(mesh)
     const storage = (size, use) => device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | use })
     const spans = storage(table.byteLength, GPUBufferUsage.COPY_DST)
+    spans.label = 'Tile spans'
     const indices = storage(index.count * 4, GPUBufferUsage.COPY_DST | GPUBufferUsage.INDEX)
     const visible = storage(index.count * 4, GPUBufferUsage.INDEX)
     const group = device.createBindGroup({
@@ -57,7 +98,7 @@ export function tileBatches(device) {
     })
     const data = index.array instanceof Uint32Array ? index.array : new Uint32Array(index.array)
     device.queue.writeBuffer(indices, 0, data)
-    const record = { table, spans, indices, visible, group }
+    const record = { table, update, spans, indices, visible, group, first: 0 }
     cache.set(mesh, record)
     mesh.geometry.addEventListener('dispose', function dispose() {
       this.removeEventListener('dispose', dispose)
@@ -66,32 +107,29 @@ export function tileBatches(device) {
     })
     return record
   }
-  function compact(commands, draws, timer) {
+  function compact(draws, begin) {
     let pass
     for (const mesh of draws) {
       if (!mesh.isBatchedMesh) continue
       const record = cache.get(mesh) ?? allocate(mesh)
       if (mesh._multiDrawCount < 2) continue
-      const { dirty, groups } = describeTiles(mesh, record.table)
-      // Shrinking to an existing prefix needs no work. After any other
-      // change clear the first unused record to invalidate an older suffix.
-      if (!dirty) continue
-      record.table[3 * groups + 2] = 0
+      const { first, groups } = record.update()
+      record.first = first
+      if (!groups) continue
       device.queue.writeBuffer(record.spans, 0, record.table, 0, 3 * groups)
       if (!pass) {
-        pass = commands.beginComputePass({ timestampWrites: timer?.() })
+        pass = begin()
         pass.setPipeline(pipeline)
       }
       pass.setBindGroup(0, record.group)
       pass.dispatchWorkgroups(groups)
     }
-    pass?.end()
   }
   function draw(pass, mesh, count) {
     const record = cache.get(mesh)
     if (mesh._multiDrawCount > 1) {
       pass.setIndexBuffer(record.visible, 'uint32')
-      pass.drawIndexed(count)
+      pass.drawIndexed(count, 1, record.first)
     } else if (mesh._multiDrawCount === 1) {
       pass.setIndexBuffer(record.indices, 'uint32')
       const start = mesh._multiDrawStarts[0] / mesh.geometry.index.array.BYTES_PER_ELEMENT

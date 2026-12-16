@@ -5,6 +5,8 @@ import { resolve } from 'node:path'
 import { launch } from './browser.mjs'
 
 const motion = process.env.MOTION === '1'
+const wide = process.env.WIDE === '1'
+const full = process.env.FULL === '1'
 const root = resolve(process.env.DIST || 'dist')
 const out = resolve(process.argv[2] || 'captures/frame-audit')
 const origin = 'http://127.0.0.1:38856'
@@ -28,9 +30,24 @@ function instrument() {
     counts[key] = (counts[key] || 0) + n
   }
   if (window.GPUQueue) {
+    measure(GPUComputePassEncoder, 'dispatchWorkgroups', () => add('dispatches', 1))
     measure(GPUQueue, 'writeBuffer', (buffer, offset, data, start = 0, size) => {
       const bytes = (size ?? (data.length ?? data.byteLength) - start) * (data.BYTES_PER_ELEMENT || 1)
+      add('writes', 1)
       add(buffer.usage & GPUBufferUsage.VERTEX ? 'vertex' : 'otherBuffers', bytes)
+      if (buffer.label === 'Instance masks') add('maskBytes', bytes)
+      if (buffer.label === 'Static instances') add('instanceSourceBytes', bytes)
+      // v0.053 used unlabeled storage buffers for the same three-word spans.
+      const legacySpans =
+        !buffer.label &&
+        buffer.usage === (GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST) &&
+        data instanceof Uint32Array &&
+        size % 3 === 0
+      if (buffer.label === 'Tile spans' || legacySpans) {
+        add('spanBytes', bytes)
+        // Each descriptor contains a source, destination and index count.
+        for (let i = start + 2; i < start + size; i += 3) add('packedIndices', data[i])
+      }
     })
     measure(GPUQueue, 'writeTexture', ({ texture }, data, layout, size) => {
       const [w, h, n = 1] = size
@@ -57,7 +74,7 @@ async function run(route) {
   const dir = resolve(out, route)
   await mkdir(dir, { recursive: true })
   const page = await browser.newPage({
-    viewport: { width: 288, height: 432 },
+    viewport: wide ? { width: 560, height: 315 } : { width: 288, height: 432 },
     isMobile: true,
     hasTouch: true,
   })
@@ -81,12 +98,20 @@ async function run(route) {
   await page.waitForFunction(() => document.body.dataset.ready || document.querySelector('#state a'))
   assert.deepEqual(errors, [])
   await page.addStyleTag({ content: '#hud{display:none!important}' })
+  if (full) {
+    await page.evaluate(() => {
+      const select = document.querySelector('#effectScale')
+      select.value = 'full'
+      select.dispatchEvent(new Event('change'))
+    })
+  }
   const results = []
   const config = await page.evaluate(() => ({
     api: document.querySelector('#resolution').textContent,
     driver: anua.driver,
     touch: document.body.classList.contains('touch'),
     reflections: document.querySelector('#reflections')?.value,
+    effects: document.querySelector('#effectScale')?.value,
     initial: counts,
   }))
   config.startupFiles = requests.size
@@ -94,6 +119,7 @@ async function run(route) {
   config.fileBytes = sizes.reduce((sum, s) => sum + s.size, 0)
   console.log(route, config)
   assert(config.touch)
+  if (full) assert.equal(config.effects, 'full')
   if (config.reflections) assert.equal(config.reflections, 'adaptive')
   assert.match(config.api, route === 'gpu' ? /WebGPU/ : /WebGL 2/)
   // Motion samples start after a cut. Move 7 cm over the next 40 ms or
