@@ -10,7 +10,7 @@ Every coast samples the same irregular train and the same occasional large sets 
 
 - `src/shore-pages.js` maps both surveys into layers of the same texture arrays. The cove keeps 9.375 cm cells. The outer survey covers 136 × 102 m at 26.56 cm per cell. Shaders blend the surveys near the headlands. Preserve the filtering margins when moving a boundary.
 - Breaking, return flow, foam, rock contact and wet sand run in the active sectors. The moving wave surface remains global. Distant sectors keep their last state until they wake. At the headlands both pages can be active. The inlet's two specialized shallow-water basins and freshwater course stay where those features exist.
-- The reflected wavelet solver moves by whole cells, at 24 samples per metre, with a separate 20 samples per metre wake. Caustics and night flashes track the player. Shore audio uses the local wave direction and the existing voices. Nearby spray and mist candidates refresh when crossing a 4 m boundary.
+- The reflected wavelet solver moves by whole cells, at 24 samples per metre, with a separate 20 samples per metre wake. Caustics and night flashes track the player. Shore audio uses the local wave direction and the existing voices. Nearby spray candidates refresh when crossing a 4 m boundary. Only strong impacts can produce a brief puff of mist.
 - With Three.js r187 and `WEBGL_multi_draw`, opaque scenery tiles, water and the light projector reuse static index buffers. Check the revision-specific adapter in `src/visibility.js` before a Three.js upgrade. Other configurations use the same triangle selections through regular indexed geometry.
 
 ## Repeat the checks

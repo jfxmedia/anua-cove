@@ -1,5 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { Scene } from 'three'
+import { seaHaze } from '../src/sea-haze.js'
+import { rockSpray } from '../src/spray.js'
 import { FoamTrails } from '../src/foam-trails.js'
 import { TidePool } from '../src/tide-pool.js'
 
@@ -44,6 +47,8 @@ test('rising counterflows make a short visible fold at rest without adding mass,
   pool.previousDepth.set(depth)
   pool.whitewater(dt)
   assert.equal(pool.front[i], 0)
+  assert.equal(pool.breaker.power, 0)
+  pool.time = 1
   depth[i] = 0.12
   const level = depth[i]
   pool.whitewater(dt)
@@ -54,7 +59,11 @@ test('rising counterflows make a short visible fold at rest without adding mass,
   assert.equal(v[i], 0)
   assert.equal(c[i], 0)
   assert.equal(pool.shear[i], 0)
+  assert.equal(pool.index(pool.breaker.x, pool.breaker.z), i)
+  assert.equal(pool.breaker.power, 1)
+  pool.time += dt
   for (let j = 0; j < 3; j++) pool.whitewater(dt)
+  assert.equal(pool.breaker.time, 1)
   assert(Math.abs(pool.front[i] - 0.65 / Math.E) < 1e-6)
   depth[i] = 0
   pool.whitewater(dt)
@@ -73,5 +82,65 @@ test('rising counterflows make a short visible fold at rest without adding mass,
   assert.equal(pool.front[i], 0)
   pool.reset()
   assert(pool.front.every((v) => v === 0))
+  assert.equal(pool.breaker.time, -Infinity)
   pool.dispose()
+})
+
+test('a rising fold emits a short two-sided splash once, without replaying old or dry samples', () => {
+  const pool = new TidePool({ at: () => null }, false)
+  const p = { x: -7.66, z: -2.29 }
+  const i = pool.index(p.x, p.z)
+  const spray = rockSpray(
+    { pool, cells: [], rocks: { outlets: [] }, flow: { map: { image: { data: [] } } } },
+    false,
+  )
+  const drops = []
+  let events = 0
+  const tick = (t) => spray.step(t, p, (d) => drops.push(d), () => events++)
+  pool.model.depth[i] = 0.09
+  Object.assign(pool.breaker, p, { time: 1, power: 1 })
+  pool.time = 1
+  tick(0.98)
+  tick(1)
+  assert.equal(events, 1)
+  assert(drops.some((d) => d.vz < 0) && drops.some((d) => d.vz > 0))
+  assert(drops.every((d) => d.vy > 0 && d.vy < 2 && d.t >= 1 && d.t < 1.04))
+  pool.breaker.time = 1.04
+  tick(1.05)
+  tick(1.5)
+  pool.breaker.time = 1.52
+  pool.model.depth[i] = 0
+  tick(1.53)
+  assert.equal(events, 1)
+  spray.reset()
+  pool.model.depth[i] = 0.08
+  tick(1.5)
+  tick(1.53)
+  assert.equal(events, 2)
+  pool.dispose()
+})
+
+test('mist is brief, coalesced and limited to the heaviest above-water impacts', () => {
+  const params = { seaMist: { value: true }, eyeDepth: { value: -1 } }
+  const scene = new Scene()
+  const haze = seaHaze(scene, params, false)
+  haze.step(0)
+  haze.burst(0, 0, 0, 0, 0.52)
+  assert.equal(haze.count, 0)
+  haze.burst(0, 0, 0, 0, 1)
+  haze.burst(0.2, 0, 0.05, 0.03, 1)
+  haze.step(0.1)
+  assert.equal(haze.count, 1)
+  assert(scene.children[0].visible)
+  haze.step(0.5)
+  assert.equal(haze.count, 0)
+  assert(!scene.children[0].visible)
+  params.eyeDepth.value = 0.01
+  haze.burst(0, 0, 0, 0.6, 1)
+  params.eyeDepth.value = -1
+  params.seaMist.value = false
+  haze.burst(0, 0, 0, 0.7, 1)
+  assert.equal(haze.total, 1)
+  haze.reset()
+  assert.equal(haze.total, 0)
 })

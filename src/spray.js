@@ -41,6 +41,10 @@ export function rockSpray(swash, compact) {
   const nearbyLedges = nearbySources(ledges, 12, (a) => {
     a.load = 0
   })
+  // One event for a connected patch of breaking water, even where
+  // several rock probes are taking the same wave.
+  const recent = []
+  const basins = [swash.pool, swash.sand].filter((pool) => pool?.breaker)
   let dripRandom = rng(62157)
   let drips = 0
   let lipTotal = 0,
@@ -49,6 +53,7 @@ export function rockSpray(swash, compact) {
     total = 0
   function reset() {
     previous = -1
+    recent.length = 0
     random = rng(53846)
     total = 0
     lipTotal = 0
@@ -56,7 +61,7 @@ export function rockSpray(swash, compact) {
     dripRandom = rng(62157)
     for (const a of ledges) a.load = 0
   }
-  function step(t, p, add) {
+  function step(t, p, add, onBreak) {
     if (t < previous) reset()
     const dt = previous < 0 ? 0 : Math.min(0.125, t - previous)
     previous = t
@@ -123,6 +128,45 @@ export function rockSpray(swash, compact) {
       })
       drips++
     }
+    while (recent.length && t - recent[0].t >= 0.19) recent.shift()
+    function burst(x, y, z, power, nx, nz, along, wall) {
+      if (recent.length >= (compact ? 9 : 16)) return
+      for (const hit of recent) {
+        if ((x - hit.x) ** 2 + (z - hit.z) ** 2 < 0.38) return
+      }
+      const hit = { x, y, z, t, power, nx, nz, wall }
+      recent.push(hit)
+      onBreak?.(hit)
+      // The wall turns the flow into a fan. Opposing sheets throw a
+      // much shorter spray to both sides of their line of contact.
+      const n = 4 + Math.round((wall ? 28 : 15) * power * (compact ? 0.7 : 1))
+      const speed = Math.sqrt(power)
+      for (let j = 0; j < n; j++) {
+        const offset = (random() - 0.5) * 0.17
+        const across = speed * (wall ? 0.16 + random() * 1.23 : (random() - 0.5) * 1.18)
+        const lateral = along + (random() - 0.5) * speed * 1.16
+        const lift = random()
+        add({
+          x: x - nz * offset,
+          y: y + 0.009,
+          z: z + nx * offset,
+          t: t + random() * 0.038,
+          vx: nx * across - nz * lateral,
+          vz: nz * across + nx * lateral,
+          vy: (0.74 + 2.48 * lift) * speed * (wall ? 1.07 : 0.62),
+          r: 0.0028 + (0.011 - 0.0046 * lift) * speed * random(),
+          natural: true,
+        })
+        total++
+      }
+    }
+    for (const pool of basins) {
+      const { time, power, x, z } = pool.breaker
+      if (time <= t - dt + 1e-6 || time > t + 1e-6 || (x - p.x) ** 2 + (z - p.z) ** 2 > 36) continue
+      const i = pool.index(x, z)
+      if (pool.model.depth[i] < 0.01) continue
+      burst(x, pool.level(x, z, t), z, power, 0, 1, -0.38 * pool.model.u[i], false)
+    }
     const k = compact ? 11 : 17
     for (const { x, y, z, i, nx, nz } of nearbySites(p)) {
       if (Math.abs(x - p.x) > 10 || Math.abs(z - p.z) > 10) continue
@@ -146,7 +190,16 @@ export function rockSpray(swash, compact) {
           contact *
           (0.67 + 0.34 * collision + 0.48 * smooth(0.001, 0.044, bend)),
       )
-      if (random() > clamp(k * dt * drive * nearby)) continue
+      if (drive <= 0 || random() > clamp(k * dt * drive * nearby)) continue
+      if (drive > 0.29) {
+        const vx = swash.velocityX[i],
+          vz = swash.velocityZ[i]
+        const incoming = Math.max(0, -nx * vx - nz * vz)
+        const power = clamp(drive * (0.86 + 0.38 * incoming + 0.14 * collision))
+        const along = clamp(0.49 * (nx * vz - nz * vx), -0.75, 0.75)
+        burst(x + 0.063 * nx, level, z + 0.063 * nz, power, nx, nz, along, true)
+        continue
+      }
       const n = 2 + Math.floor(random() * 6.4 * drive)
       for (let j = 0; j < n; j++) {
         const outward = 0.14 + random() * 0.87
@@ -159,7 +212,6 @@ export function rockSpray(swash, compact) {
           vx: nx * outward - nz * v,
           vz: nz * outward + nx * v,
           vy: (0.64 + 2.28 * random()) * (0.67 + 0.57 * drive),
-          haze: j === 0 && drive > 0.09 ? 0.32 + 0.88 * drive : 0,
           r: 0.0025 + 0.0073 * random() * Math.sqrt(drive),
           natural: true,
         })

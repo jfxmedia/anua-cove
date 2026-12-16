@@ -1,4 +1,3 @@
-import { pageIndex, nearbySources } from './shore-pages.js'
 // Light carried by airborne salt droplets, separate from the forest fog.
 // Emit small expanding wind-blown volumes only at a source of churn.
 import * as T from 'three'
@@ -48,8 +47,8 @@ void main(){
  vec3 light=ambient*.88+direct*(.43+1.67*phase)*visibility(airPoint,vec3(0.,1.,0.));
  gl_FragColor=vec4(storeLight(light),min(.36,opacity*(1.+.52*phase)));
 }`
-export function seaHaze(scene, params, compact, swash) {
-  const max = compact ? 190 : 280,
+export function seaHaze(scene, params, compact) {
+  const max = compact ? 16 : 28,
     cloud = []
   const base = new T.PlaneGeometry(2, 2),
     geometry = new T.InstancedBufferGeometry()
@@ -73,55 +72,44 @@ export function seaHaze(scene, params, compact, swash) {
   haze.frustumCulled = false
   haze.renderOrder = 3
   scene.add(haze)
-  const sites = swash.cells.filter(
-    (c) =>
-      c.y < -0.055 &&
-      c.y > -0.53 &&
-      pageIndex(c.x, c.z) === +(c.i >= swash.pageSize) &&
-      (c.i >= swash.pageSize ? c.i % 3 === 0 : c.i % 5 === 0 && Math.floor(c.i / swash.w) % 4 === 0),
-  )
-  const nearby = nearbySources(sites, 16)
   let random = rng(425),
     last = -1,
     total = 0
   function burst(x, y, z, t, strength) {
-    if (!params.seaMist.value || strength < 0.13 || cloud.length >= max) return
+    if (!params.seaMist.value || params.eyeDepth.value > 0 || strength < 0.74 || cloud.length >= max) return
+    // Only fresh, energetic impacts atomize. A sheet crossing several
+    // neighbouring samples is still just one brief puff.
+    for (const d of cloud) {
+      if (t - d.t < 0.21 && (x - d.x) ** 2 + (z - d.z) ** 2 < 0.49) return
+    }
     cloud.push({
       x,
       y,
       z,
       t,
       strength: clamp(strength),
-      life: 0.58 + 0.91 * random(),
+      life: 0.24 + 0.25 * random(),
       seed: random() * 13,
       wind: 0.36 + 0.57 * random(),
-      lift: 0.19 + 0.43 * random(),
-      size: 0.16 + 0.17 * random(),
+      lift: 0.12 + 0.26 * random(),
+      size: 0.09 + 0.09 * random(),
     })
     total++
   }
   function reset() {
     last = -1
+    haze.visible = false
     cloud.length = 0
     total = 0
     random = rng(425)
   }
-  function step(t, player) {
+  function step(t) {
     if (t < last) reset()
-    const dt = last < 0 ? 0 : Math.min(0.13, t - last)
     last = t
     if (!params.seaMist.value || params.eyeDepth.value > 0.0) {
       cloud.length = 0
       haze.visible = false
       return
-    }
-    for (const site of nearby(player)) {
-      const { x, z, i } = site
-      if (Math.abs(x - player.x) > 14 || Math.abs(z - player.z) > 16) continue
-      const activity = swash.current[4 * i + 2] / 255
-      if (activity > 0.49 && random() < dt * activity * activity * (compact ? 0.63 : 1.02)) {
-        burst(x, swash.level(x, z, t) + 0.036, z, t, 0.39 * activity)
-      }
     }
     let count = 0
     for (let i = cloud.length - 1; i >= 0; i--) {
@@ -134,11 +122,11 @@ export function seaHaze(scene, params, compact, swash) {
       }
       const x = d.x + d.wind * age,
         z = d.z + age * (0.36 + 0.14 * d.wind)
-      const r = d.size * (0.41 + 1.74 * u) * (0.86 + 0.78 * d.strength)
+      const r = d.size * (0.52 + 1.22 * u) * (0.86 + 0.78 * d.strength)
       const y = d.y + 0.054 + d.lift * age * (1 - 0.46 * u)
       const fade = Math.min(1, u * 7) * (1 - u) ** 1.32
       position.setXYZW(count, x, y, z, r)
-      state.setXYZ(count, 0.31 * d.strength * fade, d.seed, age)
+      state.setXYZ(count, 0.15 * d.strength * fade, d.seed, age)
       count++
     }
     haze.visible = count > 0

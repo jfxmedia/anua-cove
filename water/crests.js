@@ -59,7 +59,6 @@ export function crestSpray(swash) {
             vz: fz * speed + 0.26 * (random() - 0.5),
             vy: 0.34 + force * (0.52 + 1.24 * random()),
             r: 0.0015 + 0.0032 * random(),
-            haze: k === 0 ? 0.13 * force : 0,
             natural: true,
           })
           total++

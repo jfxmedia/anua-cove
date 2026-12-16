@@ -136,7 +136,10 @@ export function materialPipelines(device, library, geometry, parameters, images)
         },
         primitive: {
           frontFace,
-          cullMode: m.side === T.DoubleSide ? 'none' : m.side === T.BackSide ? 'front' : 'back',
+          // A point sprite has no back face. Its screen-space quad is
+          // independent of mesh winding, including on flipped targets.
+          cullMode:
+            mesh.isPoints || m.side === T.DoubleSide ? 'none' : m.side === T.BackSide ? 'front' : 'back',
         },
         depthStencil: out.depth
           ? {

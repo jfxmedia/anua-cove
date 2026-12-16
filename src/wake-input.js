@@ -15,6 +15,7 @@ export class WakeInput {
     for (let i = 3; i < this.empty.length; i += 4) this.empty[i] = 0
     this.pending = []
     this.eddies = []
+    this.plumes = []
     this.props = new Map()
     this.reset()
   }
@@ -23,7 +24,7 @@ export class WakeInput {
     this.last = this.pose = null
     this.until = -Infinity
     this.active = false
-    this.pending.length = this.eddies.length = 0
+    this.pending.length = this.eddies.length = this.plumes.length = 0
     this.props.clear()
     this.shed = 0
     this.side = 1
@@ -33,6 +34,14 @@ export class WakeInput {
   // A negative impulse is the upward return jet of a closing cavity.
   hit(x, z, power, drop = false) {
     if (this.pending.length < 512) this.pending.push({ x, z, power, drop })
+  }
+  // Trapped air returns in diminishing pockets after a sheet folds or
+  // an entry cavity closes. Only the alpha source changes, so surfacing
+  // bubbles cannot inject more pressure or trigger another impact.
+  aerate(x, z, t, power, dx, dz) {
+    if (power < 0.2 || this.plumes.length >= 24) return
+    const scale = 1 / max(1, hypot(dx, dz))
+    this.plumes.push({ x, z, t, power: sat(power), dx: dx * scale, dz: dz * scale, pulse: 0 })
   }
   // Register an immersed moving prop each frame. Velocity is relative
   // to the water. Repeated reports of one prop before a tick coalesce.
@@ -94,7 +103,34 @@ export class WakeInput {
     this.x = x
     this.z = z
     if (p?.strength > 0) this.until = t + 4.2
-    if (this.pending.length || p?.strength > 0 || keep || this.props.size) this.bytes.set(this.empty)
+    if (this.pending.length || this.plumes.length || p?.strength > 0 || keep || this.props.size)
+      this.bytes.set(this.empty)
+    for (let i = this.plumes.length - 1; i >= 0; i--) {
+      const a = this.plumes[i]
+      const age = t - a.t
+      if (!p || age > 0.56 || abs(a.x - p.x) >= 4 || abs(a.z - p.z) >= 4) {
+        this.plumes.splice(i, 1)
+        continue
+      }
+      const pulse = a.pulse
+      const rise = 0.065 + pulse * (0.08 + 0.018 * pulse)
+      if (age < rise) continue
+      const spread = 0.065 * a.power * (pulse === 1 ? -1 : pulse === 2 ? 1.4 : 0)
+      const drift = 0.48 * rise
+      const radius = (0.14 + 0.19 * a.power) * (1 - 0.15 * pulse)
+      this.stamp(
+        a.x + drift * a.dx - spread * a.dz,
+        a.z + drift * a.dz + spread * a.dx,
+        radius,
+        0,
+        0,
+        a.power * (1 - 0.18 * pulse),
+        0,
+        true,
+      )
+      this.until = max(this.until, t + 1.9)
+      if (++a.pulse === 4) this.plumes.splice(i, 1)
+    }
     for (const [id, body] of this.props) {
       if (t - body.time > 0.05) {
         this.props.delete(id)
@@ -205,7 +241,7 @@ export class WakeInput {
     this.active = t < this.until
     return this.active
   }
-  stamp(x, z, radius, fx, fz, power, side) {
+  stamp(x, z, radius, fx, fz, power, side, airOnly = false) {
     const { n, bytes: b, ppm } = this
     const cx = x * ppm - this.x - 0.5,
       cy = z * ppm - this.z - 0.5,
@@ -218,7 +254,9 @@ export class WakeInput {
         if (d >= 1) continue
         const w = power * (1 - d) ** 2
         const a = 4 * (j * n + i)
-        if (side && fx === 0 && fz === 0) {
+        if (airOnly) {
+          b[a + 3] = byte(b[a + 3] + 232 * w)
+        } else if (side && fx === 0 && fz === 0) {
           b[a + 1] = byte(b[a + 1] - side * 49 * v * w)
           b[a + 2] = byte(b[a + 2] + side * 49 * u * w)
           b[a + 3] = byte(b[a + 3] + max(0, side * u) * 21 * w)

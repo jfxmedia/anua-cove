@@ -465,7 +465,8 @@ void main(){
  // Clear spring water suppresses sea foam, but newly entrained air
  // still scatters the light for a few moments behind a passing body.
  vec2 trace=p-.16*shear+.021*a+.036*rebound;
- float texelSpan=max(length(dFdx(p)),length(dFdy(p)))*float(textureSize(seaMaps,0).x);
+ float pixelWidth=max(length(dFdx(p)),length(dFdy(p)));
+ float texelSpan=pixelWidth*float(textureSize(seaMaps,0).x);
  if(entrained>.003){
    // Filter the smallest air pockets to their screen footprint. Broader
    // folds follow the advected field and the measured current on the bed.
@@ -473,7 +474,33 @@ void main(){
    float fold=smoothstep(.34,.67,.47*f.g+.25*g.r+.28*beads.r);
    float flecks=smoothstep(.32,.68,.65*beads.g+.29*beads.b+.16*bubbles);
    float whitewater=entrained*(.041+.51*flecks+.17*churn)*(.31+.87*fold);
-   foam=max(foam,min(.84,whitewater*(1.-.28*fresh)));
+   float air=smoothstep(.08,.68,entrained)*smoothstep(.025,.45,churn);
+   float froth=air*(.24+.51*flecks+.37*fold)*(.55+.58*web);
+   float pockets=min(.95,max(whitewater*(1.-.28*fresh),froth)*min(1.,foamAmount));
+   foam=max(foam,pockets);
+   // Resolve short-lived bubble rims only on churning water. Each cell
+   // grows and pops at its own phase. Subpixel rims drain into the film.
+   float closeAir=air*(1.-smoothstep(.004,.012,pixelWidth))*min(1.,foamAmount);
+   if(closeAir>.005){
+     vec2 cell=(p-.067*shear+.016*a+.012*b+.014*rebound)*27.;
+     cell.x+=.39*cell.y;
+     vec3 seed=fract(floor(cell).xyx*vec3(.1031,.103,.0973));
+     seed+=dot(seed,seed.yzx+33.33);
+     seed=fract((seed.xxy+seed.yzz)*seed.zyx);
+     vec2 delta=fract(cell)-.5-(seed.xy-.5)*.32;
+     delta.x-=.32*delta.y;
+     float age=fract(t*(1.7+1.9*seed.x)+seed.z);
+     float radius=(.1+.19*seed.y*seed.y)*smoothstep(.0,.35,age);
+     float width=max(.05,13.5*pixelWidth);
+     float dist=length(delta)-radius;
+     float filmEdge=1.-smoothstep(.013,.047+width,abs(dist));
+     float core=1.-smoothstep(-width,.0,dist);
+     float visible=closeAir*smoothstep(.0,.18,age)*(1.-smoothstep(.82,.95,age));
+     visible*=.54+.46*smoothstep(.12,.74,.52*beads.r+.48*flecks);
+     float membrane=mix(foam*(1.-.51*core),1.,filmEdge);
+     foam=mix(foam,membrane,visible);
+     white+=visible*filmEdge*(.19*fill+ivory*(.32+1.43*dot(delta,sun.xz)));
+   }
  }
  water=mix(water,white,foam*smoothstep(.001,.025,thickness));
  if(excitation>.001){
@@ -594,15 +621,15 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   const air = diveBubbles(world, params, swash)
   const drifting = streamLife(world, params, swash.spring)
   const count = compact ? 450 : 770
-  const haze = seaHaze(waterScene, params, compact, swash)
+  const haze = seaHaze(waterScene, params, compact)
   const spray = new Float32Array(count * 3),
     drops = [],
     radii = new Float32Array(count),
-    light = new Float32Array(count)
+    flight = new Float32Array(4 * count)
   const g = new T.BufferGeometry()
   g.setAttribute('position', new T.BufferAttribute(spray, 3))
   g.setAttribute('radius', new T.BufferAttribute(radii, 1))
-  g.setAttribute('flash', new T.BufferAttribute(light, 1))
+  g.setAttribute('flight', new T.BufferAttribute(flight, 4))
   const particles = new T.Points(
     g,
     new T.ShaderMaterial({
@@ -610,19 +637,28 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
       transparent: true,
       depthWrite: false,
       vertexShader: `
-      attribute float radius,flash;
+      attribute float radius;
+      attribute vec4 flight;
+      varying vec3 stretch;
       varying float sparkle;
       uniform vec2 size;
       varying float coverage;
       varying vec3 point;
       void main(){
-        vec4 p=projectionMatrix*viewMatrix*vec4(position,1.);
+        vec4 eye=viewMatrix*vec4(position,1.);
+        vec4 p=projectionMatrix*eye;
         gl_Position=p;
         point=position;
-        sparkle=flash;
+        sparkle=flight.w;
+        // Short exposure along the projected trajectory. Drops round
+        // out at the apex and stretch again on the way down.
+        vec3 v=mat3(viewMatrix)*flight.xyz;
+        vec2 motion=v.xy+eye.xy*(v.z/max(.02,p.w));
+        float speed=length(motion);
+        stretch=vec3(motion/max(.001,speed),min(1.35,.0018*speed/max(radius,.002)));
         float projected=size.y*radius*projectionMatrix[1][1]/max(.02,p.w);
-        gl_PointSize=clamp(projected,1.4,18.);
-        coverage=smoothstep(.19,1.46,projected);
+        gl_PointSize=clamp(projected*(1.+stretch.z),1.65,23.);
+        coverage=smoothstep(.21,1.32,projected);
       }`,
       fragmentShader:
         first +
@@ -630,17 +666,20 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
        uniform sampler2D depth;
        uniform vec2 size;
        varying float coverage,sparkle;
+       varying vec3 stretch;
        varying vec3 point;
        void main(){
-         vec2 q=gl_PointCoord*2.-1.;
+         vec2 q=(gl_PointCoord*2.-1.)*vec2(1.,-1.);
+         q+=stretch.z*(q-dot(q,stretch.xy)*stretch.xy);
          float r=dot(q,q);
          if(r>1.||gl_FragCoord.z>texture2D(depth,gl_FragCoord.xy/size).r)discard;
-         vec3 norm=transpose(mat3(viewMatrix))*vec3(q.x,-q.y,sqrt(1.-r));
+         vec3 norm=transpose(mat3(viewMatrix))*vec3(q,sqrt(1.-r));
          vec3 ray=reflect(normalize(point-cameraPosition),norm);
          float shade=visibility(point,vec3(0.,1.,0.));
-         vec3 color=ambient*(.42+.67*r)+direct*shade*(.24+.39*r+2.4*pow(max(.0,dot(ray,sun)),15.));
+         vec3 color=ambient*(.63+.34*r+.31*max(0.,norm.y));
+         color+=direct*shade*(.17+.23*r+.46*max(0.,dot(norm,sun))+3.1*pow(max(.0,dot(ray,sun)),15.));
          color+=vec3(.009,.38,.73)*sparkle*(1.-r*.56);
-         gl_FragColor=vec4(storeLight(color),coverage*(.51+.37*r)*(1.-smoothstep(.74,1.,r)));
+         gl_FragColor=vec4(storeLight(color),coverage*(.62+.21*r)/(1.+.32*stretch.z)*(1.-smoothstep(.74,1.,r)));
        }`,
     }),
   )
@@ -669,11 +708,17 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     wavelets.disturb(x, z, amplitude)
     events[index++ % 7].set(x, z, t, amplitude)
     total++
-    haze.burst(x, y, z, t, amplitude * 0.44)
+    const energy = stone ? profile.energy : amplitude
+    if (body?.kind !== 'foot') {
+      wavelets.wake.aerate(x, z, t, energy, body?.vx ?? 0, body?.vz ?? 0)
+      haze.burst(x, y, z, t, 0.81 * energy)
+    }
     if (stone) {
       throwSpray(drops, random, x, y, z, t, profile)
     } else {
-      for (let i = 0; i < 46 * amplitude; i++) {
+      const foot = body?.kind === 'foot'
+      const lift = Math.sqrt(amplitude)
+      for (let i = 0; i < (foot ? 46 : 63) * amplitude; i++) {
         const a = random() * Math.PI * 2,
           speed = (0.16 + random() * 0.95) * amplitude
         drops.push({
@@ -682,9 +727,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
           z,
           t,
           vx: Math.sin(a) * speed + 0.31 * (body?.vx ?? 0),
-          vy: (1.12 + random() * 1.94) * Math.sqrt(amplitude),
+          vy: (1.12 + random() * 1.94) * lift,
           vz: Math.cos(a) * speed + 0.31 * (body?.vz ?? 0),
-          r: (0.0026 + 0.0081 * random()) * amplitude,
+          r: (0.0026 + 0.0081 * random()) * (foot ? amplitude : lift),
         })
       }
     }
@@ -692,15 +737,18 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   }
   const emit = (d) => {
     if (drops.length < count - 100) drops.push(d)
-    if (d.haze) haze.burst(d.x, d.y, d.z, d.t, d.haze)
+  }
+  function onBreak({ x, y, z, t, power, nx, nz, wall }) {
+    if (wall) haze.burst(x, y, z, t, power)
+    wavelets.wake.aerate(x, z, t, power, nx, wall ? nz : 0)
   }
   function step(t, p) {
     u.flashBlend.value = flashes.advance(t, u.plankton.value, p)
     u.flashShift.value.set(flashes.shift.x, flashes.shift.z)
     entry.step(t, wavelets.wake)
-    wash.step(t, p, emit)
+    wash.step(t, p, emit, onBreak)
     if (import.meta.env?.MODE === 'water') swash.spring.study.step(t, p, impact, emit)
-    haze.step(t, p)
+    haze.step(t)
     air.step(t, p)
     drifting.step(t)
     let n = 0
@@ -740,7 +788,10 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
       spray[n * 3 + 2] = Z
       // A few drops carry a still-flashing population out of the lip.
       // Use the launch site, so crossing the mouth in flight cannot relight it.
-      light[n] = sprayLight(d, age, u.plankton.value, swash.spring)
+      flight[n * 4] = d.vx
+      flight[n * 4 + 1] = d.vy - 9.81 * age
+      flight[n * 4 + 2] = d.vz
+      flight[n * 4 + 3] = sprayLight(d, age, u.plankton.value, swash.spring)
       radii[n++] = d.r
     }
     wavelets.advance(t, p)
@@ -748,7 +799,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     g.setDrawRange(0, n)
     changedItems(g.attributes.position, n)
     changedItems(g.attributes.radius, n)
-    changedItems(g.attributes.flash, n)
+    changedItems(g.attributes.flight, n)
   }
   function reset() {
     total = index = 0

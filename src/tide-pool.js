@@ -49,6 +49,7 @@ export class TidePool {
     this.curl = new Float32Array(n)
     this.shear = new Float32Array(n)
     this.front = new Float32Array(n)
+    this.breaker = { time: -Infinity, x: 0, z: 0, power: 0 }
     this.previousDepth = new Float32Array(n)
     this.mouth = []
     this.rock = []
@@ -104,6 +105,8 @@ export class TidePool {
     this.curl.fill(0)
     this.shear.fill(0)
     this.front.fill(0)
+    this.breaker.time = -Infinity
+    this.breaker.power = 0
     this.previousDepth.set(this.model.depth)
     this.waterline.fill(0)
     for (const key of Object.keys(this.stats)) this.stats[key] = 0
@@ -203,7 +206,11 @@ export class TidePool {
     const k = 0.5 / this.dx,
       decay = Math.exp(-dt * 0.81),
       drain = Math.exp(-dt / 0.1)
-    const { front, previousDepth, weight } = this
+    const { front, previousDepth, weight, breaker } = this
+    // Retain just the strongest new collision for spray. The optical
+    // history below may linger but cannot keep firing particles.
+    let peak = 0.18,
+      hit = -1
     for (let i = w + 1; i < n - w - 1; i++) {
       if (i % w === 0 || i % w === w - 1) continue
       const d = depth[i]
@@ -213,7 +220,7 @@ export class TidePool {
       }
       // A returning sheet can meet the next wave at nearly zero centre
       // speed. Mark a rising fold only between wet, opposing flows. This
-      // optical signal never seeds tracer, particles or momentum.
+      // measurement leaves the solved momentum and tracer untouched.
       const squeeze = min(v[i - w], -v[i + w])
       let fold = 0
       if (
@@ -228,6 +235,10 @@ export class TidePool {
       ) {
         const rise = (d - previousDepth[i]) / dt
         fold = 0.65 * smooth(0.1, 0.32, squeeze) * smooth(0.015, 0.16, rise) * smooth(0.01, 0.035, d)
+        if (fold > peak) {
+          peak = fold
+          hit = i
+        }
       }
       front[i] = d > 0.01 ? max(fold, front[i] * drain) : 0
       const curl = (v[i + 1] - v[i - 1] - u[i + w] + u[i - w]) * k
@@ -242,6 +253,12 @@ export class TidePool {
       const amount = (1 - c[i]) * min(1, dt * (2.23 * turbulence + 0.57 * shear))
       c[i] = c[i] * decay + amount
       this.stats.addedFoam += amount * d * this.dx * this.dx
+    }
+    if (hit >= 0) {
+      breaker.x = this.bounds.left + ((hit % w) + 0.5) * this.dx
+      breaker.z = this.bounds.south + (Math.floor(hit / w) + 0.5) * this.dx
+      breaker.power = peak / 0.65
+      breaker.time = this.time
     }
     previousDepth.set(depth)
   }
