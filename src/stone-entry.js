@@ -149,7 +149,7 @@ export function stoneEntry(waterScene, uniforms, swash) {
 // pool as rock impacts. Re-entry and deposition are handled once there.
 export function throwSpray(drops, random, x, y, z, t, profile) {
   const { energy: e, vx, vz, delay } = profile
-  for (let i = 0; i < 118 * e; i++) {
+  for (let i = 0; i < (105 + 36 * e) * e; i++) {
     const jet = i % 4 === 0
     const theta = random() * 2 * PI,
       dx = cos(theta),
@@ -165,7 +165,7 @@ export function throwSpray(drops, random, x, y, z, t, profile) {
       vx: dx * speed + vx * drift,
       vz: dz * speed + vz * drift,
       vy: lift * sqrt(e),
-      r: (0.0018 + 0.008 * random() ** 2) * sqrt(e),
+      r: (0.0021 + (jet ? 0.0087 : 0.0096) * random() ** 2) * sqrt(e),
     })
   }
 }

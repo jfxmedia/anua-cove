@@ -30,13 +30,14 @@ try {
     const renderer = new T.WebGLRenderer()
     const rocks = new StoneProfile(24),
       contact = new ContactHistory(512, 384)
-    const currentMap = new T.DataTexture(new Uint8Array(512 * 384 * 4).fill(128), 512, 384)
+    const currentMap = new T.DataArrayTexture(new Uint8Array(512 * 384 * 4).fill(128), 512, 384, 1)
     currentMap.needsUpdate = true
     const f = waveletField(
       renderer,
       { rocks, contact, currentMap },
       {
         wavelets: { value: null },
+        rippleOrigin: { value: new T.Vector2() },
         wakeRegion: { value: new T.Vector4() },
       },
     )
@@ -44,7 +45,7 @@ try {
     const p = { x: 0, z: 14, lift: 0, depth: 0.47, strideMetres: 0 }
     const pixels = new Uint8Array(n * n * 4)
     function read() {
-      renderer.readRenderTargetPixels(f.state, rocks.w, 0, n, n, pixels)
+      renderer.readRenderTargetPixels(f.state, f.state.width - n, 0, n, n, pixels)
       return Float32Array.from({ length: n * n }, (_, i) =>
         pixels[4 * i] ? (pixels[4 * i] * 256 + pixels[4 * i + 1] - 32768) / 320 : 0,
       )
@@ -82,8 +83,16 @@ try {
       const ms = (performance.now() - before) / 54
       return { map, ms }
     }
-    const still = run('', false),
-      open = run(''),
+    const still = run('', false)
+    // Sample both wake tiles after a pocket surfaces in otherwise still
+    // water. Aeration must be visible without exciting a pressure wave.
+    f.wake.aerate(0, 14, 0.9, 1, 1, 0)
+    f.advance(1, p)
+    const airEnergy = energy(read())
+    renderer.readRenderTargetPixels(f.state, f.state.width - n, n, n, n, pixels)
+    let peakAir = 0
+    for (let i = 2; i < pixels.length; i += 4) peakAir = Math.max(peakAir, pixels[i])
+    const open = run(''),
       solid = run('rock'),
       bank = run('bank'),
       under = run('submerged')
@@ -93,6 +102,8 @@ try {
     const g = renderer.getContext()
     const result = {
       still: energy(still.map),
+      airEnergy,
+      peakAir,
       openFar: energy(open.map, 0.32),
       rockFar: energy(solid.map, 0.32),
       bankFar: energy(bank.map, 0.45),
@@ -113,6 +124,8 @@ try {
   const m = measurements
   assert.equal(m.error, 0)
   assert.equal(m.still, 0)
+  assert(m.peakAir > 0)
+  assert.equal(m.airEnergy, 0)
   assert(m.openFar > 0.001 && m.underFar > 0.001)
   assert.equal(m.rockFar, 0)
   assert.equal(m.bankFar, 0)

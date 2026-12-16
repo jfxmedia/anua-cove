@@ -200,6 +200,9 @@ export function waveletField(renderer, swash, u) {
     u.wakeRegion.value.set(0, 0, wake.n, 0)
     forcing.needsUpdate = true
     kicks.fill(128)
+    // The shader uses textureSize(kicks) to locate both wake tiles.
+    // Allocate it before the first pressure hit, even on a quiet shore.
+    impulses.needsUpdate = true
     dirty = false
     Object.assign(stats, { steps: 0, drops: 0, impacts: 0 })
   }

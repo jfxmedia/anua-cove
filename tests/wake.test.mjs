@@ -154,3 +154,37 @@ test('the wake follows a turn, keeps eddies at the old path, then settles', () =
   assert.deepEqual(field.bytes, field.empty)
   assert.equal(field.eddies.length, 0)
 })
+
+test('trapped air surfaces in delayed, drifting pulses without adding a pressure impulse', () => {
+  const field = new WakeInput()
+  field.follow(pose(), 0)
+  field.aerate(7, 14, 0, 1, 3, 0)
+  const pulses = []
+  for (let i = 0; i < 40; i++) {
+    field.step(i / 60)
+    let air = 0,
+      moment = 0
+    const { bytes, n } = field
+    for (let j = 0; j < bytes.length; j += 4) {
+      assert(bytes[j] === 128 && bytes[j + 1] === 128 && bytes[j + 2] === 128)
+      air += bytes[j + 3]
+      moment += bytes[j + 3] * ((j / 4) % n)
+    }
+    if (air > 0) pulses.push({ i, air, x: moment / air })
+  }
+  assert.equal(pulses.length, 4)
+  assert(pulses[0].i >= 3)
+  for (let i = 1; i < pulses.length; i++) {
+    assert(pulses[i].air < pulses[i - 1].air && pulses[i].x > pulses[i - 1].x)
+  }
+  assert.equal(field.plumes.length, 0)
+  assert(!field.step(3))
+  field.aerate(20, 14, 3, 1, 1, 0)
+  field.aerate(7, 14, 3, 0.05, 1, 0)
+  assert(!field.step(3.1))
+  assert.equal(field.plumes.length, 0)
+  for (let i = 0; i < 40; i++) field.aerate(7, 14, 3.2, 1, 0, 1)
+  assert.equal(field.plumes.length, 24)
+  field.reset()
+  assert.equal(field.plumes.length, 0)
+})

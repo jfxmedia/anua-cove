@@ -129,7 +129,8 @@ try {
       if (solver.wake) {
         const { n, ppm, x, z } = solver.wake,
           tile = new Uint8Array(n * n * 8)
-        renderer.readRenderTargetPixels(solver.resolved, view.swash.rocks.w, 0, n, 2 * n, tile)
+        // The moving wake occupies the rightmost tile, independent of the island survey width.
+        renderer.readRenderTargetPixels(solver.resolved, solver.resolved.width - n, 0, n, 2 * n, tile)
         let behind = 0,
           ahead = 0,
           peak = 0,
@@ -192,6 +193,7 @@ try {
       assert.equal(r.stones, 1)
       assert.equal(r.sheet, r.key !== 'return')
       assert(r.field > 0)
+      assert(r.air > 0)
     }
   }
 } finally {

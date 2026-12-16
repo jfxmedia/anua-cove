@@ -5,6 +5,7 @@ import { tilePlan } from '../gpu/tiles.js'
 import { changedBlocks, instanceBatches } from '../gpu/instances.js'
 import { sceneryVisibility } from '../src/visibility.js'
 import { shaderKey } from '../gpu/layout.js'
+import { materialPipelines } from '../gpu/pipelines.js'
 import { timestamps } from '../gpu/timing.js'
 import { compile } from '../tools/gpu-shaders.mjs'
 
@@ -22,6 +23,38 @@ test('WebGPU keeps static, instanced, skinned and expanded points distinct', () 
   assert.equal(shaderKey({ material: { ...material } }), keys[0])
   assert.notEqual(shaderKey({ material: { ...material, fragmentShader: 'moon' } }), keys[0])
   assert.deepEqual(material.defines, { FROND: 1 })
+})
+
+test('WebGPU spray quads ignore winding while retaining scene and water depth tests', () => {
+  const material = new T.ShaderMaterial({ transparent: true, depthWrite: false })
+  const point = new T.Points(new T.BufferGeometry(), material)
+  const mesh = new T.Mesh(point.geometry, material)
+  const pass = {
+    setBindGroup() {},
+    setPipeline(p) {
+      this.pipeline = p
+    },
+  }
+  const device = {
+    createShaderModule() {},
+    createBindGroupLayout() {},
+    createPipelineLayout() {},
+    createBindGroup() {},
+    createRenderPipeline: (config) => config,
+  }
+  const programs = {}
+  for (const obj of [point, mesh]) programs[shaderKey(obj)] = { slots: 1, textures: [] }
+  const geometry = { layout: () => ({ layouts: [] }), draw() {} }
+  const renderer = materialPipelines(device, { programs, modules: [] }, geometry, { write: () => 0 })
+  for (const screen of [false, true]) {
+    const out = { screen, formats: ['rgba8unorm'], sampleCount: 1, depth: true }
+    renderer.draw(pass, point, out)
+    assert.equal(pass.pipeline.primitive.cullMode, 'none')
+    assert.equal(pass.pipeline.depthStencil.depthCompare, 'less-equal')
+    assert.equal(pass.pipeline.depthStencil.depthWriteEnabled, false)
+    renderer.draw(pass, mesh, out)
+    assert.equal(pass.pipeline.primitive.cullMode, 'back')
+  }
 })
 
 test('WebGPU slides visible tiles, skips resident indices and forgets stale suffixes', () => {
