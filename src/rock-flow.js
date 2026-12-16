@@ -1,8 +1,48 @@
 import { pages, layered } from './shore-pages.js'
 import { clamp } from './coast.js'
 
-// Cut the original scan at mean sea level. Seed a chamfer distance transform
-// with the resulting segments. The flow map stores the outward direction
+// Exact Euclidean distance to the rasterized shoreline. A chamfer sweep
+// leaves eight straight sectors around each point, visible as kinks in
+// reflected foam. First find the closest seed in each row, then the lower
+// envelope of squared-distance parabolas down each column (Felzenszwalb
+// and Huttenlocher). One linear pass per axis at scene setup.
+function distances(d, w, rows, start) {
+  for (let y = 0; y < rows; y++) {
+    const left = start + y * w
+    let gap = 99
+    for (let i = left; i < left + w; i++) {
+      gap = d[i] === 0 ? 0 : Math.min(99, gap + 1)
+      d[i] = gap
+    }
+    for (let i = left + w - 2; i >= left; i--) d[i] = Math.min(d[i], 1 + d[i + 1])
+  }
+  const center = new Int32Array(rows)
+  const begin = new Float64Array(rows)
+  const cost = new Float32Array(rows)
+  for (let x = 0; x < w; x++) {
+    const top = start + x
+    let k = -1
+    for (let y = 0; y < rows; y++) {
+      cost[y] = d[top + y * w] ** 2
+      let split = -Infinity
+      while (k >= 0) {
+        const j = center[k]
+        split = (cost[y] + y * y - cost[j] - j * j) / (2 * (y - j))
+        if (split > begin[k]) break
+        k--
+      }
+      center[++k] = y
+      begin[k] = split
+    }
+    for (let y = rows - 1; y >= 0; y--) {
+      while (begin[k] > y) k--
+      const j = center[k]
+      d[top + y * w] = Math.sqrt(cost[j] + (y - j) ** 2)
+    }
+  }
+}
+
+// Cut the original scan at mean sea level. The flow map stores the outward direction
 // (RG) and the distance to the nearest wet contour, up to two metres (B).
 export class RockFlow {
   constructor(w, h, count = 1) {
@@ -73,23 +113,13 @@ export class RockFlow {
     const { w, h, distance: d } = this,
       n = d.length,
       size = n / this.pages
-    for (let start = 0; start < n; start += size)
-      for (const step of [1, -1]) {
-        for (let j = w + 1; j < size - w - 1; j++) {
-          const i = start + (step === 1 ? j : size - j - 1)
-          d[i] = Math.min(
-            d[i],
-            1 + d[i - step],
-            1 + d[i - step * w],
-            Math.SQRT2 + d[i - step * (w + 1)],
-            Math.SQRT2 + d[i - step * (w - 1)],
-          )
-        }
-      }
+    for (let start = 0; start < n; start += size) distances(d, w, size / w, start)
     const data = new Uint8Array(n * 4)
     for (let i = 0; i < n; i++) {
-      const dx = i > 1 && i < n - 2 ? d[i + 2] - d[i - 2] : 0,
-        dz = i > 2 * w && i < n - 2 * w ? d[i + 2 * w] - d[i - 2 * w] : 0
+      const x = i % w,
+        local = i % size
+      const dx = x >= 2 && x < w - 2 ? d[i + 2] - d[i - 2] : 0,
+        dz = local >= 2 * w && local < size - 2 * w ? d[i + 2 * w] - d[i - 2 * w] : 0
       const norm = Math.max(1.6, Math.hypot(dx, dz))
       data[4 * i] = 128 + Math.round((127 * dx) / norm)
       data[4 * i + 1] = 128 + Math.round((127 * dz) / norm)

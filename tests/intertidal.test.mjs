@@ -4,7 +4,8 @@ import { BufferAttribute } from 'three'
 import { swellTest } from './swell-fixture.mjs'
 import { land } from '../src/coast.js'
 import { coefficients, seaLevel, tide } from '../src/surf.js'
-import { rockSheets, fanStrips } from '../src/rock-sheets.js'
+import { rockSheets, strips, fanStrips } from '../src/rock-sheets.js'
+import { RockFlow } from '../src/rock-flow.js'
 import { TidePool } from '../src/tide-pool.js'
 import { sandBounds } from '../src/wave-layout.js'
 
@@ -53,6 +54,24 @@ swellTest(
   },
 )
 
+test('Rock contours have circular offsets with no cross-page or row wrap', () => {
+  const flow = new RockFlow(32, 48, 2)
+  const seeds = [
+    [0, 3],
+    [16, 16],
+    [22, 23],
+  ]
+  for (const [x, y] of seeds) flow.distance[x + 32 * y] = 0
+  flow.bake()
+  for (let y = 0; y < 24; y++) {
+    for (let x = 0; x < 32; x++) {
+      const d = Math.min(...seeds.map(([a, b]) => Math.hypot(x - a, y - b)))
+      assert(Math.abs(flow.distance[x + y * 32] - d) < 0.00001)
+      assert.equal(flow.distance[x + (24 + y) * 32], 99)
+    }
+  }
+})
+
 const pebble = { x: 0, z: 0, floor: 0, top: 0.05, radius: 0.042 }
 function impact(u, v, level = 0.032, sites = [{ ...pebble }]) {
   const drops = [],
@@ -92,20 +111,34 @@ test('Only an exposed, wet obstacle with sufficient normal impact speed releases
   assert(impact(0, -1.2).sheets.fans[0].vz < 0)
 })
 
+test('A head-on strike rises up a steep face, breaks up and returns spray to the stone', () => {
+  const wall = { x: 0, z: 0, y: 0.02, nx: 0, nz: -1, floor: -0.02 }
+  const steep = impact(0, 1.2, 0.04, [{ ...wall, steep: 1 }])
+  const slope = impact(0, 1.2, 0.04, [{ ...wall, steep: 0 }])
+  const f = steep.sheets.fans[0]
+  assert(f.lift > slope.sheets.fans[0].lift && Math.abs(f.vz) < 0.1 * f.lift)
+  assert(f.lift ** 2 / 19.62 > 0.1 && f.lift ** 2 / 19.62 < 0.23)
+  assert(f.duration < 0.06 && f.life < (2 * f.lift) / 9.81)
+  assert(steep.drops.some((d) => d.vz > 0 && d.z + (2 * d.vy * d.vz) / 9.81 > 0))
+  assert(steep.drops.some((d) => d.vz < 0))
+  assert(steep.drops.every((d) => d.r <= 0.005))
+})
+
 test('A cobble spills forward, spreads and falls, with bounded strips and a refractory interval', () => {
   const { drops, foam, sheets, step } = impact(0, 1.24)
   const f = sheets.fans[0]
   assert(f.vz > 0 && drops.length >= 5 && foam.length === 1)
-  const pos = new BufferAttribute(new Float32Array(4 * 16 * 3), 3),
+  const pos = new BufferAttribute(new Float32Array(strips * 16 * 3), 3),
     film = pos.clone()
   const y = []
   for (const t of [0.03, 0.12, 0.206]) {
     step(t)
-    assert.equal(sheets.write(pos, film, 0, 8), 4)
+    assert.equal(sheets.write(pos, film, 0, 8), strips)
     assert(pos.array.every(Number.isFinite))
-    y.push(pos.getY(39))
-    assert(pos.getX(63) - pos.getX(7) > 2 * f.width)
-    assert.equal(pos.getY(39), pos.getY(31))
+    const middle = strips * 8 + 7
+    y.push(pos.getY(middle))
+    assert(pos.getX(pos.count - 1) - pos.getX(7) > 2 * f.width)
+    assert.equal(pos.getY(middle), pos.getY(middle - 8))
   }
   assert(y[1] > pebble.top && y[1] > y[0] && y[1] > y[2])
   step(f.life + 0.01)
@@ -120,5 +153,5 @@ test('A cobble spills forward, spreads and falls, with bounded strips and a refr
     0.038,
     Array.from({ length: 20 }, (_, j) => ({ ...pebble, x: j * 0.37 - 3 })),
   )
-  assert.equal(many.sheets.fans.length * 4, fanStrips)
+  assert.equal(many.sheets.fans.length * strips, fanStrips)
 })

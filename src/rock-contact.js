@@ -79,11 +79,15 @@ export class ContactHistory {
       uploadPage(this.wet, active, layers, 'rock')
     } else this.signalsDirty()
   }
-  splash(x, y, z, radius) {
+  filmIndex(x, y, z) {
     const i = surveyIndex(x, z, this.w, this.pages)
     const band = Math.max(0, Math.round(y / 0.125))
-    if (i < 0 || band >= layers) return
-    const j = 2 * (i + band * this.h * this.w)
+    if (i < 0 || band >= layers) return -1
+    return 2 * (i + band * this.h * this.w) + 1
+  }
+  splash(x, y, z, radius) {
+    const j = this.filmIndex(x, y, z) - 1
+    if (j < 0) return
     const ratio = clamp(radius * 26)
     this.dose[j] += ratio * 0.23 * (1 - this.dose[j])
     this.dose[j + 1] += ratio * (1 - this.dose[j + 1])
@@ -226,7 +230,10 @@ vec3 riverProfile(vec2 uv,float lod,vec2 clock){
  vec2 z=(raw.gb*255.-128.)/126.;
  float flow=min(1.,length(z));
  float pulse=max(0.,.34*flow+.66*dot(z,clock));
- return vec3(raw.r,flow,pulse*pulse);
+ // Only the cores of the drainage paths carry a raised stream. Thin
+ // branch catchments retain their damp colour under the clear film.
+ float core=smoothstep(.26,.97,flow);
+ return vec3(raw.r,core,core*pulse*pulse);
 }
 // Differentiate only the continuous, band-limited film in the scan chart.
 // Screen derivatives of a moving, thresholded foam texture produce 2x2

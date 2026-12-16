@@ -37,7 +37,8 @@ export function rockSpray(swash, compact) {
     // A stationary outlet beyond the basins only needs its wave
     // coefficients once. Still evaluate its height at the current time.
     const wave = swash.local?.(x)?.index(x, z) < 0 ? cachedSample(x, z) : null
-    ledges.push({ ...lip, load: 0, wave })
+    const film = swash.contact?.filmIndex?.(x, y, z) ?? -1
+    ledges.push({ ...lip, load: 0, wave, film })
   }
   const nearbyLips = nearbySources(lips, 6)
   const nearbySites = nearbySources(sites, 10)
@@ -106,7 +107,12 @@ export function rockSpray(swash, compact) {
         a.load = Math.min(1, a.load + dt * 9 * smooth(0, 0.021, thickness))
         continue
       }
-      a.load *= Math.exp(-dt * (2.65 - 0.98 * a.flow))
+      a.load *= Math.exp(-dt * (2.85 - 0.94 * a.flow + 0.42 * a.shade))
+      // Returning spray also wets exposed outlets. Sample only transient
+      // film, above the whole contact band, never the permanent stain.
+      if (a.film >= 0 && thickness < -0.13) {
+        a.load = Math.max(a.load, 0.28 * smooth(0.26, 0.93, swash.contact.dose[a.film]))
+      }
       if (a.load < 0.055 || thickness > -0.012 || Math.abs(a.x - p.x) > 10 || Math.abs(a.z - p.z) > 10)
         continue
       const phase = 3.15 * t + 0.53 * Math.sin(1.45 * t + 11 * a.shade) + 23 * a.shade
@@ -117,7 +123,7 @@ export function rockSpray(swash, compact) {
       const x = a.x + 0.026 * a.dx - offset * a.dz,
         z = a.z + 0.026 * a.dz + offset * a.dx
       if (swash.level(x, z, t) > a.y - 0.011) continue
-      const speed = 0.062 + 0.37 * arriving
+      const speed = 0.041 + 0.22 * arriving
       add({
         x,
         z,
@@ -126,7 +132,7 @@ export function rockSpray(swash, compact) {
         vx: a.dx * speed,
         vz: a.dz * speed,
         vy: -0.09 - dripRandom() * 0.17,
-        r: 0.0019 + arriving * (0.0016 + dripRandom() * 0.003),
+        r: 0.00135 + arriving * (0.0013 + dripRandom() * 0.0018),
         natural: true,
       })
       drips++
@@ -146,8 +152,8 @@ export function rockSpray(swash, compact) {
       const speed = Math.sqrt(power)
       for (let j = 0; j < n; j++) {
         const offset = (random() - 0.5) * 0.17
-        const across = speed * (wall ? 0.16 + random() * 1.23 : (random() - 0.5) * 1.18)
-        const lateral = along + (random() - 0.5) * speed * 1.16
+        const across = speed * (wall ? -0.54 + random() * 1.31 : (random() - 0.5) * 1.18)
+        const lateral = along + (random() - 0.5) * speed * (wall ? 0.79 : 1.16)
         const lift = random()
         add({
           x: x - nz * offset,
@@ -156,8 +162,10 @@ export function rockSpray(swash, compact) {
           t: t + random() * 0.038,
           vx: nx * across - nz * lateral,
           vz: nz * across + nx * lateral,
-          vy: (0.74 + 2.48 * lift) * speed * (wall ? 1.07 : 0.62),
-          r: 0.0028 + (0.011 - 0.0046 * lift) * speed * random(),
+          vy: speed * (wall ? 1.33 + 1.27 * lift : (0.74 + 2.48 * lift) * 0.62),
+          r: wall
+            ? 0.0016 + 0.0041 * speed * random()
+            : 0.0028 + (0.011 - 0.0046 * lift) * speed * random(),
           natural: true,
         })
         total++
@@ -216,7 +224,7 @@ export function rockSpray(swash, compact) {
       }
       const n = 2 + Math.floor(random() * 6.4 * drive)
       for (let j = 0; j < n; j++) {
-        const outward = 0.14 + random() * 0.87
+        const outward = -0.31 + random() * 0.92
         const v = (random() - 0.5) * 0.66
         add({
           x: x + 0.047 * nx + 0.061 * (random() - 0.5),
@@ -226,7 +234,7 @@ export function rockSpray(swash, compact) {
           vx: nx * outward - nz * v,
           vz: nz * outward + nx * v,
           vy: (0.64 + 2.28 * random()) * (0.67 + 0.57 * drive),
-          r: 0.0025 + 0.0073 * random() * Math.sqrt(drive),
+          r: 0.0017 + 0.0048 * random() * Math.sqrt(drive),
           natural: true,
         })
         total++

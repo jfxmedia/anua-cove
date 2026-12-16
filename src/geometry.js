@@ -220,7 +220,7 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
     v.rotation.set(0, a, rz, 'YXZ')
     v.updateMatrix()
     const keyId = id.replace(/-lo$/, '')
-    if (swash.rocks?.impacts && (m.defines.STONE || m.defines.PEBBLE))
+    if (swash.rocks?.impacts && m.defines.RUNOFF)
       rockSites(swash.rocks.impacts, meshes[id], v.matrix)
     if (swash.rocks && m.defines.RUNOFF && sx > 0.105) {
       swash.rocks.capture(meshes[id], v.matrix)

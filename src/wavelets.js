@@ -43,6 +43,16 @@ uniform vec2 surveyOrigin,rippleOrigin;
 uniform ivec2 shift;
 uniform float t,dt;
 uniform bool firstStep,emit;
+// Nine-point Laplacian. The leading dispersion error is the same along
+// axes and diagonals. Reflect blocked links, including closed corners.
+float waveCurvature(ivec2 p,float h,vec4 e,vec4 w,vec4 n,vec4 s){
+ float axial=neighbour(e,h)+neighbour(w,h)+neighbour(n,h)+neighbour(s,h)-4.*h;
+ float corners=(e.r*n.r>0.?neighbour(texelFetch(state,p+X+Z,0),h):h)
+              +(w.r*n.r>0.?neighbour(texelFetch(state,p-X+Z,0),h):h)
+              +(e.r*s.r>0.?neighbour(texelFetch(state,p+X-Z,0),h):h)
+              +(w.r*s.r>0.?neighbour(texelFetch(state,p-X-Z,0),h):h)-4.*h;
+ return (4.*axial+corners)/6.;
+}
 ${wakeSolve}
 
 void main(){
@@ -75,7 +85,7 @@ void main(){
  float previous=local.r==0.?0.:readHeight(local.ba);
  // Zero normal flux on the scanned wall. A neighboring wet cell
  // contributes to the Laplacian only if it is connected by water.
- float curvature=neighbour(E,h)+neighbour(W,h)+neighbour(N,h)+neighbour(S,h)-4.*h;
+ float curvature=waveCurvature(at,h,E,W,N,S);
  float shallow=smoothstep(.008,.155,column);
  float c=mix(.54,1.12,shallow);
  float courant=c*density*dt;
@@ -101,11 +111,11 @@ void main(){
   velocity+=load*(.14*(head-h)-.31*velocity);
   float rise=(signal.a*255.-128.)/126.;
   float drive=sqrt(signal.g)*(.68+.32*smoothstep(-.32,.38,rise));
-  float face=clamp(.6+front*.29+abs(side)*.11,.28,1.);
+  // Don't double-drive a stair step or keep ringing on the ebb. At
+  // low depth the shortest period would span only three grid cells.
   float phase=sin(2.7*p.x+.82*p.y)+.52*sin(5.6*p.y-1.5*p.x);
-  float packet=.81*sin(12.3*t+phase)+.56*sin(19.7*t-1.8*phase+2.3*p.x)
-               +.28*cos(27.6*t+4.9*p.y+1.53*p.x);
-  velocity+=(.0108*courant)*drive*face*packet*min(1.32,area)*(.37+.63*load);
+  float packet=.78*sin(11.8*t+phase)+.49*shallow*sin(18.6*t-1.8*phase+2.3*p.x);
+  velocity+=.007*courant*drive*load*packet;
  }
  if(emit){
   // A height impulse with a raised rim has nearly zero volume. Add it
@@ -247,9 +257,9 @@ export function waveletField(renderer, swash, u) {
     const cx = (x - u.rippleOrigin.value.x) * ppm - 0.5,
       cy = (z - u.rippleOrigin.value.y) * ppm - 0.5
     if (cx < 1 || cx >= w - 1 || cy < 1 || cy >= h - 1) return
-    const radius = drop ? Math.max(1.18, ppm * 0.064) : ppm * (0.113 + 0.035 * power)
+    const radius = drop ? Math.max(1.55, ppm * 0.08) : ppm * (0.113 + 0.035 * power)
     const size = Math.ceil(radius * 2.2)
-    const gain = (drop ? 0.006 : 0.012) * power
+    const gain = (drop ? 0.004 : 0.012) * power
     const from = Math.max(1, Math.floor(cy) - size)
     const end = Math.min(h - 1, Math.ceil(cy) + size + 1)
     firstHit = Math.min(firstHit, from)

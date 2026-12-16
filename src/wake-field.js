@@ -82,8 +82,8 @@ vec4 localWater(ivec2 tile,int width){
  float last=cell.r==0.?0.:readHeight(cell.ba);
  float lap=0.;
  if(!fresh){
-   lap=neighbour(texelFetch(state,prev-X,0),h)+neighbour(texelFetch(state,prev+X,0),h)+
-       neighbour(texelFetch(state,prev-Z,0),h)+neighbour(texelFetch(state,prev+Z,0),h)-4.*h;
+   lap=waveCurvature(prev,h,texelFetch(state,prev+X,0),texelFetch(state,prev-X,0),
+                           texelFetch(state,prev+Z,0),texelFetch(state,prev-Z,0));
  }
  float courant=mix(.49,1.32,wet)*dt*cells;
  float dh=(h-last)*(.983-.11*(1.-wet)-.47*(1.-sponge))+lap*courant*courant;

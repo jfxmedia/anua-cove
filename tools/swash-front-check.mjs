@@ -49,9 +49,26 @@ export async function checkSwashFront(page) {
                    breakerFoot(vec2(0.),g,v,1.,.024).y,
                    breakerFoot(vec2(0.),g,-v,1.,.024).y);
       }
+      if(k==16){
+        float m=(float(i)+.5)*.001;
+        value=vec4(poolMargin(m*.15,.15,m*.22,0.,0.),
+                   poolMargin(.12,0.,m,1.,0.),
+                   poolMargin(.12,0.,m,1.,1.),
+                   poolMargin(.003,0.,m,0.,1.));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 16)
+  const rows = await readProfiles(page, shader, 17)
+  const margin = rows[16]
+  for (let i = 0; i < margin.length; i += 4) {
+    const [sand, wall, surge, flat] = margin.slice(i, i + 4)
+    assert.equal(flat, 0)
+    assert(surge >= wall)
+    if (i === 4 * 12) assert(sand > 0.9 && wall > 0.9)
+    if (i >= 4 * 46) assert(sand === 0 && wall === 0)
+    if (i === 4 * 58) assert(surge > 0.4)
+    if (i >= 4 * 109) assert.equal(surge, 0)
+  }
   const [advance, flipped, rotated, ...quiet] = rows.slice(0, 10)
   const [rising, draining, foam, beads, roller, limits] = rows.slice(10)
   for (const row of [flipped, rotated, rising])

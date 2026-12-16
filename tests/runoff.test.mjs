@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { drainage } from '../tools/rock-drainage.mjs'
 import { rockSpray } from '../src/spray.js'
+import { ContactHistory } from '../src/rock-contact.js'
 import { wetAssets } from '../src/wet-assets.js'
 import { outlets } from '../src/rock-outlets.js'
 
@@ -51,6 +52,33 @@ test('each baked scan supplies distinct outlets with finite paths', () => {
       assert(flow > 0 && flow <= 1 && distance > 0)
     }
   }
+})
+
+test('spray can feed an exposed outlet while a damp stain alone cannot', () => {
+  const mouth = { x: 0, y: 0.25, z: 0, dx: 1, dz: 0, flow: 1, shade: 1, phase: 0 }
+  const contact = new ContactHistory(48, 36)
+  const spray = rockSpray(
+    {
+      cells: [],
+      contact,
+      flow: { map: { image: { data: [] } } },
+      level: () => 0,
+      rocks: { outlets: [mouth], at: () => null },
+    },
+    false,
+  )
+  const step = (t) => spray.step(t, mouth, () => {})
+  contact.dose[contact.filmIndex(0, 0.25, 0) - 1] = 1
+  step(0)
+  step(0.1)
+  assert.equal(spray.ledges[0].load, 0)
+  for (let j = 0; j < 7; j++) contact.splash(0, 0.25, 0, 0.005)
+  step(0.2)
+  assert(spray.ledges[0].load > 0.05)
+  contact.reset()
+  for (let j = 3; j < 30; j++) step(j / 10)
+  assert(spray.ledges[0].load < 0.01)
+  contact.dispose()
 })
 
 test('only exposed mouths drip after a retreat, then exhaust the water or reset', () => {

@@ -632,6 +632,30 @@ void main(){
    vec3 caps=white+(.12+.16*flecks)*fill+(.14+.43*glisten)*ivory;
    water=mix(water,caps,fringe*min(1.,foamAmount));
  }
+ // Tiny pockets of air can stay pinned after the main raft drains.
+ float reach=live*(1.-channel)*min(1.,foamAmount)*(1.-smoothstep(.004,.011,pixelWidth));
+ if(reach>.001 && (waterDepth<.027 || thickness<.12)){
+   vec3 axis=cross(bedX,bedY);
+   float grade=length(axis.xy)/max(.000000000001,abs(axis.z));
+   float stir=sat(.52*speedMask+.58*collision+.55*solved.y+.63*trail.w+.35*cap);
+   float margin=poolMargin(waterDepth,grade,thickness,swirl,stir);
+   float trapped=smoothstep(.33,.62,.41*g.r+.36*microFilm.r+.23*f.b+.12*history.g);
+   float pocket=margin*trapped*reach*(1.-.8*toe.z);
+   if(pocket>.002){
+     // A gentle back-and-forth drift while pinned. On a hit carry the
+     // loose strands with the local wake and around the face.
+     vec2 flow=velocity+shear;
+     flow=mix(flow,turn*dot(flow,turn)+.18*flow,eddy);
+     vec2 pinned=p+.004*(microFilm.rg-.5)+.013*stir*rebound;
+     float fine=1.-smoothstep(.0013,.0051,pixelWidth);
+     vec2 bead=vec2(0.);
+     if(fine>.002)bead=driftingBeads(1.92*pinned,(.026+.18*stir)*flow,.47*t,.18*t,1.92*pixelWidth);
+     float lace=(.12+.39*stir)*strands*(.46+.54*cellular);
+     float specks=mix(.12*cellular,.91*bead.x,fine);
+     float froth=pocket*max(specks,lace*(1.-fine*bead.y));
+     water=mix(water,white+.37*ivory*bead.x,froth);
+   }
+ }
  if(excitation>.001){
    vec3 light=radiate(excitation,p,velocity,warp,pixel,foam,fragments);
    water+=light*(1.-reflectance*(.77-.54*foam));
@@ -920,11 +944,17 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
       // Returning spray goes to one receiver. Large drops that re-enter
       // moving water add momentum and bubbles, without spawning more spray.
       const stone = swash.rocks.at(X, Z)
-      if (stone && age > 0.026 && y > stone[0] && y < stone[1] && y > swash.level(X, Z, t)) {
-        swash.contact.splash(X, y, Z, d.r)
-        drops.splice(i, 1)
-        continue
+      // A falling bead can cross a thin crown in one frame. Test the
+      // vertical interval and put the dose on the exposed surface.
+      if (stone && age > 0.026 && y <= stone[1] && Math.max(y, d.lastY ?? d.y) >= stone[0]) {
+        const hitY = Math.min(stone[1], Math.max(y, d.lastY ?? d.y))
+        if (hitY > swash.level(X, Z, t)) {
+          swash.contact.splash(X, hitY, Z, d.r)
+          drops.splice(i, 1)
+          continue
+        }
       }
+      d.lastY = y
       if (age > d.vy / 9.81) {
         const floor = land(X, Z),
           surface = swash.level(X, Z, t)

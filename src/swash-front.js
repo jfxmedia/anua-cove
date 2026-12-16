@@ -70,6 +70,17 @@ vec2 driftingBeads(vec2 p,vec2 travel,float phase,float clock,float pixelWidth){
             swashBead(p-travel*(v-.5)+vec2(.34,.7),clock,pixelWidth),abs(2.*u-1.));
 }
 
+// Estimate distance to the bank from the local bed slope, or use the
+// intersecting solid at a scanned wall. Shallow flat water alone cannot
+// seed bubbles. A passing surge strips air a little farther from the edge.
+float poolMargin(float depth,float grade,float thickness,float obstacle,float stir){
+ float width=.046+.063*stir;
+ float bank=(1.-smoothstep(.012,width,depth/max(.025,grade)))*
+            smoothstep(.012,.062,grade)*(1.-smoothstep(.009,.026,depth));
+ float wall=obstacle*(1.-smoothstep(.009,width,thickness));
+ return max(bank,wall)*smoothstep(.0006,.0029,thickness);
+}
+
 // The advancing face can meet a returning sheet well before the dry line.
 // Follow the rising roller through its background height, leading it by
 // 14 ms. Local basins replace that pulse with solved surface and current.
