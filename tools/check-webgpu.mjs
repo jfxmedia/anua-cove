@@ -189,8 +189,10 @@ try {
     return run.workload[0].gpu
   })
   if (timer) {
-    for (const name of ['scenery', 'sea', 'exposure'])
+    for (const name of ['scenery', 'sea', 'exposure', 'compaction'])
       assert(Number.isFinite(timer[name]), name + ' timing')
+    const { compaction, ...passes } = timer
+    assert(compaction >= 0 && compaction <= Object.values(passes).reduce((a, b) => a + b, 0))
     console.log('Timestamp samples', Object.keys(timer))
   }
   await page.keyboard.press('g')

@@ -3,14 +3,14 @@
 const limit = 256
 export function timestamps(device) {
   let active
-  function writes() {
+  function writes(detail) {
     if (!active) return
     const i = active.labels.length * 2
     if (i >= limit) {
       active.overflow = true
       return
     }
-    active.labels.push(active.label)
+    active.labels.push({ label: active.label, detail })
     return { querySet: active.queries, beginningOfPassWriteIndex: i, endOfPassWriteIndex: i + 1 }
   }
   function begin() {
@@ -43,10 +43,13 @@ export function timestamps(device) {
           if (disposed) return
           const times = new BigUint64Array(staging.getMappedRange(0, n * 8))
           const totals = {}
-          for (const [i, label] of labels.entries()) {
+          for (const [i, { label, detail }] of labels.entries()) {
             const ns = times[i * 2 + 1] - times[i * 2]
             if (ns < 0n) return
-            totals[label] = (totals[label] || 0) + Number(ns) / 1e6
+            const ms = Number(ns) / 1e6
+            totals[label] = (totals[label] || 0) + ms
+            // Reuse the same timestamp pair for a breakdown within a pass.
+            if (detail) totals[detail] = (totals[detail] || 0) + ms
           }
           Object.assign(values, totals)
         })

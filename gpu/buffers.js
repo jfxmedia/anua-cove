@@ -1,9 +1,19 @@
-// Three owns the CPU geometry. Keep static buffers resident and upload
-// changed instance lists before each independently culled view.
+// Three owns the geometry. Compact tile spans and static instances in
+// the same compute pass before each independently culled view.
+import { instanceBatches, instanceStride } from './instances.js'
 import { tileBatches } from './tiles.js'
 
 export function geometryBuffers(device) {
   const tiles = tileBatches(device)
+  const batches = instanceBatches(device)
+  function compact(commands, draws, timer) {
+    let pass
+    const begin = () =>
+      (pass ??= commands.beginComputePass({ timestampWrites: timer?.('compaction') }))
+    tiles.compact(draws, begin)
+    batches.compact(draws, begin)
+    pass?.end()
+  }
   const cache = new WeakMap()
   const zero = device.createBuffer({ size: 16, usage: GPUBufferUsage.VERTEX })
   function buffer(attr, index = false) {
@@ -51,9 +61,30 @@ export function geometryBuffers(device) {
   function layout(mesh, program) {
     const attrs = [],
       layouts = []
+    const batch = batches.get(mesh)
+    let packed
     for (const [shaderLocation, name] of program.attributes.entries()) {
       const matrix = name.startsWith('column')
       if (matrix && name !== 'column0') continue
+      if (batch && (matrix || name === 'instanceColor' || name === 'firstBlade')) {
+        if (!packed) {
+          packed = { arrayStride: instanceStride, stepMode: 'instance', attributes: [] }
+          layouts.push(packed)
+          attrs.push(batch)
+        }
+        if (matrix) {
+          for (let i = 0; i < 4; i++) {
+            packed.attributes.push({
+              shaderLocation: shaderLocation + i,
+              format: 'float32x4',
+              offset: 16 * i,
+            })
+          }
+        } else if (name === 'instanceColor') {
+          packed.attributes.push({ shaderLocation, format: 'float32x3', offset: 64 })
+        } else packed.attributes.push({ shaderLocation, format: 'float32', offset: 76 })
+        continue
+      }
       const a = matrix
         ? mesh.instanceMatrix
         : name === 'instanceColor'
@@ -94,7 +125,11 @@ export function geometryBuffers(device) {
     const first = g.drawRange.start
     const count = Math.min(g.drawRange.count, (index || g.attributes.position).count - first)
     if (!instances || count <= 0) return
-    for (let i = 0; i < attrs.length; i++) pass.setVertexBuffer(i, attrs[i] ? buffer(attrs[i]) : zero)
+    const batch = batches.get(mesh)
+    for (let i = 0; i < attrs.length; i++) {
+      if (batch && attrs[i] === batch) batches.bind(pass, i, batch)
+      else pass.setVertexBuffer(i, attrs[i] ? buffer(attrs[i]) : zero)
+    }
     if (mesh.isBatchedMesh) tiles.draw(pass, mesh, count)
     else if (index) {
       const wide = index.array instanceof Uint32Array
@@ -105,7 +140,7 @@ export function geometryBuffers(device) {
     stats.calls++
     stats.triangles += mesh.isPoints ? count * 2 : (count * instances) / 3
   }
-  return { layout, draw, compact: tiles.compact }
+  return { layout, draw, compact, batches }
 }
 
 // Match the compiler's vec4 slots. One upload per pass, with a dynamic

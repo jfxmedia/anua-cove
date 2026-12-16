@@ -24,14 +24,14 @@ function motionBounds(box, flags) {
   box.max.y += soft ? 0.74 : flags.FROND ? 0.36 : 0.025
   return expanded(box, pad)
 }
-function instances(mesh) {
+function instances(mesh, selection) {
   const geo = mesh.geometry
   if (!geo.boundingBox) geo.computeBoundingBox()
-  const transforms = mesh.instanceMatrix.array.slice()
-  const colors = mesh.instanceColor.array.slice()
+  const transforms = selection ? mesh.instanceMatrix.array : mesh.instanceMatrix.array.slice()
+  const colors = selection ? null : mesh.instanceColor.array.slice()
   const hinge = geo.attributes.firstBlade
-  const hinges = hinge?.array.slice()
-  const ids = new Int32Array(mesh.count).fill(-1)
+  const hinges = selection ? null : hinge?.array.slice()
+  const ids = selection ? null : new Int32Array(mesh.count).fill(-1)
   const boxes = []
   mesh.computeBoundingSphere()
   mesh.frustumCulled = false
@@ -40,8 +40,10 @@ function instances(mesh) {
     const flags = mesh.material.defines
     boxes.push(motionBounds(box, flags))
   }
-  mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
-  mesh.instanceColor.setUsage(T.DynamicDrawUsage)
+  if (!selection) {
+    mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
+    mesh.instanceColor.setUsage(T.DynamicDrawUsage)
+  }
   return (frustum, layer) => {
     const bounds = boxes
     let count = 0,
@@ -49,8 +51,16 @@ function instances(mesh) {
       end = 0
     for (let j = 0; j < bounds.length; j++) {
       const box = bounds[j]
+      // Resident batches need only the output offset and visibility bits
+      // for each block of 32. Share the same bounds and caster tests.
+      const word = (j >>> 5) * 2
+      if (selection && (j & 31) === 0) {
+        selection[word] = count
+        selection[word + 1] = 0
+      }
       if ((layer === 2 && box.max.y < -0.046) || !frustum.intersectsBox(box)) continue
-      if (ids[count] !== j) {
+      if (selection) selection[word + 1] |= 1 << (j & 31)
+      else if (ids[count] !== j) {
         ids[count] = j
         for (let k = 0; k < 16; k++) mesh.instanceMatrix.array[count * 16 + k] = transforms[j * 16 + k]
         for (let k = 0; k < 3; k++) mesh.instanceColor.array[count * 3 + k] = colors[j * 3 + k]
@@ -208,7 +218,7 @@ export function tileIndex(geometry, size, expand = (b) => b, batchMesh = null) {
   }
 }
 
-export function sceneryVisibility(world, light, multiDraw = false) {
+export function sceneryVisibility(world, light, multiDraw = false, batches = null) {
   const jobs = [[], [], [], []],
     disposers = []
   const eye = new T.Frustum(),
@@ -232,7 +242,7 @@ export function sceneryVisibility(world, light, multiDraw = false) {
     if (!mesh.isMesh || mesh.isSkinnedMesh || !mesh.frustumCulled) return
     const flags = mesh.material.defines
     let job
-    if (mesh.isInstancedMesh && mesh.instanceColor) job = instances(mesh)
+    if (mesh.isInstancedMesh && mesh.instanceColor) job = instances(mesh, batches?.register(mesh))
     else if (flags.LOCAL_COLOR && mesh.geometry.index && mesh.geometry.index.count > 2800) {
       const index = tileIndex(
         mesh.geometry,
@@ -289,6 +299,7 @@ export function sceneryVisibility(world, light, multiDraw = false) {
     cameras,
     dispose() {
       for (const release of disposers) release()
+      batches?.dispose()
     },
   }
 }

@@ -101,6 +101,7 @@ async function makeGpuRenderer(canvas, onError, device, info) {
   }
   const renderer = {
     isAnuaGPU: true,
+    instanceBatches: geometry.batches,
     domElement: canvas,
     capabilities: { maxSamples: 4, maxTextureSize: device.limits.maxTextureDimension2D },
     info: {

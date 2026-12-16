@@ -109,7 +109,12 @@ export function createView(renderer, loaded) {
   const avatar = traveler(world, env, loaded, u)
   if (import.meta.env?.MODE === 'water') loaded.study.build(env, renderer, world, u)
   const shadows = sunShadows(world, u, compact)
-  const visibility = sceneryVisibility(world, u.sun.value, supportsTileBatches(renderer))
+  const visibility = sceneryVisibility(
+    world,
+    u.sun.value,
+    supportsTileBatches(renderer),
+    renderer.instanceBatches,
+  )
   // Install after static visibility indexing so the moving chips keep their transforms.
   const grit = rockGrit(
     world,

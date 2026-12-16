@@ -57,8 +57,15 @@ function detail(samples, intervals) {
   // The exposure pass closes each query batch. Sum passes from the same
   // completed batch so a cached mirror costs zero in the sampled mean.
   const sampled = summarize(gpu.map((p) => gpuPasses.reduce((ms, key) => ms + (p[key] ?? 0), 0)))
+  // Geometry compaction is already included in the owning passes.
+  const compaction = summarize(gpu.map((p) => p.compaction).filter(Number.isFinite))
   const sorted = intervals.slice().sort((a, b) => a - b)
   return {
+    compactionMs: compaction && {
+      samples: compaction.frames,
+      mean: compaction.mean,
+      p95: compaction.p95,
+    },
     p50: sorted[Math.ceil(0.5 * sorted.length) - 1],
     p99: sorted[Math.ceil(0.99 * sorted.length) - 1],
     longestMs: sorted.at(-1),
@@ -262,6 +269,18 @@ export function walkSummary(run) {
   }
   if (gpu.length) {
     lines.push('GPU ms · sampled sum mean/P95 · pass means when active (samples)', ...gpu)
+    const compaction = all?.compactionMs
+    if (compaction) {
+      lines.push(
+        'Geometry compaction included above · mean/P95 ms ' +
+          fixed(compaction.mean, 2) +
+          '/' +
+          fixed(compaction.p95, 2) +
+          ' (' +
+          compaction.samples +
+          ')',
+      )
+    }
     if (all)
       lines.push(
         'GPU pass P95 ms · ' +

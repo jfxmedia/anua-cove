@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { describeTiles } from '../gpu/tiles.js'
+import * as T from 'three'
+import { tilePlan } from '../gpu/tiles.js'
+import { changedBlocks, instanceBatches } from '../gpu/instances.js'
+import { sceneryVisibility } from '../src/visibility.js'
 import { shaderKey } from '../gpu/layout.js'
 import { timestamps } from '../gpu/timing.js'
 import { compile } from '../tools/gpu-shaders.mjs'
@@ -21,36 +24,90 @@ test('WebGPU keeps static, instanced, skinned and expanded points distinct', () 
   assert.deepEqual(material.defines, { FROND: 1 })
 })
 
-test('WebGPU packs tile offsets in elements and preserves original triangle order across a turn', () => {
+test('WebGPU slides visible tiles, skips resident indices and forgets stale suffixes', () => {
   for (const Index of [Uint16Array, Uint32Array]) {
     const array = Index.from({ length: 9000 }, (_, i) => i)
     const mesh = {
-      geometry: { index: { array } },
-      _multiDrawCount: 3,
-      _multiDrawStarts: [3, 3300, 7101].map((i) => i * array.BYTES_PER_ELEMENT),
-      _multiDrawCounts: [3210, 6, 45],
+      geometry: { index: { array }, drawRange: {} },
+      _multiDrawStarts: new Int32Array(12),
+      _multiDrawCounts: new Int32Array(12),
     }
-    const table = new Uint32Array(100)
-    const { dirty, count, groups } = describeTiles(mesh, table)
-    assert(dirty)
-    assert.equal(count, 3261)
-    assert.equal(groups, 6)
-    const output = new Index(count)
-    for (let i = 0; i < groups * 3; i += 3) {
-      const [start, offset, n] = table.slice(i, i + 3)
-      assert(n <= 1024)
-      output.set(array.subarray(start, start + n), offset)
+    const plan = tilePlan(mesh)
+    const output = new Uint32Array(array.length).fill(0xffffffff)
+    function draw(runs) {
+      mesh._multiDrawCount = runs.length
+      const expected = []
+      for (const [i, [start, count]] of runs.entries()) {
+        mesh._multiDrawStarts[i] = start * array.BYTES_PER_ELEMENT
+        mesh._multiDrawCounts[i] = count
+        expected.push(...array.subarray(start, start + count))
+      }
+      mesh.geometry.drawRange.count = expected.length
+      const { first, groups } = plan.update()
+      assert(first >= 0 && first + expected.length <= output.length)
+      let copied = 0
+      for (let i = 0; i < groups * 3; i += 3) {
+        const [start, offset, n] = plan.table.subarray(i, i + 3)
+        assert(n <= 1024 && n > 0)
+        assert(offset >= first && offset + n <= first + expected.length)
+        output.set(array.subarray(start, start + n), offset)
+        copied += n
+      }
+      assert.deepEqual([...output.subarray(first, first + expected.length)], expected)
+      return copied
     }
-    assert.deepEqual(
-      [...output],
-      [...array.slice(3, 3213), ...array.slice(3300, 3306), ...array.slice(7101, 7146)],
-    )
-    assert(!describeTiles(mesh, table).dirty)
-    mesh._multiDrawStarts[2] -= array.BYTES_PER_ELEMENT * 3
-    assert(describeTiles(mesh, table).dirty)
-    mesh._multiDrawCount = 2
-    assert(!describeTiles(mesh, table).dirty)
+    const runs = [[3, 3210], [3300, 6], [7101, 45]]
+    assert.equal(draw(runs), 3261)
+    assert.equal(draw(runs), 0)
+    assert.equal(draw(runs.slice(1)), 0)
+    assert.equal(draw([[3240, 9], ...runs.slice(1)]), 9)
+    assert.equal(draw([[3240, 9], [3300, 6]]), 0)
+    assert.equal(draw([[3240, 9], [3300, 6], [7101, 45]]), 45)
+    // Exercise alternating views, subsets of previous runs and near-full
+    // buffers where a matching range would move the draw out of bounds.
+    for (let mask = 3; mask < 256; mask++) {
+      const view = []
+      for (let i = 0; i < 8; i++) if (mask & (1 << i)) view.push([i * 1125, 1122])
+      draw(view)
+    }
   }
+})
+
+test('scenery masks retain stable source IDs across camera cuts and empty blocks', () => {
+  const mesh = new T.InstancedMesh(new T.BoxGeometry(), new T.ShaderMaterial(), 67)
+  const hinges = new T.InstancedBufferAttribute(Float32Array.from({ length: 67 }, (_, i) => 2 * i), 1)
+  mesh.geometry.setAttribute('firstBlade', hinges)
+  for (let i = 0; i < mesh.count; i++) {
+    const front = [0, 31, 64, 66].includes(i)
+    mesh.setMatrixAt(i, new T.Matrix4().makeTranslation(0, 0, front ? -5 : 5))
+    mesh.setColorAt(i, new T.Color(i, 1, 0))
+  }
+  const batches = instanceBatches({
+    limits: { maxStorageBufferBindingSize: 65536, maxComputeWorkgroupsPerDimension: 64 },
+  })
+  const visibility = sceneryVisibility(mesh, new T.Vector3(0, 1, 0), true, batches)
+  const batch = batches.get(mesh)
+  const table = new Uint32Array(9)
+  const camera = new T.PerspectiveCamera(60, 1, 0.1, 30)
+  function select(sign) {
+    camera.lookAt(0, 0, sign)
+    camera.updateMatrixWorld()
+    visibility.prepare(camera, 0)
+    return [...table.subarray(0, changedBlocks(batch, table, 0))]
+  }
+  const front = [0, 0, 0x80000001, 64, 2, 5]
+  assert.deepEqual(select(-1), front)
+  assert.equal(mesh.count, 4)
+  assert.deepEqual(select(-1), [])
+  assert.deepEqual(select(1), [0, 0, 0x7ffffffe, 32, 30, 0xffffffff, 64, 62, 2])
+  assert.equal(mesh.count, 63)
+  assert.deepEqual(select(-1), front)
+  assert.equal(mesh.instanceMatrix.array[30], 5)
+  assert.equal(mesh.instanceColor.array[3], 1)
+  assert.equal(hinges.array[1], 2)
+  assert.equal(changedBlocks(batch, table, 0), 0)
+  visibility.dispose()
+  assert.equal(batches.get(mesh), undefined)
 })
 
 test('Shader translation tracks exact active bindings, per-stage limits and matrix slots', () => {
