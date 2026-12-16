@@ -14,6 +14,7 @@ import { grid, series } from './geometry.js'
 import { wavesGLSL } from './surf.js'
 import { first, uniform } from './atmosphere.js'
 import { entryProfile, stoneEntry, throwSpray } from './stone-entry.js'
+import { spillingCrests } from './spilling.js'
 import { rockSpray } from './spray.js'
 import { rng, land, inset } from './coast.js'
 const waveVert =
@@ -56,6 +57,7 @@ vec4 chopAt(vec2 p,float level){return textureLod(seaMaps,vec3(p,1.),level);}
   `
 uniform int mirrorDetail;
 uniform float foamAmount;
+uniform vec4 clouds[7];
 uniform mat4 projectionMatrix;
 uniform highp sampler2DArray currentMap,rockFlow;
 vec3 advect(vec2 p,vec2 v,float rate,float scale,float seed){
@@ -253,10 +255,15 @@ void main(){
    strike+=e.w*smoothstep(.0,.027,age)*exp(-5.9*age)*(1.89*impulse+.44*ring);
   }
   // Local silty water spreads and clears as suspended fines settle.
-  vec2 cloud=offset+age*vec2(.035,-.107)+b*.36+a*.22;
-  float radius=.092+.162*age;
-  sediment+=exp(-dot(cloud,cloud)/(radius*radius))*e.w*
-    smoothstep(.01,.18,age)*(1.-smoothstep(.19,2.52,age));
+  vec4 finesCloud=clouds[i];
+  if(finesCloud.z>0.){
+    vec2 delta=p-finesCloud.xy+b*.24+a*.16;
+    vec2 axis=velocity*inversesqrt(.12+dot(velocity,velocity));
+    delta-=.47*axis*dot(delta,axis);
+    float radius=.086+.133*age;
+    sediment+=exp(-dot(delta,delta)/(radius*radius))*finesCloud.z*
+      smoothstep(.01,.18,age)*(1.-smoothstep(.19,2.52,age));
+  }
  }
  // Surface turbulence and fine entrained air share the moving field.
  // Air collects in the shed vortices. Refraction and foam move together.
@@ -337,7 +344,18 @@ void main(){
  // the eye. Gate it by the advancing face, sun direction and shadow.
  float backlight=smoothstep(.06,.89,-dot(view.xz,sun.xz))*(1.-darkness);
  float thin=ridge*smoothstep(.022,.19,length(localGradient))*smoothstep(.032,.21,column);
- water+=direct*vis*vec3(.019,.161,.133)*thin*backlight*(1.-channel);
+ // Approximate single scattering along the refracted path. The
+ // oblique sun lights through thinner green faces, with the warm
+ // wavelengths dying away fastest in longer columns.
+ float cosTheta=clamp(dot(underRay,sun),-1.,1.);
+ float scatterPhase=.39/max(.24,1.25+cosTheta);
+ float solarPath=min(5.,optical)*(.47+.54*(1.-sun.y));
+ vec3 beamTrans=exp(-solarPath*vec3(.69,.22,.143));
+ float incidence=smoothstep(-.17,.49,dot(n,sun));
+ float veil=(1.-.62*entrained)*(1.-.43*churn);
+ vec3 inscatter=vec3(.041,.137,.129)*(1.-trans)*beamTrans*scatterPhase;
+ vec3 lipLight=vec3(.024,.194,.161)*thin*backlight*(1.-channel)*(.71+.58*scatterPhase);
+ water+=direct*vis*veil*(incidence*inscatter+lipLight);
  // Entrained air beneath the skin stays translucent after a spilling
  // lip has passed. Use the same travelling cells for the film above it.
  vec2 transport=velocity*(1.+.46*jet);
@@ -369,11 +387,13 @@ void main(){
  refl=mix(refl,horizon*vec3(.15,.33,.43),distant*.62);
  reflectance=min(reflectance,.95-.49*offshore)*escape;
  
+ float brokenLight=sat(.63*aerated+.64*churn+.48*entrained);
+ reflectance*=1.-.39*brokenLight;
  water=mix(water,refl,reflectance*(1.-.48*offshore));
  // Carry the fine glints with the same moving cells along the rock.
  vec2 glintSlope=.069*sparkle+.068*jet*(microFilm.rb-vec2(.51,.56));
  vec3 facets=normalize(n+vec3(glintSlope.x,0.,glintSlope.y));
- float glint=ggx(facets,view,.125+min(.16,.34*sqrt(footprint)),.0204);
+ float glint=ggx(facets,view,.125+min(.21,.34*sqrt(footprint)+.094*brokenLight),.0204);
  // Unresolved capillary facets integrate the sun disc over the pixel's
  // angular footprint. Glints track the actual sun and die out in shade.
  vec3 H=normalize(view+sun);
@@ -384,7 +404,7 @@ void main(){
  float fres=.0204+.9796*pow(1.-sat(dot(view,H)),5.);
  float pin=min(15.,exp(-angular/var)*fres/(25.1327*var*grazing));
  pin*=smoothstep(.015,.24,dot(facets,sun))*smoothstep(.008,.092,column);
- water+=direct*vis*(.48*glint+.64*pin)*(1.-.62*breaking);
+ water+=direct*vis*(.48*glint+.64*pin)*(1.-.62*breaking)*(1.-.67*brokenLight);
  // Foam filaments break up and are carried inland, while a second field
  // records backwash. Depth differences also catch irregular vertical rock faces.
  // A thin patch of foam compresses on the leading side of a ripple,
@@ -396,6 +416,9 @@ void main(){
  float drained=max(0.,raft.r-raft.g);
  vec3 f=advect(current,transport+shear,.64,.58,.0);
  vec3 g=advect(current+.09*b,transport,.42,.237,.38);
+ float sheetEdge=1.-smoothstep(.008,.064,column);
+ float threads=.5;
+ if(sheetEdge*live>.001 && channel<.5)threads=sandRill(p);
  float rim=(1.-smoothstep(.003,.052+(g.r-.28)*.096,column))*(1.-smoothstep(14.,30.,here));
  float contact=swirl*(1.-smoothstep(.025,.61,thickness));
  float collar=(1.-smoothstep(.008,.16+.23*wash,edge))*(.18+.42*wash+.53*collision);
@@ -411,6 +434,7 @@ void main(){
  collar*=1.-pool*.84;
  contact*=1.-pool*.52;
  rim*=1.-pool*.54;
+ rim*=mix(1.,.39+threads*.95,sheetEdge*(1.-channel));
  float oldFoam=history.g*(.802-.36*activeSurf);
  float rippleEdge=cap*smoothstep(.02,.21,eddy+history.g+collision);
  oldFoam*=clamp(.96+scatter.z*7.5+.22*rippleEdge,.57,1.16);
@@ -461,6 +485,9 @@ void main(){
  float openCell=smoothstep(.45,.73,microFilm.r)*(1.-web);
  foam*=1.-detail*openCell*(.38+.31*drained);
  white*=1.+.113*rippleEdge+.26*detail*(cellular-.37);
+ // Leave clear, draining gaps across the width of each spent roller.
+ float torn=(1.-channel)*(1.-collision)*smoothstep(.01,.10,activeSurf+history.g);
+ foam*=1.-torn*(.13+.42*(1.-spill))*(1.-.62*fragments);
  foam*=1.-.985*headwater;
  // Clear spring water suppresses sea foam, but newly entrained air
  // still scatters the light for a few moments behind a passing body.
@@ -503,6 +530,10 @@ void main(){
    }
  }
  water=mix(water,white,foam*smoothstep(.001,.025,thickness));
+ // Fade the specular return into the actual wet bed instead of exposing
+ // the triangles at the intersection of the two meshes.
+ float sheet=smoothstep(.0005,.007+.016*(1.-threads),column);
+ water=mix(water,bottom,(1.-sheet)*live*(1.-channel)*(1.-swirl));
  if(excitation>.001){
    vec3 light=radiate(excitation,p,velocity,warp,pixel,foam,fragments);
    water+=light*(1.-reflectance*(.77-.54*foam));
@@ -617,8 +648,10 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   if (import.meta.env?.MODE === 'water') swash.spring.study.shade(plane.material, copy.material)
   let random = rng(1234)
   const wash = rockSpray(swash, compact)
+  const lips = spillingCrests(waterScene, params, swash)
   const entry = stoneEntry(waterScene, params, swash)
   const air = diveBubbles(world, params, swash)
+  params.clouds = uniform(air.plumes)
   const drifting = streamLife(world, params, swash.spring)
   const count = compact ? 450 : 770
   const haze = seaHaze(waterScene, params, compact)
@@ -706,9 +739,11 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     if (import.meta.env?.MODE === 'water') swash.spring.study.fish.disturb(x, z, amplitude)
     swash.local(x).splash(x, z, amplitude)
     wavelets.disturb(x, z, amplitude)
-    events[index++ % 7].set(x, z, t, amplitude)
+    const slot = index++ % 7
+    events[slot].set(x, z, t, amplitude)
     total++
     const energy = stone ? profile.energy : amplitude
+    air.burst(x, y, z, t, energy, body?.vx ?? 0, body?.vz ?? 0, slot, body?.kind === 'foot')
     if (body?.kind !== 'foot') {
       wavelets.wake.aerate(x, z, t, energy, body?.vx ?? 0, body?.vz ?? 0)
       haze.burst(x, y, z, t, 0.81 * energy)
@@ -738,16 +773,34 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   const emit = (d) => {
     if (drops.length < count - 100) drops.push(d)
   }
+  function collapse(x, z, t, power, nx, nz) {
+    swash.bubbles(x, z, 0.28 * power)
+    wavelets.wake.aerate(x, z, t, power, nx, nz)
+    emit({
+      x,
+      y: swash.level(x, z, t),
+      z,
+      t,
+      vx: nx * 0.67,
+      vy: 1.38 * power,
+      vz: nz * 0.67,
+      r: 0.005,
+      natural: true,
+    })
+  }
   function onBreak({ x, y, z, t, power, nx, nz, wall }) {
+    if (power > 0.47) air.burst(x, y, z, t, power * 0.72, nx, nz)
     if (wall) haze.burst(x, y, z, t, power)
-    wavelets.wake.aerate(x, z, t, power, nx, wall ? nz : 0)
+    else wavelets.wake.collide(x, z, t, power, nx, nz)
+    wavelets.wake.aerate(x, z, t, power, wall ? nx : 0, wall ? nz : 0)
   }
   function step(t, p) {
     u.flashBlend.value = flashes.advance(t, u.plankton.value, p)
     u.flashShift.value.set(flashes.shift.x, flashes.shift.z)
     entry.step(t, wavelets.wake)
     wash.step(t, p, emit, onBreak)
-    if (import.meta.env?.MODE === 'water') swash.spring.study.step(t, p, impact, emit)
+    lips.step(t, p, collapse)
+    if (import.meta.env?.MODE === 'water') swash.spring.study.step(t, p, impact, emit, wavelets.wake)
     haze.step(t)
     air.step(t, p)
     drifting.step(t)
@@ -806,6 +859,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     flashes.reset()
     wavelets.reset()
     wash.reset()
+    lips.reset()
     entry.reset()
     haze.reset()
     air.reset()
@@ -824,6 +878,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     air,
     drifting,
     wash,
+    lips,
     haze,
     impact,
     step,

@@ -46,13 +46,14 @@ export function createStudy() {
       this.flow.after()
       if (enabled.value) this.fish.advance()
     },
-    step(time, player, impact, emit) {
+    step(time, player, impact, emit, wake) {
       this.fish.draw(enabled.value, time, player)
       if (!enabled.value) return
       this.waves.update(time)
       this.spray.step(time, player, emit)
       const flow = this.flow
       pose(true, flow.fall)
+      flow.displace(wake, time)
       if (flow.hit) {
         flow.hit = false
         for (const d of [1.24, 1.73, 2.17])

@@ -161,11 +161,15 @@ export function rockSpray(swash, compact) {
       }
     }
     for (const pool of basins) {
-      const { time, power, x, z } = pool.breaker
-      if (time <= t - dt + 1e-6 || time > t + 1e-6 || (x - p.x) ** 2 + (z - p.z) ** 2 > 36) continue
-      const i = pool.index(x, z)
-      if (pool.model.depth[i] < 0.01) continue
-      burst(x, pool.level(x, z, t), z, power, 0, 1, -0.38 * pool.model.u[i], false)
+      if (pool.breaker.time <= t - dt + 1e-6) continue
+      const hits = pool.strikeHistory.length ? pool.strikeHistory : [pool.breaker]
+      for (const { time, power, x, z, nx, nz } of hits) {
+        if (time <= t - dt + 1e-6 || time > t + 1e-6 || (x - p.x) ** 2 + (z - p.z) ** 2 > 36) continue
+        const i = pool.index(x, z)
+        if (pool.model.depth[i] < 0.01) continue
+        const along = 0.38 * (nx * pool.model.v[i] - nz * pool.model.u[i])
+        burst(x, pool.level(x, z, t), z, power, nx, nz, along, false)
+      }
     }
     const k = compact ? 11 : 17
     for (const { x, y, z, i, nx, nz } of nearbySites(p)) {

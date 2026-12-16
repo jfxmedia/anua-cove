@@ -1,0 +1,218 @@
+import * as T from 'three'
+import { first } from './atmosphere.js'
+import { smooth } from './coast.js'
+import { changedItems } from './dynamic-attributes.js'
+import { nearbySources, pageIndex } from './shore-pages.js'
+import { seaLevel } from './surf.js'
+
+// A spilling lip has an overhang. Keep the single-valued height field for
+// buoyancy and trace a second, short sheet through the rising face only.
+const rows = 8
+const reach = [-1.35, -0.66, 0, 0.72, 1.22, 1.55, 1.61, 1.43]
+const rise = [-0.58, 0.52, 0.95, 1.08, 0.95, 0.63, 0.12, -0.47]
+const limit = 160
+
+function patches(shore) {
+  const nodes = new Map()
+  const tiles = []
+  for (const c of shore.cells) {
+    const outer = c.i >= shore.pageSize
+    const step = outer ? 1 : 2
+    if (!c.wave || c.y > 0.2 || c.i % step || Math.floor(c.i / shore.w) % step) continue
+    if (c.blend && c.basin && c.basin === shore.spring) continue
+    nodes.set(c.i, { c, step, frame: -1, height: 0, rate: 0, energy: 0 })
+  }
+  for (const [i, a] of nodes) {
+    const {
+      step,
+      c: { x, z },
+    } = a
+    const b = nodes.get(i + step),
+      d = nodes.get(i + step * shore.w)
+    const c = nodes.get(i + step * (shore.w + 1))
+    if (!b || !c || !d || b.c.x < x || d.c.z < z) continue
+    if (pageIndex((x + b.c.x) / 2, (z + d.c.z) / 2) !== +(i >= shore.pageSize)) continue
+    tiles.push({ x, z, a, b, c, d })
+  }
+  return nearbySources(tiles, 8)
+}
+
+export function spillingCrests(scene, params, shore) {
+  const near = patches(shore)
+  const geometry = new T.BufferGeometry()
+  const pos = new T.BufferAttribute(new Float32Array(limit * rows * 6), 3)
+  const film = new T.BufferAttribute(new Float32Array(limit * rows * 6), 3)
+  geometry.setAttribute('position', pos.setUsage(T.DynamicDrawUsage))
+  geometry.setAttribute('film', film.setUsage(T.DynamicDrawUsage))
+  const indices = []
+  for (let j = 0; j < limit; j++)
+    for (let k = 0; k < rows - 1; k++) {
+      const i = j * 2 * rows + k
+      indices.push(i, i + rows, i + 1, i + 1, i + rows, i + rows + 1)
+    }
+  geometry.setIndex(indices)
+  const material = new T.ShaderMaterial({
+    uniforms: params,
+    transparent: true,
+    side: T.DoubleSide,
+    depthWrite: false,
+    vertexShader: `
+      attribute vec3 film;
+      varying vec3 point, sheet;
+      void main(){
+        point=position;
+        sheet=film;
+        gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:
+      first +
+      `
+      uniform sampler2D depth;
+      uniform highp sampler2DArray seaMaps;
+      uniform vec2 size;
+      varying vec3 point, sheet;
+      void main(){
+        vec2 uv=point.xz*1.8+vec2(.035*t,sheet.x*.29-.31*t);
+        vec3 pores=texture(seaMaps,vec3(uv,0.)).rgb;
+        vec3 n=normalize(cross(dFdx(point),dFdy(point)));
+        n=normalize(n+.27*(pores-.5));
+        float rim=smoothstep(.33,.9,sheet.x);
+        float airFill=smoothstep(.33,.91,pores.g+.28*rim+.09*sheet.z);
+        float alpha=sheet.y*smoothstep(.0,.26,sheet.x)*mix(1.,airFill,rim);
+        if(alpha<.015||gl_FragCoord.z>texture2D(depth,gl_FragCoord.xy/size).r)discard;
+        vec3 eye=normalize(cameraPosition-point);
+        float lit=visibility(point,vec3(0.,1.,0.));
+        float through=pow(max(0.,dot(-eye,sun)),3.);
+        float flash=pow(max(0.,dot(reflect(-eye,n),sun)),88.);
+        vec3 body=vec3(.19,.64,.61)*(ambient+direct*lit*(.37+.8*through));
+        vec3 airLight=(ambient+direct*lit*(.44+.4*abs(n.y)))*(.69+.48*pores.g);
+        vec3 color=mix(body,airLight,airFill)+direct*lit*flash*(1.28-.8*airFill);
+        gl_FragColor=vec4(storeLight(color),alpha*(.28+.39*airFill));
+      }`,
+  })
+  material.forceSinglePass = true
+  const mesh = new T.Mesh(geometry, material)
+  mesh.frustumCulled = mesh.visible = false
+  mesh.renderOrder = 1
+  scene.add(mesh)
+  let count = 0,
+    frame = 0
+  const sample = {}
+  const ends = [{}, {}]
+  const recent = []
+  function read(node, t) {
+    if (node.frame === frame) return
+    node.frame = frame
+    const { wave, blend = 0, i } = node.c
+    const h = blend === 1 ? 0 : seaLevel(wave, t, sample)
+    node.height = h + blend * (shore.previousHeight[i] - h)
+    const measured = (shore.contact.signal[4 * i + 3] - 128) / 252
+    node.rate = (blend === 1 ? measured : sample.rate + blend * (measured - sample.rate)) - 0.145
+    node.energy =
+      (blend === 1 ? 0 : (1 - blend) * smooth(0.012, 0.094, sample.swell)) +
+      (blend * shore.current[4 * i + 2]) / 255
+  }
+  function edge(a, b, out, t, fade) {
+    const f = a.rate / (a.rate - b.rate)
+    const g = 1 - f
+    const x = g * a.c.x + f * b.c.x,
+      z = g * a.c.z + f * b.c.z
+    const y = g * a.height + f * b.height
+    const depth = y - g * a.c.y - f * b.c.y
+    const phase = Math.sin(3.7 * x + 1.2 * z - 1.6 * t) + 0.48 * Math.sin(9.3 * x - 4.4 * z + 2.6 * t)
+    const strength =
+      (g * a.energy + f * b.energy) * smooth(0.04, 0.16, depth) * (1 - smooth(0.32, 0.62, depth))
+    out.x = x
+    out.y = y
+    out.z = z
+    out.dx = g * a.c.fx + f * b.c.fx
+    out.dz = g * a.c.fz + f * b.c.fz
+    out.fold = smooth(-1.2, 1.25, phase + 0.6 - 3 * depth)
+    const gap = smooth(-1.18, 0.25, phase)
+    out.alpha = fade * gap * smooth(0.16, 0.68, strength)
+    out.height = Math.max(0, Math.min(depth * 0.49, 0.081 * strength * (0.21 + 0.79 * gap)))
+  }
+  function write(e, start) {
+    for (let k = 0; k < rows; k++) {
+      const s = k / (rows - 1)
+      const run = reach[k] * e.height * (0.68 + 0.48 * e.fold)
+      const lift = e.height * (rise[k] - 1.78 * e.fold * s * s * s)
+      pos.setXYZ(start + k, e.x + e.dx * run, e.y + lift, e.z + e.dz * run)
+      film.setXYZ(start + k, s, e.alpha, e.fold)
+    }
+  }
+  function step(t, p, collapse) {
+    count = 0
+    frame++
+    while (recent.length && (recent[0].t > t || t - recent[0].t > 0.22)) recent.shift()
+    const field = shore.current
+    for (const { x, z, a, b, c, d } of near(p)) {
+      const r2 = (x - p.x) ** 2 + (z - p.z) ** 2
+      if (
+        r2 > 49 ||
+        Math.max(
+          field[4 * a.c.i + 2],
+          field[4 * b.c.i + 2],
+          field[4 * c.c.i + 2],
+          field[4 * d.c.i + 2],
+        ) < 22
+      )
+        continue
+      read(a, t)
+      read(b, t)
+      read(c, t)
+      read(d, t)
+      // Keep the landward zero crossing of the rise threshold. Reject
+      // falling faces and the two ambiguous saddle configurations.
+      const ab = a.rate > 0 !== b.rate > 0,
+        bc = b.rate > 0 !== c.rate > 0
+      const cd = c.rate > 0 !== d.rate > 0,
+        da = d.rate > 0 !== a.rate > 0
+      if (ab + bc + cd + da !== 2) continue
+      const slope =
+        (b.rate + c.rate - a.rate - d.rate) * a.c.fx + (c.rate + d.rate - a.rate - b.rate) * a.c.fz
+      if (slope < 0.04) continue
+      const fade = (1 - smooth(24, 49, r2)) * smooth(0.04, 0.38, slope)
+      let k = 0
+      if (ab) edge(a, b, ends[k++], t, fade)
+      if (bc) edge(b, c, ends[k++], t, fade)
+      if (cd) edge(c, d, ends[k++], t, fade)
+      if (da) edge(d, a, ends[k], t, fade)
+      const [e, f] = ends
+      if (Math.max(e.alpha, f.alpha) < 0.04) continue
+      const stone = shore.rocks.at((e.x + f.x) / 2, (e.z + f.z) / 2)
+      if (stone && stone[1] > e.y && stone[0] < e.y) continue
+      write(e, count * 2 * rows)
+      write(f, (count * 2 + 1) * rows)
+      count++
+      if (
+        collapse &&
+        recent.length < 8 &&
+        e.fold > 0.89 &&
+        e.alpha > 0.74 &&
+        e.height > 0.054 &&
+        !recent.some((hit) => (hit.x - e.x) ** 2 + (hit.z - e.z) ** 2 < 0.31)
+      ) {
+        const px = e.x + 1.6 * e.height * e.dx,
+          pz = e.z + 1.6 * e.height * e.dz
+        recent.push({ x: px, z: pz, t })
+        collapse(px, pz, t, e.height * 6, e.dx, e.dz)
+      }
+      if (count === limit) break
+    }
+    mesh.visible = count > 0
+    geometry.setDrawRange(0, count * (rows - 1) * 6)
+    changedItems(pos, count * 2 * rows)
+    changedItems(film, count * 2 * rows)
+  }
+  return {
+    step,
+    reset() {
+      recent.length = count = 0
+      mesh.visible = false
+    },
+    get count() {
+      return count
+    },
+  }
+}

@@ -112,13 +112,15 @@ test('sheet and particles share direction, energy and one delayed return impulse
   const scene = new Scene(),
     sheet = stoneEntry(scene, {}, { level: () => 0.23 }),
     hits = []
-  const wake = { hit: (...args) => hits.push(args) }
+  const wake = new WakeInput()
+  wake.hit = (...args) => hits.push(args)
   sheet.start(0, 0, 1, profile)
   for (const t of [1.05, 1.14, 1.2, 1.35]) {
     sheet.step(t, wake)
     assert(sheet.mesh.visible)
     assert(sheet.mesh.geometry.attributes.position.array.every(Number.isFinite))
   }
+  assert(wake.props.get('stone').x > 0)
   assert.equal(hits.length, 1)
   assert(hits[0][0] > 0 && hits[0][2] < 0)
   sheet.step(1.7, wake)

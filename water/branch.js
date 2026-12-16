@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { snag } from './flow.js'
+import { snag, pitch } from './flow.js'
 
 // One mesh for the whole fork, including the splintered ends. The ridges
 // follow each limb and catch the same light as the trees on the bank.
@@ -76,6 +76,6 @@ export function branch(env) {
   mesh.position.set(snag.x, snag.y, snag.z)
   return function pose(enabled, fall) {
     mesh.visible = enabled
-    mesh.rotation.set(0, snag.yaw, 1.04 * (1 - Math.min(1, fall / 0.94) ** 2) - 0.085, 'YXZ')
+    mesh.rotation.set(0, snag.yaw, pitch(fall), 'YXZ')
   }
 }

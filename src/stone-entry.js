@@ -12,7 +12,7 @@ export function entryProfile(vx, vy, vz, depth) {
   const speed = hypot(vx, vy, vz)
   const energy = min(1.34, max(0.32, speed / 6.5)) * min(1, sqrt(max(0, depth) / 0.17))
   const delay = 0.086 + 0.035 * energy
-  return { vx, vz, energy, delay, power: 0.38 + 0.92 * energy }
+  return { vx, vz, depth, energy, delay, power: 0.38 + 0.92 * energy }
 }
 
 export function stoneEntry(waterScene, uniforms, swash) {
@@ -101,6 +101,22 @@ export function stoneEntry(waterScene, uniforms, swash) {
     const { x, z, t, energy: e, phase, delay, vx, vz } = event
     const age = time - t
     if (age > delay + 0.24 + 0.16 * e || age < 0) return reset()
+    // Horizontal momentum remains briefly after entry. Integrate
+    // exponential drag until the closing cavity takes over.
+    if (age < delay) {
+      const drag = Math.exp(-24 * age),
+        travel = (1 - drag) / 24
+      wake.moving(
+        'stone',
+        x + vx * travel,
+        z + vz * travel,
+        vx * drag,
+        vz * drag,
+        0.076,
+        Math.min(event.depth, 0.085 * (1 - age / delay)),
+        time,
+      )
+    }
     if (!event.recoil && age >= delay) {
       event.recoil = true
       wake.hit(x + vx * 0.021, z + vz * 0.021, -0.94 * e)

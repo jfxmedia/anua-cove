@@ -35,6 +35,24 @@ export class WakeInput {
   hit(x, z, power, drop = false) {
     if (this.pending.length < 512) this.pending.push({ x, z, power, drop })
   }
+  collide(x, z, t, power, nx, nz) {
+    if (!this.pose || (x - this.pose.x) ** 2 + (z - this.pose.z) ** 2 > 14) return
+    // Paired, opposing pulses and a curl at either end of the contact line.
+    // Keep the force local to the existing 60 Hz patch.
+    for (const side of [-1, 1]) {
+      this.hit(x + side * nx * 0.11, z + side * nz * 0.11, -0.21 * power)
+      if (this.eddies.length < 24)
+        this.eddies.push({
+          x: x - side * nz * 0.17,
+          z: z + side * nx * 0.17,
+          vx: -side * nz * 0.23,
+          vz: side * nx * 0.23,
+          side,
+          born: t,
+          strength: 0.67 * power,
+        })
+    }
+  }
   // Trapped air returns in diminishing pockets after a sheet folds or
   // an entry cavity closes. Only the alpha source changes, so surfacing
   // bubbles cannot inject more pressure or trigger another impact.
@@ -53,7 +71,13 @@ export class WakeInput {
     }
     if (!this.props.has(id) && this.props.size >= 16) return
     const r = max(0.07, min(0.55, radius))
+    const prev = this.props.get(id)
+    const distance =
+      prev && time > prev.time && time - prev.time < 0.08
+        ? prev.distance + speed * (time - prev.time)
+        : 0
     this.props.set(id, {
+      distance,
       x,
       z,
       fx: vx / speed,
@@ -138,7 +162,21 @@ export class WakeInput {
       }
       if (!p || abs(body.x - p.x) > 4 + body.r || abs(body.z - p.z) > 4 + body.r) continue
       this.until = t + 4.2
+      // Release circulation after the water has moved roughly one
+      // diameter relative to the prop. These eddies outlive contact.
+      const release = body.distance > body.r * 2.3
+      if (release) body.distance %= body.r * 2.3
       for (const side of [-1, 1]) {
+        if (release && this.eddies.length < 24)
+          this.eddies.push({
+            x: body.x - body.r * (body.fx + side * body.fz),
+            z: body.z - body.r * (body.fz - side * body.fx),
+            vx: -0.42 * body.fx - side * 0.14 * body.fz,
+            vz: -0.42 * body.fz + side * 0.14 * body.fx,
+            strength: body.power * 0.81,
+            born: t,
+            side,
+          })
         this.stamp(
           body.x - body.fz * side * body.r * 0.7,
           body.z + body.fx * side * body.r * 0.7,

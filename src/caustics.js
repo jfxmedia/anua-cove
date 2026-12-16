@@ -17,11 +17,14 @@ uniform vec4 events[7];
 vec2 windSlope(vec2 p,float tm){
  // Longer undulations stretch and turn the short trains, breaking up
  // the interference lattice without changing their transport direction.
- p+=.065*sin(vec2(2.6*p.y+1.27*p.x-3.41*tm,2.1*p.x-2.3*p.y+2.4*tm));
+ // Slowly veering long waves bend each packet differently. The same
+ // phase deformation is evaluated on the surface and projector.
+ vec2 warp=sin(vec2(1.13*p.y+.74*p.x-1.17*tm,1.44*p.x-.53*p.y+.92*tm));
+ p+=.14*warp+.075*sin(vec2(2.6*p.y+1.27*p.x-3.41*tm,2.1*p.x-2.3*p.y+2.4*tm)+warp.yx);
  vec4 kx=vec4(4.85,-12.1,16.2,-4.8);
  vec4 kz=vec4(10.7,7.4,5.3,21.1);
  vec4 a=vec4(.0094,.0068,.0053,.0037);
- vec4 c=cos(p.x*kx+p.y*kz-vec4(10.74,11.80,12.93,14.56)*tm+vec4(2.,1.12,4.,6.4));
+ vec4 c=cos(p.x*kx+p.y*kz+vec4(warp,-warp.yx)*1.48-vec4(10.74,11.80,12.93,14.56)*tm+vec4(2.,1.12,4.,6.4));
  vec3 shortX=vec3(21.5,5.8,-18.3),shortZ=vec3(10.7,-23.8,19.9);
  vec3 fine=cos(p.x*shortX+p.y*shortZ-vec3(15.34,15.5,16.28)*tm+vec3(2.4,.17,1.2))*vec3(.0033,.0026,.0018);
  return vec2(dot(a*c,kx)+dot(fine,shortX),dot(a*c,kz)+dot(fine,shortZ));
@@ -69,7 +72,9 @@ void main(){
  float local=smoothstep(.006,.084,wave.x-bed);
  float column=max(0.,wave.x-bed+secondary.z*local);
  vec2 gradient=seaGradient(p,t);
- vec2 slope=lensSlope(p,gradient,column,t);
+ vec4 wake=wakeMotion(p);
+ float churn=clamp(max(secondary.w,wake.z+.66*wake.w)*local,0.,1.);
+ vec2 slope=lensSlope(p-.076*wake.xy,gradient,column,t);
  float creek=channelMix(p);
  if(creek>.0)slope=mix(slope,gradient+.48*windSlope(p,t),creek*springAt(p).b*.81);
  slope+=secondary.xy*local;
@@ -88,7 +93,7 @@ void main(){
  float foam=shoreRead(shoreMap,p,0.).g*shoreMask(st);
  float broken=breakerStrength(wave,column,bed);
  float facing=clamp(dot(n,sun)/max(.20,sun.y),0.,1.35);
- flux=facing*(1.-.78*max(foam,broken))*(1.-.12*min(1.,path));
+ flux=facing*(1.-.76*max(max(foam,broken),.79*churn))*(1.-.12*min(1.,path));
  source=p;
  gl_Position=vec4((hit-causticCenter+vec2(0.,1.))/vec2(16.,20.),0.,1.);
 }`
@@ -112,9 +117,13 @@ float solarFocus(vec3 p,float d,float facing){
  vec2 edge=min(uv,1.-uv)*vec2(32.,40.);
  float amount=smoothstep(.016,.29,d)*(1.-smoothstep(2.2,5.5,d))*smoothstep(.10,.43,sun.y);
  amount*=smoothstep(.06,1.7,min(edge.x,edge.y));
- float lod=clamp(log2(max(1.,length(p-cameraPosition)*.16)),0.,3.5);
+ // Broaden the footprint with optical path and viewing distance.
+ // Roll off peak brightness across overlapping, unresolved ray folds.
+ float spread=.18+.94*smoothstep(.35,2.75,d);
+ float lod=clamp(log2(max(1.,length(p-cameraPosition)*.21))+spread,0.,3.5);
  float radiance=textureLod(causticMap,uv,lod+.32).r*6.;
- return mix(1.,clamp(radiance,.18,3.65),amount*.96);
+ float excess=max(.0,radiance-1.);
+ return mix(1.,max(.24,radiance-.29*excess*excess/(.59+excess)),amount*.83);
 }`
 
 // Conservative bound for the same bilinear bathymetry used by the
@@ -132,7 +141,64 @@ function minimumBed(box) {
   return (least * 7) / 255 - 6
 }
 
+// Only reuse a completed, world-anchored projection on fast frames.
+// The 72 cm tile margin covers sub-centimetre motion. A turn, dive,
+// mirror refresh with missing coverage, impact or time jump forces work.
+export function projectorHistory() {
+  let last = -Infinity,
+    width,
+    x,
+    z,
+    mirror,
+    quality
+  const previous = new T.Frustum(),
+    sun = new T.Vector3()
+  const steady = (plane, i) => {
+    const old = previous.planes[i]
+    return (
+      plane.normal.distanceToSquared(old.normal) < 1e-8 &&
+      Math.abs(plane.constant - old.constant) < 0.012
+    )
+  }
+  return {
+    invalidate() {
+      last = -Infinity
+    },
+    reuse(u, view, pixels) {
+      const t = u.t.value,
+        center = u.causticCenter.value
+      if (!view || u.eyeDepth.value >= -0.028) {
+        last = -Infinity
+        return false
+      }
+      if (
+        t > last &&
+        t - last < 0.019 &&
+        pixels === width &&
+        u.causticQuality.value === quality &&
+        center.x === x &&
+        center.y === z &&
+        (!view.mirror || mirror) &&
+        sun.distanceToSquared(u.sun.value) < 1e-9 &&
+        view.eye.planes.every(steady) &&
+        !u.events.value.some((e) => e.z <= t && t - e.z < 0.34)
+      )
+        return true
+      last = t
+      x = center.x
+      z = center.y
+      quality = u.causticQuality.value
+      width = pixels
+      mirror = !!view.mirror
+      previous.copy(view.eye)
+      sun.copy(u.sun.value)
+      return false
+    },
+  }
+}
+
 export function causticProjector(u) {
+  const history = projectorHistory()
   const target = new T.WebGLRenderTarget(1, 1, {
     format: T.RedFormat,
     depthBuffer: false,
@@ -196,10 +262,12 @@ export function causticProjector(u) {
 
     const quality = u.causticQuality.value
     if (!quality) {
+      history.invalidate()
       u.causticMap.value = null
       return
     }
     const width = quality === 2 ? projectorWidth : 640
+    if (history.reuse(u, visibility, width)) return
     if (target.width !== width) {
       if (grid) {
         scene.remove(grid)
