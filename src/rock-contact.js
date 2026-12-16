@@ -118,6 +118,7 @@ export class ContactHistory {
 export class StoneProfile {
   constructor(ppm, island = false) {
     this.outlets = []
+    this.impacts = []
     this.ppm = ppm
     this.left = island ? -48 : -16
     this.south = island ? -30 : -11

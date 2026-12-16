@@ -88,6 +88,7 @@ export class TidePool {
           angle: this.porous ? -0.16 + 0.23 * Math.sin(2.7 * x + 0.72 * z) : 0.12,
           relax: 1 - Math.exp(-this.dt * (this.porous ? 12 : 19) * (1 - weight) ** 2),
           factor: sqrt(9.81 / max(0.13, -top)),
+          flank: this.porous ? smooth(-0.16, -0.025, top) : 0,
         })
     }
     // Extend the wet edge under stone only for mesh interpolation. This
@@ -186,7 +187,7 @@ export class TidePool {
     const batch = this.bulkWaves?.(time)
     let k = 0
     for (const a of this.mouth) {
-      const { i, coeff, relax, factor } = a
+      const { i, coeff, relax, factor, flank } = a
       const eta = batch ? batch[k++] : coeff ? seaLevel(coeff, time, info) : tide(a.x, a.z, time)
       if (batch) {
         info.rate = batch[k++]
@@ -196,18 +197,26 @@ export class TidePool {
       // porous banks has to drain outward or infiltrate the sand.
       const target = max(0, eta - bed[i]),
         old = depth[i]
-      const dh = (target - old) * relax * (this.porous && target < old ? 1 - 0.92 * this.weight[i] : 1)
+      // Let large bores enter through the wet mouth. Forcing the same
+      // elevation on the sandy flanks keeps feeding a detached crest.
+      const feed = flank ? 1 - 0.94 * flank * smooth(0.075, 0.2, info.swell) : 1
+      const drain = this.porous ? 1 - (0.92 - 0.77 * smooth(0.026, 0.13, old)) * this.weight[i] : 1
+      const dh = (target - old) * relax * (target < old ? drain : feed)
       const d = (depth[i] = old + dh)
       exchange += dh
       if (d < 1e-6) {
         u[i] = v[i] = c[i] = 0
         continue
       }
-      const incoming = clamp(eta * factor + 0.22 * info.rate, -1.28, 1.55)
+      const incoming = clamp(
+        (eta - flank * max(0, bed[i])) * factor + 0.22 * info.rate,
+        -1.28,
+        1.55 - 0.55 * flank,
+      )
       const air = breakerStrength(info.swell, info.rate, target, bed[i])
       // Drive only the outer sponge. Preserve outgoing flow on the
       // inside of it so that backwash can join the next breaker.
-      const blend = (relax * target) / d
+      const blend = (relax * feed * target) / d
       // Oblique uprush enters the two sides of the sandy gully at different speeds.
       const angle = a.angle
       u[i] += (angle * incoming - u[i]) * blend

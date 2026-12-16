@@ -17,6 +17,7 @@ import { entryProfile, stoneEntry, throwSpray } from './stone-entry.js'
 import { spillingCrests } from './spilling.js'
 import { swashFrontGLSL } from './swash-front.js'
 import { rockSpray } from './spray.js'
+import { rockSheets } from './rock-sheets.js'
 import { rng, land, inset } from './coast.js'
 const waveVert =
   wavesGLSL +
@@ -661,7 +662,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   if (import.meta.env?.MODE === 'water') swash.spring.study.shade(plane.material, copy.material)
   let random = rng(1234)
   const wash = rockSpray(swash, compact)
-  const lips = spillingCrests(waterScene, params, swash)
+  const sheets = rockSheets(swash)
+  const lips = spillingCrests(waterScene, params, swash, sheets)
   const entry = stoneEntry(waterScene, params, swash)
   const air = diveBubbles(world, params, swash)
   params.clouds = uniform(air.plumes)
@@ -812,6 +814,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     u.flashShift.value.set(flashes.shift.x, flashes.shift.z)
     entry.step(t, wavelets.wake)
     wash.step(t, p, emit, onBreak)
+    sheets.step(t, p, emit)
     lips.step(t, p, collapse)
     if (import.meta.env?.MODE === 'water') swash.spring.study.step(t, p, impact, emit, wavelets.wake)
     haze.step(t)
@@ -872,6 +875,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     flashes.reset()
     wavelets.reset()
     wash.reset()
+    sheets.reset()
     lips.reset()
     entry.reset()
     haze.reset()
@@ -891,6 +895,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     air,
     drifting,
     wash,
+    sheets,
     lips,
     haze,
     impact,

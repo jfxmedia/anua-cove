@@ -4,6 +4,7 @@ import { smooth } from './coast.js'
 import { changedItems } from './dynamic-attributes.js'
 import { nearbySources, pageIndex } from './shore-pages.js'
 import { seaLevel } from './surf.js'
+import { fanStrips } from './rock-sheets.js'
 
 // A spilling lip has an overhang. Keep the single-valued height field for
 // buoyancy and trace a second, short sheet through the rising face only.
@@ -37,15 +38,16 @@ function patches(shore) {
   return nearbySources(tiles, 8)
 }
 
-export function spillingCrests(scene, params, shore) {
+export function spillingCrests(scene, params, shore, sheets) {
   const near = patches(shore)
   const geometry = new T.BufferGeometry()
-  const pos = new T.BufferAttribute(new Float32Array(limit * rows * 6), 3)
-  const film = new T.BufferAttribute(new Float32Array(limit * rows * 6), 3)
+  const capacity = limit + fanStrips
+  const pos = new T.BufferAttribute(new Float32Array(capacity * rows * 6), 3)
+  const film = new T.BufferAttribute(new Float32Array(capacity * rows * 6), 3)
   geometry.setAttribute('position', pos.setUsage(T.DynamicDrawUsage))
   geometry.setAttribute('film', film.setUsage(T.DynamicDrawUsage))
   const indices = []
-  for (let j = 0; j < limit; j++)
+  for (let j = 0; j < capacity; j++)
     for (let k = 0; k < rows - 1; k++) {
       const i = j * 2 * rows + k
       indices.push(i, i + rows, i + 1, i + 1, i + rows, i + rows + 1)
@@ -73,12 +75,20 @@ export function spillingCrests(scene, params, shore) {
       varying vec3 point, sheet;
       void main(){
         vec2 uv=point.xz*1.8+vec2(.035*t,sheet.x*.29-.31*t);
+        // The third coordinate above one spans the width of a rock
+        // splash. Carry the holes in the foam with the stretching film.
+        bool impact=sheet.z>1.5;
+        if(impact)uv=.52*point.xz+vec2(.108*sheet.z,.143*sheet.x);
         vec3 pores=texture(seaMaps,vec3(uv,0.)).rgb;
         vec3 n=normalize(cross(dFdx(point),dFdy(point)));
         n=normalize(n+.27*(pores-.5));
         float rim=smoothstep(.33,.9,sheet.x);
         float airFill=smoothstep(.33,.91,pores.g+.28*rim+.09*sheet.z);
         float alpha=sheet.y*smoothstep(.0,.26,sheet.x)*mix(1.,airFill,rim);
+        if(impact){
+          airFill=.72+.28*pores.g;
+          alpha=sheet.y*smoothstep(.0,.27,sheet.x)*(.26+.91*smoothstep(.13,.67,pores.g+.19*pores.b));
+        }
         if(alpha<.015||gl_FragCoord.z>texture2D(depth,gl_FragCoord.xy/size).r)discard;
         vec3 eye=normalize(cameraPosition-point);
         float lit=visibility(point,vec3(0.,1.,0.));
@@ -200,6 +210,7 @@ export function spillingCrests(scene, params, shore) {
       }
       if (count === limit) break
     }
+    if (sheets) count = sheets.write(pos, film, count, rows)
     mesh.visible = count > 0
     geometry.setDrawRange(0, count * (rows - 1) * 6)
     changedItems(pos, count * 2 * rows)

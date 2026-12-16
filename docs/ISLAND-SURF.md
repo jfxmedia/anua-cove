@@ -6,6 +6,16 @@ The inlet retains its measured wave atlas. Outside it, `src/island-waves.js` sam
 
 Every coast samples the same irregular train and the same occasional large sets from `src/sets.js`. Timing is deterministic at a given simulation time. The travel-time field, shoaling and bed height share the original wave texture. The CPU, JavaScript fallback, native kernels and shaders agree on phase and world space. The underlying method approximates refraction. It does not simulate the full offshore water volume.
 
+## Swash, impact and exposure
+
+A bore can carry momentum across a dry gap. Its depth depends on the incoming water, slope, spreading and losses. See [swash dynamics](https://www.coastalwiki.org/wiki/Swash_zone_dynamics). The two first wave bands store bed height and a supply delay in their alpha channels. The cove estimates the delay from the previous flooded shelf along each beach transect. The outer island uses a representative slope. As the supply falls, the positive pulse thins and its rolling and breaking cues weaken. This estimates separation and can miss water arriving from the side. The local sandy basin solves its own flow. Its boundary limits injection on shallow flanks and lets deep water drain back out.
+
+For a repeatable comparison, start the island at 0 s and step at 30 Hz to 23.33 s near (−1.7, 0.23). On each shore update, sample Z from −2 to 2.95 m at 5 cm intervals. Count a gap after three consecutive samples at least 3 mm below the bed. Among samples beyond it on ground above 6.5 cm, the greatest water depths at X = −3.1, −1.7, 0 and 1.7 m fell from 22.3, 18.9, 15.1 and 18.3 cm in v0.057 to 5.3, 12.2, 6.9 and 7.6 cm. These are model measurements along four lines. A gap on one line can still have a wet path around it.
+
+`src/rock-sheets.js` registers small crowns and larger shoreline faces from transformed stones. Nearby wet impacts above 0.46 m/s can launch a short fan in the existing spilling mesh. Compare [a rocky shore strike and drainage](https://www.pexels.com/video/breaking-waves-on-a-rocky-shore-11167093/) around 2 s. The jet can clear a low crown when its estimated kinetic head exceeds the exposed height. Returning drops feed the existing contact, foam and ripple systems. These are visual approximations with a 12-fan limit.
+
+Regenerate the tile with `node tools/intertidal.mjs`. Keep the shell relief at a fixed world scale, with broken [barnacle](https://oceanservice.noaa.gov/facts/barnacles.html) clusters on fixed marine rock and green turf lower in sheltered hollows. [Intertidal zones](https://www.nps.gov/cabr/learn/nature/tidepools.htm) and [shell close-ups](https://commons.wikimedia.org/wiki/File:Chthamalus_stellatus.jpg) informed the material. Weathering is a surface treatment. It leaves the rock geometry and collision profile intact.
+
 ## Where work happens
 
 - `src/shore-pages.js` maps both surveys into layers of the same texture arrays. The cove keeps 9.375 cm cells. The outer survey covers 136 × 102 m at 26.56 cm per cell. Shaders blend the surveys near the headlands. Preserve the filtering margins when moving a boundary.
@@ -20,6 +30,7 @@ Run from the project root with the pinned dependencies and Chromium installed.
 ```sh
 npm run check
 npm run check:webgl
+npm run check:webgpu
 node tools/shore-walk.mjs
 HZ=60 IMPACTS=1 STUDY_SECONDS=8 node tools/shore-profile.mjs /tmp/cove.json
 SHORE_X=0 SHORE_Z=64.8 HZ=60 IMPACTS=1 STUDY_SECONDS=8 node tools/shore-profile.mjs /tmp/lee.json

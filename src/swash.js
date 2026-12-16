@@ -8,7 +8,7 @@ import { ContactHistory, StoneProfile } from './rock-contact.js'
 import { sandBounds } from './wave-layout.js'
 import { TidePool } from './tide-pool.js'
 import { RockFlow } from './rock-flow.js'
-import { tide, cachedSample, seaLevel, breakerStrength } from './surf.js'
+import { tide, cachedSample, seaLevel, breakerStrength, waveStride } from './surf.js'
 // Lower half of the texture stores pore water, foam, baked contact and rock mask.
 // Upper half stores free surface film, wet rock high-water line, draining front
 // and recent surge. Both use the same metric grid as the sea-level cuts.
@@ -51,8 +51,8 @@ export class Swash {
     this.map.minFilter = this.map.magFilter = T.LinearFilter
     this.map.needsUpdate = true
     this.last = -100
-    const auxX = new Float32Array(16),
-      auxZ = new Float32Array(16)
+    const auxX = new Float32Array(waveStride),
+      auxZ = new Float32Array(waveStride)
     for (let i = 0; i < n; i++) {
       const outer = i >= this.pageSize
       const { left, south, span } = pages[+outer]

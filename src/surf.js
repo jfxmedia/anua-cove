@@ -3,7 +3,7 @@ import { islandWaves, outerWave, islandWaveGLSL, fieldWidth } from './island-wav
 import { channelBounds } from './spring-layout.js'
 import { longWave, setsGLSL, writeSetClock } from './sets.js'
 import { train, sandBounds, poolBounds, seaGrid, swellBands, shortBands } from './wave-layout.js'
-import { smooth, clamp } from './coast.js'
+import { land, smooth, clamp } from './coast.js'
 // Reference plane waves for standalone physics, before the cove is loaded.
 export const bands = [
   [0.149, 0.09, 1.035, 1.77, 0],
@@ -26,9 +26,30 @@ let field = null,
   capS = 0
 const cs = new Float64Array(3),
   ss = new Float64Array(3)
+// Two unused alpha lanes in the existing wave texture. In the cove,
+// measure travel time back to the last flooded sill along each transect.
+// A slow crest advancing over flat sand can be well past its supply even
+// at modest elevations. Derive this once from the same arrival chart.
+const heights = new Uint8Array(w * h)
+const delays = new Uint8Array(w * h)
+let survey
 export function setSwellField(bytes) {
   if (bytes && bytes.length !== w * h * 12) throw Error('Incorrect swell field size')
   field = bytes
+  if (!bytes || survey === bytes) return
+  survey = bytes
+  for (let i = 0; i < w; i++) {
+    const x = seaGrid.x + (i + 0.5) * dx
+    let supply = 0
+    for (let k = i; k < w * h; k += w) {
+      const bed = land(x, seaGrid.z + (Math.floor(k / w) + 0.5) * dx)
+      const at = 6 * w * h + k * 3
+      const time = (256 * bytes[at] + bytes[at + 1]) / 3072
+      if (bed < -0.055) supply = time
+      heights[k] = Math.round(clamp((bed + 0.08) / 0.51) * 255)
+      delays[k] = Math.round(clamp((time - supply) / 4) * 255)
+    }
+  }
 }
 export function installWaves(texture) {
   const im = texture.image
@@ -50,6 +71,10 @@ export function installWaves(texture) {
   if (fieldWidth !== w) throw Error('Wrong island wave width')
   const packed = new Uint8Array(w * (4 * h + w) * 4)
   packed.set(data)
+  for (let i = 0; i < w * h; i++) {
+    packed[4 * i + 3] = heights[i]
+    packed[4 * (i + w * h) + 3] = delays[i]
+  }
   packed.set(islandWaves(), data.length)
   const map = new T.DataTexture(packed, w, 4 * h + w)
   map.minFilter = map.magFilter = T.LinearFilter
@@ -83,7 +108,11 @@ function interp(i, u, v) {
 }
 // Cache the six coefficients and the two short-wave phases at fixed cells.
 // The spectral response includes both the transmitted and returning waves.
-export function coefficients(x, z, out = new Float32Array(16)) {
+export const waveStride = 18
+function surveyAt(a, k, u, v) {
+  return ((1 - u) * a[k] + u * a[k + 1]) * (1 - v) + ((1 - u) * a[k + w] + u * a[k + w + 1]) * v
+}
+export function coefficients(x, z, out = new Float32Array(waveStride)) {
   const px = clamp((x - seaGrid.x) / dx - 0.5, 0, w - 1.001),
     pz = clamp((z - seaGrid.z) / dx - 0.5, 0, h - 1.001)
   const i = 3 * ((pz | 0) * w + (px | 0)),
@@ -108,6 +137,12 @@ export function coefficients(x, z, out = new Float32Array(16)) {
   const j = i + 6 * w * h
   outerWave(x, z, out)
   const outside = out[10]
+  if (pathBlend > 0) {
+    const bed = surveyAt(heights, i / 3, u, v) * 0.002 - 0.08
+    const lag = surveyAt(delays, i / 3, u, v) * (4 / 255)
+    out[16] += (bed - out[16]) * pathBlend
+    out[17] += (lag - out[17]) * pathBlend
+  }
   const inner = (256 * interp(j, u, v) * 80 + interp(j + 1, u, v) * 80 + 32896) / 3072 - 4
   out[10] = outside + (inner - outside) * pathBlend
   out[11] = out[11] * (1 - pathBlend) + (pathBlend * (128 + 80 * interp(j + 2, u, v))) / 255
@@ -121,7 +156,8 @@ export function coefficients(x, z, out = new Float32Array(16)) {
   out[15] = Math.cos(n)
   return out
 }
-const scratch = new Float32Array(16)
+const scratch = new Float32Array(waveStride)
+const setInfo = {}
 export function cachedSample(x, z, out) {
   return field ? coefficients(x, z, out) : null
 }
@@ -153,9 +189,21 @@ export function seaLevel(coeff, t, extra) {
     extra.rate = rate + (gain * (field[k + 2] + part * (field[k + 5] - field[k + 2]) - 128)) / 140
     extra.background = y
   }
-  const surge = longWave(departure + 0.067 * m, shape, n, extra)
+  const info = extra || setInfo
+  if (!extra) info.rate = 0
+  const surge = longWave(departure + 0.067 * m, shape, n, info, coeff[17])
+  const level =
+    y + roll + surge + coeff[6] * windC - coeff[7] * windS + coeff[8] * capC - coeff[9] * capS
   if (extra) extra.swell = roll + surge
-  return y + roll + surge + coeff[6] * windC - coeff[7] * windS + coeff[8] * capC - coeff[9] * capS
+  const d = level - coeff[16]
+  if (d <= 0 || coeff[16] <= 0 || !info.spent) return level
+  const loss = info.spent * smooth(0, 0.085, coeff[16])
+  const thin = 0.016 / (0.016 + d)
+  if (extra) {
+    extra.rate *= 1 - loss * (1 - thin * thin)
+    extra.swell *= 1 - loss * (1 - thin)
+  }
+  return level - d * loss * (1 - thin)
 }
 export function tide(x, z, t) {
   if (field) return seaLevel(coefficients(x, z, scratch), t)
@@ -244,16 +292,21 @@ vec3 seaPulse(vec2 p,float tm){
  float arrival=(p.y+12.)/3.15+.037*p.x;
  float pathBlend=tile*(1.-smoothstep(14.5,17.7,abs(p.x)));
  float shoal=0.;
+ vec2 supply=vec2(-1.,0.);
  if(pathBlend<1. && (abs(p.x)>=12.||p.y<=-8.||p.y>=14.) && abs(p.x)<63. && p.y>-43. && p.y<83.){
    vec4 chart=islandPath(p);
    arrival=dot(chart.rg,vec2(65280.,255.))*(64./65535.)-16.;
    shoal=chart.b;
+   float bed=7.*chart.a-6.;
+   supply=vec2(bed,max(0.,6.*(bed+.055)));
  }
  if(tile>0.){
    float part=${h}./float(textureSize(waveMap,0).y);
    vec2 uv=st*vec2(1.,part);
-   a=(textureLod(waveMap,uv,.0).rgb*255.-128.)/80.;
-   b=(textureLod(waveMap,uv+vec2(.0,part),.0).rgb*255.-128.)/80.;
+   vec4 bandA=textureLod(waveMap,uv,.0),bandB=textureLod(waveMap,uv+vec2(.0,part),.0);
+   a=(bandA.rgb*255.-128.)/80.;
+   b=(bandB.rgb*255.-128.)/80.;
+   supply=mix(supply,vec2(bandA.a*.51-.08,bandB.a*4.),pathBlend);
    vec3 path=textureLod(waveMap,uv+vec2(.0,2.*part),.0).rgb;
    arrival=mix(arrival,dot(path.rg,vec2(65280.,255.))/3072.-4.,pathBlend);
    shoal=mix(shoal,path.b,pathBlend);
@@ -276,9 +329,16 @@ vec3 seaPulse(vec2 p,float tm){
  vec2 coord=vec2(frame-row*${train.stride}.,mod(row,${h}.)+${3 * h}.);
  vec3 line=textureLod(waveMap,(coord+.5)/vec2(textureSize(waveMap,0)),0.).rgb*255.-128.;
  float gain=(.95+dot(meander,vec2(.22,-.15)))*(.89+.67*shoal);
- vec2 setWave=longWave(tau+.067*meander.x,shoal,meander.y);
+ vec3 setWave=longWave(tau+.067*meander.x,shoal,meander.y,supply.y);
  float roller=gain*mix(line.r,line.g,shoal)/1024.+setWave.x;
  vec3 raw=vec3(h+roller+ch,roller,r+gain*line.b/140.+setWave.y);
+ float d=raw.x-supply.x;
+ if(d>0. && supply.x>0. && setWave.z>0.){
+   float loss=setWave.z*smoothstep(.0,.085,supply.x);
+   float thin=.016/(.016+d);
+   raw.x-=d*loss*(1.-thin);
+   raw.yz*=1.-loss*(1.-vec2(thin,thin*thin));
+ }
  return mix(raw,vec3(local,0.,0.),weight);
 }
 vec2 seaGradient(vec2 p,float tm){

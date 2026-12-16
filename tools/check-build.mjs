@@ -31,6 +31,7 @@ for (const name of [
   'leaf-shelter.png',
   'capillary.png',
   'foam.png',
+  'intertidal.webp',
 ])
   assert(assets.includes('assets/' + name), name)
 for (const key of assets) {

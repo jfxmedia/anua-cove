@@ -180,7 +180,7 @@ extern "C" int integrate(int w,int n,double dt,double dx,
 extern "C" void waves(int count,const float* coeff,const Byte* train,const double* f,
                       double* dst,int stride){
     const double t=f[0], length=f[20], pitch=f[21];
-    for(int j=0;j<count;++j,coeff+=16,dst+=stride){
+    for(int j=0;j<count;++j,coeff+=18,dst+=stride){
         const double shape=coeff[11];
         if(shape<0){dst[0]=dst[1]=dst[2]=0;continue;}
         double base=0,rate=0;
@@ -199,7 +199,7 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
         const double gain=(.95+.22*m-.15*n)*(.89+.67*shape);
         const double roll=gain*(broad+(lip-broad)*shape);
         rate+=gain*(b[2]+frac*(b[5]-b[2])-128)/140;
-        double surge=0;
+        double surge=0, spent=0;
         for(int at=22;at<31;at+=3){
             const double age=tau+.067*m-f[at];
             if(absd(age)>5.1)continue;
@@ -209,10 +209,21 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
             const double scale=(f[at+2]*(.88+.16*shape)*(.98+.109*n))/(1-q);
             rate+=(scale*6*u/width)*(q*y*y-(x*x)/(q*q));
             surge=scale*(x*x*x-q*y*y*y);
+            if(coeff[17]>0 && surge>.012){
+                const double back=(age+coeff[17])/(4.36*f[at+1]*q);
+                spent=smooth(.08,.68,back)*smooth(.012,.09,surge);
+            }
             break;
         }
         dst[0]=base+roll+surge+coeff[6]*f[5]-coeff[7]*f[6]+coeff[8]*f[7]-coeff[9]*f[8];
         dst[1]=rate;
         dst[2]=roll+surge;
+        const double d=dst[0]-coeff[16];
+        if(d>0 && coeff[16]>0 && spent>0){
+            const double loss=spent*smooth(0,.085,coeff[16]),thin=.016/(.016+d);
+            dst[0]-=d*loss*(1-thin);
+            dst[1]*=1-loss*(1-thin*thin);
+            dst[2]*=1-loss*(1-thin);
+        }
     }
 }
