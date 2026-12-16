@@ -93,4 +93,16 @@ vec2 breakerFoot(vec2 pulse,vec2 gradient,vec2 velocity,float basinWeight,float 
  float front=pulse.x+.014*pulse.y+basinWeight*(depth-.024);
  return vec2(front/max(.055,grade+.095*basinWeight),drive);
 }
+// A rising face only whitens where it entrains air. Keep most of the
+// bubbles on the spilling side and conserve coverage as pixels widen.
+float rollerAir(float offset,float agitation,float clump,float beads,float pixel){
+ float spill=smoothstep(.065,.65,agitation);
+ float patches=smoothstep(.54-.18*spill,.77,.68*clump+.32*beads);
+ float width=.027+.056*clump+.022*spill;
+ float blur=min(.05,.64*pixel);
+ float d=offset-.036-.056*clump;
+ float radius=width*(1.+.53*smoothstep(-.02,.04,d));
+ float plume=1.-smoothstep(.0,radius+blur,abs(d));
+ return spill*patches*plume*radius/(radius+blur);
+}
 `

@@ -582,34 +582,28 @@ void main(){
  float sheet=smoothstep(.0005,.007+.016*(1.-threads),column);
  sheet=max(sheet,min(1.,toe.z+toe.w));
  water=mix(water,bottom,(1.-sheet)*live*(1.-channel)*(1.-swirl));
- // A rolling seam of new air where the breaking face runs into water.
- // It precedes the broad whitewater, even when sand is still metres away.
+ // Let the roller spill in patches where the face actually breaks.
  if((pulse.y>.065 || pool>.0) && column>.005 && waterDepth<.68 && here<21. && foamAmount>0.){
    vec2 foot=breakerFoot(pulse,localGradient,velocity,pool,waterDepth);
    float drive=foot.y*(1.-channel)*(1.-smoothstep(11.,21.,here))*smoothstep(.005,.02,column);
-   if(drive>.003 && abs(foot.x)<.16){
-     float clump=smoothstep(.31,.69,.57*microFilm.r+.43*f.r);
+   if(drive>.003 && foot.x>-.2 && foot.x<.39){
+     float clump=smoothstep(.32,.69,.42*microFilm.r+.36*f.r+.22*g.g);
      float beads=smoothstep(.19,.68,.46*microFilm.g+.4*bubbles+.14*f.g);
      float d=foot.x+.085*(microFilm.r-.51)+.053*(f.r-.51)+.014*(beads-.5);
-     float width=.017+.018*clump+.014*beads;
-     float blur=min(.034,.68*pixelWidth);
-     float rim=1.-smoothstep(.32*width,1.19*width+blur,abs(d));
-     float flecks=1.-smoothstep(.0,width*2.15+blur,abs(d-.009));
-     float fizz=clamp(rim*(.56+.34*clump)+flecks*beads*.64,.0,1.);
+     float air=rollerAir(d,activeSurf+.15*history.g,clump,beads,pixelWidth);
+     float fizz=air*(.36+.39*beads);
      float detail=1.-smoothstep(.004,.013,pixelWidth);
      float shine=0.;
-     if(detail>.005 && flecks>.002){
+     if(detail>.005 && air>.002){
        float grade=max(.055,length(localGradient));
        vec2 speed=mix(-localGradient*clamp(pulse.y/grade,.0,1.8)/grade,velocity,pool);
        vec2 pos=.72*(p+.012*vec2(microFilm.r,f.r));
        vec2 cell=driftingBeads(pos,speed*.144,t*5.,t*2.8,pixelWidth*.72);
        shine=detail*cell.x;
-       fizz=mix(fizz*(1.-.76*detail*cell.y),min(1.,2.4*flecks),shine);
+       fizz=mix(fizz*(1.-.76*detail*cell.y),min(1.,1.7*air),shine);
      }
-     float contactShade=1.-smoothstep(.0,.021+blur,abs(d+.89*width));
      drive*=min(1.,foamAmount);
-     water*=1.-.28*drive*contactShade;
-     vec3 froth=fill*(1.12+.2*beads)+ivory*(1.2+.34*beads+.55*shine);
+     vec3 froth=fill*(.94+.14*beads)+ivory*(.95+.18*beads+.46*shine);
      water=mix(water,froth,drive*fizz);
    }
  }
