@@ -59,7 +59,9 @@ The 288 × 432 motion run used SwiftShader, touch input, full effects and adapti
 | Vertex buffer upload bytes | 571,436 | 105,704 |
 | All buffer upload bytes | 2,136,200 | 1,498,796 |
 | Buffer writes | 1,036 | 503 |
-| Indices gathered on GPU | 33,883,410 | 19,153,800 |
+| Indices gathered on GPU | 33,883,410 | 19,144,599 |
 | Compute dispatches | 289 | 305 |
+
+At 560 × 315 the ten landscape frames also matched byte for byte, with 1,415 draws and 26,298,328 triangles in each build. Vertex uploads fell from 363,444 to 124,636 bytes. Buffer writes fell from 753 to 494.
 
 Buffer counts measure calls to `GPUQueue.writeBuffer` and exclude texture uploads. The gathered index count comes from the lengths in the tile descriptors. The additional dispatches compact instance data. Each resident instance uses an 80-byte source plus an 80-byte output and shares a small mask buffer. Verify the trade on each physical GPU with matching settings and the cold and warm walks. Compare mean and P95 frame times, stalls, scenery, shadows and the geometry breakdown.
