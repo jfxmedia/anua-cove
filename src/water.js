@@ -444,8 +444,9 @@ void main(){
  vec3 f=advect(current,transport+shear,.64,.58,.0);
  vec3 g=advect(current+.09*b,transport,.42,.237,.38);
  float rim=(1.-smoothstep(.003,.052+(g.r-.28)*.096,column))*(1.-smoothstep(14.,30.,here));
- float contact=swirl*(1.-smoothstep(.025,.61,thickness));
- float collar=(1.-smoothstep(.008,.16+.23*wash,edge))*(.18+.42*wash+.53*collision);
+ float impactAir=sat(.6*speedMask+.78*collision+.46*breaking+.29*history.g);
+ float contact=swirl*(1.-smoothstep(.009,.064+.22*impactAir,thickness))*(.28+.72*impactAir);
+ float collar=(1.-smoothstep(.008,.067+.21*impactAir,edge))*(.08+.73*impactAir);
  float streaks=foamAt(p*vec2(.71,.34)+slide*.23-drift*.26).g;
  float activeSurf=max(breaking,collision);
  float crestSheet=breaking*(.69+.30*wash);
@@ -633,13 +634,13 @@ void main(){
    water=mix(water,caps,fringe*min(1.,foamAmount));
  }
  // Tiny pockets of air can stay pinned after the main raft drains.
- float reach=live*(1.-channel)*min(1.,foamAmount)*(1.-smoothstep(.004,.011,pixelWidth));
+ float reach=live*(1.-fresh)*min(1.,foamAmount)*(1.-smoothstep(.004,.011,pixelWidth));
  if(reach>.001 && (waterDepth<.027 || thickness<.12)){
    vec3 axis=cross(bedX,bedY);
    float grade=length(axis.xy)/max(.000000000001,abs(axis.z));
    float stir=sat(.52*speedMask+.58*collision+.55*solved.y+.63*trail.w+.35*cap);
    float margin=poolMargin(waterDepth,grade,thickness,swirl,stir);
-   float trapped=smoothstep(.33,.62,.41*g.r+.36*microFilm.r+.23*f.b+.12*history.g);
+   float trapped=smoothstep(.31,.61,.41*g.r+.36*microFilm.r+.23*f.b+.12*history.g+.08*swirl);
    float pocket=margin*trapped*reach*(1.-.8*toe.z);
    if(pocket>.002){
      // A gentle back-and-forth drift while pinned. On a hit carry the
@@ -651,7 +652,7 @@ void main(){
      vec2 bead=vec2(0.);
      if(fine>.002)bead=driftingBeads(1.92*pinned,(.026+.18*stir)*flow,.47*t,.18*t,1.92*pixelWidth);
      float lace=(.12+.39*stir)*strands*(.46+.54*cellular);
-     float specks=mix(.12*cellular,.91*bead.x,fine);
+     float specks=mix(.19*cellular,.94*bead.x,fine);
      float froth=pocket*max(specks,lace*(1.-fine*bead.y));
      water=mix(water,white+.37*ivory*bead.x,froth);
    }

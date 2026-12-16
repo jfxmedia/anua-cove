@@ -2,6 +2,11 @@ import { rng, clamp, smooth } from './coast.js'
 import { pageIndex, nearbySources } from './shore-pages.js'
 import { cachedSample, seaLevel, tide } from './surf.js'
 
+const eastSills = [
+  [11.4, -3.12],
+  [12.8, -3.22],
+]
+
 // A driven spray source, sampled on the sea side of the mean rock cut.
 // Trigger only while the wave rises into the face. Shared shore levels
 // determine whether the sampled cell is actually submerged.
@@ -185,6 +190,23 @@ export function rockSpray(swash, compact) {
     if (crossing) {
       const { x, y, z, power, nx, nz, along } = crossing
       burst(x, y, z, power, nx, nz, along, false)
+    }
+    // Break up a fast tongue entering deeper retained water over a sill.
+    const east = swash.spring
+    if (east && Math.abs(p.x - 12) < 7 && Math.abs(p.z + 3) < 6) {
+      const { depth, u, v } = east.model
+      for (const [x, z] of eastSills) {
+        const i = east.index(x, z),
+          next = i + east.w
+        const power =
+          smooth(0.49, 1.25, v[i]) *
+          smooth(0.012, 0.052, depth[i]) *
+          smooth(0.025, 0.117, depth[next] - depth[i])
+        if (power > 0.06 && random() < dt * 8 * power) {
+          const at = z + east.dx
+          burst(x, east.level(x, at, t), at, 0.63 * power, 0, 1, -u[i] * 0.42, false)
+        }
+      }
     }
     const k = compact ? 11 : 17
     for (const { x, y, z, i, nx, nz, wave } of nearbySites(p)) {

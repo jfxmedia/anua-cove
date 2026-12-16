@@ -2,6 +2,7 @@ import { pachira } from './pachira.js'
 import { fronds } from './fronds.js'
 import { wetAssets } from './wet-assets.js'
 import { rockSites } from './rock-sheets.js'
+import { shellBed } from './strand.js'
 import { prepareRock, rockShape } from './rock-shape.js'
 import { head, section, channelWeight } from './spring-layout.js'
 import * as T from 'three'
@@ -451,4 +452,12 @@ export function geology(env, rocks) {
     )
   }
   swash.contact?.survey(swash.rocks)
+  const valves = env.add(
+    geometry(...shellBed(swash.rocks)),
+    material('foam', ['NACRE', 'LOCAL_COLOR', 'STRANDED', 'DOUBLE']),
+    true,
+    false,
+  )
+  valves.name = 'Shell banks'
+  valves.userData.foliageRange = 14
 }

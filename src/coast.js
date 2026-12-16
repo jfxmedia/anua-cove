@@ -173,6 +173,21 @@ function groveWeight(x, z) {
   )
 }
 
+// Two scoured pockets behind the eastern ledge. Low sand saddles on
+// the seaward side admit set waves. Leave an uneven spine between them.
+function eastBed(x, z, h) {
+  const u = x - 11.13,
+    v = z + 2.29
+  const fade = smooth(0, 0.42, Math.min(x - 9.63, 13.88 - x, z + 3.76, -0.86 - z))
+  const a = ((u - 0.25 * v) / 0.96) ** 2 + (v / 0.79) ** 2
+  const b = ((u - 1.51 + 0.26 * v) / 0.75) ** 2 + ((v + 0.39) / 0.62) ** 2
+  const shelf = 0.106 + 0.038 * v + 0.009 * sin(8 * x + 3 * z) + 0.006 * cos(12 * z - 4 * x)
+  const throat =
+    0.057 * bell((u - 0.27) / 0.39, (v + 0.86) / 0.39) +
+    0.041 * bell((u - 1.67) / 0.28, (v + 1.04) / 0.34)
+  const cut = 0.31 * (1 - smooth(0.04, 1.13, a)) + 0.223 * (1 - smooth(0.02, 1.1, b))
+  return h + fade * (shelf - cut - throat - h)
+}
 export function land(x, z) {
   // Keep all of the original beach, shoals and inlet. Lower only the
   // dry backs of the outer points. Ease the escarpment into low hills.
@@ -186,7 +201,10 @@ export function land(x, z) {
       const rise = 0.16 + 0.76 * smooth(15.6, 19.8, abs(x))
       old -= shoulder * (old - 0.46 - rise * Math.tanh((old - 0.46) / rise))
     }
-    if (blend === 0) return carve(x, z, old)
+    if (blend === 0) {
+      const bed = carve(x, z, old)
+      return x > 9.63 && x < 13.88 && z > -3.76 && z < -0.86 ? eastBed(x, z, bed) : bed
+    }
   }
   const edge = inset(x, z)
   const wash = 0.105 * edge + 0.026 * sin(1.17 * x + 0.74 * z) + 0.018 * sin(1.57 * z - x)
@@ -423,6 +441,20 @@ export function placements() {
     [10.4, 13.54, 7.74, -1.22, -2.42, 3.76],
     [11.06, 13.66, 6.08, 1.56, -1.21, 3.01],
     [5.78, 17.35, 8.26, 0.17, -1.64, 4.21],
+  )
+  rocks.push(
+    ['granite', 10.01, -2.11, 1.49, 1.38, 0.17, 0.87],
+    ['shard', 10.27, -1.42, 1.17, -0.45, 0.14],
+    ['reef', 10.49, -3.09, 1.08, 0.72, 0.18, 0.87],
+    ['granite', 11.08, -1.34, 0.84, -0.42, 0.17],
+    ['shard', 11.83, -1.64, 1.26, 0.91, 0.16, 0.85],
+    ['tor', 11.94, -2.59, 0.64, -1.21, 0.19, 0.78],
+    ['reef', 11.9, -3.24, 0.92, -0.92, 0.23, 0.85],
+    ['shard', 12.28, -3.32, 0.48, 0.66, 0.19],
+    ['granite', 13.37, -2.95, 1.25, 1.29, 0.17],
+    ['reef', 13.17, -2.04, 1.11, -0.27, 0.21],
+    ['shard', 12.89, -1.78, 0.71, -0.55, 0.09],
+    ['reef', 13.63, -3.54, 0.82, 0.42, 0.23],
   )
   return { rocks, palms }
 }

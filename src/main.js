@@ -599,6 +599,7 @@ async function main() {
   // wave time and the number of steps used to warm up the shore.
   const start = params.get('start') ?? (pc ? 'beach' : null)
   const starts = new Map([
+    ['east', [11.58, -0.52, 0.16, -0.82, 16.4, 32]],
     ['beach', [-5.1, 1.51, 0.245, -0.43, 1.3, 18]],
     ['palms', [-0.4, 14.5, -1.22, 0.07, 1.3, 0]],
     ['set', [-8.28, -0.27, 0.19, -0.449, 16.4, 32]],
