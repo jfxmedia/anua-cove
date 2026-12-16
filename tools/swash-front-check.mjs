@@ -56,9 +56,21 @@ export async function checkSwashFront(page) {
                    poolMargin(.12,0.,m,1.,1.),
                    poolMargin(.003,0.,m,0.,1.));
       }
+      if(k==17){
+        float d=float(i)*.004-.16;
+        value=vec4(rollerAir(d,.05,1.,1.,.002),rollerAir(d,.8,.1,.2,.002),
+                   rollerAir(d,.8,1.,1.,.002),rollerAir(d,.8,1.,1.,.04));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 17)
+  const rows = await readProfiles(page, shader, 18)
+  for (let i = 0; i < 128; i++) {
+    const [calm, gap, spill, distant] = rows[17].slice(i * 4, i * 4 + 4)
+    assert(calm === 0 && gap === 0)
+    if (i === 63) assert(spill > .95 && distant > .6 && distant < spill)
+    if (i <= 40) assert(spill < .08)
+    if (i < 25 || i > 111) assert(spill === 0 && distant === 0)
+  }
   const margin = rows[16]
   for (let i = 0; i < margin.length; i += 4) {
     const [sand, wall, surge, flat] = margin.slice(i, i + 4)
