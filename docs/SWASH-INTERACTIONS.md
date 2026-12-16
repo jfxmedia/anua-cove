@@ -1,0 +1,73 @@
+# Where a calm cove should move fastest
+
+**Start at the west rock gap.** Keep the offshore swell, let streaks race through the opening and leave clear water in the sheltered hollow. On the sand, look for a short, broken seam where incoming water meets the retreating sheet. A patch of foam should survive the reversal long enough to show which way the water went.
+
+This is an offline study of the [v0.052 source](https://github.com/jfxmedia/anua-cove/tree/5aefbd1880950be84a251572ef715d00ecb8bc80). It adds a measurement tool. The visual treatments below are proposals.
+
+## Watch the motion
+
+| Reference and clip time | What to look for | Direction for Anua |
+| --- | --- | --- |
+| [Tropical beach landscape, Thailand · Mixkit](https://mixkit.co/free-stock-video/tropical-beach-landscape-7060/) · 00:21–00:28 | A white patch runs up the left slab. Wash on the right swells later. The deeper blue gap between them stays mostly clear. | Stagger the two sides of an obstacle. Let pockets clear between impacts. |
+| [Beach in Thailand · Atlantic Ambience](https://www.pexels.com/video/beach-in-thailand-7356537/) · 00:02–00:05 | The leading edge scallops and the darker strip of wet beach changes width along the shore. People move very quickly in this sequence. | Use the shape and wet footprint only. The playback speed is unsuitable for timing. |
+| [Waves on sand · Nirjhar Basak](https://www.pexels.com/video/tranquil-ocean-waves-on-sandy-beach-35102235/) · 00:03–00:08 and 00:10.7–00:14.7 | Clear windows open in the sheet. A new crest crumbles in sections while old foam drains toward it, leaving thin fingers on the sand. | Give the breaking front and the older foam independent motion. |
+| [Rocky shore · Peggy Anke](https://www.pexels.com/video/breaking-waves-on-a-rocky-shore-11167093/) · 00:01.4–00:03.4 | A localized fan of drops clears the foreground rock around 00:02.4. The face is wet and the spray nearly gone a second later. | Reserve spray for the stronger hits. Follow it with a draining skin. |
+
+The first two clips are identified as Thailand by their publishers. The last two are detail references for more energetic events. All times are clip positions. There is no calibrated distance or clock for estimating speeds from these shots.
+
+## A wave in the existing game simulation
+
+The [inlet](TIDE-POOL.md) and [sand](ROLLERS.md) already have a depth-averaged, finite-volume solver with a mobile foam tracer. These are fixed cells in that model. Positive Z points inland here.
+
+| Simulation time | Observation |
+| --- | --- |
+| 18.50 s | A 3.6 cm sheet races over the ledge at 1.259 m/s. The gap is still draining seaward at 0.238 m/s along Z. |
+| 19.20 s | Speed is 0.956 m/s in the gap and 0.055 m/s in the hollow about a metre away. The gap carries 0.590 foam concentration and the hollow rounds to zero. |
+| 19.67 s | The hollow has responded. Water moves at 0.335 m/s there with just 0.017 foam concentration. Clear water needs visible moving highlights too. |
+| 20.57 s | On sand, 29 cells simultaneously meet the opposing-flow test below. The sill probe still reads −0.160 m/s along Z. |
+| 21.00 → 23.00 s | At the sill, shoreward velocity changes from +1.533 to −0.543 m/s. Tracer concentration falls from 0.655 to 0.227. Follow the surviving flecks back down the slope. |
+
+### Can the material tell when two flows meet?
+
+[Whitewater generation](../src/tide-pool.js) includes compression, curl and speed relative to shallow-wave speed. Its fresh source fades to zero when center speed falls to 0.12 m/s. Two fast flows can produce a slow center. The [impact channel](../native/shore.cpp) also uses reversal at the same cell over time, shear and rock contact. A spatial meeting can precede a local reversal.
+
+For a simple diagnostic, take three adjacent cells along Z. Require all three to be fully inside the local solve and deeper than 1 cm. The seaward neighbor must flow inland faster than 0.10 m/s and the inland neighbor seaward faster than 0.10 m/s. Call the two cues weak when **both** packed impact and packed shear are below 0.10 on a 0–1 scale. This ignores lateral collisions and can include water diverted sideways. One event spans many correlated samples.
+
+| Cell samples over 36 s | West pool | Sand |
+| --- | ---: | ---: |
+| Wet center cells across all frames | 676,660 | 256,373 |
+| Opposing flows with both cues weak | 837 / 2,367 (35%) | 911 / 1,525 (60%) |
+| Same test on current-map refreshes only | 399 / 1,180 (34%) | 438 / 766 (57%) |
+| Same test when center speed ≤ 0.12 m/s | 516 / 693 (74%) | 312 / 350 (89%) |
+| Same test with both approach speeds > 0.20 m/s | 86 / 825 (10%) | 244 / 576 (42%) |
+
+These thresholds are diagnostic choices. Existing tracer, rafts, lighting and spray can still show a break. The table measures two inputs before texture filtering and shading. Only 48 of 933,033 wet samples had a velocity component outside the current texture's representable range. Keep its precision for the first experiment.
+
+## Experiments in priority order
+
+1. **Show where the current goes.** [Tsakiris, chapter 3, figure 3.8 and chapter 6](https://doi.org/10.17077/etd.005711) measured acceleration at a boulder's flanks and different wakes as submergence changed. Transfer that pattern cautiously from a steady stream. Let fast tangential flow stretch highlights along the sides, lose speed against the upstream face and turn downstream only where the solver does. For a moving object use velocity relative to the object at contact. Retain the existing [wake inputs](WAKES.md). Avoid a permanent white outline or scripted whirlpool.
+
+   In [water.js](../src/water.js), the two-phase texture offset uses 0.68 times the supplied velocity under steady flow. The fine cellular pattern has chop offsets but no direct current term. [Foam trails](../src/foam-trails.js) already travel with the model. Compare one variant that ties the fine pattern to moving rafts and shifts an existing near-water normal sample along the flow. Leave offshore chop and spring shading alone. Check for sliding, phase pulses and stretching during reversal. [Vlachos's flow-map talk](https://cdn.cloudflare.steamstatic.com/apps/valve/2010/siggraph2010_vlachos_waterflow.pdf) demonstrates the reset artifact and phase staggering.
+
+2. **Let a crest spill in pieces.** [Deng et al., figures 5–6](https://doi.org/10.3389/fmars.2022.956379) measured rapid initial uprush, slowing at maximum reach and an accelerating retreat. [Chen and Kikkert, figures 3–5](https://journals.tdl.org/icce/index.php/icce/article/download/7626/pdf_843) distinguish one bore catching another from a strong collision with backwash. A following crest can merge. Opposing flow can delay the front and throw a narrow ridge of air across it. Keep the [wave arrival field](../src/surf.js) and let neighboring segments break at different times.
+
+   The [offline trial](../tools/swash-interactions.mjs) multiplies three smooth ramps using the weaker approach speed (0.10–0.32 m/s), local depth increase (0.015–0.16 m/s) and depth (1–3.5 cm). Multiply the result by 0.65. It beats both cues by over 0.10 in **704 west and 596 sand samples**, about 0.14% of wet samples overall. This measures selectivity only. Try it as a brief optical accent with the existing shear data, isolated from momentum, foam mass and gameplay. Rotate the test into the local front direction before expanding beyond this beach. Inspect sideways escape, dry ledges and normally draining water for false breaks.
+
+3. **Make bubbles age together in small patches.** [Callaghan et al., figure 1](https://doi.org/10.1002/2016GL071226) relate the growth and decay of visible foam to air entrainment and plume depth. [Their companion experiment](https://doi.org/10.1002/2017JC012809) shows that surface chemistry can change persistence after the peak. [Néel and Deike's abstract](https://doi.org/10.1017/jfm.2021.272) describes coalescence, rafts and bursting. Use the sequence as guidance. Oceanic whitecap lifetimes do not calibrate this beach.
+
+   The basin tracer already decays with a half-life of about 0.86 seconds in the absence of transport and new sources. Keep its motion and let a dense, slightly translucent patch form just behind a spilling lip. Open connected holes as it drains, let small clusters collapse at different times and leave a few streaks carried by the return flow. Use existing raft age and a persistent patch seed. Test storing strength-weighted youth beside density in an unused channel of the raft region, reading both in the same filtered fetch. The 3.125 cm raft texels represent groups. Resolve fine rims only where large enough on screen, blending to coverage at distance. Reserve individual airborne drops for hard impacts using [existing spray](../src/spray.js). [Fujisawa et al.](https://doi.org/10.2197/ipsjjip.25.486) describe a related split between shallow motion and local 3D splashes.
+
+## Reproduce and evaluate
+
+Run from the repository root after installing dependencies. Both runs produced identical JSON here.
+
+```sh
+mkdir -p captures
+node tools/swash-interactions.mjs > captures/wasm.json
+REFERENCE=1 node tools/swash-interactions.mjs > captures/reference.json
+diff -u captures/wasm.json captures/reference.json
+```
+
+The tool loads island geometry and swell, advances at 30 presentations per simulated second for 40 seconds and omits the first four seconds. The local water steps at 120 Hz. At this cadence the broader current map updates every other presentation. There is no player impulse, spray feedback or rendering. These are simulation measurements, independent of device FPS.
+
+Compare one change at a time from 17–24 s at eye level, from the water looking back, and beside a stationary and a moving obstacle. Match clock, pose and internal resolution. Check crest timing, glints in clear water, gaps between white patches, quiet lulls, continuity around feet and absence of sparkling pixels. Preserve the same water depths, forces and wet line across devices. Keep the 16-sampler limit, avoid extra full-screen passes and measure added CPU work from atlas writes. Run both graphics checks and repeat the [device walk](performance/MOBILE.md) cold and warm on Android and PC. Compare sea time in Shallows, stalls at Boulder, full shore CPU time and frame P95 before accepting a change.
