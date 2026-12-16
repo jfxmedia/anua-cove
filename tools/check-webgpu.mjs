@@ -96,7 +96,11 @@ try {
   assert.equal(await page.evaluate(() => anua.view.indirect.mode), 'off')
   assert.equal(await page.evaluate(() => anua.study.waves.backend), 'WebGPU')
   assert((await page.evaluate(() => anua.study.waves.dispatches)) > 0)
-  await page.addStyleTag({ content: '#hud { display:none!important }' })
+  assert.equal(await page.locator('#waterBar').count(), 0)
+  assert(await page.locator('#branch').isHidden())
+  assert(await page.locator('#waterCompare').isHidden())
+  // Retain the actual stick bounds for the two-thumb test.
+  await page.addStyleTag({ content: '#hud { visibility:hidden!important }' })
   const frames = new Set()
   async function capture(name) {
     const info = await page.evaluate(async () => {
@@ -138,13 +142,22 @@ try {
   if (touch) {
     const session = await page.context().newCDPSession(page)
     const send = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints })
-    const a = { x: 54, y: 232, id: 17 },
+    const stick = await page.locator('#joystick').boundingBox()
+    const a = { x: stick.x + stick.width / 2, y: stick.y + stick.height / 2, id: 17 },
       b = { x: 201, y: 218, id: 25 }
+    const initial = await page.evaluate(() => anua.player.yaw)
+    await send('touchStart', [{ ...a, y: 232 }])
+    await send('touchMove', [{ ...a, x: a.x + 56, y: 185 }])
+    assert.equal(await page.evaluate(() => anua.read().forward), 0)
+    assert.equal(await page.evaluate(() => anua.read().side), 0)
+    assert((await page.evaluate(() => anua.player.yaw)) < initial - 0.2)
+    assert.deepEqual(await page.locator('#joystick').boundingBox(), stick)
+    await send('touchEnd', [])
     const yaw = await page.evaluate(() => anua.player.yaw)
     await send('touchStart', [a])
     await send('touchStart', [a, b])
     await send('touchMove', [
-      { ...a, y: 173 },
+      { ...a, y: a.y - 100 },
       { ...b, x: 255 },
     ])
     const state = await page.evaluate(() => ({ forward: anua.read().forward, yaw: anua.player.yaw }))

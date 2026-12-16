@@ -94,7 +94,16 @@ try {
       document.getElementById('waterView').onchange()
     })
   } else assert(await page.locator('#waveBackend').isDisabled())
-  await page.locator('#branch').tap()
+  assert.equal(await page.locator('#waterBar').count(), 0)
+  async function waterAction(id) {
+    assert(await page.locator(id).isHidden())
+    await page.locator('#settings').tap()
+    if (!(await page.locator('#waterTools').evaluate((el) => el.open)))
+      await page.locator('#waterTools summary').tap()
+    await page.locator(id).tap()
+    assert(await page.locator('#panel').isHidden())
+  }
+  await waterAction('#branch')
   const drop = await page.evaluate(() => {
     const { study, view, player } = anua
     const t = anua.t
@@ -110,10 +119,10 @@ try {
   await page.keyboard.press('k')
   assert.equal(await page.evaluate(() => anua.study.active), false)
   await page.keyboard.press('k')
-  await page.locator('#waterCompare').tap()
+  await waterAction('#waterCompare')
   await page.keyboard.press('Escape')
   assert.equal(await page.evaluate(() => anua.study.running), false)
-  await page.locator('#waterCompare').tap()
+  await waterAction('#waterCompare')
   for (const [index, name] of ['original', 'enhanced'].entries()) {
     for (const [ms, label] of [
       [0, 'warm'],

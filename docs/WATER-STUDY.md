@@ -6,6 +6,8 @@
 
 Use the same movement, touch, first-person and third-person controls as in the game. On a phone, turn to landscape to see the banks together. Press Escape to release the mouse before clicking controls on PC.
 
+Open **Settings → Water tests** for the view selector, water mode, branch and comparison. These controls stay out of the play area.
+
 - At **Spring**, drop the branch with the button or **J**. Watch the current around the tip, the floating leaves and the fish. Lift it and follow the plume around the bend.
 - Tap **Enhanced** or press **K** to switch to the original water while keeping your camera position. Switching resets the branch and stream. The view selector jumps to the breakers, dive, estuary, beach or jungle. Use the normal swim controls to stay below the surface.
 - **Compare** runs the same camera path twice in the full island renderer. Each pass gets a second to settle and 12 measured seconds. It crosses the spring, surf and underwater scenes at 09:42 island time. The enhanced pass drops the branch. Stop with the cross or Escape. A resize or hidden tab cancels the run. On completion the player returns to the selected viewpoint. This resets transient play state.

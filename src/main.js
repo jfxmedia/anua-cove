@@ -624,6 +624,7 @@ async function main() {
       driver,
       reset,
       setPerspective,
+      closeSettings: close,
       lockOff,
       note,
       busy: () => !ready || benchmark || body.classList.contains('menu'),

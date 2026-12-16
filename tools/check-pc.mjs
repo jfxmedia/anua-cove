@@ -76,6 +76,8 @@ try {
   await page.waitForURL('**/pc/**')
   await page.waitForFunction(() => document.body.dataset.ready || location.pathname === '/water/')
   assert.deepEqual(visits, ['/', '/pc/'])
+  assert.equal(await page.locator('#waterBar').count(), 0)
+  assert(await page.locator('#waterCompare').isHidden())
   assert.deepEqual(errors, [])
   const game = await page.evaluate(() => ({
     api: document.querySelector('#resolution').textContent,

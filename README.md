@@ -164,8 +164,8 @@ On a phone held upright, tap the rotating phone icon below the top-right control
 
 | Action | PC | Touch |
 |---|---|---|
-| Walk or swim | WASD or arrow keys, Shift to move faster | Left thumb on the stick or elsewhere on the left |
-| Orbit or look | Drag, or click for mouse capture and Esc to release | Drag on the right while walking |
+| Walk or swim | WASD or arrow keys, Shift to move faster | Start on the bottom-left stick. Keep dragging beyond its edge to move at full speed. |
+| Orbit or look | Drag, or click for mouse capture and Esc to release | Drag anywhere on the scene outside the stick, including while walking |
 | Switch between third and first person | V or the framed person / eye icon | Tap the framed person / eye icon |
 | Zoom | Roll the mouse wheel forward to zoom in or backward to pull out | A connected wheel works here too |
 | Jump or climb a nearby rock | Space | Tap the up arrow, including while moving and turning |
