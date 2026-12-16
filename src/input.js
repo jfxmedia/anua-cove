@@ -42,8 +42,6 @@ export function controls(canvas, player, actions, display) {
     dx = dy = 0
     left = null
     knob.style.transform = ''
-    stick.style.left = ''
-    stick.style.top = ''
     stick.classList.remove('pressed')
   }
   function clear() {
@@ -88,6 +86,20 @@ export function controls(canvas, player, actions, display) {
     dy = y / r
     knob.style.transform = 'translate(' + dx * 32 + 'px,' + dy * 32 + 'px)'
   }
+  // Only a press near the visible pad starts movement. Once captured,
+  // dragging past its rim keeps the same thumb in control until release.
+  function startStick(id, point) {
+    const r = stick.getBoundingClientRect()
+    const center = display.point(r.left + r.width / 2, r.top + r.height / 2)
+    const radius = Math.min(r.width, r.height) / 2
+    if (!radius || Math.hypot(center.x - point.x, center.y - point.y) > radius + 12) return false
+    left = id
+    baseX = center.x
+    baseY = center.y
+    stick.classList.add('pressed')
+    joystick(point)
+    return true
+  }
   canvas.addEventListener('pointerdown', (e) => {
     if (!actions.active()) {
       actions.escape()
@@ -96,26 +108,14 @@ export function controls(canvas, player, actions, display) {
     if (e.button !== 0 || document.pointerLockElement) return
     const touch = e.pointerType !== 'mouse'
     const point = display.point(e.clientX, e.clientY)
-    if (touch && display.mobile && point.x < display.width * 0.46 && left === null) {
-      left = e.pointerId
-      const r = stick.getBoundingClientRect()
-      const center = display.point(r.left + r.width / 2, r.top + r.height / 2)
-      baseX = center.x
-      baseY = center.y
-      if (Math.hypot(baseX - point.x, baseY - point.y) > 62) {
-        baseX = point.x
-        baseY = point.y
-        stick.style.left = baseX + 'px'
-        stick.style.top = baseY + 'px'
-      }
-      stick.classList.add('pressed')
-      joystick(point)
-    } else if (right === null) {
+    const moving = touch && display.mobile && left === null && startStick(e.pointerId, point)
+    if (!moving) {
+      if (right !== null) return
       right = e.pointerId
       prevX = point.x
       prevY = point.y
       drag = 0
-    } else return
+    }
     canvas.setPointerCapture(e.pointerId)
   })
   canvas.addEventListener('pointermove', (e) => {

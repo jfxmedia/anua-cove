@@ -1,4 +1,3 @@
-#waterBar,
 #waterScore,
 #stopWater {
   position: absolute;
@@ -11,35 +10,27 @@
   white-space: nowrap;
   pointer-events: auto;
 }
-#waterBar {
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  padding: 4px;
+#waterTools {
+  margin-top: 8px;
 }
-#waterBar button,
-#waterView {
-  font: inherit;
-  padding: 0 13px;
-  border-radius: 24px;
-  font-weight: 550;
-  min-height: 40px;
-  touch-action: manipulation;
+#waterTools summary {
   cursor: pointer;
+  background: #ffffff15;
+  padding: 12px 15px;
+  border-radius: 12px;
 }
-#waterView {
-  background: #183532;
-  border: 0;
-  color: inherit;
-  pointer-events: auto;
-  padding-right: 4px;
+#waterTools .row {
+  margin-top: 8px;
+}
+#waterMode {
+  min-height: 40px;
+  min-width: 108px;
+  border-radius: 12px;
+  background: #ffffff15;
 }
 #waterMode[aria-pressed='true'] {
   color: #0d3029;
   background: var(--mint);
-}
-#waterCompare {
-  border: 1px solid #fff5;
 }
 #waterPass {
   position: absolute;
@@ -100,60 +91,25 @@
   white-space: normal;
   line-height: 1.45;
 }
-#hud #note {
-  bottom: calc(var(--b) + 64px);
-}
-.menu :is(#waterBar, #waterScore),
-.testing :is(#waterBar, #waterScore),
+.menu #waterScore,
+.testing #waterScore,
 .comparing :is(.actions, #joystick, .tools, #landscape) {
   display: none !important;
 }
-.comparing #scene {
+.comparing #scene,
+.clean #hud #waterScore {
   pointer-events: none;
-}
-.clean #hud #waterBar,
-.clean #hud #waterScore,
-.clean #hud #waterView {
-  pointer-events: none;
-}
-@container (max-width:800px) {
-  #waterBar {
-    font-size: 12px;
-    gap: 1px;
-  }
-  #waterBar button,
-  #waterView {
-    padding: 0 9px;
-  }
-  #waterView {
-    padding-right: 2px;
-  }
 }
 @container (max-width:670px) {
-  .touch #waterBar {
+  .touch #waterScore {
     bottom: calc(var(--b) + 123px);
-  }
-  .touch #waterScore,
-  .touch #hud #note {
-    bottom: calc(var(--b) + 182px);
   }
   #waterScore {
     padding: 12px 14px;
     font-size: 12px;
   }
-  #waterBar button,
-  #waterView {
-    padding: 0 6px;
-  }
 }
 @container (max-width:370px) {
-  #waterBar {
-    font-size: 11px;
-  }
-  #waterBar button,
-  #waterView {
-    padding: 0 4px;
-  }
   #waterScore td {
     min-width: 43px;
   }

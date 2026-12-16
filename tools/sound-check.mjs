@@ -72,13 +72,14 @@ try {
   if (process.env.TOUCH) {
     const session = await page.context().newCDPSession(page)
     const touch = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints })
-    const a = { x: 170, y: 239, id: 1 },
+    const stick = await page.locator('#joystick').boundingBox()
+    const a = { x: stick.x + stick.width / 2, y: stick.y + stick.height / 2, id: 1 },
       b = { x: 565, y: 188, id: 2 }
     const before = await page.evaluate(() => anua.player.yaw)
     await touch('touchStart', [a])
     await touch('touchStart', [a, b])
     await touch('touchMove', [
-      { ...a, y: 180 },
+      { ...a, y: a.y - 59 },
       { ...b, x: 630 },
     ])
     const motion = await page.evaluate(() => [anua.read().forward, anua.player.yaw])

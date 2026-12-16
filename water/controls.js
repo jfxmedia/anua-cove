@@ -10,16 +10,6 @@ export function controls(study, game) {
   $('hud').insertAdjacentHTML(
     'beforeend',
     `
-    <nav id="waterBar" class="glass" aria-label="Water study">
-      <select id="waterView" aria-label="Jump to a view">
-        <option value="spring">Spring</option><option value="rollers">Breakers</option>
-        <option value="dive">Dive</option><option value="outlet">Estuary</option>
-        <option value="beach">Beach</option><option value="palms">Jungle</option>
-      </select>
-      <button id="waterMode" title="Switch water (K)" aria-keyshortcuts="K"></button>
-      <button id="branch" title="Drop or lift the branch (J)" aria-keyshortcuts="J"></button>
-      <button id="waterCompare" title="Run both views for 12 seconds each">Compare</button>
-    </nav>
     <div id="waterPass" hidden>
       <button id="stopWater" class="glass" aria-label="Stop comparison"><span></span>
         <svg aria-hidden="true"><use href="#close"/></svg></button>
@@ -39,11 +29,27 @@ export function controls(study, game) {
     'beforebegin',
     `
     <button class="action" id="waveBackend">Wind waves <small></small></button>
-    <small id="waveInfo" role="status">The island uses WebGL 2. Try WebGPU for short wind waves in Enhanced.</small>`,
+    <small id="waveInfo" role="status">The island uses WebGL 2. Try WebGPU for short wind waves in Enhanced.</small>
+    <details id="waterTools">
+      <summary>Water tests</summary>
+      <div class="row pixels">
+        <label for="waterView">Jump to</label>
+        <select id="waterView">
+          <option value="spring">Spring</option><option value="rollers">Breakers</option>
+          <option value="dive">Dive</option><option value="outlet">Estuary</option>
+          <option value="beach">Beach</option><option value="palms">Jungle</option>
+        </select>
+      </div>
+      <div class="row">
+        <span>Water mode</span>
+        <button id="waterMode" title="Switch water (K)" aria-keyshortcuts="K"></button>
+      </div>
+      <button class="action" id="branch" title="Drop or lift the branch (J)" aria-keyshortcuts="J"></button>
+      <button class="action" id="waterCompare">Compare <small>2 × 12 s</small></button>
+    </details>`,
   )
 
   const selector = $('waterView'),
-    bar = $('waterBar'),
     score = $('waterScore')
   const mode = $('waterMode'),
     branch = $('branch'),
@@ -88,15 +94,17 @@ export function controls(study, game) {
     labels()
   }
   selector.onchange = () => {
+    game.closeSettings()
     go(selector.value)
-    selector.blur()
   }
   mode.onclick = () => {
+    if (!$('panel').hidden) game.closeSettings()
     if (game.busy() || run) return
     study.active = !study.active
     labels()
   }
   branch.onclick = () => {
+    if (!$('panel').hidden) game.closeSettings()
     if (game.busy() || run || !study.active) return
     if (selector.value !== 'spring' || Math.hypot(player.x - 6.7, player.z - 11.6) > 6) go('spring')
     study.flow.down = !study.flow.down
@@ -143,6 +151,7 @@ export function controls(study, game) {
     labels()
   }
   function compare() {
+    game.closeSettings()
     if (game.busy() || run) return
     if (switching) {
       game.note('Finish switching wave modes first')
@@ -159,7 +168,6 @@ export function controls(study, game) {
     }
     beginPass(false)
     body.classList.add('comparing')
-    bar.hidden = true
     $('waterPass').hidden = false
   }
   function stop(completed = false) {
@@ -167,7 +175,6 @@ export function controls(study, game) {
     const finished = run
     run = null
     body.classList.remove('comparing')
-    bar.hidden = false
     $('waterPass').hidden = true
     study.active = finished.original
     go(finished.view)
