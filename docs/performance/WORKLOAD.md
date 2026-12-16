@@ -1,0 +1,55 @@
+# Finding hidden work in the WebGPU island
+
+The coast walk groups the main island draw, its visibility work and depth resolve under **scenery**. **Sea** includes a full-screen background, water and effects. **Lighting** includes contact, atmosphere and shafts. A large time in one of these groups needs a more specific experiment before changing quality.
+
+## Fixed views
+
+These diagnostic runs used the built WebGPU island at `e6cb5c2` in Chromium with SwiftShader, first person, GI off, adaptive reflections, 4× MSAA and a 288 × 522 touch viewport. The table measures coverage in individual frames. It cannot predict device frame times.
+
+| View | Water coverage | Ground with zero soil weight | Shadow comparisons eligible to skip | Scenery writes per pixel, baseline → ground last |
+| --- | ---: | ---: | ---: | ---: |
+| Trail | 3.0% | 1.2% | 1.7% | 1.93 → 1.55 |
+| Beach | 17.0% | 32.9% | 5.1% | 1.45 → 1.31 |
+| Boulder | 1.2% | 25.3% | 2.1% | 1.60 → 1.54 |
+| Shallows | 78.0% | 61.7% | 33.3% | 1.06 → 1.06 |
+| Look back | 30.8% | 32.3% | 17.9% | 1.44 → 1.39 |
+| Turn | 30.7% | 30.4% | 18.2% | 1.43 → 1.38 |
+| Brush | 0.1% | 0.0% | 0.0% | 2.35 → 1.86 |
+
+To replay these poses, stop automatic updates at readiness on `/gpu/?verify&hour=9.7` and pass the rows in order to `anua.frame(x, z, yaw, pitch, seconds, 9.7)`. Wait for `anua.renderer.settle()` after each call. Angles are radians.
+
+```js
+[
+  [-0.45, 19.35, -0.027, -0.146, 2],
+  [-0.52, 2.38, -0.53, -0.27, 3.2],
+  [5.82, 1.75, 1.25, -0.23, 4],
+  [-1.06, -5.03, 0, -0.48, 5],
+  [-1.06, -5.6, Math.PI + 0.24, 0.13, 6],
+  [-1.04, -5.53, Math.PI + 0.40, 0.13, 6.0582],
+  [-0.7, 20.66, 3.04, -0.46, 7],
+]
+```
+
+The instrumentation ran only in separate offline builds. The two coverage columns use different targets and can overlap. Water coverage used the composite before exposure, with a white water shader and black background and overlay writes disabled. Ground coverage used the resolved scenery target, marking terrain where `soil == 0` while retaining original alpha. The lighting count marked each of 30 ray steps where both beam and thickness were zero, or the shadow blend weight was zero. Each eligible step has two comparison reads.
+
+To measure layers, accumulate 8/255 in red at each passing scenery sample with additive color blending. Preserve depth tests, depth writes, source alpha and alpha-to-coverage. Read the resolved target after the frame, average the red bytes and divide by eight. This approximates writes, including the sky, with saturation near 32 layers. Failed depth tests, discarded fragments, helper pixels and actual tile memory traffic remain unmeasured.
+
+## What to try on hardware
+
+1. **Reduce work behind the water.** Draw opaque water into the existing composite first. Let a far-plane background pass fill only the remaining pixels. Keep refraction inputs, the land rejection and transparent draw order unchanged. Check the distant horizon, rolling wave edges and submerged camera.
+2. **Avoid forest-floor reads on sand.** Where the soil blend is exactly zero, bypass eight litter, plant, humus and normal reads. Compute all UV derivatives before branching and use explicit gradients within the branch. Watch for extra register pressure and divergence around material transitions.
+3. **Specialize the camera shader.** A pipeline constant can remove the reflection clip from solid materials. Preserve actual cutouts on leaves. Check first-turn pipeline compilation and measure whether earlier depth rejection occurs on each GPU.
+4. **Use the lighting channels that carry data.** The second light target uses one eight-bit contact-shadow value. Two R8 history targets instead of two RGBA8 targets save six logical bytes per light-field pixel. Validate device format support and actual bandwidth separately. Skip shadow lookups only at zero contribution, using explicit mip zero for comparisons in divergent control flow. Dense brush offers little leverage for this skip.
+5. **Measure geometry separately.** Test occlusion and distance-based simplification on dense plant batches, keeping nearby silhouettes, interaction and shadow casters intact. The caustic ray grid has its own resolution. Test tighter conservative receiver bounds including reflected and submerged views before changing its density.
+
+The first four ideas together produced identical final RGB values and the same draw and triangle counts in 12 paired small-screen views and three larger portrait views. The extended set includes dawn, night, the spring, the horizon and a submerged camera. This finite image check gives no evidence of a speedup or temporal stability. Profile each change independently and together on real hardware.
+
+Drawing rocks first or moving the ground to the end of the main opaque group reduced some covered writes. Both variants changed occasional pixels at surface intersections. Depth ties, leaf boundaries and motion need review before adopting either order. No experimental rendering path is enabled by the measurement update.
+
+## References
+
+- [Android GPU Inspector on render passes and binning](https://developer.android.com/agi/frame-trace/renderpasses) and [Mesa's Adreno architecture notes](https://docs.mesa3d.org/drivers/freedreno.html) explain what to measure on a tile-based device. Browser access to hardware counters depends on the driver and device.
+- [Early depth testing experiments](https://therealmjp.github.io/posts/to-earlyz-or-not-to-earlyz/) show why discard, depth writes and driver behavior matter. The results are architecture dependent.
+- [WGSL texture comparison at mip zero](https://www.w3.org/TR/WGSL/#texturesamplecomparelevel) and [explicit gradients](https://www.w3.org/TR/WGSL/#texturesamplegrad) describe the sampling rules.
+- [Khronos MSAA guidance](https://docs.vulkan.org/samples/latest/samples/performance/msaa/README.html) and [Chrome's transient attachment guidance](https://developer.chrome.com/blog/new-in-webgpu-146) explain the bandwidth cost of storing multisampled targets. The current renderer already discards transient color samples after resolve. The contact and refraction paths still need depth.
+- [AMD's temporal reconstruction requirements](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/super-resolution-temporal/) include jitter, depth and motion vectors. A future prototype needs animated foliage, moving foam, refracted edges and disocclusions in its comparison set.

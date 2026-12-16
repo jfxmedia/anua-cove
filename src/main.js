@@ -22,6 +22,7 @@ import {
   summarize,
   metricString,
   walkProfile,
+  walkTotals,
   sectionNames,
   walkSummary,
 } from './telemetry.js'
@@ -93,6 +94,8 @@ async function main() {
     pixels,
     last = 0,
     sampled = 0,
+    foregroundMs = 0,
+    completedWalks = 0,
     notice,
     benchmark = null,
     lastRun = null,
@@ -264,6 +267,7 @@ async function main() {
       shadows: view.shadows.passes.moving,
       fixed: view.shadows.passes.static,
       lightFrames: view.caustics.passes,
+      foregroundSeconds: foregroundMs / 1000,
       start: null,
       elapsed: 0,
       frames: [],
@@ -294,6 +298,12 @@ async function main() {
     lastRun = {
       timestamp: new Date().toISOString(),
       version: $('version').textContent,
+      route: pc ? '/pc/' : gpuIsland ? '/gpu/' : import.meta.env.MODE === 'water' ? '/water/' : '/',
+      renderPercent: percent,
+      outputResolution: pixels.outputWidth + ' × ' + pixels.outputHeight,
+      samples: view.samples,
+      walkNumber: ++completedWalks,
+      foregroundSeconds: run.foregroundSeconds,
       browser: navigator.userAgent,
       renderer: 'Three.js r187 · ' + api,
       driver,
@@ -312,6 +322,7 @@ async function main() {
       crestSpray: view.water.wash.lipTotal,
       shoreImplementation: view.swash.kernel ? 'WebAssembly' : 'JavaScript',
       sections: walkProfile(run.frames, run.workload),
+      totals: walkTotals(run.frames, run.workload),
       gpuTimerAvailable: !!run.gpu,
       creek: { ...view.swash.spring.stats },
       shallowWater: { ...view.swash.pool.stats },
@@ -526,6 +537,7 @@ async function main() {
       ms = last ? now - last : 0
     last = now
     if (ms > 0) frames.push(ms)
+    if (ready && !document.hidden) foregroundMs += ms
     if (ready && !opening.complete && !document.hidden) {
       opening.add(ms)
       if (opening.complete || now - sampled >= 550) $('opening').textContent = opening.label()

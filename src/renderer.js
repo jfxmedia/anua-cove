@@ -325,6 +325,7 @@ export function createView(renderer, loaded) {
     swash.reset()
   }
   return {
+    samples: base.samples,
     lighting,
     indirect,
     caustics,

@@ -38,6 +38,8 @@ export function openingFrames() {
   }
 }
 
+const gpuPasses = ['ripples', 'shadows', 'caustics', 'mirror', 'scenery', 'lighting', 'sea', 'exposure']
+
 // Correlate each completed frame interval with the preceding frame's workload.
 // Callback time includes waits in the driver and can overlap GPU execution.
 // Never add it to the timer query values to infer frame time.
@@ -48,20 +50,21 @@ function detail(samples, intervals) {
   const quiet = samples.filter((s) => !s.shoreUpdated)
   const gpu = samples.map((s) => s.gpu).filter((s) => s && Number.isFinite(s.exposure))
   const gpuMs = {}
-  for (const pass of [
-    'ripples',
-    'shadows',
-    'caustics',
-    'mirror',
-    'scenery',
-    'lighting',
-    'sea',
-    'exposure',
-  ]) {
+  for (const pass of gpuPasses) {
     const times = summarize(gpu.map((p) => p[pass]).filter(Number.isFinite))
     if (times) gpuMs[pass] = { samples: times.frames, mean: times.mean, p95: times.p95 }
   }
+  // The exposure pass closes each query batch. Sum passes from the same
+  // completed batch so a cached mirror costs zero in the sampled mean.
+  const sampled = summarize(gpu.map((p) => gpuPasses.reduce((ms, key) => ms + (p[key] ?? 0), 0)))
+  const sorted = intervals.slice().sort((a, b) => a - b)
   return {
+    p50: sorted[Math.ceil(0.5 * sorted.length) - 1],
+    p99: sorted[Math.ceil(0.99 * sorted.length) - 1],
+    longestMs: sorted.at(-1),
+    over60fpsBudget: intervals.filter((ms) => ms > 1000 / 60).length,
+    over30fpsBudget: intervals.filter((ms) => ms > 1000 / 30).length,
+    over100ms: intervals.filter((ms) => ms > 100).length,
     over25ms: intervals.filter((ms) => ms > 25).length,
     over50ms: intervals.filter((ms) => ms > 50).length,
     callbackMs: callback.mean,
@@ -73,7 +76,39 @@ function detail(samples, intervals) {
     otherShoreMs: summarize(quiet.map((s) => s.shoreMs))?.mean,
     mirrorFrames: samples.filter((s) => s.mirror).length,
     gpuMs,
+    sampledGpuMs: sampled && { samples: sampled.frames, mean: sampled.mean, p95: sampled.p95 },
   }
+}
+
+function sectionStats(intervals, samples) {
+  const mean = (field) => samples.reduce((total, p) => total + p[field], 0) / samples.length
+  const cpu = summarize(samples.map((p) => p.shoreMs))
+  return {
+    ...summarize(intervals),
+    meanDraws: mean('draws'),
+    meanTriangles: mean('triangles'),
+    shoreCpuMs: cpu.mean,
+    shoreCpuP95Ms: cpu.p95,
+    ...(Number.isFinite(samples[0].callbackMs) ? detail(samples, intervals) : {}),
+  }
+}
+
+// Run once when the walk ends. Group actual intervals, never average section
+// percentiles or infer refresh frequency from the sparse GPU timer samples.
+export function walkTotals(frames, work) {
+  if (!frames.length || frames.length !== work.length) return null
+  const groups = { neither: [], shore: [], mirror: [], both: [] }
+  for (let i = 0; i < frames.length; i++) {
+    const { shoreUpdated, mirror } = work[i]
+    const group = shoreUpdated ? (mirror ? 'both' : 'shore') : mirror ? 'mirror' : 'neither'
+    groups[group].push(frames[i])
+  }
+  const cadence = {}
+  for (const [name, intervals] of Object.entries(groups)) {
+    if (!intervals.length) continue
+    cadence[name] = { ...summarize(intervals), over50ms: intervals.filter((ms) => ms > 50).length }
+  }
+  return { ...sectionStats(frames, work), cadence }
 }
 
 export function walkProfile(frames, work) {
@@ -90,18 +125,7 @@ export function walkProfile(frames, work) {
     let end = begin
     while (end < frames.length && work[end]?.at < until) end++
     if (end === begin) continue
-    const samples = work.slice(begin, end)
-    const mean = (field) => samples.reduce((total, p) => total + p[field], 0) / samples.length
-    const cpu = summarize(samples.map((p) => p.shoreMs))
-    const intervals = frames.slice(begin, end)
-    result[key] = {
-      ...summarize(intervals),
-      meanDraws: mean('draws'),
-      meanTriangles: mean('triangles'),
-      shoreCpuMs: cpu.mean,
-      shoreCpuP95Ms: cpu.p95,
-      ...(Number.isFinite(samples[0].callbackMs) ? detail(samples, intervals) : {}),
-    }
+    result[key] = sectionStats(frames.slice(begin, end), work.slice(begin, end))
     begin = end
   }
   return result
@@ -115,42 +139,133 @@ export const sectionNames = {
   lookBack: 'Look back',
 }
 
-// A small, human-readable clipboard report. No browser ID or raw traces.
+const fixed = (n, places = 1) => (Number.isFinite(n) ? n.toFixed(places) : '–')
+const pair = (mean, p95) => fixed(mean) + '/' + fixed(p95)
+const count = (n, frames) => n + ' (' + fixed((n * 100) / frames) + '%)'
+
+// A local, human-readable clipboard report. No browser ID or raw traces.
 export function walkSummary(run) {
   const lines = [
     [
       run.version ? 'Anua Cove ' + run.version : 'Anua Cove',
+      run.route,
       run.renderer,
       run.resolution,
       run.view,
       run.shoreImplementation,
       'GI ' + (run.gi ?? 'Off'),
-      ...(run.reflections ? ['Reflections ' + run.reflections] : []),
-    ].join(' · '),
+      run.reflections && 'Reflections ' + run.reflections,
+    ]
+      .filter(Boolean)
+      .join(' · '),
     run.driver,
-    metricString(run) + ' · P95 ' + run.p95.toFixed(1) + ' ms · ' + run.frames + ' frames',
-    'Section | FPS | P95 ms | Callback ms | Shore ms | Effects ms | Frames >50 ms | Draws | Triangles',
   ]
-  const gpu = []
-  for (const [key, s] of Object.entries(run.sections)) {
+  if (run.renderPercent != null) {
     lines.push(
       [
-        sectionNames[key],
-        ...[s.fps, s.p95, s.callbackMs, s.shoreCpuMs, s.effectsMs].map((n) => n.toFixed(1)),
+        run.quality,
+        run.lighting,
+        'MSAA ' + (run.samples ? run.samples + '×' : 'off'),
+        'Render ' + run.renderPercent + '%',
+        'Output ' + run.outputResolution,
+        'Walk ' + run.walkNumber,
+        fixed(run.foregroundSeconds, 0) + ' s foreground before start',
+        fixed(run.seconds) + ' s measured',
+      ].join(' · '),
+    )
+  }
+  const all = run.totals
+  lines.push(metricString(run) + ' · P95 ' + fixed(run.p95) + ' ms · ' + run.frames + ' frames')
+  if (all) {
+    lines.push(
+      'Frame ms · median ' +
+        fixed(all.p50) +
+        ' · P99 ' +
+        fixed(all.p99) +
+        ' · max ' +
+        fixed(all.longestMs),
+      [
+        'Over budget',
+        '60 fps ' + count(all.over60fpsBudget, run.frames),
+        '30 fps ' + count(all.over30fpsBudget, run.frames),
+        '>25 ms ' + count(all.over25ms, run.frames),
+        '>50 ms ' + count(all.over50ms, run.frames),
+        '>100 ms ' + count(all.over100ms, run.frames),
+      ].join(' · '),
+      'Updates · fixed shadows ' +
+        run.fixedShadowFrames +
+        ' · moving shadows ' +
+        run.movingShadowFrames +
+        ' · caustics ' +
+        run.causticFrames,
+    )
+  }
+  const rows = Object.entries(run.sections).map(([key, s]) => [sectionNames[key], s])
+  if (all) rows.unshift(['All', all])
+  lines.push(
+    'Section | FPS | P95 ms | Frames | Mean ms | P99 ms | >30 fps budget | >50 ms | >100 ms | Draws | Triangles',
+  )
+  const cpu = [],
+    gpu = []
+  for (const [name, s] of rows) {
+    lines.push(
+      [
+        name,
+        fixed(s.fps),
+        fixed(s.p95),
+        s.frames,
+        fixed(s.mean),
+        fixed(s.p99),
+        s.over30fpsBudget,
         s.over50ms,
+        s.over100ms,
         Math.round(s.meanDraws),
         Math.round(s.meanTriangles),
       ].join(' | '),
     )
-    const passes = Object.entries(s.gpuMs)
-    if (passes.length)
-      gpu.push(
-        sectionNames[key] +
-          ' · ' +
-          passes.map(([name, q]) => name + ' ' + q.mean.toFixed(2) + ' (' + q.samples + ')').join(', '),
-      )
+    cpu.push(
+      [
+        name,
+        pair(s.callbackMs, s.callbackP95Ms),
+        pair(s.shoreCpuMs, s.shoreCpuP95Ms),
+        pair(s.effectsMs, s.effectsP95Ms),
+        s.fullShoreFrames,
+        s.mirrorFrames,
+      ].join(' | '),
+    )
+    const passes = Object.entries(s.gpuMs ?? {})
+    if (!passes.length) continue
+    const total = s.sampledGpuMs
+    const label = total ? ' · sum ' + pair(total.mean, total.p95) + ' (' + total.samples + ')' : ''
+    gpu.push(
+      name +
+        label +
+        ' · ' +
+        passes.map(([key, q]) => key + ' ' + fixed(q.mean, 2) + ' (' + q.samples + ')').join(', '),
+    )
   }
-  if (gpu.length) lines.push('GPU pass means in ms (samples)', ...gpu)
-  else lines.push('No GPU timer samples')
+  lines.push('CPU ms mean/P95 | Callback | Shore | Effects | Full shore frames | Mirror frames', ...cpu)
+  if (all) {
+    lines.push(
+      'Shore CPU ms · full ' + fixed(all.fullShoreMs) + ' · other ' + fixed(all.otherShoreMs),
+      'Frame ms by update · mean/P95 (frames, >50 ms)',
+      Object.entries(all.cadence)
+        .map(([key, s]) => key + ' ' + pair(s.mean, s.p95) + ' (' + s.frames + ', ' + s.over50ms + ')')
+        .join(' · '),
+    )
+  }
+  if (gpu.length) {
+    lines.push('GPU ms · sampled sum mean/P95 · pass means when active (samples)', ...gpu)
+    if (all)
+      lines.push(
+        'GPU pass P95 ms · ' +
+          Object.entries(all.gpuMs)
+            .map(([key, q]) => key + ' ' + fixed(q.p95, 2))
+            .join(', '),
+      )
+  } else
+    lines.push(
+      run.gpuTimerAvailable ? 'GPU timer available · no completed samples' : 'No GPU timer samples',
+    )
   return lines.join('\n')
 }
