@@ -1,0 +1,10 @@
+/Saved/
+/Binaries/
+/DerivedDataCache/
+/Intermediate/
+/.vs/
+/.codex/
+/Content/AnuaBuild/
+*.sln
+__pycache__/
+*.pyc

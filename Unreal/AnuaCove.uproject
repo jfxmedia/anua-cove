@@ -1,0 +1,14 @@
+{
+  "FileVersion": 3,
+  "EngineAssociation": "5.9",
+  "Category": "Environment",
+  "Description": "Anua Cove shore study",
+  "Plugins": [
+    { "Name": "ModelContextProtocol", "Enabled": true, "TargetAllowList": ["Editor"] },
+    { "Name": "ToolsetRegistry", "Enabled": true, "TargetAllowList": ["Editor"] },
+    { "Name": "EditorToolset", "Enabled": true, "TargetAllowList": ["Editor"] },
+    { "Name": "PythonScriptPlugin", "Enabled": true, "TargetAllowList": ["Editor"] },
+    { "Name": "EditorScriptingUtilities", "Enabled": true, "TargetAllowList": ["Editor"] },
+    { "Name": "GeometryScripting", "Enabled": true }
+  ]
+}

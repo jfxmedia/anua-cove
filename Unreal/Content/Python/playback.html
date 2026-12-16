@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Anua Cove · Swash review</title>
+<style>
+  * { box-sizing:border-box }
+  body { margin:0; min-height:100svh; display:grid; place-items:center; color:#f4ede0; background:#0a1b20; font:16px system-ui,sans-serif }
+  main { width:min(95vw, 1024px, 140vh); padding:1rem 0 }
+  header,footer { display:flex; align-items:center; gap:12px; padding:12px 0 }
+  header { justify-content:space-between; letter-spacing:.12em; font-size:.8rem; text-transform:uppercase }
+  img { width:100%; aspect-ratio:16/9; display:block; background:#04151a; border-radius:5px }
+  button { background:#b9ecd9; color:#0a1b20; border:0; border-radius:6px; font:inherit; font-weight:600; min-width:5em; padding:.65em; cursor:pointer }
+  input { accent-color:#b9ecd9; flex:1; min-width:0; height:38px; cursor:pointer }
+  output { font-variant-numeric:tabular-nums; min-width:4em; text-align:right }
+</style>
+<main>
+<header><strong>Anua Cove</strong><span>Swash &nbsp; / &nbsp; __COUNT__ frames</span></header>
+<img id="photo" alt="Water and foam at the sand line" src="00-swash-0.0.png">
+<footer>
+<button type="button" id="toggle">Play</button>
+<input id="scrub" aria-label="Wave frame" type="range" min="0" value="0">
+<output id="stamp" for="scrub">0.0 s</output>
+</footer>
+</main>
+<script>
+const count = __COUNT__, step = __MS__
+const photo = document.querySelector('#photo'), toggle = document.querySelector('#toggle')
+const scrub = document.querySelector('#scrub'), stamp = document.querySelector('#stamp')
+const time = i => (i * step / 1000).toFixed(1)
+const frames = Array.from({length:count}, (_, i) => {
+  const frame = new Image()
+  frame.src = String(i).padStart(2, '0') + '-swash-' + time(i) + '.png'
+  return frame
+})
+scrub.max = count - 1
+let timer
+function show(i) {
+  photo.src = frames[i].src
+  scrub.value = i
+  stamp.value = time(i) + ' s'
+}
+function pause() {
+  clearInterval(timer)
+  timer = undefined
+  toggle.textContent = 'Play'
+}
+toggle.onclick = () => {
+  if (timer) return pause()
+  toggle.textContent = 'Pause'
+  timer = setInterval(() => show((Number(scrub.value) + 1) % count), step)
+}
+scrub.oninput = () => {
+  pause()
+  show(Number(scrub.value))
+}
+</script>
+</html>
