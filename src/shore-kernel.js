@@ -1,5 +1,5 @@
 import { binary } from './shore-binary.js'
-import { waveTrain, waveClock } from './surf.js'
+import { waveTrain, waveClock, waveStride } from './surf.js'
 import { smooth } from './coast.js'
 
 // One fixed memory per loaded coast. Texture images, spray and the solver all
@@ -39,7 +39,7 @@ export function shoreKernel(s) {
   plan(bands, ['train', 'frame'])
   const batches = [s, s.pool, s.sand, s.spring].map((owner) => {
     const list = owner === s ? s.cells : owner.mouth || owner.open
-    const batch = { owner, list, coeff: new Float32Array(list.length * 16) }
+    const batch = { owner, list, coeff: new Float32Array(list.length * waveStride) }
     plan(batch, ['coeff'])
     if (owner !== s) {
       batch.output = new Float64Array(list.length * 3)
@@ -103,15 +103,15 @@ export function shoreKernel(s) {
     for (let j = 0; j < list.length; j++) {
       const cell = list[j]
       const params = cell.wave || cell.coeff
-      if (owner === s && cell.blend === 1) coeff[j * 16 + 11] = -1
-      else coeff.set(params, j * 16)
+      if (owner === s && cell.blend === 1) coeff[j * waveStride + 11] = -1
+      else coeff.set(params, j * waveStride)
     }
     const destination = output || state
     owner.bulkWaves = (t, start = 0, count = list.length) => {
       waveClock(t, bands.frame)
       api.waves(
         count,
-        coeff.byteOffset + start * 64,
+        coeff.byteOffset + start * waveStride * Float32Array.BYTES_PER_ELEMENT,
         bands.train.byteOffset,
         bands.frame.byteOffset,
         destination.byteOffset + start * (owner === s ? 56 : 24),

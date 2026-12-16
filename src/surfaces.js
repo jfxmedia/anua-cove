@@ -132,6 +132,9 @@ uniform mat4 mirrorVP;
 uniform bool multisample;
 uniform vec4 focus, soles;
 uniform sampler2D albedo,normalTex,armTex,earth,earthN,strata,strataN;
+#if defined(STONE) || defined(PEBBLE)
+uniform sampler2D intertidal;
+#endif
 ${groundHelpers}
 vec3 perturb(vec3 n,vec2 uv,vec3 map){
  vec3 dx=dFdx(pos),dy=dFdy(pos);
@@ -380,6 +383,47 @@ ${groundShader}
    float coat=sat(max(sheet*(1.-.72*clearRidge),.32*supply)+stream+.83*storage+.08*spray);
    float pore=smoothstep(.016,.64,damp.x*(.78+.34*cavityTrace+.21*arm.g+.23*route.r));
    wet=sat(max(max(contact,.92*rim),.92*pore)+.22*spray);
+   #if defined(STONE) || defined(PEBBLE)
+    // Project at a fixed scale across the scans, including steep faces.
+    // The stain is tied to long-term exposure. Only the water film moves.
+    vec3 tri=geometric*geometric;
+    tri=tri*tri*tri;
+    tri/=max(.001,tri.x+tri.y+tri.z);
+    vec3 site=pos/0.64+tint.r*vec3(1.3,2.8,-1.1);
+    vec3 relief=tri.x*texture2D(intertidal,site.zy).rgb+
+                tri.y*texture2D(intertidal,site.xz).rgb+
+                tri.z*texture2D(intertidal,site.xy).rgb;
+    float exposed=1.-channelMix(pos.xz)*smoothstep(.15,2.4,pos.z);
+    float low=pos.y-.11*(detail-.48)-.064*(route.r+cavityTrace)-.033*(relief.r-.45);
+    float weather=exposed*(1.-smoothstep(.04,.29,low));
+    float shelter=sat(.49*cavityTrace+.51*route.r);
+    float stain=max(weather,pore*.74)*(.38+.62*shelter);
+    base*=mix(vec3(1.),vec3(.42,.46,.43),stain);
+    float grain=relief.r-.46;
+    float pits=(.0012+.0019*stain)*grain;
+    float shell=0.;
+    #ifdef STONE
+     // Interrupted colonies favour stable rock. Green turf remains
+     // lower, in pockets below the pale upper splash-zone colonies.
+     float patchiness=.44*detail+.22*relief.r+.34*shelter;
+     float turf=exposed*(1.-smoothstep(-.042,.113,low))*smoothstep(-.67,-.21,low)
+                *smoothstep(.32,.54,patchiness+.095*geometric.y);
+     vec3 algae=mix(vec3(.012,.035,.009),vec3(.092,.159,.028),sat(.48+1.7*grain));
+     base=mix(base,algae,turf*.84);
+     pits+=.0026*turf*(grain+.35);
+     float belt=exposed*smoothstep(-.11,.035,low)*(1.-smoothstep(.19,.385,low))
+                *smoothstep(.19,.39,patchiness);
+     float plate=relief.b*2.-1.;
+     shell=belt*smoothstep(.02,.48,relief.g);
+     pits+=.006*relief.g*belt;
+     base*=1.-.71*belt*max(0.,-plate);
+     base=mix(base,vec3(.58,.53,.44)*max(.036,plate),shell);
+     rough=mix(rough,.84,shell);
+    #endif
+    base*=1.+(.26+.52*stain)*grain;
+    vec3 micro=surfaceSlope(geometric,pits);
+    n=normalize(n-micro*(.66+.47*weather+.42*shell));
+   #endif
    base*=mix(vec3(1.),vec3(.39,.414,.398),wet);
    base*=1.-.12*cavity-.19*stream;
    film=skin*sat(.17*wet+.91*coat);
@@ -634,6 +678,7 @@ export function makeSurface(u, textures, id, flags = []) {
     normalTex: uniform(textures[textureId + '-n']),
     armTex: uniform(textures[textureId + '-arm']),
     drainageMap: uniform(textures[id + '-runoff']),
+    intertidal: uniform(textures.intertidal),
     strata: uniform(textures.strata),
     strataN: uniform(textures['strata-n']),
     earth: uniform(textures.earth),

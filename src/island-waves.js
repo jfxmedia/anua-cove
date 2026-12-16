@@ -88,6 +88,8 @@ export function outerWave(x, z, out) {
   const along = (z + 12) / 3.15 + 0.037 * x
   out[10] = along
   out[11] = 0
+  out[16] = -1
+  out[17] = 0
   if (Math.abs(x) >= 63 || z <= -43 || z >= 83 || (Math.abs(x) < 12 && z > -8 && z < 14)) return
   const a = (x + 64) * 3 - 0.5,
     b = (z + 44) * 3 - 0.5
@@ -103,6 +105,13 @@ export function outerWave(x, z, out) {
   out[10] = (((lo + (right - lo) * u) * (1 - v) + (hi + (last - hi) * u) * v) * 64) / 65535 - 16
   out[11] =
     ((f[i + 2] * (1 - u) + f[i + 6] * u) * (1 - v) + (f[j + 2] * (1 - u) + f[j + 6] * u) * v) / 255
+  // Elsewhere on the island use the chart's bed and a representative
+  // run-up slope. Never assume a fixed compass direction on a headland.
+  out[16] =
+    ((f[i + 3] * (1 - u) + f[i + 7] * u) * (1 - v) + (f[j + 3] * (1 - u) + f[j + 7] * u) * v) *
+      (7 / 255) -
+    6
+  out[17] = Math.max(0, 6 * (out[16] + 0.055))
 }
 
 export const islandWaveGLSL = `

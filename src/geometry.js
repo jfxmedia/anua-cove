@@ -1,6 +1,7 @@
 import { pachira } from './pachira.js'
 import { fronds } from './fronds.js'
 import { wetAssets } from './wet-assets.js'
+import { rockSites } from './rock-sheets.js'
 import { prepareRock, rockShape } from './rock-shape.js'
 import { head, section, channelWeight } from './spring-layout.js'
 import * as T from 'three'
@@ -41,6 +42,7 @@ export async function assets(progress) {
     ]),
     ...['fern', 'calathea', 'arum', 'sand', 'earth', 'dune', 'bark'].map((id) => id + '-n'),
     'foam',
+    'intertidal',
     'shell-n',
     'tree-n',
     'capillary',
@@ -218,6 +220,8 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
     v.rotation.set(0, a, rz, 'YXZ')
     v.updateMatrix()
     const keyId = id.replace(/-lo$/, '')
+    if (swash.rocks?.impacts && (m.defines.STONE || m.defines.PEBBLE))
+      rockSites(swash.rocks.impacts, meshes[id], v.matrix)
     if (swash.rocks && m.defines.RUNOFF && sx > 0.105) {
       swash.rocks.capture(meshes[id], v.matrix)
       // Use the actual instance transform, including non-uniform scale.
