@@ -12,9 +12,10 @@ export function pageIndex(x, z) {
   return Math.abs(x) > 20 || z < -9.5 || z > 21 ? 1 : 0
 }
 
-export function shoreRows(cells, width, rows, pages) {
+export function shoreRows(cells, width, rows, pages, mask) {
   const bands = new Array(pages).fill(null)
   for (const { i } of cells) {
+    if (mask && !mask[i]) continue
     const y = Math.floor(i / width)
     const row = y % rows
     const band = (bands[Math.floor(y / rows)] ??= { start: row, count: 1 })
@@ -121,6 +122,18 @@ export function sectors(cells, pageSize) {
   return {
     ranges,
     firstOuter,
+    // The survey is fixed after geology runs. Bound the rows of each
+    // solver block once, including a tighter span for the six rock layers.
+    indexRows(width, mask) {
+      const rows = pageSize / width
+      for (const block of [home, ...blocks]) {
+        const part = cells.slice(block.start, block.start + block.count)
+        block.layer = block === home ? 0 : 1
+        block.water = shoreRows(part, width, rows, 2)[block.layer]
+        block.rock = shoreRows(part, width, rows, 2, mask)[block.layer]
+      }
+      this.indexed = true
+    },
     select(p) {
       ranges.length = 0
       const cove = !p || (Math.abs(p.x) < 32 && p.z > -22 && p.z < 34)
@@ -142,15 +155,39 @@ export function sectors(cells, pageSize) {
   }
 }
 
-// Do not upload the opposite coast's unchanged texture layers on every tick.
-// Three's first allocation and context restoration need the entire image.
-export function uploadPage(texture, active, bands = 1) {
+// A texture can go unused across multiple ticks. Union all pending rows
+// until the renderer consumes its layer updates, including off-grid foam.
+export function markRows(texture, layer, start, count) {
+  const spans = (texture.userData.updateRows ??= [])
+  const span = (spans[layer] ??= { start, count })
+  if (texture.layerUpdates.has(layer)) {
+    const end = Math.max(span.start + span.count, start + count)
+    span.start = Math.min(span.start, start)
+    span.count = end - span.start
+  } else {
+    span.start = start
+    span.count = count
+    texture.addLayerUpdate(layer)
+  }
+}
+
+// First allocation, resets and context restoration need the whole image.
+export function uploadPage(texture, active, bands = 1, field = 'water') {
   if (texture.userData.resident && texture.image.depth === bands * 2) {
-    for (let band = 0; band < bands; band++) {
-      if (active.cove) texture.addLayerUpdate(band * 2)
-      if (active.outer) texture.addLayerUpdate(band * 2 + 1)
+    if (active.indexed) {
+      for (const block of active.ranges) {
+        const span = block[field]
+        if (!span) continue
+        for (let band = 0; band < bands; band++)
+          markRows(texture, band * 2 + block.layer, span.start, span.count)
+      }
+    } else {
+      for (let band = 0; band < bands; band++) {
+        if (active.cove) texture.addLayerUpdate(band * 2)
+        if (active.outer) texture.addLayerUpdate(band * 2 + 1)
+      }
     }
-    if (!active.cove && !active.outer) return
+    if (!texture.layerUpdates.size) return
   }
   texture.needsUpdate = true
 }

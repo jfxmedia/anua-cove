@@ -248,6 +248,8 @@ void main(){
    slope+=(.044*vent/(.06+ventR)*swell+.146*small+.096*windlet)*exp(-2.17*ventR*ventR);
  }
  float rings=0.,sediment=0.,strike=0.;
+ vec2 cloudPoint=p+b*.24+a*.16;
+ vec2 cloudAxis=velocity*inversesqrt(.12+dot(velocity,velocity));
  for(int i=0;i<7;i++){
   vec4 e=events[i];float age=t-e.z;
   if(age<0.||age>2.65)continue;
@@ -265,11 +267,13 @@ void main(){
   }
   // Local silty water spreads and clears as suspended fines settle.
   vec4 finesCloud=clouds[i];
-  if(finesCloud.z>0.){
-    vec2 delta=p-finesCloud.xy+b*.24+a*.16;
-    vec2 axis=velocity*inversesqrt(.12+dot(velocity,velocity));
-    delta-=.47*axis*dot(delta,axis);
+  if(finesCloud.z>0. && age<2.52){
+    vec2 delta=cloudPoint-finesCloud.xy;
     float radius=.086+.133*age;
+    // Stretch can shrink the distance to .53 of its original value.
+    // At eight radii even that worst case contributes less than 2e-8.
+    if(dot(delta,delta)>64.*radius*radius)continue;
+    delta-=.47*cloudAxis*dot(delta,cloudAxis);
     sediment+=exp(-dot(delta,delta)/(radius*radius))*finesCloud.z*
       smoothstep(.01,.18,age)*(1.-smoothstep(.19,2.52,age));
   }

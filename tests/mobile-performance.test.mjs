@@ -7,6 +7,9 @@ import { changedItems } from '../src/dynamic-attributes.js'
 import { refreshMirror } from '../src/reflection.js'
 import { readReflections, saveReflections } from '../src/resolution.js'
 import { layered, shoreRows } from '../src/shore-pages.js'
+import { Swash } from '../src/swash.js'
+import { waveletField } from '../src/wavelets.js'
+import { swellTest } from './swell-fixture.mjs'
 
 test('adaptive reflections defer only short, quiet camera moves on busy shore frames', () => {
   const refresh = (age, distance = 0, turn = 0, actor = false) =>
@@ -75,7 +78,7 @@ function recorder(t) {
     createComputePipeline() {},
     createSampler() {},
     createTexture(options) {
-      return { ...options, createView() {} }
+      return { ...options, createView() {}, destroy() {} }
     },
     createBuffer(options) {
       return options
@@ -164,4 +167,92 @@ test('shore rows handle unsorted cells, independent pages, full foam and reset',
     [[0, 0, 2], 320, 40, [10, 4, 1]],
     [[0, 0, 0], 0, 40, [10, 4, 3]],
   ])
+})
+
+// Replay the actual WebGPU writes into a second image. Comparing every
+// byte catches stale water, wet stone or foam outside the active strip.
+function checkUploads(t) {
+  const { device, writes } = recorder(t)
+  const { texture } = textureStore(device)
+  const resident = new Map()
+  return (map) => {
+    const data = map.image.data
+    if (!resident.has(map)) resident.set(map, new Uint8Array(data.length))
+    const image = resident.get(map)
+    writes.length = 0
+    texture(map)
+    let bytes = 0
+    for (const [[x, y, z], offset, stride, [width, rows, count]] of writes) {
+      assert.equal(x, 0)
+      assert.equal(width, map.image.width)
+      assert.equal(offset, (z * map.image.height + y) * stride)
+      const n = stride * rows * count
+      image.set(data.subarray(offset, offset + n), offset)
+      bytes += n
+    }
+    assert.equal(Buffer.compare(image, data), 0)
+    return bytes
+  }
+}
+
+swellTest('wading updates only active rows across coast changes, missed draws and resets', (t) => {
+  const copy = checkUploads(t)
+  const s = new Swash(true, true)
+  s.flow.bake()
+  for (const { x, i } of s.cells) if (x < -2) s.contact.active[i] = 1
+  s.installPool(true)
+  const uploads = () =>
+    copy(s.currentMap) + copy(s.contact.forcing) + copy(s.map) + copy(s.contact.wet)
+  const initial = uploads()
+  s.update(1, 9.7, { x: -2, z: 2 })
+  const home = uploads()
+  s.update(1.05, 9.7, { x: -2, z: -5 })
+  assert(s.sectors.cove && s.sectors.outer)
+  const both = uploads()
+  assert(both > home && both < 1.4 * home)
+  s.bubbles(0, -26, 0.8)
+  s.update(1.1, 9.7, { x: 0, z: 65 })
+  s.update(1.15, 9.7, { x: 42, z: 21 })
+  uploads()
+  s.update(1.2, 9.7, { x: 0, z: 0 })
+  uploads()
+  s.reset()
+  assert.equal(uploads(), initial)
+})
+
+test('a distant second impact clears the first after quiet and skipped wake ticks', (t) => {
+  const copy = checkUploads(t)
+  const uploads = []
+  let version = -1
+  const renderer = {
+    isAnuaGPU: true,
+    getRenderTarget() {},
+    setRenderTarget() {},
+    render(scene) {
+      const kicks = scene.children[0].material.uniforms.kicks.value
+      if (version === kicks.version) return
+      uploads.push(copy(kicks))
+      version = kicks.version
+    },
+  }
+  const field = waveletField(
+    renderer,
+    { rocks: { ppm: 24 }, contact: {} },
+    { wavelets: {}, rippleOrigin: { value: new T.Vector2() }, wakeRegion: { value: new T.Vector4() } },
+  )
+  field.advance(0)
+  field.disturb(0, -8, 1)
+  field.advance(0.01)
+  field.disturb(0.1, -7.6, 0.4, true)
+  field.advance(0.02)
+  field.advance(0.1)
+  field.disturb(0, 1, 0.7)
+  field.advance(0.15)
+  field.reset()
+  field.advance(0)
+  assert.equal(uploads.length, 4)
+  assert(uploads[1] < uploads[0] * 0.15)
+  assert(uploads[2] > uploads[1] && uploads[2] < uploads[0])
+  assert.equal(uploads[3], uploads[0])
+  field.dispose()
 })
