@@ -94,6 +94,7 @@
       aria-label="Anua Cove. Use WASD and drag to look, or use two fingers to walk and look."
     ></canvas>
     <div id="hud">
+      <span id="paused" role="status">PAUSED</span>
       <header>
         <div class="wordmark">
           <img src="./mark.svg" width="38" height="38" alt="" />
@@ -135,6 +136,12 @@
         <button id="landscape" class="glass" aria-label="Play in landscape" hidden>
           <svg aria-hidden="true"><use href="#turnPhone" /></svg>
         </button>
+        <button id="pause" class="glass" aria-label="Pause">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M9 6v12M15 6v12" stroke-width="3" />
+            <use href="#play" />
+          </svg>
+        </button>
       </header>
       <div id="joystick" aria-hidden="true"><div></div></div>
       <div class="actions">
@@ -143,6 +150,14 @@
         </button>
         <button id="drop" class="glass" aria-label="Drop a stone">
           <svg aria-hidden="true"><use href="#stone" /></svg>
+        </button>
+      </div>
+      <div class="actions" id="altitude">
+        <button id="ascend" class="glass" aria-label="Fly up">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 14l7-7 7 7M12 7v13"/></svg>
+        </button>
+        <button id="descend" class="glass" aria-label="Fly down">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 10l7 7 7-7M12 17V4"/></svg>
         </button>
       </div>
       <div id="crosshair"></div>
@@ -227,7 +242,7 @@
           <p class="desktop">
             Walk with WASD. Hold Shift to move faster. Press Space to jump, dive or surface and F to drop
             a stone. Click to capture the mouse, Esc to release. Scroll to zoom. V switches views. G
-            toggles global illumination. H hides controls. P shows performance. B starts the measured
+            toggles global illumination. H hides controls. I shows performance. B starts the measured
             walk.
           </p>
           <p class="phone">

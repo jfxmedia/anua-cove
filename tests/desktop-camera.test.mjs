@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import sharp from 'sharp'
 import { PerspectiveCamera, Vector3, Vector4 } from 'three'
-import { followCamera } from '../src/camera.js'
+import { followCamera, freeCamera } from '../src/camera.js'
 import { wheelSteps } from '../src/input.js'
 import { Walker } from '../src/physics.js'
 import { lightField } from '../src/light-field.js'
@@ -108,7 +108,7 @@ test('the lighting pass uses inverse projected extents at every zoom level witho
 test('all gameplay buttons are icon only and named for accessibility', async () => {
   const html = (await readFile('index.html', 'utf8')).split('<section id="panel"')[0]
   const buttons = [...html.matchAll(/<button\b([^>]+)>([\s\S]*?)<\/button>/g)]
-  assert.equal(buttons.length, 9)
+  assert.equal(buttons.length, 12)
   assert.equal(buttons.filter(([_, attrs]) => attrs.includes('id="gi"')).length, 1)
   for (const [, attributes, body] of buttons) {
     assert.match(attributes, /aria-label="[^"]+"/)
@@ -158,4 +158,33 @@ test('an install button requires a fresh browser offer and prompts only on a cli
   host.dispatchEvent(offer)
   host.dispatchEvent(new Event('appinstalled'))
   assert(button.hidden)
+})
+
+test('paused flight moves independently in 3D and leaves both follow views intact', () => {
+  const { p, camera, follow, tick } = scene()
+  for (const third of [false, true]) {
+    p.third = third
+    tick()
+    const eye = camera.position.clone()
+    const flight = freeCamera(camera, third)
+    assert.equal(flight.z > p.z, true)
+    const idle = { forward: 0, side: 0 }
+    assert(flight.move(idle, 0, 0))
+    assert(!flight.move(idle, 0, 1))
+    const { x, y, z } = flight
+    flight.pitch = 0
+    flight.move({ forward: 1, side: 1 }, 1, 1)
+    assert.deepEqual([flight.x, flight.y, flight.z], [x + 4, y + 4, z - 4])
+    flight.move({ ...idle, fast: true }, -1, 1)
+    assert(flight.y < y - 10)
+    flight.pitch = Math.PI / 2
+    flight.dolly = 3
+    const before = flight.y
+    flight.move(idle, 0, 0)
+    assert.equal(flight.y, before + 3)
+    assert(!flight.move(idle, 0, 1))
+    camera.position.copy(flight)
+    follow.update(p, 2 / 60)
+    assert(camera.position.equals(eye))
+  }
 })

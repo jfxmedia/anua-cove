@@ -50,9 +50,9 @@ try {
     assert.equal(report.hud[1], 'rgb(255, 255, 255)')
     assert.equal(report.hud[2], true)
     assert.equal(report.hud[3], false)
-    await page.keyboard.press('p')
+    await page.keyboard.press('i')
     assert.equal(await page.locator('#telemetry').isVisible(), false)
-    await page.keyboard.press('p')
+    await page.keyboard.press('i')
     assert.equal(await page.locator('#telemetry').isVisible(), true)
     if (process.env.TOUCH) {
       const session = await page.context().newCDPSession(page)

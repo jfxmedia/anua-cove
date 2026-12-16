@@ -30,7 +30,7 @@ Click, tap or press a game key to start sound in Chrome. The speaker and volume 
 
 ## Read the wake
 
-White text at the top shows live FPS, mean frame time, renderer and actual internal pixel dimensions. **P** hides or shows it. The Windows launcher requests a **1400 × 840** window on each fresh launch. Ordinary tabs keep their existing size.
+White text at the top shows live FPS, mean frame time, renderer and actual internal pixel dimensions. **I** hides or shows it. The Windows launcher requests a **1400 × 840** window on each fresh launch. Ordinary tabs keep their existing size.
 
 Walk through the cenote and look back. The same surface model follows the traveler out to sea. Try throwing a stone near the edge of the pool or a boulder. See [wake physics, measurements and object integration](docs/WAKES.md).
 
@@ -175,7 +175,7 @@ On a phone held upright, tap the rotating phone icon below the top-right control
 | Adjust volume or mute | M, then Sound | Settings, then Sound |
 | Change island time | M or the sun / moon | Tap the sun / moon |
 | Return to the jungle trail | R | **Return to trail** in settings |
-| Toggle top-bar FPS, frame time, renderer and resolution (on by default) | P or settings | **Show performance** in settings |
+| Toggle top-bar FPS, frame time, renderer and resolution (on by default) | I or settings | **Show performance** in settings |
 | Run the measured route | B | **Run coast walk** in settings |
 | Hide or restore the interface | H | Fullscreen icon keeps the touch controls available |
 

@@ -118,3 +118,17 @@ test('the sun and moving shadow matrix advance on every frame with a stable fixe
   maps.dispose()
   u.twilightMap.value.dispose()
 })
+
+test('paused time stays excluded on resume without saving temporary starts', () => {
+  const now = 1700000000000
+  let saved
+  const storage = { getItem: () => saved, setItem: (_, value) => (saved = value) }
+  const clock = islandClock(now, storage)
+  const stopped = clock.read(now + 30000)
+  clock.resume(stopped, now + 900000)
+  assert.equal(islandClock(now, storage).read(now + 900000), stopped)
+  const temp = islandClock(now, storage, '16')
+  temp.resume(16, now + 360000)
+  assert.equal(temp.read(now + 360000), 16)
+  assert.equal(islandClock(now, storage).read(now + 900000), stopped)
+})

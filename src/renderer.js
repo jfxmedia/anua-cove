@@ -174,7 +174,8 @@ export function createView(renderer, loaded) {
     reflection.setSize(Math.max(1, Math.ceil(width * sc)), Math.max(1, Math.ceil(height * sc)))
     oldReflection = -10
   }
-  function render(player, time, hour, pebble, benchmark = null) {
+  let inspecting = false
+  function render(player, time, hour, pebble, benchmark = null, flight = null) {
     renderer.info.reset()
     stone.visible = !!pebble
     if (pebble) {
@@ -186,18 +187,32 @@ export function createView(renderer, loaded) {
     if (indirect.update(hour)) oldReflection = -10
     const beforeShore = benchmark ? performance.now() : 0
     const priorShore = swash.last
-    swash.update(time, hour, player)
+    if (!flight) swash.update(time, hour, player)
     const afterShore = benchmark ? performance.now() : 0
     const sample = benchmark?.gpu?.sample(benchmark.elapsed)
     sample?.mark('ripples')
-    water.step(time, player)
+    if (!flight) water.step(time, player)
     const afterEffects = benchmark ? performance.now() : 0
-    marks.draw(renderer, player, time, hour)
-    const show = chase.update(player, time)
-    avatar.update(player, time, show)
-    grit.update(player, time)
-    brush.step(avatar.body, time)
-    dew.step(time, hour)
+    let show
+    if (flight) {
+      // The skeleton is already posed, even when hidden in first person.
+      camera.position.copy(flight)
+      camera.rotation.set(flight.pitch, flight.yaw, 0, 'YXZ')
+      if (camera.zoom !== 1) {
+        camera.zoom = 1
+        camera.updateProjectionMatrix()
+      }
+      u.focus.value.w = 0
+      show = camera.position.distanceToSquared(player) > 0.16
+      avatar.actor.visible = show
+    } else {
+      marks.draw(renderer, player, time, hour)
+      show = chase.update(player, time)
+      avatar.update(player, time, show)
+      grit.update(player, time)
+      brush.step(avatar.body, time)
+      dew.step(time, hour)
+    }
     if (pebble) avatar.followGrip(player, stone.position)
     camera.updateMatrixWorld()
     projection.eyeToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
@@ -206,7 +221,9 @@ export function createView(renderer, loaded) {
     const shoreStep = priorShore !== swash.last
     const refresh =
       u.mirrorDetail.value > 0 &&
-      (camera.projectionMatrix.elements[5] !== mirrorCam.projectionMatrix.elements[5] ||
+      (!!flight ||
+        inspecting ||
+        camera.projectionMatrix.elements[5] !== mirrorCam.projectionMatrix.elements[5] ||
         Math.abs(hour - lastHour) > 0.001 ||
         reflectedActor !== show ||
         refreshMirror(
@@ -218,10 +235,12 @@ export function createView(renderer, loaded) {
           show || !!pebble,
           u.mirrorDetail.value,
         ))
+    inspecting = !!flight
+    const observer = flight || player
     if (refresh) {
       reflectedActor = show
       eye.copy(camera.position)
-      eye.y = 2 * mirrorHeight(player.x, player.z) - eye.y
+      eye.y = 2 * mirrorHeight(observer.x, observer.z) - eye.y
       camera.getWorldDirection(dir)
       dir.y *= -1
       mirrorCam.position.copy(eye)
@@ -237,9 +256,9 @@ export function createView(renderer, loaded) {
     }
     visibility.cameras(camera, mirrorCam, refresh)
     sample?.mark('shadows')
-    shadows.render(renderer, hour, visibility, player)
+    shadows.render(renderer, hour, visibility, observer)
     sample?.mark('caustics')
-    caustics.render(renderer, visibility, player, effects.caustics)
+    caustics.render(renderer, visibility, observer, effects.caustics)
     water.cull(visibility.eye)
     if (refresh) {
       sample?.mark('mirror')

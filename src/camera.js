@@ -40,6 +40,39 @@ export function clearance(start, end, colliders, time, surface = tide, swim = fa
   }
   return safe
 }
+// Keep the inspector separate from both the Walker and the damped follow rig.
+export function freeCamera(camera, third) {
+  const { x, y, z } = camera.position
+  const yaw = camera.rotation.y
+  const back = third ? 0 : 2.2
+  return {
+    x: x + back * Math.sin(yaw),
+    y: y + back * 0.23,
+    z: z + back * Math.cos(yaw),
+    yaw,
+    pitch: third ? camera.rotation.x : -0.4,
+    dolly: 0,
+    dirty: true,
+    move({ forward, side, fast }, lift, dt) {
+      if (forward || side || lift || this.dolly) {
+        const step = (fast ? 18 : 4) * dt
+        const ahead = forward * step + this.dolly
+        const horizontal = ahead * Math.cos(this.pitch)
+        const c = Math.cos(this.yaw),
+          s = Math.sin(this.yaw)
+        this.x += side * step * c - horizontal * s
+        this.y += ahead * Math.sin(this.pitch) + lift * step
+        this.z -= side * step * s + horizontal * c
+        this.dolly = 0
+        this.dirty = true
+      }
+      if (!this.dirty) return false
+      this.dirty = false
+      return true
+    },
+  }
+}
+
 export function followCamera(camera, u) {
   const anchor = new T.Vector3(),
     wanted = new T.Vector3()
