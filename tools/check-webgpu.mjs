@@ -114,6 +114,26 @@ try {
     assert.deepEqual(errors, [])
   }
   await capture('spring')
+  const reference = touch ? 'balanced' : 'full'
+  assert.equal(await page.locator('#effectScale').inputValue(), reference)
+  const original = await page.evaluate(() => anua.view.effects)
+  assert.equal(original.caustics, touch ? '1024 × 1280' : '1280 × 1600')
+  // Rebuild the ray grid and all dependent bindings in a live WebGPU session.
+  const changeEffects = (preset) =>
+    page.evaluate(async (choice) => {
+      const selector = document.querySelector('#effectScale')
+      selector.value = choice
+      selector.dispatchEvent(new Event('change'))
+      anua.frame(-0.52, 2.38, -0.53, -0.27, 3.1, 9.7)
+      await anua.renderer.settle()
+      return anua.view.effects
+    }, preset)
+  const economy = await changeEffects('economy')
+  assert.equal(economy.caustics, '800 × 1000')
+  assert.notEqual(economy.lighting, original.lighting)
+  assert.notEqual(economy.mirror, original.mirror)
+  assert.deepEqual(await changeEffects(reference), original)
+  assert.deepEqual(errors, [])
   if (touch) {
     const session = await page.context().newCDPSession(page)
     const send = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints })

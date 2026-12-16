@@ -30,6 +30,8 @@ function walk() {
     shoreImplementation: 'WebAssembly',
     gi: 'Off',
     reflections: 'adaptive',
+    effectScale: 'balanced',
+    effectSizes: { mirror: '317 × 564', lighting: '418 × 743', caustics: '1024 × 1280' },
     resolution: '720 × 1280',
     renderPercent: 80,
     outputResolution: '900 × 1600',
@@ -85,6 +87,7 @@ test('clipboard includes comparison settings, pacing and sample counts without w
   const text = walkSummary(run)
   assert.ok(text.includes('/water/ · Three.js r187 · WebGL 2 · 720 × 1280'))
   assert.ok(text.includes('MSAA 4× · Render 80% · Output 900 × 1600'))
+  assert.match(text, /Effects balanced · mirror 317 × 564 · lighting 418 × 743 · caustics 1024 × 1280/)
   assert.ok(text.includes('Walk 2 · 605 s foreground before start'))
   assert.ok(text.includes('>50 ms 3 (50.0%)'))
   assert.ok(text.includes('both 51.0/51.0 (1, 1)'))
@@ -94,6 +97,8 @@ test('clipboard includes comparison settings, pacing and sample counts without w
   const shared = privateReport(run)
   assert.equal('totals' in shared, false)
   assert.equal('route' in shared, false)
+  assert.equal('effectScale' in shared, false)
+  assert.equal('effectSizes' in shared, false)
   assert.equal('sampledGpuMs' in shared.sections.trail, false)
   assert.equal('foregroundSeconds' in shared, false)
 })

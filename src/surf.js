@@ -223,11 +223,11 @@ vec4 basin(vec2 p){
  vec2 xy=sandy(p)?vec2(poolSize.x,0.)+(p+sandOffset)/vec2(3.,4.):(p+poolOffset)/vec2(3.,4.);
  return textureLod(poolMap,basinUV(xy),0.);
 }
-float raftDensity(vec2 p){
+vec4 raftField(vec2 p){
  bool s=sandy(p);
  vec2 uv=p+(s?sandOffset:poolOffset);
  vec2 xy=uv*vec2(1.,.75)+vec2(s?poolSize.x:0.,(s?sandSize.y:poolSize.y)*.25);
- return textureLod(poolMap,basinUV(xy),0.).r;
+ return textureLod(poolMap,basinUV(xy),0.);
 }
 vec3 seaPulse(vec2 p,float tm){
  float channel=channelMix(p);

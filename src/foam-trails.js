@@ -89,12 +89,21 @@ export class FoamTrails {
         z = 3 * p.z + 1 + this.h
       const r = p.radius,
         inv = 1 / (r * r)
+      // Drain at different rates as each raft ages. Store fresh coverage
+      // and two outward slope components premultiplied by coverage so
+      // bilinear filtering into clear water cannot introduce a dark rim.
+      const fresh = clamp(1 - p.age / (0.2 + 0.45 * p.life)) ** 2
+      const scale = 0.5 / r
       for (let b = Math.ceil(z - r); b <= z + r; b++) {
         for (let a = Math.ceil(x - r); a <= x + r; a++) {
           const f = 1 - ((a - x) ** 2 + (b - z) ** 2) * inv
           if (f <= 0) continue
           const j = 4 * (b * pitch + a)
-          bytes[j] += Math.round((255 - bytes[j]) * p.strength * f * f)
+          const add = Math.round((255 - bytes[j]) * p.strength * f * f)
+          bytes[j] += add
+          bytes[j + 1] += Math.round(add * fresh)
+          bytes[j + 2] += Math.round(add * (0.5 + (a - x) * scale))
+          bytes[j + 3] += Math.round(add * (0.5 + (b - z) * scale))
         }
       }
     }

@@ -16,6 +16,7 @@ import { groundCover } from './understory.js'
 import { plant } from './vegetation.js'
 import { lightField } from './light-field.js'
 import { waterSettings } from './quality.js'
+import { effectScales } from './resolution.js'
 import { irradiance } from './irradiance.js'
 import { exposure } from './exposure.js'
 import { rockGrit } from './rock-grit.js'
@@ -152,7 +153,9 @@ export function createView(renderer, loaded) {
     lastHour = -1,
     lastPos = new T.Vector3(100, 0, 0),
     lastRot = new T.Quaternion()
-  function resize(width, height, aspect, outputWidth = width, outputHeight = height) {
+  let effects = effectScales.full
+  function resize(width, height, aspect, outputWidth = width, outputHeight = height, preset = 'full') {
+    effects = Object.hasOwn(effectScales, preset) ? effectScales[preset] : effectScales.full
     if (renderer.domElement.width !== outputWidth || renderer.domElement.height !== outputHeight)
       renderer.setSize(outputWidth, outputHeight, false)
     projection.size.value.set(width, height)
@@ -160,13 +163,9 @@ export function createView(renderer, loaded) {
     camera.fov = aspect < 1 ? Math.min(91, 64 / Math.pow(aspect, 0.47)) : 64
     camera.updateProjectionMatrix()
     base.setSize(width, height)
-    lighting.resize(width, height)
+    lighting.resize(width, height, effects.lighting)
     metering.resize(width, height, outputWidth, outputHeight)
-    fitMirror()
-  }
-  function fitMirror() {
-    const { x: width, y: height } = projection.size.value
-    const sc = [0, 0.36, 0.58][u.mirrorDetail.value]
+    const sc = effects.mirror
     reflection.setSize(Math.max(1, Math.ceil(width * sc)), Math.max(1, Math.ceil(height * sc)))
     oldReflection = -10
   }
@@ -235,7 +234,7 @@ export function createView(renderer, loaded) {
     sample?.mark('shadows')
     shadows.render(renderer, hour, visibility, player)
     sample?.mark('caustics')
-    caustics.render(renderer, visibility, player)
+    caustics.render(renderer, visibility, player, effects.caustics)
     water.cull(visibility.eye)
     if (refresh) {
       sample?.mark('mirror')
@@ -329,6 +328,14 @@ export function createView(renderer, loaded) {
   }
   return {
     samples: base.samples,
+    get effects() {
+      const dimensions = (target) => target.width + ' × ' + target.height
+      return {
+        mirror: dimensions(reflection),
+        lighting: dimensions(lighting.target),
+        caustics: dimensions(caustics.target),
+      }
+    },
     lighting,
     indirect,
     caustics,

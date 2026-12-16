@@ -2,7 +2,7 @@
 
 **Start at the west rock gap.** Keep the offshore swell, let streaks race through the opening and leave clear water in the sheltered hollow. On the sand, look for a short, broken seam where incoming water meets the retreating sheet. A patch of foam should survive the reversal long enough to show which way the water went.
 
-This is an offline study of the [v0.052 source](https://github.com/jfxmedia/anua-cove/tree/5aefbd1880950be84a251572ef715d00ecb8bc80). It adds a measurement tool. The visual treatments below are proposals.
+This is an offline study of the [v0.052 source](https://github.com/jfxmedia/anua-cove/tree/5aefbd1880950be84a251572ef715d00ecb8bc80). The [implementation notes](#rendered-water) cover the changes made after this study.
 
 ## Watch the motion
 
@@ -56,6 +56,18 @@ These thresholds are diagnostic choices. Existing tracer, rafts, lighting and sp
 3. **Make bubbles age together in small patches.** [Callaghan et al., figure 1](https://doi.org/10.1002/2016GL071226) relate the growth and decay of visible foam to air entrainment and plume depth. [Their companion experiment](https://doi.org/10.1002/2017JC012809) shows that surface chemistry can change persistence after the peak. [Néel and Deike's abstract](https://doi.org/10.1017/jfm.2021.272) describes coalescence, rafts and bursting. Use the sequence as guidance. Oceanic whitecap lifetimes do not calibrate this beach.
 
    The basin tracer already decays with a half-life of about 0.86 seconds in the absence of transport and new sources. Keep its motion and let a dense, slightly translucent patch form just behind a spilling lip. Open connected holes as it drains, let small clusters collapse at different times and leave a few streaks carried by the return flow. Use existing raft age and a persistent patch seed. Test storing strength-weighted youth beside density in an unused channel of the raft region, reading both in the same filtered fetch. The 3.125 cm raft texels represent groups. Resolve fine rims only where large enough on screen, blending to coverage at distance. Reserve individual airborne drops for hard impacts using [existing spray](../src/spray.js). [Fujisawa et al.](https://doi.org/10.2197/ipsjjip.25.486) describe a related split between shallow motion and local 3D splashes.
+
+## Rendered water
+
+The water material uses the same current field on WebGL 2 and WebGPU. In fast channels the two offset phases approach 99% of measured current speed under steady flow. In sheltered areas the highlights relax. A wave facing away from the sun transmits a blue-green tint toward the eye when the crest rises between viewer and sun. Direct light and shadow visibility limit this term. Air beneath the surface changes the water colour before reflection. White foam above it stays separate.
+
+The existing pool atlas carries all four values for drifting groups of bubbles. Red holds coverage, green holds fresh coverage and blue and alpha encode the two outward slopes, weighted by coverage. This lets sunlit edges and shaded edges follow each group as its centre clears. Reusing the fine moving texture removes one fixed foam lookup. The shader needs no additional samplers or full-screen passes.
+
+Every 1/30 second, the two local solves check for opposing shoreward and seaward velocities across a rising, already wet cell. The resulting seam fades with a 100 ms time constant and disappears in shallow film. Only the packed optical channel takes the larger of physical shear and this cue. Tracer, splash impulses, physics and the inputs to new foam groups still use the original values.
+
+The 40-second replay above produced identical JSON with JavaScript and WebAssembly. In the 36 measured seconds, the packed cue exceeded both earlier inputs by more than 0.10 in **820 of 2,367** opposed samples at the rocks and **676 of 1,525** on the sand. The tool reports these as `visibleLift`. Those counts measure the input to shading, including short persistence. A single wave can contribute many samples.
+
+In a paired Node 24 replay of the same 1,080 presentations, painting the two drift maps took a median 0.078 ms before and 0.137 ms after adding age and rim data. The two paths received the same groups, with 278 live groups at the median. The comparison alternated call order and checked coverage bytes every tenth frame. The physical shear and tracer arrays matched at each update. These are local CPU observations. Repeat the full coast walk on Android and PC to measure actual frame pacing.
 
 ## Reproduce and evaluate
 

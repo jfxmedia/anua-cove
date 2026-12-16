@@ -1,6 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { percentages, readResolution, renderSize, saveResolution } from '../src/resolution.js'
+import {
+  effectScales,
+  percentages,
+  readEffects,
+  readResolution,
+  renderSize,
+  saveEffects,
+  saveResolution,
+} from '../src/resolution.js'
 
 test('The PC and phone retain different local settings and can return to native', () => {
   const profile = () => {
@@ -22,6 +30,25 @@ test('The PC and phone retain different local settings and can return to native'
   assert.equal(saveResolution(pc, 22), false)
 })
 
+test('effects persist independently of the view and only choose integral projector grids', () => {
+  const saved = new Map()
+  const storage = { getItem: (k) => saved.get(k), setItem: (k, v) => saved.set(k, v) }
+  assert.equal(readEffects(storage, true), 'balanced')
+  assert.equal(readEffects(storage, false), 'full')
+  saveResolution(storage, 80)
+  for (const [choice, preset] of Object.entries(effectScales)) {
+    assert.equal(saveEffects(storage, choice), true)
+    assert.equal(readEffects(storage, true), choice)
+    assert.equal(readEffects(storage, false), choice)
+    assert.equal(readResolution(storage), 80)
+    assert.equal(preset.caustics % 8, 0)
+  }
+  for (const bad of ['__proto__', 'constructor', 'toString', '', null]) {
+    assert.equal(saveEffects(storage, bad), false)
+    assert.equal(readEffects({ getItem: () => bad }, true), 'balanced')
+  }
+})
+
 test('Unavailable or malformed storage falls back safely', () => {
   const fail = () => {
     throw Error('storage denied')
@@ -29,6 +56,8 @@ test('Unavailable or malformed storage falls back safely', () => {
   for (const storage of [undefined, { getItem: fail, setItem: fail }]) {
     assert.equal(readResolution(storage), 100)
     assert.equal(saveResolution(storage, 80), false)
+    assert.equal(readEffects(storage, true), 'balanced')
+    assert.equal(saveEffects(storage, 'full'), false)
   }
   for (const item of ['NaN', '0', '90%', '125', null, '-75']) {
     assert.equal(readResolution({ getItem: () => item }), 100)

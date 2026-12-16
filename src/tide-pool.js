@@ -48,6 +48,8 @@ export class TidePool {
     this.weight = new Float32Array(n)
     this.curl = new Float32Array(n)
     this.shear = new Float32Array(n)
+    this.front = new Float32Array(n)
+    this.previousDepth = new Float32Array(n)
     this.mouth = []
     this.rock = []
     for (let i = 0; i < n; i++) {
@@ -101,6 +103,8 @@ export class TidePool {
     this.trails.reset()
     this.curl.fill(0)
     this.shear.fill(0)
+    this.front.fill(0)
+    this.previousDepth.set(this.model.depth)
     this.waterline.fill(0)
     for (const key of Object.keys(this.stats)) this.stats[key] = 0
   }
@@ -197,14 +201,35 @@ export class TidePool {
   whitewater(dt) {
     const { u, v, depth, c, n, w } = this.model
     const k = 0.5 / this.dx,
-      decay = Math.exp(-dt * 0.81)
+      decay = Math.exp(-dt * 0.81),
+      drain = Math.exp(-dt / 0.1)
+    const { front, previousDepth, weight } = this
     for (let i = w + 1; i < n - w - 1; i++) {
       if (i % w === 0 || i % w === w - 1) continue
       const d = depth[i]
       if (d < 0.002) {
-        c[i] = this.shear[i] = this.curl[i] = 0
+        c[i] = this.shear[i] = this.curl[i] = front[i] = 0
         continue
       }
+      // A returning sheet can meet the next wave at nearly zero centre
+      // speed. Mark a rising fold only between wet, opposing flows. This
+      // optical signal never seeds tracer, particles or momentum.
+      const squeeze = min(v[i - w], -v[i + w])
+      let fold = 0
+      if (
+        squeeze > 0.1 &&
+        d > 0.01 &&
+        previousDepth[i] > 0.01 &&
+        depth[i - w] > 0.01 &&
+        depth[i + w] > 0.01 &&
+        weight[i] === 1 &&
+        weight[i - w] === 1 &&
+        weight[i + w] === 1
+      ) {
+        const rise = (d - previousDepth[i]) / dt
+        fold = 0.65 * smooth(0.1, 0.32, squeeze) * smooth(0.015, 0.16, rise) * smooth(0.01, 0.035, d)
+      }
+      front[i] = d > 0.01 ? max(fold, front[i] * drain) : 0
       const curl = (v[i + 1] - v[i - 1] - u[i + w] + u[i - w]) * k
       const closing = (u[i - 1] - u[i + 1] + v[i - w] - v[i + w]) * k
       this.curl[i] = curl
@@ -218,6 +243,7 @@ export class TidePool {
       c[i] = c[i] * decay + amount
       this.stats.addedFoam += amount * d * this.dx * this.dx
     }
+    previousDepth.set(depth)
   }
   resolve() {
     const { depth, bed, c, n } = this.model
@@ -251,7 +277,7 @@ export class TidePool {
         bytes[j] = q >> 8
         bytes[j + 1] = q & 255
         bytes[j + 2] = Math.round(255 * c[at])
-        bytes[j + 3] = Math.round(255 * this.shear[at])
+        bytes[j + 3] = Math.round(255 * max(this.shear[at], this.front[at]))
       }
     }
     this.trails.paint(bytes)

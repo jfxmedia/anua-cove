@@ -4,7 +4,7 @@ import { launch } from './browser.mjs'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
-import { percentages } from '../src/resolution.js'
+import { percentages, effectScales } from '../src/resolution.js'
 
 const archive = resolve(process.env.ARCHIVE || 'dist')
 const out = resolve(process.argv[2] || 'captures/scales')
@@ -80,6 +80,10 @@ async function persist(touch, percent) {
   else await page.click('#settings')
   const reflections = page.locator('#reflections')
   assert.equal(await reflections.inputValue(), touch ? 'adaptive' : 'standard')
+  const effects = page.locator('#effectScale')
+  assert.equal(await effects.inputValue(), touch ? 'balanced' : 'full')
+  const preset = touch ? 'full' : 'economy'
+  await effects.selectOption(preset)
   const choice = touch ? 'standard' : 'adaptive'
   await reflections.selectOption(choice)
   await page.selectOption('#renderScale', String(percent))
@@ -92,6 +96,7 @@ async function persist(touch, percent) {
   await ready(page)
   await checkSize(page, percent)
   assert.equal(await reflections.inputValue(), choice)
+  assert.equal(await effects.inputValue(), preset)
   if (touch) {
     await page.setViewportSize({ width: 760, height: 384 })
     await page.waitForFunction(() => document.querySelector('#scene').width > 384, null, {
@@ -118,6 +123,25 @@ try {
     await page.locator('#renderScale option').evaluateAll((items) => items.map((o) => +o.value)),
     percentages,
   )
+  // Reconfigure in place, including a return to the reference projector.
+  for (const preset of ['balanced', 'economy', 'full']) {
+    await page.click('#settings')
+    await page.selectOption('#effectScale', preset)
+    await page.click('#dismiss')
+    const scene = await checkSize(page, 100)
+    const actual = await page.evaluate(() => {
+      anua.frame(-5.1, 1.51, 0.245, -0.43, 2.1, 9.7)
+      return anua.view.effects
+    })
+    const size = (scale) => scene.map((side) => Math.ceil(side * scale)).join(' × ')
+    const { lighting, mirror, caustics } = effectScales[preset]
+    assert.deepEqual(actual, {
+      lighting: size(lighting),
+      mirror: size(mirror),
+      caustics: caustics + ' × ' + caustics * 1.25,
+    })
+    assert.deepEqual(errors, [])
+  }
   for (const percent of [...percentages, 100]) {
     await page.evaluate(() => {
       document.querySelector('#hud').hidden = false
