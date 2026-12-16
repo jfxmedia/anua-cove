@@ -1,6 +1,6 @@
 import { rng, clamp, smooth } from './coast.js'
 import { pageIndex, nearbySources } from './shore-pages.js'
-import { tide } from './surf.js'
+import { cachedSample, seaLevel, tide } from './surf.js'
 
 // A driven spray source, sampled on the sea side of the mean rock cut.
 // Trigger only while the wave rises into the face. Shared shore levels
@@ -16,7 +16,7 @@ export function rockSpray(swash, compact) {
     const nx = (data[i * 4] - 128) / 127,
       nz = (data[i * 4 + 1] - 128) / 127
     if (nx * fx + nz * fz > 0.32) continue
-    sites.push({ i, x, y, z, nx, nz })
+    sites.push({ i, x, y, z, nx, nz, wave: cell.wave })
   }
   // Discrete droplets torn off a spilling crest. Its longer-lived foam
   // remains in the advected field after the spray has fallen back.
@@ -34,7 +34,10 @@ export function rockSpray(swash, compact) {
     const { x, y, z, dx, dz } = lip
     const edge = swash.rocks.at(x + dx * 0.042, z + dz * 0.042)
     if (edge && edge[1] > y - 0.01) continue
-    ledges.push({ ...lip, load: 0 })
+    // A stationary outlet beyond the basins only needs its wave
+    // coefficients once. Still evaluate its height at the current time.
+    const wave = swash.local?.(x)?.index(x, z) < 0 ? cachedSample(x, z) : null
+    ledges.push({ ...lip, load: 0, wave })
   }
   const nearbyLips = nearbySources(lips, 6)
   const nearbySites = nearbySources(sites, 10)
@@ -98,7 +101,7 @@ export function rockSpray(swash, compact) {
         a.load = 0
         continue
       }
-      const thickness = swash.level(a.x, a.z, t) - a.y
+      const thickness = (a.wave ? seaLevel(a.wave, t) : swash.level(a.x, a.z, t)) - a.y
       if (thickness > 0.001) {
         a.load = Math.min(1, a.load + dt * 9 * smooth(0, 0.021, thickness))
         continue
@@ -172,17 +175,19 @@ export function rockSpray(swash, compact) {
       }
     }
     const k = compact ? 11 : 17
-    for (const { x, y, z, i, nx, nz } of nearbySites(p)) {
+    for (const { x, y, z, i, nx, nz, wave } of nearbySites(p)) {
       if (Math.abs(x - p.x) > 10 || Math.abs(z - p.z) > 10) continue
-      const nearby = 1 - 0.75 * smooth(2, 8, Math.hypot(x - p.x, z - p.z))
       const contact = swash.surge[i]
       if (contact < 0.15) continue
-      const level = swash.level(x, z, t)
+      const inPool = swash.local(x)?.index(x, z) >= 0
+      const level = wave && !inPool ? seaLevel(wave, t) : swash.level(x, z, t)
       if (level < y + 0.019) continue
-      const rise =
-        swash.local(x)?.index(x, z) >= 0
-          ? (swash.contact.signal[4 * i + 3] - 128) / 252
-          : (level - tide(x, z, t - 0.049)) / 0.049
+      const rise = inPool
+        ? (swash.contact.signal[4 * i + 3] - 128) / 252
+        : (level - (wave ? seaLevel(wave, t - 0.049) : tide(x, z, t - 0.049))) / 0.049
+      // A falling wave or a level below the drive threshold contributes
+      // exactly zero. Avoid two extra height samples on the receding face.
+      if (rise <= 0.05 || level <= -0.06) continue
       const bend =
         2 * level -
         swash.level(x + nx * 0.165, z + nz * 0.165, t) -
@@ -194,6 +199,7 @@ export function rockSpray(swash, compact) {
           contact *
           (0.67 + 0.34 * collision + 0.48 * smooth(0.001, 0.044, bend)),
       )
+      const nearby = 1 - 0.75 * smooth(2, 8, Math.hypot(x - p.x, z - p.z))
       if (drive <= 0 || random() > clamp(k * dt * drive * nearby)) continue
       if (drive > 0.29) {
         const vx = swash.velocityX[i],

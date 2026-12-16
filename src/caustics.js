@@ -30,6 +30,11 @@ vec2 windSlope(vec2 p,float tm){
  return vec2(dot(a*c,kx)+dot(fine,shortX),dot(a*c,kz)+dot(fine,shortZ));
 }
 vec2 wakeSlope(vec2 delta,float age,float power,out float rings){
+ // Even the fastest ring travels only 42.2 cm before handoff. Beyond
+ // 1.3 m both envelopes are below 1e-8. Skip the trig on distant water
+ // and on the rest of the sunlight grid when a foot hits the surface.
+ rings=0.;
+ if(dot(delta,delta)>1.69)return vec2(0.);
  float r=length(delta),q=r-1.24*age,tail=r-.83*age;
  // Only keep sub-grid capillary detail at the actual point of entry.
  // The two propagation grids carry the longer, reflected waves.

@@ -1,4 +1,4 @@
-import { pages, surveyIndex, layered, sectors, uploadPage, shoreRows } from './shore-pages.js'
+import { pages, surveyIndex, layered, sectors, uploadPage, markRows } from './shore-pages.js'
 import { shoreKernel } from './shore-kernel.js'
 import { Spring } from './spring.js'
 import { channelWeight } from './spring-layout.js'
@@ -97,19 +97,11 @@ export class Swash {
       this.cells.push({ x, z, y, i, poolIndex: -1, wave, fx: fx / speed, fz: fz / speed })
     }
     this.sectors = sectors(this.cells, this.pageSize)
-    // Only surveyed cells can write velocity, forcing or the upper film.
-    // The lower foam map also receives off-grid splashes, so keep that
-    // whole layer. First uploads and resets always initialize every row.
-    const bands = shoreRows(this.cells, this.w, rows, this.pages)
-    this.currentMap.userData.updateRows = this.contact.forcing.userData.updateRows = bands
-    this.map.userData.updateRows = new Array(this.pages).concat(bands)
-    this.contact.wet.userData.updateRows = Array(this.contact.wet.image.depth / this.pages)
-      .fill(bands)
-      .flat()
     this.sectors.select()
     this.reset()
   }
   installPool(compact, accelerate = true) {
+    this.sectors.indexRows(this.w, this.contact.active)
     const pool = (this.pool = new TidePool(this.rocks, compact))
     // Exact cell alignment on both presets makes the current, wetness and
     // foam passes sample the same geometry as the finite-volume grid.
@@ -224,6 +216,12 @@ export class Swash {
         }
     }
   }
+  writeFoam(i, byte) {
+    if (this.data[4 * i + 1] === byte) return
+    this.data[4 * i + 1] = byte
+    if (this.pages === 2 && this.map.userData.resident)
+      markRows(this.map, +(i >= this.pageSize), Math.floor((i % this.pageSize) / this.w), 1)
+  }
   bubbles(x, z, power) {
     this.local(x)?.splash(x, z, power, true)
     const i = surveyIndex(x, z, this.w, this.pages)
@@ -233,7 +231,7 @@ export class Swash {
     const next = old + (1 - old) * Math.min(0.42, power * 0.39)
     if (moving) this.foam[i] = next
     else this.offshoreFoam.set(i, next)
-    this.data[4 * i + 1] = Math.round(255 * next)
+    this.writeFoam(i, Math.round(255 * next))
   }
   update(time, hour = 9.7, player = null) {
     if (time < this.last) this.reset()
@@ -264,7 +262,7 @@ export class Swash {
       for (const [i, amount] of this.offshoreFoam) {
         const next = amount * collapse
         const byte = Math.round(255 * next)
-        this.data[4 * i + 1] = byte
+        this.writeFoam(i, byte)
         if (byte) this.offshoreFoam.set(i, next)
         else this.offshoreFoam.delete(i)
       }

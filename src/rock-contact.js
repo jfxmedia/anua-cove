@@ -76,7 +76,7 @@ export class ContactHistory {
     this.runoff = Math.min(0.48, 1 - this.film) * 0.76
     if (active) {
       uploadPage(this.forcing, active)
-      uploadPage(this.wet, active, layers)
+      uploadPage(this.wet, active, layers, 'rock')
     } else this.signalsDirty()
   }
   splash(x, y, z, radius) {

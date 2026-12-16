@@ -219,7 +219,10 @@ export function waveletField(renderer, swash, u) {
   scene.add(mesh)
   let clock = null,
     previous = -Infinity,
-    dirty = false
+    firstHit = h,
+    endHit = 0,
+    lastFirst = h,
+    lastEnd = 0
   const stats = {}
   function reset() {
     clock = null
@@ -232,8 +235,10 @@ export function waveletField(renderer, swash, u) {
     kicks.fill(128)
     // The shader uses textureSize(kicks) to locate both wake tiles.
     // Allocate it before the first pressure hit, even on a quiet shore.
+    impulses.clearUpdateRanges()
     impulses.needsUpdate = true
-    dirty = false
+    firstHit = lastFirst = h
+    endHit = lastEnd = 0
     Object.assign(stats, { steps: 0, drops: 0, impacts: 0 })
   }
   reset()
@@ -245,7 +250,11 @@ export function waveletField(renderer, swash, u) {
     const radius = drop ? Math.max(1.18, ppm * 0.064) : ppm * (0.113 + 0.035 * power)
     const size = Math.ceil(radius * 2.2)
     const gain = (drop ? 0.006 : 0.012) * power
-    for (let j = Math.max(1, Math.floor(cy) - size); j <= Math.min(h - 2, Math.ceil(cy) + size); j++) {
+    const from = Math.max(1, Math.floor(cy) - size)
+    const end = Math.min(h - 1, Math.ceil(cy) + size + 1)
+    firstHit = Math.min(firstHit, from)
+    endHit = Math.max(endHit, end)
+    for (let j = from; j < end; j++) {
       for (let i = Math.max(1, Math.floor(cx) - size); i <= Math.min(w - 2, Math.ceil(cx) + size); i++) {
         const d = ((i - cx) ** 2 + (j - cy) ** 2) / (radius * radius)
         if (d > 4.84) continue
@@ -254,7 +263,6 @@ export function waveletField(renderer, swash, u) {
         kicks[pos] = Math.max(1, Math.min(255, kicks[pos] + Math.round(delta / 0.00032)))
       }
     }
-    dirty = true
     if (drop) stats.drops++
     else stats.impacts++
   }
@@ -268,8 +276,16 @@ export function waveletField(renderer, swash, u) {
     uniforms.state.value = src.texture
     uniforms.t.value = time
     uniforms.firstStep.value = first
-    uniforms.emit.value = dirty && !first
-    if (uniforms.emit.value) impulses.needsUpdate = true
+    uniforms.emit.value = endHit > 0 && !first
+    if (uniforms.emit.value) {
+      // The whole field is sampled on emission. Clear the previous hit
+      // on the GPU too, even after quiet ticks or a scrolling grid.
+      if (renderer.isAnuaGPU) {
+        const start = Math.min(firstHit, lastFirst)
+        impulses.addUpdateRange(start * w, (Math.max(endHit, lastEnd) - start) * w)
+      }
+      impulses.needsUpdate = true
+    }
     mesh.material = solve
     renderer.setRenderTarget(dst)
     renderer.render(scene, camera)
@@ -278,8 +294,11 @@ export function waveletField(renderer, swash, u) {
     src = dst
     dst = tmp
     if (uniforms.emit.value) {
-      kicks.fill(128)
-      dirty = false
+      kicks.fill(128, firstHit * w, endHit * w)
+      lastFirst = firstHit
+      lastEnd = endHit
+      firstHit = h
+      endHit = 0
     }
     if (!first) stats.steps++
   }
