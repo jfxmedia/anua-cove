@@ -12,6 +12,7 @@ import {
 import { waterSettings } from './quality.js'
 import { assets } from './geometry.js'
 import { makeRenderer, createView } from './renderer.js'
+import { freeCamera } from './camera.js'
 import { Walker } from './physics.js'
 import { coveSound } from './sound.js'
 import { controls } from './input.js'
@@ -102,7 +103,8 @@ async function main() {
     benchmark = null,
     lastRun = null,
     ready = false,
-    manual = false
+    manual = false,
+    flight = null
   const display = createDisplay({
     mobile: touch,
     landscape: $('landscape'),
@@ -154,6 +156,7 @@ async function main() {
   const [maxWidth, maxHeight] = gpuIsland ? [maxSide, maxSide] : gl.getParameter(gl.MAX_VIEWPORT_DIMS)
   const limits = { width: Math.min(maxSide, maxWidth), height: Math.min(maxSide, maxHeight) }
   function resize() {
+    if (flight) flight.dirty = true
     pixels = renderSize(display, devicePixelRatio, limits, percent)
     const { width, height, outputWidth, outputHeight } = pixels
     view.resize(width, height, display.width / display.height, outputWidth, outputHeight, effects.value)
@@ -457,11 +460,31 @@ async function main() {
   function jump() {
     if (player.jump(time)) swimControls()
   }
+  function pause() {
+    if (!ready || benchmark || body.classList.contains('menu')) return
+    if (import.meta.env.MODE === 'water' && loaded.study.running) return
+    input.clear()
+    if (flight) {
+      timeline.resume(hour, Date.now())
+      flight = null
+    } else {
+      flight = freeCamera(view.camera, player.third)
+    }
+    last = 0
+    frames.length = 0
+    sound.freeze(!!flight)
+    body.classList.toggle('paused', !!flight)
+    $('pause').setAttribute('aria-label', flight ? 'Resume' : 'Pause')
+    $('pause').blur()
+  }
+  $('pause').onclick = pause
   const input = controls(
     canvas,
     player,
     {
       jump,
+      pause,
+      flight: () => flight,
       active: () => ready && !benchmark && !body.classList.contains('menu'),
       magnification: () => view.camera.zoom,
       zoom: (steps) => view.zoom(steps, player.third),
@@ -548,6 +571,12 @@ async function main() {
     const now = performance.now(),
       ms = last ? now - last : 0
     last = now
+    if (flight) {
+      if (flight.move(input.read(), input.altitude(), Math.min(ms / 1000, 0.1)))
+        view.render(player, time, hour, player.pebble, null, flight)
+      requestAnimationFrame(tick)
+      return
+    }
     if (ms > 0) frames.push(ms)
     if (ready && !document.hidden) foregroundMs += ms
     if (ready && !opening.complete && !document.hidden) {
@@ -628,7 +657,7 @@ async function main() {
       closeSettings: close,
       lockOff,
       note,
-      busy: () => !ready || benchmark || body.classList.contains('menu'),
+      busy: () => !ready || flight || benchmark || body.classList.contains('menu'),
       resolution,
       clock,
       seek: (t) => {

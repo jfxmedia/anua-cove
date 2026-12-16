@@ -96,7 +96,7 @@ The [previous build](water-light/motion-before.json) and [release](water-light/m
 
 The mean capture time increased 4.34%. Both versions used 107 textures and 69 programs. In the wading shot, the average number of pixels changing by more than 40 luma codes per frame dropped from 38.25 to 7. That count covers the full width from row 73 down, using absolute changes of 0.2126 R + 0.7152 G + 0.0722 B on the rendered 8-bit channels. It includes legitimate wave motion as well as discontinuities. It is a diagnostic for this shot only.
 
-For hardware checks, press **P** to verify the renderer and internal resolution. Run the timed walk after a fresh load and again after ten minutes at the same resolution. Also orbit the wading character and compare the worst frame times in the pool. The timed walk follows the original beach route.
+For hardware checks, press **I** to verify the renderer and internal resolution. Run the timed walk after a fresh load and again after ten minutes at the same resolution. Also orbit the wading character and compare the worst frame times in the pool. The timed walk follows the original beach route.
 
 ## Reading
 

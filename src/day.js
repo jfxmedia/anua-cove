@@ -16,23 +16,33 @@ export function isNight(hour) {
   return h < 6 || h >= 18
 }
 export function islandClock(now, storage, requested = null) {
-  let dawn
+  let dawn,
+    saved = true
   // Explicit starts and test captures are temporary. Do not rewrite a
   // player's saved time unless they move the slider.
-  if (requested !== null && requested.trim() !== '' && +requested >= 0 && +requested <= 24)
+  if (requested !== null && requested.trim() !== '' && +requested >= 0 && +requested <= 24) {
     dawn = now - wrapHour(+requested) * hourMs
-  else {
+    saved = false
+  } else {
     try {
       const existing = storage?.getItem(key)
       if (existing != null && Number.isSafeInteger(+existing) && +existing > 0) dawn = +existing
     } catch {}
   }
   function set(hour, at) {
+    saved = true
     dawn = Math.round(at - wrapHour(hour) * hourMs)
     try {
       storage?.setItem(key, String(dawn))
     } catch {}
   }
   if (dawn === undefined) set(initialHour, now)
-  return { set, read: (at) => wrapHour(((at - dawn) % cycleMs) / hourMs) }
+  return {
+    set,
+    read: (at) => wrapHour(((at - dawn) % cycleMs) / hourMs),
+    resume(hour, at) {
+      if (saved) set(hour, at)
+      else dawn = at - hour * hourMs
+    },
+  }
 }

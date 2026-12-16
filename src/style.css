@@ -90,6 +90,50 @@ body.turned {
 .clean #hud * {
   pointer-events: none;
 }
+#pause {
+  position: absolute;
+  top: calc(100% + 9px);
+  right: 0;
+  width: 44px;
+  height: 44px;
+  touch-action: manipulation;
+}
+#landscape:not([hidden]) + #pause {
+  right: 56px;
+}
+#paused {
+  position: absolute;
+  right: var(--x);
+  top: var(--y);
+  color: #ff4848;
+  font: 750 12px/1.4 system-ui, sans-serif;
+  letter-spacing: 0.09em;
+  text-shadow: 0 1px 3px #200, 0 0 5px #0009;
+}
+body:not(.touch) #pause,
+.menu #pause,
+.testing #pause,
+body:not(.paused) :is(#paused, #altitude, #pause use),
+.paused #pause path,
+.paused header > :not(#pause),
+.paused #hud > :not(header, #paused, #altitude, #joystick) {
+  display: none !important;
+}
+.paused #hud {
+  background: none;
+  opacity: 1;
+}
+.paused #hud button {
+  pointer-events: auto;
+}
+.paused header #landscape + #pause {
+  top: 0;
+  right: 0;
+}
+.touch #paused {
+  top: calc(var(--y) + 14px);
+  right: calc(var(--x) + 54px);
+}
 header,
 .row,
 .tools,

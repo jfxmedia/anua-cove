@@ -29,10 +29,11 @@ export function coveSound(view, player, storage) {
     bus,
     scene,
     pause,
+    frozen = false,
     activated = false,
     disabled = false,
     loading = false
-  const active = () => !disabled && !document.hidden && !state.muted && ctx?.state === 'running'
+  const active = () => !frozen && !disabled && !document.hidden && !state.muted && ctx?.state === 'running'
 
   function reflect() {
     button.setAttribute('aria-label', state.muted ? 'Unmute sound' : 'Mute sound')
@@ -73,7 +74,7 @@ export function coveSound(view, player, storage) {
   }
 
   function start() {
-    if (disabled || state.muted || document.hidden) return
+    if (frozen || disabled || state.muted || document.hidden) return
     clearTimeout(pause)
     try {
       if (!ctx) ctx = new AudioContext({ latencyHint: 'interactive' })
@@ -92,6 +93,11 @@ export function coveSound(view, player, storage) {
 
   function sync() {
     if (!activated || disabled) return
+    if (frozen) {
+      clearTimeout(pause)
+      ctx.suspend().catch(() => {})
+      return
+    }
     if (!state.muted && !document.hidden) return start()
     bus.volume(0)
     reset()
@@ -131,6 +137,10 @@ export function coveSound(view, player, storage) {
       if (!window.AudioContext || !window.OfflineAudioContext) unavailable()
     },
     reset,
+    freeze(on) {
+      frozen = on
+      sync()
+    },
     update(time, hour) {
       if (!active()) return
       try {

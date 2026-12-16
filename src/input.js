@@ -35,8 +35,15 @@ export function controls(canvas, player, actions, display) {
   function look(x, y, touch) {
     const rate =
       (touch ? 2.24 / Math.min(display.width, display.height) : 0.0026) / actions.magnification()
-    player.yaw -= x * rate
-    player.pitch = clamp(player.pitch - y * rate, -1.45, 1.4)
+    const flight = actions.flight()
+    if (flight) {
+      flight.yaw -= x * rate
+      flight.pitch = clamp(flight.pitch - y * rate, -Math.PI / 2, Math.PI / 2)
+      flight.dirty = true
+    } else {
+      player.yaw -= x * rate
+      player.pitch = clamp(player.pitch - y * rate, -1.45, 1.4)
+    }
   }
   function center() {
     dx = dy = 0
@@ -44,7 +51,20 @@ export function controls(canvas, player, actions, display) {
     knob.style.transform = ''
     stick.classList.remove('pressed')
   }
+  const vertical = new Map()
+  for (const [id, direction] of [['ascend', 1], ['descend', -1]]) {
+    const button = document.getElementById(id)
+    button.addEventListener('pointerdown', (e) => {
+      if (!actions.flight()) return
+      e.preventDefault()
+      button.setPointerCapture(e.pointerId)
+      vertical.set(e.pointerId, direction)
+    })
+    for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'])
+      button.addEventListener(name, (e) => vertical.delete(e.pointerId))
+  }
   function clear() {
+    vertical.clear()
     keys.clear()
     right = null
     center()
@@ -59,6 +79,18 @@ export function controls(canvas, player, actions, display) {
       return
     }
     if ((e.target.matches('input,select') && e.code !== 'KeyH') || e.repeat) return
+    if (e.code === 'KeyP' && actions.active()) {
+      e.preventDefault()
+      actions.pause()
+      return
+    }
+    if (actions.flight()) {
+      if (moveKeys.includes(e.code) || ['KeyE', 'KeyQ', 'Space', 'KeyC'].includes(e.code)) {
+        e.preventDefault()
+        keys.add(e.code)
+      }
+      return
+    }
     if (e.code === 'Space' && actions.active()) {
       e.preventDefault()
       actions.jump()
@@ -73,7 +105,7 @@ export function controls(canvas, player, actions, display) {
     else if (e.code === 'KeyV' && actions.active()) actions.toggleView()
     else if (e.code === 'KeyR') actions.reset()
     else if (e.code === 'KeyH') actions.toggleUI()
-    else if (e.code === 'KeyP') actions.metrics()
+    else if (e.code === 'KeyI') actions.metrics()
     else if (e.code === 'KeyB') actions.test()
     else if (e.code === 'KeyM') actions.settings()
   })
@@ -159,13 +191,20 @@ export function controls(canvas, player, actions, display) {
       const steps = wheelSteps(event)
       if (!steps) return
       event.preventDefault()
-      actions.zoom(steps)
+      const flight = actions.flight()
+      if (flight) flight.dolly -= steps * 0.7
+      else actions.zoom(steps)
     },
     { passive: false },
   )
   const down = (a, b) => Number(keys.has(a) || keys.has(b))
   return {
     clear,
+    altitude() {
+      let lift = down('KeyE', 'Space') - down('KeyQ', 'KeyC')
+      for (const direction of vertical.values()) lift += direction
+      return clamp(lift, -1, 1)
+    },
     read: () => ({
       side: clamp(dx + down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft'), -1, 1),
       forward: clamp(-dy + down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown'), -1, 1),
