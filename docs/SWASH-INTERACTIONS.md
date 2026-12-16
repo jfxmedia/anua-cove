@@ -81,6 +81,16 @@ Before the wave reaches sand, the [spilling sheet](../src/spilling.js) carries a
 
 The [WebGPU check](../tools/swash-front-check.mjs) runs the profile at 1 mm intervals in a test-only compute pass. It checks that dense bubbles peak ahead of the roll, change over time and clear on retreat. For a visual check, face seaward at X −1.69, Z 1.90, pitch −0.93 radians at 09:42. Advance from reset at 30 Hz. Compare the incoming edge at 2.13 s, the slowing wave at 2.67 s and the retreat at 3.07 s. Check the same wave from the side for angular seams and lingering bright lines.
 
+### The foot of a breaking wave
+
+At 11–13 s in the Tulum clip a foamy edge rolls over water that is already on the beach. This edge moves ahead of the broad foam on the face. Track the rising roller where it crosses the local background level. Divide its height by the surface slope to control the width in metres. A short lead of 14 ms puts the rim low on the face. In the solved basins the incoming current and depth take over. The original sand lip still deals with the final few millimetres. Check at eye height at (−3.56, 1.10), yaw −0.60, pitch −0.73, from 2.9 to 3.33 seconds.
+
+### Water piling up at a wall
+
+The [boulder experiments](https://iro.uiowa.edu/esploro/outputs/doctoral/Turbulent-flow-patterns-around-variably-submerged/9984036791802771) describe upstream stagnation and recirculation downstream. The [dynamic pressure](https://www1.grc.nasa.gov/beginners-guide-to-aeronautics/bernoullis-equation/) of the incoming normal velocity gives a reference height of v²/(2g). Use a damped fraction of it at the scanned waterline, capped by the water column and 48 mm. These are visual tuning choices. This local displacement shares the existing wavelet grid and leaves the large-scale water budget and buoyancy model alone. Moving props use their velocity relative to the water to scale a balanced bow and trough. Fast, short-lived bubbles highlight the loaded face while older foam follows the current.
+
+Run `node tools/wake-basin.mjs` for the controlled wall test. It samples the surface in millimetres on both sides, along the incoming flow, and one second after release. The shader probe also checks that the rim travels with a wave over 16 cm of standing water.
+
 ## Reproduce and evaluate
 
 Run from the repository root after installing dependencies. Both runs produced identical JSON here.

@@ -85,6 +85,7 @@ export class WakeInput {
       r,
       time,
       power: sat(depth / r) * sat(speed / 1.7),
+      bow: sat((speed * speed) / (19.62 * min(0.048, 0.4 * r))),
     })
   }
   follow(player, time) {
@@ -185,6 +186,8 @@ export class WakeInput {
           body.fz,
           body.power,
           side,
+          false,
+          body.bow,
         )
       }
     }
@@ -279,7 +282,7 @@ export class WakeInput {
     this.active = t < this.until
     return this.active
   }
-  stamp(x, z, radius, fx, fz, power, side, airOnly = false) {
+  stamp(x, z, radius, fx, fz, power, side, airOnly = false, bow = 0) {
     const { n, bytes: b, ppm } = this
     const cx = x * ppm - this.x - 0.5,
       cy = z * ppm - this.z - 0.5,
@@ -302,10 +305,12 @@ export class WakeInput {
           const f = u * fx + v * fz
           // Leading compression, trailing trough and opposite signed
           // circulation on either flank. Lift bubbles on the aft shear.
-          b[a] = byte(b[a] + 53 * f * w)
+          // Keep the pressure pair balanced. The leading half of an
+          // immersed prop aerates as water piles up and splits around it.
+          b[a] = byte(b[a] + (53 + 45 * bow) * f * w)
           b[a + 1] = byte(b[a + 1] + (14 * fx + 38 * u - side * 115 * v) * w)
           b[a + 2] = byte(b[a + 2] + (14 * fz + 38 * v + side * 115 * u) * w)
-          b[a + 3] = byte(b[a + 3] + max(0, 14 - 48 * f) * w)
+          b[a + 3] = byte(b[a + 3] + (max(0, 14 - 48 * f) + 158 * bow * max(0, f)) * w)
         } else {
           // Integral over the disc is zero. The rim receives the volume
           // removed from the centre and the radial impulse pushes it out.

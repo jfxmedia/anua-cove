@@ -34,7 +34,9 @@ void main(){
  vec3 wave=seaPulse(pos.xz,t);
  float fade=1.-smoothstep(107.,230.,length(pos.xz));
  vec4 perturbation=rippleAt(pos.xz);
- pos.y=wave.x*fade+perturbation.z*smoothstep(.006,.084,wave.x-floorHeight);
+ float wetDepth=wave.x-floorHeight;
+ float lift=perturbation.w*smoothstep(.001,.013,perturbation.z);
+ pos.y=wave.x*fade+perturbation.z*smoothstep(.006,mix(.084,.031,lift),wetDepth);
  waterDepth=max(.0,pos.y-floorHeight);
  gradient=seaGradient(pos.xz,t);
  pulse=wave.yz;
@@ -556,6 +558,20 @@ void main(){
      white+=visible*filmEdge*(.19*fill+ivory*(.32+1.43*dot(delta,sun.xz)));
    }
  }
+ // Renew whitewater at a loaded face faster than the travelling lip.
+ // Behind the obstacle the original transported foam can drift and drain.
+ float loaded=max(scatter.w*max(eddy,history.a),trail.w);
+ float bow=smoothstep(.001,.012,scatter.z)*smoothstep(.08,.65,loaded)*live*
+           smoothstep(.003,.024,column)*min(1.,foamAmount);
+ if(bow>.003){
+   vec2 along=velocity+shear+.27*turn*dot(velocity,turn);
+   vec2 cell=driftingBeads(.74*(p+.024*rebound),.095*along,8.*t,4.4*t,.74*pixelWidth);
+   float fine=1.-smoothstep(.004,.013,pixelWidth);
+   float clusters=smoothstep(.21,.68,.45*microFilm.g+.4*microFilm.b+.15*f.g);
+   float froth=mix((.48+.52*clusters)*(1.-.65*cell.y*fine),1.,cell.x*fine);
+   foam=max(foam,bow*froth);
+   white+=bow*(.22*fill+(.21+.58*cell.x*fine)*ivory);
+ }
  water=mix(water,white,foam*smoothstep(.001,.025,thickness));
  water*=1.-.54*toe.w;
  // Fade the specular return into the actual wet bed instead of exposing
@@ -563,6 +579,37 @@ void main(){
  float sheet=smoothstep(.0005,.007+.016*(1.-threads),column);
  sheet=max(sheet,min(1.,toe.z+toe.w));
  water=mix(water,bottom,(1.-sheet)*live*(1.-channel)*(1.-swirl));
+ // A rolling seam of new air where the breaking face runs into water.
+ // It precedes the broad whitewater, even when sand is still metres away.
+ if((pulse.y>.065 || pool>.0) && column>.005 && waterDepth<.68 && here<21. && foamAmount>0.){
+   vec2 foot=breakerFoot(pulse,localGradient,velocity,pool,waterDepth);
+   float drive=foot.y*(1.-channel)*(1.-smoothstep(11.,21.,here))*smoothstep(.005,.02,column);
+   if(drive>.003 && abs(foot.x)<.16){
+     float clump=smoothstep(.31,.69,.57*microFilm.r+.43*f.r);
+     float beads=smoothstep(.19,.68,.46*microFilm.g+.4*bubbles+.14*f.g);
+     float d=foot.x+.085*(microFilm.r-.51)+.053*(f.r-.51)+.014*(beads-.5);
+     float width=.017+.018*clump+.014*beads;
+     float blur=min(.034,.68*pixelWidth);
+     float rim=1.-smoothstep(.32*width,1.19*width+blur,abs(d));
+     float flecks=1.-smoothstep(.0,width*2.15+blur,abs(d-.009));
+     float fizz=clamp(rim*(.56+.34*clump)+flecks*beads*.64,.0,1.);
+     float detail=1.-smoothstep(.004,.013,pixelWidth);
+     float shine=0.;
+     if(detail>.005 && flecks>.002){
+       float grade=max(.055,length(localGradient));
+       vec2 speed=mix(-localGradient*clamp(pulse.y/grade,.0,1.8)/grade,velocity,pool);
+       vec2 pos=.72*(p+.012*vec2(microFilm.r,f.r));
+       vec2 cell=driftingBeads(pos,speed*.144,t*5.,t*2.8,pixelWidth*.72);
+       shine=detail*cell.x;
+       fizz=mix(fizz*(1.-.76*detail*cell.y),min(1.,2.4*flecks),shine);
+     }
+     float contactShade=1.-smoothstep(.0,.021+blur,abs(d+.89*width));
+     drive*=min(1.,foamAmount);
+     water*=1.-.28*drive*contactShade;
+     vec3 froth=fill*(1.12+.2*beads)+ivory*(1.2+.34*beads+.55*shine);
+     water=mix(water,froth,drive*fizz);
+   }
+ }
  // The fresh bubbles sit on top of the dark contact with the sand.
  // The moving, mip-filtered film supplies most of the pattern at eye height.
  if(toe.z+toe.w>.001 && foamAmount>0.){
@@ -573,12 +620,8 @@ void main(){
    float closeUp=(1.-smoothstep(.0023,.008,pixelWidth))*smoothstep(.012,.25,toe.w);
    float glisten=0.;
    if(closeUp>.001){
-     // Crossfade short drifts just like advect(), without sampling a map.
-     float u=fract(2.4*t),v=fract(u+.5);
-     vec2 travel=.29*velocity;
      vec2 filmPos=p+.011*(vec2(microFilm.r,f.r)-.5);
-     vec2 bead=mix(swashBead(filmPos-travel*(u-.5),t,pixelWidth),
-                   swashBead(filmPos-travel*(v-.5)+vec2(.34,.7),t,pixelWidth),abs(2.*u-1.));
+     vec2 bead=driftingBeads(filmPos,.29*velocity,2.4*t,t,pixelWidth);
      closeUp*=.19+.81*smoothstep(.28,.67,.6*clumps+.4*bubbles);
      glisten=bead.x*closeUp;
      fringe=mix(fringe*(1.-.73*bead.y*closeUp),min(1.,toe.z+1.6*toe.w),glisten);
