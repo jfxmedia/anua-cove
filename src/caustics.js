@@ -188,7 +188,7 @@ export function causticProjector(u) {
       )
     },
   }
-  function render(renderer, visibility, player) {
+  function render(renderer, visibility, player, projectorWidth = 1280) {
     const x = player?.x || 0,
       z = player?.z || 0
     if (Math.abs(x) < 10 && z >= -13 && z < 15) center.set(0, 0)
@@ -199,10 +199,11 @@ export function causticProjector(u) {
       u.causticMap.value = null
       return
     }
-    const width = quality === 2 ? 1280 : 640
+    const width = quality === 2 ? projectorWidth : 640
     if (target.width !== width) {
       if (grid) {
         scene.remove(grid)
+        tiles.dispose(grid.geometry)
         grid.geometry.dispose()
       }
       grid = new T.Mesh(rayGrid(width / 2, land), shader)
@@ -240,6 +241,7 @@ export function causticProjector(u) {
       return passes
     },
     dispose() {
+      tiles?.dispose(grid.geometry)
       grid?.geometry.dispose()
       shader.dispose()
       target.dispose()

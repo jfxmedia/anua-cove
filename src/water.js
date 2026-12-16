@@ -153,11 +153,11 @@ void main(){
  float headwater=channel*smoothstep(1.85,5.48,p.y);
  float fresh=max(headwater,channel*stream.b);
  float pool=poolMix(p);
- float rafts=0.;
+ vec4 raft=vec4(0.);
  vec2 solved=vec2(0.);
  if(pool>0.){
    solved=basin(p).ba;
-   rafts=raftDensity(p+scatter.xy*.037);
+   raft=raftField(p+scatter.xy*.037);
    history.g=mix(history.g,solved.x,pool);
    breaking=mix(breaking,.69*solved.y,pool);
  }
@@ -198,13 +198,19 @@ void main(){
  float cap=scatter.w*local;
  // Rocks screen the short wind chop within a few decimetres of the wall.
  float sheltered=eddy*(1.-smoothstep(.02,.19,breaking));
- float calm=pool*(1.-smoothstep(.09,.95,length(velocity)));
+ float speedMask=smoothstep(.09,.95,length(velocity));
+ float calm=pool*(1.-speedMask);
+ // A narrow jet carries the fine film nearly at current speed. Keep
+ // wind chop and the slower, trapped water in the lee independent.
+ float jet=max(pool,eddy)*speedMask*(1.-channel)*live;
  slope=mix(slope,localGradient,.58*calm);
  slope=mix(slope,localGradient*.84,.41*sheltered);
  slope+=rebound+.048*eddy*b;
  // Give the traveling face more relief than the quieter water behind it.
  slope=mix(slope,localGradient*1.19+rebound+.045*(a+.82*b),.60*ridge*(1.-offshore));
  slope+=(.153*collision+.28*breaking)*(a+.77*c);
+ vec2 across=vec2(-velocity.y,velocity.x);
+ slope+=.092*jet*across*dot(across,c+.61*sparkle)/(.45+dot(across,across));
  if(channel>.0){
    vec2 flow=velocity;
    float speed=length(flow);
@@ -327,9 +333,20 @@ void main(){
  lagoon=mix(lagoon,vec3(.023,.313,.291),fresh);
  lagoon*=air*(.39+.61*vis)*vec3(1.+.08*warm,1.-.35*warm,1.-.45*warm);
  vec3 water=bottom*trans+lagoon*(1.-trans);
- float aerated=sat(.48*breaking+.53*collision+.37*history.g)*smoothstep(.056,.4,column);
- vec3 froth=(ambient*.73+vis*direct*.28)*vec3(.26,.53,.48);
- water=mix(water,froth,aerated*smoothstep(-.2,.3,a.y+b.x+.23));
+ // A short path through a sunlit crest scatters green-blue light toward
+ // the eye. Gate it by the advancing face, sun direction and shadow.
+ float backlight=smoothstep(.06,.89,-dot(view.xz,sun.xz))*(1.-darkness);
+ float thin=ridge*smoothstep(.022,.19,length(localGradient))*smoothstep(.032,.21,column);
+ water+=direct*vis*vec3(.019,.161,.133)*thin*backlight*(1.-channel);
+ // Entrained air beneath the skin stays translucent after a spilling
+ // lip has passed. Use the same travelling cells for the film above it.
+ vec2 transport=velocity*(1.+.46*jet);
+ vec3 microFilm=advect(p+a*.064,transport,.81,1.65,.13);
+ float bubbles=microFilm.b;
+ float aerated=sat(.49*breaking+.53*collision+.32*history.g+.27*raft.g+.17*ridge*rising);
+ aerated*=smoothstep(.024,.32,column)*(1.-headwater);
+ vec3 froth=(ambient*.76+vis*direct*.31)*vec3(.29,.62,.57);
+ water=mix(water,froth,aerated*smoothstep(-.18,.41,a.y+b.x+.46*microFilm.r));
  float silt=sat(sediment*(.64+2.6*b.x+1.4*a.y))*smoothstep(.017,.16,column)*(1.-smoothstep(.52,1.4,waterDepth));
  water=mix(water,air*vec3(.35,.306,.183)*(.43+.57*vis),.56*silt);
  vec3 dxN=dFdx(n),dyN=dFdy(n);
@@ -353,7 +370,9 @@ void main(){
  reflectance=min(reflectance,.95-.49*offshore)*escape;
  
  water=mix(water,refl,reflectance*(1.-.48*offshore));
- vec3 facets=normalize(n+vec3(sparkle.x,.0,sparkle.y)*.069);
+ // Carry the fine glints with the same moving cells along the rock.
+ vec2 glintSlope=.069*sparkle+.068*jet*(microFilm.rb-vec2(.51,.56));
+ vec3 facets=normalize(n+vec3(glintSlope.x,0.,glintSlope.y));
  float glint=ggx(facets,view,.125+min(.16,.34*sqrt(footprint)),.0204);
  // Unresolved capillary facets integrate the sun disc over the pixel's
  // angular footprint. Glints track the actual sun and die out in shade.
@@ -373,12 +392,11 @@ void main(){
  vec2 current=p-.17*shear-.19*slide+.14*a+.044*b+.215*rebound;
  // Resolve foam clumps in the narrow inlet where they are pushed
  // around the sides of small ledges. Fine bubbles break up their edges.
- if(pool>0.)rafts=mix(rafts,raftDensity(p+.032*a+.015*b+scatter.xy*.03),.44);
-
- vec3 f=advect(current,velocity+shear,.64,.58,.0);
- vec3 g=advect(current+.09*b,velocity,.42,.237,.38);
+ if(pool>0.)raft=mix(raft,raftField(p+.032*a+.015*b+scatter.xy*.03),.44);
+ float drained=max(0.,raft.r-raft.g);
+ vec3 f=advect(current,transport+shear,.64,.58,.0);
+ vec3 g=advect(current+.09*b,transport,.42,.237,.38);
  float rim=(1.-smoothstep(.003,.052+(g.r-.28)*.096,column))*(1.-smoothstep(14.,30.,here));
- float bubbles=advect(p+a*.064,velocity,.81,1.65,.13).b;
  float contact=swirl*(1.-smoothstep(.025,.61,thickness));
  float collar=(1.-smoothstep(.008,.16+.23*wash,edge))*(.18+.42*wash+.53*collision);
  float streaks=foamAt(p*vec2(.71,.34)+slide*.23-drift*.26).g;
@@ -397,7 +415,7 @@ void main(){
  float rippleEdge=cap*smoothstep(.02,.21,eddy+history.g+collision);
  oldFoam*=clamp(.96+scatter.z*7.5+.22*rippleEdge,.57,1.16);
  float agitation=max(oldFoam,crestSheet)+.36*collision+.33*collar+.19*rippleEdge;
- agitation=mix(agitation,history.g*(.64+.08*rippleEdge)+.47*rafts+.069*solved.y+.043*collision+.064*rippleEdge,pool);
+ agitation=mix(agitation,history.g*(.64+.08*rippleEdge)+.43*raft.r+.19*raft.g+.22*solved.y+.043*collision+.064*rippleEdge,pool);
  agitation+=.29*min(1.64,stirred)*(.54+.65*f.g);
  float coverage=clamp(agitation+rim*.38+contact*.44+rings*.83,0.,1.34);
  float island=clamp((f.r-.47)*1.13+(g.r-.53)*1.44+.11*streaks,-.6,.52);
@@ -407,8 +425,14 @@ void main(){
  float lace=smoothstep(.29,.79,network+.18*island)*smoothstep(.09,.46,coverage);
  float foam=sat(foamAmount*(film*(.61+f.b*.196+bubbles*.21)*cluster+.36*lace+
                    rim*.095+contact*.11+activeSurf*.112));
- float cellular=smoothstep(.20,.75,foamAt((p+.014*a+.025*b)*3.23).g);
- foam=mix(foam,max(foam*(.45+.41*cellular),foamAmount*rafts*(.39+.56*cellular)),pool);
+ // A newly folded seam is continuous for an instant, then drains
+ // into moving thin walls around transparent holes as the rafts age.
+ float cellular=smoothstep(.21,.73,microFilm.g+.19*(f.g-.5));
+ float web=smoothstep(.26,.62,.57*microFilm.g+.32*f.g+.22*bubbles);
+ float etched=raft.g*(.72+.27*cellular)+drained*(.13+.81*web);
+ float foldLine=solved.y*(.13+.41*fragments+.43*cellular);
+ float patches=max(foam*(.41+.41*cellular),foamAmount*max(etched,foldLine));
+ foam=mix(foam,sat(patches),pool);
  if(channel>0.){
    float seam=4.*fresh*(1.-fresh);
    float airLine=stream.a*channel*(.51+1.25*fragments)+seam*channel*(.053+.24*breaking)*lace;
@@ -418,14 +442,25 @@ void main(){
    foam+=fresh*(.16*rings+.051*collision)*bubbles;
  }
  float diffuse=.20+.49*max(.0,dot(normalize(vec3(-slope.x*.53,1.,-slope.y*.53)),sun));
- vec3 white=vec3(.85,.89,.86)*(ambient*.81+direct*vis*diffuse*.89);
+ // Premultiplied raft slopes light the sunward rims. Thick clusters
+ // shade their far side, where the sky still fills the gaps.
+ float relief=pool*dot(2.*raft.ba-raft.rr,sun.xz);
+ float shade=sat(.51*drained+.26*coverage*(1.-web)-.75*relief);
+ vec3 fill=vec3(.82,.89,.91)*ambient*(.85-.17*shade);
+ vec3 ivory=vec3(.92,.91,.84)*direct*vis*max(.0,diffuse+.31*relief)*(.91-.41*shade);
+ vec3 white=fill+ivory;
  // A thin sheet turns translucent as air drains between the lamellae.
  float pinholes=smoothstep(.26,.72,f.b*.53+.63*bubbles);
  foam*=.71+.29*pinholes;
  foam=max(foam,sat(foamAmount*lip*(.18+.87*fragments)*(.84+.16*bubbles)));
  foam*=1.-(1.-pool)*(.60-.64*spill)*smoothstep(.035,.59,breaking);
  white*=.74+.21*bubbles+.098*f.g+.061*g.r;
- white*=1.+.113*rippleEdge;
+ // Close to the eye, reveal the transparent cores of draining cells.
+ // The mip-filtered web closes to smooth coverage at a distance.
+ float detail=(1.-smoothstep(2.,6.,here))*(1.-channel);
+ float openCell=smoothstep(.45,.73,microFilm.r)*(1.-web);
+ foam*=1.-detail*openCell*(.38+.31*drained);
+ white*=1.+.113*rippleEdge+.26*detail*(cellular-.37);
  foam*=1.-.985*headwater;
  // Clear spring water suppresses sea foam, but newly entrained air
  // still scatters the light for a few moments behind a passing body.

@@ -10,6 +10,8 @@ The main link opens in **first person** on the sand at the western rocks, facing
 
 Open **Cove settings** with the gear or **M**. **Render resolution** starts at **100% · Native**. Try 90% or 85% on a PC, and 80% on a phone. Each browser profile remembers its own choice when local storage is available. Compare the same timed walk with **B**. See [jungle lighting and render resolution](docs/CANOPY.md).
 
+**Effect resolution** controls reflections, contact lighting and underwater sunlight separately from the main scene. Phones start at **Balanced**, PCs at **Full**. **Economy** reduces these three effects further. Your choice persists in this browser. Look for translucent wave crests, streaks through the rock gap and foam breaking into rings as the tide drains. See [the shore comparison](docs/SWASH-INTERACTIONS.md#rendered-water).
+
 **Reflections** starts on **Adaptive** for phones and **Standard** for desktop. Adaptive can reuse the last reflection during a heavy shore update when the camera moves slowly. The size of the reflection, plant density, moving shadows and water simulation stay the same. Choose Standard to compare refresh timing. Your browser saves this separately from resolution. See the [mobile performance audit](docs/performance/MOBILE.md).
 
 [Phone view](docs/start/public.png) · [Desktop view](docs/start/local.png)

@@ -22,6 +22,7 @@ test('the panel offers resolution alongside play and measurement controls', asyn
     'thirdPerson',
     'hour',
     'renderScale',
+    'effectScale',
     'pin',
     'benchmark',
     'reset',

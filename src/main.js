@@ -1,6 +1,8 @@
 import { islandClock, formatTime, isNight, initialHour, hourMs } from './day.js'
 import {
   percentages,
+  readEffects,
+  saveEffects,
   readResolution,
   saveResolution,
   renderSize,
@@ -115,6 +117,14 @@ async function main() {
   const frames = [],
     opening = openingFrames()
   const selector = $('renderScale')
+  const effects = $('effectScale')
+  effects.value = readEffects(storage, touch)
+  effects.onchange = () => {
+    if (benchmark) endTest(false)
+    resize()
+    if (!saveEffects(storage, effects.value) && !params.has('verify'))
+      note('Effect resolution set for this visit')
+  }
   const reflections = $('reflections')
   reflections.value = readReflections(storage, touch)
   view.setAdaptiveReflections(reflections.value === 'adaptive')
@@ -146,7 +156,7 @@ async function main() {
   function resize() {
     pixels = renderSize(display, devicePixelRatio, limits, percent)
     const { width, height, outputWidth, outputHeight } = pixels
-    view.resize(width, height, display.width / display.height, outputWidth, outputHeight)
+    view.resize(width, height, display.width / display.height, outputWidth, outputHeight, effects.value)
     $('internal').textContent = api + '  ·  ' + resolution()
     $('resolution').textContent = 'Three.js · ' + api + ' · ' + resolution()
     frames.length = 0
@@ -300,6 +310,8 @@ async function main() {
       version: $('version').textContent,
       route: pc ? '/pc/' : gpuIsland ? '/gpu/' : import.meta.env.MODE === 'water' ? '/water/' : '/',
       renderPercent: percent,
+      effectScale: effects.value,
+      effectSizes: view.effects,
       outputResolution: pixels.outputWidth + ' × ' + pixels.outputHeight,
       samples: view.samples,
       walkNumber: ++completedWalks,

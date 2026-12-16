@@ -266,8 +266,7 @@ export function lightField(u, projection, compact) {
   const mesh = new T.Mesh(new T.PlaneGeometry(2, 2), advanced)
   mesh.frustumCulled = false
   scene.add(mesh)
-  function resize(width, height) {
-    const factor = compact ? 0.5 : 0.69
+  function resize(width, height, factor = compact ? 0.5 : 0.69) {
     const w = Math.ceil(width * factor),
       h = Math.ceil(height * factor)
     field.setSize(w, h)

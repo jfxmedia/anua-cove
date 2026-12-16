@@ -174,6 +174,12 @@ export function walkSummary(run) {
       ].join(' · '),
     )
   }
+  if (run.effectSizes) {
+    const { mirror, lighting, caustics } = run.effectSizes
+    lines.push(
+      `Effects ${run.effectScale} · mirror ${mirror} · lighting ${lighting} · caustics ${caustics}`,
+    )
+  }
   const all = run.totals
   lines.push(metricString(run) + ' · P95 ' + fixed(run.p95) + ' ms · ' + run.frames + ' frames')
   if (all) {

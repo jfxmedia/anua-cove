@@ -64,6 +64,7 @@ function counts() {
     fastApproach: 0,
     weakFast: 0,
     candidateLift: 0,
+    visibleLift: 0,
   }
 }
 
@@ -93,7 +94,8 @@ function study(pool) {
       if (squeeze <= 0.1) continue
       frame.opposed++
       const impact = shore.current[4 * i + 3] / 255
-      const shear = pool.bytes[4 * (Math.floor(j / w) * 3 * w + (j % w)) + 3] / 255
+      const shear = Math.round(pool.shear[j] * 255) / 255
+      const optical = pool.bytes[4 * (Math.floor(j / w) * 3 * w + (j % w)) + 3] / 255
       const weak = impact < 0.1 && shear < 0.1
       if (weak) frame.weakCues++
       if (Math.hypot(u[j], v[j]) <= 0.12) {
@@ -105,7 +107,8 @@ function study(pool) {
         if (weak) frame.weakFast++
       }
 
-      // Hypothetical short-lived optical signal. Never feed it into the solve.
+      // Compare the ideal instantaneous fold with the actual filtered atlas.
+      if (optical > Math.max(shear, impact) + 0.1) frame.visibleLift++
       const rise = (depth[j] - previous[j]) * hz
       const cue =
         0.65 * smooth(0.1, 0.32, squeeze) * smooth(0.015, 0.16, rise) * smooth(0.01, 0.035, depth[j])
