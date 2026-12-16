@@ -9,6 +9,7 @@ import { seaHaze } from './sea-haze.js'
 import * as T from 'three'
 import { changedItems } from './dynamic-attributes.js'
 import { resolveLight } from './light-field.js'
+import { refractionGLSL } from './refraction.js'
 import { reflectionGLSL } from './reflection.js'
 import { grid, series } from './geometry.js'
 import { wavesGLSL } from './surf.js'
@@ -74,7 +75,6 @@ vec3 advect(vec2 p,vec2 v,float rate,float scale,float seed){
 }
 uniform vec2 size,clip;
 uniform mat4 reflectionVP;
-uniform vec4 focus;
 uniform sampler2D mirror,under,depth;
 varying vec3 pos;
 varying vec2 gradient;
@@ -84,44 +84,7 @@ float distanceToEye(vec2 uv){
  float z=textureLod(depth,uv,0.).r;
  return clip.x*clip.y/((clip.x-clip.y)*z+clip.y);
 }
-// An opaque silhouette in front of the water must not be copied into
-// its refraction. Reconstruct height on the *sample* ray. Its crossing
-// of the local water plane is usually nearer than the starting pixel.
-float refractionDepth(vec2 uv,vec2 offset,float here,float thickness,out vec2 behind,out float submerged){
- float drop=cameraPosition.y-pos.y;
- vec2 down=vec2(drop/here,-2.*dot(offset,viewMatrix[1].xy/
-           vec2(projectionMatrix[0][0],projectionMatrix[1][1])));
- float pixels=length(offset*size);
- submerged=thickness*down.x;
- if(drop<=.001||pixels<.4){behind=uv;return thickness+here;}
- behind=uv+offset;
- float z=distanceToEye(behind);
- // Look ahead past the target, so that the bend eases off *before*
- // crossing the object. Refine just the narrow band beside a blocker.
- float lo=0.,hi=0.,bend=1.;
- float guard=drop+.006;
- if(z*(down.x+down.y)<guard)hi=1.;
- else if(pixels>1. && distanceToEye(uv+offset*1.8)*(down.x+1.8*down.y)<guard){
-   lo=1.;hi=1.8;
- }
- if(pixels>8. && here<12. && distanceToEye(uv+offset*.5)*(down.x+.5*down.y)<guard){
-   lo=0.;hi=.5;
- }
- if(hi>0.){
-   for(int i=0;i<6;i++){
-     float mid=.5*(lo+hi);
-     if(distanceToEye(uv+offset*mid)*(down.x+mid*down.y)<guard)hi=mid;
-     else lo=mid;
-   }
-   // Stay inside the valid interval, including the bilinear colour footprint.
-   bend=smoothstep(.0,1.8,max(0.,lo-1.32/pixels));
-   behind=uv+offset*bend;
-   z=distanceToEye(behind);
-   if(z*(down.x+down.y*bend)<drop){behind=uv;return thickness+here;}
- }
- submerged=z*(down.x+down.y*bend)-drop;
- return z;
-}
+${refractionGLSL}
 ${undersideGLSL}
 ${swashFrontGLSL}
 void main(){
@@ -333,35 +296,26 @@ void main(){
  vec3 underRay=(ndv*n-view)/1.333-ct*n;
  float perMetre=1./max(.43,-underRay.y);
  float bentPath=waterDepth*perMetre;
- // Convert the first opaque hit from camera Z to vertical clearance.
- // A submerged rock can shorten the ray. On unobstructed sand the
- // bend already goes to zero in proportion to the water depth.
- float clearance=max(.0,thickness*(cameraPosition.y-pos.y)/here);
- float distanceWet=min(2.6,min(bentPath,1.25*clearance*perMetre));
- vec3 delta=mat3(viewMatrix)*underRay*distanceWet;
+ // Bound travel by the first visible obstacle in camera depth. Even
+ // a vertical rock face can end the ray well above the sand.
+ vec3 eyeRay=mat3(viewMatrix)*underRay;
+ float drop=cameraPosition.y-pos.y;
+ float clearance=max(.0,thickness*drop/here);
+ float travelLimit=min(thickness/max(.12,-eyeRay.z),1.25*clearance*perMetre);
+ float distanceWet=min(2.6,min(bentPath,travelLimit));
+ vec3 delta=eyeRay*distanceWet;
  vec2 lens=vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
- vec2 offset=(.5*lens*delta.xy+(uv-.5)*delta.z)/max(.05,here-delta.z);
- float strength=mix(.94,.73,smoothstep(.24,1.2,waterDepth));
- offset=clamp(offset,vec2(-.064,-.093),vec2(.064,.093))*strength*smoothstep(.0,.036,clearance);
- vec2 room=mix(uv,1.-uv,step(vec2(.0),offset));
- // Gradually relinquish the bend as a refracted sample leaves the view.
- // Clamping a long run of rays to one border texel would smear the bottom.
- offset*=smoothstep(vec2(.0),2.25*abs(offset)+.008,room);
- if(focus.w>.5){
-   // A single layer has no bed below the traveller's dry silhouette.
-   // Ease the bend around the projected body before a narrow brim or
-   // arm can cross the ray. Keep the ripples, light and reflection live.
-   vec3 centre=focus.xyz-cameraPosition;
-   vec3 base=centre-view*dot(centre,view);
-   vec3 up=vec3(0.,1.,0.)-view*view.y;
-   float waterline=clamp(pos.y-focus.y-.05,-.53,.32);
-   float axis=clamp(-base.y/max(.0001,dot(up,up)),waterline,.59);
-   float r=length(base+axis*up);
-   offset*=mix(.08,1.,smoothstep(.26,1.06,r));
- }
+ float endZ=max(.05,here-delta.z);
+ vec2 offset=(.5*lens*delta.xy+(uv-.5)*delta.z)/endZ;
+ float strength=mix(.94,.73,smoothstep(.24,1.2,waterDepth))*smoothstep(.0,.036,clearance);
+ float scale=bendScale(uv,offset,size,view.y,strength);
+ offset*=scale;
+ // Vertical drop per unit camera depth on the start and displaced rays.
+ vec2 down=vec2(drop/here,-2.*dot(offset,viewMatrix[1].xy/lens));
  vec2 behind;
  float submerged;
- float baseDepth=refractionDepth(uv,offset,here,thickness,behind,submerged);
+ float baseDepth=refractionDepth(uv,offset,length(offset*size),here,thickness,
+                                 scale*delta.z/endZ,drop,down,behind,submerged);
  float path=max(.0,baseDepth-here);
  vec3 bottom=localLight(texture2D(under,behind),behind,baseDepth,direct);
  // Beer-Lambert extinction with green-blue particulate in-scattering.
