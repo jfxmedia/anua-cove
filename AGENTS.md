@@ -2,6 +2,13 @@
 
 This is a public repository for the browser game and its build inputs. Keep the earlier Tidal Cove project separate. Prioritize a believable eye-level view in motion on Chrome for Galaxy S26 Ultra and ASUS G16. Target 30 and 60 FPS respectively, and report actual device evidence separately from software rendering.
 
+## Design priorities
+
+- Build on the existing island and preserve the western cove composition. Water realism is the main visual priority. Start environmental changes with a specific observation from accessible footage, field references or research. Say when a source was unavailable. Test the result in the existing world and keep review media brief unless requested.
+- Prefer the built WebGPU island at `/gpu/` for development and visual review. Keep WebGL 2 working and compare against `/water/` at matching settings. The WebGL root and Windows launcher retain their own entry points.
+- Let local conditions drive the effect wherever they occur. Keep calm water transparent, let breakers and collisions entrain bubbles, and let foam drift, break up and drain. Check for hard white lines, dark underlines and permanent rock outlines from the beach and above the eastern pools.
+- For foliage, compare sheltered understory with exposed palms. Check canopy continuity from high rocks, quiet intervals in the wind and contact close to the body. Avoid uniform sway, glowing leaves and distant gaps.
+
 ## Every request and resume
 
 1. Open the repository root and reread `AGENTS.md` on every request, including follow-ups and resumed sessions. Read the applicable nested instructions, [system map](docs/ARCHITECTURE.md) and relevant [workflow](CONTRIBUTING.md). Historical experiments in docs/ show older settings. Check the deployed version before describing what players see.
@@ -14,8 +21,8 @@ This is a public repository for the browser game and its build inputs. Keep the 
 ## Picking up a change
 
 - Read the task or PR handoff, inspect the diff against main and reproduce the last observation before changing behavior. Compare the PR head and merge state with Git. Old feature branches survive squash merges. Check release tags and the live site separately. Flag any missing evidence.
-- For shore work, follow the [surf](docs/ISLAND-SURF.md), [swash](docs/SWASH-INTERACTIONS.md#rendered-water) and [pool](docs/TIDE-POOL.md) guides. Check a quiet face, a strong break and the retreat in motion. Compare sand, rock and the eastern pools (`?start=east`). Keep optical foam cues separate from forces on the player.
-- For camera or input work, check **P** pauses the island while the camera flies, then restores the player's view and clock on resume. Check **V**, simultaneous stick and look, and the **I** performance display. Use moving footage for motion judgments.
+- For shore work, follow the [surf](docs/ISLAND-SURF.md), [swash](docs/SWASH-INTERACTIONS.md#rendered-water) and [pool](docs/TIDE-POOL.md) guides. Check a quiet face, a strong break and the retreat in motion. Use `?start=rollers`, `?start=east` and `?start=runoff` for sand, pools and rock drainage. Keep optical foam cues separate from forces on the player.
+- For camera or input work, check **P** freezes the world and audio while the camera flies, then restores the player's view and clock on resume. Preserve Escape, **V**, **I** for metrics, the small paused indicator and touch flight controls. Keep movement on the bottom-left stick with simultaneous look. Keep the play area clear of comparison bars and pause overlays.
 - For shared shaders compare matching starts on `/water/` and `/gpu/` and run `npm run check:webgpu` alongside WebGL checks. Include `npm run check:pc` for launcher, adapter or fallback changes. Preserve the [shared simulation](docs/WEBGPU.md).
 
 ## Non-negotiable project constraints
@@ -35,7 +42,7 @@ Use one codebase, one browser build and one shared simulation. A player loading 
 3. **Load only the detail needed.** Evaluate compressed textures (KTX2), mesh levels of detail and cheaper distant foliage. Scale shadow and reflection cost, atmospheric effects and cosmetic particles while keeping nearby interactions and visible obstacles consistent.
 4. **Persist changes to the island.** Record changes such as felled trees, trampled plants and flooding against stable object IDs or terrain cells. Update affected collisions, shadows and local lighting together. Keep baked lighting for stable scenery and correct it locally where the world changes. Test loading the same changes across profiles.
 
-**Measure on both devices as you go.** Repeat the same **B** walk cold and after ten minutes. Target 60 FPS on ASUS G16 (16.7 ms per frame) and 30 FPS on Galaxy S26 Ultra (33.3 ms). Record profile, actual render size, mean and P95 frame times and stalls per the [measurement guide](docs/ARCHITECTURE.md#evidence-and-release). Use measured bottlenecks to decide whether to explore WebGPU or a native renderer.
+**Measure on both devices as you go.** Repeat the same **B** walk cold and after ten minutes. Also walk into and out of the shallows repeatedly to catch frame spikes. Target 60 FPS on ASUS G16 (16.7 ms per frame) and 30 FPS on Galaxy S26 Ultra (33.3 ms). Record adapter, profile, actual render size, mean and P95 frame times and stalls per the [measurement guide](docs/ARCHITECTURE.md#evidence-and-release). Confirm [current bottlenecks](docs/performance/WORKLOAD.md) before changing rendering quality or architecture. Preserve the high-quality reference.
 
 ## Before handoff
 
