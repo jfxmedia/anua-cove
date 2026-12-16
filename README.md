@@ -36,7 +36,7 @@ Walk through the cenote and look back. The same surface model follows the travel
 
 ## The six-hour island clock
 
-Tap the sun or moon to set the time. One island minute takes 15 real seconds. Day and night last three real hours each. Time advances through pauses and reloads on the same browser when local storage is available. The automated walk always starts at 09:42, then returns to your clock.
+Tap the sun or moon to set the time. One island minute takes 15 real seconds. Day and night last three real hours each. The clock keeps running in the background and across reloads when local storage is available. Press **P** or tap **Pause** to freeze the island and fly the camera. Resume to return to the traveler at the same island time. The automated walk always starts at 09:42, then returns to your clock.
 
 [Rendering and shoreline measurements, sky research and device checks](docs/performance/README.md)
 
@@ -167,6 +167,8 @@ On a phone held upright, tap the rotating phone icon below the top-right control
 | Walk or swim | WASD or arrow keys, Shift to move faster | Start on the bottom-left stick. Keep dragging beyond its edge to move at full speed. |
 | Orbit or look | Drag, or click for mouse capture and Esc to release | Drag anywhere on the scene outside the stick, including while walking |
 | Switch between third and first person | V or the framed person / eye icon | Tap the framed person / eye icon |
+| Pause and fly the camera, or resume play | P | Tap Pause or Resume |
+| Move the camera while paused | WASD and mouse look, E or Space to rise, Q or C to descend, Shift for speed | Use the stick, drag to look and hold the up or down arrow |
 | Zoom | Roll the mouse wheel forward to zoom in or backward to pull out | A connected wheel works here too |
 | Jump or climb a nearby rock | Space | Tap the up arrow, including while moving and turning |
 | Back down before the final pull-up | S | Pull back on the stick |
@@ -200,7 +202,7 @@ node tools/compare-runs.mjs cold.json warm.json
 
 ## Develop
 
-From this directory with Node 24 (see `.nvmrc`), install the locked dependencies and start Vite.
+For a prepared cloud checkout, see [Codex Cloud](CONTRIBUTING.md#codex-cloud). For a fresh local checkout with Node 24 (see `.nvmrc`), install the locked dependencies and start Vite.
 
 ```sh
 npm ci
