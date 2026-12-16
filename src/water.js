@@ -15,6 +15,7 @@ import { wavesGLSL } from './surf.js'
 import { first, uniform } from './atmosphere.js'
 import { entryProfile, stoneEntry, throwSpray } from './stone-entry.js'
 import { spillingCrests } from './spilling.js'
+import { swashFrontGLSL } from './swash-front.js'
 import { rockSpray } from './spray.js'
 import { rng, land, inset } from './coast.js'
 const waveVert =
@@ -117,10 +118,13 @@ float refractionDepth(vec2 uv,vec2 offset,float here,float thickness,out vec2 be
  return z;
 }
 ${undersideGLSL}
+${swashFrontGLSL}
 void main(){
  vec2 uv=gl_FragCoord.xy/size;
  float here=1./gl_FragCoord.w;
  float thickness=distanceToEye(uv)-here;
+ vec3 bed=vec3(pos.xz,waterDepth);
+ vec3 bedX=dFdx(bed),bedY=dFdy(bed);
  if(thickness<=.0)discard;
  vec3 view=normalize(cameraPosition-pos);
  vec2 p=pos.xz;
@@ -273,6 +277,13 @@ void main(){
  vec2 shear=trail.xy*local;
  slope+=(.16*churn+.082*entrained)*(c+.68*sparkle)+.083*shear;
  slope+=rebound*(.24+.34*churn);
+ float sheetEdge=1.-smoothstep(.008,.064,column);
+ float threads=.5;
+ if(sheetEdge*live>.001 && channel<.5)threads=sandRill(p);
+ float sand=(1.-channel)*(1.-swirl)*live*smoothstep(.0,.12,view.y);
+ float grain=sat(threads+.51*b.x+.33*c.y);
+ vec4 toe=swashFront(bedX,bedY,waterDepth,column,velocity,gl_FrontFacing?sand:0.,grain);
+ slope+=toe.xy;
  vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
  float excitation=0.,pixel=0.;
  vec2 warp=.017*a+.008*b+.075*rebound;
@@ -416,9 +427,6 @@ void main(){
  float drained=max(0.,raft.r-raft.g);
  vec3 f=advect(current,transport+shear,.64,.58,.0);
  vec3 g=advect(current+.09*b,transport,.42,.237,.38);
- float sheetEdge=1.-smoothstep(.008,.064,column);
- float threads=.5;
- if(sheetEdge*live>.001 && channel<.5)threads=sandRill(p);
  float rim=(1.-smoothstep(.003,.052+(g.r-.28)*.096,column))*(1.-smoothstep(14.,30.,here));
  float contact=swirl*(1.-smoothstep(.025,.61,thickness));
  float collar=(1.-smoothstep(.008,.16+.23*wash,edge))*(.18+.42*wash+.53*collision);
@@ -492,7 +500,7 @@ void main(){
  // Clear spring water suppresses sea foam, but newly entrained air
  // still scatters the light for a few moments behind a passing body.
  vec2 trace=p-.16*shear+.021*a+.036*rebound;
- float pixelWidth=max(length(dFdx(p)),length(dFdy(p)));
+ float pixelWidth=max(length(bedX.xy),length(bedY.xy));
  float texelSpan=pixelWidth*float(textureSize(seaMaps,0).x);
  if(entrained>.003){
    // Filter the smallest air pockets to their screen footprint. Broader
@@ -529,10 +537,15 @@ void main(){
      white+=visible*filmEdge*(.19*fill+ivory*(.32+1.43*dot(delta,sun.xz)));
    }
  }
- water=mix(water,white,foam*smoothstep(.001,.025,thickness));
+ // Gather flecks of existing foam across the rounded shoulder. Keep
+ // clear gaps between them, and a little occlusion under the nose.
+ float foamEdge=max(0.,toe.z-.53*toe.w)*min(1.,foamAmount)*(.27+.47*cellular+.24*web);
+ water=mix(water,white,max(foamEdge,foam*smoothstep(.001,.025,thickness)));
+ water*=1.-.54*toe.w;
  // Fade the specular return into the actual wet bed instead of exposing
  // the triangles at the intersection of the two meshes.
  float sheet=smoothstep(.0005,.007+.016*(1.-threads),column);
+ sheet=max(sheet,min(1.,toe.z+toe.w));
  water=mix(water,bottom,(1.-sheet)*live*(1.-channel)*(1.-swirl));
  if(excitation>.001){
    vec3 light=radiate(excitation,p,velocity,warp,pixel,foam,fragments);

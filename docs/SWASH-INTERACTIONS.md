@@ -69,6 +69,14 @@ The 40-second replay above produced identical JSON with JavaScript and WebAssemb
 
 In a paired Node 24 replay of the same 1,080 presentations, painting the two drift maps took a median 0.078 ms before and 0.137 ms after adding age and rim data. The two paths received the same groups, with 278 live groups at the median. The comparison alternated call order and checked coverage bytes every tenth frame. The physical shear and tracer arrays matched at each update. These are local CPU observations. Repeat the full coast walk on Android and PC to measure actual frame pacing.
 
+### Last few centimetres on the sand
+
+In [Waves on sand](https://www.pexels.com/video/tranquil-ocean-waves-on-sandy-beach-35102235/) at 2–4 s the incoming sheet has a rounded edge that advances in lobes. At 12.5–15 s, narrow wet streaks survive as the foam thins. Use the [measured change of velocity during run-up](https://doi.org/10.3389/fmars.2022.956379) to time the effect. The clip has no scale reference for the height of that edge.
+
+The [swash profile](../src/swash-front.js) uses the component of the existing current pointing toward thinner water. It fades in from 0.10 to 0.41 m/s. A nominal 8 cm roll with 4.5 mm of apparent relief is an artistic setting for a 15% depth gradient. The shader bends reflections, gathers existing foam and shades the contact with the sand. The visible water column places the tip. Bed depth prevents submerged objects in deeper water from drawing their own edges. Dry sand, trailing wetness, the mesh silhouette and the physics remain unchanged.
+
+The [WebGPU check](../tools/swash-front-check.mjs) runs the profile at 1 mm intervals in a test-only compute pass. In play the work stays in the existing sea material with no additional sampling or simulation. For a visual check, face seaward at X −1.69, Z 1.90, pitch −0.93 radians at 09:42. Advance from reset at 30 Hz. Compare the incoming edge at 2.13 s, the slowing wave at 2.67 s and the retreat at 3.07 s. Check the same wave from the side for angular seams and lingering bright lines.
+
 ## Reproduce and evaluate
 
 Run from the repository root after installing dependencies. Both runs produced identical JSON here.
