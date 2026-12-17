@@ -6,11 +6,11 @@ Anyone with the link can play without signing in. The game runs locally in Chrom
 
 The [inlet study](https://anua-cove.jesf777.workers.dev/inlet/) uses the same Worker. Keep the `dist/inlet/` directory from `npm run build` in the asset manifest. Check `/inlet/` and its hashed script alongside the root game after each release. See the [inlet guide](INLET.md) for controls and tests.
 
-The [full-island water comparison](WATER-STUDY.md) also uses this Worker. Include `dist/water/` and verify [the water page](https://anua-cove.jesf777.workers.dev/water/) and its hashed script with each release.
+The [full-island water study](WATER-STUDY.md) also uses this Worker. Include `dist/water/` and verify [the water page](https://anua-cove.jesf777.workers.dev/water/) and its hashed script with each release.
 
 Keep the [WebGPU island](WEBGPU.md) on the same Worker. Include `dist/gpu/` and verify [the WebGPU page](https://anua-cove.jesf777.workers.dev/gpu/), its hashed JavaScript bundle and the referenced island JSON shader library.
 
-Every release also includes [the PC game](https://anua-cove.jesf777.workers.dev/pc/). Its page in `dist/pc/` loads the same WebGPU bundle and shaders as `/gpu/`. The [Windows launcher](../tools/windows/Readme.txt) points at that page. Existing Windows Chrome app windows that launch the bare root follow it automatically. Ordinary browser tabs, Android, explicit queries and invitations keep their original destinations.
+Every release also includes [the PC game](https://anua-cove.jesf777.workers.dev/pc/). Its page in `dist/pc/` loads the same WebGPU bundle and shaders as `/`, `/water/` and `/gpu/`. The [Windows launcher](../tools/windows/Readme.txt) points at that page. Existing Windows Chrome app windows that launch the bare root follow it automatically. Ordinary browser tabs, Android, explicit queries and invitations keep their original destinations.
 
 Cloudflare serves the contents of `dist/` as Workers Static Assets on the dedicated `anua-cove` Worker. The Cloudflare Access application applies to that Worker alone. Its **Anua Cove public play** policy uses Bypass for Everyone. Alternate preview URLs are off. The owner rule remains configured for a future return to private access.
 
@@ -20,10 +20,10 @@ Every session has [standing approval](../AGENTS.md#routine-releases) to publish 
 
 1. Fetch and pull the latest reviewed main commit into a clean release checkout and run `npm ci`. Record the current deployment ID, active Worker version and `result_info.total_count` from `GET /accounts/{id}/workers/scripts/anua-cove/deployments`. Count production deployments only. Uploading a Worker version or running tests does not advance the number.
 2. Run `npm run release:check`. It reads the current live label, adds one thousandth, runs tests, builds all five pages and verifies their labels and assets without publishing. Confirm the candidate matches the deployment count plus one. To initialize the label or recover after a rollback, pass the verified deployment count, e.g. `npm run release:check -- 49` produces `v0.050`. Ordinary builds show `dev`. Repeating a check before publishing produces the same number.
-3. Run `npm run check:pc`, `npm run check:webgl` and `npm run check:webgpu` against the numbered build. Exercise it as described in the [guide](../README.md). Save the static digest printed by the release check. An ordinary build replaces the numbered output.
+3. Run `npm run check:pc` and `TOUCH=1 npm run check:webgpu` against the numbered build. Exercise it as described in the [guide](../README.md). Save the static digest printed by the release check. An ordinary build replaces the numbered output.
 4. Upload the complete `dist/` as static assets with `.build/worker.mjs` and the existing KV binding. Preserve the Worker ID so its Access application stays attached. Include `app.webmanifest`, `app-192.png`, `app-512.png` and `app-maskable.png` with MIME types `application/manifest+json` and `image/png`. Run `node tools/app-icons.mjs` before building if the logo changes.
 5. Immediately before switching traffic, recheck main, the active Worker version, the deployment ID and the count. If any changed, sync and verify what is live. If another session published the same update, skip the switch. Otherwise repeat the checks against the latest main and deployment count. Publish the verified Worker version once at 100% traffic. Changes to source files do not deploy automatically.
-6. Verify the active Worker version and check the public files against the build. In a signed-out browser verify the game opens directly. Confirm `/`, `/pc/`, `/gpu/`, `/water/` and `/inlet/` have the same version under the game name. Keep HTML revalidating so relaunching loads the updated bundles. Record the release tag, main commit, Worker version and digest.
+6. Verify the active Worker version and check the public files against the build. Run `node --use-system-ca --use-env-proxy tools/release-check.mjs` to compare all five pages and their bundles with the numbered build and open the Android and PC starts in signed-out Chromium. Confirm `/`, `/pc/`, `/gpu/`, `/water/` and `/inlet/` have the same version under the game name. Keep HTML revalidating so relaunching loads the updated bundles. Record the release tag, main commit, Worker version and digest.
 
 ## Optional performance report
 

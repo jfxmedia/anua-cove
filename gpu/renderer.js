@@ -30,7 +30,7 @@ async function makeGpuRenderer(canvas, onError, device, adapter, separateSea) {
   const context = canvas.getContext('webgpu')
   const format = navigator.gpu.getPreferredCanvasFormat()
   context.configure({ device, format, alphaMode: 'opaque' })
-  const response = await fetch(ANUA_SHADERS)
+  const response = await fetch(globalThis.anuaFiles?.island ?? ANUA_SHADERS)
   if (!response.ok) throw Error('Could not load the island shaders')
   const library = await response.json()
   const images = textureStore(device, timer.writes),

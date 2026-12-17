@@ -65,6 +65,7 @@ export async function catalogue() {
   }
   const renderer = {
     info: { reset() {} },
+    wind: () => ({ texture: new T.Texture(), update() {} }),
     extensions: { has: () => false },
     capabilities: { maxSamples: 4 },
     domElement: { width: 320, height: 180 },

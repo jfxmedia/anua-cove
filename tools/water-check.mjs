@@ -3,20 +3,10 @@
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
-import { launch } from './browser.mjs'
+import { launchGpu } from './browser.mjs'
 
-const gpu = process.argv.includes('--webgpu')
-const out = 'captures/water-' + (gpu ? 'compute' : 'webgl')
-const browser = await launch(
-  gpu
-    ? [
-        '--enable-unsafe-webgpu',
-        '--use-angle=swiftshader',
-        '--enable-features=Vulkan',
-        '--use-vulkan=swiftshader',
-      ]
-    : [],
-)
+const out = 'captures/water-compute'
+const browser = await launchGpu()
 try {
   await mkdir(out, { recursive: true })
   const root = resolve('dist'),
@@ -43,7 +33,6 @@ try {
     }
     return route.fulfill({ path: file })
   })
-  if (!gpu) await page.addInitScript(() => Object.defineProperty(navigator, 'gpu', { value: undefined }))
   const save = async (name) => {
     await page.screenshot({ path: out + '/' + name + '.png' })
     assert.deepEqual(errors, [])
@@ -52,48 +41,13 @@ try {
   await page.goto('http://127.0.0.1:3191/water/?verify&hour=9.7')
   await page.waitForFunction(() => {
     window.anua?.stop()
-    return (
-      document.body.dataset.ready ||
-      document.getElementById('state').textContent.includes('Could not start')
-    )
+    return document.body.dataset.ready || document.querySelector('#state a')
   })
   assert.deepEqual(errors, [])
   assert(await page.evaluate(() => anua.study.active))
   await save('spring')
-  if (gpu) {
-    const report = await page.evaluate(async () => {
-      const { study, view, renderer } = anua
-      function sample() {
-        view.reset()
-        anua.frame(-2.68, 0.85, -0.53, -0.35, 2.22, 9.7)
-        const target = view.water.wavelets.resolved
-        const data = new Uint8Array(target.width * target.height * 4)
-        renderer.readRenderTargetPixels(target, 0, 0, target.width, target.height, data)
-        return data
-      }
-      study.active = false
-      const base = sample()
-      study.active = true
-      const gl = sample()
-      await document.getElementById('waveBackend').onclick()
-      const wg = sample()
-      let difference = 0,
-        signal = 0
-      for (let i = 0; i < gl.length; i += 4) {
-        signal += Math.abs(base[i] - gl[i]) + Math.abs(base[i + 1] - gl[i + 1])
-        difference += Math.abs(wg[i] - gl[i]) + Math.abs(wg[i + 1] - gl[i + 1])
-      }
-      return { backend: study.waves.backend, dispatches: study.waves.dispatches, signal, difference }
-    })
-    console.log(report)
-    assert.equal(report.backend, 'WebGPU')
-    assert(report.dispatches > 0 && report.signal > 1000)
-    assert(report.difference < 0.05 * report.signal, 'WebGPU wind field differs from WebGL reference')
-    await save('compute')
-    await page.evaluate(() => {
-      document.getElementById('waterView').onchange()
-    })
-  } else assert(await page.locator('#waveBackend').isDisabled())
+  assert.equal(await page.evaluate(() => anua.study.waves.backend), 'WebGPU')
+  assert((await page.evaluate(() => anua.study.waves.dispatches)) > 0)
   assert.equal(await page.locator('#waterBar').count(), 0)
   async function waterAction(id) {
     assert(await page.locator(id).isHidden())
@@ -145,15 +99,15 @@ try {
   }
   const result = await page.evaluate(() => {
     anua.study.frame(26000)
-    return [anua.study.running, anua.study.results.passes.length, anua.renderer.getContext().getError()]
+    return [anua.study.running, anua.study.results.passes.length]
   })
-  assert.deepEqual(result, [false, 2, 0])
+  assert.deepEqual(result, [false, 2])
   await page.setViewportSize({ width: 390, height: 844 })
   await page.evaluate(() => anua.advance(0.02))
   await save('portrait')
   await page.locator('#dismissWater').tap()
   await page.locator('#settings').tap()
-  await page.locator('#waveBackend').scrollIntoViewIfNeeded()
+  await page.locator('#waterTools').scrollIntoViewIfNeeded()
   await save('gear')
   assert.deepEqual(errors, [])
 } finally {

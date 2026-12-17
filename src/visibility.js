@@ -84,7 +84,7 @@ function instances(mesh, selection) {
 // single-transform shaders use this adapter. They never fetch a batch ID,
 // transform or colour texture. Keep the normal buffer path on other revisions.
 export function supportsTileBatches(renderer) {
-  return T.REVISION === '187' && (renderer.isAnuaGPU || renderer.extensions.has('WEBGL_multi_draw'))
+  return T.REVISION === '187' && !!renderer.isAnuaGPU
 }
 
 function visible(box, frustum, layer, extra) {

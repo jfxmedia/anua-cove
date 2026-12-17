@@ -24,7 +24,7 @@ export function sunShadows(world, u, compact) {
   world.traverse((object) => {
     if (!object.isMesh || !object.layers.isEnabled(1)) return
     const moving =
-      (import.meta.env?.MODE === 'water' && object.userData.movingBranch) ||
+      object.userData.movingBranch ||
       object.material.defines.FOLIAGE ||
       object.isSkinnedMesh
     if (moving) {
@@ -55,10 +55,6 @@ export function sunShadows(world, u, compact) {
     key.layers.set(layer)
     renderer.setRenderTarget(buffer)
     withCasters(() => renderer.render(world, key), lists[layer])
-    if (renderer.isWebGLRenderer) {
-      const gl = renderer.getContext()
-      gl.invalidateFramebuffer(gl.DRAW_FRAMEBUFFER, [gl.COLOR_ATTACHMENT0])
-    }
   }
   return {
     passes,

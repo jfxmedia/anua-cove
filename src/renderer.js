@@ -25,22 +25,6 @@ import { followCamera } from './camera.js'
 import { sunShadows } from './shadows.js'
 import { mirrorHeight, refreshMirror } from './reflection.js'
 import { ocean } from './water.js'
-export function makeRenderer(canvas) {
-  const renderer = new T.WebGLRenderer({
-    canvas,
-    alpha: false,
-    powerPreference: 'high-performance',
-    antialias: false,
-  })
-  renderer.info.autoReset = false
-  const gl = renderer.getContext(),
-    ext = gl.getExtension('WEBGL_debug_renderer_info')
-  const driver = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
-  // Three reads MAX_TEXTURE_IMAGE_UNITS at context creation. The split
-  // ocean needs 17 fragment units and 3 vertex units (32 combined guaranteed).
-  renderer.capabilities.separateSea = renderer.capabilities.maxTextures >= 17
-  return { renderer, driver }
-}
 export function createView(renderer, loaded) {
   const compact = false
   if (!loaded.wavesReady) {
@@ -114,7 +98,7 @@ export function createView(renderer, loaded) {
   world.add(stone)
   const chase = followCamera(camera, u)
   const avatar = traveler(world, env, loaded, u)
-  if (import.meta.env?.MODE === 'water') loaded.study.build(env, renderer, world, u)
+  loaded.study?.build(env, renderer, world, u)
   const shadows = sunShadows(world, u, compact)
   const visibility = sceneryVisibility(
     world,
@@ -307,7 +291,7 @@ export function createView(renderer, loaded) {
       })
   }
   function dispose() {
-    if (import.meta.env?.MODE === 'water') loaded.study.dispose()
+    loaded.study?.dispose()
     const materials = new Set(),
       geometries = new Set()
     for (const root of [world, water.waterScene])

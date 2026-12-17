@@ -148,7 +148,7 @@ export function streamLife(world, params, spring) {
       const lift = a.vent ? max(0, 0.58 - hypot(dx, dz)) : 0
       a.x += dt * (u + dx * lift * 1.23 + 0.019 * cos(t * 3.2 + a.spin))
       a.z += dt * (v + dz * lift * 1.23 + 0.016 * sin(t * 2.7 - a.spin))
-      if (import.meta.env?.MODE === 'water' && a.leaf) spring.study.flow.deflect(a, dt)
+      if (a.leaf) spring.study?.flow.deflect(a, dt)
       const y = spring.level(a.x, a.z, t)
       const fade = smooth(0, 0.51, a.age) * smooth(0, 0.74, a.life - a.age)
       if (a.leaf) {

@@ -68,13 +68,6 @@
       </div>
       <div id="results" role="status" hidden></div>
       <label class="row"
-        >Renderer
-        <select id="backend">
-          <option value="auto">Prefer WebGPU</option>
-          <option value="webgl">WebGL 2</option>
-        </select></label
-      >
-      <label class="row"
         >Resolution
         <select id="scale"></select
       ></label>
@@ -82,8 +75,7 @@
       <div id="pacing"></div>
       <button id="run">Run 20 s comparison</button>
       <small id="details"
-        >Switching renderer reloads this study. The comparison starts a fresh storm and crosses the
-        waterline twice.</small
+        >The comparison starts a fresh storm and crosses the waterline twice.</small
       >
     </aside>
     <footer>
@@ -123,7 +115,7 @@
     <div id="loading" role="status">
       <h1>Anua Cove</h1>
       <span class="eyebrow" id="progress">Entering the inlet</span
-      ><a id="retry" hidden>Retry in WebGL 2</a>
+      ><a id="retry" hidden>Retry</a>
     </div>
     <script type="module" src="./app.js"></script>
   </body>

@@ -787,7 +787,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   copy.renderOrder = 1
   copy.frustumCulled = false
   waterScene.add(copy, plane)
-  if (import.meta.env?.MODE === 'water') swash.spring.study.shade(plane.material, copy.material)
+  swash.spring?.study?.shade(plane.material, copy.material)
   let random = rng(1234)
   const wash = rockSpray(swash, compact)
   const sheets = rockSheets(swash)
@@ -879,7 +879,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
         (1 + 0.92 * body.depth)
     }
     const y = swash.level(x, z, t)
-    if (import.meta.env?.MODE === 'water') swash.spring.study.fish.disturb(x, z, amplitude)
+    swash.spring?.study?.fish.disturb(x, z, amplitude)
     swash.local(x).splash(x, z, amplitude)
     wavelets.disturb(x, z, amplitude)
     const slot = index++ % 7
@@ -946,7 +946,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     wash.step(t, p, emit, onBreak, crossing)
     sheets.step(t, p, emit)
     lips.step(t, p, collapse)
-    if (import.meta.env?.MODE === 'water') swash.spring.study.step(t, p, impact, emit, wavelets.wake)
+    swash.spring?.study?.step(t, p, impact, emit, wavelets.wake)
     haze.step(t)
     air.step(t, p)
     drifting.step(t)

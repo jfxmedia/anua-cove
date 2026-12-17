@@ -70,8 +70,7 @@
 }
 #waterScore th,
 #waterScore small,
-#waterDetails,
-#waveInfo {
+#waterDetails {
   color: #c5d9d3;
   font-size: 11px;
   font-weight: 400;
@@ -84,12 +83,6 @@
   right: 3px;
   top: 3px;
   font-size: 22px;
-}
-#waveInfo {
-  display: block;
-  max-width: 360px;
-  white-space: normal;
-  line-height: 1.45;
 }
 .menu #waterScore,
 .testing #waterScore,

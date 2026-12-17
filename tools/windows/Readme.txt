@@ -17,9 +17,8 @@ flag. This shortcut requests the high-performance GPU for a new instance
 dedicated to Anua Cove. It cannot turn on a GPU disabled by the laptop.
 
 Press M to check WebGPU and the graphics adapter. Chrome can limit
-the model details. The PC window starts at the western beach and uses
-enhanced WebGL 2 if WebGPU cannot start. Close settings and press B
-to run the 40-second coast walk.
+the model details. The PC window requires WebGPU and starts at the
+western beach. Close settings and press B to run the 40-second coast walk.
 For a direct comparison, match the internal resolution and first-person
 view of your previous run. Copy summary keeps the results local.
 

@@ -3,7 +3,6 @@ import { springView, duration, shot, measurement } from './route.js'
 
 export function controls(study, game) {
   const { player, starts } = game
-  starts.set(null, springView)
   starts.set('spring', springView)
   const $ = (id) => document.getElementById(id)
   const body = document.body
@@ -28,8 +27,6 @@ export function controls(study, game) {
   $('benchmark').insertAdjacentHTML(
     'beforebegin',
     `
-    <button class="action" id="waveBackend">Wind waves <small></small></button>
-    <small id="waveInfo" role="status">The island uses WebGL 2. Try WebGPU for short wind waves in Enhanced.</small>
     <details id="waterTools">
       <summary>Water tests</summary>
       <div class="row pixels">
@@ -52,12 +49,9 @@ export function controls(study, game) {
   const selector = $('waterView'),
     score = $('waterScore')
   const mode = $('waterMode'),
-    branch = $('branch'),
-    gpu = $('waveBackend'),
-    info = $('waveInfo')
+    branch = $('branch')
   let run = null,
-    results = null,
-    switching = false
+    results = null
   const viewNames = Array.from(selector.options, (o) => o.value)
   selector.value = viewNames.includes(game.start) ? game.start : 'spring'
   function updateBranch() {
@@ -68,7 +62,6 @@ export function controls(study, game) {
     mode.textContent = study.active ? 'Enhanced' : 'Original'
     mode.setAttribute('aria-pressed', study.active)
     branch.hidden = !study.active || selector.value !== 'spring'
-    gpu.querySelector('small').textContent = study.waves.backend + ' · Switch'
     updateBranch()
   }
   function go(key) {
@@ -110,34 +103,6 @@ export function controls(study, game) {
     study.flow.down = !study.flow.down
     updateBranch()
   }
-  gpu.onclick = async () => {
-    switching = true
-    gpu.disabled = true
-    info.textContent = 'Checking wind wave support…'
-    try {
-      await study.waves.useGPU(() => {
-        stop()
-        labels()
-        info.textContent = 'WebGPU connection lost. Wind waves are back on WebGL 2.'
-        game.note('Wind waves switched to WebGL 2')
-      })
-      info.textContent = 'Enhanced wind waves use ' + study.waves.backend + '. The island uses WebGL 2.'
-    } catch {
-      info.textContent = 'WebGPU is unavailable here. Wind waves will continue on WebGL 2.'
-    } finally {
-      switching = false
-      gpu.disabled = false
-      labels()
-    }
-  }
-  if (study.waves.native) {
-    gpu.hidden = true
-    info.textContent = 'WebGPU renders the full island and computes the Enhanced wind waves.'
-  } else if (!navigator.gpu) {
-    gpu.disabled = true
-    info.textContent = 'WebGPU is unavailable in this browser. Wind waves use WebGL 2.'
-  }
-
   function beginPass(enhanced) {
     game.reset()
     game.setPerspective(false)
@@ -153,10 +118,6 @@ export function controls(study, game) {
   function compare() {
     game.closeSettings()
     if (game.busy() || run) return
-    if (switching) {
-      game.note('Finish switching wave modes first')
-      return
-    }
     game.lockOff()
     score.hidden = true
     run = {

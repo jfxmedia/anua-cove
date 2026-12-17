@@ -4,25 +4,7 @@ import * as T from 'three'
 
 const nextPaint = () => new Promise((done) => requestAnimationFrame(done))
 
-// One fence per load. Never spin or use a blocking finish/readback in the game.
-export async function settleGpu(gl, pause = nextPaint) {
-  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
-  if (!fence) return
-  try {
-    gl.flush()
-    const deadline = performance.now() + 8000
-    do {
-      await pause()
-      if (gl.isContextLost() || gl.clientWaitSync(fence, 0, 0) !== gl.TIMEOUT_EXPIRED) break
-    } while (performance.now() < deadline)
-  } finally {
-    gl.deleteSync(fence)
-  }
-}
-
-// One real primitive per batch creates the GL attribute bindings and primes
-// driver variants (including MSAA alpha-to-coverage) that linking alone misses.
-// A geometry can be shared by several instance batches.
+// Warm up one primitive per batch, including shared geometry.
 export function drawSamples(renderer, scene, camera, target) {
   const states = [],
     batches = [],
@@ -103,8 +85,7 @@ export async function prepareCove(
   camera.position.set(0, 1.6, 0)
   camera.rotation.y = Math.PI
   try {
-    // The cove shades in linear offscreen targets. Compiling for the screen
-    // would create different program keys in WebGLRenderer.
+    // Prepare the same linear offscreen targets used by the island.
     shadows.initTargets(renderer)
     renderer.setRenderTarget(target)
     const ready = Promise.all([

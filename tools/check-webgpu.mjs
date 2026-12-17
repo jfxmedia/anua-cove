@@ -1,6 +1,6 @@
 // Exercise the built island offline, including real WebGPU draws and compute.
 // SwiftShader checks correctness only. Do not publish these timings as FPS.
-import { launch } from './browser.mjs'
+import { launchGpu } from './browser.mjs'
 import { checkSwashFront } from './swash-front-check.mjs'
 import { checkRefraction } from './refraction-check.mjs'
 import assert from 'node:assert/strict'
@@ -11,15 +11,11 @@ import sharp from 'sharp'
 const root = resolve('dist')
 const folder = process.env.TOUCH ? 'captures/webgpu-touch' : 'captures/webgpu'
 await mkdir(folder, { recursive: true })
-const browser = await launch([
-  '--enable-unsafe-webgpu',
-  '--use-angle=swiftshader',
-  '--enable-features=Vulkan',
-  '--use-vulkan=swiftshader',
-])
+const browser = await launchGpu()
 const errors = []
 const touch = !!process.env.TOUCH
-const url = 'http://127.0.0.1:45872/gpu/?verify&stats=0&hour=9.7'
+const route = touch ? '/' : '/gpu/'
+const url = 'http://127.0.0.1:45872' + route + '?verify&stats=0&hour=9.7'
 async function open(supported) {
   const page = await browser.newPage({
     viewport: touch ? { width: 320, height: 480 } : { width: 480, height: 288 },
@@ -34,7 +30,7 @@ async function open(supported) {
     assets = false
   await page.route('**/*', async (r) => {
     const { pathname, origin } = new URL(r.request().url())
-    const path = resolve(root, '.' + (pathname === '/gpu/' ? '/gpu/index.html' : pathname))
+    const path = resolve(root, '.' + (pathname === route ? route + 'index.html' : pathname))
     if (
       origin !== 'http://127.0.0.1:45872' ||
       !path.startsWith(root + '/') ||
@@ -86,12 +82,13 @@ async function open(supported) {
 }
 try {
   const unsupported = await open(false)
-  assert.equal(await unsupported.locator('#state a').getAttribute('href'), '/water/')
+  assert.match(await unsupported.locator('#state').textContent(), /needs WebGPU/)
+  assert.equal(await unsupported.locator('#state a').getAttribute('href'), url)
   assert.deepEqual(await unsupported.evaluate(() => window.graphics), [])
   await unsupported.close()
   const page = await open(true)
   assert.deepEqual(errors, [])
-  assert.equal(await page.evaluate(() => document.body.dataset.ready), 'true')
+  assert.equal(await page.getAttribute('body', 'data-ready'), 'true', await page.locator('#state').textContent())
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
   assert.match(await page.locator('#resolution').textContent(), /WebGPU/)
   const caps = await page.evaluate(() => anua.renderer.capabilities)
@@ -126,7 +123,9 @@ try {
     console.log(name, info.calls, 'draws', info.triangles, 'triangles')
     assert.deepEqual(errors, [])
   }
-  await capture('spring')
+  const start = touch ? 'beach' : 'spring'
+  assert.equal(await page.locator('#waterView').inputValue(), start)
+  await capture('opening-' + start)
   const reference = touch ? 'balanced' : 'full'
   assert.equal(await page.locator('#effectScale').inputValue(), reference)
   const original = await page.evaluate(() => anua.view.effects)

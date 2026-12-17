@@ -1,90 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { gpuTiming } from '../src/gpu-timing.js'
-import { walkProfile } from '../src/telemetry.js'
-
-function mock() {
-  let current = null,
-    serial = 0
-  const queries = new Set()
-  return {
-    queries,
-    disjoint: false,
-    ready: true,
-    QUERY_RESULT_AVAILABLE: 1,
-    QUERY_RESULT: 2,
-    getExtension: () => ({ TIME_ELAPSED_EXT: 11, GPU_DISJOINT_EXT: 12, QUERY_COUNTER_BITS_EXT: 13 }),
-    getParameter(k) {
-      assert.equal(k, 12)
-      const was = this.disjoint
-      this.disjoint = false
-      return was
-    },
-    getQuery: (target, k) => (target === 11 && k === 13 ? 64 : 0),
-    isContextLost: () => false,
-    createQuery() {
-      const q = { elapsed: 0 }
-      queries.add(q)
-      return q
-    },
-    beginQuery(target, q) {
-      assert.equal(target, 11)
-      assert.equal(current, null)
-      assert(queries.has(q))
-      current = q
-    },
-    endQuery(target) {
-      assert.equal(target, 11)
-      current.elapsed = ++serial * 1e6
-      current = null
-    },
-    getQueryParameter(q, param) {
-      if (param === 1) return this.ready
-      assert.equal(param, 2)
-      assert(this.ready)
-      return q.elapsed
-    },
-    deleteQuery(q) {
-      assert(!current)
-      assert(queries.delete(q))
-    },
-  }
-}
-
-test('unavailable GPU clocks leave the walk usable with CPU and frame timing', () => {
-  assert.equal(gpuTiming({ getExtension: () => null }), null)
-  assert.equal(gpuTiming({ ...mock(), getQuery: () => 0 }), null)
-})
-
-test('sampled queries never wait, never overlap, reuse resources, and drop disjoint results', () => {
-  const gl = mock()
-  const timer = gpuTiming(gl)
-  assert.equal(timer.sample(0), null)
-  const a = timer.sample(0.5)
-  a.mark('scenery')
-  a.mark('exposure')
-  a.mark()
-  assert.deepEqual(a.values, {})
-  gl.ready = false
-  assert.equal(timer.sample(1), null)
-  assert.deepEqual(a.values, {})
-  gl.ready = true
-  const b = timer.sample(2)
-  assert.deepEqual(a.values, { scenery: 1, exposure: 2 })
-  b.mark('mirror')
-  b.mark('exposure')
-  b.mark()
-  gl.disjoint = true
-  const c = timer.sample(3)
-  assert.deepEqual(b.values, {})
-  c.mark('lighting')
-  c.mark('exposure')
-  c.mark()
-  assert.equal(gl.queries.size, 2)
-  timer.dispose()
-  assert.deepEqual(c.values, { lighting: 5, exposure: 6 })
-  assert.equal(gl.queries.size, 0)
-})
+import { walkProfile, walkSummary } from '../src/telemetry.js'
 
 test('per-stage timings distinguish missed deadlines, simulation cadence and sampled mirror frames', () => {
   const work = [
@@ -105,8 +21,6 @@ test('per-stage timings distinguish missed deadlines, simulation cadence and sam
   assert.deepEqual(beach.gpuMs, {})
 })
 
-import { walkSummary } from '../src/telemetry.js'
-
 test('clipboard summary includes renderer, intervals by section and no raw trace or browser identity', () => {
   const sections = walkProfile(
     [12],
@@ -126,7 +40,7 @@ test('clipboard summary includes renderer, intervals by section and no raw trace
     ...sections.trail,
     driver: 'Test GPU',
     browser: 'private UA',
-    renderer: 'Three.js WebGL 2',
+    renderer: 'Three.js WebGPU',
     resolution: '800 × 600',
     view: 'First person',
     shoreImplementation: 'WebAssembly',

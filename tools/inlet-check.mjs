@@ -2,22 +2,12 @@ import assert from 'node:assert/strict'
 import { resolve } from 'node:path'
 import { createHash } from 'node:crypto'
 import sharp from 'sharp'
-import { launch } from './browser.mjs'
+import { launchGpu } from './browser.mjs'
 import { files } from '../inlet/assets.js'
 
-const gpu = process.argv.includes('--webgpu')
 const hosted = process.argv.includes('--hosted')
-const backend = gpu ? 'webgpu' : 'webgl'
-const browser = await launch(
-  gpu
-    ? [
-        '--enable-unsafe-webgpu',
-        '--use-angle=swiftshader',
-        '--enable-features=Vulkan',
-        '--use-vulkan=swiftshader',
-      ]
-    : [],
-)
+const backend = 'webgpu'
+const browser = await launchGpu()
 const origin = 'http://127.0.0.1:59621'
 const errors = []
 try {
@@ -49,16 +39,15 @@ try {
     errors.push('Unexpected external request ' + u.origin)
     return route.abort()
   })
-  await page.goto(origin + '/inlet/?verify&backend=' + backend)
+  await page.goto(origin + '/inlet/?verify')
   await page.waitForFunction(() => window.inlet || window.inletError)
   const api = await page.evaluate(() => window.inlet?.api || window.inletError)
-  assert.equal(api, gpu ? 'WebGPU' : 'WebGL 2')
+  assert.equal(api, 'WebGPU')
   async function step(ticks) {
     return page.evaluate(async (n) => {
       const sim = window.inlet
       sim.advance(n)
-      if (sim.renderer.backend.isWebGPUBackend)
-        await sim.renderer.backend.device.queue.onSubmittedWorkDone()
+      await sim.renderer.backend.device.queue.onSubmittedWorkDone()
       const s = sim.model
       return {
         view: sim.view,
@@ -113,7 +102,7 @@ try {
   assert.ok(downstream.stuck > 0)
   assert.ok(downstream.fish.every((mode) => mode === 'shelter'))
   await capture('overhead')
-  // Compare the simulated fields and object states at the same tick across APIs.
+  // Check the simulated fields and object states at a fixed tick.
   const state = await page.evaluate(() => {
     const { flow, fish, leaves, film, foam } = window.inlet.model
     return JSON.stringify([

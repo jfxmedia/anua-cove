@@ -6,7 +6,6 @@ import {
   vec4,
   float,
   uniform,
-  uv,
   dot,
   normalize,
   sin,
@@ -119,28 +118,13 @@ function waveTile(renderer, { t, rain }) {
     slope.addAssign(delta.mul(ring).mul(age.oneMinus()).mul(rain).mul(1.38))
     return vec4(slope.mul(1.55).add(0.5), height.mul(15).add(0.5), 1)
   })
-  if (renderer.backend.isWebGPUBackend) {
-    const map = new T.StorageTexture(size, size)
-    map.wrapS = map.wrapT = T.RepeatWrapping
-    const pass = Fn(() => {
-      const p = vec2(globalId.xy).add(0.5).div(size)
-      textureStore(map, globalId.xy, evaluate(p)).toWriteOnly()
-    })().compute([size / 8, size / 8, 1], [8, 8, 1])
-    return { map, draw: () => renderer.compute(pass) }
-  }
-  const target = new T.RenderTarget(size, size, { depthBuffer: false })
-  target.texture.wrapS = target.texture.wrapT = T.RepeatWrapping
-  const mat = new T.NodeMaterial()
-  mat.fragmentNode = evaluate(uv())
-  const quad = new T.QuadMesh(mat)
-  return {
-    map: target.texture,
-    draw() {
-      renderer.setRenderTarget(target)
-      quad.render(renderer)
-      renderer.setRenderTarget(null)
-    },
-  }
+  const map = new T.StorageTexture(size, size)
+  map.wrapS = map.wrapT = T.RepeatWrapping
+  const pass = Fn(() => {
+    const p = vec2(globalId.xy).add(0.5).div(size)
+    textureStore(map, globalId.xy, evaluate(p)).toWriteOnly()
+  })().compute([size / 8, size / 8, 1], [8, 8, 1])
+  return { map, draw: () => renderer.compute(pass) }
 }
 
 export function water(scene, renderer, { maps }, state) {

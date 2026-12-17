@@ -17,17 +17,17 @@ Choose the saved **anua-cove** environment for a new task. Each task gets an iso
 1. For a new change, inspect the clean checkout and open PRs, fetch `origin` and create a uniquely named branch from `origin/main` as above. Follow the pull sequence below. If the request continues unfinished work, check the PR state, head SHA and local edits first. Resume that branch only when ownership is clear. A merged PR starts a new task from main.
 2. Some cloud checkouts fetch only main. Check `git config --get-all remote.origin.fetch`. If it covers only main, verify your published branch with `git ls-remote --heads origin "refs/heads/$branch"` using its exact name in `branch`. Fetch it explicitly with `git fetch --no-tags origin "refs/heads/$branch:refs/remotes/origin/$branch"`. On that clean branch, use `git pull --ff-only origin "$branch"` for the upstream pull if Git cannot resolve the upstream. Still integrate main separately.
 3. In each shell, use `export npm_config_cache=/workspace/.npm-cache`. Match `.nvmrc` and run `npm ci --no-fund --no-audit` if dependencies are absent or the Node version or dependency files changed. Use `npm run dev` for live editing at the root. Check the port is free or already serving this checkout.
-4. For all five pages, run `npm run check` and then `npm start`. Rebuild after edits. Vite can return the root HTML with status 200 for `/water/`, `/gpu/` and `/pc/`. Verify the page title and actual renderer before comparing views.
+4. To check all five pages, run `npm run check` and then `npm start`. Rebuild after edits to shaders or the material catalogue. Restart Vite to refresh the development shader library.
 
 | Built path | Expected starting point |
 | --- | --- |
-| `/` | WebGL 2, western beach in a regular tab |
-| `/water/` | WebGL 2 water study, spring |
+| `/` | WebGPU, western beach in a regular tab |
+| `/water/` | WebGPU water study, spring |
 | `/gpu/` | WebGPU water study, spring |
-| `/pc/` | Western beach, high-performance WebGPU request with WebGL 2 fallback |
-| `/inlet/` | Separate inlet study |
+| `/pc/` | Western beach, high-performance WebGPU request |
+| `/inlet/` | Separate WebGPU inlet study |
 
-For a matched shore comparison, use `/water/?start=east&hour=9.7` and `/gpu/?start=east&hour=9.7`. Match effect settings, resolution and simulation time too. See the [eastern pool observations](docs/TIDE-POOL.md#eastern-shelf) and [renderer comparison](docs/WEBGPU.md).
+For the [eastern pools](docs/TIDE-POOL.md#eastern-shelf), use `/?start=east&hour=9.7`. When comparing changes, match effect settings, resolution and simulation time. See [WebGPU](docs/WEBGPU.md).
 
 ### Shared local clone
 
@@ -68,11 +68,11 @@ Use a GitHub issue or the task brief for ownership. Reserve shared wiring for on
 ## Checks and review
 
 - `npm run check` runs simulation, privacy and Git isolation tests, builds the game, checks shipped assets and bundles the Worker into .build/ outside the public tree.
-- `npm run check:webgl` needs a built dist/ and Chromium. Set CHROME to the executable if needed. It runs the shadow edge fixture, limited-sampler views and the first-turn GPU checks offline. Captures stay in captures/.
-- `npm run check:webgpu` exercises the island renderer. `npm run check:pc` checks an isolated Chrome app window, the existing Windows shortcut, the WebGPU preference, beach spawn and WebGL fallback. Both run locally against dist/.
-- For each release, run [the numbered release checks](docs/HOSTING.md#updating-the-cove) and all three browser checks. Every release includes the PC page and all existing game links at the same version.
+- The browser checks run offline against dist/ in Chromium. Set CHROME to the executable if needed. Captures stay in captures/.
+- `npm run check:webgpu` starts at the spring. Set `TOUCH=1` for the main beach and two-thumb controls. `npm run check:pc` checks the Windows app launch, high-performance adapter request, beach start and unsupported devices.
+- For each release run the [numbered build and browser checks](docs/HOSTING.md#updating-the-cove). All existing game links ship at the same version.
 - `npm start` serves dist/ locally on port 3000. Set PORT for concurrent previews. `node tools/standalone.mjs` regenerates the portable HTML. Neither build output is checked in.
-- The GitHub workflow runs **Test and build** on PRs targeting main or manual dispatch. It has read-only repository permissions, no deployment credentials, and cancels superseded jobs for the same PR. Use standard public-repository runners. Keep paid features off. Device and WebGL reviews remain separate.
+- The GitHub workflow runs **Test and build** on PRs targeting main or manual dispatch. It has read-only repository permissions, no deployment credentials, and cancels superseded jobs for the same PR. Use standard public-repository runners. Keep paid features off. Device and WebGPU reviews remain separate.
 
 Run this sequence before starting work, before every push including the first and immediately before each merge. Preserve local changes before integrating. Inspect any remote changes and resolve unexpected divergence before continuing.
 

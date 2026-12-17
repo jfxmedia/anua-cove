@@ -11,26 +11,14 @@ import { clamp } from '../src/coast.js'
 const el = (id) => document.getElementById(id)
 const params = new URLSearchParams(location.search)
 const verify = params.has('verify')
-const forced = params.get('backend') === 'webgl'
 let failed = false
-function address(gl) {
-  const url = new URL(location.href)
-  if (gl) url.searchParams.set('backend', 'webgl')
-  else url.searchParams.delete('backend')
-  url.searchParams.set('scale', el('scale').value || '100')
-  return url.href
-}
-function fail(error, allowFallback) {
+function fail(error) {
   if (failed) return
   failed = true
-  if (allowFallback && !forced && !verify) {
-    location.replace(address(true))
-    return
-  }
   console.error(error)
   el('loading').hidden = false
   el('progress').textContent = 'Could not start this view. ' + error.message
-  el('retry').href = address(true)
+  el('retry').href = location.href
   el('retry').hidden = false
   if (verify) window.inletError = String(error)
 }
@@ -75,13 +63,8 @@ function sound() {
 }
 
 function adapter(renderer) {
-  if (renderer.backend.isWebGPUBackend) {
-    const info = renderer.backend.device.adapterInfo
-    return info?.description || [info?.vendor, info?.architecture].filter(Boolean).join(' ') || 'WebGPU'
-  }
-  const gl = renderer.getContext()
-  const ext = gl.getExtension('WEBGL_debug_renderer_info')
-  return gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER)
+  const info = renderer.backend.device.adapterInfo
+  return info?.description || [info?.vendor, info?.architecture].filter(Boolean).join(' ') || 'WebGPU'
 }
 async function start() {
   let storage
@@ -92,15 +75,15 @@ async function start() {
   const scale = el('scale')
   for (const n of percentages) scale.add(new Option(n + '%', n))
   scale.value = percentages.includes(requested) ? requested : readResolution(storage)
-  el('backend').value = forced ? 'webgl' : 'auto'
-  el('backend').onchange = () => location.assign(address(el('backend').value === 'webgl'))
-
-  const renderer = new T.WebGPURenderer({ forceWebGL: forced || !navigator.gpu, antialias: false })
-  renderer.onDeviceLost = (info) =>
-    fail(new Error(info.message || 'Graphics device lost'), renderer.backend.isWebGPUBackend)
+  if (!navigator.gpu) throw new Error('WebGPU is required. Try an updated Chrome browser.')
+  // Select the WebGPU backend directly. Three's convenience renderer
+  // otherwise retries the launch using a different graphics API.
+  const renderer = new T.Renderer(new T.WebGPUBackend({ antialias: false }))
+  renderer.library = new T.StandardNodeLibrary()
+  renderer.isWebGPURenderer = true
+  renderer.onDeviceLost = (info) => fail(new Error(info.message || 'Graphics device lost'))
   await renderer.init()
-  const gpu = !!renderer.backend.isWebGPUBackend
-  const api = gpu ? 'WebGPU' : 'WebGL 2'
+  const api = 'WebGPU'
   const device = adapter(renderer)
   el('api').textContent = api
   const canvas = renderer.domElement
@@ -432,15 +415,15 @@ async function start() {
       }
       requestAnimationFrame(loop)
     } catch (e) {
-      fail(e, gpu)
+      fail(e)
     }
   }
   resize()
   try {
     draw()
-    if (gpu) await renderer.backend.device.queue.onSubmittedWorkDone()
+    await renderer.backend.device.queue.onSubmittedWorkDone()
   } catch (e) {
-    fail(e, gpu)
+    fail(e)
     return
   }
   if (failed) return
@@ -469,4 +452,4 @@ async function start() {
     }
   } else requestAnimationFrame(loop)
 }
-start().catch((error) => fail(error, false))
+start().catch(fail)

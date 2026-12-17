@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import { drawSamples, settleGpu } from '../src/startup.js'
+import { drawSamples } from '../src/startup.js'
 import { sunShadows } from '../src/shadows.js'
 import { sceneryVisibility } from '../src/visibility.js'
 import { openingFrames } from '../src/telemetry.js'
@@ -102,50 +102,6 @@ test('preparing every pass preserves tiled culling when the camera turns', () =>
     assert.equal(o.geometry.drawRange.count, g.index.count)
   }
   v.dispose()
-})
-
-test('GPU readiness polls across frames, never blocks, and releases the fence', async () => {
-  const fence = {}
-  for (const outcome of ['ready', 'failed', 'lost', 'missing']) {
-    const calls = []
-    const gl = {
-      SYNC_GPU_COMMANDS_COMPLETE: 1,
-      TIMEOUT_EXPIRED: 2,
-      CONDITION_SATISFIED: 3,
-      WAIT_FAILED: 4,
-      fenceSync(mode, options) {
-        assert.deepEqual([mode, options], [1, 0])
-        return outcome === 'missing' ? null : fence
-      },
-      deleteSync(f) {
-        assert.equal(f, fence)
-        calls.push('delete')
-      },
-      isContextLost() {
-        return outcome === 'lost'
-      },
-      flush() {
-        calls.push('flush')
-      },
-      clientWaitSync(f, flags, timeout) {
-        assert.equal(f, fence)
-        assert.equal(flags, 0)
-        assert.equal(timeout, 0)
-        calls.push('poll')
-        if (calls.length === 3) return this.TIMEOUT_EXPIRED
-        return outcome === 'failed' ? this.WAIT_FAILED : this.CONDITION_SATISFIED
-      },
-    }
-    await settleGpu(gl, async () => calls.push('yield'))
-    assert.deepEqual(
-      calls,
-      outcome === 'missing'
-        ? []
-        : outcome === 'lost'
-          ? ['flush', 'yield', 'delete']
-          : ['flush', 'yield', 'poll', 'yield', 'poll', 'delete'],
-    )
-  }
 })
 
 test('opening stats retain a brief hitch and stop after 15 seconds', () => {

@@ -1,7 +1,7 @@
-import { launch } from './browser.mjs'
+import { launchGpu } from './browser.mjs'
 import { readFile } from 'node:fs/promises'
 import assert from 'node:assert/strict'
-const browser = await launch()
+const browser = await launchGpu()
 try {
   const page = await browser.newPage({
     viewport: { width: 720, height: 450 },
@@ -37,8 +37,8 @@ try {
     { timeout: 180000 },
   )
   const actual = await page.evaluate(() => {
-    const g = anua.renderer.getContext()
-    return [g.drawingBufferWidth, g.drawingBufferHeight, anua.view.indirect.mode, anua.view.swash.pool.w]
+    const canvas = anua.renderer.domElement
+    return [canvas.width, canvas.height, anua.view.indirect.mode, anua.view.swash.pool.w]
   })
   assert.deepEqual(actual, [900, 563, 'off', 80])
   console.log('Drawing buffer, GI, pool width', actual)
@@ -55,7 +55,6 @@ try {
   assert(before - after > 1)
   assert.deepEqual(errors, [])
   console.log('Offline launch and forward movement', before, after, 'errors', errors)
-  await page.screenshot({ path: 'docs/start/offline.png' })
 } finally {
   await browser.close()
 }
