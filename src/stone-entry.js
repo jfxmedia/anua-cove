@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { seaDefines, seaMapsGLSL } from './material-arrays.js'
 import { first } from './atmosphere.js'
 
 // A thin, expanding crown tears into ballistic drops. As the cavity closes
@@ -38,6 +39,7 @@ export function stoneEntry(waterScene, uniforms, swash) {
   g.setAttribute('position', new T.BufferAttribute(coords, 3).setUsage(T.DynamicDrawUsage))
   g.setAttribute('film', new T.BufferAttribute(film, 3).setUsage(T.DynamicDrawUsage))
   const material = new T.ShaderMaterial({
+    defines: seaDefines(uniforms),
     uniforms,
     transparent: true,
     side: T.DoubleSide,
@@ -54,9 +56,9 @@ export function stoneEntry(waterScene, uniforms, swash) {
       }`,
     fragmentShader:
       first +
+      seaMapsGLSL +
       `
       uniform sampler2D depth;
-      uniform highp sampler2DArray seaMaps;
       uniform vec2 size;
       varying vec3 point,aeration;
       varying vec2 sheet;
@@ -64,8 +66,8 @@ export function stoneEntry(waterScene, uniforms, swash) {
         // Stretch the same capillary pattern with the expanding sheet.
         // Thin patches break up before the denser rim sheds its droplets.
         vec2 uv=vec2(sheet.x,sheet.y*.19);
-        vec3 pores=texture(seaMaps,vec3(uv,0.)).rgb;
-        vec2 fold=texture(seaMaps,vec3(uv*2.,1.)).rg-.5;
+        vec3 pores=foamAt(uv).rgb;
+        vec2 fold=chopAt(uv*2.).rg-.5;
         float holes=smoothstep(.19,.52,pores.g+.18*pores.b+.27*aeration.z);
         float alpha=aeration.x*mix(1.,holes,smoothstep(.22,.79,sheet.y));
         vec3 n=normalize(cross(dFdx(point),dFdy(point)));

@@ -36,6 +36,9 @@ export function makeRenderer(canvas) {
   const gl = renderer.getContext(),
     ext = gl.getExtension('WEBGL_debug_renderer_info')
   const driver = ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER)
+  // Three reads MAX_TEXTURE_IMAGE_UNITS at context creation. The split
+  // ocean needs 17 fragment units and 3 vertex units (32 combined guaranteed).
+  renderer.capabilities.separateSea = renderer.capabilities.maxTextures >= 17
   return { renderer, driver }
 }
 export function createView(renderer, loaded) {
@@ -78,7 +81,11 @@ export function createView(renderer, loaded) {
   u.bladeAtlas = uniform(loaded.tex.blade)
   const layers = materialArrays(renderer, loaded.tex)
   u.terrainMaps = uniform(layers.terrain)
-  u.seaMaps = uniform(layers.sea)
+  if (layers.sea) u.seaMaps = uniform(layers.sea)
+  else {
+    u.foamMap = uniform(loaded.tex.foam)
+    u.chopMap = uniform(loaded.tex.capillary)
+  }
   u.sandReflection = uniform(null)
   u.mirrorVP = uniform(new T.Matrix4())
   u.multisample = uniform(!compact && renderer.capabilities.maxSamples >= 4)

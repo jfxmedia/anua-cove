@@ -5,7 +5,7 @@ function bindings(device, p) {
   const entries = [
     { binding: 0, visibility: 3, buffer: { hasDynamicOffset: true, minBindingSize: p.slots * 16 } },
   ]
-  for (const { name, type, binding, visibility } of p.textures) {
+  for (const { name, type, binding, visibility, samplerVisibility } of p.textures) {
     const compare = type === 'sampler2DShadow'
     const raw = ['rotations', 'boneTexture', 'depth'].includes(name)
     const viewDimension = type === 'sampler3D' ? '3d' : type === 'sampler2DArray' ? '2d-array' : '2d'
@@ -14,9 +14,10 @@ function bindings(device, p) {
       visibility,
       texture: { viewDimension, sampleType: compare ? 'depth' : raw ? 'unfilterable-float' : 'float' },
     })
+    if (!samplerVisibility) continue
     entries.push({
       binding: binding + 1,
-      visibility,
+      visibility: samplerVisibility,
       sampler: {
         type: compare ? 'comparison' : raw ? 'non-filtering' : 'filtering',
       },
@@ -96,9 +97,10 @@ export function materialPipelines(device, library, geometry, parameters, images)
     }
     if (changed) {
       const entries = [{ binding: 0, resource: { buffer: parameters.buffer, size: p.slots * 16 } }]
-      for (const [i, { binding }] of p.textures.entries()) {
+      for (const [i, { binding, samplerVisibility }] of p.textures.entries()) {
         const { view, sampler } = cached.images[i]
-        entries.push({ binding, resource: view }, { binding: binding + 1, resource: sampler })
+        entries.push({ binding, resource: view })
+        if (samplerVisibility) entries.push({ binding: binding + 1, resource: sampler })
       }
       cached.group = device.createBindGroup({ label: p.id, layout: p.layout, entries })
     }

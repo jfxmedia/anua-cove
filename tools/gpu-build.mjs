@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { build } from 'esbuild'
 import { compile } from './gpu-shaders.mjs'
+import { textureRequirements } from '../gpu/texture-limits.js'
 
 const define = { 'import.meta.env.MODE': '"water"', 'import.meta.env.ANUA_GPU': 'true' }
 const dir = 'dist/gpu/'
@@ -26,18 +27,23 @@ function moduleId(code) {
 }
 for (const [id, source] of Object.entries(sources)) {
   const p = compile(source)
-  for (const stage of [1, 2]) {
-    if (p.textures.filter((t) => t.visibility & stage).length > 16) throw Error('Sampler limit in ' + id)
-  }
+  if (source.defines.SEPARATE_SEA) p.separateSea = true
   p.vertex = moduleId(p.vertex)
   p.fragment = moduleId(p.fragment)
   programs[id] = p
 }
-const library = JSON.stringify({ programs, modules: [...ids.keys()] })
+// Include the peak in the JS bundle so device creation doesn't need to
+// wait for the shader library or serialize it with scene asset downloads.
+const required = textureRequirements(Object.values(programs))
+const library = JSON.stringify({ programs, modules: [...ids.keys()], required })
 const shaders = 'island-' + digest(library) + '.json'
 const { outputFiles } = await build({
   entryPoints: ['src/main.js'],
-  define: { ...define, ANUA_SHADERS: JSON.stringify('/gpu/' + shaders) },
+  define: {
+    ...define,
+    ANUA_SHADERS: JSON.stringify('/gpu/' + shaders),
+    ANUA_SEA_LIMITS: JSON.stringify(required),
+  },
   bundle: true,
   minify: true,
   write: false,
@@ -60,3 +66,4 @@ const pc = page
 await mkdir('dist/pc', { recursive: true })
 await writeFile('dist/pc/index.html', pc)
 console.log('WebGPU island:', Object.keys(programs).length, 'materials,', ids.size, 'WGSL modules')
+console.log('WebGPU peak per stage', required)

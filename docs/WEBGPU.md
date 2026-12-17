@@ -13,12 +13,31 @@ The [Windows PC game](https://anua-cove.jesf777.workers.dev/pc/) uses the same W
 
 GPU timestamps depend on the adapter exposing `timestamp-query`. During the walk the renderer samples a single frame at a time and maps its small result buffer asynchronously. It sums durations of the actual render and compute passes for each section. Copies, browser composition and CPU work outside passes are excluded. Timing resolution varies by browser. Frame intervals remain the primary comparison.
 
+## Texture capacity
+
+Open the gear menu or press **M**. Under the renderer name, WebGPU shows the enabled device limits and the available adapter limits. WebGL 2 shows the browser's fragment texture units. Each view names the selected foam and ripple layout. These readings stay local. Check the adapter name on both the default WebGPU page and the high-performance PC page since a laptop can pick different GPUs.
+
+A shader stage reads from a finite set of texture bindings in a draw. Each binding can point at a full image, a 3D volume or an array with many layers. The next draw can bind a different set. Resolution, texture memory and samples per pixel have separate costs.
+
+| Ocean layout | Fragment textures | WebGPU samplers | Foam and capillary waves |
+| --- | ---: | ---: | --- |
+| Portable | 16 | 16 | Two layers of one full-resolution array |
+| Separate | 17 | 16 | Two independent images sharing repeat and trilinear filtering |
+
+The images have the same source pixels and mip chains in both layouts. The separate layout reuses the existing foam image that also supplies ground detail, and skips building the sea array. Keep the two sampler settings identical while they share a filter. The layouts use the same waves, contacts, reflections and foam motion.
+
+- [WebGL 2](https://registry.khronos.org/webgl/specs/latest/2.0/) follows the [OpenGL ES 3.0 limits](https://registry.khronos.org/OpenGL/specs/es/3.0/es_spec_3.0.pdf). Three.js reads `MAX_TEXTURE_IMAGE_UNITS` when the context starts. The current split ocean needs 17 fragment units. Its three vertex units also fit the guaranteed combined budget of 32. Recheck the separate stage and combined counts after changing this material.
+- [WebGPU](https://www.w3.org/TR/webgpu/#limits) defaults to 16 sampled textures and 16 samplers per shader stage. [Browsers can report limits in tiers](https://developer.mozilla.org/en-US/docs/Web/API/GPUSupportedLimits). For example, [Dawn's resource binding tiers](https://github.com/google/dawn/blob/ba8927e74d3286038cc990a8fe07ea383143d849/src/dawn/native/Limits.cpp#L68-L81) include 48 textures with 16 samplers. Use the actual adapter and device readings for each browser.
+- The build counts active views and samplers separately across the compiled materials and embeds the peak requirements in the entry script. On capable adapters the renderer [requests the required limits](https://developer.mozilla.org/en-US/docs/Web/API/GPUAdapter/requestDevice), then checks the granted device. Lower limits select the portable shaders. If an optional request fails, the renderer retries on a fresh adapter with the original power preference and default limits.
+
+To add more sea inputs, supply both layouts under `SEPARATE_SEA` in the shared material code. The catalogue builds both. Check the generated WebGPU requirements, the WebGL selection threshold in `src/renderer.js` and the constrained WebGL draw. Keep a full-resolution way to deliver the same detail on the portable path, for example a compatible array layer.
+
 ## How it works
 
 The Three.js scene, map generation, high-quality profile, simulation, C++/Wasm shore solver, camera, input and sound come from the same modules as the [water study](WATER-STUDY.md). Only the graphics path changes. `gpu/renderer.js` owns a WebGPU canvas, one GPU device, native render and compute pipelines and the command queue. Render targets created by the shared scene code describe attachment sizes and sampling options. Their GPU textures are allocated by `gpu/textures.js`.
 
 - `tools/gpu-catalog.mjs` enumerates the island's real materials in a Node build. The catalogue reads mesh data and image dimensions. Shader selection must stay independent of image pixels.
-- `tools/gpu-shaders.mjs` translates the island's specific GLSL conventions through glslang, SPIR-V and Naga. Fields use 16-byte slots. The compiler handles instancing, skinning, dual shadow comparisons and particle quads. Add tests for new shader syntax or sampler helpers. The build checks each shader stage against 16 texture bindings. The client loads a hashed WGSL library and never downloads the translators.
+- `tools/gpu-shaders.mjs` translates the island's specific GLSL conventions through glslang, SPIR-V and Naga. Fields use 16-byte slots. The compiler handles instancing, skinning, dual shadow comparisons and particle quads. Add tests for new shader syntax or sampler helpers. The build checks the portable shader stages against the default limits. The client loads a hashed WGSL library and never downloads the translators.
 - `gpu/buffers.js` binds object transforms at aligned dynamic offsets. `gpu/tiles.js` takes the same visible triangle ranges as WebGL and compacts them on the GPU. Each view can draw the selected ranges in order with one indexed draw per mesh. A single span draws directly from its resident buffer. When a turn reveals or hides triangles, the draw can slide within its existing output buffer. Only ranges with the same source indices at the required destination are reused.
 - `gpu/instances.js` keeps one static source and one output record per scenery instance. The CPU still tests camera, contact range and shadow bounds in `src/visibility.js`. It sends each changed, nonempty group of 32 as a 12-byte descriptor with source, destination and visibility bits. A single compute dispatch per changed view places transforms, colors and leaf contact IDs in source order. Skipped views never advance the GPU cache. Dynamic effects and loose debris retain their regular streams.
 - `gpu/compute.js` evaluates the gravity and capillary wind spectrum directly into the texture read by the wavelet gradient pass. It also resolves terrain depth for the water and atmosphere. Main scenery retains 4× multisampling. Texture arrays, irradiance volumes, reflection mips, both shadow layers, caustics and exposure stay active.

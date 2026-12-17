@@ -32,7 +32,7 @@ npm run build
 DRAW_LIMIT=1 node tools/sampler-check.mjs docs/compatibility/after
 ```
 
-When adding an ocean effect, keep the per-fragment limit in mind. The ocean currently uses all 16 slots. Reuse an existing layer or pack compatible maps before adding another sampler.
+The current game selects [separate or packed ocean maps](../WEBGPU.md#texture-capacity) at startup. Run `npm run check:webgl` to check the native layout and force the packed layout. In the constrained test the renderer sees 16 fragment units and the linker reserves the driver's remaining units.
 
 ![Night surf on the constrained render](after/night.png)
 

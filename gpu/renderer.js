@@ -6,18 +6,18 @@ import { textureStore } from './textures.js'
 import { windField } from './compute.js'
 import { geometryBuffers, parameters } from './buffers.js'
 import { materialPipelines } from './pipelines.js'
+import { requestIslandDevice } from './texture-limits.js'
 
 export async function prepareGpuRenderer(canvas, onError, highPerformance = false) {
-  const adapter = await navigator.gpu?.requestAdapter(
+  const { adapter, device, separateSea } = await requestIslandDevice(
+    navigator.gpu,
     highPerformance ? { powerPreference: 'high-performance' } : {},
+    ANUA_SEA_LIMITS,
   )
-  if (!adapter) throw Error('A WebGPU adapter is unavailable on this browser or device.')
-  const requiredFeatures = adapter.features.has('timestamp-query') ? ['timestamp-query'] : []
-  const device = await adapter.requestDevice({ requiredFeatures })
-  return () => makeGpuRenderer(canvas, onError, device, adapter.info)
+  return () => makeGpuRenderer(canvas, onError, device, adapter, separateSea)
 }
 
-async function makeGpuRenderer(canvas, onError, device, info) {
+async function makeGpuRenderer(canvas, onError, device, adapter, separateSea) {
   const timer = timestamps(device)
   let failure
   const lost = (message) => {
@@ -103,7 +103,15 @@ async function makeGpuRenderer(canvas, onError, device, info) {
     isAnuaGPU: true,
     instanceBatches: geometry.batches,
     domElement: canvas,
-    capabilities: { maxSamples: 4, maxTextureSize: device.limits.maxTextureDimension2D },
+    capabilities: {
+      maxSamples: 4,
+      maxTextureSize: device.limits.maxTextureDimension2D,
+      separateSea,
+      maxTextures: adapter.limits.maxSampledTexturesPerShaderStage,
+      maxSamplers: adapter.limits.maxSamplersPerShaderStage,
+      enabledTextures: device.limits.maxSampledTexturesPerShaderStage,
+      enabledSamplers: device.limits.maxSamplersPerShaderStage,
+    },
     info: {
       render: stats,
       reset() {
@@ -136,7 +144,7 @@ async function makeGpuRenderer(canvas, onError, device, info) {
       if (failure) throw failure
     },
   }
-  const { vendor, architecture, description } = info
+  const { vendor, architecture, description } = adapter.info
   return {
     renderer,
     driver: [vendor, architecture, description].filter(Boolean).join(' · ') || 'WebGPU',

@@ -40,21 +40,27 @@ export async function catalogue() {
     },
   }
   let target = null
+  function record(o, defines) {
+    const m = o.material
+    const key = shaderKey(o, defines)
+    const def = { defines, vert: m.vertexShader, frag: m.fragmentShader }
+    const previous = programs.get(key)
+    if (
+      previous &&
+      (previous.vert !== def.vert ||
+        previous.frag !== def.frag ||
+        JSON.stringify(previous.defines) !== JSON.stringify(def.defines))
+    )
+      throw Error('Shader ID collision')
+    programs.set(key, { ...def, label: m.name || o.name || key })
+  }
   function collect(scene) {
     scene.traverse((o) => {
       if (!o.material?.isShaderMaterial) return
-      const m = o.material
-      const key = shaderKey(o)
-      const def = { defines: definesFor(o), vert: m.vertexShader, frag: m.fragmentShader }
-      const previous = programs.get(key)
-      if (
-        previous &&
-        (previous.vert !== def.vert ||
-          previous.frag !== def.frag ||
-          JSON.stringify(previous.defines) !== JSON.stringify(def.defines))
-      )
-        throw Error('Shader ID collision')
-      programs.set(key, { ...def, label: m.name || o.name || key })
+      const defines = definesFor(o)
+      record(o, defines)
+      if (o.material.fragmentShader.includes('#ifdef SEPARATE_SEA'))
+        record(o, { SEPARATE_SEA: 1, ...defines })
     })
   }
   const renderer = {

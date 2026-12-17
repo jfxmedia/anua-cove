@@ -9,9 +9,9 @@ export function definesFor(mesh) {
   return flags
 }
 
-export function shaderKey(mesh) {
+export function shaderKey(mesh, defines = definesFor(mesh)) {
   const m = mesh.material
-  const key = JSON.stringify(definesFor(mesh)) + '\n' + m.vertexShader + '\n' + m.fragmentShader
+  const key = JSON.stringify(defines) + '\n' + m.vertexShader + '\n' + m.fragmentShader
   let h = 2166136261
   for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619)
   return (h >>> 0).toString(36)

@@ -230,7 +230,7 @@ The main bundle contains Three.js and the custom passes together. Keeping a sing
 | `sets.js`, `wave-layout.js`, `surf.js`, `rock-flow.js`, `swash.js` | Wave frequencies, measured profiles shared by JS and shaders, scan contours, current, wetness and foam transport. |
 | `rock-contact.js`, `wavelets.js` | Vertical spans from rock triangles, wet film and pore history, wave propagation and local pressure inputs. |
 | `water.js`, `caustics.js`, `sea-haze.js` | Refraction, reflection, impacts, projected underwater sunlight and wind-driven sea spray. |
-| `material-arrays.js` | Full-resolution terrain and surf layers for 16-unit WebGL 2 drivers. |
+| `material-arrays.js` | Full-resolution terrain layers and separate or packed surf textures. |
 | `bioluminescence.js` | Solar visibility, drifting flash response, spray light and local emission in breaking water. |
 | `ground-shader.js`, `impressions.js`, `spray.js` | Height and roughness blending, local foot pressure, drops, water transfer and wave-driven spray. |
 | `swimming.js`, `swim-pose.js` | Buoyancy, stroke forces, drag, dive, surface and joint animation. |

@@ -1,3 +1,4 @@
+import { seaDefines, seaMapsGLSL } from './material-arrays.js'
 import { flashField, planktonGLSL, sprayLight } from './bioluminescence.js'
 import { tileIndex, supportsTileBatches } from './visibility.js'
 import { streamLife } from './stream-life.js'
@@ -52,13 +53,7 @@ const waveFrag =
   facetsGLSL +
   resolveLight +
   immersionGLSL +
-  `
-uniform highp sampler2DArray seaMaps;
-vec4 foamAt(vec2 p){return texture(seaMaps,vec3(p,0.));}
-vec4 foamAt(vec2 p,float level){return textureLod(seaMaps,vec3(p,0.),level);}
-vec4 chopAt(vec2 p){return texture(seaMaps,vec3(p,1.));}
-vec4 chopAt(vec2 p,float level){return textureLod(seaMaps,vec3(p,1.),level);}
-` +
+  seaMapsGLSL +
   planktonGLSL +
   `
 uniform int mirrorDetail;
@@ -518,7 +513,7 @@ void main(){
  // still scatters the light for a few moments behind a passing body.
  vec2 trace=p-.16*shear+.021*a+.036*rebound;
  float pixelWidth=max(length(bedX.xy),length(bedY.xy));
- float texelSpan=pixelWidth*float(textureSize(seaMaps,0).x);
+ float texelSpan=pixelWidth*foamWidth();
  if(entrained>.003){
    // Filter the smallest air pockets to their screen footprint. Broader
    // folds follow the advected field and the measured current on the bed.
@@ -706,7 +701,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     geometry,
     new T.ShaderMaterial({
       uniforms: params,
-      defines: compact ? { MOBILE: 1 } : {},
+      defines: { ...seaDefines(params), ...(compact ? { MOBILE: 1 } : {}) },
       vertexShader: waveVert,
       fragmentShader: waveFrag,
       depthTest: true,

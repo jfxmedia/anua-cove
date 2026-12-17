@@ -1,5 +1,5 @@
-// Local WebGL 2 regression test. Reserve the driver's extra texture units
-// in a separate link of each heavy material. DRAW_LIMIT=1 also draws with those slots reserved.
+// Test native WebGL 2 capacity or force the packed path with DRAW_LIMIT=1.
+// Reserve the real driver's extra slots when drawing the constrained layout.
 import { launch } from './browser.mjs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -30,11 +30,16 @@ try {
   })
   await page.addInitScript((drawLimited) => {
     const proto = WebGL2RenderingContext.prototype,
-      link = proto.linkProgram
+      link = proto.linkProgram,
+      query = proto.getParameter
     const seen = new Map()
     window.checks = { drawLimited, largestCombined: 0, programs: 0, heavy: [] }
     const reserved = new WeakMap()
     if (drawLimited) {
+      // Select the same variant a real 16-unit context would select.
+      proto.getParameter = function (key) {
+        return key === this.MAX_TEXTURE_IMAGE_UNITS ? 16 : query.call(this, key)
+      }
       const use = proto.useProgram
       proto.useProgram = function (p) {
         use.call(this, p)
@@ -106,7 +111,7 @@ try {
       const split = trial(renamed, fs)
       if (!split.success) throw Error(split.log)
       const fragment = split.names.filter((name) => !name.startsWith('vertexOnly_'))
-      const extra = Math.max(0, gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS) - 16)
+      const extra = drawLimited ? Math.max(0, query.call(gl, gl.MAX_TEXTURE_IMAGE_UNITS) - 16) : 0
       const padding = extra
         ? 'uniform highp sampler2D reservedSlots[' +
           extra +
@@ -150,7 +155,7 @@ try {
         fragment: fragment.length,
         vertex: split.names.length - fragment.length,
         samplers: fragment,
-        linked16: budget.success,
+        linked: budget.success,
         log: budget.log,
         extraSlots: extra,
         activePadding: budget.names.filter((n) => n.startsWith('reservedSlots')).length,
@@ -189,6 +194,8 @@ try {
     return {
       ...window.checks,
       driver: anua.driver,
+      separateSea: anua.renderer.capabilities.separateSea,
+      limitsText: document.getElementById('textureLimits')?.textContent,
       maxFragment: gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS),
       maxCombined: gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS),
       width: gl.drawingBufferWidth,
@@ -204,15 +211,23 @@ try {
     report.maxFragment,
     report.programs,
     report.glError,
-    report.heavy.map((a) => [a.name, a.fragment, a.linked16]),
+    report.heavy.map((a) => [a.name, a.fragment, a.linked]),
   )
   assert.deepEqual(errors, [])
   assert.equal(report.glError, 0)
   for (const name of ['terrain', 'ocean']) assert(report.heavy.some((r) => r.name === name))
+  if (!process.env.ARCHIVE) {
+    assert.equal(report.separateSea, report.maxFragment >= 17)
+    assert(report.limitsText.includes(report.maxFragment + ' texture units available'))
+    const ocean = report.heavy.find((r) => r.name === 'ocean')
+    assert.equal(ocean.samplers.includes('seaMaps'), !report.separateSea)
+    assert.equal(ocean.samplers.includes('chopMap'), report.separateSea)
+    assert.equal(ocean.samplers.includes('foamMap'), report.separateSea)
+  }
   for (const entry of report.heavy) {
-    assert(entry.linked16, entry.name + ' ' + entry.log)
+    assert(entry.linked, entry.name + ' ' + entry.log)
     assert.equal(entry.activePadding, entry.extraSlots)
-    assert(entry.fragment <= 16)
+    assert(entry.fragment <= report.maxFragment)
   }
 } finally {
   await browser.close()
