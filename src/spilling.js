@@ -40,7 +40,21 @@ function patches(shore) {
     const step = outer ? 1 : 2
     if (!c.wave || c.y > 0.2 || c.i % step || Math.floor(c.i / shore.w) % step) continue
     if (c.blend && c.basin && c.basin === shore.spring) continue
-    nodes.set(c.i, { c, step, frame: -1, height: 0, rate: 0, energy: 0, stage: 0, speed: 0, air: 0 })
+    nodes.set(c.i, {
+      c,
+      step,
+      sand: 0,
+      frame: -1,
+      height: 0,
+      rate: 0,
+      energy: 0,
+      stage: 0,
+      speed: 0,
+      air: 0,
+      large: 0,
+      dx: c.fx,
+      dz: c.fz,
+    })
   }
   for (const [i, a] of nodes) {
     const {
@@ -213,24 +227,59 @@ export function spillingCrests(scene, params, shore, sheets) {
   function read(node, t) {
     if (node.frame === frame) return
     node.frame = frame
-    const { wave, blend = 0, i, fx, fz } = node.c
+    const { wave, blend = 0, i, fx, fz, basin, poolIndex: at } = node.c
+    node.sand = basin && (basin === shore.sand || basin === shore.roaming) ? blend : 0
     node.speed = shore.velocityX[i] * fx + shore.velocityZ[i] * fz
     node.air = shore.foam[i]
     const h = blend === 1 ? 0 : seaLevel(wave, t, sample)
-    node.height = h + blend * (shore.previousHeight[i] - h)
-    const measured = (shore.contact.signal[4 * i + 3] - 128) / 252
-    node.rate = (blend === 1 ? measured : sample.rate + blend * (measured - sample.rate)) - 0.145
-    node.energy =
-      (blend === 1 ? 0 : (1 - blend) * smooth(0.012, 0.094, sample.swell)) +
-      (blend * shore.current[4 * i + 2]) / 255
-    // In a solved basin the rise already marks a compressing bore.
-    // Elsewhere follow the same shoaling phase as the travelling crest.
+    const ocean = 1 - blend
+    const level =
+      node.sand && basin === shore.roaming
+        ? basin.sample(basin.waterline, node.c.x, node.c.z)
+        : node.sand
+          ? basin.waterline[at]
+          : shore.previousHeight[i]
+    node.height = ocean * h + blend * level
+    node.rate = blend === 1 ? 0 : ocean * (sample.rate - 0.145)
+    node.energy = blend === 1 ? 0 : ocean * smooth(0.012, 0.094, sample.swell)
     // A high set curls over the deeper shelf. Use the actual incoming
     // height so the break can travel along the crest and fade at either end.
     const large = blend === 1 ? 0 : smooth(0.27, 0.44, Math.max(sample.swell, sample.setHeight))
-    node.large = large * (1 - blend)
+    node.large = large * ocean
     const stage = blend === 1 ? 0 : sample.breakAge * (1 - large) + 3.1 * (wave[11] - 0.69) * large
-    node.stage = stage * (1 - blend) + 0.27 * blend
+    node.stage = stage * ocean
+    if (!blend) return
+    if (!node.sand) {
+      node.rate += blend * ((shore.contact.signal[4 * i + 3] - 128) / 252 - 0.145)
+      node.energy += (blend * shore.current[4 * i + 2]) / 255
+      node.stage += 0.27 * blend
+      return
+    }
+    // Track the advancing face in the same solved surface as buoyancy.
+    // A growing crest pitches as its head fills the remaining column.
+    // An old patch of whitewater alone cannot launch another sheet.
+    const { depth, u, v, c } = basin.model
+    const head = basin.crest[at],
+      load = head / Math.max(0.04, depth[at]),
+      breaking = basin.breaking[at]
+    // The same steep rise on exposed sand is the advancing edge of
+    // a bore. As the undisturbed column runs out, taper the overhang
+    // into the foam already carried by the depth solver.
+    const support = smooth(-0.046, 0.028 + 0.33 * head, -basin.base[at])
+    node.rate += blend * (basin.rise[at] - 0.105)
+    node.energy += blend * support * smooth(0.014, 0.069, head) * smooth(0.034, 0.47, breaking)
+    node.stage += blend * (-0.12 + 0.34 * smooth(0.1, 0.46, load) + 0.28 * smooth(0.06, 0.57, breaking))
+    node.large += blend * support * smooth(0.115, 0.27, head)
+    node.air += blend * (c[at] - node.air)
+    // Steer into a cross-current without flipping the fold backwards
+    // when the uprush meets a faster draining sheet.
+    const forward = u[at] * fx + v[at] * fz
+    const side = v[at] * fx - u[at] * fz
+    const turn = (blend * smooth(0, 0.32, forward) * side) / (0.45 + Math.abs(forward) + Math.abs(side))
+    const norm = 1 / Math.sqrt(1 + turn * turn)
+    node.dx = (fx - turn * fz) * norm
+    node.dz = (fz + turn * fx) * norm
+    node.speed += blend * (u[at] * node.dx + v[at] * node.dz - node.speed)
   }
   function edge(a, b, out, t, fade) {
     const f = a.rate / (a.rate - b.rate)
@@ -244,7 +293,8 @@ export function spillingCrests(scene, params, shore, sheets) {
     // pitches first. A neighbouring section can still show a clear face.
     const loading = smooth(0.23, 0.66, forward / Math.sqrt(gravity * Math.max(depth, 0.025)))
     const phase = Math.sin(2.4 * x + 0.86 * z - 1.15 * t) + 0.31 * Math.sin(6.2 * x - 2.4 * z + 2.6 * t)
-    const stage = g * a.stage + f * b.stage + 0.066 * phase + 0.12 * (loading - 0.5)
+    const sand = g * a.sand + f * b.sand
+    const stage = g * a.stage + f * b.stage + 0.066 * (1 - sand) * phase + 0.12 * (loading - 0.5)
     const large = g * a.large + f * b.large
     const arc = smooth(-0.36, -0.04, stage) * (1 - smooth(0.42, 0.79, stage))
     const strength =
@@ -254,8 +304,8 @@ export function spillingCrests(scene, params, shore, sheets) {
     out.x = x
     out.y = y
     out.z = z
-    out.dx = g * a.c.fx + f * b.c.fx
-    out.dz = g * a.c.fz + f * b.c.fz
+    out.dx = g * a.dx + f * b.dx
+    out.dz = g * a.dz + f * b.dz
     out.fold = smooth(-0.05, 0.58, stage)
     const gap = smooth(-1.22, 0.57, phase)
     out.alpha = fade * arc * (0.81 + 0.19 * gap) * smooth(0.07, 0.53, strength)
@@ -290,24 +340,24 @@ export function spillingCrests(scene, params, shore, sheets) {
       film.setXYZ(start + k, s, e.alpha * (0.76 + 0.24 * e.air), -1 - e.fold)
     }
   }
+  // The broad current map updates less often than the waterline. A
+  // short-lived spill must be able to rise and collapse between uploads.
+  function active(node) {
+    const { basin, blend, poolIndex, i } = node.c
+    if (basin && (basin === shore.sand || basin === shore.roaming)) {
+      if (basin.breaking[poolIndex] > 0.034) return true
+      if (blend === 1) return false
+    }
+    return shore.current[4 * i + 2] >= 22
+  }
   function step(t, p, collapse, release) {
     count = 0
     frame++
     if (recent.length && recent.at(-1).t > t) recent.length = 0
     while (recent.length && t - recent[0].t > 0.38) recent.shift()
-    const field = shore.current
     for (const { x, z, a, b, c, d } of near(p)) {
       const r2 = (x - p.x) ** 2 + (z - p.z) ** 2
-      if (
-        r2 > 49 ||
-        Math.max(
-          field[4 * a.c.i + 2],
-          field[4 * b.c.i + 2],
-          field[4 * c.c.i + 2],
-          field[4 * d.c.i + 2],
-        ) < 22
-      )
-        continue
+      if (r2 > 49 || !(active(a) || active(b) || active(c) || active(d))) continue
       read(a, t)
       read(b, t)
       read(c, t)
@@ -320,7 +370,7 @@ export function spillingCrests(scene, params, shore, sheets) {
         da = d.rate > 0 !== a.rate > 0
       if (ab + bc + cd + da !== 2) continue
       const slope =
-        (b.rate + c.rate - a.rate - d.rate) * a.c.fx + (c.rate + d.rate - a.rate - b.rate) * a.c.fz
+        (b.rate + c.rate - a.rate - d.rate) * a.dx + (c.rate + d.rate - a.rate - b.rate) * a.dz
       if (slope < 0.04) continue
       const fade = (1 - smooth(24, 49, r2)) * smooth(0.04, 0.22, slope)
       let k = 0

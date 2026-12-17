@@ -2,7 +2,7 @@ import * as T from 'three'
 import { islandWaves, outerWave, islandWaveGLSL, fieldWidth } from './island-waves.js'
 import { channelBounds } from './spring-layout.js'
 import { longWave, setsGLSL, waveBlend, writeSetClock } from './sets.js'
-import { train, sandBounds, poolBounds, seaGrid, swellBands, shortBands } from './wave-layout.js'
+import { train, sandBounds, poolBounds, seaGrid, swellBands, shortBands, shoreWindow } from './wave-layout.js'
 import { land, smooth, clamp } from './coast.js'
 // Reference plane waves for standalone physics, before the cove is loaded.
 export const bands = [
@@ -19,11 +19,8 @@ let ca = 0,
   cb = 0,
   sb = 0
 let field = null,
-  stamp = NaN,
-  windC = 0,
-  windS = 0,
-  capC = 0,
-  capS = 0
+  stamp = NaN
+const windClock = new Float64Array(4 * shortBands.length)
 const cs = new Float64Array(3),
   ss = new Float64Array(3)
 // Two unused alpha lanes in the existing wave texture. In the cove,
@@ -134,10 +131,15 @@ function clock(t) {
   sa = Math.sin(0.49 * t)
   cb = Math.cos(-0.838 * t)
   sb = Math.sin(-0.838 * t)
-  windC = shortBands[0][0] * Math.cos(3.18 * t)
-  windS = shortBands[0][0] * Math.sin(3.18 * t)
-  capC = shortBands[1][0] * Math.cos(4.66 * t)
-  capS = shortBands[1][0] * Math.sin(4.66 * t)
+  for (let i = 0; i < shortBands.length; i++) {
+    const omega = shortBands[i][3],
+      a = Math.cos(omega * t),
+      b = Math.sin(omega * t)
+    windClock[4 * i] = a
+    windClock[4 * i + 1] = b
+    windClock[4 * i + 2] = -omega * b
+    windClock[4 * i + 3] = -omega * a
+  }
   for (let k = 0; k < 3; k++) {
     const angle = t * swellBands[k][3]
     cs[k] = Math.cos(angle)
@@ -152,9 +154,11 @@ function interp(i, u, v) {
     80
   )
 }
-// Cache the six coefficients and the two short-wave phases at fixed cells.
-// The spectral response includes both the transmitted and returning waves.
-export const waveStride = 18
+// Preserve the coast chart at indices 10–17. The first two wind phase
+// pairs occupy 6–9, with the remaining pairs following the chart.
+const windIndex = (i) => (i < 2 ? 6 : 14) + 2 * i
+export const waveStride = windIndex(shortBands.length)
+export const waveFrameLength = 34 + windClock.length
 function surveyAt(a, k, u, v) {
   return ((1 - u) * a[k] + u * a[k + 1]) * (1 - v) + ((1 - u) * a[k + w] + u * a[k + w + 1]) * v
 }
@@ -174,12 +178,6 @@ export function coefficients(x, z, out = new Float32Array(waveStride)) {
     out[j + 3] =
       a * (interp(i + 3 * w * h + j, u, v) * blend + (blend === 1 ? 0 : (1 - blend) * Math.cos(p)))
   }
-  const s = -0.91 * x + 2.44 * z + 2.1,
-    c = 1.87 * x + 3.34 * z - 0.2
-  out[6] = Math.sin(s)
-  out[7] = Math.cos(s)
-  out[8] = Math.sin(c)
-  out[9] = Math.cos(c)
   const j = i + 6 * w * h
   outerWave(x, z, out)
   const outside = out[10]
@@ -192,6 +190,14 @@ export function coefficients(x, z, out = new Float32Array(waveStride)) {
   const inner = (256 * interp(j, u, v) * 80 + interp(j + 1, u, v) * 80 + 32896) / 3072 - 4
   out[10] = outside + (inner - outside) * pathBlend
   out[11] = out[11] * (1 - pathBlend) + (pathBlend * (128 + 80 * interp(j + 2, u, v))) / 255
+  const exposure = 1 - 0.75 * smooth(0.3, 1, out[11])
+  for (let i = 0; i < shortBands.length; i++) {
+    const b = shortBands[i],
+      phase = b[1] * x + b[2] * z + b[4],
+      k = windIndex(i)
+    out[k] = exposure * b[0] * Math.sin(phase)
+    out[k + 1] = exposure * b[0] * Math.cos(phase)
+  }
   const tau = train.advance - out[10]
   const along = x + smooth(16, 36, Math.abs(x)) * 12.6 * Math.sin(0.05 * z)
   const m = 0.462 * along + 0.49 * tau,
@@ -280,8 +286,14 @@ export function seaLevel(coeff, t, extra) {
   const info = extra || setInfo
   if (!extra) info.rate = 0
   const surge = longWave(departure + 0.067 * m, shape, n, info, coeff[17], waveBlend(t))
-  const level =
-    y + roll + surge + coeff[6] * windC - coeff[7] * windS + coeff[8] * capC - coeff[9] * capS
+  let level = y + roll + surge
+  for (let i = 0; i < shortBands.length; i++) {
+    const k = windIndex(i),
+      s = coeff[k],
+      c = coeff[k + 1]
+    level += s * windClock[4 * i] - c * windClock[4 * i + 1]
+    if (extra) extra.rate += s * windClock[4 * i + 2] + c * windClock[4 * i + 3]
+  }
   if (extra) extra.swell = roll + surge
   // Drawdown acts on the whole water column. A trough and backwash
   // together can only remove the water still on the shelf. Ease off near
@@ -328,15 +340,39 @@ export function breakerStrength(swell, rise, depth, bed) {
 }
 
 const v3 = (i) => 'vec3(' + swellBands.map((b) => b[i].toFixed(6)).join(',') + ')'
+// Two groups of four share their phase between displacement and rise.
+function windGroup(start) {
+  const group = shortBands.slice(start, start + 4)
+  const v = (i) => 'vec4(' + group.map((b) => b[i].toFixed(10)).join(',') + ')'
+  return `{
+   vec4 phase=p.x*${v(1)}+p.y*${v(2)}+${v(4)}-tm*${v(3)};
+   ch+=dot(sin(phase),${v(0)});
+   windRate-=dot(cos(phase),${v(0)}*${v(3)});
+ }`
+}
 const vector = (x, y) => 'vec2(' + x.toFixed(7) + ',' + y.toFixed(7) + ')'
 export const wavesGLSL = `
 ${setsGLSL}
 const vec2 poolOffset=${vector(-poolBounds.left, -poolBounds.south)},poolSize=${vector(poolBounds.width, poolBounds.span)};
 const vec2 sandOffset=${vector(-sandBounds.left, -sandBounds.south)},sandSize=${vector(sandBounds.width, sandBounds.span)};
-const vec2 atlasSize=vec2(poolSize.x+sandSize.x,poolSize.y);
+
 uniform sampler2D waveMap,poolMap;
-${islandWaveGLSL}
+uniform vec2 surfOrigin;
 const float springWidth=${channelBounds.width / channelBounds.dx}.;
+const vec2 windowSize=${vector(shoreWindow.width,shoreWindow.span)};
+bool inWindow(vec2 p){
+ vec2 d=p-surfOrigin;
+ return min(min(d.x,d.y),min(windowSize.x-d.x,windowSize.y-d.y))>0.;
+}
+// A 60-cell square sits immediately above the fixed rock pool.
+// The other two thirds of its first rows hold the motion fields.
+vec2 windowUV(vec2 xy){
+ vec2 dims=vec2(textureSize(poolMap,0));
+ float ppm=(dims.x-springWidth)/(3.*(poolSize.x+sandSize.x));
+ return (xy*8.+vec2(0.,4.*poolSize.y*ppm))/dims;
+}
+${islandWaveGLSL}
+
 const vec2 springOrigin=${vector(channelBounds.left, channelBounds.south)};
 float channelMix(vec2 p){
  vec2 a=p-springOrigin,b=${vector(channelBounds.width, channelBounds.span)}-a;
@@ -348,28 +384,37 @@ vec4 springAt(vec2 p){
  return textureLod(poolMap,(at+vec2(dims.x-springWidth,0.))/dims,0.);
 }
 vec2 basinUV(vec2 xy){
- float w=float(textureSize(poolMap,0).x);
- return xy/atlasSize*vec2(1.-springWidth/w,1.);
+ vec2 dims=vec2(textureSize(poolMap,0));
+ float ppm=(dims.x-springWidth)/(3.*(poolSize.x+sandSize.x));
+ return xy*vec2(3.,4.)*ppm/dims;
 }
-bool sandy(vec2 p){return p.x>=-sandOffset.x;}
+bool sandy(vec2 p){return p.x>=-sandOffset.x || inWindow(p);}
 float poolMix(vec2 p){
+ vec2 inner=windowSize*.5-abs(p-surfOrigin-windowSize*.5);
+ float fade=min(inner.x,inner.y);
+ if(fade>0.)return smoothstep(${shoreWindow.outer},${shoreWindow.feather},fade);
  bool s=sandy(p);
  vec2 a=p+(s?sandOffset:poolOffset),b=(s?sandSize:poolSize)-a;
  float margin=min(min(a.x,a.y),min(b.x,b.y));
  if(margin<=0.)return 0.;
- if(s){
-   float u=(p.x+1.57)/2.08,v=(p.y-.64+.096*u-.12*sin(4.5*u))/1.45;
-   return 1.-smoothstep(.29,1.,u*u+v*v);
- }
+ if(s)return smoothstep(${sandBounds.outer},${sandBounds.feather},margin);
  float bend=.8+.14*cos(1.96*p.x+1.53*p.y)+.08*sin(2.53*p.y-.62*p.x);
  vec2 mask=smoothstep(vec2(${poolBounds.outer}),vec2(${poolBounds.feather})+vec2(.45,.31),min(a,b)*bend);
  return mask.x*mask.y;
 }
 vec4 basin(vec2 p){
+ if(inWindow(p))return textureLod(poolMap,windowUV(p-surfOrigin),0.);
  vec2 xy=sandy(p)?vec2(poolSize.x,0.)+(p+sandOffset)/vec2(3.,4.):(p+poolOffset)/vec2(3.,4.);
  return textureLod(poolMap,basinUV(xy),0.);
 }
+vec3 surfMotion(vec2 p){
+ vec2 xy=vec2(poolSize.x+sandSize.x/3.,0.)+(p+sandOffset)/vec2(3.,4.);
+ vec2 uv=inWindow(p)?windowUV(p-surfOrigin+vec2(windowSize.x,0.)):basinUV(xy);
+ vec3 q=textureLod(poolMap,uv,0.).rgb;
+ return vec3(.5*q.r,(255.*q.g-128.)/64.,q.b);
+}
 vec4 raftField(vec2 p){
+ if(inWindow(p))return textureLod(poolMap,windowUV(3.*(p-surfOrigin)+vec2(0.,windowSize.y)),0.);
  bool s=sandy(p);
  vec2 uv=p+(s?sandOffset:poolOffset);
  vec2 xy=uv*vec2(1.,.75)+vec2(s?poolSize.x:0.,(s?sandSize.y:poolSize.y)*.25);
@@ -384,10 +429,11 @@ vec3 travellingPulse(vec2 p,float tm,out float arrival){
  arrival=(p.y+12.)/3.15+.037*p.x;
  float channel=channelMix(p);
  float weight=channel>0.?channel:poolMix(p);
- float local=0.;
+ vec3 local=vec3(0.);
  if(weight>0.){
-   local=dot(channel>0.?springAt(p).rg:basin(p).rg,vec2(65280.,255.))/32768.-1.;
-   if(weight==1.)return vec3(local,0.,0.);
+   local.x=dot(channel>0.?springAt(p).rg:basin(p).rg,vec2(65280.,255.))/32768.-1.;
+   if(channel==0. && sandy(p))local.yz=surfMotion(p).xy;
+   if(weight==1.)return local;
  }
  vec2 st=(p+vec2(24.,12.))/vec2(48.,18.);
  float edge=min(24.-abs(p.x),min(12.+p.y,6.-p.y));
@@ -423,7 +469,12 @@ vec3 travellingPulse(vec2 p,float tm,out float arrival){
  vec3 co=cos(theta)*${v3(0)},si=sin(theta)*${v3(0)};
  float h=dot(a,co)-dot(b,si);
  float r=-dot(a*si+b*co,omega);
- float ch=${shortBands[0][0]}*sin(dot(p,vec2(-.91,2.44))+2.1-3.18*tm)+${shortBands[1][0]}*sin(dot(p,vec2(1.87,3.34))-.2-4.66*tm);
+ float ch=0.,windRate=0.;
+ ${windGroup(0)}
+ ${windGroup(4)}
+ float exposure=1.-.75*smoothstep(.3,1.,shoal);
+ ch*=exposure;
+ r+=windRate*exposure;
  float tau=tm-arrival+${train.advance};
  float along=p.x+smoothstep(16.,36.,abs(p.x))*12.6*sin(.05*p.y);
  vec2 meander=sin(vec2(.462,1.063)*along+vec2(.49,-.838)*tau);
@@ -459,7 +510,7 @@ vec3 travellingPulse(vec2 p,float tm,out float arrival){
    raw.x-=d*loss*(1.-thin);
    raw.yz*=1.-loss*(1.-vec2(thin,thin*thin));
  }
- return mix(raw,vec3(local,0.,0.),weight);
+ return mix(raw,local,weight);
 }
 vec3 seaPulse(vec2 p,float tm){
  float arrival;
@@ -485,10 +536,7 @@ export function waveClock(t, f) {
   f[2] = sa
   f[3] = cb
   f[4] = sb
-  f[5] = windC
-  f[6] = windS
-  f[7] = capC
-  f[8] = capS
+  f.set(windClock, 34)
   f.set(cs, 9)
   f.set(ss, 12)
   for (let i = 0; i < 3; i++) f[15 + i] = swellBands[i][3]

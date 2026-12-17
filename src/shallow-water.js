@@ -10,6 +10,7 @@ export class ShallowWater {
     this.w = width
     this.h = height
     this.dx = spacing
+    this.surf = false
     const n = (this.n = width * height)
     // Double-precision depths prevent slow volume drift in trapped puddles.
     for (const a of ['bed', 'depth', 'u', 'v', 'c', 'next', 'qx', 'qz', 'mass', 'head', 'speed'])
@@ -29,14 +30,14 @@ export class ShallowWater {
     for (const h of this.depth) m += h
     return m * this.dx ** 2
   }
-  // Hydrostatic reconstruction at a shared face. The normal momentum
-  // flux uses the local Lax-Friedrichs speed. Upwind tangential momentum
-  // preserves shear as a jet enters a wider basin.
+  // Hydrostatic reconstruction at a shared face. Upwind tangential
+  // momentum preserves shear as a jet enters a wider basin.
   sweep(offset, normal, tangent, qn, qt, lambda) {
-    const { n, w, bed, depth, head, next, mass, c } = this
+    const { n, w, bed, depth, head, next, mass, c, surf } = this
     const maxSpeed = 0.48 / lambda
+    const horizontal = normal === this.u
     for (let a = 0, b = offset; b < n; a++, b++) {
-      if (offset === 1 && b % w === 0) continue
+      if (horizontal && b % w === 0) continue
       if (depth[a] + depth[b] === 0) continue
       const sill = max(bed[a], bed[b])
       const l = max(0, head[a] - sill),
@@ -50,8 +51,31 @@ export class ShallowWater {
         if (ur < 0) qn[b] -= lambda * ur * depth[b] * (this.speed[b] - ur)
         continue
       }
-      const speed = min(maxSpeed, max(abs(ul) + sqrt(g * l), abs(ur) + sqrt(g * r)))
-      const f = 0.5 * lambda * (l * (ul + speed) + r * (ur - speed))
+      const cl = sqrt(g * l),
+        cr = sqrt(g * r)
+      let f, adv, leftPressure, rightPressure
+      if (surf) {
+        // HLL with one signal speed in each direction. If a bore outruns
+        // gravity waves, only the upstream state crosses this face. A dry
+        // bed admits the rarefaction tip at u +/- 2 sqrt(gh).
+        const back = min(maxSpeed, max(0, l ? cl - ul : 2 * cr - ur, r ? cr - ur : 0))
+        const ahead = min(maxSpeed, max(0, r ? cr + ur : 2 * cl + ul, l ? cl + ul : 0))
+        const scale = lambda / (ahead + back)
+        const fromLeft = scale * ahead * l * (ul + back)
+        const fromRight = scale * back * r * (ur - ahead)
+        f = fromLeft + fromRight
+        adv = fromLeft * ul + fromRight * ur
+        // Subtract the hydrostatic term of each reconstructed side
+        // analytically. Equal heads at rest have zero pressure residual.
+        const pressure = 0.5 * g * scale * (r * r - l * l)
+        leftPressure = back * pressure
+        rightPressure = ahead * pressure
+      } else {
+        const speed = min(maxSpeed, max(abs(ul) + cl, abs(ur) + cr))
+        f = 0.5 * lambda * (l * (ul + speed) + r * (ur - speed))
+        adv = 0.5 * lambda * (l * ul * (ul + speed) + r * ur * (ur - speed))
+        leftPressure = rightPressure = 0.25 * g * lambda * (r * r - l * l)
+      }
       const donor = f >= 0 ? a : b
       const ft = f * tangent[donor],
         dye = f * c[donor]
@@ -61,12 +85,8 @@ export class ShallowWater {
       mass[b] += dye
       qt[a] -= ft
       qt[b] += ft
-      const adv = 0.5 * lambda * (l * ul * (ul + speed) + r * ur * (ur - speed))
-      // Subtract each side's hydrostatic pressure analytically. With
-      // equal head and no motion the terms vanish, even on a steep bed.
-      const pressure = 0.25 * g * lambda * (r * r - l * l)
-      qn[a] -= adv + pressure
-      qn[b] += adv - pressure
+      qn[a] -= adv + leftPressure
+      qn[b] += adv - rightPressure
     }
   }
   advance(dt) {
@@ -79,9 +99,18 @@ export class ShallowWater {
     const lambda = dt / this.dx
     // With |velocity| below a and a*dt/dx <= .48, at most .96 of
     // a cell's water can leave across the four faces during one step.
-    const cap = min(2.45, 0.48 / lambda)
+    const maxSpeed = 0.48 / lambda
+    const cap = min(2.45, maxSpeed)
     for (let i = 0; i < n; i++) {
       const d = depth[i]
+      // A splash can inject momentum between solves. Bound both incoming
+      // components before exchanging mass so the CFL bound still holds.
+      if (this.surf && (abs(u[i]) > maxSpeed || abs(v[i]) > maxSpeed)) {
+        const scale = maxSpeed / max(abs(u[i]), abs(v[i]))
+        u[i] *= scale
+        v[i] *= scale
+        this.stats.limited++
+      }
       head[i] = bed[i] + d
       speed[i] = sqrt(g * d)
       next[i] = d

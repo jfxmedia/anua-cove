@@ -125,12 +125,16 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
 // Preserve double precision, especially for almost dry cells.
 extern "C" int integrate(int w,int n,double dt,double dx,
     double* bed,double* depth,double* u,double* v,double* c,double* next,
-    double* qx,double* qz,double* mass,double* head,double* speed){
+    double* qx,double* qz,double* mass,double* head,double* speed,int surf){
     const double lambda=dt/dx,maxSpeed=.48/lambda,cap=lo(2.45,maxSpeed);
     constexpr double g=9.81;
     int limited=0;
     for(int i=0;i<n;i++){
         const double d=depth[i];
+        if(surf && (absd(u[i])>maxSpeed || absd(v[i])>maxSpeed)){
+            const double scale=maxSpeed/hi(absd(u[i]),absd(v[i]));
+            u[i]*=scale;v[i]*=scale;limited++;
+        }
         head[i]=bed[i]+d;speed[i]=__builtin_sqrt(g*d);
         next[i]=d;mass[i]=d*c[i];qx[i]=d*u[i];qz[i]=d*v[i];
     }
@@ -152,14 +156,30 @@ extern "C" int integrate(int w,int n,double dt,double dx,
                 if(ur<0)qn[b]-=lambda*ur*depth[b]*(speed[b]-ur);
                 continue;
             }
-            const double s=lo(maxSpeed,hi(absd(ul)+__builtin_sqrt(g*l),absd(ur)+__builtin_sqrt(g*r)));
-            const double f=.5*lambda*(l*(ul+s)+r*(ur-s));
+            const double cl=__builtin_sqrt(g*l),cr=__builtin_sqrt(g*r);
+            double f,adv,leftPressure,rightPressure;
+            if(surf){
+                // HLL signal bounds, including the dry-bed rarefaction.
+                const double back=lo(maxSpeed,hi(0,hi(l?cl-ul:2*cr-ur,r?cr-ur:0)));
+                const double ahead=lo(maxSpeed,hi(0,hi(r?cr+ur:2*cl+ul,l?cl+ul:0)));
+                const double scale=lambda/(ahead+back);
+                const double fromLeft=scale*ahead*l*(ul+back);
+                const double fromRight=scale*back*r*(ur-ahead);
+                f=fromLeft+fromRight;
+                adv=fromLeft*ul+fromRight*ur;
+                const double pressure=.5*g*scale*(r*r-l*l);
+                leftPressure=back*pressure;
+                rightPressure=ahead*pressure;
+            }else{
+                const double s=lo(maxSpeed,hi(absd(ul)+cl,absd(ur)+cr));
+                f=.5*lambda*(l*(ul+s)+r*(ur-s));
+                adv=.5*lambda*(l*ul*(ul+s)+r*ur*(ur-s));
+                leftPressure=rightPressure=.25*g*lambda*(r*r-l*l);
+            }
             const int donor=f>=0?a:b;
             const double ft=f*tangent[donor],dye=f*c[donor];
             next[a]-=f;next[b]+=f;mass[a]-=dye;mass[b]+=dye;qt[a]-=ft;qt[b]+=ft;
-            const double adv=.5*lambda*(l*ul*(ul+s)+r*ur*(ur-s));
-            const double p=.25*g*lambda*(r*r-l*l);
-            qn[a]-=adv+p;qn[b]+=adv-p;
+            qn[a]-=adv+leftPressure;qn[b]+=adv-rightPressure;
         }
     }
     for(int i=0;i<n;i++){
@@ -180,7 +200,8 @@ extern "C" int integrate(int w,int n,double dt,double dx,
 extern "C" void waves(int count,const float* coeff,const Byte* train,const double* f,
                       double* dst,int stride){
     const double t=f[0], length=f[20], pitch=f[21];
-    for(int j=0;j<count;++j,coeff+=18,dst+=stride){
+    constexpr int windBands=8, waveStride=14+2*windBands;
+    for(int j=0;j<count;++j,coeff+=waveStride,dst+=stride){
         const double shape=coeff[11];
         if(shape<0){dst[0]=dst[1]=dst[2]=0;continue;}
         double base=0,rate=0;
@@ -251,7 +272,15 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
                 spent=hi(spent,smooth(.08,.68,back)*smooth(.012,.09,pulseHeight));
             }
         }
-        dst[0]=base+roll+surge+coeff[6]*f[5]-coeff[7]*f[6]+coeff[8]*f[7]-coeff[9]*f[8];
+        double level=base+roll+surge;
+        for(int i=0;i<windBands;i++){
+            const int k=(i<2?6:14)+2*i;
+            const double s=coeff[k],c=coeff[k+1];
+            const double* wind=f+34+4*i;
+            level+=s*wind[0]-c*wind[1];
+            rate+=s*wind[2]+c*wind[3];
+        }
+        dst[0]=level;
         dst[1]=rate;
         dst[2]=roll+surge;
         if(dst[0]<0 && shape>.42 && coeff[16]<0){

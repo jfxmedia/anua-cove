@@ -1,0 +1,139 @@
+// The sea drives the submerged edges. Inside, even the largest wave has
+// to carry its water through the same cell faces as a draining puddle.
+import { clamp, smooth } from './coast.js'
+import { cachedSample, coefficients, seaLevel, tide } from './surf.js'
+
+const { min, max, sqrt } = Math
+const g = 9.81
+
+// Arrival time increases landward on every coast. A signed gradient
+// also handles shores facing east or north. Use a wider stencil on the
+// coarser island chart to avoid picking up its quantisation noise.
+function direction(x, z, coeff, dx) {
+  if (!coeff) return { nx: 0, nz: 1 }
+  const ax = coefficients(x + dx, z)[10] - coeff[10]
+  const az = coefficients(x, z + dx)[10] - coeff[10]
+  const length = sqrt(ax * ax + az * az)
+  return length > 1e-5 ? { nx: ax / length, nz: az / length } : { nx: 0, nz: 0 }
+}
+
+export function seaInlet(i, x, z, coeff, bounds, dx, dt, bed, previous) {
+  const { left, south, width, span, feather } = bounds
+  const margin = min(x - left, left + width - x, z - south, south + span - z)
+  const wet = 1 - smooth(-0.15, -0.04, bed)
+  const drive = (1 - smooth(0, feather, margin)) * wet
+  if (!drive) return
+  const { nx, nz } = previous || direction(x, z, coeff, bounds.roaming ? 0.25 : dx)
+  return {
+    i,
+    x,
+    z,
+    coeff,
+    nx,
+    nz,
+    rest: sqrt(g * max(0, -bed)),
+    relax: 1 - Math.exp(-dt * 32 * drive ** 2),
+  }
+}
+
+// The incident crest steepens and sheds energy as it crosses the outer
+// shoal. Limit the height that survives into the depth-averaged bore
+// relative to resting depth. Avoid injecting a deep-water set into an
+// almost dry side cell. Drawdown still drains through the entire mouth.
+function shoaling(level, h) {
+  const onset = 0.35 * h
+  if (level <= onset) return level
+  const excess = level - onset
+  const ratio = excess / (0.35 * h)
+  return onset + excess / sqrt(1 + ratio * ratio)
+}
+
+// Long-wave simple wave relation u = 2(c - c0). Match the incident
+// velocity as well as elevation. Relax momentum per unit area so a
+// nearly dry edge can't impart the velocity of a deep wave to the film.
+export function driveSea(pool, t) {
+  const { depth, u, v, bed, c } = pool.model
+  const batch = pool.bulkWaves?.(t)
+  let k = 0,
+    change = 0
+  for (const { i, x, z, coeff, nx, nz, rest, relax } of pool.mouth) {
+    const level = batch ? batch[k] : coeff ? seaLevel(coeff, t) : tide(x, z, t)
+    k += 3
+    const target = max(0, shoaling(level, -bed[i]) - bed[i])
+    const speed = clamp(2 * (sqrt(g * target) - rest), -1.6, 2.15)
+    const dh = relax * (target - depth[i])
+    const h = (depth[i] += dh)
+    change += dh
+    if (h < 1e-6) {
+      u[i] = v[i] = c[i] = 0
+      continue
+    }
+    const f = (relax * target) / h
+    u[i] += (nx * speed - u[i]) * f
+    v[i] += (nz * speed - v[i]) * f
+    c[i] *= 1 - f
+  }
+  pool.stats.exchange += change * pool.dx ** 2
+}
+
+// Start a continuous sea across the submerged shelf on the first step,
+// without placing a wave on dry sand. Include the fill in the mass budget.
+export function startSea(pool, t, cell) {
+  const { depth, u, v, bed } = pool.model
+  const { left, south, roaming } = pool.bounds
+  const end = cell === undefined ? depth.length : cell + 1
+  let change = 0
+  for (let i = cell ?? 0; i < end; i++) {
+    const h = -bed[i]
+    if (h <= 0) continue
+    const x = left + ((i % pool.w) + 0.5) * pool.dx
+    const z = south + (Math.floor(i / pool.w) + 0.5) * pool.dx
+    // A scrolling grid already sampled the incident wave and direction
+    // at most submerged cells entering along the new boundary.
+    const inlet = pool.inlets?.[i]
+    const coeff = inlet ? inlet.coeff : cachedSample(x, z)
+    const level = (coeff ? seaLevel(coeff, t) : tide(x, z, t)) * smooth(0, 0.12, h)
+    const d = max(0, h + shoaling(level, h))
+    change += d - depth[i]
+    depth[i] = pool.previousDepth[i] = d
+    const speed = clamp(2 * (sqrt(g * d) - sqrt(g * h)), -1.6, 2.15)
+    const { nx, nz } = inlet || direction(x, z, coeff, roaming ? 0.25 : pool.dx)
+    u[i] = nx * speed
+    v[i] = nz * speed
+  }
+  pool.stats.exchange += change * pool.dx ** 2
+}
+
+// Diagnose a spilling bore from a rising, convex surface with a steep
+// forward slope. Scale speed by local gravity-wave speed. An exposed
+// bank may be steep but its dry cells cannot form a crest.
+export function measureSurf(pool) {
+  const { model, w, dx, crest, rise, breaking, mean, dt, waterline } = pool
+  const { depth, u, v, head, bed, n } = model
+  for (let i = w + 1; i < n - w - 1; i++) {
+    const d = depth[i]
+    if (d < 0.006 || i % w === 0 || i % w === w - 1 || bed[i] > pool.base[i] + 0.012) {
+      crest[i] = rise[i] = breaking[i] = 0
+      continue
+    }
+    const eta = waterline[i]
+    const height = (crest[i] = max(0, eta - max(bed[i], mean[i])))
+    const rate = (rise[i] = (eta - head[i]) / dt)
+    breaking[i] = 0
+    if (height < 0.008 || rate < -0.12) continue
+    const l = waterline[i - 1],
+      r = waterline[i + 1]
+    const a = waterline[i - w],
+      b = waterline[i + w]
+    const sx = (l - r) / (2 * dx),
+      sz = (a - b) / (2 * dx)
+    const slope = sqrt(sx * sx + sz * sz)
+    const forward = (sx * u[i] + sz * v[i]) / max(0.018, slope)
+    const loading = forward / sqrt(g * d)
+    const convex = (4 * eta - l - r - a - b) / dx
+    const lip = smooth(0.015, 0.24, slope) * (0.38 + 0.62 * smooth(-0.025, 0.092, convex))
+    const steep = smooth(0.12, 0.45, height / d)
+    breaking[i] =
+      smooth(0.008, 0.036, d) * smooth(-0.12, 0.1, rate) * smooth(0.035, 0.33, loading) * steep * lip
+  }
+}

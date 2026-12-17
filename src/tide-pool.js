@@ -1,4 +1,4 @@
-// A world-anchored shallow-water solve on the west side of the cove.
+// World-aligned shallow-water grids for the inlet and open beaches.
 // The open sea is a boundary condition. There is no tide forcing inside
 // the basin, so water must enter and leave through the actual geometry.
 import * as T from 'three'
@@ -7,43 +7,58 @@ import { cachedSample, seaLevel, tide, breakerStrength } from './surf.js'
 import { FoamTrails } from './foam-trails.js'
 import { ShallowWater } from './shallow-water.js'
 
+import { driveSea, measureSurf, seaInlet, startSea } from './beach-flow.js'
 import { poolBounds } from './wave-layout.js'
 
 const { min, max, abs, sqrt } = Math
+// Nearest water samples for extending the surface under solid stone.
+// Sort offsets once so scrolling the grid never sorts per rock cell.
+const stencil = []
+for (let z = -3; z <= 3; z++)
+  for (let x = -3; x <= 3; x++) {
+    const d = x * x + z * z
+    if (d <= 10) stencil.push({ x, z, d })
+  }
+stencil.sort((a, b) => a.d - b.d)
+
 export function poolWeight(x, z, bounds = poolBounds) {
   const { left, south, width, span, outer, feather } = bounds
   const dx = x - left,
     dz = z - south
   if (dx <= 0 || dz <= 0 || dx >= width || dz >= span) return 0
-  if (bounds !== poolBounds) {
-    const u = (x + 1.57) / 2.08,
-      v = (z - 0.64 + 0.096 * u - 0.12 * Math.sin(4.5 * u)) / 1.45
-    return 1 - smooth(0.29, 1, u * u + v * v)
-  }
   const mx = min(dx, width - dx),
     mz = min(dz, span - dz)
+  if (bounds !== poolBounds) return smooth(outer, feather, min(mx, mz))
   const bend = 0.8 + 0.14 * Math.cos(1.96 * x + 1.53 * z) + 0.08 * Math.sin(2.53 * z - 0.62 * x)
   return smooth(outer, feather + 0.45, mx * bend) * smooth(outer, feather + 0.31, mz * bend)
 }
 
 export class TidePool {
   constructor(profile, compact, bounds = poolBounds) {
-    this.bounds = bounds
+    this.bounds = bounds.roaming ? { ...bounds } : bounds
+    this.profile = profile
     this.porous = bounds !== poolBounds
-    const { left, south, width, span } = bounds
-    const ppm = compact ? 8 : 32 / 3
+    const { width, span } = bounds
+    const ppm = compact || bounds.roaming ? 8 : 32 / 3
     const w = (this.w = Math.round(width * ppm)),
       h = (this.h = Math.round(span * ppm))
     const dx = (this.dx = width / w)
-    this.dt = 1 / (compact ? 90 : 120)
+    this.stride = compact && !bounds.roaming ? 3 : 4
+    this.dt = 1 / (30 * this.stride)
     const model = (this.model = new ShallowWater(w, h, dx)),
       n = model.n
+    if (this.porous) {
+      model.surf = true
+      this.mean = new Float32Array(n)
+      this.rise = new Float32Array(n)
+      this.crest = new Float32Array(n)
+      this.breaking = new Float32Array(n)
+    }
     this.trails = new FoamTrails(w, h, dx, compact)
     this.bytes = new Uint8Array(3 * w * 4 * h * 4)
     this.texture = new T.DataTexture(this.bytes, 3 * w, 4 * h)
     this.texture.minFilter = this.texture.magFilter = T.LinearFilter
     this.waterline = new Float32Array(n)
-    this.stride = compact ? 3 : 4
     this.base = new Float32Array(n)
     this.weight = new Float32Array(n)
     this.permeability = this.porous ? new Float32Array(n) : null
@@ -62,66 +77,151 @@ export class TidePool {
     this.previousDepth = new Float32Array(n)
     this.mouth = []
     this.rock = []
+    this.solid = new Uint8Array(n)
+    if (bounds.roaming) this.inlets = new Array(n)
+    this.survey()
+    this.stats = { steps: 0, exchange: 0, skipped: 0, addedFoam: 0, impacts: 0, infiltrated: 0 }
+    this.reset()
+  }
+  // Each new strip is surveyed once. Overlapping cells retain the terrain,
+  // permeability and sampled wave coefficients at their world coordinates.
+  survey(ax = 0, az = 0, entering = null) {
+    const { bounds, model, w, h, dx, inlets } = this
+    const { left, south } = bounds
+    const { n, bed } = model
+    this.mouth.length = this.rock.length = 0
     for (let i = 0; i < n; i++) {
-      const x = left + ((i % w) + 0.5) * dx,
-        z = south + (Math.floor(i / w) + 0.5) * dx
-      const y = (this.base[i] = land(x, z))
-      // Narrow, meandering tracks of compacted wet sand drain more
-      // slowly than loose grains between them. Change infiltration only.
-      if (this.porous) {
-        const track = x + 0.16 * z + 0.057 * Math.sin(4.3 * z + 2.7 * x)
-        const slit = Math.sin(11.7 * track) + 0.51 * Math.sin(18.3 * track - 1.7 * z)
-        this.permeability[i] = smooth(-0.77, 0.9, slit)
+      const a = i % w,
+        b = Math.floor(i / w)
+      const x = left + (a + 0.5) * dx,
+        z = south + (b + 0.5) * dx
+      const kept = entering && a + ax >= 0 && a + ax < w && b + az >= 0 && b + az < h
+      if (!kept) {
+        const y = (this.base[i] = land(x, z))
+        // Narrow tracks of compacted wet sand drain more slowly.
+        if (this.porous) {
+          const track = x + 0.16 * z + 0.057 * Math.sin(4.3 * z + 2.7 * x)
+          const slit = Math.sin(11.7 * track) + 0.51 * Math.sin(18.3 * track - 1.7 * z)
+          this.permeability[i] = smooth(-0.77, 0.9, slit)
+        }
+        const stone = this.profile.at(x, z)
+        // Exposed ledges can be overtopped. High scan columns are walls.
+        const top = stone && stone[0] < 0.38 ? max(y, stone[1]) : y
+        this.solid[i] = +(top > y + 0.012)
+        bed[i] = top > 0.36 && this.solid[i] ? 1 : top
       }
-      const stone = profile.at(x, z)
-      // Exposed ledges can be overtopped. High scan columns are walls.
-      const top = stone && stone[0] < 0.38 ? max(y, stone[1]) : y
-      model.bed[i] = top > 0.36 && top > y + 0.012 ? 1 : top
-      if (top > y + 0.012) this.rock.push(i)
-      const weight = (this.weight[i] = poolWeight(x, z, this.bounds))
-      if (weight < 1 && top < 0.36)
+      if (this.solid[i]) this.rock.push(i)
+      const top = bed[i]
+      const weight = entering ? this.weight[i] : (this.weight[i] = poolWeight(x, z, bounds))
+      const prior = kept && inlets[i]
+      if (inlets) inlets[i] = null
+      if (this.porous) {
+        if (weight < 1 && top < -0.04 && !this.solid[i]) {
+          const coeff = prior?.coeff || cachedSample(x, z)
+          const inlet = seaInlet(i, x, z, coeff, bounds, dx, this.dt, top, prior)
+          if (inlet) {
+            this.mouth.push(inlet)
+            if (inlets) inlets[i] = inlet
+          }
+        }
+      } else if (weight < 1 && top < 0.36)
         this.mouth.push({
           i,
           x,
           z,
           coeff: cachedSample(x, z),
-          angle: this.porous ? -0.16 + 0.23 * Math.sin(2.7 * x + 0.72 * z) : 0.12,
-          relax: 1 - Math.exp(-this.dt * (this.porous ? 12 : 19) * (1 - weight) ** 2),
+          angle: 0.12,
+          relax: 1 - Math.exp(-this.dt * 19 * (1 - weight) ** 2),
           factor: sqrt(9.81 / max(0.13, -top)),
-          flank: this.porous ? smooth(-0.16, -0.025, top) : 0,
         })
+      if (entering && !kept) {
+        for (const field of entering) field[i] = 0
+        startSea(this, this.time, i)
+        this.waterline[i] = model.head[i] = bed[i] + model.depth[i]
+      }
     }
     // Extend the wet edge under stone only for mesh interpolation. This
     // prevents a wall above the waterline from becoming a spike in the sea.
-    // Each wall reads at most three fixed neighbours. Cache the distance
-    // denominators once, preserving the order and precision of the solve.
-    this.neighbors = new Int32Array(3 * this.rock.length).fill(-1)
-    this.distance = new Float64Array(this.neighbors.length)
+    this.neighbors ??= new Int32Array(3 * (inlets ? n : this.rock.length))
+    this.distance ??= new Float64Array(this.neighbors.length)
+    this.neighbors.fill(-1, 0, 3 * this.rock.length)
     for (let k = 0; k < this.rock.length; k++) {
       const i = this.rock[k]
-      const near = []
-      for (let b = -3; b <= 3; b++)
-        for (let a = -3; a <= 3; a++) {
-          const j = i + a + b * w
-          if (j < 0 || j >= n || abs((j % w) - (i % w)) > 3 || a * a + b * b > 10) continue
-          if (model.bed[j] <= this.base[j] + 0.012) near.push([j, a * a + b * b])
-        }
-      near.sort((a, b) => a[1] - b[1])
-      for (let j = 0; j < min(3, near.length); j++) {
-        this.neighbors[3 * k + j] = near[j][0]
-        this.distance[3 * k + j] = 0.55 + near[j][1]
+      let at = 3 * k
+      for (const { x, z, d } of stencil) {
+        const j = i + x + z * w
+        if (j < 0 || j >= n || abs((j % w) - (i % w)) > 3 || bed[j] > this.base[j] + 0.012) continue
+        this.neighbors[at] = j
+        this.distance[at++] = 0.55 + d
+        if (at === 3 * k + 3) break
       }
     }
-    this.stats = { steps: 0, exchange: 0, skipped: 0, addedFoam: 0, impacts: 0, infiltrated: 0 }
-    this.reset()
+  }
+  move(left, south, time) {
+    const { bounds, dx, w, h, model } = this
+    if (!bounds.roaming) throw Error('Cannot move a fixed basin')
+    if (this.time !== null && time < this.time - 1e-6) this.reset()
+    const ax = Math.round((left - bounds.left) / dx)
+    const az = Math.round((south - bounds.south) / dx)
+    if (!ax && !az) return false
+    bounds.left += ax * dx
+    bounds.south += az * dx
+    if (this.time === null || abs(ax) >= w || abs(az) >= h) {
+      this.survey()
+      this.reset()
+      return true
+    }
+
+    // Copy in place, including views owned by Wasm. The new strips
+    // overwrite any values that wrapped across rows in the flat copy.
+    const fields = [
+      model.depth,
+      model.u,
+      model.v,
+      model.c,
+      model.head,
+      this.previousDepth,
+      this.waterline,
+      this.mean,
+      this.crest,
+      this.rise,
+      this.breaking,
+      this.curl,
+      this.shear,
+      this.front,
+    ]
+    const offset = az * w + ax
+    const balance = this.stats.exchange - model.volume()
+    for (const field of [...fields, model.bed, this.base, this.solid, this.permeability, this.inlets])
+      field.copyWithin(max(0, -offset), max(0, offset))
+    this.survey(ax, az, fields)
+    // Count the net volume entering and leaving the moving window once.
+    this.stats.exchange = balance + model.volume()
+    const live = this.trails.live
+    let kept = 0
+    for (const raft of live) {
+      raft.x -= ax
+      raft.z -= az
+      if (raft.x >= 1 && raft.z >= 1 && raft.x < w - 2 && raft.z < h - 2) live[kept++] = raft
+    }
+    live.length = kept
+    this.moved = true
+    return true
   }
   reset() {
     this.time = null
+    this.moved = false
     this.model.reset(0)
     this.trails.reset()
     this.curl.fill(0)
     this.shear.fill(0)
     this.front.fill(0)
+    if (this.porous) {
+      this.mean.fill(0)
+      this.rise.fill(0)
+      this.crest.fill(0)
+      this.breaking.fill(0)
+    }
     this.strikes.length = this.strikeHistory.length = 0
     this.breaker.time = -Infinity
     this.breaker.power = 0
@@ -181,27 +281,22 @@ export class TidePool {
     this.stats.impacts++
   }
   boundary(time) {
+    if (this.porous) return driveSea(this, time)
     const { bed, depth, u, v, c } = this.model
     const info = { swell: 0, rate: 0 }
     let exchange = 0
     const batch = this.bulkWaves?.(time)
     let k = 0
     for (const a of this.mouth) {
-      const { i, coeff, relax, factor, flank } = a
+      const { i, coeff, relax, factor } = a
       const eta = batch ? batch[k++] : coeff ? seaLevel(coeff, time, info) : tide(a.x, a.z, time)
       if (batch) {
         info.rate = batch[k++]
         info.swell = batch[k++]
       }
-      // Incoming crests can replenish even a thin film. Backwash on
-      // porous banks has to drain outward or infiltrate the sand.
       const target = max(0, eta - bed[i]),
         old = depth[i]
-      // Let large bores enter through the wet mouth. Forcing the same
-      // elevation on the sandy flanks keeps feeding a detached crest.
-      const feed = flank ? 1 - 0.94 * flank * smooth(0.075, 0.2, info.swell) : 1
-      const drain = this.porous ? 1 - (0.92 - 0.77 * smooth(0.026, 0.13, old)) * this.weight[i] : 1
-      const dh = (target - old) * relax * (target < old ? drain : feed)
+      const dh = (target - old) * relax
       const d = (depth[i] = old + dh)
       exchange += dh
       if (d < 1e-6) {
@@ -211,18 +306,8 @@ export class TidePool {
       // Transfer some of the falling face's head to forward motion at
       // the wet mouth. The interior solver handles the climb and reversal.
       const air = breakerStrength(info.swell, info.rate, target, bed[i])
-      const uprush = this.porous && air
-        ? 0.58 * (1 - flank) * air * sqrt(9.81 * max(0, info.swell))
-        : 0
-      const incoming = clamp(
-        (eta - flank * max(0, bed[i])) * factor + 0.22 * info.rate + uprush,
-        -1.28,
-        1.55 - 0.55 * flank,
-      )
-      // Drive only the outer sponge. Preserve outgoing flow on the
-      // inside of it so that backwash can join the next breaker.
-      const blend = (relax * feed * target) / d
-      // Oblique uprush enters the two sides of the sandy gully at different speeds.
+      const incoming = clamp(eta * factor + 0.22 * info.rate, -1.28, 1.55)
+      const blend = (relax * target) / d
       const angle = a.angle
       u[i] += (angle * incoming - u[i]) * blend
       v[i] += (incoming - v[i]) * blend
@@ -264,6 +349,7 @@ export class TidePool {
     for (let i = w + 1; i < n - w - 1; i++) {
       if (i % w === 0 || i % w === w - 1) continue
       const d = depth[i]
+      if (this.porous) this.mean[i] += (this.model.bed[i] + d - this.mean[i]) * (dt / 1.6)
       if (d < 0.002) {
         c[i] = this.shear[i] = this.curl[i] = front[i] = 0
         continue
@@ -349,6 +435,7 @@ export class TidePool {
       // Virtual heights inside stone cannot cross its top.
       h[i] = min(bed[i] - 0.001, weight > 0 ? sum / weight : Math.min(bed[i] - 0.014, 0.032))
     }
+    if (this.porous) measureSurf(this)
     for (let i = 0, row = 0; i < n; i += this.w, row += 12 * this.w) {
       for (let x = 0; x < this.w; x++) {
         const at = i + x
@@ -358,6 +445,13 @@ export class TidePool {
         bytes[j + 1] = q & 255
         bytes[j + 2] = Math.round(255 * c[at])
         bytes[j + 3] = Math.round(255 * max(this.shear[at], this.front[at]))
+        if (this.porous) {
+          // Beside the surface, below the advected foam rafts.
+          const k = j + 4 * this.w
+          bytes[k] = Math.round(255 * clamp(2 * this.crest[at]))
+          bytes[k + 1] = Math.round(clamp(128 + 64 * this.rise[at], 0, 255))
+          bytes[k + 2] = Math.round(255 * this.breaking[at])
+        }
       }
     }
     this.trails.paint(bytes)
@@ -365,7 +459,10 @@ export class TidePool {
   }
   advance(t) {
     if (this.time !== null && t < this.time - 1e-6) this.reset()
-    if (this.time === null) this.time = t - this.dt
+    if (this.time === null) {
+      this.time = t - this.dt
+      if (this.porous) startSea(this, this.time)
+    }
     const { dt, model } = this
     if (t - this.time > 0.205) {
       this.stats.skipped += t - this.time - 0.2
@@ -383,10 +480,12 @@ export class TidePool {
         let infiltrated = 0
         for (let k = 0; k < n; k++) {
           const d = depth[k]
-          if (d <= 0) continue
-          const sheet = 1 - smooth(0.004, 0.036, d)
-          const rate = 0.0017 + sheet * (0.0048 * this.permeability[k] - 0.00136)
-          const seep = min(d, dt * rate * this.weight[k])
+          // Saturated seabed and solid ledges are not drains. Above
+          // the water table, compacted tracks keep a film for longer.
+          if (d <= 0 || this.solid[k] || this.base[k] <= 0) continue
+          const unsaturated = smooth(0, 0.07, this.base[k])
+          const rate = 0.002 + 0.006 * this.permeability[k]
+          const seep = min(d, dt * rate * unsaturated * this.weight[k])
           depth[k] -= seep
           infiltrated += seep
         }
@@ -396,10 +495,12 @@ export class TidePool {
       if (model.stats.steps % 2 === 0) this.trails.advance(this, 2 * dt)
       count++
     }
-    if (count) {
+    if (count || this.moved) {
       this.stats.steps += count
       this.resolve()
+      this.moved = false
+      return true
     }
-    return count > 0
+    return false
   }
 }

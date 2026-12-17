@@ -5,7 +5,8 @@ import { channelWeight } from './spring-layout.js'
 import * as T from 'three'
 import { land, clamp, smooth } from './coast.js'
 import { ContactHistory, StoneProfile } from './rock-contact.js'
-import { sandBounds } from './wave-layout.js'
+import { shoreWindowMotion } from './shore-window.js'
+import { sandBounds, shoreWindow } from './wave-layout.js'
 import { TidePool } from './tide-pool.js'
 import { RockFlow } from './rock-flow.js'
 import { tide, cachedSample, seaLevel, breakerStrength, waveStride } from './surf.js'
@@ -19,6 +20,7 @@ export function dryingRate(hour) {
 const encodeLevel = (h) => Math.round(clamp(h + 0.34) * 255)
 export class Swash {
   constructor(compact = false, island = false) {
+    this.surfOrigin = new T.Vector2(10000, 10000)
     this.w = compact ? 384 : 512
     this.pages = island ? 2 : 1
     const rows = this.w * 0.75
@@ -116,9 +118,13 @@ export class Swash {
         cell.blend = local === spring ? channelWeight(cell.x, cell.z) : local.weight[cell.poolIndex]
       }
     }
+    if (this.pages > 1) {
+      this.roaming = new TidePool(this.rocks, compact, { ...shoreWindow, left: 0, south: 0 })
+      this.window = shoreWindowMotion(this)
+    }
     // Side-by-side views use one sampler even on devices with a limit of 16.
     const w = 3 * (pool.w + sand.w) + spring.w,
-      h = 4 * pool.h
+      h = Math.max(4 * (pool.h + (this.roaming?.h ?? 0)), 4 * sand.h + 4 + (15 * this.w) / 96)
     this.atlas = new T.DataTexture(new Uint8Array(w * h * 4), w, h)
     this.atlas.minFilter = this.atlas.magFilter = T.LinearFilter
     this.kernel = accelerate ? shoreKernel(this) : null
@@ -139,13 +145,23 @@ export class Swash {
       data.set(stream.bytes.subarray(j * row, (j + 1) * row), 4 * width * j + x)
     this.atlas.needsUpdate = true
   }
-  local(x) {
+  writeWindow() {
+    const { data, width } = this.atlas.image
+    const b = this.roaming
+    const stride = 12 * b.w
+    for (let j = 0; j < b.h * 4; j++)
+      data.set(b.bytes.subarray(j * stride, (j + 1) * stride), 4 * width * (4 * this.pool.h + j))
+    this.atlas.needsUpdate = true
+  }
+  local(x, z) {
+    if (this.windowActive && this.roaming.index(x, z) >= 0) return this.roaming
     return x < sandBounds.left ? this.pool : x < 2.25 ? this.sand : this.spring
   }
   level(x, z, t) {
-    return this.pool ? this.local(x).level(x, z, t) : tide(x, z, t)
+    return this.pool ? this.local(x, z).level(x, z, t) : tide(x, z, t)
   }
   reset() {
+    this.window?.reset()
     this.pool?.reset()
     this.sand?.reset()
     this.spring?.reset()
@@ -223,7 +239,7 @@ export class Swash {
       markRows(this.map, +(i >= this.pageSize), Math.floor((i % this.pageSize) / this.w), 1)
   }
   bubbles(x, z, power) {
-    this.local(x)?.splash(x, z, power, true)
+    this.local(x, z)?.splash(x, z, power, true)
     const i = surveyIndex(x, z, this.w, this.pages)
     if (i < 0) return
     const moving = this.advected[i]
@@ -236,6 +252,7 @@ export class Swash {
   update(time, hour = 9.7, player = null) {
     if (time < this.last) this.reset()
     this.sectors.select(player)
+    if (this.window?.advance(player, time)) this.writeWindow()
     if (this.pool && this.sectors.cove) {
       // Advance each fixed clock independently. Faster displays can present
       // multiple frames before any of the packed water surfaces change.
@@ -289,7 +306,7 @@ export class Swash {
         const raw = weight === 1 ? 0 : wave ? seaLevel(wave, time, sample) : tide(x, z, time)
         // Reuse the cached offshore coefficients at the coupling boundary.
         const localHeight = weight
-          ? stream
+          ? stream || pool === this.roaming
             ? pool.sample(pool.waterline, x, z)
             : pool.waterline[at]
           : 0

@@ -37,7 +37,7 @@ vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float ris
  float rush=smoothstep(.10,.41,forward);
  // The coarser outer shore attenuates current at the wet/dry boundary.
  // Estimate the contour speed from dh/dt divided by the depth gradient.
- // The local solver supplies zero rise, so it still uses its own flow.
+ // The sandy beach solver supplies its measured rise alongside the current.
  float speed=rise*abs(axis.z)/max(magnitude,max(.07*abs(axis.z),1.e-12));
  float arriving=smoothstep(.012,.036,rise)*smoothstep(.11,.48,speed);
  rush=max(rush,arriving*dot(dir,dir)*smoothstep(-.11,.0,forward));

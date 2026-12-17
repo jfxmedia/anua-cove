@@ -139,7 +139,9 @@ swellTest('moving the active coast preserves buffer parity, surface height and o
   let broken = 0,
     retreat = 0,
     film = 0
-  for (let i = 0; i < 99; i++) {
+  // Let the high part of the beach drain after the long natural set.
+  // A receding film must expose sand while its pore water is still visible.
+  for (let i = 0; i < 161; i++) {
     s.update(20.4 + i / 20, 9.7, p)
     sampleBand(band, s)
     broken = Math.max(broken, band.power)
@@ -149,6 +151,35 @@ swellTest('moving the active coast preserves buffer parity, surface height and o
   assert.ok(broken > 0.1 && retreat > 0.045)
   assert.ok(patch.some((c, i) => s.wet[c.i] > start[i] && s.film[c.i] < film * 0.6))
 })
+
+swellTest(
+  'every outer beach drives the same surf grid from the sea and packs its solved surface',
+  () => {
+    const s = makeShore(true)
+    const b = s.roaming
+    const { data, width } = s.atlas.image
+    for (let j = 0; j < stations.length; j++) {
+      const [x, z, dx, dz] = stations[j]
+      const t = 8 + j / 10
+      s.update(t, 12, { x, z })
+      assert.equal(s.local(x, z), b)
+      assert(b.mouth.some((a) => a.nx * dx + a.nz * dz > 0.8))
+      assert(b.mouth.every((a) => b.weight[a.i] < 1 && b.model.bed[a.i] < -0.04))
+      const i = b.index(x - dx, z - dz)
+      assert.equal(b.weight[i], 1)
+      const px = b.bounds.left + ((i % b.w) + 0.5) * b.dx
+      const pz = b.bounds.south + (Math.floor(i / b.w) + 0.5) * b.dx
+      const at = 4 * ((4 * s.pool.h + Math.floor(i / b.w)) * width + (i % b.w))
+      const packed = (256 * data[at] + data[at + 1]) / 32768 - 1
+      assert(Math.abs(packed - s.level(px, pz, t)) < 0.00002)
+      assert(Math.abs(data[at + 4 * b.w] / 510 - b.crest[i]) < 0.001)
+      assert.equal(data[at + 4 * b.w + 2], Math.round(255 * b.breaking[i]))
+    }
+    s.update(9, 12, { x: 0, z: 0 })
+    assert.equal(s.windowActive, false)
+    assert(!s.cells.some((c) => c.basin === b))
+  },
+)
 
 test('first texture upload includes both shores and later uploads only include active layers', () => {
   const texture = layered(new Uint8Array(64), 2, 8, 4)

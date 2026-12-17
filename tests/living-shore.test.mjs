@@ -95,6 +95,73 @@ swellTest('a rising wet contour forms a returning lip, collapses once, and leave
   assert(!mesh.visible)
 })
 
+test('a fresh sand bore carries its lip and falling particles between current map updates', () => {
+  const scene = new T.Scene()
+  const field = (v) => new Float32Array(4).fill(v)
+  const sand = {
+    base: field(-0.12),
+    waterline: field(0.08),
+    rise: Float32Array.of(0, 0, 0.37, 0.37),
+    crest: field(0.095),
+    breaking: field(0.65),
+    model: { depth: field(0.2), u: field(0.45), v: field(0.83), c: field(0.63) },
+  }
+  // The coarse survey still sees a quiet, dry shore.
+  const shore = {
+    rocks,
+    sand,
+    w: 4,
+    pageSize: 16,
+    level: () => sand.waterline[0],
+    cells: [0, 2, 8, 10].map((i, poolIndex) => ({
+      i,
+      poolIndex,
+      basin: sand,
+      wave: {},
+      blend: 1,
+      fx: 0,
+      fz: 1,
+      x: (i % 4) * 0.094,
+      z: Math.floor(i / 4) * 0.094,
+      y: -0.12,
+    })),
+    velocityX: new Float32Array(16),
+    velocityZ: new Float32Array(16),
+    foam: new Float32Array(16),
+    current: new Uint8Array(64),
+    previousHeight: new Float32Array(16).fill(-0.16),
+  }
+  const lip = spillingCrests(scene, {}, shore)
+  const patches = []
+  const tick = (t) => lip.step(t, { x: 0, z: 0 }, null, (...args) => patches.push(args))
+  tick(0)
+  assert.equal(lip.count, 1)
+  const [, , h, dx, dz, fold, y, carry] = patches[0]
+  assert(dx > 0.1 && dz > 0.8 && fold > 0.56 && carry > 0.8)
+  assert(h > 0.026 && h < 0.095 && y < 0.08)
+  sand.model.u.fill(-0.45)
+  sand.waterline.fill(0.1)
+  sand.crest.fill(0.25)
+  tick(1 / 60)
+  assert(patches[1][3] < -0.1 && patches[1][2] > h)
+  sand.rise.fill(-0.3)
+  tick(2 / 60)
+  assert.equal(lip.count, 0)
+  sand.rise.set([0, 0, 0.37, 0.37])
+  sand.breaking.fill(0)
+  shore.current.fill(255)
+  tick(3 / 60)
+  assert.equal(lip.count, 0)
+  // An equally steep uprush on the exposed beach stays a foamy bore.
+  sand.breaking.fill(0.65)
+  sand.base.fill(0.09)
+  sand.waterline.fill(0.29)
+  for (const c of shore.cells) c.y = 0.09
+  tick(4 / 60)
+  assert.equal(lip.count, 0)
+  assert.equal(patches.length, 2)
+})
+
 test('two separated oblique and cross-shore impacts share a tick and leave the solved depth intact', () => {
   const pool = new TidePool(rocks, false)
   const { depth, u, v, w } = pool.model
