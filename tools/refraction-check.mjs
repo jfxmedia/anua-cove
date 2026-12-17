@@ -25,13 +25,27 @@ export async function checkRefraction(page) {
       float z=refractionDepth(uv,offset,64.,2.,2.,-.5,.6,vec2(.3,0.),behind,wet);
       float room=(float(i)+.5)/1024.;
       float scale=bendScale(vec2(1.-room,.5),offset,vec2(1024.),.4,1.);
+      if(gl_GlobalInvocationID.y==4u){
+        vec2 ray=vec2(float(i)/512.,0.),delta=vec2(-.05,0.);
+        float camera=travelerBend(ray,delta,vec4(-.04),vec4(.04));
+        float hidden=travelerBend(ray,delta,vec4(1.),vec4(-1.));
+        samples[512u+i]=vec4(camera,hidden,ray.x+camera*delta.x,ray.x);
+        return;
+      }
       samples[128*gl_GlobalInvocationID.y+i]=vec4((behind.x-uv.x)*16.,z,wet,64.*scale);
     }`
-  const [open, shelf, edge, thin] = await readProfiles(page, shader, 4)
+  const [open, shelf, edge, thin, body] = await readProfiles(page, shader, 5)
+  assert.equal(body[0], 0)
+  assert.equal(body[127 * 4], 1)
   assert.equal(open[0], 1)
   assert(Math.abs(shelf[0] - 0.625) < 1e-5)
   assert(thin[0] < 0.5 && thin[1] === 4)
   for (let i = 0; i < 128; i++) {
+    const [amount, hidden, lookup, start] = body.slice(4 * i, 4 * i + 4)
+    assert.equal(hidden, 1)
+    if (start <= 0.04) assert.equal(amount, 0)
+    else assert(lookup > 0.04)
+    if (i) assert(lookup > body[4 * i - 2])
     const [s, depth, wet, shift] = edge.slice(4 * i, 4 * i + 4)
     assert(s >= 0 && s * 64 < i + 0.5 && depth === 4 && wet > 0)
     assert(shift >= 0 && shift <= i / 3 + 0.001)
