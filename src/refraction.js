@@ -1,6 +1,59 @@
-// Shared by the WebGL and WebGPU water passes. The opaque depth buffer
+import { Vector3 } from 'three'
+
+const eye = new Vector3()
+// Project the posed body onto four axes in camera space. Only the part
+// near or above the water can obscure the bed. Clip the long leg segments
+// at the surface so the feet can still refract independently.
+export function travelerBounds(camera, parts, level, low, high) {
+  low.setScalar(1e6)
+  high.setScalar(-1e6)
+  if (!parts) return
+  function include(a, b, r) {
+    const cut = level - r
+    if (Math.max(a.y, b.y) < cut) return
+    eye.copy(a)
+    if (a.y < cut) eye.lerp(b, (cut - a.y) / (b.y - a.y))
+    eye.applyMatrix4(camera.matrixWorldInverse)
+    const depth = -eye.z
+    if (depth <= r) return
+    const x = eye.x / depth,
+      y = eye.y / depth
+    const pad = ((r + 0.025) * Math.sqrt(1 + x * x + y * y)) / (depth - r)
+    const u = (x + y) * Math.SQRT1_2,
+      v = (x - y) * Math.SQRT1_2
+    low.set(
+      Math.min(low.x, x - pad),
+      Math.min(low.y, y - pad),
+      Math.min(low.z, u - pad),
+      Math.min(low.w, v - pad),
+    )
+    high.set(
+      Math.max(high.x, x + pad),
+      Math.max(high.y, y + pad),
+      Math.max(high.z, u + pad),
+      Math.max(high.w, v + pad),
+    )
+  }
+  for (const { a, b, radius } of parts) {
+    include(a, b, radius)
+    include(b, a, radius)
+  }
+}
+
+// The opaque depth buffer
 // contains both the submerged scene and anything occluding it.
 export const refractionGLSL = `
+// A dry arm hides the seabed in the source image. Ease the offset
+// down before it reaches that missing data. Keep the existing depth
+// tests for rocks, thin foreground objects and steep underwater shelves.
+float travelerBend(vec2 ray,vec2 bend,vec4 low,vec4 high){
+ if(low.x>high.x)return 1.;
+ vec4 p=vec4(ray,(ray.x+ray.y)*.70710678,(ray.x-ray.y)*.70710678);
+ vec4 d=max(low-p,p-high);
+ float gap=max(max(d.x,d.y),max(d.z,d.w));
+ return smoothstep(.0,.045+2.5*length(bend),gap);
+}
+
 float bendScale(vec2 uv,vec2 offset,vec2 resolution,float elevation,float strength){
  // Limit the length, preserving direction even on a diagonal. A grazing
  // pixel can span metres of bottom, so roll off long rays earlier there.

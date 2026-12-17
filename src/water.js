@@ -62,7 +62,7 @@ const waveFrag =
   `
 uniform int mirrorDetail;
 uniform float foamAmount,currentBlend;
-uniform vec4 surfUV;
+uniform vec4 surfUV,travelerLow,travelerHigh;
 uniform vec2 surfShift;
 uniform vec4 clouds[7];
 uniform mat4 projectionMatrix;
@@ -411,6 +411,7 @@ void main(){
  vec2 offset=(.5*lens*delta.xy+(uv-.5)*delta.z)/endZ;
  float strength=mix(.94,.73,smoothstep(.24,1.2,waterDepth))*smoothstep(.0,.036,clearance);
  float scale=bendScale(uv,offset,size,view.y,strength);
+ scale*=travelerBend((2.*uv-1.)/lens,2.*offset*scale/lens,travelerLow,travelerHigh);
  offset*=scale;
  // Vertical drop per unit camera depth on the start and displaced rays.
  vec2 down=vec2(drop/here,-2.*dot(offset,viewMatrix[1].xy/lens));
