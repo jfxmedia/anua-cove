@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FoamDrift, driftPeriod } from '../src/foam-drift.js'
 import { Swash } from '../src/swash.js'
+import { BranchFlow } from '../water/flow.js'
 import { swellTest } from './swell-fixture.mjs'
 
 // Read the same texel as the water material, including the offset into
 // the shared atlas. A stale upload can otherwise pass a CPU-only check.
 function motion(shore, basin, i) {
-  const { data, width } = shore.atlas.image
+  const { data, width, height } = shore.atlas.image
   const { w, model } = basin
   const x = (i % w) + w + (basin === shore.sand ? 3 * shore.pool.w : 0)
   const y = Math.floor(i / w) + (basin === shore.roaming ? 4 * shore.pool.h : 0)
@@ -20,10 +21,11 @@ function motion(shore, basin, i) {
   assert(Math.abs(u - model.u[i]) <= 0.5 / 12800)
   assert(Math.abs(v - model.v[i]) <= 0.5 / 12800)
   assert(Math.abs(rise - basin.rise[i]) <= 0.5 / 16384)
-  const left = width - shore.spring.w
-  const top = shore.spring.h + (basin === shore.roaming ? 2 * shore.sand.h : 0)
+  const roaming = basin === shore.roaming
   for (let phase = 0; phase < 2; phase++) {
-    const row = top + phase * basin.h + Math.floor(i / w)
+    const left = roaming ? 3 * shore.pool.w + phase * w : width - shore.spring.w
+    const top = roaming ? height - basin.h : 2 * shore.spring.h + phase * basin.h
+    const row = top + Math.floor(i / w)
     const at = 4 * (row * width + left + (i % w))
     const dx = (256 * data[at] + data[at + 1] - 32768) / 16384
     const dz = (256 * data[at + 2] + data[at + 3] - 32768) / 16384
@@ -31,6 +33,44 @@ function motion(shore, basin, i) {
     assert(Math.abs(dz - basin.drift.fields[2 * phase + 1][i]) <= 0.5 / 16384)
   }
   return [u, v]
+}
+
+// The enhanced water shader reads the entire second spring rectangle,
+// including cells outside the branch's sediment trail. A neutral packed
+// displacement (128, 0) would make even clear water look half full of silt.
+function checkTracers(shore) {
+  const { spring, atlas } = shore
+  const branch = new BranchFlow(spring)
+  const { data, width } = atlas.image
+  const { w, h } = spring
+  const offset = (i) => 4 * ((h + Math.floor(i / w)) * width + width - w + (i % w))
+  shore.writeBasins()
+  shore.writeWindow()
+  for (let i = 0; i < w * h; i++) {
+    const at = offset(i)
+    assert.equal(data[at] | data[at + 1], 0, 'beach drift leaked into spring cell ' + i)
+  }
+  assert(branch.trail.length > 0)
+  for (const i of branch.trail) {
+    branch.silt[i] = 1
+    spring.foam[i] = 0.5
+  }
+  branch.pack(atlas)
+  shore.writeBasins()
+  shore.writeWindow()
+  for (const i of branch.trail) {
+    const at = offset(i)
+    assert.equal(data[at], 255)
+    assert.equal(data[at + 1], 128)
+  }
+}
+
+for (const compact of [false, true]) {
+  swellTest('spring sediment and beach drift stay separate, compact=' + compact, () => {
+    const shore = new Swash(compact, true)
+    shore.installPool(compact, false)
+    checkTracers(shore)
+  })
 }
 
 swellTest('foam follows each beach solve between shore ticks and survives a window shift', () => {
@@ -113,4 +153,34 @@ test('a wetting front cannot pull an entire old foam patch onto newly wet sand i
   drift.advance({ ...pool, time: 36 * dt })
   const step = drift.fields[0][1]
   assert(step > dt && step < 1.5 * dt)
+})
+
+swellTest('the shader sees two current samples while spray uses the latest solution', () => {
+  const shore = new Swash(true, true)
+  shore.flow.bake()
+  shore.installPool(true)
+  const { data, depth } = shore.currentMap.image
+  const n = shore.current.length
+  assert.equal(depth, 4)
+  assert.equal(data.length, 2 * n)
+  const p = { x: -2.68, z: 0.85 }
+  shore.update(1.3, 12, p)
+  assert.equal(shore.currentBlend(1.3), 1)
+  const first = shore.current.slice()
+  shore.update(1.35, 12, p)
+  assert.deepEqual(data.subarray(n), first)
+  assert.deepEqual(data.subarray(0, n), shore.current)
+  assert.notDeepEqual(first, shore.current)
+  for (let frame = 0; frame < 3; frame++) {
+    const t = 1.35 + frame / 60
+    shore.update(t, 12, p)
+    assert(Math.abs(shore.currentBlend(t) - frame / 3) < 1e-6)
+  }
+  const recent = shore.current.slice()
+  shore.update(1.4, 12, p)
+  assert.deepEqual(data.subarray(n), recent)
+  shore.update(2, 12, p)
+  assert.equal(shore.currentBlend(2), 1)
+  shore.update(0, 12, p)
+  assert.equal(shore.currentBlend(0), 1)
 })

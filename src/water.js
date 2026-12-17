@@ -61,19 +61,27 @@ const waveFrag =
   planktonGLSL +
   `
 uniform int mirrorDetail;
-uniform float foamAmount;
+uniform float foamAmount,currentBlend;
 uniform vec4 surfUV;
 uniform vec2 surfShift;
 uniform vec4 clouds[7];
 uniform mat4 projectionMatrix;
 uniform highp sampler2DArray currentMap,rockFlow;
+// A simple crossfade halves the variance of two independent samples
+// halfway through. The strand threshold turns that into a visible pulse.
+// Preserve the channel means of foam.png and normalize the two weights.
+vec3 foamBlend(vec3 f,vec3 g,float weight){
+ const vec3 mean=vec3(.5115,.3337,.5583);
+ float gain=inversesqrt(1.-2.*weight*(1.-weight));
+ return clamp(mean+(mix(f,g,weight)-mean)*gain,0.,1.);
+}
 vec3 advect(vec2 p,vec2 v,float rate,float scale,float seed){
  // Crossfade the two moving samples as each approaches its reset.
  float a=fract(t*rate+seed),b=fract(a+.5);
  vec2 offset=.68*v/rate;
  vec3 f=foamAt((p-offset*(a-.5))*scale).rgb;
  vec3 g=foamAt((p-offset*(b-.5))*scale+vec2(.34,.7)).rgb;
- return mix(f,g,smoothstep(.0,1.,abs(2.*a-1.)));
+ return foamBlend(f,g,smoothstep(.0,1.,abs(2.*a-1.)));
 }
 uniform vec2 size,clip;
 uniform mat4 reflectionVP,worldToBoat;
@@ -98,14 +106,15 @@ vec2 flowPair(vec2 uv){
 vec4 beachPaths(vec2 p){
  vec2 dims=vec2(textureSize(poolMap,0));
  float ppm=(dims.x-springWidth)/(3.*(poolSize.x+sandSize.x));
- vec2 origin=vec2(dims.x-springWidth,springHeight);
- float rows=sandSize.y*ppm;
- vec2 at=origin+(p+sandOffset)*ppm;
+ // Match Swash.writeBasins and writeWindow. The second spring
+ // rectangle carries real sediment, including the clear river mouth.
+ vec2 at=vec2(dims.x-springWidth,2.*springHeight)+(p+sandOffset)*ppm;
+ vec2 stride=vec2(0.,sandSize.y*ppm);
  if(inWindow(p)){
-   at=origin+vec2(0.,2.*rows)+(p-surfOrigin)*8.;
-   rows=windowSize.y*8.;
+   at=vec2(3.*poolSize.x*ppm,dims.y-windowSize.y*8.)+(p-surfOrigin)*8.;
+   stride=vec2(windowSize.x*8.,0.);
  }
- return vec4(flowPair(at/dims),flowPair((at+vec2(0.,rows))/dims))/16384.;
+ return vec4(flowPair(at/dims),flowPair((at+stride)/dims))/16384.;
 }
 // Blend the samples, never the coordinates. Each path restarts only
 // while hidden. The outer sea and stream retain their own flow clocks.
@@ -113,7 +122,7 @@ vec3 filmAt(vec2 p,vec2 v,float rate,float scale,float seed,vec4 paths,float pha
  if(beach<=0.)return advect(p,v,rate,scale,seed);
  vec3 f=foamAt((p-paths.xy)*scale).rgb;
  vec3 g=foamAt((p-paths.zw)*scale+vec2(.34,.7)).rgb;
- vec3 film=mix(f,g,phase);
+ vec3 film=foamBlend(f,g,phase);
  if(beach<1.)film=mix(advect(p,v,rate,scale,seed),film,beach);
  return film;
 }
@@ -165,6 +174,8 @@ void main(){
  float eddy=1.-smoothstep(.03,1.08,edge);
  float swirl=max(.36*history.a,eddy);
  vec4 transported=shoreRead(currentMap,p,0.);
+ if(currentBlend<1. && validFlow*live>0.)
+   transported=mix(shoreRead(currentMap,p,2.),transported,currentBlend);
  validFlow*=live;
  vec2 velocity=(transported.rg*255.-128.)/80.*validFlow;
  float collision=transported.a*validFlow;
@@ -200,7 +211,7 @@ void main(){
  vec4 raft=vec4(0.);
  vec2 solved=vec2(0.);
  vec4 paths=vec4(0.);
- float exchange=smoothstep(0.,1.,abs(2.*fract(t/${driftPeriod})-1.));
+
  if(pool>0.){
    solved=basin(p).ba;
    raft=raftField(p+scatter.xy*.037);
@@ -439,6 +450,16 @@ void main(){
  // Entrained air beneath the skin stays translucent after a spilling
  // lip has passed. Use the same travelling cells for the film above it.
  vec2 transport=mix(velocity,slide,.65*eddy)*(1.+.46*jet);
+ // The fine web, clumps and broad patches exchange at different times
+ // across the wave. The skew vanishes at both endpoints so even a path
+ // reset on a still beach is invisible. Renew each origin only when hidden.
+ float cycle=t/${driftPeriod};
+ float q=abs(2.*fract(cycle)-1.);
+ vec3 skew=clamp(3.*vec3(a.x+b.y,a.y-b.x,b.x-a.x)+vec3(0.,.43,-.43),-1.,1.);
+ vec3 blend=smoothstep(vec3(0.),vec3(1.),q+q*(1.-q)*skew);
+ vec2 turns=floor(vec2(cycle,cycle+.5));
+ paths+=fract(turns.xxyy*vec4(.618034,.414214,.271828,.732051));
+ float exchange=blend.x;
  vec3 microFilm=filmAt(p+a*.064,transport,.81,1.65,.13,paths,exchange,beachFlow);
  // In the moving wave frame the white roller feeds a film that slips
  // down the front. Different drift speeds shear the large clumps apart.
@@ -528,13 +549,16 @@ void main(){
  // records backwash. Depth differences also catch irregular vertical rock faces.
  // A thin patch of foam compresses on the leading side of a ripple,
  // then thins and stretches as the surface flattens.
- vec2 current=p-.17*shear-.19*slide+.14*a+.044*b+.215*rebound;
+ // Near rocks the calculated paths already include deflection. Applying
+ // instantaneous speed again would pull the entire web on each impact.
+ vec2 slip=slide*(1.-beachFlow);
+ vec2 current=p-.17*shear-.19*slip+.14*a+.044*b+.215*rebound;
  // Resolve foam clumps in the narrow inlet where they are pushed
  // around the sides of small ledges. Fine bubbles break up their edges.
  if(pool>0.)raft=mix(raft,raftField(p+.032*a+.015*b+scatter.xy*.03),.44);
  float drained=max(0.,raft.r-raft.g);
- vec3 f=filmAt(current,transport+shear,.64,.58,.0,.92*paths,exchange,beachFlow);
- vec3 g=filmAt(current+.09*b,transport,.42,.237,.38,.8*paths,exchange,beachFlow);
+ vec3 f=filmAt(current,transport+shear,.64,.58,.0,.92*paths,blend.y,beachFlow);
+ vec3 g=filmAt(current+.09*b,transport,.42,.237,.38,.8*paths,blend.z,beachFlow);
  if(face>.001 && beachFlow<1.){
    f=mix(f,clots,face*(1.-beachFlow));
    g=mix(g,foamAt(.34*faceUV+vec2(-.026,-.048)*t+.026*a).rgb,face*(1.-beachFlow));
@@ -546,7 +570,7 @@ void main(){
  float replenished=sat(collision+.74*cap+.41*history.g+smoothstep(.04,.38,-normalSpeed));
  collar*=.14+.86*replenished;
  contact*=mix(1.,.22+.78*replenished,eddy);
- float streaks=foamAt(p*vec2(.71,.34)+slide*.23-drift*.26).g;
+ float streaks=foamAt(p*vec2(.71,.34)+slip*.23-drift*.26).g;
  float activeSurf=max(breaking,collision);
  float crestSheet=breaking*(.69+.30*wash);
  float lip=breaking*rolling*smoothstep(.045,.29,pulse.y)*smoothstep(.017,.11,column);
@@ -816,6 +840,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     ...u,
     ...projection,
     currentMap: uniform(swash.currentMap),
+    currentBlend: uniform(1),
     surfUV: uniform(new T.Vector4(...surf.uv)),
     surfShift: uniform(new T.Vector2()),
   }
@@ -1070,6 +1095,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   }
   function step(t, p) {
     const crossing = surf.advance(p, wavelets.crest)
+    params.currentBlend.value = swash.currentBlend(t)
+    surf.present(params.currentBlend.value)
     params.surfShift.value.set(surf.shift.x, surf.shift.z)
     u.flashBlend.value = flashes.advance(t, u.plankton.value, p)
     u.flashShift.value.set(flashes.shift.x, flashes.shift.z)

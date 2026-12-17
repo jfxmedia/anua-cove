@@ -305,6 +305,65 @@ test('a moving tile keeps world history, clears sand before foam and never repla
   assert.deepEqual(sample(), [73, 73, 0, 0])
 })
 
+test('sand and seam blend between solves in world space without feeding the display back', () => {
+  const s = flatAtlas()
+  const field = surfContact(s)
+  const x = -0.125,
+    z = 0.125
+  const i = surveyIndex(x, z, s.w, 1)
+  const { data, width, height } = s.atlas.image
+  function sample() {
+    const [sx, sz, ox, oz] = field.uv
+    const a = Math.floor((ox + sx * (x - field.shift.x)) * width)
+    const b = Math.floor((oz + sz * (z - field.shift.z)) * height)
+    const k = 4 * (a + b * width)
+    return Array.from(data.subarray(k, k + 4))
+  }
+  const clear = [73, 73, 0, 0]
+  field.advance({ x: 0, z: 0 })
+  s.last = 0.05
+  s.velocityX[i - 2] = 0.5
+  s.velocityX[i + 2] = -0.5
+  const camera = { x: 0.75, z: -0.25 }
+  assert(field.advance(camera).power > 0)
+  const peak = sample()
+  assert(peak[2] > 100 && peak[3] === 255)
+  for (const blend of [0, 1 / 3, 2 / 3, 1]) {
+    field.present(blend)
+    const rgba = sample()
+    assert.deepEqual(rgba.slice(0, 2), [73, 73])
+    for (const c of [2, 3]) assert(Math.abs(rgba[c] - peak[c] * blend) < 1)
+  }
+  field.present(0)
+  s.atlas.needsUpdate = false
+  field.present(0)
+  assert.equal(s.atlas.needsUpdate, false)
+  assert.equal(field.advance(camera), undefined)
+  assert.deepEqual(sample(), clear)
+
+  // The clear display above must not erase the simulated remnant.
+  s.last = 0.1
+  s.velocityX.fill(0)
+  field.advance({ x: -0.25, z: 0.5 })
+  const tail = sample()
+  assert(tail[2] > 0 && tail[2] < peak[2] && tail[3] > 200)
+  field.present(0)
+  assert.deepEqual(sample(), peak)
+  field.present(1)
+  assert.deepEqual(sample(), tail)
+  s.last = 1
+  field.advance(camera)
+  field.present(0)
+  assert.deepEqual(sample(), clear)
+  field.reset()
+  s.last = 0
+  s.velocityX[i - 2] = 0.5
+  s.velocityX[i + 2] = -0.5
+  field.advance(camera)
+  field.present(0)
+  assert.deepEqual(sample(), peak)
+})
+
 swellTest('the same contact field runs on the outer shore in JS and Wasm', () => {
   const s = new Swash(true, true)
   s.flow.bake()
