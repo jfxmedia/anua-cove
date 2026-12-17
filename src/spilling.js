@@ -176,7 +176,7 @@ export function spillingCrests(scene, params, shore, sheets) {
       film.setXYZ(start + k, s, e.alpha, e.fold)
     }
   }
-  function step(t, p, collapse) {
+  function step(t, p, collapse, release) {
     count = 0
     frame++
     if (recent.length && recent.at(-1).t > t) recent.length = 0
@@ -221,19 +221,21 @@ export function spillingCrests(scene, params, shore, sheets) {
       write(e, count * 2 * rows)
       write(f, (count * 2 + 1) * rows)
       count++
-      if (
-        collapse &&
-        recent.length < 8 &&
-        e.fold > 0.64 &&
-        e.alpha > 0.43 &&
-        e.height > 0.026 &&
-        !recent.some((hit) => (hit.x - e.x) ** 2 + (hit.z - e.z) ** 2 < 0.38)
-      ) {
+      if (e.fold > 0.64 && e.alpha > 0.43 && e.height > 0.026) {
         const run = e.height * throwDistance(rows - 1, 1, e.fold)
         const px = e.x + run * e.dx,
           pz = e.z + run * e.dz
-        recent.push({ x: px, z: pz, t })
-        collapse(px, pz, t, e.height * 6, e.dx, e.dz)
+        // Several small folds can feed the same subsurface plume.
+        // Keep particle coverage independent of the foam and wake budget.
+        release?.(px, pz, e.height, e.dx, e.dz, e.fold)
+        if (
+          collapse &&
+          recent.length < 8 &&
+          !recent.some((hit) => (hit.x - e.x) ** 2 + (hit.z - e.z) ** 2 < 0.38)
+        ) {
+          recent.push({ x: px, z: pz, t })
+          collapse(px, pz, t, e.height * 6, e.dx, e.dz)
+        }
       }
       if (count === limit) break
     }
@@ -244,6 +246,7 @@ export function spillingCrests(scene, params, shore, sheets) {
     changedItems(film, count * 2 * rows)
   }
   return {
+    material,
     step,
     reset() {
       recent.length = count = 0

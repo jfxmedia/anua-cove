@@ -1,0 +1,78 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { Scene } from 'three'
+import { breakerPatches } from '../src/breaker-patches.js'
+import { particlesPerPatch, patchLimit, patchStride } from '../gpu/breaker-kernel.js'
+
+function fixture() {
+  const scene = new Scene(),
+    uploads = []
+  const water = { level: (x, z) => 0.15 + 0.2 * x - 0.3 * z, rocks: { at: () => null } }
+  const renderer = {
+    breakers: () => ({
+      update(data, n) {
+        uploads.push(data.slice(0, n * patchStride))
+      },
+    }),
+  }
+  const patches = breakerPatches(renderer, scene, water)
+  const [sheet, drops] = scene.children
+  return { patches, sheet, drops, uploads, water }
+}
+const eye = { x: 0, z: -1 }
+const release = (p, x = 0) => p.release(x, -1, 0.065, 0, 1, 0.8)
+
+test('lip patches share computed vertices, track the face and sleep between breakers', () => {
+  const { patches, sheet, drops, uploads, water } = fixture()
+  patches.begin(0, eye)
+  patches.draw()
+  assert.equal(uploads.length, 0)
+  patches.begin(1, eye)
+  assert(release(patches))
+  assert(!release(patches, 0.1))
+  patches.draw({ intersectsSphere: () => false })
+  assert.equal(uploads.length, 0)
+  patches.draw()
+  assert.equal(drops.geometry.attributes.position, sheet.geometry.attributes.position)
+  assert.equal(drops.geometry.drawRange.count, particlesPerPatch)
+  assert.equal(uploads[0][9], -1)
+  assert(Math.abs(uploads[0][13] + 0.3) < 1e-6)
+  assert(Math.abs(uploads[0][14] + 0.2) < 1e-6)
+  patches.begin(1 + 1 / 30, eye)
+  patches.draw()
+  patches.draw()
+  assert.equal(uploads.length, 2)
+  assert.deepEqual([...uploads[1].slice(9, 11)], [0, 3])
+  water.level = () => -10
+  patches.begin(1.05, eye)
+  patches.draw()
+  assert.equal(uploads.length, 2)
+  assert(!sheet.visible && !drops.visible)
+})
+
+test('bounded patch slots survive compaction, expire and restart cleanly after a seek', () => {
+  const { patches, uploads, water } = fixture()
+  patches.begin(1, eye)
+  assert(!patches.release(0, -1, 0.02, 0, 1, 1))
+  water.rocks.at = () => [-1, 1]
+  assert(!release(patches))
+  water.rocks.at = () => null
+  assert(release(patches))
+  patches.begin(1.2, eye)
+  for (let i = 1; i < patchLimit; i++) assert(release(patches, i * 0.3))
+  assert(!release(patches))
+  patches.draw()
+  assert.equal(patches.count, patchLimit)
+  patches.begin(1.27, eye)
+  patches.draw()
+  assert.equal(patches.count, patchLimit - 1)
+  // Render at the fractional time, resume from the last whole solver step.
+  assert.deepEqual([...uploads[1].slice(8, 11)], [1, 0, Math.fround(6.3)])
+  patches.begin(1.28, eye)
+  patches.draw()
+  assert.deepEqual([...uploads[2].slice(8, 11)], [1, 6, Math.fround(7.2)])
+  patches.begin(0.4, eye)
+  patches.draw()
+  assert.equal(patches.count, 0)
+  assert.equal(uploads.length, 3)
+})

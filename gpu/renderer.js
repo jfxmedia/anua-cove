@@ -4,6 +4,7 @@ import * as T from 'three'
 import { timestamps } from './timing.js'
 import { textureStore } from './textures.js'
 import { windField } from './compute.js'
+import { breakerKernel } from './breaker-kernel.js'
 import { geometryBuffers, parameters } from './buffers.js'
 import { materialPipelines } from './pipelines.js'
 import { requestIslandDevice } from './texture-limits.js'
@@ -136,6 +137,7 @@ async function makeGpuRenderer(canvas, onError, device, adapter, separateSea) {
     initTexture: images.texture,
     copyTextureToTexture: images.copyTextureToTexture,
     wind: (size, spectrum) => windField(device, images.register, size, spectrum, timer.writes),
+    breakers: (attributes) => breakerKernel(device, geometry.storageVertex, attributes, timer.writes),
     timing: timer.begin,
     compileAsync: materials.compileAsync,
     render,
