@@ -55,3 +55,23 @@ test('fine spray shares one bounded draw, ignores weak or distant hits and clear
   spray.draw(hit)
   assert(!mesh.visible)
 })
+
+test('off-camera fine spray stays alive and can reappear without another emission', () => {
+  const scene = new Scene()
+  const spray = impactSpray(scene, {})
+  spray.begin(3)
+  spray.burst(hit)
+  spray.begin(3.1)
+  const mesh = scene.children[0]
+  spray.draw(hit, {
+    intersectsSphere: (b) => {
+      assert(b.radius > 0.15)
+      return false
+    },
+  })
+  assert(!mesh.visible)
+  assert.equal(mesh.geometry.instanceCount, 0)
+  spray.draw(hit, { intersectsSphere: () => true })
+  assert.equal(mesh.geometry.instanceCount, 1)
+  assert(Math.abs(mesh.geometry.attributes.source.getW(0) - 0.1) < 1e-6)
+})

@@ -32,3 +32,41 @@ export async function checkWaveInput(page, touch) {
   assert.equal(await level(), baseline)
   console.log('Repeat wave input, pause and reset passed', touch ? 'touch' : 'keyboard')
 }
+
+// Reuse the warmed app and advance at 60 Hz without drawing the island
+// between requested frames. This checks motion, never wall-clock FPS.
+export async function replayRock(page, out) {
+  await page.keyboard.press('r')
+  await page.keyboard.press('l')
+  await page.addStyleTag({ content: '#hud {visibility:hidden!important}' })
+  let first = 0,
+    peak = 0
+  for (const frame of [160, 173, 181, 202]) {
+    const height = await page.evaluate(
+      async ({ first, frame }) => {
+        const { view, renderer, player, t } = anua
+        const camera = { x: -0.34, y: 0.68, z: -1.7, yaw: -1.99, pitch: -0.31 }
+        Object.assign(player, { x: camera.x, y: camera.y, z: camera.z })
+        view.avatar.actor.visible = false
+        for (let i = first; i < frame; i++) {
+          view.swash.update(t + i / 60, 12, player)
+          view.water.step(t + i / 60, player)
+        }
+        view.render(player, t + frame / 60, 12, null, null, camera)
+        await renderer.settle()
+        return Math.max(
+          0,
+          ...view.water.sheets.fans
+            .filter((f) => f.wall && f.x > 0.65 && f.x < 1.6 && f.z < 0 && f.z > -1.5)
+            .map((f) => f.height),
+        )
+      },
+      { first, frame },
+    )
+    peak = Math.max(peak, height)
+    console.log('Rock replay', frame, height)
+    await page.screenshot({ path: out + '/rock-' + frame + '.png' })
+    first = frame + 1
+  }
+  assert(peak > 0.05, 'No rising film at the inlet rock')
+}

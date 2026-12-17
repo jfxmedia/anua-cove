@@ -4,7 +4,7 @@ import { BufferAttribute } from 'three'
 import { swellTest } from './swell-fixture.mjs'
 import { land } from '../src/coast.js'
 import { coefficients, seaLevel, tide } from '../src/surf.js'
-import { rockSheets, strips, fanStrips } from '../src/rock-sheets.js'
+import { rockProfile, rockSheets, strips, fanStrips } from '../src/rock-sheets.js'
 import { RockFlow } from '../src/rock-flow.js'
 import { TidePool } from '../src/tide-pool.js'
 import { sandBounds } from '../src/wave-layout.js'
@@ -154,4 +154,71 @@ test('A cobble spills forward, spreads and falls, with bounded strips and a refr
     Array.from({ length: 20 }, (_, j) => ({ ...pebble, x: j * 0.37 - 3 })),
   )
   assert.equal(many.sheets.fans.length * strips, fanStrips)
+})
+
+test('a rising crest feeds one attached film, follows the slope and drains to the moving sea', () => {
+  let level = 0.02
+  const wet = [],
+    foam = [],
+    bursts = []
+  const wall = {
+    x: 0,
+    z: 0,
+    y: 0.02,
+    floor: -0.04,
+    nx: 0,
+    nz: -1,
+    steep: 0.9,
+  }
+  const vertices = [-0.18, -0.2, -0.1, 0.18, -0.2, -0.1, -0.18, 0.6, 0.3, 0.18, 0.6, 0.3]
+  wall.profile = rockProfile(wall, vertices, [0, 1, 2, 1, 2, 3])
+  assert.equal(wall.profile[5], -Infinity)
+  assert(Math.abs(wall.profile[4 * 15 + 5] + 0.01) < 1e-6)
+  const shore = {
+    rocks: { impacts: [wall] },
+    w: 48,
+    pages: 1,
+    last: 0,
+    contact: { splash: (...args) => wet.push(args) },
+    bubbles: (...args) => foam.push(args),
+    level: () => level,
+    velocityX: new Float32Array(48 * 36),
+    velocityZ: new Float32Array(48 * 36),
+  }
+  const sheets = rockSheets(shore)
+  const pos = new BufferAttribute(new Float32Array(strips * 16 * 3), 3),
+    film = pos.clone()
+  function step(t, v) {
+    shore.last = t
+    shore.velocityZ.fill(v)
+    sheets.step(
+      t,
+      { x: 0, z: 0 },
+      () => {},
+      (f) => bursts.push(f),
+    )
+    sheets.write(pos, film, 0, 8)
+  }
+  step(0, 0.46)
+  step(0.05, 1.15)
+  assert.equal(sheets.fans.length, 1)
+  const f = sheets.fans[0],
+    first = f.height
+  level = 0.07
+  step(0.18, 0)
+  const peak = f.height
+  assert(peak > 0.12 && peak > first)
+  const mid = strips * 8
+  assert(Math.abs(pos.getY(mid) - level + 0.009) < 1e-6)
+  assert(pos.getZ(mid + 6) > pos.getZ(mid + 1))
+  assert(film.getY(mid + 5) > 0.5)
+  assert(pos.array.every(Number.isFinite))
+  step(0.34, 0)
+  assert(f.height < peak && f.height > 0)
+  assert.equal(wet.length, 1)
+  step(0.5, 0)
+  step(0.6, 0)
+  assert.equal(sheets.fans.length, 0)
+  assert.equal(foam.length, 2)
+  assert.equal(bursts.length, 2)
 })
