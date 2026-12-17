@@ -391,6 +391,10 @@ void main(){
  }
  float aerated=sat(.49*breaking+.53*collision+.32*history.g+.27*raft.g+.17*ridge*rising);
  aerated*=smoothstep(.024,.32,column)*(1.-headwater);
+ // The steep face below a pitching lip is still mostly clear. Leave
+ // the white cap, the broken bore and the impact at the toe intact.
+ float faceWindow=smoothstep(.26,.46,pulse.x)*smoothstep(.28,1.04,pulse.y)*(1.-pool);
+ aerated*=1.-.64*faceWindow;
  vec3 froth=(ambient*.76+vis*direct*.31)*vec3(.29,.62,.57);
  water=mix(water,froth,aerated*smoothstep(-.18,.41,a.y+b.x+.46*microFilm.r));
  float silt=sat(sediment*(.64+2.6*b.x+1.4*a.y))*smoothstep(.017,.16,column)*(1.-smoothstep(.52,1.4,waterDepth));
@@ -515,6 +519,7 @@ void main(){
  foam*=.71+.29*pinholes;
  foam=max(foam,sat(foamAmount*lip*(.18+.87*fragments)*(.84+.16*bubbles)));
  foam*=1.-(1.-pool)*(.60-.64*spill)*smoothstep(.035,.59,breaking);
+ foam*=1.-faceWindow*(.87-.39*spill);
  white*=.74+.21*bubbles+.098*f.g+.061*g.r;
  // Close to the eye, reveal the transparent cores of draining cells.
  // The mip-filtered web closes to smooth coverage at a distance.

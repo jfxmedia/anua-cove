@@ -139,7 +139,12 @@ export function spillingCrests(scene, params, shore, sheets) {
       (blend * shore.current[4 * i + 2]) / 255
     // In a solved basin the rise already marks a compressing bore.
     // Elsewhere follow the same shoaling phase as the travelling crest.
-    node.stage = blend === 1 ? 0.27 : sample.breakAge * (1 - blend) + 0.27 * blend
+    // A high set curls over the deeper shelf. Use the actual incoming
+    // height so the break can travel along the crest and fade at either end.
+    const large = blend === 1 ? 0 : smooth(0.27, 0.44, sample.swell)
+    node.large = large * (1 - blend)
+    const stage = blend === 1 ? 0 : sample.breakAge * (1 - large) + 3.1 * (wave[11] - 0.69) * large
+    node.stage = stage * (1 - blend) + 0.27 * blend
   }
   function edge(a, b, out, t, fade) {
     const f = a.rate / (a.rate - b.rate)
@@ -152,9 +157,11 @@ export function spillingCrests(scene, params, shore, sheets) {
     // Offset neighbouring sections slightly so the spill peels along
     // the crest. It can only overturn while crossing the break zone.
     const stage = g * a.stage + f * b.stage + 0.105 * phase
+    const large = g * a.large + f * b.large
     const arc = smooth(-0.31, -0.015, stage) * (1 - smooth(0.36, 0.71, stage))
     const strength =
-      (g * a.energy + f * b.energy) * smooth(0.026, 0.116, depth) * (1 - smooth(0.31, 0.49, depth))
+      (g * a.energy + f * b.energy) * smooth(0.026, 0.116, depth) *
+      (1 - smooth(0.31 + 0.58 * large, 0.49 + 0.72 * large, depth))
     out.x = x
     out.y = y
     out.z = z
@@ -163,7 +170,8 @@ export function spillingCrests(scene, params, shore, sheets) {
     out.fold = smooth(-0.01, 0.43, stage)
     const gap = smooth(-1.22, 0.24, phase)
     out.alpha = fade * arc * (0.16 + 0.84 * gap) * smooth(0.11, 0.64, strength)
-    out.height = Math.max(0, Math.min(depth * 0.46, 0.072 * strength * arc * (0.42 + 0.58 * gap)))
+    const lift = (0.072 + 0.136 * large) * strength * arc * (0.42 + 0.58 * gap)
+    out.height = Math.max(0, Math.min(depth * 0.46, lift))
   }
   function write(e, start) {
     for (let k = 0; k < rows; k++) {
@@ -227,14 +235,14 @@ export function spillingCrests(scene, params, shore, sheets) {
           pz = e.z + run * e.dz
         // Several small folds can feed the same subsurface plume.
         // Keep particle coverage independent of the foam and wake budget.
-        release?.(px, pz, e.height, e.dx, e.dz, e.fold)
+        release?.(px, pz, e.height, e.dx, e.dz, e.fold, e.y)
         if (
           collapse &&
           recent.length < 8 &&
           !recent.some((hit) => (hit.x - e.x) ** 2 + (hit.z - e.z) ** 2 < 0.38)
         ) {
           recent.push({ x: px, z: pz, t })
-          collapse(px, pz, t, e.height * 6, e.dx, e.dz)
+          collapse(px, pz, t, Math.min(1, e.height * 6), e.dx, e.dz)
         }
       }
       if (count === limit) break

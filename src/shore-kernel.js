@@ -34,7 +34,7 @@ export function shoreKernel(s) {
   plan(s, shoreKeys)
   plan(contact, surveyKeys)
   for (const m of models) plan(m, modelKeys)
-  const bands = { train: new Uint8Array(waveTrain()), frame: new Float64Array(31) }
+  const bands = { train: new Uint8Array(waveTrain()), frame: new Float64Array(34) }
   if (!bands.train.length) return null
   plan(bands, ['train', 'frame'])
   const batches = [s, s.pool, s.sand, s.spring].map((owner) => {
