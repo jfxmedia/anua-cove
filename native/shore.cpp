@@ -236,12 +236,15 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
             const double u=age/width;
             const double pitch=smooth(.44,.81,shape)*(1-smooth(.87,1,shape));
             const double lead=q*front*(at==31?.41:.32)*pitch;
-            const double side=age< -lead?q*front-lead:q*tail+lead+shoulder;
+            const double widthIn=q*front-lead,widthOut=q*tail+lead+shoulder;
+            const double spread=.58*broken*widthOut;
+            const double peak=1-spread/(widthIn+widthOut+spread);
+            const double side=age< -lead?widthIn:widthOut+spread;
             const double v=(age+lead)/side;
             const double x=hi(0,1-v*v),y=hi(0,1-u*u);
             const double scale=(f[at+2]*(1-.42*broken)*(.88+.16*shape)*(.98+.109*n))/(1-q);
-            rate+=scale*6*(q*u*y*y/width-v*x*x/side);
-            const double pulseHeight=scale*(x*x*x-q*y*y*y);
+            rate+=scale*6*(q*u*y*y/width-peak*v*x*x/side);
+            const double pulseHeight=scale*(peak*x*x*x-q*y*y*y);
             surge+=pulseHeight;
             if(coeff[17]>0 && pulseHeight>.012){
                 const double back=(age+coeff[17])/(tail*q);
@@ -251,6 +254,14 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
         dst[0]=base+roll+surge+coeff[6]*f[5]-coeff[7]*f[6]+coeff[8]*f[7]-coeff[9]*f[8];
         dst[1]=rate;
         dst[2]=roll+surge;
+        if(dst[0]<0 && shape>.42 && coeff[16]<0){
+            const double shelf=smooth(.42,.91,shape)*smooth(0,.055,-coeff[16]);
+            const double depth=hi(.025,-coeff[16]);
+            const double response=depth/(depth-shelf*dst[0]);
+            dst[0]*=response;
+            dst[1]*=response*response;
+            dst[2]*=response;
+        }
         const double d=dst[0]-coeff[16];
         if(d>0 && coeff[16]>0){
             spent=hi(spent,.96*smooth(.05,.95,coeff[17])*(1-smooth(0,.1,surge)));

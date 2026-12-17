@@ -294,7 +294,10 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
   radius[i]=visible*scale*(0.0018+0.0054*r*r)*smoothstep(0.0,0.046,age+0.014)*(0.64+0.48*torn+0.22*q.hit);
   let edge = smoothstep(0.0,0.18,min(col,1.0-col));
   film[3u*i] = select(0.22+0.22*f32((lane/16u)%4u),1.0,lane>=64u);
-  film[3u*i+1u] = edge*visible*(1.0-torn)*(1.0-smoothstep(0.083,0.18,age/scale));
+  // Hand off from the attached lip over several solver steps. A fresh
+  // patch starts underneath the same foam instead of flashing on at once.
+  let handoff = smoothstep(0.0,0.04,age/scale)*(1.0-smoothstep(0.083,0.18,age/scale));
+  film[3u*i+1u] = edge*visible*(1.0-torn)*handoff;
   film[3u*i+2u] = 0.22+0.46*q.hit+0.32*torn;
 }
 `

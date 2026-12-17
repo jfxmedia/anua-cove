@@ -11,9 +11,11 @@ test('shoaling advances the crest without changing the set area or desynchronizi
   sendWave(launch)
   for (const blend of [0, 1]) {
     const height = (age, shoal, info) => longWave(arrival(0) + age, shoal, 0, info, 0, blend)
-    let area = 0
-    for (let j = -510; j <= 510; j++) area += height(j / 100, 0.85) / 100
-    assert(Math.abs(area) < 0.00001)
+    for (const shoal of [0.85, 0.94, 1]) {
+      let area = 0
+      for (let j = -510; j <= 510; j++) area += height(j / 100, shoal) / 100
+      assert(Math.abs(area) < 0.00001)
+    }
     assert(height(-0.3, 0.85) > height(0, 0.85))
     assert(height(-0.3, 0.25) < height(0, 0.25))
     // One second after the pitched crest there is still a shoulder.
@@ -64,6 +66,31 @@ test('one big wave replaces an overlapping set, travels to the sand and rearms',
   clearWave()
   assert.equal(waveCooldown(0), 0)
   assert.deepEqual(peak(outer), ordinary)
+})
+
+test('a strong run-up stays connected across the submerged shelf even during backwash', (ctx) => {
+  ctx.after(clearWave)
+  for (const launch of [2.22, 38]) {
+    assert(sendWave(launch))
+    for (const x of [-1.7, 0.6, 1.1]) {
+      const line = Array.from({ length: 81 }, (_, i) => {
+        const z = -4 + i / 20
+        return { z, bed: land(x, z), wave: coefficients(x, z) }
+      })
+      let peak = 0
+      for (let k = 135; k <= 207; k++) {
+        let connected = true
+        for (const { z, bed, wave } of line) {
+          const depth = seaLevel(wave, launch + k / 30) - bed
+          if (depth <= 0) connected = false
+          // A thin film can separate as the water runs out on sand.
+          if (!connected) assert(depth < 0.025, `detached ${depth} m at ${x},${z}, t+${k / 30}`)
+          if (z > -0.45) peak = Math.max(peak, depth)
+        }
+      }
+      assert(peak > 0.18)
+    }
+  }
 })
 
 test('the manual crest and its backwash reach the accelerated beach boundary', (ctx) => {

@@ -56,7 +56,13 @@ function pulse(age, shoal, along, info, lag, span, amplitude, big = false) {
   // Relax the skew as the falling lip loses its momentum on the flat.
   const pitch = smooth(0.44, 0.81, shoal) * (1 - smooth(0.87, 1, shoal))
   const lead = q * front * (big ? 0.41 : 0.32) * pitch
-  const side = age < -lead ? q * front - lead : q * tail + lead + shoulder
+  // The slower, turbulent bore leaves a longer body of water on the
+  // shelf. Spread the same positive area over that longer passage.
+  const widthIn = q * front - lead
+  const widthOut = q * tail + lead + shoulder
+  const spread = 0.58 * broken * widthOut
+  const peak = 1 - spread / (widthIn + widthOut + spread)
+  const side = age < -lead ? widthIn : widthOut + spread
   const v = (age + lead) / side
   const a = Math.max(0, 1 - v * v),
     b = Math.max(0, 1 - u * u)
@@ -64,12 +70,12 @@ function pulse(age, shoal, along, info, lag, span, amplitude, big = false) {
     (amplitude * (1 - 0.42 * broken) * (0.88 + 0.16 * shoal) * (0.98 + 0.109 * along)) / (1 - q)
   // Equal integrated area above and below still water, with a steeper front.
   if (info) {
-    info.rate += scale * 6 * ((q * u * b * b) / width - (v * a * a) / side)
+    info.rate += scale * 6 * ((q * u * b * b) / width - (peak * v * a * a) / side)
     // Remember the incident size through the break. The falling set
     // must not pitch again as a small roller in the next shallows.
     info.setHeight = Math.max(info.setHeight, amplitude * smooth(0, 0.45, a))
   }
-  const surge = scale * (a * a * a - q * b * b * b)
+  const surge = scale * (peak * a * a * a - q * b * b * b)
   // Estimate how far down the trailing face the supplying water has
   // fallen, in units of the positive pulse width. Leave the trough alone.
   if (info && lag > 0 && surge > 0.012) {
@@ -115,14 +121,17 @@ vec3 setPulse(float age,float shoal,float along,float lag,float span,float ampli
  float u=age/width;
  float pitch=smoothstep(.44,.81,shoal)*(1.-smoothstep(.87,1.,shoal));
  float lead=q*front*(big?.41:.32)*pitch;
- float side=age< -lead?q*front-lead:q*tail+lead+shoulder;
+ float widthIn=q*front-lead,widthOut=q*tail+lead+shoulder;
+ float spread=.58*broken*widthOut;
+ float peak=1.-spread/(widthIn+widthOut+spread);
+ float side=age< -lead?widthIn:widthOut+spread;
  float v=(age+lead)/side;
  float a=max(0.,1.-v*v),b=max(0.,1.-u*u);
  float scale=amplitude*(1.-.42*broken)*(.88+.16*shoal)*(.98+.109*along)/(1.-q);
- float surge=scale*(a*a*a-q*b*b*b);
+ float surge=scale*(peak*a*a*a-q*b*b*b);
  float back=(age+lag)/(tail*q);
  float loss=lag>0.?smoothstep(.08,.68,back)*smoothstep(.012,.09,surge):0.;
- return vec3(surge,scale*6.*(q*u*b*b/width-v*a*a/side),loss);
+ return vec3(surge,scale*6.*(q*u*b*b/width-peak*v*a*a/side),loss);
 }
 vec3 longWave(float tau,float shoal,float along,float lag){
  float i=floor(tau/57.);
