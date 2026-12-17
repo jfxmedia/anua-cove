@@ -1,16 +1,22 @@
 import { swellTest as test, raw } from './swell-fixture.mjs'
 import assert from 'node:assert/strict'
 import { seaGrid, train } from '../src/wave-layout.js'
-import { coefficients, seaLevel, tide, breakerStrength } from '../src/surf.js'
+import { coefficients, seaLevel, tide, breakerStrength, waveTrain } from '../src/surf.js'
+import { Swash } from '../src/swash.js'
 import { land } from '../src/coast.js'
 import { SurfaceMemory } from '../src/impressions.js'
 test('the temporal atlas joins across row boundaries and at the end of the sequence', () => {
   const { width: w, height: h } = seaGrid
   assert.equal(raw.length, w * h * 12)
+  const pulses = waveTrain()
+  assert.equal(pulses.length, w * h * 4)
   for (let j = 0; j < h; j++) {
     const i = 3 * ((j + 3 * h) * w + w - 1),
       k = 3 * (3 * h + ((j + 1) % h)) * w
     assert.equal(raw.compare(raw, k, k + 3, i, i + 3), 0)
+    const end = 4 * ((j + 1) * w - 1),
+      start = 4 * ((j + 1) % h) * w
+    assert.deepEqual(pulses.subarray(end, end + 4), pulses.subarray(start, start + 4))
   }
   const c = coefficients(-2, -1)
   for (const start of [0, train.period, train.stride / train.rate]) {
@@ -21,6 +27,63 @@ test('the temporal atlas joins across row boundaries and at the end of the seque
       last = q
     }
   }
+})
+test('a larger crest pitches farther out and sheds height before it reaches the sand', () => {
+  function face(z, t) {
+    const info = {},
+      bed = land(0, z),
+      depth = seaLevel(coefficients(0, z), t, info) - bed
+    return { ...info, air: breakerStrength(info.swell, info.rate, depth, bed) }
+  }
+  // Follow the first two crests across the same gently sloping beach.
+  const small = face(-1.1, 0.533),
+    near = face(-0.55, 0.98),
+    large = face(-1.1, 3),
+    falling = face(-0.8, 3.25),
+    spent = face(-0.4, 3.56)
+  assert(small.breakAge < 0 && small.air < 0.05 && near.breakAge > 0 && near.air > 0.3)
+  assert(large.incident > 1.5 * small.incident && large.breakAge > 0 && large.air > 0.4)
+  assert(large.breakAge < falling.breakAge && falling.breakAge < spent.breakAge)
+  assert(falling.air > 0.6 && spent.swell < 0.75 * large.swell)
+})
+test('the breaking wave sends a fast thin edge up the sand, then stalls and drains', () => {
+  const shore = new Swash(false)
+  shore.flow.bake()
+  shore.installPool(false)
+  assert(shore.kernel)
+  const { sand } = shore
+  // The accelerated boundary must see the same crest and trailing water as contact queries.
+  for (const t of [0, 3.7, 4.3, 22.33, train.period - 0.02]) {
+    const batch = sand.bulkWaves(t)
+    for (let i = 0; i < sand.mouth.length; i += 13) {
+      const info = {},
+        level = seaLevel(sand.mouth[i].coeff, t, info)
+      assert(Math.abs(batch[3 * i] - level) < 1e-8)
+      assert(Math.abs(batch[3 * i + 1] - info.rate) < 1e-8)
+      assert(Math.abs(batch[3 * i + 2] - info.swell) < 1e-8)
+    }
+  }
+  const edges = []
+  for (let i = 0; i <= 153; i++) {
+    const t = i / 30
+    sand.advance(t)
+    if (![105, 111, 123, 129, 147, 153].includes(i)) continue
+    // Follow the 3 mm contour at centimetre intervals.
+    let edge = -0.4
+    for (let j = -40; j <= 100; j++) {
+      const z = j / 100
+      if (sand.level(0, z, t) - land(0, z) > 0.003) edge = z
+    }
+    edges.push(edge)
+    if (i === 129) {
+      const film = sand.level(0, 0.5, t) - land(0, 0.5)
+      assert(film > 0.003 && film < 0.028)
+    }
+  }
+  const [start, rush, slowing, tip, draining, gone] = edges
+  assert(rush - start > 0.2 && slowing > rush)
+  assert(tip > slowing && tip - slowing < (rush - start) / 2)
+  assert(draining < tip - 0.2 && gone < draining && gone < 0.1)
 })
 test('small crests advance through the same transect, vary in height and spill mainly in the shallows', () => {
   function run(z) {

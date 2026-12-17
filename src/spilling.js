@@ -13,6 +13,9 @@ const rows = 8
 const reach = [-1.35, -0.66, 0, 0.72, 1.22, 1.55, 1.61, 1.43]
 const rise = [-0.58, 0.52, 0.95, 1.08, 0.95, 0.63, 0.12, -0.47]
 const limit = 160
+function throwDistance(k, s, fold) {
+  return reach[k] * (0.62 + 0.68 * fold) + 0.4 * fold * s * s
+}
 
 function patches(shore) {
   const nodes = new Map()
@@ -22,7 +25,7 @@ function patches(shore) {
     const step = outer ? 1 : 2
     if (!c.wave || c.y > 0.2 || c.i % step || Math.floor(c.i / shore.w) % step) continue
     if (c.blend && c.basin && c.basin === shore.spring) continue
-    nodes.set(c.i, { c, step, frame: -1, height: 0, rate: 0, energy: 0 })
+    nodes.set(c.i, { c, step, frame: -1, height: 0, rate: 0, energy: 0, stage: 0 })
   }
   for (const [i, a] of nodes) {
     const {
@@ -97,8 +100,9 @@ export function spillingCrests(scene, params, shore, sheets) {
           float edge=sheet.x+.14*(pores.r-.5);
           float curl=smoothstep(.54,.74,edge)*(1.-smoothstep(.86,1.,edge));
           float beads=smoothstep(.21,.64,.46*pores.g+.36*pores.b+.18*pores.r);
-          float seam=curl*(.26+.74*beads);
-          airFill=mix(airFill,1.,seam);
+          float fall=smoothstep(.22,.81,sheet.z);
+          float seam=curl*(.26+.74*beads)*(.16+.84*fall);
+          airFill=mix(airFill*(.28+.72*fall),1.,seam);
           alpha=max(alpha,sheet.y*seam);
         }
         if(alpha<.015||gl_FragCoord.z>texture2D(depth,gl_FragCoord.xy/size).r)discard;
@@ -133,6 +137,9 @@ export function spillingCrests(scene, params, shore, sheets) {
     node.energy =
       (blend === 1 ? 0 : (1 - blend) * smooth(0.012, 0.094, sample.swell)) +
       (blend * shore.current[4 * i + 2]) / 255
+    // In a solved basin the rise already marks a compressing bore.
+    // Elsewhere follow the same shoaling phase as the travelling crest.
+    node.stage = blend === 1 ? 0.27 : sample.breakAge * (1 - blend) + 0.27 * blend
   }
   function edge(a, b, out, t, fade) {
     const f = a.rate / (a.rate - b.rate)
@@ -142,23 +149,29 @@ export function spillingCrests(scene, params, shore, sheets) {
     const y = g * a.height + f * b.height
     const depth = y - g * a.c.y - f * b.c.y
     const phase = Math.sin(3.7 * x + 1.2 * z - 1.6 * t) + 0.48 * Math.sin(9.3 * x - 4.4 * z + 2.6 * t)
+    // Offset neighbouring sections slightly so the spill peels along
+    // the crest. It can only overturn while crossing the break zone.
+    const stage = g * a.stage + f * b.stage + 0.105 * phase
+    const arc = smooth(-0.31, -0.015, stage) * (1 - smooth(0.36, 0.71, stage))
     const strength =
-      (g * a.energy + f * b.energy) * smooth(0.04, 0.16, depth) * (1 - smooth(0.32, 0.62, depth))
+      (g * a.energy + f * b.energy) * smooth(0.026, 0.116, depth) * (1 - smooth(0.31, 0.49, depth))
     out.x = x
     out.y = y
     out.z = z
     out.dx = g * a.c.fx + f * b.c.fx
     out.dz = g * a.c.fz + f * b.c.fz
-    out.fold = smooth(-1.2, 1.25, phase + 0.6 - 3 * depth)
-    const gap = smooth(-1.18, 0.25, phase)
-    out.alpha = fade * gap * smooth(0.16, 0.68, strength)
-    out.height = Math.max(0, Math.min(depth * 0.49, 0.081 * strength * (0.21 + 0.79 * gap)))
+    out.fold = smooth(-0.01, 0.43, stage)
+    const gap = smooth(-1.22, 0.24, phase)
+    out.alpha = fade * arc * (0.16 + 0.84 * gap) * smooth(0.11, 0.64, strength)
+    out.height = Math.max(0, Math.min(depth * 0.46, 0.072 * strength * arc * (0.42 + 0.58 * gap)))
   }
   function write(e, start) {
     for (let k = 0; k < rows; k++) {
       const s = k / (rows - 1)
-      const run = reach[k] * e.height * (0.68 + 0.48 * e.fold)
-      const lift = e.height * (rise[k] - 1.78 * e.fold * s * s * s)
+      // Lift the tip clear, throw it ahead, then tuck it back into
+      // the face. The back row stays buried in the parent surface.
+      const run = e.height * throwDistance(k, s, e.fold)
+      const lift = e.height * (rise[k] * (1 - 0.3 * e.fold) + (0.96 - 2.52 * e.fold) * s * s * s)
       pos.setXYZ(start + k, e.x + e.dx * run, e.y + lift, e.z + e.dz * run)
       film.setXYZ(start + k, s, e.alpha, e.fold)
     }
@@ -166,7 +179,8 @@ export function spillingCrests(scene, params, shore, sheets) {
   function step(t, p, collapse) {
     count = 0
     frame++
-    while (recent.length && (recent[0].t > t || t - recent[0].t > 0.22)) recent.shift()
+    if (recent.length && recent.at(-1).t > t) recent.length = 0
+    while (recent.length && t - recent[0].t > 0.38) recent.shift()
     const field = shore.current
     for (const { x, z, a, b, c, d } of near(p)) {
       const r2 = (x - p.x) ** 2 + (z - p.z) ** 2
@@ -210,13 +224,14 @@ export function spillingCrests(scene, params, shore, sheets) {
       if (
         collapse &&
         recent.length < 8 &&
-        e.fold > 0.89 &&
-        e.alpha > 0.74 &&
-        e.height > 0.054 &&
-        !recent.some((hit) => (hit.x - e.x) ** 2 + (hit.z - e.z) ** 2 < 0.31)
+        e.fold > 0.64 &&
+        e.alpha > 0.43 &&
+        e.height > 0.026 &&
+        !recent.some((hit) => (hit.x - e.x) ** 2 + (hit.z - e.z) ** 2 < 0.38)
       ) {
-        const px = e.x + 1.6 * e.height * e.dx,
-          pz = e.z + 1.6 * e.height * e.dz
+        const run = e.height * throwDistance(rows - 1, 1, e.fold)
+        const px = e.x + run * e.dx,
+          pz = e.z + run * e.dz
         recent.push({ x: px, z: pz, t })
         collapse(px, pz, t, e.height * 6, e.dx, e.dz)
       }

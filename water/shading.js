@@ -58,7 +58,8 @@ export function shade(plane, copy, enabled) {
     if(studyOn){
       float curl=smoothstep(.034,.22,pulse.x)*smoothstep(.055,.35,pulse.y);
       float front=live*curl*smoothstep(.015,.15,column)*(1.-pool)*(1.-channel);
-      float rim=front*smoothstep(.025,.28,length(gradient))*(.33+.47*fragments+.34*cellular);
+      float rim=front*smoothstep(.025,.28,length(gradient))*(.33+.47*fragments+.34*cellular)
+                *smoothstep(.03,.52,activeSurf);
       foam=max(foam,sat(rim*(.57+.63*spill)));
       foam=max(foam,fines.g*(.29+.58*cellular+.11*fragments));
       water+=direct*vis*vec3(.025,.095,.073)*front*(1.-foam);

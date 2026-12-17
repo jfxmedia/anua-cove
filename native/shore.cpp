@@ -13,10 +13,10 @@ static inline double smooth(double a, double b, double x) {
 }
 static inline Byte pack(double x) { return (unsigned) (lo(255, hi(0,x)) + .5); }
 static inline double breaking(double swell, double rise, double depth, double y) {
-    if (swell <= .014 || rise <= -.085 || depth <= .01) return 0;
-    const double h = lo(.124, swell);
-    return smooth(.014, .075, swell) * smooth(-.085, .225, rise) * smooth(.01, .08, depth)
-        * (1 - smooth(.06 + 1.32*h, .22 + 3.35*h, hi(0,-y)));
+    if (swell <= .014 || rise <= -.105 || depth <= .014) return 0;
+    const double h = lo(.15, swell);
+    return smooth(.014, .065, swell) * smooth(-.105, .14, rise) * smooth(.014, .072, depth)
+        * (1 - smooth(.01 + .85*h, .034 + 1.46*h, hi(0,-y)));
 }
 
 // Immutable coefficients and the time-varying boundary samples, in
@@ -190,15 +190,38 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
         }
         const double tau=t-coeff[10]+f[18];
         const double m=coeff[12]*f[1]+coeff[13]*f[2],n=coeff[14]*f[3]+coeff[15]*f[4];
+        double frac;
+        auto pulse=[&](double tick){
+            const double whole=__builtin_floor(tick);
+            frac=tick-whole;
+            const double index=whole-__builtin_floor(whole/length)*length;
+            return train+4*int(index+__builtin_floor(index/pitch));
+        };
         const double tick=(tau+.176*m+.058*n)*f[19];
-        const double whole=__builtin_floor(tick), frac=tick-whole;
-        const double index=whole-__builtin_floor(whole/length)*length;
-        const Byte* b=train+3*int(index+__builtin_floor(index/pitch));
-        const double broad=(b[0]+frac*(b[3]-b[0])-128)/1024;
-        const double lip=(b[1]+frac*(b[4]-b[1])-128)/1024;
-        const double gain=(.95+.22*m-.15*n)*(.89+.67*shape);
+        const Byte* b=pulse(tick);
+        double gain=(.95+.22*m-.15*n)*(.89+.67*shape);
+        const double incident=gain*(b[3]+frac*(b[7]-b[3]))/1024;
+        const double lag=coeff[16]<=-.079?0:coeff[17]*(1-smooth(.92*incident,1.14*incident+.005,coeff[16]-base));
+        double held=0,heldRate=0;
+        if(lag>0){
+            held=b[1]+frac*(b[5]-b[1]);
+            heldRate=b[2]+frac*(b[6]-b[2]);
+            const double run=lo(1.8,lag);
+            b=pulse(tick+run*(.53+.31*smooth(.038,.145,incident)-.145*run)*f[19]);
+        }
+        const double broad=(b[0]+frac*(b[4]-b[0])-128)/1024;
+        double face=b[1]+frac*(b[5]-b[1]), slope=b[2]+frac*(b[6]-b[2]);
+        if(held>face){
+            const double tail=.92*smooth(0,.3,lag)*(1-smooth(.002,.105,coeff[16]))*smooth(0,12,held-face);
+            face+=tail*(held-face);
+            slope+=tail*(heldRate-slope);
+        }
+        const double lip=(face-128)/1024;
+        const double stage=6*(shape-.929+incident-.1)+lag-2.5*base;
+        const double climb=smooth(-.029,.091,coeff[16]);
+        gain*=1+.12*smooth(-.24,.04,stage)-(.53-.38*climb)*smooth(.08,.73,stage);
         const double roll=gain*(broad+(lip-broad)*shape);
-        rate+=gain*(b[2]+frac*(b[5]-b[2])-128)/140;
+        rate+=gain*(slope-128)/140;
         double surge=0, spent=0;
         for(int at=22;at<31;at+=3){
             const double age=tau+.067*m-f[at];
@@ -219,8 +242,9 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
         dst[1]=rate;
         dst[2]=roll+surge;
         const double d=dst[0]-coeff[16];
-        if(d>0 && coeff[16]>0 && spent>0){
-            const double loss=spent*smooth(0,.085,coeff[16]),thin=.016/(.016+d);
+        if(d>0 && coeff[16]>0){
+            spent=hi(spent,.96*smooth(.05,.95,coeff[17])*(1-smooth(0,.1,surge)));
+            const double loss=spent*smooth(0,.06,coeff[16]),thin=.016/(.016+d);
             dst[0]-=d*loss*(1-thin);
             dst[1]*=1-loss*(1-thin*thin);
             dst[2]*=1-loss*(1-thin);

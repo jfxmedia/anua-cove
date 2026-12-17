@@ -917,11 +917,14 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     if (drops.length < count - 100) drops.push(d)
   }
   function collapse(x, z, t, power, nx, nz) {
-    swash.bubbles(x, z, 0.28 * power)
+    const y = swash.level(x, z, t)
+    if (y <= land(x, z) + 0.006) return
+    swash.bubbles(x, z, 0.5 * power)
+    air.burst(x, y, z, t, power, nx, nz)
     wavelets.wake.aerate(x, z, t, power, nx, nz)
     emit({
       x,
-      y: swash.level(x, z, t),
+      y,
       z,
       t,
       vx: nx * 0.67,
