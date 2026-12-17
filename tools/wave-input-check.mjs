@@ -35,17 +35,19 @@ export async function checkWaveInput(page, touch) {
 
 // Reuse the warmed app and advance at 60 Hz without drawing the island
 // between requested frames. This checks motion, never wall-clock FPS.
-export async function replayRock(page, out) {
+export async function replayRock(page, out, ledge = false) {
   await page.keyboard.press('r')
   await page.keyboard.press('l')
   await page.addStyleTag({ content: '#hud {visibility:hidden!important}' })
   let first = 0,
     peak = 0
-  for (const frame of [160, 173, 181, 202]) {
+  for (const frame of ledge ? [114, 124, 134, 144, 162] : [160, 173, 181, 202]) {
     const height = await page.evaluate(
-      async ({ first, frame }) => {
+      async ({ first, frame, ledge }) => {
         const { view, renderer, player, t } = anua
-        const camera = { x: -0.34, y: 0.68, z: -1.7, yaw: -1.99, pitch: -0.31 }
+        const camera = ledge
+          ? { x: -3.74, y: 1.34, z: -1.91, yaw: 1.55, pitch: -0.41 }
+          : { x: -0.34, y: 0.68, z: -1.7, yaw: -1.99, pitch: -0.31 }
         Object.assign(player, { x: camera.x, y: camera.y, z: camera.z })
         view.avatar.actor.visible = false
         for (let i = first; i < frame; i++) {
@@ -57,16 +59,22 @@ export async function replayRock(page, out) {
         return Math.max(
           0,
           ...view.water.sheets.fans
-            .filter((f) => f.wall && f.x > 0.65 && f.x < 1.6 && f.z < 0 && f.z > -1.5)
+            .filter(
+              (f) =>
+                f.wall &&
+                (ledge
+                  ? f.x < -5 && f.x > -7.5 && f.z < -1.75
+                  : f.x > 0.65 && f.x < 1.6 && f.z < 0 && f.z > -1.5),
+            )
             .map((f) => f.height),
         )
       },
-      { first, frame },
+      { first, frame, ledge },
     )
     peak = Math.max(peak, height)
     console.log('Rock replay', frame, height)
     await page.screenshot({ path: out + '/rock-' + frame + '.png' })
     first = frame + 1
   }
-  assert(peak > 0.05, 'No rising film at the inlet rock')
+  assert(peak > 0.05, 'No rising film at the selected rock')
 }

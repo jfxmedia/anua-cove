@@ -182,18 +182,21 @@ export function spillingCrests(scene, params, shore, sheets) {
         // splash. Carry the holes in the foam with the stretching film.
         bool impact=sheet.z>1.5;
         if(impact)uv=.87*point.xz+vec2(.18*sheet.z,.23*sheet.x+.43*point.y-.28*t);
-        bool climbing=sheet.z>5.;
-        if(climbing)uv=vec2(2.4*sheet.z,1.6*point.y-.36*sheet.x)+.68*point.xz;
+        bool web=sheet.z>5.;
+        // Material coordinates stretch between the rim particles. Use
+        // the bubble channel to open holes behind the aerated edge.
+        if(web)uv=vec2(1.45*sheet.z,.34*sheet.x)+.39*point.xz+vec2(.035,-.13)*t;
         vec3 pores=foamAt(uv).rgb;
         vec3 n=normalize(cross(dFdx(point),dFdy(point)));
         n=normalize(n+.27*(pores-.5));
         float rim=smoothstep(.33,.9,sheet.x);
         float airFill=smoothstep(.33,.91,pores.g+.28*rim+.09*sheet.z);
         float alpha=sheet.y*smoothstep(.0,.26,sheet.x)*mix(1.,airFill,rim);
-        if(climbing){
-          float lace=smoothstep(.19,.62,pores.g+.25*pores.b+.19*rim);
-          airFill=.36+.42*lace+.22*rim;
-          alpha=sheet.y*(.28+.72*lace+.58*rim)*smoothstep(.0,.15,sheet.x);
+        if(web){
+          float lace=smoothstep(.22,.57,pores.g+.32*pores.b+.17*rim);
+          float fizz=smoothstep(.42,.76,pores.b+.24*pores.r);
+          airFill=.31+.41*lace+.18*rim+.10*fizz;
+          alpha=sheet.y*(.14+.87*lace+.54*rim+.17*fizz)*smoothstep(.0,.15,sheet.x);
         }else if(impact){
           float beads=smoothstep(.18,.62,pores.g+.21*pores.b);
           airFill=.63+.23*beads+.14*rim;
