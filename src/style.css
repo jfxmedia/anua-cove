@@ -103,26 +103,18 @@ body.turned {
   right: 56px;
 }
 #bigWave {
+  right: 54px;
   color: var(--mint);
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
   touch-action: none;
 }
 #bigWave svg {
   width: 24px;
   height: 24px;
 }
-#bigWave:disabled {
-  cursor: default;
-}
-.touch #bigWave {
-  right: 54px;
-}
 .touch #landscape:not([hidden]) ~ #bigWave {
   right: 110px;
 }
-#bigWave:disabled svg,
-#bigWave span:empty,
+body:not(.touch) #bigWave,
 :is(.menu, .testing, .comparing) #bigWave {
   display: none;
 }

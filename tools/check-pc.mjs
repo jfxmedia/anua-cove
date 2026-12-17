@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { createServer } from 'node:http'
+import { checkWaveInput } from './wave-input-check.mjs'
 import { chromium } from 'playwright-core'
 
 const dir = resolve('dist')
@@ -99,12 +100,7 @@ try {
   assert.equal(game.third, false)
   assert(game.enhanced)
   await page.screenshot({ path: out + '/launch.png' })
-  const wave = page.locator('#bigWave')
-  assert(await wave.isVisible())
-  await page.keyboard.press('l')
-  assert(await wave.isDisabled())
-  await page.keyboard.press('r')
-  assert(await wave.isEnabled())
+  await checkWaveInput(page, false)
   await page.goto(origin + '/pc/?unavailable', { waitUntil: 'commit' })
   await page.waitForSelector('#state a')
   assert.match(await page.locator('#state').textContent(), /needs WebGPU/)

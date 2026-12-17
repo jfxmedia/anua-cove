@@ -174,6 +174,7 @@ On a phone held upright, tap the rotating phone icon below the top-right control
 | Back down before the final pull-up | S | Pull back on the stick |
 | Dive or return to the surface while afloat | Space | Tap the down arrow, then the up arrow |
 | Toss a stone | F | Tap the stone and ripples icon |
+| Send a big wave | Press L for each wave | Tap the wave under the toolbar for each wave |
 | Adjust volume or mute | M, then Sound | Settings, then Sound |
 | Change island time | M or the sun / moon | Tap the sun / moon |
 | Return to the jungle trail | R | **Return to trail** in settings |

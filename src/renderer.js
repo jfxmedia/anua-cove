@@ -4,7 +4,7 @@ import { materialArrays } from './material-arrays.js'
 import { sceneryVisibility, supportsTileBatches } from './visibility.js'
 import { causticProjector } from './caustics.js'
 import { installWaves } from './surf.js'
-import { clearWave, waveBlend, waveOrigin } from './sets.js'
+import { clearWave, manualWaves, waveSlots } from './sets.js'
 import * as T from 'three'
 import { atmosphere, skyDome, uniform } from './atmosphere.js'
 import { placements } from './coast.js'
@@ -52,7 +52,8 @@ export function createView(renderer, loaded) {
   u.wakeRegion = uniform(new T.Vector4())
   u.rockWet = uniform(swash.contact.wet)
   u.waveMap = uniform(loaded.tex.swell)
-  u.bigWave = uniform(new T.Vector2())
+  u.bigWaves = uniform(Array.from({ length: waveSlots }, () => new T.Vector2()))
+  u.bigBlend = uniform(0)
   u.advancedLight = uniform(true)
   u.causticMap = uniform(null)
   u.causticQuality = uniform(waterSettings.caustics)
@@ -177,8 +178,13 @@ export function createView(renderer, loaded) {
       stone.rotation.set(time * 11, time * 6, time * 10)
     }
     u.t.value = time
-    const blend = waveBlend(time)
-    u.bigWave.value.set(blend ? waveOrigin() : 0, blend)
+    const waves = manualWaves(time)
+    u.bigBlend.value = waves.blend
+    for (let i = 0; i < waves.count; i++) {
+      u.bigWaves.value[i].set(waves.origin[i], waves.amplitude[i])
+    }
+    // Zero terminates the packed list, including after a reset.
+    u.bigWaves.value[waves.count]?.set(0, 0)
     clock(hour)
     if (indirect.update(hour)) oldReflection = -10
     const beforeShore = benchmark ? performance.now() : 0
