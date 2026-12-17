@@ -101,7 +101,7 @@ try {
   assert(game.enhanced)
   await page.screenshot({ path: out + '/launch.png' })
   await checkWaveInput(page, false)
-  if (process.env.ROCK_REPLAY === '1') await replayRock(page, out)
+  if (process.env.ROCK_REPLAY) await replayRock(page, out, process.env.ROCK_REPLAY === 'ledge')
   await page.goto(origin + '/pc/?unavailable', { waitUntil: 'commit' })
   await page.waitForSelector('#state a')
   assert.match(await page.locator('#state').textContent(), /needs WebGPU/)

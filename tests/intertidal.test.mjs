@@ -4,7 +4,7 @@ import { BufferAttribute } from 'three'
 import { swellTest } from './swell-fixture.mjs'
 import { land } from '../src/coast.js'
 import { coefficients, seaLevel, tide } from '../src/surf.js'
-import { rockProfile, rockSheets, strips, fanStrips } from '../src/rock-sheets.js'
+import { levels, rockProfile, rockSheets, strips, fanStrips } from '../src/rock-sheets.js'
 import { RockFlow } from '../src/rock-flow.js'
 import { TidePool } from '../src/tide-pool.js'
 import { sandBounds } from '../src/wave-layout.js'
@@ -173,7 +173,7 @@ test('a rising crest feeds one attached film, follows the slope and drains to th
   const vertices = [-0.18, -0.2, -0.1, 0.18, -0.2, -0.1, -0.18, 0.6, 0.3, 0.18, 0.6, 0.3]
   wall.profile = rockProfile(wall, vertices, [0, 1, 2, 1, 2, 3])
   assert.equal(wall.profile[5], -Infinity)
-  assert(Math.abs(wall.profile[4 * 15 + 5] + 0.01) < 1e-6)
+  assert(Math.abs(wall.profile[4 * levels + 5] + 0.01) < 1e-6)
   const shore = {
     rocks: { impacts: [wall] },
     w: 48,
@@ -221,4 +221,39 @@ test('a rising crest feeds one attached film, follows the slope and drains to th
   assert.equal(sheets.fans.length, 0)
   assert.equal(foam.length, 2)
   assert.equal(bursts.length, 2)
+})
+
+test('a large wave carries the free rim above the last scanned ledge without a missing frame', () => {
+  const a = { x: 0, z: 0, y: 0.03, floor: -0.05, nx: 0, nz: -1, steep: 1 }
+  a.profile = rockProfile(
+    a,
+    [-0.3, -0.1, 0, 0.3, -0.1, 0, -0.3, 0.57, 0, 0.3, 0.57, 0],
+    [0, 1, 2, 1, 2, 3],
+  )
+  const shore = {
+    rocks: { impacts: [a] },
+    w: 48,
+    pages: 1,
+    last: 0,
+    velocityX: new Float32Array(48 * 36),
+    velocityZ: new Float32Array(48 * 36).fill(1.8),
+    level: (x, z, t) => Math.min(0.75, 0.04 + 4 * t),
+    contact: { splash() {} },
+    bubbles() {},
+  }
+  const jets = rockSheets(shore)
+  const pos = new BufferAttribute(new Float32Array(strips * 30 * 3), 3),
+    film = pos.clone()
+  let previous = 0
+  for (let i = 0; i <= 19; i++) {
+    const t = (shore.last = i / 60)
+    jets.step(t, { x: 0, z: 0 }, () => {})
+    assert.equal(jets.write(pos, film, 0, 15), strips)
+    const k = strips * 15 + 10
+    if (i >= 4) assert(film.getY(k) > 0.15)
+    if (i >= 12) assert(pos.getY(k) > 0.75 && pos.getZ(k) < -0.025)
+    assert(Math.abs(pos.getZ(k) - previous) < 0.08)
+    previous = pos.getZ(k)
+    assert(pos.array.every(Number.isFinite))
+  }
 })
