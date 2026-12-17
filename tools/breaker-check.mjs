@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { breakerShader } from '../gpu/breaker-kernel.js'
+import { breakerShader, trianglesPerPatch } from '../gpu/breaker-kernel.js'
 import { readComputeRows } from './gpu-profile.mjs'
 
 // Exercise the shipped transfer and pressure solve on small and tall lips.
@@ -8,12 +8,33 @@ export async function checkBreakers(page) {
   const code =
     breakerShader +
     `
-    @group(0) @binding(6) var<storage,read_write> probe: array<vec4f>;
+    @group(0) @binding(7) var<storage,read_write> probe: array<vec4f>;
     @compute @workgroup_size(128)
     fn check(@builtin(local_invocation_index) lane: u32, @builtin(workgroup_id) group: vec3u) {
       let h = select(0.071,0.2,group.y==1u);
       let scale = spread(h);
-      let e = Patch(vec4f(0,0,0,h),vec4f(1,0,0.9,7231),vec4f(0),vec4f(0));
+      let carry = select(0.54,1.32,group.y==1u);
+      let e = Patch(vec4f(0,0,0,h),vec4f(1,0,0.9,7231),vec4f(0,0,0,carry),vec4f(0));
+      if(group.y>=2u){
+        // A falling tip, the same tip torn in half, and a submerged one.
+        var lip=e;
+        lip.origin.y=0.045;
+        var p=seed(lip,lane);
+        let gap=clearance(p.p,lip,0.0);
+        if(group.y==3u && lane%16u>=8u){ p.p.z+=0.12; }
+        share(lane,p.p,select(gap,-0.03,group.y==4u));
+        var connected=0.0;
+        if(lane<${trianglesPerPatch}u){
+          let face=triangle(lane,h,0.196/15.0*scale);
+          connected=select(0.0,1.0,face.x!=face.y && all(face<vec3u(128u)));
+        }
+        p.p.y=-lip.origin.y-0.002;
+        p.v=vec3f(carry,-1.0,0.0);
+        let splash=land(p,lip,0.0,lane);
+        let again=land(splash,lip,dt,lane);
+        probe[group.y*128u+lane]=vec4f(connected,splash.v.y,splash.hit,length(again.v-splash.v));
+        return;
+      }
       var q = step(seed(e,lane),0.0,lane,scale);
       var errors = vec2f(0);
       for(var i=lane;i<384u;i+=128u) {
@@ -27,15 +48,25 @@ export async function checkBreakers(page) {
       workgroupBarrier();
       var peak = q.p.y;
       for(var j=1;j<i32(ceil(21.0*scale));j++){
-        q = step(q,0.61*sqrt(19.62*h)*dt*f32(j),lane,scale);
+        q = step(q,carry*dt*f32(j),lane,scale);
         peak = max(peak,q.p.y);
       }
       probe[group.y*128u+lane] = vec4f(errors,peak,q.p.y);
     }`
-  const rows = await readComputeRows(page, code, 2, { entryPoint: 'check', binding: 6, groups: 1 })
+  const rows = await readComputeRows(page, code, 5, { entryPoint: 'check', binding: 7, groups: 1 })
   const small = checkPatch(rows[0])
   const large = checkPatch(rows[1])
   assert(small > 0.05 && small < 0.14 && large > 1.8 * small && large < 0.38)
+  const faces = rows.slice(2).map((row) => {
+    let count = 0
+    for (let i = 0; i < row.length; i += 4) {
+      count += row[i]
+      assert(row[i + 1] > 0 && row[i + 1] < 1 && row[i + 2] === 1 && row[i + 3] === 0)
+    }
+    return count
+  })
+  assert.deepEqual(faces, [trianglesPerPatch, trianglesPerPatch - 8, 0])
+  console.log('WebGPU connected, split and submerged lip triangles', faces)
 }
 
 function checkPatch(row) {

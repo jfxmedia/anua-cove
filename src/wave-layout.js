@@ -11,7 +11,7 @@ export const poolBounds = {
 export const seaGrid = { width: 384, height: 144, dx: 0.125, x: -24, z: -12 }
 export const swellBands = [
   // metres, horizontal wave vector at the seaward boundary, rad/s, phase
-  [0.025, 0.032, 0.159, 0.554, 3.4],
+  [0.029, 0.032, 0.159, 0.554, 3.4],
   [0.014, -0.074, 0.244, 0.879, 5.81],
   [0.012, 0.096, 0.399, 1.386, 1.18],
 ]

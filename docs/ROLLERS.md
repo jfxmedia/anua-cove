@@ -4,7 +4,7 @@
 
 ![The first wave from the public High link](rollers/live.png)
 
-Stand still for two sets. Look along the crest as it turns toward the boulder, then down at the sand. A narrower white edge runs inland. A thin patch of water retreats down the slope and meets the next crest. The direct link places you at eye level for this comparison. The [normal entrance](https://anua-cove.jesf777.workers.dev/) still starts in third person in the jungle.
+Stand still for two sets. Look along the crest as it turns toward the boulder, then down at the sand. A narrower white edge runs inland. A thin patch of water retreats down the slope and meets the next crest. The [normal entrance](https://anua-cove.jesf777.workers.dev/) and [PC launcher](https://anua-cove.jesf777.workers.dev/pc/) start at eye level facing the western break at noon.
 
 ## What I used from real shores
 
@@ -21,9 +21,9 @@ The [saved NOAA records](rollers/oahu.json) cover 30 October through 14 December
 
 ## How the motion works
 
-1. A low-amplitude, 11.34 s swell and weaker 7.15 s and 4.53 s waves run through the existing terrain and rock scattering calculation. The largest component previously had a 3.55 s period and 13.8 cm input amplitude. Its replacement has 2.5 cm input amplitude.
+1. A low-amplitude, 11.34 s swell and weaker 7.15 s and 4.53 s waves run through the terrain and rock scattering calculation. The longest component has a 2.9 cm input amplitude. Several small waves can ride the same gradual rise and fall.
 2. A separate seeded sequence contains 350 small rollers in 1,149 seconds. A wave’s size and spacing depend partly on its neighbors. Some sets build, others fade, and occasional lulls let the backwash clear. The underlying sequence joins continuously. Swell, wind and lateral changes continue across that join. Replaying from the same time gives the same conditions.
-3. [The wave bake](../tools/rollers.mjs) solves for arrival time through the cove using local water depth, finite-depth dispersion and rock barriers. Both the smooth and the steep versions of a crest have a compensating trough. The front steepens as it shoals. Its rear falls away over a longer interval. Side-to-side variation gives sections of a crest different arrival times and breaking strengths.
+3. [The wave bake](../tools/rollers.mjs) solves for arrival time through the cove using local water depth, finite-depth dispersion and rock barriers. The water draws down ahead of each crest and stays elevated behind it. The trough balances the integrated area of both sides of the wave. [Large sets](../src/sets.js) also draw water from ahead to sustain the trailing shoulder. Side-to-side variation gives sections of a crest different arrival times and breaking strengths.
 4. [Surface calculations](../src/surf.js) on the CPU and GPU use the same texture. Its four sections store two sets of wave coefficients, a travel-time and shoaling map, and the wave sequence. Foam and spray depend on the advancing face, water depth and local obstruction. The same water reaches the sand, caustics, footprints, rock wetting and [west pool](TIDE-POOL.md).
 5. I lowered the sand sill at the west inlet by up to 7.9 cm, leaving the rock meshes in place. I rebuilt the wave map and lighting data. At 4.5 s on High the inlet had 2.8 cm of water, while the hollow held 16.3 cm. Both grids still produced recirculation and transported foam through the inlet in both directions over [90 seconds](pool/flow.json).
 

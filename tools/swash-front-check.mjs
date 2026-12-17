@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { readProfiles } from './gpu-profile.mjs'
 import { swashFrontGLSL } from '../src/swash-front.js'
+import { lipFoamGLSL } from '../src/spilling.js'
 
 export async function checkSwashFront(page) {
   // One sample per millimetre along a 15% gradient. Rotate the beach
@@ -9,6 +10,7 @@ export async function checkSwashFront(page) {
     layout(local_size_x=64) in;
     layout(set=0,binding=0,std430) buffer Profile { vec4 samples[]; };
     ${swashFrontGLSL}
+    ${lipFoamGLSL}
     void main(){
       uint i=gl_GlobalInvocationID.x;
       uint k=gl_GlobalInvocationID.y;
@@ -61,9 +63,28 @@ export async function checkSwashFront(page) {
         value=vec4(rollerAir(d,.05,1.,1.,.002),rollerAir(d,.8,.1,.2,.002),
                    rollerAir(d,.8,1.,1.,.002),rollerAir(d,.8,1.,1.,.04));
       }
+      if(k==18){
+        float s=float(i)/127.;
+        value=vec4(lipFoam(s,.0,1.,.75),lipFoam(s,.9,1.,.75),
+                   lipFoam(s,.0,.0,.0),crestAir(vec2(.11,.06),.25,1.,1.));
+      }
+      if(k==19){
+        value=vec4(crestAir(vec2(.11,.06),1.,1.,1.),crestAir(vec2(.11,-.2),.25,1.,1.),
+                   crestAir(vec2(.11,.65),.25,1.,1.),crestAir(vec2(.11,.06),.25,0.,0.));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 18)
+  const rows = await readProfiles(page, shader, 20)
+  // Air forms on the upper turn before the lip drops. The high point
+  // moves back as the curl folds. Keep the underside and calm gaps clear.
+  assert(rows[19].every((v) => v === 0))
+  for (let i = 0; i < 128; i++) {
+    const [early, folded, gap, surface] = rows[18].slice(i * 4, i * 4 + 4)
+    assert(gap === 0 && surface > 0.95)
+    if (i === 44) assert(early > 0.8)
+    if (i === 21) assert(folded > 0.75 && early < 0.15)
+    if (i >= 90) assert(early === 0 && folded === 0)
+  }
   for (let i = 0; i < 128; i++) {
     const [calm, gap, spill, distant] = rows[17].slice(i * 4, i * 4 + 4)
     assert(calm === 0 && gap === 0)

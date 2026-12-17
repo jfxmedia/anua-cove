@@ -16,6 +16,20 @@ const fall = [0, 0, 0, 0.03, 0.1, 0.23, 0.42, 0.66, 0.88, 1, 0.75, 0.4, 0.13, 0.
 const rows = reach.length
 const tip = 9
 const limit = 160
+const gravity = 9.81
+
+export const lipFoamGLSL = `
+// As the tip falls, the high point moves back from row five toward
+// row three of the folded sheet. Fresh air collects there first.
+float lipFoam(float s,float fold,float clump,float beads){
+  float top=.35-.12*fold;
+  float d=s-top+.105*(beads-.5);
+  float spread=.09+.22*clump+.14*fold;
+  float crown=smoothstep(-.08-.12*clump,-.02,d)*(1.-smoothstep(.035,spread,d));
+  float air=smoothstep(.23,.69,.60*clump+.40*beads+.20*fold);
+  return crown*air*(.45+.55*beads);
+}
+`
 
 function patches(shore) {
   const nodes = new Map()
@@ -25,7 +39,7 @@ function patches(shore) {
     const step = outer ? 1 : 2
     if (!c.wave || c.y > 0.2 || c.i % step || Math.floor(c.i / shore.w) % step) continue
     if (c.blend && c.basin && c.basin === shore.spring) continue
-    nodes.set(c.i, { c, step, frame: -1, height: 0, rate: 0, energy: 0, stage: 0 })
+    nodes.set(c.i, { c, step, frame: -1, height: 0, rate: 0, energy: 0, stage: 0, speed: 0, air: 0 })
   }
   for (const [i, a] of nodes) {
     const {
@@ -74,8 +88,10 @@ export function spillingCrests(scene, params, shore, sheets) {
     fragmentShader:
       first +
       seaMapsGLSL +
+      lipFoamGLSL +
       `
       uniform sampler2D depth;
+      uniform float foamAmount;
       uniform vec2 size;
       varying vec3 point, sheet;
       void main(){
@@ -84,7 +100,7 @@ export function spillingCrests(scene, params, shore, sheets) {
           // A solid crest has a sun-facing shoulder and a sheltered
           // underside. Let the rolling rim entrain air as it falls.
           float s=sheet.x, fold=-sheet.z-1.;
-          float weight=sheet.y*smoothstep(.10,.39,s)*(1.-smoothstep(.75,.98,s));
+          float weight=sheet.y*smoothstep(.09,.29,s)*(1.-smoothstep(.75,.98,s));
           if(weight<.025)discard;
           // Include height in the coordinates so pores retain their
           // size as the sheet turns vertical and accelerates downwards.
@@ -103,21 +119,34 @@ export function spillingCrests(scene, params, shore, sheets) {
           float edge=s+.12*(cells.g-.5)+.08*chop.y;
           float roll=smoothstep(.35,.55,edge)*(1.-smoothstep(.62,.76,edge));
           float bubbles=smoothstep(.21,.62,.36*cells.g+.29*ripple.r+.35*ripple.b);
-          float foam=roll*(.25+.78*fold)*(.37+.63*bubbles);
+          // Broad pockets travel with the shoulder. Fine cells fray
+          // their boundaries before they tumble down the falling lip.
+          vec3 pack=foamAt(uv*.81+.12*chop).rgb;
+          float clump=smoothstep(.34,.66,.60*pack.r+.40*cells.r+.44*chop.x);
+          float crown=lipFoam(s,fold,clump,bubbles);
+          // Separate the clear lifting face from the falling white threads.
+          // Columns share a source on the crest but end at different rows.
+          float fingers=smoothstep(.28,.74,.52*pack.g+.35*cells.g+.22*clump);
+          float reach=.36+.22*fold+.19*fingers;
+          float streak=smoothstep(.28,.43,s)*(1.-smoothstep(reach-.12,reach,edge));
+          float spilling=smoothstep(.07,.78,fold)*fingers*streak;
+          float wash=roll*(.12+.88*fold)*(.24+.76*bubbles)*(.28+.72*clump);
+          float foam=max(crown,max(wash,spilling*(.54+.46*bubbles)))*sat(foamAmount);
           // Air cuts holes through the thin edge during free fall. Hide
           // the trailing return as the film tears open at impact.
           float tumble=smoothstep(.26,.88,fold)*smoothstep(.4,.65,s);
           float pores=smoothstep(.29,.58,.42*cells.r+.27*ripple.g+.31*cells.b);
-          weight*=mix(1.,pores,tumble);
+          weight*=mix(1.,max(pores,spilling),tumble);
           if(weight<.04)discard;
           float glancing=pow(1.-sat(dot(eye,normal)),4.);
-          vec3 body=mix(vec3(.024,.17,.18),vec3(.16,.5,.45),.13+.34*roll+.47*cells.r);
+          vec3 body=mix(vec3(.036,.19,.16),vec3(.21,.52,.44),.13+.34*roll+.47*cells.r);
           body*=ambient+direct*lit*(.14+.53*through+.32*max(0.,dot(normal,sun)));
           body=mix(body,ambient*vec3(.66,.87,1.),.44*glancing);
-          body*=1.-.57*under;
-          vec3 white=(ambient+direct*lit*(.56+.33*max(0.,normal.y)))*(.64+.79*ripple.g);
+          body*=1.-.41*under;
+          weight*=.64+.36*max(foam,roll);
+          vec3 white=(ambient+direct*lit*(.56+.33*max(0.,normal.y)))*(.68+.59*ripple.g+.15*crown);
           vec3 color=mix(body,white,foam)+direct*lit*gloss*(1.-foam);
-          gl_FragColor=vec4(storeLight(color),weight*(.66+.32*foam));
+          gl_FragColor=vec4(storeLight(color),weight*(.47+.52*foam));
           return;
         }
         vec2 uv=point.xz*1.8+vec2(.035*t,sheet.x*.29-.31*t);
@@ -136,14 +165,15 @@ export function spillingCrests(scene, params, shore, sheets) {
           airFill=.49+.34*beads+.16*rim;
           alpha=sheet.y*smoothstep(.0,.21,sheet.x)*(.16*(1.-rim)+1.23*beads);
         }else{
-          // The connected particle skin thins into individual drops.
-          float edge=sheet.x+.14*(pores.r-.5);
-          float curl=smoothstep(.54,.74,edge)*(1.-smoothstep(.86,1.,edge));
-          float beads=smoothstep(.21,.64,.46*pores.g+.36*pores.b+.18*pores.r);
-          float fall=smoothstep(.22,.81,sheet.z);
-          float seam=curl*(.26+.74*beads)*(.16+.84*fall);
-          airFill=mix(airFill*(.28+.72*fall),1.,seam);
-          alpha=max(alpha,sheet.y*seam);
+          // The particle solver marks first contact and stretching. A
+          // detached sheet transmits light until impact whitens the rim.
+          float hit=smoothstep(.39,.74,sheet.z);
+          float edge=sheet.x+.13*(pores.r-.5);
+          float curl=smoothstep(.58,.83,edge)*(1.-smoothstep(.93,1.06,edge));
+          float beads=smoothstep(.22,.66,.46*pores.g+.36*pores.b+.18*pores.r);
+          float seam=curl*(.29+.71*beads);
+          airFill=sat(.09+.31*seam+hit*(.46+.28*beads+.16*seam))*sat(foamAmount);
+          alpha=sheet.y*smoothstep(.20,.39,sheet.x)*(.37+.27*seam+.36*airFill);
         }
         if(alpha<.015)discard;
         vec3 eye=normalize(cameraPosition-point);
@@ -169,7 +199,9 @@ export function spillingCrests(scene, params, shore, sheets) {
   function read(node, t) {
     if (node.frame === frame) return
     node.frame = frame
-    const { wave, blend = 0, i } = node.c
+    const { wave, blend = 0, i, fx, fz } = node.c
+    node.speed = shore.velocityX[i] * fx + shore.velocityZ[i] * fz
+    node.air = shore.foam[i]
     const h = blend === 1 ? 0 : seaLevel(wave, t, sample)
     node.height = h + blend * (shore.previousHeight[i] - h)
     const measured = (shore.contact.signal[4 * i + 3] - 128) / 252
@@ -193,10 +225,12 @@ export function spillingCrests(scene, params, shore, sheets) {
       z = g * a.c.z + f * b.c.z
     const y = g * a.height + f * b.height
     const depth = y - g * a.c.y - f * b.c.y
+    const forward = Math.max(0, g * a.speed + f * b.speed)
+    // A faster section relative to the local shallow-water wave speed
+    // pitches first. A neighbouring section can still show a clear face.
+    const loading = smooth(0.23, 0.66, forward / Math.sqrt(gravity * Math.max(depth, 0.025)))
     const phase = Math.sin(2.4 * x + 0.86 * z - 1.15 * t) + 0.31 * Math.sin(6.2 * x - 2.4 * z + 2.6 * t)
-    // Offset neighbouring sections slightly so the spill peels along
-    // the crest. It can only overturn while crossing the break zone.
-    const stage = g * a.stage + f * b.stage + 0.08 * phase
+    const stage = g * a.stage + f * b.stage + 0.066 * phase + 0.12 * (loading - 0.5)
     const large = g * a.large + f * b.large
     const arc = smooth(-0.36, -0.04, stage) * (1 - smooth(0.42, 0.79, stage))
     const strength =
@@ -213,7 +247,16 @@ export function spillingCrests(scene, params, shore, sheets) {
     out.alpha = fade * arc * (0.81 + 0.19 * gap) * smooth(0.07, 0.53, strength)
     const lift = (0.084 + 0.124 * large) * strength * arc * (0.82 + 0.18 * gap)
     out.height = Math.max(0, Math.min(depth * 0.46, lift))
-    out.run = out.height * (1.22 + 1.6 * out.fold)
+    // Let the forward current carry the lip during a fall of one lip
+    // height. Backwash can stall that travel. Bound it on very thin sheets.
+    out.carry = Math.min(forward, Math.sqrt(2 * gravity * out.height))
+    const flight = out.fold * Math.sqrt((2 * out.height) / gravity)
+    out.run = 1.22 * out.height + out.carry * flight
+    // Only entrained air lifts the froth above the shoulder. Keep this
+    // optical displacement out of the water level and impact energy.
+    out.air = g * a.air + f * b.air
+    out.head = (out.carry * out.carry) / (2 * gravity)
+    out.loft = Math.min(0.028, 0.23 * out.height, out.air * out.head)
     const px = x + out.dx * out.run * reach[tip],
       pz = z + out.dz * out.run * reach[tip]
     // A steep front can be several lip heights below the crest. Drop
@@ -227,9 +270,10 @@ export function spillingCrests(scene, params, shore, sheets) {
     for (let k = 0; k < rows; k++) {
       const s = k / (rows - 1)
       const run = reach[k] * (reach[k] < 0 ? e.height : e.run)
-      const lift = e.height * rise[k] - e.drop * fall[k]
+      const loft = k < tip ? e.loft * Math.max(0, rise[k] - fall[k]) : 0
+      const lift = e.height * rise[k] - e.drop * fall[k] + loft
       pos.setXYZ(start + k, e.x + e.dx * run, e.y + lift, e.z + e.dz * run)
-      film.setXYZ(start + k, s, e.alpha, -1 - e.fold)
+      film.setXYZ(start + k, s, e.alpha * (0.76 + 0.24 * e.air), -1 - e.fold)
     }
   }
   function step(t, p, collapse, release) {
@@ -277,18 +321,23 @@ export function spillingCrests(scene, params, shore, sheets) {
       write(e, count * 2 * rows)
       write(f, (count * 2 + 1) * rows)
       count++
-      if (e.fold > 0.64 && e.alpha > 0.43 && e.height > 0.026) {
+      if (e.fold > 0.56 && e.alpha > 0.43 && e.height > 0.026) {
         const { px, pz } = e
-        // Several small folds can feed the same subsurface plume.
-        // Keep particle coverage independent of the foam and wake budget.
-        release?.(px, pz, e.height, e.dx, e.dz, e.fold, e.y)
+        // Peel particles off the actual forward edge, including the
+        // interval when the water underneath is still well below it.
+        const tipY = e.y + e.height * rise[tip] - e.drop
+        release?.(px, pz, e.height, e.dx, e.dz, e.fold, tipY, e.carry)
         if (
           collapse &&
+          e.fold > 0.64 &&
           recent.length < 8 &&
           !recent.some((hit) => (hit.x - px) ** 2 + (hit.z - pz) ** 2 < 0.38)
         ) {
           recent.push({ x: px, z: pz, t })
-          collapse(px, pz, t, Math.min(1, e.height * 6), e.dx, e.dz)
+          // Convert falling and forward energy per unit weight to a
+          // bounded burst. Use the same launch velocity as the GPU patch.
+          const power = Math.min(1, (e.drop + e.head) / 0.15)
+          collapse(px, pz, t, power, e.dx * e.carry, e.dz * e.carry)
         }
       }
       if (count === limit) break

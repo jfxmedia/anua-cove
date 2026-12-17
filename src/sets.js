@@ -45,15 +45,18 @@ function pulse(age, shoal, along, info, lag, span, amplitude, big = false) {
   const broken = big ? smooth(0.78, 0.99, shoal) : 0
   const front = (3.25 - 0.75 * shoal) * span
   const tail = (4.36 + 0.72 * broken) * span
-  const width = age < 0 ? front : tail
-  const u = age / width,
-    q = big ? 0.3 + 0.1 * broken : 0.44 - 0.09 * shoal
+  // Water drawn down ahead of a set feeds a longer shoulder behind
+  // the crest. Keep the draw inside the 5.1 s support of the pulse.
+  const q = big ? 0.3 + 0.1 * broken : 0.44 - 0.09 * shoal
+  const shoulder = (big ? 0.25 : 0.2) * (5.1 - front)
+  const width = age < 0 ? front + shoulder / q : tail
+  const u = age / width
   // The top outruns the base in shallow water. Transfer time from
   // the rising face to the back, preserving both ends and pulse area.
   // Relax the skew as the falling lip loses its momentum on the flat.
   const pitch = smooth(0.44, 0.81, shoal) * (1 - smooth(0.87, 1, shoal))
   const lead = q * front * (big ? 0.41 : 0.32) * pitch
-  const side = age < -lead ? q * front - lead : q * tail + lead
+  const side = age < -lead ? q * front - lead : q * tail + lead + shoulder
   const v = (age + lead) / side
   const a = Math.max(0, 1 - v * v),
     b = Math.max(0, 1 - u * u)
@@ -106,11 +109,13 @@ vec3 setPulse(float age,float shoal,float along,float lag,float span,float ampli
  float broken=big?smoothstep(.78,.99,shoal):0.;
  float front=(3.25-.75*shoal)*span;
  float tail=(4.36+.72*broken)*span;
- float width=age<0.?front:tail;
- float u=age/width, q=big?.3+.1*broken:.44-.09*shoal;
+ float q=big?.3+.1*broken:.44-.09*shoal;
+ float shoulder=(big?.25:.2)*(5.1-front);
+ float width=age<0.?front+shoulder/q:tail;
+ float u=age/width;
  float pitch=smoothstep(.44,.81,shoal)*(1.-smoothstep(.87,1.,shoal));
  float lead=q*front*(big?.41:.32)*pitch;
- float side=age< -lead?q*front-lead:q*tail+lead;
+ float side=age< -lead?q*front-lead:q*tail+lead+shoulder;
  float v=(age+lead)/side;
  float a=max(0.,1.-v*v),b=max(0.,1.-u*u);
  float scale=amplitude*(1.-.42*broken)*(.88+.16*shoal)*(.98+.109*along)/(1.-q);

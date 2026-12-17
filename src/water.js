@@ -593,6 +593,16 @@ void main(){
    foam=max(foam,bow*froth);
    white+=bow*(.22*fill+(.21+.58*cell.x*fine)*ivory);
  }
+ // Keep the sloping face clear below the crest. The first pockets of air
+ // follow the rising wave, even outside the range of the folded mesh.
+ if(pulse.x>.035 && waterDepth<1.38 && channel<1. && pool<1.){
+   float clump=smoothstep(.39,.68,.54*f.r+.28*g.r+.18*microFilm.r+.21*(spill-.5));
+   float beads=smoothstep(.18,.69,.36*microFilm.g+.29*f.b+.35*bubbles);
+   float crown=crestAir(pulse,waterDepth,clump,beads)*(1.-channel)*(1.-pool)*sat(foamAmount);
+   crown*=.68+.32*sat(history.g+activeSurf+.5*speedMask);
+   foam=max(foam,crown);
+   white+=crown*(.21*fill+.38*ivory);
+ }
  water=mix(water,white,foam*smoothstep(.001,.025,thickness));
  water*=1.-.42*faceWindow*(1.-.7*foam);
  water*=1.-.54*toe.w;
@@ -929,20 +939,20 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   const emit = (d) => {
     if (drops.length < count - 100) drops.push(d)
   }
-  function collapse(x, z, t, power, nx, nz) {
+  function collapse(x, z, t, power, vx, vz) {
     const y = swash.level(x, z, t)
     if (y <= land(x, z) + 0.006) return
     swash.bubbles(x, z, 0.5 * power)
-    air.burst(x, y, z, t, power, nx, nz)
-    wavelets.wake.aerate(x, z, t, power, nx, nz)
+    air.burst(x, y, z, t, power, vx, vz)
+    wavelets.wake.aerate(x, z, t, power, vx, vz)
     emit({
       x,
       y,
       z,
       t,
-      vx: nx * 0.67,
+      vx,
       vy: 1.38 * power,
-      vz: nz * 0.67,
+      vz,
       r: 0.005,
       natural: true,
     })

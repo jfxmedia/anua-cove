@@ -1,19 +1,15 @@
 import * as T from 'three'
 import { land, clamp } from './coast.js'
-import { baseLip, patchLimit, particlesPerPatch, patchRate, patchStride } from '../gpu/breaker-kernel.js'
+import {
+  baseLip,
+  patchLimit,
+  particlesPerPatch,
+  patchRate,
+  patchStride,
+  trianglesPerPatch,
+} from '../gpu/breaker-kernel.js'
 
-// The upper layer of a falling lip starts as a connected 16 x 4 skin.
-// Let it fade to individual drops as the two layers spread apart.
-const triangles = []
-for (let j = 0; j < patchLimit; j++) {
-  for (let row = 0; row < 3; row++) {
-    for (let col = 0; col < 15; col++) {
-      const i = j * particlesPerPatch + row * 16 + col
-      triangles.push(i, i + 16, i + 1, i + 1, i + 16, i + 17)
-    }
-  }
-}
-const perPatch = triangles.length / patchLimit
+const perPatch = 3 * trianglesPerPatch
 const capacity = patchLimit * particlesPerPatch
 const attribute = (n) => new T.BufferAttribute(new Float32Array(capacity * n), n)
 
@@ -25,7 +21,9 @@ export function breakerPatches(renderer, scene, swash, lipMaterial, dropMaterial
   const sheet = new T.Mesh(new T.BufferGeometry(), lipMaterial)
   sheet.geometry.setAttribute('position', xyz)
   sheet.geometry.setAttribute('film', film)
-  sheet.geometry.setIndex(triangles)
+  // The same compute pass that moves the particles rebuilds the attached
+  // skin and the rim wrapping down onto the second layer.
+  sheet.geometry.setIndex(new T.BufferAttribute(new Uint32Array(patchLimit * perPatch), 1))
   sheet.renderOrder = 1
   const drops = new T.Points(new T.BufferGeometry(), dropMaterial)
   drops.geometry.setAttribute('position', xyz)
@@ -35,7 +33,7 @@ export function breakerPatches(renderer, scene, swash, lipMaterial, dropMaterial
   sheet.frustumCulled = drops.frustumCulled = false
   sheet.visible = drops.visible = false
   scene.add(sheet, drops)
-  const kernel = renderer.breakers([xyz, film, flight, radius])
+  const kernel = renderer.breakers([xyz, film, flight, radius], sheet.geometry.index)
   const slots = new Array(patchLimit).fill(null)
   const data = new Float32Array(patchLimit * patchStride)
   const bounds = new T.Sphere(new T.Vector3(), 0.52)
@@ -59,8 +57,8 @@ export function breakerPatches(renderer, scene, swash, lipMaterial, dropMaterial
         slots[i] = null
     }
   }
-  function release(x, z, height, nx, nz, fold, crest) {
-    if (height < 0.034) return false
+  function release(x, z, height, nx, nz, fold, tipY, carry) {
+    if (height < 0.028) return false
     const i = slots.indexOf(null)
     if (i < 0) return false
     const scale = Math.sqrt(Math.max(1, height / baseLip))
@@ -75,10 +73,7 @@ export function breakerPatches(renderer, scene, swash, lipMaterial, dropMaterial
     const rock = swash.rocks.at(x, z)
     if (length < 0.1 || y - land(x, z) < 0.025 || (rock && rock[0] < y && rock[1] > y - 0.025))
       return false
-    const carry = 0.61 * Math.sqrt(19.62 * height)
-    // On a steep face the toe can lie well below the overturning sheet.
-    // Peel off the falling water before the advancing front engulfs it.
-    const lift = clamp((crest ?? y) - y - 0.15 * height, 0, Math.max(0, height - baseLip))
+    const lift = clamp(tipY - y, 0, 1.5 * height)
     slots[i] = { x, y: y + lift, z, t: time, height, nx: nx / length, nz: nz / length, fold, carry, scale }
     return true
   }

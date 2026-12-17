@@ -16,7 +16,11 @@ test('shoaling advances the crest without changing the set area or desynchronizi
     assert(Math.abs(area) < 0.00001)
     assert(height(-0.3, 0.85) > height(0, 0.85))
     assert(height(-0.3, 0.25) < height(0, 0.25))
-    for (const age of [-0.68, -0.41, -0.22, 0.1, 0.43]) {
+    // One second after the pitched crest there is still a shoulder.
+    // Water falls back through the reference level before the next set.
+    assert(height(0.7, 0.85) > 0.3 * height(-0.3, 0.85))
+    assert(height(2.2, 0.85) < 0)
+    for (const age of [-3.4, -0.68, -0.41, -0.22, 0.1, 0.43, 1.2, 2.2]) {
       const info = { rate: 0 }
       height(age, 0.85, info)
       const slope = (height(age + 1e-5, 0.85) - height(age - 1e-5, 0.85)) / 2e-5

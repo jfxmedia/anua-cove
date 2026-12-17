@@ -5,6 +5,7 @@
 // https://www.cs.ucr.edu/~craigs/papers/2015-apic/paper.pdf
 export const patchLimit = 16
 export const particlesPerPatch = 128
+export const trianglesPerPatch = 4 * 15 * 2
 export const patchRate = 90
 export const patchStride = 16
 export const baseLip = 0.072
@@ -17,7 +18,7 @@ struct Patch {
   surface: vec4f,    // level at moving centre, slopes along and across, water depth
 }
 struct Particle {
-  p: vec3f, v: vec3f,
+  p: vec3f, hit: f32, v: vec3f,
   cx: vec3f, cy: vec3f, cz: vec3f, // affine velocity rows per grid cell
 }
 @group(0) @binding(0) var<uniform> events: array<Patch,${patchLimit}>;
@@ -27,6 +28,7 @@ struct Particle {
 @group(0) @binding(3) var<storage,read_write> film: array<f32>;
 @group(0) @binding(4) var<storage,read_write> flight: array<vec4f>;
 @group(0) @binding(5) var<storage,read_write> radius: array<f32>;
+@group(0) @binding(6) var<storage,read_write> skin: array<u32>;
 
 const dt = 1.0 / ${patchRate}.0;
 const dx = 0.04;
@@ -66,11 +68,42 @@ fn seed(e: Patch, lane: u32) -> Particle {
   var q: Particle;
   q.p = vec3f((row-0.77)*h, h*(0.44-0.3*row-0.21*lower+0.13*tongue), col*0.196*spread(h))
       + noise*0.005;
-  q.v = fall*vec3f(0.38+0.45*row+0.19*noise.x-0.18*lower,
+  // Centre the shear across both layers on the measured forward flow.
+  q.v = fall*vec3f(0.45*(row-0.5)+0.19*noise.x-0.18*(lower-0.5),
       (0.24+0.46*tongue+0.2*crest+0.54*noise.y)*(0.7+0.3*e.axis.z)
          + 0.12*lower-0.22*row+0.19*spout+rebound,
       0.49*col+0.4*noise.z);
+  q.v.x += e.clock.w;
+  // A lip that has already met the face starts in the splash. Otherwise
+  // the leading row tips down first and the sheet falls under gravity.
+  let gap = max(0.0,e.origin.y-e.surface.x);
+  q.hit = select(0.0,1.0,gap<=0.12*h);
+  if(q.hit==0.0){
+    q.v.y = fall*(0.09*tongue-0.34*row-0.19*lower-0.21*e.axis.z);
+  }
   return q;
+}
+
+fn clearance(p: vec3f, e: Patch, age: f32) -> f32 {
+  let offset = vec2f(p.x-e.clock.w*age,p.z);
+  return e.origin.y+p.y-e.surface.x-dot(e.surface.yz,offset);
+}
+// Allow one splash at the moving surface. Redirect a fraction of the
+// incoming normal velocity into spray, dissipating energy at contact.
+fn land(q: Particle, e: Patch, age: f32, lane: u32) -> Particle {
+  if(q.hit>0.0){return q;}
+  let gap = clearance(q.p,e,age);
+  if(gap>0.0){return q;}
+  var out = q;
+  out.hit = 1.0;
+  let n = normalize(vec3f(-e.surface.y,1.0,-e.surface.z));
+  let speed = -dot(q.v,n);
+  if(speed>0.0 && gap > -0.055*spread(e.origin.w)){
+    let spray = random(u32(e.axis.w)+lane+311u);
+    out.p.y -= gap;
+    out.v = 0.72*(q.v+n*speed)+n*speed*(0.15+0.52*spray*spray);
+  }
+  return out;
 }
 
 // Trilinear MAC splat. WGSL has integer atomics, so accumulate Q16
@@ -180,6 +213,38 @@ fn step(q: Particle, centre: f32, lane: u32, scale: f32) -> Particle {
   return out;
 }
 
+// Reuse the pressure solver's scratch space after the last substep.
+// Store all 128 positions before any lane reads a neighbouring particle.
+fn share(lane: u32, p: vec3f, gap: f32) {
+  scratch[3u*lane]=p.x;
+  scratch[3u*lane+1u]=p.y;
+  scratch[3u*lane+2u]=p.z;
+  pressure[lane]=gap;
+  workgroupBarrier();
+}
+fn at(i: u32) -> vec3f {
+  return vec3f(scratch[3u*i],scratch[3u*i+1u],scratch[3u*i+2u]);
+}
+fn strain(a: u32, b: u32, length: f32) -> f32 {
+  let d=at(a)-at(b);
+  return dot(d,d)/(length*length);
+}
+// Three strips cover the upper sheet. The fourth turns down at the
+// leading edge. Sever stretched triangles instead of drawing long spikes.
+fn triangle(lane: u32, h: f32, width: f32) -> vec3u {
+  let row = lane/30u;
+  let a = 16u*row+(lane/2u)%15u;
+  let b = a+select(16u,64u,row==3u);
+  let second = (lane&1u)!=0u;
+  let across = select(a,b,second);
+  let shift = lane&1u;
+  let span = max(0.012,h*select(0.35,0.21,row==3u));
+  let tear = max(strain(across,across+1u,width),strain(a+shift,b+shift,span));
+  let tri = select(vec3u(a,b,a+1u),vec3u(a+1u,b,b+1u),second);
+  let top = max(pressure[tri.x],max(pressure[tri.y],pressure[tri.z]));
+  return select(tri,vec3u(a),tear>7.84 || top < -0.008);
+}
+
 @compute @workgroup_size(${particlesPerPatch})
 fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {
   let e = events[group.x];
@@ -189,6 +254,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
   if(e.clock.y<0.0){ q=seed(e,lane); }
   for(var j=max(0,i32(e.clock.y));j<i32(e.clock.z);j++){
     q=step(q,f32(j)*dt*e.clock.w,lane,scale);
+    q=land(q,e,f32(j+1)*dt,lane);
   }
   state[id]=q;
   // Render the fraction between solver ticks without feeding it back
@@ -202,27 +268,40 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
   let horiz = dir*q.p.x+side*q.p.z;
   let vel = dir*q.v.x+side*q.v.z;
   let point = e.origin.xyz+vec3f(horiz.x,q.p.y,horiz.y);
-  let below = e.surface.x+dot(e.surface.yz,vec2f(q.p.x-e.clock.w*age,q.p.z));
+  let gap = clearance(q.p,e,age);
+  share(lane,q.p,gap);
+  let width = (0.196/15.0)*scale;
+  if(lane<${trianglesPerPatch}u){
+    let tri = triangle(lane,e.origin.w,width)+vec3u(group.x*128u);
+    let k = (group.x*${trianglesPerPatch}u+lane)*3u;
+    skin[k]=tri.x;
+    skin[k+1u]=tri.y;
+    skin[k+2u]=tri.z;
+  }
   let wet = smoothstep(0.003,0.026,e.surface.w);
-  let visible = wet*smoothstep(-0.008,0.012,point.y-below)*(1.0-smoothstep(0.16,0.26,age/scale));
+  let visible = wet*smoothstep(-0.008,0.012,gap)*(1.0-smoothstep(0.16,0.26,age/scale));
   let i = group.x*128u+lane;
   xyz[3u*i]=point.x;
   xyz[3u*i+1u]=point.y;
   xyz[3u*i+2u]=point.z;
   flight[i]=vec4f(vel.x,q.v.y,vel.y,0.0);
   let r = random(u32(e.axis.w)+lane+691u);
-  radius[i]=visible*scale*(0.0018+0.0054*r*r)*smoothstep(0.0,0.046,age+0.014);
   let col = f32(lane%16u)/15.0;
+  let left = lane-select(0u,1u,col>0.0);
+  let right = lane+select(0u,1u,col<1.0);
+  let stretch = max(strain(lane,left,width),strain(lane,right,width));
+  let torn = smoothstep(1.8,7.84,stretch);
+  radius[i]=visible*scale*(0.0018+0.0054*r*r)*smoothstep(0.0,0.046,age+0.014)*(0.64+0.48*torn+0.22*q.hit);
   let edge = smoothstep(0.0,0.18,min(col,1.0-col));
-  film[3u*i] = 0.22+0.24*f32((lane/16u)%4u);
-  film[3u*i+1u] = edge*visible*(1.0-smoothstep(0.043,0.114,age/scale));
-  film[3u*i+2u] = 0.8;
+  film[3u*i] = select(0.22+0.22*f32((lane/16u)%4u),1.0,lane>=64u);
+  film[3u*i+1u] = edge*visible*(1.0-torn)*(1.0-smoothstep(0.083,0.18,age/scale));
+  film[3u*i+2u] = 0.22+0.46*q.hit+0.32*torn;
 }
 `
 
 // Submitted once for all visible impacts. Particle history stays in a
 // permanent slot while vertex outputs are packed in current draw order.
-export function breakerKernel(device, storageVertex, attributes, timer) {
+export function breakerKernel(device, storageGeometry, attributes, index, timer) {
   const commands = device.createBuffer({
     size: patchLimit * patchStride * 4,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -231,7 +310,12 @@ export function breakerKernel(device, storageVertex, attributes, timer) {
     size: patchLimit * particlesPerPatch * 80,
     usage: GPUBufferUsage.STORAGE,
   })
-  const buffers = [commands, history, ...attributes.map(storageVertex)]
+  const buffers = [
+    commands,
+    history,
+    ...attributes.map((a) => storageGeometry(a)),
+    storageGeometry(index, true),
+  ]
   const pipeline = device.createComputePipeline({
     label: 'Breaking lip FLIP/APIC',
     layout: 'auto',
