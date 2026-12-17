@@ -18,6 +18,7 @@ import { first, uniform } from './atmosphere.js'
 import { entryProfile, stoneEntry, throwSpray } from './stone-entry.js'
 import { spillingCrests } from './spilling.js'
 import { breakerPatches } from './breaker-patches.js'
+import { driftPeriod } from './foam-drift.js'
 import { swashFrontGLSL } from './swash-front.js'
 import { surfContact } from './surf-contact.js'
 import { rockSpray } from './spray.js'
@@ -88,6 +89,41 @@ float distanceToEye(vec2 uv){
 ${refractionGLSL}
 ${undersideGLSL}
 ${swashFrontGLSL}
+// The solved beach packs two displacements and the instantaneous velocity
+// alongside the water height. Linear texture filtering works on both bytes.
+vec2 flowPair(vec2 uv){
+ vec4 q=textureLod(poolMap,uv,0.);
+ return q.rb*65280.+q.ga*255.-32768.;
+}
+vec4 beachPaths(vec2 p){
+ vec2 dims=vec2(textureSize(poolMap,0));
+ float ppm=(dims.x-springWidth)/(3.*(poolSize.x+sandSize.x));
+ vec2 origin=vec2(dims.x-springWidth,springHeight);
+ float rows=sandSize.y*ppm;
+ vec2 at=origin+(p+sandOffset)*ppm;
+ if(inWindow(p)){
+   at=origin+vec2(0.,2.*rows)+(p-surfOrigin)*8.;
+   rows=windowSize.y*8.;
+ }
+ return vec4(flowPair(at/dims),flowPair((at+vec2(0.,rows))/dims))/16384.;
+}
+// Blend the samples, never the coordinates. Each path restarts only
+// while hidden. The outer sea and stream retain their own flow clocks.
+vec3 filmAt(vec2 p,vec2 v,float rate,float scale,float seed,vec4 paths,float phase,float beach){
+ if(beach<=0.)return advect(p,v,rate,scale,seed);
+ vec3 f=foamAt((p-paths.xy)*scale).rgb;
+ vec3 g=foamAt((p-paths.zw)*scale+vec2(.34,.7)).rgb;
+ vec3 film=mix(f,g,phase);
+ if(beach<1.)film=mix(advect(p,v,rate,scale,seed),film,beach);
+ return film;
+}
+vec2 filmBeads(vec2 p,vec2 travel,float rate,float clock,float pixel,vec4 paths,float phase,float beach){
+ if(beach<=0.)return driftingBeads(p,travel,rate,clock,pixel);
+ vec2 bubbles=mix(swashBead(p-paths.xy,clock,pixel),
+                  swashBead(p-paths.zw+vec2(.34,.7),clock,pixel),phase);
+ if(beach<1.)bubbles=mix(driftingBeads(p,travel,rate,clock,pixel),bubbles,beach);
+ return bubbles;
+}
 void main(){
  vec2 uv=gl_FragCoord.xy/size;
  float here=1./gl_FragCoord.w;
@@ -163,11 +199,18 @@ void main(){
  breaking=mix(breaking,liveBreak,face);
  vec4 raft=vec4(0.);
  vec2 solved=vec2(0.);
+ vec4 paths=vec4(0.);
+ float exchange=smoothstep(0.,1.,abs(2.*fract(t/${driftPeriod})-1.));
  if(pool>0.){
    solved=basin(p).ba;
    raft=raftField(p+scatter.xy*.037);
    history.g=mix(history.g,solved.x,pool);
-   float bore=beachFlow>0.?surfMotion(p).z:0.;
+   float bore=0.;
+   if(beachFlow>0.){
+     velocity=mix(velocity,flowPair(beachUV(p,2.))/12800.,beachFlow);
+     paths=beachPaths(p);
+     bore=surfMotion(p).z;
+   }
    breaking=mix(breaking,max(.69*solved.y,bore),pool);
  }
  // Foam is carried by the surface current. The freshwater tracer
@@ -396,7 +439,7 @@ void main(){
  // Entrained air beneath the skin stays translucent after a spilling
  // lip has passed. Use the same travelling cells for the film above it.
  vec2 transport=mix(velocity,slide,.65*eddy)*(1.+.46*jet);
- vec3 microFilm=advect(p+a*.064,transport,.81,1.65,.13);
+ vec3 microFilm=filmAt(p+a*.064,transport,.81,1.65,.13,paths,exchange,beachFlow);
  // In the moving wave frame the white roller feeds a film that slips
  // down the front. Different drift speeds shear the large clumps apart.
  vec2 faceUV=vec2(p.x+.12*p.y,1.18*(arrival-t)-.56*crest);
@@ -490,8 +533,8 @@ void main(){
  // around the sides of small ledges. Fine bubbles break up their edges.
  if(pool>0.)raft=mix(raft,raftField(p+.032*a+.015*b+scatter.xy*.03),.44);
  float drained=max(0.,raft.r-raft.g);
- vec3 f=advect(current,transport+shear,.64,.58,.0);
- vec3 g=advect(current+.09*b,transport,.42,.237,.38);
+ vec3 f=filmAt(current,transport+shear,.64,.58,.0,.92*paths,exchange,beachFlow);
+ vec3 g=filmAt(current+.09*b,transport,.42,.237,.38,.8*paths,exchange,beachFlow);
  if(face>.001 && beachFlow<1.){
    f=mix(f,clots,face*(1.-beachFlow));
    g=mix(g,foamAt(.34*faceUV+vec2(-.026,-.048)*t+.026*a).rgb,face*(1.-beachFlow));
@@ -630,7 +673,7 @@ void main(){
  bow=max(bow,min(1.,foamAmount)*smoothstep(.33,.96,churning)*(.42+.5*web));
  if(bow>.003){
    vec2 along=velocity+shear+.27*turn*dot(velocity,turn);
-   vec2 cell=driftingBeads(.74*(p+.024*rebound),.095*along,8.*t,4.4*t,.74*pixelWidth);
+   vec2 cell=filmBeads(.74*(p+.024*rebound),.095*along,8.*t,4.4*t,.74*pixelWidth,.6*paths,exchange,beachFlow);
    float fine=1.-smoothstep(.004,.013,pixelWidth);
    float clusters=smoothstep(.21,.68,.45*microFilm.g+.4*microFilm.b+.15*f.g);
    float froth=mix((.48+.52*clusters)*(1.-.65*cell.y*fine),1.,cell.x*fine);
@@ -652,8 +695,10 @@ void main(){
    float near=1.-smoothstep(.003,.012,pixelWidth);
    if(near*airFilm>.003){
      // On the solved beach use the same current as the transported foam.
-     vec2 beadsUV=mix(filmUV,p-velocity*.12,beachFlow);
-     vec2 cell=swashBead(.8*(beadsUV+.015*microFilm.rg),1.25*t,.8*pixelWidth);
+     vec2 offset=.015*microFilm.rg;
+     vec2 cell=vec2(0.);
+     if(beachFlow<1.)cell=swashBead(.8*(filmUV+offset),1.25*t,.8*pixelWidth);
+     if(beachFlow>0.)cell=mix(cell,filmBeads(.8*(p+offset),vec2(0.),0.,1.25*t,.8*pixelWidth,.8*paths,exchange,1.),beachFlow);
      airFilm=mix(airFilm*(1.-.48*near*cell.y),1.,near*cell.x*airFilm);
    }
    foam=max(foam,airFilm);
@@ -683,7 +728,7 @@ void main(){
        float grade=max(.055,length(localGradient));
        vec2 speed=mix(-localGradient*clamp(pulse.y/grade,.0,1.8)/grade,velocity,pool);
        vec2 pos=.72*(p+.012*vec2(microFilm.r,f.r));
-       vec2 cell=driftingBeads(pos,speed*.144,t*5.,t*2.8,pixelWidth*.72);
+       vec2 cell=filmBeads(pos,speed*.144,t*5.,t*2.8,pixelWidth*.72,.65*paths,exchange,beachFlow);
        shine=detail*cell.x;
        fizz=mix(fizz*(1.-.76*detail*cell.y),min(1.,1.7*air),shine);
      }
@@ -704,7 +749,7 @@ void main(){
    float glisten=0.;
    if(closeUp>.001){
      vec2 filmPos=p+.011*(vec2(microFilm.r,f.r)-.5);
-     vec2 bead=driftingBeads(filmPos,.29*velocity,2.4*t,t,pixelWidth);
+     vec2 bead=filmBeads(filmPos,.29*velocity,2.4*t,t,pixelWidth,.7*paths,exchange,beachFlow);
      closeUp*=.19+.81*smoothstep(.28,.67,.6*clumps+.4*bubbles);
      glisten=bead.x*closeUp;
      fringe=mix(fringe*(1.-.73*bead.y*closeUp),min(1.,toe.z+1.6*toe.w),glisten);
@@ -729,7 +774,7 @@ void main(){
      vec2 pinned=p+.004*(microFilm.rg-.5)+.013*stir*rebound;
      float fine=1.-smoothstep(.0013,.0051,pixelWidth);
      vec2 bead=vec2(0.);
-     if(fine>.002)bead=driftingBeads(1.92*pinned,(.026+.18*stir)*flow,.47*t,.18*t,1.92*pixelWidth);
+     if(fine>.002)bead=filmBeads(1.92*pinned,(.026+.18*stir)*flow,.47*t,.18*t,1.92*pixelWidth,.12*paths,exchange,beachFlow);
      float lace=(.12+.39*stir)*strands*(.46+.54*cellular);
      float specks=mix(.19*cellular,.94*bead.x,fine);
      float froth=pocket*max(specks,lace*(1.-fine*bead.y));

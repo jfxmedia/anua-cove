@@ -4,6 +4,7 @@
 import * as T from 'three'
 import { clamp, land, smooth } from './coast.js'
 import { cachedSample, seaLevel, tide, breakerStrength } from './surf.js'
+import { FoamDrift } from './foam-drift.js'
 import { FoamTrails } from './foam-trails.js'
 import { ShallowWater } from './shallow-water.js'
 
@@ -49,6 +50,7 @@ export class TidePool {
       n = model.n
     if (this.porous) {
       model.surf = true
+      this.drift = new FoamDrift(n)
       this.mean = new Float32Array(n)
       this.rise = new Float32Array(n)
       this.crest = new Float32Array(n)
@@ -181,6 +183,7 @@ export class TidePool {
       model.c,
       model.head,
       this.previousDepth,
+      ...this.drift.fields,
       this.waterline,
       this.mean,
       this.crest,
@@ -217,6 +220,7 @@ export class TidePool {
     this.shear.fill(0)
     this.front.fill(0)
     if (this.porous) {
+      this.drift.reset()
       this.mean.fill(0)
       this.rise.fill(0)
       this.crest.fill(0)
@@ -449,8 +453,21 @@ export class TidePool {
           // Beside the surface, below the advected foam rafts.
           const k = j + 4 * this.w
           bytes[k] = Math.round(255 * clamp(2 * this.crest[at]))
-          bytes[k + 1] = Math.round(clamp(128 + 64 * this.rise[at], 0, 255))
+          // Resolve sub-centimetre changes in rise at the wet edge.
+          const rise = Math.round(clamp(32768 + 16384 * this.rise[at], 0, 65535))
+          bytes[k + 1] = rise >> 8
+          bytes[k + 3] = rise & 255
           bytes[k + 2] = Math.round(255 * this.breaking[at])
+          // The last strip travels with the height, independent of the
+          // slower coastal history map. Taper velocity on nearly dry sand.
+          const atFlow = k + 4 * this.w
+          const scale = 12800 * smooth(0.0005, 0.006, depth[at])
+          const u = Math.round(32768 + scale * this.model.u[at])
+          const v = Math.round(32768 + scale * this.model.v[at])
+          bytes[atFlow] = u >> 8
+          bytes[atFlow + 1] = u & 255
+          bytes[atFlow + 2] = v >> 8
+          bytes[atFlow + 3] = v & 255
         }
       }
     }
@@ -467,6 +484,7 @@ export class TidePool {
     if (t - this.time > 0.205) {
       this.stats.skipped += t - this.time - 0.2
       this.time = t - 0.2
+      this.drift?.reset()
     }
     let count = 0
     while (this.time + dt <= t + 1e-7) {
@@ -490,6 +508,7 @@ export class TidePool {
           infiltrated += seep
         }
         this.stats.infiltrated += infiltrated * this.dx * this.dx
+        this.drift.advance(this)
       }
       if (model.stats.steps % this.stride === 0) this.whitewater(1 / 30)
       if (model.stats.steps % 2 === 0) this.trails.advance(this, 2 * dt)
