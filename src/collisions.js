@@ -7,7 +7,7 @@ const empty = []
 export function indexObstacles(list) {
   const cells = new Map()
   for (const o of list) {
-    const r = Math.max(o.rx, o.rz) + pad
+    const r = Math.max(o.rx, o.rz) + pad + (o.travel ?? 0)
     for (let z = cell(o.z - r); z <= cell(o.z + r); z++)
       for (let x = cell(o.x - r); x <= cell(o.x + r); x++) {
         const key = x + z * 1024

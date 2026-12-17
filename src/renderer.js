@@ -1,3 +1,4 @@
+import { moor } from './marisol.js'
 import { indexObstacles } from './collisions.js'
 import { prepareCove } from './startup.js'
 import { materialArrays } from './material-arrays.js'
@@ -91,6 +92,7 @@ export function createView(renderer, loaded) {
   plant(env, tile.palms)
   const garden = groundCover(env)
   env.flush()
+  const boat = moor(env, u)
   indexObstacles(colliders)
   const dome = skyDome(u)
   dome.layers.enable(2)
@@ -187,7 +189,10 @@ export function createView(renderer, loaded) {
     const afterShore = benchmark ? performance.now() : 0
     const sample = benchmark?.gpu?.sample(benchmark.elapsed)
     sample?.mark('ripples')
-    if (!flight) water.step(time, player)
+    if (!flight) {
+      water.step(time, player)
+      boat.update(time)
+    }
     const afterEffects = benchmark ? performance.now() : 0
     let show
     if (flight) {
@@ -228,7 +233,7 @@ export function createView(renderer, loaded) {
           time - oldReflection,
           camera.position.distanceToSquared(lastPos),
           1 - Math.abs(lastRot.dot(camera.quaternion)),
-          show || !!pebble,
+          show || !!pebble || boat.near(camera.position),
           u.mirrorDetail.value,
         ))
     inspecting = !!flight
@@ -345,6 +350,7 @@ export function createView(renderer, loaded) {
     metering.reset()
     water.reset()
     dew.reset()
+    boat.reset()
     grit.reset()
     marks.reset()
     brush.reset()

@@ -72,6 +72,9 @@ function palms(env, trees, rand, trunks, limbs) {
         (0.105 + 0.078 * (1 - t) + 0.128 * Math.exp(-t * 20) + 0.042 * sin(t ** 10 * PI)) *
         (0.971 + 0.067 * rand()) *
         (0.72 + H * 0.038)
+      // Tie on the actual stem ring, including its seeded bend and taper.
+      if (x === -17.35 && z === -4.2 && j === 3)
+        env.mooring = { x: cx, y: base + t * H, z: cz, radius }
       for (let i = 0; i <= m; i++) {
         const a = (i / m) * 2 * PI,
           k = start + j * (m + 1) + i

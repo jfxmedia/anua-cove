@@ -89,9 +89,9 @@ void main(){
  #endif
  #ifndef SUN_PASS
   incidentLight(pos,norm);
-  #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)
+  #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)
    seaLine=pos.y<.68?seaPulse(pos.xz,t).x:0.;
-   #if defined(STONE)||defined(STRANDED)||defined(TRAVELER)||defined(GROUND)
+   #if defined(STONE)||defined(STRANDED)||defined(TRAVELER)||defined(GROUND)||defined(MARISOL)
     if(pos.y<.39 && pos.y>-.42)seaLine+=rippleAt(pos.xz).z;
    #endif
   #endif
@@ -151,7 +151,7 @@ vec3 perturb(vec3 n,vec2 uv,vec3 map){
  return normalize(n*map.z+(T*map.x+B*map.y)*inversesqrt(max(floorLength,max(dot(T,T),dot(B,B)))));
 }
 void main(){
- #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)
+ #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)
   if(reflected && pos.y<seaLine-.018)discard;
  #else
   if(reflected && pos.y<-.045)discard;
@@ -247,7 +247,14 @@ ${groundShader}
   #ifdef NORMAL_MAP
    vec4 sampleN=texture2D(normalTex,coord);
    vec3 bump=sampleN.rgb*2.-1.;
-   #if !defined(BLADE) && !defined(TRAVELER)
+   #ifdef MARISOL
+    // This atlas stores tangent X/Y and perceptual roughness in RGB.
+    bump.z=sqrt(max(.01,1.-dot(bump.xy,bump.xy)));
+    wet=1.-smoothstep(.0,.08,pos.y-seaLine);
+    rough=mix(clamp(sampleN.b,.28,.9),.24,wet);
+    film=.34*wet;
+    base*=1.-.21*wet;
+   #elif !defined(BLADE) && !defined(TRAVELER)
     // Poly Haven normal maps use positive Y up. Images load unflipped.
     bump.y=-bump.y;
    #endif
@@ -609,7 +616,7 @@ ${groundShader}
   fill+=direct*bounceEnergy*(response*ao);
  }
  float sunFlux=1.;
- #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)
+ #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)
   sunFlux=solarFocus(pos,seaLine-pos.y,nl*sh);
  #endif
  #ifdef FOLIAGE
@@ -620,7 +627,7 @@ ${groundShader}
   base*=1.-green*keyLight*(.13+.18*smoothstep(.12,.39,leafY));
  #endif
  vec3 col=base*(fill+direct*(nl*sh*occ*sunFlux));
- #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)
+ #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)
   col*=exp(-max(.0,seaLine-pos.y)*vec3(.255,.094,.061));
  #endif
  vec3 indirectPart=base*fill;
