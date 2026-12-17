@@ -208,12 +208,17 @@ export class TidePool {
         u[i] = v[i] = c[i] = 0
         continue
       }
+      // Transfer some of the falling face's head to forward motion at
+      // the wet mouth. The interior solver handles the climb and reversal.
+      const air = breakerStrength(info.swell, info.rate, target, bed[i])
+      const uprush = this.porous && air
+        ? 0.58 * (1 - flank) * air * sqrt(9.81 * max(0, info.swell))
+        : 0
       const incoming = clamp(
-        (eta - flank * max(0, bed[i])) * factor + 0.22 * info.rate,
+        (eta - flank * max(0, bed[i])) * factor + 0.22 * info.rate + uprush,
         -1.28,
         1.55 - 0.55 * flank,
       )
-      const air = breakerStrength(info.swell, info.rate, target, bed[i])
       // Drive only the outer sponge. Preserve outgoing flow on the
       // inside of it so that backwash can join the next breaker.
       const blend = (relax * feed * target) / d

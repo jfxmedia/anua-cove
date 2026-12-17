@@ -32,12 +32,57 @@ const cs = new Float64Array(3),
 // at modest elevations. Derive this once from the same arrival chart.
 const heights = new Uint8Array(w * h)
 const delays = new Uint8Array(w * h)
+// Hold the incident lip height through each positive pulse. A breaking
+// wave must remember its size even as its front flattens. Fill the unused
+// alpha lane of the temporal atlas, including the duplicated row ends.
+const pulses = new Uint8Array(4 * w * h)
+function packTrain(bytes) {
+  const n = trainLength
+  const lip = (j) => {
+    const i = (j + n) % n
+    return bytes[9 * w * h + 3 * (i + Math.floor(i / train.stride)) + 1] - 128
+  }
+  // Cross-fade successive incident heights in the trough, across the
+  // periodic seam too. The atlas starts on a crest, not a zero crossing.
+  const peaks = []
+  // The rounded samples can form a short plateau partway up a face.
+  // Take one maximum per positive excursion, starting in a trough.
+  let origin = 0
+  while (origin < n && lip(origin) > 0) origin++
+  let peak = -1
+  for (let i = origin; i <= origin + n; i++) {
+    if (lip(i) > 0) {
+      if (peak < 0 || lip(i) > lip(peak)) peak = i
+    } else if (peak >= 0) {
+      peaks.push(peak)
+      peak = -1
+    }
+  }
+  const envelope = new Uint8Array(n)
+  for (let i = 0; i < peaks.length; i++) {
+    const a = peaks[i],
+      b = peaks[i + 1] ?? peaks[0] + n
+    const start = lip(a),
+      end = lip(b)
+    for (let j = a; j < b; j++) {
+      envelope[j % n] = Math.round(start + (end - start) * smooth(0.32, 0.64, (j - a) / (b - a)))
+    }
+  }
+  for (let j = 0; j < w * h; j++) {
+    const i = 9 * w * h + 3 * j
+    pulses[4 * j] = bytes[i]
+    pulses[4 * j + 1] = bytes[i + 1]
+    pulses[4 * j + 2] = bytes[i + 2]
+    pulses[4 * j + 3] = envelope[(j - Math.floor(j / w)) % n]
+  }
+}
 let survey
 export function setSwellField(bytes) {
   if (bytes && bytes.length !== w * h * 12) throw Error('Incorrect swell field size')
   field = bytes
   if (!bytes || survey === bytes) return
   survey = bytes
+  packTrain(bytes)
   for (let i = 0; i < w; i++) {
     const x = seaGrid.x + (i + 0.5) * dx
     let supply = 0
@@ -71,6 +116,7 @@ export function installWaves(texture) {
   if (fieldWidth !== w) throw Error('Wrong island wave width')
   const packed = new Uint8Array(w * (4 * h + w) * 4)
   packed.set(data)
+  packed.set(pulses, 12 * w * h)
   for (let i = 0; i < w * h; i++) {
     packed[4 * i + 3] = heights[i]
     packed[4 * (i + w * h) + 3] = delays[i]
@@ -163,7 +209,10 @@ export function cachedSample(x, z, out) {
 }
 // A group travels with its own timing and angle. Delay all three
 // quantities together so a growing white rim never outruns the ridge.
-const trainOffset = 9 * w * h
+function pulseIndex(whole) {
+  const j = whole - Math.floor(whole / trainLength) * trainLength
+  return 4 * (j + Math.floor(j / train.stride))
+}
 export function seaLevel(coeff, t, extra) {
   clock(t)
   let y = 0,
@@ -176,18 +225,57 @@ export function seaLevel(coeff, t, extra) {
   const m = coeff[12] * ca + coeff[13] * sa,
     n = coeff[14] * cb + coeff[15] * sb
   const shape = coeff[11]
-  const stamp = (departure + 0.176 * m + 0.058 * n) * train.rate
-  const whole = Math.floor(stamp),
-    part = stamp - whole
-  const sample = whole - Math.floor(whole / trainLength) * trainLength
-  const k = trainOffset + 3 * (sample + Math.floor(sample / train.stride))
-  const broad = (field[k] + part * (field[k + 3] - field[k]) - 128) / 1024
-  const lip = (field[k + 1] + part * (field[k + 4] - field[k + 1]) - 128) / 1024
   const gain = (0.95 + 0.22 * m - 0.15 * n) * (0.89 + 0.67 * shape)
-  const roll = gain * (broad + (lip - broad) * shape)
+  let stamp = (departure + 0.176 * m + 0.058 * n) * train.rate
+  let whole = Math.floor(stamp),
+    part = stamp - whole,
+    k = pulseIndex(whole)
+  const incident = (gain * (pulses[k + 3] + part * (pulses[k + 7] - pulses[k + 3]))) / 1024
+  // A higher bank can still be reached by a rare long set, whose
+  // independent clock and supply delay are unchanged below.
+  const lag = coeff[16] <= -0.079
+    ? 0
+    : coeff[17] * (1 - smooth(0.92 * incident, 1.14 * incident + 0.005, coeff[16] - y))
+  // The baked path has a minimum propagation speed over dry sand. After
+  // the last flooded contour, launch a faster bore and lengthen the time
+  // per metre as it climbs. Bound the adjustment beyond the swash zone.
+  let held = 0,
+    heldRate = 0
+  if (lag > 0) {
+    held = pulses[k + 1] + part * (pulses[k + 5] - pulses[k + 1])
+    heldRate = pulses[k + 2] + part * (pulses[k + 6] - pulses[k + 2])
+    const run = Math.min(1.8, lag)
+    stamp += run * (0.53 + 0.31 * smooth(0.038, 0.145, incident) - 0.145 * run) * train.rate
+    whole = Math.floor(stamp)
+    part = stamp - whole
+    k = pulseIndex(whole)
+  }
+  const broad = (pulses[k] + part * (pulses[k + 4] - pulses[k]) - 128) / 1024
+  let face = pulses[k + 1] + part * (pulses[k + 5] - pulses[k + 1])
+  let slope = pulses[k + 2] + part * (pulses[k + 6] - pulses[k + 2])
+  // Keep some of the slower trailing water at the foot of the slope.
+  // The tip can outrun its supply, while the base drains later.
+  if (held > face) {
+    const tail = 0.92 * smooth(0, 0.3, lag) * (1 - smooth(0.002, 0.105, coeff[16])) *
+      smooth(0, 12, held - face)
+    face += tail * (held - face)
+    slope += tail * (heldRate - slope)
+  }
+  const lip = (face - 128) / 1024
+  // Shoaling increases toward the shore. Taller crests pitch in deeper
+  // water, while setup delays the fall. Shed the crest into a lower bore.
+  const age = 6 * (shape - 0.929 + incident - 0.1) + lag - 2.5 * y
+  const steep = smooth(-0.24, 0.04, age)
+  // Convert part of the lost head into reach up the slope. The
+  // depth correction below compresses that head into a thin film.
+  const climb = smooth(-0.029, 0.091, coeff[16])
+  const strength = 1 + 0.12 * steep - (0.53 - 0.38 * climb) * smooth(0.08, 0.73, age)
+  const roll = strength * gain * (broad + (lip - broad) * shape)
   if (extra) {
-    extra.rate = rate + (gain * (field[k + 2] + part * (field[k + 5] - field[k + 2]) - 128)) / 140
+    extra.rate = rate + (strength * gain * (slope - 128)) / 140
     extra.background = y
+    extra.breakAge = age
+    extra.incident = incident
   }
   const info = extra || setInfo
   if (!extra) info.rate = 0
@@ -196,8 +284,9 @@ export function seaLevel(coeff, t, extra) {
     y + roll + surge + coeff[6] * windC - coeff[7] * windS + coeff[8] * capC - coeff[9] * capS
   if (extra) extra.swell = roll + surge
   const d = level - coeff[16]
-  if (d <= 0 || coeff[16] <= 0 || !info.spent) return level
-  const loss = info.spent * smooth(0, 0.085, coeff[16])
+  if (d <= 0 || coeff[16] <= 0) return level
+  const spent = Math.max(info.spent, 0.96 * smooth(0.05, 0.95, coeff[17]) * (1 - smooth(0, 0.1, surge)))
+  const loss = spent * smooth(0, 0.06, coeff[16])
   const thin = 0.016 / (0.016 + d)
   if (extra) {
     extra.rate *= 1 - loss * (1 - thin * thin)
@@ -217,13 +306,13 @@ export function tide(x, z, t) {
 }
 export function breakerStrength(swell, rise, depth, bed) {
   return (
-    smooth(0.014, 0.075, swell) *
-    smooth(-0.085, 0.225, rise) *
-    smooth(0.01, 0.08, depth) *
+    smooth(0.014, 0.065, swell) *
+    smooth(-0.105, 0.14, rise) *
+    smooth(0.014, 0.072, depth) *
     (1 -
       smooth(
-        0.06 + 1.32 * Math.min(0.124, swell),
-        0.22 + 3.35 * Math.min(0.124, swell),
+        0.01 + 0.85 * Math.min(0.15, swell),
+        0.034 + 1.46 * Math.min(0.15, swell),
         Math.max(0, -bed),
       ))
   )
@@ -277,6 +366,11 @@ vec4 raftField(vec2 p){
  vec2 xy=uv*vec2(1.,.75)+vec2(s?poolSize.x:0.,(s?sandSize.y:poolSize.y)*.25);
  return textureLod(poolMap,basinUV(xy),0.);
 }
+vec4 trainAt(float frame){
+ float row=floor(frame/${train.stride}.);
+ vec2 coord=vec2(frame-row*${train.stride}.,mod(row,${h}.)+${3 * h}.);
+ return textureLod(waveMap,(coord+.5)/vec2(textureSize(waveMap,0)),0.)*255.-vec4(128.,128.,128.,0.);
+}
 vec3 seaPulse(vec2 p,float tm){
  float channel=channelMix(p);
  float weight=channel>0.?channel:poolMix(p);
@@ -325,16 +419,27 @@ vec3 seaPulse(vec2 p,float tm){
  float along=p.x+smoothstep(16.,36.,abs(p.x))*12.6*sin(.05*p.y);
  vec2 meander=sin(vec2(.462,1.063)*along+vec2(.49,-.838)*tau);
  float frame=(tau+dot(meander,vec2(.176,.058)))*${train.rate}.;
- float row=floor(frame/${train.stride}.);
- vec2 coord=vec2(frame-row*${train.stride}.,mod(row,${h}.)+${3 * h}.);
- vec3 line=textureLod(waveMap,(coord+.5)/vec2(textureSize(waveMap,0)),0.).rgb*255.-128.;
+ vec4 line=trainAt(frame);
  float gain=(.95+dot(meander,vec2(.22,-.15)))*(.89+.67*shoal);
+ float incident=gain*line.a/1024.;
+ float lag=supply.x<=-.079?0.:supply.y*(1.-smoothstep(.92*incident,1.14*incident+.005,supply.x-h));
+ if(lag>0.){
+   vec2 held=line.gb;
+   float run=min(1.8,lag);
+   line=trainAt(frame+run*(.53+.31*smoothstep(.038,.145,incident)-.145*run)*${train.rate}.);
+   float tail=.92*smoothstep(.0,.3,lag)*(1.-smoothstep(.002,.105,supply.x))*smoothstep(.0,12.,held.x-line.g);
+   line.gb=mix(line.gb,held,tail);
+ }
+ float age=6.*(shoal-.929+incident-.1)+lag-2.5*h;
+ float climb=smoothstep(-.029,.091,supply.x);
+ gain*=1.+.12*smoothstep(-.24,.04,age)-(.53-.38*climb)*smoothstep(.08,.73,age);
  vec3 setWave=longWave(tau+.067*meander.x,shoal,meander.y,supply.y);
  float roller=gain*mix(line.r,line.g,shoal)/1024.+setWave.x;
  vec3 raw=vec3(h+roller+ch,roller,r+gain*line.b/140.+setWave.y);
  float d=raw.x-supply.x;
- if(d>0. && supply.x>0. && setWave.z>0.){
-   float loss=setWave.z*smoothstep(.0,.085,supply.x);
+ if(d>0. && supply.x>0.){
+   float spent=max(setWave.z,.96*smoothstep(.05,.95,supply.y)*(1.-smoothstep(.0,.1,setWave.x)));
+   float loss=spent*smoothstep(.0,.06,supply.x);
    float thin=.016/(.016+d);
    raw.x-=d*loss*(1.-thin);
    raw.yz*=1.-loss*(1.-vec2(thin,thin*thin));
@@ -346,12 +451,13 @@ vec2 seaGradient(vec2 p,float tm){
  return vec2(seaPulse(p+dx,tm).x-seaPulse(p-dx,tm).x,seaPulse(p+dx.yx,tm).x-seaPulse(p-dx.yx,tm).x)/(.244);
 }
 float breakerStrength(vec3 pulse,float column,float bed){
- return smoothstep(.014,.075,pulse.y)*smoothstep(-.085,.225,pulse.z)*smoothstep(.01,.08,column)*(1.-smoothstep(.06+1.32*min(.124,pulse.y),.22+3.35*min(.124,pulse.y),max(0.,-bed)));
+ float h=min(.15,pulse.y);
+ return smoothstep(.014,.065,pulse.y)*smoothstep(-.105,.14,pulse.z)*smoothstep(.014,.072,column)*(1.-smoothstep(.01+.85*h,.034+1.46*h,max(0.,-bed)));
 }
 `
 
 export function waveTrain() {
-  return field?.subarray(trainOffset)
+  return field && pulses
 }
 export function waveClock(t, f) {
   clock(t)
