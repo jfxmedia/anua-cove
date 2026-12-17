@@ -977,7 +977,10 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
         vec3 v=mat3(viewMatrix)*flight.xyz;
         vec2 motion=v.xy+eye.xy*(v.z/max(.02,p.w));
         float speed=length(motion);
-        stretch=vec3(motion/max(.001,speed),min(1.35,.0018*speed/max(radius,.002)));
+        // Match the fine spray's 5 ms shutter on hard impacts. Keep
+        // the old size ceiling and minimum radius for subpixel drops.
+        float shutter=mix(.0018,.0025,smoothstep(.55,1.8,speed));
+        stretch=vec3(motion/max(.001,speed),min(1.35,shutter*speed/max(radius,.002)));
         float projected=size.y*radius*projectionMatrix[1][1]/max(.02,p.w);
         gl_PointSize=clamp(projected*(1.+stretch.z),1.65,23.);
         coverage=smoothstep(.21,1.32,projected);
@@ -992,16 +995,21 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
        varying vec3 point;
        void main(){
          vec2 q=(gl_PointCoord*2.-1.)*vec2(1.,-1.);
-         q+=stretch.z*(q-dot(q,stretch.xy)*stretch.xy);
+         float along=dot(q,stretch.xy);
+         q+=stretch.z*(q-along*stretch.xy);
          float r=dot(q,q);
          if(r>1.||gl_FragCoord.z>texture2D(depth,gl_FragCoord.xy/size).r)discard;
+         // Taper along the flight axis only. Preserve the round,
+         // sharp highlight on slow drops near the top of their arcs.
+         float blur=min(1.,stretch.z);
+         float taper=1.-.72*blur*blur*along*along;
          vec3 norm=transpose(mat3(viewMatrix))*vec3(q,sqrt(1.-r));
          vec3 ray=reflect(normalize(point-cameraPosition),norm);
          float shade=visibility(point,vec3(0.,1.,0.));
          vec3 color=ambient*(.63+.34*r+.31*max(0.,norm.y));
-         color+=direct*shade*(.17+.23*r+.46*max(0.,dot(norm,sun))+3.1*pow(max(.0,dot(ray,sun)),15.));
+         color+=direct*shade*(.17+.23*r+.46*max(0.,dot(norm,sun))+(3.1-1.2*blur)*pow(max(.0,dot(ray,sun)),15.));
          color+=vec3(.009,.38,.73)*sparkle*(1.-r*.56);
-         gl_FragColor=vec4(storeLight(color),coverage*(.62+.21*r)/(1.+.32*stretch.z)*(1.-smoothstep(.74,1.,r)));
+         gl_FragColor=vec4(storeLight(color),coverage*taper*(.62+.21*r)/(1.+.32*stretch.z)*(1.-smoothstep(.74,1.,r)));
        }`,
     }),
   )
