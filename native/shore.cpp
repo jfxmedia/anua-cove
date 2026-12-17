@@ -14,7 +14,7 @@ static inline double smooth(double a, double b, double x) {
 static inline Byte pack(double x) { return (unsigned) (lo(255, hi(0,x)) + .5); }
 static inline double breaking(double swell, double rise, double depth, double y) {
     if (swell <= .014 || rise <= -.105 || depth <= .014) return 0;
-    const double h = lo(.15, swell);
+    const double h = lo(.15, swell) + .75*hi(0,swell-.27);
     return smooth(.014, .065, swell) * smooth(-.105, .14, rise) * smooth(.014, .072, depth)
         * (1 - smooth(.01 + .85*h, .034 + 1.46*h, hi(0,-y)));
 }
@@ -223,20 +223,23 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
         const double roll=gain*(broad+(lip-broad)*shape);
         rate+=gain*(slope-128)/140;
         double surge=0, spent=0;
-        for(int at=22;at<31;at+=3){
+        // Three natural arrivals and the optional player-triggered swell.
+        for(int at=22;at<34;at+=3){
             const double age=tau+.067*m-f[at];
-            if(absd(age)>5.1)continue;
-            const double width=(age<0?3.25-.75*shape:4.36)*f[at+1];
-            const double u=age/width,q=.44-.09*shape;
+            if(absd(age)>5.1 || !f[at+2])continue;
+            const double broken=at==31?smooth(.78,.99,shape):0;
+            const double tail=(4.36+.72*broken)*f[at+1];
+            const double width=age<0?(3.25-.75*shape)*f[at+1]:tail;
+            const double u=age/width,q=at==31?.3+.1*broken:.44-.09*shape;
             const double x=hi(0,1-(u*u)/(q*q)),y=hi(0,1-u*u);
-            const double scale=(f[at+2]*(.88+.16*shape)*(.98+.109*n))/(1-q);
+            const double scale=(f[at+2]*(1-.42*broken)*(.88+.16*shape)*(.98+.109*n))/(1-q);
             rate+=(scale*6*u/width)*(q*y*y-(x*x)/(q*q));
-            surge=scale*(x*x*x-q*y*y*y);
-            if(coeff[17]>0 && surge>.012){
-                const double back=(age+coeff[17])/(4.36*f[at+1]*q);
-                spent=smooth(.08,.68,back)*smooth(.012,.09,surge);
+            const double pulseHeight=scale*(x*x*x-q*y*y*y);
+            surge+=pulseHeight;
+            if(coeff[17]>0 && pulseHeight>.012){
+                const double back=(age+coeff[17])/(tail*q);
+                spent=hi(spent,smooth(.08,.68,back)*smooth(.012,.09,pulseHeight));
             }
-            break;
         }
         dst[0]=base+roll+surge+coeff[6]*f[5]-coeff[7]*f[6]+coeff[8]*f[7]-coeff[9]*f[8];
         dst[1]=rate;

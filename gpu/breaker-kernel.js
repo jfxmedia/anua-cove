@@ -7,6 +7,7 @@ export const patchLimit = 16
 export const particlesPerPatch = 128
 export const patchRate = 90
 export const patchStride = 16
+export const baseLip = 0.072
 
 export const breakerShader = `
 struct Patch {
@@ -29,6 +30,8 @@ struct Particle {
 
 const dt = 1.0 / ${patchRate}.0;
 const dx = 0.04;
+// Flight time and transverse spread grow with the drop speed sqrt(2gh).
+fn spread(h: f32) -> f32 { return sqrt(max(1.0,h/${baseLip})); }
 const stride = vec3u(1,8,48);
 const basis = mat3x3f(vec3f(1,0,0),vec3f(0,1,0),vec3f(0,0,1));
 struct Face { momentum: atomic<i32>, mass: atomic<i32> }
@@ -59,12 +62,13 @@ fn seed(e: Patch, lane: u32) -> Particle {
   let fall = sqrt(19.62*h);
   let crest = 1.0-abs(2.0*col);
   let spout = smoothstep(0.21,0.5,noise.y)*tongue;
+  let rebound = smoothstep(${baseLip},0.2,h)*(0.18*tongue+0.21*spout);
   var q: Particle;
-  q.p = vec3f((row-0.77)*h, h*(0.44-0.3*row-0.21*lower+0.13*tongue), col*0.196)
+  q.p = vec3f((row-0.77)*h, h*(0.44-0.3*row-0.21*lower+0.13*tongue), col*0.196*spread(h))
       + noise*0.005;
   q.v = fall*vec3f(0.38+0.45*row+0.19*noise.x-0.18*lower,
       (0.24+0.46*tongue+0.2*crest+0.54*noise.y)*(0.7+0.3*e.axis.z)
-         + 0.12*lower-0.22*row+0.19*spout,
+         + 0.12*lower-0.22*row+0.19*spout+rebound,
       0.49*col+0.4*noise.z);
   return q;
 }
@@ -138,9 +142,9 @@ fn gather(a: u32, p: vec3f, v: f32) -> vec4f {
   }
   return vec4f(clamp(c,vec3f(-0.65),vec3f(0.65)),mix(pic,flip,0.76));
 }
-fn step(q: Particle, centre: f32, lane: u32) -> Particle {
+fn step(q: Particle, centre: f32, lane: u32, scale: f32) -> Particle {
   var out = q;
-  let p = (q.p-vec3f(centre,0,0))/dx + vec3f(4,2,4);
+  let p = (q.p-vec3f(centre,0,0))/(dx*scale) + vec3f(4,2,4);
   let inside = all(p>=vec3f(1)) && all(p<vec3f(7,5,7));
   for(var i=lane;i<384u;i+=128u){
     atomicStore(&wet[i],0u);
@@ -167,7 +171,7 @@ fn step(q: Particle, centre: f32, lane: u32) -> Particle {
     out.cx=x.xyz;
     out.cy=y.xyz;
     out.cz=z.xyz;
-    out.v=clamp(vec3f(x.w,y.w,z.w),vec3f(-2),vec3f(2));
+    out.v=clamp(vec3f(x.w,y.w,z.w),vec3f(-2.0*scale),vec3f(2.0*scale));
   }
   // Gravity is uniform. Detached beads outside the grid continue in flight.
   out.p += dt*out.v - vec3f(0,4.905*dt*dt,0);
@@ -179,11 +183,12 @@ fn step(q: Particle, centre: f32, lane: u32) -> Particle {
 @compute @workgroup_size(${particlesPerPatch})
 fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {
   let e = events[group.x];
+  let scale = spread(e.origin.w);
   let id = u32(e.clock.x)*128u+lane;
   var q = state[id];
   if(e.clock.y<0.0){ q=seed(e,lane); }
   for(var j=max(0,i32(e.clock.y));j<i32(e.clock.z);j++){
-    q=step(q,f32(j)*dt*e.clock.w,lane);
+    q=step(q,f32(j)*dt*e.clock.w,lane,scale);
   }
   state[id]=q;
   // Render the fraction between solver ticks without feeding it back
@@ -199,18 +204,18 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
   let point = e.origin.xyz+vec3f(horiz.x,q.p.y,horiz.y);
   let below = e.surface.x+dot(e.surface.yz,vec2f(q.p.x-e.clock.w*age,q.p.z));
   let wet = smoothstep(0.003,0.026,e.surface.w);
-  let visible = wet*smoothstep(-0.008,0.012,point.y-below)*(1.0-smoothstep(0.16,0.26,age));
+  let visible = wet*smoothstep(-0.008,0.012,point.y-below)*(1.0-smoothstep(0.16,0.26,age/scale));
   let i = group.x*128u+lane;
   xyz[3u*i]=point.x;
   xyz[3u*i+1u]=point.y;
   xyz[3u*i+2u]=point.z;
   flight[i]=vec4f(vel.x,q.v.y,vel.y,0.0);
   let r = random(u32(e.axis.w)+lane+691u);
-  radius[i]=visible*(0.0018+0.0054*r*r)*smoothstep(0.0,0.046,age+0.014);
+  radius[i]=visible*scale*(0.0018+0.0054*r*r)*smoothstep(0.0,0.046,age+0.014);
   let col = f32(lane%16u)/15.0;
   let edge = smoothstep(0.0,0.18,min(col,1.0-col));
   film[3u*i] = 0.22+0.24*f32((lane/16u)%4u);
-  film[3u*i+1u] = edge*visible*(1.0-smoothstep(0.043,0.114,age));
+  film[3u*i+1u] = edge*visible*(1.0-smoothstep(0.043,0.114,age/scale));
   film[3u*i+2u] = 0.8;
 }
 `

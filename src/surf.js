@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { islandWaves, outerWave, islandWaveGLSL, fieldWidth } from './island-waves.js'
 import { channelBounds } from './spring-layout.js'
-import { longWave, setsGLSL, writeSetClock } from './sets.js'
+import { longWave, setsGLSL, waveBlend, writeSetClock } from './sets.js'
 import { train, sandBounds, poolBounds, seaGrid, swellBands, shortBands } from './wave-layout.js'
 import { land, smooth, clamp } from './coast.js'
 // Reference plane waves for standalone physics, before the cove is loaded.
@@ -279,7 +279,7 @@ export function seaLevel(coeff, t, extra) {
   }
   const info = extra || setInfo
   if (!extra) info.rate = 0
-  const surge = longWave(departure + 0.067 * m, shape, n, info, coeff[17])
+  const surge = longWave(departure + 0.067 * m, shape, n, info, coeff[17], waveBlend(t))
   const level =
     y + roll + surge + coeff[6] * windC - coeff[7] * windS + coeff[8] * capC - coeff[9] * capS
   if (extra) extra.swell = roll + surge
@@ -305,16 +305,12 @@ export function tide(x, z, t) {
   return y
 }
 export function breakerStrength(swell, rise, depth, bed) {
+  const h = Math.min(0.15, swell) + 0.75 * Math.max(0, swell - 0.27)
   return (
     smooth(0.014, 0.065, swell) *
     smooth(-0.105, 0.14, rise) *
     smooth(0.014, 0.072, depth) *
-    (1 -
-      smooth(
-        0.01 + 0.85 * Math.min(0.15, swell),
-        0.034 + 1.46 * Math.min(0.15, swell),
-        Math.max(0, -bed),
-      ))
+    (1 - smooth(0.01 + 0.85 * h, 0.034 + 1.46 * h, Math.max(0, -bed)))
   )
 }
 
@@ -451,7 +447,7 @@ vec2 seaGradient(vec2 p,float tm){
  return vec2(seaPulse(p+dx,tm).x-seaPulse(p-dx,tm).x,seaPulse(p+dx.yx,tm).x-seaPulse(p-dx.yx,tm).x)/(.244);
 }
 float breakerStrength(vec3 pulse,float column,float bed){
- float h=min(.15,pulse.y);
+ float h=min(.15,pulse.y)+.75*max(0.,pulse.y-.27);
  return smoothstep(.014,.065,pulse.y)*smoothstep(-.105,.14,pulse.z)*smoothstep(.014,.072,column)*(1.-smoothstep(.01+.85*h,.034+1.46*h,max(0.,-bed)));
 }
 `

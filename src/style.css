@@ -90,7 +90,8 @@ body.turned {
 .clean #hud * {
   pointer-events: none;
 }
-#pause {
+#pause,
+#bigWave {
   position: absolute;
   top: calc(100% + 9px);
   right: 0;
@@ -100,6 +101,30 @@ body.turned {
 }
 #landscape:not([hidden]) + #pause {
   right: 56px;
+}
+#bigWave {
+  color: var(--mint);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  touch-action: none;
+}
+#bigWave svg {
+  width: 24px;
+  height: 24px;
+}
+#bigWave:disabled {
+  cursor: default;
+}
+.touch #bigWave {
+  right: 54px;
+}
+.touch #landscape:not([hidden]) ~ #bigWave {
+  right: 110px;
+}
+#bigWave:disabled svg,
+#bigWave span:empty,
+:is(.menu, .testing, .comparing) #bigWave {
+  display: none;
 }
 #paused {
   position: absolute;

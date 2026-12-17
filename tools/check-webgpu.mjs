@@ -106,7 +106,7 @@ try {
   assert(await page.locator('#branch').isHidden())
   assert(await page.locator('#waterCompare').isHidden())
   // Retain the actual stick bounds for the two-thumb test.
-  await page.addStyleTag({ content: '#hud { visibility:hidden!important }' })
+  const hideHud = await page.addStyleTag({ content: '#hud { visibility:hidden!important }' })
   const frames = new Set()
   async function capture(name) {
     const info = await page.evaluate(async () => {
@@ -233,6 +233,14 @@ try {
   await checkSwashFront(page)
   await checkBreakers(page)
   await checkRefraction(page)
+  if (touch) {
+    await hideHud.evaluate((style) => style.remove())
+    const wave = page.locator('#bigWave')
+    await wave.tap({ timeout: 5000 })
+    assert(await wave.isDisabled())
+    await page.keyboard.press('r')
+    assert(await wave.isEnabled())
+  }
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
   assert.deepEqual(errors, [])
   console.log('WebGPU island passed on', await page.evaluate(() => anua.driver))

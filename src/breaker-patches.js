@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { land, clamp } from './coast.js'
-import { patchLimit, particlesPerPatch, patchRate, patchStride } from '../gpu/breaker-kernel.js'
+import { baseLip, patchLimit, particlesPerPatch, patchRate, patchStride } from '../gpu/breaker-kernel.js'
 
 // The upper layer of a falling lip starts as a connected 16 x 4 skin.
 // Let it fade to individual drops as the two layers spread apart.
@@ -55,17 +55,20 @@ export function breakerPatches(renderer, scene, swash, lipMaterial, dropMaterial
     time = t
     for (let i = 0; i < slots.length; i++) {
       const s = slots[i]
-      if (s && (t - s.t >= 0.26 || (s.x - player.x) ** 2 + (s.z - player.z) ** 2 > 49)) slots[i] = null
+      if (s && (t - s.t >= 0.26 * s.scale || (s.x - player.x) ** 2 + (s.z - player.z) ** 2 > 49))
+        slots[i] = null
     }
   }
-  function release(x, z, height, nx, nz, fold) {
+  function release(x, z, height, nx, nz, fold, crest) {
     if (height < 0.034) return false
     const i = slots.indexOf(null)
     if (i < 0) return false
+    const scale = Math.sqrt(Math.max(1, height / baseLip))
     for (const s of slots) {
       if (!s) continue
       const run = (time - s.t) * s.carry
-      if ((x - s.x - s.nx * run) ** 2 + (z - s.z - s.nz * run) ** 2 < 0.245 ** 2) return false
+      const spacing = 0.245 * (s.scale + scale) * 0.5
+      if ((x - s.x - s.nx * run) ** 2 + (z - s.z - s.nz * run) ** 2 < spacing ** 2) return false
     }
     const length = Math.hypot(nx, nz)
     const y = swash.level(x, z, time)
@@ -73,7 +76,10 @@ export function breakerPatches(renderer, scene, swash, lipMaterial, dropMaterial
     if (length < 0.1 || y - land(x, z) < 0.025 || (rock && rock[0] < y && rock[1] > y - 0.025))
       return false
     const carry = 0.61 * Math.sqrt(19.62 * height)
-    slots[i] = { x, y, z, t: time, height, nx: nx / length, nz: nz / length, fold, carry }
+    // On a steep face the toe can lie well below the overturning sheet.
+    // Peel off the falling water before the advancing front engulfs it.
+    const lift = clamp((crest ?? y) - y - 0.15 * height, 0, Math.max(0, height - baseLip))
+    slots[i] = { x, y: y + lift, z, t: time, height, nx: nx / length, nz: nz / length, fold, carry, scale }
     return true
   }
 
@@ -83,6 +89,7 @@ export function breakerPatches(renderer, scene, swash, lipMaterial, dropMaterial
       const s = slots[i]
       if (!s) continue
       bounds.center.set(s.x, s.y, s.z)
+      bounds.radius = 0.52 * s.scale * s.scale
       if (!view || view.intersectsSphere(bounds)) mask |= 1 << i
     }
     if (time === last && mask === previousMask) return

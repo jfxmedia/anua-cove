@@ -1,0 +1,73 @@
+import assert from 'node:assert/strict'
+import { swellTest as test } from './swell-fixture.mjs'
+import { arrival, clearWave, sendWave, waveCooldown } from '../src/sets.js'
+import { coefficients, seaLevel } from '../src/surf.js'
+import { Swash } from '../src/swash.js'
+import { land } from '../src/coast.js'
+
+test('one big wave replaces an overlapping set, travels to the sand and rearms', (ctx) => {
+  ctx.after(clearWave)
+  const launch = arrival(0) - 0.85
+  const outer = coefficients(-1.7, -4)
+  const inner = coefficients(-1.7, -2)
+  function peak(c) {
+    let y = -Infinity,
+      age = 0
+    for (let i = 0; i < 240; i++) {
+      const level = seaLevel(c, launch + i / 60)
+      if (level > y) {
+        y = level
+        age = i / 60
+      }
+    }
+    return { y, age }
+  }
+  const ordinary = peak(outer)
+  const before = seaLevel(outer, launch)
+  const after = seaLevel(outer, launch + 12)
+  assert(sendWave(launch))
+  assert.equal(seaLevel(outer, launch), before)
+  assert.equal(waveCooldown(launch), 12)
+  assert(!sendWave(launch + 1))
+  const a = peak(outer),
+    b = peak(inner)
+  assert(a.y > ordinary.y * 1.7 && a.y < 0.7)
+  assert(b.y < 0.9 * a.y)
+  assert(a.age > 1 && b.age - a.age > 0.9 && b.age < 4)
+  assert.equal(seaLevel(outer, launch + 12), after)
+  assert.equal(waveCooldown(launch + 12), 0)
+  assert(sendWave(launch + 12))
+  clearWave()
+  assert.equal(waveCooldown(0), 0)
+  assert.deepEqual(peak(outer), ordinary)
+})
+
+test('the manual crest and its backwash reach the accelerated beach boundary', (ctx) => {
+  ctx.after(clearWave)
+  const shore = new Swash(false)
+  shore.flow.bake()
+  shore.installPool(false)
+  assert(shore.kernel)
+  const { sand } = shore
+  const launch = 2.22
+  assert(sendWave(launch))
+  for (const dt of [0.4, 3.9, 4.2, 4.7, 5.3, 7.2, 10.4, 12]) {
+    const t = launch + dt
+    const batch = sand.bulkWaves(t)
+    for (let i = 0; i < sand.mouth.length; i += 13) {
+      const info = {}
+      const level = seaLevel(sand.mouth[i].coeff, t, info)
+      assert(Math.abs(batch[3 * i] - level) < 1e-8)
+      assert(Math.abs(batch[3 * i + 1] - info.rate) < 1e-8)
+      assert(Math.abs(batch[3 * i + 2] - info.swell) < 1e-8)
+    }
+  }
+  let high = 0
+  const depth = (t) => sand.level(-1.7, 1.5, t) - land(-1.7, 1.5)
+  for (let i = -60; i <= 270; i++) {
+    const t = launch + i / 30
+    sand.advance(t)
+    if (i >= 120 && i <= 180) high = Math.max(high, depth(t))
+  }
+  assert(high > 0.1 && depth(launch + 9) < high / 2)
+})

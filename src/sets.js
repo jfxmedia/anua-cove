@@ -11,46 +11,108 @@ function randomSet(i) {
 export function arrival(i) {
   return period * i + 13 + 31 * randomSet(i)
 }
-export function longWave(tau, shoal, along, info, lag = 0) {
-  if (info) info.spent = 0
-  const i = Math.floor(tau / period),
-    age = tau - arrival(i)
-  if (Math.abs(age) > 5.1) return 0
-  const width = (age < 0 ? 3.25 - 0.75 * shoal : 4.36) * (0.85 + 0.3 * randomSet(i + 17))
+
+// One large set follows the same travel-time chart as the natural sets.
+// Fade in offshore and allow the trailing water to drain before rearming.
+const duration = 12
+const lead = 0.85
+const height = 0.56
+let sent = -Infinity
+export function waveCooldown(t) {
+  return Math.max(0, Math.min(duration, Math.ceil(sent + duration - t)))
+}
+export function sendWave(t) {
+  if (waveCooldown(t)) return false
+  sent = t
+  return true
+}
+export function clearWave() {
+  sent = -Infinity
+}
+export function waveBlend(t) {
+  const age = t - sent
+  if (age <= 0 || age >= duration) return 0
+  return smooth(0, lead, age) * (1 - smooth(9, duration, age))
+}
+export function waveOrigin() {
+  return sent + lead
+}
+
+function pulse(age, shoal, along, info, lag, span, amplitude, big = false) {
+  if (Math.abs(age) > 5.1 || !amplitude) return 0
+  // The tall lip pitches at the shelf. Lose head and spread the water
+  // into a longer bore behind it as the depth falls away.
+  const broken = big ? smooth(0.78, 0.99, shoal) : 0
+  const tail = (4.36 + 0.72 * broken) * span
+  const width = age < 0 ? (3.25 - 0.75 * shoal) * span : tail
   const u = age / width,
-    q = 0.44 - 0.09 * shoal
+    q = big ? 0.3 + 0.1 * broken : 0.44 - 0.09 * shoal
   const a = Math.max(0, 1 - (u * u) / (q * q)),
     b = Math.max(0, 1 - u * u)
   const scale =
-    ((0.217 + 0.074 * randomSet(i + 33)) * (0.88 + 0.16 * shoal) * (0.98 + 0.109 * along)) / (1 - q)
+    (amplitude * (1 - 0.42 * broken) * (0.88 + 0.16 * shoal) * (0.98 + 0.109 * along)) / (1 - q)
   // Equal integrated area above and below still water, with a steeper front.
   if (info) info.rate += ((scale * 6 * u) / width) * (q * b * b - (a * a) / (q * q))
   const surge = scale * (a * a * a - q * b * b * b)
   // Estimate how far down the trailing face the supplying water has
   // fallen, in units of the positive pulse width. Leave the trough alone.
   if (info && lag > 0 && surge > 0.012) {
-    const back = (age + lag) / (4.36 * (0.85 + 0.3 * randomSet(i + 17)) * q)
-    info.spent = smooth(0.08, 0.68, back) * smooth(0.012, 0.09, surge)
+    const back = (age + lag) / (tail * q)
+    info.spent = Math.max(info.spent, smooth(0.08, 0.68, back) * smooth(0.012, 0.09, surge))
   }
   return surge
 }
+export function longWave(tau, shoal, along, info, lag = 0, blend = 0) {
+  if (info) info.spent = 0
+  const i = Math.floor(tau / period)
+  const age = tau - arrival(i)
+  // Replace a coincident set instead of stacking two extremes.
+  const natural =
+    blend === 1 || Math.abs(age) > 5.1
+      ? 0
+      : pulse(
+          age,
+          shoal,
+          along,
+          info,
+          lag,
+          0.85 + 0.3 * randomSet(i + 17),
+          (0.217 + 0.074 * randomSet(i + 33)) * (1 - blend),
+        )
+  if (!blend) return natural
+  return natural + pulse(tau - waveOrigin(), shoal, along, info, lag, 1, height * blend, true)
+}
 export const setsGLSL = `
+uniform vec2 bigWave;
 float randomSet(float i){
   float j=mod(i,251.);
   return mod(37.*j*j+73.*j+31.,251.)/251.;
 }
+vec3 setPulse(float age,float shoal,float along,float lag,float span,float amplitude,bool big){
+ if(abs(age)>5.1||amplitude==0.)return vec3(0.);
+ float broken=big?smoothstep(.78,.99,shoal):0.;
+ float tail=(4.36+.72*broken)*span;
+ float width=age<0.?(3.25-.75*shoal)*span:tail;
+ float u=age/width, q=big?.3+.1*broken:.44-.09*shoal;
+ float a=max(0.,1.-u*u/(q*q)),b=max(0.,1.-u*u);
+ float scale=amplitude*(1.-.42*broken)*(.88+.16*shoal)*(.98+.109*along)/(1.-q);
+ float surge=scale*(a*a*a-q*b*b*b);
+ float back=(age+lag)/(tail*q);
+ float loss=lag>0.?smoothstep(.08,.68,back)*smoothstep(.012,.09,surge):0.;
+ return vec3(surge,scale*6.*u/width*(q*b*b-a*a/(q*q)),loss);
+}
 vec3 longWave(float tau,float shoal,float along,float lag){
  float i=floor(tau/57.);
  float age=tau-(57.*i+13.+31.*randomSet(i));
- if(abs(age)>5.1)return vec3(0.);
- float width=(age<0.?3.25-.75*shoal:4.36)*(.85+.3*randomSet(i+17.));
- float u=age/width, q=.44-.09*shoal;
- float a=max(0.,1.-u*u/(q*q)),b=max(0.,1.-u*u);
- float scale=(.217+.074*randomSet(i+33.))*(.88+.16*shoal)*(.98+.109*along)/(1.-q);
- float surge=scale*(a*a*a-q*b*b*b);
- float back=(age+lag)/(4.36*(.85+.3*randomSet(i+17.))*q);
- float loss=lag>0.?smoothstep(.08,.68,back)*smoothstep(.012,.09,surge):0.;
- return vec3(surge,scale*6.*u/width*(q*b*b-a*a/(q*q)),loss);
+ vec3 surge=vec3(0.);
+ if(bigWave.y<1. && abs(age)<=5.1){
+   surge=setPulse(age,shoal,along,lag,.85+.3*randomSet(i+17.),(.217+.074*randomSet(i+33.))*(1.-bigWave.y),false);
+ }
+ if(bigWave.y>0.){
+   vec3 extra=setPulse(tau-bigWave.x,shoal,along,lag,1.,${height}*bigWave.y,true);
+   surge=vec3(surge.xy+extra.xy,max(surge.z,extra.z));
+ }
+ return surge;
 }
 `
 
@@ -58,9 +120,13 @@ vec3 longWave(float tau,float shoal,float along,float lag){
 // Evaluate the neighboring sets too so crossing a boundary is continuous.
 export function writeSetClock(t, frame, offset) {
   const i = Math.floor(t / period)
+  const blend = waveBlend(t)
   for (let j = i - 1; j <= i + 1; j++) {
     frame[offset++] = arrival(j)
     frame[offset++] = 0.85 + 0.3 * randomSet(j + 17)
-    frame[offset++] = 0.217 + 0.074 * randomSet(j + 33)
+    frame[offset++] = (0.217 + 0.074 * randomSet(j + 33)) * (1 - blend)
   }
+  frame[offset++] = blend ? waveOrigin() : 0
+  frame[offset++] = 1
+  frame[offset] = height * blend
 }
