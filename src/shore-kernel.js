@@ -1,5 +1,5 @@
 import { binary } from './shore-binary.js'
-import { waveTrain, waveClock, waveStride } from './surf.js'
+import { waveTrain, waveClock, waveStride, waveFrameLength } from './surf.js'
 import { smooth } from './coast.js'
 
 // One fixed memory per loaded coast. Texture images, spray and the solver all
@@ -26,7 +26,9 @@ export function shoreKernel(s) {
   ]
   const surveyKeys = ['signal', 'active', 'dose', 'bytes']
   const modelKeys = ['bed', 'depth', 'u', 'v', 'c', 'next', 'qx', 'qz', 'mass', 'head', 'speed']
-  const models = [s.pool.model, s.sand.model, s.spring.model]
+  const basins = [s.pool, s.sand, s.spring]
+  if (s.roaming) basins.push(s.roaming)
+  const models = basins.map((b) => b.model)
   const tables = []
   function plan(target, keys) {
     for (const key of keys) tables.push({ target, key, source: target[key] })
@@ -34,15 +36,16 @@ export function shoreKernel(s) {
   plan(s, shoreKeys)
   plan(contact, surveyKeys)
   for (const m of models) plan(m, modelKeys)
-  const bands = { train: new Uint8Array(waveTrain()), frame: new Float64Array(34) }
+  const bands = { train: new Uint8Array(waveTrain()), frame: new Float64Array(waveFrameLength) }
   if (!bands.train.length) return null
   plan(bands, ['train', 'frame'])
-  const batches = [s, s.pool, s.sand, s.spring].map((owner) => {
+  const batches = [s, ...basins].map((owner) => {
     const list = owner === s ? s.cells : owner.mouth || owner.open
-    const batch = { owner, list, coeff: new Float32Array(list.length * waveStride) }
+    const capacity = owner === s.roaming ? owner.model.n : list.length
+    const batch = { owner, list, coeff: new Float32Array(capacity * waveStride) }
     plan(batch, ['coeff'])
     if (owner !== s) {
-      batch.output = new Float64Array(list.length * 3)
+      batch.output = new Float64Array(capacity * 3)
       plan(batch, ['output'])
     }
     return batch
@@ -96,15 +99,26 @@ export function shoreKernel(s) {
   contact.wet.image.data = contact.bytes
   for (const m of models) {
     const pointers = modelKeys.map((k) => m[k].byteOffset)
-    m.integrate = (dt) => api.integrate(m.w, m.n, dt, m.dx, ...pointers)
+    m.integrate = (dt) => api.integrate(m.w, m.n, dt, m.dx, ...pointers, +m.surf)
   }
 
+  let mobile = []
   for (const { owner, list, coeff, output } of batches) {
     for (let j = 0; j < list.length; j++) {
       const cell = list[j]
       const params = cell.wave || cell.coeff
       if (owner === s && cell.blend === 1) coeff[j * waveStride + 11] = -1
       else coeff.set(params, j * waveStride)
+    }
+    if (owner === s.roaming) {
+      // Only the inlet and the coastal cells inside this window move.
+      // Reset the weights of departed cells before mapping the new ones.
+      owner.linkSites = (ids) => {
+        for (const id of mobile) site[9 * id + 7] = 0
+        mobile = ids.slice()
+        for (const id of mobile) site[9 * id + 7] = cells[id].blend
+        for (let j = 0; j < list.length; j++) coeff.set(list[j].coeff, j * waveStride)
+      }
     }
     const destination = output || state
     owner.bulkWaves = (t, start = 0, count = list.length) => {
@@ -159,6 +173,19 @@ export function shoreKernel(s) {
     for (const { start, count } of s.sectors.ranges) {
       s.bulkWaves(t, start, count)
       if (!start && s.sectors.cove) for (const gather of connections) gather()
+      if (mobile.length) {
+        const pool = s.roaming
+        for (const id of mobile) {
+          if (id < start || id >= start + count) continue
+          const { poolIndex: at, x, z, blend } = cells[id]
+          const k = id * 7
+          state[k] += (pool.sample(pool.waterline, x, z) - state[k]) * blend
+          state[k + 3] = pool.shear[at]
+          state[k + 4] = pool.model.u[at]
+          state[k + 5] = pool.model.v[at]
+          state[k + 6] = pool.model.c[at]
+        }
+      }
       api.swash(
         count,
         s.w,

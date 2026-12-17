@@ -140,9 +140,11 @@ void main(){
  float headwater=channel*smoothstep(1.85,5.48,p.y);
  float fresh=max(headwater,channel*stream.b);
  float pool=poolMix(p);
+ float beachFlow=sandy(p)?pool:0.;
+ float rolling=1.-pool+beachFlow;
  // The travelling sea resolves a new front every frame. Using the last
  // packed break here also leaves a stationary copy until the next tick.
- float face=(1.-pool)*(1.-channel)*smoothstep(.014,.062,waterDepth)*
+ float face=rolling*(1.-channel)*smoothstep(.014,.062,waterDepth)*
             (1.-smoothstep(.84,1.38,waterDepth))*smoothstep(.019,.081,length(gradient))*
             max(smoothstep(.02,.16,pulse.y),smoothstep(.026,.092,pulse.x)*smoothstep(-.18,.0,pulse.y));
  breaking=mix(breaking,liveBreak,face);
@@ -152,7 +154,8 @@ void main(){
    solved=basin(p).ba;
    raft=raftField(p+scatter.xy*.037);
    history.g=mix(history.g,solved.x,pool);
-   breaking=mix(breaking,.69*solved.y,pool);
+   float bore=beachFlow>0.?surfMotion(p).z:0.;
+   breaking=mix(breaking,max(.69*solved.y,bore),pool);
  }
  // Foam is carried by the surface current. The freshwater tracer
  // diffuses independently, including when a roller reverses the mouth.
@@ -164,7 +167,7 @@ void main(){
  // Small spilling waves keep a transparent crest out in deeper water.
  // Only the steep, advancing face entrains a thin bright line of air.
  float rising=smoothstep(.015,.35,pulse.y);
- float ridge=(1.-pool)*smoothstep(.017,.101,pulse.x)*(.28+.72*rising);
+ float ridge=rolling*smoothstep(.017,.101,pulse.x)*(.28+.72*rising);
  float wash=smoothstep(-.10,.14,crest);
  vec2 turn=vec2(-away.y,away.x);
  // Glancing flow wraps the face. Only the component directed into
@@ -380,10 +383,10 @@ void main(){
  vec2 faceUV=vec2(p.x+.12*p.y,1.18*(arrival-t)-.56*crest);
  vec2 filmUV=faceUV;
  vec3 clots=vec3(0.);
- if(face>.001){
+ if(face>.001 && beachFlow<1.){
    clots=foamAt(.57*faceUV+vec2(.038,-.13)*t+.042*b).rgb;
    filmUV+=vec2(-.036,-.36)*t+.067*(clots.rb-.5)+.041*a;
-   microFilm=mix(microFilm,foamAt(filmUV*vec2(1.72,1.32)).rgb,face);
+   microFilm=mix(microFilm,foamAt(filmUV*vec2(1.72,1.32)).rgb,face*(1.-beachFlow));
  }
  float bubbles=microFilm.b;
  // A moving bore lifts sand just behind the millimetre-thin contact.
@@ -411,7 +414,7 @@ void main(){
  aerated*=smoothstep(.024,.32,column)*(1.-headwater);
  // The steep face below a pitching lip is still mostly clear. Leave
  // the white cap, the broken bore and the impact at the toe intact.
- float faceWindow=smoothstep(.038,.14,pulse.x)*smoothstep(-.12,.13,pulse.y)*(1.-pool)
+ float faceWindow=smoothstep(.038,.14,pulse.x)*smoothstep(-.12,.13,pulse.y)*rolling
                   *smoothstep(.08,.22,column);
  aerated*=1.-.64*faceWindow;
  vec3 froth=(ambient*.76+vis*direct*.31)*vec3(.29,.62,.57);
@@ -470,9 +473,9 @@ void main(){
  float drained=max(0.,raft.r-raft.g);
  vec3 f=advect(current,transport+shear,.64,.58,.0);
  vec3 g=advect(current+.09*b,transport,.42,.237,.38);
- if(face>.001){
-   f=mix(f,clots,face);
-   g=mix(g,foamAt(.34*faceUV+vec2(-.026,-.048)*t+.026*a).rgb,face);
+ if(face>.001 && beachFlow<1.){
+   f=mix(f,clots,face*(1.-beachFlow));
+   g=mix(g,foamAt(.34*faceUV+vec2(-.026,-.048)*t+.026*a).rgb,face*(1.-beachFlow));
  }
  float rim=(1.-smoothstep(.003,.052+(g.r-.28)*.096,column))*(1.-smoothstep(14.,30.,here));
  float impactAir=sat(.6*speedMask+.78*collision+.46*breaking+.29*history.g);
@@ -484,7 +487,7 @@ void main(){
  float streaks=foamAt(p*vec2(.71,.34)+slide*.23-drift*.26).g;
  float activeSurf=max(breaking,collision);
  float crestSheet=breaking*(.69+.30*wash);
- float lip=breaking*(1.-pool)*smoothstep(.045,.29,pulse.y)*smoothstep(.017,.11,column);
+ float lip=breaking*rolling*smoothstep(.045,.29,pulse.y)*smoothstep(.017,.11,column);
  float fragments=smoothstep(.26,.77,.44*g.g+.34*f.b+.45*streaks);
  float lather=foamAt(p*vec2(.24,.12)-drift*.37+.054*b).g;
  float spill=smoothstep(.18,.83,.57*lather+.26*g.r+.30*fragments);
@@ -617,10 +620,10 @@ void main(){
  }
  // Foam collects at the high point. As the roller overturns, leave
  // irregular, open cells across the rising face underneath it.
- if(pulse.x>.035 && waterDepth<1.38 && channel<1. && pool<1.){
+ if(pulse.x>.035 && waterDepth<1.38 && channel<1. && rolling>0.){
    float clump=smoothstep(.39,.68,.54*f.r+.28*g.r+.18*microFilm.r+.21*(spill-.5));
    float beads=smoothstep(.18,.69,.36*microFilm.g+.29*f.b+.35*bubbles);
-   float crown=crestAir(pulse,waterDepth,clump,beads)*(1.-channel)*(1.-pool)*sat(foamAmount);
+   float crown=crestAir(pulse,waterDepth,clump,beads)*(1.-channel)*rolling*sat(foamAmount);
    float entrain=smoothstep(.035,.105,pulse.x)*smoothstep(.16,.38,pulse.x/max(.04,waterDepth));
    float spillDown=face*entrain*smoothstep(.038,.26,pulse.y);
    float fray=smoothstep(.24,.69,.54*clump+.32*g.g+.28*f.g);
@@ -629,7 +632,9 @@ void main(){
    float airFilm=max(frothing,crown*(.84+.16*sat(history.g+activeSurf+.5*speedMask)));
    float near=1.-smoothstep(.003,.012,pixelWidth);
    if(near*airFilm>.003){
-     vec2 cell=swashBead(.8*(filmUV+.015*microFilm.rg),1.25*t,.8*pixelWidth);
+     // On the solved beach use the same current as the transported foam.
+     vec2 beadsUV=mix(filmUV,p-velocity*.12,beachFlow);
+     vec2 cell=swashBead(.8*(beadsUV+.015*microFilm.rg),1.25*t,.8*pixelWidth);
      airFilm=mix(airFilm*(1.-.48*near*cell.y),1.,near*cell.x*airFilm);
    }
    foam=max(foam,airFilm);
@@ -645,7 +650,7 @@ void main(){
  water=mix(water,bottom,(1.-sheet)*live*(1.-channel)*(1.-swirl));
  // Let the roller spill in patches where the face actually breaks.
  if((pulse.y>.065 || pool>.0) && column>.005 && waterDepth<.68 && here<21. && foamAmount>0.){
-   vec2 foot=breakerFoot(pulse,localGradient,velocity,pool,waterDepth);
+   vec2 foot=breakerFoot(pulse,localGradient,velocity,pool-beachFlow,waterDepth);
    float drive=foot.y*(1.-channel)*(1.-smoothstep(11.,21.,here))*smoothstep(.005,.02,column);
    if(drive>.003 && foot.x>-.2 && foot.x<.39){
      float clump=smoothstep(.32,.69,.42*microFilm.r+.36*f.r+.22*g.g);
@@ -936,7 +941,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     }
     const y = swash.level(x, z, t)
     swash.spring?.study?.fish.disturb(x, z, amplitude)
-    swash.local(x).splash(x, z, amplitude)
+    swash.local(x,z).splash(x, z, amplitude)
     wavelets.disturb(x, z, amplitude)
     const slot = index++ % 7
     events[slot].set(x, z, t, amplitude)

@@ -58,7 +58,7 @@ export function rockSpray(swash, compact) {
   // One event for a connected patch of breaking water, even where
   // several rock probes are taking the same wave.
   const recent = []
-  const basins = [swash.pool, swash.sand].filter((pool) => pool?.breaker)
+  const basins = [swash.pool, swash.sand, swash.roaming].filter((pool) => pool?.breaker)
   let dripRandom = rng(62157)
   let drips = 0
   let lipTotal = 0,
@@ -85,7 +85,7 @@ export function rockSpray(swash, compact) {
       const foam = swash.current[4 * i + 2] / 255
       if (foam < 0.56 || random() > dt * (compact ? 1.34 : 2.5) * foam * foam) continue
       const surface = swash.level(x, z, t)
-      const inPool = swash.local(x)?.index(x, z) >= 0
+      const inPool = swash.local(x, z)?.index(x, z) >= 0
       if (
         surface < y + 0.044 ||
         (inPool ? swash.contact.signal[4 * i + 3] < 134 : surface <= tide(x, z, t - 0.043))
@@ -112,7 +112,8 @@ export function rockSpray(swash, compact) {
         a.load = 0
         continue
       }
-      const thickness = (a.wave ? seaLevel(a.wave, t) : swash.level(a.x, a.z, t)) - a.y
+      const inside = swash.windowActive && swash.roaming.index(a.x, a.z) >= 0
+      const thickness = (a.wave && !inside ? seaLevel(a.wave, t) : swash.level(a.x, a.z, t)) - a.y
       if (thickness > 0.001) {
         a.load = Math.min(1, a.load + dt * 9 * smooth(0, 0.021, thickness))
         continue
@@ -200,7 +201,7 @@ export function rockSpray(swash, compact) {
       for (const { time, power, x, z, nx, nz, rise } of hits) {
         if (time <= t - dt + 1e-6 || time > t + 1e-6 || (x - p.x) ** 2 + (z - p.z) ** 2 > 36) continue
         const i = pool.index(x, z)
-        if (pool.model.depth[i] < 0.01) continue
+        if (i < 0 || pool.model.depth[i] < 0.01) continue
         const along = 0.38 * (nx * pool.model.v[i] - nz * pool.model.u[i])
         burst(x, pool.level(x, z, t), z, power, nx, nz, along, false, rise)
       }
@@ -235,7 +236,7 @@ export function rockSpray(swash, compact) {
         vz = swash.velocityZ[i]
       const incoming = -nx * vx - nz * vz
       if (lee && incoming < 0.15) continue
-      const inPool = swash.local(x)?.index(x, z) >= 0
+      const inPool = swash.local(x, z)?.index(x, z) >= 0
       const level = wave && !inPool ? seaLevel(wave, t) : swash.level(x, z, t)
       if (level < y + 0.019) continue
       const rise = inPool

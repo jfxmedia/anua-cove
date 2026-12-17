@@ -1,0 +1,104 @@
+import assert from 'node:assert/strict'
+import { TidePool } from '../src/tide-pool.js'
+import { shoreWindow } from '../src/wave-layout.js'
+import { swellTest } from './swell-fixture.mjs'
+
+function grid(left, south, compact = false) {
+  const profile = {
+    visits: 0,
+    at(x, z) {
+      this.visits++
+      return Math.abs(x + 42.5) < 0.45 && Math.abs(z - 15) < 0.32 ? [-1, 0.6] : null
+    },
+  }
+  return new TidePool(profile, compact, { ...shoreWindow, left, south })
+}
+
+swellTest('a moving beach keeps the overlapping currents, foamy water, rocks and rafts in place', () => {
+  const p = grid(-45, 14)
+  const { model, mouth, trails, dx } = p
+  const { depth, u, v, c, bed } = model
+  const initial = model.volume()
+  p.advance(2)
+  const i = p.index(-42.4375, 16.8125)
+  c[i] = 0.71
+  u[i] = 0.55
+  v[i] = -0.24
+  const raft = {
+    x: i % p.w,
+    z: Math.floor(i / p.w),
+    age: 0.2,
+    life: 1,
+    radius: 1.6,
+    strength: 0.8,
+  }
+  trails.live.push(raft)
+  const at = (i) => [bed[i], depth[i], u[i], v[i], c[i], p.previousDepth[i], p.mean[i], p.waterline[i]]
+  const original = at(i)
+  const edge = mouth.find(({ x, z }) => x === -44.9375 && z === 14.0625)
+  for (const [x, z] of [
+    [-45.5, 13.25],
+    [-45, 14],
+    [-44.5, 13.25],
+    [-45, 14],
+  ]) {
+    const scans = p.profile.visits
+    assert(p.move(x, z, 2))
+    assert.equal(p.profile.visits - scans, 60 * 60 - 56 * 54)
+    assert.equal(p.model, model)
+    assert.equal(p.mouth, mouth)
+    assert.equal(p.model.depth, depth)
+    assert(p.advance(2))
+    assert.equal(model.stats.steps, 1)
+    assert.deepEqual(at(p.index(-42.4375, 16.8125)), original)
+    assert(trails.live.includes(raft))
+    assert.equal(x + (raft.x + 0.5) * dx, -42.4375)
+    assert.equal(z + (raft.z + 0.5) * dx, 16.8125)
+    assert(Math.abs(model.volume() - initial - p.stats.exchange + p.stats.infiltrated) < 1e-10)
+    for (const cell of mouth) assert.equal(p.index(cell.x, cell.z), cell.i)
+    if (x === -45.5) {
+      assert.equal(mouth.find((a) => a.x === edge.x && a.z === edge.z).coeff, edge.coeff)
+      const fresh = grid(x, z)
+      assert.deepEqual(p.model.bed, fresh.model.bed)
+      assert.deepEqual(p.permeability, fresh.permeability)
+      assert.deepEqual(p.rock, fresh.rock)
+      assert.deepEqual(mouth, fresh.mouth)
+      assert(depth[0] > 0 && c[0] === 0 && Math.fround(depth[0]) === p.previousDepth[0])
+      fresh.dispose()
+    }
+  }
+  assert(!p.move(-45, 14, 2))
+  assert(!p.advance(2))
+  p.dispose()
+})
+
+swellTest(
+  'teleport, rewind and reset restart the roaming grid at the new beach on both profiles',
+  () => {
+    const p = grid(-45, 14, true)
+    const fresh = grid(-4, 61)
+    assert.equal(p.w, 60)
+    assert.equal(p.h, 60)
+    assert.equal(p.dt, 1 / 120)
+    assert.equal(p.dx, 0.125)
+    p.advance(4)
+    p.model.c.fill(1)
+    p.trails.live.push({ x: 3, z: 4 })
+    p.move(-4, 61, 5)
+    p.advance(5)
+    assert.equal(p.trails.live.length, 0)
+    fresh.advance(5)
+    assert.deepEqual(p.model.depth, fresh.model.depth)
+    p.move(-4, 61, 1)
+    p.advance(1)
+    fresh.advance(1)
+    assert.deepEqual(p.model.v, fresh.model.v)
+    assert.deepEqual(p.bytes, fresh.bytes)
+    p.reset()
+    p.move(-4, 61, 1)
+    assert(p.advance(1))
+    assert.deepEqual(p.bytes, fresh.bytes)
+    p.dispose()
+    fresh.dispose()
+  },
+)

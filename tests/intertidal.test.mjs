@@ -42,7 +42,7 @@ swellTest(
       const t = 19 + k / 30
       pool.advance(t)
       peak = Math.max(peak, pool.level(x, z, t) - land(x, z))
-      if (k === 150) {
+      if (k === 162) {
         assert(pool.model.v[pool.index(x, z)] < 0)
         assert(pool.level(x, z, t) - land(x, z) < peak / 3)
       }

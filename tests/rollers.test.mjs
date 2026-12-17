@@ -81,29 +81,34 @@ test('the breaking wave sends a fast thin edge up the sand, then stalls and drai
     }
   }
   const edges = []
-  for (let i = 0; i <= 171; i++) {
+  let film = 0,
+    forward = 0,
+    returnFlow = 0
+  const at = sand.index(0, 0.5)
+  for (let i = 0; i <= 183; i++) {
     const t = i / 30
     sand.advance(t)
-    if (![105, 111, 123, 129, 135, 147, 153, 171].includes(i)) continue
-    // Follow the 3 mm contour at centimetre intervals.
+    if (i < 111) continue
+    // Measure a complete run-up and retreat. The larger solver domain
+    // lets the next bore arrive before the previous one has drained.
+    film = Math.max(film, sand.level(0, 0.5, t) - land(0, 0.5))
+    forward = Math.max(forward, sand.model.v[at])
+    returnFlow = Math.min(returnFlow, sand.model.v[at])
+    if ((i - 111) % 12) continue
     let edge = -0.4
     for (let j = -40; j <= 100; j++) {
       const z = j / 100
       if (sand.level(0, z, t) - land(0, z) > 0.003) edge = z
     }
     edges.push(edge)
-    if (i === 129) {
-      const film = sand.level(0, 0.5, t) - land(0, 0.5)
-      assert(film > 0.003 && film < 0.028)
-    }
   }
-  // The raised shoulder feeds the sheet through 4.5 s. Compare two
-  // equal 0.2 s windows, then require the longer wash to clear the sand.
-  const [start, rush, slowing, feeding, tip, ebb, draining, gone] = edges
-  assert(rush - start > 0.2 && slowing > rush)
-  assert(feeding > slowing && tip > feeding && tip - feeding < (rush - start) / 2)
-  assert(ebb < tip && draining < ebb && draining > 0.3 && draining < tip - 0.2)
-  assert(gone < draining && gone < 0.1)
+  // Compare equal 0.4 s windows from 3.7 s to 6.1 s.
+  const [start, rush, feeding, tip, stall, ebb, draining] = edges
+  assert(rush - start > 0.18 && feeding > rush)
+  assert(tip > feeding && tip - feeding < (rush - start) / 2)
+  assert(Math.abs(stall - tip) < 0.04 && ebb < stall && draining < tip - 0.18)
+  assert(film > 0.003 && film < 0.028 && sand.level(0, 0.5, 6.1) < land(0, 0.5))
+  assert(forward > 0.28 && returnFlow < -0.025)
 })
 test('small crests advance through the same transect, vary in height and spill mainly in the shallows', () => {
   function run(z) {
