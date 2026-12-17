@@ -935,6 +935,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   let random = rng(1234)
   const wash = rockSpray(swash, compact)
   const mistDrops = impactSpray(waterScene, params)
+  const sprayEye = { x: 0, z: 0 }
   const sheets = rockSheets(swash)
   const lips = spillingCrests(waterScene, params, swash, sheets)
   const entry = stoneEntry(waterScene, params, swash)
@@ -1104,7 +1105,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     mistDrops.begin(t)
     wash.step(t, p, emit, onBreak, crossing)
     sheets.step(t, p, emit, mistDrops.rock)
-    mistDrops.draw(p)
+    sprayEye.x = p.x
+    sprayEye.z = p.z
     breakers?.begin(t, p)
     lips.step(t, p, collapse, breakers?.release)
     swash.spring?.study?.step(t, p, impact, emit, wavelets.wake)
@@ -1112,10 +1114,16 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     air.step(t, p)
     drifting.step(t)
     let n = 0
+    // Pack survivors backwards so impacts still land newest first and
+    // overflow still discards the oldest. Avoid a splice per returning drop.
+    let first = drops.length
     for (let i = drops.length - 1; i >= 0; i--) {
       const d = drops[i],
         age = t - d.t
-      if (age < 0) continue
+      if (age < 0) {
+        drops[--first] = d
+        continue
+      }
       const y = d.y + d.vy * age - 4.905 * age * age
       const X = d.x + d.vx * age,
         Z = d.z + d.vz * age
@@ -1128,7 +1136,6 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
         const hitY = Math.min(stone[1], Math.max(y, d.lastY ?? d.y))
         if (hitY > swash.level(X, Z, t)) {
           swash.contact.splash(X, hitY, Z, d.r)
-          drops.splice(i, 1)
           continue
         }
       }
@@ -1145,10 +1152,10 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
               swash.bubbles(X, Z, strength)
             }
           }
-          drops.splice(i, 1)
           continue
         }
       }
+      drops[--first] = d
       spray[n * 3] = X
       spray[n * 3 + 1] = y
       spray[n * 3 + 2] = Z
@@ -1159,6 +1166,10 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
       flight[n * 4 + 2] = d.vz
       flight[n * 4 + 3] = sprayLight(d, age, u.plankton.value, swash.spring)
       radii[n++] = d.r
+    }
+    if (first) {
+      for (let j = first; j < drops.length; j++) drops[j - first] = drops[j]
+      drops.length -= first
     }
     wavelets.advance(t, p)
     particles.visible = n > 0
@@ -1189,6 +1200,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     waterScene,
     cull(view) {
       tiles.select(view)
+      mistDrops.draw(sprayEye, view)
     },
     wavelets,
     entry,

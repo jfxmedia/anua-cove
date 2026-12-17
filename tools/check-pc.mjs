@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { createServer } from 'node:http'
-import { checkWaveInput } from './wave-input-check.mjs'
+import { checkWaveInput, replayRock } from './wave-input-check.mjs'
 import { chromium } from 'playwright-core'
 
 const dir = resolve('dist')
@@ -101,6 +101,7 @@ try {
   assert(game.enhanced)
   await page.screenshot({ path: out + '/launch.png' })
   await checkWaveInput(page, false)
+  if (process.env.ROCK_REPLAY === '1') await replayRock(page, out)
   await page.goto(origin + '/pc/?unavailable', { waitUntil: 'commit' })
   await page.waitForSelector('#state a')
   assert.match(await page.locator('#state').textContent(), /needs WebGPU/)

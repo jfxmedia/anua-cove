@@ -142,12 +142,27 @@ export function impactSpray(scene, params) {
   function rock(f) {
     add(f, f.lift * f.fade, f.vx, f.vz, f.spread * 2, f.width)
   }
-  function draw(p) {
+  const bounds = new T.Sphere()
+  function draw(p, view) {
     let n = 0
     for (const h of hits) {
       const d = (h.x - p.x) ** 2 + (h.z - p.z) ** 2
       if (d > 49) continue
-      source.setXYZW(n, h.x, h.y, h.z, last - h.t)
+      // Cull whole 128-drop fans before upload. Bound the shader's
+      // launch delay, ballistic apex, sideways drift and stretched beads.
+      const age = last - h.t
+      if (view) {
+        const apex = (1.16 * h.lift) ** 2 / 19.62
+        bounds.center.set(h.x + h.vx * age, h.y + apex / 2, h.z + h.vz * age)
+        bounds.radius =
+          0.065 +
+          apex / 2 +
+          h.width +
+          0.046 * (Math.abs(h.vx) + Math.abs(h.vz)) +
+          age * (0.85 * h.lift + 0.5 * h.scatter)
+        if (!view.intersectsSphere(bounds)) continue
+      }
+      source.setXYZW(n, h.x, h.y, h.z, age)
       jet.setXYZW(n, h.nx, h.nz, h.scatter, h.lift)
       fan.setXYZW(n, h.vx, h.vz, h.width, h.seed)
       n++

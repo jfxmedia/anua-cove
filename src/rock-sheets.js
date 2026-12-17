@@ -38,8 +38,10 @@ export function rockSites(sites, geometry, matrix) {
   const normals = geometry.attributes.normal
   const normalMatrix = new T.Matrix3().getNormalMatrix(matrix)
   const normal = new T.Vector3()
+  const world = new Float32Array(points.count * 3)
   for (let j = 0; j < points.count; j++) {
     v.fromBufferAttribute(points, j).applyMatrix4(matrix)
+    v.toArray(world, 3 * j)
     const dy = Math.abs(v.y - datum - 0.045)
     if (dy > 0.27) continue
     const dx = v.x - x,
@@ -66,10 +68,161 @@ export function rockSites(sites, geometry, matrix) {
       score,
     }
   }
+  // Reuse one vertex buffer for all faces of this instance.
+  const projected = new Float32Array(points.count * 3)
   for (const f of faces) {
     if (!f) continue
     const floor = land(f.x, f.z)
-    if (floor < datum + 0.31 && f.y > floor - 0.08) sites.push({ ...f, floor })
+    if (floor < datum + 0.31 && f.y > floor - 0.08) {
+      sites.push({ ...f, floor, profile: rockProfile(f, world, geometry.index?.array, projected) })
+    }
+  }
+}
+
+// Cache narrow vertical profiles during the static survey. A missing ray at the
+// crown ends the film instead of bridging empty space or a distant fold.
+const pitch = 0.055
+const levels = 15
+// Rasterize the nearest triangle along the face normal. This is the same
+// parallel projection as 135 horizontal raycasts, with no query at impact.
+export function rockProfile(a, world, index, p = new Float32Array(world.length)) {
+  const offsets = new Float32Array((strips + 1) * levels).fill(-Infinity)
+  for (let k = 0; k < world.length; k += 3) {
+    const x = world[k] - a.x,
+      z = world[k + 2] - a.z
+    p[k] = (z * a.nx - x * a.nz) / pitch + strips / 2
+    p[k + 1] = (world[k + 1] - a.y) / pitch + 5
+    p[k + 2] = x * a.nx + z * a.nz
+  }
+  const n = index?.length ?? world.length / 3
+  for (let k = 0; k < n; k += 3) {
+    const v = 3 * (index ? index[k] : k)
+    const b = 3 * (index ? index[k + 1] : k + 1)
+    const c = 3 * (index ? index[k + 2] : k + 2)
+    const x = p[v],
+      y = p[v + 1]
+    const left = Math.max(0, Math.ceil(Math.min(x, p[b], p[c])))
+    const right = Math.min(strips, Math.max(x, p[b], p[c]))
+    if (left > right) continue
+    const low = Math.max(0, Math.ceil(Math.min(y, p[b + 1], p[c + 1])))
+    const high = Math.min(levels - 1, Math.max(y, p[b + 1], p[c + 1]))
+    if (low > high) continue
+    const bx = p[b] - x,
+      by = p[b + 1] - y,
+      cx = p[c] - x,
+      cy = p[c + 1] - y
+    const det = bx * cy - by * cx
+    if (Math.abs(det) < 1e-8) continue
+    for (let i = left; i <= right; i++)
+      for (let j = low; j <= high; j++) {
+        const u = ((i - x) * cy - (j - y) * cx) / det
+        const w = ((j - y) * bx - (i - x) * by) / det
+        if (u < -1e-6 || w < -1e-6 || u + w > 1.000001) continue
+        const d = (1 - u - w) * p[v + 2] + u * p[b + 2] + w * p[c + 2]
+        const at = i * levels + j
+        if (d >= -0.36 && d <= 0.32 && d > offsets[at]) offsets[at] = d
+      }
+  }
+  return offsets
+}
+
+function faceOffset(a, i, y) {
+  const h = (y - a.y) / pitch + 5
+  if (h < 0 || h >= levels - 1) return -Infinity
+  const j = Math.floor(h)
+  const k = i * levels + j
+  const lo = a.profile[k],
+    hi = a.profile[k + 1]
+  if (!(Math.abs(hi - lo) < 0.14)) return -Infinity
+  return lo + (hi - lo) * (h - j)
+}
+
+// Only the leading part of the surge feeds the rim. Integrate the extra
+// head above the moving sea with gravity, then let the film drain away.
+function climb(f, shore, t, onFan) {
+  const a = f.wall
+  const dt = f.age - f.elapsed
+  if (dt <= 0) return
+  f.elapsed = f.age
+  f.base = Math.max(a.floor, shore.level(f.x, f.z, t))
+  const speed = -(shore.velocityX[a.i] * f.nx + shore.velocityZ[a.i] * f.nz)
+  if (f.age < 0.16 && speed > f.peak && f.base > a.floor + 0.003) {
+    const wet = smooth(0.003, 0.035, f.base - a.floor)
+    const lift = Math.min(2.35, speed * (1.35 + 0.58 * a.steep)) * Math.sqrt(wet)
+    if (lift > f.lift) {
+      f.vy += lift - f.lift
+      f.lift = lift
+      f.peak = speed
+      f.fade = Math.max(f.fade, f.distance * Math.sqrt(wet * smooth(0.3, 1.07, speed)))
+    }
+  }
+  f.height = Math.max(0, f.height + dt * (f.vy - 4.905 * dt))
+  f.vy -= 9.81 * dt
+  // Shed beads from the moving lip, after it has cleared the crest.
+  // A second burst from the original impact point would be underwater.
+  const rim = f.base + f.height
+  const d = faceOffset(a, strips / 2, rim)
+  if (!f.burst && f.lift > 1.12 && f.vy < 0.5 * f.lift && f.height > 0.035 && Number.isFinite(d)) {
+    f.burst = true
+    const out = d + 0.02 + 0.17 * f.height
+    onFan?.({
+      ...f,
+      t,
+      x: a.x + out * a.nx,
+      y: rim,
+      z: a.z + out * a.nz,
+      lift: 0.68 * f.lift,
+      width: 0.1,
+      spread: 0.29 * f.lift,
+      vx: f.vx + 0.23 * f.nx,
+      vz: f.vz + 0.23 * f.nz,
+    })
+  }
+  if (f.vy <= 0 && !f.wetted && Number.isFinite(d)) {
+    f.wetted = true
+    shore.contact.splash(a.x + d * a.nx, rim, a.z + d * a.nz, 0.012 * f.fade)
+  }
+  if (f.vy < 0 && f.height <= 0) {
+    if (f.base > a.floor + 0.003) shore.bubbles(f.x, f.z, 0.21 * f.fade)
+    f.life = 0
+  }
+}
+
+function writeClimb(f, pos, film, count, rows) {
+  const a = f.wall
+  const drain = smooth(0, f.lift, -f.vy)
+  const slip = (f.vz * f.nx - f.vx * f.nz) * f.age * 0.15
+  const spread = 0.13 + 0.09 * smooth(0, 0.12, f.age) * (0.55 + 0.45 * f.fade)
+  for (let i = 0; i <= strips; i++) {
+    const side = (i - strips / 2) * pitch
+    const across = (side - slip) / spread
+    const finger = 0.5 + 0.5 * Math.sin(f.phase + 2.3 * i)
+    const envelope = 1 - smooth(0.23, 1, Math.abs(across))
+    const top = f.height * Math.sqrt(envelope) * (0.78 + 0.35 * finger)
+    const strength = f.fade * envelope * smooth(0, 0.025, top) * (1 - drain * (0.82 - 0.45 * finger))
+    let attached = true,
+      offset = 0
+    for (let j = 0; j < rows; j++) {
+      const s = j / (rows - 1)
+      const y = f.base - 0.009 * (1 - s) + s * top
+      const d = faceOffset(a, i, y)
+      if (!Number.isFinite(d)) attached = false
+      if (attached) offset = d
+      // A thick foot and a curling, aerated lip separated by clear film.
+      const off = offset + 0.016 + top * (0.32 * (1 - s) ** 3 + 0.17 * s ** 5)
+      const x = a.x + f.nx * off - f.nz * side
+      const z = a.z + f.nz * off + f.nx * side
+      const alpha = attached ? strength * (1 - smooth(0.91, 1, s)) : 0
+      const k = (count * 2 + i * 2) * rows + j
+      if (i < strips) {
+        pos.setXYZ(k, x, y, z)
+        film.setXYZ(k, s, alpha, 6 + side)
+      }
+      if (i > 0) {
+        pos.setXYZ(k - rows, x, y, z)
+        film.setXYZ(k - rows, s, alpha, 6 + side)
+      }
+    }
   }
 }
 
@@ -138,6 +291,7 @@ export function rockSheets(shore) {
   function step(t, p, emit, onFan) {
     if (shore.last < last) reset()
     advance(fans, t)
+    for (const f of fans) if (f.wall) climb(f, shore, t, onFan)
     advance(jets, t)
     if (shore.last === last) return
     last = shore.last
@@ -148,19 +302,26 @@ export function rockSheets(shore) {
       const u = shore.velocityX[a.i],
         v = shore.velocityZ[a.i]
       const speed = a.radius ? Math.hypot(u, v) : -(u * a.nx + v * a.nz)
-      if (speed < 0.46) continue
+      if (speed < (a.profile ? 0.34 : 0.46)) continue
       const nx = a.radius ? -u / speed : a.nx,
         nz = a.radius ? -v / speed : a.nz
       const radius = a.radius || 0.035
-      const x = a.x + radius * nx,
+      let x = a.x + radius * nx,
         z = a.z + radius * nz
       const surface = shore.level(x, z, t)
       const depth = surface - a.floor
       if (depth < 0.003 || (!a.radius && Math.abs(surface - a.y) > 0.21)) continue
+      if (a.profile) {
+        const d = faceOffset(a, strips / 2, surface)
+        if (!Number.isFinite(d)) continue
+        x = a.x + (d + 0.025) * nx
+        z = a.z + (d + 0.025) * nz
+      }
       const clearance = a.radius ? a.top - surface : Infinity
       if (a.radius && clearance < -Math.min(0.024, radius)) continue
       const steep = a.radius ? 0 : (a.steep ?? 1)
-      const power = smooth(0.44, 1.28, speed) * smooth(0.003, 0.029, depth)
+      const power =
+        (a.profile ? smooth(0.3, 1.07, speed) : smooth(0.44, 1.28, speed)) * smooth(0.003, 0.029, depth)
       const fade = (1 - smooth(25, 49, r2)) * Math.sqrt(power)
       if (fade < 0.09 || fans.some((f) => (x - f.x) ** 2 + (z - f.z) ** 2 < 0.065)) continue
       // Gravity limits the head the jet can clear. Low crowns spill
@@ -194,11 +355,30 @@ export function rockSheets(shore) {
         age: 0,
         phase: 6.28 * random(),
       }
+      if (a.profile) {
+        fan.life = 0.55
+        Object.assign(fan, {
+          wall: a,
+          base: surface,
+          height: 0,
+          vy: lift,
+          peak: speed,
+          elapsed: 0,
+          distance: 1 - smooth(25, 49, r2),
+          burst: false,
+        })
+      }
       fans.push(fan)
       onFan?.(fan)
-      a.until = t + life + 0.12 + 0.24 * random()
+      a.until = t + fan.life + 0.12 + 0.24 * random()
       shore.bubbles(x, z, 0.34 * power)
-      shore.contact.splash(a.x, surface + Math.min(clearance, (lift * lift) / 19.62), a.z, 0.012 * power)
+      if (!a.profile)
+        shore.contact.splash(
+          a.x,
+          surface + Math.min(clearance, (lift * lift) / 19.62),
+          a.z,
+          0.012 * power,
+        )
       for (let k = 0; k < Math.ceil((11 + 6 * steep) * fade); k++) {
         const side = (random() - 0.5) * 2.9 * spread
         const offset = (0.58 * width * side) / spread
@@ -224,6 +404,11 @@ export function rockSheets(shore) {
   // continue their full arcs on steep faces, with no long mesh tail.
   function writeFans(pos, film, count, rows, list, columns) {
     for (const f of list) {
+      if (f.wall) {
+        writeClimb(f, pos, film, count, rows)
+        count += columns
+        continue
+      }
       for (let i = 0; i <= columns; i++) {
         const across = (2 * i) / columns - 1
         const finger = 0.5 + 0.5 * Math.sin(f.phase + i * 2.3)
