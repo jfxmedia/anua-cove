@@ -75,7 +75,7 @@ vec3 advect(vec2 p,vec2 v,float rate,float scale,float seed){
  return mix(f,g,smoothstep(.0,1.,abs(2.*a-1.)));
 }
 uniform vec2 size,clip;
-uniform mat4 reflectionVP;
+uniform mat4 reflectionVP,worldToBoat;
 uniform sampler2D mirror,under,depth;
 varying vec3 pos;
 varying vec2 gradient,depthSlope;
@@ -95,6 +95,19 @@ void main(){
  vec2 dx=dFdx(pos.xz),dy=dFdy(pos.xz);
  vec3 bedX=vec3(dx,dot(depthSlope,dx)),bedY=vec3(dy,dot(depthSlope,dy));
  if(thickness<=.0)discard;
+ // Cut the water inside the planks. Follow the raked stem, transom and
+ // flared sides in the same local frame as the moving boat.
+ vec3 hull=(worldToBoat*vec4(pos,1.)).xyz;
+ float plankGap=1.;
+ if(abs(hull.x)<1.88 && abs(hull.z)<.91){
+   float h=clamp((hull.y-.05)/.42,0.,1.);
+   float bow=-1.24-.26*clamp((hull.y-.158)/.464,0.,1.);
+   float stern=1.386+.114*clamp((hull.y-.089)/.426,0.,1.);
+   float s=clamp((hull.x+1.5)/3.,0.,1.);
+   float beam=(.546-.523*pow(1.-s,3.65)-.146*pow(s,5.))*(.708+.292*h+.049*sin(3.14159*h));
+   plankGap=max(max(bow-hull.x,hull.x-stern),abs(hull.z)-beam);
+   if(plankGap<-.008)discard;
+ }
  vec3 view=normalize(cameraPosition-pos);
  vec2 p=pos.xz;
  vec4 scatter=rippleAt(p);
@@ -285,6 +298,12 @@ void main(){
  float grain=sat(threads+.51*b.x+.33*c.y);
  vec4 toe=swashFront(bedX,bedY,waterDepth,column,velocity,pulse.y,gl_FrontFacing?sand:0.,grain);
  slope+=toe.xy;
+ // Short reflected ripples along the timber, broken up by the same chop.
+ if(plankGap<.35){
+   float ripple=sin(51.*plankGap+4.*a.x-7.6*t);
+   slope+=(.065*ripple+.13*c)*(1.-smoothstep(0.,.35,plankGap))*
+      vec2(worldToBoat[0].z,worldToBoat[2].z)*sign(hull.z);
+ }
  // A pixel can cover several short wind waves along a grazing ray.
  // Move their unresolved tilt into the reflected cone and sun lobe.
  float span2=dot(bedX.xy,bedX.xy)+dot(bedY.xy,bedY.xy);

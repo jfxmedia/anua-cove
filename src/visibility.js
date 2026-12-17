@@ -239,7 +239,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     if (refresh) viewVolume(reflection, mirror)
   }
   world.traverse((mesh) => {
-    if (!mesh.isMesh || mesh.isSkinnedMesh || !mesh.frustumCulled) return
+    if (!mesh.isMesh || mesh.isSkinnedMesh || mesh.userData.moving || !mesh.frustumCulled) return
     const flags = mesh.material.defines
     let job
     if (mesh.isInstancedMesh && mesh.instanceColor) job = instances(mesh, batches?.register(mesh))
