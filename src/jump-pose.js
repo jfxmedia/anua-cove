@@ -15,7 +15,7 @@ export function jumpPose(p, out) {
   const loading = p.launchIn > 0
   if (!loading && !p.airborne && p.landedAgo >= 0.34) {
     out.load = out.swing = out.drive = out.reach = out.tuck = out.lift = out.roll = 0
-    out.catch = out.brace = out.flare = out.recover = out.trail = out.air = 0
+    out.grip = out.catch = out.brace = out.flare = out.recover = out.trail = out.air = 0
     return
   }
   const age = loading
@@ -35,6 +35,12 @@ export function jumpPose(p, out) {
   const drop = smooth(0.417, 0.741, age)
   const shape = leap ? launch * (1 - drop * 0.7) : 0.45
   const prep = loading ? 1 - p.launchIn / p.pushTime : 1
+  // Close during the push, hold through flight and yield after impact.
+  // A step off a ledge needs open hands for balance.
+  const release = 1 - smooth(0.035, 0.27, p.landedAgo)
+  out.grip = loading
+    ? Math.max(smooth(0, 1, prep), p.launchSpeed > 0 ? release : 0)
+    : p.launchSpeed > 0 ? (p.airborne ? 1 : release) : 0
   // Lead with the sit-back. The shoulders reverse before the legs leave
   // the ground, then the ankles extend to finish the push through the toes.
   const crouch = smooth(0, 0.46, prep) * (1 - 0.7 * p.approach)
@@ -84,7 +90,7 @@ export function jumpPose(p, out) {
 
 // Calibrate the shoulder and hinge axes once from the actual mesh. Shoulder
 // flexion now sweeps about the ribcage, elbow flexion about the upper arm.
-// The open palm trails each reversal and the leading wrist softens at apex.
+// The wrist trails each reversal and the leading arm softens at apex.
 export function armAxes(legs) {
   return legs.map(({ elbow, hand }) => {
     const axis = elbow.position.clone().normalize()
@@ -124,6 +130,7 @@ export function jumpArms(legs, neutral = armAxes(legs)) {
     const flexion =
       0.34 +
       0.14 * backswing +
+      0.08 * jump.grip +
       (0.515 + (0.455 - 0.279 * trailing) * running) * swing +
       0.312 * lag +
       0.324 * balance
@@ -132,7 +139,7 @@ export function jumpArms(legs, neutral = armAxes(legs)) {
     elbow.quaternion.slerp(target.setFromAxisAngle(bind.x, flexion - bind.flex), weight)
     hand.quaternion.slerp(
       target.setFromEuler(
-        angles.set(-0.15 - 0.12 * swing + 0.29 * lag, s * 0.12, s * (0.075 + 0.084 * balance)),
+        angles.set(-0.15 - 0.12 * swing + 0.18 * lag + 0.08 * jump.grip, s * 0.12, s * (0.075 + 0.084 * balance)),
       ),
       weight,
     )

@@ -177,8 +177,9 @@ export function swimmer(actor, joints, limbs, root, clips) {
       elbow.quaternion.slerp(lower, weight)
       target.setFromAxisAngle(radius, s * (swim * a[7] + idle * 0.25 * float)).multiply(wrist)
       hand.quaternion.slerp(target, weight)
-      turn(fingers, 0.03, s * 0.05, -s * 0.06)
-      turn(tips, 0.02, s * 0.04, -s * 0.04)
+      const cup = 0.07 + 0.09 * gather * swim + 0.13 * drift + idle * (0.08 + 0.035 * scull)
+      fingers.quaternion.slerp(target.setFromAxisAngle(limbs[i].knuckles, cup), weight)
+      tips.quaternion.slerp(target.setFromAxisAngle(limbs[i].knuckles, 1.3 * cup), weight)
 
       // Solve each segment from its lateral displacement and sagittal
       // pitch. Using the actual link lengths keeps the knees in control
