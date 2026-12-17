@@ -28,6 +28,23 @@ test('the temporal atlas joins across row boundaries and at the end of the seque
     }
   }
 })
+test('small rollers carry water behind the peak without lifting the mean sea level', () => {
+  const { width: w, height: h } = seaGrid
+  const pulses = waveTrain()
+  for (const lane of [0, 1]) {
+    let sum = 0
+    for (let i = 0; i < w * h; i++) {
+      if (i % w !== w - 1) sum += pulses[4 * i + lane] - 128
+    }
+    assert(Math.abs(sum / (train.stride * h)) < 0.01)
+  }
+  const c = coefficients(-2.4, -2)
+  const peak = seaLevel(c, 2.86)
+  assert(peak > 0.09)
+  assert(seaLevel(c, 3.36) > 0.55 * peak)
+  assert(seaLevel(c, 3.86) > 0.12 * peak)
+  assert(seaLevel(c, 4.56) < 0)
+})
 test('a larger crest pitches farther out and sheds height before it reaches the sand', () => {
   function face(z, t) {
     const info = {},
@@ -64,10 +81,10 @@ test('the breaking wave sends a fast thin edge up the sand, then stalls and drai
     }
   }
   const edges = []
-  for (let i = 0; i <= 153; i++) {
+  for (let i = 0; i <= 171; i++) {
     const t = i / 30
     sand.advance(t)
-    if (![105, 111, 123, 129, 147, 153].includes(i)) continue
+    if (![105, 111, 123, 129, 135, 147, 153, 171].includes(i)) continue
     // Follow the 3 mm contour at centimetre intervals.
     let edge = -0.4
     for (let j = -40; j <= 100; j++) {
@@ -80,10 +97,13 @@ test('the breaking wave sends a fast thin edge up the sand, then stalls and drai
       assert(film > 0.003 && film < 0.028)
     }
   }
-  const [start, rush, slowing, tip, draining, gone] = edges
+  // The raised shoulder feeds the sheet through 4.5 s. Compare two
+  // equal 0.2 s windows, then require the longer wash to clear the sand.
+  const [start, rush, slowing, feeding, tip, ebb, draining, gone] = edges
   assert(rush - start > 0.2 && slowing > rush)
-  assert(tip > slowing && tip - slowing < (rush - start) / 2)
-  assert(draining < tip - 0.2 && gone < draining && gone < 0.1)
+  assert(feeding > slowing && tip > feeding && tip - feeding < (rush - start) / 2)
+  assert(ebb < tip && draining < ebb && draining > 0.3 && draining < tip - 0.2)
+  assert(gone < draining && gone < 0.1)
 })
 test('small crests advance through the same transect, vary in height and spill mainly in the shallows', () => {
   function run(z) {

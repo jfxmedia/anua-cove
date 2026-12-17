@@ -27,6 +27,9 @@ swellTest('a rising wet contour forms a returning lip, collapses once, and leave
       return this.previousHeight[0]
     },
     previousHeight: new Float32Array(16),
+    velocityX: new Float32Array(16),
+    velocityZ: new Float32Array(16).fill(0.85),
+    foam: new Float32Array(16).fill(0.7),
     current: new Uint8Array(64),
     contact: { signal: new Uint8Array(64) },
   }
@@ -39,8 +42,15 @@ swellTest('a rising wet contour forms a returning lip, collapses once, and leave
     shore.contact.signal[4 * i + 3] = i < 8 ? 128 : 252
   }
   const lips = spillingCrests(scene, {}, shore)
-  const hits = []
-  const tick = (t) => lips.step(t, { x: 0, z: 0 }, (...hit) => hits.push(hit))
+  const hits = [],
+    releases = []
+  const tick = (t) =>
+    lips.step(
+      t,
+      { x: 0, z: 0 },
+      (...hit) => hits.push(hit),
+      (...patch) => releases.push(patch),
+    )
   tick(0)
   assert.equal(lips.count, 1)
   const mesh = scene.children[0],
@@ -55,6 +65,24 @@ swellTest('a rising wet contour forms a returning lip, collapses once, and leave
   assert(top.y > 0.14 && nose.z > top.z + 0.035 && top.y > nose.y + 0.04)
   const underside = rib.slice(rib.indexOf(nose) + 1)
   assert(underside.some((v) => v.z < nose.z - 0.05 && v.y > nose.y + 0.02 && v.y > 0.12))
+  // Replay the same surface. Clearing the tracer lowers only the froth.
+  const k = rib.indexOf(nose)
+  shore.foam.fill(0)
+  tick(0)
+  assert(p.getY(rib.indexOf(top)) < top.y)
+  assert.equal(p.getZ(k), nose.z)
+  assert(Math.abs(releases[0][6] - nose.y) < 1e-6)
+  assert(Math.abs(releases[0][7] - 0.85) < 1e-6)
+  assert(Math.abs(hits[0][5] - releases[0][7]) < 1e-6)
+  // The stalled section curls later. At the same instant it has a shorter
+  // reach and has yet to release the falling particles.
+  const emitted = releases.length
+  shore.velocityX.fill(0.85)
+  shore.velocityZ.fill(-0.25)
+  tick(0)
+  assert(p.getZ(k) < nose.z - 0.04)
+  assert(p.getY(k) > nose.y)
+  assert.equal(releases.length, emitted)
   tick(0.01)
   assert.equal(hits.length, 1)
   assert(hits[0][1] > 0.03)

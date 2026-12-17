@@ -94,7 +94,7 @@ export function rollers(bytes) {
     // trailing water. Keep the crest height and the paired trough area.
     // Bound the rise so its derivative still fits the signed rate lane.
     const front = 0.049 + 0.021 * random()
-    const tail = 0.136 + 0.047 * random()
+    const tail = 0.178 + 0.047 * random()
     const steepness = Math.max(0.84 * front, (0.7 * height) / width)
     const transfer = front - steepness
     events.push({
@@ -125,10 +125,14 @@ export function rollers(bytes) {
     for (let k = Math.floor((time - 8) * train.rate); k <= (time + 8) * train.rate; k++) {
       const j = (k + samples) % samples,
         d = k / train.rate - time
-      pulse(j, d, height, 0.154 * width, false)
-      pulse(j, d, (-height * 0.154) / 0.35, 0.35 * width, false)
+      // The drawdown precedes the crest. Let the water behind it stay
+      // high into the next part of the cycle on both sides of the shelf.
+      // Each negative Gaussian balances the two half-widths above it.
+      const draw = d + 0.16 * width
+      pulse(j, d, height, (d < 0 ? 0.154 : 0.215) * width, false)
+      pulse(j, draw, (-height * (0.154 + 0.215)) / 0.7, 0.35 * width, false)
       pulse(j, d + lead, height, d < -lead ? f * width : b * width, true)
-      pulse(j, d, (-height * (f + b)) / 0.65, 0.325 * width, true)
+      pulse(j, draw, (-height * (f + b)) / 0.65, 0.325 * width, true)
     }
   }
   const pack = (x) => clamp(Math.round(128 + x), 0, 255)

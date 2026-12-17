@@ -81,6 +81,17 @@ float poolMargin(float depth,float grade,float thickness,float obstacle,float st
  return max(bank,wall)*smoothstep(.0006,.0029,thickness);
 }
 
+// At the top the rate of rise is near zero. Isolate that short interval
+// on the incoming side, before a crest is steep enough to pitch forward.
+// Elevation relative to water depth lets taller waves spill farther out.
+float crestAir(vec2 pulse,float depth,float clump,float beads){
+ float build=smoothstep(.035,.09,pulse.x)*smoothstep(.19,.35,pulse.x/max(.05,depth));
+ build*=smoothstep(.04,.11,depth)*(1.-smoothstep(.8,1.38,depth));
+ float rise=pulse.y+.084*(clump-.5);
+ float top=smoothstep(-.08,.04,rise)*(1.-smoothstep(.14,.27+.18*clump,rise));
+ float patches=smoothstep(.20,.65,.65*clump+.35*beads);
+ return build*top*patches*(.56+.44*beads);
+}
 // The advancing face can meet a returning sheet well before the dry line.
 // Follow the rising roller through its background height, leading it by
 // 14 ms. Local basins replace that pulse with solved surface and current.

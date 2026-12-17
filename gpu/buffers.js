@@ -18,10 +18,10 @@ export function geometryBuffers(device) {
   const zero = device.createBuffer({ size: 16, usage: GPUBufferUsage.VERTEX })
   // Compute writes these packed attributes directly. Keep them out of
   // the CPU upload path, including the one-primitive startup draws.
-  function storageVertex(attr) {
+  function storageGeometry(attr, index = false) {
     const output = device.createBuffer({
       size: attr.array.byteLength,
-      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.STORAGE,
+      usage: (index ? GPUBufferUsage.INDEX : GPUBufferUsage.VERTEX) | GPUBufferUsage.STORAGE,
     })
     cache.set(attr, { generated: true, buffer: output })
     return output
@@ -150,7 +150,7 @@ export function geometryBuffers(device) {
     stats.calls++
     stats.triangles += mesh.isPoints ? count * 2 : (count * instances) / 3
   }
-  return { layout, draw, compact, batches, storageVertex }
+  return { layout, draw, compact, batches, storageGeometry }
 }
 
 // Match the compiler's vec4 slots. One upload per pass, with a dynamic

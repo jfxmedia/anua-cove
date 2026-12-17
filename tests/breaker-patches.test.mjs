@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Scene } from 'three'
 import { breakerPatches } from '../src/breaker-patches.js'
-import { particlesPerPatch, patchLimit, patchStride } from '../gpu/breaker-kernel.js'
+import { particlesPerPatch, patchLimit, patchStride, trianglesPerPatch } from '../gpu/breaker-kernel.js'
 
 function fixture() {
   const scene = new Scene(),
@@ -20,7 +20,7 @@ function fixture() {
   return { patches, sheet, drops, uploads, water }
 }
 const eye = { x: 0, z: -1 }
-const release = (p, x = 0) => p.release(x, -1, 0.065, 0, 1, 0.8)
+const release = (p, x = 0) => p.release(x, -1, 0.065, 0, 1, 0.8, 0.45, 0.54)
 
 test('lip patches share computed vertices, track the face and sleep between breakers', () => {
   const { patches, sheet, drops, uploads, water } = fixture()
@@ -35,7 +35,10 @@ test('lip patches share computed vertices, track the face and sleep between brea
   patches.draw()
   assert.equal(drops.geometry.attributes.position, sheet.geometry.attributes.position)
   assert.equal(drops.geometry.drawRange.count, particlesPerPatch)
+  assert(sheet.geometry.index.array instanceof Uint32Array)
+  assert.equal(sheet.geometry.drawRange.count, trianglesPerPatch * 3)
   assert.equal(uploads[0][9], -1)
+  assert.equal(uploads[0][11], Math.fround(0.54))
   assert(Math.abs(uploads[0][13] + 0.3) < 1e-6)
   assert(Math.abs(uploads[0][14] + 0.2) < 1e-6)
   patches.begin(1 + 1 / 30, eye)
@@ -43,11 +46,23 @@ test('lip patches share computed vertices, track the face and sleep between brea
   patches.draw()
   assert.equal(uploads.length, 2)
   assert.deepEqual([...uploads[1].slice(9, 11)], [0, 3])
+  assert(Math.abs(uploads[1][12] - water.level(0, -1 + 0.54 / 30)) < 1e-6)
   water.level = () => -10
   patches.begin(1.05, eye)
   patches.draw()
   assert.equal(uploads.length, 2)
   assert(!sheet.visible && !drops.visible)
+})
+
+test('a small detached tip starts at the falling lip and respects opposing flow', () => {
+  const { patches, uploads, water } = fixture()
+  const level = water.level(0, -1)
+  patches.begin(0, eye)
+  assert(patches.release(0, -1, 0.03, 0, 1, 0.6, level + 0.024, 0))
+  patches.draw()
+  assert(Math.abs(uploads[0][1] - level - 0.024) < 1e-6)
+  assert.equal(uploads[0][11], 0)
+  assert.equal(uploads[0][12], Math.fround(level))
 })
 
 test('bounded patch slots survive compaction, expire and restart cleanly after a seek', () => {
