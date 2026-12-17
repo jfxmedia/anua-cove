@@ -64,7 +64,7 @@ try {
       return original(options)
     }
     // Enable the inspection API only after the unmodified legacy launch.
-    history.replaceState(null, '', '/pc/?verify&hour=9.7')
+    history.replaceState(null, '', '/pc/?verify')
     new MutationObserver(() => {
       if (document.body?.dataset.ready) window.anua.stop()
     }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-ready'] })
@@ -85,17 +85,19 @@ try {
     enhanced: anua.study.active,
     driver: anua.driver,
     start: document.querySelector('#waterView').value,
-    x: anua.player.x,
-    z: anua.player.z,
+    pose: [anua.player.x, anua.player.z, anua.player.yaw, anua.player.pitch],
+    time: document.querySelector('#time').textContent,
     third: anua.player.third,
   }))
   console.log('Windows app launch', game)
   assert.match(game.api, /WebGPU/)
   assert.equal(game.preference, 'high-performance')
   assert.equal(game.version, expected)
-  assert.equal(game.start, 'beach')
+  assert.equal(game.start, 'rollers')
+  assert.equal(game.time, '12:00')
+  assert.deepEqual(game.pose, [-2.68, 0.85, -0.53, -0.35])
   assert.equal(game.third, false)
-  assert(game.enhanced && Math.abs(game.x + 5.1) < 0.1 && Math.abs(game.z - 1.51) < 0.1)
+  assert(game.enhanced)
   await page.screenshot({ path: out + '/launch.png' })
   const wave = page.locator('#bigWave')
   assert(await wave.isVisible())

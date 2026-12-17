@@ -49,7 +49,7 @@ try {
       const u = new URL(r.url())
       if (!r.ok() || u.origin !== origin || u.pathname.startsWith('/api/')) errors.push(u.pathname)
     })
-    const url = origin + path + '?verify&hour=9.5'
+    const url = origin + path + '?verify'
     const response = await page.goto(url, { waitUntil: 'domcontentloaded' })
     assert.equal(response.status(), 200)
     assert.equal(page.url(), url)
@@ -67,12 +67,19 @@ try {
         wind: study.waves.dispatches > 0,
         enhanced: study.active,
         touch: document.body.classList.contains('touch'),
-        start: [player.x, player.z, player.third],
+        start: [player.x, player.z, player.yaw, player.pitch, player.third],
+        time: document.getElementById('time').textContent,
         gi: view.indirect.mode,
       }
     })
     assert.deepEqual(game, {
-      webgpu: true, wind: true, enhanced: true, touch, start: [-5.1, 1.51, false], gi: 'off',
+      webgpu: true,
+      wind: true,
+      enhanced: true,
+      touch,
+      start: [-2.68, 0.85, -0.53, -0.35, false],
+      time: '12:00',
+      gi: 'off',
     })
     assert.deepEqual(errors, [])
     console.log('Signed-out WebGPU beach launch passed', path)

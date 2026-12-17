@@ -1,4 +1,4 @@
-import { islandClock, formatTime, isNight, initialHour, hourMs } from './day.js'
+import { islandClock, formatTime, isNight, initialHour, referenceHour, hourMs } from './day.js'
 import {
   percentages,
   readEffects,
@@ -70,7 +70,8 @@ async function main() {
   const view = createView(renderer, loaded)
   stage('Preparing the coast', 70)
   await new Promise(requestAnimationFrame)
-  await view.prepare(initialHour, stage)
+  const openingHour = studyStart ? referenceHour : initialHour
+  await view.prepare(openingHour, stage)
   const player = new Walker(
     view.colliders,
     (...a) => {
@@ -88,8 +89,10 @@ async function main() {
     if (!params.has('verify')) storage = window.localStorage
   } catch {}
   const sound = coveSound(view, player, storage)
-  const timeline = islandClock(Date.now(), storage, params.get('hour'))
-  let hour = timeline.read(Date.now()),
+  // Only the study pages share a saved clock. Each game gets its own day.
+  const opened = Date.now()
+  const timeline = islandClock(opened, studyStart ? storage : null, params.get('hour'), openingHour)
+  let hour = timeline.read(opened),
     time = 1.3,
     percent = readResolution(storage),
     pixels,
@@ -280,7 +283,7 @@ async function main() {
     }
     lockOff()
     reset()
-    clock(initialHour)
+    clock(referenceHour)
     showMetrics(true)
     $('note').hidden = true
     $('running').hidden = false
@@ -612,7 +615,7 @@ async function main() {
       }
       const progress = Math.min(duration, (now - b.start) / 1000)
       // Benchmark at a repeatable starting phase with the same moving sun.
-      clock(initialHour + (progress * 1000) / hourMs)
+      clock(referenceHour + (progress * 1000) / hourMs)
       time += progress - b.elapsed
       runStep(player, b.elapsed, progress, time)
       b.elapsed = progress
@@ -623,7 +626,7 @@ async function main() {
         endTest(true)
       }
     } else {
-      clock(timeline.read(Date.now()))
+      if (ready) clock(timeline.read(Date.now()))
       const dt = Math.min(0.18, ms * 0.001)
       time += dt
       player.move(input.read(), dt, time)
@@ -632,10 +635,11 @@ async function main() {
     draw(benchmark)
     if (ready) requestAnimationFrame(tick)
   }
-  // Fresh loads start on the sand beside the west outcrop. Reset and the
+  // Fresh games face the breakers from the sand. Reset and the
   // measured walk still use the jungle trail. Entries store x, z, yaw, pitch,
   // wave time and the number of steps used to warm up the shore.
-  const start = params.get('start') ?? (studyStart ? 'spring' : 'beach')
+  const defaultStart = studyStart ? 'spring' : 'rollers'
+  const start = params.get('start') ?? defaultStart
   const starts = new Map([
     ['east', [11.58, -0.52, 0.16, -0.82, 16.4, 32]],
     ['beach', [-5.1, 1.51, 0.245, -0.43, 1.3, 18]],
@@ -673,7 +677,7 @@ async function main() {
     },
   })
   if (start !== 'trail') {
-    const [x, z, yaw, pitch, t, steps] = starts.get(start) ?? starts.get('beach')
+    const [x, z, yaw, pitch, t, steps] = starts.get(start) ?? starts.get(defaultStart)
     Object.assign(player, { x, z, y: land(x, z) + 1.62, yaw, heading: yaw, pitch })
     time = t
     // Start with some swash history even when a link opens at the beach.
@@ -754,6 +758,8 @@ async function main() {
   tick()
   progress.value = 99
   await renderer.settle()
+  // Even a slow first frame should leave the full opening minute to play.
+  if (!studyStart) timeline.resume(hour, Date.now())
   ready = true
   sound.listen()
   last = sampled = performance.now()

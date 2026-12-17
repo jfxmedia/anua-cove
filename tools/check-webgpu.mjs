@@ -16,7 +16,7 @@ const browser = await launchGpu()
 const errors = []
 const touch = !!process.env.TOUCH
 const route = touch ? '/' : '/gpu/'
-const url = 'http://127.0.0.1:45872' + route + '?verify&stats=0&hour=9.7'
+const url = 'http://127.0.0.1:45872' + route + '?verify&stats=0'
 async function open(supported) {
   const page = await browser.newPage({
     viewport: touch ? { width: 320, height: 480 } : { width: 480, height: 288 },
@@ -124,8 +124,9 @@ try {
     console.log(name, info.calls, 'draws', info.triangles, 'triangles')
     assert.deepEqual(errors, [])
   }
-  const start = touch ? 'beach' : 'spring'
+  const start = touch ? 'rollers' : 'spring'
   assert.equal(await page.locator('#waterView').inputValue(), start)
+  assert.equal(await page.locator('#time').textContent(), touch ? '12:00' : '09:42')
   await capture('opening-' + start)
   const reference = touch ? 'balanced' : 'full'
   assert.equal(await page.locator('#effectScale').inputValue(), reference)

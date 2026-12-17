@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as T from 'three'
-import { islandClock, formatTime, isNight, cycleMs, hourMs } from '../src/day.js'
+import { islandClock, formatTime, isNight, cycleMs, hourMs, referenceHour } from '../src/day.js'
 import { atmosphere } from '../src/atmosphere.js'
 import { sunShadows } from '../src/shadows.js'
 import { dryingRate } from '../src/swash.js'
@@ -9,7 +9,7 @@ import { dryingRate } from '../src/swash.js'
 test('three wall hours of daylight and three of night, independent of frame cadence', () => {
   const now = 1777000000000
   const c = islandClock(now, null)
-  assert.equal(formatTime(c.read(now)), '09:42')
+  assert.equal(formatTime(c.read(now)), '12:00')
   c.set(6, now)
   assert.equal(cycleMs, 21600000)
   assert.equal(c.read(now + 15 * 60000), 7)
@@ -24,11 +24,24 @@ test('three wall hours of daylight and three of night, independent of frame cade
   assert.equal(formatTime(c.read(now + 4.5 * 3600000)), '00:00')
   assert.equal(formatTime(c.read(now + 6 * 3600000)), '06:00')
 })
-test('seeks, hidden tabs and browser restarts preserve a running clock even across midnight', () => {
+test('game launches return to noon after a late night unless the link specifies a valid hour', () => {
+  const now = 1777000000000
+  const game = islandClock(now, null)
+  game.set(23.75, now)
+  const later = now + hourMs
+  assert.equal(game.read(later), 0.75)
+  for (const requested of [null, '', ' ', 'bad', '-1', '25']) {
+    assert.equal(islandClock(later, null, requested).read(later), 12)
+  }
+  assert.equal(islandClock(later, null, '9.7').read(later), 9.7)
+  assert.equal(islandClock(later, null, '0').read(later), 0)
+})
+test('study pages keep their morning start and a saved clock across midnight', () => {
   const now = 1777000000000,
     memory = new Map()
   const storage = { getItem: (k) => memory.get(k), setItem: (k, v) => memory.set(k, v) }
-  const c = islandClock(now, storage)
+  const c = islandClock(now, storage, null, referenceHour)
+  assert.equal(formatTime(c.read(now)), '09:42')
   c.set(23.75, now)
   assert.equal(islandClock(now + hourMs, storage).read(now + hourMs), 0.75)
   assert.equal(islandClock(now, storage, '0').read(now), 0)
@@ -42,7 +55,7 @@ test('seeks, hidden tabs and browser restarts preserve a running clock even acro
       throw Error()
     },
   }
-  assert.equal(islandClock(now, denied).read(now + hourMs), 10.7)
+  assert.equal(islandClock(now, denied, null, referenceHour).read(now + hourMs), 10.7)
 })
 test('one continuous solar arc, a moon opposite the sun, calm twilight handover and no midnight flicker', () => {
   const { u, clock } = atmosphere(null)

@@ -53,7 +53,7 @@ The paired CPU runs in js.json and wasm.json include a three-second warmup and 1
 
 ## Time, atmosphere and night vision
 
-First launch starts at 09:42. Every 15 real seconds advance one island minute. Dawn is at 06:00 and sunset at 18:00. Day and night each last three real hours. A local clock anchor keeps time moving through slow frames, background tabs and reloads. The full-day slider changes the local anchor. Browsers blocking storage still advance within the current tab. There is no server clock or shared setting.
+Android and PC start at 12:00 on each launch or reload unless a link specifies an hour. Every 15 real seconds advance one island minute. Dawn is at 06:00 and sunset at 18:00. Day and night each last three real hours. A local clock anchor keeps time moving through slow frames and background tabs. The full-day slider changes the time for this game. Only the spring study pages restore the clock from storage. There is no server clock or shared setting.
 
 The sky is an original approximation for this coastal scene. Its daylight arc preserves the existing art direction and continues below the horizon. A full moon follows opposite the sun every night. Both direct terms fall to zero at the changeover. The stars are procedural, rotated about a tilted pole. The game does not model calendar dates, lunar phases or a measured star catalog.
 
@@ -63,7 +63,7 @@ The static shadow projection is reused while the light direction changes by less
 
 ### Render and control checks
 
-The cycle folder contains simulated touch controls and a full six-hour clock sequence with injected wall times at 780 × 360. The browser received one app frame per time step. Changing to 23:57, adding 60 wall seconds and reloading gave 00:01, first person, with no GL error. The 640 × 360 lighting captures reset the exposure history between viewpoints to evaluate the adapted image. The jungle view faces inland at 23:48.
+The historical cycle folder contains simulated touch controls and a full six-hour clock sequence with injected wall times at 780 × 360. The browser received one app frame per time step. Changing to 23:57, adding 60 wall seconds and reloading gave 00:01, first person, with no GL error. The 640 × 360 lighting captures reset the exposure history between viewpoints to evaluate the adapted image. The jungle view faces inland at 23:48.
 
 ![Under the canopy](cycle/jungle.png)
 
