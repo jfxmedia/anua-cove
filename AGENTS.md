@@ -4,7 +4,9 @@ This is a public repository for the browser game and its build inputs. Keep the 
 
 ## Design priorities
 
+- Do not make HTML analysis pages or extra review artifacts unless explicitly requested. Summarize findings briefly in chat. Conserve usage by reusing valid results and running only the checks and short visual comparisons needed for the change.
 - Build on the existing island and preserve the western cove composition. Water realism is the main visual priority. Start environmental changes with a specific observation from accessible footage, field references or research. Say when a source was unavailable. Test the result in the existing world and keep review media brief unless requested.
+- Watch the meeting of the next run-up and the previous backwash even on calm sand. Look for a short secondary ridge, localized froth and a moving, perforated film that leaves clear water between strands.
 - Prefer the built WebGPU island at `/gpu/` for development and visual review. Keep WebGL 2 working and compare against `/water/` at matching settings. The WebGL root and Windows launcher retain their own entry points.
 - Let local conditions drive the effect wherever they occur. Keep calm water transparent, let breakers and collisions entrain bubbles, and let foam drift, break up and drain. Check for hard white lines, dark underlines and permanent rock outlines from the beach and above the eastern pools.
 - For foliage, compare sheltered understory with exposed palms. Check canopy continuity from high rocks, quiet intervals in the wind and contact close to the body. Avoid uniform sway, glowing leaves and distant gaps.

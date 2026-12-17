@@ -6,6 +6,34 @@ import { rockSpray } from '../src/spray.js'
 import { FoamTrails } from '../src/foam-trails.js'
 import { TidePool } from '../src/tide-pool.js'
 
+test('a patch stretches along the current gradient and relaxes when the strain stops', () => {
+  const trails = new FoamTrails(7, 7, 0.1, false)
+  const model = {
+    n: 49,
+    depth: new Float32Array(49).fill(0.04),
+    c: new Float32Array(49).fill(0.5),
+    u: new Float32Array(49),
+    v: new Float32Array(49),
+  }
+  const pool = { model, weight: new Float32Array(49) }
+  const patch = { x: 3, z: 3, radius: 2, sx: 0, sz: 0, age: 0, life: 3 }
+  trails.live.push(patch)
+  model.u[23] = model.v[17] = -0.24
+  model.u[25] = model.v[31] = 0.24
+  trails.advance(pool, 1 / 60)
+  assert.equal(patch.sx, 0) // Isotropic expansion has no preferred direction.
+  model.v.fill(0)
+  for (let j = 0; j < 20; j++) trails.advance(pool, 1 / 60)
+  const bytes = new Uint8Array(4 * 21 * 28)
+  trails.paint(bytes)
+  const at = 4 * (21 * 17 + 10)
+  assert(bytes[at + 8] > bytes[at + 8 * 21])
+  model.u.fill(0)
+  for (let j = 0; j < 60; j++) trails.advance(pool, 1 / 60)
+  assert(patch.sx < 0.02 && patch.sz === 0)
+  assert.equal(trails.live.length, 1)
+})
+
 test('foam drains and has opposing rim slopes without changing coverage, even on overlap', () => {
   const trails = new FoamTrails(7, 7, 0.1, false)
   const bytes = new Uint8Array(4 * 21 * 28)

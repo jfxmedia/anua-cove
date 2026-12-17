@@ -32,6 +32,12 @@ float rock(vec4 pixel){
 // Dry rock has no previous wave height. Its spare byte records how far
 // the top is exposed so that a passing crest can overtop a low stone.
 float exposureAt(vec4 v){return rock(v)*v.a;}
+// Finite-depth gravity-wave dispersion for the dominant wavelength of
+// each grid. Phase speed approaches sqrt(g*h) over a shoal and stays
+// bounded offshore. The nine-point stencil sums crossing wave trains.
+float courantSquared(float depth,float k,float stepsPerMetre){
+ return (9.81/k)*tanh(k*depth)*stepsPerMetre*stepsPerMetre;
+}
 `
 const propagate =
   common +
@@ -87,11 +93,11 @@ void main(){
  // contributes to the Laplacian only if it is connected by water.
  float curvature=waveCurvature(at,h,E,W,N,S);
  float shallow=smoothstep(.008,.155,column);
- float c=mix(.54,1.12,shallow);
- float courant=c*density*dt;
+ // 80 cm waves offshore. At 24 texels/m and 60 Hz, Courant <= .448.
+ float courant2=courantSquared(column,7.85,density*dt);
  float sponge=smoothstep(.04,1.24,border);
  float drag=.984-(1.-shallow)*.084-(1.-sponge)*.39;
- float velocity=drag*(h-previous)+courant*courant*curvature;
+ float velocity=drag*(h-previous)+courant2*curvature;
  // A real, moving contact line sheds a short train of waves. Mix two
  // scales of roughness along the face. Only incoming flow and draining
  // rock faces can drive it. Unforced boundaries just reflect.
@@ -115,7 +121,7 @@ void main(){
   // low depth the shortest period would span only three grid cells.
   float phase=sin(2.7*p.x+.82*p.y)+.52*sin(5.6*p.y-1.5*p.x);
   float packet=.78*sin(11.8*t+phase)+.49*shallow*sin(18.6*t-1.8*phase+2.3*p.x);
-  velocity+=.007*courant*drive*load*packet;
+  velocity+=.007*sqrt(courant2)*drive*load*packet;
  }
  if(emit){
   // A height impulse with a raised rim has nearly zero volume. Add it
@@ -254,27 +260,46 @@ export function waveletField(renderer, swash, u) {
   reset()
   function disturb(x, z, power, drop = false) {
     wake.hit(x, z, power, drop)
+    const radius = drop ? Math.max(1.55, ppm * 0.08) : ppm * (0.113 + 0.035 * power)
+    if (!stamp(x, z, radius, (drop ? 0.004 : 0.012) * power)) return
+    if (drop) stats.drops++
+    else stats.impacts++
+  }
+  function crest(x, z, nx, nz, lift) {
+    // Match the contact tile's alongshore spacing on both grids.
+    stamp(x, z, ppm * (96 / swash.w), lift, nx, nz)
+  }
+  function stamp(x, z, radius, gain, nx, nz) {
     const cx = (x - u.rippleOrigin.value.x) * ppm - 0.5,
       cy = (z - u.rippleOrigin.value.y) * ppm - 0.5
     if (cx < 1 || cx >= w - 1 || cy < 1 || cy >= h - 1) return
-    const radius = drop ? Math.max(1.55, ppm * 0.08) : ppm * (0.113 + 0.035 * power)
-    const size = Math.ceil(radius * 2.2)
-    const gain = (drop ? 0.004 : 0.012) * power
+    const size = Math.ceil(radius * (nx === undefined ? 2.2 : 1.5))
     const from = Math.max(1, Math.floor(cy) - size)
     const end = Math.min(h - 1, Math.ceil(cy) + size + 1)
     firstHit = Math.min(firstHit, from)
     endHit = Math.max(endHit, end)
     for (let j = from; j < end; j++) {
       for (let i = Math.max(1, Math.floor(cx) - size); i <= Math.min(w - 2, Math.ceil(cx) + size); i++) {
-        const d = ((i - cx) ** 2 + (j - cy) ** 2) / (radius * radius)
-        if (d > 4.84) continue
-        const delta = (1.42 * d - 1) * Math.exp(-1.42 * d) * gain
+        const dx = i - cx,
+          dz = j - cy
+        let delta
+        if (nx === undefined) {
+          const d = (dx * dx + dz * dz) / (radius * radius)
+          if (d > 4.84) continue
+          delta = (1.42 * d - 1) * Math.exp(-1.42 * d) * gain
+        } else {
+          // A narrow raised seam with two troughs. The cross-section
+          // integrates to zero. Neighbouring segments taper into it.
+          const u = ((dx * nx + dz * nz) / (0.19 * ppm)) ** 2
+          const v = ((dz * nx - dx * nz) / radius) ** 2
+          if (u >= 1 || v >= 1) continue
+          delta = gain * (1 - 7 * u) * (1 - u) ** 2 * (1 - v) ** 2
+        }
         const pos = i + j * w
         kicks[pos] = Math.max(1, Math.min(255, kicks[pos] + Math.round(delta / 0.00032)))
       }
     }
-    if (drop) stats.drops++
-    else stats.impacts++
+    return true
   }
   function pass(time, first) {
     if (!first) {
@@ -348,6 +373,7 @@ export function waveletField(renderer, swash, u) {
     advance,
     reset,
     disturb,
+    crest,
     resolved,
     wake,
     stats,

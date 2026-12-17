@@ -4,6 +4,8 @@ import { crossing, pickup, surfContact } from '../src/surf-contact.js'
 import { rockSpray } from '../src/spray.js'
 import { surveyIndex } from '../src/shore-pages.js'
 import { Swash } from '../src/swash.js'
+import { Vector2, Vector4 } from 'three'
+import { waveletField } from '../src/wavelets.js'
 import { swellTest } from './swell-fixture.mjs'
 
 function flat(w) {
@@ -33,15 +35,18 @@ test('a wet rising glancing collision follows relative motion and rejects shear 
   const meet = () => crossing(s, i, 2, 0.04, 0.19, hit)
   s.velocityX.fill(0.4)
   assert.equal(meet(), 0)
+  assert.equal(hit.lift, 0)
   s.velocityZ.fill(0.4)
   s.velocityX[i + 2] = -0.4
   assert.equal(meet(), 1)
+  assert.equal(hit.lift, 0.26 * 0.04)
   assert.equal(hit.nx, 1)
   assert.equal(hit.nz, 0)
   assert.equal(crossing(s, i, 2, 0.04, -0.2, hit), 0)
   assert.equal(crossing(s, i, 2, 0.002, 0.2, hit), 0)
   s.previousHeight[i - 1] = -0.02
   assert.equal(meet(), 0)
+  assert.equal(hit.lift, 0)
   s.previousHeight[i - 1] = 0.04
   s.flow.distance[i] = 1
   assert.equal(meet(), 0)
@@ -53,6 +58,53 @@ test('a wet rising glancing collision follows relative motion and rejects shear 
   s.velocityX[i - 2 * s.w] = 0.9
   s.velocityX[i + 2 * s.w] = -0.9
   assert.equal(meet(), 0)
+  assert.equal(hit.lift, 0)
+})
+
+test('a calm return lifts clear water before it can throw foam', () => {
+  const s = flat(24)
+  const i = 12 + 8 * s.w
+  const hit = {}
+  s.velocityZ[i - 2 * s.w] = 0.09
+  s.velocityZ[i + 2 * s.w] = -0.09
+  const air = crossing(s, i, 2, 0.032, 0.06, hit)
+  assert(hit.lift > 0.001 && hit.lift < 0.003)
+  assert(air < 0.01)
+  crossing(s, i, 2, 0.032, -0.06, hit)
+  assert.equal(hit.lift, 0)
+})
+
+test('the secondary ridge displaces water to both sides on both ripple grids', () => {
+  for (const ppm of [16, 24]) {
+    const swash = { rocks: { ppm }, w: ppm === 16 ? 384 : 512, contact: {} }
+    let profile
+    const renderer = {
+      getRenderTarget() {},
+      setRenderTarget() {},
+      render(scene) {
+        const { kicks, emit } = scene.children[0].material.uniforms
+        if (emit.value && !profile) profile = kicks.value.image.data.slice()
+      },
+    }
+    const field = waveletField(renderer, swash, {
+      wavelets: {},
+      rippleOrigin: { value: new Vector2() },
+      wakeRegion: { value: new Vector4() },
+    })
+    field.advance(0)
+    field.crest(0.5 / ppm, 0.5 / ppm, 0, 1, 0.01)
+    field.advance(1 / 60)
+    const stride = ppm * 32
+    const at = 16 * ppm + 11 * ppm * stride
+    const shoulder = stride * Math.round(ppm * 0.12)
+    assert(profile[at] > 155)
+    assert(profile[at - shoulder] < 128 && profile[at + shoulder] < 128)
+    assert(profile[at + 2] > 128)
+    const net = profile.reduce((sum, b) => sum + b - 128, 0)
+    const volume = profile.reduce((sum, b) => sum + Math.abs(b - 128), 0)
+    assert(Math.abs(net) < 0.06 * volume)
+    field.dispose()
+  }
 })
 
 test('sand needs energy and a shallow bed, with weaker resuspension in fast backwash', () => {
@@ -93,7 +145,13 @@ test('a moving tile keeps world history, clears sand before foam and never repla
   s.last = 0.05
   s.velocityX[i - 2] = 0.5
   s.velocityX[i + 2] = -0.5
-  const event = field.advance(p)
+  const lifts = []
+  const crest = (x, z, nx, nz, lift) => lifts.push({ x, z, nx, nz, lift })
+  const event = field.advance(p, crest)
+  assert.equal(lifts.length, 1)
+  const { lift } = lifts[0]
+  assert(lift > 0.009 && lift <= 0.012)
+  assert.deepEqual(lifts[0], { x, z, nx: 1, nz: 0, lift })
   assert(event.power > 0)
   assert.equal(field.advance(p), undefined)
   const spray = rockSpray({ cells: [], rocks: { outlets: [] }, flow: { map: { image: {} } } }, false)
@@ -116,9 +174,13 @@ test('a moving tile keeps world history, clears sand before foam and never repla
   assert(drops.every((d) => d.vy < 1.55))
   const initial = sample()
   assert(initial[2] > 100 && initial[3] === 255)
+  p.x = 0.25
+  s.last = 0.1
+  field.advance(p, crest)
+  assert.equal(lifts.length, 1)
   s.velocityX.fill(0)
   p.x = 1
-  for (const t of [0.15, 0.25, 0.35, 0.45]) {
+  for (const t of [0.2, 0.3, 0.4, 0.5]) {
     s.last = t
     field.advance(p)
   }
