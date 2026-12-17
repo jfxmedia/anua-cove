@@ -1,9 +1,29 @@
 import assert from 'node:assert/strict'
 import { swellTest as test } from './swell-fixture.mjs'
-import { arrival, clearWave, sendWave, waveCooldown } from '../src/sets.js'
+import { arrival, clearWave, longWave, sendWave, waveCooldown } from '../src/sets.js'
 import { coefficients, seaLevel } from '../src/surf.js'
 import { Swash } from '../src/swash.js'
 import { land } from '../src/coast.js'
+
+test('shoaling advances the crest without changing the set area or desynchronizing its rise', (ctx) => {
+  ctx.after(clearWave)
+  const launch = arrival(0) - 0.85
+  sendWave(launch)
+  for (const blend of [0, 1]) {
+    const height = (age, shoal, info) => longWave(arrival(0) + age, shoal, 0, info, 0, blend)
+    let area = 0
+    for (let j = -510; j <= 510; j++) area += height(j / 100, 0.85) / 100
+    assert(Math.abs(area) < 0.00001)
+    assert(height(-0.3, 0.85) > height(0, 0.85))
+    assert(height(-0.3, 0.25) < height(0, 0.25))
+    for (const age of [-0.68, -0.41, -0.22, 0.1, 0.43]) {
+      const info = { rate: 0 }
+      height(age, 0.85, info)
+      const slope = (height(age + 1e-5, 0.85) - height(age - 1e-5, 0.85)) / 2e-5
+      assert(Math.abs(info.rate - slope) < 1e-6)
+    }
+  }
+})
 
 test('one big wave replaces an overlapping set, travels to the sand and rearms', (ctx) => {
   ctx.after(clearWave)

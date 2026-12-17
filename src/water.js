@@ -393,7 +393,8 @@ void main(){
  aerated*=smoothstep(.024,.32,column)*(1.-headwater);
  // The steep face below a pitching lip is still mostly clear. Leave
  // the white cap, the broken bore and the impact at the toe intact.
- float faceWindow=smoothstep(.26,.46,pulse.x)*smoothstep(.28,1.04,pulse.y)*(1.-pool);
+ float faceWindow=smoothstep(.038,.14,pulse.x)*smoothstep(-.12,.13,pulse.y)*(1.-pool)
+                  *smoothstep(.08,.22,column);
  aerated*=1.-.64*faceWindow;
  vec3 froth=(ambient*.76+vis*direct*.31)*vec3(.29,.62,.57);
  water=mix(water,froth,aerated*smoothstep(-.18,.41,a.y+b.x+.46*microFilm.r));
@@ -519,7 +520,7 @@ void main(){
  foam*=.71+.29*pinholes;
  foam=max(foam,sat(foamAmount*lip*(.18+.87*fragments)*(.84+.16*bubbles)));
  foam*=1.-(1.-pool)*(.60-.64*spill)*smoothstep(.035,.59,breaking);
- foam*=1.-faceWindow*(.87-.39*spill);
+ foam*=1.-faceWindow*(.96-.19*spill);
  white*=.74+.21*bubbles+.098*f.g+.061*g.r;
  // Close to the eye, reveal the transparent cores of draining cells.
  // The mip-filtered web closes to smooth coverage at a distance.
@@ -593,6 +594,7 @@ void main(){
    white+=bow*(.22*fill+(.21+.58*cell.x*fine)*ivory);
  }
  water=mix(water,white,foam*smoothstep(.001,.025,thickness));
+ water*=1.-.42*faceWindow*(1.-.7*foam);
  water*=1.-.54*toe.w;
  // Fade the specular return into the actual wet bed instead of exposing
  // the triangles at the intersection of the two meshes.

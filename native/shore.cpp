@@ -228,12 +228,17 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
             const double age=tau+.067*m-f[at];
             if(absd(age)>5.1 || !f[at+2])continue;
             const double broken=at==31?smooth(.78,.99,shape):0;
+            const double front=(3.25-.75*shape)*f[at+1];
             const double tail=(4.36+.72*broken)*f[at+1];
-            const double width=age<0?(3.25-.75*shape)*f[at+1]:tail;
+            const double width=age<0?front:tail;
             const double u=age/width,q=at==31?.3+.1*broken:.44-.09*shape;
-            const double x=hi(0,1-(u*u)/(q*q)),y=hi(0,1-u*u);
+            const double pitch=smooth(.44,.81,shape)*(1-smooth(.87,1,shape));
+            const double lead=q*front*(at==31?.41:.32)*pitch;
+            const double side=age< -lead?q*front-lead:q*tail+lead;
+            const double v=(age+lead)/side;
+            const double x=hi(0,1-v*v),y=hi(0,1-u*u);
             const double scale=(f[at+2]*(1-.42*broken)*(.88+.16*shape)*(.98+.109*n))/(1-q);
-            rate+=(scale*6*u/width)*(q*y*y-(x*x)/(q*q));
+            rate+=scale*6*(q*u*y*y/width-v*x*x/side);
             const double pulseHeight=scale*(x*x*x-q*y*y*y);
             surge+=pulseHeight;
             if(coeff[17]>0 && pulseHeight>.012){

@@ -43,16 +43,29 @@ function pulse(age, shoal, along, info, lag, span, amplitude, big = false) {
   // The tall lip pitches at the shelf. Lose head and spread the water
   // into a longer bore behind it as the depth falls away.
   const broken = big ? smooth(0.78, 0.99, shoal) : 0
+  const front = (3.25 - 0.75 * shoal) * span
   const tail = (4.36 + 0.72 * broken) * span
-  const width = age < 0 ? (3.25 - 0.75 * shoal) * span : tail
+  const width = age < 0 ? front : tail
   const u = age / width,
     q = big ? 0.3 + 0.1 * broken : 0.44 - 0.09 * shoal
-  const a = Math.max(0, 1 - (u * u) / (q * q)),
+  // The top outruns the base in shallow water. Transfer time from
+  // the rising face to the back, preserving both ends and pulse area.
+  // Relax the skew as the falling lip loses its momentum on the flat.
+  const pitch = smooth(0.44, 0.81, shoal) * (1 - smooth(0.87, 1, shoal))
+  const lead = q * front * (big ? 0.41 : 0.32) * pitch
+  const side = age < -lead ? q * front - lead : q * tail + lead
+  const v = (age + lead) / side
+  const a = Math.max(0, 1 - v * v),
     b = Math.max(0, 1 - u * u)
   const scale =
     (amplitude * (1 - 0.42 * broken) * (0.88 + 0.16 * shoal) * (0.98 + 0.109 * along)) / (1 - q)
   // Equal integrated area above and below still water, with a steeper front.
-  if (info) info.rate += ((scale * 6 * u) / width) * (q * b * b - (a * a) / (q * q))
+  if (info) {
+    info.rate += scale * 6 * ((q * u * b * b) / width - (v * a * a) / side)
+    // Remember the incident size through the break. The falling set
+    // must not pitch again as a small roller in the next shallows.
+    info.setHeight = Math.max(info.setHeight, amplitude * smooth(0, 0.45, a))
+  }
   const surge = scale * (a * a * a - q * b * b * b)
   // Estimate how far down the trailing face the supplying water has
   // fallen, in units of the positive pulse width. Leave the trough alone.
@@ -63,7 +76,7 @@ function pulse(age, shoal, along, info, lag, span, amplitude, big = false) {
   return surge
 }
 export function longWave(tau, shoal, along, info, lag = 0, blend = 0) {
-  if (info) info.spent = 0
+  if (info) info.spent = info.setHeight = 0
   const i = Math.floor(tau / period)
   const age = tau - arrival(i)
   // Replace a coincident set instead of stacking two extremes.
@@ -91,15 +104,20 @@ float randomSet(float i){
 vec3 setPulse(float age,float shoal,float along,float lag,float span,float amplitude,bool big){
  if(abs(age)>5.1||amplitude==0.)return vec3(0.);
  float broken=big?smoothstep(.78,.99,shoal):0.;
+ float front=(3.25-.75*shoal)*span;
  float tail=(4.36+.72*broken)*span;
- float width=age<0.?(3.25-.75*shoal)*span:tail;
+ float width=age<0.?front:tail;
  float u=age/width, q=big?.3+.1*broken:.44-.09*shoal;
- float a=max(0.,1.-u*u/(q*q)),b=max(0.,1.-u*u);
+ float pitch=smoothstep(.44,.81,shoal)*(1.-smoothstep(.87,1.,shoal));
+ float lead=q*front*(big?.41:.32)*pitch;
+ float side=age< -lead?q*front-lead:q*tail+lead;
+ float v=(age+lead)/side;
+ float a=max(0.,1.-v*v),b=max(0.,1.-u*u);
  float scale=amplitude*(1.-.42*broken)*(.88+.16*shoal)*(.98+.109*along)/(1.-q);
  float surge=scale*(a*a*a-q*b*b*b);
  float back=(age+lag)/(tail*q);
  float loss=lag>0.?smoothstep(.08,.68,back)*smoothstep(.012,.09,surge):0.;
- return vec3(surge,scale*6.*u/width*(q*b*b-a*a/(q*q)),loss);
+ return vec3(surge,scale*6.*(q*u*b*b/width-v*a*a/side),loss);
 }
 vec3 longWave(float tau,float shoal,float along,float lag){
  float i=floor(tau/57.);
