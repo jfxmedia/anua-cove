@@ -22,7 +22,7 @@ export function shoreKernel(s) {
     'foam',
     'nextFoam',
     'data',
-    'current',
+    'currentFrames',
   ]
   const surveyKeys = ['signal', 'active', 'dose', 'bytes']
   const modelKeys = ['bed', 'depth', 'u', 'v', 'c', 'next', 'qx', 'qz', 'mass', 'head', 'speed']
@@ -94,7 +94,8 @@ export function shoreKernel(s) {
   }
   s.front = s.data.subarray(4 * s.w * s.h)
   s.map.image.data = s.data
-  s.currentMap.image.data = s.current
+  s.current = s.currentFrames.subarray(0, 4 * s.w * s.h)
+  s.currentMap.image.data = s.currentFrames
   contact.forcing.image.data = contact.signal
   contact.wet.image.data = contact.bytes
   for (const m of models) {

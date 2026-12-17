@@ -40,7 +40,7 @@ export function shade(plane, copy, enabled) {
     if(studyOn && channel>0.){
       vec2 dims=vec2(textureSize(poolMap,0));
       vec2 st=clamp((p-springOrigin+.046*a)/${channelBounds.dx},vec2(.5),vec2(springWidth-.5,${height - 0.5}));
-      fines=textureLod(poolMap,(st+vec2(dims.x-springWidth,${height}.))/dims,0.).rg;
+      fines=channel*textureLod(poolMap,(st+vec2(dims.x-springWidth,springHeight))/dims,0.).rg;
       float opacity=1.-exp(-fines.r*min(.68,optical)*7.4);
       vec3 clay=air*vec3(.31,.213,.106)*(.38+.62*vis);
       water=mix(water,clay,opacity*(.89+.11*clamp(.5+b.y,0.,1.)));

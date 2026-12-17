@@ -60,15 +60,16 @@ export class FoamDrift {
     this.next = old
   }
 
-  // Two RGBA8 rectangles above the spring in the existing pool map. Pair
+  // Two RGBA8 rectangles in the shared pool map. Pair
   // high and low bytes so interpolating the map also interpolates metres.
-  write(atlas, left, top, w, h) {
+  write(atlas, left, top, w, h, horizontal = false) {
     const { data, width } = atlas
     for (let k = 0; k < 2; k++) {
       const x = this.fields[2 * k],
         z = this.fields[2 * k + 1]
+      const start = left + top * width + k * (horizontal ? w : h * width)
       for (let row = 0; row < h; row++) {
-        let j = 4 * (left + (top + row + k * h) * width)
+        let j = 4 * (start + row * width)
         for (let i = row * w; i < (row + 1) * w; i++) {
           const a = Math.round(32768 + 16384 * x[i])
           const b = Math.round(32768 + 16384 * z[i])

@@ -44,10 +44,13 @@ export class Swash {
     // Re-entry follows the same world-space index on both shores.
     this.advected = new Uint8Array(n)
     this.offshoreFoam = new Map()
-    this.current = new Uint8Array(this.w * this.h * 4)
+    // Physics reads the leading layers. Keep the preceding optical sample
+    // in the same array texture so spray and waves never wait for a blend.
+    this.currentFrames = new Uint8Array(n * 8)
+    this.current = this.currentFrames.subarray(0, n * 4)
     this.velocityX = new Float32Array(n)
     this.velocityZ = new Float32Array(n)
-    this.currentMap = layered(this.current, this.w, this.h, this.pages)
+    this.currentMap = layered(this.currentFrames, this.w, this.h * 2, this.pages * 2)
     this.currentMap.minFilter = this.currentMap.magFilter = T.LinearFilter
     this.map = layered(this.data, this.w, this.h * 2, this.pages * 2)
     this.map.minFilter = this.map.magFilter = T.LinearFilter
@@ -122,14 +125,18 @@ export class Swash {
       this.roaming = new TidePool(this.rocks, compact, { ...shoreWindow, left: 0, south: 0 })
       this.window = shoreWindowMotion(this)
     }
-    // Side-by-side views use one sampler even on devices with a limit of 16.
-    const w = 3 * (pool.w + sand.w) + spring.w,
-      h = Math.max(4 * (pool.h + (this.roaming?.h ?? 0)), 4 * sand.h + 4 + (15 * this.w) / 96)
-    if (
-      Math.max(sand.w, this.roaming?.w ?? 0) > spring.w ||
-      spring.h + 2 * (sand.h + (this.roaming?.h ?? 0)) > h
+    // One shared map. The spring owns two full rectangles (water and
+    // suspended material). Stack the fixed drift paths after both. The
+    // moving paths fit side by side beyond the sand contact and glow.
+    const w = 3 * (pool.w + sand.w) + spring.w
+    const windowRows = this.roaming?.h ?? 0
+    const h = Math.max(
+      4 * (pool.h + windowRows),
+      4 * sand.h + 4 + (15 * this.w) / 96 + windowRows,
+      2 * spring.h + 2 * sand.h,
     )
-      throw Error('No space for foam drift above the spring')
+    if (sand.w > spring.w || 2 * (this.roaming?.w ?? 0) > 3 * sand.w)
+      throw Error('Foam paths exceed the available map width')
     this.atlas = new T.DataTexture(new Uint8Array(w * h * 4), w, h)
     this.atlas.minFilter = this.atlas.magFilter = T.LinearFilter
     this.kernel = accelerate ? shoreKernel(this) : null
@@ -149,7 +156,7 @@ export class Swash {
     for (let j = 0; j < stream.h; j++)
       data.set(stream.bytes.subarray(j * row, (j + 1) * row), 4 * width * j + x)
     const b = this.sand
-    b.drift.write(this.atlas.image, width - stream.w, stream.h, b.w, b.h)
+    b.drift.write(this.atlas.image, width - stream.w, 2 * stream.h, b.w, b.h)
     this.atlas.needsUpdate = true
   }
   writeWindow() {
@@ -158,7 +165,7 @@ export class Swash {
     const stride = 12 * b.w
     for (let j = 0; j < b.h * 4; j++)
       data.set(b.bytes.subarray(j * stride, (j + 1) * stride), 4 * width * (4 * this.pool.h + j))
-    b.drift.write(this.atlas.image, width - this.spring.w, this.spring.h + 2 * this.sand.h, b.w, b.h)
+    b.drift.write(this.atlas.image, 3 * this.pool.w, this.atlas.image.height - b.h, b.w, b.h, true)
     this.atlas.needsUpdate = true
   }
   local(x, z) {
@@ -187,6 +194,8 @@ export class Swash {
     for (let j = 0; j < this.current.length; j += 4) {
       this.current[j] = this.current[j + 1] = 128
     }
+    this.currentFrames.set(this.current, this.current.length)
+    this.currentInterval = 0
     this.currentMap.clearLayerUpdates()
     this.map.clearLayerUpdates()
     this.currentMap.userData.resident = this.map.userData.resident = false
@@ -257,6 +266,25 @@ export class Swash {
     else this.offshoreFoam.set(i, next)
     this.writeFoam(i, Math.round(255 * next))
   }
+  // Reconstruct the slower survey between ticks. Keep first frames,
+  // seeks and long gaps live instead of interpolating stale currents.
+  currentBlend(time) {
+    return this.currentInterval ? clamp((time - this.last) / this.currentInterval) : 1
+  }
+  saveCurrent() {
+    const { currentFrames, current, sectors, w, pageSize } = this
+    if (!sectors.indexed) {
+      currentFrames.set(current, current.length)
+      return
+    }
+    // Match the rows sent by uploadPage. A sleeping sector and its
+    // previous sample stay untouched together until it becomes active.
+    for (const { layer, water } of sectors.ranges) {
+      if (!water) continue
+      const at = 4 * (layer * pageSize + water.start * w)
+      currentFrames.copyWithin(current.length + at, at, at + 4 * water.count * w)
+    }
+  }
   update(time, hour = 9.7, player = null) {
     if (time < this.last) this.reset()
     this.sectors.select(player)
@@ -272,6 +300,8 @@ export class Swash {
     const first = this.last < 0
     const dt = first ? 0.07 : time - this.last
     if (dt < 0.045) return
+    this.currentInterval = first || dt > 0.1 ? 0 : dt
+    if (this.currentInterval) this.saveCurrent()
     this.last = time
     const rate = dryingRate(hour)
     // Exposed water drains rapidly into sand. Pore water persists much longer.
@@ -298,7 +328,7 @@ export class Swash {
     const temp = this.foam
     this.foam = this.nextFoam
     this.nextFoam = temp
-    uploadPage(this.currentMap, this.sectors)
+    uploadPage(this.currentMap, this.sectors, 2)
     uploadPage(this.map, this.sectors, 2)
   }
   reference(time, dt, rate, first, decay, drainFilm, surgeDecay, fDecay, momentum) {

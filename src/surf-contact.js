@@ -118,9 +118,41 @@ export function surfContact(s) {
   let last,
     prevX,
     prevZ,
-    active = false
+    active = false,
+    interpolate = false,
+    scrollX = 0,
+    scrollZ = 0,
+    shown = 1
   function reset() {
     last = undefined
+  }
+  // After the swap, old holds the latest solve and next still holds its
+  // predecessor. Align the overlapping world cells before blending only
+  // the visible load. Advection and spray always use the unfiltered solve.
+  function present(blend) {
+    if (!interpolate || last === undefined || blend === shown) return
+    shown = blend
+    const { data, width } = atlas
+    const offset = 2 * (scrollX + size * scrollZ)
+    const x0 = Math.max(0, -scrollX),
+      x1 = Math.min(size, size - scrollX)
+    const z0 = Math.max(0, -scrollZ),
+      z1 = Math.min(size, size - scrollZ)
+    let changed = false
+    for (let b = z0; b < z1; b++) {
+      let out = 4 * (left + x0 + (top + b) * width) + 2
+      for (let a = x0; a < x1; a++, out += 4) {
+        const k = 2 * (a + b * size)
+        const j = k + offset
+        const sand = Math.round(255 * (next[j] + blend * (old[k] - next[j])))
+        const seam = Math.round(255 * (next[j + 1] + blend * (old[k + 1] - next[j + 1])))
+        if (data[out] === sand && data[out + 1] === seam) continue
+        data[out] = sand
+        data[out + 1] = seam
+        changed = true
+      }
+    }
+    if (changed) s.atlas.needsUpdate = true
   }
   function advance(p, crest) {
     const time = s.last
@@ -252,10 +284,14 @@ export function surfContact(s) {
     const tmp = old
     old = next
     next = tmp
-    if (visible || active) s.atlas.needsUpdate = true
+    if (visible || active || shown < 1) s.atlas.needsUpdate = true
+    interpolate = !fresh && (visible || active)
+    scrollX = dx
+    scrollZ = dz
+    shown = 1
     active = visible
     for (let j = 0; j < count; j++) events[j].next = j + 1 < count ? events[j + 1] : null
     if (count) return events[0]
   }
-  return { advance, reset, uv, shift }
+  return { advance, present, reset, uv, shift }
 }
