@@ -4,7 +4,7 @@
 
 [Play on Cloudflare](https://anua-cove.jesf777.workers.dev/) · [Sharing and hosting](docs/HOSTING.md)
 
-Try the full island in [WebGPU](https://anua-cove.jesf777.workers.dev/gpu/?hour=9.7) or [WebGL 2](https://anua-cove.jesf777.workers.dev/water/?hour=9.7). Both comparisons start at the same spring in daylight. See [how to compare the two renderers](docs/WEBGPU.md).
+Use current Chrome with WebGPU and hardware acceleration on Android or PC. [Play on PC](https://anua-cove.jesf777.workers.dev/pc/) requests the high-performance adapter. The [spring](https://anua-cove.jesf777.workers.dev/gpu/?hour=9.7) and [water study](https://anua-cove.jesf777.workers.dev/water/?hour=9.7) links open the same island further inland.
 
 The main link opens in **first person** on the sand at the western rocks, facing the slanted boulder and the clear shallows. Walk around the rock on the right to wade in. Use the framed person icon or press **V** to switch to third person. Tap the eye or press **V** again to return. Reload to return to the same beach view. The sun or moon opens the 24-hour slider, camera selector and performance tools. All rendering, movement and water run on the device.
 
@@ -18,7 +18,7 @@ Open **Cove settings** with the gear or **M**. **Render resolution** starts at *
 
 **Return to trail** and the timed walk both start on the inland jungle trail. They keep the selected perspective and reset zoom so runs can be compared. To [cross the island](docs/ISLAND.md), choose **Return to trail**, turn around and walk past the banana groves to the far beach. The whole island is open to exploration.
 
-[WebGL 2 compatibility, coastal renders and 16-unit shader check](docs/compatibility/README.md)
+[WebGPU and ocean texture capacity](docs/WEBGPU.md#texture-capacity)
 
 [Waterline fix, palm shadows, wet reflections and matched camera tests](docs/WATER-LIGHT.md)
 
@@ -134,7 +134,7 @@ The separate single-file download embeds the code and models. Save it as an HTML
 
 ## Install on a Windows laptop
 
-Open the public site in Chrome. Press **M** and select **Install Anua Cove** if Chrome offers it. You can also use Chrome’s **⋮ → Cast, save, and share → Install page as app**. Pin the app to the taskbar. On Windows the installed app and the original launcher both open [Anua Cove for PC](https://anua-cove.jesf777.workers.dev/pc/). WebGPU starts on the western beach with enhanced water. If WebGPU cannot start, the PC page opens the enhanced WebGL 2 island.
+Open the public site in Chrome. Press **M** and select **Install Anua Cove** if Chrome offers it. You can also use Chrome’s **⋮ → Cast, save, and share → Install page as app**. Pin the app to the taskbar. On Windows the installed app and the original launcher both open [Anua Cove for PC](https://anua-cove.jesf777.workers.dev/pc/). WebGPU starts on the western beach with enhanced water.
 
 Reload or relaunch after a release. The small number under the game name matches all live pages and appears in copied coast walk results. Each publish advances the number by 0.001. The local single-file copy stays at the version you downloaded.
 
@@ -142,7 +142,7 @@ Reload or relaunch after a release. The small number under the game name matches
 
 On a dual-GPU Windows laptop, double-click [Anua Cove.cmd](tools/windows/Anua%20Cove.cmd) each time to play. The [included guide](tools/windows/Readme.txt) also gives a manual shortcut. This launcher opens the same online build in a dedicated instance of installed Chrome. Leave ordinary Chrome and Windows graphics settings alone. There is one Cloudflare deployment. The launch file stays on the PC and contains no game code.
 
-Chrome uses the [data directory](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/docs/user_data_dir.md) to [separate browser instances](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/browser/process_singleton.h). The launcher supplies a fresh data directory under local app data and requests the [high-performance GPU](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/content/browser/gpu/gpu_process_host.cc) for that instance. The preference covers any windows in that instance. Keep it dedicated to the game and close it after playing. A normal Chrome tab or installed web app opened from your work profile shares its GPU selection. The game requests high performance in WebGL in every window, but this is a browser hint.
+Chrome uses the [data directory](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/docs/user_data_dir.md) to [separate browser instances](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/chrome/browser/process_singleton.h). The launcher supplies a fresh data directory under local app data and requests the [high-performance GPU](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/content/browser/gpu/gpu_process_host.cc) for that instance. The preference covers any windows in that instance. Keep it dedicated to the game and close it after playing. A normal Chrome tab or installed web app opened from your work profile shares its GPU selection. The PC page requests high performance. The browser and operating system choose the GPU.
 
 Press **M** to check the renderer and internal dimensions. GPU availability depends on [Windows adapter selection](https://chromium.googlesource.com/chromium/src/+/refs/heads/main/gpu/ipc/service/gpu_init.cc), browser support and laptop power settings. On [ASUS laptops](https://www.asus.com/us/support/faq/1043747/), Eco mode can disable the discrete GPU. Compare the same first-person walk on AC power using **B** at matching resolution.
 
@@ -293,7 +293,7 @@ node tools/swim-gallery-check.mjs
 node tools/landscape-check.mjs
 node tools/profile.mjs --after-load
 node tools/offline-check.mjs
-node tools/release-check.mjs
+node --use-system-ca --use-env-proxy tools/release-check.mjs
 ```
 
 The `?verify` flag exposes a local inspection interface for these tests. Earlier studies in `docs` and their capture tools record older builds, including removed settings. The comparison galleries preserve those original captures. The above commands exercise the current game.

@@ -11,7 +11,7 @@ import {
 } from './resolution.js'
 import { waterSettings } from './quality.js'
 import { assets } from './geometry.js'
-import { makeRenderer, createView } from './renderer.js'
+import { createView } from './renderer.js'
 import { freeCamera } from './camera.js'
 import { Walker } from './physics.js'
 import { coveSound } from './sound.js'
@@ -19,7 +19,7 @@ import { controls } from './input.js'
 import { createDisplay, isHandheld } from './display.js'
 import { desktopInstall, windowsLaunch } from './desktop-install.js'
 import { duration, runStep } from './route.js'
-import { settleGpu } from './startup.js'
+import { prepareGpuRenderer } from '../gpu/renderer.js'
 import {
   openingFrames,
   summarize,
@@ -29,36 +29,29 @@ import {
   sectionNames,
   walkSummary,
 } from './telemetry.js'
-import { gpuTiming } from './gpu-timing.js'
+import { createStudy } from '../water/study.js'
 import { takeInvitation, submitWalk } from './private-walk.js'
 import { land } from './coast.js'
 const $ = (id) => document.getElementById(id),
   body = document.body,
   canvas = $('scene')
 const params = new URLSearchParams(location.search)
-const gpuIsland = import.meta.env.MODE === 'water' && import.meta.env.ANUA_GPU
-const pc = gpuIsland && document.documentElement.hasAttribute('data-pc')
-const openPC = import.meta.env.MODE === 'production' && windowsLaunch(window)
-const api = gpuIsland ? 'WebGPU' : 'WebGL 2'
-const invitation = gpuIsland ? null : takeInvitation(location, window.history)
+const pc = document.documentElement.hasAttribute('data-pc')
+const studyStart = document.documentElement.hasAttribute('data-study')
+const openPC = windowsLaunch(window)
+const api = 'WebGPU'
+const invitation = pc || location.pathname === '/gpu/' ? null : takeInvitation(location, window.history)
 const touch = isHandheld()
 body.classList.toggle('touch', touch)
 if (!touch && location.protocol === 'https:') desktopInstall(window, $('install'))
 async function main() {
-  // Install this before allocating the first GPU resources, including on mobile.
-  canvas.addEventListener('webglcontextrestored', () => location.reload())
   const progress = $('loading').querySelector('progress')
   const stage = (label, value) => {
     $('state').textContent = label
     progress.value = value
   }
-  // Check adapter support before starting asset downloads. On WebGPU the
-  // shader library can then load alongside the first models and textures.
-  // Keep the branch static so each bundle includes only its own renderer.
-  const startRenderer =
-    import.meta.env.MODE === 'water' && import.meta.env.ANUA_GPU
-      ? await (await import('../gpu/renderer.js')).prepareGpuRenderer(canvas, showFailure, pc)
-      : () => makeRenderer(canvas)
+  // Check for an adapter before starting the large asset downloads.
+  const startRenderer = await prepareGpuRenderer(canvas, showFailure, pc)
   const [{ renderer, driver }, loaded] = await Promise.all([
     startRenderer(),
     assets((p) => {
@@ -67,14 +60,12 @@ async function main() {
   ])
   $('driver').textContent = driver
   const caps = renderer.capabilities
-  const slots = renderer.isAnuaGPU
-    ? `Per stage · ${caps.enabledTextures} of ${caps.maxTextures} textures, ${caps.enabledSamplers} of ${caps.maxSamplers} samplers enabled`
-    : `Fragment stage · ${caps.maxTextures} texture units available`
+  const slots = `Per stage · ${caps.enabledTextures} of ${caps.maxTextures} textures, ${caps.enabledSamplers} of ${caps.maxSamplers} samplers enabled`
   $('textureLimits').textContent =
     slots + ' · ' + (caps.separateSea ? 'Separate foam and ripple maps' : 'Foam and ripples in one array')
   stage('Preparing light and water', 62)
   await new Promise(requestAnimationFrame)
-  if (import.meta.env.MODE === 'water') loaded.study = (await import('../water/study.js')).createStudy()
+  loaded.study = createStudy()
   const view = createView(renderer, loaded)
   stage('Preparing the coast', 70)
   await new Promise(requestAnimationFrame)
@@ -155,12 +146,7 @@ async function main() {
   }
   const resolution = () => pixels.width + ' × ' + pixels.height
   // The canvas keeps its native size up to the device limits.
-  const gl = gpuIsland ? null : renderer.getContext()
-  const maxSide = gpuIsland
-    ? renderer.capabilities.maxTextureSize
-    : Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), gl.getParameter(gl.MAX_TEXTURE_SIZE))
-  const [maxWidth, maxHeight] = gpuIsland ? [maxSide, maxSide] : gl.getParameter(gl.MAX_VIEWPORT_DIMS)
-  const limits = { width: Math.min(maxSide, maxWidth), height: Math.min(maxSide, maxHeight) }
+  const limits = { width: caps.maxTextureSize, height: caps.maxTextureSize }
   function resize() {
     if (flight) flight.dirty = true
     pixels = renderSize(display, devicePixelRatio, limits, percent)
@@ -291,7 +277,7 @@ async function main() {
       elapsed: 0,
       frames: [],
       workload: [],
-      gpu: gl ? gpuTiming(gl) : renderer.timing(),
+      gpu: renderer.timing(),
       previous: null,
     }
     $('running').querySelector('div').style.width = '0%'
@@ -317,7 +303,7 @@ async function main() {
     lastRun = {
       timestamp: new Date().toISOString(),
       version: $('version').textContent,
-      route: pc ? '/pc/' : gpuIsland ? '/gpu/' : import.meta.env.MODE === 'water' ? '/water/' : '/',
+      route: pc ? '/pc/' : studyStart ? (location.pathname === '/water/' ? '/water/' : '/gpu/') : '/',
       renderPercent: percent,
       effectScale: effects.value,
       effectSizes: view.effects,
@@ -468,7 +454,7 @@ async function main() {
   }
   function pause() {
     if (!ready || benchmark || body.classList.contains('menu')) return
-    if (import.meta.env.MODE === 'water' && loaded.study.running) return
+    if (loaded.study.running) return
     input.clear()
     if (flight) {
       timeline.resume(hour, Date.now())
@@ -564,10 +550,6 @@ async function main() {
     frames.length = 0
     if (document.hidden && benchmark) endTest(false)
   })
-  canvas.addEventListener('webglcontextlost', () => {
-    if (benchmark) endTest(false)
-    note('Rendering interrupted. Waiting for the device…')
-  })
   function draw(run) {
     view.render(player, time, hour, player.pebble, run)
     sound.update(time, hour)
@@ -595,7 +577,7 @@ async function main() {
       frames.length = 0
       sampled = now
     }
-    if (import.meta.env.MODE === 'water' && loaded.study.running) {
+    if (loaded.study.running) {
       loaded.study.frame(now)
     } else if (benchmark) {
       const b = benchmark
@@ -632,7 +614,7 @@ async function main() {
   // Fresh loads start on the sand beside the west outcrop. Reset and the
   // measured walk still use the jungle trail. Entries store x, z, yaw, pitch,
   // wave time and the number of steps used to warm up the shore.
-  const start = params.get('start') ?? (pc ? 'beach' : null)
+  const start = params.get('start') ?? (studyStart ? 'spring' : 'beach')
   const starts = new Map([
     ['east', [11.58, -0.52, 0.16, -0.82, 16.4, 32]],
     ['beach', [-5.1, 1.51, 0.245, -0.43, 1.3, 18]],
@@ -652,25 +634,23 @@ async function main() {
     ['inlet', [-6.9, -4.05, 2.71, -0.63, 2.26, 33]],
     ['wash', [-4.85, -5.4, 2.55, -0.48, 10.91, 25]],
   ])
-  if (import.meta.env.MODE === 'water') {
-    loaded.study.attach({
-      start,
-      starts,
-      player,
-      driver,
-      reset,
-      setPerspective,
-      closeSettings: close,
-      lockOff,
-      note,
-      busy: () => !ready || flight || benchmark || body.classList.contains('menu'),
-      resolution,
-      clock,
-      seek: (t) => {
-        time = t
-      },
-    })
-  }
+  loaded.study.attach({
+    start,
+    starts,
+    player,
+    driver,
+    reset,
+    setPerspective,
+    closeSettings: close,
+    lockOff,
+    note,
+    busy: () => !ready || flight || benchmark || body.classList.contains('menu'),
+    resolution,
+    clock,
+    seek: (t) => {
+      time = t
+    },
+  })
   if (start !== 'trail') {
     const [x, z, yaw, pitch, t, steps] = starts.get(start) ?? starts.get('beach')
     Object.assign(player, { x, z, y: land(x, z) + 1.62, yaw, heading: yaw, pitch })
@@ -745,15 +725,14 @@ async function main() {
         draw()
       },
     }
-    if (import.meta.env.MODE === 'water') window.anua.study = loaded.study
+    window.anua.study = loaded.study
   }
   // Run the actual opening frame behind the cover too. This includes the
   // full-size post passes, caustics and water targets. Don't count the
   // startup queue or advance gameplay physics while waiting on the GPU.
   tick()
   progress.value = 99
-  if (gpuIsland) await renderer.settle()
-  else await settleGpu(gl)
+  await renderer.settle()
   ready = true
   sound.listen()
   last = sampled = performance.now()
@@ -768,23 +747,17 @@ async function main() {
   requestAnimationFrame(tick)
 }
 function showFailure(error) {
-  // Keep the high-performance window playable when WebGPU cannot start.
-  // The comparison page itself always reports an unsupported device.
-  if (pc && !body.dataset.ready) {
-    if (!params.has('start')) params.set('start', 'beach')
-    location.replace('/water/?' + params)
-    return
-  }
-  console.error(error)
+  const state = $('state')
   $('loading').hidden = false
-  $('state').textContent = 'Could not run the cove with ' + api + '. ' + error.message.slice(0, 160)
-  if (gpuIsland) {
-    const link = document.createElement('a')
-    link.href = '/water/'
-    link.textContent = 'Open the WebGL 2 island'
-    link.style.color = 'inherit'
-    $('state').append(document.createElement('br'), link)
-  }
+  const message = String(error?.message ?? error).slice(0, 160)
+  state.textContent = message.includes('WebGPU adapter')
+    ? 'Anua Cove needs WebGPU. Try an updated Chrome browser with hardware acceleration enabled.'
+    : 'Could not run Anua Cove. ' + message
+  const retry = document.createElement('a')
+  retry.href = location.href
+  retry.textContent = 'Retry'
+  retry.style.color = 'inherit'
+  state.append(document.createElement('br'), retry)
 }
 if (openPC) location.replace('/pc/')
 else main().catch(showFailure)

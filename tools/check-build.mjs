@@ -43,11 +43,9 @@ for (const key of assets) {
 }
 const extra = shipped.filter((f) => !assets.includes(f))
 assert(extra.includes('index.html'))
-for (const ext of ['js', 'css']) {
-  const entries = extra.filter((file) => file.startsWith('assets/index-') && file.endsWith('.' + ext))
-  assert.equal(entries.length, 1, ext + ' entry for standalone export')
-  assert(page.includes('/' + entries[0]), entries[0])
-}
+const styles = extra.filter((f) => f.startsWith('assets/index-') && f.endsWith('.css'))
+assert.equal(styles.length, 1)
+assert(page.includes('/' + styles[0]))
 const inlet = await readFile('dist/inlet/index.html', 'utf8')
 const inletEntry = inlet.match(/src="\/(inlet\/app-[a-f0-9]{16}\.js)"/)?.[1]
 assert(inletEntry && extra.includes(inletEntry), 'missing hosted inlet bundle')
@@ -64,34 +62,18 @@ assert(!page.includes(inletEntry), 'main page must load independently')
 assert(!inlet.includes('globalThis.inletFiles='), 'hosted inlet must reuse public assets')
 for (const name of inletFiles) assert(assets.includes('assets/' + name), name)
 const water = await readFile('dist/water/index.html', 'utf8')
-const waterEntry = water.match(/src="\/(water\/app-[a-f0-9]{16}\.js)"/)?.[1]
-assert(waterEntry && extra.includes(waterEntry), 'missing full island water study')
-const bundle = await readFile('dist/' + waterEntry)
-assert.equal(
-  waterEntry,
-  'water/app-' + createHash('sha256').update(bundle).digest('hex').slice(0, 16) + '.js',
-)
-assert(bundle.includes('Drop branch') && water.includes('<base href="/">'))
-assert(
-  !water.includes('src="/assets/index-') && !page.includes(waterEntry) && !inlet.includes(waterEntry),
-)
 const gpu = await readFile('dist/gpu/index.html', 'utf8')
 const gpuEntry = gpu.match(/src="\/(gpu\/app-[a-f0-9]{16}\.js)"/)?.[1]
 assert(gpuEntry && extra.includes(gpuEntry) && gpu.includes('<base href="/">'))
 const gpuBundle = await readFile('dist/' + gpuEntry)
-// The fallback is a link to /water/. Bundling WebGLRenderer here adds over
-// 200 kB of unused JavaScript to every PC and WebGPU launch.
+assert(gpuBundle.includes('Drop branch'))
 assert(!gpuBundle.includes('THREE.WebGLRenderer: Error creating WebGL context'))
+assert(!gpuBundle.includes('webglcontextlost'))
 const shaderEntry = gpuBundle.toString().match(/\/(gpu\/island-[a-f0-9]{16}\.json)/)?.[1]
 assert(shaderEntry && extra.includes(shaderEntry))
 const shaders = await readFile('dist/' + shaderEntry)
-for (const [name, bytes] of [
-  [gpuEntry, gpuBundle],
-  [shaderEntry, shaders],
-]) {
-  assert(name.includes(createHash('sha256').update(bytes).digest('hex').slice(0, 16)))
-  for (const source of [page, inlet, water, bundle]) assert(!source.includes(name))
-}
+assert(shaderEntry.includes(createHash('sha256').update(shaders).digest('hex').slice(0, 16)))
+assert(!inlet.includes(gpuEntry))
 const { modules, programs, required } = JSON.parse(shaders)
 const all = Object.values(programs)
 assert.deepEqual(required, textureRequirements(all))
@@ -103,17 +85,19 @@ for (const p of Object.values(programs)) {
   assert(modules[p.vertex].includes('@vertex') && modules[p.fragment].includes('@fragment'))
 }
 const pc = await readFile('dist/pc/index.html', 'utf8')
-assert(
-  pc.includes('data-pc') && pc.includes('src="/' + gpuEntry + '"') && pc.includes('<base href="/">'),
-)
-assert(!gpu.includes('data-pc'))
+for (const entry of [page, pc, water, gpu]) {
+  assert.deepEqual([...entry.matchAll(/<script[^>]* src="([^"]+)"/g)].map((m) => m[1]), ['/' + gpuEntry])
+  assert.equal(entry.includes('data-pc'), entry === pc)
+  assert.equal(entry.includes('data-study'), entry === water || entry === gpu)
+  assert.equal(entry.includes('<base href="/">'), entry !== page)
+}
 for (const entry of [page, inlet, water, gpu, pc]) {
   assert.deepEqual(
     [...entry.matchAll(/id="version">([^<]+)</g)].map((m) => m[1]),
     [buildVersion],
   )
 }
-assert.equal(extra.length, 11, 'unexpected public files')
+assert.equal(extra.length, 9, 'unexpected public files')
 const digest = createHash('sha256')
 for (const f of shipped)
   digest.update(f + '\0').update(

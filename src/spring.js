@@ -65,7 +65,7 @@ export class Spring {
     return weight >= 1 ? y : tide(x, z, t) * (1 - weight) + y * weight
   }
   reset() {
-    if (import.meta.env?.MODE === 'water') this.study?.reset()
+    this.study?.reset()
     const m = this.model
     this.time = null
     this.stats = { inflow: 0, exchange: 0, skipped: 0, steps: 0 }
@@ -206,10 +206,10 @@ export class Spring {
     while (this.time + this.dt <= t + 1e-7) {
       this.time += this.dt
       this.force(this.time)
-      if (import.meta.env?.MODE === 'water') this.study?.flow.before()
+      this.study?.flow.before()
       this.model.advance(this.dt)
       this.transport()
-      if (import.meta.env?.MODE === 'water') this.study?.after()
+      this.study?.after()
       this.stats.steps++
       dirty = true
     }

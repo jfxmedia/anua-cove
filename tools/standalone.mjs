@@ -15,7 +15,9 @@ for (const name of await readdir(root + '/assets')) {
   const type = mime[extname(name)]
   if (type) files[name] = [type, (await load('assets/' + name)).toString('base64')]
 }
-const js = (await load(html.match(/src="\/(assets\/index-.*?\.js)"/)[1])).toString()
+const js = (await load(html.match(/src="\/(gpu\/app-.*?\.js)"/)[1])).toString()
+const shader = js.match(/\/(gpu\/island-[a-f0-9]{16}\.json)/)[1]
+files.island = ['application/json', (await load(shader)).toString('base64')]
 const css = (await load(html.match(/href="\/(assets\/index-.*?\.css)"/)[1])).toString()
 const icon = 'data:image/svg+xml;base64,' + (await load('mark.svg')).toString('base64')
 

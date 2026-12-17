@@ -49,8 +49,6 @@ try {
       return route.abort()
     }
     if (route.request().isNavigationRequest()) visits.push(url.pathname)
-    // Exercise the redirect on an unavailable adapter without a second game boot.
-    if (url.pathname === '/water/') return route.fulfill({ contentType: 'text/html', body: 'Fallback' })
     return route.fulfill({ path })
   })
   await page.addInitScript(() => {
@@ -74,7 +72,8 @@ try {
   assert(await page.evaluate(() => matchMedia('(display-mode: standalone)').matches))
   await page.goto(origin + '/', { waitUntil: 'commit' })
   await page.waitForURL('**/pc/**')
-  await page.waitForFunction(() => document.body.dataset.ready || location.pathname === '/water/')
+  await page.waitForFunction(() => document.body.dataset.ready || document.querySelector('#state a'))
+  assert.equal(await page.getAttribute('body', 'data-ready'), 'true', await page.locator('#state').textContent())
   assert.deepEqual(visits, ['/', '/pc/'])
   assert.equal(await page.locator('#waterBar').count(), 0)
   assert(await page.locator('#waterCompare').isHidden())
@@ -99,10 +98,11 @@ try {
   assert(game.enhanced && Math.abs(game.x + 5.1) < 0.1 && Math.abs(game.z - 1.51) < 0.1)
   await page.screenshot({ path: out + '/launch.png' })
   await page.goto(origin + '/pc/?unavailable', { waitUntil: 'commit' })
-  await page.waitForURL('**/water/**')
-  assert.equal(new URL(page.url()).searchParams.get('start'), 'beach')
+  await page.waitForSelector('#state a')
+  assert.match(await page.locator('#state').textContent(), /needs WebGPU/)
+  assert.deepEqual(visits, ['/', '/pc/', '/pc/'])
   assert.deepEqual(errors, [])
-  console.log('WebGL fallback passed')
+  console.log('Unsupported adapter stays on the PC route and offers retry')
 } finally {
   await app.close()
 }

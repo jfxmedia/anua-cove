@@ -6,3 +6,13 @@ export async function launch(extra = []) {
     args: ['--enable-unsafe-swiftshader', '--disable-dev-shm-usage', ...extra],
   })
 }
+
+export function launchGpu(extra = []) {
+  return launch([
+    '--enable-unsafe-webgpu',
+    '--use-angle=swiftshader',
+    '--enable-features=Vulkan',
+    '--use-vulkan=swiftshader',
+    ...extra,
+  ])
+}

@@ -1,13 +1,13 @@
 // Verify a fresh launch and a genuine browser reload after moving and changing cameras.
 import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
-import { launch } from './browser.mjs'
+import { launchGpu } from './browser.mjs'
 import { land } from '../src/coast.js'
 const remote = process.env.COVE_URL
 const base = remote || 'http://127.0.0.1:3000/'
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy
-const browser = await launch(remote && proxy ? ['--proxy-server=' + new URL(proxy).origin] : [])
-const root = 'docs/start'
+const browser = await launchGpu(remote && proxy ? ['--proxy-server=' + new URL(proxy).origin] : [])
+const root = 'captures/start'
 const label = remote ? 'public' : 'local'
 const errors = []
 const report = { base, browser: browser.version(), errors }
@@ -36,15 +36,15 @@ try {
   const state = () =>
     page.evaluate(() => {
       const { player: p, view, renderer } = anua
-      const g = renderer.getContext()
+      const canvas = renderer.domElement
       return {
         pos: [p.x, p.y, p.z],
         angles: [p.yaw, p.pitch],
         eye: view.camera.position.toArray(),
         third: p.third,
         firstSelected: document.getElementById('firstPerson').getAttribute('aria-pressed'),
-        size: [g.drawingBufferWidth, g.drawingBufferHeight],
-        gl: g.getError(),
+        size: [canvas.width, canvas.height],
+        webgpu: renderer.isAnuaGPU,
       }
     })
   for (const step of ['launch', 'reload']) {
@@ -61,7 +61,7 @@ try {
     assert.deepEqual(data.pos, [-5.1, land(-5.1, 1.51) + 1.62, 1.51])
     assert.deepEqual(data.angles, [0.245, -0.43])
     assert.deepEqual(data.eye, data.pos)
-    assert.equal(data.gl, 0)
+    assert.equal(data.webgpu, true)
     assert.equal(data.third, false)
     assert.equal(data.firstSelected, 'true')
     if (step === 'reload') break
@@ -79,7 +79,7 @@ try {
     assert(changed.third && changed.pos[2] < data.pos[2] - 0.5)
     assert.notDeepEqual(changed.eye, changed.pos)
     assert.equal(changed.firstSelected, 'false')
-    assert.equal(changed.gl, 0)
+    assert.equal(changed.webgpu, true)
   }
   assert.deepEqual(errors, [])
   await writeFile(root + '/' + label + '.json', JSON.stringify(report, null, 2))
