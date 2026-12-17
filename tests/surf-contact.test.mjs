@@ -117,7 +117,7 @@ test('sand needs energy and a shallow bed, with weaker resuspension in fast back
   assert(pickup(0.03, 0.08, 0, 0, 1) > 0.5)
 })
 
-test('a moving tile keeps world history, clears sand before foam and never replays spray', () => {
+function flatAtlas() {
   const s = flat(384)
   const atlas = { width: 350, height: 216, data: new Uint8Array(350 * 216 * 4).fill(73) }
   Object.assign(s, {
@@ -129,6 +129,118 @@ test('a moving tile keeps world history, clears sand before foam and never repla
     atlas: { image: atlas },
     last: 0,
   })
+  return s
+}
+
+test('separate folds can break together and carry their shared tangential drift', () => {
+  const s = flatAtlas()
+  const field = surfContact(s)
+  const spray = rockSpray({ cells: [], rocks: { outlets: [] }, flow: { map: { image: {} } } }, false)
+  const p = { x: 0, z: 0 }
+  const hits = []
+  function tick(time) {
+    s.last = time
+    spray.step(
+      time,
+      p,
+      () => {},
+      (e) => hits.push(e),
+      field.advance(p),
+    )
+  }
+  function meet(x) {
+    const i = surveyIndex(x, 0.125, s.w, 1)
+    s.velocityX[i - 2] = 0.5
+    s.velocityX[i + 2] = -0.5
+    s.velocityZ[i - 2] = s.velocityZ[i + 2] = 0.25
+  }
+  tick(0)
+  meet(-1.125)
+  meet(-0.875) // same seam
+  meet(0.125)
+  tick(0.05)
+  assert.equal(hits.length, 2)
+  assert(hits.every((hit) => !hit.wall && hit.nx === 1 && hit.along === 0.125))
+  meet(1.375)
+  tick(0.1)
+  assert.equal(hits.length, 3)
+  assert.equal(hits[2].x, 1.375)
+  tick(0.15)
+  assert.equal(hits.length, 3)
+})
+
+test('spray inherits the moving waterline between survey cells and bounds steep rises', () => {
+  const spray = rockSpray(
+    {
+      cells: [],
+      rocks: { outlets: [] },
+      flow: { map: { image: {} } },
+      level: (x, z, t) => 0.08 + (t - 1) * (x === 0 ? 0.7 : 2),
+    },
+    false,
+  )
+  const p = { x: 0, z: 0 }
+  const hits = []
+  const drops = []
+  const hit = { ...p, y: 0.035, nx: 1, nz: 0, power: 0.5, rise: 0.3, along: 0 }
+  spray.step(0.95, p, () => {})
+  spray.step(
+    1,
+    p,
+    (d) => drops.push(d),
+    (e) => hits.push(e),
+    { ...hit, next: { ...hit, x: 1 } },
+  )
+  assert.equal(hits.length, 2)
+  assert.equal(hits[0].y, 0.08)
+  assert(Math.abs(hits[0].up - 0.7) < 1e-6)
+  assert.equal(hits[1].up, 1.35)
+  assert(drops.length && drops.every((d) => d.y > 0.08 && d.vy > 0.7))
+})
+
+test('a redirected current can strike the lee side of a rock once, only while rising', () => {
+  const s = flat(24)
+  const i = 12 + 8 * s.w
+  const p = { x: 0, z: 0 }
+  const data = new Uint8Array(4 * s.pageSize)
+  data.set([176, 192], 4 * i)
+  s.flow.map = { image: { data } }
+  s.flow.distance[i] = 1
+  s.surge = new Float32Array(s.pageSize).fill(1)
+  s.current = new Uint8Array(4 * s.pageSize).fill(255)
+  s.cells = [{ ...p, i, fx: 0.6, fz: 0.8, y: 0 }]
+  s.rocks = { outlets: [] }
+  s.local = () => ({ index: () => i })
+  s.level = () => 0.16
+  const spray = rockSpray(s, false)
+  const hits = []
+  const tick = (time) =>
+    spray.step(
+      time,
+      p,
+      () => {},
+      (e) => hits.push(e),
+    )
+  tick(0)
+  s.velocityX[i] = 1
+  tick(0.01)
+  assert.equal(hits.length, 0)
+  s.velocityX[i] = -1
+  tick(0.02)
+  tick(0.03)
+  assert.equal(hits.length, 1)
+  assert(hits[0].wall && hits[0].power > 0.4)
+  assert.equal(hits[0].nx, 0.6)
+  assert.equal(hits[0].nz, 0.8)
+  assert.equal(hits[0].along, 0.49 * 0.8)
+  s.contact.signal[4 * i + 3] = 100
+  tick(0.31)
+  assert.equal(hits.length, 1)
+})
+
+test('a moving tile keeps world history, clears sand before foam and never replays spray', () => {
+  const s = flatAtlas()
+  const { image: atlas } = s.atlas
   const field = surfContact(s)
   const p = { x: 0, z: 0 }
   const x = -0.125,

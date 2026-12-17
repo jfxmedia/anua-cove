@@ -21,6 +21,7 @@ import { breakerPatches } from './breaker-patches.js'
 import { swashFrontGLSL } from './swash-front.js'
 import { surfContact } from './surf-contact.js'
 import { rockSpray } from './spray.js'
+import { impactSpray } from './impact-spray.js'
 import { rockSheets } from './rock-sheets.js'
 import { rng, land, inset } from './coast.js'
 const waveVert =
@@ -142,7 +143,7 @@ void main(){
  // The travelling sea resolves a new front every frame. Using the last
  // packed break here also leaves a stationary copy until the next tick.
  float face=(1.-pool)*(1.-channel)*smoothstep(.014,.062,waterDepth)*
-            (1.-smoothstep(.84,1.38,waterDepth))*smoothstep(.025,.096,length(gradient))*
+            (1.-smoothstep(.84,1.38,waterDepth))*smoothstep(.019,.081,length(gradient))*
             max(smoothstep(.02,.16,pulse.y),smoothstep(.026,.092,pulse.x)*smoothstep(-.18,.0,pulse.y));
  breaking=mix(breaking,liveBreak,face);
  vec4 raft=vec4(0.);
@@ -374,12 +375,16 @@ void main(){
  // lip has passed. Use the same travelling cells for the film above it.
  vec2 transport=mix(velocity,slide,.65*eddy)*(1.+.46*jet);
  vec3 microFilm=advect(p+a*.064,transport,.81,1.65,.13);
- // New foam moves with the wave until it is shed into the surface
- // current. Arrival time follows the refracted front across the shelf.
- // Height stretches the pattern down a steep face without resampling
- // a whole texture offset every time the coarse velocity changes.
+ // In the moving wave frame the white roller feeds a film that slips
+ // down the front. Different drift speeds shear the large clumps apart.
  vec2 faceUV=vec2(p.x+.12*p.y,1.18*(arrival-t)-.56*crest);
- if(face>.001)microFilm=mix(microFilm,foamAt(1.52*faceUV+.04*a).rgb,face);
+ vec2 filmUV=faceUV;
+ vec3 clots=vec3(0.);
+ if(face>.001){
+   clots=foamAt(.57*faceUV+vec2(.038,-.13)*t+.042*b).rgb;
+   filmUV+=vec2(-.036,-.36)*t+.067*(clots.rb-.5)+.041*a;
+   microFilm=mix(microFilm,foamAt(filmUV*vec2(1.72,1.32)).rgb,face);
+ }
  float bubbles=microFilm.b;
  // A moving bore lifts sand just behind the millimetre-thin contact.
  // Mix into the transmitted ray below the air, reflections and foam.
@@ -466,8 +471,8 @@ void main(){
  vec3 f=advect(current,transport+shear,.64,.58,.0);
  vec3 g=advect(current+.09*b,transport,.42,.237,.38);
  if(face>.001){
-   f=mix(f,foamAt(.61*faceUV+.041*b).rgb,face);
-   g=mix(g,foamAt(.26*faceUV+.026*a).rgb,face);
+   f=mix(f,clots,face);
+   g=mix(g,foamAt(.34*faceUV+vec2(-.026,-.048)*t+.026*a).rgb,face);
  }
  float rim=(1.-smoothstep(.003,.052+(g.r-.28)*.096,column))*(1.-smoothstep(14.,30.,here));
  float impactAir=sat(.6*speedMask+.78*collision+.46*breaking+.29*history.g);
@@ -610,15 +615,25 @@ void main(){
    foam=max(foam,bow*froth);
    white+=bow*(.22*fill+(.21+.58*cell.x*fine)*ivory);
  }
- // Keep the sloping face clear below the crest. The first pockets of air
- // follow the rising wave, even outside the range of the folded mesh.
+ // Foam collects at the high point. As the roller overturns, leave
+ // irregular, open cells across the rising face underneath it.
  if(pulse.x>.035 && waterDepth<1.38 && channel<1. && pool<1.){
    float clump=smoothstep(.39,.68,.54*f.r+.28*g.r+.18*microFilm.r+.21*(spill-.5));
    float beads=smoothstep(.18,.69,.36*microFilm.g+.29*f.b+.35*bubbles);
    float crown=crestAir(pulse,waterDepth,clump,beads)*(1.-channel)*(1.-pool)*sat(foamAmount);
-   crown*=.68+.32*sat(history.g+activeSurf+.5*speedMask);
-   foam=max(foam,crown);
-   white+=crown*(.21*fill+.38*ivory);
+   float entrain=smoothstep(.035,.105,pulse.x)*smoothstep(.16,.38,pulse.x/max(.04,waterDepth));
+   float spillDown=face*entrain*smoothstep(.038,.26,pulse.y);
+   float fray=smoothstep(.24,.69,.54*clump+.32*g.g+.28*f.g);
+   float net=smoothstep(.29,.77,.71*microFilm.g+.35*f.g+.18*bubbles);
+   float frothing=spillDown*(.23+.77*fray)*(.09+.23*beads+.68*net)*sat(foamAmount);
+   float airFilm=max(frothing,crown*(.84+.16*sat(history.g+activeSurf+.5*speedMask)));
+   float near=1.-smoothstep(.003,.012,pixelWidth);
+   if(near*airFilm>.003){
+     vec2 cell=swashBead(.8*(filmUV+.015*microFilm.rg),1.25*t,.8*pixelWidth);
+     airFilm=mix(airFilm*(1.-.48*near*cell.y),1.,near*cell.x*airFilm);
+   }
+   foam=max(foam,airFilm);
+   white+=airFilm*(.28*fill+.46*ivory);
  }
  water=mix(water,white,foam*smoothstep(.001,.025,thickness));
  water*=1.-.42*faceWindow*(1.-.7*foam);
@@ -825,6 +840,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   swash.spring?.study?.shade(plane.material, copy.material)
   let random = rng(1234)
   const wash = rockSpray(swash, compact)
+  const mistDrops = impactSpray(waterScene, params)
   const sheets = rockSheets(swash)
   const lips = spillingCrests(waterScene, params, swash, sheets)
   const entry = stoneEntry(waterScene, params, swash)
@@ -974,7 +990,10 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
       natural: true,
     })
   }
-  function onBreak({ x, y, z, t, power, nx, nz, wall }) {
+  function onBreak(hit) {
+    const { x, y, z, t, power, nx, nz, wall } = hit
+    mistDrops.burst(hit)
+    sheets.crossing(hit)
     if (power > 0.47) air.burst(x, y, z, t, power * 0.72, nx, nz)
     if (wall) haze.burst(x, y, z, t, power)
     else wavelets.wake.collide(x, z, t, power, nx, nz)
@@ -986,8 +1005,10 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     u.flashBlend.value = flashes.advance(t, u.plankton.value, p)
     u.flashShift.value.set(flashes.shift.x, flashes.shift.z)
     entry.step(t, wavelets.wake)
+    mistDrops.begin(t)
     wash.step(t, p, emit, onBreak, crossing)
-    sheets.step(t, p, emit)
+    sheets.step(t, p, emit, mistDrops.rock)
+    mistDrops.draw(p)
     breakers?.begin(t, p)
     lips.step(t, p, collapse, breakers?.release)
     swash.spring?.study?.step(t, p, impact, emit, wavelets.wake)
@@ -1056,6 +1077,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     surf.reset()
     wavelets.reset()
     wash.reset()
+    mistDrops.reset()
     sheets.reset()
     lips.reset()
     breakers?.reset()

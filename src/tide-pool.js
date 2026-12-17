@@ -232,7 +232,7 @@ export class TidePool {
   }
   // Generate at compressing, fast, shallow fronts and shear layers.
   // The concentration then travels with the solver's conserved face flux.
-  recordStrike(i, power, nx, nz) {
+  recordStrike(i, power, nx, nz, rise) {
     const { strikes, w, dx, bounds, time } = this
     const x = bounds.left + ((i % w) + 0.5) * dx
     const z = bounds.south + (Math.floor(i / w) + 0.5) * dx
@@ -252,7 +252,7 @@ export class TidePool {
       for (let j = 1; j < 4; j++) if (strikes[j].power < strikes[slot].power) slot = j
       if (power <= strikes[slot].power) return
     }
-    strikes[slot < 0 ? strikes.length : slot] = { x, z, nx, nz, power, time }
+    strikes[slot < 0 ? strikes.length : slot] = { x, z, nx, nz, power, time, rise }
   }
   whitewater(dt) {
     const { u, v, depth, c, n, w } = this.model
@@ -297,7 +297,7 @@ export class TidePool {
           nz = vz * norm
         }
         fold = 0.65 * smooth(0.1, 0.32, squeeze) * smooth(0.015, 0.16, rise) * smooth(0.01, 0.035, d)
-        if (fold > 0.18) this.recordStrike(i, fold / 0.65, nx, nz)
+        if (fold > 0.18) this.recordStrike(i, fold / 0.65, nx, nz, rise)
       }
       front[i] = d > 0.01 ? max(fold, front[i] * drain) : 0
       const curl = (v[i + 1] - v[i - 1] - u[i + w] + u[i - w]) * k

@@ -56,6 +56,9 @@ export function crossing(s, i, step, depth, rise, hit) {
     const norm = 1 / Math.sqrt(dx * dx + dz * dz)
     hit.nx = dx * norm
     hit.nz = dz * norm
+    // The middle cell can be nearly at rest. Carry the seam with the
+    // tangential current shared by the two incoming sheets.
+    hit.along = hit.nx * v[l] - hit.nz * u[l]
   }
   // A weak meeting can lift a clear lip well before it entrains air.
   // Use part of the long-wave head u*sqrt(h/g) for the unresolved crest.
@@ -103,7 +106,9 @@ export function surfContact(s) {
     (top + size / 2) / atlas.height,
   ]
   const shift = { x: 0, z: 0 }
-  const event = { power: 0 }
+  // Keep the strongest separate patches, as in the basin solver. Reuse
+  // these four records across ticks, including when the tile scrolls.
+  const events = Array.from({ length: 4 }, () => ({}))
   const hit = { nx: 0, nz: 0, lift: 0 }
   const indices = new Int32Array(size * size)
   let pressure = new Float32Array(indices.length),
@@ -113,11 +118,9 @@ export function surfContact(s) {
   let last,
     prevX,
     prevZ,
-    nextSpray = 0,
     active = false
   function reset() {
     last = undefined
-    nextSpray = 0
   }
   function advance(p, crest) {
     const time = s.last
@@ -137,8 +140,7 @@ export function surfContact(s) {
     const settle = fresh ? 0 : Math.exp(-dt / 0.19)
     const w = s.w,
       signal = s.contact.signal
-    event.power = 0
-    if (fresh) nextSpray = time + 0.04
+    let count = 0
     const moved = fresh || dx !== 0 || dz !== 0
     pressure.fill(0)
     let visible = false
@@ -214,20 +216,34 @@ export function surfContact(s) {
         next[k + 1] = seam
         atlas.data[out] = Math.round(255 * sand)
         atlas.data[out + 1] = Math.round(255 * seam)
-        // Pick one nearby fresh impact. The spray pass coalesces it
-        // with any overlap from the existing basin or rock emitters.
-        if (time < nextSpray || fold < 0.58 || remnant > 0.23) continue
+        // Only newly entrained air can eject spray. A second fold can
+        // form in older foam before the first patch has drained away.
+        if (fresh || fold < 0.32 || fold - remnant < 0.24) continue
         const distance2 = (x - p.x) ** 2 + (z - p.z) ** 2
         const power = 0.52 * fold * (1 - smooth(4, 36, distance2))
-        if (power > Math.max(0.14, event.power)) {
-          event.power = power
-          event.x = x
-          event.y = s.previousHeight[i]
-          event.z = z
-          event.nx = hit.nx
-          event.nz = hit.nz
-          event.along = 0.5 * (hit.nx * v - hit.nz * u)
+        if (power <= 0.14) continue
+        let slot = count,
+          weakest = 0
+        for (let j = 0; j < count; j++) {
+          const e = events[j]
+          if ((x - e.x) ** 2 + (z - e.z) ** 2 < 0.38) {
+            slot = j
+            break
+          }
+          if (e.power < events[weakest].power) weakest = j
         }
+        if (slot === events.length) slot = weakest
+        const event = events[slot]
+        if (slot < count && power <= event.power) continue
+        if (slot === count) count++
+        event.power = power
+        event.x = x
+        event.y = s.previousHeight[i]
+        event.rise = rise
+        event.z = z
+        event.nx = hit.nx
+        event.nz = hit.nz
+        event.along = 0.5 * hit.along
       }
     }
     const saved = previous
@@ -236,10 +252,10 @@ export function surfContact(s) {
     const tmp = old
     old = next
     next = tmp
-    if (event.power) nextSpray = time + 0.14
     if (visible || active) s.atlas.needsUpdate = true
     active = visible
-    if (event.power) return event
+    for (let j = 0; j < count; j++) events[j].next = j + 1 < count ? events[j + 1] : null
+    if (count) return events[0]
   }
   return { advance, reset, uv, shift }
 }

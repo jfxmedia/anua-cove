@@ -18,10 +18,15 @@ export function rockSpray(swash, compact) {
   for (const cell of cells) {
     const { i, x, y, z, fx, fz } = cell
     if (y > 0.17 || flow.distance[i] !== 1 || !selected(cell)) continue
-    const nx = (data[i * 4] - 128) / 127,
-      nz = (data[i * 4 + 1] - 128) / 127
-    if (nx * fx + nz * fz > 0.32) continue
-    sites.push({ i, x, y, z, nx, nz, wave: cell.wave })
+    const dx = data[i * 4] - 128,
+      dz = data[i * 4 + 1] - 128
+    const length = Math.hypot(dx, dz)
+    if (length < 1) continue
+    const nx = dx / length,
+      nz = dz / length
+    // The mean wave direction can point away from a face that is
+    // struck by the return or by a jet diverted around another rock.
+    sites.push({ i, x, y, z, nx, nz, lee: nx * fx + nz * fz > 0.32, wave: cell.wave })
   }
   // Discrete droplets torn off a spilling crest. Its longer-lived foam
   // remains in the advected field after the spray has fallen back.
@@ -143,12 +148,22 @@ export function rockSpray(swash, compact) {
       drips++
     }
     while (recent.length && t - recent[0].t >= 0.19) recent.shift()
-    function burst(x, y, z, power, nx, nz, along, wall) {
+    function burst(x, y, z, power, nx, nz, along, wall, rise = 0) {
       if (recent.length >= (compact ? 9 : 16)) return
       for (const hit of recent) {
         if ((x - hit.x) ** 2 + (z - hit.z) ** 2 < 0.38) return
       }
-      const hit = { x, y, z, t, power, nx, nz, wall }
+      // The meeting can lie between survey cells on a steep front.
+      // Launch from the actual waterline. The moving sea can rise
+      // faster than the packed rate, while solved pools supply their
+      // own rise because they only store their latest surface.
+      if (swash.level) {
+        y = swash.level(x, z, t)
+        const moving = (y - swash.level(x, z, t - 1 / 30)) * 30
+        rise = Math.max(rise, moving)
+      }
+      const up = clamp(rise, 0, 1.35)
+      const hit = { x, y, z, t, power, nx, nz, along, wall, up }
       recent.push(hit)
       onBreak?.(hit)
       // The wall turns the flow into a fan. Opposing sheets throw a
@@ -160,6 +175,9 @@ export function rockSpray(swash, compact) {
         const across = speed * (wall ? -0.54 + random() * 1.31 : (random() - 0.5) * 1.18)
         const lateral = along + (random() - 0.5) * speed * (wall ? 0.79 : 1.16)
         const lift = random()
+        // Cap the heavy drops that return momentum to the solver at
+        // the jet speed. Only the fine spray clears the jet itself.
+        const vertical = wall ? 1.33 + 1.27 * lift : (0.74 + 2.48 * lift) * 0.62
         add({
           x: x - nz * offset,
           y: y + 0.009,
@@ -167,7 +185,7 @@ export function rockSpray(swash, compact) {
           t: t + random() * 0.038,
           vx: nx * across - nz * lateral,
           vz: nz * across + nx * lateral,
-          vy: speed * (wall ? 1.33 + 1.27 * lift : (0.74 + 2.48 * lift) * 0.62),
+          vy: Math.min(speed * (wall ? 2.6 : 2), up + speed * vertical),
           r: wall
             ? 0.0016 + 0.0041 * speed * random()
             : 0.0028 + (0.011 - 0.0046 * lift) * speed * random(),
@@ -179,17 +197,17 @@ export function rockSpray(swash, compact) {
     for (const pool of basins) {
       if (pool.breaker.time <= t - dt + 1e-6) continue
       const hits = pool.strikeHistory.length ? pool.strikeHistory : [pool.breaker]
-      for (const { time, power, x, z, nx, nz } of hits) {
+      for (const { time, power, x, z, nx, nz, rise } of hits) {
         if (time <= t - dt + 1e-6 || time > t + 1e-6 || (x - p.x) ** 2 + (z - p.z) ** 2 > 36) continue
         const i = pool.index(x, z)
         if (pool.model.depth[i] < 0.01) continue
         const along = 0.38 * (nx * pool.model.v[i] - nz * pool.model.u[i])
-        burst(x, pool.level(x, z, t), z, power, nx, nz, along, false)
+        burst(x, pool.level(x, z, t), z, power, nx, nz, along, false, rise)
       }
     }
-    if (crossing) {
-      const { x, y, z, power, nx, nz, along } = crossing
-      burst(x, y, z, power, nx, nz, along, false)
+    for (let c = crossing; c; c = c.next) {
+      const { x, y, z, power, nx, nz, along } = c
+      burst(x, y, z, power, nx, nz, along, false, c.rise)
     }
     // Break up a fast tongue entering deeper retained water over a sill.
     const east = swash.spring
@@ -209,10 +227,14 @@ export function rockSpray(swash, compact) {
       }
     }
     const k = compact ? 11 : 17
-    for (const { x, y, z, i, nx, nz, wave } of nearbySites(p)) {
+    for (const { x, y, z, i, nx, nz, lee, wave } of nearbySites(p)) {
       if (Math.abs(x - p.x) > 10 || Math.abs(z - p.z) > 10) continue
       const contact = swash.surge[i]
       if (contact < 0.15) continue
+      const vx = swash.velocityX[i],
+        vz = swash.velocityZ[i]
+      const incoming = -nx * vx - nz * vz
+      if (lee && incoming < 0.15) continue
       const inPool = swash.local(x)?.index(x, z) >= 0
       const level = wave && !inPool ? seaLevel(wave, t) : swash.level(x, z, t)
       if (level < y + 0.019) continue
@@ -234,14 +256,14 @@ export function rockSpray(swash, compact) {
           (0.67 + 0.34 * collision + 0.48 * smooth(0.001, 0.044, bend)),
       )
       const nearby = 1 - 0.75 * smooth(2, 8, Math.hypot(x - p.x, z - p.z))
-      if (drive <= 0 || random() > clamp(k * dt * drive * nearby)) continue
+      // A strong local impact gets one burst even if the rising front
+      // crosses this face in a single tick. Only sample weaker spray.
+      const strike = drive > 0.29 && incoming > 0.19 && nearby > 0.75
+      if (!strike && (drive <= 0 || random() > clamp(k * dt * drive * nearby))) continue
       if (drive > 0.29) {
-        const vx = swash.velocityX[i],
-          vz = swash.velocityZ[i]
-        const incoming = Math.max(0, -nx * vx - nz * vz)
-        const power = clamp(drive * (0.86 + 0.38 * incoming + 0.14 * collision))
+        const power = clamp(drive * (0.86 + 0.38 * Math.max(0, incoming) + 0.14 * collision))
         const along = clamp(0.49 * (nx * vz - nz * vx), -0.75, 0.75)
-        burst(x + 0.063 * nx, level, z + 0.063 * nz, power, nx, nz, along, true)
+        burst(x + 0.063 * nx, level, z + 0.063 * nz, power, nx, nz, along, true, rise)
         continue
       }
       const n = 2 + Math.floor(random() * 6.4 * drive)

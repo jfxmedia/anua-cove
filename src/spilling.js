@@ -5,7 +5,8 @@ import { smooth } from './coast.js'
 import { changedItems } from './dynamic-attributes.js'
 import { nearbySources, pageIndex } from './shore-pages.js'
 import { seaLevel } from './surf.js'
-import { fanStrips } from './rock-sheets.js'
+import { beadGLSL } from './swash-front.js'
+import { crossingStrips, fanStrips } from './rock-sheets.js'
 
 // Follow the surface from the back of the crest to the forward tip,
 // then underneath the falling tongue and back into the steep face.
@@ -59,7 +60,7 @@ function patches(shore) {
 export function spillingCrests(scene, params, shore, sheets) {
   const near = patches(shore)
   const geometry = new T.BufferGeometry()
-  const capacity = limit + fanStrips
+  const capacity = limit + fanStrips + crossingStrips
   const pos = new T.BufferAttribute(new Float32Array(capacity * rows * 6), 3)
   const film = new T.BufferAttribute(new Float32Array(capacity * rows * 6), 3)
   geometry.setAttribute('position', pos.setUsage(T.DynamicDrawUsage))
@@ -88,6 +89,7 @@ export function spillingCrests(scene, params, shore, sheets) {
     fragmentShader:
       first +
       seaMapsGLSL +
+      beadGLSL +
       lipFoamGLSL +
       `
       uniform sampler2D depth;
@@ -104,11 +106,14 @@ export function spillingCrests(scene, params, shore, sheets) {
           if(weight<.025)discard;
           // Follow the folded sheet from shoulder to tip. Its row
           // coordinate survives the turn through vertical and the drop.
-          // Leave a slower drift of bubbles down the moving sheet.
-          vec2 uv=vec2(point.x+.12*point.z,.58*s-.17*t-.09*fold);
-          vec2 chop=chopAt(uv*.87).rg-.5;
-          vec3 cells=foamAt(uv*2.34+.07*chop).rgb;
-          vec3 ripple=foamAt(uv.yx*5.7+vec2(.055*t,.25*s-.07*t)).rgb;
+          // The broad patches turn slowly. The thinner film accelerates
+          // past them as the sheet falls, pulling its holes into strands.
+          vec2 uv=vec2(point.x+.12*point.z,.62*s-.115*fold);
+          vec2 chop=chopAt(uv*.87+vec2(.065,-.15)*t).rg-.5;
+          vec3 pack=foamAt(uv*.81+.085*chop-vec2(.031,.12)*t).rgb;
+          vec2 film=uv+vec2(.043,-.34)*t+.062*chop+.052*(pack.rb-.5);
+          vec3 cells=foamAt(film*vec2(2.15,1.65)).rgb;
+          vec3 ripple=foamAt(film.yx*4.57+vec2(-.29*t,.21*s-.14*t)).rgb;
           vec3 eye=normalize(cameraPosition-point);
           vec3 normal=normalize(cross(dFdx(point),dFdy(point)));
           if(dot(normal,eye)<0.)normal=-normal;
@@ -122,7 +127,6 @@ export function spillingCrests(scene, params, shore, sheets) {
           float bubbles=smoothstep(.21,.62,.36*cells.g+.29*ripple.r+.35*ripple.b);
           // Broad pockets travel with the shoulder. Fine cells fray
           // their boundaries before they tumble down the falling lip.
-          vec3 pack=foamAt(uv*.81+.12*chop).rgb;
           float clump=smoothstep(.34,.66,.60*pack.r+.40*cells.r+.44*chop.x);
           float crown=lipFoam(s,fold,clump,bubbles);
           // Separate the clear lifting face from the falling white threads.
@@ -132,12 +136,21 @@ export function spillingCrests(scene, params, shore, sheets) {
           float streak=smoothstep(.28,.43,s)*(1.-smoothstep(reach-.12,reach,edge));
           float spilling=smoothstep(.07,.78,fold)*fingers*streak;
           float wash=roll*(.12+.88*fold)*(.24+.76*bubbles)*(.28+.72*clump);
-          float foam=max(crown,max(wash,spilling*(.54+.46*bubbles)))*sat(foamAmount);
+          float web=smoothstep(.28,.76,.71*cells.g+.29*pack.g+.18*ripple.g);
+          float veil=streak*fold*(.24+.76*fingers)*(.18+.82*web);
+          float foam=max(1.4*crown,max(wash,spilling*(.54+.46*bubbles))+.6*veil);
+          float pixel=length(fwidth(uv));
+          float fine=1.-smoothstep(.003,.013,pixel);
+          if(fine>.004){
+            vec2 bead=swashBead(.86*(film+.012*ripple.rg),1.43*t,.86*pixel);
+            foam=foam*(1.-.35*fine*bead.y)+fine*bead.x*(.29*web+.57*crown);
+          }
+          foam=sat(foam*sat(foamAmount));
           // Air cuts holes through the thin edge during free fall. Hide
           // the trailing return as the film tears open at impact.
           float tumble=smoothstep(.26,.88,fold)*smoothstep(.4,.65,s);
           float pores=smoothstep(.29,.58,.42*cells.r+.27*ripple.g+.31*cells.b);
-          weight*=mix(1.,max(pores,spilling),tumble);
+          weight*=mix(1.,max(pores,max(veil,spilling)),tumble);
           if(weight<.04)discard;
           float glancing=pow(1.-sat(dot(eye,normal)),4.);
           vec3 body=mix(vec3(.036,.19,.16),vec3(.21,.52,.44),.13+.34*roll+.47*cells.r);
@@ -145,7 +158,7 @@ export function spillingCrests(scene, params, shore, sheets) {
           body=mix(body,ambient*vec3(.66,.87,1.),.44*glancing);
           body*=1.-.41*under;
           weight*=.64+.36*max(foam,roll);
-          vec3 white=(ambient+direct*lit*(.56+.33*max(0.,normal.y)))*(.68+.59*ripple.g+.15*crown);
+          vec3 white=(ambient+direct*lit*(.62+.33*max(0.,normal.y)))*(.82+.45*ripple.g+.19*crown);
           vec3 color=mix(body,white,foam)+direct*lit*gloss*(1.-foam);
           gl_FragColor=vec4(storeLight(color),weight*(.47+.52*foam));
           return;
@@ -154,7 +167,7 @@ export function spillingCrests(scene, params, shore, sheets) {
         // The third coordinate above one spans the width of a rock
         // splash. Carry the holes in the foam with the stretching film.
         bool impact=sheet.z>1.5;
-        if(impact)uv=.87*point.xz+vec2(.18*sheet.z,.23*sheet.x+.43*point.y);
+        if(impact)uv=.87*point.xz+vec2(.18*sheet.z,.23*sheet.x+.43*point.y-.28*t);
         vec3 pores=foamAt(uv).rgb;
         vec3 n=normalize(cross(dFdx(point),dFdy(point)));
         n=normalize(n+.27*(pores-.5));
@@ -163,7 +176,7 @@ export function spillingCrests(scene, params, shore, sheets) {
         float alpha=sheet.y*smoothstep(.0,.26,sheet.x)*mix(1.,airFill,rim);
         if(impact){
           float beads=smoothstep(.18,.62,pores.g+.21*pores.b);
-          airFill=.49+.34*beads+.16*rim;
+          airFill=.63+.23*beads+.14*rim;
           alpha=sheet.y*smoothstep(.0,.21,sheet.x)*(.16*(1.-rim)+1.23*beads);
         }else{
           // The particle solver marks first contact and stretching. A
@@ -184,7 +197,7 @@ export function spillingCrests(scene, params, shore, sheets) {
         vec3 body=vec3(.19,.64,.61)*(ambient+direct*lit*(.37+.8*through));
         vec3 airLight=(ambient+direct*lit*(.44+.4*abs(n.y)))*(.69+.48*pores.g);
         vec3 color=mix(body,airLight,airFill)+direct*lit*flash*(1.28-.8*airFill);
-        gl_FragColor=vec4(storeLight(color),alpha*(.28+.39*airFill));
+        gl_FragColor=vec4(storeLight(color),sat(alpha*(.28+.39*airFill+(impact?.23:0.))));
       }`,
   })
   material.forceSinglePass = true
