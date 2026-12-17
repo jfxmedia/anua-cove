@@ -40,6 +40,9 @@ export function traveler(world, env, loaded, u) {
       foot,
       toe: joints['Toe' + id],
       clavicle: joints['Clavicle' + id],
+      // Across the four knuckles in the MakeHuman bind pose. Reflect
+      // the rotation axis across X so both hands fold toward the palm.
+      knuckles: new V(-0.39, i ? 0.43 : -0.43, i ? -0.81 : 0.81).normalize(),
       fingers: joints['Fingers' + id],
       tips: joints['Tips' + id],
       arm: joints['Arm' + id],
@@ -321,6 +324,7 @@ export function traveler(world, env, loaded, u) {
       const flex = -sign * sin(phi + 0.72)
       elbow.rotation.set(
         -0.47 +
+          0.035 * rest * breath +
           0.11 * gait +
           0.586 * jog +
           0.074 * wade +
@@ -330,7 +334,7 @@ export function traveler(world, env, loaded, u) {
         -sign * (0.15 + 0.128 * jog),
       )
       hand.rotation.set(
-        -0.152 + 0.099 * drive + 0.105 * reach - 0.059 * thrust,
+        -0.152 + 0.099 * drive + 0.047 * flex * gait + 0.105 * reach - 0.059 * thrust,
         sign * (0.15 + 0.085 * flex * gait),
         sign * 0.073,
       )
@@ -359,17 +363,13 @@ export function traveler(world, env, loaded, u) {
         elbow.quaternion.slerp(armTarget.setFromAxisAngle(axis.x, flexion - axis.flex), gait * free)
       }
       swingArms(p, i, jump, lean, reach * landWeight * free)
-      const curl =
-        (0.45 -
-          0.09 * rest +
-          0.29 * jog +
-          0.02 * breath -
-          0.088 * reach +
-          0.31 * thrust +
-          reachArm * (0.23 * cock - 0.2 * release)) *
-        landWeight
-      fingers.rotation.set(0.22 * curl, sign * 0.6 * curl, -sign * 0.67 * curl)
-      tips.rotation.set(0.32 * curl, sign * 0.71 * curl, -sign * 0.81 * curl)
+      // Let the fingertips lead the grip. The right hand opens as the
+      // pebble leaves it, even if the player is running or jumping.
+      const loose = 0.44 + 0.018 * breath + gait * (0.045 + 0.026 * flex) + 0.21 * jog - 0.1 * wade
+      const grip = loose + (1 - loose) * max(jump.grip, reachArm * cock * 0.8)
+      const curl = grip + (0.08 - grip) * reachArm * release
+      fingers.quaternion.setFromAxisAngle(leg.knuckles, 0.92 * curl)
+      tips.quaternion.setFromAxisAngle(leg.knuckles, curl * (1.78 - 0.19 * curl))
     }
     Hips.position.y = pelvis
     legs.forEach(solve)

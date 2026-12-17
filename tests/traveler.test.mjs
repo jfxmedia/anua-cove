@@ -260,3 +260,43 @@ test('brisk walking and running have distinct, frame-rate independent whole-body
     }
   }
 })
+
+test('both hands curl at rest, close through a jump and soften after impact', () => {
+  const { p, pose, bone, point } = fixture()
+  const skin = bone('skin')
+  const { position, skinIndex } = skin.geometry.attributes
+  const v = new T.Vector3()
+  // Track a real fingertip on each side, chosen in the straight bind pose.
+  skin.parent.updateMatrixWorld(true)
+  const hands = ['L', 'R'].map((side) => {
+    const wrist = point('Hand' + side)
+    const joint = skin.skeleton.bones.indexOf(bone('Tips' + side))
+    let longest = 0
+    let tip
+    for (let i = 0; i < position.count; i++) {
+      if (skinIndex.getX(i) !== joint) continue
+      const length = v.fromBufferAttribute(position, i).distanceTo(wrist)
+      if (length > longest) {
+        longest = length
+        tip = i
+      }
+    }
+    return () =>
+      skin.getVertexPosition(tip, v).applyMatrix4(skin.matrixWorld).distanceTo(point('Hand' + side)) / longest
+  })
+  pose(0)
+  const relaxed = hands.map((measure) => measure())
+  assert(relaxed.every((length) => length > 0.74 && length < 0.86))
+  let flight = 0
+  p.jump(0)
+  for (let frame = 1; frame <= 75; frame++) {
+    p.move({ ...forward, forward: 0 }, 1 / 60, frame / 60)
+    pose(frame / 60)
+    if (p.airborne) {
+      flight++
+      for (const measure of hands) assert(measure() < 0.5)
+    }
+  }
+  assert(flight > 30)
+  hands.forEach((measure, i) => assert(Math.abs(measure() - relaxed[i]) < 0.03))
+})
