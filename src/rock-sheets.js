@@ -6,6 +6,11 @@ import { head, channelWeight } from './spring-layout.js'
 export const strips = 8
 const maxFans = 12
 export const fanStrips = maxFans * strips
+// Two short jets per collision share the draw with the rock fans, with
+// independent space so a busy shore cannot crowd out a rock impact.
+const jetStrips = 4
+const maxJets = 8
+export const crossingStrips = maxJets * jetStrips
 
 // Keep the little stones that fall between cells on the rock survey.
 // Larger faces get spaced probes on the transformed scan near tide height.
@@ -80,21 +85,60 @@ export function rockSheets(shore) {
   }
   const near = nearbySources(sites, 7)
   const fans = []
+  const jets = []
   let random = rng(14368),
     last = -Infinity
   function reset() {
-    fans.length = 0
+    fans.length = jets.length = 0
     last = -Infinity
     random = rng(14368)
     for (const a of sites) a.until = -Infinity
   }
-  function step(t, p, emit) {
-    if (shore.last < last) reset()
-    for (let k = fans.length - 1; k >= 0; k--) {
-      const f = fans[k]
+  function advance(list, t) {
+    for (let k = list.length - 1; k >= 0; k--) {
+      const f = list[k]
       f.age = t - f.t
-      if (f.age >= f.life) fans.splice(k, 1)
+      if (f.age >= f.life || f.age < 0) list.splice(k, 1)
     }
+  }
+  // Compression ejects a film either side of the seam. The tangential
+  // velocity passes through both jets. Use the same launch energy as the
+  // spray, with a lower ballistic apex for the coherent water underneath.
+  function crossing({ x, y, z, t, nx, nz, along = 0, up = 0, power, wall }) {
+    if (shore.last < last) reset()
+    if (wall || power < 0.1) return
+    advance(jets, t)
+    if (jets.length >= maxJets) return
+    const speed = Math.sqrt(Math.min(1, power))
+    const phase = 13 * x + 7 * z + 11 * t
+    for (let side = -1; side <= 1; side += 2) {
+      const lift = up + speed * (1.11 + 0.11 * side * Math.sin(phase))
+      const normal = side * speed * 0.48
+      const duration = 0.026 + 0.045 * speed
+      jets.push({
+        x,
+        y,
+        z,
+        t,
+        nx,
+        nz,
+        vx: normal * nx - along * nz,
+        vz: normal * nz + along * nx,
+        lift,
+        width: 0.044 + 0.078 * speed,
+        spread: 0.38 * speed,
+        fade: speed,
+        life: (1.47 * lift) / 9.81 + duration,
+        duration,
+        age: 0,
+        phase: phase + side,
+      })
+    }
+  }
+  function step(t, p, emit, onFan) {
+    if (shore.last < last) reset()
+    advance(fans, t)
+    advance(jets, t)
     if (shore.last === last) return
     last = shore.last
     for (const a of near(p)) {
@@ -132,7 +176,7 @@ export function rockSheets(shore) {
       const y = surface + 0.003
       const duration = 0.078 - 0.027 * steep
       const life = ((2 - 0.72 * steep) * lift) / 9.81 + duration
-      fans.push({
+      const fan = {
         x,
         y,
         z,
@@ -149,7 +193,9 @@ export function rockSheets(shore) {
         duration,
         age: 0,
         phase: 6.28 * random(),
-      })
+      }
+      fans.push(fan)
+      onFan?.(fan)
       a.until = t + life + 0.12 + 0.24 * random()
       shore.bubbles(x, z, 0.34 * power)
       shore.contact.splash(a.x, surface + Math.min(clearance, (lift * lift) / 19.62), a.z, 0.012 * power)
@@ -176,10 +222,10 @@ export function rockSheets(shore) {
 
   // The narrow tongues separate near the apex. Only the droplets
   // continue their full arcs on steep faces, with no long mesh tail.
-  function write(pos, film, count, rows) {
-    for (const f of fans) {
-      for (let i = 0; i <= strips; i++) {
-        const across = (2 * i) / strips - 1
+  function writeFans(pos, film, count, rows, list, columns) {
+    for (const f of list) {
+      for (let i = 0; i <= columns; i++) {
+        const across = (2 * i) / columns - 1
         const finger = 0.5 + 0.5 * Math.sin(f.phase + i * 2.3)
         const lift = f.lift * (0.88 - 0.17 * across * across + 0.23 * finger)
         const delay = Math.abs(across) * (0.016 + 0.011 * Math.sin(f.phase + i * 3.8))
@@ -198,7 +244,7 @@ export function rockSheets(shore) {
             (1 - smooth(0.83, 1, s)) *
             (1 - breakup * (1 - finger ** 2))
           const index = (count * 2 + i * 2) * rows + j
-          if (i < strips) {
+          if (i < columns) {
             pos.setXYZ(index, x, y, z)
             film.setXYZ(index, s, alpha, 3 + across)
           }
@@ -208,9 +254,13 @@ export function rockSheets(shore) {
           }
         }
       }
-      count += strips
+      count += columns
     }
     return count
   }
-  return { step, write, reset, fans }
+  function write(pos, film, count, rows) {
+    count = writeFans(pos, film, count, rows, fans, strips)
+    return writeFans(pos, film, count, rows, jets, jetStrips)
+  }
+  return { step, crossing, write, reset, fans }
 }

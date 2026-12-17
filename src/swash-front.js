@@ -1,3 +1,27 @@
+export const beadGLSL = `
+vec3 bubbleSeed(vec2 cell){
+ vec3 seed=fract(floor(cell).xyx*vec3(.1031,.103,.0973));
+ seed+=dot(seed,seed.yzx+33.33);
+ return fract((seed.xxy+seed.yzz)*seed.zyx);
+}
+// Only the larger bubbles resolve into rims and clear centres. Slowly
+// drain each one on its own clock, fading before its age wraps.
+vec2 swashBead(vec2 p,float time,float pixelWidth){
+ vec2 cell=p*44.;
+ cell.x+=.47*cell.y;
+ vec3 seed=bubbleSeed(cell);
+ float radius=.074+.243*seed.y*seed.y;
+ vec2 d=fract(cell)-.5-(seed.xz-.5)*(.76-1.7*radius);
+ d.x-=.47*d.y;
+ float age=fract(time*(1.1+2.2*seed.x)+seed.z);
+ float dist=length(d)-radius*smoothstep(.0,.21,age);
+ float blur=max(.026,22.*pixelWidth);
+ float rim=1.-smoothstep(.012,.048+blur,abs(dist));
+ float core=1.-smoothstep(-blur,.0,dist);
+ return vec2(rim,core)*smoothstep(.0,.14,age)*(1.-smoothstep(.79,.98,age));
+}
+`
+
 // The advancing toe of a thin sheet on sand, below the scale of the
 // breaking crest mesh. Return the extra surface slope, roll and contact.
 export const swashFrontGLSL = `
@@ -41,27 +65,7 @@ float swashFoam(vec2 front,float patchiness,float lace,float air){
  return ridge*(.25+.59*tuft+.16*air)*(.52+.48*lace);
 }
 
-vec3 bubbleSeed(vec2 cell){
- vec3 seed=fract(floor(cell).xyx*vec3(.1031,.103,.0973));
- seed+=dot(seed,seed.yzx+33.33);
- return fract((seed.xxy+seed.yzz)*seed.zyx);
-}
-// Only the larger bubbles resolve into rims and clear centres. Slowly
-// drain each one on its own clock, fading before its age wraps.
-vec2 swashBead(vec2 p,float time,float pixelWidth){
- vec2 cell=p*44.;
- cell.x+=.47*cell.y;
- vec3 seed=bubbleSeed(cell);
- float radius=.074+.243*seed.y*seed.y;
- vec2 d=fract(cell)-.5-(seed.xz-.5)*(.76-1.7*radius);
- d.x-=.47*d.y;
- float age=fract(time*(1.1+2.2*seed.x)+seed.z);
- float dist=length(d)-radius*smoothstep(.0,.21,age);
- float blur=max(.026,22.*pixelWidth);
- float rim=1.-smoothstep(.012,.048+blur,abs(dist));
- float core=1.-smoothstep(-blur,.0,dist);
- return vec2(rim,core)*smoothstep(.0,.14,age)*(1.-smoothstep(.79,.98,age));
-}
+${beadGLSL}
 
 // Two staggered drifts keep the cells moving through a reset.
 vec2 driftingBeads(vec2 p,vec2 travel,float phase,float clock,float pixelWidth){
