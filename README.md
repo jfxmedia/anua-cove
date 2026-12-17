@@ -6,7 +6,7 @@
 
 Use current Chrome with WebGPU and hardware acceleration on Android or PC. [Play on PC](https://anua-cove.jesf777.workers.dev/pc/) requests the high-performance adapter. The [spring](https://anua-cove.jesf777.workers.dev/gpu/?hour=9.7) and [water study](https://anua-cove.jesf777.workers.dev/water/?hour=9.7) links open the same island further inland.
 
-The main link opens in **first person** on the sand at the western rocks, facing the slanted boulder and the clear shallows. Walk around the rock on the right to wade in. Use the framed person icon or press **V** to switch to third person. Tap the eye or press **V** again to return. Reload to return to the same beach view. The sun or moon opens the 24-hour slider, camera selector and performance tools. All rendering, movement and water run on the device.
+Android and PC open in **first person at noon** on the western beach, facing the breaking waves. Walk straight ahead to wade in. Use the framed person icon or press **V** to switch to third person. Tap the eye or press **V** again to return. Reload to return to the same beach view. The sun or moon opens the 24-hour slider, camera selector and performance tools. All rendering, movement and water run on the device.
 
 Open **Cove settings** with the gear or **M**. **Render resolution** starts at **100% · Native**. Try 90% or 85% on a PC, and 80% on a phone. Each browser profile remembers its own choice when local storage is available. Compare the same timed walk with **B**. See [jungle lighting and render resolution](docs/CANOPY.md).
 
@@ -36,7 +36,7 @@ Walk through the cenote and look back. The same surface model follows the travel
 
 ## The six-hour island clock
 
-Tap the sun or moon to set the time. One island minute takes 15 real seconds. Day and night last three real hours each. The clock keeps running in the background and across reloads when local storage is available. Press **P** or tap **Pause** to freeze the island and fly the camera. Resume to return to the traveler at the same island time. The automated walk always starts at 09:42, then returns to your clock.
+Tap the sun or moon to set the time. One island minute takes 15 real seconds. Day and night last three real hours each. The clock keeps running while the tab is in the background. A fresh game or reload starts at 12:00 unless the link specifies an hour. Press **P** or tap **Pause** to freeze the island and fly the camera. Resume to return to the traveler at the same island time. The automated walk always starts at 09:42, then returns to your clock.
 
 [Rendering and shoreline measurements, sky research and device checks](docs/performance/README.md)
 
@@ -50,7 +50,7 @@ Set the clock to **21:00** and look past the western rocks. Watch for small blue
 
 [Compare the renders](docs/spring/compare.html) · [References, tests and adding wet objects](docs/spring/README.md)
 
-From the regular start, turn right along the beach and go past the large boulder. Follow the water inland to a clear pool under the palms. At the outlet, watch foam turn back toward the sea as the larger waves retreat. The first-person beach start still has the same position and direction.
+From the regular start, turn right along the beach and go past the large boulder. Follow the water inland to a clear pool under the palms. At the outlet, watch foam turn back toward the sea as the larger waves retreat. The **Breakers** option in Water tests returns you to the starting view.
 
 ![Two bends across the beach with the sea beyond](docs/spring/creek.png)
 
@@ -183,7 +183,7 @@ On a phone held upright, tap the rotating phone icon below the top-right control
 
 Press **V** or tap the eye to watch the traveler. Face a boulder within arm’s reach and press jump once. He steps onto a low shelf, braces both hands on a taller ledge or climbs a tall face in stages. Let go of forward movement to stop at the top. Turn away to jump normally. [How rock climbing works](docs/TRAVELER.md#rock-climbing)
 
-Walk close enough that the stone will land in the water. Sunrise is at 06:00 and sunset at 18:00. Early morning has the strongest ground mist and most frequent drips. Watch a hanging leaf when you brush past it, then turn back to see it recover. Your first visit starts at 09:42. Use `?hour=7.1` for 07:06, or `?hour=17.4` for 17:24. Add `&start=palms&view=first` for a close view under the palms. The camera moves in around obstructions. In first person the standing eye height is 1.62 metres. The original beach is about 30 metres wide. The opposite shore lies about 65 metres inland. Movement slows while wading, then changes to swimming. A return current gradually strengthens offshore. Distant islands are scenery.
+Walk close enough that the stone will land in the water. Sunrise is at 06:00 and sunset at 18:00. Early morning has the strongest ground mist and most frequent drips. Watch a hanging leaf when you brush past it, then turn back to see it recover. Use `?hour=7.1` for 07:06, or `?hour=17.4` for 17:24. Add `&start=palms&view=first` for a close view under the palms. The camera moves in around obstructions. In first person the standing eye height is 1.62 metres. The original beach is about 30 metres wide. The opposite shore lies about 65 metres inland. Movement slows while wading, then changes to swimming. A return current gradually strengthens offshore. Distant islands are scenery.
 
 ## Check the first turn
 

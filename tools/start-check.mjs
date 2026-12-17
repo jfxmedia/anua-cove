@@ -40,6 +40,7 @@ try {
       return {
         pos: [p.x, p.y, p.z],
         angles: [p.yaw, p.pitch],
+        time: document.getElementById('time').textContent,
         eye: view.camera.position.toArray(),
         third: p.third,
         firstSelected: document.getElementById('firstPerson').getAttribute('aria-pressed'),
@@ -58,8 +59,9 @@ try {
     })
     const data = (report[step] = await state())
     console.log(step, data)
-    assert.deepEqual(data.pos, [-5.1, land(-5.1, 1.51) + 1.62, 1.51])
-    assert.deepEqual(data.angles, [0.245, -0.43])
+    assert.deepEqual(data.pos, [-2.68, land(-2.68, 0.85) + 1.62, 0.85])
+    assert.deepEqual(data.angles, [-0.53, -0.35])
+    assert.equal(data.time, '12:00')
     assert.deepEqual(data.eye, data.pos)
     assert.equal(data.webgpu, true)
     assert.equal(data.third, false)
