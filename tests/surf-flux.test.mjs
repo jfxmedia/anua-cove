@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { measureSurf } from '../src/beach-flow.js'
 import { ShallowWater } from '../src/shallow-water.js'
 
 function surf(w, h) {
@@ -8,6 +9,49 @@ function surf(w, h) {
   return s
 }
 const dt = 1 / 120
+
+test('a thin advancing or draining film keeps its signed rise as the mesh sinks into sand', () => {
+  const model = surf(3, 3)
+  const field = () => new Float32Array(model.n)
+  const pool = {
+    model,
+    dt,
+    w: model.w,
+    dx: model.dx,
+    base: field(),
+    mean: field(),
+    waterline: field(),
+    rise: field(),
+    crest: field(),
+    breaking: field(),
+  }
+  const i = 4
+  model.bed[i] = pool.base[i] = 0.08
+  function sample(d, rate) {
+    model.depth[i] = d
+    model.head[i] = model.bed[i] + d - rate * dt
+    pool.waterline[i] = model.bed[i] + d - (d < 0.004 ? 0.012 : 0)
+    pool.breaking[i] = 1
+    measureSurf(pool)
+    assert.equal(model.depth[i], d)
+    assert.equal(pool.breaking[i], 0)
+    return pool.rise[i]
+  }
+  assert.equal(sample(0, -0.06), 0)
+  assert.equal(sample(0.002, 0), 0)
+  for (const rate of [0.06, -0.06]) {
+    let prior = 0
+    for (const d of [0.001, 0.002, 0.00325, 0.004, 0.005, 0.00599, 0.006]) {
+      const gain = sample(d, rate) / rate
+      assert(gain >= prior && gain - prior < 0.35)
+      prior = gain
+    }
+    assert(Math.abs(prior - 1) < 0.0001)
+  }
+  model.bed[i] += 0.03
+  assert.equal(sample(0.003, 0.06), 0)
+  assert.equal(pool.crest[i], 0)
+})
 
 test('the dry-bed fan travels at u + 2c into the empty cell in either direction', () => {
   for (const [w, h] of [

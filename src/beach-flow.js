@@ -112,8 +112,18 @@ export function measureSurf(pool) {
   const { depth, u, v, head, bed, n } = model
   for (let i = w + 1; i < n - w - 1; i++) {
     const d = depth[i]
-    if (d < 0.006 || i % w === 0 || i % w === w - 1 || bed[i] > pool.base[i] + 0.012) {
+    if (d <= 0.0005 || i % w === 0 || i % w === w - 1 || bed[i] > pool.base[i] + 0.012) {
       crest[i] = rise[i] = breaking[i] = 0
+      continue
+    }
+    if (d < 0.006) {
+      // The mesh sinks into dry sand to hide empty cells. Differentiate
+      // the physical surface instead, fading out at the visible contact.
+      const film = smooth(0.0005, 0.006, d)
+      const surface = bed[i] + d
+      rise[i] = (film * (surface - head[i])) / dt
+      crest[i] = film * max(0, surface - max(bed[i], mean[i]))
+      breaking[i] = 0
       continue
     }
     const eta = waterline[i]

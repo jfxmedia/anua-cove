@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { FoamDrift, driftPeriod } from '../src/foam-drift.js'
+import { Swash } from '../src/swash.js'
+import { swellTest } from './swell-fixture.mjs'
+
+// Read the same texel as the water material, including the offset into
+// the shared atlas. A stale upload can otherwise pass a CPU-only check.
+function motion(shore, basin, i) {
+  const { data, width } = shore.atlas.image
+  const { w, model } = basin
+  const x = (i % w) + w + (basin === shore.sand ? 3 * shore.pool.w : 0)
+  const y = Math.floor(i / w) + (basin === shore.roaming ? 4 * shore.pool.h : 0)
+  const pulse = 4 * (y * width + x)
+  const flow = pulse + 4 * w
+  const u = (256 * data[flow] + data[flow + 1] - 32768) / 12800
+  const v = (256 * data[flow + 2] + data[flow + 3] - 32768) / 12800
+  const rise = (256 * data[pulse + 1] + data[pulse + 3] - 32768) / 16384
+  assert(model.depth[i] > 0.006)
+  assert(Math.abs(u - model.u[i]) <= 0.5 / 12800)
+  assert(Math.abs(v - model.v[i]) <= 0.5 / 12800)
+  assert(Math.abs(rise - basin.rise[i]) <= 0.5 / 16384)
+  const left = width - shore.spring.w
+  const top = shore.spring.h + (basin === shore.roaming ? 2 * shore.sand.h : 0)
+  for (let phase = 0; phase < 2; phase++) {
+    const row = top + phase * basin.h + Math.floor(i / w)
+    const at = 4 * (row * width + left + (i % w))
+    const dx = (256 * data[at] + data[at + 1] - 32768) / 16384
+    const dz = (256 * data[at + 2] + data[at + 3] - 32768) / 16384
+    assert(Math.abs(dx - basin.drift.fields[2 * phase][i]) <= 0.5 / 16384)
+    assert(Math.abs(dz - basin.drift.fields[2 * phase + 1][i]) <= 0.5 / 16384)
+  }
+  return [u, v]
+}
+
+swellTest('foam follows each beach solve between shore ticks and survives a window shift', () => {
+  const shore = new Swash(true, true)
+  shore.flow.bake()
+  shore.installPool(true)
+  const { sand, roaming } = shore
+  const outer = { x: 0, z: 64.83 }
+  // Both intervals include a restart of just one phase.
+  const start = 8.23
+  for (const [basin, player, t, x, z] of [
+    [sand, { x: -2.68, z: 0.85 }, 2.22, -1.7, -2],
+    [roaming, outer, start, 0, 65.83],
+  ]) {
+    shore.update(t, 12, player)
+    const i = basin.index(x, z)
+    let previous = motion(shore, basin, i)
+    for (let frame = 1; frame <= 2; frame++) {
+      shore.update(t + frame / 60, 12, player)
+      assert.equal(shore.last, t)
+      const current = motion(shore, basin, i)
+      assert.notDeepEqual(current, previous)
+      previous = current
+    }
+    assert.notEqual(basin.drift.fields[1][i], basin.drift.fields[3][i])
+  }
+
+  // Move the player without advancing time. Retained cells must store
+  // exactly the same displacements on both staggered phases.
+  const offsets = (i) => roaming.drift.fields.map((field) => field[i])
+  const i = roaming.index(0, 65.83)
+  const original = offsets(i)
+  shore.update(start + 2 / 60, 12, { x: 0.5, z: outer.z - 0.5 })
+  const moved = roaming.index(0, 65.83)
+  assert.notEqual(moved, i)
+  assert.deepEqual(offsets(moved), original)
+  motion(shore, roaming, moved)
+  shore.reset()
+  for (const basin of [sand, roaming])
+    for (const field of basin.drift.fields) assert(field.every((value) => value === 0))
+})
+
+test('an accelerating and reversing sheet moves only by the distance travelled', () => {
+  const n = 9,
+    dt = 1 / 120
+  const depth = new Float32Array(n).fill(0.01)
+  const u = new Float32Array(n),
+    v = new Float32Array(n)
+  const drift = new FoamDrift(n)
+  const pool = { w: 3, dx: 0.09375, model: { n, depth, u, v }, dt }
+  // Start at the middle of phase A. A then resets at one period while
+  // B remains visible. Check both components across each change of speed.
+  const expected = [0, 0]
+  for (let frame = 0; frame < 100; frame++) {
+    const time = driftPeriod / 2 + frame * dt
+    const speed = frame < 26 ? 0.26 : frame < 52 ? 1.18 : -0.47
+    u.fill(-0.2 * speed)
+    v.fill(speed)
+    drift.advance({ ...pool, time })
+    if (frame === 45) expected[0] = 0
+    if (frame === 90) expected[1] = 0
+    for (const phase of [0, 1]) {
+      expected[phase] += dt * speed
+      assert(Math.abs(drift.fields[2 * phase][4] + 0.2 * expected[phase]) < 1e-6)
+      assert(Math.abs(drift.fields[2 * phase + 1][4] - expected[phase]) < 1e-6)
+    }
+  }
+})
+
+test('a wetting front cannot pull an entire old foam patch onto newly wet sand in one step', () => {
+  const depth = new Float32Array([0.01, 0, 0.01])
+  const u = new Float32Array([1, 0, 1])
+  const drift = new FoamDrift(3)
+  const dt = 1 / 120
+  const pool = { w: 3, dx: 0.09375, model: { n: 3, depth, u, v: new Float32Array(3) }, dt }
+  for (let i = 0; i < 36; i++) drift.advance({ ...pool, time: i * dt })
+  assert.equal(drift.fields[0][1], 0)
+  depth[1] = 0.01
+  u[1] = 1
+  drift.advance({ ...pool, time: 36 * dt })
+  const step = drift.fields[0][1]
+  assert(step > dt && step < 1.5 * dt)
+})

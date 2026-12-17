@@ -125,6 +125,11 @@ export class Swash {
     // Side-by-side views use one sampler even on devices with a limit of 16.
     const w = 3 * (pool.w + sand.w) + spring.w,
       h = Math.max(4 * (pool.h + (this.roaming?.h ?? 0)), 4 * sand.h + 4 + (15 * this.w) / 96)
+    if (
+      Math.max(sand.w, this.roaming?.w ?? 0) > spring.w ||
+      spring.h + 2 * (sand.h + (this.roaming?.h ?? 0)) > h
+    )
+      throw Error('No space for foam drift above the spring')
     this.atlas = new T.DataTexture(new Uint8Array(w * h * 4), w, h)
     this.atlas.minFilter = this.atlas.magFilter = T.LinearFilter
     this.kernel = accelerate ? shoreKernel(this) : null
@@ -143,6 +148,8 @@ export class Swash {
       row = 4 * stream.w
     for (let j = 0; j < stream.h; j++)
       data.set(stream.bytes.subarray(j * row, (j + 1) * row), 4 * width * j + x)
+    const b = this.sand
+    b.drift.write(this.atlas.image, width - stream.w, stream.h, b.w, b.h)
     this.atlas.needsUpdate = true
   }
   writeWindow() {
@@ -151,6 +158,7 @@ export class Swash {
     const stride = 12 * b.w
     for (let j = 0; j < b.h * 4; j++)
       data.set(b.bytes.subarray(j * stride, (j + 1) * stride), 4 * width * (4 * this.pool.h + j))
+    b.drift.write(this.atlas.image, width - this.spring.w, this.spring.h + 2 * this.sand.h, b.w, b.h)
     this.atlas.needsUpdate = true
   }
   local(x, z) {
