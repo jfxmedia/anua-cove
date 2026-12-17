@@ -65,47 +65,7 @@ export function shade(plane, copy, enabled) {
     }`,
   )
   plane.fragmentShader = ocean
-  // Double samples only for a submerged eye. Project each position to
-  // the moving caustic field along the refracted sun, then integrate
-  // with wavelength-dependent absorption along the view ray.
-  const taps = 'for(int j=0;j<5;j++){'
-  let volume = change(
-    flag + copy.fragmentShader,
-    taps,
-    `
-    vec3 shafts=vec3(0.);
-    int steps=studyOn ? 10 : 5;
-    for(int j=0;j<steps;j++){`,
-  )
-  volume = change(
-    volume,
-    'vec3 pt=cameraPosition+ray*(dist*(.1+float(j)*.2));',
-    `
-    float reach=dist*(float(j)+.5)/float(steps);
-    vec3 pt=cameraPosition+ray*reach;`,
-  )
-  const gain = 'intensity+=max(0.,f-.56)*(1.-smoothstep(.37,.50,edge))*exp(-.17*abs(pt.y));'
-  volume = change(
-    volume,
-    gain,
-    gain +
-      `
-    if(studyOn){
-      float energy=max(0.,f-.79)*(1.-smoothstep(.37,.5,edge));
-      shafts+=energy*exp(-.19*abs(pt.y)-vec3(.32,.15,.11)*reach);
-    }`,
-  )
-  const end = 'return mix(c,submerged,smoothstep(-.028,.064,eyeDepth));'
-  volume = change(
-    volume,
-    'submerged+=vec3(.044,.15,.127)',
-    'if(!studyOn) submerged+=vec3(.044,.15,.127)',
-  )
-  copy.fragmentShader = change(
-    volume,
-    end,
-    `
-    if(studyOn) submerged+=shafts*direct*vec3(.022,.088,.076)*(.13+.45*facing)*dist*.1;
-    ` + end,
-  )
+  // Keep both study modes on the same view-ray integration as the
+  // base island. Select the additional samples only on an immersed eye.
+  copy.defines.STUDY_VOLUME = 1
 }

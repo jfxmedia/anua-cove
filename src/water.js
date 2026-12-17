@@ -26,10 +26,10 @@ const waveVert =
   wavesGLSL +
   waveletGLSL +
   `
-attribute float floorHeight;
+attribute vec3 bedProfile;
 uniform float t;
 varying vec3 pos;
-varying vec2 gradient;
+varying vec2 gradient,depthSlope;
 varying float crest,waterDepth;
 varying vec2 pulse;
 void main(){
@@ -37,11 +37,12 @@ void main(){
  vec3 wave=seaPulse(pos.xz,t);
  float fade=1.-smoothstep(107.,230.,length(pos.xz));
  vec4 perturbation=rippleAt(pos.xz);
- float wetDepth=wave.x-floorHeight;
+ float wetDepth=wave.x-bedProfile.y;
  float lift=perturbation.w*smoothstep(.001,.013,perturbation.z);
  pos.y=wave.x*fade+perturbation.z*smoothstep(.006,mix(.084,.031,lift),wetDepth);
- waterDepth=max(.0,pos.y-floorHeight);
+ waterDepth=max(.0,pos.y-bedProfile.y);
  gradient=seaGradient(pos.xz,t);
+ depthSlope=gradient-bedProfile.xz;
  pulse=wave.yz;
  crest=wave.x;
  gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
@@ -75,7 +76,7 @@ uniform vec2 size,clip;
 uniform mat4 reflectionVP;
 uniform sampler2D mirror,under,depth;
 varying vec3 pos;
-varying vec2 gradient;
+varying vec2 gradient,depthSlope;
 varying float crest,waterDepth;
 varying vec2 pulse;
 float distanceToEye(vec2 uv){
@@ -89,8 +90,8 @@ void main(){
  vec2 uv=gl_FragCoord.xy/size;
  float here=1./gl_FragCoord.w;
  float thickness=distanceToEye(uv)-here;
- vec3 bed=vec3(pos.xz,waterDepth);
- vec3 bedX=dFdx(bed),bedY=dFdy(bed);
+ vec2 dx=dFdx(pos.xz),dy=dFdy(pos.xz);
+ vec3 bedX=vec3(dx,dot(depthSlope,dx)),bedY=vec3(dy,dot(depthSlope,dy));
  if(thickness<=.0)discard;
  vec3 view=normalize(cameraPosition-pos);
  vec2 p=pos.xz;
@@ -157,7 +158,10 @@ void main(){
  float ridge=(1.-pool)*smoothstep(.017,.101,pulse.x)*(.28+.72*rising);
  float wash=smoothstep(-.10,.14,crest);
  vec2 turn=vec2(-away.y,away.x);
- vec2 slide=(turn*dot(velocity,turn)+away*(.16+.43*pulse.y))*eddy;
+ // Glancing flow wraps the face. Only the component directed into
+ // stone can replenish a collar. The returning sheet carries it away.
+ float normalSpeed=dot(velocity,away);
+ vec2 slide=(turn*dot(velocity,turn)+away*max(0.,normalSpeed))*eddy;
  vec2 drift=vec2(-.05,.24)*t;
  vec2 a=chopAt(p*vec2(.26,.205)-drift*.27).rg-.5;
  vec2 b=chopAt(p.yx*vec2(.58,.49)+drift*.19).gr-.5;
@@ -171,9 +175,13 @@ void main(){
  #endif
  vec2 slope=lensSlope(p,localGradient,waterDepth,t)+(.083+.12*shore)*(a+.76*b+.53*c+.36*sparkle);
  float offshore=smoothstep(5.,21.,here);
- float lod=clamp(log2(here*.37),.0,4.35);
+ // Filter by the area a pixel covers on the sea. A grazing ray spans
+ // more wavelets than a downward one at the same distance.
+ float texels=.173*foamWidth();
+ float area=abs(dx.x*dy.y-dx.y*dy.x)*texels*texels;
+ float lod=clamp(.5*log2(max(1.,area)),.0,5.75);
  vec2 seaA=chopAt(p*vec2(.154,.194)-drift*.37,lod).rg-.5;
- vec2 seaB=chopAt(mat2(.73,.68,-.68,.73)*p*.061+drift*.122,lod*.73).rg-.5;
+ vec2 seaB=chopAt(mat2(.73,.68,-.68,.73)*p*.061+drift*.122,max(.0,lod-1.5)).rg-.5;
  slope=mix(slope,seaA*.48+seaB*.36+gradient*.45,offshore);
  // The resolved pressure waves turn the same facets that bend sunlight.
  float local=smoothstep(.007,.095,waterDepth)*(1.-smoothstep(7.,17.,here));
@@ -356,7 +364,7 @@ void main(){
  water+=direct*vis*veil*(incidence*inscatter+lipLight);
  // Entrained air beneath the skin stays translucent after a spilling
  // lip has passed. Use the same travelling cells for the film above it.
- vec2 transport=velocity*(1.+.46*jet);
+ vec2 transport=mix(velocity,slide,.65*eddy)*(1.+.46*jet);
  vec3 microFilm=advect(p+a*.064,transport,.81,1.65,.13);
  float bubbles=microFilm.b;
  // A moving bore lifts sand just behind the millimetre-thin contact.
@@ -442,6 +450,9 @@ void main(){
  float impactAir=sat(.6*speedMask+.78*collision+.46*breaking+.29*history.g);
  float contact=swirl*(1.-smoothstep(.009,.064+.22*impactAir,thickness))*(.28+.72*impactAir);
  float collar=(1.-smoothstep(.008,.067+.21*impactAir,edge))*(.08+.73*impactAir);
+ float replenished=sat(collision+.74*cap+.41*history.g+smoothstep(.04,.38,-normalSpeed));
+ collar*=.14+.86*replenished;
+ contact*=mix(1.,.22+.78*replenished,eddy);
  float streaks=foamAt(p*vec2(.71,.34)+slide*.23-drift*.26).g;
  float activeSurf=max(breaking,collision);
  float crestSheet=breaking*(.69+.30*wash);
@@ -473,7 +484,12 @@ void main(){
  // into moving thin walls around transparent holes as the rafts age.
  float cellular=smoothstep(.21,.73,microFilm.g+.19*(f.g-.5));
  float web=smoothstep(.26,.62,.57*microFilm.g+.32*f.g+.22*bubbles);
- float etched=raft.g*(.72+.27*cellular)+drained*(.13+.81*web);
+ // Surface tension leaves air along shared walls as the film drains.
+ // Two scales travel with the water. Keep transparent windows open
+ // between them, fading to average coverage below pixel resolution.
+ float resolved=1.-smoothstep(.000013,.00025,span2);
+ float strands=mix(web,smoothstep(.38,.71,.74*microFilm.g+.36*f.g+.17*g.g),resolved);
+ float etched=raft.g*(.72+.27*cellular)+drained*(.045+.91*strands);
  float foldLine=solved.y*(.13+.41*fragments+.43*cellular);
  float patches=max(foam*(.41+.41*cellular),foamAmount*max(etched,foldLine));
  foam=mix(foam,sat(patches),pool);
@@ -556,8 +572,8 @@ void main(){
  // just the drifting walls around open cells over the visible bed.
  float shallow=sand*history.g*smoothstep(.003,.022,column)*(1.-smoothstep(.048,.145,waterDepth));
  float churning=max(foldStrength, lifted*sheetEdge);
- float strands=web*web*(.22+.78*cellular);
- foam*=1.-.49*shallow*(1.-strands)*(1.-foldStrength);
+ strands*=.32+.68*cellular;
+ foam*=1.-.71*shallow*(1.-strands)*(1.-foldStrength);
  float edging=churning*(.18+.57*strands+.25*bubbles)+.36*shallow*strands;
  foam=max(foam,min(1.,foamAmount)*sat(edging));
  bow=max(bow,min(1.,foamAmount)*smoothstep(.33,.96,churning)*(.42+.5*web));
@@ -630,7 +646,7 @@ void main(){
    float stir=sat(.52*speedMask+.58*collision+.55*solved.y+.63*trail.w+.35*cap);
    float margin=poolMargin(waterDepth,grade,thickness,swirl,stir);
    float trapped=smoothstep(.31,.61,.41*g.r+.36*microFilm.r+.23*f.b+.12*history.g+.08*swirl);
-   float pocket=margin*trapped*reach*(1.-.8*toe.z);
+   float pocket=margin*trapped*reach*(1.-.8*toe.z)*mix(1.,.21+.79*replenished,eddy);
    if(pocket>.002){
      // A gentle back-and-forth drift while pinned. On a hit carry the
      // loose strands with the local wake and around the face.
@@ -693,10 +709,21 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     (x, z) => z <= 5 || (z <= 19 && x > 1.8 && x < 12.9) || inset(x, z) < 8,
   )
   const vertices = geometry.attributes.position
-  const bed = Float32Array.from({ length: vertices.count }, (_, i) =>
-    land(vertices.getX(i), vertices.getZ(i)),
-  )
-  geometry.setAttribute('floorHeight', new T.BufferAttribute(bed, 1))
+  // Reuse the flat grid's unused normals for bed slope and elevation.
+  // Differentiating clamped depth per triangle produced sawtooth edges
+  // where a thin sheet turned on the sand. The offshore spacing varies.
+  const bed = geometry.attributes.normal
+  geometry.deleteAttribute('normal')
+  for (let k = 0; k < vertices.count; k++)
+    bed.setXYZ(k, 0, land(vertices.getX(k), vertices.getZ(k)), 0)
+  for (let j = 1; j < zs.length - 1; j++) {
+    for (let i = 1; i < xs.length - 1; i++) {
+      const k = j * xs.length + i
+      bed.setX(k, (bed.getY(k + 1) - bed.getY(k - 1)) / (xs[i + 1] - xs[i - 1]))
+      bed.setZ(k, (bed.getY(k + xs.length) - bed.getY(k - xs.length)) / (zs[j + 1] - zs[j - 1]))
+    }
+  }
+  geometry.setAttribute('bedProfile', bed)
   const plane = new T.Mesh(
     geometry,
     new T.ShaderMaterial({
@@ -911,7 +938,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     wavelets.wake.aerate(x, z, t, power, wall ? nx : 0, wall ? nz : 0)
   }
   function step(t, p) {
-    const crossing = surf.advance(p)
+    const crossing = surf.advance(p, wavelets.crest)
     params.surfShift.value.set(surf.shift.x, surf.shift.z)
     u.flashBlend.value = flashes.advance(t, u.plankton.value, p)
     u.flashShift.value.set(flashes.shift.x, flashes.shift.z)

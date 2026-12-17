@@ -31,6 +31,7 @@ export class FoamTrails {
     const { live, w, h, random } = this
     const { u, v, c, depth, n } = pool.model
     const k = dt / this.dx
+    const relax = Math.exp(-dt / 0.32)
     let kept = 0
     for (const drop of live) {
       const { x, z } = drop
@@ -46,6 +47,15 @@ export class FoamTrails {
       if (depth[i] < 0.0025 || c[i] < 0.015) continue
       drop.x = xx
       drop.z = zz
+      // Carry the stretching part of the velocity gradient with each
+      // raft. Translation and rigid rotation cannot pull bubbles apart.
+      const ex = u[i + 1] - u[i - 1] - v[i + w] + v[i - w]
+      const ez = v[i + 1] - v[i - 1] + u[i + w] - u[i - w]
+      const sx = drop.sx * relax + 0.25 * k * ex
+      const sz = drop.sz * relax + 0.25 * k * ez
+      const limit = 0.36 / Math.max(0.36, Math.sqrt(sx * sx + sz * sz))
+      drop.sx = sx * limit
+      drop.sz = sz * limit
       drop.strength = clamp(c[i] * 1.7) * clamp(drop.age * 13) * clamp((drop.life - drop.age) * 2.5)
       live[kept++] = drop
     }
@@ -72,6 +82,8 @@ export class FoamTrails {
           z: zz,
           life: 0.82 + random() * 2.48,
           age: 0,
+          sx: 0,
+          sz: 0,
           radius: 0.8 + random() * 1.56,
           strength: 0,
         })
@@ -87,23 +99,29 @@ export class FoamTrails {
     for (const p of this.live) {
       const x = 3 * p.x + 1,
         z = 3 * p.z + 1 + this.h
-      const r = p.radius,
-        inv = 1 / (r * r)
+      // Invert the stretch at constant area. A draining patch can
+      // lengthen into a thin thread without manufacturing new coverage.
+      const { sx = 0, sz = 0, radius } = p
+      const stretch = Math.sqrt(sx * sx + sz * sz)
+      const scale = 1 / Math.sqrt(1 - stretch * stretch)
+      const r = radius * (1 + stretch) * scale
+      const inv = scale / radius
       // Drain at different rates as each raft ages. Store fresh coverage
       // and two outward slope components premultiplied by coverage so
       // bilinear filtering into clear water cannot introduce a dark rim.
       const fresh = clamp(1 - p.age / (0.2 + 0.45 * p.life)) ** 2
-      const scale = 0.5 / r
       for (let b = Math.ceil(z - r); b <= z + r; b++) {
         for (let a = Math.ceil(x - r); a <= x + r; a++) {
-          const f = 1 - ((a - x) ** 2 + (b - z) ** 2) * inv
+          const dx = ((1 - sx) * (a - x) - sz * (b - z)) * inv
+          const dz = ((1 + sx) * (b - z) - sz * (a - x)) * inv
+          const f = 1 - dx * dx - dz * dz
           if (f <= 0) continue
           const j = 4 * (b * pitch + a)
           const add = Math.round((255 - bytes[j]) * p.strength * f * f)
           bytes[j] += add
           bytes[j + 1] += Math.round(add * fresh)
-          bytes[j + 2] += Math.round(add * (0.5 + (a - x) * scale))
-          bytes[j + 3] += Math.round(add * (0.5 + (b - z) * scale))
+          bytes[j + 2] += Math.round(add * (0.5 + 0.5 * dx))
+          bytes[j + 3] += Math.round(add * (0.5 + 0.5 * dz))
         }
       }
     }

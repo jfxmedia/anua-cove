@@ -85,8 +85,9 @@ vec4 localWater(ivec2 tile,int width){
    lap=waveCurvature(prev,h,texelFetch(state,prev+X,0),texelFetch(state,prev-X,0),
                            texelFetch(state,prev+Z,0),texelFetch(state,prev-Z,0));
  }
- float courant=mix(.49,1.32,wet)*dt*cells;
- float dh=(h-last)*(.983-.11*(1.-wet)-.47*(1.-sponge))+lap*courant*courant;
+ // The longer (~1.12 m) player wake bends across the same shallows.
+ float courant2=courantSquared(depth,5.6,dt*cells);
+ float dh=(h-last)*(.983-.11*(1.-wet)-.47*(1.-sponge))+lap*courant2;
  h+=(force.r*255.-128.)*.00040;
  float next=(h+dh)*(.998-.10*(1.-sponge)-.024*(1.-wet));
  next/=1.+6.*max(0.,abs(next)-.04);

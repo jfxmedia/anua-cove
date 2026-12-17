@@ -18,12 +18,13 @@ function thickness(s, i) {
 }
 
 export function crossing(s, i, step, depth, rise, hit) {
-  if (depth <= 0.008 || rise <= 0.012) return 0
+  hit.lift = 0
+  if (depth <= 0.008 || depth >= 0.56 || rise <= 0.006) return 0
   const { velocityX: u, velocityZ: v, w, advected, flow } = s
   const row = step * w
   const compression = u[i - step] - u[i + step] + v[i - row] - v[i + row]
-  if (compression < 0.13 || flow.distance[i] <= step) return 0
-  let best = 0.066
+  if (compression < 0.074 || flow.distance[i] <= step) return 0
+  let best = 0.038
   for (let axis = 0; axis < 4; axis++) {
     const [ax, az] = directions[axis]
     const stride = Math.sign(ax) + Math.sign(az) * w
@@ -56,6 +57,15 @@ export function crossing(s, i, step, depth, rise, hit) {
     hit.nx = dx * norm
     hit.nz = dz * norm
   }
+  // A weak meeting can lift a clear lip well before it entrains air.
+  // Use part of the long-wave head u*sqrt(h/g) for the unresolved crest.
+  // The bulk rise already belongs to the shared shallow-water solution.
+  hit.lift =
+    Math.min(0.012, 0.26 * depth, 0.52 * best * Math.sqrt(depth / 9.81)) *
+    smooth(0.038, 0.11, best) *
+    smooth(0.006, 0.065, rise) *
+    smooth(0.008, 0.02, depth) *
+    (1 - smooth(0.1, 0.24, depth))
   return (
     smooth(0.066, 0.34, best) *
     smooth(0.012, 0.17, rise) *
@@ -94,8 +104,10 @@ export function surfContact(s) {
   ]
   const shift = { x: 0, z: 0 }
   const event = { power: 0 }
-  const hit = { nx: 0, nz: 0 }
+  const hit = { nx: 0, nz: 0, lift: 0 }
   const indices = new Int32Array(size * size)
+  let pressure = new Float32Array(indices.length),
+    previous = new Float32Array(indices.length)
   let old = new Float32Array(2 * size * size),
     next = new Float32Array(old.length)
   let last,
@@ -107,7 +119,7 @@ export function surfContact(s) {
     last = undefined
     nextSpray = 0
   }
-  function advance(p) {
+  function advance(p, crest) {
     const time = s.last
     if (last === time) return
     const dt = time - last
@@ -128,6 +140,7 @@ export function surfContact(s) {
     event.power = 0
     if (fresh) nextSpray = time + 0.04
     const moved = fresh || dx !== 0 || dz !== 0
+    pressure.fill(0)
     let visible = false
     for (let b = 0; b < size; b++) {
       const z = (z0 + b + 0.5) / scale - 7.5
@@ -159,10 +172,21 @@ export function surfContact(s) {
         const step = outer ? 1 : Math.round(w / 192)
         const col = i % w,
           row = i % s.pageSize
-        const fold =
-          col >= step && col < w - step && row >= step * w && row < s.pageSize - step * w
-            ? crossing(s, i, step, d, rise, hit)
-            : 0
+        let fold = 0
+        if (col >= step && col < w - step && row >= step * w && row < s.pageSize - step * w) {
+          fold = crossing(s, i, step, d, rise, hit)
+          if (hit.lift > 0) {
+            pressure[k / 2] = hit.lift
+            // Only inject a new rise, never the sustained head. Compare
+            // at the same world point even as the player's tile scrolls.
+            const col0 = a + dx,
+              row0 = b + dz
+            if (!fresh && col0 >= 0 && col0 < size && row0 >= 0 && row0 < size) {
+              const lift = hit.lift - previous[col0 + size * row0]
+              if (lift > 0.00032) crest?.(x, z, hit.nx, hit.nz, lift)
+            }
+          }
+        }
         let sand = pickup(d, rise, u * u + v * v, s.current[4 * i + 2] / 255, fold)
         let remnant = 0
         if (!fresh) {
@@ -206,6 +230,9 @@ export function surfContact(s) {
         }
       }
     }
+    const saved = previous
+    previous = pressure
+    pressure = saved
     const tmp = old
     old = next
     next = tmp

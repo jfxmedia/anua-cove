@@ -5,8 +5,11 @@ uniform float eyeDepth;
 vec3 liquidPath(vec3 radiance,vec3 ray,float metres,float below){
  float path=clamp(metres,0.,64.);
  vec3 transmission=exp(-path*vec3(.311,.116,.084));
- float daylight=air*exp(-.101*max(0.,below));
  vec3 refracted=-refract(-sun,vec3(0.,1.,0.),1./1.333);
+ // The lit part of a short path is near its midpoint. In very long
+ // views extinction weights nearby water more than the distant bed.
+ float litDepth=max(.0,below-ray.y*path/(2.+.14*path));
+ float daylight=air*exp(-.101*litDepth/max(.65,refracted.y));
  float scatter=pow(max(.0,dot(ray,refracted)),9.);
  vec3 haze=mix(vec3(.012,.147,.169),vec3(.026,.274,.284),smoothstep(-.72,.91,ray.y));
  haze*=daylight*(.81+.27*sun.y+.38*scatter*smoothstep(.0,.11,sun.y));
@@ -19,6 +22,11 @@ export const volumeGLSL =
 uniform mat4 eyeToWorld;
 uniform sampler2D causticMap;
 uniform vec2 causticCenter;
+#ifdef STUDY_VOLUME
+uniform bool studyOn;
+#else
+const bool studyOn=false;
+#endif
 vec3 submergedScene(vec3 c,vec2 uv,float z){
  if(eyeDepth<-.028)return c;
  vec4 farPoint=eyeToWorld*vec4(2.*uv-1.,1.,1.);
@@ -30,16 +38,29 @@ vec3 submergedScene(vec3 c,vec2 uv,float z){
  vec3 beam=refract(-sun,vec3(0.,1.,0.),1./1.333);
  float facing=pow(max(0.,dot(ray,-beam)),3.);
  float dist=min(13.,path);
- float intensity=0.;
- for(int j=0;j<5;j++){
-    vec3 pt=cameraPosition+ray*(dist*(.1+float(j)*.2));
+ // The enhanced mode resolves coloured shafts at twice the sample
+ // density. Absorption is constant along each segment of the ray.
+ int steps=studyOn?10:5;
+ float spacing=dist/float(steps);
+ vec3 extinction=studyOn?vec3(.32,.15,.11):vec3(.22);
+ vec3 transmission=exp(-.5*extinction*spacing);
+ vec3 stepTrans=transmission*transmission;
+ vec3 shafts=vec3(0.);
+ for(int j=0;j<steps;j++){
+    float travel=spacing*(.5+float(j));
+    vec3 pt=cameraPosition+ray*travel;
     vec2 focus=pt.xz+beam.xz*max(0.,2.25+pt.y)/max(.32,-beam.y);
     vec2 st=(focus-causticCenter+vec2(16.,21.))/vec2(32.,40.);
     float edge=max(abs(st.x-.5),abs(st.y-.5));
     float f=textureLod(causticMap,st,2.).r*6.;
-    intensity+=max(0.,f-.56)*(1.-smoothstep(.37,.50,edge))*exp(-.17*abs(pt.y));
+    float depth=max(.0,eyeDepth-ray.y*travel);
+    float focusLight=max(0.,f-(studyOn?.79:.56))*(1.-smoothstep(.37,.50,edge));
+    shafts+=focusLight*exp(-(studyOn?.19:.17)*depth)*transmission;
+    transmission*=stepTrans;
  }
- submerged+=vec3(.044,.15,.127)*direct*intensity*(.07+.19*facing)*(1.-smoothstep(12.,27.,path))*(1.-exp(-dist*.24));
+ // A distant background must still show the sun shafts near the eye.
+ vec3 scatter=studyOn?vec3(.022,.088,.076)*(.13+.45*facing):vec3(.044,.15,.127)*(.077+.209*facing);
+ submerged+=shafts*direct*scatter*spacing;
  return mix(c,submerged,smoothstep(-.028,.064,eyeDepth));
 }
 `

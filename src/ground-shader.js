@@ -137,6 +137,10 @@ export const groundShader = `
   float seep=streamBank*smoothstep(-.148,-.008,depth+.041*(grain-.54)+.047*(dapple-.37));
   poreWater=max(poreWater,seep);
   float retreat=smoothstep(.012,.091,-depth)*smoothstep(.005,.077,front.g-seaLine);
+  // The porous solver parks its dry mesh only 12 mm below the bed.
+  // Expose the draining tracks while there is still a film to break up.
+  float ebb=smoothstep(.001,.011,-depth)*smoothstep(.002,.025,front.g-seaLine);
+  retreat=max(retreat,ebb*(1.-soil)*smoothstep(.016,.17,front.r));
   float rill=.5;
   if(retreat*front.r>.001)rill=sandRill(pos.xz);
   float draining=retreat*(1.-streamBank);

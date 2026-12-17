@@ -415,6 +415,10 @@ ${groundShader}
    // As the water retreats the convex ridges clear first. Keep a
    // continuous reflecting sheet only at the advancing contact.
    float clearRidge=retreat*(1.-sat(.32*route.r+.81*route.g));
+   // Release the broad sheet first. Water stored in a groove keeps
+   // feeding narrow moving beads after the open face loses its gloss.
+   float receding=retreat*smoothstep(.004,.083,high-level);
+   sheet*=1.-receding*(1.-supply)*(.96-.72*route.r);
    float coat=sat(max(sheet*(1.-.87*clearRidge),.19*supply)+stream+.56*storage+.08*spray);
    float pore=smoothstep(.016,.64,damp.x*(.78+.34*cavityTrace+.21*arm.g+.23*route.r));
    wet=sat(max(max(contact,.92*rim),.92*pore)+.22*spray);
