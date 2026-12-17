@@ -2,6 +2,7 @@
 // SwiftShader checks correctness only. Do not publish these timings as FPS.
 import { launchGpu } from './browser.mjs'
 import { checkSwashFront } from './swash-front-check.mjs'
+import { checkWaveInput } from './wave-input-check.mjs'
 import { checkBreakers } from './breaker-check.mjs'
 import { checkRefraction } from './refraction-check.mjs'
 import assert from 'node:assert/strict'
@@ -236,11 +237,7 @@ try {
   await checkRefraction(page)
   if (touch) {
     await hideHud.evaluate((style) => style.remove())
-    const wave = page.locator('#bigWave')
-    await wave.tap({ timeout: 5000 })
-    assert(await wave.isDisabled())
-    await page.keyboard.press('r')
-    assert(await wave.isEnabled())
+    await checkWaveInput(page, true)
   }
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
   assert.deepEqual(errors, [])

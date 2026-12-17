@@ -10,7 +10,7 @@ import {
   saveReflections,
 } from './resolution.js'
 import { waterSettings } from './quality.js'
-import { sendWave, waveCooldown } from './sets.js'
+import { sendWave } from './sets.js'
 import { assets } from './geometry.js'
 import { createView } from './renderer.js'
 import { freeCamera } from './camera.js'
@@ -248,21 +248,9 @@ async function main() {
     $('pin').checked = on
     $('telemetry').hidden = !on
   }
-  const waveButton = $('bigWave')
-  let countdown = 0
-  function syncWaveButton() {
-    const remaining = waveCooldown(time)
-    if (remaining === countdown) return
-    countdown = remaining
-    waveButton.disabled = remaining > 0
-    waveButton.querySelector('span').textContent = remaining ? remaining + 's' : ''
-    const wait = remaining + (remaining === 1 ? ' second' : ' seconds')
-    waveButton.setAttribute('aria-label', remaining ? 'Big wave ready in ' + wait : 'Send a big wave')
-  }
   function bigWave() {
     if (!ready || benchmark || flight || loaded.study.running || body.classList.contains('menu')) return
-    if (!sendWave(time)) return
-    syncWaveButton()
+    sendWave(time)
     note('Big wave incoming')
   }
   function reset() {
@@ -271,7 +259,6 @@ async function main() {
     player.reset()
     time = 1.3
     view.reset()
-    syncWaveButton()
     sound.reset()
     input.clear()
   }
@@ -574,7 +561,6 @@ async function main() {
     if (document.hidden && benchmark) endTest(false)
   })
   function draw(run) {
-    syncWaveButton()
     view.render(player, time, hour, player.pebble, run)
     sound.update(time, hour)
   }

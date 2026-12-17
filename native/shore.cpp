@@ -201,6 +201,9 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
                       double* dst,int stride){
     const double t=f[0], length=f[20], pitch=f[21];
     constexpr int windBands=8, waveStride=14+2*windBands;
+    // Packed by waveClock in surf.js and writeSetClock in sets.js.
+    constexpr int sets=22+4*windBands+1, manual=sets+9;
+    const int end=manual+3*int(f[sets-1]);
     for(int j=0;j<count;++j,coeff+=waveStride,dst+=stride){
         const double shape=coeff[11];
         if(shape<0){dst[0]=dst[1]=dst[2]=0;continue;}
@@ -244,19 +247,20 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
         const double roll=gain*(broad+(lip-broad)*shape);
         rate+=gain*(slope-128)/140;
         double surge=0, spent=0;
-        // Three natural arrivals and the optional player-triggered swell.
-        for(int at=22;at<34;at+=3){
+        // Three natural arrivals, then all active player swells.
+        for(int at=sets;at<end;at+=3){
+            const bool big=at>=manual;
             const double age=tau+.067*m-f[at];
             if(absd(age)>5.1 || !f[at+2])continue;
-            const double broken=at==31?smooth(.78,.99,shape):0;
+            const double broken=big?smooth(.78,.99,shape):0;
             const double front=(3.25-.75*shape)*f[at+1];
             const double tail=(4.36+.72*broken)*f[at+1];
-            const double q=at==31?.3+.1*broken:.44-.09*shape;
-            const double shoulder=(at==31?.25:.2)*(5.1-front);
+            const double q=big?.3+.1*broken:.44-.09*shape;
+            const double shoulder=(big?.25:.2)*(5.1-front);
             const double width=age<0?front+shoulder/q:tail;
             const double u=age/width;
             const double pitch=smooth(.44,.81,shape)*(1-smooth(.87,1,shape));
-            const double lead=q*front*(at==31?.41:.32)*pitch;
+            const double lead=q*front*(big?.41:.32)*pitch;
             const double widthIn=q*front-lead,widthOut=q*tail+lead+shoulder;
             const double spread=.58*broken*widthOut;
             const double peak=1-spread/(widthIn+widthOut+spread);
@@ -276,7 +280,7 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
         for(int i=0;i<windBands;i++){
             const int k=(i<2?6:14)+2*i;
             const double s=coeff[k],c=coeff[k+1];
-            const double* wind=f+34+4*i;
+            const double* wind=f+22+4*i;
             level+=s*wind[0]-c*wind[1];
             rate+=s*wind[2]+c*wind[3];
         }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { swellTest as test } from './swell-fixture.mjs'
-import { arrival, clearWave, longWave, sendWave, waveCooldown } from '../src/sets.js'
+import { arrival, clearWave, longWave, manualWaves, sendWave, waveSlots } from '../src/sets.js'
 import { coefficients, seaLevel } from '../src/surf.js'
 import { Swash } from '../src/swash.js'
 import { land } from '../src/coast.js'
@@ -9,8 +9,8 @@ test('shoaling advances the crest without changing the set area or desynchronizi
   ctx.after(clearWave)
   const launch = arrival(0) - 0.85
   sendWave(launch)
-  for (const blend of [0, 1]) {
-    const height = (age, shoal, info) => longWave(arrival(0) + age, shoal, 0, info, 0, blend)
+  for (const waves of [null, manualWaves(launch + 1)]) {
+    const height = (age, shoal, info) => longWave(arrival(0) + age, shoal, 0, info, 0, waves)
     for (const shoal of [0.85, 0.94, 1]) {
       let area = 0
       for (let j = -510; j <= 510; j++) area += height(j / 100, shoal) / 100
@@ -31,7 +31,7 @@ test('shoaling advances the crest without changing the set area or desynchronizi
   }
 })
 
-test('one big wave replaces an overlapping set, travels to the sand and rearms', (ctx) => {
+test('one big wave replaces an overlapping set, travels to the sand and fades out', (ctx) => {
   ctx.after(clearWave)
   const launch = arrival(0) - 0.85
   const outer = coefficients(-1.7, -4)
@@ -53,19 +53,50 @@ test('one big wave replaces an overlapping set, travels to the sand and rearms',
   const after = seaLevel(outer, launch + 12)
   assert(sendWave(launch))
   assert.equal(seaLevel(outer, launch), before)
-  assert.equal(waveCooldown(launch), 12)
-  assert(!sendWave(launch + 1))
   const a = peak(outer),
     b = peak(inner)
   assert(a.y > ordinary.y * 1.7 && a.y < 0.7)
   assert(b.y < 0.9 * a.y)
   assert(a.age > 1 && b.age - a.age > 0.9 && b.age < 4)
   assert.equal(seaLevel(outer, launch + 12), after)
-  assert.equal(waveCooldown(launch + 12), 0)
-  assert(sendWave(launch + 12))
   clearWave()
-  assert.equal(waveCooldown(0), 0)
   assert.deepEqual(peak(outer), ordinary)
+})
+
+test('repeated launches reach the outer shelf as distinct crests before the first wave drains', (ctx) => {
+  ctx.after(clearWave)
+  const c = coefficients(-1.7, -4.6)
+  const first = 1.3
+  sendWave(first)
+  const atSecondPress = seaLevel(c, first + 1.65)
+  sendWave(first + 1.65)
+  assert.equal(seaLevel(c, first + 1.65), atSecondPress)
+  sendWave(first + 3.3)
+  for (const offset of [0, 1.65, 3.3]) {
+    const crest = first + offset + 1.65
+    const y = seaLevel(c, crest)
+    assert(y > 0.2, 'missing crest at ' + crest)
+    assert(y > seaLevel(c, crest - 0.64) + 0.12)
+  }
+  clearWave()
+  assert.equal(manualWaves(first + 5).count, 0)
+})
+
+test('rapid and same-frame input stays bounded and reset clears the entire train', (ctx) => {
+  ctx.after(clearWave)
+  const c = coefficients(-1.7, -4.6)
+  const sample = () => seaLevel(c, 2.95)
+  const ordinary = sample()
+  sendWave(1.3)
+  const single = sample()
+  sendWave(1.3)
+  assert(sample() > single)
+  for (let i = 0; i < 100; i++) sendWave(1.3 + i * 0.001)
+  assert.equal(manualWaves(2.95).count, waveSlots)
+  assert(sample() > single && sample() < 0.9)
+  assert.equal(manualWaves(14).count, 0)
+  clearWave()
+  assert.equal(sample(), ordinary)
 })
 
 test('a strong run-up stays connected across the submerged shelf even during backwash', (ctx) => {
@@ -93,6 +124,17 @@ test('a strong run-up stays connected across the submerged shelf even during bac
   }
 })
 
+function checkBoundary(sand, t) {
+  const batch = sand.bulkWaves(t)
+  for (let i = 0; i < sand.mouth.length; i += 13) {
+    const info = {}
+    const level = seaLevel(sand.mouth[i].coeff, t, info)
+    assert(Math.abs(batch[3 * i] - level) < 1e-8)
+    assert(Math.abs(batch[3 * i + 1] - info.rate) < 1e-8)
+    assert(Math.abs(batch[3 * i + 2] - info.swell) < 1e-8)
+  }
+}
+
 test('the manual crest and its backwash reach the accelerated beach boundary', (ctx) => {
   ctx.after(clearWave)
   const shore = new Swash(false)
@@ -104,14 +146,7 @@ test('the manual crest and its backwash reach the accelerated beach boundary', (
   assert(sendWave(launch))
   for (const dt of [0.4, 3.9, 4.2, 4.7, 5.3, 7.2, 10.4, 12]) {
     const t = launch + dt
-    const batch = sand.bulkWaves(t)
-    for (let i = 0; i < sand.mouth.length; i += 13) {
-      const info = {}
-      const level = seaLevel(sand.mouth[i].coeff, t, info)
-      assert(Math.abs(batch[3 * i] - level) < 1e-8)
-      assert(Math.abs(batch[3 * i + 1] - info.rate) < 1e-8)
-      assert(Math.abs(batch[3 * i + 2] - info.swell) < 1e-8)
-    }
+    checkBoundary(sand, t)
   }
   let high = 0
   const depth = (t) => sand.level(-1.7, 1.5, t) - land(-1.7, 1.5)
@@ -121,4 +156,16 @@ test('the manual crest and its backwash reach the accelerated beach boundary', (
     if (i >= 120 && i <= 180) high = Math.max(high, depth(t))
   }
   assert(high > 0.1 && depth(launch + 9) < high / 2)
+})
+
+test('accelerated surf follows overlapping launches through expiry and reset', (ctx) => {
+  ctx.after(clearWave)
+  const shore = new Swash(false)
+  shore.flow.bake()
+  shore.installPool(false)
+  const { sand } = shore
+  for (const t of [1, 1.1, 1.1, 2, 3, 4, 5, 6, 7]) sendWave(t)
+  for (const t of [1.2, 3.4, 7.25, 8, 12.9, 14, 18.7, 19]) checkBoundary(sand, t)
+  clearWave()
+  checkBoundary(sand, 8)
 })

@@ -12,30 +12,64 @@ export function arrival(i) {
   return period * i + 13 + 31 * randomSet(i)
 }
 
-// One large set follows the same travel-time chart as the natural sets.
-// Fade in offshore and allow the trailing water to drain before rearming.
+// Each press launches immediately. Preserve earlier crests and backwash
+// as the new wave enters the same travel-time chart.
 const duration = 12
 const lead = 0.85
 const height = 0.56
-let sent = -Infinity
-export function waveCooldown(t) {
-  return Math.max(0, Math.min(duration, Math.ceil(sent + duration - t)))
+export const waveSlots = 8
+const launches = []
+const frame = {
+  count: 0,
+  blend: 0,
+  origin: new Float64Array(waveSlots),
+  amplitude: new Float64Array(waveSlots),
 }
+let stamp = NaN
 export function sendWave(t) {
-  if (waveCooldown(t)) return false
-  sent = t
+  stamp = NaN
+  while (launches.length && launches[0] <= t - duration) launches.shift()
+  // Keep shader and physics work bounded under sustained input. Merge
+  // the closest earlier pair, preserving the rest of the advancing train.
+  if (launches.length === waveSlots) {
+    let k = 0
+    for (let i = 1; i < launches.length - 1; i++) {
+      if (launches[i + 1] - launches[i] < launches[k + 1] - launches[k]) k = i
+    }
+    launches.splice(k, 2, (launches[k] + launches[k + 1]) / 2)
+  }
+  launches.push(t)
   return true
 }
 export function clearWave() {
-  sent = -Infinity
+  launches.length = 0
+  stamp = NaN
 }
-export function waveBlend(t) {
-  const age = t - sent
-  if (age <= 0 || age >= duration) return 0
-  return smooth(0, lead, age) * (1 - smooth(9, duration, age))
-}
-export function waveOrigin() {
-  return sent + lead
+
+// Build once per simulation time for JS, Wasm and the surface shader.
+// Nearby launches share a height budget. Fade that sharing in with the
+// new front so a second press never cuts down an existing wave instantly.
+const fades = new Float64Array(waveSlots)
+export function manualWaves(t) {
+  if (stamp === t) return frame
+  stamp = t
+  frame.blend = frame.count = 0
+  for (const start of launches) {
+    const age = t - start
+    if (age <= 0 || age >= duration) continue
+    const i = frame.count++
+    frame.origin[i] = start + lead
+    fades[i] = smooth(0, lead, age) * (1 - smooth(9, duration, age))
+    frame.blend = Math.max(frame.blend, fades[i])
+  }
+  for (let i = 0; i < frame.count; i++) {
+    let load = fades[i]
+    for (let j = 0; j < frame.count; j++) {
+      if (i !== j) load += fades[j] * (1 - smooth(0, 1.5, Math.abs(frame.origin[i] - frame.origin[j])))
+    }
+    frame.amplitude[i] = (height * fades[i]) / Math.max(1, load / 1.25)
+  }
+  return frame
 }
 
 function pulse(age, shoal, along, info, lag, span, amplitude, big = false) {
@@ -84,7 +118,8 @@ function pulse(age, shoal, along, info, lag, span, amplitude, big = false) {
   }
   return surge
 }
-export function longWave(tau, shoal, along, info, lag = 0, blend = 0) {
+export function longWave(tau, shoal, along, info, lag = 0, waves = null) {
+  const blend = waves?.blend ?? 0
   if (info) info.spent = info.setHeight = 0
   const i = Math.floor(tau / period)
   const age = tau - arrival(i)
@@ -102,10 +137,15 @@ export function longWave(tau, shoal, along, info, lag = 0, blend = 0) {
           (0.217 + 0.074 * randomSet(i + 33)) * (1 - blend),
         )
   if (!blend) return natural
-  return natural + pulse(tau - waveOrigin(), shoal, along, info, lag, 1, height * blend, true)
+  let total = natural
+  for (let j = 0; j < waves.count; j++) {
+    total += pulse(tau - waves.origin[j], shoal, along, info, lag, 1, waves.amplitude[j], true)
+  }
+  return total
 }
 export const setsGLSL = `
-uniform vec2 bigWave;
+uniform vec2 bigWaves[${waveSlots}];
+uniform float bigBlend;
 float randomSet(float i){
   float j=mod(i,251.);
   return mod(37.*j*j+73.*j+31.,251.)/251.;
@@ -137,11 +177,13 @@ vec3 longWave(float tau,float shoal,float along,float lag){
  float i=floor(tau/57.);
  float age=tau-(57.*i+13.+31.*randomSet(i));
  vec3 surge=vec3(0.);
- if(bigWave.y<1. && abs(age)<=5.1){
-   surge=setPulse(age,shoal,along,lag,.85+.3*randomSet(i+17.),(.217+.074*randomSet(i+33.))*(1.-bigWave.y),false);
+ if(bigBlend<1. && abs(age)<=5.1){
+   surge=setPulse(age,shoal,along,lag,.85+.3*randomSet(i+17.),(.217+.074*randomSet(i+33.))*(1.-bigBlend),false);
  }
- if(bigWave.y>0.){
-   vec3 extra=setPulse(tau-bigWave.x,shoal,along,lag,1.,${height}*bigWave.y,true);
+ for(int j=0;j<${waveSlots};++j){
+   vec2 wave=bigWaves[j];
+   if(wave.y==0.)break;
+   vec3 extra=setPulse(tau-wave.x,shoal,along,lag,1.,wave.y,true);
    surge=vec3(surge.xy+extra.xy,max(surge.z,extra.z));
  }
  return surge;
@@ -152,13 +194,16 @@ vec3 longWave(float tau,float shoal,float along,float lag){
 // Evaluate the neighboring sets too so crossing a boundary is continuous.
 export function writeSetClock(t, frame, offset) {
   const i = Math.floor(t / period)
-  const blend = waveBlend(t)
+  const { count, blend, origin, amplitude } = manualWaves(t)
+  frame[offset++] = count
   for (let j = i - 1; j <= i + 1; j++) {
     frame[offset++] = arrival(j)
     frame[offset++] = 0.85 + 0.3 * randomSet(j + 17)
     frame[offset++] = (0.217 + 0.074 * randomSet(j + 33)) * (1 - blend)
   }
-  frame[offset++] = blend ? waveOrigin() : 0
-  frame[offset++] = 1
-  frame[offset] = height * blend
+  for (let j = 0; j < count; j++) {
+    frame[offset++] = origin[j]
+    frame[offset++] = 1
+    frame[offset++] = amplitude[j]
+  }
 }
