@@ -283,6 +283,19 @@ export function seaLevel(coeff, t, extra) {
   const level =
     y + roll + surge + coeff[6] * windC - coeff[7] * windS + coeff[8] * capC - coeff[9] * capS
   if (extra) extra.swell = roll + surge
+  // Drawdown acts on the whole water column. A trough and backwash
+  // together can only remove the water still on the shelf. Ease off near
+  // the intertidal contour so the moving wet edge is free to retreat.
+  if (level < 0 && shape > 0.42 && coeff[16] < 0) {
+    const shelf = smooth(0.42, 0.91, shape) * smooth(0, 0.055, -coeff[16])
+    const depth = Math.max(0.025, -coeff[16])
+    const response = depth / (depth - shelf * level)
+    if (extra) {
+      extra.rate *= response * response
+      extra.swell *= response
+    }
+    return level * response
+  }
   const d = level - coeff[16]
   if (d <= 0 || coeff[16] <= 0) return level
   const spent = Math.max(info.spent, 0.96 * smooth(0.05, 0.95, coeff[17]) * (1 - smooth(0, 0.1, surge)))
@@ -367,7 +380,8 @@ vec4 trainAt(float frame){
  vec2 coord=vec2(frame-row*${train.stride}.,mod(row,${h}.)+${3 * h}.);
  return textureLod(waveMap,(coord+.5)/vec2(textureSize(waveMap,0)),0.)*255.-vec4(128.,128.,128.,0.);
 }
-vec3 seaPulse(vec2 p,float tm){
+vec3 travellingPulse(vec2 p,float tm,out float arrival){
+ arrival=(p.y+12.)/3.15+.037*p.x;
  float channel=channelMix(p);
  float weight=channel>0.?channel:poolMix(p);
  float local=0.;
@@ -379,7 +393,6 @@ vec3 seaPulse(vec2 p,float tm){
  float edge=min(24.-abs(p.x),min(12.+p.y,6.-p.y));
  float tile=smoothstep(.3,1.7,edge);
  vec3 a,b;
- float arrival=(p.y+12.)/3.15+.037*p.x;
  float pathBlend=tile*(1.-smoothstep(14.5,17.7,abs(p.x)));
  float shoal=0.;
  vec2 supply=vec2(-1.,0.);
@@ -432,6 +445,12 @@ vec3 seaPulse(vec2 p,float tm){
  vec3 setWave=longWave(tau+.067*meander.x,shoal,meander.y,supply.y);
  float roller=gain*mix(line.r,line.g,shoal)/1024.+setWave.x;
  vec3 raw=vec3(h+roller+ch,roller,r+gain*line.b/140.+setWave.y);
+ if(raw.x<0. && shoal>.42 && supply.x<0.){
+   float shelf=smoothstep(.42,.91,shoal)*smoothstep(.0,.055,-supply.x);
+   float depth=max(.025,-supply.x);
+   float response=depth/(depth-shelf*raw.x);
+   raw*=vec3(response,response,response*response);
+ }
  float d=raw.x-supply.x;
  if(d>0. && supply.x>0.){
    float spent=max(setWave.z,.96*smoothstep(.05,.95,supply.y)*(1.-smoothstep(.0,.1,setWave.x)));
@@ -441,6 +460,10 @@ vec3 seaPulse(vec2 p,float tm){
    raw.yz*=1.-loss*(1.-vec2(thin,thin*thin));
  }
  return mix(raw,vec3(local,0.,0.),weight);
+}
+vec3 seaPulse(vec2 p,float tm){
+ float arrival;
+ return travellingPulse(p,tm,arrival);
 }
 vec2 seaGradient(vec2 p,float tm){
  const vec2 dx=vec2(.122,0.);

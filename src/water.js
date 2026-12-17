@@ -31,11 +31,11 @@ attribute vec3 bedProfile;
 uniform float t;
 varying vec3 pos;
 varying vec2 gradient,depthSlope;
-varying float crest,waterDepth;
+varying float crest,waterDepth,arrival;
 varying vec2 pulse;
 void main(){
  pos=position;
- vec3 wave=seaPulse(pos.xz,t);
+ vec3 wave=travellingPulse(pos.xz,t,arrival);
  float fade=1.-smoothstep(107.,230.,length(pos.xz));
  vec4 perturbation=rippleAt(pos.xz);
  float wetDepth=wave.x-bedProfile.y;
@@ -71,14 +71,14 @@ vec3 advect(vec2 p,vec2 v,float rate,float scale,float seed){
  vec2 offset=.68*v/rate;
  vec3 f=foamAt((p-offset*(a-.5))*scale).rgb;
  vec3 g=foamAt((p-offset*(b-.5))*scale+vec2(.34,.7)).rgb;
- return mix(f,g,abs(2.*a-1.));
+ return mix(f,g,smoothstep(.0,1.,abs(2.*a-1.)));
 }
 uniform vec2 size,clip;
 uniform mat4 reflectionVP;
 uniform sampler2D mirror,under,depth;
 varying vec3 pos;
 varying vec2 gradient,depthSlope;
-varying float crest,waterDepth;
+varying float crest,waterDepth,arrival;
 varying vec2 pulse;
 float distanceToEye(vec2 uv){
  float z=textureLod(depth,uv,0.).r;
@@ -118,7 +118,8 @@ void main(){
  validFlow*=live;
  vec2 velocity=(transported.rg*255.-128.)/80.*validFlow;
  float collision=transported.a*validFlow;
- float breaking=max(transported.b*validFlow,breakerStrength(vec3(crest,pulse),waterDepth,crest-waterDepth));
+ float liveBreak=breakerStrength(vec3(crest,pulse),waterDepth,crest-waterDepth);
+ float breaking=max(transported.b*validFlow,liveBreak);
  float channel=channelMix(p);
  // Only nearby shallows need the two transported fields. Filter the last
  // metre well inside the tile, including when a camera follows from behind.
@@ -138,6 +139,12 @@ void main(){
  float headwater=channel*smoothstep(1.85,5.48,p.y);
  float fresh=max(headwater,channel*stream.b);
  float pool=poolMix(p);
+ // The travelling sea resolves a new front every frame. Using the last
+ // packed break here also leaves a stationary copy until the next tick.
+ float face=(1.-pool)*(1.-channel)*smoothstep(.014,.062,waterDepth)*
+            (1.-smoothstep(.84,1.38,waterDepth))*smoothstep(.025,.096,length(gradient))*
+            max(smoothstep(.02,.16,pulse.y),smoothstep(.026,.092,pulse.x)*smoothstep(-.18,.0,pulse.y));
+ breaking=mix(breaking,liveBreak,face);
  vec4 raft=vec4(0.);
  vec2 solved=vec2(0.);
  if(pool>0.){
@@ -367,6 +374,12 @@ void main(){
  // lip has passed. Use the same travelling cells for the film above it.
  vec2 transport=mix(velocity,slide,.65*eddy)*(1.+.46*jet);
  vec3 microFilm=advect(p+a*.064,transport,.81,1.65,.13);
+ // New foam moves with the wave until it is shed into the surface
+ // current. Arrival time follows the refracted front across the shelf.
+ // Height stretches the pattern down a steep face without resampling
+ // a whole texture offset every time the coarse velocity changes.
+ vec2 faceUV=vec2(p.x+.12*p.y,1.18*(arrival-t)-.56*crest);
+ if(face>.001)microFilm=mix(microFilm,foamAt(1.52*faceUV+.04*a).rgb,face);
  float bubbles=microFilm.b;
  // A moving bore lifts sand just behind the millimetre-thin contact.
  // Mix into the transmitted ray below the air, reflections and foam.
@@ -452,6 +465,10 @@ void main(){
  float drained=max(0.,raft.r-raft.g);
  vec3 f=advect(current,transport+shear,.64,.58,.0);
  vec3 g=advect(current+.09*b,transport,.42,.237,.38);
+ if(face>.001){
+   f=mix(f,foamAt(.61*faceUV+.041*b).rgb,face);
+   g=mix(g,foamAt(.26*faceUV+.026*a).rgb,face);
+ }
  float rim=(1.-smoothstep(.003,.052+(g.r-.28)*.096,column))*(1.-smoothstep(14.,30.,here));
  float impactAir=sat(.6*speedMask+.78*collision+.46*breaking+.29*history.g);
  float contact=swirl*(1.-smoothstep(.009,.064+.22*impactAir,thickness))*(.28+.72*impactAir);

@@ -102,12 +102,13 @@ export function spillingCrests(scene, params, shore, sheets) {
           float s=sheet.x, fold=-sheet.z-1.;
           float weight=sheet.y*smoothstep(.09,.29,s)*(1.-smoothstep(.75,.98,s));
           if(weight<.025)discard;
-          // Include height in the coordinates so pores retain their
-          // size as the sheet turns vertical and accelerates downwards.
-          vec2 uv=point.xz+vec2(.24,-.95)*point.y+vec2(.055*t,.11*s-.47*t);
+          // Follow the folded sheet from shoulder to tip. Its row
+          // coordinate survives the turn through vertical and the drop.
+          // Leave a slower drift of bubbles down the moving sheet.
+          vec2 uv=vec2(point.x+.12*point.z,.58*s-.17*t-.09*fold);
           vec2 chop=chopAt(uv*.87).rg-.5;
           vec3 cells=foamAt(uv*2.34+.07*chop).rgb;
-          vec3 ripple=foamAt(uv.yx*5.7+vec2(.13*t,.25*s-.29*t)).rgb;
+          vec3 ripple=foamAt(uv.yx*5.7+vec2(.055*t,.25*s-.07*t)).rgb;
           vec3 eye=normalize(cameraPosition-point);
           vec3 normal=normalize(cross(dFdx(point),dFdy(point)));
           if(dot(normal,eye)<0.)normal=-normal;
