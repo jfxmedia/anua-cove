@@ -17,6 +17,7 @@ import { wavesGLSL } from './surf.js'
 import { first, uniform } from './atmosphere.js'
 import { entryProfile, stoneEntry, throwSpray } from './stone-entry.js'
 import { spillingCrests } from './spilling.js'
+import { breakerPatches } from './breaker-patches.js'
 import { swashFrontGLSL } from './swash-front.js'
 import { surfContact } from './surf-contact.js'
 import { rockSpray } from './spray.js'
@@ -864,6 +865,11 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   // submerged fragments, while the base depth rejects scenery in front.
   particles.renderOrder = 2
   waterScene.add(particles)
+  // The build-time material catalogue has no device. Both patch draws
+  // reuse materials already in the catalogue.
+  const breakers = renderer.breakers
+    ? breakerPatches(renderer, waterScene, swash, lips.material, particles.material)
+    : null
   let index = 0,
     total = 0
   function impact(x, z, t, amplitude, body) {
@@ -948,7 +954,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     entry.step(t, wavelets.wake)
     wash.step(t, p, emit, onBreak, crossing)
     sheets.step(t, p, emit)
-    lips.step(t, p, collapse)
+    breakers?.begin(t, p)
+    lips.step(t, p, collapse, breakers?.release)
     swash.spring?.study?.step(t, p, impact, emit, wavelets.wake)
     haze.step(t)
     air.step(t, p)
@@ -1017,6 +1024,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     wash.reset()
     sheets.reset()
     lips.reset()
+    breakers?.reset()
     entry.reset()
     haze.reset()
     air.reset()
@@ -1037,6 +1045,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     wash,
     sheets,
     lips,
+    breakers,
     haze,
     impact,
     step,

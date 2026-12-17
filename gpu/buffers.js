@@ -16,10 +16,20 @@ export function geometryBuffers(device) {
   }
   const cache = new WeakMap()
   const zero = device.createBuffer({ size: 16, usage: GPUBufferUsage.VERTEX })
+  // Compute writes these packed attributes directly. Keep them out of
+  // the CPU upload path, including the one-primitive startup draws.
+  function storageVertex(attr) {
+    const output = device.createBuffer({
+      size: attr.array.byteLength,
+      usage: GPUBufferUsage.VERTEX | GPUBufferUsage.STORAGE,
+    })
+    cache.set(attr, { generated: true, buffer: output })
+    return output
+  }
   function buffer(attr, index = false) {
     const version = attr.isInterleavedBufferAttribute ? attr.data.version : attr.version
     let rec = cache.get(attr)
-    if (rec?.version === version) return rec.buffer
+    if (rec?.generated || rec?.version === version) return rec.buffer
     let data = attr.array
     if (!index && (attr.isInterleavedBufferAttribute || !(data instanceof Float32Array))) {
       data = new Float32Array(attr.count * attr.itemSize)
@@ -140,7 +150,7 @@ export function geometryBuffers(device) {
     stats.calls++
     stats.triangles += mesh.isPoints ? count * 2 : (count * instances) / 3
   }
-  return { layout, draw, compact, batches }
+  return { layout, draw, compact, batches, storageVertex }
 }
 
 // Match the compiler's vec4 slots. One upload per pass, with a dynamic
