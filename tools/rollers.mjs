@@ -90,12 +90,21 @@ export function rollers(bytes) {
       0.57 + 0.24 * Math.cos(58 * a + 0.38) + 0.175 * Math.sin(87 * a + 1.09) + 0.095 * Math.cos(19 * a)
     const height = 0.036 + 0.094 * set + 0.031 * (random() - 0.43)
     const width = 0.54 * times[k] + 0.46 * times[(k + count - 1) % count]
+    // On the shelf, shorten the rising side and give that time to the
+    // trailing water. Keep the crest height and the paired trough area.
+    // Bound the rise so its derivative still fits the signed rate lane.
+    const front = 0.049 + 0.021 * random()
+    const tail = 0.136 + 0.047 * random()
+    const steepness = Math.max(0.84 * front, (0.7 * height) / width)
+    const transfer = front - steepness
     events.push({
       time,
       height,
       width,
-      steepness: 0.049 + 0.021 * random(),
-      tail: 0.136 + 0.047 * random(),
+      steepness,
+      tail: tail + transfer,
+      // Lead slightly, leaving time for the crest to fall into the swash.
+      lead: (width * transfer) / 3,
     })
     time += times[k]
   }
@@ -112,13 +121,13 @@ export function rollers(bytes) {
     } else base[j] += f
   }
   for (const e of events) {
-    const { time, height, width, steepness: f, tail: b } = e
+    const { time, height, width, steepness: f, tail: b, lead } = e
     for (let k = Math.floor((time - 8) * train.rate); k <= (time + 8) * train.rate; k++) {
       const j = (k + samples) % samples,
         d = k / train.rate - time
       pulse(j, d, height, 0.154 * width, false)
       pulse(j, d, (-height * 0.154) / 0.35, 0.35 * width, false)
-      pulse(j, d, height, d < 0 ? f * width : b * width, true)
+      pulse(j, d + lead, height, d < -lead ? f * width : b * width, true)
       pulse(j, d, (-height * (f + b)) / 0.65, 0.325 * width, true)
     }
   }

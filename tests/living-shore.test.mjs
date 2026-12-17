@@ -23,6 +23,9 @@ swellTest('a rising wet contour forms a returning lip, collapses once, and leave
     w: 4,
     pageSize: 16,
     cells: [],
+    level() {
+      return this.previousHeight[0]
+    },
     previousHeight: new Float32Array(16),
     current: new Uint8Array(64),
     contact: { signal: new Uint8Array(64) },
@@ -42,7 +45,16 @@ swellTest('a rising wet contour forms a returning lip, collapses once, and leave
   assert.equal(lips.count, 1)
   const mesh = scene.children[0],
     p = mesh.geometry.attributes.position
-  assert(mesh.visible && p.getY(3) > 0.14 && p.getZ(6) > p.getZ(7) && p.getY(7) < 0.1)
+  // Trace one rib in order. The forward tip drops, the underside
+  // returns over open air, and both roots meet the underlying water.
+  const last = mesh.geometry.drawRange.count / 6
+  const rib = Array.from({ length: last + 1 }, (_, i) => ({ y: p.getY(i), z: p.getZ(i) }))
+  const top = rib.reduce((a, b) => (b.y > a.y ? b : a))
+  const nose = rib.reduce((a, b) => (b.z > a.z ? b : a))
+  assert(mesh.visible && rib[0].y < 0.1 && rib[last].y < 0.1)
+  assert(top.y > 0.14 && nose.z > top.z + 0.035 && top.y > nose.y + 0.04)
+  const underside = rib.slice(rib.indexOf(nose) + 1)
+  assert(underside.some((v) => v.z < nose.z - 0.05 && v.y > nose.y + 0.02 && v.y > 0.12))
   tick(0.01)
   assert.equal(hits.length, 1)
   assert(hits[0][1] > 0.03)
