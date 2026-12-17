@@ -48,6 +48,16 @@ test('the layers share a size and preserve native detail, alpha and independent 
   assert.deepEqual(uploads.get(arrays.sea), sea)
   arrays.dispose()
   assert.equal(disposed, 2)
+  // Separately bound images may have different dimensions and shouldn't
+  // allocate another copy of the foam or ripple map in a sea array.
+  renderer.capabilities = { separateSea: true }
+  images.foam.image.width *= 2
+  const split = materialArrays(renderer, images)
+  assert.equal(split.sea, null)
+  assert.deepEqual(uploads.get(split.terrain), terrain)
+  assert.equal(uploads.size, 3)
+  split.dispose()
+  assert.equal(disposed, 3)
   images.dune.image.width /= 2
   assert.throws(() => materialArrays(renderer, images), /Incompatible material layers/)
 })

@@ -66,6 +66,12 @@ async function main() {
     }),
   ])
   $('driver').textContent = driver
+  const caps = renderer.capabilities
+  const slots = renderer.isAnuaGPU
+    ? `Per stage · ${caps.enabledTextures} of ${caps.maxTextures} textures, ${caps.enabledSamplers} of ${caps.maxSamplers} samplers enabled`
+    : `Fragment stage · ${caps.maxTextures} texture units available`
+  $('textureLimits').textContent =
+    slots + ' · ' + (caps.separateSea ? 'Separate foam and ripple maps' : 'Foam and ripples in one array')
   stage('Preparing light and water', 62)
   await new Promise(requestAnimationFrame)
   if (import.meta.env.MODE === 'water') loaded.study = (await import('../water/study.js')).createStudy()

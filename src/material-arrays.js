@@ -1,5 +1,29 @@
 import * as T from 'three'
 
+// The ocean, spilling lip and stone splash must agree on the layout.
+// A single array keeps both full mip chains on the portable path.
+export const seaMapsGLSL = `
+#ifdef SEPARATE_SEA
+uniform sampler2D foamMap,chopMap;
+vec4 foamAt(vec2 p){return texture(foamMap,p);}
+vec4 foamAt(vec2 p,float level){return textureLod(foamMap,p,level);}
+vec4 chopAt(vec2 p){return texture(chopMap,p);}
+vec4 chopAt(vec2 p,float level){return textureLod(chopMap,p,level);}
+float foamWidth(){return float(textureSize(foamMap,0).x);}
+#else
+uniform highp sampler2DArray seaMaps;
+vec4 foamAt(vec2 p){return texture(seaMaps,vec3(p,0.));}
+vec4 foamAt(vec2 p,float level){return textureLod(seaMaps,vec3(p,0.),level);}
+vec4 chopAt(vec2 p){return texture(seaMaps,vec3(p,1.));}
+vec4 chopAt(vec2 p,float level){return textureLod(seaMaps,vec3(p,1.),level);}
+float foamWidth(){return float(textureSize(seaMaps,0).x);}
+#endif
+`
+
+export function seaDefines(uniforms) {
+  return uniforms.foamMap ? { SEPARATE_SEA: 1 } : {}
+}
+
 // WebGL 2 guarantees only 16 fragment texture units, including shadows.
 // A layer has its own complete mip chain and wraps independently. Upload
 // straight from the same decoded images, retaining linear data in alpha
@@ -47,13 +71,13 @@ export function materialArrays(renderer, tex) {
     tex.earth,
     tex['earth-n'],
   ])
-  const sea = stack(renderer, [tex.foam, tex.capillary])
+  const sea = renderer.capabilities?.separateSea ? null : stack(renderer, [tex.foam, tex.capillary])
   return {
     terrain,
     sea,
     dispose() {
       terrain.dispose()
-      sea.dispose()
+      sea?.dispose()
     },
   }
 }

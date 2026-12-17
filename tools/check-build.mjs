@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto'
 import { wetAssets } from '../src/wet-assets.js'
 import { files as inletFiles } from '../inlet/assets.js'
 import { buildVersion } from './versions.mjs'
+import { textureRequirements } from '../gpu/texture-limits.js'
 
 const files = async (dir) =>
   (await readdir(dir, { recursive: true, withFileTypes: true }))
@@ -91,10 +92,15 @@ for (const [name, bytes] of [
   assert(name.includes(createHash('sha256').update(bytes).digest('hex').slice(0, 16)))
   for (const source of [page, inlet, water, bundle]) assert(!source.includes(name))
 }
-const { modules, programs } = JSON.parse(shaders)
+const { modules, programs, required } = JSON.parse(shaders)
+const all = Object.values(programs)
+assert.deepEqual(required, textureRequirements(all))
+// Only the fallback has to fit the guaranteed WebGPU defaults.
+const portable = textureRequirements(all.filter((p) => !p.separateSea))
+assert(portable.maxSampledTexturesPerShaderStage <= 16 && portable.maxSamplersPerShaderStage <= 16)
+assert(all.some((p) => p.separateSea && p.textures.some((t) => t.name === 'chopMap')))
 for (const p of Object.values(programs)) {
   assert(modules[p.vertex].includes('@vertex') && modules[p.fragment].includes('@fragment'))
-  for (const stage of [1, 2]) assert(p.textures.filter((t) => t.visibility & stage).length <= 16)
 }
 const pc = await readFile('dist/pc/index.html', 'utf8')
 assert(

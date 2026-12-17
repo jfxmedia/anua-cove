@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { seaDefines, seaMapsGLSL } from './material-arrays.js'
 import { first } from './atmosphere.js'
 import { smooth } from './coast.js'
 import { changedItems } from './dynamic-attributes.js'
@@ -54,6 +55,7 @@ export function spillingCrests(scene, params, shore, sheets) {
     }
   geometry.setIndex(indices)
   const material = new T.ShaderMaterial({
+    defines: seaDefines(params),
     uniforms: params,
     transparent: true,
     side: T.DoubleSide,
@@ -68,9 +70,9 @@ export function spillingCrests(scene, params, shore, sheets) {
       }`,
     fragmentShader:
       first +
+      seaMapsGLSL +
       `
       uniform sampler2D depth;
-      uniform highp sampler2DArray seaMaps;
       uniform vec2 size;
       varying vec3 point, sheet;
       void main(){
@@ -79,7 +81,7 @@ export function spillingCrests(scene, params, shore, sheets) {
         // splash. Carry the holes in the foam with the stretching film.
         bool impact=sheet.z>1.5;
         if(impact)uv=.87*point.xz+vec2(.18*sheet.z,.23*sheet.x+.43*point.y);
-        vec3 pores=texture(seaMaps,vec3(uv,0.)).rgb;
+        vec3 pores=foamAt(uv).rgb;
         vec3 n=normalize(cross(dFdx(point),dFdy(point)));
         n=normalize(n+.27*(pores-.5));
         float rim=smoothstep(.33,.9,sheet.x);

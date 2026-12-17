@@ -190,6 +190,7 @@ export function compile(program, debug = () => {}) {
     type,
     binding: 2 * i + 1,
     visibility: 0,
+    samplerVisibility: 0,
   }))
   function stage(body, vertex) {
     let header =
@@ -246,6 +247,10 @@ export function compile(program, debug = () => {}) {
       else if (vertex) header += type + ' ' + name + ';\n'
     }
     body = separate(body, images).replace(/\bvoid\s+main\s*\(/, 'void islandMain(')
+    // Both sea images use the same repeat + trilinear filter. WebGPU can
+    // expose more texture views than samplers, so share that binding.
+    if (images.has('chopMap') && images.has('foamMap'))
+      body = body.replace(/\bsmp_chopMap\b/g, 'smp_foamMap')
     const glsl = header + body + '\nvoid main(){\n' + read + enter + 'islandMain();\n' + exit + '\n}'
     const type = vertex ? 'vertex' : 'fragment'
     debug(type, glsl)
@@ -253,18 +258,21 @@ export function compile(program, debug = () => {}) {
     let code = translate({ from: 'spirv', to: 'wgsl', source: spv })
     // Keep only referenced bindings. Uniform names are retained by glslang.
     for (const t of textures) {
-      const used = ['img_', 'smp_'].some(
-        (p) => (code.match(new RegExp('\\b' + p + t.name + '\\b', 'g')) || []).length > 1,
-      )
-      if (used) t.visibility |= vertex ? 1 : 2
-      else
+      // textureLoad and textureDimensions don't need a sampler either.
+      for (const [prefix, key, binding] of [
+        ['img_', 'visibility', t.binding],
+        ['smp_', 'samplerVisibility', t.binding + 1],
+      ]) {
+        const refs = code.match(new RegExp('\\b' + prefix + t.name + '\\b', 'g'))
+        if (refs?.length > 1) {
+          t[key] |= vertex ? 1 : 2
+          continue
+        }
         code = code.replace(
-          new RegExp(
-            '@group\\(0\\) @binding\\((' + t.binding + '|' + (t.binding + 1) + ')\\)\\s*var [^;]+;',
-            'g',
-          ),
+          new RegExp('@group\\(0\\) @binding\\(' + binding + '\\)\\s*var [^;]+;', 'g'),
           '',
         )
+      }
     }
     if (!vertex) code = 'diagnostic(off, derivative_uniformity);\n' + code
     debug(type + '-wgsl', code)
@@ -272,6 +280,8 @@ export function compile(program, debug = () => {}) {
   }
   const vertex = stage(v, true),
     fragment = stage(f, false)
+  for (const t of textures)
+    if (t.samplerVisibility & ~t.visibility) throw Error('Sampler without image for ' + t.name)
   return {
     vertex,
     fragment,

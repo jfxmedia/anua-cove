@@ -167,7 +167,7 @@ test('Shader translation tracks exact active bindings, per-stage limits and matr
   )
   assert.equal(program.slots, 9)
   assert.deepEqual(program.textures, [
-    { name: 'shore', type: 'sampler2DArray', binding: 1, visibility: 2 },
+    { name: 'shore', type: 'sampler2DArray', binding: 1, visibility: 2, samplerVisibility: 2 },
   ])
   assert.match(program.fragment, /texture_2d_array/)
   assert(!program.vertex.includes('img_shore'))

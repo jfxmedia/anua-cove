@@ -9,5 +9,6 @@ function run(file, folder, overrides = {}) {
   })
 }
 run('shadow-edge')
+run('sampler-check', 'samplers-native', { VIEWS: 'opening,side' })
 run('sampler-check', 'samplers', { DRAW_LIMIT: '1', VIEWS: 'inland,night,creek' })
 run('turn-check', 'turn', { CHECK: '1', VIEWS: 'inland,east,third' })
