@@ -254,6 +254,10 @@ Wildlife, weather beyond time-dependent humidity and streaming are deferred. A f
 
 ### Art sources
 
+[Marisol](https://anua-cove.jesf777.workers.dev/?start=marisol) is an original interpretation of a three-metre Yucatán alijo pulpero. The face and stepped border are original decorative paintwork. See the [Progreso workshop photos](https://www.yucatan.com.mx/yucatan/2021/07/22/reparan-alijos-pulperos.html) for the wooden construction and contrasting paint. The palm at the western point supplies the mooring position. The boat, line, collision footprint and water cutout follow the same transform in metres.
+
+To prepare the game copy, export the Y-up hull and both oars without the loose gear, bake occlusion into vertex colour and run `gltfpack -noq -si 0.13 -se 0.002`. Combine the primitives, multiply vertex colours by the linear material tints and remap the five UV charts into a 2560-square atlas. Pack colour and tangent X/Y plus roughness as separate WebP files at qualities 86 and 82. The running line uses the cordage patch in the same atlas. The processed GLB and maps are in public/assets.
+
 [Credits and licenses](public/credits.txt) list the CC0 scans, materials, sky and derived work. All processed assets are included. See [the traveler and shadow guide](docs/TRAVELER.md) for the character build and animation. For an optional scenery rebuild, the manifest lists upstream URLs and SHA-256 checksums. The full upstream downloads are omitted. The first command needs network access. The remaining commands replace the processed maps and geometry in this project.
 
 ```sh

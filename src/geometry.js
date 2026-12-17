@@ -51,6 +51,8 @@ export async function assets(progress) {
     'light',
     'island-light',
     'leaf-shelter',
+    'marisol',
+    'marisol-n',
     'skin',
     'shirt',
     'shirt-n',
@@ -88,6 +90,7 @@ export async function assets(progress) {
       map.flipY = false
       map.anisotropy = [
         'sand',
+        'marisol',
         'dune',
         'earth',
         'bark',
@@ -134,6 +137,7 @@ export async function assets(progress) {
   ]
   for (const id of [
     ...extras,
+    'marisol',
     'leaves-lo',
     ...models.flatMap((id) => (wetAssets[id] && !wetAssets[id].low ? [id] : [id, id + '-lo'])),
   ])

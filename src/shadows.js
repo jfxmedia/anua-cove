@@ -24,6 +24,7 @@ export function sunShadows(world, u, compact) {
   world.traverse((object) => {
     if (!object.isMesh || !object.layers.isEnabled(1)) return
     const moving =
+      object.userData.moving ||
       object.userData.movingBranch ||
       object.material.defines.FOLIAGE ||
       object.isSkinnedMesh

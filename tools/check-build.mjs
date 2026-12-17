@@ -24,6 +24,9 @@ for (const [name, a] of Object.entries(wetAssets)) {
     assert(assets.includes('assets/' + path), path)
 }
 for (const name of [
+  'marisol.glb',
+  'marisol.webp',
+  'marisol-n.webp',
   'traveler.glb',
   'strokes.glb',
   'swell.png',
