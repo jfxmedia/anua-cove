@@ -11,7 +11,7 @@ const limit = 32
 const vertex = `
 attribute vec4 grain,source,jet,fan;
 uniform vec2 size;
-varying vec2 disc;
+varying vec3 disc;
 varying vec3 point;
 varying float alpha;
 void main(){
@@ -35,10 +35,16 @@ void main(){
  float scale=size.y*projectionMatrix[1][1]/max(.05,gl_Position.w);
  float diameter=scale*(.0011+.0038*r.w*r.w)*min(1.,jet.w);
  float pixels=clamp(diameter,1.35,11.);
- float exposure=min(.9,.0016*scale*length(speed)/pixels);
- vec2 dir=speed/max(.001,length(speed));
- disc=position.xy;
- vec2 offset=disc+dir*dot(dir,disc)*exposure;
+ // scale is twice the pixels per metre. A fixed 5 ms shutter keeps
+ // fast impacts consistent across display rates, even after a stall.
+ float rate=length(speed);
+ float shutter=mix(.0016,.0025,smoothstep(.55,1.8,rate));
+ float exposure=min(1.35,shutter*scale*rate/pixels);
+ vec2 dir=speed/max(.001,rate);
+ float along=dot(dir,position.xy);
+ // Interpolate signed distance along the streak for soft endpoints.
+ disc=vec3(position.xy,along*min(1.,exposure));
+ vec2 offset=disc.xy+dir*along*exposure;
  gl_Position.xy+=offset*pixels*gl_Position.w/size;
  alpha=smoothstep(.0,.014,age)*(1.-smoothstep(.68,1.,age/life))*
        smoothstep(.13,1.05,diameter)/(1.+.35*exposure);
@@ -50,15 +56,15 @@ const fragment =
   `
 uniform sampler2D depth;
 uniform vec2 size;
-varying vec2 disc;
+varying vec3 disc;
 varying vec3 point;
 varying float alpha;
 void main(){
- float r=dot(disc,disc);
+ float r=dot(disc.xy,disc.xy);
  if(r>=1. || gl_FragCoord.z>texture2D(depth,gl_FragCoord.xy/size).r)discard;
  float lit=visibility(point,vec3(0.,1.,0.));
  vec3 white=ambient*.93+direct*lit*(.63+.74*max(.0,1.-r-.48*disc.x+.4*disc.y));
- gl_FragColor=vec4(storeLight(white),alpha*.89*(1.-smoothstep(.36,1.,r)));
+ gl_FragColor=vec4(storeLight(white),alpha*.89*(1.-smoothstep(.36,1.,r))*(1.-.68*disc.z*disc.z));
 }`
 
 export function impactSpray(scene, params) {
