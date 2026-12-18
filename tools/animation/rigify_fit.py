@@ -4,7 +4,11 @@ import bpy
 from mathutils import Vector
 
 
-# Ordered from parent to tip. Fingers, tips and hair retain their own curves.
+_DIGITS = {
+    ("Fingers" if name=="Middle" and i==1 else "Tips" if name=="Middle" and i==2 else name+str(i)): f"{target}.{i:02d}"
+    for name,target in zip(("Index","Middle","Ring","Little","Thumb"),("f_index","f_middle","f_ring","f_pinky","thumb"))
+    for i in range(1,4)
+}
 _TRUNK = {
     "Hips": "spine",
     "Spine": "spine.001",
@@ -29,6 +33,9 @@ def _fit(meta, armature):
     joints = {b.name: b.head_local.copy() for b in armature.data.bones}
     bpy.ops.object.mode_set(mode="EDIT")
     bones = meta.data.edit_bones
+    if "face" in bones:
+        for name in reversed(["face"] + [b.name for b in bones["face"].children_recursive]):
+            bones.remove(bones[name])
     # Match the game's three torso segments and one neck segment.
     for child, parent, extra in (
         ("spine.003", "spine.001", "spine.002"),
@@ -53,6 +60,16 @@ def _fit(meta, armature):
         bones.remove(bones["breast." + side])
         bones.remove(bones["pelvis." + side])
         chain(_ARMS, side, joints["Fingers" + side])
+        for k in range(5):
+            names = list(_DIGITS)[3*k:3*k+3]
+            a,b,c = [joints[n+side] for n in names]
+            if k < 4:
+                palm = bones[f"palm.{k+1:02d}.{side}"]
+                palm.head, palm.tail = joints["Hand"+side].lerp(a,.22), a
+            targets = {n:_DIGITS[n] for n in names}
+            chain(targets,side,c+(c-b)*.88)
+            for t in targets.values():
+                bones[t+"."+side].align_roll(Vector((.888*sign,.194,.417)))
         foot, toe = joints["Foot" + side], joints["Toe" + side]
         forward = (toe - foot).xy.to_3d().normalized()
         chain(_LEGS, side, toe + 0.07 * forward)
@@ -132,7 +149,7 @@ def create_rig(armature):
     if "rigify" not in bpy.context.preferences.addons:
         bpy.ops.preferences.addon_enable(module="rigify")
     bpy.ops.object.select_all(action="DESELECT")
-    bpy.ops.object.armature_basic_human_metarig_add()
+    bpy.ops.object.armature_human_metarig_add()
     meta = bpy.context.object
     _fit(meta, armature)
     if "FINISHED" not in bpy.ops.pose.rigify_generate():
@@ -147,6 +164,7 @@ def create_rig(armature):
     _link(rig, armature, "Torso", _TRUNK)
     for side in "LR":
         _link(rig, armature, "Arm." + side, _ARMS, side)
+        _link(rig, armature, "Digits." + side, _DIGITS, side)
         _link(rig, armature, "Leg." + side, _LEGS, side)
     bpy.ops.object.select_all(action="DESELECT")
     armature.select_set(True)
@@ -205,7 +223,7 @@ def sync_controls(rig, armature, action):
             pb.rotation_quaternion = local
             pb.keyframe_insert("rotation_quaternion", frame=frame, group=control)
         # The control overlay follows the chest pivot. None of this translation
-        # reaches the 26-bone game rig or the actor's physics root.
+        # reaches the 52-bone game rig or the actor's physics root.
         torso.location = source["Chest"].head - source["Chest"].bone.head_local
         torso.keyframe_insert("location", frame=frame, group=torso.name)
     for curve in controls.fcurves:

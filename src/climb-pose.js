@@ -173,8 +173,7 @@ export function climber(joints, limbs) {
       if (elapsed < 0.1) hand.quaternion.copy(wrist.rotateTowards(hand.quaternion, 17 * elapsed))
       wrist.copy(hand.quaternion)
       // Keep the palm on its solved target and hook the tips under load.
-      limb.fingers.quaternion.slerp(end.setFromAxisAngle(limb.knuckles, 0.12 + 0.19 * grip[3]), reach)
-      limb.tips.quaternion.slerp(end.setFromAxisAngle(limb.knuckles, 0.2 + 0.35 * grip[3]), reach)
+      limb.poseHand(0.12 + (0.32 + .105 * reach) * grip[3], reach)
     }
   }
 }

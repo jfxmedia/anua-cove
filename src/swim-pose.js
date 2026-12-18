@@ -137,7 +137,7 @@ export function swimmer(actor, joints, limbs, root, clips) {
     const gather = smooth(0.23, 0.41, t) * (1 - smooth(0.53, 0.79, t))
     const tuck = clamp((0.99 - (hipY - bed)) * 2.1)
     for (let i = 0; i < 2; i++) {
-      const { sign: s, arm, elbow, hand, clavicle, fingers, tips, thigh, knee, foot, toe } = limbs[i]
+      const { sign: s, arm, elbow, hand, clavicle, thigh, knee, foot, toe } = limbs[i]
       const { humerus, radius, wrist } = bind[i]
       const scull = s * sin(phase),
         float = s * cos(phase)
@@ -177,10 +177,6 @@ export function swimmer(actor, joints, limbs, root, clips) {
       elbow.quaternion.slerp(lower, weight)
       target.setFromAxisAngle(radius, s * (swim * a[7] + idle * 0.25 * float)).multiply(wrist)
       hand.quaternion.slerp(target, weight)
-      const cup = 0.07 + 0.09 * gather * swim + 0.13 * drift + idle * (0.08 + 0.035 * scull)
-      fingers.quaternion.slerp(target.setFromAxisAngle(limbs[i].knuckles, cup), weight)
-      tips.quaternion.slerp(target.setFromAxisAngle(limbs[i].knuckles, 1.3 * cup), weight)
-
       // Solve each segment from its lateral displacement and sagittal
       // pitch. Using the actual link lengths keeps the knees in control
       // of the fold even as the ankles go from inside to outside.
