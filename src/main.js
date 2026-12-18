@@ -259,8 +259,7 @@ async function main() {
   }
   function bigWave() {
     if (!ready || benchmark || flight || loaded.study.running || body.classList.contains('menu')) return
-    sendWave(time)
-    note('Big wave incoming')
+    note(sendWave(time) ? 'Big wave incoming' : 'Swell already in motion')
   }
   function reset() {
     if (benchmark) endTest(false)
