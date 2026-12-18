@@ -82,6 +82,26 @@ test('repeated launches reach the outer shelf as distinct crests before the firs
   assert.equal(manualWaves(first + 5).count, 0)
 })
 
+test('the upper beach stays dry through the cove chart boundary during large sets', (ctx) => {
+  ctx.after(clearWave)
+  // Sample both sides of the mesh edge and the whole transition into
+  // the island chart. A second incoming pulse meets the first backwash.
+  const samples = []
+  for (const x of [-9, -5, -2.7, -1.7, 0, 1.8, 3]) {
+    for (let j = 43; j <= 90; j++) {
+      const z = j / 10
+      const c = coefficients(x, z)
+      assert(c[16] > 0.3 && c[11] > 0.9, `lost shallow bed at ${x},${z}`)
+      samples.push({ x, z, c, bed: land(x, z) })
+    }
+  }
+  sendWave(1.3)
+  sendWave(2.95)
+  for (let k = 40; k <= 135; k++)
+    for (const { x, z, c, bed } of samples)
+      assert(seaLevel(c, k / 10) < bed, `detached water at ${x},${z} at t=${k / 10}`)
+})
+
 test('rapid and same-frame input stays bounded and reset clears the entire train', (ctx) => {
   ctx.after(clearWave)
   const c = coefficients(-1.7, -4.6)

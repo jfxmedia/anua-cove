@@ -188,9 +188,23 @@ function eastBed(x, z, h) {
   const cut = 0.31 * (1 - smooth(0.04, 1.13, a)) + 0.223 * (1 - smooth(0.02, 1.1, b))
   return h + fade * (shelf - cut - throat - h)
 }
-export function land(x, z) {
-  // Keep all of the original beach, shoals and inlet. Lower only the
-  // dry backs of the outer points. Ease the escarpment into low hills.
+const inlandRise = 0.9
+
+// Follow the curved strand up to the trees. Steepen the swash face about
+// sea level, then carry a little of the old sand relief up the backshore
+// instead of leaving a flat shelf below the dune. Cut the stream afterwards.
+function beach(x, z, h) {
+  if (z <= -1.5) return h
+  const d = z - 0.6 * clamp(shore(x), -1.6, 1)
+  const face = smooth(-1.5, 0, z) * smooth(-5, -3.75, x) * (1 - smooth(3, 5, x))
+  h += 0.1 * h * face * (1 - smooth(1, 3, z)) + inlandRise * smooth(2, 16, d)
+  const grade = 0.119 * d + 0.024 * sin(1.1 * x + 0.52 * z)
+  const sand = smooth(1, 4, d) * (1 - smooth(9, 17, d)) * (1 - smooth(10, 17, abs(x)))
+  return h + 0.78 * sand * (grade - h)
+}
+
+function islandBed(x, z, raised) {
+  // Keep the rock sills and scoured pools in the original survey.
   const blend = groveWeight(x, z)
   const rim = (1 - smooth(6, 11.5, z)) * (1 - smooth(34, 40, abs(x)))
   let old = 0
@@ -201,6 +215,7 @@ export function land(x, z) {
       const rise = 0.16 + 0.76 * smooth(15.6, 19.8, abs(x))
       old -= shoulder * (old - 0.46 - rise * Math.tanh((old - 0.46) / rise))
     }
+    if (raised) old = beach(x, z, old)
     if (blend === 0) {
       const bed = carve(x, z, old)
       return x > 9.63 && x < 13.88 && z > -3.76 && z < -0.86 ? eastBed(x, z, bed) : bed
@@ -219,6 +234,7 @@ export function land(x, z) {
   const tread = bell((x - crossing(z)) / 1.25, 0)
   const hill =
     0.87 +
+    (raised ? inlandRise : 0) +
     1.56 * bell((x + 12) / 13, (z - 31) / 14) +
     1.14 * bell((x - 17) / 11, (z - 40) / 16) +
     0.73 * bell((x + 25) / 11, (z - 2) / 10) +
@@ -226,12 +242,23 @@ export function land(x, z) {
     undulation * (1 - 0.86 * tread) -
     0.044 * tread
   const woods = smooth(4, 14, edge)
-  let surface = wash + woods * (hill - wash)
+  const strand = raised ? wash + 0.015 * edge * smooth(-1.6, -0.4, edge) : wash
+  let surface = strand + woods * (hill - strand)
   if (rim > 0) {
     const point = Math.min(surface, old + smooth(0.46, 1.45, old) * (surface - old))
     surface += rim * (point - surface)
   }
   return carve(x, z, old + blend * (surface - old))
+}
+
+export function land(x, z) {
+  return islandBed(x, z, true)
+}
+
+// The forest was seeded against the expanded island, the original palms
+// against just the cove. Moving a height cutoff would reseed whole stands.
+export function islandSurvey(x, z) {
+  return islandBed(x, z, false)
 }
 
 // Keep the original scatter decisions independent of new inland heights.

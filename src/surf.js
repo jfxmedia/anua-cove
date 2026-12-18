@@ -181,7 +181,10 @@ export function coefficients(x, z, out = new Float32Array(waveStride)) {
       a * (interp(i + 3 * w * h + j, u, v) * blend + (blend === 1 ? 0 : (1 - blend) * Math.cos(p)))
   }
   const j = i + 6 * w * h
-  outerWave(x, z, out)
+  // Only a fully covered sample can skip the island bed. Blending
+  // toward the offshore default here puts a second wave on dry sand.
+  if (pathBlend === 1) out[10] = out[11] = out[16] = out[17] = 0
+  else outerWave(x, z, out)
   const outside = out[10]
   if (pathBlend > 0) {
     const bed = surveyAt(heights, i / 3, u, v) * 0.002 - 0.08
@@ -400,7 +403,12 @@ float poolMix(vec2 p){
  vec2 a=p+(s?sandOffset:poolOffset),b=(s?sandSize:poolSize)-a;
  float margin=min(min(a.x,a.y),min(b.x,b.y));
  if(margin<=0.)return 0.;
- if(s)return smoothstep(${sandBounds.outer},${sandBounds.feather},margin);
+ if(s){
+   if(p.y<=0.)return smoothstep(${sandBounds.outer},${sandBounds.feather},margin);
+   vec2 width=vec2(${sandBounds.feather})+vec2(${sandBounds.taper}*p.y*p.y,0.);
+   vec2 w=smoothstep(vec2(${sandBounds.outer}),width,min(a,b));
+   return w.x*w.y;
+ }
  float bend=.8+.14*cos(1.96*p.x+1.53*p.y)+.08*sin(2.53*p.y-.62*p.x);
  vec2 mask=smoothstep(vec2(${poolBounds.outer}),vec2(${poolBounds.feather})+vec2(.45,.31),min(a,b)*bend);
  return mask.x*mask.y;
@@ -447,7 +455,7 @@ vec3 travellingPulse(vec2 p,float tm,out float arrival){
  float pathBlend=tile*(1.-smoothstep(14.5,17.7,abs(p.x)));
  float shoal=0.;
  vec2 supply=vec2(-1.,0.);
- if(pathBlend<1. && (abs(p.x)>=12.||p.y<=-8.||p.y>=14.) && abs(p.x)<63. && p.y>-43. && p.y<83.){
+ if(pathBlend<1. && abs(p.x)<63. && p.y>-43. && p.y<83.){
    vec4 chart=islandPath(p);
    arrival=dot(chart.rg,vec2(65280.,255.))*(64./65535.)-16.;
    shoal=chart.b;

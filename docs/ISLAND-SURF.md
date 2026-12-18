@@ -4,6 +4,8 @@
 
 The inlet retains its measured wave atlas. Outside it, `src/island-waves.js` samples `land(x,z)` once on a 384 × 384 grid and traces the shoreline where the terrain crosses sea level. A smoothed signed distance steers and slows incoming crests. A small delay along the shore keeps the entire island from breaking simultaneously. Far offshore the field blends back to the open sea.
 
+Along the upper beach the cove chart gives way to the island chart between Z = 4.3 and 5.7 m. Sample the island bed throughout this overlap, even over dry sand. Substituting deep water here lets a large wave reappear inland and exposes the straight mesh boundary at Z = 5 m. The local sand solver widens its lateral blend uphill so the run-up rounds off on each side. Its submerged inlets stay fixed.
+
 Every coast samples the same irregular train and the same occasional large sets from `src/sets.js`. Timing is deterministic at a given simulation time. The travel-time field, shoaling and bed height share the original wave texture. The CPU, JavaScript fallback, native kernels and shaders agree on phase and world space. The underlying method approximates refraction. It does not simulate the full offshore water volume.
 
 ## Swash, impact and exposure

@@ -69,10 +69,12 @@ export function islandWaves() {
       const shore = 3.76 + 0.048 * z + 0.018 * x + 0.31 * Math.sin(0.126 * x + 0.118 * z)
       const local = shore + d[k] * 0.326 + 0.82 * Math.tanh(d[k] / 3.6)
       const edge = Math.min(64 - Math.abs(x), z + 44, 84 - z)
+      // The cove chart starts fading at z = 4.3. Carry the island's
+      // shallow-water response all the way through that overlap.
       const weight =
         smooth(1, 9, edge) *
         (1 - smooth(11, 20, Math.abs(d[k]))) *
-        smooth(0, 4, Math.max(Math.abs(x) - 13, -z - 9, z - 15))
+        smooth(0, 4, Math.max(Math.abs(x) - 13, -z - 9, z))
       const delay = (z + 12) / 3.15 + 0.037 * x
       const time = delay + (local - delay) * weight
       const word = Math.round(clamp((time + 16) / 64) * 65535)
@@ -90,7 +92,7 @@ export function outerWave(x, z, out) {
   out[11] = 0
   out[16] = -1
   out[17] = 0
-  if (Math.abs(x) >= 63 || z <= -43 || z >= 83 || (Math.abs(x) < 12 && z > -8 && z < 14)) return
+  if (Math.abs(x) >= 63 || z <= -43 || z >= 83) return
   const a = (x + 64) * 3 - 0.5,
     b = (z + 44) * 3 - 0.5
   const i = 4 * (Math.floor(a) + n * Math.floor(b)),

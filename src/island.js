@@ -1,7 +1,7 @@
 import { plantSize } from './fronds.js'
 // Planted in world metres. Each patch has a long axis, a direction, a
 // canopy count and an understory count. The edges deliberately overlap.
-import { crossing, land, rng } from './coast.js'
+import { crossing, islandSurvey, land, rng } from './coast.js'
 
 export const leePalms = [
   [-33, 5, 6.2, -2.1, 1.3, 3.6],
@@ -111,8 +111,7 @@ export function plantStands(env, broadleaf) {
         v = rz * r * Math.sin(a)
       const x = cx + u * c - v * s,
         z = cz + u * s + v * c
-      const y = land(x, z)
-      if (y < 0.48 || (z > 20 && Math.abs(x - crossing(z)) < 0.72)) continue
+      if (islandSurvey(x, z) < 0.48 || (z > 20 && Math.abs(x - crossing(z)) < 0.72)) continue
       if (i < trees) {
         if (gap(x, z) || env.colliders.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < 2.2)) continue
         broadleaf(x, z, i === 0 ? 12.8 : 5.2 + rand() * 5.3)
@@ -127,7 +126,7 @@ export function plantStands(env, broadleaf) {
         id + '-lo',
         env.material(id, ['DOUBLE', 'FOLIAGE', 'SOFT']),
         x,
-        y - 0.029,
+        land(x, z) - 0.029,
         z,
         ...plantSize(id, x, z, h),
         rand() * 6.28,

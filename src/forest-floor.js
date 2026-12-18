@@ -1,5 +1,5 @@
 import { Vector3 } from 'three'
-import { crossing, land, rng } from './coast.js'
+import { crossing, islandSurvey, land, rng } from './coast.js'
 import { foliageBed } from './botany.js'
 const { abs, sin, cos, PI } = Math
 
@@ -10,12 +10,12 @@ export function forestFloor(env, hosts) {
     { leaf, finish } = foliageBed(env)
   const stats = { maidenhairs: 0, spikemoss: 0, litter: 0 }
   function plant(x, z, kind, scale) {
-    const y = land(x, z),
-      margin = abs(x - crossing(z))
-    if (y < 0.61 || z < 16 || z > 56 || (z < 23 && x > 2 && x < 12)) return
+    const margin = abs(x - crossing(z))
+    if (z < 16 || z > 56 || (z < 23 && x > 2 && x < 12) || islandSurvey(x, z) < 0.61) return
     const fallen = kind === 'fallen',
       low = kind === 'spike'
     if (!fallen && margin < 0.55 + 0.12 * sin(z * 1.63)) return
+    const y = land(x, z)
     const root = new Vector3(x, fallen ? y + 0.006 : y - 0.017, z)
     const a = rand() * 2 * PI
     if (fallen) {

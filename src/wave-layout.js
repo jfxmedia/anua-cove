@@ -72,6 +72,8 @@ export const sandBounds = {
   span: 9,
   outer: 0.12,
   feather: 0.84,
+  // Additional lateral blend width per square metre up the beach.
+  taper: 0.065,
 }
 
 // The mobile beach occupies the space above the west rock pool. Cells

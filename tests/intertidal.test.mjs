@@ -6,8 +6,21 @@ import { land } from '../src/coast.js'
 import { coefficients, seaLevel, tide } from '../src/surf.js'
 import { levels, rockProfile, rockSheets, strips, fanStrips } from '../src/rock-sheets.js'
 import { RockFlow } from '../src/rock-flow.js'
-import { TidePool } from '../src/tide-pool.js'
+import { TidePool, poolWeight } from '../src/tide-pool.js'
 import { sandBounds } from '../src/wave-layout.js'
+
+test('the sandy run-up rounds off inland without narrowing the incoming bore', () => {
+  const { left, width, south, span } = sandBounds
+  for (const x of [left + 0.9, left + width - 0.9]) {
+    const weight = (z) => poolWeight(x, z, sandBounds)
+    assert.equal(weight(-1), 1)
+    assert.equal(weight(0), 1)
+    assert(weight(1.5) > weight(2.5) && weight(2.5) > weight(3.5))
+    assert(weight(3.5) > 0)
+    assert.equal(weight(south + span), 0)
+  }
+  assert.equal(poolWeight(-1, 3.5, sandBounds), 1)
+})
 
 swellTest('A separated set loses depth and breaking energy while the sea keeps its full pulse', () => {
   const x = -3.1,
