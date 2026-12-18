@@ -1,4 +1,4 @@
-import { shallowBreak } from './beach-flow.js'
+import { meetingDrift, opposedSpeed, pocketSpacing2, shallowBreak } from './beach-flow.js'
 import { markAtlas } from './shore-atlas.js'
 import { smooth } from './coast.js'
 import { surveyIndex } from './shore-pages.js'
@@ -33,7 +33,7 @@ export function crossing(s, i, step, depth, rise, hit) {
     const off = step * stride
     const l = i - off,
       r = i + off
-    const closing = Math.min(u[l] * ax + v[l] * az, -u[r] * ax - v[r] * az)
+    const closing = opposedSpeed(u[l] * ax + v[l] * az, -u[r] * ax - v[r] * az)
     if (closing <= best || !advected[l] || !advected[r]) continue
     const dx = u[l] - u[r],
       dz = v[l] - v[r]
@@ -61,6 +61,12 @@ export function crossing(s, i, step, depth, rise, hit) {
     // The middle cell can be nearly at rest. Carry the seam with the
     // tangential current shared by the two incoming sheets.
     hit.along = hit.nx * v[l] - hit.nz * u[l]
+    hit.drift = meetingDrift(
+      u[l] * hit.nx + v[l] * hit.nz,
+      u[r] * hit.nx + v[r] * hit.nz,
+      thickness(s, l),
+      thickness(s, r),
+    )
   }
   // A weak meeting can lift a clear lip well before it entrains air.
   // Use part of the long-wave head u*sqrt(h/g) for the unresolved crest.
@@ -292,7 +298,7 @@ export function surfContact(s) {
           weakest = 0
         for (let j = 0; j < count; j++) {
           const e = events[j]
-          if ((x - e.x) ** 2 + (z - e.z) ** 2 < 0.38) {
+          if ((x - e.x) ** 2 + (z - e.z) ** 2 < pocketSpacing2) {
             slot = j
             break
           }
@@ -310,6 +316,7 @@ export function surfContact(s) {
         event.nx = hit.nx
         event.nz = hit.nz
         event.along = 0.5 * hit.along
+        event.drift = hit.drift
       }
     }
     for (let j = 0; j < fanCount; j += 3) {

@@ -1,4 +1,5 @@
 import { rng, clamp, smooth } from './coast.js'
+import { pocketSpacing2 } from './beach-flow.js'
 import { pageIndex, nearbySources } from './shore-pages.js'
 import { cachedSample, seaLevel, tide } from './surf.js'
 
@@ -28,7 +29,20 @@ export function rockSpray(swash, compact) {
       nz = dz / length
     // The mean wave direction can point away from a face that is
     // struck by the return or by a jet diverted around another rock.
-    sites.push({ i, x, y, z, nx, nz, lee: nx * fx + nz * fz > 0.32, wave: cell.wave })
+    // The shore solver has already turned the velocity at the wall.
+    // Sample one cell into the water along the dominant normal, without
+    // jumping a corner or wrapping onto another survey row.
+    const step = Math.abs(nx) > Math.abs(nz) ? Math.sign(nx) : w * Math.sign(nz)
+    const j = i + step
+    const upstream =
+      flow.distance[j] > 1 &&
+      swash.advected?.[j] &&
+      (Math.abs(step) === w
+        ? Math.floor(i / swash.pageSize) === Math.floor(j / swash.pageSize)
+        : Math.floor(j / w) === Math.floor(i / w))
+        ? j
+        : i
+    sites.push({ i, upstream, x, y, z, nx, nz, lee: nx * fx + nz * fz > 0.32, wave: cell.wave })
   }
   // Discrete droplets torn off a spilling crest. Its longer-lived foam
   // remains in the advected field after the spray has fallen back.
@@ -152,10 +166,10 @@ export function rockSpray(swash, compact) {
       drips++
     }
     while (recent.length && t - recent[0].t >= 0.19) recent.shift()
-    function burst(x, y, z, power, nx, nz, along, wall, rise = 0) {
+    function burst(x, y, z, power, nx, nz, along, wall, rise = 0, drift = 0) {
       if (recent.length >= (compact ? 9 : 16)) return
       for (const hit of recent) {
-        if ((x - hit.x) ** 2 + (z - hit.z) ** 2 < 0.38) return
+        if ((x - hit.x) ** 2 + (z - hit.z) ** 2 < pocketSpacing2) return
       }
       // The meeting can lie between survey cells on a steep front.
       // Launch from the actual waterline. The moving sea can rise
@@ -167,7 +181,7 @@ export function rockSpray(swash, compact) {
         rise = Math.max(rise, moving)
       }
       const up = clamp(rise, 0, 1.35)
-      const hit = { x, y, z, t, power, nx, nz, along, wall, up }
+      const hit = { x, y, z, t, power, nx, nz, along, wall, up, drift: clamp(drift, -0.88, 0.88) }
       recent.push(hit)
       onBreak?.(hit)
       // The wall turns the flow into a fan. Opposing sheets throw a
@@ -176,7 +190,7 @@ export function rockSpray(swash, compact) {
       const speed = Math.sqrt(power)
       for (let j = 0; j < n; j++) {
         const offset = (random() - 0.5) * 0.17
-        const across = speed * (wall ? -0.54 + random() * 1.31 : (random() - 0.5) * 1.18)
+        const across = hit.drift + speed * (wall ? -0.54 + random() * 1.31 : (random() - 0.5) * 1.18)
         const lateral = along + (random() - 0.5) * speed * (wall ? 0.79 : 1.16)
         const lift = random()
         // Cap the heavy drops that return momentum to the solver at
@@ -222,17 +236,17 @@ export function rockSpray(swash, compact) {
     for (const pool of basins) {
       if (pool.breaker.time <= t - dt + 1e-6) continue
       const hits = pool.strikeHistory.length ? pool.strikeHistory : [pool.breaker]
-      for (const { time, power, x, z, nx, nz, rise } of hits) {
+      for (const { time, power, x, z, nx, nz, rise, drift } of hits) {
         if (time <= t - dt + 1e-6 || time > t + 1e-6 || (x - p.x) ** 2 + (z - p.z) ** 2 > 36) continue
         const i = pool.index(x, z)
         if (i < 0 || pool.model.depth[i] < 0.01) continue
         const along = 0.38 * (nx * pool.model.v[i] - nz * pool.model.u[i])
-        burst(x, pool.level(x, z, t), z, power, nx, nz, along, false, rise)
+        burst(x, pool.level(x, z, t), z, power, nx, nz, along, false, rise, drift)
       }
     }
     for (let c = crossing; c; c = c.next) {
       const { x, y, z, power, nx, nz, along } = c
-      burst(x, y, z, power, nx, nz, along, false, c.rise)
+      burst(x, y, z, power, nx, nz, along, false, c.rise, c.drift)
     }
     // Break up a fast tongue entering deeper retained water over a sill.
     const east = swash.spring
@@ -252,14 +266,19 @@ export function rockSpray(swash, compact) {
       }
     }
     const k = compact ? 11 : 17
-    for (const { x, y, z, i, nx, nz, lee, wave } of nearbySites(p)) {
+    for (const { x, y, z, i, upstream, nx, nz, lee, wave } of nearbySites(p)) {
       if (Math.abs(x - p.x) > 10 || Math.abs(z - p.z) > 10) continue
       const contact = swash.surge[i]
       if (contact < 0.15) continue
       const vx = swash.velocityX[i],
         vz = swash.velocityZ[i]
-      const incoming = -nx * vx - nz * vz
-      if (lee && incoming < 0.15) continue
+      let incoming = -nx * vx - nz * vz
+      if (upstream !== i) {
+        const bed = swash.contact.signal[4 * upstream + 2] * (1.12 / 255) - 0.66
+        if (swash.previousHeight[upstream] > bed + 0.009)
+          incoming = Math.max(incoming, -nx * swash.velocityX[upstream] - nz * swash.velocityZ[upstream])
+      }
+      if (incoming < (lee ? 0.15 : 0.065)) continue
       const inPool = swash.local(x, z)?.index(x, z) >= 0
       const level = wave && !inPool ? seaLevel(wave, t) : swash.level(x, z, t)
       if (level < y + 0.019) continue
@@ -268,24 +287,25 @@ export function rockSpray(swash, compact) {
         : (level - (wave ? seaLevel(wave, t - 0.049) : tide(x, z, t - 0.049))) / 0.049
       // A falling wave or a level below the drive threshold contributes
       // exactly zero. Avoid two extra height samples on the receding face.
-      if (rise <= 0.05 || level <= -0.06) continue
+      if (rise <= 0.035) continue
       const bend =
         2 * level -
         swash.level(x + nx * 0.165, z + nz * 0.165, t) -
         swash.level(x - nx * 0.165, z - nz * 0.165, t)
       const collision = swash.current[4 * i + 3] / 255
       const drive = clamp(
-        smooth(0.05, 0.36, rise) *
-          smooth(-0.06, 0.155, level) *
+        smooth(0.035, 0.32, rise) *
+          smooth(0.019, 0.095, level - y) *
+          smooth(0.065, 0.37, incoming) *
           contact *
           (0.67 + 0.34 * collision + 0.48 * smooth(0.001, 0.044, bend)),
       )
       const nearby = 1 - 0.75 * smooth(2, 8, Math.hypot(x - p.x, z - p.z))
       // A strong local impact gets one burst even if the rising front
       // crosses this face in a single tick. Only sample weaker spray.
-      const strike = drive > 0.29 && incoming > 0.19 && nearby > 0.75
+      const strike = drive > 0.19 && incoming > 0.19 && nearby > 0.75
       if (!strike && (drive <= 0 || random() > clamp(k * dt * drive * nearby))) continue
-      if (drive > 0.29) {
+      if (drive > 0.19) {
         const power = clamp(drive * (0.86 + 0.38 * Math.max(0, incoming) + 0.14 * collision))
         const along = clamp(0.49 * (nx * vz - nz * vx), -0.75, 0.75)
         burst(x + 0.063 * nx, level, z + 0.063 * nz, power, nx, nz, along, true, rise)

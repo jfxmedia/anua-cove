@@ -187,7 +187,7 @@ function climb(f, shore, t, onFan) {
       f.vy += lift - f.lift
       f.lift = lift
       f.peak = speed
-      f.fade = Math.max(f.fade, f.distance * Math.sqrt(wet * smooth(0.3, 1.07, speed)))
+      f.fade = Math.max(f.fade, f.distance * Math.sqrt(wet * smooth(0.21, 0.94, speed)))
     }
   }
   advanceRim(f, dt)
@@ -297,7 +297,7 @@ export function rockSheets(shore) {
   // Compression ejects a film either side of the seam. The tangential
   // velocity passes through both jets. Use the same launch energy as the
   // spray, with a lower ballistic apex for the coherent water underneath.
-  function crossing({ x, y, z, t, nx, nz, along = 0, up = 0, power, wall }) {
+  function crossing({ x, y, z, t, nx, nz, along = 0, up = 0, drift = 0, power, wall }) {
     if (shore.last < last) reset()
     if (wall || power < 0.1) return
     advance(jets, t)
@@ -306,7 +306,7 @@ export function rockSheets(shore) {
     const phase = 13 * x + 7 * z + 11 * t
     for (let side = -1; side <= 1; side += 2) {
       const lift = up + speed * (1.11 + 0.11 * side * Math.sin(phase))
-      const normal = side * speed * 0.48
+      const normal = drift + side * speed * 0.48
       jets.push({
         x,
         y,
@@ -357,7 +357,7 @@ export function rockSheets(shore) {
       const u = shore.velocityX[a.i],
         v = shore.velocityZ[a.i]
       const speed = a.radius ? Math.hypot(u, v) : -(u * a.nx + v * a.nz)
-      if (speed < (a.profile ? 0.34 : 0.46)) continue
+      if (speed < (a.profile ? 0.26 : 0.46)) continue
       const nx = a.radius ? -u / speed : a.nx,
         nz = a.radius ? -v / speed : a.nz
       const radius = a.radius || 0.035
@@ -376,7 +376,7 @@ export function rockSheets(shore) {
       if (a.radius && clearance < -Math.min(0.024, radius)) continue
       const steep = a.radius ? 0 : (a.steep ?? 1)
       const power =
-        (a.profile ? smooth(0.3, 1.07, speed) : smooth(0.44, 1.28, speed)) * smooth(0.003, 0.029, depth)
+        (a.profile ? smooth(0.21, 0.94, speed) : smooth(0.44, 1.28, speed)) * smooth(0.003, 0.029, depth)
       const fade = (1 - smooth(25, 49, r2)) * Math.sqrt(power)
       if (fade < 0.09 || fans.some((f) => (x - f.x) ** 2 + (z - f.z) ** 2 < 0.065)) continue
       // Gravity limits the head the jet can clear. Low crowns spill

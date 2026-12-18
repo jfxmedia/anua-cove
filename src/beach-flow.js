@@ -112,6 +112,23 @@ export function shallowBreak(depth, rise) {
   return 1 - smooth(0.066, 0.157, ahead)
 }
 
+// Both sides must supply water. The harmonic mean still limits entrainment
+// by the weaker flow, but a fast bore can break against a slower backwash.
+export function opposedSpeed(a, b) {
+  return a > 0 && b > 0 ? (2 * a * b) / (a + b) : 0
+}
+
+// Balance h*(v - drift)^2 on each side of the moving collision line.
+// This is the advection of the spray, independent of its speed of ejection.
+export function meetingDrift(a, b, leftDepth, rightDepth) {
+  const l = sqrt(leftDepth),
+    r = sqrt(rightDepth)
+  return (a * l + b * r) / (l + r)
+}
+
+// Adjacent probes may see the same pocket from different simulation grids.
+export const pocketSpacing2 = 0.34 ** 2
+
 // Diagnose a spilling bore from a rising, convex surface with a steep
 // forward slope. Scale speed by local gravity-wave speed. An exposed
 // bank may be steep but its dry cells cannot form a crest.
