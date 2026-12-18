@@ -29,6 +29,10 @@ export function poolWeight(x, z, bounds = poolBounds) {
   if (dx <= 0 || dz <= 0 || dx >= width || dz >= span) return 0
   const mx = min(dx, width - dx),
     mz = min(dz, span - dz)
+  // Round off the run-up on the sand fan. Keep the submerged inlets
+  // and the moving shoreline window on their original boundary strips.
+  if (bounds.taper && z > 0)
+    return smooth(outer, feather + bounds.taper * z * z, mx) * smooth(outer, feather, mz)
   if (bounds !== poolBounds) return smooth(outer, feather, min(mx, mz))
   const bend = 0.8 + 0.14 * Math.cos(1.96 * x + 1.53 * z) + 0.08 * Math.sin(2.53 * z - 0.62 * x)
   return smooth(outer, feather + 0.45, mx * bend) * smooth(outer, feather + 0.31, mz * bend)

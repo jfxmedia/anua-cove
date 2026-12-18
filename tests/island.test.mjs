@@ -6,13 +6,13 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { assets, geology, scenery } from '../src/geometry.js'
 import { plant } from '../src/vegetation.js'
 import { groundCover } from '../src/understory.js'
-import { land, crossing, placements } from '../src/coast.js'
+import { land, crossing, placements, islandSurvey } from '../src/coast.js'
 import { BrushField } from '../src/brush.js'
 import { indexObstacles, nearby } from '../src/collisions.js'
 import { Walker, resolve } from '../src/physics.js'
 import { traveler } from '../src/traveler.js'
 
-test('original beach survey, low interior, and sea on every side', () => {
+test('original planting survey, raised interior, and sea on every side', () => {
   for (const [x, z, y] of [
     [-7.78, -1, -0.1353952141],
     [-5, 1.5, 0.2260563049],
@@ -21,16 +21,30 @@ test('original beach survey, low interior, and sea on every side', () => {
     [5, 1, 0.1519537776],
     [-14, -7, -0.2691577999],
   ])
-    assert(Math.abs(land(x, z) - y) < 1e-8)
+    assert(Math.abs(islandSurvey(x, z) - y) < 1e-8)
   for (let z = -36; z <= 70; z += 0.5) {
     assert(land(-48, z) < 0 && land(48, z) < 0)
     for (let x = -48; x <= 48; x += 0.5) {
       const h = land(x, z)
       if (z === 70 || z === -36) assert(h < 0)
-      if (z > 20) assert(h < 2.65)
+      if (z > 20) assert(h < 3.55)
       if (z > 24 && z < 53 && Math.abs(x) < 35) assert(h > 0.28)
     }
   }
+})
+
+test('sand rises through the old shelf and eases into the higher island', () => {
+  for (const x of [-6, -4, -2.7, -1.7, 0, 1.8, 2.8]) {
+    for (let z = 4; z < 10; z += 0.25) {
+      const grade = (land(x, z + 0.25) - land(x, z)) * 4
+      assert(grade > 0.035 && grade < 0.21, `grade ${grade} at ${x},${z}`)
+    }
+    assert(land(x, 10) > 1)
+  }
+  for (const [x, z] of [[-7.78, -1], [12, -2], [7, 14], [0, -4]])
+    assert(Math.abs(land(x, z) - islandSurvey(x, z)) < 1e-8)
+  for (const [x, z] of [[0, 24], [-12, 31], [17, 40], [0, 50]])
+    assert(Math.abs(land(x, z) - islandSurvey(x, z) - 0.9) < 1e-8)
 })
 
 test('walk both ways between beaches through the planted scene', async (t) => {
@@ -122,7 +136,7 @@ test('walk both ways between beaches through the planted scene', async (t) => {
       fronds.has(s.hinge.id) &&
       Math.abs(s.hinge.pivot.x + 2.21) < 0.22 &&
       Math.abs(s.hinge.pivot.z - 20.65) < 0.2 &&
-      Math.abs(s.y - 3.2) < 0.21,
+      Math.abs(s.y - land(s.x, s.z) - 1.5) < 0.21,
   )
   assert(lobe)
   const fixed = lobe.hinge.pivot.clone()

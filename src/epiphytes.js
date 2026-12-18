@@ -1,6 +1,6 @@
 import { Mesh, Vector3, DoubleSide, Raycaster } from 'three'
 import { onTree } from './lianas.js'
-import { land, crossing, rng } from './coast.js'
+import { islandSurvey, crossing, rng } from './coast.js'
 import { foliageBed } from './botany.js'
 const { cos, sin, PI, abs, floor, min, max } = Math
 const turn = 2.399963
@@ -321,7 +321,7 @@ export function epiphytes(env, hosts, trunks) {
     }
   }
   for (const h of [...hosts, ...trunks]) {
-    if (h.z < 15 || h.z > 56 || land(h.x, h.z) < 0.59) continue
+    if (h.z < 15 || h.z > 56 || islandSurvey(h.x, h.z) < 0.59) continue
     const d = h.x - crossing(h.z),
       near = abs(d) < 5.4
     if (h.bark && near && h.z < 29) continue

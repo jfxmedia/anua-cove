@@ -3,7 +3,7 @@
 import * as T from 'three'
 import { geometry } from './geometry.js'
 import { trunk } from './collisions.js'
-import { crossing, land, rng, smooth } from './coast.js'
+import { crossing, islandSurvey, land, rng, smooth } from './coast.js'
 import { stands } from './island.js'
 import { lianas } from './lianas.js'
 
@@ -35,7 +35,9 @@ function finish(env, g, name, id, flags, cast = true, reach = 23) {
 // Parallel transport around a curve keeps the cross-section continuous
 // even where a hanging vine turns back upward. The bark repeats by length.
 function cord(g, points, radius, color, axis, taper = 0.5) {
-  const sides = axis ? 3 : radius > 0.017 ? 5 : 3
+  // Longer spans over the raised banks add rings. Reserve five sides
+  // for the thickest vines and keep thin stems triangular.
+  const sides = axis || radius <= 0.017 ? 3 : radius < 0.028 ? 4 : 5
   const tangent = new T.Vector3(),
     lateral = new T.Vector3(1, 0, 0)
   const normal = new T.Vector3(),
@@ -194,11 +196,12 @@ export function thicket(env, hosts) {
   }
   const stats = { saplings: 0, seedlings: 0, palms: 0 }
   function shoot(x, z, height, kind) {
-    const y = land(x, z),
+    const bed = islandSurvey(x, z),
       edge = abs(x - crossing(z))
-    if (y < 0.51 || (z < 16 && abs(x) < 16) || (z < 23 && x > 2 && x < 12 && y < 0.67)) return
+    if (bed < 0.51 || (z < 16 && abs(x) < 16) || (z < 23 && x > 2 && x < 12 && bed < 0.67)) return
     // Reserve an irregular clear tread, including room for a turning camera.
     if (edge < 0.61 + 0.16 * sin(z * 1.5) + 0.48 * height) return
+    const y = land(x, z)
     const root = new T.Vector3(x, y - 0.023, z)
     const a = random() * 2 * PI
     const tone = 0.74 + 0.72 * random()

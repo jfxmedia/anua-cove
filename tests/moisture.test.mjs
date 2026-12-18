@@ -40,7 +40,8 @@ test('left and right feet transfer water independently, fade on dry sand and ero
   m.stepAt(0, 4, 0, 1, 0)
   m.stepAt(0, 4, 0, -1, 0)
   m.stepAt(0, 4, 0, -1, 0)
-  m.stepAt(-0.046875, 0.984375, 0, 1, 1.1)
+  // Follow the same 13.3 cm contour on the steeper beach.
+  m.stepAt(-0.046875, 0.859375, 0, 1, 1.1)
   assert.equal(m.prints.length, 4)
   const [dry, wet, second] = m.prints
   assert.equal(dry.water, 0)
