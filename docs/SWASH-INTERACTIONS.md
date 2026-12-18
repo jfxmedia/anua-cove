@@ -137,6 +137,12 @@ For a repeatable check, sample the western sand grid at 30 Hz for 600 frames sta
 
 Check the western beach at (−2.93, 0.68), yaw −0.55, pitch −0.72 from 2.4 to 3.9 seconds. At (−8.06, −1.19), yaw 0.92, pitch −0.78, watch the rock gap from 2.5 to 3.4 seconds. Check for separated bursts, clear water between them and drainage after the wave passes.
 
+### Quiet rock contacts
+
+Look across the stream from (8.24, 4.41), yaw 1.57, pitch −1.015. Follow the dark pebble at (7.36, 4.39) as the leaves pass. The surface should remain clear between real impacts. Check the western gap above for the opposite case, where a rising wave climbs the rock and sheds spray.
+
+The [contact signal](../src/rock-contact.js) records local rise in metres per second. Rock sheets, forced ripples and new air from channel shear start at 0.035 m/s and reach full strength at 0.11 m/s. A sheet can launch again once the rise drops below 0.018 m/s and the previous sheet clears. These are visual tuning thresholds. The current still transports existing foam, the spring vent still releases bubbles and direct impacts can still disturb calm water.
+
 ### A breaking crest over backwash
 
 In the [primary reference](https://www.pexels.com/video/crystal-clear-beach-waves-gently-washing-ashore-31719916/) at 3–4 seconds the edge crumbles and moves ahead of the draining film. [Zicore’s Swash study](https://github.com/Zicore/swash/blob/a49e83740b885503ba84bf5257f8000ecdcfe8ed/docs/notes/look-targets.md#L303-L315) describes how a roller can carry newly formed foam against the mean current.

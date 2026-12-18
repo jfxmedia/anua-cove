@@ -163,11 +163,8 @@ export function streamLife(world, params, spring) {
         if (a.vent) a.depth = max(-0.002, a.depth - dt * a.rise)
         const depth = a.vent ? a.depth : -0.002
         if (depth > m.depth[i]) continue
-        const strength = a.vent
-          ? 0.79
-          : a.z > 1
-            ? 0.61
-            : clamp(0.09 + 2.6 * spring.foam[i] + 0.72 * spring.shear[i])
+        const strength = a.vent ? 0.79 : smooth(0.012, 0.36, spring.sample(spring.foam, a.x, a.z))
+        if (!strength) continue
         grains.set([a.x, y - depth, a.z], 3 * j)
         sizes[2 * j] = a.size
         sizes[2 * j + 1] = fade * strength

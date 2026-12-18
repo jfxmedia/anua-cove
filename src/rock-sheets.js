@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { land, rng, smooth } from './coast.js'
+import { impactLoad, surfaceRise } from './rock-contact.js'
 import { nearbySources, surveyIndex } from './shore-pages.js'
 import { head, channelWeight } from './spring-layout.js'
 
@@ -274,19 +275,23 @@ export function rockSheets(shore) {
   for (const a of sites) {
     const offset = a.radius ? 0 : 0.23
     a.i = index(a.x + offset * (a.nx || 0), a.z + offset * (a.nz || 0))
-    a.until = -Infinity
   }
-  const near = nearbySources(sites, 7)
+  const near = nearbySources(sites, 7, (a) => {
+    a.loaded = false
+  })
   const fans = []
   const jets = []
-  let random = rng(14368),
-    last = -Infinity
+  let random, last
   function reset() {
     fans.length = jets.length = 0
     last = -Infinity
     random = rng(14368)
-    for (const a of sites) a.until = -Infinity
+    for (const a of sites) {
+      a.until = -Infinity
+      a.loaded = false
+    }
   }
+  reset()
   function advance(list, t) {
     for (let k = list.length - 1; k >= 0; k--) {
       const f = list[k]
@@ -351,9 +356,19 @@ export function rockSheets(shore) {
     if (shore.last === last) return
     last = shore.last
     for (const a of near(p)) {
-      if (fans.length >= maxFans) break
+      if (a.i < 0) continue
+      // A long rising face only strikes once. Rearm during the lull,
+      // even if the previous sheet is still draining or the pool is full.
+      const rise = surfaceRise(shore.contact.signal, a.i)
+      if (rise < 0.018) {
+        a.loaded = false
+        continue
+      }
+      if (a.loaded || t < a.until || fans.length >= maxFans) continue
+      const load = impactLoad(rise)
+      if (!load) continue
       const r2 = (a.x - p.x) ** 2 + (a.z - p.z) ** 2
-      if (t < a.until || a.i < 0 || r2 > 49) continue
+      if (r2 > 49) continue
       const u = shore.velocityX[a.i],
         v = shore.velocityZ[a.i]
       const speed = a.radius ? Math.hypot(u, v) : -(u * a.nx + v * a.nz)
@@ -376,12 +391,14 @@ export function rockSheets(shore) {
       if (a.radius && clearance < -Math.min(0.024, radius)) continue
       const steep = a.radius ? 0 : (a.steep ?? 1)
       const power =
-        (a.profile ? smooth(0.21, 0.94, speed) : smooth(0.44, 1.28, speed)) * smooth(0.003, 0.029, depth)
+        load *
+        (a.profile ? smooth(0.21, 0.94, speed) : smooth(0.44, 1.28, speed)) *
+        smooth(0.003, 0.029, depth)
       const fade = (1 - smooth(25, 49, r2)) * Math.sqrt(power)
       if (fade < 0.09 || fans.some((f) => (x - f.x) ** 2 + (z - f.z) ** 2 < 0.065)) continue
       // Gravity limits the head the jet can clear. Low crowns spill
       // forward, a steep face sends the burst back out and alongshore.
-      const lift = Math.min(2.07, speed * (0.85 + 0.29 * random() + 0.62 * steep * fade))
+      const lift = Math.min(2.07, speed * Math.sqrt(load) * (0.85 + 0.29 * random() + 0.62 * steep * fade))
       const over = clearance < (lift * lift) / 19.62
       const normal = speed * (over ? -0.67 : 0.33 - 0.23 * steep)
       const tangent = 0.44 * (v * nx - u * nz) + (random() - 0.5) * speed * 0.25
@@ -443,6 +460,7 @@ export function rockSheets(shore) {
         }
       }
       fans.push(fan)
+      a.loaded = true
       onFan?.(fan)
       a.until = t + fan.life + 0.12 + 0.24 * random()
       shore.bubbles(x, z, 0.34 * power)

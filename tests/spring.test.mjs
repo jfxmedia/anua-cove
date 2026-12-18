@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { swellTest as test } from './swell-fixture.mjs'
 import { section, vent, head, channelWeight, gradeBanks } from '../src/spring-layout.js'
 import { Spring } from '../src/spring.js'
+import { streamLife } from '../src/stream-life.js'
+import { Scene } from 'three'
 import { land, setback } from '../src/coast.js'
 import { wetAssets } from '../src/wet-assets.js'
 import sharp from 'sharp'
@@ -63,6 +65,44 @@ test('a breaker reverses the outlet without stopping the upper current or losing
   assert(Math.abs(m.volume() - stream.initial - stream.stats.inflow - stream.stats.exchange) < 1e-7)
   assert(stream.stats.inflow > 0)
 })
+test('steady bank shear transports old foam without entraining new air', () => {
+  const stream = new Spring()
+  const { u, v, depth, bed, head, c } = stream.model
+  const i = stream.index(section(5), 5)
+  depth.fill(0.09)
+  c.fill(1)
+  v.fill(-0.6)
+  u.fill(0)
+  v[i - 1] = 0
+  for (let j = 0; j < depth.length; j++) head[j] = depth[j] + bed[j]
+  stream.transport()
+  assert(stream.shear[i] > 0.2)
+  assert.equal(stream.foam[i], 0)
+  head[i] -= 0.15 * stream.dt
+  stream.transport()
+  const fresh = stream.foam[i]
+  assert(fresh > 0)
+  head[i] = depth[i] + bed[i]
+  stream.transport()
+  assert(stream.foam[i] > 0 && stream.foam[i] < fresh)
+  assert(stream.foam[i - stream.w] > 0)
+})
+
+test('surface flecks need transported foam while the vent keeps bubbling in clear water', () => {
+  const stream = new Spring()
+  const life = streamLife(new Scene(), {}, stream)
+  const count = () => life.points.geometry.drawRange.count
+  stream.shear.fill(1)
+  life.step(0)
+  assert(count() > 0 && count() <= 100)
+  stream.foam.fill(0.5)
+  life.step(0.05)
+  assert(count() > 100 && life.leaves.count > 0)
+  stream.foam.fill(0)
+  life.step(0.1)
+  assert(count() <= 100)
+})
+
 test('a local splash changes foam and momentum without creating volume', () => {
   const stream = new Spring()
   stream.advance(10)

@@ -1,4 +1,5 @@
 import { rng } from '../src/coast.js'
+import { spillingAt } from '../src/rock-contact.js'
 import { seaLevel, breakerStrength } from '../src/surf.js'
 import { nearbySources, pageIndex } from '../src/shore-pages.js'
 
@@ -38,12 +39,14 @@ export function crestSpray(swash) {
       let budget = 6
       const offset = Math.floor(random() * group.length)
       for (let j = 0; j < group.length && budget; j++) {
-        const { x, z, y, fx, fz, wave } = group[(j + offset) % group.length]
+        const { x, z, y, fx, fz, wave, blend, i } = group[(j + offset) % group.length]
         if ((x - player.x) ** 2 + (z - player.z) ** 2 > 64) continue
         const h = seaLevel(wave, time, pulse)
         if (pulse.swell < 0.054 || pulse.rate < 0.115 || h < 0.046) continue
         const force = breakerStrength(pulse.swell, pulse.rate, h - y, y)
         if (random() > 0.17 * force) continue
+        // The offshore wave can pass underneath a sheltered local basin.
+        if (blend && !spillingAt(swash, i)) continue
         const surface = swash.level(x, z, time)
         if (surface < h - 0.045 || surface < y + 0.1) continue
         budget--

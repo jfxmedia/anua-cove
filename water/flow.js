@@ -110,7 +110,7 @@ export class BranchFlow {
       const top = silt[i] * (1 - x) + silt[i + a] * x
       const bottom = silt[i + b] * (1 - x) + silt[i + a + b] * x
       const plume = (next[i] = ((1 - z) * top + z * bottom) * retain)
-      if (plume > 0.008) foam[i] = clamp(foam[i] + dt * 9 * plume * shear[i])
+      if (plume > 0.008) foam[i] = clamp(foam[i] + dt * 9 * plume * shear[i] * this.spring.impact(i))
     }
     this.next = silt
     this.silt = next

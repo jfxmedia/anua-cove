@@ -1,4 +1,5 @@
 import { rng, clamp, smooth } from './coast.js'
+import { minRise, spillingAt, surfaceRise } from './rock-contact.js'
 import { pocketSpacing2 } from './beach-flow.js'
 import { pageIndex, nearbySources } from './shore-pages.js'
 import { cachedSample, seaLevel, tide } from './surf.js'
@@ -19,7 +20,7 @@ export function rockSpray(swash, compact) {
   const { w, cells, flow } = swash
   const data = flow.map.image.data
   for (const cell of cells) {
-    const { i, x, y, z, fx, fz } = cell
+    const { i, x, y, z } = cell
     if (y > 0.17 || flow.distance[i] !== 1 || !selected(cell)) continue
     const dx = data[i * 4] - 128,
       dz = data[i * 4 + 1] - 128
@@ -42,7 +43,7 @@ export function rockSpray(swash, compact) {
         : Math.floor(j / w) === Math.floor(i / w))
         ? j
         : i
-    sites.push({ i, upstream, x, y, z, nx, nz, lee: nx * fx + nz * fz > 0.32, wave: cell.wave })
+    sites.push({ i, upstream, x, y, z, nx, nz, wave: cell.wave })
   }
   // Discrete droplets torn off a spilling crest. Its longer-lived foam
   // remains in the advected field after the spray has fallen back.
@@ -105,7 +106,7 @@ export function rockSpray(swash, compact) {
       const inPool = swash.local(x, z)?.index(x, z) >= 0
       if (
         surface < y + 0.044 ||
-        (inPool ? swash.contact.signal[4 * i + 3] < 134 : surface <= tide(x, z, t - 0.043))
+        (inPool ? !spillingAt(swash, i) : surface <= tide(x, z, t - 0.043))
       )
         continue
       const speed = 0.45 + random() * 0.74
@@ -285,7 +286,7 @@ export function rockSpray(swash, compact) {
       }
     }
     const k = compact ? 11 : 17
-    for (const { x, y, z, i, upstream, nx, nz, lee, wave } of nearbySites(p)) {
+    for (const { x, y, z, i, upstream, nx, nz, wave } of nearbySites(p)) {
       if (Math.abs(x - p.x) > 10 || Math.abs(z - p.z) > 10) continue
       const contact = swash.surge[i]
       if (contact < 0.15) continue
@@ -297,32 +298,35 @@ export function rockSpray(swash, compact) {
         if (swash.previousHeight[upstream] > bed + 0.009)
           incoming = Math.max(incoming, -nx * swash.velocityX[upstream] - nz * swash.velocityZ[upstream])
       }
-      if (incoming < (lee ? 0.15 : 0.065)) continue
+      // Even a fast vertical surge needs about 2 mm of normal velocity head.
+      if (incoming <= 0.19) continue
       const inPool = swash.local(x, z)?.index(x, z) >= 0
       const level = wave && !inPool ? seaLevel(wave, t) : swash.level(x, z, t)
       if (level < y + 0.019) continue
       const rise = inPool
-        ? (swash.contact.signal[4 * i + 3] - 128) / 252
+        ? surfaceRise(swash.contact.signal, i)
         : (level - (wave ? seaLevel(wave, t - 0.049) : tide(x, z, t - 0.049))) / 0.049
       // A falling wave or a level below the drive threshold contributes
       // exactly zero. Avoid two extra height samples on the receding face.
-      if (rise <= 0.035) continue
+      if (rise <= minRise) continue
       const bend =
         2 * level -
         swash.level(x + nx * 0.165, z + nz * 0.165, t) -
         swash.level(x - nx * 0.165, z - nz * 0.165, t)
       const collision = swash.current[4 * i + 3] / 255
+      // Part of the incoming velocity has already been turned up the wall.
+      const impact = Math.hypot(incoming, rise)
       const drive = clamp(
-        smooth(0.035, 0.32, rise) *
+        smooth(minRise, 0.32, rise) *
           smooth(0.019, 0.095, level - y) *
-          smooth(0.065, 0.37, incoming) *
+          smooth(0.19, 0.37, impact) *
           contact *
           (0.67 + 0.34 * collision + 0.48 * smooth(0.001, 0.044, bend)),
       )
       const nearby = 1 - 0.75 * smooth(2, 8, Math.hypot(x - p.x, z - p.z))
       // A strong local impact gets one burst even if the rising front
       // crosses this face in a single tick. Only sample weaker spray.
-      const strike = drive > 0.19 && incoming > 0.19 && nearby > 0.75
+      const strike = drive > 0.19 && nearby > 0.75
       if (!strike && (drive <= 0 || random() > clamp(k * dt * drive * nearby))) continue
       if (drive > 0.19) {
         const power = clamp(drive * (0.86 + 0.38 * Math.max(0, incoming) + 0.14 * collision))
@@ -341,7 +345,7 @@ export function rockSpray(swash, compact) {
           t,
           vx: nx * outward - nz * v,
           vz: nz * outward + nx * v,
-          vy: (0.64 + 2.28 * random()) * (0.67 + 0.57 * drive),
+          vy: Math.min(1.5 * impact, (0.64 + 2.28 * random()) * (0.67 + 0.57 * drive)),
           r: 0.0017 + 0.0048 * random() * Math.sqrt(drive),
           natural: true,
         })
