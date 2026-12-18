@@ -1,6 +1,6 @@
 // Serve only the built game. Real profile storage is intentionally disabled in
 // ?verify, so check persistence separately in two ordinary browser contexts.
-import { launch } from './browser.mjs'
+import { launchGpu } from './browser.mjs'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
@@ -11,7 +11,7 @@ const out = resolve(process.argv[2] || 'captures/scales')
 const site = 'http://127.0.0.1:3191/'
 await mkdir(out, { recursive: true })
 const errors = []
-const browser = await launch()
+const browser = await launchGpu()
 async function open(viewport, touch = false) {
   const page = await browser.newPage({ viewport, isMobile: touch, hasTouch: touch })
   page.setDefaultTimeout(240000)
@@ -37,22 +37,22 @@ async function ready(page) {
   })
   assert.deepEqual(errors, [])
 }
-async function checkSize(page, percent) {
+async function checkSize(page, percent, mode = String(percent)) {
   const { width, height } = page.viewportSize()
   const scene = [Math.round((width * percent) / 100), Math.round((height * percent) / 100)]
   const info = await page.evaluate(() => {
-    const gl = document.querySelector('#scene').getContext('webgl2')
+    const canvas = document.querySelector('#scene')
     return {
       value: document.querySelector('#renderScale').value,
-      output: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+      output: [canvas.width, canvas.height],
       internal: document.querySelector('#internal').textContent,
-      error: gl.getError(),
+      resolution: document.querySelector('#resolution').textContent,
     }
   })
-  assert.equal(info.value, String(percent))
+  assert.equal(info.value, mode)
   assert.deepEqual(info.output, [width, height])
   assert(info.internal.endsWith(scene.join(' × ')), info.internal)
-  assert.equal(info.error, 0)
+  assert.match(info.resolution, /WebGPU/)
   console.log(percent, info.internal, info.output)
   return scene
 }
@@ -75,7 +75,7 @@ async function persist(touch, percent) {
   })
   await page.goto(site)
   await ready(page)
-  await checkSize(page, 100)
+  await checkSize(page, 100, touch ? 'auto' : '100')
   if (touch) await page.tap('#settings')
   else await page.click('#settings')
   const reflections = page.locator('#reflections')
@@ -156,9 +156,9 @@ try {
       anua.player.reset()
       anua.frame(-0.34, 18.15, 3.07, 0.19, 1.375, 9.7)
       const target = anua.view.lighting.target
-      return [target.width, target.height, anua.renderer.getContext().getError()]
+      return [target.width, target.height]
     })
-    assert.deepEqual(observed, [...scene.map((side) => Math.ceil(side * 0.69)), 0])
+    assert.deepEqual(observed, scene.map((side) => Math.ceil(side * 0.69)))
     await page.screenshot({ path: out + '/arch-' + percent + '.png' })
     if (percent === 80) {
       await page.evaluate(() => anua.frame(-5.1, 1.51, 0.245, -0.43, 2.1, 9.7))

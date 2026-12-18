@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  autoResolution,
   effectScales,
   percentages,
   readEffects,
@@ -30,6 +31,52 @@ test('The PC and phone retain different local settings and can return to native'
   assert.equal(saveResolution(pc, 22), false)
 })
 
+test('handheld Auto starts fresh while explicit percentages, including native, stay fixed', () => {
+  const map = new Map()
+  const storage = { getItem: (k) => map.get(k), setItem: (k, v) => map.set(k, v) }
+  assert.equal(readResolution(null, true), 'auto')
+  assert.equal(readResolution(storage, true), 'auto')
+  for (const value of [...percentages, 'auto']) {
+    assert(saveResolution(storage, value))
+    assert.equal(readResolution(storage, true), value)
+  }
+  assert.equal(readResolution(storage, false), 100)
+})
+
+test('Auto eases sustained 10–12 FPS load, holds at 30 and recovers one step at a time', () => {
+  for (const hz of [10, 12]) {
+    const scale = autoResolution()
+    let percent = 100
+    const run = (n, ms) => {
+      for (let j = 0; j < n; j++) percent = scale.sample(ms, percent)
+    }
+    run(15, 1000 / hz)
+    assert.equal(percent, 100)
+    run(10, 1000 / hz)
+    assert.equal(percent, 80)
+    run(90, 1000 / hz)
+    assert.equal(percent, 67)
+    run(300, 1000 / 30)
+    run(200, 20)
+    assert.equal(percent, 67)
+    run(60, 20)
+    assert.equal(percent, 75)
+    run(2000, 20)
+    assert.equal(percent, 100)
+  }
+})
+
+test('Auto ignores sporadic stalls, pauses and short slow bursts across a resize', () => {
+  const scale = autoResolution()
+  for (let i = 0; i < 180; i++) assert.equal(scale.sample(i % 18 ? 33 : 300, 100), 100)
+  scale.reset()
+  for (let i = 0; i < 14; i++) assert.equal(scale.sample(97, 100), 100)
+  assert.equal(scale.sample(1600, 100), 100)
+  for (let i = 0; i < 16; i++) assert.equal(scale.sample(97, 100), 100)
+  scale.reset()
+  for (let i = 0; i < 16; i++) assert.equal(scale.sample(97, 100), 100)
+})
+
 test('effects persist independently of the view and only choose integral projector grids', () => {
   const saved = new Map()
   const storage = { getItem: (k) => saved.get(k), setItem: (k, v) => saved.set(k, v) }
@@ -42,6 +89,8 @@ test('effects persist independently of the view and only choose integral project
     assert.equal(readEffects(storage, false), choice)
     assert.equal(readResolution(storage), 80)
     assert.equal(preset.caustics % 8, 0)
+    assert.equal(preset.rays % 4, 0)
+    assert.equal(preset.rays, preset.caustics * (choice === 'full' ? 0.5 : 0.375))
   }
   for (const bad of ['__proto__', 'constructor', 'toString', '', null]) {
     assert.equal(saveEffects(storage, bad), false)

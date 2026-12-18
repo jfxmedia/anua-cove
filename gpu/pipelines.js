@@ -110,8 +110,10 @@ export function materialPipelines(device, library, geometry, parameters, images)
     const m = mesh.material
     const frontFace = mesh.matrixWorld.determinant() < 0 !== !!out.screen ? 'ccw' : 'cw'
     const mirror = p.mirrorVariant && !!m.uniforms.reflected.value
+    const fineSurface = p.surfaceVariant && !!m.uniforms.fineSurface.value
     const key = [
       mirror,
+      fineSurface,
       out.formats,
       out.sampleCount,
       !!out.depth,
@@ -126,6 +128,9 @@ export function materialPipelines(device, library, geometry, parameters, images)
       m.alphaToCoverage,
     ].join('/')
     if (!p.pipelines.has(key)) {
+      const constants = {}
+      if (p.mirrorVariant) constants[0] = Number(mirror)
+      if (p.surfaceVariant) constants[1] = Number(fineSurface)
       const blend = blending(m)
       const pipeline = device.createRenderPipeline({
         label: p.id,
@@ -133,7 +138,7 @@ export function materialPipelines(device, library, geometry, parameters, images)
         vertex: { module: p.vertex, buffers: shape.layouts },
         fragment: {
           module: p.fragment,
-          constants: p.mirrorVariant ? { 0: Number(mirror) } : undefined,
+          constants,
           targets: out.formats.map((format) => ({ format, blend, writeMask: m.colorWrite ? 15 : 0 })),
         },
         primitive: {

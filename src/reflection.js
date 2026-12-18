@@ -10,16 +10,27 @@ export function mirrorHeight(x, z) {
 
 // At phone frame rates a full shore step and a fresh mirror often fall
 // on the same frame. Reproject only on those busy frames. Refresh on
-// the next quiet frame, and never extend the cache past 55 ms of age.
-export function refreshMirror(adaptive, shoreStep, age, distanceSq, rotationDelta, actor, detail = 2) {
+// the next quiet frame. Below 18 FPS the previous frame itself can be
+// older than 55 ms. Only borrow that one frame for a nearly static view.
+export function refreshMirror(
+  adaptive,
+  shoreStep,
+  age,
+  distanceSq,
+  rotationDelta,
+  actor,
+  detail = 2,
+  previousMirror = false,
+) {
   if (age < 0 || distanceSq > 0.49 || rotationDelta > 0.001) return true
   if (detail === 1) return age > 0.064
   if (age <= 0.022) return false
   // 15 cm and about 2 degrees of camera rotation. Moving actors and
   // thrown stones need their fresh reflection even with a still camera.
-  return (
-    !adaptive || !shoreStep || actor || age > 0.055 || distanceSq > 0.15 ** 2 || rotationDelta > 0.00015
-  )
+  if (!adaptive || !shoreStep || actor) return true
+  if (age > 0.055)
+    return !previousMirror || age > 0.105 || distanceSq > 0.05 ** 2 || rotationDelta > 0.000038
+  return distanceSq > 0.15 ** 2 || rotationDelta > 0.00015
 }
 
 export const reflectionGLSL = `

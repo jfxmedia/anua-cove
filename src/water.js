@@ -83,6 +83,7 @@ vec3 advect(vec2 p,vec2 v,float rate,float scale,float seed){
  vec3 g=foamAt((p-offset*(b-.5))*scale+vec2(.34,.7)).rgb;
  return foamBlend(f,g,smoothstep(.0,1.,abs(2.*a-1.)));
 }
+uniform bool fineSurface;
 uniform vec2 size,clip;
 uniform mat4 reflectionVP,worldToBoat;
 uniform sampler2D mirror,under,depth;
@@ -248,9 +249,10 @@ void main(){
  vec2 sparkle=chopAt(mat2(.72,-.69,.69,.72)*p*2.41-drift*.44+b*.086).gr-.5;
  vec2 localGradient=gradient;
  #ifndef MOBILE
- // Evaluate continuous slopes close to the eye. Reflected sun and the
- // lensing of the bottom stay smooth across triangle boundaries.
- if(here<7.)localGradient=mix(seaGradient(p,t),gradient,smoothstep(3.,7.,here));
+ // Full refines the interpolated wave slope per pixel close to the eye.
+ // The other presets reuse the vertex derivatives and retain per-pixel
+ // wind, impact rings, capillaries and foam.
+ if(fineSurface && here<7.)localGradient=mix(seaGradient(p,t),gradient,smoothstep(3.,7.,here));
  #endif
  vec2 slope=lensSlope(p,localGradient,waterDepth,t)+(.083+.12*shore)*(a+.76*b+.53*c+.36*sparkle);
  float offshore=smoothstep(5.,21.,here);

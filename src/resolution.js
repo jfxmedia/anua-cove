@@ -5,11 +5,12 @@ const effectsKey = 'anua.effectScale'
 
 // Mirror and lighting are fractions of the internal view on each axis.
 // Caustics cover a fixed 32 × 40 m area regardless of view orientation.
-// Multiples of 8 keep the half-width ray grid integral at a 4:5 aspect.
+// Keep the receiving texture sharp while tracing fewer rays on Balanced
+// and Economy. Ray columns must be divisible by four for the 4:5 grid.
 export const effectScales = Object.freeze({
-  full: Object.freeze({ mirror: 0.58, lighting: 0.69, caustics: 1280 }),
-  balanced: Object.freeze({ mirror: 0.44, lighting: 0.58, caustics: 1024 }),
-  economy: Object.freeze({ mirror: 0.34, lighting: 0.5, caustics: 800 }),
+  full: Object.freeze({ mirror: 0.58, lighting: 0.69, caustics: 1280, rays: 640 }),
+  balanced: Object.freeze({ mirror: 0.44, lighting: 0.58, caustics: 1024, rays: 384 }),
+  economy: Object.freeze({ mirror: 0.34, lighting: 0.5, caustics: 800, rays: 300 }),
 })
 
 export function readEffects(storage, handheld) {
@@ -48,22 +49,62 @@ export function saveReflections(storage, choice) {
 }
 export const percentages = Object.freeze([100, 90, 85, 80, 75, 67, 50])
 
-export function readResolution(storage) {
+export function readResolution(storage, handheld = false) {
   try {
     const value = Number(storage?.getItem(key))
     if (percentages.includes(value)) return value
   } catch {}
-  return 100
+  return handheld ? 'auto' : 100
 }
 
 export function saveResolution(storage, percent) {
-  if (!storage || !percentages.includes(percent)) return false
+  if (!storage || (percent !== 'auto' && !percentages.includes(percent))) return false
   try {
     storage.setItem(key, String(percent))
     return true
   } catch {
     return false
   }
+}
+
+// Measure delivered frames, including GPU back pressure. Discard the first
+// few frames after reallocating targets. One hitch or a suspended tab should
+// never lower the scene resolution. Leave 50% for explicit manual selection.
+export function autoResolution() {
+  let elapsed, count, late, fastWindows, warmup
+  function reset() {
+    elapsed = count = late = fastWindows = 0
+    warmup = 600
+  }
+  reset()
+  function sample(ms, percent) {
+    if (!(ms > 0 && ms <= 500)) {
+      reset()
+      return percent
+    }
+    if (warmup > 0) {
+      warmup -= Math.min(ms, 100)
+      return percent
+    }
+    elapsed += ms
+    count++
+    if (ms > 37) late++
+    if (elapsed < 1200 || count < 12) return percent
+
+    const mean = elapsed / count
+    const slow = mean > 37 && late > count / 4
+    fastWindows = mean < 26 && late < count / 10 ? fastWindows + 1 : 0
+    elapsed = count = late = 0
+    const index = percentages.indexOf(percent)
+    let next = percent
+    if (slow) {
+      const step = mean > 65 ? 3 : mean > 48 ? 2 : 1
+      next = Math.max(67, percentages[Math.min(index + step, percentages.length - 1)])
+    } else if (fastWindows >= 4 && index > 0) next = percentages[index - 1]
+    if (next !== percent) reset()
+    return next
+  }
+  return { reset, sample }
 }
 
 export function renderSize(display, dpr, limits, percent) {

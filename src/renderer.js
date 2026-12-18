@@ -59,6 +59,7 @@ export function createView(renderer, loaded) {
   u.advancedLight = uniform(true)
   u.causticMap = uniform(null)
   u.causticQuality = uniform(waterSettings.caustics)
+  u.fineSurface = uniform(true)
   u.mirrorDetail = uniform(waterSettings.reflections)
   u.seaMist = uniform(waterSettings.mist)
   u.foamAmount = uniform(waterSettings.foam)
@@ -154,13 +155,18 @@ export function createView(renderer, loaded) {
     center = new T.Vector3()
   let adaptive = false,
     oldReflection = -10,
+    previousMirror = false,
     reflectedActor = false,
     lastHour = -1,
     lastPos = new T.Vector3(100, 0, 0),
     lastRot = new T.Quaternion()
   let effects = effectScales.full
-  function resize(width, height, aspect, outputWidth = width, outputHeight = height, preset = 'full') {
+  function selectEffects(preset) {
     effects = Object.hasOwn(effectScales, preset) ? effectScales[preset] : effectScales.full
+    u.fineSurface.value = effects === effectScales.full
+  }
+  function resize(width, height, aspect, outputWidth = width, outputHeight = height, preset = 'full') {
+    selectEffects(preset)
     if (renderer.domElement.width !== outputWidth || renderer.domElement.height !== outputHeight)
       renderer.setSize(outputWidth, outputHeight, false)
     projection.size.value.set(width, height)
@@ -251,7 +257,9 @@ export function createView(renderer, loaded) {
           1 - Math.abs(lastRot.dot(camera.quaternion)),
           show || !!pebble || boat.near(camera.position),
           u.mirrorDetail.value,
+          previousMirror,
         ))
+    previousMirror = refresh
     inspecting = !!flight
     const observer = flight || player
     if (refresh) {
@@ -275,7 +283,7 @@ export function createView(renderer, loaded) {
     sample?.mark('shadows')
     shadows.render(renderer, hour, visibility, observer)
     sample?.mark('caustics')
-    caustics.render(renderer, visibility, observer, effects.caustics)
+    caustics.render(renderer, visibility, observer, effects)
     water.cull(visibility.eye)
     if (refresh) {
       sample?.mark('mirror')
@@ -403,7 +411,8 @@ export function createView(renderer, loaded) {
       adaptive = enabled
       oldReflection = -10
     },
-    prepare(hour, progress) {
+    prepare(hour, progress, preset = 'full') {
+      selectEffects(preset)
       clock(hour)
       projection.size.value.set(4, 4)
       return prepareCove(

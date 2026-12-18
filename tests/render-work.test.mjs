@@ -47,6 +47,23 @@ test('the projector keeps each original oriented triangle and its surveyed slope
   }
 })
 
+test('the water preset specializes fragment slopes without changing vertex work', () => {
+  const p = compile({
+    defines: {},
+    vert: 'void main(){gl_Position=vec4(position,1.);}',
+    frag: `uniform bool fineSurface;
+      void main(){
+        float slope=.1;
+        if(fineSurface && gl_FragCoord.y<7.)slope=sin(gl_FragCoord.x);
+        gl_FragColor=vec4(slope);
+      }`,
+  })
+  assert(p.surfaceVariant)
+  assert.match(p.fragment, /@id\(1\) override fineSurface: bool/)
+  assert.doesNotMatch(p.vertex, /fineSurface/)
+  assert(!p.uniforms.some((u) => u.name === 'fineSurface'))
+})
+
 test('mirror clipping uses a pipeline override without dropping independent cutouts', () => {
   const program = {
     defines: {},
