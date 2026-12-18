@@ -93,6 +93,7 @@ try {
   assert.equal(await page.getAttribute('body', 'data-ready'), 'true', await page.locator('#state').textContent())
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
   assert.match(await page.locator('#resolution').textContent(), /WebGPU/)
+  assert.equal(await page.locator('#renderScale').inputValue(), touch ? 'auto' : '100')
   const caps = await page.evaluate(() => anua.renderer.capabilities)
   assert(caps.enabledTextures <= caps.maxTextures && caps.enabledSamplers <= caps.maxSamplers)
   assert.equal(caps.separateSea, caps.enabledTextures >= 17 && caps.enabledSamplers >= 16)

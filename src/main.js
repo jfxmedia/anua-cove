@@ -1,5 +1,6 @@
 import { islandClock, formatTime, isNight, initialHour, referenceHour, hourMs } from './day.js'
 import {
+  autoResolution,
   percentages,
   readEffects,
   saveEffects,
@@ -70,8 +71,14 @@ async function main() {
   const view = createView(renderer, loaded)
   stage('Preparing the coast', 70)
   await new Promise(requestAnimationFrame)
+  let storage
+  try {
+    if (!params.has('verify')) storage = window.localStorage
+  } catch {}
+  const effects = $('effectScale')
+  effects.value = readEffects(storage, touch)
   const openingHour = studyStart ? referenceHour : initialHour
-  await view.prepare(openingHour, stage)
+  await view.prepare(openingHour, stage, effects.value)
   const player = new Walker(
     view.colliders,
     (...a) => {
@@ -84,17 +91,14 @@ async function main() {
     },
     (x, z, t) => view.swash.level(x, z, t),
   )
-  let storage
-  try {
-    if (!params.has('verify')) storage = window.localStorage
-  } catch {}
   const sound = coveSound(view, player, storage)
   // Only the study pages share a saved clock. Each game gets its own day.
   const opened = Date.now()
   const timeline = islandClock(opened, studyStart ? storage : null, params.get('hour'), openingHour)
   let hour = timeline.read(opened),
     time = 1.3,
-    percent = readResolution(storage),
+    resolutionMode = readResolution(storage, touch),
+    percent = resolutionMode === 'auto' ? 100 : resolutionMode,
     pixels,
     last = 0,
     sampled = 0,
@@ -119,9 +123,9 @@ async function main() {
   })
   const frames = [],
     opening = openingFrames()
+  const scale = autoResolution()
   const selector = $('renderScale')
-  const effects = $('effectScale')
-  effects.value = readEffects(storage, touch)
+  if (touch) selector.add(new Option('Auto', 'auto'))
   effects.onchange = () => {
     if (benchmark) endTest(false)
     resize()
@@ -141,18 +145,22 @@ async function main() {
     const label = value === 100 ? '100% · Native' : value + '%'
     selector.add(new Option(label, String(value)))
   }
-  selector.value = String(percent)
+  selector.value = String(resolutionMode)
   selector.onchange = () => {
     if (benchmark) endTest(false)
-    percent = Number(selector.value)
+    resolutionMode = selector.value === 'auto' ? 'auto' : Number(selector.value)
+    percent = resolutionMode === 'auto' ? 100 : resolutionMode
     resize()
-    if (!saveResolution(storage, percent) && !params.has('verify')) note('Resolution set for this visit')
+    if (!saveResolution(storage, resolutionMode) && !params.has('verify'))
+      note('Resolution set for this visit')
   }
   const resolution = () => pixels.width + ' × ' + pixels.height
   // The canvas keeps its native size up to the device limits.
   const limits = { width: caps.maxTextureSize, height: caps.maxTextureSize }
   function resize() {
     if (flight) flight.dirty = true
+    scale.reset()
+    if (touch) selector.options[0].text = resolutionMode === 'auto' ? 'Auto · ' + percent + '%' : 'Auto'
     pixels = renderSize(display, devicePixelRatio, limits, percent)
     const { width, height, outputWidth, outputHeight } = pixels
     view.resize(width, height, display.width / display.height, outputWidth, outputHeight, effects.value)
@@ -569,6 +577,17 @@ async function main() {
     const now = performance.now(),
       ms = last ? now - last : 0
     last = now
+    if (resolutionMode === 'auto') {
+      // Walk measurements and study captures keep their starting resolution.
+      if (!ready || benchmark || flight || loaded.study.running || document.hidden) scale.reset()
+      else {
+        const next = scale.sample(ms, percent)
+        if (next !== percent) {
+          percent = next
+          resize()
+        }
+      }
+    }
     if (flight) {
       if (flight.move(input.read(), input.altitude(), Math.min(ms / 1000, 0.1)))
         view.render(player, time, hour, player.pebble, null, flight)

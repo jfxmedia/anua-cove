@@ -7,6 +7,7 @@ import { uniform } from './atmosphere.js'
 import { wavesGLSL } from './surf.js'
 import { land } from './coast.js'
 import { rayGrid } from './ray-grid.js'
+import { effectScales } from './resolution.js'
 
 // The same short gravity waves tilt the visible surface and bend the sun.
 // The impact terms let a moving ring briefly interrupt the light pattern.
@@ -259,7 +260,7 @@ export function causticProjector(u) {
       )
     },
   }
-  function render(renderer, visibility, player, projectorWidth = 1280) {
+  function render(renderer, visibility, player, effects = effectScales.full) {
     const x = player?.x || 0,
       z = player?.z || 0
     if (Math.abs(x) < 10 && z >= -13 && z < 15) center.set(0, 0)
@@ -271,7 +272,7 @@ export function causticProjector(u) {
       u.causticMap.value = null
       return
     }
-    const width = quality === 2 ? projectorWidth : 640
+    const width = quality === 2 ? effects.caustics : 640
     if (history.reuse(u, visibility, width)) return
     if (target.width !== width) {
       if (grid) {
@@ -279,7 +280,7 @@ export function causticProjector(u) {
         tiles.dispose(grid.geometry)
         grid.geometry.dispose()
       }
-      grid = new T.Mesh(rayGrid(width / 2, land), shader)
+      grid = new T.Mesh(rayGrid(quality === 2 ? effects.rays : 320, land), shader)
       // An oblique refracted ray can land in a different tile. Bound
       // its full travel at the shader denominator limit plus the coarsest
       // sampled mip footprint. Keep deep receivers through the full fade.

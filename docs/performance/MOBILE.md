@@ -1,16 +1,22 @@
 # Mobile frame audit
 
+## Automatic render resolution
+
+On a phone or tablet, **Cove settings → Render resolution → Auto** starts at 100%. A saved percentage, including Native, stays fixed. Desktops still default to Native. Only the 3D scene scales. The canvas and controls stay at display resolution.
+
+Auto leaves 600 ms to settle after a change. It checks at least 12 frames over at least 1.2 seconds. A mean over 37 ms with more than a quarter of frames late lowers the resolution by one step, two over 48 ms or three over 65 ms. Sustained 10–12 FPS takes it from 100% to 80% and then to 67% if needed. This removes up to 55% of the scene pixels. Four windows under 26 ms with fewer than 10% late frames raise the scale one step. The current percentage appears in the menu. Time spent hidden, paused in flight or capturing a study does not train Auto. A coast walk holds the scale at which it began and records that number.
+
 ## Effect resolution
 
-Use **Cove settings → Effect resolution** to compare the three offscreen targets at a fixed render resolution. The drop-down saves `anua.effectScale` per browser, independently of mirror timing and scene resolution. Full reproduces the previous target sizes. Balanced is the starting choice on handhelds. PC defaults to Full. The shoreline grid, depth, refraction image, MSAA, shadows, texture detail and simulation all keep their original resolution. The lighting target contains the screen-space contact and indirect terms. Changing sizes discards its history and forces a fresh reflection.
+Use **Cove settings → Effect resolution** to compare water shading and the three offscreen targets at a fixed render resolution. The drop-down saves `anua.effectScale` per browser, independently of mirror timing and scene resolution. Full reproduces the previous target sizes. Balanced is the starting choice on handhelds. PC defaults to Full. The shoreline grid, depth, refraction image, MSAA, shadows, texture detail and simulation all keep their original resolution. The lighting target contains the screen-space contact and indirect terms. Changing sizes discards its history and forces a fresh reflection.
 
 | Preset | Mirror per axis | Lighting per axis | Underwater sunlight | Ray grid cells |
 | --- | ---: | ---: | ---: | ---: |
 | Full | 58% | 69% | 1280 × 1600 | 640 × 800 |
-| Balanced | 44% | 58% | 1024 × 1280 | 512 × 640 |
-| Economy | 34% | 50% | 800 × 1000 | 400 × 500 |
+| Balanced | 44% | 58% | 1024 × 1280 | 384 × 480 |
+| Economy | 34% | 50% | 800 × 1000 | 300 × 375 |
 
-At 863 × 1562, Balanced takes the mirror from 501 × 906 to 380 × 688 and the light field from 596 × 1078 to 501 × 906. Those targets have 42% and 29% fewer pixels respectively. The full sunlight grid has 36% fewer cells before visibility culling. These are allocations. Device speed also depends on geometry, fragment work, temperature and the number of mirror updates.
+At 863 × 1562, Balanced takes the mirror from 501 × 906 to 380 × 688 and the light field from 596 × 1078 to 501 × 906. Those targets have 42% and 29% fewer pixels respectively. Balanced and Economy trace 43.75% fewer cells than their previous ray grids before visibility culling. They keep the same receiving texture dimensions and use the ocean mesh’s interpolated slopes. The Full shader still refines slopes within seven metres of the eye. Per-pixel wind, foam, wake and ripple detail remain enabled on all presets. These are allocations. Device speed also depends on geometry, fragment work, temperature and the number of mirror updates.
 
 Keep the scene at 80%, GI off and reflection timing fixed. Alternate Full and Balanced on the same route and repeat after ten minutes. The copied walk now lists the preset and all three target sizes. Check sea time in Shallows, scenery and lighting at Boulder, P95 frame interval and stalls over 50 ms. Compare the reflected tree line, gaps in foam and moving patterns on submerged sand. Use [the shore study](../SWASH-INTERACTIONS.md#rendered-water) to compare the same wave.
 
@@ -18,9 +24,24 @@ Keep the scene at 80%, GI off and reflection timing fixed. Alternate Full and Ba
 
 The biggest avoidable spike in this test was drawing the island twice on frames that also update the shore. At 25 display frames per second a frame spans 40 ms. The original high reflection timer expired after 22 ms and the full shore update ran at intervals of at least 45 ms. At that cadence every frame redrew the mirror and every other frame also did a full shore update.
 
-**Adaptive** keeps the same mirror texture and reprojects the previous view on eligible shore frames. A new view replaces it on the next quiet frame. The extra deferral is limited to 55 ms of image age, 15 cm of travel and roughly two degrees of rotation. A quick turn, a visible character or a thrown pebble keeps the usual refresh path. Resizing, a clock jump, a changed camera projection or switching the setting invalidates history. Moving shadows and projected caustics can skip coverage needed solely by a mirror that will not be drawn. The fixed sun cache still covers its own independent volume.
+**Adaptive** keeps the same mirror texture and reprojects the previous view on eligible shore frames. A new view replaces it on the next quiet frame. Normal reuse is limited to 55 ms of image age, 15 cm of travel and roughly two degrees of rotation. When even one frame takes longer than 55 ms, Adaptive can use the immediately preceding frame up to 105 ms old within 5 cm and one degree. It must refresh next time. A quick turn, a visible character or a thrown pebble keeps the usual refresh path. Resizing, a clock jump, a changed camera projection or switching the setting invalidates history. Moving shadows and projected caustics can skip coverage needed solely by a mirror that will not be drawn. The fixed sun cache still covers its own independent volume.
 
-**Standard** retains the high refresh timer. Phones start with Adaptive, PCs with Standard. The gear menu stores the choice under `anua.reflections`. The existing `anua.renderScale` override remains independent. Both renderers share the island, clock, movement, interactive plants, shaders' world inputs and water fields. All foliage distances, shadow resolution, antialiasing, texture detail and render scale are unchanged. GI still starts off. See [the system map](../ARCHITECTURE.md).
+**Standard** retains the high refresh timer. Phones start with Adaptive, PCs with Standard. The gear menu stores the choice under `anua.reflections`. The existing `anua.renderScale` override remains independent. The two timing choices share the island, clock, movement, interactive plants and water fields. Neither changes foliage distances, shadow resolution, antialiasing or texture detail. GI still starts off. See [the system map](../ARCHITECTURE.md).
+
+## Mobile ocean check against v0.091
+
+On the built WebGPU beach, reset, trigger one large wave and face seaward at x = −1.70, z = 1.85, pitch = −0.10. Use noon, first person, 4× MSAA, GI off, Balanced, Adaptive, the 16-texture layout and an 863 × 1562 scene and output. Start at wave time 1.3 s, then move the view from 0 to 0.005 radians of yaw after 1/12 s. Hold the scene at 100% to isolate the shader and reflection changes.
+
+| Work across the two frames | v0.091 | Updated |
+| --- | ---: | ---: |
+| Sunlight triangles per frame, including mip passes | 334,812 | 188,294 |
+| Mirror draws of the island | 2 | 1 |
+| Total submitted triangles | 2,464,154 | 2,030,154 |
+| Time for both settled frames in Chromium with SwiftShader | 26.39 s | 19.98 s |
+
+The mean absolute RGB difference was 0.15 and 0.22 levels out of 255. These two software-rendered frames include capture overhead and a cold shadow update. Their timings are a diagnostic sample only. The triangle counts are repeatable. Use a cold and warm walk on a physical phone to measure sustained FPS and frame spikes.
+
+A separate Node profile of the existing WebAssembly shore with impacts at the western start averaged 35.85 ms per update at 12 Hz (P95 42.45 ms) and 20.02 ms at 30 Hz (P95 31.56 ms) over ten simulated seconds each. Slower frames require more fixed physics steps per update. The graphics changes preserve those steps and the shoreline fields.
 
 ## Controlled rendering measurements
 
