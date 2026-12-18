@@ -7,7 +7,6 @@ import { uniform } from './atmosphere.js'
 import { wavesGLSL } from './surf.js'
 import { land } from './coast.js'
 import { rayGrid } from './ray-grid.js'
-import { effectScales } from './resolution.js'
 
 // The same short gravity waves tilt the visible surface and bend the sun.
 // The impact terms let a moving ring briefly interrupt the light pattern.
@@ -203,6 +202,16 @@ export function projectorHistory() {
   }
 }
 
+// With air-to-water refraction the extra normal term always points
+// downwards, so -ray.y >= sun.y / 1.333 for every upward-facing facet.
+// A tilted bed can reduce the intersection denominator by at most
+// |ray.xz| * |tilt|. Fall back to the shader clamp for uncharted slopes.
+export function rayReach(sunY, tilt = Infinity) {
+  const down = Math.max(0, sunY) / 1.333
+  const horizontal = Math.sqrt(1 - down * down)
+  return horizontal / Math.max(0.36, down - horizontal * tilt)
+}
+
 export function causticProjector(u) {
   const history = projectorHistory()
   const target = new T.WebGLRenderTarget(1, 1, {
@@ -235,18 +244,23 @@ export function causticProjector(u) {
     grid = null,
     passes = 0
   const center = u.causticCenter.value
-  let volume, full
+  let volume, full, sunY
   const bounds = {
     intersectsBox: (tile) => {
-      if (tile.cx !== center.x || tile.cz !== center.y) {
-        tile.cx = center.x
-        tile.cz = center.y
+      const moved = tile.cx !== center.x || tile.cz !== center.y
+      if (moved || tile.sunY !== sunY) {
+        tile.sunY = sunY
         const b = tile.box.copy(tile).translate(tile.offset.set(center.x, 0, center.y))
         const home = !center.x && !center.y
-        // The original inlet is the only water inland of the cove.
-        const bottom = home ? b.min.y : minimumBed(b)
-        tile.dry = bottom > 0.72 || (home && b.min.z > 4 && (b.max.x < 1.7 || b.min.x > 12.9))
-        const reach = Math.max(0, 1.1 - bottom) / 0.36 + 0.72
+        if (moved) {
+          tile.cx = center.x
+          tile.cz = center.y
+          // The original inlet is the only water inland of the cove.
+          const bottom = home ? b.min.y : minimumBed(b)
+          tile.dry = bottom > 0.72 || (home && b.min.z > 4 && (b.max.x < 1.7 || b.min.x > 12.9))
+          tile.column = Math.max(0, 1.1 - bottom)
+        }
+        const reach = tile.column * rayReach(sunY, home ? tile.tilt : Infinity) + 0.72
         b.min.y = -6.7
         b.max.y = 1.1
         b.min.x -= reach
@@ -260,7 +274,7 @@ export function causticProjector(u) {
       )
     },
   }
-  function render(renderer, visibility, player, effects = effectScales.full) {
+  function render(renderer, visibility, player, projectorWidth = 1280) {
     const x = player?.x || 0,
       z = player?.z || 0
     if (Math.abs(x) < 10 && z >= -13 && z < 15) center.set(0, 0)
@@ -272,7 +286,7 @@ export function causticProjector(u) {
       u.causticMap.value = null
       return
     }
-    const width = quality === 2 ? effects.caustics : 640
+    const width = quality === 2 ? projectorWidth : 640
     if (history.reuse(u, visibility, width)) return
     if (target.width !== width) {
       if (grid) {
@@ -280,14 +294,23 @@ export function causticProjector(u) {
         tiles.dispose(grid.geometry)
         grid.geometry.dispose()
       }
-      grid = new T.Mesh(rayGrid(quality === 2 ? effects.rays : 320, land), shader)
+      grid = new T.Mesh(rayGrid(width / 2, land), shader)
       // An oblique refracted ray can land in a different tile. Bound
       // its full travel at the shader denominator limit plus the coarsest
       // sampled mip footprint. Keep deep receivers through the full fade.
       tiles = tileIndex(
         grid.geometry,
-        1.6,
-        (b) => {
+        0.8,
+        (b, indices, start, count) => {
+          // Only the home grid uses these surveyed vertex slopes. Away
+          // from home the shader samples the moving bathymetry instead.
+          const slopes = grid.geometry.attributes.bedSlope
+          let maxSquared = 0
+          for (let i = start; i < start + count; i++) {
+            const index = indices[i]
+            maxSquared = Math.max(maxSquared, slopes.getX(index) ** 2 + slopes.getY(index) ** 2)
+          }
+          b.tilt = Math.sqrt(maxSquared)
           b.box = new T.Box3()
           b.offset = new T.Vector3()
           return b
@@ -301,6 +324,8 @@ export function causticProjector(u) {
     }
     // Submerged volume lighting samples along refracted eye rays.
     full = u.eyeDepth.value >= -0.028 || !visibility
+    // Round down so the bound stays conservative between light updates.
+    sunY = Math.floor(u.sun.value.y * 128) / 128
     volume = visibility
     tiles.select(bounds)
     renderer.setRenderTarget(target)

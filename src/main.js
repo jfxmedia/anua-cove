@@ -71,14 +71,8 @@ async function main() {
   const view = createView(renderer, loaded)
   stage('Preparing the coast', 70)
   await new Promise(requestAnimationFrame)
-  let storage
-  try {
-    if (!params.has('verify')) storage = window.localStorage
-  } catch {}
-  const effects = $('effectScale')
-  effects.value = readEffects(storage, touch)
   const openingHour = studyStart ? referenceHour : initialHour
-  await view.prepare(openingHour, stage, effects.value)
+  await view.prepare(openingHour, stage)
   const player = new Walker(
     view.colliders,
     (...a) => {
@@ -91,6 +85,10 @@ async function main() {
     },
     (x, z, t) => view.swash.level(x, z, t),
   )
+  let storage
+  try {
+    if (!params.has('verify')) storage = window.localStorage
+  } catch {}
   const sound = coveSound(view, player, storage)
   // Only the study pages share a saved clock. Each game gets its own day.
   const opened = Date.now()
@@ -125,7 +123,10 @@ async function main() {
     opening = openingFrames()
   const scale = autoResolution()
   const selector = $('renderScale')
-  if (touch) selector.add(new Option('Auto', 'auto'))
+  const auto = touch ? new Option('Auto', 'auto') : null
+  if (auto) selector.add(auto)
+  const effects = $('effectScale')
+  effects.value = readEffects(storage, touch)
   effects.onchange = () => {
     if (benchmark) endTest(false)
     resize()
@@ -160,7 +161,7 @@ async function main() {
   function resize() {
     if (flight) flight.dirty = true
     scale.reset()
-    if (touch) selector.options[0].text = resolutionMode === 'auto' ? 'Auto · ' + percent + '%' : 'Auto'
+    if (auto) auto.text = resolutionMode === 'auto' ? 'Auto · ' + percent + '%' : 'Auto'
     pixels = renderSize(display, devicePixelRatio, limits, percent)
     const { width, height, outputWidth, outputHeight } = pixels
     view.resize(width, height, display.width / display.height, outputWidth, outputHeight, effects.value)

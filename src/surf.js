@@ -352,7 +352,7 @@ function windGroup(start) {
   return `{
    vec4 phase=p.x*${v(1)}+p.y*${v(2)}+${v(4)}-tm*${v(3)};
    ch+=dot(sin(phase),${v(0)});
-   windRate-=dot(cos(phase),${v(0)}*${v(3)});
+   if(motion)windRate-=dot(cos(phase),${v(0)}*${v(3)});
  }`
 }
 const vector = (x, y) => 'vec2(' + x.toFixed(7) + ',' + y.toFixed(7) + ')'
@@ -438,14 +438,17 @@ vec4 trainAt(float frame){
  vec2 coord=vec2(frame-row*${train.stride}.,mod(row,${h}.)+${3 * h}.);
  return textureLod(waveMap,(coord+.5)/vec2(textureSize(waveMap,0)),0.)*255.-vec4(128.,128.,128.,0.);
 }
-vec3 travellingPulse(vec2 p,float tm,out float arrival){
+// The four slope taps need height only. A literal motion flag allows
+// the compiler to omit the eight wind cosines and the transported velocity
+// read at those taps, while keeping one formula for every height.
+vec3 waveSample(vec2 p,float tm,out float arrival,bool motion){
  arrival=(p.y+12.)/3.15+.037*p.x;
  float channel=channelMix(p);
  float weight=channel>0.?channel:poolMix(p);
  vec3 local=vec3(0.);
  if(weight>0.){
    local.x=dot(channel>0.?springAt(p).rg:basin(p).rg,vec2(65280.,255.))/32768.-1.;
-   if(channel==0. && sandy(p))local.yz=surfMotion(p).xy;
+   if(motion && channel==0. && sandy(p))local.yz=surfMotion(p).xy;
    if(weight==1.)return local;
  }
  vec2 st=(p+vec2(24.,12.))/vec2(48.,18.);
@@ -481,7 +484,7 @@ vec3 travellingPulse(vec2 p,float tm,out float arrival){
  vec3 omega=${v3(3)},theta=tm*omega;
  vec3 co=cos(theta)*${v3(0)},si=sin(theta)*${v3(0)};
  float h=dot(a,co)-dot(b,si);
- float r=-dot(a*si+b*co,omega);
+ float r=motion?-dot(a*si+b*co,omega):0.;
  float ch=0.,windRate=0.;
  ${windGroup(0)}
  ${windGroup(4)}
@@ -525,13 +528,20 @@ vec3 travellingPulse(vec2 p,float tm,out float arrival){
  }
  return mix(raw,local,weight);
 }
+vec3 travellingPulse(vec2 p,float tm,out float arrival){
+ return waveSample(p,tm,arrival,true);
+}
+float seaHeight(vec2 p,float tm){
+ float arrival;
+ return waveSample(p,tm,arrival,false).x;
+}
 vec3 seaPulse(vec2 p,float tm){
  float arrival;
  return travellingPulse(p,tm,arrival);
 }
 vec2 seaGradient(vec2 p,float tm){
  const vec2 dx=vec2(.122,0.);
- return vec2(seaPulse(p+dx,tm).x-seaPulse(p-dx,tm).x,seaPulse(p+dx.yx,tm).x-seaPulse(p-dx.yx,tm).x)/(.244);
+ return vec2(seaHeight(p+dx,tm)-seaHeight(p-dx,tm),seaHeight(p+dx.yx,tm)-seaHeight(p-dx.yx,tm))/.244;
 }
 float breakerStrength(vec3 pulse,float column,float bed){
  float h=min(.15,pulse.y)+.75*max(0.,pulse.y-.27);

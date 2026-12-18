@@ -90,7 +90,7 @@ void main(){
  #ifndef SUN_PASS
   incidentLight(pos,norm);
   #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)
-   seaLine=pos.y<.68?seaPulse(pos.xz,t).x:0.;
+   seaLine=pos.y<.68?seaHeight(pos.xz,t):0.;
    #if defined(STONE)||defined(STRANDED)||defined(TRAVELER)||defined(GROUND)||defined(MARISOL)
     if(pos.y<.39 && pos.y>-.42)seaLine+=rippleAt(pos.xz).z;
    #endif
@@ -378,7 +378,7 @@ ${groundShader}
    // the draining skin and moisture held in the stone separate.
    vec4 front=runoffFront(pos.xz+.034*geometric.xz);
    float level=seaLine;
-   if(pos.y<.69&&pos.y>-.44)level=seaPulse(pos.xz,t).x+rippleAt(pos.xz).z;
+   if(pos.y<.69&&pos.y>-.44)level=seaHeight(pos.xz,t)+rippleAt(pos.xz).z;
    float depth=level-pos.y;
    float width=clamp(fwidth(depth),.002,.025);
    float contact=smoothstep(-.018-width,.006+width,depth);

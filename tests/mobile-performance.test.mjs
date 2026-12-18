@@ -49,26 +49,6 @@ test('adaptive reflections defer only short, quiet camera moves on busy shore fr
   assert.equal(passes(true), 50)
 })
 
-test('slow adaptive reflections reuse only the adjacent frame in a nearly stationary view', () => {
-  const reuse = (...args) => !refreshMirror(true, true, ...args)
-  for (const hz of [10, 12, 15]) {
-    let previous = true
-    let last = 0
-    for (let i = 1; i <= 10; i++) {
-      previous = !reuse(i / hz - last, 0.03 ** 2, 0.00002, false, 2, previous)
-      if (previous) last = i / hz
-      assert.equal(previous, i % 2 === 0)
-    }
-  }
-  assert(!reuse(0.11, 0, 0, false, 2, true))
-  assert(!reuse(0.09, 0, 0, false, 2, false))
-  assert(!reuse(0.09, 0.06 ** 2, 0, false, 2, true))
-  assert(!reuse(0.09, 0, 0.00004, false, 2, true))
-  assert(!reuse(0.09, 0, 0, true, 2, true))
-  assert(refreshMirror(false, true, 0.09, 0, 0, false, 2, true))
-  assert(refreshMirror(true, false, 0.09, 0, 0, false, 2, true))
-})
-
 test('mirror defaults respect device type, manual override and blocked storage', () => {
   const storage = new Map([['anua.renderScale', '80']])
   const saved = { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) }

@@ -5,12 +5,11 @@ const effectsKey = 'anua.effectScale'
 
 // Mirror and lighting are fractions of the internal view on each axis.
 // Caustics cover a fixed 32 × 40 m area regardless of view orientation.
-// Keep the receiving texture sharp while tracing fewer rays on Balanced
-// and Economy. Ray columns must be divisible by four for the 4:5 grid.
+// Multiples of 8 keep the half-width ray grid integral at a 4:5 aspect.
 export const effectScales = Object.freeze({
-  full: Object.freeze({ mirror: 0.58, lighting: 0.69, caustics: 1280, rays: 640 }),
-  balanced: Object.freeze({ mirror: 0.44, lighting: 0.58, caustics: 1024, rays: 384 }),
-  economy: Object.freeze({ mirror: 0.34, lighting: 0.5, caustics: 800, rays: 300 }),
+  full: Object.freeze({ mirror: 0.58, lighting: 0.69, caustics: 1280 }),
+  balanced: Object.freeze({ mirror: 0.44, lighting: 0.58, caustics: 1024 }),
+  economy: Object.freeze({ mirror: 0.34, lighting: 0.5, caustics: 800 }),
 })
 
 export function readEffects(storage, handheld) {
@@ -51,10 +50,12 @@ export const percentages = Object.freeze([100, 90, 85, 80, 75, 67, 50])
 
 export function readResolution(storage, handheld = false) {
   try {
-    const value = Number(storage?.getItem(key))
+    const saved = storage?.getItem(key)
+    if (handheld && saved === 'auto') return 'auto'
+    const value = Number(saved)
     if (percentages.includes(value)) return value
   } catch {}
-  return handheld ? 'auto' : 100
+  return 100
 }
 
 export function saveResolution(storage, percent) {

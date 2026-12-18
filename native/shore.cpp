@@ -78,7 +78,11 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
             double down=0;
             for(int band=5;band>=0;--band){
                 const int z=2*(i+n*band);
-                const double y=band*.125, immersed=smooth(-.046,.04,level-y)*contact;
+                const double y=band*.125;
+                // No immersion or spray can reach this band. With no stored
+                // or incoming film, its dose and packed bytes stay zero.
+                if(reach-y<=-.14 && !down && !dose[z] && !dose[z+1])continue;
+                const double immersed=smooth(-.046,.04,level-y)*contact;
                 const double touch=hi(immersed,smooth(-.14,.085,reach-y)*drive);
                 const double run=dose[z+1]*skinDecay+down;
                 const double skin=lo(1,run+(1-run)*touch*load);
