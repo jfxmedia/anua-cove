@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { islandWaves, outerWave, islandWaveGLSL, fieldWidth } from './island-waves.js'
 import { channelBounds } from './spring-layout.js'
-import { longWave, setsGLSL, manualWaves, waveSlots, writeSetClock } from './sets.js'
+import { longWave, setsGLSL, manualWave, writeSetClock } from './sets.js'
 import { train, sandBounds, poolBounds, seaGrid, swellBands, shortBands, shoreWindow } from './wave-layout.js'
 import { land, smooth, clamp } from './coast.js'
 // Reference plane waves for standalone physics, before the cove is loaded.
@@ -158,9 +158,9 @@ function interp(i, u, v) {
 // pairs occupy 6–9, with the remaining pairs following the chart.
 const windIndex = (i) => (i < 2 ? 6 : 14) + 2 * i
 export const waveStride = windIndex(shortBands.length)
-// The fixed clock ends with wind. Append a count, three natural sets and the manual sets.
+// The fixed clock ends with wind. Append three natural sets and one manual set.
 const setOffset = 22 + windClock.length
-export const waveFrameLength = setOffset + 10 + 3 * waveSlots
+export const waveFrameLength = setOffset + 4 * 3
 function surveyAt(a, k, u, v) {
   return ((1 - u) * a[k] + u * a[k + 1]) * (1 - v) + ((1 - u) * a[k + w] + u * a[k + w + 1]) * v
 }
@@ -290,7 +290,7 @@ export function seaLevel(coeff, t, extra) {
   }
   const info = extra || setInfo
   if (!extra) info.rate = 0
-  const surge = longWave(departure + 0.067 * m, shape, n, info, coeff[17], manualWaves(t))
+  const surge = longWave(departure + 0.067 * m, shape, n, info, coeff[17], manualWave(t))
   const swell = roll * info.trainWeight + surge
   if (extra) {
     extra.rate += (strength * gain * (slope - 128) * info.trainWeight) / 140 + roll * info.trainRate

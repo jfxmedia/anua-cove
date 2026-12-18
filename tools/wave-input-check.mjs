@@ -17,7 +17,7 @@ export async function checkWaveInput(page, touch) {
   const single = await level()
   assert(single > baseline + 0.3)
   await fire()
-  assert((await level()) > single + 0.05)
+  assert.equal(await level(), single, 'a repeated input changed the advancing crest')
   if (touch) {
     assert(await button.isEnabled())
     assert.equal(await button.getAttribute('aria-label'), 'Send a big wave')

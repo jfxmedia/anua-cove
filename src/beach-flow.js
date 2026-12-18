@@ -44,13 +44,22 @@ function shoaling(level, h) {
   const onset = 0.35 * h
   if (level <= onset) return level
   const excess = level - onset
-  const ratio = excess / (0.35 * h)
+  // Approach a depth-limited breaker height of 0.78 h continuously.
+  const ratio = excess / (0.43 * h)
   return onset + excess / sqrt(1 + ratio * ratio)
 }
 
-// Long-wave simple wave relation u = 2(c - c0). Match the incident
-// velocity as well as elevation. Relax momentum per unit area so a
-// nearly dry edge can't impart the velocity of a deep wave to the film.
+// A positive bore must carry both the water and the momentum of the
+// moving jump. Across depths h0 -> h, the shallow-water jump conditions
+// give u² = g (h - h0)² (1/h + 1/h0) / 2. An ebb is an expansion fan,
+// with u = 2(c - c0). The two branches have the same slope at rest.
+function inletVelocity(h, h0, rest) {
+  if (h > h0) return min(2.15, (h - h0) * sqrt(0.5 * g * (1 / h + 1 / h0)))
+  return max(-1.6, 2 * (sqrt(g * h) - rest))
+}
+
+// Relax momentum per unit area so a nearly dry edge can't impart the
+// velocity of a deep wave to the film.
 export function driveSea(pool, t) {
   const { depth, u, v, bed, c } = pool.model
   const batch = pool.bulkWaves?.(t)
@@ -60,7 +69,7 @@ export function driveSea(pool, t) {
     const level = batch ? batch[k] : coeff ? seaLevel(coeff, t) : tide(x, z, t)
     k += 3
     const target = max(0, shoaling(level, -bed[i]) - bed[i])
-    const speed = clamp(2 * (sqrt(g * target) - rest), -1.6, 2.15)
+    const speed = inletVelocity(target, -bed[i], rest)
     const dh = relax * (target - depth[i])
     const h = (depth[i] += dh)
     change += dh
@@ -96,7 +105,7 @@ export function startSea(pool, t, cell) {
     const d = max(0, h + shoaling(level, h))
     change += d - depth[i]
     depth[i] = pool.previousDepth[i] = d
-    const speed = clamp(2 * (sqrt(g * d) - sqrt(g * h)), -1.6, 2.15)
+    const speed = inletVelocity(d, h, sqrt(g * h))
     const { nx, nz } = inlet || direction(x, z, coeff, roaming ? 0.25 : pool.dx)
     u[i] = nx * speed
     v[i] = nz * speed

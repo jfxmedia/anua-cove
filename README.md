@@ -174,13 +174,15 @@ On a phone held upright, tap the rotating phone icon below the top-right control
 | Back down before the final pull-up | S | Pull back on the stick |
 | Dive or return to the surface while afloat | Space | Tap the down arrow, then the up arrow |
 | Toss a stone | F | Tap the stone and ripples icon |
-| Send a big wave | Press L for each wave | Tap the wave under the toolbar for each wave |
+| Send a big wave | Press L | Tap the wave under the toolbar |
 | Adjust volume or mute | M, then Sound | Settings, then Sound |
 | Change island time | M or the sun / moon | Tap the sun / moon |
 | Return to the jungle trail | R | **Return to trail** in settings |
 | Toggle top-bar FPS, frame time, renderer and resolution (on by default) | I or settings | **Show performance** in settings |
 | Run the measured route | B | **Run coast walk** in settings |
 | Hide or restore the interface | H | Fullscreen icon keeps the touch controls available |
+
+Each big wave has a 12-second cycle. While a swell is in motion, another press leaves it alone and queues nothing. A large natural set already arriving can also keep the control busy for a few seconds.
 
 Press **V** or tap the eye to watch the traveler. Face a boulder within arm’s reach and press jump once. He steps onto a low shelf, braces both hands on a taller ledge or climbs a tall face in stages. Let go of forward movement to stop at the top. Turn away to jump normally. [How rock climbing works](docs/TRAVELER.md#rock-climbing)
 

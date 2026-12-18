@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { measureSurf } from '../src/beach-flow.js'
+import { driveSea, measureSurf } from '../src/beach-flow.js'
 import { ShallowWater } from '../src/shallow-water.js'
 
 function surf(w, h) {
@@ -9,6 +9,39 @@ function surf(w, h) {
   return s
 }
 const dt = 1 / 120
+
+test('a bore carries the momentum of the admitted depth and drains as a rarefaction', () => {
+  const model = surf(1, 1)
+  const h0 = 0.32,
+    g = 9.81,
+    rest = Math.sqrt(g * h0)
+  model.bed[0] = -h0
+  model.reset()
+  const pool = {
+    model,
+    dx: model.dx,
+    mouth: [{ i: 0, nx: 0.6, nz: 0.8, rest, relax: 1 }],
+    bulkWaves: (level) => [level, 0, 0],
+    stats: { exchange: 0 },
+  }
+  for (const level of [0, 0.04, 0.25, 0.61, -0.05, -0.13, 0]) {
+    driveSea(pool, level)
+    const h = model.depth[0],
+      velocity = 0.6 * model.u[0] + 0.8 * model.v[0]
+    assert(Math.abs(0.8 * model.u[0] - 0.6 * model.v[0]) < 1e-12)
+    assert(Math.abs(pool.stats.exchange - (h - h0) * model.dx ** 2) < 1e-12)
+    if (level > 0) {
+      assert(h > h0 && h <= 1.78 * h0 && velocity > 0)
+      // Mass gives the speed of the front. Verify momentum flux in its frame.
+      const speed = (h * velocity) / (h - h0)
+      const ahead = h0 * speed ** 2 + 0.5 * g * h0 ** 2
+      const behind = h * (speed - velocity) ** 2 + 0.5 * g * h ** 2
+      assert(Math.abs(ahead - behind) < 1e-12)
+    } else {
+      assert(Math.abs(velocity - 2 * (Math.sqrt(g * h) - rest)) < 1e-12)
+    }
+  }
+})
 
 test('a thin advancing or draining film keeps its signed rise as the mesh sinks into sand', () => {
   const model = surf(3, 3)
