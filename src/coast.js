@@ -1,4 +1,4 @@
-import { carve } from './spring-layout.js'
+import { carve, gradeBanks } from './spring-layout.js'
 export const inlandShift = 5.25
 // Metres, Y up. The sea lies towards negative Z. Positions are in tile-local space.
 export const cove = {
@@ -252,7 +252,7 @@ function islandBed(x, z, raised) {
 }
 
 export function land(x, z) {
-  return islandBed(x, z, true)
+  return gradeBanks(x, z, islandBed(x, z, true))
 }
 
 // The forest was seeded against the expanded island, the original palms

@@ -1,8 +1,9 @@
 import { swellTest as test, raw } from './swell-fixture.mjs'
 import assert from 'node:assert/strict'
-import { seaGrid, train } from '../src/wave-layout.js'
+import { sandBounds, seaGrid, train } from '../src/wave-layout.js'
 import { coefficients, seaLevel, tide, breakerStrength, waveTrain } from '../src/surf.js'
 import { Swash } from '../src/swash.js'
+import { TidePool } from '../src/tide-pool.js'
 import { land } from '../src/coast.js'
 import { SurfaceMemory } from '../src/impressions.js'
 test('the temporal atlas joins across row boundaries and at the end of the sequence', () => {
@@ -110,6 +111,29 @@ test('the breaking wave sends a fast thin edge up the sand, then stalls and drai
   assert(film > 0.003 && film < 0.028 && sand.level(0, 0.5, 6.1) < land(0, 0.5))
   assert(forward > 0.28 && returnFlow < -0.025)
 })
+test('successive rollers collapse in different places and leave moving foam on the sand', () => {
+  const beach = new TidePool({ at: () => null }, false, sandBounds)
+  const { c, depth, v } = beach.model
+  const x = -1.4
+  const at = (z) => beach.index(x, z)
+  const sample = (f) => beach.advance(1.3 + f / 30)
+  for (let frame = 0; frame <= 60; frame++) sample(frame)
+  // The first front meets the return several cells seaward of the next.
+  assert(beach.front[at(-0.7)] > 0.6 && c[at(-0.7)] > 0.55)
+  for (let frame = 61; frame <= 120; frame++) sample(frame)
+  const face = at(-1.45)
+  assert(beach.crest[face] > 0.04 && beach.rise[face] > 0.3)
+  assert(c[face] < 0.04 && beach.breaking[face] < 0.05)
+  for (let frame = 121; frame <= 144; frame++) sample(frame)
+  assert(beach.front[at(-0.05)] > 0.65 && c[at(-0.05)] > 0.6)
+  const run = at(0.42)
+  const before = c[run]
+  for (let frame = 145; frame <= 156; frame++) sample(frame)
+  assert(depth[run] > 0.01 && v[run] > 0.35 && c[run] > before + 0.25)
+  assert(beach.front[at(-0.05)] < 0.1)
+  beach.dispose()
+})
+
 test('small crests advance through the same transect, vary in height and spill mainly in the shallows', () => {
   function run(z) {
     const y = land(-2, z),

@@ -8,7 +8,7 @@ import { FoamDrift } from './foam-drift.js'
 import { FoamTrails } from './foam-trails.js'
 import { ShallowWater } from './shallow-water.js'
 
-import { driveSea, measureSurf, seaInlet, startSea } from './beach-flow.js'
+import { driveSea, measureSurf, seaInlet, shallowBreak, startSea } from './beach-flow.js'
 import { poolBounds } from './wave-layout.js'
 
 const { min, max, abs, sqrt } = Math
@@ -363,11 +363,12 @@ export class TidePool {
         continue
       }
       // A returning sheet can meet the next wave at nearly zero centre
-      // speed. Mark a rising fold only between wet, opposing flows. This
-      // measurement leaves the solved momentum and tracer untouched.
+      // speed. Only opposing components of two wet flows count.
       let fold = 0
       const rise = (d - previousDepth[i]) / dt
-      if (rise > 0.015 && d > 0.01 && previousDepth[i] > 0.01 && weight[i] === 1) {
+      const sand = this.porous && !this.solid[i]
+      const shallow = !sand ? 1 : rise > 0.015 ? shallowBreak(d, rise) : 0
+      if (shallow && rise > 0.015 && d > 0.01 && previousDepth[i] > 0.01 && weight[i] === 1) {
         let squeeze = 0.1,
           nx = 0,
           nz = 0
@@ -390,10 +391,11 @@ export class TidePool {
           nx = vx * norm
           nz = vz * norm
         }
-        fold = 0.65 * smooth(0.1, 0.32, squeeze) * smooth(0.015, 0.16, rise) * smooth(0.01, 0.035, d)
-        if (fold > 0.18) this.recordStrike(i, fold / 0.65, nx, nz, rise)
+        fold = shallow * smooth(0.1, 0.32, squeeze) * smooth(0.015, 0.16, rise) * smooth(0.01, 0.035, d)
+        if (!sand) fold *= 0.65
+        if (sand ? fold > 0.28 && fold - front[i] > 0.18 : fold > 0.18)
+          this.recordStrike(i, sand ? fold : fold / 0.65, nx, nz, rise)
       }
-      front[i] = d > 0.01 ? max(fold, front[i] * drain) : 0
       const curl = (v[i + 1] - v[i - 1] - u[i + w] + u[i - w]) * k
       const closing = (u[i - 1] - u[i + 1] + v[i - w] - v[i + w]) * k
       this.curl[i] = curl
@@ -403,7 +405,28 @@ export class TidePool {
         smooth(0.002, 0.045, d) *
         clamp(0.29 * max(0, closing) + 0.106 * abs(curl) + (0.46 * speed) / sqrt(9.81 * d) - 0.17)
       const shear = (this.shear[i] = max(turbulence, this.shear[i] * max(0, 1 - dt * 3.85)))
-      const amount = (1 - c[i]) * min(1, dt * (2.23 * turbulence + 0.57 * shear))
+      let rate = 2.23 * turbulence + 0.57 * shear
+      if (sand) {
+        // Without a returning sheet the bore must run up the bed and
+        // compress sharply to break. Drainage alone cannot renew air.
+        let bore = 0
+        if (shallow && rise > 0.045 && closing > 0.76) {
+          const bed = this.base
+          const climb = k * (u[i] * (bed[i + 1] - bed[i - 1]) + v[i] * (bed[i + w] - bed[i - w]))
+          bore =
+            shallow *
+            smooth(0.004, 0.039, climb) *
+            smooth(0.76, 3.3, closing) *
+            smooth(0.045, 0.32, rise) *
+            smooth(0.006, 0.027, d)
+        }
+        fold = max(fold, bore)
+        // Inject only new air into the transported tracer. Keep the
+        // short impact flash separate from the film moving up the beach.
+        rate = 13 * fold + 0.5 * rate * c[i]
+      }
+      front[i] = d > (sand ? 0.006 : 0.01) ? max(fold, front[i] * drain) : 0
+      const amount = (1 - c[i]) * min(1, dt * rate)
       c[i] = c[i] * decay + amount
       this.stats.addedFoam += amount * d * this.dx * this.dx
     }
@@ -452,7 +475,8 @@ export class TidePool {
         bytes[j] = q >> 8
         bytes[j + 1] = q & 255
         bytes[j + 2] = Math.round(255 * c[at])
-        bytes[j + 3] = Math.round(255 * max(this.shear[at], this.front[at]))
+        const air = this.porous && !this.solid[at] ? this.front[at] : max(this.shear[at], this.front[at])
+        bytes[j + 3] = Math.round(255 * air)
         if (this.porous) {
           // Beside the surface, below the advected foam rafts.
           const k = j + 4 * this.w

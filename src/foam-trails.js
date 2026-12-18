@@ -1,7 +1,7 @@
 // Small surface patches ride the depth-averaged current. They supply
 // visible streaks and clear gaps on top of the conserved tracer, without
 // simulating or transferring any additional water.
-import { clamp, rng } from './coast.js'
+import { clamp, rng, smooth } from './coast.js'
 
 export class FoamTrails {
   constructor(w, h, dx, compact) {
@@ -53,7 +53,10 @@ export class FoamTrails {
       const ez = v[i + 1] - v[i - 1] + u[i + w] - u[i - w]
       const sx = drop.sx * relax + 0.25 * k * ex
       const sz = drop.sz * relax + 0.25 * k * ez
-      const limit = 0.36 / Math.max(0.36, Math.sqrt(sx * sx + sz * sz))
+      // Thin swash pulls the surviving rafts into longer threads.
+      // Keep the area fixed and the footprint inside the atlas gutter.
+      const stretch = pool.porous ? 0.56 - 0.2 * smooth(0.03, 0.12, depth[i]) : 0.36
+      const limit = stretch / Math.max(stretch, Math.sqrt(sx * sx + sz * sz))
       drop.sx = sx * limit
       drop.sz = sz * limit
       drop.strength = clamp(c[i] * 1.7) * clamp(drop.age * 13) * clamp((drop.life - drop.age) * 2.5)

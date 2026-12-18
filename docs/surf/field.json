@@ -11,27 +11,27 @@
       "steps": 568,
       "courant": 0.5907896981018338,
       "wetCells": 9991,
-      "maxGain": 1.5696121827324923,
-      "rmsGain": 1.3722718609512186,
-      "relativeRockEffect": 0.2608997883365657
+      "maxGain": 1.5696136900806557,
+      "rmsGain": 1.3720060617040402,
+      "relativeRockEffect": 0.260876278232784
     },
     {
       "omega": 0.879,
       "steps": 358,
       "courant": 0.5840910188501024,
       "wetCells": 9991,
-      "maxGain": 1.5699990680160274,
-      "rmsGain": 1.1692645425370038,
-      "relativeRockEffect": 0.4789614998299069
+      "maxGain": 1.5699991462686456,
+      "rmsGain": 1.1691387296024787,
+      "relativeRockEffect": 0.4787763880226036
     },
     {
       "omega": 1.386,
       "steps": 227,
       "courant": 0.5676887800230284,
       "wetCells": 9991,
-      "maxGain": 1.5699933797466108,
-      "rmsGain": 1.1200277543365453,
-      "relativeRockEffect": 0.6933732082944802
+      "maxGain": 1.5699933453686958,
+      "rmsGain": 1.1201298471286094,
+      "relativeRockEffect": 0.6933917288545928
     }
   ],
   "propagation": {

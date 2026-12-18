@@ -82,9 +82,10 @@ export function rockSpray(swash, compact) {
     const dt = previous < 0 ? 0 : Math.min(0.125, t - previous)
     previous = t
     if (!dt) return
-    for (const { i, x, z, y, fx, fz } of nearbyLips(p)) {
+    for (const { i, x, z, y, fx, fz, basin, poolIndex, blend } of nearbyLips(p)) {
       if (Math.abs(x - p.x) > 6 || Math.abs(z - p.z) > 6) continue
-      const foam = swash.current[4 * i + 2] / 255
+      let foam = swash.current[4 * i + 2] / 255
+      if (basin?.porous) foam += blend * (basin.front[poolIndex] - foam)
       if (foam < 0.56 || random() > dt * (compact ? 1.34 : 2.5) * foam * foam) continue
       const surface = swash.level(x, z, t)
       const inPool = swash.local(x, z)?.index(x, z) >= 0

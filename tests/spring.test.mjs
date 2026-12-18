@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { swellTest as test } from './swell-fixture.mjs'
-import { section, vent, head, channelWeight } from '../src/spring-layout.js'
+import { section, vent, head, channelWeight, gradeBanks } from '../src/spring-layout.js'
 import { Spring } from '../src/spring.js'
 import { land, setback } from '../src/coast.js'
 import { wetAssets } from '../src/wet-assets.js'
@@ -21,6 +21,25 @@ test('continuous sandy channel with opposing bends, a deep source and a beach ap
     assert(land(x + section(z, 3) * 1.4, z) > head(z))
   }
 })
+test('the upper banks rise over metres on both bends and around the head of the spring', () => {
+  for (let z = 5.5; z <= 16; z += 0.1) {
+    const y = head(z)
+    for (const sign of [-1, 1]) {
+      const x = section(z) + sign * section(z, sign < 0 ? 2 : 3)
+      assert.equal(gradeBanks(x, z, y - 0.14), y - 0.14)
+      assert.equal(gradeBanks(x, z, y + 0.065), y + 0.065)
+      const bank = land(x + sign * 0.5, z) - y
+      assert(bank > 0 && bank < 0.55, `bank at ${x}, ${z} rises ${bank} m`)
+      if (z >= 11) assert(land(x + sign * 2, z) - y < 0.87)
+    }
+  }
+  // The back of the bowl also crosses the old rectangular survey boundary.
+  for (let z = 18; z < 23; z += 0.1) {
+    const rise = land(6.7, z + 0.1) - land(6.7, z)
+    assert(rise > -0.01 && rise < 0.055)
+  }
+})
+
 test('a breaker reverses the outlet without stopping the upper current or losing water', () => {
   const stream = new Spring()
   const m = stream.model

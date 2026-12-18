@@ -5,6 +5,7 @@ import { seaHaze } from '../src/sea-haze.js'
 import { rockSpray } from '../src/spray.js'
 import { FoamTrails } from '../src/foam-trails.js'
 import { TidePool } from '../src/tide-pool.js'
+import { sandBounds } from '../src/wave-layout.js'
 
 test('a patch stretches along the current gradient and relaxes when the strain stops', () => {
   const trails = new FoamTrails(7, 7, 0.1, false)
@@ -111,6 +112,37 @@ test('rising counterflows make a short visible fold at rest without adding mass,
   pool.reset()
   assert(pool.front.every((v) => v === 0))
   assert.equal(pool.breaker.time, -Infinity)
+  pool.dispose()
+})
+
+test('sand entrains a fresh burst only as opposing sheets meet in shallow water', () => {
+  const pool = new TidePool({ at: () => null }, false, sandBounds)
+  const { w, v, depth, c } = pool.model
+  const i = pool.index(-1, -0.38)
+  const dt = 1 / 30
+  const meet = (d, rise) => {
+    pool.reset()
+    pool.time = 1
+    depth.fill(d)
+    v[i - w] = 0.45
+    v[i + w] = -0.45
+    pool.previousDepth.fill(d)
+    pool.previousDepth[i] -= rise * dt
+    pool.whitewater(dt)
+    assert.equal(depth[i], d)
+    assert.equal(v[i], 0)
+  }
+  meet(0.28, 0.3)
+  assert.equal(pool.front[i] + c[i] + pool.breaker.power, 0)
+  meet(0.06, -0.2)
+  assert.equal(pool.front[i] + c[i] + pool.breaker.power, 0)
+  meet(0.06, 0.3)
+  assert(pool.front[i] > 0.95 && c[i] > 0.35 && pool.breaker.power > 0.95)
+  const peak = c[i]
+  v.fill(0)
+  for (let j = 0; j < 12; j++) pool.whitewater(dt)
+  assert(pool.front[i] < 0.02 && c[i] > 0 && c[i] < peak)
+  assert.equal(pool.strikes.length, 0)
   pool.dispose()
 })
 
