@@ -1,4 +1,4 @@
-// Small surface patches ride the depth-averaged current. They supply
+// Small surface patches ride the current with the surface foam. They supply
 // visible streaks and clear gaps on top of the conserved tracer, without
 // simulating or transferring any additional water.
 import { clamp, rng, smooth } from './coast.js'
@@ -59,13 +59,15 @@ export class FoamTrails {
   advance(pool, dt) {
     const { live, w, h, random } = this
     const { u, v, c, depth, n } = pool.model
-    const k = dt / this.dx
+    const step = dt / this.dx
+    const slip = pool.drift?.slip
     const relax = Math.exp(-dt / 0.32)
     let kept = 0
     for (const drop of live) {
       const { x, z } = drop
       drop.age += dt
       if (drop.age >= drop.life) continue
+      const k = slip ? step * (1 + slip[Math.round(x) + Math.round(z) * w]) : step
       const a = x + 0.5 * k * this.drift(u, x, z)
       const b = z + 0.5 * k * this.drift(v, x, z)
       if (a < 1 || a >= w - 2 || b < 1 || b >= h - 2) continue

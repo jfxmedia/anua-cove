@@ -61,12 +61,9 @@ export function crossing(s, i, step, depth, rise, hit) {
     // The middle cell can be nearly at rest. Carry the seam with the
     // tangential current shared by the two incoming sheets.
     hit.along = hit.nx * v[l] - hit.nz * u[l]
-    hit.drift = meetingDrift(
-      u[l] * hit.nx + v[l] * hit.nz,
-      u[r] * hit.nx + v[r] * hit.nz,
-      thickness(s, l),
-      thickness(s, r),
-    )
+    hit.incoming = u[l] * hit.nx + v[l] * hit.nz
+    hit.returning = -(u[r] * hit.nx + v[r] * hit.nz)
+    hit.drift = meetingDrift(hit.incoming, -hit.returning, thickness(s, l), thickness(s, r))
   }
   // A weak meeting can lift a clear lip well before it entrains air.
   // Use part of the long-wave head u*sqrt(h/g) for the unresolved crest.
@@ -317,6 +314,8 @@ export function surfContact(s) {
         event.nz = hit.nz
         event.along = 0.5 * hit.along
         event.drift = hit.drift
+        event.incoming = hit.incoming
+        event.returning = hit.returning
       }
     }
     for (let j = 0; j < fanCount; j += 3) {

@@ -166,7 +166,7 @@ export function rockSpray(swash, compact) {
       drips++
     }
     while (recent.length && t - recent[0].t >= 0.19) recent.shift()
-    function burst(x, y, z, power, nx, nz, along, wall, rise = 0, drift = 0) {
+    function burst(x, y, z, power, nx, nz, along, wall, rise = 0, contact) {
       if (recent.length >= (compact ? 9 : 16)) return
       for (const hit of recent) {
         if ((x - hit.x) ** 2 + (z - hit.z) ** 2 < pocketSpacing2) return
@@ -181,7 +181,21 @@ export function rockSpray(swash, compact) {
         rise = Math.max(rise, moving)
       }
       const up = clamp(rise, 0, 1.35)
-      const hit = { x, y, z, t, power, nx, nz, along, wall, up, drift: clamp(drift, -0.88, 0.88) }
+      const hit = {
+        x,
+        y,
+        z,
+        t,
+        power,
+        nx,
+        nz,
+        along,
+        wall,
+        up,
+        drift: clamp(contact?.drift ?? 0, -0.88, 0.88),
+        incoming: contact?.incoming,
+        returning: contact?.returning,
+      }
       recent.push(hit)
       onBreak?.(hit)
       // The wall turns the flow into a fan. Opposing sheets throw a
@@ -236,17 +250,18 @@ export function rockSpray(swash, compact) {
     for (const pool of basins) {
       if (pool.breaker.time <= t - dt + 1e-6) continue
       const hits = pool.strikeHistory.length ? pool.strikeHistory : [pool.breaker]
-      for (const { time, power, x, z, nx, nz, rise, drift } of hits) {
+      for (const contact of hits) {
+        const { time, power, x, z, nx, nz, rise } = contact
         if (time <= t - dt + 1e-6 || time > t + 1e-6 || (x - p.x) ** 2 + (z - p.z) ** 2 > 36) continue
         const i = pool.index(x, z)
         if (i < 0 || pool.model.depth[i] < 0.01) continue
         const along = 0.38 * (nx * pool.model.v[i] - nz * pool.model.u[i])
-        burst(x, pool.level(x, z, t), z, power, nx, nz, along, false, rise, drift)
+        burst(x, pool.level(x, z, t), z, power, nx, nz, along, false, rise, contact)
       }
     }
     for (let c = crossing; c; c = c.next) {
       const { x, y, z, power, nx, nz, along } = c
-      burst(x, y, z, power, nx, nz, along, false, c.rise, c.drift)
+      burst(x, y, z, power, nx, nz, along, false, c.rise, c)
     }
     // Break up a fast tongue entering deeper retained water over a sill.
     const east = swash.spring
