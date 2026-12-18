@@ -67,6 +67,14 @@ float swashFoam(vec2 front,float patchiness,float lace,float air){
 
 ${beadGLSL}
 
+// Vertical speed following the film is d(eta)/dt + velocity · grad(eta).
+// A wave lifting through returning foam buries its old pattern. A sheet
+// travelling with the face, or draining away behind it, stays exposed.
+float filmExposure(float face,float rise,vec2 slope,vec2 velocity){
+ float lift=rise+dot(velocity,slope);
+ return 1.-face*smoothstep(.012,.094,rise)*smoothstep(.01,.084,lift);
+}
+
 // A spent sheet keeps its air on thin walls. Let the walls narrow as
 // the transported mass falls, instead of fading the whole surface grey.
 // Return the share of the old film to redistribute and the strand mask.

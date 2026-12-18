@@ -95,9 +95,19 @@ export async function checkSwashFront(page) {
                    backwashWeb(.10,0.,-rate,.05,full).x,
                    backwashWeb(.10,0.,rate,.05,full).x);
       }
+      if(k==23){
+        // One rising face crosses foam on a return current. Reverse
+        // both vectors together, then follow the wave at its own speed.
+        float rise=float(i)*.001;
+        vec2 slope=vec2(-.2,0.);
+        value=vec4(filmExposure(1.,rise,slope,v),
+                   filmExposure(1.,rise,-slope,-v),
+                   filmExposure(1.,rise,slope,vec2(rise/.2,0.)),
+                   filmExposure(1.,-rise,slope,v));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 23)
+  const rows = await readProfiles(page, shader, 24)
   assert(rows[21].every((v) => v === 0))
   for (let i = 0; i < 128; i++) {
     const [wet, wall, drained, thin] = rows[20].slice(i * 4, i * 4 + 4)
@@ -108,6 +118,12 @@ export async function checkSwashFront(page) {
     const [downhill, uphill, falling, rising] = rows[22].slice(i * 4, i * 4 + 4)
     assert(downhill >= uphill && falling >= rising)
     if (i > 60) assert(downhill > uphill && falling > rising)
+    const [caught, reversed, riding, returnFlow] = rows[23].slice(i * 4, i * 4 + 4)
+    assert.equal(caught, reversed)
+    assert(riding === 1 && returnFlow === 1)
+    if (i <= 12) assert.equal(caught, 1)
+    if (i >= 95) assert.equal(caught, 0)
+    if (i > 0) assert(caught <= rows[23][4 * i - 4])
   }
   // Air forms on the upper turn before the lip drops. The high point
   // moves back as the curl folds. Keep the underside and calm gaps clear.

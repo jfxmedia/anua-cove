@@ -64,6 +64,46 @@ test('foam drains and has opposing rim slopes without changing coverage, even on
   assert(bytes.subarray(4 * 21 * 7).every((v) => v === 0))
 })
 
+test('returning foam loses its pattern at a breaking front and keeps its sideways motion', () => {
+  const pool = new TidePool({ at: () => null }, false, sandBounds)
+  const { model, w, dx, roller, trails } = pool
+  const i = pool.index(-1, -0.4)
+  const x = i % w,
+    z = Math.floor(i / w)
+  model.depth.fill(0.07)
+  model.c.fill(0.8)
+  model.u.fill(0.15)
+  model.v.fill(-0.36)
+  pool.solid.fill(0)
+  pool.weight.fill(0) // Keep random background emitters out of this fixture.
+  roller.air.fill(0.85)
+  roller.v.fill(0.91)
+  function run(age, hz, seconds) {
+    const patch = { x, z, radius: 1.5, age, life: 3, sx: 0, sz: 0 }
+    trails.live = [patch]
+    for (let j = 0; j < Math.round(hz * seconds); j++) trails.advance(pool, 1 / hz)
+    return patch
+  }
+  const draining = run(1, 60, 0.1)
+  assert.equal(draining.strength, 1)
+  assert(Math.abs(draining.z - (z - 0.036 / dx)) < 1e-6)
+  pool.front.fill(0.9)
+  const old = run(1, 60, 0.1)
+  assert(old.strength < 0.12)
+  assert(Math.abs(old.z - z) < 0.05)
+  assert(Math.abs(old.x - draining.x) < 1e-6)
+  assert(Math.abs(old.strength - run(1, 90, 0.1).strength) < 1e-6)
+  const fresh = run(0, 60, 0.1)
+  assert(fresh.z > z && fresh.strength === 1)
+  model.v.fill(0.36)
+  assert.equal(run(1, 60, 0.1).strength, 1)
+  model.v.fill(-0.36)
+  const spent = run(1, 60, 0.25)
+  assert(!trails.live.includes(spent))
+  assert(model.c.every((c) => Math.abs(c - 0.8) < 1e-6))
+  pool.dispose()
+})
+
 test('rising counterflows make a short visible fold at rest without adding mass, shear or tracer', () => {
   const pool = new TidePool({ at: () => null }, false)
   const { w, v, depth, c } = pool.model
@@ -192,6 +232,8 @@ test('mist is brief, coalesced and limited to the heaviest above-water impacts',
   haze.step(0.1)
   assert.equal(haze.count, 1)
   assert(scene.children[0].visible)
+  assert.equal(scene.children[0].material.depthTest, true, 'the near swell occludes mist behind it')
+  assert.equal(scene.children[0].material.depthWrite, false)
   haze.step(0.5)
   assert.equal(haze.count, 0)
   assert(!scene.children[0].visible)

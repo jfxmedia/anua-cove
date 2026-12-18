@@ -211,7 +211,6 @@ void main(){
    load*=(1.-smoothstep(5.9,7.2,range))*(1.-channel)*live;
  }
  float foldStrength=load.y*smoothstep(.005,.025,column)*(1.-smoothstep(.31,.59,waterDepth));
- collision=max(collision,smoothstep(.19,.92,foldStrength));
  vec4 stream=vec4(0.);
  if(channel>0.)stream=springAt(p);
  // A dry bank has zero tracer mass. Extend the clear-water optical
@@ -243,6 +242,11 @@ void main(){
    }
    breaking=mix(breaking,max(.69*solved.y,bore),pool);
  }
+ float exposure=filmExposure(face,pulse.y,gradient,velocity);
+ // The coarse contact map can still carry the previous seam. On a
+ // rising beach face let the current pressure solve supply the new one.
+ foldStrength*=mix(1.,exposure,beachFlow);
+ collision=max(collision,smoothstep(.19,.92,foldStrength));
  // A steep, unbroken face has almost no surface air. The beach
  // solver sends an impact flash separately from the advected film.
  float onSand=beachFlow*(1.-channel)*(1.-eddy);
@@ -568,6 +572,10 @@ void main(){
  // Resolve foam clumps in the narrow inlet where they are pushed
  // around the sides of small ledges. Fine bubbles break up their edges.
  if(pool>0.)raft=mix(raft,raftField(p+.032*a+.015*b+scatter.xy*.03),.44);
+ // Submerged air still scatters light above. Only exposed history can
+ // draw a surface film. Keep the freshly breaking lip and spray separate.
+ history.g*=exposure;
+ raft*=exposure;
  float drained=max(0.,raft.r-raft.g);
  vec3 f=filmAt(current,transport+shear,.64,.58,.0,.92*paths,blend.y,beachFlow);
  vec3 g=filmAt(current+.09*b,transport,.42,.237,.38,.8*paths,blend.z,beachFlow);
@@ -605,7 +613,8 @@ void main(){
  float island=clamp((f.r-.47)*1.13+(g.r-.53)*1.44+.11*streaks,-.6,.52);
  float network=.69*f.g+.32*g.g+.22*bubbles;
  float cluster=smoothstep(.23,.99,coverage+island);
- float film=smoothstep(.28,.86,coverage*.74+island+.38*network-.12);
+ // A bright part of the drifting texture cannot create foam on its own.
+ float film=smoothstep(.28,.86,coverage*.74+island+.38*network-.12)*smoothstep(.0,.18,coverage);
  float lace=smoothstep(.29,.79,network+.18*island)*smoothstep(.09,.46,coverage);
  float foam=sat(foamAmount*(film*(.61+f.b*.196+bubbles*.21)*cluster+.36*lace+
                    rim*.095+contact*.11+activeSurf*.112));
@@ -782,7 +791,7 @@ void main(){
    // Backwash runs downhill in the local bed frame, even on a curved
    // shore. Use the same advected samples as the roller. A new impact
    // takes over as the two sheets meet, without seeding a second rim.
-   float returning=open*(1.-channel)*(1.-eddy)*live*sat(foamAmount);
+   float returning=open*(1.-channel)*(1.-eddy)*live*sat(foamAmount)*exposure;
    if(returning>.001 && solved.x>.012 && waterDepth<.26){
      float downhill=-dot(velocity,gradient-depthSlope);
      vec2 filmWeb=backwashWeb(solved.x,downhill,pulse.y,waterDepth,vec3(g.g,f.g,microFilm.g));
