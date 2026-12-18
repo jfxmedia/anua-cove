@@ -132,6 +132,32 @@ function flatAtlas() {
   return s
 }
 
+test('fresh impact froth fans along the seam, stays off dry sand and drains without spreading again', () => {
+  const s = flatAtlas()
+  const field = surfContact(s)
+  const p = { x: 0, z: 0 }
+  const i = surveyIndex(0.125, 0.125, s.w, 1)
+  const { width, data } = s.atlas.image
+  const [, , ox, oz] = field.uv
+  const center = Math.round(ox * width) + Math.round(oz * s.atlas.image.height) * width
+  const foam = (offset) => data[4 * (center + offset) + 3]
+  field.advance(p)
+  s.velocityX[i - 2] = 0.5
+  s.velocityX[i + 2] = -0.5
+  s.previousHeight[surveyIndex(0.125, -0.125, s.w, 1)] = -0.1
+  s.last = 0.05
+  field.advance(p)
+  const peak = foam(width)
+  assert.equal(foam(0), 255)
+  assert(peak > 0 && peak < foam(0))
+  assert.equal(foam(-width) + foam(-1) + foam(1), 0)
+  s.velocityX.fill(0)
+  s.last = 0.15
+  assert.equal(field.advance(p), undefined)
+  assert(foam(width) > 0 && foam(width) < peak)
+  assert.equal(foam(2 * width), 0)
+})
+
 test('separate folds can break together and carry their shared tangential drift', () => {
   const s = flatAtlas()
   const field = surfContact(s)
