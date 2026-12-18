@@ -58,6 +58,7 @@ export class SurfaceRoller {
   }
   reset() {
     this.air.fill(0)
+    this.front?.reset()
     this.u.fill(0)
     this.v.fill(0)
   }
@@ -102,6 +103,7 @@ export class SurfaceRoller {
     const source = fold * drive * smooth(0.004, 0.018, feed) * smooth(0.06, 0.32, incoming - ahead)
     if (source < 0.005) return
     const side = nx * v[i] - nz * u[i]
+    this.front?.launch(i, nx, nz, jump, incoming, ahead, speed, side, source)
     const old = this.air[i]
     const share = source / (source + old)
     this.u[i] += share * (speed * nx - side * nz - this.u[i])

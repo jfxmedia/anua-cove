@@ -18,6 +18,7 @@ import { first, uniform } from './atmosphere.js'
 import { entryProfile, stoneEntry, throwSpray } from './stone-entry.js'
 import { spillingCrests } from './spilling.js'
 import { breakerPatches } from './breaker-patches.js'
+import { breakingFront } from './breaking-front.js'
 import { driftPeriod } from './foam-drift.js'
 import { swashFrontGLSL } from './swash-front.js'
 import { surfContact } from './surf-contact.js'
@@ -819,7 +820,10 @@ void main(){
    filmNormal=normalize(filmNormal.xzy*sign(filmNormal.z)+vec3(0.,1.e-10,0.));
    float sunlight=max(0.,dot(filmNormal,sun));
    float shelter=1.-.39*(1.-fillAir)*(1.-.73*web);
-   vec3 topLight=ambient*vec3(.74,.82,.85)+direct*vis*(.19+.71*sunlight+.09*web);
+   // The aerated layer intercepts direct light at a fresh jump.
+   // Leave the old drifting webs and the transmitted bed alone.
+   float cover=smoothstep(.005,.021,frothHeight)*burst*onSand;
+   vec3 topLight=ambient*vec3(.74,.82,.85)+direct*vis*(.19+.71*sunlight+.09*web)*(1.-.55*cover);
    white=mix(white,topLight*shelter,turning);
  }
  water=mix(water,white,foam*smoothstep(.001,.025,thickness));
@@ -1040,6 +1044,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   const sprayEye = { x: 0, z: 0 }
   const sheets = rockSheets(swash)
   const lips = spillingCrests(waterScene, params, swash, sheets)
+  const front = breakingFront(waterScene, swash, lips.material)
   const entry = stoneEntry(waterScene, params, swash)
   const air = diveBubbles(world, params, swash)
   params.clouds = uniform(air.plumes)
@@ -1231,6 +1236,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     sprayEye.x = p.x
     sprayEye.z = p.z
     lips.step(t, p, collapse, breakers?.release)
+    front.step(t, p, emit)
     swash.spring?.study?.step(t, p, impact, emit, wavelets.wake)
     haze.step(t)
     air.step(t, p, wavelets.wake)
@@ -1311,6 +1317,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     froth.reset()
     sheets.reset()
     lips.reset()
+    front.reset()
     breakers?.reset()
     entry.reset()
     haze.reset()
