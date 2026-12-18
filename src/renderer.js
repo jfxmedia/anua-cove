@@ -26,7 +26,6 @@ import { traveler } from './traveler.js'
 import { followCamera } from './camera.js'
 import { sunShadows } from './shadows.js'
 import { mirrorHeight, refreshMirror } from './reflection.js'
-import { travelerBounds } from './refraction.js'
 import { ocean } from './water.js'
 export function createView(renderer, loaded) {
   const compact = false
@@ -134,8 +133,6 @@ export function createView(renderer, loaded) {
   const mirrorCam = new T.PerspectiveCamera()
   mirrorCam.layers.set(2)
   const projection = {
-    travelerLow: uniform(new T.Vector4()),
-    travelerHigh: uniform(new T.Vector4()),
     eyeToWorld: uniform(new T.Matrix4()),
     mirror: uniform(reflection.texture),
     under: uniform(base.texture),
@@ -225,13 +222,6 @@ export function createView(renderer, loaded) {
     }
     if (pebble) avatar.followGrip(player, stone.position)
     camera.updateMatrixWorld()
-    travelerBounds(
-      camera,
-      show ? avatar.body : null,
-      show ? swash.level(player.x, player.z, time) : 0,
-      projection.travelerLow.value,
-      projection.travelerHigh.value,
-    )
     projection.eyeToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
     u.eyeDepth.value = swash.level(camera.position.x, camera.position.z, time) - camera.position.y
     // Reflections reproject the last mirrored view between updates.

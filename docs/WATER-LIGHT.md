@@ -1,29 +1,23 @@
 # Refraction, shadows and shoreline reflections
 
-Stand thigh-deep at the spring, press **V**, zoom in and orbit until the hat crosses a sunlit patch of the bed. The shadow of a frond should continue past the brim. Turn toward the sand to see the short shadows of the low plants beside the softer palms. Wade out and look back at the wet rocks from near water level.
+## Keeping the stream bed stable
+
+Walk toward the stream at `?start=creek`. Watch the sand just beyond the near bank, then press **V** and orbit the wading character. The bed should stay continuous right up to the bank, arms and nearby rocks as the camera moves.
+
+The old shader shifted the opaque image to simulate refraction. That image also contains everything above water. Shortening the shift near a foreground edge stretched a narrow strip of sand across many pixels. A separate mask around the traveler made the distortion follow his outline.
+
+The [water surface](../src/water.js) and opaque scene share the same resolution. For views from above, [transmission](../src/refraction.js) reads colour and depth at the exact fragment pixel and reconstructs lighting at its centre. Both cameras use this rule across the island. Submerged objects lose apparent geometric bending. The wave normals still control reflection and the optical path length used for absorption. Moving sunlight on the bed, surface waves and the view from underwater have separate paths.
+
+Run `npm run check:webgpu` for a pixel identity check across a slope, a bank, a post and a moving silhouette. After building, run `VIEWS=approach,bend,lip,brim,wade,rocks node tools/water-light-check.mjs` for local scene captures. Compare the same camera, time, resolution and settings across builds.
+
+## Historical WebGL outline fix
 
 | Previous build | Updated build |
 | --- | --- |
 | ![Pixels that lost refraction highlighted in pink](water-light/legacy-mask.png) | ![Same wading camera in the updated game](water-light/brim.png) |
 | ![Palm shadow and shoulder before](water-light/legacy-shade.png) | ![Palm shadow and shoulder after](water-light/shade.png) |
 
-These are local WebGL renders. The pink diagnostic runs only in the offline check.
-
-## What caused the second outline
-
-[The water shader](../src/water.js) looks up the bottom at a displaced screen coordinate. The opaque buffer also contains the hat, shirt, banks and stones. When that lookup landed on something close, the old code switched instantly to the original coordinate. These pixels saw a different part of the sand. The outline traced the foreground object displaced by the refraction offset.
-
-The earlier fix checked the height along the displaced camera ray. In third person it also reduced refraction within 1.06 m of the projected body. That made lines of light on the bottom curl around the character, even in water with no obstruction.
-
-The [shared refraction shader](../src/refraction.js) uses the same depth tests in both cameras. When the traveler is visible, the renderer projects his animated body capsules onto four screen axes, clipping submerged segments at the local surface. In this outline the water uses the undisplaced scene color. The offset resumes smoothly outside it over a distance based on the projected bend. This trades some nearby bed distortion for a continuous view around his arms and shoulders. Submerged limbs outside the outline still refract. The guard uses two vectors and no extra scene pass. It limits the projected ray as a whole at grazing angles and near the frame border. The water surface, sun patterns and mirror keep their own motion.
-
-- On a submerged surface, reciprocal camera depth varies linearly along the screen projection of a straight ray. When the ray passes behind the measured surface, interpolate the crossing in reciprocal depth and check the corrected sample once. This is exact for a single plane within the tested interval.
-- At a foreground silhouette, check beyond the target and halfway along long local displacements. Refine a detected crossing at most six times and ease back to leave room for the bilinear colour sample. All lookups use the existing opaque depth texture.
-- Run `npm run check:webgpu` to exercise the actual shader against a sloped shelf, a post, a moving silhouette and the viewport edge. For the scene check use `VIEWS=knees,knees-mask,rocks,rocks-mask node tools/water-light-check.mjs`.
-
-A screen buffer can never reveal the ground hidden behind an opaque object. Thin, overlapping surfaces can still exhaust the safe interval. The diagnostic counts pixels where the guard had to revert immediately, across the **whole frame**. The count only measures this particular failure mode.
-
-Historical measurements from the original outline fix follow.
+These local WebGL renders and counts document an earlier hard fallback. The pink marker showed where a displaced lookup immediately reverted to the original coordinate. The current WebGPU shader has no such fallback.
 
 | Fixed 580 × 600 view | Previous hard fallback | Remaining hard fallback |
 | --- | ---: | ---: |
@@ -62,15 +56,15 @@ The extra mirror-depth lookup uses the existing colour texture. There is no new 
 
 The cove and the outer survey use the same surface shader. In [clear shallows](https://mixkit.co/free-stock-video/crystal-clear-water-flowing-over-the-sand-51667/) the bed stays visible while its edges bend. [Low sunlight](https://mixkit.co/free-stock-video/sunrise-over-ocean-waves-7491/) breaks into glints over waves and stretches across the draining film. [Soft light in Thailand](https://www.pexels.com/video/beach-in-thailand-7356537/) still reflects off the sand behind the foam.
 
-- Reuse the transmitted cosine for [Snell and Fresnel](https://pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission). The vertical clearance to the first opaque surface limits the projected bend. The accepted sample's submerged height sets the return path. Keep [bed lighting and return attenuation](https://pubmed.ncbi.nlm.nih.gov/18286131/) separate. Screen edges, occlusion and nearly horizontal views still need bounded approximations.
+- Reuse the transmitted cosine for [Snell and Fresnel](https://pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission). The vertical distance to the opaque surface and the transmitted angle estimate the return path. Keep [bed lighting and return attenuation](https://pubmed.ncbi.nlm.nih.gov/18286131/) separate. Nearly horizontal views use a bounded path length.
 - As a pixel spans more short waves, reduce resolved tilt and widen the reflection filter and sun highlight. This is a small approximation to [Bruneton, Neyret and Holzschuch](https://www-evasion.imag.fr/Publications/2010/BNH10/). The 22 cm footprint scale and grazing response are visual fits. Keep the coast in the existing mirror. Evaluate the fallback sky only where the mirror has incomplete coverage.
 - Keep [direct glints](https://www.oceanopticsbook.info/view/surfaces/cox-munk-sea-surface-slope-statistics) shadowed and omit the duplicate solar disc in the mirror. Let the thin film on exposed sand reflect its surroundings even in shade. These changes reuse the existing targets and reflection schedule.
 
 For a short eye-level check, try the east beach at (43.6, 17) near 06:39, the opposite shore at (0, 65) at noon and the west beach at (−40, 17) near 17:21. Turn across the glint, then look down at the shallows near the cove rocks. Inspect the moving waterline and silhouette edges.
 
-## Reproduce locally
+## Historical WebGL measurements
 
-Run from the project directory with Chromium and the npm dependencies installed. Set CHROME to the path of the executable if needed. The tools load the build from disk and only write local captures.
+These commands refer to the historical WebGL checkout. The current capture tool uses WebGPU and has no mask mode.
 
 ```sh
 npm run build

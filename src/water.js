@@ -62,7 +62,7 @@ const waveFrag =
   `
 uniform int mirrorDetail;
 uniform float foamAmount,currentBlend;
-uniform vec4 surfUV,travelerLow,travelerHigh;
+uniform vec4 surfUV;
 uniform vec2 surfShift;
 uniform vec4 clouds[7];
 uniform mat4 projectionMatrix;
@@ -90,11 +90,10 @@ varying vec3 pos;
 varying vec2 gradient,depthSlope;
 varying float crest,waterDepth,arrival;
 varying vec2 pulse;
-float distanceToEye(vec2 uv){
- float z=textureLod(depth,uv,0.).r;
- return clip.x*clip.y/((clip.x-clip.y)*z+clip.y);
-}
 ${refractionGLSL}
+float distanceToEye(vec2 uv){
+ return eyeDistance(textureLod(depth,uv,0.).r);
+}
 ${undersideGLSL}
 ${swashFrontGLSL}
 // The solved beach packs two displacements and the instantaneous velocity
@@ -134,9 +133,10 @@ vec2 filmBeads(vec2 p,vec2 travel,float rate,float clock,float pixel,vec4 paths,
  return bubbles;
 }
 void main(){
- vec2 uv=gl_FragCoord.xy/size;
+ ivec2 pixelCoord=ivec2(gl_FragCoord.xy);
+ float baseDepth=bedDepth(pixelCoord);
  float here=1./gl_FragCoord.w;
- float thickness=distanceToEye(uv)-here;
+ float thickness=baseDepth-here;
  vec2 dx=dFdx(pos.xz),dy=dFdy(pos.xz);
  vec3 bedX=vec3(dx,dot(depthSlope,dx)),bedY=vec3(dy,dot(depthSlope,dy));
  if(thickness<=.0)discard;
@@ -404,40 +404,18 @@ void main(){
  float ndv=sat(dot(n,view)),ct;
  float reflectance=waterFresnel(ndv,ct);
  float vis=mix(.66,visibility(pos,vec3(0.,1.,0.)),smoothstep(.0,.058,sun.y));
- // Trace the bent ray to a local horizontal bed. Constrain the screen
- // footprint to avoid pulling land silhouettes through a foreground crest.
+ // Refraction changes the light path through water, never the scene lookup.
  vec3 underRay=(ndv*n-view)/1.333-ct*n;
  float perMetre=1./max(.43,-underRay.y);
  float bentPath=waterDepth*perMetre;
- // Bound travel by the first visible obstacle in camera depth. Even
- // a vertical rock face can end the ray well above the sand.
- vec3 eyeRay=mat3(viewMatrix)*underRay;
- float drop=cameraPosition.y-pos.y;
- float clearance=max(.0,thickness*drop/here);
- float travelLimit=min(thickness/max(.12,-eyeRay.z),1.25*clearance*perMetre);
- float distanceWet=min(2.6,min(bentPath,travelLimit));
- vec3 delta=eyeRay*distanceWet;
- vec2 lens=vec2(projectionMatrix[0][0],projectionMatrix[1][1]);
- float endZ=max(.05,here-delta.z);
- vec2 offset=(.5*lens*delta.xy+(uv-.5)*delta.z)/endZ;
- float strength=mix(.94,.73,smoothstep(.24,1.2,waterDepth))*smoothstep(.0,.036,clearance);
- float scale=bendScale(uv,offset,size,view.y,strength);
- scale*=travelerBend((2.*uv-1.)/lens,2.*offset*scale/lens,travelerLow,travelerHigh);
- offset*=scale;
- // Vertical drop per unit camera depth on the start and displaced rays.
- vec2 down=vec2(drop/here,-2.*dot(offset,viewMatrix[1].xy/lens));
- vec2 behind;
- float submerged;
- float baseDepth=refractionDepth(uv,offset,length(offset*size),here,thickness,
-                                 scale*delta.z/endZ,drop,down,behind,submerged);
- float path=max(.0,baseDepth-here);
- vec3 bottom=localLight(texture2D(under,behind),behind,baseDepth,direct);
+ float submerged=thickness*(cameraPosition.y-pos.y)/here;
+ vec3 bottom=bedLight(pixelCoord,baseDepth,direct);
  // Beer-Lambert extinction with green-blue particulate in-scattering.
  // The bed already carries its incident-light attenuation. Tint only
  // the return path, measured along the transmitted ray in the shallows.
  float returnPath=clamp(submerged*perMetre,0.,1.16*bentPath);
- float optical=mix(min(path,bentPath*1.39),returnPath,smoothstep(.025,.17,view.y));
- bottom=mix(bottom,vec3(.41,.385,.292)*air,smoothstep(1.18,5.,path/max(.01,bentPath))*smoothstep(.04,.65,column));
+ float optical=mix(min(thickness,bentPath*1.39),returnPath,smoothstep(.025,.17,view.y));
+ bottom=mix(bottom,vec3(.41,.385,.292)*air,smoothstep(1.18,5.,thickness/max(.01,bentPath))*smoothstep(.04,.65,column));
  vec3 trans=exp(-min(optical,45.)*mix(vec3(.96,.479,.441),vec3(.72,.215,.167),fresh));
  vec3 lagoon=mix(vec3(.008,.229,.239),vec3(.004,.066,.128),smoothstep(.89,4.7,waterDepth));
  lagoon=mix(lagoon,vec3(.023,.313,.291),fresh);
