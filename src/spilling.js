@@ -196,18 +196,27 @@ export function spillingCrests(scene, params, shore, sheets) {
         bool impact=sheet.z>1.5;
         if(impact)uv=.87*point.xz+vec2(.18*sheet.z,.23*sheet.x+.43*point.y-.28*t);
         bool meeting=sheet.z>9.;
+        bool airborne=sheet.z>11.5;
         bool web=sheet.z>5.;
         // Material coordinates stretch between the rim particles. Use
         // the bubble channel to open holes behind the aerated edge.
         if(web)uv=vec2(1.45*sheet.z,.34*sheet.x)+.39*point.xz+vec2(.035,-.13)*t;
         if(meeting)uv=vec2(.5*(sheet.z-10.),.24*sheet.x)+.72*point.xz;
+        // The pressure-driven skin has no prescribed rim. Shade by
+        // clearance above the moving surface and entrained air instead.
+        if(airborne)uv=1.7*point.xz+vec2(.49*point.y,.17*sheet.x);
         vec3 pores=foamAt(uv).rgb;
         vec3 n=normalize(cross(dFdx(point),dFdy(point)));
         n=normalize(n+.27*(pores-.5));
         float rim=smoothstep(.33,.9,sheet.x);
         float airFill=smoothstep(.33,.91,pores.g+.28*rim+.09*sheet.z);
         float alpha=sheet.y*smoothstep(.0,.26,sheet.x)*mix(1.,airFill,rim);
-        if(meeting){
+        if(airborne){
+          float fill=sheet.y;
+          float lace=smoothstep(.17,.69,.73*pores.g+.42*pores.r+.17*fill);
+          airFill=sat(.26+.42*lace+.23*rim+.18*fill);
+          alpha=sheet.y*(.19+.84*lace+.22*rim);
+        }else if(meeting){
           // APIC has already folded and torn this skin. Leave its clear
           // shoulders visible as the collision fills the rim with air.
           float film=smoothstep(.18,.67,pores.b+.5*pores.g+.28*rim);
@@ -241,7 +250,15 @@ export function spillingCrests(scene, params, shore, sheets) {
         float flash=pow(max(0.,dot(reflect(-eye,n),sun)),88.);
         vec3 body=vec3(.19,.64,.61)*(ambient+direct*lit*(.37+.8*through));
         vec3 airLight=(ambient+direct*lit*(.44+.4*abs(n.y)))*(.69+.48*pores.g);
-        if(meeting){
+        if(airborne){
+          // A sheet can turn all the way over. Light the side facing
+          // the eye, with skylight reaching into the sheltered folds.
+          float light=sheet.z-12.;
+          float cavity=mix(.59,1.,sheet.x);
+          vec3 diffuse=ambient*(.64+.31*sheet.x)+direct*lit*(.11+.81*light);
+          airLight=diffuse*cavity*(.74+.42*pores.g);
+          body*=cavity*(.43+.57*light);
+        }else if(meeting){
           // The underside is shaded by the lifted rim. Keep a broken
           // sunlit edge where the folded surface turns toward the light.
           float exposed=sat(abs(dot(n,sun))+.12*pores.b);
