@@ -164,9 +164,9 @@ export function impactSpray(scene, params) {
       0.11 * speed,
     )
   }
-  function spill(x, y, z, t, vx, vz, speed, power) {
+  function spill(x, y, z, t, vx, vz, speed, power, rise = 0) {
     const hit = { x, y, z, t, nx: vx / speed, nz: vz / speed }
-    add(hit, 1.46 * power, 0.69 * vx, 0.69 * vz, 0.84 * power, 0.14 * power)
+    add(hit, 1.46 * power + 0.68 * rise, 0.69 * vx, 0.69 * vz, 0.84 * power, 0.14 * power)
   }
   function rock(f) {
     add(f, f.lift * f.fade, f.vx, f.vz, f.spread * 2, f.width)

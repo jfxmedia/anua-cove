@@ -114,4 +114,11 @@ test('a plunging tip throws spray forward once at its landing site', () => {
   const { jet, fan } = geometry.attributes
   assert(Math.abs(jet.getX(0) - 0.6) < 1e-6 && Math.abs(jet.getY(0) - 0.8) < 1e-6)
   assert(Math.abs(fan.getX(0) - 0.414) < 1e-6 && Math.abs(fan.getY(0) - 0.552) < 1e-6)
+  // The same tip caught by rising water throws a taller fan without
+  // changing the direction or horizontal momentum of the splash.
+  spray.spill(1, 0.05, 0, 3, 0.6, 0.8, 1, 0.71, 0.8)
+  spray.draw(hit)
+  assert(jet.getW(1) > jet.getW(0))
+  assert.equal(fan.getX(1), fan.getX(0))
+  assert.equal(fan.getY(1), fan.getY(0))
 })

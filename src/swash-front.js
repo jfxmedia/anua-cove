@@ -91,8 +91,12 @@ float poolMargin(float depth,float grade,float thickness,float obstacle,float st
 float crestAir(vec2 pulse,float depth,float clump,float beads){
  float build=smoothstep(.035,.09,pulse.x)*smoothstep(.19,.35,pulse.x/max(.05,depth));
  build*=smoothstep(.04,.11,depth)*(1.-smoothstep(.8,1.38,depth));
- float rise=pulse.y+.084*(clump-.5);
- float top=smoothstep(-.08,.04,rise)*(1.-smoothstep(.14,.27+.18*clump,rise));
+ // The higher the set, the more abruptly its vertical speed changes.
+ // Broaden the trailing shoulder in speed space and fray its outline
+ // to keep the rear edge from drawing a straight line along the crest.
+ float tall=smoothstep(.14,.44,pulse.x);
+ float rise=pulse.y+(.084+.17*tall)*(clump-.5)+.092*tall*(beads-.5);
+ float top=smoothstep(-.08-.19*tall,.04,rise)*(1.-smoothstep(.14,.27+.18*clump,rise));
  float patches=smoothstep(.20,.65,.65*clump+.35*beads);
  return build*top*patches*(.56+.44*beads);
 }

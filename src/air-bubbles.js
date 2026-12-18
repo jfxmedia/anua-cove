@@ -85,10 +85,14 @@ export function diveBubbles(world, uniforms, swash) {
         spread = 0.019 + random() * 0.078
       const r = dust ? 0.032 + random() * 0.036 : 0.0018 + 0.006 * random() ** 2
       const penetration = Math.min(depth * 0.77, 0.042 + 0.27 * power)
+      // The impact first pushes air under the surface. Lose the
+      // downward impulse to drag before buoyancy takes over.
+      const sink = dust ? 0 : penetration * (0.18 + 0.82 * random())
       live.push({
         x: x + spread * Math.sin(q),
         z: z + spread * Math.cos(q),
-        y: dust ? bed + 0.01 : y - penetration * (0.18 + 0.82 * random()),
+        y: dust ? bed + 0.01 : y - 0.44 * sink,
+        plunge: 0.56 * sink,
         t,
         q,
         r,
@@ -119,7 +123,7 @@ export function diveBubbles(world, uniforms, swash) {
     impacts = 0
     for (const plume of plumes) plume.set(0, 0, 0, 0)
   }
-  function step(t, p) {
+  function step(t, p, wake) {
     if (t < last) reset()
     const dt = Math.min(0.1, t - last)
     for (const cloud of plumes) {
@@ -169,8 +173,20 @@ export function diveBubbles(world, uniforms, swash) {
       if (b.impact) advect(b, Math.min(age, dt), b.dust ? 0.54 : 0.78)
       const x = b.x + b.dx * k + 0.029 * age + 0.019 * Math.sin(b.q + age * 12)
       const z = b.z + b.dz * k + 0.018 * Math.cos(b.q + age * 9)
-      const y = b.y + (b.dust ? b.vertical * k - age * 0.054 : age * b.vertical)
-      if (age >= 4.7 || y >= swash.level(x, z, t) - (b.dust ? 0.008 : b.r)) continue
+      if (age >= 4.7) continue
+      const sink = b.plunge ? b.plunge * (1 - Math.exp(-16 * age)) : 0
+      const y = b.y + (b.dust ? b.vertical * k - age * 0.054 : age * b.vertical - sink)
+      const surface = swash.level(x, z, t)
+      if (y >= surface - (b.dust ? 0.008 : b.r)) {
+        // Only air returning to open water leaves a fleck. A
+        // receding wave exposing the bed must not paint the dry beach.
+        if (wake && b.plunge && b.r >= 0.003 && age > 0.08 && y < surface + 0.024) {
+          const stone = swash.rocks.at(x, z)
+          if ((!stone || stone[0] > surface || stone[1] < y) && surface > land(x, z) + 0.012)
+            wake.surface(x, z, b.r)
+        }
+        continue
+      }
       if (b.impact) {
         const stone = swash.rocks.at(x, z)
         if (stone && stone[0] < y && stone[1] > y) continue

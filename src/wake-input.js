@@ -14,6 +14,7 @@ export class WakeInput {
     this.empty = new Uint8Array(this.bytes.length).fill(128)
     for (let i = 3; i < this.empty.length; i += 4) this.empty[i] = 0
     this.pending = []
+    this.returns = []
     this.eddies = []
     this.plumes = []
     this.props = new Map()
@@ -24,7 +25,7 @@ export class WakeInput {
     this.last = this.pose = null
     this.until = -Infinity
     this.active = false
-    this.pending.length = this.eddies.length = this.plumes.length = 0
+    this.returns.length = this.pending.length = this.eddies.length = this.plumes.length = 0
     this.props.clear()
     this.shed = 0
     this.side = 1
@@ -60,6 +61,11 @@ export class WakeInput {
     if (power < 0.2 || this.plumes.length >= 24) return
     const scale = 1 / max(1, hypot(dx, dz))
     this.plumes.push({ x, z, t, power: sat(power), dx: dx * scale, dz: dz * scale, pulse: 0 })
+  }
+  // Resolved bubbles return at their drifted positions. Keep the queue
+  // separate so a large plume cannot displace wave or foot impulses.
+  surface(x, z, radius) {
+    if (this.returns.length < 24) this.returns.push({ x, z, radius })
   }
   // Register an immersed moving prop each frame. Velocity is relative
   // to the water. Repeated reports of one prop before a tick coalesce.
@@ -128,8 +134,16 @@ export class WakeInput {
     this.x = x
     this.z = z
     if (p?.strength > 0) this.until = t + 4.2
-    if (this.pending.length || this.plumes.length || p?.strength > 0 || keep || this.props.size)
+    const air = this.returns.length || this.plumes.length
+    if (this.pending.length || air || p?.strength > 0 || keep || this.props.size)
       this.bytes.set(this.empty)
+    for (const b of this.returns) {
+      if (!p || abs(b.x - p.x) >= 4 || abs(b.z - p.z) >= 4) continue
+      const size = sat(b.radius / 0.008)
+      this.stamp(b.x, b.z, 0.054 + 0.054 * size, 0, 0, 0.64 * size * size, 0, true)
+      this.until = max(this.until, t + 1.9)
+    }
+    this.returns.length = 0
     for (let i = this.plumes.length - 1; i >= 0; i--) {
       const a = this.plumes[i]
       const age = t - a.t
