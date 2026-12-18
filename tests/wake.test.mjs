@@ -184,6 +184,25 @@ test('the wake follows a turn, keeps eddies at the old path, then settles', () =
   assert.equal(field.eddies.length, 0)
 })
 
+test('bubble returns stay bounded, expire after one tick and cannot evict impacts', () => {
+  const wake = new WakeInput()
+  wake.follow(pose(), 0)
+  for (let i = 0; i < 600; i++) wake.surface(7, 14, 0.006)
+  wake.hit(6, 14, 1)
+  assert.equal(wake.returns.length, 24)
+  assert(wake.step(0))
+  assert.equal(wake.returns.length, 0)
+  assert(wake.bytes.some((v, i) => i % 4 === 0 && v !== 128))
+  wake.step(1 / 60)
+  assert.deepEqual(wake.bytes, wake.empty)
+  wake.surface(7, 14, 0.005)
+  wake.reset()
+  assert.equal(wake.returns.length, 0)
+  wake.follow(pose(), 0)
+  wake.surface(21, 14, 0.005)
+  assert(!wake.step(0))
+})
+
 test('trapped air surfaces in delayed, drifting pulses without adding a pressure impulse', () => {
   const field = new WakeInput()
   field.follow(pose(), 0)

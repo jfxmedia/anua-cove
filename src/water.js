@@ -612,8 +612,14 @@ void main(){
  float walls=smoothstep(.32,.68,.62*microFilm.g+.28*f.g+.26*g.g);
  float thinning=smoothstep(.03,.44,drained)*resolved;
  float networkAir=mix(strands,walls*(.41+.59*web),thinning);
- float etched=raft.g*(.76+.24*cellular)+drained*(.032+1.16*networkAir);
- float foldLine=solved.y*(.15+.42*fragments+.48*cellular);
+ // The two broad advected fields tear a raft into unequal islands.
+ // Young foam packs the spaces between cells, old foam survives on
+ // their walls. Fade to the original coverage at grazing distances.
+ float broad=1.-smoothstep(.00031,.0036,span2);
+ float mass=smoothstep(.38,.64,.44*f.r+.39*g.r+.17*microFilm.r);
+ float packing=mix(1.,.49+.79*mass+.21*web,broad);
+ float etched=raft.g*(.76+.24*cellular)*packing+drained*(.032+1.16*networkAir*packing);
+ float foldLine=solved.y*(.15+.42*fragments+.48*cellular)*packing;
  float patches=max(foam*(.41+.41*cellular),foamAmount*max(etched,foldLine));
  foam=mix(foam,sat(patches),pool);
  if(channel>0.){
@@ -665,26 +671,17 @@ void main(){
    float froth=air*(.24+.51*flecks+.37*fold)*(.55+.58*web);
    float pockets=min(.95,max(whitewater*(1.-.28*fresh),froth)*min(1.,foamAmount));
    foam=max(foam,pockets);
-   // Resolve short-lived bubble rims only on churning water. Each cell
-   // grows and pops at its own phase. Subpixel rims drain into the film.
-   float closeAir=air*(1.-smoothstep(.004,.012,pixelWidth))*min(1.,foamAmount);
+   // After the churn subsides a few larger bubbles can still reach
+   // the surface. Drift their rims and clear centres with the film.
+   float returning=smoothstep(.13,.58,entrained);
+   float closeAir=max(air,.55*returning)*(1.-smoothstep(.004,.012,pixelWidth))*sat(foamAmount);
    if(closeAir>.005){
-     vec2 cell=(p-.067*shear+.016*a+.012*b+.014*rebound)*27.;
-     cell.x+=.39*cell.y;
-     vec3 seed=bubbleSeed(cell);
-     vec2 delta=fract(cell)-.5-(seed.xy-.5)*.32;
-     delta.x-=.32*delta.y;
-     float age=fract(t*(1.7+1.9*seed.x)+seed.z);
-     float radius=(.1+.19*seed.y*seed.y)*smoothstep(.0,.35,age);
-     float width=max(.05,13.5*pixelWidth);
-     float dist=length(delta)-radius;
-     float filmEdge=1.-smoothstep(.013,.047+width,abs(dist));
-     float core=1.-smoothstep(-width,.0,dist);
-     float visible=closeAir*smoothstep(.0,.18,age)*(1.-smoothstep(.82,.95,age));
-     visible*=.54+.46*smoothstep(.12,.74,.52*beads.r+.48*flecks);
-     float membrane=mix(foam*(1.-.51*core),1.,filmEdge);
+     vec2 pos=.6*(p+.014*a+.011*b+.014*rebound);
+     vec2 cell=filmBeads(pos,.17*(transport+shear),2.8*t,1.34*t,.6*pixelWidth,.6*paths,exchange,beachFlow);
+     float visible=closeAir*(.31+.69*smoothstep(.16,.71,.52*beads.r+.48*flecks));
+     float membrane=mix(foam*(1.-.65*cell.y),1.,cell.x);
      foam=mix(foam,membrane,visible);
-     white+=visible*filmEdge*(.19*fill+ivory*(.32+1.43*dot(delta,sun.xz)));
+     white+=visible*cell.x*(.19*fill+ivory*(.19+.51*beads.b));
    }
  }
  // Renew whitewater at a loaded face faster than the travelling lip.
@@ -722,6 +719,10 @@ void main(){
    float beads=smoothstep(.18,.69,.36*microFilm.g+.29*f.b+.35*bubbles);
    float crown=crestAir(pulse,waterDepth,clump,beads)*(1.-channel)*rolling*sat(foamAmount);
    float entrain=smoothstep(.035,.105,pulse.x)*smoothstep(.16,.38,pulse.x/max(.04,waterDepth));
+   // Fast folds spill in separated tongues. Let neighbouring water
+   // stay clear even at the same height and angle to the camera.
+   float plunge=smoothstep(.12,.42,pulse.x)*face;
+   float tongue=smoothstep(.26,.72,.51*g.r+.33*f.r+.16*fragments);
    float spillDown=face*entrain*smoothstep(.038,.26,pulse.y);
    float fray=smoothstep(.24,.69,.54*clump+.32*g.g+.28*f.g);
    float net=smoothstep(.29,.77,.71*microFilm.g+.35*f.g+.18*bubbles);
@@ -730,6 +731,7 @@ void main(){
    // the travelling face, including where fragments separate laterally.
    float rimAir=entrain*face*smoothstep(.11,.32,pulse.y)*(1.-smoothstep(.34,.76,pulse.y));
    frothing=max(frothing,rimAir*fray*(.24+.76*net)*sat(foamAmount));
+   frothing*=mix(1.,.23+.84*tongue,plunge);
    float airFilm=max(frothing,crown*(.84+.16*sat(history.g+activeSurf+.5*speedMask)));
    float near=1.-smoothstep(.003,.012,pixelWidth);
    if(near*airFilm>.003){
@@ -741,7 +743,15 @@ void main(){
      airFilm=mix(airFilm*(1.-.48*near*cell.y),1.,near*cell.x*airFilm);
    }
    foam=max(foam,airFilm);
-   white+=airFilm*(.28*fill+.46*ivory);
+   white+=airFilm*(.21*fill+.34*ivory);
+ }
+ // Thin walls outlast the denser clumps in the backwash. Use the
+ // transported paths here too, so gaps open along the retreating flow.
+ if(beachFlow>0. && foam>.001){
+   float open=beachFlow*broad*(1.-sat(.63*churning+.63*churn+.68*collision));
+   float holes=(1.-mass)*(.89-.57*strands);
+   foam*=1.-open*holes;
+   white*=1.+open*(.24*mass-.14);
  }
  water=mix(water,white,foam*smoothstep(.001,.025,thickness));
  water*=1.-.42*faceWindow*(1.-.7*foam);
@@ -1090,15 +1100,17 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   const emit = (d) => {
     if (drops.length < count - 100) drops.push(d)
   }
-  function collapse(x, z, t, power, vx, vz) {
-    const y = swash.level(x, z, t)
+  function collapse(x, z, t, power, vx, vz, rise, y) {
     if (y <= land(x, z) + 0.006) return
     const stone = swash.rocks.at(x, z)
     if (stone && stone[0] < y && stone[1] >= y) return
     // A plunging lip throws a forward fringe where the sheet lands.
     // Reuse the impact pool and the same spatial de-duplication as rocks.
     const speed = Math.hypot(vx, vz)
-    if (power > 0.56 && speed > 0.18) mistDrops.spill(x, y, z, t, vx, vz, speed, power)
+    if (power > 0.56 && speed > 0.18) {
+      mistDrops.spill(x, y, z, t, vx, vz, speed, power, rise)
+      if (rise > 0.35) haze.burst(x, y, z, t, power)
+    }
     swash.bubbles(x, z, 0.5 * power)
     air.burst(x, y, z, t, power, vx, vz)
     wavelets.wake.aerate(x, z, t, power, vx, vz)
@@ -1140,7 +1152,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     lips.step(t, p, collapse, breakers?.release)
     swash.spring?.study?.step(t, p, impact, emit, wavelets.wake)
     haze.step(t)
-    air.step(t, p)
+    air.step(t, p, wavelets.wake)
     drifting.step(t)
     let n = 0
     // Pack survivors backwards so impacts still land newest first and

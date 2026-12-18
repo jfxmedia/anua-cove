@@ -116,7 +116,12 @@ export function spillingCrests(scene, params, shore, sheets) {
           // A solid crest has a sun-facing shoulder and a sheltered
           // underside. Let the rolling rim entrain air as it falls.
           float s=sheet.x, fold=-sheet.z-1.;
-          float weight=sheet.y*smoothstep(.09,.29,s)*(1.-smoothstep(.75,.98,s));
+          float weight=sheet.y*smoothstep(.015,.21,s)*(1.-smoothstep(.75,.98,s));
+          // Inside the curl one grid rib can span the whole view.
+          // Ease away the folded overlay as the eye crosses it. The
+          // continuous water surface and detached spray remain visible.
+          vec3 ray=cameraPosition-point;
+          weight*=smoothstep(.008,.21,dot(ray,ray));
           if(weight<.025)discard;
           // Follow the folded sheet from shoulder to tip. Its row
           // coordinate survives the turn through vertical and the drop.
@@ -128,7 +133,7 @@ export function spillingCrests(scene, params, shore, sheets) {
           vec2 film=uv+vec2(.043,-.34)*t+.062*chop+.052*(pack.rb-.5);
           vec3 cells=foamAt(film*vec2(2.15,1.65)).rgb;
           vec3 ripple=foamAt(film.yx*4.57+vec2(-.29*t,.21*s-.14*t)).rgb;
-          vec3 eye=normalize(cameraPosition-point);
+          vec3 eye=normalize(ray);
           vec3 normal=normalize(cross(dFdx(point),dFdy(point)));
           if(dot(normal,eye)<0.)normal=-normal;
           normal=normalize(normal+.4*(ripple-.5)+.35*chop.xyx);
@@ -155,7 +160,9 @@ export function spillingCrests(scene, params, shore, sheets) {
           float wash=roll*(.12+.88*fold)*(.24+.76*bubbles)*(.28+.72*clump);
           float web=smoothstep(.28,.76,.71*cells.g+.29*pack.g+.18*ripple.g);
           float veil=streak*fold*(.24+.76*fingers)*(.18+.82*web);
-          float foam=max(1.4*crown,max(wash,spilling*(.54+.46*bubbles))+.6*veil);
+          // A clear shoulder thickens into broken white fingers. Keep
+          // the sunlit rim narrow until there is air in the falling sheet.
+          float foam=max(crown*(.54+.57*clump+.31*fold),max(wash,spilling*(.54+.46*bubbles))+.6*veil);
           foam=max(foam,rim*(.44+.56*bubbles));
           float holes=smoothstep(.49,.76,cells.r+.14*ripple.r)*(1.-web)*streak*fold;
           foam*=1.-.71*holes;
@@ -177,10 +184,10 @@ export function spillingCrests(scene, params, shore, sheets) {
           body*=ambient+direct*lit*(.14+.53*through+.32*max(0.,dot(normal,sun)));
           body=mix(body,ambient*vec3(.66,.87,1.),.44*glancing);
           body*=1.-.41*under;
-          weight*=.64+.36*max(foam,roll);
+          weight*=(.84+.16*max(foam,roll))*(1.-.54*glancing*(1.-web));
           vec3 white=(ambient+direct*lit*(.62+.33*max(0.,normal.y)))*(.82+.45*ripple.g+.19*crown);
           vec3 color=mix(body,white,foam)+direct*lit*gloss*(1.-foam);
-          gl_FragColor=vec4(storeLight(color),weight*(.47+.52*foam));
+          gl_FragColor=vec4(storeLight(color),weight*(.68+.31*foam));
           return;
         }
         vec2 uv=point.xz*1.8+vec2(.035*t,sheet.x*.29-.31*t);
@@ -321,19 +328,23 @@ export function spillingCrests(scene, params, shore, sheets) {
     out.z = z
     out.dx = g * a.dx + f * b.dx
     out.dz = g * a.dz + f * b.dz
-    out.fold = smooth(-0.05, 0.58, stage)
+    // A loaded set can lose its head in the transition to the sand
+    // solver before the ordinary shallow roller has finished turning.
+    // Start its fall over the shelf while the incoming current supports it.
+    const plunge = smooth(0.19, 0.59, large) * smooth(0.18, 0.55, loading)
+    out.fold = smooth(-0.05 - 0.07 * plunge, 0.58 - 0.23 * plunge, stage)
     const gap = smooth(-1.22, 0.57, phase)
     out.alpha = fade * arc * (0.81 + 0.19 * gap) * smooth(0.07, 0.53, strength)
     // A loaded front steepens locally. Under a slower section the
     // trough stays visible, so the lip peels along the crest.
     const pitch = loading * smooth(0.09, 0.55, strength)
-    const lift = (0.084 + 0.124 * large) * strength * arc * (0.82 + 0.18 * gap)
+    const lift = (0.084 + 0.087 * large) * strength * arc * (0.72 + 0.28 * gap)
     out.height = Math.max(0, Math.min(depth * 0.49, lift * (1 + 0.18 * pitch)))
     // Let the forward current carry the lip during a fall of one lip
     // height. Backwash can stall that travel. Bound it on very thin sheets.
     out.carry = Math.min(forward, Math.sqrt(2 * gravity * out.height))
     const flight = out.fold * Math.sqrt((2 * out.height) / gravity)
-    out.run = (1.22 + 0.16 * pitch) * out.height + out.carry * flight
+    out.run = (1.22 + 0.16 * pitch - 0.48 * plunge * (1 - out.fold)) * out.height + out.carry * flight
     // Keep the shoulder high until the forward edge has run out.
     // The underside and the splash both meet the same ballistic tip.
     out.curl = pitch * out.fold
@@ -348,6 +359,7 @@ export function spillingCrests(scene, params, shore, sheets) {
     // the tip to the local waterline instead of a fixed vertical offset.
     const below = out.height > 0.004 && out.fold > 0 ? shore.level(px, pz, t) : y
     out.drop = out.fold * out.fold * (0.63 * out.height + Math.max(0, y - below))
+    out.below = below
     out.px = px
     out.pz = pz
   }
@@ -379,10 +391,14 @@ export function spillingCrests(scene, params, shore, sheets) {
     const x = hit.x + age * hit.vx,
       z = hit.z + age * hit.vz
     const fall = age * (hit.down + 0.5 * gravity * age)
-    if (hit.y - fall > shore.level(x, z, t) + 0.003) return
+    const level = age > 0 ? shore.level(x, z, t) : hit.level
+    if (hit.y - fall > level + 0.003) return
     hit.pending = false
     const power = Math.min(1, (hit.head + fall) / 0.15)
-    collapse(x, z, t, power, hit.vx, hit.vz)
+    // A rising face can catch a tip early. Carry some of that upward
+    // motion into the spray or the advancing water swallows it at once.
+    const rise = age > 0 ? (level - hit.level) / age : 0
+    collapse(x, z, t, power, hit.vx, hit.vz, Math.min(1.5, Math.max(0, rise)), level)
   }
   function step(t, p, collapse, release) {
     count = 0
@@ -437,6 +453,7 @@ export function spillingCrests(scene, params, shore, sheets) {
           const hit = {
             x: px,
             y: tipY,
+            level: e.below,
             z: pz,
             t,
             vx: e.dx * e.carry,

@@ -3,7 +3,8 @@ import test from 'node:test'
 import * as T from 'three'
 import { swellTest } from './swell-fixture.mjs'
 import { spillingCrests } from '../src/spilling.js'
-import { cachedSample } from '../src/surf.js'
+import { cachedSample, tide } from '../src/surf.js'
+import { clearWave, sendWave } from '../src/sets.js'
 import { land } from '../src/coast.js'
 import { rockSpray } from '../src/spray.js'
 import { TidePool } from '../src/tide-pool.js'
@@ -112,6 +113,49 @@ swellTest('a rising wet contour forms a returning lip, collapses once, and leave
   assert(hits[1][1] > launch[1])
   tick(0.2)
   assert.equal(hits.length, 2)
+})
+
+swellTest('a large advancing set releases over the shelf before the sand takes over', (ctx) => {
+  clearWave()
+  ctx.after(clearWave)
+  sendWave(1.3)
+  // One western shelf tile. The contour moves beyond it before the
+  // falling tip meets the rising face. No level or rate is scripted.
+  const x = -1.65,
+    z = -4.24
+  const shore = {
+    rocks,
+    w: 4,
+    pageSize: 16,
+    level: tide,
+    cells: [0, 2, 8, 10].map((i) => {
+      const u = x + 0.09375 * (i % 4),
+        v = z + 0.09375 * Math.floor(i / 4)
+      return { i, x: u, z: v, y: -0.3, fx: 0, fz: 1, wave: cachedSample(u, v) }
+    }),
+    velocityX: new Float32Array(16),
+    velocityZ: new Float32Array(16).fill(1.29),
+    foam: new Float32Array(16).fill(0.71),
+    current: new Uint8Array(64).fill(255),
+    previousHeight: new Float32Array(16),
+  }
+  const lips = spillingCrests(new T.Scene(), {}, shore)
+  const impacts = [],
+    releases = []
+  for (let i = 94; i <= 116; i++) {
+    const t = 1.3 + i / 60
+    lips.step(
+      t,
+      { x, z },
+      (...hit) => impacts.push(hit),
+      (u, v, h, dx, dz, fold, y) => releases.push({ t, v, gap: y - tide(u, v, t) }),
+    )
+  }
+  assert(releases.length > 0 && releases[0].gap > 0.04)
+  assert.equal(impacts.length, 1)
+  const [, landing, t, , , , rise] = impacts[0]
+  assert(t > releases.at(-1).t && landing > releases.at(-1).v)
+  assert(rise > 0 && rise <= 1.5)
 })
 
 test('a fresh sand bore carries its lip and falling particles between current map updates', () => {
@@ -289,6 +333,51 @@ test('caustic reuse requires a short interval, stable coverage and no active ent
   u.eyeDepth.value = -1
   assert(!frame(0.53, 640))
   assert(!frame(0, 640))
+})
+
+test('a plume plunges, rises and leaves only air where large bubbles surface', () => {
+  const world = new T.Scene()
+  const level = land(-2, -2) + 0.34
+  const shore = {
+    rocks,
+    level: () => level,
+    w: 4,
+    pages: 1,
+    velocityX: new Float32Array(12).fill(0.18),
+    velocityZ: new Float32Array(12),
+    contact: { signal: new Uint8Array(48) },
+  }
+  const air = diveBubbles(world, {}, shore)
+  const wake = new WakeInput()
+  const p = { x: -2, z: -2, swimming: false, depth: 0, lift: 0 }
+  wake.follow(p, 0)
+  air.burst(-2, level, -2, 0, 1, 0, 0)
+  const { geometry } = world.children[0]
+  const at = (t) => {
+    air.step(t, p, wake)
+    return geometry.attributes.position.getY(0)
+  }
+  const first = at(0)
+  const deep = at(0.08)
+  assert(deep < first && !wake.returns.length)
+  let count = 0
+  for (let i = 6; i <= 180; i++) {
+    at(i / 60)
+    if (!wake.returns.length) continue
+    count += wake.returns.length
+    assert(wake.step(i / 60))
+    assert(!wake.returns.length)
+    assert(wake.bytes.some((v, j) => j % 4 === 3 && v > 0))
+    assert(wake.bytes.every((v, j) => j % 4 === 3 || v === 128))
+  }
+  assert(count > 0 && count < air.impacts)
+  assert(!world.children[0].visible)
+  // A retreat exposing dry sand must not stamp the next run-up.
+  air.burst(-2, level, -2, 4, 1, 0, 0)
+  at(4)
+  shore.level = () => level - 0.7
+  at(4.1)
+  assert.equal(wake.returns.length, 0)
 })
 
 test('impact bubbles rise and sand travels with the water, then clears without a persistent source', () => {

@@ -109,6 +109,10 @@ Watch the glassy part of the lip in the [sand close-up](https://mixkit.co/free-s
 
 The [Codrops fluid study](https://tympanus.net/codrops/2025/02/26/webgpu-fluid-simulations-high-performance-real-time-rendering/), [Gelatin](https://github.com/IanCadle/Gelatin) and [Ultra Water](https://github.com/IanCadle/gelatin-ultra-water-native) informed the particle budget. The implementation uses the existing local FLIP/APIC solver. It retains up to 24 patch histories and dispatches up to 16 visible patches of 128 particles. Large returning drops can split in pairs. Their combined volume and impulse budget come from the original drop.
 
+Watch the centre of a tall set from (−1.65, 0.55, −2.25) facing out to sea, then look along it from (−3.84, 0.83, −3.77). A fast, tall section now starts folding over the shelf before the sand solution takes over. The tip records the waterline at release. When the advancing surface catches it, part of the measured rise along its path carries the fine spray upward. The overlay fades within arm’s reach of the eye so a single strip cannot fill the view. The water underneath and detached drops stay visible.
+
+Impact bubbles plunge briefly, drift and rise. Larger bubbles reaching open water add a small air-only mark at their final position. At most 24 such marks wait for the next wake tick, separately from the pressure impulses. On the beach, the foam and bubble rims follow the same pair of current paths. Look for larger clear gaps between the clumps as the water drains.
+
 Up to four strong nearby jets can shed an extra 128 fine beads each during launch. These draw with the original spray, lose lateral speed and never feed back into the solver. To check the distinction, turn away from a breaking set and look back. A jet already in flight should keep its pattern and a spent jet should leave only advected foam.
 
 ### The foot of a breaking wave
