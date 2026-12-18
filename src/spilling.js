@@ -195,17 +195,25 @@ export function spillingCrests(scene, params, shore, sheets) {
         // splash. Carry the holes in the foam with the stretching film.
         bool impact=sheet.z>1.5;
         if(impact)uv=.87*point.xz+vec2(.18*sheet.z,.23*sheet.x+.43*point.y-.28*t);
+        bool meeting=sheet.z>9.;
         bool web=sheet.z>5.;
         // Material coordinates stretch between the rim particles. Use
         // the bubble channel to open holes behind the aerated edge.
         if(web)uv=vec2(1.45*sheet.z,.34*sheet.x)+.39*point.xz+vec2(.035,-.13)*t;
+        if(meeting)uv=vec2(.5*(sheet.z-10.),.24*sheet.x)+.72*point.xz;
         vec3 pores=foamAt(uv).rgb;
         vec3 n=normalize(cross(dFdx(point),dFdy(point)));
         n=normalize(n+.27*(pores-.5));
         float rim=smoothstep(.33,.9,sheet.x);
         float airFill=smoothstep(.33,.91,pores.g+.28*rim+.09*sheet.z);
         float alpha=sheet.y*smoothstep(.0,.26,sheet.x)*mix(1.,airFill,rim);
-        if(web){
+        if(meeting){
+          // APIC has already folded and torn this skin. Leave its clear
+          // shoulders visible as the collision fills the rim with air.
+          float film=smoothstep(.18,.67,pores.b+.5*pores.g+.28*rim);
+          airFill=.06+.27*film+.64*rim;
+          alpha=sheet.y*(.7+.48*film+.32*rim);
+        }else if(web){
           float lace=smoothstep(.22,.57,pores.g+.32*pores.b+.17*rim);
           float fizz=smoothstep(.42,.76,pores.b+.24*pores.r);
           airFill=.31+.41*lace+.18*rim+.10*fizz;
@@ -225,6 +233,7 @@ export function spillingCrests(scene, params, shore, sheets) {
           airFill=sat(.09+.31*seam+hit*(.46+.28*beads+.16*seam))*sat(foamAmount);
           alpha=sheet.y*smoothstep(.20,.39,sheet.x)*(.37+.27*seam+.36*airFill);
         }
+        if(impact)airFill*=sat(foamAmount);
         if(alpha<.015)discard;
         vec3 eye=normalize(cameraPosition-point);
         float lit=visibility(point,vec3(0.,1.,0.));
@@ -232,8 +241,16 @@ export function spillingCrests(scene, params, shore, sheets) {
         float flash=pow(max(0.,dot(reflect(-eye,n),sun)),88.);
         vec3 body=vec3(.19,.64,.61)*(ambient+direct*lit*(.37+.8*through));
         vec3 airLight=(ambient+direct*lit*(.44+.4*abs(n.y)))*(.69+.48*pores.g);
+        if(meeting){
+          // The underside is shaded by the lifted rim. Keep a broken
+          // sunlit edge where the folded surface turns toward the light.
+          float exposed=sat(abs(dot(n,sun))+.12*pores.b);
+          body*=vec3(.78,.76,.69)*(.66+.48*exposed);
+          airLight*=.72+.42*exposed+.2*rim;
+        }
         vec3 color=mix(body,airLight,airFill)+direct*lit*flash*(1.28-.8*airFill);
-        gl_FragColor=vec4(storeLight(color),sat(alpha*(.28+.39*airFill+(impact?.23:0.))));
+        float opacity=.28+.39*airFill+(impact?.23:0.);
+        gl_FragColor=vec4(storeLight(color),sat(alpha*(opacity+(meeting?.17:0.))));
       }`,
   })
   material.forceSinglePass = true

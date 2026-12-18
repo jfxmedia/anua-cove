@@ -1,3 +1,5 @@
+import { smooth } from './coast.js'
+
 // Finite-volume, depth-averaged water. Each internal face is visited once.
 // h is water depth. u and v are cell velocities. c is a dimensionless tracer
 // concentration, so h*c is its amount per square metre. Closed outer walls.
@@ -131,7 +133,14 @@ export class ShallowWater {
         b = qz[i] / d
       const vel = sqrt(a * a + b * b)
       // Quadratic bottom stress becomes stronger as the film thins.
-      let scale = 1 / (1 + dt * (0.092 + (0.021 * vel) / max(0.002, d)))
+      // The leading sheet has had less time to develop bed stress.
+      // Relax drag only during rapid wetting on shallow beach cells.
+      let drag = 0.021
+      if (this.surf && d < 0.055 && bed[i] > -0.08) {
+        const rise = (d + bed[i] - head[i]) / dt
+        drag -= 0.013 * smooth(0, 0.045, rise) * (1 - smooth(0.018, 0.055, d))
+      }
+      let scale = 1 / (1 + dt * (0.092 + (drag * vel) / max(0.002, d)))
       if (vel * scale > cap) {
         scale = cap / vel
         this.stats.limited++

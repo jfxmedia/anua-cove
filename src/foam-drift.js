@@ -9,13 +9,51 @@ function fields(n) {
 
 export class FoamDrift {
   constructor(n) {
+    this.slip = new Float32Array(n)
+    this.delta = new Float64Array(n)
     this.fields = fields(n)
     this.next = fields(n)
     this.phase = null
   }
   reset() {
+    this.slip.fill(0)
     for (const field of this.fields) field.fill(0)
     this.phase = null
+  }
+  // The shallow solve transports air at depth-averaged velocity. Surface
+  // bubbles outrun that mean in a sheared, thinning sheet. Approximate a
+  // power-law profile (surface/mean = 1 + 1/n) and taper it in deep water.
+  // Move only the extra face flux, always in the direction of wet flow.
+  spread(pool, dt) {
+    const { w, dx, solid, weight, model } = pool
+    const { n, depth, u, v, c } = model
+    const { slip, delta } = this
+    delta.fill(0)
+    slip.fill(0)
+    for (let i = w + 1; i < n - w - 1; i++) {
+      const d = depth[i]
+      if (c[i] < 0.008 || d < 0.0025 || d > 0.115 || solid[i] || weight[i] < 1) continue
+      if (i % w === 0 || i % w === w - 1) continue
+      const thin = Math.min(1, (0.115 - d) / 0.09)
+      const run = 0.24 * thin * Math.min(1, (u[i] * u[i] + v[i] * v[i]) / (9.81 * d))
+      slip[i] = run
+      if (!run) continue
+      // Reserve a quarter of open capacity for each potential neighbour.
+      // A donor sends to at most two faces, each capped at half its mass.
+      const air = d * c[i]
+      for (let axis = 0; axis < 2; axis++) {
+        const velocity = axis ? v[i] : u[i]
+        const j = i + (velocity > 0 ? 1 : -1) * (axis ? w : 1)
+        if (depth[j] < 0.0025 || solid[j] || weight[j] < 1 || c[j] >= 1) continue
+        const transfer = Math.min(
+          air * Math.min(0.5, (Math.abs(velocity) * run * dt) / dx),
+          0.25 * depth[j] * (1 - c[j]),
+        )
+        delta[i] -= transfer
+        delta[j] += transfer
+      }
+    }
+    for (let i = 0; i < n; i++) if (delta[i]) c[i] += delta[i] / depth[i]
   }
   advance(pool) {
     const { time, dt, dx, w, model } = pool
@@ -29,8 +67,8 @@ export class FoamDrift {
       old[first + 1].fill(0)
       this.phase = half
     }
-    // Upwind transport of p - source(p). The solver caps |v| at 2.45 m/s,
-    // so a step travels less than one cell even along a diagonal. Do not
+    // Upwind transport of p - source(p). Even with surface slip on top of the 2.45 m/s cap,
+    // a step travels less than one cell even along a diagonal. Do not
     // import a dry or solid neighbour's coordinates into the wet film.
     const strain = 0.35 * dx
     for (let i = 0; i < n; i++) {
@@ -38,8 +76,9 @@ export class FoamDrift {
         next[0][i] = next[1][i] = next[2][i] = next[3][i] = 0
         continue
       }
-      const x = dt * u[i],
-        z = dt * v[i]
+      const travel = dt * (1 + this.slip[i])
+      const x = travel * u[i],
+        z = travel * v[i]
       const a = x > 0 ? i - 1 : i + 1,
         b = z > 0 ? i - w : i + w
       const sx = (x > 0 ? i % w > 0 : i % w < w - 1) && depth[a] > 0.0005 ? a : i

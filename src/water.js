@@ -751,15 +751,22 @@ void main(){
    float burst=smoothstep(.14,.83,impact+(.15*mass+.12*web-.135)*broad);
    float filmLoad=history.g*(.83+.34*mass+.21*raft.r);
    float sheetAir=smoothstep(.15,.72,filmLoad);
-   float ropes=mix(.68,.08+.92*networkAir,broad);
+   float ropes=mix(.68,.04+.96*networkAir,broad);
    float packedAir=max(burst*(.52+.28*cellular+.2*web),sheetAir*(.17+.83*ropes));
    float froth=onSand*sat(foamAmount)*packedAir*smoothstep(.001,.009,waterDepth);
    foam=max(foam,froth);
    white+=froth*(.14*fill+.22*ivory)*(.47+.53*cellular);
    float open=beachFlow*broad*(1.-sat(.63*churning+.63*churn+.68*collision+burst));
    float holes=(1.-mass)*(.89-.57*strands);
+   // Keep a transparent window between strands after the initial roll.
+   // Broad, saturated tracer concentrations otherwise hide the moving bed.
+   float clearFilm=(1.-smoothstep(.036,.136,waterDepth))*sheetAir;
+   holes=max(holes,clearFilm*(1.-strands)*(.87-.43*raft.g));
    foam*=1.-open*holes;
-   white*=1.+open*(.24*mass-.14);
+   // The collapsing face briefly shades the dense foam at its foot.
+   // The elevated skin and the loose beads still receive direct light.
+   float foot=onSand*burst*broad*smoothstep(.12,.51,length(localGradient));
+   white*=1.+open*(.24*mass-.14)-foot*(.32-.14*cellular);
  }
  water=mix(water,white,foam*smoothstep(.001,.025,thickness));
  water*=1.-(.42-.21*intact)*faceWindow*(1.-.7*foam);
@@ -1145,7 +1152,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   function onBreak(hit) {
     const { x, y, z, t, power, nx, nz, wall } = hit
     mistDrops.burst(hit)
-    froth.burst(hit)
+    // The two colliding sheets share the breaking-lip compute budget.
+    // Keep the analytic mist and use the lighter folds outside that budget.
+    if (!breakers?.collide(hit)) froth.burst(hit)
     sheets.crossing(hit)
     if (power > 0.47) air.burst(x, y, z, t, power * 0.72, nx, nz)
     if (wall) haze.burst(x, y, z, t, power)
@@ -1162,11 +1171,11 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     entry.step(t, wavelets.wake)
     mistDrops.begin(t)
     froth.begin(t, p)
+    breakers?.begin(t, p)
     wash.step(t, p, emit, onBreak, crossing)
     sheets.step(t, p, emit, rockHit)
     sprayEye.x = p.x
     sprayEye.z = p.z
-    breakers?.begin(t, p)
     lips.step(t, p, collapse, breakers?.release)
     swash.spring?.study?.step(t, p, impact, emit, wavelets.wake)
     haze.step(t)

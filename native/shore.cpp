@@ -191,7 +191,12 @@ extern "C" int integrate(int w,int n,double dt,double dx,
         c[i]=d>0?hi(0,mass[i]/d):0;
         if(d<=1e-6){u[i]=v[i]=0;continue;}
         const double a=qx[i]/d,b=qz[i]/d,vel=__builtin_sqrt(a*a+b*b);
-        double scale=1/(1+dt*(.092+(.021*vel)/hi(.002,d)));
+        double drag=.021;
+        if(surf && d<.055 && bed[i]>-.08){
+            const double rise=(d+bed[i]-head[i])/dt;
+            drag-=.013*smooth(0,.045,rise)*(1-smooth(.018,.055,d));
+        }
+        double scale=1/(1+dt*(.092+(drag*vel)/hi(.002,d)));
         if(vel*scale>cap){scale=cap/vel;limited++;}
         u[i]=a*scale;v[i]=b*scale;
     }

@@ -102,3 +102,53 @@ test('offscreen waves leave room for a visible break without increasing the disp
   patches.draw()
   assert.equal(patches.count, patchLimit)
 })
+
+test('opposing shallow sheets share the lip slots and resume their own clock after culling', () => {
+  const { patches, uploads, water } = fixture()
+  const hit = {
+    x: 0,
+    y: 0.45,
+    z: -1,
+    nx: 0,
+    nz: 1,
+    power: 0.82,
+    incoming: 0.45,
+    returning: 0.26,
+    up: 0.22,
+    drift: 0.13,
+    along: 0.15,
+  }
+  patches.begin(1, eye)
+  for (const invalid of [
+    { wall: true },
+    { returning: 0 },
+    { incoming: -0.45 },
+    { x: 6 },
+    { power: 0.01 },
+  ])
+    assert(!patches.collide({ ...hit, ...invalid }))
+  water.rocks.at = () => [-1, 1]
+  assert(!patches.collide(hit))
+  water.rocks.at = () => null
+  assert(patches.collide(hit))
+  assert(!patches.collide(hit))
+  assert(!release(patches))
+  const camera = {
+    projectionMatrix: { elements: [0, 0, 0, 0, 0, 1] },
+    position: { distanceTo: () => 80 },
+  }
+  patches.draw(null, camera, 480)
+  assert.equal(patches.count, 0)
+  camera.position.distanceTo = () => 1
+  patches.draw(null, camera, 480)
+  assert.equal(patches.count, 1)
+  assert.deepEqual([...uploads[0].slice(16)], [0.45, 0.26, 0.15, 0.22].map(Math.fround))
+  assert.equal(uploads[0][9], -1)
+  patches.begin(1.1, eye)
+  patches.draw(null, camera, 480)
+  assert.deepEqual([...uploads[1].slice(9, 11)], [0, 9])
+  assert.equal(uploads[1][12], Math.fround(water.level(-0.015, -1 + 0.013)))
+  patches.begin(1.31, eye)
+  patches.draw()
+  assert.equal(patches.count, 0)
+})

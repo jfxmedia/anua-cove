@@ -6,6 +6,7 @@ import { clamp, land, smooth } from './coast.js'
 import { cachedSample, seaLevel, tide, breakerStrength } from './surf.js'
 import { FoamDrift } from './foam-drift.js'
 import { FoamTrails } from './foam-trails.js'
+import { pileUp } from './swash-roller.js'
 import { ShallowWater } from './shallow-water.js'
 
 import {
@@ -64,6 +65,7 @@ export class TidePool {
     if (this.porous) {
       model.surf = true
       this.drift = new FoamDrift(n)
+      this.contacts = new Int32Array(2 * n)
       this.mean = new Float32Array(n)
       this.rise = new Float32Array(n)
       this.crest = new Float32Array(n)
@@ -197,6 +199,7 @@ export class TidePool {
       model.head,
       this.previousDepth,
       ...this.drift.fields,
+      this.drift.slip,
       this.waterline,
       this.mean,
       this.crest,
@@ -332,9 +335,8 @@ export class TidePool {
     }
     this.stats.exchange += exchange * this.dx * this.dx
   }
-  // Generate at compressing, fast, shallow fronts and shear layers.
-  // The concentration then travels with the solver's conserved face flux.
-  recordStrike(i, power, nx, nz, rise, drift) {
+  // Only the strongest nearby strikes need individual spray and rafts.
+  recordStrike(i, power, nx, nz, rise, drift, incoming, returning) {
     const { strikes, w, dx, bounds, time } = this
     const x = bounds.left + ((i % w) + 0.5) * dx
     const z = bounds.south + (Math.floor(i / w) + 0.5) * dx
@@ -354,8 +356,21 @@ export class TidePool {
       for (let j = 1; j < 4; j++) if (strikes[j].power < strikes[slot].power) slot = j
       if (power <= strikes[slot].power) return
     }
-    strikes[slot < 0 ? strikes.length : slot] = { x, z, nx, nz, power, time, rise, drift }
+    strikes[slot < 0 ? strikes.length : slot] = {
+      x,
+      z,
+      nx,
+      nz,
+      power,
+      time,
+      rise,
+      drift,
+      incoming,
+      returning,
+    }
   }
+  // Detect compression across the undisturbed grid. Load water on the
+  // next pass so a rise cannot trigger its neighbours in the same tick.
   whitewater(dt) {
     const { u, v, depth, c, n, w } = this.model
     const k = 0.5 / this.dx,
@@ -363,6 +378,7 @@ export class TidePool {
       drain = Math.exp(-dt / 0.1)
     const { front, previousDepth, weight, breaker } = this
     this.strikes.length = 0
+    let count = 0
     for (let i = w + 1; i < n - w - 1; i++) {
       if (i % w === 0 || i % w === w - 1) continue
       const d = depth[i]
@@ -380,6 +396,9 @@ export class TidePool {
       if (shallow && rise > 0.015 && d > 0.01 && previousDepth[i] > 0.01 && weight[i] === 1) {
         let squeeze = 0.085,
           drift = 0,
+          pair = 0,
+          incoming = 0,
+          returning = 0,
           nx = 0,
           nz = 0
         for (let axis = 0; axis < 4; axis++) {
@@ -392,6 +411,14 @@ export class TidePool {
           // Do not mistake tangential shear or solid corners for head-on flow.
           if (abs((u[l] - u[r]) * az - (v[l] - v[r]) * ax) > 3 * closing) continue
           if (axis > 1 && min(depth[i - 1], depth[i + 1], depth[i - w], depth[i + w]) <= 0.01) continue
+          if (sand && (this.solid[l] || this.solid[r])) continue
+          if (
+            sand &&
+            axis > 1 &&
+            (this.solid[i - 1] || this.solid[i + 1] || this.solid[i - w] || this.solid[i + w])
+          )
+            continue
+          pair = axis
           squeeze = closing
           // The stencil picks a pair of cells. Their actual relative
           // velocity gives a continuous spray direction between axes.
@@ -400,13 +427,21 @@ export class TidePool {
             norm = 1 / sqrt(vx * vx + vz * vz)
           nx = vx * norm
           nz = vz * norm
-          drift = meetingDrift(u[l] * nx + v[l] * nz, u[r] * nx + v[r] * nz, depth[l], depth[r])
+          incoming = u[l] * nx + v[l] * nz
+          returning = -(u[r] * nx + v[r] * nz)
+          drift = meetingDrift(incoming, -returning, depth[l], depth[r])
         }
         fold =
           shallow * smooth(0.085, 0.315, squeeze) * smooth(0.015, 0.16, rise) * smooth(0.01, 0.035, d)
         if (!sand) fold *= 0.65
-        if (sand ? fold > 0.19 && fold - front[i] > 0.13 : fold > 0.18)
-          this.recordStrike(i, sand ? fold : fold / 0.65, nx, nz, rise, drift)
+        const loading = fold - front[i] > 0.13
+        if (sand && loading && front[i] < 0.44 && fold >= 0.44) {
+          this.contacts[count++] = i
+          this.contacts[count++] = pair
+        }
+        if (sand ? fold > 0.19 && loading : fold > 0.18) {
+          this.recordStrike(i, sand ? fold : fold / 0.65, nx, nz, rise, drift, incoming, returning)
+        }
       }
       const curl = (v[i + 1] - v[i - 1] - u[i + w] + u[i - w]) * k
       const closing = (u[i - 1] - u[i + 1] + v[i - w] - v[i + w]) * k
@@ -454,6 +489,19 @@ export class TidePool {
       if (history.length > 16) history.splice(0, history.length - 16)
     }
     previousDepth.set(depth)
+    return count
+  }
+  // Apply every physical contact after sampling the whole field. Neither
+  // the spray budget nor the camera can select the water that moves.
+  compress(dt, count) {
+    const { model, contacts, front } = this
+    for (let k = 0; k < count; k += 2) {
+      const i = contacts[k]
+      // A gravity wave crosses one cell in dx / sqrt(g*h).
+      const transit = min((3 * dt) / this.dx, 1 / sqrt(9.81 * model.depth[i]))
+      pileUp(model, i, this.axes[contacts[k + 1]], transit * smooth(0.24, 0.64, front[i]))
+    }
+    if (count) this.previousDepth.set(model.depth)
   }
   resolve() {
     const { depth, bed, c, n } = this.model
@@ -551,7 +599,11 @@ export class TidePool {
         this.stats.infiltrated += infiltrated * this.dx * this.dx
         this.drift.advance(this)
       }
-      if (model.stats.steps % this.stride === 0) this.whitewater(1 / 30)
+      if (model.stats.steps % this.stride === 0) {
+        const contacts = this.whitewater(1 / 30)
+        if (contacts) this.compress(1 / 30, contacts)
+        this.drift?.spread(this, 1 / 30)
+      }
       if (model.stats.steps % 2 === 0) this.trails.advance(this, 2 * dt)
       count++
     }

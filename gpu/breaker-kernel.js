@@ -9,7 +9,7 @@ export const historySlots = 24
 export const particlesPerPatch = 128
 export const trianglesPerPatch = 4 * 15 * 2
 export const patchRate = 90
-export const patchStride = 16
+export const patchStride = 20
 export const baseLip = 0.072
 
 export const breakerShader = `
@@ -18,6 +18,7 @@ struct Patch {
   axis: vec4f,       // landward xz, fold, seed
   clock: vec4f,      // particle slot, old tick (-1 on birth), new tick, carry speed
   surface: vec4f,    // level at moving centre, slopes along and across, water depth
+  flow: vec4f,      // inward speeds, tangent speed, rise (zero for a falling tip)
 }
 struct Particle {
   p: vec3f, hit: f32, v: vec3f,
@@ -53,9 +54,74 @@ fn random(key: u32) -> f32 {
   return f32(x ^ (x >> 22u)) * (1.0/4294967296.0);
 }
 
+// Two approaching sheets, each with three connected rows and a fringe
+// of loose beads. Work in a vertical frame following the local waterline.
+// Both sides share the same MAC grid so pressure crosses their meeting.
+fn incoming(e: Patch, lane: u32) -> Particle {
+  let bank = lane/64u;
+  let signX = select(1.0,-1.0,bank==1u);
+  let row = f32((lane/16u)%4u);
+  let col = f32(lane%16u)/15.0-0.5;
+  let key = u32(e.axis.w)+lane;
+  let noise = vec3f(random(key),random(key+171u),random(key+29u))-0.5;
+  let lobe = sin(17.0*col+e.axis.w*0.002+row*0.6);
+  let speed = select(e.flow.x,-e.flow.y,bank==1u);
+  let reach = min(0.074,0.028+0.087*abs(speed-e.clock.w));
+  let lead = min(1.0,row*0.5);
+  let push = sqrt(19.62*e.origin.w);
+  var q: Particle;
+  q.p = vec3f(-signX*(0.006+reach*(1.0-lead)),0.001+lead*(0.006+0.003*lobe),
+              col*0.21*spread(e.origin.w))+noise*0.006;
+  q.v = vec3f(speed, min(0.5,e.flow.w)*(0.34+0.54*lead),
+              push*(0.26*col+0.1*noise.z));
+  return q;
+}
+
+// Turn inward momentum up at the stagnation line. Pressure projects the
+// deflected flow on subsequent ticks. Air entrained on re-entry plunges a
+// few millimetres, rises under buoyancy, then rides the expanding film.
+fn tumble(input: Particle, e: Patch, age: f32, lane: u32) -> Particle {
+  var q = input;
+  let speed = sqrt(19.62*e.origin.w);
+  let key = u32(e.axis.w)+lane;
+  let spray = random(key+211u);
+  let side = select(1.0,-1.0,lane>=64u);
+  let x = q.p.x-e.clock.w*age;
+  if(q.hit==0.0){
+    let separation = -side*x;
+    // The rim turns first. Water behind it feeds the foot of the jump.
+    let row = (lane/16u)%4u;
+    let tip = min(1.0,0.5*f32(row));
+    if(separation < 0.021 || age >= 0.082-0.046*tip){
+      let fold = 0.5+0.5*sin(q.p.z*93.0+0.002*e.axis.w);
+      let inward = max(0.0,side*(q.v.x-e.clock.w));
+      // Concentrate the jet in narrow tongues. The two leading rows
+      // cross, turn over the slower water and pinch off at their tips.
+      let jet = speed*(0.54+0.68*fold+0.28*spray+select(0.0,0.46*spray*spray,row==3u));
+      q.v.y = max(q.v.y,(0.17+0.83*tip)*jet+0.35*inward);
+      q.v.x = e.clock.w + side*(0.34*inward+jet*(0.36*tip-0.43*spray*spray));
+      q.v.z += speed*(0.38*(spray-0.5)+1.9*q.p.z);
+      q.hit = 1.0;
+    }
+    q.p.y = max(0.0,q.p.y);
+  }else if(q.hit==1.0 && q.p.y<=0.0 && q.v.y<0.0){
+    q.hit = 2.0;
+    q.v.y = max(-0.22,0.23*q.v.y);
+  }else if(q.hit==2.0){
+    q.v.y = clamp(q.v.y+dt*24.0,-0.22,0.27);
+    q.p.y = max(q.p.y,-min(0.012,0.6*e.surface.w));
+    if(q.p.y>=0.0){ q.hit=3.0; }
+  }else if(q.hit==3.0){
+    q.p.y = 0.001+0.003*spray;
+    q.v.y = 0.0;
+  }
+  return q;
+}
+
 // Two adjacent layers. The curling top row overtakes the lower water.
 // A few narrow tongues take more of the upward impulse than their neighbours.
 fn seed(e: Patch, lane: u32) -> Particle {
+  if(e.flow.x>0.0){return incoming(e,lane);}
   let col = f32(lane % 16u)/15.0 - 0.5;
   let row = f32((lane/16u)%4u)/3.0;
   let lower = f32(lane/64u);
@@ -233,30 +299,38 @@ fn strain(a: u32, b: u32, length: f32) -> f32 {
 }
 // Three strips cover the upper sheet. The fourth turns down at the
 // leading edge. Sever stretched triangles instead of drawing long spikes.
-fn triangle(lane: u32, h: f32, width: f32) -> vec3u {
+fn triangle(lane: u32, h: f32, width: f32, meeting: bool) -> vec3u {
   let row = lane/30u;
-  let a = 16u*row+(lane/2u)%15u;
-  let b = a+select(16u,64u,row==3u);
+  // At a meeting, mesh the banks separately. Leave every fourth row
+  // free to spray. No stretched bridge across separating currents.
+  let start = select(row,row+2u*(row/2u),meeting);
+  let a = 16u*start+(lane/2u)%15u;
+  let b = a+select(16u,64u,!meeting && row==3u);
   let second = (lane&1u)!=0u;
   let across = select(a,b,second);
   let shift = lane&1u;
-  let span = max(0.012,h*select(0.35,0.21,row==3u));
+  let span = select(max(0.012,h*select(0.35,0.21,row==3u)),0.033,meeting);
   let tear = max(strain(across,across+1u,width),strain(a+shift,b+shift,span));
   let tri = select(vec3u(a,b,a+1u),vec3u(a+1u,b,b+1u),second);
   let top = max(pressure[tri.x],max(pressure[tri.y],pressure[tri.z]));
-  return select(tri,vec3u(a),tear>7.84 || top < -0.008);
+  // Aerated swash has less cohesion than a solid falling lip. Sever a
+  // face when either material direction stretches past its limit.
+  let limit = select(7.84,2.56,meeting);
+  return select(tri,vec3u(a),tear>limit || top < -0.008);
 }
 
 @compute @workgroup_size(${particlesPerPatch})
 fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) lane: u32) {
   let e = events[group.x];
+  let meeting = e.flow.x>0.0;
   let scale = spread(e.origin.w);
   let id = u32(e.clock.x)*128u+lane;
   var q = state[id];
   if(e.clock.y<0.0){ q=seed(e,lane); }
   for(var j=max(0,i32(e.clock.y));j<i32(e.clock.z);j++){
     q=step(q,f32(j)*dt*e.clock.w,lane,scale);
-    q=land(q,e,f32(j+1)*dt,lane);
+    if(meeting){q=tumble(q,e,f32(j+1)*dt,lane);}
+    else{q=land(q,e,f32(j+1)*dt,lane);}
   }
   state[id]=q;
   // Render the fraction between solver ticks without feeding it back
@@ -267,21 +341,27 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
   let age = dt*e.clock.z;
   let dir = e.axis.xy;
   let side = vec2f(-dir.y,dir.x);
-  let horiz = dir*q.p.x+side*q.p.z;
+  // Keep the small mesh attached to the moving, tilted face. Both the
+  // point and the film use this location and the same signed clearance.
+  if(meeting){
+    q.p.y += e.surface.x-e.origin.y+dot(e.surface.yz,vec2f(q.p.x-e.clock.w*age,q.p.z));
+    q.v.z += e.flow.z;
+  }
+  let horiz = dir*q.p.x+side*(q.p.z+e.flow.z*age);
   let vel = dir*q.v.x+side*q.v.z;
   let point = e.origin.xyz+vec3f(horiz.x,q.p.y,horiz.y);
   let gap = clearance(q.p,e,age);
   share(lane,q.p,gap);
-  let width = (0.196/15.0)*scale;
+  let width = (select(0.196,0.21,meeting)/15.0)*scale;
   if(lane<${trianglesPerPatch}u){
-    let tri = triangle(lane,e.origin.w,width)+vec3u(group.x*128u);
+    let tri = triangle(lane,e.origin.w,width,meeting)+vec3u(group.x*128u);
     let k = (group.x*${trianglesPerPatch}u+lane)*3u;
     skin[k]=tri.x;
     skin[k+1u]=tri.y;
     skin[k+2u]=tri.z;
   }
   let wet = smoothstep(0.003,0.026,e.surface.w);
-  let visible = wet*smoothstep(-0.008,0.012,gap)*(1.0-smoothstep(0.16,0.26,age/scale));
+  let visible = wet*smoothstep(-0.008,select(0.012,0.005,meeting),gap)*(1.0-smoothstep(0.16,0.26,age/scale));
   let i = group.x*128u+lane;
   xyz[3u*i]=point.x;
   xyz[3u*i+1u]=point.y;
@@ -295,6 +375,17 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
   let torn = smoothstep(1.8,7.84,stretch);
   radius[i]=visible*scale*(0.0018+0.0054*r*r)*smoothstep(0.0,0.046,age+0.014)*(0.64+0.48*torn+0.22*q.hit);
   let edge = smoothstep(0.0,0.18,min(col,1.0-col));
+  if(meeting){
+    let returning = q.hit>=2.0;
+    let late = smoothstep(0.11,0.22,age);
+    let rim = f32((lane/16u)%4u)*0.5;
+    let foam = smoothstep(0.0,0.028,age)*(1.0-0.47*late);
+    radius[i] = visible*scale*(0.0023+0.0067*r*r)*foam*(0.7+0.45*torn+select(0.0,0.3,returning));
+    film[3u*i] = rim;
+    film[3u*i+1u] = visible*edge*(1.0-torn)*foam;
+    film[3u*i+2u] = 10.0+col;
+    return;
+  }
   film[3u*i] = select(0.22+0.22*f32((lane/16u)%4u),1.0,lane>=64u);
   // Hand off from the attached lip over several solver steps. A fresh
   // patch starts underneath the same foam instead of flashing on at once.

@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { FoamDrift } from '../src/foam-drift.js'
+import { ShallowWater } from '../src/shallow-water.js'
+import { pileUp } from '../src/swash-roller.js'
+import { TidePool } from '../src/tide-pool.js'
+import { sandBounds } from '../src/wave-layout.js'
+
+function totals({ depth, bed, u, v, c }) {
+  const sum = (f) => depth.reduce((total, h, i) => total + h * f(i), 0)
+  return {
+    volume: sum(() => 1),
+    x: sum((i) => u[i]),
+    z: sum((i) => v[i]),
+    air: sum((i) => c[i]),
+    energy: sum((i) => 9.81 * (bed[i] + depth[i] / 2) + (u[i] ** 2 + v[i] ** 2) / 2),
+  }
+}
+function conserved(before, after) {
+  for (const key of ['volume', 'x', 'z', 'air']) assert(Math.abs(before[key] - after[key]) < 1e-12, key)
+  assert(after.energy <= before.energy + 1e-12)
+}
+
+test('unequal currents load a column without creating water, momentum, tracer or energy', () => {
+  const i = 12
+  for (const slope of [0, 0.02, -0.03]) {
+    const model = new ShallowWater(5, 5, 0.1)
+    const { depth, bed, u, v, c } = model
+    depth.fill(0.06)
+    const a = Math.SQRT1_2
+    u[i - 6] = 0.72
+    v[i - 6] = 0.58
+    u[i + 6] = -0.38
+    v[i + 6] = -0.17
+    bed[i - 6] = slope
+    bed[i + 6] = -slope
+    c[i - 6] = 0.3
+    c[i + 6] = 0.9
+    const before = totals(model)
+    const q = pileUp(model, i, [6, a, a], 0.8)
+    assert(q > 0 && q <= 0.032)
+    assert(depth[i] > 0.06 && u[i] > 0 && v[i] > 0 && c[i] > 0)
+    conserved(before, totals(model))
+    bed[i] = 0.2
+    assert.equal(pileUp(model, i, [6, a, a], 0.8), 0)
+  }
+})
+
+test('only rising, opposed wet sheets produce a secondary ridge and pressure releases it', () => {
+  const beach = new TidePool({ at: () => null }, false, sandBounds)
+  const { w, model, solid, previousDepth } = beach
+  const { depth, bed, u, v } = model
+  const i = beach.index(-1, -0.4)
+  bed.fill(0)
+  solid.fill(0)
+  const strike = (mode) => {
+    depth.fill(0.06)
+    previousDepth.set(depth)
+    if (mode !== 'steady') previousDepth[i] -= 0.008
+    if (mode === 'dry') depth[i + w] = 0.002
+    solid[i - w] = +(mode === 'rock')
+    v[i - w] = 0.4
+    v[i + w] = mode === 'parallel' ? 0.4 : -0.4
+    u[i - w] = u[i + w] = 0
+    beach.front.fill(0)
+    const count = beach.whitewater(1 / 30)
+    const before = totals(model)
+    beach.compress(1 / 30, count)
+    conserved(before, totals(model))
+    return count
+  }
+  for (const mode of ['parallel', 'steady', 'dry', 'rock']) assert.equal(strike(mode), 0, mode)
+  assert.equal(strike('opposing'), 2)
+  const peak = depth[i]
+  assert(peak > 0.065 && depth[i - w] < 0.06 && depth[i + w] < 0.06)
+  assert.equal(beach.whitewater(1 / 30), 0)
+  for (let k = 0; k < 20; k++) model.advance(beach.dt)
+  assert(depth[i] < peak && depth[i] > 0)
+  beach.dispose()
+})
+
+test('surface foam follows a reversing film with bounded flux and no dry or solid leakage', () => {
+  const model = new ShallowWater(5, 5, 0.1)
+  const { depth, c, u, v, n } = model
+  const solid = new Uint8Array(n)
+  const pool = { model, solid, w: model.w, dx: model.dx, weight: new Float32Array(n).fill(1) }
+  const drift = new FoamDrift(n)
+  const i = 12
+  depth.fill(0.012)
+  depth[i + 1] = 0
+  solid[i - 1] = 1
+  for (const sign of [1, -1]) {
+    c.fill(0)
+    c[i] = 0.8
+    u[i] = v[i] = sign * 0.65
+    const before = totals(model)
+    drift.spread(pool, 1 / 30)
+    conserved(before, totals(model))
+    assert(drift.slip[i] > 0 && drift.slip[i] <= 0.241)
+    assert(c[i + 5 * sign] > 0 && c[i] < 0.8)
+    assert.equal(c[i + sign], 0)
+    assert.equal(c[i - 5 * sign], 0)
+  }
+  depth.fill(0.01)
+  depth[i] = 0.003
+  c.fill(1)
+  c[i] = 0.99
+  u[i - 1] = v[i - 5] = 2
+  u[i + 1] = v[i + 5] = -2
+  u[i] = v[i] = 0
+  solid.fill(0)
+  const before = totals(model)
+  drift.spread(pool, 1 / 30)
+  assert(c.every((x) => x >= 0 && x <= 1))
+  assert(c[i] > 0.99)
+  conserved(before, totals(model))
+  drift.reset()
+  assert(!drift.slip.some(Boolean))
+})
