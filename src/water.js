@@ -226,6 +226,11 @@ void main(){
    }
    breaking=mix(breaking,max(.69*solved.y,bore),pool);
  }
+ // A steep, unbroken face has almost no surface air. The beach
+ // solver sends an impact flash separately from the advected film.
+ float onSand=beachFlow*(1.-channel)*(1.-eddy);
+ float impact=max(solved.y,foldStrength);
+ float intact=onSand*(1.-smoothstep(.04,.48,impact));
  // Foam is carried by the surface current. The freshwater tracer
  // diffuses independently, including when a roller reverses the mouth.
  if(channel>0.){
@@ -453,6 +458,11 @@ void main(){
  float veil=(1.-.62*entrained)*(1.-.43*churn);
  vec3 inscatter=vec3(.041,.137,.129)*(1.-trans)*beamTrans*scatterPhase;
  vec3 lipLight=vec3(.024,.194,.161)*thin*backlight*(1.-channel)*(.71+.58*scatterPhase);
+ // Green-blue light through a clear rolling shoulder. Retain the
+ // refracted bed in the shallows and the natural shade under the lip.
+ float glass=intact*thin*(.6+.34*smoothstep(-.4,.55,a.x+b.y));
+ water*=1.-glass*vec3(.36,.065,.04);
+ lipLight+=vec3(.009,.107,.124)*glass*(.44+.56*incidence);
  water+=direct*vis*veil*(incidence*inscatter+lipLight);
  // Entrained air beneath the skin stays translucent after a spilling
  // lip has passed. Use the same travelling cells for the film above it.
@@ -626,7 +636,8 @@ void main(){
  float packing=mix(1.,.49+.79*mass+.21*web,broad);
  float etched=raft.g*(.76+.24*cellular)*packing+drained*(.032+1.16*networkAir*packing);
  float foldLine=solved.y*(.15+.42*fragments+.48*cellular)*packing;
- float patches=max(foam*(.41+.41*cellular),foamAmount*max(etched,foldLine));
+ float baseAir=1.-intact*(1.-smoothstep(.025,.31,history.g));
+ float patches=max(foam*(.41+.41*cellular)*baseAir,foamAmount*max(etched,foldLine));
  foam=mix(foam,sat(patches),pool);
  if(channel>0.){
    float seam=4.*fresh*(1.-fresh);
@@ -720,7 +731,8 @@ void main(){
  }
  // Foam collects at the high point. As the roller overturns, leave
  // irregular, open cells across the rising face underneath it.
- if(pulse.x>.035 && waterDepth<1.38 && channel<1. && rolling>0.){
+ float spilling=1.-intact;
+ if(pulse.x>.035 && waterDepth<1.38 && channel<1. && rolling*spilling>.003){
    float clump=smoothstep(.39,.68,.54*f.r+.28*g.r+.18*microFilm.r+.21*(spill-.5));
    float beads=smoothstep(.18,.69,.36*microFilm.g+.29*f.b+.35*bubbles);
    float crown=crestAir(pulse,waterDepth,clump,beads)*(1.-channel)*rolling*sat(foamAmount);
@@ -738,7 +750,7 @@ void main(){
    float rimAir=entrain*face*smoothstep(.11,.32,pulse.y)*(1.-smoothstep(.34,.76,pulse.y));
    frothing=max(frothing,rimAir*fray*(.24+.76*net)*sat(foamAmount));
    frothing*=mix(1.,.23+.84*tongue,plunge);
-   float airFilm=max(frothing,crown*(.84+.16*sat(history.g+activeSurf+.5*speedMask)));
+   float airFilm=max(frothing,crown*(.84+.16*sat(history.g+activeSurf+.5*speedMask)))*spilling;
    float near=1.-smoothstep(.003,.012,pixelWidth);
    if(near*airFilm>.003){
      // On the solved beach use the same current as the transported foam.
@@ -753,14 +765,25 @@ void main(){
  }
  // Thin walls outlast the denser clumps in the backwash. Use the
  // transported paths here too, so gaps open along the retreating flow.
- if(beachFlow>0. && foam>.001){
-   float open=beachFlow*broad*(1.-sat(.63*churning+.63*churn+.68*collision));
+ if(beachFlow>0.){
+   // Only the impact fills the spaces between the bubbles. Transport
+   // the rest with the solved current, parting the film at its thinnest
+   // points first. Both patterns use the existing backtraced paths.
+   float burst=smoothstep(.14,.83,impact+(.15*mass+.12*web-.135)*broad);
+   float filmLoad=history.g*(.83+.34*mass+.21*raft.r);
+   float sheetAir=smoothstep(.15,.72,filmLoad);
+   float ropes=mix(.68,.08+.92*networkAir,broad);
+   float packedAir=max(burst*(.52+.28*cellular+.2*web),sheetAir*(.17+.83*ropes));
+   float froth=onSand*sat(foamAmount)*packedAir*smoothstep(.001,.009,waterDepth);
+   foam=max(foam,froth);
+   white+=froth*(.14*fill+.22*ivory)*(.47+.53*cellular);
+   float open=beachFlow*broad*(1.-sat(.63*churning+.63*churn+.68*collision+burst));
    float holes=(1.-mass)*(.89-.57*strands);
    foam*=1.-open*holes;
    white*=1.+open*(.24*mass-.14);
  }
  water=mix(water,white,foam*smoothstep(.001,.025,thickness));
- water*=1.-.42*faceWindow*(1.-.7*foam);
+ water*=1.-(.42-.21*intact)*faceWindow*(1.-.7*foam);
  water*=1.-.54*toe.w;
  // Fade the specular return into the actual wet bed instead of exposing
  // the triangles at the intersection of the two meshes.
@@ -770,7 +793,7 @@ void main(){
  // Let the roller spill in patches where the face actually breaks.
  if((pulse.y>.065 || pool>.0) && column>.005 && waterDepth<.68 && here<21. && foamAmount>0.){
    vec2 foot=breakerFoot(pulse,localGradient,velocity,pool-beachFlow,waterDepth);
-   float drive=foot.y*(1.-channel)*(1.-smoothstep(11.,21.,here))*smoothstep(.005,.02,column);
+   float drive=foot.y*(1.-intact)*(1.-channel)*(1.-smoothstep(11.,21.,here))*smoothstep(.005,.02,column);
    if(drive>.003 && foot.x>-.2 && foot.x<.39){
      float clump=smoothstep(.32,.69,.42*microFilm.r+.36*f.r+.22*g.g);
      float beads=smoothstep(.19,.68,.46*microFilm.g+.4*bubbles+.14*f.g);

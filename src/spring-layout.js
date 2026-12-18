@@ -63,6 +63,29 @@ export function hollow(x, z) {
     d / (section(z, d < 0 ? 2 : 3) + 0.064 * sin(3.18 * z + 0.7 * x) + 0.028 * cos(6.3 * z - 1.72 * x))
   )
 }
+// Carry the dry banks out into the forest, beyond the limits of the
+// water grid. Measure the slope in metres, independent of the local bed
+// width. Round the channel into the whole bowl behind the spring.
+export function gradeBanks(x, z, h) {
+  if (z <= 2 || z >= 29 || x <= -7 || x >= 21) return h
+  const level = head(z)
+  if (h <= level + 0.07) return h
+  const bend = min(z, 11.5)
+  const dx = x - (6.77 + 1.4 * cos(0.65 * (bend - 3.68)))
+  const bank = Math.sqrt(dx * dx + (z - bend) ** 2) - 1.32
+  const bowl = Math.sqrt((x - 6.92) ** 2 + (z - 14.26) ** 2) - 3.32
+  // Smooth unions avoid a ridge across the inlet or a crease at the rim.
+  const d = min(bank, bowl) - 0.125 * max(0, 2 - abs(bank - bowl)) ** 2
+  const grade = 0.3 + 0.019 * sin(1.04 * x + 0.64 * z) + 0.009 * cos(1.42 * z - 0.65 * x)
+  const slope = level + 0.105 + grade * 0.5 * (d + Math.sqrt(d * d + 0.18))
+  const feather = min(0.19, slope - level - 0.07)
+  const cut = max(0, h - slope + feather)
+  const drop = cut < 2 * feather ? (cut * cut) / (4 * feather) : cut - feather
+  // Leave the west beach approach intact until it curves to the source.
+  const approach = ease(2.8, 4.75, x)
+  return h - ease(2, 5.5, z) * (approach + (1 - approach) * ease(10, 13.5, z)) * drop
+}
+
 export function carve(x, z, h) {
   // Keep the authored channel fixed when the ocean coupling area changes.
   const w = ease(-4.48, -1.3, z) * ease(0, 1.18, min(x - 2.25, 12.375 - x, 18.75 - z))

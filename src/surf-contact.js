@@ -1,3 +1,4 @@
+import { shallowBreak } from './beach-flow.js'
 import { markAtlas } from './shore-atlas.js'
 import { smooth } from './coast.js'
 import { surveyIndex } from './shore-pages.js'
@@ -225,6 +226,15 @@ export function surfContact(s) {
         let fold = 0
         if (col >= step && col < w - step && row >= step * w && row < s.pageSize - step * w) {
           fold = crossing(s, i, step, d, rise, hit)
+          // Keep the clear pressure ridge even when the sand is too
+          // deep for this meeting to entrain bubbles or eject spray.
+          if (fold) {
+            const pool = s.local?.(x, z)
+            if (pool?.porous) {
+              const j = pool.index(x, z)
+              if (j >= 0 && !pool.solid[j]) fold *= 1 - pool.weight[j] * (1 - shallowBreak(d, rise))
+            }
+          }
           if (hit.lift > 0) {
             pressure[k / 2] = hit.lift
             // Only inject a new rise, never the sustained head. Compare

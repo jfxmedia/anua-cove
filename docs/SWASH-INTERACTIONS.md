@@ -117,6 +117,10 @@ Up to four strong nearby jets can shed an extra 128 fine beads each during launc
 
 ### The foot of a breaking wave
 
+At 44.5–47.2 s in [the Tulum clip](https://mixkit.co/free-stock-video/gentle-waves-on-tulum-beach-25292/), a transparent shoulder starts to spill in short sections. The oblique [tropical beach view](https://mixkit.co/free-stock-video/tropical-beach-with-calm-waves-16498/) at 30.4–32.4 s shows a small break moving along a curved edge while the next roller stays clear. In the [close view of the sand](https://www.pexels.com/video/tranquil-ocean-waves-on-sandy-beach-35102235/) at 2–8 s, holes open through the moving foam. These clips establish the order of events. They do not measure depth or current speed.
+
+On sand, estimate the water supporting the rising front from local depth and rise over 75 ms. Opposing wet currents can break at nearly zero centre speed. With little return flow, a bore needs a strong uphill compression to entrain air. A short impact signal controls the falling lip and fresh foam. The tracer travels with the water flux, while the surface patches stretch and thin in the existing flow field. No fixed shoreline coordinate or random clock determines where the break happens.
+
 At 11–13 s in the Tulum clip a foamy edge rolls over water that is already on the beach. This edge moves ahead of the broad foam on the face. Track the rising roller where it crosses the local background level. Divide its height by the surface slope to control the width in metres. A short lead of 14 ms puts the rim low on the face. In the solved basins the incoming current and depth take over. The original sand lip still deals with the final few millimetres. Check at eye height at (−3.56, 1.10), yaw −0.60, pitch −0.73, from 2.9 to 3.33 seconds.
 
 ### Water piling up at a wall

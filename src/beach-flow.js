@@ -104,11 +104,19 @@ export function startSea(pool, t, cell) {
   pool.stats.exchange += change * pool.dx ** 2
 }
 
+// Estimate the water ahead of a rising front over its last few steps.
+// A taller, faster bore can collapse further out. Ordinary rollers stay
+// clear until there is very little water supporting the face.
+export function shallowBreak(depth, rise) {
+  const ahead = depth - clamp(0.075 * rise, 0, 0.07)
+  return 1 - smooth(0.066, 0.157, ahead)
+}
+
 // Diagnose a spilling bore from a rising, convex surface with a steep
 // forward slope. Scale speed by local gravity-wave speed. An exposed
 // bank may be steep but its dry cells cannot form a crest.
 export function measureSurf(pool) {
-  const { model, w, dx, crest, rise, breaking, mean, dt, waterline } = pool
+  const { model, w, dx, crest, rise, breaking, mean, dt, waterline, front } = pool
   const { depth, u, v, head, bed, n } = model
   for (let i = w + 1; i < n - w - 1; i++) {
     const d = depth[i]
@@ -143,7 +151,16 @@ export function measureSurf(pool) {
     const convex = (4 * eta - l - r - a - b) / dx
     const lip = smooth(0.015, 0.24, slope) * (0.38 + 0.62 * smooth(-0.025, 0.092, convex))
     const steep = smooth(0.12, 0.45, height / d)
+    // The crest follows the impact at its foot. Look one wet cell
+    // down the steepest face so the two can meet on an oblique beach.
+    const step = Math.abs(sx) > Math.abs(sz) ? Math.sign(sx) : w * Math.sign(sz)
+    const contact = max(front[i], depth[i + step] > 0.006 ? front[i + step] : 0)
     breaking[i] =
-      smooth(0.008, 0.036, d) * smooth(-0.12, 0.1, rate) * smooth(0.035, 0.33, loading) * steep * lip
+      smooth(0.008, 0.036, d) *
+      smooth(-0.12, 0.1, rate) *
+      smooth(0.035, 0.33, loading) *
+      steep *
+      lip *
+      smooth(0.015, 0.46, contact)
   }
 }
