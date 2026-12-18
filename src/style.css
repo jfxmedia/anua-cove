@@ -185,7 +185,8 @@ h1 {
 .wordmark img {
   filter: drop-shadow(0 1px 3px #0004);
 }
-#version {
+#version,
+#loading-version {
   display: block;
   font:
     550 11px/1.25 system-ui,
@@ -613,6 +614,11 @@ p,
 }
 #loading h1 {
   font-size: 36px;
+}
+#loading-version {
+  margin: -9px 0 0;
+  font-size: 13px;
+  color: var(--mint);
 }
 progress {
   margin-top: 11px;

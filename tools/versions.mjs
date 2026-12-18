@@ -19,7 +19,10 @@ export const buildVersion =
     : nextVersion(process.env.ANUA_DEPLOYMENT_COUNT)
 
 export function stampVersion(html) {
-  const marker = 'id="version">dev<'
-  if (html.split(marker).length !== 2) throw Error('Expected one version label')
-  return html.replace(marker, 'id="version">' + buildVersion + '<')
+  for (const id of ['version', 'loading-version']) {
+    const marker = `id="${id}">dev<`
+    if (html.split(marker).length !== 2) throw Error(`Expected one ${id} label`)
+    html = html.replace(marker, `id="${id}">${buildVersion}<`)
+  }
+  return html
 }

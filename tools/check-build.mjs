@@ -96,8 +96,8 @@ for (const entry of [page, pc, water, gpu]) {
 }
 for (const entry of [page, inlet, water, gpu, pc]) {
   assert.deepEqual(
-    [...entry.matchAll(/id="version">([^<]+)</g)].map((m) => m[1]),
-    [buildVersion],
+    [...entry.matchAll(/id="(?:loading-)?version">([^<]+)</g)].map((m) => m[1]),
+    [buildVersion, buildVersion],
   )
 }
 assert.equal(extra.length, 9, 'unexpected public files')
