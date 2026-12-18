@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Scene, MeshBasicMaterial } from 'three'
+import { Scene } from 'three'
 import { breakingFront } from '../src/breaking-front.js'
 import { TidePool } from '../src/tide-pool.js'
 import { sandBounds } from '../src/wave-layout.js'
@@ -8,7 +8,7 @@ import { sandBounds } from '../src/wave-layout.js'
 function beach(compact = false) {
   const scene = new Scene()
   const pool = new TidePool({ at: () => null }, compact, sandBounds)
-  const front = breakingFront(scene, { sand: pool }, new MeshBasicMaterial())
+  const front = breakingFront(scene, { sand: pool }, {})
   const mesh = scene.children[0]
   const { model, w } = pool
   const { depth, bed, u, v } = model
@@ -31,9 +31,9 @@ function beach(compact = false) {
   function draw(age) {
     pool.waterline.set(depth)
     front.step(1 + age, eye, (d) => drops.push(d))
-    return mesh.geometry.drawRange.count / 3
+    return (pool.roller.front.layer?.end ?? 0) / 3
   }
-  return { pool, mesh, drops, face, draw, i, w }
+  return { pool, mesh, drops, face, draw, i, w, front }
 }
 
 test('only an active wet compression launches a skin, independently of old foam', () => {
@@ -64,14 +64,15 @@ test('the two grid resolutions join adjacent crests and leave gaps between indep
     for (const j of [i, i + 1, i + 3]) pool.roller.feed(pool, j, 1)
     // Two triangles inside each cell plus two sharing the first wet edge.
     assert.equal(draw(0.018), 8)
-    const { index, drawRange } = mesh.geometry
-    const { film } = mesh.geometry.attributes
+    const { faces, end } = pool.roller.front.layer
+    const { foam } = mesh.geometry.attributes
+    assert.equal(mesh.geometry.instanceCount, 12)
     // The shared edge has more support than the free corner.
-    assert(film.getY(1) > film.getY(0))
-    for (let j = 0; j < drawRange.count; j += 3) {
-      const a = index.array.subarray(j, j + 3)
+    assert(foam.getX(1) > foam.getX(0))
+    for (let j = 0; j < end; j += 3) {
+      const a = faces.subarray(j, j + 3)
       assert(Math.max(...a) < 8 || Math.min(...a) >= 8)
-      for (const k of a) assert(film.getZ(k) >= 12 && film.getZ(k) <= 13)
+      for (const k of a) assert(foam.getX(k) > 0 && foam.getX(k) <= 1)
     }
     pool.reset()
     assert.equal(draw(0.03), 0)
@@ -86,9 +87,13 @@ test('backwash adds lift, the sheet falls under gravity and rising water swallow
     pool.roller.feed(pool, i, 1)
     const y = [0.02, 0.04, 0.06].map((t) => {
       assert(draw(t) > 0)
-      return mesh.geometry.attributes.position.getY(0)
+      assert.equal(mesh.geometry.instanceCount, 4)
+      const { parcel } = mesh.geometry.attributes
+      return [0, 1, 2, 3].map((k) => parcel.getY(k))
     })
-    assert(Math.abs((y[2] - 2 * y[1] + y[0]) / 0.02 ** 2 + 9.81) < 0.0001)
+    for (let k = 0; k < 4; k++) {
+      assert(Math.abs((y[2][k] - 2 * y[1][k] + y[0][k]) / 0.02 ** 2 + 9.81) < 0.0001)
+    }
     pool.model.depth.fill(0.21)
     assert.equal(draw(0.07), 0)
     pool.model.depth.fill(0.03)
@@ -96,7 +101,11 @@ test('backwash adds lift, the sheet falls under gravity and rising water swallow
     pool.dispose()
     return y[2]
   }
-  assert(trace(-0.44) > trace(0) + 0.005)
+  // Turbulence shares energy differently across the four quadrants.
+  const stalled = trace(0)
+  const lifting = trace(-0.44).map((height, k) => height - stalled[k])
+  assert(lifting.every((rise) => rise > 0))
+  assert(lifting.reduce((sum, rise) => sum + rise, 0) / lifting.length > 0.005)
 })
 
 test('stretched links tear irreversibly and release moving drops only once', () => {
@@ -114,6 +123,97 @@ test('stretched links tear irreversibly and release moving drops only once', () 
   assert.equal(draw(0.061), 1)
   assert.equal(drops.length, 1)
   assert.equal(draw(0.4), 0)
+  assert.equal(mesh.geometry.instanceCount, 0)
+  assert(!mesh.visible)
+  pool.dispose()
+})
+
+test('opposing water increases turnover and lateral scatter within one connected front', () => {
+  function impact(ahead) {
+    const { pool, mesh, face, draw, i } = beach()
+    face(i, ahead)
+    pool.roller.feed(pool, i, 1)
+    const layer = pool.roller.front.layer
+    draw(0.02)
+    const { roll } = mesh.geometry.attributes
+    const first = roll.getZ(0)
+    const seed = roll.getW(0)
+    draw(0.04)
+    assert.equal(roll.getW(0), seed)
+    assert(Math.abs(roll.getZ(0) - first * 2) < 1e-6)
+    const sideways = [0, 1, 2, 3].map((j) => layer.velocity[3 * j])
+    pool.dispose()
+    return { first, spread: Math.max(...sideways) - Math.min(...sideways) }
+  }
+  const still = impact(0)
+  const opposed = impact(-0.44)
+  assert(opposed.first > still.first)
+  assert(opposed.spread > still.spread)
+})
+
+test('entrained air turns back with the receding current, surfaces and drains away', () => {
+  for (const current of [-0.34, 2]) {
+    const { pool, mesh, face, draw, i } = beach()
+    face(i)
+    pool.roller.feed(pool, i, 1)
+    draw(0.04)
+    pool.model.depth.fill(0.12)
+    pool.model.v.fill(current)
+    // The airborne links are gone. Only a landing with relative motion
+    // can leave any trapped air behind it.
+    assert.equal(draw(0.14), 0)
+    const { parcel, foam, roll } = mesh.geometry.attributes
+    if (current < 0) {
+      assert.equal(mesh.geometry.instanceCount, 4)
+      const z = parcel.getZ(0),
+        air = foam.getX(0)
+      draw(0.2)
+      assert(Math.abs(parcel.getZ(0) - z - 0.06 * current) < 1e-6)
+      assert(parcel.getY(0) > 0.12 && roll.getZ(0) < 0)
+      assert(foam.getX(0) < air)
+      draw(0.39)
+    }
+    assert(!mesh.visible)
+    pool.dispose()
+  }
+})
+
+test('foam volumes and beads share a fixed draw, with no triangles between particle centres', () => {
+  const { pool, mesh, front, face, draw, i } = beach()
+  face(i)
+  pool.roller.feed(pool, i, 1)
+  draw(0.04)
+  const { geometry } = mesh
+  assert(geometry.isInstancedBufferGeometry)
+  assert.equal(geometry.instanceCount, 4)
+  const { position, parcel } = geometry.attributes
+  assert(parcel.isInstancedBufferAttribute)
+  const triangles = geometry.index.count
+  for (let j = 0; j < triangles; j += 3) {
+    const ids = geometry.index.array.subarray(j, j + 3)
+    const surfaces = Array.from(ids, (k) => position.getZ(k) > 1.5)
+    assert(surfaces.every((value) => value === surfaces[0]))
+  }
+  pool.model.depth.fill(0.12)
+  draw(0.14)
+  assert(mesh.visible)
+  front.reset()
+  draw(0.16)
+  assert(!mesh.visible)
+  assert.equal(geometry.instanceCount, 0)
+  pool.dispose()
+})
+
+test('resetting a beach grid clears its trapped air even at the same simulation time', () => {
+  const { pool, mesh, face, draw, i } = beach()
+  face(i)
+  pool.roller.feed(pool, i, 1)
+  draw(0.04)
+  pool.model.depth.fill(0.12)
+  draw(0.14)
+  assert(mesh.visible)
+  pool.roller.reset()
+  draw(0.14)
   assert(!mesh.visible)
   pool.dispose()
 })

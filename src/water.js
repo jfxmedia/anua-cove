@@ -1044,7 +1044,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   const sprayEye = { x: 0, z: 0 }
   const sheets = rockSheets(swash)
   const lips = spillingCrests(waterScene, params, swash, sheets)
-  const front = breakingFront(waterScene, swash, lips.material)
+  const front = breakingFront(waterScene, swash, params)
   const entry = stoneEntry(waterScene, params, swash)
   const air = diveBubbles(world, params, swash)
   params.clouds = uniform(air.plumes)

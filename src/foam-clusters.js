@@ -1,0 +1,147 @@
+import * as T from 'three'
+import { first } from './atmosphere.js'
+import { changedItems } from './dynamic-attributes.js'
+import { beadGLSL } from './swash-front.js'
+
+// One rounded volume and its fringe share a centre in the breaking sheet.
+// The unresolved air within the volume diffuses light. At the edge, use
+// individual millimetre-scale beads with positions on the turning volume.
+const vertex = `
+attribute vec4 parcel,roll,foam;
+uniform vec2 size;
+varying vec3 point,local,gradient;
+varying vec2 cell;
+varying float density,seed;
+void main(){
+  seed=roll.w;
+  vec2 forward=roll.xy;
+  vec2 lateral=vec2(-forward.y,forward.x);
+  float angle=roll.z+6.283185*seed;
+  float c=cos(angle),s=sin(angle);
+  vec3 axis=vec3(forward.x,0.,forward.y);
+  vec3 up=vec3(0.,1.,0.);
+  mat3 turn=mat3(c*axis-s*up,s*axis+c*up,vec3(lateral.x,0.,lateral.y));
+  float radius=parcel.w;
+  vec3 scale=vec3(1.04,.58+.31*seed,1.18-.33*seed);
+  bool bead=position.z>1.5;
+  vec3 q=position;
+  float drop=0.;
+  if(bead){
+    // The seed travels with the same parcel even if its neighbours tear.
+    vec3 r=fract(seed*vec3(17.2,31.7,47.1)+position.z*vec3(.618034,.414214,.732051));
+    q=normalize(r-.5+vec3(.001,0.,0.))*(.89+.44*r.x+foam.y*.39*r.z);
+    drop=(.0015+.0041*r.y*r.y)*(.78+.45*foam.y);
+  }
+  vec3 offset=turn*(q*scale*radius);
+  point=parcel.xyz+offset;
+  local=q*radius;
+  gradient=turn*(q/scale);
+  cell=bead?position.xy:vec2(2.);
+  density=foam.x*smoothstep(-.004,.006,foam.z+offset.y);
+  vec4 p=projectionMatrix*viewMatrix*vec4(point,1.);
+  density*=smoothstep(.07,.32,p.w);
+  if(bead){
+    float width=size.y*projectionMatrix[1][1]*drop/max(.02,p.w);
+    density*=smoothstep(.23,1.32,width);
+    p.xy+=cell*clamp(width,1.25,17.)*p.w/size;
+    if(density<.008)p=vec4(2.,2.,2.,1.);
+  }
+  gl_Position=p;
+}`
+
+const fragment =
+  first +
+  beadGLSL +
+  `
+uniform sampler2D depth;
+uniform float foamAmount;
+varying vec3 point,local,gradient;
+varying vec2 cell;
+varying float density,seed;
+void main(){
+  float alpha=density*sat(foamAmount);
+  if(alpha<.018 || gl_FragCoord.z>texelFetch(depth,ivec2(gl_FragCoord.xy),0).r)discard;
+  vec3 ray=normalize(cameraPosition-point);
+  vec3 n=normalize(gradient);
+  float scatter,flash;
+  if(cell.x<1.5){
+    float d=dot(cell,cell);
+    if(d>=1.)discard;
+    n=transpose(mat3(viewMatrix))*vec3(cell,sqrt(1.-d));
+    float rim=smoothstep(.24,.79,d);
+    flash=pow(max(0.,dot(reflect(-ray,n),sun)),26.);
+    scatter=.61+.38*rim;
+    alpha*=(.51+.41*rim+.24*flash)*(1.-smoothstep(.74,1.,d));
+  }else{
+    // Keep fine cells locked to the tumbling water. Average the rims
+    // once a pixel covers several bubbles, including distant breaks.
+    vec2 uv=1.73*(local.xy+vec2(.56,-.71)*local.z)+seed*vec2(.73,1.14);
+    float pixel=length(fwidth(uv));
+    float detail=1.-smoothstep(.006,.023,pixel);
+    vec2 bubble=swashBead(uv,seed, pixel)*detail;
+    scatter=.81+.17*seed-.33*bubble.y+.31*bubble.x;
+    flash=.19*bubble.x;
+    alpha*=smoothstep(.01,.61,abs(dot(n,ray)))*(.77+.19*bubble.x-.32*bubble.y);
+  }
+  if(alpha<.02)discard;
+  float light=visibility(point,vec3(0.,1.,0.));
+  float sky=.5+.5*n.y;
+  vec3 diffuse=ambient*(.64+.35*sky)+direct*light*(.15+.69*max(0.,dot(n,sun)));
+  vec3 color=diffuse*scatter+direct*light*flash;
+  gl_FragColor=vec4(storeLight(color),sat(alpha));
+}`
+
+export function foamClusters(scene, uniforms, capacity) {
+  const geometry = new T.InstancedBufferGeometry()
+  const core = new T.IcosahedronGeometry(1, 0)
+  const positions = [],
+    indices = []
+  // Share the twelve core vertices across the smooth normals.
+  const corners = new Map()
+  const v = new T.Vector3()
+  for (let i = 0; i < core.attributes.position.count; i++) {
+    v.fromBufferAttribute(core.attributes.position, i)
+    const key = v.toArray().join(',')
+    if (!corners.has(key)) {
+      corners.set(key, positions.length / 3)
+      positions.push(v.x, v.y, v.z)
+    }
+    indices.push(corners.get(key))
+  }
+  core.dispose()
+  for (let i = 2; i < 9; i++) {
+    const j = positions.length / 3
+    positions.push(-1, -1, i, 1, -1, i, -1, 1, i, 1, 1, i)
+    indices.push(j, j + 1, j + 2, j + 2, j + 1, j + 3)
+  }
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geometry.setIndex(indices)
+  function field(name) {
+    const attr = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4)
+    geometry.setAttribute(name, attr.setUsage(T.DynamicDrawUsage))
+    return attr
+  }
+  const parcel = field('parcel'),
+    roll = field('roll'),
+    foam = field('foam')
+  const material = new T.ShaderMaterial({
+    uniforms,
+    vertexShader: vertex,
+    fragmentShader: fragment,
+    transparent: true,
+    depthWrite: true,
+  })
+  const mesh = new T.Mesh(geometry, material)
+  mesh.frustumCulled = mesh.visible = false
+  mesh.renderOrder = 1
+  scene.add(mesh)
+  function draw(count) {
+    mesh.visible = count > 0
+    geometry.instanceCount = count
+    changedItems(parcel, count)
+    changedItems(roll, count)
+    changedItems(foam, count)
+  }
+  draw(0)
+  return { parcel, roll, foam, draw }
+}
