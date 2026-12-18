@@ -55,8 +55,12 @@ test('one increment per live publish including leading zeroes and rollover', () 
   for (const label of ['', 'dev', 'v1.1', 'v1.0009'])
     assert.throws(() => publishedCount('<span id="version">' + label + '</span>'))
   const marker = '<small id="version">dev</small>'
-  assert.equal(stampVersion(marker), marker.replace('dev', buildVersion))
-  assert.throws(() => stampVersion(marker + marker))
+  const loading = '<span id="loading-version">dev</span>'
+  const page = marker + loading
+  assert.equal(stampVersion(page), page.replaceAll('dev', buildVersion))
+  assert.throws(() => stampVersion(marker))
+  assert.throws(() => stampVersion(page + marker))
+  assert.throws(() => stampVersion(page + loading))
   assert.throws(() => stampVersion(''))
 })
 
