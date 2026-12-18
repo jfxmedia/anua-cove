@@ -4,6 +4,26 @@ import { pages, layered, surveyIndex, uploadPage } from './shore-pages.js'
 import * as T from 'three'
 import { clamp, smooth } from './coast.js'
 
+// The packed shore rate is signed metres per second. A steady current
+// can wet a face and carry foam without throwing new water into the air.
+export const minRise = 0.035,
+  fullRise = 0.11
+export function surfaceRise(signal, i) {
+  return (signal[4 * i + 3] - 128) / 252
+}
+export function impactLoad(rise) {
+  return smooth(minRise, fullRise, rise)
+}
+
+// A crest in a solved basin needs local momentum as well as a rising
+// surface. Neither offshore swell nor a shear maximum proves it is spilling.
+export function spillingAt(shore, i) {
+  return (
+    surfaceRise(shore.contact.signal, i) > minRise &&
+    Math.hypot(shore.velocityX[i], shore.velocityZ[i]) >= 0.24
+  )
+}
+
 const layers = 6
 export class ContactHistory {
   constructor(w, h, count = 1) {

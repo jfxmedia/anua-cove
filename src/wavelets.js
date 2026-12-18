@@ -1,4 +1,5 @@
 import { shorePagesGLSL } from './shore-pages.js'
+import { minRise, fullRise } from './rock-contact.js'
 // Local wave propagation over the scanned shore. The two most recent
 // displacements are signed fixed point, so the solver works on WebGL 2
 // without a float framebuffer or float blending on the phone.
@@ -110,13 +111,14 @@ void main(){
   vec2 approach=(shoreRead(currents,p-.23*inward,0.).rg*255.-128.)/80.;
   float speed=max(.0,dot(approach,inward));
   float exposed=max(max(exposureAt(E),exposureAt(W)),max(exposureAt(N),exposureAt(S)));
-  float load=exposed*smoothstep(.004,.026,column)*smoothstep(.04,.34,speed);
+  float rise=(signal.a*255.-128.)/252.;
+  float load=exposed*smoothstep(.004,.026,column)*smoothstep(.24,.34,speed)*
+             smoothstep(${minRise},${fullRise},rise);
   float head=min(min(.048,.54*column),.84*speed*speed/19.62);
   // Damped approach to a bounded height. A steady current must not add
   // another impulse on every tick. The existing wave step spreads the rise.
   velocity+=load*(.14*(head-h)-.31*velocity);
-  float rise=(signal.a*255.-128.)/126.;
-  float drive=sqrt(signal.g)*(.68+.32*smoothstep(-.32,.38,rise));
+  float drive=sqrt(signal.g)*(.68+.32*smoothstep(-.16,.19,rise));
   // Don't double-drive a stair step or keep ringing on the ebb. At
   // low depth the shortest period would span only three grid cells.
   float phase=sin(2.7*p.x+.82*p.y)+.52*sin(5.6*p.y-1.5*p.x);

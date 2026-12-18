@@ -86,12 +86,13 @@ test('Rock contours have circular offsets with no cross-page or row wrap', () =>
 })
 
 const pebble = { x: 0, z: 0, floor: 0, top: 0.05, radius: 0.042 }
-function impact(u, v, level = 0.032, sites = [{ ...pebble }]) {
+function impact(u, v, level = 0.032, sites = [{ ...pebble }], rise = 0.2) {
   const drops = [],
     foam = []
+  const signal = new Uint8Array(4 * 48 * 36)
   const shore = {
     rocks: { impacts: sites },
-    contact: { splash() {} },
+    contact: { signal, splash() {} },
     w: 48,
     pages: 1,
     last: 0,
@@ -101,13 +102,33 @@ function impact(u, v, level = 0.032, sites = [{ ...pebble }]) {
     bubbles: (...args) => foam.push(args),
   }
   const sheets = rockSheets(shore)
-  function step(t) {
+  function step(t, rate = rise) {
+    for (const site of sites) signal[4 * site.i + 3] = Math.round(128 + 252 * rate)
     shore.last = t
     sheets.step(t, { x: 0, z: 0 }, (d) => drops.push(d))
   }
   step(0)
   return { drops, foam, sheets, step }
 }
+
+test('steady flow past a wet stone stays clear and a fresh rise can strike only once', () => {
+  const face = { x: 0, z: 0, y: 0.02, nx: 0, nz: -1, floor: -0.02 }
+  for (const site of [{ ...pebble }, face]) {
+    const { sheets, foam, drops, step } = impact(0, 0.64, 0.032, [site], 0)
+    for (let j = 1; j <= 90; j++) step(j / 30, 0.016 * Math.sin(j / 9))
+    assert.equal(sheets.fans.length + drops.length + foam.length, 0)
+    step(3.1, 0.18)
+    assert.equal(sheets.fans.length, 1)
+    const count = drops.length
+    assert(count > 0)
+    step(4.2, 0.16)
+    assert.equal(drops.length, count)
+    assert.equal(foam.length, 1)
+    step(4.3, -0.1)
+    step(4.4, 0.18)
+    assert.equal(foam.length, 2)
+  }
+})
 
 test('Only an exposed, wet obstacle with sufficient normal impact speed releases a fan', () => {
   const wall = { x: 0, z: 0, y: 0.02, nx: 0, nz: -1, floor: -0.02 }
@@ -192,7 +213,7 @@ test('a rising crest feeds one attached film, follows the slope and drains to th
     w: 48,
     pages: 1,
     last: 0,
-    contact: { splash: (...args) => wet.push(args) },
+    contact: { signal: new Uint8Array(4 * 48 * 36).fill(180), splash: (...args) => wet.push(args) },
     bubbles: (...args) => foam.push(args),
     level: () => level,
     velocityX: new Float32Array(48 * 36),
@@ -251,7 +272,7 @@ test('a large wave carries the free rim above the last scanned ledge without a m
     velocityX: new Float32Array(48 * 36),
     velocityZ: new Float32Array(48 * 36).fill(1.8),
     level: (x, z, t) => Math.min(0.75, 0.04 + 4 * t),
-    contact: { splash() {} },
+    contact: { signal: new Uint8Array(4 * 48 * 36).fill(254), splash() {} },
     bubbles() {},
   }
   const jets = rockSheets(shore)

@@ -15,7 +15,7 @@ function fixture(impacts = []) {
     velocityZ: new Float32Array(48 * 36).fill(1.2),
     level: () => hit.y,
     bubbles() {},
-    contact: { splash() {} },
+    contact: { signal: new Uint8Array(4 * 48 * 36).fill(180), splash() {} },
   }
   const sheets = rockSheets(shore)
   const pos = new BufferAttribute(new Float32Array((fanStrips + crossingStrips) * 2 * rows * 3), 3)

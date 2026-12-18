@@ -233,6 +233,36 @@ test('spray inherits the moving waterline between survey cells and bounds steep 
   }
 })
 
+test('high shear and a slowly rising eddy do not eject droplets at a rock or crest', () => {
+  const s = flat(24)
+  const i = 12 + 9 * s.w
+  const p = { x: 0, z: 0 }
+  const data = new Uint8Array(4 * s.pageSize)
+  data.set([128, 255], 4 * i)
+  s.flow.map = { image: { data } }
+  s.flow.distance[i] = 1
+  s.surge = new Float32Array(s.pageSize).fill(1)
+  s.current = new Uint8Array(4 * s.pageSize).fill(255)
+  s.cells = [{ ...p, i, fx: 0, fz: 1, y: -0.12 }]
+  s.rocks = { outlets: [] }
+  s.local = () => ({ index: () => i })
+  s.level = () => 0.06
+  const spray = rockSpray(s, false)
+  const drops = []
+  const currents = [
+    [0.16, 0.2],
+    [0.6, 0.027],
+    [0.6, 0.2],
+  ]
+  for (const [k, [speed, rate]] of currents.entries()) {
+    s.velocityZ[i] = -speed
+    s.contact.signal[4 * i + 3] = Math.round(128 + 252 * rate)
+    for (let j = 0; j < 90; j++) spray.step(3 * k + j / 30, p, (d) => drops.push(d))
+    if (k < 2) assert.equal(drops.length, 0)
+  }
+  assert(spray.total > 0 && spray.lipTotal > 0)
+})
+
 test('a redirected current can strike the lee side of a rock once, only while rising', () => {
   const s = flat(24)
   const i = 12 + 8 * s.w

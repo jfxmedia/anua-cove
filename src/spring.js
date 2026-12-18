@@ -1,6 +1,7 @@
 import { channelBounds, channelWeight, head, section, vent } from './spring-layout.js'
 import { land, clamp, smooth } from './coast.js'
 import { ShallowWater } from './shallow-water.js'
+import { impactLoad } from './rock-contact.js'
 import { cachedSample, seaLevel, tide } from './surf.js'
 
 const { max, min, exp, abs, sin } = Math
@@ -163,6 +164,12 @@ export class Spring {
       bytes[4 * i + 3] = Math.round(255 * clamp(this.foam[i]))
     }
   }
+  // Both integrators leave the pre-step surface in head. Shear alone
+  // moves silt and old bubbles, but only a rising front entrains new air.
+  impact(i) {
+    const { bed, depth, head } = this.model
+    return impactLoad((depth[i] + bed[i] - head[i]) / this.dt)
+  }
   transport() {
     const { model: m, dt, w, foam, nextFoam: next } = this
     const { u, v, depth, c } = m,
@@ -187,6 +194,7 @@ export class Spring {
         (0.73 * max(0, crush) + 0.44 * shear + 0.35 * mixing) * smooth(0.005, 0.067, depth[i]),
       ))
       const air =
+        this.impact(i) *
         (1 - 0.89 * c[i]) *
         smooth(0.093, 0.58, power) *
         smooth(0.07, 0.88, abs(vz) + abs(vx) + max(0, crush))
