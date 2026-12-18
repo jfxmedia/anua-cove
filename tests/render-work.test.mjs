@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
+import { rayReach } from '../src/caustics.js'
 import { rayGrid } from '../src/ray-grid.js'
 import { mipLevelCount } from '../gpu/textures.js'
 import { compile } from '../tools/gpu-shaders.mjs'
@@ -18,6 +19,34 @@ test('explicit sample bounds keep the upper trilinear level and honor small targ
   assert.equal(mipLevelCount(t, 35, 88), 3)
   t.generateMipmaps = false
   assert.equal(mipLevelCount(t, 1280, 1600), 1)
+})
+
+test('sunlight tile bounds include refraction on steep and back-facing waves', () => {
+  assert.equal(rayReach(0), 1 / 0.36)
+  assert(rayReach(0.89, 0.1) < rayReach(0.89))
+  for (let i = 0; i <= 64; i++) {
+    const y = i / 64
+    const incident = new T.Vector3(-Math.sqrt(1 - y * y), -y, 0)
+    for (const x of [-100, -3, -1, 0, 1, 3, 100]) {
+      for (const z of [0, 0.5, 2, 40]) {
+        const normal = new T.Vector3(x, 1, z).normalize()
+        // GLSL refract(I, N, eta) with the projector's air-to-water ratio.
+        const eta = 1 / 1.333
+        const dot = normal.dot(incident)
+        const k = 1 - eta * eta * (1 - dot * dot)
+        const ray = incident
+          .clone()
+          .multiplyScalar(eta)
+          .addScaledVector(normal, -eta * dot - Math.sqrt(k))
+        const horizontal = Math.hypot(ray.x, ray.z)
+        for (const slope of [0, 0.1, 0.5, 2]) {
+          const travel = horizontal / Math.max(0.36, -ray.y - horizontal * slope)
+          assert(travel <= rayReach(y, slope) + 1e-10)
+          assert(travel <= rayReach(y) + 1e-10)
+        }
+      }
+    }
+  }
 })
 
 test('the projector keeps each original oriented triangle and its surveyed slope at block boundaries', () => {
@@ -45,23 +74,6 @@ test('the projector keeps each original oriented triangle and its surveyed slope
       assert.equal(grid.attributes.bedSlope.getY(i), slope(row))
     }
   }
-})
-
-test('the water preset specializes fragment slopes without changing vertex work', () => {
-  const p = compile({
-    defines: {},
-    vert: 'void main(){gl_Position=vec4(position,1.);}',
-    frag: `uniform bool fineSurface;
-      void main(){
-        float slope=.1;
-        if(fineSurface && gl_FragCoord.y<7.)slope=sin(gl_FragCoord.x);
-        gl_FragColor=vec4(slope);
-      }`,
-  })
-  assert(p.surfaceVariant)
-  assert.match(p.fragment, /@id\(1\) override fineSurface: bool/)
-  assert.doesNotMatch(p.vertex, /fineSurface/)
-  assert(!p.uniforms.some((u) => u.name === 'fineSurface'))
 })
 
 test('mirror clipping uses a pipeline override without dropping independent cutouts', () => {

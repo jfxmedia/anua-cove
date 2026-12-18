@@ -31,11 +31,12 @@ test('The PC and phone retain different local settings and can return to native'
   assert.equal(saveResolution(pc, 22), false)
 })
 
-test('handheld Auto starts fresh while explicit percentages, including native, stay fixed', () => {
+test('handhelds start at native and only adapt if the player explicitly chooses Auto', () => {
   const map = new Map()
   const storage = { getItem: (k) => map.get(k), setItem: (k, v) => map.set(k, v) }
-  assert.equal(readResolution(null, true), 'auto')
-  assert.equal(readResolution(storage, true), 'auto')
+  assert.equal(readResolution(null, true), 100)
+  assert.equal(readResolution(storage, true), 100)
+  assert.equal(readResolution({ getItem: () => 'damaged' }, true), 100)
   for (const value of [...percentages, 'auto']) {
     assert(saveResolution(storage, value))
     assert.equal(readResolution(storage, true), value)
@@ -89,8 +90,7 @@ test('effects persist independently of the view and only choose integral project
     assert.equal(readEffects(storage, false), choice)
     assert.equal(readResolution(storage), 80)
     assert.equal(preset.caustics % 8, 0)
-    assert.equal(preset.rays % 4, 0)
-    assert.equal(preset.rays, preset.caustics * (choice === 'full' ? 0.5 : 0.375))
+    assert.equal(preset.caustics / 2, { full: 640, balanced: 512, economy: 400 }[choice])
   }
   for (const bad of ['__proto__', 'constructor', 'toString', '', null]) {
     assert.equal(saveEffects(storage, bad), false)

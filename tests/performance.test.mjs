@@ -29,6 +29,21 @@ test('tiled triangles use all three corners, independent passes and stable uploa
   tiles.dispose()
 })
 
+test('splitting dense water tiles preserves draw order and culls partial rows', () => {
+  const grid = new T.PlaneGeometry(4, 4, 8, 8).rotateX(-Math.PI / 2)
+  assert.throws(() => tileIndex(grid, 2, undefined, null, 0), RangeError)
+  const original = tileIndex(grid.clone(), 2).select(null)
+  const mesh = new T.Mesh(grid)
+  const tiles = tileIndex(grid, 2, undefined, mesh, 4)
+  const all = tiles.select(null)
+  assert.deepEqual(all.index.array, original.index.array)
+  assert.equal(mesh._multiDrawCount, 1)
+  const partial = tiles.select({ intersectsBox: (b) => b.min.z < -1.25 })
+  assert(partial.drawRange.count > 0 && partial.drawRange.count < original.drawRange.count / 2)
+  assert.equal(tiles.select(null).drawRange.count, original.drawRange.count)
+  assert.equal(mesh._multiDrawCount, 1)
+})
+
 test('turning around restores culled instances with their own colors and shadows', () => {
   const mesh = new T.InstancedMesh(
     new T.BoxGeometry(),
@@ -82,6 +97,7 @@ swellTest(
       s.data,
       s.current,
       s.atlas.image.data,
+      s.contact.dose,
       s.contact.bytes,
       s.contact.signal,
       s.pool.model.depth,

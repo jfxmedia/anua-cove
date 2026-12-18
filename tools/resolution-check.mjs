@@ -75,9 +75,13 @@ async function persist(touch, percent) {
   })
   await page.goto(site)
   await ready(page)
-  await checkSize(page, 100, touch ? 'auto' : '100')
-  if (touch) await page.tap('#settings')
-  else await page.click('#settings')
+  await checkSize(page, 100)
+  if (touch) {
+    await page.tap('#settings')
+    await page.selectOption('#renderScale', 'auto')
+    await checkSize(page, 100, 'auto')
+    assert.equal(await page.evaluate(() => localStorage.getItem('anua.renderScale')), 'auto')
+  } else await page.click('#settings')
   const reflections = page.locator('#reflections')
   assert.equal(await reflections.inputValue(), touch ? 'adaptive' : 'standard')
   const effects = page.locator('#effectScale')
@@ -106,7 +110,22 @@ async function persist(touch, percent) {
     await checkSize(page, percent)
     await page.tap('#settings')
     await page.screenshot({ path: out + '/landscape.png' })
-    assert(await page.locator('#panel').evaluate((el) => el.scrollHeight <= el.clientHeight + 1))
+    // The help paragraph can scroll on short screens. All the controls
+    // should fit before scrolling, with help reachable at the bottom.
+    assert(
+      await page.locator('#panel').evaluate((el) => {
+        const box = el.getBoundingClientRect()
+        const visible = [...el.querySelectorAll('button,select,input,summary')].filter((item) =>
+          item.checkVisibility(),
+        )
+        const fit = visible.every((item) => {
+          const r = item.getBoundingClientRect()
+          return r.top >= box.top && r.bottom <= box.bottom && r.left >= box.left && r.right <= box.right
+        })
+        el.scrollTop = el.scrollHeight
+        return fit && el.querySelector('p.phone').getBoundingClientRect().bottom <= box.bottom + 1
+      }),
+    )
   }
   assert.deepEqual(errors, [])
   await page.close()

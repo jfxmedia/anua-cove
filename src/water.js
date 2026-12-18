@@ -83,7 +83,6 @@ vec3 advect(vec2 p,vec2 v,float rate,float scale,float seed){
  vec3 g=foamAt((p-offset*(b-.5))*scale+vec2(.34,.7)).rgb;
  return foamBlend(f,g,smoothstep(.0,1.,abs(2.*a-1.)));
 }
-uniform bool fineSurface;
 uniform vec2 size,clip;
 uniform mat4 reflectionVP,worldToBoat;
 uniform sampler2D mirror,under,depth;
@@ -174,10 +173,12 @@ void main(){
  vec2 away=(flow.rg-vec2(.502))*2.;
  float eddy=1.-smoothstep(.03,1.08,edge);
  float swirl=max(.36*history.a,eddy);
- vec4 transported=shoreRead(currentMap,p,0.);
- if(currentBlend<1. && validFlow*live>0.)
-   transported=mix(shoreRead(currentMap,p,2.),transported,currentBlend);
  validFlow*=live;
+ vec4 transported=vec4(0.);
+ if(validFlow>0.){
+   transported=shoreRead(currentMap,p,0.);
+   if(currentBlend<1.)transported=mix(shoreRead(currentMap,p,2.),transported,currentBlend);
+ }
  vec2 velocity=(transported.rg*255.-128.)/80.*validFlow;
  float collision=transported.a*validFlow;
  float liveBreak=breakerStrength(vec3(crest,pulse),waterDepth,crest-waterDepth);
@@ -249,21 +250,24 @@ void main(){
  vec2 sparkle=chopAt(mat2(.72,-.69,.69,.72)*p*2.41-drift*.44+b*.086).gr-.5;
  vec2 localGradient=gradient;
  #ifndef MOBILE
- // Full refines the interpolated wave slope per pixel close to the eye.
- // The other presets reuse the vertex derivatives and retain per-pixel
- // wind, impact rings, capillaries and foam.
- if(fineSurface && here<7.)localGradient=mix(seaGradient(p,t),gradient,smoothstep(3.,7.,here));
+ // Evaluate continuous slopes close to the eye. Reflected sun and the
+ // lensing of the bottom stay smooth across triangle boundaries.
+ if(here<7.)localGradient=mix(seaGradient(p,t),gradient,smoothstep(3.,7.,here));
  #endif
- vec2 slope=lensSlope(p,localGradient,waterDepth,t)+(.083+.12*shore)*(a+.76*b+.53*c+.36*sparkle);
+ // Only the transition needs both slope fields. Keep the same blend
+ // and sample positions, including the full wind spectrum up close.
  float offshore=smoothstep(5.,21.,here);
- // Filter by the area a pixel covers on the sea. A grazing ray spans
- // more wavelets than a downward one at the same distance.
- float texels=.173*foamWidth();
- float area=abs(dx.x*dy.y-dx.y*dy.x)*texels*texels;
- float lod=clamp(.5*log2(max(1.,area)),.0,5.75);
- vec2 seaA=chopAt(p*vec2(.154,.194)-drift*.37,lod).rg-.5;
- vec2 seaB=chopAt(mat2(.73,.68,-.68,.73)*p*.061+drift*.122,max(.0,lod-1.5)).rg-.5;
- slope=mix(slope,seaA*.48+seaB*.36+gradient*.45,offshore);
+ vec2 slope=vec2(0.);
+ if(offshore<1.)slope=lensSlope(p,localGradient,waterDepth,t)+(.083+.12*shore)*(a+.76*b+.53*c+.36*sparkle);
+ if(offshore>0.){
+   // A grazing pixel covers more wavelets than a downward one.
+   float texels=.173*foamWidth();
+   float area=abs(dx.x*dy.y-dx.y*dy.x)*texels*texels;
+   float lod=clamp(.5*log2(max(1.,area)),.0,5.75);
+   vec2 seaA=chopAt(p*vec2(.154,.194)-drift*.37,lod).rg-.5;
+   vec2 seaB=chopAt(mat2(.73,.68,-.68,.73)*p*.061+drift*.122,max(.0,lod-1.5)).rg-.5;
+   slope=mix(slope,seaA*.48+seaB*.36+gradient*.45,offshore);
+ }
  // The resolved pressure waves turn the same facets that bend sunlight.
  float local=smoothstep(.007,.095,waterDepth)*(1.-smoothstep(7.,17.,here));
  vec2 rebound=scatter.xy*local;
@@ -920,6 +924,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
       return b
     },
     supportsTileBatches(renderer) ? plane : null,
+    // A few rows per span on the dense beach grid. Sparse offshore tiles
+    // keep their existing size and order, including horizon depth ties.
+    192,
   )
   const waterScene = new T.Scene()
   const copy = new T.Mesh(

@@ -133,38 +133,57 @@ function residentTiles(mesh, geometry, src, tiles) {
 // Cluster existing triangles by the position of one corner, then bound
 // all three. Keep the shared vertex attributes, including all original
 // normals and UVs. No per-frame copying unless a tile changes visibility.
-export function tileIndex(geometry, size, expand = (b) => b, batchMesh = null) {
+// Split dense clusters into contiguous spans to cull partial rows without
+// changing the draw order of overlapping triangles at a shared depth.
+export function tileIndex(
+  geometry,
+  size,
+  expand = (b) => b,
+  batchMesh = null,
+  maxTriangles = Infinity,
+) {
+  if (maxTriangles !== Infinity && !(Number.isInteger(maxTriangles) && maxTriangles > 0))
+    throw new RangeError('Tile spans must contain a positive, whole number of triangles')
   const a = geometry.index.array,
     p = geometry.attributes.position
   const n = Math.min(geometry.drawRange.count, a.length)
-  const tiles = [],
-    map = new Map(),
-    v = new T.Vector3()
+  const clusters = [],
+    map = new Map()
   const belongs = new Uint32Array(n / 3)
   for (let j = 0; j < n; j += 3) {
     const id = Math.floor(p.getX(a[j]) / size) + 65536 * Math.floor(p.getZ(a[j]) / size)
-    let tile = map.get(id)
-    if (!tile) {
-      tile = { id: tiles.length, box: new T.Box3(), count: 0 }
-      map.set(id, tile)
-      tiles.push(tile)
+    let cluster = map.get(id)
+    if (!cluster) {
+      cluster = { id: clusters.length, count: 0 }
+      map.set(id, cluster)
+      clusters.push(cluster)
     }
-    belongs[j / 3] = tile.id
-    for (let k = 0; k < 3; k++) tile.box.expandByPoint(v.fromBufferAttribute(p, a[j + k]))
-    tile.count += 3
+    belongs[j / 3] = cluster.id
+    cluster.count += 3
   }
   const src = new a.constructor(n)
   let start = 0
-  for (const tile of tiles) {
-    tile.start = tile.cursor = start
-    start += tile.count
-    tile.box = expand(tile.box)
+  for (const cluster of clusters) {
+    cluster.cursor = start
+    start += cluster.count
   }
   for (let j = 0; j < n; j += 3) {
-    const tile = tiles[belongs[j / 3]]
-    src[tile.cursor++] = a[j]
-    src[tile.cursor++] = a[j + 1]
-    src[tile.cursor++] = a[j + 2]
+    const cluster = clusters[belongs[j / 3]]
+    src[cluster.cursor++] = a[j]
+    src[cluster.cursor++] = a[j + 1]
+    src[cluster.cursor++] = a[j + 2]
+  }
+  const tiles = [],
+    v = new T.Vector3()
+  start = 0
+  for (const { cursor: end } of clusters) {
+    while (start < end) {
+      const count = Math.min(end - start, 3 * maxTriangles)
+      const box = new T.Box3()
+      for (let j = start; j < start + count; j++) box.expandByPoint(v.fromBufferAttribute(p, src[j]))
+      tiles.push({ start, count, box: expand(box, src, start, count) })
+      start += count
+    }
   }
   if (batchMesh) return residentTiles(batchMesh, geometry, src, tiles)
   for (const tile of tiles) tile.indices = src.subarray(tile.start, tile.start + tile.count)

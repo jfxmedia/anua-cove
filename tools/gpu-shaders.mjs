@@ -153,11 +153,6 @@ export function compile(program, debug = () => {}) {
   // discard. Never fold actual leaf cutouts or the moving waterline.
   const mirrorVariant = fields.get('reflected') === 'bool' && uses(f, 'reflected') && !uses(v, 'reflected')
   if (mirrorVariant) fields.delete('reflected')
-  // Let the GPU compiler remove all four fragment wave evaluations when
-  // the preset uses the slopes already supplied by the vertex stage.
-  const surfaceVariant =
-    fields.get('fineSurface') === 'bool' && uses(f, 'fineSurface') && !uses(v, 'fineSurface')
-  if (surfaceVariant) fields.delete('fineSurface')
   const uniforms = []
   let slots = 1,
     globals = '',
@@ -241,7 +236,6 @@ export function compile(program, debug = () => {}) {
         header += 'layout(constant_id=0) const bool mirrorPass=false; bool reflected;\n'
         enter += 'reflected=mirrorPass;\n'
       }
-      if (surfaceVariant) header += 'layout(constant_id=1) const bool fineSurface=true;\n'
       header += 'layout(location=0) out vec4 outColor;\n'
       body = body.replaceAll('gl_FragColor', 'outColor')
     }
@@ -292,7 +286,6 @@ export function compile(program, debug = () => {}) {
     vertex,
     fragment,
     mirrorVariant: mirrorVariant || undefined,
-    surfaceVariant: surfaceVariant || undefined,
     slots,
     attributes,
     uniforms,
