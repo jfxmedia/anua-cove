@@ -111,6 +111,9 @@ export function surfContact(s) {
   const events = Array.from({ length: 4 }, () => ({}))
   const hit = { nx: 0, nz: 0, lift: 0 }
   const indices = new Int32Array(size * size)
+  // Queue one tangent per fresh collision. Apply after all cells have
+  // solved so foam cannot cascade down a row or trigger another splash.
+  const fans = new Float32Array(3 * indices.length)
   let pressure = new Float32Array(indices.length),
     previous = new Float32Array(indices.length)
   let old = new Float32Array(2 * size * size),
@@ -154,6 +157,17 @@ export function surfContact(s) {
     }
     if (changed) s.atlas.needsUpdate = true
   }
+  function spread(cell, amount) {
+    const k = 2 * cell + 1
+    if (amount <= next[k]) return
+    const i = indices[cell]
+    if (i < 0 || (i >= s.pageSize ? !s.sectors.outer : !s.sectors.cove)) return
+    const d = thickness(s, i)
+    if (d < 0.006 || d > 0.58) return
+    next[k] = amount
+    const at = left + (cell % size) + (top + Math.floor(cell / size)) * atlas.width
+    atlas.data[4 * at + 3] = Math.round(255 * amount)
+  }
   function advance(p, crest) {
     const time = s.last
     if (last === time) return
@@ -172,7 +186,8 @@ export function surfContact(s) {
     const settle = fresh ? 0 : Math.exp(-dt / 0.19)
     const w = s.w,
       signal = s.contact.signal
-    let count = 0
+    let count = 0,
+      fanCount = 0
     const moved = fresh || dx !== 0 || dz !== 0
     pressure.fill(0)
     let visible = false
@@ -251,6 +266,14 @@ export function surfContact(s) {
         // Only newly entrained air can eject spray. A second fold can
         // form in older foam before the first patch has drained away.
         if (fresh || fold < 0.32 || fold - remnant < 0.24) continue
+        // Split the projected width of an 11 cm fringe between grid axes.
+        // A weak or lingering fold leaves the surrounding water clear.
+        const fringe = 0.11 * scale * smooth(0.24, 0.95, fold - remnant)
+        if (fringe > 0.002) {
+          fans[fanCount++] = k / 2
+          fans[fanCount++] = fringe * hit.nz * hit.nz
+          fans[fanCount++] = fringe * hit.nx * hit.nx
+        }
         const distance2 = (x - p.x) ** 2 + (z - p.z) ** 2
         const power = 0.52 * fold * (1 - smooth(4, 36, distance2))
         if (power <= 0.14) continue
@@ -277,6 +300,14 @@ export function surfContact(s) {
         event.nz = hit.nz
         event.along = 0.5 * hit.along
       }
+    }
+    for (let j = 0; j < fanCount; j += 3) {
+      const cell = fans[j]
+      const col = cell % size
+      if (col > 0) spread(cell - 1, fans[j + 1])
+      if (col < size - 1) spread(cell + 1, fans[j + 1])
+      if (cell >= size) spread(cell - size, fans[j + 2])
+      if (cell < indices.length - size) spread(cell + size, fans[j + 2])
     }
     const saved = previous
     previous = pressure
