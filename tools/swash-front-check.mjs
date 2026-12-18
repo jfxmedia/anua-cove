@@ -72,9 +72,43 @@ export async function checkSwashFront(page) {
         value=vec4(crestAir(vec2(.11,.06),1.,1.,1.),crestAir(vec2(.11,-.2),.25,1.,1.),
                    crestAir(vec2(.11,.65),.25,1.,1.),crestAir(vec2(.11,.06),.25,0.,0.));
       }
+      if(k==20){
+        // Sweep from a clear centre into a wall on the same retreating sheet.
+        float wall=float(i)/127.;
+        value=vec4(backwashWeb(.10,.035,-.02,.045,vec3(wall,.25,.36)),
+                   backwashWeb(.04,.035,-.02,.045,vec3(wall,.25,.36)));
+      }
+      if(k==21){
+        // No old film on uncharged, dry or deep cells, or on a fresh rising face.
+        vec3 full=vec3(1.);
+        value=vec4(backwashWeb(.0,.04,-.02,.03,full).x,
+                   backwashWeb(.15,.04,-.02,.0,full).x,
+                   backwashWeb(.15,.04,-.02,.32,full).x,
+                   backwashWeb(.15,.04,.12,.03,full).x);
+      }
+      if(k==22){
+        // Isolate the two signs of retreat at equal depth and foam supply.
+        float rate=float(i)*.001;
+        vec3 full=vec3(1.);
+        value=vec4(backwashWeb(.10,rate,0.,.05,full).x,
+                   backwashWeb(.10,-rate,0.,.05,full).x,
+                   backwashWeb(.10,0.,-rate,.05,full).x,
+                   backwashWeb(.10,0.,rate,.05,full).x);
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 20)
+  const rows = await readProfiles(page, shader, 23)
+  assert(rows[21].every((v) => v === 0))
+  for (let i = 0; i < 128; i++) {
+    const [wet, wall, drained, thin] = rows[20].slice(i * 4, i * 4 + 4)
+    assert(wet === 1 && drained > 0 && drained < wet && thin <= wall)
+    if (i < 50) assert.equal(wall, 0)
+    if (i === 78) assert(wall > thin)
+    if (i > 105) assert.equal(thin, 1)
+    const [downhill, uphill, falling, rising] = rows[22].slice(i * 4, i * 4 + 4)
+    assert(downhill >= uphill && falling >= rising)
+    if (i > 60) assert(downhill > uphill && falling > rising)
+  }
   // Air forms on the upper turn before the lip drops. The high point
   // moves back as the curl folds. Keep the underside and calm gaps clear.
   assert(rows[19].every((v) => v === 0))

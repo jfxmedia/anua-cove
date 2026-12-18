@@ -778,6 +778,29 @@ void main(){
    float clearFilm=(1.-smoothstep(.036,.136,waterDepth))*sheetAir;
    holes=max(holes,clearFilm*(1.-strands)*(.87-.43*raft.g));
    foam*=1.-open*holes;
+   // Backwash runs downhill in the local bed frame, even on a curved
+   // shore. Use the same advected samples as the roller. A new impact
+   // takes over as the two sheets meet, without seeding a second rim.
+   float returning=open*(1.-channel)*(1.-eddy)*live*sat(foamAmount);
+   if(returning>.001 && solved.x>.012 && waterDepth<.26){
+     float downhill=-dot(velocity,gradient-depthSlope);
+     vec2 filmWeb=backwashWeb(solved.x,downhill,pulse.y,waterDepth,vec3(g.g,f.g,microFilm.g));
+     float keep=returning*filmWeb.x*smoothstep(.001,.009,column);
+     // Perforate wide junctions with the smaller drifting network.
+     // Below its resolution retain average coverage to avoid flicker.
+     float pores=smoothstep(.09,.54,.62*web+.24*cellular+.14*pinholes);
+     float links=filmWeb.y*mix(.78,.19+.81*pores,resolved);
+     float fine=1.-smoothstep(.004,.012,pixelWidth);
+     float rim=0.;
+     if(keep*fine>.01 && g.g>.10){
+       vec2 cell=filmBeads(.86*(p+.01*rebound),vec2(0.),0.,.67*t,.86*pixelWidth,.86*paths,exchange,1.);
+       float beads=fine*smoothstep(.10,.49,g.g)*smoothstep(.17,.57,.62*bubbles+.38*f.g);
+       rim=cell.x*beads;
+       links=max(rim,links*(1.-.87*beads*cell.y));
+     }
+     foam=mix(foam,max(.16*foam,links*(.84+.16*bubbles)),keep);
+     white=mix(white,fill+ivory*(1.19+.52*rim)+.13*fill*web,keep*links);
+   }
    // The collapsing face briefly shades the dense foam at its foot.
    // The elevated skin and the loose beads still receive direct light.
    float foot=onSand*burst*broad*smoothstep(.12,.51,length(localGradient));

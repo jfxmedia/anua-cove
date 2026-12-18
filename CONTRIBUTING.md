@@ -63,7 +63,7 @@ Keep the next step with the task or draft PR so a fresh chat can recover it. Use
 
 End every final response with a short, playable MP4 of the relevant area in the latest local game. This applies to questions, audits and documentation too. Reuse a verified current clip if the visuals are unchanged. For visual changes, capture the result and repeat the shot with the same settings and simulation times for before and after. Share the MP4s directly in the session. Keep the clips out of the public repository and site.
 
-For water, build with `npm run build` and serve the local game with `npm start`. From a second shell run `node tools/water-clip.mjs shore pools`. Select only the shots needed from `shore` (low beach), `pools` (eastern rocks), `swash` (higher beach) and `stream` (quiet pebbles). Use the same `PORT` in both shells. The tool needs Chromium and FFmpeg with libx264.
+For water, build with `npm run build` and serve the local game with `npm start`. From a second shell run `node tools/water-clip.mjs shore pools`. Select only the shots needed from `shore` (low beach), `backwash` (same view into the next wave), `pools` (eastern rocks), `swash` (higher beach) and `stream` (quiet pebbles). Use the same `PORT` in both shells. The tool needs Chromium and FFmpeg with libx264.
 
 The tool saves the WebGPU frames, MP4 and shot settings under a unique ignored `captures/water-*` directory. It steps the local simulation at fixed times for playback at 24 fps. To check framing quickly, use `CLIP_FRAMES=1 node tools/water-clip.mjs shore`. Report the renderer and settings separately from physical device frame rates.
 
