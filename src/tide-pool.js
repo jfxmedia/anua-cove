@@ -5,6 +5,8 @@ import * as T from 'three'
 import { clamp, land, smooth } from './coast.js'
 import { cachedSample, seaLevel, tide, breakerStrength } from './surf.js'
 import { FoamDrift } from './foam-drift.js'
+import { impactLoad, minRise } from './rock-contact.js'
+import { coveImpact } from './cove-impact.js'
 import { FoamTrails } from './foam-trails.js'
 import { pileUp, SurfaceRoller } from './swash-roller.js'
 import { ShallowWater } from './shallow-water.js'
@@ -235,6 +237,7 @@ export class TidePool {
     this.time = null
     this.moved = false
     this.model.reset(0)
+    this.churn?.reset()
     this.trails.reset()
     this.curl.fill(0)
     this.shear.fill(0)
@@ -397,6 +400,8 @@ export class TidePool {
       // speed. Only opposing components of two wet flows count.
       let fold = 0
       const rise = (d - previousDepth[i]) / dt
+      if (this.churn && rise > minRise && previousDepth[i] > 0.008)
+        coveImpact(this.churn, i, impactLoad(rise))
       const sand = this.porous && !this.solid[i]
       const shallow = !sand ? 1 : rise > 0.015 ? shallowBreak(d, rise) : 0
       if (shallow && rise > 0.015 && d > 0.01 && previousDepth[i] > 0.01 && weight[i] === 1) {
@@ -595,6 +600,7 @@ export class TidePool {
       this.time = t - 0.2
       this.drift?.reset()
       this.roller?.reset()
+      this.churn?.reset()
     }
     let count = 0
     while (this.time + dt <= t + 1e-7) {
