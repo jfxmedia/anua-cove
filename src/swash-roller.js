@@ -1,4 +1,5 @@
 import { smooth } from './coast.js'
+import { meetingDrift } from './beach-flow.js'
 
 // Restore part of a short jump smeared over several cells by the hydrostatic
 // solver. Only the first compression of two wet, inward-moving sheets loads
@@ -103,7 +104,10 @@ export class SurfaceRoller {
     const source = fold * drive * smooth(0.004, 0.018, feed) * smooth(0.06, 0.32, incoming - ahead)
     if (source < 0.005) return
     const side = nx * v[i] - nz * u[i]
-    this.front?.launch(i, nx, nz, jump, incoming, ahead, speed, side, source)
+    // The roller can still overrun the slower contact. Only the air
+    // caught at the toe turns up against the opposing momentum flux.
+    const drift = ahead < 0 ? meetingDrift(incoming, ahead, d, feed) : speed
+    this.front?.launch(i, nx, nz, jump, incoming, ahead, speed, side, source, undefined, drift)
     const old = this.air[i]
     const share = source / (source + old)
     this.u[i] += share * (speed * nx - side * nz - this.u[i])

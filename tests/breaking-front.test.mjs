@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Scene } from 'three'
+import { meetingDrift } from '../src/beach-flow.js'
 import { breakingFront } from '../src/breaking-front.js'
 import { TidePool } from '../src/tide-pool.js'
 import { sandBounds } from '../src/wave-layout.js'
@@ -108,6 +109,33 @@ test('backwash adds lift, the sheet falls under gravity and rising water swallow
   assert(lifting.reduce((sum, rise) => sum + rise, 0) / lifting.length > 0.005)
 })
 
+test('a returning sheet turns the toe upward within the available kinetic energy', () => {
+  const { pool, face, i } = beach()
+  face(i)
+  const { roller } = pool
+  roller.feed(pool, i, 1)
+  const { front } = roller
+  const turned = front.layer.velocity.slice(0, 12)
+  const drift = meetingDrift(0.42, -0.44, 0.08, 0.04)
+  // Repeat with the same head, noise and counterflow but no deflection.
+  front.reset()
+  front.launch(i, 0, 1, 0.04, 0.42, -0.44, roller.v[i], 0, 1)
+  const { velocity, xyz } = front.layer
+  let toe = 0, top = 0
+  for (let k = 0; k < 12; k += 3) {
+    const before = velocity[k + 2] - drift
+    const after = turned[k + 2] - drift
+    assert(Math.abs(turned[k] - velocity[k]) < 1e-6)
+    assert(after >= 0 && after < before)
+    assert(turned[k + 1] > velocity[k + 1])
+    assert(after ** 2 + turned[k + 1] ** 2 <= before ** 2 + velocity[k + 1] ** 2)
+    if (xyz[k + 1] < 0.06) toe += 1 - after / before
+    else top += 1 - after / before
+  }
+  assert(toe > top)
+  pool.dispose()
+})
+
 test('scattered parcels keep their centre and lose coverage as the sheet expands before tearing', () => {
   const { pool, face, draw, mesh, i } = beach()
   face(i)
@@ -208,6 +236,35 @@ test('entrained air turns back with the receding current, surfaces and drains aw
     assert(!mesh.visible)
     pool.dispose()
   }
+})
+
+test('caught air dips, fans along the crest and resurfaces independently of render steps', () => {
+  function land(ahead, steps) {
+    const { pool, mesh, face, draw, i } = beach()
+    face(i, ahead)
+    pool.roller.feed(pool, i, 1)
+    // Use the same landing velocities to isolate the stored counterflow.
+    const { velocity } = pool.roller.front.layer
+    for (let k = 0; k < 4; k++) velocity.set([k & 1 ? 0.3 : -0.3, 0.71, 0.9], 3 * k)
+    pool.model.depth.fill(0.12)
+    pool.model.v.fill(-0.25)
+    draw(0.14)
+    assert.equal(mesh.geometry.instanceCount, 4)
+    const { parcel } = mesh.geometry.attributes
+    const x = parcel.getX(0)
+    for (const t of steps) draw(0.14 + t)
+    const offset = parcel.getX(0) - x
+    const level = parcel.getY(0)
+    draw(0.22)
+    assert(parcel.getY(0) > 0.12)
+    pool.dispose()
+    return { offset, level }
+  }
+  const opposed = land(-0.44, [0.03])
+  assert(opposed.level < 0.12 && Math.abs(opposed.offset) > 0.004)
+  assert.deepEqual(land(-0.44, [0.01, 0.02, 0.03]), opposed)
+  const following = land(0, [0.03])
+  assert(following.level > 0.12 && following.offset === 0)
 })
 
 test('foam volumes and beads share a fixed draw, with no triangles between particle centres', () => {

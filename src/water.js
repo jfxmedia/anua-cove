@@ -788,8 +788,8 @@ void main(){
    float clearFilm=(1.-smoothstep(.036,.136,waterDepth))*sheetAir;
    holes=max(holes,clearFilm*(1.-strands)*(.87-.43*raft.g));
    foam*=1.-open*holes;
-   // Backwash runs downhill in the local bed frame, even on a curved
-   // shore. Use the same advected samples as the roller. A new impact
+   // Measure run-up and return flow in the local bed frame, even on a
+   // curved shore. Use the same advected samples as the roller. A new impact
    // takes over as the two sheets meet, without seeding a second rim.
    float returning=open*(1.-channel)*(1.-eddy)*live*sat(foamAmount)*exposure;
    if(returning>.001 && solved.x>.012 && waterDepth<.26){
@@ -800,6 +800,10 @@ void main(){
      // Below its resolution retain average coverage to avoid flicker.
      float pores=smoothstep(.09,.54,.62*web+.24*cellular+.14*pinholes);
      float links=filmWeb.y*mix(.78,.19+.81*pores,resolved);
+     // Retain the actual stretched rafts between the wider cells. Their
+     // premultiplied coverage already follows stretching and rupture.
+     float thread=smoothstep(.026,.35,drained)*(.35+.65*networkAir);
+     links=max(links,thread);
      float fine=1.-smoothstep(.004,.012,pixelWidth);
      float rim=0.;
      if(keep*fine>.01 && g.g>.10){
