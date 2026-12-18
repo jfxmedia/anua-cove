@@ -153,6 +153,12 @@ The [roller](../src/swash-roller.js) moves the two foam patterns, new rafts, fol
 
 For a low view at noon, step at 30 Hz from 1.3 s at (−1.95, −0.53), eye height 0.29 m, yaw −0.72 and pitch −0.39. Watch 2.8–2.93 s. Check that the front moves while gaps open behind it, then compare the larger run-up at (−2.48, 0.74) from 6.07–6.30 s. Watch for foam on dry ground and streaks that cross rocks.
 
+### Foam between waves
+
+At 4–5 seconds in the [primary reference](https://www.pexels.com/video/crystal-clear-beach-waves-gently-washing-ashore-31719916/), the dense white sheet opens into clear windows bounded by bright strands. Fragments are still moving as the next small wave rolls in. Watch the same phase at the western beach with `node tools/water-clip.mjs backwash`. The first 1.5 seconds overlap the end of the `shore` shot.
+
+The shallow solver carries foam with the water. As the water level falls or flow runs downhill, [backwashWeb](../src/swash-front.js) concentrates the visible film along the walls of the existing drifting patterns. Less carried foam narrows the strands and opens larger clear areas. The [surface shader](../src/water.js) resolves small bubble rims close to the camera. A rising face or new impact takes over from the old film. This shading leaves water levels, entrainment and buoyancy unchanged.
+
 ### The foot of a breaking wave
 
 At 44.5–47.2 s in [the Tulum clip](https://mixkit.co/free-stock-video/gentle-waves-on-tulum-beach-25292/), a transparent shoulder starts to spill in short sections. The oblique [tropical beach view](https://mixkit.co/free-stock-video/tropical-beach-with-calm-waves-16498/) at 30.4–32.4 s shows a small break moving along a curved edge while the next roller stays clear. In the [close view of the sand](https://www.pexels.com/video/tranquil-ocean-waves-on-sandy-beach-35102235/) at 2–8 s, holes open through the moving foam. These clips establish the order of events. They do not measure depth or current speed.

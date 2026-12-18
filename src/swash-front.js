@@ -67,6 +67,23 @@ float swashFoam(vec2 front,float patchiness,float lace,float air){
 
 ${beadGLSL}
 
+// A spent sheet keeps its air on thin walls. Let the walls narrow as
+// the transported mass falls, instead of fading the whole surface grey.
+// Return the share of the old film to redistribute and the strand mask.
+vec2 backwashWeb(float air,float downhill,float rise,float depth,vec3 lace){
+ float retreat=max(smoothstep(.001,.026,downhill),smoothstep(.003,.057,-rise));
+ float supply=smoothstep(.012,.092,air);
+ float shallow=smoothstep(.003,.013,depth)*(1.-smoothstep(.11,.26,depth));
+ float swept=supply*shallow*(.42+.58*retreat)*(1.-smoothstep(.012,.094,rise));
+ // The broad network sets the open spans. Let smaller branches fork
+ // from its shoulders, leaving the centres clear through both drifts.
+ float load=smoothstep(.022,.32,air);
+ float trunk=.8*lace.x+.14*lace.y+.06*lace.z;
+ float branch=lace.y*(.56+.44*lace.z)*smoothstep(.12,.42,lace.x);
+ float walls=smoothstep(.52,.71,max(trunk,.89*branch)+.09*load);
+ return vec2(swept,walls);
+}
+
 // Two staggered drifts keep the cells moving through a reset.
 vec2 driftingBeads(vec2 p,vec2 travel,float phase,float clock,float pixelWidth){
  float u=fract(phase),v=fract(u+.5);

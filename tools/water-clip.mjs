@@ -5,9 +5,11 @@ import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
 import { launchGpu } from './browser.mjs'
 
+const beach = [-3.53, 0.48, -0.52, -1.27, -0.27]
 const shots = new Map([
   // [x, eye elevation, z, yaw, pitch], first simulation step, first frame, duration
-  ['shore', [[-3.53, 0.48, -0.52, -1.27, -0.27], 1.3, 2.05, 3]],
+  ['shore', [beach, 1.3, 2.05, 3]],
+  ['backwash', [beach, 1.3, 3.55, 3]],
   ['pools', [[11.58, 1.91, -0.52, 0.16, -0.82], 16.4, 18.65, 2.5]],
   ['swash', [[-2.48, 1.8, 0.74, -0.58, -0.68], 1.3, 5.1, 3]],
   ['stream', [[8.24, 1.58, 4.41, 1.57, -1.015], 0, 0.9, 2.5]],
@@ -78,23 +80,27 @@ try {
   await page.keyboard.press('Escape')
   for (const name of names) {
     const [pose, warm, start, seconds] = shots.get(name)
+    // Run the overlapping shots with the same water history, including
+    // the switch from 30 Hz warm-up to the capture frame rate.
+    const lead = name === 'backwash' ? shots.get('shore')[2] : start
     const frames = Math.min(seconds * fps, limit)
     const path = dir + '/' + name
     await mkdir(path)
     await page.keyboard.press('r')
     // Fill the transported foam and wet sand history before the first visible frame.
     await page.evaluate(
-      ({ pose, warm, start, hour }) => {
+      ({ pose, warm, lead, start, fps, hour }) => {
         const { player, view } = anua
         const [x, y, z, yaw, pitch] = pose
         Object.assign(player, { x, y, z, yaw, pitch, heading: yaw, third: false })
-        for (let j = 0; warm + j / 30 < start - 1e-6; j++) {
-          const t = warm + j / 30
+        function step(t) {
           view.swash.update(t, hour, player)
           view.water.step(t, player)
         }
+        for (let j = 0; warm + j / 30 < lead - 1e-6; j++) step(warm + j / 30)
+        for (let j = 0; lead + j / fps < start - 1e-6; j++) step(lead + j / fps)
       },
-      { pose, warm, start, hour },
+      { pose, warm, lead, start, fps, hour },
     )
     for (let i = 0; i < frames; i++) {
       const png = await page.evaluate(
@@ -115,7 +121,7 @@ try {
       await writeFile(path + '/' + String(i).padStart(4, '0') + '.png', Buffer.from(png, 'base64'))
       if (i % 12 === 0) console.log(name, i, '/', frames)
     }
-    const metadata = { settings, route, pose, hour, warm, start, duration: frames / fps, fps, viewport }
+    const metadata = { settings, route, pose, hour, warm, lead, start, duration: frames / fps, fps, viewport }
     await writeFile(path + '.json', JSON.stringify(metadata, null, 2))
     execFileSync('ffmpeg', [
       '-v',
