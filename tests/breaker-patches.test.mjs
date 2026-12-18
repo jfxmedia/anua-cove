@@ -91,3 +91,14 @@ test('bounded patch slots survive compaction, expire and restart cleanly after a
   assert.equal(patches.count, 0)
   assert.equal(uploads.length, 3)
 })
+
+test('offscreen waves leave room for a visible break without increasing the dispatch limit', () => {
+  const { patches, uploads } = fixture()
+  patches.begin(1, eye)
+  for (let i = 0; i <= patchLimit; i++) assert(release(patches, i * 0.3))
+  patches.draw({ intersectsSphere: (s) => s.center.x > (patchLimit - 1) * 0.3 })
+  assert.equal(patches.count, 1)
+  assert.equal(uploads[0][8], patchLimit)
+  patches.draw()
+  assert.equal(patches.count, patchLimit)
+})

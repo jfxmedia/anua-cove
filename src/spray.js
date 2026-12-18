@@ -2,6 +2,8 @@ import { rng, clamp, smooth } from './coast.js'
 import { pageIndex, nearbySources } from './shore-pages.js'
 import { cachedSample, seaLevel, tide } from './surf.js'
 
+const smallRadius = Math.cbrt(0.3)
+const largeRadius = Math.cbrt(0.7)
 const eastSills = [
   [11.4, -3.12],
   [12.8, -3.22],
@@ -179,7 +181,7 @@ export function rockSpray(swash, compact) {
         // Cap the heavy drops that return momentum to the solver at
         // the jet speed. Only the fine spray clears the jet itself.
         const vertical = wall ? 1.33 + 1.27 * lift : (0.74 + 2.48 * lift) * 0.62
-        add({
+        const drop = {
           x: x - nz * offset,
           y: y + 0.009,
           z: z + nx * offset,
@@ -191,7 +193,28 @@ export function rockSpray(swash, compact) {
             ? 0.0016 + 0.0041 * speed * random()
             : 0.0028 + (0.011 - 0.0046 * lift) * speed * random(),
           natural: true,
-        })
+        }
+        // A loaded jet tears the larger beads into pairs along the seam.
+        // Split volume and return impulse without advancing the site RNG.
+        if (power > 0.32 && drop.r > 0.0045 && j % 2 === 0) {
+          const lateralKick = (offset < 0 ? -1 : 1) * 0.22 * speed
+          const radius = drop.r
+          const satellite = {
+            ...drop,
+            vx: drop.vx - nz * lateralKick,
+            vz: drop.vz + nx * lateralKick,
+            vy: drop.vy * 0.82,
+            r: radius * smallRadius,
+            impulse: 0.3 * radius,
+          }
+          drop.r = radius * largeRadius
+          drop.impulse = 0.7 * radius
+          drop.vx += nz * lateralKick * (3 / 7)
+          drop.vz -= nx * lateralKick * (3 / 7)
+          add(satellite)
+          total++
+        }
+        add(drop)
         total++
       }
     }

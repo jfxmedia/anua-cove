@@ -222,6 +222,15 @@ test('spray inherits the moving waterline between survey cells and bounds steep 
   assert(Math.abs(hits[0].up - 0.7) < 1e-6)
   assert.equal(hits[1].up, 1.35)
   assert(drops.length && drops.every((d) => d.y > 0.08 && d.vy > 0.7))
+  const split = drops.filter((d) => d.impulse)
+  assert(split.length > 0 && split.length % 2 === 0)
+  for (let j = 0; j < split.length; j += 2) {
+    const a = split[j],
+      b = split[j + 1]
+    assert.equal(a.t, b.t)
+    assert(a.vy < b.vy && a.r < b.r && a.vz !== b.vz)
+    assert(Math.abs(a.r ** 3 + b.r ** 3 - (a.impulse + b.impulse) ** 3) < 1e-16)
+  }
 })
 
 test('a redirected current can strike the lee side of a rock once, only while rising', () => {

@@ -253,22 +253,31 @@ export function textureStore(device, timer) {
     }
     if (data) {
       const bytesPerRow = data.byteLength / (height * depth)
-      const write = (z, n, y = 0, rows = height) =>
+      const pixel = bytesPerRow / width
+      const write = (z, n, y = 0, rows = height, x = 0, columns = width) =>
         device.queue.writeTexture(
-          { texture: rec.image, origin: [0, y, z] },
+          { texture: rec.image, origin: [x, y, z] },
           data,
-          { offset: (z * height + y) * bytesPerRow, bytesPerRow, rowsPerImage: height },
-          [width, rows, n],
+          { offset: (z * height + y) * bytesPerRow + x * pixel, bytesPerRow, rowsPerImage: height },
+          [columns, rows, n],
         )
-      if (rec.version !== -1 && t.layerUpdates?.size) {
+      const rects = t.userData?.updateRects
+      if (rec.version !== -1 && rects?.size && !t.userData.full) {
+        for (const r of rects.values()) write(0, 1, r.y, r.height, r.x, r.width)
+      } else if (rec.version !== -1 && t.layerUpdates?.size) {
         for (const z of t.layerUpdates) {
-          const band = t.userData.updateRows?.[z]
-          if (band) write(z, 1, band.start, band.count)
-          else write(z, 1)
+          const bands = t.userData.updateRows?.[z]
+          if (bands) {
+            for (const b of bands) if (b.count) write(z, 1, b.start, b.count, b.x, b.width)
+          } else write(z, 1)
         }
       } else if (rec.version !== -1 && t.isDataTexture && t.updateRanges.length) {
         writeChangedRows(t.updateRanges, data.length / height, write)
       } else write(0, depth)
+      if (rects) {
+        rects.clear()
+        t.userData.full = false
+      }
       t.clearUpdateRanges()
       t.clearLayerUpdates?.()
       t.onUpdate?.(t)

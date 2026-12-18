@@ -12,16 +12,24 @@ export function pageIndex(x, z) {
   return Math.abs(x) > 20 || z < -9.5 || z > 21 ? 1 : 0
 }
 
+function extend(box, x, y, width, height) {
+  const right = Math.max(box.x + box.width, x + width)
+  const end = Math.max(box.start + box.count, y + height)
+  box.x = Math.min(x, box.x)
+  box.start = Math.min(y, box.start)
+  box.width = right - box.x
+  box.count = end - box.start
+}
+
 export function shoreRows(cells, width, rows, pages, mask) {
   const bands = new Array(pages).fill(null)
   for (const { i } of cells) {
     if (mask && !mask[i]) continue
     const y = Math.floor(i / width)
     const row = y % rows
-    const band = (bands[Math.floor(y / rows)] ??= { start: row, count: 1 })
-    const end = Math.max(band.start + band.count, row + 1)
-    band.start = Math.min(row, band.start)
-    band.count = end - band.start
+    const x = i % width
+    const band = (bands[Math.floor(y / rows)] ??= { x, width: 1, start: row, count: 1 })
+    extend(band, x, row, 1, 1)
   }
   return bands
 }
@@ -118,10 +126,30 @@ export function sectors(cells, pageSize) {
     return dx * dx + dz * dz < 12 * 12
   }
   const ranges = []
+  const previous = []
+  let tick = 0
   const home = { start: 0, count: firstOuter }
   return {
     ranges,
     firstOuter,
+    // Selection also runs between ticks. Only a completed survey swaps
+    // buffers. Freeze each departing block in both slots exactly once.
+    preserveFoam(foam, next) {
+      tick++
+      for (const block of ranges) block.tick = tick
+      for (const block of previous) {
+        if (block.tick === tick) continue
+        if (block === home) next.set(foam.subarray(0, pageSize))
+        else {
+          for (let j = block.start; j < block.start + block.count; j++) {
+            const i = cells[j].i
+            next[i] = foam[i]
+          }
+        }
+      }
+      previous.length = 0
+      for (const block of ranges) previous.push(block)
+    },
     // The survey is fixed after geology runs. Bound the rows of each
     // solver block once, including a tighter span for the six rock layers.
     indexRows(width, mask) {
@@ -129,8 +157,17 @@ export function sectors(cells, pageSize) {
       for (const block of [home, ...blocks]) {
         const part = cells.slice(block.start, block.start + block.count)
         block.layer = block === home ? 0 : 1
-        block.water = shoreRows(part, width, rows, 2)[block.layer]
-        block.rock = shoreRows(part, width, rows, 2, mask)[block.layer]
+        // At z=6 the wide beach gives way to the narrow spring. Split
+        // there so the spring doesn't cost a full beach-width upload.
+        function bounds(mask) {
+          if (block !== home) return shoreRows(part, width, rows, 2, mask).slice(1).filter(Boolean)
+          const half = rows / 2
+          const spans = shoreRows(part, width, half, 2, mask)
+          if (spans[1]) spans[1].start += half
+          return spans.filter(Boolean)
+        }
+        block.water = bounds()
+        block.rock = bounds(mask)
       }
       this.indexed = true
     },
@@ -157,17 +194,21 @@ export function sectors(cells, pageSize) {
 
 // A texture can go unused across multiple ticks. Union all pending rows
 // until the renderer consumes its layer updates, including off-grid foam.
-export function markRows(texture, layer, start, count) {
+export function markRows(texture, layer, start, count, x = 0, width = texture.image.width) {
   const spans = (texture.userData.updateRows ??= [])
-  const span = (spans[layer] ??= { start, count })
-  if (texture.layerUpdates.has(layer)) {
-    const end = Math.max(span.start + span.count, start + count)
-    span.start = Math.min(span.start, start)
-    span.count = end - span.start
-  } else {
+  const boxes = (spans[layer] ??= [{}, {}])
+  if (!texture.layerUpdates.has(layer)) {
+    for (const box of boxes) box.count = 0
+    texture.addLayerUpdate(layer)
+  }
+  const upper = layer % 2 === 0 && start >= texture.image.height / 2
+  const span = boxes[+upper]
+  if (span.count) extend(span, x, start, width, count)
+  else {
+    span.x = x
+    span.width = width
     span.start = start
     span.count = count
-    texture.addLayerUpdate(layer)
   }
 }
 
@@ -176,10 +217,10 @@ export function uploadPage(texture, active, bands = 1, field = 'water') {
   if (texture.userData.resident && texture.image.depth === bands * 2) {
     if (active.indexed) {
       for (const block of active.ranges) {
-        const span = block[field]
-        if (!span) continue
-        for (let band = 0; band < bands; band++)
-          markRows(texture, band * 2 + block.layer, span.start, span.count)
+        for (const span of block[field]) {
+          for (let band = 0; band < bands; band++)
+            markRows(texture, band * 2 + block.layer, span.start, span.count, span.x, span.width)
+        }
       }
     } else {
       for (let band = 0; band < bands; band++) {

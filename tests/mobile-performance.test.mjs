@@ -7,6 +7,9 @@ import { changedItems } from '../src/dynamic-attributes.js'
 import { refreshMirror } from '../src/reflection.js'
 import { readReflections, saveReflections } from '../src/resolution.js'
 import { layered, shoreRows } from '../src/shore-pages.js'
+import { flashField } from '../src/bioluminescence.js'
+import { surfContact } from '../src/surf-contact.js'
+import { BranchFlow } from '../water/flow.js'
 import { Swash } from '../src/swash.js'
 import { waveletField } from '../src/wavelets.js'
 import { swellTest } from './swell-fixture.mjs'
@@ -151,9 +154,13 @@ test('shore rows handle unsorted cells, independent pages, full foam and reset',
   const { device, writes } = recorder(t)
   const { texture } = textureStore(device)
   const bands = shoreRows([{ i: 79 }, { i: 12 }, { i: 44 }, { i: 15 }], 10, 4, 3)
-  assert.deepEqual(bands, [{ start: 1, count: 1 }, { start: 0, count: 4 }, null])
+  assert.deepEqual(bands, [
+    { x: 2, width: 4, start: 1, count: 1 },
+    { x: 4, width: 6, start: 0, count: 4 },
+    null,
+  ])
   const map = layered(new Uint8Array(10 * 4 * 3 * 4), 10, 12, 3)
-  map.userData.updateRows = bands
+  map.userData.updateRows = bands.map((b) => b && [b])
   texture(map)
   map.addLayerUpdate(0)
   map.addLayerUpdate(2)
@@ -163,7 +170,7 @@ test('shore rows handle unsorted cells, independent pages, full foam and reset',
   texture(map)
   assert.deepEqual(writes, [
     [[0, 0, 0], 0, 40, [10, 4, 3]],
-    [[0, 1, 0], 40, 40, [10, 1, 1]],
+    [[2, 1, 0], 48, 40, [4, 1, 1]],
     [[0, 0, 2], 320, 40, [10, 4, 1]],
     [[0, 0, 0], 0, 40, [10, 4, 3]],
   ])
@@ -183,12 +190,16 @@ function checkUploads(t) {
     texture(map)
     let bytes = 0
     for (const [[x, y, z], offset, stride, [width, rows, count]] of writes) {
-      assert.equal(x, 0)
-      assert.equal(width, map.image.width)
-      assert.equal(offset, (z * map.image.height + y) * stride)
-      const n = stride * rows * count
-      image.set(data.subarray(offset, offset + n), offset)
-      bytes += n
+      const pixel = stride / map.image.width
+      assert(x >= 0 && width > 0 && x + width <= map.image.width)
+      assert.equal(offset, (z * map.image.height + y) * stride + x * pixel)
+      for (let layer = 0; layer < count; layer++) {
+        for (let row = 0; row < rows; row++) {
+          const at = offset + (layer * map.image.height + row) * stride
+          image.set(data.subarray(at, at + width * pixel), at)
+        }
+      }
+      bytes += width * pixel * rows * count
     }
     assert.equal(Buffer.compare(image, data), 0)
     return bytes
@@ -202,7 +213,7 @@ swellTest('wading updates only active rows across coast changes, missed draws an
   for (const { x, i } of s.cells) if (x < -2) s.contact.active[i] = 1
   s.installPool(true)
   const uploads = () =>
-    copy(s.currentMap) + copy(s.contact.forcing) + copy(s.map) + copy(s.contact.wet)
+    copy(s.currentMap) + copy(s.contact.forcing) + copy(s.map) + copy(s.contact.wet) + copy(s.atlas)
   const initial = uploads()
   s.update(1, 9.7, { x: -2, z: 2 })
   const home = uploads()
@@ -255,4 +266,39 @@ test('a distant second impact clears the first after quiet and skipped wake tick
   assert(uploads[2] > uploads[1] && uploads[2] < uploads[0])
   assert.equal(uploads[3], uploads[0])
   field.dispose()
+})
+
+swellTest('shared basin rectangles retain both flash and contact channels and clear silt', (t) => {
+  const copy = checkUploads(t)
+  const s = new Swash(true, true)
+  s.flow.bake()
+  const map = s.installPool(true)
+  const glow = flashField(s)
+  const contact = surfContact(s)
+  const branch = new BranchFlow(s.spring)
+  const p = { x: 0, z: 1 }
+  const total = copy(map)
+  s.update(1, 12, p)
+  const home = copy(map)
+  assert(home > 0 && home < 0.8 * total)
+  for (const time of [1.05, 1.1]) {
+    s.update(time, 23, p)
+    contact.advance(p)
+    contact.present(0.45)
+    glow.advance(time, 1, p)
+  }
+  assert(copy(map) < total)
+  branch.silt.fill(1)
+  branch.pack(map)
+  const silt = s.spring.w * s.spring.h * 4
+  assert.equal(copy(map), silt)
+  branch.reset()
+  branch.pack(map)
+  assert.equal(copy(map), silt)
+  s.update(1.15, 12, { x: 0, z: 65 })
+  const lee = copy(map)
+  assert(lee > 0 && lee < home)
+  s.reset()
+  s.update(0.05, 12, p)
+  assert.equal(copy(map), total)
 })

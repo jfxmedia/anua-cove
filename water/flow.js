@@ -1,3 +1,4 @@
+import { markAtlas } from '../src/shore-atlas.js'
 import { clamp, smooth } from '../src/coast.js'
 
 // The bole pivots from the west bank. Along and across are metres in the
@@ -146,6 +147,6 @@ export class BranchFlow {
       data[o] = Math.round(255 * this.silt[i])
       data[o + 1] = Math.round(255 * foam[i] * smooth(0.007, 0.16, this.silt[i]))
     }
-    atlas.needsUpdate = true
+    markAtlas(atlas, width - w, h, w, h)
   }
 }

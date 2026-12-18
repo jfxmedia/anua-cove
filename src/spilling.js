@@ -146,13 +146,19 @@ export function spillingCrests(scene, params, shore, sheets) {
           // Separate the clear lifting face from the falling white threads.
           // Columns share a source on the crest but end at different rows.
           float fingers=smoothstep(.28,.74,.52*pack.g+.35*cells.g+.22*clump);
-          float reach=.36+.22*fold+.19*fingers;
+          // Strain stretches the walls of the descending film. Preserve
+          // a narrow curling rim at the ends of the longer fingers.
+          float reach=.36+.21*fold+.22*fingers;
           float streak=smoothstep(.28,.43,s)*(1.-smoothstep(reach-.12,reach,edge));
+          float rim=(1.-smoothstep(.012,.074,abs(edge-reach+.055)))*fingers*fold;
           float spilling=smoothstep(.07,.78,fold)*fingers*streak;
           float wash=roll*(.12+.88*fold)*(.24+.76*bubbles)*(.28+.72*clump);
           float web=smoothstep(.28,.76,.71*cells.g+.29*pack.g+.18*ripple.g);
           float veil=streak*fold*(.24+.76*fingers)*(.18+.82*web);
           float foam=max(1.4*crown,max(wash,spilling*(.54+.46*bubbles))+.6*veil);
+          foam=max(foam,rim*(.44+.56*bubbles));
+          float holes=smoothstep(.49,.76,cells.r+.14*ripple.r)*(1.-web)*streak*fold;
+          foam*=1.-.71*holes;
           float pixel=length(fwidth(uv));
           float fine=1.-smoothstep(.003,.013,pixel);
           if(fine>.004){
@@ -164,7 +170,7 @@ export function spillingCrests(scene, params, shore, sheets) {
           // the trailing return as the film tears open at impact.
           float tumble=smoothstep(.26,.88,fold)*smoothstep(.4,.65,s);
           float pores=smoothstep(.29,.58,.42*cells.r+.27*ripple.g+.31*cells.b);
-          weight*=mix(1.,max(pores,max(veil,spilling)),tumble);
+          weight*=mix(1.,max(rim,max(pores,max(veil,spilling)))*(1.-.8*holes),tumble);
           if(weight<.04)discard;
           float glancing=pow(1.-sat(dot(eye,normal)),4.);
           vec3 body=mix(vec3(.036,.19,.16),vec3(.21,.52,.44),.13+.34*roll+.47*cells.r);
@@ -318,13 +324,19 @@ export function spillingCrests(scene, params, shore, sheets) {
     out.fold = smooth(-0.05, 0.58, stage)
     const gap = smooth(-1.22, 0.57, phase)
     out.alpha = fade * arc * (0.81 + 0.19 * gap) * smooth(0.07, 0.53, strength)
+    // A loaded front steepens locally. Under a slower section the
+    // trough stays visible, so the lip peels along the crest.
+    const pitch = loading * smooth(0.09, 0.55, strength)
     const lift = (0.084 + 0.124 * large) * strength * arc * (0.82 + 0.18 * gap)
-    out.height = Math.max(0, Math.min(depth * 0.46, lift))
+    out.height = Math.max(0, Math.min(depth * 0.49, lift * (1 + 0.18 * pitch)))
     // Let the forward current carry the lip during a fall of one lip
     // height. Backwash can stall that travel. Bound it on very thin sheets.
     out.carry = Math.min(forward, Math.sqrt(2 * gravity * out.height))
     const flight = out.fold * Math.sqrt((2 * out.height) / gravity)
-    out.run = 1.22 * out.height + out.carry * flight
+    out.run = (1.22 + 0.16 * pitch) * out.height + out.carry * flight
+    // Keep the shoulder high until the forward edge has run out.
+    // The underside and the splash both meet the same ballistic tip.
+    out.curl = pitch * out.fold
     // Only entrained air lifts the froth above the shoulder. Keep this
     // optical displacement out of the water level and impact energy.
     out.air = g * a.air + f * b.air
@@ -344,7 +356,8 @@ export function spillingCrests(scene, params, shore, sheets) {
       const s = k / (rows - 1)
       const run = reach[k] * (reach[k] < 0 ? e.height : e.run)
       const loft = k < tip ? e.loft * Math.max(0, rise[k] - fall[k]) : 0
-      const lift = e.height * rise[k] - e.drop * fall[k] + loft
+      const pull = fall[k] * (1 - 0.58 * e.curl * (1 - fall[k]))
+      const lift = e.height * rise[k] - e.drop * pull + loft
       pos.setXYZ(start + k, e.x + e.dx * run, e.y + lift, e.z + e.dz * run)
       film.setXYZ(start + k, s, e.alpha * (0.76 + 0.24 * e.air), -1 - e.fold)
     }
@@ -359,11 +372,26 @@ export function spillingCrests(scene, params, shore, sheets) {
     }
     return shore.current[4 * i + 2] >= 22
   }
+  // Track one representative falling tip per local break. This gives the
+  // CPU wake a contact time without reading particles back from the GPU.
+  function landTip(hit, t, collapse) {
+    const age = t - hit.t
+    const x = hit.x + age * hit.vx,
+      z = hit.z + age * hit.vz
+    const fall = age * (hit.down + 0.5 * gravity * age)
+    if (hit.y - fall > shore.level(x, z, t) + 0.003) return
+    hit.pending = false
+    const power = Math.min(1, (hit.head + fall) / 0.15)
+    collapse(x, z, t, power, hit.vx, hit.vz)
+  }
   function step(t, p, collapse, release) {
     count = 0
     frame++
     if (recent.length && recent.at(-1).t > t) recent.length = 0
     while (recent.length && t - recent[0].t > 0.38) recent.shift()
+    if (collapse) {
+      for (const hit of recent) if (hit.pending) landTip(hit, t, collapse)
+    }
     for (const { x, z, a, b, c, d } of near(p)) {
       const r2 = (x - p.x) ** 2 + (z - p.z) ** 2
       if (r2 > 49 || !(active(a) || active(b) || active(c) || active(d))) continue
@@ -406,11 +434,19 @@ export function spillingCrests(scene, params, shore, sheets) {
           recent.length < 8 &&
           !recent.some((hit) => (hit.x - px) ** 2 + (hit.z - pz) ** 2 < 0.38)
         ) {
-          recent.push({ x: px, z: pz, t })
-          // Convert falling and forward energy per unit weight to a
-          // bounded burst. Use the same launch velocity as the GPU patch.
-          const power = Math.min(1, (e.drop + e.head) / 0.15)
-          collapse(px, pz, t, power, e.dx * e.carry, e.dz * e.carry)
+          const hit = {
+            x: px,
+            y: tipY,
+            z: pz,
+            t,
+            vx: e.dx * e.carry,
+            vz: e.dz * e.carry,
+            down: Math.sqrt(2 * gravity * e.drop),
+            head: e.drop + e.head,
+            pending: true,
+          }
+          recent.push(hit)
+          landTip(hit, t, collapse)
         }
       }
       if (count === limit) break
