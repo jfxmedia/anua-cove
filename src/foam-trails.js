@@ -15,7 +15,36 @@ export class FoamTrails {
   reset() {
     this.live.length = 0
     this.random = rng(571922)
+    this.fizz = rng(74835)
     this.emitted = 0
+  }
+  // Start a broken strand along the actual collision line. Ordinary
+  // tracer transport takes over as the airborne part lands. Keep this
+  // stream of random samples independent of the background rafts.
+  strike(pool, hit) {
+    const { depth, c } = pool.model
+    const { w, h, dx, live, fizz } = this
+    const a = (hit.x - pool.bounds.left) / dx - 0.5
+    const b = (hit.z - pool.bounds.south) / dx - 0.5
+    for (let k = -2; k <= 2 && live.length < this.limit; k++) {
+      const side = (k + 0.6 * fizz() - 0.3) * 0.62
+      const x = a - side * hit.nz + 0.36 * (fizz() - 0.5)
+      const z = b + side * hit.nx + 0.36 * (fizz() - 0.5)
+      if (x < 2 || x >= w - 2 || z < 2 || z >= h - 2) continue
+      const i = Math.round(x) + w * Math.round(z)
+      if (depth[i] <= 0.005 || c[i] < 0.04) continue
+      live.push({
+        x,
+        z,
+        age: 0,
+        life: 0.39 + 0.58 * fizz(),
+        radius: 0.84 + hit.power * fizz(),
+        sx: 0.26 * (hit.nz ** 2 - hit.nx ** 2),
+        sz: -0.52 * hit.nx * hit.nz,
+        strength: 0,
+      })
+      this.emitted++
+    }
   }
   // Coordinates measured in solver cells. Ignore velocities inside walls.
   drift(field, x, z) {

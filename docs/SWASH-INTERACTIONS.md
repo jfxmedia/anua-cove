@@ -115,6 +115,20 @@ Impact bubbles plunge briefly, drift and rise. Larger bubbles reaching open wate
 
 Up to four strong nearby jets can shed an extra 128 fine beads each during launch. These draw with the original spray, lose lateral speed and never feed back into the solver. To check the distinction, turn away from a breaking set and look back. A jet already in flight should keep its pattern and a spent jet should leave only advected foam.
 
+### Small collisions on wet sand and rock
+
+Watch the [clear tropical shallows](https://www.pexels.com/video/a-beach-with-clear-water-and-blue-sky-27554111/) from 0 to 2 seconds. A clear ripple crosses old foam strands before sections of its lip fall into the wash. The [side view](https://www.pexels.com/video/crashing-waves-on-the-seashore-8950663/) at 2–5 seconds shows the break moving along the shore. In the [boulder gap](https://www.pexels.com/video/a-beach-waves-in-the-middle-of-boulders-9116189/) at 2–5 seconds, the white patch starts between the rocks and spreads out over the sand.
+
+Compare [three successive small arrivals](https://www.pexels.com/video/crystal-clear-beach-waves-gently-washing-ashore-31719916/) at 2–12 seconds. The third barely whitens while the submerged rock stays visible. In [a low side view](https://www.pexels.com/video/tranquil-ocean-waves-lapping-at-sandy-beach-40033235/) at 4–6.4 seconds, the smooth lip becomes a cluster of low, uneven splashes. The [tropical rock shelf](https://www.pexels.com/video/tranquil-beach-waves-in-tropical-setting-35599570/) at 7–15 seconds shows a stronger strike, separate jets and white strands draining over exposed stone.
+
+In the [Hawaii shoreline footage](https://www.pexels.com/video/beach-waves-rushing-to-the-shore-9098007/) at 11–14 seconds, a narrow rim appears in sections while the shallow water behind it stays transparent. In the [low close-up](https://www.pexels.com/video/peaceful-ocean-waves-on-sandy-beach-40033236/) at 1.8–3.6 seconds, uneven lobes fold over one another and separate into beads. Use the latter for shape only. The location and recording speed are unverified. In [clear water over rocks](https://www.pexels.com/video/tranquil-beach-waves-gently-hitting-shore-36081795/) at 1–6 seconds, submerged stones stay visible as a thin broken edge comes ashore.
+
+For two wet, opposing currents, the harmonic mean of their inward speeds sets the compression cue. Estimate drift along the collision normal by balancing the two incoming momentum fluxes in the moving frame. The same drift moves the sheets, large drops and fine spray. Probes within 34 cm share a burst. At a rock, use a wet neighbour outside the deflected flow and measure depth over the local bed. The scanned rock sheet still follows the actual surface profile.
+
+[Impact froth](../src/impact-froth.js) draws up to 24 nearby patches together. Each has eight short films and 112 beads. They reuse the foam texture and the current waterline. The basin seeds small rafts along the strike and advects them with its existing tracer. Only the larger returning drops transfer momentum. The films approximate the surface at the local slope and cannot resolve each bubble's interaction with the rock.
+
+Check the western beach at (−2.93, 0.68), yaw −0.55, pitch −0.72 from 2.4 to 3.9 seconds. At (−8.06, −1.19), yaw 0.92, pitch −0.78, watch the rock gap from 2.5 to 3.4 seconds. Check for separated bursts, clear water between them and drainage after the wave passes.
+
 ### The foot of a breaking wave
 
 At 44.5–47.2 s in [the Tulum clip](https://mixkit.co/free-stock-video/gentle-waves-on-tulum-beach-25292/), a transparent shoulder starts to spill in short sections. The oblique [tropical beach view](https://mixkit.co/free-stock-video/tropical-beach-with-calm-waves-16498/) at 30.4–32.4 s shows a small break moving along a curved edge while the next roller stays clear. In the [close view of the sand](https://www.pexels.com/video/tranquil-ocean-waves-on-sandy-beach-35102235/) at 2–8 s, holes open through the moving foam. These clips establish the order of events. They do not measure depth or current speed.

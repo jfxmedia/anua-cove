@@ -8,7 +8,16 @@ import { FoamDrift } from './foam-drift.js'
 import { FoamTrails } from './foam-trails.js'
 import { ShallowWater } from './shallow-water.js'
 
-import { driveSea, measureSurf, seaInlet, shallowBreak, startSea } from './beach-flow.js'
+import {
+  driveSea,
+  measureSurf,
+  meetingDrift,
+  opposedSpeed,
+  pocketSpacing2,
+  seaInlet,
+  shallowBreak,
+  startSea,
+} from './beach-flow.js'
 import { poolBounds } from './wave-layout.js'
 
 const { min, max, abs, sqrt } = Math
@@ -325,7 +334,7 @@ export class TidePool {
   }
   // Generate at compressing, fast, shallow fronts and shear layers.
   // The concentration then travels with the solver's conserved face flux.
-  recordStrike(i, power, nx, nz, rise) {
+  recordStrike(i, power, nx, nz, rise, drift) {
     const { strikes, w, dx, bounds, time } = this
     const x = bounds.left + ((i % w) + 0.5) * dx
     const z = bounds.south + (Math.floor(i / w) + 0.5) * dx
@@ -334,7 +343,7 @@ export class TidePool {
     let slot = -1
     for (let j = 0; j < strikes.length; j++) {
       const hit = strikes[j]
-      if ((x - hit.x) ** 2 + (z - hit.z) ** 2 < 0.38) {
+      if ((x - hit.x) ** 2 + (z - hit.z) ** 2 < pocketSpacing2) {
         if (power <= hit.power) return
         slot = j
         break
@@ -345,7 +354,7 @@ export class TidePool {
       for (let j = 1; j < 4; j++) if (strikes[j].power < strikes[slot].power) slot = j
       if (power <= strikes[slot].power) return
     }
-    strikes[slot < 0 ? strikes.length : slot] = { x, z, nx, nz, power, time, rise }
+    strikes[slot < 0 ? strikes.length : slot] = { x, z, nx, nz, power, time, rise, drift }
   }
   whitewater(dt) {
     const { u, v, depth, c, n, w } = this.model
@@ -369,14 +378,15 @@ export class TidePool {
       const sand = this.porous && !this.solid[i]
       const shallow = !sand ? 1 : rise > 0.015 ? shallowBreak(d, rise) : 0
       if (shallow && rise > 0.015 && d > 0.01 && previousDepth[i] > 0.01 && weight[i] === 1) {
-        let squeeze = 0.1,
+        let squeeze = 0.085,
+          drift = 0,
           nx = 0,
           nz = 0
         for (let axis = 0; axis < 4; axis++) {
           const [step, ax, az] = this.axes[axis]
           const l = i - step,
             r = i + step
-          const closing = min(u[l] * ax + v[l] * az, -u[r] * ax - v[r] * az)
+          const closing = opposedSpeed(u[l] * ax + v[l] * az, -u[r] * ax - v[r] * az)
           if (closing <= squeeze || min(depth[l], depth[r]) <= 0.01 || min(weight[l], weight[r]) < 1)
             continue
           // Do not mistake tangential shear or solid corners for head-on flow.
@@ -390,11 +400,13 @@ export class TidePool {
             norm = 1 / sqrt(vx * vx + vz * vz)
           nx = vx * norm
           nz = vz * norm
+          drift = meetingDrift(u[l] * nx + v[l] * nz, u[r] * nx + v[r] * nz, depth[l], depth[r])
         }
-        fold = shallow * smooth(0.1, 0.32, squeeze) * smooth(0.015, 0.16, rise) * smooth(0.01, 0.035, d)
+        fold =
+          shallow * smooth(0.085, 0.315, squeeze) * smooth(0.015, 0.16, rise) * smooth(0.01, 0.035, d)
         if (!sand) fold *= 0.65
-        if (sand ? fold > 0.28 && fold - front[i] > 0.18 : fold > 0.18)
-          this.recordStrike(i, sand ? fold : fold / 0.65, nx, nz, rise)
+        if (sand ? fold > 0.19 && fold - front[i] > 0.13 : fold > 0.18)
+          this.recordStrike(i, sand ? fold : fold / 0.65, nx, nz, rise, drift)
       }
       const curl = (v[i + 1] - v[i - 1] - u[i + w] + u[i - w]) * k
       const closing = (u[i - 1] - u[i + 1] + v[i - w] - v[i + w]) * k
@@ -438,6 +450,7 @@ export class TidePool {
       this.strikes.sort((a, b) => b.power - a.power)
       Object.assign(breaker, this.strikes[0])
       history.push(...this.strikes)
+      for (const hit of this.strikes) this.trails.strike(this, hit)
       if (history.length > 16) history.splice(0, history.length - 16)
     }
     previousDepth.set(depth)

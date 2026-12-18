@@ -22,6 +22,7 @@ import { driftPeriod } from './foam-drift.js'
 import { swashFrontGLSL } from './swash-front.js'
 import { surfContact } from './surf-contact.js'
 import { rockSpray } from './spray.js'
+import { impactFroth } from './impact-froth.js'
 import { impactSpray } from './impact-spray.js'
 import { rockSheets } from './rock-sheets.js'
 import { rng, land, inset } from './coast.js'
@@ -970,6 +971,11 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   let random = rng(1234)
   const wash = rockSpray(swash, compact)
   const mistDrops = impactSpray(waterScene, params)
+  const froth = impactFroth(waterScene, params, swash)
+  function rockHit(fan) {
+    mistDrops.rock(fan)
+    froth.rock(fan)
+  }
   const sprayEye = { x: 0, z: 0 }
   const sheets = rockSheets(swash)
   const lips = spillingCrests(waterScene, params, swash, sheets)
@@ -1139,6 +1145,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   function onBreak(hit) {
     const { x, y, z, t, power, nx, nz, wall } = hit
     mistDrops.burst(hit)
+    froth.burst(hit)
     sheets.crossing(hit)
     if (power > 0.47) air.burst(x, y, z, t, power * 0.72, nx, nz)
     if (wall) haze.burst(x, y, z, t, power)
@@ -1154,8 +1161,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     u.flashShift.value.set(flashes.shift.x, flashes.shift.z)
     entry.step(t, wavelets.wake)
     mistDrops.begin(t)
+    froth.begin(t, p)
     wash.step(t, p, emit, onBreak, crossing)
-    sheets.step(t, p, emit, mistDrops.rock)
+    sheets.step(t, p, emit, rockHit)
     sprayEye.x = p.x
     sprayEye.z = p.z
     breakers?.begin(t, p)
@@ -1237,6 +1245,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     wavelets.reset()
     wash.reset()
     mistDrops.reset()
+    froth.reset()
     sheets.reset()
     lips.reset()
     breakers?.reset()
@@ -1253,6 +1262,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     cull(view) {
       tiles.select(view)
       mistDrops.draw(sprayEye, view)
+      froth.draw(sprayEye, view)
     },
     wavelets,
     entry,
