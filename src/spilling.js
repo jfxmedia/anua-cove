@@ -409,6 +409,8 @@ export function spillingCrests(scene, params, shore, sheets) {
     }
     return shore.current[4 * i + 2] >= 22
   }
+  const fullImpactHead = 0.15
+  const contactGap = 0.003
   // Track one representative falling tip per local break. This gives the
   // CPU wake a contact time without reading particles back from the GPU.
   function landTip(hit, t, collapse) {
@@ -417,9 +419,9 @@ export function spillingCrests(scene, params, shore, sheets) {
       z = hit.z + age * hit.vz
     const fall = age * (hit.down + 0.5 * gravity * age)
     const level = age > 0 ? shore.level(x, z, t) : hit.level
-    if (hit.y - fall > level + 0.003) return
+    if (hit.y - fall > level + contactGap) return
     hit.pending = false
-    const power = Math.min(1, (hit.head + fall) / 0.15)
+    const power = Math.min(1, (hit.head + fall) / fullImpactHead)
     // A rising face can catch a tip early. Carry some of that upward
     // motion into the spray or the advancing water swallows it at once.
     const rise = age > 0 ? (level - hit.level) / age : 0
@@ -469,9 +471,13 @@ export function spillingCrests(scene, params, shore, sheets) {
         // interval when the water underneath is still well below it.
         const tipY = e.y + e.height * rise[tip] - e.drop
         release?.(px, pz, e.height, e.dx, e.dz, e.fold, tipY, e.carry)
+        // A plunging lip can clear this tile before it curls any further.
+        // Track a detached tip that already carries full impact energy.
+        // Its wake still waits for contact with the moving surface.
+        const head = e.drop + e.head
         if (
           collapse &&
-          e.fold > 0.64 &&
+          (e.fold > 0.64 || (tipY > e.below + contactGap && head >= fullImpactHead)) &&
           recent.length < 8 &&
           !recent.some((hit) => (hit.x - px) ** 2 + (hit.z - pz) ** 2 < 0.38)
         ) {
@@ -484,7 +490,7 @@ export function spillingCrests(scene, params, shore, sheets) {
             vx: e.dx * e.carry,
             vz: e.dz * e.carry,
             down: Math.sqrt(2 * gravity * e.drop),
-            head: e.drop + e.head,
+            head,
             pending: true,
           }
           recent.push(hit)

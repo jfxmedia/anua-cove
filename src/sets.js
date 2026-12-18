@@ -94,7 +94,7 @@ function pulse(age, shoal, along, info, lag, span, amplitude, big = false) {
   // shelf. Spread the same positive area over that longer passage.
   const widthIn = q * front - lead
   const widthOut = q * tail + lead + shoulder
-  const spread = 0.58 * broken * widthOut
+  const spread = 0.52 * broken * widthOut
   const peak = 1 - spread / (widthIn + widthOut + spread)
   const side = age < -lead ? widthIn : widthOut + spread
   const v = (age + lead) / side
@@ -104,6 +104,20 @@ function pulse(age, shoal, along, info, lag, span, amplitude, big = false) {
     (amplitude * (1 - 0.42 * broken) * (0.88 + 0.16 * shoal) * (0.98 + 0.109 * along)) / (1 - q)
   // Equal integrated area above and below still water, with a steeper front.
   if (info) {
+    // A large arrival replaces the ordinary breaker in the same part of
+    // the train. Use the set's local travel time and asymmetric shoulders
+    // so this handoff travels with the crest, even around a headland.
+    // Carry the derivative, otherwise the hidden lip can still shed spray.
+    const extent = age < 0 ? front : tail
+    const phase = Math.abs(age) / extent
+    if (phase < 0.86) {
+      const p = Math.max(0, (phase - 0.52) / 0.34)
+      const load = smooth(0, 0.2, amplitude)
+      const keep = 1 - load * (1 - p * p * (3 - 2 * p))
+      const rate = (load * 6 * p * (1 - p) * Math.sign(age)) / (0.34 * extent)
+      info.trainRate = info.trainRate * keep + info.trainWeight * rate
+      info.trainWeight *= keep
+    }
     info.rate += scale * 6 * ((q * u * b * b) / width - (peak * v * a * a) / side)
     // Remember the incident size through the break. The falling set
     // must not pitch again as a small roller in the next shallows.
@@ -120,7 +134,10 @@ function pulse(age, shoal, along, info, lag, span, amplitude, big = false) {
 }
 export function longWave(tau, shoal, along, info, lag = 0, waves = null) {
   const blend = waves?.blend ?? 0
-  if (info) info.spent = info.setHeight = 0
+  if (info) {
+    info.spent = info.setHeight = info.trainRate = 0
+    info.trainWeight = 1
+  }
   const i = Math.floor(tau / period)
   const age = tau - arrival(i)
   // Replace a coincident set instead of stacking two extremes.
@@ -150,11 +167,20 @@ float randomSet(float i){
   float j=mod(i,251.);
   return mod(37.*j*j+73.*j+31.,251.)/251.;
 }
-vec3 setPulse(float age,float shoal,float along,float lag,float span,float amplitude,bool big){
+vec3 setPulse(float age,float shoal,float along,float lag,float span,float amplitude,bool big,inout vec2 train){
  if(abs(age)>5.1||amplitude==0.)return vec3(0.);
  float broken=big?smoothstep(.78,.99,shoal):0.;
  float front=(3.25-.75*shoal)*span;
  float tail=(4.36+.72*broken)*span;
+ float extent=age<0.?front:tail;
+ float phase=abs(age)/extent;
+ if(phase<.86){
+   float p=max(0.,(phase-.52)/.34);
+   float load=smoothstep(0.,.2,amplitude);
+   float keep=1.-load*(1.-p*p*(3.-2.*p));
+   float rate=load*6.*p*(1.-p)*sign(age)/(.34*extent);
+   train=vec2(train.x*keep,train.y*keep+train.x*rate);
+ }
  float q=big?.3+.1*broken:.44-.09*shoal;
  float shoulder=(big?.25:.2)*(5.1-front);
  float width=age<0.?front+shoulder/q:tail;
@@ -162,7 +188,7 @@ vec3 setPulse(float age,float shoal,float along,float lag,float span,float ampli
  float pitch=smoothstep(.44,.81,shoal)*(1.-smoothstep(.87,1.,shoal));
  float lead=q*front*(big?.41:.32)*pitch;
  float widthIn=q*front-lead,widthOut=q*tail+lead+shoulder;
- float spread=.58*broken*widthOut;
+ float spread=.52*broken*widthOut;
  float peak=1.-spread/(widthIn+widthOut+spread);
  float side=age< -lead?widthIn:widthOut+spread;
  float v=(age+lead)/side;
@@ -173,17 +199,17 @@ vec3 setPulse(float age,float shoal,float along,float lag,float span,float ampli
  float loss=lag>0.?smoothstep(.08,.68,back)*smoothstep(.012,.09,surge):0.;
  return vec3(surge,scale*6.*(q*u*b*b/width-peak*v*a*a/side),loss);
 }
-vec3 longWave(float tau,float shoal,float along,float lag){
+vec3 longWave(float tau,float shoal,float along,float lag,inout vec2 train){
  float i=floor(tau/57.);
  float age=tau-(57.*i+13.+31.*randomSet(i));
  vec3 surge=vec3(0.);
  if(bigBlend<1. && abs(age)<=5.1){
-   surge=setPulse(age,shoal,along,lag,.85+.3*randomSet(i+17.),(.217+.074*randomSet(i+33.))*(1.-bigBlend),false);
+   surge=setPulse(age,shoal,along,lag,.85+.3*randomSet(i+17.),(.217+.074*randomSet(i+33.))*(1.-bigBlend),false,train);
  }
  for(int j=0;j<${waveSlots};++j){
    vec2 wave=bigWaves[j];
    if(wave.y==0.)break;
-   vec3 extra=setPulse(tau-wave.x,shoal,along,lag,1.,wave.y,true);
+   vec3 extra=setPulse(tau-wave.x,shoal,along,lag,1.,wave.y,true,train);
    surge=vec3(surge.xy+extra.xy,max(surge.z,extra.z));
  }
  return surge;

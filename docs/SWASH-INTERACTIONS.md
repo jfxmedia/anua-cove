@@ -143,6 +143,14 @@ Look across the stream from (8.24, 4.41), yaw 1.57, pitch −1.015. Follow the d
 
 The [contact signal](../src/rock-contact.js) records local rise in metres per second. Rock sheets, forced ripples and new air from channel shear start at 0.035 m/s and reach full strength at 0.11 m/s. A sheet can launch again once the rise drops below 0.018 m/s and the previous sheet clears. These are visual tuning thresholds. The current still transports existing foam, the spring vent still releases bubbles and direct impacts can still disturb calm water.
 
+### One incoming crest
+
+Watch the sand below the submerged rock at 3–5 seconds in [David Pickup's shoreline clip](https://www.pexels.com/video/crystal-clear-beach-waves-gently-washing-ashore-31719916/). One edge rolls over, runs up the beach and thins into strands. The next break spreads unevenly at 6–8 seconds. The smaller ripple at 10–12 seconds leaves much of the sand visible.
+
+The ordinary wave train and a large set used to add their heights and rates of rise. At X −1.7, Z −1.95 one press at 38 seconds produced two peaks at 41.23 and 42.18 seconds. [The set](../src/sets.js) now takes over the local train during its passage. A smooth transition on each shoulder uses the set's travel time and includes the change in rise as the ordinary waves resume. Wind ripples, water already moving across the beach and deliberately repeated presses retain their own motion. On exposed sand the remaining water depth limits the crest signal.
+
+Compare at player height at X 0.40, Z 0.83, yaw 0.53 and pitch −0.72 from 2.92 to 5.82 seconds at noon. Check the advancing edge, the clear gaps behind it, and the reversal before the next arrival. On the outer shelf a lip can leave a grid cell before it finishes curling. Once a detached tip has enough kinetic energy for a full splash, follow its fall until it touches the moving surface.
+
 ### A breaking crest over backwash
 
 In the [primary reference](https://www.pexels.com/video/crystal-clear-beach-waves-gently-washing-ashore-31719916/) at 3–4 seconds the edge crumbles and moves ahead of the draining film. [Zicore’s Swash study](https://github.com/Zicore/swash/blob/a49e83740b885503ba84bf5257f8000ecdcfe8ed/docs/notes/look-targets.md#L303-L315) describes how a roller can carry newly formed foam against the mean current.
@@ -165,7 +173,11 @@ Check the low beach at noon at (−3.53, 0.48, −0.52), yaw −1.27 and pitch �
 
 For a low view at noon, step at 30 Hz from 1.3 s at (−1.95, −0.53), eye height 0.29 m, yaw −0.72 and pitch −0.39. Watch 2.8–2.93 s. Check that the front moves while gaps open behind it, then compare the larger run-up at (−2.48, 0.74) from 6.07–6.30 s. Watch for foam on dry ground and streaks that cross rocks.
 
+After launch, drag relaxes the roller velocity toward the local current. The thinner the water and the stronger the opposing current, the faster the roller loses its lead. Some air spreads along the crest. The parcel positions vary in opposite pairs around the cell centre. Each triangle's share of film thins as the area it covers expands. The particle positions and their links affect the visible foam without adding water or momentum to the depth solver.
+
 ### Foam between waves
+
+On sand only a fresh collision or a collapsing bore supplies new air. A spreading sheet loses bubbles as its area grows. The width of the surviving strands depends on the local concentration and thickness of the aerated water. The drag, drainage and breakup coefficients are approximations for this grid scale.
 
 At 4–5 seconds in the [primary reference](https://www.pexels.com/video/crystal-clear-beach-waves-gently-washing-ashore-31719916/), the dense white sheet opens into clear windows bounded by bright strands. Fragments are still moving as the next small wave rolls in. Watch the same phase at the western beach with `node tools/water-clip.mjs backwash`. The first 1.5 seconds overlap the end of the `shore` shot.
 

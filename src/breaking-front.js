@@ -84,6 +84,10 @@ class BreakingFront {
     // velocity only at launch, with a repeatable seed per solved cell.
     // The upper flow rides over the slow foot of the wave.
     let seed = Math.imul(i + 1, 2654435761) ^ Math.imul(Math.round(time * this.rate), 2246822519)
+    // Opposite corners share a displacement of opposite sign. Strong
+    // eddies scatter a cell's air without moving its centre of mass.
+    const scatter = (0.12 + 0.18 * spread) * smooth(0.51, 1.1, drive)
+    const offsets = Math.imul(seed ^ (seed >>> 16), 1597334677)
     for (let k = 0; k < 4; k++) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
       const noise = (seed >>> 16) / 65535
@@ -92,8 +96,9 @@ class BreakingFront {
       layer.roll[roll + 1] = nz
       layer.roll[roll + 2] = omega * (0.72 + 0.56 * noise)
       layer.roll[roll + 3] = noise
-      const a = (k & 1 ? 1 : -1) * 0.25
-      const b = (k & 2 ? 1 : -1) * 0.25
+      const pair = k === 0 || k === 3 ? offsets : offsets >>> 16
+      const a = (k & 1 ? 1 : -1) * (0.25 + scatter * ((pair & 255) / 255 - 0.5))
+      const b = (k & 2 ? 1 : -1) * (0.25 + scatter * (((pair >>> 8) & 255) / 255 - 0.5))
       const slope = a * nx + b * nz
       const along = ((seed & 255) / 255 - 0.5) * spread
       const across = (((seed >>> 8) & 255) / 255 - 0.5) * spread
@@ -207,12 +212,15 @@ export function breakingFront(scene, shore, uniforms) {
   const p = new Float32Array(particles * 3)
   const gap = new Float32Array(particles)
   const alpha = new Float32Array(particles)
-  const linked = new Uint8Array(particles)
+  const linked = new Float32Array(particles)
   function step(t, eye, emit) {
     let count = 0
     for (const { pool, layers } of sources) {
       const { dx, solid, waterline, model } = pool
       const strain2 = (1.04 * dx) ** 2
+      // Four parcels share one cell. Each triangle starts with an
+      // allowance of dx²/8 of film. Expansion opens holes before rupture.
+      const film = 0.5 * dx * dx
       // Keep bubbles small on the coarser stream grid.
       const size = min(dx, 0.125)
       for (const layer of layers) {
@@ -252,18 +260,19 @@ export function breakingFront(scene, shore, uniforms) {
             b = faces[k + 1],
             c = faces[k + 2]
           if (!air[a] || !air[b] || !air[c]) continue
-          if (
-            distance2(p, 3 * a, 3 * b) > strain2 ||
-            distance2(p, 3 * a, 3 * c) > strain2 ||
-            distance2(p, 3 * b, 3 * c) > strain2
-          )
-            continue
+          const ab = distance2(p, 3 * a, 3 * b)
+          const ac = distance2(p, 3 * a, 3 * c)
+          const bc = distance2(p, 3 * b, 3 * c)
+          if (max(ab, ac, bc) > strain2) continue
+          // 16 times the squared area, using the same three lengths.
+          const area = 4 * ab * ac - (ab + ac - bc) ** 2
+          const support = area > film * film ? film / sqrt(area) : 1
           faces[keep++] = a
           faces[keep++] = b
           faces[keep++] = c
-          linked[a]++
-          linked[b]++
-          linked[c]++
+          linked[a] += support
+          linked[b] += support
+          linked[c] += support
         }
         layer.end = keep
         for (let j = 0; j < layer.count; j++) {
@@ -275,7 +284,7 @@ export function breakingFront(scene, shore, uniforms) {
               spin = roll[r + 2],
               seed = roll[r + 3]
             const coverage = alpha[j] * (0.38 + 0.62 * smooth(0, 4, linked[j]))
-            const radius = size * (0.17 + 0.11 * coverage + 0.089 * seed)
+            const radius = size * (0.135 + 0.145 * coverage + 0.11 * seed * seed)
             clusters.parcel.setXYZW(count, p[k], p[k + 1], p[k + 2], radius)
             clusters.roll.setXYZW(count, roll[r], roll[r + 1], spin * age, seed)
             clusters.foam.setXYZW(count++, coverage, smooth(2, 15, spin), gap[j], 0)

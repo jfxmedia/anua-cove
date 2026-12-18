@@ -116,7 +116,7 @@ export class SurfaceRoller {
   // under the pressure of the froth, with no diagonal path through rocks.
   advance(pool, dt) {
     const { model, solid, weight, dx, w } = pool
-    const { depth, n } = model
+    const { depth, n, u: waterX, v: waterZ } = model
     const { air, u, v, cover, mx, mz } = this
     cover.fill(0)
     mx.fill(0)
@@ -127,7 +127,10 @@ export class SurfaceRoller {
       if (!air[i] || depth[i] < 0.004 || solid[i] || weight[i] < 1) continue
       const a = u[i],
         b = v[i]
-      const spread = 0.32 * Math.sqrt(gravity * min(0.035, depth[i]) * air[i])
+      // Water running into the lip turns some of its motion along the
+      // crest. Following water supplies no extra lateral impulse.
+      const back = max(0, -a * waterX[i] - b * waterZ[i])
+      const spread = Math.sqrt((0.1 * gravity * min(0.035, depth[i]) + 0.16 * back) * air[i])
       const across = spread / max(0.1, Math.abs(a) + Math.abs(b))
       const sx = across * Math.abs(b),
         sz = across * Math.abs(a)
@@ -153,8 +156,14 @@ export class SurfaceRoller {
         air[i] = u[i] = v[i] = 0
       } else {
         air[i] = min(1, cover[i])
-        u[i] = mx[i] / cover[i]
-        v[i] = mz[i] / cover[i]
+        // Quadratic drag on the moving foam relative to the local sheet.
+        // Integrate the slip exactly over dt with the water held fixed.
+        // A fast roller brakes hardest as the water below it drains.
+        const x = mx[i] / cover[i] - waterX[i]
+        const z = mz[i] / cover[i] - waterZ[i]
+        const retain = 1 / (1 + (0.38 * dt * Math.sqrt(x * x + z * z)) / max(0.012, depth[i]))
+        u[i] = waterX[i] + retain * x
+        v[i] = waterZ[i] + retain * z
       }
     }
   }

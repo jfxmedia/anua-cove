@@ -283,7 +283,7 @@ export function seaLevel(coeff, t, extra) {
   const strength = 1 + 0.12 * steep - (0.53 - 0.38 * climb) * smooth(0.08, 0.73, age)
   const roll = strength * gain * (broad + (lip - broad) * shape)
   if (extra) {
-    extra.rate = rate + (strength * gain * (slope - 128)) / 140
+    extra.rate = rate
     extra.background = y
     extra.breakAge = age
     extra.incident = incident
@@ -291,7 +291,12 @@ export function seaLevel(coeff, t, extra) {
   const info = extra || setInfo
   if (!extra) info.rate = 0
   const surge = longWave(departure + 0.067 * m, shape, n, info, coeff[17], manualWaves(t))
-  let level = y + roll + surge
+  const swell = roll * info.trainWeight + surge
+  if (extra) {
+    extra.rate += (strength * gain * (slope - 128) * info.trainWeight) / 140 + roll * info.trainRate
+    extra.swell = swell
+  }
+  let level = y + swell
   for (let i = 0; i < shortBands.length; i++) {
     const k = windIndex(i),
       s = coeff[k],
@@ -299,7 +304,6 @@ export function seaLevel(coeff, t, extra) {
     level += s * windClock[4 * i] - c * windClock[4 * i + 1]
     if (extra) extra.rate += s * windClock[4 * i + 2] + c * windClock[4 * i + 3]
   }
-  if (extra) extra.swell = roll + surge
   // Drawdown acts on the whole water column. A trough and backwash
   // together can only remove the water still on the shelf. Ease off near
   // the intertidal contour so the moving wet edge is free to retreat.
@@ -314,15 +318,22 @@ export function seaLevel(coeff, t, extra) {
     return level * response
   }
   const d = level - coeff[16]
-  if (d <= 0 || coeff[16] <= 0) return level
+  if (coeff[16] <= 0) return level
+  if (d <= 0) {
+    if (extra) extra.swell = Math.min(0, swell)
+    return level
+  }
   const spent = Math.max(info.spent, 0.96 * smooth(0.05, 0.95, coeff[17]) * (1 - smooth(0, 0.1, surge)))
   const loss = spent * smooth(0, 0.06, coeff[16])
   const thin = 0.016 / (0.016 + d)
+  const film = d * (1 - loss * (1 - thin))
   if (extra) {
     extra.rate *= 1 - loss * (1 - thin * thin)
-    extra.swell *= 1 - loss * (1 - thin)
+    // On the beach the crest cannot be taller than the remaining
+    // water. Counting bed elevation here re-lit a second lip on retreat.
+    extra.swell = Math.min(swell, d) * (1 - loss * (1 - thin))
   }
-  return level - d * loss * (1 - thin)
+  return coeff[16] + film
 }
 export function tide(x, z, t) {
   if (field) return seaLevel(coefficients(x, z, scratch), t)
@@ -514,9 +525,10 @@ vec3 waveSample(vec2 p,float tm,out float arrival,bool motion,out vec2 foam){
  float age=6.*(shoal-.929+incident-.1)+lag-2.5*h;
  float climb=smoothstep(-.029,.091,supply.x);
  gain*=1.+.12*smoothstep(-.24,.04,age)-(.53-.38*climb)*smoothstep(.08,.73,age);
- vec3 setWave=longWave(tau+.067*meander.x,shoal,meander.y,supply.y);
- float roller=gain*mix(line.r,line.g,shoal)/1024.+setWave.x;
- vec3 raw=vec3(h+roller+ch,roller,r+gain*line.b/140.+setWave.y);
+ vec2 body=gain*vec2(mix(line.r,line.g,shoal)/1024.,line.b/140.);
+ vec3 setWave=longWave(tau+.067*meander.x,shoal,meander.y,supply.y,body);
+ float roller=body.x+setWave.x;
+ vec3 raw=vec3(h+roller+ch,roller,r+body.y+setWave.y);
  if(raw.x<0. && shoal>.42 && supply.x<0.){
    float shelf=smoothstep(.42,.91,shoal)*smoothstep(.0,.055,-supply.x);
    float depth=max(.025,-supply.x);
@@ -524,11 +536,12 @@ vec3 waveSample(vec2 p,float tm,out float arrival,bool motion,out vec2 foam){
    raw*=vec3(response,response,response*response);
  }
  float d=raw.x-supply.x;
+ if(supply.x>0.)raw.y=min(raw.y,max(0.,d));
  if(d>0. && supply.x>0.){
    float spent=max(setWave.z,.96*smoothstep(.05,.95,supply.y)*(1.-smoothstep(.0,.1,setWave.x)));
    float loss=spent*smoothstep(.0,.06,supply.x);
    float thin=.016/(.016+d);
-   raw.x-=d*loss*(1.-thin);
+   raw.x=supply.x+d*(1.-loss*(1.-thin));
    raw.yz*=1.-loss*(1.-vec2(thin,thin*thin));
  }
  return mix(raw,local,weight);

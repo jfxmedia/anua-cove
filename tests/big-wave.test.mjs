@@ -4,6 +4,60 @@ import { arrival, clearWave, longWave, manualWaves, sendWave, waveSlots } from '
 import { coefficients, seaLevel } from '../src/surf.js'
 import { Swash } from '../src/swash.js'
 import { land } from '../src/coast.js'
+import { train } from '../src/wave-layout.js'
+
+test('one set owns the rising and falling face where an ordinary roller would split it', (ctx) => {
+  ctx.after(clearWave)
+  // At the first point one button press used to produce two distinct
+  // peaks at 41.23 and 42.18 s. The second site split a natural set.
+  for (const [x, z, launch] of [[-1.7, -1.95, 38], [-3.5, -4.3, null]]) {
+    const c = coefficients(x, z)
+    if (launch !== null) sendWave(launch)
+    const origin = launch === null ? arrival(4) : manualWaves(launch + 1).origin[0]
+    const t = origin + c[10] - train.advance
+    const info = {}
+    let peak = 0,
+      low = Infinity
+    for (let j = -78; j <= 108; j++) {
+      seaLevel(c, t + j / 60, info)
+      if (peak > 0.035 && peak - info.swell > 0.018) low = Math.min(low, Math.max(0, info.swell))
+      assert(info.swell < low + 0.018, 'a second front rose through the falling set')
+      peak = Math.max(peak, info.swell)
+    }
+    assert(peak > 0.15 && low < 0.08)
+    clearWave()
+  }
+})
+
+test('set shoulders hand back the smaller train continuously with its correct rise', () => {
+  const t = arrival(4)
+  const sample = (age) => {
+    const info = { rate: 0 }
+    longWave(t + age, 0.82, 0, info)
+    return info
+  }
+  assert.equal(sample(0).trainWeight, 0)
+  assert.equal(sample(5.2).trainWeight, 1)
+  for (const age of [-1.8, 2.9]) {
+    const { trainRate, trainWeight } = sample(age)
+    const rate = (sample(age + 1e-5).trainWeight - sample(age - 1e-5).trainWeight) / 2e-5
+    assert(trainWeight > 0 && trainWeight < 1)
+    assert(Math.abs(rate - trainRate) < 1e-6)
+  }
+})
+
+test('a falling set cannot light a crest higher than the remaining shoreline film', () => {
+  const c = coefficients(-3.5, -0.6)
+  assert(c[16] > 0)
+  const info = {}
+  let high = 0
+  for (let j = 0; j <= 120; j++) {
+    const depth = seaLevel(c, 20 + j / 60, info) - c[16]
+    assert(info.swell <= Math.max(0, depth) + 1e-8)
+    high = Math.max(high, info.swell)
+  }
+  assert(high > 0.05)
+})
 
 test('shoaling advances the crest without changing the set area or desynchronizing its rise', (ctx) => {
   ctx.after(clearWave)

@@ -156,6 +156,48 @@ test('a rising jump carries the fresh skin past a stalled seam but older foam ca
   beach.dispose()
 })
 
+test('a roller loses more slip to thin backwash and turns air along the crest', () => {
+  function pass(speed, depth) {
+    const model = new ShallowWater(9, 9, 0.1)
+    const { n, w, dx } = model
+    const pool = { model, w, dx, solid: new Uint8Array(n), weight: new Float32Array(n).fill(1) }
+    const roller = new SurfaceRoller(n)
+    const i = 40
+    model.depth.fill(depth)
+    model.v.fill(speed)
+    roller.air[i] = 0.85
+    roller.v[i] = 1
+    const before = totals(model)
+    roller.advance(pool, 1 / 30)
+    conserved(before, totals(model))
+    assert(Math.abs(roller.air.reduce((a, b) => a + b) - 0.85 * Math.exp(-1 / 5.1)) < 1e-6)
+    return { carry: roller.v[i + w], sideways: roller.air[i - 1] + roller.air[i + 1] }
+  }
+  const thin = pass(-0.5, 0.018)
+  const deep = pass(-0.5, 0.09)
+  const riding = pass(1, 0.018)
+  assert(thin.carry > -0.5 && thin.carry < deep.carry && deep.carry < riding.carry)
+  assert.equal(riding.carry, 1)
+  assert(thin.sideways > riding.sideways)
+})
+
+test('a stretching backwash drains old foam without a new source of air', () => {
+  const pool = new TidePool({ at: () => null }, false, sandBounds)
+  const i = pool.index(-1, -0.4)
+  const { depth, v, c } = pool.model
+  depth.fill(0.04)
+  pool.previousDepth.set(depth)
+  c.fill(0.6)
+  v.fill(-0.65)
+  v[i - pool.w] = -1
+  v[i + pool.w] = -0.3
+  pool.whitewater(1 / 30)
+  assert.equal(pool.stats.addedFoam, 0)
+  assert(c[i] > 0 && c[i] < c[i + 4])
+  assert.equal(pool.roller.air[i], 0)
+  pool.dispose()
+})
+
 test('two rolling fronts merge without picking a direction or spilling through a rock or dry gap', () => {
   const model = new ShallowWater(9, 9, 0.1)
   const { depth, n, w, dx } = model
