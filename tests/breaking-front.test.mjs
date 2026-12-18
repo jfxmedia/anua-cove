@@ -12,7 +12,7 @@ function beach(compact = false) {
   const mesh = scene.children[0]
   const { model, w } = pool
   const { depth, bed, u, v } = model
-  const eye = { x: -1, z: -0.4 }
+  const eye = { x: -1, y: 0.48, z: -0.4 }
   const i = pool.index(eye.x, eye.z)
   pool.time = 1
   pool.base.fill(0)
@@ -65,9 +65,13 @@ test('the two grid resolutions join adjacent crests and leave gaps between indep
     // Two triangles inside each cell plus two sharing the first wet edge.
     assert.equal(draw(0.018), 8)
     const { index, drawRange } = mesh.geometry
+    const { film } = mesh.geometry.attributes
+    // The shared edge has more support than the free corner.
+    assert(film.getY(1) > film.getY(0))
     for (let j = 0; j < drawRange.count; j += 3) {
       const a = index.array.subarray(j, j + 3)
       assert(Math.max(...a) < 8 || Math.min(...a) >= 8)
+      for (const k of a) assert(film.getZ(k) >= 12 && film.getZ(k) <= 13)
     }
     pool.reset()
     assert.equal(draw(0.03), 0)

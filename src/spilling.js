@@ -212,7 +212,7 @@ export function spillingCrests(scene, params, shore, sheets) {
         float airFill=smoothstep(.33,.91,pores.g+.28*rim+.09*sheet.z);
         float alpha=sheet.y*smoothstep(.0,.26,sheet.x)*mix(1.,airFill,rim);
         if(airborne){
-          float fill=sheet.z-12.;
+          float fill=sheet.y;
           float lace=smoothstep(.17,.69,.73*pores.g+.42*pores.r+.17*fill);
           airFill=sat(.26+.42*lace+.23*rim+.18*fill);
           alpha=sheet.y*(.19+.84*lace+.22*rim);
@@ -253,11 +253,9 @@ export function spillingCrests(scene, params, shore, sheets) {
         if(airborne){
           // A sheet can turn all the way over. Light the side facing
           // the eye, with skylight reaching into the sheltered folds.
-          if(dot(n,eye)<0.)n=-n;
-          float sky=.5+.5*n.y;
-          float light=max(0.,dot(n,sun));
-          float cavity=mix(.46,1.,sheet.x);
-          vec3 diffuse=ambient*(.36+.59*sky)+direct*lit*(.055+.89*light);
+          float light=sheet.z-12.;
+          float cavity=mix(.59,1.,sheet.x);
+          vec3 diffuse=ambient*(.64+.31*sheet.x)+direct*lit*(.11+.81*light);
           airLight=diffuse*cavity*(.74+.42*pores.g);
           body*=cavity*(.43+.57*light);
         }else if(meeting){

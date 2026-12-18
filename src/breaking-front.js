@@ -32,7 +32,7 @@ class Skin {
   }
 }
 
-export class BreakingFront {
+class BreakingFront {
   constructor(pool) {
     this.pool = pool
     this.cells = new Int16Array(pool.model.n)
@@ -126,6 +126,9 @@ export function breakingFront(scene, shore, material) {
   mesh.renderOrder = 1
   scene.add(mesh)
   const linked = new Uint8Array(particles)
+  const light = new Float32Array(particles)
+  const area = new Float32Array(particles)
+  const sun = material.uniforms?.sun?.value ?? { x: 0, y: 1, z: 0 }
   function step(t, eye, emit) {
     let count = 0,
       end = 0
@@ -137,6 +140,8 @@ export function breakingFront(scene, shore, material) {
         if (age <= 0 || age >= batches / 30 || !layer.end || count + layer.count > capacity) continue
         const { xyz, velocity, air, faces } = layer
         linked.fill(0, 0, layer.count)
+        light.fill(0, 0, layer.count)
+        area.fill(0, 0, layer.count)
         for (let j = 0; j < layer.count; j++) {
           if (!air[j]) continue
           const k = j * 3
@@ -156,7 +161,7 @@ export function breakingFront(scene, shore, material) {
           }
           pos.setXYZ(count + j, x, y, z)
           const alpha = air[j] * smooth(0, 0.018, gap) * (1 - smooth(25, 49, r2))
-          film.setXYZ(count + j, smooth(0, 0.052, gap), alpha, 12 + air[j])
+          film.setXYZ(count + j, smooth(0, 0.052, gap), alpha, 0)
         }
         // A broken bond cannot rejoin as the particles fall. Retire
         // triangles in place, then pass free beads to the normal spray
@@ -179,14 +184,44 @@ export function breakingFront(scene, shore, material) {
           faces[keep++] = a
           faces[keep++] = b
           faces[keep++] = c
-          linked[a] = linked[b] = linked[c] = 1
+          // Share incident light by triangle area. A single overturned
+          // face should not put a hard triangular shadow across the foam.
+          const p = pos.array
+          const ax = p[v] - p[u],
+            ay = p[v + 1] - p[u + 1],
+            az = p[v + 2] - p[u + 2]
+          const bx = p[w] - p[u],
+            by = p[w + 1] - p[u + 1],
+            bz = p[w + 2] - p[u + 2]
+          const nx = ay * bz - az * by,
+            ny = az * bx - ax * bz,
+            nz = ax * by - ay * bx
+          const size = sqrt(nx * nx + ny * ny + nz * nz)
+          const facing = nx * (eye.x - p[u]) + ny * (eye.y - p[u + 1]) + nz * (eye.z - p[u + 2])
+          const direct = max(0, (facing < 0 ? -1 : 1) * (nx * sun.x + ny * sun.y + nz * sun.z))
+          light[a] += direct
+          light[b] += direct
+          light[c] += direct
+          area[a] += size
+          area[b] += size
+          area[c] += size
+          linked[a]++
+          linked[b]++
+          linked[c]++
           index.array[end++] = count + a
           index.array[end++] = count + b
           index.array[end++] = count + c
         }
         layer.end = keep
         for (let j = 0; j < layer.count; j++) {
-          if (!air[j] || linked[j]) continue
+          if (!air[j]) continue
+          if (linked[j]) {
+            // Taper the exposed fringe as it loses its neighbours.
+            const at = count + j
+            film.setY(at, film.getY(at) * smooth(0, 4, linked[j]))
+            film.setZ(at, 12 + light[j] / max(1e-10, area[j]))
+            continue
+          }
           const k = 3 * j
           if (air[j] > 0.45 && film.getX(count + j) > 0.32) {
             emit({
