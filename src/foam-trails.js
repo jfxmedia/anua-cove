@@ -75,13 +75,28 @@ export class FoamTrails {
       if (a < 1 || a >= w - 2 || b < 1 || b >= h - 2) continue
       let xx = x + k * this.drift(u, a, b)
       let zz = z + k * this.drift(v, a, b)
-      // A fresh raft folds over the slower sheet. Older strands pass
-      // underneath it on the way out, even during the next collision.
+      // A fresh raft folds over the slower sheet. Catch returning strands
+      // at a live compression, leaving their along-crest motion intact.
       const young = roller && drop.age < 0.36 ? 1 - smooth(0.12, 0.36, drop.age) : 0
-      if (young && roller.air[cell]) {
-        const follow = roller.follow(cell) * young
-        xx += follow * (x + step * roller.u[cell] - xx)
-        zz += follow * (z + step * roller.v[cell] - zz)
+      if (roller && roller.air[cell]) {
+        const rx = step * roller.u[cell],
+          rz = step * roller.v[cell]
+        const follow = roller.follow(cell)
+        const opposed = (x - xx) * rx + (z - zz) * rz
+        if (opposed > 0 && young < 1 && pool.front[cell] > 0) {
+          const travel = Math.sqrt(rx * rx + rz * rz)
+          const caught = (1 - young) * follow * smooth(0.03, 0.4, pool.front[cell])
+          const back = opposed / travel
+          xx += rx * ((caught * back) / travel)
+          zz += rz * ((caught * back) / travel)
+          // Retire the optical patch as the lip crosses its radius (three
+          // atlas texels per solver cell). The water retains its tracer.
+          const radius = (drop.radius ?? 1) / 3
+          drop.coherence = (drop.coherence ?? 1) * Math.exp((-caught * (travel + back)) / radius)
+          if (drop.coherence < 0.01) continue
+        }
+        xx += follow * young * (x + rx - xx)
+        zz += follow * young * (z + rz - zz)
       }
       if (xx < 1 || xx >= w - 2 || zz < 1 || zz >= h - 2) continue
       const i = Math.round(xx) + Math.round(zz) * w
@@ -101,7 +116,8 @@ export class FoamTrails {
       const limit = stretch / Math.max(stretch, Math.sqrt(sx * sx + sz * sz))
       drop.sx = sx * limit
       drop.sz = sz * limit
-      drop.strength = clamp(film * 1.7) * clamp(drop.age * 13) * clamp((drop.life - drop.age) * 2.5)
+      drop.strength =
+        (drop.coherence ?? 1) * clamp(film * 1.7) * clamp(drop.age * 13) * clamp((drop.life - drop.age) * 2.5)
       live[kept++] = drop
     }
     live.length = kept

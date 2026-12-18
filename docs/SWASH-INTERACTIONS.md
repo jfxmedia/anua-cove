@@ -167,6 +167,10 @@ At 4–5 seconds in the [primary reference](https://www.pexels.com/video/crystal
 
 The shallow solver carries foam with the water. As the water level falls or flow runs downhill, [backwashWeb](../src/swash-front.js) concentrates the visible film along the walls of the existing drifting patterns. Less carried foam narrows the strands and opens larger clear areas. The [surface shader](../src/water.js) resolves small bubble rims close to the camera. A rising face or new impact takes over from the old film. This shading leaves water levels, entrainment and buoyancy unchanged.
 
+Follow a strand into the next rising face. The shader estimates how quickly the water rises along the strand's path from the local rise plus the current dotted with the surface gradient. Where the face overtakes the film, the old pattern disappears from the surface while the air below still scatters light. New whitewater comes from the current break. The drifting texture needs actual coverage to produce a patch.
+
+At a compression, the [foam patches](../src/foam-trails.js) lose the part of their drift that opposes the roller. As the lip passes over a patch, its pattern breaks up over the distance of its radius. This is an approximation of entrainment. The water keeps its bubble tracer. [Mist](../src/sea-haze.js) also tests against the water depth so a nearer swell can hide a puff behind it.
+
 ### The foot of a breaking wave
 
 At 44.5–47.2 s in [the Tulum clip](https://mixkit.co/free-stock-video/gentle-waves-on-tulum-beach-25292/), a transparent shoulder starts to spill in short sections. The oblique [tropical beach view](https://mixkit.co/free-stock-video/tropical-beach-with-calm-waves-16498/) at 30.4–32.4 s shows a small break moving along a curved edge while the next roller stays clear. In the [close view of the sand](https://www.pexels.com/video/tranquil-ocean-waves-on-sandy-beach-35102235/) at 2–8 s, holes open through the moving foam. These clips establish the order of events. They do not measure depth or current speed.

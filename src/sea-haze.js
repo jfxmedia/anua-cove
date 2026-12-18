@@ -65,8 +65,10 @@ export function seaHaze(scene, params, compact) {
       vertexShader: vertex,
       fragmentShader: fragment,
       transparent: true,
+      // The sampled depth only contains scenery. The sea and breaking
+      // lips write to the composite depth before this transparent pass.
+      depthTest: true,
       depthWrite: false,
-      depthTest: false,
     }),
   )
   haze.frustumCulled = false
