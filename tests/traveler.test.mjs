@@ -41,7 +41,20 @@ test('portable traveler has one groom, no hat, and a fully weighted articulated 
   assert.equal(bone('brim'), undefined)
   for (const key of ['Locks', 'Neck', 'Spine', 'ClavicleL', 'FingersR', 'TipsL', 'ToeR'])
     assert(bone(key).isBone)
-  assert.equal(bone('hair').skeleton.bones.length, 26)
+  assert.equal(bone('hair').skeleton.bones.length, 52)
+  const skin = bone('skin')
+  const { skinIndex, skinWeight } = skin.geometry.attributes
+  const weighted = new Set()
+  for (let i = 0; i < skinIndex.count; i++)
+    for (let j = 0; j < 4; j++)
+      if (skinWeight.getComponent(i, j) > 0)
+        weighted.add(skin.skeleton.bones[skinIndex.getComponent(i, j)].name)
+  for (const side of ['L','R'])
+    for (const digit of ['Thumb','Index','Middle','Ring','Little'])
+      for (const joint of [1,2,3]) {
+        const name = digit === 'Middle' ? ['Fingers','Tips','Middle3'][joint-1] : digit + joint
+        assert(weighted.has(name+side), name+side)
+      }
   let meshes = 0
   rig.actor.traverse((o) => {
     if (!o.isSkinnedMesh) return
@@ -52,7 +65,7 @@ test('portable traveler has one groom, no hat, and a fully weighted articulated 
       v.fromBufferAttribute(w, j)
       assert(Math.abs(v.x + v.y + v.z + v.w - 1) < 1e-5)
       v.fromBufferAttribute(ix, j)
-      assert(Math.max(v.x, v.y, v.z, v.w) < 26)
+      assert(Math.max(v.x, v.y, v.z, v.w) < 52)
     }
   })
   assert.equal(meshes, 6)
@@ -270,7 +283,7 @@ test('both hands curl at rest, close through a jump and soften after impact', ()
   skin.parent.updateMatrixWorld(true)
   const hands = ['L', 'R'].map((side) => {
     const wrist = point('Hand' + side)
-    const joint = skin.skeleton.bones.indexOf(bone('Tips' + side))
+    const joint = skin.skeleton.bones.indexOf(bone('Middle3' + side))
     let longest = 0
     let tip
     for (let i = 0; i < position.count; i++) {
@@ -299,4 +312,38 @@ test('both hands curl at rest, close through a jump and soften after impact', ()
   }
   assert(flight > 30)
   hands.forEach((measure, i) => assert(Math.abs(measure() - relaxed[i]) < 0.03))
+})
+
+test('moving jump fingers close over several frames and release after impact', () => {
+  for (const hz of [30,60,144]) {
+    const {p,pose,bone} = fixture()
+    const tick = i => { p.move(forward,1/hz,i/hz); pose(i/hz) }
+    for (let i=1;i<=hz;i++) tick(i)
+    assert(p.jump(1))
+    const angles = []
+    for (let i=1;i<=hz+Math.floor(hz/4);i++) {
+      tick(hz+i)
+      angles.push(bone('Index2R').quaternion.angleTo(new T.Quaternion()))
+    }
+    const pick = t => angles[Math.round(hz*t)-1]
+    assert(pick(.07)<pick(.14)-.25)
+    assert(pick(.18)>1.3 && pick(.36)>1.2)
+    assert(!p.airborne && pick(1.2)<.8)
+  }
+})
+
+test('approach jump absorbs the landing without a one-frame head snap', () => {
+  for (const fast of [false,true]) {
+    const { p, pose, point } = fixture()
+    let head
+    for(let i=1;i<=145;i++) {
+      if(i===59) assert(p.jump(58/60))
+      p.move({...forward,fast},1/60,i/60)
+      pose(i/60)
+      const next=point('Head').sub(new T.Vector3(p.x,land(p.x,p.z)+p.lift,p.z))
+      if(i>=59) assert(next.distanceTo(head)<.068)
+      head=next
+    }
+    assert(!p.airborne && p.landedAgo>.3)
+  }
 })

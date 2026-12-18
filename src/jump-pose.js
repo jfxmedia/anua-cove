@@ -37,23 +37,25 @@ export function jumpPose(p, out) {
   const prep = loading ? 1 - p.launchIn / p.pushTime : 1
   // Close during the push, hold through flight and yield after impact.
   // A step off a ledge needs open hands for balance.
-  const release = 1 - smooth(0.035, 0.27, p.landedAgo)
+  const release = 1 - smooth(0.014, 0.312, p.landedAgo)
+  // Include the early ascent in a running push. Never delay the physics launch.
+  const close = smooth(0, Math.max(.158, p.pushTime), age + p.pushTime)
   out.grip = loading
-    ? Math.max(smooth(0, 1, prep), p.launchSpeed > 0 ? release : 0)
-    : p.launchSpeed > 0 ? (p.airborne ? 1 : release) : 0
+    ? Math.max(close, p.launchSpeed > 0 ? release : 0)
+    : p.launchSpeed > 0 ? (p.airborne ? close * (1 - .065 * Math.sin(Math.PI * clamp(age / .62)) ** 2) : release) : 0
   // Lead with the sit-back. The shoulders reverse before the legs leave
   // the ground, then the ankles extend to finish the push through the toes.
-  const crouch = smooth(0, 0.46, prep) * (1 - 0.7 * p.approach)
+  const crouch = smooth(0, 0.46, prep) * (1 - 0.83 * p.approach)
   const rise = clamp((prep - 0.46) / 0.54)
   out.load = loading ? crouch * (1 - rise * rise * (1.5 - 0.5 * rise)) : 0
-  out.swing = leap ? crouch * (1 - smooth(-0.59 * p.pushTime, 0.033, age)) : 0
+  out.swing = leap ? crouch * (1 - smooth(-0.59 * p.pushTime, 0.072, age)) : 0
   out.roll =
     launch *
     smooth(-0.38 * p.pushTime, 0.052, age) *
     (1 - smooth(0.052, 0.18, age)) *
     smooth(0, 0.12, remaining)
   const moving = leap
-    ? smooth(-0.87 * p.pushTime, 0.092 + p.approach * 0.029, age)
+    ? smooth(-0.87 * p.pushTime, 0.112 + p.approach * 0.061, age)
     : smooth(0, 0.16, age)
   out.reach = moving * smooth(-0.312 + 0.125 * p.running, -0.018, remaining)
   out.air = launch * smooth(-0.3 * p.pushTime, 0.1, age) * smooth(0, 0.12, remaining)
@@ -74,9 +76,11 @@ export function jumpPose(p, out) {
     (leap ? 1 - (1 - drop) * smooth(0.082, 0.444, remaining) : 1)
   out.catch = moving * smooth(-0.24, 0.018, remaining) * (1 - smooth(0.023, 0.224, remaining))
   const absorb = Math.min(1.25, (p.landingSpeed ?? 3.32) / 3.32)
+  // A soft initial contact lets the legs load before the torso folds.
   const u = Math.min(1, p.landedAgo / 0.108)
+  const cushion = u * u * (3 - 2 * u)
   out.brace =
-    absorb * (1 - 0.35 * p.running) * u * (1.5 - 0.5 * u * u) * (1 - smooth(0.108, 0.279, p.landedAgo))
+    absorb * (1 - 0.35 * p.running) * (0.55 * u * (1.5 - 0.5 * u * u) + 0.45 * cushion) * (1 - smooth(0.108, 0.279 + .039 * p.approach, p.landedAgo))
   // A second jump can start while the first is still settling. Keep the
   // residual arm spread and fold, and use the bend already in the knees.
   if (p.landedAgo < 0.34 && (loading || p.airborne)) {
@@ -124,7 +128,7 @@ export function jumpArms(legs, neutral = armAxes(legs)) {
       (1.171 + 0.124 * opposite - running * (0.218 + 2.115 * trailing)) * swing +
       0.125 * lag +
       (0.24 - 0.4 * running * opposite) * balance -
-      0.38 * jump.brace
+      0.24 * jump.brace
     const outward = 0.214 + 0.157 * swing + 0.088 * lag + balance * (0.418 + 0.122 * opposite)
     const twist = -s * (0.11 + 0.27 * lag + 0.045 * swing - 0.19 * running * opposite * swing)
     const flexion =
