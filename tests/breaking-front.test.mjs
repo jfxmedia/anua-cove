@@ -108,6 +108,38 @@ test('backwash adds lift, the sheet falls under gravity and rising water swallow
   assert(lifting.reduce((sum, rise) => sum + rise, 0) / lifting.length > 0.005)
 })
 
+test('scattered parcels keep their centre and lose coverage as the sheet expands before tearing', () => {
+  const { pool, face, draw, mesh, i } = beach()
+  face(i)
+  pool.roller.feed(pool, i, 1)
+  const { xyz, velocity } = pool.roller.front.layer
+  const { dx, w, bounds } = pool
+  const cx = bounds.left + (i % w + 0.5) * dx
+  const cz = bounds.south + (Math.floor(i / w) + 0.5) * dx
+  let x = 0,
+    z = 0,
+    scatter = 0
+  for (let j = 0; j < 12; j += 3) {
+    x += xyz[j] - cx
+    z += xyz[j + 2] - cz
+    scatter += Math.abs(Math.abs(xyz[j] - cx) - dx / 4)
+    // Isolate expansion from rotation, height and launch speed.
+    xyz[j + 1] = 0.09
+    velocity[j] = velocity[j + 1] = velocity[j + 2] = 0
+  }
+  assert(Math.abs(x) + Math.abs(z) < 1e-6 && scatter > 0.001)
+  assert.equal(draw(0.01), 2)
+  const { foam } = mesh.geometry.attributes
+  const before = foam.getX(1)
+  for (let j = 0; j < 4; j++) {
+    xyz[3 * j] = cx + (j & 1 ? 0.35 : -0.35) * dx
+    xyz[3 * j + 2] = cz + (j & 2 ? 0.35 : -0.35) * dx
+  }
+  assert.equal(draw(0.02), 2)
+  assert(foam.getX(1) > 0 && foam.getX(1) < before)
+  pool.dispose()
+})
+
 test('stretched links tear irreversibly and release moving drops only once', () => {
   const { pool, mesh, drops, face, draw, i } = beach()
   face(i)

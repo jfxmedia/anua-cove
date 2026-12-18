@@ -480,9 +480,12 @@ export class TidePool {
         }
         fold = max(fold, bore)
         if (fold > 0.01 && weight[i] === 1) this.roller.feed(this, i, fold)
-        // Inject only new air into the transported tracer. Keep the
-        // short impact flash separate from the film moving up the beach.
-        rate = 13 * fold + 0.5 * rate * c[i]
+        // Only the collapse supplies new air. In a stretching sheet,
+        // bubbles burst as their walls thin. Use positive divergence
+        // to drain the film without whitening the returning current.
+        rate = 13 * fold
+        if (closing < 0 && c[i] > 0 && d < 0.12)
+          c[i] /= 1 - 0.45 * dt * closing * (1 - d / 0.12)
       }
       front[i] = d > (sand ? 0.006 : 0.01) ? max(fold, front[i] * drain) : 0
       const amount = (1 - c[i]) * min(1, dt * rate)

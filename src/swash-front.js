@@ -85,10 +85,15 @@ vec2 backwashWeb(float air,float downhill,float rise,float depth,vec3 lace){
  float swept=supply*shallow*(.42+.58*retreat)*(1.-smoothstep(.012,.094,rise));
  // The broad network sets the open spans. Let smaller branches fork
  // from its shoulders, leaving the centres clear through both drifts.
- float load=smoothstep(.022,.32,air);
+ // The same concentration in half as much water leaves less air per
+ // square metre. As it drains, open the large windows first and retain
+ // the small forks at their junctions.
+ float load=smoothstep(.0007,.012,air*min(depth,.047));
+ float drain=retreat*(1.-load);
  float trunk=.8*lace.x+.14*lace.y+.06*lace.z;
- float branch=lace.y*(.56+.44*lace.z)*smoothstep(.12,.42,lace.x);
- float walls=smoothstep(.52,.71,max(trunk,.89*branch)+.09*load);
+ float branch=lace.y*(.50+.50*lace.z)*smoothstep(.12,.42,lace.x);
+ float thinning=.09*drain*(1.-smoothstep(.30,.72,trunk));
+ float walls=smoothstep(.52,.71,max(trunk-thinning,.94*branch)+.09*load);
  return vec2(swept,walls);
 }
 

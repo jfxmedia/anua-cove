@@ -23,6 +23,11 @@ void main(){
   mat3 turn=mat3(c*axis-s*up,s*axis+c*up,vec3(lateral.x,0.,lateral.y));
   float radius=parcel.w;
   vec3 scale=vec3(1.04,.58+.31*seed,1.18-.33*seed);
+  // A rapidly rolling packet stretches in one direction and contracts
+  // across it. Preserve volume as the packet tips over and comes apart.
+  float stretch=1.+foam.y*(.58*seed-.22);
+  scale.x*=stretch;
+  scale.z/=stretch;
   bool bead=position.z>1.5;
   vec3 q=position;
   float drop=0.;

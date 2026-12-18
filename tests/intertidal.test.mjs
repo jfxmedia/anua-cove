@@ -24,18 +24,33 @@ test('the sandy run-up rounds off inland without narrowing the incoming bore', (
 
 swellTest('A separated set loses depth and breaking energy while the sea keeps its full pulse', () => {
   const x = -3.1,
-    z = 1,
-    t = 22.5
+    z = 1
   const high = coefficients(x, z),
     supplied = high.slice()
   supplied[17] = 0
   const full = {},
     sheet = {}
-  const depth = seaLevel(high, t, sheet) - land(x, z)
-  assert(seaLevel(supplied, t, full) - land(x, z) > 0.1)
-  assert(depth > 0.004 && depth < 0.025)
-  assert(sheet.swell < full.swell * 0.25 && Math.abs(sheet.rate) < Math.abs(full.rate) * 0.25)
-  assert.equal(tide(x, z, t), seaLevel(high, t, sheet))
+  // Find the incident maximum at this bank. The former 22.5 s sample
+  // included a second small roller and now lies on the falling shoulder.
+  const bed = land(x, z)
+  let peak = -Infinity,
+    arrival = 0
+  for (let k = 0; k <= 100; k++) {
+    const t = 21.4 + k / 50
+    const h = seaLevel(supplied, t) - bed
+    if (h > peak) {
+      arrival = t
+      peak = h
+    }
+  }
+  assert(peak > 0.1 && arrival < 22.5)
+  for (const t of [arrival, 22.5]) {
+    const depth = seaLevel(high, t, sheet) - bed
+    const head = seaLevel(supplied, t, full) - bed
+    assert(depth > 0.004 && depth < 0.025 && depth < 0.25 * head)
+    assert(sheet.swell < full.swell * 0.25 && Math.abs(sheet.rate) < Math.abs(full.rate) * 0.25)
+    assert.equal(tide(x, z, t), seaLevel(high, t, sheet))
+  }
   assert.equal(seaLevel(high, 21), seaLevel(supplied, 21))
   const offshore = coefficients(0, -1.6),
     incoming = offshore.slice()
