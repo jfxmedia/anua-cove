@@ -61,7 +61,7 @@ Keep the next step with the task or draft PR so a fresh chat can recover it. Use
 
 ### Local clips
 
-Show the owner a short private clip of the area under review. For before and after clips, repeat the shot with the same settings and simulation times in both builds. Share the MP4s directly in the session. Keep the clips out of the public repository and site.
+End every final response with a short, playable MP4 of the relevant area in the latest local game. This applies to questions, audits and documentation too. Reuse a verified current clip if the visuals are unchanged. For visual changes, capture the result and repeat the shot with the same settings and simulation times for before and after. Share the MP4s directly in the session. Keep the clips out of the public repository and site.
 
 For water, build with `npm run build` and serve the local game with `npm start`. From a second shell run `node tools/water-clip.mjs shore pools`. Select only the shots needed from `shore` (low beach), `pools` (eastern rocks), `swash` (higher beach) and `stream` (quiet pebbles). Use the same `PORT` in both shells. The tool needs Chromium and FFmpeg with libx264.
 
@@ -69,7 +69,7 @@ The tool saves the WebGPU frames, MP4 and shot settings under a unique ignored `
 
 ## Copy into a session
 
-> Reread AGENTS.md on every request and resume. Pull before work, check for updates before handoff and push verified checkpoints to your own branch. Work only on [task] in your isolated branch. Own [files]. Coordinate [shared interface] before changing it. Success means [observable result]. Check open PRs, run the relevant tests and submit a draft PR. Show matching before and after clips privately for visual changes. Follow the integration steps below to merge your own PR. [Hold deployment](AGENTS.md#routine-releases) unless the owner explicitly requests it.
+> Reread AGENTS.md on every request and resume. Pull before work, check for updates before handoff and push verified checkpoints to your own branch. Work only on [task] in your isolated branch. Own [files]. Coordinate [shared interface] before changing it. Success means [observable result]. Check open PRs, run the relevant tests and submit a draft PR. Follow the integration steps below to merge your own PR. [Hold deployment](AGENTS.md#routine-releases) unless the owner explicitly requests it. End every prompt with a [private video](#local-clips) of the latest result.
 
 Use a GitHub issue or the task brief for ownership. Reserve shared wiring for one session. For example the water session owns the impulse generator and wavelets, the desktop session owns the launcher and HUD, and the integrator wires both into the frame loop. Two changes to distant lines can still disagree about units or lifetimes.
 

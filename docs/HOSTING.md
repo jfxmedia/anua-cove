@@ -16,7 +16,7 @@ Cloudflare serves the contents of `dist/` as Workers Static Assets on the dedica
 
 ## Updating the cove
 
-[Hold live deployment by default](../AGENTS.md#routine-releases). A reviewed PR can merge while the existing Worker continues serving the last release. Share [local clips](../CONTRIBUTING.md#local-clips) privately for visual review. Start the release steps below only when the owner explicitly requests a deployment. Skip changes already live and documentation or test updates alone.
+[Merge only by default](../AGENTS.md#routine-releases). A reviewed PR can merge while the existing Worker continues serving the last release. End every prompt with a [private video](../CONTRIBUTING.md#local-clips). Start the release steps below only when the owner explicitly requests a deployment. Skip changes already live and documentation or test updates alone.
 
 1. Fetch and pull the latest reviewed main commit into a clean release checkout and run `npm ci`. Record the current deployment ID, active Worker version and `result_info.total_count` from `GET /accounts/{id}/workers/scripts/anua-cove/deployments`. Count production deployments only. Uploading a Worker version or running tests does not advance the number.
 2. Run `npm run release:check`. It reads the current live label, adds one thousandth, runs tests, builds all five pages and verifies their labels and assets without publishing. Confirm the candidate matches the deployment count plus one. To initialize the label or recover after a rollback, pass the verified deployment count, e.g. `npm run release:check -- 49` produces `v0.050`. Ordinary builds show `dev`. Repeating a check before publishing produces the same number.
