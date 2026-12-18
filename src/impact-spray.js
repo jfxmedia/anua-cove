@@ -154,7 +154,7 @@ export function impactSpray(scene, params) {
   function burst(hit) {
     const { wall, power, nx, nz, along = 0, up = 0, drift = 0 } = hit
     const speed = Math.sqrt(clamp(power))
-    const outward = wall ? 0.32 * speed : drift
+    const outward = wall ? 0.32 * speed : drift + 0.76 * (hit.roll ?? 0)
     add(
       hit,
       up + (wall ? 2.25 : 1.61) * speed,

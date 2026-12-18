@@ -123,7 +123,7 @@ Use David Pickup’s [19-second beach clip](https://www.pexels.com/video/crystal
 
 In the [Hawaii shoreline footage](https://www.pexels.com/video/beach-waves-rushing-to-the-shore-9098007/) at 11–14 seconds, a narrow rim appears in sections while the shallow water behind it stays transparent. In the [low close-up](https://www.pexels.com/video/peaceful-ocean-waves-on-sandy-beach-40033236/) at 1.8–3.6 seconds, uneven lobes fold over one another and separate into beads. Use the latter for shape only. The location and recording speed are unverified. In [clear water over rocks](https://www.pexels.com/video/tranquil-beach-waves-gently-hitting-shore-36081795/) at 1–6 seconds, submerged stones stay visible as a thin broken edge comes ashore.
 
-For two wet, opposing currents, the harmonic mean of their inward speeds sets the compression cue. Estimate drift along the collision normal by balancing the two incoming momentum fluxes in the moving frame. The same drift moves the sheets, large drops and fine spray. Probes within 34 cm share a burst. At a rock, use a wet neighbour outside the deflected flow and measure depth over the local bed. The scanned rock sheet still follows the actual surface profile.
+For two wet, opposing currents, the harmonic mean of their inward speeds sets the compression cue. Estimate drift along the collision normal by balancing the two incoming momentum fluxes in the moving frame. This drift locates the pinch at the base of the sheets. Probes within 34 cm share a burst. At a rock, use a wet neighbour outside the deflected flow and measure depth over the local bed. The scanned rock sheet still follows the actual surface profile.
 
 On sand, record the first strong compression before moving any columns. Reject dry neighbours, blocked diagonals and tangential shear. The [column transfer](../src/swash-roller.js) takes water, horizontal momentum and tracer from each side in proportion to the arriving discharge. The available surface drop and kinetic energy lost to mixing bound the rise, with an additional 32 mm cap per transfer. The ordinary pressure flux releases this short ridge. Spray selection and view distance have no role in this step.
 
@@ -136,6 +136,16 @@ For a repeatable check, sample the western sand grid at 30 Hz for 600 frames sta
 [Impact froth](../src/impact-froth.js) handles rock strikes and meetings that do not launch a particle patch. It draws up to 24 nearby patches together. Each has eight short films and 112 beads. They reuse the foam texture and the current waterline. The basin seeds small rafts along the strike and advects them with its existing tracer. Only the larger returning drops transfer momentum. The films approximate the surface at the local slope and cannot resolve each bubble's interaction with the rock.
 
 Check the western beach at (−2.93, 0.68), yaw −0.55, pitch −0.72 from 2.4 to 3.9 seconds. At (−8.06, −1.19), yaw 0.92, pitch −0.78, watch the rock gap from 2.5 to 3.4 seconds. Check for separated bursts, clear water between them and drainage after the wave passes.
+
+### A breaking crest over backwash
+
+In the [primary reference](https://www.pexels.com/video/crystal-clear-beach-waves-gently-washing-ashore-31719916/) at 3–4 seconds the edge crumbles and moves ahead of the draining film. [Zicore’s Swash study](https://github.com/Zicore/swash/blob/a49e83740b885503ba84bf5257f8000ecdcfe8ed/docs/notes/look-targets.md#L303-L315) describes how a roller can carry newly formed foam against the mean current.
+
+The sand and roaming basins estimate the direction from the free surface on both sides of a rising, wet compression. The shallow-water jump speed relative to the higher side is `sqrt(g h₂ (h₁ + h₂) / (2 h₁))`, where the depth ahead, h₂, is estimated at the upstream bed elevation. Add the incoming normal current and retain the local sideways current. Opposing crests pool their coverage and average their velocities. The surface layer spreads across wet faces and decays over 170 ms. That time and the 1.65 m/s speed cap are visual tuning values.
+
+The [roller](../src/swash-roller.js) moves the two foam patterns, new rafts, folding lip and upper particle rows. Older rafts lose this extra motion by 360 ms. The water mesh lifts at the crest using the same packed surface signal that shades the foam. Buoyancy and underwater air transport still follow the shallow-water solve. The WebGPU breaker check compares the same two colliding sheets under positive, zero and negative roller speeds.
+
+For a low view at noon, step at 30 Hz from 1.3 s at (−1.95, −0.53), eye height 0.29 m, yaw −0.72 and pitch −0.39. Watch 2.8–2.93 s. Check that the front moves while gaps open behind it, then compare the larger run-up at (−2.48, 0.74) from 6.07–6.30 s. Watch for foam on dry ground and streaks that cross rocks.
 
 ### The foot of a breaking wave
 

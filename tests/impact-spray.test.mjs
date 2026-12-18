@@ -5,6 +5,17 @@ import { impactSpray } from '../src/impact-spray.js'
 
 const hit = { x: 0, y: 0.04, z: 0, t: 3, nx: 0, nz: 1, along: 0.5, power: 0.64 }
 
+test('fine droplets follow the advancing roller over the slower collision line', () => {
+  const scene = new Scene()
+  const spray = impactSpray(scene, {})
+  spray.begin(3)
+  spray.burst({ ...hit, drift: -0.08, roll: 0.74 })
+  spray.draw(hit)
+  const { fan } = scene.children[0].geometry.attributes
+  assert.equal(fan.getX(0), -0.5)
+  assert(fan.getY(0) > 0.4 && fan.getY(0) < 0.74)
+})
+
 test('a crossing drifts sideways, a wall throws upward and a coincident rock fan only fires once', () => {
   const scene = new Scene()
   const spray = impactSpray(scene, {})

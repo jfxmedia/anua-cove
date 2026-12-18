@@ -1,3 +1,5 @@
+import { smooth } from './coast.js'
+
 // Restore part of a short jump smeared over several cells by the hydrostatic
 // solver. Only the first compression of two wet, inward-moving sheets loads
 // the middle column. The normal pressure flux then releases it under gravity.
@@ -39,4 +41,119 @@ export function pileUp(model, i, [step, ax, az], fraction) {
   h[l] -= f * q
   h[r] -= g * q
   return q
+}
+
+// The aerated top of a breaking wave can run over the returning sheet.
+// Transport its coverage and horizontal motion separately from the water
+// volume, submerged air and the pressure impulse above. Inspired by the
+// moving roller in Zicore/Swash. All distances here are in island metres.
+export class SurfaceRoller {
+  constructor(n) {
+    this.air = new Float32Array(n)
+    this.u = new Float32Array(n)
+    this.v = new Float32Array(n)
+    this.cover = new Float32Array(n)
+    this.mx = new Float32Array(n)
+    this.mz = new Float32Array(n)
+  }
+  reset() {
+    this.air.fill(0)
+    this.u.fill(0)
+    this.v.fill(0)
+  }
+  // Even on the freshest patch, leave some shear against the sheet.
+  follow(i) {
+    return min(0.9, 1.6 * this.air[i])
+  }
+  // Called only on a rising compression. Read the water on either side
+  // before pileUp alters it. A bed step with a flat surface has no drive.
+  feed(pool, i, fold) {
+    const { model, w, solid, dx } = pool
+    const { bed, depth: h, u, v } = model
+    const x =
+      !solid[i - 1] && !solid[i + 1] && min(h[i - 1], h[i + 1]) > 0.004
+        ? h[i - 1] + bed[i - 1] - h[i + 1] - bed[i + 1]
+        : 0
+    const z =
+      !solid[i - w] && !solid[i + w] && min(h[i - w], h[i + w]) > 0.004
+        ? h[i - w] + bed[i - w] - h[i + w] - bed[i + w]
+        : 0
+    const jump = Math.sqrt(x * x + z * z)
+    if (jump < 0.006) return
+    const nx = x / jump,
+      nz = z / jump
+    // Blend both face pairs so a turning front can pass through 45°
+    // without changing its velocity sample in a single tick.
+    const a = Math.sign(x),
+      b = w * Math.sign(z)
+    const wx = nx * nx,
+      wz = nz * nz
+    const incoming = wx * (u[i - a] * nx + v[i - a] * nz) + wz * (u[i - b] * nx + v[i - b] * nz)
+    const ahead = wx * (u[i + a] * nx + v[i + a] * nz) + wz * (u[i + b] * nx + v[i + b] * nz)
+    if (incoming <= 0 || ahead >= incoming) return
+    // Shallow-water jump speed relative to the high side, with the bed
+    // held at the upstream elevation. Opposing flow supplies air without
+    // choosing the direction of travel. A film running dry ends the roll.
+    const d = wx * h[i - a] + wz * h[i - b]
+    const feed = wx * h[i + a] + wz * h[i + b]
+    const toe = max(0, d - jump)
+    const speed = min(1.65, incoming + Math.sqrt(0.5 * gravity * toe * (1 + toe / d)))
+    const drive = smooth(0.006, 0.032, jump) * smooth(0.025, 0.13, jump / (2 * dx))
+    const source = fold * drive * smooth(0.004, 0.018, feed) * smooth(0.06, 0.32, incoming - ahead)
+    if (source < 0.005) return
+    const side = nx * v[i] - nz * u[i]
+    const old = this.air[i]
+    const share = source / (source + old)
+    this.u[i] += share * (speed * nx - side * nz - this.u[i])
+    this.v[i] += share * (speed * nz + side * nx - this.v[i])
+    this.air[i] = old + (1 - old) * source
+  }
+  // A short-lived surface layer. Advect in both axes on the same wet
+  // faces as the basin. Crossing crests combine by coverage, so opposing
+  // motion cancels while the air stays at the pinch. Fan out laterally
+  // under the pressure of the froth, with no diagonal path through rocks.
+  advance(pool, dt) {
+    const { model, solid, weight, dx, w } = pool
+    const { depth, n } = model
+    const { air, u, v, cover, mx, mz } = this
+    cover.fill(0)
+    mx.fill(0)
+    mz.fill(0)
+    const k = dt / dx
+    const decay = Math.exp(-dt / 0.17)
+    for (let i = w + 1; i < n - w - 1; i++) {
+      if (!air[i] || depth[i] < 0.004 || solid[i] || weight[i] < 1) continue
+      const a = u[i],
+        b = v[i]
+      const spread = 0.32 * Math.sqrt(gravity * min(0.035, depth[i]) * air[i])
+      const across = spread / max(0.1, Math.abs(a) + Math.abs(b))
+      const sx = across * Math.abs(b),
+        sz = across * Math.abs(a)
+      const scale = min(k, 0.94 / max(0.01, Math.abs(a) + Math.abs(b) + 2 * (sx + sz)))
+      let left = air[i] * decay
+      for (let face = 0; face < 4; face++) {
+        const j = i + (face < 2 ? 1 : w) * (face & 1 ? -1 : 1)
+        if (solid[j] || depth[j] < 0.004 || weight[j] < 1) continue
+        const speed = face < 2 ? a : b
+        const fraction = (max(0, face & 1 ? -speed : speed) + (face < 2 ? sx : sz)) * scale
+        const share = air[i] * decay * fraction
+        cover[j] += share
+        mx[j] += share * a
+        mz[j] += share * b
+        left -= share
+      }
+      cover[i] += left
+      mx[i] += left * a
+      mz[i] += left * b
+    }
+    for (let i = 0; i < n; i++) {
+      if (cover[i] < 0.005) {
+        air[i] = u[i] = v[i] = 0
+      } else {
+        air[i] = min(1, cover[i])
+        u[i] = mx[i] / cover[i]
+        v[i] = mz[i] / cover[i]
+      }
+    }
+  }
 }

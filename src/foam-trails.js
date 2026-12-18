@@ -61,21 +61,32 @@ export class FoamTrails {
     const { u, v, c, depth, n } = pool.model
     const step = dt / this.dx
     const slip = pool.drift?.slip
+    const roller = pool.roller
     const relax = Math.exp(-dt / 0.32)
     let kept = 0
     for (const drop of live) {
       const { x, z } = drop
       drop.age += dt
       if (drop.age >= drop.life) continue
-      const k = slip ? step * (1 + slip[Math.round(x) + Math.round(z) * w]) : step
+      const cell = Math.round(x) + Math.round(z) * w
+      const k = slip ? step * (1 + slip[cell]) : step
       const a = x + 0.5 * k * this.drift(u, x, z)
       const b = z + 0.5 * k * this.drift(v, x, z)
       if (a < 1 || a >= w - 2 || b < 1 || b >= h - 2) continue
-      const xx = x + k * this.drift(u, a, b)
-      const zz = z + k * this.drift(v, a, b)
+      let xx = x + k * this.drift(u, a, b)
+      let zz = z + k * this.drift(v, a, b)
+      // A fresh raft folds over the slower sheet. Older strands pass
+      // underneath it on the way out, even during the next collision.
+      const young = roller && drop.age < 0.36 ? 1 - smooth(0.12, 0.36, drop.age) : 0
+      if (young && roller.air[cell]) {
+        const follow = roller.follow(cell) * young
+        xx += follow * (x + step * roller.u[cell] - xx)
+        zz += follow * (z + step * roller.v[cell] - zz)
+      }
       if (xx < 1 || xx >= w - 2 || zz < 1 || zz >= h - 2) continue
       const i = Math.round(xx) + Math.round(zz) * w
-      if (depth[i] < 0.0025 || c[i] < 0.015) continue
+      const film = young ? Math.max(c[i], roller.air[i] * young) : c[i]
+      if (depth[i] < 0.0025 || film < 0.015 || (roller && pool.solid[i])) continue
       drop.x = xx
       drop.z = zz
       // Carry the stretching part of the velocity gradient with each
@@ -90,7 +101,7 @@ export class FoamTrails {
       const limit = stretch / Math.max(stretch, Math.sqrt(sx * sx + sz * sz))
       drop.sx = sx * limit
       drop.sz = sz * limit
-      drop.strength = clamp(c[i] * 1.7) * clamp(drop.age * 13) * clamp((drop.life - drop.age) * 2.5)
+      drop.strength = clamp(film * 1.7) * clamp(drop.age * 13) * clamp((drop.life - drop.age) * 2.5)
       live[kept++] = drop
     }
     live.length = kept

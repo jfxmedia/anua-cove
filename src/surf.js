@@ -441,14 +441,19 @@ vec4 trainAt(float frame){
 // The four slope taps need height only. A literal motion flag allows
 // the compiler to omit the eight wind cosines and the transported velocity
 // read at those taps, while keeping one formula for every height.
-vec3 waveSample(vec2 p,float tm,out float arrival,bool motion){
+vec3 waveSample(vec2 p,float tm,out float arrival,bool motion,out vec2 foam){
+ foam=vec2(0.);
  arrival=(p.y+12.)/3.15+.037*p.x;
  float channel=channelMix(p);
  float weight=channel>0.?channel:poolMix(p);
  vec3 local=vec3(0.);
  if(weight>0.){
-   local.x=dot(channel>0.?springAt(p).rg:basin(p).rg,vec2(65280.,255.))/32768.-1.;
-   if(motion && channel==0. && sandy(p))local.yz=surfMotion(p).xy;
+   vec4 cell=channel>0.?springAt(p):basin(p);
+   local.x=dot(cell.rg,vec2(65280.,255.))/32768.-1.;
+   if(motion && channel==0. && sandy(p)){
+     local.yz=surfMotion(p).xy;
+     foam=cell.ba*weight;
+   }
    if(weight==1.)return local;
  }
  vec2 st=(p+vec2(24.,12.))/vec2(48.,18.);
@@ -529,11 +534,13 @@ vec3 waveSample(vec2 p,float tm,out float arrival,bool motion){
  return mix(raw,local,weight);
 }
 vec3 travellingPulse(vec2 p,float tm,out float arrival){
- return waveSample(p,tm,arrival,true);
+ vec2 foam;
+ return waveSample(p,tm,arrival,true,foam);
 }
 float seaHeight(vec2 p,float tm){
  float arrival;
- return waveSample(p,tm,arrival,false).x;
+ vec2 foam;
+ return waveSample(p,tm,arrival,false,foam).x;
 }
 vec3 seaPulse(vec2 p,float tm){
  float arrival;

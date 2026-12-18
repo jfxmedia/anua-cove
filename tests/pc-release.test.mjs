@@ -3,7 +3,22 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { windowsLaunch } from '../src/desktop-install.js'
 import { walkSummary } from '../src/telemetry.js'
-import { buildVersion, nextVersion, publishedCount, stampVersion } from '../tools/versions.mjs'
+import {
+  buildVersion,
+  nextVersion,
+  publishedCount,
+  stampVersion,
+  versionFor,
+} from '../tools/versions.mjs'
+
+test('a roller experiment labels both launch screens without reserving a release', () => {
+  const branch = 'water/roller-097-01'
+  assert.equal(versionFor(branch), 'v0.097.01')
+  assert.equal(versionFor('water/roller-097-02'), 'v0.097.02')
+  assert.equal(versionFor(branch, 97), 'v0.098')
+  for (const other of ['main', '', undefined, branch + 'x']) assert.equal(versionFor(other), 'dev')
+  assert.throws(() => publishedCount(`<small id="version">${versionFor(branch)}</small>`))
+})
 
 test('only the plain Windows app window at the root follows the PC release', () => {
   const host = {
