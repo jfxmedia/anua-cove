@@ -1,15 +1,17 @@
-// Offline image and workload comparisons. No network, no client-facing flags.
-import { launch } from './browser.mjs'
+// Offline WebGPU image comparisons. No network, no client-facing flags.
+import { launchGpu } from './browser.mjs'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
-import sharp from 'sharp'
 const root = resolve(process.env.ARCHIVE || 'dist'),
   out = process.argv[2] || 'captures/water-light'
 const W = +(process.env.W || 640),
   H = +(process.env.H || 600),
   repeats = +(process.env.RUNS || 1)
 const poses = {
+  approach: [-0.48, 9.22, -1.56, -0.32, 1.3, 9.72],
+  bend: [1.47, 9.22, -1.58, -0.37, 1.38, 9.72],
+  lip: [2.77, 9.22, -1.59, -0.5, 1.47, 9.72],
   knees: [-2.4, -5.9, 0, 0.096, 4.7, 9.7, true, Math.PI, -2],
   rocks: [-4.85, -5.4, 2.55, -0.48, 10.91, 9.7],
   brim: [6.48, 14.16, 0.47, -0.56, 7.2, 9.72, true, -1.84, -3.35],
@@ -34,7 +36,7 @@ const poses = {
   swimming: [-2.27, -15.65, 2.88, -0.15, 2.63, 9.7, true, 2.33],
   night: [6.93, 14.37, -2.91, -0.58, 7.2, 20.4, true, -0.53],
 }
-const browser = await launch()
+const browser = await launchGpu()
 try {
   await mkdir(out, { recursive: true })
   const page = await browser.newPage({
@@ -75,50 +77,12 @@ try {
   report.renderer = await page.evaluate(() => anua.driver)
   console.log(report.renderer)
   for (const key of (process.env.VIEWS || 'spring,creek,shallow,palm,water,mirror,edge').split(',')) {
-    const [scene, mode = 'normal'] = key.split('-')
-    assert(poses[scene], key)
+    assert(poses[key], key)
     for (let i = 0; i < repeats; i++) {
       const { pixels, ...row } = await page.evaluate(
-        ({ pose, key, mode, i }) => {
+        async ({ pose, key, i }) => {
           const [x, z, yaw, pitch, t, h, third, heading, zoom] = pose
-          const { view, player, renderer } = anua,
-            g = renderer.getContext()
-          const plane = view.water.waterScene.children.find((o) =>
-            o.material.fragmentShader.includes('distanceWet'),
-          ).material
-          const saved = plane.fragmentShader
-          if (mode === 'mask') {
-            // Show the pixels which would snap back to the original UV.
-            // The new path only needs a final guard for ambiguous, thin silhouettes.
-            if (saved.includes('if(path<=.015){'))
-              plane.fragmentShader = saved.replace(
-                'if(path<=.015){',
-                'if(path<=.015){gl_FragColor=vec4(.95,0.,.7,1.);return;',
-              )
-            else {
-              const fallback = [
-                'if(foreground(z,bend,down,drop,here))return thickness+here;',
-                'if(z*(down.x+down.y*bend)<drop){behind=uv;return thickness+here;}',
-                'behind=uv;z=thickness+here;',
-              ].find((guard) => saved.includes(guard))
-              if (!fallback) throw new Error('Missing refraction guard')
-              plane.fragmentShader = saved
-                .replace(fallback, fallback.replace('thickness+here', '-1.'))
-                .replace(
-                  'float path=max(.0,baseDepth-here);',
-                  'if(baseDepth<0.){gl_FragColor=vec4(.95,0.,.7,1.);return;}float path=max(.0,baseDepth-here);',
-                )
-            }
-          }
-          if (mode === 'flat')
-            plane.fragmentShader = saved.replace(
-              'float baseDepth=refractionDepth(',
-              'offset=vec2(0.);float baseDepth=refractionDepth(',
-            )
-          if (mode === 'nomirror') plane.fragmentShader = saved.replace(/water=mix\(water,refl,.*?;/, '')
-          if (mode !== 'normal' && saved === plane.fragmentShader)
-            throw new Error('Missing diagnostic ' + mode)
-          if (saved !== plane.fragmentShader) plane.needsUpdate = true
+          const { view, player, renderer } = anua
           if (i === 0) {
             view.reset()
             player.reset()
@@ -142,48 +106,32 @@ try {
             view.render(player, t + i / 60, h)
           } else anua.frame(x, z, yaw, pitch, t + i / 60, h)
           const js = performance.now() - before
-          const pix = new Uint8Array(g.drawingBufferWidth * g.drawingBufferHeight * 4)
-          g.readPixels(0, 0, g.drawingBufferWidth, g.drawingBufferHeight, g.RGBA, g.UNSIGNED_BYTE, pix)
-          const total = performance.now() - before
-          if (saved !== plane.fragmentShader) {
-            plane.fragmentShader = saved
-            plane.needsUpdate = true
-          }
-          let data = ''
-          for (let i = 0; i < pix.length; i += 32768)
-            data += String.fromCharCode(...pix.subarray(i, i + 32768))
-          let snapPixels = 0
-          if (mode === 'mask')
-            for (let j = 0; j < pix.length; j += 4)
-              if (pix[j] > 200 && pix[j + 1] < 145 && pix[j + 2] > 160) snapPixels++
+          // Copy before yielding. WebGPU may retire the current canvas texture
+          // as soon as the browser presents the frame.
+          const canvas = renderer.domElement
+          const copy = document.createElement('canvas')
+          copy.width = canvas.width
+          copy.height = canvas.height
+          copy.getContext('2d').drawImage(canvas, 0, 0)
+          await renderer.settle()
           return {
             key,
             i,
             eye: view.camera.position.toArray(),
             js,
-            total,
-            draws: renderer.info.render.calls,
-            tri: renderer.info.render.triangles,
-            textures: renderer.info.memory.textures,
-            programs: renderer.info.programs.length,
-            pixels: btoa(data),
-            w: g.drawingBufferWidth,
-            h: g.drawingBufferHeight,
-            error: g.getError(),
-            snapPixels: mode === 'mask' ? snapPixels : undefined,
+            total: performance.now() - before,
+            pixels: copy.toDataURL().split(',')[1],
+            w: copy.width,
+            h: copy.height,
           }
         },
-        { pose: poses[scene], key, mode, i },
+        { pose: poses[key], key, i },
       )
       report.results.push(row)
-      console.log(key, i, Math.round(row.total), row.tri, row.draws, row.error)
-      await sharp(Buffer.from(pixels, 'base64'), { raw: { width: row.w, height: row.h, channels: 4 } })
-        .flip()
-        .png()
-        .toFile(out + '/' + key + (i || '') + '.png')
+      console.log(key, i, Math.round(row.total), row.w, row.h)
+      await writeFile(out + '/' + key + (i || '') + '.png', Buffer.from(pixels, 'base64'))
       await writeFile(out + '/results.json', JSON.stringify(report, null, 2))
       assert.deepEqual(report.errors, [])
-      assert.equal(row.error, 0)
     }
   }
 } finally {
