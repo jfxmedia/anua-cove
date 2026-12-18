@@ -93,6 +93,25 @@ swellTest('a rising wet contour forms a returning lip, collapses once, and leave
   shore.contact.signal.fill(128)
   tick(1)
   assert(!mesh.visible)
+  // Now put a trough below the advancing tip. The wake must wait for
+  // contact, then inherit the horizontal travel even if the face vanishes.
+  lips.reset()
+  shore.velocityZ.fill(0.85)
+  shore.velocityX.fill(0)
+  shore.level = () => -0.08
+  for (const i of [8, 10]) shore.contact.signal[4 * i + 3] = 252
+  const before = releases.length
+  tick(0)
+  assert.equal(releases.length, before + 1)
+  const launch = releases.at(-1)
+  assert(launch[6] > shore.level() + 0.003)
+  assert.equal(hits.length, 1)
+  shore.contact.signal.fill(128)
+  tick(0.14)
+  assert.equal(hits.length, 2)
+  assert(hits[1][1] > launch[1])
+  tick(0.2)
+  assert.equal(hits.length, 2)
 })
 
 test('a fresh sand bore carries its lip and falling particles between current map updates', () => {

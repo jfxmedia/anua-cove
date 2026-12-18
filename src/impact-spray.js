@@ -8,6 +8,7 @@ import { changedItems } from './dynamic-attributes.js'
 // into the simulation. These small drops are ballistic until re-entry.
 const grains = 128
 const limit = 32
+const fringeLimit = 4
 const vertex = `
 attribute vec4 grain,source,jet,fan;
 uniform vec2 size;
@@ -17,16 +18,31 @@ varying float alpha;
 void main(){
  // Each fan inherits a launch direction, width, lift and lateral drift.
  // Channels of the original sheet tear into narrower groups of beads.
+ // A second instance on the strongest nearby jets follows six torn
+ // filaments. Group launch times and velocities, then let the tips spread.
+ bool fringe=fan.w>1.5;
  vec4 r=fract(grain+fan.w*vec4(1.,2.17,3.41,5.07));
  float side=2.*r.x-1.;
+ float delay=.046*r.z*r.z;
+ if(fringe){
+   float group=floor(r.x*6.);
+   float phase=fract(group*.618+fan.w);
+   side=(group-2.5+.28*(r.x*6.-group-.5)+.25*(phase-.5))/3.;
+   r.y=.54+.31*phase+.15*r.y;
+   delay=.009+.026*phase+.011*r.z;
+ }
  float lift=jet.w*(.48+.68*r.y)*(1.-.26*side*side);
- float age=max(.0,source.w-.046*r.z*r.z);
+ float age=max(.0,source.w-delay);
  float life=2.*lift/9.81;
  vec2 axis=jet.xy, tangent=vec2(-axis.y,axis.x);
- vec2 drift=fan.xy+tangent*side*(.28+.57*r.y)*jet.w;
- drift+=axis*(r.z-.5)*jet.z;
+ vec2 spread=tangent*side*(.28+.57*r.y)*jet.w;
+ spread+=axis*(r.z-.5)*jet.z*(fringe?.46:1.);
+ // The smallest beads lose lateral speed first. Differentiate the
+ // same path for the streak direction, including on the way down.
+ float drag=1./(1.+(fringe?2.6:0.)*age*(1.-r.w));
+ vec2 drift=fan.xy+spread*drag*drag;
  point=source.xyz;
- point.xz+=tangent*side*fan.z+age*drift;
+ point.xz+=tangent*side*fan.z+age*(fan.xy+spread*drag);
  point.y+=.007+age*(lift-4.905*age);
  vec4 eye=viewMatrix*vec4(point,1.);
  gl_Position=projectionMatrix*eye;
@@ -34,6 +50,7 @@ void main(){
  vec2 speed=v.xy+eye.xy*v.z/max(.02,gl_Position.w);
  float scale=size.y*projectionMatrix[1][1]/max(.05,gl_Position.w);
  float diameter=scale*(.0011+.0038*r.w*r.w)*min(1.,jet.w);
+ if(fringe)diameter*=.78;
  float pixels=clamp(diameter,1.35,11.);
  // scale is twice the pixels per metre. A fixed 5 ms shutter keeps
  // fast impacts consistent across display rates, even after a stall.
@@ -48,6 +65,7 @@ void main(){
  gl_Position.xy+=offset*pixels*gl_Position.w/size;
  alpha=smoothstep(.0,.014,age)*(1.-smoothstep(.68,1.,age/life))*
        smoothstep(.13,1.05,diameter)/(1.+.35*exposure);
+ if(fringe)alpha*=.78;
  if(alpha<.003)gl_Position=vec4(2.,2.,2.,1.);
 }`
 
@@ -86,7 +104,7 @@ export function impactSpray(scene, params) {
   geometry.setAttribute('position', new T.Float32BufferAttribute(corners, 3))
   geometry.setAttribute('grain', new T.Float32BufferAttribute(seeds, 4))
   function field(name) {
-    const data = new T.InstancedBufferAttribute(new Float32Array(limit * 4), 4)
+    const data = new T.InstancedBufferAttribute(new Float32Array((limit + fringeLimit) * 4), 4)
     geometry.setAttribute(name, data.setUsage(T.DynamicDrawUsage))
     return data
   }
@@ -110,6 +128,7 @@ export function impactSpray(scene, params) {
   mesh.renderOrder = 2
   scene.add(mesh)
   const hits = []
+  const candidates = []
   let last
   function reset() {
     last = -Infinity
@@ -130,7 +149,7 @@ export function impactSpray(scene, params) {
     // A scanned boulder can also be hit by a coarser shore probe.
     if (hits.some((h) => t - h.t < 0.085 && (h.x - x) ** 2 + (h.z - z) ** 2 < 0.038)) return
     const seed = (x * 17.7 + z * 31.3 + t * 5.1) % 1
-    hits.push({ x, y, z, t, nx, nz, lift, vx, vz, scatter, width, seed })
+    hits.push({ x, y, z, t, nx, nz, lift, vx, vz, scatter, width, seed, fringe: false })
   }
   function burst(hit) {
     const { wall, power, nx, nz, along = 0, up = 0 } = hit
@@ -145,13 +164,26 @@ export function impactSpray(scene, params) {
       0.11 * speed,
     )
   }
+  function spill(x, y, z, t, vx, vz, speed, power) {
+    const hit = { x, y, z, t, nx: vx / speed, nz: vz / speed }
+    add(hit, 1.46 * power, 0.69 * vx, 0.69 * vz, 0.84 * power, 0.14 * power)
+  }
   function rock(f) {
     add(f, f.lift * f.fade, f.vx, f.vz, f.spread * 2, f.width)
   }
   const bounds = new T.Sphere()
+  function write(h, n, seed) {
+    source.setXYZW(n, h.x, h.y, h.z, last - h.t)
+    jet.setXYZW(n, h.nx, h.nz, h.scatter, h.lift)
+    // Base seeds are in (-1,1). Offset and decorrelate the fringe seed.
+    fan.setXYZW(n, h.vx, h.vz, h.width, seed)
+  }
   function draw(p, view) {
     let n = 0
+    let available = fringeLimit
+    candidates.length = 0
     for (const h of hits) {
+      if (h.fringe) available--
       const d = (h.x - p.x) ** 2 + (h.z - p.z) ** 2
       if (d > 49) continue
       // Cull whole 128-drop fans before upload. Bound the shader's
@@ -168,10 +200,22 @@ export function impactSpray(scene, params) {
           age * (0.85 * h.lift + 0.5 * h.scatter)
         if (!view.intersectsSphere(bounds)) continue
       }
-      source.setXYZW(n, h.x, h.y, h.z, age)
-      jet.setXYZW(n, h.nx, h.nz, h.scatter, h.lift)
-      fan.setXYZW(n, h.vx, h.vz, h.width, h.seed)
-      n++
+      write(h, n++, h.seed)
+      if (h.fringe) write(h, n++, h.seed + 3.37)
+      else if (age < 0.046 && h.lift >= 1.2 && d <= 16) {
+        h.score = h.lift / (1 + d * 0.12)
+        candidates.push(h)
+      }
+    }
+    // Assign only during launch. Never steal a filament already in flight
+    // when another impact arrives or the camera briefly turns away.
+    if (available && candidates.length) {
+      candidates.sort((a, b) => b.score - a.score)
+      for (let i = 0; i < Math.min(available, candidates.length); i++) {
+        const h = candidates[i]
+        h.fringe = true
+        write(h, n++, h.seed + 3.37)
+      }
     }
     mesh.visible = n > 0
     geometry.instanceCount = n
@@ -179,5 +223,5 @@ export function impactSpray(scene, params) {
     changedItems(jet, n)
     changedItems(fan, n)
   }
-  return { begin, burst, rock, draw, reset }
+  return { begin, burst, spill, rock, draw, reset }
 }

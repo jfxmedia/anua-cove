@@ -1,3 +1,4 @@
+import { markAtlas } from './shore-atlas.js'
 import { smooth } from './coast.js'
 import { surveyIndex } from './shore-pages.js'
 import { channelWeight } from './spring-layout.js'
@@ -155,7 +156,7 @@ export function surfContact(s) {
         changed = true
       }
     }
-    if (changed) s.atlas.needsUpdate = true
+    if (changed) markAtlas(s.atlas, left, top, size, size)
   }
   function spread(cell, amount) {
     const k = 2 * cell + 1
@@ -315,7 +316,7 @@ export function surfContact(s) {
     const tmp = old
     old = next
     next = tmp
-    if (visible || active || shown < 1) s.atlas.needsUpdate = true
+    if (visible || active || shown < 1) markAtlas(s.atlas, left, top, size, size)
     interpolate = !fresh && (visible || active)
     scrollX = dx
     scrollZ = dz

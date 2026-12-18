@@ -262,3 +262,28 @@ test('only nearby spray sources are visited and ledge storage clears on leaving'
   }
   assert.ok(gone.includes(sites[2]))
 })
+
+swellTest('sleeping shores retain the latest foam across odd and even buffer swaps', () => {
+  const home = { x: -2.68, z: 0.85 }
+  const lee = { x: 0, z: 64.83 }
+  for (const fast of [true, false]) {
+    const s = makeShore(fast)
+    if (fast) {
+      assert.equal(s.cells.find((c) => c.blend !== 1).wave.buffer, s.foam.buffer)
+      assert.notEqual(s.cells.find((c) => c.blend === 1).wave.buffer, s.foam.buffer)
+    }
+    function visit(extra) {
+      s.reset()
+      for (let i = 0; i <= 20; i++) s.update(18 + 0.05 * i, 12, home)
+      const foam = s.foam.slice(0, s.pageSize)
+      assert(foam.some((x) => x > 0))
+      s.update(19.01, 12, lee)
+      if (extra) s.update(19.05, 12, lee)
+      s.update(19.1, 12, lee)
+      assert(s.foam.subarray(0, s.pageSize).every((x, i) => x === foam[i]))
+      s.update(19.15, 12, home)
+      return s.data.slice(0, 4 * s.pageSize).filter((_, i) => i % 4 === 1)
+    }
+    assert.equal(Buffer.compare(visit(true), visit(false)), 0)
+  }
+})

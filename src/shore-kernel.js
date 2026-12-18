@@ -109,7 +109,13 @@ export function shoreKernel(s) {
       const cell = list[j]
       const params = cell.wave || cell.coeff
       if (owner === s && cell.blend === 1) coeff[j * waveStride + 11] = -1
-      else coeff.set(params, j * waveStride)
+      else {
+        const start = j * waveStride
+        coeff.set(params, start)
+        // Only immutable survey slots contain a permanent complete copy.
+        // Fully coupled cells above still need their original wave for spray.
+        if (owner === s) cell.wave = coeff.subarray(start, start + waveStride)
+      }
     }
     if (owner === s.roaming) {
       // Only the inlet and the coastal cells inside this window move.

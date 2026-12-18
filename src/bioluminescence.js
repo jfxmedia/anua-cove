@@ -1,3 +1,4 @@
+import { markAtlas } from './shore-atlas.js'
 import { channelWeight } from './spring-layout.js'
 import { surveyIndex } from './shore-pages.js'
 import { smooth } from './coast.js'
@@ -126,7 +127,7 @@ export function flashField(shore) {
     old = next
     next = tmp
     // Away from the cove the pool clocks can sleep. The flash strip still changes.
-    shore.atlas.needsUpdate = true
+    markAtlas(shore.atlas, x0, y0, w, h)
     return first ? 1 : 0
   }
   return { advance, reset, uv, shift }

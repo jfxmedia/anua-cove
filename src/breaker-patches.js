@@ -2,6 +2,7 @@ import * as T from 'three'
 import { land, clamp } from './coast.js'
 import {
   baseLip,
+  historySlots,
   patchLimit,
   particlesPerPatch,
   patchRate,
@@ -34,7 +35,7 @@ export function breakerPatches(renderer, scene, swash, lipMaterial, dropMaterial
   sheet.visible = drops.visible = false
   scene.add(sheet, drops)
   const kernel = renderer.breakers([xyz, film, flight, radius], sheet.geometry.index)
-  const slots = new Array(patchLimit).fill(null)
+  const slots = new Array(historySlots).fill(null)
   const data = new Float32Array(patchLimit * patchStride)
   const bounds = new T.Sphere(new T.Vector3(), 0.52)
   let time = -Infinity,
@@ -92,6 +93,7 @@ export function breakerPatches(renderer, scene, swash, lipMaterial, dropMaterial
     previousMask = mask
     count = 0
     for (let i = 0; i < slots.length; i++) {
+      if (count === patchLimit) break
       if (!(mask & (1 << i))) continue
       const s = slots[i]
       const { x, y, z, nx, nz, carry } = s

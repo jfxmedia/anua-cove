@@ -607,8 +607,13 @@ void main(){
  // between them, fading to average coverage below pixel resolution.
  float resolved=1.-smoothstep(.000013,.00025,span2);
  float strands=mix(web,smoothstep(.38,.71,.74*microFilm.g+.36*f.g+.17*g.g),resolved);
- float etched=raft.g*(.72+.27*cellular)+drained*(.045+.91*strands);
- float foldLine=solved.y*(.13+.41*fragments+.43*cellular);
+ // Fresh air is dense at the advancing fold. Once the raft drains,
+ // carry its outline on the two flow paths and open up the cell centres.
+ float walls=smoothstep(.32,.68,.62*microFilm.g+.28*f.g+.26*g.g);
+ float thinning=smoothstep(.03,.44,drained)*resolved;
+ float networkAir=mix(strands,walls*(.41+.59*web),thinning);
+ float etched=raft.g*(.76+.24*cellular)+drained*(.032+1.16*networkAir);
+ float foldLine=solved.y*(.15+.42*fragments+.48*cellular);
  float patches=max(foam*(.41+.41*cellular),foamAmount*max(etched,foldLine));
  foam=mix(foam,sat(patches),pool);
  if(channel>0.){
@@ -693,7 +698,12 @@ void main(){
  float churning=max(foldStrength, lifted*sheetEdge);
  strands*=.32+.68*cellular;
  foam*=1.-.71*shallow*(1.-strands)*(1.-foldStrength);
- float edging=churning*(.18+.57*strands+.25*bubbles)+.36*shallow*strands;
+ // A closing seam piles up first, then separates into small moving
+ // arcs in the return current. Keep the trough between arcs transparent.
+ float surge=smoothstep(.28,.77,foldStrength);
+ float frayed=mix(walls*(.28+.72*cellular),.29+.71*web,surge);
+ float edging=churning*(.09+.68*frayed+.22*bubbles)+.43*shallow*strands;
+ white+=surge*frayed*(.09*fill+.18*ivory);
  foam=max(foam,min(1.,foamAmount)*sat(edging));
  bow=max(bow,min(1.,foamAmount)*smoothstep(.33,.96,churning)*(.42+.5*web));
  if(bow>.003){
@@ -715,7 +725,11 @@ void main(){
    float spillDown=face*entrain*smoothstep(.038,.26,pulse.y);
    float fray=smoothstep(.24,.69,.54*clump+.32*g.g+.28*f.g);
    float net=smoothstep(.29,.77,.71*microFilm.g+.35*f.g+.18*bubbles);
-   float frothing=spillDown*(.23+.77*fray)*(.09+.23*beads+.68*net)*sat(foamAmount);
+   float frothing=spillDown*(.2+.8*fray)*(.07+.23*beads+.86*net)*sat(foamAmount);
+   // Keep a broken aerated rim just ahead of the crown. It tracks
+   // the travelling face, including where fragments separate laterally.
+   float rimAir=entrain*face*smoothstep(.11,.32,pulse.y)*(1.-smoothstep(.34,.76,pulse.y));
+   frothing=max(frothing,rimAir*fray*(.24+.76*net)*sat(foamAmount));
    float airFilm=max(frothing,crown*(.84+.16*sat(history.g+activeSurf+.5*speedMask)));
    float near=1.-smoothstep(.003,.012,pixelWidth);
    if(near*airFilm>.003){
@@ -943,7 +957,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   const air = diveBubbles(world, params, swash)
   params.clouds = uniform(air.plumes)
   const drifting = streamLife(world, params, swash.spring)
-  const count = compact ? 450 : 770
+  const count = compact ? 576 : 1024
   const haze = seaHaze(waterScene, params, compact)
   const spray = new Float32Array(count * 3),
     drops = [],
@@ -1079,6 +1093,12 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   function collapse(x, z, t, power, vx, vz) {
     const y = swash.level(x, z, t)
     if (y <= land(x, z) + 0.006) return
+    const stone = swash.rocks.at(x, z)
+    if (stone && stone[0] < y && stone[1] >= y) return
+    // A plunging lip throws a forward fringe where the sheet lands.
+    // Reuse the impact pool and the same spatial de-duplication as rocks.
+    const speed = Math.hypot(vx, vz)
+    if (power > 0.56 && speed > 0.18) mistDrops.spill(x, y, z, t, vx, vz, speed, power)
     swash.bubbles(x, z, 0.5 * power)
     air.burst(x, y, z, t, power, vx, vz)
     wavelets.wake.aerate(x, z, t, power, vx, vz)
@@ -1155,7 +1175,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
         if (y <= Math.max(floor, surface)) {
           if (floor > surface) deposit(X, Z, d.r, t)
           else if (d.r > 0.0034 && (!stone || surface > stone[1] || surface < stone[0])) {
-            const strength = Math.min(1.23, d.r * 93 * Math.min(1.55, (9.81 * age - d.vy) * 0.53))
+            const speed = Math.min(1.55, (9.81 * age - d.vy) * 0.53)
+            const strength = Math.min(1.23, (d.impulse ?? d.r) * 93 * speed)
             if (strength > 0.115) {
               wavelets.disturb(X, Z, strength, true)
               swash.bubbles(X, Z, strength)

@@ -3,7 +3,9 @@
 // 15,360 bytes of shared storage, within WebGPU's 16 KiB baseline.
 // Trilinear APIC transfer follows Jiang et al. (2015), section 5.
 // https://www.cs.ucr.edu/~craigs/papers/2015-apic/paper.pdf
+// Keep off-camera births alive without increasing the compute dispatch.
 export const patchLimit = 16
+export const historySlots = 24
 export const particlesPerPatch = 128
 export const trianglesPerPatch = 4 * 15 * 2
 export const patchRate = 90
@@ -310,7 +312,7 @@ export function breakerKernel(device, storageGeometry, attributes, index, timer)
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   })
   const history = device.createBuffer({
-    size: patchLimit * particlesPerPatch * 80,
+    size: historySlots * particlesPerPatch * 80,
     usage: GPUBufferUsage.STORAGE,
   })
   const buffers = [

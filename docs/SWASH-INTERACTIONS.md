@@ -103,6 +103,14 @@ Nearby [particle patches](../gpu/breaker-kernel.js) inherit that forward speed a
 
 The [WebGPU check](../tools/swash-front-check.mjs) runs the profile at 1 mm intervals in a test-only compute pass. It checks that dense bubbles peak ahead of the roll, change over time and clear on retreat. For a visual check, face seaward at X −1.69, Z 1.90, pitch −0.93 radians at 09:42. Advance from reset at 30 Hz. Compare the incoming edge at 2.13 s, the slowing wave at 2.67 s and the retreat at 3.07 s. Check the same wave from the side for angular seams and lingering bright lines.
 
+### Breaking lips and returning spray
+
+Watch the glassy part of the lip in the [sand close-up](https://mixkit.co/free-stock-video/beach-shore-with-foamy-waves-arriving-51481/) and the brief jet above the [rock](https://www.pexels.com/video/breaking-waves-on-a-rocky-shore-11167093/). The leading edge falls while the shoulder is still lifting. The shape of the lip follows the local current relative to the shallow wave speed. A representative tip travels forward under gravity until it meets the moving surface. That contact triggers the wake and bubbles once, even if the original contour has disappeared.
+
+The [Codrops fluid study](https://tympanus.net/codrops/2025/02/26/webgpu-fluid-simulations-high-performance-real-time-rendering/), [Gelatin](https://github.com/IanCadle/Gelatin) and [Ultra Water](https://github.com/IanCadle/gelatin-ultra-water-native) informed the particle budget. The implementation uses the existing local FLIP/APIC solver. It retains up to 24 patch histories and dispatches up to 16 visible patches of 128 particles. Large returning drops can split in pairs. Their combined volume and impulse budget come from the original drop.
+
+Up to four strong nearby jets can shed an extra 128 fine beads each during launch. These draw with the original spray, lose lateral speed and never feed back into the solver. To check the distinction, turn away from a breaking set and look back. A jet already in flight should keep its pattern and a spent jet should leave only advected foam.
+
 ### The foot of a breaking wave
 
 At 11–13 s in the Tulum clip a foamy edge rolls over water that is already on the beach. This edge moves ahead of the broad foam on the face. Track the rising roller where it crosses the local background level. Divide its height by the surface slope to control the width in metres. A short lead of 14 ms puts the rim low on the face. In the solved basins the incoming current and depth take over. The original sand lip still deals with the final few millimetres. Check at eye height at (−3.56, 1.10), yaw −0.60, pitch −0.73, from 2.9 to 3.33 seconds.

@@ -1,3 +1,4 @@
+import { atlasWriter, markAtlas } from './shore-atlas.js'
 import { pages, surveyIndex, layered, sectors, uploadPage, markRows } from './shore-pages.js'
 import { shoreKernel } from './shore-kernel.js'
 import { Spring } from './spring.js'
@@ -140,33 +141,34 @@ export class Swash {
     this.atlas = new T.DataTexture(new Uint8Array(w * h * 4), w, h)
     this.atlas.minFilter = this.atlas.magFilter = T.LinearFilter
     this.kernel = accelerate ? shoreKernel(this) : null
-    return this.atlas
+    const atlas = this.atlas
+    atlas.userData.updateRects = new Map()
+    this.packPool = atlasWriter(atlas, pool.bytes, 0, 0, 3 * pool.w, 4 * pool.h)
+    this.packSand = atlasWriter(atlas, sand.bytes, 3 * pool.w, 0, 3 * sand.w, 4 * sand.h)
+    this.packSpring = atlasWriter(atlas, spring.bytes, w - spring.w, 0, spring.w, spring.h)
+    const b = this.roaming
+    if (b) this.packWindow = atlasWriter(atlas, b.bytes, 0, 4 * pool.h, 3 * b.w, 4 * b.h)
+    return atlas
   }
-  writeBasins() {
-    const { data, width } = this.atlas.image
-    let x = 0
-    for (const b of [this.pool, this.sand]) {
-      const stride = 12 * b.w
-      for (let j = 0; j < b.h * 4; j++)
-        data.set(b.bytes.subarray(j * stride, (j + 1) * stride), 4 * width * j + x)
-      x += stride
+  writeBasins(pool = true, sand = true, stream = true) {
+    if (pool) this.packPool()
+    if (stream) this.packSpring()
+    if (sand) {
+      this.packSand()
+      const b = this.sand
+      const x = this.atlas.image.width - this.spring.w
+      const y = 2 * this.spring.h
+      b.drift.write(this.atlas.image, x, y, b.w, b.h)
+      markAtlas(this.atlas, x, y, b.w, 2 * b.h)
     }
-    const stream = this.spring,
-      row = 4 * stream.w
-    for (let j = 0; j < stream.h; j++)
-      data.set(stream.bytes.subarray(j * row, (j + 1) * row), 4 * width * j + x)
-    const b = this.sand
-    b.drift.write(this.atlas.image, width - stream.w, 2 * stream.h, b.w, b.h)
-    this.atlas.needsUpdate = true
   }
   writeWindow() {
-    const { data, width } = this.atlas.image
+    this.packWindow()
     const b = this.roaming
-    const stride = 12 * b.w
-    for (let j = 0; j < b.h * 4; j++)
-      data.set(b.bytes.subarray(j * stride, (j + 1) * stride), 4 * width * (4 * this.pool.h + j))
-    b.drift.write(this.atlas.image, 3 * this.pool.w, this.atlas.image.height - b.h, b.w, b.h, true)
-    this.atlas.needsUpdate = true
+    const x = 3 * this.pool.w
+    const y = this.atlas.image.height - b.h
+    b.drift.write(this.atlas.image, x, y, b.w, b.h, true)
+    markAtlas(this.atlas, x, y, 2 * b.w, b.h)
   }
   local(x, z) {
     if (this.windowActive && this.roaming.index(x, z) >= 0) return this.roaming
@@ -176,6 +178,10 @@ export class Swash {
     return this.pool ? this.local(x, z).level(x, z, t) : tide(x, z, t)
   }
   reset() {
+    if (this.atlas) {
+      this.atlas.userData.full = true
+      this.atlas.needsUpdate = true
+    }
     this.window?.reset()
     this.pool?.reset()
     this.sand?.reset()
@@ -253,7 +259,7 @@ export class Swash {
     if (this.data[4 * i + 1] === byte) return
     this.data[4 * i + 1] = byte
     if (this.pages === 2 && this.map.userData.resident)
-      markRows(this.map, +(i >= this.pageSize), Math.floor((i % this.pageSize) / this.w), 1)
+      markRows(this.map, +(i >= this.pageSize), Math.floor((i % this.pageSize) / this.w), 1, i % this.w, 1)
   }
   bubbles(x, z, power) {
     this.local(x, z)?.splash(x, z, power, true)
@@ -262,7 +268,7 @@ export class Swash {
     const moving = this.advected[i]
     const old = moving ? this.foam[i] : (this.offshoreFoam.get(i) ?? 0)
     const next = old + (1 - old) * Math.min(0.42, power * 0.39)
-    if (moving) this.foam[i] = next
+    if (moving) this.foam[i] = this.nextFoam[i] = next
     else this.offshoreFoam.set(i, next)
     this.writeFoam(i, Math.round(255 * next))
   }
@@ -280,9 +286,11 @@ export class Swash {
     // Match the rows sent by uploadPage. A sleeping sector and its
     // previous sample stay untouched together until it becomes active.
     for (const { layer, water } of sectors.ranges) {
-      if (!water) continue
-      const at = 4 * (layer * pageSize + water.start * w)
-      currentFrames.copyWithin(current.length + at, at, at + 4 * water.count * w)
+      for (const span of water) {
+        let at = 4 * (layer * pageSize + span.start * w + span.x)
+        for (let j = 0; j < span.count; j++, at += 4 * w)
+          currentFrames.copyWithin(current.length + at, at, at + 4 * span.width)
+      }
     }
   }
   update(time, hour = 9.7, player = null) {
@@ -295,7 +303,7 @@ export class Swash {
       const pool = this.pool.advance(time)
       const sand = this.sand.advance(time)
       const stream = this.spring.advance(time)
-      if (pool || sand || stream) this.writeBasins()
+      if (pool || sand || stream) this.writeBasins(pool, sand, stream)
     }
     const first = this.last < 0
     const dt = first ? 0.07 : time - this.last
@@ -322,6 +330,7 @@ export class Swash {
         else this.offshoreFoam.delete(i)
       }
     }
+    this.sectors.preserveFoam(this.foam, this.nextFoam)
     this.contact.begin(dt, rate, this.sectors)
     if (this.kernel) this.kernel(time, dt, rate, first, decay, drainFilm, surgeDecay, fDecay, momentum)
     else this.reference(time, dt, rate, first, decay, drainFilm, surgeDecay, fDecay, momentum)
