@@ -105,9 +105,19 @@ export async function checkSwashFront(page) {
                    filmExposure(1.,rise,slope,vec2(rise/.2,0.)),
                    filmExposure(1.,-rise,slope,v));
       }
+      if(k==24){
+        // Same air supply, rising surface and bed. Only the shallow
+        // uphill sheet behind the lip should spread an additional web.
+        float climb=-float(i)*.001;
+        vec3 full=vec3(1.);
+        value=vec4(backwashWeb(.10,climb,.065,.04,full).x,
+                   backwashWeb(.10,climb,.065,.14,full).x,
+                   backwashWeb(.10,climb,.12,.04,full).x,
+                   backwashWeb(.0,climb,.065,.04,full).x);
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 24)
+  const rows = await readProfiles(page, shader, 25)
   assert(rows[21].every((v) => v === 0))
   for (let i = 0; i < 128; i++) {
     const [wet, wall, drained, thin] = rows[20].slice(i * 4, i * 4 + 4)
@@ -124,6 +134,10 @@ export async function checkSwashFront(page) {
     if (i <= 12) assert.equal(caught, 1)
     if (i >= 95) assert.equal(caught, 0)
     if (i > 0) assert(caught <= rows[23][4 * i - 4])
+    const [climbing, deep, crest, clear] = rows[24].slice(i * 4, i * 4 + 4)
+    assert(crest === 0 && clear === 0)
+    if (i === 0) assert(climbing < 0.2)
+    if (i > 31) assert(climbing > 0.65 && deep < 0.2)
   }
   // Air forms on the upper turn before the lip drops. The high point
   // moves back as the curl folds. Keep the underside and calm gaps clear.

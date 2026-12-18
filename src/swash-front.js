@@ -82,14 +82,18 @@ vec2 backwashWeb(float air,float downhill,float rise,float depth,vec3 lace){
  float retreat=max(smoothstep(.001,.026,downhill),smoothstep(.003,.057,-rise));
  float supply=smoothstep(.012,.092,air);
  float shallow=smoothstep(.003,.013,depth)*(1.-smoothstep(.11,.26,depth));
- float swept=supply*shallow*(.42+.58*retreat)*(1.-smoothstep(.012,.094,rise));
+ // Behind the lip a thin sheet can climb a sloping beach even while
+ // the surface is rising. Resolve the web now, before flow reversal.
+ float runup=smoothstep(.002,.031,-downhill)*(1.-smoothstep(.05,.125,depth));
+ float swept=supply*shallow*max((.42+.58*retreat)*(1.-smoothstep(.012,.094,rise)),
+                               .87*runup*(1.-smoothstep(.045,.115,rise)));
  // The broad network sets the open spans. Let smaller branches fork
  // from its shoulders, leaving the centres clear through both drifts.
  // The same concentration in half as much water leaves less air per
  // square metre. As it drains, open the large windows first and retain
  // the small forks at their junctions.
  float load=smoothstep(.0007,.012,air*min(depth,.047));
- float drain=retreat*(1.-load);
+ float drain=max(retreat,runup)*(1.-load);
  float trunk=.8*lace.x+.14*lace.y+.06*lace.z;
  float branch=lace.y*(.50+.50*lace.z)*smoothstep(.12,.42,lace.x);
  float thinning=.09*drain*(1.-smoothstep(.30,.72,trunk));

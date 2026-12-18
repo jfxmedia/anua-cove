@@ -64,6 +64,80 @@ test('foam drains and has opposing rim slopes without changing coverage, even on
   assert(bytes.subarray(4 * 21 * 7).every((v) => v === 0))
 })
 
+function collision(returning = 0.4) {
+  const trails = new FoamTrails(11, 11, 0.1, true)
+  const field = (value = 0) => new Float32Array(121).fill(value)
+  const pool = {
+    bounds: { left: 0, south: 0 },
+    model: { n: 121, depth: field(0.04), c: field(0.8), u: field(), v: field() },
+    roller: { air: field() },
+    solid: field(),
+    weight: field(),
+  }
+  trails.fizz = () => 0.5
+  trails.strike(pool, { x: 0.55, z: 0.55, nx: 0, nz: -1, power: 1, incoming: 0.4, returning })
+  return { trails, pool }
+}
+
+test('only opposed sheets bind rafts, which stretch in diverging flow and tear irreversibly', () => {
+  const { trails, pool } = collision()
+  const weak = collision(0).trails.live
+  assert(weak.every((p) => !p.prev))
+  assert.equal(trails.live.filter((p) => p.prev).length, 4)
+  const p = trails.live[2]
+  const q = p.prev
+  const tracer = pool.model.c.slice()
+  assert(p.life > weak[2].life)
+  for (let i = 0; i < 121; i++) pool.model.u[i] = 0.7 * ((i % 11) - 5)
+  for (let j = 0; j < 5; j++) trails.advance(pool, 1 / 60)
+  assert.equal(p.prev, q)
+  assert(p.x - q.x > 1.6 * p.rest)
+  for (let j = 0; j < 6; j++) trails.advance(pool, 1 / 60)
+  assert.equal(p.prev, null)
+  pool.model.u.fill(0)
+  q.x = p.x - p.rest
+  trails.advance(pool, 1 / 60)
+  assert.equal(p.prev, null)
+  assert.deepEqual(pool.model.c, tracer)
+})
+
+test('a strand cannot span a dry, depleted or solid corner, or a retired marker', () => {
+  for (const cause of ['dry', 'clear', 'rock', 'expired']) {
+    const { trails, pool } = collision()
+    const p = trails.live[2]
+    p.prev.z = 4
+    const corner = 4 + 5 * 11
+    if (cause === 'dry') pool.model.depth[corner] = 0
+    if (cause === 'clear') pool.model.c[corner] = 0
+    if (cause === 'rock') pool.solid[corner] = 1
+    if (cause === 'expired') p.prev.life = 0
+    trails.advance(pool, 1 / 60)
+    assert.equal(p.prev, null, cause)
+    assert(p.strength > 0)
+  }
+})
+
+test('a connected patch puts its coverage between moving endpoints in the existing atlas', () => {
+  const { trails, pool } = collision()
+  const p = trails.live[2]
+  const q = p.prev
+  trails.live = [q, p]
+  q.prev = null
+  q.x = 4
+  p.x = 5
+  q.radius = p.radius = 0.9
+  trails.advance(pool, 0.1)
+  const bytes = new Uint8Array(4 * 33 * 44)
+  const middle = 4 * (27 * 33 + 14)
+  trails.paint(bytes)
+  // The narrow strand is filtered across a texel, with reduced density.
+  assert(bytes[middle] > 70 && bytes[middle] < 110)
+  assert(bytes[middle + 1] < bytes[middle])
+  p.prev = null
+  trails.paint(bytes)
+  assert(bytes[middle] < 10)
+})
+
 test('returning foam loses its pattern at a breaking front and keeps its sideways motion', () => {
   const pool = new TidePool({ at: () => null }, false, sandBounds)
   const { model, w, dx, roller, trails } = pool

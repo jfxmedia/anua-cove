@@ -18,6 +18,7 @@ class Skin {
     this.xyz = new Float32Array(3 * particles)
     this.velocity = new Float32Array(3 * particles)
     this.roll = new Float32Array(4 * particles)
+    this.counter = new Float32Array(particles)
     this.air = new Float32Array(particles)
     this.faces = new Uint16Array(6 * particles)
     this.count = this.end = 0
@@ -50,7 +51,7 @@ class BreakingFront {
     this.next = 0
     this.layer = null
   }
-  launch(i, nx, nz, jump, incoming, ahead, speed, side, strength, lift) {
+  launch(i, nx, nz, jump, incoming, ahead, speed, side, strength, lift, drift = speed) {
     const { time, dx, w, bounds, model } = this.pool
     // Available head from the falling face and kinetic energy lost when
     // two currents mix. Uniform translation or old foam supplies neither.
@@ -102,8 +103,17 @@ class BreakingFront {
       const slope = a * nx + b * nz
       const along = ((seed & 255) / 255 - 0.5) * spread
       const across = (((seed >>> 8) & 255) / 255 - 0.5) * spread
-      const up = drive * sqrt(1 - along * along - across * across) * (0.64 + 0.36 * noise)
-      const carry = speed + drive * along - slope * closing - counter * (1 - noise)
+      let up = drive * sqrt(1 - along * along - across * across) * (0.64 + 0.36 * noise)
+      let carry = speed + drive * along - slope * closing - counter * (1 - noise)
+      // In the moving contact frame the low, leading parcels brake first.
+      // Turn part of the lost forward kinetic energy upward. The upper
+      // layer overtakes them, buckling and tearing the existing links.
+      if (drift < speed && carry > drift) {
+        const approach = carry - drift
+        const brake = approach * churn * (0.18 + 0.65 * smooth(-0.32, 0.3, slope))
+        carry -= brake
+        up = min(1.42, sqrt(up * up + 0.72 * brake * (2 * approach - brake)))
+      }
       const lateral = side + drive * across
       const at = 3 * (j + k)
       xyz[at] = x + dx * a
@@ -113,6 +123,7 @@ class BreakingFront {
       velocity[at + 1] = up
       velocity[at + 2] = nz * carry + nx * lateral
       air[j + k] = fill
+      layer.counter[j + k] = this.pool.roller ? counter : 0
     }
     // Row-major solver order. Join only particles with a continuous
     // supply under them. Never span a dry patch, rock or quiet interval.
@@ -166,6 +177,14 @@ function trappedAir() {
     q.seed = layer.roll[r + 3]
     q.strength = load
     q.speed = min(0.84, sqrt(down * slip) * 0.6)
+    // The returning sheet catches the foot of the lip. Keep some of its
+    // downward and along-crest velocity while the water strips off air.
+    // Carry the launch sample because the front has moved by touchdown.
+    const mix = smooth(0.04, 0.36, layer.counter[j])
+    q.plunge = mix * (q.speed + min(down, 1.5 * q.speed))
+    q.spin = mix * layer.roll[r + 2]
+    const side = (v[k + 2] - model.v[i]) * q.nx - (v[k] - model.u[i]) * q.nz
+    q.side = mix * max(-q.speed, min(q.speed, side))
   }
   function drift(t, eye, clusters, at) {
     for (let j = count - 1; j >= 0; j--) {
@@ -177,18 +196,24 @@ function trappedAir() {
       const { model } = pool
       const i = pool.index(q.x, q.z)
       if (i >= 0 && dt >= 0 && age < life && !pool.solid[i] && model.depth[i] > 0.006) {
-        q.x += dt * model.u[i]
-        q.z += dt * model.v[i]
+        // Integrate the decaying slip using the difference of
+        // displacements so short and long render steps shed equal drift.
+        const decay = 1 / (1 + 18 * age)
+        const travel = (q.side * dt * decay) / (1 + 18 * (q.last - q.t))
+        q.x += dt * model.u[i] - travel * q.nz
+        q.z += dt * model.v[i] + travel * q.nx
         q.last = t
         const dst = pool.index(q.x, q.z)
         const d2 = (q.x - eye.x) ** 2 + (q.z - eye.z) ** 2
         if (dst >= 0 && !pool.solid[dst] && model.depth[dst] > 0.006 && d2 < 36) {
           const air = q.strength * (1 - smooth(0.01, life, age)) * (1 - smooth(20, 36, d2))
           const radius = 0.012 + 0.016 * air
-          const rise = (q.speed * age) / (1 + 18 * age)
+          // Downward momentum dies out faster than the buoyant rise.
+          // Clip the submerged part against the local shallow column.
+          const rise = max(-0.5 * model.depth[dst], age * decay * (q.speed - q.plunge / (1 + 27 * age)))
           const y = pool.sample(pool.waterline, q.x, q.z) + rise
           clusters.parcel.setXYZW(at, q.x, y, q.z, radius)
-          clusters.roll.setXYZW(at, q.nx, q.nz, -rise / radius, q.seed)
+          clusters.roll.setXYZW(at, q.nx, q.nz, -age * decay * (q.speed / radius + q.spin), q.seed)
           clusters.foam.setXYZW(at++, air, air, rise, 0)
           continue
         }

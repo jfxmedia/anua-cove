@@ -26,23 +26,39 @@ export class FoamTrails {
     const { w, h, dx, live, fizz } = this
     const a = (hit.x - pool.bounds.left) / dx - 0.5
     const b = (hit.z - pool.bounds.south) / dx - 0.5
+    // Only air mixed between two opposed sheets can bind a strand.
+    // Keep the markers independent so the flow can pull them apart.
+    const mixing = pool.roller
+      ? hit.power * smooth(0.008, 0.07, Math.max(0, hit.incoming) * Math.max(0, hit.returning))
+      : 0
+    let prev = null
     for (let k = -2; k <= 2 && live.length < this.limit; k++) {
       const side = (k + 0.6 * fizz() - 0.3) * 0.62
       const x = a - side * hit.nz + 0.36 * (fizz() - 0.5)
       const z = b + side * hit.nx + 0.36 * (fizz() - 0.5)
-      if (x < 2 || x >= w - 2 || z < 2 || z >= h - 2) continue
+      if (x < 2 || x >= w - 2 || z < 2 || z >= h - 2) {
+        prev = null
+        continue
+      }
       const i = Math.round(x) + w * Math.round(z)
-      if (depth[i] <= 0.005 || c[i] < 0.04) continue
-      live.push({
+      if (depth[i] <= 0.005 || c[i] < 0.04 || (pool.roller && pool.solid[i])) {
+        prev = null
+        continue
+      }
+      const drop = {
         x,
         z,
         age: 0,
-        life: 0.39 + 0.58 * fizz(),
+        life: 0.39 + 0.58 * fizz() + 0.8 * mixing,
         radius: 0.84 + hit.power * fizz(),
         sx: 0.26 * (hit.nz ** 2 - hit.nx ** 2),
         sz: -0.52 * hit.nx * hit.nz,
         strength: 0,
-      })
+        prev,
+        rest: prev ? Math.max(0.32, Math.hypot(x - prev.x, z - prev.z)) : 0,
+      }
+      live.push(drop)
+      if (mixing > 0.1) prev = drop
       this.emitted++
     }
   }
@@ -66,6 +82,7 @@ export class FoamTrails {
     let kept = 0
     for (const drop of live) {
       const { x, z } = drop
+      drop.strength = 0
       drop.age += dt
       if (drop.age >= drop.life) continue
       const cell = Math.round(x) + Math.round(z) * w
@@ -118,6 +135,27 @@ export class FoamTrails {
       drop.sz = sz * limit
       drop.strength =
         (drop.coherence ?? 1) * clamp(film * 1.7) * clamp(drop.age * 13) * clamp((drop.life - drop.age) * 2.5)
+      // Each predecessor has already moved or retired in this pass.
+      // Tear permanently on extension, depletion or a dry/solid corner.
+      const prev = drop.prev
+      if (prev) {
+        const px = Math.round(prev.x)
+        const pz = Math.round(prev.z)
+        const a = Math.round(xx) + pz * w
+        const b = px + Math.round(zz) * w
+        const length = Math.hypot(xx - prev.x, zz - prev.z)
+        if (
+          !prev.strength ||
+          length > Math.min(1.8, 3 * drop.rest) ||
+          Math.abs(Math.round(xx) - px) > 1 ||
+          Math.abs(Math.round(zz) - pz) > 1 ||
+          pool.solid[a] ||
+          pool.solid[b] ||
+          Math.min(depth[a], depth[b]) < 0.0025 ||
+          Math.min(c[a], c[b]) < 0.015
+        )
+          drop.prev = null
+      }
       live[kept++] = drop
     }
     live.length = kept
@@ -158,11 +196,31 @@ export class FoamTrails {
     const pitch = 3 * this.w
     bytes.fill(0, 4 * pitch * this.h)
     for (const p of this.live) {
-      const x = 3 * p.x + 1,
+      let x = 3 * p.x + 1,
         z = 3 * p.z + 1 + this.h
       // Invert the stretch at constant area. A draining patch can
       // lengthen into a thin thread without manufacturing new coverage.
-      const { sx = 0, sz = 0, radius } = p
+      let { sx = 0, sz = 0, radius, strength } = p
+      // Redistribute this patch along its actual advected segment. The
+      // ellipse has axes L and radius²/L, so stretching creates no air.
+      if (p.prev && strength) {
+        const dx = 1.5 * (p.prev.x - p.x)
+        const dz = 1.5 * (p.prev.z - p.z)
+        const d2 = dx * dx + dz * dz
+        const length = Math.sqrt(d2) + 1
+        if (length > radius && d2 > 0.01) {
+          x += dx
+          z += dz
+          const area = radius * radius
+          // Filter sub-texel widths without gaining opacity.
+          const width = Math.max(0.85, area / length)
+          const strain = (length - width) / ((length + width) * d2)
+          sx = strain * (dx * dx - dz * dz)
+          sz = strain * 2 * dx * dz
+          strength = Math.min(strength, p.prev.strength) * (area / (length * width))
+          radius = Math.sqrt(length * width)
+        }
+      }
       const stretch = Math.sqrt(sx * sx + sz * sz)
       const scale = 1 / Math.sqrt(1 - stretch * stretch)
       const r = radius * (1 + stretch) * scale
@@ -178,7 +236,7 @@ export class FoamTrails {
           const f = 1 - dx * dx - dz * dz
           if (f <= 0) continue
           const j = 4 * (b * pitch + a)
-          const add = Math.round((255 - bytes[j]) * p.strength * f * f)
+          const add = Math.round((255 - bytes[j]) * strength * f * f)
           bytes[j] += add
           bytes[j + 1] += Math.round(add * fresh)
           bytes[j + 2] += Math.round(add * (0.5 + 0.5 * dx))

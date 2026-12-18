@@ -223,11 +223,16 @@ export class TidePool {
     // Count the net volume entering and leaving the moving window once.
     this.stats.exchange = balance + model.volume()
     const live = this.trails.live
+    const inside = (p) => p.x >= 1 && p.z >= 1 && p.x < w - 2 && p.z < h - 2
     let kept = 0
     for (const raft of live) {
       raft.x -= ax
       raft.z -= az
-      if (raft.x >= 1 && raft.z >= 1 && raft.x < w - 2 && raft.z < h - 2) live[kept++] = raft
+      if (!inside(raft)) continue
+      // A window shift may redraw before the next advection step.
+      // Its earlier endpoint has already moved, possibly out of bounds.
+      if (raft.prev && !inside(raft.prev)) raft.prev = null
+      live[kept++] = raft
     }
     live.length = kept
     this.moved = true

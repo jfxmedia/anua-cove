@@ -87,6 +87,20 @@ swellTest('a moving beach keeps the overlapping currents, foamy water, rocks and
   p.dispose()
 })
 
+swellTest('a moving window cuts only the strand that lost its endpoint', () => {
+  const p = grid(-45, 14)
+  p.advance(2)
+  const edge = { x: 1.75, z: 10 }
+  const middle = { x: 2.5, z: 10, prev: edge }
+  const end = { x: 3.25, z: 10, prev: middle }
+  p.trails.live.push(edge, middle, end)
+  p.move(-45 + p.dx, 14, 2)
+  assert(!p.trails.live.includes(edge))
+  assert.equal(middle.prev, null)
+  assert.equal(end.prev, middle)
+  p.dispose()
+})
+
 swellTest(
   'teleport, rewind and reset restart the roaming grid at the new beach on both profiles',
   () => {
