@@ -1,3 +1,4 @@
+import { capture } from './capture.js'
 import { recovery, stepLength, footLead, footWidth } from './gait.js'
 import * as T from 'three'
 import { clamp, smooth } from './coast.js'
@@ -217,6 +218,12 @@ export function strides(world, legs) {
           const rise = max(0, goal.y - depart.y)
           const fold = leg.landingSwing ? 0.5 : 1
           kick = path[1] * fold + lift * (0.136 * wade + rise * 0.41)
+          // Preserve both planted targets. Shape only the swing using the recorded
+          // heel arc and sample ahead of the toes before crossing a rising edge.
+          const heelArc = capture(i ? 'Rheel' : 'Lheel', cycle, jog)
+          const ahead = height(mix(pose.x,goal.x,.27),mix(pose.z,goal.z,.27))
+          kick += lift * fold * ((.028 + .066 * jog) * (heelArc - .38) + .04 * wade * (1-arc))
+          kick = max(kick, min(.16,max(0,ahead-pose.y)) * lift + .022 * lift)
           kick = max(kick, (obstacle - pose.y) * smooth(0, 0.24, lift) + 0.018 * lift)
           roll = path[2] + (leg.startRoll + toeAngle) * (1 - smooth(0, 0.39, arc))
           bend = max(0, -leg.startRoll) * (1 - smooth(0, 0.55, t))
