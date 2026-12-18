@@ -1,6 +1,7 @@
 import { channelBounds, channelWeight, head, section, vent } from './spring-layout.js'
 import { land, clamp, smooth } from './coast.js'
 import { ShallowWater } from './shallow-water.js'
+import { coveImpact } from './cove-impact.js'
 import { impactLoad } from './rock-contact.js'
 import { cachedSample, seaLevel, tide } from './surf.js'
 
@@ -19,6 +20,8 @@ export class Spring {
     this.cells = []
     this.open = []
     this.vents = []
+    this.solid = new Uint8Array(m.n)
+    this.weight = new Float32Array(m.n)
     this.bytes = new Uint8Array(4 * m.n)
     for (const key of ['waterline', 'foam', 'nextFoam', 'shear', 'start', 'dir', 'jet'])
       this[key] = new Float32Array(m.n)
@@ -31,7 +34,8 @@ export class Spring {
       const stone = profile?.at(x, z)
       m.bed[i] = stone ? max(stone[1], floor) : floor
       this.dir[i] = (section(z + 0.15) - section(z - 0.15)) / 0.3
-      const mix = channelWeight(x, z)
+      this.solid[i] = +(m.bed[i] > floor + 0.012)
+      const mix = (this.weight[i] = channelWeight(x, z))
       if (z < 1.45 && mix < 1 && m.bed[i] < 0.52)
         this.open.push({ i, x, z, wave: cachedSample(x, z), k: 1 - exp(-12 * this.dt * (1 - mix)) })
       if (floor > max(0.406, rest + 0.12)) continue
@@ -66,6 +70,7 @@ export class Spring {
     return weight >= 1 ? y : tide(x, z, t) * (1 - weight) + y * weight
   }
   reset() {
+    this.churn?.reset()
     this.study?.reset()
     const m = this.model
     this.time = null
@@ -193,8 +198,11 @@ export class Spring {
       const power = (this.shear[i] = clamp(
         (0.73 * max(0, crush) + 0.44 * shear + 0.35 * mixing) * smooth(0.005, 0.067, depth[i]),
       ))
+      const impact = this.impact(i)
+      if (this.churn && impact && m.head[i] - m.bed[i] > 0.008)
+        coveImpact(this.churn, i, impact, 1 - c[i])
       const air =
-        this.impact(i) *
+        impact *
         (1 - 0.89 * c[i]) *
         smooth(0.093, 0.58, power) *
         smooth(0.07, 0.88, abs(vz) + abs(vx) + max(0, crush))
@@ -209,6 +217,7 @@ export class Spring {
     if (t - this.time > 0.205) {
       this.stats.skipped += t - this.time - 0.2
       this.time = t - 0.2
+      this.churn?.reset()
     }
     let dirty = false
     while (this.time + this.dt <= t + 1e-7) {

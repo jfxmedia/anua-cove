@@ -1,7 +1,7 @@
 import { smooth } from './coast.js'
 import { foamClusters } from './foam-clusters.js'
 
-// A batch is the skin pushed out in ONE 30 Hz pressure solve. Neighbours
+// A batch is the skin pushed out in one local pressure step. Neighbours
 // can share a film across cell boundaries, never across different impacts.
 // Only the thin surface layer is tracked here. The depth solver still owns
 // the entire water column and its momentum, including the jump at contact.
@@ -37,6 +37,9 @@ class BreakingFront {
   constructor(pool, trapped) {
     this.pool = pool
     this.trapped = trapped
+    // Sand and the western inlet sample every 30th of a second.
+    // The spring runs at 40 Hz, including the eastern rock shelf.
+    this.rate = 1 / (pool.dt * (pool.stride ?? 1))
     this.cells = new Int16Array(pool.model.n)
     this.layers = Array.from({ length: batches }, () => new Skin())
     this.reset()
@@ -47,12 +50,12 @@ class BreakingFront {
     this.next = 0
     this.layer = null
   }
-  launch(i, nx, nz, jump, incoming, ahead, speed, side, strength) {
+  launch(i, nx, nz, jump, incoming, ahead, speed, side, strength, lift) {
     const { time, dx, w, bounds, model } = this.pool
     // Available head from the falling face and kinetic energy lost when
     // two currents mix. Uniform translation or old foam supplies neither.
     const opposition = incoming * max(0, -ahead)
-    const drive = min(1.42, sqrt(2 * (gravity * jump + opposition)))
+    const drive = min(1.42, lift ?? sqrt(2 * (gravity * jump + opposition)))
     if (strength < 0.055 || drive < 0.51) return
     if (time !== this.layer?.t) {
       this.cells.fill(-1)
@@ -80,7 +83,7 @@ class BreakingFront {
     // Partition the available energy among unresolved eddies. Perturb
     // velocity only at launch, with a repeatable seed per solved cell.
     // The upper flow rides over the slow foot of the wave.
-    let seed = Math.imul(i + 1, 2654435761) ^ Math.imul(Math.round(time * 30), 2246822519)
+    let seed = Math.imul(i + 1, 2654435761) ^ Math.imul(Math.round(time * this.rate), 2246822519)
     for (let k = 0; k < 4; k++) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
       const noise = (seed >>> 16) / 65535
@@ -197,6 +200,9 @@ export function breakingFront(scene, shore, uniforms) {
   const sources = [shore.sand, shore.roaming]
     .filter((pool) => pool?.roller)
     .map((pool) => (pool.roller.front = new BreakingFront(pool, trapped)))
+  for (const pool of [shore.pool, shore.spring]) {
+    if (pool) sources.push((pool.churn = new BreakingFront(pool, trapped)))
+  }
   const clusters = foamClusters(scene, uniforms, capacity + pockets)
   const p = new Float32Array(particles * 3)
   const gap = new Float32Array(particles)
@@ -207,6 +213,8 @@ export function breakingFront(scene, shore, uniforms) {
     for (const { pool, layers } of sources) {
       const { dx, solid, waterline, model } = pool
       const strain2 = (1.04 * dx) ** 2
+      // Keep bubbles small on the coarser stream grid.
+      const size = min(dx, 0.125)
       for (const layer of layers) {
         const age = t - layer.t
         if (age >= batches / 30) layer.end = 0
@@ -267,7 +275,7 @@ export function breakingFront(scene, shore, uniforms) {
               spin = roll[r + 2],
               seed = roll[r + 3]
             const coverage = alpha[j] * (0.38 + 0.62 * smooth(0, 4, linked[j]))
-            const radius = dx * (0.17 + 0.11 * coverage + 0.089 * seed)
+            const radius = size * (0.17 + 0.11 * coverage + 0.089 * seed)
             clusters.parcel.setXYZW(count, p[k], p[k + 1], p[k + 2], radius)
             clusters.roll.setXYZW(count, roll[r], roll[r + 1], spin * age, seed)
             clusters.foam.setXYZW(count++, coverage, smooth(2, 15, spin), gap[j], 0)
