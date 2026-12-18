@@ -166,7 +166,7 @@ export function breakerPatches(renderer, scene, swash, lipMaterial, dropMaterial
           s.height,
           nx,
           nz,
-          s.fold,
+          contact ? (contact.roll ?? 0) : s.fold,
           Math.abs(Math.round(x * 1471 + z * 3011)) % 65536,
           i,
           s.tick ?? -1,

@@ -31,14 +31,15 @@ const waveVert =
   waveletGLSL +
   `
 attribute vec3 bedProfile;
-uniform float t;
+uniform float t,foamAmount;
 varying vec3 pos;
 varying vec2 gradient,depthSlope;
-varying float crest,waterDepth,arrival;
+varying float crest,waterDepth,arrival,frothHeight;
 varying vec2 pulse;
 void main(){
  pos=position;
- vec3 wave=travellingPulse(pos.xz,t,arrival);
+ vec2 foam;
+ vec3 wave=waveSample(pos.xz,t,arrival,true,foam);
  float fade=1.-smoothstep(107.,230.,length(pos.xz));
  vec4 perturbation=rippleAt(pos.xz);
  float wetDepth=wave.x-bedProfile.y;
@@ -49,6 +50,20 @@ void main(){
  depthSlope=gradient-bedProfile.xz;
  pulse=wave.yz;
  crest=wave.x;
+ // Lift the aerated skin only. Keep the water depth, wet edge, buoyancy
+ // and submerged surface at the solved height. The two signals already
+ // travel with the height sample, including under the moving window.
+ frothHeight=0.;
+ if(foam.y>.008 && waterDepth>.004 && waterDepth<.28 && foamAmount>0.){
+   float distance2=dot(pos.xz-cameraPosition.xz,pos.xz-cameraPosition.xz);
+   float near=1.-smoothstep(25.,100.,distance2);
+   float wet=smoothstep(.004,.024,waterDepth)*(1.-smoothstep(.14,.28,waterDepth));
+   float crestAir=smoothstep(.008,.84,foam.y);
+   float clump=raftField(pos.xz).g;
+   frothHeight=min(.36*waterDepth,crestAir*(.009+.006*foam.x+.014*clump));
+   frothHeight*=near*wet*min(1.,foamAmount);
+   pos.y+=frothHeight;
+ }
  gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
 }`
 const waveFrag =
@@ -89,7 +104,7 @@ uniform mat4 reflectionVP,worldToBoat;
 uniform sampler2D mirror,under,depth;
 varying vec3 pos;
 varying vec2 gradient,depthSlope;
-varying float crest,waterDepth,arrival;
+varying float crest,waterDepth,arrival,frothHeight;
 varying vec2 pulse;
 ${refractionGLSL}
 float distanceToEye(vec2 uv){
@@ -767,6 +782,22 @@ void main(){
    // The elevated skin and the loose beads still receive direct light.
    float foot=onSand*burst*broad*smoothstep(.12,.51,length(localGradient));
    white*=1.+open*(.24*mass-.14)-foot*(.32-.14*cellular);
+   // Resolve the same lifted band into opaque bubble walls and thin
+   // windows. The lowest links open first as the surface layer drains.
+   float turning=smoothstep(.0002,.008,frothHeight)*beachFlow;
+   float fillAir=sat(.32*cellular+.23*mass+.26*microFilm.r+.19*microFilm.b+.28*raft.g);
+   float mound=turning*smoothstep(.12,.72,fillAir+.13*networkAir);
+   foam=max(foam,mound*sat(foamAmount)*smoothstep(.002,.012,column));
+   foam*=1.-turning*resolved*(1.-mound)*(.81-.71*networkAir);
+   // Convert the changing film thickness to a world-space normal. A
+   // sheltered cavity shades the froth only, never the transmitted bed.
+   float skin=frothHeight*(.54+resolved*(fillAir+.34*web-.37));
+   vec3 filmNormal=cross(vec3(dx,dFdx(skin)),vec3(dy,dFdy(skin)));
+   filmNormal=normalize(filmNormal.xzy*sign(filmNormal.z)+vec3(0.,1.e-10,0.));
+   float sunlight=max(0.,dot(filmNormal,sun));
+   float shelter=1.-.39*(1.-fillAir)*(1.-.73*web);
+   vec3 topLight=ambient*vec3(.74,.82,.85)+direct*vis*(.19+.71*sunlight+.09*web);
+   white=mix(white,topLight*shelter,turning);
  }
  water=mix(water,white,foam*smoothstep(.001,.025,thickness));
  water*=1.-(.42-.21*intact)*faceWindow*(1.-.7*foam);

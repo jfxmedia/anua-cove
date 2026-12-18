@@ -193,6 +193,7 @@ export function rockSpray(swash, compact) {
         wall,
         up,
         drift: clamp(contact?.drift ?? 0, -0.88, 0.88),
+        roll: contact?.roll ?? 0,
         incoming: contact?.incoming,
         returning: contact?.returning,
       }
@@ -204,9 +205,12 @@ export function rockSpray(swash, compact) {
       const speed = Math.sqrt(power)
       for (let j = 0; j < n; j++) {
         const offset = (random() - 0.5) * 0.17
-        const across = hit.drift + speed * (wall ? -0.54 + random() * 1.31 : (random() - 0.5) * 1.18)
+        const scatter = speed * (wall ? -0.54 + random() * 1.31 : (random() - 0.5) * 1.18)
         const lateral = along + (random() - 0.5) * speed * (wall ? 0.79 : 1.16)
         const lift = random()
+        // High, fine drops peel off the travelling crest. Heavy drops
+        // fall close to the slower line where both currents met.
+        const across = hit.drift + scatter + hit.roll * lift * lift * 0.72
         // Cap the heavy drops that return momentum to the solver at
         // the jet speed. Only the fine spray clears the jet itself.
         const vertical = wall ? 1.33 + 1.27 * lift : (0.74 + 2.48 * lift) * 0.62

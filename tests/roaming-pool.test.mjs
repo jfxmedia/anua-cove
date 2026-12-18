@@ -24,6 +24,9 @@ swellTest('a moving beach keeps the overlapping currents, foamy water, rocks and
   c[i] = 0.71
   u[i] = 0.55
   v[i] = -0.24
+  p.roller.air[i] = 0.46
+  p.roller.u[i] = -0.31
+  p.roller.v[i] = 0.63
   const raft = {
     x: i % p.w,
     z: Math.floor(i / p.w),
@@ -33,7 +36,19 @@ swellTest('a moving beach keeps the overlapping currents, foamy water, rocks and
     strength: 0.8,
   }
   trails.live.push(raft)
-  const at = (i) => [bed[i], depth[i], u[i], v[i], c[i], p.previousDepth[i], p.mean[i], p.waterline[i]]
+  const at = (i) => [
+    bed[i],
+    depth[i],
+    u[i],
+    v[i],
+    c[i],
+    p.previousDepth[i],
+    p.mean[i],
+    p.waterline[i],
+    p.roller.air[i],
+    p.roller.u[i],
+    p.roller.v[i],
+  ]
   const original = at(i)
   const edge = mouth.find(({ x, z }) => x === -44.9375 && z === 14.0625)
   for (const [x, z] of [

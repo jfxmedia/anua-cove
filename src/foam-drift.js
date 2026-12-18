@@ -56,7 +56,7 @@ export class FoamDrift {
     for (let i = 0; i < n; i++) if (delta[i]) c[i] += delta[i] / depth[i]
   }
   advance(pool) {
-    const { time, dt, dx, w, model } = pool
+    const { time, dt, dx, w, model, roller } = pool
     const { n, depth, u, v } = model
     const half = Math.floor((2 * time) / driftPeriod + 1e-7)
     const old = this.fields,
@@ -77,8 +77,15 @@ export class FoamDrift {
         continue
       }
       const travel = dt * (1 + this.slip[i])
-      const x = travel * u[i],
+      let x = travel * u[i],
         z = travel * v[i]
+      // The surface pattern can overtake a draining column. Leave the
+      // submerged bubbles and their conservative flux in spread() alone.
+      if (roller?.air[i] > 0) {
+        const follow = roller.follow(i)
+        x += follow * (dt * roller.u[i] - x)
+        z += follow * (dt * roller.v[i] - z)
+      }
       const a = x > 0 ? i - 1 : i + 1,
         b = z > 0 ? i - w : i + w
       const sx = (x > 0 ? i % w > 0 : i % w < w - 1) && depth[a] > 0.0005 ? a : i

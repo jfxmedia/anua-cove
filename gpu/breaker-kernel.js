@@ -15,7 +15,7 @@ export const baseLip = 0.072
 export const breakerShader = `
 struct Patch {
   origin: vec4f,     // world xyz and lip height
-  axis: vec4f,       // landward xz, fold, seed
+  axis: vec4f,       // normal xz, fold or relative roller speed on collision, seed
   clock: vec4f,      // particle slot, old tick (-1 on birth), new tick, carry speed
   surface: vec4f,    // level at moving centre, slopes along and across, water depth
   flow: vec4f,      // inward speeds, tangent speed, rise (zero for a falling tip)
@@ -99,7 +99,10 @@ fn tumble(input: Particle, e: Patch, age: f32, lane: u32) -> Particle {
       // cross, turn over the slower water and pinch off at their tips.
       let jet = speed*(0.54+0.68*fold+0.28*spray+select(0.0,0.46*spray*spray,row==3u));
       q.v.y = max(q.v.y,(0.17+0.83*tip)*jet+0.35*inward);
-      q.v.x = e.clock.w + side*(0.34*inward+jet*(0.36*tip-0.43*spray*spray));
+      // The bottom rows pinch at the moving seam. Only after turning
+      // upward can the aerated lip overtake it and spill over the return.
+      let carry = e.axis.z*tip*(0.38+0.24*fold);
+      q.v.x = e.clock.w + carry + side*(0.34*inward+jet*(0.36*tip-0.43*spray*spray));
       q.v.z += speed*(0.38*(spray-0.5)+1.9*q.p.z);
       q.hit = 1.0;
     }

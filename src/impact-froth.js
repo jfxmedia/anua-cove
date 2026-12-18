@@ -189,7 +189,7 @@ export function impactFroth(scene, params, shore) {
   function burst(hit) {
     const { wall, power, nx, nz, along = 0, drift = 0 } = hit
     const strength = Math.sqrt(clamp(power))
-    const push = wall ? 0.29 * strength : drift
+    const push = wall ? 0.29 * strength : drift + 0.48 * (hit.roll ?? 0)
     add(hit, wall, strength, nx * push - nz * along, nz * push + nx * along)
   }
   function rock(f) {

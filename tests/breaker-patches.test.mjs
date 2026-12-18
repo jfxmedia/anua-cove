@@ -116,6 +116,7 @@ test('opposing shallow sheets share the lip slots and resume their own clock aft
     returning: 0.26,
     up: 0.22,
     drift: 0.13,
+    roll: 0.74,
     along: 0.15,
   }
   patches.begin(1, eye)
@@ -143,6 +144,8 @@ test('opposing shallow sheets share the lip slots and resume their own clock aft
   patches.draw(null, camera, 480)
   assert.equal(patches.count, 1)
   assert.deepEqual([...uploads[0].slice(16)], [0.45, 0.26, 0.15, 0.22].map(Math.fround))
+  assert.equal(uploads[0][6], Math.fround(hit.roll))
+  assert.equal(uploads[0][11], Math.fround(hit.drift))
   assert.equal(uploads[0][9], -1)
   patches.begin(1.1, eye)
   patches.draw(null, camera, 480)

@@ -19,6 +19,9 @@ export async function checkBreakers(page) {
         // A shallow collision, first in flight and then after the fold.
         var meet=e;
         meet.flow=vec4f(.36,.30,0,.28);
+        // Rerun the same collision with a stationary or reversed roller.
+        if(group.y==8u){meet.axis.z=0.0;}
+        if(group.y==9u){meet.axis.z=-0.9;}
         meet.clock.w=.03;
         meet.origin.w=.03;
         meet.surface.w=.05;
@@ -31,7 +34,7 @@ export async function checkBreakers(page) {
           part=tumble(part,meet,f32(j+1)*dt,lane);
           top=max(top,part.p.y);
           trough=min(trough,part.p.y);
-          if((group.y==6u && j==6) || (group.y==7u && j==13)){
+          if(((group.y==6u || group.y>=8u) && j==6) || (group.y==7u && j==13)){
             share(lane,part.p,part.p.y);
             var connected=0.0;
             if(lane<${trianglesPerPatch}u){
@@ -84,7 +87,7 @@ export async function checkBreakers(page) {
       }
       probe[group.y*128u+lane] = vec4f(errors,peak,q.p.y);
     }`
-  const rows = await readComputeRows(page, code, 8, { entryPoint: 'check', binding: 7, groups: 1 })
+  const rows = await readComputeRows(page, code, 10, { entryPoint: 'check', binding: 7, groups: 1 })
   const small = checkPatch(rows[0])
   const large = checkPatch(rows[1])
   assert(small > 0.05 && small < 0.14 && large > 1.8 * small && large < 0.38)
@@ -98,6 +101,16 @@ export async function checkBreakers(page) {
   })
   assert.deepEqual(faces, [trianglesPerPatch, trianglesPerPatch - 8, 0])
   checkCollision(rows[5], rows[6], rows[7])
+  // Same seed, seam speed and water depth. Only the curling rows should
+  // travel substantially farther in the direction of the rising face.
+  const meanTip = (row) => {
+    let x = 0
+    for (let i = 0; i < 128; i++) if (i % 64 >= 32) x += row[4 * i + 2]
+    return x / 64
+  }
+  const tips = [rows[9], rows[8], rows[6]].map(meanTip)
+  console.log('WebGPU collision tip positions in metres', tips)
+  assert(tips[0] + 0.01 < tips[1] && tips[1] + 0.01 < tips[2])
   console.log('WebGPU connected, split and submerged lip triangles', faces)
 }
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { FoamDrift } from '../src/foam-drift.js'
 import { ShallowWater } from '../src/shallow-water.js'
-import { pileUp } from '../src/swash-roller.js'
+import { pileUp, SurfaceRoller } from '../src/swash-roller.js'
 import { TidePool } from '../src/tide-pool.js'
 import { sandBounds } from '../src/wave-layout.js'
 
@@ -116,4 +116,89 @@ test('surface foam follows a reversing film with bounded flux and no dry or soli
   conserved(before, totals(model))
   drift.reset()
   assert(!drift.slip.some(Boolean))
+})
+
+test('a rising jump carries the fresh skin past a stalled seam but older foam can drain', () => {
+  const beach = new TidePool({ at: () => null }, false, sandBounds)
+  const { w, model, roller, drift, trails } = beach
+  const i = beach.index(-1, -0.4)
+  const { bed, depth, v, c } = model
+  bed.fill(0)
+  depth.fill(0.05)
+  depth[i - w] = 0.08
+  depth[i + w] = 0.04
+  v.fill(-0.3)
+  v[i - w] = 0.31
+  v[i + w] = -0.44
+  beach.previousDepth.set(depth)
+  beach.previousDepth[i] -= 0.009
+  beach.time = 1
+  beach.whitewater(1 / 30)
+  const hit = beach.strikes[0]
+  assert(Math.abs(hit.drift) < 0.01 && hit.roll > 0.65)
+  assert(roller.air[i] > 0.8 && roller.v[i] > 0.65)
+  const before = totals(model)
+  drift.advance(beach)
+  assert(drift.fields[1][i] > 0)
+  const x = i % w,
+    z = Math.floor(i / w)
+  const young = { x, z, age: 0, life: 1, sx: 0, sz: 0 }
+  const old = { ...young, age: 0.5 }
+  trails.live = [young, old]
+  trails.advance(beach, 1 / 60)
+  assert(young.z > z && old.z < z && c[i] > 0)
+  roller.advance(beach, 1 / 30)
+  assert(roller.air[i + w] > 0.12 && v[i + w] < 0)
+  assert(roller.air[i - 1] > 0 && roller.air[i + 1] > 0)
+  for (let k = 0; k < 32; k++) roller.advance(beach, 1 / 30)
+  assert(!roller.air.some(Boolean))
+  conserved(before, totals(model))
+  beach.dispose()
+})
+
+test('two rolling fronts merge without picking a direction or spilling through a rock or dry gap', () => {
+  const model = new ShallowWater(9, 9, 0.1)
+  const { depth, n, w, dx } = model
+  const solid = new Uint8Array(n)
+  const weight = new Float32Array(n).fill(1)
+  const pool = { model, w, dx, solid, weight }
+  const roller = new SurfaceRoller(n)
+  const i = 40
+  depth.fill(0.05)
+  depth[i - 1 - w] = 0
+  solid[i + 1 + w] = 1
+  roller.air[i - 1] = roller.air[i + 1] = 1
+  roller.u[i - 1] = 1
+  roller.u[i + 1] = -1
+  roller.advance(pool, 1 / 30)
+  assert(roller.air[i] > 0.5)
+  assert(Math.abs(roller.u[i]) < 1e-6 && roller.v[i] === 0)
+  assert.equal(roller.air[i - 1 - w] + roller.air[i + 1 + w], 0)
+  assert(roller.air[i - 1 + w] > 0 && roller.air[i + 1 - w] > 0)
+  roller.reset()
+  assert([roller.air, roller.u, roller.v].every((a) => !a.some(Boolean)))
+})
+
+test('a stationary surface over a bed step and a blocked jump cannot launch a travelling crest', () => {
+  const beach = new TidePool({ at: () => null }, false, sandBounds)
+  const { model, roller } = beach
+  const i = beach.index(-1, -0.4)
+  model.bed.fill(0)
+  model.depth.fill(0.05)
+  model.bed[i + 1] = 0.03
+  model.depth[i + 1] = 0.02
+  model.u[i - 1] = 0.44
+  model.u[i + 1] = -0.31
+  roller.feed(beach, i, 1)
+  assert.equal(roller.air[i], 0)
+  model.bed[i + 1] = 0
+  beach.solid[i + 1] = 1
+  roller.feed(beach, i, 1)
+  assert.equal(roller.air[i], 0)
+  beach.solid[i + 1] = 0
+  roller.feed(beach, i, 1)
+  assert(roller.air[i] > 0.9 && roller.u[i] > 0.44 && roller.v[i] === 0)
+  beach.reset()
+  assert.equal(roller.air[i], 0)
+  beach.dispose()
 })

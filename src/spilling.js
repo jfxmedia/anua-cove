@@ -312,13 +312,21 @@ export function spillingCrests(scene, params, shore, sheets) {
     node.air += blend * (c[at] - node.air)
     // Steer into a cross-current without flipping the fold backwards
     // when the uprush meets a faster draining sheet.
-    const forward = u[at] * fx + v[at] * fz
-    const side = v[at] * fx - u[at] * fz
+    const { roller } = basin
+    let vx = u[at],
+      vz = v[at]
+    if (roller?.air[at]) {
+      const follow = roller.follow(at)
+      vx += follow * (roller.u[at] - vx)
+      vz += follow * (roller.v[at] - vz)
+    }
+    const forward = vx * fx + vz * fz
+    const side = vz * fx - vx * fz
     const turn = (blend * smooth(0, 0.32, forward) * side) / (0.45 + Math.abs(forward) + Math.abs(side))
     const norm = 1 / Math.sqrt(1 + turn * turn)
     node.dx = (fx - turn * fz) * norm
     node.dz = (fz + turn * fx) * norm
-    node.speed += blend * (u[at] * node.dx + v[at] * node.dz - node.speed)
+    node.speed += blend * (vx * node.dx + vz * node.dz - node.speed)
   }
   function edge(a, b, out, t, fade) {
     const f = a.rate / (a.rate - b.rate)

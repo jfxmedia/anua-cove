@@ -6,7 +6,7 @@ import { clamp, land, smooth } from './coast.js'
 import { cachedSample, seaLevel, tide, breakerStrength } from './surf.js'
 import { FoamDrift } from './foam-drift.js'
 import { FoamTrails } from './foam-trails.js'
-import { pileUp } from './swash-roller.js'
+import { pileUp, SurfaceRoller } from './swash-roller.js'
 import { ShallowWater } from './shallow-water.js'
 
 import {
@@ -65,6 +65,7 @@ export class TidePool {
     if (this.porous) {
       model.surf = true
       this.drift = new FoamDrift(n)
+      this.roller = new SurfaceRoller(n)
       this.contacts = new Int32Array(2 * n)
       this.mean = new Float32Array(n)
       this.rise = new Float32Array(n)
@@ -200,6 +201,9 @@ export class TidePool {
       this.previousDepth,
       ...this.drift.fields,
       this.drift.slip,
+      this.roller.air,
+      this.roller.u,
+      this.roller.v,
       this.waterline,
       this.mean,
       this.crest,
@@ -237,6 +241,7 @@ export class TidePool {
     this.front.fill(0)
     if (this.porous) {
       this.drift.reset()
+      this.roller.reset()
       this.mean.fill(0)
       this.rise.fill(0)
       this.crest.fill(0)
@@ -377,6 +382,7 @@ export class TidePool {
       decay = Math.exp(-dt * 0.81),
       drain = Math.exp(-dt / 0.1)
     const { front, previousDepth, weight, breaker } = this
+    this.roller?.advance(this, dt)
     this.strikes.length = 0
     let count = 0
     for (let i = w + 1; i < n - w - 1; i++) {
@@ -468,6 +474,7 @@ export class TidePool {
             smooth(0.006, 0.027, d)
         }
         fold = max(fold, bore)
+        if (fold > 0.01 && weight[i] === 1) this.roller.feed(this, i, fold)
         // Inject only new air into the transported tracer. Keep the
         // short impact flash separate from the film moving up the beach.
         rate = 13 * fold + 0.5 * rate * c[i]
@@ -483,6 +490,16 @@ export class TidePool {
     while (history.length && history[0].time <= this.time - 0.125) history.shift()
     if (this.strikes.length) {
       this.strikes.sort((a, b) => b.power - a.power)
+      // Keep the collision line at its momentum balance. Only the upper
+      // spray and the overturning particle rows ride over that line.
+      if (this.roller) {
+        const { air, u, v } = this.roller
+        for (const hit of this.strikes) {
+          const i = this.index(hit.x, hit.z)
+          const speed = hit.nx * u[i] + hit.nz * v[i]
+          hit.roll = smooth(0.02, 0.55, air[i]) * clamp(speed - hit.drift, -1.35, 1.35)
+        }
+      }
       Object.assign(breaker, this.strikes[0])
       history.push(...this.strikes)
       for (const hit of this.strikes) this.trails.strike(this, hit)
@@ -536,7 +553,10 @@ export class TidePool {
         bytes[j] = q >> 8
         bytes[j + 1] = q & 255
         bytes[j + 2] = Math.round(255 * c[at])
-        const air = this.porous && !this.solid[at] ? this.front[at] : max(this.shear[at], this.front[at])
+        const air =
+          this.porous && !this.solid[at]
+            ? max(this.front[at], this.roller.air[at] * smooth(0.0025, 0.012, depth[at]))
+            : max(this.shear[at], this.front[at])
         bytes[j + 3] = Math.round(255 * air)
         if (this.porous) {
           // Beside the surface, below the advected foam rafts.
@@ -574,6 +594,7 @@ export class TidePool {
       this.stats.skipped += t - this.time - 0.2
       this.time = t - 0.2
       this.drift?.reset()
+      this.roller?.reset()
     }
     let count = 0
     while (this.time + dt <= t + 1e-7) {

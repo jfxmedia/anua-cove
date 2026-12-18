@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process'
+
 // One publish is one thousandth. Integer arithmetic preserves trailing zeroes.
 export function nextVersion(previous) {
   const count = Number(previous)
@@ -12,11 +14,18 @@ export function publishedCount(page) {
   return Number(match[1] + match[2])
 }
 
-// Local builds and PR checks never reserve a public number.
-export const buildVersion =
-  process.env.ANUA_DEPLOYMENT_COUNT === undefined
-    ? 'dev'
-    : nextVersion(process.env.ANUA_DEPLOYMENT_COUNT)
+// A water experiment identifies its live base and its own two-digit revision.
+// Keep release numbering independent of the checkout, including in CI.
+export function versionFor(branch, count) {
+  if (count !== undefined) return nextVersion(count)
+  const trial = /^water\/roller-(\d{3})-(\d{2})$/.exec(branch)
+  return trial ? `v0.${trial[1]}.${trial[2]}` : 'dev'
+}
+
+const branch =
+  process.env.GITHUB_HEAD_REF ||
+  spawnSync('git', ['branch', '--show-current'], { encoding: 'utf8' }).stdout?.trim()
+export const buildVersion = versionFor(branch, process.env.ANUA_DEPLOYMENT_COUNT)
 
 export function stampVersion(html) {
   for (const id of ['version', 'loading-version']) {
