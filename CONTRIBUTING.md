@@ -1,6 +1,6 @@
 # Working in parallel
 
-Use the public [jfxmedia/anua-cove](https://github.com/jfxmedia/anua-cove) repository with one task per session. Each session can merge its own reviewed PR after syncing and testing. Coordinate one release at a time on the existing Cloudflare Worker. Every session has [standing approval for routine game releases](AGENTS.md#routine-releases). A branch isolates history. A separate checkout isolates the files that a running session edits.
+Use the public [jfxmedia/anua-cove](https://github.com/jfxmedia/anua-cove) repository with one task per session. Each session can merge its own reviewed PR after syncing and testing. [Hold live deployments](AGENTS.md#routine-releases) until the owner explicitly requests a release. A branch isolates history. A separate checkout isolates the files that a running session edits.
 
 This is a public project. Keep all credentials, account information and device reports outside the repository. Public visibility does not grant a license to redistribute original code or art. Third-party items retain the [listed licenses](public/credits.txt).
 
@@ -59,9 +59,17 @@ Keep the next step with the task or draft PR so a fresh chat can recover it. Use
 - **Evidence** — observed result, tests passed or outstanding, software or physical device, and any regression.
 - **Continue** — first unresolved question, next check and expected result. Record merge and deployment status separately, including any hold.
 
+### Local clips
+
+Show the owner a short private clip of the area under review. For before and after clips, repeat the shot with the same settings and simulation times in both builds. Share the MP4s directly in the session. Keep the clips out of the public repository and site.
+
+For water, build with `npm run build` and serve the local game with `npm start`. From a second shell run `node tools/water-clip.mjs shore pools`. Select only the shots needed from `shore` (low beach), `pools` (eastern rocks), `swash` (higher beach) and `stream` (quiet pebbles). Use the same `PORT` in both shells. The tool needs Chromium and FFmpeg with libx264.
+
+The tool saves the WebGPU frames, MP4 and shot settings under a unique ignored `captures/water-*` directory. It steps the local simulation at fixed times for playback at 24 fps. To check framing quickly, use `CLIP_FRAMES=1 node tools/water-clip.mjs shore`. Report the renderer and settings separately from physical device frame rates.
+
 ## Copy into a session
 
-> Reread AGENTS.md on every request and resume. Pull before work, check for updates before handoff and push verified checkpoints to your own branch. Work only on [task] in your isolated branch. Own [files]. Coordinate [shared interface] before changing it. Success means [observable result]. Check open PRs, run the relevant tests and submit a draft PR with matching before and after evidence. Follow the integration steps below to merge your own PR. After merging a game change, follow the [routine release rules](AGENTS.md#routine-releases) and publish the verified site and PC build without asking again. Honor any explicit hold.
+> Reread AGENTS.md on every request and resume. Pull before work, check for updates before handoff and push verified checkpoints to your own branch. Work only on [task] in your isolated branch. Own [files]. Coordinate [shared interface] before changing it. Success means [observable result]. Check open PRs, run the relevant tests and submit a draft PR. Show matching before and after clips privately for visual changes. Follow the integration steps below to merge your own PR. [Hold deployment](AGENTS.md#routine-releases) unless the owner explicitly requests it.
 
 Use a GitHub issue or the task brief for ownership. Reserve shared wiring for one session. For example the water session owns the impulse generator and wavelets, the desktop session owns the launcher and HUD, and the integrator wires both into the frame loop. Two changes to distant lines can still disagree about units or lifetimes.
 
@@ -103,7 +111,7 @@ Commit the intended files on the feature branch before publishing. To open a PR 
 
 1. Any session may merge its own PR. Repeat the sync commands above in your clean feature checkout before merging. Resolve overlaps with the latest `origin/main`, test the combined result, push the feature branch and review the exact commit. Confirm **Test and build** passed for that revision. Fetch again immediately before merging and check that the PR head still matches your tested commit and that it contains the current tip of main. If either branch advanced, repeat the sync, review, checks and push. Squash merge through GitHub with the reviewed head SHA, then fetch and verify the merge on `origin/main`. Leave other sessions' checkouts alone.
 2. Where the plan permits, configure a main branch ruleset requiring a pull request, resolving conversations, passing **Test and build** against current main, and blocking force pushes and deletion. With one GitHub identity leave the formal approval count at zero to avoid self-review deadlock. Seek independent review when useful. An owner can download [the ruleset](docs/main-ruleset.json) and use **Settings → Rules → Rulesets → New ruleset → Import a ruleset**. Confirm the check name, save and verify enforcement in GitHub settings. The local guard works independently.
-3. Publish routine player-facing updates from reviewed, tested main using [the hosting guide](docs/HOSTING.md). Skip documentation-only and test-only releases. If another session has already shipped the change, verify that release and avoid a duplicate. Record its commit and Worker version. Keep one production URL. Use a release tag after verification. For a regression, roll back the existing Worker to the previous verified release if authorized and use a revert PR to bring main into agreement.
+3. When the owner explicitly requests a deployment, publish from reviewed, tested main using [the hosting guide](docs/HOSTING.md). Skip documentation-only and test-only releases. If another session has already shipped the change, verify that release and avoid a duplicate. Record its commit and Worker version. Keep one production URL. Use a release tag after verification. For a regression, roll back the existing Worker to the previous verified release if authorized and use a revert PR to bring main into agreement.
 4. Remove only your own clean worktree after its PR is merged, with `git worktree remove <path>` from the parent checkout. Keep any uncommitted changes safe. Do not force cleanup.
 
 The tag `baseline-2026-12-14` preserves the imported game and its studies before collaboration tooling. Older inlined builds, transient captures and dependencies can be recreated or kept as local artifacts. For a separate offline backup, use `git bundle create ../anua-backup.bundle --all` and verify it with `git bundle verify ../anua-backup.bundle`.
