@@ -21,20 +21,22 @@ He identifies [procedural bubbles](https://www.youtube.com/watch?v=8AB-Yu6yB_w&l
 
 A **height map for the foam itself remains a hypothesis**. A water height field can carry a separately shaded bubble layer. A bright rim in this video cannot tell us how much comes from geometry, a height texture or procedural lighting. Use the visible result as our standard.
 
-## Where Anua loses relief
+## How Anua renders the close-up
 
 - **Fresh break.** The [water vertex shader](../src/water.js) lifts the aerated skin with `frothHeight`. The fragment shader derives a normal from changes in film thickness. [Rolling clusters](../src/foam-clusters.js) give the break additional volume.
-- **Last centimetres.** The vertex lift tapers below 24 mm of water and stops at 4 mm. The [advancing lip](../src/swash-front.js) still tilts reflections, but `lipCells` in the water shader samples wall brightness. The moving cell pattern gives little information about the curvature of each dome.
-- **Stranded foam.** The [sand shader](../src/ground-shader.js) already reads [baked dome normals, wall brightness and bubble lifetime](../tools/shore-bubbles.mjs). Its pattern is anchored to the sand. The moving and stranded layers use different coordinates, so a moving group can lose its shape or appear to be replaced when it stops.
+- **Every web.** The [surface shader](../src/water.js) derives the slope of a moving height field from the existing foam coverage and clumps. The [folded sheets](../src/foam-relief.js) use their own material coordinates to follow curling crests, collisions and impacts even where the water turns vertical. Both use a [baked patch](../tools/shore-bubbles.mjs) of tightly packed caps. Red and green give the outward slope, blue encodes height over a 7 mm range, and alpha controls persistence. Low walls scatter white light around taller transparent windows. This changes shading on the existing geometry. It cannot change the silhouette of an individual bubble.
+- **Last centimetres.** Vertex lift tapers below 24 mm and stops at 4 mm of water. The [advancing roll](../src/swash-front.js) tilts the surface. The lip and the web underneath share a single evaluation of the transported patch, so their openings line up.
+- **Reversal.** The measured crossing and falling inflow blend the supported portion toward the [sand shader's](../src/ground-shader.js) fixed coordinates. The returning web continues on the solved paths. Air supply and depth control how much light each cap catches and how easily its centre clears. The shaders share a pattern at rest but do not track individual bubble identities.
+- **Cost.** [Swash](https://github.com/Zicore/swash/blob/main/src/render/foam/foamBake.wgsl) precomputes bubble shapes and [Three.js Water2Mesh](https://github.com/mrdoob/three.js/blob/dev/examples/jsm/objects/Water2Mesh.js) blends two moving normals. Anua generates its own 20 cm patch offline. Both paths read the same [array layer](WEBGPU.md#texture-capacity). [Explicit mip levels](https://www.w3.org/TR/WGSL/#texturesamplelevel) filter the pattern inside conditional water shading. Cap detail fades out by 9 mm per pixel. Folded sheets read one sample and moving surface webs usually read two. The flow boundary and the transfer to sand can cost extra samples. Confirm frame times on a phone.
 
-## First experiment in WebGPU
+## What to check next
 
 Keep the current wave physics, foam quantity and render scale fixed. Change only how the same bubbles keep their height and catch light through reversal.
 
 1. **Separate height from whiteness.** Give each visible group a low mound driven by local air and water supply. Within it, use curved caps for the larger resolved cells. A transparent centre can sit higher than a bright shared wall. Use height gradients for moving highlights and shading, wall thickness for scattering, and open gaps for clear water. Keep the silhouette on the existing lifted surface.
 2. **Preserve the pattern when the lip stalls.** Carry cell centres with the existing flow paths. At maximum reach, freeze the stranded fraction’s coordinates, size and age at the [measured crossing](../src/runup-edge.js). Let the rest move back with the current. Transfer coverage once so the two layers cannot double the brightness or widen the rim.
 3. **Drain from inside the web.** Let neighbouring openings join as their shared walls fail. Keep a few rounded beads at junctions and in sheltered clusters. Thin and lower each cluster as it loses air. Keep its highlights responsive to the camera until it vanishes.
-4. **Limit the cost.** Start with the existing packed bubble data and derivative lighting near the lip. Filter subpixel cells into average coverage. Reserve geometry for shapes that change the silhouette. Check a phone before increasing texture reads or particle counts.
+4. **Limit the cost.** Check the overhead of close-up shading with the same pose and resolution on a phone. Reserve geometry for shapes that change the silhouette.
 
 [Crest’s foam shader](https://github.com/wave-harmonic/crest/blob/03cad6837584918bfcc9c8cb54b8888b987178cc/crest/Assets/Crest/Crest/Shaders/OceanFoam.hlsl#L124-L144) shows how neighbouring samples produce a foam lighting normal. [GPU Gems 2, chapter 8](https://developer.nvidia.com/gpugems/gpugems2/part-i-geometric-complexity/chapter-8-pixel-displacement-mapping-distance-functions) explains view-dependent displacement. These are implementation references for Anua. Neither establishes how St-laurent rendered his bubbles.
 

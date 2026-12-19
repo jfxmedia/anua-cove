@@ -18,12 +18,14 @@ test('texture peaks are per pipeline and per stage, with independent sampler cou
   assert.deepEqual(textureRequirements(programs), limits(20, 17))
 })
 
-test('the same foam and ripple lookups use two views with one filter or one array', () => {
+test('bubble relief, foam and ripples share one filter across both texture layouts', () => {
   function shader(defines) {
     return compile({
       defines,
       vert: 'void main(){gl_Position=vec4(position,1.);}',
-      frag: seaMapsGLSL + 'void main(){gl_FragColor=foamAt(vec2(.4))+chopAt(vec2(.6),1.);}',
+      frag:
+        seaMapsGLSL +
+        'void main(){gl_FragColor=foamAt(vec2(.4))+chopAt(vec2(.6),1.)+bubbleAt(vec2(.8),2.);}',
     })
   }
   const packed = shader({})
@@ -31,6 +33,7 @@ test('the same foam and ripple lookups use two views with one filter or one arra
   assert.match(packed.fragment, /texture_2d_array/)
   const split = shader({ SEPARATE_SEA: 1 })
   assert.deepEqual(textureRequirements([split]), limits(2, 1))
+  assert.match(split.fragment, /img_chopMap: texture_2d_array/)
   assert.match(split.fragment, /textureSampleLevel\(img_chopMap, smp_foamMap/)
   assert.doesNotMatch(split.fragment, /smp_chopMap|img_seaMaps/)
 })

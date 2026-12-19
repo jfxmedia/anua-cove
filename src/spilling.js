@@ -5,7 +5,7 @@ import { smooth } from './coast.js'
 import { changedItems } from './dynamic-attributes.js'
 import { nearbySources, pageIndex } from './shore-pages.js'
 import { seaLevel } from './surf.js'
-import { beadGLSL } from './swash-front.js'
+import { sheetReliefGLSL } from './foam-relief.js'
 import { crossingStrips, fanStrips } from './rock-sheets.js'
 
 // Follow the surface from the back of the crest to the forward tip,
@@ -103,7 +103,7 @@ export function spillingCrests(scene, params, shore, sheets) {
     fragmentShader:
       first +
       seaMapsGLSL +
-      beadGLSL +
+      sheetReliefGLSL +
       lipFoamGLSL +
       `
       uniform sampler2D depth;
@@ -166,13 +166,9 @@ export function spillingCrests(scene, params, shore, sheets) {
           foam=max(foam,rim*(.44+.56*bubbles));
           float holes=smoothstep(.49,.76,cells.r+.14*ripple.r)*(1.-web)*streak*fold;
           foam*=1.-.71*holes;
-          float pixel=length(fwidth(uv));
-          float fine=1.-smoothstep(.003,.013,pixel);
-          if(fine>.004){
-            vec2 bead=swashBead(.86*(film+.012*ripple.rg),1.43*t,.86*pixel);
-            foam=foam*(1.-.35*fine*bead.y)+fine*bead.x*(.29*web+.57*crown);
-          }
           foam=sat(foam*sat(foamAmount));
+          vec3 caps=sheetRelief(point,film,foam);
+          foam*=caps.x;
           // Air cuts holes through the thin edge during free fall. Hide
           // the trailing return as the film tears open at impact.
           float tumble=smoothstep(.26,.88,fold)*smoothstep(.4,.65,s);
@@ -186,6 +182,7 @@ export function spillingCrests(scene, params, shore, sheets) {
           body*=1.-.41*under;
           weight*=(.84+.16*max(foam,roll))*(1.-.54*glancing*(1.-web));
           vec3 white=(ambient+direct*lit*(.62+.33*max(0.,normal.y)))*(.82+.45*ripple.g+.19*crown);
+          white=white*caps.y+direct*lit*caps.z;
           vec3 color=mix(body,white,foam)+direct*lit*gloss*(1.-foam);
           gl_FragColor=vec4(storeLight(color),weight*(.68+.31*foam));
           return;
@@ -234,6 +231,8 @@ export function spillingCrests(scene, params, shore, sheets) {
           alpha=sheet.y*smoothstep(.20,.39,sheet.x)*(.37+.27*seam+.36*airFill);
         }
         if(impact)airFill*=sat(foamAmount);
+        vec3 caps=sheetRelief(point,uv,sat(airFill));
+        airFill*=caps.x;
         if(alpha<.015)discard;
         vec3 eye=normalize(cameraPosition-point);
         float lit=visibility(point,vec3(0.,1.,0.));
@@ -241,6 +240,7 @@ export function spillingCrests(scene, params, shore, sheets) {
         float flash=pow(max(0.,dot(reflect(-eye,n),sun)),88.);
         vec3 body=vec3(.19,.64,.61)*(ambient+direct*lit*(.37+.8*through));
         vec3 airLight=(ambient+direct*lit*(.44+.4*abs(n.y)))*(.69+.48*pores.g);
+        airLight=airLight*caps.y+direct*lit*caps.z;
         if(meeting){
           // The underside is shaded by the lifted rim. Keep a broken
           // sunlit edge where the folded surface turns toward the light.

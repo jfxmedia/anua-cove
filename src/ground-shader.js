@@ -1,10 +1,13 @@
 import { maxRimWidth } from './runup-edge.js'
+import { bubblePatchGLSL } from './foam-relief.js'
+import { bubbleLayer } from './material-arrays.js'
 
 // Source swatches contain diffuse RGB + roughness and GL normals + height.
 // All samples, including the mirror, address the same world-space trail.
 export const groundHelpers = `
 #ifdef GROUND
-uniform sampler2D shoreBubbles;
+uniform highp sampler2DArray shoreBubbles;
+${bubblePatchGLSL}
 // Read across the slope at texel centres. Filtering along the beach
 // keeps the scallops continuous. One guard sample on each side covers
 // a lip straddling the next cell, even after the water has drained.
@@ -219,11 +222,9 @@ export const groundShader = `
   base=mix(base,vec3(.58,.61,.57),residue*.73*smoothstep(.63,1.12,strand.g*.88+.55*strand.b));
   // Only the last foamy crossing on exposed sand can leave a cluster.
   float lip=min(1.,1.6*front.a)*(1.-streamBank)*(1.-soil)*(1.-smoothstep(0.,.06,coast.a));
-  // Stay pinned to the sand. Bend the repeating patch with the local
-  // grain and take derivatives before the lip mask for stable mip levels.
-  mat2 turn=mat2(.91,.41,-.41,.91);
-  vec2 beadUV=turn*pos.xz*5.+vec2(.36*detail,.21*dapple);
-  vec2 beadDx=dFdx(beadUV),beadDy=dFdy(beadUV);
+  // Use the undistorted footprint for filtering. Only evaluate the
+  // pinned patch inside the measured crossing, never on dry terrain.
+  vec2 beadDx=dFdx(pos.xz),beadDy=dFdy(pos.xz);
   float pixel=max(fwidth(pos.x),fwidth(pos.z));
   float footprint=0.;
   if(lip>.06 && depth<.004 && pos.y>0.)footprint=rimFootprint(pos.xz,geometric,pixel);
@@ -237,21 +238,27 @@ export const groundShader = `
     float drainage=(1.-smoothstep(.01,.19,retained))*(1.-pinning);
     float supply=min(.63,lip)+.39*(pocket-.5)+.13*(strand.g-.33)-.46*(1.-footprint)-.50*drainage;
     float rim=smoothstep(.31,.62,supply+.29*(grain-.5)+.22*(strand.b-.5));
-    vec4 bead=textureGrad(shoreBubbles,beadUV,beadDx,beadDy);
+    vec4 bead=textureGrad(shoreBubbles,vec3(bubbleUV(pos.xz),${bubbleLayer}.),
+                          bubbleTurn*beadDx*5.,bubbleTurn*beadDy*5.);
     // Air drains from the gaps first. A shared threshold per dome lets
     // one bubble burst while its neighbours still hold their shape.
-    float group=smoothstep(.21,.32,supply+.42*(bead.a-.53));
+    // Break the band into centimetre-scale pockets even at full reach.
+    // Wider openings in the stationary web drain first. The low alpha
+    // between neighbouring domes keeps a bright patch from filling in.
+    float pocketAir=min(.57,supply)+.31*(strand.g-.36)+.18*(pinning-.62);
+    float group=smoothstep(.34,.53,pocketAir+.68*(bead.a-.52));
     float edge=smoothstep(0.,.5,footprint)*smoothstep(.06,.18,lip)*smoothstep(.0,.012,pos.y)*(1.-smoothstep(.0,.004,depth));
     edge*=1.-drainage;
     float intact=group*edge;
     // Curved walls scatter light, while the larger windows transmit sand.
     // The tilted film catches the same sun and reflected sky as wet sand.
-    vec2 tilt=transpose(turn)*(bead.rg*2.-1.);
-    n=normalize(mix(n,geometric,.52*intact)+vec3(tilt.x,0.,tilt.y)*(.77*intact));
-    rough=mix(rough,.175,intact);
+    vec2 tilt=domeSlope(bead);
+    float height=intact*(.52+.48*rim);
+    n=normalize(mix(n,geometric,.68*intact)+vec3(tilt.x,0.,tilt.y)*(.94*height));
+    rough=mix(rough,.155,intact);
     film=max(film,.74*intact);
-    float fine=rim*(.12+.21*strand.g);
-    float coverage=max(fine*edge,bead.b*intact*(.73+.25*rim));
+    float fine=rim*(.08+.19*strand.g);
+    float coverage=max(fine,bubbleWall(bead)*(.75+.25*rim))*intact;
     base=mix(base*(1.-.18*intact),vec3(.74,.81,.79),coverage);
   }
   ao=(1.-coast.b*.76)*(1.-soil*.3)*(1.-.09*micro-.17*print.r);

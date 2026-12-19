@@ -731,7 +731,6 @@ export function makeSurface(u, textures, id, flags = []) {
     armTex: uniform(textures[textureId + '-arm']),
     drainageMap: uniform(textures[id + '-runoff']),
     intertidal: uniform(textures.intertidal),
-    shoreBubbles: uniform(textures['shore-bubbles']),
     strata: uniform(textures.strata),
     strataN: uniform(textures['strata-n']),
     earth: uniform(textures.earth),
