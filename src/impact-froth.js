@@ -3,6 +3,7 @@ import { first } from './atmosphere.js'
 import { clamp, rng, smooth } from './coast.js'
 import { changedItems } from './dynamic-attributes.js'
 import { seaDefines, seaMapsGLSL } from './material-arrays.js'
+import { sheetReliefGLSL } from './foam-relief.js'
 
 // One instanced draw for nearby hits. Each patch has eight irregular
 // folds and a cloud of entrained beads sharing the folds' launch times.
@@ -85,6 +86,7 @@ void main(){
 const fragment =
   first +
   seaMapsGLSL +
+  sheetReliefGLSL +
   `
 uniform sampler2D depth;
 uniform float foamAmount;
@@ -94,6 +96,7 @@ void main(){
  if(gl_FragCoord.z>texelFetch(depth,ivec2(gl_FragCoord.xy),0).r)discard;
  float alpha=coverage*min(1.,foamAmount);
  float light;
+ float flash=0.;
  vec3 normal=cross(dFdx(point),dFdy(point));
  if(detail.z>0.){
    float d=dot(detail.xy,detail.xy);
@@ -105,13 +108,15 @@ void main(){
  }else{
    vec3 pores=foamAt(detail.xy).rgb;
    float web=smoothstep(.29,.61,pores.g+.42*pores.b-.11*detail.z);
-   alpha*=.08+.72*web;
+   vec3 caps=sheetRelief(point,detail.xy,web*sat(alpha));
+   alpha*=(.08+.72*web)*caps.x;
    vec3 n=normalize(normal+vec3(0.,1e-10,0.));
-   light=.27+.33*abs(dot(n,sun))+.32*web+.12*pores.r;
+   light=(.27+.33*abs(dot(n,sun))+.32*web+.12*pores.r)*caps.y;
+   flash=caps.z;
  }
  if(alpha<.012)discard;
  float lit=visibility(point,vec3(0.,1.,0.));
- vec3 color=(ambient*vec3(.87,.94,1.)+direct*lit*.63)*light;
+ vec3 color=(ambient*vec3(.87,.94,1.)+direct*lit*.63)*light+direct*lit*flash;
  gl_FragColor=vec4(storeLight(color),alpha);
 }`
 

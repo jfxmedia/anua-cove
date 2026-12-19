@@ -70,11 +70,11 @@ export function createView(renderer, loaded) {
   u.bladeAtlas = uniform(loaded.tex.blade)
   const layers = materialArrays(renderer, loaded.tex)
   u.terrainMaps = uniform(layers.terrain)
-  if (layers.sea) u.seaMaps = uniform(layers.sea)
-  else {
+  u.shoreBubbles = uniform(layers.sea)
+  if (renderer.capabilities.separateSea) {
     u.foamMap = uniform(loaded.tex.foam)
-    u.chopMap = uniform(loaded.tex.capillary)
-  }
+    u.chopMap = u.shoreBubbles
+  } else u.seaMaps = u.shoreBubbles
   u.sandReflection = uniform(null)
   u.mirrorVP = uniform(new T.Matrix4())
   u.multisample = uniform(!compact && renderer.capabilities.maxSamples >= 4)

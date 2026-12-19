@@ -21,10 +21,10 @@ A shader stage reads from a finite set of texture bindings in a draw. Each bindi
 
 | Ocean layout | Fragment textures | WebGPU samplers | Foam and capillary waves |
 | --- | ---: | ---: | --- |
-| Portable | 16 | 16 | Two layers of one full-resolution array |
-| Separate | 17 | 16 | Two independent images sharing repeat and trilinear filtering |
+| Portable | 16 | 16 | Ripples, bubble caps and foam in one three-layer array |
+| Separate | 17 | 16 | Ripples and bubble caps in one array, foam in its own image |
 
-The images have the same source pixels and mip chains in both layouts. The separate layout reuses the existing foam image that also supplies ground detail, and skips building the sea array. Keep the two sampler settings identical while they share a filter. The layouts use the same waves, contacts, reflections and foam motion.
+Both layouts use identical pixels and mip chains. The separate layout reuses the existing foam image that supplies ground detail. Keep repeat and trilinear filtering identical on the two bindings. The ground and ocean both read the same bubble layer at index 1, so the ground pass needs no second copy. Increasing that layer from 320² to 512² costs about 0.81 MiB of resident RGBA8 data including mipmaps.
 
 - [WebGPU](https://www.w3.org/TR/webgpu/#limits) defaults to 16 sampled textures and 16 samplers per shader stage. [Browsers can report limits in tiers](https://developer.mozilla.org/en-US/docs/Web/API/GPUSupportedLimits). For example, [Dawn's resource binding tiers](https://github.com/google/dawn/blob/ba8927e74d3286038cc990a8fe07ea383143d849/src/dawn/native/Limits.cpp#L68-L81) include 48 textures with 16 samplers. Use the actual adapter and device readings for each browser.
 - The build counts active views and samplers separately across the compiled materials and embeds the peak requirements in the entry script. On capable adapters the renderer [requests the required limits](https://developer.mozilla.org/en-US/docs/Web/API/GPUAdapter/requestDevice), then checks the granted device. Lower limits select the portable shaders. If an optional request fails, the renderer retries on a fresh adapter with the original power preference and default limits.

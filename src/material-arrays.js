@@ -1,22 +1,32 @@
 import * as T from 'three'
 
 // The ocean, spilling lip and stone splash must agree on the layout.
-// A single array keeps both full mip chains on the portable path.
+// The sand also reads the bubble layer. Keep the first two indices
+// identical on both layouts and upload the dome data only once.
+export const bubbleLayer = 1
+export const rippleLookups = (map) => `
+vec4 chopAt(vec2 p){return texture(${map},vec3(p,0.));}
+vec4 chopAt(vec2 p,float level){return textureLod(${map},vec3(p,0.),level);}
+vec4 bubbleAt(vec2 p,float level){return textureLod(${map},vec3(p,${bubbleLayer}.),level);}
+float bubbleLod(float pixel){
+ return log2(max(1.,5.*pixel*float(textureSize(${map},0).x)));
+}
+`
+
 export const seaMapsGLSL = `
 #ifdef SEPARATE_SEA
-uniform sampler2D foamMap,chopMap;
+uniform sampler2D foamMap;
+uniform highp sampler2DArray chopMap;
 vec4 foamAt(vec2 p){return texture(foamMap,p);}
 vec4 foamAt(vec2 p,float level){return textureLod(foamMap,p,level);}
-vec4 chopAt(vec2 p){return texture(chopMap,p);}
-vec4 chopAt(vec2 p,float level){return textureLod(chopMap,p,level);}
 float foamWidth(){return float(textureSize(foamMap,0).x);}
+${rippleLookups('chopMap')}
 #else
 uniform highp sampler2DArray seaMaps;
-vec4 foamAt(vec2 p){return texture(seaMaps,vec3(p,0.));}
-vec4 foamAt(vec2 p,float level){return textureLod(seaMaps,vec3(p,0.),level);}
-vec4 chopAt(vec2 p){return texture(seaMaps,vec3(p,1.));}
-vec4 chopAt(vec2 p,float level){return textureLod(seaMaps,vec3(p,1.),level);}
+vec4 foamAt(vec2 p){return texture(seaMaps,vec3(p,2.));}
+vec4 foamAt(vec2 p,float level){return textureLod(seaMaps,vec3(p,2.),level);}
 float foamWidth(){return float(textureSize(seaMaps,0).x);}
+${rippleLookups('seaMaps')}
 #endif
 `
 
@@ -71,13 +81,15 @@ export function materialArrays(renderer, tex) {
     tex.earth,
     tex['earth-n'],
   ])
-  const sea = renderer.capabilities?.separateSea ? null : stack(renderer, [tex.foam, tex.capillary])
+  const layers = [tex.capillary, tex['shore-bubbles']]
+  if (!renderer.capabilities?.separateSea) layers.push(tex.foam)
+  const sea = stack(renderer, layers)
   return {
     terrain,
     sea,
     dispose() {
       terrain.dispose()
-      sea?.dispose()
+      sea.dispose()
     },
   }
 }

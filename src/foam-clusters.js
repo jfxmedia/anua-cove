@@ -1,7 +1,8 @@
 import * as T from 'three'
 import { first } from './atmosphere.js'
 import { changedItems } from './dynamic-attributes.js'
-import { beadGLSL } from './swash-front.js'
+import { sheetReliefGLSL } from './foam-relief.js'
+import { rippleLookups } from './material-arrays.js'
 
 // One rounded volume and its fringe share a centre in the breaking sheet.
 // The unresolved air within the volume diffuses light. At the edge, use
@@ -56,7 +57,9 @@ void main(){
 
 const fragment =
   first +
-  beadGLSL +
+  'uniform highp sampler2DArray shoreBubbles;\n' +
+  rippleLookups('shoreBubbles') +
+  sheetReliefGLSL +
   `
 uniform sampler2D depth;
 uniform float foamAmount;
@@ -81,12 +84,10 @@ void main(){
     // Keep fine cells locked to the tumbling water. Average the rims
     // once a pixel covers several bubbles, including distant breaks.
     vec2 uv=1.73*(local.xy+vec2(.56,-.71)*local.z)+seed*vec2(.73,1.14);
-    float pixel=length(fwidth(uv));
-    float detail=1.-smoothstep(.006,.023,pixel);
-    vec2 bubble=swashBead(uv,seed, pixel)*detail;
-    scatter=.81+.17*seed-.33*bubble.y+.31*bubble.x;
-    flash=.19*bubble.x;
-    alpha*=smoothstep(.01,.61,abs(dot(n,ray)))*(.77+.19*bubble.x-.32*bubble.y);
+    vec3 caps=sheetRelief(point,uv,sat(alpha));
+    scatter=(.81+.17*seed)*caps.y;
+    flash=caps.z;
+    alpha*=smoothstep(.01,.61,abs(dot(n,ray)))*.77*caps.x;
   }
   if(alpha<.02)discard;
   float light=visibility(point,vec3(0.,1.,0.));

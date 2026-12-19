@@ -2,17 +2,17 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import * as T from 'three'
-import { materialArrays } from '../src/material-arrays.js'
+import { bubbleLayer, materialArrays } from '../src/material-arrays.js'
 
 test('the layers share a size and preserve native detail, alpha and independent mip levels', async () => {
   const terrain = ['sand', 'sand-n', 'dune', 'dune-n', 'earth', 'earth-n']
-  const sea = ['foam', 'capillary']
+  const sea = ['capillary', 'shore-bubbles', 'foam']
   const images = {}
   for (const name of [...terrain, ...sea]) {
     const meta = await sharp(
-      'public/assets/' + name + (sea.includes(name) ? '.png' : '.webp'),
+      'public/assets/' + name + (['capillary', 'foam'].includes(name) ? '.png' : '.webp'),
     ).metadata()
-    if (terrain.includes(name)) assert(meta.hasAlpha)
+    if (terrain.includes(name) || name === 'shore-bubbles') assert(meta.hasAlpha)
     const texture = new T.Texture({ width: meta.width, height: meta.height })
     texture.name = name
     texture.wrapS = texture.wrapT = T.RepeatWrapping
@@ -48,16 +48,50 @@ test('the layers share a size and preserve native detail, alpha and independent 
   assert.deepEqual(uploads.get(arrays.sea), sea)
   arrays.dispose()
   assert.equal(disposed, 2)
-  // Separately bound images may have different dimensions and shouldn't
-  // allocate another copy of the foam or ripple map in a sea array.
+  // Sand reads the same bubble layer in either layout. Only the foam
+  // field can use an independent resolution on the separate path.
   renderer.capabilities = { separateSea: true }
   images.foam.image.width *= 2
   const split = materialArrays(renderer, images)
-  assert.equal(split.sea, null)
+  assert.deepEqual(uploads.get(split.sea), ['capillary', 'shore-bubbles'])
+  for (const layout of [arrays, split]) {
+    assert.equal(uploads.get(layout.sea)[bubbleLayer], 'shore-bubbles')
+  }
   assert.deepEqual(uploads.get(split.terrain), terrain)
-  assert.equal(uploads.size, 3)
+  assert.equal(uploads.size, 4)
   split.dispose()
-  assert.equal(disposed, 3)
+  assert.equal(disposed, 4)
   images.dune.image.width /= 2
   assert.throws(() => materialArrays(renderer, images), /Incompatible material layers/)
+})
+
+test('shore bubble slopes match the heights of fine and broad caps across the repeat seam', async () => {
+  const { data, info } = await sharp('public/assets/shore-bubbles.webp')
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  assert.deepEqual([info.width, info.height, info.channels], [512, 512, 4])
+  const height = (x, y) => (data[4 * (((y + 512) % 512) * 512 + ((x + 512) % 512)) + 2] * 7) / 255
+  const spacing = 200 / 512 // mm per texel
+  let fine = 0
+  let broad = 0
+  for (let y = 0; y < 512; y++) {
+    for (let x = 0; x < 512; x++) {
+      const h = height(x, y)
+      if (h < 0.3) continue
+      const left = height(x - 1, y)
+      const right = height(x + 1, y)
+      const up = height(x, y - 1)
+      const down = height(x, y + 1)
+      if (h > Math.max(left, right, up, down)) {
+        if (h < 1) fine++
+        if (h > 4) broad++
+      }
+      // Stay inside each cap, away from the filtered rim. Allow for 8-bit rounding.
+      if (h < 0.65) continue
+      const i = 4 * (y * 512 + x)
+      assert(Math.abs((data[i] - 127.5) / 127 - (left - right) / (2 * spacing)) < 0.05)
+      assert(Math.abs((data[i + 1] - 127.5) / 127 - (up - down) / (2 * spacing)) < 0.05)
+    }
+  }
+  assert(fine > 1000 && broad > 0)
 })

@@ -1,18 +1,24 @@
 // Regenerate with node tools/shore-bubbles.mjs. Pack a repeating 20 cm
 // patch of bubbles. Wrapped distances keep neighbours touching at the seam.
 import sharp from 'sharp'
-import { rng, smooth } from '../src/coast.js'
+import { rng } from '../src/coast.js'
 
 const random = rng(17944)
-const size = 320
+// Keep the packing in the original units. Rasterize at the resolution of
+// the ripple map so both can live in the same WebGPU texture array.
+const units = 320
+const size = 512
 const bubbles = []
 function wrap(d) {
-  return d - size * Math.round(d / size)
+  return d - units * Math.round(d / units)
 }
 for (let trial = 0; trial < 36000; trial++) {
-  const x = size * random()
-  const y = size * random()
-  let r = 1.1 + 12.4 * random() ** 2.7
+  const x = units * random()
+  const y = units * random()
+  // Rare broad caps sit in the same packing as the fine bubbles. Let
+  // later, smaller discs fill the spaces between their neighbours.
+  const draw = random()
+  let r = 1.1 + 12.4 * draw ** 2.7 + 8 * draw ** 42
   for (const other of bubbles) {
     const dx = wrap(x - other.x)
     const dy = wrap(y - other.y)
@@ -23,30 +29,29 @@ for (let trial = 0; trial < 36000; trial++) {
   if (r >= 1.1) bubbles.push({ x, y, r, life: 0.25 + 0.6 * random() })
 }
 
-// RG stores the horizontal dome normal, B the light scattered at the wall,
-// A the persistence of the film. Resolve the smallest rims before mipmapping.
+// A parabolic cap has h = radius * (1 - u² - v²) / 2 metres. Store its
+// negative gradient in RG, height over 7 mm in B and persistence in A.
+// Prefilter all four linear fields before building the GPU mip chain.
 const scale = 3
 const width = scale * size
+const pixelsPerUnit = width / units
 const data = new Uint8Array(width * width * 4)
 for (let i = 0; i < data.length; i += 4) {
   data[i] = data[i + 1] = 128
-  data[i + 2] = 155
   data[i + 3] = 40
 }
 for (const { x, y, r, life } of bubbles) {
-  const fine = 1 - smooth(1.1, 6, r)
-  for (let j = Math.floor((y - r) * scale); j < (y + r) * scale; j++) {
-    for (let i = Math.floor((x - r) * scale); i < (x + r) * scale; i++) {
-      const u = ((i + 0.5) / scale - x) / r
-      const v = ((j + 0.5) / scale - y) / r
-      const d = Math.sqrt(u * u + v * v)
-      if (d >= 1) continue
+  const peak = (0.1 * r) / units
+  for (let j = Math.floor((y - r) * pixelsPerUnit); j < (y + r) * pixelsPerUnit; j++) {
+    for (let i = Math.floor((x - r) * pixelsPerUnit); i < (x + r) * pixelsPerUnit; i++) {
+      const u = ((i + 0.5) / pixelsPerUnit - x) / r
+      const v = ((j + 0.5) / pixelsPerUnit - y) / r
+      const profile = 1 - u * u - v * v
+      if (profile <= 0) continue
       const at = 4 * (((j + width) % width) * width + ((i + width) % width))
-      const rim = smooth(0.69 - 0.22 * fine, 0.97, d)
-      const core = 0.055 + 0.28 * fine
       data[at] = Math.round(127.5 + 127 * u)
       data[at + 1] = Math.round(127.5 + 127 * v)
-      data[at + 2] = Math.round(255 * (core + (1 - core) * rim))
+      data[at + 2] = Math.round((255 * peak * profile) / 0.007)
       data[at + 3] = Math.round(255 * life)
     }
   }
@@ -65,20 +70,3 @@ const pixels = Buffer.from(sums.map((sum) => Math.round(sum / (scale * scale))))
 await sharp(pixels, { raw: { width: size, height: size, channels: 4 } })
   .webp({ lossless: true })
   .toFile('public/assets/shore-bubbles.webp')
-
-// The moving lip needs only the scattering pattern. Pack it into the spare
-// alpha of the water map so the portable shader still fits 16 samplers.
-// Keep alpha above half to preserve RGB precision when a browser premultiplies.
-const file = 'public/assets/foam.png'
-const { data: foam, info } = await sharp(file).removeAlpha().raw().toBuffer({ resolveWithObject: true })
-const walls = Buffer.alloc(width * width)
-for (let i = 0; i < walls.length; i++) walls[i] = 128 + (data[4 * i + 2] >> 1)
-const alpha = await sharp(walls, { raw: { width, height: width, channels: 1 } })
-  .resize(info.width, info.height, { kernel: 'linear' })
-  .greyscale()
-  .raw()
-  .toBuffer()
-await sharp(foam, { raw: info })
-  .joinChannel(alpha, { raw: { width: info.width, height: info.height, channels: 1 } })
-  .png()
-  .toFile(file)

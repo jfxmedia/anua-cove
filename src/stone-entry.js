@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { seaDefines, seaMapsGLSL } from './material-arrays.js'
 import { first } from './atmosphere.js'
+import { sheetReliefGLSL } from './foam-relief.js'
 
 // A thin, expanding crown tears into ballistic drops. As the cavity closes
 // a much narrower jet follows. The two short sheets share one draw and
@@ -57,6 +58,7 @@ export function stoneEntry(waterScene, uniforms, swash) {
     fragmentShader:
       first +
       seaMapsGLSL +
+      sheetReliefGLSL +
       `
       uniform sampler2D depth;
       uniform vec2 size;
@@ -72,16 +74,19 @@ export function stoneEntry(waterScene, uniforms, swash) {
         float alpha=aeration.x*mix(1.,holes,smoothstep(.22,.79,sheet.y));
         vec3 n=normalize(cross(dFdx(point),dFdy(point)));
         n=normalize(n+.34*vec3(fold.x,pores.g-.5,fold.y));
+        float froth=smoothstep(.24,.96,aeration.y+.32*aeration.z);
+        vec3 caps=sheetRelief(point,uv,froth*holes);
         if(alpha<.015||gl_FragCoord.z>texture2D(depth,gl_FragCoord.xy/size).r)discard;
         vec3 eye=normalize(cameraPosition-point);
         vec3 ray=reflect(-eye,n);
         float fres=pow(1.-clamp(abs(dot(n,eye)),.0,1.),4.);
         float lit=visibility(point,vec3(0.,1.,0.));
         float glint=pow(max(0.,dot(sun,ray)),76.);
-        float froth=smoothstep(.24,.96,aeration.y+.32*aeration.z);
+        froth*=caps.x;
         vec3 c=ambient*(.53+.47*froth)+direct*lit*(.22+.26*abs(n.y)+.28*froth);
         c=mix(c,horizon,.25*fres)+direct*lit*glint*2.1;
         c*=.70+.56*pores.g;
+        c=mix(c,c*caps.y+direct*lit*caps.z,froth);
         gl_FragColor=vec4(storeLight(c),alpha*(.15+.38*froth+.32*fres));
       }`,
   })
