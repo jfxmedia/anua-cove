@@ -73,4 +73,21 @@ test('two sessions can edit the same path without replacing a dirty checkout or 
   assert.equal(readFileSync(file(home), 'utf8'), 'local uncommitted work\n')
   assert.equal(readFileSync(file(a.workspace), 'utf8'), a.branch + '\n')
   assert.throws(() => session('../invalid'))
+
+  // Advance only the bare remote before both the first push and a later update.
+  const { workspace, branch } = task()
+  for (const change of ['first', 'second']) {
+    writeFileSync(file(workspace), change + '\n')
+    git(workspace, 'commit', '-am', change)
+    const base = git(remote, 'rev-parse', 'main')
+    const tip = git(remote, 'commit-tree', 'main^{tree}', '-p', base, '-m', 'advance main')
+    git(remote, 'update-ref', 'refs/heads/main', tip, base)
+    assert.equal(git(workspace, 'rev-parse', 'origin/main'), base)
+    const push = () => git(workspace, 'push', '-u', 'origin', 'HEAD')
+    assert.throws(push, /git pull --no-rebase origin main/)
+    git(workspace, 'pull', '--no-rebase', 'origin', 'main')
+    push()
+    assert.equal(git(remote, 'rev-parse', branch), git(workspace, 'rev-parse', 'HEAD'))
+    git(remote, 'merge-base', '--is-ancestor', tip, branch)
+  }
 })
