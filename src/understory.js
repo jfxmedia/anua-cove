@@ -1,3 +1,4 @@
+import { grassTile, swardUV } from './trail-plants.js'
 import { rockShape } from './rock-shape.js'
 import { section, head, channelWeight } from './spring-layout.js'
 import * as T from 'three'
@@ -26,13 +27,15 @@ function place(env, table, id, label, flags, cast = true, mirror = false) {
 }
 // Bend the elongated scans over the relief instead of balancing them
 // on their bounding boxes. Roots emerge just above the trail surface.
-function floorDetails(env) {
+export function floorDetails(env, roots) {
   const rand = rng(6244)
-  for (const [kind, spots] of [
-    ['roots', rootBeds],
-    ['stick', wrack],
-    ['chip', []],
-  ]) {
+  for (const [kind, spots] of roots
+    ? [['roots', roots]]
+    : [
+        ['roots', rootBeds],
+        ['stick', wrack],
+        ['chip', []],
+      ]) {
     const all = new Map()
     function stamp(index, x, z, yaw, size) {
       const q = env.meshes[kind + index],
@@ -53,7 +56,7 @@ function floorDetails(env) {
         b.C.push(tone * 0.94, tone * 0.98, tone * 0.91)
       }
       for (const i of q.index.array) b.I.push(off + i)
-      env.swash.brush(x, z, 0.16 * size, 0.41 * size, yaw, 0.51)
+      if (!roots) env.swash.brush(x, z, 0.16 * size, 0.41 * size, yaw, 0.51)
     }
     for (const spot of spots) stamp(...spot)
     if (kind === 'chip')
@@ -72,6 +75,7 @@ function floorDetails(env) {
       kind !== 'chip',
     )
   }
+  if (roots) return
   for (const [i, [x, z, span]] of hummocks.entries()) {
     const id = i % 3 === 1 ? 1 : 0,
       s = span / (id ? 3.27 : 2.12),
@@ -466,21 +470,22 @@ function rosettes(env, tips) {
 
 // Bent sedges are ribbons, never cross-shaped cards. Leaves on each
 // tussock share a root and change length, fold and colour as they age.
-function sedges(env) {
+export function sedges(env, meadow) {
   const batches = new Map(),
-    rand = rng(1810)
+    rand = rng(1810),
+    plate = rng(31383)
   let tufts = 0
   function tuft(x, z, h, thickness, count) {
     if (land(x, z) < 0.34) return
     const g = cell(batches, x, z, 14),
       hue = 0.69 + 0.53 * rand()
-    env.swash.brush(x, z, 0.55 * h, 0.54 * h, 0.61, 0.52)
+    if (!meadow) env.swash.brush(x, z, 0.55 * h, 0.54 * h, 0.61, 0.52)
     tufts++
     const pivot = land(x, z)
     const id = env.brush?.register(x, pivot, z, 1.16) ?? 0
     if (id) env.brush.sample(id, x, pivot + h * 0.52, z, 0.065)
     const rich = abs(x) < 3.4 && z > 6.1 + inlandShift && z < 16 + inlandShift
-    const segments = rich ? 5 : 3
+    const segments = rich ? 5 : meadow && h > 0.65 ? 4 : 3
     for (let j = 0; j < count; j++) {
       const old = rand() < 0.18
       const a = j * 2.39996 + rand() * 0.84,
@@ -496,6 +501,7 @@ function sedges(env) {
       const twist = (rand() - 0.5) * 3.22,
         off = g.P.length / 3
       const green = 0.64 + rand() * 0.45
+      const tile = meadow ? grassTile(old, plate()) : 0
       for (let i = 0; i <= segments; i++) {
         const f = i / segments,
           d = (r * (1 - cos(f * arc))) / arc,
@@ -508,9 +514,16 @@ function sedges(env) {
             zz = Z + s * d + cos(angle) * side * w
           const y = Y + alt + (0.21 + 0.17 * sin(a + f * 4)) * side * w
           g.P.push(xx, y, zz)
-          g.U.push(side * 0.5 + 0.5, f)
+          if (meadow) swardUV(g.U, tile, side * 0.5 + 0.5, f)
+          else g.U.push(side * 0.5 + 0.5, f)
           const tone = hue * (0.21 + 0.83 * f ** 0.72) * (1 + side * 0.1)
-          const col = old ? [0.255, 0.157, 0.047] : [0.079, 0.179 * green, 0.025]
+          const col = meadow
+            ? old
+              ? [0.93, 0.81, 0.61]
+              : [0.49, 0.72 * green, 0.42]
+            : old
+              ? [0.255, 0.157, 0.047]
+              : [0.079, 0.179 * green, 0.025]
           g.C.push(...col.map((v) => v * tone))
           g.F.push(0.67 * f * f)
           g.H.push(x, pivot, z, id)
@@ -519,38 +532,44 @@ function sedges(env) {
       }
     }
   }
-  for (let i = 0; i < 505; i++) {
-    const axis = i < 196
-    const x = axis ? 0 : rand() * 29 - 14.5
-    const z = axis ? inlandShift + 6.55 + rand() * 11.45 : trail(x) + rand() * 9 - 1.72
-    const X = axis ? station(z) + (station(z, 2) + rand() * 1.44) * (i % 2 ? 1 : -1) : x
-    const n = env.compact ? (axis ? 6 : 4) : axis ? 10 : 8
-    if (!axis && env.compact && i % 2) continue
-    const h = 0.082 + rand() ** 1.71 * (axis ? 0.37 : 0.45)
-    const hue = 0.0038 + rand() * 0.007
-    for (let j = 0; j < n; j++) {
-      const a = rand() * tau,
-        r = rand() * (axis ? 0.43 : 0.76)
-      const u = X + cos(a) * r,
-        v = z + sin(a) * r,
-        l = verge(u, v)
-      if (l < -0.38) continue
-      const f = smooth(-0.54, 0.22, l)
-      tuft(u, v, h * (0.64 + 0.43 * rand()) * (0.35 + 0.65 * f), hue, env.compact ? 6 : 10)
+  if (meadow) {
+    for (const entry of meadow) tuft(...entry)
+  } else {
+    for (let i = 0; i < 505; i++) {
+      const axis = i < 196
+      const x = axis ? 0 : rand() * 29 - 14.5
+      const z = axis ? inlandShift + 6.55 + rand() * 11.45 : trail(x) + rand() * 9 - 1.72
+      const X = axis ? station(z) + (station(z, 2) + rand() * 1.44) * (i % 2 ? 1 : -1) : x
+      const n = env.compact ? (axis ? 6 : 4) : axis ? 10 : 8
+      if (!axis && env.compact && i % 2) continue
+      const h = 0.082 + rand() ** 1.71 * (axis ? 0.37 : 0.45)
+      const hue = 0.0038 + rand() * 0.007
+      for (let j = 0; j < n; j++) {
+        const a = rand() * tau,
+          r = rand() * (axis ? 0.43 : 0.76)
+        const u = X + cos(a) * r,
+          v = z + sin(a) * r,
+          l = verge(u, v)
+        if (l < -0.38) continue
+        const f = smooth(-0.54, 0.22, l)
+        tuft(u, v, h * (0.64 + 0.43 * rand()) * (0.35 + 0.65 * f), hue, env.compact ? 6 : 10)
+      }
     }
-  }
-  for (let i = 0; i < 165; i++) {
-    const z = 22 + 35 * rand(),
-      x = crossing(z) + (i % 2 ? 1 : -1) * (0.79 + 2 * rand())
-    for (let j = 0; j < 4; j++)
-      tuft(x + rand() * 0.55 - 0.27, z + rand() * 0.56, 0.08 + 0.29 * rand(), 0.008, 8)
+    for (let i = 0; i < 165; i++) {
+      const z = 22 + 35 * rand(),
+        x = crossing(z) + (i % 2 ? 1 : -1) * (0.79 + 2 * rand())
+      for (let j = 0; j < 4; j++)
+        tuft(x + rand() * 0.55 - 0.27, z + rand() * 0.56, 0.08 + 0.29 * rand(), 0.008, 8)
+    }
   }
   place(
     env,
     batches,
-    'grass',
-    'Coastal sedges',
-    ['FOLIAGE', 'DOUBLE', 'LOCAL_COLOR', 'GRASS', 'FLEX'],
+    meadow ? 'sward' : 'grass',
+    meadow ? 'Mountain sedges' : 'Coastal sedges',
+    meadow
+      ? ['FOLIAGE', 'DOUBLE', 'LOCAL_COLOR', 'FLEX']
+      : ['FOLIAGE', 'DOUBLE', 'LOCAL_COLOR', 'GRASS', 'FLEX'],
     true,
     false,
   )

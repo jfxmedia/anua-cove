@@ -19,7 +19,25 @@ export async function assets(progress) {
   const models = [...Object.keys(wetAssets), 'tree', 'fern', 'calathea', 'arum']
   const maps = [
     ...models.map((id) => wetAssets[id]?.material || id),
-    ...['roots', 'moss', 'bloom', 'chip', 'stick', 'strata', 'blade'].flatMap((id) => [id, id + '-n']),
+    ...[
+      'selva',
+      'pachira-wood',
+      'ramon',
+      'quequeste',
+      'monstera',
+      'clay',
+      'humus',
+      'duff',
+      'sward',
+      'ficus',
+      'roots',
+      'moss',
+      'bloom',
+      'chip',
+      'stick',
+      'strata',
+      'blade',
+    ].flatMap((id) => [id, id + '-n']),
     'sand',
     'earth',
     'dune',
@@ -90,6 +108,16 @@ export async function assets(progress) {
       if (id === 'sky') map.wrapT = T.ClampToEdgeWrapping
       map.flipY = false
       map.anisotropy = [
+        'selva',
+        'pachira-wood',
+        'ramon',
+        'quequeste',
+        'monstera',
+        'clay',
+        'humus',
+        'duff',
+        'sward',
+        'ficus',
         'sand',
         'marisol',
         'dune',
@@ -227,8 +255,7 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
     v.rotation.set(0, a, rz, 'YXZ')
     v.updateMatrix()
     const keyId = id.replace(/-lo$/, '')
-    if (swash.rocks?.impacts && m.defines.RUNOFF)
-      rockSites(swash.rocks.impacts, meshes[id], v.matrix)
+    if (swash.rocks?.impacts && m.defines.RUNOFF) rockSites(swash.rocks.impacts, meshes[id], v.matrix)
     if (swash.rocks && m.defines.RUNOFF && sx > 0.105) {
       swash.rocks.capture(meshes[id], v.matrix)
       // Use the actual instance transform, including non-uniform scale.
@@ -239,7 +266,7 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
     }
     batches.get(key).items.push([v.matrix.clone(), color])
   }
-  function flush() {
+  function flush(range, interactive = true) {
     for (const { id, m, cast, reflect, items } of batches.values()) {
       const contact = m.defines.SOFT && env.brush
       const geo = contact ? meshes[id].clone() : meshes[id]
@@ -247,10 +274,11 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
       const bind = contact && fronds(meshes[id], mesh, m.name, env.brush)
       items.forEach(([matrix, col], i) => {
         mesh.setMatrixAt(i, matrix)
-        if (bind) bind(matrix, i)
+        if (bind && interactive) bind(matrix, i)
         mesh.setColorAt(i, shade.setRGB(...col))
       })
       mesh.name = id
+      if (range) mesh.userData.foliageRange = range
       if (cast) mesh.layers.enable(1)
       if (reflect) mesh.layers.enable(2)
       scene.add(mesh)
@@ -270,7 +298,6 @@ export function terrain(env) {
     ...series(-48, -16, 94).slice(0, -1),
     ...series(-16, 16, nx),
     ...series(16, 48, 94).slice(1),
-    ...series(48, 85, 12).slice(1),
   ]
   const zs = [
     ...series(-80, -30, 7).slice(0, -1),
@@ -278,7 +305,6 @@ export function terrain(env) {
     ...series(-10, 20, nz),
     ...series(20, 26, 62).slice(1),
     ...series(26, 71, 126).slice(1),
-    ...series(71, 112, 12).slice(1),
   ]
   if (!compact) {
     for (const axis of [xs, zs]) {
@@ -288,14 +314,29 @@ export function terrain(env) {
         if (axis[j] >= min && axis[j] <= max) axis.splice(j, 0, (axis[j - 1] + axis[j]) * 0.5)
     }
   }
-  const floor = grid(xs, zs, land)
-  const vertices = floor.attributes.position,
-    paint = []
-  for (let i = 0; i < vertices.count; i++)
-    paint.push(...pigments(vertices.getX(i), vertices.getZ(i), vertices.getY(i)))
-  floor.setAttribute('shade', new T.Float32BufferAttribute(paint, 3))
-  add(floor, material('sand', ['GROUND', 'LOCAL_COLOR']), false, true).name =
-    'Forest floor, sand fan and seabed'
+  env.floorPatches = []
+  function patch(x, z, name) {
+    const floor = grid(x, z, land)
+    const points = floor.attributes.position
+    env.floorPatches.push({ x, z, points })
+    const paint = new Float32Array(3 * points.count)
+    for (let i = 0; i < points.count; i++)
+      paint.set(pigments(points.getX(i), points.getZ(i), points.getY(i)), i * 3)
+    floor.setAttribute('shade', new T.Float32BufferAttribute(paint, 3))
+    const mesh = add(floor, material('sand', ['GROUND', 'LOCAL_COLOR']), false, true)
+    mesh.name = name
+    if (x !== xs) mesh.userData.tileSize = 12
+  }
+  patch(xs, zs, 'Forest floor, sand fan and seabed')
+  const north = [...series(71, 161, 150), ...series(161, 396, 94).slice(1)]
+  patch(xs, north, 'Western foothills')
+  const south = [...series(-240, -80, 64), ...series(-80, 20, 50).slice(1)]
+  const ridgeZ = [...zs.filter((z) => z >= 20), ...north.slice(1)]
+  for (let start = 48; start < 1104; start += 96) {
+    const x = series(start, start + 96, start < 816 ? 160 : 48)
+    patch(x, south, 'Southern escarpment')
+    patch(x, ridgeZ, 'Lacandon ridge')
+  }
   // Layered eroded silhouettes beyond the mouth. Leave a span of open horizon.
   const ridge = material('earth', ['HEADLAND'])
   const forest = material('earth', ['CANOPY', 'LOCAL_COLOR', 'DOUBLE'])

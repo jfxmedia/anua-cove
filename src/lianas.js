@@ -29,8 +29,8 @@ export function onTree(host, t, phase = 0, wrap = 0) {
   const d = (t - lo[0]) / (hi[0] - lo[0])
   const sample = (i) => lo[i] + (hi[i] - lo[i]) * d
   const r = wrap * sample(3)
-  const u = sample(1) + r * cos(phase),
-    v = sample(2) + r * sin(phase)
+  const u = (sample(1) + r * cos(phase)) * ((host.sx ?? h) / h),
+    v = (sample(2) + r * sin(phase)) * ((host.sz ?? h) / h)
   return new Vector3(x + h * (cos(a) * u + sin(a) * v), y + h * t, z + h * (cos(a) * v - sin(a) * u))
 }
 const bronze = [0.71, 0.68, 0.46],

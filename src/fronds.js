@@ -118,3 +118,36 @@ export function fronds(source, mesh, id, brush) {
     }
   }
 }
+
+import { Vector3 } from 'three'
+export function frondVariant(meshes, species, variant) {
+  const source = species + '-lo'
+  if (!variant) return source
+  const name = species + '-growth-' + variant
+  if (meshes[name]) return name
+  const original = meshes[source],
+    model = original.clone(),
+    position = model.attributes.position,
+    { hinge: hinge } = scan(original, species),
+    offset = new Vector3(),
+    pivot = new Vector3()
+  for (let P = 0; P < position.count; P++) {
+    pivot.fromBufferAttribute(hinge, P)
+    offset.fromBufferAttribute(position, P).sub(pivot)
+    const c = hinge.getW(P) * 2.39996 + variant * 4.71,
+      l = Math.sin(c),
+      U = variant === 1 ? 0.72 : variant === 2 ? 1.19 : 1,
+      h = Math.min(1, offset.length() * 1.64),
+      g = 0.43 * l * h,
+      f = offset.x * Math.cos(g) - offset.z * Math.sin(g),
+      u = offset.z * Math.cos(g) + offset.x * Math.sin(g),
+      w = 1 + 0.21 * Math.cos(c * 1.7),
+      d = 0.14 * l + (variant === 2 ? 0.15 : -0.04)
+    position.setXYZ(P, pivot.x + f * U * w, pivot.y + offset.y * w - d * h * h, pivot.z + u * U * w)
+  }
+  model.computeVertexNormals()
+  model.computeBoundingBox()
+  model.computeBoundingSphere()
+  meshes[name] = model
+  return name
+}

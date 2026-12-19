@@ -13,7 +13,7 @@ import { geometry } from './geometry.js'
 const { PI, sin, cos, abs } = Math
 // Arch each blade along its rib and fold the two sides independently.
 // Geometry holds up when looking straight into a crown from below.
-function palms(env, trees, rand, trunks, limbs) {
+export function palms(env, trees, rand, trunks, limbs) {
   const { add, material, colliders, swash, compact } = env
   const stem = material('bark', ['LOCAL_COLOR', 'DOUBLE', 'BARK', 'COCONUT'])
   const leaf = material('frond', ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'FROND'])
@@ -21,7 +21,7 @@ function palms(env, trees, rand, trunks, limbs) {
   for (const [x, z, H, lx, lz, R] of trees) {
     const near = abs(x) < 12 && z < 19,
       base = land(x, z) - 0.17
-    swash.brush(x, z, 0.75, 0.75, 0, 0.88)
+    if (x < 48) swash.brush(x, z, 0.75, 0.75, 0, 0.88)
     const key = Math.floor((x + 7) / 14) + '/' + Math.floor((z + 7) / 15)
     const make = () => ({ P: [], U: [], I: [], C: [], B: [] })
     if (!chunks.has(key)) chunks.set(key, [make(), make()])
@@ -73,8 +73,7 @@ function palms(env, trees, rand, trunks, limbs) {
         (0.971 + 0.067 * rand()) *
         (0.72 + H * 0.038)
       // Tie on the actual stem ring, including its seeded bend and taper.
-      if (x === -17.35 && z === -4.2 && j === 3)
-        env.mooring = { x: cx, y: base + t * H, z: cz, radius }
+      if (x === -17.35 && z === -4.2 && j === 3) env.mooring = { x: cx, y: base + t * H, z: cz, radius }
       for (let i = 0; i <= m; i++) {
         const a = (i / m) * 2 * PI,
           k = start + j * (m + 1) + i

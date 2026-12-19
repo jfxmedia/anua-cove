@@ -38,14 +38,20 @@ function barkSampler(meshes) {
       .multiplyScalar(1 / host.h)
       .applyAxisAngle(up, -host.a)
     const dir = outward(a + host.a, 1)
+    const scale = host.sx && new Vector3(host.sx / host.h, 1, host.sz / host.h)
+    if (scale) {
+      center.divide(scale)
+      dir.divide(scale).normalize()
+    }
     ray.set(center, dir)
     ray.far = 0.04
     const hit = ray.intersectObject(stem, false)[0]
+    if (hit && scale) hit.point.multiply(scale)
     if (hit) return hit.point.applyAxisAngle(up, host.a).multiplyScalar(host.h).add(base)
   }
 }
 
-export function epiphytes(env, hosts, trunks) {
+export function epiphytes(env, hosts, trunks, inland = false) {
   const stats = { fernMats: 0, fronds: 0, airPlants: 0, bromeliads: 0, flowers: 0, runners: 0 }
   const pick = barkSampler(env.meshes),
     rand = rng(473831)
@@ -321,7 +327,7 @@ export function epiphytes(env, hosts, trunks) {
     }
   }
   for (const h of [...hosts, ...trunks]) {
-    if (h.z < 15 || h.z > 56 || islandSurvey(h.x, h.z) < 0.59) continue
+    if (!inland && (h.z < 15 || h.z > 56 || islandSurvey(h.x, h.z) < 0.59)) continue
     const d = h.x - crossing(h.z),
       near = abs(d) < 5.4
     if (h.bark && near && h.z < 29) continue

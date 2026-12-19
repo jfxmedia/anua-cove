@@ -12,7 +12,7 @@ import { indexObstacles, nearby } from '../src/collisions.js'
 import { Walker, resolve } from '../src/physics.js'
 import { traveler } from '../src/traveler.js'
 
-test('original planting survey, raised interior, and sea on every side', () => {
+test('original planting survey, raised interior, and the eastern land bridge', () => {
   for (const [x, z, y] of [
     [-7.78, -1, -0.1353952141],
     [-5, 1.5, 0.2260563049],
@@ -23,11 +23,11 @@ test('original planting survey, raised interior, and sea on every side', () => {
   ])
     assert(Math.abs(islandSurvey(x, z) - y) < 1e-8)
   for (let z = -36; z <= 70; z += 0.5) {
-    assert(land(-48, z) < 0 && land(48, z) < 0)
+    assert(land(-48, z) < 0 && land(1104, z) < 0)
     for (let x = -48; x <= 48; x += 0.5) {
       const h = land(x, z)
-      if (z === 70 || z === -36) assert(h < 0)
-      if (z > 20) assert(h < 3.55)
+      if (z === -36 || (z === 70 && x < 7)) assert(h < 0)
+      if (z > 20) assert(h < (x <= -28 ? 3.55 : 7.5))
       if (z > 24 && z < 53 && Math.abs(x) < 35) assert(h > 0.28)
     }
   }
@@ -41,9 +41,19 @@ test('sand rises through the old shelf and eases into the higher island', () => 
     }
     assert(land(x, 10) > 1)
   }
-  for (const [x, z] of [[-7.78, -1], [12, -2], [7, 14], [0, -4]])
+  for (const [x, z] of [
+    [-7.78, -1],
+    [12, -2],
+    [7, 14],
+    [0, -4],
+  ])
     assert(Math.abs(land(x, z) - islandSurvey(x, z)) < 1e-8)
-  for (const [x, z] of [[0, 24], [-12, 31], [17, 40], [0, 50]])
+  for (const [x, z] of [
+    [0, 24],
+    [-12, 24],
+    [17, 24],
+    [0, 23],
+  ])
     assert(Math.abs(land(x, z) - islandSurvey(x, z) - 0.9) < 1e-8)
 })
 

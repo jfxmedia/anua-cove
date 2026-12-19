@@ -77,7 +77,7 @@ function cord(g, points, radius, color, axis, taper = 0.5) {
   }
 }
 
-export function thicket(env, hosts) {
+export function thicket(env, hosts, shoots, climbers = []) {
   const random = rng(482102)
   const understory = batch(),
     palms = batch(),
@@ -196,11 +196,11 @@ export function thicket(env, hosts) {
   }
   const stats = { saplings: 0, seedlings: 0, palms: 0 }
   function shoot(x, z, height, kind) {
-    const bed = islandSurvey(x, z),
+    const bed = shoots ? land(x, z) : islandSurvey(x, z),
       edge = abs(x - crossing(z))
     if (bed < 0.51 || (z < 16 && abs(x) < 16) || (z < 23 && x > 2 && x < 12 && bed < 0.67)) return
     // Reserve an irregular clear tread, including room for a turning camera.
-    if (edge < 0.61 + 0.16 * sin(z * 1.5) + 0.48 * height) return
+    if (!shoots && edge < 0.61 + 0.16 * sin(z * 1.5) + 0.48 * height) return
     const y = land(x, z)
     const root = new T.Vector3(x, y - 0.023, z)
     const a = random() * 2 * PI
@@ -270,7 +270,7 @@ export function thicket(env, hosts) {
       )
     }
   }
-  for (const [x, z, h, kind] of colonies()) shoot(x, z, h, kind)
+  for (const [x, z, h, kind] of shoots ?? colonies()) shoot(x, z, h, kind)
   const vines = lianas(hosts, {
     blade,
     pivot,
@@ -301,6 +301,29 @@ export function thicket(env, hosts) {
     false,
   )
   finish(env, ropes, 'Woody lianas', 'bark', ['LOCAL_COLOR', 'DOUBLE', 'BARK'])
+  if (climbers.length) {
+    const vines = batch()
+    for (const line of climbers) {
+      cord(vines, line, 0.024, [0.54, 0.86, 0.34], null, 0.24)
+      for (let i = 1; i < line.length - 1; i += 2) {
+        const point = line[i],
+          base = line[i - 1].clone().lerp(point, 0.34),
+          tip = point.clone().lerp(base, 0.39)
+        tip.x += 0.052 * sin(i + point.z)
+        tip.z += 0.043 * cos(i + point.x)
+        cord(vines, [point, tip, base], 0.011, [0.79, 0.68, 0.39], null, 0.6)
+      }
+    }
+    finish(
+      env,
+      vines,
+      'Monstera stems and clasping roots',
+      'bark',
+      ['LOCAL_COLOR', 'DOUBLE', 'BARK'],
+      true,
+      30,
+    )
+  }
   return { ...stats, ...vines }
 }
 

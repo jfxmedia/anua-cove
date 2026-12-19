@@ -35,6 +35,24 @@ float rimFootprint(vec2 p,vec3 bed,float pixel){
 uniform sampler2D printMap;
 uniform highp sampler2DArray terrainMaps;
 const float SAND_COLOR=0., SAND_RELIEF=1., DUNE_COLOR=2., DUNE_RELIEF=3., SOIL_COLOR=4., SOIL_RELIEF=5.;
+const float CLAY=6., HUMUS=8., LEAVES=10.;
+// These three scans share the terrain array with sand. The full mip chains
+// and pre-branch gradients keep the fine ridges stable at grazing angles.
+struct ForestSample { vec4 surface; vec4 relief; };
+ForestSample forestScan(float layer, mat2 axis, float scale, vec2 at, vec2 dx, vec2 dy, vec2 eye, float height){
+ vec2 uv=axis*at*scale;
+ vec2 u=axis*dx*scale, w=axis*dy*scale;
+ vec4 bump=textureGrad(terrainMaps,vec3(uv,layer+1.),u,w);
+ // Approximate a short ray to a raised fragment under the eye. All surface
+ // channels follow the same point, including the normal of a curled leaf.
+ if(dot(eye,eye)>.00001){
+  uv+=axis*eye*(scale*height*(bump.a-.52));
+  bump=textureGrad(terrainMaps,vec3(uv,layer+1.),u,w);
+ }
+ vec2 slope=transpose(axis)*((bump.xy-.5)*vec2(1.,-1.));
+ bump.xy=.5+slope*vec2(1.,-1.);
+ return ForestSample(textureGrad(terrainMaps,vec3(uv,layer),u,w),bump);
+}
 vec4 groundMap(float layer, vec2 uv){
  return texture(terrainMaps,vec3(uv,layer));
 }
@@ -77,6 +95,10 @@ export const groundShader = `
   float dapple=texture2D(grit,location*.39).r;
   float feather=(macro-.5)*.32+(detail-.5)*.58+(dapple-.5)*.32+.114*(grain-.5);
   float soil=smoothstep(.015,.87,tint.r+feather)*smoothstep(.17,.73,pos.y);
+  // Damp mineral earth shows through litter along the inland tread.
+  // The cove and spring retain the original sand transition.
+  float upland=max(smoothstep(25.,38.,pos.z),smoothstep(40.,64.,pos.x))*smoothstep(.85,2.,pos.y);
+  soil=mix(soil,1.,upland);
   float dry=smoothstep(-.16,.73,pos.y+macro*.37+detail*.27-.33);
   float shelly=smoothstep(.21,.9,tint.b+feather+.18*(dapple-.5))*smoothstep(.05,.32,pos.y);
   float rot=smoothstep(.17,.63,tint.g+feather*.87);
@@ -129,7 +151,8 @@ export const groundShader = `
   BiomeTap decayTap=biomeTap(duv*1.29,vec2(1.,0.));
   BiomeTap shootsTap=biomeTap(muv,vec2(0.,1.));
   vec2 soilDx=dFdx(soilUV),soilDy=dFdy(soilUV);
-  if(soil>0.){
+  float forest=max(smoothstep(28.,36.,pos.z),smoothstep(50.,65.,pos.x))*smoothstep(1.35,2.45,pos.y);
+  if(soil>0. && forest<1.){
     // Raised fragments of curled litter persist where the different
     // ground materials interleave. Fine humus settles in the hollows.
     vec4 mulch=biomeTex(strata,mulchTap);
@@ -150,15 +173,52 @@ export const groundShader = `
     surface=mix(surface,mix(humus,mulch,mat),soil);
     bumps=mix(bumps,mix(dirtNormal,coverN,mat),soil);
   }
+  // On the ascent the packed mineral strip breaks up into mud containing
+  // twigs, then a bed of overlapping leaves. Vary the border with physical
+  // relief so individual leaves survive the transition without ghosting.
+  vec2 drift=location+.095*vec2(detail-.5,macro-.5);
+  vec2 across=dFdx(drift), along=dFdy(drift);
+  float litter=0.;
+  if(forest>0.){
+    vec2 parallax=shift*(1.-smoothstep(3.,6.,length(pos-cameraPosition)));
+    ForestSample clay=forestScan(CLAY,mat2(.8,.6,-.6,.8),.77,drift,across,along,parallax,.011);
+    ForestSample peat=forestScan(HUMUS,mat2(.6,-.8,.8,.6),.425,drift,across,along,parallax,.019);
+    ForestSample shed=forestScan(LEAVES,mat2(1.),.435,drift,across,along,parallax,.026);
+    // Change the dominant layer at thicket scale. A second orientation
+    // conceals repeats across wide banks and keeps the normal frame aligned.
+    float patchMix=smoothstep(.34,.65,dapple*.38+detail*.62);
+    if(patchMix>0.){
+      ForestSample fold=forestScan(LEAVES,mat2(-.6,.8,-.8,-.6),.514,drift,across,along,parallax,.024);
+      patchMix=smoothstep(.21,.79,patchMix+.86*(fold.relief.a-shed.relief.a));
+      shed.surface=mix(shed.surface,fold.surface,patchMix);
+      shed.relief=mix(shed.relief,fold.relief,patchMix);
+    }
+    float edge=tint.r+.35*(grain-.5)+.32*(detail-.5)+.29*(dapple-.5);
+    float pocket=smoothstep(.39,.78,edge+.35*(macro-.5)+.45*(peat.relief.a-clay.relief.a));
+    vec4 bank=mix(clay.surface,peat.surface,pocket);
+    vec4 bankN=mix(clay.relief,peat.relief,pocket);
+    float lip=edge+.42*(shed.relief.a-bankN.a);
+    litter=smoothstep(.64,.94,lip);
+    bank.rgb*=mix(vec3(1.36,1.10,.89),vec3(1.50,1.53,1.55),pocket);
+    shed.surface.rgb*=vec3(1.22,1.28,1.24);
+    surface=mix(surface,mix(bank,shed.surface,litter),forest);
+    bumps=mix(bumps,mix(bankN,shed.relief,litter),forest);
+  }
   base=linearize(surface.rgb)*(.89+.19*detail)*(.925+.14*grain);
+  base*=mix(vec3(1.),mix(vec3(.69,.49,.32),vec3(.36,.53,.39),mat),upland*(1.-forest));
   float steep=1.-smoothstep(.55,.85,n.y);
   vec3 scrub=mix(vec3(.053,.075,.028),vec3(.11,.155,.047),detail*macro);
-  base=mix(base,scrub*(.6+.48*texture2D(grit,pos.xz*.23).g),steep);
+  base=mix(base,scrub*(.6+.48*texture2D(grit,pos.xz*.23).g),steep*(1.-forest));
+  // At a distance the unresolved blades and their shadows dominate
+  // the leaf bed. Leave the mineral centre of the path visible.
+  float thicket=forest*smoothstep(.56,.97,tint.r)*smoothstep(7.,19.,length(pos-cameraPosition));
+  base*=mix(vec3(1.),mix(vec3(.22,.47,.25),vec3(.48,.93,.34),sat(.74*macro+.66*dapple-.18)),thicket);
   float pore=sat(.5+1.56*(.52-bumps.a)+.31*(.5-grain)+.23*print.r);
   float micro=smoothstep(.33,.95,pore);
   // Capillary darkening lasts beyond the glossy water film. Soil
   // moisture follows the mapped hollows and morning humidity.
   float soilWater=soil*sat((.12+.46*damp+.39*tint.g)*(.65+.49*humidity)+.12*(dapple-.5));
+  soilWater*=1.-forest*(.29+.35*litter);
   float poreWater=max(coast.r,.14*(1.-smoothstep(.01,.22,pos.y+detail*.071)));
   // Capillary moisture climbs the bank a few centimetres above the
   // free surface. Keep a wider dark zone behind the thin bright film.
@@ -199,7 +259,7 @@ export const groundShader = `
   // Crossbeds from successive small shifts of the sandy channel bed.
   float ruffle=sin(29.*pos.z+3.7*pos.x+1.7*sin(2.8*pos.x+.73*pos.z)+2.4*dapple+1.56*macro);
   float bedRelief=.0018*ruffle*bedMark*(.18+.82*dapple);
-  float lift=bedRelief+(bumps.a-.52)*(.0022+.0031*soil);
+  float lift=bedRelief+(bumps.a-.52)*(.0022+.0031*soil+forest*(.0027+.005*litter));
   vec3 shortSlope=surfaceSlope(n,lift);
   vec3 trackSlope=surfaceSlope(n,printHeight);
   vec3 tangent=vec3(slope.x,0.,slope.y);
@@ -263,6 +323,7 @@ export const groundShader = `
   }
   ao=(1.-coast.b*.76)*(1.-soil*.3)*(1.-.09*micro-.17*print.r);
   float soleMask=max(soleShade(pos,soles.xy,heels[0]),soleShade(pos,soles.zw,heels[1]));
+  ao*=1.-forest*.38*micro;
   occ=1.-soil*.14;
   spec=mix(.028,.021,pooling);
 `

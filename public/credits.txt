@@ -40,6 +40,19 @@ https://polyhaven.com/a/sand_01
   Rob Tuytel                                                                dune
 https://polyhaven.com/a/forest_ground_04
   Rob Tuytel, Rico Cilliers                                                 earth
+https://polyhaven.com/a/brown_mud_02
+  Rob Tuytel                                                                packed trail soil
+https://polyhaven.com/a/mud_forest
+  eye-candy.xyz                                                             damp humus and twigs
+https://polyhaven.com/a/forest_leaves_03
+  Dimitrios Savva, Rob Tuytel                                               forest litter
+
+The ground arrays contain repacked color, occlusion, roughness, GL normal and
+displacement maps. The small limestone chips, bark flakes and forked stems
+on the trail were drawn for Anua. The sward textures are original work,
+with sixteen fallen leaves and eight grass blades, their cutouts, vein relief
+and roughness. The curled surfaces, tufts and placement are authored for Anua.
+
 https://polyhaven.com/a/palm_tree_bark
   Dimitrios Savva, Rico Cilliers                                            bark
 https://polyhaven.com/a/kloofendal_48d_partly_cloudy_puresky
@@ -405,3 +418,23 @@ Copyright (c) 2026 NVIDIA CORPORATION & AFFILIATES. All rights reserved.
    WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
    See the License for the specific language governing permissions and
    limitations under the License.
+
+Eastern forest and dune planting
+
+Poly Haven | CC0 1.0 | https://polyhaven.com/license
+https://polyhaven.com/a/pachira_aquatica_01
+  Rob Tuytel, Rico Cilliers | inland bark, roughness and occlusion
+https://polyhaven.com/a/island_tree_01
+  Rob Tuytel, Rico Cilliers | relief for ramón leaf sprays
+https://polyhaven.com/a/potted_plant_02
+  Rico Cilliers | arrowleaf surface
+https://ambientcg.com/a/Bark016
+  Lennart Demes, ambientCG | tiled bark on ramón and buttresses
+  CC0 1.0 | https://docs.ambientcg.com/license/
+
+Field photographs adapted for the inland leaf atlases | CC0 1.0
+https://creativecommons.org/publicdomain/zero/1.0/
+https://www.inaturalist.org/photos/477807637  Brosimum alicastrum
+https://www.inaturalist.org/photos/682371832  Monstera deliciosa
+https://www.inaturalist.org/photos/183818874  Monstera deliciosa
+Traced blades, adjusted color, estimated leaf relief and transmission.

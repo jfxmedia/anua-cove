@@ -1,3 +1,4 @@
+import { easternForest } from '../src/eastern-forest.js'
 import { wetAssets } from '../src/wet-assets.js'
 // Export the actual high-detail, rest-pose cove to the offline Embree tracer.
 // Run from the project root. No browser or original source scans required.
@@ -65,6 +66,7 @@ geology(env, tile.rocks)
 plant(env, tile.palms)
 groundCover(env)
 env.flush()
+if (island) easternForest(env)
 scene.updateMatrixWorld()
 const byMat = new Map()
 scene.traverse((o) => {
@@ -121,6 +123,8 @@ for (const [id, { f, objects }] of byMat) {
       if (o.isInstancedMesh) o.getMatrixAt(i, m)
       m.premultiply(o.matrixWorld)
       const b = g.boundingBox.clone().applyMatrix4(m)
+      // Bound the offline tracer to the probe volume and its surrounding canopy.
+      if (island && (b.min.x > 85 || b.max.x < -85 || b.max.z < -68 || b.min.z > 108)) continue
       if (!island && (b.min.x > 28 || b.max.x < -28 || b.max.z < -16 || b.min.z > 31)) continue
       groups.push({ g, m })
       nv += g.attributes.position.count

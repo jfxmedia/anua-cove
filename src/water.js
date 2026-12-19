@@ -1030,8 +1030,10 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     ...series(-17, 17, x),
     ...series(17, 54, 105).slice(1),
     ...series(54, 480, 42).slice(1),
+    ...series(480, 1560, 108).slice(1),
   ]
   const zs = [
+    ...series(-675, -495, 10).slice(0, -1),
     ...series(-495, -45, 14).slice(0, -1),
     ...series(-45, -25, 54).slice(0, -1),
     ...series(-25, -18, 58).slice(0, -1),
@@ -1039,6 +1041,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     ...series(5, 19, compact ? 87 : 155).slice(1),
     ...series(19, 78, 175).slice(1),
     ...series(78, 495, 46).slice(1),
+    ...series(495, 825, 16).slice(1),
   ]
   const events = u.events.value
   const params = {
@@ -1063,8 +1066,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   // where a thin sheet turned on the sand. The offshore spacing varies.
   const bed = geometry.attributes.normal
   geometry.deleteAttribute('normal')
-  for (let k = 0; k < vertices.count; k++)
-    bed.setXYZ(k, 0, land(vertices.getX(k), vertices.getZ(k)), 0)
+  for (let k = 0; k < vertices.count; k++) bed.setXYZ(k, 0, land(vertices.getX(k), vertices.getZ(k)), 0)
   for (let j = 1; j < zs.length - 1; j++) {
     for (let i = 1; i < xs.length - 1; i++) {
       const k = j * xs.length + i
@@ -1259,7 +1261,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     }
     const y = swash.level(x, z, t)
     swash.spring?.study?.fish.disturb(x, z, amplitude)
-    swash.local(x,z).splash(x, z, amplitude)
+    swash.local(x, z).splash(x, z, amplitude)
     wavelets.disturb(x, z, amplitude)
     const slot = index++ % 7
     events[slot].set(x, z, t, amplitude)

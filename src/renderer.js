@@ -1,3 +1,5 @@
+import { easternForest } from './eastern-forest.js'
+import { trailFloor } from './trail-floor.js'
 import { moor } from './marisol.js'
 import { indexObstacles } from './collisions.js'
 import { prepareCove } from './startup.js'
@@ -93,6 +95,8 @@ export function createView(renderer, loaded) {
   plant(env, tile.palms)
   const garden = groundCover(env)
   env.flush()
+  easternForest(env)
+  const updateFloor = trailFloor(world, env)
   const boat = moor(env, u)
   indexObstacles(colliders)
   const dome = skyDome(u)
@@ -258,6 +262,7 @@ export function createView(renderer, loaded) {
       )
     }
     visibility.cameras(camera, mirrorCam, refresh, brush.active)
+    updateFloor(camera, visibility.eye)
     sample?.mark('shadows')
     shadows.render(renderer, hour, visibility, observer)
     sample?.mark('caustics')

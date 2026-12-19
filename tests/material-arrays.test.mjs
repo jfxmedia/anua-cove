@@ -5,7 +5,20 @@ import * as T from 'three'
 import { bubbleLayer, materialArrays } from '../src/material-arrays.js'
 
 test('the layers share a size and preserve native detail, alpha and independent mip levels', async () => {
-  const terrain = ['sand', 'sand-n', 'dune', 'dune-n', 'earth', 'earth-n']
+  const terrain = [
+    'sand',
+    'sand-n',
+    'dune',
+    'dune-n',
+    'earth',
+    'earth-n',
+    'clay',
+    'clay-n',
+    'humus',
+    'humus-n',
+    'duff',
+    'duff-n',
+  ]
   const sea = ['capillary', 'shore-bubbles', 'foam']
   const images = {}
   for (const name of [...terrain, ...sea]) {
