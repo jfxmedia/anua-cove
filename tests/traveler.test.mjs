@@ -4,6 +4,8 @@ import { readFile } from 'node:fs/promises'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { Walker } from '../src/physics.js'
+import { stepLength } from '../src/gait.js'
+import { rockShape } from '../src/rock-shape.js'
 import { cove, land } from '../src/coast.js'
 import { footholds, seat } from '../src/footing.js'
 import { traveler } from '../src/traveler.js'
@@ -271,6 +273,62 @@ test('brisk walking and running have distinct, frame-rate independent whole-body
       assert(fast ? bend > 75 && bend < 105 : bend > 12 && bend < 44, 'elbow flexion ' + bend)
       assert(fast ? recovery > 0.49 : recovery > 0.34, 'rearward ankle recovery ' + recovery)
     }
+  }
+})
+
+test('uphill loading and downhill braking come from travel over the same hillside', () => {
+  function walk(x, z, yaw, hz) {
+    const { p, pose, point } = fixture()
+    Object.assign(p, { x, z, heading: yaw, yaw, y: land(x, z) + 1.62 })
+    let lean = 0, flex = 0, height = 0, length = 0
+    pose(0)
+    for (let i = 1; i <= 2 * hz; i++) {
+      p.move(forward, 1 / hz, i / hz)
+      pose(i / hz)
+      if (i <= hz) continue
+      const hip = point('Hips')
+      const spine = point('Neck').sub(hip)
+      const ahead = -spine.x * Math.sin(yaw) - spine.z * Math.cos(yaw)
+      lean += Math.atan2(ahead, spine.y)
+      const knee = point('KneeL')
+      flex += point('FootL').sub(knee).angleTo(knee.sub(point('ThighL')))
+      height += hip.y - land(p.x, p.z)
+      length += stepLength(p)
+    }
+    return { lean: lean / hz, flex: flex / hz, height: height / hz, length: length / hz }
+  }
+  for (const hz of [30, 60, 144]) {
+    const flat = walk(-8.25, 5.25, -Math.PI / 2, hz)
+    const up = walk(5.5, 18, Math.PI, hz)
+    const down = walk(5.5, 23, 0, hz)
+    assert(up.lean > flat.lean + 0.1 && down.lean < flat.lean - 0.025)
+    assert(down.flex > flat.flex + 0.2 && down.height < flat.height - 0.045)
+    assert(Math.max(up.length, down.length) < flat.length - 0.08)
+  }
+})
+
+test('walking over a low rise with a taller far drop never lifts the hips twice', () => {
+  const x = -8.25, z = 5.25
+  const edge = x + 1.61
+  const top = land(edge, z) + 0.32
+  const shape = rockShape(new T.BoxGeometry(2, 0.75, 1.5), edge + 1, top - 0.375, z, 1, 0)
+  for (const hz of [30, 60, 144]) {
+    const { p, pose, point } = fixture()
+    p.colliders.push({ x: edge + 1, z, rx: 1, rz: 0.75, a: 0, top, shape })
+    Object.assign(p, { x, z, yaw: -Math.PI / 2, heading: -Math.PI / 2 })
+    pose(0)
+    let onTop = false, falling = false
+    for (let i = 1; i <= 3 * hz; i++) {
+      const hip = point('Hips').y
+      p.move(forward, 1 / hz, i / hz)
+      pose(i / hz)
+      if (p.support) onTop = true
+      if (p.airborne) {
+        assert((point('Hips').y - hip) * hz < 0.1, 'the airborne arc includes the support change')
+        falling = true
+      }
+    }
+    assert(onTop && falling && !p.airborne && !p.jumps)
   }
 })
 

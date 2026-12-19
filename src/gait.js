@@ -1,11 +1,61 @@
 import { clamp, smooth } from './coast.js'
+import { STEP_HEIGHT, supportHeight } from './rock-floor.js'
+
+// Sample along actual travel, including a strafe. The median of three
+// adjacent gradients rejects a single lip. The residual predicts the
+// height the free foot has to clear before the body reaches it.
+export function terrainGait(p, floor, rise, dx, dz, dt) {
+  const distance = Math.hypot(dx, dz)
+  let grade = 0,
+    up = 0,
+    down = 0
+  if (distance > 0.05 * dt && !p.swimming && !p.airborne && !p.launchIn && !p.climb) {
+    const span = 0.36
+    const x = (dx * span) / distance,
+      z = (dz * span) / distance
+    const back = supportHeight(p, p.x - x, p.z - z, floor)
+    const near = supportHeight(p, p.x + x, p.z + z, floor)
+    const far = supportHeight(p, p.x + 2 * x, p.z + 2 * z, floor)
+    const a = floor - back,
+      b = near - floor,
+      c = far - near
+    const trend = clamp(a + b + c - Math.min(a, b, c) - Math.max(a, b, c), -0.2, 0.2)
+    grade = trend / span
+    // Do not prepare a landing on the far side of an unwalkable drop.
+    if (Math.abs(b) <= STEP_HEIGHT) {
+      const next = Math.abs(c) <= STEP_HEIGHT ? c - trend : 0
+      const high = Math.max(b - trend, next)
+      const low = Math.max(trend - b, -next)
+      up = clamp(high, 0, STEP_HEIGHT) * smooth(0.045, 0.1, high)
+      down = clamp(low, 0, STEP_HEIGHT) * smooth(0.045, 0.1, low)
+    }
+  }
+  p.grade += (grade - p.grade) * (1 - Math.exp(-9 * dt))
+  p.stepUp += (up - p.stepUp) * (1 - Math.exp(-(up > p.stepUp ? 16 : 7) * dt))
+  p.stepDown += (down - p.stepDown) * (1 - Math.exp(-(down > p.stepDown ? 16 : 7) * dt))
+  // Physical support changes instantly. Let both camera rigs transfer
+  // their weight over several substeps without filtering a ballistic arc.
+  if (p.swimming || p.airborne || p.climb) p.eyeOffset = 0
+  else {
+    if (Math.abs(rise) > 0.035) p.eyeOffset -= rise
+    p.eyeOffset *= Math.exp(-12 * dt)
+  }
+}
+
+export function caution(p) {
+  return Math.max(
+    smooth(0.065, 0.49, Math.abs(p.grade)),
+    smooth(0.025, 0.34, Math.max(p.stepUp, p.stepDown)),
+  )
+}
 
 // The existing event clock counts .75 per alternating contact. Only
 // advance it by that amount after covering a full, speed-dependent step.
 // An easy walk, a brisk walk and a run share phase through speed changes.
 export function stepLength(p) {
   const speed = Math.hypot(p.vx, p.vz)
-  return 0.48 + 0.38 * smooth(0.12, 2.32, speed) + 0.36 * p.running
+  const level = 0.48 + 0.38 * smooth(0.12, 2.32, speed) + 0.36 * p.running
+  return level * (1 - 0.19 * caution(p))
 }
 
 export function footLead(p) {

@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { clamp, land } from './coast.js'
+import { clamp, land, smooth } from './coast.js'
 
 // Static height for the morning ground mist. Leaf motion has its own sparse
 // table, so it needn't upload a survey of the whole island on every frame.
@@ -92,6 +92,41 @@ export class BrushField {
     const index = key(Math.floor(x), Math.floor(z))
     if (!this.cells.has(index)) this.cells.set(index, [])
     this.cells.get(index).push({ hinge: this.hinges[id], x, y, z, radius })
+  }
+  // Predict a chest or face obstruction in the direction of travel. Use
+  // rest samples so a leaf bending under the palm won't drop the guard.
+  // The strongest crossing wins, independent of the blade's sample count.
+  obstruction(p, floor, speed, out) {
+    const c = Math.cos(p.heading),
+      s = Math.sin(p.heading)
+    const distance = 0.66 + 0.41 * speed
+    const x1 = p.x - distance * s,
+      z1 = p.z - distance * c
+    const pad = 0.38 + this.margin
+    let best = 0
+    for (let z = Math.floor(Math.min(p.z, z1) - pad); z <= Math.max(p.z, z1) + pad; z++)
+      for (let x = Math.floor(Math.min(p.x, x1) - pad); x <= Math.max(p.x, x1) + pad; x++) {
+        const cell = this.cells.get(key(x, z))
+        if (!cell) continue
+        for (const leaf of cell) {
+          const y = leaf.y - floor,
+            r = leaf.radius
+          if (y <= 0.95 || y >= 1.79) continue
+          const dx = leaf.x - p.x,
+            dz = leaf.z - p.z
+          const ahead = -s * dx - c * dz
+          if (ahead <= 0.07 || ahead > distance + r) continue
+          const side = dx * c - dz * s
+          const across = smooth(0.27 + r, 0.14 + r, Math.abs(side + 0.11))
+          const height = smooth(0.95, 1.21, y) * smooth(1.79, 1.57, y)
+          const score = across * height * smooth(0.07, 0.33, ahead) * smooth(distance + r, 0.58, ahead)
+          if (score > best) {
+            best = score
+            out.set(side, y, ahead)
+          }
+        }
+      }
+    return best
   }
   reset() {
     for (const b of this.active) {

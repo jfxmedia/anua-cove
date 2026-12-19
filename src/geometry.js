@@ -443,7 +443,10 @@ export function geology(env, rocks) {
     const top = y + box.y * size * ys
     if (size > 0.61 && top - land(x, z) > 0.21) {
       const obstacle = { x, z, rx, rz, a, top, kind: asset.wood ? 'wood' : 'rock' }
-      if (asset.stone) obstacle.shape = rockShape(meshes[name], x, y, z, size, a, ys)
+      // Every solid prop supplies its exact tread, independent of its
+      // material. Only stone offers handholds for a deliberate climb.
+      const shape = rockShape(meshes[name], x, y, z, size, a, ys)
+      obstacle.shape = asset.stone ? shape : { bounds: shape.bounds, height: shape.height }
       colliders.push(obstacle)
     }
   }

@@ -1,6 +1,8 @@
 import { walkingSurface } from './trail-stones.js'
 import { nearby } from './collisions.js'
-import { land, clamp } from './coast.js'
+import { clamp, smooth } from './coast.js'
+
+export const STEP_HEIGHT = 0.4
 
 // Keep a separate support under the soles. Jump lift is measured from this
 // surface, and the body's reference plane follows the pelvis during a mantle.
@@ -9,10 +11,82 @@ export function standingHeight(p) {
   return p.support ? p.supportY : walkingSurface(p.x, p.z)
 }
 
-// At a lip the next stride can be over empty space. Limit the reach until
-// the body leaves its support and gravity takes over.
-export function stepHeight(p, x, z) {
-  return clamp(Math.max(land(x, z), p.support.shape.height(x, z)), p.supportY - 0.17, p.supportY + 0.23)
+// The next foot may be on the rock before the hips arrive, or on the
+// ground while the trailing foot is still up. Query both sides of the lip.
+export function supportHeight(p, x, z, ground = standingHeight(p), bed = walkingSurface) {
+  let y = bed(x, z)
+  for (const o of nearby(p.colliders, x, z)) {
+    if (!o.shape) continue
+    const top = o.shape.height(x, z)
+    if (top > y && top <= ground + STEP_HEIGHT) y = top
+  }
+  return y
+}
+
+export function stepHeight(p, x, z, bed = walkingSurface, ground = standingHeight(p)) {
+  const y = supportHeight(p, x, z, ground, bed)
+  // Keep a trailing leg within reach over a drop that requires free fall.
+  if (!p.support || ground - y <= STEP_HEIGHT) return y
+  return y + (ground - 0.17 - y) * smooth(STEP_HEIGHT, STEP_HEIGHT + 0.18, ground - y)
+}
+
+// A heel or toe alone on a rim is unstable. Move the predicted plant
+// towards the upper tread by up to half a shoe. Sample in world space
+// so a constant-speed swing and its eventual physics contact agree.
+export function contactOffset(p, x, z, s, c, ground = standingHeight(p), resting = false) {
+  let heel = -Infinity,
+    toe = -Infinity
+  for (const o of nearby(p.colliders, x, z)) {
+    if (!o.shape) continue
+    // Include the outer reach of the shoe through heel strike and toe-off.
+    heel = Math.max(heel, o.shape.height(x + 0.147 * s, z + 0.147 * c))
+    toe = Math.max(toe, o.shape.height(x - 0.17 * s, z - 0.17 * c))
+  }
+  const high = Math.max(heel, toe)
+  if (high === -Infinity) return 0
+  // When one end of the shoe meets a steeper face, keep the reachable
+  // end on the lower shoulder of the rock instead of reaching through.
+  if (high > ground + STEP_HEIGHT) {
+    const low = Math.min(heel, toe)
+    if (low > ground + STEP_HEIGHT || low < ground - STEP_HEIGHT) return 0
+    return high === toe ? -0.1 : 0.1
+  }
+  const bed = walkingSurface(x, z)
+  const difference = Math.max(bed, toe) - Math.max(bed, heel)
+  const offset = clamp(difference * 0.55, -0.126, 0.126)
+  if (resting) {
+    // Avoid balancing on a single toe when stopping at a riser. Keep a
+    // loaded upper tread, otherwise draw the entire shoe clear of it.
+    if (Math.abs(offset) <= 0.06) return 0
+    if (high > Math.max(ground, supportHeight(p, x, z, ground)) + 0.06) return -1.45 * offset
+  }
+  return offset
+}
+
+// Permit entry into a padded collision ellipse only on foot. Tall scans
+// can have a low shelf on one side. Test it along the actual velocity.
+export function lowApproach(p, o, floor) {
+  if (p.airborne || p.swimming || p.launchIn) return false
+  const limit = floor + STEP_HEIGHT
+  if ((o.shape.bounds?.max.y ?? o.top) <= limit) return true
+  const speed = Math.hypot(p.vx, p.vz)
+  if (speed < 0.01) return false
+  const ahead = 0.41 / speed
+  const lip = o.shape.height(p.x + ahead * p.vx, p.z + ahead * p.vz)
+  return lip > floor && lip <= limit
+}
+
+// A vertical jump in the scan must have a usable tread. Check the ball
+// and both sides of a shoe, rather than accepting a lone triangle tip.
+function tread(shape, x, z, dx, dz, limit) {
+  const a = x + dx * 0.11,
+    b = z + dz * 0.11
+  const left = shape.height(a - dz * 0.07, b + dx * 0.07)
+  const right = shape.height(a + dz * 0.07, b - dx * 0.07)
+  const toe = shape.height(x + dx * 0.2, z + dz * 0.2)
+  const high = Math.max(left, right, toe)
+  const low = Math.min(left, right, toe)
+  return Number.isFinite(low) && high <= limit && high - low < 0.15
 }
 
 export function onFootprint(o, x, z, pad = 0.255) {
@@ -31,24 +105,43 @@ export function trackRock(p, x0, z0, oldFloor, dt) {
   let y = ground,
     support = null,
     overlap = null
-  for (const other of nearby(p.colliders, p.x, p.z)) {
+  const candidates = nearby(p.colliders, p.x, p.z)
+  for (const other of candidates) {
     if (!other.shape) continue
     if (onFootprint(other, p.x, p.z, 0.29)) overlap = other
     const height = other.shape.height(p.x, p.z)
-    if (height > oldFloor + p.lift + (p.airborne ? 0.045 : 0.13)) {
-      p.x = x0
-      p.z = z0
-      return
-    }
     if (height > y) {
       y = height
       support = other
     }
   }
   const drop = oldFloor - y
+  const rise = p.airborne ? p.lift + 0.045 : p.swimming || p.launchIn ? 0.13 : STEP_HEIGHT
+  let blocked = support && -drop > rise
+  if (support && !blocked && !p.airborne && drop < 0) {
+    const distance = Math.hypot(p.x - x0, p.z - z0)
+    if (distance > 0) {
+      const dx = (p.x - x0) / distance,
+        dz = (p.z - z0) / distance
+      // Look a full shoe ahead even when this substep was only a few
+      // millimetres. Small integration steps cannot ratchet up a wall.
+      const limit = oldFloor + STEP_HEIGHT
+      blocked =
+        support.shape.height(p.x + 0.34 * dx, p.z + 0.34 * dz) > limit ||
+        (drop < -0.06 && !tread(support.shape, p.x, p.z, dx, dz, limit))
+    }
+    // The filtered eye can still be below a leaning trunk while the
+    // raised stance already intersects it. Check the new headroom first.
+    for (const o of candidates) {
+      if (!o.shape && o.bottom <= y + 1.76 && o.top > y && onFootprint(o, p.x, p.z)) {
+        blocked = true
+        break
+      }
+    }
+  }
   // Preserve a queued toe-off on the last patch of stone. Otherwise
   // the takeoff crouch can cross the edge and turn a jump into a fall.
-  if (drop > 0.19 && p.launchIn > 0) {
+  if (blocked || (drop > 0.19 && p.launchIn > 0)) {
     p.x = x0
     p.z = z0
     return
@@ -56,7 +149,7 @@ export function trackRock(p, x0, z0, oldFloor, dt) {
   p.support = support
   p.supportY = y
   p.departed = support ? null : overlap
-  if (drop > 0.19 && !p.airborne) {
+  if (drop > STEP_HEIGHT && !p.airborne && !p.swimming) {
     p.launchIn = 0
     p.launchSpeed = 0
     p.pushTime = 0.1

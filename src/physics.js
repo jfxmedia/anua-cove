@@ -1,5 +1,12 @@
-import { stepLength, footLead, footWidth } from './gait.js'
-import { standingHeight, trackRock } from './rock-floor.js'
+import { stepLength, footLead, footWidth, terrainGait, caution } from './gait.js'
+import {
+  standingHeight,
+  trackRock,
+  lowApproach,
+  stepHeight,
+  contactOffset,
+  onFootprint,
+} from './rock-floor.js'
 import { startClimb, advanceClimb, catchRock } from './climb.js'
 import { landingZ } from './jump-pose.js'
 import { nearby } from './collisions.js'
@@ -10,7 +17,12 @@ const { sin, cos, hypot, exp } = Math
 const radius = 0.255
 // Solve a disc against oriented ellipses in the obstacle's local frame.
 // The extended axes provide a conservative walking radius around the scans.
-export function resolve(p, colliders, pad = radius) {
+export function resolve(p, colliders, pad = radius, floor) {
+  let approach = false
+  // On a step the eye eases towards the new support over several frames.
+  // Headroom must already clear the standing body, even on a level tread.
+  const crown =
+    floor !== undefined && !p.swimming && !p.airborne ? Math.max(p.y + 0.14, floor + 1.76) : p.y + 0.14
   for (let iter = 0; iter < 3; iter++) {
     let candidates = nearby(colliders, p.x, p.z, pad)
     for (let i = 0; i < candidates.length; i++) {
@@ -20,7 +32,7 @@ export function resolve(p, colliders, pad = radius) {
       if (o.shape && (p.support || p.departed || (p.airborne && p.launchSpeed > 0))) continue
       // The eye rises with the jump. Ground-level obstacles have no
       // lower limit, but upper trunk sections can pass overhead.
-      if (o.bottom > p.y + 0.14) continue
+      if (o.bottom > crown) continue
       const dx = p.x - o.x,
         dz = p.z - o.z
       if (Math.max(Math.abs(dx), Math.abs(dz)) > Math.max(o.rx, o.rz) + pad) continue
@@ -32,6 +44,10 @@ export function resolve(p, colliders, pad = radius) {
       const clearance = Math.min(pad, o.clearance ?? pad)
       const k = hypot(x / (o.rx + clearance), z / (o.rz + clearance))
       if (k >= 1) continue
+      if (o.shape && floor !== undefined && lowApproach(p, o, floor)) {
+        approach = true
+        continue
+      }
       if (k < 0.0001) {
         x = o.rx + clearance
         z = 0
@@ -49,7 +65,34 @@ export function resolve(p, colliders, pad = radius) {
       }
     }
   }
+  return approach
 }
+
+// Commit to the last part of the swing in physics. A modest change of
+// speed near a lip must not move the predicted foot to another tread just
+// before landing. A turn or a large change in reach reopens the choice.
+function nextPlant(p, remaining, floor) {
+  const side = p.step % 2 ? 1 : -1
+  const shift = side * footWidth(p)
+  const lead = footLead(p) + Math.max(0, remaining) * stepLength(p)
+  const c = cos(p.heading),
+    s = sin(p.heading)
+  const x = p.x + shift * c - lead * s,
+    z = p.z - lead * c - shift * s
+  const aim = p.footAim
+  if (
+    aim &&
+    aim.side === side &&
+    Math.abs(aim.heading - p.heading) < 0.17 &&
+    hypot(x - aim.rawX, z - aim.rawZ) < 0.14
+  )
+    return aim
+  if (remaining > 0 && !nearby(p.colliders, x, z).some((o) => o.shape && onFootprint(o, x, z, 0.3)))
+    return null
+  const offset = contactOffset(p, x, z, s, c, floor)
+  return { x: x - s * offset, z: z - c * offset, rawX: x, rawZ: z, heading: p.heading, side }
+}
+
 export class Walker {
   constructor(colliders, impact, footfall = () => {}, surface = tide) {
     this.surface = surface
@@ -80,6 +123,10 @@ export class Walker {
       jumpSource: null,
       missedGrips: new Set(),
       supportY: 0,
+      grade: 0,
+      stepUp: 0,
+      stepDown: 0,
+      eyeOffset: 0,
       approach: 0,
       lead: -1,
       lift: 0,
@@ -91,6 +138,7 @@ export class Walker {
       strideMetres: 0,
       gaitDistance: 0.35,
       plants: [null, null],
+      footAim: null,
       stride: 0,
       running: 0,
       throwTime: 1,
@@ -108,11 +156,14 @@ export class Walker {
     // Retain the substep point that made the print, sound and ripple. The
     // renderer can miss a physics step without moving a planted foot.
     this.plants[side < 0 ? 0 : 1] = { x, z, heading }
-    this.footfall(x, z, heading, side, time, load, !!this.support)
+    const contact = stepHeight(this, x, z)
+    this.footfall(x, z, heading, side, time, load, contact > land(x, z))
+    return contact
   }
   jump(time) {
     if (this.swimming) return dive(this, time)
     if (this.climb || this.launchIn > 0 || this.airborne || this.landedAgo < 0.16) return false
+    this.footAim = null
     if (this.throwTime > 0.38 && startClimb(this)) return true
     // Take a short countermovement before leaving the ground. A runner
     // pushes off the current support leg and drives the free knee ahead.
@@ -155,6 +206,7 @@ export class Walker {
       s = sin(this.yaw)
     const eta = this.surface(x0, z0, time)
     if (this.climb) {
+      terrainGait(this, 0, 0, 0, 0, dt)
       this.throwTime += dt
       advanceClimb(this, dt, forward, eta)
       this.projectile(dt, time)
@@ -164,12 +216,13 @@ export class Walker {
     this.depth = Math.max(0, eta - start)
     flotation(this, dt, time, eta)
     if (this.swimming) {
+      this.footAim = null
       this.launchIn = 0
       this.jumpSource = null
       propulsion(this, forward, side, fast, dt, time)
     } else {
       const factor =
-          (fast ? 3.54 : 2.32) /
+          ((fast ? 3.54 : 2.32) * (1 - (this.airborne ? 0 : 0.28 * caution(this)))) /
           (1 + clamp(this.depth - this.lift) * 0.96) /
           Math.max(1, hypot(forward, side)),
         // Coasting off a rock retains horizontal momentum through the
@@ -181,7 +234,7 @@ export class Walker {
     }
     this.x += this.vx * dt
     this.z += this.vz * dt
-    resolve(this, this.colliders)
+    const approach = resolve(this, this.colliders, radius, start)
     // Two solid footprints can form a wedge. If solving one obstacle
     // pushes us through its neighbour, stay at the last reachable point.
     if (hypot(this.x - x0, this.z - z0) > Math.max(0.016, 1.65 * dt * hypot(this.vx, this.vz))) {
@@ -194,7 +247,7 @@ export class Walker {
       this.projectile(dt, time)
       return
     }
-    if (this.support || this.departed || leaping) trackRock(this, x0, z0, start, dt)
+    if (approach || this.support || this.departed || leaping) trackRock(this, x0, z0, start, dt)
     const travelled = hypot(this.x - x0, this.z - z0)
     const moving = travelled / dt
     this.throwTime += dt
@@ -212,6 +265,7 @@ export class Walker {
     this.running += (clamp((moving - 2.35) / 1.08) - this.running) * (1 - exp(-dt * 10))
     this.distance += travelled
     const floor = standingHeight(this)
+    terrainGait(this, floor, floor - start, this.x - x0, this.z - z0, dt)
     if (this.swimming) buoyancy(this, floor, travelled, forward, dt, time)
     else {
       const lastLift = this.lift
@@ -271,17 +325,17 @@ export class Walker {
       const u = this.landedAgo / 0.072
       const rise = clamp((0.16 - this.landedAgo) / 0.088)
       this.landing = u < 1 ? u * (1.5 - 0.5 * u * u) : rise * rise * (3 - 2 * rise)
-      const next = Math.floor(this.gaitDistance / 0.75)
-      if (next > this.step) {
-        this.step = next
-        const shift = (next % 2 ? -1 : 1) * footWidth(this),
-          lead = footLead(this),
-          hc = cos(this.heading),
-          hs = sin(this.heading)
-        const x = this.x + shift * hc - lead * hs,
-          z = this.z - lead * hc - shift * hs
-        this.plant(x, z, this.heading, Math.sign(shift), time, 1 + 0.14 * this.running)
-        const depth = this.surface(x, z, time) - (this.support ? floor : land(x, z))
+      const remaining = this.step + 1 - this.gaitDistance / 0.75
+      this.footAim =
+        remaining <= 0 || (remaining < 0.3 && moving > 0.1 && !this.airborne && !this.launchIn)
+          ? nextPlant(this, remaining, floor)
+          : null
+      if (remaining <= 0) {
+        const { x, z, heading, side } = this.footAim
+        this.footAim = null
+        this.step++
+        const contact = this.plant(x, z, heading, side, time, 1 + 0.14 * this.running)
+        const depth = this.surface(x, z, time) - contact
         if (depth > 0.009) {
           this.impact(x, z, time, 0.58, {
             kind: 'foot',
@@ -300,7 +354,8 @@ export class Walker {
       if (lastLift || this.airborne) this.y += floor - start + this.lift - lastLift
       const dip = this.launchIn > 0 ? 0.064 * sin((Math.PI * this.launchIn) / this.pushTime) : 0
       this.y +=
-        (floor + this.lift + 1.62 + bob - dip - this.landing * 0.1 - this.y) * (1 - exp(-14 * dt))
+        (floor + this.eyeOffset + this.lift + 1.62 + bob - dip - this.landing * 0.1 - this.y) *
+        (1 - exp(-14 * dt))
     }
     this.projectile(dt, time)
   }

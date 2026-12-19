@@ -83,6 +83,30 @@ test('traveler turns toward the actual strafe, settles and returns to the trail'
   assert(p.heading === p.yaw && p.third)
 })
 
+test('hill pitch follows travel, respects an orbit, and settles without changing look input', () => {
+  for (const third of [false, true])
+    for (const uphill of [false, true]) {
+      const { p, camera, follow } = setup()
+      const yaw = uphill ? Math.PI : 0
+      const z = uphill ? 18 : 23
+      Object.assign(p, { x: 5.5, z, yaw, heading: yaw, third, y: land(5.5, z) + 1.62 })
+      const inputPitch = p.pitch
+      const base = inputPitch - (third ? 0.069 : 0)
+      p.move({ forward: 1, side: 0 }, 1, 1)
+      follow.update(p, 1)
+      const cue = (camera.rotation.x - base) * (uphill ? 1 : -1)
+      assert(cue > 0.03 && cue <= 0.079)
+      p.yaw += Math.PI / 2
+      follow.update(p, 1)
+      assert(Math.abs(camera.rotation.x - base) < 0.0001)
+      p.yaw = yaw
+      p.move({ forward: 0, side: 0 }, 1.2, 2.2)
+      follow.update(p, 2.2)
+      assert.equal(p.pitch, inputPitch)
+      assert(Math.abs(camera.rotation.x - base) < 0.0001)
+    }
+})
+
 test('portrait follows within two metres without hiding the traveler', () => {
   const { p, camera, follow } = setup()
   camera.aspect = 9 / 16
