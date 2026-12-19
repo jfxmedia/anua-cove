@@ -1,5 +1,6 @@
 import { smooth } from './coast.js'
 import { narrowToe, toeDepth } from './swash-front.js'
+import { pageIndex } from './shore-pages.js'
 
 // The two weights locate the crossing. Their sum carries the width in
 // metres so a coarse survey does not leave a wider strip on the sand.
@@ -31,7 +32,13 @@ export function indexRunup(s) {
       }
       if (up) {
         const step = Math.abs(up.x - x) || Math.abs(up.z - z)
-        block.tips.push({ i, y, up, step, wet: false, peak: 0, width: 0, advanced: 0, last: 0, hold: 0 })
+        // Both surveys overlap at the headlands. Only the active page
+        // may transfer a given strip to the shared moving water.
+        const owner = s.pages !== 2 || pageIndex(x, z) === +(i >= s.pageSize)
+        block.tips.push({
+          i, y, up, step, cell: owner ? s.cells[k] : null,
+          wet: false, peak: 0, width: 0, advanced: 0, last: 0, hold: 0, released: 0, pickup: 0,
+        })
       }
     }
   }
@@ -56,16 +63,24 @@ export function holdRunup(s, time, previous) {
         // Let the moving water draw its own foam until the lip stalls.
         if (!tip.peak || reach > tip.peak + 0.04) tip.advanced = time
         if (reach > tip.peak) {
+          if (!tip.peak) tip.released = 0
           // Remember the air that reached the high mark. A foamy first
           // arrival can already be quite clear by the time it stalls.
           tip.hold = 0.48 + 0.34 * smooth(0.01, 0.25, foam[i])
           tip.peak = reach
           tip.width = rimWidth(depth, gap, tip.step)
           tip.last = time
-        } else if (tip.last === previous && (tip.peak - reach) * tip.step <= tip.width) {
-          // Once the contact retreats past the strip, a wet downhill
-          // sample cannot refuel it. Only a new high mark can do that.
-          tip.last = time
+        } else if (!cold && tip.last === previous) {
+          const retreat = (tip.peak - reach) * tip.step
+          // Release once, while the wet sheet still touches the strip.
+          // Evaporation or infiltration without return flow cannot lift it.
+          const cell = tip.cell
+          if (!tip.released && retreat > 0.35 * tip.width && cell?.basin?.porous) {
+            const pool = cell.basin
+            tip.released = pool.trails.pickup(pool, cell, up, tip.step, tip.width)
+            if (tip.released) tip.pickup = time
+          }
+          if (retreat <= tip.width) tip.last = time
         }
       }
       tip.wet = wet
@@ -77,7 +92,10 @@ export function holdRunup(s, time, previous) {
       }
       // Store the sub-cell crossing in the two weights. The existing
       // shore texture is cleared by the solver before each step.
-      const strength = ((255 * tip.width) / maxRimWidth) * life * smooth(0, 0.16, time - tip.advanced)
+      // Ramp out the same fraction as the moving patch takes up. Both
+      // weights shrink together, keeping the high mark fixed on the sand.
+      const left = 1 - tip.released * smooth(0, 0.1, time - tip.pickup)
+      const strength = ((255 * tip.width) / maxRimWidth) * left * life * smooth(0, 0.16, time - tip.advanced)
       const a = 4 * i + 3
       const b = 4 * up.i + 3
       front[a] = Math.max(front[a], Math.round(strength * (1 - tip.peak)))

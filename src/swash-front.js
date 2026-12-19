@@ -69,6 +69,16 @@ vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float ris
  return scale*vec4(-dir*(.38*u*(3.*u-2.)),roll,u*u*u);
 }
 
+// A falling level alone could be infiltration. Require flow towards
+// deeper water and a surviving air tracer before releasing the wet lip.
+// Work in the local depth frame so this also follows a curved beach.
+float returnPull(vec2 velocity,vec2 depthSlope,float rise,float column,float air){
+ float seaward=dot(velocity,depthSlope);
+ float pull=smoothstep(.00045,.005,seaward)*smoothstep(.0007,.009,-rise);
+ float sheet=smoothstep(.0008,.004,column)*(1.-smoothstep(.011,.024,column));
+ return pull*sheet*smoothstep(.004,.027,air);
+}
+
 // Pile air up against the contact point. At the back of the roll only
 // the denser, aerated lobes carry any of the new foam with them.
 float swashFoam(vec2 front,float patchiness,float lace,float air){

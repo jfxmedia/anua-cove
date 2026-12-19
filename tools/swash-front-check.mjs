@@ -146,9 +146,22 @@ export async function checkSwashFront(page) {
         value=vec4(capDrain(wide,film,0.),capDrain(edge,film,0.),
                    capDrain(small,film,0.),capDrain(wide,film,1.));
       }
+      if(k==28 || k==29){
+        vec2 current=vec2(.002*float(i),0.);
+        vec2 deeper=vec2(.10,0.);
+        if(k==28)value=vec4(returnPull(current,deeper,-.015,.006,.06),
+                            returnPull(-current,deeper,-.015,.006,.06),
+                            returnPull(current,deeper,.015,.006,.06),
+                            returnPull(-current.yx,-deeper.yx,-.015,.006,.06));
+        else value=vec4(returnPull(current,deeper,-.015,.006,0.),
+                        returnPull(current,deeper,-.015,.0,.06),
+                        returnPull(current,deeper,-.015,.03,.06),
+                        returnPull(current,deeper.yx,-.015,.006,.06));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 28)
+  const rows = await readProfiles(page, shader, 30)
+  assert(rows[29].every((v) => v === 0))
   assert(rows[21].every((v) => v === 0))
   for (let i = 0; i < 128; i++) {
     const [wet, wall, drained, thin] = rows[20].slice(i * 4, i * 4 + 4)
@@ -184,6 +197,11 @@ export async function checkSwashFront(page) {
     if (i === 0) assert(wide === 0 && small === 0 && pinned === 0)
     if (i > 0) assert(wide >= rows[27][4 * i - 4])
     if (i > 64) assert(wide <= 1 && wide > small && small > pinned && pinned > 0)
+    const [pull, incoming, risingAgain, rotatedPull] = rows[28].slice(i * 4, i * 4 + 4)
+    assert(pull === rotatedPull && incoming === 0 && risingAgain === 0)
+    if (i === 0) assert.equal(pull, 0)
+    if (i > 0) assert(pull >= rows[28][4 * i - 4])
+    if (i > 25) assert.equal(pull, 1)
   }
   // Air forms on the upper turn before the lip drops. The high point
   // moves back as the curl folds. Keep the underside and calm gaps clear.
