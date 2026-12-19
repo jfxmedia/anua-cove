@@ -231,13 +231,18 @@ export const groundShader = `
     float pocket=smoothstep(.34,.68,strand.r+.12*(pore-.5));
     // Let thin pockets break through the margins before the centre.
     // The sand and the individual bubbles vary the edge, never its reach.
-    float supply=min(.63,lip)+.39*(pocket-.5)+.13*(strand.g-.33)-.46*(1.-footprint);
+    // The last film holds together in wet hollows. Exposed ridges
+    // open gaps along the crossing while nearby pockets still carry air.
+    float pinning=smoothstep(.31,.67,.48*pocket+.32*pore+.20*strand.b);
+    float drainage=(1.-smoothstep(.01,.19,retained))*(1.-pinning);
+    float supply=min(.63,lip)+.39*(pocket-.5)+.13*(strand.g-.33)-.46*(1.-footprint)-.50*drainage;
     float rim=smoothstep(.31,.62,supply+.29*(grain-.5)+.22*(strand.b-.5));
     vec4 bead=textureGrad(shoreBubbles,beadUV,beadDx,beadDy);
     // Air drains from the gaps first. A shared threshold per dome lets
     // one bubble burst while its neighbours still hold their shape.
     float group=smoothstep(.21,.32,supply+.42*(bead.a-.53));
     float edge=smoothstep(0.,.5,footprint)*smoothstep(.06,.18,lip)*smoothstep(.0,.012,pos.y)*(1.-smoothstep(.0,.004,depth));
+    edge*=1.-drainage;
     float intact=group*edge;
     // Curved walls scatter light, while the larger windows transmit sand.
     // The tilted film catches the same sun and reflected sky as wet sand.

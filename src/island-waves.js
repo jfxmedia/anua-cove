@@ -6,9 +6,10 @@ import { clamp, land, smooth } from './coast.js'
 export const fieldWidth = 384
 const n = fieldWidth,
   step = 1 / 3
-let atlas
+let atlas, shoreline
 export function islandWaves() {
   if (atlas) return atlas
+  const crossings = []
   const bed = new Float32Array(n * n)
   const distance = new Float32Array(n * n).fill(1000)
   for (let j = 0; j < n; j++) {
@@ -20,6 +21,10 @@ export function islandWaves() {
       for (const q of [i ? k - 1 : k, j ? k - n : k]) {
         if (bed[k] > 0 === bed[q] > 0) continue
         const f = bed[k] / (bed[k] - bed[q])
+        crossings.push(
+          (i + 0.5 - (q === k - 1 ? f : 0)) * step - 64,
+          (j + 0.5 - (q === k - n ? f : 0)) * step - 44,
+        )
         distance[k] = Math.min(distance[k], f)
         distance[q] = Math.min(distance[q], 1 - f)
       }
@@ -37,6 +42,7 @@ export function islandWaves() {
       )
     }
   }
+  shoreline = new Float32Array(crossings)
   let d = distance,
     temp = new Float32Array(n * n)
   for (let k = 0; k < d.length; k++) d[k] = Math.min(20, d[k] * step) * (bed[k] > 0 ? 1 : -1)
@@ -84,6 +90,13 @@ export function islandWaves() {
       atlas[k * 4 + 3] = Math.round(255 * clamp((bed[k] + 6) / 7))
     }
   return atlas
+}
+
+// Reuse the unsmoothed sea-level crossings for the moving shallow-water
+// solve. The smoothed arrival field deliberately rounds off small bays.
+export function shoreCrossings() {
+  islandWaves()
+  return shoreline
 }
 
 export function outerWave(x, z, out) {

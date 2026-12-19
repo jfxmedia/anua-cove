@@ -267,6 +267,10 @@ export function spillingCrests(scene, params, shore, sheets) {
     if (node.frame === frame) return
     node.frame = frame
     const { wave, blend = 0, i, fx, fz, basin, poolIndex: at } = node.c
+    // A wave can leave the moving solve. Drop the old current deflection
+    // before sampling its free-running direction again.
+    node.dx = fx
+    node.dz = fz
     node.sand = basin && (basin === shore.sand || basin === shore.roaming) ? blend : 0
     node.speed = shore.velocityX[i] * fx + shore.velocityZ[i] * fz
     node.air = shore.foam[i]

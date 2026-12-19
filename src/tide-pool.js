@@ -7,6 +7,7 @@ import { cachedSample, seaLevel, tide, breakerStrength } from './surf.js'
 import { FoamDrift } from './foam-drift.js'
 import { impactLoad, minRise } from './rock-contact.js'
 import { coveImpact } from './cove-impact.js'
+import { sillLoad } from './sill-impact.js'
 import { FoamTrails } from './foam-trails.js'
 import { pileUp, SurfaceRoller } from './swash-roller.js'
 import { ShallowWater } from './shallow-water.js'
@@ -124,9 +125,13 @@ export class TidePool {
           const slit = Math.sin(11.7 * track) + 0.51 * Math.sin(18.3 * track - 1.7 * z)
           this.permeability[i] = smooth(-0.77, 0.9, slit)
         }
-        const stone = this.profile.at(x, z)
         // Exposed ledges can be overtopped. High scan columns are walls.
-        const top = stone && stone[0] < 0.38 ? max(y, stone[1]) : y
+        let top = y
+        if (bounds.roaming && this.profile.bedAt) top = this.profile.bedAt(x, z, dx, y)
+        else {
+          const stone = this.profile.at(x, z)
+          if (stone && stone[0] < 0.38) top = max(y, stone[1])
+        }
         this.solid[i] = +(top > y + 0.012)
         bed[i] = top > 0.36 && this.solid[i] ? 1 : top
       }
@@ -470,10 +475,10 @@ export class TidePool {
       const shear = (this.shear[i] = max(turbulence, this.shear[i] * max(0, 1 - dt * 3.85)))
       let rate = 2.23 * turbulence + 0.57 * shear
       if (sand) {
-        // Without a returning sheet the bore must run up the bed and
-        // compress sharply to break. Drainage alone cannot renew air.
+        // A compression can climb the bed or spill over a low ledge.
+        // Drainage alone cannot renew air.
         let bore = 0
-        if (shallow && rise > 0.045 && closing > 0.76) {
+        if (rise > 0.045 && closing > 0.76 && (shallow || speed > 0.49)) {
           const bed = this.base
           const climb = k * (u[i] * (bed[i + 1] - bed[i - 1]) + v[i] * (bed[i + w] - bed[i - w]))
           bore =
@@ -482,6 +487,8 @@ export class TidePool {
             smooth(0.76, 3.3, closing) *
             smooth(0.045, 0.32, rise) *
             smooth(0.006, 0.027, d)
+          if (climb < 0 && speed > 0.49 && weight[i] === 1 && previousDepth[i] > 0.008)
+            bore = impactLoad(rise) * sillLoad(this, i, u[i] / speed, v[i] / speed)
         }
         fold = max(fold, bore)
         if (fold > 0.01 && weight[i] === 1) this.roller.feed(this, i, fold)

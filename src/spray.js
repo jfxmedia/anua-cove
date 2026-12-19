@@ -6,10 +6,6 @@ import { cachedSample, seaLevel, tide } from './surf.js'
 
 const smallRadius = Math.cbrt(0.3)
 const largeRadius = Math.cbrt(0.7)
-const eastSills = [
-  [11.4, -3.12],
-  [12.8, -3.22],
-]
 
 // A driven spray source, sampled on the sea side of the mean rock cut.
 // Trigger only while the wave rises into the face. Shared shore levels
@@ -76,6 +72,7 @@ export function rockSpray(swash, compact) {
   // several rock probes are taking the same wave.
   const recent = []
   const basins = [swash.pool, swash.sand, swash.roaming].filter((pool) => pool?.breaker)
+  const shelves = [...basins, swash.spring].filter(Boolean)
   let dripRandom = rng(62157)
   let drips = 0
   let lipTotal = 0,
@@ -268,21 +265,18 @@ export function rockSpray(swash, compact) {
       const { x, y, z, power, nx, nz, along } = c
       burst(x, y, z, power, nx, nz, along, false, c.rise, c)
     }
-    // Break up a fast tongue entering deeper retained water over a sill.
-    const east = swash.spring
-    if (east && Math.abs(p.x - 12) < 7 && Math.abs(p.z + 3) < 6) {
-      const { depth, u, v } = east.model
-      for (const [x, z] of eastSills) {
-        const i = east.index(x, z),
-          next = i + east.w
-        const power =
-          smooth(0.49, 1.25, v[i]) *
-          smooth(0.012, 0.052, depth[i]) *
-          smooth(0.025, 0.117, depth[next] - depth[i])
-        if (power > 0.06 && random() < dt * 8 * power) {
-          const at = z + east.dx
-          burst(x, east.level(x, at, t), at, 0.63 * power, 0, 1, -u[i] * 0.42, false)
-        }
+    // Consume each newly solved spill once. Existing strikes and crossing
+    // jets take precedence through the shared spacing and spray budget.
+    for (const pool of shelves) {
+      const front = pool.roller?.front || pool.churn
+      if (!front?.layer) continue
+      for (const layer of front.layers) {
+        if (layer.t <= t - dt + 1e-6 || layer.t > t + 1e-6 || !layer.sill.power) continue
+        const { x, z, nx, nz, power, side } = layer.sill
+        if ((x - p.x) ** 2 + (z - p.z) ** 2 > 36) continue
+        const i = pool.index(x, z)
+        if (i < 0 || pool.weight[i] < 1 || pool.solid[i] || pool.model.depth[i] < 0.01) continue
+        burst(x, pool.waterline[i], z, 0.63 * power, nx, nz, 0.42 * side, false, 0, layer.sill)
       }
     }
     const k = compact ? 11 : 17

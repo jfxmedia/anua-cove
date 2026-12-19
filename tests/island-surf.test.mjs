@@ -86,6 +86,30 @@ function makeShore(fast) {
   return s
 }
 
+swellTest('an observer on the east berm sees the break, run-up and draining sheet', () => {
+  const s = makeShore(true)
+  const player = { x: 39.2, z: 20 }
+  const { model } = s.roaming
+  let incoming = 0,
+    outgoing = 0,
+    foam = 0,
+    runup = 0
+  for (let frame = 0; frame < 150; frame++) {
+    s.update(frame / 30, 12, player)
+    const edge = s.roaming.index(42.54, player.z)
+    const sand = s.roaming.index(41.5, player.z)
+    assert.equal(s.roaming.weight[edge], 1)
+    if (model.depth[edge] > 0.01) {
+      incoming = Math.max(incoming, -model.u[edge])
+      outgoing = Math.max(outgoing, model.u[edge])
+      foam = Math.max(foam, model.c[edge])
+    }
+    runup = Math.max(runup, model.depth[sand])
+  }
+  assert(incoming > 0.3 && outgoing > 0.1)
+  assert(foam > 0.1 && runup > 0.01)
+})
+
 swellTest('moving the active coast preserves buffer parity, surface height and offshore wetting', () => {
   const s = makeShore(true),
     ref = makeShore(false)

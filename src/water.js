@@ -13,6 +13,7 @@ import { resolveLight } from './light-field.js'
 import { refractionGLSL } from './refraction.js'
 import { reflectionGLSL } from './reflection.js'
 import { grid, series } from './geometry.js'
+import { shoreMesh } from './shore-mesh.js'
 import { wavesGLSL } from './surf.js'
 import { first, uniform } from './atmosphere.js'
 import { entryProfile, stoneEntry, throwSpray } from './stone-entry.js'
@@ -1051,14 +1052,16 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   )
   plane.renderOrder = 0
   plane.frustumCulled = false
+  const detail = shoreMesh(geometry, plane.material, xs.length)
   // The signed water atlas spans +/-1 m. Reserve additional room for
   // wakes before testing bounds, including when looking up from below.
   const tiles = tileIndex(
     geometry,
     2.2,
-    (b) => {
+    (b, indices, start, count) => {
       b.min.y = -1.1
       b.max.y = 1.1
+      detail.register(b, indices, start, count)
       return b
     },
     supportsTileBatches(renderer) ? plane : null,
@@ -1405,7 +1408,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   return {
     waterScene,
     cull(view) {
-      tiles.select(view)
+      tiles.select(detail.select(view, swash.windowActive && swash.surfOrigin))
+      if (detail.mesh.visible && !detail.mesh.parent) waterScene.add(detail.mesh)
       mistDrops.draw(sprayEye, view)
       froth.draw(sprayEye, view)
     },
