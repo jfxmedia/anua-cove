@@ -120,9 +120,9 @@ Cove layout, terrain and mountain meshes, foliage placement, coconut palm
 geometry and frond atlas, understory and fallen leaf geometry, leaf color,
 vein, cuticle and normal maps, sedge geometry, vegetation response, dew,
 mist, trail and material masks, footprint impressions, moisture retention,
-shore spray, wave and foam fields, shaders, motion,
-simulation, user interface and mark. No assets from Palm Cove or Thunder
-Passage were used.
+shore spray, wave and foam fields, packed bubbles (tools/shore-bubbles.mjs),
+shaders, motion, simulation, user interface and mark. No assets from Palm
+Cove or Thunder Passage were used.
 
 Three.js and its addons
 https://threejs.org/

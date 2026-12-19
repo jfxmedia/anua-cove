@@ -1,27 +1,8 @@
-import { bubbleSeedGLSL } from './swash-front.js'
-
 // Source swatches contain diffuse RGB + roughness and GL normals + height.
 // All samples, including the mirror, address the same world-space trail.
 export const groundHelpers = `
 #ifdef GROUND
-${bubbleSeedGLSL}
-// A stranded bubble stays on the same grains. Its rim survives the
-// surrounding film and ruptures once, without recycling on a timer.
-float strandedBeads(vec2 p,float supply,float pixel){
- vec2 cell=mat2(.91,.41,-.41,.91)*p*48.;
- vec3 seed=bubbleSeed(cell);
- float radius=.14+.26*seed.y;
- vec2 d=fract(cell)-.5-(seed.xz-.5)*(.96-2.*radius);
- float distanceToRim=length(d)-radius;
- float blur=max(.028,pixel*24.);
- float ring=1.-smoothstep(.022,.089+blur,abs(distanceToRim));
- float body=1.-smoothstep(-blur,blur,distanceToRim);
- float bead=max(.92*ring,.37*body);
- float remaining=supply+.15*(seed.z-.5);
- float group=smoothstep(.22,.31,remaining);
- // Subpixel bubbles merge into a soft fleck at a distance.
- return group*mix(bead,.22,smoothstep(.007,.019,pixel));
-}
+uniform sampler2D shoreBubbles;
 uniform sampler2D printMap;
 uniform highp sampler2DArray terrainMaps;
 const float SAND_COLOR=0., SAND_RELIEF=1., DUNE_COLOR=2., DUNE_RELIEF=3., SOIL_COLOR=4., SOIL_RELIEF=5.;
@@ -212,18 +193,30 @@ export const groundShader = `
   base=mix(base,vec3(.58,.61,.57),residue*.73*smoothstep(.63,1.12,strand.g*.88+.55*strand.b));
   // Only the last foamy crossing on exposed sand can leave a cluster.
   float lip=front.a*(1.-streamBank)*(1.-soil)*(1.-smoothstep(0.,.06,coast.a));
-  float pixel=max(fwidth(pos.x),fwidth(pos.z));
+  // Stay pinned to the sand. Bend the repeating patch with the local
+  // grain and take derivatives before the lip mask for stable mip levels.
+  mat2 turn=mat2(.91,.41,-.41,.91);
+  vec2 beadUV=turn*pos.xz*5.+vec2(.36*detail,.21*dapple);
+  vec2 beadDx=dFdx(beadUV),beadDy=dFdy(beadUV);
   if(lip>.06 && depth<.004 && pos.y>0.){
-    // The broad red channel groups nearby bubbles. The finer channels
-    // tear holes in the film before the denser groups pop individually.
     float pocket=smoothstep(.34,.68,strand.r+.12*(pore-.5));
     float supply=lip+.34*(pocket-.5);
     float rim=smoothstep(.31,.62,mix(lip,supply,.72)+.29*(grain-.5)+.22*(strand.b-.5));
-    float specks=smoothstep(.26,.72,.62*strand.g+.38*grain);
-    float beads=strandedBeads(pos.xz,supply,pixel);
-    float coverage=max(rim*(.28+.57*specks),beads);
-    coverage*=smoothstep(.06,.18,lip)*smoothstep(0.,.012,pos.y)*(1.-smoothstep(.0,.004,depth));
-    base=mix(base,vec3(.75,.81,.77),coverage);
+    vec4 bead=textureGrad(shoreBubbles,beadUV,beadDx,beadDy);
+    // Air drains from the gaps first. A shared threshold per dome lets
+    // one bubble burst while its neighbours still hold their shape.
+    float group=smoothstep(.21,.32,supply+.42*(bead.a-.53));
+    float edge=smoothstep(.06,.18,lip)*smoothstep(.0,.012,pos.y)*(1.-smoothstep(.0,.004,depth));
+    float intact=group*edge;
+    // Curved walls scatter light, while the larger windows transmit sand.
+    // The tilted film catches the same sun and reflected sky as wet sand.
+    vec2 tilt=transpose(turn)*(bead.rg*2.-1.);
+    n=normalize(mix(n,geometric,.52*intact)+vec3(tilt.x,0.,tilt.y)*(.77*intact));
+    rough=mix(rough,.175,intact);
+    film=max(film,.74*intact);
+    float fine=rim*(.12+.21*strand.g);
+    float coverage=max(fine*edge,bead.b*intact*(.73+.25*rim));
+    base=mix(base*(1.-.18*intact),vec3(.74,.81,.79),coverage);
   }
   ao=(1.-coast.b*.76)*(1.-soil*.3)*(1.-.09*micro-.17*print.r);
   float soleMask=max(soleShade(pos,soles.xy,heels[0]),soleShade(pos,soles.zw,heels[1]));
