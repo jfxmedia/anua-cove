@@ -506,7 +506,7 @@ export class TidePool {
         }
         fold = max(fold, bore)
         if (fold > 0.01 && weight[i] === 1) {
-          const rolling = this.roller.feed(this, i, fold)
+          const rolling = this.roller.feed(this, i, fold, dt)
           if (contactAxis >= 0) {
             this.contacts[count++] = i
             // A negative axis marks a cell already fed by a travelling lip.
@@ -562,7 +562,7 @@ export class TidePool {
       const left = model.depth[i - axis[0]],
         right = model.depth[i + axis[0]]
       const rise = pileUp(model, i, axis, transit * smooth(0.24, 0.64, front[i]))
-      if (code >= 0 && rise > 0) this.roller.pinch(this, i, axis, rise, left, right)
+      if (code >= 0 && rise > 0) this.roller.pinch(this, i, axis, rise, left, right, dt)
     }
     if (count) this.previousDepth.set(model.depth)
   }

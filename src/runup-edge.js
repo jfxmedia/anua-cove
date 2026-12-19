@@ -52,17 +52,21 @@ export function holdRunup(s, time, previous) {
       // Once overtopped, never arm this row again during the return.
       if (cold || gap <= 0 || (wet && !tip.wet)) tip.peak = 0
       if (wet && gap > 0 && (tip.peak || (!tip.wet && foam[i] > 0.01))) {
-        // Cache the air carried to this crossing before it washes away.
-        // A thin fringe opens up sooner than a dense pocket of froth.
-        if (!tip.peak) tip.hold = 0.48 + 0.34 * smooth(0.01, 0.25, foam[i])
         const reach = depth / (depth + gap)
         // Let the moving water draw its own foam until the lip stalls.
         if (!tip.peak || reach > tip.peak + 0.04) tip.advanced = time
         if (reach > tip.peak) {
+          // Remember the air that reached the high mark. A foamy first
+          // arrival can already be quite clear by the time it stalls.
+          tip.hold = 0.48 + 0.34 * smooth(0.01, 0.25, foam[i])
           tip.peak = reach
           tip.width = rimWidth(depth, gap, tip.step)
+          tip.last = time
+        } else if (tip.last === previous && (tip.peak - reach) * tip.step <= tip.width) {
+          // Once the contact retreats past the strip, a wet downhill
+          // sample cannot refuel it. Only a new high mark can do that.
+          tip.last = time
         }
-        tip.last = time
       }
       tip.wet = wet
       if (!tip.peak) continue

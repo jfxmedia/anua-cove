@@ -295,24 +295,25 @@ export const groundShader = `
     // The last film holds together in wet hollows. Exposed ridges
     // open gaps along the crossing while nearby pockets still carry air.
     float pinning=smoothstep(.31,.67,.48*pocket+.32*pore+.20*strand.b);
-    float drainage=(1.-smoothstep(.01,.19,retained))*(1.-pinning);
-    float supply=min(.63,lip)+.39*(pocket-.5)+.13*(strand.g-.33)-.46*(1.-footprint)-.50*drainage;
-    float rim=smoothstep(.31,.62,supply+.29*(grain-.5)+.22*(strand.b-.5));
     vec4 bead=textureGrad(shoreBubbles,vec3(bubbleUV(pos.xz),${bubbleLayer}.),
                           bubbleTurn*beadDx*5.,bubbleTurn*beadDy*5.);
+    // Use the decaying surface water, independent of camera angle and
+    // of the retreat mask that switches off when the bed runs dry.
+    float drainage=capDrain(bead,front.r,pinning);
+    float supply=min(.63,lip)+.39*(pocket-.5)+.13*(strand.g-.33)-.46*(1.-footprint);
+    float rim=smoothstep(.31,.62,supply+.29*(grain-.5)+.22*(strand.b-.5)-.32*drainage);
     // Air drains from the gaps first. A shared threshold per dome lets
     // one bubble burst while its neighbours still hold their shape.
     // Break the band into centimetre-scale pockets even at full reach.
     // Wider openings in the stationary web drain first. The low alpha
     // between neighbouring domes keeps a bright patch from filling in.
     float pocketAir=min(.57,supply)+.31*(strand.g-.36)+.18*(pinning-.62);
-    float group=smoothstep(.34,.53,pocketAir+.68*(bead.a-.52));
+    float group=smoothstep(.34,.53,pocketAir+.68*(bead.a-.52)-.49*drainage);
     float edge=smoothstep(0.,.5,footprint)*smoothstep(.06,.18,lip)*smoothstep(.0,.012,pos.y)*(1.-smoothstep(.0,.004,depth));
-    edge*=1.-drainage;
     float intact=group*edge;
     // Curved walls scatter light, while the larger windows transmit sand.
     // The tilted film catches the same sun and reflected sky as wet sand.
-    float height=intact*(.52+.48*rim);
+    float height=intact*(.52+.48*rim)*(1.-.54*drainage);
     bead=viewedBubble(bead,v,height*(1.-smoothstep(.0025,.009,pixel)));
     vec2 tilt=domeSlope(bead);
     n=normalize(mix(n,geometric,.68*intact)+vec3(tilt.x,0.,tilt.y)*(.94*height));
