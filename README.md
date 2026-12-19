@@ -8,7 +8,7 @@ Use current Chrome with WebGPU and hardware acceleration on Android or PC. [Play
 
 All four island links (`/`, `/pc/`, `/gpu/` and `/water/`) default to **first person at noon** on the western beach, looking along the shoreline toward the rocks and palms. Reload to return to this view. For a closer look at the waves, choose **Breakers** under **Water tests → Jump to**. Choose **Cove** to return to the opening viewpoint. Use the framed person icon or press **V** to switch to third person. Tap the eye or press **V** again to return. The sun or moon opens the 24-hour slider, camera selector and performance tools. All rendering, movement and water run on the device.
 
-Open **Cove settings** with the gear or **M**. **Render resolution** starts at **100% · Native**. Try 90% or 85% on a PC, and 80% on a phone. Each browser profile remembers its own choice when local storage is available. Compare the same timed walk with **B**. See [jungle lighting and render resolution](docs/CANOPY.md).
+Tap the gear to slide out the top controls. Tap it again or touch the scene to close them. Choose the sliders to open **Cove settings**, or press **M**. **Render resolution** starts at **100% · Native**. Try 90% or 85% on a PC, and 80% on a phone. Each browser profile remembers its own choice when local storage is available. Compare the same timed walk with **B**. See [jungle lighting and render resolution](docs/CANOPY.md).
 
 **Effect resolution** controls reflections, contact lighting and underwater sunlight separately from the main scene. Phones start at **Balanced**, PCs at **Full**. **Economy** reduces these three effects further. Your choice persists in this browser. Look for translucent wave crests, streaks through the rock gap and foam breaking into rings as the tide drains. See [the shore comparison](docs/SWASH-INTERACTIONS.md#rendered-water).
 
@@ -30,7 +30,7 @@ Click, tap or press a game key to start sound in Chrome. The speaker and volume 
 
 ## Read the wake
 
-White text at the top shows live FPS, mean frame time, renderer and actual internal pixel dimensions. **I** hides or shows it. The Windows launcher requests a **1400 × 840** window on each fresh launch. Ordinary tabs keep their existing size.
+Press **I** to show or hide live FPS, mean frame time, renderer and actual internal pixel dimensions. The Windows launcher requests a **1400 × 840** window on each fresh launch. Ordinary tabs keep their existing size.
 
 Walk through the cenote and look back. The same surface model follows the traveler out to sea. Try throwing a stone near the edge of the pool or a boulder. See [wake physics, measurements and object integration](docs/WAKES.md).
 
@@ -156,7 +156,7 @@ An [Electron](https://www.electronjs.org/docs/latest/) executable bundles Chromi
 
 ## Playing in landscape
 
-On a phone held upright, tap the rotating phone icon below the top-right controls. Hold the phone sideways. Chrome requests fullscreen and a landscape lock. If rotation is blocked, the game turns the whole view and both thumb controls together. In that case, turn the top edge of the phone to the left. Tap the inward corners at the top right to exit. When Chrome already has a wide viewport, the game uses it directly. Desktop Chrome keeps a single view that follows the window.
+On a phone held upright, tap the gear, then the rotating phone icon. Hold the phone sideways. Chrome requests fullscreen and a landscape lock. If rotation is blocked, the game turns the whole view and both thumb controls together. In that case, turn the top edge of the phone to the left. Tap the inward corners in the gear panel to exit. When Chrome already has a wide viewport, the game uses it directly. Desktop Chrome keeps a single view that follows the window.
 
 [Portrait button](docs/high/touch/portrait.png) · [Wide layout](docs/high/touch/wide.png) · [Touch and orientation checks](docs/high/touch/checks.json)
 
@@ -165,20 +165,21 @@ On a phone held upright, tap the rotating phone icon below the top-right control
 | Action | PC | Touch |
 |---|---|---|
 | Walk or swim | WASD or arrow keys, Shift to move faster | Start on the bottom-left stick. Keep dragging beyond its edge to move at full speed. |
+| Run and steer | Hold Shift while moving | Hold the runner above the rock to run forward. Slide left or right to turn, return to center to straighten up, and release to stop running. |
 | Orbit or look | Drag, or click for mouse capture and Esc to release | Drag anywhere on the scene outside the stick, including while walking |
 | Switch between third and first person | V or the framed person / eye icon | Tap the framed person / eye icon |
-| Pause and fly the camera, or resume play | P | Tap Pause or Resume |
+| Pause and fly the camera, or resume play | P | Tap the gear and then Pause. Tap Play to resume. |
 | Move the camera while paused | WASD and mouse look, E or Space to rise, Q or C to descend, Shift for speed | Use the stick, drag to look and hold the up or down arrow |
 | Zoom | Roll the mouse wheel forward to zoom in or backward to pull out | A connected wheel works here too |
 | Jump or climb a nearby rock | Space | Tap the up arrow, including while moving and turning |
 | Back down before the final pull-up | S | Pull back on the stick |
 | Dive or return to the surface while afloat | Space | Tap the down arrow, then the up arrow |
 | Toss a stone | F | Tap the stone and ripples icon |
-| Send a big wave | Press L | Tap the wave under the toolbar |
+| Send a big wave | Press L | Tap the gear, then the wave |
 | Adjust volume or mute | M, then Sound | Settings, then Sound |
 | Change island time | M or the sun / moon | Tap the sun / moon |
 | Return to the jungle trail | R | **Return to trail** in settings |
-| Toggle top-bar FPS, frame time, renderer and resolution (on by default) | I or settings | **Show performance** in settings |
+| Toggle top-bar FPS, frame time, renderer and resolution (off by default) | I or settings | **Show performance** in settings |
 | Run the measured route | B | **Run coast walk** in settings |
 | Hide or restore the interface | H | Fullscreen icon keeps the touch controls available |
 

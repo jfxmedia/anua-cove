@@ -109,6 +109,14 @@ try {
   assert.equal(await page.locator('#waterBar').count(), 0)
   assert(await page.locator('#branch').isHidden())
   assert(await page.locator('#waterCompare').isHidden())
+  assert(await page.locator('#telemetry').isHidden())
+  assert(await page.locator('#settings').isHidden())
+  assert.equal(await page.locator('#run').isVisible(), touch)
+  await page.locator('#gear').click()
+  await page.locator('#settings').click()
+  assert(await page.locator('#panel').isVisible())
+  await page.keyboard.press('Escape')
+  assert.equal(await page.locator('#gear').getAttribute('aria-expanded'), 'false')
   // Retain the actual stick bounds for the two-thumb test.
   const hideHud = await page.addStyleTag({ content: '#hud { visibility:hidden!important }' })
   const frames = new Set()
@@ -244,6 +252,30 @@ try {
   await checkRefraction(page)
   if (touch) {
     await hideHud.evaluate((style) => style.remove())
+    const session = await page.context().newCDPSession(page)
+    const send = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints })
+    const run = await page.locator('#run').boundingBox()
+    const rock = await page.locator('#drop').boundingBox()
+    assert(run.y + run.height < rock.y && run.x === rock.x)
+    const thumb = { x: run.x + run.width / 2, y: run.y + run.height / 2, id: 11 }
+    await page.keyboard.press('r')
+    await send('touchStart', [thumb])
+    assert.deepEqual(await page.evaluate(() => anua.read()), { side: 0, forward: 1, fast: true })
+    await send('touchMove', [{ ...thumb, x: thumb.x - 48 }])
+    const steered = await page.evaluate(() => {
+      const { z, yaw } = anua.player
+      anua.advance(0.15)
+      return anua.player.z < z && anua.player.yaw > yaw + 0.2
+    })
+    assert(steered)
+    await send('touchCancel', [])
+    assert.deepEqual(await page.evaluate(() => anua.read()), { side: 0, forward: 0, fast: false })
+    await send('touchStart', [thumb])
+    await page.keyboard.press('p')
+    assert(await page.locator('#run').isHidden())
+    await send('touchEnd', [])
+    await page.tap('#resume')
+    assert.equal(await page.evaluate(() => anua.read().fast), false)
     await checkWaveInput(page, true)
   }
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])

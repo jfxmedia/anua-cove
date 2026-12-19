@@ -77,11 +77,15 @@ async function persist(touch, percent) {
   await ready(page)
   await checkSize(page, 100)
   if (touch) {
+    await page.tap('#gear')
     await page.tap('#settings')
     await page.selectOption('#renderScale', 'auto')
     await checkSize(page, 100, 'auto')
     assert.equal(await page.evaluate(() => localStorage.getItem('anua.renderScale')), 'auto')
-  } else await page.click('#settings')
+  } else {
+    await page.click('#gear')
+    await page.click('#settings')
+  }
   const reflections = page.locator('#reflections')
   assert.equal(await reflections.inputValue(), touch ? 'adaptive' : 'standard')
   const effects = page.locator('#effectScale')
@@ -108,6 +112,7 @@ async function persist(touch, percent) {
       timeout: 15000,
     })
     await checkSize(page, percent)
+    await page.tap('#gear')
     await page.tap('#settings')
     await page.screenshot({ path: out + '/landscape.png' })
     // The help paragraph can scroll on short screens. All the controls
@@ -144,6 +149,7 @@ try {
   )
   // Reconfigure in place, including a return to the reference projector.
   for (const preset of ['balanced', 'economy', 'full']) {
+    await page.click('#gear')
     await page.click('#settings')
     await page.selectOption('#effectScale', preset)
     await page.click('#dismiss')
@@ -165,6 +171,7 @@ try {
     await page.evaluate(() => {
       document.querySelector('#hud').hidden = false
     })
+    await page.click('#gear')
     await page.click('#settings')
     await page.selectOption('#renderScale', String(percent))
     await page.click('#dismiss')

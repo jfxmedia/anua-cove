@@ -66,7 +66,10 @@ try {
         lift: anua.player.lift,
       }
     })
-  const tap = (id) => page.locator('#' + id).tap()
+  const tap = async (id) => {
+    if (await page.locator('#quick[inert] #' + id).count()) await page.tap('#gear')
+    await page.tap('#' + id)
+  }
   const shot = (name) => page.screenshot({ path: dir + '/' + name + '.png' })
   await page.goto(url + retired)
   await page.waitForFunction(() => {

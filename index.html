@@ -97,15 +97,14 @@
     <div id="hud">
       <span id="paused" role="status">PAUSED</span>
       <header>
-        <div class="wordmark">
-          <img src="./mark.svg" width="38" height="38" alt="" />
-          <div><span>Anua Cove</span><small id="version">dev</small></div>
-        </div>
-        <div id="telemetry">
+        <div id="telemetry" hidden>
           <div id="numbers">Measuring…</div>
           <div id="internal"></div>
         </div>
-        <div class="tools glass">
+        <button id="gear" class="glass" aria-label="Quick controls" aria-controls="quick" aria-expanded="false">
+          <svg aria-hidden="true"><use href="#adjust" /></svg>
+        </button>
+        <div id="quick" class="tools glass" role="group" aria-label="Quick controls" inert>
           <button id="clock" aria-label="Change time of day">
             <svg aria-hidden="true"><use href="#sun" /></svg>
           </button>
@@ -123,39 +122,49 @@
               <path class="rays" d="M2.2 9h1.35M4.05 3.3l1 1M20.45 9h1.35M19.95 3.3l-1 1" />
             </svg>
           </button>
-          <i></i>
           <button id="swapView" aria-label="Switch to third person" aria-keyshortcuts="V">
             <svg aria-hidden="true"><use href="#personView" /></svg>
           </button>
           <button id="settings" aria-keyshortcuts="M" aria-label="Cove settings" aria-expanded="false">
-            <svg><use href="#adjust" /></svg>
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M3 7h3m5 0h10M3 17h10m5 0h3" />
+              <circle cx="8.5" cy="7" r="2.5" /><circle cx="15.5" cy="17" r="2.5" />
+            </svg>
           </button>
           <button id="fullscreen" aria-label="Fullscreen">
             <svg><use href="#expand" /></svg>
           </button>
+          <button id="landscape" aria-label="Play in landscape" hidden>
+            <svg aria-hidden="true"><use href="#turnPhone" /></svg>
+          </button>
+          <button id="pause" aria-label="Pause">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M9 6v12M15 6v12" stroke-width="3" />
+            </svg>
+          </button>
+          <button id="bigWave" aria-label="Send a big wave" aria-keyshortcuts="L">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path d="M2 17c5-1 5-10 12-11 4-.6 7 2 7 5-2.8-2.7-7.1-1.4-6.4 2.1.5 2.5 3.5 3.9 7.4 3.9" />
+              <path d="M2 20q2 0 4-1.5 4 3 8 0 4 3 8 0M8 16q1.6-3.8 3.4-4.8" />
+            </svg>
+          </button>
         </div>
-        <button id="landscape" class="glass" aria-label="Play in landscape" hidden>
-          <svg aria-hidden="true"><use href="#turnPhone" /></svg>
-        </button>
-        <button id="pause" class="glass" aria-label="Pause">
-          <svg aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M9 6v12M15 6v12" stroke-width="3" />
-            <use href="#play" />
-          </svg>
-        </button>
-        <button id="bigWave" class="glass" aria-label="Send a big wave" aria-keyshortcuts="L">
-          <svg aria-hidden="true" viewBox="0 0 24 24">
-            <path d="M2 17c5-1 5-10 12-11 4-.6 7 2 7 5-2.8-2.7-7.1-1.4-6.4 2.1.5 2.5 3.5 3.9 7.4 3.9" />
-            <path d="M2 20q2 0 4-1.5 4 3 8 0 4 3 8 0M8 16q1.6-3.8 3.4-4.8" />
-          </svg>
+        <button id="resume" class="glass" aria-label="Resume">
+          <svg aria-hidden="true"><use href="#play" /></svg>
         </button>
       </header>
       <div id="joystick" aria-hidden="true"><div></div></div>
       <div class="actions">
+        <button id="run" class="glass" aria-label="Hold to run, drag left or right to steer" aria-pressed="false">
+          <svg aria-hidden="true" viewBox="0 0 24 24" stroke-width="2">
+            <circle cx="16" cy="4" r="2" fill="currentColor" stroke="none" />
+            <path d="m5 10 3-3 5 1 3 4h4M13 8l-3.5 6 5 2 1 5M9.5 14 7 18H2" />
+          </svg>
+        </button>
         <button id="jump" class="glass" aria-label="Jump">
           <svg aria-hidden="true"><use href="#jumpIcon" /></svg>
         </button>
-        <button id="drop" class="glass" aria-label="Drop a stone">
+        <button id="drop" class="glass" aria-label="Throw a rock">
           <svg aria-hidden="true"><use href="#stone" /></svg>
         </button>
       </div>
@@ -233,9 +242,10 @@
               <span id="resolution"></span><span id="rates"></span><small id="driver"></small>
               <small id="textureLimits"></small>
               <small id="opening"></small>
+              <small id="version">dev</small>
             </div>
             <label class="row pin" for="pin"
-              >Show performance <input type="checkbox" id="pin" checked
+              >Show performance <input type="checkbox" id="pin"
             /></label>
           </div>
           <button class="action" id="benchmark">
@@ -255,7 +265,8 @@
           </p>
           <p class="phone">
             Drag the bottom-left stick to move. Swipe elsewhere to look around.
-            Tap the wave under the toolbar to send a big swell. Tap the arrow to jump, dive or surface.
+            Hold the runner to run forward and slide left or right to steer.
+            Tap the arrow to jump, dive or surface. Tap the gear for the wave and other controls.
             Tap ripples to drop a stone, the figure or eye to switch views, and the bulb for global illumination.
           </p>
           <div id="previous" hidden></div>
