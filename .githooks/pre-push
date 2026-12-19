@@ -1,6 +1,7 @@
 #!/bin/sh
 # This local safeguard supplements GitHub rules. A push sends one line per ref.
 set -eu
+main=
 while read -r local_ref local_sha remote_ref remote_sha
 do
   case "$remote_ref" in
@@ -19,6 +20,23 @@ do
       esac
       if ! git merge-base --is-ancestor "$remote_sha" "$local_sha"; then
         echo "Anua Cove: fetch and integrate the remote branch before pushing." >&2
+        exit 1
+      fi ;;
+  esac
+  case "$remote_ref" in
+    refs/heads/*)
+      # A different session may have merged since our last fetch. Check
+      # the actual remote once per push, even for a brand new branch.
+      if [ -z "$main" ]; then
+        if ! tip=$(git ls-remote --exit-code --heads origin refs/heads/main </dev/null); then
+          echo "Anua Cove: cannot verify origin/main. Restore access and pull before pushing." >&2
+          exit 1
+        fi
+        main=${tip%%[[:space:]]*}
+      fi
+      if ! git merge-base --is-ancestor "$main" "$local_sha" 2>/dev/null; then
+        echo "Anua Cove: $remote_ref is missing origin/main ($main)." >&2
+        echo "Run git pull --no-rebase origin main on your feature branch, resolve conflicts and retest." >&2
         exit 1
       fi ;;
   esac

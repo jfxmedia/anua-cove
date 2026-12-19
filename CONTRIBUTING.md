@@ -48,7 +48,7 @@ npm ci
 npm run dev -- --port 5175
 ```
 
-The opt-in guard installs a repository-local pre-push hook for that clone and its worktrees. It blocks pushes to main or master, rewriting published history, replacing tags and deleting refs. It preserves existing hooks and fails with instructions if a hook manager already exists. Other clones must opt in. GitHub UI/API writes are outside a local hook's control. To disable just this project's installed path use `git config --local --unset core.hooksPath '^\.githooks$'`.
+Run `npm run guard` once in every clone, including isolated cloud tasks. The hook covers its linked worktrees. It checks the current commit on `origin/main` once per branch push and rejects any outgoing branch that omits it, even on first publication. If the lookup fails, restore access and sync again. The guard also blocks direct pushes to main or master, history rewrites, replacing tags and deleting refs. If a hook manager already exists, preserve it and chain `.githooks/pre-push` with the original push arguments and input. GitHub UI and API writes skip local hooks, so verify the same ancestry before those writes.
 
 ## Handoff
 
@@ -92,9 +92,10 @@ git fetch --no-tags origin
 git pull --ff-only
 # Every feature branch, including an unpublished branch
 git pull --no-rebase origin main
+git merge-base --is-ancestor FETCH_HEAD HEAD
 ```
 
-Review the diff and commit only the intended files. Run the applicable checks, then publish and verify the checkpoint. The two commit IDs must match.
+Review the diff and commit only the intended files. Run the applicable checks, then publish and verify the checkpoint. If another session landed changes in the meantime, repeat the pulls, review the merge and rerun affected checks before retrying. The two commit IDs must match.
 
 ```sh
 npm run check
