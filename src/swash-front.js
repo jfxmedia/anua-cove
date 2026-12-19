@@ -30,7 +30,8 @@ export const narrowToe = 0.78
 // The advancing toe of a thin sheet on sand, below the scale of the
 // breaking crest mesh. Return the extra surface slope, roll and contact.
 export const swashFrontGLSL = `
-vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float rise,float sand,float grain,float held){
+vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float rise,float sand,float grain,float held,out float inflow){
+ inflow=0.;
  if(depth>=.025 || column<=.0005 || sand<=.0)return vec4(0.);
  // Invert the screen-space derivatives of (world X,Z,bed depth). Point
  // toward thinner water regardless of camera yaw or framebuffer Y sign.
@@ -46,6 +47,11 @@ vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float ris
  float speed=rise*abs(axis.z)/max(magnitude,max(.07*abs(axis.z),1.e-12));
  float arriving=smoothstep(.012,.036,rise)*smoothstep(.11,.48,speed);
  rush=max(rush,arriving*dot(dir,dir)*smoothstep(-.11,.0,forward));
+ // Depth goes to zero at the tip. Estimate the feeding column 6 cm
+ // into the sheet and its discharge per metre of advancing front.
+ float feed=min(.05,column+.06*magnitude/max(abs(axis.z),1.e-12));
+ float advance=max(forward,clamp(speed,0.,1.1)*smoothstep(-.08,.0,forward));
+ inflow=smoothstep(.0003,.008,feed*advance)*smoothstep(.025,.12,advance);
  // The foam at the furthest reach survives zero forward speed.
  rush=max(rush,held*dot(dir,dir));
  // About 8 cm at a 15% depth gradient. Keep the width continuous

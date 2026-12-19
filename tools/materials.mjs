@@ -101,5 +101,7 @@ for (const [id, buf] of [
   await sharp(buf, { raw: { width: N, height: N, channels: 3 } })
     .png()
     .toFile(dir + id + '.png')
+// Add the packed bubble walls to the new foam map.
+await import('./shore-bubbles.mjs')
 // Regenerate the botanical plates separately from the water maps.
 await import('./palm-maps.mjs')
