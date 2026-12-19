@@ -1,4 +1,4 @@
-import { pages, layered, surveyIndex, uploadPage } from './shore-pages.js'
+import { pages, layered, surveyIndex, uploadPage, markRows } from './shore-pages.js'
 // Temporary current and long-lived pore water are separate. Height bands
 // keep a wet ledge above a receding wave without coloring the entire mesh.
 import * as T from 'three'
@@ -35,6 +35,9 @@ export class ContactHistory {
     this.active = new Uint8Array(w * h)
     this.dose = new Float32Array(w * h * layers * 2)
     this.bytes = new Uint8Array(this.dose.length)
+    // Two [left, top, right, bottom) rectangles per wetness layer.
+    // The native solver writes the same layout in place.
+    this.changed = new Int32Array(8 * count * layers)
     this.wet = layered(this.bytes, w, h * layers, count * layers, T.RGFormat)
     for (const tex of [this.forcing, this.wet]) {
       tex.minFilter = tex.magFilter = T.LinearFilter
@@ -94,10 +97,24 @@ export class ContactHistory {
     this.retention = Math.exp((-dt * rate) / 33)
     this.film = Math.exp(-dt * 1.79)
     this.runoff = Math.min(0.48, 1 - this.film) * 0.76
-    if (active) {
-      uploadPage(this.forcing, active)
-      uploadPage(this.wet, active, layers, 'rock')
-    } else this.signalsDirty()
+    this.changed.fill(0)
+    if (active) uploadPage(this.forcing, active)
+    else this.signalsDirty()
+  }
+  // Upload only changes visible at RG8 precision. Pending bounds live
+  // on the texture until a draw consumes them, even across missed frames.
+  finish() {
+    const { wet, changed } = this
+    if (!wet.userData.resident) return
+    let dirty = false
+    for (let j = 0; j < changed.length; j += 4) {
+      if (!changed[j + 2]) continue
+      const x = changed[j]
+      const y = changed[j + 1]
+      markRows(wet, j >> 3, y, changed[j + 3] - y, x, changed[j + 2] - x)
+      dirty = true
+    }
+    if (dirty) wet.needsUpdate = true
   }
   filmIndex(x, y, z) {
     const i = surveyIndex(x, z, this.w, this.pages)
@@ -114,6 +131,10 @@ export class ContactHistory {
   }
   soak(i, level, drive, rise, water) {
     const stride = this.w * this.h * 2
+    const rows = this.h / this.pages
+    const x = i % this.w
+    const row = Math.floor(i / this.w) % rows
+    const box = 8 * Math.floor(i / (this.w * rows)) + (row >= rows / 2 ? 4 : 0)
     let drain = 0
     const reach = level + drive * (0.225 + 0.14 * smooth(0, 0.42, rise))
     const load = Math.min(1, this.step * 10)
@@ -131,8 +152,17 @@ export class ContactHistory {
       drain = this.dose[k + 1] * this.runoff
       this.dose[k] = dose
       this.dose[k + 1] = skin
-      this.bytes[k] = Math.round(255 * dose)
-      this.bytes[k + 1] = Math.round(255 * skin)
+      const a = Math.round(255 * dose)
+      const b = Math.round(255 * skin)
+      if (this.bytes[k] === a && this.bytes[k + 1] === b) continue
+      this.bytes[k] = a
+      this.bytes[k + 1] = b
+      const j = box + 8 * band * this.pages
+      const r = this.changed
+      if (!r[j + 2] || x < r[j]) r[j] = x
+      if (!r[j + 3] || row < r[j + 1]) r[j + 1] = row
+      if (x >= r[j + 2]) r[j + 2] = x + 1
+      if (row >= r[j + 3]) r[j + 3] = row + 1
     }
   }
 }

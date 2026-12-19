@@ -19,8 +19,13 @@ export function atlasWriter(texture, bytes, x, y, width, height) {
   const stride = 4 * width
   const rows = Array.from({ length: height }, (_, j) => bytes.subarray(j * stride, (j + 1) * stride))
   const target = texture.image
-  return () => {
-    for (let j = 0; j < height; j++) target.data.set(rows[j], 4 * (target.width * (y + j) + x))
-    markAtlas(texture, x, y, width, height)
+  let previous = 0
+  return (used = height) => {
+    // Clear the old footprint once when foam retreats. markAtlas also
+    // keeps the largest pending copy if the renderer misses a step.
+    const count = Math.max(previous, used)
+    previous = used
+    for (let j = 0; j < count; j++) target.data.set(rows[j], 4 * (target.width * (y + j) + x))
+    markAtlas(texture, x, y, width, count)
   }
 }

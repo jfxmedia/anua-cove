@@ -24,8 +24,8 @@ export function shoreKernel(s) {
     'data',
     'currentFrames',
   ]
-  const surveyKeys = ['signal', 'active', 'dose', 'bytes']
-  const modelKeys = ['bed', 'depth', 'u', 'v', 'c', 'next', 'qx', 'qz', 'mass', 'head', 'speed']
+  const surveyKeys = ['signal', 'active', 'dose', 'bytes', 'changed']
+  const modelKeys = ['bed', 'depth', 'u', 'v', 'c', 'next', 'qx', 'qz', 'mass', 'head']
   const basins = [s.pool, s.sand, s.spring]
   if (s.roaming) basins.push(s.roaming)
   const models = basins.map((b) => b.model)
@@ -36,8 +36,8 @@ export function shoreKernel(s) {
   plan(s, shoreKeys)
   plan(contact, surveyKeys)
   for (const m of models) plan(m, modelKeys)
-  const bands = { train: new Uint8Array(waveTrain()), frame: new Float64Array(waveFrameLength) }
-  if (!bands.train.length) return null
+  const bands = { train: waveTrain(), frame: new Float64Array(waveFrameLength) }
+  if (!bands.train) return null
   plan(bands, ['train', 'frame'])
   const batches = [s, ...basins].map((owner) => {
     const list = owner === s ? s.cells : owner.mouth || owner.open
@@ -216,6 +216,7 @@ export function shoreKernel(s) {
         contact.active.byteOffset,
         contact.dose.byteOffset,
         contact.bytes.byteOffset,
+        contact.changed.byteOffset,
         dt,
         rate,
         +first,

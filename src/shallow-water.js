@@ -15,7 +15,7 @@ export class ShallowWater {
     this.surf = false
     const n = (this.n = width * height)
     // Double-precision depths prevent slow volume drift in trapped puddles.
-    for (const a of ['bed', 'depth', 'u', 'v', 'c', 'next', 'qx', 'qz', 'mass', 'head', 'speed'])
+    for (const a of ['bed', 'depth', 'u', 'v', 'c', 'next', 'qx', 'qz', 'mass', 'head'])
       this[a] = new Float64Array(n)
     this.stats = { steps: 0, limited: 0 }
   }
@@ -49,8 +49,8 @@ export class ShallowWater {
       if (l + r <= minDepth) {
         // Reflect normal momentum at a wall above both local surfaces.
         // No mass, dye or tangential momentum crosses this face.
-        if (ul > 0) qn[a] -= lambda * ul * depth[a] * (ul + this.speed[a])
-        if (ur < 0) qn[b] -= lambda * ur * depth[b] * (this.speed[b] - ur)
+        if (ul > 0) qn[a] -= lambda * ul * depth[a] * (ul + sqrt(g * depth[a]))
+        if (ur < 0) qn[b] -= lambda * ur * depth[b] * (sqrt(g * depth[b]) - ur)
         continue
       }
       const cl = sqrt(g * l),
@@ -97,7 +97,7 @@ export class ShallowWater {
       this.stats.steps++
       return
     }
-    const { w, n, bed, depth, next, head, mass, u, v, c, qx, qz, speed } = this
+    const { w, n, bed, depth, next, head, mass, u, v, c, qx, qz } = this
     const lambda = dt / this.dx
     // With |velocity| below a and a*dt/dx <= .48, at most .96 of
     // a cell's water can leave across the four faces during one step.
@@ -114,7 +114,6 @@ export class ShallowWater {
         this.stats.limited++
       }
       head[i] = bed[i] + d
-      speed[i] = sqrt(g * d)
       next[i] = d
       mass[i] = d * c[i]
       qx[i] = d * u[i]

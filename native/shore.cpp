@@ -1,4 +1,4 @@
-// Scalar WebAssembly kernels for the two dense loops. No libc, allocator,
+// Scalar WebAssembly kernels for the shore. No libc, allocator,
 // imports, fast-math, lower precision or new integration time steps.
 // See tools/compile-shore.mjs. swash.js and shallow-water.js remain the
 // reference path and are exercised against these equations in Node.
@@ -12,6 +12,9 @@ static inline double smooth(double a, double b, double x) {
     return t*t*(3 - 2*t);
 }
 static inline Byte pack(double x) { return (unsigned) (lo(255, hi(0,x)) + .5); }
+// These fields are already bounded fractions. Avoid saturating them
+// again on every store. Heights and velocities still use pack().
+static inline Byte fractionByte(double x) { return (unsigned) (255*x + .5); }
 static inline double breaking(double swell, double rise, double depth, double y) {
     if (swell <= .014 || rise <= -.105 || depth <= .014) return 0;
     const double h = lo(.15, swell) + .75*hi(0,swell-.27);
@@ -23,14 +26,27 @@ static inline double breaking(double swell, double rise, double depth, double y)
 // ascending shoreline-cell order. JS supplies the same analytical waves.
 struct Site { double i, y, fx, fz, prox, nx, nz, weight, stream; };
 struct State { double level, rate, crest, shear, u, v, foam; };
+// Two half-open boxes per texture layer, shared with ContactHistory.
+// The upper half of the cove is a narrow channel above a wide beach.
+struct Rect {
+    int left, top, right, bottom;
+    void include(int x, int y) {
+        if (!right) { *this = {x, y, x+1, y+1}; return; }
+        if (x < left) left = x;
+        if (y < top) top = y;
+        if (x >= right) right = x+1;
+        if (y >= bottom) bottom = y+1;
+    }
+};
 
 extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, const State* state,
     float* film, float* wet, float* vx, float* vz, float* prev, float* high,
     float* drain, float* surge, const float* foam, float* next, Byte* data,
-    Byte* current, Byte* signal, const Byte* active, float* dose, Byte* coat,
+    Byte* current, Byte* signal, const Byte* active, float* dose, unsigned short* coat, Rect* changed,
     double dt, double rate, int first, double decay, double drainFilm, double surgeDecay,
     double foamDecay, double momentum, double retention, double skinDecay, double runoff) {
     const double step = lo(.115, dt), scale = lo(.18,dt)*w, load = lo(1,step*10);
+    const int pages = n/pageSize;
     Byte* front = data + 4*n;
     for (int id=0; id<count; ++id) {
         const Site& b=sites[id];
@@ -65,14 +81,16 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
         vz[i]+=(tz-vz[i])*mix;
         current[j]=pack(128.+80.*vx[i]);
         current[j+1]=pack(128.+80.*vz[i]);
-        current[j+2]=pack(255*br);
-        current[j+3]=pack(255*sat(meet+.83*prox*hi(0,-incoming)));
+        current[j+2]=fractionByte(br);
+        current[j+3]=fractionByte(sat(meet+.83*prox*hi(0,-incoming)));
         const double attack=prox ? sat(.44*speed+.86*hi(0,-incoming))*prox*smooth(-.105,.139,level)*(.63+.37*flow) : 0;
         const double power=sat(.94*absd(rise)+.35*absd(speed)*ocean+.33*turbulence+.29*br+.28*meet);
         signal[j]=pack(128+level*312);
-        signal[j+1]=pack(255*power);
+        signal[j+1]=fractionByte(power);
         signal[j+3]=pack(128+126*lo(1,hi(-1,rise*2)));
         if(active[i]){
+            const int local=i-(outer?pageSize:0), row=local/w, col=local-row*w;
+            Rect* boxes = changed + 2*int(outer) + (local >= pageSize/2);
             const double drive=sat((1.12*attack+.24*power*flow)*(.72+.28*smooth(-.12,.14,rise)));
             const double reach=level+drive*(.225+.14*smooth(0,.42,rise));
             double down=0;
@@ -90,21 +108,27 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
                 const double pore=held+((1-held)*fraction)/(1+.52*fraction);
                 down=dose[z+1]*runoff;
                 dose[z]=pore; dose[z+1]=skin;
-                coat[z]=pack(255*pore); coat[z+1]=pack(255*skin);
+                // WebAssembly is little-endian. Compare the two RG8
+                // channels with one load and write them together.
+                const unsigned short packed=fractionByte(pore) | (fractionByte(skin)<<8);
+                if(coat[z/2]!=packed){
+                    coat[z/2]=packed;
+                    boxes[2*pages*band].include(col,row);
+                }
             }
         }
         const double reach=level+.21*attack;
         high[i]=hi(reach,high[i]-dt*.015*rate*(1-.29*shelter));
         drain[i]=hi(reach,drain[i]-dt*.18);
         surge[i]=hi(attack,surge[i]*surgeDecay);
-        front[j]=pack(255.*film[i]);
+        front[j]=fractionByte(film[i]);
         front[j+1]=pack(255*(high[i]+.34));
         front[j+2]=pack(255*(drain[i]+.34));
-        front[j+3]=pack(255.*surge[i]);
+        front[j+3]=fractionByte(surge[i]);
         prev[i]=level;
         // In a fully local cell, only the pool or spring contributes foam.
         // Keep all the wetting and momentum work above for the rock faces.
-        data[j]=pack(255.*wet[i]);
+        data[j]=fractionByte(wet[i]);
         if(!ocean){
             next[i]=s.foam;
             data[j+1]=pack(255.*next[i]);
@@ -129,7 +153,7 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
 // Preserve double precision, especially for almost dry cells.
 extern "C" int integrate(int w,int n,double dt,double dx,
     double* bed,double* depth,double* u,double* v,double* c,double* next,
-    double* qx,double* qz,double* mass,double* head,double* speed,int surf){
+    double* qx,double* qz,double* mass,double* head,int surf){
     const double lambda=dt/dx,maxSpeed=.48/lambda,cap=lo(2.45,maxSpeed);
     constexpr double g=9.81;
     int limited=0;
@@ -139,7 +163,7 @@ extern "C" int integrate(int w,int n,double dt,double dx,
             const double scale=maxSpeed/hi(absd(u[i]),absd(v[i]));
             u[i]*=scale;v[i]*=scale;limited++;
         }
-        head[i]=bed[i]+d;speed[i]=__builtin_sqrt(g*d);
+        head[i]=bed[i]+d;
         next[i]=d;mass[i]=d*c[i];qx[i]=d*u[i];qz[i]=d*v[i];
     }
     for(int axis=0;axis<2;axis++){
@@ -156,8 +180,9 @@ extern "C" int integrate(int w,int n,double dt,double dx,
             const double l=hi(0,head[a]-sill),r=hi(0,head[b]-sill);
             const double ul=normal[a],ur=normal[b];
             if(l+r<=1e-6){
-                if(ul>0)qn[a]-=lambda*ul*depth[a]*(ul+speed[a]);
-                if(ur<0)qn[b]-=lambda*ur*depth[b]*(speed[b]-ur);
+                // Only a reflecting wall uses the unreconstructed speed.
+                if(ul>0)qn[a]-=lambda*ul*depth[a]*(ul+__builtin_sqrt(g*depth[a]));
+                if(ur<0)qn[b]-=lambda*ur*depth[b]*(__builtin_sqrt(g*depth[b])-ur);
                 continue;
             }
             const double cl=__builtin_sqrt(g*l),cr=__builtin_sqrt(g*r);
@@ -208,10 +233,10 @@ extern "C" int integrate(int w,int n,double dt,double dx,
 // The three outputs are surface height, rate of rise and crest height.
 extern "C" void waves(int count,const float* coeff,const Byte* train,const double* f,
                       double* dst,int stride){
-    const double t=f[0], length=f[20], pitch=f[21];
+    const double t=f[0], length=f[20];
     constexpr int windBands=8, waveStride=14+2*windBands;
     // Packed by waveClock in surf.js and writeSetClock in sets.js.
-    constexpr int sets=22+4*windBands, manual=sets+9;
+    constexpr int sets=21+4*windBands, manual=sets+9;
     const int end=f[manual+2] ? manual+3 : manual;
     for(int j=0;j<count;++j,coeff+=waveStride,dst+=stride){
         const double shape=coeff[11];
@@ -227,14 +252,15 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
         auto pulse=[&](double tick){
             const double whole=__builtin_floor(tick);
             frac=tick-whole;
-            const double index=whole-__builtin_floor(whole/length)*length;
-            return train+4*int(index+__builtin_floor(index/pitch));
+            const double index=whole>=0 && whole<length ? whole : whole-__builtin_floor(whole/length)*length;
+            return train+4*int(index);
         };
         const double tick=(tau+.176*m+.058*n)*f[19];
         const Byte* b=pulse(tick);
         double gain=(.95+.22*m-.15*n)*(.89+.67*shape);
         const double incident=gain*(b[3]+frac*(b[7]-b[3]))/1024;
-        const double lag=coeff[16]<=-.079?0:coeff[17]*(1-smooth(.92*incident,1.14*incident+.005,coeff[16]-base));
+        const double lag=coeff[17]<=0 || coeff[16]<=-.079?0:
+            coeff[17]*(1-smooth(.92*incident,1.14*incident+.005,coeff[16]-base));
         double held=0,heldRate=0;
         if(lag>0){
             held=b[1]+frac*(b[5]-b[1]);
@@ -301,7 +327,7 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
         for(int i=0;i<windBands;i++){
             const int k=(i<2?6:14)+2*i;
             const double s=coeff[k],c=coeff[k+1];
-            const double* wind=f+22+4*i;
+            const double* wind=f+21+4*i;
             level+=s*wind[0]-c*wind[1];
             rate+=s*wind[2]+c*wind[3];
         }

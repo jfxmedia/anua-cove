@@ -7,6 +7,7 @@ export class FoamTrails {
   constructor(w, h, dx, compact) {
     this.w = w
     this.h = h
+    this.paintedRows = h
     this.dx = dx
     this.limit = compact ? 1350 : 2360
     this.live = []
@@ -194,8 +195,10 @@ export class FoamTrails {
   // Blending in water material space keeps occlusion, shadows and relief.
   paint(bytes) {
     const pitch = 3 * this.w
-    bytes.fill(0, 4 * pitch * this.h)
+    let end = pitch * this.h
+    bytes.fill(0, 4 * end)
     for (const p of this.live) {
+      if (!p.strength) continue
       let x = 3 * p.x + 1,
         z = 3 * p.z + 1 + this.h
       // Invert the stretch at constant area. A draining patch can
@@ -203,7 +206,7 @@ export class FoamTrails {
       let { sx = 0, sz = 0, radius, strength } = p
       // Redistribute this patch along its actual advected segment. The
       // ellipse has axes L and radius²/L, so stretching creates no air.
-      if (p.prev && strength) {
+      if (p.prev) {
         const dx = 1.5 * (p.prev.x - p.x)
         const dz = 1.5 * (p.prev.z - p.z)
         const d2 = dx * dx + dz * dz
@@ -235,8 +238,11 @@ export class FoamTrails {
           const dz = ((1 + sx) * (b - z) - sz * (a - x)) * inv
           const f = 1 - dx * dx - dz * dz
           if (f <= 0) continue
-          const j = 4 * (b * pitch + a)
+          const pixel = b * pitch + a
+          const j = 4 * pixel
           const add = Math.round((255 - bytes[j]) * strength * f * f)
+          if (!add) continue
+          end = Math.max(end, pixel + 1)
           bytes[j] += add
           bytes[j + 1] += Math.round(add * fresh)
           bytes[j + 2] += Math.round(add * (0.5 + 0.5 * dx))
@@ -244,5 +250,8 @@ export class FoamTrails {
         }
       }
     }
+    // The height/flow rows always change. Empty rows beyond the last
+    // visible foam texel don't need to travel to the shared texture.
+    this.paintedRows = Math.min(4 * this.h, Math.ceil(end / pitch))
   }
 }

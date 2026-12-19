@@ -31,8 +31,9 @@ const heights = new Uint8Array(w * h)
 const delays = new Uint8Array(w * h)
 // Hold the incident lip height through each positive pulse. A breaking
 // wave must remember its size even as its front flattens. Fill the unused
-// alpha lane of the temporal atlas, including the duplicated row ends.
-const pulses = new Uint8Array(4 * w * h)
+// alpha lane of the temporal atlas. Keep the CPU train contiguous with
+// one wrap sample, so every interpolation can read its next neighbour.
+const pulses = new Uint8Array(4 * (trainLength + 1))
 function packTrain(bytes) {
   const n = trainLength
   const lip = (j) => {
@@ -65,13 +66,14 @@ function packTrain(bytes) {
       envelope[j % n] = Math.round(start + (end - start) * smooth(0.32, 0.64, (j - a) / (b - a)))
     }
   }
-  for (let j = 0; j < w * h; j++) {
-    const i = 9 * w * h + 3 * j
+  for (let j = 0; j < n; j++) {
+    const i = 9 * w * h + 3 * (j + Math.floor(j / train.stride))
     pulses[4 * j] = bytes[i]
     pulses[4 * j + 1] = bytes[i + 1]
     pulses[4 * j + 2] = bytes[i + 2]
-    pulses[4 * j + 3] = envelope[(j - Math.floor(j / w)) % n]
+    pulses[4 * j + 3] = envelope[j]
   }
+  pulses.copyWithin(4 * n, 0, 4)
 }
 let survey
 export function setSwellField(bytes) {
@@ -113,7 +115,7 @@ export function installWaves(texture) {
   if (fieldWidth !== w) throw Error('Wrong island wave width')
   const packed = new Uint8Array(w * (4 * h + w) * 4)
   packed.set(data)
-  packed.set(pulses, 12 * w * h)
+  packWaveRows(packed, 12 * w * h)
   for (let i = 0; i < w * h; i++) {
     packed[4 * i + 3] = heights[i]
     packed[4 * (i + w * h) + 3] = delays[i]
@@ -159,12 +161,16 @@ function interp(i, u, v) {
 const windIndex = (i) => (i < 2 ? 6 : 14) + 2 * i
 export const waveStride = windIndex(shortBands.length)
 // The fixed clock ends with wind. Append three natural sets and one manual set.
-const setOffset = 22 + windClock.length
+const setOffset = 21 + windClock.length
 export const waveFrameLength = setOffset + 4 * 3
 function surveyAt(a, k, u, v) {
   return ((1 - u) * a[k] + u * a[k + 1]) * (1 - v) + ((1 - u) * a[k + w] + u * a[k + w + 1]) * v
 }
-export function coefficients(x, z, out = new Float32Array(waveStride)) {
+// Neighbour probes only need the arrival time, plus the three long
+// phases inside the cove. Keep their rounding identical to a full cell.
+const arrivalScratch = new Float32Array(18)
+export function waveArrival(x, z, phases) {
+  const out = phases ?? arrivalScratch
   const px = clamp((x - seaGrid.x) / dx - 0.5, 0, w - 1.001),
     pz = clamp((z - seaGrid.z) / dx - 0.5, 0, h - 1.001)
   const i = 3 * ((pz | 0) * w + (px | 0)),
@@ -173,28 +179,33 @@ export function coefficients(x, z, out = new Float32Array(waveStride)) {
   const edge = Math.min(24 - Math.abs(x), z + 12, 6 - z)
   const blend = smooth(0.3, 1.7, edge)
   const pathBlend = blend * (1 - smooth(14.5, 17.7, Math.abs(x)))
-  for (let j = 0; j < 3; j++) {
-    const [a, kx, kz, , phase] = swellBands[j],
-      p = kx * x + kz * z + phase
-    out[j] = a * (interp(i + j, u, v) * blend + (blend === 1 ? 0 : (1 - blend) * Math.sin(p)))
-    out[j + 3] =
-      a * (interp(i + 3 * w * h + j, u, v) * blend + (blend === 1 ? 0 : (1 - blend) * Math.cos(p)))
-  }
   const j = i + 6 * w * h
   // Only a fully covered sample can skip the island bed. Blending
   // toward the offshore default here puts a second wave on dry sand.
   if (pathBlend === 1) out[10] = out[11] = out[16] = out[17] = 0
   else outerWave(x, z, out)
   const outside = out[10]
+  const inner = (256 * interp(j, u, v) * 80 + interp(j + 1, u, v) * 80 + 32896) / 3072 - 4
+  out[10] = outside + (inner - outside) * pathBlend
+  if (!phases) return out[10]
+  for (let k = 0; k < 3; k++) {
+    const [a, kx, kz, , phase] = swellBands[k],
+      p = kx * x + kz * z + phase
+    out[k] = a * (interp(i + k, u, v) * blend + (blend === 1 ? 0 : (1 - blend) * Math.sin(p)))
+    out[k + 3] =
+      a * (interp(i + 3 * w * h + k, u, v) * blend + (blend === 1 ? 0 : (1 - blend) * Math.cos(p)))
+  }
   if (pathBlend > 0) {
     const bed = surveyAt(heights, i / 3, u, v) * 0.002 - 0.08
     const lag = surveyAt(delays, i / 3, u, v) * (4 / 255)
     out[16] += (bed - out[16]) * pathBlend
     out[17] += (lag - out[17]) * pathBlend
   }
-  const inner = (256 * interp(j, u, v) * 80 + interp(j + 1, u, v) * 80 + 32896) / 3072 - 4
-  out[10] = outside + (inner - outside) * pathBlend
   out[11] = out[11] * (1 - pathBlend) + (pathBlend * (128 + 80 * interp(j + 2, u, v))) / 255
+  return out[10]
+}
+export function coefficients(x, z, out = new Float32Array(waveStride)) {
+  waveArrival(x, z, out)
   const exposure = 1 - 0.75 * smooth(0.3, 1, out[11])
   for (let i = 0; i < shortBands.length; i++) {
     const b = shortBands[i],
@@ -221,8 +232,7 @@ export function cachedSample(x, z, out) {
 // A group travels with its own timing and angle. Delay all three
 // quantities together so a growing white rim never outruns the ridge.
 function pulseIndex(whole) {
-  const j = whole - Math.floor(whole / trainLength) * trainLength
-  return 4 * (j + Math.floor(j / train.stride))
+  return 4 * (whole - Math.floor(whole / trainLength) * trainLength)
 }
 export function seaLevel(coeff, t, extra) {
   clock(t)
@@ -572,6 +582,14 @@ float breakerStrength(vec3 pulse,float column,float bed){
 export function waveTrain() {
   return field && pulses
 }
+// GPU interpolation needs a duplicate at each row seam, including the
+// last-to-first wrap. Expand once when building the shared wave atlas.
+export function packWaveRows(target, offset) {
+  for (let row = 0; row < h; row++) {
+    const start = 4 * row * train.stride
+    target.set(pulses.subarray(start, start + 4 * w), offset + row * 4 * w)
+  }
+}
 export function waveClock(t, f) {
   clock(t)
   f[0] = t
@@ -579,13 +597,12 @@ export function waveClock(t, f) {
   f[2] = sa
   f[3] = cb
   f[4] = sb
-  f.set(windClock, 22)
+  f.set(windClock, 21)
   f.set(cs, 9)
   f.set(ss, 12)
   for (let i = 0; i < 3; i++) f[15 + i] = swellBands[i][3]
   f[18] = train.advance
   f[19] = train.rate
   f[20] = trainLength
-  f[21] = train.stride
   writeSetClock(t, f, setOffset)
 }

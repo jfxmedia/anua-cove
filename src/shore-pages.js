@@ -21,10 +21,9 @@ function extend(box, x, y, width, height) {
   box.count = end - box.start
 }
 
-export function shoreRows(cells, width, rows, pages, mask) {
+export function shoreRows(cells, width, rows, pages) {
   const bands = new Array(pages).fill(null)
   for (const { i } of cells) {
-    if (mask && !mask[i]) continue
     const y = Math.floor(i / width)
     const row = y % rows
     const x = i % width
@@ -150,24 +149,20 @@ export function sectors(cells, pageSize) {
       previous.length = 0
       for (const block of ranges) previous.push(block)
     },
-    // The survey is fixed after geology runs. Bound the rows of each
-    // solver block once, including a tighter span for the six rock layers.
-    indexRows(width, mask) {
+    // The water survey is fixed after geology runs. Bound each block once.
+    indexRows(width) {
       const rows = pageSize / width
       for (const block of [home, ...blocks]) {
         const part = cells.slice(block.start, block.start + block.count)
         block.layer = block === home ? 0 : 1
         // At z=6 the wide beach gives way to the narrow spring. Split
         // there so the spring doesn't cost a full beach-width upload.
-        function bounds(mask) {
-          if (block !== home) return shoreRows(part, width, rows, 2, mask).slice(1).filter(Boolean)
+        if (block === home) {
           const half = rows / 2
-          const spans = shoreRows(part, width, half, 2, mask)
+          const spans = shoreRows(part, width, half, 2)
           if (spans[1]) spans[1].start += half
-          return spans.filter(Boolean)
-        }
-        block.water = bounds()
-        block.rock = bounds(mask)
+          block.water = spans.filter(Boolean)
+        } else block.water = shoreRows(part, width, rows, 2).slice(1).filter(Boolean)
       }
       this.indexed = true
     },
@@ -213,11 +208,11 @@ export function markRows(texture, layer, start, count, x = 0, width = texture.im
 }
 
 // First allocation, resets and context restoration need the whole image.
-export function uploadPage(texture, active, bands = 1, field = 'water') {
+export function uploadPage(texture, active, bands = 1) {
   if (texture.userData.resident && texture.image.depth === bands * 2) {
     if (active.indexed) {
       for (const block of active.ranges) {
-        for (const span of block[field]) {
+        for (const span of block.water) {
           for (let band = 0; band < bands; band++)
             markRows(texture, band * 2 + block.layer, span.start, span.count, span.x, span.width)
         }

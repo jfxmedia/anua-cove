@@ -99,10 +99,9 @@ swellTest(
       s.atlas.image.data,
       s.contact.dose,
       s.contact.bytes,
+      s.contact.changed,
       s.contact.signal,
-      s.pool.model.depth,
-      s.sand.model.depth,
-      s.spring.model.depth,
+      ...[s.pool, s.sand, s.spring].flatMap(({ model: m }) => [m.depth, m.u, m.v, m.c]),
     ]
     for (const t of [0, 0.016, 0.08, 0.14, 18.41, 20.99, 21.05, 57.04, 114.03, 1.21, 1.29]) {
       for (const s of pair) {
