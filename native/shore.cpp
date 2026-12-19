@@ -124,17 +124,8 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
         front[j]=fractionByte(film[i]);
         front[j+1]=pack(255*(high[i]+.34));
         front[j+2]=pack(255*(drain[i]+.34));
-        // Bare sand reuses the rock spray channel for the receding rim.
-        // Match Swash.reference and leave the transported foam untouched.
-        if(!b.stream && b.y>=0 && !data[j+3]){
-            double edge=0;
-            if(depth<=0 && !first){
-                edge=front[j+3]/255.-dt/1.3;
-                if(prev[i]>b.y && dt<.2 && !prox)
-                    edge=(1-smooth(.012,.045,high[i]-b.y))*smooth(.008,.06,foam[i]);
-            }
-            front[j+3]=pack(255*edge);
-        }else front[j+3]=fractionByte(surge[i]);
+        // Reserve open sand for the run-up contour after adjacent levels are solved.
+        front[j+3]=!b.stream && b.y>=0 && !data[j+3] ? 0 : fractionByte(surge[i]);
         prev[i]=level;
         // In a fully local cell, only the pool or spring contributes foam.
         // Keep all the wetting and momentum work above for the rock faces.

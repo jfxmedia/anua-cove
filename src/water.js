@@ -382,7 +382,11 @@ void main(){
  if(sheetEdge*live>.001 && channel<.5)threads=sandRill(p);
  float sand=(1.-channel)*(1.-swirl)*live*smoothstep(.0,.12,view.y);
  float grain=sat(threads+.51*b.x+.33*c.y);
- vec4 toe=swashFront(bedX,bedY,waterDepth,column,velocity,pulse.y,gl_FrontFacing?sand:0.,grain);
+ float heldTip=0.;
+ if(gl_FrontFacing && sand>.01 && waterDepth<.025 && column>.0005){
+   heldTip=smoothstep(.12,.49,tidalFront(p).a)*(1.-smoothstep(.0,.06,history.a));
+ }
+ vec4 toe=swashFront(bedX,bedY,waterDepth,column,velocity,pulse.y,gl_FrontFacing?sand:0.,grain,heldTip);
  slope+=toe.xy;
  // Short reflected ripples along the timber, broken up by the same chop.
  if(plankGap<.35){
@@ -879,6 +883,7 @@ void main(){
    float air=sat(.95*history.g+.69*breaking+.38*collision);
    float flecks=smoothstep(.21,.57,.46*microFilm.g+.39*bubbles+.15*f.g);
    float fringe=swashFoam(toe.zw,clumps,flecks,air);
+   fringe=max(fringe,heldTip*min(1.,.69*toe.z+1.6*toe.w)*(.24+.46*flecks));
    fringe=max(fringe,lifted*toe.z*(.35+.65*flecks));
    float closeUp=(1.-smoothstep(.0023,.008,pixelWidth))*smoothstep(.012,.25,toe.w);
    float glisten=0.;
