@@ -1,5 +1,6 @@
 import { atlasWriter, markAtlas } from './shore-atlas.js'
 import { pages, surveyIndex, layered, sectors, uploadPage, markRows } from './shore-pages.js'
+import { holdRunup, indexRunup } from './runup-edge.js'
 import { shoreKernel } from './shore-kernel.js'
 import { Spring } from './spring.js'
 import { channelWeight } from './spring-layout.js'
@@ -13,7 +14,7 @@ import { RockFlow } from './rock-flow.js'
 import { tide, cachedSample, seaLevel, breakerStrength, waveStride, waveArrival } from './surf.js'
 // Lower half of the texture stores pore water, foam, baked contact and rock mask.
 // Upper half stores free surface film, wet rock high-water line, draining front
-// and rock surge or stranded foam on bare sand. Both use the same metric grid.
+// and either rock surge or the furthest foamy lip on open sand.
 export function dryingRate(hour) {
   const solar = Math.max(0, Math.sin(((hour - 6) * Math.PI) / 12))
   return 0.41 + 0.86 * solar * solar
@@ -138,6 +139,7 @@ export class Swash {
       throw Error('Foam paths exceed the available map width')
     this.atlas = new T.DataTexture(new Uint8Array(w * h * 4), w, h)
     this.atlas.minFilter = this.atlas.magFilter = T.LinearFilter
+    indexRunup(this)
     this.kernel = accelerate ? shoreKernel(this) : null
     const atlas = this.atlas
     atlas.userData.updateRects = new Map()
@@ -303,8 +305,9 @@ export class Swash {
       const stream = this.spring.advance(time)
       if (pool || sand || stream) this.writeBasins(pool, sand, stream)
     }
-    const first = this.last < 0
-    const dt = first ? 0.07 : time - this.last
+    const previous = this.last
+    const first = previous < 0
+    const dt = first ? 0.07 : time - previous
     if (dt < 0.045) return
     this.currentInterval = first || dt > 0.1 ? 0 : dt
     if (this.currentInterval) this.saveCurrent()
@@ -336,6 +339,7 @@ export class Swash {
     const temp = this.foam
     this.foam = this.nextFoam
     this.nextFoam = temp
+    if (this.pool) holdRunup(this, time, previous)
     uploadPage(this.currentMap, this.sectors, 2)
     uploadPage(this.map, this.sectors, 2)
   }
@@ -442,20 +446,7 @@ export class Swash {
         this.runup[i] = Math.max(reach, this.runup[i] - dt * 0.015 * rate * (1 - 0.29 * shelter))
         this.drain[i] = Math.max(reach, this.drain[i] - dt * 0.18)
         this.surge[i] = Math.max(attack, this.surge[i] * surgeDecay)
-        // On open sand the rock spray channel is free. Pin only foam that
-        // crossed the wet edge, never feed it back into the moving water.
-        let edge = this.surge[i]
-        if (!stream && y >= 0 && !this.data[4 * i + 3]) {
-          edge = 0
-          if (d <= 0 && !first) {
-            edge = this.front[4 * i + 3] / 255 - dt / 1.3
-            if (this.previousHeight[i] > y && dt < 0.2 && !proximity) {
-              const rim = 1 - smooth(0.012, 0.045, this.runup[i] - y)
-              edge = rim * smooth(0.008, 0.06, this.foam[i])
-            }
-          }
-        }
-        this.writeFront(i, edge)
+        this.writeFront(i, !stream && y >= 0 && !this.data[j + 3] ? 0 : this.surge[i])
         this.previousHeight[i] = level
         const du = -k * this.velocityX[i],
           dv = -k * this.velocityZ[i]

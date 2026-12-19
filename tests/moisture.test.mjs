@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { BoxGeometry } from 'three'
 import { land } from '../src/coast.js'
+import { indexRunup, holdRunup } from '../src/runup-edge.js'
 import { Swash } from '../src/swash.js'
 import { tide } from '../src/surf.js'
 import { Walker } from '../src/physics.js'
@@ -32,31 +33,48 @@ test('a breaker wets sand and rock, sheen drains first and midday dries sooner',
   assert.equal(s.wet[i], 1)
   assert.equal(s.film[i], 1)
 })
-test('only the foamy tip stays on bare sand for a second and the next sheet clears it', () => {
-  const s = new Swash(true)
-  const cell = s.cells.find((c) => c.y > 0.11 && c.y < 0.13 && Math.abs(c.x) < 0.4)
-  const { i, y } = cell
-  const pool = { waterline: [y], shear: [0], model: { u: [0], v: [0], c: [0] } }
-  Object.assign(cell, { basin: pool, poolIndex: 0, blend: 1 })
-  s.cells = [cell]
-  const edge = (time, depth, foam) => {
-    pool.waterline[0] = y + depth
-    pool.model.c[0] = foam
-    s.update(time)
-    assert(Math.abs(s.foam[i] - foam) < 1e-6)
-    return s.front[4 * i + 3]
+test('only the furthest foamy lip holds while the sheet drains down the beach', () => {
+  const s = {
+    w: 8,
+    spring: {},
+    cells: [0, 1, 2, 3].map((i) => ({ i, x: 0.1 * i, y: 0.05 + 0.01 * i })),
+    sectors: { ranges: [{ start: 0, count: 4 }] },
+    flow: {},
+    data: new Uint8Array(16),
+    front: new Uint8Array(16),
+    previousHeight: new Float64Array(4),
+    foam: new Float32Array(4),
   }
-  assert.equal(edge(0, 0.006, 0.4), 0)
-  assert.equal(edge(0.1, -0.012, 0), 255)
-  for (let j = 2; j <= 11; j++) assert(edge(j / 10, -0.012, 0) > 0)
-  for (let j = 12; j <= 15; j++) edge(j / 10, -0.012, 0)
-  assert.equal(edge(1.6, -0.012, 0), 0)
-  edge(1.7, 0.006, 0)
-  assert.equal(edge(1.8, -0.012, 0), 0)
-  edge(1.9, 0.006, 0.4)
-  assert(edge(2, -0.012, 0) > 0)
-  assert.equal(edge(2.1, 0.07, 0.4), 0)
-  assert.equal(edge(2.2, -0.012, 0), 0)
+  indexRunup(s)
+  let time = 0
+  const step = (height, air = 0.2) => {
+    s.front.fill(0)
+    s.previousHeight.fill(height)
+    s.foam.fill(air)
+    holdRunup(s, time + 0.1, time)
+    time += 0.1
+    return [3, 7, 11, 15].map((i) => s.front[i])
+  }
+  step(0.04)
+  const clear = [0, 0, 0, 0]
+  assert.deepEqual(step(0.052), clear)
+  assert.deepEqual(step(0.065), clear)
+  assert.deepEqual(step(0.074), clear)
+  step(0.074)
+  const peak = step(0.074)
+  assert(peak[2] > peak[3] && peak[3] > 0)
+  assert.deepEqual(peak.slice(0, 2), [0, 0])
+  // Even aerated backwash cannot draw another line on the two lower rows.
+  for (const h of [0.071, 0.065, 0.055, 0.04]) assert.deepEqual(step(h), peak)
+  for (let j = 0; j < 5; j++) assert.deepEqual(step(0.04, 0), peak)
+  assert(step(0.04, 0)[2] > 0)
+  for (let j = 0; j < 3; j++) step(0.04, 0)
+  assert.deepEqual(step(0.04, 0), clear)
+  assert.deepEqual(step(0.064, 0), clear)
+  step(0.04)
+  step(0.064)
+  assert(step(0.064)[1] > 0)
+  assert.deepEqual(step(0.09), clear)
 })
 test('left and right feet transfer water independently, fade on dry sand and erode under a wave', () => {
   const m = new SurfaceMemory({ sample: () => 0 })

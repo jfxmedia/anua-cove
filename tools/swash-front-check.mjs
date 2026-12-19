@@ -27,7 +27,7 @@ export async function checkSwashFront(page) {
       // Weak current at a coarse shoreline, rising or draining.
       if(k==10||k==11)v=vec2(-.04,0.);
       float rise=k==10?.09:(k==11?-.09:0.);
-      vec4 toe=swashFront(dx,dy,h,k==8?0.:h,v,rise,k==9?0.:1.,.5);
+      vec4 toe=swashFront(dx,dy,h,k==8?0.:h,v,rise,k==9?0.:1.,.5,0.);
       vec4 value=k==2?toe.yxzw:toe;
       if(k==12)value=vec4(swashFoam(toe.zw,.25,.0,.0),
                           swashFoam(toe.zw,.65,1.,.0),

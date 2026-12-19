@@ -189,15 +189,14 @@ export const groundShader = `
   float residue=smoothstep(.0,.09,-depth)*coast.g*coast.g;
   residue=max(residue,stranded*(.27+.53*rill)*sqrt(coast.g));
   vec2 strand=texture2D(grit,pos.xz*.96+.033*vec2(detail,grain)).gb;
-  float lace=strand.x*.88+.55*strand.y;
-  base=mix(base,vec3(.58,.61,.57),residue*.73*smoothstep(.63,1.12,lace));
-  // The edge stays fixed to the grains. Smaller strands go first and
-  // the next sheet of water immediately covers the remaining bubbles.
-  float rim=front.a*(1.-streamBank)*(1.-soil)*(1.-smoothstep(0.,.06,coast.a));
-  float drying=1.-smoothstep(.015,.34,rim);
-  float bubbles=smoothstep(.56,.93,lace+.16*(grain-.5)-.34*drying);
-  float strandedEdge=smoothstep(.0005,.006,-depth)*smoothstep(0.,.012,pos.y);
-  base=mix(base,vec3(.83,.89,.86),.94*strandedEdge*bubbles*(1.-drying));
+  base=mix(base,vec3(.58,.61,.57),residue*.73*smoothstep(.63,1.12,strand.x*.88+.55*strand.y));
+  // The last roll leaves one scalloped rim at its maximum reach.
+  // Grain roughens its outline without extending the backwash web.
+  float lip=front.a*(1.-streamBank)*(1.-soil)*(1.-smoothstep(0.,.06,coast.a));
+  float rim=smoothstep(.29,.64,lip+.29*(grain-.5)+.22*(strand.g-.5));
+  rim*=smoothstep(0.,.012,pos.y)*(1.-smoothstep(.0,.004,depth));
+  float specks=smoothstep(.26,.72,.62*strand.r+.38*grain);
+  base=mix(base,vec3(.75,.81,.77),rim*(.28+.57*specks));
   ao=(1.-coast.b*.76)*(1.-soil*.3)*(1.-.09*micro-.17*print.r);
   float soleMask=max(soleShade(pos,soles.xy,heels[0]),soleShade(pos,soles.zw,heels[1]));
   occ=1.-soil*.14;

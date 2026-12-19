@@ -25,7 +25,7 @@ vec2 swashBead(vec2 p,float time,float pixelWidth){
 // The advancing toe of a thin sheet on sand, below the scale of the
 // breaking crest mesh. Return the extra surface slope, roll and contact.
 export const swashFrontGLSL = `
-vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float rise,float sand,float grain){
+vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float rise,float sand,float grain,float held){
  if(depth>=.025 || column<=.0005 || sand<=.0)return vec4(0.);
  // Invert the screen-space derivatives of (world X,Z,bed depth). Point
  // toward thinner water regardless of camera yaw or framebuffer Y sign.
@@ -41,6 +41,8 @@ vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float ris
  float speed=rise*abs(axis.z)/max(magnitude,max(.07*abs(axis.z),1.e-12));
  float arriving=smoothstep(.012,.036,rise)*smoothstep(.11,.48,speed);
  rush=max(rush,arriving*dot(dir,dir)*smoothstep(-.11,.0,forward));
+ // The foam at the furthest reach survives zero forward speed.
+ rush=max(rush,held*dot(dir,dir));
  // About 8 cm at a 15% depth gradient. Keep the width continuous
  // across mesh edges and fade when a pixel spans most of the roll.
  float span=.012*(.78+.44*grain);
