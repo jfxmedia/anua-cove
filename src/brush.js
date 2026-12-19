@@ -10,7 +10,7 @@ float forestFloor(vec2 p) {
 }
 `
 
-const side = 256
+const side = 384
 export const hingeGLSL = `
 #if defined(FLEX) || defined(SOFT)
 attribute vec4 hinge;
@@ -23,6 +23,7 @@ vec3 turnBlade(vec3 v, vec4 q) {
 }
 float flexPlant(inout vec3 p, inout vec3 n) {
  #ifdef SOFT
+ if(firstBlade==0.)return 0.;
  int slot=int(firstBlade+hinge.w);
  vec3 pivot=(instanceMatrix*vec4(hinge.xyz,1.)).xyz;
  #else
@@ -38,7 +39,7 @@ float flexPlant(inout vec3 p, inout vec3 n) {
 #endif
 `
 
-const key = (x, z) => x + 512 * z
+const key = (x, z) => x + 2048 * z
 const V = T.Vector3
 // Each stalk and blade share a pivot. Sample their actual arc once at plant
 // time. Only the cells swept by the rig and hinges settling back are live.

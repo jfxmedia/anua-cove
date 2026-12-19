@@ -15,6 +15,17 @@ import { probeVertex } from './irradiance.js'
 // The sun and reflection are single-sampled. Ordered coverage keeps their
 // transition gradual as well, without sorting translucent plant clusters.
 const fadeGLSL = `
+#ifdef FLOOR_PATCH
+varying vec4 floorMask;
+void cutFloorPatch(){
+ if(floorMask.w>0.){
+  vec3 cell=fract(floor(floorMask.xyz*64.)*vec3(.1031,.1030,.0973));
+  cell+=dot(cell,cell.yzx+33.33);
+  if(fract((cell.x+cell.y)*cell.z)<floorMask.w)discard;
+ }
+}
+#endif
+
 #ifdef RANGE_FADE
 varying float coverage;
 float threshold(){
@@ -33,6 +44,21 @@ const vert =
 attribute float breeze;
 #endif
 #include <skinning_pars_vertex>
+#ifdef FLOOR_PATCH
+uniform vec3 floorEye;
+varying vec4 floorMask;
+vec4 floorVertex(mat4 placement, vec3 vertex, vec3 eye){
+ float reach=distance(eye,placement[3].xyz);
+ #ifdef BRAKE
+  float fade=smoothstep(21.,27.9,reach);
+ #elif defined(FOLIAGE)
+  float fade=smoothstep(8.,11.92,reach);
+ #else
+  float fade=smoothstep(4.8,7.8,reach);
+ #endif
+ return vec4((placement*vec4(vertex,1.)).xyz,fade);
+}
+#endif
 uniform float t;
 varying float seaLine;
 uniform bool reflected;
@@ -53,7 +79,16 @@ void main(){
  #endif
  tint=vec3(1.);
  #ifdef USE_INSTANCING
-  p=(instanceMatrix*vec4(p,1.)).xyz;
+  #ifdef FLOOR_PATCH
+   floorMask=floorVertex(instanceMatrix,p,floorEye);
+   if(floorMask.w>=1.){
+    gl_Position=vec4(2.,2.,2.,1.);
+    return;
+   }
+   p=floorMask.xyz;
+  #else
+   p=(instanceMatrix*vec4(p,1.)).xyz;
+  #endif
   mat3 m=mat3(instanceMatrix);
   n=m*(n/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])));
  #endif
@@ -66,10 +101,23 @@ void main(){
  pos=(modelMatrix*vec4(p,1.)).xyz;
  norm=normalize(mat3(modelMatrix)*n);
  coord=uv;
+ #if defined(SWARD) && defined(USE_INSTANCING) && !defined(FOLIAGE)
+  // Each pile gets a stable permutation of the first sixteen drawings.
+  // Both the view and shadow pass use the resting position.
+  vec2 tile=uv*vec2(8.,3.);
+  float index=floor(tile.x)+8.*floor(tile.y);
+  float shift=floor(16.*fract(dot(instanceMatrix[3].xz,vec2(.713,.319))));
+  float plate=mod(index+shift,16.);
+  coord=(fract(tile)+vec2(mod(plate,8.),floor(plate/8.)))/vec2(8.,3.);
+ #endif
  #ifdef RANGE_FADE
   vec3 delta=pos-fadeSphere.xyz;
   float end2=fadeSphere.w*fadeSphere.w;
-  coverage=1.-smoothstep(.56*end2,end2,dot(delta,delta));
+  #ifdef DISTANT
+   coverage=smoothstep(end2,1.83*end2,dot(delta,delta));
+  #else
+   coverage=1.-smoothstep(.56*end2,end2,dot(delta,delta));
+  #endif
  #endif
  #ifdef FOLIAGE
   #ifdef FROND
@@ -125,14 +173,19 @@ void main(){
  #endif
  gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
 }`
-const shadow = fadeGLSL + `
+const shadow =
+  fadeGLSL +
+  `
 varying vec2 coord;
 uniform sampler2D albedo;
 void main(){
+ #ifdef FLOOR_PATCH
+  cutFloorPatch();
+ #endif
  #if defined(RANGE_FADE) && defined(FOLIAGE)
  if(coverage<1. && coverage<=threshold())discard;
  #endif
- #if (defined(FOLIAGE) && !defined(GRASS) && !defined(STALK)) || defined(PART_HAIR) || defined(PART_BROWS)
+ #if (defined(FOLIAGE) && !defined(GRASS) && !defined(STALK)) || defined(SWARD) || defined(PART_HAIR) || defined(PART_BROWS)
  if(texture2D(albedo,coord).a<.39)discard;
  #endif
  gl_FragColor=vec4(1.);
@@ -182,6 +235,9 @@ vec3 perturb(vec3 n,vec2 uv,vec3 map){
  return normalize(n*map.z+(T*map.x+B*map.y)*inversesqrt(max(floorLength,max(dot(T,T),dot(B,B)))));
 }
 void main(){
+ #ifdef FLOOR_PATCH
+  cutFloorPatch();
+ #endif
  #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)
   if(reflected && pos.y<seaLine-.018)discard;
  #else
@@ -207,6 +263,9 @@ ${groundShader}
   ao=.68;
   spec=.006;
  #elif defined(CANOPY)
+  #ifdef DISTANT
+   if(coverage<1. && coverage<=threshold())discard;
+  #endif
   vec2 edge=texture2D(grit,pos.xy*.24+pos.z*.068).rg;
   float r=dot(coord,coord);
   if(r>.41+.41*edge.x+.31*edge.y)discard;
@@ -219,7 +278,7 @@ ${groundShader}
   #if defined(GRASS) || defined(STALK)
    vec4 tex=vec4(1.);
   #else
-   #ifdef BARK
+   #if defined(BARK) || defined(SELVA)
     // Break the straight repeats on palm shafts and woody vines. The
     // same continuous coordinates drive colour, relief and tangent frame.
     vec2 field=texture2D(grit,pos.xz*.21+pos.y*vec2(.096,-.137)).rg-.5;
@@ -229,7 +288,7 @@ ${groundShader}
     vec4 tex=texture2D(albedo,coord);
    #endif
   #endif
-  #ifdef FOLIAGE
+  #if defined(FOLIAGE) || defined(SWARD)
    #ifdef BLADE
     float bead=1.-smoothstep(.61,.983,tex.a);
     if(tex.a>.4)tex.a=1.;
@@ -286,7 +345,7 @@ ${groundShader}
   #endif
   float cavity=.5;
   #ifdef NORMAL_MAP
-   #ifdef BARK
+   #if defined(BARK) || defined(SELVA)
     vec4 sampleN=texture2D(normalTex,barkUV);
    #else
     vec4 sampleN=texture2D(normalTex,coord);
@@ -330,7 +389,11 @@ ${groundShader}
     #ifdef BLADE
      bump.xy*=1.-.58*bead*(1.-sat(humidity));
     #endif
-    n=perturb(n,coord,bump);
+    #ifdef SELVA
+     n=perturb(n,barkUV,bump);
+    #else
+     n=perturb(n,coord,bump);
+    #endif
    #endif
   #endif
   #ifdef TRAVELER
@@ -379,7 +442,19 @@ ${groundShader}
    rough=clamp(.72*cavities.g+.125,.36,.88);
    spec=.023;
   #endif
-  #ifdef WOOD
+  #if defined(SELVA) || defined(PACHIRA_WOOD)
+   // Use the measured bark roughness. The tiled bark also carries height,
+   // while the Pachira UV atlas has a scan of the occlusion in each fork.
+   rough=clamp(tex.a,.31,.95);
+   #ifdef SELVA
+    cavity=sat(.47+1.5*(.51-sampleN.a));
+    n=normalize(n-surfaceSlope(n,.003*(sampleN.a-.51)));
+    ao=1.-.29*cavity;
+   #else
+    cavity=1.-sampleN.a;
+    ao=.6+.4*sampleN.a;
+   #endif
+  #elif defined(WOOD)
    // Vertical bark grain and patches of pale crustose lichen on the
    // sheltered, upper faces of mature forks. No extra texture bindings.
    vec2 grainUV=vec2(.67*pos.x+.52*pos.z,.27*pos.y-.18*pos.z);
@@ -617,6 +692,10 @@ ${groundShader}
     float papery=step(.5,coord.x)*(1.-step(.75,coord.x));
     rough=mix(.37+.11*(1.-humidity),.82,papery);
     spec=mix(.032,.013,papery);
+   #elif defined(SWARD)
+    float tip=fract(3.*coord.y);
+    ao=.60+.38*smoothstep(.03,.87,tip);
+    tissue=.76-.31*step(.75,coord.x);
    #elif defined(COMPOUND)
     ao=.73+.25*fract(2.*coord.y);
     rough=.445;
@@ -627,6 +706,10 @@ ${groundShader}
     ao=.46+.49*smoothstep(0.,.86,coord.y);
     base*=vec3(.9,.98,.88);
    #endif
+  #endif
+  #if defined(SWARD) && defined(NORMAL_MAP)
+   rough=clamp(sampleN.a,.34,.97);
+   spec=.022;
   #endif
  #endif
  // Keep shadow bias on the geometric surface. Filter the sharpest
@@ -760,7 +843,7 @@ ${groundShader}
  if(advancedLight&&!reflected){
   // Keep the leaf coverage output intact for MSAA. Other surfaces get
   // an estimate of how much light should respond to local occlusion.
-  #ifndef FOLIAGE
+  #if !defined(FOLIAGE) && !defined(SWARD)
    alpha=.80*indirectRatio(indirectPart,col);
   #endif
  }
@@ -774,7 +857,23 @@ export function makeSurface(u, textures, id, flags = []) {
   const use = Object.fromEntries(flags.map((f) => [f, 1]))
   if (!u.multisample.value) use.MOBILE = 1
   if (textures[textureId + '-n']) use.NORMAL_MAP = 1
-  if (['blade', 'musa', 'epiphyte', 'parlor', 'frond', 'pachira'].includes(textureId)) use.LEAF_MASK = 1
+  if (
+    [
+      'blade',
+      'musa',
+      'epiphyte',
+      'parlor',
+      'frond',
+      'pachira',
+      'ramon',
+      'monstera',
+      'quequeste',
+    ].includes(textureId)
+  )
+    use.LEAF_MASK = 1
+  if (textureId === 'selva') use.SELVA = 1
+  if (textureId === 'pachira-wood') use.PACHIRA_WOOD = 1
+  if (textureId === 'sward') use.SWARD = 1
   if (asset?.arm) use.PACKED_ARM = 1
   if (id === 'pebble') use.PEBBLE = 1
   if (use.FLEX || use.SOFT || (use.BARK && !use.COCONUT)) use.RANGE_FADE = 1
@@ -797,7 +896,7 @@ export function makeSurface(u, textures, id, flags = []) {
       uniforms,
       defines: depth ? { ...use, SUN_PASS: 1 } : use,
       colorWrite: !depth,
-      alphaToCoverage: Boolean(use.FOLIAGE && !depth && u.multisample.value),
+      alphaToCoverage: Boolean((use.FOLIAGE || use.SWARD) && !depth && u.multisample.value),
       side: flags.includes('DOUBLE') || depth ? T.DoubleSide : T.FrontSide,
       vertexShader: (use.LOCAL_COLOR ? 'attribute vec3 shade;\n' : '') + vert,
       fragmentShader: depth ? shadow : frag,

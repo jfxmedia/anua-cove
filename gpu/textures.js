@@ -90,7 +90,7 @@ export function mipLevelCount(t, w, h) {
   return 1 + (Number.isFinite(lod) && lod >= 0 ? Math.min(last, Math.ceil(lod)) : last)
 }
 
-// Brush contacts provide component ranges in a 256 by 256 quaternion map.
+// Brush contacts provide component ranges in a 384 by 384 quaternion map.
 // Merge nearby rows and bound the number of queue writes even in dense scrub.
 export function writeChangedRows(ranges, stride, write) {
   ranges.sort((a, b) => a.start - b.start)

@@ -1,3 +1,4 @@
+import { mountainHeight, nearestTrail } from './mountain.js'
 import { carve, gradeBanks } from './spring-layout.js'
 export const inlandShift = 5.25
 // Metres, Y up. The sea lies towards negative Z. Positions are in tile-local space.
@@ -115,7 +116,7 @@ export const verge = (x, z) => abs(x - station(z)) - station(z, 2)
 export function pigments(x, z, y) {
   const grove = groveWeight(x, z)
   if (grove > 0) {
-    const distance = abs(x - crossing(z))
+    const distance = z < 25 ? abs(x - crossing(z)) : (nearestTrail(x, z)?.distance ?? 6)
     const worn = (1 - smooth(0.34, 1.22, distance + 0.16 * sin(z * 1.37))) * smooth(18, 25, z)
     const forest = smooth(0.38, 0.93, y + 0.082 * sin(z * 0.6 + x * 0.9))
     const wet = 0.51 + 0.19 * sin(0.26 * x - 0.4 * z) + 0.19 * cos(0.62 * x + 0.21 * z)
@@ -252,6 +253,19 @@ function islandBed(x, z, raised) {
 }
 
 export function land(x, z) {
+  const foot = smooth(25, 43, z) * smooth(-28, -4, x) * (1 - smooth(46, 58, z) * (1 - smooth(7, 31, x)))
+  const blend = Math.max(foot, smooth(49, 69, x), smooth(57, 81, z) * smooth(7, 35, x))
+  if (!blend) return coveHeight(x, z)
+  const path = nearestTrail(x, z)
+  let height = mountainHeight(x, z)
+  if (blend < 1) {
+    const base = coveHeight(x, z)
+    height = base + (height - base) * blend
+  }
+  if (path) height += (path.height - height) * (1 - smooth(0.52, 2.1, path.distance)) * smooth(25, 33, z)
+  return height
+}
+function coveHeight(x, z) {
   return gradeBanks(x, z, islandBed(x, z, true))
 }
 

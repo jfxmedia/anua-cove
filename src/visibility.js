@@ -56,6 +56,17 @@ function instances(mesh, selection) {
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
     mesh.instanceColor.setUsage(T.DynamicDrawUsage)
   }
+  // Mountain rows span more than a kilometre. Reject whole selection
+  // words before visiting individual instances. Keep indices stable for
+  // contact pivots, resident GPU transforms and each shadow/mirror pass.
+  const groups = []
+  if (boxes.length >= 256) {
+    for (let j = 0; j < boxes.length; j += 32) {
+      const group = new T.Box3()
+      for (let k = j; k < Math.min(j + 32, boxes.length); k++) group.union(boxes[k])
+      groups.push(group)
+    }
+  }
   return (frustum, layer) => {
     const bounds = boxes
     let count = 0,
@@ -69,6 +80,10 @@ function instances(mesh, selection) {
       if (selection && (j & 31) === 0) {
         selection[word] = count
         selection[word + 1] = 0
+      }
+      if (groups.length && (j & 31) === 0 && !frustum.intersectsBox(groups[j >>> 5])) {
+        j += 31
+        continue
       }
       if ((layer === 2 && box.max.y < -0.046) || !frustum.intersectsBox(box)) continue
       if (selection) selection[word + 1] |= 1 << (j & 31)
@@ -292,7 +307,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     else if (flags.LOCAL_COLOR && mesh.geometry.index && mesh.geometry.index.count > 2800) {
       const index = tileIndex(
         mesh.geometry,
-        flags.GROUND ? 2.6 : 1.85,
+        mesh.userData.tileSize ?? (flags.GROUND ? 2.6 : 1.85),
         (b, indices, start, count) =>
           motionBounds(b, flags, mesh.geometry.attributes.hinge, indices, start, count),
         multiDraw ? mesh : null,
@@ -314,10 +329,31 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     else if (flags.MUSA) reach = 42
     else if (flags.FLEX || flags.SOFT) reach = 30
     reach = mesh.userData.foliageRange ?? reach
+    if (mesh.userData.minRange) {
+      const activate = job
+      // Test the far corner so a crown tile is never removed while
+      // one of its cards is still contributing to the transition.
+      mesh.userData.fadeSphere = new T.Vector4(0, 0, 0, mesh.userData.minRange)
+      fades.push(mesh.userData.fadeSphere)
+      const far = new T.Vector3(),
+        axes = ['x', 'y', 'z']
+      const distant = {
+        intersectsBox(box) {
+          if (!distant.volume.intersectsBox(box)) return false
+          for (const axis of axes)
+            far[axis] = Math.max(origin[axis] - box.min[axis], box.max[axis] - origin[axis])
+          return far.lengthSq() > mesh.userData.minRange ** 2
+        },
+      }
+      job = (volume, layer) => {
+        distant.volume = volume
+        activate(volume === all ? volume : distant, layer)
+      }
+    }
     if (Number.isFinite(reach)) {
       // Material instances can be shared by beds with different reaches.
       // Keep one eye and one end distance per draw, including sun and mirror.
-      if (flags.FLEX || flags.SOFT || flags.BARK) {
+      if (flags.RANGE_FADE || flags.FLEX || flags.SOFT || flags.BARK) {
         mesh.userData.fadeSphere = new T.Vector4(0, 0, 0, reach)
         fades.push(mesh.userData.fadeSphere)
       }

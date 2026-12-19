@@ -1,3 +1,4 @@
+import { trailStart } from './mountain.js'
 import { islandClock, formatTime, isNight, referenceHour, hourMs } from './day.js'
 import {
   autoResolution,
@@ -64,7 +65,9 @@ async function main() {
   const caps = renderer.capabilities
   const slots = `Per stage · ${caps.enabledTextures} of ${caps.maxTextures} textures, ${caps.enabledSamplers} of ${caps.maxSamplers} samplers enabled`
   $('textureLimits').textContent =
-    slots + ' · ' + (caps.separateSea ? 'Separate foam and ripple maps' : 'Foam and ripples in one array')
+    slots +
+    ' · ' +
+    (caps.separateSea ? 'Separate foam and ripple maps' : 'Foam and ripples in one array')
   stage('Preparing light and water', 62)
   await new Promise(requestAnimationFrame)
   loaded.study = createStudy()
@@ -545,7 +548,13 @@ async function main() {
     $(id).onclick = fn
   // Chrome may suppress the synthetic click after a drag or a second
   // finger. Act at touch-down, including while the stick is held.
-  for (const [id, action] of Object.entries({ jump, drop, bigWave, swapView: toggleView, gi: toggleGI })) {
+  for (const [id, action] of Object.entries({
+    jump,
+    drop,
+    bigWave,
+    swapView: toggleView,
+    gi: toggleGI,
+  })) {
     $(id).addEventListener('pointerdown', (event) => {
       if (event.pointerType === 'touch') {
         event.preventDefault()
@@ -645,6 +654,16 @@ async function main() {
   const defaultStart = 'cove'
   const start = params.get('start') || defaultStart
   const starts = new Map([
+    ['ascent', trailStart(12)],
+    ['fig-young', trailStart(205, 2.768, 0.092)],
+    ['fig', trailStart(243, -1.58, 0.18)],
+    ['fig-roots', trailStart(622, -0.993, 0.406)],
+    ['fig-upper', trailStart(778, 3.138, 0.454)],
+    ['palmeral', trailStart(588)],
+    ['selva', trailStart(895)],
+    ['dunes', [255.3, -95.8, 2.66, -0.27, 2.22, 0]],
+    ['ridge', trailStart(820)],
+    ['summit', trailStart(-1)],
     ['cove', [-5.83, 2.27, -0.888, -0.292, 2.22, 30]],
     ['east', [11.58, -0.52, 0.16, -0.82, 16.4, 32]],
     ['beach', [-5.1, 1.51, 0.245, -0.43, 1.3, 18]],

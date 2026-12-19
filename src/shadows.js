@@ -72,7 +72,7 @@ export function sunShadows(world, u, compact) {
     render(renderer, hour, visibility, player = target) {
       // Follow continuously in light space. Quantize the two transverse
       // axes in whole texels so walking cannot slide the shadow samples.
-      target.set(player.x, 2, player.z)
+      target.set(player.x, Math.max(2, player.y ?? 2), player.z)
       const sun = u.sun.value
       right.set(sun.z, 0, -sun.x).normalize()
       up.crossVectors(sun, right)

@@ -80,6 +80,12 @@ export function materialArrays(renderer, tex) {
     tex['dune-n'],
     tex.earth,
     tex['earth-n'],
+    tex.clay,
+    tex['clay-n'],
+    tex.humus,
+    tex['humus-n'],
+    tex.duff,
+    tex['duff-n'],
   ])
   const layers = [tex.capillary, tex['shore-bubbles']]
   if (!renderer.capabilities?.separateSea) layers.push(tex.foam)

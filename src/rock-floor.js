@@ -1,3 +1,4 @@
+import { walkingSurface } from './trail-stones.js'
 import { nearby } from './collisions.js'
 import { land, clamp } from './coast.js'
 
@@ -5,7 +6,7 @@ import { land, clamp } from './coast.js'
 // surface, and the body's reference plane follows the pelvis during a mantle.
 export function standingHeight(p) {
   if (p.climb) return p.climb.base + p.climb.body[1] - 0.92
-  return p.support ? p.supportY : land(p.x, p.z)
+  return p.support ? p.supportY : walkingSurface(p.x, p.z)
 }
 
 // At a lip the next stride can be over empty space. Limit the reach until
@@ -26,7 +27,7 @@ export function onFootprint(o, x, z, pad = 0.255) {
 // overlapping proxies, follow the highest real support under the soles.
 // Only restore ordinary ground collision when clear of the entire group.
 export function trackRock(p, x0, z0, oldFloor, dt) {
-  const ground = land(p.x, p.z)
+  const ground = walkingSurface(p.x, p.z)
   let y = ground,
     support = null,
     overlap = null
