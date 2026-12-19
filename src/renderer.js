@@ -95,7 +95,7 @@ export function createView(renderer, loaded) {
   plant(env, tile.palms)
   const garden = groundCover(env)
   env.flush()
-  easternForest(env)
+  easternForest(env, indirect.stampCrown)
   const updateFloor = trailFloor(world, env)
   const boat = moor(env, u)
   indexObstacles(colliders)
@@ -261,8 +261,12 @@ export function createView(renderer, loaded) {
         mirrorCam.matrixWorldInverse,
       )
     }
-    visibility.cameras(camera, mirrorCam, refresh, brush.active)
-    updateFloor(camera, visibility.eye)
+    // A trunk can retract the third-person boom by metres in one frame.
+    // Follow the traveler for range fades and cell residency, but always
+    // use the actual lens for projection and frustum culling.
+    const anchor = player.third && !flight ? player : camera.position
+    visibility.cameras(camera, mirrorCam, refresh, brush.active, anchor)
+    updateFloor(anchor, visibility.floor)
     sample?.mark('shadows')
     shadows.render(renderer, hour, visibility, observer)
     sample?.mark('caustics')

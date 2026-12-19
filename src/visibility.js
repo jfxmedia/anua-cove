@@ -279,12 +279,17 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
   const contact = new T.Box3()
   let needsMirror = true,
     activeContact = false
-  const moving = {
+  // The trail floor shares one list between the eye and the moving map.
+  // A sweep includes the original bounds at t=0 and offscreen casters
+  // whose shadows reach either view. The rest of the scenery has separate lists.
+  const floor = {
     intersectsBox: (b) =>
-      sun.intersectsBox(b) &&
-      (shadowReach(b, eye.planes, light) || (needsMirror && shadowReach(b, mirror.planes, light))),
+      shadowReach(b, eye.planes, light) || (needsMirror && shadowReach(b, mirror.planes, light)),
   }
-  function cameras(main, reflection, refresh = true, active = null) {
+  const moving = {
+    intersectsBox: (b) => sun.intersectsBox(b) && floor.intersectsBox(b),
+  }
+  function cameras(main, reflection, refresh = true, active = null, anchor = main.position) {
     // Use pivot locations even during paused flight. Include springs that
     // are still settling and allow for Float32 hinge quantization.
     activeContact = !!active?.size
@@ -294,7 +299,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       contact.expandByScalar(0.001)
     }
     needsMirror = refresh
-    origin.copy(main.position)
+    origin.copy(anchor)
     for (const sphere of fades) sphere.set(origin.x, origin.y, origin.z, sphere.w)
     viewVolume(main, eye)
     if (refresh) viewVolume(reflection, mirror)
@@ -391,6 +396,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       for (const activate of jobs[layer]) activate(all, layer)
     },
     eye,
+    floor,
     get mirror() {
       return needsMirror ? mirror : null
     },

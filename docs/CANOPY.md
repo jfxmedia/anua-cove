@@ -17,6 +17,12 @@ The filter uses the current frame only. It is an original WebGL 2 implementation
 - An offline bake samples 256 × 192 × 24 points at 25 cm spacing. Each above-ground sample traces 48 short directions against alpha-tested plants and solid surfaces. Nearby blockers carry more weight within 86 cm. At runtime a single-channel 3D texture adds 1.125 MiB of probe data. Only foliage vertices inside the field sample it. Existing coarse occlusion counts toward the result. The field describes resting plants. Screen-space contact shading and live shadows follow motion.
 - Thicker pockets of humid air catch light passing through gaps. The effect uses the existing shadow samples. The camera adjusts more slowly when entering shade, limits daytime brightening and retains the extra adaptation range at night.
 
+## Running under the eastern canopy
+
+The original sky probes end near the cove. As the eastern forest is planted, `crown-cover.js` records overlapping crown coverage and top height on a two-metre grid. The vertex shader blends between the probe field and this grid at the edge of the bake. The trail and vegetation use the same shelter estimate where the detailed shadow projection fades out. This is an approximation of overhead cover. It cannot resolve individual gaps or the direction of a low sun.
+
+In third person the traveler's position controls foliage distance and trail cells. The camera still determines the view. Keep floor plants whose shadows reach the frame even if their leaves are offscreen. Test a run across a cell boundary and a camera retraction against a trunk. Check the trail ahead as well as the plants at the edge of the frame.
+
 ## Rebuilding the assets
 
 The prepared versions ship with the game. To regenerate the original maps, use the repository Node version and dependencies. Rebuilding the shelter field also requires a C++17 compiler with OpenMP and Intel Embree 4 development files. Use a fresh scratch directory.

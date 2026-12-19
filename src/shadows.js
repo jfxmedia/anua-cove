@@ -7,7 +7,10 @@ import * as T from 'three'
 export function sunShadows(world, u, compact) {
   const key = new T.OrthographicCamera(-20, 20, 20, -20, 0.4, 79)
   const target = new T.Vector3(0, 2, 6)
-  const fixedCenter = target.clone()
+  const fixedCenter = target.clone(),
+    fixedRight = new T.Vector3(),
+    fixedUp = new T.Vector3(),
+    shift = new T.Vector3()
   const right = new T.Vector3(),
     up = new T.Vector3()
   const size = compact ? 1536 : 3072
@@ -85,13 +88,19 @@ export function sunShadows(world, u, compact) {
       key.lookAt(target)
       key.updateMatrixWorld()
       u.lightVP.value.multiplyMatrices(key.projectionMatrix, key.matrixWorldInverse)
-      // Both surface and mist fades finish at 18 m. Keep at least
-      // 0.5 m of filter guard in the 20 m fixed map between refreshes.
+      // Measure each axis of the cached projection independently. The
+      // 18 m receiver fade leaves a 2 m border on each side, even on
+      // diagonals. Reserve 0.5 m and keep the original depth guard.
+      shift.subVectors(target, fixedCenter)
       if (
         cachedDirection.distanceToSquared(sun) >= 0.00028 ** 2 ||
-        fixedCenter.distanceToSquared(target) > 1.5 ** 2
+        Math.abs(shift.dot(fixedRight)) > 1.5 ||
+        Math.abs(shift.dot(fixedUp)) > 1.5 ||
+        Math.abs(shift.dot(cachedDirection)) > 1.5
       ) {
         fixedCenter.copy(target)
+        fixedRight.copy(right)
+        fixedUp.copy(up)
         u.fixedVP.value.copy(u.lightVP.value)
         draw(renderer, 1, fixed, visibility)
         passes.static++

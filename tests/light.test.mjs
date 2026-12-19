@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
+import { crownCover, ridge } from '../src/crown-cover.js'
 import { atmosphere } from '../src/atmosphere.js'
 import { layout, islandLayout, leafLayout } from '../src/probe-layout.js'
 import { irradiance } from '../src/irradiance.js'
@@ -57,13 +58,16 @@ test('Sky and leaf visibility fields decode within WebGL 2 limits', async () => 
     assert.equal(leaf.data.length, leaf.width * leaf.height * leaf.depth)
     assert(leaf.data.some((a) => a > 100) && leaf.data.some((a) => a === 0))
     for (let i = 0; i < leaf.data.length; i += 997) assert.equal(leaf.data[i], near.data[4 * i])
-    assert.equal(field.bytes, nx * ny * nz * 4 + island.data.length + leaf.data.length)
+    const ridgeBytes = 2 * ridge.width * ridge.height
+    assert.equal(u.ridgeCover.value.image.data.length, ridgeBytes)
+    assert.equal(field.bytes, nx * ny * nz * 4 + island.data.length + leaf.data.length + ridgeBytes)
     const open = (x, z) => island.data[4 * (x + 50 + island.width * (z + 33 + island.height * 5))]
     assert(open(0, 62) > open(-5, 35))
     assert.deepEqual(Object.keys(u), [
       'leafShelter',
       'canopyLight',
       'islandSky',
+      'ridgeCover',
       'bounceMap',
       'bounceKey',
     ])
@@ -120,4 +124,29 @@ test('Leaf transmission fits in the existing normal maps, independently of cover
     assert(Math.max(...levels) >= 200 && Math.max(...levels) <= 246, species)
     assert(levels.size >= 10, species)
   }
+})
+
+test('eastern canopy shade follows overlapping crowns and leaves clearings open', () => {
+  const { stamp, texture } = crownCover()
+  const { width, height, data } = texture.image
+  const i = Math.floor((698 - ridge.x) / ridge.pitch)
+  const j = Math.floor((95 - ridge.z) / ridge.pitch)
+  const x = ridge.x + (i + 0.5) * ridge.pitch
+  const z = ridge.z + (j + 0.5) * ridge.pitch
+  const k = 2 * (j * width + i)
+  assert.equal(data[k], 0)
+  stamp(x, z, 137, 6)
+  const first = data[k]
+  assert(0 < data[k + 4] && data[k + 4] < data[k + 2] && data[k + 2] < first)
+  assert.equal(data[k + 6], 0)
+  stamp(x, z, 112, 6)
+  assert(data[k] > first)
+  assert.equal(data[k + 1], 137)
+  stamp(x, z, 142, 6)
+  assert.equal(data[k + 1], 142)
+  for (let n = 0; n < 10; n++) stamp(x, z, 142, 6)
+  assert.equal(data[k], 255)
+  assert.equal(data[0], 0)
+  assert.equal(data[2 * width * height - 2], 0)
+  texture.dispose()
 })

@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { layout, islandLayout, leafLayout, bounceLayout } from './probe-layout.js'
+import { crownCover, ridge } from './crown-cover.js'
 import { wrapHour } from './day.js'
 import { uniform } from './atmosphere.js'
 const { nx, nz, ny, pitch, origin } = layout
@@ -68,11 +69,14 @@ export function irradiance(u, image, islandImage, shelterImage) {
   u.leafShelter = uniform(shelter)
   u.canopyLight = uniform(sky)
   u.islandSky = uniform(island)
+  const crowns = crownCover()
+  u.ridgeCover = uniform(crowns.texture)
   u.bounceMap = uniform(null)
   u.bounceKey = uniform(-1)
   let loaded = null
   let enabled = false
   return Object.freeze({
+    stampCrown: crowns.stamp,
     get mode() {
       return enabled ? 'on' : 'off'
     },
@@ -81,6 +85,7 @@ export function irradiance(u, image, islandImage, shelterImage) {
         sky.image.data.byteLength +
         island.image.data.byteLength +
         shelter.image.data.byteLength +
+        crowns.texture.image.data.byteLength +
         (loaded?.image.data.byteLength ?? 0)
       )
     },
@@ -105,12 +110,14 @@ export function irradiance(u, image, islandImage, shelterImage) {
       sky.dispose()
       island.dispose()
       shelter.dispose()
+      crowns.texture.dispose()
     },
   })
 }
 export const probeVertex = `
 #ifndef SUN_PASS
 uniform highp sampler3D canopyLight,islandSky;
+uniform sampler2D ridgeCover;
 #ifdef FOLIAGE
 uniform highp sampler3D leafShelter;
 #endif
@@ -153,11 +160,21 @@ void incidentLight(vec3 p,vec3 n){
 
  vec3 q=(p.xzy+.17*n.xzy-vec3(${islandLayout.origin.join(',')}))/${islandLayout.pitch.toFixed(1)};
  vec3 border=(q+.5)/vec3(${islandLayout.nx}.,${islandLayout.nz}.,${islandLayout.ny}.);
- vec4 wide=texture(islandSky,border);
- wide.yz-=vec2(128./255.);
  float outer=max(abs(2.*border.x-1.),abs(2.*border.y-1.));
  float fade=max(smoothstep(.87,1.,outer),smoothstep(.8,1.,border.z));
- wide=mix(wide,vec4(1.,0.,0.,0.),fade);
+ // Beyond the cove bake, substitute a single filtered two-channel
+ // vertex read. Let treetops emerge into sunlight above the understory.
+ vec4 wide=vec4(1.,0.,0.,0.);
+ if(fade<1.){
+  wide=texture(islandSky,border);
+  wide.yz-=vec2(128./255.);
+ }
+ if(fade>0.){
+  vec2 st=(p.xz-vec2(${ridge.x}.,${ridge.z}.))/vec2(${ridge.width * ridge.pitch}.,${ridge.height * ridge.pitch}.);
+  vec2 crown=texture2D(ridgeCover,st).rg;
+  float cover=crown.r*smoothstep(0.,7.,255.*crown.g-p.y);
+  wide=mix(wide,vec4(1.-.72*cover,0.,0.,0.),fade);
+ }
  bouncedLight(q,fade);
  roomLight=wide;
  if(valid>0.){
