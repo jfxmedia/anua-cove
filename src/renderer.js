@@ -1,3 +1,4 @@
+import { ridgeTrees } from './ridge-trees.js'
 import { easternForest } from './eastern-forest.js'
 import { trailFloor } from './trail-floor.js'
 import { moor } from './marisol.js'
@@ -96,6 +97,7 @@ export function createView(renderer, loaded) {
   const garden = groundCover(env)
   env.flush()
   easternForest(env, indirect.stampCrown)
+  ridgeTrees(env, indirect.stampCrown)
   const updateFloor = trailFloor(world, env)
   const boat = moor(env, u)
   indexObstacles(colliders)

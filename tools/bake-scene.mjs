@@ -1,3 +1,4 @@
+import { ridgeTrees } from '../src/ridge-trees.js'
 import { easternForest } from '../src/eastern-forest.js'
 import { wetAssets } from '../src/wet-assets.js'
 // Export the actual high-detail, rest-pose cove to the offline Embree tracer.
@@ -67,6 +68,7 @@ plant(env, tile.palms)
 groundCover(env)
 env.flush()
 if (island) easternForest(env)
+ridgeTrees(env, null, !island)
 scene.updateMatrixWorld()
 const byMat = new Map()
 scene.traverse((o) => {

@@ -53,8 +53,13 @@ ForestSample forestScan(float layer, mat2 axis, float scale, vec2 at, vec2 dx, v
  bump.xy=.5+slope*vec2(1.,-1.);
  return ForestSample(textureGrad(terrainMaps,vec3(uv,layer),u,w),bump);
 }
-vec4 groundMap(float layer, vec2 uv){
- return texture(terrainMaps,vec3(uv,layer));
+// Take derivatives before wrapping atlas UVs or branching on material.
+struct BiomeTap { vec2 uv; vec2 dx; vec2 dy; };
+BiomeTap terrainTap(vec2 uv){
+ return BiomeTap(uv,dFdx(uv),dFdy(uv));
+}
+vec4 groundMap(float layer, BiomeTap tap){
+ return textureGrad(terrainMaps,vec3(tap.uv,layer),tap.dx,tap.dy);
 }
 uniform vec2 printCenter;
 uniform vec3 heels[2];
@@ -68,8 +73,6 @@ float soleShade(vec3 p,vec2 middle,vec3 heel){
  float planted=1.-smoothstep(.075,.16,heel.y-p.y);
  return planted*(1.-smoothstep(.0004,.0072,dot(d,d)));
 }
-// Compute derivatives before wrapping atlas UVs or branching on material.
-struct BiomeTap { vec2 uv; vec2 dx; vec2 dy; };
 BiomeTap biomeTap(vec2 uv,vec2 tile){
  return BiomeTap(.5*tile+.0078125+fract(uv)*.484375,dFdx(uv)*.484375,dFdy(uv)*.484375);
 }
@@ -98,6 +101,7 @@ export const groundShader = `
   // Damp mineral earth shows through litter along the inland tread.
   // The cove and spring retain the original sand transition.
   float upland=max(smoothstep(25.,38.,pos.z),smoothstep(40.,64.,pos.x))*smoothstep(.85,2.,pos.y);
+  float forest=max(smoothstep(28.,36.,pos.z),smoothstep(50.,65.,pos.x))*smoothstep(1.35,2.45,pos.y);
   soil=mix(soil,1.,upland);
   float dry=smoothstep(-.16,.73,pos.y+macro*.37+detail*.27-.33);
   float shelly=smoothstep(.21,.9,tint.b+feather+.18*(dapple-.5))*smoothstep(.05,.32,pos.y);
@@ -124,21 +128,31 @@ export const groundShader = `
   #ifndef MOBILE
    // Close to the eye, use the measured variation in relief to shift
    // the albedo and normal together. Keep UVs continuous at atlas seams.
-   vec2 moveUV=shift*(1.-smoothstep(-.03,.24,depth));
-   uv+=moveUV*.0053*(groundMap(SAND_RELIEF,uv).a-.52);
-   sandUV+=moveUV*.0034*(groundMap(DUNE_RELIEF,sandUV).a-.52);
-   soilUV+=moveUV*.007*(groundMap(SOIL_RELIEF,soilUV).a-.52);
-   duv+=moveUV*.011*(biomeTex(strataN,biomeTap(duv,vec2(0.))).a-.52);
-   shellUV+=moveUV*.009*(biomeTex(strataN,biomeTap(shellUV,vec2(1.))).a-.52);
+   BiomeTap sandBed=terrainTap(uv),duneBed=terrainTap(sandUV),soilBed=terrainTap(soilUV);
+   BiomeTap mulchBed=biomeTap(duv,vec2(0.)),shellBed=biomeTap(shellUV,vec2(1.));
+   if(forest<1. && nearDetail>0.){
+    vec2 moveUV=shift*(1.-smoothstep(-.03,.24,depth));
+    uv+=moveUV*.0053*(groundMap(SAND_RELIEF,sandBed).a-.52);
+    sandUV+=moveUV*.0034*(groundMap(DUNE_RELIEF,duneBed).a-.52);
+    soilUV+=moveUV*.007*(groundMap(SOIL_RELIEF,soilBed).a-.52);
+    duv+=moveUV*.011*(biomeTex(strataN,mulchBed).a-.52);
+    shellUV+=moveUV*.009*(biomeTex(strataN,shellBed).a-.52);
+   }
   #endif
-  vec4 a=groundMap(SAND_COLOR,uv), b=groundMap(DUNE_COLOR,sandUV);
-  a.rgb*=vec3(1.49,1.55,1.63);
-  b.rgb*=vec3(1.04,1.104,1.21);
-  vec4 surface=mix(a,b,.27+.51*dry);
-  surface.rgb*=.87+.23*macro;
-  vec4 bumps=mix(groundMap(SAND_RELIEF,uv),groundMap(DUNE_RELIEF,sandUV),dry*.58);
+  // Inland, the forest scans completely replace the beach layers.
+  // Keep the original coast samples through the entire transition.
+  vec4 surface=vec4(0.),bumps=vec4(0.);
+  BiomeTap sandTap=terrainTap(uv),duneTap=terrainTap(sandUV);
+  if(forest<1.){
+    vec4 a=groundMap(SAND_COLOR,sandTap), b=groundMap(DUNE_COLOR,duneTap);
+    a.rgb*=vec3(1.49,1.55,1.63);
+    b.rgb*=vec3(1.04,1.104,1.21);
+    surface=mix(a,b,.27+.51*dry);
+    surface.rgb*=.87+.23*macro;
+    bumps=mix(groundMap(SAND_RELIEF,sandTap),groundMap(DUNE_RELIEF,duneTap),dry*.58);
+  }
   BiomeTap shellTap=biomeTap(shellUV,vec2(1.));
-  if(shelly>0. && soil<1.){
+  if(shelly>0. && soil<1. && forest<1.){
     vec4 gritColor=biomeTex(strata,shellTap);
     gritColor.rgb*=vec3(1.24,1.29,1.31);
     vec4 gritNormal=biomeTex(strataN,shellTap);
@@ -150,8 +164,7 @@ export const groundShader = `
   BiomeTap mulchTap=biomeTap(duv,vec2(0.));
   BiomeTap decayTap=biomeTap(duv*1.29,vec2(1.,0.));
   BiomeTap shootsTap=biomeTap(muv,vec2(0.,1.));
-  vec2 soilDx=dFdx(soilUV),soilDy=dFdy(soilUV);
-  float forest=max(smoothstep(28.,36.,pos.z),smoothstep(50.,65.,pos.x))*smoothstep(1.35,2.45,pos.y);
+  BiomeTap soilTap=terrainTap(soilUV);
   if(soil>0. && forest<1.){
     // Raised fragments of curled litter persist where the different
     // ground materials interleave. Fine humus settles in the hollows.
@@ -166,9 +179,9 @@ export const groundShader = `
     mulch=mix(mulch,shoots,damp*.79);
     coverN=mix(coverN,biomeTex(strataN,decayTap),rot*.66);
     coverN=mix(coverN,biomeTex(strataN,shootsTap),damp*.79);
-    vec4 humus=textureGrad(terrainMaps,vec3(soilUV,SOIL_COLOR),soilDx,soilDy);
+    vec4 humus=groundMap(SOIL_COLOR,soilTap);
     humus.rgb*=vec3(1.06,1.035,.99);
-    vec4 dirtNormal=textureGrad(terrainMaps,vec3(soilUV,SOIL_RELIEF),soilDx,soilDy);
+    vec4 dirtNormal=groundMap(SOIL_RELIEF,soilTap);
     mat=sat(mat+1.63*(coverN.a-dirtNormal.a)*mat*(1.-mat));
     surface=mix(surface,mix(humus,mulch,mat),soil);
     bumps=mix(bumps,mix(dirtNormal,coverN,mat),soil);
@@ -181,28 +194,41 @@ export const groundShader = `
   float litter=0.;
   if(forest>0.){
     vec2 parallax=shift*(1.-smoothstep(3.,6.,length(pos-cameraPosition)));
+    float edge=tint.r+.35*(grain-.5)+.32*(detail-.5)+.29*(dapple-.5);
     ForestSample clay=forestScan(CLAY,mat2(.8,.6,-.6,.8),.77,drift,across,along,parallax,.011);
     ForestSample peat=forestScan(HUMUS,mat2(.6,-.8,.8,.6),.425,drift,across,along,parallax,.019);
-    ForestSample shed=forestScan(LEAVES,mat2(1.),.435,drift,across,along,parallax,.026);
-    // Change the dominant layer at thicket scale. A second orientation
-    // conceals repeats across wide banks and keeps the normal frame aligned.
-    float patchMix=smoothstep(.34,.65,dapple*.38+detail*.62);
-    if(patchMix>0.){
-      ForestSample fold=forestScan(LEAVES,mat2(-.6,.8,-.8,-.6),.514,drift,across,along,parallax,.024);
-      patchMix=smoothstep(.21,.79,patchMix+.86*(fold.relief.a-shed.relief.a));
-      shed.surface=mix(shed.surface,fold.surface,patchMix);
-      shed.relief=mix(shed.relief,fold.relief,patchMix);
+    // On the trodden strip, stony soil breaks through the finer clay.
+    // Vary the footprint and orientation while keeping each normal aligned.
+    float gravel=smoothstep(.397,.607,.51*detail+.29*macro+.20*dapple)*(1.-smoothstep(.32,.73,edge));
+    if(gravel>0.){
+      ForestSample patchSoil=forestScan(SOIL_COLOR,mat2(.28,-.96,.96,.28),.56,drift,across,along,parallax,.013);
+      gravel=sat(gravel+3.2*gravel*(1.-gravel)*(patchSoil.relief.a-clay.relief.a));
+      patchSoil.surface.rgb*=vec3(.77,.79,.85);
+      clay.surface=mix(clay.surface,patchSoil.surface,gravel);
+      clay.relief=mix(clay.relief,patchSoil.relief,gravel);
     }
-    float edge=tint.r+.35*(grain-.5)+.32*(detail-.5)+.29*(dapple-.5);
     float pocket=smoothstep(.39,.78,edge+.35*(macro-.5)+.45*(peat.relief.a-clay.relief.a));
     vec4 bank=mix(clay.surface,peat.surface,pocket);
     vec4 bankN=mix(clay.relief,peat.relief,pocket);
-    float lip=edge+.42*(shed.relief.a-bankN.a);
-    litter=smoothstep(.64,.94,lip);
     bank.rgb*=mix(vec3(1.36,1.10,.89),vec3(1.50,1.53,1.55),pocket);
-    shed.surface.rgb*=vec3(1.22,1.28,1.24);
-    surface=mix(surface,mix(bank,shed.surface,litter),forest);
-    bumps=mix(bumps,mix(bankN,shed.relief,litter),forest);
+    // The highest leaf only adds .42 to the lip. Below .64-.42 even
+    // the highest possible fragment cannot reach the centre of the path.
+    if(edge>.22){
+      ForestSample shed=forestScan(LEAVES,mat2(1.),.435,drift,across,along,parallax,.026);
+      float patchMix=smoothstep(.34,.65,dapple*.38+detail*.62);
+      if(patchMix>0.){
+        ForestSample fold=forestScan(LEAVES,mat2(-.6,.8,-.8,-.6),.514,drift,across,along,parallax,.024);
+        patchMix=sat(patchMix+3.2*patchMix*(1.-patchMix)*(fold.relief.a-shed.relief.a));
+        shed.surface=mix(shed.surface,fold.surface,patchMix);
+        shed.relief=mix(shed.relief,fold.relief,patchMix);
+      }
+      litter=smoothstep(.64,.94,edge+.42*(shed.relief.a-bankN.a));
+      shed.surface.rgb*=vec3(1.22,1.28,1.24);
+      bank=mix(bank,shed.surface,litter);
+      bankN=mix(bankN,shed.relief,litter);
+    }
+    surface=mix(surface,bank,forest);
+    bumps=mix(bumps,bankN,forest);
   }
   base=linearize(surface.rgb)*(.89+.19*detail)*(.925+.14*grain);
   base*=mix(vec3(1.),mix(vec3(.69,.49,.32),vec3(.36,.53,.39),mat),upland*(1.-forest));
@@ -252,8 +278,11 @@ export const groundShader = `
   slope.y=-slope.y;
   slope.xy*=1.+.09*soil;
   #ifndef MOBILE
-   vec2 sandFine=groundMap(SAND_RELIEF,location*2.68).rg*2.-1.;
-   slope.xy+=vec2(sandFine.x,-sandFine.y)*.22*nearDetail*(1.-soil);
+   BiomeTap fineTap=terrainTap(location*2.68);
+   if(nearDetail>0. && soil<1.){
+    vec2 sandFine=groundMap(SAND_RELIEF,fineTap).rg*2.-1.;
+    slope.xy+=vec2(sandFine.x,-sandFine.y)*.22*nearDetail*(1.-soil);
+   }
   #endif
   float bedMark=streamBank*smoothstep(.013,.148,depth);
   // Crossbeds from successive small shifts of the sandy channel bed.

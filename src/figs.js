@@ -6,7 +6,7 @@ import { foliageBed } from './botany.js'
 import { trunk } from './collisions.js'
 import { onTree } from './lianas.js'
 import { route, nearestTrail } from './mountain.js'
-import { stones } from './trail-stones.js'
+import { limestoneSteps, stones } from './trail-stones.js'
 const offset = (n, t, e, s = 0) => new Vector3(n.x + e * Math.cos(t), n.y + s, n.z + e * Math.sin(t))
 const points = (n, t) =>
   Array.from(
@@ -389,66 +389,6 @@ function figWood(env) {
     finish,
   }
 }
-const stoneMesh = () => ({
-  p: [],
-  indices: [],
-  uv: [],
-  tone: [],
-})
-function addStone(env, mesh, name, material, range) {
-  const object = env.add(geometry(mesh.p, mesh.indices, mesh.uv, mesh.tone), material, true, false)
-  object.name = name
-  object.userData.foliageRange = range
-}
-function ring(mesh, points, count, cap = false, reverse = false) {
-  const o = points.length,
-    A = mesh.p.length / 3
-  for (let r = 0; r < o; r++) {
-    const [a, Q, D] = points[r],
-      P = Math.max(0, Math.sin(a * 5 + D * 3) * Math.cos(Q * 6 - D * 4))
-    if (
-      (mesh.p.push(a, Q, D),
-      reverse
-        ? mesh.uv.push((4 * r) / o, Q * 0.55)
-        : mesh.uv.push(a * 0.74 + Q * 0.37, D * 0.74 - Q * 0.51),
-      mesh.tone.push(count * (1 - 0.69 * P), count * 1.15, count * (1.24 - 0.79 * P)),
-      !cap)
-    ) {
-      const c = A + r,
-        l = A + ((r + 1) % o)
-      mesh.indices.push(c - o, c, l, l, l - o, c - o)
-    }
-  }
-}
-function cap(mesh, count) {
-  const start = mesh.p.length / 3 - count
-  for (let s = 1; s < count - 1; s++) mesh.indices.push(start, start + s + 1, start + s)
-}
-function limestoneSteps(mesh) {
-  const random = rng(4901)
-  for (const { x: e, z: s, top: i, rim: o } of stones) {
-    const A = 0.98 + 0.69 * random(),
-      r = o.map(([a, Q]) => [a, i - 0.015 - 0.038 * random(), Q])
-    ring(
-      mesh,
-      r.map(([a, Q, D]) => [a, Math.min(Q - 0.14, land(a, D) - 0.16), D]),
-      0.24,
-      true,
-    )
-    ring(mesh, r, A * 0.74)
-    ring(
-      mesh,
-      o.map(([a, Q]) => [e + (a - e) * 0.89, i, s + (Q - s) * 0.89]),
-      A,
-    )
-    ring(
-      mesh,
-      o.map(([a, Q]) => [e + (a - e) * 0.68, i, s + (Q - s) * 0.68]),
-      A * 1.08,
-    )
-    cap(mesh, o.length)
-  }
-}
 function boulder(mesh, host, station, exposed) {
   const random = rng(station * 8191),
     floor = land(host.x, host.z),
@@ -458,8 +398,14 @@ function boulder(mesh, host, station, exposed) {
     Q = 0.61 + random() * 0.35,
     D = (random() - 0.5) * 0.46,
     P = 2.6 + random() * 4.8
+  // Narrow solution grooves descend from the shoulder into the damp foot.
+  // The roots grow over this same fluted surface.
+  const groove = (l, t) =>
+    Math.max(0, Math.cos(6 * l + 0.45 * Math.sin(2 * l + 3 * t) + station)) ** 3 *
+    (1 - smooth(0.63, 1, t))
   function surface(l, U, h = 0) {
-    const g = 1 + 0.078 * Math.sin(5 * l + station) + 0.065 * Math.cos(3 * l + U * 3),
+    const g =
+        1 + 0.078 * Math.sin(5 * l + station) + 0.065 * Math.cos(3 * l + U * 3) - 0.075 * groove(l, U),
       f = spread * g * (1 - 0.52 * U ** P - 0.145 * U) + h,
       u = f * Math.cos(l - angle) + spread * (0.19 + D * U),
       w = (Q * f + (1 - Q) * h) * Math.sin(l - angle)
@@ -470,22 +416,38 @@ function boulder(mesh, host, station, exposed) {
     )
   }
   if (exposed) {
-    for (const U of [-1, 0, 0.29, 0.59, 0.78, 0.91, 1]) {
-      const h = Array.from(
-        {
-          length: 24,
-        },
-        (g, f) => {
-          const u = surface((f * 2 * Math.PI) / 24, Math.max(0, U))
-          if (U < 0) {
-            u.y = Math.min(u.y, land(u.x, u.z)) - 0.64
-          }
-          return u.toArray()
-        },
-      )
-      ring(mesh, h, 0.51 + 0.77 * Math.max(0, U), U < 0, true)
+    const count = 32
+    const centre = new Vector3()
+    for (const level of [-1, 0, 0.26, 0.54, 0.74, 0.88, 0.96, 1]) {
+      const t = Math.max(0, level)
+      const start = mesh.p.length / 3
+      // Project the cap as a disc with continuous grain around the sides.
+      // The old cylindrical wrap pinched the entire cap into one UV row.
+      const r = 0.81 * (spread * (1 - 0.7 * t ** P) + rise * (1 - t) + (level < 0 ? 0.64 : 0))
+      for (let i = 0; i < count; i++) {
+        const a = (i * 2 * Math.PI) / count
+        const p = surface(a, t)
+        if (level < 0) p.y = Math.min(p.y, land(p.x, p.z)) - 0.64
+        if (level === 1) centre.add(p)
+        mesh.p.push(p.x, p.y, p.z)
+        mesh.uv.push(r * Math.cos(a - angle), r * Math.sin(a - angle))
+        const damp = groove(a, t)
+        const light = (0.44 + 0.62 * smooth(-0.15, 0.9, level)) * (1 - 0.29 * damp)
+        mesh.tone.push(light * (1 - 0.16 * damp), light, light * (0.99 - 0.22 * damp))
+        if (level >= 0) {
+          const j = start + i
+          const k = start + ((i + 1) % count)
+          mesh.indices.push(j - count, j, k, k, k - count, j - count)
+        }
+      }
     }
-    cap(mesh, 24)
+    centre.divideScalar(count)
+    const end = mesh.p.length / 3
+    mesh.p.push(centre.x, centre.y + 0.046 * spread, centre.z)
+    mesh.uv.push(0, 0)
+    mesh.tone.push(1.07, 1.05, 1)
+    for (let i = 0; i < count; i++)
+      mesh.indices.push(end, end - count + ((i + 1) % count), end - count + i)
   }
   return {
     surface,
@@ -510,10 +472,9 @@ const figSites = [
   [1007, 0.87, true],
 ]
 export function figOrchard(env, hosts) {
-  const mesh = stoneMesh(),
+  const mesh = limestoneSteps(),
     wood = figWood(env),
     bed = foliageBed(env)
-  limestoneSteps(mesh)
   const growth = []
   for (const [A, r, a] of figSites) {
     const [Q, D] = route[A]
@@ -539,13 +500,14 @@ export function figOrchard(env, hosts) {
       ...h,
     })
   }
-  addStone(
-    env,
-    mesh,
-    'Buried limestone',
-    env.material('earth', ['DOUBLE', 'LOCAL_COLOR', 'WOOD', 'RANGE_FADE']),
-    38,
+  const rock = env.add(
+    geometry(mesh.p, mesh.indices, mesh.uv, mesh.tone),
+    env.material('earth', ['DOUBLE', 'LOCAL_COLOR', 'LIMESTONE', 'RANGE_FADE']),
+    true,
+    false,
   )
+  rock.name = 'Buried limestone'
+  rock.userData.foliageRange = 38
   wood.finish()
   bed.finish('Fig foliage and bark gardens', 31, true)
   return {
