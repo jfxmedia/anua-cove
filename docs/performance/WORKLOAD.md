@@ -54,13 +54,23 @@ The subsequent renderer update retains the full water grid, world, textures, cam
 - The caustic map only needs levels 0 through 4. The highest sample is 3.82, with trilinear filtering. Reflections need levels 0 through 5, covering both the ocean footprint and rough sand. WebGPU allocates and generates those levels only. Revisit these bounds when changing any consumer, including the water comparison shaders.
 - The light projector builds typed position, slope and index buffers directly in [ray-grid.js](../../src/ray-grid.js). Its 640 × 800 cells retain the original two oriented triangles each. It saves 10,268,820 bytes of position-independent normal and UV arrays at construction. Those attributes were unused by this shader. The 6 × 16 cell blocks keep related wave calculations close in index order. This order is specific to additive light projection. The normal scenery order stays intact.
 
-Run `node tools/ray-grid-study.mjs` to compare the original and blocked orders after tile grouping. A 32-entry FIFO model needs 673,194 vertex evaluations instead of 1,088,000. Batches of 128 triangles reduce modeled evaluations by 12.5%. A 128-entry FIFO regresses by 5.8%. The models span different assumptions about vertex reuse. They cannot identify the device's actual cache or predict GPU milliseconds.
+The original comparison of plane and blocked orders with 1.6 m tiles reduced modeled vertex evaluations from 1,088,000 to 673,194 with a 32-entry FIFO. Batches of 128 triangles reduced modeled evaluations by 12.5%. A 128-entry FIFO regressed by 5.8%.
 
 Chromium with SwiftShader compared the same 12 small views on WebGPU and WebGL 2 against `9d0195a`, plus three larger WebGPU views against the earlier reference. Final RGB, draw counts and triangle counts matched in all 27 pairs. Across the 12 small WebGPU frames, the render pass count fell from 497 to 389. Downsampling accounted for the entire difference, from 216 passes to 108. These frames all refreshed the mirror. The removed mip levels cover few pixels. The benefit to test is reduced pass setup and synchronization. Both versions created 100 WebGPU render pipelines by the first measured view and zero additional pipelines during the sequence.
 
 Reordering additive caustic draws can change intermediate rounding. Comparing level zero before filtering found nine values that differed by one 8-bit step across the 12 WebGPU scenes. One was in the look back view and eight in the dive. None affected displayed RGB in these tests.
 
 For device validation, repeat the same coast walk at the same output and internal sizes. Compare caustics, scenery, lighting and sea timings separately. Check the first turn, leaf cutouts, moving reflections, wave edges and the submerged view. Compare both average and P95 time after sustained play.
+
+## Mobile projector and foam shading
+
+The 0.8 m square visibility tiles split six-column strips across tile boundaries. Grouping rays in strips six cells wide and one metre long keeps more shared vertices together. Every triangle still contributes all three corners to the bounds. Refraction margins, slope sampling and map resolution stay unchanged. Narrower strips can increase CPU visibility checks, so compare both CPU and GPU timings on device.
+
+Run `node tools/ray-grid-study.mjs` for the 512 × 640 grid or pass `320` or `640` as the column count. With the entire 512-column grid visible, a 32-entry FIFO model falls from 466,336 to 423,169 vertex evaluations (9.3%). Across the tested FIFO and batch sizes the reduction ranges from 2.3% to 11.5%. These models cannot predict phone frame time.
+
+Foam sheets compute derivatives across the whole pixel group, then skip bubble sampling and lighting wherever the existing opacity or depth test rules out coverage. Bubble relief can only reduce film opacity. The falling crest also defers shadow filtering until after the cutout.
+
+Against `07bd41f`, four noon views in Chromium WebGPU on SwiftShader matched every displayed RGB pixel at 85% scale (734 × 1328, Balanced, adaptive reflections, 4× MSAA). Three frames turning toward the sea and one looking down into the shallows submitted 2,750 to 4,380 fewer projector triangles per frame. Software timings varied by view. Physical phone performance remains unmeasured.
 
 ## References
 

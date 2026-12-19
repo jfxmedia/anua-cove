@@ -137,9 +137,6 @@ export function spillingCrests(scene, params, shore, sheets) {
           vec3 normal=normalize(cross(dFdx(point),dFdy(point)));
           if(dot(normal,eye)<0.)normal=-normal;
           normal=normalize(normal+.4*(ripple-.5)+.35*chop.xyx);
-          float lit=visibility(point,vec3(0.,1.,0.));
-          float gloss=pow(max(0.,dot(reflect(-eye,normal),sun)),105.);
-          float through=pow(max(0.,dot(-eye,sun)),2.);
           float under=smoothstep(.61,.75,s);
           float edge=s+.12*(cells.g-.5)+.08*chop.y;
           float roll=smoothstep(.35,.55,edge)*(1.-smoothstep(.62,.76,edge));
@@ -167,14 +164,17 @@ export function spillingCrests(scene, params, shore, sheets) {
           float holes=smoothstep(.49,.76,cells.r+.14*ripple.r)*(1.-web)*streak*fold;
           foam*=1.-.71*holes;
           foam=sat(foam*sat(foamAmount));
-          vec3 caps=sheetRelief(point,film,foam);
-          foam*=caps.x;
           // Air cuts holes through the thin edge during free fall. Hide
           // the trailing return as the film tears open at impact.
           float tumble=smoothstep(.26,.88,fold)*smoothstep(.4,.65,s);
           float pores=smoothstep(.29,.58,.42*cells.r+.27*ripple.g+.31*cells.b);
           weight*=mix(1.,max(rim,max(pores,max(veil,spilling)))*(1.-.8*holes),tumble);
+          vec3 caps=sheetRelief(point,film,foam,weight>=.04);
           if(weight<.04)discard;
+          foam*=caps.x;
+          float lit=visibility(point,vec3(0.,1.,0.));
+          float gloss=pow(max(0.,dot(reflect(-eye,normal),sun)),105.);
+          float through=pow(max(0.,dot(-eye,sun)),2.);
           float glancing=pow(1.-sat(dot(eye,normal)),4.);
           vec3 body=mix(vec3(.036,.19,.16),vec3(.21,.52,.44),.13+.34*roll+.47*cells.r);
           body*=ambient+direct*lit*(.14+.53*through+.32*max(0.,dot(normal,sun)));
@@ -231,7 +231,7 @@ export function spillingCrests(scene, params, shore, sheets) {
           alpha=sheet.y*smoothstep(.20,.39,sheet.x)*(.37+.27*seam+.36*airFill);
         }
         if(impact)airFill*=sat(foamAmount);
-        vec3 caps=sheetRelief(point,uv,sat(airFill));
+        vec3 caps=sheetRelief(point,uv,sat(airFill),alpha>=.015);
         airFill*=caps.x;
         if(alpha<.015)discard;
         vec3 eye=normalize(cameraPosition-point);

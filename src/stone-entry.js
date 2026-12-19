@@ -75,8 +75,9 @@ export function stoneEntry(waterScene, uniforms, swash) {
         vec3 n=normalize(cross(dFdx(point),dFdy(point)));
         n=normalize(n+.34*vec3(fold.x,pores.g-.5,fold.y));
         float froth=smoothstep(.24,.96,aeration.y+.32*aeration.z);
-        vec3 caps=sheetRelief(point,uv,froth*holes);
-        if(alpha<.015||gl_FragCoord.z>texture2D(depth,gl_FragCoord.xy/size).r)discard;
+        bool visible=alpha>=.015 && gl_FragCoord.z<=textureLod(depth,gl_FragCoord.xy/size,0.).r;
+        vec3 caps=sheetRelief(point,uv,froth*holes,visible);
+        if(!visible)discard;
         vec3 eye=normalize(cameraPosition-point);
         vec3 ray=reflect(-eye,n);
         float fres=pow(1.-clamp(abs(dot(n,eye)),.0,1.),4.);
