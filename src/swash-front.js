@@ -22,6 +22,11 @@ vec2 swashBead(vec2 p,float time,float pixelWidth){
 }
 `
 
+// Water column at the toe. A stranded rim must fit inside even the
+// narrow side of this roll as the grain pattern crosses it.
+export const toeDepth = 0.012
+export const narrowToe = 0.78
+
 // The advancing toe of a thin sheet on sand, below the scale of the
 // breaking crest mesh. Return the extra surface slope, roll and contact.
 export const swashFrontGLSL = `
@@ -45,7 +50,7 @@ vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float ris
  rush=max(rush,held*dot(dir,dir));
  // About 8 cm at a 15% depth gradient. Keep the width continuous
  // across mesh edges and fade when a pixel spans most of the roll.
- float span=.012*(.78+.44*grain);
+ float span=${toeDepth}*(${narrowToe}+.44*grain);
  // Locate the tip at the visible sand. A near occluder in deeper
  // water cannot create a new edge from the view ray alone.
  float scale=sand*rush*smoothstep(.0005,.0018,column)*(1.-smoothstep(.012,.025,depth))
