@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { launchGpu } from './browser.mjs'
 import { land } from '../src/coast.js'
+import { covePose } from './cove-start.mjs'
 const remote = process.env.COVE_URL
 const base = remote || 'http://127.0.0.1:3000/'
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy
@@ -59,8 +60,9 @@ try {
     })
     const data = (report[step] = await state())
     console.log(step, data)
-    assert.deepEqual(data.pos, [-2.68, land(-2.68, 0.85) + 1.62, 0.85])
-    assert.deepEqual(data.angles, [-0.53, -0.35])
+    const [x, z, yaw, pitch] = covePose
+    assert.deepEqual(data.pos, [x, land(x, z) + 1.62, z])
+    assert.deepEqual(data.angles, [yaw, pitch])
     assert.equal(data.time, '12:00')
     assert.deepEqual(data.eye, data.pos)
     assert.equal(data.webgpu, true)
@@ -78,7 +80,8 @@ try {
     await page.keyboard.up('w')
     const changed = (report.changed = await state())
     console.log('changed', changed)
-    assert(changed.third && changed.pos[2] < data.pos[2] - 0.5)
+    const forward = (x - changed.pos[0]) * Math.sin(yaw) + (z - changed.pos[2]) * Math.cos(yaw)
+    assert(changed.third && forward > 0.5)
     assert.notDeepEqual(changed.eye, changed.pos)
     assert.equal(changed.firstSelected, 'false')
     assert.equal(changed.webgpu, true)
