@@ -4,139 +4,212 @@ import { smooth, rng, land } from './coast.js'
 import { geometry } from './geometry.js'
 import { onTree } from './lianas.js'
 import { nearestTrail } from './mountain.js'
+
+// Sweep a tapered petiole into the blade. The narrow stalk stripe must
+// stay separate from the blade UVs even where their geometry meets.
+function petiole(start, steps, indices, section, vertex) {
+  const sides = 5
+  for (let row = 0; row <= steps; row++) {
+    const t = row / steps
+    const [x, y, radius, u, width, v] = section(t)
+    for (let i = 0; i < sides; i++) {
+      const angle = (2 * Math.PI * i) / sides
+      vertex(
+        x + radius * Math.cos(angle),
+        y,
+        radius * Math.sin(angle),
+        u + (width * i) / (sides - 1),
+        v,
+        0.55 + 0.4 * t,
+        0.19 * t,
+      )
+      if (row) {
+        const a = start + sides * row + i
+        const b = start + sides * row + ((i + 1) % sides)
+        indices.push(a - sides, a, b - sides, b - sides, a, b)
+      }
+    }
+  }
+  const end = start + steps * sides
+  for (let i = 1; i < sides - 1; i++) indices.push(end, end + i + 1, end + i)
+}
+
 export function aroid(climbing, variant) {
-  const random = rng(40713 + 2139 * variant + (climbing ? 349 : 0)),
-    position = [],
+  const random = rng(40713 + 2139 * variant + (climbing ? 349 : 0))
+  const position = [],
     uv = [],
     indices = [],
     colors = [],
     breeze = [],
-    blades = climbing ? 1 : 4 + variant
-  for (let P = 0; P < blades; P++) {
-    let vertex = function (H, I, k, z, L, G, F) {
-      position.push(cosA * H - sinA * k, I, sinA * H + cosA * k)
-      uv.push(z, L)
-      colors.push(G * tone * (0.81 + 0.17 * age), G * tone, G * tone * (0.65 + 0.24 * age))
-      breeze.push(F)
+    starts = []
+  const blades = climbing ? 1 : 4 + variant
+  for (let i = 0; i < blades; i++) {
+    const angle = climbing ? 0 : i * 2.4 + 0.29 * random()
+    const cosA = Math.cos(angle),
+      sinA = Math.sin(angle)
+    const tone = 0.78 + 0.35 * random()
+    const age = climbing ? 0.5 : i / blades
+    const reach = climbing ? 0.36 + 0.21 * random() : 0.055 + 0.26 * age
+    const rise = climbing ? 0.14 + 0.22 * random() : (0.71 + 0.16 * random()) * (1 - 0.46 * age)
+    const span = climbing ? 0.59 + 0.17 * random() : 0.39 + 0.12 * random()
+    const tilt = climbing ? -0.49 - 0.39 * random() : 0.87 - 1.2 * age
+    const plate = variant % 2
+    // Anchor in solid tissue just past the basal sinus on each plate.
+    const joint = climbing ? (plate ? 235 / 860 : 151 / 610) : 0.385
+    const curl = (random() - 0.5) * 0.81,
+      roll = (random() - 0.5) * 0.43
+    function vertex(x, y, z, u, v, brightness, wind) {
+      position.push(cosA * x - sinA * z, y, sinA * x + cosA * z)
+      uv.push(u, v)
+      const light = brightness * tone
+      colors.push(light * (0.81 + 0.17 * age), light, light * (0.65 + 0.24 * age))
+      breeze.push(wind)
     }
-    const angle = climbing ? 0 : P * 2.4 + 0.29 * random(),
-      cosA = Math.cos(angle),
-      sinA = Math.sin(angle),
-      tone = 0.78 + 0.35 * random(),
-      age = climbing ? 0.5 : P / blades,
-      reach = climbing ? 0.36 + 0.21 * random() : 0.055 + 0.26 * age,
-      rise = climbing ? 0.14 + 0.22 * random() : (0.71 + 0.16 * random()) * (1 - 0.46 * age),
-      span = climbing ? 0.59 + 0.17 * random() : 0.39 + 0.12 * random(),
-      tilt = climbing ? -0.49 - 0.39 * random() : 0.87 - 1.2 * age,
-      plate = variant % 2,
-      B = climbing ? (plate ? 235 / 860 : 151 / 610) : 0.363,
-      x = (random() - 0.5) * 0.81,
-      C = (random() - 0.5) * 0.43,
-      start = position.length / 3
-    for (let H = 0; H <= 4; H++) {
-      const I = H / 4
-      for (let k = 0; k < 4; k++) {
-        const z = (k * Math.PI) / 2,
-          L = (climbing ? 0.014 : 0.009) * (1 - 0.45 * I)
-        if (
-          (vertex(
-            reach * I ** 1.27 - L * Math.sin(z),
-            rise * I + 0.065 * Math.sin(Math.PI * I),
-            L * Math.cos(z),
-            climbing ? 0.0025 : 0.011,
-            0.2 + I * 0.6,
-            0.55 + 0.4 * I,
-            I * 0.19,
-          ),
-          H)
-        ) {
-          const G = start + 4 * H + k,
-            F = start + 4 * H + ((k + 1) % 4)
-          indices.push(G - 4, F - 4, F, F, G, G - 4)
+    const start = position.length / 3
+    starts.push(start)
+    petiole(
+      start,
+      3,
+      indices,
+      (t) => [
+        reach * t ** 1.27,
+        rise * t + 0.065 * Math.sin(Math.PI * t),
+        (climbing ? 0.014 : 0.009) * (1 - 0.45 * t),
+        climbing ? 0.001 : 0.004,
+        climbing ? 0.003 : 0.015,
+        0.2 + 0.6 * t,
+      ],
+      vertex,
+    )
+    const cols = climbing ? 8 : 4,
+      rows = climbing ? 10 : 6
+    for (let row = 0; row <= rows; row++) {
+      const v = row <= 2 ? (joint * row) / 2 : joint + ((1 - joint) * (row - 2)) / (rows - 2)
+      const t = v - joint
+      const pitch = tilt - 0.53 * t
+      for (let col = 0; col <= cols; col++) {
+        const u = col / cols,
+          side = 2 * u - 1
+        const across = side * span * (climbing ? 0.49 : 0.35)
+        // The two lobes cup behind the petiole. Roll the margins under
+        // along the midrib and let the two edges twist independently.
+        const fold =
+          span *
+          (0.074 * Math.abs(side) -
+            0.157 * side * side +
+            0.08 * side * side * smooth(0, joint, -t) +
+            0.027 * side * side * Math.sin(16 * v + variant + side) +
+            side * (roll + curl * t) * 0.47)
+        vertex(
+          reach + span * t * Math.cos(pitch) - Math.sin(pitch) * fold,
+          rise + span * t * Math.sin(pitch) + Math.cos(pitch) * fold,
+          across + curl * t * t * span * 0.26,
+          climbing ? 0.5 * (plate + 0.014 + 0.98 * u) : 0.025 + 0.974 * u,
+          0.002 + 0.996 * v,
+          0.82 + 0.2 * v,
+          0.19 + 0.58 * Math.abs(t) + 0.24 * Math.abs(side),
+        )
+        if (row && col) {
+          const k = position.length / 3 - 1
+          indices.push(k - cols - 2, k - 1, k, k, k - cols - 1, k - cols - 2)
         }
       }
     }
-    const E = climbing ? 8 : 4,
-      y = climbing ? 10 : 6,
-      b = position.length / 3
-    for (let H = 0; H <= y; H++) {
-      const I = H <= 2 ? (B * H) / 2 : B + ((1 - B) * (H - 2)) / (y - 2),
-        k = I - B,
-        z = tilt - 0.53 * k
-      for (let L = 0; L <= E; L++) {
-        const G = L / E,
-          F = 2 * G - 1,
-          R = F * span * (climbing ? 0.49 : 0.35),
-          S =
-            span *
-            (0.074 * Math.abs(F) -
-              0.157 * F * F +
-              0.02 * F * F * Math.sin(16 * I + variant) +
-              F * (C + x * k) * 0.47)
-        if (
-          (vertex(
-            reach + span * k * Math.cos(z) - Math.sin(z) * S,
-            rise + span * k * Math.sin(z) + Math.cos(z) * S,
-            R + x * k * k * span * 0.26,
-            climbing ? 0.5 * (plate + 0.014 + 0.98 * G) : 0.025 + 0.974 * G,
-            0.002 + 0.996 * I,
-            0.82 + 0.2 * I,
-            0.19 + 0.58 * Math.abs(k) + 0.24 * Math.abs(F),
-          ),
-          H && L)
-        ) {
-          const Y = position.length / 3 - 1
-          indices.push(Y - E - 2, Y - 1, Y, Y, Y - E - 1, Y - E - 2)
-        }
-      }
-    }
-    const M = b + 2 * (E + 1) + E / 2
-    indices.push(M, start + 16, start + 17)
   }
-  const Q = geometry(position, indices, uv, colors)
-  Q.setAttribute('breeze', new Float32BufferAttribute(breeze, 1))
-  return Q
+  const model = geometry(position, indices, uv, colors)
+  model.setAttribute('breeze', new Float32BufferAttribute(breeze, 1))
+  model.userData.frondStarts = starts
+  return model
 }
+
 export function heliconia(variant) {
   const positions = [],
     uv = [],
     indices = [],
     colors = [],
-    random = rng(403735 + variant * 19)
-  for (let A = 0; A < 7; A++) {
-    const r = A * Math.PI + 0.34 * (random() - 0.5),
-      a = A / 6,
-      Q = 0.72 - 0.47 * a,
-      D = 0.66 + 0.34 * random(),
-      P = 0.083 + 0.05 * random(),
-      c = 0.13 * (random() - 0.5),
-      l = positions.length / 3
-    for (let U = 0; U <= 11; U++) {
-      const h = Math.max(0, (U - 2) / 9),
-        g = 1.4 - 1.03 * a - (0.18 + 0.8 * a) * h,
-        f = 0.085 * a * Math.min(1, U / 2) + D * h * Math.cos(g),
-        u = Q * Math.min(1, U / 2) + D * h * Math.sin(g),
-        w = U <= 2 ? 0.016 : 0.004 + P * Math.sin(Math.PI * h ** 0.8) ** 0.64
-      for (let d = 0; d <= 4; d++) {
-        const p = d * 0.5 - 1,
-          B = w * p + c * h * h,
-          x = w * (0.24 * Math.abs(p) - 0.58 * p * p + 0.22 * p * Math.sin(6 * h + r)),
-          C = f - x * Math.sin(g)
-        positions.push(
-          C * Math.cos(r) - B * Math.sin(r),
-          u + x * Math.cos(g),
-          C * Math.sin(r) + B * Math.cos(r),
+    starts = []
+  const random = rng(403735 + variant * 19)
+  // Two ranks of overlapping sheaths. Inner leaves are upright and
+  // tightly folded. Older outer blades open out and dip toward the path.
+  for (let i = 0; i < 7; i++) {
+    const angle = i * Math.PI + 0.34 * (random() - 0.5)
+    const cosA = Math.cos(angle),
+      sinA = Math.sin(angle)
+    const age = i / 6
+    const rise = 0.72 - 0.47 * age
+    const length = 0.66 + 0.34 * random()
+    const width = 0.083 + 0.05 * random()
+    const drift = 0.13 * (random() - 0.5)
+    const reach = 0.024 + 0.083 * age
+    const start = positions.length / 3
+    starts.push(start)
+    function vertex(x, y, z, u, v, light) {
+      positions.push(x * cosA - z * sinA, y, x * sinA + z * cosA)
+      uv.push(u, v)
+      colors.push(0.86 * light, light, 0.68 * light)
+    }
+    petiole(
+      start,
+      2,
+      indices,
+      (t) => [
+        reach * (0.24 + 0.76 * t * t),
+        rise * t,
+        (0.016 + 0.008 * age) * (1 - 0.63 * t),
+        0.77 + i * 0.023,
+        0.062,
+        // MUSA wind phase uses V. Match the base of the blade at this seam.
+        0.012 + 0.788 * (1 - t),
+      ],
+      vertex,
+    )
+    let x = reach,
+      y = rise
+    const plate = i < 2 ? 0 : 1
+    const steps = 9
+    for (let j = 0; j <= steps; j++) {
+      const t = j / steps
+      const pitch = 1.4 - 0.92 * age - (0.28 + 1.19 * age) * smooth(0.04, 1, t)
+      if (j) {
+        x += (length * Math.cos(pitch)) / steps
+        y += (length * Math.sin(pitch)) / steps
+      }
+      const mid = 0.25 * (plate + 0.5)
+      const v = 0.012 + 0.972 * t
+      if (j === steps) {
+        const tip = positions.length / 3
+        vertex(x, y, drift, mid, v, 0.8)
+        for (let k = tip - 5; k < tip - 1; k++) indices.push(k, tip, k + 1)
+        break
+      }
+      const half = 0.012 * (1 - t) + width * Math.sin(Math.PI * t ** 0.85) ** 0.67
+      for (let k = 0; k <= 4; k++) {
+        const side = k * 0.5 - 1
+        const pleat = Math.sin(15 * t + angle + side + variant)
+        const fold =
+          half *
+          (0.28 * Math.abs(side) -
+            (0.23 + 0.45 * age) * side * side +
+            0.22 * side * Math.sin(6 * t + angle) +
+            0.07 * side * side * pleat)
+        vertex(
+          x - fold * Math.sin(pitch),
+          y + fold * Math.cos(pitch),
+          half * side * (1 + 0.04 * pleat) + drift * t * t,
+          mid + side * 0.1175,
+          v,
+          0.64 + 0.16 * t + 0.1 * side,
         )
-        uv.push(((A < 2 ? 0 : 1) + 0.5 + p * (U <= 2 ? 0.025 : 0.47)) * 0.25, 0.012 + 0.972 * h)
-        const v = 0.64 + 0.16 * h + 0.1 * p
-        if ((indices.push(v * 0.86, v, v * 0.68), U && d)) {
-          const m = l + 5 * U + d
-          colors.push(m - 6, m - 1, m, m, m - 5, m - 6)
+        if (j && k) {
+          const m = positions.length / 3 - 1
+          indices.push(m - 6, m - 1, m, m, m - 5, m - 6)
         }
       }
     }
   }
-  return geometry(positions, colors, uv, indices)
+  const model = geometry(positions, indices, uv, colors)
+  model.userData.frondStarts = starts
+  return model
 }
 export function understorySpecies(x, z, light, fallback) {
   if (x < 195) return fallback
@@ -253,6 +326,14 @@ export function litter(kind, variant) {
           k = v + (p * (1 - Math.cos(B * H))) / B,
           z = (p * Math.sin(B * H)) / B - 0.036,
           L = C * (0.015 + 1 - H ** 1.65)
+        // Spend the last triangle of each grass blade on a true point.
+        // The saved vertices pay for the extra bend on the nearby ferns.
+        if (M === b) {
+          const tip = position.length / 3
+          vertex(w * k, z, d * k, E, 0.5, 1, y, 1.01)
+          indices.push(tip - 2, tip - 1, tip)
+          continue
+        }
         for (let G = 0; G < 2; G++) {
           const F = G ? 1 : -1
           vertex(
@@ -328,46 +409,62 @@ export function litter(kind, variant) {
   }
   return c
 }
+// Pixel limits measured on the five fronds in fern.webp. The paired
+// margins at each station follow the unequal pinnae on either side of
+// the rachis, leaving a filter gutter before the neighbouring scan.
 const fernPlates = [
-  [169, 975, 178, 108, 83],
-  [392, 783, 380, 19, 85],
-  [621, 516, 618, 21, 69],
-  [590, 993, 570, 518, 69],
-  [814, 923, 806, 128, 81],
+  [169, 975, 178, 108, 83, 2, [77, 87, 40, 5], [35, 77, 60, 25]],
+  [392, 783, 380, 19, 85, 25, [81, 59, 18, 9], [74, 82, 65, 34]],
+  [621, 516, 618, 21, 69, 1, [123, 69, 57, 7], [22, 67, 41, 7]],
+  [590, 993, 570, 518, 69, 0, [39, 67, 40, 3], [28, 71, 52, 25]],
+  [814, 923, 806, 102, 81, 0, [46, 96, 51, 22], [22, 47, 57, 19]],
 ]
+const stations = [0, 0.31, 0.66, 1]
+
 export function fernBrake(variant) {
-  const random = rng(27023 + variant * 4051),
-    position = [],
+  const random = rng(27023 + variant * 4051)
+  const position = [],
     indices = [],
     uv = [],
     colors = [],
     breeze = []
-  for (let a = 0; a < 11; a++) {
-    const Q = a * 2.4 + random(),
-      D = Math.cos(Q),
-      P = Math.sin(Q),
-      [c, l, U, h, g] = fernPlates[random() < 0.54 ? variant : 3 + (a % 2)],
-      f = 0.13 + random() * 0.17,
-      u = 0.53 + random() * 0.77,
-      w = 0.38 + random() * 0.68
-    for (let d = 0; d <= 2; d++) {
-      const p = d * 0.5,
-        B = w * p,
-        x = -0.065 + u * p * (1.49 - p),
-        C = 0.21 + 0.63 * p
-      for (const v of [-1, 1]) {
-        const m = position.length / 3
-        position.push(D * B - P * v * f, x + v * f * 0.22, P * B + D * v * f)
-        indices.push((c + p * (U - c) + v * g) / 1024, (l + p * (h - l)) / 1024)
-        colors.push(0.76 * C, C, 0.6 * C)
-        breeze.push(0.42 * p * p)
-        if (d && v === 1) {
-          uv.push(m - 3, m - 2, m - 1, m - 1, m - 2, m)
-        }
+  for (let i = 0; i < 11; i++) {
+    const angle = i * 2.4 + random()
+    const cosA = Math.cos(angle),
+      sinA = Math.sin(angle)
+    const plate = fernPlates[random() < 0.54 ? variant : 3 + (i % 2)]
+    const [x, y, tipX, tipY, width, base, left, right] = plate
+    const spread = 0.13 + random() * 0.17
+    const rise = 0.53 + random() * 0.77
+    const reach = 0.38 + random() * 0.68
+    // Young fronds rise from the centre of the rosette. Older ones
+    // spread over the ground, turning their tips down and rolling sideways.
+    const age = i / 10
+    const inclination = 1.27 - 0.23 * age
+    const droop = 0.21 + 0.66 * age
+    for (const [j, t] of stations.entries()) {
+      const pitch = inclination - t * (inclination + droop)
+      const out =
+        (reach * (Math.sin(inclination) - Math.sin(pitch))) / (Math.sin(inclination) + Math.sin(droop))
+      const up =
+        -0.065 + (0.56 * rise * (Math.cos(pitch) - Math.cos(inclination))) / (1 - Math.cos(inclination))
+      const roll = 0.33 * Math.sin(angle + 2.2 * t) + 0.11 * Math.sin(4 * t)
+      const light = 0.21 + 0.63 * t
+      for (const edge of [-left[j], right[j]]) {
+        const across = (spread * (edge - base * (1 - t))) / width
+        const side = across * Math.cos(roll)
+        position.push(cosA * out - sinA * side, up + across * Math.sin(roll), sinA * out + cosA * side)
+        uv.push((x + t * (tipX - x) + edge) / 1024, (y + t * (tipY - y)) / 1024)
+        colors.push(0.76 * light, light, 0.6 * light)
+        breeze.push(0.42 * t * t)
+      }
+      if (j) {
+        const k = position.length / 3 - 1
+        indices.push(k - 3, k - 2, k - 1, k - 1, k - 2, k)
       }
     }
   }
-  const r = geometry(position, uv, indices, colors)
-  r.setAttribute('breeze', new Float32BufferAttribute(breeze, 1))
-  return r
+  const model = geometry(position, indices, uv, colors)
+  model.setAttribute('breeze', new Float32BufferAttribute(breeze, 1))
+  return model
 }

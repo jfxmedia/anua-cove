@@ -226,8 +226,11 @@ uniform mat4 mirrorVP;
 uniform bool multisample;
 uniform vec4 focus, soles;
 uniform sampler2D albedo,normalTex,armTex,earth,earthN,strata,strataN;
-#if defined(STONE) || defined(PEBBLE)
+#if defined(STONE) || defined(PEBBLE) || defined(LIMESTONE)
 uniform sampler2D intertidal;
+#endif
+#ifdef SCAN_BARK
+uniform sampler2D barkDetail;
 #endif
 ${groundHelpers}
 vec3 perturb(vec3 n,vec2 uv,vec3 map){
@@ -235,9 +238,9 @@ vec3 perturb(vec3 n,vec2 uv,vec3 map){
  vec2 tx=dFdx(uv),ty=dFdy(uv);
  vec3 a=cross(dy,n),b=cross(n,dx);
  vec3 T=a*tx.x+b*ty.x,B=a*tx.y+b*ty.y;
- // On a close-up stone, the chart gradients can be tiny at high DPI.
- // Preserve the scanned grain beneath the much smoother film.
- #ifdef RUNOFF
+ // The chart gradients of a close-up stone or a large bark atlas
+ // can be tiny at high DPI. Preserve the scanned grain.
+ #if defined(RUNOFF) || defined(SCAN_BARK) || defined(TILED_BARK)
   const float floorLength=1.e-15;
  #else
   const float floorLength=1.e-10;
@@ -263,6 +266,34 @@ void main(){
  float detail=texture2D(grit,pos.xz*.157).r;
  #ifdef GROUND
 ${groundShader}
+ #elif defined(LIMESTONE)
+  #ifdef RANGE_FADE
+   if(coverage<1. && coverage<=threshold())discard;
+  #endif
+  if(!gl_FrontFacing)n=-n;
+  geometric=n;
+  // Weathering wraps over the lip of each tread and down its riser.
+  // Only R contains stone relief. G and B carry coastal shell colonies.
+  vec3 weight=n*n;
+  weight*=weight;
+  weight/=dot(weight,vec3(1.));
+  vec3 site=pos*1.56+vec3(.17,-.09,.11)*(detail-.5);
+  float grain=dot(weight,vec3(texture2D(intertidal,site.zy).r,
+                              texture2D(intertidal,site.xz).r,
+                              texture2D(intertidal,site.xy).r));
+  // Bedding cuts obliquely across the limestone. Iron stains collect
+  // below the worn top and water darkens the recessed grain.
+  float bed=texture2D(grit,vec2(.14*pos.x-.21*pos.z,
+         .57*pos.y+.067*pos.z+.04*pos.x)+.093*detail).r;
+  float pit=1.-smoothstep(.16,.44,grain);
+  float crown=smoothstep(.34,.94,n.y);
+  float oxide=smoothstep(.50,.72,bed+.24*(detail-.5))*(1.-.83*crown);
+  wet=sat(.12+.44*humidity+.36*pit-.24*crown);
+  base=mix(vec3(.176,.161,.138),vec3(.131,.082,.048),oxide)*tint;
+  base*=(.66+.67*grain+.48*(bed-.5)+.13*crown)*(1.-.25*pit-.28*wet);
+  n=normalize(n-surfaceSlope(geometric,.0022*grain+.0012*bed));
+  rough=mix(.81,.56,wet)-.052*crown;
+  ao=1.-.27*pit;
  #elif defined(HEADLAND)
   vec2 rockUV=pos.xy*.074+pos.z*.046;
   vec3 strata=linearize(texture2D(earth,rockUV).rgb);
@@ -288,12 +319,26 @@ ${groundShader}
   #if defined(GRASS) || defined(STALK)
    vec4 tex=vec4(1.);
   #else
-   #if defined(BARK) || defined(SELVA)
-    // Break the straight repeats on palm shafts and woody vines. The
-    // same continuous coordinates drive colour, relief and tangent frame.
-    vec2 field=texture2D(grit,pos.xz*.21+pos.y*vec2(.096,-.137)).rg-.5;
-    vec2 barkUV=coord+vec2(.24,.14)*field+vec2(.113*pos.y,.051*pos.x);
-    vec4 tex=texture2D(albedo,barkUV);
+   #ifdef TILED_BARK
+    // Keep integer wraps across trunk seams. A coarse mip bends the
+    // grain over a fork without feeding fine noise into mip selection.
+    vec2 field=textureLod(grit,pos.xz*.083+pos.y*vec2(.046,-.058),3.4).rg;
+    vec2 barkUV=coord+vec2(.13*pos.y+.19*pos.x-.14*pos.z,.068*pos.x+.113*pos.z)
+                     +vec2(.39,.10)*(field-vec2(.5,.33));
+    vec2 dx=dFdx(barkUV),dy=dFdy(barkUV);
+    // Select two displaced crops of the same scan. Only fetch both in
+    // the transition, retaining individual ridges rather than averaging.
+    float patchMix=smoothstep(.43,.59,field.r+.23*(detail-.5)+.16*(field.g-.33));
+    vec2 offset=vec2(.473,.317);
+    vec2 barkTap=barkUV+step(1.,patchMix)*offset;
+    vec4 tex=textureGrad(albedo,barkTap,dx,dy);
+    vec4 sampleN=textureGrad(normalTex,barkTap,dx,dy);
+    if(patchMix>0. && patchMix<1.){
+     vec4 otherN=textureGrad(normalTex,barkUV+offset,dx,dy);
+     patchMix=sat(patchMix+3.2*patchMix*(1.-patchMix)*(otherN.a-sampleN.a));
+     tex=mix(tex,textureGrad(albedo,barkUV+offset,dx,dy),patchMix);
+     sampleN=mix(sampleN,otherN,patchMix);
+    }
    #else
     vec4 tex=texture2D(albedo,coord);
    #endif
@@ -355,9 +400,7 @@ ${groundShader}
   #endif
   float cavity=.5;
   #ifdef NORMAL_MAP
-   #if defined(BARK) || defined(SELVA)
-    vec4 sampleN=texture2D(normalTex,barkUV);
-   #else
+   #ifndef TILED_BARK
     vec4 sampleN=texture2D(normalTex,coord);
    #endif
    vec3 bump=sampleN.rgb*2.-1.;
@@ -399,7 +442,7 @@ ${groundShader}
     #ifdef BLADE
      bump.xy*=1.-.58*bead*(1.-sat(humidity));
     #endif
-    #ifdef SELVA
+    #ifdef TILED_BARK
      n=perturb(n,barkUV,bump);
     #else
      n=perturb(n,coord,bump);
@@ -457,13 +500,31 @@ ${groundShader}
    // while the Pachira UV atlas has a scan of the occlusion in each fork.
    rough=clamp(tex.a,.31,.95);
    #ifdef SELVA
-    cavity=sat(.47+1.5*(.51-sampleN.a));
-    n=normalize(n-surfaceSlope(n,.003*(sampleN.a-.51)));
-    ao=1.-.29*cavity;
+    cavity=sat(.31+1.62*(.685-sampleN.a));
+    n=normalize(n-surfaceSlope(geometric,.0034*sampleN.a));
+    ao=1.-.24*cavity;
    #else
     cavity=1.-sampleN.a;
     ao=.6+.4*sampleN.a;
    #endif
+  #endif
+  #ifdef SCAN_BARK
+   // Keep the scan's UV islands intact. A second, metre-scaled bark
+   // height field restores the grain on large buttresses. Two oblique
+   // projections keep the pores visible as a branch turns away.
+   vec2 firstUV=vec2(pos.x+.23*pos.z,.74*pos.y-.18*pos.z);
+   vec2 secondUV=vec2(pos.z-.23*pos.x,.74*pos.y+.18*pos.x);
+   float grain=mix(texture2D(barkDetail,firstUV).a,texture2D(barkDetail,secondUV).a,
+                   smoothstep(.14,.86,abs(geometric.x)));
+   float mottle=texture2D(grit,pos.xz*.35+pos.y*vec2(.16,-.11)).r;
+   float crust=smoothstep(.61,.76,.67*mottle+.33*detail+.32*(grain-.685)+.09*geometric.y);
+   n=normalize(n-surfaceSlope(geometric,.0026*grain));
+   base=mix(base,vec3(dot(base,vec3(.32,.57,.11)))*vec3(1.13,1.,.85),.46);
+   base*=1.+.83*(grain-.685)+.44*(mottle-.5);
+   base=mix(base,vec3(.149,.16,.116)*tint,crust*.59);
+   rough=mix(rough,.82,crust);
+  #elif defined(TILED_BARK)
+   base*=1.+.62*(field.r-.5)+.34*(detail-.5);
   #elif defined(WOOD)
    // Vertical bark grain and patches of pale crustose lichen on the
    // sheltered, upper faces of mature forks. No extra texture bindings.
@@ -631,35 +692,39 @@ ${groundShader}
    n=normalize(coatN-grad*skin*inversesqrt(1.+12.*dot(grad,grad)));
    spec=mix(spec,.0204,glaze);
   #elif defined(STRANDED) || defined(WOOD)
+   // The encoded front peaks at .66 m. Leave room for the wick,
+   // draining fingers and spray, then skip the tidal work up the tree.
    float level=seaLine;
-   vec4 front=tidalFront(pos.xz);
    float depth=level-pos.y;
-   // Retain water in pockmarks. Runnels share a slowly changing
-   // horizontal pattern over the vertical face, with unequal drainage.
-   vec2 flowUV=pos.xz*1.12+pos.y*vec2(.042,.073);
-   float channel=texture2D(grit,flowUV).r;
-   float streak=smoothstep(.45,.82,channel+.14*cavity);
-   float wick=.015+.064*cavity+.095*(detail-.5);
    float width=clamp(fwidth(depth),.002,.025);
-   float contact=smoothstep(-.018-width,.006+width,depth);
-   float highWater=max(level,front.g);
-   float cleft=sin(15.*pos.x+8.*pos.z+channel*3.+1.5*sin(pos.y*7.));
-   float finger=.012*cleft+.016*(channel-.5)+.009*sin(11.*pos.z-5.*pos.x+4.*pos.y);
-   float rim=1.-smoothstep(-.04,.082,pos.y-highWater-wick-finger);
-   float recede=smoothstep(.009,.106,highWater-level);
-   float tongue=finger*(1.+recede)+recede*.036*streak;
-   float runoff=1.-smoothstep(-.033-width,.052+width,pos.y-max(level,front.b)-wick*.39-.046*streak-tongue);
-   float dribble=smoothstep(.11,.33,highWater-level)*rim*streak*
-     (.26+.31*cavity+.13*sin(pos.y*34.+t*5.1+7.*channel));
-   float sheet=max(contact,sat(runoff+.82*dribble));
-   float spray=coast.a*(1.-smoothstep(.11,.36,pos.y-highWater))*front.a;
-   float woodWet=wet;
-   wet=max(wet,sat(max(contact,rim*.9)+.29*spray));
-   float seep=smoothstep(.04,.29,wet-woodWet);
-   subsurface=smoothstep(.006,.075,depth);
-   film=(1.-subsurface)*sat(.18*rim+.82*sheet+.18*spray);
-   rough=mix(rough,mix(.47,.19,sheet),max(contact,rim));
-   base*=mix(vec3(1.),vec3(.47,.456,.421),seep*wet);
+   vec2 flowUV=pos.xz*1.12+pos.y*vec2(.042,.073);
+   vec2 flowDx=dFdx(flowUV),flowDy=dFdy(flowUV);
+   film=0.;
+   if(pos.y<1.5){
+    vec4 front=tidalFront(pos.xz);
+    float channel=textureGrad(grit,flowUV,flowDx,flowDy).r;
+    float streak=smoothstep(.45,.82,channel+.14*cavity);
+    float wick=.015+.064*cavity+.095*(detail-.5);
+    float contact=smoothstep(-.018-width,.006+width,depth);
+    float highWater=max(level,front.g);
+    float cleft=sin(15.*pos.x+8.*pos.z+channel*3.+1.5*sin(pos.y*7.));
+    float finger=.012*cleft+.016*(channel-.5)+.009*sin(11.*pos.z-5.*pos.x+4.*pos.y);
+    float rim=1.-smoothstep(-.04,.082,pos.y-highWater-wick-finger);
+    float recede=smoothstep(.009,.106,highWater-level);
+    float tongue=finger*(1.+recede)+recede*.036*streak;
+    float runoff=1.-smoothstep(-.033-width,.052+width,pos.y-max(level,front.b)-wick*.39-.046*streak-tongue);
+    float dribble=smoothstep(.11,.33,highWater-level)*rim*streak*
+      (.26+.31*cavity+.13*sin(pos.y*34.+t*5.1+7.*channel));
+    float sheet=max(contact,sat(runoff+.82*dribble));
+    float spray=coast.a*(1.-smoothstep(.11,.36,pos.y-highWater))*front.a;
+    float woodWet=wet;
+    wet=max(wet,sat(max(contact,rim*.9)+.29*spray));
+    float seep=smoothstep(.04,.29,wet-woodWet);
+    subsurface=smoothstep(.006,.075,depth);
+    film=(1.-subsurface)*sat(.18*rim+.82*sheet+.18*spray);
+    rough=mix(rough,mix(.47,.19,sheet),max(contact,rim));
+    base*=mix(vec3(1.),vec3(.47,.456,.421),seep*wet);
+   }
    base*=1.-.12*cavity;
   #endif
   #ifdef FOLIAGE
@@ -668,6 +733,16 @@ ${groundShader}
    float tissue=.78;
    #ifdef LEAF_MASK
     tissue=1.27*sat((sampleN.a*255.-64.)/180.);
+   #endif
+   #ifdef RIDGE_LEAF
+    // Cecropia has a silvery felt of hairs beneath the blade. Keep the
+    // contrast of its veins and the local colour of the individual tree.
+    bool felt=!gl_FrontFacing && coord.x<.5 && coord.y<.5;
+    if(felt){
+     float leafValue=dot(base,vec3(.23,.66,.11));
+     base=mix(base,vec3(.77,1.,.81)*(1.64*leafValue+.045),.85);
+     tissue*=.81;
+    }
    #endif
    base=mix(base,vec3(dot(base,vec3(.22,.63,.15))),.055);
    rough=.58;
@@ -716,6 +791,9 @@ ${groundShader}
     ao=.46+.49*smoothstep(0.,.86,coord.y);
     base*=vec3(.9,.98,.88);
    #endif
+   #ifdef RIDGE_LEAF
+    if(felt)rough=.73;
+   #endif
   #endif
   #if defined(SWARD) && defined(NORMAL_MAP)
    rough=clamp(sampleN.a,.34,.97);
@@ -729,13 +807,13 @@ ${groundShader}
  float inland=smoothstep(9.,17.,max(pos.z,pos.x-28.));
  float outside=mix(1.,.10+.90*smoothstep(.18,.95,roomLight.r),inland);
  float sh=visibility(pos,geometric,outside);
- #if defined(GROUND) || defined(STONE) || defined(LEAF_MASK)
+ #if defined(GROUND) || defined(STONE) || defined(LIMESTONE) || defined(LEAF_MASK) || defined(TILED_BARK) || defined(SCAN_BARK)
   vec3 dxN=dFdx(n),dyN=dFdy(n);
   float variance=min(.062,.036*(dot(dxN,dxN)+dot(dyN,dyN)));
   rough=sqrt(sqrt(square(square(rough))+square(variance)));
  #endif
  float nl=max(0.,dot(n,sun));
- #if defined(STONE) || defined(ROOTS) || defined(BARK) || defined(GROUND) || defined(WOOD)
+ #if defined(STONE) || defined(LIMESTONE) || defined(ROOTS) || defined(BARK) || defined(GROUND) || defined(WOOD)
   if(advancedLight)sh*=microVisibility(ao,sat(dot(geometric,sun)));
  #endif
  #ifdef GROUND
@@ -874,23 +952,27 @@ export function makeSurface(u, textures, id, flags = []) {
       'frond',
       'pachira',
       'ramon',
+      'ridge',
       'monstera',
       'quequeste',
     ].includes(textureId)
   )
     use.LEAF_MASK = 1
   if (textureId === 'selva') use.SELVA = 1
+  if (textureId === 'ridge') use.RIDGE_LEAF = 1
   if (textureId === 'pachira-wood') use.PACHIRA_WOOD = 1
+  if (use.SELVA || use.BARK || textureId === 'ficus') use.TILED_BARK = 1
+  if (use.PACHIRA_WOOD || textureId === 'tree') use.SCAN_BARK = 1
   if (textureId === 'sward') use.SWARD = 1
   if (asset?.arm) use.PACKED_ARM = 1
   if (id === 'pebble') use.PEBBLE = 1
-  if (use.FLEX || use.SOFT || use.ROOTS || use.MOSS || (use.BARK && !use.COCONUT))
-    use.RANGE_FADE = 1
+  if (use.FLEX || use.SOFT || use.ROOTS || use.MOSS || (use.BARK && !use.COCONUT)) use.RANGE_FADE = 1
   const uniforms = {
     ...u,
     fadeSphere: uniform(new T.Vector4(0, 0, 0, 1000)),
     albedo: uniform(textures[textureId]),
     normalTex: uniform(textures[textureId + '-n']),
+    barkDetail: uniform(textures['selva-n']),
     armTex: uniform(textures[textureId + '-arm']),
     drainageMap: uniform(textures[id + '-runoff']),
     intertidal: uniform(textures.intertidal),

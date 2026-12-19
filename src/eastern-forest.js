@@ -1,5 +1,6 @@
 // Rebuild the seeded v0.116 mountain forest. Maintain independent streams for layout, growth and detail.
 import { Vector3 } from 'three'
+import { crestScale } from './ridge-trees.js'
 import { smooth, rng, land } from './coast.js'
 import { geometry } from './geometry.js'
 import { palms } from './vegetation.js'
@@ -179,7 +180,8 @@ export function easternForest(env, stampCrown) {
       const N = nearestTrail(S, Y),
         O = (10 + random() * 9 + 2 * Math.sin(Y * 0.14 + S * 0.023)) * (0.48 + 0.52 * smooth(1, 8, J))
       if (N && N.distance < 1.05 + 0.06 * O) continue
-      const K = J - 0.059 * O,
+      const height = O * crestScale(J),
+        K = J - 0.059 * height,
         V = random() * 6.28,
         W = 0.62 + 0.46 * random(),
         Z =
@@ -189,17 +191,17 @@ export function easternForest(env, stampCrown) {
           sunlight(S, Y) < 0.24 &&
           Math.sin(0.31 * S + 0.74 * Y) > -0.76 &&
           byTrail(S, Y),
-        X = tree(S, K, Y, O, V, W, true, Z)
+        X = tree(S, K, Y, height, V, W, true, Z)
       if (N && X) {
         hosts.push(X)
       }
       locations.push([S, Y])
       trees++
-      const crownHeight = X ? O : 1.25 * O
-      stampCrown?.(S, Y, K + 1.06 * crownHeight, 0.42 * Math.max(X?.sx ?? O, X?.sz ?? O))
+      const crownHeight = X ? height : 1.25 * height
+      stampCrown?.(S, Y, K + 1.06 * crownHeight, 0.42 * Math.max(X?.sx ?? height, X?.sz ?? height))
       for (const [$, _] of [
-        [V, X?.sx ?? O],
-        [V + Math.PI / 2, X?.sz ?? O],
+        [V, X?.sx ?? height],
+        [V + Math.PI / 2, X?.sz ?? height],
       ]) {
         const tt = positions.length / 3
         for (const [st, q] of [
@@ -233,7 +235,8 @@ export function easternForest(env, stampCrown) {
     const O = 2.8 + detail() * 5.9,
       K = detail() * 6.28,
       V = S >= 195 && J && J.distance > 2.9 && O > 7 && Math.hypot(S - F, Y - R) > 2.1
-    tree(S, N - 0.059 * O, Y, O, K, 1, false, V)
+    const height = O * crestScale(N)
+    tree(S, N - 0.059 * height, Y, height, K, 1, false, V)
   }
   env.flush(38)
   ramones(env, ramonTrees)

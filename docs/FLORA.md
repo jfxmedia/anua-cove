@@ -21,6 +21,20 @@ The field counts are from the full planted scene. Counts of meshes differ becaus
 
 Reference photos above informed shape and scale. Only authored content and the [credited assets](../public/credits.txt) ship with the game.
 
+## From the summit to the beach
+
+This is a humid tropical American lowland forest. The 152 m summit is still in the lowlands. Wind exposure and shallow soil on the crest are an art direction choice. Above 133 m the original trees gradually shorten, with the same change applied to trunk, crown, collision height, attached plants and distant silhouettes. The eastern canopy survey keeps its original 10,587 mature tree positions.
+
+The 47 additional trees in [tree-sites.js](../src/tree-sites.js) have individual sites, heights and directions toward open ground. Each grows from its own seed, so editing one row leaves the others alone. The sites were selected against the existing trunks, trail, terrain slope and crown coverage. Inspect the fork clearance on bends and keep the central sand fan open.
+
+| Site | Growth habit | Reference |
+| --- | --- | --- |
+| 15 exposed banks and shoulders | Gumbo limbo has copper-toned bark, low heavy forks, a spreading crown and paired leaflets. Younger shoots carry a warmer flush. | [UF/IFAS, Bursera simaruba](https://edis.ifas.ufl.edu/publication/ST104/pdf) |
+| 20 gaps and clearing margins | Trumpet trees carry broad, deeply lobed leaves in groups at the ends of shoots. Long petioles meet the radiating veins inside the blade. Silver-green undersides show when looking up. | [Cecropia peltata](https://en.wikipedia.org/wiki/Cecropia_peltata) |
+| 12 sheltered backshore sites on both sides of the island | Sea grapes branch low behind the wash. Round leathery leaves show red veins and a bronze flush on new growth. | [Coccoloba uvifera](https://en.wikipedia.org/wiki/Coccoloba_uvifera) |
+
+The [tree generator](../src/ridge-trees.js) samples the rendered terrain triangles under the stem and its lateral roots. The new stems share the mottled fig bark material. Colour, relief and transmission of the new foliage are original procedural drawings. The four texture panels share a single material. The upper panels contain trumpet tree and sea grape leaves, the lower panels two stages of gumbo limbo growth. Mirrored variants keep the attachment fixed while the edges twist in the breeze.
+
 ## Editing plants
 
 - `src/vegetation.js` places scans and trunks. `src/palms.js` builds exposed coconut geometry in the existing spatial batches. `src/pachira.js` generates two shared crown meshes once when assets load. It reads the small leaf scan as a layout guide. The original colour and normal maps are generator inputs.
@@ -34,6 +48,7 @@ Regenerate the authored maps with Node and the locked dependencies.
 node tools/palm-maps.mjs
 node tools/pachira-maps.mjs
 node tools/blades.mjs
+node tools/ridge-leaves.mjs
 ```
 
 After changes to shape, position or opacity, rebuild **both** sky fields using [the island commands](ISLAND.md) and the [local shelter field](CANOPY.md#rebuilding-the-assets). The light fields are baked offline using Embree. Chrome needs no native installation.
