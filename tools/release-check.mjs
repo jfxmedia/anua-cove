@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { readFile, readdir } from 'node:fs/promises'
 import { launchGpu } from './browser.mjs'
 import { publishedCount } from './versions.mjs'
+import { covePose } from './cove-start.mjs'
 
 const origin = 'https://anua-cove.jesf777.workers.dev'
 const root = await readFile('dist/index.html')
@@ -77,7 +78,7 @@ try {
       wind: true,
       enhanced: true,
       touch,
-      start: [-2.68, 0.85, -0.53, -0.35, false],
+      start: [...covePose, false],
       time: '12:00',
       gi: 'off',
     })

@@ -640,12 +640,13 @@ async function main() {
     draw(benchmark)
     if (ready) requestAnimationFrame(tick)
   }
-  // Fresh games face the breakers from the sand. Reset and the
+  // Fresh games look along the shore toward the palms. Reset and the
   // measured walk still use the jungle trail. Entries store x, z, yaw, pitch,
   // wave time and the number of steps used to warm up the shore.
-  const defaultStart = studyStart ? 'spring' : 'rollers'
+  const defaultStart = studyStart ? 'spring' : 'cove'
   const start = params.get('start') ?? defaultStart
   const starts = new Map([
+    ['cove', [-5.83, 2.27, -0.888, -0.292, 2.22, 30]],
     ['east', [11.58, -0.52, 0.16, -0.82, 16.4, 32]],
     ['beach', [-5.1, 1.51, 0.245, -0.43, 1.3, 18]],
     ['palms', [-0.4, 14.5, -1.22, 0.07, 1.3, 0]],

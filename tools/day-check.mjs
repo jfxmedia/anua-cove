@@ -53,7 +53,7 @@ try {
       icon: '#' + icon,
       selected: expected,
       first: 'true',
-      start: 'rollers',
+      start: 'cove',
     })
     assert.deepEqual(errors, [])
   }

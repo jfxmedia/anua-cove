@@ -5,6 +5,7 @@ import { mkdir, readFile } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { createServer } from 'node:http'
 import { checkWaveInput, replayRock } from './wave-input-check.mjs'
+import { covePose } from './cove-start.mjs'
 import { chromium } from 'playwright-core'
 
 const dir = resolve('dist')
@@ -94,9 +95,9 @@ try {
   assert.match(game.api, /WebGPU/)
   assert.equal(game.preference, 'high-performance')
   assert.equal(game.version, expected)
-  assert.equal(game.start, 'rollers')
+  assert.equal(game.start, 'cove')
   assert.equal(game.time, '12:00')
-  assert.deepEqual(game.pose, [-2.68, 0.85, -0.53, -0.35])
+  assert.deepEqual(game.pose, covePose)
   assert.equal(game.third, false)
   assert(game.enhanced)
   await page.screenshot({ path: out + '/launch.png' })

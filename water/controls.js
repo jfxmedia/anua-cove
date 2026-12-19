@@ -32,6 +32,7 @@ export function controls(study, game) {
       <div class="row pixels">
         <label for="waterView">Jump to</label>
         <select id="waterView">
+          <option value="cove">Cove</option>
           <option value="spring">Spring</option><option value="rollers">Breakers</option>
           <option value="dive">Dive</option><option value="outlet">Estuary</option>
           <option value="beach">Beach</option><option value="palms">Jungle</option>

@@ -6,7 +6,7 @@
 
 Use current Chrome with WebGPU and hardware acceleration on Android or PC. [Play on PC](https://anua-cove.jesf777.workers.dev/pc/) requests the high-performance adapter. The [spring](https://anua-cove.jesf777.workers.dev/gpu/?hour=9.7) and [water study](https://anua-cove.jesf777.workers.dev/water/?hour=9.7) links open the same island further inland.
 
-Android and PC open in **first person at noon** on the western beach, facing the breaking waves. Walk straight ahead to wade in. Use the framed person icon or press **V** to switch to third person. Tap the eye or press **V** again to return. Reload to return to the same beach view. The sun or moon opens the 24-hour slider, camera selector and performance tools. All rendering, movement and water run on the device.
+Android and PC open in **first person at noon** on the western beach, looking along the shoreline toward the rocks and palms. Reload to return to this view. For a closer look at the waves, choose **Breakers** under **Water tests → Jump to**. Choose **Cove** to return to the opening viewpoint. Use the framed person icon or press **V** to switch to third person. Tap the eye or press **V** again to return. The sun or moon opens the 24-hour slider, camera selector and performance tools. All rendering, movement and water run on the device.
 
 Open **Cove settings** with the gear or **M**. **Render resolution** starts at **100% · Native**. Try 90% or 85% on a PC, and 80% on a phone. Each browser profile remembers its own choice when local storage is available. Compare the same timed walk with **B**. See [jungle lighting and render resolution](docs/CANOPY.md).
 
