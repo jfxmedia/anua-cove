@@ -38,7 +38,7 @@ try {
     assert.deepEqual(errors, [])
     console.log('Captured', name)
   }
-  await page.goto('http://127.0.0.1:3191/water/?verify&hour=9.7')
+  await page.goto('http://127.0.0.1:3191/water/?verify&start=spring&hour=9.7')
   await page.waitForFunction(() => {
     window.anua?.stop()
     return document.body.dataset.ready || document.querySelector('#state a')

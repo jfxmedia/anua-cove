@@ -22,8 +22,8 @@ Choose the saved **anua-cove** environment for a new task. Each task gets an iso
 | Built path | Expected starting point |
 | --- | --- |
 | `/` | WebGPU, western beach in a regular tab |
-| `/water/` | WebGPU water study, spring |
-| `/gpu/` | WebGPU water study, spring |
+| `/water/` | Western beach at noon, add `?start=spring` for the study |
+| `/gpu/` | Western beach at noon, add `?start=spring` for the study |
 | `/pc/` | Western beach, high-performance WebGPU request |
 | `/inlet/` | Separate WebGPU inlet study |
 
@@ -77,7 +77,7 @@ Use a GitHub issue or the task brief for ownership. Reserve shared wiring for on
 
 - `npm run check` runs simulation, privacy and Git isolation tests, builds the game, checks shipped assets and bundles the Worker into .build/ outside the public tree.
 - The browser checks run offline against dist/ in Chromium. Set CHROME to the executable if needed. Captures stay in captures/.
-- `npm run check:webgpu` starts at the spring. Set `TOUCH=1` for the main beach and two-thumb controls. `npm run check:pc` checks the Windows app launch, high-performance adapter request, beach start and unsupported devices.
+- `npm run check:webgpu` checks the beach start on `/gpu/`. Set `TOUCH=1` for the main beach and two-thumb controls. `npm run check:pc` checks the Windows app launch, high-performance adapter request, beach start and unsupported devices.
 - For each release run the [numbered build and browser checks](docs/HOSTING.md#updating-the-cove). All existing game links ship at the same version.
 - `npm start` serves dist/ locally on port 3000. Set PORT for concurrent previews. `node tools/standalone.mjs` regenerates the portable HTML. Neither build output is checked in.
 - The GitHub workflow runs **Test and build** on PRs targeting main or manual dispatch. It has read-only repository permissions, no deployment credentials, and cancels superseded jobs for the same PR. Use standard public-repository runners. Keep paid features off. Device and WebGPU reviews remain separate.

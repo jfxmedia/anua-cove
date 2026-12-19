@@ -128,17 +128,14 @@ try {
     console.log(name, info.calls, 'draws', info.triangles, 'triangles')
     assert.deepEqual(errors, [])
   }
-  const start = touch ? 'cove' : 'spring'
-  assert.equal(await page.locator('#waterView').inputValue(), start)
-  assert.equal(await page.locator('#time').textContent(), touch ? '12:00' : '09:42')
-  if (touch) {
-    const pose = await page.evaluate(() => {
-      const { x, z, yaw, pitch, third } = anua.player
-      return [x, z, yaw, pitch, third]
-    })
-    assert.deepEqual(pose, [...covePose, false])
-  }
-  await capture('opening-' + start)
+  assert.equal(await page.locator('#waterView').inputValue(), 'cove')
+  assert.equal(await page.locator('#time').textContent(), '12:00')
+  const pose = await page.evaluate(() => {
+    const { x, z, yaw, pitch, third } = anua.player
+    return [x, z, yaw, pitch, third]
+  })
+  assert.deepEqual(pose, [...covePose, false])
+  await capture('opening-cove')
   const reference = touch ? 'balanced' : 'full'
   assert.equal(await page.locator('#effectScale').inputValue(), reference)
   const original = await page.evaluate(() => anua.view.effects)

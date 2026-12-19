@@ -4,7 +4,7 @@ Use this page for the shipped path. The [README source map](../README.md#source-
 
 ## Runtime
 
-The [WebGPU island](WEBGPU.md) uses one program and shader library for four entries. The root game and high-performance PC launcher start at noon on the western beach looking along the shore toward the palms (`cove`). The closer view of the breakers remains available at `?start=rollers`. Both `/gpu/` and `/water/` start at the spring. Enhanced water is on by default.
+The [WebGPU island](WEBGPU.md) uses one program and shader library for four entries. All four launchers (`/`, `/pc/`, `/gpu/` and `/water/`) default to noon on the western beach looking along the shore toward the palms (`cove`). The closer view of the breakers remains available at `?start=rollers`. Use `?start=spring&hour=9.7` for the morning spring study. Enhanced water is on by default.
 
 The game is a Vite-built JavaScript application with Three.js r187 and custom shaders compiled from GLSL to WGSL at build time. Chrome renders it locally. Cloudflare serves the static application. The Windows launcher under tools/windows starts Chrome with its own profile and GPU preference against the same site. Confirm the actual adapter with **M**. **I** toggles the top-bar performance display. The OS and browser choose the GPU.
 

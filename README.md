@@ -4,9 +4,9 @@
 
 [Play on Cloudflare](https://anua-cove.jesf777.workers.dev/) · [Sharing and hosting](docs/HOSTING.md)
 
-Use current Chrome with WebGPU and hardware acceleration on Android or PC. [Play on PC](https://anua-cove.jesf777.workers.dev/pc/) requests the high-performance adapter. The [spring](https://anua-cove.jesf777.workers.dev/gpu/?hour=9.7) and [water study](https://anua-cove.jesf777.workers.dev/water/?hour=9.7) links open the same island further inland.
+Use current Chrome with WebGPU and hardware acceleration on Android or PC. [Play on PC](https://anua-cove.jesf777.workers.dev/pc/) requests the high-performance adapter. The [spring](https://anua-cove.jesf777.workers.dev/gpu/?start=spring&hour=9.7) and [water study](https://anua-cove.jesf777.workers.dev/water/?start=spring&hour=9.7) links open the same island further inland.
 
-Android and PC open in **first person at noon** on the western beach, looking along the shoreline toward the rocks and palms. Reload to return to this view. For a closer look at the waves, choose **Breakers** under **Water tests → Jump to**. Choose **Cove** to return to the opening viewpoint. Use the framed person icon or press **V** to switch to third person. Tap the eye or press **V** again to return. The sun or moon opens the 24-hour slider, camera selector and performance tools. All rendering, movement and water run on the device.
+All four island links (`/`, `/pc/`, `/gpu/` and `/water/`) default to **first person at noon** on the western beach, looking along the shoreline toward the rocks and palms. Reload to return to this view. For a closer look at the waves, choose **Breakers** under **Water tests → Jump to**. Choose **Cove** to return to the opening viewpoint. Use the framed person icon or press **V** to switch to third person. Tap the eye or press **V** again to return. The sun or moon opens the 24-hour slider, camera selector and performance tools. All rendering, movement and water run on the device.
 
 Open **Cove settings** with the gear or **M**. **Render resolution** starts at **100% · Native**. Try 90% or 85% on a PC, and 80% on a phone. Each browser profile remembers its own choice when local storage is available. Compare the same timed walk with **B**. See [jungle lighting and render resolution](docs/CANOPY.md).
 
@@ -50,7 +50,7 @@ Set the clock to **21:00** and look past the western rocks. Watch for small blue
 
 [Compare the renders](docs/spring/compare.html) · [References, tests and adding wet objects](docs/spring/README.md)
 
-From the regular start, turn right along the beach and go past the large boulder. Follow the water inland to a clear pool under the palms. At the outlet, watch foam turn back toward the sea as the larger waves retreat. The **Breakers** option in Water tests returns you to the starting view.
+From the regular start, turn right along the beach and go past the large boulder. Follow the water inland to a clear pool under the palms. At the outlet, watch foam turn back toward the sea as the larger waves retreat. Use **Water tests → Jump to → Cove** to return to the starting view.
 
 ![Two bends across the beach with the sea beyond](docs/spring/creek.png)
 
