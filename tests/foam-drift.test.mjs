@@ -69,7 +69,18 @@ for (const compact of [false, true]) {
   swellTest('spring sediment and beach drift stay separate, compact=' + compact, () => {
     const shore = new Swash(compact, true)
     shore.installPool(compact, false)
+    const { width, height, data } = shore.atlas.image
+    const ppm = (width - shore.spring.w) / (3 * (7.5 + 6))
+    // Sample the first texel of each return tile using the shader layout.
+    // Both must survive the regular height, flow and sediment writes.
+    const first = 4 * width * (height - 3 * 9 * ppm)
+    const outer = 4 * (3 * 6 * ppm + width * (height - 4 * 7.5 * 8))
+    const anchor = { cosX: 1, sinX: 0, cosZ: 0, sinZ: -1 }
+    shore.sand.trails.film.deposit(0, 0, 255, anchor, 0)
+    shore.roaming.trails.film.deposit(0, 0, 128, anchor, 0)
     checkTracers(shore)
+    assert.deepEqual([...data.slice(first, first + 4)], [252, 128, 128, 4])
+    assert.deepEqual([...data.slice(outer, outer + 4)], [190, 128, 128, 66])
   })
 }
 

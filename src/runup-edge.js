@@ -77,7 +77,7 @@ export function holdRunup(s, time, previous) {
           const cell = tip.cell
           if (!tip.released && retreat > 0.35 * tip.width && cell?.basin?.porous) {
             const pool = cell.basin
-            tip.released = pool.trails.pickup(pool, cell, up, tip.step, tip.width)
+            tip.released = pool.trails.pickup(pool, cell, up, tip.step, tip.width, tip.peak)
             if (tip.released) tip.pickup = time
           }
           if (retreat <= tip.width) tip.last = time

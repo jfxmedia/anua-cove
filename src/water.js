@@ -152,6 +152,21 @@ vec2 filmBeads(vec2 p,vec2 travel,float rate,float clock,float pixel,vec4 paths,
  return bubbles;
 }
 ${bubblePatchGLSL}
+// Only foamy pixels near the player read this sparse pair of rotations.
+// Their shorter radius measures how much of the original pattern is
+// still coherent after stretching, overlap and drainage.
+vec3 carriedCells(vec2 p){
+ vec2 dims=vec2(textureSize(poolMap,0));
+ float ppm=(dims.x-springWidth)/(3.*(poolSize.x+sandSize.x));
+ vec2 at=vec2(0.,dims.y-3.*sandSize.y*ppm)+3.*ppm*(p+sandOffset);
+ if(inWindow(p))
+   at=vec2(3.*sandSize.x*ppm,dims.y-4.*windowSize.y*8.)+24.*(p-surfOrigin);
+ vec4 q=(textureLod(poolMap,at/dims,0.)*255.-128.)/124.;
+ float strength=min(length(q.xy),length(q.zw));
+ if(strength<.016)return vec3(0.);
+ vec2 shift=atan(q.yw,q.xz)*.159154943;
+ return vec3(bubbleTurn*p*5.+shift,strength);
+}
 // Bias the crossover toward the taller cap. Averaging two opposing
 // slopes equally flattens the dome and fills its clear centre.
 vec4 movingCells(vec2 uv,vec4 offsets,float phase,float lod){
@@ -273,7 +288,7 @@ void main(){
 
  if(pool>0.){
    solved=basin(p).ba;
-   raft=raftField(p+scatter.xy*.037);
+   raft=raftField(p+scatter.xy*(beachFlow>0. && column<.12 ? 0. : .037));
    history.g=mix(history.g,solved.x,pool);
    float bore=0.;
    if(beachFlow>0.){
@@ -895,10 +910,17 @@ void main(){
  // Evaluate one set of cells where the rolling lip overlaps the web.
  // The underlying sheet must open through the same holes as the tuft.
  float fringe=0.,density=0.;
+ vec3 carried=vec3(0.);
+ float afloat=0.;
+ if(raft.r>.006 && intact>.01 && pixelWidth<.009 && column>.0008 && column<.12){
+   carried=carriedCells(p);
+   float wet=smoothstep(.0008,.004,column)*(1.-smoothstep(.068,.12,column));
+   afloat=wet*intact*exposure*smoothstep(.016,.24,carried.z)*(1.-smoothstep(.005,.009,pixelWidth));
+ }
  vec3 caps=white;
  // The contact can travel beyond the original footprint. Follow the
  // released rafts on the water side, without rolling a second crest.
- float loose=pull*max(heldTip,smoothstep(.015,.5,raft.r));
+ float loose=pull*max(heldTip,smoothstep(.015,.5,raft.r))*(1.-afloat);
  if(toe.z+toe.w+loose>.001 && foamAmount>0.){
    float clumps=.43*f.r+.57*microFilm.r+.12*(f.b-.55);
    float air=sat(.95*history.g+.69*breaking+.38*collision);
@@ -925,11 +947,23 @@ void main(){
  // layer between strands while fresh air can still support the lip.
  float opened=intact*thinning*(1.-networkAir);
  float filmHeight=mix(tuftHeight,min(tuftHeight,.0012+airColumn),intact)*(1.-.65*opened);
- float webHeight=max(foam*surfaceAir*filmHeight,fringe*tuftHeight);
+ // The returning film sits at the surface. A thinning column reveals the
+ // bed through individual windows, without dimming all their walls.
+ float bridge=afloat*sat(foamAmount);
+ float webHeight=max(max(foam*surfaceAir*filmHeight,fringe*tuftHeight),bridge*(.001+.003*carried.z));
  vec2 dh=vec2(dFdx(webHeight),dFdy(webHeight));
- if(nearFilm*max(fringe,surfaceAir)>.002){
+ if(nearFilm*max(bridge,max(fringe,surfaceAir))>.002){
    float stopped=pinnedTip*(1.-smoothstep(.0,.69,inflow))*(1.-smoothstep(.004,.012,column));
-   vec4 cell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,pixelWidth);
+   vec4 cell;
+   if(bridge>.015){
+     cell=bubbleAt(carried.xy,bubbleLod(pixelWidth));
+     // Retain bright junctions until that group of bubbles ruptures.
+     // The baked cap persistence varies per bubble, even on a still frame.
+     float joined=smoothstep(.32,.58,cell.a+.51*min(.64,carried.z));
+     float walls=bridge*(.13+.87*joined);
+     foam*=1.-bridge;
+     fringe=max(fringe,walls);
+   }else cell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,pixelWidth);
    float area=dx.x*dy.y-dx.y*dy.x;
    vec2 ridgeSlope=(dy.yx*dh.x-dx.yx*dh.y)*vec2(1.,-1.)*sign(area)/max(abs(area),1.e-10);
    ridgeSlope*=inversesqrt(1.+2.5*dot(ridgeSlope,ridgeSlope));
@@ -937,9 +971,9 @@ void main(){
    // above the draining film. The weakest junctions open first.
    float supply=smoothstep(.0006,.009,airColumn);
    float tuft=smoothstep(.21,.76,.47*microFilm.r+.31*f.r+.22*bubbles);
-   float height=sat(.55*supply+.35*tuft+.35*toe.z+.42*density);
+   float height=sat(.55*supply+.35*tuft+.35*toe.z+.42*density+.52*bridge);
    cell=viewedBubble(cell,view,nearFilm*(.48+.52*height));
-   float survive=smoothstep(.14,.54,cell.a+.21*tuft+.18*height+.08*foam-.31*opened);
+   float survive=smoothstep(.14,.54,cell.a+.21*tuft+.18*height+.08*foam-.31*opened*(1.-bridge));
    float walls=bubbleWall(cell);
    vec2 light=cellLight(cell,slope+ridgeSlope,view,.68+.61*height);
    float cover=survive*max(.055+.945*walls,.78*light.y);
