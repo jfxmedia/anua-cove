@@ -96,6 +96,21 @@ The roughly 2% mean change is small relative to run variance. A separate CPU sam
 
 All six Wasm runs and a JavaScript reference run produced 1,380 droplets each and the same digest of the sampled shore, wetness, forcing, basin, current fields and spray counters, `cd1870b85ef7bd2b07ad7e9a8afafb45a36cdbc2296dfa2457799bd08b8a7411`. The digest checks the sampled outputs, with separate unit coverage for the two solver paths.
 
+### Android packaging and native code
+
+Keep the shared browser build for now. A [Trusted Web Activity](https://developer.chrome.com/docs/android/trusted-web-activity) opens the game in the user's browser. A [WebView](https://developer.android.com/develop/ui/views/layout/webapps/webview) embeds a web renderer. Neither packaging change converts the renderer into native Vulkan code. [V8 already compiles WebAssembly to machine code](https://v8.dev/docs/wasm-compilation-pipeline), including the two C++ shoreline kernels.
+
+One pinned x86-64 CPU comparison at `36ca0d2` used GCC 14.2 with `-O3 -ffp-contract=off` and the embedded Wasm in Node 24.22.3. Median microseconds per call across seven batches after two warmups were as follows.
+
+| Grid | Inlet samples | Cells | Native inlet | Wasm inlet | Native integration | Wasm integration |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Sand | 1,148 | 6,144 | 82.5 | 74.5 | 213.9 | 230.5 |
+| West | 927 | 3,600 | 63.9 | 57.6 | 125.0 | 109.8 |
+
+Both paths used the same island terrain, swell and initial state without obstacle meshes. Each batch sampled 128 inlet frames four times and separately integrated 128 steps without further forcing. Every inlet height and all ten final state arrays matched byte for byte. The faster path varied by grid. This isolates two CPU calls and excludes rendering, JS frame work and sustained heat on Android.
+
+Before investing in a [native Vulkan renderer](https://developer.android.com/games/develop/vulkan/overview), compare the same phone walk cold and after ten minutes at a fixed scale, then repeat at a lower scale. Record GPU time, CPU submission time, mean and P95 frame intervals and stalls. If pixel cost dominates, prioritize the water and lighting passes. If CPU submission dominates, prototype that pass on the device before considering a port.
+
 ### Wading across shoreline sectors
 
 With the PC WebGPU settings at `efc294d`, walking seaward from x = −2, z = 2 activates some blocks of the outer coastline while the cove stays active. That used to trigger uploads for the entire outer page, including six rock wetness layers. Each resident layer now collects the rows touched by its selected blocks until the next draw. Droplet foam can extend the range outside those blocks. The impact map also clears the previous footprint when emitting the next pulse.

@@ -8,6 +8,21 @@ vec2 bubbleUV(vec2 p){
 vec2 domeSlope(vec4 bead){
  return transpose(bubbleTurn)*(bead.rg*2.-1.);
 }
+// Intersect the view ray with the baked parabolic cap in radius units.
+// For u = offset / radius, h / radius = (1 - dot(u,u)) / 2.
+// Solve for the new height along the ray and move the slope with it.
+// Limit the slant near the horizon and leave unresolved films alone.
+vec4 viewedBubble(vec4 bead,vec3 view,float relief){
+ vec2 u=bead.rg*2.-1.;
+ float profile=max(0.,1.-dot(u,u));
+ float resolved=smoothstep(.024,.21,bead.b)*smoothstep(.16,.36,bead.a)*smoothstep(.0,.22,profile);
+ vec2 ray=bubbleTurn*view.xz*(relief*resolved/max(.68,view.y));
+ float b=1.+dot(u,ray);
+ float ratio=2./max(.25,b+sqrt(b*b+dot(ray,ray)*profile));
+ bead.rg+=.25*profile*ratio*ray;
+ bead.b*=ratio;
+ return bead;
+}
 // Thin transparent films rise above the white junctions. A second
 // bubble behind a sloping wall scatters more than a gap between caps.
 float bubbleWall(vec4 bead){

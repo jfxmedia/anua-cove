@@ -152,11 +152,12 @@ vec2 filmBeads(vec2 p,vec2 travel,float rate,float clock,float pixel,vec4 paths,
  return bubbles;
 }
 ${bubblePatchGLSL}
-// Two transported samples carry both the wall and the curvature of
-// its dome. Restore contrast as the hidden flow path is renewed.
+// Bias the crossover toward the taller cap. Averaging two opposing
+// slopes equally flattens the dome and fills its clear centre.
 vec4 movingCells(vec2 uv,vec4 offsets,float phase,float lod){
  vec4 a=bubbleAt(uv-bubbleTurn*offsets.xy*5.,lod);
  vec4 b=bubbleAt(uv-bubbleTurn*offsets.zw*5.+vec2(.34,.7),lod);
+ phase+=phase*(1.-phase)*clamp(3.*(b.b-a.b),-1.,1.);
  const vec4 mean=vec4(.5,.5,.083,.417);
  return clamp(mean+(mix(a,b,phase)-mean)*inversesqrt(1.-2.*phase*(1.-phase)),0.,1.);
 }
@@ -914,7 +915,10 @@ void main(){
  // above a single film. Leave the rolling fringe and fresh folds raised.
  float airColumn=max(solved.x,history.g)*min(.047,column);
  float tuftHeight=.0012+.0026*web+.0021*mass;
- float filmHeight=mix(tuftHeight,min(tuftHeight,.0012+airColumn),intact);
+ // Expansion redirects packed coverage into strands. Lower the exposed
+ // layer between strands while fresh air can still support the lip.
+ float opened=intact*thinning*(1.-networkAir);
+ float filmHeight=mix(tuftHeight,min(tuftHeight,.0012+airColumn),intact)*(1.-.65*opened);
  float webHeight=max(foam*surfaceAir*filmHeight,fringe*tuftHeight);
  vec2 dh=vec2(dFdx(webHeight),dFdy(webHeight));
  if(nearFilm*max(fringe,surfaceAir)>.002){
@@ -928,7 +932,8 @@ void main(){
    float supply=smoothstep(.0006,.009,airColumn);
    float tuft=smoothstep(.21,.76,.47*microFilm.r+.31*f.r+.22*bubbles);
    float height=sat(.55*supply+.35*tuft+.35*toe.z+.42*density);
-   float survive=smoothstep(.14,.54,cell.a+.21*tuft+.18*height+.08*foam);
+   cell=viewedBubble(cell,view,nearFilm*(.48+.52*height));
+   float survive=smoothstep(.14,.54,cell.a+.21*tuft+.18*height+.08*foam-.31*opened);
    float walls=bubbleWall(cell);
    vec2 light=cellLight(cell,slope+ridgeSlope,view,.68+.61*height);
    float cover=survive*max(.055+.945*walls,.78*light.y);
