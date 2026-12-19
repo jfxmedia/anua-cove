@@ -149,6 +149,15 @@ vec2 filmBeads(vec2 p,vec2 travel,float rate,float clock,float pixel,vec4 paths,
  if(beach<1.)bubbles=mix(driftingBeads(p,travel,rate,clock,pixel),bubbles,beach);
  return bubbles;
 }
+// Scattering from the same 20 cm patch of cells as the stranded lip,
+// packed into foam alpha. Swap moving paths only while hidden.
+float lipCells(vec2 p,vec4 offsets,float phase,float lod){
+ const mat2 turn=mat2(.91,.41,-.41,.91);
+ float a=foamAt(turn*(p-offsets.xy)*5.,lod).a;
+ float b=foamAt(turn*(p-offsets.zw)*5.+vec2(.34,.7),lod).a;
+ float walls=(255.*mix(a,b,phase)-128.)/127.;
+ return clamp(.52+(walls-.52)*inversesqrt(1.-2.*phase*(1.-phase)),0.,1.);
+}
 void main(){
  ivec2 pixelCoord=ivec2(gl_FragCoord.xy);
  float baseDepth=bedDepth(pixelCoord);
@@ -386,7 +395,8 @@ void main(){
  if(gl_FrontFacing && sand>.01 && waterDepth<.025 && column>.0005){
    heldTip=smoothstep(.12,.49,tidalFront(p).a)*(1.-smoothstep(.0,.06,history.a));
  }
- vec4 toe=swashFront(bedX,bedY,waterDepth,column,velocity,pulse.y,gl_FrontFacing?sand:0.,grain,heldTip);
+ float inflow;
+ vec4 toe=swashFront(bedX,bedY,waterDepth,column,velocity,pulse.y,gl_FrontFacing?sand:0.,grain,heldTip,inflow);
  slope+=toe.xy;
  // Short reflected ripples along the timber, broken up by the same chop.
  if(plankGap<.35){
@@ -893,6 +903,25 @@ void main(){
      closeUp*=.19+.81*smoothstep(.28,.67,.6*clumps+.4*bubbles);
      glisten=bead.x*closeUp;
      fringe=mix(fringe*(1.-.73*bead.y*closeUp),min(1.,toe.z+1.6*toe.w),glisten);
+   }
+   // Concentrate carried air inside the moving roll. Let the existing
+   // contact and stranded bubbles take over when the sheet stalls.
+   float load=inflow*rolling*min(1.,1.38*toe.z+2.*toe.w);
+   if(load>.001){
+     float density=load*(.42+.58*smoothstep(.18,.72,.46*clumps+.28*flecks+.26*air+.14*inflow));
+     float walls=.52;
+     if(pixelWidth<.014){
+       float lod=log2(max(1.,5.*texelSpan));
+       if(beachFlow>0.)walls=lipCells(p,.8*paths,exchange,lod);
+       if(beachFlow<1.){
+         vec2 age=fract(1.1*t+vec2(0.,.5));
+         float phase=smoothstep(.0,1.,abs(2.*age.x-1.));
+         walls=mix(lipCells(p,.62*velocity.xyxy*(age.xxyy-.5),phase,lod),walls,beachFlow);
+       }
+     }
+     float skin=smoothstep(.07,.74,walls);
+     fringe=mix(fringe,.12+.88*skin,density);
+     glisten=mix(glisten,smoothstep(.46,.87,walls),density);
    }
    vec3 caps=white+(.12+.16*flecks)*fill+(.14+.43*glisten)*ivory;
    water=mix(water,caps,fringe*min(1.,foamAmount));

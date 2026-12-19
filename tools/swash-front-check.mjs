@@ -27,7 +27,8 @@ export async function checkSwashFront(page) {
       // Weak current at a coarse shoreline, rising or draining.
       if(k==10||k==11)v=vec2(-.04,0.);
       float rise=k==10?.09:(k==11?-.09:0.);
-      vec4 toe=swashFront(dx,dy,h,k==8?0.:h,v,rise,k==9?0.:1.,.5,0.);
+      float inflow;
+      vec4 toe=swashFront(dx,dy,h,k==8?0.:h,v,rise,k==9?0.:1.,.5,0.,inflow);
       vec4 value=k==2?toe.yxzw:toe;
       if(k==12)value=vec4(swashFoam(toe.zw,.25,.0,.0),
                           swashFoam(toe.zw,.65,1.,.0),
@@ -115,9 +116,18 @@ export async function checkSwashFront(page) {
                    backwashWeb(.10,climb,.12,.04,full).x,
                    backwashWeb(.0,climb,.065,.04,full).x);
       }
+      if(k==25){
+        // At the same point on the lip, change the feeding depth,
+        // then slow, reverse or stop the current with the tip held.
+        dx.z=.000002*float(i);
+        swashFront(dx,dy,.003,.003,v,0.,1.,.5,0.,value.x);
+        swashFront(dx,dy,.003,.003,.5*v,0.,1.,.5,0.,value.y);
+        swashFront(dx,dy,.003,.003,-v,0.,1.,.5,1.,value.z);
+        swashFront(dx,dy,.003,.003,vec2(0.),0.,1.,.5,1.,value.w);
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 25)
+  const rows = await readProfiles(page, shader, 26)
   assert(rows[21].every((v) => v === 0))
   for (let i = 0; i < 128; i++) {
     const [wet, wall, drained, thin] = rows[20].slice(i * 4, i * 4 + 4)
@@ -138,6 +148,11 @@ export async function checkSwashFront(page) {
     assert(crest === 0 && clear === 0)
     if (i === 0) assert(climbing < 0.2)
     if (i > 31) assert(climbing > 0.65 && deep < 0.2)
+    const [fast, slow, receding, still] = rows[25].slice(i * 4, i * 4 + 4)
+    assert(receding === 0 && still === 0 && fast >= slow)
+    if (i > 0) assert(fast >= rows[25][4 * i - 4])
+    if (i === 12) assert(fast < 0.25)
+    if (i > 90) assert(fast === 1 && slow < 0.8)
   }
   // Air forms on the upper turn before the lip drops. The high point
   // moves back as the curl folds. Keep the underside and calm gaps clear.

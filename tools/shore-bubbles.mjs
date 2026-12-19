@@ -65,3 +65,20 @@ const pixels = Buffer.from(sums.map((sum) => Math.round(sum / (scale * scale))))
 await sharp(pixels, { raw: { width: size, height: size, channels: 4 } })
   .webp({ lossless: true })
   .toFile('public/assets/shore-bubbles.webp')
+
+// The moving lip needs only the scattering pattern. Pack it into the spare
+// alpha of the water map so the portable shader still fits 16 samplers.
+// Keep alpha above half to preserve RGB precision when a browser premultiplies.
+const file = 'public/assets/foam.png'
+const { data: foam, info } = await sharp(file).removeAlpha().raw().toBuffer({ resolveWithObject: true })
+const walls = Buffer.alloc(width * width)
+for (let i = 0; i < walls.length; i++) walls[i] = 128 + (data[4 * i + 2] >> 1)
+const alpha = await sharp(walls, { raw: { width, height: width, channels: 1 } })
+  .resize(info.width, info.height, { kernel: 'linear' })
+  .greyscale()
+  .raw()
+  .toBuffer()
+await sharp(foam, { raw: info })
+  .joinChannel(alpha, { raw: { width: info.width, height: info.height, channels: 1 } })
+  .png()
+  .toFile(file)
