@@ -1,7 +1,7 @@
 // The sea drives the submerged edges. Inside, even the largest wave has
 // to carry its water through the same cell faces as a draining puddle.
 import { clamp, smooth } from './coast.js'
-import { cachedSample, coefficients, seaLevel, tide } from './surf.js'
+import { cachedSample, waveArrival, seaLevel, tide } from './surf.js'
 
 const { min, max, sqrt } = Math
 const g = 9.81
@@ -11,8 +11,8 @@ const g = 9.81
 // coarser island chart to avoid picking up its quantisation noise.
 function direction(x, z, coeff, dx) {
   if (!coeff) return { nx: 0, nz: 1 }
-  const ax = coefficients(x + dx, z)[10] - coeff[10]
-  const az = coefficients(x, z + dx)[10] - coeff[10]
+  const ax = waveArrival(x + dx, z) - coeff[10]
+  const az = waveArrival(x, z + dx) - coeff[10]
   const length = sqrt(ax * ax + az * az)
   return length > 1e-5 ? { nx: ax / length, nz: az / length } : { nx: 0, nz: 0 }
 }

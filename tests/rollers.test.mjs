@@ -1,7 +1,15 @@
 import { swellTest as test, raw } from './swell-fixture.mjs'
 import assert from 'node:assert/strict'
 import { sandBounds, seaGrid, train } from '../src/wave-layout.js'
-import { coefficients, seaLevel, tide, breakerStrength, waveTrain } from '../src/surf.js'
+import {
+  coefficients,
+  seaLevel,
+  tide,
+  breakerStrength,
+  waveTrain,
+  packWaveRows,
+  waveArrival,
+} from '../src/surf.js'
 import { Swash } from '../src/swash.js'
 import { TidePool } from '../src/tide-pool.js'
 import { land } from '../src/coast.js'
@@ -9,8 +17,10 @@ import { SurfaceMemory } from '../src/impressions.js'
 test('the temporal atlas joins across row boundaries and at the end of the sequence', () => {
   const { width: w, height: h } = seaGrid
   assert.equal(raw.length, w * h * 12)
-  const pulses = waveTrain()
-  assert.equal(pulses.length, w * h * 4)
+  const linear = waveTrain()
+  assert.equal(linear.length, (train.stride * h + 1) * 4)
+  const pulses = new Uint8Array(w * h * 4)
+  packWaveRows(pulses, 0)
   for (let j = 0; j < h; j++) {
     const i = 3 * ((j + 3 * h) * w + w - 1),
       k = 3 * (3 * h + ((j + 1) % h)) * w
@@ -18,6 +28,12 @@ test('the temporal atlas joins across row boundaries and at the end of the seque
     const end = 4 * ((j + 1) * w - 1),
       start = 4 * ((j + 1) % h) * w
     assert.deepEqual(pulses.subarray(end, end + 4), pulses.subarray(start, start + 4))
+    // The GPU's padded rows must still reproduce all three source lanes.
+    for (let x = 0; x < w; x++) {
+      const pixel = j * w + x
+      for (let lane = 0; lane < 3; lane++)
+        assert.equal(pulses[4 * pixel + lane], raw[9 * w * h + 3 * pixel + lane])
+    }
   }
   const c = coefficients(-2, -1)
   for (const start of [0, train.period, train.stride / train.rate]) {
@@ -29,14 +45,21 @@ test('the temporal atlas joins across row boundaries and at the end of the seque
     }
   }
 })
+test('arrival probes match the full wave across sand, rock and outer chart seams', () => {
+  const phases = new Float32Array(18)
+  for (const [x, z] of [[0, -1], [-7, -2], [6, 1.5], [15, -3], [-19, -11], [32, 18]]) {
+    const wave = coefficients(x, z)
+    assert.equal(waveArrival(x, z), wave[10])
+    assert.equal(waveArrival(x, z, phases), wave[10])
+    assert.deepEqual(phases.subarray(0, 6), wave.subarray(0, 6))
+  }
+})
 test('small rollers carry water behind the peak without lifting the mean sea level', () => {
-  const { width: w, height: h } = seaGrid
+  const { height: h } = seaGrid
   const pulses = waveTrain()
   for (const lane of [0, 1]) {
     let sum = 0
-    for (let i = 0; i < w * h; i++) {
-      if (i % w !== w - 1) sum += pulses[4 * i + lane] - 128
-    }
+    for (let i = 0; i < train.stride * h; i++) sum += pulses[4 * i + lane] - 128
     assert(Math.abs(sum / (train.stride * h)) < 0.01)
   }
   const c = coefficients(-2.4, -2)

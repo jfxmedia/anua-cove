@@ -7,6 +7,9 @@ import { changedItems } from '../src/dynamic-attributes.js'
 import { refreshMirror } from '../src/reflection.js'
 import { readReflections, saveReflections } from '../src/resolution.js'
 import { layered, shoreRows } from '../src/shore-pages.js'
+import { ContactHistory } from '../src/rock-contact.js'
+import { FoamTrails } from '../src/foam-trails.js'
+import { atlasWriter } from '../src/shore-atlas.js'
 import { flashField } from '../src/bioluminescence.js'
 import { surfContact } from '../src/surf-contact.js'
 import { BranchFlow } from '../water/flow.js'
@@ -205,6 +208,62 @@ function checkUploads(t) {
     return bytes
   }
 }
+
+test('foam copies clear the old footprint once, including when the water retreats between draws', (t) => {
+  const copy = checkUploads(t)
+  const width = 24
+  const height = 32
+  const map = new T.DataTexture(new Uint8Array(32 * 40 * 4), 32, 40)
+  map.userData.updateRects = new Map()
+  const bytes = new Uint8Array(width * height * 4)
+  const pack = atlasWriter(map, bytes, 5, 4, width, height)
+  const trails = new FoamTrails(width / 3, height / 4, 0.1, false)
+  const paint = () => {
+    trails.paint(bytes)
+    pack(trails.paintedRows)
+  }
+  copy(map)
+  paint()
+  const base = copy(map)
+  assert.equal(base, width * trails.h * 4)
+  const raft = { x: 3, z: 6, radius: 2, age: 0, life: 1, strength: 0.8 }
+  trails.live.push(raft)
+  paint()
+  const spread = copy(map)
+  assert(spread > base && spread < bytes.length)
+  raft.z = 2
+  paint()
+  trails.reset()
+  paint()
+  assert.equal(copy(map), spread)
+  assert(map.image.data.every((v) => v === 0))
+  paint()
+  assert.equal(copy(map), base)
+  map.dispose()
+})
+
+test('stone uploads follow packed changes across bands, skipped draws and drying', (t) => {
+  const copy = checkUploads(t)
+  const stone = new ContactHistory(8, 16, 2)
+  const full = copy(stone.wet)
+  const tick = (i, band, dose) => {
+    stone.begin(0.05, 1, { indexed: true, ranges: [] })
+    stone.dose[2 * (i + band * stone.w * stone.h)] = dose
+    stone.soak(i, -1, 0, 0, 0)
+    stone.finish()
+  }
+  tick(0, 0, 0.001)
+  assert.equal(copy(stone.wet), 0) // Still zero at byte precision.
+  tick(0, 0, 0.5)
+  tick(63, 0, 0.5)
+  tick(127, 5, 0.8)
+  assert.equal(copy(stone.wet), 6)
+  tick(127, 5, 0)
+  assert.equal(copy(stone.wet), 2)
+  stone.reset()
+  assert.equal(copy(stone.wet), full)
+  stone.dispose()
+})
 
 swellTest('wading updates only active rows across coast changes, missed draws and resets', (t) => {
   const copy = checkUploads(t)

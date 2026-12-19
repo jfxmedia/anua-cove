@@ -10,7 +10,7 @@ import { shoreWindowMotion } from './shore-window.js'
 import { sandBounds, shoreWindow } from './wave-layout.js'
 import { TidePool } from './tide-pool.js'
 import { RockFlow } from './rock-flow.js'
-import { tide, cachedSample, seaLevel, breakerStrength, waveStride } from './surf.js'
+import { tide, cachedSample, seaLevel, breakerStrength, waveStride, waveArrival } from './surf.js'
 // Lower half of the texture stores pore water, foam, baked contact and rock mask.
 // Upper half stores free surface film, wet rock high-water line, draining front
 // and recent surge. Both use the same metric grid as the sea-level cuts.
@@ -83,20 +83,18 @@ export class Swash {
       let fx = 0.012,
         fz = 0.067
       if (wave) {
-        const ax = cachedSample(x + 0.16, z, auxX),
-          az = cachedSample(x, z + 0.16, auxZ)
-        fx = 0.009 * (ax[10] - wave[10])
-        fz = 0.009 * (az[10] - wave[10])
-        for (let j = 0; j < 3; j++) {
-          fx += wave[j + 3] * ax[j] - wave[j] * ax[j + 3]
-          fz += wave[j + 3] * az[j] - wave[j] * az[j + 3]
+        // Outside the cove only the arrival gradient directs the crest.
+        // Inside, the three long waves also steer it around the rocks.
+        fx = waveArrival(x + 0.16, z, outer ? undefined : auxX) - wave[10]
+        fz = waveArrival(x, z + 0.16, outer ? undefined : auxZ) - wave[10]
+        if (!outer) {
+          fx *= 0.009
+          fz *= 0.009
+          for (let j = 0; j < 3; j++) {
+            fx += wave[j + 3] * auxX[j] - wave[j] * auxX[j + 3]
+            fz += wave[j + 3] * auxZ[j] - wave[j] * auxZ[j + 3]
+          }
         }
-      }
-      if (outer && wave) {
-        // Long-period background bands do not determine which way a
-        // breaking crest runs. Follow the local travel-time gradient.
-        fx = auxX[10] - wave[10]
-        fz = auxZ[10] - wave[10]
       }
       const speed = Math.max(0.00018, Math.hypot(fx, fz))
       this.advected[i] = 1
@@ -107,7 +105,7 @@ export class Swash {
     this.reset()
   }
   installPool(compact, accelerate = true) {
-    this.sectors.indexRows(this.w, this.contact.active)
+    this.sectors.indexRows(this.w)
     const pool = (this.pool = new TidePool(this.rocks, compact))
     // Exact cell alignment on both presets makes the current, wetness and
     // foam passes sample the same geometry as the finite-volume grid.
@@ -151,11 +149,11 @@ export class Swash {
     return atlas
   }
   writeBasins(pool = true, sand = true, stream = true) {
-    if (pool) this.packPool()
+    if (pool) this.packPool(this.pool.trails.paintedRows)
     if (stream) this.packSpring()
     if (sand) {
-      this.packSand()
       const b = this.sand
+      this.packSand(b.trails.paintedRows)
       const x = this.atlas.image.width - this.spring.w
       const y = 2 * this.spring.h
       b.drift.write(this.atlas.image, x, y, b.w, b.h)
@@ -163,8 +161,8 @@ export class Swash {
     }
   }
   writeWindow() {
-    this.packWindow()
     const b = this.roaming
+    this.packWindow(b.trails.paintedRows)
     const x = 3 * this.pool.w
     const y = this.atlas.image.height - b.h
     b.drift.write(this.atlas.image, x, y, b.w, b.h, true)
@@ -334,6 +332,7 @@ export class Swash {
     this.contact.begin(dt, rate, this.sectors)
     if (this.kernel) this.kernel(time, dt, rate, first, decay, drainFilm, surgeDecay, fDecay, momentum)
     else this.reference(time, dt, rate, first, decay, drainFilm, surgeDecay, fDecay, momentum)
+    this.contact.finish()
     const temp = this.foam
     this.foam = this.nextFoam
     this.nextFoam = temp

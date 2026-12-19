@@ -125,14 +125,12 @@ export class Spring {
     this.stats.exchange += exchange * this.dx ** 2
     // Spring discharge responds to the hydraulic head. Small changes in
     // the upwelling disturb a sheltered, otherwise smooth surface.
+    const slow = 0.022 * sin(2.7 * t)
+    const fast = 0.011 * sin(5.17 * t)
     for (const i of this.vents) {
       const amount =
         ((this.jet[i] * dt) / this.area) *
-        clamp(
-          0.176 + 2.9 * (0.233 - bed[i] - depth[i]) + 0.022 * sin(2.7 * t) + 0.011 * sin(5.17 * t),
-          0,
-          0.345,
-        )
+        clamp(0.176 + 2.9 * (0.233 - bed[i] - depth[i]) + slow + fast, 0, 0.345)
       const d = depth[i]
       if (amount > 0) {
         c[i] = (c[i] * d + amount) / (d + amount)
@@ -199,13 +197,16 @@ export class Spring {
         (0.73 * max(0, crush) + 0.44 * shear + 0.35 * mixing) * smooth(0.005, 0.067, depth[i]),
       ))
       const impact = this.impact(i)
-      if (this.churn && impact && m.head[i] - m.bed[i] > 0.008)
-        coveImpact(this.churn, i, impact, 1 - c[i])
-      const air =
-        impact *
-        (1 - 0.89 * c[i]) *
-        smooth(0.093, 0.58, power) *
-        smooth(0.07, 0.88, abs(vz) + abs(vx) + max(0, crush))
+      let air = 0
+      if (impact) {
+        if (this.churn && m.head[i] - m.bed[i] > 0.008)
+          coveImpact(this.churn, i, impact, 1 - c[i])
+        air =
+          impact *
+          (1 - 0.89 * c[i]) *
+          smooth(0.093, 0.58, power) *
+          smooth(0.07, 0.88, abs(vz) + abs(vx) + max(0, crush))
+      }
       next[i] = clamp(advected * (1 - dt * (0.78 + 0.91 * c[i])) + dt * air * 5.4 * (1 - advected))
     }
     this.foam = next
