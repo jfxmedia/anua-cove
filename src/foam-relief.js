@@ -30,6 +30,17 @@ float bubbleWall(vec4 bead){
  float wall=1.-.94*smoothstep(.000025,.0011,h);
  return mix(.37,wall,smoothstep(.15,.31,bead.a));
 }
+// Compare cap radius to the capillary length of water (~2.7 mm).
+// The baked height is radius * profile / 2, in units of 7 mm. Compare
+// in height space so nearly vertical walls cannot divide by zero.
+// Broad caps lose support sooner than fine beads in a wet hollow.
+float capDrain(vec4 bead,float film,float pinning){
+ vec2 u=bead.rg*2.-1.;
+ float profile=max(.16,1.-dot(u,u));
+ float broad=smoothstep(.12*profile,.32*profile,bead.b);
+ float loss=1.-smoothstep(.065,.62,film);
+ return loss*(.71+.29*broad)*(1.-.62*pinning);
+}
 `
 
 // The falling web can turn through vertical. Transform its height

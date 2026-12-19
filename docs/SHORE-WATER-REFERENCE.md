@@ -35,6 +35,12 @@ In the real clip around 3–5 seconds, the solid edge spreads out and clear sand
 
 In close views the [bubble shader](../src/foam-relief.js) estimates where the viewing ray meets the parabolic cap baked into the height map. The apparent height and slope move together, on the water and on wet sand. The correction fades for unresolved caps and limits the ray angle near the horizon. It samples no additional textures, changes no scene depth and cannot bend the background. The two moving samples favour taller cells during crossover to preserve more of their clear centres.
 
+### When sheets meet and pull apart
+
+At a balanced impact, the meeting line can stand still while water feeds it from both sides. The [surface roller](../src/swash-roller.js) divides the new foam along the line in two directions. The weaker of the opposing flow speed and the speed available from the local rise limits its spread. Air arrives throughout a step, so its mean travel time is half that step. Blocked portions stay at the impact. This redistributes the surface foam only. The underlying water, pressure impulse and submerged air still follow the basin solve.
+
+The [stranded lip](../src/runup-edge.js) records the air present at the furthest crossing. Once the returning sheet clears the width of that strip, a wet point farther downhill can no longer keep it fresh. The [sand shader](../src/ground-shader.js) uses the local surface film, the grain pattern and the radius inferred from each cap's height and slope. As the film drains, exposed broad bubbles open sooner than small ones nestled in hollows. This is a visual approximation around the capillary length of water. The model does not resolve drainage between individual bubbles.
+
 ## What to check next
 
 Keep the current wave physics, foam quantity and render scale fixed. Change only how the same bubbles keep their height and catch light through reversal.

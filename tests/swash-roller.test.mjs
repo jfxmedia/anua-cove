@@ -79,6 +79,90 @@ test('only rising, opposed wet sheets produce a secondary ridge and pressure rel
   beach.dispose()
 })
 
+test('a balanced pinch releases paired streams down the seam even at zero forward speed', () => {
+  for (const axis of [1, 9]) {
+    const model = new ShallowWater(9, 9, 0.1)
+    const { w, n, dx, depth, u, v } = model
+    const pool = {
+      model,
+      w,
+      dx,
+      solid: new Uint8Array(n),
+      weight: new Float32Array(n).fill(1),
+      front: new Float32Array(n).fill(1),
+    }
+    const roller = new SurfaceRoller(n)
+    const i = 40
+    const along = axis === w ? 1 : w
+    const incoming = axis === w ? v : u
+    const tangent = axis === w ? roller.u : roller.v
+    const normal = axis === w ? roller.v : roller.u
+    depth.fill(0.04)
+    incoming[i - axis] = 0.6
+    incoming[i + axis] = -0.6
+    const before = totals(model)
+    const strike = (rise, dt = 1 / 30) => {
+      roller.reset()
+      roller.pinch(pool, i, [axis], rise, 0.04, 0.04, dt)
+      return roller.air.reduce((a, b) => a + b)
+    }
+    const source = strike(0.015, 0)
+    assert.equal(roller.air[i], source)
+    assert(Math.abs(strike(0.015) - source) < 1e-6)
+    const side = roller.air[i + along]
+    assert(side > 0 && side === roller.air[i - along])
+    assert(tangent[i + along] > 0 && tangent[i + along] === -tangent[i - along])
+    assert(normal.every((x) => x === 0))
+    assert.equal(roller.air[i + axis] + roller.air[i - axis], 0)
+    assert(Math.abs(tangent[i + along] ** 2 - 2 * 9.81 * 0.015) < 1e-6)
+    roller.advance(pool, 1 / 30)
+    assert(roller.air[i + along] === roller.air[i - along] && roller.air[i + along] > 0)
+    assert(roller.air[i + along] < side)
+    conserved(before, totals(model))
+    for (const barrier of [pool.solid, pool.weight, depth]) {
+      const j = i + along
+      const value = barrier[j]
+      barrier[j] = barrier === pool.solid ? 1 : 0
+      assert(Math.abs(strike(0.015) - source) < 1e-6)
+      assert.equal(roller.air[j], 0)
+      assert.equal(roller.air[i - along], side)
+      barrier[j] = value
+    }
+    incoming[i + axis] = 0
+    assert.equal(strike(0.015), 0)
+  }
+})
+
+test('a diagonal rolling lip sends only opposing flow sideways without displacing its centre', () => {
+  const model = new ShallowWater(9, 9, 0.1)
+  const { w, n, dx, depth, u, v } = model
+  const pool = { model, w, dx, solid: new Uint8Array(n), weight: new Float32Array(n).fill(1) }
+  const roller = new SurfaceRoller(n)
+  const i = 40
+  depth.fill(0.04)
+  for (const step of [1, w]) {
+    depth[i - step] = 0.07
+    u[i - step] = v[i - step] = 0.5
+  }
+  const { air } = roller
+  assert(roller.feed(pool, i, 1))
+  const source = air[i]
+  assert.equal(air.reduce((a, b) => a + b), source)
+  roller.reset()
+  for (const step of [1, w]) u[i + step] = v[i + step] = -0.5
+  assert(roller.feed(pool, i, 1))
+  assert(air[i] > 0 && air[i] < source)
+  assert(Math.abs(air.reduce((a, b) => a + b) - source) < 1e-6)
+  for (const step of [1, w]) {
+    assert(air[i + step] > 0 && air[i + step] === air[i - step])
+    const du = roller.u[i + step] - roller.u[i]
+    const dv = roller.v[i + step] - roller.v[i]
+    assert(Math.abs(du + dv) < 1e-6)
+    assert(step === 1 ? du > 0 : dv > 0)
+    assert.equal(air[i + step + (step === 1 ? w : 1)], 0)
+  }
+})
+
 test('surface foam follows a reversing film with bounded flux and no dry or solid leakage', () => {
   const model = new ShallowWater(5, 5, 0.1)
   const { depth, c, u, v, n } = model

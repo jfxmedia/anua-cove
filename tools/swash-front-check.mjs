@@ -136,9 +136,19 @@ export async function checkSwashFront(page) {
         vec4 far=viewedBubble(bead,vec3(1.,0.,0.),0.);
         value=vec4(seen.rg*2.-1.,seen.b,length(top-bead)+length(far-bead));
       }
+      if(k==27){
+        // Sweep from wet to dry. A cap drains as a unit even though
+        // the shoulder is lower than the centre. Keep hollow beads longer.
+        float film=1.-float(i)/127.;
+        vec4 wide=vec4(.5,.5,.25,.6);
+        vec4 edge=vec4(.9,.5,.09,.6);
+        vec4 small=vec4(.5,.5,.08,.6);
+        value=vec4(capDrain(wide,film,0.),capDrain(edge,film,0.),
+                   capDrain(small,film,0.),capDrain(wide,film,1.));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 27)
+  const rows = await readProfiles(page, shader, 28)
   assert(rows[21].every((v) => v === 0))
   for (let i = 0; i < 128; i++) {
     const [wet, wall, drained, thin] = rows[20].slice(i * 4, i * 4 + 4)
@@ -169,6 +179,11 @@ export async function checkSwashFront(page) {
     assert(Math.abs(x - (i - 64) * 0.01 - (0.91 ** 2 + 0.41 ** 2) * height) < 1e-5)
     assert(Math.abs(2 * height + x * x - 1) < 1e-5 && Math.abs(z) < 1e-5)
     assert(error < 1e-6)
+    const [wide, shoulder, small, pinned] = rows[27].slice(i * 4, i * 4 + 4)
+    assert(Math.abs(wide - shoulder) < 1e-5)
+    if (i === 0) assert(wide === 0 && small === 0 && pinned === 0)
+    if (i > 0) assert(wide >= rows[27][4 * i - 4])
+    if (i > 64) assert(wide <= 1 && wide > small && small > pinned && pinned > 0)
   }
   // Air forms on the upper turn before the lip drops. The high point
   // moves back as the curl folds. Keep the underside and calm gaps clear.

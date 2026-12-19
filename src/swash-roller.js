@@ -1,5 +1,5 @@
 import { smooth } from './coast.js'
-import { meetingDrift } from './beach-flow.js'
+import { meetingDrift, opposedSpeed } from './beach-flow.js'
 
 // Restore part of a short jump smeared over several cells by the hydrostatic
 // solver. Only the first compression of two wet, inward-moving sheets loads
@@ -69,7 +69,7 @@ export class SurfaceRoller {
   }
   // Called only on a rising compression. Read the water on either side
   // before pileUp alters it. A bed step with a flat surface has no drive.
-  feed(pool, i, fold) {
+  feed(pool, i, fold, dt = 1 / 30) {
     const { model, w, solid, dx } = pool
     const { bed, depth: h, u, v } = model
     const x =
@@ -108,13 +108,14 @@ export class SurfaceRoller {
     // caught at the toe turns up against the opposing momentum flux.
     const drift = ahead < 0 ? meetingDrift(incoming, ahead, d, feed) : speed
     this.front?.launch(i, nx, nz, jump, incoming, ahead, speed, side, source, undefined, drift)
-    this.mixAir(i, source, speed * nx - side * nz, speed * nz + side * nx)
+    const release = min(opposedSpeed(incoming, -ahead), Math.sqrt(2 * gravity * jump))
+    this.entrain(pool, i, source, nx, nz, speed, side, release, dt)
     return true
   }
   // Two sheets of equal elevation can still trap air. Use only the
   // height actually transferred by pileUp. Donor velocities are unchanged
   // by the transfer. Balance the contact using their pre-transfer depths.
-  pinch(pool, i, [step], rise, left, right) {
+  pinch(pool, i, [step], rise, left, right, dt = 1 / 30) {
     const { u, v } = pool.model
     // Follow relative velocity between the stencil axes, as in the spray.
     const x = u[i - step] - u[i + step],
@@ -131,7 +132,34 @@ export class SurfaceRoller {
     if (source < 0.005) return
     const lift = Math.sqrt(2 * gravity * rise)
     this.front?.launch(i, nx, nz, 0, incoming, ahead, drift, side, source, lift)
-    this.mixAir(i, source, drift * nx - side * nz, drift * nz + side * nx)
+    this.entrain(pool, i, source, nx, nz, drift, side, min(opposedSpeed(incoming, -ahead), lift), dt)
+  }
+  // At a balanced collision the contact speed vanishes, but both sheets
+  // still feed the seam. Split the newly trapped air along its tangent.
+  // Limit the release by both the opposing flow and the local head.
+  entrain(pool, i, source, nx, nz, speed, side, release, dt) {
+    const vx = speed * nx - side * nz
+    const vz = speed * nz + side * nx
+    let remaining = source
+    if (release > 0 && dt > 0) {
+      const { w, dx, solid, weight, model } = pool
+      // Air arrives throughout the step. Deposit the mean half-step of
+      // travel across wet faces, keeping blocked shares at the origin.
+      const fraction = min((0.5 * release * dt) / dx, 0.94 / (Math.abs(nx) + Math.abs(nz)))
+      for (let axis = 0; axis < 2; axis++) {
+        const tangent = axis ? nx : -nz
+        if (!tangent) continue
+        const step = (axis ? w : 1) * Math.sign(tangent)
+        const share = 0.5 * source * fraction * Math.abs(tangent)
+        for (let sign = -1; sign <= 1; sign += 2) {
+          const j = i + sign * step
+          if (solid[j] || weight[j] < 1 || model.depth[j] < 0.004) continue
+          this.mixAir(j, share, vx - sign * release * nz, vz + sign * release * nx)
+          remaining -= share
+        }
+      }
+    }
+    this.mixAir(i, remaining, vx, vz)
   }
   mixAir(i, source, vx, vz) {
     const old = this.air[i]

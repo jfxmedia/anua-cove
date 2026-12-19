@@ -116,6 +116,44 @@ test('only the furthest foamy lip holds while the sheet drains down the beach', 
   assert(step(0.064)[1] > 0)
   assert.deepEqual(step(0.09), clear)
 })
+test('stranded foam drains after separation even when a lower sample stays underwater', () => {
+  const s = {
+    w: 8,
+    spring: {},
+    cells: [0, 1].map((i) => ({ i, x: i * 0.25, y: 0.05 + i * 0.05 })),
+    sectors: { ranges: [{ start: 0, count: 2 }] },
+    flow: {},
+    data: new Uint8Array(8),
+    front: new Uint8Array(8),
+    previousHeight: new Float64Array(2),
+    foam: new Float32Array(2),
+  }
+  indexRunup(s)
+  const step = (tick, height, air) => {
+    s.front.fill(0)
+    s.previousHeight.fill(height)
+    s.foam.fill(air)
+    holdRunup(s, tick / 10, (tick - 1) / 10)
+    return s.front[3] + s.front[7]
+  }
+  step(0, 0.04, 0)
+  step(1, 0.055, 0.25)
+  step(2, 0.09, 0.02)
+  step(3, 0.09, 0.02)
+  const peak = step(4, 0.09, 0.02)
+  assert(peak > 0)
+  // A 10 cm retreat separates the lip from the sheet. Even a partial
+  // return cannot refresh an older patch short of its high mark.
+  let previous = peak
+  for (let j = 5; j <= 19; j++) {
+    const amount = step(j, j === 14 ? 0.086 : 0.07, 0.7)
+    if (j === 12) assert(amount > 0 && amount < peak)
+    assert(amount <= previous)
+    previous = amount
+  }
+  assert.equal(previous, 0)
+})
+
 test('left and right feet transfer water independently, fade on dry sand and erode under a wave', () => {
   const m = new SurfaceMemory({ sample: () => 0 })
   const p = { x: 0, z: 4, lift: 0 }
