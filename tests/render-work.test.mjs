@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { rayReach, receiverView } from '../src/caustics.js'
-import { rayGrid } from '../src/ray-grid.js'
+import { rayGrid, rayTiles } from '../src/ray-grid.js'
 import { tileIndex } from '../src/visibility.js'
 import { seaColumn } from '../src/water.js'
 import { mipLevelCount } from '../gpu/textures.js'
@@ -115,6 +115,16 @@ test('the projector keeps each original oriented triangle and its surveyed slope
       return list.sort()
     }
     assert.deepEqual(triangles(grid.index), triangles(original.index))
+    // Visibility grouping must preserve both halves of every cell, even
+    // where rounded positions fall just below a six-column boundary.
+    const tiles = rayTiles(grid, cols, (box) => {
+      const left = Math.round(((box.min.x + 16) * cols) / 32)
+      const right = Math.round(((box.max.x + 16) * cols) / 32)
+      assert.equal(left % 6, 0)
+      assert.equal(right, Math.min(cols, left + 6))
+      return box
+    })
+    assert.deepEqual(triangles(tiles.select(null).index), triangles(original.index))
     const row = cols + 1
     for (let i = 0; i < pos.count; i++) {
       const edge = i < row || i >= pos.count - row || i % row === 0 || i % row === cols

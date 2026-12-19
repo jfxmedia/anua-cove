@@ -1,4 +1,15 @@
 import * as T from 'three'
+import { tileIndex } from './visibility.js'
+
+const blockColumns = 6
+
+// Keep the projector's six-column strips together during visibility grouping.
+// Round back to a grid column before dividing, including on non-binary steps.
+export function rayTiles(geometry, columns, expand, mesh) {
+  const scale = columns / 32
+  const column = (x) => Math.floor(Math.round((x + 16) * scale) / blockColumns)
+  return tileIndex(geometry, 1, expand, mesh, Infinity, column)
+}
 
 // The light projector needs just the surveyed position and bottom slope.
 // Preserve the original plane's float32 rounding before the 1 m translation.
@@ -34,8 +45,8 @@ export function rayGrid(columns, heightAt) {
   }
   let at = 0
   for (let y = 0; y < rows; y += 16) {
-    for (let x = 0; x < columns; x += 6) {
-      const right = Math.min(columns, x + 6)
+    for (let x = 0; x < columns; x += blockColumns) {
+      const right = Math.min(columns, x + blockColumns)
       const end = Math.min(rows, y + 16)
       for (let row = y; row < end; row++) {
         for (let col = x; col < right; col++) {

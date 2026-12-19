@@ -84,10 +84,11 @@ void main(){
     // Keep fine cells locked to the tumbling water. Average the rims
     // once a pixel covers several bubbles, including distant breaks.
     vec2 uv=1.73*(local.xy+vec2(.56,-.71)*local.z)+seed*vec2(.73,1.14);
-    vec3 caps=sheetRelief(point,uv,sat(alpha));
+    float filmAlpha=alpha*(smoothstep(.01,.61,abs(dot(n,ray)))*.77);
+    vec3 caps=sheetRelief(point,uv,sat(alpha),filmAlpha>=.02);
     scatter=(.81+.17*seed)*caps.y;
     flash=caps.z;
-    alpha*=smoothstep(.01,.61,abs(dot(n,ray)))*.77*caps.x;
+    alpha=filmAlpha*caps.x;
   }
   if(alpha<.02)discard;
   float light=visibility(point,vec3(0.,1.,0.));

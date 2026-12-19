@@ -1,12 +1,12 @@
 import { islandWaves, fieldWidth } from './island-waves.js'
 import { shorePagesGLSL } from './shore-pages.js'
-import { tileIndex, supportsTileBatches } from './visibility.js'
+import { supportsTileBatches } from './visibility.js'
 import * as T from 'three'
 import { waveletGLSL } from './wavelets.js'
 import { uniform } from './atmosphere.js'
 import { wavesGLSL } from './surf.js'
 import { land } from './coast.js'
-import { rayGrid } from './ray-grid.js'
+import { rayGrid, rayTiles } from './ray-grid.js'
 
 // The same short gravity waves tilt the visible surface and bend the sun.
 // The impact terms let a moving ring briefly interrupt the light pattern.
@@ -332,9 +332,9 @@ export function causticProjector(u) {
       // An oblique refracted ray can land in a different tile. Bound
       // its full travel at the shader denominator limit plus the coarsest
       // sampled mip footprint. Keep deep receivers through the full fade.
-      tiles = tileIndex(
+      tiles = rayTiles(
         grid.geometry,
-        0.8,
+        width / 2,
         (b, indices, start, count) => {
           // Only the home grid uses these surveyed vertex slopes. Away
           // from home the shader samples the moving bathymetry instead.

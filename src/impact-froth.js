@@ -108,8 +108,9 @@ void main(){
  }else{
    vec3 pores=foamAt(detail.xy).rgb;
    float web=smoothstep(.29,.61,pores.g+.42*pores.b-.11*detail.z);
-   vec3 caps=sheetRelief(point,detail.xy,web*sat(alpha));
-   alpha*=(.08+.72*web)*caps.x;
+   float filmAlpha=alpha*(.08+.72*web);
+   vec3 caps=sheetRelief(point,detail.xy,web*sat(alpha),filmAlpha>=.012);
+   alpha=filmAlpha*caps.x;
    vec3 n=normalize(normal+vec3(0.,1e-10,0.));
    light=(.27+.33*abs(dot(n,sun))+.32*web+.12*pores.r)*caps.y;
    flash=caps.z;
