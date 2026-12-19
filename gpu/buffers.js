@@ -153,7 +153,7 @@ export function geometryBuffers(device) {
   return { layout, draw, compact, batches, storageGeometry }
 }
 
-// Match the compiler's vec4 slots. One upload per pass, with a dynamic
+// Match the compiler's vec4 slots. One upload per submission, with a dynamic
 // offset per object so successive draws see their own transforms.
 export function parameters(device) {
   const data = new Float32Array(512 * 1024)

@@ -290,6 +290,49 @@ swellTest('wading updates only active rows across coast changes, missed draws an
   assert.equal(uploads(), initial)
 })
 
+test('wake uploads track both footprints, clear once and survive missed draws and reset', (t) => {
+  const copy = checkUploads(t)
+  let skip = false,
+    bytes = 0
+  const renderer = {
+    getRenderTarget() {},
+    setRenderTarget() {},
+    render(scene) {
+      if (!skip) bytes += copy(scene.children[0].material.uniforms.wakeInput.value)
+    },
+  }
+  const field = waveletField(
+    renderer,
+    { rocks: { ppm: 24 }, contact: {} },
+    { wavelets: {}, rippleOrigin: { value: new T.Vector2() }, wakeRegion: { value: new T.Vector4() } },
+  )
+  const tick = (i) => {
+    bytes = 0
+    field.advance(i / 60, { x: 0, z: 0, depth: 0, lift: 0 })
+    return bytes
+  }
+  const full = tick(0)
+  assert.equal(full, 160 * 160 * 4)
+  field.wake.hit(-3.95, -3.95, 1)
+  const edge = tick(1)
+  assert(edge > 0 && edge < full / 100)
+  field.wake.hit(1, 1, 1)
+  assert(tick(2) > edge)
+  assert(tick(3) > 0)
+  assert.deepEqual(field.wake.bytes, field.wake.empty)
+  assert.equal(tick(4), 0)
+  assert(field.wake.active)
+  field.wake.hit(3.9, 3.9, 0.6)
+  tick(5)
+  skip = true
+  tick(6)
+  skip = false
+  field.wake.surface(-3, 0, 0.008)
+  assert(tick(7) > 0)
+  assert.equal(tick(0), full)
+  field.dispose()
+})
+
 test('a distant second impact clears the first after quiet and skipped wake ticks', (t) => {
   const copy = checkUploads(t)
   const uploads = []

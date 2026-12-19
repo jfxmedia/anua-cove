@@ -279,16 +279,20 @@ export function createView(renderer, loaded) {
     sample?.mark('scenery')
     lastHour = hour
     visibility.prepare(camera, 0)
-    renderer.setRenderTarget(base)
-    renderer.render(world, camera)
-    sample?.mark('lighting')
-    lighting.render(renderer, camera)
+    renderer.batch(() => {
+      renderer.setRenderTarget(base)
+      renderer.render(world, camera)
+      sample?.mark('lighting')
+      lighting.render(renderer, camera)
+    })
     sample?.mark('sea')
     water.breakers?.draw(visibility.eye, camera, projection.size.value.y)
-    renderer.setRenderTarget(metering.composite)
-    renderer.render(water.waterScene, camera)
-    sample?.mark('exposure')
-    metering.render(renderer, time)
+    renderer.batch(() => {
+      renderer.setRenderTarget(metering.composite)
+      renderer.render(water.waterScene, camera)
+      sample?.mark('exposure')
+      metering.render(renderer, time)
+    })
     sample?.mark()
     if (benchmark)
       benchmark.workload.push({

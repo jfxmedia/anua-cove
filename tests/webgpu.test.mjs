@@ -57,6 +57,60 @@ test('WebGPU spray quads ignore winding while retaining scene and water depth te
   }
 })
 
+test('WebGPU reuses alternating bindings while checking all inputs and pass boundaries', () => {
+  const history = { value: { view: 1 } },
+    source = { value: { view: 2 } }
+  const mesh = new T.Mesh(new T.BufferGeometry(), new T.ShaderMaterial({ uniforms: { history, source } }))
+  const textures = [
+    { name: 'history', binding: 1 },
+    { name: 'source', binding: 2 },
+  ]
+  const programs = { [shaderKey(mesh)]: { slots: 1, textures } }
+  let reads = 0,
+    sets = 0,
+    groups = 0
+  const device = {
+    createShaderModule() {},
+    createBindGroupLayout() {},
+    createPipelineLayout() {},
+    createBindGroup: ({ entries }) => ({ entries, id: ++groups }),
+    createRenderPipeline: (config) => config,
+  }
+  const geometry = { layout: () => ({ layouts: [] }), draw() {} }
+  const images = {
+    texture(t) {
+      reads++
+      return t
+    },
+  }
+  const { draw } = materialPipelines(device, { programs, modules: [] }, geometry, { write() {} }, images)
+  const pass = {
+    setPipeline() {
+      sets++
+    },
+    setBindGroup(index, group) {
+      assert.equal(group.entries[1].resource, history.value.view)
+      assert.equal(group.entries[2].resource, source.value.view)
+    },
+  }
+  const out = { formats: ['rgba8unorm'], sampleCount: 1 }
+  const a = history.value,
+    b = { view: 3 }
+  let pipeline
+  for (const image of [a, b, a, b, b]) {
+    history.value = image
+    pipeline = draw(pass, mesh, out, null, null, pipeline)
+  }
+  assert.equal(groups, 2)
+  assert.equal(sets, 1)
+  assert.equal(reads, 10)
+  history.value = a
+  source.value = { view: 4 }
+  draw(pass, mesh, out)
+  assert.equal(groups, 3)
+  assert.equal(sets, 2)
+})
+
 test('WebGPU slides visible tiles, skips resident indices and forgets stale suffixes', () => {
   for (const Index of [Uint16Array, Uint32Array]) {
     const array = Index.from({ length: 9000 }, (_, i) => i)
