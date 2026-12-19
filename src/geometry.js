@@ -43,6 +43,7 @@ export async function assets(progress) {
     ]),
     ...['fern', 'calathea', 'arum', 'sand', 'earth', 'dune', 'bark'].map((id) => id + '-n'),
     'foam',
+    'shore-bubbles',
     'intertidal',
     'shell-n',
     'tree-n',

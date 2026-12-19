@@ -1,12 +1,9 @@
-export const bubbleSeedGLSL = `
+export const beadGLSL = `
 vec3 bubbleSeed(vec2 cell){
  vec3 seed=fract(floor(cell).xyx*vec3(.1031,.103,.0973));
  seed+=dot(seed,seed.yzx+33.33);
  return fract((seed.xxy+seed.yzz)*seed.zyx);
 }
-`
-
-export const beadGLSL = bubbleSeedGLSL + `
 // Only the larger bubbles resolve into rims and clear centres. Slowly
 // drain each one on its own clock, fading before its age wraps.
 vec2 swashBead(vec2 p,float time,float pixelWidth){
