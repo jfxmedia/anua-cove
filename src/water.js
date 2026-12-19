@@ -158,6 +158,10 @@ float lipCells(vec2 p,vec4 offsets,float phase,float lod){
  float walls=(255.*mix(a,b,phase)-128.)/127.;
  return clamp(.52+(walls-.52)*inversesqrt(1.-2.*phase*(1.-phase)),0.,1.);
 }
+vec4 finishWater(vec3 water,float here){
+ water=mix(water,horizon*.62,.78*(1.-exp(-here*.0033)));
+ return vec4(storeLight(water),1.);
+}
 void main(){
  ivec2 pixelCoord=ivec2(gl_FragCoord.xy);
  float baseDepth=bedDepth(pixelCoord);
@@ -575,6 +579,16 @@ void main(){
  float pin=min(15.,exp(-angular/var)*fres/(25.1327*var*grazing));
  pin*=smoothstep(.015,.24,dot(facets,sun))*smoothstep(.008,.092,column);
  water+=direct*vis*(.48*glint+.64*pin)*(1.-.62*breaking)*(1.-.67*brokenLight);
+ // Skip the drifting films only outside the widest rim, contact, collar
+ // and roller when no current, wake or impact can supply surface air.
+ // A clear swell still shades the water directly below its face.
+ bool beyondRoller=waterDepth>=1.38 || (waterDepth>=.68 && pulse.x<=.035);
+ if(beyondRoller && column>=.13 && thickness>=.30 && edge>=.28 &&
+    pool==0. && channel==0. && history.g==0. && breaking==0. && collision==0. &&
+    cap==0. && stirred==0. && rings==0. && (live==0. || scatter.z<=.001) && excitation<=.001){
+   gl_FragColor=finishWater(water*(1.-.42*faceWindow),here);
+   return;
+ }
  // Foam filaments break up and are carried inland, while a second field
  // records backwash. Depth differences also catch irregular vertical rock faces.
  // A thin patch of foam compresses on the leading side of a ripple,
@@ -954,9 +968,19 @@ void main(){
    vec3 light=radiate(excitation,p,velocity,warp,pixel,foam,fragments);
    water+=light*(1.-reflectance*(.77-.54*foam));
  }
- water=mix(water,horizon*.62,.78*(1.-exp(-here*.0033)));
- gl_FragColor=vec4(storeLight(water),1.);
+ gl_FragColor=finishWater(water,here);
 }`
+// About seven cells across on the dense grid. Adjacent rows can reuse
+// transformed wave vertices, and a portrait view clips narrower strips.
+// Split whole tiles only, keeping the sparse horizon's depth ties in order.
+export function seaColumn(x, z, size) {
+  const col = Math.floor(x / size)
+  const row = Math.floor(z / size)
+  // The 2.2 m tiles covering the central 34 m, between the coarse end grids.
+  const dense = col >= -8 && col < 8 && row >= -20 && row < 35
+  return dense ? Math.floor((4 * x) / size) : 4 * col
+}
+
 export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   const flashes = flashField(swash)
   const surf = surfContact(swash)
@@ -1038,9 +1062,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
       return b
     },
     supportsTileBatches(renderer) ? plane : null,
-    // A few rows per span on the dense beach grid. Sparse offshore tiles
-    // keep their existing size and order, including horizon depth ties.
     192,
+    seaColumn,
   )
   const waterScene = new T.Scene()
   const copy = new T.Mesh(

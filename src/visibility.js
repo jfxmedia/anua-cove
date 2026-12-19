@@ -133,14 +133,15 @@ function residentTiles(mesh, geometry, src, tiles) {
 // Cluster existing triangles by the position of one corner, then bound
 // all three. Keep the shared vertex attributes, including all original
 // normals and UVs. No per-frame copying unless a tile changes visibility.
-// Split dense clusters into contiguous spans to cull partial rows without
-// changing the draw order of overlapping triangles at a shared depth.
+// A non-uniform grid can choose narrower columns on dense stretches.
+// Split each cluster into contiguous spans, preserving its internal order.
 export function tileIndex(
   geometry,
   size,
   expand = (b) => b,
   batchMesh = null,
   maxTriangles = Infinity,
+  column = null,
 ) {
   if (maxTriangles !== Infinity && !(Number.isInteger(maxTriangles) && maxTriangles > 0))
     throw new RangeError('Tile spans must contain a positive, whole number of triangles')
@@ -151,7 +152,9 @@ export function tileIndex(
     map = new Map()
   const belongs = new Uint32Array(n / 3)
   for (let j = 0; j < n; j += 3) {
-    const id = Math.floor(p.getX(a[j]) / size) + 65536 * Math.floor(p.getZ(a[j]) / size)
+    const x = p.getX(a[j]),
+      z = p.getZ(a[j])
+    const id = (column ? column(x, z, size) : Math.floor(x / size)) + 65536 * Math.floor(z / size)
     let cluster = map.get(id)
     if (!cluster) {
       cluster = { id: clusters.length, count: 0 }

@@ -212,6 +212,37 @@ export function rayReach(sunY, tilt = Infinity) {
   return horizontal / Math.max(0.36, down - horizontal * tilt)
 }
 
+// Project the horizontal ray disc onto each frustum plane. Expanding
+// X and Z independently also keeps the unreachable diagonal corners.
+export function receiverView() {
+  const horizontal = new Float64Array(6)
+  let planes
+  return {
+    set(frustum) {
+      planes = frustum?.planes
+      if (!planes) return
+      for (let i = 0; i < 6; i++) {
+        const n = planes[i].normal
+        horizontal[i] = Math.sqrt(n.x * n.x + n.z * n.z)
+      }
+    },
+    intersects(box, reach) {
+      if (!planes) return false
+      const { min, max } = box
+      for (let i = 0; i < 6; i++) {
+        const { normal: n, constant } = planes[i]
+        const farthest =
+          constant +
+          n.x * (n.x > 0 ? max.x : min.x) +
+          n.y * (n.y > 0 ? max.y : min.y) +
+          n.z * (n.z > 0 ? max.z : min.z)
+        if (farthest < -reach * horizontal[i]) return false
+      }
+      return true
+    },
+  }
+}
+
 export function causticProjector(u) {
   const history = projectorHistory()
   const target = new T.WebGLRenderTarget(1, 1, {
@@ -244,7 +275,9 @@ export function causticProjector(u) {
     grid = null,
     passes = 0
   const center = u.causticCenter.value
-  let volume, full, sunY
+  const eye = receiverView(),
+    mirror = receiverView()
+  let full, sunY
   const bounds = {
     intersectsBox: (tile) => {
       const moved = tile.cx !== center.x || tile.cz !== center.y
@@ -260,17 +293,18 @@ export function causticProjector(u) {
           tile.dry = bottom > 0.72 || (home && b.min.z > 4 && (b.max.x < 1.7 || b.min.x > 12.9))
           tile.column = Math.max(0, 1.1 - bottom)
         }
-        const reach = tile.column * rayReach(sunY, home ? tile.tilt : Infinity) + 0.72
+        tile.reach = tile.column * rayReach(sunY, home ? tile.tilt : Infinity)
+        // The mip filter still has a square footprint, independent of ray travel.
         b.min.y = -6.7
         b.max.y = 1.1
-        b.min.x -= reach
-        b.max.x += reach
-        b.min.z -= reach
-        b.max.z += reach
+        b.min.x -= 0.72
+        b.max.x += 0.72
+        b.min.z -= 0.72
+        b.max.z += 0.72
       }
       return (
         !tile.dry &&
-        (full || volume.eye.intersectsBox(tile.box) || volume.mirror?.intersectsBox(tile.box))
+        (full || eye.intersects(tile.box, tile.reach) || mirror.intersects(tile.box, tile.reach))
       )
     },
   }
@@ -326,7 +360,10 @@ export function causticProjector(u) {
     full = u.eyeDepth.value >= -0.028 || !visibility
     // Round down so the bound stays conservative between light updates.
     sunY = Math.floor(u.sun.value.y * 128) / 128
-    volume = visibility
+    if (!full) {
+      eye.set(visibility.eye)
+      mirror.set(visibility.mirror)
+    }
     tiles.select(bounds)
     renderer.setRenderTarget(target)
     renderer.render(scene, camera)

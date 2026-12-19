@@ -1,8 +1,10 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import { rayReach } from '../src/caustics.js'
+import { rayReach, receiverView } from '../src/caustics.js'
 import { rayGrid } from '../src/ray-grid.js'
+import { tileIndex } from '../src/visibility.js'
+import { seaColumn } from '../src/water.js'
 import { mipLevelCount } from '../gpu/textures.js'
 import { compile } from '../tools/gpu-shaders.mjs'
 
@@ -47,6 +49,53 @@ test('sunlight tile bounds include refraction on steep and back-facing waves', (
       }
     }
   }
+})
+
+test('narrow sea columns cull side strips, retain every face and leave horizon order intact', () => {
+  const patch = new T.PlaneGeometry(4.4, 4.4, 56, 64).rotateX(-Math.PI / 2)
+  const select = (grid, column, view) => {
+    const tiles = tileIndex(grid, 2.2, undefined, null, 192, column)
+    const g = tiles.select(view)
+    return g.index.array.slice(0, g.drawRange.count)
+  }
+  const faces = (a) =>
+    Array.from({ length: a.length / 3 }, (_, i) => a.subarray(3 * i, 3 * i + 3).join(',')).sort()
+  const strip = { intersectsBox: (b) => b.min.x <= 0.3 && b.max.x >= -0.3 }
+  const narrow = select(patch.clone(), seaColumn, strip)
+  assert(narrow.length > 0 && narrow.length < select(patch.clone(), null, strip).length)
+  assert.deepEqual(faces(select(patch.clone(), seaColumn, null)), faces(patch.index.array))
+  // Check both halves of every cell straddling a strip boundary.
+  const kept = new Set(faces(narrow))
+  const x = patch.attributes.position
+  for (let i = 0; i < patch.index.count; i += 3) {
+    const face = patch.index.array.subarray(i, i + 3)
+    if (face.some((v) => x.getX(v) <= 0.3) && face.some((v) => x.getX(v) >= -0.3))
+      assert(kept.has(face.join(',')))
+  }
+  patch.translate(0, 0, -60)
+  assert.deepEqual(select(patch.clone(), seaColumn, null), select(patch, null, null))
+})
+
+test('projector culling keeps grazing rays without admitting the corners of a square', () => {
+  const view = receiverView()
+  const frustum = new T.Frustum()
+  const tile = new T.Box3(new T.Vector3(-1, -6.7, -1), new T.Vector3(1, 1.1, 1))
+  for (const plane of frustum.planes) plane.constant = 100
+  const plane = frustum.planes[0]
+  plane.setComponents(3, 0, 4, -12)
+  view.set(frustum)
+  // The closest point on the plane to the corner (1,1) is exactly 1 m away.
+  assert(view.intersects(tile, 1))
+  assert(!view.intersects(tile, 0.99))
+  plane.setComponents(-3, 2, -4, -14.2)
+  view.set(frustum)
+  assert(view.intersects(tile, 1.001))
+  assert(!view.intersects(tile, 0.99))
+  plane.setComponents(0, -1, 0, -7)
+  view.set(frustum)
+  assert(!view.intersects(tile, 50))
+  view.set(null)
+  assert(!view.intersects(tile, 1))
 })
 
 test('the projector keeps each original oriented triangle and its surveyed slope at block boundaries', () => {
