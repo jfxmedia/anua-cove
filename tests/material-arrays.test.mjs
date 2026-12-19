@@ -108,3 +108,29 @@ test('shore bubble slopes match the heights of fine and broad caps across the re
   }
   assert(fine > 1000 && broad > 0)
 })
+
+test('shore bubbles retain shared walls and wet junctions between clear openings', async () => {
+  const { data, info } = await sharp('public/assets/shore-bubbles.webp')
+    .raw()
+    .toBuffer({ resolveWithObject: true })
+  const { width, height } = info
+  const at = (x, y) => 4 * (((y + height) % height) * width + ((x + width) % width))
+  const cap = (x, y) => (data[at(x, y) + 2] * 7) / 255 > 0.4
+  let shared = 0
+  let junctions = 0
+  let clear = 0
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = at(x, y)
+      const h = (data[i + 2] * 7) / 255
+      const life = data[i + 3] / 255
+      if (h === 0 && life < 0.16) clear++
+      // A junction lasts longer than the most persistent isolated cap.
+      if (h < 0.3 && life > 0.88) junctions++
+      if (h >= 0.24 || life <= 0.5) continue
+      // A wall sits in a narrow saddle between two raised caps.
+      if ((cap(x - 2, y) && cap(x + 2, y)) || (cap(x, y - 2) && cap(x, y + 2))) shared++
+    }
+  }
+  assert(shared > 1500 && junctions > 100 && clear > 20000)
+})

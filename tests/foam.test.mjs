@@ -176,6 +176,35 @@ test('a strand cannot span a dry, depleted or solid corner, or a retired marker'
   }
 })
 
+test('a sloping link redistributes liquid downhill at fixed total after local drainage', () => {
+  const { trails, pool } = collision()
+  const [low, high] = trails.live
+  trails.live = [low, high]
+  Object.assign(low, { x: 4, radius: 1.1, liquid: 0.6 })
+  Object.assign(high, { x: 5, radius: 1.8, liquid: 0.6, rest: 1 })
+  const { model } = pool
+  model.bed = new Float32Array(model.n)
+  model.bed[60] = 0.02
+  model.depth.fill(0.06)
+  const tracer = model.c.slice()
+  const dt = 1 / 30
+  trails.advance(pool, dt)
+  const drained = 0.6 / (1 + 0.88 * dt * 0.6)
+  assert(high.prev === low && high.liquid < drained && low.liquid > drained)
+  const budget = (low.liquid - drained) * low.radius ** 2 + (high.liquid - drained) * high.radius ** 2
+  assert(Math.abs(budget) < 1e-12)
+  assert.deepEqual(model.c, tracer)
+  // A wet pool cannot reseal the ruptured film or inflate the same cap.
+  high.liquid = 0.008
+  trails.advance(pool, dt)
+  assert.equal(high.prev, null)
+  assert.equal(high.cap, 0)
+  high.liquid = 0.9
+  trails.advance(pool, dt)
+  assert.equal(high.prev, null)
+  assert.equal(high.cap, 0)
+})
+
 test('a connected patch puts its coverage between moving endpoints in the existing atlas', () => {
   const { trails, pool } = collision()
   const p = trails.live[2]

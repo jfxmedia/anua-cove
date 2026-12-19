@@ -45,11 +45,21 @@ As the edge starts to retreat, the returning sheet can lift part of the strip on
 
 The [return film](../src/return-film.js) keeps a link to the original sand coordinates. Each lifted group carries the distance it has moved from that crossing. Nearby groups stretch into short strands that tear when a gap dries, a rock intervenes or the current pulls them too far apart. The two axes of the repeating bubble patch are encoded as pairs of sine and cosine values, so filtering across a tile seam preserves the same cells. Their strength falls as the strand drains. The [water shader](../src/water.js) reads those coordinates near the viewer and exposes the bed through gaps between the remaining bright walls.
 
-The two new regions in the existing RGBA8 pool map add 574 KiB at the normal island resolution. The renderer uploads the old and new occupied rectangles and clears the last footprint on reset. Nearby returning bubbles use one material lookup, one cap sample and one lace sample in the same moving coordinates. No extra sampler, draw or individual bubble simulation is required.
+The two regions in the existing RGBA8 pool map occupy 574 KiB at the normal island resolution. The renderer uploads the old and new occupied rectangles and clears the last footprint on reset. The same map now carries connected foam from opposed currents and shear as well as the returning lip. A coherent patch uses one coordinate lookup, one cap sample and one lace sample. At a weak boundary the shader blends back to the underlying flow paths.
+
+### Connected volume and drainage
+
+The [breaking front](../src/breaking-front.js) keeps its original four parcels per active cell. Each half of a volume follows a surviving neighbour along the crest. The launch grid determines which parcels can be neighbours, so crossing sheets cannot weld together. The [vertex shader](../src/foam-clusters.js) contracts the common cross section as the ends stretch, carries the small beads with the same deformation and transforms the lighting normal with the inverse transpose. A separated end rounds off when its neighbour lands or their link breaks.
+
+In the shallow wake the stretching direction comes from the symmetric part of the local velocity gradient. Each connected marker carries a relative film thickness. It drains faster over permeable sand. Neighbouring films exchange liquid according to their thickness difference and local surface elevation, weighted by their areas. Extension and spreading can rupture a thin link permanently. The rates and rupture thresholds approximate unresolved motion. They affect optical tracers only. The shallow-water solver keeps its water, air and momentum budgets.
+
+Each surviving link distributes coverage along a rounded strip. Integrating the squared falloff over its two ends and middle gives `πw²/3 + 16wL/15` for radius `w` and straight length `L`. Matching this to the original patch area narrows the strip as the flow stretches it. The water mesh lifts by at most 6 mm under the remaining foam, limited by the local air column. It takes the greater of that height and the fresh roll.
+
+For a close view, one larger bubble per marked group has a persistent radius, strain and rupture state. These domes occupy unused instances within 2.5 m of the eye, after breaking parcels and trapped air. Each instance adds two four-component vectors to the existing draw. Most cells still use the baked height field. Run `node tools/shore-bubbles.mjs` to regenerate it. The two highest nearby caps define a shared trough, and a third can hold a longer-lived junction. The shader samples this field on the moving web and the sand. Individual films do not solve refraction or exchange gas.
 
 ## What to check next
 
-Keep the current wave physics, foam quantity and render scale fixed. Change only how the same bubbles keep their height and catch light through reversal.
+Keep the wave input, foam quantity and render scale fixed when comparing captures.
 
 1. **Separate height from whiteness.** Give each visible group a low mound driven by local air and water supply. Within it, use curved caps for the larger resolved cells. A transparent centre can sit higher than a bright shared wall. Use height gradients for moving highlights and shading, wall thickness for scattering, and open gaps for clear water. Keep the silhouette on the existing lifted surface.
 2. **Preserve the pattern when the lip stalls.** Carry cell centres with the existing flow paths. At maximum reach, freeze the stranded fraction’s coordinates, size and age at the [measured crossing](../src/runup-edge.js). Let the rest move back with the current. Transfer coverage once so the two layers cannot double the brightness or widen the rim.

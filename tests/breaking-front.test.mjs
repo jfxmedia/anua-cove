@@ -129,6 +129,63 @@ test('the two grid resolutions join adjacent crests and leave gaps between indep
   }
 })
 
+test('both halves of the rolling crest follow surviving neighbours in three dimensions', () => {
+  const { pool, mesh, face, draw, i } = beach()
+  for (const j of [i, i + 1, i + 3]) face(j)
+  for (const j of [i, i + 1, i + 3]) pool.roller.feed(pool, j, 1)
+  const { leftArm, rightArm, parcel } = mesh.geometry.attributes
+  for (const time of [0.018, 0.03]) {
+    draw(time)
+    // +Z travel means the left side reaches towards increasing X.
+    assert(leftArm.getW(1) > 0 && rightArm.getW(4) > 0)
+    assert.equal(leftArm.getW(5), 0)
+    assert.equal(rightArm.getW(8), 0)
+    for (const get of ['getX', 'getY', 'getZ']) {
+      const delta = parcel[get](1) - parcel[get](4)
+      assert(Math.abs(leftArm[get](1) - delta) < 1e-6)
+      assert(Math.abs(rightArm[get](4) - delta) < 1e-6)
+    }
+    assert(Math.abs(leftArm.getY(1)) > 0.0001)
+  }
+  pool.model.depth.fill(0.12)
+  draw(0.14)
+  for (let k = 0; k < mesh.geometry.instanceCount; k++) {
+    assert.equal(leftArm.getW(k), 0)
+    assert.equal(rightArm.getW(k), 0)
+  }
+  pool.dispose()
+})
+
+test('a wet surface cap moves and drains between breaks without a new launch', () => {
+  const { pool, mesh, draw } = beach()
+  const { trails, bounds, dx, model } = pool
+  const x = -1, z = -0.4
+  const cell = { x, z, poolIndex: pool.index(x, z) }
+  model.u.fill(-0.22)
+  model.c.fill(0.09)
+  pool.weight.fill(1)
+  assert(trails.pickup(pool, cell, { x: x + dx, z }, dx, 0.04, 0.5) > 0)
+  const p = trails.live[0]
+  const { parcel, foam } = mesh.geometry.attributes
+  let height = Infinity
+  for (let tick = 1; tick <= 6; tick++) {
+    trails.advance(pool, 1 / 30)
+    trails.paint(pool.bytes)
+    assert.equal(draw(tick / 30), 0)
+    assert.equal(mesh.geometry.instanceCount, 1)
+    assert(Math.abs(parcel.getX(0) - bounds.left - (p.x + 0.5) * dx) < 1e-6)
+    assert(parcel.getY(0) > 0.06 && parcel.getY(0) < 0.063)
+    assert(foam.getW(0) > 0 && foam.getW(0) < height)
+    height = foam.getW(0)
+  }
+  p.liquid = 0.01
+  trails.advance(pool, 1 / 30)
+  draw(0.24)
+  assert.equal(mesh.geometry.instanceCount, 0)
+  assert.equal(p.cap, 0)
+  pool.dispose()
+})
+
 test('backwash adds lift, the sheet falls under gravity and rising water swallows it', () => {
   function trace(ahead) {
     const { pool, face, draw, mesh, i } = beach()

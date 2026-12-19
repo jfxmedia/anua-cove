@@ -57,13 +57,16 @@ void main(){
  // and submerged surface at the solved height. The two signals already
  // travel with the height sample, including under the moving window.
  frothHeight=0.;
- if(foam.y>.008 && waterDepth>.004 && waterDepth<.28 && foamAmount>0.){
+ if((foam.y>.008 || foam.x>.025) && waterDepth>.004 && waterDepth<.28 && foamAmount>0.){
    float distance2=dot(pos.xz-cameraPosition.xz,pos.xz-cameraPosition.xz);
    float near=1.-smoothstep(25.,100.,distance2);
    float wet=smoothstep(.004,.024,waterDepth)*(1.-smoothstep(.14,.28,waterDepth));
    float crestAir=smoothstep(.008,.84,foam.y);
-   float clump=raftField(pos.xz).g;
-   frothHeight=min(.36*waterDepth,crestAir*(.009+.006*foam.x+.014*clump));
+   vec2 clump=raftField(pos.xz).rg;
+   // After the roll, leave only the relief supported by the surviving
+   // rafts and the local air column. Take the envelope of the two layers.
+   float mantle=min(.006,.45*waterDepth*foam.x)*clump.r;
+   frothHeight=min(.36*waterDepth,max(mantle,crestAir*(.009+.006*foam.x+.014*clump.y)));
    frothHeight*=near*wet*min(1.,foamAmount);
    pos.y+=frothHeight;
  }
@@ -173,7 +176,7 @@ vec4 movingCells(vec2 uv,vec4 offsets,float phase,float lod){
  vec4 a=bubbleAt(uv-bubbleTurn*offsets.xy*5.,lod);
  vec4 b=bubbleAt(uv-bubbleTurn*offsets.zw*5.+vec2(.34,.7),lod);
  phase+=phase*(1.-phase)*clamp(3.*(b.b-a.b),-1.,1.);
- const vec4 mean=vec4(.5,.5,.083,.417);
+ const vec4 mean=vec4(.5,.5,.086,.452);
  return clamp(mean+(mix(a,b,phase)-mean)*inversesqrt(1.-2.*phase*(1.-phase)),0.,1.);
 }
 vec4 surfaceCells(vec2 p,vec4 paths,float exchange,float beach,vec2 velocity,float pin,float pixel){
@@ -890,7 +893,7 @@ void main(){
    white*=1.+open*(.24*mass-.14)-foot*(.32-.14*cellular);
    // Resolve the same lifted band into opaque bubble walls and thin
    // windows. The lowest links open first as the surface layer drains.
-   float turning=smoothstep(.0002,.008,frothHeight)*beachFlow;
+   float turning=smoothstep(.0002,.008,frothHeight)*beachFlow*smoothstep(.008,.24,solved.y);
    float fillAir=sat(.32*cellular+.23*mass+.26*microFilm.r+.19*microFilm.b+.28*raft.g);
    float mound=turning*smoothstep(.12,.72,fillAir+.13*networkAir);
    foam=max(foam,mound*sat(foamAmount)*smoothstep(.002,.012,column));
@@ -913,10 +916,15 @@ void main(){
  float fringe=0.,density=0.;
  vec3 carried=vec3(0.);
  float afloat=0.;
- if(raft.r>.006 && intact>.01 && pixelWidth<.009 && column>.0008 && column<.12){
+ // At a low angle the long axis alone blurs even cells that still span
+ // many pixels along the crest. Filter by area, limiting anisotropy.
+ float area=dx.x*dy.y-dx.y*dy.x;
+ float cellPixel=max(.46*pixelWidth,sqrt(abs(area)));
+ float nearFilm=1.-smoothstep(.0025,.009,cellPixel);
+ if(raft.r>.006 && intact>.01 && nearFilm>0. && column>.0008 && column<.12){
    carried=carriedCells(p);
    float wet=smoothstep(.0008,.004,column)*(1.-smoothstep(.068,.12,column));
-   afloat=wet*intact*exposure*smoothstep(.016,.24,carried.z)*(1.-smoothstep(.005,.009,pixelWidth));
+   afloat=wet*intact*exposure*smoothstep(.016,.32,carried.z)*nearFilm;
  }
  vec3 caps=white;
  // The contact can travel beyond the original footprint. Follow the
@@ -932,10 +940,12 @@ void main(){
    fringe=max(fringe,lifted*toe.z*(.35+.65*flecks));
    float load=inflow*rolling*min(1.,1.38*toe.z+2.*toe.w);
    density=load*(.42+.58*smoothstep(.18,.72,.46*clumps+.28*flecks+.26*air+.14*inflow));
-   fringe=mix(fringe,.76,density);
+   // Leave gaps between lobes even under strong inflow. The local
+   // discharge supports a thick lip only where the moving film gathers.
+   float lobe=smoothstep(.25,.64,.54*clumps+.23*flecks+.23*air);
+   fringe=mix(fringe,.24+.64*lobe,density)*(.35+.65*max(lobe,networkAir));
    caps+=(.12+.16*flecks)*fill+.14*ivory;
  }
- float nearFilm=1.-smoothstep(.0025,.009,pixelWidth);
  // Raise every exposed web, wherever air was actually entrained. The
  // scalar height follows the transported strands even outside a basin.
  // Take derivatives before branching on coverage or pixel footprint.
@@ -943,7 +953,7 @@ void main(){
  // On a spent sheet the air carried per unit area limits the relief
  // above a single film. Leave the rolling fringe and fresh folds raised.
  float airColumn=max(solved.x,history.g)*min(.047,column);
- float tuftHeight=.0012+.0026*web+.0021*mass;
+ float tuftHeight=.0012+.0034*web+.0021*mass+.0027*raft.r;
  // Expansion redirects packed coverage into strands. Lower the exposed
  // layer between strands while fresh air can still support the lip.
  float opened=intact*thinning*(1.-networkAir);
@@ -953,25 +963,41 @@ void main(){
  float bridge=afloat*sat(foamAmount);
  float webHeight=max(max(foam*surfaceAir*filmHeight,fringe*tuftHeight),bridge*(.001+.003*carried.z));
  vec2 dh=vec2(dFdx(webHeight),dFdy(webHeight));
+ // Keep centimetre-scale relief after individual caps become subpixel.
+ // The directional change in height shades only the white material.
+ float shape=broad*max(fringe,surfaceAir);
+ vec2 ridgeSlope=vec2(0.);
+ if(shape>.002 || bridge>.002){
+   ridgeSlope=(dy.yx*dh.x-dx.yx*dh.y)*vec2(1.,-1.)*sign(area)/max(abs(area),1.e-10);
+   ridgeSlope*=inversesqrt(1.+2.5*dot(ridgeSlope,ridgeSlope));
+   vec3 crestNormal=normalize(vec3(-ridgeSlope.x,1.,-ridgeSlope.y));
+   float facing=dot(crestNormal,sun)-sun.y;
+   float shade=1.+shape*(.84*facing-.21*dot(ridgeSlope,ridgeSlope));
+   white*=shade;
+   caps*=shade;
+ }
  if(nearFilm*max(bridge,max(fringe,surfaceAir))>.002){
    float stopped=pinnedTip*(1.-smoothstep(.0,.69,inflow))*(1.-smoothstep(.004,.012,column));
    vec4 cell;
    if(bridge>.015){
-     cell=bubbleAt(carried.xy,bubbleLod(pixelWidth));
+     cell=bubbleAt(carried.xy,bubbleLod(cellPixel));
      // Retain bright junctions until that group of bubbles ruptures.
      // The baked cap persistence varies per bubble, even on a still frame.
      // Cut openings in the transported coordinates too. Otherwise every
      // separated strand exposes the round footprint of the solver kernel.
-     vec2 lace=foamAt(carried.xy,log2(max(1.,5.*pixelWidth*foamWidth()))).rg;
+     vec2 lace=foamAt(carried.xy,log2(max(1.,5.*cellPixel*foamWidth()))).rg;
      float film=.48*min(.59,carried.z)+.73*(lace.x-.51)+.24*(lace.y-.34);
      float joined=smoothstep(.34,.61,cell.a+film);
      float walls=bridge*smoothstep(-.065,.16,film)*(.10+.90*joined);
+     // Fade back to the travelling field when two films lose coherence.
+     // Changing material coordinates abruptly at the perimeter pops cells.
+     if(bridge<.45){
+       vec4 flowCell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,cellPixel);
+       cell=mix(flowCell,cell,smoothstep(.015,.45,bridge));
+     }
      foam*=1.-bridge;
      fringe=max(fringe,walls);
-   }else cell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,pixelWidth);
-   float area=dx.x*dy.y-dx.y*dy.x;
-   vec2 ridgeSlope=(dy.yx*dh.x-dx.yx*dh.y)*vec2(1.,-1.)*sign(area)/max(abs(area),1.e-10);
-   ridgeSlope*=inversesqrt(1.+2.5*dot(ridgeSlope,ridgeSlope));
+   }else cell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,cellPixel);
    // Entrained air per unit area determines how far the crowns stand
    // above the draining film. The weakest junctions open first.
    float supply=smoothstep(.0006,.009,airColumn);
@@ -983,7 +1009,7 @@ void main(){
    vec2 light=cellLight(cell,slope+ridgeSlope,view,.68+.61*height);
    float cover=survive*max(.055+.945*walls,.78*light.y);
    // At a glancing angle more walls overlap along the line of sight.
-   float opacity=mix(cover,1.,.22*height+.27*(1.-view.y));
+   float opacity=mix(cover,1.,(.14*height+.19*(1.-view.y))*survive);
    vec3 crown=fill*(.52+.27*walls+.27*height)+ivory*(.12+1.28*light.x+1.84*light.y);
    float capDetail=nearFilm*surfaceAir;
    foam*=mix(1.,min(1.,1.25*opacity),capDetail);
@@ -993,7 +1019,7 @@ void main(){
  }
  water=mix(water,white,foam*smoothstep(.001,.025,thickness));
  water*=1.-(.42-.21*intact)*faceWindow*(1.-.7*foam);
- water*=1.-.54*toe.w;
+ water*=1.-.38*toe.w*sat(fringe+density);
  // Fade the specular return into the actual wet bed instead of exposing
  // the triangles at the intersection of the two meshes.
  float sheet=smoothstep(.0005,.007+.016*(1.-threads),column);
