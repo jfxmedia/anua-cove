@@ -1,6 +1,6 @@
 # Island surf
 
-Use the [shore water standard](SHORE-WATER-REFERENCE.md) for the target motion, foam and materials at every shore. The notes below describe the current implementation.
+Use the [shore foam standard](SHORE-WATER-REFERENCE.md) for bubble height, texture and motion from the leading lip through the retreat. The notes below describe the current implementation.
 
 ## Wave motion
 

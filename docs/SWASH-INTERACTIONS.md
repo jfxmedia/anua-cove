@@ -6,7 +6,7 @@ This is an offline study of the [v0.052 source](https://github.com/jfxmedia/anua
 
 ## Watch the motion
 
-Start with [Day at the Beach and the shore water standard](SHORE-WATER-REFERENCE.md). The field clips below give additional evidence for individual behaviours.
+Start with [Day at the Beach and the shore foam standard](SHORE-WATER-REFERENCE.md). The field clips below give additional evidence for individual behaviours.
 
 | Reference and clip time | What to look for | Direction for Anua |
 | --- | --- | --- |
