@@ -32,6 +32,32 @@ test('a breaker wets sand and rock, sheen drains first and midday dries sooner',
   assert.equal(s.wet[i], 1)
   assert.equal(s.film[i], 1)
 })
+test('only the foamy tip stays on bare sand for a second and the next sheet clears it', () => {
+  const s = new Swash(true)
+  const cell = s.cells.find((c) => c.y > 0.11 && c.y < 0.13 && Math.abs(c.x) < 0.4)
+  const { i, y } = cell
+  const pool = { waterline: [y], shear: [0], model: { u: [0], v: [0], c: [0] } }
+  Object.assign(cell, { basin: pool, poolIndex: 0, blend: 1 })
+  s.cells = [cell]
+  const edge = (time, depth, foam) => {
+    pool.waterline[0] = y + depth
+    pool.model.c[0] = foam
+    s.update(time)
+    assert(Math.abs(s.foam[i] - foam) < 1e-6)
+    return s.front[4 * i + 3]
+  }
+  assert.equal(edge(0, 0.006, 0.4), 0)
+  assert.equal(edge(0.1, -0.012, 0), 255)
+  for (let j = 2; j <= 11; j++) assert(edge(j / 10, -0.012, 0) > 0)
+  for (let j = 12; j <= 15; j++) edge(j / 10, -0.012, 0)
+  assert.equal(edge(1.6, -0.012, 0), 0)
+  edge(1.7, 0.006, 0)
+  assert.equal(edge(1.8, -0.012, 0), 0)
+  edge(1.9, 0.006, 0.4)
+  assert(edge(2, -0.012, 0) > 0)
+  assert.equal(edge(2.1, 0.07, 0.4), 0)
+  assert.equal(edge(2.2, -0.012, 0), 0)
+})
 test('left and right feet transfer water independently, fade on dry sand and erode under a wave', () => {
   const m = new SurfaceMemory({ sample: () => 0 })
   const p = { x: 0, z: 4, lift: 0 }

@@ -13,7 +13,7 @@ import { RockFlow } from './rock-flow.js'
 import { tide, cachedSample, seaLevel, breakerStrength, waveStride, waveArrival } from './surf.js'
 // Lower half of the texture stores pore water, foam, baked contact and rock mask.
 // Upper half stores free surface film, wet rock high-water line, draining front
-// and recent surge. Both use the same metric grid as the sea-level cuts.
+// and rock surge or stranded foam on bare sand. Both use the same metric grid.
 export function dryingRate(hour) {
   const solar = Math.max(0, Math.sin(((hour - 6) * Math.PI) / 12))
   return 0.41 + 0.86 * solar * solar
@@ -215,11 +215,11 @@ export class Swash {
     }
     this.map.needsUpdate = true
   }
-  writeFront(i) {
+  writeFront(i, edge = this.surge[i]) {
     this.front[4 * i] = Math.round(255 * clamp(this.film[i]))
     this.front[4 * i + 1] = encodeLevel(this.runup[i])
     this.front[4 * i + 2] = encodeLevel(this.drain[i])
-    this.front[4 * i + 3] = Math.round(255 * clamp(this.surge[i]))
+    this.front[4 * i + 3] = Math.round(255 * clamp(edge))
   }
   sample(x, z) {
     const i = surveyIndex(x, z, this.w, this.pages)
@@ -442,7 +442,20 @@ export class Swash {
         this.runup[i] = Math.max(reach, this.runup[i] - dt * 0.015 * rate * (1 - 0.29 * shelter))
         this.drain[i] = Math.max(reach, this.drain[i] - dt * 0.18)
         this.surge[i] = Math.max(attack, this.surge[i] * surgeDecay)
-        this.writeFront(i)
+        // On open sand the rock spray channel is free. Pin only foam that
+        // crossed the wet edge, never feed it back into the moving water.
+        let edge = this.surge[i]
+        if (!stream && y >= 0 && !this.data[4 * i + 3]) {
+          edge = 0
+          if (d <= 0 && !first) {
+            edge = this.front[4 * i + 3] / 255 - dt / 1.3
+            if (this.previousHeight[i] > y && dt < 0.2 && !proximity) {
+              const rim = 1 - smooth(0.012, 0.045, this.runup[i] - y)
+              edge = rim * smooth(0.008, 0.06, this.foam[i])
+            }
+          }
+        }
+        this.writeFront(i, edge)
         this.previousHeight[i] = level
         const du = -k * this.velocityX[i],
           dv = -k * this.velocityZ[i]
