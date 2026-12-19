@@ -1,4 +1,5 @@
 import { atlasWriter, markAtlas } from './shore-atlas.js'
+import { ReturnFilm } from './return-film.js'
 import { pages, surveyIndex, layered, sectors, uploadPage, markRows } from './shore-pages.js'
 import { holdRunup, indexRunup } from './runup-edge.js'
 import { shoreKernel } from './shore-kernel.js'
@@ -130,12 +131,15 @@ export class Swash {
     // moving paths fit side by side beyond the sand contact and glow.
     const w = 3 * (pool.w + sand.w) + spring.w
     const windowRows = this.roaming?.h ?? 0
-    const h = Math.max(
+    const rows = Math.max(
       4 * (pool.h + windowRows),
       4 * sand.h + 4 + (15 * this.w) / 96 + windowRows,
       2 * spring.h + 2 * sand.h,
     )
-    if (sand.w > spring.w || 2 * (this.roaming?.w ?? 0) > 3 * sand.w)
+    // Leave the last row of window tiles for the two drift paths.
+    const h = rows + Math.max(3 * sand.h, 4 * windowRows)
+    if (sand.w > spring.w || 2 * (this.roaming?.w ?? 0) > 3 * sand.w ||
+        3 * (sand.w + (this.roaming?.w ?? 0)) > w)
       throw Error('Foam paths exceed the available map width')
     this.atlas = new T.DataTexture(new Uint8Array(w * h * 4), w, h)
     this.atlas.minFilter = this.atlas.magFilter = T.LinearFilter
@@ -147,6 +151,8 @@ export class Swash {
     this.packSand = atlasWriter(atlas, sand.bytes, 3 * pool.w, 0, 3 * sand.w, 4 * sand.h)
     this.packSpring = atlasWriter(atlas, spring.bytes, w - spring.w, 0, spring.w, spring.h)
     const b = this.roaming
+    sand.trails.film = new ReturnFilm(atlas, 0, h - 3 * sand.h, sand.w, sand.h)
+    if (b) b.trails.film = new ReturnFilm(atlas, 3 * sand.w, h - 4 * b.h, b.w, b.h)
     if (b) this.packWindow = atlasWriter(atlas, b.bytes, 0, 4 * pool.h, 3 * b.w, 4 * b.h)
     return atlas
   }

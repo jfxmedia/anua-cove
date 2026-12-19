@@ -3,6 +3,22 @@
 // simulating or transferring any additional water.
 import { clamp, rng, smooth } from './coast.js'
 
+// A 1.05-cell strand can straddle two integer boundaries for a single
+// tick. Test the intervening water before deciding the strand has torn.
+function wetLink(pool, x0, z0, x1, z1, w) {
+  const { depth, c } = pool.model
+  const left = Math.min(x0, x1)
+  const right = Math.max(x0, x1)
+  const top = Math.max(z0, z1)
+  for (let z = Math.min(z0, z1); z <= top; z++) {
+    for (let x = left; x <= right; x++) {
+      const i = z * w + x
+      if (pool.solid[i] || depth[i] < 0.0025 || c[i] < 0.004) return false
+    }
+  }
+  return true
+}
+
 export class FoamTrails {
   constructor(w, h, dx, compact) {
     this.w = w
@@ -15,13 +31,14 @@ export class FoamTrails {
   }
   reset() {
     this.live.length = 0
+    this.film?.begin()
     this.random = rng(571922)
     this.fizz = rng(74835)
     this.emitted = 0
   }
-  // The falling sheet can lift part of the high-water fringe. One
-  // marker carries a share of its area, without a new source of air.
-  pickup(pool, cell, up, step, width) {
+  // Subdivide the actual crossing into knots at the local solver scale.
+  // A coarse survey must not leave isolated dots a quarter metre apart.
+  pickup(pool, cell, up, step, width, peak) {
     const { model, weight, solid, permeability } = pool
     const { depth, c, u, v } = model
     const i = cell.poolIndex
@@ -36,25 +53,58 @@ export class FoamTrails {
     const mobile = smooth(0.045, 0.24, pull) * (0.84 - 0.48 * permeability[i])
     const share = mobile * smooth(0.012, 0.055, c[i])
     if (share < 0.16) return 0
-    const x = i % this.w,
-      z = Math.floor(i / this.w)
-    if (x < 2 || x >= this.w - 2 || z < 2 || z >= this.h - 2) return 0
+    const count = Math.ceil(step / this.dx)
+    const spacing = step / count
+    const reach = step * peak
+    const { left, south } = pool.bounds
     // Integral of the atlas kernel (1 - r²)² is pi/3. Keep a small
     // footprint resolvable, reducing its opacity by the missing area.
-    const area = (9 * step * width * share) / (this.dx * this.dx)
+    const area = (9 * spacing * width * share) / (this.dx * this.dx)
     const radius = clamp(Math.sqrt((3 * area) / Math.PI), 1.42, 2.32)
     const wash = Math.min(1, (3 * area) / (Math.PI * radius * radius))
-    this.live.push({
-      x, z, dx, dz, wash, radius,
-      age: 0,
-      life: 0.78 + 0.84 * smooth(0.012, 0.085, c[i]),
-      sx: 0.34 * (dz * dz - dx * dx),
-      sz: 0,
-      packed: 1,
-      strength: 0,
-    })
-    this.emitted++
-    return share * Math.min(1, (Math.PI * radius * radius) / (3 * area))
+    let lifted = 0
+    for (let k = 0; k < count && this.live.length < this.limit; k++) {
+      const side = (k + 0.5) * spacing - 0.5 * step
+      const startX = cell.x - dz * side
+      const startZ = cell.z + dx * side
+      const x = (startX - left) / this.dx - 0.5
+      const z = (startZ - south) / this.dx - 0.5
+      if (x < 2 || x >= this.w - 2 || z < 2 || z >= this.h - 2) continue
+      const at = Math.round(x) + Math.round(z) * this.w
+      if (solid[at] || weight[at] < 1 || depth[at] < 0.0025 || c[at] < 0.012) continue
+      if (dx * u[at] + dz * v[at] <= 0) continue
+      // Carry the bubble coordinates from the high mark on the sand.
+      // The marker itself starts on the surviving, wet side of the lip.
+      const sourceX = startX - dx * reach
+      const sourceZ = startZ - dz * reach
+      const offsetX = -dx * reach + 0.008 * Math.sin(11 * sourceX + 9 * sourceZ)
+      const offsetZ = -dz * reach + 0.008 * Math.sin(-7 * sourceX + 13 * sourceZ)
+      let prev = null
+      let rest = 1.35
+      for (let j = this.live.length - 1; j >= 0; j--) {
+        const q = this.live[j]
+        if (!q.wash || q.age > 0.34 || q.dx !== dx || q.dz !== dz) continue
+        const cross = Math.abs((q.x - x) * dz - (q.z - z) * dx)
+        if (cross < 0.4) continue
+        const length = Math.hypot(q.x - x, q.z - z)
+        if (length < rest) {
+          rest = length
+          prev = q
+        }
+      }
+      this.live.push({
+        x, z, dx, dz, wash, radius, prev, rest, offsetX, offsetZ,
+        age: 0,
+        life: 0.88 + smooth(0.012, 0.085, c[at]),
+        sx: 0.47 * (dz * dz - dx * dx),
+        sz: 0,
+        packed: 1,
+        strength: 0,
+      })
+      lifted++
+      this.emitted++
+    }
+    return (lifted / count) * share * Math.min(1, (Math.PI * radius * radius) / (3 * area))
   }
   // Start a broken strand along the actual collision line. Ordinary
   // tracer transport takes over as the airborne part lands. Keep this
@@ -118,6 +168,9 @@ export class FoamTrails {
     const slip = pool.drift?.slip
     const roller = pool.roller
     const relax = Math.exp(-dt / 0.32)
+    // Compression at the waterline leaves a narrow strip. A returning
+    // film retains that aspect for longer than a turbulent impact.
+    const relaxStrip = Math.exp(-dt / 1.12)
     let kept = 0
     for (const drop of live) {
       const { x, z } = drop
@@ -172,6 +225,10 @@ export class FoamTrails {
       const i = Math.round(xx) + Math.round(zz) * w
       const film = young ? Math.max(c[i], roller.air[i] * young) : c[i]
       if (depth[i] < 0.0025 || film < (drop.wash ? 0.004 : 0.015) || (roller && pool.solid[i])) continue
+      if (drop.wash) {
+        drop.offsetX += (x - xx) * this.dx
+        drop.offsetZ += (z - zz) * this.dx
+      }
       drop.x = xx
       drop.z = zz
       // Sample the velocity gradient inside the wet sheet. A dry cell
@@ -188,7 +245,7 @@ export class FoamTrails {
       // Rotate by twice the local spin using a length-preserving midpoint
       // step, then apply strain. A rigid eddy turns an existing strand.
       const spin = 0.25 * k * (vx - uz)
-      const scale = relax / (1 + spin * spin)
+      const scale = (drop.wash ? relaxStrip : relax) / (1 + spin * spin)
       const cos = scale * (1 - spin * spin),
         sin = scale * 2 * spin
       const sx = cos * drop.sx - sin * drop.sz + 0.25 * k * (ux - vz)
@@ -216,17 +273,17 @@ export class FoamTrails {
         const a = Math.round(xx) + pz * w
         const b = px + Math.round(zz) * w
         const length = Math.hypot(xx - prev.x, zz - prev.z)
-        if (
-          !prev.strength ||
-          length > Math.min(1.8, 3 * drop.rest) ||
+        if (!prev.strength || length > Math.min(1.8, 3 * drop.rest)) drop.prev = null
+        else if (drop.wash) {
+          if (!wetLink(pool, px, pz, Math.round(xx), Math.round(zz), w)) drop.prev = null
+        } else if (
           Math.abs(Math.round(xx) - px) > 1 ||
           Math.abs(Math.round(zz) - pz) > 1 ||
           pool.solid[a] ||
           pool.solid[b] ||
           Math.min(depth[a], depth[b]) < 0.0025 ||
           Math.min(c[a], c[b]) < 0.015
-        )
-          drop.prev = null
+        ) drop.prev = null
       }
       live[kept++] = drop
     }
@@ -266,6 +323,8 @@ export class FoamTrails {
   // Splat sub-cell densities into the top 3/4 of the shared pool atlas.
   // Blending in water material space keeps occlusion, shadows and relief.
   paint(bytes) {
+    const film = this.film
+    film?.begin()
     const pitch = 3 * this.w
     let end = pitch * this.h
     bytes.fill(0, 4 * end)
@@ -276,6 +335,9 @@ export class FoamTrails {
       // Invert the stretch at constant area. A draining patch can
       // lengthen into a thin thread without manufacturing new coverage.
       let { sx = 0, sz = 0, radius, strength } = p
+      const carried = film && p.wash
+      if (carried) film.orient(p)
+      let alongX = 0, alongZ = 0
       // Redistribute this patch along its actual advected segment. The
       // ellipse has axes L and radius²/L, so stretching creates no air.
       if (p.prev) {
@@ -286,6 +348,10 @@ export class FoamTrails {
         if (length > radius && d2 > 0.01) {
           x += dx
           z += dz
+          if (carried) {
+            alongX = dx / (2 * d2)
+            alongZ = dz / (2 * d2)
+          }
           const area = radius * radius
           // Filter sub-texel widths without gaining opacity.
           const width = Math.max(0.85, area / length)
@@ -314,6 +380,10 @@ export class FoamTrails {
           const j = 4 * pixel
           const add = Math.round((255 - bytes[j]) * strength * f * f)
           if (!add) continue
+          if (carried) {
+            const blend = alongX || alongZ ? clamp(0.5 + (a - x) * alongX + (b - z) * alongZ) : 0
+            film.deposit(a, b - this.h, add, p, blend)
+          }
           end = Math.max(end, pixel + 1)
           bytes[j] += add
           bytes[j + 1] += Math.round(add * fresh)
@@ -325,5 +395,6 @@ export class FoamTrails {
     // The height/flow rows always change. Empty rows beyond the last
     // visible foam texel don't need to travel to the shared texture.
     this.paintedRows = Math.min(4 * this.h, Math.ceil(end / pitch))
+    film?.finish()
   }
 }
