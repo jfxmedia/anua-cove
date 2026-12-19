@@ -3,6 +3,22 @@
 // simulating or transferring any additional water.
 import { clamp, rng, smooth } from './coast.js'
 
+// A 1.05-cell strand can straddle two integer boundaries for a single
+// tick. Test the intervening water before deciding the strand has torn.
+function wetLink(pool, x0, z0, x1, z1, w) {
+  const { depth, c } = pool.model
+  const left = Math.min(x0, x1)
+  const right = Math.max(x0, x1)
+  const top = Math.max(z0, z1)
+  for (let z = Math.min(z0, z1); z <= top; z++) {
+    for (let x = left; x <= right; x++) {
+      const i = z * w + x
+      if (pool.solid[i] || depth[i] < 0.0025 || c[i] < 0.004) return false
+    }
+  }
+  return true
+}
+
 export class FoamTrails {
   constructor(w, h, dx, compact) {
     this.w = w
@@ -152,6 +168,9 @@ export class FoamTrails {
     const slip = pool.drift?.slip
     const roller = pool.roller
     const relax = Math.exp(-dt / 0.32)
+    // Compression at the waterline leaves a narrow strip. A returning
+    // film retains that aspect for longer than a turbulent impact.
+    const relaxStrip = Math.exp(-dt / 1.12)
     let kept = 0
     for (const drop of live) {
       const { x, z } = drop
@@ -226,7 +245,7 @@ export class FoamTrails {
       // Rotate by twice the local spin using a length-preserving midpoint
       // step, then apply strain. A rigid eddy turns an existing strand.
       const spin = 0.25 * k * (vx - uz)
-      const scale = relax / (1 + spin * spin)
+      const scale = (drop.wash ? relaxStrip : relax) / (1 + spin * spin)
       const cos = scale * (1 - spin * spin),
         sin = scale * 2 * spin
       const sx = cos * drop.sx - sin * drop.sz + 0.25 * k * (ux - vz)
@@ -254,17 +273,17 @@ export class FoamTrails {
         const a = Math.round(xx) + pz * w
         const b = px + Math.round(zz) * w
         const length = Math.hypot(xx - prev.x, zz - prev.z)
-        if (
-          !prev.strength ||
-          length > Math.min(1.8, 3 * drop.rest) ||
+        if (!prev.strength || length > Math.min(1.8, 3 * drop.rest)) drop.prev = null
+        else if (drop.wash) {
+          if (!wetLink(pool, px, pz, Math.round(xx), Math.round(zz), w)) drop.prev = null
+        } else if (
           Math.abs(Math.round(xx) - px) > 1 ||
           Math.abs(Math.round(zz) - pz) > 1 ||
           pool.solid[a] ||
           pool.solid[b] ||
           Math.min(depth[a], depth[b]) < 0.0025 ||
-          Math.min(c[a], c[b]) < (drop.wash ? 0.004 : 0.015)
-        )
-          drop.prev = null
+          Math.min(c[a], c[b]) < 0.015
+        ) drop.prev = null
       }
       live[kept++] = drop
     }

@@ -87,3 +87,17 @@ test('a strand crossing the bubble tile seam follows the short arc', () => {
   assert(atlas.image.data[i] < 6)
   assert.equal(atlas.image.data[i + 1], 128)
 })
+
+test('a short strand across two cell boundaries tears only when the intervening film fails', () => {
+  const { pool, trails, lift } = beach()
+  lift(0.19)
+  const [a, b] = trails.live
+  a.z = 10.47
+  b.z = 11.53
+  trails.advance(pool, 1 / 60)
+  assert.equal(b.prev, a)
+  pool.solid[264] = 1
+  trails.advance(pool, 1 / 60)
+  assert.equal(b.prev, null)
+  assert(a.strength > 0 && b.strength > 0)
+})

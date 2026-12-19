@@ -288,7 +288,8 @@ void main(){
 
  if(pool>0.){
    solved=basin(p).ba;
-   raft=raftField(p+scatter.xy*(beachFlow>0. && column<.12 ? 0. : .037));
+   float undisturbed=beachFlow*(1.-smoothstep(.068,.12,column));
+   raft=raftField(p+scatter.xy*(.037*(1.-undisturbed)));
    history.g=mix(history.g,solved.x,pool);
    float bore=0.;
    if(beachFlow>0.){
@@ -959,8 +960,12 @@ void main(){
      cell=bubbleAt(carried.xy,bubbleLod(pixelWidth));
      // Retain bright junctions until that group of bubbles ruptures.
      // The baked cap persistence varies per bubble, even on a still frame.
-     float joined=smoothstep(.32,.58,cell.a+.51*min(.64,carried.z));
-     float walls=bridge*(.13+.87*joined);
+     // Cut openings in the transported coordinates too. Otherwise every
+     // separated strand exposes the round footprint of the solver kernel.
+     vec2 lace=foamAt(carried.xy,log2(max(1.,5.*pixelWidth*foamWidth()))).rg;
+     float film=.48*min(.59,carried.z)+.73*(lace.x-.51)+.24*(lace.y-.34);
+     float joined=smoothstep(.34,.61,cell.a+film);
+     float walls=bridge*smoothstep(-.065,.16,film)*(.10+.90*joined);
      foam*=1.-bridge;
      fringe=max(fringe,walls);
    }else cell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,pixelWidth);

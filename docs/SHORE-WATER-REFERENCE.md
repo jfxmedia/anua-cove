@@ -45,7 +45,7 @@ As the edge starts to retreat, the returning sheet can lift part of the strip on
 
 The [return film](../src/return-film.js) keeps a link to the original sand coordinates. Each lifted group carries the distance it has moved from that crossing. Nearby groups stretch into short strands that tear when a gap dries, a rock intervenes or the current pulls them too far apart. The two axes of the repeating bubble patch are encoded as pairs of sine and cosine values, so filtering across a tile seam preserves the same cells. Their strength falls as the strand drains. The [water shader](../src/water.js) reads those coordinates near the viewer and exposes the bed through gaps between the remaining bright walls.
 
-The two new regions in the existing RGBA8 pool map add 574 KiB at the normal island resolution. The renderer uploads the old and new occupied rectangles and clears the last footprint on reset. Nearby returning bubbles use one material lookup and one cap sample. No extra sampler, draw or individual bubble simulation is required.
+The two new regions in the existing RGBA8 pool map add 574 KiB at the normal island resolution. The renderer uploads the old and new occupied rectangles and clears the last footprint on reset. Nearby returning bubbles use one material lookup, one cap sample and one lace sample in the same moving coordinates. No extra sampler, draw or individual bubble simulation is required.
 
 ## What to check next
 
