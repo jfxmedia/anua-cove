@@ -19,6 +19,43 @@ export class FoamTrails {
     this.fizz = rng(74835)
     this.emitted = 0
   }
+  // The falling sheet can lift part of the high-water fringe. One
+  // marker carries a share of its area, without a new source of air.
+  pickup(pool, cell, up, step, width) {
+    const { model, weight, solid, permeability } = pool
+    const { depth, c, u, v } = model
+    const i = cell.poolIndex
+    if (i < 0 || weight[i] < 1 || solid[i] || depth[i] < 0.0025 || c[i] < 0.012) return 0
+    const dx = (cell.x - up.x) / step,
+      dz = (cell.z - up.z) / step
+    const speed = dx * u[i] + dz * v[i]
+    if (speed <= 0 || this.live.length >= this.limit) return 0
+    // A shallow, fast current pulls more loose. Compacted tracks retain
+    // a film while water in the more permeable sand drains away.
+    const pull = speed / Math.sqrt(9.81 * depth[i])
+    const mobile = smooth(0.045, 0.24, pull) * (0.84 - 0.48 * permeability[i])
+    const share = mobile * smooth(0.012, 0.055, c[i])
+    if (share < 0.16) return 0
+    const x = i % this.w,
+      z = Math.floor(i / this.w)
+    if (x < 2 || x >= this.w - 2 || z < 2 || z >= this.h - 2) return 0
+    // Integral of the atlas kernel (1 - r²)² is pi/3. Keep a small
+    // footprint resolvable, reducing its opacity by the missing area.
+    const area = (9 * step * width * share) / (this.dx * this.dx)
+    const radius = clamp(Math.sqrt((3 * area) / Math.PI), 1.42, 2.32)
+    const wash = Math.min(1, (3 * area) / (Math.PI * radius * radius))
+    this.live.push({
+      x, z, dx, dz, wash, radius,
+      age: 0,
+      life: 0.78 + 0.84 * smooth(0.012, 0.085, c[i]),
+      sx: 0.34 * (dz * dz - dx * dx),
+      sz: 0,
+      packed: 1,
+      strength: 0,
+    })
+    this.emitted++
+    return share * Math.min(1, (Math.PI * radius * radius) / (3 * area))
+  }
   // Start a broken strand along the actual collision line. Ordinary
   // tracer transport takes over as the airborne part lands. Keep this
   // stream of random samples independent of the background rafts.
@@ -96,7 +133,7 @@ export class FoamTrails {
       let zz = z + k * this.drift(v, a, b)
       // A fresh raft folds over the slower sheet. Catch returning strands
       // at a live compression, leaving their along-crest motion intact.
-      const young = roller && drop.age < 0.36 ? 1 - smooth(0.12, 0.36, drop.age) : 0
+      const young = roller && !drop.wash && drop.age < 0.36 ? 1 - smooth(0.12, 0.36, drop.age) : 0
       if (roller && roller.air[cell]) {
         const rx = step * roller.u[cell],
           rz = step * roller.v[cell]
@@ -117,10 +154,24 @@ export class FoamTrails {
         xx += follow * young * (x + rx - xx)
         zz += follow * young * (z + rz - zz)
       }
+      if (drop.wash) {
+        // The retreating contact sweeps floating bubbles off the bed.
+        // Interpolate toward the next deeper cell, bounded by the local
+        // shallow-water wave speed. Never pull a patch through a wall.
+        const d = this.drift(depth, xx, zz)
+        if (d < 0.008 && (xx - x) * drop.dx + (zz - z) * drop.dz > 0) {
+          const down = cell + drop.dx + drop.dz * w
+          if (!pool.solid[down] && pool.weight[down] === 1 && depth[down] > d) {
+            const shift = Math.min((0.008 - d) / (depth[down] - d), step * Math.sqrt(9.81 * depth[down]))
+            xx += shift * drop.dx
+            zz += shift * drop.dz
+          }
+        }
+      }
       if (xx < 1 || xx >= w - 2 || zz < 1 || zz >= h - 2) continue
       const i = Math.round(xx) + Math.round(zz) * w
       const film = young ? Math.max(c[i], roller.air[i] * young) : c[i]
-      if (depth[i] < 0.0025 || film < 0.015 || (roller && pool.solid[i])) continue
+      if (depth[i] < 0.0025 || film < (drop.wash ? 0.004 : 0.015) || (roller && pool.solid[i])) continue
       drop.x = xx
       drop.z = zz
       // Sample the velocity gradient inside the wet sheet. A dry cell
@@ -152,8 +203,10 @@ export class FoamTrails {
       const limit = stretch / Math.max(stretch, Math.sqrt(sx * sx + sz * sz))
       drop.sx = sx * limit
       drop.sz = sz * limit
-      drop.strength =
-        (drop.coherence ?? 1) * clamp(film * 1.7) * clamp(drop.age * 13) * clamp((drop.life - drop.age) * 2.5)
+      const cover = drop.wash
+        ? drop.wash * smooth(0.004, 0.023, film) * smooth(0, 0.1, drop.age)
+        : clamp(film * 1.7) * clamp(drop.age * 13)
+      drop.strength = (drop.coherence ?? 1) * cover * clamp((drop.life - drop.age) * 2.5)
       // Each predecessor has already moved or retired in this pass.
       // Tear permanently on extension, depletion or a dry/solid corner.
       const prev = drop.prev

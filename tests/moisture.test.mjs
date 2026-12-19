@@ -4,6 +4,7 @@ import { BoxGeometry } from 'three'
 import { land } from '../src/coast.js'
 import { indexRunup, holdRunup, maxRimWidth, rimWidth } from '../src/runup-edge.js'
 import { Swash } from '../src/swash.js'
+import { FoamTrails } from '../src/foam-trails.js'
 import { tide } from '../src/surf.js'
 import { Walker } from '../src/physics.js'
 import { SurfaceMemory } from '../src/impressions.js'
@@ -152,6 +153,68 @@ test('stranded foam drains after separation even when a lower sample stays under
     previous = amount
   }
   assert.equal(previous, 0)
+})
+
+test('a receding foamy crossing splits once between the sand and the moving water', () => {
+  function reverse(mode) {
+    const field = (value) => new Float32Array(121).fill(value)
+    const model = { n: 121, depth: field(0.01), u: field(0), v: field(0), c: field(0.1) }
+    const trails = new FoamTrails(11, 11, 0.1, false)
+    const basin = {
+      model, trails, porous: true, weight: field(1), solid: field(0), permeability: field(0.2),
+      shear: field(0),
+    }
+    const s = {
+      w: 8,
+      spring: {},
+      cells: [0, 1].map((i) => ({ i, x: i * 0.1, z: 0, y: 0.05 + 0.01 * i, basin, poolIndex: 60 + i })),
+      sectors: { ranges: [{ start: 0, count: 2 }] },
+      flow: {}, data: new Uint8Array(8), front: new Uint8Array(8),
+      previousHeight: new Float64Array(2), foam: new Float32Array(2).fill(0.1),
+    }
+    indexRunup(s)
+    function tick(k, h) {
+      s.front.fill(0)
+      s.previousHeight.fill(h)
+      holdRunup(s, k / 10, (k - 1) / 10)
+      return s.front[3] + s.front[7]
+    }
+    tick(0, 0.04)
+    tick(1, 0.055)
+    tick(2, 0.055)
+    const peak = tick(3, 0.055)
+    assert(peak > 0 && !trails.live.length)
+    model.u.fill(-0.12)
+    if (mode === 'still') model.u.fill(0)
+    if (mode === 'incoming') model.u.fill(0.12)
+    if (mode === 'clear') model.c.fill(0)
+    if (mode === 'rock') basin.solid[60] = 1
+    if (mode === 'dry') model.depth[60] = 0
+    if (mode === 'full') trails.limit = 0
+    if (mode === 'porous') basin.permeability[60] = 1
+    tick(4, 0.052)
+    tick(5, 0.051)
+    const left = tick(6, 0.051)
+    if (mode !== 'return' && mode !== 'porous') {
+      assert.equal(trails.live.length, 0, mode)
+      assert.equal(left, peak, mode)
+      return
+    }
+    assert.equal(trails.live.length, 1)
+    assert(left > 0 && left < peak)
+    assert(Math.abs(s.front[3] - s.front[7]) <= 1)
+    const p = trails.live[0]
+    const releasedArea = (Math.PI / 3) * p.radius ** 2 * p.wash * (trails.dx / 3) ** 2
+    const removedArea = ((peak - left) / 255) * maxRimWidth * 0.1
+    assert(Math.abs(removedArea - releasedArea) < 0.00005)
+    const tracer = model.c.slice()
+    for (let k = 0; k < 12; k++) trails.advance(basin, 1 / 60)
+    assert(p.x < 5 && p.z === 5 && p.strength > 0)
+    assert.deepEqual(model.c, tracer)
+    return left
+  }
+  for (const mode of ['still', 'incoming', 'clear', 'rock', 'dry', 'full']) reverse(mode)
+  assert(reverse('porous') > reverse('return'))
 })
 
 test('left and right feet transfer water independently, fade on dry sand and erode under a wave', () => {

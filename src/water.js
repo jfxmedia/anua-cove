@@ -423,12 +423,14 @@ void main(){
  if(sheetEdge*live>.001 && channel<.5)threads=sandRill(p);
  float sand=(1.-channel)*(1.-swirl)*live*smoothstep(.0,.12,view.y);
  float grain=sat(threads+.51*b.x+.33*c.y);
- float heldTip=0.;
+ float heldTip=0.,pull=0.;
  if(gl_FrontFacing && sand>.01 && waterDepth<.025 && column>.0005){
    heldTip=smoothstep(.12,.49,tidalFront(p).a)*(1.-smoothstep(.0,.06,history.a));
+   pull=returnPull(velocity,depthSlope,pulse.y,column,solved.x)*onSand*sand;
  }
+ float pinnedTip=heldTip*(1.-pull);
  float inflow;
- vec4 toe=swashFront(bedX,bedY,waterDepth,column,velocity,pulse.y,gl_FrontFacing?sand:0.,grain,heldTip,inflow);
+ vec4 toe=swashFront(bedX,bedY,waterDepth,column,velocity,pulse.y,gl_FrontFacing?sand:0.,grain,pinnedTip,inflow);
  slope+=toe.xy;
  // Short reflected ripples along the timber, broken up by the same chop.
  if(plankGap<.35){
@@ -894,12 +896,16 @@ void main(){
  // The underlying sheet must open through the same holes as the tuft.
  float fringe=0.,density=0.;
  vec3 caps=white;
- if(toe.z+toe.w>.001 && foamAmount>0.){
+ // The contact can travel beyond the original footprint. Follow the
+ // released rafts on the water side, without rolling a second crest.
+ float loose=pull*max(heldTip,smoothstep(.015,.5,raft.r));
+ if(toe.z+toe.w+loose>.001 && foamAmount>0.){
    float clumps=.43*f.r+.57*microFilm.r+.12*(f.b-.55);
    float air=sat(.95*history.g+.69*breaking+.38*collision);
    float flecks=smoothstep(.21,.57,.46*microFilm.g+.39*bubbles+.15*f.g);
    fringe=swashFoam(toe.zw,clumps,flecks,air);
-   fringe=max(fringe,heldTip*min(1.,.69*toe.z+1.6*toe.w)*(.24+.46*flecks));
+   fringe=max(fringe,pinnedTip*min(1.,.69*toe.z+1.6*toe.w)*(.24+.46*flecks));
+   fringe=max(fringe,loose*(.12+.49*networkAir+.29*flecks)*(.55+.45*mass));
    fringe=max(fringe,lifted*toe.z*(.35+.65*flecks));
    float load=inflow*rolling*min(1.,1.38*toe.z+2.*toe.w);
    density=load*(.42+.58*smoothstep(.18,.72,.46*clumps+.28*flecks+.26*air+.14*inflow));
@@ -922,7 +928,7 @@ void main(){
  float webHeight=max(foam*surfaceAir*filmHeight,fringe*tuftHeight);
  vec2 dh=vec2(dFdx(webHeight),dFdy(webHeight));
  if(nearFilm*max(fringe,surfaceAir)>.002){
-   float stopped=heldTip*(1.-smoothstep(.0,.69,inflow))*(1.-smoothstep(.004,.012,column));
+   float stopped=pinnedTip*(1.-smoothstep(.0,.69,inflow))*(1.-smoothstep(.004,.012,column));
    vec4 cell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,pixelWidth);
    float area=dx.x*dy.y-dx.y*dy.x;
    vec2 ridgeSlope=(dy.yx*dh.x-dx.yx*dh.y)*vec2(1.,-1.)*sign(area)/max(abs(area),1.e-10);

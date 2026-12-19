@@ -41,6 +41,8 @@ At a balanced impact, the meeting line can stand still while water feeds it from
 
 The [stranded lip](../src/runup-edge.js) records the air present at the furthest crossing. Once the returning sheet clears the width of that strip, a wet point farther downhill can no longer keep it fresh. The [sand shader](../src/ground-shader.js) uses the local surface film, the grain pattern and the radius inferred from each cap's height and slope. As the film drains, exposed broad bubbles open sooner than small ones nestled in hollows. This is a visual approximation around the capillary length of water. The model does not resolve drainage between individual bubbles.
 
+As the edge starts to retreat, the returning sheet can lift part of the strip once per crossing. The share depends on the downhill current relative to the shallow-water wave speed, the air still present and how readily the sand drains. A [moving patch](../src/foam-trails.js) takes that share from the fixed rim and follows the current until its film breaks. A falling water level alone leaves the rim in place. The transfer tracks groups of bubbles and leaves the solver’s water and air unchanged.
+
 ## What to check next
 
 Keep the current wave physics, foam quantity and render scale fixed. Change only how the same bubbles keep their height and catch light through reversal.
