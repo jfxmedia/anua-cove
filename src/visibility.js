@@ -15,10 +15,22 @@ function expanded(box, pad) {
   box.max.z += pad
   return box
 }
-function motionBounds(box, flags) {
+function motionBounds(box, flags, hinge, indices, start, count) {
   // Keep room for angular deflection and wind in every pass.
   if (!flags.FOLIAGE) return box
   const soft = flags.SOFT || flags.FLEX
+  if (soft) {
+    // Most blades only flutter. An instanced frond's pivot lies inside
+    // its scan, but a tiled tip may be several cells from its hinge.
+    box.wind = box.clone().expandByScalar(flags.MUSA ? 0.16 : 0.08)
+    if (hinge) {
+      const pivots = new T.Box3(),
+        point = new T.Vector3()
+      for (let j = start; j < start + count; j++)
+        pivots.expandByPoint(point.fromBufferAttribute(hinge, indices[j]))
+      box.pivots = pivots
+    }
+  }
   const pad = soft ? 0.96 : flags.FROND ? 0.26 : 0.09
   box.min.y -= soft ? 1.1 : flags.FROND ? 0.36 : 0.025
   box.max.y += soft ? 0.74 : flags.FROND ? 0.36 : 0.025
@@ -248,15 +260,27 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     mirror = new T.Frustum()
   const all = { intersectsBox: () => true }
   const origin = new T.Vector3()
-  let needsMirror = true
+  const fades = []
+  const contact = new T.Box3()
+  let needsMirror = true,
+    activeContact = false
   const moving = {
     intersectsBox: (b) =>
       sun.intersectsBox(b) &&
       (shadowReach(b, eye.planes, light) || (needsMirror && shadowReach(b, mirror.planes, light))),
   }
-  function cameras(main, reflection, refresh = true) {
+  function cameras(main, reflection, refresh = true, active = null) {
+    // Use pivot locations even during paused flight. Include springs that
+    // are still settling and allow for Float32 hinge quantization.
+    activeContact = !!active?.size
+    contact.makeEmpty()
+    if (active) {
+      for (const blade of active) contact.expandByPoint(blade.pivot)
+      contact.expandByScalar(0.001)
+    }
     needsMirror = refresh
     origin.copy(main.position)
+    for (const sphere of fades) sphere.set(origin.x, origin.y, origin.z, sphere.w)
     viewVolume(main, eye)
     if (refresh) viewVolume(reflection, mirror)
   }
@@ -269,7 +293,8 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       const index = tileIndex(
         mesh.geometry,
         flags.GROUND ? 2.6 : 1.85,
-        (b) => motionBounds(b, flags),
+        (b, indices, start, count) =>
+          motionBounds(b, flags, mesh.geometry.attributes.hinge, indices, start, count),
         multiDraw ? mesh : null,
       )
       mesh.frustumCulled = false
@@ -290,9 +315,22 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     else if (flags.FLEX || flags.SOFT) reach = 30
     reach = mesh.userData.foliageRange ?? reach
     if (Number.isFinite(reach)) {
+      // Material instances can be shared by beds with different reaches.
+      // Keep one eye and one end distance per draw, including sun and mirror.
+      if (flags.FLEX || flags.SOFT || flags.BARK) {
+        mesh.userData.fadeSphere = new T.Vector4(0, 0, 0, reach)
+        fades.push(mesh.userData.fadeSphere)
+      }
       const activate = job
       const bounds = new T.Sphere(origin, reach)
-      const nearby = { intersectsBox: (b) => bounds.intersectsBox(b) && nearby.volume.intersectsBox(b) }
+      const nearby = {
+        intersectsBox(b) {
+          // The shader fades from rest coordinates in all passes.
+          if (!bounds.intersectsBox(b.wind ?? b)) return false
+          const swept = b.wind && activeContact && contact.intersectsBox(b.pivots ?? b)
+          return nearby.volume.intersectsBox(swept ? b : (b.wind ?? b))
+        },
+      }
       job = (volume, layer) => {
         nearby.volume = volume
         // Fixed shadow caches and startup buffers must stay independent
@@ -302,8 +340,10 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     }
     for (let i = 0; i < 4; i++) if (mesh.layers.isEnabled(i)) jobs[i].push(job)
   })
-  function prepare(camera, layer) {
+  function prepare(camera, layer, inset = 0) {
     const view = viewVolume(camera, layer === 0 ? eye : layer === 2 ? mirror : sun)
+    // Orthographic sides only. The fixed cache needs its full guard band.
+    if (layer === 3 && inset) for (let i = 0; i < 4; i++) sun.planes[i].constant -= inset
     for (const activate of jobs[layer]) activate(layer === 3 ? moving : view, layer)
     return view
   }

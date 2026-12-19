@@ -7,6 +7,9 @@ import * as T from 'three'
 export function sunShadows(world, u, compact) {
   const key = new T.OrthographicCamera(-20, 20, 20, -20, 0.4, 79)
   const target = new T.Vector3(0, 2, 6)
+  const fixedCenter = target.clone()
+  const right = new T.Vector3(),
+    up = new T.Vector3()
   const size = compact ? 1536 : 3072
   const makeMap = () => {
     const buffer = new T.WebGLRenderTarget(size, size, { format: T.RedFormat })
@@ -52,7 +55,9 @@ export function sunShadows(world, u, compact) {
     }
   }
   function draw(renderer, layer, buffer, visibility) {
-    visibility.prepare(key, layer)
+    // All receivers finish fading two metres before the edge. Retain
+    // a quarter metre for receiver bias and the widest comparison taps.
+    visibility.prepare(key, layer, layer === 3 ? 1.75 : 0)
     key.layers.set(layer)
     renderer.setRenderTarget(buffer)
     withCasters(() => renderer.render(world, key), lists[layer])
@@ -65,17 +70,28 @@ export function sunShadows(world, u, compact) {
       renderer.initRenderTarget(motion)
     },
     render(renderer, hour, visibility, player = target) {
-      // Preserve texel density as the traveler crosses the island. Only
-      // recenter after leaving the inner portion of the cached projection.
-      if (Math.max(Math.abs(player.x - target.x), Math.abs(player.z - target.z)) > 10) {
-        target.set(Math.round(player.x / 8) * 8, 2, Math.round((player.z - 6) / 8) * 8 + 6)
-        cachedDirection.set(0, 0, 0)
+      // Follow continuously in light space. Quantize the two transverse
+      // axes in whole texels so walking cannot slide the shadow samples.
+      target.set(player.x, 2, player.z)
+      const sun = u.sun.value
+      right.set(sun.z, 0, -sun.x).normalize()
+      up.crossVectors(sun, right)
+      const pitch = 40 / size
+      for (const axis of [right, up]) {
+        const d = target.dot(axis)
+        target.addScaledVector(axis, Math.round(d / pitch) * pitch - d)
       }
-      key.position.copy(u.sun.value).multiplyScalar(43).add(target)
+      key.position.copy(sun).multiplyScalar(43).add(target)
       key.lookAt(target)
       key.updateMatrixWorld()
       u.lightVP.value.multiplyMatrices(key.projectionMatrix, key.matrixWorldInverse)
-      if (cachedDirection.distanceToSquared(u.sun.value) >= 0.00028 ** 2) {
+      // Both surface and mist fades finish at 18 m. Keep at least
+      // 0.5 m of filter guard in the 20 m fixed map between refreshes.
+      if (
+        cachedDirection.distanceToSquared(sun) >= 0.00028 ** 2 ||
+        fixedCenter.distanceToSquared(target) > 1.5 ** 2
+      ) {
+        fixedCenter.copy(target)
         u.fixedVP.value.copy(u.lightVP.value)
         draw(renderer, 1, fixed, visibility)
         passes.static++

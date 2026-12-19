@@ -175,9 +175,17 @@
     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pachira_aquatica_01/pachira_aquatica_01_bark_diff_1k.jpg",
     "sha256": "9ca175a1c105a3555c47626ebead36505c29482ea0018f4c6e9a5828ce6d7b25"
   },
+  "pachira_aquatica_01/textures/pachira_aquatica_01_bark_diff_2k.jpg": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/pachira_aquatica_01/pachira_aquatica_01_bark_diff_2k.jpg",
+    "sha256": "00edc71207687a8fb1985e5f8f99309ff7e6b2c7a18819949037120126d94223"
+  },
   "pachira_aquatica_01/textures/pachira_aquatica_01_bark_nor_gl_1k.jpg": {
     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pachira_aquatica_01/pachira_aquatica_01_bark_nor_gl_1k.jpg",
     "sha256": "389b0f8cc3e8bf4ee78ea12c367ff3003d69d8e83de8baf908e6f2e123d1e6a8"
+  },
+  "pachira_aquatica_01/textures/pachira_aquatica_01_bark_nor_gl_2k.jpg": {
+    "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/pachira_aquatica_01/pachira_aquatica_01_bark_nor_gl_2k.jpg",
+    "sha256": "e4d6ebea2b74ed81ea4feed71a1ead8e0a7955c44d76d03ffcc45bf09e2b1a16"
   },
   "pachira_aquatica_01/textures/pachira_aquatica_01_leaves_arm_1k.jpg": {
     "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/1k/pachira_aquatica_01/pachira_aquatica_01_leaves_arm_1k.jpg",

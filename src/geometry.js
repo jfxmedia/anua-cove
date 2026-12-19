@@ -95,6 +95,7 @@ export async function assets(progress) {
         'dune',
         'earth',
         'bark',
+        'tree',
         'frond',
         'parlor',
         'pachira',

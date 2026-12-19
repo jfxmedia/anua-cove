@@ -257,7 +257,7 @@ export function createView(renderer, loaded) {
         mirrorCam.matrixWorldInverse,
       )
     }
-    visibility.cameras(camera, mirrorCam, refresh)
+    visibility.cameras(camera, mirrorCam, refresh, brush.active)
     sample?.mark('shadows')
     shadows.render(renderer, hour, visibility, observer)
     sample?.mark('caustics')

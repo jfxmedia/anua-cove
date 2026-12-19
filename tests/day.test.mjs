@@ -133,3 +133,35 @@ test('loading and paused time stay excluded for default and explicit starts', ()
     assert.equal(clock.read(now + 2 * hourMs), stopped + 1)
   }
 })
+
+test('walking across the old shadow boundaries keeps the texel grid and fixed guard intact', () => {
+  const { u, clock } = atmosphere(null)
+  clock(9.7)
+  const maps = sunShadows(new T.Scene(), u, false)
+  const renderer = { render() {}, setRenderTarget() {} }
+  const vis = { prepare() {} }
+  let previous
+  for (let i = 0; i <= 400; i++) {
+    const player = { x: i * 0.033, z: 7 + i * 0.052 }
+    maps.render(renderer, 9.7, vis, player)
+    const p = new T.Vector3(player.x, 2, player.z)
+    const fixed = p.clone().applyMatrix4(u.fixedVP.value)
+    const current = p.applyMatrix4(u.lightVP.value)
+    for (const axis of ['x', 'y']) {
+      assert(Math.abs(fixed[axis]) < 0.08)
+      assert(Math.abs(current[axis]) <= u.texel.value + 1e-8)
+    }
+    const origin = new T.Vector3().applyMatrix4(u.lightVP.value)
+    if (previous) {
+      for (const axis of ['x', 'y']) {
+        const shift = (origin[axis] - previous[axis]) / (2 * u.texel.value)
+        assert(Math.abs(shift - Math.round(shift)) < 1e-7)
+        assert(Math.abs(shift) < 6)
+      }
+    }
+    previous = origin
+  }
+  assert(maps.passes.static < 20)
+  maps.dispose()
+  u.twilightMap.value.dispose()
+})

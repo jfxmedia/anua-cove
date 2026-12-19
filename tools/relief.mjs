@@ -104,9 +104,9 @@ for (const [asset, name, size, center, range] of [
 }
 await map(src + '/lambis_shell/textures/lambis_shell_nor_gl_1k.jpg', 'shell-n', 512, null, 87)
 await map(
-  src + '/pachira_aquatica_01/textures/pachira_aquatica_01_bark_nor_gl_1k.jpg',
+  src + '/pachira_aquatica_01/textures/pachira_aquatica_01_bark_nor_gl_2k.jpg',
   'tree-n',
-  512,
+  1536,
   null,
   87,
 )

@@ -12,6 +12,16 @@ import { hingeGLSL } from './brush.js'
 import { materialLightGLSL } from './contact-light.js'
 import { reflectionGLSL } from './reflection.js'
 import { probeVertex } from './irradiance.js'
+// The sun and reflection are single-sampled. Ordered coverage keeps their
+// transition gradual as well, without sorting translucent plant clusters.
+const fadeGLSL = `
+#ifdef RANGE_FADE
+varying float coverage;
+float threshold(){
+ return fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
+}
+#endif
+`
 const vert =
   probeVertex +
   wavesGLSL +
@@ -26,7 +36,10 @@ attribute float breeze;
 uniform float t;
 varying float seaLine;
 uniform bool reflected;
-uniform vec4 focus;
+#ifdef RANGE_FADE
+uniform vec4 fadeSphere;
+varying float coverage;
+#endif
 varying vec3 pos,norm,tint;
 varying vec2 coord;
 void main(){
@@ -53,6 +66,11 @@ void main(){
  pos=(modelMatrix*vec4(p,1.)).xyz;
  norm=normalize(mat3(modelMatrix)*n);
  coord=uv;
+ #ifdef RANGE_FADE
+  vec3 delta=pos-fadeSphere.xyz;
+  float end2=fadeSphere.w*fadeSphere.w;
+  coverage=1.-smoothstep(.56*end2,end2,dot(delta,delta));
+ #endif
  #ifdef FOLIAGE
   #ifdef FROND
    // Exposed crowns catch passing gusts. Keep the base tied to the trunk.
@@ -72,6 +90,10 @@ void main(){
     #endif
    #endif
    float pulse=wind*flutter(slot,rest,t);
+   #ifdef MUSA
+    // The petiole stays fixed. Gusts travel down the rib to the torn edges.
+    pulse*=1.8+.65*sin(6.*coord.y-4.2*t+slot);
+   #endif
    pos+=vec3(.76,.63,.27)*pulse;
    norm=normalize(norm+vec3(.6,1.6,.4)*pulse);
   #else
@@ -88,7 +110,12 @@ void main(){
   #endif
  #endif
  #ifndef SUN_PASS
-  incidentLight(pos,norm);
+  #ifdef RANGE_FADE
+   if(coverage>0.)incidentLight(pos,norm);
+   else {roomLight=vec4(0.); bounceEnergy=vec3(0.); bounceAxis=vec3(0.);}
+  #else
+   incidentLight(pos,norm);
+  #endif
   #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)
    seaLine=pos.y<.68?seaHeight(pos.xz,t):0.;
    #if defined(STONE)||defined(STRANDED)||defined(TRAVELER)||defined(GROUND)||defined(MARISOL)
@@ -98,10 +125,13 @@ void main(){
  #endif
  gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
 }`
-const shadow = `
+const shadow = fadeGLSL + `
 varying vec2 coord;
 uniform sampler2D albedo;
 void main(){
+ #if defined(RANGE_FADE) && defined(FOLIAGE)
+ if(coverage<1. && coverage<=threshold())discard;
+ #endif
  #if (defined(FOLIAGE) && !defined(GRASS) && !defined(STALK)) || defined(PART_HAIR) || defined(PART_BROWS)
  if(texture2D(albedo,coord).a<.39)discard;
  #endif
@@ -109,6 +139,7 @@ void main(){
 }`
 const frag =
   first +
+  fadeGLSL +
   reflectionGLSL +
   materialLightGLSL +
   receiveGLSL +
@@ -188,33 +219,43 @@ ${groundShader}
   #if defined(GRASS) || defined(STALK)
    vec4 tex=vec4(1.);
   #else
-   vec4 tex=texture2D(albedo,coord);
+   #ifdef BARK
+    // Break the straight repeats on palm shafts and woody vines. The
+    // same continuous coordinates drive colour, relief and tangent frame.
+    vec2 field=texture2D(grit,pos.xz*.21+pos.y*vec2(.096,-.137)).rg-.5;
+    vec2 barkUV=coord+vec2(.24,.14)*field+vec2(.113*pos.y,.051*pos.x);
+    vec4 tex=texture2D(albedo,barkUV);
+   #else
+    vec4 tex=texture2D(albedo,coord);
+   #endif
   #endif
   #ifdef FOLIAGE
    #ifdef BLADE
     float bead=1.-smoothstep(.61,.983,tex.a);
     if(tex.a>.4)tex.a=1.;
    #endif
-   // Clear only the view corridor. Leaves still cast their full shadows.
+   // Only protect the first-person near plane. In third person the
+   // entire leaf remains between the camera and the traveler.
    if(!reflected && focus.w<.5){
     float clearance=smoothstep(.045,.14,length(pos-cameraPosition));
     if(multisample)tex.a*=clearance;
     else if(clearance<.5)discard;
    }
-   if(!reflected && focus.w>.5){
-    vec3 delta=pos-cameraPosition, ray=focus.xyz-cameraPosition;
-    float h=clamp(dot(delta,ray)/max(.0001,dot(ray,ray)),0.,1.);
-    float d=length(delta-h*ray);
-    float corridor=.075+.145*smoothstep(.04,.68,h)-.32*smoothstep(.78,1.,h);
-    float coverage=smoothstep(.16,.29,length(delta))*smoothstep(corridor-.07,corridor+.07,d);
-    if(multisample)tex.a*=coverage;
-    else if(coverage<.52)discard;
-   }
    if(multisample && !reflected){
     float spread=clamp(fwidth(tex.a),.085,.72);
     alpha=smoothstep(.395-.5*spread,.395+.5*spread,tex.a);
+    #ifdef RANGE_FADE
+     alpha*=coverage;
+    #endif
     if(alpha<.035)discard;
-   } else if(tex.a<.39)discard;
+   } else {
+    if(tex.a<.39)discard;
+    #ifdef RANGE_FADE
+     if(coverage<1. && coverage<=threshold())discard;
+    #endif
+   }
+  #elif defined(RANGE_FADE)
+   if(coverage<1. && coverage<=threshold())discard;
   #endif
   if(!gl_FrontFacing)n=-n;
   geometric=n;
@@ -245,7 +286,11 @@ ${groundShader}
   #endif
   float cavity=.5;
   #ifdef NORMAL_MAP
-   vec4 sampleN=texture2D(normalTex,coord);
+   #ifdef BARK
+    vec4 sampleN=texture2D(normalTex,barkUV);
+   #else
+    vec4 sampleN=texture2D(normalTex,coord);
+   #endif
    vec3 bump=sampleN.rgb*2.-1.;
    #ifdef MARISOL
     // This atlas stores tangent X/Y and perceptual roughness in RGB.
@@ -276,7 +321,11 @@ ${groundShader}
      base*=1.+resolved*(.115*lip-.21*(1.-smoothstep(.014,.084,abs(ring-.105))));
      bump.y+=resolved*lip*ring*4.7;
     #endif
-    n=normalize(perturb(n,coord,bump)-ridge);
+    #ifdef BARK
+     n=normalize(perturb(n,barkUV,bump)-ridge);
+    #else
+     n=normalize(perturb(n,coord,bump)-ridge);
+    #endif
    #else
     #ifdef BLADE
      bump.xy*=1.-.58*bead*(1.-sat(humidity));
@@ -334,12 +383,15 @@ ${groundShader}
    // Vertical bark grain and patches of pale crustose lichen on the
    // sheltered, upper faces of mature forks. No extra texture bindings.
    vec2 grainUV=vec2(.67*pos.x+.52*pos.z,.27*pos.y-.18*pos.z);
-   vec3 grain=texture2D(grit,grainUV*3.17).rgb;
+   // The scan has its own UV islands. Warp only the detail layer so
+   // the painted folds and their normals still follow each buttress.
+   vec3 patchNoise=texture2D(grit,vec2(.39*pos.z-.27*pos.x,.19*pos.y+.11*pos.x)).rgb;
+   vec3 grain=texture2D(grit,grainUV*3.17+.37*patchNoise.rg).rgb;
    float pores=grain.g-.5;
    n=normalize(n-surfaceSlope(n,.0016*pores));
    base=mix(base,vec3(dot(base,vec3(.32,.57,.11)))*vec3(1.08,1.,.89),.36);
-   base*=.89+.27*grain.r+.29*pores;
-   float crust=smoothstep(.60,.75,.49*grain.b+.39*detail+.12*humidity+.13*geometric.y);
+   base*=.72+.27*grain.r+.29*pores+.34*patchNoise.b;
+   float crust=smoothstep(.60,.75,.25*grain.b+.24*patchNoise.g+.39*detail+.12*humidity+.13*geometric.y);
    base=mix(base,vec3(.16,.169,.119),crust*.67);
    rough=.79;
   #endif
@@ -562,8 +614,9 @@ ${groundShader}
     spec=.025+.012*bead;
     base*=vec3(.9,.93,.84);
    #elif defined(MUSA)
-    rough=.37+.11*(1.-humidity);
-    spec=.032;
+    float papery=step(.5,coord.x)*(1.-step(.75,coord.x));
+    rough=mix(.37+.11*(1.-humidity),.82,papery);
+    spec=mix(.032,.013,papery);
    #elif defined(COMPOUND)
     ao=.73+.25*fract(2.*coord.y);
     rough=.445;
@@ -724,8 +777,10 @@ export function makeSurface(u, textures, id, flags = []) {
   if (['blade', 'musa', 'epiphyte', 'parlor', 'frond', 'pachira'].includes(textureId)) use.LEAF_MASK = 1
   if (asset?.arm) use.PACKED_ARM = 1
   if (id === 'pebble') use.PEBBLE = 1
+  if (use.FLEX || use.SOFT || (use.BARK && !use.COCONUT)) use.RANGE_FADE = 1
   const uniforms = {
     ...u,
+    fadeSphere: uniform(new T.Vector4(0, 0, 0, 1000)),
     albedo: uniform(textures[textureId]),
     normalTex: uniform(textures[textureId + '-n']),
     armTex: uniform(textures[textureId + '-arm']),
