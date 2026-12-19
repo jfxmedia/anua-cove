@@ -13,6 +13,56 @@ const capacity = particles * batches
 const pockets = 384
 const { min, max, sqrt } = Math
 
+// Bilinear coverage at the cap centre in the same three-texel-per-cell
+// patch as raftField(). Read the CPU copy before the atlas upload.
+function raftCover(pool, p) {
+  const x = 3 * p.x + 1
+  const z = 3 * p.z + 1 + pool.h
+  const stride = 12 * pool.w
+  const i = 4 * (x | 0) + stride * (z | 0)
+  const u = x - (x | 0)
+  const v = z - (z | 0)
+  const a = pool.bytes
+  return ((1 - v) * (a[i] * (1 - u) + a[i + 4] * u) +
+    v * (a[i + stride] * (1 - u) + a[i + stride + 4] * u)) / 255
+}
+
+// Spend only unused cluster slots on the largest exposed bubbles in the
+// nearby moving web. Their lifetime belongs to the simulation even when
+// out of view. Never displace a breaking wave or a returning air pocket.
+function surfaceCaps(pool, eye, clusters, at) {
+  const { model, bounds, dx } = pool
+  for (const p of pool.trails.live) {
+    if (at >= capacity + pockets) break
+    if (!p.cap || p.strength < 0.025) continue
+    const x = bounds.left + dx * (p.x + 0.5)
+    const z = bounds.south + dx * (p.z + 0.5)
+    const i = pool.index(x, z)
+    if (i < 0 || pool.solid[i] || pool.weight[i] < 1 || model.depth[i] < 0.003) continue
+    const horizontal = (x - eye.x) ** 2 + (z - eye.z) ** 2
+    if (horizontal >= 6.25) continue
+    const y = pool.sample(pool.waterline, x, z)
+    const distance2 = horizontal + (y - eye.y) ** 2
+    const near = 1 - smooth(1, 6.25, distance2)
+    if (!near) continue
+    // A live roller already has its own tumbling geometry. As it passes,
+    // seat the emerging cap on the remaining mantle used by water.js.
+    const roll = max(pool.front[i], pool.roller.air[i])
+    const cover = near * p.intact * smooth(0.025, 0.37, p.strength) * (1 - smooth(0.04, 0.26, roll))
+    if (cover < 0.02) continue
+    const depth = pool.sample(model.depth, x, z)
+    const wet = smooth(0.004, 0.024, depth) * (1 - smooth(0.14, 0.28, depth))
+    const lift = wet * min(0.006, 0.45 * depth * pool.sample(model.c, x, z)) * raftCover(pool, p)
+    const height = (0.28 + 0.51 * p.liquid) * (0.4 + 0.6 * p.intact)
+    clusters.parcel.setXYZW(at, x, y + lift, z, p.cap)
+    clusters.roll.setXYZW(at, p.sx, p.sz, 0, p.seed)
+    clusters.left.setXYZW(at, 0, 0, 0, 0)
+    clusters.right.setXYZW(at, 0, 0, 0, 0)
+    clusters.foam.setXYZW(at++, cover, p.liquid, 0, height)
+  }
+  return at
+}
+
 class Skin {
   constructor() {
     this.t = -Infinity
@@ -238,6 +288,8 @@ function trappedAir() {
           const y = pool.sample(pool.waterline, q.x, q.z) + rise
           clusters.parcel.setXYZW(at, q.x, y, q.z, radius)
           clusters.roll.setXYZW(at, q.nx, q.nz, -age * decay * (q.speed / radius + q.spin), q.seed)
+          clusters.left.setXYZW(at, 0, 0, 0, 0)
+          clusters.right.setXYZW(at, 0, 0, 0, 0)
           clusters.foam.setXYZW(at++, air, air, rise, 0)
           continue
         }
@@ -262,6 +314,31 @@ export function breakingFront(scene, shore, uniforms) {
   const gap = new Float32Array(particles)
   const alpha = new Float32Array(particles)
   const linked = new Float32Array(particles)
+  // Follow the two sides of the same crest as it folds. Choose neighbours
+  // in the launch grid, never by proximity after two folds cross in space.
+  const neighbours = new Int16Array(2 * particles)
+  function bond(layer, a, b) {
+    const { xyz, roll } = layer
+    const nx = roll[4 * a], nz = roll[4 * a + 1]
+    // Low index bits are X and Z in each group of four. Exclude the
+    // diagonal shared by both triangles and the edge across the wave.
+    if (((a ^ b) & 3) !== (Math.abs(nz) > Math.abs(nx) ? 1 : 2)) return
+    const x = xyz[3 * b] - xyz[3 * a]
+    const z = xyz[3 * b + 2] - xyz[3 * a + 2]
+    neighbours[2 * a + (nx * z > nz * x ? 1 : 0)] = b
+  }
+  function arm(field, at, j, k, side, layer, dx) {
+    if (k < 0) return field.setXYZW(at, 0, 0, 0, 0)
+    const x = side * (p[3 * k] - p[3 * j])
+    const y = side * (p[3 * k + 1] - p[3 * j + 1])
+    const z = side * (p[3 * k + 2] - p[3 * j + 2])
+    // Release the neck before a fold turns inside out, breaks its last
+    // link, or one end becomes submerged. Distances here are in metres.
+    const along = z * layer.roll[4 * j] - x * layer.roll[4 * j + 1]
+    const hold = smooth(0.08, 0.33, along / dx) * smooth(0.02, 0.47, min(alpha[j], alpha[k]))
+    const strain = (x * x + y * y + z * z) / (dx * dx)
+    field.setXYZW(at, x, y, z, hold * (1 - smooth(0.54, 1.04 ** 2, strain)))
+  }
   function step(t, eye, emit) {
     let count = 0
     for (const { pool, layers } of sources) {
@@ -278,6 +355,7 @@ export function breakingFront(scene, shore, uniforms) {
         if (age <= 0 || !layer.end) continue
         const { xyz, velocity, air, faces, roll } = layer
         linked.fill(0, 0, layer.count)
+        neighbours.fill(-1, 0, 2 * layer.count)
         for (let j = 0; j < layer.count; j++) {
           if (!air[j]) continue
           const k = j * 3
@@ -322,6 +400,12 @@ export function breakingFront(scene, shore, uniforms) {
           linked[a] += support
           linked[b] += support
           linked[c] += support
+          bond(layer, a, b)
+          bond(layer, b, a)
+          bond(layer, b, c)
+          bond(layer, c, b)
+          bond(layer, c, a)
+          bond(layer, a, c)
         }
         layer.end = keep
         for (let j = 0; j < layer.count; j++) {
@@ -336,6 +420,8 @@ export function breakingFront(scene, shore, uniforms) {
             const radius = size * (0.135 + 0.145 * coverage + 0.11 * seed * seed)
             clusters.parcel.setXYZW(count, p[k], p[k + 1], p[k + 2], radius)
             clusters.roll.setXYZW(count, roll[r], roll[r + 1], spin * age, seed)
+            arm(clusters.left, count, j, neighbours[2 * j], -1, layer, dx)
+            arm(clusters.right, count, j, neighbours[2 * j + 1], 1, layer, dx)
             clusters.foam.setXYZW(count++, coverage, smooth(2, 15, spin), gap[j], 0)
             continue
           }
@@ -356,7 +442,10 @@ export function breakingFront(scene, shore, uniforms) {
         }
       }
     }
-    clusters.draw(trapped.drift(t, eye, clusters, count))
+    count = trapped.drift(t, eye, clusters, count)
+    for (const { pool } of sources)
+      if (pool.porous && pool.trails) count = surfaceCaps(pool, eye, clusters, count)
+    clusters.draw(count)
   }
   function reset() {
     for (const front of sources) front.reset()

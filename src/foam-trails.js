@@ -3,6 +3,30 @@
 // simulating or transferring any additional water.
 import { clamp, rng, smooth } from './coast.js'
 
+// Remaining liquid in the surface films, relative to their initial thickness.
+// This is a property of the optical tracers. Exchanging it must never move
+// water or air in the basin. The area of a node is proportional to r².
+function connectFilm(p, q, length, dt) {
+  const a = p.radius ** 2 * (p.wash ?? 1)
+  const b = q.radius ** 2 * (q.wash ?? 1)
+  const stretch = Math.max(1, length / p.rest)
+  // Capillary levelling between adjacent films, biased downhill along
+  // the actual surface. Limit exchange to available liquid and room.
+  const head = clamp((p.level - q.level) / 0.025, -1, 1)
+  const flow = (p.liquid - q.liquid + head) * Math.min(1, 5 * dt / stretch)
+  const transfer = clamp(
+    flow * a * b / (a + b),
+    -Math.min(b * q.liquid, a * (1 - p.liquid)),
+    Math.min(a * p.liquid, b * (1 - q.liquid)),
+  )
+  p.liquid -= transfer / a
+  q.liquid += transfer / b
+  // Extension spreads the same liquid over a longer wall. The thinnest
+  // end controls failure. A later compression cannot recreate the link.
+  const neck = Math.min(p.liquid, q.liquid) * Math.min(p.packed, q.packed) / stretch
+  if (neck < 0.11) p.prev = null
+}
+
 // A 1.05-cell strand can straddle two integer boundaries for a single
 // tick. Test the intervening water before deciding the strand has torn.
 function wetLink(pool, x0, z0, x1, z1, w) {
@@ -94,7 +118,7 @@ export class FoamTrails {
       }
       this.live.push({
         x, z, dx, dz, wash, radius, prev, rest, offsetX, offsetZ,
-        age: 0,
+        age: 0, liquid: 1,
         life: 0.88 + smooth(0.012, 0.085, c[at]),
         sx: 0.47 * (dz * dz - dx * dx),
         sz: 0,
@@ -144,6 +168,7 @@ export class FoamTrails {
         packed: 1,
         strength: 0,
         prev,
+        liquid: mixing > 0.1 ? 1 : undefined,
         rest: prev ? Math.max(0.32, Math.hypot(x - prev.x, z - prev.z)) : 0,
       }
       live.push(drop)
@@ -225,9 +250,32 @@ export class FoamTrails {
       const i = Math.round(xx) + Math.round(zz) * w
       const film = young ? Math.max(c[i], roller.air[i] * young) : c[i]
       if (depth[i] < 0.0025 || film < (drop.wash ? 0.004 : 0.015) || (roller && pool.solid[i])) continue
-      if (drop.wash) {
+      if (drop.liquid !== undefined) {
+        // The same world-space warp as bubbleUV at birth. Pickups already
+        // have their own displaced origin on the stationary wet sand.
+        if (drop.offsetX === undefined) {
+          const wx = pool.bounds.left + (x + 0.5) * this.dx
+          const wz = pool.bounds.south + (z + 0.5) * this.dx
+          drop.offsetX = 0.008 * Math.sin(11 * wx + 9 * wz)
+          drop.offsetZ = 0.008 * Math.sin(-7 * wx + 13 * wz)
+        }
+        if (drop.cap === undefined) {
+          // Seed once in material space. Adjacent pickups can share the
+          // same air concentration, lifetime and kernel radius.
+          const a = pool.bounds.left + (x + 0.5) * this.dx + drop.offsetX
+          const b = pool.bounds.south + (z + 0.5) * this.dx + drop.offsetZ
+          const hash = Math.sin(a * 124.12 + b * 311.7 + drop.life) * 43758.5453
+          drop.seed = hash - Math.floor(hash)
+          drop.cap = 0.0027 * (1.25 + 2.55 * drop.seed ** 2)
+        }
         drop.offsetX += (x - xx) * this.dx
         drop.offsetZ += (z - zz) * this.dx
+        drop.level = (pool.model.bed?.[i] ?? 0) + depth[i]
+        // Drain fastest on exposed, permeable sand. Integrate dh/dt =
+        // -k h² exactly so a nearly empty film loses liquid more slowly.
+        const exposed = 1 - smooth(0.003, 0.046, depth[i])
+        const rate = 0.88 + exposed * (0.7 + 1.9 * (pool.permeability?.[i] ?? 0))
+        drop.liquid /= 1 + dt * rate * drop.liquid
       }
       drop.x = xx
       drop.z = zz
@@ -284,10 +332,21 @@ export class FoamTrails {
           Math.min(depth[a], depth[b]) < 0.0025 ||
           Math.min(c[a], c[b]) < 0.015
         ) drop.prev = null
+        if (drop.prev && drop.liquid !== undefined) connectFilm(drop, prev, length, dt)
       }
       live[kept++] = drop
     }
     live.length = kept
+    // Resolve one of the larger bubbles per connected marker. Store its
+    // radius once. A broad dome needs more liquid to withstand stretching
+    // than a small one near the capillary length of water (~2.7 mm).
+    // Evaluate after exchange, including transfers from later neighbours.
+    for (const p of live) {
+      if (p.liquid === undefined || p.cap === 0) continue
+      const reserve = p.liquid * p.packed - 0.11 * (p.cap / 0.0027)
+      p.intact = Math.min(p.intact ?? 1, smooth(0, 0.14, reserve))
+      if (!p.intact) p.cap = 0
+    }
     // Take a random sample of turbulent wet cells. Small groups start
     // together, stretch out in shear and converge on the lee side.
     const trials = Math.ceil(n * 0.24 * dt * 60)
@@ -298,16 +357,31 @@ export class FoamTrails {
       const x = i % w,
         z = Math.floor(i / w)
       if (x < 2 || z < 2 || x > w - 3 || z > h - 3) continue
-      const a = random() * Math.PI * 2,
-        dx = Math.cos(a),
-        dz = Math.sin(a)
+      // In the agitated wake, seed groups along the stretching axis of
+      // the local rate of strain. Keep scattered bubbles in quiet pools.
+      const linked = pool.porous && pool.shear[i] > 0.12
+      let a = random() * Math.PI * 2
+      if (linked) {
+        const stretch = u[i + 1] - u[i - 1] - v[i + w] + v[i - w]
+        const shear = v[i + 1] - v[i - 1] + u[i + w] - u[i - w]
+        if (stretch * stretch + shear * shear > 0.0025) a = 0.5 * Math.atan2(shear, stretch)
+      }
+      const dx = Math.cos(a), dz = Math.sin(a)
+      let prev = null
       for (let j = -1; j < 2; j++) {
         const xx = x + dx * j * 0.55 + (random() - 0.5) * 0.59,
           zz = z + dz * j * 0.55 + (random() - 0.5) * 0.59
-        if (depth[Math.round(xx) + w * Math.round(zz)] < 0.004) continue
-        live.push({
+        const at = Math.round(xx) + w * Math.round(zz)
+        if (depth[at] < 0.004 || pool.solid?.[at]) {
+          prev = null
+          continue
+        }
+        const drop = {
           x: xx,
           z: zz,
+          prev,
+          rest: prev ? Math.max(0.32, Math.hypot(xx - prev.x, zz - prev.z)) : 0,
+          liquid: linked ? 1 : undefined,
           life: 0.82 + random() * 2.48,
           age: 0,
           sx: 0,
@@ -315,7 +389,9 @@ export class FoamTrails {
           radius: 0.8 + random() * 1.56,
           packed: 1,
           strength: 0,
-        })
+        }
+        live.push(drop)
+        if (linked) prev = drop
         this.emitted++
       }
     }
@@ -335,31 +411,31 @@ export class FoamTrails {
       // Invert the stretch at constant area. A draining patch can
       // lengthen into a thin thread without manufacturing new coverage.
       let { sx = 0, sz = 0, radius, strength } = p
-      const carried = film && p.wash
+      const carried = film && p.offsetX !== undefined
       if (carried) film.orient(p)
-      let alongX = 0, alongZ = 0
-      // Redistribute this patch along its actual advected segment. The
-      // ellipse has axes L and radius²/L, so stretching creates no air.
+      let alongX = 0, alongZ = 0, tailX = 0, tailZ = 0
+      // Sweep a rounded kernel between neighbours. For (1-r²)² the
+      // two caps integrate to pi*w²/3 and the strip to 16*w*L/15.
+      // Solve for width at fixed area. Inset by half a texel at each end
+      // to leave room for the neighbouring junction under filtering.
       if (p.prev) {
         const dx = 1.5 * (p.prev.x - p.x)
         const dz = 1.5 * (p.prev.z - p.z)
         const d2 = dx * dx + dz * dz
-        const length = Math.sqrt(d2) + 1
-        if (length > radius && d2 > 0.01) {
+        const length = Math.sqrt(d2)
+        if (length > 0.5) {
           x += dx
           z += dz
-          if (carried) {
-            alongX = dx / (2 * d2)
-            alongZ = dz / (2 * d2)
-          }
+          const half = length - 0.5
+          tailX = dx * half / length
+          tailZ = dz * half / length
+          alongX = dx / d2
+          alongZ = dz / d2
           const area = radius * radius
-          // Filter sub-texel widths without gaining opacity.
-          const width = Math.max(0.85, area / length)
-          const strain = (length - width) / ((length + width) * d2)
-          sx = strain * (dx * dx - dz * dz)
-          sz = strain * 2 * dx * dz
-          strength = Math.min(strength, p.prev.strength) * (area / (length * width))
-          radius = Math.sqrt(length * width)
+          const strip = 16 * half / (5 * Math.PI)
+          radius = Math.max(0.85, Math.sqrt(area + strip * strip) - strip)
+          strength = Math.min(strength, p.prev.strength) * area / (radius * (radius + 2 * strip))
+          sx = sz = 0
         }
       }
       const stretch = Math.sqrt(sx * sx + sz * sz)
@@ -369,11 +445,16 @@ export class FoamTrails {
       // Drain at different rates as each raft ages. Store fresh coverage
       // and two outward slope components premultiplied by coverage so
       // bilinear filtering into clear water cannot introduce a dark rim.
-      const fresh = (p.packed ?? 1) * clamp(1 - p.age / (0.2 + 0.45 * p.life)) ** 2
-      for (let b = Math.ceil(z - r); b <= z + r; b++) {
-        for (let a = Math.ceil(x - r); a <= x + r; a++) {
-          const dx = ((1 - sx) * (a - x) - sz * (b - z)) * inv
-          const dz = ((1 + sx) * (b - z) - sz * (a - x)) * inv
+      const fresh = (p.packed ?? 1) * (p.liquid ?? 1) * clamp(1 - p.age / (0.2 + 0.45 * p.life)) ** 2
+      const rx = r + Math.abs(tailX), rz = r + Math.abs(tailZ)
+      const extent = Math.abs(tailX * alongX + tailZ * alongZ)
+      for (let b = Math.ceil(z - rz); b <= z + rz; b++) {
+        for (let a = Math.ceil(x - rx); a <= x + rx; a++) {
+          const along = (a - x) * alongX + (b - z) * alongZ
+          const t = extent ? clamp(along / extent, -1, 1) : 0
+          const u = a - x - tailX * t, v = b - z - tailZ * t
+          const dx = ((1 - sx) * u - sz * v) * inv
+          const dz = ((1 + sx) * v - sz * u) * inv
           const f = 1 - dx * dx - dz * dz
           if (f <= 0) continue
           const pixel = b * pitch + a
@@ -381,8 +462,8 @@ export class FoamTrails {
           const add = Math.round((255 - bytes[j]) * strength * f * f)
           if (!add) continue
           if (carried) {
-            const blend = alongX || alongZ ? clamp(0.5 + (a - x) * alongX + (b - z) * alongZ) : 0
-            film.deposit(a, b - this.h, add, p, blend)
+            const blend = extent ? clamp(0.5 + 0.5 * along) : 0
+            film.deposit(a, b - this.h, add * p.liquid, p, blend)
           }
           end = Math.max(end, pixel + 1)
           bytes[j] += add

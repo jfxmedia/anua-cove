@@ -66,6 +66,8 @@ test('wide crossings split their area between wet knots and tear at a dry gap', 
   trails.advance(pool, 1 / 60)
   assert.equal(b.prev, a)
   assert.equal(c.prev, b)
+  assert(a.cap > 0 && b.cap > 0 && c.cap > 0)
+  assert.equal(new Set([a.cap, b.cap, c.cap]).size, 3)
   pool.model.depth[264] = 0
   trails.advance(pool, 1 / 60)
   assert.deepEqual(trails.live, [a, c])
