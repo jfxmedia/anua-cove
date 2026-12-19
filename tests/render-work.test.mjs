@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import { rayReach, receiverView } from '../src/caustics.js'
+import { causticProjector, rayReach, receiverView } from '../src/caustics.js'
 import { rayGrid, rayTiles } from '../src/ray-grid.js'
 import { tileIndex } from '../src/visibility.js'
 import { seaColumn } from '../src/water.js'
@@ -21,6 +21,34 @@ test('explicit sample bounds keep the upper trilinear level and honor small targ
   assert.equal(mipLevelCount(t, 35, 88), 3)
   t.generateMipmaps = false
   assert.equal(mipLevelCount(t, 1280, 1600), 1)
+})
+
+test('a low sun skips the projector only above the underwater transition', () => {
+  const u = {
+    causticQuality: { value: 2 },
+    causticCenter: { value: new T.Vector2() },
+    causticMap: { value: null },
+    sun: { value: new T.Vector3(1, 0.1, 0) },
+    eyeDepth: { value: -0.1 },
+    t: { value: 0 },
+  }
+  const projector = causticProjector(u)
+  const renderer = { setRenderTarget() {}, render() {} }
+  const render = () => projector.render(renderer, null, null, 32)
+  render()
+  assert.equal(projector.passes, 0)
+  u.eyeDepth.value = -0.028
+  render()
+  assert.equal(projector.passes, 1)
+  assert.equal(u.causticMap.value, projector.target.texture)
+  u.eyeDepth.value = -0.1
+  render()
+  assert.equal(projector.passes, 1)
+  assert.equal(u.causticMap.value, null)
+  u.sun.value.y = 0.101
+  render()
+  assert.equal(projector.passes, 2)
+  projector.dispose()
 })
 
 test('sunlight tile bounds include refraction on steep and back-facing waves', () => {

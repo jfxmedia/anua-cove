@@ -475,13 +475,16 @@ void main(){
  float perMetre=1./max(.43,-underRay.y);
  float bentPath=waterDepth*perMetre;
  float submerged=thickness*(cameraPosition.y-pos.y)/here;
- vec3 bottom=bedLight(pixelCoord,baseDepth,direct);
  // Beer-Lambert extinction with green-blue particulate in-scattering.
  // The bed already carries its incident-light attenuation. Tint only
  // the return path, measured along the transmitted ray in the shallows.
  float returnPath=clamp(submerged*perMetre,0.,1.16*bentPath);
  float optical=mix(min(thickness,bentPath*1.39),returnPath,smoothstep(.025,.17,view.y));
- bottom=mix(bottom,vec3(.41,.385,.292)*air,smoothstep(1.18,5.,thickness/max(.01,bentPath))*smoothstep(.04,.65,column));
+ // On long, grazing paths the optical model replaces the entire bed.
+ // Only reconstruct its nine-tap lighting while the bed contributes.
+ float haze=smoothstep(1.18,5.,thickness/max(.01,bentPath))*smoothstep(.04,.65,column);
+ vec3 bottom=vec3(.41,.385,.292)*air;
+ if(haze<1.)bottom=mix(bedLight(pixelCoord,baseDepth,direct),bottom,haze);
  vec3 trans=exp(-min(optical,45.)*mix(vec3(.96,.479,.441),vec3(.72,.215,.167),fresh));
  vec3 lagoon=mix(vec3(.008,.229,.239),vec3(.004,.066,.128),smoothstep(.89,4.7,waterDepth));
  lagoon=mix(lagoon,vec3(.023,.313,.291),fresh);
@@ -907,7 +910,12 @@ void main(){
  // scalar height follows the transported strands even outside a basin.
  // Take derivatives before branching on coverage or pixel footprint.
  float surfaceAir=smoothstep(.025,.22,foam)*smoothstep(.001,.011,thickness);
- float webHeight=max(foam*surfaceAir,fringe)*(.0012+.0026*web+.0021*mass);
+ // On a spent sheet the air carried per unit area limits the relief
+ // above a single film. Leave the rolling fringe and fresh folds raised.
+ float airColumn=max(solved.x,history.g)*min(.047,column);
+ float tuftHeight=.0012+.0026*web+.0021*mass;
+ float filmHeight=mix(tuftHeight,min(tuftHeight,.0012+airColumn),intact);
+ float webHeight=max(foam*surfaceAir*filmHeight,fringe*tuftHeight);
  vec2 dh=vec2(dFdx(webHeight),dFdy(webHeight));
  if(nearFilm*max(fringe,surfaceAir)>.002){
    float stopped=heldTip*(1.-smoothstep(.0,.69,inflow))*(1.-smoothstep(.004,.012,column));
@@ -917,7 +925,7 @@ void main(){
    ridgeSlope*=inversesqrt(1.+2.5*dot(ridgeSlope,ridgeSlope));
    // Entrained air per unit area determines how far the crowns stand
    // above the draining film. The weakest junctions open first.
-   float supply=smoothstep(.0006,.009,max(solved.x,history.g)*min(.047,column));
+   float supply=smoothstep(.0006,.009,airColumn);
    float tuft=smoothstep(.21,.76,.47*microFilm.r+.31*f.r+.22*bubbles);
    float height=sat(.55*supply+.35*tuft+.35*toe.z+.42*density);
    float survive=smoothstep(.14,.54,cell.a+.21*tuft+.18*height+.08*foam);

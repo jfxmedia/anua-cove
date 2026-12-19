@@ -59,7 +59,10 @@ class BreakingFront {
     // two currents mix. Uniform translation or old foam supplies neither.
     const opposition = incoming * max(0, -ahead)
     const drive = min(1.42, lift ?? sqrt(2 * (gravity * jump + opposition)))
-    if (strength < 0.055 || drive < 0.51) return
+    // A level collision lifts small bubbles from the already raised
+    // waterline. Keep the higher launch threshold for travelling sheets.
+    const pinch = jump === 0 && opposition > 0
+    if (strength < 0.055 || drive < (pinch ? 0.32 : 0.51)) return
     if (time !== this.layer?.t) {
       this.cells.fill(-1)
       const layer = (this.layer = this.layers[this.next])
@@ -114,7 +117,8 @@ class BreakingFront {
       const along = ((seed & 255) / 255 - 0.5) * spread
       const across = (((seed >>> 8) & 255) / 255 - 0.5) * spread
       let up = drive * sqrt(1 - along * along - across * across) * (0.64 + 0.36 * noise)
-      let carry = speed + drive * along - slope * closing - counter * (1 - noise)
+      let carry = speed + drive * along - slope * closing
+      if (!pinch) carry -= counter * (1 - noise)
       // In the moving contact frame the low, leading parcels brake first.
       // Turn part of the lost forward kinetic energy upward. The upper
       // layer overtakes them, buckling and tearing the existing links.
@@ -134,6 +138,16 @@ class BreakingFront {
       velocity[at + 2] = nz * carry + nx * lateral
       air[j + k] = fill
       layer.counter[j + k] = this.pool.roller ? counter : 0
+    }
+    // A level pinch has no high side. Centre its horizontal scatter
+    // on the measured drift so the stencil cannot choose a direction.
+    if (pinch) {
+      for (const component of [0, 2]) {
+        const k = 3 * j + component
+        const mean = (velocity[k] + velocity[k + 3] + velocity[k + 6] + velocity[k + 9]) / 4
+        const target = component === 0 ? nx * drift - nz * side : nz * drift + nx * side
+        for (let a = k; a < k + 12; a += 3) velocity[a] += target - mean
+      }
     }
     // Row-major solver order. Join only particles with a continuous
     // supply under them. Never span a dry patch, rock or quiet interval.

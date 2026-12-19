@@ -62,12 +62,11 @@ function inletVelocity(h, h0, rest) {
 // velocity of a deep wave to the film.
 export function driveSea(pool, t) {
   const { depth, u, v, bed, c } = pool.model
-  const batch = pool.bulkWaves?.(t)
+  const batch = pool.bulkHeights?.(t)
   let k = 0,
     change = 0
   for (const { i, x, z, coeff, nx, nz, rest, relax } of pool.mouth) {
-    const level = batch ? batch[k] : coeff ? seaLevel(coeff, t) : tide(x, z, t)
-    k += 3
+    const level = batch ? batch[k++] : coeff ? seaLevel(coeff, t) : tide(x, z, t)
     const target = max(0, shoaling(level, -bed[i]) - bed[i])
     const speed = inletVelocity(target, -bed[i], rest)
     const dh = relax * (target - depth[i])

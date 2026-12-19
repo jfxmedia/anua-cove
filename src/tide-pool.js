@@ -165,6 +165,7 @@ export class TidePool {
         this.waterline[i] = model.head[i] = bed[i] + model.depth[i]
       }
     }
+    if (this.porous) this.indexDrains()
     // Extend the wet edge under stone only for mesh interpolation. This
     // prevents a wall above the waterline from becoming a spike in the sea.
     this.neighbors ??= new Int32Array(3 * (inlets ? n : this.rock.length))
@@ -181,6 +182,21 @@ export class TidePool {
         if (at === 3 * k + 3) break
       }
     }
+  }
+  // The bed and permeability move with the beach, but the blend weight
+  // stays at the window edge. Rebuild from the stored survey after each move.
+  indexDrains() {
+    const { n } = this.model
+    const cells = (this.drainCells ??= new Uint32Array(n))
+    const limits = (this.drainLimits ??= new Float64Array(n))
+    let count = 0
+    for (let i = 0; i < n; i++) {
+      if (this.solid[i] || this.base[i] <= 0 || !this.weight[i]) continue
+      const rate = 0.002 + 0.006 * this.permeability[i]
+      cells[count] = i
+      limits[count++] = this.dt * rate * smooth(0, 0.07, this.base[i]) * this.weight[i]
+    }
+    this.drainCount = count
   }
   move(left, south, time) {
     const { bounds, dx, w, h, model } = this
@@ -408,7 +424,8 @@ export class TidePool {
       }
       // A returning sheet can meet the next wave at nearly zero centre
       // speed. Only opposing components of two wet flows count.
-      let fold = 0
+      let fold = 0,
+        contactAxis = -1
       const rise = (d - previousDepth[i]) / dt
       if (this.churn && rise > minRise && previousDepth[i] > 0.008)
         coveImpact(this.churn, i, impactLoad(rise))
@@ -456,10 +473,7 @@ export class TidePool {
           shallow * smooth(0.085, 0.315, squeeze) * smooth(0.015, 0.16, rise) * smooth(0.01, 0.035, d)
         if (!sand) fold *= 0.65
         const loading = fold - front[i] > 0.13
-        if (sand && loading && front[i] < 0.44 && fold >= 0.44) {
-          this.contacts[count++] = i
-          this.contacts[count++] = pair
-        }
+        if (sand && loading && front[i] < 0.44 && fold >= 0.44) contactAxis = pair
         if (sand ? fold > 0.19 && loading : fold > 0.18) {
           this.recordStrike(i, sand ? fold : fold / 0.65, nx, nz, rise, drift, incoming, returning)
         }
@@ -491,7 +505,14 @@ export class TidePool {
             bore = impactLoad(rise) * sillLoad(this, i, u[i] / speed, v[i] / speed)
         }
         fold = max(fold, bore)
-        if (fold > 0.01 && weight[i] === 1) this.roller.feed(this, i, fold)
+        if (fold > 0.01 && weight[i] === 1) {
+          const rolling = this.roller.feed(this, i, fold)
+          if (contactAxis >= 0) {
+            this.contacts[count++] = i
+            // A negative axis marks a cell already fed by a travelling lip.
+            this.contacts[count++] = rolling ? ~contactAxis : contactAxis
+          }
+        }
         // Only the collapse supplies new air. In a stretching sheet,
         // bubbles burst as their walls thin. Use positive divergence
         // to drain the film without whitening the returning current.
@@ -536,7 +557,12 @@ export class TidePool {
       const i = contacts[k]
       // A gravity wave crosses one cell in dx / sqrt(g*h).
       const transit = min((3 * dt) / this.dx, 1 / sqrt(9.81 * model.depth[i]))
-      pileUp(model, i, this.axes[contacts[k + 1]], transit * smooth(0.24, 0.64, front[i]))
+      const code = contacts[k + 1]
+      const axis = this.axes[code < 0 ? ~code : code]
+      const left = model.depth[i - axis[0]],
+        right = model.depth[i + axis[0]]
+      const rise = pileUp(model, i, axis, transit * smooth(0.24, 0.64, front[i]))
+      if (code >= 0 && rise > 0) this.roller.pinch(this, i, axis, rise, left, right)
     }
     if (count) this.previousDepth.set(model.depth)
   }
@@ -603,6 +629,21 @@ export class TidePool {
     this.trails.paint(bytes)
     this.texture.needsUpdate = true
   }
+  // Removing water at its local velocity leaves the remainder's velocity unchanged.
+  infiltrate() {
+    const { depth } = this.model
+    const { drainCells, drainLimits, drainCount } = this
+    let infiltrated = 0
+    for (let j = 0; j < drainCount; j++) {
+      const k = drainCells[j]
+      const d = depth[k]
+      if (d <= 0) continue
+      const seep = min(d, drainLimits[j])
+      depth[k] -= seep
+      infiltrated += seep
+    }
+    this.stats.infiltrated += infiltrated * this.dx * this.dx
+  }
   advance(t) {
     if (this.time !== null && t < this.time - 1e-6) this.reset()
     if (this.time === null) {
@@ -623,22 +664,7 @@ export class TidePool {
       this.boundary(this.time)
       model.advance(dt)
       if (this.porous) {
-        // A small downward seep through permeable sand. Removing water
-        // at its local velocity leaves the remainder's velocity unchanged.
-        const { depth, n } = model
-        let infiltrated = 0
-        for (let k = 0; k < n; k++) {
-          const d = depth[k]
-          // Saturated seabed and solid ledges are not drains. Above
-          // the water table, compacted tracks keep a film for longer.
-          if (d <= 0 || this.solid[k] || this.base[k] <= 0) continue
-          const unsaturated = smooth(0, 0.07, this.base[k])
-          const rate = 0.002 + 0.006 * this.permeability[k]
-          const seep = min(d, dt * rate * unsaturated * this.weight[k])
-          depth[k] -= seep
-          infiltrated += seep
-        }
-        this.stats.infiltrated += infiltrated * this.dx * this.dx
+        this.infiltrate()
         this.drift.advance(this)
       }
       if (model.stats.steps % this.stride === 0) {

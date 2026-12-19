@@ -94,18 +94,22 @@ export function rockSpray(swash, compact) {
     const dt = previous < 0 ? 0 : Math.min(0.125, t - previous)
     previous = t
     if (!dt) return
-    for (const { i, x, z, y, fx, fz, basin, poolIndex, blend } of nearbyLips(p)) {
+    for (const { i, x, z, y, fx, fz, basin, poolIndex, blend, wave } of nearbyLips(p)) {
       if (Math.abs(x - p.x) > 6 || Math.abs(z - p.z) > 6) continue
       let foam = swash.current[4 * i + 2] / 255
       if (basin?.porous) foam += blend * (basin.front[poolIndex] - foam)
       if (foam < 0.56 || random() > dt * (compact ? 1.34 : 2.5) * foam * foam) continue
-      const surface = swash.level(x, z, t)
       const inPool = swash.local(x, z)?.index(x, z) >= 0
-      if (
-        surface < y + 0.044 ||
-        (inPool ? !spillingAt(swash, i) : surface <= tide(x, z, t - 0.043))
-      )
-        continue
+      // Both samples are at the same survey point. A moving basin can
+      // take it over, in which case the local solver owns the surface.
+      const surface = wave && !inPool ? seaLevel(wave, t) : swash.level(x, z, t)
+      if (surface < y + 0.044) continue
+      if (inPool) {
+        if (!spillingAt(swash, i)) continue
+      } else {
+        const earlier = wave ? seaLevel(wave, t - 0.043) : tide(x, z, t - 0.043)
+        if (surface <= earlier) continue
+      }
       const speed = 0.45 + random() * 0.74
       for (let j = 0; j < 3; j++) {
         add({
@@ -258,7 +262,9 @@ export function rockSpray(swash, compact) {
         const i = pool.index(x, z)
         if (i < 0 || pool.model.depth[i] < 0.01) continue
         const along = 0.38 * (nx * pool.model.v[i] - nz * pool.model.u[i])
-        burst(x, pool.level(x, z, t), z, power, nx, nz, along, false, rise, contact)
+        // burst resolves the shared waterline after its spacing and budget checks.
+        const fallback = swash.level ? 0 : pool.level(x, z, t)
+        burst(x, fallback, z, power, nx, nz, along, false, rise, contact)
       }
     }
     for (let c = crossing; c; c = c.next) {

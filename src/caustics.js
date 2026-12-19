@@ -122,6 +122,7 @@ float solarFocus(vec3 p,float d,float facing){
  vec2 edge=min(uv,1.-uv)*vec2(32.,40.);
  float amount=smoothstep(.016,.29,d)*(1.-smoothstep(2.2,5.5,d))*smoothstep(.10,.43,sun.y);
  amount*=smoothstep(.06,1.7,min(edge.x,edge.y));
+ if(amount==0.)return 1.;
  // Broaden the footprint with optical path and viewing distance.
  // Roll off peak brightness across overlapping, unresolved ray folds.
  float spread=.18+.94*smoothstep(.35,2.75,d);
@@ -315,7 +316,9 @@ export function causticProjector(u) {
     else center.set(Math.round(x / 4) * 4, Math.round(z / 4) * 4)
 
     const quality = u.causticQuality.value
-    if (!quality) {
+    // Below solarFocus's fade only submergedScene can see the map.
+    // Keep the full projection through its waterline transition.
+    if (!quality || (u.sun.value.y <= 0.1 && u.eyeDepth.value < -0.028)) {
       history.invalidate()
       u.causticMap.value = null
       return

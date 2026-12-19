@@ -58,6 +58,54 @@ test('only an active wet compression launches a skin, independently of old foam'
   }
 })
 
+test('a level collision lifts air from the transferred water, with no preferred side or second lip', () => {
+  for (const compact of [false, true]) {
+    for (const mode of ['balanced', 'unequal', 'blocked', 'spent', 'travelling']) {
+      const { pool, mesh, face, draw, i, w } = beach(compact)
+      const { depth, bed, v } = pool.model
+      depth.fill(0.05)
+      v[i - w] = mode === 'unequal' ? 0.66 : 0.55
+      v[i + w] = -0.55
+      if (mode === 'travelling') face(i)
+      if (mode === 'blocked') pool.solid[i - w] = 1
+      if (mode === 'spent') bed[i] = 0.08
+      pool.previousDepth.set(depth)
+      pool.previousDepth[i] -= 0.007
+      const count = pool.whitewater(1 / 30)
+      const { roller } = pool
+      const before = roller.front.layer?.count ?? 0
+      const level = depth[i]
+      pool.compress(1 / 30, count)
+      draw(0.026)
+      const layer = roller.front.layer
+      if (mode === 'blocked' || mode === 'spent') {
+        assert.equal(depth[i], level)
+        assert.equal(roller.air[i], 0)
+        assert(!mesh.visible)
+      } else if (mode === 'travelling') {
+        assert.equal(before, 4)
+        assert.equal(layer.count, before)
+      } else {
+        assert.equal(before, 0)
+        assert(depth[i] > level && roller.air[i] > 0 && mesh.visible)
+        assert.equal(layer.count, 4)
+        const drift = (v[i - w] + v[i + w]) / 2
+        assert(Math.abs(roller.v[i] - drift) < 1e-6)
+        let x = 0,
+          z = 0
+        for (let j = 0; j < 12; j += 3) {
+          x += layer.velocity[j]
+          z += layer.velocity[j + 2]
+          assert(layer.velocity[j + 1] ** 2 <= 2 * 9.81 * (depth[i] - level) + 1e-6)
+        }
+        assert(Math.abs(x) < 1e-6 && Math.abs(z / 4 - drift) < 1e-6)
+        assert.equal(pool.whitewater(1 / 30), 0)
+      }
+      pool.dispose()
+    }
+  }
+})
+
 test('the two grid resolutions join adjacent crests and leave gaps between independent breaks', () => {
   for (const compact of [false, true]) {
     const { pool, mesh, face, draw, i } = beach(compact)

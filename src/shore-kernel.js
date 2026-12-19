@@ -128,6 +128,22 @@ export function shoreKernel(s) {
       }
     }
     const destination = output || state
+    // The beach derives momentum from the admitted depth. Reuse its
+    // scratch output and keep the three-channel sampler for other callers.
+    if (owner.porous) {
+      owner.bulkHeights = (t) => {
+        waveClock(t, bands.frame)
+        api.waves(
+          list.length,
+          coeff.byteOffset,
+          bands.train.byteOffset,
+          bands.frame.byteOffset,
+          destination.byteOffset,
+          1,
+        )
+        return destination
+      }
+    }
     owner.bulkWaves = (t, start = 0, count = list.length) => {
       waveClock(t, bands.frame)
       api.waves(
