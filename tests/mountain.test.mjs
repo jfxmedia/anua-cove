@@ -60,3 +60,36 @@ test('distant instance blocks clear their masks and leave a partially visible la
     assert.equal(mesh.userData.fadeSphere.x, x)
   }
 })
+
+test('third-person range fades stay with the runner as the camera retracts', () => {
+  const mesh = new T.InstancedMesh(
+    new T.BoxGeometry(0.1, 0.1, 0.1),
+    new T.ShaderMaterial({ defines: { RANGE_FADE: 1 } }),
+    1,
+  )
+  mesh.userData.foliageRange = 26
+  mesh.setMatrixAt(0, new T.Matrix4().makeTranslation(100, 20, -25.9))
+  mesh.setColorAt(0, new T.Color())
+  const camera = new T.PerspectiveCamera(66, 1, 0.1, 900)
+  const visibility = sceneryVisibility(mesh, new T.Vector3(0, 1, 0))
+  const player = { x: 100, y: 20, z: 0 }
+  for (const distance of [1.8, 0.25, 1.8]) {
+    camera.position.set(100, 20, distance)
+    camera.updateMatrixWorld()
+    visibility.cameras(camera, camera, false, null, player)
+    visibility.prepare(camera, 0)
+    assert.equal(mesh.count, 1)
+    assert.deepEqual(mesh.userData.fadeSphere.toArray(), [100, 20, 0, 26])
+  }
+  // A free camera still selects scenery around its own position.
+  visibility.cameras(camera, camera, false)
+  visibility.prepare(camera, 0)
+  assert.equal(mesh.count, 0)
+  assert.equal(mesh.userData.fadeSphere.z, 1.8)
+  camera.rotation.y = Math.PI
+  camera.updateMatrixWorld()
+  visibility.cameras(camera, camera, false, null, player)
+  visibility.prepare(camera, 0)
+  assert.equal(mesh.count, 0)
+  visibility.dispose()
+})

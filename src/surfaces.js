@@ -12,25 +12,33 @@ import { hingeGLSL } from './brush.js'
 import { materialLightGLSL } from './contact-light.js'
 import { reflectionGLSL } from './reflection.js'
 import { probeVertex } from './irradiance.js'
-// The sun and reflection are single-sampled. Ordered coverage keeps their
-// transition gradual as well, without sorting translucent plant clusters.
+// A moving shadow camera snaps by whole texels. Pin the dither to
+// resting geometry so the same leaf keeps its pattern during a run.
 const fadeGLSL = `
+#if defined(FLOOR_PATCH) || (defined(SUN_PASS) && defined(RANGE_FADE) && defined(FOLIAGE))
+float restNoise(vec3 p){
+ vec3 cell=fract(floor(p*64.)*vec3(.1031,.1030,.0973));
+ cell+=dot(cell,cell.yzx+33.33);
+ return fract((cell.x+cell.y)*cell.z);
+}
+#endif
 #ifdef FLOOR_PATCH
 varying vec4 floorMask;
 void cutFloorPatch(){
- if(floorMask.w>0.){
-  vec3 cell=fract(floor(floorMask.xyz*64.)*vec3(.1031,.1030,.0973));
-  cell+=dot(cell,cell.yzx+33.33);
-  if(fract((cell.x+cell.y)*cell.z)<floorMask.w)discard;
- }
+ if(floorMask.w>0. && restNoise(floorMask.xyz)<floorMask.w)discard;
 }
 #endif
 
 #ifdef RANGE_FADE
 varying float coverage;
+#if defined(SUN_PASS) && defined(FOLIAGE)
+varying vec3 fadeRest;
+float threshold(){return restNoise(fadeRest);}
+#else
 float threshold(){
  return fract(52.982*fract(dot(floor(gl_FragCoord.xy),vec2(.06711056,.00583715))));
 }
+#endif
 #endif
 `
 const vert =
@@ -65,6 +73,9 @@ uniform bool reflected;
 #ifdef RANGE_FADE
 uniform vec4 fadeSphere;
 varying float coverage;
+#if defined(SUN_PASS) && defined(FOLIAGE)
+varying vec3 fadeRest;
+#endif
 #endif
 varying vec3 pos,norm,tint;
 varying vec2 coord;
@@ -111,6 +122,9 @@ void main(){
   coord=(fract(tile)+vec2(mod(plate,8.),floor(plate/8.)))/vec2(8.,3.);
  #endif
  #ifdef RANGE_FADE
+  #if defined(SUN_PASS) && defined(FOLIAGE)
+   fadeRest=pos;
+  #endif
   vec3 delta=pos-fadeSphere.xyz;
   float end2=fadeSphere.w*fadeSphere.w;
   #ifdef DISTANT
@@ -158,12 +172,8 @@ void main(){
   #endif
  #endif
  #ifndef SUN_PASS
-  #ifdef RANGE_FADE
-   if(coverage>0.)incidentLight(pos,norm);
-   else {roomLight=vec4(0.); bounceEnergy=vec3(0.); bounceAxis=vec3(0.);}
-  #else
-   incidentLight(pos,norm);
-  #endif
+  // Even a faded vertex contributes light to the visible part of its triangle.
+  incidentLight(pos,norm);
   #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)
    seaLine=pos.y<.68?seaHeight(pos.xz,t):0.;
    #if defined(STONE)||defined(STRANDED)||defined(TRAVELER)||defined(GROUND)||defined(MARISOL)
@@ -714,13 +724,11 @@ ${groundShader}
  #endif
  // Keep shadow bias on the geometric surface. Filter the sharpest
  // highlights where many normal variations occupy one display pixel.
- #ifdef FOLIAGE
-  // Beyond the moving shadow projection a crowded crown is still shaded.
-  float outside=mix(1.,.12+.88*sat(roomLight.r*1.28),smoothstep(9.,17.,pos.z));
-  float sh=visibility(pos,geometric,outside);
- #else
-  float sh=visibility(pos,geometric);
- #endif
+ // Blend the last metres of the local projection into canopy shelter
+ // on the trail, trunks and leaves, including the eastern switchbacks.
+ float inland=smoothstep(9.,17.,max(pos.z,pos.x-28.));
+ float outside=mix(1.,.10+.90*smoothstep(.18,.95,roomLight.r),inland);
+ float sh=visibility(pos,geometric,outside);
  #if defined(GROUND) || defined(STONE) || defined(LEAF_MASK)
   vec3 dxN=dFdx(n),dyN=dFdy(n);
   float variance=min(.062,.036*(dot(dxN,dxN)+dot(dyN,dyN)));
@@ -876,7 +884,8 @@ export function makeSurface(u, textures, id, flags = []) {
   if (textureId === 'sward') use.SWARD = 1
   if (asset?.arm) use.PACKED_ARM = 1
   if (id === 'pebble') use.PEBBLE = 1
-  if (use.FLEX || use.SOFT || (use.BARK && !use.COCONUT)) use.RANGE_FADE = 1
+  if (use.FLEX || use.SOFT || use.ROOTS || use.MOSS || (use.BARK && !use.COCONUT))
+    use.RANGE_FADE = 1
   const uniforms = {
     ...u,
     fadeSphere: uniform(new T.Vector4(0, 0, 0, 1000)),

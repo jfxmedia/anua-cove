@@ -173,14 +173,14 @@ export function floorCell(patches, col, row, ferns = false) {
 export function trailFloor(world, env) {
   const litter = floorLayer(world, env, false),
     ferns = floorLayer(world, env, true)
-  return (i, o) => {
-    litter(i, o)
-    ferns(i, o)
+  return (origin, volume) => {
+    litter(origin, volume)
+    ferns(origin, volume)
   }
 }
 function floorLayer(world, env, ferns) {
   const size = ferns ? 7 : 3,
-    meshes = new Map(),
+    batches = new Map(),
     eye = new Vector3(),
     capacity = cells * divisions * divisions
   function register(id, geometry, texture, flags) {
@@ -197,7 +197,20 @@ function floorLayer(world, env, ferns) {
     u.name = 'Trail floor ' + id
     u.userData.moving = true
     u.layers.enable(1)
-    meshes.set(id, u)
+    if (!geometry.boundingBox) geometry.computeBoundingBox()
+    // floorVertex fades by the rest origin of the whole instance. Keep a
+    // small margin for Float32 placement and distance rounding on the GPU.
+    const foliage = f.defines.FOLIAGE
+    const end = ferns ? 27.9 : foliage ? 11.92 : 7.8
+    batches.set(id, {
+      mesh: u,
+      reach2: (end + 0.025) ** 2,
+      padding: foliage ? 0.1 : 0.001,
+      resident: [],
+      added: [],
+      first: capacity,
+      end: 0,
+    })
     world.add(u)
   }
   if (ferns)
@@ -218,68 +231,80 @@ function floorLayer(world, env, ferns) {
     for (const l of ['fern', 'arum', 'calathea']) register(l, env.meshes[l + '-lo'], l, ['FOLIAGE'])
   }
   const cache = new Map(),
-    sphere = new Sphere(new Vector3(), 3.75)
+    range = new Sphere(eye, size * radius),
+    anchor = new Vector3()
+  function generate(i, j) {
+    const items = floorCell(env.floorPatches, i, j, ferns)
+    const bounds = new Box3()
+    for (const item of items) {
+      const batch = batches.get(item.id)
+      item.batch = batch
+      item.seen = -1
+      item.bounds = batch.mesh.geometry.boundingBox.clone().applyMatrix4(item.matrix)
+      item.bounds.expandByScalar(batch.padding)
+      bounds.union(item.bounds).expandByPoint(anchor.setFromMatrixPosition(item.matrix))
+    }
+    return { i, j, items, bounds }
+  }
+  // Keep the slot of each surviving plant. Fill gaps with new arrivals
+  // or the last surviving item, so a single deletion needn't shift a bed.
+  function write(batch, i, item) {
+    batch.resident[i] = item
+    batch.mesh.setMatrixAt(i, item.matrix)
+    batch.mesh.instanceColor.setXYZ(i, ...item.color)
+    batch.first = Math.min(batch.first, i)
+    batch.end = Math.max(batch.end, i + 1)
+  }
   let lastX, lastZ
-  function update(camera, frustum) {
-    eye.copy(camera.position)
+  let frame = 0
+  function update(origin, volume) {
+    eye.copy(origin)
     const cx = Math.floor(eye.x / size),
       cz = Math.floor(eye.z / size)
-    let dirty = false
     if (cx !== lastX || cz !== lastZ) {
       lastX = cx
       lastZ = cz
-      for (const [u, w] of cache)
-        if (Math.abs(w.i - cx) > radius || Math.abs(w.j - cz) > radius) {
-          if (w.visible) {
-            dirty = true
-          }
-          cache.delete(u)
-        }
-      for (let u = cx - radius; u <= cx + radius; u++)
-        for (let w = cz - radius; w <= cz + radius; w++) {
-          const d = u + 4096 * w
-          if (cache.has(d)) continue
-          const p = floorCell(env.floorPatches, u, w, ferns),
-            B = new Box3(),
-            x = new Vector3()
-          for (const C of p) B.expandByPoint(x.setFromMatrixPosition(C.matrix))
-          cache.set(d, {
-            i: u,
-            j: w,
-            items: p,
-            bounds: B,
-            visible: false,
-          })
+      for (const [key, cell] of cache)
+        if (Math.abs(cell.i - cx) > radius || Math.abs(cell.j - cz) > radius) cache.delete(key)
+      for (let i = cx - radius; i <= cx + radius; i++)
+        for (let j = cz - radius; j <= cz + radius; j++) {
+          const key = i + 4096 * j
+          if (!cache.has(key)) cache.set(key, generate(i, j))
         }
     }
-    for (const u of cache.values()) {
-      if (!u.items.length) continue
-      u.bounds.getBoundingSphere(sphere)
-      sphere.radius += ferns ? 2.45 : 1.9
-      const w = u.bounds.distanceToPoint(eye),
-        d = w < size * radius && frustum.intersectsSphere(sphere),
-        p = !ferns && w < 8
-      if (d !== u.visible || (d && u.close !== p)) {
-        dirty = true
+
+    // The eye and moving sun share these instance streams. Keep offscreen
+    // leaves whose shadows can reach the view, even across a cell boundary.
+    frame++
+    for (const { bounds, items } of cache.values()) {
+      if (!items.length || !range.intersectsBox(bounds) || !volume.intersectsBox(bounds)) continue
+      for (const item of items) {
+        const batch = item.batch
+        if (anchor.setFromMatrixPosition(item.matrix).distanceToSquared(eye) > batch.reach2) continue
+        if (!volume.intersectsBox(item.bounds)) continue
+        if (item.seen !== frame - 1) batch.added.push(item)
+        item.seen = frame
       }
-      u.visible = d
-      u.close = p
     }
-    if (dirty) {
-      for (const u of meshes.values()) u.count = 0
-      for (const u of cache.values())
-        if (u.visible)
-          for (const { id: w, matrix: d, color: p } of u.items) {
-            const B = meshes.get(w)
-            if (!u.close && !B.material.defines.FOLIAGE) continue
-            const x = B.count++
-            B.setMatrixAt(x, d)
-            B.instanceColor.setXYZ(x, ...p)
-          }
-      for (const u of meshes.values()) {
-        u.visible = u.count > 0
-        changedItems(u.instanceMatrix, u.count)
-        changedItems(u.instanceColor, u.count)
+    for (const batch of batches.values()) {
+      const { mesh, resident, added } = batch
+      for (let i = resident.length - 1; i >= 0; i--) {
+        if (resident[i].seen === frame) continue
+        if (added.length) write(batch, i, added.pop())
+        else {
+          const last = resident.pop()
+          if (i < resident.length) write(batch, i, last)
+        }
+      }
+      for (const item of added) write(batch, resident.length, item)
+      added.length = 0
+      mesh.count = resident.length
+      mesh.visible = mesh.count > 0
+      if (batch.end) {
+        changedItems(mesh.instanceMatrix, batch.end, batch.first)
+        changedItems(mesh.instanceColor, batch.end, batch.first)
+        batch.first = capacity
+        batch.end = 0
       }
     }
   }

@@ -48,7 +48,7 @@ function treeVariant(meshes, species, variant) {
   meshes[name] = model
   return name
 }
-export function easternForest(env) {
+export function easternForest(env, stampCrown) {
   const { batch, material, colliders } = env,
     random = rng(70427),
     wood = material('tree', ['DOUBLE', 'WOOD', 'RANGE_FADE']),
@@ -195,6 +195,8 @@ export function easternForest(env) {
       }
       locations.push([S, Y])
       trees++
+      const crownHeight = X ? O : 1.25 * O
+      stampCrown?.(S, Y, K + 1.06 * crownHeight, 0.42 * Math.max(X?.sx ?? O, X?.sz ?? O))
       for (const [$, _] of [
         [V, X?.sx ?? O],
         [V + Math.PI / 2, X?.sz ?? O],
@@ -208,7 +210,7 @@ export function easternForest(env) {
         ]) {
           positions.push(
             S + st * _ * 0.42 * Math.cos($),
-            K + (X ? O : 1.25 * O) * (0.74 + 0.32 * q),
+            K + crownHeight * (0.74 + 0.32 * q),
             Y + st * _ * 0.42 * Math.sin($),
           )
           uv.push(st, q)
