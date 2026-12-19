@@ -1,5 +1,6 @@
 import { smooth } from './coast.js'
 import { foamClusters } from './foam-clusters.js'
+import { sillLoad } from './sill-impact.js'
 
 // A batch is the skin pushed out in one local pressure step. Neighbours
 // can share a film across cell boundaries, never across different impacts.
@@ -15,6 +16,7 @@ const { min, max, sqrt } = Math
 class Skin {
   constructor() {
     this.t = -Infinity
+    this.sill = { power: 0 }
     this.xyz = new Float32Array(3 * particles)
     this.velocity = new Float32Array(3 * particles)
     this.roll = new Float32Array(4 * particles)
@@ -63,6 +65,7 @@ class BreakingFront {
       const layer = (this.layer = this.layers[this.next])
       this.next = (this.next + 1) % batches
       layer.t = time
+      layer.sill.power = 0
       layer.end = layer.count = 0
     }
     const layer = this.layer
@@ -72,6 +75,13 @@ class BreakingFront {
     const x = bounds.left + ((i % w) + 0.5) * dx
     const z = bounds.south + (Math.floor(i / w) + 0.5) * dx
     const level = model.bed[i] + model.depth[i]
+    // Reuse the rising, compressing fronts already found by the solver.
+    // Keep just the strongest spill per step, in world space across shifts.
+    if (incoming > 0.49 && ahead >= 0 && jump > 0.006 && strength > layer.sill.power) {
+      const power = strength * sillLoad(this.pool, i, nx, nz)
+      if (power > 0.06 && power > layer.sill.power)
+        Object.assign(layer.sill, { x, z, nx, nz, power, side, drift: ahead })
+    }
     const fill = smooth(0.055, 0.32, strength)
     // Across a rolling layer, the difference in tangential speeds
     // divided by its thickness gives the turnover rate. Resolve the

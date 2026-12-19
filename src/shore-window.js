@@ -1,4 +1,4 @@
-import { land } from './coast.js'
+import { shoreCrossings } from './island-waves.js'
 import { poolWeight } from './tide-pool.js'
 import { channelBounds } from './spring-layout.js'
 import { poolBounds, shoreWindow } from './wave-layout.js'
@@ -10,6 +10,41 @@ const east = channelBounds.left + channelBounds.width
 const north = channelBounds.south + channelBounds.span
 const south = channelBounds.south
 
+// Stay near the wet edge even when the observer steps back onto a berm.
+// Only move on a half-metre crossing, independent of camera direction.
+// Nearby crossings follow the actual beach, including concave stretches.
+function shoreFocus(x, z, active) {
+  const points = shoreCrossings()
+  let nearest = (active ? 9 : 8) ** 2
+  let dx, dz
+  for (let i = 0; i < points.length; i += 2) {
+    const u = points[i] - x,
+      v = points[i + 1] - z
+    const d = u * u + v * v
+    if (d < nearest) {
+      nearest = d
+      dx = u
+      dz = v
+    }
+  }
+  if (dx === undefined) return null
+  // Keep the player centred while wading at the break. From farther
+  // away leave room for both the incoming bore and its run-up.
+  const pull = nearest <= 1 ? 0 : 1 - 1 / Math.sqrt(nearest)
+  let left = x + Math.round(2 * dx * pull) / 2 - width / 2
+  let bottom = z + Math.round(2 * dz * pull) / 2 - span / 2
+  // Only displace a patch that actually intersects the fixed basins.
+  // At a headland choose the closest separating edge.
+  if (left < east && left + width > west && bottom < north && bottom + span > south) {
+    const shift = Math.min(left + width - west, east - left, bottom + span - south, north - bottom)
+    if (shift === left + width - west) left = west - width
+    else if (shift === east - left) left = east
+    else if (shift === bottom + span - south) bottom = south - span
+    else bottom = north
+  }
+  return { left, bottom }
+}
+
 // A second surf window for beaches outside the rock pool, sand and river.
 // The fixed basins keep their own state. Slide by whole cells and preserve
 // the overlap so walking along the water doesn't restart a breaking wave.
@@ -19,6 +54,7 @@ export function shoreWindowMotion(s) {
   const ids = new Int32Array(s.w * s.h).fill(-1)
   for (let id = 0; id < s.cells.length; id++) ids[s.cells[id].i] = id
   const linked = []
+  let lastX, lastZ
   function unlink() {
     for (const id of linked) {
       const c = s.cells[id]
@@ -29,6 +65,7 @@ export function shoreWindowMotion(s) {
     linked.length = 0
   }
   function reset() {
+    lastX = lastZ = undefined
     if (!s.windowActive) return
     unlink()
     s.windowActive = false
@@ -67,31 +104,22 @@ export function shoreWindowMotion(s) {
       reset()
       return false
     }
-    const { x, z } = p
-    let left = Math.round(x * 2) / 2 - width / 2
-    let bottom = Math.round(z * 2) / 2 - span / 2
-    if (z >= north) bottom = Math.max(north, bottom)
-    else if (z <= south) bottom = Math.min(south - span, bottom)
-    else if (x <= west) left = Math.min(west - width, left)
-    else if (x >= east) left = Math.max(east, left)
-    else {
-      reset()
-      return false
-    }
-    if (left !== origin.x || bottom !== origin.y) {
-      // Skip deep open sea and inland hikes. Keep some hysteresis at
-      // the edge of the surf to avoid churning during a shoreline walk.
-      const y = land(x, z)
-      if (Math.abs(y) > (s.windowActive ? 1.3 : 0.88)) {
-        reset()
-        return false
+    const x = Math.round(p.x * 2) / 2,
+      z = Math.round(p.z * 2) / 2
+    if (x !== lastX || z !== lastZ) {
+      const home = x > west && x < east && z > south && z < north
+      const focus = home ? null : shoreFocus(x, z, s.windowActive)
+      if (!focus) reset()
+      else if (focus.left !== origin.x || focus.bottom !== origin.y) {
+        pool.move(focus.left, focus.bottom, t)
+        s.windowActive = true
+        origin.set(focus.left, focus.bottom)
+        bind()
       }
-      pool.move(left, bottom, t)
-      s.windowActive = true
-      origin.set(left, bottom)
-      bind()
+      lastX = x
+      lastZ = z
     }
-    return pool.advance(t)
+    return s.windowActive && pool.advance(t)
   }
   return { advance, reset }
 }

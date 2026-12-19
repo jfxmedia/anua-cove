@@ -260,6 +260,24 @@ export class StoneProfile {
         }
     }
   }
+  // The roaming cells span 2×2 or 3×3 scan pixels. Average the displaced
+  // column over the actual footprint so a narrow obstacle between cell
+  // centres can turn a sheet, without making every grazed cell a tall wall.
+  bedAt(x, z, width, ground) {
+    const { left, south, ppm, w, h, bytes } = this
+    const size = Math.round(width * ppm)
+    const col = Math.round((x - left) * ppm - size / 2)
+    const row = Math.round((z - south) * ppm - size / 2)
+    let displaced = 0
+    for (let j = Math.max(0, row); j < Math.min(h, row + size); j++) {
+      for (let i = Math.max(0, col); i < Math.min(w, col + size); i++) {
+        const k = 2 * (j * w + i)
+        if (!bytes[k] || (bytes[k] - 128) / 254 >= 0.38) continue
+        displaced += Math.max(0, (bytes[k + 1] - 128) / 254 - ground)
+      }
+    }
+    return ground + displaced / (size * size)
+  }
   at(x, z) {
     const a = Math.floor((x - this.left) * this.ppm),
       b = Math.floor((z - this.south) * this.ppm)
