@@ -6,6 +6,8 @@ This is an offline study of the [v0.052 source](https://github.com/jfxmedia/anua
 
 ## Watch the motion
 
+Start with [Day at the Beach and the shore water standard](SHORE-WATER-REFERENCE.md). The field clips below give additional evidence for individual behaviours.
+
 | Reference and clip time | What to look for | Direction for Anua |
 | --- | --- | --- |
 | [Tropical beach landscape, Thailand · Mixkit](https://mixkit.co/free-stock-video/tropical-beach-landscape-7060/) · 00:21–00:28 | A white patch runs up the left slab. Wash on the right swells later. The deeper blue gap between them stays mostly clear. | Stagger the two sides of an obstacle. Let pockets clear between impacts. |
@@ -124,7 +126,7 @@ Up to four strong nearby jets can shed an extra 128 fine beads each during launc
 
 Watch the [clear tropical shallows](https://www.pexels.com/video/a-beach-with-clear-water-and-blue-sky-27554111/) from 0 to 2 seconds. A clear ripple crosses old foam strands before sections of its lip fall into the wash. The [side view](https://www.pexels.com/video/crashing-waves-on-the-seashore-8950663/) at 2–5 seconds shows the break moving along the shore. In the [boulder gap](https://www.pexels.com/video/a-beach-waves-in-the-middle-of-boulders-9116189/) at 2–5 seconds, the white patch starts between the rocks and spreads out over the sand.
 
-Use David Pickup’s [19-second beach clip](https://www.pexels.com/video/crystal-clear-beach-waves-gently-washing-ashore-31719916/) as the primary reference. Below the submerged rock the first clear swell tips into a bright rim at 3–4 s. The next edge breaks in sections and leaves strands at 6–8 s. The third barely whitens at 10–12 s while the rock stays visible. In [a low side view](https://www.pexels.com/video/tranquil-ocean-waves-lapping-at-sandy-beach-40033235/) at 4–6.4 seconds, the smooth lip becomes a cluster of low, uneven splashes. The [tropical rock shelf](https://www.pexels.com/video/tranquil-beach-waves-in-tropical-setting-35599570/) at 7–15 seconds shows a stronger strike, separate jets and white strands draining over exposed stone.
+Use David Pickup’s [19-second beach clip](https://www.pexels.com/video/crystal-clear-beach-waves-gently-washing-ashore-31719916/) for small-wave timing. Below the submerged rock the first clear swell tips into a bright rim at 3–4 s. The next edge breaks in sections and leaves strands at 6–8 s. The third barely whitens at 10–12 s while the rock stays visible. In [a low side view](https://www.pexels.com/video/tranquil-ocean-waves-lapping-at-sandy-beach-40033235/) at 4–6.4 seconds, the smooth lip becomes a cluster of low, uneven splashes. The [tropical rock shelf](https://www.pexels.com/video/tranquil-beach-waves-in-tropical-setting-35599570/) at 7–15 seconds shows a stronger strike, separate jets and white strands draining over exposed stone.
 
 In the [Hawaii shoreline footage](https://www.pexels.com/video/beach-waves-rushing-to-the-shore-9098007/) at 11–14 seconds, a narrow rim appears in sections while the shallow water behind it stays transparent. In the [low close-up](https://www.pexels.com/video/peaceful-ocean-waves-on-sandy-beach-40033236/) at 1.8–3.6 seconds, uneven lobes fold over one another and separate into beads. Use the latter for shape only. The location and recording speed are unverified. In [clear water over rocks](https://www.pexels.com/video/tranquil-beach-waves-gently-hitting-shore-36081795/) at 1–6 seconds, submerged stones stay visible as a thin broken edge comes ashore.
 
@@ -164,7 +166,7 @@ Compare at player height at X 0.40, Z 0.83, yaw 0.53 and pitch −0.72 from 2.92
 
 ### A breaking crest over backwash
 
-In the [primary reference](https://www.pexels.com/video/crystal-clear-beach-waves-gently-washing-ashore-31719916/) at 3–4 seconds the edge crumbles and moves ahead of the draining film. [Zicore’s Swash study](https://github.com/Zicore/swash/blob/a49e83740b885503ba84bf5257f8000ecdcfe8ed/docs/notes/look-targets.md#L303-L315) describes how a roller can carry newly formed foam against the mean current.
+In the [real beach footage](https://www.pexels.com/video/crystal-clear-beach-waves-gently-washing-ashore-31719916/) at 3–4 seconds the edge crumbles and moves ahead of the draining film. [Zicore’s Swash study](https://github.com/Zicore/swash/blob/a49e83740b885503ba84bf5257f8000ecdcfe8ed/docs/notes/look-targets.md#L303-L315) describes how a roller can carry newly formed foam against the mean current.
 
 The sand and roaming basins estimate the direction from the free surface on both sides of a rising, wet compression. The shallow-water jump speed relative to the higher side is `sqrt(g h₂ (h₁ + h₂) / (2 h₁))`, where the depth ahead, h₂, is estimated at the upstream bed elevation. Add the incoming normal current and retain the local sideways current. Opposing crests pool their coverage and average their velocities. The surface layer spreads across wet faces and decays over 170 ms. That time and the 1.65 m/s speed cap are visual tuning values.
 
@@ -194,7 +196,7 @@ After launch, drag relaxes the roller velocity toward the local current. The thi
 
 On sand only a fresh collision or a collapsing bore supplies new air. A spreading sheet loses bubbles as its area grows. The width of the surviving strands depends on the local concentration and thickness of the aerated water. The drag, drainage and breakup coefficients are approximations for this grid scale.
 
-At 4–5 seconds in the [primary reference](https://www.pexels.com/video/crystal-clear-beach-waves-gently-washing-ashore-31719916/), the dense white sheet opens into clear windows bounded by bright strands. Fragments are still moving as the next small wave rolls in. Watch the same phase at the western beach with `node tools/water-clip.mjs backwash`. The first 1.5 seconds overlap the end of the `shore` shot.
+At 4–5 seconds in the [real beach footage](https://www.pexels.com/video/crystal-clear-beach-waves-gently-washing-ashore-31719916/), the dense white sheet opens into clear windows bounded by bright strands. Fragments are still moving as the next small wave rolls in. Watch the same phase at the western beach with `node tools/water-clip.mjs backwash`. The first 1.5 seconds overlap the end of the `shore` shot.
 
 In the [reference](https://www.pexels.com/video/crystal-clear-beach-waves-gently-washing-ashore-31719916/) at 4–6 s, clear windows already open between strands as the sheet climbs the sand. In the simulation, adjacent [foam patches](../src/foam-trails.js) born in one collision stay linked while the moving water stretches them. Stretching narrows each patch at constant area. A dry or solid corner, depleted foam, a lost endpoint or excessive separation breaks the link permanently.
 

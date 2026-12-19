@@ -1,5 +1,7 @@
 # Island surf
 
+Use the [shore water standard](SHORE-WATER-REFERENCE.md) for the target motion, foam and materials at every shore. The notes below describe the current implementation.
+
 ## Wave motion
 
 The inlet retains its measured wave atlas. Outside it, `src/island-waves.js` samples `land(x,z)` once on a 384 × 384 grid and traces the shoreline where the terrain crosses sea level. A smoothed signed distance steers and slows incoming crests. A small delay along the shore keeps the entire island from breaking simultaneously. Far offshore the field blends back to the open sea.
