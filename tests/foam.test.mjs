@@ -79,6 +79,65 @@ function collision(returning = 0.4) {
   return { trails, pool }
 }
 
+test('a spinning current turns an elongated raft without opening holes or adding stretch', () => {
+  for (const turn of [-1, 1]) {
+    const { trails, pool } = collision()
+    const { u, v } = pool.model
+    // Rigid rotation at 3 radians/s around the stationary centre.
+    for (let i = 0; i < 121; i++) {
+      u[i] = -0.3 * turn * (Math.floor(i / 11) - 5)
+      v[i] = 0.3 * turn * ((i % 11) - 5)
+    }
+    const p = { x: 5, z: 5, age: 0, life: 2, sx: 0.3, sz: 0, packed: 1 }
+    trails.live = [p]
+    for (let j = 0; j < 12; j++) trails.advance(pool, 1 / 60)
+    assert(Math.abs(0.5 * Math.atan2(p.sz, p.sx) - 0.6 * turn) < 0.001)
+    assert(Math.abs(Math.hypot(p.sx, p.sz) - 0.3 * Math.exp(-0.2 / 0.32)) < 1e-6)
+    assert.equal(p.packed, 1)
+  }
+})
+
+test('spreading opens the web without erasing its coverage or refilling holes on reversal', () => {
+  for (const hz of [45, 60]) {
+    const { trails, pool } = collision()
+    const { u, v, c } = pool.model
+    const p = { x: 5, z: 5, age: 0, life: 2, radius: 2, sx: 0, sz: 0, packed: 1 }
+    trails.live = [p]
+    const tracer = c.slice()
+    for (const sign of [1, -1]) {
+      u[61] = v[71] = 0.1 * sign
+      u[59] = v[49] = -0.1 * sign
+      for (let j = 0; j < hz / 5; j++) trails.advance(pool, 1 / hz)
+      assert(Math.abs(p.packed - Math.exp(-0.4)) < 1e-6)
+      assert.equal(p.sx, 0)
+      assert.equal(p.sz, 0)
+    }
+    const bytes = new Uint8Array(4 * 33 * 44)
+    const at = 4 * (27 * 33 + 16)
+    trails.paint(bytes)
+    const [cover, dense] = bytes.slice(at, at + 2)
+    p.packed = 1
+    trails.paint(bytes)
+    assert(cover > 0 && bytes[at] === cover)
+    assert(dense > 0 && dense < bytes[at + 1])
+    assert.deepEqual(c, tracer)
+  }
+})
+
+test('dry and solid neighbours cannot turn or drain a translating patch', () => {
+  const { trails, pool } = collision()
+  const { u, v, depth } = pool.model
+  u.fill(0.2)
+  v.fill(-0.15)
+  depth[59] = 0
+  pool.solid[71] = 1
+  u[59] = v[59] = u[71] = v[71] = 0
+  const p = { x: 5, z: 5, age: 0, life: 2, sx: 0, sz: 0, packed: 1 }
+  trails.live = [p]
+  trails.advance(pool, 1 / 60)
+  assert(p.strength > 0 && p.sx === 0 && p.sz === 0 && p.packed === 1)
+})
+
 test('only opposed sheets bind rafts, which stretch in diverging flow and tear irreversibly', () => {
   const { trails, pool } = collision()
   const weak = collision(0).trails.live

@@ -29,6 +29,12 @@ A **height map for the foam itself remains a hypothesis**. A water height field 
 - **Reversal.** The measured crossing and falling inflow blend the supported portion toward the [sand shader's](../src/ground-shader.js) fixed coordinates. The returning web continues on the solved paths. Air supply and depth control how much light each cap catches and how easily its centre clears. The shaders share a pattern at rest but do not track individual bubble identities.
 - **Cost.** [Swash](https://github.com/Zicore/swash/blob/main/src/render/foam/foamBake.wgsl) precomputes bubble shapes and [Three.js Water2Mesh](https://github.com/mrdoob/three.js/blob/dev/examples/jsm/objects/Water2Mesh.js) blends two moving normals. Anua generates its own 20 cm patch offline. Both paths read the same [array layer](WEBGPU.md#texture-capacity). [Explicit mip levels](https://www.w3.org/TR/WGSL/#texturesamplelevel) filter the pattern inside conditional water shading. Cap detail fades out by 9 mm per pixel. Folded sheets read one sample and moving surface webs usually read two. The flow boundary and the transfer to sand can cost extra samples. Confirm frame times on a phone.
 
+### Turning and opening in the shallows
+
+In the real clip around 3–5 seconds, the solid edge spreads out and clear sand appears between separate white strings. [Foam patches](../src/foam-trails.js) follow the local flow with three distinct responses. Shear stretches a patch, rotation turns its long axis and positive divergence reduces its packed fraction. If the moving area doubles, half the packed fraction survives before normal ageing. Compression alone cannot restore a broken film. The change transfers existing coverage into the web and leaves the water and air budgets to the solver.
+
+In close views the [bubble shader](../src/foam-relief.js) estimates where the viewing ray meets the parabolic cap baked into the height map. The apparent height and slope move together, on the water and on wet sand. The correction fades for unresolved caps and limits the ray angle near the horizon. It samples no additional textures, changes no scene depth and cannot bend the background. The two moving samples favour taller cells during crossover to preserve more of their clear centres.
+
 ## What to check next
 
 Keep the current wave physics, foam quantity and render scale fixed. Change only how the same bubbles keep their height and catch light through reversal.

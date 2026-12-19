@@ -54,6 +54,7 @@ export class FoamTrails {
         radius: 0.84 + hit.power * fizz(),
         sx: 0.26 * (hit.nz ** 2 - hit.nx ** 2),
         sz: -0.52 * hit.nx * hit.nz,
+        packed: 1,
         strength: 0,
         prev,
         rest: prev ? Math.max(0.32, Math.hypot(x - prev.x, z - prev.z)) : 0,
@@ -122,12 +123,29 @@ export class FoamTrails {
       if (depth[i] < 0.0025 || film < 0.015 || (roller && pool.solid[i])) continue
       drop.x = xx
       drop.z = zz
-      // Carry the stretching part of the velocity gradient with each
-      // raft. Translation and rigid rotation cannot pull bubbles apart.
-      const ex = u[i + 1] - u[i - 1] - v[i + w] + v[i - w]
-      const ez = v[i + 1] - v[i - 1] + u[i + w] - u[i - w]
-      const sx = drop.sx * relax + 0.25 * k * ex
-      const sz = drop.sz * relax + 0.25 * k * ez
+      // Sample the velocity gradient inside the wet sheet. A dry cell
+      // or a wall has no surface velocity to compare with this patch.
+      const l = depth[i - 1] > 0.0025 && !pool.solid?.[i - 1] ? i - 1 : i
+      const r = depth[i + 1] > 0.0025 && !pool.solid?.[i + 1] ? i + 1 : i
+      const s = depth[i - w] > 0.0025 && !pool.solid?.[i - w] ? i - w : i
+      const t = depth[i + w] > 0.0025 && !pool.solid?.[i + w] ? i + w : i
+      const ux = u[r] - u[l],
+        vz = v[t] - v[s]
+      const vx = v[r] - v[l],
+        uz = u[t] - u[s]
+      // The ellipse stores cos(2 theta), sin(2 theta) times stretch.
+      // Rotate by twice the local spin using a length-preserving midpoint
+      // step, then apply strain. A rigid eddy turns an existing strand.
+      const spin = 0.25 * k * (vx - uz)
+      const scale = relax / (1 + spin * spin)
+      const cos = scale * (1 - spin * spin),
+        sin = scale * 2 * spin
+      const sx = cos * drop.sx - sin * drop.sz + 0.25 * k * (ux - vz)
+      const sz = sin * drop.sx + cos * drop.sz + 0.25 * k * (vx + uz)
+      // d log(area)/dt = div(u). Spreading transfers packed coverage
+      // to the porous web. Recompression cannot mend burst films.
+      // The water solver already accounts for the loss of actual air.
+      if (ux + vz > 0) drop.packed = (drop.packed ?? 1) * Math.exp(-0.5 * k * (ux + vz))
       // Thin swash pulls the surviving rafts into longer threads.
       // Keep the area fixed and the footprint inside the atlas gutter.
       const stretch = pool.porous ? 0.56 - 0.2 * smooth(0.03, 0.12, depth[i]) : 0.36
@@ -185,6 +203,7 @@ export class FoamTrails {
           sx: 0,
           sz: 0,
           radius: 0.8 + random() * 1.56,
+          packed: 1,
           strength: 0,
         })
         this.emitted++
@@ -231,7 +250,7 @@ export class FoamTrails {
       // Drain at different rates as each raft ages. Store fresh coverage
       // and two outward slope components premultiplied by coverage so
       // bilinear filtering into clear water cannot introduce a dark rim.
-      const fresh = clamp(1 - p.age / (0.2 + 0.45 * p.life)) ** 2
+      const fresh = (p.packed ?? 1) * clamp(1 - p.age / (0.2 + 0.45 * p.life)) ** 2
       for (let b = Math.ceil(z - r); b <= z + r; b++) {
         for (let a = Math.ceil(x - r); a <= x + r; a++) {
           const dx = ((1 - sx) * (a - x) - sz * (b - z)) * inv

@@ -312,8 +312,9 @@ export const groundShader = `
     float intact=group*edge;
     // Curved walls scatter light, while the larger windows transmit sand.
     // The tilted film catches the same sun and reflected sky as wet sand.
-    vec2 tilt=domeSlope(bead);
     float height=intact*(.52+.48*rim);
+    bead=viewedBubble(bead,v,height*(1.-smoothstep(.0025,.009,pixel)));
+    vec2 tilt=domeSlope(bead);
     n=normalize(mix(n,geometric,.68*intact)+vec3(tilt.x,0.,tilt.y)*(.94*height));
     rough=mix(rough,.155,intact);
     film=max(film,.74*intact);

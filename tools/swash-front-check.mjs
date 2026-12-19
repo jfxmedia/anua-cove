@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { readProfiles } from './gpu-profile.mjs'
+import { bubblePatchGLSL } from '../src/foam-relief.js'
 import { swashFrontGLSL } from '../src/swash-front.js'
 import { lipFoamGLSL } from '../src/spilling.js'
 
@@ -10,6 +11,7 @@ export async function checkSwashFront(page) {
     layout(local_size_x=64) in;
     layout(set=0,binding=0,std430) buffer Profile { vec4 samples[]; };
     ${swashFrontGLSL}
+    ${bubblePatchGLSL}
     ${lipFoamGLSL}
     void main(){
       uint i=gl_GlobalInvocationID.x;
@@ -125,9 +127,18 @@ export async function checkSwashFront(page) {
         swashFront(dx,dy,.003,.003,-v,0.,1.,.5,1.,value.z);
         swashFront(dx,dy,.003,.003,vec2(0.),0.,1.,.5,1.,value.w);
       }
+      if(k==26){
+        // A resolved cap with radius 7 mm, viewed down its diameter.
+        float u=(float(i)-64.)*.01;
+        vec4 bead=vec4(.5+.5*u,.5,.5*(1.-u*u),.6);
+        vec4 seen=viewedBubble(bead,normalize(vec3(.91,1.,-.41)),1.);
+        vec4 top=viewedBubble(bead,vec3(0.,1.,0.),1.);
+        vec4 far=viewedBubble(bead,vec3(1.,0.,0.),0.);
+        value=vec4(seen.rg*2.-1.,seen.b,length(top-bead)+length(far-bead));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 26)
+  const rows = await readProfiles(page, shader, 27)
   assert(rows[21].every((v) => v === 0))
   for (let i = 0; i < 128; i++) {
     const [wet, wall, drained, thin] = rows[20].slice(i * 4, i * 4 + 4)
@@ -153,6 +164,11 @@ export async function checkSwashFront(page) {
     if (i > 0) assert(fast >= rows[25][4 * i - 4])
     if (i === 12) assert(fast < 0.25)
     if (i > 90) assert(fast === 1 && slow < 0.8)
+    // The sampled point must lie on both the view ray and the cap.
+    const [x, z, height, error] = rows[26].slice(i * 4, i * 4 + 4)
+    assert(Math.abs(x - (i - 64) * 0.01 - (0.91 ** 2 + 0.41 ** 2) * height) < 1e-5)
+    assert(Math.abs(2 * height + x * x - 1) < 1e-5 && Math.abs(z) < 1e-5)
+    assert(error < 1e-6)
   }
   // Air forms on the upper turn before the lip drops. The high point
   // moves back as the curl folds. Keep the underside and calm gaps clear.
