@@ -49,10 +49,12 @@ test('WebGPU spray quads ignore winding while retaining scene and water depth te
   for (const screen of [false, true]) {
     const out = { screen, formats: ['rgba8unorm'], sampleCount: 1, depth: true }
     renderer.draw(pass, point, out)
+    assert.equal(pass.pipeline.primitive.topology, 'triangle-strip')
     assert.equal(pass.pipeline.primitive.cullMode, 'none')
     assert.equal(pass.pipeline.depthStencil.depthCompare, 'less-equal')
     assert.equal(pass.pipeline.depthStencil.depthWriteEnabled, false)
     renderer.draw(pass, mesh, out)
+    assert.equal(pass.pipeline.primitive.topology, 'triangle-list')
     assert.equal(pass.pipeline.primitive.cullMode, 'back')
   }
 })

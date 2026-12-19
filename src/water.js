@@ -1126,6 +1126,12 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
         gl_Position=p;
         point=position;
         sparkle=flight.w;
+        float projected=size.y*radius*projectionMatrix[1][1]/max(.02,p.w);
+        if(projected<=.21){
+          gl_PointSize=0.;
+          gl_Position=vec4(2.,2.,2.,1.);
+          return;
+        }
         // Short exposure along the projected trajectory. Drops round
         // out at the apex and stretch again on the way down.
         vec3 v=mat3(viewMatrix)*flight.xyz;
@@ -1135,7 +1141,6 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
         // the old size ceiling and minimum radius for subpixel drops.
         float shutter=mix(.0018,.0025,smoothstep(.55,1.8,speed));
         stretch=vec3(motion/max(.001,speed),min(1.35,shutter*speed/max(radius,.002)));
-        float projected=size.y*radius*projectionMatrix[1][1]/max(.02,p.w);
         gl_PointSize=clamp(projected*(1.+stretch.z),1.65,23.);
         coverage=smoothstep(.21,1.32,projected);
       }`,

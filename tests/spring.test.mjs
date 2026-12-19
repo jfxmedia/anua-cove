@@ -92,9 +92,18 @@ test('surface flecks need transported foam while the vent keeps bubbling in clea
   const stream = new Spring()
   const life = streamLife(new Scene(), {}, stream)
   const count = () => life.points.geometry.drawRange.count
+  const level = stream.level.bind(stream)
+  let samples = 0
+  stream.level = (x, z, t) => {
+    samples++
+    return level(x, z, t)
+  }
   stream.shear.fill(1)
   life.step(0)
   assert(count() > 0 && count() <= 100)
+  assert.equal(samples, count() + life.leaves.count)
+  for (const a of Object.values(life.points.geometry.attributes))
+    assert.deepEqual(a.updateRanges, [{ start: 0, count: count() * a.itemSize }])
   stream.foam.fill(0.5)
   life.step(0.05)
   assert(count() > 100 && life.leaves.count > 0)

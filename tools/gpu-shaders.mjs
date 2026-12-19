@@ -109,8 +109,8 @@ export function compile(program, debug = () => {}) {
   let v = select(vert, defines),
     f = select(frag, defines)
   if (points) {
-    // WebGPU has 1 px points. Expand a droplet to two camera-facing
-    // triangles and interpolate the same top-left sprite coordinates.
+    // Each point instance starts a fresh strip. Corners 0,1,2,3 form
+    // the same triangles (0,1,2) and (2,1,3) with four vertex calls.
     v = 'varying vec2 pointUV;float pointSize;\n' + v.replaceAll('gl_PointSize', 'pointSize')
     f = 'varying vec2 pointUV;\n' + f.replaceAll('gl_PointCoord', 'pointUV')
   }
@@ -227,7 +227,7 @@ export function compile(program, debug = () => {}) {
       }
       if (points)
         exit +=
-          'int corners[6]=int[6](0,1,2,2,1,3);int corner=corners[gl_VertexIndex%6];pointUV=vec2(corner&1,corner>>1);gl_Position.xy+=(pointUV*2.-1.)*vec2(1.,-1.)*pointSize*gl_Position.w/frame.slots[0].xy;\n'
+          'pointUV=vec2(gl_VertexIndex&1,gl_VertexIndex>>1);gl_Position.xy+=(pointUV*2.-1.)*vec2(1.,-1.)*pointSize*gl_Position.w/frame.slots[0].xy;\n'
       exit += 'gl_Position.y*=frame.slots[0].z;gl_Position.z=(gl_Position.z+gl_Position.w)*.5;'
     } else {
       if (mirrorVariant) {

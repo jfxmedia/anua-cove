@@ -72,11 +72,12 @@ export async function checkBreakers(page) {
       var q = step(seed(e,lane),0.0,lane,scale);
       var errors = vec2f(0);
       for(var i=lane;i<384u;i+=128u) {
-        if(atomicLoad(&wet[i])!=0u) {
-          let residual = divergence[i]+6.0*pressure[i]
+        if(atomicLoad(&owner[i])!=0u) {
+          let divergence = divergenceAt(i);
+          let residual = divergence+6.0*pressure[i]
               -pressure[i-1u]-pressure[i+1u]-pressure[i-8u]-pressure[i+8u]
               -pressure[i-48u]-pressure[i+48u];
-          errors += abs(vec2f(divergence[i],residual));
+          errors += abs(vec2f(divergence,residual));
         }
       }
       workgroupBarrier();
