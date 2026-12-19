@@ -2,6 +2,13 @@
 
 This is a public repository for the browser game and its build inputs. Keep the earlier Tidal Cove project separate. Prioritize a believable eye-level view in motion on Chrome for Galaxy S26 Ultra and ASUS G16. Target 30 and 60 FPS respectively, and report actual device evidence separately from software rendering.
 
+## Minimize credit usage without losing quality
+
+- Apply this on every task. For questions, use current evidence when it answers the question. For changes, inspect the relevant code, diff and measurements. Keep logs local, summarize the findings briefly and research only when it can change a decision. Use a short handoff when starting a fresh session.
+- During iteration, run focused checks for the behavior at risk. Include the real failing path, especially returning players and saved settings. Reserve the full suite for integration and release. Reuse passing results for identical inputs, build and settings. Repeat affected checks after a change, failure or inconclusive result. Keep required CI, release, privacy and device checks.
+- Default to one representative view and one short normal-speed clip. Reuse a verified clip when the scene is unchanged. Add views or longer captures only for a specific risk or request. Keep the matched reference private.
+- Save work by removing repetition. Preserve the visual target, water physics, controls and PC and Android support. Batch related changes and keep the merge-only default.
+
 ## Design priorities
 
 - Do not make HTML analysis pages or extra review artifacts unless explicitly requested. Summarize findings briefly in chat. Conserve usage by reusing valid results and running only the checks and short visual comparisons needed for the change.
@@ -48,7 +55,7 @@ Use one codebase, one browser build and one shared simulation. A player loading 
 
 ## Before handoff
 
-- Run `npm run check`. For rendering changes use the relevant WebGPU browser check and targeted motion tests. Compare the same pose, time, renderer and internal resolution. Document what ran, what failed and which physical devices still need testing.
+- Run `npm run check` at integration. For rendering changes use the relevant WebGPU browser check and targeted motion tests. Compare the same pose, time, renderer and internal resolution. Document what ran, what failed and which physical devices still need testing.
 - **End every Anua Cove prompt with a video.** Include a playable [local clip](CONTRIBUTING.md#local-clips) of the relevant area in the final reply, including for audits, questions and documentation work. For visual changes, capture the latest result and match the before and after camera, lighting and timing. When the scene is unchanged, reuse a verified current clip. Keep review media out of the public repository, PR and site.
 - Keep diagnostics in captures/ or a task-specific temporary directory. Some older tools write into docs/ by default. Inspect the diff and stage only intended paths.
 - **Every session may merge its own completed work as it goes.** The owner authorizes routine PR merges without a designated integrator or another permission request. Review the diff, commit only your changes and use the pull sequence above. Resolve conflicts, test the integrated branch and push at each completed checkpoint and before handoff. Publish with `git push --set-upstream origin HEAD` once, then `git push origin HEAD`. Verify the remote SHA matches HEAD and report the branch, commit, checks and any unsynced changes. No empty commits, direct pushes to main, force pushes or blanket conflict resolutions.

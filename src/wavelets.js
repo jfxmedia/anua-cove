@@ -5,6 +5,7 @@ import { minRise, fullRise } from './rock-contact.js'
 // without a float framebuffer or float blending on the phone.
 import * as T from 'three'
 import { WakeInput } from './wake-input.js'
+import { markAtlas } from './shore-atlas.js'
 import { wakeSolve, wakeSample } from './wake-field.js'
 import { uniform } from './atmosphere.js'
 
@@ -188,6 +189,7 @@ export function waveletField(renderer, swash, u) {
     h = 14 * ppm
   const wake = new WakeInput(Math.min(160, h / 2))
   const forcing = new T.DataTexture(wake.bytes, wake.n, wake.n)
+  forcing.userData.updateRects = new Map()
   const target = () =>
     new T.WebGLRenderTarget(w + wake.n, h, {
       minFilter: T.LinearFilter,
@@ -249,6 +251,7 @@ export function waveletField(renderer, swash, u) {
     u.rippleOrigin.value.set(-16, -11)
     uniforms.shift.value.set(0, 0)
     u.wakeRegion.value.set(0, 0, wake.n, 0)
+    forcing.userData.full = true
     forcing.needsUpdate = true
     kicks.fill(128)
     // The shader uses textureSize(kicks) to locate both wake tiles.
@@ -305,10 +308,17 @@ export function waveletField(renderer, swash, u) {
   }
   function pass(time, first) {
     if (!first) {
+      const { left, top, right, bottom } = wake
       const active = wake.step(time)
       u.wakeRegion.value.set(wake.x / wake.ppm, wake.z / wake.ppm, wake.n, +active)
       uniforms.scroll.value.set(wake.dx, wake.dz)
-      if (active) forcing.needsUpdate = true
+      // Clear the previous footprint and write the new one in a single
+      // transfer, including the first empty tick after a disturbance.
+      if (bottom || wake.bottom) {
+        const x = Math.min(left, wake.left),
+          y = Math.min(top, wake.top)
+        markAtlas(forcing, x, y, Math.max(right, wake.right) - x, Math.max(bottom, wake.bottom) - y)
+      }
     }
     uniforms.state.value = src.texture
     uniforms.t.value = time

@@ -80,6 +80,7 @@ export async function catalogue() {
     initRenderTarget() {},
     copyTextureToTexture() {},
     compileAsync: collect,
+    batch: (draw) => draw(),
     render: collect,
   }
   const data = await assets(() => {})

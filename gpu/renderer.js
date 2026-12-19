@@ -44,7 +44,24 @@ async function makeGpuRenderer(canvas, onError, device, adapter, separateSea) {
   const builtins = { cameraPosition: new T.Vector3() }
   const stats = { calls: 0, triangles: 0 }
   let target = null,
-    alpha = 1
+    alpha = 1,
+    pending = null
+  function submit(commands) {
+    uniforms.upload()
+    device.queue.submit([commands.finish()])
+  }
+  // Only group synchronous passes with stable inputs. A new view can
+  // overwrite instance lists, and each ripple tick can update textures.
+  function batch(draw) {
+    if (pending) throw Error('Nested WebGPU batch')
+    pending = device.createCommandEncoder()
+    try {
+      draw()
+      submit(pending)
+    } finally {
+      pending = null
+    }
+  }
   function render(scene, camera) {
     if (failure) throw failure
     if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld()
@@ -85,20 +102,18 @@ async function makeGpuRenderer(canvas, onError, device, adapter, separateSea) {
     builtins.height = out.height
     builtins.direction = out.screen ? -1 : 1
     for (const color of out.colors) color.clearValue = [clear.r, clear.g, clear.b, alpha]
-    // The simulation can repack instance lists and modify texture layers
-    // between views. Submit before the next pass overwrites those inputs.
-    const commands = device.createCommandEncoder()
+    const commands = pending ?? device.createCommandEncoder()
     geometry.compact(commands, draws, timer.writes)
     const pass = commands.beginRenderPass({
       timestampWrites: timer.writes(),
       colorAttachments: out.colors,
       depthStencilAttachment: out.depth,
     })
-    for (const mesh of draws) materials.draw(pass, mesh, out, builtins, stats)
+    let pipeline
+    for (const mesh of draws) pipeline = materials.draw(pass, mesh, out, builtins, stats, pipeline)
     pass.end()
     for (const finalize of out.finish) finalize(commands)
-    uniforms.upload()
-    device.queue.submit([commands.finish()])
+    if (!pending) submit(commands)
   }
   const renderer = {
     isAnuaGPU: true,
@@ -141,6 +156,7 @@ async function makeGpuRenderer(canvas, onError, device, adapter, separateSea) {
       breakerKernel(device, geometry.storageGeometry, attributes, index, timer.writes),
     timing: timer.begin,
     compileAsync: materials.compileAsync,
+    batch,
     render,
     async settle() {
       await device.queue.onSubmittedWorkDone()

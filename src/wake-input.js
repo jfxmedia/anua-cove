@@ -30,6 +30,8 @@ export class WakeInput {
     this.shed = 0
     this.side = 1
     this.bytes.set(this.empty)
+    this.left = this.top = this.n
+    this.right = this.bottom = 0
   }
   // A disturbance stays in world coordinates until the next 60 Hz tick.
   // A negative impulse is the upward return jet of a closing cavity.
@@ -134,9 +136,14 @@ export class WakeInput {
     this.x = x
     this.z = z
     if (p?.strength > 0) this.until = t + 4.2
-    const air = this.returns.length || this.plumes.length
-    if (this.pending.length || air || p?.strength > 0 || keep || this.props.size)
-      this.bytes.set(this.empty)
+    // Only the source impulses expire each tick. The simulated wake
+    // continues evolving on the GPU even when the source stays empty.
+    if (this.bottom) {
+      const start = this.top * this.n * 4
+      this.bytes.set(this.empty.subarray(start, this.bottom * this.n * 4), start)
+      this.left = this.top = this.n
+      this.right = this.bottom = 0
+    }
     for (const b of this.returns) {
       if (!p || abs(b.x - p.x) >= 4 || abs(b.z - p.z) >= 4) continue
       const size = sat(b.radius / 0.008)
@@ -301,8 +308,17 @@ export class WakeInput {
     const cx = x * ppm - this.x - 0.5,
       cy = z * ppm - this.z - 0.5,
       r = radius * ppm
-    for (let j = max(1, Math.ceil(cy - r)); j <= min(n - 2, cy + r); j++) {
-      for (let i = max(1, Math.ceil(cx - r)); i <= min(n - 2, cx + r); i++) {
+    const left = max(1, Math.ceil(cx - r)),
+      top = max(1, Math.ceil(cy - r)),
+      right = min(n - 1, Math.floor(cx + r) + 1),
+      bottom = min(n - 1, Math.floor(cy + r) + 1)
+    if (left >= right || top >= bottom) return
+    this.left = min(this.left, left)
+    this.top = min(this.top, top)
+    this.right = max(this.right, right)
+    this.bottom = max(this.bottom, bottom)
+    for (let j = top; j < bottom; j++) {
+      for (let i = left; i < right; i++) {
         const u = (i - cx) / r,
           v = (j - cy) / r
         const d = u * u + v * v

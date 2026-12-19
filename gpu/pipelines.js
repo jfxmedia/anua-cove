@@ -71,6 +71,7 @@ export function materialPipelines(device, library, geometry, parameters, images)
         pipelineLayout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
         pipelines: new Map(),
         cache: new WeakMap(),
+        inputs: [],
       }
       programs.set(id, p)
     }
@@ -80,31 +81,35 @@ export function materialPipelines(device, library, geometry, parameters, images)
 
   function group(mesh, p) {
     const m = mesh.material
-    let cached = p.cache.get(m)
-    if (!cached) {
-      cached = { images: [] }
-      p.cache.set(m, cached)
-    }
-    let changed = !cached.group
+    // History and simulation targets alternate. Keep just the two most
+    // recent combinations and still process texture uploads on every draw.
+    let cache = p.cache.get(m)
+    if (!cache) p.cache.set(m, (cache = {}))
+    const { current, previous } = cache
+    let match = !!current,
+      reuse = !!previous
     for (let i = 0; i < p.textures.length; i++) {
       const { name, type } = p.textures[i]
       const t = name === 'boneTexture' ? mesh.skeleton.boneTexture : m.uniforms[name]?.value
       const record = images.texture(t, type)
-      if (cached.images[i] !== record) {
-        cached.images[i] = record
-        changed = true
-      }
+      p.inputs[i] = record
+      if (match && current.images[i] !== record) match = false
+      if (reuse && previous.images[i] !== record) reuse = false
     }
-    if (changed) {
+    if (match) return current.group
+    cache.previous = current
+    if (reuse) cache.current = previous
+    else {
       const entries = [{ binding: 0, resource: { buffer: parameters.buffer, size: p.slots * 16 } }]
       for (const [i, { binding, samplerVisibility }] of p.textures.entries()) {
-        const { view, sampler } = cached.images[i]
+        const { view, sampler } = p.inputs[i]
         entries.push({ binding, resource: view })
         if (samplerVisibility) entries.push({ binding: binding + 1, resource: sampler })
       }
-      cached.group = device.createBindGroup({ label: p.id, layout: p.layout, entries })
+      const group = device.createBindGroup({ label: p.id, layout: p.layout, entries })
+      cache.current = { images: p.inputs.slice(), group }
     }
-    return cached.group
+    return cache.current.group
   }
   function pipeline(mesh, p, out, shape) {
     const m = mesh.material
@@ -159,7 +164,7 @@ export function materialPipelines(device, library, geometry, parameters, images)
     }
     return p.pipelines.get(key)
   }
-  function draw(pass, mesh, out, builtins, stats) {
+  function draw(pass, mesh, out, builtins, stats, activePipeline) {
     if (mesh.isSkinnedMesh) {
       if (!mesh.skeleton.boneTexture) mesh.skeleton.computeBoneTexture()
       mesh.skeleton.update()
@@ -170,10 +175,12 @@ export function materialPipelines(device, library, geometry, parameters, images)
       shape = { ...geometry.layout(mesh, p), geometry: mesh.geometry }
       p.cache.set(mesh, shape)
     }
-    pass.setPipeline(pipeline(mesh, p, out, shape))
+    const next = pipeline(mesh, p, out, shape)
+    if (next !== activePipeline) pass.setPipeline(next)
     const offset = parameters.write(p, mesh, builtins)
     pass.setBindGroup(0, group(mesh, p), [offset])
     geometry.draw(pass, mesh, shape.attrs, stats)
+    return next
   }
   return {
     draw,
