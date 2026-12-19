@@ -286,8 +286,8 @@ export function createView(renderer, loaded) {
       lighting.render(renderer, camera)
     })
     sample?.mark('sea')
-    water.breakers?.draw(visibility.eye, camera, projection.size.value.y)
     renderer.batch(() => {
+      water.breakers?.draw(visibility.eye, camera, projection.size.value.y)
       renderer.setRenderTarget(metering.composite)
       renderer.render(water.waterScene, camera)
       sample?.mark('exposure')

@@ -23,6 +23,11 @@ void main(){
  float seed=abs(impact.w);
  vec3 r=fract(packet.yzw+seed*vec3(.73,1.41,3.17));
  float age=max(0.,origin.w-.075*r.z);
+ // All vertices in this lobe share a birth time and fade.
+ if(age<=0. || age>=.38){
+   gl_Position=vec4(2.,2.,2.,1.);
+   return;
+ }
  float lift=(.42+.95*speed)*(.67+.55*r.y)*(wall?1.17:1.);
  float flight=clamp(4.905*age/lift,0.,1.);
  float travel=age/(1.+2.4*age);

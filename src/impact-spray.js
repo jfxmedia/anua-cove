@@ -34,6 +34,12 @@ void main(){
  float lift=jet.w*(.48+.68*r.y)*(1.-.26*side*side);
  float age=max(.0,source.w-delay);
  float life=2.*lift/9.81;
+ // Outside this interval the fade is exactly zero. Skip the trajectory,
+ // projected shutter and lighting setup for all four corners.
+ if(age<=0. || age>=life){
+   gl_Position=vec4(2.,2.,2.,1.);
+   return;
+ }
  vec2 axis=jet.xy, tangent=vec2(-axis.y,axis.x);
  vec2 spread=tangent*side*(.28+.57*r.y)*jet.w;
  spread+=axis*(r.z-.5)*jet.z*(fringe?.46:1.);

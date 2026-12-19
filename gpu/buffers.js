@@ -145,7 +145,7 @@ export function geometryBuffers(device) {
       const wide = index.array instanceof Uint32Array
       pass.setIndexBuffer(buffer(index, true), wide ? 'uint32' : 'uint16')
       pass.drawIndexed(count, instances, first)
-    } else if (mesh.isPoints) pass.draw(6, count, 0, first)
+    } else if (mesh.isPoints) pass.draw(4, count, 0, first)
     else pass.draw(count, instances, first)
     stats.calls++
     stats.triangles += mesh.isPoints ? count * 2 : (count * instances) / 3

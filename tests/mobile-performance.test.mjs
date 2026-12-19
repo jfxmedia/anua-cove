@@ -101,6 +101,27 @@ function recorder(t) {
   return { writes, device }
 }
 
+test('each point emits four corners and two triangles, including an offset particle range', (t) => {
+  const { device } = recorder(t)
+  const buffers = geometryBuffers(device)
+  const geometry = new T.BufferGeometry()
+  const positions = new T.BufferAttribute(new Float32Array(128 * 3), 3)
+  geometry.setAttribute('position', positions)
+  const points = new T.Points(geometry)
+  const calls = []
+  const pass = { setVertexBuffer() {}, draw: (...args) => calls.push(args) }
+  const stats = { calls: 0, triangles: 0 }
+  for (const [first, count] of [[0, 128], [16, 24], [0, 0]]) {
+    geometry.setDrawRange(first, count)
+    buffers.draw(pass, points, [positions], stats)
+  }
+  assert.deepEqual(calls, [
+    [4, 128, 0, 0],
+    [4, 24, 0, 16],
+  ])
+  assert.deepEqual(stats, { calls: 2, triangles: 304 })
+})
+
 test('resident attributes retain pending changes across culls, then consume one span', (t) => {
   const { device, writes } = recorder(t)
   const geometry = new T.BufferGeometry()

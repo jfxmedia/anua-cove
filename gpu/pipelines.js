@@ -142,6 +142,7 @@ export function materialPipelines(device, library, geometry, parameters, images)
           targets: out.formats.map((format) => ({ format, blend, writeMask: m.colorWrite ? 15 : 0 })),
         },
         primitive: {
+          topology: mesh.isPoints ? 'triangle-strip' : 'triangle-list',
           frontFace,
           // A point sprite has no back face. Its screen-space quad is
           // independent of mesh winding, including on flipped targets.

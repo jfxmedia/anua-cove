@@ -153,7 +153,7 @@ async function makeGpuRenderer(canvas, onError, device, adapter, separateSea) {
     copyTextureToTexture: images.copyTextureToTexture,
     wind: (size, spectrum) => windField(device, images.register, size, spectrum, timer.writes),
     breakers: (attributes, index) =>
-      breakerKernel(device, geometry.storageGeometry, attributes, index, timer.writes),
+      breakerKernel(device, geometry.storageGeometry, attributes, index, timer.writes, () => pending),
     timing: timer.begin,
     compileAsync: materials.compileAsync,
     batch,

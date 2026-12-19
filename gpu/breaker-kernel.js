@@ -1,6 +1,6 @@
 // A workgroup follows one short section of falling water. All 128
 // particles share an 8 x 6 x 8 staggered grid. The 384 nodes use
-// 15,360 bytes of shared storage, within WebGPU's 16 KiB baseline.
+// 13,824 bytes of shared storage, within WebGPU's 16 KiB baseline.
 // Trilinear APIC transfer follows Jiang et al. (2015), section 5.
 // https://www.cs.ucr.edu/~craigs/papers/2015-apic/paper.pdf
 // Keep off-camera births alive without increasing the compute dispatch.
@@ -41,8 +41,7 @@ const stride = vec3u(1,8,48);
 const basis = mat3x3f(vec3f(1,0,0),vec3f(0,1,0),vec3f(0,0,1));
 struct Face { momentum: atomic<i32>, mass: atomic<i32> }
 var<workgroup> faces: array<array<Face,384>,3>;
-var<workgroup> wet: array<atomic<u32>,384>;
-var<workgroup> divergence: array<f32,384>;
+var<workgroup> owner: array<atomic<u32>,384>;
 var<workgroup> pressure: array<f32,384>;
 var<workgroup> scratch: array<f32,384>;
 
@@ -196,30 +195,32 @@ fn scatter(a: u32, p: vec3f, v: f32, c: vec3f) {
 fn speed(a: u32, i: u32) -> f32 {
   return f32(atomicLoad(&faces[a][i].momentum))/f32(max(1,atomicLoad(&faces[a][i].mass)));
 }
-fn project(lane: u32) {
-  // Fluid cells have one air cell of padding. Air pressure stays at zero.
-  // Solve for pressure scaled by dt/(density*dx), in velocity units.
-  for(var i=lane;i<384u;i+=128u){
-    if(atomicLoad(&wet[i])!=0u){
-      divergence[i] = speed(0u,i+1u)-speed(0u,i)
-                    + speed(1u,i+8u)-speed(1u,i)
-                    + speed(2u,i+48u)-speed(2u,i);
-    }
-  }
-  workgroupBarrier();
+fn divergenceAt(i: u32) -> f32 {
+  return speed(0u,i+1u)-speed(0u,i)
+       + speed(1u,i+8u)-speed(1u,i)
+       + speed(2u,i+48u)-speed(2u,i);
+}
+fn project(i: u32, lane: u32) {
+  // The last particle to mark a cell solves it. Every contender reads
+  // the same accumulated grid, so the choice of lane cannot affect pressure.
+  // All lanes must reach each barrier, including beads outside the grid.
+  let solve = atomicLoad(&owner[i]) == lane+1u;
+  var d = 0.0;
+  if(solve){ d = divergenceAt(i); }
   for(var iter=0u;iter<3u;iter++){
-    for(var i=lane;i<384u;i+=128u){
-      if(atomicLoad(&wet[i])!=0u){
+    if(solve){
+      // The first Jacobi sweep starts with zero pressure everywhere.
+      if(iter==0u){
+        scratch[i] = -d/6.0;
+      }else{
         scratch[i] = (pressure[i-1u]+pressure[i+1u]+pressure[i-8u]+pressure[i+8u]
-                     +pressure[i-48u]+pressure[i+48u]-divergence[i])/6.0;
+                     +pressure[i-48u]+pressure[i+48u]-d)/6.0;
       }
     }
     workgroupBarrier();
-    for(var i=lane;i<384u;i+=128u){
-      if(atomicLoad(&wet[i])!=0u){
-        pressure[i] = (scratch[i-1u]+scratch[i+1u]+scratch[i-8u]+scratch[i+8u]
-                     +scratch[i-48u]+scratch[i+48u]-divergence[i])/6.0;
-      }
+    if(solve){
+      pressure[i] = (scratch[i-1u]+scratch[i+1u]+scratch[i-8u]+scratch[i+8u]
+                   +scratch[i-48u]+scratch[i+48u]-d)/6.0;
     }
     workgroupBarrier();
   }
@@ -251,7 +252,7 @@ fn step(q: Particle, centre: f32, lane: u32, scale: f32) -> Particle {
   let p = (q.p-vec3f(centre,0,0))/(dx*scale) + vec3f(4,2,4);
   let inside = all(p>=vec3f(1)) && all(p<vec3f(7,5,7));
   for(var i=lane;i<384u;i+=128u){
-    atomicStore(&wet[i],0u);
+    atomicStore(&owner[i],0u);
     pressure[i]=0.0;
     scratch[i]=0.0;
     for(var a=0u;a<3u;a++){
@@ -260,14 +261,16 @@ fn step(q: Particle, centre: f32, lane: u32, scale: f32) -> Particle {
     }
   }
   workgroupBarrier();
+  var cell = 0u; // padding is never occupied
   if(inside){
-    atomicStore(&wet[node(vec3u(p))],1u);
+    cell = node(vec3u(p));
+    atomicStore(&owner[cell],lane+1u);
     scatter(0u,p,q.v.x,q.cx);
     scatter(1u,p,q.v.y,q.cy);
     scatter(2u,p,q.v.z,q.cz);
   }
   workgroupBarrier();
-  project(lane);
+  project(cell,lane);
   if(inside){
     let x=gather(0u,p,q.v.x);
     let y=gather(1u,p,q.v.y);
@@ -328,14 +331,14 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
   let meeting = e.flow.x>0.0;
   let scale = spread(e.origin.w);
   let id = u32(e.clock.x)*128u+lane;
-  var q = state[id];
-  if(e.clock.y<0.0){ q=seed(e,lane); }
+  var q: Particle;
+  if(e.clock.y<0.0){ q=seed(e,lane); }else{ q=state[id]; }
   for(var j=max(0,i32(e.clock.y));j<i32(e.clock.z);j++){
     q=step(q,f32(j)*dt*e.clock.w,lane,scale);
     if(meeting){q=tumble(q,e,f32(j+1)*dt,lane);}
     else{q=land(q,e,f32(j+1)*dt,lane);}
   }
-  state[id]=q;
+  if(e.clock.y<0.0 || i32(e.clock.y)<i32(e.clock.z)){ state[id]=q; }
   // Render the fraction between solver ticks without feeding it back
   // into the next transfer. Both 30 and 60 Hz views use the same state.
   let remainder = fract(e.clock.z)*dt;
@@ -376,7 +379,6 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
   let right = lane+select(0u,1u,col<1.0);
   let stretch = max(strain(lane,left,width),strain(lane,right,width));
   let torn = smoothstep(1.8,7.84,stretch);
-  radius[i]=visible*scale*(0.0018+0.0054*r*r)*smoothstep(0.0,0.046,age+0.014)*(0.64+0.48*torn+0.22*q.hit);
   let edge = smoothstep(0.0,0.18,min(col,1.0-col));
   if(meeting){
     let returning = q.hit>=2.0;
@@ -389,6 +391,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
     film[3u*i+2u] = 10.0+col;
     return;
   }
+  radius[i]=visible*scale*(0.0018+0.0054*r*r)*smoothstep(0.0,0.046,age+0.014)*(0.64+0.48*torn+0.22*q.hit);
   film[3u*i] = select(0.22+0.22*f32((lane/16u)%4u),1.0,lane>=64u);
   // Hand off from the attached lip over several solver steps. A fresh
   // patch starts underneath the same foam instead of flashing on at once.
@@ -400,7 +403,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
 
 // Submitted once for all visible impacts. Particle history stays in a
 // permanent slot while vertex outputs are packed in current draw order.
-export function breakerKernel(device, storageGeometry, attributes, index, timer) {
+export function breakerKernel(device, storageGeometry, attributes, index, timer, batch) {
   const commands = device.createBuffer({
     size: patchLimit * patchStride * 4,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
@@ -427,13 +430,14 @@ export function breakerKernel(device, storageGeometry, attributes, index, timer)
   return {
     update(data, count) {
       device.queue.writeBuffer(commands, 0, data, 0, count * patchStride)
-      const encoder = device.createCommandEncoder()
+      // A pass boundary makes storage writes visible as vertex and index
+      // inputs. The sea batch submits the solve and its draws together.
+      const encoder = batch()
       const pass = encoder.beginComputePass({ timestampWrites: timer() })
       pass.setPipeline(pipeline)
       pass.setBindGroup(0, group)
       pass.dispatchWorkgroups(count)
       pass.end()
-      device.queue.submit([encoder.finish()])
     },
     dispose() {
       for (const buffer of buffers) buffer.destroy()

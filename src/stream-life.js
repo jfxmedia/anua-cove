@@ -3,6 +3,7 @@
 // Both draw in the world depth pass so the pool refracts submerged bubbles
 // and a foreground rock hides them.
 import * as T from 'three'
+import { changedItems } from './dynamic-attributes.js'
 import { first } from './atmosphere.js'
 import { rng, clamp, smooth } from './coast.js'
 import { vent, section } from './spring-layout.js'
@@ -148,7 +149,19 @@ export function streamLife(world, params, spring) {
       const lift = a.vent ? max(0, 0.58 - hypot(dx, dz)) : 0
       a.x += dt * (u + dx * lift * 1.23 + 0.019 * cos(t * 3.2 + a.spin))
       a.z += dt * (v + dz * lift * 1.23 + 0.016 * sin(t * 2.7 - a.spin))
+      // Keep every path moving, but skip the wave sample and packing for
+      // clear surface cells and vent bubbles still below the bed.
+      let depth = 0, strength = 1
       if (a.leaf) spring.study?.flow.deflect(a, dt)
+      else if (a.vent) {
+        depth = a.depth = max(-0.002, a.depth - dt * a.rise)
+        if (depth > m.depth[i]) continue
+        strength = 0.79
+      } else {
+        depth = -0.002
+        strength = smooth(0.012, 0.36, spring.sample(spring.foam, a.x, a.z))
+        if (!strength) continue
+      }
       const y = spring.level(a.x, a.z, t)
       const fade = smooth(0, 0.51, a.age) * smooth(0, 0.74, a.life - a.age)
       if (a.leaf) {
@@ -160,21 +173,19 @@ export function streamLife(world, params, spring) {
         obj.updateMatrix()
         leaves.setMatrixAt(k++, obj.matrix)
       } else {
-        if (a.vent) a.depth = max(-0.002, a.depth - dt * a.rise)
-        const depth = a.vent ? a.depth : -0.002
-        if (depth > m.depth[i]) continue
-        const strength = a.vent ? 0.79 : smooth(0.012, 0.36, spring.sample(spring.foam, a.x, a.z))
-        if (!strength) continue
-        grains.set([a.x, y - depth, a.z], 3 * j)
+        grains[3 * j] = a.x
+        grains[3 * j + 1] = y - depth
+        grains[3 * j + 2] = a.z
         sizes[2 * j] = a.size
         sizes[2 * j + 1] = fade * strength
         j++
       }
     }
     g.setDrawRange(0, j)
-    g.attributes.position.needsUpdate = g.attributes.drop.needsUpdate = true
+    changedItems(g.attributes.position, j)
+    changedItems(g.attributes.drop, j)
     leaves.count = k
-    leaves.instanceMatrix.needsUpdate = true
+    changedItems(leaves.instanceMatrix, k)
   }
   return { reset, step, leaves, points }
 }

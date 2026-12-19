@@ -102,6 +102,14 @@ With the PC WebGPU settings at `efc294d`, walking seaward from x = −2, z = 2 a
 
 In a 258-step Chromium replay at 60 simulated steps per second, peak texture writes fell from 11.09 to 6.26 MB per frame. The harness ran movement, simulation, command encoding and WebGPU queue writes with draw submission disabled to isolate CPU and transfer costs. This test cannot estimate hardware FPS. Run `node --test tests/mobile-performance.test.mjs` to check the uploaded bytes after a coast change, skipped draws, a distant second hit and a reset. Use the rendered walk on physical devices for frame pacing.
 
+## Particle work
+
+- The [breaker solver](../../gpu/breaker-kernel.js) still uses 128 particles per patch, six pressure sweeps and 90 simulation steps per second. Each occupied cell elects one particle to update it. This takes 128 ownership reads per step instead of seven scans of 384 cells. Workgroup storage falls from 15,360 to 13,824 bytes. The compute pass now runs in the sea command buffer before its first draw.
+- Each point sprite uses a four-vertex triangle strip with the same diagonal and UVs as the original six-vertex triangle list. Spray and froth skip trajectory or shading work where a whole bead or lobe already has zero opacity.
+- Stream flecks keep drifting in clear cells. Only active flecks and vent bubbles need water height and vertex uploads. After initialization, 100 active points take 2,000 bytes per update across both attributes, down from the full 6,600 bytes. The full 330 points remain available.
+
+Against v0.110, a SwiftShader replay compared particle state, positions, film, flight, radius and indices for 16 simultaneous patches at ten times, including fractional steps. All 3,589,120 bytes matched. This checks the solver output. Use the phone walk to measure frame times.
+
 ## Where the rest of the time goes
 
 | Area | What the current build does | Evidence and next decision |
