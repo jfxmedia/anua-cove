@@ -34,6 +34,13 @@ export function connectedParts(geo) {
 }
 function groups(geo, points, id) {
   if (id === 'bloom') return [points.map((_, i) => i)]
+  // Authored stalks and blades use separate texture panels but share a pivot.
+  const starts = geo.userData.frondStarts
+  if (starts)
+    return starts.map((first, i) => {
+      const stop = starts[i + 1] ?? points.length
+      return Array.from({ length: stop - first }, (_, j) => first + j)
+    })
   const parts = connectedParts(geo)
   if (id !== 'calathea') return parts
   const bases = parts.filter((part) => part.some((i) => points[i].y < 0.025))

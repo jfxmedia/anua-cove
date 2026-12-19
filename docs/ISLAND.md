@@ -13,6 +13,12 @@ The v0.116 Worker identified its source as `3df85fa`. The commit was missing fro
 - Use `?start=ascent`, `?start=fig-roots`, `?start=selva`, `?start=dunes` and `?start=summit` to check the route. Keep the normal western beach start.
 - To verify recovery, the original v0.116 generators and the reconstructed generators ran with the same meshes and brush setup. All 227 eastern scene objects matched by geometry attributes, indices and instance data. The 22,145 colliders, 145 steps, terrain and walking heights at five offsets per station, and sampled floor cells also matched. This checks placement independently of shading and draw selection.
 
+## Descending the ridge
+
+Start at `?start=summit` and follow the path downhill. [Planted trees](FLORA.md#from-the-summit-to-the-beach) frame the crest, light gaps and shore. The treads near station 1042 show the change from smooth centres to chipped stone shoulders. The 145 steps share their surface triangles with the walking solver in `src/trail-stones.js`. A spatial index limits the foot check to nearby triangles. Strangler fig roots follow the eroded profiles of the eleven boulders. The limestone material projects mineral grain across the top and sides of each stone.
+
+The worn path exposes rotated soil patches through the broken fringe of leaf litter. Fully inland areas skip the sand and dune samples. Scanned wood keeps the original texture coordinates and adds fine bark relief in world space. On repeating bark materials, the renderer blends offset samples of the original scan using the same coordinates for colour and relief.
+
 ## Ground and planting
 
 - The original western survey spans about 88 m. Its northern crossing meets the rising ground of the eastern forest. The summit trail ends at (734, 119), 152.4 m above sea level.
