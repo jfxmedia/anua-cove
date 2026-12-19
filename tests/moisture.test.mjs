@@ -162,6 +162,7 @@ test('a receding foamy crossing splits once between the sand and the moving wate
     const trails = new FoamTrails(11, 11, 0.1, false)
     const basin = {
       model, trails, porous: true, weight: field(1), solid: field(0), permeability: field(0.2),
+      bounds: { left: -0.55, south: -0.55 },
       shear: field(0),
     }
     const s = {
