@@ -221,7 +221,9 @@ test('walk both ways between beaches through the planted scene', async (t) => {
   assert(brush.hinges.length < 56000)
   const avatar = traveler(world, env, loaded, u)
   const p = new Walker(colliders, () => {})
-  assert.equal(avatar.body.length, 13)
+  assert.equal(avatar.body.length, 15)
+  for (const side of ['L', 'R'])
+    assert(avatar.body.some(({ from, to }) => from.name === 'Hand' + side && to.name === 'Tips' + side))
   const full = colliders.slice()
   for (const o of colliders) {
     const a = { x: o.x + 0.075, z: o.z - 0.055 },

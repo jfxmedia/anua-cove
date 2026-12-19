@@ -2,7 +2,8 @@ import { capture } from './capture.js'
 import { recovery, stepLength, footLead, footWidth } from './gait.js'
 import * as T from 'three'
 import { clamp, smooth } from './coast.js'
-import { stepHeight } from './rock-floor.js'
+import { contactOffset, stepHeight } from './rock-floor.js'
+import { walkingSurface } from './trail-stones.js'
 import { landingZ } from './jump-pose.js'
 import { footholds, seat } from './footing.js'
 
@@ -18,15 +19,59 @@ function blend(out, a, b, t) {
   out.heading = a.heading + angle(b.heading - a.heading) * t
 }
 
+// Probe along the free foot's path. Each high point asks for clearance
+// before the toe reaches it and until the heel passes it. Start and end
+// exactly on the contacts, even if both are below a rock in between.
+function sweep(leg, height) {
+  const { depart, goal, profile } = leg
+  const length = hypot(goal.x - depart.x, goal.z - depart.z)
+  const n = clamp(Math.ceil(length / 0.115), 1, profile.length - 1)
+  leg.samples = n
+  let rise = 0,
+    drop = 0
+  let edge = 0
+  profile[0] = depart.y
+  for (let i = 1; i <= n; i++) {
+    const f = i / n
+    const h = i === n ? goal.y : height(mix(depart.x, goal.x, f), mix(depart.z, goal.z, f))
+    profile[i] = h
+    const dy = h - profile[i - 1]
+    rise = max(rise, dy)
+    if (-dy > drop) {
+      drop = -dy
+      edge = f
+    }
+  }
+  goal.edge = smooth(0.049, 0.19, max(rise, drop))
+  goal.delay = 0.98 * smooth(0.049, 0.19, rise)
+  // Only the leading leg must reach far out past a drop. Let the
+  // trailing foot come down behind the knee before passing it.
+  goal.advance = mix(0.22, 0.96, smooth(0.12, 0.65, edge)) * smooth(0.049, 0.19, drop)
+}
+
+function clearance(leg, t) {
+  const { depart, goal, profile, samples } = leg
+  let floor = -Infinity
+  for (let i = 0; i <= samples; i++) {
+    const h = profile[i]
+    if (h <= floor) continue
+    const f = i / samples
+    const up = smooth(0, max(0.22, 0.13 + 0.6 * f), t)
+    const down = smooth(0, max(0.22, 0.98 - 0.8 * f), 1 - t)
+    floor = max(floor, h - max(0, h - depart.y) * (1 - up) - max(0, h - goal.y) * (1 - down))
+  }
+  return floor
+}
+
 // The physics clock advances in metres. Lock each foot from heel strike
 // through push-off, then aim its swing at the next predicted contact.
 export function strides(world, legs) {
-  const base = footholds(world)
+  const base = footholds(world, walkingSurface)
   let lastTime = -Infinity,
     lastX,
     lastZ,
     lastStep,
-    lastSupport,
+    lastGround,
     wasFlying = false
   const path = [0, 0, 0]
   const pivot = new T.Vector3(),
@@ -34,13 +79,15 @@ export function strides(world, legs) {
   for (const leg of legs) {
     leg.anchor = {}
     leg.goal = {}
+    leg.target = {}
     leg.pose = {}
     leg.depart = {}
     leg.landing = {}
+    leg.profile = new Float64Array(21)
   }
 
   return function step(p, time, ground, soles, jump) {
-    let height = p.support ? (x, z) => stepHeight(p, x, z) : base
+    let height = (x, z) => stepHeight(p, x, z, base, ground)
     if (p.climb) {
       const r = p.climb
       // Fade out to the same sloped stance used on the first walking frame.
@@ -57,7 +104,6 @@ export function strides(world, legs) {
       dt > 0.24 ||
       hypot(lastX - p.x, lastZ - p.z) > 0.76 ||
       p.step < lastStep ||
-      (p.support !== lastSupport && !p.airborne && !wasFlying) ||
       !!p.climb ||
       p.swimBlend > 0.98
     const c = cos(p.heading),
@@ -68,16 +114,34 @@ export function strides(world, legs) {
     const stride = 2 * stepLength(p)
     const leadDistance = footLead(p)
     const width = footWidth(p)
+    const grade = p.grade ?? 0
+    const uphill = smooth(0.06, 0.39, grade)
+    const downhill = smooth(0.06, 0.39, -grade)
     const strikeAngle = 0.201 - 0.132 * jog
-    const toeAngle = 0.64 + 0.2 * jog
+    const toeAngle = 0.64 + 0.2 * jog - 0.16 * downhill + 0.11 * uphill
+    // Flatten an uphill landing, and reach down with the forefoot when
+    // the next support drops more than the hill's normal gradient.
+    const strike = (y) => {
+      const h = y - ground - grade * leadDistance
+      return mix(
+        strikeAngle * (1 - 0.78 * max(uphill, smooth(0.05, 0.19, h))),
+        -0.13,
+        smooth(0.055, 0.2, -h),
+      )
+    }
     for (let i = 0; i < 2; i++) {
       const leg = legs[i]
       const { sign, ankle, angles, anchor, goal, pose, depart, landing } = leg
       const f = (cycle + (i === 0 ? 0.5 : 0)) % 1
       const push = 0.514 - 0.199 * jog
       const plant = p.plants[i]
-      const idleX = p.x + sign * 0.123 * c + s * (0.036 * sign - 0.045)
-      const idleZ = p.z - sign * 0.123 * s + c * (0.036 * sign - 0.045)
+      let idleX = p.x + sign * 0.123 * c + s * (0.036 * sign - 0.045)
+      let idleZ = p.z - sign * 0.123 * s + c * (0.036 * sign - 0.045)
+      if (stopped && !p.swimming && !p.airborne && !p.climb) {
+        const offset = contactOffset(p, idleX, idleZ, s, c, ground, true)
+        idleX -= s * offset
+        idleZ -= c * offset
+      }
       if (reset) {
         seat(anchor, height, idleX, idleZ, p.heading)
         Object.assign(pose, anchor)
@@ -85,15 +149,18 @@ export function strides(world, legs) {
         leg.resting = true
         leg.returnTime = -1
         leg.active = false
-        leg.kick = leg.roll = 0
+        leg.kick = leg.roll = leg.bend = 0
+        leg.strike = 0
       }
       if (plant && plant !== leg.plant) {
         seat(anchor, height, plant.x, plant.z, plant.heading)
         leg.plant = plant
+        leg.strike = leg.active && leg.progress > 0.75 ? leg.touch : strike(anchor.y)
         leg.active = false
         leg.resting = wasFlying && stopped
         leg.returnTime = -1
       }
+      leg.progress = 0
       let kick = 0,
         roll = 0,
         bend = 0,
@@ -105,7 +172,9 @@ export function strides(world, legs) {
           Object.assign(depart, pose)
           depart.x -= p.x
           depart.z -= p.z
-          depart.y -= ground
+          // A cliff changes the physical floor under the actor on this
+          // very frame. The actor's lift already accounts for that drop.
+          depart.y -= reset ? ground : lastGround
           depart.kick = leg.kick
           depart.footRoll = leg.roll
         }
@@ -114,7 +183,7 @@ export function strides(world, legs) {
         seat(landing, height, p.x + c * dx + s * dz, p.z + c * dz - s * dx, p.heading)
         const lead = sign === p.lead,
           fly = lead ? jump.lift : jump.trail
-        const extend = smooth(-0.36, 1.44, -p.vy)
+        const extend = smooth(p.launchSpeed ? -0.36 : 0.45, 1.44, -p.vy)
         Object.assign(pose, depart)
         pose.x += p.x
         pose.z += p.z
@@ -135,6 +204,14 @@ export function strides(world, legs) {
           : 0.29 + 0.54 * coil + 0.48 * run
         const carry = (1 - fly) * (1 - extend)
         kick = depart.kick * carry
+        // Gravity acts on the hips immediately at a high drop. Keep the
+        // heel above the departing ledge until it has passed the lip.
+        if (!p.launchSpeed && extend < 1) {
+          const floor = pose.y + p.lift
+          const heel = stepHeight(p, pose.x + 0.13 * s, pose.z + 0.13 * c, base, floor)
+          const clearance = min(0.09, heel - floor + 0.006) * (1 - smooth(0.65, 1, extend))
+          kick = max(kick, clearance, leg.kick - 1.6 * max(0, dt))
+        }
         roll = depart.footRoll * carry - 0.49 * jump.roll
         bend = 0.33 * jump.roll
         leg.flight = fly
@@ -151,14 +228,25 @@ export function strides(world, legs) {
         ) {
           if (leg.returnTime < 0) {
             leg.returnTime = time + (f < push && !leg.active ? 0.115 : 0)
-            Object.assign(depart, pose, { kick: leg.kick, footRoll: leg.roll })
+            Object.assign(depart, pose, { kick: leg.kick, footRoll: leg.roll, bend: leg.bend })
+            // Commit the last placement once. Coasting another centimetre
+            // must not switch a returning heel to the other side of a lip.
+            seat(goal, height, idleX, idleZ, p.heading)
           }
-          seat(goal, height, idleX, idleZ, p.heading)
-          const t = clamp((time - leg.returnTime) / 0.188)
+          if (p.swimming) seat(goal, height, idleX, idleZ, p.heading)
+          // At a riser, lift before drawing the foot in. When returning
+          // to a lower tread, withdraw the whole shoe before lowering it.
+          const gap = goal.y - depart.y
+          const edge = p.swimming ? 0 : smooth(0.07, 0.22, Math.abs(gap))
+          const t = clamp((time - leg.returnTime) / (0.188 + 0.15 * edge))
           const r = smooth(0, 1, t)
-          blend(pose, depart, goal, r)
+          const up = gap > 0 ? 0.45 * edge : 0
+          const down = gap < 0 ? 0.45 * edge : 0
+          blend(pose, depart, goal, smooth(up, 1 - down, t))
+          pose.y = mix(depart.y, goal.y, smooth(down, 1 - up, t))
           kick = depart.kick * (1 - r) + 0.049 * sin(t * PI)
           roll = depart.footRoll * (1 - r)
+          bend = depart.bend * (1 - r)
           if (t === 1) {
             Object.assign(anchor, goal)
             leg.resting = true
@@ -176,7 +264,8 @@ export function strides(world, legs) {
         const dx = anchor.x - p.x,
           dz = anchor.z - p.z
         const turn = angle(p.heading - anchor.heading)
-        if (!leg.active && f < push && (Math.abs(turn) > 0.64 || hypot(dx, dz) > 0.59)) {
+        const overreach = hypot(dx, dz) > 0.59 && Math.abs(anchor.y - ground) < 0.06
+        if (!leg.active && f < push && (Math.abs(turn) > 0.64 || overreach)) {
           const yaw = anchor.heading + clamp(turn, -14 * dt, 14 * dt)
           const x = dx + 0.081 * (sin(yaw) - sin(anchor.heading))
           const z = dz + 0.081 * (cos(yaw) - cos(anchor.heading))
@@ -193,44 +282,77 @@ export function strides(world, legs) {
           leg.startRoll = leg.roll
           leg.landingSwing = p.landedAgo < 0.06
           Object.assign(depart, pose)
+          goal.x = NaN
+          leg.target.x = NaN
         }
         if (leg.active) {
           const t = clamp((f - leg.start) / (1 - leg.start))
+          leg.progress = t
           const travel = leadDistance + stride * (1 - f)
-          const x = p.x + sign * width * c - s * travel,
-            z = p.z - sign * width * s - c * travel
-          // A straight walk predicts the same landing point over many
-          // frames. Reuse it until a turn changes that point by 6 mm.
+          const aim = p.footAim?.side === sign ? p.footAim : null
+          const x = aim?.x ?? p.x + sign * width * c - s * travel,
+            z = aim?.z ?? p.z - sign * width * s - c * travel
+          const heading = aim?.heading ?? p.heading
+          // The same world point can come into reach when the other
+          // leg changes supports. Refresh the prediction, never the plant.
           if (
             !Number.isFinite(goal.x) ||
-            hypot(x - goal.x, z - goal.z) > 0.006 ||
-            Math.abs(angle(p.heading - goal.heading)) > 0.029
-          )
-            seat(goal, height, x, z, p.heading)
+            aim !== leg.aim ||
+            hypot(x - leg.aimX, z - leg.aimZ) > 0.006 ||
+            Math.abs(ground - leg.aimY) > 0.04 ||
+            p.support !== leg.support ||
+            Math.abs(angle(heading - goal.heading)) > 0.029
+          ) {
+            const offset = aim ? 0 : contactOffset(p, x, z, s, c, ground)
+            leg.aim = aim
+            leg.aimX = x
+            leg.aimY = ground
+            leg.aimZ = z
+            leg.support = p.support
+            goal.x = NaN
+            seat(goal, height, x - s * offset, z - c * offset, heading)
+            sweep(leg, height)
+          }
           // Delay the free knee until the heel has folded back. The
           // world-space endpoints remain the physics contacts.
           const arc = leg.landingSwing ? smooth(0, 1, t) : t
           recovery(arc, jog, path)
-          blend(pose, depart, goal, path[0])
+          // Slowing near a lip can change which tread the next foot
+          // reaches. Filter the prediction in flight, leaving the final
+          // contact and the stance leg in the physics frame.
+          const target = leg.target
+          if (!Number.isFinite(target.x)) Object.assign(target, goal)
+          const ease = dt > 0 ? 1 - Math.exp(-12 * dt) * (1 - smooth(0.7, 0.96, arc)) : 0
+          blend(target, target, goal, ease)
+          target.delay = mix(target.delay, goal.delay, ease)
+          target.advance = mix(target.advance, goal.advance, ease)
+          target.edge = mix(target.edge, goal.edge, ease)
+          // Lift before advancing over a riser. On descent advance
+          // earlier so the heel clears the top before the knee extends.
+          const rise = target.y - depart.y
+          const { delay, advance, edge } = target
+          const shift = delay - advance + min(delay, advance) * (1 - 2 * smooth(0.23, 0.77, arc))
+          blend(pose, depart, target, path[0] - shift * path[0] * (1 - path[0]))
           lift = sin(PI * arc)
           const wade = smooth(0.025, 0.67, p.depth)
-          const obstacle = height(pose.x, pose.z)
-          const rise = max(0, goal.y - depart.y)
           const fold = leg.landingSwing ? 0.5 : 1
-          kick = path[1] * fold + lift * (0.136 * wade + rise * 0.41)
-          // Preserve both planted targets. Shape only the swing using the recorded
-          // heel arc and sample ahead of the toes before crossing a rising edge.
+          kick = path[1] * fold + lift * (0.136 * wade + min(0.08, max(0, rise) * 0.22))
           const heelArc = capture(i ? 'Rheel' : 'Lheel', cycle, jog)
-          const ahead = height(mix(pose.x,goal.x,.27),mix(pose.z,goal.z,.27))
-          kick += lift * fold * ((.028 + .066 * jog) * (heelArc - .38) + .04 * wade * (1-arc))
-          kick = max(kick, min(.16,max(0,ahead-pose.y)) * lift + .022 * lift)
-          kick = max(kick, (obstacle - pose.y) * smooth(0, 0.24, lift) + 0.018 * lift)
-          roll = path[2] + (leg.startRoll + toeAngle) * (1 - smooth(0, 0.39, arc))
+          kick += lift * fold * ((0.028 + 0.066 * jog) * (heelArc - 0.38) + 0.04 * wade * (1 - arc))
+          const margin = 0.018 + edge * (rise < 0 ? 0.013 : 0.045)
+          kick = max(kick, 0.022 * lift, clearance(leg, arc) - pose.y + margin * lift)
+          roll = path[2] + (leg.startRoll + 0.64 + 0.2 * jog) * (1 - smooth(0, 0.39, arc))
+          leg.touch = strike(target.y)
+          roll += (leg.touch - strikeAngle) * smooth(0.55, 1, arc)
+          roll *= 1 - (rise < 0 ? 0.83 : 0.55) * edge * lift
           bend = max(0, -leg.startRoll) * (1 - smooth(0, 0.55, t))
+          // A runner can be between supports over a sharp step down.
+          // Transfer load to the reaching leg before full extension.
+          lift *= 1 - 0.88 * jog * edge * smooth(0.15, 0.35, -rise) * smooth(0.4, 0.78, arc)
         } else {
           Object.assign(pose, anchor)
-          const heel = strikeAngle * (1 - smooth(0, 0.108, f))
-          const toe = toeAngle * smooth(push - 0.159, push, f)
+          const heel = leg.strike * (1 - smooth(0, 0.108, f))
+          const toe = toeAngle * smooth(push - 0.159 - 0.049 * uphill, push, f)
           roll = leg.resting ? 0 : heel - toe
           bend = leg.resting ? 0 : toe
         }
@@ -241,6 +363,7 @@ export function strides(world, legs) {
       // Save the gait roll before adding heel release. Otherwise the
       // first flight frame would apply the toe pivot twice.
       leg.roll = roll
+      leg.bend = bend
       if (p.launchIn > 0) {
         roll -= 0.49 * jump.roll
         bend += 0.33 * jump.roll
@@ -278,7 +401,7 @@ export function strides(world, legs) {
     lastX = p.x
     lastZ = p.z
     lastStep = p.step
-    lastSupport = p.support
+    lastGround = ground
     wasFlying = p.airborne
   }
 }

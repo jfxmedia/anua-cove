@@ -87,11 +87,11 @@ function landing(r, list) {
 // test only that scan, relative to the airborne feet and travel direction.
 export function findRoute(p, target, base = standingHeight(p), heading = p.yaw) {
   const candidates = []
-  // On foot a 13 cm lip is walkable. In the air the same margin
-  // would let the legs pass into a shelf on the descending arc.
+  // Jump can still request a deliberate step on a low shelf. In the air
+  // use a tighter margin to catch the descending arc.
   const minRise = target ? 0.045 : 0.13
   for (const rock of target ? [target] : p.colliders) {
-    if (!rock.shape || rock === p.support || rock.top < base + minRise) continue
+    if (!rock.shape?.face || rock === p.support || rock.top < base + minRise) continue
     const x = rock.x - p.x,
       z = rock.z - p.z
     const d = Math.hypot(x, z)

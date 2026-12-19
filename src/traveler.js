@@ -1,6 +1,7 @@
 import { capture } from './capture.js'
 import { articulate } from './hands.js'
 import { armTakes } from './arm-takes.js'
+import { foliageGuard } from './foliage-guard.js'
 import { climber } from './climb-pose.js'
 import { armAxes, jumpArms, jumpPose } from './jump-pose.js'
 import { strides } from './stride.js'
@@ -96,6 +97,7 @@ export function traveler(world, env, loaded, u) {
   const place = strides(world, legs)
   const jump = {}
   const axes = armAxes(legs)
+  const guard = foliageGuard(env.brush, joints, legs[0], axes[0])
   const swingArms = jumpArms(legs, axes)
   const applyTake = armTakes(legs)
   const armTarget = new Q(),
@@ -112,6 +114,9 @@ export function traveler(world, env, loaded, u) {
   const { Spine, Neck, Locks } = joints
   let lastHeading = 0,
     lastTime = -Infinity,
+    hipHeight = 0,
+    hipTarget = 0,
+    hipSpeed = 0,
     turn = 0,
     speed = 0,
     acceleration = 0
@@ -126,7 +131,10 @@ export function traveler(world, env, loaded, u) {
   capsule(Head, Head, 0.143)
   for (const leg of legs) {
     capsule(leg.arm, leg.elbow, 0.082)
-    capsule(leg.elbow, leg.fingers, 0.068)
+    // A raised palm bends at the wrist. Sweep the hand separately so the
+    // leaves meet the actual fingers and the inside of the bend stays clear.
+    capsule(leg.elbow, leg.hand, 0.068)
+    capsule(leg.hand, leg.tips, 0.055)
     capsule(leg.thigh, leg.knee, 0.095)
     capsule(leg.knee, leg.foot, 0.073)
     capsule(leg.foot, leg.toe, 0.069)
@@ -203,6 +211,14 @@ export function traveler(world, env, loaded, u) {
       ? (1 - smooth(.035,.285,p.landedAgo)) * (1 - reach) : 0
     const armReach = reach + .61 * follow
     const push = thrust * p.approach
+    // Incline loads the hip extensors. On a descent keep the torso
+    // nearer vertical, sink back and let the support knee do the braking.
+    const uphill = smooth(0.045, 0.48, p.grade) * gait
+    const downhill = smooth(0.045, 0.48, -p.grade) * gait
+    const stepUp = smooth(0.035, 0.31, p.stepUp) * gait
+    const stepDown = smooth(0.035, 0.31, p.stepDown) * gait
+    const climbLoad = max(uphill, stepUp)
+    const brake = max(downhill, stepDown)
     const lean =
       (0.078 -
         0.042 * rest +
@@ -215,7 +231,7 @@ export function traveler(world, env, loaded, u) {
         0.069 * push +
         0.15 * jump.catch +
         0.025 * wade - .036 * settle + 0.007 * acceleration +
-        0.009 * acceleration * gait) *
+        0.009 * acceleration * gait + 0.265 * climbLoad - 0.102 * brake) *
       landWeight
     const twist =
       0.12 * swing + .19 * (pelvisYaw - chestYaw - .12 * cos(phi)) * natural +
@@ -230,6 +246,7 @@ export function traveler(world, env, loaded, u) {
       (0.037 - 0.021 * p.running) * sway + swayIdle + 0.027 * p.lead * (load - push + 0.56 * brace)
     Hips.position.z +=
       -0.011 * rest + 0.115 * load + 0.096 * brace - 0.021 * gait - 0.041 * jog - 0.042 * jump.air
+    Hips.position.z += 0.047 * brake - 0.029 * climbLoad
     Hips.rotation.set(
       -0.015 - 0.28 * lean,
       0.111 * swing + .31 * (pelvisYaw - .085 * cos(phi)) * natural - 0.042 * jog * cos(phi - 0.56) + 0.178 * p.lead * push + 0.028 * weight,
@@ -246,7 +263,7 @@ export function traveler(world, env, loaded, u) {
       0.014 * sway + 0.016 * bank - 0.09 * p.lead * push,
     )
     Neck.rotation.set(
-      0.28 * lean + 0.055 * pitch - 0.047 * brace,
+      0.28 * lean + 0.055 * pitch - 0.047 * brace - 0.068 * brake - 0.044 * stepUp,
       0.21 * view + 0.047 * swing,
       -0.009 * bank - 0.014 * sway,
     )
@@ -290,7 +307,39 @@ export function traveler(world, env, loaded, u) {
       0.042 * tuck +
       0.046 * jump.roll -
       0.022 * jump.catch +
-      0.78 * bed
+      bed - 0.032 * climbLoad - 0.067 * brake
+    // Reach down progressively while the upper foot is still loaded.
+    // Work in world heights so crossing a triangle edge doesn't instantly
+    // move the pelvis. The trailing leg is free to fold after toe-off.
+    for (const leg of legs) {
+      if (!leg.active || p.airborne || p.swimming) continue
+      const stance = leg === left ? right : left
+      const drop = stance.pose.y - leg.goal.y
+      if (drop > 0.05 && !stance.active) {
+        const lower = drop * smooth(0.28, 0.97, leg.progress)
+        pelvis = min(pelvis, stance.pose.y - y + root.y - 0.046 - lower)
+      }
+    }
+    const grounded =
+      !p.airborne && !p.climb && !p.launchIn && !p.swimming && !p.swimBlend && p.landedAgo > 0.32
+    const origin = y + p.lift
+    const falling = p.airborne && !p.launchSpeed
+    const continuing =
+      (grounded || falling) && dt >= 0 && dt < 0.15 && Math.abs(pelvis + origin - hipHeight) < 0.5
+    // Bound the transfer in world space before adjusting the swing leg.
+    // Otherwise a rapid release of the reach ceiling at toe-off can
+    // raise the recovering ankle with a single frame of false hip lift.
+    if (continuing) {
+      const up = falling ? 0 : min(2.1, max(0, hipSpeed) + 24 * dt)
+      const down = falling ? max(2.35, -p.vy + 1) : 2.35
+      // A redraw of the same instant must start the IK solve from the
+      // same input, including the clearance allowance at the knee.
+      pelvis =
+        dt === 0
+          ? hipTarget
+          : clamp(pelvis, hipHeight - origin - down * dt, hipHeight - origin + up * dt)
+    }
+    hipTarget = pelvis
     // Limit extension using the actual displaced hip on each side, in 3D.
     // A small reserve prevents the knee from snapping completely straight.
     for (let i = 0; i < 2; i++) {
@@ -305,7 +354,8 @@ export function traveler(world, env, loaded, u) {
       // already lifted should never pull the head down over a slope.
       const limit = ankle.y - delta.y + available
       if (!p.airborne && leg.lift > 0) {
-        ankle.y += max(0, pelvis + 0.009 - limit) * smooth(0.0, 0.23, leg.lift)
+        const release = 0.23 + 0.24 * climbLoad * (1 - leg.progress)
+        ankle.y += max(0, pelvis + 0.009 - limit) * smooth(0, release, leg.lift)
       }
       const ceiling = ankle.y - delta.y + available
       const reserve = max(0, 0.036 - Math.abs(pelvis - ceiling))
@@ -382,6 +432,8 @@ export function traveler(world, env, loaded, u) {
       }
       swingArms(p, i, jump, lean, armReach * landWeight * free)
       applyTake(p, i, gait * (1 - follow), free, jump, landWeight)
+      // Free the arms a little for lateral balance on the way down.
+      arm.rotateZ(sign * 0.12 * brake * free)
       // Small delayed wrist response survives the mocap layer.
       hand.rotateX(free * (sign * .047 * lag - .082 * brace + .05 * settle + .012 * rest * breath))
       // Let the fingertips lead the grip. The right hand opens as the
@@ -391,8 +443,12 @@ export function traveler(world, env, loaded, u) {
       const curl = grip + (0.08 - grip) * reachArm * release
       leg.poseHand(curl)
     }
+    if (!continuing) hipSpeed = 0
+    else if (dt > 0) hipSpeed = (pelvis + origin - hipHeight) / dt
+    hipHeight = pelvis + origin
     Hips.position.y = pelvis
     legs.forEach(solve)
+    guard(p, time, y)
     if (p.climb) {
       climbPose(p.climb)
       if (catching && catching.time < catching.catchDuration) {

@@ -115,7 +115,7 @@ export function rockGrit(world, geometry, material, actor, random = Math.random)
       const print = p.plants[i]
       if (prints[i] === print) continue
       prints[i] = print
-      if (!print || r || p.airborne || !p.support?.shape) continue
+      if (!print || r || p.airborne || !p.support?.shape || p.support.kind === 'wood') continue
       const { x, z, heading } = print
       const shape = p.support.shape,
         y = shape.height(x, z)

@@ -101,7 +101,13 @@ export function followCamera(camera, u) {
       fraction = lens = desiredLens = reachScale = desiredReach = 1
     },
     update(player, time) {
-      const { x, y, z, yaw, pitch, third } = player
+      const { x, y, z, yaw, third } = player
+      // Look a little farther along the slope. Leave input pitch intact
+      // and fade the cue during an orbit or when looking sharply up/down.
+      const grade = player.grade || 0
+      const facing = Math.max(0, Math.cos(yaw - player.heading))
+      const hill = clamp(grade * 0.18, -0.079, 0.079) * smooth(0.06, 0.2, Math.abs(grade))
+      const pitch = player.pitch + hill * facing * (1 - smooth(0.5, 1, Math.abs(player.pitch)))
       const delta = time - lastFrame
       const alpha = lastFrame < 0 || delta < 0 ? 1 : 1 - Math.exp(-16 * delta)
       lastFrame = time
@@ -127,6 +133,7 @@ export function followCamera(camera, u) {
       const standing = player.climb
         ? y - 0.22
         : standingHeight(player) +
+          (player.eyeOffset || 0) +
           1.44 +
           player.lift -
           0.27 * Math.min(0.56, player.lift) -
