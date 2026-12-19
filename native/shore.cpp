@@ -231,9 +231,11 @@ extern "C" int integrate(int w,int n,double dt,double dx,
 
 // The same retarded wave train as surf.js. JS computes the shared clock,
 // angular frequencies and set schedule once per call, including all trig.
-// The three outputs are surface height, rate of rise and crest height.
-extern "C" void waves(int count,const float* coeff,const Byte* train,const double* f,
-                      double* dst,int stride){
+// Beach inlets need only height. Specialize at compile time so the
+// optimizer can discard the wind and wave derivatives in that loop.
+template<bool full>
+static void sampleWaves(int count,const float* coeff,const Byte* train,const double* f,
+                        double* dst,int stride){
     const double t=f[0], length=f[20];
     constexpr int windBands=8, waveStride=14+2*windBands;
     // Packed by waveClock in surf.js and writeSetClock in sets.js.
@@ -241,7 +243,11 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
     const int end=f[manual+2] ? manual+3 : manual;
     for(int j=0;j<count;++j,coeff+=waveStride,dst+=stride){
         const double shape=coeff[11];
-        if(shape<0){dst[0]=dst[1]=dst[2]=0;continue;}
+        if(shape<0){
+            dst[0]=0;
+            if(full)dst[1]=dst[2]=0;
+            continue;
+        }
         double base=0,rate=0;
         for(int i=0;i<3;i++){
             base+=coeff[i]*f[9+i]-coeff[i+3]*f[12+i];
@@ -333,24 +339,27 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
             rate+=s*wind[2]+c*wind[3];
         }
         dst[0]=level;
-        dst[1]=rate;
-        dst[2]=swell;
+        if(full){dst[1]=rate;dst[2]=swell;}
         if(dst[0]<0 && shape>.42 && coeff[16]<0){
             const double shelf=smooth(.42,.91,shape)*smooth(0,.055,-coeff[16]);
             const double depth=hi(.025,-coeff[16]);
             const double response=depth/(depth-shelf*dst[0]);
             dst[0]*=response;
-            dst[1]*=response*response;
-            dst[2]*=response;
+            if(full){dst[1]*=response*response;dst[2]*=response;}
         }
         const double d=dst[0]-coeff[16];
-        if(coeff[16]>0)dst[2]=lo(dst[2],hi(0,d));
+        if(full && coeff[16]>0)dst[2]=lo(dst[2],hi(0,d));
         if(d>0 && coeff[16]>0){
             spent=hi(spent,.96*smooth(.05,.95,coeff[17])*(1-smooth(0,.1,surge)));
             const double loss=spent*smooth(0,.06,coeff[16]),thin=.016/(.016+d);
             dst[0]=coeff[16]+d*(1-loss*(1-thin));
-            dst[1]*=1-loss*(1-thin*thin);
-            dst[2]*=1-loss*(1-thin);
+            if(full){dst[1]*=1-loss*(1-thin*thin);dst[2]*=1-loss*(1-thin);}
         }
     }
+}
+
+extern "C" void waves(int count,const float* coeff,const Byte* train,const double* f,
+                      double* dst,int stride){
+    if(stride==1)sampleWaves<false>(count,coeff,train,f,dst,1);
+    else sampleWaves<true>(count,coeff,train,f,dst,stride);
 }

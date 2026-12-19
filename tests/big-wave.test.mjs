@@ -207,7 +207,9 @@ test('a strong run-up stays connected across the submerged shelf even during bac
 })
 
 function checkBoundary(sand, t) {
+  const levels = sand.bulkHeights(t).slice(0, sand.mouth.length)
   const batch = sand.bulkWaves(t)
+  for (let i = 0; i < levels.length; i++) assert.equal(levels[i], batch[3 * i])
   for (let i = 0; i < sand.mouth.length; i += 13) {
     const info = {}
     const level = seaLevel(sand.mouth[i].coeff, t, info)

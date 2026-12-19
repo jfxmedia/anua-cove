@@ -187,6 +187,9 @@ swellTest(
       const t = 8 + j / 10
       s.update(t, 12, { x, z })
       assert.equal(s.local(x, z), b)
+      const levels = b.bulkHeights(t).slice(0, b.mouth.length)
+      const batch = b.bulkWaves(t)
+      for (let k = 0; k < levels.length; k++) assert.equal(levels[k], batch[3 * k])
       assert(b.mouth.some((a) => a.nx * dx + a.nz * dz > 0.8))
       assert(b.mouth.every((a) => b.weight[a.i] < 1 && b.model.bed[a.i] < -0.04))
       const i = b.index(x - dx, z - dz)

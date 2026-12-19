@@ -72,6 +72,33 @@ Foam sheets compute derivatives across the whole pixel group, then skip bubble s
 
 Against `07bd41f`, four noon views in Chromium WebGPU on SwiftShader matched every displayed RGB pixel at 85% scale (734 × 1328, Balanced, adaptive reflections, 4× MSAA). Three frames turning toward the sea and one looking down into the shallows submitted 2,750 to 4,380 fewer projector triangles per frame. Software timings varied by view. Physical phone performance remains unmeasured.
 
+## From ocean forcing to draining foam
+
+This audit follows one wave through the shared engine at `937dc05`. Time each stage separately. A faster inlet calculation can reduce a simulation spike even when the frame is limited by the water shader.
+
+| Stage | What carries the signal | Decision |
+| --- | --- | --- |
+| Ocean | The measured atlas, island travel times and scheduled sets supply the boundary. | Keep phase, exposure and the single-set replacement. An FFT can supply open-water detail but cannot determine how much backwash is left around a ledge. |
+| Inlet | The porous solver derives momentum from admitted depth. The spring and rock basin also read the incoming rate and crest. | Specialize the Wasm loop for height alone on porous inlets. Keep the full kernel for all other callers. |
+| Bed | Only surveyed, permeable cells above the water table drain. | Index those cells on survey and window shifts. Preserve the accumulation order and 64-bit limits. The two full-sized buffers cost 12 bytes per cell. |
+| Break | A difference in surface elevation drives a travelling lip. Opposing sheets at equal height can still push a column upward. | Where no lip formed, use the actual transferred depth to bound bubble lift. Centre four parcels on the momentum-balanced contact. Existing budgets, water volume, momentum and spray spacing stay in force. |
+| Surface | The same foam can be bright in a deep fold and in a very thin web. | Limit spent web relief using the local air fraction times effective water depth. Keep separate height for the leading edge. Retain full-resolution bubble walls, mips and geometry. |
+| Lighting | Opaque and transmitted pixels use a depth-aware 3 × 3 filter. The sun projector also feeds underwater shafts. | Skip nine contact reads beyond the encoded 16 m reach plus quantization and filter support. Skip bed lighting only at full optical replacement. Skip projection at low light angles only above the underwater transition. |
+| Spray | A shore survey fixes the wave coefficients until a local basin takes over. | Reuse coefficients on both sides of the time difference outside the basin. Defer level sampling until a burst survives spacing and budget tests. |
+
+### Measurements and limits
+
+- With Node 24, the measured swell atlas and a full-resolution island without rock meshes, the 1,148-cell sand inlet took about 121 µs with the full sampler and 95 µs with height alone. A 981-cell moving inlet near (−42, 17) took 106 and 63 µs respectively. These are medians of 17 alternating batches of 380 calls after three warmups. The embedded Wasm module adds 4,034 bytes. Compare every height against the full sampler through a manual set and after moving the window.
+- The fixed beach visited 3,043 of 6,144 cells for drainage. A western window visited 1,394 of 3,600. Tests compare every depth and the accumulated loss against the original calculation at both simulation rates.
+- Two sheets 5 cm deep moving at ±0.55 m/s with a 7 mm rise produced about 18.5 mm of conservative pile-up. A height-difference test alone missed this case. Check both grid sizes, unequal flows, solid barriers, insufficient head and a travelling lip that already owns the break.
+- Before the change in foam relief, the lighting shortcuts matched four WebGPU frames at 85% scale, pixel for pixel. Separate SwiftShader runs were noisy. Alternating the two lighting branches in the same browser at 434 × 785 gave roughly equal median sea-pass times looking out and a lower median looking down. Three warm samples per case are insufficient for a device speed claim. Check sustained ocean and beach P95 on hardware before changing defaults.
+
+### Comparisons that influenced the decisions
+
+- [Swash surf](https://github.com/Zicore/swash/blob/339d120f44c268ef43c3d9b30b94b7cc63fcadc8/src/sim/surf.wgsl#L541-L563) samples both sides of a bore and accounts for the kinetic head of thin backwash. Anua can use the conservative transfer it already computes. [Swash foam](https://github.com/Zicore/swash/blob/339d120f44c268ef43c3d9b30b94b7cc63fcadc8/src/shaders/foam.wgsl#L146-L177) separates density, thickness and slope. A useful next comparison is variance-aware filtering of distant webs at grazing angles.
+- [Crest](https://github.com/wave-harmonic/crest/blob/03cad6837584918bfcc9c8cb54b8888b987178cc/crest/Assets/Crest/Crest/Shaders/Resources/UpdateFoam.compute#L45-L115) transports and decays existing foam and uses compression to feed more. Its separate shallow-depth source could whiten still stream banks here. Require a rise, opposed wet flow and a positive transfer for the new bubbles.
+- [GPU Gems](https://developer.nvidia.com/gpugems/gpugems/part-i-natural-effects/chapter-1-effective-water-simulation-physical-models) separates geometric motion from fine surface detail. [Mikkelsen's surface gradients](https://mmikk.github.io/papers3d/mm_sfgrad_bump.pdf) explain how changing film thickness affects shading on a deformed surface. Keep the transport in world coordinates and the bubble relief in the material. Screen-space offsets risk bending foreground silhouettes again.
+
 ## References
 
 - [Khronos specialization constants](https://docs.vulkan.org/samples/latest/samples/performance/specialization_constants/README.html), [WGSL pipeline constants](https://www.w3.org/TR/WGSL/#override-decls) and [WebGPU constants](https://www.w3.org/TR/webgpu/#dom-gpuprogrammablestage-constants) cover compile-time specialization.

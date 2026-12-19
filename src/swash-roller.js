@@ -108,10 +108,36 @@ export class SurfaceRoller {
     // caught at the toe turns up against the opposing momentum flux.
     const drift = ahead < 0 ? meetingDrift(incoming, ahead, d, feed) : speed
     this.front?.launch(i, nx, nz, jump, incoming, ahead, speed, side, source, undefined, drift)
+    this.mixAir(i, source, speed * nx - side * nz, speed * nz + side * nx)
+    return true
+  }
+  // Two sheets of equal elevation can still trap air. Use only the
+  // height actually transferred by pileUp. Donor velocities are unchanged
+  // by the transfer. Balance the contact using their pre-transfer depths.
+  pinch(pool, i, [step], rise, left, right) {
+    const { u, v } = pool.model
+    // Follow relative velocity between the stencil axes, as in the spray.
+    const x = u[i - step] - u[i + step],
+      z = v[i - step] - v[i + step]
+    const length = Math.sqrt(x * x + z * z)
+    const nx = x / length,
+      nz = z / length
+    const incoming = nx * u[i - step] + nz * v[i - step]
+    const ahead = nx * u[i + step] + nz * v[i + step]
+    if (incoming <= 0 || ahead >= 0) return
+    const drift = meetingDrift(incoming, ahead, left, right)
+    const side = nx * v[i] - nz * u[i]
+    const source = pool.front[i] * smooth(0.002, 0.024, rise)
+    if (source < 0.005) return
+    const lift = Math.sqrt(2 * gravity * rise)
+    this.front?.launch(i, nx, nz, 0, incoming, ahead, drift, side, source, lift)
+    this.mixAir(i, source, drift * nx - side * nz, drift * nz + side * nx)
+  }
+  mixAir(i, source, vx, vz) {
     const old = this.air[i]
     const share = source / (source + old)
-    this.u[i] += share * (speed * nx - side * nz - this.u[i])
-    this.v[i] += share * (speed * nz + side * nx - this.v[i])
+    this.u[i] += share * (vx - this.u[i])
+    this.v[i] += share * (vz - this.v[i])
     this.air[i] = old + (1 - old) * source
   }
   // A short-lived surface layer. Advect in both axes on the same wet

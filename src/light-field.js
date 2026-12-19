@@ -139,11 +139,15 @@ vec3 gatherLocal(vec2 uv,float logDepth,out float detail){
  vec3 sum=vec3(0.);
  vec3 veil=vec3(0.);
  detail=0.;
+ // sunContact reaches 16 m. Beyond that encoded depth, allow half
+ // an RGBA8 step and the full depth filter before skipping all nine
+ // contact reads. The atmospheric terms still need every field tap.
+ bool contact=logDepth<log2(17.)*.11+.5/255.+.013;
  float total=.0001;
  for(int i=0;i<9;i++){
   vec2 off=origin+vec2(i%3-1,i/3-1);
   vec2 tap=off*lightPixel;
-  vec4 q=texture2D(lightField,tap);
+  vec4 q=textureLod(lightField,tap,0.);
   vec2 delta=off-grid;
   float spatial=exp2(-.91*dot(delta,delta));
   float dz=logDepth-q.b;
@@ -155,7 +159,7 @@ vec3 gatherLocal(vec2 uv,float logDepth,out float detail){
   float range=max(.025,1.-3.2*abs(dz));
   veil+=vec3(q.ga*sharedPath,1.)*(spatial*range*range);
   sum+=w*q.rga;
-  detail+=w*texture2D(extraLight,tap).r;
+  if(contact)detail+=w*textureLod(extraLight,tap,0.).r;
   total+=w;
  }
  detail/=total;

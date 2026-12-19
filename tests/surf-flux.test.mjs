@@ -21,7 +21,7 @@ test('a bore carries the momentum of the admitted depth and drains as a rarefact
     model,
     dx: model.dx,
     mouth: [{ i: 0, nx: 0.6, nz: 0.8, rest, relax: 1 }],
-    bulkWaves: (level) => [level, 0, 0],
+    bulkHeights: (level) => [level],
     stats: { exchange: 0 },
   }
   for (const level of [0, 0.04, 0.25, 0.61, -0.05, -0.13, 0]) {
