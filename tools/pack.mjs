@@ -21,7 +21,7 @@ for (const [k, id, num, high, low, prefix = '', size = 1024] of [
   ['lambis_shell', 'shell', 0, 1250, 0, '', 512],
   ['calathea_orbifolia_01', 'calathea', 0, 1960, 440],
   ['anthurium_botany_01', 'arum', 0, 2300, 457],
-  ['pachira_aquatica_01', 'tree', 2, 1350, 235, 'bark_', 512],
+  ['pachira_aquatica_01', 'tree', 2, 1350, 235, 'bark_', 1536],
   ['pachira_aquatica_01', 'leaves', 6, 3800, 790, 'leaves_'],
 ]) {
   const f = src + '/' + k,
@@ -32,7 +32,7 @@ for (const [k, id, num, high, low, prefix = '', size = 1024] of [
       ? f + '/' + (key === 'diff' ? 'Diffuse' : 'nor_gl') + '.jpg'
       : f + '/' + doc.images.find((im) => im.uri.includes(prefix + key)).uri
   await map(
-    tex('diff'),
+    id === 'tree' ? tex('diff').replace('_1k.jpg', '_2k.jpg') : tex('diff'),
     id,
     size,
     existsSync(f + '/alpha.jpg') && id !== 'tree' ? f + '/alpha.jpg' : null,

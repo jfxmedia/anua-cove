@@ -11,10 +11,11 @@ const V = T.Vector3
 const forms = [
   [0.36, 1.79, 0.16, [1.11, 1.05, 0.76], [0.85, 1.05, 0.69]],
   [0.33, 2.37, 0.04, [0.77, 0.92, 0.91], [0.74, 0.95, 0.78]],
-  [0.31, 2.02, 0.28, [0.74, 0.79, 0.87], [1.01, 0.39, 0.53]],
+  [0.31, 2.02, 0.28, [0.74, 0.79, 0.87], [0.96, 0.54, 0.41]],
 ]
 export function bananas(env) {
   const rand = rng(103957)
+  const colony = rng(70149)
   const p = [],
     uv = [],
     shades = [],
@@ -101,67 +102,110 @@ export function bananas(env) {
     const scale = age ** 0.69,
       h = height * age
     const y = land(x, z) - 0.042
-    const drift = 0.086 * h,
+    const drift = (0.046 + 0.095 * rand()) * h,
       dx = cos(a) * drift,
       dz = sin(a) * drift
     const base = (v) => new V(x + dx * v * v, y + h * v, z + dz * v * v)
     const girth = (0.095 + height * 0.019) * scale
     tube(base, (t) => girth * (1 + 0.23 * (1 - t) ** 6 - 0.52 * t * t), sheath, 9, 12)
+    // Overlapping leaf sheaths clasp the stem, then peel back at
+    // different heights. Each uses a narrow, different strip of the husk.
+    if (age > 0.45) {
+      for (let j = 0; j < 6; j++) {
+        const az = a + j * turn
+        const top = 0.96 - j * 0.094
+        const start = 0.44 * rand()
+        for (let i = 0; i <= 5; i++) {
+          const t = i / 5
+          for (let k = 0; k <= 4; k++) {
+            const b = k / 2 - 1
+            const v = top * t * (1 - 0.26 * b * b)
+            const q = base(v)
+            const phi = az + b * (0.98 - 0.52 * t) + 0.28 * t
+            const r =
+              girth *
+              (1.04 + 0.23 * (1 - v) ** 6 - 0.52 * v * v + 0.09 * b * b + (j > 3 ? 0.63 : 0.12) * t ** 5)
+            point(
+              q.x + r * cos(phi),
+              q.y,
+              q.z + r * sin(phi),
+              3,
+              start + 0.12 * k,
+              v,
+              j > 3 ? [1.1, 0.63, 0.42] : sheath,
+              0.68 + 0.28 * t,
+            )
+            if (i * k) link(4)
+          }
+        }
+      }
+    }
     const lean = min(1, 1.37 / h) ** 2
     // A daughter pseudostem is solid even before it reaches waist
     // height. The newest low suckers are still soft, as are the leaves.
     if (age >= 0.23) env.colliders.push(trunk(x, z, dx * lean, dz * lean, girth, y + h, 'banana'))
-    const count = age < 0.23 ? 4 : age < 0.79 ? 7 : 11
+    const dry = age > 0.66 ? Math.floor(2.8 * rand()) : 0
+    const fresh = age < 0.23 ? 4 : age < 0.79 ? 6 : 9 + Math.floor(2 * rand())
+    const count = fresh + dry
     for (let j = 0; j < count; j++) {
-      const f = j / (count - 1),
+      const f = min(1, j / (fresh - 1)),
         az = a + j * turn + 0.28 * rand(),
         c = cos(az),
         s = sin(az)
-      const pivot = base(0.99 - 0.22 * f * f)
-      const id = env.brush?.register(pivot.x, pivot.y, pivot.z, 0.82) ?? 0
+      const spent = j >= fresh
+      const pivot = base(0.99 - 0.18 * f * f - (spent ? 0.08 * (j - fresh + 1) : 0))
+      const id = env.brush?.register(pivot.x, pivot.y, pivot.z, spent ? 0.48 : 0.82) ?? 0
       // Cigar at the centre, flared upper fan and a torn, senescent skirt.
-      const rolled = j === 0,
-        spent = j === count - 1 && age > 0.66
-      const layer = f < 0.29 ? 0 : f < 0.71 ? 1 : 2
-      const len = scale * length * (0.69 + 0.42 * sin(PI * f)) * (0.86 + 0.23 * rand())
-      const width = breadth * scale * (age < 0.29 ? 0.49 : 1) * (0.86 + 0.24 * rand())
-      const angle = rolled ? 1.5 : 1.28 + incline - 0.99 * f - 0.62 * f ** 3 - 0.24 * rand()
-      const curvature = rolled ? 0.15 : spent ? 1.91 : 0.21 + 1.53 * f
-      const tint = spent ? [1.94, 0.71, 0.46] : green
-      const twist = (rand() - 0.5) * 1.36
-      const steps = age < 0.25 ? 9 : 20,
-        cols = age < 0.25 ? 4 : 8
+      const rolled = j === 0
+      const layer = spent ? 2 : f < 0.39 ? 0 : 1
+      const blade = scale * length * (0.68 + 0.55 * sin(PI * f)) * (0.9 + 0.24 * rand())
+      const len = spent ? min(blade, h * 0.71) : blade
+      const width = breadth * scale * (age < 0.29 ? 0.49 : 1) * (0.84 + 0.27 * rand())
+      const angle = rolled ? 1.48 : spent ? -0.12 : 1.34 + incline - 0.97 * f - 0.31 * rand()
+      const curvature = rolled ? 0.18 : 0.32 + 1.37 * f
+      const tint = spent ? [1, 0.91, 0.78] : green
+      const twist = (rand() - 0.5) * 1.14
+      const steps = rolled || age < 0.25 ? 7 : age < 0.79 ? 11 : 16
+      const cols = rolled || age < 0.79 || spent ? 4 : 6
+      const flip = rand() < 0.5 ? 1 : -1
+      const crop = 0.08 * rand()
       let d = 0,
         rise = 0
       for (let i = 0; i <= steps; i++) {
         const t = i / steps
-        const pitch = angle - curvature * smooth(0.08, 1, t)
+        const pitch = spent
+          ? angle - 1.41 * smooth(0.03, 0.31, t) + 0.14 * sin(11 * t + az)
+          : angle - curvature * smooth(0.12, 1, t)
         if (i) {
           d += (cos(pitch) * len) / steps
           rise += (sin(pitch) * len) / steps
         }
         const v = max(0, (t - 0.16) / 0.84)
-        const rib = width * (0.027 + 0.027 * (1 - t))
+        const rib = width * (0.013 + 0.073 * (1 - t) ** 2)
         const half = rolled
-          ? rib * 1.46
-          : rib + width * sin(PI * v ** 0.76) ** 0.58 * smooth(0.0, 0.12, v)
+          ? rib * (1.4 + 4.1 * t)
+          : rib + width * sin(PI * v ** 0.91) ** 0.39 * smooth(0, 0.14, v)
         // A mature blade splits inward along a lateral vein. Duplicate
         // just this row so adjacent panels can separate, sharing the rib.
         const split =
-          age > 0.35 && !rolled && t > 0.32 && t < 0.94 && sin(11.7 * i + 7 * az) > 0.995 - 0.37 * f * f
+          age > 0.35 && !rolled && t > 0.32 && t < 0.94 && rand() < (spent ? 0.59 : 0.035 + 0.32 * f * f)
         const rim = sin(i * 3 + az) > 0 ? 1 : -1
         for (let bank = 0; bank <= (split ? 1 : 0); bank++) {
           for (let k = 0; k <= cols; k++) {
             const b = (2 * k) / cols - 1
             const flap = split ? smooth(0.14 + 0.27 * (1 - f), 1, rim * b) : 0
-            const across = b * half * (1 + 0.03 * sin(t * 27 + az) - 0.041 * flap * bank)
-            const fold =
-              half *
-              (flap * (0.07 - bank * (0.24 + 0.24 * f)) +
-                0.19 * abs(b) -
-                0.46 * b * b +
-                0.14 * sin(27 * t + az) * b * b +
-                twist * b * t)
+            const pleat = sin(24 * t + az + 1.4 * b)
+            const across = rolled
+              ? half * sin(2.65 * b)
+              : b * half * (spent ? 0.31 + 0.18 * pleat : 1 + 0.043 * pleat - 0.08 * flap * bank)
+            const fold = rolled
+              ? half * (1 - cos(2.65 * b))
+              : half *
+                (flap * (0.07 - bank * (0.24 + 0.24 * f)) +
+                  (spent ? 0.63 * pleat : 0.21) * abs(b) -
+                  0.46 * b * b +
+                  0.13 * pleat * b * b +
+                  twist * b * t)
             const dist =
               d + (bank - 0.5) * flap * 0.028 * scale - sin(pitch) * fold + 0.038 * abs(b) * v * scale
             const off = across + 0.17 * twist * t * t * scale
@@ -174,11 +218,11 @@ export function bananas(env) {
               Y,
               Z,
               layer,
-              0.5 + 0.5 * b * min(1, (half / width) * 2.2),
-              t,
+              0.5 + flip * 0.5 * b * min(1, (half / width) * 2.2),
+              crop + (1 - crop) * t,
               tint,
               tone,
-              (t * t + 0.28 * bank * flap) * scale,
+              (t * t * (0.56 + 0.82 * b * b) + 0.53 * bank * flap) * scale,
               pivot,
               id,
             )
@@ -187,8 +231,7 @@ export function bananas(env) {
               !bank &&
               id &&
               i > 0 &&
-              k % 2 === 0 &&
-              (k === cols / 2 || (half > 0.165 && abs(b) === 0.5))
+              (k === cols / 2 || (half > 0.165 && abs(k - cols / 2) === Math.floor(cols / 3)))
             )
               env.brush.sample(id, X, Y, Z, min(0.137, 0.046 + half * 0.32))
           }
@@ -197,19 +240,23 @@ export function bananas(env) {
     }
     if (fruit) bunch(x + dx, y + h * 0.94, z + dz, a, 0.73 + 0.1 * height)
   }
-  for (const [form, x, z, h, a, age, fruit] of mats) {
+  for (const [form, x, z, h, a, age, fruit, pups = Math.floor(3 * colony())] of mats) {
     shoot(form, x, z, h, a, 1, fruit)
     const b = a + 1.3
     shoot(form, x + 0.62 * cos(b), z + 0.62 * sin(b), h, b, age, false)
-    shoot(
-      form,
-      x + 0.39 * cos(a - 1.5),
-      z + 0.39 * sin(a - 1.5),
-      h,
-      a - 1.5,
-      0.075 + 0.105 * rand(),
-      false,
-    )
+    for (let i = 0; i < pups; i++) {
+      const bearing = a - 0.44 - 1.38 * i + 0.26 * colony()
+      const radius = 0.43 + 0.38 * colony()
+      shoot(
+        form,
+        x + radius * cos(bearing),
+        z + radius * sin(bearing),
+        h,
+        bearing,
+        0.079 + 0.14 * colony(),
+        false,
+      )
+    }
   }
   const g = geometry(p, index, uv, shades)
   g.setAttribute('breeze', new T.Float32BufferAttribute(wind, 1))

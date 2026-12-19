@@ -36,7 +36,7 @@ export const leePalms = [
 
 // A low broad Cavendish, a taller green cooking type, a waxy red form.
 // Mature stem height, bearing to the opening, daughter growth, fruiting.
-export const mats = [
+const trailMats = [
   [0, -2.95, 23.7, 1.72, 0.24, 0.43, true],
   [2, 2.2, 26.8, 2.46, 2.7, 0.61, false],
   [1, 3.64, 29.1, 3.62, 1.76, 0.24, true],
@@ -56,6 +56,25 @@ export const mats = [
   [2, -26, 32, 2.08, 0.9, 0.29, false],
   [0, -21, 45.3, 1.69, 2, 0.65, true],
   [2, -19.5, 46.6, 2.8, 1.84, 0.27, false],
+]
+
+// Openings surveyed in the existing island sky field, two metres above
+// ground. Keep these out of gap() so planting them never rerolls the forest.
+// The last column counts young suckers in addition to mother and daughter.
+export const mats = [
+  ...trailMats,
+  [1, -31, 51, 3.26, -0.57, 0.58, true, 3],
+  [1, -27, 47, 2.93, 1.77, 0.42, false, 1],
+  [0, -34, 24, 2.08, 2.84, 0.34, false, 2],
+  [2, -18, 10, 2.54, -1.91, 0.57, false, 1],
+  [0, -14, 45, 1.76, 0.64, 0.69, true, 3],
+  [1, -3, 52, 3.23, 0.36, 0.51, false, 2],
+  [2, 1, 41, 2.71, 0.25, 0.31, false, 2],
+  [0, 28, 34, 2.05, -0.53, 0.38, false, 0],
+  [1, 33, 37, 3.18, 0.54, 0.62, true, 2],
+  [0, 34, 13, 1.84, -1.03, 0.72, false, 3],
+  [2, 34, 19, 2.43, -0.27, 0.35, false, 0],
+  [1, 33, 52, 3.46, 1.05, 0.49, false, 1],
 ]
 
 export const stands = [
@@ -95,7 +114,7 @@ export const stands = [
 export function gap(x, z) {
   return (
     (z > 21 && Math.abs(x - crossing(z)) < 1.23) ||
-    mats.some(([, a, b]) => (a - x) ** 2 + (b - z) ** 2 < 5.2)
+    trailMats.some(([, a, b]) => (a - x) ** 2 + (b - z) ** 2 < 5.2)
   )
 }
 

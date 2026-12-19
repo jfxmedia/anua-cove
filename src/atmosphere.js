@@ -286,7 +286,7 @@ float visibility(vec3 p,vec3 n,float outside){
  vec4 receiver=vec4(p+offsetN*bias,1.);
  vec3 sp=(lightVP*receiver).xyz*.5+.5;
  float edge=max(abs(sp.x-.5),abs(sp.y-.5));
- if(edge>.5||sp.z>1.)return outside;
+ if(edge>=.45||sp.z>1.)return outside;
  vec3 rockP=(fixedVP*receiver).xyz*.5+.5;
  sp.z-=.00016;
  rockP.z-=.00016;
@@ -299,7 +299,7 @@ float visibility(vec3 p,vec3 n,float outside){
     vis=canopyFilter(sp);
    #endif
  }
- return mix(min(fixedVis,vis),outside,smoothstep(.438,.499,edge));
+ return mix(min(fixedVis,vis),outside,smoothstep(.36,.45,edge));
 }
 float visibility(vec3 p,vec3 n){
  return visibility(p,n,1.);

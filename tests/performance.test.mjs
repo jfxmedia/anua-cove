@@ -118,3 +118,44 @@ swellTest(
     }
   },
 )
+
+test('shared plant material fades per bed and preserves motion at an active hinge', () => {
+  const world = new T.Scene()
+  const mat = new T.ShaderMaterial({ defines: { FOLIAGE: 1, FLEX: 1, LOCAL_COLOR: 1 } })
+  const beds = [11, 23].map((reach) => {
+    const geo = new T.PlaneGeometry(0.1, 0.1, 24, 24).translate(1.4, 0, -6)
+    const hinges = new Float32Array(geo.attributes.position.count * 4)
+    for (let i = 0; i < hinges.length; i += 4) hinges.set([2, 0, -6, 1], i)
+    geo.setAttribute('hinge', new T.BufferAttribute(hinges, 4))
+    const mesh = new T.Mesh(geo, mat)
+    mesh.userData.foliageRange = reach
+    mesh.layers.enable(2)
+    world.add(mesh)
+    return mesh
+  })
+  const eye = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 60)
+  const mirror = new T.OrthographicCamera(-4, 4, 4, -4, 0.1, 60)
+  const vis = sceneryVisibility(world, new T.Vector3(0, 1, 0), true)
+  vis.cameras(eye, mirror)
+  vis.prepare(eye, 0)
+  assert(beds.every((bed) => !bed.visible))
+  vis.cameras(eye, mirror, true, new Set([{ pivot: new T.Vector3(2, 0, -6) }]))
+  vis.prepare(eye, 0)
+  assert(beds.every((bed) => bed.visible))
+  eye.position.z = 7
+  eye.updateMatrixWorld()
+  vis.cameras(eye, mirror)
+  vis.prepare(mirror, 2)
+  assert.deepEqual(
+    beds.map((bed) => bed.visible),
+    [false, true],
+  )
+  assert.deepEqual(
+    beds.map((bed) => bed.userData.fadeSphere.toArray()),
+    [
+      [0, 0, 7, 11],
+      [0, 0, 7, 23],
+    ],
+  )
+  vis.dispose()
+})

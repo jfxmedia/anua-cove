@@ -89,7 +89,7 @@ void main(){
     if(viewRay.y>=0.)break;
     continue;
   }
-  float inside=1.-smoothstep(.397,.493,max(abs(sampleP.x-.5),abs(sampleP.y-.5)));
+  float inside=1.-smoothstep(.35,.45,max(abs(sampleP.x-.5),abs(sampleP.y-.5)));
   float garden=smoothstep(3.,10.1,w.z+.27*abs(w.x))*(1.-smoothstep(54.,65.,w.z))*(1.-smoothstep(35.,44.,abs(w.x)));
   float blanket=0.,shaft=1.;
   if(garden>.002){

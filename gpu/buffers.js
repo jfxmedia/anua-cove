@@ -170,6 +170,7 @@ export function parameters(device) {
     data[base] = builtins.width
     data[base + 1] = builtins.height
     data[base + 2] = builtins.direction
+    builtins.fadeSphere = mesh.userData.fadeSphere
     builtins.modelMatrix = mesh.matrixWorld
     builtins.bindMatrix = mesh.bindMatrix
     builtins.bindMatrixInverse = mesh.bindMatrixInverse

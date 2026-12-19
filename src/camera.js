@@ -93,7 +93,7 @@ export function followCamera(camera, u) {
     // doesn't move the eye or change the other camera's framing.
     zoom(steps, third) {
       const ratio = Math.exp(steps * 0.14)
-      if (third) desiredReach = clamp(desiredReach * ratio, 0.46, 1.85)
+      if (third) desiredReach = clamp(desiredReach * ratio, 0.62, 2.8)
       else desiredLens = clamp(desiredLens / ratio, 0.77, 2.35)
     },
     reset() {
@@ -135,8 +135,8 @@ export function followCamera(camera, u) {
       height = restart ? seat : height + (seat - height) * (1 - Math.exp(-14 * dt))
       anchor.set(x, height, z)
       const tilt = clamp(pitch - 0.069, -1.36, 0.52)
-      const boom = ((camera.aspect < 1 ? 2.84 : 3.34) - 0.64 * swim) * reachScale
-      const side = 0.57 * smooth(0.3, 1.6, camera.aspect) * Math.min(1, reachScale)
+      const boom = ((camera.aspect < 1 ? 1.78 : 2.14) - 0.31 * swim) * reachScale
+      const side = (0.135 + 0.285 * smooth(0.5, 1.6, camera.aspect)) * Math.min(1, reachScale)
       const reach = boom * Math.cos(tilt)
       const c = Math.cos(yaw),
         s = Math.sin(yaw)

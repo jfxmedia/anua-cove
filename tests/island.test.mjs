@@ -100,8 +100,18 @@ test('walk both ways between beaches through the planted scene', async (t) => {
     }
   }
   assert(triangles < 650000)
-  // The two new batches share the same material. Slot zero is reserved
-  // for fixed moss and dead leaves. No root or litter on the beach.
+  const bananas = world.getObjectByName('Banana mats').geometry
+  const { uv, hinge, position } = bananas.attributes
+  assert(bananas.index.count / 3 < 149474, 'stay below the old 19-mat triangle count')
+  const dry = new Set()
+  let drop = 0
+  for (let i = 0; i < position.count; i++) {
+    if (Math.floor(uv.getX(i) * 4) !== 2) continue
+    dry.add(hinge.getW(i))
+    drop = Math.max(drop, hinge.getY(i) - position.getY(i))
+  }
+  assert(!dry.has(0) && dry.size > 10 && drop > 1, 'hanging dry leaves have live pivots')
+  // These batches share a material. Slot zero is for fixed moss and litter.
   const gardens = world.getObjectByName('Bark gardens')
   const banks = world.getObjectByName('Fern banks and leaf litter')
   assert.equal(banks.material, gardens.material)

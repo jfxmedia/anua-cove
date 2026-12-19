@@ -33,11 +33,11 @@ test('third person orbits independently and restoring first person places the ey
   const { p, camera, u, follow } = setup()
   const facing = p.heading
   assert(follow.update(p, 0))
-  assert(camera.position.z - p.z > 3)
+  assert(camera.position.z - p.z > 2 && camera.position.z - p.z < 2.15)
   p.yaw = Math.PI
   p.move({ forward: 0, side: 0 }, 1 / 60, 1 / 60)
   assert(follow.update(p, 1 / 60))
-  assert(camera.position.z - p.z < -3 && p.heading === facing)
+  assert(camera.position.z - p.z < -2 && p.heading === facing)
   p.third = false
   p.reset()
   assert(!follow.update(p, 0.15))
@@ -81,4 +81,14 @@ test('traveler turns toward the actual strafe, settles and returns to the trail'
   assert(p.stride < 0.005)
   p.reset()
   assert(p.heading === p.yaw && p.third)
+})
+
+test('portrait follows within two metres without hiding the traveler', () => {
+  const { p, camera, follow } = setup()
+  camera.aspect = 9 / 16
+  p.pitch = 0
+  assert(follow.update(p, 0))
+  assert(camera.position.z - p.z > 1.7 && camera.position.z - p.z < 1.8)
+  follow.zoom(-100, true)
+  assert(follow.update(p, 1))
 })
