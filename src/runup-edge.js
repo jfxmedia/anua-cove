@@ -20,7 +20,7 @@ export function indexRunup(s) {
         const next = open.get(j)
         if (next && next.y > (up?.y ?? y) && Math.abs(next.x - x) < 1) up = next
       }
-      if (up) block.tips.push({ i, y, up, wet: false, peak: 0, advanced: 0, last: 0 })
+      if (up) block.tips.push({ i, y, up, wet: false, peak: 0, advanced: 0, last: 0, hold: 0 })
     }
   }
 }
@@ -40,6 +40,9 @@ export function holdRunup(s, time, previous) {
       // Once overtopped, never arm this row again during the return.
       if (cold || gap <= 0 || (wet && !tip.wet)) tip.peak = 0
       if (wet && gap > 0 && (tip.peak || (!tip.wet && foam[i] > 0.01))) {
+        // Cache the air carried to this crossing before it washes away.
+        // A thin fringe opens up sooner than a dense pocket of froth.
+        if (!tip.peak) tip.hold = 0.48 + 0.34 * smooth(0.01, 0.25, foam[i])
         const reach = depth / (depth + gap)
         // Let the moving water draw its own foam until the lip stalls.
         if (!tip.peak || reach > tip.peak + 0.04) tip.advanced = time
@@ -48,7 +51,7 @@ export function holdRunup(s, time, previous) {
       }
       tip.wet = wet
       if (!tip.peak) continue
-      const life = 1 - smooth(0.9, 1.28, time - tip.last)
+      const life = 1 - smooth(0, 0.86, time - tip.last - tip.hold)
       if (!life) {
         tip.peak = 0
         continue

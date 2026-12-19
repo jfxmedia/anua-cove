@@ -1,7 +1,27 @@
+import { bubbleSeedGLSL } from './swash-front.js'
+
 // Source swatches contain diffuse RGB + roughness and GL normals + height.
 // All samples, including the mirror, address the same world-space trail.
 export const groundHelpers = `
 #ifdef GROUND
+${bubbleSeedGLSL}
+// A stranded bubble stays on the same grains. Its rim survives the
+// surrounding film and ruptures once, without recycling on a timer.
+float strandedBeads(vec2 p,float supply,float pixel){
+ vec2 cell=mat2(.91,.41,-.41,.91)*p*48.;
+ vec3 seed=bubbleSeed(cell);
+ float radius=.14+.26*seed.y;
+ vec2 d=fract(cell)-.5-(seed.xz-.5)*(.96-2.*radius);
+ float distanceToRim=length(d)-radius;
+ float blur=max(.028,pixel*24.);
+ float ring=1.-smoothstep(.022,.089+blur,abs(distanceToRim));
+ float body=1.-smoothstep(-blur,blur,distanceToRim);
+ float bead=max(.92*ring,.37*body);
+ float remaining=supply+.15*(seed.z-.5);
+ float group=smoothstep(.22,.31,remaining);
+ // Subpixel bubbles merge into a soft fleck at a distance.
+ return group*mix(bead,.22,smoothstep(.007,.019,pixel));
+}
 uniform sampler2D printMap;
 uniform highp sampler2DArray terrainMaps;
 const float SAND_COLOR=0., SAND_RELIEF=1., DUNE_COLOR=2., DUNE_RELIEF=3., SOIL_COLOR=4., SOIL_RELIEF=5.;
@@ -188,15 +208,23 @@ export const groundShader = `
   float stranded=draining*front.r*smoothstep(-.16,.014,front.b-pos.y);
   float residue=smoothstep(.0,.09,-depth)*coast.g*coast.g;
   residue=max(residue,stranded*(.27+.53*rill)*sqrt(coast.g));
-  vec2 strand=texture2D(grit,pos.xz*.96+.033*vec2(detail,grain)).gb;
-  base=mix(base,vec3(.58,.61,.57),residue*.73*smoothstep(.63,1.12,strand.x*.88+.55*strand.y));
-  // The last roll leaves one scalloped rim at its maximum reach.
-  // Grain roughens its outline without extending the backwash web.
+  vec3 strand=texture2D(grit,pos.xz*.96+.033*vec2(detail,grain)).rgb;
+  base=mix(base,vec3(.58,.61,.57),residue*.73*smoothstep(.63,1.12,strand.g*.88+.55*strand.b));
+  // Only the last foamy crossing on exposed sand can leave a cluster.
   float lip=front.a*(1.-streamBank)*(1.-soil)*(1.-smoothstep(0.,.06,coast.a));
-  float rim=smoothstep(.29,.64,lip+.29*(grain-.5)+.22*(strand.g-.5));
-  rim*=smoothstep(0.,.012,pos.y)*(1.-smoothstep(.0,.004,depth));
-  float specks=smoothstep(.26,.72,.62*strand.r+.38*grain);
-  base=mix(base,vec3(.75,.81,.77),rim*(.28+.57*specks));
+  float pixel=max(fwidth(pos.x),fwidth(pos.z));
+  if(lip>.06 && depth<.004 && pos.y>0.){
+    // The broad red channel groups nearby bubbles. The finer channels
+    // tear holes in the film before the denser groups pop individually.
+    float pocket=smoothstep(.34,.68,strand.r+.12*(pore-.5));
+    float supply=lip+.34*(pocket-.5);
+    float rim=smoothstep(.31,.62,mix(lip,supply,.72)+.29*(grain-.5)+.22*(strand.b-.5));
+    float specks=smoothstep(.26,.72,.62*strand.g+.38*grain);
+    float beads=strandedBeads(pos.xz,supply,pixel);
+    float coverage=max(rim*(.28+.57*specks),beads);
+    coverage*=smoothstep(.06,.18,lip)*smoothstep(0.,.012,pos.y)*(1.-smoothstep(.0,.004,depth));
+    base=mix(base,vec3(.75,.81,.77),coverage);
+  }
   ao=(1.-coast.b*.76)*(1.-soil*.3)*(1.-.09*micro-.17*print.r);
   float soleMask=max(soleShade(pos,soles.xy,heels[0]),soleShade(pos,soles.zw,heels[1]));
   occ=1.-soil*.14;
