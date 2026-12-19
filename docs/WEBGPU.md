@@ -1,6 +1,6 @@
 # The WebGPU island
 
-Use current Chrome with WebGPU over HTTPS or localhost. [Play on Android](https://anua-cove.jesf777.workers.dev/) opens on the beach. The [spring](https://anua-cove.jesf777.workers.dev/gpu/?hour=9.7) and [water study](https://anua-cove.jesf777.workers.dev/water/?hour=9.7) links share the same inland start. Each opens with enhanced water. Check hardware acceleration and retry if no adapter is available.
+Use current Chrome with WebGPU over HTTPS or localhost. [Play on Android](https://anua-cove.jesf777.workers.dev/) opens on the beach. The [spring](https://anua-cove.jesf777.workers.dev/gpu/?start=spring&hour=9.7) and [water study](https://anua-cove.jesf777.workers.dev/water/?start=spring&hour=9.7) links share the same inland start. Each opens with enhanced water. Check hardware acceleration and retry if no adapter is available.
 
 The [Windows PC game](https://anua-cove.jesf777.workers.dev/pc/) requests a high-performance adapter for the same island and beach start. Check the adapter in **M**. The label under the game name and the copied **B** walk summary show the same release number.
 

@@ -1,14 +1,14 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import * as T from 'three'
-import { islandClock, formatTime, isNight, cycleMs, hourMs, referenceHour } from '../src/day.js'
+import { islandClock, formatTime, isNight, cycleMs, hourMs } from '../src/day.js'
 import { atmosphere } from '../src/atmosphere.js'
 import { sunShadows } from '../src/shadows.js'
 import { dryingRate } from '../src/swash.js'
 
 test('three wall hours of daylight and three of night, independent of frame cadence', () => {
   const now = 1777000000000
-  const c = islandClock(now, null)
+  const c = islandClock(now)
   assert.equal(formatTime(c.read(now)), '12:00')
   c.set(6, now)
   assert.equal(cycleMs, 21600000)
@@ -26,36 +26,23 @@ test('three wall hours of daylight and three of night, independent of frame cade
 })
 test('game launches return to noon after a late night unless the link specifies a valid hour', () => {
   const now = 1777000000000
-  const game = islandClock(now, null)
+  const game = islandClock(now)
   game.set(23.75, now)
   const later = now + hourMs
   assert.equal(game.read(later), 0.75)
   for (const requested of [null, '', ' ', 'bad', '-1', '25']) {
-    assert.equal(islandClock(later, null, requested).read(later), 12)
+    assert.equal(islandClock(later, requested).read(later), 12)
   }
-  assert.equal(islandClock(later, null, '9.7').read(later), 9.7)
-  assert.equal(islandClock(later, null, '0').read(later), 0)
+  assert.equal(islandClock(later, '9.7').read(later), 9.7)
+  assert.equal(islandClock(later, '0').read(later), 0)
 })
-test('study pages keep their morning start and a saved clock across midnight', () => {
-  const now = 1777000000000,
-    memory = new Map()
-  const storage = { getItem: (k) => memory.get(k), setItem: (k, v) => memory.set(k, v) }
-  const c = islandClock(now, storage, null, referenceHour)
-  assert.equal(formatTime(c.read(now)), '09:42')
-  c.set(23.75, now)
-  assert.equal(islandClock(now + hourMs, storage).read(now + hourMs), 0.75)
-  assert.equal(islandClock(now, storage, '0').read(now), 0)
-  assert.equal(islandClock(now, storage, 'bad').read(now), 23.75)
-  assert.equal(islandClock(now, storage, '24').read(now), 0)
-  const denied = {
-    getItem() {
-      throw Error()
-    },
-    setItem() {
-      throw Error()
-    },
-  }
-  assert.equal(islandClock(now, denied, null, referenceHour).read(now + hourMs), 10.7)
+test('a new island clock ignores the previous visit, including study links and slider changes', () => {
+  const now = 1777000000000
+  const visit = islandClock(now, '9.7')
+  visit.set(17.75, now)
+  assert.equal(formatTime(visit.read(now)), '17:45')
+  assert.equal(formatTime(islandClock(now).read(now)), '12:00')
+  assert.equal(islandClock(now, '24').read(now), 0)
 })
 test('one continuous solar arc, a moon opposite the sun, calm twilight handover and no midnight flicker', () => {
   const { u, clock } = atmosphere(null)
@@ -132,16 +119,17 @@ test('the sun and moving shadow matrix advance on every frame with a stable fixe
   u.twilightMap.value.dispose()
 })
 
-test('paused time stays excluded on resume without saving temporary starts', () => {
+test('loading and paused time stay excluded for default and explicit starts', () => {
   const now = 1700000000000
-  let saved
-  const storage = { getItem: () => saved, setItem: (_, value) => (saved = value) }
-  const clock = islandClock(now, storage)
-  const stopped = clock.read(now + 30000)
-  clock.resume(stopped, now + 900000)
-  assert.equal(islandClock(now, storage).read(now + 900000), stopped)
-  const temp = islandClock(now, storage, '16')
-  temp.resume(16, now + 360000)
-  assert.equal(temp.read(now + 360000), 16)
-  assert.equal(islandClock(now, storage).read(now + 900000), stopped)
+  for (const requested of [null, '16']) {
+    const clock = islandClock(now, requested)
+    const first = clock.read(now)
+    const ready = now + 45000
+    clock.resume(first, ready)
+    assert.equal(clock.read(ready), first)
+    const stopped = clock.read(ready + 30000)
+    clock.resume(stopped, now + hourMs)
+    assert.equal(clock.read(now + hourMs), stopped)
+    assert.equal(clock.read(now + 2 * hourMs), stopped + 1)
+  }
 })

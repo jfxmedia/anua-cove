@@ -31,8 +31,9 @@ console.log('Verified all five pages, both game bundles, shaders, CSS and manife
 const proxy = process.env.HTTPS_PROXY || process.env.https_proxy
 const browser = await launchGpu(proxy ? ['--proxy-server=' + new URL(proxy).origin] : [])
 try {
-  for (const path of ['/', '/pc/']) {
-    const touch = path === '/'
+  for (const path of ['/', '/pc/', '/water/', '/gpu/']) {
+    const touch = path === '/' || path === '/water/'
+    const legacy = path === '/water/' || path === '/gpu/'
     const page = await browser.newPage({
       isMobile: touch,
       hasTouch: touch,
@@ -50,7 +51,24 @@ try {
       const u = new URL(r.url())
       if (!r.ok() || u.origin !== origin || u.pathname.startsWith('/api/')) errors.push(u.pathname)
     })
-    const url = origin + path + '?verify'
+    // The inspection API bypasses saved settings. Check the old bookmarks
+    // as a returning player with a previously saved evening clock instead.
+    if (legacy) {
+      await page.addInitScript(() => {
+        localStorage.setItem('anua.cove.clock.1', String(Date.now() - 17.75 * 900000))
+        const observer = new MutationObserver(() => {
+          if (!document.body?.dataset.ready) return
+          observer.disconnect()
+          window.opening = {
+            view: document.getElementById('waterView').value,
+            time: document.getElementById('time').textContent,
+            first: document.getElementById('firstPerson').getAttribute('aria-pressed'),
+          }
+        })
+        observer.observe(document, { subtree: true, attributes: true, attributeFilter: ['data-ready'] })
+      })
+    }
+    const url = origin + path + (legacy ? '' : '?verify')
     const response = await page.goto(url, { waitUntil: 'domcontentloaded' })
     assert.equal(response.status(), 200)
     assert.equal(page.url(), url)
@@ -60,6 +78,17 @@ try {
       return document.body.dataset.ready || document.querySelector('#state a')
     })
     assert.equal(await page.getAttribute('body', 'data-ready'), 'true', await page.locator('#state').textContent())
+    if (legacy) {
+      assert.deepEqual(await page.evaluate(() => window.opening), {
+        view: 'cove',
+        time: '12:00',
+        first: 'true',
+      })
+      assert.deepEqual(errors, [])
+      console.log('Returning player beach launch passed', path)
+      await page.close()
+      continue
+    }
     const game = await page.evaluate(async () => {
       const { renderer, study, player, view } = anua
       await renderer.settle()

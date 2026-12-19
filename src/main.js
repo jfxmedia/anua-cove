@@ -1,4 +1,4 @@
-import { islandClock, formatTime, isNight, initialHour, referenceHour, hourMs } from './day.js'
+import { islandClock, formatTime, isNight, referenceHour, hourMs } from './day.js'
 import {
   autoResolution,
   percentages,
@@ -39,7 +39,7 @@ const $ = (id) => document.getElementById(id),
   canvas = $('scene')
 const params = new URLSearchParams(location.search)
 const pc = document.documentElement.hasAttribute('data-pc')
-const studyStart = document.documentElement.hasAttribute('data-study')
+const studyPage = document.documentElement.hasAttribute('data-study')
 const openPC = windowsLaunch(window)
 const api = 'WebGPU'
 const invitation = pc || location.pathname === '/gpu/' ? null : takeInvitation(location, window.history)
@@ -71,8 +71,11 @@ async function main() {
   const view = createView(renderer, loaded)
   stage('Preparing the coast', 70)
   await new Promise(requestAnimationFrame)
-  const openingHour = studyStart ? referenceHour : initialHour
-  await view.prepare(openingHour, stage)
+  // Every full-island entry uses the same launch defaults, including old study bookmarks.
+  const opened = Date.now()
+  const timeline = islandClock(opened, params.get('hour'))
+  let hour = timeline.read(opened)
+  await view.prepare(hour, stage)
   const player = new Walker(
     view.colliders,
     (...a) => {
@@ -90,11 +93,7 @@ async function main() {
     if (!params.has('verify')) storage = window.localStorage
   } catch {}
   const sound = coveSound(view, player, storage)
-  // Only the study pages share a saved clock. Each game gets its own day.
-  const opened = Date.now()
-  const timeline = islandClock(opened, studyStart ? storage : null, params.get('hour'), openingHour)
-  let hour = timeline.read(opened),
-    time = 1.3,
+  let time = 1.3,
     resolutionMode = readResolution(storage, touch),
     percent = resolutionMode === 'auto' ? 100 : resolutionMode,
     pixels,
@@ -320,7 +319,7 @@ async function main() {
     lastRun = {
       timestamp: new Date().toISOString(),
       version: $('version').textContent,
-      route: pc ? '/pc/' : studyStart ? (location.pathname === '/water/' ? '/water/' : '/gpu/') : '/',
+      route: pc ? '/pc/' : studyPage ? (location.pathname === '/water/' ? '/water/' : '/gpu/') : '/',
       renderPercent: percent,
       effectScale: effects.value,
       effectSizes: view.effects,
@@ -643,8 +642,8 @@ async function main() {
   // Fresh games look along the shore toward the palms. Reset and the
   // measured walk still use the jungle trail. Entries store x, z, yaw, pitch,
   // wave time and the number of steps used to warm up the shore.
-  const defaultStart = studyStart ? 'spring' : 'cove'
-  const start = params.get('start') ?? defaultStart
+  const defaultStart = 'cove'
+  const start = params.get('start') || defaultStart
   const starts = new Map([
     ['cove', [-5.83, 2.27, -0.888, -0.292, 2.22, 30]],
     ['east', [11.58, -0.52, 0.16, -0.82, 16.4, 32]],
@@ -766,7 +765,7 @@ async function main() {
   progress.value = 99
   await renderer.settle()
   // Even a slow first frame should leave the full opening minute to play.
-  if (!studyStart) timeline.resume(hour, Date.now())
+  timeline.resume(hour, Date.now())
   ready = true
   sound.listen()
   last = sampled = performance.now()
