@@ -67,9 +67,27 @@ test('only the furthest foamy lip holds while the sheet drains down the beach', 
   // Even aerated backwash cannot draw another line on the two lower rows.
   for (const h of [0.071, 0.065, 0.055, 0.04]) assert.deepEqual(step(h), peak)
   for (let j = 0; j < 5; j++) assert.deepEqual(step(0.04, 0), peak)
-  assert(step(0.04, 0)[2] > 0)
-  for (let j = 0; j < 3; j++) step(0.04, 0)
-  assert.deepEqual(step(0.04, 0), clear)
+  // A dense patch still has air at one second. Each survivor can
+  // disappear only once, even when foam flows past it on the return.
+  for (let j = 0; j < 2; j++) step(0.04, 0)
+  const dense = step(0.04, 0)[2]
+  assert(dense > 0 && dense < peak[2])
+  let remaining = dense
+  for (let j = 0; j < 7; j++) {
+    const amount = step(0.04)[2]
+    assert(amount <= remaining)
+    remaining = amount
+  }
+  assert.equal(remaining, 0)
+  // Hit the same mark with less air. Later backwash cannot refill it.
+  step(0.074, 0.02)
+  step(0.074, 0.02)
+  assert.deepEqual(step(0.074, 0.02), peak)
+  for (let j = 0; j < 9; j++) step(0.04)
+  const sparse = step(0.04)[2]
+  assert(sparse > 0 && sparse < dense)
+  for (let j = 0; j < 3; j++) step(0.04)
+  assert.deepEqual(step(0.04), clear)
   assert.deepEqual(step(0.064, 0), clear)
   step(0.04)
   step(0.064)
