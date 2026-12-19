@@ -87,6 +87,7 @@ try {
     console.log('Simultaneous touch', motion)
     await touch('touchEnd', [])
   }
+  await page.locator('#gear').tap()
   await page.locator('#settings').tap()
   await page.screenshot({ path: out + '/settings.png' })
   await page.locator('#mute').tap()

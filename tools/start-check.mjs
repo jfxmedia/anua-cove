@@ -71,6 +71,7 @@ try {
     if (step === 'reload') break
     await page.screenshot({ path: root + '/' + label + '.png' })
     if (touch) {
+      await page.locator('#gear').tap()
       await page.locator('#settings').tap()
       await page.locator('#thirdPerson').tap()
       await page.locator('#dismiss').tap()

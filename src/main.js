@@ -231,7 +231,18 @@ async function main() {
     clearTimeout(notice)
     notice = setTimeout(() => ($('note').hidden = true), 2700)
   }
+  const gear = $('gear'),
+    quick = $('quick')
+  function showQuick(open) {
+    quick.inert = !open
+    gear.setAttribute('aria-expanded', String(open))
+  }
+  gear.onclick = () => showQuick(quick.inert)
+  document.addEventListener('pointerdown', (event) => {
+    if (!quick.inert && !gear.contains(event.target) && !quick.contains(event.target)) showQuick(false)
+  })
   function close() {
+    showQuick(false)
     $('invitation').hidden = $('panel').hidden = $('result').hidden = true
     body.classList.remove('menu')
     $('settings').setAttribute('aria-expanded', 'false')
@@ -281,7 +292,7 @@ async function main() {
     lockOff()
     reset()
     clock(referenceHour)
-    showMetrics(true)
+    $('telemetry').hidden = false
     $('note').hidden = true
     $('running').hidden = false
     $('swapView').disabled = true
@@ -307,6 +318,7 @@ async function main() {
     if (!run) return
     run.gpu?.dispose()
     body.classList.remove('testing')
+    showMetrics($('pin').checked)
     $('running').hidden = true
     $('swapView').disabled = false
     giButton.disabled = giButton.getAttribute('aria-busy') === 'true'
@@ -475,6 +487,7 @@ async function main() {
     if (!ready || benchmark || body.classList.contains('menu')) return
     if (loaded.study.running) return
     input.clear()
+    showQuick(false)
     if (flight) {
       timeline.resume(hour, Date.now())
       flight = null
@@ -485,10 +498,8 @@ async function main() {
     frames.length = 0
     sound.freeze(!!flight)
     body.classList.toggle('paused', !!flight)
-    $('pause').setAttribute('aria-label', flight ? 'Resume' : 'Pause')
-    $('pause').blur()
   }
-  $('pause').onclick = pause
+  $('resume').onclick = $('pause').onclick = pause
   const input = controls(
     canvas,
     player,
@@ -515,6 +526,7 @@ async function main() {
       test: beginTest,
       toggleUI: () => {
         close()
+        input.clear()
         body.classList.toggle('clean')
       },
     },
@@ -642,7 +654,7 @@ async function main() {
       if (ready) clock(timeline.read(Date.now()))
       const dt = Math.min(0.18, ms * 0.001)
       time += dt
-      player.move(input.read(), dt, time)
+      player.move(input.read(dt), dt, time)
     }
     swimControls()
     draw(benchmark)
@@ -718,7 +730,7 @@ async function main() {
   setPerspective(player.third)
   clock(hour)
   resize()
-  showMetrics(params.get('stats') !== '0')
+  showMetrics(params.get('stats') === '1')
   // An opt-in inspection API for the automated browser checks. No external I/O.
   if (params.has('verify')) {
     window.anua = {
@@ -764,7 +776,7 @@ async function main() {
       },
       advance(dt) {
         time += dt
-        player.move(input.read(), dt, time)
+        player.move(input.read(dt), dt, time)
         swimControls()
         draw()
       },

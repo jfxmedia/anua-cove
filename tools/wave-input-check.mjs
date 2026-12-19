@@ -4,7 +4,7 @@ import assert from 'node:assert/strict'
 // the same simulation frame and sample the incoming crest just offshore.
 export async function checkWaveInput(page, touch) {
   const button = page.locator('#bigWave')
-  assert.equal(await button.isVisible(), touch)
+  assert(await button.isHidden())
   const fire = () => (touch ? button.tap({ timeout: 5000 }) : page.keyboard.press('l'))
   const level = () => page.evaluate(() => anua.view.swash.level(-1.7, -4.6, anua.t + 1.65))
   await page.keyboard.press('r')
@@ -13,6 +13,7 @@ export async function checkWaveInput(page, touch) {
   await page.keyboard.press('l')
   assert.equal(await level(), baseline)
   await page.keyboard.press('p')
+  if (touch) await page.tap('#gear')
   await fire()
   const single = await level()
   assert(single > baseline + 0.3)

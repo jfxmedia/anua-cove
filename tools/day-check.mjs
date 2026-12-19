@@ -59,6 +59,7 @@ try {
   }
   await page.goto('http://127.0.0.1:' + (process.env.PORT || 3191) + '/')
   await sample(0, '12:00', 'sun')
+  await page.locator('#gear').tap()
   await page.locator('#clock').tap()
   await page.locator('#hour').fill('6')
   await sample(0, '06:00', 'sun')

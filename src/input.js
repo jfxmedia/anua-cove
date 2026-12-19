@@ -51,6 +51,38 @@ export function controls(canvas, player, actions, display) {
     knob.style.transform = ''
     stick.classList.remove('pressed')
   }
+  // The right edge leaves little room to swipe. Hold an offset to keep
+  // turning, with a small neutral zone around the original contact.
+  const run = document.getElementById('run')
+  let runner = null,
+    startX = 0,
+    turn = 0
+  function stopRun() {
+    runner = null
+    turn = 0
+    run.setAttribute('aria-pressed', 'false')
+    run.firstElementChild.style.transform = ''
+  }
+  run.addEventListener('pointerdown', (e) => {
+    if (runner !== null || !actions.active() || actions.flight() || e.button !== 0) return
+    e.preventDefault()
+    run.setPointerCapture(e.pointerId)
+    runner = e.pointerId
+    startX = display.point(e.clientX, e.clientY).x
+    run.setAttribute('aria-pressed', 'true')
+  })
+  run.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== runner) return
+    const offset = display.point(e.clientX, e.clientY).x - startX
+    turn = Math.sign(offset) * clamp((Math.abs(offset) - 5) / 26, 0, 1)
+    run.firstElementChild.style.transform = 'translateX(' + turn * 7 + 'px)'
+  })
+  run.addEventListener('contextmenu', (e) => e.preventDefault())
+  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'])
+    run.addEventListener(name, (e) => {
+      if (e.pointerId === runner) stopRun()
+    })
+
   const vertical = new Map()
   for (const [id, direction] of [['ascend', 1], ['descend', -1]]) {
     const button = document.getElementById(id)
@@ -64,6 +96,7 @@ export function controls(canvas, player, actions, display) {
       button.addEventListener(name, (e) => vertical.delete(e.pointerId))
   }
   function clear() {
+    stopRun()
     vertical.clear()
     keys.clear()
     right = null
@@ -206,10 +239,16 @@ export function controls(canvas, player, actions, display) {
       for (const direction of vertical.values()) lift += direction
       return clamp(lift, -1, 1)
     },
-    read: () => ({
-      side: clamp(dx + down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft'), -1, 1),
-      forward: clamp(-dy + down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown'), -1, 1),
-      fast: !!down('ShiftLeft', 'ShiftRight'),
-    }),
+    read(dt = 0) {
+      const side = clamp(dx + down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft'), -1, 1)
+      const forward = clamp(-dy + down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown'), -1, 1)
+      const running = runner !== null
+      if (running) player.yaw -= turn * 2.35 * dt
+      return {
+        side,
+        forward: running && Math.hypot(side, forward) < 0.12 ? 1 : forward,
+        fast: running || !!down('ShiftLeft', 'ShiftRight'),
+      }
+    },
   }
 }
