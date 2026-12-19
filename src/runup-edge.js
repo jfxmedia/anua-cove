@@ -1,4 +1,13 @@
 import { smooth } from './coast.js'
+import { narrowToe, toeDepth } from './swash-front.js'
+
+// The two weights locate the crossing. Their sum carries the width in
+// metres so a coarse survey does not leave a wider strip on the sand.
+export const maxRimWidth = 0.06
+export function rimWidth(depth, gap, step) {
+  const grade = (depth + gap) / step
+  return Math.min(maxRimWidth, Math.min(depth, toeDepth * narrowToe) / grade)
+}
 
 // Follow the last wet sample and the next dry one up the beach. The
 // survey, obstacles and direction of steepest ascent are fixed at load.
@@ -13,14 +22,17 @@ export function indexRunup(s) {
   for (const block of s.sectors.ranges) {
     block.tips = []
     for (let k = block.start; k < block.start + block.count; k++) {
-      const { i, x, y } = s.cells[k]
+      const { i, x, y, z } = s.cells[k]
       if (!open.has(i)) continue
       let up
       for (const j of [i - 1, i + 1, i - s.w, i + s.w]) {
         const next = open.get(j)
         if (next && next.y > (up?.y ?? y) && Math.abs(next.x - x) < 1) up = next
       }
-      if (up) block.tips.push({ i, y, up, wet: false, peak: 0, advanced: 0, last: 0, hold: 0 })
+      if (up) {
+        const step = Math.abs(up.x - x) || Math.abs(up.z - z)
+        block.tips.push({ i, y, up, step, wet: false, peak: 0, width: 0, advanced: 0, last: 0, hold: 0 })
+      }
     }
   }
 }
@@ -46,7 +58,10 @@ export function holdRunup(s, time, previous) {
         const reach = depth / (depth + gap)
         // Let the moving water draw its own foam until the lip stalls.
         if (!tip.peak || reach > tip.peak + 0.04) tip.advanced = time
-        tip.peak = Math.max(tip.peak, reach)
+        if (reach > tip.peak) {
+          tip.peak = reach
+          tip.width = rimWidth(depth, gap, tip.step)
+        }
         tip.last = time
       }
       tip.wet = wet
@@ -58,7 +73,7 @@ export function holdRunup(s, time, previous) {
       }
       // Store the sub-cell crossing in the two weights. The existing
       // shore texture is cleared by the solver before each step.
-      const strength = 255 * life * smooth(0, 0.16, time - tip.advanced)
+      const strength = ((255 * tip.width) / maxRimWidth) * life * smooth(0, 0.16, time - tip.advanced)
       const a = 4 * i + 3
       const b = 4 * up.i + 3
       front[a] = Math.max(front[a], Math.round(strength * (1 - tip.peak)))

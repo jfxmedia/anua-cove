@@ -1,8 +1,34 @@
+import { maxRimWidth } from './runup-edge.js'
+
 // Source swatches contain diffuse RGB + roughness and GL normals + height.
 // All samples, including the mirror, address the same world-space trail.
 export const groundHelpers = `
 #ifdef GROUND
 uniform sampler2D shoreBubbles;
+// Read across the slope at texel centres. Filtering along the beach
+// keeps the scallops continuous. One guard sample on each side covers
+// a lip straddling the next cell, even after the water has drained.
+float rimFootprint(vec2 p,vec3 bed,float pixel){
+ vec3 st=shoreUV(p);
+ vec2 size=vec2(textureSize(shoreMap,0).xy);
+ vec2 axis=abs(bed.x)>abs(bed.z)?vec2(1.,0.):vec2(0.,1.);
+ float side=-sign(dot(bed.xz,axis));
+ float fraction=dot(fract(st.xy*size-.5),axis);
+ vec2 stepUV=axis/size;
+ vec3 at=vec3(st.xy-fraction*stepUV,st.z+2.);
+ vec3 delta=vec3(stepUV,0.);
+ vec4 weights=vec4(textureLod(shoreMap,at-delta,0.).a,textureLod(shoreMap,at,0.).a,
+                   textureLod(shoreMap,at+delta,0.).a,textureLod(shoreMap,at+2.*delta,0.).a);
+ float amount=dot(weights,vec4(1.));
+ float peak=dot(weights,vec4(-1.,0.,1.,2.))/max(.001,amount);
+ float cell=mix(48.,136.,st.z)/size.x;
+ float behind=(peak-fraction)*side*cell;
+ float width=${maxRimWidth}*min(1.,amount);
+ // Thin both sides inside the measured strip. Sub-pixel lips lose
+ // contrast instead of growing to the size of a screen pixel.
+ float inset=min(behind,width-behind);
+ return smoothstep(0.,max(.44*width,pixel),inset);
+}
 uniform sampler2D printMap;
 uniform highp sampler2DArray terrainMaps;
 const float SAND_COLOR=0., SAND_RELIEF=1., DUNE_COLOR=2., DUNE_RELIEF=3., SOIL_COLOR=4., SOIL_RELIEF=5.;
@@ -192,21 +218,26 @@ export const groundShader = `
   vec3 strand=texture2D(grit,pos.xz*.96+.033*vec2(detail,grain)).rgb;
   base=mix(base,vec3(.58,.61,.57),residue*.73*smoothstep(.63,1.12,strand.g*.88+.55*strand.b));
   // Only the last foamy crossing on exposed sand can leave a cluster.
-  float lip=front.a*(1.-streamBank)*(1.-soil)*(1.-smoothstep(0.,.06,coast.a));
+  float lip=min(1.,1.6*front.a)*(1.-streamBank)*(1.-soil)*(1.-smoothstep(0.,.06,coast.a));
   // Stay pinned to the sand. Bend the repeating patch with the local
   // grain and take derivatives before the lip mask for stable mip levels.
   mat2 turn=mat2(.91,.41,-.41,.91);
   vec2 beadUV=turn*pos.xz*5.+vec2(.36*detail,.21*dapple);
   vec2 beadDx=dFdx(beadUV),beadDy=dFdy(beadUV);
-  if(lip>.06 && depth<.004 && pos.y>0.){
+  float pixel=max(fwidth(pos.x),fwidth(pos.z));
+  float footprint=0.;
+  if(lip>.06 && depth<.004 && pos.y>0.)footprint=rimFootprint(pos.xz,geometric,pixel);
+  if(footprint>0.){
     float pocket=smoothstep(.34,.68,strand.r+.12*(pore-.5));
-    float supply=lip+.34*(pocket-.5);
-    float rim=smoothstep(.31,.62,mix(lip,supply,.72)+.29*(grain-.5)+.22*(strand.b-.5));
+    // Let thin pockets break through the margins before the centre.
+    // The sand and the individual bubbles vary the edge, never its reach.
+    float supply=min(.63,lip)+.39*(pocket-.5)+.13*(strand.g-.33)-.46*(1.-footprint);
+    float rim=smoothstep(.31,.62,supply+.29*(grain-.5)+.22*(strand.b-.5));
     vec4 bead=textureGrad(shoreBubbles,beadUV,beadDx,beadDy);
     // Air drains from the gaps first. A shared threshold per dome lets
     // one bubble burst while its neighbours still hold their shape.
     float group=smoothstep(.21,.32,supply+.42*(bead.a-.53));
-    float edge=smoothstep(.06,.18,lip)*smoothstep(.0,.012,pos.y)*(1.-smoothstep(.0,.004,depth));
+    float edge=smoothstep(0.,.5,footprint)*smoothstep(.06,.18,lip)*smoothstep(.0,.012,pos.y)*(1.-smoothstep(.0,.004,depth));
     float intact=group*edge;
     // Curved walls scatter light, while the larger windows transmit sand.
     // The tilted film catches the same sun and reflected sky as wet sand.

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { BoxGeometry } from 'three'
 import { land } from '../src/coast.js'
-import { indexRunup, holdRunup } from '../src/runup-edge.js'
+import { indexRunup, holdRunup, maxRimWidth, rimWidth } from '../src/runup-edge.js'
 import { Swash } from '../src/swash.js'
 import { tide } from '../src/surf.js'
 import { Walker } from '../src/physics.js'
@@ -33,6 +33,21 @@ test('a breaker wets sand and rock, sheen drains first and midday dries sooner',
   assert.equal(s.wet[i], 1)
   assert.equal(s.film[i], 1)
 })
+test('the foam footprint fits the water column on both shoreline grids', () => {
+  // A 20% depth gradient supports a 1 cm fringe for 2 mm of water.
+  // Once the lip fills, extra water behind it cannot widen the fringe.
+  for (const step of [48 / 512, 136 / 512]) {
+    const width = (depth) => rimWidth(depth, step * 0.2 - depth, step)
+    assert.equal(width(0), 0)
+    assert(Math.abs(width(0.002) - 0.01) < 1e-6)
+    assert(Math.abs(width(0.006) - 0.03) < 1e-6)
+    assert(width(0.012) > width(0.006))
+    assert(width(0.012) < 0.012 / 0.2)
+    assert.equal(width(0.016), width(0.012))
+  }
+  assert.equal(rimWidth(0.01, 0.001, 0.26), maxRimWidth)
+})
+
 test('only the furthest foamy lip holds while the sheet drains down the beach', () => {
   const s = {
     w: 8,
@@ -62,6 +77,13 @@ test('only the furthest foamy lip holds while the sheet drains down the beach', 
   assert.deepEqual(step(0.074), clear)
   step(0.074)
   const peak = step(0.074)
+  // Decode the two samples like the ground shader. The edge reached
+  // 4 cm beyond the last wet point. No foam can extend past that line.
+  const total = peak[2] + peak[3]
+  const reach = (0.1 * peak[3]) / total
+  const width = (maxRimWidth * total) / 255
+  assert(Math.abs(reach - 0.04) < 0.0005)
+  assert(Math.abs(width - 0.04) < 0.0005)
   assert(peak[2] > peak[3] && peak[3] > 0)
   assert.deepEqual(peak.slice(0, 2), [0, 0])
   // Even aerated backwash cannot draw another line on the two lower rows.
