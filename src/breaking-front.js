@@ -12,6 +12,7 @@ const batches = 10
 const particles = 512
 const capacity = particles * batches
 const pockets = 384
+const maxClusterCell = 0.125
 const { min, max, sqrt } = Math
 
 // Bilinear coverage at the cap centre in the same three-texel-per-cell
@@ -168,7 +169,10 @@ class BreakingFront {
     let seed = Math.imul(i + 1, 2654435761) ^ Math.imul(Math.round(time * this.rate), 2246822519)
     // Opposite corners share a displacement of opposite sign. Strong
     // eddies scatter a cell's air without moving its centre of mass.
-    const scatter = (0.12 + 0.18 * spread) * smooth(0.51, 1.1, drive)
+    // On a coarse shelf, a small cap can form anywhere within the
+    // remaining half-cell. Keep the four launch sites in their quadrants.
+    const clearance = 0.5 * max(0, 1 - maxClusterCell / dx)
+    const scatter = (0.12 + 0.18 * spread + clearance) * smooth(0.51, 1.1, drive)
     const offsets = Math.imul(seed ^ (seed >>> 16), 1597334677)
     for (let k = 0; k < 4; k++) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
@@ -345,7 +349,7 @@ export function breakingFront(scene, shore, uniforms) {
     const z = xyz[3 * b + 2] - xyz[3 * a + 2]
     neighbours[2 * a + (nx * z > nz * x ? 1 : 0)] = b
   }
-  function arm(field, at, j, k, side, layer, dx) {
+  function arm(field, at, j, k, side, layer, dx, size) {
     if (k < 0) return field.setXYZW(at, 0, 0, 0, 0)
     const x = side * (p[3 * k] - p[3 * j])
     const y = side * (p[3 * k + 1] - p[3 * j + 1])
@@ -354,8 +358,12 @@ export function breakingFront(scene, shore, uniforms) {
     // link, or one end becomes submerged. Distances here are in metres.
     const along = z * layer.roll[4 * j] - x * layer.roll[4 * j + 1]
     const hold = smooth(0.08, 0.33, along / dx) * smooth(0.02, 0.47, min(alpha[j], alpha[k]))
-    const strain = (x * x + y * y + z * z) / (dx * dx)
-    field.setXYZW(at, x, y, z, hold * (1 - smooth(0.54, 1.04 ** 2, strain)))
+    const span2 = x * x + y * y + z * z
+    const support = hold * (1 - smooth(0.54, 1.04 ** 2, span2 / (dx * dx)))
+    // A mechanical link across a coarse cell can outlive the visible
+    // neck. Let light through as soon as the caps pull half a cell apart.
+    const neck = dx > size ? 1 - smooth(0.5 ** 2, 0.81 ** 2, span2 / (size * size)) : 1
+    field.setXYZW(at, x, y, z, support * neck)
   }
   let count = 0
   function step(t, eye) {
@@ -367,7 +375,7 @@ export function breakingFront(scene, shore, uniforms) {
       // allowance of dx²/8 of film. Expansion opens holes before rupture.
       const film = 0.5 * dx * dx
       // Keep bubbles small on the coarser stream grid.
-      const size = min(dx, 0.125)
+      const size = min(dx, maxClusterCell)
       for (const layer of layers) {
         const age = t - layer.t
         if (age >= batches / 30) layer.end = 0
@@ -439,9 +447,9 @@ export function breakingFront(scene, shore, uniforms) {
             const radius = size * (0.135 + 0.145 * coverage + 0.11 * seed * seed)
             clusters.parcel.setXYZW(count, p[k], p[k + 1], p[k + 2], radius)
             clusters.roll.setXYZW(count, roll[r], roll[r + 1], spin * age, seed)
-            arm(clusters.left, count, j, neighbours[2 * j], -1, layer, dx)
-            arm(clusters.right, count, j, neighbours[2 * j + 1], 1, layer, dx)
-            clusters.foam.setXYZW(count++, coverage, smooth(2, 15, spin), gap[j], 0)
+            arm(clusters.left, count, j, neighbours[2 * j], -1, layer, dx, size)
+            arm(clusters.right, count, j, neighbours[2 * j + 1], 1, layer, dx, size)
+            clusters.foam.setXYZW(count++, coverage * (size / dx), smooth(2, 15, spin), gap[j], 0)
             continue
           }
           air[j] = 0

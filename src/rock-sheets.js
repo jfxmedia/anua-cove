@@ -313,7 +313,7 @@ export function rockSheets(shore) {
       })
     }
   }
-  function step(t, p, onFan) {
+  function step(t, p) {
     if (shore.last < last) reset()
     advance(fans, t)
     for (const f of fans) if (f.wall) climb(f, shore, t)
@@ -438,7 +438,6 @@ export function rockSheets(shore) {
       }
       fans.push(fan)
       a.loaded = true
-      onFan?.(fan)
       a.until = t + fan.life + 0.12 + 0.24 * random()
       shore.bubbles(x, z, 0.34 * power)
       if (!a.profile)

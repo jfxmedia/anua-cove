@@ -26,7 +26,6 @@ import { lipLiftGLSL, swashFrontGLSL } from './swash-front.js'
 import { bubblePatchGLSL, filmBlendGLSL } from './foam-relief.js'
 import { surfContact } from './surf-contact.js'
 import { rockSpray } from './spray.js'
-import { impactFroth } from './impact-froth.js'
 import { rockSheets } from './rock-sheets.js'
 import { rng, land, inset } from './coast.js'
 const waveVert =
@@ -1229,8 +1228,6 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   swash.spring?.study?.shade(plane.material, copy.material)
   let random = rng(1234)
   const wash = rockSpray(swash, compact)
-  const froth = impactFroth(waterScene, params, swash)
-  const frothEye = { x: 0, z: 0 }
   const sheets = rockSheets(swash)
   const lips = spillingCrests(waterScene, params, swash, sheets)
   const front = breakingFront(waterScene, swash, params)
@@ -1388,8 +1385,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   }
   function onBreak(hit) {
     const { x, y, z, t, power, nx, nz, wall } = hit
-    // The incoming and returning sheets share the breaker budget.
-    if (!breakers?.collide(hit)) froth.burst(hit)
+    // Keep the foam on the solved front and the actual climbing sheets.
+    // A rejected pressure patch still contributes air to the local wake.
+    breakers?.collide(hit)
     sheets.crossing(hit)
     if (power > 0.47) air.burst(x, y, z, t, power * 0.72, nx, nz)
     if (!wall) wavelets.wake.collide(x, z, t, power, nx, nz)
@@ -1403,12 +1401,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     u.flashBlend.value = flashes.advance(t, u.plankton.value, p)
     u.flashShift.value.set(flashes.shift.x, flashes.shift.z)
     entry.step(t, wavelets.wake)
-    froth.begin(t, p)
     breakers?.begin(t, p)
     wash.step(t, p, emit, onBreak, crossing)
-    sheets.step(t, p, froth.rock)
-    frothEye.x = p.x
-    frothEye.z = p.z
+    sheets.step(t, p)
     lips.step(t, p, collapse, breakers?.release)
     front.step(t, p)
     swash.spring?.study?.step(t, p, impact, wavelets.wake)
@@ -1487,7 +1482,6 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     surf.reset()
     wavelets.reset()
     wash.reset()
-    froth.reset()
     sheets.reset()
     lips.reset()
     front.reset()
@@ -1505,7 +1499,6 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     cull(view) {
       tiles.select(detail.select(view, swash.windowActive && swash.surfOrigin))
       if (detail.mesh.visible && !detail.mesh.parent) waterScene.add(detail.mesh)
-      froth.draw(frothEye, view)
       front.cull(view)
     },
     wavelets,

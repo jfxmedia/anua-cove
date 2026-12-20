@@ -208,8 +208,7 @@ test('A cobble spills forward, spreads and falls, with bounded strips and a refr
 test('a rising crest feeds one attached film, follows the slope and drains to the moving sea', () => {
   let level = 0.02
   const wet = [],
-    foam = [],
-    births = []
+    foam = []
   const wall = {
     x: 0,
     z: 0,
@@ -240,7 +239,7 @@ test('a rising crest feeds one attached film, follows the slope and drains to th
   function step(t, v) {
     shore.last = t
     shore.velocityZ.fill(v)
-    sheets.step(t, { x: 0, z: 0 }, (f) => births.push(f))
+    sheets.step(t, { x: 0, z: 0 })
     sheets.write(pos, film, 0, 8)
   }
   step(0, 0.46)
@@ -258,13 +257,14 @@ test('a rising crest feeds one attached film, follows the slope and drains to th
   assert(film.getY(mid + 5) > 0.5)
   assert(pos.array.every(Number.isFinite))
   step(0.34, 0)
+  assert.equal(sheets.fans.length, 1)
+  assert.equal(sheets.fans[0], f)
   assert(f.height < peak && f.height > 0)
   assert.equal(wet.length, 1)
   step(0.5, 0)
   step(0.6, 0)
   assert.equal(sheets.fans.length, 0)
   assert.equal(foam.length, 2)
-  assert.equal(births.length, 1)
 })
 
 test('a large wave carries the free rim above the last scanned ledge without a missing frame', () => {

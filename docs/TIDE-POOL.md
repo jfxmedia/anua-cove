@@ -83,7 +83,9 @@ The initial code and rendering references are in [Rendering](RENDERING.md), [Sur
 
 [Start above the eastern pools](https://anua-cove.jesf777.workers.dev/gpu/?start=east). Watch the two gaps on the seaward side through the set at about 19–21 seconds of simulation time. The entry starts at 16.4 seconds.
 
-The two pockets use the existing 18.75 cm eastern shallow-water grid. The bed in `src/coast.js` and the scanned boulders set the wet volume. The low saddles feed an asymmetric jet into each pool. The solver carries foam through the return flow. The spray pass checks for a fast inflow meeting a deepening water column. Edge bubbles are a visual approximation driven by depth, foam and current. Shell deposits are stationary.
+The two pockets use the existing 18.75 cm eastern shallow-water grid. The bed in `src/coast.js` and the scanned boulders set the wet volume. The low saddles feed an asymmetric jet into each pool. The solver carries foam through the return flow. A fast inflow meeting a deepening water column can trigger a local impact. The foam clumps start in opposing pairs within each cell. Their visible width is limited to the scale of a 12.5 cm cell. The strands between them thin with separation even while the moving front stays connected. Shell deposits are stationary.
+
+For a close check, run `node tools/water-clip.mjs pools` against the local build. At 18.65 s, look across the submerged slab between the two large boulders for pointed fins. Over the next half second, check that the whitewater spreads into both gaps without forming parallel rows.
 
 The shell meshes in `src/strand.js` are original parametric surfaces. The NACRE material generates markings in shell coordinates and uses the existing noise texture for variation. No external models or images are needed for these four forms. Broken valves use a fixed seed around hand-placed crevices. The existing rock scans share their normal and drainage maps. After sculpting the bed, regenerate the swell field with `node tools/wave-field.mjs` and follow the sky and bounce recipes in [Island](ISLAND.md) and [Architecture](ARCHITECTURE.md). The shell banks are excluded from the light bake.
 

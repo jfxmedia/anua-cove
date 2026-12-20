@@ -117,3 +117,22 @@ test('a spilling bore needs surface drop and slowing flow, and preserves the spr
   }
   pool.dispose()
 })
+
+test('the eastern shelf leaves gaps between foam caps while the moving front stays connected', () => {
+  const { pool, spring, field, mesh } = fixture()
+  const { i, draw, depth } = field(spring)
+  const before = depth.slice()
+  // At the entrainment threshold the rising front starts on a regular
+  // half-cell grid. Its outer caps should already transmit light.
+  for (const cell of [i, i + 1]) spring.churn.launch(cell, 0, 1, 0.01, 0.6, 0.4, 1, 0, 1, 0.51)
+  assert.equal(draw(0.04), 8)
+  const { leftArm, rightArm, foam } = mesh.geometry.attributes
+  assert.equal(spring.churn.layer.end, 18)
+  for (const [arm, j] of [[leftArm, 1], [rightArm, 4]]) {
+    assert(Math.abs(Math.abs(arm.getX(j)) - 0.5 * spring.dx) < 0.01)
+    assert(arm.getW(j) > 0 && arm.getW(j) < 0.5)
+    assert(foam.getX(j) > 0 && foam.getX(j) < 0.7)
+  }
+  assert.deepEqual(depth, before)
+  pool.dispose()
+})
