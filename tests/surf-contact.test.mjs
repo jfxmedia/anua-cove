@@ -195,7 +195,7 @@ test('separate folds can break together and carry their shared tangential drift'
   assert.equal(hits.length, 3)
 })
 
-test('spray inherits the moving waterline between survey cells and bounds steep rises', () => {
+test('a collision inherits the moving waterline between survey cells and bounds steep rises', () => {
   const spray = rockSpray(
     {
       cells: [],
@@ -221,19 +221,10 @@ test('spray inherits the moving waterline between survey cells and bounds steep 
   assert.equal(hits[0].y, 0.08)
   assert(Math.abs(hits[0].up - 0.7) < 1e-6)
   assert.equal(hits[1].up, 1.35)
-  assert(drops.length && drops.every((d) => d.y > 0.08 && d.vy > 0.7))
-  const split = drops.filter((d) => d.impulse)
-  assert(split.length > 0 && split.length % 2 === 0)
-  for (let j = 0; j < split.length; j += 2) {
-    const a = split[j],
-      b = split[j + 1]
-    assert.equal(a.t, b.t)
-    assert(a.vy < b.vy && a.r < b.r && a.vz !== b.vz)
-    assert(Math.abs(a.r ** 3 + b.r ** 3 - (a.impulse + b.impulse) ** 3) < 1e-16)
-  }
+  assert.equal(drops.length, 0)
 })
 
-test('high shear and a slowly rising eddy do not eject droplets at a rock or crest', () => {
+test('only a fast rising wave triggers a wall impact and neither rock nor crest emits drops', () => {
   const s = flat(24)
   const i = 12 + 9 * s.w
   const p = { x: 0, z: 0 }
@@ -258,9 +249,10 @@ test('high shear and a slowly rising eddy do not eject droplets at a rock or cre
     s.velocityZ[i] = -speed
     s.contact.signal[4 * i + 3] = Math.round(128 + 252 * rate)
     for (let j = 0; j < 90; j++) spray.step(3 * k + j / 30, p, (d) => drops.push(d))
-    if (k < 2) assert.equal(drops.length, 0)
+    if (k < 2) assert.equal(spray.contacts, 0)
   }
-  assert(spray.total > 0 && spray.lipTotal > 0)
+  assert(spray.contacts > 0)
+  assert.equal(drops.length, 0)
 })
 
 test('a redirected current can strike the lee side of a rock once, only while rising', () => {
@@ -303,7 +295,7 @@ test('a redirected current can strike the lee side of a rock once, only while ri
   assert.equal(hits.length, 1)
 })
 
-test('a moving tile keeps world history, clears sand before foam and never replays spray', () => {
+test('a moving tile keeps world history, clears sand before foam and never replays a collision', () => {
   const s = flatAtlas()
   const { image: atlas } = s.atlas
   const field = surfContact(s)
@@ -347,8 +339,7 @@ test('a moving tile keeps world history, clears sand before foam and never repla
   tick(0.065, field.advance(p))
   assert.equal(hits.length, 1)
   assert.equal(hits[0].wall, false)
-  assert(drops.some((d) => d.vx > 0) && drops.some((d) => d.vx < 0))
-  assert(drops.every((d) => d.vy < 1.55))
+  assert.equal(drops.length, 0)
   const initial = sample()
   assert(initial[2] > 100 && initial[3] === 255)
   p.x = 0.25

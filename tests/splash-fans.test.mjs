@@ -22,12 +22,7 @@ function fixture(impacts = []) {
   const film = pos.clone()
   const births = []
   function draw(t) {
-    sheets.step(
-      t,
-      hit,
-      () => {},
-      (f) => births.push(f),
-    )
+    sheets.step(t, hit, (f) => births.push(f))
     return sheets.write(pos, film, 0, rows)
   }
   return { sheets, pos, film, draw, births }

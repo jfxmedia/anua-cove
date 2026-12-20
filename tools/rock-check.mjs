@@ -1,4 +1,4 @@
-// Each image pair uses the same time, player, previous spray and shore flow.
+// Each image pair uses the same time, player, previous impacts and shore flow.
 // Only one input to shading changes. The final pair has the six accumulated
 // wetness layers cleared while keeping the existing immediate wet edge.
 import { launch } from './browser.mjs'
@@ -51,7 +51,7 @@ try {
   console.log('Cold start', result)
   assert.deepEqual(result.location, [5.85, -7.84, false])
   assert.equal(result.gi, 'off')
-  assert(result.drops > 0 && result.steps > 80 && result.settings.wavelets === 2)
+  assert(result.steps > 80 && result.settings.wavelets === 2)
   const grab = (name) => page.screenshot({ path: dir + '/' + name + '.png' })
   const diff = async (a, b) => {
     const pixels = async (file) =>
@@ -93,7 +93,7 @@ try {
       player.reset()
       Object.assign(player, { x, z, third: false })
       // Let the porous face see several earlier wave cycles. Evolve the
-      // spray and local height field at 20 and 60 Hz for the last 1.75 s.
+      // impacts and local height field at 20 and 60 Hz for the last 1.75 s.
       for (let k = 80; k > 0; k--) s.update(t - 1.75 - 0.08 * k, h)
       for (let k = 35; k > 0; k--) {
         const time = t - 0.05 * k
@@ -144,13 +144,13 @@ try {
         count,
         wet,
         film,
-        spray: water.wash.total,
+        waterContacts: water.wash.contacts,
         ...w.stats,
         gl: renderer.getContext().getError(),
       }
     }, pose)
     console.log(name, state)
-    assert(state.peakMm > 5 && state.rmsMm > 0.4 && state.solid > 0 && state.drops > 0 && state.wet > 0)
+    assert(state.peakMm > 5 && state.rmsMm > 0.4 && state.solid > 0 && state.waterContacts > 0 && state.wet > 0)
     assert.equal(state.gl, 0)
     await grab(name)
     const other = name === 'rocks' ? 'without-wavelets' : 'without-history'

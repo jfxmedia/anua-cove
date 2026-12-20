@@ -38,6 +38,33 @@ float lipLift(float depth,float air,float rise){
 }
 `
 
+export const filmShapeGLSL = `
+// Convert the local air column to coverage before sampling the web.
+// Use the same rule on an incoming sheet and in backwash. Only air in
+// the top few cm can support surface froth. A fresh roller can pack it
+// much more tightly than the same volume dispersed over draining sand.
+float filmPacking(float air,float depth,float impact,float raft,float fresh){
+ float wet=smoothstep(.0006,.005,depth);
+ float supply=max(air,raft*.34)*(.38+.62*smoothstep(.0,.032,depth));
+ float carried=.85*supply/(.19+supply);
+ float breaking=max(smoothstep(.018,.84,impact),.71*fresh);
+ return wet*mix(carried,.94,breaking);
+}
+// Alpha in the one-metre tile ranks the order in which the holes close.
+// The distribution is approximately normal. Blur the threshold with
+// pixel size, then approach area coverage as even large gaps disappear.
+// Return covered area and a rounded height across each remaining wall.
+vec2 perforatedFilm(float load,float rank,float pixel){
+ float edge=(load-.5)*(2.46+2.9*(load-.5)*(load-.5));
+ float h=rank+edge;
+ float blur=.105+min(1.15,34.*pixel);
+ float wall=smoothstep(-blur,blur,h)*smoothstep(.0,.12,load);
+ float crown=smoothstep(-blur,.98+blur,h);
+ float resolve=1.-smoothstep(.012,.062,pixel);
+ return vec2(mix(load,wall,resolve),mix(load,crown,resolve)*wall);
+}
+`
+
 // The advancing toe of a thin sheet on sand, below the scale of the
 // breaking crest mesh. Return the extra surface slope, roll and contact.
 export const swashFrontGLSL = `
@@ -109,30 +136,7 @@ float filmExposure(float face,float rise,vec2 slope,vec2 velocity){
  return 1.-face*smoothstep(.012,.094,rise)*smoothstep(.01,.084,lift);
 }
 
-// Convert the local air column to coverage before sampling the web.
-// Use the same rule on an incoming sheet and in backwash. Only air in
-// the top few cm can support surface froth. A fresh roller can pack it
-// much more tightly than the same volume dispersed over draining sand.
-float filmPacking(float air,float depth,float impact,float raft,float fresh){
- float wet=smoothstep(.0006,.005,depth);
- float supply=max(air,raft*.34)*(.38+.62*smoothstep(.0,.032,depth));
- float carried=.85*supply/(.19+supply);
- float breaking=max(smoothstep(.018,.84,impact),.71*fresh);
- return wet*mix(carried,.94,breaking);
-}
-// Alpha in the one-metre tile ranks the order in which the holes close.
-// The distribution is approximately normal. Blur the threshold with
-// pixel size, then approach area coverage as even large gaps disappear.
-// Return covered area and a rounded height across each remaining wall.
-vec2 perforatedFilm(float load,float rank,float pixel){
- float edge=(load-.5)*(2.46+2.9*(load-.5)*(load-.5));
- float h=rank+edge;
- float blur=.105+min(1.15,34.*pixel);
- float wall=smoothstep(-blur,blur,h)*smoothstep(.0,.12,load);
- float crown=smoothstep(-blur,.98+blur,h);
- float resolve=1.-smoothstep(.012,.062,pixel);
- return vec2(mix(load,wall,resolve),mix(load,crown,resolve)*wall);
-}
+${filmShapeGLSL}
 
 // Two staggered drifts keep the cells moving through a reset.
 vec2 driftingBeads(vec2 p,vec2 travel,float phase,float clock,float pixelWidth){

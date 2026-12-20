@@ -36,7 +36,7 @@ function fixture() {
       }
     }
     function draw(age = 0.024) {
-      front.step(1 + age, eye, () => {})
+      front.step(1 + age, eye)
       front.cull()
       return mesh.geometry.instanceCount
     }

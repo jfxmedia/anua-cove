@@ -35,17 +35,17 @@ test('small, uneven collisions carry froth with the dominant sheet and reject a 
   pool.dispose()
 })
 
-test('eight moving foam folds share one draw with their beads and follow a sloped waterline', () => {
+test('eight moving foam folds share one draw without bead quads and follow a sloped waterline', () => {
   const scene = new Scene()
   const froth = impactFroth(scene, {}, { level: (x, z, t) => 0.1 * x - 0.2 * z + 0.04 * t })
   const [mesh] = scene.children
   const { geometry: g } = mesh
-  assert.equal(g.index.count / 3, 8 * (32 + 14 * 2))
+  assert.equal(g.index.count / 3, 8 * 32)
+  assert.equal(g.attributes.position.count, 8 * 25)
   froth.begin(2)
   froth.burst(hit)
   froth.rock({ ...hit, x: 0.04, lift: 0.6, fade: 0.7, vx: 0, vz: 0.3 })
   froth.rock({ ...hit, x: 1, lift: 0.6, fade: 0.4, vx: 0, vz: 0.3 })
-  froth.rock({ ...hit, x: 2, burst: true, fade: 0.7, vx: 0, vz: 0.3 })
   froth.begin(2.1)
   froth.draw(hit, { intersectsSphere: () => false })
   assert.equal(g.instanceCount, 0)
@@ -63,7 +63,7 @@ test('eight moving foam folds share one draw with their beads and follow a slope
   assert(!mesh.visible)
 })
 
-test('spray reads upstream momentum only through a wet, open neighbour', () => {
+test('a rock impact reads upstream momentum only through a wet, open neighbour', () => {
   const w = 16,
     n = w * 12,
     i = w * 5 + 8,

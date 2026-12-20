@@ -51,6 +51,12 @@ float filmGain(float phase,vec2 separation){
  float apart=smoothstep(.000004,.0036,dot(separation,separation));
  return inversesqrt(1.-2.*phase*(1.-phase)*apart);
 }
+// Sand and water see the same openings, even when the camera moves.
+// Keep the fine colour variation independent of the shared wall shape.
+float drainageRank(float a,float b,float clock,vec4 paths){
+ float weight=smoothstep(0.,1.,clock);
+ return (mix(a,b,weight)-.5)*5.65*filmGain(weight,paths.xy-paths.zw);
+}
 // A high alpha means a persistent cap. Let each cap drain before deciding
 // which surface is exposed. Only soften the tie between similar heights.
 vec4 exposedCap(vec4 a,vec4 b,float phase,float supply){

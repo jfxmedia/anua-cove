@@ -24,7 +24,6 @@ function beach(compact = false, uniforms = {}) {
   depth.fill(0.06)
   u.fill(0)
   v.fill(0)
-  const drops = []
   function face(j, ahead = -0.44) {
     depth[j - w] = 0.08
     depth[j + w] = 0.04
@@ -33,11 +32,11 @@ function beach(compact = false, uniforms = {}) {
   }
   function draw(age) {
     pool.waterline.set(depth)
-    front.step(1 + age, eye, (d) => drops.push(d))
+    front.step(1 + age, eye)
     front.cull()
     return (pool.roller.front.layer?.end ?? 0) / 3
   }
-  return { pool, mesh, drops, face, draw, i, w, front, shore }
+  return { pool, mesh, face, draw, i, w, front, shore }
 }
 
 test('only an active wet compression launches a skin, independently of old foam', () => {
@@ -399,20 +398,19 @@ test('scattered parcels keep their centre and lose coverage as the sheet expands
   pool.dispose()
 })
 
-test('stretched links tear irreversibly and release moving drops only once', () => {
-  const { pool, mesh, drops, face, draw, i } = beach()
+test('stretched links tear irreversibly and retire the detached parcel', () => {
+  const { pool, mesh, face, draw, i } = beach()
   face(i)
   pool.roller.feed(pool, i, 1)
   assert.equal(draw(0.02), 2)
   const layer = pool.roller.front.layer
   layer.velocity[0] = 2.1
   assert.equal(draw(0.06), 1)
-  assert.equal(drops.length, 1)
-  assert(Math.abs(drops[0].vx - 2.1) < 1e-6)
-  assert(Math.abs(drops[0].vy - (layer.velocity[1] - 9.81 * 0.06)) < 1e-6)
+  assert.equal(layer.air[0], 0)
+  assert.equal(mesh.geometry.instanceCount, 3)
   layer.velocity[0] = 0
   assert.equal(draw(0.061), 1)
-  assert.equal(drops.length, 1)
+  assert.equal(layer.air[0], 0)
   assert.equal(draw(0.4), 0)
   assert.equal(mesh.geometry.instanceCount, 0)
   assert(!mesh.visible)

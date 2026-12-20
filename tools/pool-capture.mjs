@@ -50,9 +50,8 @@ try {
         return {
           t,
           gl: renderer.getContext().getError(),
-          spray: view.water.wash.total,
+          waterContacts: view.water.wash.contacts,
           surface: [-5, -3, -1, 0].map((z) => view.swash.level(-2, z, t)),
-          crests: view.water.wash.lipTotal,
           depth: pool.model.depth[pool.index(-7.94, -1.24)],
           inletDepth: pool.model.depth[i],
           inletVelocity: pool.model.v[i],
@@ -69,7 +68,7 @@ try {
     assert.deepEqual(errors, [])
     assert.equal(r.gl, 0)
   }
-  assert(log.at(-1).crests > 0 && log.at(-1).spray > 0)
+  assert(log.at(-1).waterContacts > 0)
   if (!rollers)
     assert(log.some((r) => r.inletVelocity > 0.4) && log.some((r) => r.inletVelocity < -0.22))
   assert(log.every((r) => !r.skipped))

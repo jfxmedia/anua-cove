@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { readProfiles } from './gpu-profile.mjs'
 import { bubblePatchGLSL, filmBlendGLSL } from '../src/foam-relief.js'
 import { lipLiftGLSL, swashFrontGLSL } from '../src/swash-front.js'
+import { shoreRayGLSL } from '../src/shore-light.js'
 import { lipFoamGLSL } from '../src/spilling.js'
 
 export async function checkSwashFront(page) {
@@ -14,6 +15,7 @@ export async function checkSwashFront(page) {
     ${lipLiftGLSL}
     ${bubblePatchGLSL}
     ${filmBlendGLSL}
+    ${shoreRayGLSL}
     ${lipFoamGLSL}
     void main(){
       uint i=gl_GlobalInvocationID.x;
@@ -165,13 +167,37 @@ export async function checkSwashFront(page) {
         value=vec4(lipLift(d,.25,.11),lipLift(d,.0,.11),
                    lipLift(d,.25,-.11),lipLift(d,.25,.0));
       }
+      if(k==33){
+        float d=float(i)*.001;
+        // Moving the sun from east to west has to reverse the sampled
+        // offset. A crest adds its air path even at the waterline.
+        vec3 sun=vec3(.6,.8,0.);
+        value=vec4(shoreRay(sun,d,.0).x,shoreRay(sun,d,.012).x,
+                   shoreRay(vec3(-.6,.8,0.),d,.012).x,shoreRay(sun,d,.012).y);
+      }
+      if(k==34){
+        float f=float(i)/127.;
+        vec2 openCell=perforatedFilm(.48,-1.5,.003);
+        vec2 wall=perforatedFilm(.48,1.5,.003);
+        value=vec4(filmTransmission(openCell.x,.48,0.,f,.8),
+                   filmTransmission(wall.x,.48,0.,f,.8),
+                   filmTransmission(wall.x,.48,.8,f,.8),
+                   filmTransmission(wall.x,.48,.8,f,0.));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 33)
+  const rows = await readProfiles(page, shader, 35)
   assert(rows[29].every((v) => v === 0))
   assert(rows[21].every((v) => v === 0))
   for (let i = 0; i < 128; i++) {
     const [lip, dryAir, ebb, stall] = rows[32].slice(i * 4, i * 4 + 4)
+    const [bed, raised, opposite, along] = rows[33].slice(i * 4, i * 4 + 4)
+    assert(Math.abs(bed - i * .0006 / Math.sqrt(1.333 ** 2 - .36)) < 1e-6)
+    assert(Math.abs(raised - bed - .009) < 1e-6 && raised === -opposite && along === 0)
+    const [hole, litWall, packed, dark] = rows[34].slice(i * 4, i * 4 + 4)
+    assert(hole === 1 && dark === 1)
+    if (i === 0) assert(litWall === 1 && packed === 1)
+    else assert(packed > 0 && packed < litWall && litWall < hole)
     assert(dryAir === 0 && ebb === 0 && stall === 0)
     assert(lip >= 0 && lip <= 0.011001 && lip <= i * 0.000521)
     if (i <= 4 || i >= 52) assert.equal(lip, 0)

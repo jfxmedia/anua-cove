@@ -20,14 +20,13 @@ import { entryProfile, stoneEntry, throwSpray } from './stone-entry.js'
 import { spillingCrests } from './spilling.js'
 import { breakerPatches } from './breaker-patches.js'
 import { breakingFront } from './breaking-front.js'
-import { driftPeriod } from './foam-drift.js'
+import { beachPathsGLSL, driftPeriod } from './foam-drift.js'
 import { faceScale } from './swash-roller.js'
 import { lipLiftGLSL, swashFrontGLSL } from './swash-front.js'
 import { bubblePatchGLSL, filmBlendGLSL } from './foam-relief.js'
 import { surfContact } from './surf-contact.js'
 import { rockSpray } from './spray.js'
 import { impactFroth } from './impact-froth.js'
-import { impactSpray } from './impact-spray.js'
 import { rockSheets } from './rock-sheets.js'
 import { rng, land, inset } from './coast.js'
 const waveVert =
@@ -134,25 +133,7 @@ float distanceToEye(vec2 uv){
 }
 ${undersideGLSL}
 ${swashFrontGLSL}
-// The solved beach packs two displacements and the instantaneous velocity
-// alongside the water height. Linear texture filtering works on both bytes.
-vec2 flowPair(vec2 uv){
- vec4 q=textureLod(poolMap,uv,0.);
- return q.rb*65280.+q.ga*255.-32768.;
-}
-vec4 beachPaths(vec2 p){
- vec2 dims=vec2(textureSize(poolMap,0));
- float ppm=(dims.x-springWidth)/(3.*(poolSize.x+sandSize.x));
- // Match Swash.writeBasins and writeWindow. The second spring
- // rectangle carries real sediment, including the clear river mouth.
- vec2 at=vec2(dims.x-springWidth,2.*springHeight)+(p+sandOffset)*ppm;
- vec2 stride=vec2(0.,sandSize.y*ppm);
- if(inWindow(p)){
-   at=vec2(3.*poolSize.x*ppm,dims.y-windowSize.y*8.)+(p-surfOrigin)*8.;
-   stride=vec2(windowSize.x*8.,0.);
- }
- return vec4(flowPair(at/dims),flowPair((at+stride)/dims))/16384.;
-}
+${beachPathsGLSL}
 // Blend the samples, never the coordinates. Each path restarts only
 // while hidden. The outer sea and stream retain their own flow clocks.
 vec3 filmAt(vec2 p,vec2 v,float rate,float scale,float seed,vec4 paths,float phase,float beach){
@@ -908,7 +889,7 @@ void main(){
      vec2 aPos=p-paths.xy,bPos=p-paths.zw;
      float left=foamAt(aPos,lod).a;
      float right=foamAt(bPos,lod).a;
-     webRank=(mix(left,right,exchange)-.5)*5.65*filmGain(exchange,paths.xy-paths.zw);
+     webRank=drainageRank(left,right,q,paths);
      // Vary the width along a crest. At impact the thick fold can bridge
      // a window, but a depleting marker can only leave a narrower thread.
      float fold=smoothstep(.08,.82,impact);
@@ -927,10 +908,6 @@ void main(){
      float shelter=1.-.35*foot;
      vec3 scatterLight=fill*(.66+.29*tuft)+ivory*(.28+.75*tuft+.21*web)*shelter;
      white=mix(white,scatterLight,webWeight);
-     // Occlusion by the aerated water softens the bed inside the
-     // openings. Keep it broad so the individual cells cast no rim.
-     float shade=packingAir*smoothstep(.001,.02,column)*vis;
-     water*=1.-vec3(.40,.30,.21)*shade;
      foam=mix(foam,cover*sat(foamAmount),webWeight);
    }else foam*=1.-webWeight;
  }
@@ -1252,13 +1229,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   swash.spring?.study?.shade(plane.material, copy.material)
   let random = rng(1234)
   const wash = rockSpray(swash, compact)
-  const mistDrops = impactSpray(waterScene, params)
   const froth = impactFroth(waterScene, params, swash)
-  function rockHit(fan) {
-    mistDrops.rock(fan)
-    froth.rock(fan)
-  }
-  const sprayEye = { x: 0, z: 0 }
+  const frothEye = { x: 0, z: 0 }
   const sheets = rockSheets(swash)
   const lips = spillingCrests(waterScene, params, swash, sheets)
   const front = breakingFront(waterScene, swash, params)
@@ -1307,7 +1279,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
         vec3 v=mat3(viewMatrix)*flight.xyz;
         vec2 motion=v.xy+eye.xy*(v.z/max(.02,p.w));
         float speed=length(motion);
-        // Match the fine spray's 5 ms shutter on hard impacts. Keep
+        // Use a 5 ms shutter for thrown stones and footsteps. Keep
         // the old size ceiling and minimum radius for subpixel drops.
         float shutter=mix(.0018,.0025,smoothstep(.55,1.8,speed));
         stretch=vec3(motion/max(.001,speed),min(1.35,shutter*speed/max(radius,.002)));
@@ -1347,10 +1319,10 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   // submerged fragments, while the base depth rejects scenery in front.
   particles.renderOrder = 2
   waterScene.add(particles)
-  // The build-time material catalogue has no device. Both patch draws
-  // reuse materials already in the catalogue.
+  // The build-time material catalogue has no device. The patch draw
+  // reuses the material of the spilling lip.
   const breakers = renderer.breakers
-    ? breakerPatches(renderer, waterScene, swash, lips.material, particles.material)
+    ? breakerPatches(renderer, waterScene, swash, lips.material)
     : null
   let index = 0,
     total = 0
@@ -1404,42 +1376,23 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   const emit = (d) => {
     if (drops.length < count - 100) drops.push(d)
   }
-  function collapse(x, z, t, power, vx, vz, rise, y) {
+  function collapse(x, z, t, power, vx, vz, y) {
     if (y <= land(x, z) + 0.006) return
     const stone = swash.rocks.at(x, z)
     if (stone && stone[0] < y && stone[1] >= y) return
-    // A plunging lip throws a forward fringe where the sheet lands.
-    // Reuse the impact pool and the same spatial de-duplication as rocks.
-    const speed = Math.hypot(vx, vz)
-    if (power > 0.56 && speed > 0.18) {
-      mistDrops.spill(x, y, z, t, vx, vz, speed, power, rise)
-      if (rise > 0.35) haze.burst(x, y, z, t, power)
-    }
+    // Retain the water entry and its submerged air without launching
+    // an additional cloud of airborne particles on every collapse.
     swash.bubbles(x, z, 0.5 * power)
     air.burst(x, y, z, t, power, vx, vz)
     wavelets.wake.aerate(x, z, t, power, vx, vz)
-    emit({
-      x,
-      y,
-      z,
-      t,
-      vx,
-      vy: 1.38 * power,
-      vz,
-      r: 0.005,
-      natural: true,
-    })
   }
   function onBreak(hit) {
     const { x, y, z, t, power, nx, nz, wall } = hit
-    mistDrops.burst(hit)
-    // The two colliding sheets share the breaking-lip compute budget.
-    // Keep the analytic mist and use the lighter folds outside that budget.
+    // The incoming and returning sheets share the breaker budget.
     if (!breakers?.collide(hit)) froth.burst(hit)
     sheets.crossing(hit)
     if (power > 0.47) air.burst(x, y, z, t, power * 0.72, nx, nz)
-    if (wall) haze.burst(x, y, z, t, power)
-    else wavelets.wake.collide(x, z, t, power, nx, nz)
+    if (!wall) wavelets.wake.collide(x, z, t, power, nx, nz)
     wavelets.wake.aerate(x, z, t, power, wall ? nx : 0, wall ? nz : 0)
   }
   function step(t, p) {
@@ -1450,16 +1403,15 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     u.flashBlend.value = flashes.advance(t, u.plankton.value, p)
     u.flashShift.value.set(flashes.shift.x, flashes.shift.z)
     entry.step(t, wavelets.wake)
-    mistDrops.begin(t)
     froth.begin(t, p)
     breakers?.begin(t, p)
     wash.step(t, p, emit, onBreak, crossing)
-    sheets.step(t, p, emit, rockHit)
-    sprayEye.x = p.x
-    sprayEye.z = p.z
+    sheets.step(t, p, froth.rock)
+    frothEye.x = p.x
+    frothEye.z = p.z
     lips.step(t, p, collapse, breakers?.release)
-    front.step(t, p, emit)
-    swash.spring?.study?.step(t, p, impact, emit, wavelets.wake)
+    front.step(t, p)
+    swash.spring?.study?.step(t, p, impact, wavelets.wake)
     haze.step(t)
     air.step(t, p, wavelets.wake)
     drifting.step(t)
@@ -1497,7 +1449,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
           if (floor > surface) deposit(X, Z, d.r, t)
           else if (d.r > 0.0034 && (!stone || surface > stone[1] || surface < stone[0])) {
             const speed = Math.min(1.55, (9.81 * age - d.vy) * 0.53)
-            const strength = Math.min(1.23, (d.impulse ?? d.r) * 93 * speed)
+            const strength = Math.min(1.23, d.r * 93 * speed)
             if (strength > 0.115) {
               wavelets.disturb(X, Z, strength, true)
               swash.bubbles(X, Z, strength)
@@ -1510,7 +1462,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
       spray[n * 3] = X
       spray[n * 3 + 1] = y
       spray[n * 3 + 2] = Z
-      // A few drops carry a still-flashing population out of the lip.
+      // Splashes can carry a still-flashing population out of the water.
       // Use the launch site, so crossing the mouth in flight cannot relight it.
       flight[n * 4] = d.vx
       flight[n * 4 + 1] = d.vy - 9.81 * age
@@ -1535,7 +1487,6 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     surf.reset()
     wavelets.reset()
     wash.reset()
-    mistDrops.reset()
     froth.reset()
     sheets.reset()
     lips.reset()
@@ -1554,8 +1505,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     cull(view) {
       tiles.select(detail.select(view, swash.windowActive && swash.surfOrigin))
       if (detail.mesh.visible && !detail.mesh.parent) waterScene.add(detail.mesh)
-      mistDrops.draw(sprayEye, view)
-      froth.draw(sprayEye, view)
+      froth.draw(frothEye, view)
       front.cull(view)
     },
     wavelets,

@@ -3,6 +3,28 @@
 // Each phase restarts while invisible, bounding strain on long currents.
 export const driftPeriod = 0.75
 
+export const beachPathsGLSL = `
+// The solved beach packs two displacements and the instantaneous velocity
+// alongside the water height. Linear texture filtering works on both bytes.
+vec2 flowPair(vec2 uv){
+ vec4 q=textureLod(poolMap,uv,0.);
+ return q.rb*65280.+q.ga*255.-32768.;
+}
+vec4 beachPaths(vec2 p){
+ vec2 dims=vec2(textureSize(poolMap,0));
+ float ppm=(dims.x-springWidth)/(3.*(poolSize.x+sandSize.x));
+ // Match Swash.writeBasins and writeWindow. The second spring
+ // rectangle carries real sediment, including the clear river mouth.
+ vec2 at=vec2(dims.x-springWidth,2.*springHeight)+(p+sandOffset)*ppm;
+ vec2 stride=vec2(0.,sandSize.y*ppm);
+ if(inWindow(p)){
+   at=vec2(3.*poolSize.x*ppm,dims.y-windowSize.y*8.)+(p-surfOrigin)*8.;
+   stride=vec2(windowSize.x*8.,0.);
+ }
+ return vec4(flowPair(at/dims),flowPair((at+stride)/dims))/16384.;
+}
+`
+
 function fields(n) {
   return Array.from({ length: 4 }, () => new Float32Array(n))
 }

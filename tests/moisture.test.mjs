@@ -284,7 +284,7 @@ test('foot contact comes from stride distance, goes quiet in flight and resumes 
   )
   assert.equal(hits[3][4], hits[4][4])
 })
-test('rising water can throw spray off the exposed face but never off an empty water tile', () => {
+test('rising water strikes an exposed face but never an empty water tile', () => {
   const s = new Swash()
   s.flow.bake()
   assert.equal(rockSpray(s, false).sites.length, 0)
@@ -296,12 +296,12 @@ test('rising water can throw spray off the exposed face but never off an empty w
   for (let j = 0; j <= 200; j++) {
     const t = j / 25
     s.update(t)
-    spray.step(t, { x: 0, z: 0 }, (d) => {
-      assert(d.y > land(d.x, d.z) - 0.02 && d.vy > 0)
-      assert(tide(d.x, d.z, t) > tide(d.x, d.z, t - 0.08))
+    spray.step(t, { x: 0, z: 0 }, assert.fail, (e) => {
+      assert(e.y > land(e.x, e.z) - 0.02 && e.up > 0 && e.wall)
+      assert(tide(e.x, e.z, t) > tide(e.x, e.z, t - 0.08))
     })
   }
-  assert(spray.total > 0)
+  assert(spray.contacts > 0)
   spray.reset()
-  assert.equal(spray.total, 0)
+  assert.equal(spray.contacts, 0)
 })

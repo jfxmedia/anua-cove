@@ -358,7 +358,7 @@ export function breakingFront(scene, shore, uniforms) {
     field.setXYZW(at, x, y, z, hold * (1 - smooth(0.54, 1.04 ** 2, strain)))
   }
   let count = 0
-  function step(t, eye, emit) {
+  function step(t, eye) {
     count = 0
     for (const { pool, layers } of sources) {
       const { dx, solid, waterline, model } = pool
@@ -443,19 +443,6 @@ export function breakingFront(scene, shore, uniforms) {
             arm(clusters.right, count, j, neighbours[2 * j + 1], 1, layer, dx)
             clusters.foam.setXYZW(count++, coverage, smooth(2, 15, spin), gap[j], 0)
             continue
-          }
-          if (air[j] > 0.45 && gap[j] > 0.02) {
-            emit({
-              x: p[k],
-              y: p[k + 1],
-              z: p[k + 2],
-              t,
-              vx: velocity[k],
-              vy: velocity[k + 1] - gravity * age,
-              vz: velocity[k + 2],
-              r: 0.002 + air[j] * 0.0026,
-              natural: true,
-            })
           }
           air[j] = 0
         }

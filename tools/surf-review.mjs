@@ -49,6 +49,15 @@ let html = await readFile(root + 'compare.html', 'utf8')
 if (wavelets) {
   const trace = await readFile(root + 'trace.js', 'utf8')
   html = html.replace('<script src="trace.js"></script>', () => '<script>' + trace + '</script>')
+} else {
+  // The archived pair shows rock impacts. Fresh captures use a falling stone.
+  const { frames } = JSON.parse(await readFile(root + 'high/checks.json', 'utf8'))
+  if (frames.find((f) => f.name === 'pool')?.stones === 1) {
+    html = html.replace(
+      /Watch the two impact points on the boulder\.[^']+/,
+      'Look for the faint mist just above the stone’s entry. The same drops and foam appear in both frames.',
+    )
+  }
 }
 await writeFile(
   wavelets ? '../Anua-Rock-Pools.html' : process.argv[2] || '../Anua-Cove-water.html',

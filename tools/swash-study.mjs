@@ -53,17 +53,16 @@ for (const mobile of [false]) {
       if (!rock || rock[1] < 0.115 || rock[1] > 0.31) continue
       sites.push({ x, z, top: rock[1], normal: 0, set: 0 })
     }
-  let drops = 0,
-    prev = 0,
+  let prev = 0,
     drained = 0
   for (let j = 0; j <= 32 * 30; j++) {
     const t = j / 30
     s.update(t)
-    spray.step(t, p, () => drops++)
+    spray.step(t, p, () => {})
     if (j % 3) continue
     const q = {
       t,
-      drops: drops - prev,
+      contacts: spray.contacts - prev,
       runoff: spray.drips - drained,
       ledge: s.level(-8.85, -2.45, t) - s.rocks.at(-8.85, -2.45)[1],
       volume: m.volume(),
@@ -76,7 +75,7 @@ for (const mobile of [false]) {
         j < 0 ? 0 : m.c[j],
       ]),
     }
-    prev = drops
+    prev = spray.contacts
     drained = spray.drips
     if (t < 12 || (t > 14 && t < 24)) {
       let over = 0
@@ -88,7 +87,7 @@ for (const mobile of [false]) {
       q.over = over
     }
     if (j % 15 === 0)
-      console.log(t.toFixed(1), ...q.heights.map((z) => (z[0] * 100).toFixed(1)), q.over ?? '', drops)
+      console.log(t.toFixed(1), ...q.heights.map((z) => (z[0] * 100).toFixed(1)), q.over ?? '', spray.contacts)
     ledger.push(q)
   }
   const few = sites.filter((a) => !a.normal && a.set > 1)
@@ -97,7 +96,7 @@ for (const mobile of [false]) {
     return {
       start: a,
       end: c,
-      drops: l.reduce((s, k) => s + k.drops, 0),
+      contacts: l.reduce((s, k) => s + k.contacts, 0),
       runoff: l.reduce((s, k) => s + k.runoff, 0),
       peakLedgeDepth: Math.max(...l.map((k) => k.ledge)),
       peakSampleCount: Math.max(...l.map((k) => k.over || 0)),
@@ -131,7 +130,7 @@ for (const mobile of [false]) {
     slab: spray.ledges.filter((a) => Math.hypot(a.x + 9.27, a.z + 2.84) < 1.7).length,
   })
   await writeFile(process.env.SWASH_REPORT || 'docs/swim/swash.json', JSON.stringify(report))
-  assert(few.length > 0 && energetic.drops > calm.drops && energetic.runoff > 0)
+  assert(few.length > 0 && energetic.contacts > calm.contacts && energetic.runoff > 0)
   assert(b.stats.skipped === 0 && b.stats.infiltrated > 0 && b.trails.emitted > 0)
   assert(ledger.some((r) => r.heights[0][0] > 0.018 && r.heights[3][0] < 0.003))
   assert(ledger.some((r) => r.heights[2][0] < 0.001 && r.heights[2][1] > 0.65))

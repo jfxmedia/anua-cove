@@ -153,13 +153,13 @@ swellTest('a large advancing set releases over the shelf before the sand takes o
   }
   assert(releases.length > 0 && releases[0].gap > 0.04)
   assert.equal(impacts.length, 1)
-  const [, landing, t, , , , rise] = impacts[0]
+  const [u, landing, t, , , , level] = impacts[0]
   // Follow the detached tip. Later particles leave a moving contour
   // that can overtake that first parcel of water while it is falling.
   const tip = releases[0]
   assert(t > releases.at(-1).t && landing > tip.v)
   assert(Math.abs(landing - tip.v - tip.vz * (t - tip.t)) < 1e-6)
-  assert(rise > 0 && rise <= 1.5)
+  assert.equal(level, tide(u, landing, t))
 })
 
 test('a fresh sand bore carries its lip and falling particles between current map updates', () => {

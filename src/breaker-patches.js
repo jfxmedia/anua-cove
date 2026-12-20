@@ -14,11 +14,9 @@ const perPatch = 3 * trianglesPerPatch
 const capacity = patchLimit * particlesPerPatch
 const attribute = (n) => new T.BufferAttribute(new Float32Array(capacity * n), n)
 
-export function breakerPatches(renderer, scene, swash, lipMaterial, dropMaterial) {
+export function breakerPatches(renderer, scene, swash, lipMaterial) {
   const xyz = attribute(3),
-    film = attribute(3),
-    flight = attribute(4),
-    radius = attribute(1)
+    film = attribute(3)
   const sheet = new T.Mesh(new T.BufferGeometry(), lipMaterial)
   sheet.geometry.setAttribute('position', xyz)
   sheet.geometry.setAttribute('film', film)
@@ -26,15 +24,10 @@ export function breakerPatches(renderer, scene, swash, lipMaterial, dropMaterial
   // skin and the rim wrapping down onto the second layer.
   sheet.geometry.setIndex(new T.BufferAttribute(new Uint32Array(patchLimit * perPatch), 1))
   sheet.renderOrder = 1
-  const drops = new T.Points(new T.BufferGeometry(), dropMaterial)
-  drops.geometry.setAttribute('position', xyz)
-  drops.geometry.setAttribute('flight', flight)
-  drops.geometry.setAttribute('radius', radius)
-  drops.renderOrder = 2
-  sheet.frustumCulled = drops.frustumCulled = false
-  sheet.visible = drops.visible = false
-  scene.add(sheet, drops)
-  const kernel = renderer.breakers([xyz, film, flight, radius], sheet.geometry.index)
+  sheet.frustumCulled = false
+  sheet.visible = false
+  scene.add(sheet)
+  const kernel = renderer.breakers([xyz, film], sheet.geometry.index)
   const slots = new Array(historySlots).fill(null)
   const data = new Float32Array(patchLimit * patchStride)
   const bounds = new T.Sphere(new T.Vector3(), 0.52)
@@ -46,7 +39,7 @@ export function breakerPatches(renderer, scene, swash, lipMaterial, dropMaterial
 
   function reset() {
     slots.fill(null)
-    sheet.visible = drops.visible = false
+    sheet.visible = false
     count = previousMask = 0
     time = last = -Infinity
   }
@@ -118,7 +111,7 @@ export function breakerPatches(renderer, scene, swash, lipMaterial, dropMaterial
       bounds.radius = 0.52 * s.scale * s.scale
       if (view && !view.intersectsSphere(bounds)) continue
       // Each group has a fixed 128 lanes. Thin the groups when their
-      // sixteen columns of bubbles would blend together on screen.
+      // sixteen columns of film would blend together on screen.
       // A stable per-impact sample keeps the selection fixed across ticks.
       if (s.contact && camera) {
         const width =
@@ -186,10 +179,9 @@ export function breakerPatches(renderer, scene, swash, lipMaterial, dropMaterial
       s.tick = Math.floor(tick)
       count++
     }
-    sheet.visible = drops.visible = count > 0
+    sheet.visible = count > 0
     if (!count) return
     sheet.geometry.setDrawRange(0, count * perPatch)
-    drops.geometry.setDrawRange(0, count * particlesPerPatch)
     kernel.update(data, count)
   }
   return {

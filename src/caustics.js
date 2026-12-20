@@ -72,17 +72,20 @@ void main(){
    tilt=(vec2(islandPath(p+dx).a,islandPath(p+dx.yx).a)-
          vec2(islandPath(p-dx).a,islandPath(p-dx.yx).a))*10.5;
  }
- vec3 wave=seaPulse(p,t);
+ float arrival;
+ vec3 film;
+ vec3 wave=waveSample(p,t,arrival,true,film);
  vec4 secondary=rippleAt(p);
  float local=smoothstep(.006,.084,wave.x-bed);
  float column=max(0.,wave.x-bed+secondary.z*local);
  vec2 gradient=seaGradient(p,t);
  vec4 wake=wakeMotion(p);
- float churn=clamp(max(secondary.w,wake.z+.66*wake.w)*local,0.,1.);
+ float surface=smoothstep(.002,.032,column);
+ float churn=clamp(max(secondary.w,wake.z+.66*wake.w)*surface,0.,1.);
  vec2 slope=lensSlope(p-.076*wake.xy,gradient,column,t);
  float creek=channelMix(p);
  if(creek>.0)slope=mix(slope,gradient+.48*windSlope(p,t),creek*springAt(p).b*.81);
- slope+=secondary.xy*local;
+ slope+=secondary.xy*surface;
  for(int i=0;i<7;i++){
   vec4 e=events[i];float age=t-e.z;
   if(age<.0||age>.34)continue;
@@ -95,10 +98,14 @@ void main(){
  float path=column/max(.36,-ray.y+dot(ray.xz,tilt));
  vec2 hit=p+ray.xz*path;
  vec3 st=shoreUV(p);
- float foam=shoreRead(shoreMap,p,0.).g*shoreMask(st);
- float broken=breakerStrength(wave,column,bed);
+ // Sand resolves the moving foam at much finer resolution than this
+ // grid. Hand off gradually, retaining clear-water refraction and wakes.
+ float resolved=film.z*(1.-smoothstep(.14,.42,column));
+ float foam=mix(shoreRead(shoreMap,p,0.).g*shoreMask(st),film.x,film.z);
+ float broken=max(breakerStrength(wave,column,bed),film.y);
+ float cover=max(foam,broken)*(1.-resolved);
  float facing=clamp(dot(n,sun)/max(.20,sun.y),0.,1.35);
- flux=facing*(1.-.76*max(max(foam,broken),.79*churn))*(1.-.12*min(1.,path));
+ flux=facing*(1.-.76*max(cover,.79*churn))*(1.-.12*min(1.,path));
  source=p;
  gl_Position=vec4((hit-causticCenter+vec2(0.,1.))/vec2(16.,20.),0.,1.);
 }`
@@ -117,10 +124,13 @@ uniform sampler2D causticMap;
 uniform vec2 causticCenter;
 uniform float causticQuality;
 float solarFocus(vec3 p,float d,float facing){
- if(causticQuality<.5||d<=.012||facing<=.001)return 1.;
+ if(causticQuality<.5||d<=.003||facing<=.001)return 1.;
  vec2 uv=(p.xz-causticCenter+vec2(16.,21.))/vec2(32.,40.);
  vec2 edge=min(uv,1.-uv)*vec2(32.,40.);
- float amount=smoothstep(.016,.29,d)*(1.-smoothstep(2.2,5.5,d))*smoothstep(.10,.43,sun.y);
+ // Let disturbed water defocus the sun in a centimetre-deep sheet.
+ // Ease in with depth to avoid tracing the waterline on the dry bank.
+ float focus=.58*smoothstep(.003,.052,d)+.42*smoothstep(.052,.29,d);
+ float amount=focus*(1.-smoothstep(2.2,5.5,d))*smoothstep(.10,.43,sun.y);
  amount*=smoothstep(.06,1.7,min(edge.x,edge.y));
  if(amount==0.)return 1.;
  // Broaden the footprint with optical path and viewing distance.

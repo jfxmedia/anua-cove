@@ -29,9 +29,7 @@ struct Particle {
 // Match the tightly packed Three.js point and sheet buffers.
 @group(0) @binding(2) var<storage,read_write> xyz: array<f32>;
 @group(0) @binding(3) var<storage,read_write> film: array<f32>;
-@group(0) @binding(4) var<storage,read_write> flight: array<vec4f>;
-@group(0) @binding(5) var<storage,read_write> radius: array<f32>;
-@group(0) @binding(6) var<storage,read_write> skin: array<u32>;
+@group(0) @binding(4) var<storage,read_write> skin: array<u32>;
 
 const dt = 1.0 / ${patchRate}.0;
 const dx = 0.04;
@@ -308,7 +306,7 @@ fn strain(a: u32, b: u32, length: f32) -> f32 {
 fn triangle(lane: u32, h: f32, width: f32, meeting: bool) -> vec3u {
   let row = lane/30u;
   // At a meeting, mesh the banks separately. Leave every fourth row
-  // free to spray. No stretched bridge across separating currents.
+  // free so no triangle bridges the separating currents.
   let start = select(row,row+2u*(row/2u),meeting);
   let a = 16u*start+(lane/2u)%15u;
   let b = a+select(16u,64u,!meeting && row==3u);
@@ -343,18 +341,14 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
   // into the next transfer. Both 30 and 60 Hz views use the same state.
   let remainder = fract(e.clock.z)*dt;
   q.p += q.v*remainder - vec3f(0,4.905*remainder*remainder,0);
-  q.v.y -= 9.81*remainder;
   let age = dt*e.clock.z;
   let dir = e.axis.xy;
   let side = vec2f(-dir.y,dir.x);
-  // Keep the small mesh attached to the moving, tilted face. Both the
-  // point and the film use this location and the same signed clearance.
+  // Keep the small mesh attached to the moving, tilted face.
   if(meeting){
     q.p.y += e.surface.x-e.origin.y+dot(e.surface.yz,vec2f(q.p.x-e.clock.w*age,q.p.z));
-    q.v.z += e.flow.z;
   }
   let horiz = dir*q.p.x+side*(q.p.z+e.flow.z*age);
-  let vel = dir*q.v.x+side*q.v.z;
   let point = e.origin.xyz+vec3f(horiz.x,q.p.y,horiz.y);
   let gap = clearance(q.p,e,age);
   share(lane,q.p,gap);
@@ -372,8 +366,6 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
   xyz[3u*i]=point.x;
   xyz[3u*i+1u]=point.y;
   xyz[3u*i+2u]=point.z;
-  flight[i]=vec4f(vel.x,q.v.y,vel.y,0.0);
-  let r = random(u32(e.axis.w)+lane+691u);
   let col = f32(lane%16u)/15.0;
   let left = lane-select(0u,1u,col>0.0);
   let right = lane+select(0u,1u,col<1.0);
@@ -381,17 +373,14 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
   let torn = smoothstep(1.8,7.84,stretch);
   let edge = smoothstep(0.0,0.18,min(col,1.0-col));
   if(meeting){
-    let returning = q.hit>=2.0;
     let late = smoothstep(0.11,0.22,age);
     let rim = f32((lane/16u)%4u)*0.5;
     let foam = smoothstep(0.0,0.028,age)*(1.0-0.47*late);
-    radius[i] = visible*scale*(0.0023+0.0067*r*r)*foam*(0.7+0.45*torn+select(0.0,0.3,returning));
     film[3u*i] = rim;
     film[3u*i+1u] = visible*edge*(1.0-torn)*foam;
     film[3u*i+2u] = 10.0+col;
     return;
   }
-  radius[i]=visible*scale*(0.0018+0.0054*r*r)*smoothstep(0.0,0.046,age+0.014)*(0.64+0.48*torn+0.22*q.hit);
   film[3u*i] = select(0.22+0.22*f32((lane/16u)%4u),1.0,lane>=64u);
   // Hand off from the attached lip over several solver steps. A fresh
   // patch starts underneath the same foam instead of flashing on at once.

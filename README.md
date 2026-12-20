@@ -100,7 +100,7 @@ At the west inlet, a narrow rock shelf separates the sea from a hollow in the sa
 
 [Compare wavelets and wet stone](docs/wavelets/compare.html) · [Research, solver and measurements](docs/WAVELETS.md)
 
-At the reef, watch the reflection beside the nearest rock, then throw a stone into the water. The incoming swell, ripples from returning spray, footfalls and stone impacts meet in one local wave field. The rock face holds a film and a longer-lasting stain.
+At the reef, watch the reflection beside the nearest rock, then throw a stone into the water. The incoming swell, drips from wet ledges, footfalls and stone impacts meet in one local wave field. The rock face holds a film and a longer-lasting stain.
 
 The ocean is a displaced triangle mesh. A local 768 × 336 GPU height field takes steps of 1/60 s and changes the height and slope of that surface. Diffraction around rocks, overlapping impulses and damping all occur on the grid. Short-lived analytic rings add definition around new impacts. Two shallow-water grids integrate at 1/120 s, with 80 × 72 cells at the west inlet and 48 × 44 cells over the sand hollows. The solvers cap catch-up work on a stalled frame.
 
@@ -198,7 +198,7 @@ Reload the main game. Immediately turn inland, look both ways and turn back. Sta
 1. Start with a cool device. Open [Anua Cove](https://anua-cove.jesf777.workers.dev/) in Chrome. Use landscape on the phone. On Windows, check that the settings panel names the intended GPU. Keep orientation, fullscreen, brightness and power mode consistent.
 2. Once loaded, press B or choose **Run coast walk**. The 40-second route takes you past the rock into the shallows and turns back. It resets time, waves and player. **Copy summary** gives the five section timings and optional GPU pass timings. **Save measurements** retains the full report. The timed route excludes download and startup. Resizing or hiding the tab cancels it.
 3. Let the game keep rendering in the foreground for ten minutes, then repeat with the same camera. Save the second result. Compare mean FPS, mean frame time, 95th percentile frame time and reported internal pixel dimensions. Check how often intervals exceed 33.3 ms on the phone and 16.7 ms on the G16. Those are the requested 30 and 60 FPS targets. There is no automatic quality reduction.
-4. To compare the saved files, use the command below in this folder. The tool compares the driver, renderer, camera, resolution, scale, light, reflections, water and hour. It assigns each frame interval to its starting section. The exports also include the raw frame times, splash and wet step counts, spray returns, local wave steps and caustic and shadow activity. Normal runs are local. A separate [invited walk](docs/HOSTING.md) offers one private summary upload after an explicit click.
+4. To compare the saved files, use the command below in this folder. The tool compares the driver, renderer, camera, resolution, scale, light, reflections, water and hour. It assigns each frame interval to its starting section. The exports also include the raw frame times, splash and wet step counts, water contacts, returning drops, local wave steps and caustic and shadow activity. Normal runs are local. A separate [invited walk](docs/HOSTING.md) offers one private summary upload after an explicit click.
 
 ```sh
 node tools/compare-runs.mjs cold.json warm.json
@@ -233,10 +233,10 @@ The main bundle contains Three.js and the custom passes together. Keeping a sing
 | `tide-pool.js`, `shallow-water.js`, `foam-trails.js` | Local water levels, momentum and foam transport through the west inlet and sand hollows. |
 | `sets.js`, `wave-layout.js`, `surf.js`, `rock-flow.js`, `swash.js` | Wave frequencies, measured profiles shared by JS and shaders, scan contours, current, wetness and foam transport. |
 | `rock-contact.js`, `wavelets.js` | Vertical spans from rock triangles, wet film and pore history, wave propagation and local pressure inputs. |
-| `water.js`, `caustics.js`, `sea-haze.js` | Refraction, reflection, impacts, projected underwater sunlight and wind-driven sea spray. |
+| `water.js`, `caustics.js`, `sea-haze.js` | Refraction, reflection, impacts, projected underwater sunlight and mist from stone entries. |
 | `material-arrays.js` | Full-resolution terrain layers and separate or packed surf textures. |
 | `bioluminescence.js` | Solar visibility, drifting flash response, spray light and local emission in breaking water. |
-| `ground-shader.js`, `impressions.js`, `spray.js` | Height and roughness blending, local foot pressure, drops, water transfer and wave-driven spray. |
+| `ground-shader.js`, `impressions.js`, `spray.js` | Height and roughness blending, local foot pressure, wave contacts and ledge drainage. |
 | `swimming.js`, `swim-pose.js` | Buoyancy, stroke forces, drag, dive, surface and joint animation. |
 | `immersion.js`, `air-bubbles.js` | Underwater attenuation, shafts, refraction from below and bubbles. |
 | `camera.js`, `traveler.js`, `stride.js`, `footing.js` | First person and orbit, camera clearance, castaway rig, planted feet, surface probes and throw. |

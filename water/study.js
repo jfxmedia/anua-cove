@@ -2,7 +2,6 @@ import { BranchFlow, snag } from './flow.js'
 import { branch } from './branch.js'
 import { windWaves } from './waves.js'
 import { shade } from './shading.js'
-import { crestSpray } from './crests.js'
 import { controls } from './controls.js'
 import { shoals } from './shoal.js'
 
@@ -21,7 +20,6 @@ export function createStudy() {
       if (enabled.value === value) return
       enabled.value = value
       this.flow.spring.reset()
-      this.spray.reset()
       pose(value, 0)
     },
     build(env, renderer, world, u) {
@@ -29,7 +27,6 @@ export function createStudy() {
       swash.spring.study = this
       this.flow = new BranchFlow(swash.spring)
       this.waves = windWaves(renderer, enabled)
-      this.spray = crestSpray(swash)
       this.fish = shoals(world, u, swash)
       pose = branch(env)
       pose(enabled.value, 0)
@@ -46,11 +43,10 @@ export function createStudy() {
       this.flow.after()
       if (enabled.value) this.fish.advance()
     },
-    step(time, player, impact, emit, wake) {
+    step(time, player, impact, wake) {
       this.fish.draw(enabled.value, time, player)
       if (!enabled.value) return
       this.waves.update(time)
-      this.spray.step(time, player, emit)
       const flow = this.flow
       pose(true, flow.fall)
       flow.displace(wake, time)

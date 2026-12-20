@@ -45,8 +45,7 @@ try {
         return {
           t,
           gl: renderer.getContext().getError(),
-          spray: view.water.wash.total,
-          crests: view.water.wash.lipTotal,
+          waterContacts: view.water.wash.contacts,
           ...view.water.wavelets.stats,
           splashes: player.splashes,
           x: player.x,
