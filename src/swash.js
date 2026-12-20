@@ -139,8 +139,11 @@ export class Swash {
     // Leave the last row of window tiles for the two drift paths.
     const h = rows + Math.max(3 * sand.h, 4 * windowRows)
     const moving = this.roaming?.w ?? 0
-    if (3 * Math.max(pool.w, moving) > sandStart || 2 * moving > 3 * sand.w ||
-        Math.max(spring.w, sand.w, moving) > pathWidth)
+    if (
+      3 * Math.max(pool.w, moving) > sandStart ||
+      2 * moving > 3 * sand.w ||
+      Math.max(spring.w, sand.w, moving) > pathWidth
+    )
       throw Error('Foam paths exceed the available map width')
     this.atlas = new T.DataTexture(new Uint8Array(w * h * 4), w, h)
     this.atlas.minFilter = this.atlas.magFilter = T.LinearFilter
@@ -186,12 +189,17 @@ export class Swash {
   }
   local(x, z) {
     if (this.windowActive && this.roaming.index(x, z) >= 0) return this.roaming
-    return x < sandBounds.left ? this.pool : x < sandBounds.left + sandBounds.width ? this.sand : this.spring
+    return x < sandBounds.left
+      ? this.pool
+      : x < sandBounds.left + sandBounds.width
+        ? this.sand
+        : this.spring
   }
   level(x, z, t) {
     return this.pool ? this.local(x, z).level(x, z, t) : tide(x, z, t)
   }
   reset() {
+    this.pending = null
     if (this.atlas) {
       this.atlas.userData.full = true
       this.atlas.needsUpdate = true
@@ -273,7 +281,14 @@ export class Swash {
     if (this.data[4 * i + 1] === byte) return
     this.data[4 * i + 1] = byte
     if (this.pages === 2 && this.map.userData.resident)
-      markRows(this.map, +(i >= this.pageSize), Math.floor((i % this.pageSize) / this.w), 1, i % this.w, 1)
+      markRows(
+        this.map,
+        +(i >= this.pageSize),
+        Math.floor((i % this.pageSize) / this.w),
+        1,
+        i % this.w,
+        1,
+      )
   }
   bubbles(x, z, power) {
     this.local(x, z)?.splash(x, z, power, true)
@@ -307,10 +322,29 @@ export class Swash {
       }
     }
   }
-  update(time, hour = 9.7, player = null) {
+  update(time, hour = 9.7, player = null, background = false) {
+    this.pending = null
     if (time < this.last) this.reset()
     this.sectors.select(player)
     if (this.window?.advance(player, time)) this.writeWindow()
+    const previous = this.last
+    const first = previous < 0
+    const dt = first ? 0.07 : time - previous
+    // The worker starts before the three basin solves. Moving survey
+    // windows and seeks use the original path with their live links.
+    let job, args
+    if (dt >= 0.045) {
+      const rate = dryingRate(hour)
+      // Exposed water drains rapidly into sand. Pore water persists much longer.
+      const decay = Math.exp((-dt * rate) / 16.5),
+        drainFilm = Math.exp(-dt * (0.91 + 0.33 * rate)),
+        surgeDecay = Math.exp(-dt * 2.1),
+        fDecay = Math.exp(-dt / 1.17),
+        momentum = first ? 1 : 1 - Math.exp(-dt * 7.6)
+      args = [dt, rate, +first, decay, drainFilm, surgeDecay, fDecay, momentum]
+      if (background && !first && this.sectors.cove && !this.windowActive)
+        job = this.parallel?.start(time, args)
+    }
     if (this.pool && this.sectors.cove) {
       // Advance each fixed clock independently. Faster displays can present
       // multiple frames before any of the packed water surfaces change.
@@ -319,20 +353,23 @@ export class Swash {
       const stream = this.spring.advance(time)
       if (pool || sand || stream) this.writeBasins(pool, sand, stream)
     }
-    const previous = this.last
-    const first = previous < 0
-    const dt = first ? 0.07 : time - previous
-    if (dt < 0.045) return
+    if (!args) return
+    if (job) {
+      this.pending = job
+      return job.then((packet) => {
+        if (this.pending !== job) return false
+        this.pending = null
+        this.finishUpdate(time, previous, args, packet)
+        return true
+      })
+    }
+    this.finishUpdate(time, previous, args)
+  }
+  finishUpdate(time, previous, args, packet) {
+    const [dt, rate, first] = args
     this.currentInterval = first || dt > 0.1 ? 0 : dt
     if (this.currentInterval) this.saveCurrent()
     this.last = time
-    const rate = dryingRate(hour)
-    // Exposed water drains rapidly into sand. Pore water persists much longer.
-    const decay = Math.exp((-dt * rate) / 16.5),
-      drainFilm = Math.exp(-dt * (0.91 + 0.33 * rate)),
-      surgeDecay = Math.exp(-dt * 2.1),
-      fDecay = Math.exp(-dt / 1.17),
-      momentum = first ? 1 : 1 - Math.exp(-dt * 7.6)
     // A drop can land beyond the active flow cells. Fade those short
     // bubble patches independently so the texture never holds a stale ring.
     if (this.offshoreFoam.size) {
@@ -347,8 +384,8 @@ export class Swash {
     }
     this.sectors.preserveFoam(this.foam, this.nextFoam)
     this.contact.begin(dt, rate, this.sectors)
-    if (this.kernel) this.kernel(time, dt, rate, first, decay, drainFilm, surgeDecay, fDecay, momentum)
-    else this.reference(time, dt, rate, first, decay, drainFilm, surgeDecay, fDecay, momentum)
+    if (this.kernel) this.kernel(time, ...args, packet)
+    else this.reference(time, ...args)
     this.contact.finish()
     const temp = this.foam
     this.foam = this.nextFoam

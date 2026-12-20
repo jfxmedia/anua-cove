@@ -15,13 +15,13 @@ export const effectScales = Object.freeze({
 export function readEffects(storage, handheld) {
   try {
     const value = storage?.getItem(effectsKey)
-    if (Object.hasOwn(effectScales, value)) return value
+    if (value === 'auto' || Object.hasOwn(effectScales, value)) return value
   } catch {}
   return handheld ? 'balanced' : 'full'
 }
 
 export function saveEffects(storage, value) {
-  if (!storage || !Object.hasOwn(effectScales, value)) return false
+  if (!storage || (value !== 'auto' && !Object.hasOwn(effectScales, value))) return false
   try {
     storage.setItem(effectsKey, value)
     return true
@@ -72,6 +72,8 @@ export function saveResolution(storage, percent) {
 // few frames after reallocating targets. One hitch or a suspended tab should
 // never lower the scene resolution. Leave 50% for explicit manual selection.
 export function autoResolution() {
+  let quality, ceiling, effectsOnly, budget
+  const levels = ['economy', 'balanced', 'full']
   let elapsed, count, late, fastWindows, warmup
   let trial, blocked, blockedPace
   const gpu = []
@@ -80,7 +82,10 @@ export function autoResolution() {
     warmup = 600
     gpu.length = 0
   }
-  function reset() {
+  function reset(preset = null, scene = true, target = 1000 / 30) {
+    quality = ceiling = levels.indexOf(preset)
+    effectsOnly = !scene
+    budget = target
     pause()
     trial = null
     blocked = blockedPace = 0
@@ -105,11 +110,11 @@ export function autoResolution() {
     }
     elapsed += ms
     count++
-    if (ms > 37) late++
+    if (ms > budget * 1.11) late++
     if (elapsed < 1200 || count < 12) return percent
 
     const mean = elapsed / count
-    const slow = mean > 37 && late > count / 4
+    const slow = mean > budget * 1.11 && late > count / 4
     const index = percentages.indexOf(percent)
     const times = gpu.map((s) => s.totalMs).filter((t) => t > 0 && Number.isFinite(t))
     gpu.length = 0
@@ -117,7 +122,10 @@ export function autoResolution() {
     // median of at least three completed samples or fall back to cadence.
     const gpuMs = times.length >= 3 ? times.sort((a, b) => a - b)[times.length >> 1] : null
     const ratio = index > 0 ? percentages[index - 1] / percent : 1
-    const room = gpuMs === null ? mean < 26 : mean <= 35 && gpuMs * ratio * ratio < 25
+    const room =
+      gpuMs === null
+        ? mean < budget * 0.78
+        : mean <= budget * 1.05 && gpuMs * ratio * ratio < budget * 0.75
     fastWindows = room && late < count / 10 ? fastWindows + 1 : 0
     elapsed = count = late = 0
 
@@ -141,15 +149,37 @@ export function autoResolution() {
     }
     let next = percent
     // Less than 75% of a 30 Hz budget on GPU suggests a CPU or frame cap.
-    if (slow && !blocked && (gpuMs === null || gpuMs >= 25)) {
+    if (slow && !blocked && (gpuMs === null || gpuMs >= budget * 0.75)) {
+      // Spend secondary pixels before softening the foam and shoreline.
+      // Do not change the player's manual scene size in effects-only Auto.
+      if (quality > 0) {
+        quality--
+        pause()
+        return percent
+      }
+      if (effectsOnly) return percent
       const step = mean > 65 ? 3 : mean > 48 ? 2 : 1
       next = Math.max(67, percentages[Math.min(index + step, percentages.length - 1)])
       if (next < percent) trial = { percent, mean, misses: 0 }
-    } else if (fastWindows >= 4 && index > 0) next = percentages[index - 1]
+    } else if (fastWindows >= 4) {
+      if (!effectsOnly && index > 0) next = percentages[index - 1]
+      else if (quality < ceiling) {
+        quality++
+        pause()
+      }
+    }
     if (next !== percent) pause()
     return next
   }
-  return { reset, pause, profile, sample }
+  return {
+    reset,
+    pause,
+    profile,
+    sample,
+    get effects() {
+      return levels[quality]
+    },
+  }
 }
 
 export function renderSize(display, dpr, limits, percent) {

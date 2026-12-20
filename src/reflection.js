@@ -55,3 +55,49 @@ float waterFresnel(float c,out float ct){
  return .5*dot(f,f);
 }
 `
+
+// A negative depth test belongs to one lens and one short interval only.
+// Wind can uncover distant water even with a motionless camera.
+export function mirrorVisibility(create) {
+  let probe,
+    next = -Infinity,
+    until = -Infinity,
+    generation = 0
+  let pose
+  function reset() {
+    generation++
+    next = until = -Infinity
+    pose = null
+  }
+  return {
+    reset,
+    hidden(camera, time, enabled) {
+      if (!enabled || camera.position.y < 2.6 || !create) {
+        if (pose) reset()
+        return false
+      }
+      if (
+        pose &&
+        (time < pose.time ||
+          camera.position.distanceToSquared(pose.p) > 0.0025 ||
+          1 - Math.abs(camera.quaternion.dot(pose.q)) > 0.00002)
+      )
+        reset()
+      return time < until
+    },
+    sample(camera, time, depth, inverse) {
+      if (!create || camera.position.y < 2.6 || time < next) return
+      probe ??= create()
+      pose ??= { p: camera.position.clone(), q: camera.quaternion.clone(), time }
+      const id = ++generation
+      next = time + 0.16
+      probe.sample(depth, inverse, (empty) => {
+        if (generation === id) until = empty ? time + 0.32 : -Infinity
+      })
+    },
+    dispose() {
+      reset()
+      probe?.dispose()
+    },
+  }
+}

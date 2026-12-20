@@ -13,7 +13,7 @@ import { land, rng, shore, smooth, pigments } from './coast.js'
 function url(path) {
   return globalThis.anuaFiles?.[path] || './assets/' + path
 }
-export async function assets(progress) {
+export async function assets(progress, compressed) {
   const meshes = {},
     tex = {}
   const models = [...Object.keys(wetAssets), 'tree', 'fern', 'calathea', 'arum']
@@ -104,7 +104,7 @@ export async function assets(progress) {
         id.endsWith('-runoff')
           ? '.png'
           : '.webp'
-      const map = await images.loadAsync(url(id + ext))
+      const map = (await compressed?.load(id)) ?? await images.loadAsync(url(id + ext))
       map.wrapS = map.wrapT = T.RepeatWrapping
       if (id === 'sky') map.wrapT = T.ClampToEdgeWrapping
       map.flipY = false
@@ -327,7 +327,10 @@ export function terrain(env) {
     floor.setAttribute('shade', new T.Float32BufferAttribute(paint, 3))
     const mesh = add(floor, material('sand', ['GROUND', 'LOCAL_COLOR']), false, true)
     mesh.name = name
-    if (x !== xs) mesh.userData.tileSize = 12
+    if (x !== xs || z !== zs) {
+      mesh.userData.tileSize = 12
+      mesh.userData.gridSize = [x.length, z.length]
+    }
   }
   patch(xs, zs, 'Forest floor, sand fan and seabed')
   const north = [...series(71, 161, 150), ...series(161, 396, 94).slice(1)]

@@ -1,3 +1,4 @@
+import { coastWorker } from './shore-worker.js'
 import { binary } from './shore-binary.js'
 import { waveTrain, waveClock, waveStride, waveFrameLength } from './surf.js'
 import { smooth } from './coast.js'
@@ -192,10 +193,48 @@ export function shoreKernel(s) {
       }
     }
   })
-  return function step(t, dt, rate, first, decay, drainFilm, surgeDecay, foamDecay, momentum) {
-    for (const { start, count } of s.sectors.ranges) {
-      s.bulkWaves(t, start, count)
-      if (!start && s.sectors.cove) for (const gather of connections) gather()
+  s.enableWorker = () => {
+    if (s.parallel || typeof Worker === 'undefined') return
+    const worker = coastWorker(
+      s,
+      module,
+      site,
+      batches[0].coeff,
+      waveStride,
+      bands.train,
+      waveFrameLength,
+    )
+    if (!worker) return
+    const phase = new Float64Array(waveFrameLength)
+    s.parallel = {
+      count: worker.count,
+      stop: worker.stop,
+      start(t, args) {
+        waveClock(t, phase)
+        return worker.start(phase, args)
+      },
+      apply: worker.apply,
+      local: worker.local,
+    }
+  }
+  return function step(t, dt, rate, first, decay, drainFilm, surgeDecay, foamDecay, momentum, packet) {
+    if (packet) s.parallel.apply(packet)
+    for (const range of s.sectors.ranges) {
+      const { start, count } = range
+      const home = !start && s.sectors.cove
+      if (packet && home) {
+        waveClock(t, bands.frame)
+        for (const r of s.parallel.local)
+          api.waves(
+            r.count,
+            batches[0].coeff.byteOffset + r.start * waveStride * 4,
+            bands.train.byteOffset,
+            bands.frame.byteOffset,
+            state.byteOffset + r.start * 56,
+            7,
+          )
+      } else s.bulkWaves(t, start, count)
+      if (home) for (const gather of connections) gather()
       if (mobile.length) {
         const pool = s.roaming
         for (const id of mobile) {
@@ -209,6 +248,11 @@ export function shoreKernel(s) {
           state[k + 6] = pool.model.c[at]
         }
       }
+      if (packet && home) {
+        for (const r of s.parallel.local) solve(r.start, r.count)
+      } else solve(start, count)
+    }
+    function solve(start, count) {
       api.swash(
         count,
         s.w,

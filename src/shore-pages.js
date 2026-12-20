@@ -155,12 +155,14 @@ export function sectors(cells, pageSize) {
       for (const block of [home, ...blocks]) {
         const part = cells.slice(block.start, block.start + block.count)
         block.layer = block === home ? 0 : 1
-        // At z=6 the wide beach gives way to the narrow spring. Split
-        // there so the spring doesn't cost a full beach-width upload.
+        // Keep the inlet and tapered offshore rows separate from the
+        // widest stretch of the beach. No per-pixel scan during play.
         if (block === home) {
-          const half = rows / 2
-          const spans = shoreRows(part, width, half, 2)
-          if (spans[1]) spans[1].start += half
+          const height = Math.ceil(rows / 8)
+          const spans = shoreRows(part, width, height, 8)
+          spans.forEach((r, i) => {
+            if (r) r.start += i * height
+          })
           block.water = spans.filter(Boolean)
         } else block.water = shoreRows(part, width, rows, 2).slice(1).filter(Boolean)
       }
@@ -191,13 +193,19 @@ export function sectors(cells, pageSize) {
 // until the renderer consumes its layer updates, including off-grid foam.
 export function markRows(texture, layer, start, count, x = 0, width = texture.image.width) {
   const spans = (texture.userData.updateRows ??= [])
-  const boxes = (spans[layer] ??= [{}, {}])
+  // The exterior page can receive many wandering blocks, so keep it
+  // merged. Rock history uses two boxes per layer from the native solver.
+  const split = layer % 2 === 0 && texture.image.depth <= 4
+  const boxes = (spans[layer] ??= Array.from({ length: split ? 4 : 2 }, () => ({})))
   if (!texture.layerUpdates.has(layer)) {
     for (const box of boxes) box.count = 0
     texture.addLayerUpdate(layer)
   }
-  const upper = layer % 2 === 0 && start >= texture.image.height / 2
-  const span = boxes[+upper]
+  // Merge similar widths offshore and along the narrow spring, bounding
+  // the main survey to four writes per layer rather than eight.
+  const eighth = Math.floor(start / Math.ceil(texture.image.height / 8))
+  const band = split ? Math.min(3, Math.max(0, eighth - 1)) : +(start >= texture.image.height / 2)
+  const span = boxes[layer % 2 ? 0 : band]
   if (span.count) extend(span, x, start, width, count)
   else {
     span.x = x

@@ -28,7 +28,7 @@ import { rockGrit } from './rock-grit.js'
 import { traveler } from './traveler.js'
 import { followCamera } from './camera.js'
 import { sunShadows } from './shadows.js'
-import { mirrorHeight, refreshMirror } from './reflection.js'
+import { mirrorHeight, refreshMirror, mirrorVisibility } from './reflection.js'
 import { ocean } from './water.js'
 export function createView(renderer, loaded) {
   const compact = false
@@ -155,6 +155,7 @@ export function createView(renderer, loaded) {
   const dir = new T.Vector3(),
     eye = new T.Vector3(),
     center = new T.Vector3()
+  const receivers = mirrorVisibility(renderer.receiverProbe)
   let adaptive = false,
     oldReflection = -10,
     reflectedActor = false,
@@ -176,9 +177,19 @@ export function createView(renderer, loaded) {
     const sc = effects.mirror
     reflection.setSize(Math.max(1, Math.ceil(width * sc)), Math.max(1, Math.ceil(height * sc)))
     oldReflection = -10
+    receivers.reset()
   }
   let inspecting = false
-  function render(player, time, hour, pebble, benchmark = null, flight = null, autoSample = null) {
+  function render(
+    player,
+    time,
+    hour,
+    pebble,
+    benchmark = null,
+    flight = null,
+    autoSample = null,
+    prepared = null,
+  ) {
     renderer.info.reset()
     stone.visible = !!pebble
     if (pebble) {
@@ -191,9 +202,9 @@ export function createView(renderer, loaded) {
     u.bigWave.value.set(wave.origin, wave.amplitude)
     clock(hour)
     if (indirect.update(hour)) oldReflection = -10
-    const beforeShore = benchmark ? performance.now() : 0
-    const priorShore = swash.last
-    if (!flight) swash.update(time, hour, player)
+    const beforeShore = prepared?.start ?? (benchmark ? performance.now() : 0)
+    const priorShore = prepared?.previous ?? swash.last
+    if (!flight && !prepared) swash.update(time, hour, player)
     const afterShore = benchmark ? performance.now() : 0
     const sample = benchmark ? benchmark.gpu?.sample(benchmark.elapsed) : autoSample
     sample?.mark('ripples')
@@ -228,7 +239,10 @@ export function createView(renderer, loaded) {
     u.eyeDepth.value = swash.level(camera.position.x, camera.position.z, time) - camera.position.y
     // Reflections reproject the last mirrored view between updates.
     const shoreStep = priorShore !== swash.last
+    const canSkip = adaptive && !flight && !show && !pebble && oldReflection >= 0
+    const hidden = receivers.hidden(camera, time, canSkip)
     const refresh =
+      !hidden &&
       u.mirrorDetail.value > 0 &&
       (!!flight ||
         inspecting ||
@@ -267,7 +281,7 @@ export function createView(renderer, loaded) {
     // Follow the traveler for range fades and cell residency, but always
     // use the actual lens for projection and frustum culling.
     const anchor = player.third && !flight ? player : camera.position
-    visibility.cameras(camera, mirrorCam, refresh, brush.active, anchor)
+    visibility.cameras(camera, mirrorCam, refresh, brush.active, anchor, effects !== effectScales.full)
     updateFloor(anchor, visibility.floor)
     sample?.mark('shadows')
     shadows.render(renderer, hour, visibility, observer)
@@ -296,6 +310,7 @@ export function createView(renderer, loaded) {
       sample?.mark('lighting')
       lighting.render(renderer, camera)
     })
+    if (canSkip) receivers.sample(camera, time, base.depthTexture, projection.eyeToWorld.value)
     sample?.mark('sea')
     renderer.batch(() => {
       water.breakers?.draw(visibility.eye, camera, projection.size.value.y)
@@ -341,6 +356,7 @@ export function createView(renderer, loaded) {
     marks.dispose()
     indirect.dispose()
     brush.dispose()
+    swash.parallel?.stop()
     swash.pool.dispose()
     swash.sand.dispose()
     swash.roaming?.dispose()
@@ -355,12 +371,14 @@ export function createView(renderer, loaded) {
     shadows.dispose()
     avatar.dispose()
     base.dispose()
+    receivers.dispose()
     reflection.dispose()
     caustics.dispose()
   }
   function reset() {
     clearWave()
     oldReflection = -10
+    receivers.reset()
     lighting.reset()
     shadows.reset()
     chase.reset()
@@ -403,6 +421,7 @@ export function createView(renderer, loaded) {
     setAdaptiveReflections(enabled) {
       adaptive = enabled
       oldReflection = -10
+      receivers.reset()
     },
     prepare(hour, progress) {
       clock(hour)

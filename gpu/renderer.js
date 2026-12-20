@@ -1,6 +1,7 @@
 // Native WebGPU renderer for Anua's scene graph and custom materials.
 // All passes, including the mirrored camera, use the same queue.
 import * as T from 'three'
+import { receiverProbe } from './receivers.js'
 import { timestamps } from './timing.js'
 import { textureStore } from './textures.js'
 import { windField } from './compute.js'
@@ -15,7 +16,9 @@ export async function prepareGpuRenderer(canvas, onError, highPerformance = fals
     highPerformance ? { powerPreference: 'high-performance' } : {},
     ANUA_SEA_LIMITS,
   )
-  return () => makeGpuRenderer(canvas, onError, device, adapter, separateSea)
+  const start = () => makeGpuRenderer(canvas, onError, device, adapter, separateSea)
+  start.features = device.features
+  return start
 }
 
 async function makeGpuRenderer(canvas, onError, device, adapter, separateSea) {
@@ -117,6 +120,7 @@ async function makeGpuRenderer(canvas, onError, device, adapter, separateSea) {
   }
   const renderer = {
     isAnuaGPU: true,
+    receiverProbe: () => receiverProbe(device, images),
     instanceBatches: geometry.batches,
     domElement: canvas,
     capabilities: {
