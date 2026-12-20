@@ -172,10 +172,15 @@ export function foamClusters(scene, uniforms, capacity) {
   }
   geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   geometry.setIndex(indices)
+  // The lens can move on a paused frame. Keep the complete list in
+  // simulation order, separate from the visible prefix sent to WebGPU.
+  const fields = []
   function field(name) {
+    const source = new T.BufferAttribute(new Float32Array(capacity * 4), 4)
     const attr = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4)
     geometry.setAttribute(name, attr.setUsage(T.DynamicDrawUsage))
-    return attr
+    fields.push({ source, attr })
+    return source
   }
   const parcel = field('parcel'),
     roll = field('roll'),
@@ -193,14 +198,23 @@ export function foamClusters(scene, uniforms, capacity) {
   mesh.frustumCulled = mesh.visible = false
   mesh.renderOrder = 1
   scene.add(mesh)
-  function draw(count) {
-    mesh.visible = count > 0
-    geometry.instanceCount = count
-    changedItems(parcel, count)
-    changedItems(roll, count)
-    changedItems(left, count)
-    changedItems(right, count)
-    changedItems(foam, count)
+  // Include the full stretched arm, both half volumes and the bead fringe
+  // even on the coarsest (18.75 cm) cells at the edge of the screen.
+  const bounds = new T.Sphere(new T.Vector3(), 0.5)
+  function draw(count, view) {
+    let visible = 0
+    for (let i = 0; i < count; i++) {
+      bounds.center.fromBufferAttribute(parcel, i)
+      if (view && !view.intersectsSphere(bounds)) continue
+      for (let k = 0; k < fields.length; k++) {
+        const { source, attr } = fields[k]
+        attr.copyAt(visible, source, i)
+      }
+      visible++
+    }
+    mesh.visible = visible > 0
+    geometry.instanceCount = visible
+    for (const { attr } of fields) changedItems(attr, visible)
   }
   draw(0)
   return { parcel, roll, left, right, foam, draw }

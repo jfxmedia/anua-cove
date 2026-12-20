@@ -1,5 +1,6 @@
 import { smooth } from './coast.js'
 import { foamClusters } from './foam-clusters.js'
+import { faceScale } from './swash-roller.js'
 import { sillLoad } from './sill-impact.js'
 
 // A batch is the skin pushed out in one local pressure step. Neighbours
@@ -27,6 +28,21 @@ function raftCover(pool, p) {
     v * (a[i + stride] * (1 - u) + a[i + stride + 4] * u)) / 255
 }
 
+// Interpolate the same signed correction as faceShift on the water mesh.
+// Only the exposed caps ride this optical surface. Ballistics and trapped
+// air still cross the physical waterline.
+function faceRelief(pool, p) {
+  const { relief, firstRow, endRow } = pool.roller
+  if (p.z + 1 < firstRow || p.z >= endRow) return 0
+  const x = Math.floor(p.x), z = Math.floor(p.z)
+  const u = p.x - x, v = p.z - z
+  const a = 4 * (x + z * pool.w)
+  const b = a + 4 * pool.w
+  const low = (1 - u) * (relief[a + 1] - relief[a]) + u * (relief[a + 5] - relief[a + 4])
+  const high = (1 - u) * (relief[b + 1] - relief[b]) + u * (relief[b + 5] - relief[b + 4])
+  return faceScale * ((1 - v) * low + v * high)
+}
+
 // Spend only unused cluster slots on the largest exposed bubbles in the
 // nearby moving web. Their lifetime belongs to the simulation even when
 // out of view. Never displace a breaking wave or a returning air pocket.
@@ -52,7 +68,8 @@ function surfaceCaps(pool, eye, clusters, at) {
     if (cover < 0.02) continue
     const depth = pool.sample(model.depth, x, z)
     const wet = smooth(0.004, 0.024, depth) * (1 - smooth(0.14, 0.28, depth))
-    const lift = wet * min(0.006, 0.45 * depth * pool.sample(model.c, x, z)) * raftCover(pool, p)
+    const mantle = min(0.006, 0.45 * depth * pool.sample(model.c, x, z)) * raftCover(pool, p)
+    const lift = wet * (mantle + faceRelief(pool, p))
     const height = (0.28 + 0.51 * p.liquid) * (0.4 + 0.6 * p.intact)
     clusters.parcel.setXYZW(at, x, y + lift, z, p.cap)
     clusters.roll.setXYZW(at, p.sx, p.sz, 0, p.seed)
@@ -339,8 +356,9 @@ export function breakingFront(scene, shore, uniforms) {
     const strain = (x * x + y * y + z * z) / (dx * dx)
     field.setXYZW(at, x, y, z, hold * (1 - smooth(0.54, 1.04 ** 2, strain)))
   }
+  let count = 0
   function step(t, eye, emit) {
-    let count = 0
+    count = 0
     for (const { pool, layers } of sources) {
       const { dx, solid, waterline, model } = pool
       const strain2 = (1.04 * dx) ** 2
@@ -445,11 +463,14 @@ export function breakingFront(scene, shore, uniforms) {
     count = trapped.drift(t, eye, clusters, count)
     for (const { pool } of sources)
       if (pool.porous && pool.trails) count = surfaceCaps(pool, eye, clusters, count)
-    clusters.draw(count)
+  }
+  function cull(view) {
+    clusters.draw(count, view)
   }
   function reset() {
     for (const front of sources) front.reset()
+    count = 0
     clusters.draw(0)
   }
-  return { step, reset }
+  return { step, cull, reset }
 }

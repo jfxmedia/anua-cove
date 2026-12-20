@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { FoamDrift } from '../src/foam-drift.js'
 import { ShallowWater } from '../src/shallow-water.js'
-import { pileUp, SurfaceRoller } from '../src/swash-roller.js'
+import { faceScale, pileUp, SurfaceRoller } from '../src/swash-roller.js'
 import { TidePool } from '../src/tide-pool.js'
 import { sandBounds } from '../src/wave-layout.js'
 
@@ -20,6 +20,49 @@ function conserved(before, after) {
   for (const key of ['volume', 'x', 'z', 'air']) assert(Math.abs(before[key] - after[key]) < 1e-12, key)
   assert(after.energy <= before.energy + 1e-12)
 }
+
+test('one breaking face moves relief forward with a bounded contribution from wet backwash', () => {
+  const pool = new TidePool({ at: () => null }, false, sandBounds)
+  const { model, waterline, roller, w } = pool
+  const i = pool.index(-1, 0)
+  pool.base.fill(0)
+  pool.weight.fill(1)
+  pool.solid.fill(0)
+  model.bed.fill(0)
+  for (const step of [-1, 1, -w, w]) {
+    const j = i + step
+    const dir = Math.sign(step)
+    const speed = Math.abs(step) === 1 ? model.u : model.v
+    function draw(mode, ahead) {
+      model.u.fill(0)
+      model.v.fill(0)
+      speed[i] = dir * 0.52
+      speed[j] = dir * ahead
+      pool.solid[j] = Number(mode === 'rock')
+      pool.rise[i] = mode === 'fall' ? -0.2 : 0.2
+      pool.breaking[i] = mode === 'still' ? 0 : 1
+      model.depth.fill(0.05)
+      model.depth[j] = mode === 'dry' ? 0 : mode === 'flat' ? 0.05 : 0.012
+      waterline.set(model.depth)
+      const solved = waterline.slice()
+      const before = totals(model)
+      roller.shape(pool)
+      assert.deepEqual(totals(model), before)
+      assert.deepEqual(waterline, solved)
+      const cut = roller.relief[4 * i]
+      assert.equal(roller.relief[4 * j + 1], cut)
+      assert.equal(roller.relief.reduce((a, b) => a + b), 2 * cut)
+      return cut * faceScale
+    }
+    const weak = draw('wet', 0)
+    const strong = draw('wet', -0.8)
+    assert(weak > 0 && strong > weak && 0.05 - strong > 0.012 + strong)
+    assert.equal(draw('wet', -2), strong)
+    for (const mode of ['rock', 'flat', 'still', 'dry', 'fall']) assert.equal(draw(mode, -0.8), 0)
+    assert.equal(draw('wet', 0.6), 0)
+  }
+  pool.dispose()
+})
 
 test('unequal currents load a column without creating water, momentum, tracer or energy', () => {
   const i = 12

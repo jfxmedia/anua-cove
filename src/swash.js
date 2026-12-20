@@ -138,8 +138,8 @@ export class Swash {
     )
     // Leave the last row of window tiles for the two drift paths.
     const h = rows + Math.max(3 * sand.h, 4 * windowRows)
-    if (sand.w > spring.w || 2 * (this.roaming?.w ?? 0) > 3 * sand.w ||
-        3 * (sand.w + (this.roaming?.w ?? 0)) > w)
+    if (Math.max(sand.w, this.roaming?.w ?? 0) > spring.w || 2 * (this.roaming?.w ?? 0) > 3 * sand.w ||
+        3 * (sand.w + (this.roaming?.w ?? 0)) > w - spring.w)
       throw Error('Foam paths exceed the available map width')
     this.atlas = new T.DataTexture(new Uint8Array(w * h * 4), w, h)
     this.atlas.minFilter = this.atlas.magFilter = T.LinearFilter
@@ -151,6 +151,11 @@ export class Swash {
     this.packSand = atlasWriter(atlas, sand.bytes, 3 * pool.w, 0, 3 * sand.w, 4 * sand.h)
     this.packSpring = atlasWriter(atlas, spring.bytes, w - spring.w, 0, spring.w, spring.h)
     const b = this.roaming
+    // The strip below the spring and its drift tiles is clear of both
+    // return films. Stack the two signed face corrections at its foot.
+    const faceX = w - spring.w
+    this.packFace = atlasWriter(atlas, sand.roller.relief, faceX, h - sand.h, sand.w, sand.h)
+    if (b) this.packWindowFace = atlasWriter(atlas, b.roller.relief, faceX, h - sand.h - b.h, b.w, b.h)
     sand.trails.film = new ReturnFilm(atlas, 0, h - 3 * sand.h, sand.w, sand.h)
     if (b) b.trails.film = new ReturnFilm(atlas, 3 * sand.w, h - 4 * b.h, b.w, b.h)
     if (b) this.packWindow = atlasWriter(atlas, b.bytes, 0, 4 * pool.h, 3 * b.w, 4 * b.h)
@@ -162,6 +167,7 @@ export class Swash {
     if (sand) {
       const b = this.sand
       this.packSand(b.trails.paintedRows)
+      this.packFace(b.roller.endRow, b.roller.firstRow)
       const x = this.atlas.image.width - this.spring.w
       const y = 2 * this.spring.h
       b.drift.write(this.atlas.image, x, y, b.w, b.h)
@@ -171,6 +177,7 @@ export class Swash {
   writeWindow() {
     const b = this.roaming
     this.packWindow(b.trails.paintedRows)
+    this.packWindowFace(b.roller.endRow, b.roller.firstRow)
     const x = 3 * this.pool.w
     const y = this.atlas.image.height - b.h
     b.drift.write(this.atlas.image, x, y, b.w, b.h, true)

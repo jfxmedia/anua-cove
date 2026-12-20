@@ -590,7 +590,10 @@ export class TidePool {
       // Virtual heights inside stone cannot cross its top.
       h[i] = min(bed[i] - 0.001, weight > 0 ? sum / weight : Math.min(bed[i] - 0.014, 0.032))
     }
-    if (this.porous) measureSurf(this)
+    if (this.porous) {
+      measureSurf(this)
+      this.roller.shape(this)
+    }
     for (let i = 0, row = 0; i < n; i += this.w, row += 12 * this.w) {
       for (let x = 0; x < this.w; x++) {
         const at = i + x

@@ -73,14 +73,30 @@ export function saveResolution(storage, percent) {
 // never lower the scene resolution. Leave 50% for explicit manual selection.
 export function autoResolution() {
   let elapsed, count, late, fastWindows, warmup
-  function reset() {
+  let trial, blocked, blockedPace
+  const gpu = []
+  function pause() {
     elapsed = count = late = fastWindows = 0
     warmup = 600
+    gpu.length = 0
+  }
+  function reset() {
+    pause()
+    trial = null
+    blocked = blockedPace = 0
+  }
+  // The timer skips busy frames. Retain just this window's handles, so
+  // late GPU results cannot affect a different render size or study.
+  function profile(timer, seconds) {
+    if (!timer || warmup > 0) return
+    const stamp = timer.sample(seconds)
+    if (stamp) gpu.push(stamp)
+    return stamp
   }
   reset()
   function sample(ms, percent) {
     if (!(ms > 0 && ms <= 500)) {
-      reset()
+      pause()
       return percent
     }
     if (warmup > 0) {
@@ -94,18 +110,46 @@ export function autoResolution() {
 
     const mean = elapsed / count
     const slow = mean > 37 && late > count / 4
-    fastWindows = mean < 26 && late < count / 10 ? fastWindows + 1 : 0
-    elapsed = count = late = 0
     const index = percentages.indexOf(percent)
+    const times = gpu.map((s) => s.totalMs).filter((t) => t > 0 && Number.isFinite(t))
+    gpu.length = 0
+    // A single timestamp might cover an atypical mirror refresh. Use the
+    // median of at least three completed samples or fall back to cadence.
+    const gpuMs = times.length >= 3 ? times.sort((a, b) => a - b)[times.length >> 1] : null
+    const ratio = index > 0 ? percentages[index - 1] / percent : 1
+    const room = gpuMs === null ? mean < 26 : mean <= 35 && gpuMs * ratio * ratio < 25
+    fastWindows = room && late < count / 10 ? fastWindows + 1 : 0
+    elapsed = count = late = 0
+
+    // Only keep a reduction if it meets the target or improves delivery.
+    // Two consecutive windows avoid undoing it over one busy wave.
+    if (trial) {
+      if (!slow || mean <= trial.mean * 0.94) trial = null
+      else if (++trial.misses < 2) return percent
+      else {
+        const restore = trial.percent
+        blockedPace = trial.mean
+        blocked = 20
+        trial = null
+        pause()
+        return restore
+      }
+    }
+    if (blocked) {
+      if (!slow || mean > blockedPace * 1.2) blocked = 0
+      else blocked--
+    }
     let next = percent
-    if (slow) {
+    // Less than 75% of a 30 Hz budget on GPU suggests a CPU or frame cap.
+    if (slow && !blocked && (gpuMs === null || gpuMs >= 25)) {
       const step = mean > 65 ? 3 : mean > 48 ? 2 : 1
       next = Math.max(67, percentages[Math.min(index + step, percentages.length - 1)])
+      if (next < percent) trial = { percent, mean, misses: 0 }
     } else if (fastWindows >= 4 && index > 0) next = percentages[index - 1]
-    if (next !== percent) reset()
+    if (next !== percent) pause()
     return next
   }
-  return { reset, sample }
+  return { reset, pause, profile, sample }
 }
 
 export function renderSize(display, dpr, limits, percent) {

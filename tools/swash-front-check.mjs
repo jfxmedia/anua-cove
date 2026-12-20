@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readProfiles } from './gpu-profile.mjs'
-import { bubblePatchGLSL } from '../src/foam-relief.js'
+import { bubblePatchGLSL, filmBlendGLSL } from '../src/foam-relief.js'
 import { swashFrontGLSL } from '../src/swash-front.js'
 import { lipFoamGLSL } from '../src/spilling.js'
 
@@ -12,6 +12,7 @@ export async function checkSwashFront(page) {
     layout(set=0,binding=0,std430) buffer Profile { vec4 samples[]; };
     ${swashFrontGLSL}
     ${bubblePatchGLSL}
+    ${filmBlendGLSL}
     ${lipFoamGLSL}
     void main(){
       uint i=gl_GlobalInvocationID.x;
@@ -158,12 +159,32 @@ export async function checkSwashFront(page) {
                         returnPull(current,deeper,-.015,.03,.06),
                         returnPull(current,deeper.yx,-.015,.006,.06));
       }
+      if(k==30){
+        float phase=float(i)/127.;
+        vec4 a=vec4(.1,.4,.25,.7);
+        vec4 b=vec4(.9,.6,.75,.7);
+        vec4 gone=vec4(b.xyz,.04);
+        value=vec4(filmGain(phase,vec2(0.)),filmGain(phase,vec2(.1)),
+                   exposedCap(a,b,phase,0.).b,exposedCap(a,gone,phase,0.).b);
+      }
+      if(k==31){
+        float bias=mix(-.31,.47,float(i)/127.);
+        value=vec4(meanFilm(bias,0.),meanFilm(bias,.33));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 30)
+  const rows = await readProfiles(page, shader, 32)
   assert(rows[29].every((v) => v === 0))
   assert(rows[21].every((v) => v === 0))
   for (let i = 0; i < 128; i++) {
+    const [stillGain, movingGain, livePeak, afterPop] = rows[30].slice(i * 4, i * 4 + 4)
+    assert.equal(stillGain, 1)
+    if (i === 64) assert(movingGain > 1.41 && livePeak === 0.75 && afterPop === 0.25)
+    if (i === 0 || i === 127) assert.equal(livePeak, i ? 0.75 : 0.25)
+    const [sheet, edge, lowSheet, lowEdge] = rows[31].slice(i * 4, i * 4 + 4)
+    assert(sheet > 0 && sheet < lowSheet && lowSheet < 1)
+    assert(edge > 0 && edge < lowEdge && lowEdge < 1.33)
+    if (i) assert(sheet >= rows[31][i * 4 - 4])
     const [wet, wall, drained, thin] = rows[20].slice(i * 4, i * 4 + 4)
     assert(wet === 1 && drained > 0 && drained < wet && thin <= wall)
     if (i < 50) assert.equal(wall, 0)

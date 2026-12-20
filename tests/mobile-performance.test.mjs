@@ -263,6 +263,28 @@ test('foam copies clear the old footprint once, including when the water retreat
   map.dispose()
 })
 
+test('roller uploads follow the breaking band and clear both ends after a missed draw', (t) => {
+  const copy = checkUploads(t)
+  const map = new T.DataTexture(new Uint8Array(32 * 40 * 4), 32, 40)
+  map.userData.updateRects = new Map()
+  const bytes = new Uint8Array(8 * 32 * 4)
+  const pack = atlasWriter(map, bytes, 5, 4, 8, 32)
+  copy(map)
+  bytes.fill(24, 20 * 32, 23 * 32)
+  pack(23, 20)
+  assert.equal(copy(map), 3 * 32)
+  bytes.fill(0)
+  bytes.fill(19, 17 * 32, 20 * 32)
+  pack(20, 17)
+  bytes.fill(0)
+  pack(0, 32)
+  assert.equal(copy(map), 6 * 32)
+  assert(map.image.data.every((v) => v === 0))
+  pack(0, 32)
+  assert.equal(map.userData.updateRects.size, 0)
+  map.dispose()
+})
+
 test('stone uploads follow packed changes across bands, skipped draws and drying', (t) => {
   const copy = checkUploads(t)
   const stone = new ContactHistory(8, 16, 2)

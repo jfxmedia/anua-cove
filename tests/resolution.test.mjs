@@ -44,7 +44,7 @@ test('handhelds start at native and only adapt if the player explicitly chooses 
   assert.equal(readResolution(storage, false), 100)
 })
 
-test('Auto eases sustained 10–12 FPS load, holds at 30 and recovers one step at a time', () => {
+test('Auto eases pixel-bound 10–12 FPS load, holds at 30 and recovers one step at a time', () => {
   for (const hz of [10, 12]) {
     const scale = autoResolution()
     let percent = 100
@@ -55,7 +55,8 @@ test('Auto eases sustained 10–12 FPS load, holds at 30 and recovers one step a
     assert.equal(percent, 100)
     run(10, 1000 / hz)
     assert.equal(percent, 80)
-    run(90, 1000 / hz)
+    // The first step helps, the next step meets the target.
+    run(32, 1000 / 16)
     assert.equal(percent, 67)
     run(300, 1000 / 30)
     run(200, 20)
@@ -65,6 +66,58 @@ test('Auto eases sustained 10–12 FPS load, holds at 30 and recovers one step a
     run(2000, 20)
     assert.equal(percent, 100)
   }
+})
+
+test('Auto restores unhelpful reductions, waits to retry and reacts to changed load', () => {
+  for (const ms of [40, 100]) {
+    const scale = autoResolution()
+    let percent = 100
+    const run = (time, interval) => {
+      for (let i = 0; i < time; i += interval) percent = scale.sample(interval, percent)
+    }
+    run(2100, ms)
+    assert(percent < 100)
+    // A paused inspection interrupts measurement without erasing the trial.
+    scale.pause()
+    run(3600, ms)
+    assert.equal(percent, 100)
+    run(12000, ms)
+    assert.equal(percent, 100)
+    run(2600, 1.5 * ms)
+    assert(percent < 100)
+  }
+})
+
+test('Auto keeps a useful first step if the next reduction buys no time', () => {
+  const scale = autoResolution()
+  let percent = 100
+  for (let i = 0; i < 240; i++) percent = scale.sample(percent === 100 ? 46 : 40, percent)
+  assert.equal(percent, 90)
+})
+
+test('Auto distinguishes GPU pressure from CPU stalls and discards old or incomplete samples', () => {
+  const scale = autoResolution()
+  let percent = 100
+  const run = (frames, ms, times) => {
+    let i = 0
+    const timer = { sample: () => ({ totalMs: times[i++ % times.length] }) }
+    for (let j = 0; j < frames; j++) {
+      percent = scale.sample(ms, percent)
+      if (j % 6 === 0) scale.profile(timer, j * ms / 1000)
+    }
+  }
+  run(105, 40, [14, 16, 84, undefined, 15])
+  assert.equal(percent, 100)
+  scale.reset()
+  run(48, 40, [32, 36, 35, 0])
+  assert.equal(percent, 90)
+  run(200, 33, [23])
+  assert.equal(percent, 90)
+  run(200, 33, [14])
+  assert.equal(percent, 100)
+  scale.reset()
+  run(48, 40, [undefined, NaN, 0])
+  assert.equal(percent, 90)
 })
 
 test('Auto ignores sporadic stalls, pauses and short slow bursts across a resize', () => {

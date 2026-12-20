@@ -37,6 +37,7 @@ function fixture() {
     }
     function draw(age = 0.024) {
       front.step(1 + age, eye, () => {})
+      front.cull()
       return mesh.geometry.instanceCount
     }
     return { i, w: basin.w, depth, head, c, u, v, bed, solve, draw }

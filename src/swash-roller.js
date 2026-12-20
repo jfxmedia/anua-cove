@@ -7,6 +7,10 @@ import { meetingDrift, opposedSpeed } from './beach-flow.js'
 const { min, max } = Math
 const gravity = 9.81
 
+// One byte per sign, in tenths of a millimetre. Each of four adjacent
+// faces may contribute at most 63 units to the same cell.
+export const faceScale = 0.0001
+
 export function pileUp(model, i, [step, ax, az], fraction) {
   const { bed, depth: h, u, v, c } = model
   const l = i - step,
@@ -56,8 +60,12 @@ export class SurfaceRoller {
     this.cover = new Float32Array(n)
     this.mx = new Float32Array(n)
     this.mz = new Float32Array(n)
+    this.relief = new Uint8Array(4 * n)
+    this.firstRow = this.endRow = 0
   }
   reset() {
+    this.relief.fill(0)
+    this.firstRow = this.endRow = 0
     this.air.fill(0)
     this.front?.reset()
     this.u.fill(0)
@@ -66,6 +74,47 @@ export class SurfaceRoller {
   // Even on the freshest patch, leave some shear against the sheet.
   follow(i) {
     return min(0.9, 1.6 * this.air[i])
+  }
+  // Redistribute the visible surface across a wet jump. Work from one
+  // completed solution, never feed this reconstruction back into the
+  // pressure, contact, air or spray solvers. A receding step stays flat.
+  shape(pool) {
+    const { w, solid, weight, base, waterline, rise, breaking, front, model } = pool
+    const { depth, bed, n, u, v } = model
+    const { relief, air } = this
+    relief.fill(0, 4 * this.firstRow * w, 4 * this.endRow * w)
+    let start = n
+    let end = -1
+    for (let i = w + 1; i < n - w - 1; i++) {
+      const active = max(breaking[i], min(air[i], front[i]))
+      if (active < 0.01 || rise[i] <= 0 || depth[i] <= 0.006 || weight[i] < 1 ||
+          solid[i] || bed[i] > base[i] + 0.012 || i % w === 0 || i % w === w - 1) continue
+      const drive = smooth(0.01, 0.6, active) * smooth(0, 0.12, rise[i])
+      for (let axis = 0; axis < 2; axis++) {
+        const speed = axis ? v : u
+        const incoming = Math.abs(speed[i])
+        if (incoming < 0.05) continue
+        const dir = Math.sign(speed[i])
+        const j = i + dir * (axis ? w : 1)
+        if (weight[j] < 1 || depth[j] <= 0.006 || solid[j] || bed[j] > base[j] + 0.012) continue
+        const drop = waterline[i] - waterline[j]
+        const ahead = dir * speed[j]
+        if (drop <= 0 || ahead >= incoming) continue
+        // Fast backwash can turn more of the lip forward, but a film
+        // that runs out of water cannot sustain a second wall.
+        const back = max(0, -ahead)
+        const supply = depth[j] + min(2 * depth[j], back * back / (2 * gravity))
+        const turn = drive * smooth(0.006, 0.036, supply) * smooth(0.03, 0.42, incoming - ahead)
+        const q = Math.round(turn * min(63, 0.16 * drop / faceScale, 0.1 * (depth[i] - 0.006) / faceScale))
+        if (!q) continue
+        relief[4 * i] += q
+        relief[4 * j + 1] += q
+        start = min(start, i, j)
+        end = max(end, i, j)
+      }
+    }
+    this.firstRow = Math.floor(start / w)
+    this.endRow = Math.floor(end / w) + 1
   }
   // Called only on a rising compression. Read the water on either side
   // before pileUp alters it. A bed step with a flat surface has no drive.
