@@ -11,6 +11,8 @@ const types = {
   '.json': 'application/json',
   '.css': 'text/css',
   '.ogg': 'audio/ogg',
+  '.ktx2': 'image/ktx2',
+  '.wasm': 'application/wasm',
   '.webp': 'image/webp',
   '.glb': 'model/gltf-binary',
   '.png': 'image/png',

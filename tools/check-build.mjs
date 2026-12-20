@@ -90,7 +90,10 @@ for (const p of Object.values(programs)) {
 }
 const pc = await readFile('dist/pc/index.html', 'utf8')
 for (const entry of [page, pc, water, gpu]) {
-  assert.deepEqual([...entry.matchAll(/<script[^>]* src="([^"]+)"/g)].map((m) => m[1]), ['/' + gpuEntry])
+  assert.deepEqual(
+    [...entry.matchAll(/<script[^>]* src="([^"]+)"/g)].map((m) => m[1]),
+    ['/' + gpuEntry],
+  )
   assert.equal(entry.includes('data-pc'), entry === pc)
   assert.equal(entry.includes('data-study'), entry === water || entry === gpu)
   assert.equal(entry.includes('<base href="/">'), entry !== page)
@@ -101,7 +104,13 @@ for (const entry of [page, inlet, water, gpu, pc]) {
     [buildVersion, buildVersion],
   )
 }
-assert.equal(extra.length, 9, 'unexpected public files')
+for (const ext of ['js', 'wasm']) {
+  const name = extra.find((f) => f.startsWith('assets/basis_transcoder-') && f.endsWith('.' + ext))
+  assert(name && gpuBundle.includes('/' + name))
+  const src = await readFile('node_modules/three/examples/jsm/libs/basis/basis_transcoder.' + ext)
+  assert(src.equals(await readFile('dist/' + name)), name)
+}
+assert.equal(extra.length, 11, 'unexpected public files')
 const digest = createHash('sha256')
 for (const f of shipped)
   digest.update(f + '\0').update(

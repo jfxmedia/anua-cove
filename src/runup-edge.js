@@ -56,6 +56,9 @@ export function holdRunup(s, time, previous) {
       const depth = level[i] - y
       const gap = up.y - level[up.i]
       const wet = depth > 0
+      // A reset starts a new contact history even if the previous run
+      // ended on a wet sample at this exact location.
+      if (previous < 0) tip.wet = false
       // Once overtopped, never arm this row again during the return.
       if (cold || gap <= 0 || (wet && !tip.wet)) tip.peak = 0
       if (wet && gap > 0 && (tip.peak || (!tip.wet && foam[i] > 0.01))) {

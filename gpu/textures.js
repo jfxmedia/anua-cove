@@ -70,6 +70,8 @@ function downsample(device, timer) {
   }
 }
 function formatOf(t) {
+  if (t.format === T.RGBA_BPTC_Format) return 'bc7-rgba-unorm'
+  if (t.format === T.RGB_ETC2_Format) return 'etc2-rgb8unorm'
   if (t.format === T.RedFormat) return 'r8unorm'
   if (t.format === T.RGFormat) return 'rg8unorm'
   return t.type === T.FloatType ? 'rgba32float' : 'rgba8unorm'
@@ -240,8 +242,9 @@ export function textureStore(device, timer) {
         format,
         size: [width, height, depth],
         dimension: t.isData3DTexture ? '3d' : '2d',
-        mipLevelCount: mipLevelCount(t, width, height),
-        usage: U.COPY_DST | U.TEXTURE_BINDING | (data ? 0 : U.RENDER_ATTACHMENT),
+        mipLevelCount: t.isCompressedTexture ? t.mipmaps.length : mipLevelCount(t, width, height),
+        usage:
+          U.COPY_DST | U.TEXTURE_BINDING | (data || t.isCompressedTexture ? 0 : U.RENDER_ATTACHMENT),
       })
       rec = register(t, image, true)
       rec.version = -1
@@ -251,7 +254,20 @@ export function textureStore(device, timer) {
         image.destroy()
       })
     }
-    if (data) {
+    if (t.isCompressedTexture) {
+      // WebGPU copies the physical block extent, including sub-4px mips.
+      const block = t.format === T.RGBA_BPTC_Format ? 16 : 8
+      t.mipmaps.forEach((mip, mipLevel) => {
+        const cols = Math.ceil(mip.width / 4),
+          rows = Math.ceil(mip.height / 4)
+        device.queue.writeTexture(
+          { texture: rec.image, mipLevel },
+          mip.data,
+          { bytesPerRow: cols * block },
+          [cols * 4, rows * 4, 1],
+        )
+      })
+    } else if (data) {
       const bytesPerRow = data.byteLength / (height * depth)
       const pixel = bytesPerRow / width
       const write = (z, n, y = 0, rows = height, x = 0, columns = width) =>

@@ -24,11 +24,19 @@ At 863 × 1562, Balanced takes the mirror from 501 × 906 to 380 × 688 and the 
 
 Keep the scene at 80%, GI off and reflection timing fixed. Alternate Full and Balanced on the same route and repeat after ten minutes. The copied walk now lists the preset and all three target sizes. Check sea time in Shallows, scenery and lighting at Boulder, P95 frame interval and stalls over 50 ms. Compare the reflected tree line, gaps in foam and moving patterns on submerged sand. Use [the shore study](../SWASH-INTERACTIONS.md#rendered-water) to compare the same wave.
 
+**Auto** starts at the device default. It reduces the effect preset one step at a time before reducing scene resolution and restores the native scene first. It targets 30 Hz on handhelds and 60 Hz on desktop. Select Auto under Effect resolution to hold a manually chosen scene percentage. On handhelds, selecting Auto under Render resolution also enables automatic effects until the player explicitly saves an effect setting. During a measured walk both choices stay fixed. The report lists the active preset.
+
+Balanced and Economy use fewer triangles for the reflected understory beyond 6 m, short plants casting distant moving shadows, and outer terrain beyond 40 m. A 6 m margin avoids repeated terrain switches. Outer patches keep their border vertices and original normals. The cove mesh, collision survey, canopy silhouettes and shadow map size stay intact. Full keeps the original geometry ranges.
+
+Five opaque scenery maps can use KTX2 with BC7 or ETC2 at the original dimensions. The choice is made at load. Reload after selecting Full to use the original WebP set. The portable file, unsupported adapters and failed transcodes also use WebP. Rebuild the KTX2 copies from their credited originals with `BASISU=/path/to/basisu node tools/pack-scenery.mjs` using Basis Universal 1.16.3. Keep the Three.js Basis transcoder and its license with the hosted build. No foam, sand, normal, cutout or solver map goes through this path.
+
 ## Reflection timing
 
 The biggest avoidable spike in this test was drawing the island twice on frames that also update the shore. At 25 display frames per second a frame spans 40 ms. The original high reflection timer expired after 22 ms and the full shore update ran at intervals of at least 45 ms. At that cadence every frame redrew the mirror and every other frame also did a full shore update.
 
 **Adaptive** keeps the same mirror texture and reprojects the previous view on eligible shore frames. A new view replaces it on the next quiet frame. The extra deferral is limited to 55 ms of image age, 15 cm of travel and roughly two degrees of rotation. A quick turn, a visible character or a thrown pebble keeps the usual refresh path. Resizing, a clock jump, a changed camera projection or switching the setting invalidates history. Moving shadows and projected caustics can skip coverage needed solely by a mirror that will not be drawn. The fixed sun cache still covers its own independent volume.
+
+Above 2.6 m, Adaptive can also skip the mirror when every ray in the resolved depth buffer ends above the 1.5 m receiver bound. This check uses an asynchronous four-byte result. It expires after 320 ms and drops out on a turn, movement, flight or resize. A visible receiver keeps the regular path.
 
 **Standard** retains the high refresh timer. Phones start with Adaptive, PCs with Standard. The gear menu stores the choice under `anua.reflections`. The existing `anua.renderScale` override remains independent. The two timing choices share the island, clock, movement, interactive plants and water fields. Neither changes foliage distances, shadow resolution, antialiasing or texture detail. GI still starts off. See [the system map](../ARCHITECTURE.md).
 
@@ -86,6 +94,9 @@ A separate WebGPU pass stepped forward 7 cm every 40 ms while turning, using the
 The brush pass engaged the same six leaf hinges in both builds. Once the texture was resident, rotation updates fell from **1,048,576 to 12,288 bytes** per measured contact frame. This measures one group of plants. More scattered contacts can touch more rows. The test records live hinges and submitted writes separately so a missing interaction cannot be mistaken for a saving.
 
 ## Simulation time
+
+On browsers reporting four or more logical processors the shore worker can solve contiguous open-water spans on the home page while the three basins advance. It uses the same WebAssembly module and a transferable packet with the previous foam and active spans. Rock contact, coupled basin boundaries, moving windows and final run-up placement stay local. The draw waits for the matching step. A reset invalidates the in-flight packet. If the worker fails or takes over 100 ms the local solver completes the step. Direct inspection calls remain synchronous unless they explicitly request the worker. Each home layer combines pending changes into at most four upload bands.
+
 
 The independent Node 24.22.3 shore harness used a three-second warm-up and 625 measured iterations per run. It applied impacts once per second beside the boulder, including splashes in the pool, sand, stream and contact fields. Three paired runs alternated order (AB, BA, AB) on one cloud CPU environment. Values are averages of run summaries in milliseconds.
 

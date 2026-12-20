@@ -1,0 +1,173 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from 'three'
+import { mirrorVisibility } from '../src/reflection.js'
+import { distantGrid } from '../src/terrain-detail.js'
+import { autoResolution, readEffects, saveEffects } from '../src/resolution.js'
+import { sceneryVisibility } from '../src/visibility.js'
+import { Swash } from '../src/swash.js'
+import { shoreThread } from '../src/shore-worker.js'
+import { swellTest } from './swell-fixture.mjs'
+
+test('mirror hints expire and a late answer cannot hide a new camera', () => {
+  const c = new T.PerspectiveCamera()
+  c.position.y = 4
+  let report
+  const probe = mirrorVisibility(() => ({
+    sample(depth, m, done) {
+      report = done
+    },
+  }))
+  const check = (t) => probe.hidden(c, t, true)
+  assert(!check(0))
+  probe.sample(c, 0)
+  report(true)
+  assert(check(0.1))
+  assert(!check(0.33))
+  probe.sample(c, 0.34)
+  c.rotateY(0.1)
+  assert(!check(0.35))
+  report(true)
+  assert(!check(0.36))
+  probe.sample(c, 0.4)
+  report(true)
+  assert(check(0.48))
+  c.position.y = 1.8
+  assert(!check(0.49))
+})
+
+test('coarse patches keep the full border, winding and no interior cracks', () => {
+  for (const cols of [17, 18, 49])
+    for (const rows of [15, 16, 51]) {
+      const a = distantGrid(cols, rows, Uint32Array)
+      assert(a.length < 6 * (cols - 1) * (rows - 1))
+      const edges = new Set()
+      for (let j = 0; j < a.length; j += 3) {
+        const [u, v, w] = a.subarray(j, j + 3)
+        const x = (k) => k % cols,
+          z = (k) => Math.floor(k / cols)
+        assert((z(v) - z(u)) * (x(w) - x(u)) > (x(v) - x(u)) * (z(w) - z(u)))
+        for (const [p, q] of [
+          [u, v],
+          [v, w],
+          [w, u],
+        ]) {
+          if (!edges.delete(q + ',' + p)) edges.add(p + ',' + q)
+        }
+      }
+      assert.equal(edges.size, 2 * (cols + rows - 2))
+      for (const key of edges) {
+        const [a, b] = key.split(',').map(Number)
+        assert([1, cols].includes(Math.abs(b - a)))
+      }
+    }
+})
+
+test('Auto lowers secondary targets first and respects a fixed scene size', () => {
+  const settings = new Map()
+  const store = { getItem: (k) => settings.get(k), setItem: (k, v) => settings.set(k, v) }
+  saveEffects(store, 'auto')
+  assert.equal(readEffects(store, true), 'auto')
+  const auto = autoResolution()
+  auto.reset('balanced', true)
+  let pct = 100
+  for (let i = 0; i < 40; i++) pct = auto.sample(50, pct)
+  assert.equal(auto.effects, 'economy')
+  assert.equal(pct, 100)
+  auto.reset('full', false, 1000 / 60)
+  for (let i = 0; i < 500; i++) assert.equal(auto.sample(42, 85), 85)
+  assert.equal(auto.effects, 'economy')
+  for (let i = 0; i < 1500; i++) assert.equal(auto.sample(10, 85), 85)
+  assert.equal(auto.effects, 'full')
+})
+
+test('reduced reflections and sun ranges are restored for the eye and Full', () => {
+  const mesh = new T.InstancedMesh(
+    new T.BoxGeometry(),
+    new T.ShaderMaterial({
+      name: 'blade',
+      defines: { FOLIAGE: 1, FLEX: 1, RANGE_FADE: 1 },
+    }),
+    3,
+  )
+  for (const [i, d] of [2, 10, 19].entries()) {
+    mesh.setMatrixAt(i, new T.Matrix4().makeTranslation(0, 0, -d))
+    mesh.setColorAt(i, new T.Color(1, 1, 1))
+  }
+  mesh.layers.enable(2)
+  mesh.layers.enable(3)
+  const c = new T.PerspectiveCamera(70, 1, 0.1, 50)
+  c.updateMatrixWorld()
+  const vis = sceneryVisibility(mesh, new T.Vector3(0, 1, 0))
+  for (const reduced of [true, false]) {
+    vis.cameras(c, c, true, null, c.position, reduced)
+    for (const [layer, n] of [
+      [3, 2],
+      [2, 1],
+      [0, 3],
+    ]) {
+      vis.prepare(c, layer)
+      assert.equal(mesh.count, reduced ? n : 3)
+    }
+    assert.equal(mesh.userData.fadeSphere.w, 30)
+  }
+})
+
+swellTest('worker and local swash agree through foam impacts, skipped draws and reset', async (t) => {
+  // Execute the same worker entry and detach the actual transfer buffers.
+  const site = {
+    postMessage(data, transfer) {
+      queueMicrotask(() => worker.onmessage({ data: structuredClone(data, { transfer }) }))
+    },
+  }
+  let worker
+  t.after(() => {
+    delete globalThis.self
+    delete globalThis.Worker
+  })
+  globalThis.self = site
+  globalThis.Worker = class {
+    constructor() {
+      worker = this
+      shoreThread()
+    }
+    postMessage(data, transfer) {
+      site.onmessage({ data: structuredClone(data, { transfer }) })
+    }
+    terminate() {}
+  }
+  const s = new Swash(true, true)
+  s.flow.bake()
+  for (const c of s.cells) if (c.x < -12) s.contact.active[c.i] = 1
+  s.installPool(true)
+  s.enableWorker()
+  await Promise.resolve()
+  const p = { x: -4.655, z: -0.425 }
+  async function run(background) {
+    s.reset()
+    let jobs = 0
+    for (let k = 0; k < 9; k++) {
+      if (k === 4) s.bubbles(12, -1, 0.35)
+      const pending = s.update(1 + k * 0.033, 12, p, background)
+      if (pending) {
+        assert(await pending)
+        jobs++
+      }
+    }
+    if (background) assert(jobs > 0)
+    return [s.data, s.currentFrames, s.foam, s.previousHeight, s.contact.signal, s.contact.bytes].map(
+      (a) => a.slice(),
+    )
+  }
+  const baseline = await run(false)
+  const replay = await run(false)
+  const parallel = await run(true)
+  for (const attempt of [replay, parallel])
+    baseline.forEach((a, i) =>
+      assert(Buffer.from(a.buffer).equals(Buffer.from(attempt[i].buffer)), 'channel ' + i),
+    )
+  const pending = s.update(1.5, 12, p, true)
+  s.reset()
+  assert.equal(await pending, false)
+  assert.equal(s.last, -100)
+})

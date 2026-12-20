@@ -1,5 +1,6 @@
 // Conservative view culling. All tests are in cove metres. The eye,
 // its reflection and the moving sun each have an independent frustum.
+import { distantGrid } from './terrain-detail.js'
 import * as T from 'three'
 import { changedItems } from './dynamic-attributes.js'
 const matrix = new T.Matrix4()
@@ -172,19 +173,30 @@ export function tileIndex(
 ) {
   if (maxTriangles !== Infinity && !(Number.isInteger(maxTriangles) && maxTriangles > 0))
     throw new RangeError('Tile spans must contain a positive, whole number of triangles')
-  const a = geometry.index.array,
-    p = geometry.attributes.position
-  const n = Math.min(geometry.drawRange.count, a.length)
+  const full = geometry.index.array
+  const p = geometry.attributes.position
+  const grid = batchMesh?.userData?.gridSize
+  const coarse = grid && distantGrid(...grid, full.constructor)
+  const n = coarse ? full.length + coarse.length : Math.min(geometry.drawRange.count, full.length)
+  const a = coarse ? new full.constructor(n) : full
+  if (coarse) {
+    a.set(full)
+    a.set(coarse, full.length)
+    geometry.computeBoundingBox()
+  }
   const clusters = [],
     map = new Map()
   const belongs = new Uint32Array(n / 3)
   for (let j = 0; j < n; j += 3) {
     const x = p.getX(a[j]),
       z = p.getZ(a[j])
-    const id = (column ? column(x, z, size) : Math.floor(x / size)) + 65536 * Math.floor(z / size)
+    const id =
+      (j >= full.length ? 2 ** 40 : 0) +
+      (column ? column(x, z, size) : Math.floor(x / size)) +
+      65536 * Math.floor(z / size)
     let cluster = map.get(id)
     if (!cluster) {
-      cluster = { id: clusters.length, count: 0 }
+      cluster = { id: clusters.length, count: 0, distant: j >= full.length }
       map.set(id, cluster)
       clusters.push(cluster)
     }
@@ -206,11 +218,12 @@ export function tileIndex(
   const tiles = [],
     v = new T.Vector3()
   start = 0
-  for (const { cursor: end } of clusters) {
+  for (const { cursor: end, distant } of clusters) {
     while (start < end) {
       const count = Math.min(end - start, 3 * maxTriangles)
       const box = new T.Box3()
       for (let j = start; j < start + count; j++) box.expandByPoint(v.fromBufferAttribute(p, src[j]))
+      if (coarse) box.distant = distant
       tiles.push({ start, count, box: expand(box, src, start, count) })
       start += count
     }
@@ -267,6 +280,20 @@ export function tileIndex(
   }
 }
 
+// The low-frequency mirror needs the palm canopy and tree trunks all the
+// way to the horizon. Keep short plants near the creek and low viewpoints.
+const understory = new Set([
+  'blade',
+  'arum',
+  'calathea',
+  'fern',
+  'musa',
+  'parlor',
+  'bloom',
+  'grass',
+  'epiphyte',
+])
+
 export function sceneryVisibility(world, light, multiDraw = false, batches = null) {
   const jobs = [[], [], [], []],
     disposers = []
@@ -277,7 +304,8 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
   const origin = new T.Vector3()
   const fades = []
   const contact = new T.Box3()
-  let needsMirror = true,
+  let reduced = false,
+    needsMirror = true,
     activeContact = false
   // The trail floor shares one list between the eye and the moving map.
   // A sweep includes the original bounds at t=0 and offscreen casters
@@ -289,7 +317,15 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
   const moving = {
     intersectsBox: (b) => sun.intersectsBox(b) && floor.intersectsBox(b),
   }
-  function cameras(main, reflection, refresh = true, active = null, anchor = main.position) {
+  function cameras(
+    main,
+    reflection,
+    refresh = true,
+    active = null,
+    anchor = main.position,
+    simplify = false,
+  ) {
+    reduced = simplify
     // Use pivot locations even during paused flight. Include springs that
     // are still settling and allow for Float32 hinge quantization.
     activeContact = !!active?.size
@@ -318,7 +354,21 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
         multiDraw ? mesh : null,
       )
       mesh.frustumCulled = false
+      const bounds = multiDraw && mesh.userData.gridSize && mesh.geometry.boundingBox
+      let far = false
+      const terrain = {
+        intersectsBox(b) {
+          return b.distant === far && terrain.volume.intersectsBox(b)
+        },
+      }
       job = (volume, layer) => {
+        if (bounds && volume !== all) {
+          // Switch the whole patch together. Keep both views on the same
+          // side of a six-metre hysteresis band and the home grid intact.
+          far = reduced && bounds.distanceToPoint(origin) > (far ? 34 : 40)
+          terrain.volume = volume
+          volume = terrain
+        }
         mesh.geometry = index.select(volume, layer)
         mesh.visible = mesh.geometry.drawRange.count > 0
       }
@@ -364,6 +414,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       }
       const activate = job
       const bounds = new T.Sphere(origin, reach)
+      const smallCaster = flags.GRASS || flags.BLOOM || id === 'blade'
       const nearby = {
         intersectsBox(b) {
           // The shader fades from rest coordinates in all passes.
@@ -373,11 +424,29 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
         },
       }
       job = (volume, layer) => {
+        // Short blades and flowers lose their individual shadows at
+        // distance. Fade with the existing rest-space shader, keeping
+        // long low-sun shadows and every canopy caster at full range.
+        const shadow = reduced && smallCaster && layer === 3 && volume !== all
+        const short = flags.GRASS || flags.BLOOM ? 10 : 13
+        const end = shadow
+          ? Math.min(reach, short + 3 / Math.max(0.08, light.y))
+          : reduced && layer === 2 && volume !== all && understory.has(id)
+            ? Math.min(6, reach)
+            : reach
+        bounds.radius = end
+        if (mesh.userData.fadeSphere && !mesh.userData.minRange) mesh.userData.fadeSphere.w = end
         nearby.volume = volume
         // Fixed shadow caches and startup buffers must stay independent
         // of the current eye. Wind casters track the same range as color.
         activate(layer === 1 || volume === all ? volume : nearby, layer)
       }
+    }
+    if (understory.has(id)) {
+      const activate = job
+      const close = new T.Sphere(origin, 6)
+      const bank = { intersectsBox: (b) => close.intersectsBox(b) && mirror.intersectsBox(b) }
+      job = (volume, layer) => activate(reduced && layer === 2 && volume !== all ? bank : volume, layer)
     }
     for (let i = 0; i < 4; i++) if (mesh.layers.isEnabled(i)) jobs[i].push(job)
   })

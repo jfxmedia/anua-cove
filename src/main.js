@@ -22,6 +22,7 @@ import { controls } from './input.js'
 import { createDisplay, isHandheld } from './display.js'
 import { desktopInstall, windowsLaunch } from './desktop-install.js'
 import { duration, runStep } from './route.js'
+import { compressedScenery } from '../gpu/scenery-textures.js'
 import { prepareGpuRenderer } from '../gpu/renderer.js'
 import {
   openingFrames,
@@ -55,11 +56,16 @@ async function main() {
   }
   // Check for an adapter before starting the large asset downloads.
   const startRenderer = await prepareGpuRenderer(canvas, showFailure, pc)
+  let storage
+  try {
+    if (!params.has('verify')) storage = window.localStorage
+  } catch {}
+  const compressed = compressedScenery(startRenderer.features, readEffects(storage, touch) === 'full')
   const [{ renderer, driver }, loaded] = await Promise.all([
     startRenderer(),
     assets((p) => {
       progress.value = p * 60
-    }),
+    }, compressed).finally(() => compressed?.dispose()),
   ])
   $('driver').textContent = driver
   const caps = renderer.capabilities
@@ -91,10 +97,6 @@ async function main() {
     },
     (x, z, t) => view.swash.level(x, z, t),
   )
-  let storage
-  try {
-    if (!params.has('verify')) storage = window.localStorage
-  } catch {}
   const sound = coveSound(view, player, storage)
   let time = 1.3,
     resolutionMode = readResolution(storage, touch),
@@ -124,13 +126,23 @@ async function main() {
   const frames = [],
     opening = openingFrames()
   const scale = autoResolution()
-  let autoTimer = resolutionMode === 'auto' ? renderer.timing() : null
+  let autoTimer
   const selector = $('renderScale')
   const auto = touch ? new Option('Auto', 'auto') : null
   if (auto) selector.add(auto)
   const effects = $('effectScale')
+  const autoEffects = effects.querySelector('option[value="auto"]')
+  let explicitEffects = false
+  try {
+    explicitEffects = !!storage?.getItem('anua.effectScale')
+  } catch {}
+  function defaultEffects() {
+    if (!explicitEffects) effects.value = resolutionMode === 'auto' ? 'auto' : readEffects(null, touch)
+  }
   effects.value = readEffects(storage, touch)
+  defaultEffects()
   effects.onchange = () => {
+    explicitEffects = true
     if (benchmark) endTest(false)
     resize()
     if (!saveEffects(storage, effects.value) && !params.has('verify'))
@@ -141,7 +153,7 @@ async function main() {
   view.setAdaptiveReflections(reflections.value === 'adaptive')
   reflections.onchange = () => {
     if (benchmark) endTest(false)
-    scale.reset()
+    scale.pause()
     view.setAdaptiveReflections(reflections.value === 'adaptive')
     if (!saveReflections(storage, reflections.value) && !params.has('verify'))
       note('Reflections set for this visit')
@@ -154,8 +166,7 @@ async function main() {
   selector.onchange = () => {
     if (benchmark) endTest(false)
     resolutionMode = selector.value === 'auto' ? 'auto' : Number(selector.value)
-    autoTimer?.dispose()
-    autoTimer = resolutionMode === 'auto' ? renderer.timing() : null
+    defaultEffects()
     percent = resolutionMode === 'auto' ? 100 : resolutionMode
     resize()
     if (!saveResolution(storage, resolutionMode) && !params.has('verify'))
@@ -166,11 +177,24 @@ async function main() {
   const limits = { width: caps.maxTextureSize, height: caps.maxTextureSize }
   function resize(automatic = false) {
     if (flight) flight.dirty = true
-    if (!automatic) scale.reset()
+    if (!automatic) {
+      const preset = effects.value === 'auto' ? readEffects(null, touch) : null
+      scale.reset(preset, resolutionMode === 'auto', 1000 / (touch ? 30 : 60))
+      autoTimer?.dispose()
+      autoTimer = preset || resolutionMode === 'auto' ? renderer.timing() : null
+    }
+    autoEffects.text = scale.effects ? 'Auto · ' + scale.effects : 'Auto'
     if (auto) auto.text = resolutionMode === 'auto' ? 'Auto · ' + percent + '%' : 'Auto'
     pixels = renderSize(display, devicePixelRatio, limits, percent)
     const { width, height, outputWidth, outputHeight } = pixels
-    view.resize(width, height, display.width / display.height, outputWidth, outputHeight, effects.value)
+    view.resize(
+      width,
+      height,
+      display.width / display.height,
+      outputWidth,
+      outputHeight,
+      scale.effects ?? effects.value,
+    )
     $('internal').textContent = api + '  ·  ' + resolution()
     $('resolution').textContent = 'Three.js · ' + api + ' · ' + resolution()
     frames.length = 0
@@ -340,7 +364,7 @@ async function main() {
       version: $('version').textContent,
       route: pc ? '/pc/' : studyPage ? (location.pathname === '/water/' ? '/water/' : '/gpu/') : '/',
       renderPercent: percent,
-      effectScale: effects.value,
+      effectScale: scale.effects ?? effects.value,
       effectSizes: view.effects,
       outputResolution: pixels.outputWidth + ' × ' + pixels.outputHeight,
       samples: view.samples,
@@ -591,8 +615,8 @@ async function main() {
     frames.length = 0
     if (document.hidden && benchmark) endTest(false)
   })
-  function draw(run, autoSample) {
-    view.render(player, time, hour, player.pebble, run, null, autoSample)
+  function draw(run, autoSample, prepared) {
+    view.render(player, time, hour, player.pebble, run, null, autoSample, prepared)
     sound.update(time, hour)
   }
   function tick() {
@@ -601,12 +625,13 @@ async function main() {
       ms = last ? now - last : 0
     last = now
     let autoSample
-    if (resolutionMode === 'auto') {
+    if (resolutionMode === 'auto' || effects.value === 'auto') {
       // Walk measurements and study captures keep their starting resolution.
       if (!ready || benchmark || flight || loaded.study.running || document.hidden) scale.pause()
       else {
+        const before = scale.effects
         const next = scale.sample(ms, percent)
-        if (next !== percent) {
+        if (next !== percent || before !== scale.effects) {
           percent = next
           resize(true)
         }
@@ -662,7 +687,22 @@ async function main() {
       player.move(input.read(dt), dt, time)
     }
     swimControls()
-    draw(benchmark, autoSample)
+    if (ready && view.swash.parallel && !loaded.study.running) {
+      const prepared = { previous: view.swash.last, start: benchmark ? performance.now() : 0 }
+      const pending = view.swash.update(time, hour, player, true)
+      if (pending) {
+        const run = benchmark
+        pending
+          .then((valid) => {
+            if (manual) return
+            if (valid && run === benchmark) draw(run, autoSample, prepared)
+            requestAnimationFrame(tick)
+          })
+          .catch(showFailure)
+        return
+      }
+      draw(benchmark, autoSample, prepared)
+    } else draw(benchmark, autoSample)
     if (ready) requestAnimationFrame(tick)
   }
   // Fresh games look along the shore toward the palms. Reset and the
@@ -802,6 +842,7 @@ async function main() {
   await renderer.settle()
   // Even a slow first frame should leave the full opening minute to play.
   timeline.resume(hour, Date.now())
+  if (navigator.hardwareConcurrency >= 4) view.swash.enableWorker?.()
   ready = true
   sound.listen()
   last = sampled = performance.now()
