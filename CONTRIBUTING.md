@@ -61,7 +61,7 @@ Keep the next step with the task or draft PR so a fresh chat can recover it. Use
 
 ### Local clips
 
-End every final response with a short, playable MP4 of the relevant area in the latest local game. This applies to questions, audits and documentation too. Reuse a verified current clip if the visuals are unchanged. For visual changes, capture the result and repeat the shot with the same settings and simulation times for before and after. Share the MP4s directly in the session. Keep the clips out of the public repository and site.
+End development and review tasks, including questions, audits and documentation, with a short, playable MP4 of the relevant area in the latest local game. Deployments skip all video work. Reuse a verified current clip if the visuals are unchanged. For visual changes, capture the result and repeat the shot with the same settings and simulation times for before and after. Share the MP4s directly in the session. Keep the clips out of the public repository and site.
 
 For water, build with `npm run build` and serve the local game with `npm start`. From a second shell run `node tools/water-clip.mjs shore pools`. Select only the shots needed from `shore` (low beach), `backwash` (same view into the next wave), `pools` (eastern rocks), `swash` (higher beach) and `stream` (quiet pebbles). Use the same `PORT` in both shells. The tool needs Chromium and FFmpeg with libx264.
 
@@ -69,7 +69,7 @@ The tool saves the WebGPU frames, MP4 and shot settings under a unique ignored `
 
 ## Copy into a session
 
-> Reread AGENTS.md on every request and resume. Pull before work, check for updates before handoff and push verified checkpoints to your own branch. Work only on [task] in your isolated branch. Own [files]. Coordinate [shared interface] before changing it. Success means [observable result]. Check open PRs, run the relevant tests and submit a draft PR. Follow the integration steps below to merge your own PR. [Hold deployment](AGENTS.md#routine-releases) unless the owner explicitly requests it. End every prompt with a [private video](#local-clips) of the latest result.
+> Reread AGENTS.md on every request and resume. Pull before work, check for updates before handoff and push verified checkpoints to your own branch. Work only on [task] in your isolated branch. Own [files]. Coordinate [shared interface] before changing it. Success means [observable result]. Check open PRs, run the relevant tests and submit a draft PR. Follow the integration steps below to merge your own PR. [Hold deployment](AGENTS.md#routine-releases) unless the owner explicitly requests it. End development and review tasks with a [private video](#local-clips) of the latest result. Skip captures for deployment.
 
 Use a GitHub issue or the task brief for ownership. Reserve shared wiring for one session. For example the water session owns the impulse generator and wavelets, the desktop session owns the launcher and HUD, and the integrator wires both into the frame loop. Two changes to distant lines can still disagree about units or lifetimes.
 
@@ -78,7 +78,7 @@ Use a GitHub issue or the task brief for ownership. Reserve shared wiring for on
 - `npm run check` runs simulation, privacy and Git isolation tests, builds the game, checks shipped assets and bundles the Worker into .build/ outside the public tree.
 - The browser checks run offline against dist/ in Chromium. Set CHROME to the executable if needed. Captures stay in captures/.
 - `npm run check:webgpu` checks the beach start on `/gpu/`. Set `TOUCH=1` for the main beach and two-thumb controls. `npm run check:pc` checks the Windows app launch, high-performance adapter request, beach start and unsupported devices.
-- For “go live”, follow the [direct deployment steps](docs/HOSTING.md#updating-the-cove) on merged main. The owner tests the live game. Skip release tests unless explicitly requested.
+- Every deployment follows the [direct Cloudflare procedure](docs/HOSTING.md#updating-the-cove). All game testing ends at merge. The owner tests the live game.
 - `npm start` serves dist/ locally on port 3000. Set PORT for concurrent previews. `node tools/standalone.mjs` regenerates the portable HTML. Neither build output is checked in.
 - The GitHub workflow runs **Test and build** on PRs targeting main or manual dispatch. It has read-only repository permissions, no deployment credentials, and cancels superseded jobs for the same PR. Use standard public-repository runners. Keep paid features off. Device and WebGPU reviews remain separate.
 
@@ -95,10 +95,9 @@ git pull --no-rebase origin main
 git merge-base --is-ancestor FETCH_HEAD HEAD
 ```
 
-Review the diff and commit only the intended files. Run the applicable checks, then publish and verify the checkpoint. If another session landed changes in the meantime, repeat the pulls, review the merge and rerun affected checks before retrying. The two commit IDs must match.
+Review the diff and commit only the intended files. Run the applicable development checks once and reuse passing results at push and merge. If main advances, repeat the pulls, review the merge and rerun only affected checks. Publish and verify the checkpoint. The two commit IDs must match.
 
 ```sh
-npm run check
 git diff --check origin/main...HEAD
 git push --set-upstream origin HEAD
 git rev-parse HEAD
@@ -112,7 +111,7 @@ Commit the intended files on the feature branch before publishing. To open a PR 
 
 1. Any session may merge its own PR. Repeat the sync commands above in your clean feature checkout before merging. Resolve overlaps with the latest `origin/main`, test the combined result, push the feature branch and review the exact commit. Confirm **Test and build** passed for that revision. Fetch again immediately before merging and check that the PR head still matches your tested commit and that it contains the current tip of main. If either branch advanced, repeat the sync, review, checks and push. Squash merge through GitHub with the reviewed head SHA, then fetch and verify the merge on `origin/main`. Leave other sessions' checkouts alone.
 2. Where the plan permits, configure a main branch ruleset requiring a pull request, resolving conversations, passing **Test and build** against current main, and blocking force pushes and deletion. With one GitHub identity leave the formal approval count at zero to avoid self-review deadlock. Seek independent review when useful. An owner can download [the ruleset](docs/main-ruleset.json) and use **Settings → Rules → Rulesets → New ruleset → Import a ruleset**. Confirm the check name, save and verify enforcement in GitHub settings. The local guard works independently.
-3. When the owner explicitly requests a deployment, publish from reviewed, tested main using [the hosting guide](docs/HOSTING.md). Skip documentation-only and test-only releases. If another session has already shipped the change, verify that release and avoid a duplicate. Record its commit and Worker version. Keep one production URL. Use a release tag after verification. For a regression, roll back the existing Worker to the previous verified release if authorized and use a revert PR to bring main into agreement.
+3. When authorized, deploy merged main directly using the [hosting guide](docs/HOSTING.md#updating-the-cove). Use the same procedure for every deployment. Skip all automated and manual testing during and after publication. Confirm the active version with Cloudflare and share the live URL immediately. Roll back only when authorized.
 4. Remove only your own clean worktree after its PR is merged, with `git worktree remove <path>` from the parent checkout. Keep any uncommitted changes safe. Do not force cleanup.
 
 The tag `baseline-2026-12-14` preserves the imported game and its studies before collaboration tooling. Older inlined builds, transient captures and dependencies can be recreated or kept as local artifacts. For a separate offline backup, use `git bundle create ../anua-backup.bundle --all` and verify it with `git bundle verify ../anua-backup.bundle`.

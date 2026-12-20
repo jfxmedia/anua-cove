@@ -285,7 +285,9 @@ Regenerate `swell.png` with `node tools/wave-field.mjs` after changing rocks, th
 
 These checks use headless Chromium on Linux with SwiftShader. The scripted walk samples real animation callbacks. Software rendering produces too few intervals to estimate performance on either target device. The other tests use controlled steps for input and water interactions. The mobile check emulates touch, orientation and denied browser permissions. The offline check supplies the single HTML file as the only document in a network-disabled browser and verifies a 900 × 563 drawing buffer at 125% scale. Thermal behavior and sustained frame rates need measurements on the actual devices.
 
-To repeat the browser checks, set `CHROME` if your Chromium executable is elsewhere than `/usr/bin/chromium`. With packages installed and the prebuilt site running on port 3000, run these separately. The public check expects the published files to match the local build.
+These are development diagnostics. Every deployment follows the [direct Cloudflare procedure](docs/HOSTING.md#updating-the-cove) and skips browser testing.
+
+To repeat the browser checks during development, set `CHROME` if your Chromium executable is elsewhere than `/usr/bin/chromium`. With packages installed and the prebuilt site running on port 3000, run these separately.
 
 ```sh
 node tools/start-check.mjs
@@ -301,7 +303,6 @@ node tools/swim-gallery-check.mjs
 node tools/landscape-check.mjs
 node tools/profile.mjs --after-load
 node tools/offline-check.mjs
-node --use-system-ca --use-env-proxy tools/release-check.mjs
 ```
 
 The `?verify` flag exposes a local inspection interface for these tests. Earlier studies in `docs` and their capture tools record older builds, including removed settings. The comparison galleries preserve those original captures. The above commands exercise the current game.

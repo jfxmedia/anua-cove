@@ -4,11 +4,7 @@
 
 Anyone with the link can play without signing in. The game runs locally in Chrome. The page asks search engines to skip indexing it. People can still forward the link and download the delivered game files.
 
-The [inlet study](https://anua-cove.jesf777.workers.dev/inlet/) uses the same Worker. Keep the `dist/inlet/` directory from `npm run build` in the asset manifest. Check `/inlet/` and its hashed script alongside the root game after each release. See the [inlet guide](INLET.md) for controls and tests.
-
-The [full-island water study](WATER-STUDY.md) also uses this Worker. Include `dist/water/` and verify [the water page](https://anua-cove.jesf777.workers.dev/water/) and its hashed script with each release.
-
-Keep the [WebGPU island](WEBGPU.md) on the same Worker. Include `dist/gpu/` and verify [the WebGPU page](https://anua-cove.jesf777.workers.dev/gpu/), its hashed JavaScript bundle and the referenced island JSON shader library.
+Ship the [inlet study](INLET.md), [water study](WATER-STUDY.md) and [WebGPU island](WEBGPU.md) on the same Worker. The production build includes their pages, hashed bundles and shader library in `dist/`.
 
 Every release also includes [the PC game](https://anua-cove.jesf777.workers.dev/pc/). Its page in `dist/pc/` loads the same WebGPU bundle and shaders as `/`, `/water/` and `/gpu/`. The [Windows launcher](../tools/windows/Readme.txt) points at that page. Existing Windows Chrome app windows that launch the bare root follow it automatically. Ordinary browser tabs, Android, explicit queries and invitations keep their original destinations.
 
@@ -16,22 +12,13 @@ Cloudflare serves the contents of `dist/` as Workers Static Assets on the dedica
 
 ## Updating the cove
 
-[Merge only by default](../AGENTS.md#routine-releases). On “go live”, deploy directly to the existing Worker through the Cloudflare API. The owner does the live testing. Skip extra tests, public downloads, browser launches and video work.
+[Merge only by default](../AGENTS.md#routine-releases). **Every authorized deployment goes directly from merged main to the existing Cloudflare Worker.** Run tests during development and PR review. The owner tests the live site. Skip test suites, browser runs, benchmarks, video recording and public asset comparisons for every deployment.
 
-1. Fetch and pull merged main in a clean checkout. Read the active version, deployment ID and `result_info.total_count` from `GET /accounts/{id}/workers/scripts/anua-cove/deployments`. Use the release tag or Worker message to confirm the live source is included. Skip changes already live and documentation or tests alone.
-2. Reuse the numbered output for the exact commit and next version if available. Otherwise use the prepared dependencies when Node and the lockfile match. Set `count` to the current production deployment count and build the five pages and Worker once.
-
-   ```sh
-   ANUA_DEPLOYMENT_COUNT="${count:?missing deployment count}" npm run build
-   node_modules/.bin/esbuild worker/walks.js --bundle --platform=browser --target=es2022 --format=esm --outfile=.build/worker.mjs
-   ```
-
-3. Upload `dist/` and `.build/worker.mjs` to `anua-cove` using the [Workers Direct Upload API](https://developers.cloudflare.com/workers/static-assets/direct-upload/) or Wrangler's `versions upload` with the existing private configuration. Preserve `WALKS`, the invite-only route, access settings, app icons and manifest. Include the release number and commit in the version message. Keep private files outside `dist/`.
-4. Confirm main and the starting deployment ID, version and count are unchanged before switching traffic. If they moved, sync and skip duplicate work. Deploy the uploaded version once at 100%. Confirm the active version via the API and immediately share the [live link](https://anua-cove.jesf777.workers.dev/) and release number. Record the release tag, commit and Worker version.
-
-### Optional release tests
-
-Only when explicitly requested, use `npm run release:check` in place of the build commands, followed by `npm run check:pc` and `TOUCH=1 npm run check:webgpu`. For a requested public browser check after deployment, run `node --use-system-ca --use-env-proxy tools/release-check.mjs`.
+1. Pull current main in a clean checkout. Read the active version, deployment ID and `result_info.total_count` from `GET /accounts/{id}/workers/scripts/anua-cove/deployments`. Use the previous release tag or Worker message to ensure main includes the live source. Skip work already live and changes that leave the game and Worker unchanged.
+2. Reuse the numbered output for the exact source and next label when available. Otherwise use the prepared dependencies if Node and the lockfile match. Run **`npm run release:build -- <current-deployment-count>`** once. For example, a count of 120 produces v0.121. This builds all five pages in `dist/` and the private Worker module in `.build/worker.mjs` without starting tests or contacting the public site.
+3. Upload those files to `anua-cove` with the [Workers Direct Upload API](https://developers.cloudflare.com/workers/static-assets/direct-upload/) or Wrangler’s `versions upload` with the existing private configuration. Preserve the production URL, access policy, disabled previews, `WALKS`, invite-only route, app icons and manifest. Include the release number and commit in the version message. Keep private files outside `dist/`.
+4. Immediately before switching, confirm main and the starting deployment ID, version and count are unchanged. If they moved, sync and skip duplicate work. Otherwise switch the uploaded version to 100% of traffic once.
+5. As soon as the Cloudflare API confirms the version is active, send the [live link](https://anua-cove.jesf777.workers.dev/) and release number. Record the source commit, Worker version and deployment ID in the release tag. The owner takes over live testing immediately.
 
 ## Optional performance report
 

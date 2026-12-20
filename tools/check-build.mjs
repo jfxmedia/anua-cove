@@ -1,7 +1,7 @@
 // Check the byte-for-byte asset copies and bundle the private endpoint outside dist.
 import assert from 'node:assert/strict'
-import { readdir, readFile, mkdir } from 'node:fs/promises'
-import { build } from 'esbuild'
+import { readdir, readFile } from 'node:fs/promises'
+import { bundleWorker } from './bundle-worker.mjs'
 import { createHash } from 'node:crypto'
 import { wetAssets } from '../src/wet-assets.js'
 import { files as inletFiles } from '../inlet/assets.js'
@@ -109,15 +109,7 @@ for (const f of shipped)
       .update(await readFile('dist/' + f))
       .digest(),
   )
-await mkdir('.build', { recursive: true })
-await build({
-  entryPoints: ['worker/walks.js'],
-  bundle: true,
-  platform: 'browser',
-  format: 'esm',
-  target: 'es2022',
-  outfile: '.build/worker.mjs',
-})
+await bundleWorker()
 const worker = await import('../.build/worker.mjs')
 assert.equal(
   (await worker.default.fetch(new Request('https://anua-cove.jesf777.workers.dev/api/coast-walk'), {}))
