@@ -12,13 +12,13 @@ vec2 flowPair(vec2 uv){
 }
 vec4 beachPaths(vec2 p){
  vec2 dims=vec2(textureSize(poolMap,0));
- float ppm=(dims.x-springWidth)/(3.*(poolSize.x+sandSize.x));
+ float ppm=basinScale(dims);
  // Match Swash.writeBasins and writeWindow. The second spring
  // rectangle carries real sediment, including the clear river mouth.
- vec2 at=vec2(dims.x-springWidth,2.*springHeight)+(p+sandOffset)*ppm;
+ vec2 at=vec2(dims.x-pathWidth,2.*springHeight)+(p+sandOffset)*ppm;
  vec2 stride=vec2(0.,sandSize.y*ppm);
  if(inWindow(p)){
-   at=vec2(3.*poolSize.x*ppm,dims.y-windowSize.y*8.)+(p-surfOrigin)*8.;
+   at=vec2(sandStart,dims.y-windowSize.y*8.)+(p-surfOrigin)*8.;
    stride=vec2(windowSize.x*8.,0.);
  }
  return vec4(flowPair(at/dims),flowPair((at+stride)/dims))/16384.;
@@ -36,6 +36,14 @@ function writePair(data, j, x, z) {
   data[j + 1] = a & 255
   data[j + 2] = b >> 8
   data[j + 3] = b & 255
+}
+
+// Only the upwind correction is limited. Use one typed array per
+// component so the hot loop can keep all four field references local.
+function transport(d, i, sx, sz, fx, fz, delta, limit) {
+  const here = d[i]
+  const shear = fx * (d[sx] - here) + fz * (d[sz] - here)
+  return here + delta + Math.max(-limit, Math.min(limit, shear))
 }
 
 export class FoamDrift {
@@ -101,10 +109,12 @@ export class FoamDrift {
     // Upwind transport of p - source(p). Even with surface slip on top of the 2.45 m/s cap,
     // a step travels less than one cell even along a diagonal. Do not
     // import a dry or solid neighbour's coordinates into the wet film.
+    const [ax, az, bx, bz] = old
+    const [nextAX, nextAZ, nextBX, nextBZ] = next
     const strain = 0.35 * dx
     for (let i = 0; i < n; i++) {
       if (depth[i] <= 0.0005) {
-        next[0][i] = next[1][i] = next[2][i] = next[3][i] = 0
+        nextAX[i] = nextAZ[i] = nextBX[i] = nextBZ[i] = 0
         continue
       }
       const travel = dt * (1 + this.slip[i])
@@ -124,14 +134,10 @@ export class FoamDrift {
       const fx = Math.abs(x) / dx,
         fz = Math.abs(z) / dx
       const limit = strain * (fx + fz)
-      for (let c = 0; c < 4; c++) {
-        const d = old[c],
-          here = d[i]
-        // Bound deformation of the pattern at converging fronts and the
-        // wet/dry contact. Only the upwind correction is limited.
-        const shear = fx * (d[sx] - here) + fz * (d[sz] - here)
-        next[c][i] = here + (c & 1 ? z : x) + Math.max(-limit, Math.min(limit, shear))
-      }
+      nextAX[i] = transport(ax, i, sx, sz, fx, fz, x, limit)
+      nextAZ[i] = transport(az, i, sx, sz, fx, fz, z, limit)
+      nextBX[i] = transport(bx, i, sx, sz, fx, fz, x, limit)
+      nextBZ[i] = transport(bz, i, sx, sz, fx, fz, z, limit)
     }
     this.fields = next
     this.next = old

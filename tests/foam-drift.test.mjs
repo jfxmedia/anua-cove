@@ -1,3 +1,4 @@
+import { pathWidth, sandBounds, sandStart } from '../src/wave-layout.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { FoamDrift, driftPeriod } from '../src/foam-drift.js'
@@ -10,7 +11,7 @@ import { swellTest } from './swell-fixture.mjs'
 function motion(shore, basin, i) {
   const { data, width, height } = shore.atlas.image
   const { w, model } = basin
-  const x = (i % w) + w + (basin === shore.sand ? 3 * shore.pool.w : 0)
+  const x = (i % w) + w + (basin === shore.sand ? sandStart : 0)
   const y = Math.floor(i / w) + (basin === shore.roaming ? 4 * shore.pool.h : 0)
   const pulse = 4 * (y * width + x)
   const flow = pulse + 4 * w
@@ -23,7 +24,7 @@ function motion(shore, basin, i) {
   assert(Math.abs(rise - basin.rise[i]) <= 0.5 / 16384)
   const roaming = basin === shore.roaming
   for (let phase = 0; phase < 2; phase++) {
-    const left = roaming ? 3 * shore.pool.w + phase * w : width - shore.spring.w
+    const left = roaming ? sandStart + phase * w : width - pathWidth
     const top = roaming ? height - basin.h : 2 * shore.spring.h + phase * basin.h
     const row = top + Math.floor(i / w)
     const at = 4 * (row * width + left + (i % w))
@@ -70,15 +71,16 @@ for (const compact of [false, true]) {
     const shore = new Swash(compact, true)
     shore.installPool(compact, false)
     const { width, height, data } = shore.atlas.image
-    const ppm = (width - shore.spring.w) / (3 * (7.5 + 6))
+    const ppm = (width - pathWidth - sandStart) / (3 * sandBounds.width)
+    assert.equal(ppm, compact ? 8 : 32 / 3)
     // Sample the first texel of each return tile using the shader layout.
     // Both must survive the regular height, flow and sediment writes.
-    const first = 4 * width * (height - 3 * 9 * ppm)
-    const outer = 4 * (3 * 6 * ppm + width * (height - 4 * 7.5 * 8))
+    const first = 4 * width * (height - 3 * sandBounds.span * ppm)
+    const outer = 4 * (3 * sandBounds.width * ppm + width * (height - 4 * 7.5 * 8))
     const anchor = { cosX: 1, sinX: 0, cosZ: 0, sinZ: -1 }
     shore.sand.trails.film.deposit(0, 0, 255, anchor, 0)
     shore.roaming.trails.film.deposit(0, 0, 128, anchor, 0)
-    const face = 4 * (width - shore.spring.w + width * (height - shore.sand.h))
+    const face = 4 * (width - pathWidth + width * (height - shore.sand.h))
     const farFace = face - 4 * width * shore.roaming.h
     for (const basin of [shore.sand, shore.roaming]) {
       basin.roller.endRow = 1

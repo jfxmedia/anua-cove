@@ -1,27 +1,24 @@
 import * as T from 'three'
 import { land, clamp, smooth } from './coast.js'
 import {
-  baseLip,
   historySlots,
   patchLimit,
-  particlesPerPatch,
+  verticesPerPatch,
   patchRate,
   patchStride,
   trianglesPerPatch,
 } from '../gpu/breaker-kernel.js'
 
 const perPatch = 3 * trianglesPerPatch
-const capacity = patchLimit * particlesPerPatch
-const attribute = (n) => new T.BufferAttribute(new Float32Array(capacity * n), n)
+const capacity = patchLimit * verticesPerPatch
+const attribute = () => new T.BufferAttribute(new Float32Array(capacity * 3), 3)
 
-export function breakerPatches(renderer, scene, swash, lipMaterial) {
-  const xyz = attribute(3),
-    film = attribute(3)
-  const sheet = new T.Mesh(new T.BufferGeometry(), lipMaterial)
+export function breakerPatches(renderer, scene, swash, material) {
+  const xyz = attribute(),
+    film = attribute()
+  const sheet = new T.Mesh(new T.BufferGeometry(), material)
   sheet.geometry.setAttribute('position', xyz)
   sheet.geometry.setAttribute('film', film)
-  // The same compute pass that moves the particles rebuilds the attached
-  // skin and the rim wrapping down onto the second layer.
   sheet.geometry.setIndex(new T.BufferAttribute(new Uint32Array(patchLimit * perPatch), 1))
   sheet.renderOrder = 1
   sheet.frustumCulled = false
@@ -30,7 +27,7 @@ export function breakerPatches(renderer, scene, swash, lipMaterial) {
   const kernel = renderer.breakers([xyz, film], sheet.geometry.index)
   const slots = new Array(historySlots).fill(null)
   const data = new Float32Array(patchLimit * patchStride)
-  const bounds = new T.Sphere(new T.Vector3(), 0.52)
+  const bounds = new T.Sphere()
   let eye,
     time = -Infinity,
     last = -Infinity,
@@ -54,50 +51,37 @@ export function breakerPatches(renderer, scene, swash, lipMaterial) {
     }
   }
   function collide(hit) {
-    const { x, z, y, nx, nz, incoming: a, returning: b, power, wall, up = 0, drift = 0 } = hit
-    if (wall || !(a > 0 && b > 0) || power < 0.18 || (x - eye.x) ** 2 + (z - eye.z) ** 2 > 25)
-      return false
-    // Feed the resolved meeting straight to the pressure solve, even when
-    // neither sheet has developed a detached, falling lip. The local rise
-    // and the normal velocities bound the head available to the jet.
-    const speed = Math.min(1.42, Math.sqrt(2 * a * b) + 0.9 * up)
-    const height = (speed * speed) / 19.62
-    if (height < 0.005) return false
-    return release(x, z, height, nx, nz, power, y, drift, hit)
-  }
-  function release(x, z, height, nx, nz, fold, tipY, carry, contact) {
-    if (!contact && height < 0.028) return false
+    const { x, z, incoming, returning, power, wall, up = 0, drift = 0, along = 0, roll = 0 } = hit
+    if (wall || !(incoming > 0 && returning > 0 && power >= 0.18)) return false
+    if ((x - eye.x) ** 2 + (z - eye.z) ** 2 > 25) return false
+    // Both sheets must close on the moving seam. The measured rise can
+    // reinforce a collision, but cannot lift a lone advancing crest.
+    if (drift >= incoming || drift <= -returning) return false
+    const speed = Math.min(1.42, Math.sqrt(2 * incoming * returning) + 0.9 * up)
+    // Ignore less than 5 mm of head. Broaden the pressure grid above 72 mm.
+    if (speed < Math.sqrt(19.62 * 0.005)) return false
+    const scale = Math.max(1, speed / Math.sqrt(19.62 * 0.072))
     const i = slots.indexOf(null)
     if (i < 0) return false
-    const scale = Math.sqrt(Math.max(1, height / baseLip))
     for (const s of slots) {
       if (!s) continue
-      const run = (time - s.t) * s.carry
-      const spacing = (contact ? 0.18 : 0.245) * (s.scale + scale) * 0.5
-      if ((x - s.x - s.nx * run) ** 2 + (z - s.z - s.nz * run) ** 2 < spacing ** 2) return false
+      const age = time - s.t
+      const spacing = 0.09 * (s.scale + scale)
+      if ((x - s.x - s.vx * age) ** 2 + (z - s.z - s.vz * age) ** 2 < spacing ** 2) return false
     }
-    const length = Math.hypot(nx, nz)
+    const length = Math.hypot(hit.nx, hit.nz)
     const y = swash.level(x, z, time)
     const rock = swash.rocks.at(x, z)
-    if (
-      length < 0.1 ||
-      y - land(x, z) < (contact ? 0.009 : 0.025) ||
-      (rock && rock[0] < y && rock[1] > y - 0.025)
-    )
+    if (length < 0.1 || y - land(x, z) < 0.009 || (rock && rock[0] < y && rock[1] > y - 0.025))
       return false
-    const lift = clamp(tipY - y, 0, 1.5 * height)
+    const nx = hit.nx / length,
+      nz = hit.nz / length
+    // Snapshot the solved contact. Its source can reuse the event object.
     slots[i] = {
-      x,
-      y: y + lift,
-      z,
-      t: time,
-      height,
-      nx: nx / length,
-      nz: nz / length,
-      fold,
-      carry,
-      scale,
-      contact,
+      x, y, z, nx, nz, t: time,
+      speed, scale, incoming, returning, up, drift, along, roll,
+      vx: nx * drift - nz * along,
+      vz: nz * drift + nx * along,
     }
     return true
   }
@@ -107,13 +91,12 @@ export function breakerPatches(renderer, scene, swash, lipMaterial) {
     for (let i = 0; i < slots.length; i++) {
       const s = slots[i]
       if (!s) continue
-      bounds.center.set(s.x, s.y, s.z)
+      const age = time - s.t
+      bounds.center.set(s.x + age * s.vx, s.y, s.z + age * s.vz)
       bounds.radius = 0.52 * s.scale * s.scale
       if (view && !view.intersectsSphere(bounds)) continue
-      // Each group has a fixed 128 lanes. Thin the groups when their
-      // sixteen columns of film would blend together on screen.
-      // A stable per-impact sample keeps the selection fixed across ticks.
-      if (s.contact && camera) {
+      // A stable per-impact sample thins sheets whose columns would blend together.
+      if (camera) {
         const width =
           (0.11 * s.scale * pixels * camera.projectionMatrix.elements[5]) /
           Math.max(0.1, camera.position.distanceTo(bounds.center))
@@ -130,12 +113,10 @@ export function breakerPatches(renderer, scene, swash, lipMaterial) {
       if (count === patchLimit) break
       if (!(mask & (1 << i))) continue
       const s = slots[i]
-      const { x, y, z, nx, nz, carry, contact } = s
+      const { x, z, nx, nz } = s
       const tick = Math.fround((time - s.t) * patchRate)
-      const along = contact?.along ?? 0
-      const u = x + ((nx * carry - nz * along) * tick) / patchRate
-      const v = z + ((nz * carry + nx * along) * tick) / patchRate
-      // Follow the actual face as it moves under the airborne sheet.
+      const u = x + (s.vx * tick) / patchRate
+      const v = z + (s.vz * tick) / patchRate
       const level = swash.level(u, v, time)
       const depth = level - land(u, v)
       const rock = swash.rocks.at(u, v)
@@ -153,26 +134,11 @@ export function breakerPatches(renderer, scene, swash, lipMaterial) {
         )
       data.set(
         [
-          x,
-          y,
-          z,
-          s.height,
-          nx,
-          nz,
-          contact ? (contact.roll ?? 0) : s.fold,
-          Math.abs(Math.round(x * 1471 + z * 3011)) % 65536,
-          i,
-          s.tick ?? -1,
-          tick,
-          carry,
-          level,
-          slope(nx, nz),
-          slope(-nz, nx),
-          depth,
-          contact?.incoming ?? 0,
-          contact?.returning ?? 0,
-          along,
-          contact?.up ?? 0,
+          x, z, s.scale, s.speed,
+          nx, nz, s.roll, Math.abs(Math.round(x * 1471 + z * 3011)) % 65536,
+          i, s.tick ?? -1, tick, s.drift,
+          level, slope(nx, nz), slope(-nz, nx), depth,
+          s.incoming, s.returning, s.along, s.up,
         ],
         count * patchStride,
       )
@@ -187,7 +153,6 @@ export function breakerPatches(renderer, scene, swash, lipMaterial) {
   return {
     begin,
     collide,
-    release,
     draw,
     reset,
     dispose: kernel.dispose,

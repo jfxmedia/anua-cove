@@ -1,3 +1,4 @@
+import { sandStart } from '../src/wave-layout.js'
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { atmosphere } from '../src/atmosphere.js'
@@ -30,7 +31,7 @@ function setup(compact = false) {
   const x = 13.5 * rate,
     z = 6 * rate
   function index(dx = 0) {
-    return 4 * (3 * s.pool.w + x + dx + (4 * s.sand.h + 4 + z) * width)
+    return 4 * (sandStart + x + dx + (4 * s.sand.h + 4 + z) * width)
   }
   const sample = (dx) => data[index(dx)]
   function excite(power, velocity = 0) {
@@ -103,7 +104,7 @@ swellTest('night response leaves the pool, sand, river, current and filter borde
     if (prior[i] === data[i]) continue
     const x = (i >> 2) % width,
       y = Math.floor((i >> 2) / width)
-    assert(x >= 3 * s.pool.w && x < width - s.spring.w)
+    assert(x >= sandStart && x < width - s.spring.w)
     assert(y >= 4 * s.sand.h + 4)
     assert(i % 4 < 2)
     changed++

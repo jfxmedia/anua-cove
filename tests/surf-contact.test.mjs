@@ -1,3 +1,4 @@
+import { sandStart } from '../src/wave-layout.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { crossing, pickup, surfContact } from '../src/surf-contact.js'
@@ -440,7 +441,7 @@ swellTest('the same contact field runs on the outer shore in JS and Wasm', () =>
         seam = 0
       for (let y = 0; y < 60; y++)
         for (let x = 0; x < 60; x++) {
-          const k = 4 * ((y + 4 * s.sand.h + 4) * width + 3 * s.pool.w + x)
+          const k = 4 * ((y + 4 * s.sand.h + 4) * width + sandStart + x)
           sand = Math.max(sand, data[k + 2])
           seam = Math.max(seam, data[k + 3])
         }

@@ -182,7 +182,7 @@ test('A cobble spills forward, spreads and falls, with bounded strips and a refr
   const y = []
   for (const t of [0.03, 0.12, 0.206]) {
     step(t)
-    assert.equal(sheets.write(pos, film, 0, 8), strips)
+    assert.equal(sheets.write(pos, film, 8), strips)
     assert(pos.array.every(Number.isFinite))
     const middle = strips * 8 + 7
     y.push(pos.getY(middle))
@@ -240,7 +240,7 @@ test('a rising crest feeds one attached film, follows the slope and drains to th
     shore.last = t
     shore.velocityZ.fill(v)
     sheets.step(t, { x: 0, z: 0 })
-    sheets.write(pos, film, 0, 8)
+    sheets.write(pos, film, 8)
   }
   step(0, 0.46)
   step(0.05, 1.15)
@@ -285,14 +285,14 @@ test('a large wave carries the free rim above the last scanned ledge without a m
     contact: { signal: new Uint8Array(4 * 48 * 36).fill(254), splash() {} },
     bubbles() {},
   }
-  const jets = rockSheets(shore)
+  const sheets = rockSheets(shore)
   const pos = new BufferAttribute(new Float32Array(strips * 30 * 3), 3),
     film = pos.clone()
   let previous = 0
   for (let i = 0; i <= 19; i++) {
     const t = (shore.last = i / 60)
-    jets.step(t, { x: 0, z: 0 })
-    assert.equal(jets.write(pos, film, 0, 15), strips)
+    sheets.step(t, { x: 0, z: 0 })
+    assert.equal(sheets.write(pos, film, 15), strips)
     const k = strips * 15 + 10
     if (i >= 4) assert(film.getY(k) > 0.15)
     if (i >= 12) assert(pos.getY(k) > 0.75 && pos.getZ(k) < -0.025)

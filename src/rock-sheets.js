@@ -7,11 +7,6 @@ import { head, channelWeight } from './spring-layout.js'
 export const strips = 8
 const maxFans = 12
 export const fanStrips = maxFans * strips
-// Two short jets per collision share the draw with the rock fans, with
-// independent space so a busy shore cannot crowd out a rock impact.
-const jetStrips = 4
-const maxJets = 8
-export const crossingStrips = maxJets * jetStrips
 
 // Keep the little stones that fall between cells on the rock survey.
 // Larger faces get spaced probes on the transformed scan near tide height.
@@ -141,10 +136,10 @@ function faceOffset(a, i, y) {
 // Lagrangian edge particles in the sheet's moving frame. Each particle
 // owns its height and vertical velocity. Neighbour tension resists tears,
 // while the root follows the local surface and the width follows the jet.
-function rimParticles(phase, columns) {
-  const rim = new Float32Array(3 * (columns + 1))
-  for (let i = 0; i <= columns; i++) {
-    const side = (2 * i) / columns - 1
+function rimParticles(phase) {
+  const rim = new Float32Array(3 * (strips + 1))
+  for (let i = 0; i <= strips; i++) {
+    const side = (2 * i) / strips - 1
     rim[i * 3 + 2] = 1 + 0.12 * Math.sin(phase + 2.3 * i) - 0.12 * side * side
   }
   return rim
@@ -259,10 +254,9 @@ export function rockSheets(shore) {
     a.loaded = false
   })
   const fans = []
-  const jets = []
   let random, last
   function reset() {
-    fans.length = jets.length = 0
+    fans.length = 0
     last = -Infinity
     random = rng(14368)
     for (const a of sites) {
@@ -271,66 +265,14 @@ export function rockSheets(shore) {
     }
   }
   reset()
-  function advance(list, t) {
-    for (let k = list.length - 1; k >= 0; k--) {
-      const f = list[k]
-      f.age = t - f.t
-      if (f.age >= f.life || f.age < 0) list.splice(k, 1)
-    }
-  }
-  // Compression ejects a film either side of the seam. The tangential
-  // velocity passes through both jets.
-  function crossing({ x, y, z, t, nx, nz, along = 0, up = 0, drift = 0, power, wall }) {
-    if (shore.last < last) reset()
-    if (wall || power < 0.1) return
-    advance(jets, t)
-    if (jets.length >= maxJets) return
-    const speed = Math.sqrt(Math.min(1, power))
-    const phase = 13 * x + 7 * z + 11 * t
-    for (let side = -1; side <= 1; side += 2) {
-      const lift = up + speed * (1.11 + 0.11 * side * Math.sin(phase))
-      const normal = drift + side * speed * 0.48
-      jets.push({
-        x,
-        y,
-        z,
-        t,
-        nx,
-        nz,
-        vx: normal * nx - along * nz,
-        vz: normal * nz + along * nx,
-        lift,
-        width: 0.044 + 0.078 * speed,
-        spread: 0.38 * speed,
-        fade: speed,
-        life: (2 * lift) / 9.81 + 0.018,
-        age: 0,
-        phase: phase + side,
-        rim: rimParticles(phase + side, jetStrips),
-        elapsed: 0,
-        applied: 0,
-        base: y,
-      })
-    }
-  }
   function step(t, p) {
     if (shore.last < last) reset()
-    advance(fans, t)
-    for (const f of fans) if (f.wall) climb(f, shore, t)
-    advance(jets, t)
-    for (const f of jets) {
-      const dt = f.age - f.elapsed
-      if (dt <= 0) continue
-      f.elapsed = f.age
-      advanceRim(f, dt)
-      const x = f.x + f.vx * f.age,
-        z = f.z + f.vz * f.age
-      f.base = shore.level(x, z, t)
-      if (!f.returned && f.age >= (f.lift / 9.81) * 1.55) {
-        f.returned = true
-        shore.bubbles(x, z, 0.15 * f.fade)
-      }
+    for (let k = fans.length - 1; k >= 0; k--) {
+      const f = fans[k]
+      f.age = t - f.t
+      if (f.age >= f.life || f.age < 0) fans.splice(k, 1)
     }
+    for (const f of fans) if (f.wall) climb(f, shore, t)
     if (shore.last === last) return
     last = shore.last
     for (const a of near(p)) {
@@ -409,7 +351,7 @@ export function rockSheets(shore) {
         fan.life = 0.55
         Object.assign(fan, {
           wall: a,
-          rim: rimParticles(fan.phase, strips),
+          rim: rimParticles(fan.phase),
           applied: 0,
           edge: new Float32Array(2 * (strips + 1)),
           lastFace: (x - a.x) * nx + (z - a.z) * nz - 0.025,
@@ -451,15 +393,16 @@ export function rockSheets(shore) {
   }
 
   // The narrow tongues separate near the apex on steep faces.
-  function writeFans(pos, film, count, rows, list, columns) {
-    for (const f of list) {
+  function write(pos, film, rows) {
+    for (let k = 0; k < fans.length; k++) {
+      const f = fans[k],
+        count = k * strips
       if (f.wall) {
         writeClimb(f, pos, film, count, rows)
-        count += columns
         continue
       }
-      for (let i = 0; i <= columns; i++) {
-        const across = (2 * i) / columns - 1
+      for (let i = 0; i <= strips; i++) {
+        const across = (2 * i) / strips - 1
         const finger = 0.5 + 0.5 * Math.sin(f.phase + i * 2.3)
         const lift = f.lift * (0.88 - 0.17 * across * across + 0.23 * finger)
         const delay = Math.abs(across) * (0.016 + 0.011 * Math.sin(f.phase + i * 3.8))
@@ -467,36 +410,29 @@ export function rockSheets(shore) {
         const strength = f.fade * (1 - across ** 4) * (1 - smooth(0.5, 1, f.age / f.life))
         for (let j = 0; j < rows; j++) {
           const s = j / (rows - 1)
-          const age = f.rim ? f.age * s : Math.max(0, f.age - f.duration * (1 - s) - delay)
+          const age = Math.max(0, f.age - f.duration * (1 - s) - delay)
           const side = across * (f.width + f.spread * age)
           const x = f.x + f.vx * age - f.nz * side,
             z = f.z + f.vz * age + f.nx * side
-          const y = f.rim
-            ? f.base + s * f.rim[3 * i] - 0.007 * (1 - s)
-            : f.y + age * (lift - 4.905 * age)
+          const y = f.y + age * (lift - 4.905 * age)
           const alpha =
             strength *
             smooth(0, 0.013, age) *
             (1 - smooth(0.83, 1, s)) *
             (1 - breakup * (1 - finger ** 2))
           const index = (count * 2 + i * 2) * rows + j
-          if (i < columns) {
+          if (i < strips) {
             pos.setXYZ(index, x, y, z)
-            film.setXYZ(index, s, alpha, f.rim ? 7 + across * f.width : 3 + across)
+            film.setXYZ(index, s, alpha, 3 + across)
           }
           if (i > 0) {
             pos.setXYZ(index - rows, x, y, z)
-            film.setXYZ(index - rows, s, alpha, f.rim ? 7 + across * f.width : 3 + across)
+            film.setXYZ(index - rows, s, alpha, 3 + across)
           }
         }
       }
-      count += columns
     }
-    return count
+    return fans.length * strips
   }
-  function write(pos, film, count, rows) {
-    count = writeFans(pos, film, count, rows, fans, strips)
-    return writeFans(pos, film, count, rows, jets, jetStrips)
-  }
-  return { step, crossing, write, reset, fans }
+  return { step, write, reset, fans }
 }

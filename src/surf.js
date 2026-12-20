@@ -2,7 +2,7 @@ import * as T from 'three'
 import { islandWaves, outerWave, islandWaveGLSL, fieldWidth } from './island-waves.js'
 import { channelBounds } from './spring-layout.js'
 import { longWave, setsGLSL, manualWave, writeSetClock } from './sets.js'
-import { train, sandBounds, poolBounds, seaGrid, swellBands, shortBands, shoreWindow } from './wave-layout.js'
+import { train, pathWidth, sandStart, sandBounds, poolBounds, seaGrid, swellBands, shortBands, shoreWindow } from './wave-layout.js'
 import { land, smooth, clamp } from './coast.js'
 // Reference plane waves for standalone physics, before the cove is loaded.
 export const bands = [
@@ -386,6 +386,10 @@ uniform sampler2D waveMap,poolMap;
 uniform vec2 surfOrigin;
 const float springWidth=${channelBounds.width / channelBounds.dx}.;
 const float springHeight=${channelBounds.span / channelBounds.dx}.;
+const float sandStart=${sandStart}.,pathWidth=${pathWidth}.;
+float basinScale(vec2 dims){
+ return (dims.x-sandStart-pathWidth)/(3.*sandSize.x);
+}
 const vec2 windowSize=${vector(shoreWindow.width,shoreWindow.span)};
 bool inWindow(vec2 p){
  vec2 d=p-surfOrigin;
@@ -395,7 +399,7 @@ bool inWindow(vec2 p){
 // The other two thirds of its first rows hold the motion fields.
 vec2 windowUV(vec2 xy){
  vec2 dims=vec2(textureSize(poolMap,0));
- float ppm=(dims.x-springWidth)/(3.*(poolSize.x+sandSize.x));
+ float ppm=basinScale(dims);
  return (xy*8.+vec2(0.,4.*poolSize.y*ppm))/dims;
 }
 ${islandWaveGLSL}
@@ -410,10 +414,10 @@ vec4 springAt(vec2 p){
  vec2 at=clamp((p-springOrigin)/${channelBounds.dx},vec2(.5),vec2(springWidth-.5,springHeight-.5));
  return textureLod(poolMap,(at+vec2(dims.x-springWidth,0.))/dims,0.);
 }
-vec2 basinUV(vec2 xy){
+vec2 basinUV(vec2 xy,bool sand){
  vec2 dims=vec2(textureSize(poolMap,0));
- float ppm=(dims.x-springWidth)/(3.*(poolSize.x+sandSize.x));
- return xy*vec2(3.,4.)*ppm/dims;
+ float ppm=basinScale(dims);
+ return (xy*vec2(3.,4.)*ppm+vec2(sand?sandStart:0.,0.))/dims;
 }
 bool sandy(vec2 p){return p.x>=-sandOffset.x || inWindow(p);}
 float poolMix(vec2 p){
@@ -436,12 +440,13 @@ float poolMix(vec2 p){
 }
 vec4 basin(vec2 p){
  if(inWindow(p))return textureLod(poolMap,windowUV(p-surfOrigin),0.);
- vec2 xy=sandy(p)?vec2(poolSize.x,0.)+(p+sandOffset)/vec2(3.,4.):(p+poolOffset)/vec2(3.,4.);
- return textureLod(poolMap,basinUV(xy),0.);
+ bool s=sandy(p);
+ vec2 xy=(p+(s?sandOffset:poolOffset))/vec2(3.,4.);
+ return textureLod(poolMap,basinUV(xy,s),0.);
 }
 vec2 beachUV(vec2 p,float tile){
  if(inWindow(p))return windowUV(p-surfOrigin+vec2(tile*windowSize.x,0.));
- return basinUV(vec2(poolSize.x+tile*sandSize.x/3.,0.)+(p+sandOffset)/vec2(3.,4.));
+ return basinUV((p+sandOffset+vec2(tile*sandSize.x,0.))/vec2(3.,4.),true);
 }
 vec3 surfMotion(vec2 p){
  vec4 q=textureLod(poolMap,beachUV(p,1.),0.);
@@ -451,8 +456,8 @@ vec4 raftField(vec2 p){
  if(inWindow(p))return textureLod(poolMap,windowUV(3.*(p-surfOrigin)+vec2(0.,windowSize.y)),0.);
  bool s=sandy(p);
  vec2 uv=p+(s?sandOffset:poolOffset);
- vec2 xy=uv*vec2(1.,.75)+vec2(s?poolSize.x:0.,(s?sandSize.y:poolSize.y)*.25);
- return textureLod(poolMap,basinUV(xy),0.);
+ vec2 xy=uv*vec2(1.,.75)+vec2(0.,(s?sandSize.y:poolSize.y)*.25);
+ return textureLod(poolMap,basinUV(xy,s),0.);
 }
 vec4 trainAt(float frame){
  float row=floor(frame/${train.stride}.);

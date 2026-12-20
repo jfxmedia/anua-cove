@@ -1,3 +1,4 @@
+import { sandStart } from './wave-layout.js'
 import { meetingDrift, opposedSpeed, pocketSpacing2, shallowBreak } from './beach-flow.js'
 import { markAtlas } from './shore-atlas.js'
 import { smooth } from './coast.js'
@@ -99,7 +100,7 @@ export function pickup(depth, rise, speed2, breaker, fold) {
 // across steps, camera turns and transitions between the two shore surveys.
 export function surfContact(s) {
   const atlas = s.atlas.image
-  const left = 3 * s.pool.w,
+  const left = sandStart,
     top = 4 * s.sand.h + 4
   const scale = s.w / 96,
     size = 15 * scale

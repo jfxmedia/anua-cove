@@ -1,3 +1,4 @@
+import { sandStart } from './wave-layout.js'
 import { markAtlas } from './shore-atlas.js'
 import { channelWeight } from './spring-layout.js'
 import { surveyIndex } from './shore-pages.js'
@@ -24,9 +25,9 @@ export function sprayLight(drop, age, visible, spring) {
 // the existing basin texture. One response cell covers 2x2 swash cells.
 // The tide pool, spring and their filter borders retain their original UVs.
 export function flashField(shore) {
-  const { pool, sand, w: stride } = shore
+  const { sand, w: stride } = shore
   const atlas = shore.atlas.image
-  const x0 = 3 * pool.w,
+  const x0 = sandStart,
     y0 = 4 * sand.h + 4
   const scale = stride / 96
   const w = 27 * scale,
