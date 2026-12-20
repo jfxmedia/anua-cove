@@ -16,14 +16,22 @@ Cloudflare serves the contents of `dist/` as Workers Static Assets on the dedica
 
 ## Updating the cove
 
-[Merge only by default](../AGENTS.md#routine-releases). A reviewed PR can merge while the existing Worker continues serving the last release. End every prompt with a [private video](../CONTRIBUTING.md#local-clips). Start the release steps below only when the owner explicitly requests a deployment. Skip changes already live and documentation or test updates alone.
+[Merge only by default](../AGENTS.md#routine-releases). On “go live”, deploy directly to the existing Worker through the Cloudflare API. The owner does the live testing. Skip extra tests, public downloads, browser launches and video work.
 
-1. Fetch and pull the latest reviewed main commit into a clean release checkout and run `npm ci`. Record the current deployment ID, active Worker version and `result_info.total_count` from `GET /accounts/{id}/workers/scripts/anua-cove/deployments`. Count production deployments only. Uploading a Worker version or running tests does not advance the number.
-2. Run `npm run release:check`. It reads the current live label, adds one thousandth, runs tests, builds all five pages and verifies their labels and assets without publishing. Confirm the candidate matches the deployment count plus one. To initialize the label or recover after a rollback, pass the verified deployment count, e.g. `npm run release:check -- 49` produces `v0.050`. Ordinary builds show `dev`. Repeating a check before publishing produces the same number.
-3. Run `npm run check:pc` and `TOUCH=1 npm run check:webgpu` against the numbered build. Exercise it as described in the [guide](../README.md). Save the static digest printed by the release check. An ordinary build replaces the numbered output.
-4. Upload the complete `dist/` as static assets with `.build/worker.mjs` and the existing KV binding. Preserve the Worker ID so its Access application stays attached. Include `app.webmanifest`, `app-192.png`, `app-512.png` and `app-maskable.png` with MIME types `application/manifest+json` and `image/png`. Run `node tools/app-icons.mjs` before building if the logo changes.
-5. Immediately before switching traffic, recheck main, the active Worker version, the deployment ID and the count. If any changed, sync and verify what is live. If another session published the same update, skip the switch. Otherwise repeat the checks against the latest main and deployment count. Publish the verified Worker version once at 100% traffic. Changes to source files do not deploy automatically.
-6. Verify the active Worker version and check the public files against the build. Run `node --use-system-ca --use-env-proxy tools/release-check.mjs` to compare all five pages and their bundles with the numbered build and open the Android and PC starts in signed-out Chromium. Confirm `/`, `/pc/`, `/gpu/`, `/water/` and `/inlet/` have the same version under the game name. Keep HTML revalidating so relaunching loads the updated bundles. Record the release tag, main commit, Worker version and digest.
+1. Fetch and pull merged main in a clean checkout. Read the active version, deployment ID and `result_info.total_count` from `GET /accounts/{id}/workers/scripts/anua-cove/deployments`. Use the release tag or Worker message to confirm the live source is included. Skip changes already live and documentation or tests alone.
+2. Reuse the numbered output for the exact commit and next version if available. Otherwise use the prepared dependencies when Node and the lockfile match. Set `count` to the current production deployment count and build the five pages and Worker once.
+
+   ```sh
+   ANUA_DEPLOYMENT_COUNT="${count:?missing deployment count}" npm run build
+   node_modules/.bin/esbuild worker/walks.js --bundle --platform=browser --target=es2022 --format=esm --outfile=.build/worker.mjs
+   ```
+
+3. Upload `dist/` and `.build/worker.mjs` to `anua-cove` using the [Workers Direct Upload API](https://developers.cloudflare.com/workers/static-assets/direct-upload/) or Wrangler's `versions upload` with the existing private configuration. Preserve `WALKS`, the invite-only route, access settings, app icons and manifest. Include the release number and commit in the version message. Keep private files outside `dist/`.
+4. Confirm main and the starting deployment ID, version and count are unchanged before switching traffic. If they moved, sync and skip duplicate work. Deploy the uploaded version once at 100%. Confirm the active version via the API and immediately share the [live link](https://anua-cove.jesf777.workers.dev/) and release number. Record the release tag, commit and Worker version.
+
+### Optional release tests
+
+Only when explicitly requested, use `npm run release:check` in place of the build commands, followed by `npm run check:pc` and `TOUCH=1 npm run check:webgpu`. For a requested public browser check after deployment, run `node --use-system-ca --use-env-proxy tools/release-check.mjs`.
 
 ## Optional performance report
 
