@@ -59,6 +59,21 @@ function wetNormal(pool, i, w, dx, dz) {
   return length < 0.001 ? [dx, dz] : [x / length, z / length]
 }
 
+// Drifting patches, collision foam and lifted strands share one hot
+// loop. Allocate their common layout once, including the optional
+// fields first used when a strand stretches or a visible cap forms.
+function marker(x, z, life, radius, prev, linked) {
+  return {
+    x, z, life, radius, prev,
+    age: 0, strength: 0, packed: 1, sx: 0, sz: 0,
+    liquid: linked ? 1 : undefined,
+    rest: prev ? Math.max(0.32, Math.hypot(x - prev.x, z - prev.z)) : 0,
+    wash: undefined, dx: 0, dz: 0, coherence: 1,
+    offsetX: undefined, offsetZ: undefined, cap: undefined, intact: 1,
+    level: 0, seed: 0, cosX: 0, sinX: 0, cosZ: 0, sinZ: 0,
+  }
+}
+
 export class FoamTrails {
   constructor(w, h, dx, compact) {
     this.w = w
@@ -146,15 +161,16 @@ export class FoamTrails {
           prev = q
         }
       }
-      this.live.push({
-        x, z, dx, dz, wash, radius, prev, rest, offsetX, offsetZ,
-        age: 0, liquid: 1,
-        life: 0.88 + smooth(0.012, 0.085, Math.max(rimAir, c[at])),
-        sx: 0.47 * (dz * dz - dx * dx),
-        sz: 0,
-        packed: 1,
-        strength: 0,
-      })
+      const life = 0.88 + smooth(0.012, 0.085, Math.max(rimAir, c[at]))
+      const drop = marker(x, z, life, radius, prev, true)
+      drop.dx = dx
+      drop.dz = dz
+      drop.wash = wash
+      drop.rest = rest
+      drop.offsetX = offsetX
+      drop.offsetZ = offsetZ
+      drop.sx = 0.47 * (dz * dz - dx * dx)
+      this.live.push(drop)
       lifted++
       this.emitted++
     }
@@ -187,20 +203,10 @@ export class FoamTrails {
         prev = null
         continue
       }
-      const drop = {
-        x,
-        z,
-        age: 0,
-        life: 0.39 + 0.58 * fizz() + 0.8 * mixing,
-        radius: 0.84 + hit.power * fizz(),
-        sx: 0.26 * (hit.nz ** 2 - hit.nx ** 2),
-        sz: -0.52 * hit.nx * hit.nz,
-        packed: 1,
-        strength: 0,
-        prev,
-        liquid: mixing > 0.1 ? 1 : undefined,
-        rest: prev ? Math.max(0.32, Math.hypot(x - prev.x, z - prev.z)) : 0,
-      }
+      const life = 0.39 + 0.58 * fizz() + 0.8 * mixing
+      const drop = marker(x, z, life, 0.84 + hit.power * fizz(), prev, mixing > 0.1)
+      drop.sx = 0.26 * (hit.nz ** 2 - hit.nx ** 2)
+      drop.sz = -0.52 * hit.nx * hit.nz
       live.push(drop)
       if (mixing > 0.1) prev = drop
       this.emitted++
@@ -413,20 +419,7 @@ export class FoamTrails {
           prev = null
           continue
         }
-        const drop = {
-          x: xx,
-          z: zz,
-          prev,
-          rest: prev ? Math.max(0.32, Math.hypot(xx - prev.x, zz - prev.z)) : 0,
-          liquid: linked ? 1 : undefined,
-          life: 0.82 + random() * 2.48,
-          age: 0,
-          sx: 0,
-          sz: 0,
-          radius: 0.8 + random() * 1.56,
-          packed: 1,
-          strength: 0,
-        }
+        const drop = marker(xx, zz, 0.82 + random() * 2.48, 0.8 + random() * 1.56, prev, linked)
         live.push(drop)
         if (linked) prev = drop
         this.emitted++

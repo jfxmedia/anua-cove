@@ -17,9 +17,9 @@ I moved three of the existing western rocks and shaped a shallow sand hollow and
 - Converging, fast shallow flows and strong local shear generate a foam tracer. The water crossing each cell face carries that tracer. [Small foam patches](../src/foam-trails.js) sample current twice per movement step to trace curves between grid cells. Foam breaks up, ages and disappears on dry ground. The underlying current determines where it goes.
 - The renderer, [wetness history](../src/swash.js), shore contact, caustics, camera clearance, feet and projectiles share the local water level. A step or stone also pushes the nearby water outwards. The smaller [wavelet and spray system](WAVELETS.md) handles the capillary detail and returning drops. **Wavelets → Off** disables those fine ripples. The shallow current and the tide pool continue running.
 
-Both presets cover one 7.5 × 6.75 metre patch. High uses 80 × 72 cells at 120 steps per second. Mobile uses 60 × 54 at 90. A single texture carries the surface, foam concentration, turbulence and fine foam patches to WebGL 2. No GPU readback or server-side simulation is needed.
+The west rock pool covers 5.625 × 6.75 metres. The shared island runs 60 × 72 cells at 120 steps per second on desktop and phone. The compact test grid uses 45 × 54 at 90. The sand grid begins under the western rocks at X −5.625 and extends to the spring boundary at X 2.25. Both grids share one WebGPU texture with the roaming window and spring.
 
-## Measurements
+## Measurements on the earlier 7.5 m pool
 
 The [90-second run](pool/flow.json) uses the shipped rock meshes and swell data. The measurements describe simulated water. The test samples the pool near (−7.94, −1.24) and the inlet near (−7.66, −2.29), in metres on the XZ plane.
 

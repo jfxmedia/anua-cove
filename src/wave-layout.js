@@ -1,10 +1,13 @@
 import { rng } from './coast.js'
 
 // Bounds of the local solve align with both swash grids in tile coordinates.
+// The two local solves return to the incident sea at their shared edge.
+// Run that edge through the western rocks, clear of the open sand fan.
+const west = -11.25, divide = -5.625
 export const poolBounds = {
-  left: -11.25,
+  left: west,
   south: -5.25,
-  width: 7.5,
+  width: divide - west,
   span: 6.75,
   outer: 0.13,
   feather: 1.06,
@@ -66,9 +69,9 @@ export const train = {
 // Pool B occupies a separate part of the shared texture. Sizes are an
 // integer number of swash cells, including the relaxing boundary strip.
 export const sandBounds = {
-  left: -3.75,
+  left: divide,
   south: -4.5,
-  width: 6,
+  width: 2.25 - divide,
   span: 9,
   outer: 0.12,
   feather: 0.84,
@@ -79,3 +82,10 @@ export const sandBounds = {
 // The mobile beach occupies the space above the west rock pool. Cells
 // stay anchored to world coordinates, even as the window follows a walk.
 export const shoreWindow = { width: 7.5, span: 7.5, outer: 0.15, feather: 1.15, roaming: true }
+
+// Three columns of rock data share their footprint with the roaming
+// window. The paths under the spring need the full width of the sand
+// grid. Keep these two reservations fixed across both cell spacings so
+// the shader can recover the sand resolution from the middle strip.
+export const sandStart = 3 * Math.max(poolBounds.width * (32 / 3), shoreWindow.width * 8)
+export const pathWidth = sandBounds.width * (32 / 3)

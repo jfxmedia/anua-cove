@@ -155,44 +155,4 @@ float poolMargin(float depth,float grade,float thickness,float obstacle,float st
  float wall=obstacle*(1.-smoothstep(.009,width,thickness));
  return max(bank,wall)*smoothstep(.0006,.0029,thickness);
 }
-
-// At the top the rate of rise is near zero. Isolate that short interval
-// on the incoming side, before a crest is steep enough to pitch forward.
-// Elevation relative to water depth lets taller waves spill farther out.
-float crestAir(vec2 pulse,float depth,float clump,float beads){
- float build=smoothstep(.035,.09,pulse.x)*smoothstep(.19,.35,pulse.x/max(.05,depth));
- build*=smoothstep(.04,.11,depth)*(1.-smoothstep(.8,1.38,depth));
- // The higher the set, the more abruptly its vertical speed changes.
- // Broaden the trailing shoulder in speed space and fray its outline
- // to keep the rear edge from drawing a straight line along the crest.
- float tall=smoothstep(.14,.44,pulse.x);
- float rise=pulse.y+(.084+.17*tall)*(clump-.5)+.092*tall*(beads-.5);
- float top=smoothstep(-.08-.19*tall,.04,rise)*(1.-smoothstep(.14,.27+.18*clump,rise));
- float patches=smoothstep(.20,.65,.65*clump+.35*beads);
- return build*top*patches*(.56+.44*beads);
-}
-// The advancing face can meet a returning sheet well before the dry line.
-// Follow the rising roller through its background height, leading it by
-// 14 ms. Local basins replace that pulse with solved surface and current.
-// Return signed distance in metres (positive behind the front) and activity.
-vec2 breakerFoot(vec2 pulse,vec2 gradient,vec2 velocity,float basinWeight,float depth){
- float grade=length(gradient);
- float forward=-dot(velocity,gradient)/max(.04,grade);
- float drive=max(smoothstep(.065,.21,pulse.y),basinWeight*smoothstep(.12,.53,forward));
- drive*=smoothstep(.035,.115,grade)*smoothstep(.006,.023,depth)*(1.-smoothstep(.31,.68,depth));
- float front=pulse.x+.014*pulse.y+basinWeight*(depth-.024);
- return vec2(front/max(.055,grade+.095*basinWeight),drive);
-}
-// A rising face only whitens where it entrains air. Keep most of the
-// bubbles on the spilling side and conserve coverage as pixels widen.
-float rollerAir(float offset,float agitation,float clump,float beads,float pixel){
- float spill=smoothstep(.065,.65,agitation);
- float patches=smoothstep(.54-.18*spill,.77,.68*clump+.32*beads);
- float width=.027+.056*clump+.022*spill;
- float blur=min(.05,.64*pixel);
- float d=offset-.036-.056*clump;
- float radius=width*(1.+.53*smoothstep(-.02,.04,d));
- float plume=1.-smoothstep(.0,radius+blur,abs(d));
- return spill*patches*plume*radius/(radius+blur);
-}
 `

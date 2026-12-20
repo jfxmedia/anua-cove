@@ -9,7 +9,10 @@ import { sandBounds } from '../src/wave-layout.js'
 
 function beach(compact = false, uniforms = {}) {
   const scene = new Scene()
-  const pool = new TidePool({ at: () => null }, compact, sandBounds)
+  // This flat flume isolates the four-parcel launch. Hold its row stride
+  // fixed so the seeded scatter stays identical across island surveys.
+  const flume = { ...sandBounds, left: -3.75, width: 6 }
+  const pool = new TidePool({ at: () => null }, compact, flume)
   const shore = { sand: pool, sectors: { cove: true } }
   const front = breakingFront(scene, shore, uniforms)
   const mesh = scene.children[0]
@@ -496,7 +499,7 @@ test('caught air dips, fans along the crest and resurfaces independently of rend
   assert(following.level > 0.12 && following.offset === 0)
 })
 
-test('foam volumes and beads share a fixed draw, with no triangles between particle centres', () => {
+test('foam volumes share a single indexed shell with no satellite quads', () => {
   const { pool, mesh, front, face, draw, i } = beach()
   face(i)
   pool.roller.feed(pool, i, 1)
@@ -506,12 +509,9 @@ test('foam volumes and beads share a fixed draw, with no triangles between parti
   assert.equal(geometry.instanceCount, 4)
   const { position, parcel } = geometry.attributes
   assert(parcel.isInstancedBufferAttribute)
-  const triangles = geometry.index.count
-  for (let j = 0; j < triangles; j += 3) {
-    const ids = geometry.index.array.subarray(j, j + 3)
-    const surfaces = Array.from(ids, (k) => position.getZ(k) > 1.5)
-    assert(surfaces.every((value) => value === surfaces[0]))
-  }
+  assert.equal(position.count, 12)
+  assert.equal(geometry.index.count, 20 * 3)
+  for (const index of geometry.index.array) assert(index < position.count)
   pool.model.depth.fill(0.12)
   draw(0.14)
   assert(mesh.visible)

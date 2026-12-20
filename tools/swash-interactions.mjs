@@ -7,8 +7,8 @@ import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { placements, smooth } from '../src/coast.js'
 import { assets, geology, scenery } from '../src/geometry.js'
+import { surveyIndex } from '../src/shore-pages.js'
 import { setSwellField } from '../src/surf.js'
-import { spillingCrests } from '../src/spilling.js'
 import { Swash } from '../src/swash.js'
 import { groundCover } from '../src/understory.js'
 import { plant } from '../src/vegetation.js'
@@ -74,7 +74,16 @@ function study(pool) {
   const previous = depth.slice()
   // Inner cells only, with no analytic swell mixed into the current.
   const core = shore.cells.filter((cell) => cell.basin === pool && cell.blend === 1)
-  assert.equal(core.length, pool.weight.filter((x) => x === 1).length)
+  // The current atlas omits high ground and deep water. Verify every
+  // fully solved cell represented by both grids in survey order.
+  const expected = []
+  for (let j = 0; j < pool.weight.length; j++) {
+    if (pool.weight[j] !== 1) continue
+    const x = pool.bounds.left + ((j % w) + 0.5) * pool.dx
+    const z = pool.bounds.south + (Math.floor(j / w) + 0.5) * pool.dx
+    if (shore.advected[surveyIndex(x, z, shore.w, shore.pages)]) expected.push(j)
+  }
+  assert.deepEqual(core.map((cell) => cell.poolIndex), expected)
   const totals = counts()
   const refreshed = counts()
   const result = { totals, refreshed, peakOpposed: 0, peakTime: null }
@@ -136,22 +145,17 @@ function study(pool) {
 const rock = study(shore.pool)
 const sand = study(shore.sand)
 const snapshots = []
-const lips = spillingCrests(new T.Scene(), {}, shore)
-const beach = { x: -2, z: -1 }
-const breakers = { samples: 0, maxSegments: 0, collapses: 0, simultaneous: 0 }
-function collapse() {
-  breakers.collapses++
-}
+const breakers = { samples: 0, maxStrikes: 0, simultaneous: 0 }
 const observer = { x: -4, z: 0 }
 const sampleFrames = new Set([541, 555, 576, 590, 617, 630, 645, 690])
 for (let frame = 0; frame < 40 * hz; frame++) {
   const time = frame / hz
   shore.update(time, 9.7, observer)
   if (frame <= 22 * hz) {
-    lips.step(time, beach, collapse)
+    const strikes = Math.max(shore.pool.strikes.length, shore.sand.strikes.length)
     breakers.samples++
-    breakers.maxSegments = Math.max(breakers.maxSegments, lips.count)
-    if (shore.pool.strikes.length > 1 || shore.sand.strikes.length > 1) breakers.simultaneous++
+    breakers.maxStrikes = Math.max(breakers.maxStrikes, strikes)
+    if (strikes > 1) breakers.simultaneous++
   }
   rock.step(time)
   sand.step(time)
@@ -161,6 +165,5 @@ for (let frame = 0; frame < 40 * hz; frame++) {
   }
 }
 for (const pool of [shore.pool, shore.sand]) assert.equal(pool.stats.skipped, 0)
-assert(breakers.maxSegments > 0 && breakers.maxSegments < 160)
-assert(breakers.collapses > 0 && breakers.simultaneous > 0)
+assert(breakers.simultaneous > 0)
 console.log(JSON.stringify({ rock: rock.result, sand: sand.result, snapshots, breakers }, null, 2))

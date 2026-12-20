@@ -9,7 +9,7 @@ import * as T from 'three'
 import { land, clamp, smooth } from './coast.js'
 import { ContactHistory, StoneProfile } from './rock-contact.js'
 import { shoreWindowMotion } from './shore-window.js'
-import { sandBounds, shoreWindow } from './wave-layout.js'
+import { pathWidth, sandBounds, sandStart, shoreWindow } from './wave-layout.js'
 import { TidePool } from './tide-pool.js'
 import { RockFlow } from './rock-flow.js'
 import { tide, cachedSample, seaLevel, breakerStrength, waveStride, waveArrival } from './surf.js'
@@ -129,7 +129,7 @@ export class Swash {
     // One shared map. The spring owns two full rectangles (water and
     // suspended material). Stack the fixed drift paths after both. The
     // moving paths fit side by side beyond the sand contact and glow.
-    const w = 3 * (pool.w + sand.w) + spring.w
+    const w = sandStart + 3 * sand.w + pathWidth
     const windowRows = this.roaming?.h ?? 0
     const rows = Math.max(
       4 * (pool.h + windowRows),
@@ -138,8 +138,9 @@ export class Swash {
     )
     // Leave the last row of window tiles for the two drift paths.
     const h = rows + Math.max(3 * sand.h, 4 * windowRows)
-    if (Math.max(sand.w, this.roaming?.w ?? 0) > spring.w || 2 * (this.roaming?.w ?? 0) > 3 * sand.w ||
-        3 * (sand.w + (this.roaming?.w ?? 0)) > w - spring.w)
+    const moving = this.roaming?.w ?? 0
+    if (3 * Math.max(pool.w, moving) > sandStart || 2 * moving > 3 * sand.w ||
+        Math.max(spring.w, sand.w, moving) > pathWidth)
       throw Error('Foam paths exceed the available map width')
     this.atlas = new T.DataTexture(new Uint8Array(w * h * 4), w, h)
     this.atlas.minFilter = this.atlas.magFilter = T.LinearFilter
@@ -148,12 +149,12 @@ export class Swash {
     const atlas = this.atlas
     atlas.userData.updateRects = new Map()
     this.packPool = atlasWriter(atlas, pool.bytes, 0, 0, 3 * pool.w, 4 * pool.h)
-    this.packSand = atlasWriter(atlas, sand.bytes, 3 * pool.w, 0, 3 * sand.w, 4 * sand.h)
+    this.packSand = atlasWriter(atlas, sand.bytes, sandStart, 0, 3 * sand.w, 4 * sand.h)
     this.packSpring = atlasWriter(atlas, spring.bytes, w - spring.w, 0, spring.w, spring.h)
     const b = this.roaming
     // The strip below the spring and its drift tiles is clear of both
     // return films. Stack the two signed face corrections at its foot.
-    const faceX = w - spring.w
+    const faceX = w - pathWidth
     this.packFace = atlasWriter(atlas, sand.roller.relief, faceX, h - sand.h, sand.w, sand.h)
     if (b) this.packWindowFace = atlasWriter(atlas, b.roller.relief, faceX, h - sand.h - b.h, b.w, b.h)
     sand.trails.film = new ReturnFilm(atlas, 0, h - 3 * sand.h, sand.w, sand.h)
@@ -168,7 +169,7 @@ export class Swash {
       const b = this.sand
       this.packSand(b.trails.paintedRows)
       this.packFace(b.roller.endRow, b.roller.firstRow)
-      const x = this.atlas.image.width - this.spring.w
+      const x = this.atlas.image.width - pathWidth
       const y = 2 * this.spring.h
       b.drift.write(this.atlas.image, x, y, b)
       markAtlas(this.atlas, x, y, b.w, 2 * b.h)
@@ -178,14 +179,14 @@ export class Swash {
     const b = this.roaming
     this.packWindow(b.trails.paintedRows)
     this.packWindowFace(b.roller.endRow, b.roller.firstRow)
-    const x = 3 * this.pool.w
+    const x = sandStart
     const y = this.atlas.image.height - b.h
     b.drift.write(this.atlas.image, x, y, b, true)
     markAtlas(this.atlas, x, y, 2 * b.w, b.h)
   }
   local(x, z) {
     if (this.windowActive && this.roaming.index(x, z) >= 0) return this.roaming
-    return x < sandBounds.left ? this.pool : x < 2.25 ? this.sand : this.spring
+    return x < sandBounds.left ? this.pool : x < sandBounds.left + sandBounds.width ? this.sand : this.spring
   }
   level(x, z, t) {
     return this.pool ? this.local(x, z).level(x, z, t) : tide(x, z, t)

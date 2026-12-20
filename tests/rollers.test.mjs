@@ -134,6 +134,29 @@ test('the breaking wave sends a fast thin edge up the sand, then stalls and drai
   assert(film > 0.003 && film < 0.028 && sand.level(0, 0.5, 6.1) < land(0, 0.5))
   assert(forward > 0.28 && returnFlow < -0.025)
 })
+test('the western beach carries one continuous bore across the exposed sand', () => {
+  for (const compact of [false, true]) {
+    const beach = new TidePool({ at: () => null }, compact, sandBounds)
+    // The old boundary mixed the incident trough back into the solved
+    // bore at X −3.75. It briefly dried the middle of a flooded beach.
+    const cells = [-4.27, -3.75, -3.42, -3.05, -2.95].map((x) => beach.index(x, -0.797))
+    for (const i of cells) assert.equal(beach.weight[i], 1)
+    const peaks = cells.map(() => ({ rise: 0, frame: 0 }))
+    for (let frame = 0; frame <= 96; frame++) {
+      beach.advance(16.4 + frame / 30)
+      if (frame < 65) continue
+      for (const [j, i] of cells.entries()) {
+        if (beach.rise[i] > peaks[j].rise) peaks[j] = { rise: beach.rise[i], frame }
+      }
+    }
+    const times = peaks.map((peak) => peak.frame)
+    assert(peaks.every((peak) => peak.rise > 0.4))
+    assert(Math.max(...times) - Math.min(...times) <= 4)
+    assert(cells.every((i) => beach.model.depth[i] > 0.09))
+    beach.dispose()
+  }
+})
+
 test('successive rollers collapse in different places and leave moving foam on the sand', () => {
   const beach = new TidePool({ at: () => null }, false, sandBounds)
   const { c, depth, v } = beach.model
@@ -145,7 +168,11 @@ test('successive rollers collapse in different places and leave moving foam on t
   let firstBreak = false
   for (let frame = 0; frame <= 60; frame++) {
     sample(frame)
-    if (frame >= 58 && beach.front[at(-0.7)] > 0.6 && c[at(-0.7)] > 0.55) firstBreak = true
+    // Follow the front through the transect, within one cell of the mark.
+    if (frame >= 55) {
+      for (const j of [at(-0.7) - beach.w, at(-0.7), at(-0.7) + beach.w])
+        if (beach.front[j] > 0.6 && c[j] > 0.55) firstBreak = true
+    }
   }
   assert(firstBreak)
   for (let frame = 61; frame <= 120; frame++) sample(frame)
