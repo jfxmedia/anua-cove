@@ -93,6 +93,17 @@ This audit follows one wave through the shared engine at `937dc05`. Time each st
 - Two sheets 5 cm deep moving at ±0.55 m/s with a 7 mm rise produced about 18.5 mm of conservative pile-up. A height-difference test alone missed this case. Check both grid sizes, unequal flows, solid barriers, insufficient head and a travelling lip that already owns the break.
 - Before the change in foam relief, the lighting shortcuts matched four WebGPU frames at 85% scale, pixel for pixel. Separate SwiftShader runs were noisy. Alternating the two lighting branches in the same browser at 434 × 785 gave roughly equal median sea-pass times looking out and a lower median looking down. Three warm samples per case are insufficient for a device speed claim. Check sustained ocean and beach P95 on hardware before changing defaults.
 
+### Rolling foam visibility
+
+At the `backwash` pose, replay the warm-up and 72 samples from [water-clip](../../tools/water-clip.mjs) with the scenery, registered rocks and vegetation from [shore-profile](../../tools/shore-profile.mjs). At each step call `front.cull()` to count all instances, then pass the current lens volume to count the visible subset. The 0.5 m margin includes stretched links and the bead fringe. The complete list remains available to the paused camera.
+
+| View | Instances before | After | Fewer triangles per frame, mean |
+| --- | ---: | ---: | ---: |
+| 16:9 landscape | 55,362 | 50,496 | 2,298 |
+| 9:16 portrait | 55,362 | 48,535 | 3,224 |
+
+The two solvers produced identical signed relief bytes in this replay. Uploading only the band spanning the previous and current occupied rows reduced the requested relief data from 597,504 to 110,080 bytes across the sequence. A simplified fixture without registered island geometry overestimated the culling benefit at 40.6%. Measure the cost of packing, the vertex texture read and actual frame intervals on hardware before drawing conclusions about FPS.
+
 ### Comparisons that influenced the decisions
 
 - [Swash surf](https://github.com/Zicore/swash/blob/339d120f44c268ef43c3d9b30b94b7cc63fcadc8/src/sim/surf.wgsl#L541-L563) samples both sides of a bore and accounts for the kinetic head of thin backwash. Anua can use the conservative transfer it already computes. [Swash foam](https://github.com/Zicore/swash/blob/339d120f44c268ef43c3d9b30b94b7cc63fcadc8/src/shaders/foam.wgsl#L146-L177) separates density, thickness and slope. A useful next comparison is variance-aware filtering of distant webs at grazing angles.

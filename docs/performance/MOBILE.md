@@ -4,7 +4,11 @@
 
 Phones, tablets and desktops start at **100% · Native** unless the player saved another choice. On a phone or tablet, **Cove settings → Render resolution → Auto** opts into scaling and starts at 100%. A saved percentage stays fixed. Only the 3D scene scales. The canvas and controls stay at display resolution.
 
-Auto leaves 600 ms to settle after a change. It checks at least 12 frames over at least 1.2 seconds. A mean over 37 ms with more than a quarter of frames late lowers the resolution by one step, two over 48 ms or three over 65 ms. Sustained 10–12 FPS takes it from 100% to 80% and then to 67% if needed. This removes up to 55% of the scene pixels. Four windows under 26 ms with fewer than 10% late frames raise the scale one step. The current percentage appears in the menu. Time spent hidden, paused in flight or capturing a study does not train Auto. A coast walk holds the scale at which it began and records that number.
+Auto leaves 600 ms to settle after a change. It checks at least 12 frames over at least 1.2 seconds. A mean over 37 ms with more than a quarter of frames late triggers a trial reduction of one step, two over 48 ms or three over 65 ms, down to 67%. As in [Swash](https://github.com/Zicore/swash/blob/339d120/src/app/resolution.ts), the aim is to protect detail when reducing the pixel count cannot improve the frame rate.
+
+Where timestamps are available, Auto uses the median of at least three complete GPU samples from the current window. It skips a reduction below 25 ms of GPU work. With or without timestamps, two slow windows after a trial with less than a 6% improvement restore the previous size. A similar load then waits about 24 seconds before another trial. Recovery takes four windows with fewer than 10% late frames. The mean must be below 26 ms without timestamps, or at most 35 ms with the projected GPU cost of the next step below 25 ms.
+
+The current percentage appears in the menu. Time spent hidden, paused in flight or capturing a study does not train Auto. A coast walk holds the scale at which it began and records that number.
 
 ## Effect resolution
 

@@ -178,7 +178,7 @@ export function createView(renderer, loaded) {
     oldReflection = -10
   }
   let inspecting = false
-  function render(player, time, hour, pebble, benchmark = null, flight = null) {
+  function render(player, time, hour, pebble, benchmark = null, flight = null, autoSample = null) {
     renderer.info.reset()
     stone.visible = !!pebble
     if (pebble) {
@@ -195,7 +195,7 @@ export function createView(renderer, loaded) {
     const priorShore = swash.last
     if (!flight) swash.update(time, hour, player)
     const afterShore = benchmark ? performance.now() : 0
-    const sample = benchmark?.gpu?.sample(benchmark.elapsed)
+    const sample = benchmark ? benchmark.gpu?.sample(benchmark.elapsed) : autoSample
     sample?.mark('ripples')
     if (!flight) {
       water.step(time, player)

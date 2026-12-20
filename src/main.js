@@ -124,6 +124,7 @@ async function main() {
   const frames = [],
     opening = openingFrames()
   const scale = autoResolution()
+  let autoTimer = resolutionMode === 'auto' ? renderer.timing() : null
   const selector = $('renderScale')
   const auto = touch ? new Option('Auto', 'auto') : null
   if (auto) selector.add(auto)
@@ -140,6 +141,7 @@ async function main() {
   view.setAdaptiveReflections(reflections.value === 'adaptive')
   reflections.onchange = () => {
     if (benchmark) endTest(false)
+    scale.reset()
     view.setAdaptiveReflections(reflections.value === 'adaptive')
     if (!saveReflections(storage, reflections.value) && !params.has('verify'))
       note('Reflections set for this visit')
@@ -152,6 +154,8 @@ async function main() {
   selector.onchange = () => {
     if (benchmark) endTest(false)
     resolutionMode = selector.value === 'auto' ? 'auto' : Number(selector.value)
+    autoTimer?.dispose()
+    autoTimer = resolutionMode === 'auto' ? renderer.timing() : null
     percent = resolutionMode === 'auto' ? 100 : resolutionMode
     resize()
     if (!saveResolution(storage, resolutionMode) && !params.has('verify'))
@@ -160,9 +164,9 @@ async function main() {
   const resolution = () => pixels.width + ' × ' + pixels.height
   // The canvas keeps its native size up to the device limits.
   const limits = { width: caps.maxTextureSize, height: caps.maxTextureSize }
-  function resize() {
+  function resize(automatic = false) {
     if (flight) flight.dirty = true
-    scale.reset()
+    if (!automatic) scale.reset()
     if (auto) auto.text = resolutionMode === 'auto' ? 'Auto · ' + percent + '%' : 'Auto'
     pixels = renderSize(display, devicePixelRatio, limits, percent)
     const { width, height, outputWidth, outputHeight } = pixels
@@ -588,8 +592,8 @@ async function main() {
     frames.length = 0
     if (document.hidden && benchmark) endTest(false)
   })
-  function draw(run) {
-    view.render(player, time, hour, player.pebble, run)
+  function draw(run, autoSample) {
+    view.render(player, time, hour, player.pebble, run, null, autoSample)
     sound.update(time, hour)
   }
   function tick() {
@@ -597,15 +601,17 @@ async function main() {
     const now = performance.now(),
       ms = last ? now - last : 0
     last = now
+    let autoSample
     if (resolutionMode === 'auto') {
       // Walk measurements and study captures keep their starting resolution.
-      if (!ready || benchmark || flight || loaded.study.running || document.hidden) scale.reset()
+      if (!ready || benchmark || flight || loaded.study.running || document.hidden) scale.pause()
       else {
         const next = scale.sample(ms, percent)
         if (next !== percent) {
           percent = next
-          resize()
+          resize(true)
         }
+        autoSample = scale.profile(autoTimer, now / 1000)
       }
     }
     if (flight) {
@@ -657,7 +663,7 @@ async function main() {
       player.move(input.read(dt), dt, time)
     }
     swimControls()
-    draw(benchmark)
+    draw(benchmark, autoSample)
     if (ready) requestAnimationFrame(tick)
   }
   // Fresh games look along the shore toward the palms. Reset and the

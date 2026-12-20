@@ -78,7 +78,20 @@ for (const compact of [false, true]) {
     const anchor = { cosX: 1, sinX: 0, cosZ: 0, sinZ: -1 }
     shore.sand.trails.film.deposit(0, 0, 255, anchor, 0)
     shore.roaming.trails.film.deposit(0, 0, 128, anchor, 0)
+    const face = 4 * (width - shore.spring.w + width * (height - shore.sand.h))
+    const farFace = face - 4 * width * shore.roaming.h
+    for (const basin of [shore.sand, shore.roaming]) {
+      basin.roller.endRow = 1
+      basin.roller.relief[0] = basin.w
+    }
     checkTracers(shore)
+    assert.equal(data[face], shore.sand.w)
+    assert.equal(data[farFace], shore.roaming.w)
+    shore.sand.roller.reset()
+    shore.roaming.roller.reset()
+    shore.writeBasins()
+    shore.writeWindow()
+    assert.equal(data[face] | data[farFace], 0)
     assert.deepEqual([...data.slice(first, first + 4)], [252, 128, 128, 4])
     assert.deepEqual([...data.slice(outer, outer + 4)], [190, 128, 128, 66])
   })

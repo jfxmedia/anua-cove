@@ -1,4 +1,4 @@
-// Pass timestamps are optional. Sample sparsely during B, never map in the
+// Pass timestamps are optional. Sample sparsely during B or Auto, never map in the
 // render loop synchronously, and skip a sample while its predecessor is busy.
 const limit = 256
 export function timestamps(device) {
@@ -43,15 +43,18 @@ export function timestamps(device) {
           if (disposed) return
           const times = new BigUint64Array(staging.getMappedRange(0, n * 8))
           const totals = {}
+          let total = 0
           for (const [i, { label, detail }] of labels.entries()) {
             const ns = times[i * 2 + 1] - times[i * 2]
             if (ns < 0n) return
             const ms = Number(ns) / 1e6
+            total += ms
             totals[label] = (totals[label] || 0) + ms
             // Reuse the same timestamp pair for a breakdown within a pass.
             if (detail) totals[detail] = (totals[detail] || 0) + ms
           }
           Object.assign(values, totals)
+          record.totalMs = total
         })
         .catch(() => {})
         .finally(() => {
@@ -67,6 +70,9 @@ export function timestamps(device) {
           record = { queries, labels: [] }
         return {
           values,
+          get totalMs() {
+            return record.totalMs
+          },
           mark(label) {
             if (disposed) return
             if (label) {

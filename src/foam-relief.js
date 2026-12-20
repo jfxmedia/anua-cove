@@ -43,6 +43,31 @@ float capDrain(vec4 bead,float film,float pinning){
 }
 `
 
+// Two overlapping backtraces exchange while one of them restarts.
+// Identical paths have full covariance, so their blend needs no contrast
+// boost. Separation is measured in repeats of the sampled foam pattern.
+export const filmBlendGLSL = `
+float filmGain(float phase,vec2 separation){
+ float apart=smoothstep(.000004,.0036,dot(separation,separation));
+ return inversesqrt(1.-2.*phase*(1.-phase)*apart);
+}
+// A high alpha means a persistent cap. Let each cap drain before deciding
+// which surface is exposed. Only soften the tie between similar heights.
+vec4 exposedCap(vec4 a,vec4 b,float phase,float supply){
+ vec2 live=smoothstep(vec2(.14),vec2(.54),vec2(a.a,b.a)+supply);
+ vec2 h=vec2(1.-phase,phase)*(.002+live*(.035+vec2(a.b,b.b)));
+ float pick=smoothstep(.32,.68,h.y/(h.x+h.y));
+ return mix(a,b,pick);
+}
+// Mean surface and fringe opacity over the 512² bubble patch, before
+// glints. Fit the wall response after the survival threshold: applying
+// it to the mean height instead fills the clear holes at coarse mips.
+vec2 meanFilm(float support,float overlap){
+ float wet=smoothstep(-.56,.33,support);
+ return vec2(.029,.014)+wet*vec2(.638,.797)+overlap*(.085+.396*wet)*vec2(1.,1.2);
+}
+`
+
 // The falling web can turn through vertical. Transform its height
 // gradient from material coordinates into the plane of the actual fold.
 // Return the fraction of scattering retained, diffuse light and glint.

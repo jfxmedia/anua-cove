@@ -208,6 +208,15 @@ try {
   await page.keyboard.press('v')
   await page.keyboard.press('g')
   await page.waitForFunction(() => anua.view.indirect.mode === 'on')
+  if (touch) {
+    const option = await page.evaluate(() => {
+      const selector = document.querySelector('#renderScale')
+      selector.value = 'auto'
+      selector.dispatchEvent(new Event('change'))
+      return selector.selectedOptions[0].text
+    })
+    assert.equal(option, 'Auto · 100%')
+  }
   await page.evaluate(() => {
     const selector = document.querySelector('#renderScale')
     selector.value = '67'
@@ -216,23 +225,27 @@ try {
   })
   await capture('forest')
   assert.match(await page.locator('#internal').textContent(), touch ? /214 × 322/ : /322 × 193/)
-  const timer = await page.evaluate(async () => {
+  const timer = await page.evaluate(async (mobile) => {
     const { renderer, view, player, t, hour } = anua
     const gpu = renderer.timing()
     if (!gpu) return null
     const run = { gpu, elapsed: 1, tickStart: performance.now(), workload: [] }
-    view.render(player, t + 0.05, hour, undefined, run)
+    // Exercise the independent Auto timing path on touch, the walk on PC.
+    const stamp = mobile ? gpu.sample(1) : null
+    view.render(player, t + 0.05, hour, undefined, mobile ? null : run, null, stamp)
     await renderer.settle()
     await new Promise((r) => setTimeout(r, 50))
     gpu.dispose()
-    return run.workload[0].gpu
-  })
+    return mobile ? { values: stamp.values, total: stamp.totalMs } : { values: run.workload[0].gpu }
+  }, touch)
   if (timer) {
     for (const name of ['scenery', 'sea', 'exposure', 'compaction'])
-      assert(Number.isFinite(timer[name]), name + ' timing')
-    const { compaction, ...passes } = timer
-    assert(compaction >= 0 && compaction <= Object.values(passes).reduce((a, b) => a + b, 0))
-    console.log('Timestamp samples', Object.keys(timer))
+      assert(Number.isFinite(timer.values[name]), name + ' timing')
+    const { compaction, ...passes } = timer.values
+    const sum = Object.values(passes).reduce((a, b) => a + b, 0)
+    assert(compaction >= 0 && compaction <= sum)
+    if (touch) assert(Math.abs(sum - timer.total) < 1e-6)
+    console.log('Timestamp samples', Object.keys(timer.values))
   }
   await page.keyboard.press('g')
   await page.evaluate(() => {
@@ -268,7 +281,12 @@ try {
       return anua.player.z < z && anua.player.yaw > yaw + 0.2
     })
     assert(steered)
+    // Chromium can acknowledge touchCancel while the render from advance()
+    // is still queued. Synchronize on the captured button's release.
+    const running = page.locator('#run')
+    assert.equal(await running.getAttribute('aria-pressed'), 'true')
     await send('touchCancel', [])
+    await page.locator('#run[aria-pressed="false"]').waitFor({ state: 'attached', timeout: 15000 })
     assert.deepEqual(await page.evaluate(() => anua.read()), { side: 0, forward: 0, fast: false })
     await send('touchStart', [thumb])
     await page.keyboard.press('p')

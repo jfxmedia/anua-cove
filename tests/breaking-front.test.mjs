@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Scene } from 'three'
+import { Box3, Scene, Vector3 } from 'three'
 import { meetingDrift } from '../src/beach-flow.js'
 import { breakingFront } from '../src/breaking-front.js'
 import { TidePool } from '../src/tide-pool.js'
@@ -32,6 +32,7 @@ function beach(compact = false) {
   function draw(age) {
     pool.waterline.set(depth)
     front.step(1 + age, eye, (d) => drops.push(d))
+    front.cull()
     return (pool.roller.front.layer?.end ?? 0) / 3
   }
   return { pool, mesh, drops, face, draw, i, w, front }
@@ -129,6 +130,34 @@ test('the two grid resolutions join adjacent crests and leave gaps between indep
   }
 })
 
+test('turning the paused camera compacts every field together and restores hidden crests', () => {
+  const { pool, mesh, face, draw, i, front } = beach()
+  for (const j of [i - 12, i, i + 12]) {
+    face(j)
+    pool.roller.feed(pool, j, 1)
+  }
+  draw(0.018)
+  const g = mesh.geometry
+  const fields = Object.values(g.attributes).filter((a) => a.isInstancedBufferAttribute)
+  const original = fields.map((a) => a.array.slice(0, 48))
+  assert.equal(g.instanceCount, 12)
+  const x = g.attributes.parcel.getX(4)
+  const view = new Box3(new Vector3(x - 0.1, -1, -2), new Vector3(x + 0.1, 1, 2))
+  front.cull(view)
+  assert.equal(g.instanceCount, 4)
+  fields.forEach((a, k) => assert.deepEqual(a.array.slice(0, 16), original[k].slice(16, 32)))
+  view.translate(new Vector3(0, 10, 0))
+  front.cull(view)
+  assert(!mesh.visible)
+  front.cull()
+  assert.equal(g.instanceCount, 12)
+  fields.forEach((a, k) => assert.deepEqual(a.array.slice(0, 48), original[k]))
+  front.reset()
+  front.cull()
+  assert(!mesh.visible)
+  pool.dispose()
+})
+
 test('both halves of the rolling crest follow surviving neighbours in three dimensions', () => {
   const { pool, mesh, face, draw, i } = beach()
   for (const j of [i, i + 1, i + 3]) face(j)
@@ -183,6 +212,28 @@ test('a wet surface cap moves and drains between breaks without a new launch', (
   draw(0.24)
   assert.equal(mesh.geometry.instanceCount, 0)
   assert.equal(p.cap, 0)
+  pool.dispose()
+})
+
+test('a cap follows a cut and a raised toe through their shared midpoint', () => {
+  const { pool, mesh, draw, i, w } = beach()
+  const { trails, dx, roller } = pool
+  pool.model.c.fill(0.09)
+  pool.model.u.fill(-0.22)
+  pool.weight.fill(1)
+  assert(trails.pickup(pool, { x: -1, z: -0.4, poolIndex: i }, { x: -1 + dx, z: -0.4 }, dx, 0.04, 0.5))
+  const p = trails.live[0]
+  trails.advance(pool, 1 / 30)
+  roller.endRow = pool.h
+  roller.relief[4 * i] = roller.relief[4 * (i + 1) + 1] = 40
+  p.z = Math.floor(i / w)
+  for (const fraction of [0, 0.5, 1]) {
+    p.x = i % w + fraction
+    draw(0.02)
+    assert.equal(mesh.geometry.instanceCount, 1)
+    const y = mesh.geometry.attributes.parcel.getY(0)
+    assert(Math.abs(y - (0.056 + 0.008 * fraction)) < 1e-6)
+  }
   pool.dispose()
 })
 
