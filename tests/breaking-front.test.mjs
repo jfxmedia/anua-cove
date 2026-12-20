@@ -232,9 +232,33 @@ test('an advancing film lifts resolved caps without moving the solved surface', 
     draw(0.2 - rise)
     assert.equal(mesh.geometry.instanceCount, 1)
     const y = mesh.geometry.attributes.parcel.getY(0)
-    assert(Math.abs(y - (rise > 0 ? 0.0304 : 0.02)) < 1e-6)
+    assert(Math.abs(y - (rise > 0 ? 0.038 : 0.02)) < 1e-6)
     assert(pool.model.depth.every(d => Math.abs(d - 0.02) < 1e-6))
   }
+  pool.dispose()
+})
+
+test('caps and sand shadows share retained surface coverage without adding air to the solver', () => {
+  const { pool, mesh, draw } = beach()
+  pool.weight.fill(1)
+  pool.model.depth.fill(0.02)
+  pool.model.c.fill(0)
+  pool.drift.film.fill(0.08)
+  const i = 12 + pool.w * 12
+  pool.resolve()
+  const packed = pool.bytes[4 * (12 + 3 * pool.w * 12) + 2] / 255
+  assert(packed > 0.3 && packed < 0.34)
+  assert(Math.abs(pool.surfaceAir(i) - packed) <= 0.5 / 255)
+  pool.rise.fill(0.11)
+  pool.trails.live.push({
+    x: 12, z: 12, cap: 0.006, strength: 1, intact: 1, liquid: 1, sx: 0, sz: 0, seed: 0.5,
+  })
+  draw(0.1)
+  assert.equal(mesh.geometry.instanceCount, 1)
+  assert(Math.abs(mesh.geometry.attributes.parcel.getY(0) - 0.038) < 1e-6)
+  assert(pool.model.c.every(c => c === 0))
+  pool.model.c[i] = 0.7
+  assert.equal(pool.surfaceAir(i), pool.model.c[i])
   pool.dispose()
 })
 
@@ -280,7 +304,7 @@ test('a paused camera resolves distant caps by projected size, separately from t
   const { parcel } = mesh.geometry.attributes
   // Pull the lens back without taking another step. At the midpoint
   // of the squared-distance fade, half the optical lift remains.
-  for (const [distance, lift] of [[4, 0.0104], [Math.sqrt(62.5), 0.0052], [11, 0], [4, 0.0104]]) {
+  for (const [distance, lift] of [[4, 0.018], [Math.sqrt(62.5), 0.009], [11, 0], [4, 0.018]]) {
     camera.position.z = bounds.south + 7.5 * dx + distance
     assert.equal(aim(10), 2)
     assert(Math.abs(parcel.getY(0) - 0.02 - lift) < 1e-6)

@@ -64,12 +64,18 @@ function surfaceCaps(pool, clusters, at) {
     const y = pool.sample(pool.waterline, x, z)
     const depth = pool.sample(model.depth, x, z)
     const wet = smooth(0.004, 0.024, depth) * (1 - smooth(0.14, 0.28, depth))
-    const air = pool.sample(model.c, x, z)
+    // Match the surface and its sand shadow. Filter after combining
+    // the two concentrations at each cell, just like the atlas.
+    const a = Math.floor(p.x), b = Math.floor(p.z)
+    const u = p.x - a, v = p.z - b
+    const j = a + b * pool.w, k = j + pool.w
+    const air = (1 - v) * ((1 - u) * pool.surfaceAir(j) + u * pool.surfaceAir(j + 1)) +
+      v * ((1 - u) * pool.surfaceAir(k) + u * pool.surfaceAir(k + 1))
     const mantle = min(0.006, 0.45 * depth * air) * raftCover(pool, p)
     // Match lipLift in swash-front.js where the thin roll leaves the bore.
     const span = smooth(0.004, 0.014, depth) * (1 - smooth(0.021, 0.052, depth))
     const advancing = span && air > 0.025 ? smooth(0.012, 0.097, pool.sample(pool.rise, x, z)) : 0
-    const lip = min(0.011, 0.52 * depth) * advancing * smooth(0.025, 0.23, air) * span
+    const lip = min(0.018, 0.94 * depth) * advancing * smooth(0.025, 0.23, air) * span
     const lift = max(wet * mantle, lip) + wet * faceRelief(pool, p)
     const height = (0.28 + 0.51 * p.liquid) * (0.4 + 0.6 * p.intact)
     // Retain the signed lift so it can fade with the mesh at draw time.

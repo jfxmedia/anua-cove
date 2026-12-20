@@ -34,7 +34,7 @@ export const lipLiftGLSL = `
 float lipLift(float depth,float air,float rise){
  float advancing=smoothstep(.012,.097,rise)*smoothstep(.025,.23,air);
  float span=smoothstep(.004,.014,depth)*(1.-smoothstep(.021,.052,depth));
- return min(.011,.52*depth)*advancing*span;
+ return min(.018,.94*depth)*advancing*span;
 }
 `
 
@@ -70,7 +70,7 @@ vec2 perforatedFilm(float load,float rank,float pixel){
 export const swashFrontGLSL = `
 vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float rise,float sand,float grain,float held,out float inflow){
  inflow=0.;
- if(depth>=.025 || column<=.0005 || sand<=.0)return vec4(0.);
+ if(depth>=.036 || column<=.0005 || sand<=.0)return vec4(0.);
  // Invert the screen-space derivatives of (world X,Z,bed depth). Point
  // toward thinner water regardless of camera yaw or framebuffer Y sign.
  vec3 axis=cross(dx,dy);
@@ -92,19 +92,21 @@ vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float ris
  inflow=smoothstep(.0003,.008,feed*advance)*smoothstep(.025,.12,advance);
  // The foam at the furthest reach survives zero forward speed.
  rush=max(rush,held*dot(dir,dir));
- // About 8 cm at a 15% depth gradient. Keep the width continuous
- // across mesh edges and fade when a pixel spans most of the roll.
- float span=${toeDepth}*(${narrowToe}+.44*grain);
- // Locate the tip at the visible sand. A near occluder in deeper
- // water cannot create a new edge from the view ray alone.
- float scale=sand*rush*smoothstep(.0005,.0018,column)*(1.-smoothstep(.012,.025,depth))
-             *(1.-smoothstep(.21,.94,(abs(dx.z)+abs(dy.z))/span));
- // h = 6.75 H u²(1-u), H up to 4.5 mm. The steep face turns back
- // into the sheet at one third of the run. Its derivative tilts the
- // existing reflections and sun lobe without moving the wet boundary.
- float u=max(0.,1.-column/span);
- float roll=6.75*u*u*(1.-u);
- return scale*vec4(-dir*(.38*u*(3.*u-2.)),roll,u*u*u);
+ // The contact footprint stays narrow at rest. Discharge broadens
+ // the approaching shoulder, leaving room for a rounded outer face.
+ float span=${toeDepth}*(${narrowToe}+.44*grain)*(1.+1.12*inflow);
+ float scale=sand*rush*smoothstep(.0005,.0018,column)*
+             (1.-smoothstep(.012,.025+.011*inflow,depth))*
+             (1.-smoothstep(.21,.94,(abs(dx.z)+abs(dy.z))/span));
+ // A circular nose meets the crown tangentially, then eases into
+ // the sheet. Bound the slope near the sand for stable reflections.
+ float run=column/span;
+ float nose=max(0.,1.-3.*run);
+ float arc=sqrt(max(.0,1.-nose*nose));
+ float back=clamp(1.5*run-.5,0.,1.);
+ float roll=arc*(1.-back*back*(3.-2.*back));
+ float tilt=-.58*nose/max(.54,arc)+1.3*back*(1.-back);
+ return scale*vec4(dir*tilt,roll,nose);
 }
 
 // A falling level alone could be infiltration. Require flow towards

@@ -439,7 +439,10 @@ void main(){
  float sheetEdge=1.-smoothstep(.008,.064,column);
  float threads=.5;
  if(sheetEdge*live>.001 && channel<.5)threads=sandRill(p);
- float sand=(1.-channel)*(1.-swirl)*live*smoothstep(.0,.12,view.y);
+ // On a solved beach only the stone itself interrupts the advancing
+ // lip. The metre-wide eddy still drives turbulence around the stone.
+ float lipContact=mix(1.-swirl,smoothstep(.0,.085,edge),beachFlow);
+ float sand=(1.-channel)*lipContact*live*smoothstep(.0,.12,view.y);
  float grain=sat(threads+.51*b.x+.33*c.y);
  float heldTip=0.,pull=0.;
  if(gl_FrontFacing && sand>.01 && waterDepth<.025 && column>.0005){
@@ -810,10 +813,15 @@ void main(){
  vec3 carried=vec3(0.);
  float afloat=0.;
  float resolvedWeb=1.-smoothstep(.012,.062,cellPixel);
- if(raft.r>.006 && intact>.01 && resolvedWeb>0. && column>.0008 && column<.12){
+ // RockFlow covers a metre around obstacles. In the solved swash the
+ // current already turns around them. Keep the transported pattern right
+ // up to the narrow contact band, even as the wider eddy falls quiet.
+ float contactFilm=beachFlow*(1.-channel)*mix(.16,1.,lipContact);
+ float floating=contactFilm*(1.-smoothstep(.04,.48,impact));
+ if(raft.r>.006 && floating>.01 && resolvedWeb>0. && column>.0008 && column<.12){
    carried=carriedCells(p);
    float wet=smoothstep(.0008,.004,column)*(1.-smoothstep(.068,.12,column));
-   afloat=wet*intact*exposure*smoothstep(.016,.32,carried.z)*resolvedWeb;
+   afloat=wet*floating*exposure*smoothstep(.016,.32,carried.z)*resolvedWeb;
  }
  // A bore traps air across its face. Behind it a single film opens up
  // in order of thickness. Separate white masks over the same water fill
@@ -829,7 +837,7 @@ void main(){
    float lipLoad=(.34+.45*mass+.14*microFilm.r)*max(rush,.42*shoulder);
    supply+=lipLoad*(1.-supply);
    // Keep wakes and fresh rock splashes independent of beach drainage.
-   webWeight=beachFlow*(1.-channel)*(1.-.84*eddy)*live*
+   webWeight=contactFilm*live*
              (1.-smoothstep(.25,.55,waterDepth))*(1.-sat(stirred+bow));
    if(webWeight>.001 && supply>.0001){
      // Normals, scattering and breakup share the exact same backtraces.
@@ -849,6 +857,11 @@ void main(){
      float connected=afloat*smoothstep(.02,.4,carried.z);
      // Width and height fall together. A drained wall can remain
      // bright and thin while the hollow beside it shows the wet bed.
+     // A depleted web breaks into small groups along its last walls.
+     // Sample the existing moving film so the gaps follow the backwash.
+     float spent=(1.-smoothstep(.09,.38,air))*resolvedWeb;
+     float beads=smoothstep(.22,.57,.64*microFilm.g+.36*microFilm.r);
+     layer*=1.-spent*(1.-beads);
      float cover=max(layer.x,connected);
      packingAir=webWeight*max(air,connected);
      tuft=max(connected,layer.y);
@@ -875,16 +888,14 @@ void main(){
    fringe=max(fringe,lifted*toe.z*(.35+.65*flecks));
    float load=inflow*rolling*min(1.,1.38*toe.z+2.*toe.w);
    density=load*(.42+.58*smoothstep(.18,.72,.46*clumps+.28*flecks+.26*air+.14*inflow));
-   // Leave gaps between lobes even under strong inflow. The local
-   // discharge supports a thick lip only where the moving film gathers.
-   float lobe=smoothstep(.25,.64,.54*clumps+.23*flecks+.23*air);
-   fringe=mix(fringe,.24+.64*lobe,density)*(.35+.65*max(lobe,networkAir));
-   // Keep the last roll connected to the moving lobes behind it.
-   float edge=webWeight*inflow*smoothstep(.0,.57,toe.z+toe.w);
-   float tufts=smoothstep(-.94,.41,webRank+.64*(mass-.5));
-   fringe=mix(fringe,.16*fringe+.83*tufts,edge);
-   caps+=(.12+.16*flecks)*fill+.14*ivory;
-   caps*=1.-edge*(.37-.30*tufts);
+   // Incoming bubbles stack across the nose. Open the web behind
+   // the crown first, then let the entire rim drain as discharge falls.
+   float shoulder=smoothstep(.14,.93,toe.z+.86*toe.w);
+   float lobes=smoothstep(-.91,.42,webRank+.62*(mass-.5));
+   float noseCover=sat(rolling*inflow*shoulder)*(.76+.24*lobes);
+   density=max(density,noseCover);
+   fringe=max(fringe,noseCover*(.91+.09*flecks));
+   caps+=fill*(.12+.16*flecks)+.14*ivory;
  }
  // Raise every exposed web, wherever air was actually entrained. The
  // scalar height follows the transported strands even outside a basin.
@@ -973,7 +984,10 @@ void main(){
    // more than one bubble wall. The draining web is a single layer.
    float stack=smoothstep(.14,.8,packingAir)*(.25+.75*tuft);
    foam*=mix(1.,mix(opacityScale.x,1.,.73*stack),surfaceAir);
-   fringe*=opacityScale.y;
+   // Several layers overlap on the advancing face. Preserve small
+   // pits in the crown and turn its shaded side down into the sand.
+   fringe*=mix(opacityScale.y,1.,.84*density);
+   caps*=1.+density*(.14*toe.z-.53*toe.w);
  }
  water=mix(water,white,foam*smoothstep(.001,.025,thickness));
  water*=1.-(.42-.21*intact)*faceWindow*(1.-.7*foam);

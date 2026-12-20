@@ -1,6 +1,18 @@
-# Shore foam height and bubble detail
+# Shore water dynamics and foam
 
-**The primary target is [2:06–2:13 in The Ultimate Physics Engine - Day at the Beach](https://youtu.be/8AB-Yu6yB_w?t=126) by Olivier St-laurent.** Use this close-up for every Anua Cove beach. Follow the same foam beside the little dark stone from arrival through reversal. The key is how a rounded white lip opens into a web of individual bubbles, part of which stays behind after the water changes direction.
+**The primary target is [2:06–2:15 in The Ultimate Physics Engine - Day at the Beach](https://youtu.be/8AB-Yu6yB_w?t=126) by Olivier St-laurent.** Use this sequence as the visual goal for water dynamics on every Anua Cove beach. Track the little dark stone until the **next** wave crosses it. Stopping at 2:13 misses the collision.
+
+## Follow the lip through two arrivals
+
+| Time | Visible motion | What to look for in game |
+| --- | --- | --- |
+| 2:06–2:07.5 | A thin streak reaches seaward. The next raised front casts a shadow ahead of itself. | A bright crown curves down into a shaded face all the way to the sand. The front is denser than the perforated sheet behind it. Check the shadow direction against the stone. |
+| 2:08–2:09 | The lip divides around the stone. The arms round the corners at different speeds, leaving a thick horseshoe of small bubbles. | Foam piles against the upstream side. Keep the front connected around the bend and let clear openings grow behind it. |
+| 2:09–2:11.5 | A broader web thins into streaks and specks. A dense patch is still attached to the stone. | The sand shows through widening holes. Some bubbles stay on wet grains while the rest travel with the sheet. |
+| 2:11.5–2:13.5 | The streak pivots around the stone and forks toward the sea as the surrounding specks disappear. | Follow the current through reversal. The strand stays wider at the stone than at its free ends. |
+| 2:13.8–2:15 | The new lip meets the free ends first. Short fingers remain at the stone until the front overtakes it. | Watch the old pattern disappear progressively under the approaching face. Reject a simultaneous fade, a permanent ring or two parallel rims. |
+
+These are observations from the moving camera. The stone gives a fixed point for comparing the groups, but individual bubbles are hard to track across the whole sequence.
 
 ## Read the foam at three scales
 
@@ -8,7 +20,7 @@
 | --- | --- |
 | [0:05–0:08 · looking down](https://youtu.be/8AB-Yu6yB_w?t=5) | Follow the bright edge past the small rock. It leads the visible clear sheet. Give the rim an uneven outline with water showing between lobes. Keep every bubble within the wet reach of that wave. |
 | [0:15–0:19 · low beside the boulder](https://youtu.be/8AB-Yu6yB_w?t=15) | Look across the lip. Keep its rounded profile readable as it advances. Sunlit crowns, shaded creases and overlapping tufts should convey thickness even when the edge is only a few pixels tall. |
-| [2:06–2:13 · reversal at the stone](https://youtu.be/8AB-Yu6yB_w?t=126) | At first, small cells pack tightly against one another. Look for bright shared walls and watery centres. On retreat, larger fragments move seaward while smaller groups cling to wet sand and the sheltered side of the stone. Watch the holes widen through the web. |
+| [2:06–2:15 · reversal at the stone](https://youtu.be/8AB-Yu6yB_w?t=126) | At first, small cells pack tightly against one another. Look for bright shared walls and watery centres. On retreat, larger fragments move seaward while smaller groups cling to wet sand and the sheltered side of the stone. Watch the holes widen through the web. |
 | [2:21–2:25 · pebble close-up](https://youtu.be/8AB-Yu6yB_w?t=141) | Use the pebble as a fixed scale. Follow one surviving group. The sand should reappear through openings as individual walls thin and break. A continuous white stripe fading uniformly fails this comparison. |
 
 Times are approximate. At speed the smallest cells blend together. Judge the web in motion and inspect the larger bubbles when the camera slows. Keep David Pickup’s [19-second real beach clip](https://www.pexels.com/video/crystal-clear-beach-waves-gently-washing-ashore-31719916/) for the natural variation between bright, broken and almost clear arrivals at 3–4, 6–8 and 10–12 seconds.
@@ -24,9 +36,10 @@ A **height map for the foam itself remains a hypothesis**. A water height field 
 ## How Anua renders the close-up
 
 - **Fresh break.** The [water vertex shader](../src/water.js) lifts the aerated skin with `frothHeight`. The fragment shader derives a normal from changes in film thickness. [Rolling clusters](../src/foam-clusters.js) give the break additional volume.
-- **Every web.** The [surface shader](../src/water.js) derives the slope of a moving height field from the existing foam coverage and clumps. The [folded sheets](../src/foam-relief.js) use their own material coordinates to follow curling crests, collisions and impacts even where the water turns vertical. Both use a [baked patch](../tools/shore-bubbles.mjs) of tightly packed caps. Red and green give the outward slope, blue encodes height over a 7 mm range, and alpha controls persistence. Low walls scatter white light around taller transparent windows. This changes shading on the existing geometry. It cannot change the silhouette of an individual bubble.
-- **Last centimetres.** The aerated skin tapers below 24 mm. A thin, rising sheet can lift its leading lip by up to 11 mm. Both effects stop at 4 mm of water. The lift is a visual estimate and leaves the physical contact and buoyancy unchanged. The [advancing roll](../src/swash-front.js) tilts the surface. The lip and the web underneath share a single evaluation of the transported patch, so their openings line up.
+- **Every web.** The [surface shader](../src/water.js) derives the slope of a moving height field from the existing foam coverage and clumps. The [folded sheets](../src/foam-relief.js) use their own material coordinates to follow collisions and impacts even where the water turns vertical. Both use a [baked patch](../tools/shore-bubbles.mjs) of tightly packed caps. Red and green give the outward slope, blue encodes height over a 7 mm range, and alpha controls persistence. Low walls scatter white light around taller transparent windows. This changes shading on the existing geometry. It cannot change the silhouette of an individual bubble.
+- **Last centimetres.** The aerated skin tapers below 24 mm. A thin, rising sheet can lift its leading lip by up to 18 mm. Both effects stop at 4 mm of water. The lift is a visual estimate and leaves the physical contact and buoyancy unchanged. The [advancing roll](../src/swash-front.js) uses a circular outer slope and a gentler rear shoulder for shading. Inflow broadens the shoulder and packs bubbles across the front. When the current stalls the shoulder narrows again.
 - **Reversal.** The measured crossing and falling inflow blend the supported portion toward the [sand shader's](../src/ground-shader.js) fixed coordinates. The returning web continues on the solved paths. Air supply and depth control how much light each cap catches and how easily its centre clears. The shaders share a pattern at rest. The moving markers track groups of bubbles.
+- **At a stone.** In solved swash, the [surface film](../src/foam-drift.js) collects where aerated water flows into an exposed obstacle. It slips slowly along the contact, peels away with outward flow and drains as it travels. A deeper wave buries the remainder. The visible film and its sand shadow share the stronger of the local tracer and the retained coverage. The film never adds water, forces or entrained air. This approximation can preserve a patch near the rock without resolving every bubble or the full length of a thin returning plume.
 - **Cost.** [Swash](https://github.com/Zicore/swash/blob/main/src/render/foam/foamBake.wgsl) precomputes bubble shapes and [Three.js Water2Mesh](https://github.com/mrdoob/three.js/blob/dev/examples/jsm/objects/Water2Mesh.js) blends two moving normals. Anua generates its own 20 cm patch offline. Both paths read the same [array layer](WEBGPU.md#texture-capacity). [Explicit mip levels](https://www.w3.org/TR/WGSL/#texturesamplelevel) filter the pattern inside conditional water shading. Cap detail fades out by 9 mm per pixel. Folded sheets read one sample and moving surface webs usually read two. The flow boundary and the transfer to sand can cost extra samples. Confirm frame times on a phone.
 
 ### Sunlight on the sand
@@ -83,3 +96,5 @@ Keep the wave input, foam quantity and render scale fixed when comparing capture
 ## Acceptance shot
 
 Use one short, normal-speed close-up at a shallow angle with a pebble in frame. Match camera, sun, simulation time and render scale. Track one group through the turn. Its highlights should roll across curved cells, its web should stretch seaward, and a few bubbles should remain fixed on the wet sand as clear gaps grow. Reject a texture swap, an expanding stamp, a straight white line or a second ghost edge. Keep the creator’s footage external to the game and repository.
+
+For a repeatable comparison with v0.123, use the western cove at noon, camera `[x, y, z, yaw, pitch] = [-4.655, 0.955, -0.425, -0.65, -0.96]`. Warm the water from 1.30 s at 30 Hz, then advance from 3.17 s at 24 Hz and record every other step for 3.5 s. Use 512 × 288, 100% scale, Balanced effects and Adaptive reflections. On v0.123 the front becomes a thin broken stripe and the stone loses much of its foam early. Compare the advancing edge, the pause beside the stone and the arrival from the upper right.

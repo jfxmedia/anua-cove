@@ -254,3 +254,52 @@ swellTest('the shader sees two current samples while spray uses the latest solut
   shore.update(0, 12, p)
   assert.equal(shore.currentBlend(0), 1)
 })
+
+test('a charged rock face sheds its film down the reversing current without moving any water or air', () => {
+  const n = 49
+  const field = (x = 0) => new Float32Array(n).fill(x)
+  const model = { n, depth: field(0.03), c: field(), bed: field(), u: field(), v: field() }
+  const pool = { model, w: 7, dx: 0.1, solid: field(), weight: field(1) }
+  const drift = new FoamDrift(n)
+  const { film } = drift
+  const i = 24, rock = i + 1
+  const tick = () => drift.bank(pool, 1 / 30)
+  model.u[i] = 0.4
+  tick()
+  assert(!film.some(Boolean), 'clear current')
+  model.c[i] = 0.45
+  tick()
+  assert(!film.some(Boolean), 'unobstructed flow')
+  pool.solid[rock] = 1
+  model.bed[rock] = 0.08
+  model.depth[rock] = 0.15
+  tick()
+  assert(!film.some(Boolean), 'submerged stone')
+  model.depth[rock] = 0
+  const original = structuredClone(model)
+  for (let k = 0; k < 10; k++) tick()
+  assert.deepEqual(model, original)
+  assert(film[i] > 0.5 && film[i] <= 1)
+  assert.equal(film[rock], 0)
+
+  model.c.fill(0)
+  model.u.fill(0)
+  const held = film[i]
+  for (let k = 0; k < 15; k++) tick()
+  assert(film[i] > held * 0.5 && film[i] < held)
+  model.u[i] = -0.4
+  model.v[i] = 0.4
+  const before = film[i]
+  tick()
+  assert(film[i - 1] > film[i + 7] && film[i + 7] > 0, 'peels away faster than it slides')
+  const sum = film.reduce((a, b) => a + b)
+  assert(Math.abs(sum - before * Math.exp(-0.62 / 30)) < 1e-6)
+  assert(!model.c.some(Boolean))
+  model.depth[i - 1] = 0
+  model.depth[i + 7] = 0.14
+  tick()
+  assert.equal(film[i - 1], 0, 'no old film on dry sand')
+  assert.equal(film[i + 7], 0, 'overtaken by deeper water')
+  drift.reset()
+  assert(!film.some(Boolean))
+})

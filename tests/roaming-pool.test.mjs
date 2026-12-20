@@ -25,6 +25,7 @@ swellTest('a moving beach keeps the overlapping currents, foamy water, rocks and
   u[i] = 0.55
   v[i] = -0.24
   p.roller.air[i] = 0.46
+  p.drift.film[i] = 0.33
   p.roller.u[i] = -0.31
   p.roller.v[i] = 0.63
   const raft = {
@@ -46,6 +47,7 @@ swellTest('a moving beach keeps the overlapping currents, foamy water, rocks and
     p.mean[i],
     p.waterline[i],
     p.roller.air[i],
+    p.drift.film[i],
     p.roller.u[i],
     p.roller.v[i],
   ]

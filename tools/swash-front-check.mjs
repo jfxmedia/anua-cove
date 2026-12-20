@@ -27,7 +27,7 @@ export async function checkSwashFront(page) {
       if(k==4)v=v.yx;
       if(k==5)v=vec2(.0);
       if(k==6)dx.z=0.;
-      if(k==7)dx*=100.;
+      if(k==7)dx*=200.; // A pixel spans more than the entire widened shoulder.
       // Weak current at a coarse shoreline, rising or draining.
       if(k==10||k==11)v=vec2(-.04,0.);
       float rise=k==10?.09:(k==11?-.09:0.);
@@ -154,9 +154,14 @@ export async function checkSwashFront(page) {
                    filmTransmission(wall.x,.48,.8,f,.8),
                    filmTransmission(wall.x,.48,.8,f,0.));
       }
+      if(k==30){
+        // Continue the profile another 128 mm, beyond the rear shoulder.
+        float d=h+128.*.00015;
+        value=swashFront(dx,dy,d,d,v,0.,1.,.5,0.,inflow);
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 30)
+  const rows = await readProfiles(page, shader, 31)
   assert(rows[24].every((v) => v === 0))
   assert(rows[16].every((v) => v === 0))
   for (let i = 0; i < 128; i++) {
@@ -169,9 +174,9 @@ export async function checkSwashFront(page) {
     if (i === 0) assert(litWall === 1 && packed === 1)
     else assert(packed > 0 && packed < litWall && litWall < hole)
     assert(dryAir === 0 && ebb === 0 && stall === 0)
-    assert(lip >= 0 && lip <= 0.011001 && lip <= i * 0.000521)
+    assert(lip >= 0 && lip <= 0.018001 && lip <= i * 0.000941)
     if (i <= 4 || i >= 52) assert.equal(lip, 0)
-    if (i === 20) assert(Math.abs(lip - 0.0104) < 1e-6)
+    if (i === 20) assert(Math.abs(lip - 0.018) < 1e-6)
     const [stillGain, movingGain, livePeak, afterPop] = rows[25].slice(i * 4, i * 4 + 4)
     assert.equal(stillGain, 1)
     if (i === 64) assert(movingGain > 1.41 && livePeak === 0.75 && afterPop === 0.25)
@@ -234,16 +239,21 @@ export async function checkSwashFront(page) {
   const [rising, draining, foam, beads] = rows.slice(10)
   for (const row of [flipped, rotated, rising])
     assert(row.every((value, i) => Math.abs(value - advance[i]) < 1e-5))
-  const roll = advance.filter((_, i) => i % 4 === 2)
+  const roll = [...advance, ...rows[30]].filter((_, i) => i % 4 === 2)
   const peak = roll.indexOf(Math.max(...roll))
-  assert(roll[peak] > 0.99 && peak >= 24 && peak <= 29)
-  assert(advance[16 * 4] > 0.09 && advance[52 * 4] < -0.07)
-  assert(advance[16 * 4 + 3] > 0.35)
-  for (const row of [...quiet, draining, advance.slice(0, 4), advance.slice(80 * 4), foam.slice(80 * 4)])
+  assert(roll[peak] > 0.99 && peak >= 55 && peak <= 58)
+  // Check a single convex outer face, a flat tangent at its crown
+  // and a continuous descent on the water side.
+  assert(advance[16 * 4] > 0.35 && advance[105 * 4] < -0.25)
+  assert(advance[16 * 4 + 3] > 0.55 && Math.abs(advance[peak * 4]) < 0.02)
+  assert(roll[28] > 0.84 && roll[28] < 0.89)
+  for (let i = 1; i < roll.length; i++)
+    assert(i <= peak ? roll[i] >= roll[i - 1] : roll[i] <= roll[i - 1])
+  for (const row of [...quiet, draining, advance.slice(0, 4), rows[30].slice((170 - 128) * 4)])
     assert(row.every((value) => value === 0))
   const fringe = foam.filter((_, i) => i % 4 === 2)
   const front = fringe.indexOf(Math.max(...fringe))
-  assert(front > 0 && front < peak && fringe[front] > 0.95 && fringe[60] < 0.36)
+  assert(front > 0 && front < peak && fringe[front] > 0.95 && fringe[110] < 0.36)
   for (let i = 0; i < foam.length; i += 4) {
     assert(foam[i] <= foam[i + 1] && foam[i + 1] <= foam[i + 2] && foam[i + 3] === 0)
   }
