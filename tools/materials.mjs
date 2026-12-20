@@ -101,6 +101,8 @@ for (const [id, buf] of [
   await sharp(buf, { raw: { width: N, height: N, channels: 3 } })
     .png()
     .toFile(dir + id + '.png')
+// Add drainage ranks without advancing the shared random stream.
+await import('./foam-lace.mjs')
 // Bake the shared bubble layer for the water and wet sand.
 await import('./shore-bubbles.mjs')
 // Regenerate the botanical plates separately from the water maps.

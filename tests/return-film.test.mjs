@@ -77,6 +77,53 @@ test('wide crossings split their area between wet knots and tear at a dry gap', 
   assert.equal(c.prev, null)
 })
 
+test('an oblique return splits the measured strip and carries its bubbles across clearer water', () => {
+  const { pool, trails } = beach()
+  const { depth, c, u, v } = pool.model
+  // Water runs slightly towards the survey's +X edge but drains
+  // toward -Z across the actual tilted depth contour.
+  for (let i = 0; i < depth.length; i++) {
+    depth[i] = Math.max(0, 0.014 - 0.001 * ((i % 23) - 11) - 0.005 * (Math.floor(i / 23) - 11))
+  }
+  const cell = { x: 0.025, z: 0, poolIndex: 264 }
+  const lift = () => trails.pickup(pool, cell, { x: 0.125, z: 0 }, 0.1, 0.04, 0.7, 0.12, 0.48)
+  u.fill(-0.2)
+  v.fill(0.04)
+  assert.equal(lift(), 0) // Along the contour.
+  v.fill(0.2)
+  assert.equal(lift(), 0) // Approaching it.
+  u.fill(0.04)
+  v.fill(-0.2)
+  c.fill(0)
+  assert.equal(lift(), 0) // No surviving air at the crossing.
+  c.fill(0.006)
+  const share = lift()
+  assert(share > 0 && share < 1)
+  assert.equal(trails.live.length, 2)
+  const [a, b] = trails.live
+  assert.equal(b.prev, a)
+  const area = trails.live.reduce((s, p) => s + Math.PI * p.radius ** 2 * p.wash / 3, 0)
+  assert(Math.abs(area * (trails.dx / 3) ** 2 - 0.1 * 0.04 * share) < 1e-8)
+  for (const p of trails.live) {
+    const x = (p.x - 11) * 0.1, z = (p.z - 11) * 0.1
+    // Start 2 cm behind the current tip. The material coordinates
+    // still point back to the original high mark, 7 cm up the sand.
+    assert(Math.abs(x - (cell.x + 0.048 - 0.02)) < 1e-8)
+    const source = cell.x + 0.07
+    assert(Math.abs(x + p.offsetX - source - 0.008 * Math.sin(11 * source + 9 * z)) < 1e-8)
+  }
+  c.fill(0)
+  const z = a.z
+  for (let k = 0; k < 12; k++) trails.advance(pool, 1 / 60)
+  assert.equal(trails.live.length, 2)
+  assert(a.z < z - 0.39 && a.strength > 0.1 && b.strength > 0.1)
+  assert.equal(b.prev, a)
+  assert(c.every((air) => air === 0))
+  depth.fill(0)
+  trails.advance(pool, 1 / 60)
+  assert.equal(trails.live.length, 0)
+})
+
 test('a strand crossing the bubble tile seam follows the short arc', () => {
   const { trails, atlas } = beach()
   const film = trails.film

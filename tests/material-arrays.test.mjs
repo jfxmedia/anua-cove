@@ -25,7 +25,7 @@ test('the layers share a size and preserve native detail, alpha and independent 
     const meta = await sharp(
       'public/assets/' + name + (['capillary', 'foam'].includes(name) ? '.png' : '.webp'),
     ).metadata()
-    if (terrain.includes(name) || name === 'shore-bubbles') assert(meta.hasAlpha)
+    if (name !== 'capillary') assert(meta.hasAlpha)
     const texture = new T.Texture({ width: meta.width, height: meta.height })
     texture.name = name
     texture.wrapS = texture.wrapT = T.RepeatWrapping
@@ -76,6 +76,35 @@ test('the layers share a size and preserve native detail, alpha and independent 
   assert.equal(disposed, 4)
   images.dune.image.width /= 2
   assert.throws(() => materialArrays(renderer, images), /Incompatible material layers/)
+})
+
+test('foam retains the drift means and the same drainage contrast across the tile boundary', async () => {
+  const { data, info } = await sharp('public/assets/foam.png').raw().toBuffer({ resolveWithObject: true })
+  const { width, height, channels } = info
+  assert.deepEqual([width, height, channels], [512, 512, 4])
+  const sums = [0, 0, 0, 0]
+  let variation = 0
+  let seam = 0
+  let survivors = 0
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = 4 * (y * width + x)
+      for (let k = 0; k < 4; k++) sums[k] += data[i + k]
+      const rank = data[i + 3]
+      // About a tenth of the knots should survive 1.28 standard deviations.
+      if (rank > 186) survivors++
+      const dx = Math.abs(rank - data[x ? i - 1 : i + 4 * (width - 1) + 3])
+      const dy = Math.abs(rank - data[y ? i - 4 * width + 3 : i + 4 * (height - 1) * width + 3])
+      variation += dx + dy
+      if (!x) seam += dx
+      if (!y) seam += dy
+    }
+  }
+  const n = width * height
+  const means = [0.5115, 0.3337, 0.5583, 0.5]
+  sums.forEach((sum, k) => assert(Math.abs(sum / (255 * n) - means[k]) < 0.0001))
+  assert(survivors > 0.09 * n && survivors < 0.11 * n)
+  assert(seam / (width + height) < 1.35 * variation / (2 * n))
 })
 
 test('shore bubble slopes match the heights of fine and broad caps across the repeat seam', async () => {

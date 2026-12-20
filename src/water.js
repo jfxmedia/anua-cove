@@ -22,7 +22,7 @@ import { breakerPatches } from './breaker-patches.js'
 import { breakingFront } from './breaking-front.js'
 import { driftPeriod } from './foam-drift.js'
 import { faceScale } from './swash-roller.js'
-import { swashFrontGLSL } from './swash-front.js'
+import { lipLiftGLSL, swashFrontGLSL } from './swash-front.js'
 import { bubblePatchGLSL, filmBlendGLSL } from './foam-relief.js'
 import { surfContact } from './surf-contact.js'
 import { rockSpray } from './spray.js'
@@ -33,6 +33,7 @@ import { rng, land, inset } from './coast.js'
 const waveVert =
   wavesGLSL +
   waveletGLSL +
+  lipLiftGLSL +
   `
 attribute vec3 bedProfile;
 uniform float t,foamAmount;
@@ -78,7 +79,8 @@ void main(){
      float roll=smoothstep(.008,.84,foam.y)*(.009+.006*foam.x+.014*clump.y);
      // The rolling air and the advancing water share a leading edge.
      frothHeight=min(.36*waterDepth,max(mantle,roll-.5*max(0.,shift)));
-     frothHeight*=near*wet*min(1.,foamAmount);
+     frothHeight=max(wet*frothHeight,lipLift(waterDepth,foam.x,wave.z));
+     frothHeight*=near*min(1.,foamAmount);
    }
    faceOffset=near*wet*shift*min(1.,foamAmount);
    pos.y+=frothHeight+faceOffset;
@@ -228,7 +230,8 @@ void main(){
  float here=1./gl_FragCoord.w;
  float thickness=baseDepth-here;
  vec2 dx=dFdx(pos.xz),dy=dFdy(pos.xz);
- vec2 bend=vec2(dFdx(faceOffset),dFdy(faceOffset));
+ float liftOffset=faceOffset+frothHeight;
+ vec2 bend=vec2(dFdx(liftOffset),dFdy(liftOffset));
  vec3 bedX=vec3(dx,dot(depthSlope,dx)),bedY=vec3(dy,dot(depthSlope,dy));
  if(thickness<=.0)discard;
  // Cut the water inside the planks. Follow the raked stem, transom and
@@ -468,7 +471,7 @@ void main(){
  slope+=toe.xy;
  // Follow the reconstructed face with the light. The bed and wet-edge
  // gradients above still describe the undisturbed solver samples.
- if(faceOffset!=0.){
+ if(liftOffset!=0.){
    float det=dx.x*dy.y-dx.y*dy.x;
    slope+=(dy.yx*bend.x-dx.yx*bend.y)*vec2(1.,-1.)*sign(det)/max(abs(det),1.e-10);
  }
@@ -867,84 +870,69 @@ void main(){
    foam=max(foam,airFilm);
    white+=airFilm*(.21*fill+.34*ivory);
  }
- // Thin walls outlast the denser clumps in the backwash. Use the
- // transported paths here too, so gaps open along the retreating flow.
- if(beachFlow>0.){
-   // Only the impact fills the spaces between the bubbles. Transport
-   // the rest with the solved current, parting the film at its thinnest
-   // points first. Both patterns use the existing backtraced paths.
-   float burst=smoothstep(.14,.83,impact+(.15*mass+.12*web-.135)*broad);
-   float filmLoad=history.g*(.83+.34*mass+.21*raft.r);
-   float sheetAir=smoothstep(.15,.72,filmLoad);
-   float ropes=mix(.68,.04+.96*networkAir,broad);
-   float packedAir=max(burst*(.52+.28*cellular+.2*web),sheetAir*(.17+.83*ropes));
-   float froth=onSand*sat(foamAmount)*packedAir*smoothstep(.001,.009,waterDepth);
-   foam=max(foam,froth);
-   white+=froth*(.14*fill+.22*ivory)*(.47+.53*cellular);
-   float open=beachFlow*broad*(1.-sat(.63*churning+.63*churn+.68*collision+burst));
-   float holes=(1.-mass)*(.89-.57*strands);
-   // Keep a transparent window between strands after the initial roll.
-   // Broad, saturated tracer concentrations otherwise hide the moving bed.
-   float clearFilm=(1.-smoothstep(.036,.136,waterDepth))*sheetAir;
-   holes=max(holes,clearFilm*(1.-strands)*(.87-.43*raft.g));
-   foam*=1.-open*holes;
-   // Measure run-up and return flow in the local bed frame, even on a
-   // curved shore. Use the same advected samples as the roller. A new impact
-   // takes over as the two sheets meet, without seeding a second rim.
-   float returning=open*(1.-channel)*(1.-eddy)*live*sat(foamAmount)*exposure;
-   if(returning>.001 && solved.x>.012 && waterDepth<.26){
-     float downhill=-dot(velocity,gradient-depthSlope);
-     vec2 filmWeb=backwashWeb(solved.x,downhill,pulse.y,waterDepth,vec3(g.g,f.g,microFilm.g));
-     float keep=returning*filmWeb.x*smoothstep(.001,.009,column);
-     // Perforate wide junctions with the smaller drifting network.
-     // Below its resolution retain average coverage to avoid flicker.
-     float pores=smoothstep(.09,.54,.62*web+.24*cellular+.14*pinholes);
-     float links=filmWeb.y*mix(.78,.19+.81*pores,resolved);
-     // Retain the actual stretched rafts between the wider cells. Their
-     // premultiplied coverage already follows stretching and rupture.
-     float thread=smoothstep(.026,.35,drained)*(.35+.65*networkAir);
-     links=max(links,thread);
-     foam=mix(foam,max(.16*foam,links*(.84+.16*bubbles)),keep);
-     white=mix(white,fill+ivory*1.19+.13*fill*web,keep*links);
-   }
-   // The collapsing face briefly shades the dense foam at its foot.
-   // The elevated skin and the loose beads still receive direct light.
-   float foot=onSand*burst*broad*smoothstep(.12,.51,length(localGradient));
-   white*=1.+open*(.24*mass-.14)-foot*(.32-.14*cellular);
-   // Resolve the same lifted band into opaque bubble walls and thin
-   // windows. The lowest links open first as the surface layer drains.
-   float turning=smoothstep(.0002,.008,frothHeight)*beachFlow*smoothstep(.008,.24,solved.y);
-   float fillAir=sat(.32*cellular+.23*mass+.26*microFilm.r+.19*microFilm.b+.28*raft.g);
-   float mound=turning*smoothstep(.12,.72,fillAir+.13*networkAir);
-   foam=max(foam,mound*sat(foamAmount)*smoothstep(.002,.012,column));
-   foam*=1.-turning*resolved*(1.-mound)*(.81-.71*networkAir);
-   // Convert the changing film thickness to a world-space normal. A
-   // sheltered cavity shades the froth only, never the transmitted bed.
-   float skin=frothHeight*(.54+resolved*(fillAir+.34*web-.37));
-   vec3 filmNormal=cross(vec3(dx,dFdx(skin)),vec3(dy,dFdy(skin)));
-   filmNormal=normalize(filmNormal.xzy*sign(filmNormal.z)+vec3(0.,1.e-10,0.));
-   float sunlight=max(0.,dot(filmNormal,sun));
-   float shelter=1.-.39*(1.-fillAir)*(1.-.73*web);
-   // The aerated layer intercepts direct light at a fresh jump.
-   // Leave the old drifting webs and the transmitted bed alone.
-   float cover=smoothstep(.005,.021,frothHeight)*burst*onSand;
-   vec3 topLight=ambient*vec3(.74,.82,.85)+direct*vis*(.19+.71*sunlight+.09*web)*(1.-.55*cover);
-   white=mix(white,topLight*shelter,turning);
- }
- // Evaluate one set of cells where the rolling lip overlaps the web.
- // The underlying sheet must open through the same holes as the tuft.
- float fringe=0.,density=0.;
- vec3 carried=vec3(0.);
- float afloat=0.;
  // At a low angle the long axis alone blurs even cells that still span
  // many pixels along the crest. Filter by area, limiting anisotropy.
  float area=dx.x*dy.y-dx.y*dy.x;
  float cellPixel=max(.46*pixelWidth,sqrt(abs(area)));
  float nearFilm=1.-smoothstep(.0025,.009,cellPixel);
- if(raft.r>.006 && intact>.01 && nearFilm>0. && column>.0008 && column<.12){
+ float fringe=0.,density=0.;
+ vec3 carried=vec3(0.);
+ float afloat=0.;
+ float resolvedWeb=1.-smoothstep(.012,.062,cellPixel);
+ if(raft.r>.006 && intact>.01 && resolvedWeb>0. && column>.0008 && column<.12){
    carried=carriedCells(p);
    float wet=smoothstep(.0008,.004,column)*(1.-smoothstep(.068,.12,column));
-   afloat=wet*intact*exposure*smoothstep(.016,.32,carried.z)*nearFilm;
+   afloat=wet*intact*exposure*smoothstep(.016,.32,carried.z)*resolvedWeb;
+ }
+ // A bore traps air across its face. Behind it a single film opens up
+ // in order of thickness. Separate white masks over the same water fill
+ // one another's holes, particularly after the small bubbles disappear.
+ float reliefHeight=0.,packingAir=0.,webWeight=0.;
+ float webRank=0.,tuft=0.;
+ if(beachFlow>0. && foamAmount>0.){
+   float supply=filmPacking(history.g,waterDepth,impact,raft.r,raft.g);
+   // Pack more air in the projecting lobes of the roll. Carry some
+   // of it down the shallower shoulder, even on a weak arrival.
+   float rush=inflow*max(toe.z,toe.w);
+   float shoulder=inflow*smoothstep(.001,.008,column)*(1.-smoothstep(.01,.026,waterDepth));
+   float lipLoad=(.34+.45*mass+.14*microFilm.r)*max(rush,.42*shoulder);
+   supply+=lipLoad*(1.-supply);
+   // Keep wakes and fresh rock splashes independent of beach drainage.
+   webWeight=beachFlow*(1.-channel)*(1.-.84*eddy)*live*
+             (1.-smoothstep(.25,.55,waterDepth))*(1.-sat(stirred+bow));
+   if(webWeight>.001 && supply>.0001){
+     // Normals, scattering and breakup share the exact same backtraces.
+     // The two phases reset out of sight. Filter the metre-scale pattern
+     // independently of the 20 cm bubble caps.
+     float lod=log2(max(1.,cellPixel*foamWidth()));
+     vec2 aPos=p-paths.xy,bPos=p-paths.zw;
+     float left=foamAt(aPos,lod).a;
+     float right=foamAt(bPos,lod).a;
+     webRank=(mix(left,right,exchange)-.5)*5.65*filmGain(exchange,paths.xy-paths.zw);
+     // Vary the width along a crest. At impact the thick fold can bridge
+     // a window, but a depleting marker can only leave a narrower thread.
+     float fold=smoothstep(.08,.82,impact);
+     float knots=(mass-.5)*.34+(microFilm.r-.51)*.48;
+     float air=sat(supply+knots*min(1.,2.*supply)*(.96-.55*fold));
+     vec2 layer=perforatedFilm(air,webRank,cellPixel);
+     float connected=afloat*smoothstep(.02,.4,carried.z);
+     // Width and height fall together. A drained wall can remain
+     // bright and thin while the hollow beside it shows the wet bed.
+     float cover=max(layer.x,connected);
+     packingAir=webWeight*max(air,connected);
+     tuft=max(connected,layer.y);
+     float height=min(.58*waterDepth,.003+.013*air+.013*fold);
+     reliefHeight=tuft*height;
+     float foot=fold*smoothstep(.12,.51,length(localGradient));
+     float shelter=1.-.35*foot;
+     vec3 scatterLight=fill*(.66+.29*tuft)+ivory*(.28+.75*tuft+.21*web)*shelter;
+     white=mix(white,scatterLight,webWeight);
+     // Occlusion by the aerated water softens the bed inside the
+     // openings. Keep it broad so the individual cells cast no rim.
+     float shade=packingAir*smoothstep(.001,.02,column)*vis;
+     water*=1.-vec3(.40,.30,.21)*shade;
+     foam=mix(foam,cover*sat(foamAmount),webWeight);
+   }else foam*=1.-webWeight;
  }
  vec3 caps=white;
  // The contact can travel beyond the original footprint. Follow the
@@ -964,7 +952,12 @@ void main(){
    // discharge supports a thick lip only where the moving film gathers.
    float lobe=smoothstep(.25,.64,.54*clumps+.23*flecks+.23*air);
    fringe=mix(fringe,.24+.64*lobe,density)*(.35+.65*max(lobe,networkAir));
+   // Keep the last roll connected to the moving lobes behind it.
+   float edge=webWeight*inflow*smoothstep(.0,.57,toe.z+toe.w);
+   float tufts=smoothstep(-.94,.41,webRank+.64*(mass-.5));
+   fringe=mix(fringe,.16*fringe+.83*tufts,edge);
    caps+=(.12+.16*flecks)*fill+.14*ivory;
+   caps*=1.-edge*(.37-.30*tufts);
  }
  // Raise every exposed web, wherever air was actually entrained. The
  // scalar height follows the transported strands even outside a basin.
@@ -980,27 +973,31 @@ void main(){
  float filmHeight=mix(tuftHeight,min(tuftHeight,.0012+airColumn),intact)*(1.-.65*opened);
  // The returning film sits at the surface. A thinning column reveals the
  // bed through individual windows, without dimming all their walls.
- float bridge=afloat*sat(foamAmount);
- float webHeight=max(max(foam*surfaceAir*filmHeight,fringe*tuftHeight),bridge*(.001+.003*carried.z));
+ float bridge=afloat*nearFilm*sat(foamAmount);
+ float filmRelief=mix(foam*surfaceAir*filmHeight,reliefHeight,webWeight);
+ float webHeight=max(max(filmRelief,fringe*tuftHeight),bridge*(.001+.003*carried.z));
  vec2 dh=vec2(dFdx(webHeight),dFdy(webHeight));
  // Keep centimetre-scale relief after individual caps become subpixel.
  // The directional change in height shades only the white material.
- float shape=broad*max(fringe,surfaceAir);
+ float shape=resolvedWeb*max(fringe,surfaceAir);
  vec2 ridgeSlope=vec2(0.);
  if(shape>.002 || bridge>.002){
    ridgeSlope=(dy.yx*dh.x-dx.yx*dh.y)*vec2(1.,-1.)*sign(area)/max(abs(area),1.e-10);
    ridgeSlope*=inversesqrt(1.+2.5*dot(ridgeSlope,ridgeSlope));
-   vec3 crestNormal=normalize(vec3(-ridgeSlope.x,1.,-ridgeSlope.y));
+   // Light the sloping flank of the wave as well as each mound.
+   vec2 tilt=ridgeSlope+webWeight*(localGradient+.5*toe.xy);
+   vec3 crestNormal=normalize(vec3(-tilt.x,1.,-tilt.y));
    float facing=dot(crestNormal,sun)-sun.y;
-   float shade=1.+shape*(.84*facing-.21*dot(ridgeSlope,ridgeSlope));
+   float slopeShade=dot(ridgeSlope,ridgeSlope);
+   float shade=max(.27,1.+shape*(.92*facing-(.21+.38*webWeight)*slopeShade));
    white*=shade;
    caps*=shade;
  }
  if(max(bridge,max(fringe,surfaceAir))>.002){
    float supply=smoothstep(.0006,.009,airColumn);
-   float tuft=smoothstep(.21,.76,.47*microFilm.r+.31*f.r+.22*bubbles);
-   float height=sat(.55*supply+.35*tuft+.35*toe.z+.42*density+.52*bridge);
-   float support=.21*tuft+.18*height+(.08*foam-.31*opened)*(1.-bridge);
+   float group=smoothstep(.21,.76,.47*microFilm.r+.31*f.r+.22*bubbles);
+   float height=sat(.55*supply+.35*group+.35*toe.z+.42*density+.52*bridge);
+   float support=.21*group+.18*height+(.08*foam-.31*opened)*(1.-bridge);
    float overlap=.14*height+.19*(1.-max(0.,view.y));
    vec2 opacityScale=meanFilm(support,overlap);
    if(nearFilm>.002){
@@ -1045,7 +1042,10 @@ void main(){
      white=mix(white,crown,capDetail*(1.-.63*smoothstep(.002,.014,frothHeight)));
      caps=mix(caps,crown,nearFilm);
    }
-   foam*=mix(1.,opacityScale.x,surfaceAir);
+   // A stack of overlapping films on the fresh roll scatters through
+   // more than one bubble wall. The draining web is a single layer.
+   float stack=smoothstep(.14,.8,packingAir)*(.25+.75*tuft);
+   foam*=mix(1.,mix(opacityScale.x,1.,.73*stack),surfaceAir);
    fringe*=opacityScale.y;
  }
  water=mix(water,white,foam*smoothstep(.001,.025,thickness));

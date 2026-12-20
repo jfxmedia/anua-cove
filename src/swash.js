@@ -170,7 +170,7 @@ export class Swash {
       this.packFace(b.roller.endRow, b.roller.firstRow)
       const x = this.atlas.image.width - this.spring.w
       const y = 2 * this.spring.h
-      b.drift.write(this.atlas.image, x, y, b.w, b.h)
+      b.drift.write(this.atlas.image, x, y, b)
       markAtlas(this.atlas, x, y, b.w, 2 * b.h)
     }
   }
@@ -180,7 +180,7 @@ export class Swash {
     this.packWindowFace(b.roller.endRow, b.roller.firstRow)
     const x = 3 * this.pool.w
     const y = this.atlas.image.height - b.h
-    b.drift.write(this.atlas.image, x, y, b.w, b.h, true)
+    b.drift.write(this.atlas.image, x, y, b, true)
     markAtlas(this.atlas, x, y, 2 * b.w, b.h)
   }
   local(x, z) {

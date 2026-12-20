@@ -189,6 +189,10 @@ test('a receding foamy crossing splits once between the sand and the moving wate
     if (mode === 'still') model.u.fill(0)
     if (mode === 'incoming') model.u.fill(0.12)
     if (mode === 'clear') model.c.fill(0)
+    if (mode === 'dilute') {
+      model.c.fill(0.006)
+      s.foam.fill(0.006)
+    }
     if (mode === 'rock') basin.solid[60] = 1
     if (mode === 'dry') model.depth[60] = 0
     if (mode === 'full') trails.limit = 0
@@ -196,7 +200,7 @@ test('a receding foamy crossing splits once between the sand and the moving wate
     tick(4, 0.052)
     tick(5, 0.051)
     const left = tick(6, 0.051)
-    if (mode !== 'return' && mode !== 'porous') {
+    if (mode !== 'return' && mode !== 'porous' && mode !== 'dilute') {
       assert.equal(trails.live.length, 0, mode)
       assert.equal(left, peak, mode)
       return
@@ -215,7 +219,9 @@ test('a receding foamy crossing splits once between the sand and the moving wate
     return left
   }
   for (const mode of ['still', 'incoming', 'clear', 'rock', 'dry', 'full']) reverse(mode)
-  assert(reverse('porous') > reverse('return'))
+  const retained = reverse('return')
+  assert(reverse('porous') > retained)
+  assert.equal(reverse('dilute'), retained)
 })
 
 test('left and right feet transfer water independently, fade on dry sand and erode under a wave', () => {

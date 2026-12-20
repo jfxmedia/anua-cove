@@ -37,10 +37,26 @@ function wetLink(pool, x0, z0, x1, z1, w) {
   for (let z = Math.min(z0, z1); z <= top; z++) {
     for (let x = left; x <= right; x++) {
       const i = z * w + x
-      if (pool.solid[i] || depth[i] < 0.0025 || c[i] < 0.004) return false
+      if (pool.solid[i] || depth[i] < 0.0025) return false
+      // A lifted end carries its own surface film. Across a gap we
+      // still need a continuous path of aerated water to hold a link.
+      if (c[i] < 0.004 && !(x === x0 && z === z0) && !(x === x1 && z === z1)) return false
     }
   }
   return true
+}
+
+// The survey stores the crossing on one axis, but flow can return
+// obliquely across it. Project onto the local wet-side normal. At a flat
+// contact the survey is the only direction we have. Do not let the depth
+// inside a rock deflect the normal.
+function wetNormal(pool, i, w, dx, dz) {
+  const { depth: h } = pool.model
+  const { solid } = pool
+  const x = (solid[i + 1] ? h[i] : h[i + 1]) - (solid[i - 1] ? h[i] : h[i - 1])
+  const z = (solid[i + w] ? h[i] : h[i + w]) - (solid[i - w] ? h[i] : h[i - w])
+  const length = Math.sqrt(x * x + z * z)
+  return length < 0.001 ? [dx, dz] : [x / length, z / length]
 }
 
 export class FoamTrails {
@@ -62,24 +78,35 @@ export class FoamTrails {
   }
   // Subdivide the actual crossing into knots at the local solver scale.
   // A coarse survey must not leave isolated dots a quarter metre apart.
-  pickup(pool, cell, up, step, width, peak) {
+  pickup(pool, cell, up, step, width, peak, rimAir = 0, reach = 0) {
     const { model, weight, solid, permeability } = pool
     const { depth, c, u, v } = model
     const i = cell.poolIndex
-    if (i < 0 || weight[i] < 1 || solid[i] || depth[i] < 0.0025 || c[i] < 0.012) return 0
+    if (i < 0 || weight[i] < 1 || solid[i] || depth[i] < 0.0025 || c[i] < 0.004) return 0
     const dx = (cell.x - up.x) / step,
       dz = (cell.z - up.z) / step
-    const speed = dx * u[i] + dz * v[i]
+    const [nx, nz] = wetNormal(pool, i, this.w, dx, dz)
+    const speed = nx * u[i] + nz * v[i]
     if (speed <= 0 || this.live.length >= this.limit) return 0
     // A shallow, fast current pulls more loose. Compacted tracks retain
     // a film while water in the more permeable sand drains away.
     const pull = speed / Math.sqrt(9.81 * depth[i])
     const mobile = smooth(0.045, 0.24, pull) * (0.84 - 0.48 * permeability[i])
-    const share = mobile * smooth(0.012, 0.055, c[i])
-    if (share < 0.16) return 0
-    const count = Math.ceil(step / this.dx)
+    // The aerated lip can stall while clear water passes beneath it.
+    // The air left at the high mark supports the surface film when
+    // the submerged tracer is already dilute.
+    const supply = Math.max(rimAir, c[i])
+    const share = mobile * smooth(0.004, 0.035, supply)
+    if (share < 0.06) return 0
+    // Split a slanted crossing when its ends differ in distance to
+    // the waterline by more than one atlas texel. Each half can then
+    // follow its own current. The two share one strip's original area.
+    const oblique = step * Math.abs(nx * dz - nz * dx) > this.dx / 3
+    const count = Math.max(oblique ? 2 : 1, Math.ceil(step / this.dx))
     const spacing = step / count
-    const reach = step * peak
+    // Stay within the last wet cell, half a strip behind the moving edge.
+    const shift = Math.max(0, Math.min(0.45 * this.dx, step * reach - 0.5 * width))
+    const travel = step * peak - shift
     const { left, south } = pool.bounds
     // Integral of the atlas kernel (1 - r²)² is pi/3. Keep a small
     // footprint resolvable, reducing its opacity by the missing area.
@@ -89,20 +116,23 @@ export class FoamTrails {
     let lifted = 0
     for (let k = 0; k < count && this.live.length < this.limit; k++) {
       const side = (k + 0.5) * spacing - 0.5 * step
-      const startX = cell.x - dz * side
-      const startZ = cell.z + dx * side
+      const startX = cell.x - dz * side - dx * shift
+      const startZ = cell.z + dx * side - dz * shift
       const x = (startX - left) / this.dx - 0.5
       const z = (startZ - south) / this.dx - 0.5
       if (x < 2 || x >= this.w - 2 || z < 2 || z >= this.h - 2) continue
       const at = Math.round(x) + Math.round(z) * this.w
-      if (solid[at] || weight[at] < 1 || depth[at] < 0.0025 || c[at] < 0.012) continue
-      if (dx * u[at] + dz * v[at] <= 0) continue
+      if (solid[at] || weight[at] < 1 || depth[at] < 0.0025 || c[at] < 0.004) continue
+      if (at !== i) {
+        const [ax, az] = wetNormal(pool, at, this.w, dx, dz)
+        if (ax * u[at] + az * v[at] <= 0) continue
+      }
       // Carry the bubble coordinates from the high mark on the sand.
       // The marker itself starts on the surviving, wet side of the lip.
-      const sourceX = startX - dx * reach
-      const sourceZ = startZ - dz * reach
-      const offsetX = -dx * reach + 0.008 * Math.sin(11 * sourceX + 9 * sourceZ)
-      const offsetZ = -dz * reach + 0.008 * Math.sin(-7 * sourceX + 13 * sourceZ)
+      const sourceX = startX - dx * travel
+      const sourceZ = startZ - dz * travel
+      const offsetX = -dx * travel + 0.008 * Math.sin(11 * sourceX + 9 * sourceZ)
+      const offsetZ = -dz * travel + 0.008 * Math.sin(-7 * sourceX + 13 * sourceZ)
       let prev = null
       let rest = 1.35
       for (let j = this.live.length - 1; j >= 0; j--) {
@@ -119,7 +149,7 @@ export class FoamTrails {
       this.live.push({
         x, z, dx, dz, wash, radius, prev, rest, offsetX, offsetZ,
         age: 0, liquid: 1,
-        life: 0.88 + smooth(0.012, 0.085, c[at]),
+        life: 0.88 + smooth(0.012, 0.085, Math.max(rimAir, c[at])),
         sx: 0.47 * (dz * dz - dx * dx),
         sz: 0,
         packed: 1,
@@ -237,19 +267,23 @@ export class FoamTrails {
         // Interpolate toward the next deeper cell, bounded by the local
         // shallow-water wave speed. Never pull a patch through a wall.
         const d = this.drift(depth, xx, zz)
-        if (d < 0.008 && (xx - x) * drop.dx + (zz - z) * drop.dz > 0) {
-          const down = cell + drop.dx + drop.dz * w
-          if (!pool.solid[down] && pool.weight[down] === 1 && depth[down] > d) {
+        if (d < 0.008) {
+          const [nx, nz] = wetNormal(pool, cell, w, drop.dx, drop.dz)
+          const back = (xx - x) * nx + (zz - z) * nz
+          const ax = Math.abs(nx) > Math.abs(nz) ? Math.sign(nx) : 0
+          const az = ax ? 0 : Math.sign(nz)
+          const down = cell + ax + az * w
+          if (back > 0 && !pool.solid[down] && pool.weight[down] === 1 && depth[down] > d) {
             const shift = Math.min((0.008 - d) / (depth[down] - d), step * Math.sqrt(9.81 * depth[down]))
-            xx += shift * drop.dx
-            zz += shift * drop.dz
+            xx += shift * ax
+            zz += shift * az
           }
         }
       }
       if (xx < 1 || xx >= w - 2 || zz < 1 || zz >= h - 2) continue
       const i = Math.round(xx) + Math.round(zz) * w
       const film = young ? Math.max(c[i], roller.air[i] * young) : c[i]
-      if (depth[i] < 0.0025 || film < (drop.wash ? 0.004 : 0.015) || (roller && pool.solid[i])) continue
+      if (depth[i] < 0.0025 || (!drop.wash && film < 0.015) || (roller && pool.solid[i])) continue
       if (drop.liquid !== undefined) {
         // The same world-space warp as bubbleUV at birth. Pickups already
         // have their own displaced origin on the stationary wet sand.
@@ -308,8 +342,11 @@ export class FoamTrails {
       const limit = stretch / Math.max(stretch, Math.sqrt(sx * sx + sz * sz))
       drop.sx = sx * limit
       drop.sz = sz * limit
+      // The strand was subtracted from the stranded strip once. Let
+      // its own liquid drain over clear water without reloading it
+      // from each new cell or losing it at a tracer threshold.
       const cover = drop.wash
-        ? drop.wash * smooth(0.004, 0.023, film) * smooth(0, 0.1, drop.age)
+        ? drop.wash * smooth(0.11, 0.45, drop.liquid) * smooth(0, 0.1, drop.age)
         : clamp(film * 1.7) * clamp(drop.age * 13)
       drop.strength = (drop.coherence ?? 1) * cover * clamp((drop.life - drop.age) * 2.5)
       // Each predecessor has already moved or retired in this pass.

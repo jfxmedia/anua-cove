@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readProfiles } from './gpu-profile.mjs'
 import { bubblePatchGLSL, filmBlendGLSL } from '../src/foam-relief.js'
-import { swashFrontGLSL } from '../src/swash-front.js'
+import { lipLiftGLSL, swashFrontGLSL } from '../src/swash-front.js'
 import { lipFoamGLSL } from '../src/spilling.js'
 
 export async function checkSwashFront(page) {
@@ -11,6 +11,7 @@ export async function checkSwashFront(page) {
     layout(local_size_x=64) in;
     layout(set=0,binding=0,std430) buffer Profile { vec4 samples[]; };
     ${swashFrontGLSL}
+    ${lipLiftGLSL}
     ${bubblePatchGLSL}
     ${filmBlendGLSL}
     ${lipFoamGLSL}
@@ -77,27 +78,20 @@ export async function checkSwashFront(page) {
                    crestAir(vec2(.11,.65),.25,1.,1.),crestAir(vec2(.11,.06),.25,0.,0.));
       }
       if(k==20){
-        // Sweep from a clear centre into a wall on the same retreating sheet.
-        float wall=float(i)/127.;
-        value=vec4(backwashWeb(.10,.035,-.02,.045,vec3(wall,.25,.36)),
-                   backwashWeb(.04,.035,-.02,.045,vec3(wall,.25,.36)));
+        // Traverse a window and its wall on a breaking and a spent sheet.
+        float rank=5.*float(i)/127.-2.5;
+        value=vec4(perforatedFilm(.76,rank,.009),perforatedFilm(.24,rank,.009));
       }
       if(k==21){
-        // No old film on uncharged, dry or deep cells, or on a fresh rising face.
-        vec3 full=vec3(1.);
-        value=vec4(backwashWeb(.0,.04,-.02,.03,full).x,
-                   backwashWeb(.15,.04,-.02,.0,full).x,
-                   backwashWeb(.15,.04,-.02,.32,full).x,
-                   backwashWeb(.15,.04,.12,.03,full).x);
+        // Dry ground and clear water stay clear even at a strong knot.
+        value=vec4(filmPacking(.0,.03,0.,0.,0.),filmPacking(.9,.0,1.,1.,1.),
+                   perforatedFilm(0.,2.5,.009));
       }
       if(k==22){
-        // Isolate the two signs of retreat at equal depth and foam supply.
-        float rate=float(i)*.001;
-        vec3 full=vec3(1.);
-        value=vec4(backwashWeb(.10,rate,0.,.05,full).x,
-                   backwashWeb(.10,-rate,0.,.05,full).x,
-                   backwashWeb(.10,0.,-rate,.05,full).x,
-                   backwashWeb(.10,0.,rate,.05,full).x);
+        // Holding the tracer fixed, vary the water column, then the impact.
+        float f=float(i)/127.;
+        value=vec4(filmPacking(.16,.04*f,0.,0.,0.),filmPacking(.16,.04,f,0.,0.),
+                   filmPacking(.16,.04,0.,.72,f),filmPacking(.16,.04,0.,0.,0.));
       }
       if(k==23){
         // One rising face crosses foam on a return current. Reverse
@@ -110,14 +104,9 @@ export async function checkSwashFront(page) {
                    filmExposure(1.,-rise,slope,v));
       }
       if(k==24){
-        // Same air supply, rising surface and bed. Only the shallow
-        // uphill sheet behind the lip should spread an additional web.
-        float climb=-float(i)*.001;
-        vec3 full=vec3(1.);
-        value=vec4(backwashWeb(.10,climb,.065,.04,full).x,
-                   backwashWeb(.10,climb,.065,.14,full).x,
-                   backwashWeb(.10,climb,.12,.04,full).x,
-                   backwashWeb(.0,climb,.065,.04,full).x);
+        // Only the millimetre caps are unresolved at 9 mm per pixel.
+        float pixel=.08*float(i)/127.;
+        value=vec4(perforatedFilm(.36,-1.4,pixel),perforatedFilm(.36,1.4,pixel));
       }
       if(k==25){
         // At the same point on the lip, change the feeding depth,
@@ -171,12 +160,22 @@ export async function checkSwashFront(page) {
         float bias=mix(-.31,.47,float(i)/127.);
         value=vec4(meanFilm(bias,0.),meanFilm(bias,.33));
       }
+      if(k==32){
+        float d=float(i)*.001;
+        value=vec4(lipLift(d,.25,.11),lipLift(d,.0,.11),
+                   lipLift(d,.25,-.11),lipLift(d,.25,.0));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 32)
+  const rows = await readProfiles(page, shader, 33)
   assert(rows[29].every((v) => v === 0))
   assert(rows[21].every((v) => v === 0))
   for (let i = 0; i < 128; i++) {
+    const [lip, dryAir, ebb, stall] = rows[32].slice(i * 4, i * 4 + 4)
+    assert(dryAir === 0 && ebb === 0 && stall === 0)
+    assert(lip >= 0 && lip <= 0.011001 && lip <= i * 0.000521)
+    if (i <= 4 || i >= 52) assert.equal(lip, 0)
+    if (i === 20) assert(Math.abs(lip - 0.0104) < 1e-6)
     const [stillGain, movingGain, livePeak, afterPop] = rows[30].slice(i * 4, i * 4 + 4)
     assert.equal(stillGain, 1)
     if (i === 64) assert(movingGain > 1.41 && livePeak === 0.75 && afterPop === 0.25)
@@ -185,24 +184,25 @@ export async function checkSwashFront(page) {
     assert(sheet > 0 && sheet < lowSheet && lowSheet < 1)
     assert(edge > 0 && edge < lowEdge && lowEdge < 1.33)
     if (i) assert(sheet >= rows[31][i * 4 - 4])
-    const [wet, wall, drained, thin] = rows[20].slice(i * 4, i * 4 + 4)
-    assert(wet === 1 && drained > 0 && drained < wet && thin <= wall)
-    if (i < 50) assert.equal(wall, 0)
-    if (i === 78) assert(wall > thin)
-    if (i > 105) assert.equal(thin, 1)
-    const [downhill, uphill, falling, rising] = rows[22].slice(i * 4, i * 4 + 4)
-    assert(downhill >= uphill && falling >= rising)
-    if (i > 60) assert(downhill > uphill && falling > rising)
+    const [wet, crown, drained, thin] = rows[20].slice(i * 4, i * 4 + 4)
+    assert(wet >= drained && crown >= thin && wet >= crown && drained >= thin)
+    if (i < 25) assert(wet === 0 && crown === 0)
+    if (i === 64) assert(wet === 1 && crown > 0.3 && drained === 0)
+    if (i > 118) assert(thin === 1 && wet === 1)
+    const [depth, impact, raft, spent] = rows[22].slice(i * 4, i * 4 + 4)
+    assert(depth <= spent && spent <= impact && raft > spent)
+    if (!i) assert(depth === 0 && impact === spent)
+    if (i) for (let j = 0; j < 3; j++) assert(rows[22][4 * i + j] >= rows[22][4 * i + j - 4])
+    if (i === 127) assert(impact > 0.9 && raft > 0.7)
     const [caught, reversed, riding, returnFlow] = rows[23].slice(i * 4, i * 4 + 4)
     assert.equal(caught, reversed)
     assert(riding === 1 && returnFlow === 1)
     if (i <= 12) assert.equal(caught, 1)
     if (i >= 95) assert.equal(caught, 0)
     if (i > 0) assert(caught <= rows[23][4 * i - 4])
-    const [climbing, deep, crest, clear] = rows[24].slice(i * 4, i * 4 + 4)
-    assert(crest === 0 && clear === 0)
-    if (i === 0) assert(climbing < 0.2)
-    if (i > 31) assert(climbing > 0.65 && deep < 0.2)
+    const [opening, hollow, wall, ridge] = rows[24].slice(i * 4, i * 4 + 4)
+    if (i <= 15) assert(opening === 0 && hollow === 0 && wall === 1 && ridge > 0.75)
+    if (i >= 100) assert(Math.abs(opening - 0.36) < 1e-5 && Math.abs(wall - opening) < 1e-5)
     const [fast, slow, receding, still] = rows[25].slice(i * 4, i * 4 + 4)
     assert(receding === 0 && still === 0 && fast >= slow)
     if (i > 0) assert(fast >= rows[25][4 * i - 4])

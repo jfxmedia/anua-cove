@@ -179,6 +179,50 @@ test('a wetting front cannot pull an entire old foam patch onto newly wet sand i
   assert(step > dt && step < 1.5 * dt)
 })
 
+test('only the sampled coordinates extend across a moving wet edge', () => {
+  const w = 5, h = 3, n = w * h
+  const drift = new FoamDrift(n)
+  const depth = new Float32Array(n)
+  const u = new Float32Array(n)
+  const v = new Float32Array(n)
+  const solid = new Uint8Array(n)
+  const pool = { w, h, solid, model: { depth, u, v } }
+  // A dry centre between two opposing currents. A rock above it must
+  // contribute nothing even if the solver has stored a depth there.
+  const centre = 7
+  depth[6] = depth[8] = depth[2] = 0.01
+  u[6] = 0.75
+  u[8] = -0.25
+  v[2] = 1
+  solid[2] = 1
+  const incoming = [0.375, -0.25, 0.625, -0.125]
+  for (const [k, field] of drift.fields.entries()) {
+    field[6] = incoming[k]
+    field[8] = -incoming[k]
+    field[2] = 1
+  }
+  const atlas = { width: 2 * w, data: new Uint8Array(16 * n) }
+  const read = (i, horizontal) => {
+    const offset = 4 * (Math.floor(i / w) * atlas.width + (i % w))
+    const stride = 4 * (horizontal ? w : h * atlas.width)
+    const at = (j) => (atlas.data[j] * 256 + atlas.data[j + 1] - 32768) / 16384
+    return [at(offset), at(offset + 2), at(offset + stride), at(offset + stride + 2)]
+  }
+  for (const horizontal of [true, false]) {
+    drift.write(atlas, 0, 0, pool, horizontal)
+    assert.deepEqual(read(centre, horizontal), incoming.map(x => x / 2))
+    assert.deepEqual(read(6, horizontal), incoming)
+    assert.deepEqual(read(5, horizontal), incoming)
+    assert.deepEqual(read(0, horizontal), [0, 0, 0, 0])
+    assert.deepEqual(drift.fields.map(field => field[centre]), [0, 0, 0, 0])
+    assert.equal(depth[centre], 0)
+  }
+  // No padding can persist after the last adjacent wet cell goes dry.
+  depth.fill(0)
+  drift.write(atlas, 0, 0, pool)
+  assert.deepEqual(read(centre, false), [0, 0, 0, 0])
+})
+
 swellTest('the shader sees two current samples while spray uses the latest solution', () => {
   const shore = new Swash(true, true)
   shore.flow.bake()

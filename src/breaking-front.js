@@ -43,10 +43,10 @@ function faceRelief(pool, p) {
   return faceScale * ((1 - v) * low + v * high)
 }
 
-// Spend only unused cluster slots on the largest exposed bubbles in the
-// nearby moving web. Their lifetime belongs to the simulation even when
-// out of view. Never displace a breaking wave or a returning air pocket.
-function surfaceCaps(pool, eye, clusters, at) {
+// Spend only unused cluster slots on exposed bubbles in the moving web.
+// The lens can move independently of the player, even while paused. Test
+// projected size with the current camera when compacting the draw.
+function surfaceCaps(pool, clusters, at) {
   const { model, bounds, dx } = pool
   for (const p of pool.trails.live) {
     if (at >= capacity + pockets) break
@@ -55,27 +55,28 @@ function surfaceCaps(pool, eye, clusters, at) {
     const z = bounds.south + dx * (p.z + 0.5)
     const i = pool.index(x, z)
     if (i < 0 || pool.solid[i] || pool.weight[i] < 1 || model.depth[i] < 0.003) continue
-    const horizontal = (x - eye.x) ** 2 + (z - eye.z) ** 2
-    if (horizontal >= 6.25) continue
-    const y = pool.sample(pool.waterline, x, z)
-    const distance2 = horizontal + (y - eye.y) ** 2
-    const near = 1 - smooth(1, 6.25, distance2)
-    if (!near) continue
     // A live roller already has its own tumbling geometry. As it passes,
     // seat the emerging cap on the remaining mantle used by water.js.
     const roll = max(pool.front[i], pool.roller.air[i])
-    const cover = near * p.intact * smooth(0.025, 0.37, p.strength) * (1 - smooth(0.04, 0.26, roll))
+    const cover = p.intact * smooth(0.025, 0.37, p.strength) * (1 - smooth(0.04, 0.26, roll))
     if (cover < 0.02) continue
+    const y = pool.sample(pool.waterline, x, z)
     const depth = pool.sample(model.depth, x, z)
     const wet = smooth(0.004, 0.024, depth) * (1 - smooth(0.14, 0.28, depth))
-    const mantle = min(0.006, 0.45 * depth * pool.sample(model.c, x, z)) * raftCover(pool, p)
-    const lift = wet * (mantle + faceRelief(pool, p))
+    const air = pool.sample(model.c, x, z)
+    const mantle = min(0.006, 0.45 * depth * air) * raftCover(pool, p)
+    // Match lipLift in swash-front.js where the thin roll leaves the bore.
+    const span = smooth(0.004, 0.014, depth) * (1 - smooth(0.021, 0.052, depth))
+    const advancing = span && air > 0.025 ? smooth(0.012, 0.097, pool.sample(pool.rise, x, z)) : 0
+    const lip = min(0.011, 0.52 * depth) * advancing * smooth(0.025, 0.23, air) * span
+    const lift = max(wet * mantle, lip) + wet * faceRelief(pool, p)
     const height = (0.28 + 0.51 * p.liquid) * (0.4 + 0.6 * p.intact)
+    // Retain the signed lift so it can fade with the mesh at draw time.
     clusters.parcel.setXYZW(at, x, y + lift, z, p.cap)
     clusters.roll.setXYZW(at, p.sx, p.sz, 0, p.seed)
     clusters.left.setXYZW(at, 0, 0, 0, 0)
     clusters.right.setXYZW(at, 0, 0, 0, 0)
-    clusters.foam.setXYZW(at++, cover, p.liquid, 0, height)
+    clusters.foam.setXYZW(at++, cover, p.liquid, lift, height)
   }
   return at
 }
@@ -461,8 +462,12 @@ export function breakingFront(scene, shore, uniforms) {
       }
     }
     count = trapped.drift(t, eye, clusters, count)
-    for (const { pool } of sources)
-      if (pool.porous && pool.trails) count = surfaceCaps(pool, eye, clusters, count)
+    for (const { pool } of sources) {
+      // The fixed basin retains its last markers while it sleeps. Do
+      // not spend the roaming beach's slots on those frozen positions.
+      if (pool === shore.sand && shore.sectors?.cove === false) continue
+      if (pool.porous && pool.trails) count = surfaceCaps(pool, clusters, count)
+    }
   }
   function cull(view) {
     clusters.draw(count, view)
