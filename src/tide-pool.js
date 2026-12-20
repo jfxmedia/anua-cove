@@ -224,6 +224,7 @@ export class TidePool {
       this.previousDepth,
       ...this.drift.fields,
       this.drift.slip,
+      this.drift.film,
       this.roller.air,
       this.roller.u,
       this.roller.v,
@@ -566,8 +567,16 @@ export class TidePool {
     }
     if (count) this.previousDepth.set(model.depth)
   }
+  // The retained bubbles occupy a thin surface layer. Convert that
+  // concentration to visible coverage with a saturating response, then
+  // use the stronger layer to avoid counting the same air twice.
+  surfaceAir(i) {
+    const c = this.model.c[i]
+    const film = this.porous ? this.drift.film[i] : 0
+    return film ? max(c, film / (0.18 + 0.82 * film)) : c
+  }
   resolve() {
-    const { depth, bed, c, n } = this.model
+    const { depth, bed, n } = this.model
     const { waterline: h, bytes } = this
     for (let i = 0; i < n; i++) {
       // A dry cell places the water mesh a little below the sand.
@@ -601,7 +610,7 @@ export class TidePool {
         const j = row + 4 * x
         bytes[j] = q >> 8
         bytes[j + 1] = q & 255
-        bytes[j + 2] = Math.round(255 * c[at])
+        bytes[j + 2] = Math.round(255 * this.surfaceAir(at))
         const air =
           this.porous && !this.solid[at]
             ? max(this.front[at], this.roller.air[at] * smooth(0.0025, 0.012, depth[at]))
@@ -674,6 +683,7 @@ export class TidePool {
         const contacts = this.whitewater(1 / 30)
         if (contacts) this.compress(1 / 30, contacts)
         this.drift?.spread(this, 1 / 30)
+        this.drift?.bank(this, 1 / 30)
       }
       if (model.stats.steps % 2 === 0) this.trails.advance(this, 2 * dt)
       count++

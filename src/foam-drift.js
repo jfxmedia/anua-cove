@@ -49,12 +49,14 @@ function transport(d, i, sx, sz, fx, fz, delta, limit) {
 export class FoamDrift {
   constructor(n) {
     this.slip = new Float32Array(n)
+    this.film = new Float32Array(n)
     this.delta = new Float64Array(n)
     this.fields = fields(n)
     this.next = fields(n)
     this.phase = null
   }
   reset() {
+    this.film.fill(0)
     this.slip.fill(0)
     for (const field of this.fields) field.fill(0)
     this.phase = null
@@ -93,6 +95,57 @@ export class FoamDrift {
       }
     }
     for (let i = 0; i < n; i++) if (delta[i]) c[i] += delta[i] / depth[i]
+  }
+  // Surface bubbles bank against a protruding stone. When the current
+  // turns, the same film leaves along wet faces, including sideways.
+  // Reuse the slip scratch space after spread. Only the rendered coverage
+  // has memory here. Never feed it back into the conserved air column.
+  bank(pool, dt) {
+    const { w, dx, solid, weight, model } = pool
+    const { n, depth, u, v, c, bed } = model
+    const { film, delta, slip } = this
+    delta.fill(0)
+    for (let i = w + 1; i < n - w - 1; i++) {
+      if ((!film[i] && c[i] < 0.035) || solid[i] || weight[i] < 1) continue
+      const d = depth[i]
+      if (d < 0.0025 || d > 0.12 || i % w === 0 || i % w === w - 1) continue
+      // A wet contact line resists sliding along the face. Flow away
+      // from the face can still peel the full width off the stone.
+      const wallX = solid[i - 1] || solid[i + 1]
+      const wallZ = solid[i - w] || solid[i + w]
+      if (!film[i] && !wallX && !wallZ) continue
+      // At most one cell of travel per step, even on a diagonal.
+      const travel = dt * (1 + slip[i]) / dx
+      const step = travel / Math.max(1, travel * (Math.abs(u[i]) + Math.abs(v[i])))
+      for (let axis = 0; axis < 2; axis++) {
+        const speed = axis ? v[i] : u[i]
+        if (!speed) continue
+        const j = i + Math.sign(speed) * (axis ? w : 1)
+        const fraction = Math.abs(speed) * step
+        if (solid[j]) {
+          // Only approaching, aerated water can replenish the film.
+          // Fade the obstruction as the wave overtops a low pebble.
+          const height = bed[j] - bed[i]
+          const block = Math.min(1, Math.max(0, (height + 0.018 - depth[j]) / 0.05))
+          delta[i] += fraction * block * Math.max(0, c[i] - 0.035) * 4.8 * (1 - film[i])
+        } else if (film[i] && weight[j] === 1 && depth[j] >= 0.0025) {
+          const along = axis ? wallX && !wallZ : wallZ && !wallX
+          const amount = fraction * film[i] * (along ? 0.18 : 1)
+          delta[i] -= amount
+          delta[j] += amount
+        }
+      }
+    }
+    // Drain gradually in a thin sheet. A deeper advancing face buries
+    // the remaining bubbles as it overtakes the separated strands.
+    const decay = Math.exp(-0.62 * dt)
+    for (let i = 0; i < n; i++) {
+      if (!film[i] && !delta[i]) continue
+      const d = depth[i]
+      const cover = Math.min(1, film[i] + delta[i]) * decay
+      film[i] = cover < 0.001 || d < 0.0025 || d >= 0.12 || weight[i] < 1 || solid[i]
+        ? 0 : cover / (1 + dt * 110 * Math.max(0, d - 0.085))
+    }
   }
   advance(pool) {
     const { time, dt, dx, w, model, roller } = pool
