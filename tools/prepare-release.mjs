@@ -1,21 +1,15 @@
-// Prepare a release locally. No upload or increment is recorded here.
-// A Cloudflare deployment count also works for the first release or a rollback.
+// Package merged main using the current production deployment count.
+// This command only builds local files. Publishing is a separate operation.
 import { execFileSync } from 'node:child_process'
-import { nextVersion, publishedCount } from './versions.mjs'
+import { bundleWorker } from './bundle-worker.mjs'
+import { nextVersion } from './versions.mjs'
 
-async function liveCount() {
-  const response = await fetch('https://anua-cove.jesf777.workers.dev/', {
-    cache: 'no-store',
-    redirect: 'error',
-    signal: AbortSignal.timeout(15000),
-  })
-  if (!response.ok) throw Error('Unable to read the live Anua Cove release')
-  return publishedCount(await response.text())
-}
-
-const count = process.argv[2] ?? (await liveCount())
-console.log('Checking Anua Cove', nextVersion(count), 'for all platforms')
-execFileSync(process.execPath, [process.env.npm_execpath, 'run', 'check'], {
+const count = process.argv[2]
+if (process.argv.length !== 3) throw Error('Usage: npm run release:build -- <current-deployment-count>')
+const version = nextVersion(count)
+execFileSync(process.execPath, [process.env.npm_execpath, 'run', 'build'], {
   stdio: 'inherit',
-  env: { ...process.env, ANUA_DEPLOYMENT_COUNT: String(count) },
+  env: { ...process.env, ANUA_DEPLOYMENT_COUNT: count },
 })
+await bundleWorker()
+console.log('Packaged Anua Cove', version, 'in dist/ and .build/worker.mjs')

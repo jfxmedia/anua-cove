@@ -11,7 +11,7 @@
     "guard": "node tools/session.mjs --guard",
     "session": "node tools/session.mjs",
     "check": "npm test && npm run build && node tools/check-build.mjs",
-    "release:check": "node --use-system-ca --use-env-proxy tools/prepare-release.mjs",
+    "release:build": "node tools/prepare-release.mjs",
     "check:webgpu": "node tools/check-webgpu.mjs",
     "check:pc": "node tools/check-pc.mjs"
   },
