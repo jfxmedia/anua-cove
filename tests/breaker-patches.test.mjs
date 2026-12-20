@@ -9,21 +9,24 @@ function fixture() {
     uploads = []
   const water = { level: (x, z) => 0.15 + 0.2 * x - 0.3 * z, rocks: { at: () => null } }
   const renderer = {
-    breakers: () => ({
+    breakers: (fields) => ({
       update(data, n) {
+        assert.deepEqual(fields.map((a) => a.itemSize), [3, 3])
         uploads.push(data.slice(0, n * patchStride))
       },
     }),
   }
   const patches = breakerPatches(renderer, scene, water)
-  const [sheet, drops] = scene.children
-  return { patches, sheet, drops, uploads, water }
+  const [sheet] = scene.children
+  assert.equal(scene.children.length, 1)
+  assert(sheet.isMesh)
+  return { patches, sheet, uploads, water }
 }
 const eye = { x: 0, z: -1 }
 const release = (p, x = 0) => p.release(x, -1, 0.065, 0, 1, 0.8, 0.45, 0.54)
 
-test('lip patches share computed vertices, track the face and sleep between breakers', () => {
-  const { patches, sheet, drops, uploads, water } = fixture()
+test('lip patches draw only the connected mesh, track the face and sleep between breakers', () => {
+  const { patches, sheet, uploads, water } = fixture()
   patches.begin(0, eye)
   patches.draw()
   assert.equal(uploads.length, 0)
@@ -33,8 +36,7 @@ test('lip patches share computed vertices, track the face and sleep between brea
   patches.draw({ intersectsSphere: () => false })
   assert.equal(uploads.length, 0)
   patches.draw()
-  assert.equal(drops.geometry.attributes.position, sheet.geometry.attributes.position)
-  assert.equal(drops.geometry.drawRange.count, particlesPerPatch)
+  assert.equal(sheet.geometry.attributes.position.count, patchLimit * particlesPerPatch)
   assert(sheet.geometry.index.array instanceof Uint32Array)
   assert.equal(sheet.geometry.drawRange.count, trianglesPerPatch * 3)
   assert.equal(uploads[0][9], -1)
@@ -51,7 +53,7 @@ test('lip patches share computed vertices, track the face and sleep between brea
   patches.begin(1.05, eye)
   patches.draw()
   assert.equal(uploads.length, 2)
-  assert(!sheet.visible && !drops.visible)
+  assert(!sheet.visible)
 })
 
 test('a small detached tip starts at the falling lip and respects opposing flow', () => {

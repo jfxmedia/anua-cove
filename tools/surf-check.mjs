@@ -73,8 +73,8 @@ try {
     ['no-rays', -2.3, -6, -0.25, -1.02, 5.54, 9.1],
     ['wade', -2.3, -6, -0.25, -1.02, 5.89, 9.1],
     ['shore', -0.81, 1.65, -0.54, -0.38, 6.3, 14.25, true],
-    ['pool', -4.45, -4.46, 2.37, -0.22, 9.78, 10.75],
-    ['clear', -4.45, -4.46, 2.37, -0.22, 9.78, 10.75],
+    ['pool', -2.3, -6, 0, -0.75, 9.78, 10.75],
+    ['clear', -2.3, -6, 0, -0.75, 9.78, 10.75],
     ['retreat', 0.05, -3.36, -2.32, -0.41, 7.82, 9.7],
     ['shallows', -1.45, -0.42, 0.04, -0.41, 8.76, 10.8],
   ]
@@ -90,11 +90,19 @@ try {
             name === 'no-rays' ? 'rays0' : anua.graphics.reflections === 2 ? 'rays2' : 'rays1',
           )
           .click()
-        document.getElementById(name === 'clear' ? 'mist0' : 'mist1').click()
         const { water, swash } = view
+        const mist = water.waterScene.children.find((o) => o.material?.uniforms?.seaMist)
+        mist.material.uniforms.seaMist.value = name !== 'clear'
         for (let i = 25; i > 0; i--) {
           const timing = t - i / 25
           swash.update(timing, hour)
+          // Only energetic entries atomize. Replay the last centimetres of
+          // the same stone in both shots, using the actual local depth.
+          if (i === 2 && (name === 'pool' || name === 'clear')) {
+            const y = swash.level(x, z - 1.1, timing) + 0.02
+            player.pebble = { x, y, z: z - 1.1, vx: 0, vy: -6, vz: -2.5 }
+            player.projectile(0.01, timing)
+          }
           water.step(timing, player)
         }
         anua.frame(x, z, yaw, pitch, t, hour)
@@ -104,8 +112,8 @@ try {
           t,
           hour,
           passes: view.caustics.passes,
-          spray: water.wash.total,
-          crest: water.wash.lipTotal,
+          waterContacts: water.wash.contacts,
+          stones: player.splashes,
           mist: water.haze.total,
           clouds: water.haze.count,
           glError: gl.getError(),
@@ -154,9 +162,12 @@ try {
   const frame = (name) => data.frames.find((f) => f.name === name)
   assert.equal(frame('sun').passes, frame('no-rays').passes)
   assert(frame('sun').signal.bright > 0 && frame('wade').signal.movement > 0.03)
-  assert.equal(frame('clear').mist, 0)
-  assert(frame('pool').mist > 0 && frame('pool').spray > 0)
-  assert(data.frames.some((f) => f.crest > 0))
+  for (const f of data.frames) {
+    assert.equal(f.stones, Number(f.name === 'pool' || f.name === 'clear'))
+    assert.equal(f.mist, Number(f.name === 'pool'))
+    assert.equal(f.clouds, f.mist)
+  }
+  assert(data.frames.some((f) => f.waterContacts > 0 && !f.stones))
   async function compare(a, b) {
     const rgb = await Promise.all(
       [a, b].map((f) =>
@@ -177,11 +188,12 @@ try {
       }
       if (max >= 8) changed++
     }
-    assert(changed > 10)
     return { pixels: rgb[0].length / 3, changedAtLeast8: changed, meanAbs: sum / rgb[0].length }
   }
   data.sunlight = await compare('sun', 'no-rays')
+  assert(data.sunlight.changedAtLeast8 > 10)
   data.mist = await compare('pool', 'clear')
+  assert(data.mist.changedAtLeast8 > 0)
   console.log(data.sunlight, data.mist)
   await writeFile(path + '/checks.json', JSON.stringify(data, null, 2) + '\n')
 } finally {

@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Box3, Scene, Vector3 } from 'three'
+import { Box3, Matrix4, PerspectiveCamera, Scene, Vector2, Vector3 } from 'three'
 import { meetingDrift } from '../src/beach-flow.js'
 import { breakingFront } from '../src/breaking-front.js'
 import { TidePool } from '../src/tide-pool.js'
+import { viewVolume } from '../src/visibility.js'
 import { sandBounds } from '../src/wave-layout.js'
 
-function beach(compact = false) {
+function beach(compact = false, uniforms = {}) {
   const scene = new Scene()
   const pool = new TidePool({ at: () => null }, compact, sandBounds)
-  const front = breakingFront(scene, { sand: pool }, {})
+  const shore = { sand: pool, sectors: { cove: true } }
+  const front = breakingFront(scene, shore, uniforms)
   const mesh = scene.children[0]
   const { model, w } = pool
   const { depth, bed, u, v } = model
@@ -22,7 +24,6 @@ function beach(compact = false) {
   depth.fill(0.06)
   u.fill(0)
   v.fill(0)
-  const drops = []
   function face(j, ahead = -0.44) {
     depth[j - w] = 0.08
     depth[j + w] = 0.04
@@ -31,11 +32,11 @@ function beach(compact = false) {
   }
   function draw(age) {
     pool.waterline.set(depth)
-    front.step(1 + age, eye, (d) => drops.push(d))
+    front.step(1 + age, eye)
     front.cull()
     return (pool.roller.front.layer?.end ?? 0) / 3
   }
-  return { pool, mesh, drops, face, draw, i, w, front }
+  return { pool, mesh, face, draw, i, w, front, shore }
 }
 
 test('only an active wet compression launches a skin, independently of old foam', () => {
@@ -215,6 +216,79 @@ test('a wet surface cap moves and drains between breaks without a new launch', (
   pool.dispose()
 })
 
+test('an advancing film lifts resolved caps without moving the solved surface', () => {
+  const { pool, mesh, draw } = beach()
+  pool.weight.fill(1)
+  pool.model.depth.fill(0.02)
+  pool.model.c.fill(0.25)
+  pool.trails.live.push({
+    x: 12, z: 12, cap: 0.006, strength: 1, intact: 1, liquid: 1, sx: 0, sz: 0, seed: 0.5,
+  })
+  for (const rise of [0.11, 0, -0.11]) {
+    pool.rise.fill(rise)
+    draw(0.2 - rise)
+    assert.equal(mesh.geometry.instanceCount, 1)
+    const y = mesh.geometry.attributes.parcel.getY(0)
+    assert(Math.abs(y - (rise > 0 ? 0.0304 : 0.02)) < 1e-6)
+    assert(pool.model.depth.every(d => Math.abs(d - 0.02) < 1e-6))
+  }
+  pool.dispose()
+})
+
+test('a paused camera resolves distant caps by projected size, separately from the player', () => {
+  const lens = new Matrix4()
+  const size = new Vector2(768, 432)
+  const { pool, mesh, front, draw, shore } = beach(false, {
+    eyeToWorld: { value: lens },
+    size: { value: size },
+  })
+  const { w, dx, bounds } = pool
+  pool.weight.fill(1)
+  pool.model.depth.fill(0.02)
+  pool.model.c.fill(0.25)
+  pool.rise.fill(0.11)
+  // Both markers are over three metres from the player. Only the wider
+  // cap projects onto a pixel at the initial zoom and resolution.
+  for (const cap of [0.0034, 0.01]) {
+    pool.trails.live.push({
+      x: w / 2, z: 7, cap, strength: 1, intact: 1, liquid: 1, sx: 0, sz: 0, seed: 0.5,
+    })
+  }
+  const camera = new PerspectiveCamera(64, size.x / size.y, 0.035, 425)
+  camera.position.set(bounds.left + (w / 2 + 0.5) * dx, 0.06, bounds.south + 7.5 * dx + 4)
+  function aim(zoom) {
+    camera.zoom = zoom
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+    lens.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
+    front.cull(viewVolume(camera))
+    return mesh.geometry.instanceCount
+  }
+  draw(0.02)
+  assert.equal(aim(1), 1)
+  assert(Math.abs(mesh.geometry.attributes.parcel.getW(0) - 0.01) < 1e-6)
+  assert.equal(aim(2), 2)
+  size.multiplyScalar(0.5)
+  assert.equal(aim(2), 1)
+  camera.rotation.y = Math.PI
+  assert.equal(aim(2), 0)
+  camera.rotation.y = 0
+  assert.equal(aim(2), 1)
+  const { parcel } = mesh.geometry.attributes
+  // Pull the lens back without taking another step. At the midpoint
+  // of the squared-distance fade, half the optical lift remains.
+  for (const [distance, lift] of [[4, 0.0104], [Math.sqrt(62.5), 0.0052], [11, 0], [4, 0.0104]]) {
+    camera.position.z = bounds.south + 7.5 * dx + distance
+    assert.equal(aim(10), 2)
+    assert(Math.abs(parcel.getY(0) - 0.02 - lift) < 1e-6)
+  }
+  shore.sectors.cove = false
+  draw(0.04)
+  assert.equal(aim(2), 0)
+  assert.equal(pool.trails.live.length, 2)
+  pool.dispose()
+})
+
 test('a cap follows a cut and a raised toe through their shared midpoint', () => {
   const { pool, mesh, draw, i, w } = beach()
   const { trails, dx, roller } = pool
@@ -324,20 +398,19 @@ test('scattered parcels keep their centre and lose coverage as the sheet expands
   pool.dispose()
 })
 
-test('stretched links tear irreversibly and release moving drops only once', () => {
-  const { pool, mesh, drops, face, draw, i } = beach()
+test('stretched links tear irreversibly and retire the detached parcel', () => {
+  const { pool, mesh, face, draw, i } = beach()
   face(i)
   pool.roller.feed(pool, i, 1)
   assert.equal(draw(0.02), 2)
   const layer = pool.roller.front.layer
   layer.velocity[0] = 2.1
   assert.equal(draw(0.06), 1)
-  assert.equal(drops.length, 1)
-  assert(Math.abs(drops[0].vx - 2.1) < 1e-6)
-  assert(Math.abs(drops[0].vy - (layer.velocity[1] - 9.81 * 0.06)) < 1e-6)
+  assert.equal(layer.air[0], 0)
+  assert.equal(mesh.geometry.instanceCount, 3)
   layer.velocity[0] = 0
   assert.equal(draw(0.061), 1)
-  assert.equal(drops.length, 1)
+  assert.equal(layer.air[0], 0)
   assert.equal(draw(0.4), 0)
   assert.equal(mesh.geometry.instanceCount, 0)
   assert(!mesh.visible)

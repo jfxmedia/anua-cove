@@ -38,7 +38,7 @@ function fixture() {
   return { pool, spray, eye, i, flow }
 }
 
-test('a fast overtopping jet releases spray from the solved step in any direction', () => {
+test('a fast overtopping jet produces an impact at the solved step in any direction', () => {
   const { pool, spray, eye, i, flow } = fixture()
   const d = Math.SQRT1_2
   for (const [nx, nz] of [[1, 0], [-1, 0], [0, -1], [0, 1], [-d, d]]) {
@@ -75,7 +75,7 @@ test('a moving window preserves a queued spill in world space and drops it on te
   pool.dispose()
 })
 
-test('a level surface, slow current, dry cell, wall or backwash cannot fire sill spray', () => {
+test('a level surface, slow current, dry cell, wall or backwash cannot trigger a sill impact', () => {
   const { pool, i, flow } = fixture()
   const { u, bed, depth } = pool.model
   for (const change of [

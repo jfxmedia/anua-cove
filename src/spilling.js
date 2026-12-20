@@ -119,7 +119,7 @@ export function spillingCrests(scene, params, shore, sheets) {
           float weight=sheet.y*smoothstep(.015,.21,s)*(1.-smoothstep(.75,.98,s));
           // Inside the curl one grid rib can span the whole view.
           // Ease away the folded overlay as the eye crosses it. The
-          // continuous water surface and detached spray remain visible.
+          // continuous water surface remains visible.
           vec3 ray=cameraPosition-point;
           weight*=smoothstep(.008,.21,dot(ray,ray));
           if(weight<.025)discard;
@@ -426,10 +426,7 @@ export function spillingCrests(scene, params, shore, sheets) {
     if (hit.y - fall > level + contactGap) return
     hit.pending = false
     const power = Math.min(1, (hit.head + fall) / fullImpactHead)
-    // A rising face can catch a tip early. Carry some of that upward
-    // motion into the spray or the advancing water swallows it at once.
-    const rise = age > 0 ? (level - hit.level) / age : 0
-    collapse(x, z, t, power, hit.vx, hit.vz, Math.min(1.5, Math.max(0, rise)), level)
+    collapse(x, z, t, power, hit.vx, hit.vz, level)
   }
   function step(t, p, collapse, release) {
     count = 0

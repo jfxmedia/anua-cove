@@ -15,15 +15,6 @@ export function impactLoad(rise) {
   return smooth(minRise, fullRise, rise)
 }
 
-// A crest in a solved basin needs local momentum as well as a rising
-// surface. Neither offshore swell nor a shear maximum proves it is spilling.
-export function spillingAt(shore, i) {
-  return (
-    surfaceRise(shore.contact.signal, i) > minRise &&
-    Math.hypot(shore.velocityX[i], shore.velocityZ[i]) >= 0.24
-  )
-}
-
 const layers = 6
 export class ContactHistory {
   constructor(w, h, count = 1) {

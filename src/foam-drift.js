@@ -3,8 +3,39 @@
 // Each phase restarts while invisible, bounding strain on long currents.
 export const driftPeriod = 0.75
 
+export const beachPathsGLSL = `
+// The solved beach packs two displacements and the instantaneous velocity
+// alongside the water height. Linear texture filtering works on both bytes.
+vec2 flowPair(vec2 uv){
+ vec4 q=textureLod(poolMap,uv,0.);
+ return q.rb*65280.+q.ga*255.-32768.;
+}
+vec4 beachPaths(vec2 p){
+ vec2 dims=vec2(textureSize(poolMap,0));
+ float ppm=(dims.x-springWidth)/(3.*(poolSize.x+sandSize.x));
+ // Match Swash.writeBasins and writeWindow. The second spring
+ // rectangle carries real sediment, including the clear river mouth.
+ vec2 at=vec2(dims.x-springWidth,2.*springHeight)+(p+sandOffset)*ppm;
+ vec2 stride=vec2(0.,sandSize.y*ppm);
+ if(inWindow(p)){
+   at=vec2(3.*poolSize.x*ppm,dims.y-windowSize.y*8.)+(p-surfOrigin)*8.;
+   stride=vec2(windowSize.x*8.,0.);
+ }
+ return vec4(flowPair(at/dims),flowPair((at+stride)/dims))/16384.;
+}
+`
+
 function fields(n) {
   return Array.from({ length: 4 }, () => new Float32Array(n))
+}
+
+function writePair(data, j, x, z) {
+  const a = Math.round(32768 + 16384 * x)
+  const b = Math.round(32768 + 16384 * z)
+  data[j] = a >> 8
+  data[j + 1] = a & 255
+  data[j + 2] = b >> 8
+  data[j + 3] = b & 255
 }
 
 export class FoamDrift {
@@ -108,22 +139,43 @@ export class FoamDrift {
 
   // Two RGBA8 rectangles in the shared pool map. Pair
   // high and low bytes so interpolating the map also interpolates metres.
-  write(atlas, left, top, w, h, horizontal = false) {
+  write(atlas, left, top, pool, horizontal = false) {
     const { data, width } = atlas
-    for (let k = 0; k < 2; k++) {
-      const x = this.fields[2 * k],
-        z = this.fields[2 * k + 1]
-      const start = left + top * width + k * (horizontal ? w : h * width)
-      for (let row = 0; row < h; row++) {
-        let j = 4 * (start + row * width)
-        for (let i = row * w; i < (row + 1) * w; i++) {
-          const a = Math.round(32768 + 16384 * x[i])
-          const b = Math.round(32768 + 16384 * z[i])
-          data[j++] = a >> 8
-          data[j++] = a & 255
-          data[j++] = b >> 8
-          data[j++] = b & 255
+    const { w, h, solid, model } = pool
+    const { depth, u, v } = model
+    const [ax, az, bx, bz] = this.fields
+    const stride = 4 * (horizontal ? w : h * width)
+    const steps = [-1, 1, -w, w]
+    for (let row = 0; row < h; row++) {
+      let j = 4 * (left + (top + row) * width)
+      for (let col = 0; col < w; col++, j += 4) {
+        const i = row * w + col
+        if (depth[i] > 0.0005 || solid[i]) {
+          writePair(data, j, ax[i], az[i])
+          writePair(data, j + stride, bx[i], bz[i])
+          continue
         }
+        // Extend material coordinates one texel for bilinear sampling at
+        // the wet edge. Interpolating towards zero squeezes the last open
+        // cells into streaks. Leave the dry solver state and coverage alone.
+        let x0 = 0, z0 = 0, x1 = 0, z1 = 0, sum = 0
+        for (let face = 0; face < 4; face++) {
+          if ((face === 0 && !col) || (face === 1 && col === w - 1)) continue
+          const k = i + steps[face]
+          if (k < 0 || k >= depth.length || depth[k] <= 0.0005 || solid[k]) continue
+          // Favour the incoming front. Below 8 cm/s or during retreat,
+          // let all adjacent wet faces support the last sliver of film.
+          const toward = (face < 2 ? u[k] : v[k]) * (face & 1 ? -1 : 1)
+          const weight = Math.max(0.08, toward)
+          x0 += weight * ax[k]
+          z0 += weight * az[k]
+          x1 += weight * bx[k]
+          z1 += weight * bz[k]
+          sum += weight
+        }
+        const scale = sum ? 1 / sum : 0
+        writePair(data, j, x0 * scale, z0 * scale)
+        writePair(data, j + stride, x1 * scale, z1 * scale)
       }
     }
   }

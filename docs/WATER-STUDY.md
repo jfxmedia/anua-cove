@@ -26,7 +26,7 @@ The [island renderer](WEBGPU.md) and simulation are shared by all four launch pa
 - [BranchFlow](../water/flow.js) moves a local sill on the 40 Hz spring grid. It preserves the volume of the displaced columns. A separate passive tracer models suspended fines. The water shader reads this field below the stream in unused atlas rows. Freshwater transport is independent.
 - The [wood](../water/branch.js) pivots at a fixed bank position. The obstruction approximates the wood and trapped material in a depth-averaged solver. It can be stepped through and does not have rigid-body collisions. Fish steer in the solved current and dart after splashes. Leaves slide along the obstruction. Fish and leaves do not displace water.
 - [Wind waves](../water/waves.js) evaluates the spectrum on a 128 × 128 tile at up to 30 updates per simulation second. The gradient pass samples the WebGPU compute result directly.
-- [Shading](../water/shading.js) refines reflected positions using the existing mirror depth, adds foam along steep advancing faces and integrates scattered light along submerged sight lines. [Spray](../water/crests.js) uses the wave travel field and the game's bounded droplet system. The surface remains a height field. A breaking lip is approximated with shading and particles. The study does not model an overturning sheet of water.
+- [Shading](../water/shading.js) refines reflected positions using the existing mirror depth, adds foam along steep advancing faces and integrates scattered light along submerged sight lines. The study follows the island’s surface and relies on its shared sheet and foam rendering for breaking waves. The study has no separate spray emitter.
 
 ## Reproduction
 

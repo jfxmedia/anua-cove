@@ -62,7 +62,7 @@ try {
       return {
         t,
         delta,
-        drops: view.water.wash.total,
+        waterContacts: view.water.wash.contacts,
         gl: renderer.getContext().getError(),
         level: s.level(-9.0625, -3.4375, t),
         pool: s.sand.model.depth[s.sand.index(-1.69, 0.69)],

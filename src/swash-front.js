@@ -27,6 +27,44 @@ vec2 swashBead(vec2 p,float time,float pixelWidth){
 export const toeDepth = 0.012
 export const narrowToe = 0.78
 
+// A rising, already aerated sheet can keep a rounded lip after it
+// leaves the breaking roller. Fade the lift at the contact itself.
+// The cap centres in breaking-front.js use the same profile in metres.
+export const lipLiftGLSL = `
+float lipLift(float depth,float air,float rise){
+ float advancing=smoothstep(.012,.097,rise)*smoothstep(.025,.23,air);
+ float span=smoothstep(.004,.014,depth)*(1.-smoothstep(.021,.052,depth));
+ return min(.011,.52*depth)*advancing*span;
+}
+`
+
+export const filmShapeGLSL = `
+// Convert the local air column to coverage before sampling the web.
+// Use the same rule on an incoming sheet and in backwash. Only air in
+// the top few cm can support surface froth. A fresh roller can pack it
+// much more tightly than the same volume dispersed over draining sand.
+float filmPacking(float air,float depth,float impact,float raft,float fresh){
+ float wet=smoothstep(.0006,.005,depth);
+ float supply=max(air,raft*.34)*(.38+.62*smoothstep(.0,.032,depth));
+ float carried=.85*supply/(.19+supply);
+ float breaking=max(smoothstep(.018,.84,impact),.71*fresh);
+ return wet*mix(carried,.94,breaking);
+}
+// Alpha in the one-metre tile ranks the order in which the holes close.
+// The distribution is approximately normal. Blur the threshold with
+// pixel size, then approach area coverage as even large gaps disappear.
+// Return covered area and a rounded height across each remaining wall.
+vec2 perforatedFilm(float load,float rank,float pixel){
+ float edge=(load-.5)*(2.46+2.9*(load-.5)*(load-.5));
+ float h=rank+edge;
+ float blur=.105+min(1.15,34.*pixel);
+ float wall=smoothstep(-blur,blur,h)*smoothstep(.0,.12,load);
+ float crown=smoothstep(-blur,.98+blur,h);
+ float resolve=1.-smoothstep(.012,.062,pixel);
+ return vec2(mix(load,wall,resolve),mix(load,crown,resolve)*wall);
+}
+`
+
 // The advancing toe of a thin sheet on sand, below the scale of the
 // breaking crest mesh. Return the extra surface slope, roll and contact.
 export const swashFrontGLSL = `
@@ -98,31 +136,7 @@ float filmExposure(float face,float rise,vec2 slope,vec2 velocity){
  return 1.-face*smoothstep(.012,.094,rise)*smoothstep(.01,.084,lift);
 }
 
-// A spent sheet keeps its air on thin walls. Let the walls narrow as
-// the transported mass falls, instead of fading the whole surface grey.
-// Return the share of the old film to redistribute and the strand mask.
-vec2 backwashWeb(float air,float downhill,float rise,float depth,vec3 lace){
- float retreat=max(smoothstep(.001,.026,downhill),smoothstep(.003,.057,-rise));
- float supply=smoothstep(.012,.092,air);
- float shallow=smoothstep(.003,.013,depth)*(1.-smoothstep(.11,.26,depth));
- // Behind the lip a thin sheet can climb a sloping beach even while
- // the surface is rising. Resolve the web now, before flow reversal.
- float runup=smoothstep(.002,.031,-downhill)*(1.-smoothstep(.05,.125,depth));
- float swept=supply*shallow*max((.42+.58*retreat)*(1.-smoothstep(.012,.094,rise)),
-                               .87*runup*(1.-smoothstep(.045,.115,rise)));
- // The broad network sets the open spans. Let smaller branches fork
- // from its shoulders, leaving the centres clear through both drifts.
- // The same concentration in half as much water leaves less air per
- // square metre. As it drains, open the large windows first and retain
- // the small forks at their junctions.
- float load=smoothstep(.0007,.012,air*min(depth,.047));
- float drain=max(retreat,runup)*(1.-load);
- float trunk=.8*lace.x+.14*lace.y+.06*lace.z;
- float branch=lace.y*(.50+.50*lace.z)*smoothstep(.12,.42,lace.x);
- float thinning=.09*drain*(1.-smoothstep(.30,.72,trunk));
- float walls=smoothstep(.52,.71,max(trunk-thinning,.94*branch)+.09*load);
- return vec2(swept,walls);
-}
+${filmShapeGLSL}
 
 // Two staggered drifts keep the cells moving through a reset.
 vec2 driftingBeads(vec2 p,vec2 travel,float phase,float clock,float pixelWidth){

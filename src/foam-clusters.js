@@ -1,8 +1,11 @@
 import * as T from 'three'
 import { first } from './atmosphere.js'
+import { smooth } from './coast.js'
 import { changedItems } from './dynamic-attributes.js'
 import { sheetReliefGLSL } from './foam-relief.js'
 import { rippleLookups } from './material-arrays.js'
+
+const minCapPixels = 0.8
 
 // The two halves of a rolling volume reach towards separate neighbours.
 // The unresolved air within the volume diffuses light. At the edge, use
@@ -37,7 +40,7 @@ void main(){
     cell=bead?position.xy:vec2(-2.);
     vec4 p=projectionMatrix*viewMatrix*vec4(point,1.);
     float width=size.y*projectionMatrix[1][1]*radius/max(.02,p.w);
-    density=foam.x*smoothstep(.07,.32,p.w)*smoothstep(.8,2.5,width);
+    density=foam.x*smoothstep(.07,.32,p.w)*smoothstep(${minCapPixels},2.5,width);
     if(bead)p.xy+=cell*min(width,17.)*p.w/size;
     gl_Position=bead && density<.008?vec4(2.,2.,2.,1.):p;
     return;
@@ -201,15 +204,50 @@ export function foamClusters(scene, uniforms, capacity) {
   // Include the full stretched arm, both half volumes and the bead fringe
   // even on the coarsest (18.75 cm) cells at the edge of the screen.
   const bounds = new T.Sphere(new T.Vector3(), 0.5)
+  const worldToClip = new T.Matrix4()
   function draw(count, view) {
     let visible = 0
+    // Match the shader's projected diameter, including zoom, portrait
+    // FOV and the internal render scale. The second column of inverse
+    // view-projection is the camera up vector divided by projection[1][1].
+    const lens = uniforms.eyeToWorld?.value
+    const height = uniforms.size?.value.y
+    const amount = Math.min(1, uniforms.foamAmount?.value ?? 1)
+    let pixels = 0, eyeX = 0, eyeZ = 0
+    if (count && lens?.elements[11] && height) {
+      const m = lens.elements
+      pixels = height / Math.hypot(m[4], m[5], m[6])
+      worldToClip.copy(lens).invert()
+      // In perspective, clip (0, 0, 1, 0) maps to the camera centre.
+      eyeX = m[8] / m[11]
+      eyeZ = m[10] / m[11]
+    }
     for (let i = 0; i < count; i++) {
       bounds.center.fromBufferAttribute(parcel, i)
+      const cap = foam.getW(i) > 0
+      if (cap) {
+        // Match the horizontal fade of frothHeight and faceOffset in
+        // water.js even when the camera moves on a frozen wave.
+        const { x, z } = bounds.center
+        const distance2 = pixels ? (x - eyeX) ** 2 + (z - eyeZ) ** 2 : 0
+        const near = 1 - smooth(25, 100, distance2)
+        bounds.center.y -= foam.getZ(i) * (1 - amount * near)
+      }
+      // A strained cap and its bead fringe fit within 2.5 radii. Use
+      // its nearest possible point so the shader can finish its fade.
+      bounds.radius = cap ? 2.5 * parcel.getW(i) : 0.5
       if (view && !view.intersectsSphere(bounds)) continue
+      if (cap && pixels) {
+        const { x, y, z } = bounds.center
+        const m = worldToClip.elements
+        const depth = x * m[3] + y * m[7] + z * m[11] + m[15]
+        if (pixels * parcel.getW(i) < minCapPixels * (depth - bounds.radius)) continue
+      }
       for (let k = 0; k < fields.length; k++) {
         const { source, attr } = fields[k]
         attr.copyAt(visible, source, i)
       }
+      if (cap) geometry.attributes.parcel.setY(visible, bounds.center.y)
       visible++
     }
     mesh.visible = visible > 0

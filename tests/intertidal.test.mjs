@@ -102,12 +102,12 @@ test('Rock contours have circular offsets with no cross-page or row wrap', () =>
 
 const pebble = { x: 0, z: 0, floor: 0, top: 0.05, radius: 0.042 }
 function impact(u, v, level = 0.032, sites = [{ ...pebble }], rise = 0.2) {
-  const drops = [],
+  const wet = [],
     foam = []
   const signal = new Uint8Array(4 * 48 * 36)
   const shore = {
     rocks: { impacts: sites },
-    contact: { signal, splash() {} },
+    contact: { signal, splash: (...args) => wet.push(args) },
     w: 48,
     pages: 1,
     last: 0,
@@ -120,24 +120,24 @@ function impact(u, v, level = 0.032, sites = [{ ...pebble }], rise = 0.2) {
   function step(t, rate = rise) {
     for (const site of sites) signal[4 * site.i + 3] = Math.round(128 + 252 * rate)
     shore.last = t
-    sheets.step(t, { x: 0, z: 0 }, (d) => drops.push(d))
+    sheets.step(t, { x: 0, z: 0 })
   }
   step(0)
-  return { drops, foam, sheets, step }
+  return { wet, foam, sheets, step }
 }
 
 test('steady flow past a wet stone stays clear and a fresh rise can strike only once', () => {
   const face = { x: 0, z: 0, y: 0.02, nx: 0, nz: -1, floor: -0.02 }
   for (const site of [{ ...pebble }, face]) {
-    const { sheets, foam, drops, step } = impact(0, 0.64, 0.032, [site], 0)
+    const { sheets, foam, wet, step } = impact(0, 0.64, 0.032, [site], 0)
     for (let j = 1; j <= 90; j++) step(j / 30, 0.016 * Math.sin(j / 9))
-    assert.equal(sheets.fans.length + drops.length + foam.length, 0)
+    assert.equal(sheets.fans.length + wet.length + foam.length, 0)
     step(3.1, 0.18)
     assert.equal(sheets.fans.length, 1)
-    const count = drops.length
+    const count = wet.length
     assert(count > 0)
     step(4.2, 0.16)
-    assert.equal(drops.length, count)
+    assert.equal(wet.length, count)
     assert.equal(foam.length, 1)
     step(4.3, -0.1)
     step(4.4, 0.18)
@@ -154,13 +154,13 @@ test('Only an exposed, wet obstacle with sufficient normal impact speed releases
     impact(1.3, 0.1, 0.04, [{ ...wall }]),
     impact(0, -1, 0.04, [{ ...wall }]),
   ]) {
-    assert.equal(hit.sheets.fans.length + hit.drops.length + hit.foam.length, 0)
+    assert.equal(hit.sheets.fans.length + hit.wet.length + hit.foam.length, 0)
   }
   assert(impact(0, 1.2, 0.04, [{ ...wall }]).sheets.fans[0].vz < 0)
   assert(impact(0, -1.2).sheets.fans[0].vz < 0)
 })
 
-test('A head-on strike rises up a steep face, breaks up and returns spray to the stone', () => {
+test('A head-on strike rises up a steep face, and wets the stone', () => {
   const wall = { x: 0, z: 0, y: 0.02, nx: 0, nz: -1, floor: -0.02 }
   const steep = impact(0, 1.2, 0.04, [{ ...wall, steep: 1 }])
   const slope = impact(0, 1.2, 0.04, [{ ...wall, steep: 0 }])
@@ -168,15 +168,15 @@ test('A head-on strike rises up a steep face, breaks up and returns spray to the
   assert(f.lift > slope.sheets.fans[0].lift && Math.abs(f.vz) < 0.1 * f.lift)
   assert(f.lift ** 2 / 19.62 > 0.1 && f.lift ** 2 / 19.62 < 0.23)
   assert(f.duration < 0.06 && f.life < (2 * f.lift) / 9.81)
-  assert(steep.drops.some((d) => d.vz > 0 && d.z + (2 * d.vy * d.vz) / 9.81 > 0))
-  assert(steep.drops.some((d) => d.vz < 0))
-  assert(steep.drops.every((d) => d.r <= 0.005))
+  assert.equal(steep.wet.length, 1)
+  const [x, y, z, strength] = steep.wet[0]
+  assert(x === wall.x && z === wall.z && y > f.y && strength > 0)
 })
 
 test('A cobble spills forward, spreads and falls, with bounded strips and a refractory interval', () => {
-  const { drops, foam, sheets, step } = impact(0, 1.24)
+  const { wet, foam, sheets, step } = impact(0, 1.24)
   const f = sheets.fans[0]
-  assert(f.vz > 0 && drops.length >= 5 && foam.length === 1)
+  assert(f.vz > 0 && wet.length === 1 && foam.length === 1)
   const pos = new BufferAttribute(new Float32Array(strips * 16 * 3), 3),
     film = pos.clone()
   const y = []
@@ -208,8 +208,7 @@ test('A cobble spills forward, spreads and falls, with bounded strips and a refr
 test('a rising crest feeds one attached film, follows the slope and drains to the moving sea', () => {
   let level = 0.02
   const wet = [],
-    foam = [],
-    bursts = []
+    foam = []
   const wall = {
     x: 0,
     z: 0,
@@ -240,12 +239,7 @@ test('a rising crest feeds one attached film, follows the slope and drains to th
   function step(t, v) {
     shore.last = t
     shore.velocityZ.fill(v)
-    sheets.step(
-      t,
-      { x: 0, z: 0 },
-      () => {},
-      (f) => bursts.push(f),
-    )
+    sheets.step(t, { x: 0, z: 0 })
     sheets.write(pos, film, 0, 8)
   }
   step(0, 0.46)
@@ -263,13 +257,14 @@ test('a rising crest feeds one attached film, follows the slope and drains to th
   assert(film.getY(mid + 5) > 0.5)
   assert(pos.array.every(Number.isFinite))
   step(0.34, 0)
+  assert.equal(sheets.fans.length, 1)
+  assert.equal(sheets.fans[0], f)
   assert(f.height < peak && f.height > 0)
   assert.equal(wet.length, 1)
   step(0.5, 0)
   step(0.6, 0)
   assert.equal(sheets.fans.length, 0)
   assert.equal(foam.length, 2)
-  assert.equal(bursts.length, 2)
 })
 
 test('a large wave carries the free rim above the last scanned ledge without a missing frame', () => {
@@ -296,7 +291,7 @@ test('a large wave carries the free rim above the last scanned ledge without a m
   let previous = 0
   for (let i = 0; i <= 19; i++) {
     const t = (shore.last = i / 60)
-    jets.step(t, { x: 0, z: 0 }, () => {})
+    jets.step(t, { x: 0, z: 0 })
     assert.equal(jets.write(pos, film, 0, 15), strips)
     const k = strips * 15 + 10
     if (i >= 4) assert(film.getY(k) > 0.15)

@@ -100,7 +100,7 @@ try {
       memory.dirty = true
       d.footprints = diff(baseline, capture())
       d.glError = gl.getError()
-      d.sources = view.water.wash.total
+      d.waterContacts = view.water.wash.contacts
       d.samplerMax = Math.max(
         ...renderer.info.programs.map((info) => {
           let n = 0

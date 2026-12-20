@@ -108,7 +108,6 @@ export function controls(study, game) {
     game.reset()
     game.setPerspective(false)
     study.active = enhanced
-    study.spray.reset()
     run.start = null
     run.previous = null
     run.samples = []

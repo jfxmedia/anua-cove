@@ -12,6 +12,7 @@ const batches = 10
 const particles = 512
 const capacity = particles * batches
 const pockets = 384
+const maxClusterCell = 0.125
 const { min, max, sqrt } = Math
 
 // Bilinear coverage at the cap centre in the same three-texel-per-cell
@@ -43,10 +44,10 @@ function faceRelief(pool, p) {
   return faceScale * ((1 - v) * low + v * high)
 }
 
-// Spend only unused cluster slots on the largest exposed bubbles in the
-// nearby moving web. Their lifetime belongs to the simulation even when
-// out of view. Never displace a breaking wave or a returning air pocket.
-function surfaceCaps(pool, eye, clusters, at) {
+// Spend only unused cluster slots on exposed bubbles in the moving web.
+// The lens can move independently of the player, even while paused. Test
+// projected size with the current camera when compacting the draw.
+function surfaceCaps(pool, clusters, at) {
   const { model, bounds, dx } = pool
   for (const p of pool.trails.live) {
     if (at >= capacity + pockets) break
@@ -55,27 +56,28 @@ function surfaceCaps(pool, eye, clusters, at) {
     const z = bounds.south + dx * (p.z + 0.5)
     const i = pool.index(x, z)
     if (i < 0 || pool.solid[i] || pool.weight[i] < 1 || model.depth[i] < 0.003) continue
-    const horizontal = (x - eye.x) ** 2 + (z - eye.z) ** 2
-    if (horizontal >= 6.25) continue
-    const y = pool.sample(pool.waterline, x, z)
-    const distance2 = horizontal + (y - eye.y) ** 2
-    const near = 1 - smooth(1, 6.25, distance2)
-    if (!near) continue
     // A live roller already has its own tumbling geometry. As it passes,
     // seat the emerging cap on the remaining mantle used by water.js.
     const roll = max(pool.front[i], pool.roller.air[i])
-    const cover = near * p.intact * smooth(0.025, 0.37, p.strength) * (1 - smooth(0.04, 0.26, roll))
+    const cover = p.intact * smooth(0.025, 0.37, p.strength) * (1 - smooth(0.04, 0.26, roll))
     if (cover < 0.02) continue
+    const y = pool.sample(pool.waterline, x, z)
     const depth = pool.sample(model.depth, x, z)
     const wet = smooth(0.004, 0.024, depth) * (1 - smooth(0.14, 0.28, depth))
-    const mantle = min(0.006, 0.45 * depth * pool.sample(model.c, x, z)) * raftCover(pool, p)
-    const lift = wet * (mantle + faceRelief(pool, p))
+    const air = pool.sample(model.c, x, z)
+    const mantle = min(0.006, 0.45 * depth * air) * raftCover(pool, p)
+    // Match lipLift in swash-front.js where the thin roll leaves the bore.
+    const span = smooth(0.004, 0.014, depth) * (1 - smooth(0.021, 0.052, depth))
+    const advancing = span && air > 0.025 ? smooth(0.012, 0.097, pool.sample(pool.rise, x, z)) : 0
+    const lip = min(0.011, 0.52 * depth) * advancing * smooth(0.025, 0.23, air) * span
+    const lift = max(wet * mantle, lip) + wet * faceRelief(pool, p)
     const height = (0.28 + 0.51 * p.liquid) * (0.4 + 0.6 * p.intact)
+    // Retain the signed lift so it can fade with the mesh at draw time.
     clusters.parcel.setXYZW(at, x, y + lift, z, p.cap)
     clusters.roll.setXYZW(at, p.sx, p.sz, 0, p.seed)
     clusters.left.setXYZW(at, 0, 0, 0, 0)
     clusters.right.setXYZW(at, 0, 0, 0, 0)
-    clusters.foam.setXYZW(at++, cover, p.liquid, 0, height)
+    clusters.foam.setXYZW(at++, cover, p.liquid, lift, height)
   }
   return at
 }
@@ -167,7 +169,10 @@ class BreakingFront {
     let seed = Math.imul(i + 1, 2654435761) ^ Math.imul(Math.round(time * this.rate), 2246822519)
     // Opposite corners share a displacement of opposite sign. Strong
     // eddies scatter a cell's air without moving its centre of mass.
-    const scatter = (0.12 + 0.18 * spread) * smooth(0.51, 1.1, drive)
+    // On a coarse shelf, a small cap can form anywhere within the
+    // remaining half-cell. Keep the four launch sites in their quadrants.
+    const clearance = 0.5 * max(0, 1 - maxClusterCell / dx)
+    const scatter = (0.12 + 0.18 * spread + clearance) * smooth(0.51, 1.1, drive)
     const offsets = Math.imul(seed ^ (seed >>> 16), 1597334677)
     for (let k = 0; k < 4; k++) {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
@@ -344,7 +349,7 @@ export function breakingFront(scene, shore, uniforms) {
     const z = xyz[3 * b + 2] - xyz[3 * a + 2]
     neighbours[2 * a + (nx * z > nz * x ? 1 : 0)] = b
   }
-  function arm(field, at, j, k, side, layer, dx) {
+  function arm(field, at, j, k, side, layer, dx, size) {
     if (k < 0) return field.setXYZW(at, 0, 0, 0, 0)
     const x = side * (p[3 * k] - p[3 * j])
     const y = side * (p[3 * k + 1] - p[3 * j + 1])
@@ -353,11 +358,15 @@ export function breakingFront(scene, shore, uniforms) {
     // link, or one end becomes submerged. Distances here are in metres.
     const along = z * layer.roll[4 * j] - x * layer.roll[4 * j + 1]
     const hold = smooth(0.08, 0.33, along / dx) * smooth(0.02, 0.47, min(alpha[j], alpha[k]))
-    const strain = (x * x + y * y + z * z) / (dx * dx)
-    field.setXYZW(at, x, y, z, hold * (1 - smooth(0.54, 1.04 ** 2, strain)))
+    const span2 = x * x + y * y + z * z
+    const support = hold * (1 - smooth(0.54, 1.04 ** 2, span2 / (dx * dx)))
+    // A mechanical link across a coarse cell can outlive the visible
+    // neck. Let light through as soon as the caps pull half a cell apart.
+    const neck = dx > size ? 1 - smooth(0.5 ** 2, 0.81 ** 2, span2 / (size * size)) : 1
+    field.setXYZW(at, x, y, z, support * neck)
   }
   let count = 0
-  function step(t, eye, emit) {
+  function step(t, eye) {
     count = 0
     for (const { pool, layers } of sources) {
       const { dx, solid, waterline, model } = pool
@@ -366,7 +375,7 @@ export function breakingFront(scene, shore, uniforms) {
       // allowance of dx²/8 of film. Expansion opens holes before rupture.
       const film = 0.5 * dx * dx
       // Keep bubbles small on the coarser stream grid.
-      const size = min(dx, 0.125)
+      const size = min(dx, maxClusterCell)
       for (const layer of layers) {
         const age = t - layer.t
         if (age >= batches / 30) layer.end = 0
@@ -438,31 +447,22 @@ export function breakingFront(scene, shore, uniforms) {
             const radius = size * (0.135 + 0.145 * coverage + 0.11 * seed * seed)
             clusters.parcel.setXYZW(count, p[k], p[k + 1], p[k + 2], radius)
             clusters.roll.setXYZW(count, roll[r], roll[r + 1], spin * age, seed)
-            arm(clusters.left, count, j, neighbours[2 * j], -1, layer, dx)
-            arm(clusters.right, count, j, neighbours[2 * j + 1], 1, layer, dx)
-            clusters.foam.setXYZW(count++, coverage, smooth(2, 15, spin), gap[j], 0)
+            arm(clusters.left, count, j, neighbours[2 * j], -1, layer, dx, size)
+            arm(clusters.right, count, j, neighbours[2 * j + 1], 1, layer, dx, size)
+            clusters.foam.setXYZW(count++, coverage * (size / dx), smooth(2, 15, spin), gap[j], 0)
             continue
-          }
-          if (air[j] > 0.45 && gap[j] > 0.02) {
-            emit({
-              x: p[k],
-              y: p[k + 1],
-              z: p[k + 2],
-              t,
-              vx: velocity[k],
-              vy: velocity[k + 1] - gravity * age,
-              vz: velocity[k + 2],
-              r: 0.002 + air[j] * 0.0026,
-              natural: true,
-            })
           }
           air[j] = 0
         }
       }
     }
     count = trapped.drift(t, eye, clusters, count)
-    for (const { pool } of sources)
-      if (pool.porous && pool.trails) count = surfaceCaps(pool, eye, clusters, count)
+    for (const { pool } of sources) {
+      // The fixed basin retains its last markers while it sleeps. Do
+      // not spend the roaming beach's slots on those frozen positions.
+      if (pool === shore.sand && shore.sectors?.cove === false) continue
+      if (pool.porous && pool.trails) count = surfaceCaps(pool, clusters, count)
+    }
   }
   function cull(view) {
     clusters.draw(count, view)

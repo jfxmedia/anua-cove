@@ -174,7 +174,7 @@ function advanceRim(f, dt) {
 // Only the leading part can supply more upward momentum. Once the rim
 // clears a real ledge, let it peel off and turn outward. Never switch
 // back and forth between attached and invisible on a ragged scan.
-function climb(f, shore, t, onFan) {
+function climb(f, shore, t) {
   const a = f.wall
   const dt = f.age - f.elapsed
   if (dt <= 0) return
@@ -194,32 +194,11 @@ function climb(f, shore, t, onFan) {
   advanceRim(f, dt)
   f.height = Math.max(0, f.height + dt * (f.vy - 4.905 * dt))
   f.vy -= 9.81 * dt
-  // Shed beads from the moving lip, after it has cleared the crest.
-  // A second burst from the original impact point would be underwater.
   const rim = f.base + f.height
   const contact = faceOffset(a, strips / 2, rim)
-  const d = Number.isFinite(contact)
-    ? contact
-    : f.edge[strips] + 0.26 * Math.max(0, rim - f.edge[strips + 1])
-  if (!f.burst && f.lift > 1.12 && f.vy < 0.5 * f.lift && f.height > 0.035 && Number.isFinite(d)) {
-    f.burst = true
-    const out = d + 0.02 + 0.17 * f.height
-    onFan?.({
-      ...f,
-      t,
-      x: a.x + out * a.nx,
-      y: rim,
-      z: a.z + out * a.nz,
-      lift: 0.68 * f.lift,
-      width: 0.1,
-      spread: 0.29 * f.lift,
-      vx: f.vx + 0.23 * f.nx,
-      vz: f.vz + 0.23 * f.nz,
-    })
-  }
   if (f.vy <= 0 && !f.wetted && Number.isFinite(contact)) {
     f.wetted = true
-    shore.contact.splash(a.x + d * a.nx, rim, a.z + d * a.nz, 0.012 * f.fade)
+    shore.contact.splash(a.x + contact * a.nx, rim, a.z + contact * a.nz, 0.012 * f.fade)
   }
   if (f.vy < 0 && f.height <= 0) {
     if (f.base > a.floor + 0.003) shore.bubbles(f.x, f.z, 0.21 * f.fade)
@@ -300,8 +279,7 @@ export function rockSheets(shore) {
     }
   }
   // Compression ejects a film either side of the seam. The tangential
-  // velocity passes through both jets. Use the same launch energy as the
-  // spray, with a lower ballistic apex for the coherent water underneath.
+  // velocity passes through both jets.
   function crossing({ x, y, z, t, nx, nz, along = 0, up = 0, drift = 0, power, wall }) {
     if (shore.last < last) reset()
     if (wall || power < 0.1) return
@@ -335,10 +313,10 @@ export function rockSheets(shore) {
       })
     }
   }
-  function step(t, p, emit, onFan) {
+  function step(t, p) {
     if (shore.last < last) reset()
     advance(fans, t)
-    for (const f of fans) if (f.wall) climb(f, shore, t, onFan)
+    for (const f of fans) if (f.wall) climb(f, shore, t)
     advance(jets, t)
     for (const f of jets) {
       const dt = f.age - f.elapsed
@@ -441,7 +419,6 @@ export function rockSheets(shore) {
           peak: speed,
           elapsed: 0,
           distance: 1 - smooth(25, 49, r2),
-          burst: false,
         })
         for (let j = 0; j <= strips; j++) {
           let offset = faceOffset(a, j, surface)
@@ -461,7 +438,6 @@ export function rockSheets(shore) {
       }
       fans.push(fan)
       a.loaded = true
-      onFan?.(fan)
       a.until = t + fan.life + 0.12 + 0.24 * random()
       shore.bubbles(x, z, 0.34 * power)
       if (!a.profile)
@@ -471,29 +447,10 @@ export function rockSheets(shore) {
           a.z,
           0.012 * power,
         )
-      for (let k = 0; k < Math.ceil((11 + 6 * steep) * fade); k++) {
-        const side = (random() - 0.5) * 2.9 * spread
-        const offset = (0.58 * width * side) / spread
-        // Part of the thin jet lands back against the face. The rest
-        // clears the lip or scatters back into the water.
-        const scatter = steep * speed * (random() - 0.53) * 0.82
-        emit({
-          x: x - offset * nz,
-          y,
-          z: z + offset * nx,
-          t,
-          vx: vx - side * nz + scatter * nx,
-          vz: vz + side * nx + scatter * nz,
-          vy: lift * (0.71 + 0.62 * random()),
-          r: 0.0014 + 0.0036 * random(),
-          natural: true,
-        })
-      }
     }
   }
 
-  // The narrow tongues separate near the apex. Only the droplets
-  // continue their full arcs on steep faces, with no long mesh tail.
+  // The narrow tongues separate near the apex on steep faces.
   function writeFans(pos, film, count, rows, list, columns) {
     for (const f of list) {
       if (f.wall) {

@@ -37,7 +37,7 @@ export function indexRunup(s) {
         const owner = s.pages !== 2 || pageIndex(x, z) === +(i >= s.pageSize)
         block.tips.push({
           i, y, up, step, cell: owner ? s.cells[k] : null,
-          wet: false, peak: 0, width: 0, advanced: 0, last: 0, hold: 0, released: 0, pickup: 0,
+          wet: false, peak: 0, width: 0, air: 0, advanced: 0, last: 0, hold: 0, released: 0, pickup: 0,
         })
       }
     }
@@ -66,6 +66,7 @@ export function holdRunup(s, time, previous) {
           if (!tip.peak) tip.released = 0
           // Remember the air that reached the high mark. A foamy first
           // arrival can already be quite clear by the time it stalls.
+          tip.air = Math.max(tip.peak ? tip.air : 0, foam[i])
           tip.hold = 0.48 + 0.34 * smooth(0.01, 0.25, foam[i])
           tip.peak = reach
           tip.width = rimWidth(depth, gap, tip.step)
@@ -77,7 +78,7 @@ export function holdRunup(s, time, previous) {
           const cell = tip.cell
           if (!tip.released && retreat > 0.35 * tip.width && cell?.basin?.porous) {
             const pool = cell.basin
-            tip.released = pool.trails.pickup(pool, cell, up, tip.step, tip.width, tip.peak)
+            tip.released = pool.trails.pickup(pool, cell, up, tip.step, tip.width, tip.peak, tip.air, reach)
             if (tip.released) tip.pickup = time
           }
           if (retreat <= tip.width) tip.last = time

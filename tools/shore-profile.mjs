@@ -96,7 +96,7 @@ for (let i = -rate * 3; i < ticks; i++) {
       shore.current,
     ])
       digest.update(f)
-    digest.update(JSON.stringify([spray.total, spray.drips, spray.lipTotal]))
+    digest.update(JSON.stringify([spray.contacts, spray.drips]))
   }
 }
 const samples = records.slice(-ticks)
@@ -124,6 +124,7 @@ const report = {
   all: stats(samples),
   full: stats(samples.filter((v) => v.full)),
   hash: digest.digest('hex'),
+  waterContacts: spray.contacts,
   droplets: spray.drips,
   cells: shore.cells.length,
   activeCells: shore.sectors.count,

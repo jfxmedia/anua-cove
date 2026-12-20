@@ -348,7 +348,7 @@ test('sand entrains a fresh burst only as opposing sheets meet in shallow water'
   pool.dispose()
 })
 
-test('a rising fold emits a short two-sided splash once, without replaying old or dry samples', () => {
+test('a rising fold signals once without emitting droplets or replaying old or dry samples', () => {
   const pool = new TidePool({ at: () => null }, false)
   const p = { x: -7.66, z: -2.29 }
   const i = pool.index(p.x, p.z)
@@ -365,8 +365,6 @@ test('a rising fold emits a short two-sided splash once, without replaying old o
   tick(0.98)
   tick(1)
   assert.equal(events, 1)
-  assert(drops.some((d) => d.vz < 0) && drops.some((d) => d.vz > 0))
-  assert(drops.every((d) => d.vy > 0 && d.vy < 2 && d.t >= 1 && d.t < 1.04))
   pool.breaker.time = 1.04
   tick(1.05)
   tick(1.5)
@@ -379,6 +377,7 @@ test('a rising fold emits a short two-sided splash once, without replaying old o
   tick(1.5)
   tick(1.53)
   assert.equal(events, 2)
+  assert.equal(drops.length, 0)
   pool.dispose()
 })
 

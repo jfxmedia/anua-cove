@@ -20,28 +20,22 @@ function fixture(impacts = []) {
   const sheets = rockSheets(shore)
   const pos = new BufferAttribute(new Float32Array((fanStrips + crossingStrips) * 2 * rows * 3), 3)
   const film = pos.clone()
-  const births = []
   function draw(t) {
-    sheets.step(
-      t,
-      hit,
-      () => {},
-      (f) => births.push(f),
-    )
+    sheets.step(t, hit)
     return sheets.write(pos, film, 0, rows)
   }
-  return { sheets, pos, film, draw, births }
+  return { sheets, pos, film, draw }
 }
 
 test('a crossing spreads in both directions and carries the shared current along the seam', () => {
-  const { sheets, draw, pos, film, births } = fixture()
+  const { sheets, draw, pos, film } = fixture()
   sheets.crossing({ ...hit, wall: true })
   sheets.crossing({ ...hit, power: 0 })
   assert.equal(draw(1), 0)
   sheets.crossing(hit)
   const count = draw(1.08)
   assert(count > 0)
-  assert.equal(births.length, 0)
+  assert.equal(sheets.fans.length, 0)
   // The middle rib has no lateral offset. Compare its motion on each
   // side using the normal and tangent of an oblique meeting.
   for (const side of [-1, 1]) {
@@ -61,7 +55,7 @@ test('a crossing spreads in both directions and carries the shared current along
   assert.equal(draw(2.05), 0)
 })
 
-test('a burst of crossings leaves the full rock fan budget and reports each rock birth once', () => {
+test('a burst of crossings leaves the full rock fan budget and does not relaunch a rising rock sheet', () => {
   const sites = Array.from({ length: 16 }, (_, i) => ({
     x: (i - 8) * 0.4,
     z: 0,
@@ -69,12 +63,13 @@ test('a burst of crossings leaves the full rock fan budget and reports each rock
     top: 0.06,
     radius: 0.04,
   }))
-  const { sheets, draw, pos, film, births } = fixture(sites)
+  const { sheets, draw, pos, film } = fixture(sites)
   for (let j = 0; j < 20; j++) sheets.crossing({ ...hit, x: j * 0.65 })
   draw(1)
+  const first = sheets.fans.slice()
   assert.equal(draw(1.06), fanStrips + crossingStrips)
-  assert.deepEqual(births, sheets.fans)
-  assert.equal(births.length * strips, fanStrips)
+  assert.equal(sheets.fans.length * strips, fanStrips)
+  for (const [i, fan] of first.entries()) assert.equal(sheets.fans[i], fan)
   assert(pos.array.every(Number.isFinite) && film.array.every(Number.isFinite))
   assert.equal(film.getX(film.count - 1), 1)
 })
