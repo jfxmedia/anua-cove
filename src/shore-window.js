@@ -1,3 +1,4 @@
+import { land } from './coast.js'
 import { shoreCrossings } from './island-waves.js'
 import { poolWeight } from './tide-pool.js'
 import { channelBounds } from './spring-layout.js'
@@ -9,22 +10,45 @@ const west = poolBounds.left
 const east = channelBounds.left + channelBounds.width
 const north = channelBounds.south + channelBounds.span
 const south = channelBounds.south
+const wakeDistance = 8,
+  sleepDistance = 9
 
 // Stay near the wet edge even when the observer steps back onto a berm.
 // Only move on a half-metre crossing, independent of camera direction.
 // Nearby crossings follow the actual beach, including concave stretches.
-function shoreFocus(x, z, active) {
-  const points = shoreCrossings()
-  let nearest = (active ? 9 : 8) ** 2
+function shoreFocus(x, z, active, row) {
+  const radius = active ? sleepDistance : wakeDistance
+  let nearest = radius ** 2
   let dx, dz
-  for (let i = 0; i < points.length; i += 2) {
-    const u = points[i] - x,
-      v = points[i + 1] - z
+  function consider(u, v) {
     const d = u * u + v * v
     if (d < nearest) {
       nearest = d
       dx = u
       dz = v
+    }
+  }
+  if (Math.abs(x) < 64 + radius && z > -44 - radius && z < 84 + radius) {
+    const points = shoreCrossings()
+    for (let i = 0; i < points.length; i += 2) consider(points[i] - x, points[i + 1] - z)
+  }
+  // The mountain coast extends beyond the wave chart. Search a small
+  // world-aligned strip there, using the same zero crossing as the chart.
+  // A one-metre stride oversamples the two-metre mountain survey.
+  if (Math.abs(x) + radius >= 63 || z - radius <= -43 || z + radius >= 83) {
+    for (let j = -radius; j <= radius; j++) {
+      let prev
+      for (let i = -radius; i <= radius; i++) {
+        const u = Math.round(x) + i,
+          v = Math.round(z) + j
+        const h = land(u, v)
+        const below = row[i + radius]
+        if (Math.abs(u) >= 63 || v <= -43 || v >= 83) {
+          if (i > -radius && h > 0 !== prev > 0) consider(u - x - h / (h - prev), v - z)
+          if (j > -radius && h > 0 !== below > 0) consider(u - x, v - z - h / (h - below))
+        }
+        row[i + radius] = prev = h
+      }
     }
   }
   if (dx === undefined) return null
@@ -54,6 +78,7 @@ export function shoreWindowMotion(s) {
   const ids = new Int32Array(s.w * s.h).fill(-1)
   for (let id = 0; id < s.cells.length; id++) ids[s.cells[id].i] = id
   const linked = []
+  const row = new Float64Array(2 * sleepDistance + 1)
   let lastX, lastZ
   function unlink() {
     for (const id of linked) {
@@ -108,7 +133,7 @@ export function shoreWindowMotion(s) {
       z = Math.round(p.z * 2) / 2
     if (x !== lastX || z !== lastZ) {
       const home = x > west && x < east && z > south && z < north
-      const focus = home ? null : shoreFocus(x, z, s.windowActive)
+      const focus = home ? null : shoreFocus(x, z, s.windowActive, row)
       if (!focus) reset()
       else if (focus.left !== origin.x || focus.bottom !== origin.y) {
         pool.move(focus.left, focus.bottom, t)
@@ -118,8 +143,12 @@ export function shoreWindowMotion(s) {
         // A nearby crossing may actually be inside a fixed basin. Pushing
         // the extra grid past its edge can put every cell on high ground.
         // Keep any overlap, incoming sheet or low bank eligible for run-up.
-        if (!linked.length && pool.model &&
-            pool.model.bed.every((h) => h > 0.7) && !pool.model.depth.some(Boolean)) {
+        if (
+          !linked.length &&
+          pool.model &&
+          pool.model.bed.every((h) => h > 0.7) &&
+          !pool.model.depth.some(Boolean)
+        ) {
           reset()
         }
       }

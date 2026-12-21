@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as T from 'three'
+import { grid as seaGrid } from '../src/geometry.js'
+import { seaAxes, seaColumn } from '../src/water.js'
 import { land } from '../src/coast.js'
 import { shoreWindowMotion } from '../src/shore-window.js'
 import { shoreMesh } from '../src/shore-mesh.js'
@@ -27,6 +29,12 @@ test('the local solve tracks real water from the berm on opposing shores and sle
     [-41.41, 20, -37, 20],
     [0, 64.83, 0, 60],
     [30, -21.59, 30, -17],
+    [61, 10.66, 61, 10.66],
+    [22, 81.77, 22, 81.77],
+    [100, -7.52, 100, -7.52],
+    [340, -79.76, 340, -79.76],
+    [600, -219.276, 600, -219.276],
+    [1070, 60.365, 1070, 60.365],
   ]) {
     assert(Math.abs(land(x, z)) < 0.02)
     assert(window.advance({ x: px, z: pz }, 1))
@@ -39,6 +47,8 @@ test('the local solve tracks real water from the berm on opposing shores and sle
     { x: 0, z: 30 },
     { x: 0, z: 0 },
     { x: 60, z: 40 },
+    { x: 600, z: 120 },
+    { x: 900, z: -300 },
   ]) {
     window.advance(p, 2)
     assert.equal(s.windowActive, false)
@@ -110,5 +120,100 @@ test('local refinement leaves a watertight boundary and reuses the mesh on camer
     detail.select(eye, origin)
     assert.equal(fine.index.version, version)
     assert.equal(tiles.select(detail.select(eye, null)).drawRange.count, columns * 18 * 6)
+  }
+})
+
+test('the same moving solve refines long ocean spans without seams or changing the distant grid', () => {
+  const eye = { intersectsBox: () => true }
+  const { xs, zs } = seaAxes(false)
+  function crop(axis, centre) {
+    return axis.slice(
+      axis.findIndex((a) => a > centre - 11) - 3,
+      axis.findIndex((a) => a > centre + 11) + 3,
+    )
+  }
+  // Long east-west strips, long north-south strips and a 10 x 32 m cell.
+  for (const [x, z] of [
+    [61, 10.5],
+    [22, 81.5],
+    [600, -219.5],
+  ]) {
+    const u = crop(xs, x),
+      v = crop(zs, z)
+    const g = seaGrid(u, v, () => 0)
+    g.setAttribute('bedProfile', g.attributes.normal)
+    const detail = shoreMesh(g, undefined, u.length)
+    const tiles = tileIndex(
+      g,
+      2.2,
+      (box, indices, start, n) => {
+        detail.register(box, indices, start, n)
+        return box
+      },
+      null,
+      192,
+      seaColumn,
+    )
+    const origin = { x: x - shoreWindow.width / 2, y: z - shoreWindow.span / 2 }
+    const base = tiles.select(detail.select(eye, origin))
+    assert(detail.mesh.visible)
+    const fine = detail.mesh.geometry
+    const edges = new Map()
+    let area = 0,
+      samples = 0
+    for (const surface of [base, fine]) {
+      const pos = surface.attributes.position
+      const ids = surface.index.array
+      const key = (i) => pos.getX(i) + ',' + pos.getZ(i)
+      for (let j = 0; j < surface.drawRange.count; j += 3) {
+        const a = ids[j],
+          b = ids[j + 1],
+          c = ids[j + 2]
+        const ax = pos.getX(a),
+          az = pos.getZ(a)
+        const size = (pos.getZ(b) - az) * (pos.getX(c) - ax) - (pos.getX(b) - ax) * (pos.getZ(c) - az)
+        assert(size > 0)
+        area += size / 2
+        for (let k = 0; k < 3; k++) {
+          const m = ids[j + k],
+            n = ids[j + ((k + 1) % 3)]
+          const mx = pos.getX(m),
+            mz = pos.getZ(m),
+            nx = pos.getX(n),
+            nz = pos.getZ(n)
+          // A transition directly from the solver to a 10 m face can
+          // leave a sharp diagonal even when the shared edge is intact.
+          const radius = Math.max(Math.abs(mx - Math.round(x)), Math.abs(mz - Math.round(z)))
+          if (radius < 4.85) assert(Math.max(Math.abs(mx - nx), Math.abs(mz - nz)) <= 0.3751)
+          if (Math.abs(mx - x) < 3.5 && Math.abs(mz - z) < 3.5) {
+            assert.equal(surface, fine)
+            assert(Math.max(Math.abs(mx - nx), Math.abs(mz - nz)) <= 0.1251)
+            assert.equal(surface.attributes.bedProfile.getY(m), Math.fround(land(mx, mz)))
+            samples++
+          }
+          if (
+            (mx === nx && (mx === Math.fround(u[0]) || mx === Math.fround(u.at(-1)))) ||
+            (mz === nz && (mz === Math.fround(v[0]) || mz === Math.fround(v.at(-1))))
+          )
+            continue
+          const reverse = key(n) + '/' + key(m)
+          if (!edges.delete(reverse)) edges.set(key(m) + '/' + key(n), true)
+        }
+      }
+    }
+    assert(samples > 3000)
+    assert.equal(edges.size, 0)
+    assert(
+      Math.abs(
+        area - (Math.fround(u.at(-1)) - Math.fround(u[0])) * (Math.fround(v.at(-1)) - Math.fround(v[0])),
+      ) < 0.00001,
+    )
+    const version = fine.index.version
+    detail.select(eye, { x: origin.x + 0.25, y: origin.y + 0.25 })
+    assert.equal(fine.index.version, version)
+    assert.equal(
+      tiles.select(detail.select(eye, null)).drawRange.count,
+      (u.length - 1) * (v.length - 1) * 6,
+    )
   }
 })

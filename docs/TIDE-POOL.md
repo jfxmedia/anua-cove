@@ -79,6 +79,12 @@ COVE_URL=https://anua-cove.jesf777.workers.dev/ SCREENSHOTS=docs/pool/settings n
 
 The initial code and rendering references are in [Rendering](RENDERING.md), [Surf](SURF.md) and [Wavelets](WAVELETS.md). The bed treatment follows the hydrostatic reconstruction approach of [Audusse et al., 2004](https://doi.org/10.1137/S1064827503431090).
 
+## Resting waterlines
+
+Look down between the flat slab and the small dark rock on the eastern shelf. For a repeatable view, use the first-person eye at (12.38, 1.69, −1.38), yaw 0.265 and pitch −1.085 radians at noon. Start the shore at zero and watch from 2 seconds through the next arrival. Check the reflected sun where the water meets sand. Also look at the western hollow, the creek banks and a receding front on the sand fan.
+
+The [water shader](../src/water.js) carries signed depth across each triangle so a dry vertex retains its distance above the surface. [Bank coverage](../src/swash-front.js) uses the local slope to round the crossing and fades reflections into the lit bed as the remaining water thins. The scene depth keeps rocks and shells in front. On coarse outer tiles it also restores water over a visibly submerged bed even if the interpolated profile crosses a dry ridge. This applies to every shore, including the spring and areas close to rock faces. The solver still determines the water level, flow and contact with the player.
+
 ## Eastern shelf
 
 [Start above the eastern pools](https://anua-cove.jesf777.workers.dev/gpu/?start=east). Watch the two gaps on the seaward side through the set at about 19–21 seconds of simulation time. The entry starts at 16.4 seconds.
