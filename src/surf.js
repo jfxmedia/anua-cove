@@ -585,9 +585,17 @@ vec3 seaPulse(vec2 p,float tm){
  float arrival;
  return travellingPulse(p,tm,arrival);
 }
-vec2 seaGradient(vec2 p,float tm){
+vec2 surfaceGradient(vec2 p,float tm,float center,float forward){
  const vec2 dx=vec2(.122,0.);
- return vec2(seaHeight(p+dx,tm)-seaHeight(p-dx,tm),seaHeight(p+dx.yx,tm)-seaHeight(p-dx.yx,tm))/.244;
+ vec2 plus=vec2(seaHeight(p+dx,tm),seaHeight(p+dx.yx,tm));
+ vec2 slope=(plus-center)/.122;
+ if(forward>=1.)return slope;
+ vec2 minus=vec2(seaHeight(p-dx,tm),seaHeight(p-dx.yx,tm));
+ vec2 centered=(plus-minus)/.244;
+ return forward>0.?mix(centered,slope,forward):centered;
+}
+vec2 seaGradient(vec2 p,float tm){
+ return surfaceGradient(p,tm,0.,0.);
 }
 float breakerStrength(vec3 pulse,float column,float bed){
  float h=min(.15,pulse.y)+.75*max(0.,pulse.y-.27);

@@ -36,6 +36,7 @@ const waveVert =
   `
 attribute vec3 bedProfile;
 uniform float t,foamAmount;
+uniform bool phoneEffects;
 varying vec3 pos;
 varying vec2 gradient,depthSlope,bankProfile;
 varying float crest,waterDepth,frothHeight,faceOffset;
@@ -60,7 +61,12 @@ void main(){
  float lift=perturbation.w*smoothstep(.001,.013,perturbation.z);
  pos.y=wave.x*fade+perturbation.z*smoothstep(.006,mix(.084,.031,lift),wetDepth);
  waterDepth=max(.0,pos.y-bedProfile.y);
- gradient=seaGradient(pos.xz,t);
+ // Keep the centred slope at the waterline and near the camera. Far
+ // out on a phone, reuse the centre height for one-sided differences.
+ // Only the shading slope changes. Displacement and pulse stay exact.
+ vec2 toEye=pos.xz-cameraPosition.xz;
+ float forward=phoneEffects?smoothstep(36.,100.,dot(toEye,toEye))*smoothstep(.30,.55,wetDepth):0.;
+ gradient=surfaceGradient(pos.xz,t,wave.x,forward);
  depthSlope=gradient-bedProfile.xz;
  // Preserve the dry side of the crossing. Interpolating the clamped
  // column alone moves the waterline to the next row of vertices.
@@ -347,14 +353,21 @@ void main(){
  vec2 localGradient=gradient;
  #ifndef MOBILE
  // In the central grid the 7–8 cm vertex spacing already resolves
- // the 24.4 cm stencil. Keep continuous slopes at the lens, in thin
- // water and on coarser grids. Fade inside the last dense metre.
+ // the 24.4 cm stencil. Fade inside the last dense metre.
  if(here<7.){
    float reuse=smoothstep(3.,7.,here);
    if(reducedEffects){
      float margin=min(17.-abs(p.x),min(p.y+18.,5.-p.y));
-     float dense=smoothstep(.0,1.,margin)*smoothstep(.10,.26,column);
-     reuse=max(reuse,dense*smoothstep(1.6,2.7,here));
+     float dense=smoothstep(.0,1.,margin);
+     reuse=max(reuse,dense*smoothstep(.10,.26,column)*smoothstep(1.6,2.7,here));
+     // On a phone avoid evaluating the offshore wave train four more
+     // times per pixel over the dense mesh. Keep continuous slopes at
+     // the lens and inside the solved shallows, where taps read the
+     // local height atlas. Wind ripples and foam still shade per pixel.
+     if(phoneEffects){
+       float solvedWeight=smoothstep(.90,1.,max(pool,channel));
+       reuse=max(reuse,dense*(1.-solvedWeight)*smoothstep(.65,1.35,here));
+     }
    }
    if(reuse<1.)localGradient=mix(seaGradient(p,t),gradient,reuse);
  }

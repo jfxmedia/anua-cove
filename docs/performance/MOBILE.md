@@ -60,6 +60,12 @@ Above 2.6 m, Adaptive can also skip the mirror when every ray in the resolved de
 
 ## Native resolution ocean check
 
+Balanced and Economy on handhelds reuse the mesh slope for more pixels in the dense cove grid. The transition from 0.65 to 1.35 m keeps fine slopes near the eye. It fades out inside the solved basins and near the coarse grid. Wind ripples and foam still shade per pixel.
+
+Beyond 10 m in water at least 55 cm deep, these profiles estimate the mesh slope from the existing centre height and two neighbours. The transition starts at 6 m and 30 cm depth. The other profiles and the caustic projector retain centred differences. The approximation can shift distant highlights. Check them during a slow turn and a walk into shallow water. Compare the sea pass at fixed scene and effect sizes. The solver, mesh positions and wave clock are unchanged.
+
+### Earlier projector comparison
+
 All three effect presets use four height samples for each close-up wave slope. They skip unused velocity calculations and skip a slope field when its blend weight is zero. Short runs of sea triangles retain their original draw order. Sunlight tiles use the light angle and steepest surveyed seabed slope to bound the distance a refracted ray can travel. The moving grid outside the cove uses the worst case for the seabed.
 
 On the built WebGPU beach, reset, trigger one large wave and face seaward at x = −1.70, z = 1.85, pitch = −0.10. Use noon, first person, 4× MSAA, GI off, Balanced, Adaptive, the 16-texture layout and an 863 × 1562 scene and output. Start at wave time 1.3 s, then move the view from 0 to 0.005 radians of yaw after 1/12 s. Hold the scene at 100% to isolate the shader and reflection changes.
@@ -112,6 +118,8 @@ A separate WebGPU pass stepped forward 7 cm every 40 ms while turning, using the
 The brush pass engaged the same six leaf hinges in both builds. Once the texture was resident, rotation updates fell from **1,048,576 to 12,288 bytes** per measured contact frame. This measures one group of plants. More scattered contacts can touch more rows. The test records live hinges and submitted writes separately so a missing interaction cannot be mistaken for a saving.
 
 ## Simulation time
+
+The WebAssembly solver processes two adjacent wet faces together in double precision. A shared cell receives the first flux before the second is subtracted. Walls and dry fronts still use the scalar equations. The spring packs its waterline and both tracers directly from solver memory. The survey worker returns rock layers only across surveyed contact regions, allowing short gaps between cells. In the full island fixture this reduced the reply fields from 5,475,216 to 4,043,912 bytes. The main thread unpacks them in reusable blocks. These byte counts exclude the input and dirty bounds.
 
 On desktop and handheld browsers with WebAssembly, workers and at least four logical processors, the default pipeline runs one fixed cove survey at a time. The three local basins still advance before each draw. The worker receives the foam and current basin boundaries and solves the full fixed survey including wet stone. Its history persists across consecutive jobs. Rock splashes and bubbles arriving after dispatch are applied after the result. The next available frame presents the survey, so the distant field and contact textures can trail the local water by one or more frames.
 
