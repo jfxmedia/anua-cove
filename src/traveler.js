@@ -97,7 +97,7 @@ export function traveler(world, env, loaded, u) {
   const place = strides(world, legs)
   const jump = {}
   const axes = armAxes(legs)
-  const guard = foliageGuard(env.brush, joints, legs[0], axes[0])
+  const guard = foliageGuard(env.brush, joints, legs, axes)
   const swingArms = jumpArms(legs, axes)
   const applyTake = armTakes(legs)
   const armTarget = new Q(),
@@ -177,6 +177,7 @@ export function traveler(world, env, loaded, u) {
     const landWeight = 1 - p.swimBlend
     const { load, drive: thrust, reach, tuck } = jump
     const brace = jump.brace
+    const surge = (p.surge || 0) * (1 - reach) * landWeight
     const gait = p.stride * (1 - reach) * landWeight
     const phi = (tau * p.gaitDistance) / 1.5
     const jog = p.running * gait,
@@ -229,8 +230,8 @@ export function traveler(world, env, loaded, u) {
         0.058 * reach +
         0.218 * tuck +
         0.069 * push +
-        0.15 * jump.catch +
-        0.025 * wade - .036 * settle + 0.007 * acceleration +
+        0.15 * jump.catch + 0.14 * jump.prepare +
+        0.025 * wade + 0.115 * surge - .036 * settle + 0.007 * acceleration +
         0.009 * acceleration * gait + 0.265 * climbLoad - 0.102 * brake) *
       landWeight
     const twist =
@@ -268,7 +269,7 @@ export function traveler(world, env, loaded, u) {
       -0.009 * bank - 0.014 * sway,
     )
     Head.rotation.set(
-      0.028 + 0.44 * lean + 0.22 * pitch + 0.009 * sin(time * 1.54) - 0.072 * tuck,
+      0.028 + 0.44 * lean + 0.22 * pitch + 0.009 * sin(time * 1.54) - 0.072 * tuck - 0.16 * jump.prepare,
       0.36 * view + 0.052 * swing + 0.032 * turn + .009 * lag,
       -0.033 * bank - 0.027 * sway - .013 * weight,
     )
@@ -302,11 +303,11 @@ export function traveler(world, env, loaded, u) {
       0.004 * breath -
       strideDrop * gait -
       (runDrop - strideDrop) * jog -
-      0.182 * brace -
+      0.182 * brace - 0.076 * surge -
       0.147 * load -
       0.042 * tuck +
       0.046 * jump.roll -
-      0.022 * jump.catch +
+      0.022 * jump.catch - 0.042 * jump.prepare +
       bed - 0.032 * climbLoad - 0.067 * brake
     // Reach down progressively while the upper foot is still loaded.
     // Work in world heights so crossing a triangle edge doesn't instantly
@@ -433,7 +434,8 @@ export function traveler(world, env, loaded, u) {
       swingArms(p, i, jump, lean, armReach * landWeight * free)
       applyTake(p, i, gait * (1 - follow), free, jump, landWeight)
       // Free the arms a little for lateral balance on the way down.
-      arm.rotateZ(sign * 0.12 * brake * free)
+      arm.rotateZ(sign * (0.12 * brake + 0.37 * surge) * free)
+      elbow.rotateX(0.28 * surge * free)
       // Small delayed wrist response survives the mocap layer.
       hand.rotateX(free * (sign * .047 * lag - .082 * brace + .05 * settle + .012 * rest * breath))
       // Let the fingertips lead the grip. The right hand opens as the
@@ -448,7 +450,9 @@ export function traveler(world, env, loaded, u) {
     hipHeight = pelvis + origin
     Hips.position.y = pelvis
     legs.forEach(solve)
-    guard(p, time, y)
+    const shield = guard(p, time, y)
+    Neck.rotateX(-0.12 * shield)
+    Head.rotateX(-0.09 * shield)
     if (p.climb) {
       climbPose(p.climb)
       if (catching && catching.time < catching.catchDuration) {
@@ -458,7 +462,7 @@ export function traveler(world, env, loaded, u) {
       }
       soles.set(100, 100, 100, 100)
     } else if (p.swimBlend > 0) {
-      swimPose(p, y, time)
+      swimPose(p, y, time, turn)
       // Existing stroke tracks have two shared hinges. Supply all digits
       // at the same stroke phase, including during a transition into a dive.
       const t = p.stroke % 1

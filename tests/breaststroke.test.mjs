@@ -280,3 +280,59 @@ test('the two hand loads and the delayed foot loads occur on opposite ends of th
   assert.equal(rest.length, 2)
   assert(rest[0].power < pull[0].power)
 })
+
+test('turning leads with the head, banks the shoulders and redirects thrust over time', () => {
+  for (const sign of [-1, 1]) {
+    const { p, point, rig } = setup()
+    rig.update(p, 0, true)
+    p.yaw = sign * Math.PI / 2
+    p.move(input, 0.06, 0.06)
+    rig.update(p, 0.06, true)
+    assert(-p.vz > Math.abs(p.vx), 'early thrust still follows the old heading')
+    p.move(input, 0.13, 0.19)
+    rig.update(p, 0.19, true)
+    assert(sign * (point('ArmR').y - point('ArmL').y) > 0.025)
+    assert(sign * rig.actor.getObjectByName('Head').rotation.z > 0.08)
+    p.move(input, 1, 1.19)
+    assert(-sign * p.vx > 0.8 && Math.abs(p.vz) < 0.2)
+    rig.dispose()
+  }
+})
+
+test('a rising wave loads a standing wader and the guard settles in calm water', () => {
+  const { p, point, rig } = setup()
+  p.reset()
+  const idle = { forward: 0, side: 0 }
+  const level = p.y - 1.62 + 0.42
+  p.surface = (x, z, t) => level + Math.min(0.44, Math.max(0, t))
+  p.move(idle, 0.45, 0.45)
+  rig.update(p, 0.45, true)
+  const low = point('Hips').y
+  const spread = point('HandR').distanceTo(point('HandL'))
+  assert(p.surge > 0.8 && !p.swimming)
+  p.move(idle, 1.6, 2.05)
+  rig.update(p, 2.05, true)
+  assert(p.surge < 0.01 && point('Hips').y > low + 0.05)
+  assert(point('HandR').distanceTo(point('HandL')) < spread - 0.18)
+  rig.dispose()
+})
+
+test('falling into deep water keeps the hips above the bed as the splash starts', () => {
+  const hits = []
+  const { p, point, rig } = setup(() => 0, (...hit) => hits.push(hit))
+  const idle = { forward: 0, side: 0 }
+  p.move(idle, 0.01, 0.01)
+  const lift = p.depth - 1.08
+  assert(lift > 0.45)
+  Object.assign(p, {
+    airborne: true, swimming: false, swimBlend: 0, swimTilt: 0,
+    lift, vy: -4.8, y: 0.54, launchSpeed: 3.32,
+  })
+  rig.update(p, 0.01, true)
+  const hip = point('Hips').y
+  p.move(idle, 1 / 60, 0.01 + 1 / 60)
+  rig.update(p, 0.01 + 1 / 60, true)
+  assert(p.swimming && !p.airborne && hits.at(-1)[3] > 0.85)
+  assert(Math.abs(point('Hips').y - hip) < 0.15)
+  rig.dispose()
+})
