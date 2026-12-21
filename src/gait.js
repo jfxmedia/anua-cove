@@ -55,14 +55,19 @@ export function caution(p) {
 export function stepLength(p) {
   const speed = Math.hypot(p.vx, p.vz)
   const level = 0.48 + 0.38 * smooth(0.12, 2.32, speed) + 0.36 * p.running
-  return level * (1 - 0.19 * caution(p))
+  return level * (1 - 0.19 * caution(p)) * (1 - 0.2 * (p.pivot ?? 0))
 }
+
+// Avoid projecting a whole stride down a direction the hips are leaving.
+// Physics and animation use the same distance to predict the next contact.
+export const projectedStep = (p) => stepLength(p) * (1 - 0.86 * (p.pivot ?? 0))
 
 export function footLead(p) {
-  return 0.49 * stepLength(p) - 0.3 * p.running
+  // Bring the next heel closer under the hip during a change of direction.
+  return (0.49 * stepLength(p) - 0.3 * p.running) * (1 - 0.76 * (p.pivot ?? 0))
 }
 
-export const footWidth = (p) => 0.084 - 0.028 * p.running
+export const footWidth = (p) => 0.084 - 0.028 * p.running + 0.052 * (p.pivot ?? 0)
 
 // Recovery from toe release to the next heel strike. Cubic interpolation
 // keeps the heel moving through the keys. The two paths are shaped from

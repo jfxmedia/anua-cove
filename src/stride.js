@@ -1,5 +1,5 @@
 import { capture } from './capture.js'
-import { recovery, stepLength, footLead, footWidth } from './gait.js'
+import { recovery, projectedStep, footLead, footWidth } from './gait.js'
 import * as T from 'three'
 import { clamp, smooth } from './coast.js'
 import { contactOffset, stepHeight } from './rock-floor.js'
@@ -108,10 +108,13 @@ export function strides(world, legs) {
       p.swimBlend > 0.98
     const c = cos(p.heading),
       s = sin(p.heading)
-    const stopped = p.stride < 0.09 || (p.stride < 0.82 && hypot(p.vx, p.vz) < 0.33)
+    // Velocity passes through zero in a reversal. Starting the idle return
+    // there drops a raised foot and restarts the swing on the next frame.
+    const stopped = p.stride < 0.09 || (!p.steering && p.stride < 0.82 && hypot(p.vx, p.vz) < 0.33)
     const cycle = p.gaitDistance / 1.5
     const jog = p.running
-    const stride = 2 * stepLength(p)
+    const turning = p.pivot ?? 0
+    const stride = 2 * projectedStep(p)
     const leadDistance = footLead(p)
     const width = footWidth(p)
     const grade = p.grade ?? 0
@@ -150,6 +153,7 @@ export function strides(world, legs) {
         leg.returnTime = -1
         leg.active = false
         leg.kick = leg.roll = leg.bend = 0
+        leg.catchUp = false
         leg.strike = 0
       }
       if (plant && plant !== leg.plant) {
@@ -160,6 +164,9 @@ export function strides(world, legs) {
         leg.resting = wasFlying && stopped
         leg.returnTime = -1
       }
+      const oldX = pose.x,
+        oldZ = pose.z
+      if (p.swimming) leg.catchUp = false
       leg.progress = 0
       let kick = 0,
         roll = 0,
@@ -255,30 +262,18 @@ export function strides(world, legs) {
         } else Object.assign(pose, anchor)
         leg.active = false
       } else {
-        if (leg.returnTime >= 0) {
+        const interrupted = leg.returnTime >= 0
+        if (interrupted) {
           Object.assign(anchor, pose)
           leg.returnTime = -1
         }
-        // During a hard reversal pivot the loaded foot about the ball
-        // until the free foot lands. Never start two walking swings at once.
-        const dx = anchor.x - p.x,
-          dz = anchor.z - p.z
-        const turn = angle(p.heading - anchor.heading)
-        const overreach = hypot(dx, dz) > 0.59 && Math.abs(anchor.y - ground) < 0.06
-        if (!leg.active && f < push && (Math.abs(turn) > 0.64 || overreach)) {
-          const yaw = anchor.heading + clamp(turn, -14 * dt, 14 * dt)
-          const x = dx + 0.081 * (sin(yaw) - sin(anchor.heading))
-          const z = dz + 0.081 * (cos(yaw) - cos(anchor.heading))
-          const lateral = clamp(sign * (x * c - z * s), 0.055, 0.32) * sign
-          const length = clamp(x * s + z * c, -0.45, 0.55)
-          const targetX = lateral * c + length * s,
-            targetZ = -lateral * s + length * c
-          const weight = min(1, (3.7 * dt) / max(0.001, hypot(targetX - dx, targetZ - dz)))
-          seat(anchor, height, p.x + mix(dx, targetX, weight), p.z + mix(dz, targetZ, weight), yaw)
-        }
         if (!leg.active && f >= push) {
           leg.active = true
-          leg.start = leg.resting || f - push > 0.13 ? min(f, 0.95) : push
+          // Restart from the actual shoe, not a point a quarter of the way
+          // through the swing. Keep any remaining lift from the interrupted
+          // return until the new trajectory overtakes it.
+          leg.start = interrupted || wasFlying || leg.resting || f - push > 0.13 ? f : push
+          leg.startLift = interrupted ? leg.kick : 0
           leg.startRoll = leg.roll
           leg.landingSwing = p.landedAgo < 0.06
           Object.assign(depart, pose)
@@ -335,12 +330,18 @@ export function strides(world, legs) {
           blend(pose, depart, target, path[0] - shift * path[0] * (1 - path[0]))
           lift = sin(PI * arc)
           const wade = smooth(0.025, 0.67, p.depth)
-          const fold = leg.landingSwing ? 0.5 : 1
+          // A partial step after braking has less time to clear the water.
+          const fold = leg.landingSwing ? 0.5 : smooth(0, 0.2, 1 - leg.start)
           kick = path[1] * fold + lift * (0.136 * wade + min(0.08, max(0, rise) * 0.22))
           const heelArc = capture(i ? 'Rheel' : 'Lheel', cycle, jog)
           kick += lift * fold * ((0.028 + 0.066 * jog) * (heelArc - 0.38) + 0.04 * wade * (1 - arc))
           const margin = 0.018 + edge * (rise < 0 ? 0.013 : 0.045)
-          kick = max(kick, 0.022 * lift, clearance(leg, arc) - pose.y + margin * lift)
+          kick = max(
+            kick,
+            leg.startLift * (1 - smooth(0, 0.46, t)),
+            0.022 * lift,
+            clearance(leg, arc) - pose.y + margin * lift,
+          )
           roll = path[2] + (leg.startRoll + 0.64 + 0.2 * jog) * (1 - smooth(0, 0.39, arc))
           leg.touch = strike(target.y)
           roll += (leg.touch - strikeAngle) * smooth(0.55, 1, arc)
@@ -357,6 +358,55 @@ export function strides(world, legs) {
           bend = leg.resting ? 0 : toe
         }
         leg.resting = false
+      }
+      // Keep both the heel and toe on their side of the current body
+      // frame. Old world-space anchors, swing targets and stop poses can
+      // all be on the wrong side by the time a reversal reaches midstance.
+      if (!p.climb && !p.swimming) {
+        const turn = angle(pose.heading - p.heading)
+        const yaw = clamp(turn, -0.44, 0.44)
+        const turnStep = (turning > 0.04 || leg.catchUp) && !reset && !p.airborne
+        // A last-moment change of landing must not teleport the ankle.
+        // Finish the adjustment even after the turn signal decays.
+        leg.catchUp = false
+        if (turnStep) {
+          const distance = hypot(pose.x - oldX, pose.z - oldZ)
+          const limit = (4.6 + 4.6 * jog) * dt
+          if (distance > limit) {
+            leg.catchUp = true
+            pose.x = mix(oldX, pose.x, limit / distance)
+            pose.z = mix(oldZ, pose.z, limit / distance)
+          }
+        }
+        // With a loaded heel, change shoe direction about the ball.
+        const swivel = turn !== yaw && !leg.active && !p.airborne && leg.returnTime < 0 ? 0.096 : 0
+        const dx = pose.x - p.x + swivel * (sin(p.heading + yaw) - sin(pose.heading))
+        const dz = pose.z - p.z + swivel * (cos(p.heading + yaw) - cos(pose.heading))
+        const across = sign * (dx * c - dz * s)
+        const along = dx * s + dz * c
+        // Half width plus the lateral projection of the longer toe end.
+        const margin = 0.055 + 0.14 * Math.abs(sin(yaw))
+        const side = clamp(across, margin, 0.32)
+        const overreach = !leg.active && !p.airborne && Math.abs(pose.y - ground) < 0.06 &&
+          hypot(dx, dz) > 0.59
+        const reach = turnStep || overreach ? clamp(along, -0.49, 0.52) : along
+        if (side !== across || yaw !== turn || reach !== along || leg.catchUp) {
+          const x = p.x + sign * side * c + reach * s
+          const z = p.z - sign * side * s + reach * c
+          const y = pose.y
+          pose.x = NaN // invalidate the cached plane after adjusting a swing
+          seat(pose, height, x, z, p.heading + yaw)
+          // Preserve clearance over the old tread early in the swing,
+          // then settle onto the actual plane before the plant takes over.
+          if (p.airborne) pose.y = y
+          else if (leg.active) pose.y += max(0, y - pose.y) * (1 - smooth(0.55, 1, leg.progress))
+          else if (leg.returnTime < 0 && !leg.catchUp) Object.assign(anchor, pose)
+        }
+      }
+      if (!p.airborne && !p.swimming && !p.climb) {
+        kick += 0.1 * turning * lift
+        roll *= 1 - 0.62 * turning
+        bend *= 1 - 0.62 * turning
       }
       leg.lift = lift
       leg.kick = kick
@@ -392,7 +442,7 @@ export function strides(world, legs) {
         angles.x = mix(angles.x, leg.pitch, w)
       }
       leg.toe.rotation.x = bend * (1 - p.swimBlend)
-      if (!p.airborne && kick < 0.022) {
+      if (!p.airborne && !leg.catchUp && kick < 0.022) {
         soles.setComponent(2 * i, pose.x)
         soles.setComponent(2 * i + 1, pose.z)
       }

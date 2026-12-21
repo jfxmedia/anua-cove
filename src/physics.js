@@ -1,4 +1,4 @@
-import { stepLength, footLead, footWidth, terrainGait, caution } from './gait.js'
+import { stepLength, projectedStep, footLead, footWidth, terrainGait, caution } from './gait.js'
 import {
   standingHeight,
   trackRock,
@@ -74,7 +74,7 @@ export function resolve(p, colliders, pad = radius, floor) {
 function nextPlant(p, remaining, floor) {
   const side = p.step % 2 ? 1 : -1
   const shift = side * footWidth(p)
-  const lead = footLead(p) + Math.max(0, remaining) * stepLength(p)
+  const lead = footLead(p) + Math.max(0, remaining) * projectedStep(p)
   const c = cos(p.heading),
     s = sin(p.heading)
   const x = p.x + shift * c - lead * s,
@@ -112,6 +112,8 @@ export class Walker {
       yaw: -0.027,
       pitch: -0.146,
       heading: -0.027,
+      pivot: 0,
+      steering: false,
       airborne: false,
       launchIn: 0,
       pushTime: 0,
@@ -205,6 +207,7 @@ export class Walker {
       c = cos(this.yaw),
       s = sin(this.yaw)
     const eta = this.surface(x0, z0, time)
+    this.steering = hypot(forward, side) > 0.05
     if (this.climb) {
       terrainGait(this, 0, 0, 0, 0, dt)
       this.throwTime += dt
@@ -221,8 +224,12 @@ export class Walker {
       this.jumpSource = null
       propulsion(this, forward, side, fast, dt, time)
     } else {
+      // Brake into a cut. Keep steering responsive, but do not accelerate
+      // to a full sprint backwards while the hips still face the old way.
+      const turnLoad = this.airborne ? 0 : this.pivot
+      const speed = (fast ? 3.54 : 2.32) * (1 - 0.49 * turnLoad)
       const factor =
-          ((fast ? 3.54 : 2.32) * (1 - (this.airborne ? 0 : 0.28 * caution(this)))) /
+          (speed * (1 - (this.airborne ? 0 : 0.28 * caution(this)))) /
           (1 + clamp(this.depth - this.lift) * 0.96) /
           Math.max(1, hypot(forward, side)),
         // Coasting off any support retains horizontal momentum through the
@@ -255,12 +262,23 @@ export class Walker {
     // torso with the stroke, not the resulting drift over the seabed.
     let direction = this.heading
     if (this.swimming) {
-      if (hypot(forward, side) > 0.05) direction = this.yaw + Math.atan2(-side, forward)
+      if (this.steering) direction = this.yaw + Math.atan2(-side, forward)
     } else if (moving > 0.06) direction = Math.atan2(x0 - this.x, z0 - this.z)
     const target = this.throwTime < 0.38 ? this.yaw : direction
     const arc = target - this.heading
-    const rotation = Math.atan2(sin(arc), cos(arc)) * (1 - exp(-dt * (this.throwTime < 0.38 ? 26 : 15)))
-    this.heading += this.swimming ? clamp(rotation, -5.4 * dt, 5.4 * dt) : rotation
+    let delta = Math.atan2(sin(arc), cos(arc))
+    // At a dead reversal either arc is valid. Open toward the trailing
+    // leg so the planted foot stays outside instead of crossing the shin.
+    if (!this.swimming && this.throwTime >= 0.38 && Math.abs(delta) > Math.PI - 0.04)
+      delta = (this.gaitDistance % 1.5 < 0.75 ? 1 : -1) * Math.abs(delta)
+    const rotation = delta * (1 - exp(-dt * (this.throwTime < 0.38 ? 26 : 15)))
+    // Keep control response immediate while the pelvis turns through the
+    // reversal. Otherwise the first frame alone can rotate a knee 80°.
+    const limit = (this.swimming ? 5.4 : 10) * dt
+    const yawStep = clamp(rotation, -limit, limit)
+    this.heading += yawStep
+    const pivot = this.swimming ? 0 : clamp((Math.abs(yawStep) / dt - 2) / 7)
+    this.pivot += (pivot - this.pivot) * (1 - exp(-dt * (pivot > this.pivot ? 24 : 9)))
     this.stride += (clamp(moving * 1.34) - this.stride) * (1 - exp(-dt * 14))
     this.running += (clamp((moving - 2.35) / 1.08) - this.running) * (1 - exp(-dt * 10))
     this.distance += travelled
@@ -318,7 +336,8 @@ export class Walker {
       } else if (this.launchIn === 0) {
         this.strideMetres += travelled
         // Start from mid-stance, so the first step only needs half a stride.
-        if (this.stride < 0.025 && moving < 0.025) this.gaitDistance = this.step * 0.75 + 0.35
+        if (!this.steering && this.stride < 0.12 && moving < 0.08)
+          this.gaitDistance = this.step * 0.75 + 0.35
         else this.gaitDistance += (0.75 * travelled) / stepLength(this)
       }
       // Fast absorption followed by slower extension out of the landing.
