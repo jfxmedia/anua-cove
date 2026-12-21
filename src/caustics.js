@@ -101,7 +101,8 @@ void main(){
  // Sand resolves the moving foam at much finer resolution than this
  // grid. Hand off gradually, retaining clear-water refraction and wakes.
  float resolved=film.z*(1.-smoothstep(.14,.42,column));
- float foam=mix(shoreRead(shoreMap,p,0.).g*shoreMask(st),film.x,film.z);
+ float foam=film.x;
+ if(film.z<1.)foam=mix(shoreRead(shoreMap,p,0.).g*shoreMask(st),film.x,film.z);
  float broken=max(breakerStrength(wave,column,bed),film.y);
  float cover=max(foam,broken)*(1.-resolved);
  float facing=clamp(dot(n,sun)/max(.20,sun.y),0.,1.35);
@@ -122,7 +123,7 @@ void main(){
 export const receiveGLSL = `
 uniform sampler2D causticMap;
 uniform vec2 causticCenter;
-uniform float causticQuality;
+uniform float causticQuality,causticBias;
 float solarFocus(vec3 p,float d,float facing){
  if(causticQuality<.5||d<=.003||facing<=.001)return 1.;
  vec2 uv=(p.xz-causticCenter+vec2(16.,21.))/vec2(32.,40.);
@@ -137,7 +138,7 @@ float solarFocus(vec3 p,float d,float facing){
  // Roll off peak brightness across overlapping, unresolved ray folds.
  float spread=.18+.94*smoothstep(.35,2.75,d);
  float lod=clamp(log2(max(1.,length(p-cameraPosition)*.21))+spread,0.,3.5);
- float radiance=textureLod(causticMap,uv,lod+.32).r*6.;
+ float radiance=textureLod(causticMap,uv,lod+.32+causticBias).r*6.;
  float excess=max(.0,radiance-1.);
  return mix(1.,max(.24,radiance-.29*excess*excess/(.59+excess)),amount*.83);
 }`

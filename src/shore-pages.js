@@ -77,6 +77,53 @@ float shoreMask(vec3 st){
 }
 `
 
+// Partition the fixed survey into at most four upload rectangles once
+// at load. Minimise transferred texels, including holes between active
+// rows, rather than giving the narrow spring the full beach width.
+export function surveyBands(cells, width, height) {
+  const rows = shoreRows(cells, width, 1, height)
+  const active = []
+  rows.forEach((r, y) => {
+    if (r) active.push({ ...r, start: y })
+  })
+  const n = active.length
+  const cost = new Float64Array(n + 1).fill(Infinity)
+  cost[0] = 0
+  const cuts = []
+  for (let slot = 0; slot < Math.min(n, 4); slot++) {
+    const cut = new Uint32Array(n + 1)
+    // Descending ends keep every shorter prefix at the prior budget.
+    for (let end = n; end > slot; end--) {
+      const box = { ...active[end - 1] }
+      let best = Infinity
+      for (let i = end - 1; i >= slot; i--) {
+        const r = active[i]
+        extend(box, r.x, r.start, r.width, 1)
+        const area = cost[i] + box.count * box.width
+        if (area < best) {
+          best = area
+          cut[end] = i
+        }
+      }
+      cost[end] = best
+    }
+    cuts.push(cut)
+  }
+  const spans = []
+  let end = n
+  for (let slot = cuts.length - 1; slot >= 0; slot--) {
+    const first = cuts[slot][end]
+    const box = { ...active[first], slot }
+    for (let i = first + 1; i < end; i++) {
+      const r = active[i]
+      extend(box, r.x, r.start, r.width, 1)
+    }
+    spans.unshift(box)
+    end = first
+  }
+  return spans
+}
+
 // Sort only exterior cells into contiguous strips. No allocation when the
 // eye moves. A margin beyond the wake and spray gives the foam time to form.
 export function sectors(cells, pageSize) {
@@ -155,22 +202,14 @@ export function sectors(cells, pageSize) {
       for (const block of [home, ...blocks]) {
         const part = cells.slice(block.start, block.start + block.count)
         block.layer = block === home ? 0 : 1
-        // Keep the inlet and tapered offshore rows separate from the
-        // widest stretch of the beach. No per-pixel scan during play.
-        if (block === home) {
-          const height = Math.ceil(rows / 8)
-          const spans = shoreRows(part, width, height, 8)
-          spans.forEach((r, i) => {
-            if (r) r.start += i * height
-          })
-          block.water = spans.filter(Boolean)
-        } else block.water = shoreRows(part, width, rows, 2).slice(1).filter(Boolean)
+        if (block === home) block.water = surveyBands(part, width, rows)
+        else block.water = shoreRows(part, width, rows, 2).slice(1).filter(Boolean)
       }
       this.indexed = true
     },
-    select(p) {
+    select(p, inland = false) {
       ranges.length = 0
-      const cove = !p || (Math.abs(p.x) < 32 && p.z > -22 && p.z < 34)
+      const cove = !p || (!inland && Math.abs(p.x) < 32 && p.z > -22 && p.z < 34)
       // In the inlet, the offshore overlap mostly contains submerged cells.
       // Warm the exterior page before its first observable breaking front.
       const nearOuter = !p || !cove || p.z < -12 || blocks.some(nearBreaker, p)
@@ -191,7 +230,7 @@ export function sectors(cells, pageSize) {
 
 // A texture can go unused across multiple ticks. Union all pending rows
 // until the renderer consumes its layer updates, including off-grid foam.
-export function markRows(texture, layer, start, count, x = 0, width = texture.image.width) {
+export function markRows(texture, layer, start, count, x = 0, width = texture.image.width, slot) {
   const spans = (texture.userData.updateRows ??= [])
   // The exterior page can receive many wandering blocks, so keep it
   // merged. Rock history uses two boxes per layer from the native solver.
@@ -201,11 +240,11 @@ export function markRows(texture, layer, start, count, x = 0, width = texture.im
     for (const box of boxes) box.count = 0
     texture.addLayerUpdate(layer)
   }
-  // Merge similar widths offshore and along the narrow spring, bounding
-  // the main survey to four writes per layer rather than eight.
+  // Indexed survey writes keep their planned slot. Stray foam marks
+  // and stone history union with a nearby box until the next draw.
   const eighth = Math.floor(start / Math.ceil(texture.image.height / 8))
   const band = split ? Math.min(3, Math.max(0, eighth - 1)) : +(start >= texture.image.height / 2)
-  const span = boxes[layer % 2 ? 0 : band]
+  const span = boxes[slot ?? (layer % 2 ? 0 : band)]
   if (span.count) extend(span, x, start, width, count)
   else {
     span.x = x
@@ -222,7 +261,7 @@ export function uploadPage(texture, active, bands = 1) {
       for (const block of active.ranges) {
         for (const span of block.water) {
           for (let band = 0; band < bands; band++)
-            markRows(texture, band * 2 + block.layer, span.start, span.count, span.x, span.width)
+            markRows(texture, band * 2 + block.layer, span.start, span.count, span.x, span.width, span.slot)
         }
       }
     } else {

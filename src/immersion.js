@@ -22,6 +22,7 @@ export const volumeGLSL =
 uniform mat4 eyeToWorld;
 uniform sampler2D causticMap;
 uniform vec2 causticCenter;
+uniform float causticBias;
 #ifdef STUDY_VOLUME
 uniform bool studyOn;
 #else
@@ -46,13 +47,19 @@ vec3 submergedScene(vec3 c,vec2 uv,float z){
  vec3 transmission=exp(-.5*extinction*spacing);
  vec3 stepTrans=transmission*transmission;
  vec3 shafts=vec3(0.);
+ vec2 beamSlope=beam.xz/max(.32,-beam.y);
  for(int j=0;j<steps;j++){
     float travel=spacing*(.5+float(j));
     vec3 pt=cameraPosition+ray*travel;
-    vec2 focus=pt.xz+beam.xz*max(0.,2.25+pt.y)/max(.32,-beam.y);
+    vec2 focus=pt.xz+beamSlope*max(0.,2.25+pt.y);
     vec2 st=(focus-causticCenter+vec2(16.,21.))/vec2(32.,40.);
     float edge=max(abs(st.x-.5),abs(st.y-.5));
-    float f=textureLod(causticMap,st,2.).r*6.;
+    // The square footprint has zero weight beyond the projector.
+    if(edge>=.5){
+      transmission*=stepTrans;
+      continue;
+    }
+    float f=textureLod(causticMap,st,2.+causticBias).r*6.;
     float depth=max(.0,eyeDepth-ray.y*travel);
     float focusLight=max(0.,f-(studyOn?.79:.56))*(1.-smoothstep(.37,.50,edge));
     shafts+=focusLight*exp(-(studyOn?.19:.17)*depth)*transmission;

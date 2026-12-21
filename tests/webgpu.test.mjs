@@ -235,3 +235,24 @@ test('GPU timestamp collection stays disabled on unsupported adapters', () => {
   assert.equal(timer.begin(), null)
   assert.equal(timer.writes(), undefined)
 })
+
+test('growing a tile output rebuilds even runs at the same offset', () => {
+  const mesh = {
+    geometry: { index: { array: new Uint32Array(65536) }, drawRange: { count: 3000 } },
+    _multiDrawCount: 2,
+    _multiDrawStarts: [0, 9000 * 4],
+    _multiDrawCounts: [1500, 1500],
+  }
+  const plan = tilePlan(mesh)
+  const cold = plan.update(4096, true)
+  assert(cold.first + 3000 <= 4096)
+  assert.equal(plan.update(4096).groups, 0)
+  mesh._multiDrawCounts[1] = 6000
+  mesh.geometry.drawRange.count = 7500
+  const grown = plan.update(8192, true)
+  assert(grown.first + 7500 <= 8192)
+  let copied = 0
+  for (let i = 0; i < grown.groups; i++) copied += plan.table[3 * i + 2]
+  assert.equal(copied, 7500)
+  assert.equal(plan.update(8192).groups, 0)
+})

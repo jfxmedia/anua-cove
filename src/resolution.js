@@ -12,6 +12,16 @@ export const effectScales = Object.freeze({
   economy: Object.freeze({ mirror: 0.34, lighting: 0.5, caustics: 800 }),
 })
 
+// Size the world-space ray grid only on a scene resize, never on a camera
+// turn or a waterline crossing. Use coarse steps to avoid rebuilding it on
+// every small browser resize. The Full reference is independent of display size.
+export function projectorWidth(effects, width, height) {
+  if (effects === effectScales.full) return effects.caustics
+  const pixels = width * height
+  const tier = pixels < 400000 ? 0 : pixels < 1000000 ? 1 : pixels < 2000000 ? 2 : 3
+  return effects === effectScales.balanced ? 640 + tier * 128 : 512 + tier * 96
+}
+
 export function readEffects(storage, handheld) {
   try {
     const value = storage?.getItem(effectsKey)

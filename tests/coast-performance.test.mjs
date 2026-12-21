@@ -81,16 +81,16 @@ test('Auto lowers secondary targets first and respects a fixed scene size', () =
   assert.equal(auto.effects, 'full')
 })
 
-test('reduced reflections and sun ranges are restored for the eye and Full', () => {
+test('low plants use per-pass ranges and restore all instances and fades on Full', () => {
   const mesh = new T.InstancedMesh(
     new T.BoxGeometry(),
     new T.ShaderMaterial({
       name: 'blade',
       defines: { FOLIAGE: 1, FLEX: 1, RANGE_FADE: 1 },
     }),
-    3,
+    4,
   )
-  for (const [i, d] of [2, 10, 19].entries()) {
+  for (const [i, d] of [2, 10, 19, 25].entries()) {
     mesh.setMatrixAt(i, new T.Matrix4().makeTranslation(0, 0, -d))
     mesh.setColorAt(i, new T.Color(1, 1, 1))
   }
@@ -99,17 +99,18 @@ test('reduced reflections and sun ranges are restored for the eye and Full', () 
   const c = new T.PerspectiveCamera(70, 1, 0.1, 50)
   c.updateMatrixWorld()
   const vis = sceneryVisibility(mesh, new T.Vector3(0, 1, 0))
-  for (const reduced of [true, false]) {
+  for (const reduced of [false, true, false]) {
     vis.cameras(c, c, true, null, c.position, reduced)
-    for (const [layer, n] of [
-      [3, 2],
-      [2, 1],
-      [0, 3],
+    for (const [layer, n, radius] of [
+      [3, 2, 16],
+      [2, 1, 6],
+      [0, 3, 22],
     ]) {
       vis.prepare(c, layer)
-      assert.equal(mesh.count, reduced ? n : 3)
+      assert.equal(mesh.count, reduced ? n : 4)
+      assert.equal(mesh.userData.fadeSphere.w, reduced ? radius : 30)
+      assert.equal(mesh.instanceMatrix.array[14], -2)
     }
-    assert.equal(mesh.userData.fadeSphere.w, 30)
   }
 })
 

@@ -143,13 +143,17 @@ vec3 gatherLocal(vec2 uv,float logDepth,out float detail){
  // an RGBA8 step and the full depth filter before skipping all nine
  // contact reads. The atmospheric terms still need every field tap.
  bool contact=logDepth<log2(17.)*.11+.5/255.+.013;
+ // The spatial Gaussian separates exactly. Share the three weights
+ // on each axis across all nine taps, keeping the per-tap depth test.
+ vec3 dx=(origin.x-grid.x)+vec3(-1.,0.,1.);
+ vec3 dy=(origin.y-grid.y)+vec3(-1.,0.,1.);
+ vec3 wx=exp2(-.91*dx*dx),wy=exp2(-.91*dy*dy);
  float total=.0001;
  for(int i=0;i<9;i++){
   vec2 off=origin+vec2(i%3-1,i/3-1);
   vec2 tap=off*lightPixel;
   vec4 q=textureLod(lightField,tap,0.);
-  vec2 delta=off-grid;
-  float spatial=exp2(-.91*dot(delta,delta));
+  float spatial=wx[i%3]*wy[i/3];
   float dz=logDepth-q.b;
   float w=spatial*(1.-smoothstep(.0022,.013,abs(dz)));
   // Subpixel leaflets can miss all nine depth matches. The *air*

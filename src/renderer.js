@@ -21,7 +21,7 @@ import { groundCover } from './understory.js'
 import { plant } from './vegetation.js'
 import { lightField } from './light-field.js'
 import { waterSettings } from './quality.js'
-import { effectScales } from './resolution.js'
+import { effectScales, projectorWidth } from './resolution.js'
 import { irradiance } from './irradiance.js'
 import { exposure } from './exposure.js'
 import { rockGrit } from './rock-grit.js'
@@ -60,6 +60,7 @@ export function createView(renderer, loaded) {
   u.bigBlend = uniform(0)
   u.advancedLight = uniform(true)
   u.causticMap = uniform(null)
+  u.causticBias = uniform(0)
   u.causticQuality = uniform(waterSettings.caustics)
   u.mirrorDetail = uniform(waterSettings.reflections)
   u.seaMist = uniform(waterSettings.mist)
@@ -163,6 +164,7 @@ export function createView(renderer, loaded) {
     lastPos = new T.Vector3(100, 0, 0),
     lastRot = new T.Quaternion()
   let effects = effectScales.full
+  let sunGrid = effects.caustics
   function resize(width, height, aspect, outputWidth = width, outputHeight = height, preset = 'full') {
     effects = Object.hasOwn(effectScales, preset) ? effectScales[preset] : effectScales.full
     if (renderer.domElement.width !== outputWidth || renderer.domElement.height !== outputHeight)
@@ -172,6 +174,10 @@ export function createView(renderer, loaded) {
     camera.fov = aspect < 1 ? Math.min(91, 64 / Math.pow(aspect, 0.47)) : 64
     camera.updateProjectionMatrix()
     base.setSize(width, height)
+    sunGrid = projectorWidth(effects, width, height)
+    // Scale the filter footprint in metres with the map's texel density.
+    // Leave some low-pass filtering at small sizes to suppress sparkling.
+    u.causticBias.value = Math.max(-0.55, Math.min(0, Math.log2(sunGrid / 1024)))
     lighting.resize(width, height, effects.lighting)
     metering.resize(width, height, outputWidth, outputHeight)
     const sc = effects.mirror
@@ -286,7 +292,7 @@ export function createView(renderer, loaded) {
     sample?.mark('shadows')
     shadows.render(renderer, hour, visibility, observer)
     sample?.mark('caustics')
-    caustics.render(renderer, visibility, observer, effects.caustics)
+    caustics.render(renderer, visibility, observer, sunGrid)
     water.cull(visibility.eye)
     if (refresh) {
       sample?.mark('mirror')

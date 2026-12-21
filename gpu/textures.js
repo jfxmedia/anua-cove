@@ -153,8 +153,11 @@ export function textureStore(device, timer) {
       cleanup.push(image)
       return image
     }
-    const formats = rt.textures.map(formatOf)
-    const colors = rt.textures.map((t, i) => {
+    // The two sun passes need fragment discard for leaf silhouettes,
+    // but no colour output. Keep the comparison depth attachment alone.
+    const attachments = rt.depthOnly ? [] : rt.textures
+    const formats = attachments.map(formatOf)
+    const colors = attachments.map((t, i) => {
       const format = formats[i]
       if (t.userData.discard) {
         const image = create({ format, sampleCount, usage: temporary })

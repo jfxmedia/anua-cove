@@ -665,16 +665,16 @@ export class TidePool {
     }
     this.stats.infiltrated += infiltrated * this.dx * this.dx
   }
-  advance(t) {
+  advance(t, catchUp = 0.2) {
     if (this.time !== null && t < this.time - 1e-6) this.reset()
     if (this.time === null) {
       this.time = t - this.dt
       if (this.porous) startSea(this, this.time)
     }
     const { dt, model } = this
-    if (t - this.time > 0.205) {
-      this.stats.skipped += t - this.time - 0.2
-      this.time = t - 0.2
+    if (t - this.time > catchUp + 0.005) {
+      this.stats.skipped += t - this.time - catchUp
+      this.time = t - catchUp
       this.drift?.reset()
       this.roller?.reset()
       this.churn?.reset()

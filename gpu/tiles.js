@@ -11,9 +11,12 @@ export function tilePlan(mesh) {
   const table = new Uint32Array((starts.length + Math.ceil(array.length / chunk)) * 3)
   let used = 0
 
-  function update() {
+  function update(capacity = array.length, fresh = false) {
+    // Reallocation invalidates every previous destination, even if the
+    // selected runs and their best offsets happen to be identical.
+    if (fresh) used = 0
     const runs = mesh._multiDrawCount
-    const space = array.length - mesh.geometry.drawRange.count
+    const space = capacity - mesh.geometry.drawRange.count
     // Center a cold fill, leaving room for growth in either direction.
     let first = Math.floor(space / 6) * 3
     let prev = 0,
@@ -91,18 +94,32 @@ export function tileBatches(device) {
     const spans = storage(table.byteLength, GPUBufferUsage.COPY_DST)
     spans.label = 'Tile spans'
     const indices = storage(index.count * 4, GPUBufferUsage.COPY_DST | GPUBufferUsage.INDEX)
-    const visible = storage(index.count * 4, GPUBufferUsage.INDEX)
-    const group = device.createBindGroup({
-      layout: pipeline.getBindGroupLayout(0),
-      entries: [spans, indices, visible].map((buffer, binding) => ({ binding, resource: { buffer } })),
-    })
+    // A single span (including the warm-up draw) uses the source
+    // directly. Only allocate a gathering buffer when a pass needs it.
+    const record = { table, spans, indices, capacity: 0, first: 0 }
+    record.update = () => {
+      const count = mesh.geometry.drawRange.count
+      const grow = count > record.capacity
+      if (grow) {
+        const capacity = Math.min(index.count, Math.max(4096, 2 ** Math.ceil(Math.log2(count))))
+        const visible = storage(capacity * 4, GPUBufferUsage.INDEX)
+        const group = device.createBindGroup({
+          layout: pipeline.getBindGroupLayout(0),
+          entries: [spans, indices, visible].map((buffer, binding) => ({ binding, resource: { buffer } })),
+        })
+        record.visible?.destroy()
+        Object.assign(record, { capacity, visible, group })
+      }
+      return update(record.capacity, grow)
+    }
     const data = index.array instanceof Uint32Array ? index.array : new Uint32Array(index.array)
     device.queue.writeBuffer(indices, 0, data)
-    const record = { table, update, spans, indices, visible, group, first: 0 }
     cache.set(mesh, record)
     mesh.geometry.addEventListener('dispose', function dispose() {
       this.removeEventListener('dispose', dispose)
-      for (const b of [spans, indices, visible]) b.destroy()
+      spans.destroy()
+      indices.destroy()
+      record.visible?.destroy()
       cache.delete(mesh)
     })
     return record

@@ -4,6 +4,7 @@ import {
   autoResolution,
   effectScales,
   percentages,
+  projectorWidth,
   readEffects,
   readResolution,
   renderSize,
@@ -193,4 +194,20 @@ test('Only the scene scales. High DPI, rotation, viewport limits and rounding ke
   assert.equal(size(321, 539, 1.25, 90).width, 361)
   assert.equal(size(1, 1, 1, 50).width, 2)
   assert.equal(size(1024, 700, 1, 0).width, 1024)
+})
+
+test('sunlight follows internal pixels, keeps the reference and never changes on rotation', () => {
+  const { full, balanced, economy } = effectScales
+  for (const [width, height, b, e] of [
+    [320, 512, 640, 512],
+    [800, 500, 768, 608],
+    [1000, 1000, 896, 704],
+    [1920, 1080, balanced.caustics, economy.caustics],
+  ]) {
+    for (const [preset, expected] of [[full, 1280], [balanced, b], [economy, e]]) {
+      assert.equal(projectorWidth(preset, width, height), expected)
+      assert.equal(projectorWidth(preset, height, width), expected)
+      assert.equal(expected % 8, 0)
+    }
+  }
 })
