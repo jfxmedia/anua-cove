@@ -225,9 +225,9 @@ export class Walker {
           ((fast ? 3.54 : 2.32) * (1 - (this.airborne ? 0 : 0.28 * caution(this)))) /
           (1 + clamp(this.depth - this.lift) * 0.96) /
           Math.max(1, hypot(forward, side)),
-        // Coasting off a rock retains horizontal momentum through the
+        // Coasting off any support retains horizontal momentum through the
         // gap. Keep some steering, without a mid-air stop on key release.
-        drag = this.airborne && this.jumpSource ? (forward || side ? 3.8 : 0.38) : 14,
+        drag = this.airborne ? (forward || side ? 3.8 : 0.38) : 14,
         blend = 1 - exp(-drag * dt)
       this.vx += ((c * side - s * forward) * factor - this.vx) * blend
       this.vz += ((-s * side - c * forward) * factor - this.vz) * blend

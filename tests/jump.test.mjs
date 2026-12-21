@@ -152,3 +152,18 @@ test('jumping again during recovery preserves the arm follow-through and existin
   assert(point('HandR').distanceTo(hand) < 0.04)
   assert(point('Head').distanceTo(head) < 0.02)
 })
+
+test('releasing input preserves takeoff momentum across a dry jump', () => {
+  for (const hz of [30, 60, 144]) {
+    const { p, advance } = fixture(hz, true)
+    advance(hz)
+    assert(p.jump(1))
+    advance(Math.ceil(0.1 * hz))
+    assert(p.airborne && !p.jumpSource)
+    const speed = -p.vz
+    const z = p.z
+    p.move({ forward: 0, side: 0 }, 0.3, 1.4)
+    assert(p.airborne && -p.vz > 0.85 * speed)
+    assert(z - p.z > 0.26 * speed)
+  }
+})

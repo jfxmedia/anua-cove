@@ -95,15 +95,16 @@ export class BrushField {
   }
   // Predict a chest or face obstruction in the direction of travel. Use
   // rest samples so a leaf bending under the palm won't drop the guard.
-  // The strongest crossing wins, independent of the blade's sample count.
-  obstruction(p, floor, speed, out) {
+  // Pack the strongest crossing on each side as (side, height, ahead, score).
+  // With one output the legacy left-only query still returns its score.
+  obstruction(p, floor, speed, out, right) {
     const c = Math.cos(p.heading),
       s = Math.sin(p.heading)
     const distance = 0.66 + 0.41 * speed
     const x1 = p.x - distance * s,
       z1 = p.z - distance * c
     const pad = 0.38 + this.margin
-    let best = 0
+    let best = 0, other = 0, leftBlade, rightBlade
     for (let z = Math.floor(Math.min(p.z, z1) - pad); z <= Math.max(p.z, z1) + pad; z++)
       for (let x = Math.floor(Math.min(p.x, x1) - pad); x <= Math.max(p.x, x1) + pad; x++) {
         const cell = this.cells.get(key(x, z))
@@ -117,15 +118,37 @@ export class BrushField {
           const ahead = -s * dx - c * dz
           if (ahead <= 0.07 || ahead > distance + r) continue
           const side = dx * c - dz * s
-          const across = smooth(0.27 + r, 0.14 + r, Math.abs(side + 0.11))
+          if (leaf.hinge.compliance <= 0) continue
+          // A crossing blade belongs to one hand. Near the midline, sweep
+          // it toward its root instead of fighting it with opposing palms.
+          const root = leaf.hinge.pivot
+          const lateral = Math.abs(side) < 0.06 ? (root.x - p.x) * c - (root.z - p.z) * s : side
+          const useRight = right && lateral > 0
+          const across = smooth(0.27 + r, 0.14 + r, Math.abs(side + (useRight ? -0.11 : 0.11)))
           const height = smooth(0.95, 1.21, y) * smooth(1.79, 1.57, y)
           const score = across * height * smooth(0.07, 0.33, ahead) * smooth(distance + r, 0.58, ahead)
-          if (score > best) {
+          if (useRight) {
+            if (score > other) {
+              other = score
+              rightBlade = leaf.hinge
+              right.set(side, y, ahead, score)
+            }
+          } else if (score > best) {
             best = score
-            out.set(side, y, ahead)
+            leftBlade = leaf.hinge
+            out.set(side, y, ahead, score)
           }
         }
       }
+    if (right) {
+      // Long blades can have samples on both sides of the chest.
+      if (leftBlade && leftBlade === rightBlade) {
+        if (best >= other) other = 0
+        else best = 0
+      }
+      out.w = best
+      right.w = other
+    }
     return best
   }
   reset() {

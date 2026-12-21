@@ -12,6 +12,8 @@ export function resetSwimming(p) {
     submersion: 0,
     effort: 0,
     swimTilt: 0,
+    surge: 0,
+    entryLift: 0,
     dwell: 0,
     diveAge: 0,
     diveDepth: 0,
@@ -45,20 +47,32 @@ export function dive(p, t) {
 export function flotation(p, dt, time, level) {
   p.waterY = level
   if (!p.swimming && p.depth >= 1.285 && (!p.airborne || (p.vy <= 0 && p.depth - p.lift > 1.06))) {
+    // Keep the hips at the airborne height until buoyancy takes the
+    // load. Clearing lift here used to pop a leaper down to the bed.
+    p.entryLift = p.lift
+    const entry = p.airborne ? smooth(1.2, 5.5, -p.vy) : 0
     p.swimming = true
     p.airborne = false
     p.vy = clamp(p.vy, -1.38, 0.35)
     p.lift = 0
-    p.impact(p.x, p.z, time, 0.58)
+    p.impact(p.x, p.z, time, 0.58 + 0.42 * entry)
   } else if (p.swimming && p.depth < 1.05) {
     p.swimming = p.diving = false
+    p.entryLift = 0
     p.vy = 0
     p.landedAgo = 1
     p.diveDepth = 0
   }
+  // Measure the rise of the water itself at the current position. A step
+  // down off a shelf in still water must not register as a breaking wave.
+  const wet = p.swimming || p.airborne || p.launchIn ? 0 : smooth(0.09, 0.75, p.depth)
+  const rise = wet ? level - p.surface(p.x, p.z, time - 0.15) : 0
+  const brace = wet * smooth(0.015, 0.12, rise)
+  p.surge += (brace - p.surge) * (1 - exp(-dt * (brace > p.surge ? 12 : 4)))
   if (!p.swimming) p.submersion = max(0, p.submersion - 4 * dt)
   p.swimBlend += ((p.swimming ? 1 : 0) - p.swimBlend) * (1 - exp(-dt * 6.2))
   if (p.swimBlend < 0.0001) {
+    p.entryLift = 0
     p.swimBlend = p.swimTilt = p.effort = p.strokeRate = 0
     p.stroke = 0
   }
@@ -77,17 +91,20 @@ export function propulsion(p, forward, side, fast, dt, time) {
   const speed = (fast ? 1.89 : 1.26) * (p.diving ? 1.09 : 1)
   const multiplier = (speed * pull) / max(1, hypot(forward, side))
   const f = forward * multiplier * (p.diving ? max(0.32, cos(p.pitch)) : 1)
-  const c = cos(p.yaw),
-    s = sin(p.yaw)
+  // Direct most of the thrust along the shoulders during a rapid turn.
+  // Retain a small steering component for an immediate response to input.
+  const wanted = p.yaw + Math.atan2(-side, forward)
+  const angle = wanted - p.heading
+  const heading = p.heading + 0.25 * Math.atan2(sin(angle), cos(angle))
+  const thrust = hypot(side * multiplier, f)
   const drift = 0.041 * sin(0.86 * time + 0.3 * p.x) + 0.45 * p.waterY
   const refuge = smooth(30, 44, -p.z)
   p.returnFlow = refuge
   const tx =
-    c * side * multiplier -
-    s * f +
+    -sin(heading) * thrust +
     0.025 * cos(time * 0.57) -
     Math.sign(p.x) * 2.38 * smooth(54, 69, abs(p.x))
-  const tz = -s * side * multiplier - c * f + drift + 2.41 * (refuge - smooth(79, 94, p.z))
+  const tz = -cos(heading) * thrust + drift + 2.41 * (refuge - smooth(79, 94, p.z))
   const drag = 1 - exp(-dt * (1.36 + 1.29 * hypot(p.vx, p.vz) + 1.3 * effort))
   p.vx += (tx - p.vx) * drag
   p.vz += (tz - p.vz) * drag

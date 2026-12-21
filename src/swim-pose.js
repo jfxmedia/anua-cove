@@ -50,7 +50,7 @@ export function swimmer(actor, joints, limbs, root, clips) {
     bone.quaternion.slerp(target.setFromEuler(angles.set(rx, ry, rz, order)), weight)
   }
 
-  return function swimPose(p, bed, time) {
+  return function swimPose(p, bed, time, turnRate = 0) {
     weight = smooth(0, 1, p.swimBlend)
     const t = p.stroke % 1,
       phase = p.swimTime * 2.52
@@ -101,13 +101,17 @@ export function swimmer(actor, joints, limbs, root, clips) {
     const hipY = Math.max(bed + 0.38, floatEye - mix(tread, dip, swim))
     const roll = 0.026 * sin(phase - 0.32) * idle + 0.012 * sin(t * 2 * PI) * swim
     actor.rotation.set(tilt * weight, p.heading, roll * weight, 'YXZ')
+    // Bank about the swimmer's long axis. The head leads the turn and
+    // the hips trail. Fade steering as the feet drop into a tread.
+    const steer = clamp(turnRate / 3.6, -1, 1) * swim * p.effort
+    actor.rotateY(-0.24 * steer * weight)
     pivot.copy(root).applyQuaternion(actor.quaternion)
-    actor.position.set(p.x - pivot.x, mix(bed + root.y, hipY, weight) - pivot.y, p.z - pivot.z)
+    actor.position.set(p.x - pivot.x, mix(bed + root.y + (p.entryLift || 0), hipY, weight) - pivot.y, p.z - pivot.z)
     Hips.position.lerp(root, weight)
-    turn(Hips, idle * (0.05 + 0.03 * cos(phase)), idle * 0.049 * sin(phase), -roll * 0.5)
+    turn(Hips, idle * (0.05 + 0.03 * cos(phase)), idle * 0.049 * sin(phase), -roll * 0.5 - 0.09 * steer)
     const back = mix(0.1, mix(torso[1], 0.042 + 0.56 * wave, deep), swim)
     turn(Spine, back * 0.45, 0, 0)
-    turn(Chest, back * 0.55, 0.05 * cos(phase) * idle, -roll * 0.55)
+    turn(Chest, back * 0.55, 0.05 * cos(phase) * idle, -roll * 0.55 + 0.18 * steer)
     const look =
       mix(
         0.15,
@@ -116,7 +120,7 @@ export function swimmer(actor, joints, limbs, root, clips) {
       ) +
       0.065 * p.pitch
     turn(Neck, look * 0.43, 0, 0)
-    turn(Head, look * 0.57, idle * 0.07 * sin(phase), 0)
+    turn(Head, look * 0.57, idle * 0.07 * sin(phase), 0.24 * steer)
 
     // Follow the local crest at the beard, up to 0.7 m ahead of the
     // buoyancy sample. Evaluate only this chain before the skin pass.
@@ -132,7 +136,11 @@ export function swimmer(actor, joints, limbs, root, clips) {
 
     // Cruise uses only the Blender limb tracks. Keep the analytic solve for
     // wading, sculling, transitions and builds without the optional clips.
-    if (strength === 1) return sample(t, deep, 1)
+    if (strength === 1) {
+      sample(t, deep, 1)
+      steerStroke(steer, t, weight)
+      return
+    }
     const slope = -(tilt + PI / 2 + 0.185) * swim * breathe
     const gather = smooth(0.23, 0.41, t) * (1 - smooth(0.53, 0.79, t))
     const tuck = clamp((0.99 - (hipY - bed)) * 2.1)
@@ -201,5 +209,20 @@ export function swimmer(actor, joints, limbs, root, clips) {
       turn(toe, 0.055 * swim * leg[5], 0, 0)
     }
     if (strength > 0) sample(t, deep, strength)
+    steerStroke(steer, t, weight)
+  }
+
+  // Keep propulsion and wake timing locked to the authored stroke.
+  // Shorten the inside pull and let the feet trail outside the turn.
+  function steerStroke(steer, t, blend) {
+    const pull = smooth(0.02, 0.21, t) * (1 - smooth(0.28, 0.52, t))
+    const press = smooth(0.32, 0.54, t) * (1 - smooth(0.64, 0.92, t))
+    for (const limb of limbs) {
+      const inside = Math.max(0, -limb.sign * steer)
+      limb.clavicle.rotateZ(-0.15 * steer * pull * blend)
+      limb.elbow.rotateX(0.19 * inside * pull * blend)
+      limb.hand.rotateY(-0.22 * steer * pull * blend)
+      limb.thigh.rotateZ(0.12 * steer * press * blend)
+    }
   }
 }

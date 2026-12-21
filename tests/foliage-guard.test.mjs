@@ -125,3 +125,40 @@ test('a moving jump or throw takes priority even in continuous foliage', () => {
   guard.dispose()
   brush.dispose()
 })
+
+test('both hands part opposing leaves, but an isolated blade only recruits its side', () => {
+  for (const sides of [[1], [-1], [-1, 1]]) {
+    const brush = new BrushField()
+    const x = -8.25, z = 5.25, branch = x + 1.9
+    const y = land(branch, z)
+    const leaves = sides.map((s) => {
+      const id = brush.register(branch, y + 0.6, z + s * 0.72)
+      brush.sample(id, branch, y + 1.45, z + s * 0.15, 0.08)
+      return brush.hinges[id]
+    })
+    const p = new Walker([], () => {}, undefined, () => -12)
+    Object.assign(p, { x, z, yaw: -Math.PI / 2, heading: -Math.PI / 2 })
+    const rig = makeRig(brush)
+    const wrist = (s) => rig.actor.getObjectByName(s < 0 ? 'HandL' : 'HandR')
+      .getWorldPosition(new T.Vector3()).sub(rig.actor.position)
+    let raised = false, swept = false
+    for (let i = 0; i <= 100; i++) {
+      if (i) p.move({ forward: 1, side: 0 }, 1 / 60, i / 60)
+      rig.update(p, i / 60, true)
+      brush.step(rig.body, i / 60)
+      if (p.x < branch - 0.4 && sides.every(s => wrist(s).y > 1.25 && wrist(s).x > 0.37)) {
+        raised = true
+        if (sides.length === 1) assert(wrist(-sides[0]).y < 1.16)
+      }
+      if (p.x < branch - 0.23 && leaves.every((leaf, j) => {
+        const s = sides[j]
+        const offset = new T.Vector3(0, 0.85, -s * 0.57).applyQuaternion(leaf.rotation)
+        return s * offset.z + 0.57 > 0.018
+      })) swept = true
+    }
+    assert(raised && swept, 'palms reach and displace leaves before the chest')
+    assert(wrist(1).y < 1.1 && wrist(-1).y < 1.1)
+    rig.dispose()
+    brush.dispose()
+  }
+})
