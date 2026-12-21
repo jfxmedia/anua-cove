@@ -88,9 +88,9 @@ test('low plants use per-pass ranges and restore all instances and fades on Full
       name: 'blade',
       defines: { FOLIAGE: 1, FLEX: 1, RANGE_FADE: 1 },
     }),
-    3,
+    4,
   )
-  for (const [i, d] of [2, 10, 19].entries()) {
+  for (const [i, d] of [2, 10, 19, 25].entries()) {
     mesh.setMatrixAt(i, new T.Matrix4().makeTranslation(0, 0, -d))
     mesh.setColorAt(i, new T.Color(1, 1, 1))
   }
@@ -104,10 +104,10 @@ test('low plants use per-pass ranges and restore all instances and fades on Full
     for (const [layer, n, radius] of [
       [3, 2, 16],
       [2, 1, 6],
-      [0, 2, 16],
+      [0, 3, 22],
     ]) {
       vis.prepare(c, layer)
-      assert.equal(mesh.count, reduced ? n : 3)
+      assert.equal(mesh.count, reduced ? n : 4)
       assert.equal(mesh.userData.fadeSphere.w, reduced ? radius : 30)
       assert.equal(mesh.instanceMatrix.array[14], -2)
     }

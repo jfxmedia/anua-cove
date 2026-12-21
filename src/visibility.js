@@ -417,8 +417,8 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       const smallCaster = flags.GRASS || flags.BLOOM || id === 'blade'
       // Only shorten beds with a continuous rest-space fade. Preserve
       // tall silhouettes, paired canopy LODs and all contact geometry.
-      const lowBed = flags.RANGE_FADE && understory.has(id) && !mesh.userData.minRange
-      const bedEnd = lowBed ? Math.min(reach, smallCaster ? 16 : flags.MUSA ? 30 : 22) : reach
+      const lowBed = flags.RANGE_FADE && understory.has(id) && !flags.MUSA && !mesh.userData.minRange
+      const bedEnd = lowBed ? Math.min(reach, smallCaster ? 22 : 26) : reach
       const nearby = {
         intersectsBox(b) {
           // The shader fades from rest coordinates in all passes.
