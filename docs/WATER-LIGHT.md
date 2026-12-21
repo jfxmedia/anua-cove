@@ -33,16 +33,17 @@ The remaining 14 pixels were all in the top 104 rows near the distant coast. The
 
 The solar disc spans roughly 0.53°. At 6 m from the caster a straight edge on a surface normal to the sun has a full transition around 56 mm wide. Its central 10–90% band is about 38 mm for a uniform disc. The two existing 3072 × 3072 sun maps cover 40 m, giving 13 mm texels. A map under a close camera needs stable fractional coverage.
 
-[The filter](../src/atmosphere.js) groups adjacent weights into hardware bilinear depth comparisons. Fixed geometry gets a compact 3 × 3 filter in four reads. Leaves and the moving character get a 5 × 5 filter in nine. A fully shadowed fixed sample can skip the second kernel. Short contact rays still ground nearby detail. The high path uses at most 13 filtered comparisons for this function, previously 14. The wind animation, shadow update cadence and map sizes are unchanged.
+[The filter](../src/atmosphere.js) groups adjacent weights into hardware bilinear depth comparisons. Fixed geometry gets a compact 3 × 3 filter in four reads. On Full, leaves and the moving character get a 5 × 5 filter in nine reads. Balanced and Economy reuse the four-read kernel for these casters. This narrows the moving shadow edge and brings the combined maximum to eight reads. A fully shadowed fixed sample can skip the second kernel. Short contact rays still ground nearby detail. Full uses at most 13 filtered comparisons for this function, previously 14. The wind animation, shadow update cadence and map sizes are unchanged.
 
 The old kernel switched radius using two blocker tests at the centre. The new widths are approximations for each caster group. The filter does not measure the height of each individual leaf. Full PCSS would require a raw blocker-depth search and more filtering work. The ocean already uses all 16 guaranteed fragment samplers.
 
 | Controlled WebGL edge | Previous 10–90% | Updated 10–90% | Previous → updated distinct 8-bit levels |
 | --- | ---: | ---: | ---: |
 | Fixed | 16.68 mm | 28.48 mm | 126 → 192 |
-| Moving | 32.15 mm | 37.43 mm | 182 → 236 |
+| Moving on Full | 32.15 mm | 37.43 mm | 182 → 236 |
+| Moving on Balanced and Economy | 37.43 mm | 28.48 mm | 236 → 192 |
 
-The edge test runs the actual fragment functions over eight map texels at 64 samples per texel. Both transitions were monotonic. The largest step fell from 4 to 2 levels and the new grouped kernels matched the direct weighted reference to within 0.5 of one level on SwiftShader. This measures filter behaviour, independent of material detail, animation or display resolution.
+The edge test runs the actual fragment functions over eight map texels at 64 samples per texel. All three transitions were monotonic. The largest step fell from 4 to 2 levels and the new grouped kernels matched the direct weighted reference to within 0.5 of one level on SwiftShader. This measures filter behaviour, independent of material detail, animation or display resolution.
 
 ## Reflections
 

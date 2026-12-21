@@ -322,6 +322,28 @@ test('stone uploads follow packed changes across bands, skipped draws and drying
   stone.dispose()
 })
 
+test('wet rock uploads separate the creek at 3 m even across missed draws', (t) => {
+  const copy = checkUploads(t)
+  const stone = new ContactHistory(16, 48, 2)
+  copy(stone.wet)
+  const wet = (x, row) => {
+    const i = row * stone.w + x
+    stone.begin(0.05, 1, { indexed: true, ranges: [] })
+    stone.dose[2 * i] = 0.75
+    stone.soak(i, -1, 0, 0, 0)
+    stone.finish()
+  }
+  // Rows 9 and 10 straddle the cove cut but lie in the same half.
+  wet(0, 9)
+  wet(15, 10)
+  assert.equal(copy(stone.wet), 4)
+  // Keep the exterior page divided at its midpoint.
+  wet(0, 24 + 11)
+  wet(15, 24 + 12)
+  assert.equal(copy(stone.wet), 4)
+  stone.dispose()
+})
+
 swellTest('wading updates only active rows across coast changes, missed draws and resets', (t) => {
   const copy = checkUploads(t)
   const s = new Swash(true, true)

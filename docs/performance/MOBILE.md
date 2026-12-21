@@ -48,7 +48,11 @@ Above 2.6 m, Adaptive can also skip the mirror when every ray in the resolved de
 
 ## Native resolution ocean check
 
-All three effect presets use four height samples for each close-up wave slope. They skip unused velocity calculations and skip a slope field when its blend weight is zero. Short runs of sea triangles retain their original draw order. Sunlight tiles use the light angle and steepest surveyed seabed slope to bound the distance a refracted ray can travel. The moving grid outside the cove uses the worst case for the seabed.
+All presets use four height samples for each close-up wave slope. In the central 7–8 cm grid, Balanced and Economy reuse those vertex slopes in deeper water. The transition starts at 1.6 m of view depth and finishes at 2.7 m. The original per-pixel refinement stays in the first 10 cm of water, fading to the mesh by 26 cm. The last metre of the grid eases back to the coarse-grid treatment. Full keeps its 3–7 m transition. Neither the foam transport nor the wave height changes.
+
+This follows [Android's shader guidance](https://developer.android.com/games/optimize/materials) on reusing vertex calculations and limiting texture samples. Inspect glints and foam at grazing angles as well as close up. Balanced and Economy also use a narrower [moving shadow filter](../WATER-LIGHT.md). Rock pixels above the wet band skip the cubic water history lookups. Pixels below its lowest layer need only that layer.
+
+The shaders skip unused velocity calculations and skip a slope field when its blend weight is zero. Short runs of sea triangles retain their original draw order. Sunlight tiles use the light angle and steepest surveyed seabed slope to bound the distance a refracted ray can travel. The moving grid outside the cove uses the worst case for the seabed.
 
 On the built WebGPU beach, reset, trigger one large wave and face seaward at x = −1.70, z = 1.85, pitch = −0.10. Use noon, first person, 4× MSAA, GI off, Balanced, Adaptive, the 16-texture layout and an 863 × 1562 scene and output. Start at wave time 1.3 s, then move the view from 0 to 0.005 radians of yaw after 1/12 s. Hold the scene at 100% to isolate the shader and reflection changes.
 
@@ -102,6 +106,10 @@ The brush pass engaged the same six leaf hinges in both builds. Once the texture
 ## Simulation time
 
 Handhelds run the shore solver inside the animation callback. This keeps the draw and the next frame request independent of worker message delivery. The trade-off is doing the open-water calculations locally. Use `?shoreWorker=1` to compare with the parallel solver on devices with four or more logical processors. Desktop browsers with that capacity default to parallel. Use `?shoreWorker=0` for a local comparison. The URL overrides last one load and leave saved settings alone. Check **Test beach performance** for zero jobs on the local path, then compare full shore time, P95, P99 and frames over 50 ms at the same render size. GPU and CPU measurements can overlap.
+
+On the fixed survey, the native solver reads the previous height for the local rise only in coupled cells. Only the transition mixes that rise with the offshore derivative. The two upload rectangles for each wet stone layer split at z = 3 m in the cove, where the beach narrows to the creek. Both dirty regions accumulate until the next draw. The outer page retains its midpoint split.
+
+A local replay against `831d76d` at noon with impacts and a 32 Hz input clock compared 160 full updates after warm-up. The RG8 rock transfers went from 135,024,942 to 124,741,132 bytes across 1,600 writes in each run. The sampled foam, current history, rock dose, signals and water atlas matched byte for byte. Full-update medians were 19.13 ms in both runs. P95 went from 22.59 to 24.32 ms on the shared CPU. A transfer reduction alone does not establish smoother playback. Repeat on hardware and check frame intervals alongside [GPU timestamps](https://webgpufundamentals.org/webgpu/lessons/webgpu-timing.html).
 
 Both paths pack the pool, sand and moving shore surface into the existing texture rows using WebAssembly when available. The JavaScript packer remains the fallback. The separate foam trail painter runs after either packer.
 

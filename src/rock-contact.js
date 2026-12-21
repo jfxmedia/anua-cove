@@ -102,7 +102,7 @@ export class ContactHistory {
       if (!changed[j + 2]) continue
       const x = changed[j]
       const y = changed[j + 1]
-      markRows(wet, j >> 3, y, changed[j + 3] - y, x, changed[j + 2] - x)
+      markRows(wet, j >> 3, y, changed[j + 3] - y, x, changed[j + 2] - x, (j >> 2) & 1)
       dirty = true
     }
     if (dirty) wet.needsUpdate = true
@@ -125,7 +125,10 @@ export class ContactHistory {
     const rows = this.h / this.pages
     const x = i % this.w
     const row = Math.floor(i / this.w) % rows
-    const box = 8 * Math.floor(i / (this.w * rows)) + (row >= rows / 2 ? 4 : 0)
+    // The wide beach narrows to the creek at z = 3 m. Match swash().
+    const page = Math.floor(i / (this.w * rows))
+    const split = page ? rows / 2 : (5 * rows) / 12
+    const box = 8 * page + (row >= split ? 4 : 0)
     let drain = 0
     const reach = level + drive * (0.225 + 0.14 * smooth(0, 0.42, rise))
     const load = Math.min(1, this.step * 10)
@@ -323,11 +326,15 @@ vec4 runoffFront(vec2 p){
  return f;
 }
 vec2 stoneWater(vec2 p, float y){
+  // The film fades to zero at 70 cm. Avoid two cubic reconstructions
+  // on dry cliffs and the upper band below the lowest contact layer.
+  if(y>=.7)return vec2(0.);
   vec3 uv=shoreUV(p);
   float z=clamp(8.*y,0.,4.9999);
   vec3 at=uv+vec3(0.,0.,floor(z)*2.);
-  return mix(smoothFilm(rockWet,at).rg,smoothFilm(rockWet,at+vec3(0.,0.,2.)).rg,fract(z))*
-     shoreMask(uv)*(1.-smoothstep(.54,.7,y));
+  vec2 film=smoothFilm(rockWet,at).rg;
+  if(z>0.)film=mix(film,smoothFilm(rockWet,at+vec3(0.,0.,2.)).rg,fract(z));
+  return film*shoreMask(uv)*(1.-smoothstep(.54,.7,y));
 }
 #endif
 `
