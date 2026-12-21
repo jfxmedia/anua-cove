@@ -121,6 +121,8 @@ export class WakeInput {
       time,
       ux,
       uz,
+      heading: player.heading,
+      stride: sat(speed / 0.65),
       strength: cut ? 0 : depthGain * sat((slip - 0.06) / 1.52),
       phase: swimming ? stroke : ((player.gaitDistance ?? strideMetres) * Math.PI) / 0.75,
       rate: swimming ? (player.strokeRate ?? 0) : 6.8,
@@ -225,7 +227,10 @@ export class WakeInput {
       const fx = p.ux * a,
         fz = p.uz * a
       const clock = p.phase + (t - p.time) * p.rate
-      const phase = sin(clock)
+      // A cross-current turns the pressure, never the legs or shoulders.
+      const hx = p.heading == null ? fx : -sin(p.heading)
+      const hz = p.heading == null ? fz : -Math.cos(p.heading)
+      const phase = sin(clock) * p.stride
       const stroke = clock - Math.floor(clock)
       const pull = p.swimming ? pullLoad(stroke) : 0
       const kick = p.swimming ? kickLoad(stroke) : 0
@@ -236,8 +241,8 @@ export class WakeInput {
         const fore = p.swimming ? 0.32 + 0.14 * pull : side * phase * 0.17
         const across = side * (p.swimming ? 0.19 + 0.22 * pull : 0.118)
         this.stamp(
-          px + fx * fore - fz * across,
-          pz + fz * fore + fx * across,
+          px + hx * fore - hz * across,
+          pz + hz * fore + hx * across,
           p.swimming ? 0.31 : 0.24,
           fx,
           fz,
@@ -249,8 +254,8 @@ export class WakeInput {
           const heel = side * (0.14 + 0.28 * kick)
           const trail = 0.25 + 0.65 * sat((stroke - 0.56) / 0.25)
           this.stamp(
-            px - fx * trail - fz * heel,
-            pz - fz * trail + fx * heel,
+            px - hx * trail - hz * heel,
+            pz - hz * trail + hx * heel,
             0.32,
             fx,
             fz,

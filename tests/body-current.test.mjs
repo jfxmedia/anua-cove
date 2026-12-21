@@ -87,3 +87,18 @@ test('relative slip drives a wake around planted legs and cancels when drifting 
   assert.equal(still.pose.vx, 0)
   assert(!flow(0.8).active)
 })
+
+test('reversing a cross-current leaves the wake sources under the same planted legs', () => {
+  const wake = new WakeInput()
+  const p = { x: 1, z: 2, depth: 0.3, lift: 0, heading: 0, gaitDistance: 0.4 }
+  const contacts = []
+  wake.stamp = (x, z, r, fx) => contacts.push([x, z, fx])
+  wake.follow(p, 0)
+  for (const sign of [1, -1]) {
+    p.currentX = sign * 0.8
+    const t = sign > 0 ? 1 / 60 : 2 / 60
+    wake.follow(p, t)
+    wake.step(t)
+    assert.deepEqual(contacts.splice(0), [[1 - 0.118, 2, -sign], [1 + 0.118, 2, -sign]])
+  }
+})
