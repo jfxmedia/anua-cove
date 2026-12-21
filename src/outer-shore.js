@@ -2,23 +2,29 @@ import { land } from './coast.js'
 import { shoreWindow } from './wave-layout.js'
 
 // The horizon grid has spans of up to 32 m. Keep the original coordinates
-// and add samples only inside the moving solve and its small transition.
+// and step from 12.5 cm to 37.5 cm before joining the original faces.
+// A single long fan right at the wet edge would cut across an inlet.
 // Snap to metres and leave a half metre on either side for substeps.
-function axis(size, at, centre, span) {
+export const outerRadius = 9
+function axis(size, at, centre, span, radius) {
   const low = centre - span / 2 - 0.5
   const high = centre + span / 2 + 0.5
   let first = 0
-  while (first + 1 < size && at(first + 1) <= low) first++
+  while (first + 1 < size && at(first + 1) <= centre - radius) first++
   const values = [at(first)]
   const offsets = [0]
-  for (let i = first; i + 1 < size && at(i) < high; i++) {
+  for (let i = first; i + 1 < size && at(i) < centre + radius; i++) {
     const start = at(i)
     const end = at(i + 1)
     const n = Math.ceil((end - start) * 8)
     const step = (end - start) / n
-    const from = Math.max(1, Math.floor((low - start) / step))
-    const to = Math.min(n - 1, Math.ceil((high - start) / step))
-    for (let j = from; j <= to; j++) values.push(Math.fround(start + step * j))
+    for (let j = 1; j < n; j++) {
+      const value = start + step * j
+      if (value < low - step || value > high + step) {
+        if (Math.abs(value - centre) > radius + 3 * step || j % 3) continue
+      }
+      values.push(Math.fround(value))
+    }
     offsets.push(values.length)
     values.push(end)
   }
@@ -29,8 +35,14 @@ function axis(size, at, centre, span) {
 // fan their immediate neighbours onto the same edge vertices. The rest
 // of each selected tile (including its original diagonal) stays intact.
 export function outerShore(points, columns, x, z) {
-  const u = axis(columns, (i) => points.getX(i), x, shoreWindow.width)
-  const v = axis(points.count / columns, (j) => points.getZ(j * columns), z, shoreWindow.span)
+  // Where one axis is already fine, reserve space for the unchanged
+  // neighbours in the same fixed buffer by narrowing only the apron.
+  let u, v
+  for (const radius of [outerRadius, 7, 6, 5, 4.25]) {
+    u = axis(columns, (i) => points.getX(i), x, shoreWindow.width, radius)
+    v = axis(points.count / columns, (j) => points.getZ(j * columns), z, shoreWindow.span, radius)
+    if (u.values.length * v.values.length <= 12500) break
+  }
   const xs = u.values,
     zs = v.values
   const w = xs.length,

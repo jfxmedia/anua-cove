@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { outerShore } from './outer-shore.js'
+import { outerRadius, outerShore } from './outer-shore.js'
 import { land } from './coast.js'
 import { changedItems } from './dynamic-attributes.js'
 import { shoreWindow } from './wave-layout.js'
@@ -31,7 +31,7 @@ export function shoreMesh(base, material, columns) {
   let reach = 0
   for (let i = 1; i < columns; i++)
     reach = Math.max(reach, Math.abs(points.getX(i) - points.getX(i - 1)))
-  reach += shoreWindow.width / 2 + 0.5
+  reach += outerRadius
   const bounds = new T.Box3()
   let source, count, end, lookup, edges, ids, ready
   function register(box, indices, start, length) {
@@ -40,7 +40,8 @@ export function shoreMesh(base, material, columns) {
     source = indices
     const tile = { box, start, stop: start + length, x: (min.x + max.x) / 2, z: (min.z + max.z) / 2 }
     if (max.x >= -54 && min.x <= 54 && max.z >= -45 && min.z <= 78) tiles.push(tile)
-    if (min.x < -44 || max.x > 44 || min.z < -35 || max.z > 68) {
+    const margin = outerRadius + Math.ceil(shoreWindow.width / 2) + 1
+    if (min.x < -54 + margin || max.x > 54 - margin || min.z < -45 + margin || max.z > 78 - margin) {
       for (let i = band(min.x - reach); i <= band(max.x + reach); i++) {
         if (!distant.has(i)) distant.set(i, [])
         distant.get(i).push(tile)

@@ -128,8 +128,8 @@ test('the same moving solve refines long ocean spans without seams or changing t
   const { xs, zs } = seaAxes(false)
   function crop(axis, centre) {
     return axis.slice(
-      axis.findIndex((a) => a > centre - 6) - 3,
-      axis.findIndex((a) => a > centre + 6) + 3,
+      axis.findIndex((a) => a > centre - 11) - 3,
+      axis.findIndex((a) => a > centre + 11) + 3,
     )
   }
   // Long east-west strips, long north-south strips and a 10 x 32 m cell.
@@ -181,6 +181,10 @@ test('the same moving solve refines long ocean spans without seams or changing t
             mz = pos.getZ(m),
             nx = pos.getX(n),
             nz = pos.getZ(n)
+          // A transition directly from the solver to a 10 m face can
+          // leave a sharp diagonal even when the shared edge is intact.
+          const radius = Math.max(Math.abs(mx - Math.round(x)), Math.abs(mz - Math.round(z)))
+          if (radius < 4.85) assert(Math.max(Math.abs(mx - nx), Math.abs(mz - nz)) <= 0.3751)
           if (Math.abs(mx - x) < 3.5 && Math.abs(mz - z) < 3.5) {
             assert.equal(surface, fine)
             assert(Math.max(Math.abs(mx - nx), Math.abs(mz - nz)) <= 0.1251)

@@ -108,7 +108,15 @@ export const groundShader = `
   float rot=smoothstep(.17,.63,tint.g+feather*.87);
   float damp=smoothstep(.47,.86,tint.g+feather*1.17+.043*grain);
   float mat=smoothstep(.34,.87,tint.r+.93*feather);
-  float depth=seaLine-pos.y;
+  // A mountain floor triangle may span metres of beach. Read the same
+  // nearby water surface as the sea mesh instead of stretching a wet
+  // vertex over the entire triangle. Fade with the solver at its rim.
+  float bankLevel=seaLine;
+  if(inWindow(location) && abs(pos.y)<.68){
+    float level=dot(basin(location).rg,vec2(65280.,255.))/32768.-1.;
+    bankLevel=mix(bankLevel,level,poolMix(location));
+  }
+  float depth=bankLevel-pos.y;
   vec4 front=tidalFront(location);
   vec2 offset=(location-printCenter)*.1;
   vec4 print=texture2D(printMap,offset+.5)*(1.-smoothstep(.41,.495,max(abs(offset.x),abs(offset.y))));
@@ -252,10 +260,10 @@ export const groundShader = `
       (1.-smoothstep(10.7,12.48,pos.x))*(1.-smoothstep(16.04,17.65,pos.z));
   float seep=streamBank*smoothstep(-.148,-.008,depth+.041*(grain-.54)+.047*(dapple-.37));
   poreWater=max(poreWater,seep);
-  float retreat=smoothstep(.012,.091,-depth)*smoothstep(.005,.077,front.g-seaLine);
+  float retreat=smoothstep(.012,.091,-depth)*smoothstep(.005,.077,front.g-bankLevel);
   // The porous solver parks its dry mesh only 12 mm below the bed.
   // Expose the draining tracks while there is still a film to break up.
-  float ebb=smoothstep(.001,.011,-depth)*smoothstep(.002,.025,front.g-seaLine);
+  float ebb=smoothstep(.001,.011,-depth)*smoothstep(.002,.025,front.g-bankLevel);
   retreat=max(retreat,ebb*(1.-soil)*smoothstep(.016,.17,front.r));
   float rill=.5;
   if(retreat*front.r>.001)rill=sandRill(pos.xz);
