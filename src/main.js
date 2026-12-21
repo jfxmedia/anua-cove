@@ -200,7 +200,7 @@ async function main() {
       outputHeight,
       scale.effects ?? effects.value,
     )
-    $('internal').textContent = api + '  ·  ' + resolution()
+    $('internal').textContent = (scale.effects ?? effects.value) + ' · ' + percent + '% · ' + resolution()
     $('resolution').textContent = 'Three.js · ' + api + ' · ' + resolution()
     frames.length = 0
   }
@@ -707,7 +707,9 @@ async function main() {
     }
     if (now - sampled >= 550 && frames.length) {
       const data = summarize(frames)
-      $('numbers').textContent = $('rates').textContent = metricString(data)
+      const rate = metricString(data)
+      $('rates').textContent = rate
+      $('numbers').textContent = rate + ' · peak ' + Math.round(Math.max(...frames)) + ' ms'
       frames.length = 0
       sampled = now
     }
@@ -858,7 +860,7 @@ async function main() {
   setPerspective(player.third)
   clock(hour)
   resize()
-  showMetrics(params.get('stats') === '1')
+  showMetrics(params.get('stats') !== '0')
   // An opt-in inspection API for the automated browser checks. No external I/O.
   if (params.has('verify')) {
     window.anua = {

@@ -369,27 +369,19 @@ svg {
   opacity: 1;
 }
 #telemetry {
-  display: flex;
-  align-items: center;
-  gap: 14px;
+  align-self: flex-start;
   color: #fff;
-  font:
-    550 13px/1.36 system-ui,
-    sans-serif;
+  font: 600 12px/1.35 system-ui, sans-serif;
   font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  text-align: center;
-  text-shadow: 0 1px 3px #0008;
-  background: #0e201f9c;
-  border: 1px solid #ffffff29;
-  padding: 7px 15px;
-  border-radius: 24px;
+  text-shadow:
+    0 1px 2px #000,
+    0 0 4px #000b;
   pointer-events: none;
 }
 #internal {
-  border-left: 1px solid #ffffff54;
-  padding-left: 14px;
-  font-weight: 450;
+  font-size: 11px;
+  font-weight: 500;
+  text-transform: capitalize;
 }
 header:has(#gear[aria-expanded='true']) #telemetry {
   visibility: hidden;
@@ -682,24 +674,6 @@ progress::-webkit-progress-value {
   }
   .touch #note {
     bottom: calc(var(--b) + 132px);
-  }
-}
-@container (max-width: 820px) {
-  #telemetry {
-    flex-direction: column;
-    gap: 0;
-    font-size: 11px;
-    padding: 4px 11px;
-  }
-  #internal {
-    padding: 0;
-    border: none;
-  }
-}
-@container (max-width: 575px) {
-  #telemetry {
-    border-radius: 13px;
-    align-items: start;
   }
 }
 .turned section {
