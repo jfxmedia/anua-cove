@@ -518,6 +518,15 @@ export class TidePool {
         // bubbles burst as their walls thin. Use positive divergence
         // to drain the film without whitening the returning current.
         rate = 13 * fold
+        // As aerated water drains, some bubbles stay at the surface
+        // instead of leaving with the bulk tracer. Keep the strongest
+        // exposed layer, never accumulate a new deposit each tick.
+        // It travels and clears with the same film that peels off rocks.
+        if (rise < 0 && d >= 0.0025 && d < 0.075 && c[i] > 0.008 && weight[i] === 1) {
+          const reveal = smooth(0, 0.038, -rise) * (1 - smooth(0.03, 0.075, d))
+          const retained = min(0.14, 0.42 * c[i]) * reveal
+          this.drift.film[i] = max(this.drift.film[i], retained)
+        }
         if (closing < 0 && c[i] > 0 && d < 0.12)
           c[i] /= 1 - 0.45 * dt * closing * (1 - d / 0.12)
       }

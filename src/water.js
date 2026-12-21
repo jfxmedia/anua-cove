@@ -24,6 +24,7 @@ import { beachPathsGLSL, driftPeriod } from './foam-drift.js'
 import { faceScale } from './swash-roller.js'
 import { lipLiftGLSL, swashFrontGLSL } from './swash-front.js'
 import { bubblePatchGLSL, filmBlendGLSL } from './foam-relief.js'
+import { filmShadeGLSL } from './shore-light.js'
 import { surfContact } from './surf-contact.js'
 import { rockSpray } from './spray.js'
 import { rockSheets } from './rock-sheets.js'
@@ -133,6 +134,7 @@ float distanceToEye(vec2 uv){
 }
 ${undersideGLSL}
 ${swashFrontGLSL}
+${filmShadeGLSL}
 ${beachPathsGLSL}
 // Blend the samples, never the coordinates. Each path restarts only
 // while hidden. The outer sea and stream retain their own flow clocks.
@@ -611,7 +613,8 @@ void main(){
  reflectance=mix(reflectance*escape,mean,.74*unresolved);
  float brokenLight=sat(.63*aerated+.64*churn+.48*entrained);
  reflectance*=1.-.39*brokenLight;
- water=mix(water,refl,reflectance);
+ vec3 transmitted=water*(1.-reflectance);
+ water=transmitted+refl*reflectance;
  // Carry the fine glints with the same moving cells along the rock.
  vec2 glintSlope=.069*sparkle+.068*jet*(microFilm.rb-vec2(.51,.56));
  vec3 facets=normalize(n+vec3(glintSlope.x,0.,glintSlope.y));
@@ -859,7 +862,7 @@ void main(){
      // bright and thin while the hollow beside it shows the wet bed.
      // A depleted web breaks into small groups along its last walls.
      // Sample the existing moving film so the gaps follow the backwash.
-     float spent=(1.-smoothstep(.09,.38,air))*resolvedWeb;
+     float spent=(1.-smoothstep(.055,.30,air))*resolvedWeb;
      float beads=smoothstep(.22,.57,.64*microFilm.g+.36*microFilm.r);
      layer*=1.-spent*(1.-beads);
      float cover=max(layer.x,connected);
@@ -989,17 +992,8 @@ void main(){
    fringe*=mix(opacityScale.y,1.,.84*density);
    caps*=1.+density*(.14*toe.z-.53*toe.w);
  }
- water=mix(water,white,foam*smoothstep(.001,.025,thickness));
- water*=1.-(.42-.21*intact)*faceWindow*(1.-.7*foam);
- water*=1.-.38*toe.w*sat(fringe+density);
- // Fade the specular return into the actual wet bed instead of exposing
- // the triangles at the intersection of the two meshes.
- float sheet=smoothstep(.0005,.007+.016*(1.-threads),column);
- sheet=max(sheet,min(1.,toe.z+toe.w));
- water=mix(water,bottom,(1.-sheet)*live*(1.-channel)*(1.-swirl));
- // The fresh bubbles sit on top of the dark contact with the sand.
- water=mix(water,caps,min(1.,fringe)*min(1.,foamAmount));
  // Tiny pockets of air can stay pinned after the main raft drains.
+ float pocketAlpha=0.,pocketLight=0.;
  float reach=live*(1.-fresh)*min(1.,foamAmount)*(1.-smoothstep(.004,.011,pixelWidth));
  if(reach>.001 && (waterDepth<.027 || thickness<.12)){
    vec3 axis=cross(bedX,bedY);
@@ -1019,10 +1013,33 @@ void main(){
      if(fine>.002)bead=filmBeads(1.92*pinned,(.026+.18*stir)*flow,.47*t,.18*t,1.92*pixelWidth,.12*paths,exchange,beachFlow);
      float lace=(.12+.39*stir)*strands*(.46+.54*cellular);
      float specks=mix(.19*cellular,.94*bead.x,fine);
-     float froth=pocket*max(specks,lace*(1.-fine*bead.y));
-     water=mix(water,white+.37*ivory*bead.x,froth);
+     pocketAlpha=pocket*max(specks,lace*(1.-fine*bead.y));
+     pocketLight=.37*bead.x;
    }
  }
+ // A floating wall is visible over millimetres of retreating water.
+ // Keep the bed intersection fade for the water itself, but don't
+ // fade a surviving wall twice as the underlying sheet gets thin.
+ float floatingWall=webWeight*exposure*(1.-inflow);
+ float wallAlpha=foam*smoothstep(.001,mix(.025,.008,floatingWall),thickness);
+ float rimAlpha=min(1.,fringe)*min(1.,foamAmount);
+ // Reuse the actual visible coverage and slope across the whole sea,
+ // including wakes and pool foam. Leave reflections and glints intact.
+ float cover=max(pocketAlpha,max(wallAlpha,rimAlpha));
+ float projected=beachFlow*(1.-channel)*(1.-smoothstep(.14,.42,column));
+ water-=transmitted*filmShade(cover,webHeight,ridgeSlope,sun,vis,projected);
+ water=mix(water,white,wallAlpha);
+ water*=1.-(.42-.21*intact)*faceWindow*(1.-.7*foam);
+ water*=1.-.38*toe.w*sat(fringe+density);
+ // Fade the specular return into the actual wet bed instead of exposing
+ // the triangles at the intersection of the two meshes.
+ float sheet=smoothstep(.0005,.007+.016*(1.-threads),column);
+ sheet=max(sheet,min(1.,toe.z+toe.w));
+ sheet=max(sheet,floatingWall*wallAlpha);
+ water=mix(water,bottom,(1.-sheet)*live*(1.-channel)*(1.-swirl));
+ // The fresh bubbles sit on top of the dark contact with the sand.
+ water=mix(water,caps,rimAlpha);
+ water=mix(water,white+ivory*pocketLight,pocketAlpha);
  if(excitation>.001){
    vec3 light=radiate(excitation,p,velocity,warp,pixel,foam,fragments);
    water+=light*(1.-reflectance*(.77-.54*foam));

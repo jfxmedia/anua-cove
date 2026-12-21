@@ -138,12 +138,16 @@ export class FoamDrift {
     }
     // Drain gradually in a thin sheet. A deeper advancing face buries
     // the remaining bubbles as it overtakes the separated strands.
-    const decay = Math.exp(-0.62 * dt)
+    const decay = Math.exp(-0.4 * dt)
     for (let i = 0; i < n; i++) {
       if (!film[i] && !delta[i]) continue
       const d = depth[i]
       const cover = Math.min(1, film[i] + delta[i]) * decay
-      film[i] = cover < 0.001 || d < 0.0025 || d >= 0.12 || weight[i] < 1 || solid[i]
+      // A slow current delivers less than one visible byte per tick.
+      // Let inflow build up. With no gain, retire at half a byte of
+      // surfaceAir (0.18 * 0.5 / 255) to bound the active footprint.
+      const cutoff = delta[i] > 0 ? 0.00006 : 0.00035
+      film[i] = cover < cutoff || d < 0.0025 || d >= 0.12 || weight[i] < 1 || solid[i]
         ? 0 : cover / (1 + dt * 110 * Math.max(0, d - 0.085))
     }
   }

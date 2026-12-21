@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { readProfiles } from './gpu-profile.mjs'
 import { bubblePatchGLSL, filmBlendGLSL } from '../src/foam-relief.js'
 import { lipLiftGLSL, swashFrontGLSL } from '../src/swash-front.js'
-import { shoreRayGLSL } from '../src/shore-light.js'
+import { filmShadeGLSL, shoreRayGLSL } from '../src/shore-light.js'
 
 export async function checkSwashFront(page) {
   // One sample per millimetre along a 15% gradient. Rotate the beach
@@ -15,6 +15,7 @@ export async function checkSwashFront(page) {
     ${bubblePatchGLSL}
     ${filmBlendGLSL}
     ${shoreRayGLSL}
+    ${filmShadeGLSL}
     void main(){
       uint i=gl_GlobalInvocationID.x;
       uint k=gl_GlobalInvocationID.y;
@@ -159,12 +160,32 @@ export async function checkSwashFront(page) {
         float d=h+128.*.00015;
         value=swashFront(dx,dy,d,d,v,0.,1.,.5,0.,inflow);
       }
+      if(k==31 || k==32){
+        float f=float(i)/127.;
+        vec3 light=vec3(.6,.8,0.);
+        vec2 slope=vec2(.35,0.);
+        float height=.006*f;
+        if(k==31)value=vec4(filmShade(f,height,slope,light,1.,0.),
+                            filmShade(f,height,-slope,light,1.,0.),
+                            filmShade(f,height,slope,light,1.,1.),
+                            filmShade(f,height,slope,light,.5,0.));
+        else value=vec4(filmShade(f,height,slope,light,0.,0.),
+                        filmShade(f,height,slope,-light,1.,0.),
+                        filmShade(0.,0.,slope,light,1.,0.),0.);
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 31)
+  const rows = await readProfiles(page, shader, 33)
+  assert(rows[32].every((v) => v === 0))
   assert(rows[24].every((v) => v === 0))
   assert(rows[16].every((v) => v === 0))
   for (let i = 0; i < 128; i++) {
+    const [lee, lit, projected, partial] = rows[31].slice(i * 4, i * 4 + 4)
+    if (i === 0) assert(lee === 0 && lit === 0)
+    else {
+      assert(lee > lit && lit > 0 && lee <= 0.44)
+      assert(projected > 0 && projected < lee && partial === lee * 0.5)
+    }
     const [lip, dryAir, ebb, stall] = rows[27].slice(i * 4, i * 4 + 4)
     const [bed, raised, opposite, along] = rows[28].slice(i * 4, i * 4 + 4)
     assert(Math.abs(bed - i * .0006 / Math.sqrt(1.333 ** 2 - .36)) < 1e-6)
