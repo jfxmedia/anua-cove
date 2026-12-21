@@ -85,7 +85,16 @@ assert.deepEqual(required, textureRequirements(all))
 const portable = textureRequirements(all.filter((p) => !p.separateSea))
 assert(portable.maxSampledTexturesPerShaderStage <= 16 && portable.maxSamplersPerShaderStage <= 16)
 assert(all.some((p) => p.separateSea && p.textures.some((t) => t.name === 'chopMap')))
-for (const p of Object.values(programs)) {
+// Check the translated shader for both sea layouts and the scenery resolve.
+const contactPrograms = all.filter((p) => p.textures.some((t) => t.name === 'extraLight'))
+assert(contactPrograms.some((p) => p.separateSea))
+assert(contactPrograms.some((p) => !p.separateSea))
+for (const p of contactPrograms) {
+  const fragment = modules[p.fragment]
+  assert.equal(fragment.match(/textureGather\(0, img_extraLight, smp_extraLight,/g)?.length, 4)
+  assert(!fragment.includes('textureSampleLevel(img_extraLight,'))
+}
+for (const p of all) {
   assert(modules[p.vertex].includes('@vertex') && modules[p.fragment].includes('@fragment'))
 }
 const pc = await readFile('dist/pc/index.html', 'utf8')

@@ -119,3 +119,11 @@ The two solvers produced identical signed relief bytes in this replay. Uploading
 - [WGSL texture comparison at mip zero](https://www.w3.org/TR/WGSL/#texturesamplecomparelevel) and [explicit gradients](https://www.w3.org/TR/WGSL/#texturesamplegrad) describe the sampling rules.
 - [Khronos MSAA guidance](https://docs.vulkan.org/samples/latest/samples/performance/msaa/README.html) and [Chrome's transient attachment guidance](https://developer.chrome.com/blog/new-in-webgpu-146) explain the bandwidth cost of storing multisampled targets. The current renderer already discards transient color samples after resolve. The contact and refraction paths still need depth.
 - [AMD's temporal reconstruction requirements](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/super-resolution-temporal/) include jitter, depth and motion vectors. A future prototype needs animated foliage, moving foam, refracted edges and disocclusions in its comparison set.
+
+## Contact shadows in the sea pass
+
+The background resolve and the refracted seabed both use a depth-weighted 3 × 3 filter. Nearby pixels previously requested nine RGBA lighting samples and nine single-channel contact samples per lookup. Four overlapping [WGSL gathers](https://www.w3.org/TR/WGSL/#texturegather) now supply the nine contact values. This reduces texture operations from 18 to 13 per nearby lookup. The depth weights, contact cutoff, clamped borders and nine RGBA samples stay the same. Distant pixels still skip the contact texture.
+
+On SwiftShader, four fixed frames covering foliage, a turn and shallow water matched the original PNGs byte for byte using [Dawn for Node](https://dawn.googlesource.com/dawn/+/refs/heads/main/src/dawn/node/README.md) with Vulkan, 384 × 216, Balanced, Adaptive and the separate sea textures. This exercised the existing JS scene and shaders offscreen. It excludes Android presentation and gives no estimate of APK speed.
+
+Compare sea GPU time and frame P95 on the [same cold and sustained walks](PLATFORMS.md). Gathers fetch overlapping texels and keep more values live. Check [Adreno texture bandwidth and cache misses](https://developer.android.com/android-performance-analyzer/analyze/texture-mem-bw) if time rises or stays flat. A lower instruction count alone cannot establish bandwidth or frame savings.
