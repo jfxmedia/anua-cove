@@ -199,7 +199,9 @@ export class Swash {
     return this.pool ? this.local(x, z).level(x, z, t) : tide(x, z, t)
   }
   reset() {
+    this.parallel?.invalidate?.()
     this.survey = null
+    this.contact.pendingSplashes = null
     this.pending = null
     if (this.atlas) {
       this.atlas.userData.full = true
@@ -296,6 +298,13 @@ export class Swash {
     this.local(x, z)?.splash(x, z, power, true)
     const i = surveyIndex(x, z, this.w, this.pages)
     if (i < 0) return
+    if (this.survey?.pipeline) {
+      this.survey.bubbles.push(i, power)
+      return
+    }
+    this.depositFoam(i, power)
+  }
+  depositFoam(i, power) {
     const moving = this.advected[i]
     const old = moving ? this.foam[i] : (this.offshoreFoam.get(i) ?? 0)
     const next = old + (1 - old) * Math.min(0.42, power * 0.39)
@@ -338,22 +347,47 @@ export class Swash {
       })
     }
   }
-  // Finish against the same basins and sector links, before the next
-  // movement step. A late worker never gates animation or changes results.
-  flushSurvey(profile) {
+  replayImpacts({ bubbles, splashes }) {
+    this.contact.pendingSplashes = null
+    for (let i = 0; i < bubbles.length; i += 2) this.depositFoam(bubbles[i], bubbles[i + 1])
+    for (let i = 0; i < splashes.length; i += 2) this.contact.deposit(splashes[i], splashes[i + 1])
+  }
+  // Publish a completed survey before movement. Leave failed asynchronous
+  // jobs for update(), where the new simulation time is known.
+  flushSurvey(profile, keepPending = false) {
     const survey = this.survey
-    if (!survey) return
+    if (!survey || (keepPending && survey.pipeline && !survey.packet)) return
     this.survey = null
     const start = profile ? performance.now() : 0
     this.finishUpdate(survey.time, survey.previous, survey.args, survey.packet)
+    if (survey.pipeline) this.replayImpacts(survey)
     if (profile) {
+      if (survey.sentAt != null) profile.ageMs = start - survey.sentAt
       profile.commitMs = performance.now() - start
       if (survey.started) profile.worker = survey.packet ? 'completed' : 'fallback'
     }
   }
   update(time, hour = 9.7, player = null, background = false, profile = null) {
     // Also cover manual stepping and switching out of the interactive loop.
-    this.flushSurvey(profile)
+    // A slow worker may span several fast display frames. Keep advancing
+    // the local water. Never queue a second survey or wait to draw.
+    const pipeline = background && this.parallel?.pipeline
+    if (this.survey?.pipeline && time < this.survey.time) this.reset()
+    this.flushSurvey(profile, pipeline)
+    // The transport times out from actual dispatch. A slow frame can be
+    // mostly over before dispatch, so simulation age is a poor deadline.
+    // After a timeout do one local solve through the current time instead
+    // of solving both the missed tick and the new tick in the same frame.
+    const failed = this.survey?.pipeline && this.survey.packet === null
+    if (failed) {
+      const survey = this.survey
+      this.survey = null
+      this.replayImpacts(survey)
+      if (profile) {
+        profile.worker = 'fallback'
+        if (survey.sentAt != null) profile.ageMs = performance.now() - survey.sentAt
+      }
+    }
     const begin = profile ? performance.now() : 0
     this.pending = null
     if (time < this.last) this.reset()
@@ -362,7 +396,7 @@ export class Swash {
     // beach. Wake well upstream of its bank, with 2 m of hysteresis.
     const asleep = this.inland
     this.inland = this.pages > 1 && !!player && player.z >= (asleep ? 26 : 28)
-    this.sectors.select(player, this.inland)
+    if (!this.survey) this.sectors.select(player, this.inland)
     const moved = this.window?.advance(player, time)
     const windowEnd = profile ? performance.now() : 0
     if (moved) this.writeWindow()
@@ -374,10 +408,10 @@ export class Swash {
     const previous = this.last
     const first = previous < 0
     const dt = first ? 0.07 : time - previous
-    // The worker starts before the three basin solves. Moving survey
+    // Only the legacy worker starts before the basin solves. Moving survey
     // windows and seeks use the original path with their live links.
-    let job, args
-    if (dt >= 0.045) {
+    let job, args, dispatch
+    if (!this.survey && dt >= 0.045) {
       const rate = dryingRate(hour)
       // Exposed water drains rapidly into sand. Pore water persists much longer.
       const decay = Math.exp((-dt * rate) / 16.5),
@@ -386,8 +420,9 @@ export class Swash {
         fDecay = Math.exp(-dt / 1.17),
         momentum = first ? 1 : 1 - Math.exp(-dt * 7.6)
       args = [dt, rate, +first, decay, drainFilm, surgeDecay, fDecay, momentum]
-      if (background && !first && this.sectors.cove && !this.windowActive && this.parallel) {
-        if (background === 'deferred') this.survey = { time, previous, args }
+      if (background && !first && !failed && this.sectors.cove && !this.windowActive && this.parallel) {
+        if (pipeline) dispatch = true
+        else if (background === 'deferred') this.survey = { time, previous, args }
         else job = this.parallel.start(time, args)
       }
     }
@@ -409,6 +444,25 @@ export class Swash {
       }
     }
     if (!args || this.survey) return
+    if (dispatch) {
+      // Snapshot the freshly advanced boundary before drawing. The worker
+      // runs concurrently with the rest of the frame, including GPU work.
+      this.contact.coefficients(dt, args[1])
+      const { retention, film, runoff } = this.contact
+      const sentAt = profile ? performance.now() : undefined
+      const result = this.parallel.start(time, [...args, retention, film, runoff])
+      if (result) {
+        if (profile) profile.dispatchMs = performance.now() - sentAt
+        const survey = { time, previous, args, sentAt, pipeline: true, sent: true, started: true,
+          bubbles: [], splashes: [] }
+        this.survey = survey
+        this.contact.pendingSplashes = survey.splashes
+        result.then((packet) => {
+          if (this.survey === survey) survey.packet = packet
+        })
+        return
+      }
+    }
     if (job) {
       this.pending = job
       const waiting = profile ? performance.now() : 0

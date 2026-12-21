@@ -56,3 +56,28 @@ export function runStep(player, t0, t1, simEnd) {
     player.move(itinerary(player, t), dt, simEnd - t1 + t)
   }
 }
+
+// Two turns across the waterline per measured window. Steer through the
+// usual controller so foot contact, waves and drag remain in the test.
+export const beachStart = [-2.8, 1.35, 0, -0.35, 2.22]
+export function beachStep(player, elapsed, dt, simEnd) {
+  const n = Math.ceil(dt * 60)
+  for (let i = 0; i < n; i++) {
+    const remaining = ((n - i - 1) * dt) / n
+    const t = elapsed - remaining
+    let side = 0, forward = 0
+    if (t > 0) {
+      const omega = (2 * PI) / 5
+      const a = t * omega
+      player.yaw = 0.54 * sin(a)
+      player.pitch = beachStart[3] - 0.08 * (1 - cos(a))
+      const vx = 1.6 * omega * cos(a) + 4 * (beachStart[0] + 1.6 * sin(a) - player.x)
+      const vz = -1.75 * omega * sin(a) + 4 * (beachStart[1] + 1.75 * (cos(a) - 1) - player.z)
+      const speed = 2.32 / (1 + Math.min(player.depth, 1) * 0.96)
+      const c = cos(player.yaw), s = sin(player.yaw)
+      side = (vx * c - vz * s) / speed
+      forward = (-s * vx - c * vz) / speed
+    }
+    player.move({ side, forward }, dt / n, simEnd - remaining)
+  }
+}

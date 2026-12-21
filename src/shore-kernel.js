@@ -1,3 +1,4 @@
+import { surveyWorker } from './survey-worker.js'
 import { coastWorker } from './shore-worker.js'
 import { binary } from './shore-binary.js'
 import { waveTrain, waveClock, waveStride, waveFrameLength } from './surf.js'
@@ -182,10 +183,11 @@ export function shoreKernel(s) {
   // instead of walking the graph of shoreline cells for each swash tick.
   const connections = [s.pool, s.sand, s.spring].map((pool) => {
     const stream = pool === s.spring
-    const table = []
+    const table = [], indices = []
     for (let id = 0; id < cells.length; id++) {
       const cell = cells[id]
       if (cell.basin !== pool || !cell.blend) continue
+      indices.push(id)
       table.push(id * 7, cell.poolIndex, cell.blend)
       if (stream) table.push(cell.x, cell.z)
     }
@@ -195,7 +197,7 @@ export function shoreKernel(s) {
       shear,
       model: { u, v, c },
     } = pool
-    return () => {
+    function gather(input, offset) {
       // The spring swaps foam buffers on transport. Its surface is sampled
       // between grid points, while both tidal grids align with the survey.
       const foam = stream ? pool.foam : c
@@ -204,17 +206,28 @@ export function shoreKernel(s) {
           at = sites[j++],
           weight = sites[j++]
         const h = stream ? pool.sample(waterline, sites[j++], sites[j++]) : waterline[at]
+        if (input) {
+          input[offset++] = h
+          input[offset++] = shear[at]
+          input[offset++] = u[at]
+          input[offset++] = v[at]
+          input[offset++] = foam[at]
+          continue
+        }
         state[k] += (h - state[k]) * weight
         state[k + 3] = shear[at]
         state[k + 4] = u[at]
         state[k + 5] = v[at]
         state[k + 6] = foam[at]
       }
+      return offset
     }
+    return { gather, indices: new Uint32Array(indices) }
   })
-  s.enableWorker = () => {
+  s.enableWorker = (schedule) => {
     if (s.parallel || typeof Worker === 'undefined') return
-    const worker = coastWorker(
+    const factory = schedule === 'pipeline' ? surveyWorker : coastWorker
+    const worker = factory(
       s,
       module,
       site,
@@ -222,11 +235,14 @@ export function shoreKernel(s) {
       waveStride,
       bands.train,
       waveFrameLength,
+      connections,
     )
     if (!worker) return
     const phase = new Float64Array(waveFrameLength)
     s.parallel = {
       count: worker.count,
+      pipeline: worker.pipeline,
+      invalidate: worker.invalidate,
       stop: worker.stop,
       start(t, args) {
         waveClock(t, phase)
@@ -238,11 +254,13 @@ export function shoreKernel(s) {
   }
   return function step(t, dt, rate, first, decay, drainFilm, surgeDecay, foamDecay, momentum, packet) {
     if (packet) s.parallel.apply(packet)
+    else s.parallel?.invalidate?.()
     for (const range of s.sectors.ranges) {
       const { start, count } = range
       const home = !start && s.sectors.cove
+      if (packet && home && s.parallel.pipeline) continue
       if (!packet || !home) s.bulkWaves(t, start, count)
-      if (home) for (const gather of connections) gather()
+      if (home) for (const c of connections) c.gather()
       if (mobile.length) {
         const pool = s.roaming
         for (const id of mobile) {

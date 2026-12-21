@@ -26,6 +26,13 @@ Keep a matched frame and short motion comparison for visual changes. Inspect mov
 - Compare each run's frame median, P95, P99, missed budgets and frames over 50 ms. Include variation across runs, GPU sample counts, active pass costs, draws and triangles. Compare equal elapsed time. Never add overlapping CPU and GPU timings. A sampled GPU sum excludes browser composition and queue delays.
 - Check worker jobs, fallback counts, shore duration and the four shore/mirror combinations. For a focused comparison of scheduling, run the same local view with `?shoreWorker=0` (local), `?shoreWorker=1` (parallel) or `?shoreWorker=2` (deferred) on a worker-capable device. Confirm jobs actually ran. A long interval tagged with an update can include earlier queued work.
 
+### Reproduce a walking hitch
+
+1. In **M** or the gear menu run **Test beach movement** on the default route. Three 12-second passes each warm up for two seconds and then steer through two loops with the ordinary player controller. Keep the game in the foreground. For a stationary control use **Test beach performance**.
+2. **Save measurements** keeps the JSON on the device. Check the route, graphics settings, shore mode and completed jobs. Compare against the previous schedule on the same build and hardware. Use `/pc/?shoreWorker=1` on Windows or `/gpu/?shoreWorker=2` on Android. Repeat in reverse order. Use **I** or **Show performance** to isolate the 550 ms HUD refresh.
+3. Compare P95 absolute change between adjacent frame intervals, P99 frame time and missed 16.7 or 33.3 ms budgets. A slow run starts above 1.5 times that pass's median and ends on the first normal interval. The report counts 400–650 ms gaps between run starts to check for roughly twice-per-second hitches. No comparison spans a reset. A steady slow game can have few runs, so always check absolute budgets.
+4. Match `frameIntervalsMs[i]` with `cove.workload[i]`. The latter includes the browser animation timestamp interval (`rafMs`), camera route position, water depth, HUD refresh, dispatch, commit and elapsed time from dispatch to commit. The groups overlap. A high slow-frame share is a lead for tracing, not proof of cause. Neither clock measures final display presentation. Record a system trace for visible tearing with even intervals.
+
 ## 4. Trace the limiting stage
 
 | Observation | Next experiment |

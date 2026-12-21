@@ -33,7 +33,8 @@ groundCover(world)
 shore.flow.bake()
 shore.installPool(false, !process.env.REFERENCE)
 console.log('wasm', !!shore.kernel)
-const deferred = process.env.SHORE_WORKER === '2'
+const pipeline = process.env.SHORE_WORKER === '3'
+const deferred = pipeline || process.env.SHORE_WORKER === '2'
 const parallel = deferred || process.env.SHORE_WORKER === '1'
 if (parallel) {
   const ready = Promise.withResolvers()
@@ -56,7 +57,7 @@ if (parallel) {
       this.thread.terminate()
     }
   }
-  shore.enableWorker?.()
+  shore.enableWorker?.(pipeline ? 'pipeline' : undefined)
   if (!shore.parallel) throw Error('Worker replay needs the island and the WebAssembly solver')
   await ready.promise
   delete globalThis.Worker
@@ -95,7 +96,7 @@ for (let i = -rate * 3; i < ticks; i++) {
   const old = shore.last
   // Finish before any new impulses, just like the animation callback.
   const start = performance.now()
-  if (deferred) shore.flushSurvey(current)
+  if (deferred) shore.flushSurvey(current, pipeline)
   const commit = deferred ? performance.now() - start : 0
   if (process.env.IMPACTS && i % rate === 0) {
     shore.pool.splash(-7.35, -1.04, 0.91)
@@ -106,7 +107,7 @@ for (let i = -rate * 3; i < ticks; i++) {
     else shore.bubbles(5.72, 0.31, 0.86)
   }
   const before = performance.now()
-  const pending = shore.update(t, hour, island ? p : null, deferred ? 'deferred' : parallel, current)
+  const pending = shore.update(t, hour, island ? p : null, pipeline ? 'pipeline' : deferred ? 'deferred' : parallel, current)
   if (pending) await pending
   const mid = performance.now()
   if (flashes) flashes.advance(t, 1, p)
@@ -166,7 +167,7 @@ const report = {
   impacts: !!process.env.IMPACTS,
   ...(parallel && {
     jobs: jobs.length,
-    deferred,
+    deferred, pipeline,
     fallbacks: jobs.filter((s) => s.worker === 'fallback').length,
     meanWaitMs: jobs.reduce((total, s) => total + (s.waitMs ?? 0), 0) / jobs.length,
   }),

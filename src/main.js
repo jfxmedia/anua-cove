@@ -23,12 +23,13 @@ import { coveSound } from './sound.js'
 import { controls } from './input.js'
 import { createDisplay, isHandheld } from './display.js'
 import { desktopInstall, windowsLaunch } from './desktop-install.js'
-import { duration, runStep } from './route.js'
+import { duration, runStep, beachStart, beachStep } from './route.js'
 import { compressedScenery } from '../gpu/scenery-textures.js'
 import { prepareGpuRenderer } from '../gpu/renderer.js'
 import {
   openingFrames,
   coveProfile,
+  beachPacing,
   sparseCove,
   coveSeconds,
   coveWarmup,
@@ -371,10 +372,11 @@ async function main() {
     }
     lockOff()
     reset()
-    const cove = mode === 'cove'
+    const motion = mode === 'motion'
+    const cove = motion || mode === 'cove'
     if (cove) setPerspective(false)
     clock(cove ? 12 : referenceHour)
-    $('telemetry').hidden = false
+    if (!cove) $('telemetry').hidden = false
     $('note').hidden = true
     $('running').hidden = false
     $('swapView').disabled = true
@@ -382,6 +384,7 @@ async function main() {
     body.classList.add('testing')
     benchmark = {
       cove,
+      motion,
       repeat: cove ? -1 : undefined,
       foregroundSeconds: foregroundMs / 1000,
       start: null,
@@ -391,7 +394,8 @@ async function main() {
       gpu: renderer.timing(),
       previous: null,
     }
-    $('running').querySelector('div').style.width = '0%'
+    benchmark.bar = $('running').querySelector('div')
+    Object.assign(benchmark.bar.style, { width: '100%', transformOrigin: 'left', transform: 'scaleX(0)' })
   }
   function endTest(success) {
     const run = benchmark
@@ -451,6 +455,9 @@ async function main() {
       shoreImplementation: view.swash.kernel ? 'WebAssembly' : 'JavaScript',
       cove: beach
         ? {
+            motion: run.motion,
+            schedule: view.swash.parallel ? schedule : 'local',
+            pacing: beachPacing(beach.frames, beach.work, beach.sections),
             medianMeanMs: beach.medianMeanMs,
             spreadMs: beach.spreadMs,
             // The local JSON keeps work aligned with the measured intervals.
@@ -486,8 +493,8 @@ async function main() {
       stoneSplashes: player.splashes,
       frameIntervalsMs: run.frames,
     }
-    $('testTitle').textContent = beach ? 'Beach test' : 'Coast walk'
-    $('again').textContent = beach ? 'Test beach again' : 'Walk again'
+    $('testTitle').textContent = run.motion ? 'Beach movement' : beach ? 'Beach test' : 'Coast walk'
+    $('again').textContent = run.motion ? 'Repeat movement' : beach ? 'Test beach again' : 'Walk again'
     $('report').innerHTML =
       '<b>' +
       metricString(data) +
@@ -509,7 +516,11 @@ async function main() {
       run.elapsed.toFixed(1) +
       ' seconds'
     if (beach) {
-      const { totals } = lastRun
+      const { totals, cove } = lastRun
+      const { jumpP95Ms, episodes } = cove.pacing
+      if (Number.isFinite(jumpP95Ms))
+        $('report').innerHTML +=
+          '<br>Frame change P95 ' + jumpP95Ms.toFixed(1) + ' ms · ' + episodes + ' slow runs'
       if (sparseCove(lastRun.sections))
         $('report').innerHTML += '<br><strong>Too few samples. Repeat before comparing.</strong>'
       $('report').innerHTML +=
@@ -532,7 +543,7 @@ async function main() {
     }
     $('previous').hidden = false
     $('previous').textContent =
-      (beach ? 'Last beach test · ' : 'Last walk · ') +
+      (run.motion ? 'Last beach movement · ' : beach ? 'Last beach test · ' : 'Last walk · ') +
       metricString(data) +
       ' · ' +
       resolution() +
@@ -669,6 +680,7 @@ async function main() {
     },
     reset,
     benchmark: beginTest,
+    motionTest: () => beginTest('motion'),
     coveTest: () => beginTest('cove'),
     decline: close,
     localWalk: beginTest,
@@ -680,7 +692,7 @@ async function main() {
     },
     copyReport,
     save: download,
-    again: () => beginTest(lastRun?.cove ? 'cove' : 'walk'),
+    again: () => beginTest(lastRun?.cove?.motion ? 'motion' : lastRun?.cove ? 'cove' : 'walk'),
     closeResult: close,
     stopWalk: () => endTest(false),
     firstPerson: () => setPerspective(false),
@@ -721,7 +733,19 @@ async function main() {
     if (run && prepared) prepared.end = performance.now()
     view.render(player, time, hour, player.pebble, run, null, autoSample, prepared)
     sound.update(time, hour)
-    if (view.swash.survey) {
+    if (run) {
+      const work = run.workload.at(-1)
+      work.hud = !!prepared.hud
+      work.ageMs = prepared.ageMs
+      work.dispatchMs = prepared.dispatchMs
+      work.callbackMs = performance.now() - run.tickStart
+      if (run.motion) {
+        work.x = player.x
+        work.z = player.z
+        work.depth = player.depth
+      }
+    }
+    if (view.swash.survey && !view.swash.survey.sent) {
       const start = run ? performance.now() : 0
       view.swash.submitSurvey()
       if (run) {
@@ -732,7 +756,7 @@ async function main() {
       }
     }
   }
-  function tick() {
+  function tick(raf) {
     if (manual) return
     const now = performance.now(),
       ms = last ? now - last : 0
@@ -760,7 +784,7 @@ async function main() {
     const prepared = ready && !loaded.study.running
       ? { previous: view.swash.last, start: 0 }
       : null
-    view.swash.flushSurvey(benchmark ? prepared : null)
+    view.swash.flushSurvey(benchmark ? prepared : null, true)
     if (ms > 0) frames.push(ms)
     if (ready && !document.hidden) foregroundMs += ms
     if (ready && !opening.complete && !document.hidden) {
@@ -768,10 +792,15 @@ async function main() {
       if (opening.complete || now - sampled >= 550) $('opening').textContent = opening.label()
     }
     if (now - sampled >= 550 && frames.length) {
-      const data = summarize(frames)
-      const rate = metricString(data)
-      $('rates').textContent = rate
-      $('numbers').textContent = rate + ' · peak ' + Math.round(Math.max(...frames)) + ' ms'
+      const visible = !$('telemetry').hidden
+      if (visible || !$('panel').hidden) {
+        const rate = metricString(summarize(frames))
+        if (visible) {
+          if (prepared) prepared.hud = true
+          $('numbers').textContent = rate + ' · peak ' + Math.round(Math.max(...frames)) + ' ms'
+        }
+        if (!$('panel').hidden) $('rates').textContent = rate
+      }
       frames.length = 0
       sampled = now
     }
@@ -784,9 +813,13 @@ async function main() {
         b.start = now
         b.previous = now
       } else {
+        // The browser animation clock and actual callback start can drift
+        // apart when a task blocks the main thread. Keep both in local JSON.
+        if (b.cove) b.workload.at(-1).rafMs = raf - b.raf
         b.frames.push(now - b.previous)
         b.previous = now
       }
+      b.raf = raf
       const length = b.cove ? coveSeconds * coveRepeats : duration
       let progress = Math.min(length, (now - b.start) / 1000)
       if (b.cove && b.repeat >= 0 && b.repeat < coveRepeats - 1) {
@@ -801,7 +834,7 @@ async function main() {
       if (b.cove) {
         const repeat = Math.min(coveRepeats - 1, Math.floor(progress / coveSeconds))
         const phase = progress - repeat * coveSeconds
-        const [x, z, yaw, pitch, openingTime] = starts.get('cove')
+        const [x, z, yaw, pitch, openingTime] = b.motion ? beachStart : starts.get('cove')
         if (repeat !== b.repeat) {
           if (repeat) {
             player.reset()
@@ -814,15 +847,18 @@ async function main() {
         b.warmup = phase < coveWarmup
         clock(12 + (phase * 1000) / hourMs)
         time = openingTime - coveWarmup + phase
-        player.move({ forward: 0, side: 0 }, Math.min(phase, progress - b.elapsed, 0.18), time)
+        const dt = Math.min(phase, progress - b.elapsed, 0.18)
+        if (b.motion) beachStep(player, phase - coveWarmup, dt, time)
+        else player.move({ forward: 0, side: 0 }, dt, time)
       } else {
         clock(referenceHour + (progress * 1000) / hourMs)
         time += progress - b.elapsed
         runStep(player, b.elapsed, progress, time)
       }
       b.elapsed = progress
-      $('timer').textContent = Math.ceil(length - progress) + ' s'
-      $('running').querySelector('div').style.width = (100 * progress) / length + '%'
+      const label = Math.ceil(length - progress) + ' s'
+      if ($('timer').textContent !== label) $('timer').textContent = label
+      b.bar.style.transform = 'scaleX(' + progress / length + ')'
       if (progress >= length) {
         b.elapsed = (now - b.start) / 1000
         endTest(true)
@@ -992,7 +1028,7 @@ async function main() {
   await renderer.settle()
   // Even a slow first frame should leave the full opening minute to play.
   timeline.resume(hour, Date.now())
-  if (schedule !== 'local') view.swash.enableWorker?.()
+  if (schedule !== 'local') view.swash.enableWorker?.(schedule)
   ready = true
   sound.listen()
   last = sampled = performance.now()

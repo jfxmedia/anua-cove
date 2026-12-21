@@ -246,7 +246,7 @@ export function walkSummary(run) {
         'MSAA ' + (run.samples ? run.samples + '×' : 'off'),
         'Render ' + run.renderPercent + '%',
         'Output ' + run.outputResolution,
-        (run.cove ? 'Beach test ' : 'Walk ') + run.walkNumber,
+        (run.cove?.motion ? 'Beach movement ' : run.cove ? 'Beach test ' : 'Walk ') + run.walkNumber,
         fixed(run.foregroundSeconds, 0) + ' s foreground before start',
         fixed(run.seconds) + ' s measured',
       ].join(' · '),
@@ -266,6 +266,17 @@ export function walkSummary(run) {
         ' ms · range width ' +
         fixed(run.cove.spreadMs) +
         ' ms',
+    )
+  }
+  if (run.cove?.pacing) {
+    const p = run.cove.pacing
+    lines.push(
+      'Frame change P95 ' + fixed(p.jumpP95Ms) + ' ms · runs above 1.5× pass median ' +
+        p.episodes + ' · longest ' + p.longest + ' frames · 400–650 ms gaps ' +
+        p.halfSecondGaps + '/' + p.gaps.length,
+      'Slow frames / active frames · ' + Object.entries(p.groups)
+        .map(([key, g]) => key + ' ' + g.slow + '/' + g.frames).join(' · '),
+      'Shore mode ' + run.cove.schedule + (p.age ? ' · dispatch to commit P95 ' + fixed(p.age.p95) + ' ms' : ''),
     )
   }
   if (run.cove && sparseCove(run.sections)) lines.push('Sparse beach sample. Repeat before comparing.')
@@ -406,4 +417,42 @@ export function walkSummary(run) {
       run.gpuTimerAvailable ? 'GPU timer available · no completed samples' : 'No GPU timer samples',
     )
   return lines.join('\n')
+}
+
+// Compare adjacent intervals within a single uninterrupted pass. Collapse
+// consecutive frames over 1.5 times that pass's median into one episode.
+export function beachPacing(frames, work, sections) {
+  const jumps = [], gaps = []
+  const groups = {}
+  let episodes = 0, longest = 0, streak = 0, since = 0
+  for (let i = 0; i < frames.length; i++) {
+    const ms = frames[i], sample = work[i]
+    if (work[i - 1]?.repeat !== sample.repeat) {
+      streak = 0
+      since = 0
+    } else jumps.push(Math.abs(ms - frames[i - 1]))
+    const slow = ms > 1.5 * sections['pass' + (sample.repeat + 1)].p50
+    if (slow && !streak) {
+      if (since) gaps.push(since)
+      episodes++
+      since = ms
+    } else if (since) since += ms
+    streak = slow ? streak + 1 : 0
+    longest = Math.max(longest, streak)
+    for (const name of ['dispatch', 'commit', 'hud', 'fixed', 'mirror', 'other']) {
+      const active = name === 'dispatch' ? sample.dispatchMs != null
+        : name === 'commit' ? sample.commitMs != null
+        : name === 'other' ? !sample.shoreUpdated && sample.dispatchMs == null && !sample.hud && !sample.fixed && !sample.mirror
+        : sample[name]
+      if (!active) continue
+      const g = groups[name] ??= { frames: 0, slow: 0 }
+      g.frames++
+      if (slow) g.slow++
+    }
+  }
+  return {
+    jumpP95Ms: summarize(jumps)?.p95, episodes, longest, groups,
+    halfSecondGaps: gaps.filter((ms) => ms >= 400 && ms <= 650).length,
+    gaps, age: summarize(work.map((w) => w.ageMs).filter(Number.isFinite)),
+  }
 }

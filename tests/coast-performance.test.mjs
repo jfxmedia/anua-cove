@@ -7,14 +7,15 @@ import { autoResolution, readEffects, saveEffects } from '../src/resolution.js'
 import { sceneryVisibility } from '../src/visibility.js'
 import { Swash } from '../src/swash.js'
 import { shoreThread, shoreSchedule } from '../src/shore-worker.js'
+import { surveyThread } from '../src/survey-worker.js'
 import { swellTest } from './swell-fixture.mjs'
 
-test('handhelds can overlap the survey without ever waiting for a worker to draw', () => {
-  assert.equal(shoreSchedule(true, 8, null), 'deferred')
+test('desktop and handhelds can overlap the survey without ever waiting for a worker to draw', () => {
+  assert.equal(shoreSchedule(true, 8, null), 'pipeline')
   assert.equal(shoreSchedule(true, 8, '0'), 'local')
   assert.equal(shoreSchedule(true, 8, '1'), 'parallel')
   assert.equal(shoreSchedule(false, 8, '2'), 'deferred')
-  assert.equal(shoreSchedule(false, 4, null), 'parallel')
+  assert.equal(shoreSchedule(false, 4, null), 'pipeline')
   assert.equal(shoreSchedule(false, 4, '0'), 'local')
   for (const mode of [null, '1', '2']) assert.equal(shoreSchedule(true, 2, mode), 'local')
 })
@@ -281,4 +282,120 @@ swellTest('worker and local swash agree through foam impacts, skipped draws and 
   const local = await delayed(false)
   const recovered = await delayed(true)
   local.forEach((a, i) => assert(Buffer.from(a.buffer).equals(Buffer.from(recovered[i].buffer))))
+})
+
+swellTest('complete survey snapshots match local rock wetness, impulses and both foam buffers', async (t) => {
+  let release, hold = false
+  const site = {
+    postMessage(data, transfer) {
+      const packet = structuredClone(data, { transfer })
+      const send = () => worker.onmessage({ data: packet })
+      if (hold) release = send
+      else queueMicrotask(send)
+    },
+  }
+  let worker
+  globalThis.self = site
+  globalThis.Worker = class {
+    constructor() {
+      worker = this
+      surveyThread()
+    }
+    postMessage(data, transfer) {
+      site.onmessage({ data: structuredClone(data, { transfer }) })
+    }
+    terminate() {}
+  }
+  t.after(() => {
+    delete globalThis.self
+    delete globalThis.Worker
+  })
+  const s = new Swash(false, true)
+  s.flow.bake()
+  for (const c of s.cells) if (c.x < 0) s.contact.active[c.i] = 1
+  s.installPool(false)
+  s.enableWorker('pipeline')
+  await Promise.resolve()
+  const p = { x: -1.7, z: -0.5 }
+  async function run(mode) {
+    s.reset()
+    s.update(1, 12, p)
+    for (let j = 1; j <= 6; j++) {
+      // Interleave a synchronous solve, then re-enter the worker with a
+      // changed basin, dose and foam history.
+      const schedule = j === 4 ? false : mode
+      const time = 1 + j * 0.055
+      const stats = {}
+      assert.equal(s.update(time, 12, p, schedule), undefined)
+      if (schedule) assert(s.survey?.pipeline)
+      s.bubbles(-1.7, -0.5, 0.71)
+      s.contact.splash(-1.7, 0.15, -0.5, 0.019)
+      s.bubbles(-8, -8, 0.31)
+      await Promise.resolve()
+      await Promise.resolve()
+      s.flushSurvey(stats)
+      if (schedule) assert.equal(stats.worker, 'completed')
+      assert.equal(s.last, time)
+    }
+    return [s.currentFrames, s.data, s.foam, s.nextFoam, s.previousHeight, s.velocityX,
+      s.velocityZ, s.contact.signal, s.contact.dose, s.contact.bytes, s.contact.changed]
+      .map(a => a.slice())
+  }
+  const baseline = await run(false)
+  const complete = await run('pipeline')
+  baseline.forEach((a, i) => assert(a.every((x, j) => x === complete[i][j]), 'channel ' + i))
+  hold = true
+  s.update(1.4, 12, p, 'pipeline')
+  const last = s.last
+  s.bubbles(-1.7, -0.5, 0.71)
+  s.contact.splash(-1.7, 0.15, -0.5, 0.019)
+  s.update(1.43, 12, p, 'pipeline')
+  assert.equal(s.last, last)
+  assert(Math.abs(s.sand.time - 1.43) < s.sand.dt)
+  const profile = {}
+  s.flushSurvey(profile)
+  assert.equal(profile.worker, 'fallback')
+  assert.equal(s.contact.pendingSplashes, null)
+  s.reset()
+  release()
+  await Promise.resolve()
+  s.flushSurvey()
+  assert.equal(s.last, -100)
+  hold = false
+  const resumed = await run('pipeline')
+  baseline.forEach((a, i) => assert(a.every((x, j) => x === resumed[i][j]), 'resumed channel ' + i))
+  // Miss a deadline after a slow callback. The simulation clock can be
+  // ahead of the worker clock. Never recompute two surveys on recovery.
+  hold = true
+  s.update(1.4, 12, p, 'pipeline', {})
+  s.bubbles(-1.7, -0.5, 0.7)
+  s.contact.splash(-1.7, 0.15, -0.5, 0.019)
+  const original = s.finishUpdate
+  let solves = 0
+  s.finishUpdate = function (...args) {
+    solves++
+    original.apply(this, args)
+  }
+  s.update(1.49, 12, p, 'pipeline')
+  assert.equal(solves, 0)
+  await new Promise((resolve) => setTimeout(resolve, 120))
+  const missed = {}
+  s.flushSurvey(missed, true)
+  s.update(1.53, 12, p, 'pipeline', missed)
+  assert.equal(missed.worker, 'fallback')
+  assert.equal(solves, 1)
+  assert.equal(s.last, 1.53)
+  assert.equal(s.contact.pendingSplashes, null)
+  release()
+  await Promise.resolve()
+  assert.equal(s.survey, null)
+  hold = false
+  s.update(1.6, 12, p, 'pipeline')
+  await Promise.resolve()
+  await Promise.resolve()
+  const recovered = {}
+  s.flushSurvey(recovered, true)
+  assert.equal(recovered.worker, 'completed')
+  assert.equal(s.last, 1.6)
+  s.parallel.stop()
 })
