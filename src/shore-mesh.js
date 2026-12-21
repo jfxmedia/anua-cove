@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { outerShore } from './outer-shore.js'
 import { land } from './coast.js'
 import { changedItems } from './dynamic-attributes.js'
 import { shoreWindow } from './wave-layout.js'
@@ -22,15 +23,29 @@ export function shoreMesh(base, material, columns) {
   const mesh = new T.Mesh(geometry, material)
   mesh.visible = mesh.frustumCulled = false
   const tiles = [],
+    distant = new Map(),
     selected = []
+  // Index horizon tiles by the observer's possible eastings. Include one
+  // original grid cell beyond the snapped window for the transition fans.
+  const band = (x) => Math.floor(x / 32)
+  let reach = 0
+  for (let i = 1; i < columns; i++)
+    reach = Math.max(reach, Math.abs(points.getX(i) - points.getX(i - 1)))
+  reach += shoreWindow.width / 2 + 0.5
   const bounds = new T.Box3()
   let source, count, end, lookup, edges, ids, ready
   function register(box, indices, start, length) {
     const { min, max } = box
-    if (max.x < -54 || min.x > 54 || max.z < -36 || min.z > 75) return
     if (min.x >= -17 && max.x <= 17 && min.z >= -25 && max.z <= 19) return
     source = indices
-    tiles.push({ box, start, stop: start + length, x: (min.x + max.x) / 2, z: (min.z + max.z) / 2 })
+    const tile = { box, start, stop: start + length, x: (min.x + max.x) / 2, z: (min.z + max.z) / 2 }
+    if (max.x >= -54 && min.x <= 54 && max.z >= -45 && min.z <= 78) tiles.push(tile)
+    if (min.x < -44 || max.x > 44 || min.z < -35 || max.z > 68) {
+      for (let i = band(min.x - reach); i <= band(max.x + reach); i++) {
+        if (!distant.has(i)) distant.set(i, [])
+        distant.get(i).push(tile)
+      }
+    }
   }
   // Map only touched grid corners into compact scratch storage. Three
   // outgoing edges per corner (row, column, diagonal), two thirds each.
@@ -83,7 +98,7 @@ export function shoreMesh(base, material, columns) {
     }
     for (const index of patterns[n]) geometry.index.array[end++] = face[index]
   }
-  function rebuild() {
+  function rebuild(outer) {
     if (!selected.length) return false
     if (!geometry.index) {
       lookup = new Uint16Array(points.count)
@@ -94,14 +109,27 @@ export function shoreMesh(base, material, columns) {
       geometry.setIndex(new T.BufferAttribute(new Uint16Array(capacity * 6), 1))
     }
     lookup.fill(0)
+    bounds.makeEmpty()
+    for (const tile of selected) bounds.union(tile.box)
+    if (outer) {
+      const result = outer.build(geometry, source, selected, lookup, profile)
+      if (!result) return false
+      count = result.count
+      end = result.end
+    } else if (!subdivide()) return false
+    geometry.setDrawRange(0, end)
+    geometry.index.needsUpdate = true
+    changedItems(geometry.attributes.position, count)
+    changedItems(geometry.attributes.bedProfile, count)
+    return true
+  }
+  function subdivide() {
     edges.fill(0)
     ids.fill(0)
-    bounds.makeEmpty()
     count = end = 0
     // Only an edge visited twice is internal. Keep the exact unsplit
     // endpoints along the entire irregular boundary, including dry cuts.
     for (const tile of selected) {
-      bounds.union(tile.box)
       for (let j = tile.start; j < tile.stop; j += 3) {
         const a = source[j],
           b = source[j + 1],
@@ -131,31 +159,44 @@ export function shoreMesh(base, material, columns) {
         else divide(a, b, c, n)
       }
     }
-    geometry.setDrawRange(0, end)
-    geometry.index.needsUpdate = true
-    changedItems(geometry.attributes.position, count)
-    changedItems(geometry.attributes.bedProfile, count)
     return true
   }
-  let left, south, eye
+  let left, south, eye, far
   const outside = { intersectsBox: (box) => !box.refined && eye.intersectsBox(box) }
   function select(view, origin) {
-    if (origin && (origin.x !== left || origin.y !== south)) {
-      left = origin.x
-      south = origin.y
-      let changed = false
-      selected.length = 0
-      for (const tile of tiles) {
-        const inside =
-          tile.x > left &&
-          tile.x < left + shoreWindow.width &&
-          tile.z > south &&
-          tile.z < south + shoreWindow.span
-        if (inside !== !!tile.box.refined) changed = true
-        tile.box.refined = inside
-        if (inside) selected.push(tile)
+    if (origin) {
+      const outer =
+        origin.x < -54 ||
+        origin.x + shoreWindow.width > 54 ||
+        origin.y < -45 ||
+        origin.y + shoreWindow.span > 78
+      const x = outer ? Math.round(origin.x + shoreWindow.width / 2) : origin.x
+      const z = outer ? Math.round(origin.y + shoreWindow.span / 2) : origin.y
+      if (far !== outer || x !== left || z !== south) {
+        left = x
+        south = z
+        const patch = outer && outerShore(points, columns, x, z)
+        let changed = outer || far !== outer
+        far = outer
+        for (const tile of selected) tile.box.refined = false
+        let next = 0
+        const candidates = outer ? distant.get(band(x)) || [] : tiles
+        for (const tile of candidates) {
+          const inside = outer
+            ? patch.touches(tile.box)
+            : tile.x > left &&
+              tile.x < left + shoreWindow.width &&
+              tile.z > south &&
+              tile.z < south + shoreWindow.span
+          if (!inside) continue
+          if (tile !== selected[next]) changed = true
+          tile.box.refined = true
+          selected[next++] = tile
+        }
+        if (next !== selected.length) changed = true
+        selected.length = next
+        if (changed) ready = rebuild(patch)
       }
-      if (changed) ready = rebuild()
     }
     eye = view
     mesh.visible = !!origin && !!ready && view.intersectsBox(bounds)

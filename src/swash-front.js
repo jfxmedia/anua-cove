@@ -68,6 +68,28 @@ vec2 perforatedFilm(float load,float rank,float pixel){
 // The advancing toe of a thin sheet on sand, below the scale of the
 // breaking crest mesh. Return the extra surface slope, roll and contact.
 export const swashFrontGLSL = `
+// For a curved shore, interpolate the depth and half the displacement
+// along each vertex's slope. This reproduces a quadratic bed exactly
+// with exact slopes. Limit the correction where the solver changes grade.
+// Use the real scene gap separately so a rock face still cuts the water.
+float bankCoverage(vec2 profile,vec2 offset,vec2 slope,float gap,float submerged,float threads){
+ if(profile.x>=.04 && gap>=.008)return 1.;
+ float curve=.5*(dot(offset,slope)-profile.y);
+ float depth=profile.x+clamp(curve,-.006,.006);
+ // Spread the join over about five centimetres of sloping ground.
+ // Cap both flat sand and steep banks, in metres of vertical depth.
+ float width=max(.007+.016*(1.-threads),min(.032,.05*length(slope)));
+ // The sand and water grids have different diagonals. Taper the last
+ // reflected highlight over both estimates of the crossing. Where deep
+ // water meets a vertical face, keep the narrow contact instead.
+ float contactWidth=mix(width,.008,smoothstep(.02,.04,profile.x));
+ // Some outer tiles span an entire inlet. A much deeper visible bed
+ // takes precedence over a dry interpolated vertex. Keep the near-bank
+ // correction in the first two centimetres and the solid cut everywhere.
+ float wet=max(smoothstep(.0005,width,depth),smoothstep(.02,.06,submerged));
+ return wet*smoothstep(.0,contactWidth,gap);
+}
+
 vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float rise,float sand,float grain,float held,out float inflow){
  inflow=0.;
  if(depth>=.036 || column<=.0005 || sand<=.0)return vec4(0.);

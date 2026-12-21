@@ -133,3 +133,25 @@ swellTest(
     fresh.dispose()
   },
 )
+
+swellTest('the mountain shore outside the wave chart floods and drains on both profiles', () => {
+  const a = grid(596.25, -223.25)
+  const b = grid(596.25, -223.25, true)
+  for (const p of [a, b]) {
+    assert(p.mouth.length > 0)
+    p.advance(2)
+    const { depth } = p.model
+    const wet = () => depth.filter((h) => h > 0.001).length
+    const start = wet()
+    // Follow the retreat through the next run-up. The initial 200 ms
+    // only contain the outgoing sheet on this section of shore.
+    for (let i = 1; i <= 72; i++) p.advance(2 + i / 30)
+    const retreat = wet()
+    for (let i = 73; i <= 90; i++) p.advance(2 + i / 30)
+    assert(depth.every((h) => Number.isFinite(h) && h >= 0))
+    assert(retreat < start && wet() > retreat)
+  }
+  assert.deepEqual(a.model.depth, b.model.depth)
+  a.dispose()
+  b.dispose()
+})

@@ -37,7 +37,7 @@ const waveVert =
 attribute vec3 bedProfile;
 uniform float t,foamAmount;
 varying vec3 pos;
-varying vec2 gradient,depthSlope;
+varying vec2 gradient,depthSlope,bankProfile;
 varying float crest,waterDepth,frothHeight,faceOffset;
 varying vec2 pulse;
 float faceShift(vec2 p){
@@ -53,7 +53,8 @@ void main(){
  vec3 foam;
  float arrival;
  vec3 wave=waveSample(pos.xz,t,arrival,true,foam);
- float fade=1.-smoothstep(107.,230.,length(pos.xz));
+ // Keep the solved height on every shore, including the mountain coast.
+ float fade=1.-smoothstep(107.,230.,length(pos.xz-cameraPosition.xz));
  vec4 perturbation=rippleAt(pos.xz);
  float wetDepth=wave.x-bedProfile.y;
  float lift=perturbation.w*smoothstep(.001,.013,perturbation.z);
@@ -61,6 +62,9 @@ void main(){
  waterDepth=max(.0,pos.y-bedProfile.y);
  gradient=seaGradient(pos.xz,t);
  depthSlope=gradient-bedProfile.xz;
+ // Preserve the dry side of the crossing. Interpolating the clamped
+ // column alone moves the waterline to the next row of vertices.
+ bankProfile=vec2(pos.y-bedProfile.y,dot(pos.xz-cameraPosition.xz,depthSlope));
  pulse=wave.yz;
  crest=wave.x;
  // A clear toe can receive a spill from the next cell. Move the drawn
@@ -125,7 +129,7 @@ uniform vec2 size,clip;
 uniform mat4 reflectionVP,worldToBoat;
 uniform sampler2D mirror,under,depth;
 varying vec3 pos;
-varying vec2 gradient,depthSlope;
+varying vec2 gradient,depthSlope,bankProfile;
 varying float crest,waterDepth,frothHeight,faceOffset;
 varying vec2 pulse;
 ${refractionGLSL}
@@ -1045,12 +1049,12 @@ void main(){
  water=mix(water,white,wallAlpha);
  water*=1.-(.42-.21*intact)*faceWindow*(1.-.7*foam);
  water*=1.-.38*toe.w*sat(fringe+density);
- // Fade the specular return into the actual wet bed instead of exposing
- // the triangles at the intersection of the two meshes.
- float sheet=smoothstep(.0005,.007+.016*(1.-threads),column);
+ // Every bank, including the spring and the sheltered side of rocks,
+ // meets the same lit bed. Keep moving lips and floating walls distinct.
+ float sheet=bankCoverage(bankProfile,pos.xz-cameraPosition.xz,depthSlope,thickness,submerged,threads);
  sheet=max(sheet,min(1.,toe.z+toe.w));
  sheet=max(sheet,floatingWall*wallAlpha);
- water=mix(water,bottom,(1.-sheet)*live*(1.-channel)*(1.-swirl));
+ water=mix(bottom,water,sheet);
  // The fresh bubbles sit on top of the dark contact with the sand.
  water=mix(water,caps,rimAlpha);
  water=mix(water,white+ivory*pocketLight,pocketAlpha);
@@ -1071,11 +1075,7 @@ export function seaColumn(x, z, size) {
   return dense ? Math.floor((4 * x) / size) : 4 * col
 }
 
-export function ocean(u, compact, world, projection, deposit, swash, renderer) {
-  const flashes = flashField(swash)
-  const surf = surfContact(swash)
-  u.flashUV.value.fromArray(flashes.uv)
-  const wavelets = waveletField(renderer, swash, u)
+export function seaAxes(compact) {
   const x = compact ? 176 : 428,
     z = compact ? 142 : 336
   const xs = [
@@ -1097,6 +1097,15 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     ...series(78, 495, 46).slice(1),
     ...series(495, 825, 16).slice(1),
   ]
+  return { xs, zs }
+}
+
+export function ocean(u, compact, world, projection, deposit, swash, renderer) {
+  const flashes = flashField(swash)
+  const surf = surfContact(swash)
+  u.flashUV.value.fromArray(flashes.uv)
+  const wavelets = waveletField(renderer, swash, u)
+  const { xs, zs } = seaAxes(compact)
   const events = u.events.value
   const params = {
     ...u,

@@ -173,9 +173,46 @@ export async function checkSwashFront(page) {
                         filmShade(f,height,slope,-light,1.,0.),
                         filmShade(0.,0.,slope,light,1.,0.),0.);
       }
+      if(k==33){
+        // Sample a 10 cm edge across a curved pool bank. One endpoint
+        // is dry. Move the camera origin and rotate the edge by 90°.
+        float f=float(i)/127.;
+        float d=mix(-.004,.018,f);
+        float slope=.14+.16*f;
+        vec2 a=vec2(d,mix(-3.*.14,-2.9*.30,f));
+        vec2 b=vec2(d,mix(8.*.14,8.1*.30,f));
+        value=vec4(bankCoverage(a,vec2(-3.+.1*f,0.),vec2(slope,0.),.1,.0,.5),
+                   bankCoverage(b,vec2(0.,8.+.1*f),vec2(0.,slope),.1,.0,.5),
+                   bankCoverage(vec2(.12,0.),vec2(0.),vec2(0.),.01*f,.0,.5),
+                   bankCoverage(vec2(.04*f,0.),vec2(0.),vec2(.7,0.),.1,.0,.5));
+      }
+      if(k==34){
+        // The visible bed cuts through a bright reflection before the
+        // interpolated water depth reaches zero. No one-pixel step.
+        float gap=.032*float(i)/127.;
+        float bank=bankCoverage(vec2(.02,0.),vec2(0.),vec2(.64,0.),gap,.0,.5);
+        // A sparse offshore triangle can span a dry ridge and deep water.
+        float inlet=bankCoverage(vec2(-.5,0.),vec2(0.),vec2(0.),.1,2.*gap,.5);
+        value=vec4(bank,inlet,0.,0.);
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 33)
+  const rows = await readProfiles(page, shader, 35)
+  const smooth = (v) => {
+    const t = Math.max(0, Math.min(1, v))
+    return t * t * (3 - 2 * t)
+  }
+  for (let i = 0; i < 128; i++) {
+    const f = i / 127
+    const [bank, turned, wall, steep] = rows[33].slice(4 * i, 4 * i + 4)
+    const depth = -.004 + .014 * f + .008 * f * f
+    assert(Math.abs(bank - smooth((depth - .0005) / .0145)) < .0001)
+    assert(Math.abs(turned - bank) < .0001)
+    assert(Math.abs(wall - smooth(.01 * f / .008)) < .00001)
+    assert(Math.abs(steep - smooth((.04 * f - .0005) / .0315)) < .00001)
+    assert(Math.abs(rows[34][4 * i] - smooth(.0195 / .0315) * smooth(f)) < .00001)
+    assert(Math.abs(rows[34][4 * i + 1] - smooth((.064 * f - .02) / .04)) < .00001)
+  }
   assert(rows[32].every((v) => v === 0))
   assert(rows[24].every((v) => v === 0))
   assert(rows[16].every((v) => v === 0))
