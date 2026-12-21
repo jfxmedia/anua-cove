@@ -127,11 +127,27 @@ test('low plants use per-pass ranges and restore all instances and fades on Full
   }
 })
 
-test('paired fluxes preserve the JS accumulation order at walls, dry fronts and odd row ends', () => {
+function advanceWithWasmParity(m, steps) {
   const module = new WebAssembly.Module(Buffer.from(binary, 'base64'))
   const api = new WebAssembly.Instance(module).exports
   api.memory.grow(1)
   const fields = ['bed', 'depth', 'u', 'v', 'c', 'next', 'qx', 'qz', 'mass', 'head']
+  const data = fields.map((field, j) => {
+    const a = new Float64Array(api.memory.buffer, api.__heap_base.value + 8 * m.n * j, m.n)
+    a.set(m[field])
+    return a
+  })
+  const ptr = data.map((a) => a.byteOffset)
+  let limited = 0
+  for (let step = 0; step < steps; step++) {
+    m.advance(1 / 120)
+    limited += api.integrate(m.w, m.n, 1 / 120, m.dx, ...ptr, +m.surf)
+    assert.equal(limited, m.stats.limited)
+    fields.forEach((key, j) => assert.deepEqual(data[j], m[key], key))
+  }
+}
+
+test('paired fluxes preserve the JS accumulation order at walls, dry fronts and odd row ends', () => {
   for (const width of [6, 7]) for (const surf of [false, true]) {
     const m = new ShallowWater(width, 5, 0.09375)
     m.surf = surf
@@ -142,19 +158,38 @@ test('paired fluxes preserve the JS accumulation order at walls, dry fronts and 
       m.v[i] = i === 19 ? -6 : (i % 7 - 3) * 0.41
       m.c[i] = (i % 11) / 11
     }
-    const data = fields.map((field, j) => {
-      const a = new Float64Array(api.memory.buffer, api.__heap_base.value + 8 * m.n * j, m.n)
-      a.set(m[field])
-      return a
-    })
-    const ptr = data.map((a) => a.byteOffset)
-    let limited = 0
-    for (let step = 0; step < 8; step++) {
-      m.advance(1 / 120)
-      limited += api.integrate(width, m.n, 1 / 120, m.dx, ...ptr, +surf)
-      assert.equal(limited, m.stats.limited)
-      fields.forEach((key, j) => assert.deepEqual(data[j], m[key], key))
+    advanceWithWasmParity(m, 8)
+  }
+})
+
+test('small surf pulses travel at the shallow-water speed without excessive damping in JS and Wasm', () => {
+  // Linear right-going mode on a level bed. The walls are out of reach.
+  // Height floors round down the measured v0.139 retention after two seconds.
+  for (const [h, floor] of [[0.1, 0.76], [0.4, 0.67]]) {
+    const m = new ShallowWater(257, 1, 0.09375)
+    m.surf = true
+    m.bed.fill(-h)
+    m.reset()
+    const speed = Math.sqrt(9.81 * h)
+    const amplitude = h * 1e-4
+    const origin = 100
+    for (let i = 0; i < m.n; i++) {
+      const x = (i - origin) * m.dx
+      const rise = amplitude * Math.exp(-0.5 * (x / 0.6) ** 2)
+      m.depth[i] += rise
+      m.u[i] = speed * rise / h
     }
+    advanceWithWasmParity(m, 240)
+    // Interpolate the peak between cells to resolve a half-cell travel error.
+    const peak = Math.max(...m.depth)
+    const i = m.depth.indexOf(peak)
+    const left = m.depth[i - 1] - peak
+    const right = m.depth[i + 1] - peak
+    const offset = 0.5 * (left - right) / (left + right)
+    const travel = (i + offset - origin) * m.dx
+    assert(Math.abs(travel - 2 * speed) < 0.5 * m.dx, `depth ${h}, travel ${travel}`)
+    const retained = (peak - h) / amplitude
+    assert(retained >= floor && retained <= 1, `depth ${h}, retained ${retained}`)
   }
 })
 

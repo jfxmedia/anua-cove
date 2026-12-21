@@ -12,13 +12,14 @@ For a direct “go live” request, publish merged work immediately. The owner t
 
 ## Minimize credit usage without losing quality
 
-- Apply this on every task. For questions, use current evidence when it answers the question. For changes, inspect the relevant code, diff and measurements. Keep logs local, summarize the findings briefly and research only when it can change a decision. Use a short handoff when starting a fresh session.
+- Apply this on every task. For questions, use current evidence when it answers the question. For changes, inspect the relevant code, diff and measurements. Keep logs local and summarize findings briefly. Always research water tasks as described below. Focus other research on decisions it can change. Use a short handoff when starting a fresh session.
 - During iteration, run focused checks for the behavior at risk. Include the real failing path, especially returning players and saved settings. Reserve the full suite for integration. Reuse passing results for identical inputs, build and settings. Repeat affected checks after a change, failure or inconclusive result. Keep required CI, privacy and device checks during development.
 - Default to one representative view and one short normal-speed clip. Reuse a verified clip when the scene is unchanged. Add views or longer captures only for a specific risk or request. Keep the matched reference private.
 - Save work by removing repetition. Preserve the visual target, water physics, controls and PC and Android support. Batch related changes into one release at task completion.
 
 ## Design priorities
 
+- For every water simulation, rendering or optimization task, check current primary sources before choosing a method and revisit them as findings change the design. Follow the [mobile water research workflow](docs/performance/PLATFORMS.md#mobile-water-research). Compare recent research with established physics, real surf and current Android WebGPU guidance. Cite the sources that informed the decision, explain how they apply to Cove and distinguish experiments from measured device results.
 - Do not make HTML analysis pages or extra review artifacts unless explicitly requested. Summarize findings briefly in chat. Conserve usage by reusing valid results and running only the checks and short visual comparisons needed for the change.
 - Build on the existing island and preserve the western cove composition. Water realism is the main visual priority. Start environmental changes with a specific observation from accessible footage, field references or research. Say when a source was unavailable. Test the result in the existing world and keep review media brief unless requested.
 - Use the [Day at the Beach close-up at 2:06–2:15](https://youtu.be/8AB-Yu6yB_w?t=126) as the [shore water dynamics standard](docs/SHORE-WATER-REFERENCE.md) on every beach. Prioritize the rounded leading lip, individual bubble walls, clear openings and the split between retreating webs and bubbles left on sand. Follow the old foam until the next front overtakes it. Keep David Pickup’s real beach footage for small-wave timing.

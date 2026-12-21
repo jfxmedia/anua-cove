@@ -2,6 +2,19 @@
 
 Use this workflow during development and review. Keep [release steps](../HOSTING.md#updating-the-cove) separate. Reuse measurements for identical inputs. Keep captures, traces and individual device reports private.
 
+## Mobile water research
+
+Start each water task with a specific question from the current code, device trace or [beach footage](../SHORE-WATER-REFERENCE.md). Check for newer work on that question in graphics and coastal engineering, the [Chrome WebGPU release notes](https://developer.chrome.com/docs/web-platform/webgpu/news) and Android GPU guidance. Recheck when the limiting stage or proposed method changes. In the PR or handoff, link the relevant sources, give their date or version, state what was tested and identify the finding that changed or confirmed the decision. Flag abstract-only evidence and missing device measurements.
+
+### Examples from the December 2026 review
+
+The paper comparisons below use author abstracts. Treat proposed methods as experiments until measured on the target device.
+
+- **Can the solver keep a wave intact?** [Shallow-water characteristics](https://www.clawpack.org/riemann_book/html/Shallow_water.html) predict a small long wave travels at √(gh) in still water. The [surf pulse test](../../tests/coast-performance.test.mjs) compares JS and Wasm every step and checks travel and crest height independently. In the flat-bed test at depths of 10 and 40 cm, v0.139 retained 77% and 68% of the initial peak after two seconds. Those are regression baselines including drag and numerical damping. They do not establish how much energy real breakers lose. After changes to [hydrostatic reconstruction](https://publications.imp.fu-berlin.de/478/), [check](../../tests/surf-flux.test.mjs) that a lake stays still over uneven ground, depths remain nonnegative and a closed basin conserves water and tracer mass.
+- **Does a boundary reflect waves?** [Jeschke and Wojtan (2023)](https://doi.org/10.1145/3592098) separate bulk flow from dispersive waves. [Wang et al. (2026)](https://doi.org/10.1145/3842540) describe artificial reflections when 2D and 3D wave dynamics disagree. For Cove, follow one crest across the edge of the local solve. Compare arrival, reflected height and the returning sheet with the same forcing. Check for a second crest caused by the boundary before adding more spray or foam.
+- **Would GPU simulation help?** The [FluxCell preprint (2026)](https://doi.org/10.31223/x56z5t) reports a tiled WebGPU step without per-step readback on an integrated laptop GPU. A phone trial must include the competing sea pass and the cost of keeping player contact current. In [Cove's pipeline](../../src/swash.js), dispatch-to-commit includes time until the main thread picks up the reply. Time the worker solve, reply delivery and delay to the next frame separately before moving work.
+- **What makes the sea pass expensive?** [Android's Adreno guide](https://developer.android.com/agi/frame-trace/renderpasses) separates vertex binning, fragment shading and tile memory traffic. Where counters are unavailable, vary one cost at a time. Hold mesh and effect sizes fixed when testing pixel cost. If shading dominates, try [lower precision for bounded colour terms](https://developer.android.com/games/optimize/optimization-tips) with [optional WGSL f16](https://developer.chrome.com/blog/new-in-webgpu-120). Keep the full-precision path and preserve depth, wave phase and physics. Check highlights in motion and compare sustained frame times below.
+
 ## 1. Define a comparison
 
 Write one hypothesis and the player-visible failure it addresses. Choose a primary metric before changing code. For example, reducing the cost of the sea pass should reduce GPU time in a fixed beach view. Moving shore work off the critical path should reduce long frames in the same view. Each needs a different measurement.
