@@ -1,13 +1,17 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Scene } from 'three'
+import { land } from '../src/coast.js'
+import { breakingFront } from '../src/breaking-front.js'
+import { TidePool } from '../src/tide-pool.js'
+import { sandBounds } from '../src/wave-layout.js'
 import { breakerPatches } from '../src/breaker-patches.js'
 import { verticesPerPatch, historySlots, patchLimit, patchStride, trianglesPerPatch } from '../gpu/breaker-kernel.js'
 
-function fixture() {
+function fixture(pools = {}) {
   const scene = new Scene(),
     uploads = []
-  const water = { level: (x, z) => 0.15 + 0.2 * x - 0.3 * z, rocks: { at: () => null } }
+  const water = { ...pools, level: (x, z) => 0.15 + 0.2 * x - 0.3 * z, rocks: { at: () => null } }
   const renderer = {
     breakers: (fields) => ({
       update(data, n) {
@@ -146,4 +150,81 @@ test('offscreen meetings leave room for a visible collision without increasing t
   assert.equal(uploads[0][8], historySlots - 1)
   patches.draw()
   assert.equal(patches.count, patchLimit)
+})
+
+test('local grid pitch follows water depth and jet head, then stays fixed until retirement', () => {
+  const { patches, uploads, water } = fixture()
+  let depth = 0.02
+  water.level = (x, z) => land(x, z) + depth
+  patches.begin(1, eye)
+  assert(patches.collide({ ...hit, up: 0 }))
+  patches.draw()
+  assert.equal(uploads[0][2], 0.5)
+  depth = 0.19
+  patches.begin(1.03, eye)
+  assert(patches.collide({ ...hit, x: 0.4, up: 0 }))
+  patches.draw()
+  assert.equal(uploads[1][2], 0.5)
+  assert.equal(uploads[1][patchStride + 2], 1)
+  depth = 0.02
+  patches.begin(1.06, eye)
+  assert(patches.collide({ ...hit, x: 0.8, up: 1.15 }))
+  patches.draw()
+  assert(uploads[2][2 * patchStride + 2] > 1)
+})
+
+test('a solved spill overtakes a slower wet toe once and preserves the shallow-water volume', () => {
+  const sand = new TidePool({ at: () => null }, false, sandBounds)
+  const { patches, uploads } = fixture({ sand })
+  breakingFront(new Scene(), { sand }, {})
+  const { bed, depth, v } = sand.model
+  const i = sand.index(eye.x, eye.z)
+  bed.fill(0)
+  depth.fill(0.035)
+  depth[i - sand.w] = 0.054
+  v[i - sand.w] = 0.62
+  v[i + sand.w] = 0.1
+  sand.time = 2
+  const volume = sand.model.volume()
+  sand.roller.feed(sand, i, 1)
+  patches.begin(2.01, eye)
+  patches.draw()
+  assert.equal(patches.count, 1)
+  assert.equal(uploads[0][10], Math.fround(0.9))
+  assert.equal(uploads[0][11], Math.fround(0.36))
+  assert.equal(uploads[0][17], Math.fround(-0.1))
+  patches.begin(2.05, eye)
+  patches.draw()
+  assert.equal(patches.count, 1)
+  assert.equal(sand.model.volume(), volume)
+  patches.begin(2.4, eye)
+  patches.draw()
+  assert.equal(patches.count, 0)
+  sand.time = 2.42
+  v[i + sand.w] = 0.55
+  sand.roller.feed(sand, i, 1)
+  patches.begin(2.44, eye)
+  patches.draw()
+  assert.equal(patches.count, 0)
+  sand.dispose()
+})
+
+test('spills share the impact budget and leave room for fresh backwash', () => {
+  const layers = Array.from({ length: 6 }, (_, j) => ({
+    t: 0.9 + j * 0.02,
+    spill: { ...hit, x: 0.36 * j, returning: -0.05, drift: 0.25, drive: 0.6 },
+  }))
+  const { patches } = fixture({ spring: { churn: { layers, layer: layers.at(-1) } } })
+  patches.begin(1, eye)
+  assert(patches.collide({ ...hit, x: -0.4 }))
+  patches.draw()
+  assert.equal(patches.count, 5)
+  patches.begin(1.01, eye)
+  assert(patches.collide({ ...hit, x: -0.8 }))
+  patches.draw()
+  assert.equal(patches.count, 6)
+  patches.reset()
+  patches.begin(1.45, eye)
+  patches.draw()
+  assert.equal(patches.count, 0)
 })

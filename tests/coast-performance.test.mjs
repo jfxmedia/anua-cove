@@ -6,17 +6,17 @@ import { distantGrid } from '../src/terrain-detail.js'
 import { autoResolution, readEffects, saveEffects } from '../src/resolution.js'
 import { sceneryVisibility } from '../src/visibility.js'
 import { Swash } from '../src/swash.js'
-import { shoreThread, useShoreWorker } from '../src/shore-worker.js'
+import { shoreThread, shoreSchedule } from '../src/shore-worker.js'
 import { swellTest } from './swell-fixture.mjs'
 
-test('handhelds draw synchronously by default and worker comparisons are per load', () => {
-  assert(!useShoreWorker(true, 8, null))
-  assert(!useShoreWorker(true, 8, 'unknown'))
-  assert(useShoreWorker(true, 8, '1'))
-  assert(!useShoreWorker(true, 2, '1'))
-  assert(useShoreWorker(false, 4, null))
-  assert(!useShoreWorker(false, 4, '0'))
-  assert(!useShoreWorker(false, 2, null))
+test('handhelds can overlap the survey without ever waiting for a worker to draw', () => {
+  assert.equal(shoreSchedule(true, 8, null), 'deferred')
+  assert.equal(shoreSchedule(true, 8, '0'), 'local')
+  assert.equal(shoreSchedule(true, 8, '1'), 'parallel')
+  assert.equal(shoreSchedule(false, 8, '2'), 'deferred')
+  assert.equal(shoreSchedule(false, 4, null), 'parallel')
+  assert.equal(shoreSchedule(false, 4, '0'), 'local')
+  for (const mode of [null, '1', '2']) assert.equal(shoreSchedule(true, 2, mode), 'local')
 })
 
 test('mirror hints expire and a late answer cannot hide a new camera', () => {
@@ -216,6 +216,43 @@ swellTest('worker and local swash agree through foam impacts, skipped draws and 
     baseline.forEach((a, i) =>
       assert(Buffer.from(a.buffer).equals(Buffer.from(attempt[i].buffer)), 'channel ' + i),
     )
+  // Deposit spray between the basin step and submission. A withheld
+  // packet must reproduce the on-time result without awaiting a timer.
+  async function pipeline(late) {
+    s.reset()
+    s.update(1, 12, p)
+    for (let k = 1; k <= 4; k++) {
+      const t = 1 + k * 0.06
+      assert.equal(s.update(t, 12, p, 'deferred'), undefined)
+      assert.equal(s.last, 1 + (k - 1) * 0.06)
+      assert(Math.abs(s.sand.time - t) < s.sand.dt)
+      s.bubbles(12, -1, 0.35)
+      hold = late
+      s.submitSurvey()
+      await Promise.resolve()
+      await Promise.resolve()
+      const profile = {}
+      s.flushSurvey(profile)
+      assert.equal(profile.worker, late ? 'fallback' : 'completed')
+      assert.equal(s.last, t)
+      if (hold) release()
+      hold = false
+      await Promise.resolve()
+      assert.equal(s.survey, null)
+    }
+    return [s.data, s.foam, s.currentFrames, s.contact.bytes].map((a) => a.slice())
+  }
+  const timely = await pipeline(false)
+  const late = await pipeline(true)
+  timely.forEach((a, i) => assert.deepEqual(a, late[i]))
+  s.update(1.4, 12, p, 'deferred')
+  s.submitSurvey()
+  s.reset()
+  await Promise.resolve()
+  await Promise.resolve()
+  s.flushSurvey()
+  assert.equal(s.last, -100)
+  s.update(1.42, 12, p)
   const pending = s.update(1.5, 12, p, true)
   s.reset()
   assert.equal(await pending, false)

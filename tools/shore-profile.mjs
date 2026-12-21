@@ -33,7 +33,8 @@ groundCover(world)
 shore.flow.bake()
 shore.installPool(false, !process.env.REFERENCE)
 console.log('wasm', !!shore.kernel)
-const parallel = process.env.SHORE_WORKER === '1'
+const deferred = process.env.SHORE_WORKER === '2'
+const parallel = deferred || process.env.SHORE_WORKER === '1'
 if (parallel) {
   const ready = Promise.withResolvers()
   globalThis.Worker = class {
@@ -90,6 +91,12 @@ console.log(
 )
 for (let i = -rate * 3; i < ticks; i++) {
   const t = 18 + i / rate
+  current = { pool: 0, sand: 0, spring: 0 }
+  const old = shore.last
+  // Finish before any new impulses, just like the animation callback.
+  const start = performance.now()
+  if (deferred) shore.flushSurvey(current)
+  const commit = deferred ? performance.now() - start : 0
   if (process.env.IMPACTS && i % rate === 0) {
     shore.pool.splash(-7.35, -1.04, 0.91)
     shore.sand.splash(-1.59, 0.5, 0.7)
@@ -98,23 +105,23 @@ for (let i = -rate * 3; i < ticks; i++) {
     if (Math.abs(p.x) > 19 || p.z > 22 || p.z < -10) shore.bubbles(p.x, p.z, 0.86)
     else shore.bubbles(5.72, 0.31, 0.86)
   }
-  current = { pool: 0, sand: 0, spring: 0 }
   const before = performance.now()
-  const old = shore.last
-  const pending = shore.update(t, hour, island ? p : null, parallel, parallel ? current : null)
+  const pending = shore.update(t, hour, island ? p : null, deferred ? 'deferred' : parallel, current)
   if (pending) await pending
   const mid = performance.now()
   if (flashes) flashes.advance(t, 1, p)
   const sprayStart = flashes ? performance.now() : mid
   spray.step(t, p, noop)
   const end = performance.now()
-  const other = mid - before - current.pool - current.sand - current.spring
+  if (deferred) shore.submitSurvey()
+  const dispatch = deferred ? performance.now() - end : 0
+  const other = commit + dispatch + mid - before - current.pool - current.sand - current.spring
   records.push({
     ...current,
     shore: other,
     flash: sprayStart - mid,
     spray: end - sprayStart,
-    ms: end - before,
+    ms: commit + dispatch + end - before,
     full: old !== shore.last,
   })
   if (i % rate === 0 || i === ticks - 1) {
@@ -128,11 +135,15 @@ for (let i = -rate * 3; i < ticks; i++) {
       digest.update(f)
     digest.update(JSON.stringify([spray.contacts, spray.drips]))
   }
+  // Model a display interval between submissions. Exclude idle time and
+  // worker overlap from the cost of the main thread. Do not await a job.
+  if (deferred)
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, 1000 / rate - (performance.now() - start))))
 }
 shore.parallel?.stop()
 const samples = records.slice(-ticks)
 const jobs = samples.filter((s) => s.worker)
-if (parallel && (!jobs.length || jobs.some((s) => s.worker === 'fallback')))
+if (parallel && (!jobs.length || (!deferred && jobs.some((s) => s.worker === 'fallback'))))
   throw Error('No completed worker series. Check the pose and host load.')
 function stats(rows) {
   const n = rows.length
@@ -155,7 +166,9 @@ const report = {
   impacts: !!process.env.IMPACTS,
   ...(parallel && {
     jobs: jobs.length,
-    meanWaitMs: jobs.reduce((total, s) => total + s.waitMs, 0) / jobs.length,
+    deferred,
+    fallbacks: jobs.filter((s) => s.worker === 'fallback').length,
+    meanWaitMs: jobs.reduce((total, s) => total + (s.waitMs ?? 0), 0) / jobs.length,
   }),
   rate,
   hour,

@@ -10,6 +10,16 @@ Along the upper beach the cove chart gives way to the island chart between Z = 4
 
 Every coast samples the same irregular train and the same occasional large sets from `src/sets.js`. Timing is deterministic at a given simulation time. The travel-time field, shoaling and bed height share the original wave texture. The CPU, JavaScript fallback, native kernels and shaders agree on phase and world space. The underlying method approximates refraction. It does not simulate the full offshore water volume.
 
+[Offshore wind](../src/sea-wind.js) changes the amplitude and directional balance of the eight short-wave bands over time. The same envelope and its derivative supply surface height and rate of rise to JavaScript, WebAssembly and the sea shader. The finer projected ripples respond to the strength of the breeze. The long swells and manual set controls keep their existing clocks. Replaying from a fixed time gives the same wind.
+
+## Local interactions
+
+In the [reference sequence](SHORE-WATER-REFERENCE.md) the incoming lip divides around a stone and the retreating foam stretches while individual bubbles linger. In the solved shallows, a compressed lip suppresses the release of entrained air. As the lip passes, some of the transported tracer rises into the mobile film. The model uses a nominal rise speed of 7.5 cm/s and an effective 8 mm bubble layer. Strain breaks up weak films faster. Rigid rotation alone leaves them intact. These are model parameters, not measurements from the footage.
+
+At a breaker, a fast upper sheet can fall onto a slower toe even when both travel shoreward. Up to four of these spills can share the 16 active 3D pressure patches with opposing waves. Each patch picks 20–48 mm spacing from local depth, speed and available head at birth. Keeping the pitch fixed through that patch's lifetime preserves particle history. The surrounding depth solver keeps its original cell spacing and owns the water volume.
+
+The player samples nearby horizontal velocity and encounters resistance relative to it. The [body interaction](../src/body-current.js) spreads the opposite impulse over wet cells under the body. Planted feet brace on the bed. Surface wakes follow relative motion, including water crossing stationary legs. Beyond the local basins, swimmers drift with the wave slope and this fades with dive depth. There is no offshore volume solve.
+
 ## Swash, impact and exposure
 
 A bore can carry momentum across a dry gap. Its depth depends on the incoming water, slope, spreading and losses. See [swash dynamics](https://www.coastalwiki.org/wiki/Swash_zone_dynamics). The two first wave bands store bed height and a supply delay in their alpha channels. The cove estimates the delay from the previous flooded shelf along each beach transect. The outer island uses a representative slope. As the supply falls, the positive pulse thins and its rolling and breaking cues weaken. This estimates separation and can miss water arriving from the side. The local sandy basin solves its own flow. Its boundary limits injection on shallow flanks and lets deep water drain back out.

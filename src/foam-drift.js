@@ -3,6 +3,10 @@
 // Each phase restarts while invisible, bounding strain on long currents.
 export const driftPeriod = 0.75
 
+// Effective thickness of a filled sheet of bubbles. Only the exchange
+// between this sheet and submerged tracer uses this length scale.
+export const bubbleLayer = 0.008
+
 export const beachPathsGLSL = `
 // The solved beach packs two displacements and the instantaneous velocity
 // alongside the water height. Linear texture filtering works on both bytes.
@@ -65,10 +69,11 @@ export class FoamDrift {
   // bubbles outrun that mean in a sheared, thinning sheet. Approximate a
   // power-law profile (surface/mean = 1 + 1/n) and taper it in deep water.
   // Move only the extra face flux, always in the direction of wet flow.
+  // A resolved breaker front enables exchange with the upper layer.
   spread(pool, dt) {
-    const { w, dx, solid, weight, model } = pool
+    const { w, dx, solid, weight, model, front } = pool
     const { n, depth, u, v, c } = model
-    const { slip, delta } = this
+    const { slip, delta, film } = this
     delta.fill(0)
     slip.fill(0)
     for (let i = w + 1; i < n - w - 1; i++) {
@@ -94,7 +99,25 @@ export class FoamDrift {
         delta[j] += transfer
       }
     }
-    for (let i = 0; i < n; i++) if (delta[i]) c[i] += delta[i] / depth[i]
+    // After all horizontal fluxes, let submerged air reach the surface.
+    // A fresh compression traps it below the lip. As that lip moves on,
+    // the wake releases bubbles with a nominal rise speed of 7.5 cm/s.
+    // Mix them down for longer in a deep or turbulent sheet. Integrate
+    // the approach to partial coverage implicitly, debiting the same
+    // air column even if the film was already close to saturation.
+    const rise = 0.075 * dt
+    for (let i = 0; i < n; i++) {
+      const d = depth[i]
+      if (delta[i]) c[i] += delta[i] / d
+      if (!front || c[i] < 0.008 || d < 0.0025 || d >= 0.12 || solid[i] || weight[i] < 1) continue
+      const room = 0.3 * c[i] - film[i]
+      if (room <= 0) continue
+      const lift = rise * (1 - front[i]) * Math.min(1, (0.12 - d) / 0.06)
+      // Even the minimum 2.5 mm sheet can supply 0.3 × 8 mm.
+      const gain = (room * lift) / (lift + d * (1 + 3 * pool.shear[i]))
+      film[i] += gain
+      c[i] -= (bubbleLayer * gain) / d
+    }
   }
   // Surface bubbles bank against a protruding stone. When the current
   // turns, the same film leaves along wet faces, including sideways.
@@ -114,6 +137,19 @@ export class FoamDrift {
       const wallX = solid[i - 1] || solid[i + 1]
       const wallZ = solid[i - w] || solid[i + w]
       if (!film[i] && !wallX && !wallZ) continue
+      // Pull weak films apart under shear even when area stays constant.
+      // Use the difference between the principal strain rates. Uniform
+      // expansion already dilutes coverage through the outgoing flux.
+      // Ignore wall velocities and the dry side of the advancing edge.
+      if (
+        film[i] && !wallX && !wallZ &&
+        Math.min(depth[i - 1], depth[i + 1], depth[i - w], depth[i + w]) >= 0.0025
+      ) {
+        const normal = u[i + 1] - u[i - 1] - v[i + w] + v[i - w]
+        const shear = v[i + 1] - v[i - 1] + u[i + w] - u[i - w]
+        const strain = Math.sqrt(normal * normal + shear * shear) / (2 * dx)
+        film[i] /= 1 + (0.52 * dt * strain) / (1 + 12 * film[i])
+      }
       // At most one cell of travel per step, even on a diagonal.
       const travel = dt * (1 + slip[i]) / dx
       const step = travel / Math.max(1, travel * (Math.abs(u[i]) + Math.abs(v[i])))

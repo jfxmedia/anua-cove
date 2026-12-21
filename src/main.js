@@ -12,7 +12,7 @@ import {
   saveReflections,
 } from './resolution.js'
 import { waterSettings } from './quality.js'
-import { useShoreWorker } from './shore-worker.js'
+import { shoreSchedule } from './shore-worker.js'
 import { sendWave } from './sets.js'
 import { assets } from './geometry.js'
 import { createView } from './renderer.js'
@@ -52,6 +52,7 @@ const openPC = windowsLaunch(window)
 const api = 'WebGPU'
 const invitation = pc || location.pathname === '/gpu/' ? null : takeInvitation(location, window.history)
 const touch = isHandheld()
+const schedule = shoreSchedule(touch, navigator.hardwareConcurrency, params.get('shoreWorker'))
 body.classList.toggle('touch', touch)
 if (!touch && location.protocol === 'https:') desktopInstall(window, $('install'))
 async function main() {
@@ -102,6 +103,7 @@ async function main() {
       sound.footfall(...a)
     },
     (x, z, t) => view.swash.level(x, z, t),
+    (x, z) => view.swash.local(x, z),
   )
   const sound = coveSound(view, player, storage)
   let time = 1.3,
@@ -573,6 +575,7 @@ async function main() {
       timeline.resume(hour, Date.now())
       flight = null
     } else {
+      view.swash.flushSurvey()
       flight = freeCamera(view.camera, player.third)
     }
     last = 0
@@ -674,6 +677,16 @@ async function main() {
     if (run && prepared) prepared.end = performance.now()
     view.render(player, time, hour, player.pebble, run, null, autoSample, prepared)
     sound.update(time, hour)
+    if (view.swash.survey) {
+      const start = run ? performance.now() : 0
+      view.swash.submitSurvey()
+      if (run) {
+        const work = run.workload.at(-1)
+        work.dispatchMs = performance.now() - start
+        work.shoreMs += work.dispatchMs
+        work.callbackMs = performance.now() - run.tickStart
+      }
+    }
   }
   function tick() {
     if (manual) return
@@ -700,6 +713,10 @@ async function main() {
       requestAnimationFrame(tick)
       return
     }
+    const prepared = ready && !loaded.study.running
+      ? { previous: view.swash.last, start: 0 }
+      : null
+    view.swash.flushSurvey(benchmark ? prepared : null)
     if (ms > 0) frames.push(ms)
     if (ready && !document.hidden) foregroundMs += ms
     if (ready && !opening.complete && !document.hidden) {
@@ -773,9 +790,11 @@ async function main() {
       player.move(input.read(dt), dt, time)
     }
     swimControls()
-    if (ready && view.swash.parallel && !loaded.study.running) {
-      const prepared = { previous: view.swash.last, start: benchmark ? performance.now() : 0 }
-      const pending = view.swash.update(time, hour, player, true, benchmark ? prepared : null)
+    if (prepared && (view.swash.parallel || benchmark)) {
+      prepared.start = benchmark ? performance.now() : 0
+      const pending = view.swash.update(
+        time, hour, player, view.swash.parallel ? schedule : false, benchmark ? prepared : null,
+      )
       if (pending) {
         const run = benchmark
         pending
@@ -888,6 +907,7 @@ async function main() {
         return time
       },
       stop() {
+        view.swash.flushSurvey()
         manual = true
       },
       resume() {
@@ -928,8 +948,7 @@ async function main() {
   await renderer.settle()
   // Even a slow first frame should leave the full opening minute to play.
   timeline.resume(hour, Date.now())
-  if (useShoreWorker(touch, navigator.hardwareConcurrency, params.get('shoreWorker')))
-    view.swash.enableWorker?.()
+  if (schedule !== 'local') view.swash.enableWorker?.()
   ready = true
   sound.listen()
   last = sampled = performance.now()

@@ -8,6 +8,7 @@ import { materialArrays } from './material-arrays.js'
 import { sceneryVisibility, supportsTileBatches } from './visibility.js'
 import { causticProjector } from './caustics.js'
 import { installWaves } from './surf.js'
+import { offshoreWind } from './sea-wind.js'
 import { clearWave, manualWave } from './sets.js'
 import * as T from 'three'
 import { atmosphere, skyDome, uniform } from './atmosphere.js'
@@ -58,6 +59,7 @@ export function createView(renderer, loaded) {
   u.waveMap = uniform(loaded.tex.swell)
   u.bigWave = uniform(new T.Vector2())
   u.bigBlend = uniform(0)
+  u.seaWind = uniform(new T.Vector4(1, 0, 0, 0))
   u.advancedLight = uniform(true)
   u.causticMap = uniform(null)
   u.causticBias = uniform(0)
@@ -205,6 +207,7 @@ export function createView(renderer, loaded) {
     u.t.value = time
     const wave = manualWave(time)
     u.bigBlend.value = wave.blend
+    offshoreWind(time, u.seaWind.value)
     u.bigWave.value.set(wave.origin, wave.amplitude)
     clock(hour)
     if (indirect.update(hour)) oldReflection = -10
@@ -336,7 +339,10 @@ export function createView(renderer, loaded) {
     if (benchmark)
       benchmark.workload.push({
         at: benchmark.elapsed,
-        shoreMs: (prepared?.end ?? afterShore) - beforeShore,
+        shoreMs: (prepared?.end ?? afterShore) - beforeShore + (prepared?.commitMs ?? 0),
+        basinsMs: prepared?.basinsMs,
+        atlasMs: prepared?.atlasMs,
+        commitMs: prepared?.commitMs,
         shoreUpdated: shoreStep,
         worker: prepared?.worker,
         waitMs: prepared?.waitMs ?? 0,
@@ -349,6 +355,8 @@ export function createView(renderer, loaded) {
         caustic: caustics.passes !== priorLight,
         mirror: refresh,
         gpu: sample?.values,
+        sprayDrops: water.sprayCount,
+        breakerPatches: water.breakers?.count ?? 0,
         draws: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
       })
@@ -376,6 +384,7 @@ export function createView(renderer, loaded) {
     marks.dispose()
     indirect.dispose()
     brush.dispose()
+    swash.survey = null
     swash.parallel?.stop()
     swash.pool.dispose()
     swash.sand.dispose()

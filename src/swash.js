@@ -199,6 +199,7 @@ export class Swash {
     return this.pool ? this.local(x, z).level(x, z, t) : tide(x, z, t)
   }
   reset() {
+    this.survey = null
     this.pending = null
     if (this.atlas) {
       this.atlas.userData.full = true
@@ -323,7 +324,37 @@ export class Swash {
       }
     }
   }
+  // Start only after the draw has deposited this frame's spray. The worker
+  // owns a snapshot, never the live basin or the textures being displayed.
+  submitSurvey() {
+    const survey = this.survey
+    if (!survey || survey.sent) return
+    survey.sent = true
+    const job = this.parallel.start(survey.time, survey.args)
+    if (job) {
+      survey.started = true
+      job.then((packet) => {
+        if (this.survey === survey) survey.packet = packet
+      })
+    }
+  }
+  // Finish against the same basins and sector links, before the next
+  // movement step. A late worker never gates animation or changes results.
+  flushSurvey(profile) {
+    const survey = this.survey
+    if (!survey) return
+    this.survey = null
+    const start = profile ? performance.now() : 0
+    this.finishUpdate(survey.time, survey.previous, survey.args, survey.packet)
+    if (profile) {
+      profile.commitMs = performance.now() - start
+      if (survey.started) profile.worker = survey.packet ? 'completed' : 'fallback'
+    }
+  }
   update(time, hour = 9.7, player = null, background = false, profile = null) {
+    // Also cover manual stepping and switching out of the interactive loop.
+    this.flushSurvey(profile)
+    const begin = profile ? performance.now() : 0
     this.pending = null
     if (time < this.last) this.reset()
     // Beyond the inland ridge the nearest fixed water is the spring
@@ -332,7 +363,14 @@ export class Swash {
     const asleep = this.inland
     this.inland = this.pages > 1 && !!player && player.z >= (asleep ? 26 : 28)
     this.sectors.select(player, this.inland)
-    if (this.window?.advance(player, time)) this.writeWindow()
+    const moved = this.window?.advance(player, time)
+    const windowEnd = profile ? performance.now() : 0
+    if (moved) this.writeWindow()
+    const windowPacked = profile ? performance.now() : 0
+    if (profile) {
+      profile.basinsMs = windowEnd - begin
+      profile.atlasMs = windowPacked - windowEnd
+    }
     const previous = this.last
     const first = previous < 0
     const dt = first ? 0.07 : time - previous
@@ -348,8 +386,10 @@ export class Swash {
         fDecay = Math.exp(-dt / 1.17),
         momentum = first ? 1 : 1 - Math.exp(-dt * 7.6)
       args = [dt, rate, +first, decay, drainFilm, surgeDecay, fDecay, momentum]
-      if (background && !first && this.sectors.cove && !this.windowActive)
-        job = this.parallel?.start(time, args)
+      if (background && !first && this.sectors.cove && !this.windowActive && this.parallel) {
+        if (background === 'deferred') this.survey = { time, previous, args }
+        else job = this.parallel.start(time, args)
+      }
     }
     if (this.pool && this.sectors.cove) {
       // Advance each fixed clock independently. Faster displays can present
@@ -357,12 +397,18 @@ export class Swash {
       // A returning basin retains its state. Rejoin the incident wave
       // clock without running up to 24 stale substeps on the first frame.
       const catchUp = asleep ? 1 / 30 : 0.2
+      const start = profile ? performance.now() : 0
       const pool = this.pool.advance(time, catchUp)
       const sand = this.sand.advance(time, catchUp)
       const stream = this.spring.advance(time, catchUp)
+      const solved = profile ? performance.now() : 0
       if (pool || sand || stream) this.writeBasins(pool, sand, stream)
+      if (profile) {
+        profile.basinsMs += solved - start
+        profile.atlasMs += performance.now() - solved
+      }
     }
-    if (!args) return
+    if (!args || this.survey) return
     if (job) {
       this.pending = job
       const waiting = profile ? performance.now() : 0

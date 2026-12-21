@@ -92,6 +92,7 @@ class Skin {
   constructor() {
     this.t = -Infinity
     this.sill = { power: 0 }
+    this.spill = { power: 0 }
     this.xyz = new Float32Array(3 * particles)
     this.velocity = new Float32Array(3 * particles)
     this.roll = new Float32Array(4 * particles)
@@ -143,7 +144,7 @@ class BreakingFront {
       const layer = (this.layer = this.layers[this.next])
       this.next = (this.next + 1) % batches
       layer.t = time
-      layer.sill.power = 0
+      layer.sill.power = layer.spill.power = 0
       layer.end = layer.count = 0
     }
     const layer = this.layer
@@ -159,6 +160,24 @@ class BreakingFront {
       const power = strength * sillLoad(this.pool, i, nx, nz)
       if (power > 0.06 && power > layer.sill.power)
         Object.assign(layer.sill, { x, z, nx, nz, power, side, drift: ahead })
+    }
+    // The upper sheet can overrun slower water even without backwash.
+    // Retain one falling, compressing front per solver tick for the 3D
+    // sheet solve. A reflected jet at a wall has negative travel speed.
+    if (
+      ahead >= 0 &&
+      speed >= incoming &&
+      incoming - ahead > 0.18 &&
+      jump > 0.014 &&
+      strength > layer.spill.power &&
+      strength >= 0.18
+    ) {
+      // Balance two equal rows of particles in their moving frame.
+      const seam = 0.5 * (incoming + ahead)
+      Object.assign(layer.spill, {
+        x, z, nx, nz, power: strength, incoming, returning: -ahead, drift: seam,
+        along: side, roll: min(1.35, speed - seam), drive,
+      })
     }
     const fill = smooth(0.055, 0.32, strength)
     // Across a rolling layer, the difference in tangential speeds

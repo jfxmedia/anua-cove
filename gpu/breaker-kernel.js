@@ -17,7 +17,7 @@ struct Patch {
   axis: vec4f,       // normal xz, relative roller speed, seed
   clock: vec4f,      // sheet slot, old tick (-1 on birth), new tick, carry speed
   surface: vec4f,    // level at moving centre, slopes along and across, water depth
-  flow: vec4f,      // inward speeds, tangent speed, rise
+  flow: vec4f,      // signed inward speeds (y <= 0 for a spill), tangent speed, rise
 }
 struct Vertex {
   p: vec3f, hit: f32, v: vec3f,
@@ -62,11 +62,22 @@ fn incoming(e: Patch, lane: u32) -> Vertex {
   let lobe = sin(17.0*col+e.axis.w*0.002+lead*1.2);
   let speed = select(e.flow.x,-e.flow.y,back);
   let reach = min(0.074,0.028+0.087*abs(speed-e.clock.w));
+  // Keep every seed inside the active grid, including its outer columns
+  // at 20 mm pitch. This also refines the particle spacing (14 to 7 mm).
+  let fine = min(1.0,e.origin.z);
   var q: Vertex;
-  q.p = vec3f(-side*(0.006+reach*(1.0-lead)),0.001+lead*(0.006+0.003*lobe),
-              col*0.21*e.origin.z)+noise*0.006;
+  q.p = vec3f(-side*(0.006+reach*(1.0-lead))*fine,0.001+lead*(0.006+0.003*lobe),
+              col*0.21*e.origin.z)+noise*(0.006*fine);
   q.v = vec3f(speed, min(0.5,e.flow.w)*(0.34+0.54*lead),
               e.origin.w*(0.26*col+0.1*noise.z));
+  if(e.flow.y<=0.0 && !back){
+    // The feeding sheet descends towards the slower toe. Partition
+    // its available head between elevation and downward velocity.
+    let head = e.origin.w*e.origin.w/19.62;
+    let height = min(0.024,head*(0.75-0.5*lead));
+    q.p.y += height;
+    q.v.y = -sqrt(19.62*max(0.0,head-height))*lead;
+  }
   return q;
 }
 
@@ -81,7 +92,7 @@ fn collide(input: Vertex, e: Patch, age: f32, lane: u32) -> Vertex {
     let side = select(1.0,-1.0,lane>=48u);
     let separation = side*(e.clock.w*age-q.p.x);
     let inward = side*(q.v.x-e.clock.w);
-    if(separation < 0.021 && inward > 0.0){
+    if(separation < 0.021*min(1.0,e.origin.z) && inward > 0.0){
       let leading = 0.5*f32((lane/16u)%3u);
       let fold = 0.5+0.5*sin(q.p.z*93.0+0.002*e.axis.w);
       let jet = speed*(0.54+0.68*fold+0.28*variation);
@@ -89,6 +100,16 @@ fn collide(input: Vertex, e: Patch, age: f32, lane: u32) -> Vertex {
       let carry = e.axis.z*leading*(0.38+0.24*fold);
       q.v.x = e.clock.w + carry + side*(0.34*inward+jet*(0.36*leading-0.43*variation*variation));
       q.v.z += speed*(0.38*(variation-0.5)+1.9*q.p.z);
+      if(e.flow.y<=0.0){
+        // A spilling lip turns forward over its slower foot. Limit the
+        // redirected energy in the moving frame to the local head and
+        // incoming normal kinetic energy. The lower bank absorbs more.
+        let toe = side < 0.0;
+        let available = max(0.0,speed*speed + inward*inward - 19.62*max(q.p.y,0.0));
+        let v = vec3f(q.v.x-e.clock.w,q.v.y,q.v.z);
+        let gain = select(0.88,0.43,toe)*min(1.0,sqrt(available/max(dot(v,v),1e-6)));
+        q.v = vec3f(e.clock.w,0,0) + v*gain;
+      }
       q.hit = 1.0;
     }
     q.p.y = max(0.0,q.p.y);
@@ -208,7 +229,9 @@ fn step(q: Vertex, centre: f32, lane: u32, scale: f32) -> Vertex {
     out.cx=x.xyz;
     out.cy=y.xyz;
     out.cz=z.xyz;
-    out.v=clamp(vec3f(x.w,y.w,z.w),vec3f(-2.0*scale),vec3f(2.0*scale));
+    // Refinement changes spatial resolution, not the bulk carry speed.
+    let limit = 2.0 * max(1.0,scale);
+    out.v=clamp(vec3f(x.w,y.w,z.w),vec3f(-limit),vec3f(limit));
   }
   // Gravity is uniform. Detached vertices outside the grid continue in flight.
   out.p += dt*out.v - vec3f(0,4.905*dt*dt,0);
@@ -316,7 +339,7 @@ export function breakerKernel(device, storageGeometry, attributes, index, timer,
     storageGeometry(index, true),
   ]
   const pipeline = device.createComputePipeline({
-    label: 'Opposing sheets FLIP/APIC',
+    label: 'Spilling and opposing sheets FLIP/APIC',
     layout: 'auto',
     compute: { module: device.createShaderModule({ code: breakerShader }) },
   })

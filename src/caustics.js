@@ -27,7 +27,7 @@ vec2 windSlope(vec2 p,float tm){
  vec4 c=cos(p.x*kx+p.y*kz+vec4(warp,-warp.yx)*1.48-vec4(10.74,11.80,12.93,14.56)*tm+vec4(2.,1.12,4.,6.4));
  vec3 shortX=vec3(21.5,5.8,-18.3),shortZ=vec3(10.7,-23.8,19.9);
  vec3 fine=cos(p.x*shortX+p.y*shortZ-vec3(15.34,15.5,16.28)*tm+vec3(2.4,.17,1.2))*vec3(.0033,.0026,.0018);
- return vec2(dot(a*c,kx)+dot(fine,shortX),dot(a*c,kz)+dot(fine,shortZ));
+ return seaWind.x*vec2(dot(a*c,kx)+dot(fine,shortX),dot(a*c,kz)+dot(fine,shortZ));
 }
 vec2 wakeSlope(vec2 delta,float age,float power,out float rings){
  // Even the fastest ring travels only 42.2 cm before handoff. Beyond

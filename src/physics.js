@@ -13,6 +13,7 @@ import { nearby } from './collisions.js'
 import { resetSwimming, dive, propulsion, flotation, buoyancy } from './swimming.js'
 import { land, cove, clamp } from './coast.js'
 import { tide } from './surf.js'
+import { readCurrent, pushWater } from './body-current.js'
 const { sin, cos, hypot, exp } = Math
 const radius = 0.255
 // Solve a disc against oriented ellipses in the obstacle's local frame.
@@ -94,7 +95,8 @@ function nextPlant(p, remaining, floor) {
 }
 
 export class Walker {
-  constructor(colliders, impact, footfall = () => {}, surface = tide) {
+  constructor(colliders, impact, footfall = () => {}, surface = tide, basinAt) {
+    this.basinAt = basinAt
     this.surface = surface
     this.footfall = footfall
     this.third = false
@@ -209,6 +211,7 @@ export class Walker {
     const eta = this.surface(x0, z0, time)
     this.steering = hypot(forward, side) > 0.05
     if (this.climb) {
+      this.currentX = this.currentZ = 0
       terrainGait(this, 0, 0, 0, 0, dt)
       this.throwTime += dt
       advanceClimb(this, dt, forward, eta)
@@ -218,6 +221,7 @@ export class Walker {
     const start = standingHeight(this)
     this.depth = Math.max(0, eta - start)
     flotation(this, dt, time, eta)
+    const basin = readCurrent(this, dt, time)
     if (this.swimming) {
       this.footAim = null
       this.launchIn = 0
@@ -257,6 +261,7 @@ export class Walker {
     if (approach || this.support || this.departed || leaping) trackRock(this, x0, z0, start, dt)
     const travelled = hypot(this.x - x0, this.z - z0)
     const moving = travelled / dt
+    if (basin && moving <= 5.8) pushWater(this, basin, (this.x - x0) / dt, (this.z - z0) / dt, dt)
     this.throwTime += dt
     // A current can carry a swimmer sideways or backwards. Steer the
     // torso with the stroke, not the resulting drift over the seabed.
