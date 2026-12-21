@@ -88,7 +88,7 @@ async function main() {
   stage('Preparing light and water', 62)
   await new Promise(requestAnimationFrame)
   loaded.study = createStudy()
-  const view = createView(renderer, loaded, params.get('temporal') === '1')
+  const view = createView(renderer, loaded, params.get('temporal') === '1', touch)
   stage('Preparing the coast', 70)
   await new Promise(requestAnimationFrame)
   // Every full-island entry uses the same launch defaults, including old study bookmarks.

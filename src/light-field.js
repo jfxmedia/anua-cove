@@ -13,6 +13,7 @@ const evaluate =
   `
 uniform sampler2D grit;
 uniform float t,humidity;
+uniform bool phoneEffects;
 uniform vec4 focus;
 uniform vec3 heels[2];
 uniform sampler2D depth;
@@ -74,13 +75,16 @@ void main(){
  vec3 stoneRay=mat3(fixedVP)*viewRay*.5*farT;
  // Integrate the moving vapor along the view ray up to the nearest
  // opaque surface. The shelter of the trees holds more mist at dawn.
- float stepM=farT/float(SUN_TAPS);
+ // Integrate the same distance and optical density at every quality.
+ // On handhelds keep the full sample budget in dense morning mist.
+ int taps=phoneEffects && humidity<.8?min(20,SUN_TAPS):SUN_TAPS;
+ float stepM=farT/float(taps);
  float mu=dot(sun,viewRay);
  // Henyey-Greenstein forward scattering, g=.58, with a diffuse floor.
  float dew=smoothstep(.3,1.4,humidity);
  float phase=.088+.254/pow(max(.15,1.3364-1.16*mu),1.5);
- for(int i=0;i<SUN_TAPS;i++){
-  float along=(float(i)+dither)/float(SUN_TAPS);
+ for(int i=0;i<taps;i++){
+  float along=(float(i)+dither)/float(taps);
   vec3 sampleP=from+along*ray;
   vec3 w=cameraPosition+along*farT*viewRay;
   // Both veil and shaft vanish above the canopy. A descending ray can
@@ -130,6 +134,37 @@ const fieldFilter = `
 uniform sampler2D extraLight;
 uniform sampler2D lightField;
 uniform vec2 lightPixel;
+uniform bool phoneEffects;
+
+// Resolve the four enclosing texels on phones. Use one contact gather
+// at their shared corner. Match each depth before interpolation, including
+// at clamped borders. A thin silhouette may miss all four samples: only
+// the atmospheric terms may then borrow light from a different depth.
+vec3 gatherPhone(vec2 grid,float logDepth,bool contact,out float detail){
+ vec2 cell=floor(grid-.5),f=grid-.5-cell;
+ vec2 corner=(cell+1.)*lightPixel;
+ vec2 h=.5*lightPixel;
+ vec4 a=textureLod(lightField,corner-h,0.);
+ vec4 b=textureLod(lightField,corner+vec2(h.x,-h.y),0.);
+ vec4 c=textureLod(lightField,corner+vec2(-h.x,h.y),0.);
+ vec4 d=textureLod(lightField,corner+h,0.);
+ vec4 spatial=vec4(1.-f.x,f.x,1.-f.x,f.x)*vec4(1.-f.y,1.-f.y,f.y,f.y);
+ vec4 dz=logDepth-vec4(a.b,b.b,c.b,d.b);
+ vec4 w=spatial*(1.-smoothstep(.0022,.013,abs(dz)));
+ float total=dot(w,vec4(1.));
+ vec4 weights=w/(total+.0001);
+ vec4 light=vec4(a.g,b.g,c.g,d.g),fog=vec4(a.a,b.a,c.a,d.a);
+ vec2 air=vec2(dot(weights,light),dot(weights,fog));
+ if(total<.09){
+   vec4 range=max(vec4(.025),1.-3.2*abs(dz));
+   vec4 veil=spatial*range*range;
+   vec4 paths=veil*clamp(1.+5.2*dz,.025,1.)/dot(veil,vec4(1.));
+   air=mix(vec2(dot(paths,light),dot(paths,fog)),air,smoothstep(0.,.09,total));
+ }
+ detail=0.;
+ if(contact)detail=dot(weights,textureGather(extraLight,corner,0).wzxy);
+ return vec3(dot(weights,vec4(a.r,b.r,c.r,d.r)),air);
+}
 
 // Match depths before interpolation. Avoid sampling across the silhouette
 // of a palm or the traveler even when the second layer is just behind it.
@@ -143,6 +178,7 @@ vec3 gatherLocal(vec2 uv,float logDepth,out float detail){
  // an RGBA8 step and the full depth filter before skipping all nine
  // contact reads. The atmospheric terms still need every field tap.
  bool contact=logDepth<log2(17.)*.11+.5/255.+.013;
+ if(phoneEffects)return gatherPhone(grid,logDepth,contact,detail);
  // The spatial Gaussian separates exactly. Share the three weights
  // on each axis across all nine taps, keeping the per-tap depth test.
  vec3 dx=(origin.x-grid.x)+vec3(-1.,0.,1.);
@@ -250,6 +286,7 @@ export function lightField(u, projection, compact) {
     clip,
     size,
     tanFov,
+    phoneEffects: projection.phoneEffects,
     under: projection.under,
     shadowTex: u.shadowTex,
     movingTex: u.movingTex,

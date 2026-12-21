@@ -91,11 +91,11 @@ export function saveResolution(storage, percent) {
 export function autoResolution() {
   let quality, ceiling, effectsOnly, budget
   const levels = ['economy', 'balanced', 'full']
-  let elapsed, count, late, fastWindows, warmup
+  let elapsed, count, late, fastWindows, strainedWindows, warmup
   let trial, blocked, blockedPace
   const gpu = []
   function pause() {
-    elapsed = count = late = fastWindows = 0
+    elapsed = count = late = fastWindows = strainedWindows = 0
     warmup = 600
     gpu.length = 0
   }
@@ -144,6 +144,13 @@ export function autoResolution() {
         ? mean < budget * 0.78
         : mean <= budget * 1.05 && gpuMs * ratio * ratio < budget * 0.75
     fastWindows = room && late < count / 10 ? fastWindows + 1 : 0
+    // Max Auto can average 30 FPS by alternating short and missed frames.
+    // Require sustained GPU pressure before trimming secondary targets.
+    // Keep the stricter mean test for reductions to scene resolution.
+    const strained =
+      !effectsOnly && quality > 0 && gpuMs !== null && gpuMs >= budget * 0.9 &&
+      mean >= budget * 0.96 && late >= count / 4
+    strainedWindows = strained ? strainedWindows + 1 : 0
     elapsed = count = late = 0
 
     // Only keep a reduction if it meets the target or improves delivery.
@@ -166,7 +173,8 @@ export function autoResolution() {
     }
     let next = percent
     // Less than 75% of a 30 Hz budget on GPU suggests a CPU or frame cap.
-    if (slow && !blocked && (gpuMs === null || gpuMs >= budget * 0.75)) {
+    const overloaded = slow && (gpuMs === null || gpuMs >= budget * 0.75)
+    if (!blocked && (overloaded || strainedWindows >= 2)) {
       // Spend secondary pixels before softening the foam and shoreline.
       // Do not change the player's manual scene size in effects-only Auto.
       if (quality > 0) {

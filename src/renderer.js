@@ -31,7 +31,7 @@ import { followCamera } from './camera.js'
 import { sunShadows } from './shadows.js'
 import { mirrorHeight, refreshMirror, mirrorVisibility } from './reflection.js'
 import { ocean } from './water.js'
-export function createView(renderer, loaded, temporal = false) {
+export function createView(renderer, loaded, temporal = false, handheld = false) {
   const compact = false
   if (!loaded.wavesReady) {
     loaded.tex.swell = installWaves(loaded.tex.swell)
@@ -142,6 +142,7 @@ export function createView(renderer, loaded, temporal = false) {
   const mirrorCam = new T.PerspectiveCamera()
   mirrorCam.layers.set(2)
   const projection = {
+    phoneEffects: uniform(false),
     eyeToWorld: uniform(new T.Matrix4()),
     mirror: uniform(reflection.texture),
     under: uniform(base.texture),
@@ -170,6 +171,7 @@ export function createView(renderer, loaded, temporal = false) {
   function resize(width, height, aspect, outputWidth = width, outputHeight = height, preset = 'full') {
     effects = Object.hasOwn(effectScales, preset) ? effectScales[preset] : effectScales.full
     u.reducedEffects.value = effects !== effectScales.full
+    projection.phoneEffects.value = handheld && u.reducedEffects.value
     if (renderer.domElement.width !== outputWidth || renderer.domElement.height !== outputHeight)
       renderer.setSize(outputWidth, outputHeight, false)
     projection.size.value.set(width, height)
@@ -253,7 +255,9 @@ export function createView(renderer, loaded, temporal = false) {
     const shoreStep = priorShore !== swash.last
     // Only stagger secondary passes on reduced presets. Full remains the
     // reference, including for players who chose Adaptive reflections.
-    const stagger = adaptive && effects !== effectScales.full && shoreStep && !flight && !inspecting
+    const reducedAdaptive = adaptive && effects !== effectScales.full && !flight && !inspecting
+    const stagger = reducedAdaptive && shoreStep
+    const phoneReuse = reducedAdaptive && projection.phoneEffects.value
     const canSkip = adaptive && !flight && !show && !pebble && oldReflection >= 0
     const hidden = receivers.hidden(camera, time, canSkip)
     const refresh =
@@ -273,6 +277,9 @@ export function createView(renderer, loaded, temporal = false) {
           show || !!pebble || boat.near(camera.position),
           u.mirrorDetail.value,
           stagger,
+          // If the last mirror landed on a full shore update, take the
+          // next quiet slot. Otherwise two 30 Hz clocks can lock together.
+          phoneReuse && oldReflection !== swash.last,
         ))
     inspecting = !!flight
     const observer = flight || player
@@ -309,7 +316,8 @@ export function createView(renderer, loaded, temporal = false) {
     sample?.mark('shadows')
     shadows.render(renderer, hour, visibility, observer)
     sample?.mark('caustics')
-    caustics.render(renderer, visibility, observer, sunGrid, stagger && !refresh && !show && !pebble)
+    const carryLight = (stagger || phoneReuse) && !refresh && !show && !pebble
+    caustics.render(renderer, visibility, observer, sunGrid, carryLight)
     water.cull(visibility.eye)
     if (refresh) {
       sample?.mark('mirror')
@@ -433,6 +441,7 @@ export function createView(renderer, loaded, temporal = false) {
   }
   return {
     get temporal() { return metering.temporal },
+    get phoneEffects() { return projection.phoneEffects.value },
     samples: base.samples,
     get effects() {
       const dimensions = (target) => target.width + ' × ' + target.height
