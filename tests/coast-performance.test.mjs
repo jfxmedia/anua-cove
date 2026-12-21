@@ -116,9 +116,14 @@ test('low plants use per-pass ranges and restore all instances and fades on Full
 
 swellTest('worker and local swash agree through foam impacts, skipped draws and reset', async (t) => {
   // Execute the same worker entry and detach the actual transfer buffers.
+  let hold = false,
+    release
   const site = {
     postMessage(data, transfer) {
-      queueMicrotask(() => worker.onmessage({ data: structuredClone(data, { transfer }) }))
+      const packet = structuredClone(data, { transfer })
+      const deliver = () => worker.onmessage({ data: packet })
+      if (hold) release = deliver
+      else queueMicrotask(deliver)
     },
   }
   let worker
@@ -171,4 +176,28 @@ swellTest('worker and local swash agree through foam impacts, skipped draws and 
   s.reset()
   assert.equal(await pending, false)
   assert.equal(s.last, -100)
+
+  // A delayed reply must never overwrite the local fallback or get
+  // mistaken for the next request. Exercise an intervening local step.
+  async function delayed(background) {
+    s.reset()
+    s.update(2, 12, p)
+    hold = background
+    const profile = {}
+    await s.update(2.07, 12, p, background, profile)
+    if (background) {
+      assert.equal(profile.worker, 'fallback')
+      assert(profile.waitMs >= 0)
+    }
+    assert.equal(s.update(2.14, 12, p, background), undefined)
+    if (background) release()
+    hold = false
+    const resumed = {}
+    await s.update(2.21, 12, p, background, resumed)
+    if (background) assert.equal(resumed.worker, 'completed')
+    return [s.data, s.foam, s.currentFrames, s.contact.bytes].map((a) => a.slice())
+  }
+  const local = await delayed(false)
+  const recovered = await delayed(true)
+  local.forEach((a, i) => assert(Buffer.from(a.buffer).equals(Buffer.from(recovered[i].buffer))))
 })

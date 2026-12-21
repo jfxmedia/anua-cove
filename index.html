@@ -180,7 +180,7 @@
       <div id="note" class="glass" role="status" hidden></div>
       <div id="running" class="glass" hidden>
         <span id="timer" role="timer"></span>
-        <button id="stopWalk" aria-label="Stop coast walk">
+        <button id="stopWalk" aria-label="Stop performance test">
           <svg aria-hidden="true"><use href="#close" /></svg>
         </button>
         <div></div>
@@ -249,6 +249,9 @@
               >Show performance <input type="checkbox" id="pin"
             /></label>
           </div>
+          <button class="action" id="coveTest">
+            <svg><use href="#play" /></svg>Test beach performance <small>3 × 12 s</small>
+          </button>
           <button class="action" id="benchmark">
             <svg><use href="#play" /></svg>Run coast walk <small>40 s</small>
           </button>
@@ -296,7 +299,7 @@
       </section>
       <section id="result" hidden>
         <div class="row">
-          <h1>Coast walk</h1>
+          <h1 id="testTitle">Coast walk</h1>
           <button id="closeResult" aria-label="Close results">
             <svg><use href="#close" /></svg>
           </button>
@@ -316,8 +319,7 @@
           <tbody></tbody>
         </table>
         <p class="guide">
-          P95 is the frame time that 95% of frames met or beat. Shore shows average CPU time for
-          shoreline physics.
+          P95 is the frame time that 95% of frames met or beat. Shore includes time waiting for the water worker.
         </p>
         <button id="again" class="action">Walk again</button>
         <button id="copyReport" class="action">Copy summary</button>

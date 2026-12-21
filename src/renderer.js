@@ -289,6 +289,9 @@ export function createView(renderer, loaded) {
     const anchor = player.third && !flight ? player : camera.position
     visibility.cameras(camera, mirrorCam, refresh, brush.active, anchor, effects !== effectScales.full)
     updateFloor(anchor, visibility.floor)
+    const priorFixed = benchmark && shadows.passes.static
+    const priorMoving = benchmark && shadows.passes.moving
+    const priorLight = benchmark && caustics.passes
     sample?.mark('shadows')
     shadows.render(renderer, hour, visibility, observer)
     sample?.mark('caustics')
@@ -329,10 +332,17 @@ export function createView(renderer, loaded) {
     if (benchmark)
       benchmark.workload.push({
         at: benchmark.elapsed,
-        shoreMs: afterShore - beforeShore,
+        shoreMs: (prepared?.end ?? afterShore) - beforeShore,
         shoreUpdated: shoreStep,
+        worker: prepared?.worker,
+        waitMs: prepared?.waitMs ?? 0,
+        repeat: benchmark.repeat,
+        warmup: benchmark.warmup,
         effectsMs: afterEffects - afterShore,
         callbackMs: performance.now() - benchmark.tickStart,
+        fixed: shadows.passes.static !== priorFixed,
+        moving: shadows.passes.moving !== priorMoving,
+        caustic: caustics.passes !== priorLight,
         mirror: refresh,
         gpu: sample?.values,
         draws: renderer.info.render.calls,

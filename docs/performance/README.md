@@ -4,11 +4,32 @@
 
 [First-turn measurements, GPU preparation and reproduction steps](opening/README.md)
 
+## Measure the beach on a phone
+
+Open **Cove settings → Test beach performance**. The local test repeats the western opening view in first person at noon three times. Each 12-second pass starts the wave sequence again, allows two seconds for the water to settle and measures the next ten. The camera stays still. The water, sky and plants move. Auto holds its current settings during the test. Hiding the page or changing its dimensions cancels the run. A test with a missing pass gives no score. A pass with fewer than 20 intervals or under nine seconds of coverage generates a warning and the comparison tool rejects it. At fewer than 20 intervals the nearest-rank P95 is just the maximum.
+
+1. Hold orientation, screen refresh setting, brightness, power mode, charger state and Chrome version steady. Start with a cool device. Close unrelated work. Leave screen recording and [Chrome screencasting](https://developer.chrome.com/docs/devtools/remote-debugging) off. Record version, driver, render and output size, effects, GI and reflection mode.
+2. Save the result. Play for ten minutes in the foreground, then repeat. Compare cool runs separately from sustained runs. **Copy summary** is enough for an initial diagnosis. **Save measurements** also keeps the per-frame work and matched intervals in local JSON. The beach test never uploads results.
+3. To compare two builds use A, B, B, A with comparable starting temperatures. Run `node tools/compare-runs.mjs first.json second.json` on matched downloads. Lower median pass mean is better. Spread is the slowest pass mean minus the fastest. If the difference fits inside the larger spread, repeat before concluding anything. Three repeats give a preliminary noise check. Increase the sample count before interpreting small changes. Check pooled P95, P99 and stalls over 50 ms even when the median improves.
+4. To diagnose pixel cost on a Galaxy, compare 100% and 75% in reverse order too, with Balanced effects and Adaptive reflections fixed. Check actual effect sizes because the sunlight grid can also change. A large reduction points to rendering pressure. If stalls persist, inspect worker waits, shore, mirror and individual GPU passes. Run the moving coast walk separately for turns and water entry.
+
+The frame metric is elapsed time between game callbacks. [Animation callbacks](https://developer.mozilla.org/en-US/docs/Web/API/Window/requestAnimationFrame) can be delayed or suspended. For actual dropped or partially presented frames use [Chrome's Frames track](https://developer.chrome.com/docs/devtools/performance/reference) in a separate diagnostic trace or [Android FrameTimeline](https://perfetto.dev/docs/data-sources/frametimeline) on supported surfaces. [WebGPU timestamps](https://webgpufundamentals.org/webgpu/lessons/webgpu-timing.html) help locate costs. They can miss stalls outside passes and give a different ranking from whole-frame throughput.
+
+### Isolate the shore solver
+
+Run the same standing cove replay twice, changing only the worker setting. Keep other graphics tests idle. This exercises the island geometry, water, impacts and transferable worker buffers without rendering. It uses a fixed wave sequence and three seconds of warm-up. The hashes of the sampled fields must agree. Compare elapsed time per simulated update and P95, separately at 30 and 60 Hz. These are host timings. They cannot establish phone FPS.
+
+```sh
+mkdir -p captures
+SHORE_X=-5.83 SHORE_Z=2.27 HOUR=12 HZ=30 IMPACTS=1 SHORE_WORKER=0 node tools/shore-profile.mjs captures/local.json
+SHORE_X=-5.83 SHORE_Z=2.27 HOUR=12 HZ=30 IMPACTS=1 SHORE_WORKER=1 node tools/shore-profile.mjs captures/worker.json
+```
+
 ## Repeat on a phone or a PC
 
-Open the main game in a fresh Chrome tab. Keep the same orientation and first-person camera for both trials. Select **Run coast walk** in the clock menu, then **Save measurements**. Play in the foreground for ten minutes and repeat. The 40-second run always starts at 09:42 with the sun moving. Normal island time continues independently and returns after the walk. The timer excludes downloads and initialization.
+Open the main game in a fresh Chrome tab. Keep the same orientation and first-person camera for both trials. Select **Run coast walk** in Cove settings, then **Save measurements**. Play in the foreground for ten minutes and repeat. The 40-second run always starts at 09:42 with the sun moving. Normal island time continues independently and returns after the walk. The timer excludes downloads and initialization.
 
-Press **P** to pin the FPS, average time between animation callbacks and drawing buffer size. **B** starts the measured walk and pins the same counter. Check intervals against 33.3 ms for 30 FPS or 16.7 ms for 60 FPS. Compare the 95th percentile as well as the mean. An interval belongs to the section where the frame began. A sparse run omits any section without a frame beginning in it.
+Press **I** to pin the FPS, average time between animation callbacks and drawing buffer size. **B** starts the measured walk and pins the same counter. Check intervals against 33.3 ms for 30 FPS or 16.7 ms for 60 FPS. Compare the 95th percentile as well as the mean. An interval belongs to the section where the frame began. A sparse run omits any section without a frame beginning in it.
 
 **Copy summary** includes the version, game page, graphics API, driver, quality, MSAA, requested render percentage, internal size and output size. It also records the walk number for this page load and foreground seconds before the walk. Time in the foreground helps distinguish a fresh start from a repeat run. It cannot establish device temperature or clock speed. **Save measurements** includes the raw frame intervals in a local JSON file.
 
@@ -19,10 +40,10 @@ Press **P** to pin the FPS, average time between animation callbacks and drawing
 
 Only an owner-issued invitation on the main game can offer **Run and share**. Selecting it sends one summary to the owner's Cloudflare account at the end of the foreground walk. The invitation disappears from the address bar at load. **Run locally only**, the B shortcut, ordinary play, a cancelled run and replay all send nothing. Raw frame intervals, browser identity and the wall clock stay local. The private summary expires after one hour. The game has no public report reader. See [hosting](../HOSTING.md) for the scope of the report.
 
-* Look at the driver first on a dual-GPU laptop. WebGL requests high performance, but the operating system and browser choose the device.
+* Look at the driver first on a dual-GPU laptop. The operating system and browser choose the WebGPU adapter.
 * The table separates the trail, beach, boulder, shallows and view looking back at land. The file also includes the average draw and triangle counts, counts of intervals over 25 and 50 ms, mirror refreshes and timing on frames with and without a full shoreline update.
-* Shore measures elapsed main-thread time inside the swash solver. Effects includes spray, flash history and wavelet submission. Callback covers the game update and rendering commands. These clocks can include waits in the graphics driver.
-* When Chrome exposes `EXT_disjoint_timer_query_webgl2`, the walk samples shadows, caustics, reflections, scenery, lighting, ocean compositing and final exposure roughly three times a second. Only completed groups with valid clocks contribute. A cached reflection has no mirror sample. The query code does not block waiting for a result and discards unfinished batches at the end. An empty GPU table means no usable timings. The timer can add some overhead. GPU execution overlaps main-thread work, so adding the two times would overstate frame cost.
+* Shore includes elapsed time waiting for the worker after the local basins finish. The report separates that uncovered wait per job from shore time excluding that wait per frame. Scheduling delays can affect both. A late worker can rejoin after a local fallback. Effects includes spray, flash history and wavelet submission. Callback covers the game update and rendering commands. These clocks can include waits in the graphics driver.
+* When Chrome exposes WebGPU `timestamp-query`, the walk samples shadows, caustics, reflections, scenery, lighting, ocean compositing and final exposure roughly three times a second. Only completed groups with valid clocks contribute. A cached reflection has no mirror sample. The query code does not block waiting for a result and discards unfinished batches at the end. An empty GPU table means no usable timings. The timer can add some overhead. GPU execution overlaps main-thread work, so adding the two times would overstate frame cost.
 
 ## Vegetation and rendering
 
