@@ -293,7 +293,7 @@ test('a charged rock face sheds its film down the reversing current without movi
   tick()
   assert(film[i - 1] > film[i + 7] && film[i + 7] > 0, 'peels away faster than it slides')
   const sum = film.reduce((a, b) => a + b)
-  assert(Math.abs(sum - before * Math.exp(-0.62 / 30)) < 1e-6)
+  assert(Math.abs(sum - before * Math.exp(-0.4 / 30)) < 1e-6)
   assert(!model.c.some(Boolean))
   model.depth[i - 1] = 0
   model.depth[i + 7] = 0.14

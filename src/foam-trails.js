@@ -161,7 +161,9 @@ export class FoamTrails {
           prev = q
         }
       }
-      const life = 0.88 + smooth(0.012, 0.085, Math.max(rimAir, c[at]))
+      // The lifted web can outlast the water it came from. A dry bed
+      // or an overtaking lip still ends it before this upper bound.
+      const life = 1.3 + 1.25 * smooth(0.012, 0.085, Math.max(rimAir, c[at]))
       const drop = marker(x, z, life, radius, prev, true)
       drop.dx = dx
       drop.dz = dz
@@ -314,7 +316,8 @@ export class FoamTrails {
         // Drain fastest on exposed, permeable sand. Integrate dh/dt =
         // -k h² exactly so a nearly empty film loses liquid more slowly.
         const exposed = 1 - smooth(0.003, 0.046, depth[i])
-        const rate = 0.88 + exposed * (0.7 + 1.9 * (pool.permeability?.[i] ?? 0))
+        const loss = 0.7 + 1.9 * (pool.permeability?.[i] ?? 0)
+        const rate = 0.88 + exposed * loss * (drop.wash ? 0.48 : 1)
         drop.liquid /= 1 + dt * rate * drop.liquid
       }
       drop.x = xx

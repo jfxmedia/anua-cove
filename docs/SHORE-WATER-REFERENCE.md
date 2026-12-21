@@ -48,6 +48,8 @@ The [sand shader](../src/shore-light.js) traces the sunward offset through the w
 
 This approximates a locally level interface and estimates the bed slope from the ground normal. The [sunlight projector](../src/caustics.js) handles focusing and defocusing from waves and wakes, including thin swash. The fine shadow gives way to the projected average between 14 and 42 cm of water. A change in sun direction should move the shadow across the sand. A camera turn alone should leave it on the same grains.
 
+The [water shader](../src/water.js) also shades the water immediately below the floating film, including wakes, sheltered pockets and pool foam. It uses the visible coverage, height and sun-facing slope already available there. The lee side gets more shade. The contribution falls where the beach already receives a projected shadow, in shade and after sunset. This local approximation uses no extra samples or render targets. It leaves the reflected coast and highlights alone.
+
 ### Keeping caps visible across scales
 
 The two [drift paths](../src/foam-drift.js) share an origin. As they overlap, [filmGain](../src/foam-relief.js) removes the contrast boost used for independent samples. Below 0.25 mm of separation a single read covers both paths. Otherwise each cap competes according to its height, survival and phase. A narrow transition softens the crossover. The persistent markers still control irreversible rupture and the division between the moving and stranded web.
@@ -71,6 +73,8 @@ As the edge starts to retreat, the returning sheet can lift part of the strip on
 The [return film](../src/return-film.js) keeps a link to the original sand coordinates. Each lifted group carries the distance it has moved from that crossing. Nearby groups stretch into short strands that tear when a gap dries, a rock intervenes or the current pulls them too far apart. The two axes of the repeating bubble patch are encoded as pairs of sine and cosine values, so filtering across a tile seam preserves the same cells. Their strength falls as the strand drains. The [water shader](../src/water.js) carries connected strands across the [larger openings](SWASH-INTERACTIONS.md#foam-between-waves) even at viewing distances where individual caps have become too small to resolve.
 
 The two regions in the existing RGBA8 pool map occupy 410 KiB at the normal island resolution. The renderer uploads the old and new occupied rectangles and clears the last footprint on reset. The same map now carries connected foam from opposed currents and shear as well as the returning lip. A coherent patch uses one coordinate lookup, one cap sample and one lace sample. At a weak boundary the shader blends back to the underlying flow paths.
+
+As an aerated sheet thins below 7.5 cm, some of its existing bubbles remain exposed. The [drifting film](../src/foam-drift.js) keeps the stronger of this coverage and the layer already on top. In still shallow water its half-life is about 1.7 s. Incoming transfers can accumulate below the visible threshold before rounding to a byte. A dry patch or 12 cm of overtaking water clears this layer. Look for gaps widening between the moving strands as the next lip arrives.
 
 ### Connected volume and drainage
 

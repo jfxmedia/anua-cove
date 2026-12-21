@@ -317,6 +317,38 @@ test('rising counterflows make a short visible fold at rest without adding mass,
   pool.dispose()
 })
 
+test('draining aerated sand carries a thinning web without renewing the tracer', () => {
+  const pool = new TidePool({ at: () => null }, false, sandBounds)
+  const { depth, c, u } = pool.model
+  const i = pool.index(-1, -0.38)
+  const dt = 1 / 30
+  const film = pool.drift.film
+  pool.time = 1
+  depth.fill(0.02)
+  pool.previousDepth.set(depth)
+  pool.previousDepth[i] += 0.002
+  pool.whitewater(dt)
+  assert.equal(film[i], 0, 'clear water')
+  c[i] = 0.1
+  pool.whitewater(dt)
+  assert.equal(film[i], 0, 'no drainage')
+  pool.previousDepth[i] += 0.002
+  const before = c[i]
+  pool.whitewater(dt)
+  assert(c[i] < before && pool.surfaceAir(i) > before)
+  const exposed = film[i]
+  c.fill(0)
+  u.fill(-0.1)
+  for (let j = 0; j < 45; j++) pool.drift.bank(pool, dt)
+  const left = film.reduce((sum, x) => sum + x, 0)
+  assert(left > 0.5 * exposed && left < exposed)
+  assert(film[i - 1] > 0 && c.every((x) => x === 0))
+  depth.fill(0)
+  pool.drift.bank(pool, dt)
+  assert(!film.some(Boolean))
+  pool.dispose()
+})
+
 test('sand entrains a fresh burst only as opposing sheets meet in shallow water', () => {
   const pool = new TidePool({ at: () => null }, false, sandBounds)
   const { w, v, depth, c } = pool.model

@@ -2,6 +2,19 @@ import { beachPathsGLSL, driftPeriod } from './foam-drift.js'
 import { filmBlendGLSL } from './foam-relief.js'
 import { filmShapeGLSL } from './swash-front.js'
 
+// Short-range extinction just below the surface. The slope points
+// toward taller foam. Only the lee side gets the extra shelter. The
+// projected beach shadow already handles most of the direct bed light.
+export const filmShadeGLSL = `
+float filmShade(float cover,float height,vec2 slope,vec3 light,float visibility,float projected){
+ float sunlit=visibility*smoothstep(.06,.24,light.y);
+ float lee=max(0.,dot(slope,light.xz));
+ float volume=smoothstep(.0,.006,height);
+ float shade=cover*(.19+.17*volume)+.26*lee*volume;
+ return sunlit*mix(1.,.60,projected)*min(.44,shade);
+}
+`
+
 // From a point on the bed, trace the sunlight back through a locally
 // horizontal interface. The water column shortens the horizontal offset
 // by Snell's law. The portion above it follows the incident sun instead.
@@ -13,7 +26,7 @@ vec2 shoreRay(vec3 light,float column,float lift){
 float filmTransmission(float wall,float packing,float breaker,float wet,float lightY){
  // The wall intercepts direct light. A little scattered light still
  // gets through a packed roller. The sky term is handled independently.
- float screen=wall*(.48+.17*packing);
+ float screen=wall*(.54+.18*packing);
  float trapped=breaker*(.12+.22*packing);
  float blocked=screen+(1.-screen)*trapped;
  return 1.-blocked*wet*smoothstep(.06,.24,lightY);
