@@ -17,6 +17,24 @@ export async function checkBreakers(page) {
                     vec4f(0,0,0,.03),vec4f(0,0,0,.05),vec4f(.36,.30,0,.28));
       if(row==4u){e.axis.z=0.0;}
       if(row==5u){e.axis.z=-.9;}
+      if(row==9u){
+        // Both banks travel landward. The falling front overtakes a slower
+        // wet toe on the finest 20 mm grid, in a frame moving at .36 m/s.
+        e.origin.z=.5;
+        e.origin.w=.56;
+        e.clock.w=.36;
+        e.flow=vec4f(.62,-.10,0,0);
+        var spill=incoming(e,lane);
+        let start=spill.p.y;
+        var apex=0.;
+        for(var j=0;j<10;j++){
+          spill=step(spill,f32(j)*dt*e.clock.w,lane,e.origin.z);
+          spill=collide(spill,e,f32(j+1)*dt,lane);
+          apex=max(apex,spill.p.y);
+        }
+        probe[index]=vec4f(start,apex,spill.p.x,spill.hit);
+        return;
+      }
       var q = incoming(e,lane);
       if(row>=6u){
         // A split across the middle must cut both strips on both banks.
@@ -69,7 +87,7 @@ export async function checkBreakers(page) {
       }
       probe[index]=vec4f(start,peak,trough,q.hit);
     }`
-  const rows = await readComputeRows(page, code, 9, { entryPoint: 'check', binding: 5, groups: 1 })
+  const rows = await readComputeRows(page, code, 10, { entryPoint: 'check', binding: 5, groups: 1 })
   assert(rows.every((row) => row.every(Number.isFinite)))
   const [pressure, flight, skin, draining, still, reversed] = rows
   let before = 0,
@@ -94,7 +112,7 @@ export async function checkBreakers(page) {
     if (skin[i + 1] > 0.025) lifted++
     remaining += draining[i]
   }
-  const counts = rows.slice(6).map((row) => {
+  const counts = rows.slice(6, 9).map((row) => {
     let count = 0
     for (let f = 0; f < trianglesPerPatch; f++) {
       assert.equal(row[4 * f + 1], 1)
@@ -102,6 +120,16 @@ export async function checkBreakers(page) {
     }
     return count
   })
+  const spill = rows[9]
+  let drop = 0, crest = 0, overtook = 0
+  for (let i = 0; i < verticesPerPatch / 2; i++) {
+    const high = i * 4, low = high + 2 * verticesPerPatch
+    drop += (spill[high] - spill[low]) / (verticesPerPatch / 2)
+    crest = Math.max(crest, spill[high + 1])
+    if (spill[high + 3] > 0 && spill[high + 2] > 0.36 * 10 / 90) overtook++
+  }
+  console.log('WebGPU advancing spill', { drop, crest, overtook })
+  assert(drop > 0.005 && crest > 0.01 && crest < 0.05 && overtook > 5)
   const travel = [reversed, still, skin].map((row) => {
     let x = 0
     for (let v = 0; v < verticesPerPatch; v++) if (v % 48 >= 32) x += row[4 * v + 2]

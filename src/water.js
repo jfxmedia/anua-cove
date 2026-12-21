@@ -1464,6 +1464,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
     impact,
     step,
     reset,
+    get sprayCount() {
+      return particles.visible ? g.drawRange.count : 0
+    },
     get total() {
       return total
     },

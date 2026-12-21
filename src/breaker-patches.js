@@ -26,6 +26,7 @@ export function breakerPatches(renderer, scene, swash, material) {
   scene.add(sheet)
   const kernel = renderer.breakers([xyz, film], sheet.geometry.index)
   const slots = new Array(historySlots).fill(null)
+  const pools = [swash.pool, swash.sand, swash.spring, swash.roaming].filter(Boolean)
   const data = new Float32Array(patchLimit * patchStride)
   const bounds = new T.Sphere()
   let eye,
@@ -51,34 +52,53 @@ export function breakerPatches(renderer, scene, swash, material) {
     }
   }
   function collide(hit) {
-    const { x, z, incoming, returning, power, wall, up = 0, drift = 0, along = 0, roll = 0 } = hit
+    const { incoming, returning, power, wall, up = 0 } = hit
     if (wall || !(incoming > 0 && returning > 0 && power >= 0.18)) return false
+    return launch(hit, time, Math.min(1.42, Math.sqrt(2 * incoming * returning) + 0.9 * up))
+  }
+  function launch(hit, t, speed) {
+    const { x, z, incoming, returning, up = 0, drift = 0, along = 0, roll = 0 } = hit
     if ((x - eye.x) ** 2 + (z - eye.z) ** 2 > 25) return false
     // Both sheets must close on the moving seam. The measured rise can
     // reinforce a collision, but cannot lift a lone advancing crest.
     if (drift >= incoming || drift <= -returning) return false
-    const speed = Math.min(1.42, Math.sqrt(2 * incoming * returning) + 0.9 * up)
-    // Ignore less than 5 mm of head. Broaden the pressure grid above 72 mm.
+    // Ignore less than 5 mm of head.
     if (speed < Math.sqrt(19.62 * 0.005)) return false
-    const scale = Math.max(1, speed / Math.sqrt(19.62 * 0.072))
+    const y = swash.level(x, z, time)
+    const depth = y - land(x, z)
+    // Fix the pitch at birth, so a changing depth cannot remap the APIC
+    // affine velocities. Resolve thin sheets down to 20 mm. Keep 40 mm
+    // in deep water and widen for a tall jet or a fast incoming bank.
+    const scale = clamp(
+      Math.max(
+        Math.sqrt(clamp(depth / 0.12)),
+        speed / Math.sqrt(19.62 * 0.072),
+        (incoming - drift) / 1.8,
+        (returning + drift) / 1.8,
+      ),
+      0.5,
+      1.2,
+    )
     const i = slots.indexOf(null)
     if (i < 0) return false
+    let spills = 0
     for (const s of slots) {
       if (!s) continue
-      const age = time - s.t
+      if (s.returning <= 0) spills++
+      if (returning <= 0 && spills >= 4) return false
+      const age = t - s.t
       const spacing = 0.09 * (s.scale + scale)
       if ((x - s.x - s.vx * age) ** 2 + (z - s.z - s.vz * age) ** 2 < spacing ** 2) return false
     }
     const length = Math.hypot(hit.nx, hit.nz)
-    const y = swash.level(x, z, time)
     const rock = swash.rocks.at(x, z)
-    if (length < 0.1 || y - land(x, z) < 0.009 || (rock && rock[0] < y && rock[1] > y - 0.025))
+    if (length < 0.1 || depth < 0.009 || (rock && rock[0] < y && rock[1] > y - 0.025))
       return false
     const nx = hit.nx / length,
       nz = hit.nz / length
     // Snapshot the solved contact. Its source can reuse the event object.
     slots[i] = {
-      x, y, z, nx, nz, t: time,
+      x, y, z, nx, nz, t,
       speed, scale, incoming, returning, up, drift, along, roll,
       vx: nx * drift - nz * along,
       vz: nz * drift + nx * along,
@@ -87,13 +107,25 @@ export function breakerPatches(renderer, scene, swash, material) {
   }
 
   function draw(view, camera, pixels) {
+    // Opposing strikes arrive first. Use remaining space for up to four
+    // travelling spills. Consume the solved time once, even after culling.
+    if (time > last) {
+      const since = Math.max(last, time - 0.125)
+      for (const pool of pools) {
+        const front = pool.roller?.front || pool.churn
+        if (!front?.layer || front.layer.t <= since) continue
+        for (const { t, spill } of front.layers) {
+          if (t > since && t <= time && spill.power) launch(spill, t, spill.drive)
+        }
+      }
+    }
     let mask = 0
     for (let i = 0; i < slots.length; i++) {
       const s = slots[i]
       if (!s) continue
       const age = time - s.t
       bounds.center.set(s.x + age * s.vx, s.y, s.z + age * s.vz)
-      bounds.radius = 0.52 * s.scale * s.scale
+      bounds.radius = 0.52 * s.scale * Math.max(1, s.scale)
       if (view && !view.intersectsSphere(bounds)) continue
       // A stable per-impact sample thins sheets whose columns would blend together.
       if (camera) {

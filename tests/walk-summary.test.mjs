@@ -154,3 +154,17 @@ test('beach samples keep the last interval of each repeat and exclude warm-up', 
   assert.equal(coveProfile(times.slice(0, 7), samples.slice(0, 7)), null)
   assert.equal(coveProfile(times, samples.slice(1)), null)
 })
+
+test('shore timing separates overlapping jobs from solver and atlas work', () => {
+  const rows = [0, 1].map((i) => ({
+    sprayDrops: i ? 10 : 0, breakerPatches: i ? 0 : 4,
+    shoreUpdated: !i, draws: 1, triangles: 2, callbackMs: 11, effectsMs: 1,
+    shoreMs: i ? 4 : 9, waitMs: i ? 0 : 2, basinsMs: 2, atlasMs: 1, commitMs: i ? 1 : undefined,
+  }))
+  const totals = walkTotals([20, 30], rows)
+  assert.equal(totals.deferredFrames, 1)
+  assert.deepEqual(totals.sprayDrops, { mean: 5, p95: 10 })
+  assert.deepEqual(totals.breakerPatches, { mean: 2, p95: 4 })
+  assert.deepEqual(totals.shorePhases.survey, { mean: 2.5, p95: 4 })
+  assert.match(walkSummary({ ...walk(), totals }), /basins 2.0\/2.0 .*atlas copy 1.0\/1.0/)
+})

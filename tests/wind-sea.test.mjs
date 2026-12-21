@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { coefficients, seaLevel } from '../src/surf.js'
-import { shortBands } from '../src/wave-layout.js'
+import { shortBands, train } from '../src/wave-layout.js'
+import { offshoreWind } from '../src/sea-wind.js'
 import { swellTest } from './swell-fixture.mjs'
 
-test('the directional wind sea has a bounded 8 cm significant height and finite-depth dispersion', () => {
+test('the directional wind sea has a nominal 8 cm significant height and finite-depth dispersion', () => {
   let variance = 0,
     limit = 0
   assert.equal(shortBands.length, 8)
@@ -33,8 +34,9 @@ swellTest('the cached wind displacement and rise match the directional waves thr
     const q = Math.max(0, Math.min(1, (cell[11] - 0.3) / 0.7))
     const exposure = 1 - 0.75 * q * q * (3 - 2 * q)
     let checked = 0
-    for (let i = 0; i < 100; i++) {
+    for (let i = 0; i < 400; i++) {
       const t = i / 8
+      const wind = offshoreWind(t, {})
       const a = {},
         b = {}
       const surface = seaLevel(cell, t, a),
@@ -45,8 +47,10 @@ swellTest('the cached wind displacement and rise match the directional waves thr
         rise = 0
       for (const [amplitude, kx, kz, omega, phase] of shortBands) {
         const angle = kx * x + kz * z - omega * t + phase
-        offset += amplitude * Math.sin(angle)
-        rise -= omega * amplitude * Math.cos(angle)
+        const side = kx / Math.hypot(kx, kz)
+        const scale = wind.x + wind.y * side
+        offset += amplitude * scale * Math.sin(angle)
+        rise += amplitude * ((wind.z + wind.w * side) * Math.sin(angle) - omega * scale * Math.cos(angle))
       }
       assert(Math.abs(surface - base - exposure * offset) < 1e-8)
       assert(Math.abs(a.rate - b.rate - exposure * rise) < 1e-8)
@@ -54,4 +58,39 @@ swellTest('the cached wind displacement and rise match the directional waves thr
     }
     assert(checked > 10)
   }
+})
+
+test('wind alters wave height and direction smoothly and independently of the atlas loop', () => {
+  let low = Infinity,
+    high = 0,
+    left = Infinity,
+    right = -Infinity
+  const step = 1e-4
+  for (let t = 0; t < train.period; t++) {
+    const wind = offshoreWind(t, {})
+    const a = offshoreWind(t - step, {}),
+      b = offshoreWind(t + step, {})
+    assert(Math.abs((b.x - a.x) / (2 * step) - wind.z) < 1e-9)
+    assert(Math.abs((b.y - a.y) / (2 * step) - wind.w) < 1e-9)
+    let variance = 0,
+      cross = 0
+    for (const [amplitude, kx, kz] of shortBands) {
+      const side = kx / Math.hypot(kx, kz)
+      const scale = wind.x + wind.y * side
+      assert(scale > 0)
+      const energy = 0.5 * (amplitude * scale) ** 2
+      variance += energy
+      cross += side * energy
+    }
+    const height = 4 * Math.sqrt(variance)
+    low = Math.min(low, height)
+    high = Math.max(high, height)
+    left = Math.min(left, cross / variance)
+    right = Math.max(right, cross / variance)
+  }
+  assert(low > 0.05 && low < 0.065 && high > 0.095 && high < 0.11)
+  assert(left < -0.1 && right > 0.1)
+  const first = offshoreWind(0, {})
+  assert.notDeepEqual(offshoreWind(train.period, {}), first)
+  assert.deepEqual(offshoreWind(0, {}), first)
 })

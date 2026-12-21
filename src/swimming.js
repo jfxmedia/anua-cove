@@ -24,6 +24,8 @@ export function resetSwimming(p) {
     swam: 0,
     underTime: 0,
     returnFlow: 0,
+    currentX: 0,
+    currentZ: 0,
   })
 }
 export function dive(p, t) {
@@ -67,7 +69,7 @@ export function flotation(p, dt, time, level) {
   // down off a shelf in still water must not register as a breaking wave.
   const wet = p.swimming || p.airborne || p.launchIn ? 0 : smooth(0.09, 0.75, p.depth)
   const rise = wet ? level - p.surface(p.x, p.z, time - 0.15) : 0
-  const brace = wet * smooth(0.015, 0.12, rise)
+  const brace = wet * max(smooth(0.015, 0.12, rise), smooth(0.22, 0.86, hypot(p.currentX, p.currentZ)))
   p.surge += (brace - p.surge) * (1 - exp(-dt * (brace > p.surge ? 12 : 4)))
   if (!p.swimming) p.submersion = max(0, p.submersion - 4 * dt)
   p.swimBlend += ((p.swimming ? 1 : 0) - p.swimBlend) * (1 - exp(-dt * 6.2))
@@ -97,15 +99,11 @@ export function propulsion(p, forward, side, fast, dt, time) {
   const angle = wanted - p.heading
   const heading = p.heading + 0.25 * Math.atan2(sin(angle), cos(angle))
   const thrust = hypot(side * multiplier, f)
-  const drift = 0.041 * sin(0.86 * time + 0.3 * p.x) + 0.45 * p.waterY
   const refuge = smooth(30, 44, -p.z)
   p.returnFlow = refuge
-  const tx =
-    -sin(heading) * thrust +
-    0.025 * cos(time * 0.57) -
-    Math.sign(p.x) * 2.38 * smooth(54, 69, abs(p.x))
-  const tz = -cos(heading) * thrust + drift + 2.41 * (refuge - smooth(79, 94, p.z))
-  const drag = 1 - exp(-dt * (1.36 + 1.29 * hypot(p.vx, p.vz) + 1.3 * effort))
+  const tx = -sin(heading) * thrust + p.currentX - Math.sign(p.x) * 2.38 * smooth(54, 69, abs(p.x))
+  const tz = -cos(heading) * thrust + p.currentZ + 2.41 * (refuge - smooth(79, 94, p.z))
+  const drag = 1 - exp(-dt * (1.36 + 1.29 * hypot(p.vx - p.currentX, p.vz - p.currentZ) + 1.3 * effort))
   p.vx += (tx - p.vx) * drag
   p.vz += (tz - p.vz) * drag
   // Count the pair once. Both hands disturb the same patch of water

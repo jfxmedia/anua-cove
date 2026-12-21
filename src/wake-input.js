@@ -104,10 +104,14 @@ export class WakeInput {
     const dt = previous ? time - previous.time : 0
     const vx = dt > 0 ? (x - previous.x) / dt : 0
     const vz = dt > 0 ? (z - previous.z) / dt : 0
-    // Use real travel after collision resolution. A held key at a wall,
-    // a teleport, an airborne sole or a deep dive cannot leave a surface wake.
+    // Measure travel after collision resolution. A held key at a wall
+    // supplies no movement, but passing water still loads planted legs.
     const speed = hypot(vx, vz)
     const cut = !previous || dt <= 0 || dt > 0.32 || speed > 5.8
+    // Advect the contact with the body, but shed the wake down-current.
+    const ux = vx - (player.currentX ?? 0)
+    const uz = vz - (player.currentZ ?? 0)
+    const slip = hypot(ux, uz)
     const depthGain = swimming ? sat((y - waterY + 0.36) / 0.46) : sat((depth - lift - 0.008) / 0.16)
     this.pose = {
       x,
@@ -115,7 +119,9 @@ export class WakeInput {
       vx: cut ? 0 : vx,
       vz: cut ? 0 : vz,
       time,
-      strength: cut ? 0 : depthGain * sat((speed - 0.06) / 1.52),
+      ux,
+      uz,
+      strength: cut ? 0 : depthGain * sat((slip - 0.06) / 1.52),
       phase: swimming ? stroke : ((player.gaitDistance ?? strideMetres) * Math.PI) / 0.75,
       rate: swimming ? (player.strokeRate ?? 0) : 6.8,
       swimming,
@@ -215,9 +221,9 @@ export class WakeInput {
     if (p?.strength > 0) {
       const px = p.x + p.vx * (t - p.time),
         pz = p.z + p.vz * (t - p.time)
-      const a = 1 / hypot(p.vx, p.vz)
-      const fx = p.vx * a,
-        fz = p.vz * a
+      const a = 1 / hypot(p.ux, p.uz)
+      const fx = p.ux * a,
+        fz = p.uz * a
       const clock = p.phase + (t - p.time) * p.rate
       const phase = sin(clock)
       const stroke = clock - Math.floor(clock)

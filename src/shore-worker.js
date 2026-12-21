@@ -1,8 +1,9 @@
-// A worker reply gates both drawing and the next animation request.
-// Handhelds default to the synchronous kernel so Chrome can present the
-// coast in the same animation callback. A comparison link is per load.
-export function useShoreWorker(handheld, cores, override) {
-  return cores >= 4 && (override === '1' || (!handheld && override !== '0'))
+// On handhelds, let a submitted frame cover the independent open-water
+// work. Keep the blocking comparison and local fallback available per load.
+export function shoreSchedule(handheld, cores, override) {
+  if (!(cores >= 4) || override === '0') return 'local'
+  if (override === '1') return 'parallel'
+  return handheld || override === '2' ? 'deferred' : 'parallel'
 }
 
 // A swash cell reads only its own previous state and the previous foam

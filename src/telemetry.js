@@ -50,6 +50,20 @@ function detail(samples, intervals) {
   const jobs = samples.filter((s) => s.worker)
   const wait = summarize(jobs.map((s) => s.waitMs))
   const main = summarize(samples.map((s) => s.shoreMs - (s.waitMs ?? 0)))
+  const phases = {}
+  if (samples.every((s) => Number.isFinite(s.basinsMs) && Number.isFinite(s.atlasMs))) {
+    const measure = (values) => {
+      const { mean, p95 } = summarize(values)
+      return { mean, p95 }
+    }
+    phases.basins = measure(samples.map((s) => s.basinsMs))
+    phases.atlas = measure(samples.map((s) => s.atlasMs))
+    phases.survey = measure(samples.map((s) =>
+      Math.max(0, s.shoreMs - (s.waitMs ?? 0) - s.basinsMs - s.atlasMs),
+    ))
+  }
+  const spray = summarize(samples.map((s) => s.sprayDrops).filter(Number.isFinite))
+  const breakers = summarize(samples.map((s) => s.breakerPatches).filter(Number.isFinite))
   const quiet = samples.filter((s) => !s.shoreUpdated)
   const gpu = samples.map((s) => s.gpu).filter((s) => s && Number.isFinite(s.exposure))
   const gpuMs = {}
@@ -81,6 +95,10 @@ function detail(samples, intervals) {
     callbackP95Ms: callback.p95,
     effectsMs: effects.mean,
     effectsP95Ms: effects.p95,
+    sprayDrops: spray && { mean: spray.mean, p95: spray.p95 },
+    breakerPatches: breakers && { mean: breakers.mean, p95: breakers.p95 },
+    shorePhases: phases,
+    deferredFrames: samples.filter((s) => s.commitMs != null).length,
     workerJobs: jobs.length,
     workerFallbacks: jobs.filter((s) => s.worker === 'fallback').length,
     waitMs: wait?.mean,
@@ -335,6 +353,22 @@ export function walkSummary(run) {
         all.workerJobs +
         ' · fallbacks ' +
         all.workerFallbacks,
+    )
+  }
+  if (all?.sprayDrops && all.breakerPatches) {
+    const { sprayDrops, breakerPatches } = all
+    lines.push(
+      'Submitted per frame mean/P95 · spray drops ' + pair(sprayDrops.mean, sprayDrops.p95) +
+      ' · 3D breaker patches ' + pair(breakerPatches.mean, breakerPatches.p95),
+    )
+  }
+  if (all?.shorePhases?.basins) {
+    const { basins, atlas, survey } = all.shorePhases
+    lines.push(
+      'Shore CPU ms per frame mean/P95 · basins ' + pair(basins.mean, basins.p95) +
+      ' · atlas copy ' + pair(atlas.mean, atlas.p95) +
+      ' · survey and dispatch ' + pair(survey.mean, survey.p95) +
+      ' · deferred updates ' + all.deferredFrames,
     )
   }
   if (all) {

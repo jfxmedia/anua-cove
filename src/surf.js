@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { offshoreWind } from './sea-wind.js'
 import { islandWaves, outerWave, islandWaveGLSL, fieldWidth } from './island-waves.js'
 import { channelBounds } from './spring-layout.js'
 import { longWave, setsGLSL, manualWave, writeSetClock } from './sets.js'
@@ -21,6 +22,8 @@ let ca = 0,
 let field = null,
   stamp = NaN
 const windClock = new Float64Array(4 * shortBands.length)
+const wind = {}
+const lateral = shortBands.map(([, x, z]) => x / Math.hypot(x, z))
 const cs = new Float64Array(3),
   ss = new Float64Array(3)
 // Two unused alpha lanes in the existing wave texture. In the cove,
@@ -133,14 +136,19 @@ function clock(t) {
   sa = Math.sin(0.49 * t)
   cb = Math.cos(-0.838 * t)
   sb = Math.sin(-0.838 * t)
+  // Bake the envelope into the existing Wasm and JS phase pairs once
+  // per step. The rise includes da/dt even at the top of a gusting wave.
+  offshoreWind(t, wind)
   for (let i = 0; i < shortBands.length; i++) {
     const omega = shortBands[i][3],
       a = Math.cos(omega * t),
-      b = Math.sin(omega * t)
-    windClock[4 * i] = a
-    windClock[4 * i + 1] = b
-    windClock[4 * i + 2] = -omega * b
-    windClock[4 * i + 3] = -omega * a
+      b = Math.sin(omega * t),
+      gain = wind.x + lateral[i] * wind.y,
+      rate = wind.z + lateral[i] * wind.w
+    windClock[4 * i] = gain * a
+    windClock[4 * i + 1] = gain * b
+    windClock[4 * i + 2] = rate * a - omega * gain * b
+    windClock[4 * i + 3] = -rate * b - omega * gain * a
   }
   for (let k = 0; k < 3; k++) {
     const angle = t * swellBands[k][3]
@@ -370,10 +378,12 @@ const v3 = (i) => 'vec3(' + swellBands.map((b) => b[i].toFixed(6)).join(',') + '
 function windGroup(start) {
   const group = shortBands.slice(start, start + 4)
   const v = (i) => 'vec4(' + group.map((b) => b[i].toFixed(10)).join(',') + ')'
+  const cross = 'vec4(' + group.map((b, i) => (b[0] * lateral[start + i]).toFixed(10)).join(',') + ')'
   return `{
    vec4 phase=p.x*${v(1)}+p.y*${v(2)}+${v(4)}-tm*${v(3)};
-   ch+=dot(sin(phase),${v(0)});
-   if(motion)windRate-=dot(cos(phase),${v(0)}*${v(3)});
+   vec4 s=sin(phase),amp=${v(0)}*seaWind.x+${cross}*seaWind.y;
+   ch+=dot(s,amp);
+   if(motion)windRate+=dot(s,${v(0)}*seaWind.z+${cross}*seaWind.w)-dot(cos(phase),amp*${v(3)});
  }`
 }
 const vector = (x, y) => 'vec2(' + x.toFixed(7) + ',' + y.toFixed(7) + ')'
@@ -384,6 +394,7 @@ const vec2 sandOffset=${vector(-sandBounds.left, -sandBounds.south)},sandSize=${
 
 uniform sampler2D waveMap,poolMap;
 uniform vec2 surfOrigin;
+uniform vec4 seaWind;
 const float springWidth=${channelBounds.width / channelBounds.dx}.;
 const float springHeight=${channelBounds.span / channelBounds.dx}.;
 const float sandStart=${sandStart}.,pathWidth=${pathWidth}.;
