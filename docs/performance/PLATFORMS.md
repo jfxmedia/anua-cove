@@ -1,0 +1,44 @@
+# Measuring Cove on Android and Windows
+
+Use this workflow during development and review. Keep [release steps](../HOSTING.md#updating-the-cove) separate. Reuse measurements for identical inputs. Keep captures, traces and individual device reports private.
+
+## 1. Define a comparison
+
+Write one hypothesis and the player-visible failure it addresses. Choose a primary metric before changing code. For example, reducing the cost of the sea pass should reduce GPU time in a fixed beach view. Moving shore work off the critical path should reduce long frames in the same view. Each needs a different measurement.
+
+| Path | Reference | Target | Also exercise |
+| --- | --- | --- | --- |
+| Android Chrome, touch | 100%, Balanced, Adaptive on a fresh profile | 33.3 ms for 30 FPS | Smooth at 75%, Max Auto after settling, saved overrides, rotation, two thumbs and resume |
+| Windows Chrome app, /pc/ | 100%, Full, Standard on a fresh profile | 16.7 ms for 60 FPS | Selected GPU, plugged-in power mode, saved settings, mouse capture, focus return and the portable fallback |
+
+Targets describe frame budgets. Measure the actual refresh rate and cadence. Match the same build inputs, route, noon clock, first-person camera, seed, actions and elapsed simulation time. Preserve collisions, water levels, movement and saved state across visual profiles. Include a quick reversal, a turn into foliage, repeated wading and a dive when testing shared simulation changes.
+
+## 2. Check correctness locally
+
+Run the [integration and browser checks](../../CONTRIBUTING.md#checks-and-review) relevant to the change. For shared renderer or device changes, exercise both the touch and desktop paths. Use `PC_FALLBACK=1 npm run check:pc` for device negotiation changes. Keep the common breaker kernel within the [16 KiB baseline](../WEBGPU.md#compute-limits). Validate granted limits, both material layouts where available and the first rendered frame. A higher device ceiling alone establishes no speed gain.
+
+Keep a matched frame and short motion comparison for visual changes. Inspect moving foam, clear gaps, reflections and contact shadows. Software rendering can verify correctness. Report physical speed separately, and mark missing device measurements explicitly.
+
+## 3. Measure sustained play
+
+- Record revision, OS and browser versions, adapter, driver if available, display refresh rate, power mode, charging, cooling, orientation, output and internal pixels, MSAA, effects, GI and reflection timing. Keep brightness and background load comparable. Distinguish cold startup from a cool device.
+- At fixed settings, run the three-window beach test and the **B** walk while cool and after ten minutes of play. Match the thermal starting condition between builds. Alternate build order and repeat noisy results. For Auto, also record the quality trajectory in ordinary play. Benchmarks hold the starting scale fixed.
+- Compare each run's frame median, P95, P99, missed budgets and frames over 50 ms. Include variation across runs, GPU sample counts, active pass costs, draws and triangles. Compare equal elapsed time. Never add overlapping CPU and GPU timings. A sampled GPU sum excludes browser composition and queue delays.
+- Check worker jobs, fallback counts, shore duration and the four shore/mirror combinations. For a focused comparison of scheduling, run the same local view with `?shoreWorker=0` (local), `?shoreWorker=1` (parallel) or `?shoreWorker=2` (deferred) on a worker-capable device. Confirm jobs actually ran. A long interval tagged with an update can include earlier queued work.
+
+## 4. Trace the limiting stage
+
+| Observation | Next experiment |
+| --- | --- |
+| GPU time tracks pixel count | Hold effects fixed, vary scene resolution and record actual secondary target sizes. Isolate sea shading, opaque scenery, MSAA resolves and attachment traffic one at a time. Inspect visual differences. |
+| Slow frames persist at lower resolution | Correlate main-thread tasks, worker completion, Wasm, allocations, uploads, queue submission and presentation. Try batching or reuse before adding threads. |
+| Performance decays with time | Compare thermal state and frequency traces at the same camera pose. Evaluate adaptive quality separately from fixed-quality speed. |
+| Average looks fine but motion hitches | Inspect presented frame intervals, missed refreshes, first-use compilation, input and queue depth. Repeat without tracing to quantify profiler overhead. |
+
+Start with [Chrome Performance](https://developer.chrome.com/docs/devtools/performance/overview) and Cove's sampled timestamps. For Android use [Android Performance Analyzer](https://developer.android.com/android-performance-analyzer) and [Perfetto FrameTimeline](https://perfetto.dev/docs/data-sources/frametimeline) where supported. Check [capture requirements](https://developer.android.com/android-performance-analyzer/quickstart) before promising per-draw data from a browser process. For Windows use [PresentMon](https://github.com/GameTechDev/PresentMon) for presentation cadence. Isolate the game window and verify the presenting process. Reserve [PIX GPU captures](https://devblogs.microsoft.com/pix/introduction/) for accessible D3D12 workloads.
+
+## 5. Decide what to ship
+
+Compare the primary metric with run-to-run noise. Report image, input, stability, memory, thermal and other-platform tradeoffs. Keep a reversible change and identify any unverified claims. Recheck primary vendor guidance when browser, driver, SDK or profiler support changes. Record the versions that produced the evidence.
+
+A [Trusted Web Activity](https://developer.chrome.com/docs/android/trusted-web-activity/overview) still renders through the browser. For a native feasibility study, benchmark the same C++ shore inputs as optimized Wasm and Android arm64 first. Include copies and synchronization. For rendering, start with a matched beach slice using [native Dawn](https://dawn.googlesource.com/dawn/+/refs/heads/main/README.md) and the same WGSL where practical. Compare direct [Vulkan](https://developer.android.com/games/develop/vulkan/overview) if traces identify a specific opportunity. Evaluate [frame pacing](https://developer.android.com/games/sdk/frame-pacing) and [thermal and CPU hints](https://developer.android.com/games/optimize/adpf). Require repeatable end-to-end gains at equivalent fidelity before recommending a second runtime.
