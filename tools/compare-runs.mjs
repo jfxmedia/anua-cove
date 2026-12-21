@@ -1,6 +1,6 @@
 // Compare the two local JSON downloads without uploading device data.
 import { readFile } from 'node:fs/promises'
-import { summarize } from '../src/telemetry.js'
+import { sparseCove, summarize } from '../src/telemetry.js'
 
 const paths = process.argv.slice(2)
 if (paths.length !== 2) throw Error('Usage: node tools/compare-runs.mjs first.json second.json')
@@ -13,6 +13,8 @@ for (const run of [first, second]) {
 }
 if (!!first.cove !== !!second.cove) throw Error('A beach test cannot be compared to a coast walk.')
 if (first.cove) {
+  if (sparseCove(first.sections) || sparseCove(second.sections))
+    throw Error('Too few samples. Repeat the beach test before comparing.')
   for (const key of ['route', 'outputResolution', 'renderPercent', 'samples', 'shoreImplementation']) {
     if (first[key] !== second[key]) throw Error('Beach settings differ for ' + key)
   }

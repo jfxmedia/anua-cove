@@ -27,6 +27,7 @@ import { prepareGpuRenderer } from '../gpu/renderer.js'
 import {
   openingFrames,
   coveProfile,
+  sparseCove,
   coveSeconds,
   coveWarmup,
   coveRepeats,
@@ -462,6 +463,8 @@ async function main() {
       ' seconds'
     if (beach) {
       const { totals } = lastRun
+      if (sparseCove(lastRun.sections))
+        $('report').innerHTML += '<br><strong>Too few samples. Repeat before comparing.</strong>'
       $('report').innerHTML +=
         '<br>Median run ' +
         beach.medianMeanMs.toFixed(1) +

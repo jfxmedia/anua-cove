@@ -131,6 +131,13 @@ export const coveSeconds = 12
 export const coveWarmup = 2
 export const coveRepeats = 3
 
+// With fewer than 20 intervals the nearest-rank P95 is the maximum.
+// Also flag a hitch that swallowed over a tenth of a measurement window.
+export function sparseCove(sections) {
+  const minimumMs = 0.9 * (coveSeconds - coveWarmup) * 1000
+  return Object.values(sections).some((s) => s.frames < 20 || s.frames * s.mean < minimumMs)
+}
+
 // The interval ending at a restart belongs to the final frame of the
 // previous pass. Drop warm-up by the work that started each interval.
 export function coveProfile(intervals, samples) {
@@ -235,7 +242,7 @@ export function walkSummary(run) {
   }
   if (run.cove) {
     lines.push(
-      'Cove at noon · three 10 s samples after 2 s warm-up each',
+      'Cove at noon · three 10 s windows after 2 s warm-up each',
       'Median pass mean ' +
         fixed(run.cove.medianMeanMs) +
         ' ms · range width ' +
@@ -243,6 +250,7 @@ export function walkSummary(run) {
         ' ms',
     )
   }
+  if (run.cove && sparseCove(run.sections)) lines.push('Sparse beach sample. Repeat before comparing.')
   const all = run.totals
   lines.push(metricString(run) + ' · P95 ' + fixed(run.p95) + ' ms · ' + run.frames + ' frames')
   if (all) {

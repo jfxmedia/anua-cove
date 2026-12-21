@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { coveProfile, summarize, walkProfile, walkSummary, walkTotals } from '../src/telemetry.js'
+import {
+  coveProfile,
+  sparseCove,
+  summarize,
+  walkProfile,
+  walkSummary,
+  walkTotals,
+} from '../src/telemetry.js'
 import { privateReport } from '../src/walk-report.js'
 
 function walk() {
@@ -133,6 +140,10 @@ test('beach samples keep the last interval of each repeat and exclude warm-up', 
   assert.deepEqual(result.frames, [11, 15, 35, 25, 16, 20])
   assert.equal(result.sections.pass2.p95, 35)
   assert.equal(result.seconds, 0.122)
+  assert(sparseCove(result.sections))
+  assert(sparseCove({ pass1: { frames: 19, mean: 550 } }))
+  assert(sparseCove({ pass1: { frames: 200, mean: 40 } }))
+  assert(!sparseCove({ pass1: { frames: 300, mean: 1000 / 30 } }))
   assert.equal(result.medianMeanMs, 18)
   assert.equal(result.spreadMs, 17)
   const totals = walkTotals(result.frames, result.work)
