@@ -2,16 +2,20 @@
 
 This is a public repository for the browser game and its build inputs. Keep the earlier Tidal Cove project separate. Prioritize a believable eye-level view in motion on Chrome for Galaxy S26 Ultra and ASUS G16. Target 30 and 60 FPS respectively, and report actual device evidence separately from software rendering.
 
-## Every deployment
+## Required at the end of every task
 
-**Publish immediately when the owner requests a deployment.** This includes “go live”, “get it live” and equivalent deployment requests. Apply the [same release procedure](#routine-releases) in every session. The owner tests the live game. The development, review, evidence and video requirements below do not apply to deploying merged work. For a combined development and release request, finish review and merge once, then deploy directly.
+**Always push live at the end of every Anua Cove task.** The owner gives standing authorization to deploy the merged game and Worker to the existing production site. Apply this rule in every session without waiting for a separate “go live” request. Only an explicit owner instruction to hold a release overrides it.
+
+Finish development checks and review, merge, then follow the [release procedure](#routine-releases) before handoff. If the task changes nothing shipped or the same work is already live, skip the duplicate deployment and version bump. If publication is blocked, report the blocker and the last confirmed live version. A merge alone does not complete a task that changes production.
+
+For a direct “go live” request, publish merged work immediately. The owner tests the live game. The development, review, evidence and video requirements below do not apply to the deployment step.
 
 ## Minimize credit usage without losing quality
 
 - Apply this on every task. For questions, use current evidence when it answers the question. For changes, inspect the relevant code, diff and measurements. Keep logs local, summarize the findings briefly and research only when it can change a decision. Use a short handoff when starting a fresh session.
 - During iteration, run focused checks for the behavior at risk. Include the real failing path, especially returning players and saved settings. Reserve the full suite for integration. Reuse passing results for identical inputs, build and settings. Repeat affected checks after a change, failure or inconclusive result. Keep required CI, privacy and device checks during development.
 - Default to one representative view and one short normal-speed clip. Reuse a verified clip when the scene is unchanged. Add views or longer captures only for a specific risk or request. Keep the matched reference private.
-- Save work by removing repetition. Preserve the visual target, water physics, controls and PC and Android support. Batch related changes and keep the merge-only default.
+- Save work by removing repetition. Preserve the visual target, water physics, controls and PC and Android support. Batch related changes into one release at task completion.
 
 ## Design priorities
 
@@ -67,11 +71,11 @@ Use one codebase, one browser build and one shared simulation. A player loading 
 - Keep diagnostics in captures/ or a task-specific temporary directory. Some older tools write into docs/ by default. Inspect the diff and stage only intended paths.
 - **Every session may merge its own completed work as it goes.** The owner authorizes routine PR merges without a designated integrator or another permission request. Review the diff, commit only your changes and use the pull sequence above. Resolve conflicts, test the integrated branch and push at each completed checkpoint and before handoff. Publish with `git push --set-upstream origin HEAD` once, then `git push origin HEAD`. Verify the remote SHA matches HEAD and report the branch, commit, checks and any unsynced changes. No empty commits, direct pushes to main, force pushes or blanket conflict resolutions.
 - Use a draft PR to coordinate overlapping work. If another session has unpublished edits, leave its worktree intact and flag the overlap. Before pausing unfinished work, leave a [handoff](CONTRIBUTING.md#handoff) with the last verified result, remaining issue and next reproducible step.
-- Immediately before a squash merge, repeat the pulls and check both remote tips. If either changed, integrate, review, retest and push again. Require GitHub checks to pass on the exact PR head, then merge and verify the result on `origin/main`. A merge does not itself deploy the game.
+- Immediately before a squash merge, repeat the pulls and check both remote tips. If either changed, integrate, review, retest and push again. Require GitHub checks to pass on the exact PR head, then merge and verify the result on `origin/main`. After the final merge, complete the [required release](#routine-releases) before handoff.
 
 ## Routine releases
 
-- Merge only by default. Once authorized, use the [direct Cloudflare procedure](docs/HOSTING.md#updating-the-cove). Finish tests during development and PR review. Never start or repeat tests, browser checks, benchmarks, captures, public file comparisons or CI for a deployment.
+- Deploy at task completion using the [direct Cloudflare procedure](docs/HOSTING.md#updating-the-cove). Finish tests during development and PR review. Never start or repeat tests, browser checks, benchmarks, captures, public file comparisons or CI for a deployment.
 - Use current merged main and the existing `anua-cove` Worker. Skip duplicate publishes and changes that leave the shipped game and Worker unchanged. Preserve the live source, public URL, access policy, disabled previews, `WALKS` and invite-only writes. Separate permission is still required for new sites, preview deployments, changes to access or data sharing, paid services, or publishing reports or private files.
 - Reuse the matching numbered output or run `npm run release:build -- <current-deployment-count>` once. Ship all five pages together, including `/pc/`. Advance the label by 0.001 once per production deployment. Never publish a `dev` build.
 - Switch traffic once through the Cloudflare API. As soon as Cloudflare confirms the version is active, give the owner the live link and version. Record the commit and Worker version in the release tag. No follow-up test phase.

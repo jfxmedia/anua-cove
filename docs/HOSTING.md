@@ -12,7 +12,7 @@ Cloudflare serves the contents of `dist/` as Workers Static Assets on the dedica
 
 ## Updating the cove
 
-[Merge only by default](../AGENTS.md#routine-releases). **Every authorized deployment goes directly from merged main to the existing Cloudflare Worker.** Run tests during development and PR review. The owner tests the live site. Skip test suites, browser runs, benchmarks, video recording and public asset comparisons for every deployment.
+**[Push live at the end of every task](../AGENTS.md#routine-releases).** The owner authorizes each session to deploy changes to the shipped game or Worker directly from merged main to the existing Cloudflare Worker. Proceed without another request unless the owner explicitly asks to hold the release. Skip duplicate releases and changes that leave production unchanged. Run tests during development and PR review. The owner tests the live site. Skip test suites, browser runs, benchmarks, video recording and public asset comparisons for every deployment.
 
 1. Pull current main in a clean checkout. Read the active version, deployment ID and `result_info.total_count` from `GET /accounts/{id}/workers/scripts/anua-cove/deployments`. Use the previous release tag or Worker message to ensure main includes the live source. Skip work already live and changes that leave the game and Worker unchanged.
 2. Reuse the numbered output for the exact source and next label when available. Otherwise use the prepared dependencies if Node and the lockfile match. Run **`npm run release:build -- <current-deployment-count>`** once. For example, a count of 120 produces v0.121. This builds all five pages in `dist/` and the private Worker module in `.build/worker.mjs` without starting tests or contacting the public site.
