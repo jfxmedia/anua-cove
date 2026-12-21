@@ -31,7 +31,7 @@ import { followCamera } from './camera.js'
 import { sunShadows } from './shadows.js'
 import { mirrorHeight, refreshMirror, mirrorVisibility } from './reflection.js'
 import { ocean } from './water.js'
-export function createView(renderer, loaded) {
+export function createView(renderer, loaded, temporal = false) {
   const compact = false
   if (!loaded.wavesReady) {
     loaded.tex.swell = installWaves(loaded.tex.swell)
@@ -153,7 +153,7 @@ export function createView(renderer, loaded) {
   }
   const dew = leafDew(world, u, projection.size, brush, garden.tips, deposit)
   const lighting = lightField(u, projection, compact)
-  const metering = exposure(compact, u.darkness)
+  const metering = exposure(compact, u.darkness, temporal ? projection : null)
   const water = ocean(u, compact, world, projection, deposit, swash, renderer)
   const dir = new T.Vector3(),
     eye = new T.Vector3(),
@@ -169,6 +169,7 @@ export function createView(renderer, loaded) {
   let sunGrid = effects.caustics
   function resize(width, height, aspect, outputWidth = width, outputHeight = height, preset = 'full') {
     effects = Object.hasOwn(effectScales, preset) ? effectScales[preset] : effectScales.full
+    u.reducedEffects.value = effects !== effectScales.full
     if (renderer.domElement.width !== outputWidth || renderer.domElement.height !== outputHeight)
       renderer.setSize(outputWidth, outputHeight, false)
     projection.size.value.set(width, height)
@@ -233,6 +234,7 @@ export function createView(renderer, loaded) {
       }
       u.focus.value.w = 0
       show = camera.position.distanceToSquared(player) > 0.16
+      if (show && !avatar.actor.visible) avatar.actor.updateMatrixWorld(true)
       avatar.actor.visible = show
     } else {
       marks.draw(renderer, player, time, hour)
@@ -243,6 +245,7 @@ export function createView(renderer, loaded) {
       dew.step(time, hour)
     }
     if (pebble) avatar.followGrip(player, stone.position)
+    const afterActor = benchmark?.island ? performance.now() : 0
     camera.updateMatrixWorld()
     projection.eyeToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
     u.eyeDepth.value = swash.level(camera.position.x, camera.position.z, time) - camera.position.y
@@ -296,6 +299,10 @@ export function createView(renderer, loaded) {
     const anchor = player.third && !flight ? player : camera.position
     visibility.cameras(camera, mirrorCam, refresh, brush.active, anchor, effects !== effectScales.full)
     updateFloor(anchor, visibility.floor)
+    // The world root is identity. Passes change draw lists and uniforms,
+    // never transforms. The traveler already updated its contact chains.
+    world.matrixWorldAutoUpdate = false
+    for (const child of world.children) if (child !== avatar.actor) child.updateMatrixWorld()
     const priorFixed = benchmark && shadows.passes.static
     const priorMoving = benchmark && shadows.passes.moving
     const priorLight = benchmark && caustics.passes
@@ -319,7 +326,9 @@ export function createView(renderer, loaded) {
     }
     sample?.mark('scenery')
     lastHour = hour
+    const cullStart = benchmark?.island ? performance.now() : 0
     visibility.prepare(camera, 0)
+    const cullMs = benchmark?.island ? performance.now() - cullStart : undefined
     renderer.batch(() => {
       renderer.setRenderTarget(base)
       renderer.render(world, camera)
@@ -333,7 +342,7 @@ export function createView(renderer, loaded) {
       renderer.setRenderTarget(metering.composite)
       renderer.render(water.waterScene, camera)
       sample?.mark('exposure')
-      metering.render(renderer, time)
+      metering.render(renderer, time, camera)
     })
     sample?.mark()
     if (benchmark)
@@ -349,6 +358,8 @@ export function createView(renderer, loaded) {
         repeat: benchmark.repeat,
         warmup: benchmark.warmup,
         effectsMs: afterEffects - afterShore,
+        actorMs: benchmark.island ? afterActor - afterEffects : undefined,
+        cullMs,
         callbackMs: performance.now() - benchmark.tickStart,
         fixed: shadows.passes.static !== priorFixed,
         moving: shadows.passes.moving !== priorMoving,
@@ -421,6 +432,7 @@ export function createView(renderer, loaded) {
     swash.reset()
   }
   return {
+    get temporal() { return metering.temporal },
     samples: base.samples,
     get effects() {
       const dimensions = (target) => target.width + ' × ' + target.height

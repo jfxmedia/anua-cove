@@ -342,9 +342,18 @@ void main(){
  vec2 sparkle=chopAt(mat2(.72,-.69,.69,.72)*p*2.41-drift*.44+b*.086).gr-.5;
  vec2 localGradient=gradient;
  #ifndef MOBILE
- // Evaluate continuous slopes close to the eye. Reflected sun and the
- // lensing of the bottom stay smooth across triangle boundaries.
- if(here<7.)localGradient=mix(seaGradient(p,t),gradient,smoothstep(3.,7.,here));
+ // In the central grid the 7–8 cm vertex spacing already resolves
+ // the 24.4 cm stencil. Keep continuous slopes at the lens, in thin
+ // water and on coarser grids. Fade inside the last dense metre.
+ if(here<7.){
+   float reuse=smoothstep(3.,7.,here);
+   if(reducedEffects){
+     float margin=min(17.-abs(p.x),min(p.y+18.,5.-p.y));
+     float dense=smoothstep(.0,1.,margin)*smoothstep(.10,.26,column);
+     reuse=max(reuse,dense*smoothstep(1.6,2.7,here));
+   }
+   if(reuse<1.)localGradient=mix(seaGradient(p,t),gradient,reuse);
+ }
  #endif
  // Only the transition needs both slope fields. Keep the same blend
  // and sample positions, including the full wind spectrum up close.

@@ -65,6 +65,22 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
       pending = null
     }
   }
+  // Passes are synchronous, including inside a batch. Reuse one list.
+  const draws = []
+  let layers
+  function collect(o) {
+    if (!(o.isMesh || o.isPoints) || !o.layers.test(layers) || !o.material.visible) return
+    if (o.frustumCulled && !frustum.intersectsObject(o)) return
+    draws.push(o)
+  }
+  function order(a, b) {
+    return (
+      Number(a.material.transparent) - Number(b.material.transparent) ||
+      a.renderOrder - b.renderOrder ||
+      a.material.id - b.material.id ||
+      a.id - b.id
+    )
+  }
   function render(scene, camera) {
     if (failure) throw failure
     if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld()
@@ -75,19 +91,10 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
     builtins.cameraPosition.setFromMatrixPosition(camera.matrixWorld)
     builtins.projectionMatrix = camera.projectionMatrix
     builtins.viewMatrix = camera.matrixWorldInverse
-    const draws = []
-    scene.traverseVisible((o) => {
-      if (!(o.isMesh || o.isPoints) || !o.layers.test(camera.layers) || !o.material.visible) return
-      if (o.frustumCulled && !frustum.intersectsObject(o)) return
-      draws.push(o)
-    })
-    draws.sort(
-      (a, b) =>
-        Number(a.material.transparent) - Number(b.material.transparent) ||
-        a.renderOrder - b.renderOrder ||
-        a.material.id - b.material.id ||
-        a.id - b.id,
-    )
+    draws.length = 0
+    layers = camera.layers
+    scene.traverseVisible(collect)
+    draws.sort(order)
     const out = target
       ? images.target(target)
       : {
@@ -138,6 +145,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
     info: {
       render: stats,
       reset() {
+        materials.beginFrame()
         stats.calls = stats.triangles = 0
       },
     },

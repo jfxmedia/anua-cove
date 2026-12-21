@@ -50,6 +50,36 @@ void main(){
  gl_FragColor=vec4(storeLight(c*.0625),1.);
 }`
 
+// Optional camera reprojection at display resolution. Store logarithmic
+// scene distance in alpha. The opaque depth buffer does not track moving
+// water or blades, so limit history to matching, locally plausible colors.
+const resolveHistory = `
+uniform sampler2D source,depth,history;
+uniform vec2 texelStep,clip;
+uniform mat4 reprojection;
+uniform float blend;
+varying vec2 coord;
+float distanceCode(float d){
+ return log2(1.+clip.x*clip.y/(clip.y+clamp(d,0.,1.)*(clip.x-clip.y)))/9.;
+}
+void main(){
+ vec3 c=texture2D(source,coord).rgb;
+ vec2 dx=vec2(texelStep.x,0.),dy=vec2(0.,texelStep.y);
+ vec3 w=texture2D(source,coord-dx).rgb,e=texture2D(source,coord+dx).rgb;
+ vec3 n=texture2D(source,coord+dy).rgb,s=texture2D(source,coord-dy).rgb;
+ vec3 lo=min(min(w,e),min(n,s)),hi=max(max(w,e),max(n,s));
+ float d=texture2D(depth,coord).r;
+ vec4 p=reprojection*vec4(coord*2.-1.,2.*d-1.,1.);
+ vec3 q=.5+.5*p.xyz/max(p.w,.00001);
+ vec4 old=texture2D(history,q.xy);
+ float weight=blend;
+ if(p.w<=0.||any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.))))weight=0.;
+ weight*=1.-smoothstep(.003,.013,abs(distanceCode(q.z)-old.a));
+ weight*=1.-smoothstep(.025,.12,length(c-old.rgb));
+ vec3 limited=clamp(old.rgb,min(lo,c),max(hi,c));
+ gl_FragColor=vec4(mix(c,limited,weight),distanceCode(d));
+}`
+
 const finish = `
 uniform sampler2D source,exposureMap,smallHalo,wideHalo;
 uniform vec2 texelStep;
@@ -89,7 +119,7 @@ void main(){
  float dither=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
  gl_FragColor=vec4(encoded+dither/255.,1.);
 }`
-export function exposure(compact, darkness = uniform(0)) {
+export function exposure(compact, darkness = uniform(0), projection = null) {
   const make = (filter = T.LinearFilter) =>
     new T.WebGLRenderTarget(1, 1, { depthBuffer: false, minFilter: filter, magFilter: filter })
   const camera = new T.Camera(),
@@ -135,18 +165,52 @@ export function exposure(compact, darkness = uniform(0)) {
   const screen = {
     texelStep: uniform(new T.Vector2()),
     sharpen: uniform(0),
-    source,
+    source: uniform(composite.texture),
     exposureMap: uniform(old.texture),
     smallHalo: uniform(targets[1].out.texture),
     wideHalo: uniform(targets[3].out.texture),
   }
   const develop = pass(finish, screen)
+  const history = projection && {
+    source,
+    depth: projection.depth,
+    clip: projection.clip,
+    texelStep: screen.texelStep,
+    history: uniform(composite.texture),
+    reprojection: uniform(new T.Matrix4()),
+    blend: uniform(0),
+  }
+  const resolve = history && pass(resolveHistory, history)
+  const previousVP = history && new T.Matrix4()
+  const position = history && new T.Vector3()
+  const rotation = history && new T.Quaternion()
+  let back,
+    front,
+    valid = false
+  function releaseHistory() {
+    back?.dispose()
+    front?.dispose()
+    back = front = null
+    valid = false
+    screen.source.value = composite.texture
+    if (history) history.history.value = composite.texture
+  }
   return {
     composite,
+    get temporal() {
+      return !!back
+    },
     resize(width, height, outputWidth = width, outputHeight = height) {
       composite.setSize(width, height)
       screen.texelStep.value.set(1 / width, 1 / height)
       const ratio = Math.min(width / outputWidth, height / outputHeight)
+      releaseHistory()
+      if (history && ratio < 1) {
+        back = make()
+        front = make()
+        back.setSize(outputWidth, outputHeight)
+        front.setSize(outputWidth, outputHeight)
+      }
       screen.sharpen.value = Math.min(0.42, (1 - ratio) * 1.6)
       let w = width,
         h = height
@@ -158,7 +222,7 @@ export function exposure(compact, darkness = uniform(0)) {
         out.setSize(w, h)
       }
     },
-    render(renderer, t) {
+    render(renderer, t, view) {
       eye.dt.value = last < 0 || t < last ? -1 : Math.min(1, t - last)
       last = t
       eye.previous.value = old.texture
@@ -168,12 +232,35 @@ export function exposure(compact, darkness = uniform(0)) {
       old = next
       next = swap
       for (const { out, run } of targets) run(renderer, out)
+      if (back) {
+        const reuse =
+          valid &&
+          eye.dt.value > 0 &&
+          eye.dt.value <= 0.1 &&
+          position.distanceToSquared(view.position) < 1 &&
+          Math.abs(rotation.dot(view.quaternion)) > 0.98
+        history.blend.value = reuse ? 0.55 : 0
+        if (reuse) history.reprojection.value.multiplyMatrices(previousVP, projection.eyeToWorld.value)
+        else history.reprojection.value.identity()
+        history.history.value = reuse ? back.texture : composite.texture
+        resolve(renderer, front)
+        screen.source.value = front.texture
+        previousVP.multiplyMatrices(view.projectionMatrix, view.matrixWorldInverse)
+        position.copy(view.position)
+        rotation.copy(view.quaternion)
+        valid = true
+        const swap = back
+        back = front
+        front = swap
+      }
       develop(renderer, null)
     },
     reset() {
+      valid = false
       last = -1
     },
     dispose() {
+      releaseHistory()
       quad.dispose()
       for (const m of materials) m.dispose()
       for (const item of targets) item.out.dispose()

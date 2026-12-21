@@ -122,7 +122,7 @@ function visible(box, frustum, layer, extra) {
   )
 }
 
-function residentTiles(mesh, geometry, src, tiles) {
+function residentTiles(mesh, geometry, src, tiles, groupScenery) {
   const offsets = new Int32Array(tiles.length)
   const counts = new Int32Array(tiles.length)
   geometry.setIndex(new T.BufferAttribute(src, 1))
@@ -135,13 +135,31 @@ function residentTiles(mesh, geometry, src, tiles) {
     _matricesTexture: null,
     _indirectTexture: null,
   })
+  // Bounds already include wind and contact travel. Keep full and coarse
+  // grids separate so terrain selection can reject an entire block safely.
+  const blocks = []
+  if (groupScenery && tiles.length >= 32) {
+    for (let i = 0; i < tiles.length;) {
+      const first = i, box = new T.Box3()
+      box.distant = tiles[i].box.distant
+      do box.union(tiles[i++].box)
+      while (i < tiles.length && i - first < 16 && tiles[i].box.distant === box.distant)
+      blocks[first] = { box, end: i }
+    }
+  }
   // Each pass consumes its spans immediately. Join consecutive tiles to
   // limit driver work. Starts are byte offsets, counts are index elements.
   function select(frustum, layer = 0, extra = null) {
     let end = -1,
       runs = 0,
       total = 0
-    for (const tile of tiles) {
+    for (let i = 0; i < tiles.length;) {
+      const block = blocks[i]
+      if (block && !visible(block.box, frustum, layer, extra)) {
+        i = block.end
+        continue
+      }
+      const tile = tiles[i++]
       if (!visible(tile.box, frustum, layer, extra)) continue
       if (tile.start === end) counts[runs - 1] += tile.count
       else {
@@ -170,6 +188,8 @@ export function tileIndex(
   batchMesh = null,
   maxTriangles = Infinity,
   column = null,
+  // Caustics and the refined sea require custom per-tile metadata.
+  groupScenery = false,
 ) {
   if (maxTriangles !== Infinity && !(Number.isInteger(maxTriangles) && maxTriangles > 0))
     throw new RangeError('Tile spans must contain a positive, whole number of triangles')
@@ -228,7 +248,7 @@ export function tileIndex(
       start += count
     }
   }
-  if (batchMesh) return residentTiles(batchMesh, geometry, src, tiles)
+  if (batchMesh) return residentTiles(batchMesh, geometry, src, tiles, groupScenery)
   for (const tile of tiles) tile.indices = src.subarray(tile.start, tile.start + tile.count)
   const views = new Map()
   function select(frustum, layer = 0, extra = null) {
@@ -352,6 +372,9 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
         (b, indices, start, count) =>
           motionBounds(b, flags, mesh.geometry.attributes.hinge, indices, start, count),
         multiDraw ? mesh : null,
+        Infinity,
+        null,
+        true,
       )
       mesh.frustumCulled = false
       const bounds = multiDraw && mesh.userData.gridSize && mesh.geometry.boundingBox

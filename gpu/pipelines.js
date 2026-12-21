@@ -39,6 +39,10 @@ function blending(material) {
 }
 
 export function materialPipelines(device, library, geometry, parameters, images) {
+  // All color, mirror and shadow passes share the same posed skeleton.
+  // Do not upload its bone texture again for every garment and pass.
+  const posed = new Set()
+  const dynamicOffset = new Uint32Array(1)
   const shaders = new Map(),
     programs = new Map(),
     materials = new WeakMap()
@@ -166,7 +170,8 @@ export function materialPipelines(device, library, geometry, parameters, images)
     return p.pipelines.get(key)
   }
   function draw(pass, mesh, out, builtins, stats, activePipeline) {
-    if (mesh.isSkinnedMesh) {
+    if (mesh.isSkinnedMesh && !posed.has(mesh.skeleton)) {
+      posed.add(mesh.skeleton)
       if (!mesh.skeleton.boneTexture) mesh.skeleton.computeBoneTexture()
       mesh.skeleton.update()
     }
@@ -179,12 +184,14 @@ export function materialPipelines(device, library, geometry, parameters, images)
     const next = pipeline(mesh, p, out, shape)
     if (next !== activePipeline) pass.setPipeline(next)
     const offset = parameters.write(p, mesh, builtins)
-    pass.setBindGroup(0, group(mesh, p), [offset])
+    dynamicOffset[0] = offset
+    pass.setBindGroup(0, group(mesh, p), dynamicOffset, 0, 1)
     geometry.draw(pass, mesh, shape.attrs, stats)
     return next
   }
   return {
     draw,
+    beginFrame: () => posed.clear(),
     async compileAsync(scene) {
       scene.traverse((o) => {
         if (o.material?.isShaderMaterial) prepare(o)

@@ -262,6 +262,12 @@
           <button class="action" id="coveTest">
             <svg><use href="#play" /></svg>Test beach performance <small>3 × 12 s</small>
           </button>
+          <button class="action" id="islandTest">
+            <svg><use href="#play" /></svg>Test whole island <small>90 s</small>
+          </button>
+          <button class="action" id="enduranceTest">
+            <svg><use href="#play" /></svg>Island endurance <small>15 min</small>
+          </button>
           <button class="action" id="benchmark">
             <svg><use href="#play" /></svg>Run coast walk <small>40 s</small>
           </button>
@@ -316,6 +322,10 @@
         </div>
         <div id="delivery" role="status" hidden></div>
         <div id="report"></div>
+        <div id="islandReport" hidden>
+          <canvas id="frameGraph" width="640" height="100" aria-label="Peak frame times across the island"></canvas>
+          <small id="islandNote"></small>
+        </div>
         <small id="walkDriver"></small>
         <table id="splits" aria-label="Performance by section">
           <thead>

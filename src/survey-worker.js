@@ -128,6 +128,10 @@ export function surveyWorker(s, module, site, coeff, stride, train, phaseSize, c
     coefficients: coeff.slice(0, stride * count), train: train.slice(),
   })
   if (!transport) return
+  // Transfer detaches every view of a packet. Cache the scattered ranges on
+  // a single staging buffer instead of creating thousands per worker reply.
+  const stage = new Uint8Array(offset)
+  for (const run of runs) run.part = stage.subarray(run.at, run.at + run.view.length)
   const inputBytes = size * 4 + boundary.length * 40
   // The reply reuses the tail of the foam and boundary input for dirty bounds.
   // A committed tick is already resident on the worker. Only foam, the
@@ -164,11 +168,10 @@ export function surveyWorker(s, module, site, coeff, stride, train, phaseSize, c
       return transport.send(phase, args, edits)
     },
     apply(packet) {
-      const bytes = new Uint8Array(packet.buffer)
+      stage.set(new Uint8Array(packet.buffer, 0, offset))
       contact.changedDoses = impacts
       const next = new Uint8Array(s.nextFoam.buffer, s.nextFoam.byteOffset, 4 * size)
-      for (const { id, at, view, offset } of runs) {
-        const part = bytes.subarray(at, at + view.length)
+      for (const { id, part, view, offset } of runs) {
         if (id === 8) next.set(part, offset)
         else view.set(part)
       }

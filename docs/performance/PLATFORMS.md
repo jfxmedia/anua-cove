@@ -33,6 +33,16 @@ Keep a matched frame and short motion comparison for visual changes. Inspect mov
 3. Compare P95 absolute change between adjacent frame intervals, P99 frame time and missed 16.7 or 33.3 ms budgets. A slow run starts above 1.5 times that pass's median and ends on the first normal interval. The report counts 400–650 ms gaps between run starts to check for roughly twice-per-second hitches. No comparison spans a reset. A steady slow game can have few runs, so always check absolute budgets.
 4. Match `frameIntervalsMs[i]` with `cove.workload[i]`. The latter includes the browser animation timestamp interval (`rafMs`), camera route position, water depth, HUD refresh, dispatch, commit and elapsed time from dispatch to commit. The groups overlap. A high slow-frame share is a lead for tracing, not proof of cause. Neither clock measures final display presentation. Record a system trace for visible tearing with even intervals.
 
+### Whole-island comparisons
+
+Open **M** or the touch settings. Choose **Test whole island** for one 90-second lap or **Island endurance** for ten laps (15 minutes). Keep the game in the foreground. A resize or hidden tab cancels the test. Each stop has two seconds to settle and eight seconds of measured movement or camera rotation. The nine stops cover the beach, brush, a jungle sprint, fast turns, diving, climbing, the summit, sunset and a large wave. The scene changes are intentional. A lap contains about 72 measured seconds. Use **Beach movement** for uninterrupted shore pacing.
+
+The chart plots peak frame intervals against the platform budget. Compare the same device, driver, render size, effect targets and settings. The table shows the final lap. The local summary compares first and last lap P95 and the previous matching run when available. Sparse runs and missing actions do not overwrite a good baseline. Only a compact comparison is saved automatically per test type. Neither island test uses the invitation service.
+
+**Save measurements** includes scene offsets into `frameIntervalsMs`, each scene's worst frame, timing distributions, GPU samples and optional Chrome JS heap snapshots. The quick test includes aligned per-frame work. Endurance discards that work after each stop to bound retained objects. Frame statistics exclude settling. Scene activity counters include settling. Basin snapshots describe the final scene. A heap increase alone cannot distinguish collection timing, test buffers, thermal throttling or a leak. Repeat with a system trace and compare the same stop on successive laps.
+
+For an experimental camera-reprojection comparison, add `?temporal=1` and select a render scale below 100%. This adds two display-size RGBA8 targets and a pass. Check moving foam, canopy edges, a quick reversal and a camera cut against the same scale with the flag removed. Opaque depth cannot track individual waves and leaf motion. Leave this off for baseline runs. Native resolution always uses the original output path.
+
 ## 4. Trace the limiting stage
 
 | Observation | Next experiment |

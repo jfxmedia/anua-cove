@@ -1,0 +1,206 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from 'three'
+import {
+  stops,
+  islandRun,
+  finishStop,
+  islandStep,
+  compareIsland,
+  plotFrames,
+} from '../src/island-test.js'
+import { summarize, walkSummary, walkTotals } from '../src/telemetry.js'
+import { clearWave, manualWave } from '../src/sets.js'
+import { tileIndex } from '../src/visibility.js'
+import { exposure } from '../src/exposure.js'
+import { Swash } from '../src/swash.js'
+import { swellTest } from './swell-fixture.mjs'
+
+test('island actions fire exactly once on and between frame boundaries', () => {
+  for (const hz of [30, 60, 76, 100, 144]) {
+    for (const [index, [name]] of stops.entries()) {
+      clearWave()
+      let jumps = 0
+      const p = {
+        move() {},
+        jump() {
+          jumps++
+        },
+        depth: 0,
+      }
+      for (let i = 0; i < 10 * hz; i++) islandStep(p, index, i / hz, 1 / hz)
+      assert.equal(jumps, { Climb: 1, Dive: 2, 'Jungle sprint': 2 }[name] ?? 0)
+      assert.equal(manualWave(5).amplitude > 0, name === 'Big wave')
+    }
+  }
+  clearWave()
+})
+
+function replay(mode) {
+  const island = islandRun(mode)
+  const b = { island, frames: [], workload: [] }
+  for (let j = 0; j < 9 * island.laps; j++) {
+    b.repeat = j
+    for (let i = 0; i < 500; i++) {
+      b.frames.push(i < 100 ? 99 : i === 201 ? 47 : 20)
+      b.workload.push({
+        warmup: i < 100,
+        callbackMs: 8,
+        shoreMs: 2,
+        effectsMs: 1,
+        draws: 123,
+        triangles: 456,
+        actorMs: 1,
+        cullMs: 0.3,
+        moving: true,
+        diving: j % 9 === 4,
+        climbing: j % 9 === 5,
+        at: i,
+      })
+    }
+    assert(finishStop(b, 100 * 1048576, { distance: 3 }))
+    assert.equal(b.frames.length + b.workload.length, 0)
+  }
+  return {
+    version: 'dev',
+    driver: 'sample',
+    route: '/pc/',
+    island,
+    sections: island.sections,
+    frameIntervalsMs: island.intervals,
+    totals: walkTotals(island.intervals, island.trace ?? []),
+    ...summarize(island.intervals),
+  }
+}
+
+test('15 minute endurance folds 90 stops without retaining full workload objects', () => {
+  const r = replay('endurance')
+  assert.equal(r.island.length, 900)
+  assert.equal(r.island.trace, undefined)
+  assert.equal(r.island.segments.length, 90)
+  assert.equal(r.island.counters.distance, 270)
+  assert.equal(r.island.counters.moving, r.frames)
+  assert.equal(r.frames, 36000)
+  assert.equal(r.island.segments.at(-1).worst.at, 201)
+  r.island.summary = compareIsland(r)
+  assert.match(walkSummary(r), /JS heap samples 100/)
+  assert.equal(finishStop({ island: r.island, frames: [1], workload: [] }), false)
+})
+
+test('quick island reports preserve timing alignment and compare matching local runs only', () => {
+  const r = replay('island')
+  assert.equal(r.island.length, 90)
+  assert.equal(r.island.trace.length, r.frames)
+  const map = new Map()
+  const storage = { getItem: (k) => map.get(k), setItem: (k, v) => map.set(k, v) }
+  const report = () => compareIsland(r, storage).join(' ')
+  assert.doesNotMatch(report(), /previous/)
+  assert.match(report(), /previous/)
+  r.driver = 'other'
+  assert.doesNotMatch(report(), /previous/)
+  r.island.segments[1].sparse = true
+  assert.match(report(), /Sparse/)
+  assert.equal(map.size, 1)
+  assert(![...map.values()][0].includes('workload'))
+  const marks = []
+  plotFrames(
+    {
+      width: 2,
+      height: 30,
+      getContext: () => ({
+        clearRect() {},
+        fillRect(...args) {
+          marks.push(args)
+        },
+      }),
+    },
+    [8, 19, 10, 25],
+    10,
+  )
+  assert.deepEqual(
+    marks.map((m) => m[3]),
+    [-19, -25, 1],
+  )
+})
+
+test('resident block rejection preserves padded tiles and a second frustum in draw order', () => {
+  const geometry = new T.BufferGeometry()
+  const p = []
+  for (let i = 0; i < 97; i++) p.push(i, 0, 0, i + 0.2, 0, 0, i, 1, 0)
+  geometry.setAttribute('position', new T.Float32BufferAttribute(p, 3))
+  geometry.setIndex(Array.from({ length: p.length / 3 }, (_, i) => i))
+  const mesh = new T.Mesh(geometry)
+  const rays = geometry.clone()
+  const rayIndex = tileIndex(
+    rays,
+    1,
+    (b) => {
+      b.box = new T.Box3()
+      return b
+    },
+    new T.Mesh(rays),
+  )
+  rayIndex.select({ intersectsBox: (b) => !b.box.copy(b).isEmpty() })
+  assert.equal(rays.drawRange.count, 97 * 3)
+  const batch = tileIndex(geometry, 1, (b) => b.expandByScalar(0.55), mesh, Infinity, null, true)
+  let calls = 0
+  const at = (x) => ({
+    intersectsBox(b) {
+      calls++
+      return b.min.x <= x && b.max.x >= x
+    },
+  })
+  batch.select(at(17.5), 0, at(70.5))
+  assert.equal(mesh._multiDrawCount, 2)
+  assert.deepEqual(Array.from(mesh._multiDrawStarts.slice(0, 2)), [17 * 6, 70 * 6])
+  assert.deepEqual(Array.from(mesh._multiDrawCounts.slice(0, 2)), [6, 6])
+  assert(calls < 100)
+  batch.select(null)
+  assert.equal(mesh._multiDrawCount, 1)
+  assert.equal(geometry.drawRange.count, 97 * 3)
+})
+
+test('temporal pass alternates targets and rejects camera cuts, reset, gaps and native scale', () => {
+  const camera = new T.PerspectiveCamera()
+  const meter = exposure(false, undefined, {
+    depth: {},
+    clip: {},
+    eyeToWorld: { value: new T.Matrix4() },
+  })
+  const weights = []
+  const renderer = {
+    setRenderTarget(rt) {
+      this.rt = rt
+    },
+    render(scene) {
+      const u = scene.children[0].material.uniforms
+      if (!u.history) return
+      assert.notEqual(this.rt.texture, u.history.value)
+      weights.push(u.blend.value)
+    },
+  }
+  meter.resize(80, 40, 100, 50)
+  meter.render(renderer, 0, camera)
+  meter.render(renderer, 0.02, camera)
+  camera.position.x = 10
+  meter.render(renderer, 0.04, camera)
+  meter.render(renderer, 1, camera)
+  meter.reset()
+  meter.render(renderer, 1.01, camera)
+  meter.resize(100, 50)
+  meter.render(renderer, 1.02, camera)
+  assert.deepEqual(weights, [0, 0.55, 0, 0, 0])
+  meter.dispose()
+})
+
+swellTest('a dry displaced grid sleeps in the brush and wakes on leaving the fixed coast', () => {
+  const s = new Swash(false, true)
+  s.flow.bake()
+  s.installPool(false)
+  for (let j = 0; j < 3; j++) {
+    s.update(1 + j * 0.1, 12, { x: -0.7, z: 20.66 })
+    assert(!s.windowActive)
+  }
+  s.update(1.4, 12, { x: 0, z: 65 })
+  assert(s.windowActive)
+})
