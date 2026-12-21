@@ -11,10 +11,12 @@ static inline double smooth(double a, double b, double x) {
     double t = sat((x - a) / (b - a));
     return t*t*(3 - 2*t);
 }
-static inline Byte pack(double x) { return (unsigned) (lo(255, hi(0,x)) + .5); }
+// The clamped values fit signed i32. Use the signed conversion to avoid
+// an unsigned floating-point conversion at every channel store.
+static inline Byte pack(double x) { return (int) (lo(255, hi(0,x)) + .5); }
 // These fields are already bounded fractions. Avoid saturating them
 // again on every store. Heights and velocities still use pack().
-static inline Byte fractionByte(double x) { return (unsigned) (255*x + .5); }
+static inline Byte fractionByte(double x) { return (int) (255*x + .5); }
 static inline double breaking(double swell, double rise, double depth, double y) {
     if (swell <= .014 || rise <= -.105 || depth <= .014) return 0;
     const double h = lo(.15, swell) + .75*hi(0,swell-.27);
@@ -362,4 +364,39 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
                       double* dst,int stride){
     if(stride==1)sampleWaves<false>(count,coeff,train,f,dst,1);
     else sampleWaves<true>(count,coeff,train,f,dst,stride);
+}
+
+// TidePool.packSurface. Work directly in the first three strips of the
+// existing atlas. Foam trails below these rows still use their own clock.
+static inline void pair(Byte* out, double value) {
+    const int q = int(__builtin_floor(value + .5));
+    out[0] = q >> 8;
+    out[1] = q;
+}
+extern "C" void packSurface(int w, int h, Byte* out, const float* level,
+    const double* depth, const double* c, const float* shear, const float* front,
+    const double* u, const double* v, const Byte* solid, const float* film,
+    const float* air, const float* crest, const float* rise, const float* breaking) {
+    const int stride = 4*w;
+    for(int y=0; y<h; ++y, out+=3*stride){
+        for(int x=0; x<w; ++x){
+            const int i=y*w+x;
+            Byte* p = out+4*x;
+            pair(p,lo(65535,hi(0,32768.+32768.*level[i])));
+            const double f = film ? film[i] : 0;
+            p[2] = fractionByte(f ? hi(c[i], f/(.18+.82*f)) : c[i]);
+            p[3] = fractionByte(hi(front[i], film && !solid[i] ?
+                air[i]*smooth(.0025,.012,depth[i]) : shear[i]));
+            if(!film) continue;
+            p+=stride;
+            p[0]=fractionByte(sat(2.*crest[i]));
+            int r=int(lo(65535,hi(0,32768.+16384.*rise[i]))+.5);
+            p[1]=r>>8;
+            p[2]=fractionByte(breaking[i]);
+            p[3]=r;
+            const double scale=12800.*smooth(.0005,.006,depth[i]);
+            pair(p+stride,32768.+scale*u[i]);
+            pair(p+stride+2,32768.+scale*v[i]);
+        }
+    }
 }

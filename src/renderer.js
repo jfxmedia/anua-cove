@@ -245,6 +245,9 @@ export function createView(renderer, loaded) {
     u.eyeDepth.value = swash.level(camera.position.x, camera.position.z, time) - camera.position.y
     // Reflections reproject the last mirrored view between updates.
     const shoreStep = priorShore !== swash.last
+    // Only stagger secondary passes on reduced presets. Full remains the
+    // reference, including for players who chose Adaptive reflections.
+    const stagger = adaptive && effects !== effectScales.full && shoreStep && !flight && !inspecting
     const canSkip = adaptive && !flight && !show && !pebble && oldReflection >= 0
     const hidden = receivers.hidden(camera, time, canSkip)
     const refresh =
@@ -263,6 +266,7 @@ export function createView(renderer, loaded) {
           1 - Math.abs(lastRot.dot(camera.quaternion)),
           show || !!pebble || boat.near(camera.position),
           u.mirrorDetail.value,
+          stagger,
         ))
     inspecting = !!flight
     const observer = flight || player
@@ -295,7 +299,7 @@ export function createView(renderer, loaded) {
     sample?.mark('shadows')
     shadows.render(renderer, hour, visibility, observer)
     sample?.mark('caustics')
-    caustics.render(renderer, visibility, observer, sunGrid)
+    caustics.render(renderer, visibility, observer, sunGrid, stagger && !refresh && !show && !pebble)
     water.cull(visibility.eye)
     if (refresh) {
       sample?.mark('mirror')

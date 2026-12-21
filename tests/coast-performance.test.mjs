@@ -6,8 +6,18 @@ import { distantGrid } from '../src/terrain-detail.js'
 import { autoResolution, readEffects, saveEffects } from '../src/resolution.js'
 import { sceneryVisibility } from '../src/visibility.js'
 import { Swash } from '../src/swash.js'
-import { shoreThread } from '../src/shore-worker.js'
+import { shoreThread, useShoreWorker } from '../src/shore-worker.js'
 import { swellTest } from './swell-fixture.mjs'
+
+test('handhelds draw synchronously by default and worker comparisons are per load', () => {
+  assert(!useShoreWorker(true, 8, null))
+  assert(!useShoreWorker(true, 8, 'unknown'))
+  assert(useShoreWorker(true, 8, '1'))
+  assert(!useShoreWorker(true, 2, '1'))
+  assert(useShoreWorker(false, 4, null))
+  assert(!useShoreWorker(false, 4, '0'))
+  assert(!useShoreWorker(false, 2, null))
+})
 
 test('mirror hints expire and a late answer cannot hide a new camera', () => {
   const c = new T.PerspectiveCamera()
@@ -111,6 +121,40 @@ test('low plants use per-pass ranges and restore all instances and fades on Full
       assert.equal(mesh.userData.fadeSphere.w, reduced ? radius : 30)
       assert.equal(mesh.instanceMatrix.array[14], -2)
     }
+  }
+})
+
+swellTest('native basin strips match JS through foam, dry sand and signed flow', () => {
+  const s = new Swash(false, true)
+  s.flow.bake()
+  s.installPool(false)
+  assert(s.kernel)
+  for (const b of [s.pool, s.sand, s.roaming]) {
+    assert.equal(b.bytes, b.texture.image.data)
+    assert(Object.hasOwn(b, 'packSurface'))
+    const m = b.model
+    for (let i = 0; i < m.n; i++) {
+      b.waterline[i] = ((i % 231) - 115) / 100
+      b.shear[i] = (i % 17) / 17
+      b.front[i] = (i % 13) / 13
+      m.depth[i] = (i % 20) / 1000
+      m.c[i] = (i % 37) / 37
+      if (!b.porous) continue
+      m.u[i] = ((i % 109) - 54) / 20
+      m.v[i] = -m.u[i]
+      b.roller.air[i] = (i % 79) / 79
+      b.drift.film[i] = (i % 31) / 31
+      b.crest[i] = (i % 9) / 9
+      b.rise[i] = ((i % 91) - 45) / 20
+      b.breaking[i] = (i % 9) / 9
+      b.solid[i] = i % 2
+    }
+    b.bytes.fill(73)
+    Object.getPrototypeOf(b).packSurface.call(b)
+    const expected = b.bytes.slice()
+    b.bytes.fill(73)
+    b.packSurface()
+    assert.deepEqual(b.bytes, expected)
   }
 })
 

@@ -181,7 +181,7 @@ export function projectorHistory() {
     invalidate() {
       last = -Infinity
     },
-    reuse(u, view, pixels) {
+    reuse(u, view, pixels, stagger = false) {
       const t = u.t.value,
         center = u.causticCenter.value
       if (!view || u.eyeDepth.value >= -0.028) {
@@ -190,7 +190,9 @@ export function projectorHistory() {
       }
       if (
         t > last &&
-        t - last < 0.019 &&
+        // On a full shoreline update the reduced presets may carry
+        // the projection across one 30 Hz interval at a steady lens.
+        t - last < (stagger ? 0.034 : 0.019) &&
         pixels === width &&
         u.causticQuality.value === quality &&
         center.x === x &&
@@ -320,7 +322,7 @@ export function causticProjector(u) {
       )
     },
   }
-  function render(renderer, visibility, player, projectorWidth = 1280) {
+  function render(renderer, visibility, player, projectorWidth = 1280, stagger = false) {
     const x = player?.x || 0,
       z = player?.z || 0
     if (Math.abs(x) < 10 && z >= -13 && z < 15) center.set(0, 0)
@@ -335,7 +337,7 @@ export function causticProjector(u) {
       return
     }
     const width = quality === 2 ? projectorWidth : 640
-    if (history.reuse(u, visibility, width)) return
+    if (history.reuse(u, visibility, width, stagger)) return
     if (target.width !== width) {
       if (grid) {
         scene.remove(grid)
