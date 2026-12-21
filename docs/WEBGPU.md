@@ -27,7 +27,13 @@ A shader stage reads from a finite set of texture bindings in a draw. Each bindi
 Both layouts use identical pixels and mip chains. The separate layout reuses the existing foam image that supplies ground detail. Keep repeat and trilinear filtering identical on the two bindings. The ground and ocean both read the same bubble layer at index 1, so the ground pass needs no second copy. Increasing that layer from 320² to 512² costs about 0.81 MiB of resident RGBA8 data including mipmaps.
 
 - [WebGPU](https://www.w3.org/TR/webgpu/#limits) defaults to 16 sampled textures and 16 samplers per shader stage. [Browsers can report limits in tiers](https://developer.mozilla.org/en-US/docs/Web/API/GPUSupportedLimits). For example, [Dawn's resource binding tiers](https://github.com/google/dawn/blob/ba8927e74d3286038cc990a8fe07ea383143d849/src/dawn/native/Limits.cpp#L68-L81) include 48 textures with 16 samplers. Use the actual adapter and device readings for each browser.
-- The build counts active views and samplers separately across the compiled materials and embeds the peak requirements in the entry script. On capable adapters the renderer [requests the required limits](https://developer.mozilla.org/en-US/docs/Web/API/GPUAdapter/requestDevice), then checks the granted device. Lower limits select the portable shaders. If an optional request fails, the renderer retries on a fresh adapter with the original power preference and default limits.
+- The build counts active views and samplers separately across the compiled materials and embeds the peak requirements in the entry script. The renderer [requests the adapter limits](https://developer.mozilla.org/en-US/docs/Web/API/GPUAdapter/requestDevice) for compute, buffers and textures. It selects the sea layout from the granted device. If the browser declines, it retries the material requirements and then the default limits as needed, each time with a fresh adapter and the original power preference.
+
+## Compute limits
+
+**M** shows the enabled and available workgroup memory and the current visible breaker limit. Higher device ceilings allow larger dispatches and bindings. The game still allocates buffers for the actual scene and dispatches work only for visible impacts.
+
+The breaker solver keeps mass and momentum in two flat arrays of 1,152 32-bit atomics. Together with three 384-element fields, they use 13,824 bytes per workgroup. A 16-byte stride on the old paired fields would bring the total to 23,040 bytes, above WebGPU's 16 KiB default. Each impact has its own workgroup, so solving more visible impacts leaves the per-workgroup requirement unchanged.
 
 To add more sea inputs, supply both layouts under `SEPARATE_SEA` in the shared material code. The catalogue builds both. Check the generated WebGPU requirements and keep a full-resolution way to deliver the same detail on the portable path, for example a compatible array layer.
 
@@ -50,6 +56,7 @@ Use the Node version in `.nvmrc`. Build before serving the game from `dist/`.
 npm ci
 npm run check
 npm run check:pc
+PC_FALLBACK=1 npm run check:pc
 TOUCH=1 npm run check:webgpu
 npm start
 ```

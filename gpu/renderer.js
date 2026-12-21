@@ -5,23 +5,23 @@ import { receiverProbe } from './receivers.js'
 import { timestamps } from './timing.js'
 import { textureStore } from './textures.js'
 import { windField } from './compute.js'
-import { breakerKernel } from './breaker-kernel.js'
+import { breakerKernel, historySlots, portablePatchLimit } from './breaker-kernel.js'
 import { geometryBuffers, parameters } from './buffers.js'
 import { materialPipelines } from './pipelines.js'
 import { requestIslandDevice } from './texture-limits.js'
 
 export async function prepareGpuRenderer(canvas, onError, highPerformance = false) {
-  const { adapter, device, separateSea } = await requestIslandDevice(
+  const gpu = await requestIslandDevice(
     navigator.gpu,
     highPerformance ? { powerPreference: 'high-performance' } : {},
     ANUA_SEA_LIMITS,
   )
-  const start = () => makeGpuRenderer(canvas, onError, device, adapter, separateSea)
-  start.features = device.features
+  const start = () => makeGpuRenderer(canvas, onError, gpu)
+  start.features = gpu.device.features
   return start
 }
 
-async function makeGpuRenderer(canvas, onError, device, adapter, separateSea) {
+async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, expanded }) {
   const timer = timestamps(device)
   let failure
   const lost = (message) => {
@@ -126,6 +126,9 @@ async function makeGpuRenderer(canvas, onError, device, adapter, separateSea) {
     capabilities: {
       maxSamples: 4,
       maxTextureSize: device.limits.maxTextureDimension2D,
+      maxWorkgroupBytes: adapter.limits.maxComputeWorkgroupStorageSize,
+      enabledWorkgroupBytes: device.limits.maxComputeWorkgroupStorageSize,
+      maxBreakers: expanded ? historySlots : portablePatchLimit,
       separateSea,
       maxTextures: adapter.limits.maxSampledTexturesPerShaderStage,
       maxSamplers: adapter.limits.maxSamplersPerShaderStage,

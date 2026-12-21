@@ -115,6 +115,7 @@ try {
   await page.locator('#gear').click()
   await page.locator('#settings').click()
   assert(await page.locator('#panel').isVisible())
+  assert.equal(await page.locator('#mobileGraphics').isVisible(), touch)
   await page.keyboard.press('Escape')
   assert.equal(await page.locator('#gear').getAttribute('aria-expanded'), 'false')
   // Retain the actual stick bounds for the two-thumb test.
@@ -148,6 +149,27 @@ try {
   assert.equal(await page.locator('#effectScale').inputValue(), reference)
   const original = await page.evaluate(() => anua.view.effects)
   assert.equal(original.caustics, touch ? '640 × 800' : '1280 × 1600')
+  if (touch) {
+    const apply = (id) => page.evaluate(async (id) => {
+      document.getElementById(id).click()
+      anua.frame(-0.52, 2.38, -0.53, -0.27, 3.1, 9.7)
+      await anua.renderer.settle()
+      return ['renderScale', 'effectScale', 'reflections'].map((key) => document.getElementById(key).value)
+    }, id)
+    assert.deepEqual(await apply('maxGraphics'), ['auto', 'auto', 'adaptive'])
+    assert.equal((await page.evaluate(() => anua.view.effects)).caustics, '1280 × 1600')
+    assert.match(await page.locator('#internal').textContent(), /full · 100%/)
+    assert.deepEqual(await apply('smoothGraphics'), ['75', 'balanced', 'adaptive'])
+    assert.match(await page.locator('#internal').textContent(), /balanced · 75%/)
+    assert.match(await page.locator('#textureLimits').textContent(), /16 visible breakers/)
+    await page.evaluate(() => {
+      const selector = document.querySelector('#renderScale')
+      selector.value = '100'
+      selector.dispatchEvent(new Event('change'))
+    })
+    assert.equal(await page.getAttribute('#smoothGraphics', 'aria-pressed'), 'false')
+    console.log('Max Auto, Smooth and manual overrides passed')
+  }
   // Rebuild the ray grid and all dependent bindings in a live WebGPU session.
   const changeEffects = (preset) =>
     page.evaluate(async (choice) => {

@@ -6,13 +6,35 @@ import { breakingFront } from '../src/breaking-front.js'
 import { TidePool } from '../src/tide-pool.js'
 import { sandBounds } from '../src/wave-layout.js'
 import { breakerPatches } from '../src/breaker-patches.js'
-import { verticesPerPatch, historySlots, patchLimit, patchStride, trianglesPerPatch } from '../gpu/breaker-kernel.js'
+import {
+  breakerShader,
+  verticesPerPatch,
+  historySlots,
+  portablePatchLimit,
+  patchStride,
+  trianglesPerPatch,
+} from '../gpu/breaker-kernel.js'
 
-function fixture(pools = {}) {
+test('breaker workgroup uses only flat 32-bit arrays within the 16 KiB WebGPU baseline', () => {
+  // Backends can pad each element of a struct array to a 16-byte stride.
+  // Round up each flat allocation separately as WebGPU requires.
+  const fields = [...breakerShader.matchAll(/var\s*<workgroup>\s+\w+\s*:\s*([^;]+);/g)]
+  assert(fields.length > 0)
+  let bytes = 0
+  for (const [, type] of fields) {
+    const size = type.match(/^array<(?:atomic<[iu]32>|[fiu]32),\s*(\d+)>$/)
+    assert(size, 'use flat workgroup storage for ' + type)
+    bytes += Math.ceil((Number(size[1]) * 4) / 16) * 16
+  }
+  assert(bytes <= 16384, 'workgroup storage exceeds 16 KiB at ' + bytes + ' bytes')
+})
+
+function fixture(pools = {}, maxBreakers = portablePatchLimit) {
   const scene = new Scene(),
     uploads = []
   const water = { ...pools, level: (x, z) => 0.15 + 0.2 * x - 0.3 * z, rocks: { at: () => null } }
   const renderer = {
+    capabilities: { maxBreakers },
     breakers: (fields) => ({
       update(data, n) {
         assert.deepEqual(fields.map((a) => a.itemSize), [3, 3])
@@ -84,7 +106,7 @@ test('a single connected mesh follows the solved seam across culling and ends on
   patches.draw(null, camera, 480)
   assert.equal(patches.count, 1)
   assert.equal(verticesPerPatch, 2 * 3 * 16)
-  assert.equal(sheet.geometry.attributes.position.count, patchLimit * verticesPerPatch)
+  assert.equal(sheet.geometry.attributes.position.count, portablePatchLimit * verticesPerPatch)
   assert(sheet.geometry.index.array instanceof Uint32Array)
   assert.equal(sheet.geometry.drawRange.count, trianglesPerPatch * 3)
   assert.deepEqual([...uploads[0].slice(16)], [0.45, 0.26, 0.15, 0.22].map(Math.fround))
@@ -119,6 +141,7 @@ test('spacing follows the normal and tangential velocities of the moving meeting
 })
 
 test('bounded sheet slots survive compaction, expire and restart cleanly after a seek', () => {
+  const patchLimit = portablePatchLimit
   const { patches, uploads } = fixture()
   patches.begin(1, eye)
   assert(patches.collide(hit))
@@ -149,7 +172,26 @@ test('offscreen meetings leave room for a visible collision without increasing t
   assert.equal(patches.count, 1)
   assert.equal(uploads[0][8], historySlots - 1)
   patches.draw()
-  assert.equal(patches.count, patchLimit)
+  assert.equal(patches.count, portablePatchLimit)
+})
+
+test('the expanded PC dispatch can draw every tracked impact without aliasing slots', () => {
+  const { patches, sheet, uploads } = fixture({}, historySlots)
+  patches.begin(1, eye)
+  for (let i = 0; i < historySlots; i++) assert(patches.collide({ ...hit, x: i * 0.21 }))
+  patches.draw()
+  assert.equal(patches.count, historySlots)
+  assert.equal(sheet.geometry.attributes.position.count, historySlots * verticesPerPatch)
+  assert.equal(sheet.geometry.drawRange.count, historySlots * trianglesPerPatch * 3)
+  assert.equal(sheet.geometry.index.count, sheet.geometry.drawRange.count)
+  for (let i = 0; i < historySlots; i++) assert.equal(uploads[0][i * patchStride + 8], i)
+  assert.equal(patches.setFullDetail(false), portablePatchLimit)
+  patches.draw()
+  assert.equal(patches.count, portablePatchLimit)
+  assert.equal(patches.setFullDetail(true), historySlots)
+  patches.draw()
+  assert.equal(patches.count, historySlots)
+  assert.equal(uploads[2][(historySlots - 1) * patchStride + 9], 0)
 })
 
 test('local grid pitch follows water depth and jet head, then stays fixed until retirement', () => {

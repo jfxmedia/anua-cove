@@ -76,11 +76,17 @@ async function persist(touch, percent) {
   await page.goto(site)
   await ready(page)
   await checkSize(page, 100)
+  const effects = page.locator('#effectScale')
+  assert.equal(await effects.inputValue(), touch ? 'balanced' : 'full')
   if (touch) {
     await page.tap('#gear')
     await page.tap('#settings')
-    await page.selectOption('#renderScale', 'auto')
+    await page.tap('#smoothGraphics')
+    await checkSize(page, 75)
+    assert.equal(await effects.inputValue(), 'balanced')
+    await page.tap('#maxGraphics')
     await checkSize(page, 100, 'auto')
+    assert.equal(await effects.inputValue(), 'auto')
     assert.equal(await page.evaluate(() => localStorage.getItem('anua.renderScale')), 'auto')
   } else {
     await page.click('#gear')
@@ -88,8 +94,6 @@ async function persist(touch, percent) {
   }
   const reflections = page.locator('#reflections')
   assert.equal(await reflections.inputValue(), touch ? 'adaptive' : 'standard')
-  const effects = page.locator('#effectScale')
-  assert.equal(await effects.inputValue(), touch ? 'balanced' : 'full')
   const preset = touch ? 'full' : 'economy'
   await effects.selectOption(preset)
   const choice = touch ? 'standard' : 'adaptive'

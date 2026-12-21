@@ -38,7 +38,7 @@ test('bubble relief, foam and ripples share one filter across both texture layou
   assert.doesNotMatch(split.fragment, /smp_chopMap|img_seaMaps/)
 })
 
-function fakeGPU(available, { fail = false, grant } = {}) {
+function fakeGPU(available, { fail = false, grant, rejectMax = false } = {}) {
   const requests = []
   let adapters = 0
   return {
@@ -50,6 +50,7 @@ function fakeGPU(available, { fail = false, grant } = {}) {
         features: new Set(['timestamp-query']),
         async requestDevice({ requiredLimits, requiredFeatures }) {
           requests.push({ id, preference, requiredLimits, requiredFeatures })
+          if (rejectMax && requiredLimits?.maxComputeWorkgroupStorageSize) throw Error('declined')
           if (fail && requiredLimits) throw Error('unsupported limits')
           return { limits: grant ?? requiredLimits ?? limits(16, 16) }
         },
@@ -58,11 +59,11 @@ function fakeGPU(available, { fail = false, grant } = {}) {
   }
 }
 
-test('use the compiled demand, without imposing a 16 or 17 texture ceiling', async () => {
+test('the default adapter also enables its full texture capacity and checks the compiled demand', async () => {
   const gpu = fakeGPU(limits(48, 16))
   const result = await requestIslandDevice(gpu, {}, limits(22, 15))
   assert.equal(result.separateSea, true)
-  assert.deepEqual(gpu.requests[0].requiredLimits, limits(22, 15))
+  assert.deepEqual(gpu.requests[0].requiredLimits, limits(48, 16))
   assert.deepEqual(gpu.requests[0].requiredFeatures, ['timestamp-query'])
 })
 
@@ -75,19 +76,48 @@ test('check both adapter and granted device limits before selecting the expanded
     const result = await requestIslandDevice(gpu, {}, demand)
     assert.equal(result.separateSea, false)
     assert.equal(gpu.requests.length, 1)
-    assert.equal(gpu.requests[0].requiredLimits, undefined)
+    assert.deepEqual(gpu.requests[0].requiredLimits, available)
   }
   const reduced = fakeGPU(limits(48, 16), { grant: limits(16, 16) })
   assert.equal((await requestIslandDevice(reduced, {}, limits(17, 16))).separateSea, false)
 })
 
-test('retry a rejected request on a fresh adapter with the PC preference', async () => {
+const pc = { powerPreference: 'high-performance' }
+const availablePC = {
+  ...limits(48, 32),
+  maxComputeWorkgroupStorageSize: 32768,
+  maxComputeInvocationsPerWorkgroup: 1024,
+  maxStorageBufferBindingSize: 536870912,
+  maxBufferSize: 1073741824,
+}
+
+test('PC requests the adapter ceilings for compute, buffers and textures, including inherited limits', async () => {
+  const adapterLimits = Object.create({ ...availablePC, minUniformBufferOffsetAlignment: 256 })
+  const gpu = fakeGPU(adapterLimits)
+  const result = await requestIslandDevice(gpu, pc, limits(17, 16))
+  assert.deepEqual(gpu.requests[0].requiredLimits, availablePC)
+  assert(result.expanded && result.separateSea)
+  const portable = { ...limits(16, 16), maxComputeWorkgroupStorageSize: 16384 }
+  const small = fakeGPU(portable)
+  const basic = await requestIslandDevice(small, pc, limits(17, 16))
+  assert.deepEqual(small.requests[0].requiredLimits, portable)
+  assert.equal(basic.separateSea, false)
+})
+
+test('a rejected PC maximum preserves the material layout when a smaller request works', async () => {
+  const gpu = fakeGPU(availablePC, { rejectMax: true })
+  const result = await requestIslandDevice(gpu, pc, limits(17, 16))
+  assert(result.separateSea && !result.expanded)
+  assert.deepEqual(gpu.requests.map((r) => r.requiredLimits), [availablePC, limits(17, 16)])
+  assert.deepEqual(gpu.requests.map((r) => r.id), [1, 2])
+})
+
+test('retry rejected requests on fresh adapters with the PC preference', async () => {
   const gpu = fakeGPU(limits(48, 16), { fail: true })
-  const pc = { powerPreference: 'high-performance' }
   const result = await requestIslandDevice(gpu, pc, limits(17, 16))
   assert.equal(result.separateSea, false)
-  assert.deepEqual(gpu.requests.map((r) => r.id), [1, 2])
-  assert.deepEqual(gpu.requests[1].preference, pc)
-  assert.equal(gpu.requests[1].requiredLimits, undefined)
+  assert.deepEqual(gpu.requests.map((r) => r.id), [1, 2, 3])
+  assert(gpu.requests.every((r) => r.preference === pc))
+  assert.equal(gpu.requests[2].requiredLimits, undefined)
   await assert.rejects(requestIslandDevice(undefined, {}, limits(17, 16)), /adapter is unavailable/)
 })

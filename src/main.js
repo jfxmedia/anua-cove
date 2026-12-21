@@ -2,6 +2,7 @@ import { trailStart } from './mountain.js'
 import { islandClock, formatTime, isNight, referenceHour, hourMs } from './day.js'
 import {
   autoResolution,
+  phoneGraphics,
   percentages,
   readEffects,
   saveEffects,
@@ -77,10 +78,11 @@ async function main() {
   $('driver').textContent = driver
   const caps = renderer.capabilities
   const slots = `Per stage · ${caps.enabledTextures} of ${caps.maxTextures} textures, ${caps.enabledSamplers} of ${caps.maxSamplers} samplers enabled`
-  $('textureLimits').textContent =
+  const gpuLimits =
     slots +
     ' · ' +
-    (caps.separateSea ? 'Separate foam and ripple maps' : 'Foam and ripples in one array')
+    (caps.separateSea ? 'Separate foam and ripple maps' : 'Foam and ripples in one array') +
+    ` · Workgroup memory ${caps.enabledWorkgroupBytes / 1024} of ${caps.maxWorkgroupBytes / 1024} KiB`
   stage('Preparing light and water', 62)
   await new Promise(requestAnimationFrame)
   loaded.study = createStudy()
@@ -163,6 +165,7 @@ async function main() {
     if (benchmark) endTest(false)
     scale.pause()
     view.setAdaptiveReflections(reflections.value === 'adaptive')
+    showPreset()
     if (!saveReflections(storage, reflections.value) && !params.has('verify'))
       note('Reflections set for this visit')
   }
@@ -180,13 +183,51 @@ async function main() {
     if (!saveResolution(storage, resolutionMode) && !params.has('verify'))
       note('Resolution set for this visit')
   }
+  function showPreset() {
+    if (!touch) return
+    for (const [name, preset] of Object.entries(phoneGraphics)) {
+      const active =
+        resolutionMode === preset.resolution &&
+        effects.value === preset.effects &&
+        reflections.value === preset.reflections
+      const button = $(name + 'Graphics')
+      button.classList.toggle('selected', active)
+      button.setAttribute('aria-pressed', active)
+    }
+  }
+  if (touch) {
+    $('mobileGraphics').hidden = false
+    for (const [name, preset] of Object.entries(phoneGraphics)) {
+      $(name + 'Graphics').onclick = () => {
+        if (benchmark) endTest(false)
+        explicitEffects = true
+        resolutionMode = preset.resolution
+        selector.value = String(resolutionMode)
+        percent = resolutionMode === 'auto' ? 100 : resolutionMode
+        effects.value = preset.effects
+        reflections.value = preset.reflections
+        view.setAdaptiveReflections(reflections.value === 'adaptive')
+        resize()
+        const saved = [
+          saveResolution(storage, resolutionMode),
+          saveEffects(storage, effects.value),
+          saveReflections(storage, reflections.value),
+        ]
+        if (!saved.every(Boolean) && !params.has('verify')) note('Graphics set for this visit')
+      }
+    }
+  }
   const resolution = () => pixels.width + ' × ' + pixels.height
   // The canvas keeps its native size up to the device limits.
   const limits = { width: caps.maxTextureSize, height: caps.maxTextureSize }
   function resize(automatic = false) {
     if (flight) flight.dirty = true
     if (!automatic) {
-      const preset = effects.value === 'auto' ? readEffects(null, touch) : null
+      showPreset()
+      // With both controls on Auto, start at native and let the GPU
+      // and frame timings decide how much detail the phone can sustain.
+      const ceiling = resolutionMode === 'auto' ? 'full' : readEffects(null, touch)
+      const preset = effects.value === 'auto' ? ceiling : null
       scale.reset(preset, resolutionMode === 'auto', 1000 / (touch ? 30 : 60))
       autoTimer?.dispose()
       autoTimer = preset || resolutionMode === 'auto' ? renderer.timing() : null
@@ -195,15 +236,18 @@ async function main() {
     if (auto) auto.text = resolutionMode === 'auto' ? 'Auto · ' + percent + '%' : 'Auto'
     pixels = renderSize(display, devicePixelRatio, limits, percent)
     const { width, height, outputWidth, outputHeight } = pixels
+    const detail = scale.effects ?? effects.value
+    const breakers = view.water.breakers.setFullDetail(!touch || detail === 'full')
+    $('textureLimits').textContent = gpuLimits + ` · Up to ${breakers} visible breakers`
     view.resize(
       width,
       height,
       display.width / display.height,
       outputWidth,
       outputHeight,
-      scale.effects ?? effects.value,
+      detail,
     )
-    $('internal').textContent = (scale.effects ?? effects.value) + ' · ' + percent + '% · ' + resolution()
+    $('internal').textContent = detail + ' · ' + percent + '% · ' + resolution()
     $('resolution').textContent = 'Three.js · ' + api + ' · ' + resolution()
     frames.length = 0
   }

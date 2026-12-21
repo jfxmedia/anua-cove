@@ -19,6 +19,29 @@ export function fitsTextures(limits, required) {
   )
 }
 
+// Request each adapter's ceilings for the island's compute, geometry
+// and texture resources. Raising a limit does not allocate a buffer.
+// Pick keys explicitly: GPUSupportedLimits has inherited and optional fields.
+const islandLimits = [
+  'maxComputeWorkgroupStorageSize',
+  'maxComputeInvocationsPerWorkgroup',
+  'maxComputeWorkgroupSizeX',
+  'maxComputeWorkgroupSizeY',
+  'maxComputeWorkgroupSizeZ',
+  'maxComputeWorkgroupsPerDimension',
+  'maxBufferSize',
+  'maxStorageBufferBindingSize',
+  'maxUniformBufferBindingSize',
+  'maxStorageBuffersPerShaderStage',
+  'maxUniformBuffersPerShaderStage',
+  'maxStorageTexturesPerShaderStage',
+  'maxSampledTexturesPerShaderStage',
+  'maxSamplersPerShaderStage',
+  'maxTextureDimension2D',
+  'maxTextureDimension3D',
+  'maxTextureArrayLayers',
+]
+
 export async function requestIslandDevice(gpu, preference, required) {
   async function getAdapter() {
     const adapter = await gpu?.requestAdapter(preference)
@@ -37,6 +60,19 @@ export async function requestIslandDevice(gpu, preference, required) {
     return adapter.requestDevice({ requiredFeatures, requiredLimits })
   }
   let adapter = await getAdapter()
+  const limits = {}
+  for (const key of islandLimits) {
+    const value = adapter.limits[key]
+    if (Number.isSafeInteger(value) && value > 0) limits[key] = value
+  }
+  try {
+    const device = await request(adapter, limits)
+    return { adapter, device, separateSea: fitsTextures(device.limits, required), expanded: true }
+  } catch {
+    // Retry the usual island request before giving up compression or
+    // the separate sea layout. Each adapter allows one device request.
+    adapter = await getAdapter()
+  }
   if (
     fitsTextures(adapter.limits, required) ||
     adapter.features.has('texture-compression-bc') ||

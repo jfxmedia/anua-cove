@@ -3,8 +3,8 @@
 // 13,824 bytes of shared storage, within WebGPU's 16 KiB baseline.
 // Trilinear APIC transfer follows Jiang et al. (2015), section 5.
 // https://www.cs.ucr.edu/~craigs/papers/2015-apic/paper.pdf
-// Keep off-camera births alive without increasing the compute dispatch.
-export const patchLimit = 16
+// Full detail can draw every tracked impact. Keep the smaller portable dispatch.
+export const portablePatchLimit = 16
 export const historySlots = 24
 export const verticesPerPatch = 2 * 3 * 16
 export const trianglesPerPatch = 4 * 15 * 2
@@ -23,7 +23,7 @@ struct Vertex {
   p: vec3f, hit: f32, v: vec3f,
   cx: vec3f, cy: vec3f, cz: vec3f, // affine velocity rows per grid cell
 }
-@group(0) @binding(0) var<uniform> events: array<Patch,${patchLimit}>;
+@group(0) @binding(0) var<uniform> events: array<Patch,${historySlots}>;
 @group(0) @binding(1) var<storage,read_write> state: array<Vertex>;
 // Match the tightly packed Three.js mesh buffers.
 @group(0) @binding(2) var<storage,read_write> xyz: array<f32>;
@@ -36,12 +36,16 @@ const vertices = ${verticesPerPatch}u;
 const facesPerPatch = ${trianglesPerPatch}u;
 const stride = vec3u(1,8,48);
 const basis = mat3x3f(vec3f(1,0,0),vec3f(0,1,0),vec3f(0,0,1));
-struct Face { momentum: atomic<i32>, mass: atomic<i32> }
-var<workgroup> faces: array<array<Face,384>,3>;
+// Three axes of 384 faces. A 16-byte stride for a pair of atomics
+// would take the workgroup to 23,040 bytes on some desktop backends.
+// Separate scalar arrays keep the six face channels at 9,216 bytes.
+var<workgroup> faceMass: array<atomic<i32>,1152>;
+var<workgroup> faceMomentum: array<atomic<i32>,1152>;
 var<workgroup> owner: array<atomic<u32>,384>;
 var<workgroup> pressure: array<f32,384>;
 var<workgroup> scratch: array<f32,384>;
 
+fn faceIndex(a: u32, i: u32) -> u32 { return a*384u+i; }
 fn node(p: vec3u) -> u32 { return p.x + 8u*p.y + 48u*p.z; }
 fn corner(k: u32) -> vec3u { return (vec3u(k) >> vec3u(0,1,2)) & vec3u(1); }
 fn random(key: u32) -> f32 {
@@ -138,13 +142,14 @@ fn scatter(a: u32, p: vec3f, v: f32, c: vec3f) {
     let r = vec3f(b)-f;
     let w = 1.0-abs(r);
     let mass = i32(round(65536.0*w.x*w.y*w.z));
-    let i = node(base+b);
-    atomicAdd(&faces[a][i].mass,mass);
-    atomicAdd(&faces[a][i].momentum,i32(round(f32(mass)*(v+dot(c,r)))));
+    let i = faceIndex(a,node(base+b));
+    atomicAdd(&faceMass[i],mass);
+    atomicAdd(&faceMomentum[i],i32(round(f32(mass)*(v+dot(c,r)))));
   }
 }
 fn speed(a: u32, i: u32) -> f32 {
-  return f32(atomicLoad(&faces[a][i].momentum))/f32(max(1,atomicLoad(&faces[a][i].mass)));
+  let j = faceIndex(a,i);
+  return f32(atomicLoad(&faceMomentum[j]))/f32(max(1,atomicLoad(&faceMass[j])));
 }
 fn divergenceAt(i: u32) -> f32 {
   return speed(0u,i+1u)-speed(0u,i)
@@ -207,8 +212,9 @@ fn step(q: Vertex, centre: f32, lane: u32, scale: f32) -> Vertex {
     pressure[i]=0.0;
     scratch[i]=0.0;
     for(var a=0u;a<3u;a++){
-      atomicStore(&faces[a][i].mass,0);
-      atomicStore(&faces[a][i].momentum,0);
+      let j = faceIndex(a,i);
+      atomicStore(&faceMass[j],0);
+      atomicStore(&faceMomentum[j],0);
     }
   }
   workgroupBarrier();
@@ -325,7 +331,7 @@ fn main(@builtin(workgroup_id) group: vec3u, @builtin(local_invocation_index) la
 // permanent slot while vertex outputs are packed in current draw order.
 export function breakerKernel(device, storageGeometry, attributes, index, timer, batch) {
   const commands = device.createBuffer({
-    size: patchLimit * patchStride * 4,
+    size: historySlots * patchStride * 4,
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   })
   const history = device.createBuffer({

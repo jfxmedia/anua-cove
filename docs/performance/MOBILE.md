@@ -1,5 +1,11 @@
 # Mobile frame audit
 
+## Phone graphics
+
+In **Cove settings**, **Smooth** selects 75% render resolution, Balanced effects and Adaptive reflections. **Max Auto** selects Auto for both resolution controls and Adaptive reflections. It starts at native resolution with Full effects, then targets 30 FPS using the measurements below. Both shortcuts save the same three settings as the individual controls. Changing any control still works independently.
+
+Full effects allow up to 24 visible wave impacts when WebGPU grants the requested limits. Balanced and Economy keep 16. More impacts cost more GPU work only in crowded views. The shore solver and player contacts follow the same clock. On handheld browsers reporting at least four logical processors, the deferred WebAssembly worker handles independent shoreline work while the GPU renders.
+
 ## Automatic render resolution
 
 Phones, tablets and desktops start at **100% · Native** unless the player saved another choice. On a phone or tablet, **Cove settings → Render resolution → Auto** opts into scaling and starts at 100%. A saved percentage stays fixed. Only the 3D scene scales. The canvas and controls stay at display resolution.
@@ -26,7 +32,7 @@ At 863 × 1562, Balanced takes the mirror from 501 × 906 to 380 × 688 and the 
 
 Keep the scene at 80%, GI off and reflection timing fixed. Alternate Full and Balanced on the same route and repeat after ten minutes. The copied walk now lists the preset and all three target sizes. Check sea time in Shallows, scenery and lighting at Boulder, P95 frame interval and stalls over 50 ms. Compare the reflected tree line, gaps in foam and moving patterns on submerged sand. Use [the shore study](../SWASH-INTERACTIONS.md#rendered-water) to compare the same wave.
 
-**Auto** starts at the device default. It reduces the effect preset one step at a time before reducing scene resolution and restores the native scene first. It targets 30 Hz on handhelds and 60 Hz on desktop. Select Auto under Effect resolution to hold a manually chosen scene percentage. On handhelds, selecting Auto under Render resolution also enables automatic effects until the player explicitly saves an effect setting. During a measured walk both choices stay fixed. The report lists the active preset.
+**Auto** starts at Full when both controls are automatic, or at the device default for a fixed scene percentage. It reduces the effect preset one step at a time before reducing scene resolution and restores the native scene first. It targets 30 Hz on handhelds and 60 Hz on desktop. Select Auto under Effect resolution to hold a manually chosen scene percentage. On handhelds, selecting Auto under Render resolution also enables automatic effects until the player explicitly saves an effect setting. During a measured walk both choices stay fixed. The report lists the active preset.
 
 Balanced and Economy use fewer triangles for the reflected understory beyond 6 m, short plants casting distant moving shadows, and outer terrain beyond 40 m. A 6 m margin avoids repeated terrain switches. Outer patches keep their border vertices and original normals. The main view fades distant low plants at up to 22 m for blades and 26 m for other small beds, keeping banana mats at their full range. Moving shadows keep extra reach at low sun. The cove mesh, collision survey, canopy silhouettes and shadow map size stay intact. Full keeps the original geometry ranges.
 
