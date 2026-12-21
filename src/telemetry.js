@@ -246,7 +246,7 @@ export function walkSummary(run) {
         'MSAA ' + (run.samples ? run.samples + '×' : 'off'),
         'Render ' + run.renderPercent + '%',
         'Output ' + run.outputResolution,
-        (run.cove?.motion ? 'Beach movement ' : run.cove ? 'Beach test ' : 'Walk ') + run.walkNumber,
+        (run.island ? 'Island test ' : run.cove?.motion ? 'Beach movement ' : run.cove ? 'Beach test ' : 'Walk ') + run.walkNumber,
         fixed(run.foregroundSeconds, 0) + ' s foreground before start',
         fixed(run.seconds) + ' s measured',
       ].join(' · '),
@@ -257,6 +257,16 @@ export function walkSummary(run) {
     lines.push(
       `Effects ${run.effectScale} · mirror ${mirror} · lighting ${lighting} · caustics ${caustics}`,
     )
+  }
+  if (run.island) {
+    const { laps, schedule, summary } = run.island
+    lines.push('Island · ' + laps + ' lap(s) · ' + schedule +
+      (run.island.temporal ? ' · temporal' : ' · spatial') + ' · final lap table', ...summary)
+    lines.push('Section | Frame change P95 | Input and physics | Character and plants | Camera culling | Worker fallbacks')
+    for (const s of run.island.segments.filter(s => s.lap === laps)) {
+      lines.push([s.name, fixed(s.jumpP95Ms), ...['movementMs', 'actorMs', 'cullMs'].map(k =>
+        pair(s.cpu[k]?.mean, s.cpu[k]?.p95)), s.stats.workerFallbacks].join(' | '))
+    }
   }
   if (run.cove) {
     lines.push(
@@ -306,7 +316,7 @@ export function walkSummary(run) {
         run.causticFrames,
     )
   }
-  const rows = Object.entries(run.sections).map(([key, s]) => [sectionNames[key], s])
+  const rows = Object.entries(run.sections).map(([key, s]) => [sectionNames[key] ?? key, s])
   if (all) rows.unshift(['All', all])
   lines.push(
     'Section | FPS | P95 ms | Frames | Mean ms | P99 ms | >30 fps budget | >50 ms | >100 ms | Draws | Triangles',

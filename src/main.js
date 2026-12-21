@@ -1,3 +1,4 @@
+import { stops, stopSeconds, settle, islandRun, islandStep, finishStop, compareIsland, plotFrames } from './island-test.js'
 import { trailStart } from './mountain.js'
 import { islandClock, formatTime, isNight, referenceHour, hourMs } from './day.js'
 import {
@@ -14,7 +15,7 @@ import {
 } from './resolution.js'
 import { waterSettings } from './quality.js'
 import { shoreSchedule } from './shore-worker.js'
-import { sendWave } from './sets.js'
+import { clearWave, sendWave } from './sets.js'
 import { assets } from './geometry.js'
 import { createView } from './renderer.js'
 import { freeCamera } from './camera.js'
@@ -87,7 +88,7 @@ async function main() {
   stage('Preparing light and water', 62)
   await new Promise(requestAnimationFrame)
   loaded.study = createStudy()
-  const view = createView(renderer, loaded)
+  const view = createView(renderer, loaded, params.get('temporal') === '1')
   stage('Preparing the coast', 70)
   await new Promise(requestAnimationFrame)
   // Every full-island entry uses the same launch defaults, including old study bookmarks.
@@ -372,11 +373,12 @@ async function main() {
     }
     lockOff()
     reset()
+    const island = mode === 'island' || mode === 'endurance' ? islandRun(mode) : null
     const motion = mode === 'motion'
     const cove = motion || mode === 'cove'
-    if (cove) setPerspective(false)
+    if (cove || island) setPerspective(false)
     clock(cove ? 12 : referenceHour)
-    if (!cove) $('telemetry').hidden = false
+    if (!cove && !island) $('telemetry').hidden = false
     $('note').hidden = true
     $('running').hidden = false
     $('swapView').disabled = true
@@ -385,7 +387,8 @@ async function main() {
     benchmark = {
       cove,
       motion,
-      repeat: cove ? -1 : undefined,
+      island,
+      repeat: cove || island ? -1 : undefined,
       foregroundSeconds: foregroundMs / 1000,
       start: null,
       elapsed: 0,
@@ -397,10 +400,21 @@ async function main() {
     benchmark.bar = $('running').querySelector('div')
     Object.assign(benchmark.bar.style, { width: '100%', transformOrigin: 'left', transform: 'scaleX(0)' })
   }
+  function sceneCounters() {
+    return {
+      waterContacts: view.water.wash.contacts, ledgeDrips: view.water.wash.drips,
+      diveBubbles: view.water.air.total, waveletSteps: view.water.wavelets.stats.steps,
+      sprayReturns: view.water.wavelets.stats.drops, rippleImpacts: view.water.wavelets.stats.impacts,
+      seaMist: view.water.haze.total, swimTime: player.swimTime, swam: player.swam,
+      underTime: player.underTime, dives: player.dives, strokes: player.strokes,
+      distance: player.distance, wetSteps: player.wetSteps, splashes: player.splashes, jumps: player.jumps,
+    }
+  }
   function endTest(success) {
     const run = benchmark
     benchmark = null
     if (!run) return
+    if (run.island) clearWave()
     run.gpu?.dispose()
     body.classList.remove('testing')
     showMetrics($('pin').checked)
@@ -408,8 +422,13 @@ async function main() {
     $('swapView').disabled = false
     giButton.disabled = giButton.getAttribute('aria-busy') === 'true'
     if (!success) {
-      note(run.cove ? 'Beach test stopped' : run.ticket ? 'Walk stopped. Nothing sent.' : 'Walk stopped')
+      note(run.island ? 'Island test stopped' : run.cove ? 'Beach test stopped' : run.ticket ? 'Walk stopped. Nothing sent.' : 'Walk stopped')
       return
+    }
+    const { island } = run
+    if (island) {
+      run.frames = island.intervals
+      run.elapsed = run.frames.reduce((a, b) => a + b, 0) / 1000
     }
     const beach = run.cove && coveProfile(run.frames, run.workload)
     if (run.cove && !beach) {
@@ -426,6 +445,7 @@ async function main() {
       note('No frame samples')
       return
     }
+    const counts = island?.counters ?? sceneCounters()
     lastRun = {
       timestamp: new Date().toISOString(),
       version: $('version').textContent,
@@ -441,17 +461,17 @@ async function main() {
       renderer: 'Three.js r187 · ' + api,
       driver,
       view: player.third ? 'Third person' : 'First person',
-      fixedShadowFrames: run.workload.filter((s) => s.fixed).length,
-      movingShadowFrames: run.workload.filter((s) => s.moving).length,
+      fixedShadowFrames: counts.fixed ?? run.workload.filter((s) => s.fixed).length,
+      movingShadowFrames: counts.moving ?? run.workload.filter((s) => s.moving).length,
       quality: 'High',
       reflections: reflections.value,
       lighting: 'Advanced',
       gi: view.indirect.mode === 'on' ? 'On' : 'Off',
       water: { ...waterSettings },
-      causticFrames: run.workload.filter((s) => s.caustic).length,
-      waterContacts: view.water.wash.contacts,
-      ledgeDrips: view.water.wash.drips,
-      diveBubbles: view.water.air.total,
+      causticFrames: counts.caustic ?? run.workload.filter((s) => s.caustic).length,
+      waterContacts: counts.waterContacts,
+      ledgeDrips: counts.ledgeDrips,
+      diveBubbles: counts.diveBubbles,
       shoreImplementation: view.swash.kernel ? 'WebAssembly' : 'JavaScript',
       cove: beach
         ? {
@@ -464,23 +484,27 @@ async function main() {
             workload: beach.work,
           }
         : undefined,
-      sections: beach ? beach.sections : walkProfile(run.frames, run.workload),
-      totals: walkTotals(run.frames, run.workload),
+      island: island ? {
+        mode: island.mode, laps: island.laps, schedule: view.swash.parallel ? schedule : 'local',
+        segments: island.segments, workload: island.trace, temporal: !!view.temporal,
+      } : undefined,
+      sections: island ? island.sections : beach ? beach.sections : walkProfile(run.frames, run.workload),
+      totals: walkTotals(run.frames, island?.trace ?? run.workload),
       gpuTimerAvailable: !!run.gpu,
       creek: { ...view.swash.spring.stats },
       shallowWater: { ...view.swash.pool.stats },
       sandPools: { ...view.swash.sand.stats },
       swimming: {
-        seconds: player.swimTime,
-        metres: player.swam,
-        submergedSeconds: player.underTime,
-        dives: player.dives,
-        strokes: player.strokes,
+        seconds: counts.swimTime,
+        metres: counts.swam,
+        submergedSeconds: counts.underTime,
+        dives: counts.dives,
+        strokes: counts.strokes,
       },
-      waveletSteps: view.water.wavelets.stats.steps,
-      sprayReturns: view.water.wavelets.stats.drops,
-      rippleImpacts: view.water.wavelets.stats.impacts,
-      seaMist: view.water.haze.total,
+      waveletSteps: counts.waveletSteps,
+      sprayReturns: counts.sprayReturns,
+      rippleImpacts: counts.rippleImpacts,
+      seaMist: counts.seaMist,
       probeBytes: view.indirect.bytes,
       localProbeFrames: 0,
       resolution: resolution(),
@@ -488,13 +512,22 @@ async function main() {
       hour,
       seconds: run.elapsed,
       ...data,
-      metres: player.distance,
-      wetSteps: player.wetSteps,
-      stoneSplashes: player.splashes,
+      metres: counts.distance,
+      wetSteps: counts.wetSteps,
+      stoneSplashes: counts.splashes,
       frameIntervalsMs: run.frames,
     }
-    $('testTitle').textContent = run.motion ? 'Beach movement' : beach ? 'Beach test' : 'Coast walk'
-    $('again').textContent = run.motion ? 'Repeat movement' : beach ? 'Test beach again' : 'Walk again'
+    $('islandReport').hidden = !island
+    const islandTitle = island?.laps === 1 ? 'Whole island' : 'Island endurance'
+    if (island) {
+      const budget = 1000 / (touch ? 30 : 60)
+      const lines = lastRun.island.summary = compareIsland(lastRun, storage)
+      plotFrames($('frameGraph'), run.frames, budget)
+      $('islandNote').textContent = ['Peaks · white line ' + budget.toFixed(1) + ' ms', ...lines,
+        island.laps > 1 ? 'Table shows the final lap. Save for all laps.' : ''].join('\n')
+    }
+    $('testTitle').textContent = island ? islandTitle : run.motion ? 'Beach movement' : beach ? 'Beach test' : 'Coast walk'
+    $('again').textContent = island ? 'Repeat island test' : run.motion ? 'Repeat movement' : beach ? 'Test beach again' : 'Walk again'
     $('report').innerHTML =
       '<b>' +
       metricString(data) +
@@ -543,7 +576,7 @@ async function main() {
     }
     $('previous').hidden = false
     $('previous').textContent =
-      (run.motion ? 'Last beach movement · ' : beach ? 'Last beach test · ' : 'Last walk · ') +
+      (island ? islandTitle + ' · ' : run.motion ? 'Last beach movement · ' : beach ? 'Last beach test · ' : 'Last walk · ') +
       metricString(data) +
       ' · ' +
       resolution() +
@@ -554,7 +587,7 @@ async function main() {
     table.replaceChildren()
     for (const [key, stats] of Object.entries(lastRun.sections)) {
       const row = table.insertRow()
-      row.insertCell().textContent = sectionNames[key]
+      row.insertCell().textContent = sectionNames[key] ?? key
       for (const n of [stats.fps, stats.p95, stats.shoreCpuMs]) {
         row.insertCell().textContent = n.toFixed(1)
       }
@@ -680,6 +713,8 @@ async function main() {
     },
     reset,
     benchmark: beginTest,
+    islandTest: () => beginTest('island'),
+    enduranceTest: () => beginTest('endurance'),
     motionTest: () => beginTest('motion'),
     coveTest: () => beginTest('cove'),
     decline: close,
@@ -692,7 +727,7 @@ async function main() {
     },
     copyReport,
     save: download,
-    again: () => beginTest(lastRun?.cove?.motion ? 'motion' : lastRun?.cove ? 'cove' : 'walk'),
+    again: () => beginTest(lastRun?.island?.mode ?? (lastRun?.cove?.motion ? 'motion' : lastRun?.cove ? 'cove' : 'walk')),
     closeResult: close,
     stopWalk: () => endTest(false),
     firstPerson: () => setPerspective(false),
@@ -739,7 +774,13 @@ async function main() {
       work.ageMs = prepared.ageMs
       work.dispatchMs = prepared.dispatchMs
       work.callbackMs = performance.now() - run.tickStart
-      if (run.motion) {
+      if (run.island) {
+        work.swimming = player.swimming
+        work.diving = player.diving
+        work.climbing = !!player.climb
+        work.movementMs = prepared.movementMs
+      }
+      if (run.motion || run.island) {
         work.x = player.x
         work.z = player.z
         work.depth = player.depth
@@ -815,12 +856,12 @@ async function main() {
       } else {
         // The browser animation clock and actual callback start can drift
         // apart when a task blocks the main thread. Keep both in local JSON.
-        if (b.cove) b.workload.at(-1).rafMs = raf - b.raf
+        if (b.cove || b.island) b.workload.at(-1).rafMs = raf - b.raf
         b.frames.push(now - b.previous)
         b.previous = now
       }
       b.raf = raf
-      const length = b.cove ? coveSeconds * coveRepeats : duration
+      const length = b.island ? b.island.length : b.cove ? coveSeconds * coveRepeats : duration
       let progress = Math.min(length, (now - b.start) / 1000)
       if (b.cove && b.repeat >= 0 && b.repeat < coveRepeats - 1) {
         // Charge any overrun to the preceding interval. Begin the next
@@ -831,7 +872,33 @@ async function main() {
           progress = boundary
         }
       }
-      if (b.cove) {
+      if (b.island) {
+        // Attribute the last interval to the outgoing scene. Reset before
+        // measuring the next one so cuts never contaminate pacing.
+        if (b.repeat < 0 || progress >= (b.repeat + 1) * stopSeconds) {
+          if (b.repeat >= 0 && !finishStop(b, performance.memory?.usedJSHeapSize, sceneCounters())) {
+            endTest(false)
+            note('Incomplete island test. Try again.')
+            requestAnimationFrame(tick)
+            return
+          }
+          progress = ++b.repeat * stopSeconds
+          b.start = now - progress * 1000
+          if (progress < length && b.repeat) {
+            player.reset()
+            view.reset()
+            sound.reset()
+          }
+        }
+        if (progress < length) {
+          const phase = progress - b.repeat * stopSeconds
+          b.warmup = phase < settle
+          const action = performance.now()
+          time = islandStep(player, b.repeat, phase, progress - b.elapsed)
+          prepared.movementMs = performance.now() - action
+          clock((stops[b.repeat % stops.length][2] ?? 12) + (phase * 1000) / hourMs)
+        }
+      } else if (b.cove) {
         const repeat = Math.min(coveRepeats - 1, Math.floor(progress / coveSeconds))
         const phase = progress - repeat * coveSeconds
         const [x, z, yaw, pitch, openingTime] = b.motion ? beachStart : starts.get('cove')
@@ -856,7 +923,7 @@ async function main() {
         runStep(player, b.elapsed, progress, time)
       }
       b.elapsed = progress
-      const label = Math.ceil(length - progress) + ' s'
+      const label = (b.island ? stops[b.repeat % stops.length][0] + ' · ' : '') + Math.ceil(length - progress) + ' s'
       if ($('timer').textContent !== label) $('timer').textContent = label
       b.bar.style.transform = 'scaleX(' + progress / length + ')'
       if (progress >= length) {

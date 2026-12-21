@@ -497,3 +497,20 @@ test('resuming a half-finished stop in shallow water preserves foot height', () 
     rig.dispose()
   }
 })
+
+test('hidden contact chains follow the fully posed rig throughout a turn and jump', () => {
+  const visible = fixture(), hidden = fixture()
+  for (let i = 0; i < 90; i++) {
+    for (const f of [visible, hidden]) {
+      const t = i / 60
+      f.p.yaw = Math.sin(t * 4)
+      if (i === 20) f.p.jump(t)
+      f.p.move(forward, 1 / 60, t)
+      f.rig.update(f.p, t, f === visible)
+    }
+    for (const [j, part] of visible.rig.body.entries()) {
+      assert(part.a.distanceTo(hidden.rig.body[j].a) < 1e-7)
+      assert(part.b.distanceTo(hidden.rig.body[j].b) < 1e-7)
+    }
+  }
+})

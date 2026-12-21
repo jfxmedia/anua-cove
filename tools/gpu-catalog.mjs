@@ -85,9 +85,9 @@ export async function catalogue() {
   }
   const data = await assets(() => {})
   data.study = createStudy()
-  const view = createView(renderer, data)
+  const view = createView(renderer, data, true)
   await view.prepare(9.7, () => {})
-  view.resize(320, 180, 320 / 180)
+  view.resize(256, 144, 320 / 180, 320, 180)
   const player = new Walker(
     view.colliders,
     () => {},

@@ -139,6 +139,21 @@ export function traveler(world, env, loaded, u) {
     capsule(leg.knee, leg.foot, 0.073)
     capsule(leg.foot, leg.toe, 0.069)
   }
+  // In first person, keep the complete local pose for instant camera
+  // changes. Only propagate world matrices along swept contact chains.
+  const needed = new Set()
+  for (const { from, to } of body) {
+    for (let bone of [from, to]) {
+      while (bone && bone !== world) {
+        needed.add(bone)
+        bone = bone.parent
+      }
+    }
+  }
+  const contactBones = []
+  actor.traverse(bone => {
+    if (needed.has(bone)) contactBones.push(bone)
+  })
   function update(p, time, show) {
     if (p.climb !== catching) {
       catching = null
@@ -443,7 +458,7 @@ export function traveler(world, env, loaded, u) {
       const loose = 0.444 + 0.010 * breath + .006 * sign + gait * (0.041 + 0.031 * flex) + 0.147 * jog - 0.1 * wade
       const grip = loose + (1 - loose) * max(jump.grip, reachArm * cock * 0.8)
       const curl = grip + (0.08 - grip) * reachArm * release
-      leg.poseHand(curl)
+      if (p.swimBlend < 1 || p.climb) leg.poseHand(curl)
     }
     if (!continuing) hipSpeed = 0
     else if (dt > 0) hipSpeed = (pelvis + origin - hipHeight) / dt
@@ -471,7 +486,8 @@ export function traveler(world, env, loaded, u) {
       soles.set(100, 100, 100, 100)
     }
     if (!show || p.support) soles.set(100, 100, 100, 100)
-    actor.updateMatrixWorld(true)
+    if (show) actor.updateMatrixWorld(true)
+    else for (const bone of contactBones) bone.updateWorldMatrix(false, false)
     // Track the moving heel even on the swing leg. The locked sole
     // separately controls whether there is a contact on the sand.
     if (u.heels) {

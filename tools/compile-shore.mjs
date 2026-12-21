@@ -15,6 +15,7 @@ try {
       '-O3',
       '-mnontrapping-fptoint',
       '-mbulk-memory',
+      '-msimd128',
       '-Wl,--export=waves',
       '-nostdlib',
       '-ffp-contract=off',

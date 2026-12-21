@@ -33,6 +33,7 @@ try {
       gl.FRAGMENT_SHADER,
       `precision highp float;
       uniform highp sampler2DShadow shadowTex,movingTex;
+      uniform bool reducedEffects;
       const float texel=1./3072.;
       const mat4 lightVP=mat4(1.),fixedVP=mat4(1.);
       const vec3 sun=vec3(0.,0.,1.);
@@ -73,14 +74,21 @@ try {
       if (gl.getError() !== gl.NO_ERROR) throw new Error('invalid edge fixture')
       return Array.from(pixels.filter((_, i) => !(i % 4)))
     }
-    return [sample(0), sample(1)]
+    const lines = [sample(0), sample(1)]
+    const reduced = gl.getUniformLocation(program, 'reducedEffects')
+    if (reduced) {
+      gl.uniform1i(reduced, 1)
+      lines.push(sample(1))
+    }
+    return lines
   }, shader)
+  if (!process.env.BASELINE) assert.equal(lines.length, 3)
   for (const [i, line] of lines.entries()) {
     const steps = line.slice(1).map((v, j) => v - line[j])
     const span = line.findIndex((v) => v >= 230) - line.findIndex((v) => v >= 26)
     const mm = (40 * 1000) / 3072 / 64
     // Compare a separable filtered depth test with the ungrouped kernel.
-    const weights = i ? [1, 3, 4, 3, 1] : [1, 2, 1]
+    const weights = i === 1 ? [1, 3, 4, 3, 1] : [1, 2, 1]
     const sum = weights.reduce((a, b) => a + b)
     const error = line.map((sample, j) => {
       const d = (j + 0.5 - 256) / 64
@@ -91,7 +99,7 @@ try {
       return Math.abs(sample - (255 * lit) / sum)
     })
     const result = {
-      edge: i ? 'moving' : 'fixed',
+      edge: ['fixed', 'moving', 'moving reduced'][i],
       width10to90mm: +(span * mm).toFixed(2),
       maxStep: Math.max(...steps),
       minStep: Math.min(...steps),

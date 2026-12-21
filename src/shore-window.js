@@ -115,6 +115,13 @@ export function shoreWindowMotion(s) {
         s.windowActive = true
         origin.set(focus.left, focus.bottom)
         bind()
+        // A nearby crossing may actually be inside a fixed basin. Pushing
+        // the extra grid past its edge can put every cell on high ground.
+        // Keep any overlap, incoming sheet or low bank eligible for run-up.
+        if (!linked.length && pool.model &&
+            pool.model.bed.every((h) => h > 0.7) && !pool.model.depth.some(Boolean)) {
+          reset()
+        }
       }
       lastX = x
       lastZ = z

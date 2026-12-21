@@ -27,6 +27,7 @@ export function atmosphere(sky) {
     humidity: uniform(0),
     warm: uniform(0),
     reflected: uniform(false),
+    reducedEffects: uniform(false),
     shadowTex: uniform(null),
     movingTex: uniform(null),
     lightVP: uniform(new T.Matrix4()),
@@ -121,7 +122,7 @@ uniform vec3 skyGrid;
 uniform highp sampler2DShadow shadowTex,movingTex;
 uniform sampler2D skyMap,grit;
 uniform highp sampler2DArray shoreMap;
-uniform bool reflected;
+uniform bool reflected,reducedEffects;
 float sat(float k){return clamp(k,0.,1.);}
 float square(float k){return k*k;}
 vec3 linearize(vec3 v){return v*v;}
@@ -296,7 +297,10 @@ float visibility(vec3 p,vec3 n,float outside){
    #ifdef MOBILE
     vis=contactFilter(movingTex,sp);
    #else
-    vis=canopyFilter(sp);
+    // Use the same four bilinear comparisons as the fixed shadow map
+    // on smaller effect budgets. The light matrix and texel size stay put.
+    if(reducedEffects)vis=contactFilter(movingTex,sp);
+    else vis=canopyFilter(sp);
    #endif
  }
  return mix(min(fixedVis,vis),outside,smoothstep(.36,.45,edge));

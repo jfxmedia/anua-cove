@@ -1,7 +1,8 @@
-// Scalar WebAssembly kernels for the shore. No libc, allocator,
+// WebAssembly kernels for the shore. No libc, allocator,
 // imports, fast-math, lower precision or new integration time steps.
 // See tools/compile-shore.mjs. swash.js and shallow-water.js remain the
 // reference path and are exercised against these equations in Node.
+#include <wasm_simd128.h>
 using Byte = unsigned char;
 static inline double lo(double a, double b) { return a < b ? a : b; }
 static inline double hi(double a, double b) { return a > b ? a : b; }
@@ -49,6 +50,9 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
     double foamDecay, double momentum, double retention, double skinDecay, double runoff) {
     const double step = lo(.115, dt), scale = lo(.18,dt)*w, load = lo(1,step*10);
     const int pages = n/pageSize;
+    // At z = 3 m the broad cove becomes a narrow creek (15 of 36 m).
+    const int rows = pageSize/w;
+    const int homeSplit = (5*rows+11)/12;
     Byte* front = data + 4*n;
     for (int id=0; id<count; ++id) {
         const Site& b=sites[id];
@@ -61,9 +65,15 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
         film[i]=hi(contact,film[i]*drainFilm);
         wet[i]=hi(smooth(-.011,.003,depth),wet[i]*(decay+(1-decay)*.37*shelter));
         const double a=b.weight, ocean=1-a;
-        const double rise=s.rate*ocean+a*(first ? 0 : (level-prev[i])/dt);
-        const double swell=s.crest*ocean+(b.stream ? 0 : level*a);
-        const double turbulence=s.shear*a;
+        // Only the coupling strip needs both sources. Open water has
+        // no local history derivative and a basin has no incident wave.
+        double rise=s.rate, swell=s.crest, turbulence=0;
+        if(a){
+            const double local=first ? 0 : (level-prev[i])/dt;
+            rise=ocean ? s.rate*ocean+a*local : local;
+            swell=(ocean ? s.crest*ocean : 0)+(b.stream ? 0 : level*a);
+            turbulence=s.shear*a;
+        }
         const double br=(ocean ? ocean*breaking(swell,rise,depth,b.y) : 0)+turbulence*.85;
         const double speed=lo(1.42,hi(-.77,.98*rise+4.9*swell+.34*br));
         const double incoming=prox ? speed*(b.fx*b.nx+b.fz*b.nz)*ocean+a*(s.u*b.nx+s.v*b.nz) : 0;
@@ -92,7 +102,7 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
         signal[j+3]=pack(128+126*lo(1,hi(-1,rise*2)));
         if(active[i]){
             const int local=i-(outer?pageSize:0), row=local/w, col=local-row*w;
-            Rect* boxes = changed + 2*int(outer) + (local >= pageSize/2);
+            Rect* boxes = changed + 2*int(outer) + (row >= (outer ? (rows+1)/2 : homeSplit));
             const double drive=sat((1.12*attack+.24*power*flow)*(.72+.28*smooth(-.12,.14,rise)));
             const double reach=level+drive*(.225+.14*smooth(0,.42,rise));
             double down=0;
@@ -160,7 +170,26 @@ extern "C" int integrate(int w,int n,double dt,double dx,
     const double lambda=dt/dx,maxSpeed=.48/lambda,cap=lo(2.45,maxSpeed);
     constexpr double g=9.81;
     int limited=0;
-    for(int i=0;i<n;i++){
+    // Two independent cells per lane pair. Keep the order of every
+    // face flux below. Rare capped pairs and odd tails use scalar code.
+    int i=0;
+    const v128_t limit=wasm_f64x2_splat(maxSpeed);
+    while(i<n){
+        if(i+1<n){
+            const v128_t x=wasm_v128_load(u+i), z=wasm_v128_load(v+i);
+            if(!surf || !wasm_v128_any_true(wasm_v128_or(
+                wasm_f64x2_gt(wasm_f64x2_abs(x),limit),
+                wasm_f64x2_gt(wasm_f64x2_abs(z),limit)))){
+                const v128_t d=wasm_v128_load(depth+i);
+                wasm_v128_store(head+i,wasm_f64x2_add(wasm_v128_load(bed+i),d));
+                wasm_v128_store(next+i,d);
+                wasm_v128_store(mass+i,wasm_f64x2_mul(d,wasm_v128_load(c+i)));
+                wasm_v128_store(qx+i,wasm_f64x2_mul(d,x));
+                wasm_v128_store(qz+i,wasm_f64x2_mul(d,z));
+                i+=2;
+                continue;
+            }
+        }
         const double d=depth[i];
         if(surf && (absd(u[i])>maxSpeed || absd(v[i])>maxSpeed)){
             const double scale=maxSpeed/hi(absd(u[i]),absd(v[i]));
@@ -168,6 +197,7 @@ extern "C" int integrate(int w,int n,double dt,double dx,
         }
         head[i]=bed[i]+d;
         next[i]=d;mass[i]=d*c[i];qx[i]=d*u[i];qz[i]=d*v[i];
+        i++;
     }
     for(int axis=0;axis<2;axis++){
         const int offset=axis?w:1;
