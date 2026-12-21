@@ -6,6 +6,8 @@ import { distantGrid } from '../src/terrain-detail.js'
 import { autoResolution, readEffects, saveEffects } from '../src/resolution.js'
 import { sceneryVisibility } from '../src/visibility.js'
 import { Swash } from '../src/swash.js'
+import { ShallowWater } from '../src/shallow-water.js'
+import { binary } from '../src/shore-binary.js'
 import { shoreThread, shoreSchedule } from '../src/shore-worker.js'
 import { surveyThread } from '../src/survey-worker.js'
 import { swellTest } from './swell-fixture.mjs'
@@ -125,11 +127,53 @@ test('low plants use per-pass ranges and restore all instances and fades on Full
   }
 })
 
+test('paired fluxes preserve the JS accumulation order at walls, dry fronts and odd row ends', () => {
+  const module = new WebAssembly.Module(Buffer.from(binary, 'base64'))
+  const api = new WebAssembly.Instance(module).exports
+  api.memory.grow(1)
+  const fields = ['bed', 'depth', 'u', 'v', 'c', 'next', 'qx', 'qz', 'mass', 'head']
+  for (const width of [6, 7]) for (const surf of [false, true]) {
+    const m = new ShallowWater(width, 5, 0.09375)
+    m.surf = surf
+    for (let i = 0; i < m.n; i++) {
+      m.bed[i] = i === 10 ? 1 : (i % 5) / 100
+      m.depth[i] = i === 10 || i % 13 === 0 ? 0 : i === 17 ? 1e-7 : 0.1 + i / 200
+      m.u[i] = (i % 9 - 4) * 0.38
+      m.v[i] = i === 19 ? -6 : (i % 7 - 3) * 0.41
+      m.c[i] = (i % 11) / 11
+    }
+    const data = fields.map((field, j) => {
+      const a = new Float64Array(api.memory.buffer, api.__heap_base.value + 8 * m.n * j, m.n)
+      a.set(m[field])
+      return a
+    })
+    const ptr = data.map((a) => a.byteOffset)
+    let limited = 0
+    for (let step = 0; step < 8; step++) {
+      m.advance(1 / 120)
+      limited += api.integrate(width, m.n, 1 / 120, m.dx, ...ptr, +surf)
+      assert.equal(limited, m.stats.limited)
+      fields.forEach((key, j) => assert.deepEqual(data[j], m[key], key))
+    }
+  }
+})
+
 swellTest('native basin strips match JS through foam, dry sand and signed flow', () => {
   const s = new Swash(false, true)
   s.flow.bake()
   s.installPool(false)
   assert(s.kernel)
+  const stream = s.spring
+  assert(Object.hasOwn(stream, 'surface'))
+  for (let step = 0; step < 2; step++) {
+    stream.splash(6.1, 0.25, 0.8)
+    stream.advance(1 + step * stream.dt)
+    const bytes = stream.bytes.slice()
+    const levels = stream.waterline.slice()
+    Object.getPrototypeOf(stream).surface.call(stream)
+    assert.deepEqual(stream.bytes, bytes)
+    assert.deepEqual(stream.waterline, levels)
+  }
   for (const b of [s.pool, s.sand, s.roaming]) {
     assert.equal(b.bytes, b.texture.image.data)
     assert(Object.hasOwn(b, 'packSurface'))
@@ -302,6 +346,10 @@ swellTest('complete survey snapshots match local rock wetness, impulses and both
       surveyThread()
     }
     postMessage(data, transfer) {
+      if (data.spans) {
+        // The unsurveyed corner never needs a rock dose or coating transfer.
+        assert(!data.spans.some(([id, offset]) => id >= 13 && offset === 0))
+      }
       site.onmessage({ data: structuredClone(data, { transfer }) })
     }
     terminate() {}
@@ -313,6 +361,8 @@ swellTest('complete survey snapshots match local rock wetness, impulses and both
   const s = new Swash(false, true)
   s.flow.bake()
   for (const c of s.cells) if (c.x < 0) s.contact.active[c.i] = 1
+  assert.equal(s.advected[0], 0)
+  s.contact.active[0] = 1
   s.installPool(false)
   s.enableWorker('pipeline')
   await Promise.resolve()
@@ -328,6 +378,7 @@ swellTest('complete survey snapshots match local rock wetness, impulses and both
       const stats = {}
       assert.equal(s.update(time, 12, p, schedule), undefined)
       if (schedule) assert(s.survey?.pipeline)
+      s.contact.deposit(0, 0.25)
       s.bubbles(-1.7, -0.5, 0.71)
       s.contact.splash(-1.7, 0.15, -0.5, 0.019)
       s.bubbles(-8, -8, 0.31)

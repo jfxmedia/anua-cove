@@ -103,22 +103,29 @@ export function surveyWorker(s, module, site, coeff, stride, train, phaseSize, c
       start = end
     }
   }
-  // Keep small gaps inside a wet rock span to avoid thousands of tiny
-  // transfers. The snapshot carries those untouched bytes in both directions.
+  // Only surveyed rock cells can be changed by swash(). A splash on
+  // any other cell stays on the main thread. Keep small gaps inside a
+  // run (the snapshot and splash log preserve their unchanged values).
+  const rocks = []
   for (let i = 0; i < size;) {
-    if (!contact.active[i]) {
+    if (!contact.active[i] || !s.advected[i]) {
       i++
       continue
     }
     let end = i + 1
-    for (let j = end; j < size && j < end + 32; j++) if (contact.active[j]) end = j + 1
-    for (let band = 0; band < 6; band++) {
+    for (let j = end; j < size && j < end + 32; j++)
+      if (contact.active[j] && s.advected[j]) end = j + 1
+    rocks.push([i, end - i])
+    i = end
+  }
+  // Walk the six layers linearly on both sides of the transfer.
+  for (let id = 13; id <= 14; id++) {
+    const stride = id === 13 ? 8 : 2
+    for (let band = 0; band < 6; band++) for (const [i, n] of rocks) {
       const src = band * size * s.pages + i
       const dst = band * size + i
-      span(13, src * 8, (end - i) * 8, dst * 8)
-      span(14, src * 2, (end - i) * 2, dst * 2)
+      span(id, src * stride, n * stride, dst * stride)
     }
-    i = end
   }
   for (const { indices } of connections) for (const id of indices) boundary.push(id)
   const offset = Math.ceil(at / 8) * 8
@@ -128,10 +135,21 @@ export function surveyWorker(s, module, site, coeff, stride, train, phaseSize, c
     coefficients: coeff.slice(0, stride * count), train: train.slice(),
   })
   if (!transport) return
-  // Transfer detaches every view of a packet. Cache the scattered ranges on
-  // a single staging buffer instead of creating thousands per worker reply.
-  const stage = new Uint8Array(offset)
-  for (const run of runs) run.part = stage.subarray(run.at, run.at + run.view.length)
+  // Transfer detaches all packet views. Cache the thousands of small
+  // views on one reusable block and scatter while the bytes are hot.
+  const stage = new Uint8Array(runs.reduce((max, run) => Math.max(max, run.view.length), 32768))
+  const blocks = []
+  for (const run of runs) {
+    let block = blocks.at(-1)
+    const end = run.at + run.view.length
+    if (!block || end - block.start > stage.length) {
+      block = { start: run.at, runs: [] }
+      blocks.push(block)
+    }
+    block.end = end
+    run.part = stage.subarray(run.at - block.start, end - block.start)
+    block.runs.push(run)
+  }
   const inputBytes = size * 4 + boundary.length * 40
   // The reply reuses the tail of the foam and boundary input for dirty bounds.
   // A committed tick is already resident on the worker. Only foam, the
@@ -168,12 +186,14 @@ export function surveyWorker(s, module, site, coeff, stride, train, phaseSize, c
       return transport.send(phase, args, edits)
     },
     apply(packet) {
-      stage.set(new Uint8Array(packet.buffer, 0, offset))
       contact.changedDoses = impacts
       const next = new Uint8Array(s.nextFoam.buffer, s.nextFoam.byteOffset, 4 * size)
-      for (const { id, part, view, offset } of runs) {
-        if (id === 8) next.set(part, offset)
-        else view.set(part)
+      for (const block of blocks) {
+        stage.set(new Uint8Array(packet.buffer, block.start, block.end - block.start))
+        for (const { id, part, view, offset } of block.runs) {
+          if (id === 8) next.set(part, offset)
+          else view.set(part)
+        }
       }
       const base = packet.length - 48
       for (let b = 0; b < 6; b++)

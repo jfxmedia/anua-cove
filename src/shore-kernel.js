@@ -39,6 +39,7 @@ export function shoreKernel(s) {
   plan(contact, surveyKeys)
   for (const m of models) plan(m, modelKeys)
   const surfaces = basins.filter((b) => b !== s.spring)
+  plan(s.spring, ['bytes', 'waterline', 'start', 'foam', 'nextFoam'])
   for (const b of surfaces) {
     plan(b, ['bytes', 'waterline', 'shear', 'front'])
     if (b.porous) {
@@ -114,6 +115,11 @@ export function shoreKernel(s) {
     m.integrate = (dt) => api.integrate(m.w, m.n, dt, m.dx, ...pointers, +m.surf)
   }
 
+  const spring = s.spring
+  const { bed, depth, c } = spring.model
+  const streamFields = [spring.bytes, spring.waterline, spring.start, bed, depth, c].map((a) => a.byteOffset)
+  // Transport exchanges the two foam fields after every 40 Hz step.
+  spring.surface = () => api.springSurface(spring.w, spring.model.n, ...streamFields, spring.foam.byteOffset)
   for (const b of surfaces) {
     b.texture.image.data = b.bytes
     const { depth, c, u, v } = b.model

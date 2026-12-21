@@ -162,6 +162,28 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
     }
 }
 
+// Reconstruct two adjacent wet faces together. With no dry side the
+// HLL signals need neither wall reflection nor rarefaction correction.
+using Pair = __f64x2;
+static inline Pair readPair(const double* p) { return (Pair)wasm_v128_load(p); }
+static inline Pair smaller(Pair a, Pair b) { return (Pair)wasm_f64x2_pmin((v128_t)a,(v128_t)b); }
+static inline Pair larger(Pair a, Pair b) { return (Pair)wasm_f64x2_pmax((v128_t)a,(v128_t)b); }
+static inline Pair root(Pair a) { return (Pair)wasm_f64x2_sqrt((v128_t)a); }
+static inline Pair magnitude(Pair a) { return (Pair)wasm_f64x2_abs((v128_t)a); }
+static inline void fluxPair(double* a, double* b, Pair out, Pair in, bool vertical) {
+    Pair left=readPair(a);
+    if(vertical) {
+        wasm_v128_store(a,(v128_t)(left-out));
+        wasm_v128_store(b,(v128_t)(readPair(b)+in));
+    } else {
+        // Horizontal faces share the centre cell. It receives the first
+        // flux before losing the second, exactly as in the scalar sweep.
+        left[1]+=in[0];
+        wasm_v128_store(a,(v128_t)(left-out));
+        b[1]+=in[1];
+    }
+}
+
 // Identical face order and hydrostatic reconstruction to ShallowWater.
 // Preserve double precision, especially for almost dry cells.
 extern "C" int integrate(int w,int n,double dt,double dx,
@@ -209,6 +231,42 @@ extern "C" int integrate(int w,int n,double dt,double dx,
         for(int a=0,b=offset;b<n;++a,++b){
             if(!axis && b==rowEnd){ rowEnd+=w; continue; }
             if(depth[a]+depth[b]==0)continue;
+            if(b+1<n && (axis ? w>1 : b+1<rowEnd)){
+                const Pair sill=larger(readPair(bed+a),readPair(bed+b));
+                const Pair l=readPair(head+a)-sill, r=readPair(head+b)-sill;
+                if(wasm_i64x2_all_true((v128_t)(smaller(l,r)>1e-6))){
+                    const Pair ul=readPair(normal+a),ur=readPair(normal+b);
+                    const Pair cl=root(g*l),cr=root(g*r),zero={0,0},limit={maxSpeed,maxSpeed};
+                    Pair f,adv,lp,rp;
+                    if(surf){
+                        const Pair back=smaller(limit,larger(zero,larger(cl-ul,cr-ur)));
+                        const Pair ahead=smaller(limit,larger(zero,larger(cr+ur,cl+ul)));
+                        const Pair scale=lambda/(ahead+back);
+                        const Pair fl=scale*ahead*l*(ul+back),fr=scale*back*r*(ur-ahead);
+                        f=fl+fr;
+                        adv=fl*ul+fr*ur;
+                        const Pair pressure=.5*g*scale*(r*r-l*l);
+                        lp=back*pressure;
+                        rp=ahead*pressure;
+                    }else{
+                        const Pair s=smaller(limit,larger(magnitude(ul)+cl,magnitude(ur)+cr));
+                        f=.5*lambda*(l*(ul+s)+r*(ur-s));
+                        adv=.5*lambda*(l*ul*(ul+s)+r*ur*(ur-s));
+                        lp=rp=.25*g*lambda*(r*r-l*l);
+                    }
+                    const auto donor=[&](const double* p) -> Pair {
+                        return (Pair)wasm_v128_bitselect(wasm_v128_load(p+a),wasm_v128_load(p+b),
+                                                         (v128_t)(f>=zero));
+                    };
+                    const Pair dye=f*donor(c),ft=f*donor(tangent);
+                    fluxPair(next+a,next+b,f,f,axis);
+                    fluxPair(mass+a,mass+b,dye,dye,axis);
+                    fluxPair(qt+a,qt+b,ft,ft,axis);
+                    fluxPair(qn+a,qn+b,adv+lp,adv-rp,axis);
+                    ++a; ++b;
+                    continue;
+                }
+            }
             const double sill=hi(bed[a],bed[b]);
             const double l=hi(0,head[a]-sill),r=hi(0,head[b]-sill);
             const double ul=normal[a],ur=normal[b];
@@ -403,6 +461,33 @@ static inline void pair(Byte* out, double value) {
     out[0] = q >> 8;
     out[1] = q;
 }
+// Spring.surface: extend the waterline underneath a dry bank for
+// interpolation, without placing any water or tracer in that cell.
+extern "C" void springSurface(int w, int n, Byte* out, float* level, const float* start,
+    const double* bed, const double* depth, const double* c, const float* foam) {
+    for(int i=0; i<n; ++i, out+=4){
+        if(depth[i]>.0002)level[i]=bed[i]+depth[i];
+        else{
+            double sum=0,weight=0;
+            if(i>=w && i<n-w && i%w>0 && i%w<w-1){
+                for(int row=i-w; row<=i+w; row+=w){
+                    for(int j=row-1; j<=row+1; ++j){
+                        if(depth[j]<=.001)continue;
+                        const double a=lo(1,depth[j]*45);
+                        weight+=a;
+                        sum+=a*(bed[j]+depth[j]);
+                    }
+                }
+            }
+            level[i]=lo(bed[i]-.004,weight ? sum/weight : start[i]);
+        }
+        // Round the stored float, as used by gameplay and the survey.
+        pair(out,lo(65535,hi(0,32768.+32768.*level[i])));
+        out[2]=fractionByte(sat(c[i]));
+        out[3]=fractionByte(sat(foam[i]));
+    }
+}
+
 extern "C" void packSurface(int w, int h, Byte* out, const float* level,
     const double* depth, const double* c, const float* shear, const float* front,
     const double* u, const double* v, const Byte* solid, const float* film,
