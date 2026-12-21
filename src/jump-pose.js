@@ -14,6 +14,7 @@ export function landingZ(p, side) {
 export function jumpPose(p, out) {
   const loading = p.launchIn > 0
   if (!loading && !p.airborne && p.landedAgo >= 0.34) {
+    out.prepare = 0
     out.load = out.swing = out.drive = out.reach = out.tuck = out.lift = out.roll = 0
     out.grip = out.catch = out.brace = out.flare = out.recover = out.trail = out.air = 0
     return
@@ -75,6 +76,11 @@ export function jumpPose(p, out) {
     smooth(-0.229, 0.07, remaining) *
     (leap ? 1 - (1 - drop) * smooth(0.082, 0.444, remaining) : 1)
   out.catch = moving * smooth(-0.24, 0.018, remaining) * (1 - smooth(0.023, 0.224, remaining))
+  // Anticipate the impact from vertical speed at the current support.
+  // Continue the same motion across contact as the legs take the weight.
+  const impact = p.airborne ? Math.sqrt(p.vy * p.vy + 19.62 * Math.max(0, p.lift)) : p.landingSpeed
+  out.prepare = smooth(1.6, 5.6, impact) * smooth(0.235, 0.045, remaining) *
+    smooth(-0.215, -0.016, remaining)
   const absorb = Math.min(1.25, (p.landingSpeed ?? 3.32) / 3.32)
   // A soft initial contact lets the legs load before the torso folds.
   const u = Math.min(1, p.landedAgo / 0.108)
@@ -115,7 +121,7 @@ export function jumpArms(legs, neutral = armAxes(legs)) {
     const running = p.approach
     const opposite = -s * p.lead
     const swing = jump.drive
-    const balance = jump.flare
+    const balance = jump.flare + 0.48 * jump.prepare
     const backswing = jump.swing
     const lag = jump.recover
     // A standing takeoff has a two-arm throw. At speed, the arm beside
@@ -128,7 +134,7 @@ export function jumpArms(legs, neutral = armAxes(legs)) {
       (1.171 + 0.124 * opposite - running * (0.218 + 2.115 * trailing)) * swing +
       0.125 * lag +
       (0.24 - 0.4 * running * opposite) * balance -
-      0.24 * jump.brace
+      0.24 * jump.brace + 0.26 * jump.prepare
     const outward = 0.214 + 0.157 * swing + 0.088 * lag + balance * (0.418 + 0.122 * opposite)
     const twist = -s * (0.11 + 0.27 * lag + 0.045 * swing - 0.19 * running * opposite * swing)
     const flexion =
