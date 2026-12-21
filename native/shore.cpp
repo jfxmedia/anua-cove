@@ -49,6 +49,9 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
     double foamDecay, double momentum, double retention, double skinDecay, double runoff) {
     const double step = lo(.115, dt), scale = lo(.18,dt)*w, load = lo(1,step*10);
     const int pages = n/pageSize;
+    // At z = 3 m the broad cove becomes a narrow creek (15 of 36 m).
+    const int rows = pageSize/w;
+    const int homeSplit = (5*rows+11)/12;
     Byte* front = data + 4*n;
     for (int id=0; id<count; ++id) {
         const Site& b=sites[id];
@@ -61,9 +64,15 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
         film[i]=hi(contact,film[i]*drainFilm);
         wet[i]=hi(smooth(-.011,.003,depth),wet[i]*(decay+(1-decay)*.37*shelter));
         const double a=b.weight, ocean=1-a;
-        const double rise=s.rate*ocean+a*(first ? 0 : (level-prev[i])/dt);
-        const double swell=s.crest*ocean+(b.stream ? 0 : level*a);
-        const double turbulence=s.shear*a;
+        // Only the coupling strip needs both sources. Open water has
+        // no local history derivative and a basin has no incident wave.
+        double rise=s.rate, swell=s.crest, turbulence=0;
+        if(a){
+            const double local=first ? 0 : (level-prev[i])/dt;
+            rise=ocean ? s.rate*ocean+a*local : local;
+            swell=(ocean ? s.crest*ocean : 0)+(b.stream ? 0 : level*a);
+            turbulence=s.shear*a;
+        }
         const double br=(ocean ? ocean*breaking(swell,rise,depth,b.y) : 0)+turbulence*.85;
         const double speed=lo(1.42,hi(-.77,.98*rise+4.9*swell+.34*br));
         const double incoming=prox ? speed*(b.fx*b.nx+b.fz*b.nz)*ocean+a*(s.u*b.nx+s.v*b.nz) : 0;
@@ -92,7 +101,7 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
         signal[j+3]=pack(128+126*lo(1,hi(-1,rise*2)));
         if(active[i]){
             const int local=i-(outer?pageSize:0), row=local/w, col=local-row*w;
-            Rect* boxes = changed + 2*int(outer) + (local >= pageSize/2);
+            Rect* boxes = changed + 2*int(outer) + (row >= (outer ? (rows+1)/2 : homeSplit));
             const double drive=sat((1.12*attack+.24*power*flow)*(.72+.28*smooth(-.12,.14,rise)));
             const double reach=level+drive*(.225+.14*smooth(0,.42,rise));
             double down=0;

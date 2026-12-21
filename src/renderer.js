@@ -167,6 +167,7 @@ export function createView(renderer, loaded) {
   let sunGrid = effects.caustics
   function resize(width, height, aspect, outputWidth = width, outputHeight = height, preset = 'full') {
     effects = Object.hasOwn(effectScales, preset) ? effectScales[preset] : effectScales.full
+    u.reducedEffects.value = effects !== effectScales.full
     if (renderer.domElement.width !== outputWidth || renderer.domElement.height !== outputHeight)
       renderer.setSize(outputWidth, outputHeight, false)
     projection.size.value.set(width, height)

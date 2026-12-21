@@ -578,7 +578,9 @@ ${groundShader}
   #ifdef RUNOFF
    // Sample the moving waterline at the pixel. Keep incident spray,
    // the draining skin and moisture held in the stone separate.
-   vec4 front=runoffFront(pos.xz+.034*geometric.xz);
+   // The encoded front tops out at .66 m, with .32 m of spray reach.
+   vec4 front=vec4(0.);
+   if(pos.y<=max(.66,seaLine)+.32)front=runoffFront(pos.xz+.034*geometric.xz);
    float level=seaLine;
    if(pos.y<.69&&pos.y>-.44)level=seaHeight(pos.xz,t)+rippleAt(pos.xz).z;
    float depth=level-pos.y;
