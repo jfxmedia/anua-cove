@@ -1,6 +1,8 @@
 # Shore water dynamics and foam
 
-**The primary target is [2:06–2:15 in The Ultimate Physics Engine - Day at the Beach](https://youtu.be/8AB-Yu6yB_w?t=126) by Olivier St-laurent.** Use this sequence as the visual goal for water dynamics on every Anua Cove beach. Track the little dark stone until the **next** wave crosses it. Stopping at 2:13 misses the collision.
+**The primary target is [2:06–2:15 in The Ultimate Physics Engine - Day at the Beach](https://youtu.be/8AB-Yu6yB_w?t=126) by Olivier St-Laurent.** Use this sequence as the visual goal for water dynamics on every Anua Cove beach. Track the little dark stone until the **next** wave crosses it. Stopping at 2:13 misses the collision.
+
+For the saved recording, search the owner's connected Drive for `Olivier` and open the video reference index. It maps the full 9:22 recording to seven parts. The separate 2:00–2:20 cut shows the primary shot at 6–15 seconds. Keep recordings, frames and private links out of Git, builds and public reports.
 
 ## Follow the lip through two arrivals
 
@@ -12,7 +14,14 @@
 | 2:11.5–2:13.5 | The streak pivots around the stone and forks toward the sea as the surrounding specks disappear. | Follow the current through reversal. The strand stays wider at the stone than at its free ends. |
 | 2:13.8–2:15 | The new lip meets the free ends first. Short fingers remain at the stone until the front overtakes it. | Watch the old pattern disappear progressively under the approaching face. Reject a simultaneous fade, a permanent ring or two parallel rims. |
 
-These are observations from the moving camera. The stone gives a fixed point for comparing the groups, but individual bubbles are hard to track across the whole sequence.
+In the saved cut, the front reaches the tips around 2:13.7–2:13.9 and the stone around 2:14.8–2:15.0. Measure these two contacts separately. The roughly one-second interval belongs to this shot. In Anua let the distance and local front speed determine the interval. Use the stone as a fixed point because the camera turns during the retreat.
+
+## Check what stays behind
+
+| Full recording | Test in Anua |
+| --- | --- |
+| [5:23–5:28 · lifting a stone](https://youtu.be/8AB-Yu6yB_w?t=323) | The sheet retreats across the sand while white patches remain in separate hollows. Check where the water can drain. A hollow can hold aerated water after the surrounding slope clears. Compare that with stranded bubbles on exposed wet grains. |
+| [5:50–5:56 · setting a stone down](https://youtu.be/8AB-Yu6yB_w?t=350) | A short wash crosses the top and drains into a pocket beside the stone. The next breaker then covers it again. Check for two distinct events with a visible patch of bare rock between them. |
 
 ## Read the foam at three scales
 
@@ -32,6 +41,12 @@ The original description links to [The Most Realistic Game](https://youtu.be/pRx
 He identifies [procedural bubbles](https://www.youtube.com/watch?v=8AB-Yu6yB_w&lc=Ugzs3BxnXYZX_XBdaKN4AaABAg.AeQYHq9-0b-AeQYZ8iJVOQ), discusses [a height field and transitions for sand](https://www.youtube.com/watch?v=8AB-Yu6yB_w&lc=UgwKFIhKIUheEHYNAqR4AaABAg.AeRLo9DFb1sAeSKvORHhjM) and confirms [a simpler simulation offshore](https://www.youtube.com/watch?v=pRxf0iEnzio&lc=UgxGJuIA5BGJDLIjR4h4AaABAg.AeU-sXdmW5yAeU0UjCG-pt). These sources leave the water solver and bubble representation unspecified. Visible bubbles alone cannot establish whether each one is a simulated particle.
 
 A **height map for the foam itself remains a hypothesis**. A water height field can carry a separately shaded bubble layer. A bright rim in this video cannot tell us how much comes from geometry, a height texture or procedural lighting. Use the visible result as our standard.
+
+## Compare interactive solvers
+
+- **[Zicore’s Swash](https://zicore.github.io/swash/) is the standing goal for interactive beach physics.** Dig a channel or throw a stone and follow the next two waves. Check where the front splits, where the arms rejoin and which hollows still hold water. Compare the [simulation and rendering code](https://github.com/Zicore/swash) with Anua’s [shore grids](ISLAND-SURF.md).
+- Compare [Tidewater](https://dgreenheck.github.io/tidewater/) with [its swash simulation disabled](https://dgreenheck.github.io/tidewater/?noSim) at the same shore. Inspect [ShoreSim](https://github.com/dgreenheck/tidewater/blob/main/src/ocean/ShoreSim.js) to separate the effects of transport, stranded foam and wetness on the retreat.
+- For wave travel and damping, compare the shallow-water and Boussinesq options in [Celeris](https://plynett.github.io/) on the same beach with the same incident waves. Check the [FluxCell numerics](https://github.com/uihilab/fluxcell) when evaluating higher-order transport near wet and dry cells. Measure crest speed, retained height and run-up separately.
 
 ## How Anua renders the close-up
 
