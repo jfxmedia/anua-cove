@@ -2,7 +2,7 @@ import * as T from 'three'
 import { land, clamp, smooth } from './coast.js'
 import {
   historySlots,
-  patchLimit,
+  portablePatchLimit,
   verticesPerPatch,
   patchRate,
   patchStride,
@@ -10,16 +10,18 @@ import {
 } from '../gpu/breaker-kernel.js'
 
 const perPatch = 3 * trianglesPerPatch
-const capacity = patchLimit * verticesPerPatch
-const attribute = () => new T.BufferAttribute(new Float32Array(capacity * 3), 3)
 
 export function breakerPatches(renderer, scene, swash, material) {
+  const { maxBreakers } = renderer.capabilities
+  let patchLimit = maxBreakers
+  const capacity = maxBreakers * verticesPerPatch
+  const attribute = () => new T.BufferAttribute(new Float32Array(capacity * 3), 3)
   const xyz = attribute(),
     film = attribute()
   const sheet = new T.Mesh(new T.BufferGeometry(), material)
   sheet.geometry.setAttribute('position', xyz)
   sheet.geometry.setAttribute('film', film)
-  sheet.geometry.setIndex(new T.BufferAttribute(new Uint32Array(patchLimit * perPatch), 1))
+  sheet.geometry.setIndex(new T.BufferAttribute(new Uint32Array(maxBreakers * perPatch), 1))
   sheet.renderOrder = 1
   sheet.frustumCulled = false
   sheet.visible = false
@@ -27,7 +29,7 @@ export function breakerPatches(renderer, scene, swash, material) {
   const kernel = renderer.breakers([xyz, film], sheet.geometry.index)
   const slots = new Array(historySlots).fill(null)
   const pools = [swash.pool, swash.sand, swash.spring, swash.roaming].filter(Boolean)
-  const data = new Float32Array(patchLimit * patchStride)
+  const data = new Float32Array(maxBreakers * patchStride)
   const bounds = new T.Sphere()
   let eye,
     time = -Infinity,
@@ -188,6 +190,14 @@ export function breakerPatches(renderer, scene, swash, material) {
     draw,
     reset,
     dispose: kernel.dispose,
+    // Keep the time and all histories across automatic quality changes.
+    // A paused view can still need a new dispatch for the same mask.
+    setFullDetail(full) {
+      const limit = full ? maxBreakers : Math.min(portablePatchLimit, maxBreakers)
+      if (patchLimit !== limit) previousMask = -1
+      patchLimit = limit
+      return limit
+    },
     get count() {
       return count
     },

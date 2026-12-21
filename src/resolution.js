@@ -3,6 +3,13 @@ const key = 'anua.renderScale'
 const mirrorKey = 'anua.reflections'
 const effectsKey = 'anua.effectScale'
 
+// Presets are shortcuts for the existing saved controls. A manual edit
+// takes effect immediately without a separate preset overriding it on load.
+export const phoneGraphics = {
+  smooth: { resolution: 75, effects: 'balanced', reflections: 'adaptive' },
+  max: { resolution: 'auto', effects: 'auto', reflections: 'adaptive' },
+}
+
 // Mirror and lighting are fractions of the internal view on each axis.
 // Caustics cover a fixed 32 × 40 m area regardless of view orientation.
 // Multiples of 8 keep the half-width ray grid integral at a 4:5 aspect.
