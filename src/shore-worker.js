@@ -1,9 +1,9 @@
-// On handhelds, let a submitted frame cover the independent open-water
-// work. Keep the blocking comparison and local fallback available per load.
+// Keep the previous schedules available for matched device comparisons.
 export function shoreSchedule(handheld, cores, override) {
   if (!(cores >= 4) || override === '0') return 'local'
   if (override === '1') return 'parallel'
-  return handheld || override === '2' ? 'deferred' : 'parallel'
+  if (override === '2') return 'deferred'
+  return 'pipeline'
 }
 
 // A swash cell reads only its own previous state and the previous foam
@@ -127,25 +127,12 @@ export function shoreThread() {
   }
 }
 
-export function coastWorker(s, module, sites, coefficients, stride, train, phaseSize) {
-  const { local, remote } = shorePartition(s.cells, s.sectors.firstOuter, s.contact.active)
-  const count = remote.reduce((n, r) => n + r.count, 0)
-  if (!count) return
-  const size = s.pageSize
-  const localCount = s.sectors.firstOuter - count
-  const offset = 13 * count + (count % 2)
-  function pack(source, width, spans = remote, length = count) {
-    const out = new source.constructor(length * width)
-    let at = 0
-    for (const r of spans) {
-      out.set(source.subarray(r.start * width, (r.start + r.count) * width), at)
-      at += r.count * width
-    }
-    return out
-  }
+// Only one packet may be in flight. A timed-out reply returns storage,
+// never permission to publish an obsolete snapshot.
+export function transferWorker(entry, init, transfer = []) {
   let url
   const makeURL = () =>
-    URL.createObjectURL(new Blob(['(', shoreThread.toString(), ')()'], { type: 'text/javascript' }))
+    URL.createObjectURL(new Blob(['(', entry.toString(), ')()'], { type: 'text/javascript' }))
   let worker,
     ready = false,
     complete,
@@ -175,31 +162,74 @@ export function coastWorker(s, module, sites, coefficients, stride, train, phase
       complete?.(packet)
       complete = null
     }
-    const forcing = pack(coefficients, stride, local, localCount)
-    worker.postMessage(
-      {
-        module,
-        forcing,
-        localCount,
-        w: s.w,
-        size,
-        count,
-        spans: remote,
-        frameSize: phaseSize,
-        sites: pack(sites, 9),
-        coefficients: pack(coefficients, stride),
-        train: train.slice(),
-        signal: s.contact.signal.slice(0, 4 * size),
-        data: s.data.slice(0, 4 * size),
-      },
-      [forcing.buffer],
-    )
+    worker.postMessage(init, transfer)
   } catch {
     stop()
     return
   } finally {
     if (url) URL.revokeObjectURL(url)
   }
+  return {
+    stop,
+    acquire(words) {
+      if (!ready || complete) return
+      packet ??= new Uint32Array(words)
+      return packet
+    },
+    send(phase, args, edits) {
+      return new Promise((resolve) => {
+        complete = resolve
+        timer = setTimeout(() => {
+          ready = false
+          complete(null)
+          complete = null
+        }, 100)
+        try {
+          worker.postMessage({ packet, phase, args, edits }, [packet.buffer])
+        } catch {
+          stop()
+        }
+      })
+    },
+  }
+}
+
+export function coastWorker(s, module, sites, coefficients, stride, train, phaseSize) {
+  const { local, remote } = shorePartition(s.cells, s.sectors.firstOuter, s.contact.active)
+  const count = remote.reduce((n, r) => n + r.count, 0)
+  if (!count) return
+  const size = s.pageSize
+  const localCount = s.sectors.firstOuter - count
+  const offset = 13 * count + (count % 2)
+  function pack(source, width, spans = remote, length = count) {
+    const out = new source.constructor(length * width)
+    let at = 0
+    for (const r of spans) {
+      out.set(source.subarray(r.start * width, (r.start + r.count) * width), at)
+      at += r.count * width
+    }
+    return out
+  }
+  const forcing = pack(coefficients, stride, local, localCount)
+  const transport = transferWorker(shoreThread,
+    {
+      module,
+      forcing,
+      localCount,
+      w: s.w,
+      size,
+      count,
+      spans: remote,
+      frameSize: phaseSize,
+      sites: pack(sites, 9),
+      coefficients: pack(coefficients, stride),
+      train: train.slice(),
+      signal: s.contact.signal.slice(0, 4 * size),
+      data: s.data.slice(0, 4 * size),
+    },
+    [forcing.buffer],
+  )
+  if (!transport) return
   const channels = [
     s.film,
     s.wet,
@@ -221,31 +251,19 @@ export function coastWorker(s, module, sites, coefficients, stride, train, phase
   const foam = [s.foam, s.nextFoam].map((f) => new Uint32Array(f.buffer, f.byteOffset, size))
   const original = s.foam
   return {
-    stop,
+    stop: transport.stop,
     local,
     count,
     start(phase, args) {
-      if (!ready || complete) return
-      packet ??= new Uint32Array(Math.max(13 * count + size, offset + 6 * localCount))
+      const packet = transport.acquire(Math.max(13 * count + size, offset + 6 * localCount))
+      if (!packet) return
       packet.set(foam[+(s.foam !== original)], 13 * count)
       let at = 0
       for (const run of runs) {
         for (let k = 0; k < 8; k++) packet.set(run[k], at + k * run[k].length)
         at += run[0].length * 13
       }
-      return new Promise((resolve) => {
-        complete = resolve
-        timer = setTimeout(() => {
-          ready = false
-          complete(null)
-          complete = null
-        }, 100)
-        try {
-          worker.postMessage({ packet, phase, args }, [packet.buffer])
-        } catch {
-          stop()
-        }
-      })
+      return transport.send(phase, args)
     },
     apply(result, state) {
       let at = 0

@@ -83,11 +83,14 @@ export class ContactHistory {
   }
   // Time constants are in seconds. Water drains off the face into lower
   // bands within a second. The pores take many wave periods to dry out.
-  begin(dt, rate, active) {
+  coefficients(dt, rate) {
     this.step = Math.min(0.115, dt)
     this.retention = Math.exp((-dt * rate) / 33)
     this.film = Math.exp(-dt * 1.79)
     this.runoff = Math.min(0.48, 1 - this.film) * 0.76
+  }
+  begin(dt, rate, active) {
+    this.coefficients(dt, rate)
     this.changed.fill(0)
     if (active) uploadPage(this.forcing, active)
     else this.signalsDirty()
@@ -117,6 +120,15 @@ export class ContactHistory {
     const j = this.filmIndex(x, y, z) - 1
     if (j < 0) return
     const ratio = clamp(radius * 26)
+    // Impacts arriving after the worker snapshot belong to the next step.
+    if (this.pendingSplashes) {
+      this.pendingSplashes.push(j, ratio)
+      return
+    }
+    this.deposit(j, ratio)
+  }
+  deposit(j, ratio) {
+    this.changedDoses?.add(j)
     this.dose[j] += ratio * 0.23 * (1 - this.dose[j])
     this.dose[j + 1] += ratio * (1 - this.dose[j + 1])
   }
