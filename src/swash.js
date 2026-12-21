@@ -347,20 +347,20 @@ export class Swash {
       })
     }
   }
-  // Finish against the same basins and sector links, before the next
-  // movement step. A late worker never gates animation or changes results.
+  replayImpacts({ bubbles, splashes }) {
+    this.contact.pendingSplashes = null
+    for (let i = 0; i < bubbles.length; i += 2) this.depositFoam(bubbles[i], bubbles[i + 1])
+    for (let i = 0; i < splashes.length; i += 2) this.contact.deposit(splashes[i], splashes[i + 1])
+  }
+  // Publish a completed survey before movement. Leave failed asynchronous
+  // jobs for update(), where the new simulation time is known.
   flushSurvey(profile, keepPending = false) {
     const survey = this.survey
-    if (!survey || (keepPending && survey.pipeline && survey.packet === undefined)) return
+    if (!survey || (keepPending && survey.pipeline && !survey.packet)) return
     this.survey = null
     const start = profile ? performance.now() : 0
     this.finishUpdate(survey.time, survey.previous, survey.args, survey.packet)
-    if (survey.pipeline) {
-      const { bubbles, splashes } = survey
-      this.contact.pendingSplashes = null
-      for (let i = 0; i < bubbles.length; i += 2) this.depositFoam(bubbles[i], bubbles[i + 1])
-      for (let i = 0; i < splashes.length; i += 2) this.contact.deposit(splashes[i], splashes[i + 1])
-    }
+    if (survey.pipeline) this.replayImpacts(survey)
     if (profile) {
       if (survey.sentAt != null) profile.ageMs = start - survey.sentAt
       profile.commitMs = performance.now() - start
@@ -372,8 +372,22 @@ export class Swash {
     // A slow worker may span several fast display frames. Keep advancing
     // the local water. Never queue a second survey or wait to draw.
     const pipeline = background && this.parallel?.pipeline
-    const pending = this.survey
-    this.flushSurvey(profile, pipeline && pending && time >= pending.time && time - pending.time < 0.075)
+    if (this.survey?.pipeline && time < this.survey.time) this.reset()
+    this.flushSurvey(profile, pipeline)
+    // The transport times out from actual dispatch. A slow frame can be
+    // mostly over before dispatch, so simulation age is a poor deadline.
+    // After a timeout do one local solve through the current time instead
+    // of solving both the missed tick and the new tick in the same frame.
+    const failed = this.survey?.pipeline && this.survey.packet === null
+    if (failed) {
+      const survey = this.survey
+      this.survey = null
+      this.replayImpacts(survey)
+      if (profile) {
+        profile.worker = 'fallback'
+        if (survey.sentAt != null) profile.ageMs = performance.now() - survey.sentAt
+      }
+    }
     const begin = profile ? performance.now() : 0
     this.pending = null
     if (time < this.last) this.reset()
@@ -406,7 +420,7 @@ export class Swash {
         fDecay = Math.exp(-dt / 1.17),
         momentum = first ? 1 : 1 - Math.exp(-dt * 7.6)
       args = [dt, rate, +first, decay, drainFilm, surgeDecay, fDecay, momentum]
-      if (background && !first && this.sectors.cove && !this.windowActive && this.parallel) {
+      if (background && !first && !failed && this.sectors.cove && !this.windowActive && this.parallel) {
         if (pipeline) dispatch = true
         else if (background === 'deferred') this.survey = { time, previous, args }
         else job = this.parallel.start(time, args)

@@ -364,5 +364,38 @@ swellTest('complete survey snapshots match local rock wetness, impulses and both
   hold = false
   const resumed = await run('pipeline')
   baseline.forEach((a, i) => assert(a.every((x, j) => x === resumed[i][j]), 'resumed channel ' + i))
+  // Miss a deadline after a slow callback. The simulation clock can be
+  // ahead of the worker clock. Never recompute two surveys on recovery.
+  hold = true
+  s.update(1.4, 12, p, 'pipeline', {})
+  s.bubbles(-1.7, -0.5, 0.7)
+  s.contact.splash(-1.7, 0.15, -0.5, 0.019)
+  const original = s.finishUpdate
+  let solves = 0
+  s.finishUpdate = function (...args) {
+    solves++
+    original.apply(this, args)
+  }
+  s.update(1.49, 12, p, 'pipeline')
+  assert.equal(solves, 0)
+  await new Promise((resolve) => setTimeout(resolve, 120))
+  const missed = {}
+  s.flushSurvey(missed, true)
+  s.update(1.53, 12, p, 'pipeline', missed)
+  assert.equal(missed.worker, 'fallback')
+  assert.equal(solves, 1)
+  assert.equal(s.last, 1.53)
+  assert.equal(s.contact.pendingSplashes, null)
+  release()
+  await Promise.resolve()
+  assert.equal(s.survey, null)
+  hold = false
+  s.update(1.6, 12, p, 'pipeline')
+  await Promise.resolve()
+  await Promise.resolve()
+  const recovered = {}
+  s.flushSurvey(recovered, true)
+  assert.equal(recovered.worker, 'completed')
+  assert.equal(s.last, 1.6)
   s.parallel.stop()
 })
