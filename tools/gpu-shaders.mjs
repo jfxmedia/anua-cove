@@ -88,7 +88,7 @@ function separate(body, images) {
     (_, fn, id) => fn + '(img_' + id + ',smp_' + id + ',',
   )
   return body.replace(
-    /\b(texture2D|texture|textureLod|textureGrad|textureSize|texelFetch)\(\s*(\w+)\s*,/g,
+    /\b(texture2D|texture|textureLod|textureGrad|textureGather|textureSize|texelFetch)\(\s*(\w+)\s*,/g,
     (_, fn, id) => {
       const type = parameters.get(id) || images.get(id)
       if (!type) throw Error('Missing sampler ' + id)

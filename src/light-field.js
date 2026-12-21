@@ -148,6 +148,18 @@ vec3 gatherLocal(vec2 uv,float logDepth,out float detail){
  vec3 dx=(origin.x-grid.x)+vec3(-1.,0.,1.);
  vec3 dy=(origin.y-grid.y)+vec3(-1.,0.,1.);
  vec3 wx=exp2(-.91*dx*dx),wy=exp2(-.91*dy*dy);
+ // Four gathers cover the same 3x3 contact field, including clamped
+ // borders. At a texel boundary WGSL returns the lower row in xy
+ // and the upper row in wz. Store rows as columns for GLSL indexing.
+ mat3 contacts=mat3(0.);
+ if(contact){
+   vec2 corner=(origin-.5)*lightPixel;
+   vec4 a=textureGather(extraLight,corner,0);
+   vec4 b=textureGather(extraLight,corner+vec2(lightPixel.x,0.),0);
+   vec4 c=textureGather(extraLight,corner+vec2(0.,lightPixel.y),0);
+   vec4 d=textureGather(extraLight,corner+lightPixel,0);
+   contacts=mat3(vec3(a.wz,b.z),vec3(a.xy,b.y),vec3(c.xy,d.y));
+ }
  float total=.0001;
  for(int i=0;i<9;i++){
   vec2 off=origin+vec2(i%3-1,i/3-1);
@@ -163,7 +175,7 @@ vec3 gatherLocal(vec2 uv,float logDepth,out float detail){
   float range=max(.025,1.-3.2*abs(dz));
   veil+=vec3(q.ga*sharedPath,1.)*(spatial*range*range);
   sum+=w*q.rga;
-  if(contact)detail+=w*textureLod(extraLight,tap,0.).r;
+  detail+=w*contacts[i/3][i%3];
   total+=w;
  }
  detail/=total;
