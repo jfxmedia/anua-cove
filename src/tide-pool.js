@@ -612,6 +612,13 @@ export class TidePool {
       measureSurf(this)
       this.roller.shape(this)
     }
+    this.packSurface()
+    this.trails.paint(bytes)
+    this.texture.needsUpdate = true
+  }
+  packSurface() {
+    const { depth, n } = this.model
+    const { waterline: h, bytes } = this
     for (let i = 0, row = 0; i < n; i += this.w, row += 12 * this.w) {
       for (let x = 0; x < this.w; x++) {
         const at = i + x
@@ -647,8 +654,6 @@ export class TidePool {
         }
       }
     }
-    this.trails.paint(bytes)
-    this.texture.needsUpdate = true
   }
   // Removing water at its local velocity leaves the remainder's velocity unchanged.
   infiltrate() {

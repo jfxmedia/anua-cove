@@ -12,6 +12,7 @@ import {
   saveReflections,
 } from './resolution.js'
 import { waterSettings } from './quality.js'
+import { useShoreWorker } from './shore-worker.js'
 import { sendWave } from './sets.js'
 import { assets } from './geometry.js'
 import { createView } from './renderer.js'
@@ -927,7 +928,8 @@ async function main() {
   await renderer.settle()
   // Even a slow first frame should leave the full opening minute to play.
   timeline.resume(hour, Date.now())
-  if (navigator.hardwareConcurrency >= 4) view.swash.enableWorker?.()
+  if (useShoreWorker(touch, navigator.hardwareConcurrency, params.get('shoreWorker')))
+    view.swash.enableWorker?.()
   ready = true
   sound.listen()
   last = sampled = performance.now()

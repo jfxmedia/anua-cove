@@ -37,6 +37,15 @@ export function shoreKernel(s) {
   plan(s, shoreKeys)
   plan(contact, surveyKeys)
   for (const m of models) plan(m, modelKeys)
+  const surfaces = basins.filter((b) => b !== s.spring)
+  for (const b of surfaces) {
+    plan(b, ['bytes', 'waterline', 'shear', 'front'])
+    if (b.porous) {
+      plan(b, ['solid', 'crest', 'rise', 'breaking'])
+      plan(b.drift, ['film'])
+      plan(b.roller, ['air'])
+    }
+  }
   const bands = { train: waveTrain(), frame: new Float64Array(waveFrameLength) }
   if (!bands.train) return null
   plan(bands, ['train', 'frame'])
@@ -104,6 +113,16 @@ export function shoreKernel(s) {
     m.integrate = (dt) => api.integrate(m.w, m.n, dt, m.dx, ...pointers, +m.surf)
   }
 
+  for (const b of surfaces) {
+    b.texture.image.data = b.bytes
+    const { depth, c, u, v } = b.model
+    const fields = [b.bytes, b.waterline, depth, c, b.shear, b.front, u, v]
+    // A null film selects the rock pool, which only fills the first strip.
+    const beach = b.porous ? [b.solid, b.drift.film, b.roller.air, b.crest, b.rise, b.breaking] : []
+    const pointers = [...fields, ...beach].map((a) => a.byteOffset)
+    if (!b.porous) pointers.push(0, 0, 0, 0, 0, 0)
+    b.packSurface = () => api.packSurface(b.w, b.h, ...pointers)
+  }
   let mobile = []
   for (const { owner, list, coeff, output } of batches) {
     for (let j = 0; j < list.length; j++) {

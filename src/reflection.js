@@ -10,15 +10,31 @@ export function mirrorHeight(x, z) {
 
 // At phone frame rates a full shore step and a fresh mirror often fall
 // on the same frame. Reproject only on those busy frames. Refresh on
-// the next quiet frame, and never extend the cache past 55 ms of age.
-export function refreshMirror(adaptive, shoreStep, age, distanceSq, rotationDelta, actor, detail = 2) {
+// the next quiet frame. After a missed frame at a stationary lens, allow
+// two 25 Hz intervals so a long update needn't trigger another double draw.
+export function refreshMirror(
+  adaptive,
+  shoreStep,
+  age,
+  distanceSq,
+  rotationDelta,
+  actor,
+  detail = 2,
+  stagger = false,
+) {
   if (age < 0 || distanceSq > 0.49 || rotationDelta > 0.001) return true
   if (detail === 1) return age > 0.064
   if (age <= 0.022) return false
   // 15 cm and about 2 degrees of camera rotation. Moving actors and
   // thrown stones need their fresh reflection even with a still camera.
+  const still = stagger && distanceSq < 0.01 ** 2 && rotationDelta < 1e-8
   return (
-    !adaptive || !shoreStep || actor || age > 0.055 || distanceSq > 0.15 ** 2 || rotationDelta > 0.00015
+    !adaptive ||
+    !shoreStep ||
+    actor ||
+    age > (still ? 0.08 : 0.055) ||
+    distanceSq > 0.15 ** 2 ||
+    rotationDelta > 0.00015
   )
 }
 

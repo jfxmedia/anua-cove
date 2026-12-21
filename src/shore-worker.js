@@ -1,3 +1,10 @@
+// A worker reply gates both drawing and the next animation request.
+// Handhelds default to the synchronous kernel so Chrome can present the
+// coast in the same animation callback. A comparison link is per load.
+export function useShoreWorker(handheld, cores, override) {
+  return cores >= 4 && (override === '1' || (!handheld && override !== '0'))
+}
+
 // A swash cell reads only its own previous state and the previous foam
 // field. Solve open water concurrently with the inlet basins. Keep cells
 // touching a rock or a live basin on the thread that owns its current

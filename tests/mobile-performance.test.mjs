@@ -52,6 +52,20 @@ test('adaptive reflections defer only short, quiet camera moves on busy shore fr
   assert.equal(passes(true), 50)
 })
 
+test('staggered mirrors avoid a second island draw after a stationary hitch only', () => {
+  const refresh = (age, d = 0, rotation = 0, actor = false) =>
+    refreshMirror(true, true, age, d * d, rotation, actor, 2, true)
+  for (const age of [0.056, 0.077]) {
+    assert(!refresh(age))
+    assert(refresh(age, 0.02))
+    assert(refresh(age, 0, 0.00001))
+    assert(refresh(age, 0, 0, true))
+    assert(refreshMirror(true, false, age, 0, 0, false, 2, true))
+    assert(refreshMirror(false, true, age, 0, 0, false, 2, true))
+  }
+  assert(refresh(0.081))
+})
+
 test('mirror defaults respect device type, manual override and blocked storage', () => {
   const storage = new Map([['anua.renderScale', '80']])
   const saved = { getItem: (key) => storage.get(key), setItem: (key, value) => storage.set(key, value) }

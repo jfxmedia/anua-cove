@@ -23,6 +23,7 @@ try {
       '-Wl,--no-entry',
       '-Wl,--export=swash',
       '-Wl,--export=integrate',
+      '-Wl,--export=packSurface',
       '-Wl,--export=__heap_base',
       '-Wl,--strip-all',
       'native/shore.cpp',

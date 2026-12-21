@@ -97,9 +97,9 @@ test('caustic reuse requires a short interval, stable coverage and no active ent
     sun: { value: new T.Vector3(0, 1, 0) },
     events: { value: [] },
   }
-  const frame = (t, w = 1280) => {
+  const frame = (t, w = 1280, stagger = false) => {
     u.t.value = t
-    return state.reuse(u, view, w)
+    return state.reuse(u, view, w, stagger)
   }
   assert(!frame(0))
   assert(frame(0.016))
@@ -122,6 +122,13 @@ test('caustic reuse requires a short interval, stable coverage and no active ent
   u.eyeDepth.value = -1
   assert(!frame(0.53, 640))
   assert(!frame(0, 640))
+  assert(frame(0.027, 640, true))
+  assert(!frame(0.054, 640, true))
+  assert(!frame(0.089, 640, true))
+  view.eye.planes[1].constant += 0.02
+  assert(!frame(0.116, 640, true))
+  u.events.value.push(new T.Vector4(0, 0, 0.14, 1))
+  assert(!frame(0.143, 640, true))
 })
 
 test('a plume plunges, rises and leaves only air where large bubbles surface', () => {
