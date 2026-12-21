@@ -323,7 +323,7 @@ export class Swash {
       }
     }
   }
-  update(time, hour = 9.7, player = null, background = false) {
+  update(time, hour = 9.7, player = null, background = false, profile = null) {
     this.pending = null
     if (time < this.last) this.reset()
     // Beyond the inland ridge the nearest fixed water is the spring
@@ -365,9 +365,14 @@ export class Swash {
     if (!args) return
     if (job) {
       this.pending = job
+      const waiting = profile ? performance.now() : 0
       return job.then((packet) => {
         if (this.pending !== job) return false
         this.pending = null
+        if (profile) {
+          profile.waitMs = performance.now() - waiting
+          profile.worker = packet ? 'completed' : 'fallback'
+        }
         this.finishUpdate(time, previous, args, packet)
         return true
       })

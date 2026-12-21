@@ -5,6 +5,7 @@ import { rockSpray } from '../src/spray.js'
 import * as T from 'three'
 import sharp from 'sharp'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { Worker } from 'node:worker_threads'
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { assets, geology, scenery } from '../src/geometry.js'
@@ -32,18 +33,46 @@ groundCover(world)
 shore.flow.bake()
 shore.installPool(false, !process.env.REFERENCE)
 console.log('wasm', !!shore.kernel)
+const parallel = process.env.SHORE_WORKER === '1'
+if (parallel) {
+  const ready = Promise.withResolvers()
+  globalThis.Worker = class {
+    constructor() {
+      this.thread = new Worker(new URL('./shore-profile-worker.mjs', import.meta.url))
+      this.thread.on('message', (data) => {
+        this.onmessage({ data })
+        if (!data) ready.resolve()
+      })
+      this.thread.on('error', (error) => {
+        this.onerror()
+        ready.reject(error)
+      })
+    }
+    postMessage(data, transfer) {
+      this.thread.postMessage(data, transfer)
+    }
+    terminate() {
+      this.thread.terminate()
+    }
+  }
+  shore.enableWorker?.()
+  if (!shore.parallel) throw Error('Worker replay needs the island and the WebAssembly solver')
+  await ready.promise
+  delete globalThis.Worker
+}
 const rate = Number(process.env.HZ || 30),
   ticks = rate * +(process.env.STUDY_SECONDS || 5)
 const spray = rockSpray(shore, false)
 const flashes = process.env.NIGHT === '1' ? flashField(shore) : null
+const hour = flashes ? 21 : Number(process.env.HOUR ?? 9.7)
 const records = []
 const groups = ['pool', 'sand', 'spring']
 let current
 for (const group of groups) {
   const update = shore[group].advance
-  shore[group].advance = function (t) {
+  shore[group].advance = function (t, catchUp) {
     const begin = performance.now()
-    const dirty = update.call(this, t)
+    const dirty = update.call(this, t, catchUp)
     current[group] = performance.now() - begin
     return dirty
   }
@@ -72,7 +101,8 @@ for (let i = -rate * 3; i < ticks; i++) {
   current = { pool: 0, sand: 0, spring: 0 }
   const before = performance.now()
   const old = shore.last
-  shore.update(t, flashes ? 21 : 9.7, island ? p : null)
+  const pending = shore.update(t, hour, island ? p : null, parallel, parallel ? current : null)
+  if (pending) await pending
   const mid = performance.now()
   if (flashes) flashes.advance(t, 1, p)
   const sprayStart = flashes ? performance.now() : mid
@@ -99,7 +129,11 @@ for (let i = -rate * 3; i < ticks; i++) {
     digest.update(JSON.stringify([spray.contacts, spray.drips]))
   }
 }
+shore.parallel?.stop()
 const samples = records.slice(-ticks)
+const jobs = samples.filter((s) => s.worker)
+if (parallel && (!jobs.length || jobs.some((s) => s.worker === 'fallback')))
+  throw Error('No completed worker series. Check the pose and host load.')
 function stats(rows) {
   const n = rows.length
   const mean = (k) => +(rows.reduce((a, v) => a + v[k], 0) / n).toFixed(3)
@@ -119,7 +153,12 @@ function stats(rows) {
 const report = {
   wasm: !!shore.kernel,
   impacts: !!process.env.IMPACTS,
+  ...(parallel && {
+    jobs: jobs.length,
+    meanWaitMs: jobs.reduce((total, s) => total + s.waitMs, 0) / jobs.length,
+  }),
   rate,
+  hour,
   ticks,
   all: stats(samples),
   full: stats(samples.filter((v) => v.full)),

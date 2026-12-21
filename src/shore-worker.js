@@ -31,6 +31,7 @@ export function shorePartition(cells, count, active) {
 export function shoreThread() {
   self.onmessage = ({ data: init }) => {
     const { module, w, size, sites, coefficients, train, signal, data, spans, count, frameSize } = init
+    const { localCount } = init
     const api = new WebAssembly.Instance(module).exports
     let end = api.__heap_base.value
     function reserve(bytes) {
@@ -43,6 +44,8 @@ export function shoreThread() {
     const sequence = reserve(train.byteLength),
       clock = reserve(8 * frameSize)
     const state = reserve(56 * count)
+    const forcing = reserve(init.forcing.byteLength)
+    const output = reserve(24 * localCount)
     // Eight scalar inputs, next foam, both shore layers, velocity and
     // contact signal. All channels have a four-byte stride per cell.
     const base = reserve(13 * size * 4),
@@ -53,6 +56,8 @@ export function shoreThread() {
     new Float64Array(buffer, site, sites.length).set(sites)
     new Float32Array(buffer, coeff, coefficients.length).set(coefficients)
     new Uint8Array(buffer, sequence, train.length).set(train)
+    new Float32Array(buffer, forcing, init.forcing.length).set(init.forcing)
+    const incident = new Uint32Array(buffer, output, 6 * localCount)
     const frame = new Float64Array(buffer, clock, frameSize)
     const fields = Array.from(
       { length: 13 },
@@ -65,7 +70,7 @@ export function shoreThread() {
     const runs = spans.map(({ i, count: n }) => fields.map((f) => f.subarray(i, i + n)))
     self.onmessage = ({ data: { packet, phase, args } }) => {
       frame.set(phase)
-      old.set(packet.subarray(13 * count))
+      old.set(packet.subarray(13 * count, 13 * count + size))
       let at = 0
       for (const run of runs) {
         const n = run[0].length
@@ -103,6 +108,11 @@ export function shoreThread() {
           packet.set(channel, at)
           at += channel.length
         }
+      // Incident height, rate and swell depend only on the current clock.
+      // Return these doubles in the old foam scratch space. Basin coupling
+      // and contact still use the current main-thread results.
+      api.waves(localCount, forcing, sequence, clock, output, 3)
+      packet.set(incident, at + (at % 2))
       self.postMessage(packet, [packet.buffer])
     }
     self.postMessage(null)
@@ -114,10 +124,12 @@ export function coastWorker(s, module, sites, coefficients, stride, train, phase
   const count = remote.reduce((n, r) => n + r.count, 0)
   if (!count) return
   const size = s.pageSize
-  function pack(source, width) {
-    const out = new source.constructor(count * width)
+  const localCount = s.sectors.firstOuter - count
+  const offset = 13 * count + (count % 2)
+  function pack(source, width, spans = remote, length = count) {
+    const out = new source.constructor(length * width)
     let at = 0
-    for (const r of remote) {
+    for (const r of spans) {
       out.set(source.subarray(r.start * width, (r.start + r.count) * width), at)
       at += r.count * width
     }
@@ -148,23 +160,32 @@ export function coastWorker(s, module, sites, coefficients, stride, train, phase
         return
       }
       clearTimeout(timer)
+      // A late packet only returns scratch storage. The fallback already
+      // committed that frame and no new transfer can start until now.
+      ready = true
       packet = data
       complete?.(packet)
       complete = null
     }
-    worker.postMessage({
-      module,
-      w: s.w,
-      size,
-      count,
-      spans: remote,
-      frameSize: phaseSize,
-      sites: pack(sites, 9),
-      coefficients: pack(coefficients, stride),
-      train: train.slice(),
-      signal: s.contact.signal.slice(0, 4 * size),
-      data: s.data.slice(0, 4 * size),
-    })
+    const forcing = pack(coefficients, stride, local, localCount)
+    worker.postMessage(
+      {
+        module,
+        forcing,
+        localCount,
+        w: s.w,
+        size,
+        count,
+        spans: remote,
+        frameSize: phaseSize,
+        sites: pack(sites, 9),
+        coefficients: pack(coefficients, stride),
+        train: train.slice(),
+        signal: s.contact.signal.slice(0, 4 * size),
+        data: s.data.slice(0, 4 * size),
+      },
+      [forcing.buffer],
+    )
   } catch {
     stop()
     return
@@ -197,7 +218,7 @@ export function coastWorker(s, module, sites, coefficients, stride, train, phase
     count,
     start(phase, args) {
       if (!ready || complete) return
-      packet ??= new Uint32Array(13 * count + size)
+      packet ??= new Uint32Array(Math.max(13 * count + size, offset + 6 * localCount))
       packet.set(foam[+(s.foam !== original)], 13 * count)
       let at = 0
       for (const run of runs) {
@@ -206,7 +227,11 @@ export function coastWorker(s, module, sites, coefficients, stride, train, phase
       }
       return new Promise((resolve) => {
         complete = resolve
-        timer = setTimeout(stop, 100)
+        timer = setTimeout(() => {
+          ready = false
+          complete(null)
+          complete = null
+        }, 100)
         try {
           worker.postMessage({ packet, phase, args }, [packet.buffer])
         } catch {
@@ -214,8 +239,17 @@ export function coastWorker(s, module, sites, coefficients, stride, train, phase
         }
       })
     },
-    apply(result) {
+    apply(result, state) {
       let at = 0
+      const incident = new Float64Array(result.buffer, 4 * offset, 3 * localCount)
+      let src = 0
+      for (const r of local) {
+        for (let i = r.start * 7, end = i + r.count * 7; i < end; i += 7) {
+          state[i] = incident[src++]
+          state[i + 1] = incident[src++]
+          state[i + 2] = incident[src++]
+        }
+      }
       const next = foam[+(s.nextFoam !== original)]
       for (let j = 0; j < runs.length; j++) {
         const run = runs[j],

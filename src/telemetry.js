@@ -47,6 +47,9 @@ function detail(samples, intervals) {
   const callback = summarize(samples.map((s) => s.callbackMs))
   const effects = summarize(samples.map((s) => s.effectsMs))
   const updated = samples.filter((s) => s.shoreUpdated)
+  const jobs = samples.filter((s) => s.worker)
+  const wait = summarize(jobs.map((s) => s.waitMs))
+  const main = summarize(samples.map((s) => s.shoreMs - (s.waitMs ?? 0)))
   const quiet = samples.filter((s) => !s.shoreUpdated)
   const gpu = samples.map((s) => s.gpu).filter((s) => s && Number.isFinite(s.exposure))
   const gpuMs = {}
@@ -78,6 +81,12 @@ function detail(samples, intervals) {
     callbackP95Ms: callback.p95,
     effectsMs: effects.mean,
     effectsP95Ms: effects.p95,
+    workerJobs: jobs.length,
+    workerFallbacks: jobs.filter((s) => s.worker === 'fallback').length,
+    waitMs: wait?.mean,
+    waitP95Ms: wait?.p95,
+    shoreMainMs: main.mean,
+    shoreMainP95Ms: main.p95,
     fullShoreFrames: updated.length,
     fullShoreMs: summarize(updated.map((s) => s.shoreMs))?.mean,
     otherShoreMs: summarize(quiet.map((s) => s.shoreMs))?.mean,
@@ -118,6 +127,40 @@ export function walkTotals(frames, work) {
   return { ...sectionStats(frames, work), cadence }
 }
 
+export const coveSeconds = 12
+export const coveWarmup = 2
+export const coveRepeats = 3
+
+// The interval ending at a restart belongs to the final frame of the
+// previous pass. Drop warm-up by the work that started each interval.
+export function coveProfile(intervals, samples) {
+  if (intervals.length !== samples.length) return null
+  const frames = [],
+    work = [],
+    sections = {}
+  for (let pass = 0; pass < coveRepeats; pass++) {
+    const start = frames.length
+    for (let i = 0; i < intervals.length; i++) {
+      if (samples[i].repeat !== pass || samples[i].warmup) continue
+      frames.push(intervals[i])
+      work.push(samples[i])
+    }
+    if (frames.length === start) return null
+    sections['pass' + (pass + 1)] = sectionStats(frames.slice(start), work.slice(start))
+  }
+  const means = Object.values(sections)
+    .map((s) => s.mean)
+    .sort((a, b) => a - b)
+  return {
+    frames,
+    work,
+    sections,
+    medianMeanMs: means[1],
+    spreadMs: means[2] - means[0],
+    seconds: frames.reduce((sum, ms) => sum + ms, 0) / 1000,
+  }
+}
+
 export function walkProfile(frames, work) {
   const slots = [
     ['trail', 6],
@@ -139,6 +182,9 @@ export function walkProfile(frames, work) {
 }
 
 export const sectionNames = {
+  pass1: 'Beach 1',
+  pass2: 'Beach 2',
+  pass3: 'Beach 3',
   trail: 'Trail',
   beach: 'Beach',
   aroundRock: 'Boulder',
@@ -175,7 +221,7 @@ export function walkSummary(run) {
         'MSAA ' + (run.samples ? run.samples + '×' : 'off'),
         'Render ' + run.renderPercent + '%',
         'Output ' + run.outputResolution,
-        'Walk ' + run.walkNumber,
+        (run.cove ? 'Beach test ' : 'Walk ') + run.walkNumber,
         fixed(run.foregroundSeconds, 0) + ' s foreground before start',
         fixed(run.seconds) + ' s measured',
       ].join(' · '),
@@ -185,6 +231,16 @@ export function walkSummary(run) {
     const { mirror, lighting, caustics } = run.effectSizes
     lines.push(
       `Effects ${run.effectScale} · mirror ${mirror} · lighting ${lighting} · caustics ${caustics}`,
+    )
+  }
+  if (run.cove) {
+    lines.push(
+      'Cove at noon · three 10 s samples after 2 s warm-up each',
+      'Median pass mean ' +
+        fixed(run.cove.medianMeanMs) +
+        ' ms · range width ' +
+        fixed(run.cove.spreadMs) +
+        ' ms',
     )
   }
   const all = run.totals
@@ -257,10 +313,25 @@ export function walkSummary(run) {
         passes.map(([key, q]) => key + ' ' + fixed(q.mean, 2) + ' (' + q.samples + ')').join(', '),
     )
   }
-  lines.push('CPU ms mean/P95 | Callback | Shore | Effects | Full shore frames | Mirror frames', ...cpu)
+  lines.push(
+    'Elapsed ms mean/P95 | Callback | Shore | Effects | Full shore frames | Mirror frames',
+    ...cpu,
+  )
+  if (all?.workerJobs != null) {
+    lines.push(
+      'Shore excluding wait per frame ' +
+        pair(all.shoreMainMs, all.shoreMainP95Ms) +
+        ' ms · uncovered wait per job ' +
+        pair(all.waitMs, all.waitP95Ms) +
+        ' ms · jobs ' +
+        all.workerJobs +
+        ' · fallbacks ' +
+        all.workerFallbacks,
+    )
+  }
   if (all) {
     lines.push(
-      'Shore CPU ms · full ' + fixed(all.fullShoreMs) + ' · other ' + fixed(all.otherShoreMs),
+      'Shore elapsed ms · full ' + fixed(all.fullShoreMs) + ' · other ' + fixed(all.otherShoreMs),
       'Frame ms by update · mean/P95 (frames, >50 ms)',
       Object.entries(all.cadence)
         .map(([key, s]) => key + ' ' + pair(s.mean, s.p95) + ' (' + s.frames + ', ' + s.over50ms + ')')

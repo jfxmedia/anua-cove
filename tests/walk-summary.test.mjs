@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { summarize, walkProfile, walkSummary, walkTotals } from '../src/telemetry.js'
+import { coveProfile, summarize, walkProfile, walkSummary, walkTotals } from '../src/telemetry.js'
 import { privateReport } from '../src/walk-report.js'
 
 function walk() {
@@ -113,4 +113,33 @@ test('absent GPU timers and timers without completed samples are distinguishable
   }
   assert.match(walkSummary(run), /no completed samples/)
   assert.match(walkSummary({ ...run, gpuTimerAvailable: false }), /No GPU timer samples/)
+})
+
+test('beach samples keep the last interval of each repeat and exclude warm-up', () => {
+  const times = [240, 11, 15, 121, 35, 25, 140, 16, 20]
+  const samples = times.map((_, i) => ({
+    repeat: Math.floor(i / 3),
+    warmup: i % 3 === 0,
+    draws: 1,
+    triangles: 50,
+    shoreMs: 9,
+    effectsMs: 0,
+    callbackMs: 10,
+    shoreUpdated: true,
+    worker: i === 8 ? 'fallback' : i % 3 === 1 ? 'completed' : undefined,
+    waitMs: i === 8 ? 6 : i % 3 === 1 ? 2 : 0,
+  }))
+  const result = coveProfile(times, samples)
+  assert.deepEqual(result.frames, [11, 15, 35, 25, 16, 20])
+  assert.equal(result.sections.pass2.p95, 35)
+  assert.equal(result.seconds, 0.122)
+  assert.equal(result.medianMeanMs, 18)
+  assert.equal(result.spreadMs, 17)
+  const totals = walkTotals(result.frames, result.work)
+  assert.equal(totals.workerJobs, 4)
+  assert.equal(totals.workerFallbacks, 1)
+  assert.equal(totals.waitMs, 3)
+  assert.equal(totals.shoreMainMs, 7)
+  assert.equal(coveProfile(times.slice(0, 7), samples.slice(0, 7)), null)
+  assert.equal(coveProfile(times, samples.slice(1)), null)
 })

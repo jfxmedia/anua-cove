@@ -11,6 +11,14 @@ for (const run of [first, second]) {
   run.reflections ??= 'standard'
   run.effectScale ??= 'full'
 }
+if (!!first.cove !== !!second.cove) throw Error('A beach test cannot be compared to a coast walk.')
+if (first.cove) {
+  for (const key of ['route', 'outputResolution', 'renderPercent', 'samples', 'shoreImplementation']) {
+    if (first[key] !== second[key]) throw Error('Beach settings differ for ' + key)
+  }
+  if (JSON.stringify(first.effectSizes) !== JSON.stringify(second.effectSizes))
+    console.log('Effect sizes differ', first.effectSizes, second.effectSizes)
+}
 if (first.reflections !== second.reflections)
   console.log('Comparing reflection updates', first.reflections, 'and', second.reflections)
 if (first.effectScale !== second.effectScale)
@@ -24,15 +32,23 @@ for (const key of ['renderer', 'view', 'quality', 'driver', 'resolution', 'scale
 }
 if (JSON.stringify(first.water) !== JSON.stringify(second.water))
   console.log('Water settings differ', first.water, second.water)
-const stages = [
-  ['Whole walk', 0, Infinity],
-  ['Jungle trail', 0, 6],
-  ['Open beach', 6, 10.45],
-  ['Circle rock', 10.45, 26.05],
-  ['Wade and throw', 26.05, 35.75],
-  ['Look back', 35.75, Infinity],
-]
+const stages = first.cove
+  ? [
+      ['Whole beach test', 'totals'],
+      ['Beach 1', 'pass1'],
+      ['Beach 2', 'pass2'],
+      ['Beach 3', 'pass3'],
+    ]
+  : [
+      ['Whole walk', 0, Infinity],
+      ['Jungle trail', 0, 6],
+      ['Open beach', 6, 10.45],
+      ['Circle rock', 10.45, 26.05],
+      ['Wade and throw', 26.05, 35.75],
+      ['Look back', 35.75, Infinity],
+    ]
 function stage(run, begin, end) {
+  if (run.cove) return begin === 'totals' ? run.totals : run.sections[begin]
   let elapsed = 0
   const intervals = run.frameIntervalsMs.filter((ms) => {
     const start = elapsed
@@ -60,3 +76,23 @@ console.table(
     }
   }),
 )
+
+if (first.cove) {
+  console.table(
+    [first, second].map((run) => ({
+      version: run.version,
+      'prior foreground s': Math.round(run.foregroundSeconds),
+      'median run ms': run.cove.medianMeanMs.toFixed(2),
+      'spread ms': run.cove.spreadMs.toFixed(2),
+      'p99 ms': run.totals.p99.toFixed(2),
+      '>50 ms': run.totals.over50ms,
+      'shore excl. wait ms': run.totals.shoreMainMs.toFixed(2),
+      'wait per job ms': run.totals.waitMs?.toFixed(2) ?? '–',
+      fallbacks: run.totals.workerFallbacks,
+      'GPU samples': run.totals.sampledGpuMs?.samples ?? 0,
+    })),
+  )
+  const delta = second.cove.medianMeanMs - first.cove.medianMeanMs
+  if (Math.abs(delta) <= Math.max(first.cove.spreadMs, second.cove.spreadMs))
+    console.log('Change within observed run variation. Repeat in reverse order.')
+}

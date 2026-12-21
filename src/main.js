@@ -26,6 +26,10 @@ import { compressedScenery } from '../gpu/scenery-textures.js'
 import { prepareGpuRenderer } from '../gpu/renderer.js'
 import {
   openingFrames,
+  coveProfile,
+  coveSeconds,
+  coveWarmup,
+  coveRepeats,
   summarize,
   metricString,
   walkProfile,
@@ -311,7 +315,7 @@ async function main() {
     sound.reset()
     input.clear()
   }
-  function beginTest() {
+  function beginTest(mode) {
     if (!ready) return
     if (benchmark) {
       endTest(false)
@@ -319,7 +323,9 @@ async function main() {
     }
     lockOff()
     reset()
-    clock(referenceHour)
+    const cove = mode === 'cove'
+    if (cove) setPerspective(false)
+    clock(cove ? 12 : referenceHour)
     $('telemetry').hidden = false
     $('note').hidden = true
     $('running').hidden = false
@@ -327,9 +333,8 @@ async function main() {
     giButton.disabled = true
     body.classList.add('testing')
     benchmark = {
-      shadows: view.shadows.passes.moving,
-      fixed: view.shadows.passes.static,
-      lightFrames: view.caustics.passes,
+      cove,
+      repeat: cove ? -1 : undefined,
       foregroundSeconds: foregroundMs / 1000,
       start: null,
       elapsed: 0,
@@ -351,8 +356,18 @@ async function main() {
     $('swapView').disabled = false
     giButton.disabled = giButton.getAttribute('aria-busy') === 'true'
     if (!success) {
-      note(run.ticket ? 'Walk stopped. Nothing sent.' : 'Walk stopped')
+      note(run.cove ? 'Beach test stopped' : run.ticket ? 'Walk stopped. Nothing sent.' : 'Walk stopped')
       return
+    }
+    const beach = run.cove && coveProfile(run.frames, run.workload)
+    if (run.cove && !beach) {
+      note('Incomplete beach test. Try again.')
+      return
+    }
+    if (beach) {
+      run.frames = beach.frames
+      run.workload = beach.work
+      run.elapsed = beach.seconds
     }
     const data = summarize(run.frames)
     if (!data) {
@@ -374,19 +389,27 @@ async function main() {
       renderer: 'Three.js r187 · ' + api,
       driver,
       view: player.third ? 'Third person' : 'First person',
-      fixedShadowFrames: view.shadows.passes.static - run.fixed,
-      movingShadowFrames: view.shadows.passes.moving - run.shadows,
+      fixedShadowFrames: run.workload.filter((s) => s.fixed).length,
+      movingShadowFrames: run.workload.filter((s) => s.moving).length,
       quality: 'High',
       reflections: reflections.value,
       lighting: 'Advanced',
       gi: view.indirect.mode === 'on' ? 'On' : 'Off',
       water: { ...waterSettings },
-      causticFrames: view.caustics.passes - run.lightFrames,
+      causticFrames: run.workload.filter((s) => s.caustic).length,
       waterContacts: view.water.wash.contacts,
       ledgeDrips: view.water.wash.drips,
       diveBubbles: view.water.air.total,
       shoreImplementation: view.swash.kernel ? 'WebAssembly' : 'JavaScript',
-      sections: walkProfile(run.frames, run.workload),
+      cove: beach
+        ? {
+            medianMeanMs: beach.medianMeanMs,
+            spreadMs: beach.spreadMs,
+            // The local JSON keeps work aligned with the measured intervals.
+            workload: beach.work,
+          }
+        : undefined,
+      sections: beach ? beach.sections : walkProfile(run.frames, run.workload),
       totals: walkTotals(run.frames, run.workload),
       gpuTimerAvailable: !!run.gpu,
       creek: { ...view.swash.spring.stats },
@@ -415,6 +438,8 @@ async function main() {
       stoneSplashes: player.splashes,
       frameIntervalsMs: run.frames,
     }
+    $('testTitle').textContent = beach ? 'Beach test' : 'Coast walk'
+    $('again').textContent = beach ? 'Test beach again' : 'Walk again'
     $('report').innerHTML =
       '<b>' +
       metricString(data) +
@@ -435,9 +460,34 @@ async function main() {
       ' frames · ' +
       run.elapsed.toFixed(1) +
       ' seconds'
+    if (beach) {
+      const { totals } = lastRun
+      $('report').innerHTML +=
+        '<br>Median run ' +
+        beach.medianMeanMs.toFixed(1) +
+        ' ms · spread ' +
+        beach.spreadMs.toFixed(1) +
+        ' ms<br>' +
+        totals.over50ms +
+        ' over 50 ms · longest ' +
+        totals.longestMs.toFixed(1) +
+        ' ms<br>' +
+        (totals.workerJobs
+          ? 'Worker wait ' +
+            totals.waitMs.toFixed(1) +
+            ' ms per job · ' +
+            totals.workerFallbacks +
+            ' fallbacks'
+          : 'No worker jobs')
+    }
     $('previous').hidden = false
     $('previous').textContent =
-      'Last walk · ' + metricString(data) + ' · ' + resolution() + ' · GI ' + lastRun.gi
+      (beach ? 'Last beach test · ' : 'Last walk · ') +
+      metricString(data) +
+      ' · ' +
+      resolution() +
+      ' · GI ' +
+      lastRun.gi
     $('walkDriver').textContent = driver
     const table = $('splits').tBodies[0]
     table.replaceChildren()
@@ -568,6 +618,7 @@ async function main() {
     },
     reset,
     benchmark: beginTest,
+    coveTest: () => beginTest('cove'),
     decline: close,
     localWalk: beginTest,
     shareWalk: (event) => {
@@ -578,7 +629,7 @@ async function main() {
     },
     copyReport,
     save: download,
-    again: beginTest,
+    again: () => beginTest(lastRun?.cove ? 'cove' : 'walk'),
     closeResult: close,
     stopWalk: () => endTest(false),
     firstPerson: () => setPerspective(false),
@@ -616,6 +667,7 @@ async function main() {
     if (document.hidden && benchmark) endTest(false)
   })
   function draw(run, autoSample, prepared) {
+    if (run && prepared) prepared.end = performance.now()
     view.render(player, time, hour, player.pebble, run, null, autoSample, prepared)
     sound.update(time, hour)
   }
@@ -668,15 +720,43 @@ async function main() {
         b.frames.push(now - b.previous)
         b.previous = now
       }
-      const progress = Math.min(duration, (now - b.start) / 1000)
-      // Benchmark at a repeatable starting phase with the same moving sun.
-      clock(referenceHour + (progress * 1000) / hourMs)
-      time += progress - b.elapsed
-      runStep(player, b.elapsed, progress, time)
+      const length = b.cove ? coveSeconds * coveRepeats : duration
+      let progress = Math.min(length, (now - b.start) / 1000)
+      if (b.cove && b.repeat >= 0 && b.repeat < coveRepeats - 1) {
+        // Charge any overrun to the preceding interval. Begin the next
+        // wave sequence at its exact starting phase even after a hitch.
+        const boundary = (b.repeat + 1) * coveSeconds
+        if (progress >= boundary) {
+          b.start = now - boundary * 1000
+          progress = boundary
+        }
+      }
+      if (b.cove) {
+        const repeat = Math.min(coveRepeats - 1, Math.floor(progress / coveSeconds))
+        const phase = progress - repeat * coveSeconds
+        const [x, z, yaw, pitch, openingTime] = starts.get('cove')
+        if (repeat !== b.repeat) {
+          if (repeat) {
+            player.reset()
+            view.reset()
+            sound.reset()
+          }
+          Object.assign(player, { x, z, y: land(x, z) + 1.62, yaw, heading: yaw, pitch })
+          b.repeat = repeat
+        }
+        b.warmup = phase < coveWarmup
+        clock(12 + (phase * 1000) / hourMs)
+        time = openingTime - coveWarmup + phase
+        player.move({ forward: 0, side: 0 }, Math.min(phase, progress - b.elapsed, 0.18), time)
+      } else {
+        clock(referenceHour + (progress * 1000) / hourMs)
+        time += progress - b.elapsed
+        runStep(player, b.elapsed, progress, time)
+      }
       b.elapsed = progress
-      $('timer').textContent = Math.ceil(duration - progress) + ' s'
-      $('running').querySelector('div').style.width = (100 * progress) / duration + '%'
-      if (progress >= duration) {
+      $('timer').textContent = Math.ceil(length - progress) + ' s'
+      $('running').querySelector('div').style.width = (100 * progress) / length + '%'
+      if (progress >= length) {
         b.elapsed = (now - b.start) / 1000
         endTest(true)
       }
@@ -689,7 +769,7 @@ async function main() {
     swimControls()
     if (ready && view.swash.parallel && !loaded.study.running) {
       const prepared = { previous: view.swash.last, start: benchmark ? performance.now() : 0 }
-      const pending = view.swash.update(time, hour, player, true)
+      const pending = view.swash.update(time, hour, player, true, benchmark ? prepared : null)
       if (pending) {
         const run = benchmark
         pending
