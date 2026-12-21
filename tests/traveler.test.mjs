@@ -405,3 +405,95 @@ test('approach jump absorbs the landing without a one-frame head snap', () => {
     assert(!p.airborne && p.landedAgo>.3)
   }
 })
+
+test('rapid cuts, reversals and stop-starts preserve leg order through every stride phase', () => {
+  // Reverse on either support, change diagonals and alternate the stick
+  // faster than one step. Include a stop just short of the next heel strike.
+  const paths = [
+    [[1, 0], [-1, 0], [1, 0], [-1, 0]],
+    [[1, 0], [0, 1], [-1, 0], [0, -1]],
+    [[1, 1], [-1, 1], [1, -1], [-1, -1]],
+    [[1, 0], [0, 0], [-1, 0], [0, 0]],
+    [[1, 0], [-1, 0], [1, 0], [0, 1], [0, -1], [1, 0], [-1, 0]],
+  ]
+  for (const hz of [20, 30, 60, 144]) {
+    for (const fast of [false, true]) {
+      for (const path of paths) {
+        const { p, rig, pose, point } = fixture()
+        Object.assign(p, { x: -8.25, z: 4, heading: -Math.PI / 2, yaw: -Math.PI / 2 })
+        pose(0)
+        const interval = path.length > 4 ? 0.128 : 0.41
+        const start = fast ? 0.42 : 0.69
+        const previous = [point('FootL'), point('FootR')]
+        for (let i = 1; i <= 2 * hz; i++) {
+          const t = i / hz
+          const index = Math.max(0, Math.ceil((t - start) / interval))
+          const [forward, side] = path[Math.min(index, path.length - 1)]
+          p.move({ forward, side, fast }, 1 / hz, t)
+          pose(t)
+          const label = JSON.stringify({ hz, fast, path, i })
+          const c = Math.cos(p.heading), s = Math.sin(p.heading)
+          for (const [name, gap] of [['Knee', 0.135], ['Foot', 0.095], ['Toe', 0.055]]) {
+            const l = point(name + 'L'), r = point(name + 'R')
+            assert((r.x - l.x) * c - (r.z - l.z) * s > gap, name + ' crossed ' + label)
+            if (name === 'Foot') {
+              assert(l.distanceTo(previous[0]) * hz < 11, 'left foot snapped ' + label)
+              assert(r.distanceTo(previous[1]) * hz < 11, 'right foot snapped ' + label)
+              previous[0].copy(l)
+              previous[1].copy(r)
+            }
+          }
+        }
+        rig.dispose()
+      }
+    }
+  }
+})
+
+test('skinned shins and toes stay apart through both directions of a running pivot', () => {
+  const { p, rig, pose, bone } = fixture()
+  Object.assign(p, { x: -8.25, z: 4, heading: -Math.PI / 2, yaw: -Math.PI / 2 })
+  const skin = bone('skin')
+  const vertices = []
+  const v = new T.Vector3()
+  const position = skin.geometry.attributes.position
+  for (let i = 0; i < position.count; i++) {
+    v.fromBufferAttribute(position, i)
+    if (v.y < 0.66) vertices.push([i, Math.sign(v.x)])
+  }
+  assert(vertices.length > 500)
+  pose(0)
+  for (let i = 1; i <= 90; i++) {
+    p.move({ forward: i < 30 || i >= 61 ? 1 : -1, side: 0, fast: true }, 1 / 60, i / 60)
+    pose(i / 60)
+    const local = rig.actor.matrixWorld.clone().invert().multiply(skin.matrixWorld)
+    let left = -Infinity, right = Infinity
+    for (const [index, side] of vertices) {
+      skin.getVertexPosition(index, v).applyMatrix4(local)
+      if (side < 0) left = Math.max(left, v.x)
+      else right = Math.min(right, v.x)
+    }
+    assert(right - left > 0.01, 'lower legs overlap at frame ' + i)
+  }
+  rig.dispose()
+})
+
+test('resuming a half-finished stop in shallow water preserves foot height', () => {
+  const hz = 144
+  for (const pause of [18, 25, 34]) {
+    const { p, pose, point, rig } = fixture()
+    p.surface = (x, z) => land(x, z) + 0.63
+    pose(0)
+    let previous = [point('FootL'), point('FootR')]
+    for (let frame = 1; frame <= 220; frame++) {
+      const dir = frame < 87 ? 1 : frame < 87 + pause ? 0 : -1
+      p.move({ forward: dir, side: 0 }, 1 / hz, frame / hz)
+      pose(frame / hz)
+      const feet = [point('FootL'), point('FootR')]
+      for (let i = 0; i < 2; i++)
+        assert(Math.abs(feet[i].y - previous[i].y) * hz < 7, 'foot height jumped at ' + frame)
+      previous = feet
+    }
+    rig.dispose()
+  }
+})
