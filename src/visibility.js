@@ -415,6 +415,10 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       const activate = job
       const bounds = new T.Sphere(origin, reach)
       const smallCaster = flags.GRASS || flags.BLOOM || id === 'blade'
+      // Only shorten beds with a continuous rest-space fade. Preserve
+      // tall silhouettes, paired canopy LODs and all contact geometry.
+      const lowBed = flags.RANGE_FADE && understory.has(id) && !mesh.userData.minRange
+      const bedEnd = lowBed ? Math.min(reach, smallCaster ? 16 : flags.MUSA ? 30 : 22) : reach
       const nearby = {
         intersectsBox(b) {
           // The shader fades from rest coordinates in all passes.
@@ -427,13 +431,15 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
         // Short blades and flowers lose their individual shadows at
         // distance. Fade with the existing rest-space shader, keeping
         // long low-sun shadows and every canopy caster at full range.
-        const shadow = reduced && smallCaster && layer === 3 && volume !== all
-        const short = flags.GRASS || flags.BLOOM ? 10 : 13
-        const end = shadow
-          ? Math.min(reach, short + 3 / Math.max(0.08, light.y))
-          : reduced && layer === 2 && volume !== all && understory.has(id)
-            ? Math.min(6, reach)
-            : reach
+        let end = reach
+        if (reduced && volume !== all) {
+          if (layer === 0) end = bedEnd
+          if (layer === 2 && understory.has(id)) end = Math.min(6, reach)
+          if (layer === 3 && (smallCaster || lowBed)) {
+            const short = flags.GRASS || flags.BLOOM ? 10 : smallCaster ? 13 : bedEnd - 5
+            end = Math.min(reach, short + 3 / Math.max(0.08, light.y))
+          }
+        }
         bounds.radius = end
         if (mesh.userData.fadeSphere && !mesh.userData.minRange) mesh.userData.fadeSphere.w = end
         nearby.volume = volume

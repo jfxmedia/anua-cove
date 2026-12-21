@@ -4,7 +4,7 @@ import { launchGpu } from './browser.mjs'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
-import { percentages, effectScales } from '../src/resolution.js'
+import { percentages, effectScales, projectorWidth } from '../src/resolution.js'
 
 const archive = resolve(process.env.ARCHIVE || 'dist')
 const out = resolve(process.argv[2] || 'captures/scales')
@@ -159,7 +159,8 @@ try {
       return anua.view.effects
     })
     const size = (scale) => scene.map((side) => Math.ceil(side * scale)).join(' × ')
-    const { lighting, mirror, caustics } = effectScales[preset]
+    const { lighting, mirror } = effectScales[preset]
+    const caustics = projectorWidth(effectScales[preset], ...scene)
     assert.deepEqual(actual, {
       lighting: size(lighting),
       mirror: size(mirror),

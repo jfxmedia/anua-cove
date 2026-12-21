@@ -16,9 +16,8 @@ export function sunShadows(world, u, compact) {
   const size = compact ? 1536 : 3072
   const makeMap = () => {
     const buffer = new T.WebGLRenderTarget(size, size, { format: T.RedFormat })
-    // Only depth survives this pass. Let tiled GPUs drop the unused
-    // 3072-square colour attachment before leaving tile memory.
-    buffer.texture.userData.discard = true
+    // A dedicated comparison depth texture, with no colour allocation.
+    buffer.depthOnly = true
     buffer.depthTexture = new T.DepthTexture(size, size, T.UnsignedIntType)
     buffer.depthTexture.compareFunction = T.LessEqualCompare
     buffer.depthTexture.minFilter = buffer.depthTexture.magFilter = T.LinearFilter

@@ -17,16 +17,22 @@ Use **Cove settings → Effect resolution** to compare the three offscreen targe
 | Preset | Mirror per axis | Lighting per axis | Underwater sunlight | Ray grid cells |
 | --- | ---: | ---: | ---: | ---: |
 | Full | 58% | 69% | 1280 × 1600 | 640 × 800 |
-| Balanced | 44% | 58% | 1024 × 1280 | 512 × 640 |
-| Economy | 34% | 50% | 800 × 1000 | 400 × 500 |
+| Balanced | 44% | 58% | 640 × 800 to 1024 × 1280 | 320 × 400 to 512 × 640 |
+| Economy | 34% | 50% | 512 × 640 to 800 × 1000 | 256 × 320 to 400 × 500 |
 
-At 863 × 1562, Balanced takes the mirror from 501 × 906 to 380 × 688 and the light field from 596 × 1078 to 501 × 906. Those targets have 42% and 29% fewer pixels respectively. The Balanced sunlight grid has 36% fewer cells than Full before visibility culling. All three presets refine wave slopes at close range. These are allocations. Device speed also depends on geometry, fragment work, temperature and the number of mirror updates.
+The projector covers the same 32 × 40 m in every preset. At 0.4, 1 and 2 million internal pixels, Balanced steps from 640 to 768, 896 and 1024 pixels wide. Economy uses 512, 608, 704 and 800. Full stays fixed. Changing the camera, entering the water or touching a rock cannot resize the grid. The receiver and underwater shafts adjust their filter level together to retain fine light patterns. The wave, wake, foam shadow and ray focusing calculations use the same simulation as Full.
+
+At 863 × 1562, Balanced takes the mirror from 501 × 906 to 380 × 688 and the light field from 596 × 1078 to 501 × 906. Those targets have 42% and 29% fewer pixels respectively. At that size the 896 × 1120 Balanced sunlight grid has 51% fewer cells than Full before visibility culling. All three presets refine wave slopes at close range. These are allocations. Device speed also depends on geometry, fragment work, temperature and the number of mirror updates.
 
 Keep the scene at 80%, GI off and reflection timing fixed. Alternate Full and Balanced on the same route and repeat after ten minutes. The copied walk now lists the preset and all three target sizes. Check sea time in Shallows, scenery and lighting at Boulder, P95 frame interval and stalls over 50 ms. Compare the reflected tree line, gaps in foam and moving patterns on submerged sand. Use [the shore study](../SWASH-INTERACTIONS.md#rendered-water) to compare the same wave.
 
 **Auto** starts at the device default. It reduces the effect preset one step at a time before reducing scene resolution and restores the native scene first. It targets 30 Hz on handhelds and 60 Hz on desktop. Select Auto under Effect resolution to hold a manually chosen scene percentage. On handhelds, selecting Auto under Render resolution also enables automatic effects until the player explicitly saves an effect setting. During a measured walk both choices stay fixed. The report lists the active preset.
 
-Balanced and Economy use fewer triangles for the reflected understory beyond 6 m, short plants casting distant moving shadows, and outer terrain beyond 40 m. A 6 m margin avoids repeated terrain switches. Outer patches keep their border vertices and original normals. The cove mesh, collision survey, canopy silhouettes and shadow map size stay intact. Full keeps the original geometry ranges.
+Balanced and Economy use fewer triangles for the reflected understory beyond 6 m, short plants casting distant moving shadows, and outer terrain beyond 40 m. A 6 m margin avoids repeated terrain switches. Outer patches keep their border vertices and original normals. The main view fades distant low plants at up to 16 m for blades and 22 m for other small beds. Moving shadows keep extra reach at low sun. The cove mesh, collision survey, canopy silhouettes and shadow map size stay intact. Full keeps the original geometry ranges.
+
+On all settings the island suspends the fixed cove survey and its three basins at Z ≥ 28 m inland. The moving window and outer coast still run where selected. Returning below Z = 26 m resumes the basins against the current wave clock, with one 30 Hz step of catch-up after a long gap. Check the spring approach and turn back to the cove after waiting inland. This changes distant simulation history, so compare paths with the same player positions and times.
+
+WebGPU keeps the source indices for each tile batch. It gathers disjoint spans into a buffer that grows with the largest selection seen, while a single span draws directly. The sun passes use comparison depth alone. Shore uploads use up to four precomputed rectangles on each home layer and keep skipped updates pending until the renderer consumes them.
 
 Five opaque scenery maps can use KTX2 with BC7 or ETC2 at the original dimensions. The choice is made at load. Reload after selecting Full to use the original WebP set. The portable file, unsupported adapters and failed transcodes also use WebP. Rebuild the KTX2 copies from their credited originals with `BASISU=/path/to/basisu node tools/pack-scenery.mjs` using Basis Universal 1.16.3. Keep the Three.js Basis transcoder and its license with the hosted build. No foam, sand, normal, cutout or solver map goes through this path.
 

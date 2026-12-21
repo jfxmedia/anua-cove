@@ -253,8 +253,13 @@ void main(){
  validFlow*=live;
  vec4 transported=vec4(0.);
  if(validFlow>0.){
-   transported=shoreRead(currentMap,p,0.);
-   if(currentBlend<1.)transported=mix(shoreRead(currentMap,p,2.),transported,currentBlend);
+   // On a survey tick the previous sample has the entire weight.
+   // Only intervening frames need both current fields.
+   if(currentBlend<=0.)transported=shoreRead(currentMap,p,2.);
+   else{
+     transported=shoreRead(currentMap,p,0.);
+     if(currentBlend<1.)transported=mix(shoreRead(currentMap,p,2.),transported,currentBlend);
+   }
  }
  vec2 velocity=(transported.rg*255.-128.)/80.*validFlow;
  float collision=transported.a*validFlow;

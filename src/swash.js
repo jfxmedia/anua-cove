@@ -204,6 +204,7 @@ export class Swash {
       this.atlas.userData.full = true
       this.atlas.needsUpdate = true
     }
+    this.inland = false
     this.window?.reset()
     this.pool?.reset()
     this.sand?.reset()
@@ -325,7 +326,12 @@ export class Swash {
   update(time, hour = 9.7, player = null, background = false) {
     this.pending = null
     if (time < this.last) this.reset()
-    this.sectors.select(player)
+    // Beyond the inland ridge the nearest fixed water is the spring
+    // (vent at z=14.47). Sleep the same survey and basins as on an outer
+    // beach. Wake well upstream of its bank, with 2 m of hysteresis.
+    const asleep = this.inland
+    this.inland = this.pages > 1 && !!player && player.z >= (asleep ? 26 : 28)
+    this.sectors.select(player, this.inland)
     if (this.window?.advance(player, time)) this.writeWindow()
     const previous = this.last
     const first = previous < 0
@@ -348,9 +354,12 @@ export class Swash {
     if (this.pool && this.sectors.cove) {
       // Advance each fixed clock independently. Faster displays can present
       // multiple frames before any of the packed water surfaces change.
-      const pool = this.pool.advance(time)
-      const sand = this.sand.advance(time)
-      const stream = this.spring.advance(time)
+      // A returning basin retains its state. Rejoin the incident wave
+      // clock without running up to 24 stale substeps on the first frame.
+      const catchUp = asleep ? 1 / 30 : 0.2
+      const pool = this.pool.advance(time, catchUp)
+      const sand = this.sand.advance(time, catchUp)
+      const stream = this.spring.advance(time, catchUp)
       if (pool || sand || stream) this.writeBasins(pool, sand, stream)
     }
     if (!args) return

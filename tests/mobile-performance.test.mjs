@@ -6,7 +6,7 @@ import { textureStore, writeChangedRows } from '../gpu/textures.js'
 import { changedItems } from '../src/dynamic-attributes.js'
 import { refreshMirror } from '../src/reflection.js'
 import { readReflections, saveReflections } from '../src/resolution.js'
-import { layered, shoreRows } from '../src/shore-pages.js'
+import { layered, shoreRows, surveyBands } from '../src/shore-pages.js'
 import { ContactHistory } from '../src/rock-contact.js'
 import { FoamTrails } from '../src/foam-trails.js'
 import { atlasWriter } from '../src/shore-atlas.js'
@@ -446,4 +446,42 @@ swellTest('shared basin rectangles retain both flash and contact channels and cl
   s.reset()
   s.update(0.05, 12, p)
   assert.equal(copy(map), total)
+})
+
+swellTest('the inland ridge sleeps only fixed basins and bounds the return step', () => {
+  const s = new Swash(false, true)
+  s.flow.bake()
+  s.installPool(false)
+  const at = (time, z) => s.update(time, 12, { x: 0.38, z })
+  const steps = () => [s.sand.stats.steps, s.pool.stats.steps, s.spring.stats.steps]
+  at(1, 27)
+  assert(s.sectors.cove)
+  const warm = steps()
+  at(1.1, 28.13)
+  assert(!s.sectors.cove)
+  at(5, 27)
+  assert.deepEqual(steps(), warm)
+  at(5.1, 25.9)
+  assert(s.sectors.cove)
+  assert.deepEqual(steps().map((n, i) => n - warm[i]), [4, 4, 1])
+  at(5.2, 27)
+  assert(s.sectors.cove)
+  at(5.3, 30)
+  s.reset()
+  at(1, 27)
+  assert(s.sectors.cove)
+  assert.deepEqual(steps(), warm)
+})
+
+test('planned survey uploads bound the actual wet rows and leave uncovered gaps', () => {
+  const cells = [63, 0, 1, 8, 55, 18, 10, 19, 38, 47].map((i) => ({ i }))
+  const bands = surveyBands(cells, 8, 8)
+  assert.equal(bands.length, 4)
+  assert.deepEqual(surveyBands([], 8, 8), [])
+  for (const { i } of cells) {
+    const x = i % 8, y = Math.floor(i / 8)
+    assert(bands.some((b) => x >= b.x && x < b.x + b.width && y >= b.start && y < b.start + b.count))
+  }
+  assert.deepEqual(bands.map((b) => b.slot), [0, 1, 2, 3])
+  assert(bands.reduce((total, b) => total + b.width * b.count, 0) < 20)
 })
