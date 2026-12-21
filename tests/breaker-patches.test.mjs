@@ -32,7 +32,12 @@ test('breaker workgroup uses only flat 32-bit arrays within the 16 KiB WebGPU ba
 function fixture(pools = {}, maxBreakers = portablePatchLimit) {
   const scene = new Scene(),
     uploads = []
-  const water = { ...pools, level: (x, z) => 0.15 + 0.2 * x - 0.3 * z, rocks: { at: () => null } }
+  const water = {
+    ...pools,
+    local: () => pools.sand ?? pools.roaming ?? pools.pool,
+    level: (x, z) => 0.15 + 0.2 * x - 0.3 * z,
+    rocks: { at: () => null },
+  }
   const renderer = {
     capabilities: { maxBreakers },
     breakers: (fields) => ({
@@ -215,41 +220,32 @@ test('local grid pitch follows water depth and jet head, then stays fixed until 
   assert(uploads[2][2 * patchStride + 2] > 1)
 })
 
-test('a solved spill overtakes a slower wet toe once and preserves the shallow-water volume', () => {
-  const sand = new TidePool({ at: () => null }, false, sandBounds)
-  const { patches, uploads } = fixture({ sand })
-  breakingFront(new Scene(), { sand }, {})
-  const { bed, depth, v } = sand.model
-  const i = sand.index(eye.x, eye.z)
-  bed.fill(0)
-  depth.fill(0.035)
-  depth[i - sand.w] = 0.054
-  v[i - sand.w] = 0.62
-  v[i + sand.w] = 0.1
-  sand.time = 2
-  const volume = sand.model.volume()
-  sand.roller.feed(sand, i, 1)
-  patches.begin(2.01, eye)
-  patches.draw()
-  assert.equal(patches.count, 1)
-  assert.equal(uploads[0][10], Math.fround(0.9))
-  assert.equal(uploads[0][11], Math.fround(0.36))
-  assert.equal(uploads[0][17], Math.fround(-0.1))
-  patches.begin(2.05, eye)
-  patches.draw()
-  assert.equal(patches.count, 1)
-  assert.equal(sand.model.volume(), volume)
-  patches.begin(2.4, eye)
-  patches.draw()
-  assert.equal(patches.count, 0)
-  sand.time = 2.42
-  v[i + sand.w] = 0.55
-  sand.roller.feed(sand, i, 1)
-  patches.begin(2.44, eye)
-  patches.draw()
-  assert.equal(patches.count, 0)
-  sand.dispose()
-})
+for (const basin of ['sand', 'roaming']) {
+  test(basin + ' keeps spilling and opposing waves on the solved surface', () => {
+    const sand = new TidePool({ at: () => null }, false, sandBounds)
+    const { patches, uploads } = fixture({ [basin]: sand })
+    breakingFront(new Scene(), { [basin]: sand }, {})
+    const { bed, depth, v } = sand.model
+    const i = sand.index(eye.x, eye.z)
+    bed.fill(0)
+    depth.fill(0.035)
+    depth[i - sand.w] = 0.054
+    v[i - sand.w] = 0.62
+    v[i + sand.w] = 0.1
+    sand.time = 2
+    const volume = sand.model.volume()
+    sand.roller.feed(sand, i, 1)
+    assert(sand.roller.front.layer.count > 0)
+    assert.equal(sand.roller.front.layer.spill.power, 0)
+    patches.begin(2.01, eye)
+    assert.equal(patches.collide(hit), false)
+    patches.draw()
+    assert.equal(patches.count, 0)
+    assert.equal(uploads.length, 0)
+    assert.equal(sand.model.volume(), volume)
+    sand.dispose()
+  })
+}
 
 test('spills share the impact budget and leave room for fresh backwash', () => {
   const layers = Array.from({ length: 6 }, (_, j) => ({

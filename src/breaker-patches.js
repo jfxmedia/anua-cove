@@ -28,7 +28,7 @@ export function breakerPatches(renderer, scene, swash, material) {
   scene.add(sheet)
   const kernel = renderer.breakers([xyz, film], sheet.geometry.index)
   const slots = new Array(historySlots).fill(null)
-  const pools = [swash.pool, swash.sand, swash.spring, swash.roaming].filter(Boolean)
+  const pools = [swash.pool, swash.spring].filter(Boolean)
   const data = new Float32Array(maxBreakers * patchStride)
   const bounds = new T.Sphere()
   let eye,
@@ -60,6 +60,9 @@ export function breakerPatches(renderer, scene, swash, material) {
   }
   function launch(hit, t, speed) {
     const { x, z, incoming, returning, up = 0, drift = 0, along = 0, roll = 0 } = hit
+    // Crossing events can also come from the shared surf atlas. Keep
+    // triangular collision sheets out of both fixed and moving beaches.
+    if (swash.local(x, z)?.roller) return false
     if ((x - eye.x) ** 2 + (z - eye.z) ** 2 > 25) return false
     // Both sheets must close on the moving seam. The measured rise can
     // reinforce a collision, but cannot lift a lone advancing crest.
@@ -114,7 +117,7 @@ export function breakerPatches(renderer, scene, swash, material) {
     if (time > last) {
       const since = Math.max(last, time - 0.125)
       for (const pool of pools) {
-        const front = pool.roller?.front || pool.churn
+        const front = pool.churn
         if (!front?.layer || front.layer.t <= since) continue
         for (const { t, spill } of front.layers) {
           if (t > since && t <= time && spill.power) launch(spill, t, spill.drive)

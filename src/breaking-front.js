@@ -56,7 +56,7 @@ function surfaceCaps(pool, clusters, at) {
     const z = bounds.south + dx * (p.z + 0.5)
     const i = pool.index(x, z)
     if (i < 0 || pool.solid[i] || pool.weight[i] < 1 || model.depth[i] < 0.003) continue
-    // A live roller already has its own tumbling geometry. As it passes,
+    // The surface shader already lifts the rolling foam. As it passes,
     // seat the emerging cap on the remaining mantle used by water.js.
     const roll = max(pool.front[i], pool.roller.air[i])
     const cover = p.intact * smooth(0.025, 0.37, p.strength) * (1 - smooth(0.04, 0.26, roll))
@@ -113,7 +113,8 @@ class Skin {
 }
 
 class BreakingFront {
-  constructor(pool, trapped) {
+  constructor(pool, trapped, beach) {
+    this.beach = beach
     this.pool = pool
     this.trapped = trapped
     // Sand and the western inlet sample every 30th of a second.
@@ -165,6 +166,7 @@ class BreakingFront {
     // Retain one falling, compressing front per solver tick for the 3D
     // sheet solve. A reflected jet at a wall has negative travel speed.
     if (
+      !this.beach &&
       ahead >= 0 &&
       speed >= incoming &&
       incoming - ahead > 0.18 &&
@@ -352,9 +354,9 @@ export function breakingFront(scene, shore, uniforms) {
   const trapped = trappedAir()
   const sources = [shore.sand, shore.roaming]
     .filter((pool) => pool?.roller)
-    .map((pool) => (pool.roller.front = new BreakingFront(pool, trapped)))
+    .map((pool) => (pool.roller.front = new BreakingFront(pool, trapped, true)))
   for (const pool of [shore.pool, shore.spring]) {
-    if (pool) sources.push((pool.churn = new BreakingFront(pool, trapped)))
+    if (pool) sources.push((pool.churn = new BreakingFront(pool, trapped, false)))
   }
   const clusters = foamClusters(scene, uniforms, capacity + pockets)
   const p = new Float32Array(particles * 3)
@@ -393,8 +395,10 @@ export function breakingFront(scene, shore, uniforms) {
   let count = 0
   function step(t, eye) {
     count = 0
-    for (const { pool, layers } of sources) {
+    for (const { pool, layers, beach } of sources) {
       const { dx, solid, waterline, model } = pool
+      // On open beaches the surface already carries the foam. Track the
+      // flight and rupture for trapped air, without a second raised mesh.
       const strain2 = (1.04 * dx) ** 2
       // Four parcels share one cell. Each triangle starts with an
       // allowance of dx²/8 of film. Expansion opens holes before rupture.
@@ -407,7 +411,7 @@ export function breakingFront(scene, shore, uniforms) {
         if (age <= 0 || !layer.end) continue
         const { xyz, velocity, air, faces, roll } = layer
         linked.fill(0, 0, layer.count)
-        neighbours.fill(-1, 0, 2 * layer.count)
+        if (!beach) neighbours.fill(-1, 0, 2 * layer.count)
         for (let j = 0; j < layer.count; j++) {
           if (!air[j]) continue
           const k = j * 3
@@ -429,7 +433,7 @@ export function breakingFront(scene, shore, uniforms) {
           p[k] = x
           p[k + 1] = y
           p[k + 2] = z
-          alpha[j] = air[j] * smooth(0, 0.014, gap[j]) * (1 - smooth(25, 49, r2))
+          if (!beach) alpha[j] = air[j] * smooth(0, 0.014, gap[j]) * (1 - smooth(25, 49, r2))
         }
         // The links track support and rupture. Never rasterize these
         // centimetre-wide triangles as visible folds in the foam.
@@ -443,12 +447,16 @@ export function breakingFront(scene, shore, uniforms) {
           const ac = distance2(p, 3 * a, 3 * c)
           const bc = distance2(p, 3 * b, 3 * c)
           if (max(ab, ac, bc) > strain2) continue
-          // 16 times the squared area, using the same three lengths.
-          const area = 4 * ab * ac - (ab + ac - bc) ** 2
-          const support = area > film * film ? film / sqrt(area) : 1
           faces[keep++] = a
           faces[keep++] = b
           faces[keep++] = c
+          if (beach) {
+            linked[a] = linked[b] = linked[c] = 1
+            continue
+          }
+          // 16 times the squared area, using the same three lengths.
+          const area = 4 * ab * ac - (ab + ac - bc) ** 2
+          const support = area > film * film ? film / sqrt(area) : 1
           linked[a] += support
           linked[b] += support
           linked[c] += support
@@ -464,7 +472,7 @@ export function breakingFront(scene, shore, uniforms) {
           if (!air[j]) continue
           const k = 3 * j
           if (linked[j]) {
-            if (count === capacity || alpha[j] < 0.02) continue
+            if (beach || count === capacity || alpha[j] < 0.02) continue
             const r = 4 * j,
               spin = roll[r + 2],
               seed = roll[r + 3]
