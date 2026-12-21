@@ -121,6 +121,36 @@ test('Auto distinguishes GPU pressure from CPU stalls and discards old or incomp
   assert.equal(percent, 90)
 })
 
+test('Max Auto catches recurring GPU misses at a 30 FPS mean without reducing scene resolution', () => {
+  const scale = autoResolution()
+  const run = (frames, cost, alternating = true) => {
+    const timer = { sample: () => ({ totalMs: cost }) }
+    for (let i = 0; i < frames; i++) {
+      const ms = alternating ? (i % 2 ? 45 : 21) : 33
+      assert.equal(scale.sample(ms, 100), 100)
+      if (i % 5 === 0) scale.profile(timer, i / 30)
+    }
+  }
+  scale.reset('full')
+  run(120, 31, false)
+  run(120, 16)
+  run(120, undefined)
+  assert.equal(scale.effects, 'full')
+  scale.pause()
+  run(60, 31)
+  assert.equal(scale.effects, 'full')
+  scale.pause()
+  run(60, 31)
+  assert.equal(scale.effects, 'full')
+  run(36, 31)
+  assert.equal(scale.effects, 'balanced')
+  run(240, 31)
+  assert.equal(scale.effects, 'economy')
+  scale.reset('full', false)
+  run(140, 31)
+  assert.equal(scale.effects, 'full')
+})
+
 test('Auto ignores sporadic stalls, pauses and short slow bursts across a resize', () => {
   const scale = autoResolution()
   for (let i = 0; i < 180; i++) assert.equal(scale.sample(i % 18 ? 33 : 300, 100), 100)

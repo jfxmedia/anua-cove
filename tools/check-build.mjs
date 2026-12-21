@@ -91,7 +91,16 @@ assert(contactPrograms.some((p) => p.separateSea))
 assert(contactPrograms.some((p) => !p.separateSea))
 for (const p of contactPrograms) {
   const fragment = modules[p.fragment]
-  assert.equal(fragment.match(/textureGather\(0, img_extraLight, smp_extraLight,/g)?.length, 4)
+  // These are alternative branches in one compiled module. The handheld
+  // path must return before the original four gathers and nine-tap loop.
+  const phone = fragment.match(/^fn gatherPhone\w*\(.*?^}/ms)?.[0]
+  const local = fragment.match(/^fn gatherLocal\w*\(.*?^}/ms)?.[0]
+  assert(phone && local)
+  const gathers = /textureGather\(0, img_extraLight, smp_extraLight,/g
+  assert.equal(phone.match(gathers)?.length, 1)
+  assert.equal(phone.match(/textureSampleLevel\(img_lightField,/g)?.length, 4)
+  assert.equal(local.match(gathers)?.length, 4)
+  assert.match(local.slice(0, local.search(gathers)), /phoneEffects.*?gatherPhone\w*\(.*?return /s)
   assert(!fragment.includes('textureSampleLevel(img_extraLight,'))
 }
 for (const p of all) {

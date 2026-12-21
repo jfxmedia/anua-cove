@@ -190,7 +190,7 @@ export function projectorHistory() {
       }
       if (
         t > last &&
-        // On a full shoreline update the reduced presets may carry
+        // On eligible frames the reduced presets may carry
         // the projection across one 30 Hz interval at a steady lens.
         t - last < (stagger ? 0.034 : 0.019) &&
         pixels === width &&

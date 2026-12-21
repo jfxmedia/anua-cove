@@ -148,6 +148,7 @@ try {
   const reference = touch ? 'balanced' : 'full'
   assert.equal(await page.locator('#effectScale').inputValue(), reference)
   const original = await page.evaluate(() => anua.view.effects)
+  assert.equal(await page.evaluate(() => anua.view.phoneEffects), touch)
   assert.equal(original.caustics, touch ? '640 × 800' : '1280 × 1600')
   if (touch) {
     const apply = (id) => page.evaluate(async (id) => {
@@ -158,8 +159,10 @@ try {
     }, id)
     assert.deepEqual(await apply('maxGraphics'), ['auto', 'auto', 'adaptive'])
     assert.equal((await page.evaluate(() => anua.view.effects)).caustics, '1280 × 1600')
+    assert.equal(await page.evaluate(() => anua.view.phoneEffects), false)
     assert.match(await page.locator('#internal').textContent(), /full · 100%/)
     assert.deepEqual(await apply('smoothGraphics'), ['75', 'balanced', 'adaptive'])
+    assert.equal(await page.evaluate(() => anua.view.phoneEffects), true)
     assert.match(await page.locator('#internal').textContent(), /balanced · 75%/)
     assert.match(await page.locator('#textureLimits').textContent(), /16 visible breakers/)
     await page.evaluate(() => {
@@ -181,6 +184,7 @@ try {
       return anua.view.effects
     }, preset)
   const economy = await changeEffects('economy')
+  assert.equal(await page.evaluate(() => anua.view.phoneEffects), touch)
   assert.equal(economy.caustics, '512 × 640')
   assert.notEqual(economy.lighting, original.lighting)
   assert.notEqual(economy.mirror, original.mirror)

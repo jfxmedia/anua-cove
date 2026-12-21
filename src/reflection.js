@@ -9,8 +9,8 @@ export function mirrorHeight(x, z) {
 }
 
 // At phone frame rates a full shore step and a fresh mirror often fall
-// on the same frame. Reproject only on those busy frames. Refresh on
-// the next quiet frame. After a missed frame at a stationary lens, allow
+// on the same frame. Reproject on those busy frames. Prefer a quiet
+// frame for the next draw. After a missed frame at a stationary lens, allow
 // two 25 Hz intervals so a long update needn't trigger another double draw.
 export function refreshMirror(
   adaptive,
@@ -21,10 +21,18 @@ export function refreshMirror(
   actor,
   detail = 2,
   stagger = false,
+  phoneReuse = false,
 ) {
   if (age < 0 || distanceSq > 0.49 || rotationDelta > 0.001) return true
   if (detail === 1) return age > 0.064
   if (age <= 0.022) return false
+  // A 30 Hz phone can be on a quiet frame every time the 22 ms clock
+  // expires. Reproject small lens moves between shore updates too. The
+  // displacement is measured from the last draw, so it cannot accumulate.
+  if (
+    adaptive && phoneReuse && !actor &&
+    age <= 0.039 && distanceSq <= 0.1 ** 2 && rotationDelta <= 0.00008
+  ) return false
   // 15 cm and about 2 degrees of camera rotation. Moving actors and
   // thrown stones need their fresh reflection even with a still camera.
   const still = stagger && distanceSq < 0.01 ** 2 && rotationDelta < 1e-8

@@ -52,6 +52,51 @@ test('adaptive reflections defer only short, quiet camera moves on busy shore fr
   assert.equal(passes(true), 50)
 })
 
+test('only quiet handheld moves can reuse a mirror between full shore updates', () => {
+  const refresh = (age, distance, degrees, actor = false, adaptive = true) =>
+    refreshMirror(
+      adaptive, false, age, distance ** 2, 1 - Math.cos((degrees * Math.PI) / 360),
+      actor, 2, false, true,
+    )
+  assert(!refresh(0.033, 0.09, 1.4))
+  assert(refresh(0.04, 0, 0))
+  assert(refresh(-0.01, 0, 0))
+  assert(refresh(0.033, 0.11, 0))
+  assert(refresh(0.033, 0, 1.5))
+  assert(refresh(0.033, 0, 0, true))
+  assert(refresh(0.033, 0, 0, false, false))
+  assert(refreshMirror(true, false, 0.033, 0, 0, false, 2, false, false))
+})
+
+test('handheld mirrors save draws without locking onto full shore updates', () => {
+  function walk(hz, shore, phone) {
+    let last = -10, step = -1, draws = 0, busy = 0
+    for (let i = 0; i < hz * 10; i++) {
+      const t = i / hz
+      const update = shore && t - step >= 0.045
+      if (update) step = t
+      const age = t - last
+      const distance = 2.32 * age
+      if (refreshMirror(true, update, age, distance ** 2, 0, false, 2, update, phone && last !== step)) {
+        last = t
+        draws++
+        if (update) busy++
+      } else {
+        assert(age <= 0.055 && distance <= 0.15)
+      }
+    }
+    // Only a cold start needs a mirror and a shore update together.
+    assert.equal(busy, shore ? 1 : 0)
+    return draws
+  }
+  for (const hz of [30, 45, 60]) {
+    assert(walk(hz, true, true) <= walk(hz, true, false))
+    assert(walk(hz, false, true) < walk(hz, false, false))
+  }
+  assert.equal(walk(45, true, false), 301)
+  assert.equal(walk(45, true, true), 151)
+})
+
 test('staggered mirrors avoid a second island draw after a stationary hitch only', () => {
   const refresh = (age, d = 0, rotation = 0, actor = false) =>
     refreshMirror(true, true, age, d * d, rotation, actor, 2, true)
