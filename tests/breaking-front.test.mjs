@@ -7,14 +7,17 @@ import { TidePool } from '../src/tide-pool.js'
 import { viewVolume } from '../src/visibility.js'
 import { sandBounds } from '../src/wave-layout.js'
 
-function beach(compact = false, uniforms = {}) {
+function beach(compact = false, uniforms = {}, basin = 'sand') {
   const scene = new Scene()
   // This flat flume isolates the four-parcel launch. Hold its row stride
   // fixed so the seeded scatter stays identical across island surveys.
   const flume = { ...sandBounds, left: -3.75, width: 6 }
   const pool = new TidePool({ at: () => null }, compact, flume)
-  const shore = { sand: pool, sectors: { cove: true } }
+  const shore = { [basin]: pool, sectors: { cove: true } }
   const front = breakingFront(scene, shore, uniforms)
+  // Drive the enclosed pool renderer with the same controlled flume
+  // impulses so its linked volumes still have independent coverage.
+  if (basin === 'pool') pool.roller.front = pool.churn
   const mesh = scene.children[0]
   const { model, w } = pool
   const { depth, bed, u, v } = model
@@ -42,6 +45,27 @@ function beach(compact = false, uniforms = {}) {
   return { pool, mesh, face, draw, i, w, front, shore }
 }
 
+function enclosedFlume(compact = false) {
+  return beach(compact, {}, 'pool')
+}
+
+test('fixed and roaming beaches keep airborne parcels out of the draw even without culling', () => {
+  for (const basin of ['sand', 'roaming']) {
+    for (const compact of [false, true]) {
+      const { pool, mesh, face, draw, i, front } = beach(compact, {}, basin)
+      for (const j of [i, i + 1, i + 2]) {
+        face(j, 0.05)
+        pool.roller.feed(pool, j, 1)
+      }
+      assert(draw(0.02) > 0)
+      assert(!mesh.visible)
+      front.cull()
+      assert.equal(mesh.geometry.instanceCount, 0)
+      pool.dispose()
+    }
+  }
+})
+
 test('only an active wet compression launches a skin, independently of old foam', () => {
   for (const mode of ['steady', 'following', 'dry', 'rock', 'weak', 'strike']) {
     const { pool, mesh, face, draw, i, w } = beach()
@@ -57,7 +81,8 @@ test('only an active wet compression launches a skin, independently of old foam'
     const before = depth.slice()
     pool.whitewater(1 / 30)
     draw(0.026)
-    assert.equal(mesh.visible, mode === 'strike', mode)
+    assert.equal(!!pool.roller.front.layer?.count, mode === 'strike', mode)
+    assert.equal(mesh.visible, false, mode)
     assert.deepEqual(depth, before)
     pool.dispose()
   }
@@ -92,7 +117,7 @@ test('a level collision lifts air from the transferred water, with no preferred 
         assert.equal(layer.count, before)
       } else {
         assert.equal(before, 0)
-        assert(depth[i] > level && roller.air[i] > 0 && mesh.visible)
+        assert(depth[i] > level && roller.air[i] > 0 && !mesh.visible)
         assert.equal(layer.count, 4)
         const drift = (v[i - w] + v[i + w]) / 2
         assert(Math.abs(roller.v[i] - drift) < 1e-6)
@@ -113,7 +138,7 @@ test('a level collision lifts air from the transferred water, with no preferred 
 
 test('the two grid resolutions join adjacent crests and leave gaps between independent breaks', () => {
   for (const compact of [false, true]) {
-    const { pool, mesh, face, draw, i } = beach(compact)
+    const { pool, mesh, face, draw, i } = enclosedFlume(compact)
     for (const j of [i, i + 1, i + 3]) face(j)
     for (const j of [i, i + 1, i + 3]) pool.roller.feed(pool, j, 1)
     // Two triangles inside each cell plus two sharing the first wet edge.
@@ -135,7 +160,7 @@ test('the two grid resolutions join adjacent crests and leave gaps between indep
 })
 
 test('turning the paused camera compacts every field together and restores hidden crests', () => {
-  const { pool, mesh, face, draw, i, front } = beach()
+  const { pool, mesh, face, draw, i, front } = enclosedFlume()
   for (const j of [i - 12, i, i + 12]) {
     face(j)
     pool.roller.feed(pool, j, 1)
@@ -163,7 +188,7 @@ test('turning the paused camera compacts every field together and restores hidde
 })
 
 test('both halves of the rolling crest follow surviving neighbours in three dimensions', () => {
-  const { pool, mesh, face, draw, i } = beach()
+  const { pool, mesh, face, draw, i } = enclosedFlume()
   for (const j of [i, i + 1, i + 3]) face(j)
   for (const j of [i, i + 1, i + 3]) pool.roller.feed(pool, j, 1)
   const { leftArm, rightArm, parcel } = mesh.geometry.attributes
@@ -340,7 +365,7 @@ test('a cap follows a cut and a raised toe through their shared midpoint', () =>
 
 test('backwash adds lift, the sheet falls under gravity and rising water swallows it', () => {
   function trace(ahead) {
-    const { pool, face, draw, mesh, i } = beach()
+    const { pool, face, draw, mesh, i } = enclosedFlume()
     face(i, ahead)
     pool.roller.feed(pool, i, 1)
     const y = [0.02, 0.04, 0.06].map((t) => {
@@ -394,7 +419,7 @@ test('a returning sheet turns the toe upward within the available kinetic energy
 })
 
 test('scattered parcels keep their centre and lose coverage as the sheet expands before tearing', () => {
-  const { pool, face, draw, mesh, i } = beach()
+  const { pool, face, draw, mesh, i } = enclosedFlume()
   face(i)
   pool.roller.feed(pool, i, 1)
   const { xyz, velocity } = pool.roller.front.layer
@@ -426,7 +451,7 @@ test('scattered parcels keep their centre and lose coverage as the sheet expands
 })
 
 test('stretched links tear irreversibly and retire the detached parcel', () => {
-  const { pool, mesh, face, draw, i } = beach()
+  const { pool, mesh, face, draw, i } = enclosedFlume()
   face(i)
   pool.roller.feed(pool, i, 1)
   assert.equal(draw(0.02), 2)
@@ -446,7 +471,7 @@ test('stretched links tear irreversibly and retire the detached parcel', () => {
 
 test('opposing water increases turnover and lateral scatter within one connected front', () => {
   function impact(ahead) {
-    const { pool, mesh, face, draw, i } = beach()
+    const { pool, mesh, face, draw, i } = enclosedFlume()
     face(i, ahead)
     pool.roller.feed(pool, i, 1)
     const layer = pool.roller.front.layer
@@ -524,7 +549,7 @@ test('caught air dips, fans along the crest and resurfaces independently of rend
 })
 
 test('foam volumes share a single indexed shell with no satellite quads', () => {
-  const { pool, mesh, front, face, draw, i } = beach()
+  const { pool, mesh, front, face, draw, i } = enclosedFlume()
   face(i)
   pool.roller.feed(pool, i, 1)
   draw(0.04)
