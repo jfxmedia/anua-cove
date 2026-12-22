@@ -1,3 +1,5 @@
+import { smooth } from './coast.js'
+
 export const beadGLSL = `
 vec3 bubbleSeed(vec2 cell){
  vec3 seed=fract(floor(cell).xyx*vec3(.1031,.103,.0973));
@@ -39,10 +41,22 @@ vec4 beachFace(vec2 p){
 }
 `
 
+// The bubbles ride above the liquid. Use a quarter ellipse from the
+// wet contact to the crown, a flat tangent there and a long shoulder.
+// The seat of each resolved bubble follows the same section as the mesh.
+export function lipLift(depth, air, rise, lip) {
+  const nose = 1 - Math.min(1, Math.max(0, (depth - 0.0005) / 0.008))
+  const arc = Math.sqrt(1 - nose * nose)
+  const advancing = smooth(0.006, 0.068, rise) * smooth(0.025, 0.19, air)
+  const fresh = advancing * (0.023 - 0.005 * smooth(0.0085, 0.02, depth)) * (1 - smooth(0.02, 0.052, depth))
+  const stack = 0.028 * smooth(0.0015, 0.012, depth) * (1 - smooth(0.021, 0.066, depth))
+  return Math.max(arc * fresh, stack * smooth(0.045, 0.57, lip))
+}
+
 export const packedLiftGLSL = `
 float packedLift(float depth,float lip){
- float stack=smoothstep(.004,.012,depth)*(1.-smoothstep(.026,.066,depth));
- return min(.028,1.75*depth)*stack*smoothstep(.045,.57,lip);
+ float stack=.028*smoothstep(.0015,.012,depth)*(1.-smoothstep(.021,.066,depth));
+ return stack*smoothstep(.045,.57,lip);
 }
 `
 
@@ -51,9 +65,10 @@ float packedLift(float depth,float lip){
 export const lipLiftGLSL = `
 ${packedLiftGLSL}
 float lipLift(float depth,float air,float rise,float lip){
- float advancing=smoothstep(.012,.097,rise)*smoothstep(.025,.23,air);
- float span=smoothstep(.004,.014,depth)*(1.-smoothstep(.021,.052,depth));
- return max(min(.018,.94*depth)*advancing*span,packedLift(depth,lip));
+ float advancing=smoothstep(.006,.068,rise)*smoothstep(.025,.19,air);
+ float shoulder=(.023-.005*smoothstep(.0085,.02,depth))*(1.-smoothstep(.02,.052,depth));
+ float nose=1.-clamp((depth-.0005)/.008,0.,1.);
+ return max(sqrt(1.-nose*nose)*advancing*shoulder,packedLift(depth,lip));
 }
 `
 
@@ -112,10 +127,13 @@ export const swashFrontGLSL = `
 // along each vertex's slope. This reproduces a quadratic bed exactly
 // with exact slopes. Limit the correction where the solver changes grade.
 // Use the real scene gap separately so a rock face still cuts the water.
+float bankDepth(vec2 profile,vec2 offset,vec2 slope){
+ float curve=.5*(dot(offset,slope)-profile.y);
+ return profile.x+clamp(curve,-.006,.006);
+}
 float bankCoverage(vec2 profile,vec2 offset,vec2 slope,float gap,float submerged,float threads){
  if(profile.x>=.04 && gap>=.008)return 1.;
- float curve=.5*(dot(offset,slope)-profile.y);
- float depth=profile.x+clamp(curve,-.006,.006);
+ float depth=bankDepth(profile,offset,slope);
  // Spread the join over about five centimetres of sloping ground.
  // Cap both flat sand and steep banks, in metres of vertical depth.
  float width=max(.007+.016*(1.-threads),min(.032,.05*length(slope)));

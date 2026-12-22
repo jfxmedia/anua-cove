@@ -25,6 +25,7 @@ swellTest('a moving beach keeps the overlapping currents, foamy water, rocks and
   u[i] = 0.55
   v[i] = -0.24
   p.roller.air[i] = 0.46
+  p.roller.ridge[i] = 0.018
   p.drift.film[i] = 0.33
   p.drift.lip[i] = 0.51
   p.drift.drawn[i] = 0.27
@@ -55,6 +56,7 @@ swellTest('a moving beach keeps the overlapping currents, foamy water, rocks and
     p.drift.drawn[i],
     p.drift.peaks[i],
     p.roller.u[i],
+    p.roller.ridge[i],
     p.roller.v[i],
   ]
   const original = at(i)

@@ -11,6 +11,7 @@ import { sillLoad } from './sill-impact.js'
 import { FoamTrails } from './foam-trails.js'
 import { pileUp, SurfaceRoller } from './swash-roller.js'
 import { ShallowWater } from './shallow-water.js'
+import { SandVents } from './sand-vents.js'
 
 import {
   driveSea,
@@ -69,6 +70,7 @@ export class TidePool {
       model.surf = true
       this.drift = new FoamDrift(n)
       this.roller = new SurfaceRoller(n)
+      this.sandVents = new SandVents()
       this.contacts = new Int32Array(2 * n)
       this.mean = new Float32Array(n)
       this.rise = new Float32Array(n)
@@ -199,10 +201,11 @@ export class TidePool {
     for (let i = 0; i < n; i++) {
       if (this.solid[i] || this.base[i] <= 0 || !this.weight[i]) continue
       const rate = 0.002 + 0.006 * this.permeability[i]
-      cells[count] = i
-      limits[count++] = this.dt * rate * smooth(0, 0.07, this.base[i]) * this.weight[i]
+      cells[count++] = i
+      limits[i] = this.dt * rate * smooth(0, 0.07, this.base[i]) * this.weight[i]
     }
     this.drainCount = count
+    this.sandVents.index(this)
   }
   move(left, south, time) {
     const { bounds, dx, w, h, model } = this
@@ -234,6 +237,7 @@ export class TidePool {
       this.drift.lip,
       this.drift.drawn,
       this.roller.air,
+      this.roller.ridge,
       this.roller.u,
       this.roller.v,
       this.waterline,
@@ -281,6 +285,7 @@ export class TidePool {
     if (this.porous) {
       this.drift.reset()
       this.roller.reset()
+      this.sandVents.reset()
       this.mean.fill(0)
       this.rise.fill(0)
       this.crest.fill(0)
@@ -422,6 +427,7 @@ export class TidePool {
       drain = Math.exp(-dt / 0.1)
     const { front, previousDepth, weight, breaker } = this
     this.roller?.advance(this, dt)
+    const ridge = this.roller?.ridge
     this.strikes.length = 0
     let count = 0
     for (let i = w + 1; i < n - w - 1; i++) {
@@ -429,6 +435,7 @@ export class TidePool {
       const d = depth[i]
       if (this.porous) this.mean[i] += (this.model.bed[i] + d - this.mean[i]) * (dt / 1.6)
       if (d < 0.002) {
+        if (ridge) ridge[i] = 0
         c[i] = this.shear[i] = this.curl[i] = front[i] = 0
         continue
       }
@@ -490,6 +497,12 @@ export class TidePool {
       }
       const curl = (v[i + 1] - v[i - 1] - u[i + w] + u[i - w]) * k
       const closing = (u[i - 1] - u[i + 1] + v[i - w] - v[i + w]) * k
+      if (ridge) {
+        const wet = sand && d >= 0.0025 && d < 0.14 && weight[i] === 1
+        const load = wet && closing > 0.12 ? this.roller.gather(this, i, closing, dt) : 0
+        const held = wet && ridge[i] > 0.0001 ? ridge[i] * drain : 0
+        ridge[i] = max(held, load)
+      }
       this.curl[i] = curl
       const speed = sqrt(u[i] * u[i] + v[i] * v[i])
       const turbulence =
@@ -677,11 +690,12 @@ export class TidePool {
       const k = drainCells[j]
       const d = depth[k]
       if (d <= 0) continue
-      const seep = min(d, drainLimits[j])
+      const seep = min(d, drainLimits[k])
       depth[k] -= seep
       infiltrated += seep
     }
     this.stats.infiltrated += infiltrated * this.dx * this.dx
+    this.sandVents.advance(this)
   }
   advance(t, catchUp = 0.2) {
     if (this.time !== null && t < this.time - 1e-6) this.reset()
@@ -695,6 +709,7 @@ export class TidePool {
       this.time = t - catchUp
       this.drift?.reset()
       this.roller?.reset()
+      this.sandVents?.reset()
       this.churn?.reset()
     }
     let count = 0

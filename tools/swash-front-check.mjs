@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readProfiles } from './gpu-profile.mjs'
 import { bubblePatchGLSL, filmBlendGLSL } from '../src/foam-relief.js'
-import { lipLiftGLSL, swashFrontGLSL } from '../src/swash-front.js'
+import { lipLift, lipLiftGLSL, swashFrontGLSL } from '../src/swash-front.js'
 import { filmShadeGLSL, shoreRayGLSL } from '../src/shore-light.js'
 
 export async function checkSwashFront(page) {
@@ -306,8 +306,16 @@ export async function checkSwashFront(page) {
     if (i === 0) assert(litWall === 1 && packed === 1)
     else assert(packed > 0 && packed < litWall && litWall < hole)
     assert(dryAir === 0 && ebb === 0 && stall === 0)
-    assert(lip >= 0 && lip <= 0.018001 && lip <= i * 0.000941)
-    if (i <= 4 || i >= 52) assert.equal(lip, 0)
+    assert(Math.abs(lip - lipLift(i * .001, .25, .11, 0)) < 1e-6)
+    assert(lip >= 0 && lip <= 0.023001)
+    if (!i || i >= 52) assert.equal(lip, 0)
+    // A rounded outer face stands above the last few mm of liquid.
+    if (i === 3) assert(lip > .016)
+    if (i > 1 && i <= 8) {
+      const prev = rows[27][4 * i - 4]
+      assert(lip > prev && lip - prev < prev - rows[27][4 * i - 8])
+    }
+    if (i > 9) assert(lip <= rows[27][4 * i - 4])
     if (i === 20) assert(Math.abs(lip - 0.018) < 1e-6)
     const [stillGain, movingGain, livePeak, afterPop] = rows[25].slice(i * 4, i * 4 + 4)
     assert.equal(stillGain, 1)

@@ -412,3 +412,79 @@ test('a stationary surface over a bed step and a blocked jump cannot launch a tr
   assert.equal(roller.air[i], 0)
   beach.dispose()
 })
+
+test('a diagonal meeting needs an open wet path, even with strong compression', () => {
+  const pool = new TidePool({ at: () => null }, false, sandBounds)
+  const { model, roller, w } = pool
+  const { depth, u, v } = model
+  const i = pool.index(-1, 0)
+  pool.weight.fill(1)
+  pool.solid.fill(0)
+  depth.fill(0.012)
+  for (const [step, x, z] of pool.axes.slice(2)) {
+    roller.cover.fill(0)
+    roller.cover[i - step] = roller.cover[i + step] = 0.37
+    u[i - step] = 0.4 * x
+    u[i + step] = -0.4 * x
+    v[i - step] = 0.4 * z
+    v[i + step] = -0.4 * z
+    const height = () => roller.gather(pool, i, 2, 1 / 30)
+    assert(height() > 0)
+    pool.solid[i - 1] = 1
+    assert.equal(height(), 0)
+    pool.solid[i - 1] = 0
+    depth[i + w] = 0
+    assert.equal(height(), 0)
+    depth[i + w] = 0.012
+  }
+  pool.dispose()
+})
+
+test('an aerated seam rises on a retreating sheet without adding liquid or a second impact', () => {
+  const pool = new TidePool({ at: () => null }, false, sandBounds)
+  const { model, previousDepth, roller, drift, w } = pool
+  const { depth, u, v } = model
+  const i = pool.index(-1, 0)
+  const at = 4 * i
+  function meet(step, speed, mode) {
+    pool.reset()
+    pool.weight.fill(1)
+    pool.solid.fill(0)
+    depth.fill(0.008)
+    previousDepth.fill(0.01)
+    const l = i - step, r = i + step
+    const along = step === 1 ? u : v
+    along[l] = speed
+    along[r] = mode === 'same' ? speed : -speed
+    if (mode === 'dry') depth[l] = 0
+    if (mode === 'stone') {
+      pool.solid[l] = 1
+      along[l] = 0
+    }
+    if (mode === 'shear') u[l] = speed * 4
+    drift.lip[l] = 0.35
+    if (mode !== 'clear') drift.film[r] = 0.22
+    const before = totals(model)
+    assert.equal(pool.whitewater(1 / 30), 0)
+    roller.shape(pool)
+    assert.deepEqual(totals(model), before, mode)
+    assert.equal(pool.stats.addedFoam, 0)
+    assert.equal(roller.air[i], 0)
+    return roller.relief[at + 1] * faceScale
+  }
+  for (const mode of ['clear', 'same', 'dry', 'stone', 'shear']) assert.equal(meet(w, 0.48, mode), 0, mode)
+  const weak = meet(1, 0.22)
+  const strong = meet(w, 0.48)
+  assert(weak > 0 && strong > weak && strong <= 0.016)
+  assert.equal(meet(1, 0.48), strong)
+  assert(roller.relief[at + 2] > 0)
+  u.fill(0)
+  for (let tick = 0; tick < 22; tick++) {
+    pool.whitewater(1 / 30)
+    if (!tick) assert(roller.ridge[i] > 0 && roller.ridge[i] < strong)
+  }
+  roller.shape(pool)
+  assert.equal(roller.relief[at + 1], 0)
+  assert.equal(roller.relief[at + 2], 0)
+  pool.dispose()
+})
