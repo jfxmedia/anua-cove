@@ -9,7 +9,7 @@ import { impactLoad, minRise } from './rock-contact.js'
 import { coveImpact } from './cove-impact.js'
 import { sillLoad } from './sill-impact.js'
 import { FoamTrails } from './foam-trails.js'
-import { pileUp, SurfaceRoller } from './swash-roller.js'
+import { faceScale, pileUp, SurfaceRoller } from './swash-roller.js'
 import { ShallowWater } from './shallow-water.js'
 import { SandVents } from './sand-vents.js'
 
@@ -424,7 +424,8 @@ export class TidePool {
     const { u, v, depth, c, n, w } = this.model
     const k = 0.5 / this.dx,
       decay = Math.exp(-dt * 0.81),
-      drain = Math.exp(-dt / 0.1)
+      drain = Math.exp(-dt / 0.1),
+      spread = Math.exp(-dt / 0.14)
     const { front, previousDepth, weight, breaker } = this
     this.roller?.advance(this, dt)
     const ridge = this.roller?.ridge
@@ -499,9 +500,10 @@ export class TidePool {
       const closing = (u[i - 1] - u[i + 1] + v[i - w] - v[i + w]) * k
       if (ridge) {
         const wet = sand && d >= 0.0025 && d < 0.14 && weight[i] === 1
-        const load = wet && closing > 0.12 ? this.roller.gather(this, i, closing, dt) : 0
-        const held = wet && ridge[i] > 0.0001 ? ridge[i] * drain : 0
-        ridge[i] = max(held, load)
+        const held = wet ? ridge[i] * spread : 0
+        const load = wet && closing > 0.12 ? this.roller.gather(this, i, closing, dt, held) : 0
+        // Stop once the residual rounds to a single height unit.
+        ridge[i] = held > 1.5 * faceScale ? max(held, load) : load
       }
       this.curl[i] = curl
       const speed = sqrt(u[i] * u[i] + v[i] * v[i])

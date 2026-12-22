@@ -43,6 +43,26 @@ varying vec2 gradient,depthSlope,bankProfile;
 varying float crest,waterDepth,frothHeight,faceOffset;
 varying vec2 lipPacking;
 varying vec2 pulse;
+// Cubic B-spline as four bilinear reads of the packed liquid level.
+// Positive weights cannot ring across the wet/dry step. Keep taps
+// inside the basin and never filter the air tracer through a stone.
+vec3 shorePair(float x){
+ float t=fract(x);
+ float u=1.-t;
+ float a=u*u*u/6.,d=t*t*t/6.;
+ float b=(4.-6.*t*t+3.*t*t*t)/6.;
+ float l=a+b;
+ return vec3(floor(x)-a/l,floor(x)+1.+d/(1.-l),l);
+}
+float softBank(vec2 p){
+ vec2 dims=vec2(textureSize(poolMap,0));
+ vec2 at=beachUV(p,0.)*dims-.5;
+ vec3 x=shorePair(at.x),z=shorePair(at.y);
+ vec4 uv=(vec4(x.xy,z.xy)+.5)/dims.xxyy;
+ vec2 a=mix(textureLod(poolMap,uv.yz,0.).rg,textureLod(poolMap,uv.xz,0.).rg,x.z);
+ vec2 b=mix(textureLod(poolMap,uv.yw,0.).rg,textureLod(poolMap,uv.xw,0.).rg,x.z);
+ return dot(mix(b,a,z.z),vec2(65280.,255.))/32768.-1.;
+}
 void main(){
  pos=position;
  vec3 foam;
@@ -52,6 +72,16 @@ void main(){
  float fade=1.-smoothstep(107.,230.,length(pos.xz-cameraPosition.xz));
  vec4 perturbation=rippleAt(pos.xz);
  float wetDepth=wave.x-bedProfile.y;
+ if(foam.z>.94 && abs(wetDepth)<.032){
+   vec2 delta=pos.xz-cameraPosition.xz;
+   float closeUp=1.-smoothstep(4.,12.,dot(delta,delta));
+   if(closeUp>0.){
+     float blend=closeUp*smoothstep(.94,1.,foam.z)*(1.-smoothstep(.012,.032,abs(wetDepth)));
+     float rounded=clamp(softBank(pos.xz)-wave.x,-.003,.003);
+     wave.x+=blend*rounded;
+     wetDepth=wave.x-bedProfile.y;
+   }
+ }
  float lift=perturbation.w*smoothstep(.001,.013,perturbation.z);
  pos.y=wave.x*fade+perturbation.z*smoothstep(.006,mix(.084,.031,lift),wetDepth);
  waterDepth=max(.0,pos.y-bedProfile.y);
@@ -477,7 +507,7 @@ void main(){
  if(sheetEdge*live>.001 && channel<.5)threads=sandRill(p);
  // On a solved beach only the stone itself interrupts the advancing
  // lip. The metre-wide eddy still drives turbulence around the stone.
- float contactWidth=mix(.085,.028,smoothstep(.02,.28,lipPacking.x));
+ float contactWidth=mix(.085,.012,smoothstep(.02,.25,lipPacking.x));
  float lipContact=mix(1.-swirl,smoothstep(.0,contactWidth,edge),beachFlow);
  float sand=(1.-channel)*lipContact*live*smoothstep(.0,.12,view.y);
  float grain=sat(threads+.51*b.x+.33*c.y);
@@ -495,8 +525,10 @@ void main(){
  // The raised mesh can cover dry sand between its last two vertices.
  // Round the foam at the signed crossing, before the dry vertex.
  float toeColumn=column;
- if(beachFlow>0. && waterDepth<.036)
-   toeColumn=min(column,max(0.,bankDepth(bankProfile,p-cameraPosition.xz,depthSlope)));
+ if(waterDepth<.036){
+   float bedGap=bankDepth(bankProfile,p-cameraPosition.xz,depthSlope);
+   toeColumn=min(column,max(0.,bedGap));
+ }
  vec4 toe=swashFront(bedX,bedY,waterDepth,toeColumn,velocity,pulse.y,gl_FrontFacing?sand:0.,grain,pinnedTip,lip,inflow);
  slope+=toe.xy;
  // Follow the reconstructed face with the light. The bed and wet-edge
@@ -919,6 +951,7 @@ void main(){
      packingAir=webWeight*max(air,connected);
      tuft=max(connected,layer.y);
      float height=max(frothHeight*max(layers,rush),min(.58*waterDepth,.003+.013*air+.013*fold));
+     height+=max(.0,faceOffset)*layers;
      reliefHeight=tuft*height;
      float foot=fold*smoothstep(.12,.51,length(localGradient));
      float shelter=1.-.35*foot;
@@ -1053,12 +1086,12 @@ void main(){
    // Several layers overlap on the advancing face. Preserve small
    // pits in the crown and turn its shaded side down into the sand.
    fringe*=mix(opacityScale.y,1.,.84*density);
-   // At the foot of a rounded lip the sun is screened by the crown.
-   // Leave more of the cool sky fill there, fading into the lit top.
+   // The crown screens the sun at the foot of the roll. The exposed
+   // side still receives diffuse light bouncing off the nearby bed.
    float foot=max(toe.z,toe.w)*density*(1.-smoothstep(.001,.012,toeColumn));
-   vec3 shelter=1.-vec3(.44,.38,.30)*foot;
-   caps*=shelter*(1.+density*(.12*toe.z-.19*toe.w));
-   white*=shelter;
+   vec3 bounce=.24*min(bottom,fill+ivory)*foot;
+   caps=caps*(1.-.24*foot)*(1.+density*(.12*toe.z-.12*toe.w))+bounce;
+   white=white*(1.-.24*foot)+bounce;
  }
  // Tiny pockets of air can stay pinned after the main raft drains.
  float pocketAlpha=0.,pocketLight=0.;
@@ -1090,8 +1123,12 @@ void main(){
  // fade a surviving wall twice as the underlying sheet gets thin.
  float floatingWall=webWeight*exposure*(1.-inflow);
  float wallAlpha=foam*smoothstep(.001,mix(.025,.008,floatingWall),thickness);
- if(beachFlow>0. && waterDepth<.036)wallAlpha*=smoothstep(.0,.002,toeColumn);
  float rimAlpha=min(1.,fringe)*min(1.,foamAmount);
+ if(waterDepth<.036){
+   float seat=smoothstep(.0001,.0018,toeColumn);
+   wallAlpha*=seat;
+   rimAlpha*=seat;
+ }
  // Reuse the actual visible coverage and slope across the whole sea,
  // including wakes and pool foam. Leave reflections and glints intact.
  float cover=max(pocketAlpha,max(wallAlpha,rimAlpha));
@@ -1516,8 +1553,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   }
   return {
     waterScene,
-    cull(view) {
-      tiles.select(detail.select(view, swash.windowActive && swash.surfOrigin))
+    cull(view, camera) {
+      tiles.select(detail.select(view, swash.windowActive && swash.surfOrigin, camera))
       if (detail.mesh.visible && !detail.mesh.parent) waterScene.add(detail.mesh)
       front.cull(view)
     },

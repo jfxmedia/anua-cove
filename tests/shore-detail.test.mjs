@@ -126,6 +126,54 @@ test('local refinement leaves a watertight boundary and reuses the mesh on camer
   }
 })
 
+test('nearby sand gets curved subcells without cracks, even when the lens crosses a tile', () => {
+  const axis = Array.from({ length: 81 }, (_, i) => (i - 40) * 0.075)
+  const g = seaGrid(axis, axis, () => 0)
+  const { position, normal } = g.attributes
+  const bed = (x, z) => 0.04 * (x * x + z * z) - 0.07
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), z = position.getZ(i)
+    normal.setXYZ(i, 0.08 * x, bed(x, z), 0.08 * z)
+  }
+  g.setAttribute('bedProfile', normal)
+  const detail = shoreMesh(g, undefined, axis.length)
+  const tiles = tileIndex(g, 2.2, (box, ...args) => {
+    detail.register(box, ...args)
+    return box
+  }, null, 192, seaColumn)
+  const all = { intersectsBox: () => true }
+  const fine = detail.mesh.geometry
+  function draw(x, y = 1) {
+    return tiles.select(detail.select(all, null, { x, y, z: 0 }))
+  }
+  for (const x of [0, 0.51]) {
+    const base = draw(x)
+    assert(detail.mesh.visible)
+    assert(fine.drawRange.count < 6 * 16384)
+    const edges = new Set()
+    let shortest = Infinity
+    for (const mesh of [base, fine]) {
+      const p = mesh.attributes.position
+      const indices = mesh.index.array
+      for (let j = 0; j < mesh.drawRange.count; j++) {
+        const i = indices[j], k = indices[j % 3 === 2 ? j - 2 : j + 1]
+        const a = p.getX(i), b = p.getZ(i), c = p.getX(k), d = p.getZ(k)
+        assert(Math.abs(mesh.attributes.bedProfile.getY(i) - bed(a, b)) < 1e-6)
+        if ((a === c && Math.abs(a) === 3) || (b === d && Math.abs(b) === 3)) continue
+        shortest = Math.min(shortest, Math.hypot(a - c, b - d))
+        if (!edges.delete([c, d, a, b].join())) edges.add([a, b, c, d].join())
+      }
+    }
+    assert.equal(edges.size, 0)
+    assert(shortest > 0 && shortest < 0.026)
+    const version = fine.index.version
+    draw(x + 0.1)
+    assert.equal(fine.index.version, version)
+  }
+  assert.equal(draw(0, 10).drawRange.count, 6 * 80 * 80)
+  assert(!detail.mesh.visible)
+})
+
 test('the same moving solve refines long ocean spans without seams or changing the distant grid', () => {
   const eye = { intersectsBox: () => true }
   const { xs, zs } = seaAxes(false)
