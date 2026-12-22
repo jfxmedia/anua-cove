@@ -870,7 +870,8 @@ void main(){
  float reliefHeight=0.,packingAir=0.,webWeight=0.;
  float webRank=0.,tuft=0.;
  if(beachFlow>0. && foamAmount>0.){
-   float supply=filmPacking(history.g,waterDepth,impact,raft.r,raft.g,layers);
+   float tail=threadPacking(lip,lipPacking.y);
+   float supply=filmPacking(history.g,waterDepth,impact,raft.r,raft.g,layers,tail);
    // Pack more air in the projecting lobes of the roll. Carry some
    // of it down the shallower shoulder, even on a weak arrival.
    float rush=inflow*max(toe.z,toe.w);

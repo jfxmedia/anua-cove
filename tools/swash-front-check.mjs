@@ -57,14 +57,14 @@ export async function checkSwashFront(page) {
       }
       if(k==16){
         // Dry ground and clear water stay clear even at a strong knot.
-        value=vec4(filmPacking(.0,.03,0.,0.,0.,0.),filmPacking(.9,.0,1.,1.,1.,1.),
+        value=vec4(filmPacking(.0,.03,0.,0.,0.,0.,0.),filmPacking(.9,.0,1.,1.,1.,1.,1.),
                    perforatedFilm(0.,2.5,.009));
       }
       if(k==17){
         // Holding the tracer fixed, vary the water column, then the impact.
         float f=float(i)/127.;
-        value=vec4(filmPacking(.16,.04*f,0.,0.,0.,0.),filmPacking(.16,.04,f,0.,0.,0.),
-                   filmPacking(.16,.04,0.,.72,f,0.),filmPacking(.16,.04,0.,0.,0.,0.));
+        value=vec4(filmPacking(.16,.04*f,0.,0.,0.,0.,0.),filmPacking(.16,.04,f,0.,0.,0.,0.),
+                   filmPacking(.16,.04,0.,.72,f,0.,0.),filmPacking(.16,.04,0.,0.,0.,0.,0.));
       }
       if(k==18){
         // One rising face crosses foam on a return current. Reverse
@@ -201,16 +201,33 @@ export async function checkSwashFront(page) {
         float lip=1.-float(i)/127.;
         float paused=swashFront(dx,dy,.009,.009,vec2(0.),0.,1.,.5,0.,lip,inflow).z;
         float ebb=swashFront(dx,dy,.009,.009,-v,-.05,1.,.5,0.,lip,inflow).z;
-        value=vec4(paused,ebb,lipLift(.02,.0,-.05,lip),filmPacking(.0,.02,0.,0.,0.,lipLayers(lip,0.)));
+        value=vec4(paused,ebb,lipLift(.02,.0,-.05,lip),filmPacking(.0,.02,0.,0.,0.,lipLayers(lip,0.),0.));
       }
       if(k==36){
         float drawn=float(i)/127.;
         float shoulder=lipLayers(.28,drawn);
         value=vec4(lipLayers(.72,drawn),shoulder,lipLayers(.11,drawn),lipLayers(0.,drawn));
       }
+      if(k==37){
+        // Follow a thin strand down to the last visible byte. Check
+        // the wall and the opening on either side of the same pattern.
+        float lip=float(i)/255.;
+        float tail=threadPacking(lip,.8);
+        float load=filmPacking(0.,.09,0.,0.,0.,0.,tail);
+        value=vec4(load,threadPacking(lip,0.),perforatedFilm(load,1.2,.006).x,
+                   perforatedFilm(load,-1.2,.006).x);
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 37)
+  const rows = await readProfiles(page, shader, 38)
+  const thread = rows[37]
+  assert(thread.slice(0, 4).every(v => v === 0))
+  for (let i = 4; i < thread.length; i += 4) {
+    const [cover, fresh, wall, hole] = thread.slice(i, i + 4)
+    assert(cover >= thread[i - 4] && cover < .7)
+    assert(fresh === 0 && hole === 0)
+    if (i >= 4 * 4) assert(wall > .95)
+  }
   const stretched = rows[36]
   for (let i = 0; i < stretched.length; i += 4) {
     const [core, shoulder, end, bare] = stretched.slice(i, i + 4)

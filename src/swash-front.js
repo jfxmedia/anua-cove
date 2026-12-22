@@ -66,14 +66,21 @@ float lipLayers(float lip,float drawn){
  float core=smoothstep(.026,.315+.31*pull,lip);
  return core*(1.-.77*pull*(1.-smoothstep(.12,.63,lip)));
 }
+// Once a wall is only one bubble thick it can still span the gap
+// between two thicker knots. Use the stretched share to support the
+// last narrow walls of the same pattern, without raising another lip.
+float threadPacking(float lip,float drawn){
+ float thread=lip*drawn;
+ return .66*thread/(.006+thread);
+}
 // Convert the local air column to coverage before sampling the web.
 // Use the same rule on an incoming sheet and in backwash. Only air in
 // the top few cm can support surface froth. A fresh roller can pack it
 // much more tightly than the same volume dispersed over draining sand.
-float filmPacking(float air,float depth,float impact,float raft,float fresh,float layers){
+float filmPacking(float air,float depth,float impact,float raft,float fresh,float layers,float threads){
  float wet=smoothstep(.0006,.005,depth);
  float supply=max(air,raft*.34)*(.38+.62*smoothstep(.0,.032,depth));
- float carried=.85*supply/(.19+supply);
+ float carried=max(threads,.85*supply/(.19+supply));
  float breaking=max(smoothstep(.018,.84,impact),.71*fresh);
  // A packed edge stays opaque across the turn. Thin the *walls* in
  // material space as it stretches, leaving water in the openings.
