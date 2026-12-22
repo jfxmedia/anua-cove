@@ -154,7 +154,7 @@ export class FoamDrift {
   // Reuse the slip scratch space after spread. Only the rendered coverage
   // has memory here. Never feed it back into the conserved air column.
   bank(pool, dt) {
-    const { w, dx, solid, weight, model } = pool
+    const { w, dx, solid, weight, model, front } = pool
     const { n, depth, u, v, c, bed, head } = model
     const { film, delta, slip, lip, nextLip, peaks, drawn, nextDrawn } = this
     const ticks = pool.dt ? dt / pool.dt : 0
@@ -208,7 +208,7 @@ export class FoamDrift {
         const pull = smooth(0, 0.09, speedSum) * fall / Math.max(0.001, d - 0.0025)
         sweep = Math.min(1 / speedSum, Math.max(travel * 0.012 / d, pull / speedSum))
       }
-      let extension = 0
+      let extension = 0, released = 0
       let outX = 0, outZ = 0
       for (let axis = 0; axis < 2; axis++) {
         const speed = axis ? v[i] : u[i]
@@ -231,26 +231,38 @@ export class FoamDrift {
           delta[j] += amount
           if (packed) {
             const deeper = depth[j] > d
-            const move = deeper ? Math.abs(speed) * sweep * mobility : share
             const peel = !along && (wallX || wallZ) ? 0.48 : 1 - 0.85 * tip
-            const swept = move * packed * peel
+            const free = deeper ? Math.abs(speed) * sweep : fraction
+            const contact = mobility * peel
+            const attached = free * contact
+            let swept = attached * packed
+            // At a stone the outer film follows the moving water while
+            // the packed base clings. Only release into a wet, deeper
+            // neighbour. The tip and the base share one flux budget.
+            if (deeper) {
+              const wet = smooth(0, 0.004, depth[j] - d)
+              if (contact < 1 && drawn[i]) {
+                const extra = drawn[i] * (free - attached) * wet
+                nextDrawn[j] += extra
+                released += extra
+                swept += extra
+              }
+              // Extension between the two ends, including the speed
+              // difference between the free current and a pinned base.
+              const ahead = (axis ? v[j] : u[j]) * Math.sign(speed)
+              extension += Math.max(0, ahead - Math.abs(speed) * contact) * wet
+            }
             nextLip[j] += swept
             left -= swept
-            // Draw the wet end out when the flow ahead leaves faster.
-            // A uniform translation or a rigid turn cannot tear a wall.
-            if (deeper) {
-              const ahead = (axis ? v[j] : u[j]) * Math.sign(speed)
-              extension += Math.max(0, ahead - Math.abs(speed)) * smooth(0, 0.004, depth[j] - d)
-            }
-            if (axis) outZ = move * peel
-            else outX = move * peel
+            if (axis) outZ = attached
+            else outX = attached
           }
         }
       }
       if (packed && (extension || drawn[i])) {
         const stretch = dt * extension / dx
         const web = drawn[i] + (packed - drawn[i]) * stretch / (1 + stretch)
-        nextDrawn[i] += web * (1 - outX - outZ)
+        nextDrawn[i] += Math.max(0, web * (1 - outX - outZ) - released)
         if (outX) nextDrawn[i + Math.sign(u[i])] += web * outX
         if (outZ) nextDrawn[i + Math.sign(v[i]) * w] += web * outZ
       }
@@ -269,17 +281,23 @@ export class FoamDrift {
       // Keep the ridge through zero velocity. Outgoing flux already
       // dilutes it on a spreading sheet. Drain faster over exposed sand
       // and submerge the remnants where the next bore crosses them.
-      if (nextLip[i] >= 0.002) {
+      if (nextLip[i] >= 0.002 || nextDrawn[i] >= 0.00025) {
         const d = depth[i]
         // A dense bank can float in a deeper sheet than the thin toe.
         // Its support washes out as the film spreads or the bore covers it.
         const support = smooth(0.008, 0.09, film[i])
         const shelter = smooth(0.08, 0.48, nextLip[i]) * (1 - smooth(0.016, 0.032, d))
-        const loss = (0.36 + 0.68 * (1 - smooth(0.003, 0.012, d))) * (1 - 0.79 * shelter) +
-          90 * Math.max(0, d - 0.035 - 0.06 * support)
+        const loss = (0.36 + 0.68 * (1 - smooth(0.003, 0.012, d))) * (1 - 0.79 * shelter)
         if (d < 0.12) {
-          lip[i] = Math.min(1, nextLip[i]) / (1 + dt * loss)
-          drawn[i] = lip[i] * Math.min(1, Math.max(0, nextDrawn[i] / nextLip[i]))
+          // Free threads can ride over the deeper return channel even
+          // after the raised stack collapses. A rising bore buries the
+          // seaward tips first, as its front passes through each cell.
+          const web = Math.min(nextLip[i], nextDrawn[i])
+          const stackLoss = 90 * Math.max(0, d - 0.035 - 0.06 * support)
+          const webLoss = 110 * Math.max(0, d - 0.1) + 12 * (front?.[i] ?? 0)
+          const scale = 1 / Math.max(1, nextLip[i])
+          drawn[i] = scale * web / (1 + dt * (loss + webLoss))
+          lip[i] = drawn[i] + scale * (nextLip[i] - web) / (1 + dt * (loss + stackLoss))
         }
       }
       if (!film[i] && !delta[i]) continue

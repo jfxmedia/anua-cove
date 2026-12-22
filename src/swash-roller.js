@@ -97,7 +97,7 @@ export class SurfaceRoller {
         relief[4 * i + 2] = Math.round(255 * min(1, lip[i] * (1 + 3.25 * bank)))
         // Alpha is the drawn fraction of the wet stack. Taper the
         // signal in the last traces of foam to keep ripple water clear.
-        relief[4 * i + 3] = Math.round(255 * drawn[i] / max(0.035, lip[i]))
+        relief[4 * i + 3] = Math.round(255 * drawn[i] / max(0.015, lip[i]))
         start = min(start, i)
         end = max(end, i)
       }

@@ -45,6 +45,17 @@ test('a wet bank reaches the mesh at a stone without spreading through it or ont
   model.depth[i - w] = 0.045
   roller.shape(pool)
   assert.equal(blue(i - w), 0)
+  // A thin, stretched end still has a visible wall. Taper it as
+  // the last traces drain, even when the entire stack is stretched.
+  drift.film[i] = 0
+  drift.lip[i] = drift.drawn[i] = 0.016
+  roller.shape(pool)
+  assert.equal(blue(i), 4)
+  assert.equal(roller.relief[4 * i + 3], 255)
+  drift.lip[i] = drift.drawn[i] = 0.005
+  roller.shape(pool)
+  assert.equal(blue(i), 1)
+  assert.equal(roller.relief[4 * i + 3], 85)
   model.depth[i] = model.depth[i - w] = 0
   roller.shape(pool)
   assert(!roller.relief.some(Boolean))

@@ -57,7 +57,8 @@ float shoreTransmission(vec3 bed,vec3 normal,float depth,float pixel,float tm){
  if(column<=.0006)return 1.;
  vec2 raft=raftField(at).rg;
  vec2 stack=column<.12?beachFace(at).ba:vec2(0.);
- float packing=filmPacking(cell.b,column,cell.a,raft.x,raft.y,lipLayers(stack.x,stack.y));
+ float packing=filmPacking(cell.b,column,cell.a,raft.x,raft.y,
+                           lipLayers(stack.x,stack.y),threadPacking(stack.x,stack.y));
  if(packing<.003)return 1.;
  float fold=smoothstep(.018,.84,cell.a);
  // The caster spans the whole column of froth. Trace its centre of

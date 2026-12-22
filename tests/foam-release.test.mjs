@@ -267,3 +267,58 @@ test('a draining edge sweeps the stack into wet backwash only when the water mov
   const carried = run(0.08, 0, false)
   assert(carried > 0 && run(0.08, 0.025, false) > 3 * carried)
 })
+
+test('the wet end slips along a stone while the packed base clings', () => {
+  for (const step of [1, -1, w, -w]) {
+    const pool = sheet(0.02)
+    const { drift, model } = pool
+    const speed = Math.abs(step) === 1 ? model.u : model.v
+    const wall = i + (speed === model.u ? w : 1)
+    const j = i + step
+    pool.solid[wall] = 1
+    model.depth[wall] = 0
+    model.depth[j] = 0.03
+    speed[i] = speed[j] = 0.6 * Math.sign(step)
+    const run = (drawn) => {
+      drift.reset()
+      drift.lip[i] = 0.06
+      drift.drawn[i] = drawn
+      drift.bank(pool, dt)
+      assert.equal(drift.lip[wall], 0)
+      assert(Math.abs((drift.lip[i] + drift.lip[j]) * (1 + dt * 0.36) - 0.06) < 1e-7)
+      assert(drift.drawn.every((a, k) => a >= 0 && a <= drift.lip[k]))
+      return drift.lip[j]
+    }
+    const pinned = run(0)
+    assert(drift.drawn[i] > 0, 'the faster outer current stretches the contact')
+    const free = run(0.06)
+    assert(free > 5 * pinned)
+    assert(Math.abs(run(0.03) - 0.5 * (pinned + free)) < 1e-7)
+    model.depth[j] = 0.015
+    assert.equal(run(0.06), run(0), 'no extra release up the beach')
+    assert.equal(drift.drawn[i], 0)
+  }
+})
+
+test('a thread crosses deeper return flow and drains tip first as the crest arrives', () => {
+  const pool = sheet(0.088)
+  const { drift, model, front } = pool
+  const j = i - w, k = i + w
+  drift.lip[i] = drift.lip[j] = drift.lip[k] = 0.06
+  drift.drawn[i] = drift.drawn[j] = 0.06
+  for (let t = 0; t < 12; t++) drift.bank(pool, dt)
+  assert(drift.lip[j] > 0.045 && drift.lip[j] > 4 * drift.lip[k])
+  assert.equal(drift.lip[j], drift.lip[i])
+  front[j] = 0.8
+  for (let t = 0; t < 6; t++) {
+    const was = drift.drawn[j]
+    drift.bank(pool, dt)
+    assert(drift.drawn[j] > 0 && drift.drawn[j] < was)
+  }
+  assert(drift.drawn[j] < 0.25 * drift.drawn[i])
+  model.depth[j] = 0.125
+  drift.bank(pool, dt)
+  assert.equal(drift.lip[j], 0)
+  assert(drift.drawn[i] > 0.04)
+  assert(!model.c.some(Boolean))
+})
