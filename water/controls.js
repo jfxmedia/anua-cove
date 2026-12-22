@@ -24,29 +24,6 @@ export function controls(study, game) {
       <small>Frame times in ms · Saved only on this screen</small>
     </div>`,
   )
-  $('benchmark').insertAdjacentHTML(
-    'beforebegin',
-    `
-    <details id="waterTools">
-      <summary>Water tests</summary>
-      <div class="row pixels">
-        <label for="waterView">Jump to</label>
-        <select id="waterView">
-          <option value="cove">Cove</option>
-          <option value="spring">Spring</option><option value="rollers">Breakers</option>
-          <option value="dive">Dive</option><option value="outlet">Estuary</option>
-          <option value="beach">Beach</option><option value="palms">Jungle</option>
-        </select>
-      </div>
-      <div class="row">
-        <span>Water mode</span>
-        <button id="waterMode" title="Switch water (K)" aria-keyshortcuts="K"></button>
-      </div>
-      <button class="action" id="branch" title="Drop or lift the branch (J)" aria-keyshortcuts="J"></button>
-      <button class="action" id="waterCompare">Compare <small>2 × 12 s</small></button>
-    </details>`,
-  )
-
   const selector = $('waterView'),
     score = $('waterScore')
   const mode = $('waterMode'),
@@ -206,7 +183,6 @@ export function controls(study, game) {
       run.label = label
     }
   }
-  $('waterCompare').onclick = compare
   $('stopWater').onclick = () => stop()
   $('dismissWater').onclick = () => {
     score.hidden = true
@@ -241,6 +217,7 @@ export function controls(study, game) {
   labels()
   return {
     branch: updateBranch,
+    compare,
     frame,
     get running() {
       return !!run

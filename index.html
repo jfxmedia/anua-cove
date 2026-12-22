@@ -265,18 +265,38 @@
               <select id="testMode">
                 <option value="cove">Beach performance · 3 × 12 s</option>
                 <option value="motion">Beach movement · 3 × 12 s</option>
+                <option value="water">Water comparison · 2 × 12 s</option>
                 <option value="walk">Coast walk · 40 s</option>
                 <option value="island">Whole island · 90 s</option>
                 <option value="endurance">Island endurance · 15 min</option>
               </select>
               <button id="benchmark"><svg aria-hidden="true"><use href="#play" /></svg>Run</button>
             </div>
-            <details id="data">
-              <summary>Renderer details</summary>
-              <span id="resolution"></span><span id="rates"></span><small id="driver"></small>
-              <small id="textureLimits"></small>
-              <small id="opening"></small>
-            </details>
+            <div class="diagnostics">
+              <details id="waterTools">
+                <summary>Water tests</summary>
+                <div class="row pixels">
+                  <label for="waterView">Jump to</label>
+                  <select id="waterView">
+                    <option value="cove">Cove</option>
+                    <option value="spring">Spring</option><option value="rollers">Breakers</option>
+                    <option value="dive">Dive</option><option value="outlet">Estuary</option>
+                    <option value="beach">Beach</option><option value="palms">Jungle</option>
+                  </select>
+                </div>
+                <div class="row">
+                  <span>Water mode</span>
+                  <button id="waterMode" title="Switch water (K)" aria-keyshortcuts="K"></button>
+                </div>
+                <button class="action" id="branch" title="Drop or lift the branch (J)" aria-keyshortcuts="J"></button>
+              </details>
+              <details id="data">
+                <summary>Renderer details</summary>
+                <span id="resolution"></span><span id="rates"></span><small id="driver"></small>
+                <small id="textureLimits"></small>
+                <small id="opening"></small>
+              </details>
+            </div>
           </div>
           <button class="action" id="install" hidden>
             <svg aria-hidden="true"><use href="#installIcon" /></svg>Install Anua Cove

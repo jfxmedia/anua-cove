@@ -723,7 +723,11 @@ async function main() {
       if (!$('panel').hidden) $('hour').focus({ preventScroll: true })
     },
     reset,
-    benchmark: () => beginTest($('testMode').value),
+    benchmark: () => {
+      const mode = $('testMode').value
+      if (mode === 'water') loaded.study.compare()
+      else beginTest(mode)
+    },
     decline: close,
     localWalk: beginTest,
     shareWalk: (event) => {

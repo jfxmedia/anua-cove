@@ -528,14 +528,23 @@ input[type='range'] {
 #waterLayers label:focus-within {
   outline: 2px solid var(--mint);
 }
-#data {
+.diagnostics {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 16px;
   font-size: 13px;
   overflow-wrap: anywhere;
 }
-#data summary {
+.diagnostics summary {
   color: var(--mint);
   padding: 8px 0;
   cursor: pointer;
+}
+.diagnostics:has(details[open]) {
+  grid-template-columns: 1fr;
+}
+#waterTools .row {
+  margin-block: 4px;
 }
 #data > :not(summary) {
   display: block;
@@ -822,7 +831,7 @@ progress::-webkit-progress-value {
   #playPage .pin {
     min-height: 30px;
   }
-  #data summary {
+  .diagnostics summary {
     padding-block: 5px;
   }
   #playPage .ends {

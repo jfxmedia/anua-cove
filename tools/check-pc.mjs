@@ -93,7 +93,7 @@ try {
   assert.equal(await page.getAttribute('body', 'data-ready'), 'true', await page.locator('#state').textContent())
   assert.deepEqual(visits, ['/pc/'])
   assert.equal(await page.locator('#waterBar').count(), 0)
-  assert(await page.locator('#waterCompare').isHidden())
+  assert(await page.locator('#benchmark').isHidden())
   assert.deepEqual(errors, [])
   const game = await page.evaluate(() => ({
     api: document.querySelector('#resolution').textContent,

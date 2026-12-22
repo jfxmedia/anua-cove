@@ -51,6 +51,7 @@ try {
   assert.equal(await page.locator('#waterBar').count(), 0)
   async function waterAction(id) {
     assert(await page.locator(id).isHidden())
+    await page.locator('#gear').tap()
     await page.locator('#settings').tap()
     if (!(await page.locator('#waterTools').evaluate((el) => el.open)))
       await page.locator('#waterTools summary').tap()
@@ -73,10 +74,17 @@ try {
   await page.keyboard.press('k')
   assert.equal(await page.evaluate(() => anua.study.active), false)
   await page.keyboard.press('k')
-  await waterAction('#waterCompare')
+  async function compare() {
+    await page.tap('#gear')
+    await page.tap('#settings')
+    await page.selectOption('#testMode', 'water')
+    await page.tap('#benchmark')
+    assert(await page.evaluate(() => anua.study.running))
+  }
+  await compare()
   await page.keyboard.press('Escape')
   assert.equal(await page.evaluate(() => anua.study.running), false)
-  await waterAction('#waterCompare')
+  await compare()
   for (const [index, name] of ['original', 'enhanced'].entries()) {
     for (const [ms, label] of [
       [0, 'warm'],
@@ -106,6 +114,7 @@ try {
   await page.evaluate(() => anua.advance(0.02))
   await save('portrait')
   await page.locator('#dismissWater').tap()
+  await page.tap('#gear')
   await page.locator('#settings').tap()
   await page.locator('#waterTools').scrollIntoViewIfNeeded()
   await save('gear')

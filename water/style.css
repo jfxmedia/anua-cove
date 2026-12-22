@@ -10,18 +10,6 @@
   white-space: nowrap;
   pointer-events: auto;
 }
-#waterTools {
-  margin-top: 8px;
-}
-#waterTools summary {
-  cursor: pointer;
-  background: #ffffff15;
-  padding: 12px 15px;
-  border-radius: 12px;
-}
-#waterTools .row {
-  margin-top: 8px;
-}
 #waterMode {
   min-height: 40px;
   min-width: 108px;

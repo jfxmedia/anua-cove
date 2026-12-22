@@ -130,7 +130,7 @@ async function persist(touch, percent) {
           const r = item.getBoundingClientRect()
           return r.top >= box.top && r.bottom <= box.bottom && r.left >= box.left && r.right <= box.right
         })
-        return fit && el.scrollWidth <= el.clientWidth + 1
+        return fit && el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1
       }),
     )
   }

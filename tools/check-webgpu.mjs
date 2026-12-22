@@ -108,7 +108,7 @@ try {
   assert((await page.evaluate(() => anua.study.waves.dispatches)) > 0)
   assert.equal(await page.locator('#waterBar').count(), 0)
   assert(await page.locator('#branch').isHidden())
-  assert(await page.locator('#waterCompare').isHidden())
+  assert(await page.locator('#benchmark').isHidden())
   assert(await page.locator('#telemetry').isHidden())
   assert(await page.locator('#settings').isHidden())
   assert.equal(await page.locator('#run').isVisible(), touch)
@@ -116,6 +116,9 @@ try {
   await page.locator('#settings').click()
   assert(await page.locator('#panel').isVisible())
   assert.equal(await page.locator('#mobileGraphics').isVisible(), touch)
+  await page.click('#waterTools summary')
+  assert(await page.locator('#waterView').isVisible())
+  await page.click('#waterTools summary')
   await page.click('#data summary')
   assert(await page.locator('#resolution').isVisible())
   await page.click('#data summary')
@@ -378,12 +381,19 @@ try {
   assert(await page.evaluate(() => !!anua.view.swash.sand.roller.front))
   console.log('Particle simulation shutdown and live restart passed')
   await page.keyboard.press('m')
-  const modes = ['cove', 'motion', 'walk', 'island', 'endurance']
+  const modes = ['cove', 'motion', 'water', 'walk', 'island', 'endurance']
   assert.deepEqual(await page.locator('#testMode option').evaluateAll((items) => items.map((o) => o.value)), modes)
   for (const mode of modes) {
     await page.selectOption('#testMode', mode)
     assert(await page.locator('#running').isHidden())
     await page.click('#benchmark')
+    if (mode === 'water') {
+      assert(await page.evaluate(() => anua.study.running))
+      await page.click('#stopWater')
+      assert(!(await page.evaluate(() => anua.study.running)))
+      await page.keyboard.press('m')
+      continue
+    }
     assert(await page.locator('#running').isVisible())
     await page.click('#stopWalk')
     const category = mode === 'walk' ? 'Walk' : mode === 'motion' || mode === 'cove' ? 'Beach test' : 'Island test'
@@ -391,7 +401,7 @@ try {
     await page.keyboard.press('m')
   }
   await page.keyboard.press('Escape')
-  console.log('All five auto tests started and stopped from Settings')
+  console.log('All six auto tests started and stopped from Settings')
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
   assert.deepEqual(errors, [])
   console.log('WebGPU island passed on', await page.evaluate(() => anua.driver))
