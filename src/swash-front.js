@@ -58,20 +58,18 @@ float lipLift(float depth,float air,float rise,float lip){
 `
 
 export const filmShapeGLSL = `
-// Dense bubbles overlap through the turn. As the current draws the
-// film out, first open the shoulders, then the spine. The material
-// coordinates and order of rupture are shared with the sand shadow.
+// Preserve the dense root of a stretched patch. Its thinner shoulders
+// open first. The sand shadow follows the same order of breakup.
 float lipLayers(float lip,float drawn){
  float pull=smoothstep(.13,.68,drawn);
- float core=smoothstep(.026,.315+.31*pull,lip);
- return core*(1.-.77*pull*(1.-smoothstep(.12,.63,lip)));
+ float core=smoothstep(.026,.30+.28*pull,lip);
+ return core*(1.-.85*pull*(1.-smoothstep(.17,.52,lip)));
 }
-// Once a wall is only one bubble thick it can still span the gap
-// between two thicker knots. Use the stretched share to support the
-// last narrow walls of the same pattern, without raising another lip.
+// A loose tail thins towards its tip. Reserve the broad, continuous
+// cover for a substantial amount of stretched foam.
 float threadPacking(float lip,float drawn){
  float thread=lip*drawn;
- return .66*thread/(.006+thread);
+ return .69*thread/(.0035+thread);
 }
 // Convert the local air column to coverage before sampling the web.
 // Use the same rule on an incoming sheet and in backwash. Only air in
@@ -80,11 +78,17 @@ float threadPacking(float lip,float drawn){
 float filmPacking(float air,float depth,float impact,float raft,float fresh,float layers,float threads){
  float wet=smoothstep(.0006,.005,depth);
  float supply=max(air,raft*.34)*(.38+.62*smoothstep(.0,.032,depth));
- float carried=max(threads,.85*supply/(.19+supply));
- float breaking=max(smoothstep(.018,.84,impact),.71*fresh);
- // A packed edge stays opaque across the turn. Thin the *walls* in
- // material space as it stretches, leaving water in the openings.
- return wet*mix(mix(carried,.94,breaking),.995,layers);
+ // A stretched patch rides over the deeper return channel. Several
+ // layers bridge its centre. Small openings part the thinner ends.
+ float sheet=.87*supply/(.23+supply)*smoothstep(.004,.057,supply);
+ float channel=smoothstep(.036,.085,depth);
+ float carried=max(sheet,threads);
+ float support=smoothstep(.16,.62,threads)*channel;
+ carried+=support*(1.-carried)*(.53+.47*sheet);
+ // The pressure pulse can precede the aerated water. It can pack a
+ // real roller tightly, but cannot put a fringe on a clear wave.
+ float breaking=max(smoothstep(.11,.54,impact),.74*fresh)*smoothstep(.012,.095,supply);
+ return wet*mix(mix(carried,.99,breaking),.995,layers);
 }
 // Alpha in the one-metre tile ranks the order in which the holes close.
 // The distribution is approximately normal. Blur the threshold with

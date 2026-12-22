@@ -300,6 +300,82 @@ test('the wet end slips along a stone while the packed base clings', () => {
   }
 })
 
+test('contact holds dense foam through a slow turn, then a faster current strips the base', () => {
+  const pool = sheet(0.03)
+  const { drift, model, solid } = pool
+  const j = i - 1
+  solid[i + 1] = 1
+  model.bed[i + 1] = 0.1
+  model.depth[i + 1] = 0
+  // Measure mobility relative to the current so speed alone cannot
+  // account for the change in adhesion.
+  const mobility = (amount, speed) => {
+    drift.reset()
+    drift.lip[i] = amount
+    model.u[i] = -speed
+    drift.bank(pool, dt)
+    return drift.lip[j] / (amount * speed * dt / pool.dx)
+  }
+  const slow = mobility(0.6, 0.22)
+  assert(slow > 0 && slow < 0.5 * mobility(0.06, 0.22))
+  assert(mobility(0.6, 0.9) > 2 * slow)
+  model.u.fill(0)
+  for (let t = 0; t < 600; t++) drift.bank(pool, dt)
+  assert(!drift.lip.some(Boolean), 'a wet stone cannot keep a permanent ring')
+})
+
+test('a loose end outruns the stack only into deeper water with a single diagonal budget', () => {
+  const pool = sheet(0.02)
+  const { drift, model } = pool
+  const x = i + 1, z = i - w
+  const move = (speed, drawn) => {
+    drift.reset()
+    drift.lip[i] = 0.06
+    drift.drawn[i] = drawn
+    model.u[i] = speed
+    model.v[i] = -speed
+    drift.bank(pool, dt)
+    assert(drift.drawn.every((a, k) => a >= 0 && a <= drift.lip[k]))
+    assert(Math.abs(drift.lip.reduce((sum, x) => sum + x, 0) * (1 + dt * 0.36) - 0.06) < 1e-7)
+    return [drift.lip[x], drift.lip[z]]
+  }
+  model.depth[x] = 0.03
+  const stack = move(0.24, 0)
+  const loose = move(0.24, 0.06)
+  assert(loose[0] > 1.3 * stack[0] && loose[1] === stack[1])
+  model.depth[z] = 0.03
+  const fast = move(1.4, 0.06)
+  assert(fast[0] === fast[1] && fast[0] < 0.03)
+  assert(drift.lip[i] < 1e-6)
+})
+
+test('only a moving tail rides beyond the swash and sinks as the face lifts through it', () => {
+  const pool = sheet(0.14)
+  const { drift, model } = pool
+  pool.dt = 1 / 120
+  const run = (rise, speed, amount) => {
+    drift.reset()
+    drift.film[i] = 0.12
+    drift.lip[i] = 0.18
+    drift.drawn[i] = amount
+    model.head[i] = model.depth[i] - rise * pool.dt
+    model.u[i] = speed
+    // The next cell is shallow enough to expose a leaking film.
+    model.depth[i + 1] = 0.079
+    drift.bank(pool, dt)
+    assert(!drift.film.some(Boolean))
+    assert.equal(drift.drawn[i], drift.lip[i])
+    return drift.drawn[i]
+  }
+  const retreat = run(-0.05, 0.18, 0.06)
+  const lifted = run(0.3, 0.18, 0.06)
+  assert(retreat > 0.04 && retreat < 0.06 && lifted > 0 && lifted < retreat)
+  assert.equal(run(0, 0, 0.06), 0)
+  assert.equal(run(0, 0.18, 0), 0)
+  model.depth[i] = 0.18
+  assert.equal(run(0, 0.18, 0.06), 0)
+})
+
 test('a thread crosses deeper return flow and drains tip first as the crest arrives', () => {
   const pool = sheet(0.088)
   const { drift, model, front } = pool

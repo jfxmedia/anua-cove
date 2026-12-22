@@ -1,4 +1,5 @@
 import { smooth } from './coast.js'
+import { tailDepth } from './foam-drift.js'
 import { meetingDrift, opposedSpeed } from './beach-flow.js'
 
 // Restore part of a short jump smeared over several cells by the hydrostatic
@@ -89,7 +90,7 @@ export class SurfaceRoller {
     for (let i = w + 1; i < n - w - 1; i++) {
       // Blue shares the signed face atlas. It survives reversal even
       // when the red and green pressure corrections have both stopped.
-      if (lip[i] > 0 && depth[i] >= 0.0025 && depth[i] < 0.12 && weight[i] === 1) {
+      if (lip[i] > 0 && depth[i] >= 0.0025 && depth[i] < tailDepth && weight[i] === 1) {
         // A dense film supports more overlapping walls in the deeper
         // return flow. Resolve once per wet cell for the mesh, caps and
         // shadow. Keep transported packing and air budgets unchanged.
