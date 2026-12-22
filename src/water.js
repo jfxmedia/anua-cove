@@ -303,11 +303,12 @@ void main(){
  vec4 raft=vec4(0.);
  vec2 solved=vec2(0.);
  vec4 paths=vec4(0.);
+ float distort=0.;
 
  if(pool>0.){
    solved=basin(p).ba;
-   float undisturbed=beachFlow*(1.-smoothstep(.068,.12,column));
-   raft=raftField(p+scatter.xy*(.037*(1.-undisturbed)));
+   distort=1.-beachFlow*(1.-smoothstep(.068,.12,column));
+   raft=raftField(p+scatter.xy*(.037*distort));
    history.g=mix(history.g,solved.x,pool);
    float bore=0.;
    if(beachFlow>0.){
@@ -483,7 +484,9 @@ void main(){
  }
  float pinnedTip=heldTip*(1.-pull);
  float inflow;
- float lip=lipPacking*exposure*lipContact;
+ // A floating stack rides up with the swell. Submerge it when the
+ // breaking front actually reaches this part of the returning film.
+ float lip=lipPacking*lipContact*max(exposure,1.-smoothstep(.03,.42,solved.y));
  vec4 toe=swashFront(bedX,bedY,waterDepth,column,velocity,pulse.y,gl_FrontFacing?sand:0.,grain,pinnedTip,lip,inflow);
  slope+=toe.xy;
  // Follow the reconstructed face with the light. The bed and wet-edge
@@ -678,9 +681,10 @@ void main(){
  // instantaneous speed again would pull the entire web on each impact.
  vec2 slip=slide*(1.-beachFlow);
  vec2 current=p+filmMotion*(-.17*shear+.14*a+.044*b)-.19*slip+.215*rebound;
- // Resolve foam clumps in the narrow inlet where they are pushed
- // around the sides of small ledges. Fine bubbles break up their edges.
- if(pool>0.)raft=mix(raft,raftField(p+.032*a+.015*b+scatter.xy*.03),.44);
+ // The solved swash already bends the film around obstacles. Keep its
+ // undistorted sample in the shallows and reserve the second lookup
+ // for rougher water and the rocky inlet.
+ if(distort>0.)raft=mix(raft,raftField(p+.032*a+.015*b+scatter.xy*.03),.44*distort);
  // Submerged air still scatters light above. Only exposed history can
  // draw a surface film.
  history.g*=exposure;
@@ -954,6 +958,7 @@ void main(){
  // The directional change in height shades only the white material.
  float shape=resolvedWeb*max(fringe,surfaceAir);
  vec2 ridgeSlope=vec2(0.);
+ float capShade=0.;
  if(shape>.002 || bridge>.002){
    ridgeSlope=(dy.yx*dh.x-dx.yx*dh.y)*vec2(1.,-1.)*sign(area)/max(abs(area),1.e-10);
    ridgeSlope*=inversesqrt(1.+2.5*dot(ridgeSlope,ridgeSlope));
@@ -963,6 +968,7 @@ void main(){
    float facing=dot(crestNormal,sun)-sun.y;
    float slopeShade=dot(ridgeSlope,ridgeSlope);
    float shade=max(.27,1.+shape*(.92*facing-(.21+.38*webWeight)*slopeShade));
+   capShade=webWeight*max(0.,1.-shade);
    white*=shade;
    caps*=shade;
  }
@@ -1014,7 +1020,9 @@ void main(){
      // Use the moving dome height so pits and glints travel together.
      float cavity=webWeight*smoothstep(.13,.41,cell.b);
      vec3 inside=.21*fill+ivory*(.035+.48*max(.0,-side)+.76*light.y);
-     crown=mix(crown,inside,cavity);
+     // The cap and the underlying wall share a sheltered side. Keep a
+     // cool fill in the troughs even where individual bubbles resolve.
+     crown=mix(crown,inside,cavity)*(1.-vec3(.73,.64,.52)*capShade);
      float capDetail=nearFilm*surfaceAir;
      // Wall coverage blends to the mean before the last highlights fade.
      vec2 wallCover=min(vec2(1.,1.33),vec2(1.25,1.41)*opacity);

@@ -261,6 +261,7 @@ test('an advancing film lifts resolved caps without moving the solved surface', 
     assert(pool.model.depth.every(d => Math.abs(d - 0.02) < 1e-6))
   }
   pool.drift.lip.fill(0.8)
+  pool.roller.shape(pool)
   draw(0.4)
   assert(Math.abs(mesh.geometry.attributes.parcel.getY(0) - 0.048) < 1e-6)
   assert(pool.model.depth.every(d => Math.abs(d - 0.02) < 1e-6))

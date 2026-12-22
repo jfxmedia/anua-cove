@@ -266,23 +266,28 @@ export class StoneProfile {
         }
     }
   }
-  // The roaming cells span 2×2 or 3×3 scan pixels. Average the displaced
-  // column over the actual footprint so a narrow obstacle between cell
-  // centres can turn a sheet, without making every grazed cell a tall wall.
-  bedAt(x, z, width, ground) {
+  // The moving bed uses the mean displaced column. Both beach grids
+  // also need the highest tip for the surface film between cell centres.
+  bedAt(x, z, width, ground, peaks, index) {
     const { left, south, ppm, w, h, bytes } = this
     const size = Math.round(width * ppm)
     const col = Math.round((x - left) * ppm - size / 2)
     const row = Math.round((z - south) * ppm - size / 2)
-    let displaced = 0
+    let displaced = 0, peak = 0
     for (let j = Math.max(0, row); j < Math.min(h, row + size); j++) {
       for (let i = Math.max(0, col); i < Math.min(w, col + size); i++) {
         const k = 2 * (j * w + i)
         if (!bytes[k] || (bytes[k] - 128) / 254 >= 0.38) continue
-        displaced += Math.max(0, (bytes[k + 1] - 128) / 254 - ground)
+        const height = Math.max(0, (bytes[k + 1] - 128) / 254 - ground)
+        displaced += height
+        peak = Math.max(peak, height)
       }
     }
-    return ground + displaced / (size * size)
+    const average = displaced / (size * size)
+    // A narrow tip can catch a skin of bubbles above the displaced
+    // column. Ignore grazes and keep this maximum out of the water bed.
+    if (peaks) peaks[index] = average > 0.006 && peak > 0.018 ? peak : 0
+    return ground + average
   }
   at(x, z) {
     const a = Math.floor((x - this.left) * this.ppm),

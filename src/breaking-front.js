@@ -75,7 +75,9 @@ function surfaceCaps(pool, clusters, at) {
     // Match lipLift in swash-front.js where the thin roll leaves the bore.
     const span = smooth(0.004, 0.014, depth) * (1 - smooth(0.021, 0.052, depth))
     const advancing = span && air > 0.025 ? smooth(0.012, 0.097, pool.sample(pool.rise, x, z)) : 0
-    const packed = pool.sample(pool.drift.lip, x, z)
+    const face = pool.roller.relief
+    const packed = ((1 - v) * ((1 - u) * face[4 * j + 2] + u * face[4 * j + 6]) +
+      v * ((1 - u) * face[4 * k + 2] + u * face[4 * k + 6])) / 255
     const stack = smooth(0.004, 0.012, depth) * (1 - smooth(0.026, 0.066, depth))
     const lip = max(min(0.018, 0.94 * depth) * advancing * smooth(0.025, 0.23, air) * span,
       min(0.028, 1.75 * depth) * stack * smooth(0.045, 0.57, packed))
