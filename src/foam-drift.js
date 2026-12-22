@@ -60,6 +60,8 @@ export class FoamDrift {
     // This is an optical property of the film, not another air reservoir.
     this.lip = new Float32Array(n)
     this.nextLip = new Float32Array(n)
+    // Static survey, metres above the bed within a flowing cell.
+    this.peaks = new Float32Array(n)
     this.delta = new Float64Array(n)
     this.fields = fields(n)
     this.next = fields(n)
@@ -149,7 +151,7 @@ export class FoamDrift {
   bank(pool, dt) {
     const { w, dx, solid, weight, model } = pool
     const { n, depth, u, v, c, bed } = model
-    const { film, delta, slip, lip, nextLip } = this
+    const { film, delta, slip, lip, nextLip, peaks } = this
     delta.fill(0)
     nextLip.fill(0)
     for (let i = w + 1; i < n - w - 1; i++) {
@@ -158,11 +160,12 @@ export class FoamDrift {
       if ((!coating && c[i] < 0.035) || solid[i] || weight[i] < 1) continue
       const d = depth[i]
       if (d < 0.0025 || d > 0.12 || i % w === 0 || i % w === w - 1) continue
-      // A wet contact line resists sliding along the face. Flow away
-      // from the face can still peel the full width off the stone.
+      // A wet contact line resists sliding along the face. The surface
+      // film is free to leave, but the stack peels off more slowly.
       const wallX = solid[i - 1] || solid[i + 1]
       const wallZ = solid[i - w] || solid[i + w]
-      if (!coating && !wallX && !wallZ) continue
+      const tip = peaks[i] && !wallX && !wallZ ? smooth(-0.004, 0.015, peaks[i] - d) : 0
+      if (!coating && !wallX && !wallZ && !tip) continue
       // Pull weak films apart under shear even when area stays constant.
       // Use the difference between the principal strain rates. Uniform
       // expansion already dilutes coverage through the outgoing flux.
@@ -181,6 +184,9 @@ export class FoamDrift {
       const speedSum = Math.abs(u[i]) + Math.abs(v[i])
       const step = travel / Math.max(1, travel * speedSum)
       let left = packed
+      // A pebble narrower than a cell intercepts part of the passing
+      // sheet. Resolved walls intercept only the incident normal flux.
+      let caught = tip * step * speedSum
       // A retreating wet edge can sweep across a cell before its last
       // shallow water drains. Release a larger fraction of the stack
       // into deeper neighbours as the supporting sheet thins. Bound
@@ -199,6 +205,7 @@ export class FoamDrift {
           const height = bed[j] - bed[i]
           const block = Math.min(1, Math.max(0, (height + 0.018 - depth[j]) / 0.05))
           delta[i] += fraction * block * Math.max(0, c[i] - 0.035) * 4.8 * (1 - film[i])
+          caught += fraction * block * smooth(-0.018, 0.022, height - d)
         } else if (coating && weight[j] === 1 && depth[j] >= 0.0025) {
           const along = axis ? wallX && !wallZ : wallZ && !wallX
           const mobility = along ? 0.18 : 1
@@ -208,11 +215,16 @@ export class FoamDrift {
           delta[j] += amount
           if (packed) {
             const move = depth[j] > d ? Math.abs(speed) * sweep * mobility : share
-            const swept = move * packed
+            const peel = !along && (wallX || wallZ) ? 0.48 : 1 - 0.85 * tip
+            const swept = move * packed * peel
             nextLip[j] += swept
             left -= swept
           }
         }
+      }
+      if (caught && c[i] > 0.04) {
+        const load = smooth(0.04, 0.22, c[i]) * smooth(0.0025, 0.012, d)
+        left += Math.max(0, load - packed) * Math.min(1, 3 * caught)
       }
       if (left > 0) nextLip[i] += left
     }
@@ -226,7 +238,11 @@ export class FoamDrift {
       // and submerge the remnants where the next bore crosses them.
       if (nextLip[i] >= 0.002) {
         const d = depth[i]
-        const loss = 0.36 + 0.68 * (1 - smooth(0.003, 0.012, d)) + 90 * Math.max(0, d - 0.035)
+        // A dense bank can float in a deeper sheet than the thin toe.
+        // Its support washes out as the film spreads or the bore covers it.
+        const support = smooth(0.008, 0.09, film[i])
+        const loss = 0.36 + 0.68 * (1 - smooth(0.003, 0.012, d)) +
+          90 * Math.max(0, d - 0.035 - 0.06 * support)
         if (d < 0.12) lip[i] = Math.min(1, nextLip[i]) / (1 + dt * loss)
       }
       if (!film[i] && !delta[i]) continue

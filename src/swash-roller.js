@@ -82,15 +82,19 @@ export class SurfaceRoller {
     const { w, solid, weight, base, waterline, rise, breaking, front, model, drift } = pool
     const { depth, bed, n, u, v } = model
     const { relief, air } = this
-    const { lip } = drift
+    const { lip, film } = drift
     relief.fill(0, 4 * this.firstRow * w, 4 * this.endRow * w)
     let start = n
     let end = -1
     for (let i = w + 1; i < n - w - 1; i++) {
       // Blue shares the signed face atlas. It survives reversal even
       // when the red and green pressure corrections have both stopped.
-      if (lip[i] > 0 && depth[i] >= 0.0025 && depth[i] < 0.12) {
-        relief[4 * i + 2] = Math.round(255 * lip[i])
+      if (lip[i] > 0 && depth[i] >= 0.0025 && depth[i] < 0.12 && weight[i] === 1) {
+        // A dense film supports more overlapping walls in the deeper
+        // return flow. Resolve once per wet cell for the mesh, caps and
+        // shadow. Keep transported packing and air budgets unchanged.
+        const bank = smooth(0.02, 0.095, film[i]) * smooth(0.02, 0.055, depth[i])
+        relief[4 * i + 2] = Math.round(255 * min(1, lip[i] * (1 + 3.25 * bank)))
         start = min(start, i)
         end = max(end, i)
       }
@@ -119,6 +123,24 @@ export class SurfaceRoller {
         relief[4 * j + 1] += q
         start = min(start, i, j)
         end = max(end, i, j)
+      }
+    }
+    // Extend packing one face under the mesh so filtering against an
+    // empty texel doesn't leave a clear gap. Never relay a copy across
+    // a stone or carry it back into the simulation.
+    const first = start - w, last = end + w
+    for (let r = 0; r < pool.rock.length; r++) {
+      const i = pool.rock[r]
+      if (i < first || i > last || depth[i] >= 0.03 || weight[i] < 1) continue
+      const a = 4 * i + 2
+      const bank = max(
+        solid[i - 1] ? 0 : relief[a - 4], solid[i + 1] ? 0 : relief[a + 4],
+        solid[i - w] ? 0 : relief[a - 4 * w], solid[i + w] ? 0 : relief[a + 4 * w],
+      )
+      if (bank > 0) {
+        relief[a] = Math.round(bank * (1 - smooth(0.004, 0.03, depth[i])))
+        start = min(start, i)
+        end = max(end, i)
       }
     }
     this.firstRow = Math.floor(start / w)

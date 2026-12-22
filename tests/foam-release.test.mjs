@@ -139,3 +139,72 @@ test('a thin retreating lip peels into deeper wet cells without crossing dry or 
   assert(drained(0.003) > 2 * drained(0.015))
   assert.equal(drained(0.003, true), 0)
 })
+
+test('only aerated current into an exposed wall packs a bank that peels away in stages', () => {
+  for (const step of [1, -1, w, -w]) {
+    const pool = sheet(0.06)
+    const { model, drift } = pool
+    const { lip } = drift
+    const rock = i + step
+    const normal = Math.abs(step) === 1 ? model.u : model.v
+    const tangent = normal === model.u ? model.v : model.u
+    const tick = () => drift.bank(pool, dt)
+    pool.solid[rock] = 1
+    model.bed[rock] = 0.1
+    model.depth[rock] = 0
+    normal[i] = Math.sign(step) * 0.55
+    tick()
+    assert(!lip.some(Boolean), 'clear approach')
+    model.c[i] = 0.4
+    model.depth[rock] = 0.15
+    tick()
+    assert(!lip.some(Boolean), 'overtopped rock')
+    model.depth[rock] = 0
+    normal[i] = 0
+    tangent[i] = 0.55
+    tick()
+    assert(!lip.some(Boolean), 'parallel flow')
+    tangent[i] = 0
+    normal[i] = Math.sign(step) * 0.55
+    for (let k = 0; k < 8; k++) tick()
+    assert(lip[i] > 0.8 && lip[rock] === 0)
+    normal[i] = model.c[i] = 0
+    for (let k = 0; k < 30; k++) tick()
+    const held = lip[i]
+    assert(held > 0.5 && held < 0.8)
+    normal[i] = normal[i - step] = -Math.sign(step) * 0.45
+    const before = structuredClone(model)
+    for (let k = 0; k < 5; k++) tick()
+    assert.deepEqual(structuredClone(model), before)
+    assert(lip[i] > lip[i - step] && lip[i - step] > lip[i - 2 * step] && lip[i - 2 * step] > 0)
+    assert(lip.reduce((sum, x) => sum + x, 0) < held)
+    model.depth[i - 2 * step] = 0.13
+    tick()
+    assert(lip[i] > 0 && lip[i - step] > 0 && lip[i - 2 * step] === 0)
+    model.depth.fill(0)
+    tick()
+    assert(!lip.some(Boolean))
+  }
+})
+
+test('a scanned tip in a flowing cell holds part of a passing lip without damming the sheet', () => {
+  const pool = sheet(0.018)
+  const { drift, model } = pool
+  drift.peaks[i] = 0.04
+  model.v[i] = 0.5
+  const tick = () => drift.bank(pool, dt)
+  tick()
+  assert(!drift.lip.some(Boolean), 'no white outline')
+  model.c[i] = 0.4
+  model.depth[i] = 0.055
+  tick()
+  assert(!drift.lip.some(Boolean), 'submerged')
+  model.depth[i] = 0.018
+  const before = structuredClone(model)
+  for (let k = 0; k < 6; k++) tick()
+  assert.deepEqual(structuredClone(model), before)
+  assert(drift.lip[i] > 0.7 && drift.lip[i + w] > 0 && drift.lip[i - w] === 0)
+  drift.reset()
+  assert(!drift.lip.some(Boolean))
+  assert.equal(drift.peaks[i], Math.fround(0.04))
+})

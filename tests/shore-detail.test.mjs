@@ -62,9 +62,12 @@ test('a thin ledge between sample centres displaces only its share of a moving c
     z = 20.0625
   stone.capture(box, new T.Matrix4().makeTranslation(x + 1 / 24, 0, z))
   assert.equal(stone.at(x, z), null)
-  const y = stone.bedAt(x, z, 0.125, -0.05)
+  const peak = new Float32Array(1)
+  const y = stone.bedAt(x, z, 0.125, -0.05, peak, 0)
   assert(Math.abs(y) < 0.002)
-  assert.equal(stone.bedAt(x - 0.125, z, 0.125, -0.05), -0.05)
+  assert(Math.abs(peak[0] - 0.15) < 0.002)
+  assert.equal(stone.bedAt(x - 0.125, z, 0.125, -0.05, peak, 0), -0.05)
+  assert.equal(peak[0], 0)
 })
 
 test('local refinement leaves a watertight boundary and reuses the mesh on camera turns', () => {

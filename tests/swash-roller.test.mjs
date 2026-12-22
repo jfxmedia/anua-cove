@@ -21,6 +21,33 @@ function conserved(before, after) {
   assert(after.energy <= before.energy + 1e-12)
 }
 
+test('a wet bank reaches the mesh at a stone without spreading through it or onto dry sand', () => {
+  const pool = new TidePool({ at: () => null }, false, sandBounds)
+  const { roller, drift, model, w } = pool
+  const i = pool.index(-1, 0)
+  const blue = (k) => roller.relief[4 * k + 2]
+  pool.rock.push(i - w, i - 2 * w)
+  pool.solid[i - w] = pool.solid[i - 2 * w] = 1
+  model.depth.fill(0)
+  model.depth[i] = 0.06
+  drift.lip[i] = 0.12
+  roller.shape(pool)
+  const thin = blue(i)
+  drift.film[i] = 0.1
+  roller.shape(pool)
+  assert(blue(i) > thin && blue(i - w) === blue(i))
+  assert.equal(blue(i - 2 * w), 0)
+  assert.equal(drift.lip[i - w], 0)
+  assert.equal(roller.firstRow, Math.floor(i / w) - 1)
+  model.depth[i - w] = 0.045
+  roller.shape(pool)
+  assert.equal(blue(i - w), 0)
+  model.depth[i] = model.depth[i - w] = 0
+  roller.shape(pool)
+  assert(!roller.relief.some(Boolean))
+  pool.dispose()
+})
+
 test('one breaking face moves relief forward with a bounded contribution from wet backwash', () => {
   const pool = new TidePool({ at: () => null }, false, sandBounds)
   const { model, waterline, roller, w } = pool

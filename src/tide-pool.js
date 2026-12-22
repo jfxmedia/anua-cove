@@ -110,6 +110,7 @@ export class TidePool {
     const { bounds, model, w, h, dx, inlets } = this
     const { left, south } = bounds
     const { n, bed } = model
+    const peaks = this.drift?.peaks
     this.mouth.length = this.rock.length = 0
     for (let i = 0; i < n; i++) {
       const a = i % w,
@@ -127,12 +128,17 @@ export class TidePool {
         }
         // Exposed ledges can be overtopped. High scan columns are walls.
         let top = y
-        if (bounds.roaming && this.profile.bedAt) top = this.profile.bedAt(x, z, dx, y)
+        // Keep the fixed bed at its centre sample. The peak above
+        // either bed affects only the passing surface film.
+        if (peaks) peaks[i] = 0
+        const average = peaks && this.profile.bedAt?.(x, z, dx, y, peaks, i)
+        if (bounds.roaming && average != null) top = average
         else {
           const stone = this.profile.at(x, z)
           if (stone && stone[0] < 0.38) top = max(y, stone[1])
         }
         this.solid[i] = +(top > y + 0.012)
+        if (peaks) peaks[i] = this.solid[i] ? 0 : max(0, peaks[i] - (top - y))
         bed[i] = top > 0.36 && this.solid[i] ? 1 : top
       }
       if (this.solid[i]) this.rock.push(i)
@@ -240,7 +246,8 @@ export class TidePool {
     ]
     const offset = az * w + ax
     const balance = this.stats.exchange - model.volume()
-    for (const field of [...fields, model.bed, this.base, this.solid, this.permeability, this.inlets])
+    const survey = [model.bed, this.base, this.solid, this.permeability, this.inlets, this.drift.peaks]
+    for (const field of [...fields, ...survey])
       field.copyWithin(max(0, -offset), max(0, offset))
     this.survey(ax, az, fields)
     // Count the net volume entering and leaving the moving window once.
