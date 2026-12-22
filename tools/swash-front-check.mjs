@@ -213,21 +213,50 @@ export async function checkSwashFront(page) {
         // the wall and the opening on either side of the same pattern.
         float lip=float(i)/255.;
         float tail=threadPacking(lip,.8);
-        float load=filmPacking(0.,.09,0.,0.,0.,0.,tail);
+        float load=filmPacking(0.,.03,0.,0.,0.,0.,tail);
         value=vec4(load,threadPacking(lip,0.),perforatedFilm(load,1.2,.006).x,
                    perforatedFilm(load,-1.2,.006).x);
       }
+      if(k==38){
+        // Sweep a pressure pulse across clear water, a trace of air,
+        // and the same face after a real break has supplied bubbles.
+        float pulse=float(i)/127.;
+        float clear=filmPacking(0.,.065,pulse,0.,0.,0.,0.);
+        float trace=filmPacking(.004,.065,pulse,0.,0.,0.,0.);
+        float roll=filmPacking(.16,.065,pulse,0.,0.,0.,0.);
+        value=vec4(clear,trace,roll,perforatedFilm(clear,2.7,.003).x);
+      }
+      if(k==39){
+        // The same stretched patch in the return channel can bridge
+        // small gaps, but even a thick centre keeps a clear window.
+        float tail=threadPacking(float(i)/255.,.8);
+        float load=filmPacking(0.,.09,0.,0.,0.,0.,tail);
+        value=vec4(load,tail,perforatedFilm(load,1.2,.006).x,perforatedFilm(load,-1.8,.006).x);
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 38)
+  const rows = await readProfiles(page, shader, 40)
+  const arrival = rows[38]
+  for (let i = 0; i < arrival.length; i += 4) {
+    const [clear, trace, roll, fleck] = arrival.slice(i, i + 4)
+    assert(clear === 0 && trace === 0 && fleck === 0)
+    if (i) assert(roll >= arrival[i - 2])
+  }
+  assert(arrival.at(-2) > .95)
   const thread = rows[37]
+  const channel = rows[39]
   assert(thread.slice(0, 4).every(v => v === 0))
+  assert(channel.slice(0, 4).every(v => v === 0))
   for (let i = 4; i < thread.length; i += 4) {
     const [cover, fresh, wall, hole] = thread.slice(i, i + 4)
     assert(cover >= thread[i - 4] && cover < .7)
     assert(fresh === 0 && hole === 0)
     if (i >= 4 * 4) assert(wall > .95)
+    const [root, loose, bank, gap] = channel.slice(i, i + 4)
+    assert(root >= channel[i - 4] && root >= cover && loose === cover && root < .86)
+    assert(bank >= wall && gap === 0)
   }
+  assert(channel.at(-4) > .8)
   const stretched = rows[36]
   for (let i = 0; i < stretched.length; i += 4) {
     const [core, shoulder, end, bare] = stretched.slice(i, i + 4)

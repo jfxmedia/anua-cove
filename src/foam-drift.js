@@ -9,6 +9,10 @@ export const driftPeriod = 0.75
 // between this sheet and submerged tracer uses this length scale.
 export const bubbleLayer = 0.008
 
+// Only moving, stretched foam can ride beyond the 12 cm swash layer.
+// Fade its last few centimetres as it slides under the rising face.
+export const tailDepth = 0.17
+
 export const beachPathsGLSL = `
 // The solved beach packs two displacements and the instantaneous velocity
 // alongside the water height. Linear texture filtering works on both bytes.
@@ -166,7 +170,9 @@ export class FoamDrift {
       const coating = film[i] || packed
       if ((!coating && c[i] < 0.035) || solid[i] || weight[i] < 1) continue
       const d = depth[i]
-      if (d < 0.0025 || d > 0.12 || i % w === 0 || i % w === w - 1) continue
+      if (d < 0.0025 || i % w === 0 || i % w === w - 1) continue
+      const deep = d >= 0.12
+      if (deep && (!drawn[i] || d >= tailDepth)) continue
       // A wet contact line resists sliding along the face. The surface
       // film is free to leave, but the stack peels off more slowly.
       const wallX = solid[i - 1] || solid[i + 1]
@@ -178,7 +184,7 @@ export class FoamDrift {
       // expansion already dilutes coverage through the outgoing flux.
       // Ignore wall velocities and the dry side of the advancing edge.
       if (
-        film[i] && !wallX && !wallZ &&
+        !deep && film[i] && !wallX && !wallZ &&
         Math.min(depth[i - 1], depth[i + 1], depth[i - w], depth[i + w]) >= 0.0025
       ) {
         const normal = u[i + 1] - u[i - 1] - v[i + w] + v[i - w]
@@ -210,12 +216,22 @@ export class FoamDrift {
       }
       let extension = 0, released = 0
       let outX = 0, outZ = 0
+      // The outer bubbles follow faster surface flow along the return
+      // channel. Limit both components together, even on a diagonal.
+      const surface = 1.8 * travel
+      const loose = drawn[i] ? Math.max(sweep, surface / Math.max(1, surface * speedSum)) : sweep
+      // Only the packed base pins. A fast flush frees it, as does
+      // overtopping a low obstacle. A loose group still slides.
+      const contact = wallX || wallZ ? 1 : tip
+      const pin = contact && packed ? contact * smooth(0.06, 0.27, packed) *
+        (1 - smooth(0.05, 0.64, u[i] * u[i] + v[i] * v[i])) : 0
       for (let axis = 0; axis < 2; axis++) {
         const speed = axis ? v[i] : u[i]
         if (!speed) continue
         const j = i + Math.sign(speed) * (axis ? w : 1)
         const fraction = Math.abs(speed) * step
         if (solid[j]) {
+          if (deep) continue
           // Only approaching, aerated water can replenish the film.
           // Fade the obstruction as the wave overtops a low pebble.
           const height = bed[j] - bed[i]
@@ -226,23 +242,23 @@ export class FoamDrift {
           const along = axis ? wallX && !wallZ : wallZ && !wallX
           const mobility = along ? 0.18 : 1
           const share = fraction * mobility
-          const amount = share * film[i]
+          const amount = deep ? 0 : share * film[i]
           delta[i] -= amount
           delta[j] += amount
           if (packed) {
             const deeper = depth[j] > d
             const peel = !along && (wallX || wallZ) ? 0.48 : 1 - 0.85 * tip
             const free = deeper ? Math.abs(speed) * sweep : fraction
-            const contact = mobility * peel
-            const attached = free * contact
+            const slide = mobility * peel * (1 - 0.58 * pin)
+            const attached = free * slide
             let swept = attached * packed
             // At a stone the outer film follows the moving water while
             // the packed base clings. Only release into a wet, deeper
             // neighbour. The tip and the base share one flux budget.
             if (deeper) {
               const wet = smooth(0, 0.004, depth[j] - d)
-              if (contact < 1 && drawn[i]) {
-                const extra = drawn[i] * (free - attached) * wet
+              if (drawn[i]) {
+                const extra = drawn[i] * (Math.abs(speed) * loose - attached) * wet
                 nextDrawn[j] += extra
                 released += extra
                 swept += extra
@@ -250,7 +266,7 @@ export class FoamDrift {
               // Extension between the two ends, including the speed
               // difference between the free current and a pinned base.
               const ahead = (axis ? v[j] : u[j]) * Math.sign(speed)
-              extension += Math.max(0, ahead - Math.abs(speed) * contact) * wet
+              extension += Math.max(0, ahead - Math.abs(speed) * slide) * wet * (1 - 0.26 * pin)
             }
             nextLip[j] += swept
             left -= swept
@@ -266,7 +282,7 @@ export class FoamDrift {
         if (outX) nextDrawn[i + Math.sign(u[i])] += web * outX
         if (outZ) nextDrawn[i + Math.sign(v[i]) * w] += web * outZ
       }
-      if (caught && c[i] > 0.04) {
+      if (caught && c[i] > 0.04 && !deep) {
         const load = smooth(0.04, 0.22, c[i]) * smooth(0.0025, 0.012, d)
         left += Math.max(0, load - packed) * Math.min(1, 3 * caught)
       }
@@ -288,7 +304,7 @@ export class FoamDrift {
         const support = smooth(0.008, 0.09, film[i])
         const shelter = smooth(0.08, 0.48, nextLip[i]) * (1 - smooth(0.016, 0.032, d))
         const loss = (0.36 + 0.68 * (1 - smooth(0.003, 0.012, d))) * (1 - 0.79 * shelter)
-        if (d < 0.12) {
+        if (d < 0.12 || (nextDrawn[i] && d < tailDepth && (u[i] || v[i]))) {
           // Free threads can ride over the deeper return channel even
           // after the raised stack collapses. A rising bore buries the
           // seaward tips first, as its front passes through each cell.
@@ -297,7 +313,14 @@ export class FoamDrift {
           const webLoss = 110 * Math.max(0, d - 0.1) + 12 * (front?.[i] ?? 0)
           const scale = 1 / Math.max(1, nextLip[i])
           drawn[i] = scale * web / (1 + dt * (loss + webLoss))
-          lip[i] = drawn[i] + scale * (nextLip[i] - web) / (1 + dt * (loss + stackLoss))
+          if (d >= 0.12) {
+            const rise = ticks ? (d + bed[i] - head[i]) / pool.dt : 0
+            const burial = smooth(0.12, tailDepth, d) * smooth(0.06, 0.3, rise)
+            drawn[i] /= 1 + dt * 25 * burial
+            lip[i] = drawn[i]
+          } else {
+            lip[i] = drawn[i] + scale * (nextLip[i] - web) / (1 + dt * (loss + stackLoss))
+          }
         }
       }
       if (!film[i] && !delta[i]) continue

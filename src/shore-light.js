@@ -1,4 +1,4 @@
-import { beachPathsGLSL, driftPeriod } from './foam-drift.js'
+import { beachPathsGLSL, driftPeriod, tailDepth } from './foam-drift.js'
 import { filmBlendGLSL } from './foam-relief.js'
 import { faceAtlasGLSL, filmShapeGLSL, packedLiftGLSL } from './swash-front.js'
 
@@ -56,7 +56,7 @@ float shoreTransmission(vec3 bed,vec3 normal,float depth,float pixel,float tm){
  float column=rise+dot(normal.xz,at-bed.xz)/max(.35,normal.y);
  if(column<=.0006)return 1.;
  vec2 raft=raftField(at).rg;
- vec2 stack=column<.12?beachFace(at).ba:vec2(0.);
+ vec2 stack=column<${tailDepth}?beachFace(at).ba:vec2(0.);
  float packing=filmPacking(cell.b,column,cell.a,raft.x,raft.y,
                            lipLayers(stack.x,stack.y),threadPacking(stack.x,stack.y));
  if(packing<.003)return 1.;

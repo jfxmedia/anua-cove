@@ -86,13 +86,20 @@ test('foam retains the drift means and the same drainage contrast across the til
   let variation = 0
   let seam = 0
   let survivors = 0
+  let centres = 0
+  const filled = (x, y) => data[4 * (((y + height) % height) * width + (x + width) % width) + 3] > 186
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const i = 4 * (y * width + x)
       for (let k = 0; k < 4; k++) sums[k] += data[i + k]
       const rank = data[i + 3]
       // About a tenth of the knots should survive 1.28 standard deviations.
-      if (rank > 186) survivors++
+      if (rank > 186) {
+        survivors++
+        // A draining patch keeps a rounded core about 8 mm across.
+        // A thin network can have the same histogram but few interiors.
+        if (filled(x - 2, y) && filled(x + 2, y) && filled(x, y - 2) && filled(x, y + 2)) centres++
+      }
       const dx = Math.abs(rank - data[x ? i - 1 : i + 4 * (width - 1) + 3])
       const dy = Math.abs(rank - data[y ? i - 4 * width + 3 : i + 4 * (height - 1) * width + 3])
       variation += dx + dy
@@ -104,6 +111,7 @@ test('foam retains the drift means and the same drainage contrast across the til
   const means = [0.5115, 0.3337, 0.5583, 0.5]
   sums.forEach((sum, k) => assert(Math.abs(sum / (255 * n) - means[k]) < 0.0001))
   assert(survivors > 0.09 * n && survivors < 0.11 * n)
+  assert(centres > 0.4 * survivors)
   assert(seam / (width + height) < 1.35 * variation / (2 * n))
 })
 

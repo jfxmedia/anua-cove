@@ -476,7 +476,8 @@ void main(){
  if(sheetEdge*live>.001 && channel<.5)threads=sandRill(p);
  // On a solved beach only the stone itself interrupts the advancing
  // lip. The metre-wide eddy still drives turbulence around the stone.
- float lipContact=mix(1.-swirl,smoothstep(.0,.085,edge),beachFlow);
+ float contactWidth=mix(.085,.028,smoothstep(.02,.28,lipPacking.x));
+ float lipContact=mix(1.-swirl,smoothstep(.0,contactWidth,edge),beachFlow);
  float sand=(1.-channel)*lipContact*live*smoothstep(.0,.12,view.y);
  float grain=sat(threads+.51*b.x+.33*c.y);
  float heldTip=0.,pull=0.;
@@ -488,7 +489,7 @@ void main(){
  float inflow;
  // A floating stack rides up with the swell. Submerge it when the
  // breaking front actually reaches this part of the returning film.
- float lip=lipPacking.x*lipContact*max(exposure,1.-smoothstep(.03,.42,solved.y));
+ float lip=lipPacking.x*lipContact*max(exposure,1.-smoothstep(.16,.35,pulse.y));
  float layers=lipLayers(lip,lipPacking.y);
  vec4 toe=swashFront(bedX,bedY,waterDepth,column,velocity,pulse.y,gl_FrontFacing?sand:0.,grain,pinnedTip,lip,inflow);
  slope+=toe.xy;
@@ -871,13 +872,17 @@ void main(){
  float webRank=0.,tuft=0.;
  if(beachFlow>0. && foamAmount>0.){
    float tail=threadPacking(lip,lipPacking.y);
-   float supply=filmPacking(history.g,waterDepth,impact,raft.r,raft.g,layers,tail);
+   // The advancing face can overtake the old material. Only the new
+   // roller can expose air here while the old film is underneath it.
+   float roller=smoothstep(.11,.54,solved.y);
+   float exposed=max(history.g,roller*solved.x);
+   float supply=filmPacking(exposed,waterDepth,impact,raft.r,raft.g,layers,tail);
    // Pack more air in the projecting lobes of the roll. Carry some
    // of it down the shallower shoulder, even on a weak arrival.
    float rush=inflow*max(toe.z,toe.w);
    float shoulder=inflow*smoothstep(.001,.008,column)*(1.-smoothstep(.01,.026,waterDepth));
    float lipLoad=(.34+.45*mass+.14*microFilm.r)*max(rush,.42*shoulder);
-   supply+=lipLoad*(1.-supply);
+   supply+=lipLoad*(1.-supply)*smoothstep(.0,.12,supply);
    // Keep wakes and fresh rock splashes independent of beach drainage.
    webWeight=contactFilm*live*
              (1.-smoothstep(.25,.55,waterDepth))*(1.-sat(stirred+bow));
@@ -892,9 +897,9 @@ void main(){
      webRank=drainageRank(left,right,q,paths);
      // Vary the width along a crest. At impact the thick fold can bridge
      // a window, but a depleting marker can only leave a narrower thread.
-     float fold=max(smoothstep(.08,.82,impact),layers);
-     float knots=(mass-.5)*.34+(microFilm.r-.51)*.48;
-     float air=sat(supply+knots*min(1.,2.*supply)*(.96-.55*fold));
+     float fold=max(roller,layers);
+     float knots=(mass-.5)*.26+(microFilm.r-.51)*.31;
+     float air=sat(supply+knots*min(1.,2.*supply)*(1.-.63*fold));
      vec2 layer=perforatedFilm(air,webRank,cellPixel);
      float connected=afloat*smoothstep(.02,.4,carried.z);
      // Width and height fall together. A drained wall can remain
