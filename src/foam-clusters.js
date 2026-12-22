@@ -220,5 +220,5 @@ export function foamClusters(scene, uniforms, capacity) {
     for (const { attr } of fields) changedItems(attr, visible)
   }
   draw(0)
-  return { parcel, roll, left, right, foam, draw }
+  return { mesh, parcel, roll, left, right, foam, draw }
 }

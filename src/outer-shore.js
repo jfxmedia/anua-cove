@@ -50,10 +50,10 @@ export function outerShore(points, columns, x, z) {
   function touches({ min, max }) {
     return min.x <= xs[w - 1] && max.x >= xs[0] && min.z <= zs[h - 1] && max.z >= zs[0]
   }
-  function build(geometry, source, selected, lookup, profile) {
+  function build(geometry, source, selected, lookup, profile, capacity = geometry.attributes.position.count) {
     const pos = geometry.attributes.position,
       bed = geometry.attributes.bedProfile
-    if (w < 2 || h < 2 || w * h >= pos.count) return null
+    if (w < 2 || h < 2 || w * h >= capacity) return null
     let count = 0,
       end = 0
     const index = geometry.index.array
@@ -99,7 +99,7 @@ export function outerShore(points, columns, x, z) {
     const inside = (id) => id < w * h
     for (const tile of selected) {
       for (let j = tile.start; j < tile.stop; j += 3) {
-        if (count + 3 > pos.count) return null
+        if (count + 3 > capacity) return null
         const a = copy(source[j]),
           b = copy(source[j + 1]),
           c = copy(source[j + 2])

@@ -94,6 +94,10 @@ test('local refinement leaves a watertight boundary and reuses the mesh on camer
       const ids = g.index.array
       for (let j = 0; j < g.drawRange.count; j += 3) {
         const [a, b, c] = ids.subarray(j, j + 3)
+        if (g === fine) {
+          const labels = [a, b, c].map((id) => points.getY(id))
+          assert.deepEqual(labels.sort(), [0, 1, 2])
+        }
         const size =
           (points.getZ(b) - points.getZ(a)) * (points.getX(c) - points.getX(a)) -
           (points.getX(b) - points.getX(a)) * (points.getZ(c) - points.getZ(a))
@@ -122,6 +126,13 @@ test('local refinement leaves a watertight boundary and reuses the mesh on camer
     assert(!detail.mesh.visible)
     detail.select(eye, origin)
     assert.equal(fine.index.version, version)
+    const triangles = fine.drawRange.count
+    detail.select(eye, origin, null, false)
+    assert.equal(fine.drawRange.count, triangles)
+    assert.equal(fine.index.version, version + 1)
+    detail.select(eye, origin, null, true)
+    assert.equal(fine.drawRange.count, triangles)
+    assert.equal(fine.index.version, version + 2)
     assert.equal(tiles.select(detail.select(eye, null)).drawRange.count, columns * 18 * 6)
   }
 })

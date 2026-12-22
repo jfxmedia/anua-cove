@@ -14,6 +14,7 @@ import { refractionGLSL } from './refraction.js'
 import { reflectionGLSL } from './reflection.js'
 import { grid, series } from './geometry.js'
 import { shoreMesh } from './shore-mesh.js'
+import { cornerGLSL, defaultLayers, meshGLSL, particleMarkers } from './water-layers.js'
 import { wavesGLSL } from './surf.js'
 import { first, uniform } from './atmosphere.js'
 import { entryProfile, stoneEntry, throwSpray } from './stone-entry.js'
@@ -30,6 +31,7 @@ import { rockSpray } from './spray.js'
 import { rockSheets } from './rock-sheets.js'
 import { rng, land, inset } from './coast.js'
 const waveVert =
+  cornerGLSL +
   wavesGLSL +
   waveletGLSL +
   faceAtlasGLSL +
@@ -65,6 +67,7 @@ float softBank(vec2 p){
 }
 void main(){
  pos=position;
+ corner=vec3(equal(ivec3(int(position.y)),ivec3(0,1,2)));
  vec3 foam;
  float arrival;
  vec3 wave=waveSample(pos.xz,t,arrival,true,foam);
@@ -128,6 +131,7 @@ void main(){
  gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
 }`
 const waveFrag =
+  meshGLSL +
   first +
   reflectionGLSL +
   wavesGLSL +
@@ -249,6 +253,7 @@ vec4 finishWater(vec3 water,float here){
  return vec4(storeLight(water),1.);
 }
 void main(){
+ float ink=meshLine();
  ivec2 pixelCoord=ivec2(gl_FragCoord.xy);
  float baseDepth=bedDepth(pixelCoord);
  float here=1./gl_FragCoord.w;
@@ -271,6 +276,10 @@ void main(){
    float beam=(.546-.523*pow(1.-s,3.65)-.146*pow(s,5.))*(.708+.292*h+.049*sin(3.14159*h));
    plankGap=max(max(bow-hull.x,hull.x-stern),abs(hull.z)-beam);
    if(plankGap<-.008)discard;
+ }
+ if(!showSurface){
+   gl_FragColor=wireOnly(ink);
+   return;
  }
  vec3 view=normalize(cameraPosition-pos);
  vec2 p=pos.xz;
@@ -572,7 +581,7 @@ void main(){
       vec3 lit=radiate(excitation,p,velocity,warp,pixel,history.g,cap);
       below+=lit*exp(-length(cameraPosition-pos)*vec3(.311,.116,.084))*.8;
     }
-    gl_FragColor=vec4(storeLight(below),1.);
+    gl_FragColor=vec4(meshTint(storeLight(below),ink),1.);
     return;
  }
  float ndv=sat(dot(n,view)),ct;
@@ -713,6 +722,7 @@ void main(){
     pool==0. && channel==0. && history.g==0. && breaking==0. && collision==0. &&
     cap==0. && stirred==0. && rings==0. && (live==0. || scatter.z<=.001) && excitation<=.001){
    gl_FragColor=finishWater(water*(1.-.42*faceWindow),here);
+   gl_FragColor.rgb=meshTint(gl_FragColor.rgb,ink);
    return;
  }
  // Foam filaments break up and are carried inland, while a second field
@@ -1151,6 +1161,7 @@ void main(){
    water+=light*(1.-reflectance*(.77-.54*foam));
  }
  gl_FragColor=finishWater(water,here);
+ gl_FragColor.rgb=meshTint(gl_FragColor.rgb,ink);
 }`
 // About seven cells across on the dense grid. Adjacent rows can reuse
 // transformed wave vertices, and a portrait view clips narrower strips.
@@ -1188,7 +1199,7 @@ export function seaAxes(compact) {
   return { xs, zs }
 }
 
-export function ocean(u, compact, world, projection, deposit, swash, renderer) {
+export function ocean(u, compact, world, projection, deposit, swash, renderer, dew) {
   const flashes = flashField(swash)
   const surf = surfContact(swash)
   u.flashUV.value.fromArray(flashes.uv)
@@ -1198,6 +1209,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   const params = {
     ...u,
     ...projection,
+    showMesh: uniform(defaultLayers.mesh),
     currentMap: uniform(swash.currentMap),
     currentBlend: uniform(1),
     surfUV: uniform(new T.Vector4(...surf.uv)),
@@ -1217,7 +1229,10 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   // where a thin sheet turned on the sand. The offshore spacing varies.
   const bed = geometry.attributes.normal
   geometry.deleteAttribute('normal')
-  for (let k = 0; k < vertices.count; k++) bed.setXYZ(k, 0, land(vertices.getX(k), vertices.getZ(k)), 0)
+  for (let k = 0; k < vertices.count; k++) {
+    bed.setXYZ(k, 0, land(vertices.getX(k), vertices.getZ(k)), 0)
+    vertices.setY(k, (k % xs.length + 3 - Math.floor(k / xs.length) % 3) % 3)
+  }
   for (let j = 1; j < zs.length - 1; j++) {
     for (let i = 1; i < xs.length - 1; i++) {
       const k = j * xs.length + i
@@ -1274,6 +1289,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   varying vec2 coord;
   uniform sampler2D under,depth;
   uniform vec3 sunlight;
+  uniform bool showSurface;
   uniform vec2 size,clip;
   void main(){
    vec4 centerPixel=texture2D(under,coord);
@@ -1286,7 +1302,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
    float d=texture2D(depth,coord).x;
    float z=clip.x*clip.y/(clip.y+d*(clip.x-clip.y));
    vec3 lit=localLight(vec4(mix(c,avg,.29*smoothstep(.28,1.1,contrast)),centerPixel.a),coord,z,sunlight);
-   gl_FragColor=vec4(storeLight(submergedScene(lit,coord,z)),1.);
+   gl_FragColor=vec4(storeLight(showSurface?submergedScene(lit,coord,z):lit),1.);
   }`,
     }),
   )
@@ -1389,6 +1405,25 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   const breakers = renderer.breakers
     ? breakerPatches(renderer, waterScene, swash, films.material)
     : null
+  const markers = particleMarkers(waterScene, params, {
+    spray: particles,
+    caps: front.mesh,
+    air: air.particles,
+    stream: drifting.points,
+    haze: haze.mesh,
+    dew,
+    sheet: breakers?.sheet ?? films.mesh,
+    breakers,
+  })
+  const natural = [particles, front.mesh, haze.mesh, air.particles, drifting.points, dew]
+  let showParticles = false
+  function setLayers({ surface, mesh, particles }) {
+    params.showSurface.value = surface
+    params.showMesh.value = mesh
+    showParticles = particles
+    for (const draw of natural) draw.material.visible = surface
+    plane.material.visible = films.material.visible = entry.mesh.material.visible = surface || mesh
+  }
   let index = 0,
     total = 0
   function impact(x, z, t, amplitude, body) {
@@ -1553,10 +1588,17 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer) {
   }
   return {
     waterScene,
+    setLayers,
+    drawBreakers(view, camera, height) {
+      breakers?.draw(view, camera, height)
+      markers(showParticles, view)
+    },
     cull(view, camera) {
-      tiles.select(detail.select(view, swash.windowActive && swash.surfOrigin, camera))
-      if (detail.mesh.visible && !detail.mesh.parent) waterScene.add(detail.mesh)
-      front.cull(view)
+      if (plane.material.visible) {
+        tiles.select(detail.select(view, swash.windowActive && swash.surfOrigin, camera, params.showMesh.value))
+        if (detail.mesh.visible && !detail.mesh.parent) waterScene.add(detail.mesh)
+      }
+      if (params.showSurface.value || showParticles) front.cull(view)
     },
     wavelets,
     entry,

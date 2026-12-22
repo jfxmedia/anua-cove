@@ -2,6 +2,7 @@ import * as T from 'three'
 import { seaDefines, seaMapsGLSL } from './material-arrays.js'
 import { first } from './atmosphere.js'
 import { sheetReliefGLSL } from './foam-relief.js'
+import { cornerGLSL, meshGLSL } from './water-layers.js'
 
 // A thin, expanding crown tears into ballistic drops. As the cavity closes
 // a much narrower jet follows. The two short sheets share one draw and
@@ -45,18 +46,19 @@ export function stoneEntry(waterScene, uniforms, swash) {
     transparent: true,
     side: T.DoubleSide,
     depthWrite: false,
-    vertexShader: `
+    vertexShader: cornerGLSL + `
       attribute vec3 film;
       varying vec3 point, aeration;
       varying vec2 sheet;
       void main(){
         point=position;
+        corner=cornerLabel(gl_VertexIndex,${segments + 1});
         aeration=film;
         sheet=uv;
         gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
       }`,
     fragmentShader:
-      first +
+      meshGLSL + first +
       seaMapsGLSL +
       sheetReliefGLSL +
       `
@@ -65,6 +67,12 @@ export function stoneEntry(waterScene, uniforms, swash) {
       varying vec3 point,aeration;
       varying vec2 sheet;
       void main(){
+        float ink=meshLine();
+        if(!showSurface){
+          if(gl_FragCoord.z>textureLod(depth,gl_FragCoord.xy/size,0.).r)discard;
+          gl_FragColor=wireOnly(ink);
+          return;
+        }
         // Stretch the same capillary pattern with the expanding sheet.
         // Thin patches break up before the denser rim sheds its droplets.
         vec2 uv=vec2(sheet.x,sheet.y*.19);
@@ -88,7 +96,7 @@ export function stoneEntry(waterScene, uniforms, swash) {
         c=mix(c,horizon,.25*fres)+direct*lit*glint*2.1;
         c*=.70+.56*pores.g;
         c=mix(c,c*caps.y+direct*lit*caps.z,froth);
-        gl_FragColor=vec4(storeLight(c),alpha*(.15+.38*froth+.32*fres));
+        gl_FragColor=vec4(meshTint(storeLight(c),ink),alpha*(.15+.38*froth+.32*fres));
       }`,
   })
   material.forceSinglePass = true

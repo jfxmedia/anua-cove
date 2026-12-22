@@ -14,6 +14,7 @@ import {
   saveReflections,
 } from './resolution.js'
 import { waterSettings } from './quality.js'
+import { bindWaterLayers } from './water-layers.js'
 import { shoreSchedule } from './shore-worker.js'
 import { clearWave, sendWave } from './sets.js'
 import { assets } from './geometry.js'
@@ -139,6 +140,11 @@ async function main() {
     opening = openingFrames()
   const scale = autoResolution()
   let autoTimer
+  bindWaterLayers($, storage, (layers) => {
+    if (benchmark) endTest(false)
+    view.water.setLayers(layers)
+    if (flight) flight.dirty = true
+  })
   const selector = $('renderScale')
   const auto = touch ? new Option('Auto', 'auto') : null
   if (auto) selector.add(auto)

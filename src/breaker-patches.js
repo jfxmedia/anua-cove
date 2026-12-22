@@ -188,6 +188,7 @@ export function breakerPatches(renderer, scene, swash, material) {
     kernel.update(data, count)
   }
   return {
+    sheet,
     begin,
     collide,
     draw,

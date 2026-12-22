@@ -6,6 +6,7 @@ import { bubbleLayer } from './material-arrays.js'
 // All samples, including the mirror, address the same world-space trail.
 export const groundHelpers = `
 #ifdef GROUND
+uniform bool showSurface;
 uniform highp sampler2DArray shoreBubbles;
 ${bubblePatchGLSL}
 // Read across the slope at texel centres. Filtering along the beach
@@ -316,7 +317,7 @@ export const groundShader = `
   float residue=smoothstep(.0,.09,-depth)*coast.g*coast.g;
   residue=max(residue,stranded*(.27+.53*rill)*sqrt(coast.g));
   vec3 strand=texture2D(grit,pos.xz*.96+.033*vec2(detail,grain)).rgb;
-  base=mix(base,vec3(.58,.61,.57),residue*.73*smoothstep(.63,1.12,strand.g*.88+.55*strand.b));
+  if(showSurface)base=mix(base,vec3(.58,.61,.57),residue*.73*smoothstep(.63,1.12,strand.g*.88+.55*strand.b));
   // Only the last foamy crossing on exposed sand can leave a cluster.
   float lip=min(1.,1.6*front.a)*(1.-streamBank)*(1.-soil)*(1.-smoothstep(0.,.06,coast.a));
   // Use the undistorted footprint for filtering. Only evaluate the
@@ -324,7 +325,7 @@ export const groundShader = `
   vec2 beadDx=dFdx(pos.xz),beadDy=dFdy(pos.xz);
   float pixel=max(fwidth(pos.x),fwidth(pos.z));
   float footprint=0.;
-  if(lip>.06 && depth<.004 && pos.y>0.)footprint=rimFootprint(pos.xz,geometric,pixel);
+  if(showSurface && lip>.06 && depth<.004 && pos.y>0.)footprint=rimFootprint(pos.xz,geometric,pixel);
   if(footprint>0.){
     float pocket=smoothstep(.34,.68,strand.r+.12*(pore-.5));
     // Let thin pockets break through the margins before the centre.

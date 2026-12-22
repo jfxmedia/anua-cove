@@ -509,5 +509,5 @@ export function breakingFront(scene, shore, uniforms) {
     count = 0
     clusters.draw(0)
   }
-  return { step, cull, reset }
+  return { mesh: clusters.mesh, step, cull, reset }
 }

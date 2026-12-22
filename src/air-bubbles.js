@@ -212,6 +212,7 @@ export function diveBubbles(world, uniforms, swash) {
     reset,
     burst,
     plumes,
+    particles,
     get impacts() {
       return impacts
     },
