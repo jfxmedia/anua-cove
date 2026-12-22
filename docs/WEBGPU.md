@@ -13,6 +13,16 @@ The [Windows PC game](https://anua-cove.jesf777.workers.dev/pc/) requests a high
 
 GPU timestamps depend on the adapter exposing `timestamp-query`. During the walk the renderer samples a single frame at a time and maps its small result buffer asynchronously. It sums durations of the actual render and compute passes for each section. Copies, browser composition and CPU work outside passes are excluded. Timing resolution varies by browser. Frame intervals remain the primary comparison.
 
+## Water debug
+
+Open **M** or the gear menu and scroll to **Water debug**. Water and Mesh start on, Particles starts off. Each switch is independent and saved in this browser. For regular performance comparisons leave only Water on. **P** freezes the simulation so you can change layers or move around one splash.
+
+- **Water** shows the shaded surface, foam, spray, mist and drops. Hiding it keeps the simulation, wet terrain and lighting active.
+- **Mesh** traces the actual displaced sea, refined shore and splash sheets in turquoise. The shader uses the corners of the indexed triangles in the existing pass. Subpixel edges fade to keep distant water readable.
+- **Particles** marks active water particles. Orange marks foam, yellow marks spray, pink marks mist, green marks breaker particles, and blue marks submerged bubbles and sediment, stream drops and dew. Markers can show through the water. Terrain and solid scenery hide them. Continuous wave and foam fields have no particle centres.
+
+The [WebGPU primitive topologies](https://www.w3.org/TR/webgpu/#enumdef-gpuprimitivetopology) support indexed triangles without a polygon wireframe mode. Drawing edges during shading avoids another sea draw and its [mobile tiling cost](https://developer.android.com/agi/frame-trace/renderpasses). Marker draws reuse active particle buffers, including GPU-computed positions, without reading them back.
+
 ## Texture capacity
 
 Open the gear menu or press **M**. Under the renderer name, WebGPU shows the enabled device limits and the available adapter limits. Each view names the selected foam and ripple layout. These readings stay local. Check the adapter name on both the default WebGPU page and the high-performance PC page since a laptop can pick different GPUs.

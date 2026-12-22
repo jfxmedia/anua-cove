@@ -176,5 +176,5 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
     changedItems(geo.attributes.position, count)
     changedItems(geo.attributes.bead, count)
   }
-  return { stats, step, reset }
+  return { points, stats, step, reset }
 }

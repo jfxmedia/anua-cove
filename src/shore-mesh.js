@@ -3,6 +3,7 @@ import { outerRadius, outerShore } from './outer-shore.js'
 import { land } from './coast.js'
 import { changedItems } from './dynamic-attributes.js'
 import { shoreWindow } from './wave-layout.js'
+import { patchCorners } from './water-layers.js'
 
 // Keep the sparse sea mesh in the distance. Near the moving solver, split
 // 34–37 cm edges into thirds. Leave the fine axis of a mixed grid alone.
@@ -34,7 +35,7 @@ export function shoreMesh(base, material, columns) {
     reach = Math.max(reach, Math.abs(points.getX(i) - points.getX(i - 1)))
   reach += outerRadius
   const bounds = new T.Box3()
-  let source, count, end, lookup, edges, ids, ready
+  let source, count, end, lookup, edges, ids, ready, label
   function register(box, indices, start, length) {
     const { min, max } = box
     source = indices
@@ -61,7 +62,7 @@ export function shoreMesh(base, material, columns) {
   // Keep the cut fixed in world space until the lens changes cells.
   // Both triangles test the same midpoint so even an irregular strip
   // around a stone keeps matching edges.
-  let close = false
+  let close = false, wire
   function mark(a, b) {
     if (!lookup[a]) lookup[a] = ++count
     const fine = Math.abs(points.getX(a) - points.getX(b)) < 0.13 &&
@@ -131,18 +132,20 @@ export function shoreMesh(base, material, columns) {
       edges = new Uint8Array(3 * capacity)
       ids = new Uint16Array(7 * capacity)
       for (const name of ['position', 'bedProfile'])
-        geometry.setAttribute(name, new T.BufferAttribute(new Float32Array(capacity * 3), 3))
+        geometry.setAttribute(name, new T.BufferAttribute(new Float32Array(capacity * 3 * 3), 3))
+      label = patchCorners(capacity)
       geometry.setIndex(new T.BufferAttribute(new Uint16Array(capacity * 6), 1))
     }
     lookup.fill(0)
     bounds.makeEmpty()
     for (const tile of selected) bounds.union(tile.box)
     if (outer) {
-      const result = outer.build(geometry, source, selected, lookup, profile)
+      const result = outer.build(geometry, source, selected, lookup, profile, capacity)
       if (!result) return false
       count = result.count
       end = result.end
     } else if (!subdivide()) return false
+    if (wire) count = label(geometry, count, end)
     geometry.setDrawRange(0, end)
     geometry.index.needsUpdate = true
     changedItems(geometry.attributes.position, count)
@@ -194,7 +197,7 @@ export function shoreMesh(base, material, columns) {
   function nearTile({ min, max }, x, z) {
     return min.x < x + 1.5 && max.x > x - 1.5 && min.z < z + 1.5 && max.z > z - 1.5
   }
-  function select(view, origin, camera) {
+  function select(view, origin, camera, meshLines = true) {
     const near = !!camera && Math.abs(camera.y) < 3.5 && Math.abs(camera.x) < 15 &&
       camera.z > -10 && camera.z < 4
     if (near || origin) {
@@ -211,14 +214,15 @@ export function shoreMesh(base, material, columns) {
         origin.y < -25 || origin.y + shoreWindow.span > 19)
       const wx = overlap ? origin.x : undefined
       const wz = overlap ? origin.y : undefined
-      if (near !== close || far !== outer || x !== left || z !== south ||
+      if (meshLines !== wire || near !== close || far !== outer || x !== left || z !== south ||
           wx !== windowX || wz !== windowZ) {
         windowX = wx
         windowZ = wz
         left = x
         south = z
         const patch = outer && outerShore(points, columns, x, z)
-        let changed = near || close || outer || far !== outer
+        let changed = near || close || outer || far !== outer || meshLines !== wire
+        wire = meshLines
         close = near
         far = outer
         for (const tile of selected) tile.box.refined = false

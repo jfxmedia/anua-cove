@@ -4,6 +4,7 @@ import { first } from './atmosphere.js'
 import { changedItems } from './dynamic-attributes.js'
 import { sheetReliefGLSL } from './foam-relief.js'
 import { fanStrips } from './rock-sheets.js'
+import { cornerGLSL, meshGLSL } from './water-layers.js'
 
 // Each strip joins two 15-point ribs. The pressure solver shares the
 // material and draws its own mesh for opposing currents.
@@ -28,16 +29,17 @@ export function impactSheets(scene, params, sheets) {
     transparent: true,
     side: T.DoubleSide,
     depthWrite: true,
-    vertexShader: `
+    vertexShader: cornerGLSL + `
       attribute vec3 film;
       varying vec3 point, sheet;
       void main(){
         point=position;
+        corner=cornerLabel(gl_VertexIndex,film.z>9.?16:${rows});
         sheet=film;
         gl_Position=projectionMatrix*viewMatrix*vec4(position,1.);
       }`,
     fragmentShader:
-      first +
+      meshGLSL + first +
       seaMapsGLSL +
       sheetReliefGLSL +
       `
@@ -46,7 +48,12 @@ export function impactSheets(scene, params, sheets) {
       uniform vec2 size;
       varying vec3 point, sheet;
       void main(){
+        float ink=meshLine();
         if(gl_FragCoord.z>texture2D(depth,gl_FragCoord.xy/size).r)discard;
+        if(!showSurface){
+          gl_FragColor=wireOnly(ink);
+          return;
+        }
         // The third coordinate spans the width of the rock fan or
         // the meeting. Carry the holes with the stretching film.
         vec2 uv=.87*point.xz+vec2(.18*sheet.z,.23*sheet.x+.43*point.y-.28*t);
@@ -97,7 +104,7 @@ export function impactSheets(scene, params, sheets) {
         }
         vec3 color=mix(body,airLight,airFill)+direct*lit*flash*(1.28-.8*airFill);
         float opacity=.51+.39*airFill;
-        gl_FragColor=vec4(storeLight(color),sat(alpha*(opacity+(meeting?.17:0.))));
+        gl_FragColor=vec4(meshTint(storeLight(color),ink),sat(alpha*(opacity+(meeting?.17:0.))));
       }`,
   })
   material.forceSinglePass = true
@@ -121,6 +128,7 @@ export function impactSheets(scene, params, sheets) {
     changedItems(film, count * 2 * rows)
   }
   return {
+    mesh,
     material,
     step,
     reset,

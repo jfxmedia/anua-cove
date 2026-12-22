@@ -116,6 +116,27 @@ try {
   await page.locator('#settings').click()
   assert(await page.locator('#panel').isVisible())
   assert.equal(await page.locator('#mobileGraphics').isVisible(), touch)
+  assert(await page.locator('#waterSurface').isChecked())
+  assert(await page.locator('#waterMesh').isChecked())
+  assert(!(await page.locator('#waterParticles').isChecked()))
+  // Hold a single pose for every layer combination. End with just the shaded
+  // surface for the optical checks below.
+  const layers = ['#waterSurface', '#waterMesh', '#waterParticles']
+  for (const mask of [3, 7, 6, 2, 0, 4, 5, 1]) {
+    for (const [i, selector] of layers.entries()) {
+      await page.locator(selector).setChecked(!!(mask & (1 << i)))
+    }
+    const actual = await page.evaluate(async () => {
+      const { view, player, renderer, t, hour } = anua
+      view.render(player, t, hour, null)
+      await renderer.settle()
+      const water = view.water
+      return [water.air.particles.material.visible, water.films.material.uniforms.showMesh.value,
+        water.films.material.visible]
+    })
+    assert.deepEqual(actual, [!!(mask & 1), !!(mask & 2), !!(mask & 3)])
+    assert.deepEqual(errors, [])
+  }
   await page.keyboard.press('Escape')
   assert.equal(await page.locator('#gear').getAttribute('aria-expanded'), 'false')
   // Retain the actual stick bounds for the two-thumb test.

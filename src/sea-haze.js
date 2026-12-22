@@ -137,6 +137,7 @@ export function seaHaze(scene, params, compact) {
     changedItems(state, count)
   }
   return {
+    mesh: haze,
     step,
     reset,
     burst,

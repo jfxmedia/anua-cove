@@ -48,6 +48,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
     loaded.tex['island-light'].image,
     loaded.tex['leaf-shelter'].image,
   )
+  u.showSurface = uniform(true)
   u.eyeDepth = uniform(0)
   u.poolMap = uniform(null)
   u.surfOrigin = uniform(swash.surfOrigin)
@@ -155,7 +156,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
   const dew = leafDew(world, u, projection.size, brush, garden.tips, deposit)
   const lighting = lightField(u, projection, compact)
   const metering = exposure(compact, u.darkness, temporal ? projection : null)
-  const water = ocean(u, compact, world, projection, deposit, swash, renderer)
+  const water = ocean(u, compact, world, projection, deposit, swash, renderer, dew.points)
   const dir = new T.Vector3(),
     eye = new T.Vector3(),
     center = new T.Vector3()
@@ -346,7 +347,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
     if (canSkip) receivers.sample(camera, time, base.depthTexture, projection.eyeToWorld.value)
     sample?.mark('sea')
     renderer.batch(() => {
-      water.breakers?.draw(visibility.eye, camera, projection.size.value.y)
+      water.drawBreakers(visibility.eye, camera, projection.size.value.y)
       renderer.setRenderTarget(metering.composite)
       renderer.render(water.waterScene, camera)
       sample?.mark('exposure')

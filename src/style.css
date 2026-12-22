@@ -484,6 +484,45 @@ input[type='range'] {
   background: var(--mint);
   color: #11221e;
 }
+#waterLayers {
+  border: 0;
+  margin: 12px 0 6px;
+  padding: 0;
+  min-width: 0;
+}
+#waterLayers legend {
+  padding: 0;
+}
+#waterLayers div {
+  display: flex;
+  gap: 5px;
+  margin: 5px 0;
+}
+#waterLayers label {
+  display: flex;
+  flex: 1 auto;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  font-size: 13px;
+  background: #ffffff0f;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  cursor: pointer;
+}
+#waterLayers input {
+  margin: 0;
+  accent-color: var(--mint);
+}
+#waterLayers label:has(:checked) {
+  color: var(--mint);
+  background: #bbebd816;
+  border-color: #bbebd862;
+}
+#waterLayers label:focus-within {
+  outline: 2px solid var(--mint);
+}
 #data,
 #previous {
   border: 1px solid #ffffff20;
