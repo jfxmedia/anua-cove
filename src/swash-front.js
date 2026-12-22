@@ -27,14 +27,33 @@ vec2 swashBead(vec2 p,float time,float pixelWidth){
 export const toeDepth = 0.012
 export const narrowToe = 0.78
 
-// A rising, already aerated sheet can keep a rounded lip after it
-// leaves the breaking roller. Fade the lift at the contact itself.
-// The cap centres in breaking-front.js use the same profile in metres.
+// Red and green hold the two signs of the crest correction. Blue is
+// the moving stack of bubbles. The vertex and sand shaders share it.
+export const faceAtlasGLSL = `
+vec3 beachFace(vec2 p){
+ vec2 dims=vec2(textureSize(poolMap,0));
+ float ppm=basinScale(dims);
+ vec2 at=dims-vec2(pathWidth,sandSize.y*ppm);
+ at+=inWindow(p)?(p-surfOrigin-vec2(0.,windowSize.y))*8.:(p+sandOffset)*ppm;
+ return textureLod(poolMap,at/dims,0.).rgb;
+}
+`
+
+export const packedLiftGLSL = `
+float packedLift(float depth,float lip){
+ float stack=smoothstep(.004,.012,depth)*(1.-smoothstep(.026,.066,depth));
+ return min(.028,1.75*depth)*stack*smoothstep(.045,.57,lip);
+}
+`
+
+// A rising toe and the cluster it leaves behind are the same surface.
+// Cap centres in breaking-front.js use the same optical lift in metres.
 export const lipLiftGLSL = `
-float lipLift(float depth,float air,float rise){
+${packedLiftGLSL}
+float lipLift(float depth,float air,float rise,float lip){
  float advancing=smoothstep(.012,.097,rise)*smoothstep(.025,.23,air);
  float span=smoothstep(.004,.014,depth)*(1.-smoothstep(.021,.052,depth));
- return min(.018,.94*depth)*advancing*span;
+ return max(min(.018,.94*depth)*advancing*span,packedLift(depth,lip));
 }
 `
 
@@ -43,12 +62,15 @@ export const filmShapeGLSL = `
 // Use the same rule on an incoming sheet and in backwash. Only air in
 // the top few cm can support surface froth. A fresh roller can pack it
 // much more tightly than the same volume dispersed over draining sand.
-float filmPacking(float air,float depth,float impact,float raft,float fresh){
+float filmPacking(float air,float depth,float impact,float raft,float fresh,float lip){
  float wet=smoothstep(.0006,.005,depth);
  float supply=max(air,raft*.34)*(.38+.62*smoothstep(.0,.032,depth));
  float carried=.85*supply/(.19+supply);
  float breaking=max(smoothstep(.018,.84,impact),.71*fresh);
- return wet*mix(carried,.94,breaking);
+ // A packed edge stays opaque across the turn. Thin the *walls* in
+ // material space as it stretches, leaving water in the openings.
+ float layers=smoothstep(.024,.45,lip);
+ return wet*mix(mix(carried,.94,breaking),.995,layers);
 }
 // Alpha in the one-metre tile ranks the order in which the holes close.
 // The distribution is approximately normal. Blur the threshold with
@@ -57,7 +79,7 @@ float filmPacking(float air,float depth,float impact,float raft,float fresh){
 vec2 perforatedFilm(float load,float rank,float pixel){
  float edge=(load-.5)*(2.46+2.9*(load-.5)*(load-.5));
  float h=rank+edge;
- float blur=.105+min(1.15,34.*pixel);
+ float blur=.20+min(1.15,34.*pixel);
  float wall=smoothstep(-blur,blur,h)*smoothstep(.0,.12,load);
  float crown=smoothstep(-blur,.98+blur,h);
  float resolve=1.-smoothstep(.012,.062,pixel);
@@ -90,7 +112,7 @@ float bankCoverage(vec2 profile,vec2 offset,vec2 slope,float gap,float submerged
  return wet*smoothstep(.0,contactWidth,gap);
 }
 
-vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float rise,float sand,float grain,float held,out float inflow){
+vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float rise,float sand,float grain,float held,float lip,out float inflow){
  inflow=0.;
  if(depth>=.036 || column<=.0005 || sand<=.0)return vec4(0.);
  // Invert the screen-space derivatives of (world X,Z,bed depth). Point
@@ -113,12 +135,14 @@ vec4 swashFront(vec3 dx,vec3 dy,float depth,float column,vec2 velocity,float ris
  float advance=max(forward,clamp(speed,0.,1.1)*smoothstep(-.08,.0,forward));
  inflow=smoothstep(.0003,.008,feed*advance)*smoothstep(.025,.12,advance);
  // The foam at the furthest reach survives zero forward speed.
- rush=max(rush,held*dot(dir,dir));
+ float stack=smoothstep(.05,.45,lip);
+ rush=max(rush,max(held,stack)*dot(dir,dir));
  // The contact footprint stays narrow at rest. Discharge broadens
  // the approaching shoulder, leaving room for a rounded outer face.
- float span=${toeDepth}*(${narrowToe}+.44*grain)*(1.+1.12*inflow);
+ float support=max(stack,inflow);
+ float span=${toeDepth}*(${narrowToe}+.44*grain)*(1.+1.12*support);
  float scale=sand*rush*smoothstep(.0005,.0018,column)*
-             (1.-smoothstep(.012,.025+.011*inflow,depth))*
+             (1.-smoothstep(.012,.025+.011*support,depth))*
              (1.-smoothstep(.21,.94,(abs(dx.z)+abs(dy.z))/span));
  // A circular nose meets the crown tangentially, then eases into
  // the sheet. Bound the slope near the sand for stable reflections.

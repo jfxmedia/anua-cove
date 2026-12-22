@@ -225,6 +225,7 @@ export class TidePool {
       ...this.drift.fields,
       this.drift.slip,
       this.drift.film,
+      this.drift.lip,
       this.roller.air,
       this.roller.u,
       this.roller.v,
@@ -518,6 +519,10 @@ export class TidePool {
         // bubbles burst as their walls thin. Use positive divergence
         // to drain the film without whitening the returning current.
         rate = 13 * fold
+        if (rise > 0.004 && d > 0.003 && d < 0.055 && weight[i] === 1 &&
+            (c[i] > 0.024 || this.drift.film[i] > 0.024)) {
+          this.drift.packLip(this, i, rise, dt)
+        }
         // As aerated water drains, some bubbles stay at the surface
         // instead of leaving with the bulk tracer. Keep the strongest
         // exposed layer, never accumulate a new deposit each tick.

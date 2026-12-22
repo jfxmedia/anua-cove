@@ -1,6 +1,6 @@
 import { swellTest as test, raw } from './swell-fixture.mjs'
 import assert from 'node:assert/strict'
-import { sandBounds, seaGrid, train } from '../src/wave-layout.js'
+import { pathWidth, sandBounds, seaGrid, train } from '../src/wave-layout.js'
 import {
   coefficients,
   seaLevel,
@@ -133,6 +133,39 @@ test('the breaking wave sends a fast thin edge up the sand, then stalls and drai
   assert(Math.abs(stall - tip) < 0.04 && ebb < stall && draining < tip - 0.18)
   assert(film > 0.003 && film < 0.028 && sand.level(0, 0.5, 6.1) < land(0, 0.5))
   assert(forward > 0.28 && returnFlow < -0.025)
+})
+test('the western lip stays packed through the turn and retreats into the next bore', () => {
+  const shore = new Swash(false)
+  shore.flow.bake()
+  shore.installPool(false)
+  assert(shore.kernel)
+  const { sand } = shore
+  const { w, h, model } = sand
+  const { width, height, data } = shore.atlas.image
+  const tip = sand.index(-3.9, -0.33)
+  const packed = (i) => {
+    const at = width * (height - h + Math.floor(i / w)) + width - pathWidth + i % w
+    const byte = data[4 * at + 2]
+    assert.equal(byte, Math.round(255 * sand.drift.lip[i]))
+    return byte / 255
+  }
+  let frame = 0
+  function advance(end) {
+    for (; frame <= end; frame++) sand.advance(1.3 + frame / 30)
+    shore.writeBasins(false, true, false)
+  }
+  advance(108)
+  assert(model.v[tip] > 0.15 && packed(tip) > 0.85)
+  advance(124)
+  assert(Math.abs(model.v[tip]) < 0.025 && packed(tip) > 0.5)
+  advance(128)
+  assert(model.v[tip] < 0 && packed(tip) > 0.4)
+  advance(144)
+  const returning = tip - 2 * w
+  assert.equal(packed(tip), 0)
+  assert(model.v[returning] < -0.15 && packed(returning) > 0.07 && packed(returning) < 0.3)
+  advance(148)
+  assert(model.v[returning] > 0.3 && packed(returning) > 0.7)
 })
 test('the western beach carries one continuous bore across the exposed sand', () => {
   for (const compact of [false, true]) {

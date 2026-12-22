@@ -1,3 +1,5 @@
+import { smooth } from './coast.js'
+
 // Backtrace two sets of texture coordinates with the shallow water. Storing
 // displacement in metres keeps the pattern anchored across a moving window.
 // Each phase restarts while invisible, bounding strain on long currents.
@@ -54,6 +56,10 @@ export class FoamDrift {
   constructor(n) {
     this.slip = new Float32Array(n)
     this.film = new Float32Array(n)
+    // Packing of the overlapping bubbles swept up at the advancing edge.
+    // This is an optical property of the film, not another air reservoir.
+    this.lip = new Float32Array(n)
+    this.nextLip = new Float32Array(n)
     this.delta = new Float64Array(n)
     this.fields = fields(n)
     this.next = fields(n)
@@ -61,9 +67,26 @@ export class FoamDrift {
   }
   reset() {
     this.film.fill(0)
+    this.lip.fill(0)
     this.slip.fill(0)
     for (const field of this.fields) field.fill(0)
     this.phase = null
+  }
+  // A rising, aerated sheet sweeps bubbles into a ridge as it runs into
+  // thinner water. Measure the incoming depth flux along the current so
+  // neither flow along the edge nor a change in tide alone can charge it.
+  packLip(pool, i, rise, dt) {
+    const { model, w, dx } = pool
+    const { u, v, depth, c } = model
+    const d = depth[i]
+    const approach = (u[i] * (depth[i - 1] - depth[i + 1]) +
+      v[i] * (depth[i - w] - depth[i + w])) / (2 * dx)
+    if (approach <= 0.004 || rise <= 0.004) return
+    const supply = Math.max(c[i], this.film[i])
+    const load = smooth(0.024, 0.16, supply) * smooth(0.003, 0.011, d) *
+      (1 - smooth(0.026, 0.055, d))
+    const rate = 24 * smooth(0.004, 0.035, Math.min(rise, approach))
+    this.lip[i] += Math.max(0, load - this.lip[i]) * (rate * dt / (1 + rate * dt))
   }
   // The shallow solve transports air at depth-averaged velocity. Surface
   // bubbles outrun that mean in a sheared, thinning sheet. Approximate a
@@ -126,17 +149,20 @@ export class FoamDrift {
   bank(pool, dt) {
     const { w, dx, solid, weight, model } = pool
     const { n, depth, u, v, c, bed } = model
-    const { film, delta, slip } = this
+    const { film, delta, slip, lip, nextLip } = this
     delta.fill(0)
+    nextLip.fill(0)
     for (let i = w + 1; i < n - w - 1; i++) {
-      if ((!film[i] && c[i] < 0.035) || solid[i] || weight[i] < 1) continue
+      const packed = lip[i]
+      const coating = film[i] || packed
+      if ((!coating && c[i] < 0.035) || solid[i] || weight[i] < 1) continue
       const d = depth[i]
       if (d < 0.0025 || d > 0.12 || i % w === 0 || i % w === w - 1) continue
       // A wet contact line resists sliding along the face. Flow away
       // from the face can still peel the full width off the stone.
       const wallX = solid[i - 1] || solid[i + 1]
       const wallZ = solid[i - w] || solid[i + w]
-      if (!film[i] && !wallX && !wallZ) continue
+      if (!coating && !wallX && !wallZ) continue
       // Pull weak films apart under shear even when area stays constant.
       // Use the difference between the principal strain rates. Uniform
       // expansion already dilutes coverage through the outgoing flux.
@@ -152,7 +178,16 @@ export class FoamDrift {
       }
       // At most one cell of travel per step, even on a diagonal.
       const travel = dt * (1 + slip[i]) / dx
-      const step = travel / Math.max(1, travel * (Math.abs(u[i]) + Math.abs(v[i])))
+      const speedSum = Math.abs(u[i]) + Math.abs(v[i])
+      const step = travel / Math.max(1, travel * speedSum)
+      let left = packed
+      // A retreating wet edge can sweep across a cell before its last
+      // shallow water drains. Release a larger fraction of the stack
+      // into deeper neighbours as the supporting sheet thins. Bound
+      // travel jointly on both axes, including with surface slip.
+      const sweep = packed && d < 0.012
+        ? travel / Math.max(d / 0.012, travel * speedSum)
+        : step
       for (let axis = 0; axis < 2; axis++) {
         const speed = axis ? v[i] : u[i]
         if (!speed) continue
@@ -164,18 +199,36 @@ export class FoamDrift {
           const height = bed[j] - bed[i]
           const block = Math.min(1, Math.max(0, (height + 0.018 - depth[j]) / 0.05))
           delta[i] += fraction * block * Math.max(0, c[i] - 0.035) * 4.8 * (1 - film[i])
-        } else if (film[i] && weight[j] === 1 && depth[j] >= 0.0025) {
+        } else if (coating && weight[j] === 1 && depth[j] >= 0.0025) {
           const along = axis ? wallX && !wallZ : wallZ && !wallX
-          const amount = fraction * film[i] * (along ? 0.18 : 1)
+          const mobility = along ? 0.18 : 1
+          const share = fraction * mobility
+          const amount = share * film[i]
           delta[i] -= amount
           delta[j] += amount
+          if (packed) {
+            const move = depth[j] > d ? Math.abs(speed) * sweep * mobility : share
+            const swept = move * packed
+            nextLip[j] += swept
+            left -= swept
+          }
         }
       }
+      if (left > 0) nextLip[i] += left
     }
     // Drain gradually in a thin sheet. A deeper advancing face buries
     // the remaining bubbles as it overtakes the separated strands.
     const decay = Math.exp(-0.4 * dt)
+    lip.fill(0)
     for (let i = 0; i < n; i++) {
+      // Keep the ridge through zero velocity. Outgoing flux already
+      // dilutes it on a spreading sheet. Drain faster over exposed sand
+      // and submerge the remnants where the next bore crosses them.
+      if (nextLip[i] >= 0.002) {
+        const d = depth[i]
+        const loss = 0.36 + 0.68 * (1 - smooth(0.003, 0.012, d)) + 90 * Math.max(0, d - 0.035)
+        if (d < 0.12) lip[i] = Math.min(1, nextLip[i]) / (1 + dt * loss)
+      }
       if (!film[i] && !delta[i]) continue
       const d = depth[i]
       const cover = Math.min(1, film[i] + delta[i]) * decay

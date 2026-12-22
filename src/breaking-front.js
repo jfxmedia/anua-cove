@@ -29,7 +29,7 @@ function raftCover(pool, p) {
     v * (a[i + stride] * (1 - u) + a[i + stride + 4] * u)) / 255
 }
 
-// Interpolate the same signed correction as faceShift on the water mesh.
+// Interpolate the same signed correction as beachFace on the water mesh.
 // Only the exposed caps ride this optical surface. Ballistics and trapped
 // air still cross the physical waterline.
 function faceRelief(pool, p) {
@@ -75,7 +75,10 @@ function surfaceCaps(pool, clusters, at) {
     // Match lipLift in swash-front.js where the thin roll leaves the bore.
     const span = smooth(0.004, 0.014, depth) * (1 - smooth(0.021, 0.052, depth))
     const advancing = span && air > 0.025 ? smooth(0.012, 0.097, pool.sample(pool.rise, x, z)) : 0
-    const lip = min(0.018, 0.94 * depth) * advancing * smooth(0.025, 0.23, air) * span
+    const packed = pool.sample(pool.drift.lip, x, z)
+    const stack = smooth(0.004, 0.012, depth) * (1 - smooth(0.026, 0.066, depth))
+    const lip = max(min(0.018, 0.94 * depth) * advancing * smooth(0.025, 0.23, air) * span,
+      min(0.028, 1.75 * depth) * stack * smooth(0.045, 0.57, packed))
     const lift = max(wet * mantle, lip) + wet * faceRelief(pool, p)
     const height = (0.28 + 0.51 * p.liquid) * (0.4 + 0.6 * p.intact)
     // Retain the signed lift so it can fade with the mesh at draw time.

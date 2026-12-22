@@ -63,3 +63,79 @@ test('strain tears thin films faster than dense ones, while rigid spin leaves th
   assert(retained(0.04, false) < retained(0.5, false))
   assert(retained(0.5, false) < spin)
 })
+
+test('a moving lip needs rising aerated water entering a thinner sheet', () => {
+  const pool = sheet(0.018)
+  const { model, drift } = pool
+  model.depth[i + w] = 0.004
+  model.depth[i - w] = 0.035
+  model.v[i] = 0.4
+  const feed = (rise) => drift.packLip(pool, i, rise, dt)
+  feed(0.08)
+  assert.equal(drift.lip[i], 0, 'clear water')
+  model.c[i] = 0.4
+  feed(-0.06)
+  model.v[i] = -0.4
+  feed(0.08)
+  model.v[i] = 0
+  model.u[i] = 0.8
+  feed(0.08)
+  assert.equal(drift.lip[i], 0, 'retreat, deepening water and flow along the edge')
+  model.v[i] = 0.4
+  const before = structuredClone(model)
+  for (let j = 0; j < 6; j++) feed(0.08)
+  assert(drift.lip[i] > 0.85 && drift.lip[i] <= 1)
+  assert.deepEqual(structuredClone(model), before)
+  drift.reset()
+  assert(!drift.lip.some(Boolean))
+})
+
+test('a stalled lip survives reversal, moves faster with the return and clears at a new front', () => {
+  const pool = sheet(0.015)
+  const { model, drift } = pool
+  const step = () => drift.bank(pool, dt)
+  drift.lip[i] = 1
+  for (let j = 0; j < 12; j++) step()
+  const held = drift.lip[i]
+  assert(held > 0.75 && held < 1 && drift.lip[i - w] === 0)
+  model.v[i] = -0.09
+  step()
+  const first = drift.lip[i - w]
+  assert(first > 0 && first < held * 0.05)
+  model.v[i] = -0.5
+  step()
+  const tip = drift.lip[i - w]
+  assert(tip - first > 4 * first)
+  assert(drift.lip[i] + tip < held)
+  model.v[i] = 0
+  model.depth[i - w] = 0.14
+  step()
+  assert.equal(drift.lip[i - w], 0, 'overtaken end')
+  assert(drift.lip[i] > 0.5, 'sheltered end')
+  model.depth[i] = 0
+  step()
+  assert(!drift.lip.some(Boolean))
+  assert(!model.c.some(Boolean))
+})
+
+test('a thin retreating lip peels into deeper wet cells without crossing dry or blocked faces', () => {
+  function drained(d, blocked = false) {
+    const pool = sheet(0.02)
+    const { model, drift } = pool
+    drift.lip[i] = 1
+    model.depth[i] = d
+    model.u[i] = 0.6
+    model.v[i] = -0.6
+    if (blocked) {
+      model.depth[i + 1] = 0
+      pool.solid[i - w] = 1
+    }
+    drift.bank(pool, dt)
+    assert(drift.lip.every(x => x >= 0))
+    assert(drift.lip.reduce((a, b) => a + b) < 1)
+    assert.equal(drift.lip[i + 1], drift.lip[i - w])
+    return drift.lip[i - w]
+  }
+  assert(drained(0.003) > 2 * drained(0.015))
+  assert.equal(drained(0.003, true), 0)
+})
