@@ -49,13 +49,17 @@ export function lipLift(depth, air, rise, lip) {
   const arc = Math.sqrt(1 - nose * nose)
   const advancing = smooth(0.006, 0.068, rise) * smooth(0.025, 0.19, air)
   const fresh = advancing * (0.023 - 0.005 * smooth(0.0085, 0.02, depth)) * (1 - smooth(0.02, 0.052, depth))
-  const stack = 0.028 * smooth(0.0015, 0.012, depth) * (1 - smooth(0.021, 0.066, depth))
+  const stack = 0.028 * arc * (1 - smooth(0.021, 0.066, depth))
   return Math.max(arc * fresh, stack * smooth(0.045, 0.57, lip))
 }
 
 export const packedLiftGLSL = `
+float lipArc(float depth){
+ float nose=1.-clamp((depth-.0005)/.008,0.,1.);
+ return sqrt(1.-nose*nose);
+}
 float packedLift(float depth,float lip){
- float stack=.028*smoothstep(.0015,.012,depth)*(1.-smoothstep(.021,.066,depth));
+ float stack=.028*lipArc(depth)*(1.-smoothstep(.021,.066,depth));
  return stack*smoothstep(.045,.57,lip);
 }
 `
@@ -67,8 +71,7 @@ ${packedLiftGLSL}
 float lipLift(float depth,float air,float rise,float lip){
  float advancing=smoothstep(.006,.068,rise)*smoothstep(.025,.19,air);
  float shoulder=(.023-.005*smoothstep(.0085,.02,depth))*(1.-smoothstep(.02,.052,depth));
- float nose=1.-clamp((depth-.0005)/.008,0.,1.);
- return max(sqrt(1.-nose*nose)*advancing*shoulder,packedLift(depth,lip));
+ return max(lipArc(depth)*advancing*shoulder,packedLift(depth,lip));
 }
 `
 

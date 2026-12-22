@@ -474,6 +474,8 @@ test('an aerated seam rises on a retreating sheet without adding liquid or a sec
   }
   for (const mode of ['clear', 'same', 'dry', 'stone', 'shear']) assert.equal(meet(w, 0.48, mode), 0, mode)
   const weak = meet(1, 0.22)
+  for (let j = 0; j < 4; j++) pool.whitewater(1 / 30)
+  assert(roller.ridge[i] > 1.5 * weak && roller.ridge[i] <= 0.016001)
   const strong = meet(w, 0.48)
   assert(weak > 0 && strong > weak && strong <= 0.016)
   assert.equal(meet(1, 0.48), strong)

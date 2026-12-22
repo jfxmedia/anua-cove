@@ -126,6 +126,89 @@ test('local refinement leaves a watertight boundary and reuses the mesh on camer
   }
 })
 
+test('nearby sand gets curved subcells without cracks, even when the lens crosses a tile', () => {
+  const axis = Array.from({ length: 81 }, (_, i) => (i - 40) * 0.075)
+  const g = seaGrid(axis, axis, () => 0)
+  const { position, normal } = g.attributes
+  const bed = (x, z) => 0.04 * (x * x + z * z) - 0.07
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), z = position.getZ(i)
+    normal.setXYZ(i, 0.08 * x, bed(x, z), 0.08 * z)
+  }
+  g.setAttribute('bedProfile', normal)
+  const detail = shoreMesh(g, undefined, axis.length)
+  const tiles = tileIndex(g, 2.2, (box, ...args) => {
+    detail.register(box, ...args)
+    return box
+  }, null, 192, seaColumn)
+  const all = { intersectsBox: () => true }
+  const fine = detail.mesh.geometry
+  function draw(x, y = 1) {
+    return tiles.select(detail.select(all, null, { x, y, z: 0 }))
+  }
+  for (const x of [0, 0.51]) {
+    const base = draw(x)
+    assert(detail.mesh.visible)
+    assert(fine.drawRange.count < 6 * 16384)
+    const edges = new Set()
+    let shortest = Infinity
+    for (const mesh of [base, fine]) {
+      const p = mesh.attributes.position
+      const indices = mesh.index.array
+      for (let j = 0; j < mesh.drawRange.count; j++) {
+        const i = indices[j], k = indices[j % 3 === 2 ? j - 2 : j + 1]
+        const a = p.getX(i), b = p.getZ(i), c = p.getX(k), d = p.getZ(k)
+        assert(Math.abs(mesh.attributes.bedProfile.getY(i) - bed(a, b)) < 1e-6)
+        if ((a === c && Math.abs(a) === 3) || (b === d && Math.abs(b) === 3)) continue
+        shortest = Math.min(shortest, Math.hypot(a - c, b - d))
+        if (!edges.delete([c, d, a, b].join())) edges.add([a, b, c, d].join())
+      }
+    }
+    assert.equal(edges.size, 0)
+    assert(shortest > 0 && shortest < 0.026)
+    const version = fine.index.version
+    draw(x + 0.1)
+    assert.equal(fine.index.version, version)
+  }
+  assert.equal(draw(0, 10).drawRange.count, 6 * 80 * 80)
+  assert(!detail.mesh.visible)
+})
+
+test('the runoff keeps both the coarse headland and the nearby wet edge refined', () => {
+  const { xs, zs } = seaAxes(false)
+  const x = xs.filter(a => a >= -20 && a <= -9)
+  const z = zs.filter(a => a >= -7 && a <= 3)
+  const g = seaGrid(x, z, () => 0)
+  const { normal, position } = g.attributes
+  for (let i = 0; i < normal.count; i++)
+    normal.setXYZ(i, 0, land(position.getX(i), position.getZ(i)), 0)
+  g.setAttribute('bedProfile', normal)
+  const detail = shoreMesh(g, undefined, x.length)
+  tileIndex(g, 2.2, (box, ...args) => {
+    detail.register(box, ...args)
+    return box
+  }, null, 192, seaColumn)
+  const all = { intersectsBox: () => true }
+  const originalX = new Set(x.map(Math.fround)), originalZ = new Set(z.map(Math.fround))
+  const lens = { x: -11.83, y: 1.65, z: -1.56 }
+  const patch = { x: -18.75, y: -5.75 }
+  for (const origin of [null, patch, null]) {
+    detail.select(all, origin, lens)
+    assert(detail.mesh.visible)
+    const fine = detail.mesh.geometry
+    const p = fine.attributes.position
+    let near = false, far = false
+    for (let j = 0; j < fine.drawRange.count; j++) {
+      const i = fine.index.array[j]
+      if (originalX.has(p.getX(i)) && originalZ.has(p.getZ(i))) continue
+      near ||= Math.hypot(p.getX(i) - lens.x, p.getZ(i) - lens.z) < 1
+      far ||= p.getX(i) < -17
+    }
+    assert(near)
+    assert.equal(far, !!origin)
+  }
+})
+
 test('the same moving solve refines long ocean spans without seams or changing the distant grid', () => {
   const eye = { intersectsBox: () => true }
   const { xs, zs } = seaAxes(false)

@@ -233,9 +233,25 @@ export async function checkSwashFront(page) {
         float load=filmPacking(0.,.09,0.,0.,0.,0.,tail);
         value=vec4(load,tail,perforatedFilm(load,1.2,.006).x,perforatedFilm(load,-1.8,.006).x);
       }
+      if(k==40){
+        float d=float(i)*.001;
+        value=vec4(packedLift(d,.65),lipLift(d,.0,-.11,.65),
+                   lipLift(d,.25,.11,.65),packedLift(d,0.));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 40)
+  const rows = await readProfiles(page, shader, 41)
+  // A packed rim keeps its rounded profile through reversal.
+  for (let i = 0; i < 128; i++) {
+    const [held, falling, rising, empty] = rows[40].slice(4 * i, 4 * i + 4)
+    assert(empty === 0 && falling === held && rising >= held)
+    assert(Math.abs(held - lipLift(i * .001, 0, -.11, .65)) < 1e-6)
+    if (i === 3) assert(held > .020)
+    if (i > 1 && i <= 8) {
+      const prev = rows[40][4 * i - 4]
+      assert(held > prev && held - prev < prev - rows[40][4 * i - 8])
+    }
+  }
   const arrival = rows[38]
   for (let i = 0; i < arrival.length; i += 4) {
     const [clear, trace, roll, fleck] = arrival.slice(i, i + 4)

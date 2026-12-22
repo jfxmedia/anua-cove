@@ -318,7 +318,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
     sample?.mark('caustics')
     const carryLight = (stagger || phoneReuse) && !refresh && !show && !pebble
     caustics.render(renderer, visibility, observer, sunGrid, carryLight)
-    water.cull(visibility.eye)
+    water.cull(visibility.eye, camera.position)
     if (refresh) {
       sample?.mark('mirror')
       u.sandReflection.value = null

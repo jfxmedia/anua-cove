@@ -22,7 +22,8 @@ export function shoreMesh(base, material, columns) {
   const geometry = new T.BufferGeometry()
   const mesh = new T.Mesh(geometry, material)
   mesh.visible = mesh.frustumCulled = false
-  const tiles = [],
+  const beach = [],
+    tiles = [],
     distant = new Map(),
     selected = []
   // Index horizon tiles by the observer's possible eastings. Include one
@@ -36,9 +37,12 @@ export function shoreMesh(base, material, columns) {
   let source, count, end, lookup, edges, ids, ready
   function register(box, indices, start, length) {
     const { min, max } = box
-    if (min.x >= -17 && max.x <= 17 && min.z >= -25 && max.z <= 19) return
     source = indices
     const tile = { box, start, stop: start + length, x: (min.x + max.x) / 2, z: (min.z + max.z) / 2 }
+    if (min.x >= -17 && max.x <= 17 && min.z >= -25 && max.z <= 19) {
+      if (min.z < 6 && max.z > -12) beach.push(tile)
+      return
+    }
     if (max.x >= -54 && min.x <= 54 && max.z >= -45 && min.z <= 78) tiles.push(tile)
     const margin = outerRadius + Math.ceil(shoreWindow.width / 2) + 1
     if (min.x < -54 + margin || max.x > 54 - margin || min.z < -45 + margin || max.z > 78 - margin) {
@@ -54,18 +58,26 @@ export function shoreMesh(base, material, columns) {
     const step = Math.abs(a - b)
     return 3 * lookup[Math.min(a, b)] + (step === 1 ? 0 : step === columns ? 1 : 2)
   }
+  // Keep the cut fixed in world space until the lens changes cells.
+  // Both triangles test the same midpoint so even an irregular strip
+  // around a stone keeps matching edges.
+  let close = false
   function mark(a, b) {
     if (!lookup[a]) lookup[a] = ++count
-    if (
-      Math.abs(points.getX(a) - points.getX(b)) < 0.13 &&
+    const fine = Math.abs(points.getX(a) - points.getX(b)) < 0.13 &&
       Math.abs(points.getZ(a) - points.getZ(b)) < 0.13
-    )
-      return
+    if (fine) {
+      if (!close) return
+      const x = (points.getX(a) + points.getX(b)) * 0.5 - left
+      const z = (points.getZ(a) + points.getZ(b)) * 0.5 - south
+      const y = (profile.getY(a) + profile.getY(b)) * 0.5
+      if (x * x + z * z > 1.48 ** 2 || y < -0.14 || y > 0.26) return
+    }
     if (!lookup[b]) lookup[b] = ++count
     edges[edge(a, b)]++
   }
   // All samples have integer barycentric weights over three. Share edge
-  // vertices, sample the true bed and interpolate its continuous slope.
+  // vertices and interpolate the continuous bed slope.
   function sample(a, b, c) {
     const id = a === c ? lookup[a] : capacity + 2 * edge(a, c) + (a > c ? 1 : 0)
     if (a === b && ids[id]) return ids[id] - 1
@@ -76,8 +88,21 @@ export function shoreMesh(base, material, columns) {
     const dx = (profile.getX(a) + profile.getX(b) + profile.getX(c)) / 3
     const dz = (profile.getZ(a) + profile.getZ(b) + profile.getZ(c)) / 3
     geometry.attributes.position.setXYZ(k, x, 0, z)
-    geometry.attributes.bedProfile.setXYZ(k, dx, a === c ? profile.getY(a) : land(x, z), dz)
+    let y = profile.getY(a)
+    if (a !== c) {
+      // Integrate the original slopes instead of resurveying thousands
+      // of points on a walking frame. Exact for a quadratic bed.
+      y = close && Math.abs(x) < 17
+        ? (bedAt(a, x, z) + bedAt(b, x, z) + bedAt(c, x, z)) / 3
+        : land(x, z)
+    }
+    geometry.attributes.bedProfile.setXYZ(k, dx, y, dz)
     return k
+  }
+  function bedAt(i, x, z) {
+    const dx = (x - points.getX(i)) * profile.getX(i)
+    const dz = (z - points.getZ(i)) * profile.getZ(i)
+    return profile.getY(i) + 0.5 * (dx + dz)
   }
   const face = new Uint16Array(10)
   function divide(a, b, c, n) {
@@ -141,6 +166,7 @@ export function shoreMesh(base, material, columns) {
         if (count >= capacity) return false
       }
     }
+    if (close && !edges.includes(2)) return false
     count = 0
     for (const tile of selected) {
       for (let j = tile.start; j < tile.stop; j += 3) {
@@ -164,35 +190,55 @@ export function shoreMesh(base, material, columns) {
   }
   let left, south, eye, far
   const outside = { intersectsBox: (box) => !box.refined && eye.intersectsBox(box) }
-  function select(view, origin) {
-    if (origin) {
-      const outer =
+  let windowX, windowZ
+  function nearTile({ min, max }, x, z) {
+    return min.x < x + 1.5 && max.x > x - 1.5 && min.z < z + 1.5 && max.z > z - 1.5
+  }
+  function select(view, origin, camera) {
+    const near = !!camera && Math.abs(camera.y) < 3.5 && Math.abs(camera.x) < 15 &&
+      camera.z > -10 && camera.z < 4
+    if (near || origin) {
+      const outer = !near && (
         origin.x < -54 ||
         origin.x + shoreWindow.width > 54 ||
         origin.y < -45 ||
-        origin.y + shoreWindow.span > 78
-      const x = outer ? Math.round(origin.x + shoreWindow.width / 2) : origin.x
-      const z = outer ? Math.round(origin.y + shoreWindow.span / 2) : origin.y
-      if (far !== outer || x !== left || z !== south) {
+        origin.y + shoreWindow.span > 78)
+      const x = near ? Math.round(camera.x * 2) / 2 : outer ? Math.round(origin.x + shoreWindow.width / 2) : origin.x
+      const z = near ? Math.round(camera.z * 2) / 2 : outer ? Math.round(origin.y + shoreWindow.span / 2) : origin.y
+      // At a headland the moving window can straddle both resolutions.
+      // Keep its coarse tiles and the nearby sand in the same edge map.
+      const overlap = near && origin && (origin.x < -17 || origin.x + shoreWindow.width > 17 ||
+        origin.y < -25 || origin.y + shoreWindow.span > 19)
+      const wx = overlap ? origin.x : undefined
+      const wz = overlap ? origin.y : undefined
+      if (near !== close || far !== outer || x !== left || z !== south ||
+          wx !== windowX || wz !== windowZ) {
+        windowX = wx
+        windowZ = wz
         left = x
         south = z
         const patch = outer && outerShore(points, columns, x, z)
-        let changed = outer || far !== outer
+        let changed = near || close || outer || far !== outer
+        close = near
         far = outer
         for (const tile of selected) tile.box.refined = false
         let next = 0
-        const candidates = outer ? distant.get(band(x)) || [] : tiles
-        for (const tile of candidates) {
-          const inside = outer
-            ? patch.touches(tile.box)
-            : tile.x > left &&
-              tile.x < left + shoreWindow.width &&
-              tile.z > south &&
-              tile.z < south + shoreWindow.span
-          if (!inside) continue
+        function include(tile) {
           if (tile !== selected[next]) changed = true
           tile.box.refined = true
           selected[next++] = tile
+        }
+        if (near) {
+          for (const tile of beach) if (nearTile(tile.box, x, z)) include(tile)
+        }
+        if (!near || overlap) {
+          const candidates = outer ? distant.get(band(x)) || [] : tiles
+          for (const tile of candidates) {
+            const inside = outer ? patch.touches(tile.box) :
+              tile.x > origin.x && tile.x < origin.x + shoreWindow.width &&
+              tile.z > origin.y && tile.z < origin.y + shoreWindow.span
+            if (inside) include(tile)
+          }
         }
         if (next !== selected.length) changed = true
         selected.length = next
@@ -200,7 +246,7 @@ export function shoreMesh(base, material, columns) {
       }
     }
     eye = view
-    mesh.visible = !!origin && !!ready && view.intersectsBox(bounds)
+    mesh.visible = (near || !!origin) && !!ready && view.intersectsBox(bounds)
     return mesh.visible ? outside : view
   }
   return { mesh, register, select }

@@ -82,7 +82,7 @@ export class SurfaceRoller {
   // two entering streams along the same four cuts as the hydraulic
   // jump. Thin foam can bunch even on a falling water level. Reject
   // tangential slip, single fronts and corners blocked by dry sand.
-  gather(pool, i, closing, dt) {
+  gather(pool, i, closing, dt, retained = 0) {
     const { axes, dx, w, solid, weight, model } = pool
     const { depth, u, v } = model
     const supply = this.cover
@@ -105,7 +105,12 @@ export class SurfaceRoller {
       // strongest cut own it so diagonal flow is counted only once.
       const flux = min(depth[l] * a, depth[r] * b) * (axis > 1 ? Math.SQRT1_2 : 1)
       const head = speed * speed / (2 * gravity)
-      height = max(height, smooth(0.012, 0.15, foam) * min(0.024, 2 * h, head + 2 * flux * dt / dx))
+      // Only the converging fraction of the film is trapped. As the
+      // pinch narrows, the same inflow stacks over less than a cell.
+      const width = dx / (1 + min(0.9, closing * dt * 3))
+      const packed = smooth(0.012, 0.11, foam)
+      const delivered = packed * 2 * flux * dt / width
+      height = max(height, min(0.025, 2 * h, max(retained, packed * head) + delivered))
     }
     return height * smooth(0.12, 1.8, closing) * (1 - smooth(0.085, 0.14, depth[i]))
   }
@@ -131,7 +136,7 @@ export class SurfaceRoller {
         const bank = smooth(0.02, 0.095, film[i]) * smooth(0.02, 0.055, depth[i])
         // Additional height belongs to bubbles only. Share the positive
         // displacement channel with the toe and close holes at the pinch.
-        const stack = max(lip[i] * (1 + 3.25 * bank), 0.72 * smooth(0, 0.012, ridge))
+        const stack = max(lip[i] * (1 + 3.25 * bank), 0.94 * smooth(0, 0.010, ridge))
         relief[4 * i + 2] = Math.round(255 * min(1, stack))
         if (ridge) {
           const j = 4 * i + 1
