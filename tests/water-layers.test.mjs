@@ -9,6 +9,7 @@ function menu(storage) {
   let state
   bindWaterLayers((id) => (inputs[id] = {}), storage, (layers) => { state = { ...layers } })
   return {
+    inputs,
     read: () => state,
     change(id, checked) {
       inputs[id].checked = checked
@@ -21,9 +22,9 @@ test('water layers persist independently, including all hidden and all visible',
   const data = new Map()
   const storage = { getItem: (k) => data.get(k), setItem: (k, value) => data.set(k, value) }
   const controls = menu(storage)
-  assert.deepEqual(controls.read(), { surface: true, mesh: true, particles: false })
+  assert.deepEqual(controls.read(), { surface: true, mesh: true, particles: false, particleEffects: true })
   for (let i = 0; i < 8; i++) {
-    const expected = { surface: !!(i & 1), mesh: !!(i & 2), particles: !!(i & 4) }
+    const expected = { surface: !!(i & 1), mesh: !!(i & 2), particles: !!(i & 4), particleEffects: true }
     controls.change('waterSurface', expected.surface)
     controls.change('waterMesh', expected.mesh)
     controls.change('waterParticles', expected.particles)
@@ -33,6 +34,25 @@ test('water layers persist independently, including all hidden and all visible',
   assert.equal(data.size, 1)
 })
 
+test('old marker preferences survive the master switch and reloads', () => {
+  let saved = JSON.stringify({ surface: false, mesh: true, particles: true })
+  const storage = { getItem: () => saved, setItem: (_, value) => { saved = value } }
+  const controls = menu(storage)
+  assert(controls.inputs.waterParticleEffects.checked)
+  assert(controls.inputs.waterParticles.checked)
+  controls.change('waterParticleEffects', false)
+  const restored = menu(storage)
+  assert(restored.inputs.waterParticles.disabled)
+  assert(!restored.inputs.waterParticles.checked)
+  assert.deepEqual(restored.read(), {
+    surface: false, mesh: true, particles: true, particleEffects: false,
+  })
+  restored.change('waterParticleEffects', true)
+  assert(!restored.inputs.waterParticles.disabled)
+  assert(restored.inputs.waterParticles.checked)
+  assert.equal(restored.read().surface, false)
+})
+
 test('unavailable or corrupt browser storage leaves all three switches usable', () => {
   const denied = () => { throw Error('denied') }
   for (const storage of [undefined, { getItem: denied, setItem: denied },
@@ -40,7 +60,7 @@ test('unavailable or corrupt browser storage leaves all three switches usable', 
     const controls = menu(storage)
     assert.equal(controls.read().mesh, true)
     controls.change('waterMesh', false)
-    assert.deepEqual(controls.read(), { surface: true, mesh: false, particles: false })
+    assert.deepEqual(controls.read(), { surface: true, mesh: false, particles: false, particleEffects: true })
   }
 })
 

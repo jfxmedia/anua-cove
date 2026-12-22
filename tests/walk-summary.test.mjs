@@ -62,6 +62,14 @@ function walk() {
   }
 }
 
+test('local summaries distinguish particle simulation from markers without changing private reports', () => {
+  const run = walk()
+  const shared = privateReport(run)
+  run.waterLayers = { surface: true, mesh: false, particleEffects: true, particles: false }
+  assert.match(walkSummary(run), /Water on · Mesh off · Particle sim on · Markers off/)
+  assert.deepEqual(privateReport(run), shared)
+})
+
 test('walk totals use exact frame budgets and pair each interval with the preceding work', () => {
   const { totals: t, sections } = walk()
   assert.equal(t.p50, 50)

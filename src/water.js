@@ -492,7 +492,7 @@ void main(){
   }
   // Local silty water spreads and clears as suspended fines settle.
   vec4 finesCloud=clouds[i];
-  if(finesCloud.z>0. && age<2.52){
+  if(particleEffects && finesCloud.z>0. && age<2.52){
     vec2 delta=cloudPoint-finesCloud.xy;
     float radius=.086+.133*age;
     // Stretch can shrink the distance to .53 of its original value.
@@ -1411,18 +1411,31 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     air: air.particles,
     stream: drifting.points,
     haze: haze.mesh,
-    dew,
+    dew: dew.points,
     sheet: breakers?.sheet ?? films.mesh,
     breakers,
   })
-  const natural = [particles, front.mesh, haze.mesh, air.particles, drifting.points, dew]
-  let showParticles = false
-  function setLayers({ surface, mesh, particles }) {
+  const natural = [particles, front.mesh, haze.mesh, air.particles, drifting.points, dew.points]
+  let showMarkers = false
+  let simulate = true
+  function setLayers({ surface, mesh, particles, particleEffects = true }) {
     params.showSurface.value = surface
     params.showMesh.value = mesh
-    showParticles = particles
-    for (const draw of natural) draw.material.visible = surface
-    plane.material.visible = films.material.visible = entry.mesh.material.visible = surface || mesh
+    params.particleEffects.value = particleEffects
+    showMarkers = particles && particleEffects
+    for (const draw of natural) draw.material.visible = surface && particleEffects
+    plane.material.visible = entry.mesh.material.visible = surface || mesh
+    // Rock rims and GPU breaker sheets share a particle-driven material.
+    films.material.visible = (surface || mesh) && particleEffects
+    if (simulate === params.particleEffects.value) return
+    simulate = params.particleEffects.value
+    swash.setParticles(simulate)
+    front.setEnabled(simulate)
+    if (!simulate) {
+      clearParticles()
+      dew.reset()
+      drifting.points.geometry.setDrawRange(0, 0)
+    }
   }
   let index = 0,
     total = 0
@@ -1446,11 +1459,11 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     events[slot].set(x, z, t, amplitude)
     total++
     const energy = stone ? profile.energy : amplitude
-    air.burst(x, y, z, t, energy, body?.vx ?? 0, body?.vz ?? 0, slot, body?.kind === 'foot')
-    if (body?.kind !== 'foot') {
+    if (body?.kind !== 'foot')
       wavelets.wake.aerate(x, z, t, energy, body?.vx ?? 0, body?.vz ?? 0)
-      haze.burst(x, y, z, t, 0.81 * energy)
-    }
+    if (!simulate) return
+    air.burst(x, y, z, t, energy, body?.vx ?? 0, body?.vz ?? 0, slot, body?.kind === 'foot')
+    if (body?.kind !== 'foot') haze.burst(x, y, z, t, 0.81 * energy)
     if (stone) {
       throwSpray(drops, random, x, y, z, t, profile)
     } else {
@@ -1480,8 +1493,10 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     const { x, y, z, t, power, nx, nz, wall } = hit
     // Keep the foam on the solved front and the actual climbing sheets.
     // A rejected pressure patch still contributes air to the local wake.
-    breakers?.collide(hit)
-    if (power > 0.47) air.burst(x, y, z, t, power * 0.72, nx, nz)
+    if (simulate) {
+      breakers?.collide(hit)
+      if (power > 0.47) air.burst(x, y, z, t, power * 0.72, nx, nz)
+    }
     if (!wall) wavelets.wake.collide(x, z, t, power, nx, nz)
     wavelets.wake.aerate(x, z, t, power, wall ? nx : 0, wall ? nz : 0)
   }
@@ -1493,15 +1508,23 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     u.flashBlend.value = flashes.advance(t, u.plankton.value, p)
     u.flashShift.value.set(flashes.shift.x, flashes.shift.z)
     entry.step(t, wavelets.wake)
-    breakers?.begin(t, p)
-    wash.step(t, p, emit, onBreak, crossing)
-    sheets.step(t, p)
-    films.step()
-    front.step(t, p)
+    if (simulate) breakers?.begin(t, p)
+    wash.step(t, p, simulate ? emit : null, onBreak, crossing)
+    if (simulate) {
+      sheets.step(t, p)
+      films.step()
+      front.step(t, p)
+    }
     swash.spring?.study?.step(t, p, impact, wavelets.wake)
-    haze.step(t)
-    air.step(t, p, wavelets.wake)
-    drifting.step(t)
+    if (simulate) {
+      haze.step(t)
+      air.step(t, p, wavelets.wake)
+    }
+    drifting.step(t, simulate)
+    if (simulate) stepSpray(t)
+    wavelets.advance(t, p)
+  }
+  function stepSpray(t) {
     let n = 0
     // Pack survivors backwards so impacts still land newest first and
     // overflow still discards the oldest. Avoid a splice per returning drop.
@@ -1561,7 +1584,6 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       for (let j = first; j < drops.length; j++) drops[j - first] = drops[j]
       drops.length -= first
     }
-    wavelets.advance(t, p)
     particles.visible = n > 0
     g.setDrawRange(0, n)
     changedItems(g.attributes.position, n)
@@ -1574,31 +1596,36 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     surf.reset()
     wavelets.reset()
     wash.reset()
+    front.reset()
+    entry.reset()
+    drifting.reset()
+    clearParticles()
+    events.forEach((e) => e.set(0, 0, -10, 0))
+  }
+  function clearParticles() {
     sheets.reset()
     films.reset()
-    front.reset()
     breakers?.reset()
-    entry.reset()
     haze.reset()
     air.reset()
-    drifting.reset()
     random = rng(1234)
     drops.length = 0
-    events.forEach((e) => e.set(0, 0, -10, 0))
+    particles.visible = false
+    g.setDrawRange(0, 0)
   }
   return {
     waterScene,
     setLayers,
     drawBreakers(view, camera, height) {
-      breakers?.draw(view, camera, height)
-      markers(showParticles, view)
+      if (params.particleEffects.value) breakers?.draw(view, camera, height)
+      markers(showMarkers, view)
     },
     cull(view, camera) {
       if (plane.material.visible) {
         tiles.select(detail.select(view, swash.windowActive && swash.surfOrigin, camera, params.showMesh.value))
         if (detail.mesh.visible && !detail.mesh.parent) waterScene.add(detail.mesh)
       }
-      if (params.showSurface.value || showParticles) front.cull(view)
+      if (front.mesh.material.visible || showMarkers) front.cull(view)
     },
     wavelets,
     entry,

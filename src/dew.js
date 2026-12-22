@@ -94,6 +94,7 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
   }
   function reset() {
     previous = -1
+    geo.setDrawRange(0, 0)
     for (const d of drops) {
       d.phase = d.seed
       d.age = -1

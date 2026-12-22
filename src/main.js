@@ -143,7 +143,6 @@ async function main() {
   bindWaterLayers($, storage, (layers) => {
     if (benchmark) endTest(false)
     view.water.setLayers(layers)
-    if (flight) flight.dirty = true
   })
   const selector = $('renderScale')
   const auto = touch ? new Option('Auto', 'auto') : null
@@ -474,6 +473,12 @@ async function main() {
       lighting: 'Advanced',
       gi: view.indirect.mode === 'on' ? 'On' : 'Off',
       water: { ...waterSettings },
+      waterLayers: {
+        surface: $('waterSurface').checked,
+        mesh: $('waterMesh').checked,
+        particleEffects: $('waterParticleEffects').checked,
+        particles: $('waterParticles').checked,
+      },
       causticFrames: counts.caustic ?? run.workload.filter((s) => s.caustic).length,
       waterContacts: counts.waterContacts,
       ledgeDrips: counts.ledgeDrips,
@@ -718,11 +723,7 @@ async function main() {
       if (!$('panel').hidden) $('hour').focus({ preventScroll: true })
     },
     reset,
-    benchmark: beginTest,
-    islandTest: () => beginTest('island'),
-    enduranceTest: () => beginTest('endurance'),
-    motionTest: () => beginTest('motion'),
-    coveTest: () => beginTest('cove'),
+    benchmark: () => beginTest($('testMode').value),
     decline: close,
     localWalk: beginTest,
     shareWalk: (event) => {

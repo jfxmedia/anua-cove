@@ -49,6 +49,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
     loaded.tex['leaf-shelter'].image,
   )
   u.showSurface = uniform(true)
+  u.particleEffects = uniform(true)
   u.eyeDepth = uniform(0)
   u.poolMap = uniform(null)
   u.surfOrigin = uniform(swash.surfOrigin)
@@ -156,7 +157,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
   const dew = leafDew(world, u, projection.size, brush, garden.tips, deposit)
   const lighting = lightField(u, projection, compact)
   const metering = exposure(compact, u.darkness, temporal ? projection : null)
-  const water = ocean(u, compact, world, projection, deposit, swash, renderer, dew.points)
+  const water = ocean(u, compact, world, projection, deposit, swash, renderer, dew)
   const dir = new T.Vector3(),
     eye = new T.Vector3(),
     center = new T.Vector3()
@@ -245,7 +246,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
       avatar.update(player, time, show)
       grit.update(player, time)
       brush.step(avatar.body, time)
-      dew.step(time, hour)
+      if (u.particleEffects.value) dew.step(time, hour)
     }
     if (pebble) avatar.followGrip(player, stone.position)
     const afterActor = benchmark?.island ? performance.now() : 0

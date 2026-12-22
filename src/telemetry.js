@@ -238,6 +238,11 @@ export function walkSummary(run) {
       .join(' · '),
     run.driver,
   ]
+  if (run.waterLayers) {
+    const { surface, mesh, particleEffects, particles } = run.waterLayers
+    const on = (value) => (value ? 'on' : 'off')
+    lines.push(`Water ${on(surface)} · Mesh ${on(mesh)} · Particle sim ${on(particleEffects)} · Markers ${on(particles)}`)
+  }
   if (run.renderPercent != null) {
     lines.push(
       [

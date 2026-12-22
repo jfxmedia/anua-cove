@@ -119,8 +119,7 @@ async function persist(touch, percent) {
     await page.tap('#gear')
     await page.tap('#settings')
     await page.screenshot({ path: out + '/landscape.png' })
-    // The help paragraph can scroll on short screens. All the controls
-    // should fit before scrolling, with help reachable at the bottom.
+    // All controls fit with renderer details collapsed.
     assert(
       await page.locator('#panel').evaluate((el) => {
         const box = el.getBoundingClientRect()
@@ -131,8 +130,7 @@ async function persist(touch, percent) {
           const r = item.getBoundingClientRect()
           return r.top >= box.top && r.bottom <= box.bottom && r.left >= box.left && r.right <= box.right
         })
-        el.scrollTop = el.scrollHeight
-        return fit && el.querySelector('p.phone').getBoundingClientRect().bottom <= box.bottom + 1
+        return fit && el.scrollWidth <= el.clientWidth + 1
       }),
     )
   }

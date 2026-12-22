@@ -2,7 +2,7 @@ import * as T from 'three'
 import { verticesPerPatch } from '../gpu/breaker-kernel.js'
 
 const key = 'anua.waterLayers'
-export const defaultLayers = Object.freeze({ surface: true, mesh: true, particles: false })
+export const defaultLayers = Object.freeze({ surface: true, mesh: true, particles: false, particleEffects: true })
 
 export function bindWaterLayers(get, storage, apply) {
   let saved
@@ -10,19 +10,25 @@ export function bindWaterLayers(get, storage, apply) {
     saved = JSON.parse(storage?.getItem(key) ?? 'null')
   } catch {}
   const state = { ...defaultLayers }
+  const markers = get('waterParticles')
+  function update() {
+    markers.disabled = !state.particleEffects
+    markers.checked = state.particleEffects && state.particles
+    apply(state)
+  }
   for (const name of Object.keys(state)) {
-    const input = get('water' + name[0].toUpperCase() + name.slice(1))
+    const input = name === 'particles' ? markers : get('water' + name[0].toUpperCase() + name.slice(1))
     if (typeof saved?.[name] === 'boolean') state[name] = saved[name]
     input.checked = state[name]
     input.onchange = () => {
       state[name] = input.checked
-      apply(state)
+      update()
       try {
         storage?.setItem(key, JSON.stringify(state))
       } catch {}
     }
   }
-  apply(state)
+  update()
 }
 
 // A regular indexed grid has three distinct corner labels on each triangle

@@ -96,7 +96,7 @@ export function rockSpray(swash, compact) {
       if (a.film >= 0 && thickness < -0.13) {
         a.load = Math.max(a.load, 0.28 * smooth(0.26, 0.93, swash.contact.dose[a.film]))
       }
-      if (a.load < 0.055 || thickness > -0.012 || Math.abs(a.x - p.x) > 10 || Math.abs(a.z - p.z) > 10)
+      if (!add || a.load < 0.055 || thickness > -0.012 || Math.abs(a.x - p.x) > 10 || Math.abs(a.z - p.z) > 10)
         continue
       const phase = 3.15 * t + 0.53 * Math.sin(1.45 * t + 11 * a.shade) + 23 * a.shade
       const crest = Math.max(0, 0.34 + 0.66 * Math.cos(a.phase + phase))

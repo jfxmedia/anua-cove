@@ -81,6 +81,7 @@ export class FoamTrails {
     this.paintedRows = h
     this.dx = dx
     this.limit = compact ? 1350 : 2360
+    this.enabled = true
     this.live = []
     this.reset()
   }
@@ -94,6 +95,7 @@ export class FoamTrails {
   // Subdivide the actual crossing into knots at the local solver scale.
   // A coarse survey must not leave isolated dots a quarter metre apart.
   pickup(pool, cell, up, step, width, peak, rimAir = 0, reach = 0) {
+    if (!this.enabled) return 0
     const { model, weight, solid, permeability } = pool
     const { depth, c, u, v } = model
     const i = cell.poolIndex

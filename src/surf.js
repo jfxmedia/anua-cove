@@ -393,6 +393,7 @@ const vec2 poolOffset=${vector(-poolBounds.left, -poolBounds.south)},poolSize=${
 const vec2 sandOffset=${vector(-sandBounds.left, -sandBounds.south)},sandSize=${vector(sandBounds.width, sandBounds.span)};
 
 uniform sampler2D waveMap,poolMap;
+uniform bool particleEffects;
 uniform vec2 surfOrigin;
 uniform vec4 seaWind;
 const float springWidth=${channelBounds.width / channelBounds.dx}.;
@@ -464,6 +465,7 @@ vec3 surfMotion(vec2 p){
  return vec3(.5*q.r,(dot(q.ga,vec2(65280.,255.))-32768.)/16384.,q.b);
 }
 vec4 raftField(vec2 p){
+ if(!particleEffects)return vec4(0.);
  if(inWindow(p))return textureLod(poolMap,windowUV(3.*(p-surfOrigin)+vec2(0.,windowSize.y)),0.);
  bool s=sandy(p);
  vec2 uv=p+(s?sandOffset:poolOffset);

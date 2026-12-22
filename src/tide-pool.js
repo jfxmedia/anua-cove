@@ -298,6 +298,14 @@ export class TidePool {
     this.waterline.fill(0)
     for (const key of Object.keys(this.stats)) this.stats[key] = 0
   }
+  setParticles(enabled) {
+    this.trails.enabled = enabled
+    if (enabled) return
+    // Empty the old atlas footprint once, keeping the packed surface rows.
+    this.trails.reset()
+    this.trails.paint(this.bytes)
+    this.sandVents?.reset()
+  }
   dispose() {
     this.texture.dispose()
   }
@@ -581,7 +589,9 @@ export class TidePool {
       }
       Object.assign(breaker, this.strikes[0])
       history.push(...this.strikes)
-      for (const hit of this.strikes) this.trails.strike(this, hit)
+      if (this.trails.enabled) {
+        for (const hit of this.strikes) this.trails.strike(this, hit)
+      }
       if (history.length > 16) history.splice(0, history.length - 16)
     }
     previousDepth.set(depth)
@@ -641,7 +651,7 @@ export class TidePool {
       this.roller.shape(this)
     }
     this.packSurface()
-    this.trails.paint(bytes)
+    if (this.trails.enabled) this.trails.paint(bytes)
     this.texture.needsUpdate = true
   }
   packSurface() {
@@ -697,7 +707,7 @@ export class TidePool {
       infiltrated += seep
     }
     this.stats.infiltrated += infiltrated * this.dx * this.dx
-    this.sandVents.advance(this)
+    if (this.trails.enabled) this.sandVents.advance(this)
   }
   advance(t, catchUp = 0.2) {
     if (this.time !== null && t < this.time - 1e-6) this.reset()
@@ -729,7 +739,7 @@ export class TidePool {
         this.drift?.spread(this, 1 / 30)
         this.drift?.bank(this, 1 / 30)
       }
-      if (model.stats.steps % 2 === 0) this.trails.advance(this, 2 * dt)
+      if (this.trails.enabled && model.stats.steps % 2 === 0) this.trails.advance(this, 2 * dt)
       count++
     }
     if (count || this.moved) {

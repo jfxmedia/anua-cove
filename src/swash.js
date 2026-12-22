@@ -165,6 +165,18 @@ export class Swash {
     if (b) this.packWindow = atlasWriter(atlas, b.bytes, 0, 4 * pool.h, 3 * b.w, 4 * b.h)
     return atlas
   }
+  setParticles(enabled) {
+    this.pool.setParticles(enabled)
+    this.sand.setParticles(enabled)
+    this.roaming?.setParticles(enabled)
+    if (!enabled) {
+      // Include sleeping basins. Their last foam could otherwise reappear
+      // on a camera turn before another solve has repacked the atlas.
+      this.packPool(this.pool.h)
+      this.packSand(this.sand.h)
+      if (this.roaming) this.packWindow(this.roaming.h)
+    }
+  }
   writeBasins(pool = true, sand = true, stream = true) {
     if (pool) this.packPool(this.pool.trails.paintedRows)
     if (stream) this.packSpring()

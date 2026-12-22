@@ -116,9 +116,26 @@ try {
   await page.locator('#settings').click()
   assert(await page.locator('#panel').isVisible())
   assert.equal(await page.locator('#mobileGraphics').isVisible(), touch)
+  const modes = ['cove', 'motion', 'walk', 'island', 'endurance']
+  assert.deepEqual(await page.locator('#testMode option').evaluateAll((items) => items.map((o) => o.value)), modes)
+  for (const mode of modes) {
+    await page.selectOption('#testMode', mode)
+    assert(await page.locator('#running').isHidden())
+    await page.click('#benchmark')
+    assert(await page.locator('#running').isVisible())
+    await page.click('#stopWalk')
+    const category = mode === 'walk' ? 'Walk' : mode === 'motion' || mode === 'cove' ? 'Beach test' : 'Island test'
+    assert.equal(await page.locator('#note').textContent(), category + ' stopped')
+    await page.keyboard.press('m')
+  }
+  await page.click('#data summary')
+  assert(await page.locator('#resolution').isVisible())
+  await page.click('#data summary')
+  assert(await page.locator('#resolution').isHidden())
   assert(await page.locator('#waterSurface').isChecked())
   assert(await page.locator('#waterMesh').isChecked())
   assert(!(await page.locator('#waterParticles').isChecked()))
+  assert(await page.locator('#waterParticleEffects').isChecked())
   // Hold a single pose for every layer combination. End with just the shaded
   // surface for the optical checks below.
   const layers = ['#waterSurface', '#waterMesh', '#waterParticles']
@@ -139,6 +156,37 @@ try {
   }
   await page.keyboard.press('Escape')
   assert.equal(await page.locator('#gear').getAttribute('aria-expanded'), 'false')
+  await page.locator('#gear').click()
+  await page.locator('#settings').click()
+  const master = page.locator('#waterParticleEffects')
+  await master.uncheck()
+  assert(await page.locator('#waterParticles').isDisabled())
+  await page.locator('#dismiss').click()
+  const disabled = await page.evaluate(async () => {
+    const { view, player, t, hour, renderer } = anua
+    const { water, swash, dew } = view
+    water.impact(-4.12, -1.22, t, 1, { kind: 'stone', vx: 1, vy: -6, vz: -1, depth: .18 })
+    view.render(player, t + .05, hour, null)
+    await renderer.settle()
+    return [swash.sand.trails.enabled, !!swash.sand.roller.front, !!swash.pool.churn,
+      !!swash.spring.churn, water.air.particles.material.visible, water.films.material.visible,
+      water.sprayCount, water.air.impacts, water.breakers.count, water.haze.count,
+      water.drifting.points.geometry.drawRange.count, dew.points.geometry.drawRange.count,
+      water.entry.mesh.visible, water.entry.mesh.material.visible]
+  })
+  assert.deepEqual(disabled, [false, false, false, false, false, false, 0, 0, 0, 0, 0, 0, true, true])
+  await page.keyboard.press('m')
+  await master.check()
+  await page.locator('#dismiss').click()
+  assert(await master.isChecked())
+  assert(await page.evaluate(() => !!anua.view.swash.sand.roller.front))
+  await page.keyboard.press('r')
+  await page.evaluate(async () => {
+    const { view, player, t, hour, renderer } = anua
+    view.render(player, t, hour, null)
+    await renderer.settle()
+  })
+  console.log('Particle simulation shutdown and live restart passed')
   // Retain the actual stick bounds for the two-thumb test.
   const hideHud = await page.addStyleTag({ content: '#hud { visibility:hidden!important }' })
   const frames = new Set()
