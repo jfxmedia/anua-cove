@@ -64,16 +64,15 @@ export function shoreMesh(base, material, columns) {
   let close = false
   function mark(a, b) {
     if (!lookup[a]) lookup[a] = ++count
-    if (close) {
+    const fine = Math.abs(points.getX(a) - points.getX(b)) < 0.13 &&
+      Math.abs(points.getZ(a) - points.getZ(b)) < 0.13
+    if (fine) {
+      if (!close) return
       const x = (points.getX(a) + points.getX(b)) * 0.5 - left
       const z = (points.getZ(a) + points.getZ(b)) * 0.5 - south
       const y = (profile.getY(a) + profile.getY(b)) * 0.5
       if (x * x + z * z > 1.48 ** 2 || y < -0.14 || y > 0.26) return
-    } else if (
-      Math.abs(points.getX(a) - points.getX(b)) < 0.13 &&
-      Math.abs(points.getZ(a) - points.getZ(b)) < 0.13
-    )
-      return
+    }
     if (!lookup[b]) lookup[b] = ++count
     edges[edge(a, b)]++
   }
@@ -93,7 +92,9 @@ export function shoreMesh(base, material, columns) {
     if (a !== c) {
       // Integrate the original slopes instead of resurveying thousands
       // of points on a walking frame. Exact for a quadratic bed.
-      y = close ? (bedAt(a, x, z) + bedAt(b, x, z) + bedAt(c, x, z)) / 3 : land(x, z)
+      y = close && Math.abs(x) < 17
+        ? (bedAt(a, x, z) + bedAt(b, x, z) + bedAt(c, x, z)) / 3
+        : land(x, z)
     }
     geometry.attributes.bedProfile.setXYZ(k, dx, y, dz)
     return k
@@ -189,18 +190,13 @@ export function shoreMesh(base, material, columns) {
   }
   let left, south, eye, far
   const outside = { intersectsBox: (box) => !box.refined && eye.intersectsBox(box) }
-  function nearBeach(camera, origin) {
-    if (!camera || Math.abs(camera.y) >= 3.5 || Math.abs(camera.x) >= 15 ||
-        camera.z <= -10 || camera.z >= 4) return false
-    // The coarse shoreline has first claim on the shared detail mesh.
-    return !origin || (origin.x >= -17 && origin.x + shoreWindow.width <= 17 &&
-      origin.y >= -25 && origin.y + shoreWindow.span <= 19)
-  }
+  let windowX, windowZ
   function nearTile({ min, max }, x, z) {
     return min.x < x + 1.5 && max.x > x - 1.5 && min.z < z + 1.5 && max.z > z - 1.5
   }
   function select(view, origin, camera) {
-    const near = nearBeach(camera, origin)
+    const near = !!camera && Math.abs(camera.y) < 3.5 && Math.abs(camera.x) < 15 &&
+      camera.z > -10 && camera.z < 4
     if (near || origin) {
       const outer = !near && (
         origin.x < -54 ||
@@ -209,7 +205,16 @@ export function shoreMesh(base, material, columns) {
         origin.y + shoreWindow.span > 78)
       const x = near ? Math.round(camera.x * 2) / 2 : outer ? Math.round(origin.x + shoreWindow.width / 2) : origin.x
       const z = near ? Math.round(camera.z * 2) / 2 : outer ? Math.round(origin.y + shoreWindow.span / 2) : origin.y
-      if (near !== close || far !== outer || x !== left || z !== south) {
+      // At a headland the moving window can straddle both resolutions.
+      // Keep its coarse tiles and the nearby sand in the same edge map.
+      const overlap = near && origin && (origin.x < -17 || origin.x + shoreWindow.width > 17 ||
+        origin.y < -25 || origin.y + shoreWindow.span > 19)
+      const wx = overlap ? origin.x : undefined
+      const wz = overlap ? origin.y : undefined
+      if (near !== close || far !== outer || x !== left || z !== south ||
+          wx !== windowX || wz !== windowZ) {
+        windowX = wx
+        windowZ = wz
         left = x
         south = z
         const patch = outer && outerShore(points, columns, x, z)
@@ -218,20 +223,22 @@ export function shoreMesh(base, material, columns) {
         far = outer
         for (const tile of selected) tile.box.refined = false
         let next = 0
-        const candidates = near ? beach : outer ? distant.get(band(x)) || [] : tiles
-        for (const tile of candidates) {
-          const inside = near
-            ? nearTile(tile.box, x, z)
-            : outer
-              ? patch.touches(tile.box)
-              : tile.x > left &&
-                tile.x < left + shoreWindow.width &&
-                tile.z > south &&
-                tile.z < south + shoreWindow.span
-          if (!inside) continue
+        function include(tile) {
           if (tile !== selected[next]) changed = true
           tile.box.refined = true
           selected[next++] = tile
+        }
+        if (near) {
+          for (const tile of beach) if (nearTile(tile.box, x, z)) include(tile)
+        }
+        if (!near || overlap) {
+          const candidates = outer ? distant.get(band(x)) || [] : tiles
+          for (const tile of candidates) {
+            const inside = outer ? patch.touches(tile.box) :
+              tile.x > origin.x && tile.x < origin.x + shoreWindow.width &&
+              tile.z > origin.y && tile.z < origin.y + shoreWindow.span
+            if (inside) include(tile)
+          }
         }
         if (next !== selected.length) changed = true
         selected.length = next
