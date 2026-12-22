@@ -188,6 +188,7 @@
       <section id="panel" aria-label="Cove settings" hidden>
         <div class="row">
           <h1>Cove settings</h1>
+          <small id="version">dev</small>
           <button id="dismiss" aria-label="Close settings">
             <svg><use href="#close" /></svg>
           </button>
@@ -195,7 +196,7 @@
         <div id="playPage">
           <div class="playControls">
             <div class="row">
-              <label for="hour">Island time <small>· 6 h cycle</small></label
+              <label for="hour">Island time</label
               ><output for="hour" id="time"></output>
             </div>
             <input type="range" id="hour" min="0" max="24" step=".05" value="12" />
@@ -217,6 +218,20 @@
               <input type="range" id="volume" min="0" max="100" step="1" value="78" />
               <output for="volume" id="volumeValue">78%</output>
             </div>
+            <fieldset id="waterLayers">
+              <legend>Water debug</legend>
+              <div>
+                <label><input id="waterSurface" type="checkbox" checked />Water</label>
+                <label><input id="waterMesh" type="checkbox" checked />Mesh</label>
+                <label><input id="waterParticleEffects" type="checkbox" checked />Particle sim</label>
+                <label><input id="waterParticles" type="checkbox" />Markers</label>
+              </div>
+            </fieldset>
+            <button class="action" id="reset">
+              <svg><use href="#resetIcon" /></svg>Return to trail <small class="desktop">R</small>
+            </button>
+          </div>
+          <div class="readings">
             <div class="row" id="mobileGraphics" hidden>
               <span>Graphics</span>
               <div class="modes" role="group" aria-label="Phone graphics">
@@ -224,24 +239,6 @@
                 <button id="maxGraphics">Max Auto</button>
               </div>
             </div>
-            <div class="row pixels">
-              <label for="reflections">Reflections</label>
-              <select id="reflections">
-                <option value="adaptive">Adaptive</option>
-                <option value="standard">Standard</option>
-              </select>
-            </div>
-            <fieldset id="waterLayers">
-              <legend>Water debug</legend>
-              <div>
-                <label><input id="waterSurface" type="checkbox" checked />Water</label>
-                <label><input id="waterMesh" type="checkbox" checked />Mesh</label>
-                <label><input id="waterParticles" type="checkbox" />Particles</label>
-              </div>
-              <small>Hide water to inspect the moving mesh or particles.</small>
-            </fieldset>
-          </div>
-          <div class="readings">
             <div class="row pixels">
               <label for="renderScale">Render resolution</label>
               <select id="renderScale"></select>
@@ -255,49 +252,55 @@
                 <option value="economy">Economy</option>
               </select>
             </div>
-            <div id="data">
-              <span id="resolution"></span><span id="rates"></span><small id="driver"></small>
-              <small id="textureLimits"></small>
-              <small id="opening"></small>
-              <small id="version">dev</small>
+            <div class="row pixels">
+              <label for="reflections">Reflections</label>
+              <select id="reflections">
+                <option value="adaptive">Adaptive</option>
+                <option value="standard">Standard</option>
+              </select>
             </div>
-            <label class="row pin" for="pin"
-              >Show performance <input type="checkbox" id="pin"
-            /></label>
+            <label class="row pin" for="pin">Show performance <input type="checkbox" id="pin" /></label>
+            <label for="testMode">Auto test</label>
+            <div class="row pixels tests">
+              <select id="testMode">
+                <option value="cove">Beach performance · 3 × 12 s</option>
+                <option value="motion">Beach movement · 3 × 12 s</option>
+                <option value="water">Water comparison · 2 × 12 s</option>
+                <option value="walk">Coast walk · 40 s</option>
+                <option value="island">Whole island · 90 s</option>
+                <option value="endurance">Island endurance · 15 min</option>
+              </select>
+              <button id="benchmark"><svg aria-hidden="true"><use href="#play" /></svg>Run</button>
+            </div>
+            <div class="diagnostics">
+              <details id="waterTools">
+                <summary>Water tests</summary>
+                <div class="row pixels">
+                  <label for="waterView">Jump to</label>
+                  <select id="waterView">
+                    <option value="cove">Cove</option>
+                    <option value="spring">Spring</option><option value="rollers">Breakers</option>
+                    <option value="dive">Dive</option><option value="outlet">Estuary</option>
+                    <option value="beach">Beach</option><option value="palms">Jungle</option>
+                  </select>
+                </div>
+                <div class="row">
+                  <span>Water mode</span>
+                  <button id="waterMode" title="Switch water (K)" aria-keyshortcuts="K"></button>
+                </div>
+                <button class="action" id="branch" title="Drop or lift the branch (J)" aria-keyshortcuts="J"></button>
+              </details>
+              <details id="data">
+                <summary>Renderer details</summary>
+                <span id="resolution"></span><span id="rates"></span><small id="driver"></small>
+                <small id="textureLimits"></small>
+                <small id="opening"></small>
+              </details>
+            </div>
           </div>
-          <button class="action" id="motionTest">
-            <svg><use href="#play" /></svg>Test beach movement <small>3 × 12 s</small>
-          </button>
-          <button class="action" id="coveTest">
-            <svg><use href="#play" /></svg>Test beach performance <small>3 × 12 s</small>
-          </button>
-          <button class="action" id="islandTest">
-            <svg><use href="#play" /></svg>Test whole island <small>90 s</small>
-          </button>
-          <button class="action" id="enduranceTest">
-            <svg><use href="#play" /></svg>Island endurance <small>15 min</small>
-          </button>
-          <button class="action" id="benchmark">
-            <svg><use href="#play" /></svg>Run coast walk <small>40 s</small>
-          </button>
-          <button class="action" id="reset">
-            <svg><use href="#resetIcon" /></svg>Return to trail <small class="desktop">R</small>
-          </button>
           <button class="action" id="install" hidden>
             <svg aria-hidden="true"><use href="#installIcon" /></svg>Install Anua Cove
           </button>
-          <p class="desktop">
-            Walk with WASD. Hold Shift to move faster. Press Space to jump, dive or surface and F to drop
-            a stone. L sends a big wave toward shore. Click to capture the mouse, Esc to release.
-            Scroll to zoom. V switches views. G toggles global illumination. H hides controls.
-            I toggles performance stats. B starts the measured walk.
-          </p>
-          <p class="phone">
-            Drag the bottom-left stick to move. Swipe elsewhere to look around.
-            Hold the runner to run forward and slide left or right to steer.
-            Tap the arrow to jump, dive or surface. Tap the gear for the wave and other controls.
-            Tap ripples to drop a stone, the figure or eye to switch views, and the bulb for global illumination.
-          </p>
           <div id="previous" hidden></div>
         </div>
       </section>

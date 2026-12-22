@@ -509,5 +509,14 @@ export function breakingFront(scene, shore, uniforms) {
     count = 0
     clusters.draw(0)
   }
-  return { mesh: clusters.mesh, step, cull, reset }
+  // The basins launch parcels on their own substeps, before the render step.
+  function setEnabled(enabled) {
+    if (!enabled) reset()
+    for (const source of sources) {
+      const { pool, beach } = source
+      if (beach) pool.roller.front = enabled ? source : null
+      else pool.churn = enabled ? source : null
+    }
+  }
+  return { mesh: clusters.mesh, step, cull, reset, setEnabled }
 }

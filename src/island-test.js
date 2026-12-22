@@ -137,6 +137,7 @@ export function compareIsland(run, storage) {
     run.effectSizes,
     run.gi,
     run.shoreImplementation,
+    run.waterLayers,
     island.schedule,
     island.temporal,
   ])

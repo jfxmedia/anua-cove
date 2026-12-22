@@ -589,3 +589,38 @@ test('resetting a beach grid clears its trapped air even at the same simulation 
   assert(!mesh.visible)
   pool.dispose()
 })
+
+test('disabling water particles detaches crest launches and clears only the foam trail rows', () => {
+  for (const basin of ['sand', 'roaming']) {
+    const { pool, front, face, i } = beach(false, {}, basin)
+    const { model, roller, trails, bytes } = pool
+    const layer = roller.front
+    face(i)
+    roller.feed(pool, i, 1)
+    assert(layer.layer?.count > 0)
+    const start = 4 * 3 * pool.w * pool.h
+    bytes.fill(42, 0, start)
+    bytes.fill(255, start)
+    trails.live.push({ x: 1, z: 1 })
+    const water = model.depth.slice()
+    pool.setParticles(false)
+    front.setEnabled(false)
+    assert.equal(trails.live.length, 0)
+    assert.equal(trails.paintedRows, pool.h)
+    assert(bytes.subarray(start).every(n => n === 0))
+    assert(bytes.subarray(0, start).every(n => n === 42))
+    assert.equal(trails.pickup(pool), 0)
+    assert.deepEqual(water, model.depth)
+    assert.equal(roller.front, null)
+    assert.equal(layer.layer, null)
+    pool.reset()
+    assert.equal(trails.enabled, false)
+    assert.equal(roller.front, null)
+    pool.setParticles(true)
+    front.setEnabled(true)
+    assert.equal(roller.front, layer)
+    assert.equal(layer.layer, null)
+    assert(trails.enabled)
+    pool.dispose()
+  }
+})

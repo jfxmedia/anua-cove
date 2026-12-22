@@ -91,7 +91,7 @@ export function streamLife(world, params, spring) {
   leaves.frustumCulled = false
   world.add(leaves)
   const obj = new T.Object3D()
-  let random, last
+  let random, last, active
   const pieces = Array.from({ length: leafCount + count }, (_, i) => ({
     i,
     leaf: i < leafCount,
@@ -125,16 +125,23 @@ export function streamLife(world, params, spring) {
   function reset() {
     random = rng(31044)
     last = -1
+    active = true
     for (const a of pieces) spawn(a, true)
   }
   reset()
-  function step(t) {
+  function step(t, particles = true) {
     if (t < last) reset()
     const dt = last < 0 ? 0 : clamp(t - last, 0, 0.1)
     last = t
     let j = 0,
       k = 0
+    // Leaves share the current but are scenery. Skip the following water
+    // particles and restart them in the current stream on reactivation.
     for (const a of pieces) {
+      if (!a.leaf) {
+        if (!particles) break
+        if (!active) spawn(a, true)
+      }
       a.age += dt
       if (a.age > a.life || a.z < -3.7) spawn(a, false)
       const i = spring.index(a.x, a.z)
@@ -181,6 +188,7 @@ export function streamLife(world, params, spring) {
         j++
       }
     }
+    active = particles
     g.setDrawRange(0, j)
     changedItems(g.attributes.position, j)
     changedItems(g.attributes.drop, j)

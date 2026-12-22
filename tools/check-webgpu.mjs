@@ -108,7 +108,7 @@ try {
   assert((await page.evaluate(() => anua.study.waves.dispatches)) > 0)
   assert.equal(await page.locator('#waterBar').count(), 0)
   assert(await page.locator('#branch').isHidden())
-  assert(await page.locator('#waterCompare').isHidden())
+  assert(await page.locator('#benchmark').isHidden())
   assert(await page.locator('#telemetry').isHidden())
   assert(await page.locator('#settings').isHidden())
   assert.equal(await page.locator('#run').isVisible(), touch)
@@ -116,9 +116,17 @@ try {
   await page.locator('#settings').click()
   assert(await page.locator('#panel').isVisible())
   assert.equal(await page.locator('#mobileGraphics').isVisible(), touch)
+  await page.click('#waterTools summary')
+  assert(await page.locator('#waterView').isVisible())
+  await page.click('#waterTools summary')
+  await page.click('#data summary')
+  assert(await page.locator('#resolution').isVisible())
+  await page.click('#data summary')
+  assert(await page.locator('#resolution').isHidden())
   assert(await page.locator('#waterSurface').isChecked())
   assert(await page.locator('#waterMesh').isChecked())
   assert(!(await page.locator('#waterParticles').isChecked()))
+  assert(await page.locator('#waterParticleEffects').isChecked())
   // Hold a single pose for every layer combination. End with just the shaded
   // surface for the optical checks below.
   const layers = ['#waterSurface', '#waterMesh', '#waterParticles']
@@ -343,6 +351,57 @@ try {
     assert.equal(await page.evaluate(() => anua.read().fast), false)
     await checkWaveInput(page, true)
   }
+  // These checks change the player, splash history and clock. Keep the
+  // opening cove and optical checks above on their original timeline.
+  if (!touch) await hideHud.evaluate((style) => style.remove())
+  await page.keyboard.press('r')
+  await page.locator('#gear').click()
+  await page.locator('#settings').click()
+  const master = page.locator('#waterParticleEffects')
+  await master.uncheck()
+  assert(await page.locator('#waterParticles').isDisabled())
+  await page.locator('#dismiss').click()
+  const disabled = await page.evaluate(async () => {
+    const { view, player, t, hour, renderer } = anua
+    const { water, swash, dew } = view
+    water.impact(-4.12, -1.22, t, 1, { kind: 'stone', vx: 1, vy: -6, vz: -1, depth: .18 })
+    view.render(player, t + .05, hour, null)
+    await renderer.settle()
+    return [swash.sand.trails.enabled, !!swash.sand.roller.front, !!swash.pool.churn,
+      !!swash.spring.churn, water.air.particles.material.visible, water.films.material.visible,
+      water.sprayCount, water.air.impacts, water.breakers.count, water.haze.count,
+      water.drifting.points.geometry.drawRange.count, dew.points.geometry.drawRange.count,
+      water.entry.mesh.visible, water.entry.mesh.material.visible]
+  })
+  assert.deepEqual(disabled, [false, false, false, false, false, false, 0, 0, 0, 0, 0, 0, true, true])
+  await page.keyboard.press('m')
+  await master.check()
+  await page.locator('#dismiss').click()
+  assert(await master.isChecked())
+  assert(await page.evaluate(() => !!anua.view.swash.sand.roller.front))
+  console.log('Particle simulation shutdown and live restart passed')
+  await page.keyboard.press('m')
+  const modes = ['cove', 'motion', 'water', 'walk', 'island', 'endurance']
+  assert.deepEqual(await page.locator('#testMode option').evaluateAll((items) => items.map((o) => o.value)), modes)
+  for (const mode of modes) {
+    await page.selectOption('#testMode', mode)
+    assert(await page.locator('#running').isHidden())
+    await page.click('#benchmark')
+    if (mode === 'water') {
+      assert(await page.evaluate(() => anua.study.running))
+      await page.click('#stopWater')
+      assert(!(await page.evaluate(() => anua.study.running)))
+      await page.keyboard.press('m')
+      continue
+    }
+    assert(await page.locator('#running').isVisible())
+    await page.click('#stopWalk')
+    const category = mode === 'walk' ? 'Walk' : mode === 'motion' || mode === 'cove' ? 'Beach test' : 'Island test'
+    assert.equal(await page.locator('#note').textContent(), category + ' stopped')
+    await page.keyboard.press('m')
+  }
+  await page.keyboard.press('Escape')
+  console.log('All six auto tests started and stopped from Settings')
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
   assert.deepEqual(errors, [])
   console.log('WebGPU island passed on', await page.evaluate(() => anua.driver))

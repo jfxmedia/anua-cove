@@ -65,6 +65,9 @@ export function createStudy() {
     attach(game) {
       ui = controls(this, game)
     },
+    compare() {
+      ui.compare()
+    },
     get running() {
       return ui?.running
     },

@@ -13,13 +13,18 @@ The [Windows PC game](https://anua-cove.jesf777.workers.dev/pc/) requests a high
 
 GPU timestamps depend on the adapter exposing `timestamp-query`. During the walk the renderer samples a single frame at a time and maps its small result buffer asynchronously. It sums durations of the actual render and compute passes for each section. Copies, browser composition and CPU work outside passes are excluded. Timing resolution varies by browser. Frame intervals remain the primary comparison.
 
+Choose a route in **Auto test** and press **Run**. **B** still starts the coast walk. Expand **Renderer details** for the resolution, adapter and texture limits. Local summaries include the four water switches.
+
 ## Water debug
 
-Open **M** or the gear menu and scroll to **Water debug**. Water and Mesh start on, Particles starts off. Each switch is independent and saved in this browser. For regular performance comparisons leave only Water on. **P** freezes the simulation so you can change layers or move around one splash.
+Open **M** or the gear menu and find **Water debug**. Water, Mesh and Particle sim start on. Markers starts off. Settings persist locally. For a clean comparison, leave Water on and turn off Mesh and Markers.
 
-- **Water** shows the shaded surface, foam, spray, mist and drops. Hiding it keeps the simulation, wet terrain and lighting active.
-- **Mesh** traces the actual displaced sea, refined shore and splash sheets in turquoise. The shader uses the corners of the indexed triangles in the existing pass. Subpixel edges fade to keep distant water readable.
-- **Particles** marks active water particles. Orange marks foam, yellow marks spray, pink marks mist, green marks breaker particles, and blue marks submerged bubbles and sediment, stream drops and dew. Markers can show through the water. Terrain and solid scenery hide them. Continuous wave and foam fields have no particle centres.
+- **Particle sim** switches the particle simulation on and off during play. Turning it off clears live particles, their foam trails and new particle feedback. Previously deposited wetness and ripples fade naturally. Switching back on lets new particles form in the current water.
+- **Water** shows the shaded surface and natural effects. Hiding it keeps simulation, wet terrain and lighting active.
+- **Mesh** traces displaced water and splash triangles in turquoise. Subpixel edges fade to keep distant water readable.
+- **Markers** shows the centres of visible particle draws. Orange marks foam, yellow spray, pink mist, green breaker particles and blue submerged bubbles, sediment, stream drops and dew. Solid scenery hides the dots. The master switch temporarily disables Markers and remembers the preference.
+
+The shallow-water grids continue solving depth, current and transported air. This preserves run-up, wakes, the rolling lip, bubble shading and direct impacts such as a stone crown. [Foam parcels](../src/foam-trails.js) also paint surface coverage, so a mesh can change even where no dots appear. [Rock rims](../src/rock-sheets.js) and [small breaker sheets](../src/breaker-patches.js) use particles to move triangles. Large spray drops returning to the water can add ripples and air. Droplets can wet sand and stone, and rising bubbles can leave flecks. Mist adds light scattering.
 
 The [WebGPU primitive topologies](https://www.w3.org/TR/webgpu/#enumdef-gpuprimitivetopology) support indexed triangles without a polygon wireframe mode. Drawing edges during shading avoids another sea draw and its [mobile tiling cost](https://developer.android.com/agi/frame-trace/renderpasses). Marker draws reuse active particle buffers, including GPU-computed positions, without reading them back.
 
