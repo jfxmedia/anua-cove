@@ -232,6 +232,7 @@ export class TidePool {
       this.drift.slip,
       this.drift.film,
       this.drift.lip,
+      this.drift.drawn,
       this.roller.air,
       this.roller.u,
       this.roller.v,

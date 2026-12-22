@@ -201,11 +201,23 @@ export async function checkSwashFront(page) {
         float lip=1.-float(i)/127.;
         float paused=swashFront(dx,dy,.009,.009,vec2(0.),0.,1.,.5,0.,lip,inflow).z;
         float ebb=swashFront(dx,dy,.009,.009,-v,-.05,1.,.5,0.,lip,inflow).z;
-        value=vec4(paused,ebb,lipLift(.02,.0,-.05,lip),filmPacking(.0,.02,0.,0.,0.,lip));
+        value=vec4(paused,ebb,lipLift(.02,.0,-.05,lip),filmPacking(.0,.02,0.,0.,0.,lipLayers(lip,0.)));
+      }
+      if(k==36){
+        float drawn=float(i)/127.;
+        float shoulder=lipLayers(.28,drawn);
+        value=vec4(lipLayers(.72,drawn),shoulder,lipLayers(.11,drawn),lipLayers(0.,drawn));
       }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 36)
+  const rows = await readProfiles(page, shader, 37)
+  const stretched = rows[36]
+  for (let i = 0; i < stretched.length; i += 4) {
+    const [core, shoulder, end, bare] = stretched.slice(i, i + 4)
+    assert(core > .99 && shoulder > end && end >= 0 && bare === 0)
+    if (i) assert(shoulder <= stretched[i - 3] && end <= stretched[i - 2])
+  }
+  assert(stretched[1] > .94 && stretched.at(-3) < .16 && stretched.at(-2) < .02)
   const drainingLip = rows[35]
   assert(drainingLip[0] > .95 && drainingLip[3] > .99)
   assert(Math.abs(drainingLip[2] - .028) < 1e-6)

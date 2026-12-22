@@ -56,13 +56,13 @@ float shoreTransmission(vec3 bed,vec3 normal,float depth,float pixel,float tm){
  float column=rise+dot(normal.xz,at-bed.xz)/max(.35,normal.y);
  if(column<=.0006)return 1.;
  vec2 raft=raftField(at).rg;
- float lip=column<.12?beachFace(at).b:0.;
- float packing=filmPacking(cell.b,column,cell.a,raft.x,raft.y,lip);
+ vec2 stack=column<.12?beachFace(at).ba:vec2(0.);
+ float packing=filmPacking(cell.b,column,cell.a,raft.x,raft.y,lipLayers(stack.x,stack.y));
  if(packing<.003)return 1.;
  float fold=smoothstep(.018,.84,cell.a);
  // The caster spans the whole column of froth. Trace its centre of
  // extinction rather than projecting every wall from the very top.
- float lift=.56*max(min(.58*column,.003+.013*packing+.013*fold),packedLift(column,lip));
+ float lift=.56*max(min(.58*column,.003+.013*packing+.013*fold),packedLift(column,stack.x));
  float wet=weight*min(1.,foamAmount)*smoothstep(0.,.006,rise+lift)
            *(1.-smoothstep(.14,.42,column))*(1.-smoothstep(.24,.42,depth));
  if(wet<=.0)return 1.;

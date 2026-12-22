@@ -40,7 +40,8 @@ uniform float t,foamAmount;
 uniform bool phoneEffects;
 varying vec3 pos;
 varying vec2 gradient,depthSlope,bankProfile;
-varying float crest,waterDepth,frothHeight,faceOffset,lipPacking;
+varying float crest,waterDepth,frothHeight,faceOffset;
+varying vec2 lipPacking;
 varying vec2 pulse;
 void main(){
  pos=position;
@@ -70,24 +71,24 @@ void main(){
  // face only, leaving the depth, wet edge and buoyancy at solved height.
  frothHeight=0.;
  faceOffset=0.;
- lipPacking=0.;
+ lipPacking=vec2(0.);
  if(waterDepth>.004 && waterDepth<.28 && foamAmount>0.){
    float distance2=dot(pos.xz-cameraPosition.xz,pos.xz-cameraPosition.xz);
    float near=1.-smoothstep(25.,100.,distance2);
    float wet=smoothstep(.004,.024,waterDepth)*(1.-smoothstep(.14,.28,waterDepth));
    float shift=0.;
    if(near>0. && foam.z>0.){
-     vec3 face=beachFace(pos.xz)*foam.z;
+     vec4 face=beachFace(pos.xz)*foam.z;
      shift=(face.g-face.r)*${255 * faceScale};
-     lipPacking=near*face.b;
+     lipPacking=near*face.ba;
    }
-   if(near>0. && (foam.y>.008 || foam.x>.025 || lipPacking>.045)){
+   if(near>0. && (foam.y>.008 || foam.x>.025 || lipPacking.x>.045)){
      vec2 clump=raftField(pos.xz).rg;
      float mantle=min(.006,.45*waterDepth*foam.x)*clump.r;
      float roll=smoothstep(.008,.84,foam.y)*(.009+.006*foam.x+.014*clump.y);
      // The rolling air and the advancing water share a leading edge.
      frothHeight=min(.36*waterDepth,max(mantle,roll-.5*max(0.,shift)));
-     frothHeight=max(wet*frothHeight,lipLift(waterDepth,foam.x,wave.z,lipPacking));
+     frothHeight=max(wet*frothHeight,lipLift(waterDepth,foam.x,wave.z,lipPacking.x));
      frothHeight*=near*min(1.,foamAmount);
    }
    faceOffset=near*wet*shift*min(1.,foamAmount);
@@ -134,7 +135,8 @@ uniform mat4 reflectionVP,worldToBoat;
 uniform sampler2D mirror,under,depth;
 varying vec3 pos;
 varying vec2 gradient,depthSlope,bankProfile;
-varying float crest,waterDepth,frothHeight,faceOffset,lipPacking;
+varying float crest,waterDepth,frothHeight,faceOffset;
+varying vec2 lipPacking;
 varying vec2 pulse;
 ${refractionGLSL}
 float distanceToEye(vec2 uv){
@@ -486,7 +488,8 @@ void main(){
  float inflow;
  // A floating stack rides up with the swell. Submerge it when the
  // breaking front actually reaches this part of the returning film.
- float lip=lipPacking*lipContact*max(exposure,1.-smoothstep(.03,.42,solved.y));
+ float lip=lipPacking.x*lipContact*max(exposure,1.-smoothstep(.03,.42,solved.y));
+ float layers=lipLayers(lip,lipPacking.y);
  vec4 toe=swashFront(bedX,bedY,waterDepth,column,velocity,pulse.y,gl_FrontFacing?sand:0.,grain,pinnedTip,lip,inflow);
  slope+=toe.xy;
  // Follow the reconstructed face with the light. The bed and wet-edge
@@ -867,7 +870,7 @@ void main(){
  float reliefHeight=0.,packingAir=0.,webWeight=0.;
  float webRank=0.,tuft=0.;
  if(beachFlow>0. && foamAmount>0.){
-   float supply=filmPacking(history.g,waterDepth,impact,raft.r,raft.g,lip);
+   float supply=filmPacking(history.g,waterDepth,impact,raft.r,raft.g,layers);
    // Pack more air in the projecting lobes of the roll. Carry some
    // of it down the shallower shoulder, even on a weak arrival.
    float rush=inflow*max(toe.z,toe.w);
@@ -888,8 +891,7 @@ void main(){
      webRank=drainageRank(left,right,q,paths);
      // Vary the width along a crest. At impact the thick fold can bridge
      // a window, but a depleting marker can only leave a narrower thread.
-     float stacked=smoothstep(.08,.52,lip);
-     float fold=max(smoothstep(.08,.82,impact),stacked);
+     float fold=max(smoothstep(.08,.82,impact),layers);
      float knots=(mass-.5)*.34+(microFilm.r-.51)*.48;
      float air=sat(supply+knots*min(1.,2.*supply)*(.96-.55*fold));
      vec2 layer=perforatedFilm(air,webRank,cellPixel);
@@ -898,13 +900,13 @@ void main(){
      // bright and thin while the hollow beside it shows the wet bed.
      // A depleted web breaks into small groups along its last walls.
      // Sample the existing moving film so the gaps follow the backwash.
-     float spent=(1.-smoothstep(.055,.30,air))*resolvedWeb;
+     float spent=(1.-smoothstep(.035,.21,air))*resolvedWeb;
      float beads=smoothstep(.22,.57,.64*microFilm.g+.36*microFilm.r);
      layer*=1.-spent*(1.-beads);
      float cover=max(layer.x,connected);
      packingAir=webWeight*max(air,connected);
      tuft=max(connected,layer.y);
-     float height=max(frothHeight*stacked,min(.58*waterDepth,.003+.013*air+.013*fold));
+     float height=max(frothHeight*layers,min(.58*waterDepth,.003+.013*air+.013*fold));
      reliefHeight=tuft*height;
      float foot=fold*smoothstep(.12,.51,length(localGradient));
      float shelter=1.-.35*foot;
@@ -931,7 +933,7 @@ void main(){
    // the crown first, then let the entire rim drain as discharge falls.
    float shoulder=smoothstep(.14,.93,toe.z+.86*toe.w);
    float lobes=smoothstep(-.91,.42,webRank+.62*(mass-.5));
-   float noseCover=sat(rolling*max(inflow,smoothstep(.06,.48,lip))*shoulder)*(.84+.16*lobes);
+   float noseCover=sat(rolling*max(inflow,layers)*shoulder)*(.84+.16*lobes);
    density=max(density,noseCover);
    fringe=max(fringe,noseCover*(.91+.09*flecks));
    caps+=fill*(.12+.16*flecks)+.14*ivory;
@@ -975,7 +977,7 @@ void main(){
  if(max(bridge,max(fringe,surfaceAir))>.002){
    float supply=smoothstep(.0006,.009,airColumn);
    float group=smoothstep(.21,.76,.47*microFilm.r+.31*f.r+.22*bubbles);
-   float height=sat(.55*supply+.35*group+.35*toe.z+.42*density+.52*bridge);
+   float height=sat(.55*supply+.35*group+.35*toe.z+.42*density+.52*bridge+.36*layers);
    float support=.21*group+.18*height+(.08*foam-.31*opened)*(1.-bridge);
    float overlap=.14*height+.19*(1.-max(0.,view.y));
    vec2 opacityScale=meanFilm(support,overlap);

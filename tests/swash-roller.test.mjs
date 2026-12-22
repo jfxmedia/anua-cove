@@ -31,11 +31,14 @@ test('a wet bank reaches the mesh at a stone without spreading through it or ont
   model.depth.fill(0)
   model.depth[i] = 0.06
   drift.lip[i] = 0.12
+  drift.drawn[i] = 0.06
   roller.shape(pool)
   const thin = blue(i)
+  assert.equal(roller.relief[4 * i + 3], 128)
   drift.film[i] = 0.1
   roller.shape(pool)
   assert(blue(i) > thin && blue(i - w) === blue(i))
+  assert.equal(roller.relief[4 * i + 3], 128)
   assert.equal(blue(i - 2 * w), 0)
   assert.equal(drift.lip[i - w], 0)
   assert.equal(roller.firstRow, Math.floor(i / w) - 1)

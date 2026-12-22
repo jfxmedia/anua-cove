@@ -82,7 +82,7 @@ export class SurfaceRoller {
     const { w, solid, weight, base, waterline, rise, breaking, front, model, drift } = pool
     const { depth, bed, n, u, v } = model
     const { relief, air } = this
-    const { lip, film } = drift
+    const { lip, film, drawn } = drift
     relief.fill(0, 4 * this.firstRow * w, 4 * this.endRow * w)
     let start = n
     let end = -1
@@ -95,6 +95,9 @@ export class SurfaceRoller {
         // shadow. Keep transported packing and air budgets unchanged.
         const bank = smooth(0.02, 0.095, film[i]) * smooth(0.02, 0.055, depth[i])
         relief[4 * i + 2] = Math.round(255 * min(1, lip[i] * (1 + 3.25 * bank)))
+        // Alpha is the drawn fraction of the wet stack. Taper the
+        // signal in the last traces of foam to keep ripple water clear.
+        relief[4 * i + 3] = Math.round(255 * drawn[i] / max(0.035, lip[i]))
         start = min(start, i)
         end = max(end, i)
       }

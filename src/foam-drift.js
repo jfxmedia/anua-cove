@@ -60,6 +60,10 @@ export class FoamDrift {
     // This is an optical property of the film, not another air reservoir.
     this.lip = new Float32Array(n)
     this.nextLip = new Float32Array(n)
+    // The part of the lip drawn into strands by separating currents.
+    // Transport it as an amount so incoming fresh foam dilutes its share.
+    this.drawn = new Float32Array(n)
+    this.nextDrawn = new Float32Array(n)
     // Static survey, metres above the bed within a flowing cell.
     this.peaks = new Float32Array(n)
     this.delta = new Float64Array(n)
@@ -70,6 +74,7 @@ export class FoamDrift {
   reset() {
     this.film.fill(0)
     this.lip.fill(0)
+    this.drawn.fill(0)
     this.slip.fill(0)
     for (const field of this.fields) field.fill(0)
     this.phase = null
@@ -150,10 +155,12 @@ export class FoamDrift {
   // has memory here. Never feed it back into the conserved air column.
   bank(pool, dt) {
     const { w, dx, solid, weight, model } = pool
-    const { n, depth, u, v, c, bed } = model
-    const { film, delta, slip, lip, nextLip, peaks } = this
+    const { n, depth, u, v, c, bed, head } = model
+    const { film, delta, slip, lip, nextLip, peaks, drawn, nextDrawn } = this
+    const ticks = pool.dt ? dt / pool.dt : 0
     delta.fill(0)
     nextLip.fill(0)
+    nextDrawn.fill(0)
     for (let i = w + 1; i < n - w - 1; i++) {
       const packed = lip[i]
       const coating = film[i] || packed
@@ -191,9 +198,18 @@ export class FoamDrift {
       // shallow water drains. Release a larger fraction of the stack
       // into deeper neighbours as the supporting sheet thins. Bound
       // travel jointly on both axes, including with surface slip.
-      const sweep = packed && d < 0.012
-        ? travel / Math.max(d / 0.012, travel * speedSum)
-        : step
+      let sweep = step
+      if (packed && d < 0.012 && speedSum) {
+        // The wet edge can recede faster than the depth-averaged
+        // current. Estimate the fraction of the column draining over
+        // this tick from the last water step. Keep the same direction
+        // and leave the lip in place if infiltration alone thins it.
+        const fall = ticks ? Math.max(0, head[i] - bed[i] - d) * ticks : 0
+        const pull = smooth(0, 0.09, speedSum) * fall / Math.max(0.001, d - 0.0025)
+        sweep = Math.min(1 / speedSum, Math.max(travel * 0.012 / d, pull / speedSum))
+      }
+      let extension = 0
+      let outX = 0, outZ = 0
       for (let axis = 0; axis < 2; axis++) {
         const speed = axis ? v[i] : u[i]
         if (!speed) continue
@@ -214,13 +230,29 @@ export class FoamDrift {
           delta[i] -= amount
           delta[j] += amount
           if (packed) {
-            const move = depth[j] > d ? Math.abs(speed) * sweep * mobility : share
+            const deeper = depth[j] > d
+            const move = deeper ? Math.abs(speed) * sweep * mobility : share
             const peel = !along && (wallX || wallZ) ? 0.48 : 1 - 0.85 * tip
             const swept = move * packed * peel
             nextLip[j] += swept
             left -= swept
+            // Draw the wet end out when the flow ahead leaves faster.
+            // A uniform translation or a rigid turn cannot tear a wall.
+            if (deeper) {
+              const ahead = (axis ? v[j] : u[j]) * Math.sign(speed)
+              extension += Math.max(0, ahead - Math.abs(speed)) * smooth(0, 0.004, depth[j] - d)
+            }
+            if (axis) outZ = move * peel
+            else outX = move * peel
           }
         }
+      }
+      if (packed && (extension || drawn[i])) {
+        const stretch = dt * extension / dx
+        const web = drawn[i] + (packed - drawn[i]) * stretch / (1 + stretch)
+        nextDrawn[i] += web * (1 - outX - outZ)
+        if (outX) nextDrawn[i + Math.sign(u[i])] += web * outX
+        if (outZ) nextDrawn[i + Math.sign(v[i]) * w] += web * outZ
       }
       if (caught && c[i] > 0.04) {
         const load = smooth(0.04, 0.22, c[i]) * smooth(0.0025, 0.012, d)
@@ -232,6 +264,7 @@ export class FoamDrift {
     // the remaining bubbles as it overtakes the separated strands.
     const decay = Math.exp(-0.4 * dt)
     lip.fill(0)
+    drawn.fill(0)
     for (let i = 0; i < n; i++) {
       // Keep the ridge through zero velocity. Outgoing flux already
       // dilutes it on a spreading sheet. Drain faster over exposed sand
@@ -241,9 +274,13 @@ export class FoamDrift {
         // A dense bank can float in a deeper sheet than the thin toe.
         // Its support washes out as the film spreads or the bore covers it.
         const support = smooth(0.008, 0.09, film[i])
-        const loss = 0.36 + 0.68 * (1 - smooth(0.003, 0.012, d)) +
+        const shelter = smooth(0.08, 0.48, nextLip[i]) * (1 - smooth(0.016, 0.032, d))
+        const loss = (0.36 + 0.68 * (1 - smooth(0.003, 0.012, d))) * (1 - 0.79 * shelter) +
           90 * Math.max(0, d - 0.035 - 0.06 * support)
-        if (d < 0.12) lip[i] = Math.min(1, nextLip[i]) / (1 + dt * loss)
+        if (d < 0.12) {
+          lip[i] = Math.min(1, nextLip[i]) / (1 + dt * loss)
+          drawn[i] = lip[i] * Math.min(1, Math.max(0, nextDrawn[i] / nextLip[i]))
+        }
       }
       if (!film[i] && !delta[i]) continue
       const d = depth[i]
@@ -264,8 +301,23 @@ export class FoamDrift {
       next = this.next
     if (half !== this.phase) {
       const first = (half & 1) * 2
-      old[first].fill(0)
-      old[first + 1].fill(0)
+      const other = first ^ 2
+      const x = old[first], z = old[first + 1]
+      const liveX = old[other], liveZ = old[other + 1]
+      // Let the hidden sample inherit a slow lip's pattern. A large
+      // offset beside a clear cell would fold the texture over itself.
+      // Limit inheritance to half a cell and relax on fast currents.
+      for (let i = 0; i < n; i++) {
+        let keep = 0
+        if (this.lip[i] > 0.004 && depth[i] < 0.12) {
+          const offset = liveX[i] * liveX[i] + liveZ[i] * liveZ[i]
+          const limit = 0.48 * dx
+          keep = smooth(0.004, 0.066, this.lip[i]) * limit / Math.sqrt(Math.max(limit * limit, offset)) *
+            (1 - smooth(0.045, 0.36, u[i] * u[i] + v[i] * v[i]))
+        }
+        x[i] = keep * liveX[i]
+        z[i] = keep * liveZ[i]
+      }
       this.phase = half
     }
     // Upwind transport of p - source(p). Even with surface slip on top of the 2.45 m/s cap,

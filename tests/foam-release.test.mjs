@@ -208,3 +208,62 @@ test('a scanned tip in a flowing cell holds part of a passing lip without dammin
   assert(!drift.lip.some(Boolean))
   assert.equal(drift.peaks[i], Math.fround(0.04))
 })
+
+test('separating backwash opens the same moving film progressively through a turn', () => {
+  for (const step of [1, -1, w, -w]) {
+    const pool = sheet(0.016)
+    const { drift, model } = pool
+    const normal = Math.abs(step) === 1 ? model.u : model.v
+    const direction = Math.sign(step)
+    const j = i + step
+    const tick = () => drift.bank(pool, dt)
+    drift.lip[i] = 0.8
+    model.depth[j] = 0.024
+    normal[i] = normal[j] = direction * 0.15
+    tick()
+    assert(!drift.drawn.some(Boolean), 'translation')
+    normal[j] = direction * 0.04
+    tick()
+    assert(!drift.drawn.some(Boolean), 'compression')
+    normal[j] = direction * 0.4
+    const before = structuredClone(model)
+    tick()
+    const first = drift.drawn[i] / drift.lip[i]
+    assert(first > 0 && first < 0.1 && drift.drawn[j] > 0)
+    for (let k = 0; k < 7; k++) tick()
+    const stretched = drift.drawn[i] / drift.lip[i]
+    assert(stretched > 4 * first && stretched < 1)
+    assert.deepEqual(structuredClone(model), before)
+    normal.fill(0)
+    tick()
+    assert(Math.abs(drift.drawn[i] / drift.lip[i] - stretched) < 1e-6)
+    model.depth[j] = 0.125
+    tick()
+    assert.equal(drift.drawn[j], 0)
+    assert(drift.drawn[i] > 0)
+    drift.reset()
+    assert(!drift.drawn.some(Boolean))
+  }
+})
+
+test('a draining edge sweeps the stack into wet backwash only when the water moves', () => {
+  const run = (speed, fall, blocked) => {
+    const pool = sheet(0.013)
+    const { model, drift } = pool
+    pool.dt = 1 / 120
+    model.depth[i] = 0.004
+    model.head[i] = model.depth[i] + fall * pool.dt
+    model.v[i] = -speed
+    pool.solid[i - w] = +blocked
+    drift.lip[i] = 1
+    drift.drawn[i] = 0.4
+    drift.bank(pool, dt)
+    assert(drift.lip.reduce((sum, x) => sum + x, 0) < 1)
+    for (const j of [i, i - w]) assert(Math.abs(drift.drawn[j] - 0.4 * drift.lip[j]) < 1e-6)
+    return drift.lip[i - w]
+  }
+  assert.equal(run(0, 0.05, false), 0)
+  assert.equal(run(0.08, 0.05, true), 0)
+  const carried = run(0.08, 0, false)
+  assert(carried > 0 && run(0.08, 0.025, false) > 3 * carried)
+})

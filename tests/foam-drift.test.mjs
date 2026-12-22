@@ -166,6 +166,35 @@ test('an accelerating and reversing sheet moves only by the distance travelled',
   }
 })
 
+test('a slow lip keeps its cells on both hidden restarts and sheds them on a fast wave', () => {
+  const n = 9, dt = 1 / 120
+  const depth = new Float32Array(n).fill(0.015)
+  const u = new Float32Array(n), v = new Float32Array(n)
+  const drift = new FoamDrift(n)
+  const pool = { w: 3, dx: 0.09375, model: { n, depth, u, v }, dt }
+  drift.lip.fill(0.25)
+  drift.fields[2].fill(0.018)
+  drift.fields[3].fill(-0.026)
+  const step = (phase) => drift.advance({ ...pool, time: phase * driftPeriod / 2 })
+  step(0)
+  for (let phase = 0; phase < 2; phase++) {
+    assert.equal(drift.fields[2 * phase][4], Math.fround(0.018))
+    assert.equal(drift.fields[2 * phase + 1][4], Math.fround(-0.026))
+  }
+  v.fill(-0.16)
+  step(1)
+  assert.equal(drift.fields[1][4], drift.fields[3][4])
+  assert(drift.fields[1][4] < -0.026)
+  v.fill(1.2)
+  step(2)
+  assert(Math.abs(drift.fields[1][4] - 1.2 * dt) < 1e-6)
+  assert(drift.fields[3][4] < 0)
+  v.fill(0)
+  drift.fields[0].fill(0.55)
+  step(3)
+  assert(drift.fields[2][4] > 0 && Math.hypot(drift.fields[2][4], drift.fields[3][4]) < pool.dx / 2)
+})
+
 test('a wetting front cannot pull an entire old foam patch onto newly wet sand in one step', () => {
   const depth = new Float32Array([0.01, 0, 0.01])
   const u = new Float32Array([1, 0, 1])
