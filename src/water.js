@@ -22,7 +22,7 @@ import { breakerPatches } from './breaker-patches.js'
 import { breakingFront } from './breaking-front.js'
 import { beachPathsGLSL, driftPeriod } from './foam-drift.js'
 import { faceScale } from './swash-roller.js'
-import { lipLiftGLSL, swashFrontGLSL } from './swash-front.js'
+import { faceAtlasGLSL, lipLiftGLSL, swashFrontGLSL } from './swash-front.js'
 import { bubblePatchGLSL, filmBlendGLSL } from './foam-relief.js'
 import { filmShadeGLSL } from './shore-light.js'
 import { surfContact } from './surf-contact.js'
@@ -32,6 +32,7 @@ import { rng, land, inset } from './coast.js'
 const waveVert =
   wavesGLSL +
   waveletGLSL +
+  faceAtlasGLSL +
   lipLiftGLSL +
   `
 attribute vec3 bedProfile;
@@ -39,16 +40,8 @@ uniform float t,foamAmount;
 uniform bool phoneEffects;
 varying vec3 pos;
 varying vec2 gradient,depthSlope,bankProfile;
-varying float crest,waterDepth,frothHeight,faceOffset;
+varying float crest,waterDepth,frothHeight,faceOffset,lipPacking;
 varying vec2 pulse;
-float faceShift(vec2 p){
- vec2 dims=vec2(textureSize(poolMap,0));
- float ppm=basinScale(dims);
- vec2 at=dims-vec2(pathWidth,sandSize.y*ppm);
- at+=inWindow(p)?(p-surfOrigin-vec2(0.,windowSize.y))*8.:(p+sandOffset)*ppm;
- vec2 q=textureLod(poolMap,at/dims,0.).rg;
- return (q.g-q.r)*${255 * faceScale};
-}
 void main(){
  pos=position;
  vec3 foam;
@@ -77,19 +70,24 @@ void main(){
  // face only, leaving the depth, wet edge and buoyancy at solved height.
  frothHeight=0.;
  faceOffset=0.;
+ lipPacking=0.;
  if(waterDepth>.004 && waterDepth<.28 && foamAmount>0.){
    float distance2=dot(pos.xz-cameraPosition.xz,pos.xz-cameraPosition.xz);
    float near=1.-smoothstep(25.,100.,distance2);
    float wet=smoothstep(.004,.024,waterDepth)*(1.-smoothstep(.14,.28,waterDepth));
    float shift=0.;
-   if(near>0. && foam.z>0.)shift=faceShift(pos.xz)*foam.z;
-   if(near>0. && (foam.y>.008 || foam.x>.025)){
+   if(near>0. && foam.z>0.){
+     vec3 face=beachFace(pos.xz)*foam.z;
+     shift=(face.g-face.r)*${255 * faceScale};
+     lipPacking=near*face.b;
+   }
+   if(near>0. && (foam.y>.008 || foam.x>.025 || lipPacking>.045)){
      vec2 clump=raftField(pos.xz).rg;
      float mantle=min(.006,.45*waterDepth*foam.x)*clump.r;
      float roll=smoothstep(.008,.84,foam.y)*(.009+.006*foam.x+.014*clump.y);
      // The rolling air and the advancing water share a leading edge.
      frothHeight=min(.36*waterDepth,max(mantle,roll-.5*max(0.,shift)));
-     frothHeight=max(wet*frothHeight,lipLift(waterDepth,foam.x,wave.z));
+     frothHeight=max(wet*frothHeight,lipLift(waterDepth,foam.x,wave.z,lipPacking));
      frothHeight*=near*min(1.,foamAmount);
    }
    faceOffset=near*wet*shift*min(1.,foamAmount);
@@ -136,7 +134,7 @@ uniform mat4 reflectionVP,worldToBoat;
 uniform sampler2D mirror,under,depth;
 varying vec3 pos;
 varying vec2 gradient,depthSlope,bankProfile;
-varying float crest,waterDepth,frothHeight,faceOffset;
+varying float crest,waterDepth,frothHeight,faceOffset,lipPacking;
 varying vec2 pulse;
 ${refractionGLSL}
 float distanceToEye(vec2 uv){
@@ -223,8 +221,9 @@ void main(){
  float here=1./gl_FragCoord.w;
  float thickness=baseDepth-here;
  vec2 dx=dFdx(pos.xz),dy=dFdy(pos.xz);
- float liftOffset=faceOffset+frothHeight;
- vec2 bend=vec2(dFdx(liftOffset),dFdy(liftOffset));
+ // A hole in the foam reflects the water below it. Using the slope
+ // of the raised blanket here makes the mesh visible in each opening.
+ vec2 bend=vec2(dFdx(faceOffset),dFdy(faceOffset));
  vec3 bedX=vec3(dx,dot(depthSlope,dx)),bedY=vec3(dy,dot(depthSlope,dy));
  if(thickness<=.0)discard;
  // Cut the water inside the planks. Follow the raked stem, transom and
@@ -484,11 +483,12 @@ void main(){
  }
  float pinnedTip=heldTip*(1.-pull);
  float inflow;
- vec4 toe=swashFront(bedX,bedY,waterDepth,column,velocity,pulse.y,gl_FrontFacing?sand:0.,grain,pinnedTip,inflow);
+ float lip=lipPacking*exposure*lipContact;
+ vec4 toe=swashFront(bedX,bedY,waterDepth,column,velocity,pulse.y,gl_FrontFacing?sand:0.,grain,pinnedTip,lip,inflow);
  slope+=toe.xy;
  // Follow the reconstructed face with the light. The bed and wet-edge
  // gradients above still describe the undisturbed solver samples.
- if(liftOffset!=0.){
+ if(faceOffset!=0.){
    float det=dx.x*dy.y-dx.y*dy.x;
    slope+=(dy.yx*bend.x-dx.yx*bend.y)*vec2(1.,-1.)*sign(det)/max(abs(det),1.e-10);
  }
@@ -863,7 +863,7 @@ void main(){
  float reliefHeight=0.,packingAir=0.,webWeight=0.;
  float webRank=0.,tuft=0.;
  if(beachFlow>0. && foamAmount>0.){
-   float supply=filmPacking(history.g,waterDepth,impact,raft.r,raft.g);
+   float supply=filmPacking(history.g,waterDepth,impact,raft.r,raft.g,lip);
    // Pack more air in the projecting lobes of the roll. Carry some
    // of it down the shallower shoulder, even on a weak arrival.
    float rush=inflow*max(toe.z,toe.w);
@@ -884,7 +884,8 @@ void main(){
      webRank=drainageRank(left,right,q,paths);
      // Vary the width along a crest. At impact the thick fold can bridge
      // a window, but a depleting marker can only leave a narrower thread.
-     float fold=smoothstep(.08,.82,impact);
+     float stacked=smoothstep(.08,.52,lip);
+     float fold=max(smoothstep(.08,.82,impact),stacked);
      float knots=(mass-.5)*.34+(microFilm.r-.51)*.48;
      float air=sat(supply+knots*min(1.,2.*supply)*(.96-.55*fold));
      vec2 layer=perforatedFilm(air,webRank,cellPixel);
@@ -899,7 +900,7 @@ void main(){
      float cover=max(layer.x,connected);
      packingAir=webWeight*max(air,connected);
      tuft=max(connected,layer.y);
-     float height=min(.58*waterDepth,.003+.013*air+.013*fold);
+     float height=max(frothHeight*stacked,min(.58*waterDepth,.003+.013*air+.013*fold));
      reliefHeight=tuft*height;
      float foot=fold*smoothstep(.12,.51,length(localGradient));
      float shelter=1.-.35*foot;
@@ -926,7 +927,7 @@ void main(){
    // the crown first, then let the entire rim drain as discharge falls.
    float shoulder=smoothstep(.14,.93,toe.z+.86*toe.w);
    float lobes=smoothstep(-.91,.42,webRank+.62*(mass-.5));
-   float noseCover=sat(rolling*inflow*shoulder)*(.76+.24*lobes);
+   float noseCover=sat(rolling*max(inflow,smoothstep(.06,.48,lip))*shoulder)*(.84+.16*lobes);
    density=max(density,noseCover);
    fringe=max(fringe,noseCover*(.91+.09*flecks));
    caps+=fill*(.12+.16*flecks)+.14*ivory;
@@ -1003,15 +1004,23 @@ void main(){
      float opacity=mix(cover,1.,overlap*survive);
      // A thin sunward rim catches direct light. In deeper aerated water
      // the surrounding walls shade the transparent window between them.
-     float sunRim=walls*dot(domeSlope(cell),sun.xz);
+     float side=dot(domeSlope(cell),sun.xz);
+     float sunRim=walls*side;
      float hollow=height*(1.-walls);
      vec3 crown=fill*(.52+.27*walls+.27*height-.23*hollow)
                +ivory*(.12+1.28*light.x*(1.-.35*hollow)+.46*max(0.,sunRim)+1.84*light.y);
+     // The largest caps on a packed film have a clear centre. Light
+     // reaches the far inner wall, while the near wall shades the pit.
+     // Use the moving dome height so pits and glints travel together.
+     float cavity=webWeight*smoothstep(.13,.41,cell.b);
+     vec3 inside=.21*fill+ivory*(.035+.48*max(.0,-side)+.76*light.y);
+     crown=mix(crown,inside,cavity);
      float capDetail=nearFilm*surfaceAir;
      // Wall coverage blends to the mean before the last highlights fade.
      vec2 wallCover=min(vec2(1.,1.33),vec2(1.25,1.41)*opacity);
      opacityScale=mix(wallCover,opacityScale,smoothstep(.0006,.004,cellPixel));
-     white=mix(white,crown,capDetail*(1.-.63*smoothstep(.002,.014,frothHeight)));
+     float diffuseCap=.63*smoothstep(.002,.014,frothHeight)*(1.-max(cavity,lip));
+     white=mix(white,crown,capDetail*(1.-diffuseCap));
      caps=mix(caps,crown,nearFilm);
    }
    // A stack of overlapping films on the fresh roll scatters through
@@ -1021,7 +1030,12 @@ void main(){
    // Several layers overlap on the advancing face. Preserve small
    // pits in the crown and turn its shaded side down into the sand.
    fringe*=mix(opacityScale.y,1.,.84*density);
-   caps*=1.+density*(.14*toe.z-.53*toe.w);
+   // At the foot of a rounded lip the sun is screened by the crown.
+   // Leave more of the cool sky fill there, fading into the lit top.
+   float foot=max(toe.z,toe.w)*density*(1.-smoothstep(.002,.017,column));
+   vec3 shelter=1.-vec3(.62,.54,.42)*foot;
+   caps*=shelter*(1.+density*(.14*toe.z-.33*toe.w));
+   white*=shelter;
  }
  // Tiny pockets of air can stay pinned after the main raft drains.
  float pocketAlpha=0.,pocketLight=0.;

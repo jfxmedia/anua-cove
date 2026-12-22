@@ -33,7 +33,7 @@ export async function checkSwashFront(page) {
       if(k==10||k==11)v=vec2(-.04,0.);
       float rise=k==10?.09:(k==11?-.09:0.);
       float inflow;
-      vec4 toe=swashFront(dx,dy,h,k==8?0.:h,v,rise,k==9?0.:1.,.5,0.,inflow);
+      vec4 toe=swashFront(dx,dy,h,k==8?0.:h,v,rise,k==9?0.:1.,.5,0.,0.,inflow);
       vec4 value=k==2?toe.yxzw:toe;
       if(k==12)value=vec4(swashFoam(toe.zw,.25,.0,.0),
                           swashFoam(toe.zw,.65,1.,.0),
@@ -57,14 +57,14 @@ export async function checkSwashFront(page) {
       }
       if(k==16){
         // Dry ground and clear water stay clear even at a strong knot.
-        value=vec4(filmPacking(.0,.03,0.,0.,0.),filmPacking(.9,.0,1.,1.,1.),
+        value=vec4(filmPacking(.0,.03,0.,0.,0.,0.),filmPacking(.9,.0,1.,1.,1.,1.),
                    perforatedFilm(0.,2.5,.009));
       }
       if(k==17){
         // Holding the tracer fixed, vary the water column, then the impact.
         float f=float(i)/127.;
-        value=vec4(filmPacking(.16,.04*f,0.,0.,0.),filmPacking(.16,.04,f,0.,0.),
-                   filmPacking(.16,.04,0.,.72,f),filmPacking(.16,.04,0.,0.,0.));
+        value=vec4(filmPacking(.16,.04*f,0.,0.,0.,0.),filmPacking(.16,.04,f,0.,0.,0.),
+                   filmPacking(.16,.04,0.,.72,f,0.),filmPacking(.16,.04,0.,0.,0.,0.));
       }
       if(k==18){
         // One rising face crosses foam on a return current. Reverse
@@ -85,10 +85,10 @@ export async function checkSwashFront(page) {
         // At the same point on the lip, change the feeding depth,
         // then slow, reverse or stop the current with the tip held.
         dx.z=.000002*float(i);
-        swashFront(dx,dy,.003,.003,v,0.,1.,.5,0.,value.x);
-        swashFront(dx,dy,.003,.003,.5*v,0.,1.,.5,0.,value.y);
-        swashFront(dx,dy,.003,.003,-v,0.,1.,.5,1.,value.z);
-        swashFront(dx,dy,.003,.003,vec2(0.),0.,1.,.5,1.,value.w);
+        swashFront(dx,dy,.003,.003,v,0.,1.,.5,0.,0.,value.x);
+        swashFront(dx,dy,.003,.003,.5*v,0.,1.,.5,0.,0.,value.y);
+        swashFront(dx,dy,.003,.003,-v,0.,1.,.5,1.,0.,value.z);
+        swashFront(dx,dy,.003,.003,vec2(0.),0.,1.,.5,1.,0.,value.w);
       }
       if(k==21){
         // A resolved cap with radius 7 mm, viewed down its diameter.
@@ -135,8 +135,8 @@ export async function checkSwashFront(page) {
       }
       if(k==27){
         float d=float(i)*.001;
-        value=vec4(lipLift(d,.25,.11),lipLift(d,.0,.11),
-                   lipLift(d,.25,-.11),lipLift(d,.25,.0));
+        value=vec4(lipLift(d,.25,.11,0.),lipLift(d,.0,.11,0.),
+                   lipLift(d,.25,-.11,0.),lipLift(d,.25,.0,0.));
       }
       if(k==28){
         float d=float(i)*.001;
@@ -158,7 +158,7 @@ export async function checkSwashFront(page) {
       if(k==30){
         // Continue the profile another 128 mm, beyond the rear shoulder.
         float d=h+128.*.00015;
-        value=swashFront(dx,dy,d,d,v,0.,1.,.5,0.,inflow);
+        value=swashFront(dx,dy,d,d,v,0.,1.,.5,0.,0.,inflow);
       }
       if(k==31 || k==32){
         float f=float(i)/127.;
@@ -195,9 +195,25 @@ export async function checkSwashFront(page) {
         float inlet=bankCoverage(vec2(-.5,0.),vec2(0.),vec2(0.),.1,2.*gap,.5);
         value=vec4(bank,inlet,0.,0.);
       }
+      if(k==35){
+        // Reverse the current on a packed lip, then drain it without
+        // any new supply. The outer profile should survive the turn.
+        float lip=1.-float(i)/127.;
+        float paused=swashFront(dx,dy,.009,.009,vec2(0.),0.,1.,.5,0.,lip,inflow).z;
+        float ebb=swashFront(dx,dy,.009,.009,-v,-.05,1.,.5,0.,lip,inflow).z;
+        value=vec4(paused,ebb,lipLift(.02,.0,-.05,lip),filmPacking(.0,.02,0.,0.,0.,lip));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 35)
+  const rows = await readProfiles(page, shader, 36)
+  const drainingLip = rows[35]
+  assert(drainingLip[0] > .95 && drainingLip[3] > .99)
+  assert(Math.abs(drainingLip[2] - .028) < 1e-6)
+  assert(drainingLip.slice(-4).every(v => v === 0))
+  for (let i = 0; i < drainingLip.length; i += 4) {
+    assert.equal(drainingLip[i], drainingLip[i + 1])
+    if (i) for (let j = 0; j < 4; j++) assert(drainingLip[i + j] <= drainingLip[i + j - 4])
+  }
   const smooth = (v) => {
     const t = Math.max(0, Math.min(1, v))
     return t * t * (3 - 2 * t)

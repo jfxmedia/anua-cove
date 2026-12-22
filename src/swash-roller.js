@@ -79,13 +79,21 @@ export class SurfaceRoller {
   // completed solution, never feed this reconstruction back into the
   // pressure, contact, air or spray solvers. A receding step stays flat.
   shape(pool) {
-    const { w, solid, weight, base, waterline, rise, breaking, front, model } = pool
+    const { w, solid, weight, base, waterline, rise, breaking, front, model, drift } = pool
     const { depth, bed, n, u, v } = model
     const { relief, air } = this
+    const { lip } = drift
     relief.fill(0, 4 * this.firstRow * w, 4 * this.endRow * w)
     let start = n
     let end = -1
     for (let i = w + 1; i < n - w - 1; i++) {
+      // Blue shares the signed face atlas. It survives reversal even
+      // when the red and green pressure corrections have both stopped.
+      if (lip[i] > 0 && depth[i] >= 0.0025 && depth[i] < 0.12) {
+        relief[4 * i + 2] = Math.round(255 * lip[i])
+        start = min(start, i)
+        end = max(end, i)
+      }
       const active = max(breaking[i], min(air[i], front[i]))
       if (active < 0.01 || rise[i] <= 0 || depth[i] <= 0.006 || weight[i] < 1 ||
           solid[i] || bed[i] > base[i] + 0.012 || i % w === 0 || i % w === w - 1) continue
