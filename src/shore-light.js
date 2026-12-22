@@ -1,6 +1,7 @@
 import { beachPathsGLSL, driftPeriod, tailDepth } from './foam-drift.js'
 import { filmBlendGLSL } from './foam-relief.js'
 import { faceAtlasGLSL, filmShapeGLSL, packedLiftGLSL } from './swash-front.js'
+import { faceScale } from './swash-roller.js'
 
 // Short-range extinction just below the surface. The slope points
 // toward taller foam. Only the lee side gets the extra shelter. The
@@ -56,7 +57,8 @@ float shoreTransmission(vec3 bed,vec3 normal,float depth,float pixel,float tm){
  float column=rise+dot(normal.xz,at-bed.xz)/max(.35,normal.y);
  if(column<=.0006)return 1.;
  vec2 raft=raftField(at).rg;
- vec2 stack=column<${tailDepth}?beachFace(at).ba:vec2(0.);
+ vec4 face=column<${tailDepth}?beachFace(at):vec4(0.);
+ vec2 stack=face.ba;
  float packing=filmPacking(cell.b,column,cell.a,raft.x,raft.y,
                            lipLayers(stack.x,stack.y),threadPacking(stack.x,stack.y));
  if(packing<.003)return 1.;
@@ -64,6 +66,7 @@ float shoreTransmission(vec3 bed,vec3 normal,float depth,float pixel,float tm){
  // The caster spans the whole column of froth. Trace its centre of
  // extinction rather than projecting every wall from the very top.
  float lift=.56*max(min(.58*column,.003+.013*packing+.013*fold),packedLift(column,stack.x));
+ lift+=.56*max(0.,face.g-face.r)*${255 * faceScale}*smoothstep(.001,.008,column);
  float wet=weight*min(1.,foamAmount)*smoothstep(0.,.006,rise+lift)
            *(1.-smoothstep(.14,.42,column))*(1.-smoothstep(.24,.42,depth));
  if(wet<=.0)return 1.;

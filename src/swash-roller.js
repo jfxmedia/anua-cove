@@ -61,6 +61,7 @@ export class SurfaceRoller {
     this.cover = new Float32Array(n)
     this.mx = new Float32Array(n)
     this.mz = new Float32Array(n)
+    this.ridge = new Float32Array(n)
     this.relief = new Uint8Array(4 * n)
     this.firstRow = this.endRow = 0
   }
@@ -68,6 +69,7 @@ export class SurfaceRoller {
     this.relief.fill(0)
     this.firstRow = this.endRow = 0
     this.air.fill(0)
+    this.ridge.fill(0)
     this.front?.reset()
     this.u.fill(0)
     this.v.fill(0)
@@ -76,9 +78,40 @@ export class SurfaceRoller {
   follow(i) {
     return min(0.9, 1.6 * this.air[i])
   }
+  // At a meeting the centre can be almost motionless. Measure the
+  // two entering streams along the same four cuts as the hydraulic
+  // jump. Thin foam can bunch even on a falling water level. Reject
+  // tangential slip, single fronts and corners blocked by dry sand.
+  gather(pool, i, closing, dt) {
+    const { axes, dx, w, solid, weight, model } = pool
+    const { depth, u, v } = model
+    const supply = this.cover
+    let height = 0
+    for (let axis = 0; axis < 4; axis++) {
+      const [step, x, z] = axes[axis]
+      const l = i - step, r = i + step
+      const a = u[l] * x + v[l] * z, b = -(u[r] * x + v[r] * z)
+      if (a <= 0 || b <= 0 || solid[l] || solid[r] || min(weight[l], weight[r]) < 1) continue
+      const foam = min(supply[l], supply[r])
+      if (foam <= 0.012) continue
+      const h = min(depth[l], depth[r])
+      if (h < 0.0025) continue
+      const speed = opposedSpeed(a, b)
+      if (speed <= 0.04 || Math.abs((u[l] - u[r]) * z - (v[l] - v[r]) * x) > 1.5 * speed) continue
+      if (axis > 1 && (solid[i - 1] || solid[i + 1] || solid[i - w] || solid[i + w] ||
+          min(depth[i - 1], depth[i + 1], depth[i - w], depth[i + w]) < 0.0025)) continue
+      // Dynamic head plus the thickness swept in from each side over
+      // one step. Limit the stack by the shallower donor and let the
+      // strongest cut own it so diagonal flow is counted only once.
+      const flux = min(depth[l] * a, depth[r] * b) * (axis > 1 ? Math.SQRT1_2 : 1)
+      const head = speed * speed / (2 * gravity)
+      height = max(height, smooth(0.012, 0.15, foam) * min(0.024, 2 * h, head + 2 * flux * dt / dx))
+    }
+    return height * smooth(0.12, 1.8, closing) * (1 - smooth(0.085, 0.14, depth[i]))
+  }
   // Redistribute the visible surface across a wet jump. Work from one
   // completed solution, never feed this reconstruction back into the
-  // pressure, contact, air or spray solvers. A receding step stays flat.
+  // pressure, contact, air or spray solvers. A lone receding step stays flat.
   shape(pool) {
     const { w, solid, weight, base, waterline, rise, breaking, front, model, drift } = pool
     const { depth, bed, n, u, v } = model
@@ -90,12 +123,20 @@ export class SurfaceRoller {
     for (let i = w + 1; i < n - w - 1; i++) {
       // Blue shares the signed face atlas. It survives reversal even
       // when the red and green pressure corrections have both stopped.
-      if (lip[i] > 0 && depth[i] >= 0.0025 && depth[i] < tailDepth && weight[i] === 1) {
+      const ridge = this.ridge[i]
+      if ((lip[i] > 0 || ridge) && depth[i] >= 0.0025 && depth[i] < tailDepth && weight[i] === 1) {
         // A dense film supports more overlapping walls in the deeper
         // return flow. Resolve once per wet cell for the mesh, caps and
         // shadow. Keep transported packing and air budgets unchanged.
         const bank = smooth(0.02, 0.095, film[i]) * smooth(0.02, 0.055, depth[i])
-        relief[4 * i + 2] = Math.round(255 * min(1, lip[i] * (1 + 3.25 * bank)))
+        // Additional height belongs to bubbles only. Share the positive
+        // displacement channel with the toe and close holes at the pinch.
+        const stack = max(lip[i] * (1 + 3.25 * bank), 0.72 * smooth(0, 0.012, ridge))
+        relief[4 * i + 2] = Math.round(255 * min(1, stack))
+        if (ridge) {
+          const j = 4 * i + 1
+          relief[j] = min(255, relief[j] + Math.round(ridge / faceScale))
+        }
         // Alpha is the drawn fraction of the wet stack. Taper the
         // signal in the last traces of foam to keep ripple water clear.
         relief[4 * i + 3] = Math.round(255 * drawn[i] / max(0.015, lip[i]))
@@ -124,7 +165,7 @@ export class SurfaceRoller {
         const q = Math.round(turn * min(63, 0.16 * drop / faceScale, 0.1 * (depth[i] - 0.006) / faceScale))
         if (!q) continue
         relief[4 * i] += q
-        relief[4 * j + 1] += q
+        relief[4 * j + 1] = min(255, relief[4 * j + 1] + q)
         start = min(start, i, j)
         end = max(end, i, j)
       }
@@ -257,7 +298,8 @@ export class SurfaceRoller {
   // under the pressure of the froth, with no diagonal path through rocks.
   advance(pool, dt) {
     const { model, solid, weight, dx, w } = pool
-    const { depth, n, u: waterX, v: waterZ } = model
+    const { depth, n, u: waterX, v: waterZ, c } = model
+    const drift = pool.drift
     const { air, u, v, cover, mx, mz } = this
     cover.fill(0)
     mx.fill(0)
@@ -306,6 +348,10 @@ export class SurfaceRoller {
         u[i] = waterX[i] + retain * x
         v[i] = waterZ[i] + retain * z
       }
+      // Reuse transport scratch to snapshot both donors before the
+      // whitewater sweep changes any air. A new crest must not depend
+      // on which side of a collision the sweep visits first.
+      if (drift) cover[i] = max(air[i], c[i], drift.lip[i], drift.film[i])
     }
   }
 }

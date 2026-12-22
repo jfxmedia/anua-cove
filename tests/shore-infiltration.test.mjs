@@ -49,3 +49,75 @@ test('a moving shore updates drainage on overlapping cells and new strips', () =
   }
   pool.dispose()
 })
+
+test('a moving survey keeps pore pressure at the same spot until it falls outside the window', () => {
+  const pool = new TidePool({ at: () => null }, false, { ...shoreWindow, left: -7, south: -3.5 })
+  pool.advance(2)
+  const sites = pool.sandVents.sites
+  const site = sites.find(s => s.x > -5 && s.x < -2 && Math.abs(s.z) < 1.5)
+  assert(site)
+  const { key, x, z, i } = site
+  site.charge = 0.002
+  pool.move(-6.75, -3.5, 2)
+  const moved = sites.find(s => s.key === key)
+  assert.deepEqual([moved.x, moved.z, moved.charge, moved.i], [x, z, 0.002, i - 2])
+  pool.move(-4, 61, 2)
+  assert(!sites.some(s => s.key === key))
+  pool.move(-7, -3.5, 2)
+  const back = sites.find(s => s.key === key)
+  assert.deepEqual([back.x, back.z, back.charge, back.age], [x, z, 0, -1])
+  pool.dispose()
+})
+
+test('only soaked sand vents, once per exposure, with a bounded stream following runoff', () => {
+  for (const compact of [false, true]) {
+    const pool = new TidePool({ at: () => null }, compact, sandBounds)
+    const { sandVents, model, dt } = pool
+    const s = sandVents.sites.find(s => pool.base[s.i] > 0.08 && pool.permeability[s.i] > 0.8)
+    assert(s)
+    const { i } = s
+    model.depth.fill(0)
+    model.v[i] = -0.65
+    pool.waterline.fill(-1)
+    const tick = (d, time) => {
+      for (let j = 0; j < Math.round(time / dt); j++) {
+        model.depth[i] = d
+        pool.infiltrate()
+      }
+    }
+    const draw = (limit = 100) => {
+      const points = []
+      const field = { setXYZW() {} }
+      const parcel = { setXYZW: (j, x, y, z, r) => points.push({ x, y, z, r }) }
+      const count = sandVents.draw(pool, { parcel, left: field, right: field, roll: field, foam: field }, 0, limit)
+      assert.equal(count, points.length)
+      return points
+    }
+    tick(0.012, 0.03)
+    tick(0, 0.3)
+    assert.equal(draw().length, 0)
+    tick(0.012, 0.6)
+    assert(s.charge > 0 && s.charge <= 0.004)
+    assert.equal(draw().length, 0)
+    tick(0, 0.31)
+    const beads = draw()
+    assert(beads.length >= 4 && beads.every(p => p.z < s.z && p.r > 0))
+    assert.deepEqual(beads, draw())
+    assert.equal(draw(2).length, 2)
+    assert.equal(s.charge, 0)
+    assert.equal(model.volume(), 0)
+    tick(0.012, 0.5)
+    assert.equal(draw().length, 0)
+    tick(0, 0.2)
+    assert(draw().length > 0)
+    tick(0, 1.5)
+    assert.equal(draw().length, 0)
+    tick(0.012, 0.5)
+    pool.reset()
+    assert(s.charge === 0 && s.age < 0)
+    pool.solid[i] = 1
+    pool.indexDrains()
+    assert(!sandVents.sites.some(p => p.i === i))
+    pool.dispose()
+  }
+})

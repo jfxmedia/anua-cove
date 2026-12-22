@@ -187,7 +187,9 @@ export function foamClusters(scene, uniforms, capacity) {
     }
     for (let i = 0; i < count; i++) {
       bounds.center.fromBufferAttribute(parcel, i)
-      const cap = foam.getW(i) > 0
+      const dome = foam.getW(i)
+      const cap = dome > 0
+      const small = dome !== 0
       if (cap) {
         // Match the horizontal fade of frothHeight and faceOffset in
         // water.js even when the camera moves on a frozen wave.
@@ -198,9 +200,9 @@ export function foamClusters(scene, uniforms, capacity) {
       }
       // A strained cap fits inside the unstrained culling bound. Use
       // its nearest possible point so the shader can finish its fade.
-      bounds.radius = cap ? 2.5 * parcel.getW(i) : 0.5
+      bounds.radius = small ? 2.5 * parcel.getW(i) : 0.5
       if (view && !view.intersectsSphere(bounds)) continue
-      if (cap && pixels) {
+      if (small && pixels) {
         const { x, y, z } = bounds.center
         const m = worldToClip.elements
         const depth = x * m[3] + y * m[7] + z * m[11] + m[15]

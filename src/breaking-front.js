@@ -1,6 +1,7 @@
 import { smooth } from './coast.js'
 import { foamClusters } from './foam-clusters.js'
 import { faceScale } from './swash-roller.js'
+import { lipLift } from './swash-front.js'
 import { sillLoad } from './sill-impact.js'
 
 // A batch is the skin pushed out in one local pressure step. Neighbours
@@ -72,16 +73,13 @@ function surfaceCaps(pool, clusters, at) {
     const air = (1 - v) * ((1 - u) * pool.surfaceAir(j) + u * pool.surfaceAir(j + 1)) +
       v * ((1 - u) * pool.surfaceAir(k) + u * pool.surfaceAir(k + 1))
     const mantle = min(0.006, 0.45 * depth * air) * raftCover(pool, p)
-    // Match lipLift in swash-front.js where the thin roll leaves the bore.
-    const span = smooth(0.004, 0.014, depth) * (1 - smooth(0.021, 0.052, depth))
-    const advancing = span && air > 0.025 ? smooth(0.012, 0.097, pool.sample(pool.rise, x, z)) : 0
     const face = pool.roller.relief
     const packed = ((1 - v) * ((1 - u) * face[4 * j + 2] + u * face[4 * j + 6]) +
       v * ((1 - u) * face[4 * k + 2] + u * face[4 * k + 6])) / 255
-    const stack = smooth(0.004, 0.012, depth) * (1 - smooth(0.026, 0.066, depth))
-    const lip = max(min(0.018, 0.94 * depth) * advancing * smooth(0.025, 0.23, air) * span,
-      min(0.028, 1.75 * depth) * stack * smooth(0.045, 0.57, packed))
-    const lift = max(wet * mantle, lip) + wet * faceRelief(pool, p)
+    const lip = depth < 0.066 ? lipLift(depth, air, pool.sample(pool.rise, x, z), packed) : 0
+    const faceShift = faceRelief(pool, p)
+    const support = faceShift > 0 ? smooth(0.001, 0.008, depth) * (1 - smooth(0.14, 0.28, depth)) : wet
+    const lift = max(wet * mantle, lip) + support * faceShift
     const height = (0.28 + 0.51 * p.liquid) * (0.4 + 0.6 * p.intact)
     // Retain the signed lift so it can fade with the mesh at draw time.
     clusters.parcel.setXYZW(at, x, y + lift, z, p.cap)
@@ -499,6 +497,7 @@ export function breakingFront(scene, shore, uniforms) {
       // The fixed basin retains its last markers while it sleeps. Do
       // not spend the roaming beach's slots on those frozen positions.
       if (pool === shore.sand && shore.sectors?.cove === false) continue
+      if (pool.sandVents) count = pool.sandVents.draw(pool, clusters, count, capacity + pockets)
       if (pool.porous && pool.trails) count = surfaceCaps(pool, clusters, count)
     }
   }
