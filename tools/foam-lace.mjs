@@ -70,10 +70,14 @@ for (let i = 0; i < field.length; i++) {
   }
   // A wall between two openings lasts longer than an isolated rim.
   // Three-way junctions hold on after the narrow links between them tear.
-  const wall = 1 - smooth(0, 0.6, next - nearest)
-  const knot = 1 - smooth(0, 0.68, third - nearest)
-  const variation = 0.52 * ridge(u, v) + 0.46 * link(u, v) + 0.41 * grain(u, v)
-  field[i] = 0.74 * nearest + 0.6 * wall + 0.32 * knot + variation
+  // Keep a narrow spine between the two nearest openings. The broad
+  // shoulders empty before the spine and the last three-way beads.
+  const gap = next - nearest
+  const wall = 1 - smooth(0, 0.64, gap)
+  const spine = 1 - smooth(0, 0.235, gap)
+  const knot = 1 - smooth(0, 0.53, third - nearest)
+  const variation = 0.47 * ridge(u, v) + 0.37 * link(u, v) + 0.31 * grain(u, v)
+  field[i] = 0.48 * nearest + 0.51 * wall + 0.68 * spine + 0.46 * knot + variation
 }
 
 // A second, rotated copy branches along the shoulders of the main walls.
@@ -92,7 +96,7 @@ for (let i = 0; i < field.length; i++) {
   const b = 2 * (x + y) + 122
   const around = sample(a - 1, b) + sample(a + 1, b) + sample(a, b - 1) + sample(a, b + 1)
   const branches = 0.5 * sample(a, b) + 0.125 * around
-  field[i] += (0.36 + 0.42 * strength(u, v)) * branches + 0.16 * fray(u, v)
+  field[i] += (0.32 + 0.36 * strength(u, v)) * branches + 0.13 * fray(u, v)
 }
 
 // As in Zicore/Swash's foamBake.wgsl, use a near-normal distribution so

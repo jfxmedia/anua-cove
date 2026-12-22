@@ -28,14 +28,14 @@ export const toeDepth = 0.012
 export const narrowToe = 0.78
 
 // Red and green hold the two signs of the crest correction. Blue is
-// the moving stack of bubbles. The vertex and sand shaders share it.
+// the moving stack of bubbles, alpha its stretched fraction.
 export const faceAtlasGLSL = `
-vec3 beachFace(vec2 p){
+vec4 beachFace(vec2 p){
  vec2 dims=vec2(textureSize(poolMap,0));
  float ppm=basinScale(dims);
  vec2 at=dims-vec2(pathWidth,sandSize.y*ppm);
  at+=inWindow(p)?(p-surfOrigin-vec2(0.,windowSize.y))*8.:(p+sandOffset)*ppm;
- return textureLod(poolMap,at/dims,0.).rgb;
+ return textureLod(poolMap,at/dims,0.);
 }
 `
 
@@ -58,18 +58,25 @@ float lipLift(float depth,float air,float rise,float lip){
 `
 
 export const filmShapeGLSL = `
+// Dense bubbles overlap through the turn. As the current draws the
+// film out, first open the shoulders, then the spine. The material
+// coordinates and order of rupture are shared with the sand shadow.
+float lipLayers(float lip,float drawn){
+ float pull=smoothstep(.13,.68,drawn);
+ float core=smoothstep(.026,.315+.31*pull,lip);
+ return core*(1.-.77*pull*(1.-smoothstep(.12,.63,lip)));
+}
 // Convert the local air column to coverage before sampling the web.
 // Use the same rule on an incoming sheet and in backwash. Only air in
 // the top few cm can support surface froth. A fresh roller can pack it
 // much more tightly than the same volume dispersed over draining sand.
-float filmPacking(float air,float depth,float impact,float raft,float fresh,float lip){
+float filmPacking(float air,float depth,float impact,float raft,float fresh,float layers){
  float wet=smoothstep(.0006,.005,depth);
  float supply=max(air,raft*.34)*(.38+.62*smoothstep(.0,.032,depth));
  float carried=.85*supply/(.19+supply);
  float breaking=max(smoothstep(.018,.84,impact),.71*fresh);
  // A packed edge stays opaque across the turn. Thin the *walls* in
  // material space as it stretches, leaving water in the openings.
- float layers=smoothstep(.024,.45,lip);
  return wet*mix(mix(carried,.94,breaking),.995,layers);
 }
 // Alpha in the one-metre tile ranks the order in which the holes close.
