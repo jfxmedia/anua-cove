@@ -65,7 +65,7 @@ function wetNormal(pool, i, w, dx, dz) {
 function marker(x, z, life, radius, prev, linked) {
   return {
     x, z, life, radius, prev,
-    age: 0, strength: 0, packed: 1, sx: 0, sz: 0,
+    age: 0, spent: 0, air: undefined, strength: 0, packed: 1, sx: 0, sz: 0,
     liquid: linked ? 1 : undefined,
     rest: prev ? Math.max(0.32, Math.hypot(x - prev.x, z - prev.z)) : 0,
     wash: undefined, dx: 0, dz: 0, coherence: 1,
@@ -208,8 +208,7 @@ export class FoamTrails {
           prev = q
         }
       }
-      // The lifted web can outlast the water it came from. A dry bed
-      // or an overtaking lip still ends it before this upper bound.
+      // Initial reserve at unit loss rate. A wet web can outlast it.
       const life = 1.3 + 1.25 * smooth(0.012, 0.085, Math.max(rimAir, c[at]))
       const drop = marker(x, z, life, radius, prev, true)
       drop.dx = dx
@@ -291,7 +290,7 @@ export class FoamTrails {
       const { x, z } = drop
       drop.strength = 0
       drop.age += dt
-      if (drop.age >= drop.life) continue
+      if (drop.life <= 0) continue
       const cell = Math.round(x) + Math.round(z) * w
       const k = slip ? step * (1 + slip[cell]) : step
       const a = x + 0.5 * k * this.drift(u, x, z)
@@ -352,9 +351,41 @@ export class FoamTrails {
         }
       }
       if (xx < 1 || xx >= w - 2 || zz < 1 || zz >= h - 2) continue
-      const i = Math.round(xx) + Math.round(zz) * w
+      let i = Math.round(xx) + Math.round(zz) * w
+      // A centre crossing the last wet face used to erase the whole
+      // patch. Keep the tangential step where possible. Only the part
+      // swept into the bank loses coherence over the patch radius.
+      if (i !== cell && (depth[i] < 0.0025 || pool.solid?.[i])) {
+        const across = Math.round(xx) + Math.round(z) * w
+        const along = Math.round(x) + Math.round(zz) * w
+        const slideX = depth[across] >= 0.0025 && !pool.solid?.[across]
+        const slideZ = depth[along] >= 0.0025 && !pool.solid?.[along]
+        const moveX = xx - x, moveZ = zz - z
+        if (slideX && (!slideZ || Math.abs(moveX) > Math.abs(moveZ))) zz = z
+        else if (slideZ) xx = x
+        else {
+          xx = x
+          zz = z
+        }
+        const blocked = Math.hypot(moveX - (xx - x), moveZ - (zz - z))
+        drop.coherence = (drop.coherence ?? 1) * Math.exp(-3 * blocked / (drop.radius ?? 1))
+        if (drop.coherence < 0.01) continue
+        i = Math.round(xx) + Math.round(zz) * w
+      }
       const film = young ? Math.max(c[i], roller.air[i] * young) : c[i]
-      if (depth[i] < 0.0025 || (!drop.wash && film < 0.015) || (roller && pool.solid[i])) continue
+      if (depth[i] < 0.0025 || pool.solid?.[i]) continue
+      // Once separated, the same patch cannot brighten every time it
+      // crosses a fresh pocket of tracer. Let its last entrained bubbles
+      // drain across a clear cell instead of cutting at a cell boundary.
+      if (!drop.wash) {
+        const air = Math.min(1, film * 1.7)
+        const previous = drop.air ?? air
+        const target = drop.age > 0.12 ? Math.min(air, previous) : air
+        drop.air = target + Math.max(0, previous - target) * damping
+        if (drop.air < 0.002) continue
+      }
+      const exposed = 1 - smooth(0.003, 0.046, depth[i])
+      const loss = 0.7 + 1.9 * (pool.permeability?.[i] ?? 0)
       if (drop.liquid !== undefined) {
         // The same world-space warp as bubbleUV at birth. Pickups already
         // have their own displaced origin on the stationary wet sand.
@@ -378,8 +409,6 @@ export class FoamTrails {
         drop.level = (pool.model.bed?.[i] ?? 0) + depth[i]
         // Drain fastest on exposed, permeable sand. Integrate dh/dt =
         // -k h² exactly so a nearly empty film loses liquid more slowly.
-        const exposed = 1 - smooth(0.003, 0.046, depth[i])
-        const loss = 0.7 + 1.9 * (pool.permeability?.[i] ?? 0)
         const rate = 0.88 + exposed * loss * (drop.wash ? 0.48 : 1)
         drop.liquid /= 1 + dt * rate * drop.liquid
       }
@@ -417,10 +446,18 @@ export class FoamTrails {
       // The strand was subtracted from the stranded strip once. Let
       // its own liquid drain over clear water without reloading it
       // from each new cell or losing it at a tracer threshold.
+      // Integrate loss of visibility along the trajectory. Thin,
+      // stretched tips run out before their sheltered, wet roots.
+      // A positive minimum rate also bounds residency in still water.
+      const support = (drop.packed ?? 1) * (drop.wash ? drop.liquid : drop.air)
+      const rate = 0.52 + 0.62 * (1 - support) + 0.32 * exposed * loss
+      drop.spent = (drop.spent ?? drop.age - dt) + dt * rate
+      const remaining = 1 - smooth(0.4, 1, drop.spent / drop.life)
+      if (!remaining) continue
       const cover = drop.wash
         ? drop.wash * smooth(0.11, 0.45, drop.liquid) * smooth(0, 0.1, drop.age)
-        : clamp(film * 1.7) * clamp(drop.age * 13)
-      drop.strength = (drop.coherence ?? 1) * cover * clamp((drop.life - drop.age) * 2.5)
+        : drop.air * clamp(drop.age * 13)
+      drop.strength = (drop.coherence ?? 1) * cover * remaining * smooth(0.0025, 0.007, depth[i])
       // Each predecessor has already moved or retired in this pass.
       // Tear permanently on extension, depletion or a dry/solid corner.
       const prev = drop.prev

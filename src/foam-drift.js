@@ -40,8 +40,10 @@ function fields(n) {
 }
 
 function writePair(data, j, x, z) {
-  const a = Math.round(32768 + 16384 * x)
-  const b = Math.round(32768 + 16384 * z)
+  // A fast roller can add to an inherited offset. Saturate at the
+  // atlas range instead of wrapping across four metres in one step.
+  const a = Math.max(0, Math.min(65535, Math.round(32768 + 16384 * x)))
+  const b = Math.max(0, Math.min(65535, Math.round(32768 + 16384 * z)))
   data[j] = a >> 8
   data[j + 1] = a & 255
   data[j + 2] = b >> 8
@@ -394,19 +396,44 @@ export class FoamDrift {
       const other = first ^ 2
       const x = old[first], z = old[first + 1]
       const liveX = old[other], liveZ = old[other + 1]
-      // Let the hidden sample inherit a slow lip's pattern. A large
-      // offset beside a clear cell would fold the texture over itself.
-      // Limit inheritance to half a cell and relax on fast currents.
+      // A translating sheet keeps its bubble coordinates through the
+      // handoff, even after the lip has spread out into a thin film.
+      // Release them on a fast flush, burial or loss of surface air.
+      const tx = next[first], tz = next[first + 1]
       for (let i = 0; i < n; i++) {
         let keep = 0
-        if (this.lip[i] > 0.004 && depth[i] < 0.12) {
+        if (depth[i] > 0.0005 && depth[i] < tailDepth) {
+          const supply = Math.max(this.lip[i], 3 * this.film[i], model.c?.[i] ?? 0)
           const offset = liveX[i] * liveX[i] + liveZ[i] * liveZ[i]
-          const limit = 0.48 * dx
-          keep = smooth(0.004, 0.066, this.lip[i]) * limit / Math.sqrt(Math.max(limit * limit, offset)) *
-            (1 - smooth(0.045, 0.36, u[i] * u[i] + v[i] * v[i]))
+          const limit = 0.6
+          keep = smooth(0.004, 0.055, supply) * (1 - smooth(0.12, tailDepth, depth[i])) *
+            (1 - smooth(0.08, 0.58, pool.front?.[i] ?? 0)) *
+            limit / Math.sqrt(Math.max(limit * limit, offset))
         }
-        x[i] = keep * liveX[i]
-        z[i] = keep * liveZ[i]
+        tx[i] = keep * liveX[i]
+        tz[i] = keep * liveZ[i]
+      }
+      // Relax differential motion only on the hidden path. A wet
+      // neighbour may smooth a kink, a dry gap must separate patches.
+      // The transport pass below overwrites both scratch arrays.
+      for (let i = 0; i < n; i++) {
+        if (depth[i] <= 0.0005) {
+          x[i] = z[i] = 0
+          continue
+        }
+        const l = i % w && depth[i - 1] > 0.0005 ? i - 1 : i
+        const r = (i + 1) % w && depth[i + 1] > 0.0005 ? i + 1 : i
+        const b = depth[i - w] > 0.0005 ? i - w : i
+        const t = depth[i + w] > 0.0005 ? i + w : i
+        // Preserve a translation or linear shear exactly. Relax only
+        // the excess beyond half a cell from the neighbouring mean.
+        const ax = (tx[l] + tx[r] + tx[b] + tx[t]) * 0.25
+        const az = (tz[l] + tz[r] + tz[b] + tz[t]) * 0.25
+        const ex = tx[i] - ax, ez = tz[i] - az
+        const radius = 0.48 * dx
+        const scale = radius / Math.sqrt(Math.max(radius * radius, ex * ex + ez * ez))
+        x[i] = ax + scale * ex
+        z[i] = az + scale * ez
       }
       this.phase = half
     }
