@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Scene } from 'three'
 import { impactSheets } from '../src/impact-sheets.js'
-import { fanStrips, rockSheets, strips } from '../src/rock-sheets.js'
+import { fanStrips, impactStrips, rockSheets, strips } from '../src/rock-sheets.js'
 
 const rows = 15
 function fixture(count) {
@@ -43,7 +43,7 @@ test('only active rock impacts occupy the mesh and quiet water needs no upload',
   const { drawSheets, mesh, draw, pos, film } = fixture(1)
   const { geometry } = mesh
   assert.equal(mesh.material, drawSheets.material)
-  assert.equal(pos.count, fanStrips * 2 * rows)
+  assert.equal(pos.count, impactStrips * 2 * rows)
   assert.equal(draw(0, false), 0)
   assert(!mesh.visible)
   assert.equal(geometry.drawRange.count, 0)
@@ -67,14 +67,15 @@ test('only active rock impacts occupy the mesh and quiet water needs no upload',
   assert.equal(geometry.drawRange.count, 0)
 })
 
-test('concurrent rock hits fill the entire mesh without relaunching rising sheets', () => {
+test('concurrent rock hits fill the attached sheet budget without relaunching rising sheets', () => {
   const { sheets, mesh, draw, pos, film } = fixture(16)
   draw(1)
   const first = sheets.fans.slice()
   assert.equal(draw(1.06), fanStrips)
-  assert.equal(mesh.geometry.drawRange.count, mesh.geometry.index.count)
+  assert.equal(mesh.geometry.drawRange.count, fanStrips * (rows - 1) * 6)
+  assert(mesh.geometry.drawRange.count < mesh.geometry.index.count)
   assert.equal(sheets.fans.length * strips, fanStrips)
   for (const [i, fan] of first.entries()) assert.equal(sheets.fans[i], fan)
   assert(pos.array.every(Number.isFinite) && film.array.every(Number.isFinite))
-  assert.equal(film.getX(film.count - 1), 1)
+  assert.equal(film.getX(fanStrips * rows * 2 - 1), 1)
 })

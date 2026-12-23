@@ -353,7 +353,7 @@ function trappedAir() {
   return { take, drift, clear }
 }
 
-export function breakingFront(scene, shore, uniforms) {
+export function breakingFront(scene, shore, uniforms, sheets) {
   const trapped = trappedAir()
   const sources = [shore.sand, shore.roaming]
     .filter((pool) => pool?.roller)
@@ -361,7 +361,7 @@ export function breakingFront(scene, shore, uniforms) {
   for (const pool of [shore.pool, shore.spring]) {
     if (pool) sources.push((pool.churn = new BreakingFront(pool, trapped, false)))
   }
-  const clusters = foamClusters(scene, uniforms, capacity + pockets)
+  const clusters = foamClusters(scene, uniforms, capacity + pockets + (sheets?.capacity ?? 0))
   const p = new Float32Array(particles * 3)
   const gap = new Float32Array(particles)
   const alpha = new Float32Array(particles)
@@ -500,6 +500,7 @@ export function breakingFront(scene, shore, uniforms) {
       if (pool.sandVents) count = pool.sandVents.draw(pool, clusters, count, capacity + pockets)
       if (pool.porous && pool.trails) count = surfaceCaps(pool, clusters, count)
     }
+    if (sheets) count = sheets.froth(clusters, count)
   }
   function cull(view) {
     clusters.draw(count, view)

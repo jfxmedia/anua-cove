@@ -10,6 +10,8 @@ import { launchGpu } from './browser.mjs'
 const beach = [-3.53, 0.48, -0.52, -1.27, -0.27]
 const shots = new Map([
   // [x, eye elevation, z, yaw, pitch], first simulation step, first frame, duration
+  ['strike', [[-9.28, 1.72, -0.85, -0.18, -0.53], 16.05, 16.92, 2.5]],
+  ['shelf', [[11.58, 1.91, -0.52, -0.14, -0.61], 16.4, 18.12, 2]],
   // Follow one stone through run-up, reversal and the following wave.
   ['peel', [[-4.54, 0.69, -0.575, -0.65, -0.96], 1.3, 3.17, 7]],
   ['pebble', [[-4.655, 0.955, -0.425, -0.65, -0.96], 1.3, 3.17, 3]],
@@ -26,11 +28,11 @@ if (!names.every((name) => shots.has(name)) || new Set(names).size !== names.len
   throw Error('Choose distinct shots from ' + [...shots.keys()].join(', '))
 }
 const pi = process.env.CLIP_PI === '1'
-const fps = pi ? 8 : 24
+const fps = !pi ? 24 : ['strike', 'shelf'].includes(names[0]) ? 16 : 8
 const limit = Number(process.env.CLIP_FRAMES ?? Number.MAX_SAFE_INTEGER)
 assert(Number.isSafeInteger(limit) && limit > 0, 'CLIP_FRAMES must be a positive integer')
 const viewport = !pi ? { width: 768, height: 432 }
-  : names[0] === 'peel' ? { width: 576, height: 324 } : { width: 384, height: 216 }
+  : ['peel', 'strike', 'shelf'].includes(names[0]) ? { width: 576, height: 324 } : { width: 384, height: 216 }
 const origin = 'http://127.0.0.1:' + Number(process.env.PORT || 3000)
 const route = '/?verify&start=rollers&stats=0'
 const hour = 12

@@ -1335,9 +1335,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
   swash.spring?.study?.shade(plane.material, copy.material)
   let random = rng(1234)
   const wash = rockSpray(swash, compact)
-  const sheets = rockSheets(swash)
+  const sheets = rockSheets(swash, deposit)
   const films = impactSheets(waterScene, params, sheets)
-  const front = breakingFront(waterScene, swash, params)
+  const front = breakingFront(waterScene, swash, params, sheets)
   const entry = stoneEntry(waterScene, params, swash)
   const air = diveBubbles(world, params, swash)
   params.clouds = uniform(air.plumes)
@@ -1534,7 +1534,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     if (simulate) breakers?.begin(t, p)
     wash.step(t, p, simulate ? emit : null, onBreak, crossing)
     if (simulate) {
-      sheets.step(t, p)
+      sheets.step(t, p, emit)
       films.step()
       front.step(t, p)
     }
