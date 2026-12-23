@@ -418,9 +418,11 @@ try {
       view.reset()
       Object.assign(player, { x: -4.54, z: -0.575, y: 0.69, yaw: -0.65, pitch: -0.96, third: false })
       for (let j = 0; j <= 2 * hz; j++) swash.update(1.3 + j / hz, 12, player)
-      const { bank, model } = swash.sand
-      const parcels = bank.live.map(p => [p.x, p.z, p.u, p.v, p.age, p.air, p.liquid, p.height])
-      const state = JSON.stringify([parcels, Array.from(model.depth), Array.from(model.c)])
+      const { bank, model, trails } = swash.sand
+      const parcels = bank.live.map(p => [p.x, p.z, p.u, p.v, p.age, p.air, p.liquid, p.height, p.y, p.up])
+      const strands = trails.live.filter(p => p.strand)
+        .map(p => [p.x, p.z, p.grip, p.vx, p.vz, p.liquid, p.prev?.x, p.prev?.z])
+      const state = JSON.stringify([parcels, strands, Array.from(model.depth), Array.from(model.c)])
       view.render(player, 3.3, 12, null)
       await renderer.settle()
       return { count: parcels.length, state, lighting: view.effects.lighting }
