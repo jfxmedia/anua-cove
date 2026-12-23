@@ -1,0 +1,196 @@
+import { Box3, Matrix3, Matrix4, Vector3 } from 'three'
+import { land, rng, smooth } from './coast.js'
+import { surveyIndex } from './shore-pages.js'
+import { releaseContact } from './surface-contact.js'
+
+// Slice the triangles once along the dominant horizontal tangent. A face
+// contributes short segments at fixed stations, not a convex footprint.
+// Separate posts, open doors and both sides of an arch remain separate.
+export function sectionLines(geometry, pitch, up, u, v) {
+  const p = geometry.attributes.position
+  const index = geometry.index
+  const lines = []
+  const a = new Vector3(),
+    b = new Vector3(),
+    c = new Vector3()
+  const normal = new Vector3(),
+    edge = new Vector3()
+  const ends = [new Vector3(), new Vector3()]
+  let axis, cut, count
+  function cross(u, v) {
+    if (u[axis] <= cut === v[axis] <= cut) return
+    ends[count++].lerpVectors(u, v, (cut - u[axis]) / (v[axis] - u[axis]))
+  }
+  const start = geometry.drawRange.start
+  const end = Math.min(index?.count ?? p.count, start + geometry.drawRange.count)
+  for (let i = start; i + 2 < end; i += 3) {
+    a.fromBufferAttribute(p, index ? index.getX(i) : i)
+    b.fromBufferAttribute(p, index ? index.getX(i + 1) : i + 1)
+    c.fromBufferAttribute(p, index ? index.getX(i + 2) : i + 2)
+    normal.subVectors(b, a).cross(edge.subVectors(c, a)).normalize()
+    if (!(normal.lengthSq() > 0) || Math.abs(normal[up]) > 0.995) continue
+    axis = Math.abs(normal[v]) > Math.abs(normal[u]) ? u : v
+    const low = Math.min(a[axis], b[axis], c[axis])
+    const high = Math.max(a[axis], b[axis], c[axis])
+    for (let j = Math.ceil(low / pitch - 0.5); (j + 0.5) * pitch < high; j++) {
+      cut = (j + 0.5) * pitch
+      count = 0
+      cross(a, b)
+      cross(b, c)
+      cross(c, a)
+      if (count !== 2 || ends[0].distanceToSquared(ends[1]) < 1e-12) continue
+      lines.push({ a: ends[0].clone(), b: ends[1].clone(), normal: normal.clone() })
+    }
+  }
+  return lines
+}
+
+// Sample the shared simulated level, including local basins. Pad the grid
+// for both the foam outlet and the incoming wave probe.
+export function waveGrid(shore) {
+  const heights = new Float32Array(13 * 13)
+  let left, south, dx, dz, min, max
+  function fill(box, time) {
+    min = Infinity
+    max = -Infinity
+    left = box.min.x - 0.25
+    south = box.min.z - 0.25
+    dx = (box.max.x + 0.25 - left) / 12
+    dz = (box.max.z + 0.25 - south) / 12
+    for (let j = 0; j <= 12; j++)
+      for (let i = 0; i <= 12; i++) {
+        const y = (heights[j * 13 + i] = shore.level(left + i * dx, south + j * dz, time))
+        min = Math.min(min, y)
+        max = Math.max(max, y)
+      }
+  }
+  function sample(x, z) {
+    const u = Math.max(0, Math.min(12, (x - left) / dx))
+    const v = Math.max(0, Math.min(12, (z - south) / dz))
+    const i = Math.min(11, u | 0),
+      j = Math.min(11, v | 0)
+    const k = j * 13 + i,
+      f = u - i,
+      g = v - j
+    return (
+      (1 - g) * ((1 - f) * heights[k] + f * heights[k + 1]) +
+      g * ((1 - f) * heights[k + 13] + f * heights[k + 14])
+    )
+  }
+  return {
+    fill,
+    sample,
+    get min() {
+      return min
+    },
+    get max() {
+      return max
+    },
+  }
+}
+
+export function meshSection(shore, lines, pitch, bounds, strength, u, v) {
+  const previous = new Matrix4(),
+    normals = new Matrix3()
+  const a = new Vector3(),
+    b = new Vector3(),
+    n = new Vector3()
+  const local = new Vector3(),
+    point = new Vector3(),
+    old = new Vector3()
+  const box = new Box3()
+  const patches = new Map()
+  let last = -Infinity,
+    random,
+    fixed
+  function reset() {
+    last = -Infinity
+    patches.clear()
+  }
+  function step(matrix, t, wake, emit, grid, player) {
+    if (t === last) return
+    const dt = t - last
+    if (dt < 0 || dt > 0.35) reset()
+    if (!Number.isFinite(last)) random = rng(753)
+    box.copy(bounds).applyMatrix4(matrix)
+    grid?.fill(box, t)
+    const top = grid?.max ?? 1.1,
+      bottom = grid?.min ?? -0.65
+    const sample = grid?.sample ?? ((x, z) => shore.level(x, z, t))
+    normals.getNormalMatrix(matrix)
+    // Large static tree batches may contain thousands of canopy segments.
+    // Reject those outside the possible water band once per rigid pose.
+    if (!grid && !fixed) {
+      fixed = lines.filter((line) => {
+        a.copy(line.a).applyMatrix4(matrix)
+        b.copy(line.b).applyMatrix4(matrix)
+        return Math.min(a.y, b.y) <= 1.1 && Math.max(a.y, b.y) >= -0.65
+      })
+    }
+    for (const line of grid ? lines : fixed) {
+      a.copy(line.a).applyMatrix4(matrix)
+      b.copy(line.b).applyMatrix4(matrix)
+      if (Math.min(a.y, b.y) > top || Math.max(a.y, b.y) < bottom) continue
+      if (player && (Math.abs(a.x - player.x) > 18 || Math.abs(a.z - player.z) > 18)) continue
+      const da = a.y - sample(a.x, a.z),
+        db = b.y - sample(b.x, b.z)
+      if (!Number.isFinite(da + db) || da > 0 === db > 0) continue
+      const f = da / (da - db)
+      local.lerpVectors(line.a, line.b, f)
+      point.lerpVectors(a, b, f)
+      n.copy(line.normal).applyNormalMatrix(normals)
+      const len = Math.hypot(n.x, n.z)
+      if (len < 0.15) continue
+      const nx = n.x / len,
+        nz = n.z / len
+      const x = point.x + nx * 0.058,
+        z = point.z + nz * 0.058
+      const i = surveyIndex(x, z, shore.w, shore.pages)
+      if (i < 0) continue
+      // Keep history on the object, independent of which triangle the
+      // water currently cuts. Merge seams and overlapping thin details.
+      const key = Math.floor(local[u] / pitch) + 65536 * Math.floor(local[v] / pitch)
+      let patch = patches.get(key)
+      if (patch?.time === t) continue
+      const y = sample(x, z)
+      const bed = land(x, z)
+      if (!(y > bed + 0.004)) continue
+      if (!patch) {
+        patch = { air: 0, armed: true, wakeSite: patches.size % 3 === 0 }
+        patches.set(key, patch)
+      } else {
+        // Transform the same material point twice. Water sliding along
+        // a sloping plank is not horizontal motion of the plank itself.
+        old.copy(local).applyMatrix4(previous)
+        const vx = shore.velocityX[i] - (point.x - old.x) / dt
+        const vz = shore.velocityZ[i] - (point.z - old.z) / dt
+        const lift = (y - patch.y) / dt
+        const rise = lift - (point.y - old.y) / dt
+        const immersion = y - Math.max(box.min.y, bed)
+        const wet = smooth(0.004, 0.1, immersion) * smooth(0, 0.04, box.max.y - y)
+        releaseContact(shore, wake, emit, random, sample, patch, {
+          t,
+          dt,
+          x,
+          z,
+          y,
+          nx,
+          nz,
+          vx,
+          vz,
+          lift,
+          rise,
+          immersion,
+          wet,
+          strength,
+        })
+      }
+      patch.time = t
+      patch.y = y
+    }
+    for (const [key, patch] of patches) if (patch.time !== t) patches.delete(key)
+    previous.copy(matrix)
+    last = t
+  }
+  return { step, reset }
+}
