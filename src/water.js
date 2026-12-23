@@ -223,16 +223,16 @@ vec4 movingCells(vec2 uv,vec4 offsets,float phase,float lod,float supply){
  vec4 b=bubbleAt(uv-bubbleTurn*offsets.zw*5.,lod);
  return exposedCap(a,b,phase,supply);
 }
-vec4 surfaceCells(vec2 p,vec4 paths,float exchange,float beach,vec2 velocity,float pin,float pixel,float supply){
- vec2 uv=bubbleUV(p);
- float lod=bubbleLod(pixel);
+vec4 surfaceCells(vec2 p,vec4 paths,float exchange,float beach,vec2 velocity,float pin,float pixel,float supply,float scale){
+ vec2 uv=bubbleUV(p)*scale;
+ float lod=bubbleLod(pixel*scale);
  if(pin>=1.)return bubbleAt(uv,lod);
  vec4 cell=vec4(0.);
- if(beach>0.)cell=movingCells(uv,paths,exchange,lod,supply);
+ if(beach>0.)cell=movingCells(uv,paths*scale,exchange,lod,supply);
  if(beach<1.){
    vec2 age=fract(1.1*t+vec2(0.,.5));
    float phase=smoothstep(.0,1.,abs(2.*age.x-1.));
-   cell=mix(movingCells(uv,.62*velocity.xyxy*(age.xxyy-.5),phase,lod,supply),cell,beach);
+   cell=mix(movingCells(uv,.62*scale*velocity.xyxy*(age.xxyy-.5),phase,lod,supply),cell,beach);
  }
  if(pin>0.)cell=mix(cell,bubbleAt(uv,lod),pin);
  return cell;
@@ -1067,12 +1067,12 @@ void main(){
        // Fade back to the travelling field when two films lose coherence.
        // Changing material coordinates abruptly at the perimeter pops cells.
        if(bridge<.45){
-         vec4 flowCell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support);
+         vec4 flowCell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support,1.);
          cell=mix(flowCell,cell,smoothstep(.015,.45,bridge));
        }
        foam*=1.-bridge;
        fringe=max(fringe,walls);
-     }else cell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support);
+     }else cell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support,1.);
      cell=viewedBubble(cell,view,nearFilm*(.48+.52*height));
      float survive=smoothstep(.14,.54,cell.a+support);
      float walls=bubbleWall(cell);
@@ -1115,6 +1115,20 @@ void main(){
      float diffuseCap=.63*smoothstep(.002,.014,frothHeight)*(1.-max(cavity,lip));
      white=mix(white,crown,capDetail*(1.-diffuseCap));
      caps=mix(caps,crown,detailWeight);
+     // The 20 cm patch still controls transmission and the sand shadow.
+     // A second fixed scale resolves groups on top of the packed layer.
+     // Both lookups follow the same two paths as the underlying film.
+     float core=bubbleGroup(backing,max(foam,fringe),.64*group+.36*mass);
+     float sheen=capShoulder(cell,view,sun,capPixel);
+     if(core>.002){
+       vec4 broadCap=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support,.62);
+       broadCap=viewedBubble(broadCap,view,.73*nearFilm);
+       float shoulder=capShoulder(broadCap,view,sun,.62*capPixel);
+       sheen=mix(sheen,shoulder,core);
+     }
+     float filmLight=1.+nearFilm*(.32+.68*backing)*(sheen-1.);
+     white*=filmLight;
+     caps*=filmLight;
    }
    // A stack of overlapping films on the fresh roll scatters through
    // more than one bubble wall. The draining web is a single layer.

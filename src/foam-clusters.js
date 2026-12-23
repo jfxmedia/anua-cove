@@ -145,11 +145,16 @@ void main(){
   float scatter,flash;
   if(dome< -2.5){
     vec2 uv=local.xz+vec2(.36,-.62)*local.y+seed*vec2(1.32,.73);
-    vec3 caps=sheetRelief(point,uv,alpha,true);
+    // Blend two fixed sizes across the dome. The centre carries grouped
+    // caps, while the thinning perimeter resolves into finer bubbles.
+    float core=bubbleGroup(alpha,alpha,seed)*smoothstep(.04,.8,n.y);
+    vec3 caps=sheetRelief(point,1.48*uv,alpha,true);
+    vec3 broad=sheetRelief(point,.72*uv,alpha,core>.002);
+    caps=mix(caps,broad,core);
     // Deeper wet layers scatter through the openings of the top film.
     // Dry margins reveal single cap walls, then transparent water.
     float wet=smoothstep(.025,.2,bank.y);
-    float fill=smoothstep(.13,.93,alpha)*(.16+.15*wet);
+    float fill=smoothstep(.13,.93,alpha)*(.46+.28*wet);
     float skyGap=1./(1.+.22*bank.x);
     scatter=(.78+.12*seed)*mix(.62,1.,skyGap)*caps.y;
     flash=caps.z*skyGap;

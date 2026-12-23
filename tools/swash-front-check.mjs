@@ -258,16 +258,30 @@ export async function checkSwashFront(page) {
         value=vec4(capOpacity(1.,0.,1.,1.-backing).x,foamBacking(air,1.,0.),
                    foamBacking(0.,air,1.),foamBacking(air,0.,.1));
       }
+      if(k==44){
+        float x=float(i)/127.;
+        vec4 bead=vec4(x,.5,.82,.78);
+        vec3 view=vec3(.6,.8,0.),sun=vec3(0.,1.,0.);
+        value=vec4(bubbleGroup(x,x,.9),bubbleGroup(x,.1,.9),
+                   capShoulder(bead,view,sun,.001),capShoulder(bead,view,sun,.04));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 44)
+  const rows = await readProfiles(page, shader, 45)
   for (let i = 0; i < 128; i++) {
+    const [core, margin, light, unresolved] = rows[44].slice(4 * i, 4 * i + 4)
+    assert(margin === 0 && unresolved === 1)
+    assert(light >= 0.669 && light <= 1.661)
+    if (i < 30) assert(core === 0)
+    if (i > 100) assert(core > 0.99)
+    if (i) assert(core >= rows[44][4 * i - 4])
     const [opacity, gap, roll, thread] = rows[43].slice(4 * i, 4 * i + 4)
     assert(gap === 0 && thread === 0)
     assert(Math.abs(opacity - (.12 + .88 * roll)) < 1e-5)
     if (i < 20) assert(roll === 0)
     if (i > 72) assert(roll === 1)
     if (i) assert(opacity >= rows[43][4 * i - 4])
+    if (i === 127) assert(rows[44][4 * 40 + 2] > light + 0.2)
     const [hole, edge, far] = rows[41].slice(4 * i, 4 * i + 4)
     assert(far === 0 && hole + edge <= 1.00001)
     if (!i) assert(hole === 1 && edge === 0)
