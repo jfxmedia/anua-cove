@@ -26,10 +26,11 @@ The player samples nearby horizontal velocity and encounters resistance relative
 
 The [surface contact model](../src/surface-contact.js) samples current relative to a solid, water rising up its face and incoming wave height. Trapped air feeds the existing foam field while the face intersects water. A fully loaded point can feed it for about 2.7 seconds after release, up from 1.9. The visible lifetime also depends on flow. Stronger hits throw a taller fan into the existing spray draw. These are visual estimates. The contact model leaves the basin bed and bulk water volume unchanged.
 
-- Rocks and scanned timber already have surveyed boundaries. Keep their rock spray and drainage path so a face contributes only once.
-- Add an upright collider before the renderer builds fixed contacts. A round `post` uses `x`, `z`, `rz` for radius, `top` and optional `bottom` in world metres. Trees, palms and banana stems use the base of the trunk. Dry and completely submerged faces supply no air.
-- For a fixed irregular prop, set `waterOutline` on its collider to an array of local `[x, z, outwardX, outwardZ]` samples. Yaw comes from `a`. Sample each exposed side about every 18 cm and leave holes open. Split a wreck into sections with separate heights and bases where needed.
-- For a moving rigid body, construct `surfaceContact(shore, outline, { line, height })` once. Both heights measure from the local base. Pass its rigid matrix, simulation time, wake and optional spray emitter to `step` alongside [Marisol](../src/marisol.js). Reset on teleport. Use `skimSurface` for tiny contacts like the [shoal](../water/shoal.js) dorsal fin. It adds a small air mark only when moving fast at the interface.
+Add solid meshes to the island scene as usual. [Geometry contacts](../src/geometry-contacts.js) collect rigid meshes and instances during scenery setup and watch for gameplay additions and removals. No collider, hand-drawn outline or per-object water callback is required. Keep large openings in the actual triangles. The [waterline sampler](../src/water-section.js) caches cross sections at roughly 16 cm intervals or closer on small props. Narrow details between stations can be missed. Winding determines the exposed side.
+
+Static faces sample local water directly. When a transform moves, a 13 × 13 grid samples the water around that body each tick and interpolates the height at each crossing. Moving objects present during scenery setup should use the renderer’s usual `userData.moving` flag so camera culling leaves their buffers alone. Initial static draw batches retain their original transforms and indices. The interaction window extends 18 m each side of the player.
+
+Surveyed runoff batches keep their own spray and drainage. Terrain, soft foliage, skinned characters and visual effects stay separate. Set `userData.waterContact = false` before adding a decorative mesh to opt out. Shader-only deformation is invisible to CPU geometry. Keep the dedicated skimming path for the [shoal](../water/shoal.js).
 
 ## Swash, impact and exposure
 

@@ -280,6 +280,7 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
         mesh.setColorAt(i, shade.setRGB(...col))
       })
       mesh.name = id
+      if (m.defines.RUNOFF) mesh.userData.surveyedWater = true
       if (range) mesh.userData.foliageRange = range
       if (cast) mesh.layers.enable(1)
       if (reflect) mesh.layers.enable(2)

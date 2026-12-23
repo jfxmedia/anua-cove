@@ -1,28 +1,40 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { Matrix4 } from 'three'
-import { hullContact } from '../src/hull-contact.js'
-import { fixedContacts, skimSurface } from '../src/surface-contact.js'
+import { Box3, BoxGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Scene, Vector3 } from 'three'
+import { geometryContacts } from '../src/geometry-contacts.js'
+import { waveGrid } from '../src/water-section.js'
+import { skimSurface } from '../src/surface-contact.js'
 import { WakeInput } from '../src/wake-input.js'
 
-function fixture() {
-  const foam = [], drops = []
+function fixture(boat = true) {
+  const foam = [],
+    drops = []
   const shore = {
-    w: 512, pages: 2,
+    w: 512,
+    pages: 2,
     velocityX: new Float32Array(512 * 384),
     velocityZ: new Float32Array(512 * 384),
     level: () => 0,
     bubbles: (x, z, power) => foam.push({ x, z, power }),
   }
   const wake = new WakeInput()
-  const hull = hullContact(shore, 0.174)
-  const pose = new Matrix4().makeTranslation(-12, -0.174, -7)
-  const step = (t, spray = true) => hull.step(pose, t, wake, spray ? d => drops.push(d) : null)
+  const scene = new Scene(),
+    group = new Group()
+  scene.add(group)
+  const mesh = new Mesh(new BoxGeometry(3, 0.52, 0.84).translate(0, 0.26, 0))
+  mesh.matrixAutoUpdate = false
+  mesh.userData.moving = true
+  if (boat) scene.add(mesh)
+  const hull = geometryContacts(shore, scene)
+  hull.watch()
+  const pose = mesh.matrix.makeTranslation(-12, -0.174, -7)
+  const step = (t, spray = true) =>
+    hull.step(t, { x: -12, z: -7 }, wake, spray ? (d) => drops.push(d) : null)
   step(0)
-  return { shore, foam, drops, step, wake, hull, pose }
+  return { shore, foam, drops, step, wake, hull, pose, group }
 }
 
-test('Marisol rides a uniform lift without spray or a permanent collar', () => {
+test('a rigid hull rides a uniform lift without spray or a permanent collar', () => {
   const { shore, foam, drops, step, pose, wake } = fixture()
   for (let i = 1; i <= 60; i++) {
     const y = 0.24 * Math.sin(i / 6)
@@ -38,8 +50,8 @@ test('a rising strike loads only the upstream side, sheds air and drains after r
   shore.velocityZ.fill(0.8)
   shore.level = () => 0.018
   step(1 / 30)
-  assert(drops.length > 0 && drops.every(d => d.z < -7 && d.vy > 0))
-  assert(foam.length && foam.every(f => f.z < -7))
+  assert(drops.length > 0 && drops.every((d) => d.z < -7 && d.vy > 0))
+  assert(foam.length && foam.every((f) => f.z < -7))
   assert(wake.props.size > 0 && wake.plumes.length > 0)
   const count = drops.length
   const marks = foam.length
@@ -60,7 +72,7 @@ test('reverse flow follows the opposite rail with spray disabled, and seeks clea
   shore.velocityZ.fill(-0.8)
   shore.level = () => 0.02
   step(1 / 60, false)
-  assert(foam.length && foam.every(f => f.z > -7))
+  assert(foam.length && foam.every((f) => f.z > -7))
   assert.equal(drops.length, 0)
   foam.length = 0
   hull.reset()
@@ -87,35 +99,94 @@ test('a steep wave throws a taller fan without triggering again during the same 
   shore.level = () => 0.026
   step(1 / 30)
   const count = drops.length
-  assert(Math.max(...drops.map(d => d.vy)) > 3.8)
+  assert(Math.max(...drops.map((d) => d.vy)) > 3.8)
   shore.level = () => 0.052
   step(2 / 30)
   assert.equal(drops.length, count)
 })
 
-test('fixed posts, trunks and explicit outlines only engage in wet contact', () => {
-  for (const kind of ['post', 'palm', 'tree', 'wreck', 'rock', 'wood']) {
-    const { shore, wake, foam } = fixture()
-    const p = { x: -12, z: -7 }
-    const site = { ...p, bottom: -0.18, top: 0.38, kind, rx: 0.17, rz: 0.17, a: 0 }
-    if (kind === 'wreck') site.waterOutline = [[0, -0.15, 0, -1]]
-    const group = fixedContacts(shore, [site])
-    shore.velocityZ.fill(0.83)
-    group.step(0, p, wake)
-    shore.level = () => 0.03
-    group.step(1 / 30, p, wake)
-    assert.equal(foam.length > 0, !['wood', 'rock'].includes(kind), kind)
-    foam.length = 0
-    shore.level = () => 0.42
-    group.step(2 / 30, p, wake)
-    shore.level = () => -0.25
-    group.step(3 / 30, p, wake)
-    assert.equal(foam.length, 0)
-    group.reset()
-    shore.level = () => 0.04
-    group.step(4 / 30, p, wake)
-    assert.equal(foam.length, 0)
+test('a 13 by 13 grid reproduces an affine wave, including the padded corners', () => {
+  let calls = 0
+  const level = (x, z, t) => 0.07 * x - 0.13 * z + t
+  const grid = waveGrid({
+    level(...args) {
+      calls++
+      return level(...args)
+    },
+  })
+  grid.fill(new Box3(new Vector3(-3, 0, -2), new Vector3(1, 1, 4)), 1)
+  for (const [x, z] of [
+    [-3.25, -2.25],
+    [1.25, 4.25],
+    [-0.8, 2.11],
+  ])
+    assert(Math.abs(grid.sample(x, z) - level(x, z, 1)) < 1e-6)
+  assert.equal(calls, 169)
+})
+
+test('runtime props follow parent transforms, release on removal and skip dry or flooded faces', () => {
+  const { group, shore, step, foam, hull } = fixture(false)
+  group.position.set(-12, 0, -7)
+  group.scale.set(2, 1, 0.5)
+  const post = new Mesh(new BoxGeometry(0.2, 0.5, 0.4))
+  post.position.x = 0.5
+  group.add(post)
+  shore.velocityZ.fill(0.83)
+  step(0.03)
+  step(0.06)
+  assert(foam.length && foam.every((f) => Math.abs(f.x + 11) < 0.3 && f.z < -7))
+  foam.length = 0
+  let calls = 0
+  shore.level = () => {
+    calls++
+    return 0.3
   }
+  group.position.z += 0.03
+  step(0.09)
+  assert.equal(calls, 169)
+  shore.level = () => -0.3
+  step(0.12)
+  shore.level = () => 0
+  step(0.15)
+  group.remove(post)
+  step(0.18)
+  hull.dispose()
+  group.add(post)
+  step(0.21)
+  step(0.24)
+  assert.equal(foam.length, 0)
+})
+
+test('instanced posts keep the opening clear and invalidate edited geometry', () => {
+  const { group, shore, step, foam } = fixture(false)
+  const g = new BoxGeometry(0.2, 1, 0.2).toNonIndexed()
+  const mesh = new InstancedMesh(g, undefined, 2)
+  for (let i = 0; i < 2; i++) mesh.setMatrixAt(i, new Matrix4().makeTranslation(-13 + 2 * i, 0, -7))
+  group.add(mesh)
+  shore.velocityZ.fill(0.8)
+  step(0.03)
+  step(0.06)
+  assert(foam.some((a) => a.x < -12) && foam.some((a) => a.x > -12))
+  assert(foam.every((a) => Math.abs(a.x + 12) > 0.8))
+  foam.length = 0
+  g.translate(0, 2, 0)
+  step(0.09)
+  step(0.12)
+  assert.equal(foam.length, 0)
+})
+
+test('surveyed and opt-out meshes never produce a second contact', () => {
+  const { group, shore, step, foam } = fixture(false)
+  group.position.set(-12, 0, -7)
+  for (const data of [{ surveyedWater: true }, { waterContact: false }]) {
+    const mesh = new Mesh(new BoxGeometry())
+    mesh.userData = data
+    group.add(mesh)
+  }
+  shore.velocityZ.fill(0.9)
+  step(0.03)
+  step(0.06)
+  assert.equal(foam.length, 0)
 })
 
 test('only fast skimming fins release air, with no repeated marks at pause', () => {
@@ -126,4 +197,21 @@ test('only fast skimming fins release air, with no repeated marks at pause', () 
   assert.equal(wake.returns.length, 0)
   for (const time of [0.2, 0.2, 0.21, 0.4]) skimSurface(fish, wake, time, 0, 1, 0.25)
   assert.equal(wake.returns.length, 2)
+})
+
+test('camera compaction cannot move or remove initial static water contacts', () => {
+  const { shore, wake, foam } = fixture(false)
+  const scene = new Scene()
+  const post = new InstancedMesh(new BoxGeometry(0.3, 1, 0.3), undefined, 1)
+  post.setMatrixAt(0, new Matrix4().makeTranslation(-12, 0, -7))
+  post.setColorAt(0, new Color())
+  scene.add(post)
+  const contacts = geometryContacts(shore, scene)
+  const player = { x: -12, z: -7 }
+  shore.velocityZ.fill(0.8)
+  contacts.step(0, player, wake)
+  post.setMatrixAt(0, new Matrix4().makeTranslation(-8, 2, -7))
+  post.count = 0
+  contacts.step(0.03, player, wake)
+  assert(foam.length && foam.every((a) => Math.abs(a.x + 12) < 0.25))
 })

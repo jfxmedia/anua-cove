@@ -1,4 +1,3 @@
-import { hullContact } from './hull-contact.js'
 import * as T from 'three'
 import { changedItems } from './dynamic-attributes.js'
 import { uniform } from './atmosphere.js'
@@ -181,19 +180,11 @@ export function moor(env, u) {
     u.worldToBoat.value.copy(hull.matrix).invert()
     line.update(hull.matrix, boat.length)
   }
-  const contact = hullContact(env.swash, draft)
+  rope.userData.waterContact = false
   update(0)
   return {
-    step(time, player, wake, emit) {
-      update(time)
-      if ((player.x - hull.position.x) ** 2 + (player.z - hull.position.z) ** 2 < 18 ** 2)
-        contact.step(hull.matrix, time, wake, emit)
-      else contact.reset()
-    },
-    reset() {
-      boat.reset()
-      contact.reset()
-    },
+    update,
+    reset: boat.reset,
     near: (position) => position.distanceToSquared(hull.position) < 100,
   }
 }
