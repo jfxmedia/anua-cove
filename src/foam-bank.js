@@ -73,6 +73,7 @@ export class FoamBank {
       p.v = v[i]
       p.age = 0
       p.height = 0
+      p.bendX = p.bendZ = 0
       p.seed = sample(key + 2)
       p.liquid = packet * (0.28 - 0.15 * air)
       p.air = packet - p.liquid
@@ -113,6 +114,16 @@ export class FoamBank {
     p.slopeZ += gradient * z * q.volume
     q.slopeX -= gradient * x * p.volume
     q.slopeZ -= gradient * z * p.volume
+    // Fit extension along the line of centres. Translation and rigid
+    // rotation contribute nothing. Soften near-coincident samples.
+    const rate = w * ((q.u - p.u) * x + (q.v - p.v) * z) / (d2 + 0.012 ** 2)
+    const normal = rate * (x * x - z * z) / d2, shear = rate * 2 * x * z / d2
+    p.normal += normal
+    q.normal += normal
+    p.shear += shear
+    q.shear += shear
+    p.support += w
+    q.support += w
     // Crowded bubbles resist overlap. Wet films hold neighbours
     // together until the local strain takes them out of contact.
     const wet = min(p.liquid / p.volume, q.liquid / q.volume)
@@ -146,6 +157,7 @@ export class FoamBank {
     const { model, bounds, dx, solid, weight, w } = pool
     const { bed, depth, u, v } = model
     const drain = Math.exp(-dt * 1.2)
+    const relax = Math.exp(-dt / 0.11)
     for (let i = 0; i < credit.length; i++)
       if (credit[i]) credit[i] = depth[i] > 0.003 ? credit[i] * 0.8 : 0
     if (!live.length) return
@@ -195,6 +207,7 @@ export class FoamBank {
       p.volume = p.air + p.liquid
       p.level = bed[i] + depth[i] + (p.height ?? 0)
       p.height = kernel * p.volume
+      p.normal = p.shear = p.support = 0
       p.slopeX = p.slopeZ = p.shade = p.ax = p.az = 0
       const bin =
         1 +
@@ -222,6 +235,13 @@ export class FoamBank {
     for (const p of live) {
       if (p.y !== null) continue
       const i = p.cell
+      // Film tension rounds a bank after its neighbours stop separating.
+      const gain = 0.11 * (1 - relax) / (1 + p.support)
+      const bx = relax * p.bendX + gain * p.normal
+      const bz = relax * p.bendZ + gain * p.shear
+      const scale = 0.19 / Math.sqrt(max(0.19 ** 2, bx * bx + bz * bz))
+      p.bendX = bx * scale
+      p.bendZ = bz * scale
       const tip = pool.drift?.peaks[i] ?? 0
       const grip = smooth(0, 0.01, tip - depth[i])
       const drag = 1 - Math.exp(-dt * (15 + 22 * grip))

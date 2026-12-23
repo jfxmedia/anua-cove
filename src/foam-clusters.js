@@ -21,23 +21,22 @@ void main(){
   dome=foam.w;
   bank=vec2(0.);
   if(dome< -2.5){
-    // Stretch the same film along its own velocity without changing
-    // its footprint area. Hold the texture in material coordinates.
-    float stretch=1.+.36*smoothstep(.13,1.25,roll.z);
-    vec2 flow=roll.z>.001?roll.xy/roll.z:vec2(1.,0.);
-    vec3 along=vec3(flow.x,0.,flow.y);
-    vec3 across=vec3(-flow.y,0.,flow.x);
-    vec3 up=vec3(0.,1.,0.);
-    vec3 scale=vec3(stretch*parcel.w,max(.001,.65*foam.y),parcel.w/stretch);
-    mat3 basis=mat3(along,up,across);
-    vec3 offset=basis*(position*scale);
+    // Use the local extension tensor at constant footprint area.
+    // A translating bank stays round. The inverse shapes the normal.
+    vec2 e=roll.xy;
+    float inv=inversesqrt(1.-dot(e,e));
+    mat2 shape=mat2(1.+e.x,e.y,e.y,1.-e.x)*inv;
+    float r=parcel.w, h=max(.001,.65*foam.y);
+    vec2 d=shape*position.xz;
+    vec3 offset=vec3(d.x*r,position.y*h,d.y*r);
     // A cap on the flank follows the shared slope. Limit the tilt
     // of a thin margin so its lower edge still reaches the water.
     vec2 slope=leftArm.zw;
-    slope*=min(1.,.65*scale.y/max(.0001,scale.x*length(slope)));
+    slope*=min(1.,.65*h/max(.0001,r*length(slope)));
     offset.y+=dot(offset.xz,slope);
     point=parcel.xyz+offset;
-    gradient=basis*(position/scale);
+    vec2 tilt=(2.*inv*position.xz-d)/r;
+    gradient=vec3(tilt.x,position.y/h,tilt.y);
     gradient.xz-=slope*gradient.y;
     local=vec3(offset.x,position.y*parcel.w,offset.z);
     vec4 p=projectionMatrix*viewMatrix*vec4(point,1.);
@@ -64,8 +63,7 @@ void main(){
     return;
   }
   if(foam.w>0.){
-    // One resolved dome on a wet strand. Deform its footprint at fixed
-    // area with the same strain tensor as the surrounding film.
+    // A cap recovers its shape faster than its supporting strand.
     bank=leftArm.xy;
     vec2 e=.63*roll.xy;
     float r=parcel.w;
@@ -156,8 +154,11 @@ void main(){
     // Dry margins reveal single cap walls, then transparent water.
     float wet=smoothstep(.025,.2,bank.y);
     float fill=smoothstep(.13,.93,alpha)*(.46+.28*wet);
-    float skyGap=1./(1.+.22*bank.x);
-    scatter=(.78+.12*seed)*mix(.62,1.,skyGap)*caps.y;
+    // Taller neighbours screen more sky on the lower, inward flanks.
+    // Keep the crown bright without opening dark holes in its centre.
+    float skyGap=1./(1.+(.63-.36*max(0.,n.y))*bank.x);
+    float cushion=smoothstep(.05,.86,n.y);
+    scatter=(.74+.09*seed+.15*cushion)*mix(.55,1.,skyGap)*caps.y;
     flash=caps.z*skyGap;
     alpha*=mix(caps.x,1.,fill)*smoothstep(.06,.78,dot(n,ray))*.88;
   }else if(dome>0.){

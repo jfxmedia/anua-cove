@@ -258,6 +258,7 @@ export class TidePool {
     for (const field of [...fields, ...survey])
       field.copyWithin(max(0, -offset), max(0, offset))
     this.survey(ax, az, fields)
+    this.drift.contacts.length = 0 // Rebuild contact indices on the next bank step.
     // Count the net volume entering and leaving the moving window once.
     this.stats.exchange = balance + model.volume()
     const live = this.trails.live

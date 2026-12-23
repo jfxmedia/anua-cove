@@ -206,3 +206,33 @@ test('separation resets contact before coalescence and a thin stretched cap rupt
   trails.advance(pool, 1 / 60)
   assert.equal(b.cap, 0)
 })
+
+test('capillary recovery rounds small caps first while the supporting strip stays long', () => {
+  function run(radius, hz) {
+    const { pool, trails, lift } = beach()
+    lift()
+    const p = trails.live[0]
+    p.cap = radius
+    p.bendX = 0.18
+    for (let i = 0; i < hz / 10; i++) trails.advance(pool, 1 / hz)
+    assert(p.cap && Math.abs(p.sx) > 0.38 && p.bendZ === 0)
+    return p.bendX
+  }
+  const small = run(0.004, 60), large = run(0.009, 60)
+  assert(small > 0 && small < large && large < 0.18)
+  assert(Math.abs(large - run(0.009, 120)) < 1e-9)
+})
+
+test('a velocity gradient stretches a dome and uniform motion lets it recover', () => {
+  const { pool, trails, lift } = beach()
+  lift()
+  const p = trails.live[0]
+  const { u } = pool.model
+  for (let i = 0; i < u.length; i++) u[i] = 0.45 * ((i % 23) - 11)
+  trails.advance(pool, 1 / 60)
+  const bend = p.bendX
+  assert(bend > 0 && bend <= 0.23)
+  u.fill(0.45)
+  trails.advance(pool, 1 / 60)
+  assert(p.bendX < bend)
+})

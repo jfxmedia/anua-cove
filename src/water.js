@@ -1024,7 +1024,11 @@ void main(){
  // bed through individual windows, without dimming all their walls.
  float bridge=afloat*nearFilm*sat(foamAmount);
  float filmRelief=mix(foam*surfaceAir*filmHeight,reliefHeight,webWeight);
- float webHeight=max(max(filmRelief,fringe*tuftHeight),bridge*(.001+.003*carried.z));
+ // Broad moving clumps swell above a packed sheet. Only relief
+ // changes here, so troughs between groups cannot perforate the lip.
+ float pillow=smoothstep(.32,.85,max(packingAir,density))*webWeight;
+ float mound=pillow*(.002+.006*mass+.003*web);
+ float webHeight=max(max(filmRelief,fringe*tuftHeight),bridge*(.001+.006*carried.z))+mound;
  vec2 dh=vec2(dFdx(webHeight),dFdy(webHeight));
  // Keep centimetre-scale relief after individual caps become subpixel.
  // The directional change in height shades only the white material.
@@ -1132,7 +1136,7 @@ void main(){
        float shoulder=capShoulder(broadCap,view,sun,.62*capPixel);
        sheen=mix(sheen,shoulder,core);
      }
-     float filmLight=1.+nearFilm*(.32+.68*backing)*(sheen-1.);
+     float filmLight=1.+nearFilm*(.32+.68*backing+.25*pillow)*(sheen-1.);
      white*=filmLight;
      caps*=filmLight;
    }

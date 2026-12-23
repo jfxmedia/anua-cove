@@ -469,3 +469,61 @@ test('the loose end leaves a pinned bank on the first separating step and follow
     assert.equal(lip[x] + lip[z] + web[x] + web[z], 0)
   }
 })
+
+test('a cross current can turn the bank without stripping it as fast as an outward flush', () => {
+  const pool = sheet(0.03)
+  const { drift, model, solid } = pool
+  solid[i + 1] = 1
+  model.depth[i + 1] = 0
+  model.bed[i + 1] = 0.1
+  function escape(across, along) {
+    drift.reset()
+    drift.lip[i] = 0.6
+    model.u[i] = -across
+    model.v[i] = along
+    drift.bank(pool, dt)
+    return drift.lip[i - 1] / across
+  }
+  assert(escape(0.15, 0.72) < 0.6 * escape(0.72, 0.15))
+})
+
+test('both visible paths hold at a wet face until the flow strips it or covers the rock', () => {
+  function travel(speed, height) {
+    const pool = sheet(0.02)
+    const { drift, model, solid } = pool
+    solid[i - 1] = 1
+    model.bed[i - 1] = height
+    model.depth[i - 1] = 0
+    drift.film[i] = 0.24
+    model.u.fill(speed)
+    drift.bank(pool, dt)
+    drift.advance({ ...pool, time: 0, dt })
+    const [a, , b] = drift.fields
+    assert.equal(a[i], b[i])
+    return a[i] / a[i + 1]
+  }
+  assert(travel(0.2, 0.09) < 0.4)
+  assert.equal(travel(1, 0.09), 1)
+  assert.equal(travel(0.2, 0.005), 1)
+})
+
+test('a flooded ledge slows visible foam only while shallow and aerated', () => {
+  function travel(depth, air) {
+    const pool = sheet(depth)
+    const { drift, model, solid } = pool
+    pool.rock = [i]
+    pool.base = new Float32Array(model.n)
+    solid[i] = 1
+    model.bed[i] = 0.07
+    model.c[i] = air
+    model.u.fill(0.3)
+    drift.bank(pool, dt)
+    drift.advance({ ...pool, time: 0, dt })
+    assert.equal(model.c[i], air)
+    assert.equal(model.u[i], 0.3)
+    return drift.fields[0][i] / drift.fields[0][i + 1]
+  }
+  assert(travel(0.05, 0.08) < 0.7)
+  assert.equal(travel(0.11, 0.08), 1)
+  assert.equal(travel(0.05, 0), 1)
+})
