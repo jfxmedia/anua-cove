@@ -150,3 +150,59 @@ test('a short strand across two cell boundaries tears only when the intervening 
   assert.equal(b.prev, null)
   assert(a.strength > 0 && b.strength > 0)
 })
+
+test('touching caps lose their shared wall once and keep the gas centroid and both film knots', () => {
+  const { pool, trails, lift } = beach()
+  lift(0.19)
+  pool.model.u.fill(0)
+  const [a, b] = trails.live
+  a.x = b.x = 11
+  a.z = 11
+  b.z = 11.08
+  a.cap = 0.008
+  b.cap = 0.006
+  const volume = a.cap ** 3 + b.cap ** 3
+  const centre = (a.z * a.cap ** 3 + b.z * b.cap ** 3) / volume
+  const tracer = pool.model.c.slice()
+  let open = false
+  for (let k = 0; k < 30 && b.cap; k++) {
+    trails.advance(pool, 1 / 60)
+    if (a.gapZ > 0) {
+      assert.equal(a.gapZ, -b.gapZ)
+      open = true
+    }
+  }
+  assert(open)
+  assert.equal(b.cap, 0)
+  assert(Math.abs(a.cap ** 3 - volume) < 1e-15)
+  assert(Math.abs(a.z + a.capZ - centre) < 1e-8)
+  assert.equal(b.prev, a)
+  trails.advance(pool, 1 / 60)
+  assert.equal(b.cap, 0)
+  assert.deepEqual(pool.model.c, tracer)
+})
+
+test('separation resets contact before coalescence and a thin stretched cap ruptures permanently', () => {
+  const { pool, trails, lift } = beach()
+  lift(0.19)
+  pool.model.u.fill(0)
+  const [a, b] = trails.live
+  a.x = b.x = 11
+  a.z = b.z = 11
+  a.cap = b.cap = 0.008
+  for (let k = 0; k < 4; k++) trails.advance(pool, 1 / 60)
+  assert(b.thinning > 0)
+  b.z += 0.3
+  trails.advance(pool, 1 / 60)
+  assert.equal(b.thinning, 0)
+  assert(a.cap && b.cap)
+  a.liquid = b.liquid = 0.41
+  a.sx = a.sz = b.sz = 0
+  b.sx = 0.5
+  trails.advance(pool, 1 / 60)
+  assert(a.cap > 0 && !b.cap)
+  b.liquid = 1
+  b.sx = 0
+  trails.advance(pool, 1 / 60)
+  assert.equal(b.cap, 0)
+})

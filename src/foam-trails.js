@@ -71,8 +71,26 @@ function marker(x, z, life, radius, prev, linked) {
     wash: undefined, dx: 0, dz: 0, coherence: 1,
     offsetX: undefined, offsetZ: undefined, cap: undefined, intact: 1,
     level: 0, seed: 0, cosX: 0, sinX: 0, cosZ: 0, sinZ: 0,
+    capX: 0, capZ: 0, gapX: 0, gapZ: 0, contact: null, thinning: 0,
     strand: false, grip: 0, vx: 0, vz: 0,
   }
+}
+
+// Each resolved dome represents a pocket of gas, separate from the
+// footprint carrying the wet film. Test close neighbours in the same
+// wet solver cell so a rock or a dry corner cannot join two pockets.
+function mergeCaps(p, q) {
+  const a = p.cap ** 3, b = q.cap ** 3
+  const share = b / (a + b)
+  // Keep the gas centroid in cell coordinates. The water and the two
+  // film knots continue on their original trajectories.
+  p.capX += share * (q.x + q.capX - p.x - p.capX)
+  p.capZ += share * (q.z + q.capZ - p.z - p.capZ)
+  p.cap = Math.cbrt(a + b)
+  q.cap = 0
+  q.intact = 0
+  p.contact = q.contact = null
+  p.thinning = q.thinning = 0
 }
 
 export class FoamTrails {
@@ -84,6 +102,8 @@ export class FoamTrails {
     this.limit = compact ? 1350 : 2360
     this.enabled = true
     this.peeling = new Float32Array(w * h)
+    this.head = new Int32Array(w * h)
+    this.nextCap = new Int32Array(this.limit)
     this.live = []
     this.reset()
   }
@@ -269,6 +289,51 @@ export class FoamTrails {
     return (
       (field[i] * (1 - r) + field[i + 1] * r) * (1 - s) + (field[j] * (1 - r) + field[j + 1] * r) * s
     )
+  }
+  // One shared wall per candidate. Integrate thinning only while the
+  // same two domes touch. A thicker film resists contact pressure.
+  contacts(dt) {
+    const { head, nextCap, live, w, dx } = this
+    head.fill(-1)
+    const relax = Math.exp(-8 * dt)
+    for (let j = 0; j < live.length; j++) {
+      const p = live[j]
+      p.gapX = p.gapZ = 0
+      if (!p.cap || p.strength < 0.025) {
+        p.contact = null
+        p.thinning = 0
+        continue
+      }
+      // Relax the merged centre back onto the moving raft.
+      p.capX *= relax
+      p.capZ *= relax
+      const x = p.x + p.capX, z = p.z + p.capZ
+      const i = Math.round(p.x) + Math.round(p.z) * w
+      let other = null, compression = 0
+      for (let k = head[i]; k >= 0; k = nextCap[k]) {
+        const q = live[k]
+        if (!q.cap || p.cap ** 3 + q.cap ** 3 > 0.014 ** 3) continue
+        const a = (q.x + q.capX - x) * dx, b = (q.z + q.capZ - z) * dx
+        const gap = p.level - q.level
+        const squeeze = 1 - (a * a + b * b + gap * gap) / (p.cap + q.cap) ** 2
+        if (squeeze > compression) {
+          compression = squeeze
+          other = q
+        }
+      }
+      if (p.contact !== other) p.thinning = 0
+      p.contact = other
+      if (other) {
+        const wet = Math.min(p.liquid * p.packed, other.liquid * other.packed)
+        p.thinning += dt * (2 + 10 * compression) / (0.4 + wet)
+        if (p.thinning >= 1) {
+          if (p.cap >= other.cap) mergeCaps(p, other)
+          else mergeCaps(other, p)
+        }
+      }
+      nextCap[j] = head[i]
+      head[i] = j
+    }
   }
   advance(pool, dt) {
     const { live, w, h, random } = this
@@ -501,9 +566,27 @@ export class FoamTrails {
     // Evaluate after exchange, including transfers from later neighbours.
     for (const p of live) {
       if (p.liquid === undefined || p.cap === 0) continue
-      const reserve = p.liquid * p.packed - 0.11 * (p.cap / 0.0027)
+      // Elongation leaves less liquid per unit wall at the tips.
+      const extension = Math.sqrt(p.sx * p.sx + p.sz * p.sz)
+      const reserve = p.liquid * p.packed - 0.11 * (p.cap / 0.0027) * (1 + extension)
       p.intact = Math.min(p.intact ?? 1, smooth(0, 0.14, reserve))
       if (!p.intact) p.cap = 0
+    }
+    if (pool.porous) {
+      this.contacts(dt)
+      // Open both facing rims, leaving the outer arcs intact. Do this
+      // after resolving all contacts so a consumed cap cannot cut a hole.
+      for (const p of live) {
+        const q = p.contact
+        if (!q?.cap || !p.cap) continue
+        const x = q.x + q.capX - p.x - p.capX
+        const z = q.z + q.capZ - p.z - p.capZ
+        const scale = smooth(0.46, 1, p.thinning) / Math.max(0.001, Math.hypot(x, z))
+        p.gapX += x * scale
+        p.gapZ += z * scale
+        q.gapX -= x * scale
+        q.gapZ -= z * scale
+      }
     }
     // Take a random sample of turbulent wet cells. Small groups start
     // together, stretch out in shear and converge on the lee side.

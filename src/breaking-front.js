@@ -51,7 +51,9 @@ function faceRelief(pool, p) {
 // with drainage and extension. Both ends ride the same water as the caps.
 function neck(clusters, at, p, x, y, z, cover, dx) {
   const q = p.prev
-  const ax = (q.x - p.x) * dx, az = (q.z - p.z) * dx, ay = q.seat - y
+  const ax = (q.x + q.capX - p.x - p.capX) * dx
+  const az = (q.z + q.capZ - p.z - p.capZ) * dx
+  const ay = q.seat - y
   const span = Math.hypot(ax, ay, az)
   if (span < 0.004 || Math.abs(ay) > 0.5 * dx) return at
   const stretch = max(1, span / (dx * p.rest))
@@ -72,8 +74,8 @@ function surfaceCaps(pool, clusters, at) {
     if (at >= capacity + pockets + strandSlots) break
     if (p.strand) p.cover = 0
     if (!p.cap || p.strength < 0.025) continue
-    const x = bounds.left + dx * (p.x + 0.5)
-    const z = bounds.south + dx * (p.z + 0.5)
+    const x = bounds.left + dx * (p.x + (p.capX ?? 0) + 0.5)
+    const z = bounds.south + dx * (p.z + (p.capZ ?? 0) + 0.5)
     const i = pool.index(x, z)
     if (i < 0 || pool.solid[i] || pool.weight[i] < 1 || model.depth[i] < 0.003) continue
     // The surface shader already lifts the rolling foam. As it passes,
@@ -103,7 +105,7 @@ function surfaceCaps(pool, clusters, at) {
     // Retain the signed lift so it can fade with the mesh at draw time.
     clusters.parcel.setXYZW(at, x, y + lift, z, p.cap)
     clusters.roll.setXYZW(at, p.sx, p.sz, 0, p.seed)
-    clusters.left.setXYZW(at, 0, 0, 0, 0)
+    clusters.left.setXYZW(at, p.gapX ?? 0, p.gapZ ?? 0, 0, 0)
     clusters.right.setXYZW(at, 0, 0, 0, 0)
     clusters.foam.setXYZW(at++, cover, p.liquid, lift, height)
     if (p.strand) {
