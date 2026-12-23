@@ -3,6 +3,7 @@ export async function launch(extra = []) {
   return chromium.launch({
     executablePath: process.env.CHROME || '/usr/bin/chromium',
     headless: true,
+    chromiumSandbox: process.env.CHROME_SANDBOX === '1',
     args: ['--enable-unsafe-swiftshader', '--disable-dev-shm-usage', ...extra],
   })
 }

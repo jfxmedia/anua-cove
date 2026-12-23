@@ -10,6 +10,16 @@ Read [AGENTS.md](AGENTS.md) at the start of every request and resume. Follow its
 
 Open **jfxmedia/anua-cove** in a new Codex task for each feature. Each task needs access to the repository, its own checkout and the Node version in `.nvmrc`. Start a fresh branch from current main for every new task. Only resume your own unmerged branch on that same task. In a fresh clone on main, fetch origin and use `git switch --no-track -c astra/issue-42-waves origin/main` to start from the current remote commit. Choose a unique name. Keep a clean main checkout for integration.
 
+### Pi development
+
+Use the dedicated CLI checkout and read its ignored `.private/README.md`. Select the native runtime matching `.nvmrc`. Keep the previous release checkout pinned. On a configured clone, `git pi summary` shows the comparison baseline, `git pi profile` runs the working solver in both orders, `git pi check` integrates the game and `git pi clip` records the most recent build. Run these sequentially. Keep servers on loopback and devices off the critical path. Log software rendering separately from solver costs and physical GPU results.
+
+For a breakdown in any checkout, run the following with the same seed and impacts. The probes add overhead, so leave `SHORE_STAGES` unset for comparisons. The `sandMeanMs` values are milliseconds per measured tick including all substeps. The resolve stage includes packing and painting. The profiler excludes drawing and concurrent worker time.
+
+```sh
+SHORE_STAGES=1 SHORE_WORKER=3 SHORE_X=-5.83 SHORE_Z=2.27 HOUR=12 HZ=30 IMPACTS=1 STUDY_SECONDS=10 node tools/shore-profile.mjs
+```
+
 ### Codex Cloud
 
 Choose the saved **anua-cove** environment for a new task. Each task gets an isolated checkout at `/workspace/anua-cove`. Reuse it. A restored snapshot may contain an older commit, installed dependencies and old build outputs. Check the branch and files before starting a server.
@@ -63,9 +73,18 @@ Keep the next step with the task or draft PR so a fresh chat can recover it. Use
 
 End development and review tasks, including questions, audits and documentation, with a short, playable MP4 of the relevant area in the latest local game. Deployments skip all video work. Reuse a verified current clip if the visuals are unchanged. For visual changes, capture the result and repeat the shot with the same settings and simulation times for before and after. Share the MP4s directly in the session. Keep the clips out of the public repository and site.
 
-For water, build with `npm run build` and serve the local game with `npm start`. From a second shell run `node tools/water-clip.mjs shore pools`. Select only the shots needed from `shore` (low beach), `backwash` (same view into the next wave), `pools` (eastern rocks), `swash` (higher beach) and `stream` (quiet pebbles). Use the same `PORT` in both shells. The tool needs Chromium and FFmpeg with libx264.
+For water, build with `npm run build` and serve the local game with `npm start`. From a second shell run `node tools/water-clip.mjs shore pools`. Select only the shots needed from `pebble` (lip around two stones), `runoff` (rock drainage), `shore` (low beach), `backwash` (same view into the next wave), `pools` (eastern rocks), `swash` (higher beach) and `stream` (quiet pebbles). Use the same `PORT` in both shells. The tool needs Chromium and FFmpeg with libx264.
 
 The tool saves the WebGPU frames, MP4 and shot settings under a unique ignored `captures/water-*` directory. It steps the local simulation at fixed times for playback at 24 fps. To check framing quickly, use `CLIP_FRAMES=1 node tools/water-clip.mjs shore`. Report the renderer and settings separately from physical device frame rates.
+
+For a matched comparison, record the first build, rebuild, then set `CLIP_BEFORE` to the first shot’s JSON when recording the second. Keep its PNG folder alongside it. The tool rejects mismatched settings and writes `comparison.mp4` with the first build on the left. Captures turn off the mesh and particle markers, leaving water and particle simulation enabled. This uses a disposable verification profile. Player defaults and saved options are untouched.
+
+```sh
+CLIP_PI=1 CHROME_SANDBOX=1 node tools/water-clip.mjs pebble
+CLIP_PI=1 CHROME_SANDBOX=1 CLIP_BEFORE="$before_json" CLIP_CONTEXT=1 node tools/water-clip.mjs pebble pools runoff
+```
+
+The Pi preset uses 384 × 216 at eight frames per simulated second. `CLIP_CONTEXT=1` records one frame for each additional view in the same browser, sharing the expensive software startup. Use `ANUA_OUTPUT` only for a private output directory outside the build.
 
 ## Copy into a session
 

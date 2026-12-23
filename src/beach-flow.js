@@ -170,16 +170,18 @@ export function measureSurf(pool) {
       b = waterline[i + w]
     const sx = (l - r) / (2 * dx),
       sz = (a - b) / (2 * dx)
+    // The crest follows the impact at its foot. Look one wet cell
+    // down the steepest face so the two can meet on an oblique beach.
+    const step = Math.abs(sx) > Math.abs(sz) ? Math.sign(sx) : w * Math.sign(sz)
+    const contact = max(front[i], depth[i + step] > 0.006 ? front[i + step] : 0)
+    // Skip the remaining gradients when any smooth gate is closed.
+    if (contact <= 0.015 || height / d <= 0.12 || d <= 0.008) continue
     const slope = sqrt(sx * sx + sz * sz)
     const forward = (sx * u[i] + sz * v[i]) / max(0.018, slope)
     const loading = forward / sqrt(g * d)
     const convex = (4 * eta - l - r - a - b) / dx
     const lip = smooth(0.015, 0.24, slope) * (0.38 + 0.62 * smooth(-0.025, 0.092, convex))
     const steep = smooth(0.12, 0.45, height / d)
-    // The crest follows the impact at its foot. Look one wet cell
-    // down the steepest face so the two can meet on an oblique beach.
-    const step = Math.abs(sx) > Math.abs(sz) ? Math.sign(sx) : w * Math.sign(sz)
-    const contact = max(front[i], depth[i + step] > 0.006 ? front[i + step] : 0)
     breaking[i] =
       smooth(0.008, 0.036, d) *
       smooth(-0.12, 0.1, rate) *

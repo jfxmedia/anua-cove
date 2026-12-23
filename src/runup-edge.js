@@ -44,6 +44,26 @@ export function indexRunup(s) {
   }
 }
 
+// Convert surface film and longer-lived pore moisture to visible
+// coverage after each shore solve. Scale the exposed fraction by the
+// same 2–8 mm/s infiltration range as TidePool. These are optical
+// estimates. Never reapply them to the water budget or wetting history.
+function exposeSand(s, cell, depth) {
+  const pool = cell?.basin
+  if (!pool?.porous || !s.film) return
+  const k = cell.poolIndex, i = cell.i
+  if (pool.solid[k] || !pool.weight[k] || !s.wet[i]) return
+  const pores = pool.permeability[k]
+  const exposed = pool.weight[k] * smooth(0, 0.012, -depth) * smooth(0, 0.07, cell.y)
+  const film = s.film[i]
+  const drainage = (0.002 + 0.006 * pores) / 0.005
+  const cover = film / (film + (1 - film) * drainage * drainage)
+  // A draining surface loses its mirror first. Damp grains still
+  // darken the bed between streaks, even after the free water is gone.
+  s.front[4 * i] = Math.round(255 * (film + exposed * (cover - film)))
+  s.data[4 * i] = Math.round(255 * s.wet[i] * (1 - 0.38 * exposed * pores * (1 - cover)))
+}
+
 // Run after both solver paths. The foam itself keeps flowing downhill.
 // Only the furthest crossing can leave a stationary rim on the sand.
 export function holdRunup(s, time, previous) {
@@ -54,8 +74,13 @@ export function holdRunup(s, time, previous) {
     for (const tip of block.tips) {
       const { i, y, up } = tip
       const depth = level[i] - y
-      const gap = up.y - level[up.i]
       const wet = depth > 0
+      if (!wet) exposeSand(s, tip.cell, depth)
+      if (!wet && !tip.peak) {
+        tip.wet = false
+        continue
+      }
+      const gap = up.y - level[up.i]
       // A reset starts a new contact history even if the previous run
       // ended on a wet sample at this exact location.
       if (previous < 0) tip.wet = false
@@ -70,7 +95,12 @@ export function holdRunup(s, time, previous) {
           // Remember the air that reached the high mark. A foamy first
           // arrival can already be quite clear by the time it stalls.
           tip.air = Math.max(tip.peak ? tip.air : 0, foam[i])
-          tip.hold = 0.48 + 0.34 * smooth(0.01, 0.25, foam[i])
+          // A wet seal lasts longer on compact tracks. Sample the
+          // original patch once so the return flow cannot repaint it.
+          const cell = tip.cell
+          const pores = cell?.basin?.permeability?.[cell.poolIndex]
+          const drainage = pores === undefined ? 1 : 1.55 - 1.18 * pores
+          tip.hold = (0.48 + 0.34 * smooth(0.01, 0.25, foam[i])) * drainage
           tip.peak = reach
           tip.width = rimWidth(depth, gap, tip.step)
           tip.last = time

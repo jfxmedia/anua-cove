@@ -86,7 +86,7 @@ export class FoamDrift {
   // A rising, aerated sheet sweeps bubbles into a ridge as it runs into
   // thinner water. Measure the incoming depth flux along the current so
   // neither flow along the edge nor a change in tide alone can charge it.
-  packLip(pool, i, rise, dt) {
+  packLip(pool, i, rise, dt, closing = 0) {
     const { model, w, dx } = pool
     const { u, v, depth, c } = model
     const d = depth[i]
@@ -96,7 +96,11 @@ export class FoamDrift {
     const supply = Math.max(c[i], this.film[i])
     const load = smooth(0.024, 0.16, supply) * smooth(0.003, 0.011, d) *
       (1 - smooth(0.026, 0.055, d))
-    const rate = 24 * smooth(0.004, 0.035, Math.min(rise, approach))
+    // A compressing toe sweeps its bubbles into the rounded crown
+    // faster than a freely translating sheet. A backwash collision
+    // sharpens the same crown without adding a second layer of air.
+    const squeeze = Math.min(1, Math.max(0, closing) * dx / Math.sqrt(9.81 * d))
+    const rate = (24 + 36 * squeeze) * smooth(0.004, 0.035, Math.min(rise, approach))
     this.lip[i] += Math.max(0, load - this.lip[i]) * (rate * dt / (1 + rate * dt))
   }
   // The shallow solve transports air at depth-averaged velocity. Surface
@@ -200,6 +204,7 @@ export class FoamDrift {
       // A pebble narrower than a cell intercepts part of the passing
       // sheet. Resolved walls intercept only the incident normal flux.
       let caught = tip * step * speedSum
+      let acrossX = Math.abs(v[i]) > Math.abs(u[i])
       // A retreating wet edge can sweep across a cell before its last
       // shallow water drains. Release a larger fraction of the stack
       // into deeper neighbours as the supporting sheet thins. Bound
@@ -237,7 +242,9 @@ export class FoamDrift {
           const height = bed[j] - bed[i]
           const block = Math.min(1, Math.max(0, (height + 0.018 - depth[j]) / 0.05))
           delta[i] += fraction * block * Math.max(0, c[i] - 0.035) * 4.8 * (1 - film[i])
-          caught += fraction * block * smooth(-0.018, 0.022, height - d)
+          const blocked = fraction * block * smooth(-0.018, 0.022, height - d)
+          if (blocked > caught) acrossX = axis === 1
+          caught += blocked
         } else if (coating && weight[j] === 1 && depth[j] >= 0.0025) {
           const along = axis ? wallX && !wallZ : wallZ && !wallX
           const mobility = along ? 0.18 : 1
@@ -275,12 +282,34 @@ export class FoamDrift {
           }
         }
       }
+      let nextWeb = 0
       if (packed && (extension || drawn[i])) {
         const stretch = dt * extension / dx
         const web = drawn[i] + (packed - drawn[i]) * stretch / (1 + stretch)
-        nextDrawn[i] += Math.max(0, web * (1 - outX - outZ) - released)
+        nextWeb = Math.max(0, web * (1 - outX - outZ) - released)
+        nextDrawn[i] += nextWeb
         if (outX) nextDrawn[i + Math.sign(u[i])] += web * outX
         if (outZ) nextDrawn[i + Math.sign(v[i]) * w] += web * outZ
+      }
+      // Split only the attached part of a blocked lip. Water escaping
+      // around either shoulder carries it sideways. Any loose web already
+      // has its own outgoing flux above. Never relay through a dry corner.
+      if (caught && packed > drawn[i] && left > 0 && !deep) {
+        const stride = acrossX ? 1 : w
+        const speed = acrossX ? u : v
+        const a = i - stride, b = i + stride
+        const l = !solid[a] && weight[a] === 1 && depth[a] >= 0.0025 && depth[a] < 0.12
+          ? Math.max(0, -speed[a]) : 0
+        const r = !solid[b] && weight[b] === 1 && depth[b] >= 0.0025 && depth[b] < 0.12
+          ? Math.max(0, speed[b]) : 0
+        if (l + r > 0) {
+          const base = Math.max(0, left - nextWeb)
+          const moved = base * Math.min(0.45, caught, step * (l + r))
+          const share = moved * (l / (l + r))
+          nextLip[a] += share
+          nextLip[b] += moved - share
+          left -= moved
+        }
       }
       if (caught && c[i] > 0.04 && !deep) {
         const load = smooth(0.04, 0.22, c[i]) * smooth(0.0025, 0.012, d)
@@ -360,6 +389,12 @@ export class FoamDrift {
         z[i] = keep * liveZ[i]
       }
       this.phase = half
+    }
+    if (this.transport) {
+      this.transport()
+      this.fields = next
+      this.next = old
+      return
     }
     // Upwind transport of p - source(p). Even with surface slip on top of the 2.45 m/s cap,
     // a step travels less than one cell even along a diagonal. Do not

@@ -83,6 +83,14 @@ test('a moving lip needs rising aerated water entering a thinner sheet', () => {
   assert.equal(drift.lip[i], 0, 'retreat, deepening water and flow along the edge')
   model.v[i] = 0.4
   const before = structuredClone(model)
+  feed(0.08)
+  const translating = drift.lip[i]
+  drift.reset()
+  drift.packLip(pool, i, 0.08, dt, 4)
+  assert(drift.lip[i] > translating && drift.lip[i] < 1)
+  drift.reset()
+  drift.packLip(pool, i, -0.08, dt, 4)
+  assert.equal(drift.lip[i], 0)
   for (let j = 0; j < 6; j++) feed(0.08)
   assert(drift.lip[i] > 0.85 && drift.lip[i] <= 1)
   assert.deepEqual(structuredClone(model), before)
@@ -397,4 +405,39 @@ test('a thread crosses deeper return flow and drains tip first as the crest arri
   assert.equal(drift.lip[j], 0)
   assert(drift.drawn[i] > 0.04)
   assert(!model.c.some(Boolean))
+})
+
+test('a blocked lip divides along wet escape currents, retaining its base and loose web', () => {
+  for (const axis of [1, w]) for (const obstacle of ['wall', 'tip']) {
+    for (const closed of ['none', 'dry', 'solid', 'edge', 'still']) {
+      // A resolved wall supersedes a sub-cell peak in the contact stencil.
+      if (closed === 'solid' && obstacle === 'tip') continue
+      const { drift, model, ...rest } = sheet(0.025)
+      const side = axis === 1 ? w : 1
+      const normal = axis === 1 ? model.u : model.v
+      const tangent = axis === 1 ? model.v : model.u
+      normal[i] = 0.6
+      if (obstacle === 'wall') {
+        rest.solid[i + axis] = 1
+        model.bed[i + axis] = 0.1
+      } else drift.peaks[i] = 0.1
+      const a = i - side, b = i + side
+      tangent[a] = -0.2
+      tangent[b] = 0.4
+      if (closed === 'dry') model.depth[b] = 0
+      if (closed === 'solid') rest.solid[b] = 1
+      if (closed === 'edge') rest.weight[b] = 0
+      if (closed === 'still') tangent[b] = -0.1
+      drift.lip[i] = 0.6
+      drift.drawn[i] = 0.1
+      const before = structuredClone(model)
+      drift.bank({ ...rest, model }, dt)
+      assert(drift.lip[a] > 0 && drift.lip[i] > 0.4)
+      if (closed === 'none') assert(Math.abs(drift.lip[b] - 2 * drift.lip[a]) < 1e-6)
+      else assert.equal(drift.lip[b], 0, closed)
+      assert(drift.drawn[i] > 0 && !drift.drawn[a] && !drift.drawn[b])
+      assert(Math.abs(drift.nextLip.reduce((sum, value) => sum + value, 0) - 0.6) < 1e-6)
+      assert.deepEqual(structuredClone(model), before)
+    }
+  }
 })
