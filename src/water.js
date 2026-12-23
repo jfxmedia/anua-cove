@@ -1084,8 +1084,12 @@ void main(){
      // A thin wall transmits the bed. A packed crest keeps a cool
      // hollow and a bright far rim. Leave the sun reflection in place.
      windowCover=cavity*nearFilm*(1.-.57*density)*(1.-.84*light.y);
-     float facingRim=section.y*webWeight*(.18+.75*max(0.,-side));
-     crown+=ivory*facingRim;
+     // At noon the horizontal sun direction is small. Even then the
+     // near wall screens the hollow and we see sky in the far wall.
+     float innerWall=section.y*webWeight*nearFilm;
+     float nearSide=dot(domeSlope(cell),view.xz);
+     crown*=1.-innerWall*sat(.12+1.04*nearSide+.48*side);
+     crown+=ivory*innerWall*(.08+max(0.,-.86*side-.65*nearSide));
      vec3 inside=.15*fill+ivory*(.024+.64*max(.0,-side)+.94*light.y);
      // The cap and the underlying wall share a sheltered side. Keep a
      // cool fill in the troughs even where individual bubbles resolve.
@@ -1108,13 +1112,16 @@ void main(){
    // The crown screens the sun at the foot of the roll. The exposed
    // side still receives diffuse light bouncing off the nearby bed.
    float foot=max(toe.z,toe.w)*density*(1.-smoothstep(.001,.012,toeColumn));
-   // Shade the curved face continuously from its lit crest down to
-   // sand. Keep a diffuse floor even where the sun is behind the roll.
-   float roundness=webWeight*density*smoothstep(.003,.018,frothHeight);
-   float crownLight=roundness*(.16*toe.z-.33*toe.w);
+   // At the last mesh interval the interpolated lift can be almost
+   // zero. Turn the light around the actual wet crossing instead.
+   // Use the same rise and packing that support the curved mesh.
+   float roll=webWeight*max(density,max(layers,inflow*smoothstep(.025,.19,solved.x)));
+   roll*=1.-smoothstep(.012,.029,waterDepth);
+   float lipFace=roll*(1.-smoothstep(.0005,.013,toeColumn));
+   vec3 lightScale=vec3(1.-.24*foot+.11*roll*toe.z)-vec3(.68,.58,.39)*lipFace;
    vec3 bounce=.24*min(bottom,fill+ivory)*foot;
-   caps=caps*(1.-.24*foot+crownLight)+bounce;
-   white=white*(1.-.24*foot+crownLight)+bounce;
+   caps=caps*lightScale+bounce;
+   white=white*lightScale+bounce;
  }
  // Tiny pockets of air can stay pinned after the main raft drains.
  float pocketAlpha=0.,pocketLight=0.;
