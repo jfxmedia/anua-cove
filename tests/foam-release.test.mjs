@@ -469,3 +469,20 @@ test('the loose end leaves a pinned bank on the first separating step and follow
     assert.equal(lip[x] + lip[z] + web[x] + web[z], 0)
   }
 })
+
+test('a cross current can turn the bank without stripping it as fast as an outward flush', () => {
+  const pool = sheet(0.03)
+  const { drift, model, solid } = pool
+  solid[i + 1] = 1
+  model.depth[i + 1] = 0
+  model.bed[i + 1] = 0.1
+  function escape(across, along) {
+    drift.reset()
+    drift.lip[i] = 0.6
+    model.u[i] = -across
+    model.v[i] = along
+    drift.bank(pool, dt)
+    return drift.lip[i - 1] / across
+  }
+  assert(escape(0.15, 0.72) < 0.6 * escape(0.72, 0.15))
+})

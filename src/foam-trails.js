@@ -71,6 +71,7 @@ function marker(x, z, life, radius, prev, linked) {
     wash: undefined, dx: 0, dz: 0, coherence: 1,
     offsetX: undefined, offsetZ: undefined, cap: undefined, intact: 1,
     level: 0, seed: 0, cosX: 0, sinX: 0, cosZ: 0, sinZ: 0,
+    bendX: 0, bendZ: 0, peelWork: 0, normalX: 0, normalZ: 0,
     capX: 0, capZ: 0, gapX: 0, gapZ: 0, contact: null, thinning: 0,
     strand: false, grip: 0, vx: 0, vz: 0,
   }
@@ -84,13 +85,35 @@ function mergeCaps(p, q) {
   const share = b / (a + b)
   // Keep the gas centroid in cell coordinates. The water and the two
   // film knots continue on their original trajectories.
-  p.capX += share * (q.x + q.capX - p.x - p.capX)
-  p.capZ += share * (q.z + q.capZ - p.z - p.capZ)
+  const x = q.x + q.capX - p.x - p.capX
+  const z = q.z + q.capZ - p.z - p.capZ
+  p.capX += share * x
+  p.capZ += share * z
+  // The new cap starts broad along the vanished wall's normal.
+  const shape = 0.72 * share * (1 - share) / Math.max(1e-6, x * x + z * z)
+  p.bendX = shape * (x * x - z * z)
+  p.bendZ = shape * 2 * x * z
   p.cap = Math.cbrt(a + b)
   q.cap = 0
   q.intact = 0
   p.contact = q.contact = null
   p.thinning = q.thinning = 0
+}
+
+// Relax the cap independently of the much longer strip supporting it.
+// The inertial capillary time sqrt(rho r³ / sigma) sets the size scaling.
+// The multiplier approximates damping by the neighbouring wet films.
+function bendCap(p, dt, spin, normal, shear) {
+  const tau = 2.4 * Math.sqrt(1025 * p.cap ** 3 / 0.073)
+  const hold = Math.exp(-dt / tau)
+  const turn = hold / (1 + spin * spin)
+  const c = turn * (1 - spin * spin), s = turn * 2 * spin
+  const gain = tau * (1 - hold) / dt
+  const x = c * p.bendX - s * p.bendZ + gain * normal
+  const z = s * p.bendX + c * p.bendZ + gain * shear
+  const limit = 0.23 / Math.sqrt(Math.max(0.23 ** 2, x * x + z * z))
+  p.bendX = x * limit
+  p.bendZ = z * limit
 }
 
 export class FoamTrails {
@@ -138,6 +161,10 @@ export class FoamTrails {
     const side = 0.52 * (scatter() - 0.5)
     const rootX = 0.34 * (solid[i + 1] - solid[i - 1]) - dz * side
     const rootZ = 0.34 * (solid[i + w] - solid[i - w]) + dx * side
+    // A resolved corner points away from both faces. On a sub-cell
+    // stone only the measured outlet gives a direction of release.
+    const nx = solid[i - 1] - solid[i + 1], nz = solid[i - w] - solid[i + w]
+    const length = Math.hypot(nx, nz)
     const width = 0.38 + 0.58 * smooth(0.05, 0.55, drift.lip[i])
     const life = 0.75 + 1.25 * width
     let prev = null
@@ -149,6 +176,8 @@ export class FoamTrails {
       const p = marker(px, pz, life, 1.1 - 0.32 * t, prev, true)
       p.strand = true
       p.grip = pin * (1 - t) ** 2
+      p.normalX = length ? nx / length : dx
+      p.normalZ = length ? nz / length : dz
       p.wash = width * (1 - 0.36 * t)
       p.dx = dx
       p.dz = dz
@@ -364,13 +393,24 @@ export class FoamTrails {
       let xx = x + k * this.drift(u, a, b)
       let zz = z + k * this.drift(v, a, b)
       if (drop.strand) {
-        // Only the wet root resists slip. A flush or a drained bank
-        // releases it permanently. Relative motion loads the links below.
-        const speed = u[cell] ** 2 + v[cell] ** 2
-        drop.grip = Math.min(drop.grip, smooth(0.018, 0.13, pool.drift.lip[cell]) *
-          (1 - smooth(0.14, 0.72, speed)))
-        xx += (x - xx) * drop.grip + dt * drop.vx
-        zz += (z - zz) * drop.grip + dt * drop.vz
+        // A pinned root can slide along a wall. Only outward drag and
+        // tension from the next knot spend its remaining adhesion.
+        const nx = drop.normalX, nz = drop.normalZ
+        const mx = xx - x + dt * drop.vx, mz = zz - z + dt * drop.vz
+        const outward = Math.max(0, mx * nx + mz * nz)
+        if (drop.grip) {
+          const support = smooth(0.012, 0.14, pool.drift.lip[cell]) * drop.liquid
+          const speed = outward / step
+          // Accumulate excess pulling distance in cells. A brief tug
+          // can subside before release. A detached root cannot re-pin.
+          drop.peelWork = drop.peelWork * Math.exp(-dt * 2) +
+            outward * smooth(0.09, 0.56, speed)
+          const release = smooth(0.08, 0.2 + 0.86 * support, drop.peelWork)
+          drop.grip = Math.min(drop.grip, (1 - release) * smooth(0, 0.26, support))
+        }
+        const drag = 0.48 * drop.grip
+        xx = x + mx * (1 - drag) - 0.52 * drop.grip * outward * nx
+        zz = z + mz * (1 - drag) - 0.52 * drop.grip * outward * nz
         drop.vx *= damping
         drop.vz *= damping
       }
@@ -493,6 +533,7 @@ export class FoamTrails {
       // Rotate by twice the local spin using a length-preserving midpoint
       // step, then apply strain. A rigid eddy turns an existing strand.
       const spin = 0.25 * k * (vx - uz)
+      if (drop.cap && dt > 0) bendCap(drop, dt, spin, 0.25 * k * (ux - vz), 0.25 * k * (vx + uz))
       const scale = (drop.wash ? relaxStrip : relax) / (1 + spin * spin)
       const cos = scale * (1 - spin * spin),
         sin = scale * 2 * spin

@@ -248,3 +248,54 @@ test('a strong collision lifts part of the bank, then gravity returns it to the 
     pool.dispose()
   }
 })
+
+test('translation keeps a bank round, while separating neighbours pull it into an oval', () => {
+  const { bank, feed, model, pool } = channel()
+  model.u.fill(0.55)
+  feed()
+  const [a, b] = bank.live
+  bank.live.length = 2
+  a.x = b.x = 0
+  a.z = 0
+  b.z = 0.03
+  bank.advance(pool, dt)
+  assert.equal(a.bendX, 0)
+  assert.equal(a.bendZ, 0)
+  a.v = -0.25
+  b.v = 0.25
+  bank.advance(pool, dt)
+  assert(a.bendX < 0 && a.bendX >= -0.19)
+  assert.equal(a.bendX, b.bendX)
+  const stretched = a.bendX
+  bank.live.length = 1
+  bank.advance(pool, dt)
+  assert(a.bendX > stretched && a.bendX < 0)
+})
+
+test('a wet root slides tangentially but repeated outward pull peels it loose for good', () => {
+  const { pool, model, i } = channel()
+  const { trails, drift, w } = pool
+  pool.solid[i - 1] = 1
+  model.depth[i - 1] = 0
+  model.depth[i + 1] = 0.055
+  model.u[i] = 0.26
+  model.u[i + 1] = 0.85
+  drift.bank(pool, dt)
+  const root = trails.live.find(p => p.grip && Math.round(p.x) + w * Math.round(p.z) === i)
+  assert(root)
+  const start = root.z
+  model.u.fill(0)
+  model.v.fill(0.4)
+  trails.live = [root]
+  trails.advance(pool, dt)
+  assert(root.z > start && root.grip && root.peelWork === 0)
+  model.v.fill(0)
+  model.u.fill(0.7)
+  trails.advance(pool, dt)
+  assert(root.grip > 0 && root.peelWork > 0)
+  for (let k = 0; k < 8; k++) trails.advance(pool, dt)
+  assert(trails.live.includes(root) && !root.grip)
+  model.u.fill(0)
+  trails.advance(pool, dt)
+  assert.equal(root.grip, 0)
+})

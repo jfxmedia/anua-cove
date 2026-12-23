@@ -104,7 +104,7 @@ function surfaceCaps(pool, clusters, at) {
     const height = (0.28 + 0.51 * p.liquid) * (0.4 + 0.6 * p.intact)
     // Retain the signed lift so it can fade with the mesh at draw time.
     clusters.parcel.setXYZW(at, x, y + lift, z, p.cap)
-    clusters.roll.setXYZW(at, p.sx, p.sz, 0, p.seed)
+    clusters.roll.setXYZW(at, p.bendX ?? 0, p.bendZ ?? 0, 0, p.seed)
     clusters.left.setXYZW(at, p.gapX ?? 0, p.gapZ ?? 0, 0, 0)
     clusters.right.setXYZW(at, 0, 0, 0, 0)
     clusters.foam.setXYZW(at++, cover, p.liquid, lift, height)
@@ -149,15 +149,14 @@ function bankCaps(pool, clusters, at) {
       const lip = lipLift(depth, pool.surfaceAir(i), pool.sample(pool.rise, x, z), packed)
       seat = lip + wet * faceRelief(pool, { x: gx, z: gz })
     }
-    const speed = sqrt(p.u * p.u + p.v * p.v)
-    const radius = (0.021 + 0.014 * seed) * smooth(0, 0.000012, p.volume)
+    const radius = (0.023 + 0.013 * seed) * smooth(0, 0.000012, p.volume)
     // A wide, low base overlaps the adjacent rafts even when looking
     // along the bank. The column compacts as the stack grows deeper.
-    const thick = wet * 0.066 * height / (height + 0.048)
-    const slope = wet * 0.066 * 0.048 / ((height + 0.048) ** 2)
+    const thick = wet * 0.089 * height / (height + 0.048)
+    const slope = wet * 0.089 * 0.048 / ((height + 0.048) ** 2)
     const lift = seat + 0.47 * thick
     clusters.parcel.setXYZW(at, x, y + lift, z, radius)
-    clusters.roll.setXYZW(at, p.u, p.v, speed, seed)
+    clusters.roll.setXYZW(at, p.bendX, p.bendZ, 0, seed)
     clusters.left.setXYZW(at, p.shade, p.liquid / p.volume, slope * p.slopeX, slope * p.slopeZ)
     clusters.right.setXYZW(at, 0, 0, 0, 0)
     clusters.foam.setXYZW(at++, cover, thick, lift, -3)

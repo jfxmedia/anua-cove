@@ -256,8 +256,17 @@ export class FoamDrift {
       // Only the packed base pins. A fast flush frees it, as does
       // overtopping a low obstacle. A loose group still slides.
       const contact = wallX || wallZ ? 1 : tip
-      const pin = contact && packed ? contact * smooth(0.06, 0.27, packed) *
-        (1 - smooth(0.05, 0.64, u[i] * u[i] + v[i] * v[i])) : 0
+      let pin = 0
+      if (contact && packed) {
+        // A wall takes the incident load. Return flow normal to it
+        // strips the bank more readily than a current sliding around it.
+        // At an unresolved tip use the full speed on both axes.
+        const awayX = wallX && solid[i - Math.sign(u[i])]
+        const awayZ = wallZ && solid[i - Math.sign(v[i]) * w]
+        const pull = (tip || awayX ? 1 : 0.18) * u[i] ** 2 +
+          (tip || awayZ ? 1 : 0.18) * v[i] ** 2
+        pin = contact * smooth(0.06, 0.27, packed) * (1 - smooth(0.05, 0.64, pull))
+      }
       for (let axis = 0; axis < 2; axis++) {
         const speed = axis ? v[i] : u[i]
         if (!speed) continue
