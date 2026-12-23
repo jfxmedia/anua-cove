@@ -86,6 +86,7 @@ function relaxPath(x, z, depth, w, step) {
 
 export class FoamDrift {
   constructor(n) {
+    this.contacts = []
     this.slip = new Float32Array(n)
     this.film = new Float32Array(n)
     // Packing of the overlapping bubbles swept up at the advancing edge.
@@ -104,6 +105,7 @@ export class FoamDrift {
     this.phase = null
   }
   reset() {
+    this.contacts.length = 0
     this.film.fill(0)
     this.lip.fill(0)
     this.drawn.fill(0)
@@ -195,6 +197,18 @@ export class FoamDrift {
     const { film, delta, slip, lip, nextLip, peaks, drawn, nextDrawn } = this
     const ticks = pool.dt ? dt / pool.dt : 0
     delta.fill(0)
+    this.contacts.length = 0
+    // A shallow current over a drowned ledge slows the foam before
+    // the face emerges. Taper this drag with clearance relative to the
+    // ledge rise. It is independent of pinning on the neighbouring sand.
+    if (pool.rock) for (const i of pool.rock) {
+      const d = depth[i]
+      if (d <= 0.0005 || d >= 0.12 || c[i] <= 0.008) continue
+      const rise = Math.min(0.1, bed[i] - pool.base[i])
+      const shelter = 1 - smooth(0.15 * rise, 1.4 * rise, d)
+      const hold = shelter * smooth(0.008, 0.08, c[i]) * (1 - smooth(0.05, 0.64, u[i] ** 2 + v[i] ** 2))
+      if (hold) this.contacts.push(i, 0.74 * hold)
+    }
     nextLip.fill(0)
     nextDrawn.fill(0)
     for (let i = w + 1; i < n - w - 1; i++) {
@@ -257,7 +271,7 @@ export class FoamDrift {
       // overtopping a low obstacle. A loose group still slides.
       const contact = wallX || wallZ ? 1 : tip
       let pin = 0
-      if (contact && packed) {
+      if (contact && coating) {
         // A wall takes the incident load. Return flow normal to it
         // strips the bank more readily than a current sliding around it.
         // At an unresolved tip use the full speed on both axes.
@@ -265,7 +279,16 @@ export class FoamDrift {
         const awayZ = wallZ && solid[i - Math.sign(v[i]) * w]
         const pull = (tip || awayX ? 1 : 0.18) * u[i] ** 2 +
           (tip || awayZ ? 1 : 0.18) * v[i] ** 2
-        pin = contact * smooth(0.06, 0.27, packed) * (1 - smooth(0.05, 0.64, pull))
+        const grip = 1 - smooth(0.05, 0.64, pull)
+        pin = contact * smooth(0.06, 0.27, packed) * grip
+        // Even after the stack drains, bubbles wetting an exposed face
+        // resist the current. A submerged face loses its hold.
+        const wet = tip || smooth(-0.008, 0.025, Math.max(
+          solid[i - 1] ? bed[i - 1] : -Infinity, solid[i + 1] ? bed[i + 1] : -Infinity,
+          solid[i - w] ? bed[i - w] : -Infinity, solid[i + w] ? bed[i + w] : -Infinity,
+        ) - bed[i] - d)
+        const hold = wet * smooth(0.008, 0.16, Math.max(packed, film[i])) * grip
+        if (hold) this.contacts.push(i, 0.74 * hold)
       }
       for (let axis = 0; axis < 2; axis++) {
         const speed = axis ? v[i] : u[i]
@@ -454,8 +477,7 @@ export class FoamDrift {
     }
     if (this.transport) {
       this.transport()
-      this.fields = next
-      this.next = old
+      this.finishTransport(depth)
       return
     }
     // Upwind transport of p - source(p). Even with surface slip on top of the 2.45 m/s cap,
@@ -490,6 +512,18 @@ export class FoamDrift {
       nextAZ[i] = transport(az, i, sx, sz, fx, fz, z, limit)
       nextBX[i] = transport(bx, i, sx, sz, fx, fz, x, limit)
       nextBZ[i] = transport(bz, i, sx, sz, fx, fz, z, limit)
+    }
+    this.finishTransport(depth)
+  }
+
+  // Slow both visible material paths at wet contacts after the JS or
+  // Wasm step. The free end keeps moving. Never rewind a drained cell.
+  finishTransport(depth) {
+    const { contacts, fields: old, next } = this
+    for (let k = 0; k < contacts.length; k += 2) {
+      const i = contacts[k], hold = contacts[k + 1]
+      if (depth[i] <= 0.0005) continue
+      for (let j = 0; j < 4; j++) next[j][i] += hold * (old[j][i] - next[j][i])
     }
     this.fields = next
     this.next = old

@@ -122,6 +122,8 @@ Track one patch through the turn. [Muscalus et al.](https://journals.ametsoc.org
 
 ### Shape recovery and peeling
 
+Both visible foam paths slow where a wet face holds the film. Over a submerged ledge, a separate drag estimate fades with clearance relative to ledge height and with current speed. This approximation changes material motion only. It leaves the water and air fluxes intact.
+
 Follow a bubble separately from its strand. [Measurements of sheared foams (2025)](https://www.nature.com/articles/s41467-025-64412-z) distinguish individual bubble deformation from collective rearrangement. [Observations of bubble breakup](https://www.cambridge.org/core/journals/journal-of-fluid-mechanics/article/experimental-observations-and-modelling-of-subhinze-bubble-production-by-turbulent-bubble-breakup/B1978FC9D3E60B90) motivate using a radius-dependent response. The [resolved caps](../src/foam-trails.js) carry their own deformation. Flow gradients stretch and rotate them. The restoring time scales as √(ρr³/σ), using 1025 kg/m³ and 0.073 N/m as representative values. A factor of 2.4 lengthens the response in wet foam. This is a damped visual approximation. Fine texture cells still share the sheet's coordinates.
 
 [Surface parcels](../src/foam-bank.js) measure how fast neighbours separate along their line of centres. The bank rises with accumulated volume and taller neighbours shade the lower flanks. The broad clumps in [water.js](../src/water.js) vary the lighting slope without adding opacity. Compare a travelling sheet with a stationary ridge. Translation alone should leave the bubbles round.
