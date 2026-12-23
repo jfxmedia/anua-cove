@@ -45,6 +45,27 @@ vec2 bubbleSection(vec4 bead,float pixel){
 float foamBacking(float packing,float roll,float covered){
  return smoothstep(.16,.56,max(packing,roll))*smoothstep(.12,.74,covered);
 }
+// A small group of larger bubbles can sit on top of a white bank.
+// Vary the group envelope with the moving foam, never its UV scale.
+// As the wall thins, the fine cells are the last ones to remain.
+float bubbleGroup(float backing,float covered,float clump){
+ return smoothstep(.24,.78,covered)*smoothstep(.12,.76,backing)
+       *(.24+.76*smoothstep(.24,.68,clump));
+}
+// Resolve the curved shoulder of a cap against diffuse light from
+// underneath. The submerged walls keep the centre bright. This factor
+// shades only reflected light and cannot punch through to the bed.
+float capShoulder(vec4 bead,vec3 view,vec3 sun,float pixel){
+ vec2 u=domeSlope(bead);
+ float rise=.007*bead.b;
+ float visible=smoothstep(.00012+.19*pixel,.00045+.57*pixel,rise);
+ vec3 n=normalize(vec3(.86*u.x,1.,.86*u.y));
+ float glint=pow(max(0.,dot(reflect(-view,n),sun)),32.);
+ float edge=smoothstep(.025,.58,dot(u,u));
+ float side=dot(u,.48*sun.xz-.65*view.xz);
+ float arc=edge*(.44*side-.16)+.11*side+.68*glint;
+ return 1.+visible*clamp(arc,-.33,.66);
+}
 // The crest draws over the moving sheet. In the solved swash these
 // are the same bubbles. Solve rim + (1 - rim) * base = max(rim, wall)
 // so overlap cannot fill the opening or darken the contact twice.
