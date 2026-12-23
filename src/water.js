@@ -884,6 +884,14 @@ void main(){
  float edging=churning*(.09+.68*frayed+.22*bubbles)+.43*shallow*strands;
  white+=surge*frayed*(.09*fill+.18*ivory);
  foam=max(foam,min(1.,foamAmount)*sat(edging));
+ // Incoming water pushes exposed air up against the rock. Let the
+ // pile lose height as the pressure falls, leaving the advected film.
+ float pressure=max(smoothstep(.12,.74,-normalSpeed),max(collision,solved.y*speedMask));
+ float pile=(pool-beachFlow)*eddy*live*smoothstep(.003,.026,column)*
+            smoothstep(.025,.26,max(history.g,raft.r)+.5*solved.y)*sat(pressure);
+ float packedAir=pile*sat(.38+.51*fragments+.33*mass+.19*web);
+ foam=max(foam,sat(foamAmount)*packedAir);
+ white+=packedAir*(.14*fill+.21*ivory);
  bow=max(bow,min(1.,foamAmount)*smoothstep(.33,.96,churning)*(.42+.5*web));
  if(bow>.003){
    vec2 along=velocity+shear+.27*turn*dot(velocity,turn);
@@ -1001,7 +1009,7 @@ void main(){
  // On a spent sheet the air carried per unit area limits the relief
  // above a single film. Leave the rolling fringe and fresh folds raised.
  float airColumn=max(solved.x,history.g)*min(.047,column);
- float tuftHeight=.0012+.0034*web+.0021*mass+.0027*raft.r;
+ float tuftHeight=.0012+.0034*web+.0021*mass+.0027*raft.r+.018*packedAir;
  // Expansion redirects packed coverage into strands. Lower the exposed
  // layer between strands while fresh air can still support the lip.
  float opened=intact*thinning*(1.-networkAir);

@@ -5,7 +5,7 @@ import { surfaceRise } from './rock-contact.js'
 // Adjacent parcels carry a common film until it tears. These are limits
 // on active geometry, independent of the duration of the incoming wave.
 export const sheetRows = 15
-export const webLimit = 10
+export const webLimit = 32
 const g = 9.81,
   rho = 1025,
   tension = 0.073
@@ -289,7 +289,7 @@ export function rockWebs(shore, strips, pitch, index, faceOffset, deposit) {
             const cover = joined ? p.air * neck * smooth(0, 0.00048, thickness) : 0
             const vertex = (2 * at + b) * sheetRows + j
             pos.setXYZ(vertex, p.x, p.y, p.z)
-            film.setXYZ(vertex, 1 - row / (sheetRows - 1), cover || -1, 7.5 + (i + b) / strips)
+            film.setXYZ(vertex, 1 - row / (sheetRows - 1), cover || -10, 7.5 + (i + b) / strips)
           }
         }
         at++
@@ -307,16 +307,28 @@ export function rockWebs(shore, strips, pitch, index, faceOffset, deposit) {
         if (!p.volume || p.air < 0.035) continue
         const prev = w.points[k - width]
         const span = p.link && prev?.volume && prev.hit === p.hit ? distance(p, prev) : 0
-        const linked = span > 0.001 && span < 2.4 * pitch
-        const radius = Math.cbrt((0.75 * p.volume) / Math.PI) * (1 + 2.15 * p.air)
-        const axis = linked ? span : 1
-        const dx = linked ? (prev.x - p.x) / axis : 0,
-          dy = linked ? (prev.y - p.y) / axis : 1,
-          dz = linked ? (prev.z - p.z) / axis : 0
-        const reach = linked ? Math.min(2.35, Math.max(1, (0.62 * span) / radius)) : 1
+        // Distribute the aerated volume along the full link. Longer
+        // separations pull a narrower neck between the two endpoints.
+        const linked = !p.hit && span > 0.001 && span < 2.4 * pitch
+        const liquid = Math.cbrt((0.75 * p.volume) / Math.PI)
+        const loose = liquid * (1 + (p.hit ? 1.95 : 0.34) * p.air)
+        const radius = linked
+          ? Math.min(loose, Math.sqrt(((1 + 4 * p.air) * p.volume) / (Math.PI * span)))
+          : loose
+        const dx = linked ? (prev.x - p.x) / span : 0,
+          dy = linked ? (prev.y - p.y) / span : 1,
+          dz = linked ? (prev.z - p.z) / span : 0
+        const reach = linked ? Math.max(1, (0.69 * span) / radius) : 1
+        const offset = linked ? 0.5 * span : 0
         const seed =
           (Math.imul((k + 1) ^ (Math.round(p.tick * 60) * 131), 2654435761) >>> 0) / 4294967296
-        clusters.parcel.setXYZW(at, p.x, p.y + (p.hit ? 0.48 * radius : 0), p.z, radius)
+        clusters.parcel.setXYZW(
+          at,
+          p.x + dx * offset,
+          p.y + dy * offset + (p.hit ? 0.24 * radius : 0),
+          p.z + dz * offset,
+          radius,
+        )
         clusters.roll.setXYZW(at, dx, dy, dz, seed)
         clusters.foam.setXYZW(at++, p.air, reach, p.hit, -2)
       }

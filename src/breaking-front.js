@@ -480,7 +480,11 @@ export function breakingFront(scene, shore, uniforms, sheets) {
               spin = roll[r + 2],
               seed = roll[r + 3]
             const coverage = alpha[j] * (0.38 + 0.62 * smooth(0, 4, linked[j]))
-            const radius = size * (0.135 + 0.145 * coverage + 0.11 * seed * seed)
+            // Stretch leaves less liquid per unit area to support a
+            // rolling crest. Thin both the crown and the exposed ends.
+            const support = smooth(0, 5, linked[j])
+            const radius =
+              size * (0.083 + 0.14 * coverage + 0.095 * seed * seed) * (0.64 + 0.36 * support)
             clusters.parcel.setXYZW(count, p[k], p[k + 1], p[k + 2], radius)
             clusters.roll.setXYZW(count, roll[r], roll[r + 1], spin * age, seed)
             arm(clusters.left, count, j, neighbours[2 * j], -1, layer, dx, size)

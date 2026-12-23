@@ -143,7 +143,10 @@ test('a falling web splits across exposed rock and moving water and lands once',
 test('concurrent jets remain visible alongside the climbing films', () => {
   const { step, sheets, film } = strike({ copies: 14 })
   const drawn = step(0.14)
-  assert.equal(drawn, impactStrips)
+  assert.equal(drawn, (12 + 14) * strips)
+  // Continued pressure supplies more film while the first wave falls.
+  step(0.34)
+  step(0.54)
   assert.equal(sheets.webs.length, webLimit)
   assert(film.array.every(Number.isFinite))
   sheets.reset()
@@ -175,15 +178,26 @@ test('the visible froth follows the parcel and can refloat without depositing tw
   shore.contact.signal.fill(128)
   const field = () => new BufferAttribute(new Float32Array(4 * sheets.capacity), 4)
   const clouds = { parcel: field(), roll: field(), foam: field() }
-  step(0.14)
   const count = sheets.froth(clouds, 0)
   assert(count > 0 && count <= sheets.capacity)
   for (let j = 0; j < count; j++) {
     const { parcel, roll, foam } = clouds
     assert(Math.abs(Math.hypot(roll.getX(j), roll.getY(j), roll.getZ(j)) - 1) < 1e-6)
     assert(parcel.getW(j) > 0 && foam.getW(j) === -2)
-    assert(foam.getY(j) >= 1 && foam.getY(j) <= 2.35)
+    assert(foam.getY(j) >= 1 && foam.getY(j) * parcel.getW(j) < 0.1)
   }
+  const points = sheets.webs[0].points
+  const second = strips + 1
+  assert(points[second].link && clouds.foam.getY(second) > 1)
+  for (const [coord, getter] of [
+    ['x', 'getX'],
+    ['y', 'getY'],
+    ['z', 'getZ'],
+  ]) {
+    const mid = (points[0][coord] + points[second][coord]) / 2
+    assert(Math.abs(clouds.parcel[getter](second) - mid) < 1e-6)
+  }
+  step(0.14)
   for (let j = 1; j <= 11; j++) step(0.14 + j / 16)
   const attached = sheets.webs[0].points.find((p) => p.volume && p.hit === 1)
   assert(attached)

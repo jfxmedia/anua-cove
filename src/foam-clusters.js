@@ -22,12 +22,13 @@ void main(){
     // The rim follows the live parcel separation, including its
     // vertical component. Keep the volume as the ligament stretches.
     vec3 axis=roll.xyz;
-    vec3 end=axis*dot(position,axis);
-    vec3 across=position-end;
-    float r=parcel.w, stretch=foam.y;
-    vec3 shape=end*stretch+across*inversesqrt(stretch);
+    vec3 tangent=normalize(cross(abs(axis.y)>.9?vec3(1.,0.,0.):vec3(0.,1.,0.),axis));
+    vec3 end=axis*position.y;
+    vec3 across=tangent*position.x+cross(tangent,axis)*position.z;
+    float r=parcel.w, stretch=foam.z>0. ? .45 : foam.y;
+    vec3 shape=end*stretch+across;
     point=parcel.xyz+r*shape;
-    gradient=end/stretch+across*sqrt(stretch);
+    gradient=end/stretch+across;
     local=shape*r;
     vec4 p=projectionMatrix*viewMatrix*vec4(point,1.);
     density=foam.x*smoothstep(.07,.32,p.w);
@@ -130,7 +131,7 @@ void main(){
     float strand=smoothstep(.24,.55,cell.a+.09*alpha-.81*cell.b);
     float facing=abs(dot(n,ray));
     float pile=dome< -1.5?1.:0.;
-    float filmAlpha=alpha*mix(strand,.32+.68*strand,pile)*smoothstep(.02,.65,facing)*(.94+.32*pile);
+    float filmAlpha=alpha*mix(strand,.19+.81*strand,pile)*smoothstep(.02,.65,facing)*(.94+.32*pile);
     vec3 caps=sheetRelief(point,uv,sat(alpha),filmAlpha>=.02);
     scatter=(.78+.14*seed+.09*strand)*caps.y;
     flash=caps.z;
@@ -226,9 +227,10 @@ export function foamClusters(scene, uniforms, capacity) {
       }
       // A strained cap fits inside the unstrained culling bound. Use
       // its nearest possible point so the shader can finish its fade.
-      bounds.radius = small ? 2.5 * parcel.getW(i) : 0.5
+      const extent = dome < -1.5 ? Math.max(2.5, foam.getY(i)) : 2.5
+      bounds.radius = small ? extent * parcel.getW(i) : 0.5
       if (view && !view.intersectsSphere(bounds)) continue
-      if (small && pixels) {
+      if (small && pixels && dome >= -1.5) {
         const { x, y, z } = bounds.center
         const m = worldToClip.elements
         const depth = x * m[3] + y * m[7] + z * m[11] + m[15]
