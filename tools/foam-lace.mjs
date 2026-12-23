@@ -15,12 +15,12 @@ const field = new Float32Array(size * size)
 // Sum smooth caps so adjacent patches can join at a thick neck. As the
 // water drains, the neck opens before the round ends disappear. Wrap
 // each splat across the metre tile, including both edges at a corner.
-function patches(count, minRadius, maxRadius, strength, openings = false) {
+function patches(count, minRadius, maxRadius, strength) {
   for (let k = 0; k < count; k++) {
     const x = random() * size
     const y = random() * size
     const radius = minRadius + random() * (maxRadius - minRadius)
-    const height = (openings || k % 2 ? -1 : 1) * strength
+    const height = (k % 2 ? -1 : 1) * strength
     for (let j = Math.ceil(y - radius); j <= y + radius; j++) {
       const row = ((j + size) % size) * size
       for (let i = Math.ceil(x - radius); i <= x + radius; i++) {
@@ -31,14 +31,17 @@ function patches(count, minRadius, maxRadius, strength, openings = false) {
   }
 }
 
-// A texel spans about two millimetres before the current stretches it.
-// Leave the individual millimetre caps to the separate bubble patch.
-patches(250, 24, 54, 0.69)
-patches(910, 10, 29, 0.7)
-patches(3800, 4, 14, 0.45)
-patches(12000, 1.5, 6, 0.27)
-// Round holes stay open even in the thicker parts of the film.
-patches(670, 4, 14, 1.32, true)
+// Form long ridges on the boundaries of broad patches. As the film
+// drains, the two sides of a ridge recede toward the same curved line.
+// A second, independent field widens the junctions and breaks the
+// weakest links. Keep individual bubble windows out of this metre tile.
+patches(310, 24, 54, 1)
+patches(650, 13, 31, 0.42)
+const ridges = field.map(x => Math.exp(-4.5 * x * x))
+field.fill(0)
+patches(180, 31, 68, 0.39)
+patches(480, 14, 31, 0.135)
+for (let i = 0; i < field.length; i++) field[i] += 1.27 * ridges[i]
 
 // As in Zicore/Swash's foamBake.wgsl, use a near-normal distribution so
 // two drifting samples can trade places at nearly constant coverage.

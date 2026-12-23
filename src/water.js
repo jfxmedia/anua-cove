@@ -954,7 +954,9 @@ void main(){
      // Vary the width along a crest. At impact the thick fold can bridge
      // a window, but a depleting marker can only leave a narrower thread.
      float fold=max(roller,layers);
-     float knots=(mass-.5)*.26+(microFilm.r-.51)*.31;
+     // The fine cap texture modulates light, not the thickness of a
+     // whole stack. Keep a little width variation on thinning threads.
+     float knots=((mass-.5)*.13+(microFilm.r-.51)*.06)*(1.-smoothstep(.18,.6,supply));
      float air=sat(supply+knots*min(1.,2.*supply)*(1.-.63*fold));
      vec2 layer=perforatedFilm(air,webRank,cellPixel);
      float connected=afloat*smoothstep(.02,.4,carried.z);
@@ -1044,6 +1046,7 @@ void main(){
    float height=sat(.55*supply+.35*group+.35*toe.z+.42*density+.52*bridge+.36*layers);
    float support=.21*group+.18*height+(.08*foam-.31*opened)*(1.-bridge);
    float overlap=.14*height+.19*(1.-max(0.,view.y));
+   float backing=foamBacking(max(packingAir,packedAir),density,max(foam,fringe));
    vec2 opacityScale=meanFilm(support,overlap);
    if(nearFilm>.002){
      float stopped=pinnedTip*(1.-smoothstep(.0,.69,inflow))*(1.-smoothstep(.004,.012,column));
@@ -1088,13 +1091,13 @@ void main(){
      // reaches the far inner wall, while the near wall shades the pit.
      // Use the moving dome height so pits and glints travel together.
      vec2 section=bubbleSection(cell,cellPixel);
-     float cavity=webWeight*section.x;
+     float cavity=webWeight*section.x*(1.-backing);
      // A thin wall transmits the bed. A packed crest keeps a cool
      // hollow and a bright far rim. Leave the sun reflection in place.
      windowCover=cavity*nearFilm*(1.-.57*density)*(1.-.84*light.y);
      // At noon the horizontal sun direction is small. Even then the
      // near wall screens the hollow and we see sky in the far wall.
-     float innerWall=section.y*webWeight*nearFilm;
+     float innerWall=section.y*webWeight*nearFilm*(1.-.9*backing);
      float nearSide=dot(domeSlope(cell),view.xz);
      crown*=1.-innerWall*sat(.12+1.04*nearSide+.48*side);
      crown+=ivory*innerWall*(.08+max(0.,-.86*side-.65*nearSide));
@@ -1102,20 +1105,23 @@ void main(){
      // The cap and the underlying wall share a sheltered side. Keep a
      // cool fill in the troughs even where individual bubbles resolve.
      crown=mix(crown,inside,cavity)*(1.-vec3(.73,.64,.52)*capShade);
-     float capDetail=nearFilm*surfaceAir;
+     // Preserve the broad shading of the mound beneath a thin sheen
+     // of surface bubbles. A transparent window returns as it drains.
+     float detailWeight=nearFilm*(1.-.87*backing);
+     float capDetail=detailWeight*surfaceAir;
      // Wall coverage blends to the mean before the last highlights fade.
      vec2 wallCover=min(vec2(1.,1.33),vec2(1.25,1.41)*opacity);
      opacityScale=mix(wallCover,opacityScale,smoothstep(.0006,.004,cellPixel));
      float diffuseCap=.63*smoothstep(.002,.014,frothHeight)*(1.-max(cavity,lip));
      white=mix(white,crown,capDetail*(1.-diffuseCap));
-     caps=mix(caps,crown,nearFilm);
+     caps=mix(caps,crown,detailWeight);
    }
    // A stack of overlapping films on the fresh roll scatters through
    // more than one bubble wall. The draining web is a single layer.
+   opacityScale=mix(opacityScale,vec2(1.),.94*backing);
    float stack=smoothstep(.14,.8,packingAir)*(.25+.75*tuft);
    foam*=mix(1.,mix(opacityScale.x,1.,.73*stack),surfaceAir);
-   // Several layers overlap on the advancing face. Preserve small
-   // pits in the crown and turn its shaded side down into the sand.
+   // Turn the shaded side of the advancing face down into the sand.
    fringe*=mix(opacityScale.y,1.,.84*density);
    // The crown screens the sun at the foot of the roll. The exposed
    // side still receives diffuse light bouncing off the nearby bed.

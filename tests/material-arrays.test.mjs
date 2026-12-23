@@ -171,3 +171,39 @@ test('shore bubbles retain shared walls and wet junctions between clear openings
   }
   assert(shared > 1500 && junctions > 100 && clear > 20000)
 })
+
+test('dense foam opens into broad windows with few isolated pinholes', async () => {
+  // On the one-metre tile, a circular gap 2 cm across occupies about
+  // 82 texels. Follow components across the repeat in both directions.
+  const { data, info } = await sharp('public/assets/foam.png')
+    .extractChannel(3).raw().toBuffer({ resolveWithObject: true })
+  const { width, height } = info
+  const queue = new Uint32Array(data.length)
+  for (const threshold of [54, 75, 95]) {
+    const visited = new Uint8Array(data.length)
+    let tiny = 0, broad = 0, open = 0
+    for (let i = 0; i < data.length; i++) {
+      if (visited[i] || data[i] >= threshold) continue
+      visited[i] = 1
+      queue[0] = i
+      let size = 1
+      for (let j = 0; j < size; j++) {
+        const k = queue[j], x = k % width, row = k - x
+        const neighbours = [
+          row + (x + width - 1) % width, row + (x + 1) % width,
+          (k + width) % data.length, (k + width * (height - 1)) % data.length,
+        ]
+        for (const p of neighbours) {
+          if (visited[p] || data[p] >= threshold) continue
+          queue[size++] = p
+          visited[p] = 1
+        }
+      }
+      if (size < 80) tiny++
+      if (size >= 500) broad += size
+      open += size
+    }
+    assert(tiny < 20, 'small specks scattered across a white patch')
+    assert(open > 0.04 * data.length && broad > 0.75 * open, 'keep large clear windows between webs')
+  }
+})
