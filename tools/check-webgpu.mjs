@@ -25,7 +25,7 @@ async function open(supported) {
     isMobile: touch,
     hasTouch: touch,
   })
-  page.setDefaultTimeout(240000)
+  page.setDefaultTimeout(process.env.CLIP_PI === '1' ? 540000 : 240000)
   // Gate the shader response to prove that rendering assets can load in
   // parallel. Unsupported browsers must skip both heavy downloads.
   const firstAsset = Promise.withResolvers()

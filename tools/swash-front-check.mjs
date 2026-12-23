@@ -238,15 +238,40 @@ export async function checkSwashFront(page) {
         value=vec4(packedLift(d,.65),lipLift(d,.0,-.11,.65),
                    lipLift(d,.25,.11,.65),packedLift(d,0.));
       }
+      if(k==41){
+        // Cross a 12 mm dome, then resolve the same cap from farther away.
+        float u=float(i)/127.;
+        vec4 bead=vec4(.5+.5*u,.5,.003*(1.-u*u)/.007,.6);
+        value=vec4(bubbleSection(bead,.0015),bubbleSection(bead,.008));
+      }
+      if(k==42){
+        float rim=float(i)/127.;
+        vec2 full=capOpacity(.72,rim,1.,0.);
+        vec2 clear=capOpacity(.72,rim,1.,1.);
+        value=vec4(mix(full.x,1.,full.y),mix(clear.x,1.,clear.y),capOpacity(.72,rim,0.,0.));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 41)
+  const rows = await readProfiles(page, shader, 43)
+  for (let i = 0; i < 128; i++) {
+    const [hole, edge, far] = rows[41].slice(4 * i, 4 * i + 4)
+    assert(far === 0 && hole + edge <= 1.00001)
+    if (!i) assert(hole === 1 && edge === 0)
+    if (i) assert(hole <= rows[41][4 * i - 4])
+    if (i === 127) assert(hole === 0 && edge === 1)
+    const [filled, clear, sheet, rim] = rows[42].slice(4 * i, 4 * i + 4)
+    assert(Math.abs(filled - Math.max(.72, i / 127)) < 1e-5)
+    assert(Math.abs(clear - .12 * filled) < 1e-5)
+    assert(Math.abs(sheet - .72) < 1e-5 && Math.abs(rim - i / 127) < 1e-5)
+  }
   // A packed rim keeps its rounded profile through reversal.
   for (let i = 0; i < 128; i++) {
     const [held, falling, rising, empty] = rows[40].slice(4 * i, 4 * i + 4)
     assert(empty === 0 && falling === held && rising >= held)
     assert(Math.abs(held - lipLift(i * .001, 0, -.11, .65)) < 1e-6)
     if (i === 3) assert(held > .020)
+    if (i === 9) assert(held > .0319 && held <= .032)
+    if (i > 9) assert(held <= rows[40][4 * i - 4])
     if (i > 1 && i <= 8) {
       const prev = rows[40][4 * i - 4]
       assert(held > prev && held - prev < prev - rows[40][4 * i - 8])
@@ -323,10 +348,11 @@ export async function checkSwashFront(page) {
     else assert(packed > 0 && packed < litWall && litWall < hole)
     assert(dryAir === 0 && ebb === 0 && stall === 0)
     assert(Math.abs(lip - lipLift(i * .001, .25, .11, 0)) < 1e-6)
-    assert(lip >= 0 && lip <= 0.023001)
+    assert(lip >= 0 && lip <= 0.028001)
     if (!i || i >= 52) assert.equal(lip, 0)
     // A rounded outer face stands above the last few mm of liquid.
-    if (i === 3) assert(lip > .016)
+    if (i === 3) assert(lip > .020)
+    if (i === 9) assert(lip > .0279)
     if (i > 1 && i <= 8) {
       const prev = rows[27][4 * i - 4]
       assert(lip > prev && lip - prev < prev - rows[27][4 * i - 8])

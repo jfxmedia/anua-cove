@@ -441,3 +441,31 @@ test('a blocked lip divides along wet escape currents, retaining its base and lo
     }
   }
 })
+
+test('the loose end leaves a pinned bank on the first separating step and follows the faster outlet', () => {
+  for (const sign of [-1, 1]) {
+    const pool = sheet(0.018)
+    const { drift, model } = pool
+    const x = i + sign, z = i + sign * w
+    pool.solid[i - sign] = pool.solid[i - sign * w] = 1
+    model.depth[x] = model.depth[z] = 0.035
+    model.u[i] = model.v[i] = sign * 0.27
+    model.u[x] = sign * 0.62
+    model.v[z] = sign * 0.14
+    drift.lip[i] = 0.8
+    const original = structuredClone(model)
+    drift.bank(pool, dt)
+    const { nextDrawn: web, nextLip: lip } = drift
+    assert(web[x] > web[z] && web[z] > 0 && web[i] > web[x])
+    assert(lip[i] > lip[x] + lip[z] && lip[i] > web[i])
+    assert(Math.abs(lip[i] + lip[x] + lip[z] - 0.8) < 1e-6)
+    assert(web.every((amount, k) => amount >= 0 && amount <= lip[k]))
+    assert.deepEqual(structuredClone(model), original)
+    drift.reset()
+    drift.lip[i] = 0.8
+    model.depth[x] = 0
+    pool.solid[z] = 1
+    drift.bank(pool, dt)
+    assert.equal(lip[x] + lip[z] + web[x] + web[z], 0)
+  }
+})

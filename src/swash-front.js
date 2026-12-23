@@ -48,8 +48,11 @@ export function lipLift(depth, air, rise, lip) {
   const nose = 1 - Math.min(1, Math.max(0, (depth - 0.0005) / 0.008))
   const arc = Math.sqrt(1 - nose * nose)
   const advancing = smooth(0.006, 0.068, rise) * smooth(0.025, 0.19, air)
-  const fresh = advancing * (0.023 - 0.005 * smooth(0.0085, 0.02, depth)) * (1 - smooth(0.02, 0.052, depth))
-  const stack = 0.028 * arc * (1 - smooth(0.021, 0.066, depth))
+  // A single crest with a horizontal tangent where the circular nose
+  // meets the falling shoulder. The same roll seats bubbles and shadows.
+  const crown = 1 - smooth(0.0085, 0.02, depth)
+  const fresh = advancing * (0.018 + 0.010 * crown) * (1 - smooth(0.02, 0.052, depth))
+  const stack = (0.028 + 0.004 * crown) * arc * (1 - smooth(0.02, 0.066, depth))
   return Math.max(arc * fresh, stack * smooth(0.045, 0.57, lip))
 }
 
@@ -58,8 +61,11 @@ float lipArc(float depth){
  float nose=1.-clamp((depth-.0005)/.008,0.,1.);
  return sqrt(1.-nose*nose);
 }
+float lipCrown(float depth){
+ return 1.-smoothstep(.0085,.02,depth);
+}
 float packedLift(float depth,float lip){
- float stack=.028*lipArc(depth)*(1.-smoothstep(.021,.066,depth));
+ float stack=(.028+.004*lipCrown(depth))*lipArc(depth)*(1.-smoothstep(.02,.066,depth));
  return stack*smoothstep(.045,.57,lip);
 }
 `
@@ -70,7 +76,7 @@ export const lipLiftGLSL = `
 ${packedLiftGLSL}
 float lipLift(float depth,float air,float rise,float lip){
  float advancing=smoothstep(.006,.068,rise)*smoothstep(.025,.19,air);
- float shoulder=(.023-.005*smoothstep(.0085,.02,depth))*(1.-smoothstep(.02,.052,depth));
+ float shoulder=(.018+.010*lipCrown(depth))*(1.-smoothstep(.02,.052,depth));
  return max(lipArc(depth)*advancing*shoulder,packedLift(depth,lip));
 }
 `
@@ -79,15 +85,17 @@ export const filmShapeGLSL = `
 // Preserve the dense root of a stretched patch. Its thinner shoulders
 // open first. The sand shadow follows the same order of breakup.
 float lipLayers(float lip,float drawn){
- float pull=smoothstep(.13,.68,drawn);
- float core=smoothstep(.026,.30+.28*pull,lip);
- return core*(1.-.85*pull*(1.-smoothstep(.17,.52,lip)));
+ // Open the neck before the root. Interpolation across a single
+ // stretched cell must not turn both banks into one solid white patch.
+ float pull=smoothstep(.06,.58,drawn);
+ float core=smoothstep(.026,.30+.36*pull,lip);
+ return core*(1.-.91*pull*(1.-smoothstep(.23,.62,lip)));
 }
 // A loose tail thins towards its tip. Reserve the broad, continuous
 // cover for a substantial amount of stretched foam.
 float threadPacking(float lip,float drawn){
  float thread=lip*drawn;
- return .69*thread/(.0035+thread);
+ return .69*thread/(.007+thread);
 }
 // Convert the local air column to coverage before sampling the web.
 // Use the same rule on an incoming sheet and in backwash. Only air in
