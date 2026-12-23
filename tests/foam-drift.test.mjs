@@ -220,7 +220,7 @@ test('only the sampled coordinates extend across a moving wet edge', () => {
   const u = new Float32Array(n)
   const v = new Float32Array(n)
   const solid = new Uint8Array(n)
-  const pool = { w, h, solid, model: { depth, u, v } }
+  const pool = { w, h, dx: 0.09375, solid, model: { depth, u, v } }
   // A dry centre between two opposing currents. A rock above it must
   // contribute nothing even if the solver has stored a depth there.
   const centre = 7
@@ -382,5 +382,41 @@ test('a hidden handoff tapers sharp wet shear without exporting a pattern across
     if (i % w === 7) assert.equal(x[i], original[i])
     if (i % w && model.depth[i - 1]) assert(Math.abs(x[i] - x[i - 1]) < dx * 0.81)
     if (i >= w) assert(Math.abs(z[i] - z[i - w]) < dx * 0.41)
+  }
+})
+
+test('draining into a hollow stretches both visible paths without folding or changing the solve', () => {
+  const w = 9, h = 7, n = w * h, dx = 0.09375
+  const drift = new FoamDrift(n)
+  const depth = new Float32Array(n).fill(0.025)
+  const pool = { w, h, dx, solid: new Uint8Array(n), model: { depth } }
+  for (let i = 0; i < n; i++) {
+    const step = i % w + Math.floor(i / w) >= 7 ? dx : -dx
+    drift.fields[0][i] = 0.25 + step
+    drift.fields[1][i] = step
+    drift.fields[2][i] = step
+    drift.fields[3][i] = -0.125 + step
+  }
+  const original = drift.fields.map(field => field.slice())
+  const atlas = { width: w, data: new Uint8Array(8 * n) }
+  drift.write(atlas, 0, 0, pool)
+  assert.deepEqual(drift.fields, original)
+  for (let phase = 0; phase < 2; phase++) {
+    const at = (i, k) => {
+      const j = 4 * (i + phase * n) + 2 * k
+      return (256 * atlas.data[j] + atlas.data[j + 1] - 32768) / 16384
+    }
+    for (let k = 0; k < 2; k++) {
+      let shift = 0
+      for (let i = 0; i < n; i++) shift += at(i, k) - original[2 * phase + k][i]
+      assert(Math.abs(shift) < n / 32768)
+      assert(at(n - 1, k) - at(0, k) > dx)
+    }
+    for (let i = 0; i < n - w; i++) {
+      if (i % w === w - 1) continue
+      const a = dx + at(i, 0) - at(i + 1, 0), b = at(i, 0) - at(i + w, 0)
+      const c = at(i, 1) - at(i + 1, 1), d = dx + at(i, 1) - at(i + w, 1)
+      assert(a * d - b * c > 0.2 * dx * dx)
+    }
   }
 })

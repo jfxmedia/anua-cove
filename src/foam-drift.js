@@ -84,6 +84,39 @@ function relaxPath(x, z, depth, w, step) {
   }
 }
 
+// The live path can fold between handoffs when a thin front drains
+// into a hollow. Limit relative displacement in the sampled map only.
+// Equal opposite corrections preserve translation. With both edge
+// vectors below 0.32 cell, the displacement gradient norm is at most
+// sqrt(2) * 0.32, leaving room for the film to stretch without folding.
+function limitEdge(x, z, i, j, limit, squared) {
+  const a = x[i] - x[j], b = z[i] - z[j]
+  const length2 = a * a + b * b
+  if (length2 <= squared) return
+  const fraction = 0.5 * (1 - limit / Math.sqrt(length2))
+  x[i] -= fraction * a
+  z[i] -= fraction * b
+  x[j] += fraction * a
+  z[j] += fraction * b
+}
+
+function shapePaths(fields, depth, w, dx) {
+  const [ax, az, bx, bz] = fields
+  const limit = 0.32 * dx, squared = limit * limit
+  // Two pairs of opposing sweeps approximate the constraint.
+  // Skip dry gaps so a stranded patch never tugs the next arrival.
+  for (const stride of [1, w]) {
+    for (const sign of [1, -1, 1, -1]) {
+      for (let i = sign > 0 ? stride : depth.length - 1; i >= stride && i < depth.length; i += sign) {
+        const j = i - stride
+        if (depth[i] <= 0.0005 || depth[j] <= 0.0005 || (stride === 1 && i % w === 0)) continue
+        limitEdge(ax, az, i, j, limit, squared)
+        limitEdge(bx, bz, i, j, limit, squared)
+      }
+    }
+  }
+}
+
 export class FoamDrift {
   constructor(n) {
     this.contacts = []
@@ -535,7 +568,11 @@ export class FoamDrift {
     const { data, width } = atlas
     const { w, h, solid, model } = pool
     const { depth, u, v } = model
-    const [ax, az, bx, bz] = this.fields
+    // The next transport overwrites every scratch cell in both kernels.
+    const paths = this.next
+    for (let k = 0; k < 4; k++) paths[k].set(this.fields[k])
+    shapePaths(paths, depth, w, pool.dx)
+    const [ax, az, bx, bz] = paths
     const stride = 4 * (horizontal ? w : h * width)
     const steps = [-1, 1, -w, w]
     for (let row = 0; row < h; row++) {
