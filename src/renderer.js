@@ -223,8 +223,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
     const sample = benchmark ? benchmark.gpu?.sample(benchmark.elapsed) : autoSample
     sample?.mark('ripples')
     if (!flight) {
-      water.step(time, player)
-      boat.update(time)
+      water.step(time, player, boat)
     }
     const afterEffects = benchmark ? performance.now() : 0
     let show
