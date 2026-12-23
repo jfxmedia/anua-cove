@@ -58,6 +58,32 @@ function transport(d, i, sx, sz, fx, fz, delta, limit) {
   return here + delta + Math.max(-limit, Math.min(limit, shear))
 }
 
+// Limit inherited shear without dragging a clear cell along with the
+// foam. Each sweep can only shorten a component toward zero. Across
+// opposite flows both sides taper to within one step of zero.
+function shorten(value, neighbour, step) {
+  return value > 0
+    ? Math.min(value, Math.max(0, neighbour) + step)
+    : Math.max(value, Math.min(0, neighbour) - step)
+}
+
+function relaxPath(x, z, depth, w, step) {
+  // Sweep from both ends of each wet run. A coherent translation
+  // survives intact, even one much larger than the local cell size.
+  for (const stride of [1, w]) {
+    for (let i = stride; i < depth.length; i++) {
+      if (depth[i] <= 0.0005 || depth[i - stride] <= 0.0005 || (stride === 1 && i % w === 0)) continue
+      x[i] = shorten(x[i], x[i - stride], step)
+      z[i] = shorten(z[i], z[i - stride], step)
+    }
+    for (let i = depth.length - stride - 1; i >= 0; i--) {
+      if (depth[i] <= 0.0005 || depth[i + stride] <= 0.0005 || (stride === 1 && (i + 1) % w === 0)) continue
+      x[i] = shorten(x[i], x[i + stride], step)
+      z[i] = shorten(z[i], z[i + stride], step)
+    }
+  }
+}
+
 export class FoamDrift {
   constructor(n) {
     this.slip = new Float32Array(n)
@@ -399,7 +425,6 @@ export class FoamDrift {
       // A translating sheet keeps its bubble coordinates through the
       // handoff, even after the lip has spread out into a thin film.
       // Release them on a fast flush, burial or loss of surface air.
-      const tx = next[first], tz = next[first + 1]
       for (let i = 0; i < n; i++) {
         let keep = 0
         if (depth[i] > 0.0005 && depth[i] < tailDepth) {
@@ -410,31 +435,12 @@ export class FoamDrift {
             (1 - smooth(0.08, 0.58, pool.front?.[i] ?? 0)) *
             limit / Math.sqrt(Math.max(limit * limit, offset))
         }
-        tx[i] = keep * liveX[i]
-        tz[i] = keep * liveZ[i]
+        x[i] = keep * liveX[i]
+        z[i] = keep * liveZ[i]
       }
-      // Relax differential motion only on the hidden path. A wet
-      // neighbour may smooth a kink, a dry gap must separate patches.
-      // The transport pass below overwrites both scratch arrays.
-      for (let i = 0; i < n; i++) {
-        if (depth[i] <= 0.0005) {
-          x[i] = z[i] = 0
-          continue
-        }
-        const l = i % w && depth[i - 1] > 0.0005 ? i - 1 : i
-        const r = (i + 1) % w && depth[i + 1] > 0.0005 ? i + 1 : i
-        const b = depth[i - w] > 0.0005 ? i - w : i
-        const t = depth[i + w] > 0.0005 ? i + w : i
-        // Preserve a translation or linear shear exactly. Relax only
-        // the excess beyond half a cell from the neighbouring mean.
-        const ax = (tx[l] + tx[r] + tx[b] + tx[t]) * 0.25
-        const az = (tz[l] + tz[r] + tz[b] + tz[t]) * 0.25
-        const ex = tx[i] - ax, ez = tz[i] - az
-        const radius = 0.48 * dx
-        const scale = radius / Math.sqrt(Math.max(radius * radius, ex * ex + ez * ez))
-        x[i] = ax + scale * ex
-        z[i] = az + scale * ez
-      }
+      // Limit the strain of the hidden path only. A steep gradient
+      // stretches whole bubble groups into parallel streaks on retreat.
+      relaxPath(x, z, depth, w, 0.4 * dx)
       this.phase = half
     }
     if (this.transport) {

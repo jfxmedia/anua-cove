@@ -358,3 +358,29 @@ test('a moving remnant keeps one material origin through handoffs and flow rever
   assert.equal(drift.fields[0][4], 0)
   assert(drift.fields[2][4] > 0)
 })
+
+test('a hidden handoff tapers sharp wet shear without exporting a pattern across a dry gap', () => {
+  const w = 9, n = w * w, dx = 0.09375
+  const field = value => new Float32Array(n).fill(value)
+  const model = { n, u: field(0), v: field(0), depth: field(0.03), c: field(0.3) }
+  const drift = new FoamDrift(n)
+  for (let i = 0; i < n; i++) {
+    const col = i % w
+    if (col === 6) model.depth[i] = 0
+    drift.fields[2][i] = col < 3 ? -0.4 : 0.4
+    drift.fields[3][i] = i < 5 * w ? 0 : 0.4
+  }
+  const original = drift.fields[2].slice()
+  drift.advance({ model, w, dx, dt: 1 / 120, time: 0 })
+  const [x, z, visible] = drift.fields
+  for (let i = 0; i < n; i++) {
+    if (!model.depth[i]) {
+      assert.equal(x[i], 0)
+      continue
+    }
+    assert.equal(visible[i], original[i])
+    if (i % w === 7) assert.equal(x[i], original[i])
+    if (i % w && model.depth[i - 1]) assert(Math.abs(x[i] - x[i - 1]) < dx * 0.81)
+    if (i >= w) assert(Math.abs(z[i] - z[i - w]) < dx * 0.41)
+  }
+})
