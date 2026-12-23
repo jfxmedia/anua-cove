@@ -128,7 +128,7 @@ vec2 perforatedFilm(float load,float rank,float pixel){
  float crown=smoothstep(-blur,.98+blur,h);
  // Stacked bubbles scatter behind a top-layer opening. As the stack
  // drains the same ranked walls emerge in both the film and its shadow.
- float stack=smoothstep(.51,.88,load);
+ float stack=smoothstep(.86,.98,load);
  wall=mix(wall,1.,stack);
  crown=mix(crown,.79+.21*crown,stack);
  float resolve=1.-smoothstep(.012,.062,pixel);
