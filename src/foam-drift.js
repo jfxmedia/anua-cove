@@ -40,8 +40,10 @@ function fields(n) {
 }
 
 function writePair(data, j, x, z) {
-  const a = Math.round(32768 + 16384 * x)
-  const b = Math.round(32768 + 16384 * z)
+  // A fast roller can add to an inherited offset. Saturate at the
+  // atlas range instead of wrapping across four metres in one step.
+  const a = Math.max(0, Math.min(65535, Math.round(32768 + 16384 * x)))
+  const b = Math.max(0, Math.min(65535, Math.round(32768 + 16384 * z)))
   data[j] = a >> 8
   data[j + 1] = a & 255
   data[j + 2] = b >> 8
@@ -54,6 +56,32 @@ function transport(d, i, sx, sz, fx, fz, delta, limit) {
   const here = d[i]
   const shear = fx * (d[sx] - here) + fz * (d[sz] - here)
   return here + delta + Math.max(-limit, Math.min(limit, shear))
+}
+
+// Limit inherited shear without dragging a clear cell along with the
+// foam. Each sweep can only shorten a component toward zero. Across
+// opposite flows both sides taper to within one step of zero.
+function shorten(value, neighbour, step) {
+  return value > 0
+    ? Math.min(value, Math.max(0, neighbour) + step)
+    : Math.max(value, Math.min(0, neighbour) - step)
+}
+
+function relaxPath(x, z, depth, w, step) {
+  // Sweep from both ends of each wet run. A coherent translation
+  // survives intact, even one much larger than the local cell size.
+  for (const stride of [1, w]) {
+    for (let i = stride; i < depth.length; i++) {
+      if (depth[i] <= 0.0005 || depth[i - stride] <= 0.0005 || (stride === 1 && i % w === 0)) continue
+      x[i] = shorten(x[i], x[i - stride], step)
+      z[i] = shorten(z[i], z[i - stride], step)
+    }
+    for (let i = depth.length - stride - 1; i >= 0; i--) {
+      if (depth[i] <= 0.0005 || depth[i + stride] <= 0.0005 || (stride === 1 && (i + 1) % w === 0)) continue
+      x[i] = shorten(x[i], x[i + stride], step)
+      z[i] = shorten(z[i], z[i + stride], step)
+    }
+  }
 }
 
 export class FoamDrift {
@@ -394,20 +422,25 @@ export class FoamDrift {
       const other = first ^ 2
       const x = old[first], z = old[first + 1]
       const liveX = old[other], liveZ = old[other + 1]
-      // Let the hidden sample inherit a slow lip's pattern. A large
-      // offset beside a clear cell would fold the texture over itself.
-      // Limit inheritance to half a cell and relax on fast currents.
+      // A translating sheet keeps its bubble coordinates through the
+      // handoff, even after the lip has spread out into a thin film.
+      // Release them on a fast flush, burial or loss of surface air.
       for (let i = 0; i < n; i++) {
         let keep = 0
-        if (this.lip[i] > 0.004 && depth[i] < 0.12) {
+        if (depth[i] > 0.0005 && depth[i] < tailDepth) {
+          const supply = Math.max(this.lip[i], 3 * this.film[i], model.c?.[i] ?? 0)
           const offset = liveX[i] * liveX[i] + liveZ[i] * liveZ[i]
-          const limit = 0.48 * dx
-          keep = smooth(0.004, 0.066, this.lip[i]) * limit / Math.sqrt(Math.max(limit * limit, offset)) *
-            (1 - smooth(0.045, 0.36, u[i] * u[i] + v[i] * v[i]))
+          const limit = 0.6
+          keep = smooth(0.004, 0.055, supply) * (1 - smooth(0.12, tailDepth, depth[i])) *
+            (1 - smooth(0.08, 0.58, pool.front?.[i] ?? 0)) *
+            limit / Math.sqrt(Math.max(limit * limit, offset))
         }
         x[i] = keep * liveX[i]
         z[i] = keep * liveZ[i]
       }
+      // Limit the strain of the hidden path only. A steep gradient
+      // stretches whole bubble groups into parallel streaks on retreat.
+      relaxPath(x, z, depth, w, 0.4 * dx)
       this.phase = half
     }
     if (this.transport) {

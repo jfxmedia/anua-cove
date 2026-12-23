@@ -239,6 +239,7 @@ swellTest('native basin strips match JS through foam, dry sand and signed flow',
     if (!b.porous) continue
     assert.equal(typeof b.drift.transport, 'function')
     const reference = new FoamDrift(m.n)
+    reference.film.set(b.drift.film)
     for (let i = 0; i < m.n; i++) {
       b.drift.slip[i] = reference.slip[i] = (i % 5) / 25
       b.drift.lip[i] = reference.lip[i] = (i % 17) / 100

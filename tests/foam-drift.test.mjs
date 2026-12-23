@@ -166,7 +166,7 @@ test('an accelerating and reversing sheet moves only by the distance travelled',
   }
 })
 
-test('a slow lip keeps its cells on both hidden restarts and sheds them on a fast wave', () => {
+test('a lip survives fast translation and releases its cells under a breaking front', () => {
   const n = 9, dt = 1 / 120
   const depth = new Float32Array(n).fill(0.015)
   const u = new Float32Array(n), v = new Float32Array(n)
@@ -186,11 +186,14 @@ test('a slow lip keeps its cells on both hidden restarts and sheds them on a fas
   assert.equal(drift.fields[1][4], drift.fields[3][4])
   assert(drift.fields[1][4] < -0.026)
   v.fill(1.2)
+  pool.front = new Float32Array(n).fill(0.7)
   step(2)
   assert(Math.abs(drift.fields[1][4] - 1.2 * dt) < 1e-6)
   assert(drift.fields[3][4] < 0)
   v.fill(0)
-  drift.fields[0].fill(0.55)
+  pool.front.fill(0)
+  drift.fields[0].fill(0)
+  drift.fields[0][4] = 0.55
   step(3)
   assert(drift.fields[2][4] > 0 && Math.hypot(drift.fields[2][4], drift.fields[3][4]) < pool.dx / 2)
 })
@@ -331,4 +334,53 @@ test('a charged rock face sheds its film down the reversing current without movi
   assert.equal(film[i + 7], 0, 'overtaken by deeper water')
   drift.reset()
   assert(!film.some(Boolean))
+})
+
+test('a moving remnant keeps one material origin through handoffs and flow reversal', () => {
+  const n = 9, dt = 1 / 120
+  const field = value => new Float32Array(n).fill(value)
+  const model = { n, u: field(0), v: field(0), depth: field(0.03), c: field(0) }
+  const drift = new FoamDrift(n)
+  drift.film.fill(0.04)
+  let distance = 0
+  for (let j = 0; j < 180; j++) {
+    const speed = j < 60 ? 1 : -0.45
+    model.u.fill(speed)
+    drift.advance({ model, w: 3, dx: 0.09375, dt, time: j * dt })
+    distance += speed * dt
+    for (const field of [drift.fields[0], drift.fields[2]]) {
+      assert(Math.abs(field[4] - distance) < 1e-6)
+    }
+  }
+  model.u.fill(0)
+  drift.film.fill(0)
+  drift.advance({ model, w: 3, dx: 0.09375, dt, time: 2 * driftPeriod })
+  assert.equal(drift.fields[0][4], 0)
+  assert(drift.fields[2][4] > 0)
+})
+
+test('a hidden handoff tapers sharp wet shear without exporting a pattern across a dry gap', () => {
+  const w = 9, n = w * w, dx = 0.09375
+  const field = value => new Float32Array(n).fill(value)
+  const model = { n, u: field(0), v: field(0), depth: field(0.03), c: field(0.3) }
+  const drift = new FoamDrift(n)
+  for (let i = 0; i < n; i++) {
+    const col = i % w
+    if (col === 6) model.depth[i] = 0
+    drift.fields[2][i] = col < 3 ? -0.4 : 0.4
+    drift.fields[3][i] = i < 5 * w ? 0 : 0.4
+  }
+  const original = drift.fields[2].slice()
+  drift.advance({ model, w, dx, dt: 1 / 120, time: 0 })
+  const [x, z, visible] = drift.fields
+  for (let i = 0; i < n; i++) {
+    if (!model.depth[i]) {
+      assert.equal(x[i], 0)
+      continue
+    }
+    assert.equal(visible[i], original[i])
+    if (i % w === 7) assert.equal(x[i], original[i])
+    if (i % w && model.depth[i - 1]) assert(Math.abs(x[i] - x[i - 1]) < dx * 0.81)
+    if (i >= w) assert(Math.abs(z[i] - z[i - w]) < dx * 0.41)
+  }
 })

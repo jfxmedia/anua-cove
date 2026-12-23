@@ -439,3 +439,60 @@ test('mist is brief, coalesced and limited to the heaviest above-water impacts',
   haze.reset()
   assert.equal(haze.total, 0)
 })
+
+test('a patch fades through a clear cell and cannot relight in the next air pocket', () => {
+  const { pool, trails } = collision()
+  const p = trails.live[2]
+  for (let j = 0; j < 10; j++) trails.advance(pool, 1 / 60)
+  const peak = p.strength
+  pool.model.c.fill(0)
+  for (let j = 0; j < 6; j++) trails.advance(pool, 1 / 60)
+  assert(p.strength > 0 && p.strength < peak / 2)
+  const faded = p.strength
+  pool.model.c.fill(1)
+  trails.advance(pool, 1 / 60)
+  assert(p.strength <= faded)
+})
+
+test('the same collision drains early on exposed sand and outlasts its initial reserve afloat', () => {
+  function run(depth) {
+    const { pool, trails } = collision()
+    const p = trails.live[2]
+    pool.model.depth.fill(depth)
+    pool.permeability = new Float32Array(121).fill(1)
+    for (let j = 0; j < 90; j++) trails.advance(pool, 1 / 60)
+    assert(p.age >= p.life || !trails.live.includes(p))
+    const strength = p.strength
+    for (let j = 0; j < 120; j++) trails.advance(pool, 1 / 60)
+    assert(!trails.live.includes(p))
+    return strength
+  }
+  assert.equal(run(0.008), 0)
+  assert(run(0.06) > 0.5)
+})
+
+test('a raft slides along the last wet face and loses only the part swept into the bank', () => {
+  for (const barrier of ['rock', 'sand']) {
+    const { pool, trails } = collision()
+    const p = trails.live[2]
+    p.prev = null
+    p.x = 5.48
+    p.z = 5
+    trails.live = [p]
+    const { model } = pool
+    model.u.fill(0.48)
+    model.v.fill(0.12)
+    if (barrier === 'rock') pool.solid[61] = 1
+    else model.depth[61] = 0
+    trails.advance(pool, 1 / 60)
+    assert.equal(p.x, 5.48)
+    assert(p.z > 5 && p.strength > 0)
+    assert(p.coherence > 0.6 && p.coherence < 1)
+    model.u.fill(-0.3)
+    trails.advance(pool, 1 / 60)
+    assert(p.x < 5.48)
+    model.depth.fill(0)
+    trails.advance(pool, 1 / 60)
+    assert.equal(trails.live.length, 0)
+  }
+})
