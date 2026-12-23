@@ -937,7 +937,9 @@ void main(){
    // of it down the shallower shoulder, even on a weak arrival.
    float rush=inflow*max(toe.z,toe.w);
    float shoulder=inflow*smoothstep(.001,.008,column)*(1.-smoothstep(.01,.026,waterDepth));
-   float lipLoad=(.34+.45*mass+.14*microFilm.r)*max(rush,.42*shoulder);
+   // The feeding sheet fills the back of the nose. Vary relief here
+   // without cutting a row of windows between the crest and its wake.
+   float lipLoad=max(.89*rush,.76*shoulder)*(.92+.08*mass);
    supply+=lipLoad*(1.-supply)*smoothstep(.0,.12,supply);
    // Keep wakes and fresh rock splashes independent of beach drainage.
    webWeight=contactFilm*live*
@@ -999,7 +1001,9 @@ void main(){
    float shoulder=smoothstep(.14,.93,toe.z+.86*toe.w);
    float lobes=smoothstep(-.91,.42,webRank+.62*(mass-.5));
    float raised=smoothstep(.003,.016,frothHeight)*smoothstep(.025,.16,solved.x);
+   float packedNose=webWeight*smoothstep(.08,.44,max(packingAir,layers));
    float noseCover=sat(rolling*max(raised,max(inflow,layers))*shoulder)*(.84+.16*lobes);
+   noseCover=max(noseCover,packedNose*shoulder);
    density=max(density,noseCover);
    fringe=max(fringe,noseCover*(.91+.09*flecks));
    caps+=fill*(.12+.16*flecks)+.14*ivory;
@@ -1070,7 +1074,9 @@ void main(){
          vec4 flowCell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support,1.);
          cell=mix(flowCell,cell,smoothstep(.015,.45,bridge));
        }
-       foam*=1.-bridge;
+       // A thin released strand can open its own windows. A folded
+       // strand riding a stack shares the continuous foam underneath.
+       foam*=1.-bridge*(1.-backing);
        fringe=max(fringe,walls);
      }else cell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support,1.);
      cell=viewedBubble(cell,view,nearFilm*(.48+.52*height));
@@ -1179,7 +1185,7 @@ void main(){
  // A floating wall is visible over millimetres of retreating water.
  // Keep the bed intersection fade for the water itself, but don't
  // fade a surviving wall twice as the underlying sheet gets thin.
- float floatingWall=webWeight*exposure*(1.-inflow);
+ float floatingWall=webWeight*exposure*(1.-inflow*(1.-density));
  float wallAlpha=foam*smoothstep(.001,mix(.025,.008,floatingWall),thickness);
  float rimAlpha=min(1.,fringe)*min(1.,foamAmount);
  if(waterDepth<.036){

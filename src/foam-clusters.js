@@ -66,6 +66,7 @@ void main(){
   if(foam.w>0.){
     // One resolved dome on a wet strand. Deform its footprint at fixed
     // area with the same strain tensor as the surrounding film.
+    bank=leftArm.xy;
     vec2 e=.63*roll.xy;
     float r=parcel.w;
     float inv=inversesqrt(1.-dot(e,e));
@@ -165,7 +166,10 @@ void main(){
     float wall=1.-smoothstep(.05,.63,local.y);
     flash=pow(max(0.,dot(reflect(-ray,n),sun)),48.);
     scatter=.55+.43*wall;
-    alpha*=max(.055+.8*wall,.9*flash);
+    // Shared walls retract toward the edge of contact. The outer arc
+    // stays bright until one larger dome replaces the pair.
+    float opening=smoothstep(.12,.76,dot(local.xz,bank));
+    alpha*=max(.055+.91*wall,.9*flash)*(1.-opening);
   }else{
     // Keep fine cells locked to the tumbling water. Average the rims
     // once a pixel covers several bubbles, including distant breaks.
