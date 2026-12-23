@@ -184,6 +184,42 @@ static inline void fluxPair(double* a, double* b, Pair out, Pair in, bool vertic
     }
 }
 
+// Match FoamDrift.advance. The phase reset stays in JS. Keep double
+// intermediates through the shear limiter and round only at field stores.
+extern "C" void transport(int w, int n, double dt, double dx,
+    const double* depth, const double* u, const double* v, const float* slip,
+    const float* air, const float* rollX, const float* rollZ,
+    const float* ax, const float* az, const float* bx, const float* bz,
+    float* nextAX, float* nextAZ, float* nextBX, float* nextBZ) {
+    const double strain=.35*dx;
+    int rowEnd=w;
+    for(int i=0;i<n;i++){
+        if(i==rowEnd) rowEnd+=w;
+        if(depth[i]<=.0005){
+            nextAX[i]=nextAZ[i]=nextBX[i]=nextBZ[i]=0;
+            continue;
+        }
+        const double travel=dt*(1.+slip[i]);
+        double x=travel*u[i],z=travel*v[i];
+        if(air[i]>0){
+            const double follow=lo(.9,1.6*air[i]);
+            x+=follow*(dt*rollX[i]-x);
+            z+=follow*(dt*rollZ[i]-z);
+        }
+        const int a=x>0?i-1:i+1,b=z>0?i-w:i+w;
+        const int sx=a>=rowEnd-w && a<rowEnd && depth[a]>.0005?a:i;
+        const int sz=b>=0 && b<n && depth[b]>.0005?b:i;
+        const double fx=absd(x)/dx,fz=absd(z)/dx,limit=strain*(fx+fz);
+        const auto move=[&](const float* field,double delta){
+            const double here=field[i];
+            const double shear=fx*(field[sx]-here)+fz*(field[sz]-here);
+            return here+delta+hi(-limit,lo(limit,shear));
+        };
+        nextAX[i]=move(ax,x);nextAZ[i]=move(az,z);
+        nextBX[i]=move(bx,x);nextBZ[i]=move(bz,z);
+    }
+}
+
 // Identical face order and hydrostatic reconstruction to ShallowWater.
 // Preserve double precision, especially for almost dry cells.
 extern "C" int integrate(int w,int n,double dt,double dx,
@@ -303,6 +339,24 @@ extern "C" int integrate(int w,int n,double dt,double dx,
         }
     }
     for(int i=0;i<n;i++){
+        // Interior pairs share the constant drag law. Leave thin sheets,
+        // dry cells and the speed limiter to the scalar path.
+        if(i+1<n){
+            const Pair d=readPair(next+i);
+            if(wasm_i64x2_all_true((v128_t)(d>(surf?.055:1e-6)))){
+                const Pair a=readPair(qx+i)/d,b=readPair(qz+i)/d,vel=root(a*a+b*b);
+                const Pair floor={.002,.002},zero={0,0};
+                const Pair scale=1./(1.+dt*(.092+(.021*vel)/larger(floor,d)));
+                if(!wasm_v128_any_true((v128_t)(vel*scale>cap))){
+                    wasm_v128_store(depth+i,(v128_t)d);
+                    wasm_v128_store(c+i,(v128_t)larger(zero,readPair(mass+i)/d));
+                    wasm_v128_store(u+i,(v128_t)(a*scale));
+                    wasm_v128_store(v+i,(v128_t)(b*scale));
+                    ++i;
+                    continue;
+                }
+            }
+        }
         const double d=depth[i]=hi(0,next[i]);
         c[i]=d>0?hi(0,mass[i]/d):0;
         if(d<=1e-6){u[i]=v[i]=0;continue;}

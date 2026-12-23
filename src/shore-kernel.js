@@ -44,8 +44,10 @@ export function shoreKernel(s) {
     plan(b, ['bytes', 'waterline', 'shear', 'front'])
     if (b.porous) {
       plan(b, ['solid', 'crest', 'rise', 'breaking'])
-      plan(b.drift, ['film'])
-      plan(b.roller, ['air'])
+      plan(b.drift, ['film', 'slip'])
+      plan(b.roller, ['air', 'u', 'v'])
+      plan(b.drift.fields, [0, 1, 2, 3])
+      plan(b.drift.next, [0, 1, 2, 3])
     }
   }
   const bands = { train: waveTrain(), frame: new Float64Array(waveFrameLength) }
@@ -123,6 +125,16 @@ export function shoreKernel(s) {
   for (const b of surfaces) {
     b.texture.image.data = b.bytes
     const { depth, c, u, v } = b.model
+    if (b.porous) {
+      const { drift, roller } = b
+      const fixed = [depth, u, v, drift.slip, roller.air, roller.u, roller.v].map((a) => a.byteOffset)
+      // The two field sets trade places after every step, including on a moving grid.
+      const first = drift.fields
+      const a = first.map((f) => f.byteOffset), z = drift.next.map((f) => f.byteOffset)
+      drift.transport = () => drift.fields === first
+        ? api.transport(b.w, depth.length, b.dt, b.dx, ...fixed, ...a, ...z)
+        : api.transport(b.w, depth.length, b.dt, b.dx, ...fixed, ...z, ...a)
+    }
     const fields = [b.bytes, b.waterline, depth, c, b.shear, b.front, u, v]
     // A null film selects the rock pool, which only fills the first strip.
     const beach = b.porous ? [b.solid, b.drift.film, b.roller.air, b.crest, b.rise, b.breaking] : []

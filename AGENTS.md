@@ -2,6 +2,14 @@
 
 This is a public repository for the browser game and its build inputs. Keep the earlier Tidal Cove project separate. Prioritize a believable eye-level view in motion on Chrome for Galaxy S26 Ultra and ASUS G16. Target 30 and 60 FPS respectively, and report actual device evidence separately from software rendering.
 
+## Start here on the Pi
+
+The owner develops and tests with Codex CLI on the Pi. Read the clone-local `.private/README.md` when present, then the [Pi workflow](CONTRIBUTING.md#pi-development) and [architecture](docs/ARCHITECTURE.md). Keep the development checkout, pinned baseline, loopback server and capture profiles separate. Do not change homelab services, networking or other projects. Use the Pi for routine tests. The phone and laptop remain performance targets and need separate evidence only for device claims or explicit device tasks.
+
+- Trace a frame from `src/main.js` through `src/renderer.js` and `src/water.js`. Start shore work in `src/swash.js`, `src/tide-pool.js` and `src/shore-kernel.js`. Regenerate `src/shore-binary.js` from `native/shore.cpp` with `node tools/compile-shore.mjs`.
+- The profiler's **sand** is water over a fixed porous bed. See `src/foam-drift.js` for the moving lip, `src/swash-roller.js` for collisions, `src/runup-edge.js` for residue, `src/foam-trails.js` for lifted strands, `src/sand-vents.js` for pore air and `src/impressions.js` for footprints. Keep moving grains and deformable terrain distinct from these effects.
+- Watch Olivier St-Laurent’s [reference sequence](docs/SHORE-WATER-REFERENCE.md) from the local Toshiba recording first. Use the full recording clock, 2:06–2:15. Compare the same stone through retreat and the next arrival. The private guide has the file location. Keep media and local paths private.
+
 ## Required at the end of every task
 
 **Always push live at the end of every Anua Cove task.** The owner gives standing authorization to deploy the merged game and Worker to the existing production site. Apply this rule in every session without waiting for a separate “go live” request. Only an explicit owner instruction to hold a release overrides it.
@@ -13,7 +21,7 @@ For a direct “go live” request, publish merged work immediately. The owner t
 ## Minimize credit usage without losing quality
 
 - Apply this on every task. For questions, use current evidence when it answers the question. For changes, inspect the relevant code, diff and measurements. Keep logs local and summarize findings briefly. Always research water tasks as described below. Focus other research on decisions it can change. Use a short handoff when starting a fresh session.
-- During iteration, run focused checks for the behavior at risk. Include the real failing path, especially returning players and saved settings. Reserve the full suite for integration. Reuse passing results for identical inputs, build and settings. Repeat affected checks after a change, failure or inconclusive result. Keep required CI, privacy and device checks during development.
+- During iteration, run focused checks for the behavior at risk. Include the real failing path, especially returning players and saved settings. Reserve the full suite for integration. Reuse passing results for identical inputs, build and settings. Repeat affected checks after a change, failure or inconclusive result. Keep CI, privacy and applicable device checks during development.
 - Default to one representative view and one short normal-speed clip. Reuse a verified clip when the scene is unchanged. Add views or longer captures only for a specific risk or request. Keep the matched reference private.
 - Save work by removing repetition. Preserve the visual target, water physics, controls and PC and Android support. Batch related changes into one release at task completion.
 
@@ -64,7 +72,7 @@ Use one codebase, one browser build and one shared simulation. A player loading 
 3. **Load only the detail needed.** Evaluate compressed textures (KTX2), mesh levels of detail and cheaper distant foliage. Scale shadow and reflection cost, atmospheric effects and cosmetic particles while keeping nearby interactions and visible obstacles consistent.
 4. **Persist changes to the island.** Record changes such as felled trees, trampled plants and flooding against stable object IDs or terrain cells. Update affected collisions, shadows and local lighting together. Keep baked lighting for stable scenery and correct it locally where the world changes. Test loading the same changes across profiles.
 
-**Measure on both devices as you go.** Follow the [Android and Windows performance workflow](docs/performance/PLATFORMS.md) for comparisons and architecture decisions. Repeat the same **B** walk cold and after ten minutes. Also walk into and out of the shallows repeatedly to catch frame spikes. Target 60 FPS on ASUS G16 (16.7 ms per frame) and 30 FPS on Galaxy S26 Ultra (33.3 ms). Record adapter, profile, actual render size, mean and P95 frame times and stalls per the [measurement guide](docs/ARCHITECTURE.md#evidence-and-release). Confirm [current bottlenecks](docs/performance/WORKLOAD.md) before changing rendering quality or architecture. Preserve the high-quality reference.
+**For physical device studies, measure on both devices.** Follow the [Android and Windows performance workflow](docs/performance/PLATFORMS.md) for comparisons and architecture decisions. Repeat the same **B** walk cold and after ten minutes. Also walk into and out of the shallows repeatedly to catch frame spikes. Target 60 FPS on ASUS G16 (16.7 ms per frame) and 30 FPS on Galaxy S26 Ultra (33.3 ms). Record adapter, profile, actual render size, mean and P95 frame times and stalls per the [measurement guide](docs/ARCHITECTURE.md#evidence-and-release). Confirm [current bottlenecks](docs/performance/WORKLOAD.md) before changing rendering quality or architecture. Preserve the high-quality reference.
 
 ## Before handoff
 

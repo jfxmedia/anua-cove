@@ -305,3 +305,31 @@ test('rising water strikes an exposed face but never an empty water tile', () =>
   spray.reset()
   assert.equal(spray.contacts, 0)
 })
+
+test('stranded bubbles open gaps first on permeable sand without moving the high mark', () => {
+  const basin = { porous: true, permeability: [0, 1] }
+  const s = {
+    w: 8, spring: {}, sectors: { ranges: [{ start: 0, count: 4 }] },
+    cells: [0, 1, 4, 5].map((i) => ({
+      i, x: 0.1 * i, y: 0.05 + 0.01 * (i % 2), basin, poolIndex: i >> 2,
+    })),
+    flow: {}, data: new Uint8Array(24), front: new Uint8Array(24),
+    previousHeight: new Float64Array(6), foam: new Float32Array(6).fill(0.25),
+  }
+  indexRunup(s)
+  function step(k, level) {
+    s.front.fill(0)
+    s.previousHeight.fill(level)
+    holdRunup(s, k / 10, (k - 1) / 10)
+    const q = s.front
+    assert(Math.abs(q[3] - q[7]) <= 1 && Math.abs(q[19] - q[23]) <= 1)
+    return [q[3], q[19]]
+  }
+  for (let j = 0; j < 3; j++) step(j, 0.055)
+  const [a, b] = step(3, 0.055)
+  assert(a > 0 && a === b)
+  for (let j = 4; j < 15; j++) step(j, 0.04)
+  assert.deepEqual(step(15, 0.04), [a, 0])
+  for (let j = 16; j <= 25; j++) step(j, 0.04)
+  assert.deepEqual(step(26, 0.04), [0, 0])
+})

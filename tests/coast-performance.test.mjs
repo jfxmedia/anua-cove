@@ -7,6 +7,7 @@ import { autoResolution, readEffects, saveEffects } from '../src/resolution.js'
 import { sceneryVisibility } from '../src/visibility.js'
 import { Swash } from '../src/swash.js'
 import { ShallowWater } from '../src/shallow-water.js'
+import { FoamDrift } from '../src/foam-drift.js'
 import { binary } from '../src/shore-binary.js'
 import { shoreThread, shoreSchedule } from '../src/shore-worker.js'
 import { surveyThread } from '../src/survey-worker.js'
@@ -235,6 +236,22 @@ swellTest('native basin strips match JS through foam, dry sand and signed flow',
     b.bytes.fill(73)
     b.packSurface()
     assert.deepEqual(b.bytes, expected)
+    if (!b.porous) continue
+    assert.equal(typeof b.drift.transport, 'function')
+    const reference = new FoamDrift(m.n)
+    for (let i = 0; i < m.n; i++) {
+      b.drift.slip[i] = reference.slip[i] = (i % 5) / 25
+      b.drift.lip[i] = reference.lip[i] = (i % 17) / 100
+      b.roller.u[i] = Math.sin(i)
+      b.roller.v[i] = Math.cos(i)
+    }
+    // Both orders of the ping-pong fields across two phase resets.
+    for (let j = 0; j < 8; j++) {
+      b.time = 0.35 + j * 0.1
+      reference.advance(b)
+      b.drift.advance(b)
+      assert.deepEqual(b.drift.fields, reference.fields)
+    }
   }
 })
 

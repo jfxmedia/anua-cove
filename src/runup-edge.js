@@ -54,8 +54,12 @@ export function holdRunup(s, time, previous) {
     for (const tip of block.tips) {
       const { i, y, up } = tip
       const depth = level[i] - y
-      const gap = up.y - level[up.i]
       const wet = depth > 0
+      if (!wet && !tip.peak) {
+        tip.wet = false
+        continue
+      }
+      const gap = up.y - level[up.i]
       // A reset starts a new contact history even if the previous run
       // ended on a wet sample at this exact location.
       if (previous < 0) tip.wet = false
@@ -70,7 +74,12 @@ export function holdRunup(s, time, previous) {
           // Remember the air that reached the high mark. A foamy first
           // arrival can already be quite clear by the time it stalls.
           tip.air = Math.max(tip.peak ? tip.air : 0, foam[i])
-          tip.hold = 0.48 + 0.34 * smooth(0.01, 0.25, foam[i])
+          // A wet seal lasts longer on compact tracks. Sample the
+          // original patch once so the return flow cannot repaint it.
+          const cell = tip.cell
+          const pores = cell?.basin?.permeability?.[cell.poolIndex]
+          const drainage = pores === undefined ? 1 : 1.55 - 1.18 * pores
+          tip.hold = (0.48 + 0.34 * smooth(0.01, 0.25, foam[i])) * drainage
           tip.peak = reach
           tip.width = rimWidth(depth, gap, tip.step)
           tip.last = time

@@ -90,10 +90,10 @@ export class SurfaceRoller {
     for (let axis = 0; axis < 4; axis++) {
       const [step, x, z] = axes[axis]
       const l = i - step, r = i + step
+      if (supply[l] <= 0.012 || supply[r] <= 0.012) continue
       const a = u[l] * x + v[l] * z, b = -(u[r] * x + v[r] * z)
       if (a <= 0 || b <= 0 || solid[l] || solid[r] || min(weight[l], weight[r]) < 1) continue
       const foam = min(supply[l], supply[r])
-      if (foam <= 0.012) continue
       const h = min(depth[l], depth[r])
       if (h < 0.0025) continue
       const speed = opposedSpeed(a, b)

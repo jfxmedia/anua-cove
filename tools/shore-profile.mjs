@@ -79,6 +79,26 @@ for (const group of groups) {
     return dirty
   }
 }
+// Optional probes live only in this offline replay. Do not use an
+// instrumented run for headline comparisons. resolve includes packing.
+const stages = []
+if (process.env.SHORE_STAGES === '1') {
+  const { sand } = shore
+  function probe(owner, key, label = key) {
+    stages.push(label)
+    const update = owner[key]
+    owner[key] = function (...args) {
+      const begin = performance.now()
+      const result = update.apply(this, args)
+      current[label] = (current[label] ?? 0) + (performance.now() - begin)
+      return result
+    }
+  }
+  for (const key of ['boundary', 'infiltrate', 'whitewater', 'compress', 'resolve']) probe(sand, key)
+  for (const key of ['advance', 'spread', 'bank']) probe(sand.drift, key, 'drift.' + key)
+  probe(sand.model, 'advance', 'model')
+  probe(sand.trails, 'advance', 'trails')
+}
 const p = { x: Number(process.env.SHORE_X ?? 5.82), z: Number(process.env.SHORE_Z ?? 1.75) }
 const noop = () => {}
 const digest = createHash('sha256')
@@ -175,6 +195,11 @@ const report = {
   hour,
   ticks,
   all: stats(samples),
+  ...(stages.length && {
+    sandMeanMs: Object.fromEntries(stages.map((key) => [
+      key, +(samples.reduce((total, row) => total + (row[key] ?? 0), 0) / samples.length).toFixed(3),
+    ])),
+  }),
   full: stats(samples.filter((v) => v.full)),
   hash: digest.digest('hex'),
   waterContacts: spray.contacts,

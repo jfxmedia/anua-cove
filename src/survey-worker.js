@@ -189,7 +189,15 @@ export function surveyWorker(s, module, site, coeff, stride, train, phaseSize, c
       contact.changedDoses = impacts
       const next = new Uint8Array(s.nextFoam.buffer, s.nextFoam.byteOffset, 4 * size)
       for (const block of blocks) {
-        stage.set(new Uint8Array(packet.buffer, block.start, block.end - block.start))
+        const bytes = new Uint8Array(packet.buffer, block.start, block.end - block.start)
+        // A contiguous span can go straight to its final destination.
+        if (block.runs.length === 1) {
+          const { id, view, offset } = block.runs[0]
+          if (id === 8) next.set(bytes, offset)
+          else view.set(bytes)
+          continue
+        }
+        stage.set(bytes)
         for (const { id, part, view, offset } of block.runs) {
           if (id === 8) next.set(part, offset)
           else view.set(part)

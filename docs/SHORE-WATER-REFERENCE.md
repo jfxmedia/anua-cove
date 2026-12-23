@@ -2,7 +2,7 @@
 
 **The primary target is [2:06–2:15 in The Ultimate Physics Engine - Day at the Beach](https://youtu.be/8AB-Yu6yB_w?t=126) by Olivier St-Laurent.** Use this sequence as the visual goal for water dynamics on every Anua Cove beach. Track the little dark stone until the **next** wave crosses it. Stopping at 2:13 misses the collision.
 
-For the saved recording, search the owner's connected Drive for `Olivier` and open the video reference index. It maps the full 9:22 recording to seven parts. The separate 2:00–2:20 cut shows the primary shot at 6–15 seconds. Keep recordings, frames and private links out of Git, builds and public reports.
+On the Pi use the full recording on the mounted Toshiba storage. The clone-local `.private/README.md` gives the path and playback command. Locate it by video ID `8AB-Yu6yB_w` if renamed. Seek to 126 seconds in the 9:22 original. If the volume is unavailable, report the gap and use the observations below. Do not use cloud storage unless the owner requests it. Keep recordings, frames and private links out of Git, builds and public reports.
 
 ## Follow the lip through two arrivals
 

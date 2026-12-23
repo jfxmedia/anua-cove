@@ -3,11 +3,15 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { mkdir, mkdtemp, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { compareClips } from './compare-clips.mjs'
 import { launchGpu } from './browser.mjs'
 
 const beach = [-3.53, 0.48, -0.52, -1.27, -0.27]
 const shots = new Map([
   // [x, eye elevation, z, yaw, pitch], first simulation step, first frame, duration
+  ['pebble', [[-4.655, 0.955, -0.425, -0.65, -0.96], 1.3, 3.17, 3]],
+  ['runoff', [[-11.83, 1.78633, -1.56, -1.093, -0.745], 16.05, 18.85, 2.5]],
   ['shore', [beach, 1.3, 2.05, 3]],
   ['backwash', [beach, 1.3, 3.55, 3]],
   ['pools', [[11.58, 1.91, -0.52, 0.16, -0.82], 16.4, 18.65, 2.5]],
@@ -19,22 +23,24 @@ if (!names.length) names.push('shore')
 if (!names.every((name) => shots.has(name)) || new Set(names).size !== names.length) {
   throw Error('Choose distinct shots from ' + [...shots.keys()].join(', '))
 }
-const fps = 24
+const pi = process.env.CLIP_PI === '1'
+const fps = pi ? 8 : 24
 const limit = Number(process.env.CLIP_FRAMES ?? Number.MAX_SAFE_INTEGER)
 assert(Number.isSafeInteger(limit) && limit > 0, 'CLIP_FRAMES must be a positive integer')
-const viewport = { width: 768, height: 432 }
+const viewport = pi ? { width: 384, height: 216 } : { width: 768, height: 432 }
 const origin = 'http://127.0.0.1:' + Number(process.env.PORT || 3000)
 const route = '/?verify&start=rollers&stats=0'
 const hour = 12
 const encoders = execFileSync('ffmpeg', ['-hide_banner', '-encoders'], { encoding: 'utf8' })
 assert.match(encoders, /\blibx264\b/, 'Install FFmpeg with libx264 for local clips')
-await mkdir('captures', { recursive: true })
-const dir = await mkdtemp('captures/water-')
+const output = process.env.ANUA_OUTPUT || 'captures'
+await mkdir(output, { recursive: true })
+const dir = await mkdtemp(join(output, 'water-'))
 console.log(dir)
 const browser = await launchGpu()
 try {
   const page = await browser.newPage({ viewport, hasTouch: true, isMobile: true })
-  page.setDefaultTimeout(300000)
+  page.setDefaultTimeout(pi ? 540000 : 300000)
   const errors = []
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => {
@@ -52,12 +58,28 @@ try {
     })
     observer.observe(document, { attributes: true, subtree: true, attributeFilter: ['data-ready'] })
   })
+  const launched = performance.now()
   await page.goto(origin + route)
   await page.waitForFunction(() => document.body.dataset.ready || document.querySelector('#state a'))
   assert.deepEqual(errors, [])
   assert.equal(await page.getAttribute('body', 'data-ready'), 'true', 'The game could not start')
   await page.keyboard.press('m')
-  const settings = await page.evaluate(() => {
+  // Verification ignores saved settings. Set layers explicitly through
+  // the same inputs as a player and record the effective state.
+  const layers = {
+    waterSurface: true,
+    waterMesh: false,
+    waterParticles: false,
+    waterParticleEffects: true,
+  }
+  const settings = await page.evaluate((wanted) => {
+    for (const [id, checked] of Object.entries(wanted)) {
+      const input = document.getElementById(id)
+      if (input.checked !== checked) input.click()
+    }
+    const layers = Object.fromEntries(
+      Object.keys(wanted).map((id) => [id, document.getElementById(id).checked]),
+    )
     const ids = [
       'version',
       'resolution',
@@ -73,8 +95,11 @@ try {
         return [id, el.value || el.textContent]
       }),
     )
-    return { ...info, effects: anua.view.effects }
-  })
+    return { ...info, layers, effects: anua.view.effects }
+  }, layers)
+  assert.deepEqual(settings.layers, layers)
+  if (pi) assert.match(settings.driver, /swiftshader/i)
+  console.log(browser.version(), 'Time to settings (ms)', Math.round(performance.now() - launched))
   assert.match(settings.resolution, /WebGPU/)
   console.log(settings)
   await page.keyboard.press('Escape')
@@ -83,7 +108,9 @@ try {
     // Run the overlapping shots with the same water history, including
     // the switch from 30 Hz warm-up to the capture frame rate.
     const lead = name === 'backwash' ? shots.get('shore')[2] : start
-    const frames = Math.min(seconds * fps, limit)
+    // Piggyback single context frames on one expensive software startup.
+    const context = name !== names[0] && process.env.CLIP_CONTEXT === '1'
+    const frames = context ? 1 : Math.min(seconds * fps, limit)
     const path = dir + '/' + name
     await mkdir(path)
     await page.keyboard.press('r')
@@ -119,7 +146,7 @@ try {
       )
       assert.deepEqual(errors, [])
       await writeFile(path + '/' + String(i).padStart(4, '0') + '.png', Buffer.from(png, 'base64'))
-      if (i % 12 === 0) console.log(name, i, '/', frames)
+      if (i % (fps / 2) === 0) console.log(name, i, '/', frames)
     }
     const metadata = { settings, route, pose, hour, warm, lead, start, duration: frames / fps, fps, viewport }
     await writeFile(path + '.json', JSON.stringify(metadata, null, 2))
@@ -152,6 +179,11 @@ try {
       path + '.mp4',
     ])
     console.log(path + '.mp4')
+    if (name === names[0] && process.env.CLIP_BEFORE) {
+      const file = join(dir, 'comparison.mp4')
+      await compareClips(process.env.CLIP_BEFORE, path + '.json', file)
+      console.log(file)
+    }
   }
 } finally {
   await browser.close()
