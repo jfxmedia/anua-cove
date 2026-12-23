@@ -1,3 +1,4 @@
+import { fixedContacts } from './surface-contact.js'
 import { ridgeTrees } from './ridge-trees.js'
 import { easternForest } from './eastern-forest.js'
 import { trailFloor } from './trail-floor.js'
@@ -105,6 +106,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
   ridgeTrees(env, indirect.stampCrown)
   const updateFloor = trailFloor(world, env)
   const boat = moor(env, u)
+  const contacts = fixedContacts(swash, colliders)
   indexObstacles(colliders)
   const dome = skyDome(u)
   dome.layers.enable(2)
@@ -223,7 +225,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
     const sample = benchmark ? benchmark.gpu?.sample(benchmark.elapsed) : autoSample
     sample?.mark('ripples')
     if (!flight) {
-      water.step(time, player, boat)
+      water.step(time, player, boat, contacts)
     }
     const afterEffects = benchmark ? performance.now() : 0
     let show
@@ -435,6 +437,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
     water.reset()
     dew.reset()
     boat.reset()
+    contacts.reset()
     grit.reset()
     marks.reset()
     brush.reset()
