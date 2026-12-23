@@ -252,7 +252,7 @@ export class TidePool {
       this.front,
     ]
     const offset = az * w + ax
-    fields.push(this.bank.credit)
+    fields.push(this.bank.credit, this.trails.peeling)
     const balance = this.stats.exchange - model.volume()
     const survey = [model.bed, this.base, this.solid, this.permeability, this.inlets, this.drift.peaks]
     for (const field of [...fields, ...survey])
@@ -455,7 +455,7 @@ export class TidePool {
       }
       // A returning sheet can meet the next wave at nearly zero centre
       // speed. Only opposing components of two wet flows count.
-      let fold = 0,
+      let fold = 0, opposition = 0,
         contactAxis = -1
       const rise = (d - previousDepth[i]) / dt
       if (this.churn && rise > minRise && previousDepth[i] > 0.008)
@@ -502,6 +502,7 @@ export class TidePool {
         }
         fold =
           shallow * smooth(0.085, 0.315, squeeze) * smooth(0.015, 0.16, rise) * smooth(0.01, 0.035, d)
+        opposition = max(0, incoming) * max(0, returning)
         if (!sand) fold *= 0.65
         const loading = fold - front[i] > 0.13
         if (sand && loading && front[i] < 0.44 && fold >= 0.44) contactAxis = pair
@@ -574,7 +575,8 @@ export class TidePool {
       front[i] = d > (sand ? 0.006 : 0.01) ? max(fold, front[i] * drain) : 0
       const amount = (1 - c[i]) * min(1, dt * rate)
       c[i] = c[i] * decay + amount
-      if (this.trails.enabled && rise > 0.008) this.bank.feed(this, i, rise, closing, fold, amount, dt)
+      if (this.trails.enabled && rise > 0.008)
+        this.bank.feed(this, i, rise, closing, fold, amount, dt, opposition)
       this.stats.addedFoam += amount * d * this.dx * this.dx
     }
     // Spray consumes a half-open time interval per display frame. Retain

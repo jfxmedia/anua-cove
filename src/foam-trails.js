@@ -71,6 +71,7 @@ function marker(x, z, life, radius, prev, linked) {
     wash: undefined, dx: 0, dz: 0, coherence: 1,
     offsetX: undefined, offsetZ: undefined, cap: undefined, intact: 1,
     level: 0, seed: 0, cosX: 0, sinX: 0, cosZ: 0, sinZ: 0,
+    strand: false, grip: 0, vx: 0, vz: 0,
   }
 }
 
@@ -82,15 +83,59 @@ export class FoamTrails {
     this.dx = dx
     this.limit = compact ? 1350 : 2360
     this.enabled = true
+    this.peeling = new Float32Array(w * h)
     this.live = []
     this.reset()
   }
   reset() {
     this.live.length = 0
+    this.peeling.fill(0)
+    this.scatter = rng(55229)
     this.film?.begin()
     this.random = rng(571922)
     this.fizz = rng(74835)
     this.emitted = 0
+  }
+  // Accumulate the newly stretched fraction of a cell. Sample the
+  // separating current, favouring the faster outlet at a rock corner.
+  // These knots share the transported film's lifetime and rupture rules.
+  peel(pool, i, fresh, pin, pullX, pullZ) {
+    const { w, h, live, scatter } = this
+    const x = i % w, z = Math.floor(i / w)
+    if (x < 3 || x >= w - 3 || z < 3 || z >= h - 3 || live.length + 4 > this.limit) return
+    const { solid, model, drift, weight } = pool
+    const { depth, u, v } = model
+    const contact = pullX + pullZ > 0
+    const amount = this.peeling[i] + fresh * (contact ? 1 : 0.045)
+    // A loose seam needs more supply than a narrow root at a wall.
+    const packet = 0.003 + 0.049 * smooth(0.024, 0.19, drift.lip[i])
+    this.peeling[i] = amount % packet
+    if (amount < packet) return
+    const axis = contact ? scatter() * (pullX + pullZ) < pullX : Math.abs(u[i]) > Math.abs(v[i])
+    const dx = axis ? Math.sign(u[i]) : 0, dz = axis ? 0 : Math.sign(v[i])
+    const j = i + dx + dz * w
+    if (solid[j] || weight[j] < 1 || depth[j] <= depth[i] || depth[j] > 0.17) return
+    const side = 0.52 * (scatter() - 0.5)
+    const rootX = 0.34 * (solid[i + 1] - solid[i - 1]) - dz * side
+    const rootZ = 0.34 * (solid[i + w] - solid[i - w]) + dx * side
+    const width = 0.38 + 0.58 * smooth(0.05, 0.55, drift.lip[i])
+    const life = 0.75 + 1.25 * width
+    let prev = null
+    for (let k = 0; k < 4; k++) {
+      const t = k / 3
+      const along = t * (0.78 + 0.25 * scatter())
+      const px = x + (1 - t) * clamp(rootX, -0.44, 0.44) + dx * along - dz * side * t
+      const pz = z + (1 - t) * clamp(rootZ, -0.44, 0.44) + dz * along + dx * side * t
+      const p = marker(px, pz, life, 1.1 - 0.32 * t, prev, true)
+      p.strand = true
+      p.grip = pin * (1 - t) ** 2
+      p.wash = width * (1 - 0.36 * t)
+      p.dx = dx
+      p.dz = dz
+      live.push(p)
+      this.emitted++
+      prev = p
+    }
   }
   // Subdivide the actual crossing into knots at the local solver scale.
   // A coarse survey must not leave isolated dots a quarter metre apart.
@@ -236,6 +281,11 @@ export class FoamTrails {
     // Compression at the waterline leaves a narrow strip. A returning
     // film retains that aspect for longer than a turbulent impact.
     const relaxStrip = Math.exp(-dt / 1.12)
+    const damping = Math.exp(-dt * 12)
+    const drain = Math.exp(-dt * 4)
+    for (let i = 0; i < n; i++)
+      if (this.peeling[i])
+        this.peeling[i] = depth[i] > 0.0025 && pool.drift?.lip[i] ? this.peeling[i] * drain : 0
     let kept = 0
     for (const drop of live) {
       const { x, z } = drop
@@ -249,6 +299,17 @@ export class FoamTrails {
       if (a < 1 || a >= w - 2 || b < 1 || b >= h - 2) continue
       let xx = x + k * this.drift(u, a, b)
       let zz = z + k * this.drift(v, a, b)
+      if (drop.strand) {
+        // Only the wet root resists slip. A flush or a drained bank
+        // releases it permanently. Relative motion loads the links below.
+        const speed = u[cell] ** 2 + v[cell] ** 2
+        drop.grip = Math.min(drop.grip, smooth(0.018, 0.13, pool.drift.lip[cell]) *
+          (1 - smooth(0.14, 0.72, speed)))
+        xx += (x - xx) * drop.grip + dt * drop.vx
+        zz += (z - zz) * drop.grip + dt * drop.vz
+        drop.vx *= damping
+        drop.vz *= damping
+      }
       // A fresh raft folds over the slower sheet. Catch returning strands
       // at a live compression, leaving their along-crest motion intact.
       const young = roller && !drop.wash && drop.age < 0.36 ? 1 - smooth(0.12, 0.36, drop.age) : 0
@@ -381,6 +442,18 @@ export class FoamTrails {
           Math.min(c[a], c[b]) < 0.015
         ) drop.prev = null
         if (drop.prev && drop.liquid !== undefined) connectFilm(drop, prev, length, dt)
+        if (drop.strand && prev.strength && length > drop.rest &&
+          (drop.prev || wetLink(pool, px, pz, Math.round(xx), Math.round(zz), w))) {
+          // Apply equal and opposite tension for the next step. On
+          // rupture the last impulse stays with the newly free ends.
+          const load = Math.min(0.68, length - drop.rest)
+          const pull = (drop.prev ? 62 * dt : 4) * load / length
+          const fx = pull * (xx - prev.x), fz = pull * (zz - prev.z)
+          drop.vx -= fx
+          drop.vz -= fz
+          prev.vx += fx
+          prev.vz += fz
+        }
       }
       live[kept++] = drop
     }

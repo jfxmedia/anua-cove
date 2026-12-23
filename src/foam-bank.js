@@ -38,7 +38,7 @@ export class FoamBank {
   // also sweep existing bubbles together. A static white patch or a dry
   // cliff cannot replenish itself. Accumulate fractional parcels so a weak
   // source supplies fewer parcels of the same size.
-  feed(pool, i, rise, closing, fold, added, dt) {
+  feed(pool, i, rise, closing, fold, added, dt, opposition = 0) {
     const { model, w, dx, bounds, solid } = pool
     const { depth, c, u, v } = model
     const d = depth[i]
@@ -53,6 +53,14 @@ export class FoamBank {
     const volume = (0.58 * swept + 0.46 * fresh) * dx * dx * (1 - smooth(0.09, 0.19, d))
     if (!volume) return
     let remaining = this.credit[i] + volume
+    // A wall redirects only incident motion. A pair of opposing sheets
+    // can also eject foam even when the mean flow is nearly stationary.
+    const a = i + Math.sign(u[i]), b = i + w * Math.sign(v[i])
+    const surface = model.bed[i] + d
+    const hitX = wall && solid[a] && model.bed[a] > surface ? u[i] : 0
+    const hitZ = wall && solid[b] && model.bed[b] > surface ? v[i] : 0
+    const energy = max(fold * opposition, squeeze * (hitX * hitX + hitZ * hitZ))
+    const spray = 0.38 * smooth(0.16, 0.86, energy) * smooth(0.08, 0.42, rise)
     while (remaining >= packet && this.live.length < bankCapacity) {
       remaining -= packet
       const key = ++this.serial * 3
@@ -68,6 +76,18 @@ export class FoamBank {
       p.seed = sample(key + 2)
       p.liquid = packet * (0.28 - 0.15 * air)
       p.air = packet - p.liquid
+      // Divert part of this same bank into flight, never duplicate it.
+      p.up = 0
+      p.y = null
+      if (!solid[i] && sample(key ^ 0x51633e2d) < spray) {
+        const speed = min(1.58, sqrt(energy))
+        const angle = 2 * Math.PI * sample(key ^ 0x71df9b21)
+        const spread = speed * (0.18 + 0.48 * p.seed)
+        p.u += spread * Math.cos(angle) - hitX
+        p.v += spread * Math.sin(angle) - hitZ
+        p.up = sqrt(speed * speed - spread * spread)
+        p.y = surface
+      }
       this.live.push(p)
     }
     this.credit[i] = remaining % packet
@@ -132,7 +152,27 @@ export class FoamBank {
     head.fill(-1)
     let count = 0
     for (const p of live) {
-      const i = pool.index(p.x, p.z)
+      let i = pool.index(p.x, p.z)
+      if (p.y !== null) {
+        // Follow the ballistic arc until the moving surface catches it.
+        // An exposed rock or drained bed ends the flight.
+        p.x += dt * p.u
+        p.z += dt * p.v
+        p.y += dt * (p.up - 0.5 * gravity * dt)
+        p.up -= dt * gravity
+        i = pool.index(p.x, p.z)
+        if (i < 0 || weight[i] < 1 || (solid[i] && depth[i] < 0.001 && p.y <= bed[i])) {
+          this.spare.push(p)
+          continue
+        }
+        if (p.y > bed[i] + depth[i]) {
+          p.age += dt
+          live[count++] = p
+          continue
+        }
+        p.y = null
+        p.up = 0
+      }
       if (i < 0 || weight[i] < 1 || depth[i] < 0.001 || depth[i] > 0.25) {
         this.spare.push(p)
         continue
@@ -180,6 +220,7 @@ export class FoamBank {
     }
     live.length = count
     for (const p of live) {
+      if (p.y !== null) continue
       const i = p.cell
       const tip = pool.drift?.peaks[i] ?? 0
       const grip = smooth(0, 0.01, tip - depth[i])

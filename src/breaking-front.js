@@ -14,6 +14,7 @@ const batches = 10
 const particles = 512
 const capacity = particles * batches
 const pockets = 384
+const strandSlots = 2048
 const maxClusterCell = 0.125
 const { min, max, sqrt } = Math
 
@@ -46,13 +47,30 @@ function faceRelief(pool, p) {
   return faceScale * ((1 - v) * low + v * high)
 }
 
-// Spend only unused cluster slots on exposed bubbles in the moving web.
+// Sweep a bubbly neck between surviving caps. The cross section shrinks
+// with drainage and extension. Both ends ride the same water as the caps.
+function neck(clusters, at, p, x, y, z, cover, dx) {
+  const q = p.prev
+  const ax = (q.x - p.x) * dx, az = (q.z - p.z) * dx, ay = q.seat - y
+  const span = Math.hypot(ax, ay, az)
+  if (span < 0.004 || Math.abs(ay) > 0.5 * dx) return at
+  const stretch = max(1, span / (dx * p.rest))
+  const wet = min(p.liquid * p.packed, q.liquid * q.packed)
+  const radius = 0.011 * sqrt(wet * p.wash / stretch)
+  if (radius < 0.0012) return at
+  clusters.parcel.setXYZW(at, x + 0.5 * ax, y + 0.5 * ay, z + 0.5 * az, radius)
+  clusters.roll.setXYZW(at, ax / span, ay / span, az / span, p.seed)
+  clusters.foam.setXYZW(at, min(cover, q.cover), 1 + 0.56 * span / radius, 0, -2)
+  return at + 1
+}
+
 // The lens can move independently of the player, even while paused. Test
 // projected size with the current camera when compacting the draw.
 function surfaceCaps(pool, clusters, at) {
   const { model, bounds, dx } = pool
   for (const p of pool.trails.live) {
-    if (at >= capacity + pockets) break
+    if (at >= capacity + pockets + strandSlots) break
+    if (p.strand) p.cover = 0
     if (!p.cap || p.strength < 0.025) continue
     const x = bounds.left + dx * (p.x + 0.5)
     const z = bounds.south + dx * (p.z + 0.5)
@@ -88,6 +106,12 @@ function surfaceCaps(pool, clusters, at) {
     clusters.left.setXYZW(at, 0, 0, 0, 0)
     clusters.right.setXYZW(at, 0, 0, 0, 0)
     clusters.foam.setXYZW(at++, cover, p.liquid, lift, height)
+    if (p.strand) {
+      p.cover = cover
+      p.seat = y + lift
+      if (p.prev?.cover && at < capacity + pockets + strandSlots)
+        at = neck(clusters, at, p, x, p.seat, z, cover, dx)
+    }
   }
   return at
 }
@@ -98,6 +122,16 @@ function bankCaps(pool, clusters, at) {
   const { model, bank, dx, bounds } = pool
   for (const p of bank.live) {
     const { x, z, seed, height } = p
+    if (p.y !== null) {
+      const speed = Math.hypot(p.u, p.up, p.v)
+      const stretch = 1 + 0.74 * min(2, speed)
+      const radius = (0.003 + 0.007 * seed) / sqrt(stretch)
+      clusters.parcel.setXYZW(at, x, p.y, z, radius)
+      if (speed > 1e-6) clusters.roll.setXYZW(at, p.u / speed, p.up / speed, p.v / speed, seed)
+      else clusters.roll.setXYZW(at, 0, 1, 0, seed)
+      clusters.foam.setXYZW(at++, 0.86, stretch, 0, -2)
+      continue
+    }
     const i = pool.index(x, z)
     if (i < 0 || pool.weight[i] < 1 || model.depth[i] < 0.001) continue
     const depth = pool.sample(model.depth, x, z)
@@ -400,7 +434,7 @@ export function breakingFront(scene, shore, uniforms, sheets) {
     if (pool) sources.push((pool.churn = new BreakingFront(pool, trapped, false)))
   }
   const banks = sources.filter(({ pool }) => pool.bank)
-  const slots = capacity + pockets + (sheets?.capacity ?? 0) + banks.length * bankCapacity
+  const slots = capacity + pockets + strandSlots + (sheets?.capacity ?? 0) + banks.length * bankCapacity
   const clusters = foamClusters(scene, uniforms, slots)
   const p = new Float32Array(particles * 3)
   const gap = new Float32Array(particles)
@@ -541,6 +575,7 @@ export function breakingFront(scene, shore, uniforms, sheets) {
       // The fixed basin retains its last markers while it sleeps. Do
       // not spend the roaming beach's slots on those frozen positions.
       if (pool === shore.sand && shore.sectors?.cove === false) continue
+      if (pool === shore.roaming && !shore.windowActive) continue
       if (pool.sandVents) count = pool.sandVents.draw(pool, clusters, count, capacity + pockets)
       if (pool.porous && pool.trails) count = surfaceCaps(pool, clusters, count)
     }

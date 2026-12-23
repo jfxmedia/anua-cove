@@ -298,6 +298,11 @@ export class FoamDrift {
         const fresh = web - drawn[i]
         const x = i + Math.sign(u[i]), z = i + Math.sign(v[i]) * w
         const pullX = fresh * peelX, pullZ = fresh * peelZ
+        // Resolve the film where the two surface speeds actually diverge.
+        // The particles track this same coverage, never a second air source.
+        if (fresh > 0 && pool.trails?.enabled && (pullX || pullZ || (!contact && packed > 0.12))) {
+          pool.trails.peel(pool, i, fresh, pin, pullX, pullZ)
+        }
         if (pullX) nextLip[x] += pullX
         if (pullZ) nextLip[z] += pullZ
         left -= pullX + pullZ

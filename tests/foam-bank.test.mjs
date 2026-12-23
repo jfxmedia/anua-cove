@@ -155,3 +155,96 @@ test('saturated sources cannot exceed the geometry allocation or leak volume int
   feed()
   assert.deepEqual(bank.live[0], original)
 })
+
+test('separating flow draws a connected, narrowing web from a wet wall and tears it on retreat', () => {
+  const { pool, model, i } = channel()
+  const { trails, drift, w } = pool
+  const front = breakingFront(new Scene(), { sand: pool }, {})
+  drift.lip.fill(0)
+  drift.lip[i] = 0.8
+  pool.solid[i - 1] = 1
+  model.depth[i - 1] = 0
+  model.depth[i + 1] = 0.055
+  model.u[i] = 0.26
+  model.u[i + 1] = 0.85
+  const before = model.c.slice()
+  drift.bank(pool, dt)
+  assert.equal(trails.live.length, 4)
+  const [root, mid, , tip] = trails.live
+  assert(mid.prev === root && root.grip > 0 && !tip.grip)
+  const start = tip.x - root.x
+  for (let k = 0; k < 3; k++) trails.advance(pool, dt)
+  assert(tip.x - root.x > start)
+  pool.waterline.set(model.depth)
+  trails.paint(pool.bytes)
+  front.step(1, { x: 0, z: 0 })
+  front.cull()
+  const { foam, parcel } = front.mesh.geometry.attributes
+  const widths = []
+  for (let j = 0; j < front.mesh.geometry.instanceCount; j++)
+    if (foam.getW(j) === -2) widths.push(parcel.getW(j))
+  // The middle is pulled hardest. The tip has entered slower water.
+  assert.equal(widths.length, 3)
+  assert(widths[1] < widths[0] && widths[1] < widths[2])
+  // The last link fails while both ends still float. Recompression
+  // cannot repair a broken wall.
+  assert(tip.prev)
+  tip.x = tip.prev.x + 3.3 * tip.rest
+  model.u.fill(0)
+  trails.advance(pool, dt)
+  assert.equal(tip.prev, null)
+  assert(tip.vx < 0)
+  tip.x = mid.x
+  trails.advance(pool, dt)
+  assert.equal(tip.prev, null)
+  assert.deepEqual(model.c, before)
+  assert(root.x > i % w - 0.5)
+  pool.setParticles(false)
+  assert(!trails.peeling.some(Boolean) && !trails.live.length)
+  pool.dispose()
+})
+
+test('a still bank, dry exit or disabled particles cannot draw new links', () => {
+  for (const mode of ['still', 'dry', 'disabled']) {
+    const { pool, model, i } = channel()
+    pool.drift.lip.fill(0)
+    pool.drift.lip[i] = 0.85
+    pool.solid[i - 1] = 1
+    model.depth[i + 1] = mode === 'dry' ? 0 : 0.07
+    if (mode !== 'still') {
+      model.u[i] = 0.31
+      model.u[i + 1] = 0.88
+    }
+    if (mode === 'disabled') pool.setParticles(false)
+    pool.drift.bank(pool, dt)
+    assert.equal(pool.trails.live.length, 0, mode)
+    pool.dispose()
+  }
+})
+
+test('a strong collision lifts part of the bank, then gravity returns it to the moving surface', () => {
+  for (const mode of ['parallel', 'opposing', 'wall', 'submerged']) {
+    const { pool, model, bank, i } = channel()
+    const wall = mode === 'wall' || mode === 'submerged'
+    if (wall) {
+      pool.solid[i + 1] = 1
+      model.bed[i + 1] = mode === 'wall' ? 0.15 : 0.012
+    }
+    model.u[i] = 1.2
+    const before = model.depth.slice()
+    bank.feed(pool, i, 0.6, 5, 0.9, 0.83, dt, mode === 'opposing' ? 1 : 0)
+    const lifted = bank.live.filter(p => p.y !== null)
+    assert(lifted.length < bank.live.length)
+    assert.equal(!!lifted.length, mode === 'opposing' || mode === 'wall')
+    if (lifted.length) {
+      const drop = lifted[0], up = drop.up
+      bank.advance(pool, dt)
+      assert(drop.y > model.depth[i] && drop.up < up)
+      for (let k = 0; k < 12; k++) bank.advance(pool, dt)
+      assert(!bank.live.some(p => p.y !== null))
+      assert(bank.live.includes(drop) && drop.height > 0)
+    }
+    assert.deepEqual(model.depth, before)
+    pool.dispose()
+  }
+})
