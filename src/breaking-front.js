@@ -118,10 +118,11 @@ function bankCaps(pool, clusters, at) {
     // A wide, low base overlaps the adjacent rafts even when looking
     // along the bank. The column compacts as the stack grows deeper.
     const thick = wet * 0.066 * height / (height + 0.048)
-    const lift = seat + 0.34 * thick
+    const slope = wet * 0.066 * 0.048 / ((height + 0.048) ** 2)
+    const lift = seat + 0.47 * thick
     clusters.parcel.setXYZW(at, x, y + lift, z, radius)
     clusters.roll.setXYZW(at, p.u, p.v, speed, seed)
-    clusters.left.setXYZW(at, p.shade, p.liquid / p.volume, 0, 0)
+    clusters.left.setXYZW(at, p.shade, p.liquid / p.volume, slope * p.slopeX, slope * p.slopeZ)
     clusters.right.setXYZW(at, 0, 0, 0, 0)
     clusters.foam.setXYZW(at++, cover, thick, lift, -3)
   }

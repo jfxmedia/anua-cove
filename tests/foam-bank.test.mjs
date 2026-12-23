@@ -61,11 +61,20 @@ test('a squeezed pair thickens, sheds liquid downhill and conserves pair momentu
   Object.assign(p, { x: 0, z: 0, level: 0.012 })
   Object.assign(q, { x: 0.015, z: 0, level: 0.005 })
   for (const a of [p, q])
-    Object.assign(a, { ax: 0, az: 0, volume: a.liquid + a.air, height: 0, shade: 0 })
+    Object.assign(a, {
+      ax: 0,
+      az: 0,
+      volume: a.liquid + a.air,
+      height: 0,
+      shade: 0,
+      slopeX: 0,
+      slopeZ: 0,
+    })
   const before = p.liquid + q.liquid
   const high = p.liquid
   bank.join(p, q, dt)
   assert(p.ax < 0 && q.ax > 0)
+  assert(p.slopeX > 0 && q.slopeX < 0 && !p.slopeZ && !q.slopeZ)
   assert(Math.abs(p.volume * p.ax + q.volume * q.ax) < 1e-12)
   assert(p.height > 0 && q.height > 0 && q.shade > 0)
   assert(p.liquid < high && Math.abs(p.liquid + q.liquid - before) < 1e-14)

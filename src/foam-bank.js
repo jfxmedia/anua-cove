@@ -86,6 +86,13 @@ export class FoamBank {
     const w = weight * weight * weight
     p.height += kernel * w * q.volume
     q.height += kernel * w * p.volume
+    // Differentiate the same kernel to reconstruct the whole bank's
+    // slope. Opposing neighbours cancel across the top of a ridge.
+    const gradient = (6 * kernel * weight * weight) / (reach * reach)
+    p.slopeX += gradient * x * q.volume
+    p.slopeZ += gradient * z * q.volume
+    q.slopeX -= gradient * x * p.volume
+    q.slopeZ -= gradient * z * p.volume
     // Crowded bubbles resist overlap. Wet films hold neighbours
     // together until the local strain takes them out of contact.
     const wet = min(p.liquid / p.volume, q.liquid / q.volume)
@@ -148,7 +155,7 @@ export class FoamBank {
       p.volume = p.air + p.liquid
       p.level = bed[i] + depth[i] + (p.height ?? 0)
       p.height = kernel * p.volume
-      p.shade = p.ax = p.az = 0
+      p.slopeX = p.slopeZ = p.shade = p.ax = p.az = 0
       const bin =
         1 +
         Math.floor((p.x - bounds.left) / reach) +

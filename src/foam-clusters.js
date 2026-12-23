@@ -28,11 +28,18 @@ void main(){
     vec3 along=vec3(flow.x,0.,flow.y);
     vec3 across=vec3(-flow.y,0.,flow.x);
     vec3 up=vec3(0.,1.,0.);
-    vec3 scale=vec3(stretch*parcel.w,max(.001,.81*foam.y),parcel.w/stretch);
+    vec3 scale=vec3(stretch*parcel.w,max(.001,.65*foam.y),parcel.w/stretch);
     mat3 basis=mat3(along,up,across);
-    point=parcel.xyz+basis*(position*scale);
+    vec3 offset=basis*(position*scale);
+    // A cap on the flank follows the shared slope. Limit the tilt
+    // of a thin margin so its lower edge still reaches the water.
+    vec2 slope=leftArm.zw;
+    slope*=min(1.,.65*scale.y/max(.0001,scale.x*length(slope)));
+    offset.y+=dot(offset.xz,slope);
+    point=parcel.xyz+offset;
     gradient=basis*(position/scale);
-    local=position*parcel.w;
+    gradient.xz-=slope*gradient.y;
+    local=vec3(offset.x,position.y*parcel.w,offset.z);
     vec4 p=projectionMatrix*viewMatrix*vec4(point,1.);
     density=foam.x*smoothstep(.07,.32,p.w);
     bank=leftArm.xy;
@@ -142,11 +149,11 @@ void main(){
     // Deeper wet layers scatter through the openings of the top film.
     // Dry margins reveal single cap walls, then transparent water.
     float wet=smoothstep(.025,.2,bank.y);
-    float fill=smoothstep(.13,.93,alpha)*(.37+.27*wet);
-    float skyGap=1./(1.+.15*bank.x);
-    scatter=(.91+.09*seed)*mix(.66,1.,skyGap)*caps.y;
+    float fill=smoothstep(.13,.93,alpha)*(.16+.15*wet);
+    float skyGap=1./(1.+.22*bank.x);
+    scatter=(.78+.12*seed)*mix(.62,1.,skyGap)*caps.y;
     flash=caps.z*skyGap;
-    alpha*=mix(caps.x,1.,fill)*smoothstep(.02,.56,dot(n,ray));
+    alpha*=mix(caps.x,1.,fill)*smoothstep(.06,.78,dot(n,ray))*.88;
   }else if(dome>0.){
     // A translucent window above the water with a strongly scattering
     // contact ring. Allow direct sun to shine even on the clear centre.
