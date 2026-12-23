@@ -333,3 +333,35 @@ test('stranded bubbles open gaps first on permeable sand without moving the high
   for (let j = 16; j <= 25; j++) step(j, 0.04)
   assert.deepEqual(step(26, 0.04), [0, 0])
 })
+
+test('drainage changes exposed sand coverage without draining the water history twice', () => {
+  const basin = { porous: true, permeability: [0, 1], solid: [0, 0], weight: [1, 1] }
+  const s = {
+    w: 8, spring: {}, sectors: { ranges: [{ start: 0, count: 4 }] },
+    cells: [0, 1, 4, 5].map((i) => ({
+      i, x: 0.1 * i, y: 0.1 + 0.01 * (i % 2), basin, poolIndex: i >> 2,
+    })),
+    flow: {}, data: new Uint8Array(24), front: new Uint8Array(24),
+    wet: new Float32Array(6).fill(0.9), film: new Float32Array(6).fill(0.5),
+    previousHeight: new Float64Array(6), foam: new Float32Array(6),
+  }
+  indexRunup(s)
+  const history = [s.film.slice(), s.wet.slice()]
+  holdRunup(s, 0.1, 0)
+  assert(s.front[0] > 200 && s.front[16] < 90)
+  assert(s.data[0] > s.data[16] && s.data[16] > s.front[16])
+  const maps = [s.data.slice(), s.front.slice()]
+  holdRunup(s, 0.2, 0.1)
+  assert.deepEqual([s.data, s.front], maps)
+  assert.deepEqual([s.film, s.wet], history)
+  for (const skip of ['wet', 'rock', 'boundary']) {
+    s.front.fill(71)
+    s.data.fill(84)
+    s.previousHeight.fill(skip === 'wet' ? 0.12 : 0)
+    basin.solid.fill(+(skip === 'rock'))
+    basin.weight.fill(+(skip !== 'boundary'))
+    holdRunup(s, 0.3, 0.2)
+    assert.equal(s.front[16], 71)
+    assert.equal(s.data[16], 84)
+  }
+})

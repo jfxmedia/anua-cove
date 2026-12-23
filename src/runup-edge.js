@@ -44,6 +44,26 @@ export function indexRunup(s) {
   }
 }
 
+// Convert surface film and longer-lived pore moisture to visible
+// coverage after each shore solve. Scale the exposed fraction by the
+// same 2–8 mm/s infiltration range as TidePool. These are optical
+// estimates. Never reapply them to the water budget or wetting history.
+function exposeSand(s, cell, depth) {
+  const pool = cell?.basin
+  if (!pool?.porous || !s.film) return
+  const k = cell.poolIndex, i = cell.i
+  if (pool.solid[k] || !pool.weight[k] || !s.wet[i]) return
+  const pores = pool.permeability[k]
+  const exposed = pool.weight[k] * smooth(0, 0.012, -depth) * smooth(0, 0.07, cell.y)
+  const film = s.film[i]
+  const drainage = (0.002 + 0.006 * pores) / 0.005
+  const cover = film / (film + (1 - film) * drainage * drainage)
+  // A draining surface loses its mirror first. Damp grains still
+  // darken the bed between streaks, even after the free water is gone.
+  s.front[4 * i] = Math.round(255 * (film + exposed * (cover - film)))
+  s.data[4 * i] = Math.round(255 * s.wet[i] * (1 - 0.38 * exposed * pores * (1 - cover)))
+}
+
 // Run after both solver paths. The foam itself keeps flowing downhill.
 // Only the furthest crossing can leave a stationary rim on the sand.
 export function holdRunup(s, time, previous) {
@@ -55,6 +75,7 @@ export function holdRunup(s, time, previous) {
       const { i, y, up } = tip
       const depth = level[i] - y
       const wet = depth > 0
+      if (!wet) exposeSand(s, tip.cell, depth)
       if (!wet && !tip.peak) {
         tip.wet = false
         continue
