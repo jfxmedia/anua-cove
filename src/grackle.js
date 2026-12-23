@@ -26,11 +26,11 @@ function material(u){
   float incidence=max(0.,dot(N,sun));
   float light=visibility(p,N);
   float angle=sat(dot(N,normalize(v+sun)));
-  vec3 violet=vec3(.11,.025,.23),blue=vec3(.022,.13,.24),green=vec3(.025,.16,.11);
+  vec3 violet=vec3(.075,.016,.16),blue=vec3(.014,.065,.15),green=vec3(.012,.073,.046);
   vec3 sheenColor=mix(mix(violet,blue,smoothstep(.38,.85,angle)),green,smoothstep(.85,1.,angle)*.52);
   float gloss=pow(sat(dot(N,normalize(v+sun))),8.);
   vec3 col=c*(ambient*.65+direct*incidence*light);
-  col+=iridescence*sheenColor*(.28*ambient+direct*light*incidence*(.24+.76*gloss));
+  col+=iridescence*sheenColor*(.13*ambient+direct*light*incidence*(.10+.60*gloss));
   col+=direct*light*incidence*gloss*.035;
   gl_FragColor=vec4(storeLight(mist(col,p)),1.);
  }`})
@@ -89,18 +89,18 @@ function joint(parent,x=0,y=0,z=0){
 export function grackleRig(world,u){
  const m=material(u),root=joint(world),body=joint(root,0,.085,0)
  root.name='Carib grackle'
- mesh([ellipsoid([0,.005,.006],[.034,.039,.068],back,.78,-.16),
- ellipsoid([0,.018,.037],[.027,.034,.041],black,.65,-.39)],m,body,'Torso')
- const head=joint(body,0,.058,.048)
- const features=[ellipsoid([0,0,0],[.027,.028,.033],headColor,1),
- tapered(V(0,-.007,.022),V(0,-.012,.061),.009,.0016,beak)]
+ mesh([ellipsoid([0,.010,.002],[.027,.028,.065],back,.72,-.28),
+ ellipsoid([0,.029,.040],[.020,.034,.033],black,.59,-.49)],m,body,'Torso')
+ const head=joint(body,0,.055,.052)
+ const features=[ellipsoid([0,0,0],[.022,.024,.025],headColor,1),
+ tapered(V(0,-.006,.021),V(0,-.010,.064),.0072,.0013,beak)]
  for(const s of [-1,1]){
-  features.push(ellipsoid([s*.025,.005,.009],[.0054,.0055,.0062],[.64,.52,.18]))
-  features.push(ellipsoid([s*.029,.005,.010],[.0028,.0031,.0031],[.004,.004,.004]))
+  features.push(ellipsoid([s*.0205,.005,.009],[.0048,.0049,.0053],[.64,.52,.18]))
+  features.push(ellipsoid([s*.024,.005,.010],[.0024,.0028,.0028],[.004,.004,.004]))
  }
  mesh(features,m,head,'Head and bill')
  const tail=joint(body,0,.004,-.048),tailParts=[]
- for(let i=-3;i<=3;i++)tailParts.push(feather(V(i*.002,0,0),V(i*.0055,-.018,-.102+Math.abs(i)*.005),.0085,black,.62))
+ for(let i=-3;i<=3;i++)tailParts.push(feather(V(i*.002,0,0),V(i*.0065,-.028,-.108+Math.abs(i)*.006),.009,black,.62))
  mesh(tailParts,m,tail,'Tail')
  const wings=[]
  for(const s of [-1,1]){
@@ -137,8 +137,8 @@ export function grackleRig(world,u){
   body.position.y=.085+(flying?0:(1-Math.abs(Math.cos(gait)))*.007*vigor)
   body.rotation.set(b.pitch+(b.state==='peck'?.38*Math.sin(Math.PI*clamp(b.age/b.decision)):0),0,b.bank)
   head.rotation.set(-b.headPitch-b.pitch*.65,b.headYaw,0)
-  head.position.z=.048+(flying?0:.004*Math.cos(gait*2)*vigor)
-  tail.rotation.x=flying?-.22+.19*Math.sin(phase):.13+.032*Math.sin(b.age*7)
+  head.position.z=.052+(flying?0:.004*Math.cos(gait*2)*vigor)
+  tail.rotation.x=flying?-.22+.19*Math.sin(phase):-.13+.032*Math.sin(b.age*7)
   for(const {s,shoulder,elbow,wrist} of wings){
    const pulse=Math.sin(phase),up=Math.max(0,pulse)
    // Shoulder sweeps, distal wrist retracts on recovery; a slight time
