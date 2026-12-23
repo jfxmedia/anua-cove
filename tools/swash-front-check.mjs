@@ -250,10 +250,24 @@ export async function checkSwashFront(page) {
         vec2 clear=capOpacity(.72,rim,1.,1.);
         value=vec4(mix(full.x,1.,full.y),mix(clear.x,1.,clear.y),capOpacity(.72,rim,0.,0.));
       }
+      if(k==43){
+        // The same transparent cap sits above clear water, a single
+        // thread or multiple layers. Empty channels must stay clear.
+        float air=float(i)/127.;
+        float backing=foamBacking(air,0.,1.);
+        value=vec4(capOpacity(1.,0.,1.,1.-backing).x,foamBacking(air,1.,0.),
+                   foamBacking(0.,air,1.),foamBacking(air,0.,.1));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 43)
+  const rows = await readProfiles(page, shader, 44)
   for (let i = 0; i < 128; i++) {
+    const [opacity, gap, roll, thread] = rows[43].slice(4 * i, 4 * i + 4)
+    assert(gap === 0 && thread === 0)
+    assert(Math.abs(opacity - (.12 + .88 * roll)) < 1e-5)
+    if (i < 20) assert(roll === 0)
+    if (i > 72) assert(roll === 1)
+    if (i) assert(opacity >= rows[43][4 * i - 4])
     const [hole, edge, far] = rows[41].slice(4 * i, 4 * i + 4)
     assert(far === 0 && hole + edge <= 1.00001)
     if (!i) assert(hole === 1 && edge === 0)

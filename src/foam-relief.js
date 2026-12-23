@@ -39,6 +39,12 @@ vec2 bubbleSection(vec4 bead,float pixel){
  float rim=smoothstep(.14,.39,bead.a)*smoothstep(.08,.46,length(domeSlope(bead)));
  return vec2(window,rim*(1.-window));
 }
+// Light passing through a cap meets more bubbles in a packed foam
+// bank. Only close the cap itself. The drainage field still decides
+// where the whole layer ends and water shows through the wider gaps.
+float foamBacking(float packing,float roll,float covered){
+ return smoothstep(.16,.56,max(packing,roll))*smoothstep(.12,.74,covered);
+}
 // The crest draws over the moving sheet. In the solved swash these
 // are the same bubbles. Solve rim + (1 - rim) * base = max(rim, wall)
 // so overlap cannot fill the opening or darken the contact twice.
