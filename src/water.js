@@ -899,7 +899,7 @@ void main(){
  float area=dx.x*dy.y-dx.y*dy.x;
  float cellPixel=max(.46*pixelWidth,sqrt(abs(area)));
  float nearFilm=1.-smoothstep(.0025,.009,cellPixel);
- float fringe=0.,density=0.;
+ float fringe=0.,density=0.,windowCover=0.;
  vec3 carried=vec3(0.);
  float afloat=0.;
  float resolvedWeb=1.-smoothstep(.012,.062,cellPixel);
@@ -1039,9 +1039,12 @@ void main(){
    vec2 opacityScale=meanFilm(support,overlap);
    if(nearFilm>.002){
      float stopped=pinnedTip*(1.-smoothstep(.0,.69,inflow))*(1.-smoothstep(.004,.012,column));
+     // Keep the larger dome shoulders distinct while the fine froth
+     // filters to the mean. Both backtraces use the same footprint.
+     float capPixel=cellPixel*(1.-.23*nearFilm*webWeight);
      vec4 cell;
      if(bridge>.015){
-       cell=bubbleAt(carried.xy,bubbleLod(cellPixel));
+       cell=bubbleAt(carried.xy,bubbleLod(capPixel));
        // Retain bright junctions until that group of bubbles ruptures.
        // The baked cap persistence varies per bubble, even on a still frame.
        // Cut openings in the transported coordinates too. Otherwise every
@@ -1053,12 +1056,12 @@ void main(){
        // Fade back to the travelling field when two films lose coherence.
        // Changing material coordinates abruptly at the perimeter pops cells.
        if(bridge<.45){
-         vec4 flowCell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,cellPixel,support);
+         vec4 flowCell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support);
          cell=mix(flowCell,cell,smoothstep(.015,.45,bridge));
        }
        foam*=1.-bridge;
        fringe=max(fringe,walls);
-     }else cell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,cellPixel,support);
+     }else cell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support);
      cell=viewedBubble(cell,view,nearFilm*(.48+.52*height));
      float survive=smoothstep(.14,.54,cell.a+support);
      float walls=bubbleWall(cell);
@@ -1076,8 +1079,14 @@ void main(){
      // The largest caps on a packed film have a clear centre. Light
      // reaches the far inner wall, while the near wall shades the pit.
      // Use the moving dome height so pits and glints travel together.
-     float cavity=webWeight*smoothstep(.13,.41,cell.b);
-     vec3 inside=.21*fill+ivory*(.035+.48*max(.0,-side)+.76*light.y);
+     vec2 section=bubbleSection(cell,cellPixel);
+     float cavity=webWeight*section.x;
+     // A thin wall transmits the bed. A packed crest keeps a cool
+     // hollow and a bright far rim. Leave the sun reflection in place.
+     windowCover=cavity*nearFilm*(1.-.57*density)*(1.-.84*light.y);
+     float facingRim=section.y*webWeight*(.18+.75*max(0.,-side));
+     crown+=ivory*facingRim;
+     vec3 inside=.15*fill+ivory*(.024+.64*max(.0,-side)+.94*light.y);
      // The cap and the underlying wall share a sheltered side. Keep a
      // cool fill in the troughs even where individual bubbles resolve.
      crown=mix(crown,inside,cavity)*(1.-vec3(.73,.64,.52)*capShade);
@@ -1099,9 +1108,13 @@ void main(){
    // The crown screens the sun at the foot of the roll. The exposed
    // side still receives diffuse light bouncing off the nearby bed.
    float foot=max(toe.z,toe.w)*density*(1.-smoothstep(.001,.012,toeColumn));
+   // Shade the curved face continuously from its lit crest down to
+   // sand. Keep a diffuse floor even where the sun is behind the roll.
+   float roundness=webWeight*density*smoothstep(.003,.018,frothHeight);
+   float crownLight=roundness*(.16*toe.z-.33*toe.w);
    vec3 bounce=.24*min(bottom,fill+ivory)*foot;
-   caps=caps*(1.-.24*foot)*(1.+density*(.12*toe.z-.12*toe.w))+bounce;
-   white=white*(1.-.24*foot)+bounce;
+   caps=caps*(1.-.24*foot+crownLight)+bounce;
+   white=white*(1.-.24*foot+crownLight)+bounce;
  }
  // Tiny pockets of air can stay pinned after the main raft drains.
  float pocketAlpha=0.,pocketLight=0.;
@@ -1139,9 +1152,12 @@ void main(){
    wallAlpha*=seat;
    rimAlpha*=seat;
  }
+ vec2 opacity=capOpacity(wallAlpha,rimAlpha,webWeight,windowCover);
+ wallAlpha=opacity.x;
+ rimAlpha=opacity.y;
  // Reuse the actual visible coverage and slope across the whole sea,
  // including wakes and pool foam. Leave reflections and glints intact.
- float cover=max(pocketAlpha,max(wallAlpha,rimAlpha));
+ float cover=max(pocketAlpha,mix(max(wallAlpha,rimAlpha),rimAlpha+(1.-rimAlpha)*wallAlpha,webWeight));
  float projected=beachFlow*(1.-channel)*(1.-smoothstep(.14,.42,column));
  water-=transmitted*filmShade(cover,webHeight,ridgeSlope,sun,vis,projected);
  water=mix(water,white,wallAlpha);

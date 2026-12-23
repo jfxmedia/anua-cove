@@ -73,7 +73,7 @@ Keep the next step with the task or draft PR so a fresh chat can recover it. Use
 
 End development and review tasks, including questions, audits and documentation, with a short, playable MP4 of the relevant area in the latest local game. Deployments skip all video work. Reuse a verified current clip if the visuals are unchanged. For visual changes, capture the result and repeat the shot with the same settings and simulation times for before and after. Share the MP4s directly in the session. Keep the clips out of the public repository and site.
 
-For water, build with `npm run build` and serve the local game with `npm start`. From a second shell run `node tools/water-clip.mjs shore pools`. Select only the shots needed from `pebble` (lip around two stones), `runoff` (rock drainage), `shore` (low beach), `backwash` (same view into the next wave), `pools` (eastern rocks), `swash` (higher beach) and `stream` (quiet pebbles). Use the same `PORT` in both shells. The tool needs Chromium and FFmpeg with libx264.
+For water, build with `npm run build` and serve the local game with `npm start`. From a second shell run `node tools/water-clip.mjs shore pools`. Select only the shots needed from `peel` (seven seconds through reversal and the next wave), `pebble` (lip around two stones), `runoff` (rock drainage), `shore` (low beach), `backwash` (same view into the next wave), `pools` (eastern rocks), `swash` (higher beach) and `stream` (quiet pebbles). Use the same `PORT` in both shells. The tool needs Chromium and FFmpeg with libx264.
 
 The tool saves the WebGPU frames, MP4 and shot settings under a unique ignored `captures/water-*` directory. It steps the local simulation at fixed times for playback at 24 fps. To check framing quickly, use `CLIP_FRAMES=1 node tools/water-clip.mjs shore`. Report the renderer and settings separately from physical device frame rates.
 
@@ -84,7 +84,7 @@ CLIP_PI=1 CHROME_SANDBOX=1 node tools/water-clip.mjs pebble
 CLIP_PI=1 CHROME_SANDBOX=1 CLIP_BEFORE="$before_json" CLIP_CONTEXT=1 node tools/water-clip.mjs pebble pools runoff
 ```
 
-The Pi preset uses 384 × 216 at eight frames per simulated second. `CLIP_CONTEXT=1` records one frame for each additional view in the same browser, sharing the expensive software startup. Use `ANUA_OUTPUT` only for a private output directory outside the build.
+The Pi preset uses 384 × 216 at eight frames per simulated second. Put `peel` first for 576 × 324 throughout the batch to resolve individual bubbles. `CLIP_CONTEXT=1` records one frame for each additional view in the same browser, sharing the expensive software startup. Use `ANUA_OUTPUT` only for a private output directory outside the build.
 
 ## Copy into a session
 

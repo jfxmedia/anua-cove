@@ -30,6 +30,25 @@ float bubbleWall(vec4 bead){
  float wall=1.-.94*smoothstep(.000025,.0011,h);
  return mix(.37,wall,smoothstep(.15,.31,bead.a));
 }
+// Height is half the radius at the summit. Fade the clear centre
+// when the dome spans fewer than a few pixels, keeping the brighter
+// shared wall outside it. One sampled dome drives both film layers.
+vec2 bubbleSection(vec4 bead,float pixel){
+ float h=.007*bead.b;
+ float window=smoothstep(.00018+.43*pixel,.00055+1.03*pixel,h);
+ float rim=smoothstep(.14,.39,bead.a)*smoothstep(.08,.46,length(domeSlope(bead)));
+ return vec2(window,rim*(1.-window));
+}
+// The crest draws over the moving sheet. In the solved swash these
+// are the same bubbles. Solve rim + (1 - rim) * base = max(rim, wall)
+// so overlap cannot fill the opening or darken the contact twice.
+vec2 capOpacity(float wall,float rim,float sharedFilm,float windowCover){
+ float scatter=1.-.88*windowCover;
+ wall*=scatter;
+ rim*=scatter;
+ float base=max(0.,wall-rim)/max(.00001,1.-rim);
+ return vec2(mix(wall,base,sharedFilm),rim);
+}
 // Compare cap radius to the capillary length of water (~2.7 mm).
 // The baked height is radius * profile / 2, in units of 7 mm. Compare
 // in height space so nearly vertical walls cannot divide by zero.

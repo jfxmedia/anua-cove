@@ -220,7 +220,7 @@ export class FoamDrift {
         sweep = Math.min(1 / speedSum, Math.max(travel * 0.012 / d, pull / speedSum))
       }
       let extension = 0, released = 0
-      let outX = 0, outZ = 0
+      let outX = 0, outZ = 0, peelX = 0, peelZ = 0
       // The outer bubbles follow faster surface flow along the return
       // channel. Limit both components together, even on a diagonal.
       const surface = 1.8 * travel
@@ -273,7 +273,16 @@ export class FoamDrift {
               // Extension between the two ends, including the speed
               // difference between the free current and a pinned base.
               const ahead = (axis ? v[j] : u[j]) * Math.sign(speed)
-              extension += Math.max(0, ahead - Math.abs(speed) * slide) * wet * (1 - 0.26 * pin)
+              const separating = Math.max(0, ahead - Math.abs(speed) * slide) * wet
+              extension += separating * (1 - 0.26 * pin)
+              // Water accelerating past a pinned shoulder pulls the new
+              // strand out in this step. Its root still travels at slide.
+              // Each face can use only its unused share of the same sweep.
+              if (contact && separating && depth[j] < tailDepth) {
+                const release = contact * Math.min(free - attached, dt * separating / dx)
+                if (axis) peelZ = release
+                else peelX = release
+              }
             }
             nextLip[j] += swept
             left -= swept
@@ -286,10 +295,16 @@ export class FoamDrift {
       if (packed && (extension || drawn[i])) {
         const stretch = dt * extension / dx
         const web = drawn[i] + (packed - drawn[i]) * stretch / (1 + stretch)
-        nextWeb = Math.max(0, web * (1 - outX - outZ) - released)
+        const fresh = web - drawn[i]
+        const x = i + Math.sign(u[i]), z = i + Math.sign(v[i]) * w
+        const pullX = fresh * peelX, pullZ = fresh * peelZ
+        if (pullX) nextLip[x] += pullX
+        if (pullZ) nextLip[z] += pullZ
+        left -= pullX + pullZ
+        nextWeb = Math.max(0, web * (1 - outX - outZ) - released - pullX - pullZ)
         nextDrawn[i] += nextWeb
-        if (outX) nextDrawn[i + Math.sign(u[i])] += web * outX
-        if (outZ) nextDrawn[i + Math.sign(v[i]) * w] += web * outZ
+        if (outX) nextDrawn[x] += web * outX + pullX
+        if (outZ) nextDrawn[z] += web * outZ + pullZ
       }
       // Split only the attached part of a blocked lip. Water escaping
       // around either shoulder carries it sideways. Any loose web already

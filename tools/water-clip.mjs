@@ -10,6 +10,8 @@ import { launchGpu } from './browser.mjs'
 const beach = [-3.53, 0.48, -0.52, -1.27, -0.27]
 const shots = new Map([
   // [x, eye elevation, z, yaw, pitch], first simulation step, first frame, duration
+  // Follow one stone through run-up, reversal and the following wave.
+  ['peel', [[-4.54, 0.69, -0.575, -0.65, -0.96], 1.3, 3.17, 7]],
   ['pebble', [[-4.655, 0.955, -0.425, -0.65, -0.96], 1.3, 3.17, 3]],
   ['runoff', [[-11.83, 1.78633, -1.56, -1.093, -0.745], 16.05, 18.85, 2.5]],
   ['shore', [beach, 1.3, 2.05, 3]],
@@ -27,7 +29,8 @@ const pi = process.env.CLIP_PI === '1'
 const fps = pi ? 8 : 24
 const limit = Number(process.env.CLIP_FRAMES ?? Number.MAX_SAFE_INTEGER)
 assert(Number.isSafeInteger(limit) && limit > 0, 'CLIP_FRAMES must be a positive integer')
-const viewport = pi ? { width: 384, height: 216 } : { width: 768, height: 432 }
+const viewport = !pi ? { width: 768, height: 432 }
+  : names[0] === 'peel' ? { width: 576, height: 324 } : { width: 384, height: 216 }
 const origin = 'http://127.0.0.1:' + Number(process.env.PORT || 3000)
 const route = '/?verify&start=rollers&stats=0'
 const hour = 12
