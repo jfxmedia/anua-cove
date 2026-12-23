@@ -265,10 +265,19 @@ export async function checkSwashFront(page) {
         value=vec4(bubbleGroup(x,x,.9),bubbleGroup(x,.1,.9),
                    capShoulder(bead,view,sun,.001),capShoulder(bead,view,sun,.04));
       }
+      if(k==45){
+        // The deepest window closes inside the stacked lip, then
+        // reopens at the same material coordinate as the layer drains.
+        float rank=6.*float(i)/127.-3.;
+        value=vec4(perforatedFilm(.99,rank,.003),perforatedFilm(.84,rank,.003));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 45)
+  const rows = await readProfiles(page, shader, 46)
   for (let i = 0; i < 128; i++) {
+    const [lip, height, web] = rows[45].slice(4 * i, 4 * i + 4)
+    assert(lip === 1 && height > .78)
+    if (!i) assert(web === 0)
     const [core, margin, light, unresolved] = rows[44].slice(4 * i, 4 * i + 4)
     assert(margin === 0 && unresolved === 1)
     assert(light >= 0.669 && light <= 1.661)
