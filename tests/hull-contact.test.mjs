@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Matrix4 } from 'three'
 import { hullContact } from '../src/hull-contact.js'
+import { fixedContacts, skimSurface } from '../src/surface-contact.js'
 import { WakeInput } from '../src/wake-input.js'
 
 function fixture() {
@@ -66,4 +67,63 @@ test('reverse flow follows the opposite rail with spray disabled, and seeks clea
   step(0)
   step(8)
   assert.equal(foam.length + drops.length, 0)
+})
+
+test('a loaded rail still releases bubbles two seconds after flow stops', () => {
+  const { shore, foam, step } = fixture()
+  shore.velocityZ.fill(0.85)
+  shore.level = () => 0.025
+  step(1 / 30)
+  shore.velocityZ.fill(0)
+  for (let i = 2; i <= 60; i++) step(i / 30)
+  foam.length = 0
+  step(61 / 30)
+  assert(foam.length > 0)
+})
+
+test('a steep wave throws a taller fan without triggering again during the same push', () => {
+  const { shore, drops, step } = fixture()
+  shore.velocityZ.fill(0.9)
+  shore.level = () => 0.026
+  step(1 / 30)
+  const count = drops.length
+  assert(Math.max(...drops.map(d => d.vy)) > 3.8)
+  shore.level = () => 0.052
+  step(2 / 30)
+  assert.equal(drops.length, count)
+})
+
+test('fixed posts, trunks and explicit outlines only engage in wet contact', () => {
+  for (const kind of ['post', 'palm', 'tree', 'wreck', 'rock', 'wood']) {
+    const { shore, wake, foam } = fixture()
+    const p = { x: -12, z: -7 }
+    const site = { ...p, bottom: -0.18, top: 0.38, kind, rx: 0.17, rz: 0.17, a: 0 }
+    if (kind === 'wreck') site.waterOutline = [[0, -0.15, 0, -1]]
+    const group = fixedContacts(shore, [site])
+    shore.velocityZ.fill(0.83)
+    group.step(0, p, wake)
+    shore.level = () => 0.03
+    group.step(1 / 30, p, wake)
+    assert.equal(foam.length > 0, !['wood', 'rock'].includes(kind), kind)
+    foam.length = 0
+    shore.level = () => 0.42
+    group.step(2 / 30, p, wake)
+    shore.level = () => -0.25
+    group.step(3 / 30, p, wake)
+    assert.equal(foam.length, 0)
+    group.reset()
+    shore.level = () => 0.04
+    group.step(4 / 30, p, wake)
+    assert.equal(foam.length, 0)
+  }
+})
+
+test('only fast skimming fins release air, with no repeated marks at pause', () => {
+  const wake = new WakeInput()
+  const fish = { x: 0, z: 0 }
+  skimSurface(fish, wake, 0, 0.12, 1, 0.25)
+  skimSurface(fish, wake, 0.1, 0, 0.14, 0.25)
+  assert.equal(wake.returns.length, 0)
+  for (const time of [0.2, 0.2, 0.21, 0.4]) skimSurface(fish, wake, time, 0, 1, 0.25)
+  assert.equal(wake.returns.length, 2)
 })

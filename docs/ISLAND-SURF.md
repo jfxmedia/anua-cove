@@ -22,6 +22,15 @@ In the rock pool and spring, a fast upper sheet can fall onto a slower toe even 
 
 The player samples nearby horizontal velocity and encounters resistance relative to it. The [body interaction](../src/body-current.js) spreads the opposite impulse over wet cells under the body. Planted feet brace on the bed. Surface wakes follow relative motion, including water crossing stationary legs. Beyond the local basins, swimmers drift with the wave slope and this fades with dive depth. There is no offshore volume solve.
 
+### Adding an object at the waterline
+
+The [surface contact model](../src/surface-contact.js) samples current relative to a solid, water rising up its face and incoming wave height. Trapped air feeds the existing foam field while the face intersects water. A fully loaded point can feed it for about 2.7 seconds after release, up from 1.9. The visible lifetime also depends on flow. Stronger hits throw a taller fan into the existing spray draw. These are visual estimates. The contact model leaves the basin bed and bulk water volume unchanged.
+
+- Rocks and scanned timber already have surveyed boundaries. Keep their rock spray and drainage path so a face contributes only once.
+- Add an upright collider before the renderer builds fixed contacts. A round `post` uses `x`, `z`, `rz` for radius, `top` and optional `bottom` in world metres. Trees, palms and banana stems use the base of the trunk. Dry and completely submerged faces supply no air.
+- For a fixed irregular prop, set `waterOutline` on its collider to an array of local `[x, z, outwardX, outwardZ]` samples. Yaw comes from `a`. Sample each exposed side about every 18 cm and leave holes open. Split a wreck into sections with separate heights and bases where needed.
+- For a moving rigid body, construct `surfaceContact(shore, outline, { line, height })` once. Both heights measure from the local base. Pass its rigid matrix, simulation time, wake and optional spray emitter to `step` alongside [Marisol](../src/marisol.js). Reset on teleport. Use `skimSurface` for tiny contacts like the [shoal](../water/shoal.js) dorsal fin. It adds a small air mark only when moving fast at the interface.
+
 ## Swash, impact and exposure
 
 A bore can carry momentum across a dry gap. Its depth depends on the incoming water, slope, spreading and losses. See [swash dynamics](https://www.coastalwiki.org/wiki/Swash_zone_dynamics). The two first wave bands store bed height and a supply delay in their alpha channels. The cove estimates the delay from the previous flooded shelf along each beach transect. The outer island uses a representative slope. As the supply falls, the positive pulse thins and its rolling and breaking cues weaken. This estimates separation and can miss water arriving from the side. The local sandy basin solves its own flow. Its boundary limits injection on shallow flanks and lets deep water drain back out.

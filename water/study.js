@@ -44,7 +44,7 @@ export function createStudy() {
       if (enabled.value) this.fish.advance()
     },
     step(time, player, impact, wake) {
-      this.fish.draw(enabled.value, time, player)
+      this.fish.draw(enabled.value, time, player, wake)
       if (!enabled.value) return
       this.waves.update(time)
       const flow = this.flow

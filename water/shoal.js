@@ -1,3 +1,4 @@
+import { skimSurface } from '../src/surface-contact.js'
 import * as T from 'three'
 import { changedItems } from '../src/dynamic-attributes.js'
 import { first } from '../src/atmosphere.js'
@@ -124,6 +125,7 @@ export function shoals(world, u, swash) {
       f.phase = offset
       f.flee = 0
       f.speed = 0.24
+      f.lastSkim = undefined
     }
   }
   function disturb(x, z, power) {
@@ -174,7 +176,7 @@ export function shoals(world, u, swash) {
     reset,
     disturb,
     advance,
-    draw(active, time, player) {
+    draw(active, time, player, wake) {
       let n = 0
       if (active && player)
         for (const f of fish) {
@@ -187,6 +189,10 @@ export function shoals(world, u, swash) {
           obj.rotation.set(0.06 * cos(f.offset + time), f.yaw, 0.09 * sin(f.phase), 'YXZ')
           obj.scale.setScalar(f.size * (sea ? 1.36 : 1))
           obj.updateMatrix()
+          // Dorsal fin tip in the same pose as the visible fish.
+          const m = obj.matrix.elements
+          const tip = m[13] + 0.05 * m[5] - 0.005 * m[9]
+          skimSurface(f, wake, time, top - tip, f.speed, 0.279 * obj.scale.x)
           phase.setX(n, f.phase)
           mesh.setMatrixAt(n++, obj.matrix)
         }

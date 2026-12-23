@@ -1557,7 +1557,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     if (!wall) wavelets.wake.collide(x, z, t, power, nx, nz)
     wavelets.wake.aerate(x, z, t, power, wall ? nx : 0, wall ? nz : 0)
   }
-  function step(t, p, boat) {
+  function step(t, p, boat, contacts) {
     const crossing = surf.advance(p, wavelets.crest)
     params.currentBlend.value = swash.currentBlend(t)
     surf.present(params.currentBlend.value)
@@ -1579,6 +1579,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     }
     drifting.step(t, simulate)
     boat?.step(t, p, wavelets.wake, simulate ? emit : null)
+    contacts?.step(t, p, wavelets.wake, simulate ? emit : null)
     if (simulate) stepSpray(t)
     wavelets.advance(t, p)
   }
