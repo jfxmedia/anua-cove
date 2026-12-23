@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { land, rng, smooth } from './coast.js'
+import { rockWebs, sheetRows, webLimit } from './rock-webs.js'
 import { impactLoad, surfaceRise } from './rock-contact.js'
 import { nearbySources, surveyIndex } from './shore-pages.js'
 import { head, channelWeight } from './spring-layout.js'
@@ -7,6 +8,7 @@ import { head, channelWeight } from './spring-layout.js'
 export const strips = 8
 const maxFans = 12
 export const fanStrips = maxFans * strips
+export const impactStrips = fanStrips + webLimit * strips
 
 // Keep the little stones that fall between cells on the rock survey.
 // Larger faces get spaced probes on the transformed scan near tide height.
@@ -243,7 +245,7 @@ function writeClimb(f, pos, film, count, rows) {
 
 // Sample incoming momentum just outside the region that already turns
 // the current along the wall. A glancing current cannot climb a high face.
-export function rockSheets(shore) {
+export function rockSheets(shore, deposit) {
   const sites = shore.rocks.impacts
   const index = (x, z) => surveyIndex(x, z, shore.w, shore.pages)
   for (const a of sites) {
@@ -253,10 +255,14 @@ export function rockSheets(shore) {
   const near = nearbySources(sites, 7, (a) => {
     a.loaded = false
   })
+  const jets = rockWebs(shore, strips, pitch, index, faceOffset, deposit)
   const fans = []
+  let time
   let random, last
   function reset() {
     fans.length = 0
+    jets.reset()
+    time = undefined
     last = -Infinity
     random = rng(14368)
     for (const a of sites) {
@@ -265,15 +271,18 @@ export function rockSheets(shore) {
     }
   }
   reset()
-  function step(t, p) {
-    if (shore.last < last) reset()
+  function step(t, p, emit) {
+    if (shore.last < last || t < time) reset()
+    const dt = time === undefined ? 0 : Math.max(0, t - time)
+    time = t
     for (let k = fans.length - 1; k >= 0; k--) {
       const f = fans[k]
       f.age = t - f.t
       if (f.age >= f.life || f.age < 0) fans.splice(k, 1)
     }
     for (const f of fans) if (f.wall) climb(f, shore, t)
-    if (shore.last === last) return
+    if (shore.last === last) return jets.step(t, dt, emit)
+    jets.sources.length = 0
     last = shore.last
     for (const a of near(p)) {
       if (a.i < 0) continue
@@ -284,7 +293,6 @@ export function rockSheets(shore) {
         a.loaded = false
         continue
       }
-      if (a.loaded || t < a.until || fans.length >= maxFans) continue
       const load = impactLoad(rise)
       if (!load) continue
       const r2 = (a.x - p.x) ** 2 + (a.z - p.z) ** 2
@@ -292,6 +300,10 @@ export function rockSheets(shore) {
       const u = shore.velocityX[a.i],
         v = shore.velocityZ[a.i]
       const speed = a.radius ? Math.hypot(u, v) : -(u * a.nx + v * a.nz)
+      // Incoming flux can keep supplying airborne film independently
+      // of the re-arm time on the attached climbing sheet.
+      if (a.profile && speed > 0.63 && shore.rocks.at) jets.sources.push(a)
+      if (a.loaded || t < a.until || fans.length >= maxFans) continue
       if (speed < (a.profile ? 0.26 : 0.46)) continue
       const nx = a.radius ? -u / speed : a.nx,
         nz = a.radius ? -v / speed : a.nz
@@ -390,6 +402,7 @@ export function rockSheets(shore) {
           0.012 * power,
         )
     }
+    jets.step(t, dt, emit)
   }
 
   // The narrow tongues separate near the apex on steep faces.
@@ -432,7 +445,8 @@ export function rockSheets(shore) {
         }
       }
     }
-    return fans.length * strips
+    const used = fans.length * strips
+    return rows === sheetRows ? jets.write(pos, film, used, impactStrips) : used
   }
-  return { step, write, reset, fans }
+  return { step, write, reset, fans, webs: jets.webs, froth: jets.froth, capacity: jets.capacity }
 }

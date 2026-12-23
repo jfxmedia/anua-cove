@@ -18,6 +18,23 @@ varying float density,seed,dome;
 void main(){
   seed=roll.w;
   dome=foam.w;
+  if(dome< -1.5){
+    // The rim follows the live parcel separation, including its
+    // vertical component. Keep the volume as the ligament stretches.
+    vec3 axis=roll.xyz;
+    vec3 tangent=normalize(cross(abs(axis.y)>.9?vec3(1.,0.,0.):vec3(0.,1.,0.),axis));
+    vec3 end=axis*position.y;
+    vec3 across=tangent*position.x+cross(tangent,axis)*position.z;
+    float r=parcel.w, stretch=foam.z>0. ? .45 : foam.y;
+    vec3 shape=end*stretch+across;
+    point=parcel.xyz+r*shape;
+    gradient=end/stretch+across;
+    local=shape*r;
+    vec4 p=projectionMatrix*viewMatrix*vec4(point,1.);
+    density=foam.x*smoothstep(.07,.32,p.w);
+    gl_Position=p;
+    return;
+  }
   if(foam.w>0.){
     // One resolved dome on a wet strand. Deform its footprint at fixed
     // area with the same strain tensor as the surrounding film.
@@ -38,16 +55,20 @@ void main(){
   }
   vec2 forward=roll.xy;
   vec2 lateral=vec2(-forward.y,forward.x);
-  float angle=roll.z+6.283185*seed;
+  // The small bubbles tumble fastest while they are being fed. The
+  // exposed film stretches along the surviving links and loses spin.
+  float angle=roll.z/(1.+.31*abs(roll.z))+6.283185*seed;
   float c=cos(angle),s=sin(angle);
   vec3 axis=vec3(forward.x,0.,forward.y);
   vec3 up=vec3(0.,1.,0.);
   mat3 turn=mat3(c*axis-s*up,s*axis+c*up,vec3(lateral.x,0.,lateral.y));
   float radius=parcel.w;
-  vec3 scale=vec3(1.04,.58+.31*seed,1.18-.33*seed);
+  float joined=max(leftArm.w,rightArm.w);
+  float drawn=smoothstep(.008,.068,foam.z);
+  vec3 scale=vec3(.92-.33*drawn,.47+.26*seed-.19*drawn,.84+.14*joined-.22*seed);
   // A rapidly rolling packet stretches in one direction and contracts
   // across it. Preserve volume as the packet tips over and comes apart.
-  float stretch=1.+foam.y*(.58*seed-.22);
+  float stretch=1.+foam.y*(.36*seed-.22);
   scale.x*=stretch;
   scale.z/=stretch;
   vec3 q=position;
@@ -59,7 +80,7 @@ void main(){
   float span=radius*scale.z;
   vec2 along=vec2(dot(leftArm.xyz,tangent),dot(rightArm.xyz,tangent));
   vec2 extra=max(vec2(0.),(.76/span)*along-1.);
-  vec2 hold=vec2(leftArm.w,rightArm.w)*min(vec2(1.),1.25/max(extra,vec2(.001)));
+  vec2 hold=vec2(leftArm.w,rightArm.w)*min(vec2(1.),.73/max(extra,vec2(.001)));
   scale.xy*=inversesqrt(1.+.5*dot(hold,extra));
   vec3 edge=q.z<0.?leftArm.xyz:rightArm.xyz;
   float weight=q.z<0.?hold.x:hold.y;
@@ -104,9 +125,15 @@ void main(){
     // Keep fine cells locked to the tumbling water. Average the rims
     // once a pixel covers several bubbles, including distant breaks.
     vec2 uv=local.xy+vec2(.56,-.71)*local.z+seed*vec2(.73,1.14);
-    float filmAlpha=alpha*(smoothstep(.01,.61,abs(dot(n,ray)))*.77);
+    // Use the existing dome atlas at a second scale. The spaces between
+    // clusters are real openings, with the same pattern throughout flight.
+    vec4 cell=bubbleAt(bubbleUV(.37*uv),bubbleLod(.37*max(length(dFdx(uv)),length(dFdy(uv)))));
+    float strand=smoothstep(.24,.55,cell.a+.09*alpha-.81*cell.b);
+    float facing=abs(dot(n,ray));
+    float pile=dome< -1.5?1.:0.;
+    float filmAlpha=alpha*mix(strand,.19+.81*strand,pile)*smoothstep(.02,.65,facing)*(.94+.32*pile);
     vec3 caps=sheetRelief(point,uv,sat(alpha),filmAlpha>=.02);
-    scatter=(.81+.17*seed)*caps.y;
+    scatter=(.78+.14*seed+.09*strand)*caps.y;
     flash=caps.z;
     alpha=filmAlpha*caps.x;
   }
@@ -200,9 +227,10 @@ export function foamClusters(scene, uniforms, capacity) {
       }
       // A strained cap fits inside the unstrained culling bound. Use
       // its nearest possible point so the shader can finish its fade.
-      bounds.radius = small ? 2.5 * parcel.getW(i) : 0.5
+      const extent = dome < -1.5 ? Math.max(2.5, foam.getY(i)) : 2.5
+      bounds.radius = small ? extent * parcel.getW(i) : 0.5
       if (view && !view.intersectsSphere(bounds)) continue
-      if (small && pixels) {
+      if (small && pixels && dome >= -1.5) {
         const { x, y, z } = bounds.center
         const m = worldToClip.elements
         const depth = x * m[3] + y * m[7] + z * m[11] + m[15]

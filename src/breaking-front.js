@@ -353,7 +353,7 @@ function trappedAir() {
   return { take, drift, clear }
 }
 
-export function breakingFront(scene, shore, uniforms) {
+export function breakingFront(scene, shore, uniforms, sheets) {
   const trapped = trappedAir()
   const sources = [shore.sand, shore.roaming]
     .filter((pool) => pool?.roller)
@@ -361,7 +361,7 @@ export function breakingFront(scene, shore, uniforms) {
   for (const pool of [shore.pool, shore.spring]) {
     if (pool) sources.push((pool.churn = new BreakingFront(pool, trapped, false)))
   }
-  const clusters = foamClusters(scene, uniforms, capacity + pockets)
+  const clusters = foamClusters(scene, uniforms, capacity + pockets + (sheets?.capacity ?? 0))
   const p = new Float32Array(particles * 3)
   const gap = new Float32Array(particles)
   const alpha = new Float32Array(particles)
@@ -480,7 +480,11 @@ export function breakingFront(scene, shore, uniforms) {
               spin = roll[r + 2],
               seed = roll[r + 3]
             const coverage = alpha[j] * (0.38 + 0.62 * smooth(0, 4, linked[j]))
-            const radius = size * (0.135 + 0.145 * coverage + 0.11 * seed * seed)
+            // Stretch leaves less liquid per unit area to support a
+            // rolling crest. Thin both the crown and the exposed ends.
+            const support = smooth(0, 5, linked[j])
+            const radius =
+              size * (0.083 + 0.14 * coverage + 0.095 * seed * seed) * (0.64 + 0.36 * support)
             clusters.parcel.setXYZW(count, p[k], p[k + 1], p[k + 2], radius)
             clusters.roll.setXYZW(count, roll[r], roll[r + 1], spin * age, seed)
             arm(clusters.left, count, j, neighbours[2 * j], -1, layer, dx, size)
@@ -500,6 +504,7 @@ export function breakingFront(scene, shore, uniforms) {
       if (pool.sandVents) count = pool.sandVents.draw(pool, clusters, count, capacity + pockets)
       if (pool.porous && pool.trails) count = surfaceCaps(pool, clusters, count)
     }
+    if (sheets) count = sheets.froth(clusters, count)
   }
   function cull(view) {
     clusters.draw(count, view)

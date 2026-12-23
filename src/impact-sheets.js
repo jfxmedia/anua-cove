@@ -3,21 +3,20 @@ import { seaDefines, seaMapsGLSL } from './material-arrays.js'
 import { first } from './atmosphere.js'
 import { changedItems } from './dynamic-attributes.js'
 import { sheetReliefGLSL } from './foam-relief.js'
-import { fanStrips } from './rock-sheets.js'
+import { sheetRows as rows } from './rock-webs.js'
+import { impactStrips } from './rock-sheets.js'
 import { cornerGLSL, meshGLSL } from './water-layers.js'
 
 // Each strip joins two 15-point ribs. The pressure solver shares the
 // material and draws its own mesh for opposing currents.
-const rows = 15
-
 export function impactSheets(scene, params, sheets) {
   const geometry = new T.BufferGeometry()
-  const pos = new T.BufferAttribute(new Float32Array(fanStrips * rows * 6), 3)
-  const film = new T.BufferAttribute(new Float32Array(fanStrips * rows * 6), 3)
+  const pos = new T.BufferAttribute(new Float32Array(impactStrips * rows * 6), 3)
+  const film = new T.BufferAttribute(new Float32Array(impactStrips * rows * 6), 3)
   geometry.setAttribute('position', pos.setUsage(T.DynamicDrawUsage))
   geometry.setAttribute('film', film.setUsage(T.DynamicDrawUsage))
   const indices = []
-  for (let j = 0; j < fanStrips; j++)
+  for (let j = 0; j < impactStrips; j++)
     for (let k = 0; k < rows - 1; k++) {
       const i = j * 2 * rows + k
       indices.push(i, i + rows, i + 1, i + 1, i + rows, i + rows + 1)
@@ -59,9 +58,13 @@ export function impactSheets(scene, params, sheets) {
         vec2 uv=.87*point.xz+vec2(.18*sheet.z,.23*sheet.x+.43*point.y-.28*t);
         bool meeting=sheet.z>9.;
         bool web=sheet.z>5.;
+        bool jet=sheet.z>7. && !meeting;
         // Material coordinates stretch between the rim particles. Use
         // the bubble channel to open holes behind the aerated edge.
         if(web)uv=vec2(1.45*sheet.z,.34*sheet.x)+.39*point.xz+vec2(.035,-.13)*t;
+        // The flight stretches the same material from emission to
+        // touchdown. No world clock slides texture through a hanging arc.
+        if(jet)uv=vec2(.57*(sheet.z-8.),.64*sheet.x)+.12*point.xz;
         if(meeting)uv=vec2(.5*(sheet.z-10.),.24*sheet.x)+.72*point.xz;
         vec3 pores=foamAt(uv).rgb;
         vec3 n=normalize(cross(dFdx(point),dFdy(point)));
@@ -71,20 +74,28 @@ export function impactSheets(scene, params, sheets) {
         if(meeting){
           // APIC has already folded and torn this skin. Leave its clear
           // shoulders visible as the collision fills the rim with air.
-          float film=smoothstep(.18,.67,pores.b+.5*pores.g+.28*rim);
-          airFill=.06+.27*film+.64*rim;
-          alpha=sheet.y*(.7+.48*film+.32*rim);
+          float film=smoothstep(.24,.61,pores.g+.26*pores.b+.17*rim);
+          airFill=.21+.57*film+.31*rim;
+          alpha=sheet.y*(.09+1.21*film+.28*rim);
+        }else if(jet){
+          // The lip stays aerated while the film behind it tears open.
+          // A small number of connected strands feed the beaded edge.
+          float cord=smoothstep(.26,.73,pores.g+.26*pores.b+.23*sheet.y);
+          float froth=smoothstep(.35,.89,sheet.y)*(.6+.4*pores.r);
+          airFill=.39+.39*cord+.21*froth;
+          alpha=max(0.,sheet.y)*(.92*cord+.23*froth+.04*rim);
         }else if(web){
           float lace=smoothstep(.22,.57,pores.g+.32*pores.b+.17*rim);
           float fizz=smoothstep(.42,.76,pores.b+.24*pores.r);
-          airFill=.31+.41*lace+.18*rim+.10*fizz;
-          alpha=sheet.y*(.14+.87*lace+.54*rim+.17*fizz)*smoothstep(.0,.15,sheet.x);
+          float pile=smoothstep(.37,.86,sheet.y);
+          airFill=.34+.42*lace+.18*rim+.08*fizz+.25*pile;
+          alpha=sheet.y*(.08+.96*lace+.54*rim+.17*fizz+.51*pile)*smoothstep(.0,.15,sheet.x);
         }else{
           float beads=smoothstep(.18,.62,pores.g+.21*pores.b);
           airFill=.63+.23*beads+.14*rim;
           alpha=sheet.y*smoothstep(.0,.21,sheet.x)*(.16*(1.-rim)+1.23*beads);
         }
-        airFill*=sat(foamAmount);
+        airFill=sat(airFill)*sat(foamAmount);
         vec3 caps=sheetRelief(point,uv,sat(airFill),alpha>=.015);
         airFill*=caps.x;
         if(alpha<.015)discard;
@@ -101,6 +112,9 @@ export function impactSheets(scene, params, sheets) {
           float exposed=sat(abs(dot(n,sun))+.12*pores.b);
           body*=vec3(.78,.76,.69)*(.66+.48*exposed);
           airLight*=.72+.42*exposed+.2*rim;
+        }
+        if(web && !meeting){
+          airLight*=.65+.33*abs(dot(n,sun))+.16*rim;
         }
         vec3 color=mix(body,airLight,airFill)+direct*lit*flash*(1.28-.8*airFill);
         float opacity=.51+.39*airFill;
