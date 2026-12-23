@@ -4,6 +4,7 @@
 import * as T from 'three'
 import { clamp, land, smooth } from './coast.js'
 import { cachedSample, seaLevel, tide, breakerStrength } from './surf.js'
+import { FoamBank } from './foam-bank.js'
 import { FoamDrift } from './foam-drift.js'
 import { impactLoad, minRise } from './rock-contact.js'
 import { coveImpact } from './cove-impact.js'
@@ -77,6 +78,7 @@ export class TidePool {
       this.crest = new Float32Array(n)
       this.breaking = new Float32Array(n)
     }
+    this.bank = new FoamBank(this)
     this.trails = new FoamTrails(w, h, dx, compact)
     this.bytes = new Uint8Array(3 * w * 4 * h * 4)
     this.texture = new T.DataTexture(this.bytes, 3 * w, 4 * h)
@@ -250,6 +252,7 @@ export class TidePool {
       this.front,
     ]
     const offset = az * w + ax
+    fields.push(this.bank.credit)
     const balance = this.stats.exchange - model.volume()
     const survey = [model.bed, this.base, this.solid, this.permeability, this.inlets, this.drift.peaks]
     for (const field of [...fields, ...survey])
@@ -278,6 +281,7 @@ export class TidePool {
     this.moved = false
     this.model.reset(0)
     this.churn?.reset()
+    this.bank.reset()
     this.trails.reset()
     this.curl.fill(0)
     this.shear.fill(0)
@@ -302,6 +306,7 @@ export class TidePool {
     this.trails.enabled = enabled
     if (enabled) return
     // Empty the old atlas footprint once, keeping the packed surface rows.
+    this.bank.reset()
     this.trails.reset()
     this.trails.paint(this.bytes)
     this.sandVents?.reset()
@@ -569,6 +574,7 @@ export class TidePool {
       front[i] = d > (sand ? 0.006 : 0.01) ? max(fold, front[i] * drain) : 0
       const amount = (1 - c[i]) * min(1, dt * rate)
       c[i] = c[i] * decay + amount
+      if (this.trails.enabled && rise > 0.008) this.bank.feed(this, i, rise, closing, fold, amount, dt)
       this.stats.addedFoam += amount * d * this.dx * this.dx
     }
     // Spray consumes a half-open time interval per display frame. Retain
@@ -719,6 +725,7 @@ export class TidePool {
     if (t - this.time > catchUp + 0.005) {
       this.stats.skipped += t - this.time - catchUp
       this.time = t - catchUp
+      this.bank.reset()
       this.drift?.reset()
       this.roller?.reset()
       this.sandVents?.reset()
@@ -738,6 +745,7 @@ export class TidePool {
         if (contacts) this.compress(1 / 30, contacts)
         this.drift?.spread(this, 1 / 30)
         this.drift?.bank(this, 1 / 30)
+        if (this.trails.enabled) this.bank.advance(this, 1 / 30)
       }
       if (this.trails.enabled && model.stats.steps % 2 === 0) this.trails.advance(this, 2 * dt)
       count++

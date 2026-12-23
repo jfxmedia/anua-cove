@@ -1,4 +1,5 @@
 import { smooth } from './coast.js'
+import { bankCapacity } from './foam-bank.js'
 import { foamClusters } from './foam-clusters.js'
 import { faceScale } from './swash-roller.js'
 import { lipLift } from './swash-front.js'
@@ -87,6 +88,43 @@ function surfaceCaps(pool, clusters, at) {
     clusters.left.setXYZW(at, 0, 0, 0, 0)
     clusters.right.setXYZW(at, 0, 0, 0, 0)
     clusters.foam.setXYZW(at++, cover, p.liquid, lift, height)
+  }
+  return at
+}
+
+// Fit overlapping bubbly surfaces to the kernel height, using the
+// same moving seat as the water. Only the draw depends on the camera.
+function bankCaps(pool, clusters, at) {
+  const { model, bank, dx, bounds } = pool
+  for (const p of bank.live) {
+    const { x, z, seed, height } = p
+    const i = pool.index(x, z)
+    if (i < 0 || pool.weight[i] < 1 || model.depth[i] < 0.001) continue
+    const depth = pool.sample(model.depth, x, z)
+    const y = pool.sample(pool.waterline, x, z)
+    const wet = smooth(0.001, 0.006, depth) * (1 - smooth(0.12, 0.23, depth))
+    const cover = wet * smooth(0.001, 0.012, height) * smooth(0.0000008, 0.000007, p.air)
+    if (cover < 0.015) continue
+    let seat = 0
+    if (pool.roller) {
+      const gx = (x - bounds.left) / dx - 0.5
+      const gz = (z - bounds.south) / dx - 0.5
+      const packed = pool.sample(pool.drift.lip, x, z)
+      const lip = lipLift(depth, pool.surfaceAir(i), pool.sample(pool.rise, x, z), packed)
+      seat = lip + wet * faceRelief(pool, { x: gx, z: gz })
+    }
+    const speed = sqrt(p.u * p.u + p.v * p.v)
+    const radius = (0.021 + 0.014 * seed) * smooth(0, 0.000012, p.volume)
+    // A wide, low base overlaps the adjacent rafts even when looking
+    // along the bank. The column compacts as the stack grows deeper.
+    const thick = wet * 0.066 * height / (height + 0.048)
+    const slope = wet * 0.066 * 0.048 / ((height + 0.048) ** 2)
+    const lift = seat + 0.47 * thick
+    clusters.parcel.setXYZW(at, x, y + lift, z, radius)
+    clusters.roll.setXYZW(at, p.u, p.v, speed, seed)
+    clusters.left.setXYZW(at, p.shade, p.liquid / p.volume, slope * p.slopeX, slope * p.slopeZ)
+    clusters.right.setXYZW(at, 0, 0, 0, 0)
+    clusters.foam.setXYZW(at++, cover, thick, lift, -3)
   }
   return at
 }
@@ -361,7 +399,9 @@ export function breakingFront(scene, shore, uniforms, sheets) {
   for (const pool of [shore.pool, shore.spring]) {
     if (pool) sources.push((pool.churn = new BreakingFront(pool, trapped, false)))
   }
-  const clusters = foamClusters(scene, uniforms, capacity + pockets + (sheets?.capacity ?? 0))
+  const banks = sources.filter(({ pool }) => pool.bank)
+  const slots = capacity + pockets + (sheets?.capacity ?? 0) + banks.length * bankCapacity
+  const clusters = foamClusters(scene, uniforms, slots)
   const p = new Float32Array(particles * 3)
   const gap = new Float32Array(particles)
   const alpha = new Float32Array(particles)
@@ -505,6 +545,10 @@ export function breakingFront(scene, shore, uniforms, sheets) {
       if (pool.porous && pool.trails) count = surfaceCaps(pool, clusters, count)
     }
     if (sheets) count = sheets.froth(clusters, count)
+    for (const { pool } of banks) {
+      if (pool === shore.roaming ? !shore.windowActive : shore.sectors?.cove === false) continue
+      count = bankCaps(pool, clusters, count)
+    }
   }
   function cull(view) {
     clusters.draw(count, view)

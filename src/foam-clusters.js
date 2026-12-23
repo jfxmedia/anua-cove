@@ -15,9 +15,37 @@ attribute vec4 parcel,roll,foam,leftArm,rightArm;
 uniform vec2 size;
 varying vec3 point,local,gradient;
 varying float density,seed,dome;
+varying vec2 bank;
 void main(){
   seed=roll.w;
   dome=foam.w;
+  bank=vec2(0.);
+  if(dome< -2.5){
+    // Stretch the same film along its own velocity without changing
+    // its footprint area. Hold the texture in material coordinates.
+    float stretch=1.+.36*smoothstep(.13,1.25,roll.z);
+    vec2 flow=roll.z>.001?roll.xy/roll.z:vec2(1.,0.);
+    vec3 along=vec3(flow.x,0.,flow.y);
+    vec3 across=vec3(-flow.y,0.,flow.x);
+    vec3 up=vec3(0.,1.,0.);
+    vec3 scale=vec3(stretch*parcel.w,max(.001,.65*foam.y),parcel.w/stretch);
+    mat3 basis=mat3(along,up,across);
+    vec3 offset=basis*(position*scale);
+    // A cap on the flank follows the shared slope. Limit the tilt
+    // of a thin margin so its lower edge still reaches the water.
+    vec2 slope=leftArm.zw;
+    slope*=min(1.,.65*scale.y/max(.0001,scale.x*length(slope)));
+    offset.y+=dot(offset.xz,slope);
+    point=parcel.xyz+offset;
+    gradient=basis*(position/scale);
+    gradient.xz-=slope*gradient.y;
+    local=vec3(offset.x,position.y*parcel.w,offset.z);
+    vec4 p=projectionMatrix*viewMatrix*vec4(point,1.);
+    density=foam.x*smoothstep(.07,.32,p.w);
+    bank=leftArm.xy;
+    gl_Position=p;
+    return;
+  }
   if(dome< -1.5){
     // The rim follows the live parcel separation, including its
     // vertical component. Keep the volume as the ligament stretches.
@@ -108,13 +136,25 @@ uniform sampler2D depth;
 uniform float foamAmount;
 varying vec3 point,local,gradient;
 varying float density,seed,dome;
+varying vec2 bank;
 void main(){
   float alpha=density*sat(foamAmount);
   if(alpha<.018 || gl_FragCoord.z>texelFetch(depth,ivec2(gl_FragCoord.xy),0).r)discard;
   vec3 ray=normalize(cameraPosition-point);
   vec3 n=normalize(gradient);
   float scatter,flash;
-  if(dome>0.){
+  if(dome< -2.5){
+    vec2 uv=local.xz+vec2(.36,-.62)*local.y+seed*vec2(1.32,.73);
+    vec3 caps=sheetRelief(point,uv,alpha,true);
+    // Deeper wet layers scatter through the openings of the top film.
+    // Dry margins reveal single cap walls, then transparent water.
+    float wet=smoothstep(.025,.2,bank.y);
+    float fill=smoothstep(.13,.93,alpha)*(.16+.15*wet);
+    float skyGap=1./(1.+.22*bank.x);
+    scatter=(.78+.12*seed)*mix(.62,1.,skyGap)*caps.y;
+    flash=caps.z*skyGap;
+    alpha*=mix(caps.x,1.,fill)*smoothstep(.06,.78,dot(n,ray))*.88;
+  }else if(dome>0.){
     // A translucent window above the water with a strongly scattering
     // contact ring. Allow direct sun to shine even on the clear centre.
     float wall=1.-smoothstep(.05,.63,local.y);
@@ -217,7 +257,8 @@ export function foamClusters(scene, uniforms, capacity) {
       const dome = foam.getW(i)
       const cap = dome > 0
       const small = dome !== 0
-      if (cap) {
+      const bank = dome < -2.5
+      if (cap || bank) {
         // Match the horizontal fade of frothHeight and faceOffset in
         // water.js even when the camera moves on a frozen wave.
         const { x, z } = bounds.center
@@ -228,7 +269,7 @@ export function foamClusters(scene, uniforms, capacity) {
       // A strained cap fits inside the unstrained culling bound. Use
       // its nearest possible point so the shader can finish its fade.
       const extent = dome < -1.5 ? Math.max(2.5, foam.getY(i)) : 2.5
-      bounds.radius = small ? extent * parcel.getW(i) : 0.5
+      bounds.radius = bank ? Math.max(foam.getY(i), 1.5 * parcel.getW(i)) : small ? extent * parcel.getW(i) : 0.5
       if (view && !view.intersectsSphere(bounds)) continue
       if (small && pixels && dome >= -1.5) {
         const { x, y, z } = bounds.center
@@ -240,7 +281,7 @@ export function foamClusters(scene, uniforms, capacity) {
         const { source, attr } = fields[k]
         attr.copyAt(visible, source, i)
       }
-      if (cap) geometry.attributes.parcel.setY(visible, bounds.center.y)
+      if (cap || bank) geometry.attributes.parcel.setY(visible, bounds.center.y)
       visible++
     }
     mesh.visible = visible > 0

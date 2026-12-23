@@ -402,6 +402,35 @@ try {
   }
   await page.keyboard.press('Escape')
   console.log('All six auto tests started and stopped from Settings')
+  // Replay the same two seconds of swash with different display cadences
+  // and lighting budgets. Compare the physical state before rendering.
+  const parity = await page.evaluate(async () => {
+    const { view, player, renderer } = anua
+    const { swash } = view
+    anua.stop()
+    async function replay(hz, effects, mirror) {
+      for (const [id, value] of [['effectScale', effects], ['reflections', mirror]]) {
+        const el = document.getElementById(id)
+        el.value = value
+        el.dispatchEvent(new Event('change'))
+        if (el.value !== value) throw Error('Missing graphics setting ' + value)
+      }
+      view.reset()
+      Object.assign(player, { x: -4.54, z: -0.575, y: 0.69, yaw: -0.65, pitch: -0.96, third: false })
+      for (let j = 0; j <= 2 * hz; j++) swash.update(1.3 + j / hz, 12, player)
+      const { bank, model } = swash.sand
+      const parcels = bank.live.map(p => [p.x, p.z, p.u, p.v, p.age, p.air, p.liquid, p.height])
+      const state = JSON.stringify([parcels, Array.from(model.depth), Array.from(model.c)])
+      view.render(player, 3.3, 12, null)
+      await renderer.settle()
+      return { count: parcels.length, state, lighting: view.effects.lighting }
+    }
+    const low = await replay(30, 'balanced', 'adaptive')
+    const high = await replay(60, 'full', 'standard')
+    return { count: low.count, same: low.state === high.state, changed: low.lighting !== high.lighting }
+  })
+  assert(parity.count > 0 && parity.same && parity.changed, JSON.stringify(parity))
+  console.log('Balanced and Full matched water, air and', parity.count, 'foam parcels')
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
   assert.deepEqual(errors, [])
   console.log('WebGPU island passed on', await page.evaluate(() => anua.driver))
