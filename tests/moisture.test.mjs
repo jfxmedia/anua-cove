@@ -365,3 +365,31 @@ test('drainage changes exposed sand coverage without draining the water history 
     assert.equal(s.data[16], 84)
   }
 })
+
+test('a new wave must reach stranded bubbles before clearing them after a dry interval', () => {
+  const s = {
+    w: 8, spring: {}, sectors: { ranges: [{ start: 0, count: 2 }] },
+    cells: [0, 1].map(i => ({ i, x: 0.25 * i, y: 0.05 + 0.05 * i })),
+    flow: {}, data: new Uint8Array(8), front: new Uint8Array(8),
+    previousHeight: new Float64Array(2), foam: new Float32Array(2),
+  }
+  indexRunup(s)
+  let tick = 0
+  function step(height, air = 0) {
+    s.front.fill(0)
+    s.previousHeight.fill(height)
+    s.foam.fill(air)
+    holdRunup(s, (tick + 1) / 10, tick / 10)
+    tick++
+    return [s.front[3], s.front[7]]
+  }
+  step(0.09, 0.25)
+  step(0.09, 0.25)
+  const rim = step(0.09, 0.25)
+  assert(rim[1] > 0)
+  assert.deepEqual(step(0.04), rim)
+  assert.deepEqual(step(0.055, 0.7), rim)
+  assert.deepEqual(step(0.07), rim)
+  assert.deepEqual(step(0.091), [0, 0])
+  assert.deepEqual(step(0.04), [0, 0])
+})

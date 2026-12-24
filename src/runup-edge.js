@@ -37,7 +37,7 @@ export function indexRunup(s) {
         const owner = s.pages !== 2 || pageIndex(x, z) === +(i >= s.pageSize)
         block.tips.push({
           i, y, up, step, cell: owner ? s.cells[k] : null,
-          wet: false, peak: 0, width: 0, air: 0, advanced: 0, last: 0, hold: 0, released: 0, pickup: 0,
+          wet: false, returning: false, peak: 0, width: 0, air: 0, advanced: 0, last: 0, hold: 0, released: 0, pickup: 0,
         })
       }
     }
@@ -85,10 +85,21 @@ export function holdRunup(s, time, previous) {
       // ended on a wet sample at this exact location.
       if (previous < 0) tip.wet = false
       // Once overtopped, never arm this row again during the return.
-      if (cold || gap <= 0 || (wet && !tip.wet)) tip.peak = 0
+      if (cold || gap <= 0 || previous < 0) {
+        tip.peak = 0
+        tip.returning = false
+      }
+      // Rewetting the lower sample does not yet reach the stranded
+      // groups uphill. Keep their position and original drainage clock.
+      if (wet && !tip.wet && tip.peak) tip.returning = true
+      if (wet && tip.peak && tip.returning && depth >= tip.peak * (depth + gap)) {
+        tip.peak = 0
+        tip.wet = false
+      }
       if (wet && gap > 0 && (tip.peak || (!tip.wet && foam[i] > 0.01))) {
         const reach = depth / (depth + gap)
         // Let the moving water draw its own foam until the lip stalls.
+        if (!tip.peak) tip.returning = false
         if (!tip.peak || reach > tip.peak + 0.04) tip.advanced = time
         if (reach > tip.peak) {
           if (!tip.peak) tip.released = 0
@@ -104,7 +115,7 @@ export function holdRunup(s, time, previous) {
           tip.peak = reach
           tip.width = rimWidth(depth, gap, tip.step)
           tip.last = time
-        } else if (!cold && tip.last === previous) {
+        } else if (!cold && !tip.returning && tip.last === previous) {
           const retreat = (tip.peak - reach) * tip.step
           // Release once, while the wet sheet still touches the strip.
           // Evaporation or infiltration without return flow cannot lift it.

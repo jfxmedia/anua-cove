@@ -408,3 +408,75 @@ test('an old root lets go as its rock floods and cannot latch on again', () => {
   assert.equal(grip(0), 0)
   pool.dispose()
 })
+
+test('a rising lip overtakes slower strands without dragging sideways or erasing a sheltered root', () => {
+  function overrun(speed, rise, hz = 60, crest = 0.8, age = 0.5) {
+    const { pool, model, i } = channel()
+    const { trails, roller } = pool
+    model.u[i] = 0.3
+    model.depth[i + 1] = 0.055
+    trails.peel(pool, i, 0.1, 1, 1, 0)
+    const [root, , , tip] = trails.live
+    trails.live = [root, tip]
+    tip.prev = null
+    root.age = tip.age = age
+    model.depth.fill(0.04)
+    model.head.fill(0.04 - rise * pool.dt)
+    model.u.fill(speed)
+    model.v.fill(0.08)
+    const z = tip.z
+    for (let j = 0; j < model.n; j++) if (j % pool.w > i % pool.w) {
+      pool.front[j] = 0.9
+      roller.air[j] = 0.85
+      roller.u[j] = crest
+    }
+    for (let k = 0; k < hz / 30; k++) trails.advance(pool, 1 / hz)
+    assert.equal(root.coherence, 1)
+    assert(Math.abs(tip.z - z - 0.08 / (30 * pool.dx)) < 1e-6)
+    assert(model.c.every(c => Math.abs(c - 0.63) < 1e-6))
+    pool.dispose()
+    return tip.coherence
+  }
+  const still = overrun(0, 0.35), slow = overrun(0.3, 0.35)
+  assert(still > 0 && still < slow && slow < 1)
+  assert(Math.abs(slow - overrun(0.3, 0.35, 90)) < 1e-6)
+  assert.equal(overrun(0.3, 0.35, 60, 0.8, 0), 1)
+  assert.equal(overrun(0.9, 0.35), 1)
+  assert.equal(overrun(0.1, -0.35), 1)
+  assert.equal(overrun(0, 0.35, 60, 0), 1)
+})
+
+test('a tongue of new water opens the old web locally and leaves two floating groups', () => {
+  const { pool, model, i } = channel()
+  const { trails, roller, w } = pool
+  model.u[i] = 0.3
+  model.depth[i + 1] = 0.055
+  trails.peel(pool, i, 0.1, 0, 1, 0)
+  model.u.fill(0)
+  model.depth.fill(0.04)
+  model.head.set(model.depth)
+  trails.live.length = 3
+  const [left, middle, right] = trails.live
+  const x = i % w, z = Math.floor(i / w)
+  for (const [k, p] of trails.live.entries()) {
+    p.x = x + k - 1
+    p.z = z
+    p.age = 0.4
+    p.rest = 1
+  }
+  roller.v[i] = 0.8
+  roller.air[i] = pool.front[i] = 0.9
+  model.head[i] -= 0.35 * pool.dt
+  for (let k = 0; k < 6; k++) trails.advance(pool, 1 / 60)
+  assert(middle.strength > 0 && middle.strength < 0.1)
+  assert.equal(middle.prev, null)
+  assert.equal(right.prev, null)
+  assert(left.strength > 0.5 && right.strength > 0.4)
+  trails.paint(pool.bytes)
+  const at = col => pool.bytes[4 * (3 * col + 1 + (3 * z + 1 + pool.h) * 3 * w)]
+  assert(at(x) < 0.15 * Math.min(at(x - 1), at(x + 1)))
+  pool.front[i] = roller.air[i] = 0
+  trails.advance(pool, 1 / 60)
+  assert.equal(right.prev, null)
+  pool.dispose()
+})
