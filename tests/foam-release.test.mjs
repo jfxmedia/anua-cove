@@ -576,3 +576,53 @@ test('backwash strips a flooded pebble faster but an exposed shoulder still hold
   assert(escape(0.006, false) > exposed && escape(0.006, false) < covered)
   assert.equal(escape(0.02, true), exposed)
 })
+
+test('the first aerated load rounds wet shoulders while the thickest part stays upstream', () => {
+  for (const axis of [1, -1, w, -w]) {
+    const pool = sheet(0.025)
+    const { model, drift, solid } = pool
+    const side = Math.abs(axis) === 1 ? w : 1
+    const [normal, tangent] = side === w ? [model.u, model.v] : [model.v, model.u]
+    solid[i + axis] = 1
+    model.bed[i + axis] = 0.1
+    model.depth[i + axis] = 0
+    normal[i] = 0.6 * Math.sign(axis)
+    tangent[i - side] = -0.2
+    tangent[i + side] = 0.4
+    model.c[i] = 0.5
+    const before = structuredClone(model)
+    drift.bank(pool, dt)
+    const a = drift.nextLip[i - side], b = drift.nextLip[i + side]
+    assert(a > 0 && b > a && drift.nextLip[i] > a + b)
+    assert(Math.abs(b - 2 * a) < 1e-6)
+    assert(Math.abs(drift.nextLip[i] + a + b - 0.6) < 1e-6)
+    assert(!drift.drawn.some(Boolean))
+    assert.deepEqual(structuredClone(model), before)
+  }
+})
+
+test('a separating film opens beside a stone without treating solid motion or rigid spin as strain', () => {
+  function retained(wall, spin, cover) {
+    const pool = sheet(0.02)
+    const { model, drift, solid } = pool
+    drift.film[i] = cover
+    model.v[i + 1] = 0.4
+    model.v[i - 1] = -0.4
+    model.u[i + w] = spin ? -0.4 : 0.4
+    model.u[i - w] = -model.u[i + w]
+    if (wall) {
+      solid[i + wall] = 1
+      model.depth[i + wall] = 0
+      model.u[i + wall] = model.v[i + wall] = 100
+    }
+    drift.bank(pool, dt)
+    return drift.film[i] / cover
+  }
+  for (const wall of [1, -1, w, -w]) {
+    for (const spin of [false, true])
+      assert.equal(retained(wall, spin, 0.04), retained(0, spin, 0.04))
+    const thin = retained(wall, false, 0.04), packed = retained(wall, false, 0.6)
+    assert(thin < retained(wall, false, 0.15) && retained(wall, false, 0.15) < packed)
+    assert.equal(packed, retained(wall, true, 0.6))
+  }
+})

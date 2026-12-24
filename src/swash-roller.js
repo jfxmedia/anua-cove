@@ -326,9 +326,34 @@ export class SurfaceRoller {
       let left = air[i] * decay
       for (let face = 0; face < 4; face++) {
         const j = i + (face < 2 ? 1 : w) * (face & 1 ? -1 : 1)
-        if (solid[j] || depth[j] < 0.004 || weight[j] < 1) continue
         const speed = face < 2 ? a : b
-        const fraction = (max(0, face & 1 ? -speed : speed) + (face < 2 ? sx : sz)) * scale
+        const toward = max(0, face & 1 ? -speed : speed)
+        if (solid[j]) {
+          // Turn only the blocked normal flux. The pressure spread
+          // already has its own share of this cell's travel budget.
+          if (!toward || depth[j] >= 0.012) continue
+          const height = model.bed[j] - model.bed[i] - depth[i]
+          const block = smooth(-0.018, 0.022, height) * (1 - smooth(0.0025, 0.012, depth[j]))
+          if (!block) continue
+          const side = face < 2 ? w : 1
+          const tangent = face < 2 ? waterZ : waterX
+          const l = i - side, r = i + side
+          const negative = !solid[l] && weight[l] === 1 ? max(0, -tangent[l]) * smooth(0.004, 0.012, depth[l]) : 0
+          const positive = !solid[r] && weight[r] === 1 ? max(0, tangent[r]) * smooth(0.004, 0.012, depth[r]) : 0
+          const total = negative + positive
+          if (!total) continue
+          const moved = air[i] * decay * scale * block * min(toward, total)
+          const share = moved * negative / total
+          cover[l] += share
+          cover[r] += moved - share
+          const momentum = face < 2 ? mz : mx
+          momentum[l] -= share * min(toward, negative)
+          momentum[r] += (moved - share) * min(toward, positive)
+          left -= moved
+          continue
+        }
+        if (depth[j] < 0.004 || weight[j] < 1) continue
+        const fraction = (toward + (face < 2 ? sx : sz)) * scale
         const share = air[i] * decay * fraction
         cover[j] += share
         mx[j] += share * a
