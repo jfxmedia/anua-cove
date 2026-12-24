@@ -226,6 +226,66 @@ test('a connected patch puts its coverage between moving endpoints in the existi
   assert(bytes[middle] < 10)
 })
 
+test('a stretched link drains into separate surviving ends without a jump at rupture', () => {
+  const { trails, pool } = collision()
+  const p = trails.live[2], q = p.prev
+  trails.live = [q, p]
+  q.prev = null
+  q.x = 4
+  p.x = 5
+  p.rest = 1
+  q.radius = p.radius = 0.9
+  const bytes = new Uint8Array(4 * 33 * 44)
+  const at = x => bytes[4 * (27 * 33 + x)]
+  const samples = []
+  for (const packing of [1, 0.3, 0.22, 0.13, 0.08]) {
+    p.packed = packing
+    trails.advance(pool, samples.length ? 1 / 120 : 0.1)
+    trails.paint(bytes)
+    samples.push([at(13), at(14), at(16), p.bridge])
+    assert.equal(p.prev, packing > 0.08 ? q : null)
+  }
+  for (let i = 1; i < samples.length; i++) {
+    const [root, middle, end, span] = samples[i]
+    assert(root > 200 && end >= samples[i - 1][2])
+    assert(middle < samples[i - 1][1] && span < samples[i - 1][3])
+  }
+  assert(samples[0][1] > 80 && samples.at(-2)[1] < 10)
+  assert(Math.abs(samples.at(-2)[1] - samples.at(-1)[1]) <= 2)
+  const reserve = p.liquid
+  q.liquid = 0.1
+  p.packed = 1
+  trails.advance(pool, 1 / 60)
+  assert.equal(p.prev, null)
+  assert(p.liquid > 0.95 * reserve && q.liquid < 0.11)
+  assert(p.spent !== q.spent)
+})
+
+test('the velocity gradient stretches the linked footprint across the strand', () => {
+  const { trails, pool } = collision()
+  const p = trails.live[2], q = p.prev
+  trails.live = [q, p]
+  q.prev = null
+  q.x = 4
+  p.x = 5
+  p.rest = 1
+  q.radius = 0.6
+  p.radius = 2.2
+  q.sx = p.sx = 0
+  const bytes = new Uint8Array(4 * 33 * 44)
+  const section = () => {
+    trails.paint(bytes)
+    return bytes[4 * (28 * 33 + 14)] // One texel off the centreline.
+  }
+  trails.advance(pool, 0.1)
+  const still = section()
+  for (let i = 0; i < 121; i++) pool.model.v[i] = 0.65 * (Math.floor(i / 11) - 5)
+  for (let i = 0; i < 6; i++) trails.advance(pool, 1 / 60)
+  assert.equal(p.prev, q)
+  assert.equal(p.bridge, 1)
+  assert(p.sx < -0.2 && section() > 1.4 * still)
+})
+
 test('returning foam loses its pattern at a breaking front and keeps its sideways motion', () => {
   const pool = new TidePool({ at: () => null }, false, sandBounds)
   const { model, w, dx, roller, trails } = pool

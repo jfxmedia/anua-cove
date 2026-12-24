@@ -6,7 +6,7 @@ import { clamp, rng, smooth } from './coast.js'
 // Remaining liquid in the surface films, relative to their initial thickness.
 // This is a property of the optical tracers. Exchanging it must never move
 // water or air in the basin. The area of a node is proportional to r².
-function connectFilm(p, q, length, dt) {
+function connectFilm(p, q, length, reach, dt) {
   const a = p.radius ** 2 * (p.wash ?? 1)
   const b = q.radius ** 2 * (q.wash ?? 1)
   const stretch = Math.max(1, length / p.rest)
@@ -24,6 +24,9 @@ function connectFilm(p, q, length, dt) {
   // Extension spreads the same liquid over a longer wall. The thinnest
   // end controls failure. A later compression cannot recreate the link.
   const neck = Math.min(p.liquid, q.liquid) * Math.min(p.packed, q.packed) / stretch
+  // Withdraw the footprint towards its own knot as the neck empties
+  // or approaches its tensile limit. Compression can't refill a tear.
+  p.bridge = Math.min(p.bridge ?? 1, smooth(0.11, 0.38, neck), 1 - smooth(p.rest, reach, length))
   if (neck < 0.11) p.prev = null
 }
 
@@ -66,7 +69,7 @@ function marker(x, z, life, radius, prev, linked) {
   return {
     x, z, life, radius, prev,
     age: 0, spent: 0, air: undefined, strength: 0, packed: 1, sx: 0, sz: 0,
-    liquid: linked ? 1 : undefined,
+    liquid: linked ? 1 : undefined, bridge: 1,
     rest: prev ? Math.max(0.32, Math.hypot(x - prev.x, z - prev.z)) : 0,
     wash: undefined, dx: 0, dz: 0, coherence: 1,
     offsetX: undefined, offsetZ: undefined, cap: undefined, intact: 1,
@@ -579,7 +582,8 @@ export class FoamTrails {
         const a = nextCol + pz * w
         const b = px + nextRow * w
         const length = Math.hypot(xx - prev.x, zz - prev.z)
-        if (!prev.strength || length > Math.min(1.8, 3 * drop.rest)) drop.prev = null
+        const reach = Math.min(1.8, 3 * drop.rest)
+        if (!prev.strength || length > reach) drop.prev = null
         else if (drop.wash) {
           if (!wetLink(pool, px, pz, nextCol, nextRow, w)) drop.prev = null
         } else if (
@@ -590,7 +594,7 @@ export class FoamTrails {
           Math.min(depth[a], depth[b]) < 0.0025 ||
           Math.min(c[a], c[b]) < 0.015
         ) drop.prev = null
-        if (drop.prev && drop.liquid !== undefined) connectFilm(drop, prev, length, dt)
+        if (drop.prev && drop.liquid !== undefined) connectFilm(drop, prev, length, reach, dt)
         if (drop.strand && prev.strength && length > drop.rest &&
           (drop.prev || wetLink(pool, px, pz, nextCol, nextRow, w))) {
           // Apply equal and opposite tension for the next step. On
@@ -681,76 +685,95 @@ export class FoamTrails {
     bytes.fill(0, 4 * end)
     for (const p of this.live) {
       if (!p.strength) continue
-      let x = 3 * p.x + 1,
-        z = 3 * p.z + 1 + this.h
-      // Invert the stretch at constant area. A draining patch can
-      // lengthen into a thin thread without manufacturing new coverage.
-      let { sx = 0, sz = 0, radius, strength } = p
       const carried = film && p.offsetX !== undefined
       if (carried) film.orient(p)
-      let alongX = 0, alongZ = 0, tailX = 0, tailZ = 0
-      // Sweep a rounded kernel between neighbours. For (1-r²)² the
-      // two caps integrate to pi*w²/3 and the strip to 16*w*L/15.
-      // Solve for width at fixed area. Inset by half a texel at each end
-      // to leave room for the neighbouring junction under filtering.
-      if (p.prev) {
-        const dx = 1.5 * (p.prev.x - p.x)
-        const dz = 1.5 * (p.prev.z - p.z)
-        const d2 = dx * dx + dz * dz
-        const length = Math.sqrt(d2)
-        if (length > 0.5) {
-          x += dx
-          z += dz
-          const half = length - 0.5
-          tailX = dx * half / length
-          tailZ = dz * half / length
-          alongX = dx / d2
-          alongZ = dz / d2
-          const area = radius * radius
-          const strip = 16 * half / (5 * Math.PI)
-          radius = Math.max(0.85, Math.sqrt(area + strip * strip) - strip)
-          strength = Math.min(strength, p.prev.strength) * area / (radius * (radius + 2 * strip))
-          sx = sz = 0
-        }
-      }
-      const stretch = Math.sqrt(sx * sx + sz * sz)
-      const scale = 1 / Math.sqrt(1 - stretch * stretch)
-      const r = radius * (1 + stretch) * scale
-      const inv = scale / radius
-      // Drain at different rates as each raft ages. Store fresh coverage
-      // and two outward slope components premultiplied by coverage so
-      // bilinear filtering into clear water cannot introduce a dark rim.
-      const fresh = (p.packed ?? 1) * (p.liquid ?? 1) * clamp(1 - p.age / (0.2 + 0.45 * p.life)) ** 2
-      const rx = r + Math.abs(tailX), rz = r + Math.abs(tailZ)
-      const extent = Math.abs(tailX * alongX + tailZ * alongZ)
-      for (let b = Math.ceil(z - rz); b <= z + rz; b++) {
-        for (let a = Math.ceil(x - rx); a <= x + rx; a++) {
-          const along = extent ? (a - x) * alongX + (b - z) * alongZ : 0
-          const t = extent ? clamp(along / extent, -1, 1) : 0
-          const u = a - x - tailX * t, v = b - z - tailZ * t
-          const dx = ((1 - sx) * u - sz * v) * inv
-          const dz = ((1 + sx) * v - sz * u) * inv
-          const f = 1 - dx * dx - dz * dz
-          if (f <= 0) continue
-          const pixel = b * pitch + a
-          const j = 4 * pixel
-          const add = Math.round((255 - bytes[j]) * strength * f * f)
-          if (!add) continue
-          if (carried) {
-            const blend = extent ? clamp(0.5 + 0.5 * along) : 0
-            film.deposit(a, b - this.h, add * p.liquid, p, blend)
-          }
-          end = Math.max(end, pixel + 1)
-          bytes[j] += add
-          bytes[j + 1] += Math.round(add * fresh)
-          bytes[j + 2] += Math.round(add * (0.5 + 0.5 * dx))
-          bytes[j + 3] += Math.round(add * (0.5 + 0.5 * dz))
-        }
-      }
+      // Split one knot's area between the thinning span and its free
+      // end. At rupture the endpoint is already riding its own path.
+      const span = p.prev ? Math.min(p.bridge ?? 1, p.prev.strength / p.strength) : 0
+      if (span) end = this.stamp(bytes, end, p, p.prev, span, carried)
+      if (span < 1) end = this.stamp(bytes, end, p, null, 1 - span, carried)
     }
     // The height/flow rows always change. Empty rows beyond the last
     // visible foam texel don't need to travel to the shared texture.
     this.paintedRows = Math.min(4 * this.h, Math.ceil(end / pitch))
     film?.finish()
+  }
+  stamp(bytes, end, p, prev, share, carried) {
+    const pitch = 3 * this.w
+    const film = this.film
+    let x = 3 * p.x + 1,
+      z = 3 * p.z + 1 + this.h
+    // Invert the stretch at constant area. A draining patch can
+    // lengthen into a thin thread without manufacturing new coverage.
+    const { sx = 0, sz = 0 } = p
+    let radius = p.radius, strength = p.strength * share
+    const stretch = Math.sqrt(sx * sx + sz * sz)
+    const scale = 1 / Math.sqrt(1 - stretch * stretch)
+    let alongX = 0, alongZ = 0, tailX = 0, tailZ = 0, shift = 0
+    // Sweep a rounded kernel between neighbours. For (1-r²)² the
+    // two caps integrate to pi*w²/3 and the strip to 16*w*L/15.
+    // Solve for width at fixed area. Inset by half a texel at each end
+    // to leave room for the neighbouring junction under filtering.
+    if (prev) {
+      const dx = 1.5 * (prev.x - p.x)
+      const dz = 1.5 * (prev.z - p.z)
+      const length = Math.sqrt(dx * dx + dz * dz)
+      shift = smooth(0, 0.5, length)
+      x += dx * shift
+      z += dz * shift
+      if (length > 0.5) {
+        // Measure and project in the same area-preserving coordinates
+        // as the caps. A cross-current stretches the attached film too.
+        const u = ((1 - sx) * dx - sz * dz) * scale
+        const v = ((1 + sx) * dz - sz * dx) * scale
+        const d2 = u * u + v * v
+        const inset = 1 - 0.5 / length
+        tailX = dx * inset
+        tailZ = dz * inset
+        alongX = ((1 - sx) * u - sz * v) * scale / d2
+        alongZ = ((1 + sx) * v - sz * u) * scale / d2
+        const area = radius * radius
+        const strip = 16 * inset * Math.sqrt(d2) / (5 * Math.PI)
+        radius = Math.max(0.85, Math.sqrt(area + strip * strip) - strip)
+        strength *= area / (radius * (radius + 2 * strip))
+      }
+    }
+    const r = radius * (1 + stretch) * scale
+    const inv = scale / radius
+    // Drain at different rates as each raft ages. Store fresh coverage
+    // and two outward slope components premultiplied by coverage so
+    // bilinear filtering into clear water cannot introduce a dark rim.
+    const fresh = (p.packed ?? 1) * (p.liquid ?? 1) * clamp(1 - p.age / (0.2 + 0.45 * p.life)) ** 2
+    const rx = r + Math.abs(tailX), rz = r + Math.abs(tailZ)
+    const extent = Math.abs(tailX * alongX + tailZ * alongZ)
+    // A stretched end can reach past the atlas gutter. Keep the
+    // underlying water rows and the neighbouring patch untouched.
+    const right = Math.min(pitch - 1, x + rx), top = Math.min(4 * this.h - 1, z + rz)
+    const left = Math.max(0, Math.ceil(x - rx))
+    for (let b = Math.max(this.h, Math.ceil(z - rz)); b <= top; b++) {
+      for (let a = left; a <= right; a++) {
+        const along = extent ? (a - x) * alongX + (b - z) * alongZ : 0
+        const t = extent ? clamp(along / extent, -1, 1) : 0
+        const u = a - x - tailX * t, v = b - z - tailZ * t
+        const dx = ((1 - sx) * u - sz * v) * inv
+        const dz = ((1 + sx) * v - sz * u) * inv
+        const f = 1 - dx * dx - dz * dz
+        if (f <= 0) continue
+        const pixel = b * pitch + a
+        const j = 4 * pixel
+        const add = Math.round((255 - bytes[j]) * strength * f * f)
+        if (!add) continue
+        if (carried) {
+          const blend = extent ? clamp(0.5 + 0.5 * along) : 0.5 * shift
+          film.deposit(a, b - this.h, add * p.liquid, p, blend)
+        }
+        end = Math.max(end, pixel + 1)
+        bytes[j] += add
+        bytes[j + 1] += Math.round(add * fresh)
+        bytes[j + 2] += Math.round(add * (0.5 + 0.5 * dx))
+        bytes[j + 3] += Math.round(add * (0.5 + 0.5 * dz))
+      }
+    }
+    return end
   }
 }

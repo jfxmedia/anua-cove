@@ -962,8 +962,7 @@ void main(){
      float air=sat(supply+knots*min(1.,2.*supply)*(1.-.63*fold));
      vec2 layer=perforatedFilm(air,webRank,cellPixel);
      float connected=afloat*smoothstep(.02,.4,carried.z);
-     // Width and height fall together. A drained wall can remain
-     // bright and thin while the hollow beside it shows the wet bed.
+     // Keep the wet junctions while the surrounding film drains.
      // A depleted web breaks into small groups along its last walls.
      // Sample the existing moving film so the gaps follow the backwash.
      float spent=(1.-smoothstep(.035,.21,air))*resolvedWeb;
@@ -1107,7 +1106,9 @@ void main(){
      windowCover=cavity*nearFilm*(1.-.57*density)*(1.-.84*light.y);
      // At noon the horizontal sun direction is small. Even then the
      // near wall screens the hollow and we see sky in the far wall.
-     float innerWall=section.y*webWeight*nearFilm*(1.-.9*backing);
+     // A depleted wall has less depth to shade its own hollow.
+     float rimDepth=mix(.38,1.,smoothstep(.08,.48,max(packingAir,density)));
+     float innerWall=section.y*webWeight*nearFilm*(1.-.9*backing)*rimDepth;
      float nearSide=dot(domeSlope(cell),view.xz);
      crown*=1.-innerWall*sat(.12+1.04*nearSide+.48*side);
      crown+=ivory*innerWall*(.08+max(0.,-.86*side-.65*nearSide));

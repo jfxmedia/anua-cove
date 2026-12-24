@@ -119,7 +119,7 @@ float filmPacking(float air,float depth,float impact,float raft,float fresh,floa
 // Alpha in the one-metre tile ranks the order in which the holes close.
 // The distribution is approximately normal. Blur the threshold with
 // pixel size, then approach area coverage as even large gaps disappear.
-// Return covered area and a rounded height across each remaining wall.
+// Return optical coverage and rounded height across each remaining wall.
 vec2 perforatedFilm(float load,float rank,float pixel){
  float edge=(load-.5)*(2.46+2.9*(load-.5)*(load-.5));
  float h=rank+edge;
@@ -132,7 +132,10 @@ vec2 perforatedFilm(float load,float rank,float pixel){
  wall=mix(wall,1.,stack);
  crown=mix(crown,.79+.21*crown,stack);
  float resolve=1.-smoothstep(.012,.062,pixel);
- return vec2(mix(load,wall,resolve),mix(load,crown,resolve)*wall);
+ // A single thinning layer transmits light even at the centre of a
+ // surviving wall. Its shadow and relief fade with the same supply.
+ float scatter=mix(.44,1.,smoothstep(.04,.45,load));
+ return scatter*vec2(mix(load,wall,resolve),mix(load,crown,resolve)*wall);
 }
 `
 
