@@ -288,14 +288,22 @@ export class FoamDrift {
       // Use the difference between the principal strain rates. Uniform
       // expansion already dilutes coverage through the outgoing flux.
       // Ignore wall velocities and the dry side of the advancing edge.
-      if (
-        !deep && film[i] && !wallX && !wallZ &&
-        Math.min(depth[i - 1], depth[i + 1], depth[i - w], depth[i + w]) >= 0.0025
-      ) {
-        const normal = u[i + 1] - u[i - 1] - v[i + w] + v[i - w]
-        const shear = v[i + 1] - v[i - 1] + u[i + w] - u[i - w]
-        const strain = Math.sqrt(normal * normal + shear * shear) / (2 * dx)
-        film[i] /= 1 + (0.52 * dt * strain) / (1 + 12 * film[i])
+      if (!deep && film[i]) {
+        // A wall leaves a one-sided difference on the wet side. Require
+        // a sample on each axis and keep a dry advancing toe intact.
+        const l = solid[i - 1] ? i : i - 1, r = solid[i + 1] ? i : i + 1
+        const s = solid[i - w] ? i : i - w, t = solid[i + w] ? i : i + w
+        if (r > l && t > s && Math.min(depth[l], depth[r], depth[s], depth[t]) >= 0.0025 &&
+          Math.min(weight[l], weight[r], weight[s], weight[t]) === 1) {
+          const gx = wallX ? 2 : 1, gz = wallZ ? 2 : 1
+          const normal = gx * (u[r] - u[l]) - gz * (v[t] - v[s])
+          const shear = gx * (v[r] - v[l]) + gz * (u[t] - u[s])
+          const strain = Math.sqrt(normal * normal + shear * shear) / (2 * dx)
+          // A packed collar peels by transport. Let the exposed film
+          // open as it thins through the same range as bank adhesion.
+          const loose = wallX || wallZ ? 1 - smooth(0.06, 0.27, film[i]) : 1
+          film[i] /= 1 + (0.52 * dt * strain * loose) / (1 + 12 * film[i])
+        }
       }
       // At most one cell of travel per step, even on a diagonal.
       const travel = dt * (1 + slip[i]) / dx
@@ -431,10 +439,17 @@ export class FoamDrift {
         if (outX) nextDrawn[x] += web * outX + pullX
         if (outZ) nextDrawn[z] += web * outZ + pullZ
       }
+      // Newly packed foam arrives throughout the step. It has half
+      // the travel time of the previous bank to round either shoulder.
+      let freshLoad = 0
+      if (caught && c[i] > 0.04 && !deep) {
+        const load = smooth(0.04, 0.22, c[i]) * smooth(0.0025, 0.012, d)
+        freshLoad = Math.max(0, load - packed) * Math.min(1, 3 * caught)
+      }
       // Split only the attached part of a blocked lip. Water escaping
       // around either shoulder carries it sideways. Any loose web already
       // has its own outgoing flux above. Never relay through a dry corner.
-      if (caught && packed > drawn[i] && left > 0 && !deep) {
+      if (caught && (freshLoad || (packed > drawn[i] && left > 0)) && !deep) {
         const stride = acrossX ? 1 : w
         const speed = acrossX ? u : v
         const a = i - stride, b = i + stride
@@ -446,18 +461,14 @@ export class FoamDrift {
           ? Math.max(0, speed[b]) * smooth(0.0025, 0.012, depth[b]) : 0
         if (l + r > 0) {
           const base = Math.max(0, left - nextWeb)
-          const moved = base * Math.min(0.45, caught, step * (l + r))
+          const moved = (base + 0.5 * freshLoad) * Math.min(0.45, caught, step * (l + r))
           const share = moved * (l / (l + r))
           nextLip[a] += share
           nextLip[b] += moved - share
           left -= moved
         }
       }
-      if (caught && c[i] > 0.04 && !deep) {
-        const load = smooth(0.04, 0.22, c[i]) * smooth(0.0025, 0.012, d)
-        left += Math.max(0, load - packed) * Math.min(1, 3 * caught)
-      }
-      if (left > 0) nextLip[i] += left
+      if (left + freshLoad > 0) nextLip[i] += left + freshLoad
     }
     // Drain gradually in a thin sheet. A deeper advancing face buries
     // the remaining bubbles as it overtakes the separated strands.

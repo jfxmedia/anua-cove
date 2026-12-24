@@ -490,3 +490,40 @@ test('an aerated seam rises on a retreating sheet without adding liquid or a sec
   assert.equal(roller.relief[at + 2], 0)
   pool.dispose()
 })
+
+test('a moving crown turns into the faster wet outlet without borrowing air through a stone', () => {
+  for (const axis of [1, -1, 9, -9]) {
+    function wrap(barrier) {
+      const model = new ShallowWater(9, 9, 0.1)
+      const { n, w, dx, depth, bed } = model
+      const solid = new Uint8Array(n), weight = new Float32Array(n).fill(1)
+      const roller = new SurfaceRoller(n)
+      const i = 40, side = Math.abs(axis) === 1 ? w : 1
+      const normal = side === w ? roller.u : roller.v
+      const tangent = side === w ? model.v : model.u
+      const turn = side === w ? roller.v : roller.u
+      depth.fill(0.03)
+      solid[i + axis] = 1
+      bed[i + axis] = 0.09
+      depth[i + axis] = barrier === 'covered' ? 0.04 : 0
+      roller.air[i] = 0.85
+      normal[i] = Math.sign(axis)
+      tangent[i - side] = -0.18
+      tangent[i + side] = 0.45
+      if (barrier === 'dry') depth[i + side] = 0
+      if (barrier === 'edge') weight[i + side] = 0
+      if (barrier === 'stone') solid[i + side] = 1
+      const before = totals(model)
+      roller.advance({ model, w, dx, solid, weight }, 1 / 30)
+      conserved(before, totals(model))
+      assert(Math.abs(roller.air.reduce((a, b) => a + b) - 0.85 * Math.exp(-1 / 5.1)) < 1e-6)
+      assert.equal(roller.air[i + axis], 0)
+      return [roller.air[i - side], roller.air[i + side], turn[i + side], roller.air[i]]
+    }
+    const [slow, fast, velocity, crown] = wrap()
+    const [a, b, straight, held] = wrap('covered')
+    assert(fast > slow && slow > a && a === b)
+    assert(velocity > straight && crown < held && crown > fast)
+    for (const barrier of ['dry', 'edge', 'stone']) assert.equal(wrap(barrier)[1], 0)
+  }
+})
