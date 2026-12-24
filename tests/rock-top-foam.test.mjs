@@ -5,6 +5,7 @@ import { BufferAttribute } from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { rockSheets } from '../src/rock-sheets.js'
 import { registerRockTop, rockTopCapacity } from '../src/rock-top-foam.js'
+import { TidePool, poolWeight } from '../src/tide-pool.js'
 
 function shoreFixture(count = 2) {
   const site = (x, seed, slope = 0) => ({ x, z: -1, y: .1, seat: .1, slopeX: slope, slopeZ: 0, slope, seed })
@@ -101,6 +102,28 @@ test('foam charge and rupture depend on the committed water clock, not rendered 
     return [first, ...series]
   }
   assert.deepEqual(replay(30), replay(60))
+})
+
+test('the partially blended tide uses the committed shore time even if rendering has advanced', () => {
+  const { shore, sheets, pool, player, sites } = shoreFixture()
+  // Exercise TidePool.level itself at a feathered wet boundary, where
+  // the analytic tide contributes along with the last solved level.
+  pool.bounds = { left: -.5, south: -2, width: 4, span: 4, outer: 0, feather: 1 }
+  pool.time = .1
+  pool.sample = () => .35
+  shore.level = (x, z, t) => TidePool.prototype.level.call(pool, x, z, t)
+  const p = sites.get('a')
+  assert.equal(poolWeight(p.x, p.z, pool.bounds), .5)
+  const committed = shore.level(p.x, p.z, .1)
+  const rendered = shore.level(p.x, p.z, .14)
+  assert(Math.abs(committed - rendered) > .0001)
+  shore.last = .1
+  sheets.step(.14, player)
+  assert.equal(p.level, committed)
+  const air = p.air
+  sheets.step(.16, player) // Same committed sample must not load again.
+  assert.equal(p.level, committed)
+  assert.equal(p.air, air)
 })
 
 test('same world anchor uses the exact actual triangle across canonical and simplified scans', () => {

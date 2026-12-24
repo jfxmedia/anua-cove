@@ -278,7 +278,7 @@ export function rockSheets(shore, deposit) {
     if (shore.last < last || t < time) reset()
     const dt = time === undefined ? 0 : Math.max(0, t - time)
     time = t
-    tops.step(t, p)
+    tops.step(p)
     for (let k = fans.length - 1; k >= 0; k--) {
       const f = fans[k]
       f.age = t - f.t

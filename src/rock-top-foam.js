@@ -154,7 +154,7 @@ export class RockTopFoam {
     this.tick = 0
   }
   // Work once for each committed shore snapshot, not the render frame.
-  step(time, player) {
+  step(player) {
     const { shore, live } = this
     const clock = shore.last
     if (clock === this.last) return
@@ -173,7 +173,9 @@ export class RockTopFoam {
       // The spring uses c for fresh water, and its separate foam field.
       const source = depth >= .0025 ? (pool.surfaceAir?.(i) ?? pool.foam?.[i] ?? 0) : 0
       if (!p.live && source <= .025) continue
-      const level = shore.level(p.x, p.z, time)
+      // The feathered pool boundary also evaluates the analytic tide.
+      // Use the committed shore clock for that part, not render time.
+      const level = shore.level(p.x, p.z, clock)
       p.level = level
       const gap = level - p.y
       // A solved wet rock cell is allowed; a virtual dry height or merely
