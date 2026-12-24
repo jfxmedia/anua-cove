@@ -12,11 +12,15 @@ vec2 rockMeniscus(vec2 dx,vec2 dy,vec2 change,float gap,float column,float expos
  float distanceToFace=gap*metres;
  // Filter a capillary-length exponential along its normal. Preserve
  // integrated tilt when the contact is narrower than a pixel.
- float span=abs(change.x)+abs(change.y);
+ // A diagonal contact spans the same distance under camera rotation.
+ float span=length(change);
  float width=.0027+.5*span*metres;
  float contact=smoothstep(.001,.009,column)*smoothstep(0.,.012,exposed);
  // Reject silhouettes and nearly parallel beds, including flat sand.
  contact*=1.-smoothstep(.024,.08,span);
+ // At steep faces a long eye ray can still be close in world space.
+ // Fade before the caller stops evaluating the contact.
+ contact*=1.-smoothstep(.05,.08,gap);
  contact*=1.-smoothstep(2.,5.,metres);
  return -outward/norm*(.26*contact*.0027/width)*exp(-distanceToFace/width);
 }

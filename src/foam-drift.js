@@ -18,6 +18,16 @@ export function burialRate(depth, rise) {
   return 25 * smooth(0.12, tailDepth, depth) * smooth(0.06, 0.3, rise)
 }
 
+// The last exposed shoulder anchors both the bank and its lifted roots.
+// Without an adjacent wall the same root is free to travel.
+export function wallGrip(solid, depth, i, w) {
+  const cover = Math.min(
+    solid[i - 1] ? depth[i - 1] : Infinity, solid[i + 1] ? depth[i + 1] : Infinity,
+    solid[i - w] ? depth[i - w] : Infinity, solid[i + w] ? depth[i + w] : Infinity,
+  )
+  return 1 - smooth(0.0025, 0.012, cover)
+}
+
 export const beachPathsGLSL = `
 // The solved beach packs two displacements and the instantaneous velocity
 // alongside the water height. Linear texture filtering works on both bytes.
@@ -330,14 +340,7 @@ export class FoamDrift {
           (tip || awayZ ? 1 : 0.18) * v[i] ** 2
         const grip = 1 - smooth(0.05, 0.64, pull)
         pin = contact * smooth(0.06, 0.27, packed) * grip
-        if (pin && (wallX || wallZ)) {
-          // At a corner the last exposed shoulder still anchors the bank.
-          const cover = Math.min(
-            solid[i - 1] ? depth[i - 1] : Infinity, solid[i + 1] ? depth[i + 1] : Infinity,
-            solid[i - w] ? depth[i - w] : Infinity, solid[i + w] ? depth[i + w] : Infinity,
-          )
-          pin *= 1 - smooth(0.0025, 0.012, cover)
-        }
+        if (pin && (wallX || wallZ)) pin *= wallGrip(solid, depth, i, w)
         // Even after the stack drains, bubbles wetting an exposed face
         // resist the current. A submerged face loses its hold.
         const wet = tip || smooth(-0.008, 0.025, Math.max(

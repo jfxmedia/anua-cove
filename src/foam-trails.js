@@ -2,7 +2,7 @@
 // visible streaks and clear gaps on top of the conserved tracer, without
 // simulating or transferring any additional water.
 import { clamp, rng, smooth } from './coast.js'
-import { burialRate } from './foam-drift.js'
+import { burialRate, wallGrip } from './foam-drift.js'
 
 // Remaining liquid in the surface films, relative to their initial thickness.
 // This is a property of the optical tracers. Exchanging it must never move
@@ -28,7 +28,7 @@ function connectFilm(p, q, length, reach, dt) {
   // Withdraw the footprint towards its own knot as the neck empties
   // or approaches its tensile limit. Compression can't refill a tear.
   p.bridge = Math.min(p.bridge ?? 1, smooth(0.11, 0.38, neck), 1 - smooth(p.rest, reach, length))
-  if (neck < 0.11) p.prev = null
+  if (!p.bridge) p.prev = null
 }
 
 // A 1.05-cell strand can straddle two integer boundaries for a single
@@ -77,7 +77,7 @@ function marker(x, z, life, radius, prev, linked) {
     level: 0, seed: 0, cosX: 0, sinX: 0, cosZ: 0, sinZ: 0,
     bendX: 0, bendZ: 0, peelWork: 0, normalX: 0, normalZ: 0,
     capX: 0, capZ: 0, gapX: 0, gapZ: 0, contact: null, thinning: 0,
-    strand: false, grip: 0, vx: 0, vz: 0,
+    strand: false, wall: false, grip: 0, vx: 0, vz: 0,
   }
 }
 
@@ -179,6 +179,7 @@ export class FoamTrails {
       const pz = z + (1 - t) * clamp(rootZ, -0.44, 0.44) + dz * along + dx * side * t
       const p = marker(px, pz, life, 1.1 - 0.32 * t, prev, true)
       p.strand = true
+      p.wall = !!(solid[i - 1] || solid[i + 1] || solid[i - w] || solid[i + w])
       p.grip = pin * (1 - t) ** 2
       p.normalX = length ? nx / length : dx
       p.normalZ = length ? nz / length : dz
@@ -418,6 +419,9 @@ export class FoamTrails {
         const mx = xx - x + dt * drop.vx, mz = zz - z + dt * drop.vz
         const outward = Math.max(0, mx * nx + mz * nz)
         if (drop.grip) {
+          // Cap adhesion by the remaining exposed face. A steady depth
+          // must not multiply the same partial release on every tick.
+          if (drop.wall) drop.grip = Math.min(drop.grip, wallGrip(pool.solid, depth, cell, w))
           const support = smooth(0.012, 0.14, pool.drift.lip[cell]) * drop.liquid
           const speed = outward / step
           // Accumulate excess pulling distance in cells. A brief tug
@@ -633,12 +637,11 @@ export class FoamTrails {
           Math.min(c[a], c[b]) < 0.015
         ) drop.prev = null
         if (drop.prev && drop.liquid !== undefined) connectFilm(drop, prev, length, reach, dt)
-        if (drop.strand && prev.strength && length > drop.rest &&
-          (drop.prev || wetLink(pool, px, pz, nextCol, nextRow, w))) {
-          // Apply equal and opposite tension for the next step. On
-          // rupture the last impulse stays with the newly free ends.
+        if (drop.strand && drop.prev && length > drop.rest) {
+          // Only the surviving bridge transmits tension. Free ends keep
+          // their momentum without a final tug across the open gap.
           const load = Math.min(0.68, length - drop.rest)
-          const pull = (drop.prev ? 62 * dt : 4) * load / length
+          const pull = 62 * dt * drop.bridge * load / length
           const fx = pull * (xx - prev.x), fz = pull * (zz - prev.z)
           drop.vx -= fx
           drop.vz -= fz
