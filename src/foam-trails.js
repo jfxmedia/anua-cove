@@ -2,6 +2,7 @@
 // visible streaks and clear gaps on top of the conserved tracer, without
 // simulating or transferring any additional water.
 import { clamp, rng, smooth } from './coast.js'
+import { burialRate } from './foam-drift.js'
 
 // Remaining liquid in the surface films, relative to their initial thickness.
 // This is a property of the optical tracers. Exchanging it must never move
@@ -313,11 +314,23 @@ export class FoamTrails {
     }
   }
   // Coordinates measured in solver cells. Ignore velocities inside walls.
-  drift(field, x, z) {
+  drift(field, x, z, solid, cell) {
     const i = (x | 0) + (z | 0) * this.w,
       j = i + this.w
     const r = x - (x | 0),
       s = z - (z | 0)
+    // Preserve the flow along a face. Rock samples may be motionless
+    // or carry water above the stone, neither belongs to this strand.
+    if (solid && (solid[i] || solid[i + 1] || solid[j] || solid[j + 1])) {
+      // Opposite wet corners separated by two rocks cannot exchange flow.
+      if ((solid[i] && solid[j + 1]) || (solid[i + 1] && solid[j])) return field[cell]
+      const a = solid[i] ? 0 : (1 - r) * (1 - s)
+      const b = solid[i + 1] ? 0 : r * (1 - s)
+      const c = solid[j] ? 0 : (1 - r) * s
+      const d = solid[j + 1] ? 0 : r * s
+      const sum = a + b + c + d
+      return sum ? (field[i] * a + field[i + 1] * b + field[j] * c + field[j + 1] * d) / sum : 0
+    }
     return (
       (field[i] * (1 - r) + field[i + 1] * r) * (1 - s) + (field[j] * (1 - r) + field[j + 1] * r) * s
     )
@@ -393,11 +406,11 @@ export class FoamTrails {
       const col = Math.round(x), row = Math.round(z)
       const cell = col + row * w
       const k = slip ? step * (1 + slip[cell]) : step
-      const a = x + 0.5 * k * this.drift(u, x, z)
-      const b = z + 0.5 * k * this.drift(v, x, z)
+      const a = x + 0.5 * k * this.drift(u, x, z, pool.solid, cell)
+      const b = z + 0.5 * k * this.drift(v, x, z, pool.solid, cell)
       if (a < 1 || a >= w - 2 || b < 1 || b >= h - 2) continue
-      let xx = x + k * this.drift(u, a, b)
-      let zz = z + k * this.drift(v, a, b)
+      let xx = x + k * this.drift(u, a, b, pool.solid, cell)
+      let zz = z + k * this.drift(v, a, b, pool.solid, cell)
       if (drop.strand) {
         // A pinned root can slide along a wall. Only outward drag and
         // tension from the next knot spend its remaining adhesion.
@@ -467,7 +480,18 @@ export class FoamTrails {
       // A centre crossing the last wet face used to erase the whole
       // patch. Keep the tangential step where possible. Only the part
       // swept into the bank loses coherence over the patch radius.
-      if (i !== cell && (depth[i] < 0.0025 || pool.solid?.[i])) {
+      let blocked = depth[i] < 0.0025 || pool.solid?.[i]
+      if (!blocked && nextCol !== col && nextRow !== row) {
+        // A wet diagonal can lie behind a rock. Compare times to the
+        // two faces without dividing. At an exact corner require both.
+        const mx = xx - x, mz = zz - z
+        const tx = Math.abs((col + 0.5 * Math.sign(mx) - x) * mz)
+        const tz = Math.abs((row + 0.5 * Math.sign(mz) - z) * mx)
+        const a = nextCol + row * w, b = col + nextRow * w
+        blocked = (tx <= tz && (depth[a] < 0.0025 || pool.solid?.[a])) ||
+          (tz <= tx && (depth[b] < 0.0025 || pool.solid?.[b]))
+      }
+      if (i !== cell && blocked) {
         const across = nextCol + row * w
         const along = col + nextRow * w
         const slideX = depth[across] >= 0.0025 && !pool.solid?.[across]
@@ -479,8 +503,8 @@ export class FoamTrails {
           xx = x
           zz = z
         }
-        const blocked = Math.hypot(moveX - (xx - x), moveZ - (zz - z))
-        drop.coherence = (drop.coherence ?? 1) * Math.exp(-3 * blocked / (drop.radius ?? 1))
+        const lost = Math.hypot(moveX - (xx - x), moveZ - (zz - z))
+        drop.coherence = (drop.coherence ?? 1) * Math.exp(-3 * lost / (drop.radius ?? 1))
         if (drop.coherence < 0.01) continue
         nextCol = Math.round(xx)
         nextRow = Math.round(zz)
@@ -497,6 +521,13 @@ export class FoamTrails {
         const target = drop.age > 0.12 ? Math.min(air, previous) : air
         drop.air = target + Math.max(0, previous - target) * damping
         if (drop.air < 0.002) continue
+      }
+      // Submerge only the part overtaken by the next bore. Use this
+      // solver step's rise, not the last displayed surface or a timer.
+      if (drop.strand && depth[i] > 0.12 && pool.dt) {
+        const rise = (depth[i] + pool.model.bed[i] - pool.model.head[i]) / pool.dt
+        drop.coherence *= Math.exp(-dt * burialRate(depth[i], rise))
+        if (drop.coherence < 0.01) continue
       }
       const exposed = 1 - smooth(0.003, 0.046, depth[i])
       const loss = 0.7 + 1.9 * (pool.permeability?.[i] ?? 0)
@@ -534,10 +565,14 @@ export class FoamTrails {
       const r = depth[i + 1] > 0.0025 && !pool.solid?.[i + 1] ? i + 1 : i
       const s = depth[i - w] > 0.0025 && !pool.solid?.[i - w] ? i - w : i
       const t = depth[i + w] > 0.0025 && !pool.solid?.[i + w] ? i + w : i
-      const ux = u[r] - u[l],
-        vz = v[t] - v[s]
-      const vx = v[r] - v[l],
-        uz = u[t] - u[s]
+      // A one-sided difference spans one cell instead of two. Keep the
+      // same strain and rotation for a linear flow along either shoulder.
+      const gx = l === i || r === i ? 2 : 1
+      const gz = s === i || t === i ? 2 : 1
+      const ux = gx * (u[r] - u[l]),
+        vz = gz * (v[t] - v[s])
+      const vx = gx * (v[r] - v[l]),
+        uz = gz * (u[t] - u[s])
       // The ellipse stores cos(2 theta), sin(2 theta) times stretch.
       // Rotate by twice the local spin using a length-preserving midpoint
       // step, then apply strain. A rigid eddy turns an existing strand.
@@ -569,8 +604,11 @@ export class FoamTrails {
       drop.spent = (drop.spent ?? drop.age - dt) + dt * rate
       const remaining = 1 - smooth(0.4, 1, drop.spent / drop.life)
       if (!remaining) continue
+      // The same liquid reserve that holds the stretched neck together
+      // sets the remaining opacity. Stranded sand pickups stay separate.
+      const reserve = drop.strand ? drop.liquid * drop.packed : drop.liquid
       const cover = drop.wash
-        ? drop.wash * smooth(0.11, 0.45, drop.liquid) * smooth(0, 0.1, drop.age)
+        ? drop.wash * smooth(0.11, 0.45, reserve) * smooth(0, 0.1, drop.age)
         : drop.air * clamp(drop.age * 13)
       drop.strength = (drop.coherence ?? 1) * cover * remaining * smooth(0.0025, 0.007, depth[i])
       // Each predecessor has already moved or retired in this pass.

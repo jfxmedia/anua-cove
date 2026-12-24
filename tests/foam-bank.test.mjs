@@ -299,3 +299,45 @@ test('a wet root slides tangentially but repeated outward pull peels it loose fo
   trails.advance(pool, dt)
   assert.equal(root.grip, 0)
 })
+
+test('a returning thread thins at the tip and the rising face covers each end locally', () => {
+  for (const roaming of [false, true]) {
+    const { pool, model, i } = channel(roaming)
+    const { trails, drift } = pool
+    pool.solid[i - 1] = 1
+    model.depth[i - 1] = 0
+    model.depth[i + 1] = 0.055
+    model.u[i] = 0.26
+    model.u[i + 1] = 0.85
+    drift.bank(pool, dt)
+    const [root, , , tip] = trails.live
+    assert(root.grip && !tip.grip)
+    trails.live = [root, tip]
+    tip.prev = null
+    model.u.fill(0)
+    model.depth.fill(0.04)
+    model.depth[i - 1] = 0
+    const step = 2 * pool.dt
+    for (let j = 0; j < 6; j++) trails.advance(pool, step)
+    const before = tip.strength
+    tip.packed = 0.23
+    trails.advance(pool, step)
+    assert(tip.strength < before * 0.4)
+    assert.equal(root.coherence, 1)
+    model.depth[i + 1] = 0.17
+    model.head.set(model.depth)
+    trails.advance(pool, step)
+    assert.equal(tip.coherence, 1, 'depth alone cannot bury a floating end')
+    model.head[i + 1] -= 0.4 * pool.dt
+    trails.advance(pool, step)
+    assert(tip.coherence < 1 && tip.coherence > 0)
+    assert.equal(root.coherence, 1)
+    const faded = tip.coherence
+    model.head[i + 1] = 0.18
+    model.depth[i] = 0.17
+    trails.advance(pool, step)
+    assert.equal(tip.coherence, faded, 'falling water cannot restore lost foam')
+    assert(root.coherence < 1)
+    pool.dispose()
+  }
+})
