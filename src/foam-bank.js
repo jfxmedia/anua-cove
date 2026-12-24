@@ -4,6 +4,9 @@ import { clamp, smooth } from './coast.js'
 // momentum and the air tracer in the depth solver still own the bulk flow.
 // Distances are metres, velocities m/s and volumes cubic metres.
 export const bankCapacity = 8192
+// Native Parcel stores 16 doubles followed by two int32 indices.
+// The last slot holds the bin on input and the previous bin head on output.
+export const parcelStride = 17
 const packet = 0.000016
 const reach = 0.068
 const kernel = 4 / (Math.PI * reach * reach)
@@ -21,7 +24,9 @@ function sample(key) {
 export class FoamBank {
   constructor(pool) {
     this.pitch = Math.ceil(pool.bounds.width / reach) + 2
-    this.head = new Int32Array(this.pitch * (Math.ceil(pool.bounds.span / reach) + 2))
+    // The rounded row count can extend just beyond the nominal span.
+    const span = Math.max(pool.bounds.span, pool.h * pool.dx)
+    this.head = new Int32Array(this.pitch * (Math.ceil(span / reach) + 2))
     this.credit = new Float32Array(pool.model.n)
     this.live = []
     this.spare = []
@@ -161,6 +166,7 @@ export class FoamBank {
     for (let i = 0; i < credit.length; i++)
       if (credit[i]) credit[i] = depth[i] > 0.003 ? credit[i] * 0.8 : 0
     if (!live.length) return
+    const pairs = live.length <= bankCapacity ? this.pairs : null
     head.fill(-1)
     let count = 0
     for (const p of live) {
@@ -179,6 +185,7 @@ export class FoamBank {
         }
         if (p.y > bed[i] + depth[i]) {
           p.age += dt
+          if (pairs) pairs.ids[2 * parcelStride * count + 32] = -1
           live[count++] = p
           continue
         }
@@ -207,12 +214,29 @@ export class FoamBank {
       p.volume = p.air + p.liquid
       p.level = bed[i] + depth[i] + (p.height ?? 0)
       p.height = kernel * p.volume
-      p.normal = p.shear = p.support = 0
-      p.slopeX = p.slopeZ = p.shade = p.ax = p.az = 0
+      p.cell = i
       const bin =
         1 +
         Math.floor((p.x - bounds.left) / reach) +
         pitch * (1 + Math.floor((p.z - bounds.south) / reach))
+      if (pairs) {
+        const { data, ids } = pairs
+        const k = count * parcelStride
+        data[k] = p.x
+        data[k + 1] = p.z
+        data[k + 2] = p.u
+        data[k + 3] = p.v
+        data[k + 4] = p.volume
+        data[k + 5] = p.liquid
+        data[k + 6] = p.level
+        data[k + 7] = p.height
+        ids[2 * k + 32] = i
+        ids[2 * k + 33] = bin
+        live[count++] = p
+        continue
+      }
+      p.normal = p.shear = p.support = 0
+      p.slopeX = p.slopeZ = p.shade = p.ax = p.az = 0
       for (let row = bin - pitch; row <= bin + pitch; row += pitch)
         for (let k = row - 1; k <= row + 1; k++)
           for (let j = head[k]; j >= 0; j = live[j].next) {
@@ -226,14 +250,30 @@ export class FoamBank {
               continue
             this.join(p, q, dt)
           }
-      p.cell = i
       p.next = head[bin]
       head[bin] = count
       live[count++] = p
     }
     live.length = count
-    for (const p of live) {
+    if (pairs && count) pairs.run(count, dt)
+    for (let id = 0; id < count; id++) {
+      const p = live[id]
       if (p.y !== null) continue
+      if (pairs) {
+        const { data, ids } = pairs
+        const k = id * parcelStride
+        p.liquid = data[k + 5]
+        p.height = data[k + 7]
+        p.normal = data[k + 8]
+        p.shear = data[k + 9]
+        p.support = data[k + 10]
+        p.slopeX = data[k + 11]
+        p.slopeZ = data[k + 12]
+        p.ax = data[k + 13]
+        p.az = data[k + 14]
+        p.shade = data[k + 15]
+        p.next = ids[2 * k + 33]
+      }
       const i = p.cell
       // Film tension rounds a bank after its neighbours stop separating.
       const gain = 0.11 * (1 - relax) / (1 + p.support)
