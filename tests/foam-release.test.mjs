@@ -527,3 +527,52 @@ test('a flooded ledge slows visible foam only while shallow and aerated', () => 
   assert.equal(travel(0.11, 0.08), 1)
   assert.equal(travel(0.05, 0), 1)
 })
+
+test('a draining shoulder sheds its share of a split lip without losing the packed base', () => {
+  for (const axis of [1, -1, w, -w]) {
+    const side = Math.abs(axis) === 1 ? w : 1
+    function split(depth) {
+      const pool = sheet(0.025)
+      const { drift, solid, model } = pool
+      solid[i + axis] = 1
+      model.bed[i + axis] = 0.1
+      const [normal, tangent] = side === w ? [model.u, model.v] : [model.v, model.u]
+      normal[i] = Math.sign(axis) * 0.6
+      tangent[i - side] = -0.4
+      tangent[i + side] = 0.4
+      model.depth[i - side] = depth
+      drift.lip[i] = 0.6
+      drift.bank(pool, dt)
+      const { nextLip } = drift
+      assert(Math.abs(nextLip[i] + nextLip[i - side] + nextLip[i + side] - 0.6) < 1e-6)
+      return nextLip[i - side]
+    }
+    const wet = split(0.025), thin = split(0.006)
+    assert(thin > 0 && thin < wet)
+    assert(split(0.003) < thin)
+    assert.equal(split(0.0025), 0)
+  }
+})
+
+test('backwash strips a flooded pebble faster but an exposed shoulder still holds the bank', () => {
+  function escape(clearance, secondFace) {
+    const pool = sheet(0.04)
+    const { model, drift, solid } = pool
+    solid[i - 1] = 1
+    model.bed[i - 1] = 0.04 - clearance
+    model.depth[i - 1] = Math.max(0, clearance)
+    if (secondFace) {
+      solid[i - w] = 1
+      model.bed[i - w] = 0.08
+      model.depth[i - w] = 0
+    }
+    drift.lip[i] = 0.6
+    model.u[i] = 0.2
+    drift.bank(pool, dt)
+    return drift.nextLip[i + 1]
+  }
+  const exposed = escape(-0.04, false), covered = escape(0.02, false)
+  assert(covered > exposed)
+  assert(escape(0.006, false) > exposed && escape(0.006, false) < covered)
+  assert.equal(escape(0.02, true), exposed)
+})

@@ -262,6 +262,7 @@ void main(){
  // A hole in the foam reflects the water below it. Using the slope
  // of the raised blanket here makes the mesh visible in each opening.
  vec2 bend=vec2(dFdx(faceOffset),dFdy(faceOffset));
+ vec2 gapChange=vec2(dFdx(thickness),dFdy(thickness));
  vec3 bedX=vec3(dx,dot(depthSlope,dx)),bedY=vec3(dy,dot(depthSlope,dy));
  if(thickness<=.0)discard;
  // Cut the water inside the planks. Follow the raked stem, transom and
@@ -296,7 +297,8 @@ void main(){
  // advection fade before the sector stops ticking.
  float live=1.-smoothstep(10.,16.,length(p-cameraPosition.xz));
  history.g*=live;
- vec3 flow=mix(vec3(.502,.502,1.),shoreRead(rockFlow,p,0.).rgb,validFlow);
+ vec4 rockField=shoreRead(rockFlow,p,0.);
+ vec3 flow=mix(vec3(.502,.502,1.),rockField.rgb,validFlow);
  float edge=flow.b*2.;
  vec2 away=(flow.rg-vec2(.502))*2.;
  float eddy=1.-smoothstep(.03,1.08,edge);
@@ -545,6 +547,13 @@ void main(){
  if(faceOffset!=0.){
    float det=dx.x*dy.y-dx.y*dy.x;
    slope+=(dy.yx*bend.x-dx.yx*bend.y)*vec2(1.,-1.)*sign(det)/max(abs(det),1.e-10);
+ }
+ // The moving surface meets the scanned face below any raised foam.
+ // Tilt the clear water only, leaving its depth and collision plane intact.
+ if(gl_FrontFacing && thickness<.08 && rockField.a>0. && live>0.){
+   float exposed=(255.*rockField.a-128.)/254.-(pos.y-frothHeight-faceOffset);
+   float clear=1.-smoothstep(.001,.008,frothHeight+max(0.,faceOffset));
+   slope+=rockMeniscus(dx,dy,gapChange,thickness,waterDepth,exposed)*clear*validFlow;
  }
  // Short reflected ripples along the timber, broken up by the same chop.
  if(plankGap<.35){

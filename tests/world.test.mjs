@@ -79,3 +79,27 @@ test('sea-level cut produces opposed flow directions and metric distances', () =
   assert(Math.abs(sample(1.5, 0, 2) / 127.5 - 0.5) < 0.12)
   assert.equal(sample(5, 0, 2), 255)
 })
+
+test('rock height gates the moving waterline across both flow pages without changing currents', () => {
+  const profile = {
+    left: -0.1, south: -0.1, w: 2, h: 2, ppm: 10,
+    bytes: Uint8Array.of(91, 135, 86, 152, 0, 0, 93, 143),
+  }
+  const w = 96, rows = 72
+  const bake = (scan) => {
+    const flow = new RockFlow(w, rows * 2, 2, scan)
+    flow.cut(new BoxGeometry(2, 2, 2), 0, 0, 0, 1, 0, 1)
+    return flow.bake().image.data
+  }
+  const clear = bake(null), data = bake(profile)
+  for (let i = 0; i < data.length; i += 4) {
+    for (let j = 0; j < 3; j++) assert.equal(data[i + j], clear[i + j])
+    assert.equal(clear[i + 3], 0)
+  }
+  for (const [layer, left, south, span] of [[0, -24, -12, 48], [1, -68, -30, 136]]) {
+    const x = Math.floor(-left * w / span - 0.5)
+    const z = Math.floor(-south * w / span - 0.5) + rows * layer
+    for (const k of [0, 1, w, w + 1]) assert.equal(data[4 * (x + z * w + k) + 3], 152)
+    assert.equal(data[4 * (x + z * w + 3) + 3], 0)
+  }
+})

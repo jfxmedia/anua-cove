@@ -45,7 +45,8 @@ function distances(d, w, rows, start) {
 // Cut the original scan at mean sea level. The flow map stores the outward direction
 // (RG) and the distance to the nearest wet contour, up to two metres (B).
 export class RockFlow {
-  constructor(w, h, count = 1) {
+  constructor(w, h, count = 1, profile = null) {
+    this.profile = profile
     this.pages = count
     this.w = w
     this.h = h
@@ -124,7 +125,30 @@ export class RockFlow {
       data[4 * i] = 128 + Math.round((127 * dx) / norm)
       data[4 * i + 1] = 128 + Math.round((127 * dz) / norm)
       data[4 * i + 2] = Math.round(clamp(((d[i] * pages[Math.floor(i / size)].span) / w) * 0.5) * 255)
-      data[4 * i + 3] = 255
+    }
+    // Alpha only gates the optical contact. Keep the highest scanned
+    // rock touching each bilinear footprint, in StoneProfile byte units.
+    // The opaque depth, not this coarse grid, locates the waterline.
+    if (this.profile) {
+      const { bytes, ppm, w: width, h: height, left, south } = this.profile
+      const rows = size / w
+      for (let layer = 0; layer < this.pages; layer++) {
+        const page = pages[layer], scale = w / page.span
+        for (let z = 0; z < height; z++) {
+          const y = Math.floor((south + (z + 0.5) / ppm - page.south) * scale - 0.5)
+          if (y < -1 || y >= rows) continue
+          for (let x = 0; x < width; x++) {
+            const top = bytes[2 * (z * width + x) + 1]
+            if (!top) continue
+            const col = Math.floor((left + (x + 0.5) / ppm - page.left) * scale - 0.5)
+            for (let b = Math.max(0, y); b <= Math.min(rows - 1, y + 1); b++)
+              for (let a = Math.max(0, col); a <= Math.min(w - 1, col + 1); a++) {
+                const j = 4 * (layer * size + b * w + a) + 3
+                if (top > data[j]) data[j] = top
+              }
+          }
+        }
+      }
     }
     this.map = layered(data, w, h, this.pages)
     return this.map
