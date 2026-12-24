@@ -336,10 +336,12 @@ export class FoamTrails {
   }
   // One shared wall per candidate. Integrate thinning only while the
   // same two domes touch. A thicker film resists contact pressure.
-  contacts(dt) {
+  contacts(dt, pool) {
     const { head, nextCap, live, w, dx } = this
     head.fill(-1)
     const relax = Math.exp(-8 * dt)
+    const maxCap = 0.014
+    let maxOffset = 0
     for (let j = 0; j < live.length; j++) {
       const p = live[j]
       p.gapX = p.gapZ = 0
@@ -354,15 +356,31 @@ export class FoamTrails {
       const x = p.x + p.capX, z = p.z + p.capZ
       const i = Math.round(p.x) + Math.round(p.z) * w
       let other = null, compression = 0
-      for (let k = head[i]; k >= 0; k = nextCap[k]) {
-        const q = live[k]
-        if (!q.cap) continue
-        const a = (q.x + q.capX - x) * dx, b = (q.z + q.capZ - z) * dx
-        const gap = p.level - q.level
-        const squeeze = 1 - (a * a + b * b + gap * gap) / (p.cap + q.cap) ** 2
-        // Only a closer contact can replace the candidate. Defer the
-        // two volume powers until the caps actually touch.
-        if (squeeze > compression && p.cap ** 3 + q.cap ** 3 <= 0.014 ** 3) {
+      // Bin by the raft, which does not move during this pass. A merged
+      // cap's centre can move, including after its raft was already binned.
+      const reach = (p.cap + maxCap) / dx + maxOffset
+      const xmin = Math.max(0, Math.round(x - reach)), xmax = Math.min(w - 1, Math.round(x + reach))
+      const zmin = Math.max(0, Math.round(z - reach)), zmax = Math.min(this.h - 1, Math.round(z + reach))
+      for (let rz = zmin; rz <= zmax; rz++) for (let rx = xmin; rx <= xmax; rx++) {
+        for (let k = head[rz * w + rx]; k >= 0; k = nextCap[k]) {
+          const q = live[k]
+          if (!q.cap) continue
+          const qx = q.x + q.capX, qz = q.z + q.capZ
+          const a = (qx - x) * dx, b = (qz - z) * dx
+          const gap = p.level - q.level
+          const squeeze = 1 - (a * a + b * b + gap * gap) / (p.cap + q.cap) ** 2
+          if (squeeze <= compression || p.cap ** 3 + q.cap ** 3 > maxCap ** 3) continue
+          // Contact is shorter than one cell. At a diagonal don't open a
+          // shared wall across a dry or rocky corner, even if the caps overlap.
+          const ax = Math.round(x), az = Math.round(z), bx = Math.round(qx), bz = Math.round(qz)
+          const ai = az * w + ax, bi = bz * w + bx
+          if (pool.solid[ai] || pool.solid[bi] ||
+            Math.min(pool.model.depth[ai], pool.model.depth[bi]) < 0.0025) continue
+          if (ax !== bx && az !== bz) {
+            const l = az * w + bx, r = bz * w + ax
+            if (pool.solid[l] || pool.solid[r] ||
+              Math.min(pool.model.depth[l], pool.model.depth[r]) < 0.0025) continue
+          }
           compression = squeeze
           other = q
         }
@@ -374,9 +392,13 @@ export class FoamTrails {
         p.thinning += dt * (2 + 10 * compression) / (0.4 + wet)
         if (p.thinning >= 1) {
           if (p.cap >= other.cap) mergeCaps(p, other)
-          else mergeCaps(other, p)
+          else {
+            mergeCaps(other, p)
+            maxOffset = Math.max(maxOffset, Math.abs(other.capX), Math.abs(other.capZ))
+          }
         }
       }
+      maxOffset = Math.max(maxOffset, Math.abs(p.capX), Math.abs(p.capZ))
       nextCap[j] = head[i]
       head[i] = j
     }
@@ -677,7 +699,7 @@ export class FoamTrails {
       if (!p.intact) p.cap = 0
     }
     if (pool.porous) {
-      this.contacts(dt)
+      this.contacts(dt, pool)
       // Open both facing rims, leaving the outer arcs intact. Do this
       // after resolving all contacts so a consumed cap cannot cut a hole.
       for (const p of live) {

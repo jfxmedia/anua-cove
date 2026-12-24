@@ -182,6 +182,49 @@ test('touching caps lose their shared wall once and keep the gas centroid and bo
   assert.deepEqual(pool.model.c, tracer)
 })
 
+test('cap contact follows the domes through faces and corners, not the cell keys', () => {
+  function pair(x, z, dx, dz, compact, blocked = '') {
+    const { pool } = beach()
+    const trails = new FoamTrails(23, 23, 0.1, compact)
+    const offset = 0.04 / Math.hypot(dx, dz)
+    const a = { x: x - dx * offset, z: z - dz * offset, cap: 0.008 }
+    const b = { x: x + dx * offset, z: z + dz * offset, cap: 0.006 }
+    for (const p of [a, b]) Object.assign(p, {
+      capX: 0, capZ: 0, strength: 1, level: 0.01, liquid: 1, packed: 1, thinning: 0,
+    })
+    trails.live.push(a, b)
+    if (blocked) {
+      const i = Math.round(a.z) * trails.w + Math.round(b.x)
+      if (blocked === 'rock') pool.solid[i] = 1
+      else pool.model.depth[i] = 0
+    }
+    const water = structuredClone(pool.model)
+    for (let tick = 1; tick <= 45; tick++) {
+      trails.contacts(1 / 60, pool)
+      if (!b.cap) {
+        assert(Math.abs(a.cap ** 3 - (0.008 ** 3 + 0.006 ** 3)) < 1e-15)
+        assert.deepEqual(pool.model, water)
+        return tick
+      }
+    }
+    assert.equal(b.thinning, 0)
+    assert.deepEqual(pool.model, water)
+    return null
+  }
+  for (const compact of [false, true]) {
+    const centre = pair(11, 11, 1, 0, compact)
+    assert(centre > 0)
+    assert.equal(pair(11.5, 11, 1, 0, compact), centre, 'east/west face')
+    assert.equal(pair(11, 11.5, 0, 1, compact), centre, 'north/south face')
+    assert.equal(pair(11.5, 11.5, 1, 1, compact), centre, 'diagonal corner')
+    assert.equal(pair(11.5, 11.5, 1, -1, compact), centre, 'opposite diagonal')
+    for (const barrier of ['rock', 'dry']) {
+      assert.equal(pair(11.5, 11.5, 1, 1, compact, barrier), null, barrier)
+      assert.equal(pair(11.5, 11, 1, 0, compact, barrier), null, barrier)
+    }
+  }
+})
+
 test('separation resets contact before coalescence and a thin stretched cap ruptures permanently', () => {
   const { pool, trails, lift } = beach()
   lift(0.19)
