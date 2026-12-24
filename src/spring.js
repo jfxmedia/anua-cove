@@ -63,11 +63,11 @@ export class Spring {
       j = i + this.w
     return (1 - v) * (f[i] + (f[i + 1] - f[i]) * u) + v * (f[j] + (f[j + 1] - f[j]) * u)
   }
-  level(x, z, t) {
+  level(x, z, t, offshore) {
     const weight = channelWeight(x, z)
-    if (weight <= 0) return tide(x, z, t)
+    if (weight <= 0) return offshore ? offshore(t) : tide(x, z, t)
     const y = this.sample(this.waterline, x, z)
-    return weight >= 1 ? y : tide(x, z, t) * (1 - weight) + y * weight
+    return weight >= 1 ? y : (offshore ? offshore(t) : tide(x, z, t)) * (1 - weight) + y * weight
   }
   reset() {
     this.churn?.reset()

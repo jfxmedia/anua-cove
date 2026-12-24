@@ -78,9 +78,10 @@ function packTrain(bytes) {
   }
   pulses.copyWithin(4 * n, 0, 4)
 }
-let survey
+let survey, fieldRevision = 0
 export function setSwellField(bytes) {
   if (bytes && bytes.length !== w * h * 12) throw Error('Incorrect swell field size')
+  if (field !== bytes) fieldRevision++
   field = bytes
   if (!bytes || survey === bytes) return
   survey = bytes
@@ -236,6 +237,18 @@ const scratch = new Float32Array(waveStride)
 const setInfo = {}
 export function cachedSample(x, z, out) {
   return field ? coefficients(x, z, out) : null
+}
+// Fixed material points reuse the exact Float32 coefficient calculation.
+// Never cache the evolving wave height or the selected local water grid.
+export function fixedTide(x, z) {
+  let revision = -1, wave
+  return (t) => {
+    if (revision !== fieldRevision) {
+      revision = fieldRevision
+      wave = cachedSample(x, z)
+    }
+    return wave ? seaLevel(wave, t) : tide(x, z, t)
+  }
 }
 // A group travels with its own timing and angle. Delay all three
 // quantities together so a growing white rim never outruns the ridge.

@@ -2,9 +2,12 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Box3, BoxGeometry, Color, Group, InstancedMesh, Matrix4, Mesh, Scene, Vector3 } from 'three'
 import { geometryContacts } from '../src/geometry-contacts.js'
-import { waveGrid } from '../src/water-section.js'
+import { meshSection, waveGrid } from '../src/water-section.js'
 import { skimSurface } from '../src/surface-contact.js'
 import { WakeInput } from '../src/wake-input.js'
+import { Swash } from '../src/swash.js'
+import { setSwellField } from '../src/surf.js'
+import { raw, swellTest } from './swell-fixture.mjs'
 
 function fixture(boat = true) {
   const foam = [],
@@ -122,6 +125,50 @@ test('a 13 by 13 grid reproduces an affine wave, including the padded corners', 
   ])
     assert(Math.abs(grid.sample(x, z) - level(x, z, 1)) < 1e-6)
   assert.equal(calls, 169)
+})
+
+test('rigid sections share exact endpoint heights only within one tick and keep range edges', () => {
+  const { shore, wake } = fixture(false)
+  const calls = []
+  shore.level = (x, z, t) => {
+    calls.push([x, z, t])
+    return 0.02 * t
+  }
+  const lines = []
+  for (let i = 0; i < 12; i++) {
+    // The true waterline is shared at this exact horizontal coordinate,
+    // not quantized between nearby sections or across simulation ticks.
+    lines.push({
+      a: new Vector3(-12, -0.2 - 0.01 * i, -7),
+      b: new Vector3(-12, 0.2 + 0.01 * i, -7),
+      normal: new Vector3(0, 0, -1),
+    })
+  }
+  const bounds = new Box3(new Vector3(-12, -0.4, -7), new Vector3(-11.9, 0.4, -6.9))
+  const section = meshSection(shore, lines, 0.16, bounds, 1, 'x', 'z')
+  const pose = new Matrix4()
+  const player = { x: 6, z: -7 }
+  const count = (x, z, t) => calls.filter((c) => c[0] === x && c[1] === z && c[2] === t).length
+  section.step(pose, 0, wake, null, null, player)
+  assert.equal(count(-12, -7, 0), 1) // Exactly 18m is inside.
+  section.step(pose, 0.03, wake, null, null, player)
+  assert.equal(count(-12, -7, 0.03), 1)
+  player.x = 6.01
+  section.step(pose, 0.06, wake, null, null, player)
+  assert.equal(count(-12, -7, 0.06), 0)
+  // Crossing a 4m candidate-cache boundary cannot drop the line.
+  player.x = 2
+  section.step(pose, 0.09, wake, null, null, player)
+  assert.equal(count(-12, -7, 0.09), 1)
+  section.reset()
+  section.step(pose, 0.09, wake, null, null, player)
+  assert.equal(count(-12, -7, 0.09), 2)
+  // A changed rigid parent pose invalidates all baked endpoints even
+  // if the contact has not switched to the moving grid yet.
+  pose.makeTranslation(0.25, 0, 0)
+  section.step(pose, 0.12, wake, null, null, player)
+  assert.equal(count(-12, -7, 0.12), 0)
+  assert.equal(count(-11.75, -7, 0.12), 1)
 })
 
 test('runtime props follow parent transforms, release on removal and skip dry or flooded faces', () => {
@@ -329,5 +376,31 @@ test('dry static instances do not transform their bounds again until their world
   } finally {
     Box3.prototype.applyMatrix4 = apply
     contacts.dispose()
+  }
+})
+
+
+swellTest('fixed water samples retain exact live basin and moving-window levels across wave atlas changes', () => {
+  for (const compact of [false, true]) {
+    const s = new Swash(compact, true)
+    const positions = [[-12.2, -7.75], [-10.9, -4.8], [-8, -2], [-5.4, -2], [-2, 0], [2.4, -2.1], [6.1, 0.25], [0, 65]]
+    const samplers = positions.map(([x, z]) => s.fixedLevel(x, z))
+    const compare = (t) => positions.forEach(([x, z], i) => assert.equal(samplers[i](t), s.level(x, z, t), `${x},${z},${t}`))
+    compare(0.3)
+    s.flow.bake()
+    s.installPool(compact)
+    compare(0.5)
+    s.update(1, 12, { x: -5.4, z: 0 })
+    compare(1)
+    // Same coefficient cache, changed local grids and a fresh outer shore.
+    s.update(1.15, 12, { x: 0, z: 65 })
+    assert(s.windowActive)
+    compare(1.17)
+    s.update(1.3, 12, { x: -5.4, z: 0 })
+    compare(1.31)
+    setSwellField(null)
+    compare(1.4)
+    setSwellField(raw)
+    compare(1.5)
   }
 })

@@ -88,3 +88,34 @@ node tools/compare-mobile-loop.mjs /private/before /private/after
 ```
 
 Set `CHROME` to a working Chromium/Chrome headless binary with WebGPU support, `VIEW_WIDTH`, `VIEW_HEIGHT` and `DPR` to select the desired viewport, and `CAPTURE=1` **only if rendered visual review was requested**. Use the same settings for both runs. The comparator rejects mismatched drivers, viewport, MSAA, orientation, order, frame count and settings. When both sets contain PNGs, it compares corresponding RGB pixels without resampling. The images and JSON remain private, never part of the public game. Reverse the run order and repeat any timings close to measurement variation. To test a real device, use the same game's local beach/whole-island tests and physical frame budgets above. A cloud CPU/SwiftShader speedup is useful evidence only when the limiting workload translates to the target device.
+
+### Match a fixed handheld report
+
+For a targeted follow-up, set the same internal/presentation sizes and water
+layers as the device. The `cove` scene pins the stationary beach-test
+camera. For large output sizes the cloud software replay warms resources at
+288 × 432 before resizing, so initial startup time is not a native-resolution
+cold-start measurement. Each measured frame records its actual effect
+targets as well as the frame's submitted geometry by pass; skipped passes
+count as zero. These work counters are also included in the local in-game
+benchmark report independently of sparse GPU timestamp samples. The private
+report upload allowlist is unchanged.
+
+```sh
+VIEW_WIDTH=1079 VIEW_HEIGHT=1953 SCALE=75 PARTICLE_SIM=0 \
+  SCENES=cove,shallows FRAMES=2 node tools/mobile-loop.mjs /private/before
+# Repeat unchanged settings on the candidate.
+```
+
+The handheld-only URL `/gpu/?msaa=1` enables a **single-sample diagnostic**,
+leaving ordinary 4× MSAA, PC and saved graphics settings unchanged. For this
+trial use the same fixed render percentage, effects, reflection mode and
+water-layer switches. The single-sampled depth24plus texture feeds the same
+unfilterable depth reads directly rather than an extra sample-zero compute
+resolve. Foliage cutouts no longer use multisample coverage AA, so inspect
+moving leaf edges, depth discontinuities and foam before interpreting time
+savings. Remove the query parameter to return to 4×. The software replay uses
+`MSAA=1`; `COMPARE_MSAA=1` permits only this deliberate one-variable AA
+comparison in the comparator. The images are **not expected to match
+pixel-for-pixel** for an AA trial. No physical frame-rate claims follow from
+SwiftShader.

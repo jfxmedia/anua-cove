@@ -16,6 +16,7 @@ import { grid, series } from './geometry.js'
 import { shoreMesh } from './shore-mesh.js'
 import { cornerGLSL, defaultLayers, meshGLSL, particleMarkers } from './water-layers.js'
 import { wavesGLSL } from './surf.js'
+import { waterGradientGLSL } from './water-gradient.js'
 import { first, uniform } from './atmosphere.js'
 import { entryProfile, stoneEntry, throwSpray } from './stone-entry.js'
 import { impactSheets } from './impact-sheets.js'
@@ -33,6 +34,7 @@ import { rng, land, inset } from './coast.js'
 const waveVert =
   cornerGLSL +
   wavesGLSL +
+  waterGradientGLSL +
   waveletGLSL +
   faceAtlasGLSL +
   lipLiftGLSL +
@@ -93,7 +95,7 @@ void main(){
  // Only the shading slope changes. Displacement and pulse stay exact.
  vec2 toEye=pos.xz-cameraPosition.xz;
  float forward=phoneEffects?smoothstep(36.,100.,dot(toEye,toEye))*smoothstep(.30,.55,wetDepth):0.;
- gradient=surfaceGradient(pos.xz,t,wave.x,forward);
+ gradient=waterGradient(pos.xz,t,wave.x,forward);
  depthSlope=gradient-bedProfile.xz;
  // Preserve the dry side of the crossing. Interpolating the clamped
  // column alone moves the waterline to the next row of vertices.
@@ -135,6 +137,7 @@ const waveFrag =
   first +
   reflectionGLSL +
   wavesGLSL +
+  waterGradientGLSL +
   facetsGLSL +
   resolveLight +
   immersionGLSL +
@@ -288,16 +291,22 @@ void main(){
  vec4 trail=wakeMotion(p);
  float column=min(waterDepth,thickness*max(view.y,.025));
  float shore=smoothstep(0.,.38,column);
- vec4 history=beach(p);
  // A clamped contour at the edge of this tile must never seed an
  // unbounded streak of foam across the horizon.
  vec3 flowUV=shoreUV(p);
  float validFlow=shoreMask(flowUV);
+ // Outside the survey both samples have exactly zero influence,
+ // including the meniscus which is multiplied by validFlow below.
+ vec4 history=vec4(0.),rockField=vec4(0.);
+ if(validFlow>0.){
+   history=shoreRead(shoreMap,p,0.)*validFlow;
+   rockField=shoreRead(rockFlow,p,0.);
+ }
  // Keep moving breakers in the distance. Only local foam history and
  // advection fade before the sector stops ticking.
  float live=1.-smoothstep(10.,16.,length(p-cameraPosition.xz));
  history.g*=live;
- vec4 rockField=shoreRead(rockFlow,p,0.);
+
  vec3 flow=mix(vec3(.502,.502,1.),rockField.rgb,validFlow);
  float edge=flow.b*2.;
  vec2 away=(flow.rg-vec2(.502))*2.;
@@ -413,7 +422,7 @@ void main(){
        reuse=max(reuse,dense*(1.-solvedWeight)*smoothstep(.65,1.35,here));
      }
    }
-   if(reuse<1.)localGradient=mix(seaGradient(p,t),gradient,reuse);
+   if(reuse<1.)localGradient=mix(waterGradient(p,t,0.,0.),gradient,reuse);
  }
  #endif
  // Only the transition needs both slope fields. Keep the same blend
@@ -595,7 +604,8 @@ void main(){
  }
  float ndv=sat(dot(n,view)),ct;
  float reflectance=waterFresnel(ndv,ct);
- float vis=mix(.66,visibility(pos,vec3(0.,1.,0.)),smoothstep(.0,.058,sun.y));
+ float vis=.66;
+ if(sun.y>0.)vis=mix(.66,visibility(pos,vec3(0.,1.,0.)),smoothstep(.0,.058,sun.y));
  // Refraction changes the light path through water, never the scene lookup.
  vec3 underRay=(ndv*n-view)/1.333-ct*n;
  float perMetre=1./max(.43,-underRay.y);

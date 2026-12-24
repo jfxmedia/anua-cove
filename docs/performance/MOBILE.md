@@ -293,3 +293,42 @@ device frame pacing.
   cloud replay (~3.9%); whole-frame results were noisy, so no overall
   speedup is attributed to this kernel alone. An unproven per-cell memo was
   discarded rather than shipping unnecessary complexity.
+
+## Targeting the sea and scenery passes
+
+A separate handheld measurement identified the sea pass as the largest GPU
+cost, with opaque scenery next. Device reports remain private. This pass
+keeps the 4× reference and common simulation, and attacks work inside those
+passes instead of dropping the entire screen's resolution.
+
+- In fully weighted solved western liquid regions, the sea vertex and
+  fragment slope stencil reads the same four packed height samples directly.
+  A conservative 0.123 m guard excludes seams and the full stream footprint,
+  leaving all uncertain or offshore stencil taps to the original reference
+  sampler. Over 39,000 certified stencil taps in five moving window poses
+  stayed within the required atlas; no solver or water-level changes. Outside
+  the survey, zero-weight shore/rock reads are skipped, and unused nighttime
+  shadow filtering is skipped. [Android shader profiling](https://developer.android.com/agi/frame-trace/shader-performance)
+  cautions that actual texture/branch costs still depend on the device.
+- Static offshore headlands are now tiled, and only dense near-home terrain
+  uses smaller culling cells. All triangle corners are included in conservative
+  bounds; the original vertices, normals, material and near-world detail
+  remain. A generated-scene model at the fixed Cove camera reduces
+  opaque submitted triangles from 429,998 to 405,994 (~5.6%) across the
+  modeled main scenery path, including 17,688 fewer headland triangles.
+  Moving between viewpoints and full-grid restoration are regression tested.
+- Repeated mesh-water contact work was isolated with particles disabled:
+  static bounds, line endpoints and normals are baked for the rigid pose,
+  shared endpoints read the current water level once per step, and fixed
+  offshore coefficient arrays are memoized only while their survey field
+  revision is unchanged. Live basin and roaming-window state remain fresh.
+  In the 270-frame generated-island replay, the cloud CPU-only contact
+  stage fell from 12.13 to 5.93 ms mean (13.08 to 6.73 ms P95) with the
+  same simulation state and 173 contacts, no drips, and 539 ripple ticks.
+  This uses a no-op GPU backend, not sustained mobile FPS.
+- The opt-in `?msaa=1` handheld [diagnostic](PLATFORMS.md#match-a-fixed-handheld-report)
+  eliminates the extra depth resolve and intermediate multisample allocation.
+  The direct depth24plus binding was verified against exact known depth in
+  WebGPU. It does not change the shared scene's shader variant or 4× default,
+  but single sample can expose aliasing on foliage edges. The same-res visual
+  comparison is a separate experiment; never confuse it with lossless speedups.

@@ -954,7 +954,7 @@ export function makeSurface(u, textures, id, flags = []) {
   if (asset) flags = [...flags, 'RUNOFF']
   const textureId = asset?.material || id
   const use = Object.fromEntries(flags.map((f) => [f, 1]))
-  if (!u.multisample.value) use.MOBILE = 1
+  if (u.mobileMaterial?.value ?? !u.multisample.value) use.MOBILE = 1
   if (textures[textureId + '-n']) use.NORMAL_MAP = 1
   if (
     [

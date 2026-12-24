@@ -53,3 +53,34 @@ test('clipboard summary includes renderer, intervals by section and no raw trace
   assert.match(text, /sea 1.10 \(1\)/)
   assert.doesNotMatch(text, /private/)
 })
+
+test('benchmark pass counters record submitted geometry and skipped passes separately from timers', async () => {
+  const { passWorkCounter, walkTotals } = await import('../src/telemetry.js')
+  const frames = [20,30]
+  const work = frames.map((_,i) => {
+    const stats = { calls:0, triangles:0 }
+    const counter = passWorkCounter(stats)
+    if (i===0) {
+      counter.mark('mirror')
+      stats.calls += 2
+      stats.triangles += 40
+    }
+    counter.mark('scenery')
+    stats.calls += 3
+    stats.triangles += 90
+    counter.mark('sea')
+    stats.calls += 1
+    stats.triangles += 70
+    counter.mark()
+    return { callbackMs:10, shoreMs:1, effectsMs:2, draws:stats.calls, triangles:stats.triangles, passWork:counter.values }
+  })
+  assert.deepEqual(work[0].passWork.mirror,[2,40])
+  assert(!work[1].passWork.mirror)
+  const result = walkTotals(frames,work)
+  assert.deepEqual(result.passWork.mirror,{draws:1,triangles:20})
+  assert.deepEqual(result.passWork.scenery,{draws:3,triangles:90})
+  assert.deepEqual(result.passWork.sea,{draws:1,triangles:70})
+  assert.deepEqual(result.passWork.exposure,{draws:0,triangles:0})
+  const summary = walkSummary({ ...result, sections:{}, totals:result, frames:2 })
+  assert.match(summary,/scenery 3.0\/90/)
+})

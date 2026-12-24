@@ -7,9 +7,15 @@ const [first, second] = process.argv.slice(2)
 assert(first && second, 'Usage: node tools/compare-mobile-loop.mjs BASELINE_DIR CANDIDATE_DIR')
 const runs = await Promise.all([first, second].map(async dir => JSON.parse(await readFile(join(dir, 'work.json'), 'utf8'))))
 const [a, b] = runs
-for (const key of ['driver', 'browser', 'touch', 'renderer', 'reflections', 'effects', 'output', 'samples', 'scenes', 'framesPerScene', 'dpr', 'layers'])
-  assert.deepEqual(a.config[key], b.config[key], `Incompatible run: ${key}`)
+const aaTrial = process.env.COMPARE_MSAA === '1'
+if (aaTrial) assert.deepEqual([a.config.samples || 1,b.config.samples || 1].sort((x,y)=>x-y), [1,4], 'AA trial must be 1× vs 4×')
+for (const key of ['driver', 'browser', 'touch', 'renderer', 'reflections', 'effects', 'output', 'samples', 'scenes', 'framesPerScene', 'dpr', 'layers', 'scale', 'internal', 'effectTargets', 'warmViewport'])
+  if (key !== 'samples' || !aaTrial) assert.deepEqual(a.config[key], b.config[key], `Incompatible run: ${key}`)
 assert.deepEqual(a.results.map(r => [r.name, r.frame]), b.results.map(r => [r.name,r.frame]))
+for (let i=0; i<a.results.length; i++)
+  if (a.results[i].effectTargets && b.results[i].effectTargets)
+    assert.deepEqual(a.results[i].effectTargets,b.results[i].effectTargets, 'Mismatched active effect targets')
+if (aaTrial) console.log('MSAA diagnostic: intentional coverage difference; inspect silhouettes and motion before adopting.')
 const warm = r => r.results.filter(row => row.frame > 0)
 const metrics = ['draws','triangles','renderPasses','computePasses','dispatches','submits','bufferWrites','vertexBytes','otherBufferBytes','textureWrites','textureBytes','texturesAllocated','buffersAllocated','pipelinesAllocated','bindGroupsAllocated']
 const sum = (r, key) => warm(r).reduce((s, row) => s + (row[key] || 0), 0)
@@ -27,6 +33,15 @@ for (const key of ['ripples','shadows','caustics','mirror','scenery','lighting',
   const vals = r => warm(r).flatMap(x => Number.isFinite(x.gpu?.[key]) ? [x.gpu[key]] : [])
   const l = vals(a), r = vals(b)
   if (l.length && r.length) console.log('software GPU', key, (l.reduce((s,v)=>s+v,0)/l.length).toFixed(2), '→', (r.reduce((s,v)=>s+v,0)/r.length).toFixed(2), `ms (n=${l.length}/${r.length})`)
+}
+for (const r of [a,b]) {
+  const frames = warm(r)
+  if (!frames.every(f=>f.passWork)) continue
+  const passes = ['ripples','shadows','caustics','mirror','scenery','lighting','sea','exposure']
+  console.table(passes.map(pass=>({pass,
+    draws: (frames.reduce((n,f)=>n+(f.passWork[pass]?.[0]||0),0)/frames.length).toFixed(1),
+    triangles: Math.round(frames.reduce((n,f)=>n+(f.passWork[pass]?.[1]||0),0)/frames.length)
+  })))
 }
 for (const row of warm(a)) {
   const name = `${row.name}-${row.frame}.png`

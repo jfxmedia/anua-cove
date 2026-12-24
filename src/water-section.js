@@ -1,6 +1,6 @@
 import { Box3, Matrix3, Matrix4, Vector3 } from 'three'
 import { land, rng, smooth } from './coast.js'
-import { surveyIndex } from './shore-pages.js'
+import { surveyIndex, nearbySources } from './shore-pages.js'
 import { releaseContact } from './surface-contact.js'
 
 // Slice the triangles once along the dominant horizontal tangent. A face
@@ -102,7 +102,46 @@ export function meshSection(shore, lines, pitch, bounds, strength, u, v) {
   const patches = new Map()
   let last = -Infinity,
     random,
-    fixed
+    fixed,
+    serial = 0
+  const fixedBox = new Box3(),
+    fixedPose = new Matrix4(),
+    fixedNormals = new Matrix3()
+  // Preserve exact horizontal coordinates, including signed zero. All
+  // endpoint levels read the same committed water surface during a step.
+  const negativeZero = Symbol()
+  function key(value) {
+    return Object.is(value, -0) ? negativeZero : value
+  }
+  function bake(matrix) {
+    const byX = new Map(), cache = []
+    function endpoint(p) {
+      const x = key(p.x), z = key(p.z)
+      let byZ = byX.get(x)
+      if (!byZ) byX.set(x, (byZ = new Map()))
+      let at = byZ.get(z)
+      if (!at) {
+        at = { x: p.x, z: p.z, serial: -1, level: shore.fixedLevel?.(p.x, p.z) }
+        byZ.set(z, at)
+      }
+      return at
+    }
+    for (const line of lines) {
+      a.copy(line.a).applyMatrix4(matrix)
+      b.copy(line.b).applyMatrix4(matrix)
+      if (Math.min(a.y, b.y) > 1.1 || Math.max(a.y, b.y) < -0.65) continue
+      cache.push({ line, a: a.clone(), b: b.clone(), x: a.x, z: a.z, atA: endpoint(a), atB: endpoint(b) })
+    }
+    fixed = { cache, nearby: nearbySources(cache, 18.001) }
+    fixedPose.copy(matrix)
+    fixedBox.copy(bounds).applyMatrix4(matrix)
+    fixedNormals.getNormalMatrix(matrix)
+  }
+  function fixedSample(at, time) {
+    if (at.serial === serial) return at.value
+    at.serial = serial
+    return (at.value = at.level ? at.level(time) : shore.level(at.x, at.z, time))
+  }
   function reset() {
     last = -Infinity
     patches.clear()
@@ -112,28 +151,36 @@ export function meshSection(shore, lines, pitch, bounds, strength, u, v) {
     const dt = t - last
     if (dt < 0 || dt > 0.35) reset()
     if (!Number.isFinite(last)) random = rng(753)
-    box.copy(bounds).applyMatrix4(matrix)
-    grid?.fill(box, t)
+    serial++
+    if (grid) {
+      box.copy(bounds).applyMatrix4(matrix)
+      grid.fill(box, t)
+      normals.getNormalMatrix(matrix)
+    } else {
+      // The static mesh's original section order matters for patch
+      // ownership. Bake only fixed rigid poses; moving props still follow
+      // the original grid and world transforms.
+      if (!fixed || !fixedPose.equals(matrix)) bake(matrix)
+      box.copy(fixedBox)
+      normals.copy(fixedNormals)
+    }
     const top = grid?.max ?? 1.1,
       bottom = grid?.min ?? -0.65
     const sample = grid?.sample ?? ((x, z) => shore.level(x, z, t))
-    normals.getNormalMatrix(matrix)
-    // Large static tree batches may contain thousands of canopy segments.
-    // Reject those outside the possible water band once per rigid pose.
-    if (!grid && !fixed) {
-      fixed = lines.filter((line) => {
+    const candidates = grid ? lines : player ? fixed.nearby(player) : fixed.cache
+    for (const record of candidates) {
+      const line = grid ? record : record.line
+      if (grid) {
         a.copy(line.a).applyMatrix4(matrix)
         b.copy(line.b).applyMatrix4(matrix)
-        return Math.min(a.y, b.y) <= 1.1 && Math.max(a.y, b.y) >= -0.65
-      })
-    }
-    for (const line of grid ? lines : fixed) {
-      a.copy(line.a).applyMatrix4(matrix)
-      b.copy(line.b).applyMatrix4(matrix)
+      } else {
+        a.copy(record.a)
+        b.copy(record.b)
+      }
       if (Math.min(a.y, b.y) > top || Math.max(a.y, b.y) < bottom) continue
       if (player && (Math.abs(a.x - player.x) > 18 || Math.abs(a.z - player.z) > 18)) continue
-      const da = a.y - sample(a.x, a.z),
-        db = b.y - sample(b.x, b.z)
+      const da = a.y - (grid ? sample(a.x, a.z) : fixedSample(record.atA, t)),
+        db = b.y - (grid ? sample(b.x, b.z) : fixedSample(record.atB, t))
       if (!Number.isFinite(da + db) || da > 0 === db > 0) continue
       const f = da / (da - db)
       local.lerpVectors(line.a, line.b, f)

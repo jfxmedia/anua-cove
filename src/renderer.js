@@ -32,7 +32,11 @@ import { followCamera } from './camera.js'
 import { sunShadows } from './shadows.js'
 import { mirrorHeight, refreshMirror, mirrorVisibility } from './reflection.js'
 import { ocean } from './water.js'
-export function createView(renderer, loaded, temporal = false, handheld = false) {
+import { passWorkCounter } from './telemetry.js'
+export function islandSamples(handheld, singleSample, maxSamples) {
+  return maxSamples >= 4 && !(handheld && singleSample) ? 4 : 0
+}
+export function createView(renderer, loaded, temporal = false, handheld = false, singleSample = false) {
   const compact = false
   if (!loaded.wavesReady) {
     loaded.tex.swell = installWaves(loaded.tex.swell)
@@ -86,7 +90,10 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
   } else u.seaMaps = u.shoreBubbles
   u.sandReflection = uniform(null)
   u.mirrorVP = uniform(new T.Matrix4())
-  u.multisample = uniform(!compact && renderer.capabilities.maxSamples >= 4)
+  const samples = compact ? 0 : islandSamples(handheld, singleSample, renderer.capabilities.maxSamples)
+  u.multisample = uniform(samples > 1)
+  // Antialiasing is independent of the compact material's baked shader profile.
+  u.mobileMaterial = uniform(compact)
   u.focus = uniform(new T.Vector4())
   u.soles = uniform(new T.Vector4(100, 100, 100, 100))
   u.heels = uniform([new T.Vector3(), new T.Vector3()])
@@ -133,7 +140,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
     avatar.actor,
   )
   const base = new T.WebGLRenderTarget(1, 1)
-  base.samples = u.multisample.value ? 4 : 0
+  base.samples = samples
   base.depthTexture = new T.DepthTexture(1, 1, T.UnsignedIntType)
   const caustics = causticProjector(u)
   const reflection = new T.WebGLRenderTarget(1, 1, {
@@ -224,6 +231,8 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
     if (!flight && !prepared) swash.update(time, hour, player)
     const afterShore = benchmark ? performance.now() : 0
     const sample = benchmark ? benchmark.gpu?.sample(benchmark.elapsed) : autoSample
+    const passWork = benchmark ? passWorkCounter(renderer.info.render) : null
+    passWork?.mark('ripples')
     sample?.mark('ripples')
     if (!flight) {
       boat.update(time)
@@ -318,13 +327,16 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
     const priorFixed = benchmark && shadows.passes.static
     const priorMoving = benchmark && shadows.passes.moving
     const priorLight = benchmark && caustics.passes
+    passWork?.mark('shadows')
     sample?.mark('shadows')
     shadows.render(renderer, hour, visibility, observer)
+    passWork?.mark('caustics')
     sample?.mark('caustics')
     const carryLight = (stagger || phoneReuse) && !refresh && !show && !pebble
     caustics.render(renderer, visibility, observer, sunGrid, carryLight)
     water.cull(visibility.eye, camera.position)
     if (refresh) {
+      passWork?.mark('mirror')
       sample?.mark('mirror')
       u.sandReflection.value = null
       u.reflected.value = true
@@ -337,6 +349,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
       lastPos.copy(camera.position)
       lastRot.copy(camera.quaternion)
     }
+    passWork?.mark('scenery')
     sample?.mark('scenery')
     lastHour = hour
     const cullStart = benchmark?.island ? performance.now() : 0
@@ -345,18 +358,22 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
     renderer.batch(() => {
       renderer.setRenderTarget(base)
       renderer.render(world, camera)
+      passWork?.mark('lighting')
       sample?.mark('lighting')
       lighting.render(renderer, camera)
     })
     if (canSkip) receivers.sample(camera, time, base.depthTexture, projection.eyeToWorld.value)
+    passWork?.mark('sea')
     sample?.mark('sea')
     renderer.batch(() => {
       water.drawBreakers(visibility.eye, camera, projection.size.value.y)
       renderer.setRenderTarget(metering.composite)
       renderer.render(water.waterScene, camera)
+      passWork?.mark('exposure')
       sample?.mark('exposure')
       metering.render(renderer, time, camera)
     })
+    passWork?.mark()
     sample?.mark()
     if (benchmark)
       benchmark.workload.push({
@@ -379,6 +396,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false)
         caustic: caustics.passes !== priorLight,
         mirror: refresh,
         gpu: sample?.values,
+        passWork: passWork?.values,
         sprayDrops: water.sprayCount,
         breakerPatches: water.breakers?.count ?? 0,
         draws: renderer.info.render.calls,

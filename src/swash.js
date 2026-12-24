@@ -12,7 +12,7 @@ import { shoreWindowMotion } from './shore-window.js'
 import { pathWidth, sandBounds, sandStart, shoreWindow } from './wave-layout.js'
 import { TidePool, poolWeight } from './tide-pool.js'
 import { RockFlow } from './rock-flow.js'
-import { tide, cachedSample, seaLevel, breakerStrength, waveStride, waveArrival } from './surf.js'
+import { tide, fixedTide, cachedSample, seaLevel, breakerStrength, waveStride, waveArrival } from './surf.js'
 // Lower half of the texture stores pore water, foam, baked contact and rock mask.
 // Upper half stores free surface film, wet rock high-water line, draining front
 // and either rock surge or the furthest foamy lip on open sand.
@@ -214,8 +214,12 @@ export class Swash {
         ? this.sand
         : this.spring
   }
-  level(x, z, t) {
-    return this.pool ? this.local(x, z).level(x, z, t) : tide(x, z, t)
+  level(x, z, t, offshore) {
+    return this.pool ? this.local(x, z).level(x, z, t, offshore) : offshore ? offshore(t) : tide(x, z, t)
+  }
+  fixedLevel(x, z) {
+    const offshore = fixedTide(x, z)
+    return (t) => this.level(x, z, t, offshore)
   }
   reset() {
     this.parallel?.invalidate?.()
