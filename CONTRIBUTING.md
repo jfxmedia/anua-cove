@@ -71,7 +71,7 @@ Keep the next step with the task or draft PR so a fresh chat can recover it. Use
 
 ### Local clips
 
-End development and review tasks, including questions, audits and documentation, with a short, playable MP4 of the relevant area in the latest local game. Deployments skip all video work. Reuse a verified current clip if the visuals are unchanged. For visual changes, capture the result and repeat the shot with the same settings and simulation times for before and after. Share the MP4s directly in the session. Keep the clips out of the public repository and site.
+Only use this workflow when the owner explicitly asks for a rendered preview. Keep the requested media private and out of the public repository and site. For requested comparisons, match the camera, settings and simulation times. Skip captures during deployment.
 
 For water, build with `npm run build` and serve the local game with `npm start`. From a second shell run `node tools/water-clip.mjs shore pools`. Select only the shots needed from `strike` (western ledge near the boat), `shelf` (eastern pool gap), `peel` (seven seconds through reversal and the next wave), `pebble` (lip around two stones), `runoff` (rock drainage), `shore` (low beach), `backwash` (same view into the next wave), `pools` (eastern rocks), `swash` (higher beach) and `stream` (quiet pebbles). Use the same `PORT` in both shells. The tool needs Chromium and FFmpeg with libx264.
 
@@ -88,7 +88,7 @@ The Pi preset uses 384 × 216 at eight frames per simulated second. Put `peel` f
 
 ## Copy into a session
 
-> Reread AGENTS.md on every request and resume. Pull before work, check for updates before handoff and push verified checkpoints to your own branch. Work only on [task] in your isolated branch. Own [files]. Coordinate [shared interface] before changing it. Success means [observable result]. Check open PRs, run the relevant tests and submit a draft PR. Follow the integration steps below to merge your own PR. [Deploy the merged changes](AGENTS.md#routine-releases) before handoff unless the owner explicitly requests a hold. Skip duplicate or unchanged releases. End development and review tasks with a [private video](#local-clips) of the latest result. Skip captures for deployment.
+> Reread AGENTS.md on every request and resume. Pull before work, check for updates before handoff and push verified checkpoints to your own branch. Work only on [task] in your isolated branch. Own [files]. Coordinate [shared interface] before changing it. Success means [observable result]. Check open PRs, run the relevant tests and submit a draft PR. Follow the integration steps below to merge your own PR. [Deploy the merged changes](AGENTS.md#routine-releases) before handoff unless the owner explicitly requests a hold. Skip duplicate or unchanged releases. Skip rendered previews unless explicitly requested. End with the Codex and local inference percentages described in AGENTS.md.
 
 Use a GitHub issue or the task brief for ownership. Reserve shared wiring for one session. For example the water session owns the impulse generator and wavelets, the desktop session owns the launcher and HUD, and the integrator wires both into the frame loop. Two changes to distant lines can still disagree about units or lifetimes.
 
