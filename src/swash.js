@@ -30,9 +30,9 @@ export class Swash {
     this.h = rows * this.pages
     this.pageSize = rows * this.w
     const n = this.w * this.h
-    this.flow = new RockFlow(this.w, this.h, this.pages)
     this.contact = new ContactHistory(this.w, this.h, this.pages)
     this.rocks = new StoneProfile(compact ? 16 : 24, island)
+    this.flow = new RockFlow(this.w, this.h, this.pages, this.rocks)
     this.data = new Uint8Array(n * 8)
     this.front = this.data.subarray(n * 4)
     this.film = new Float32Array(n)

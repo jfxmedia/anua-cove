@@ -1,6 +1,25 @@
 // The opaque pass and water share a pixel grid. Moving the lookup, even
 // with a depth guard, stretches the bed around foreground silhouettes.
 export const refractionGLSL = `
+// The eye-depth gap closes at the visible contact. Invert the surface
+// pixel basis to measure distance perpendicular to it in world metres.
+// Positive gap points into the water, so the rising lip tilts the other way.
+vec2 rockMeniscus(vec2 dx,vec2 dy,vec2 change,float gap,float column,float exposed){
+ float det=dx.x*dy.y-dx.y*dy.x;
+ vec2 outward=(dy.yx*change.x-dx.yx*change.y)*vec2(1.,-1.)*sign(det);
+ float norm=max(length(outward),1.e-12);
+ float metres=abs(det)/norm;
+ float distanceToFace=gap*metres;
+ // Filter a capillary-length exponential along its normal. Preserve
+ // integrated tilt when the contact is narrower than a pixel.
+ float span=abs(change.x)+abs(change.y);
+ float width=.0027+.5*span*metres;
+ float contact=smoothstep(.001,.009,column)*smoothstep(0.,.012,exposed);
+ // Reject silhouettes and nearly parallel beds, including flat sand.
+ contact*=1.-smoothstep(.024,.08,span);
+ contact*=1.-smoothstep(2.,5.,metres);
+ return -outward/norm*(.26*contact*.0027/width)*exp(-distanceToFace/width);
+}
 float eyeDistance(float z){
  return clip.x*clip.y/((clip.x-clip.y)*z+clip.y);
 }

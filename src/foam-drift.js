@@ -330,6 +330,14 @@ export class FoamDrift {
           (tip || awayZ ? 1 : 0.18) * v[i] ** 2
         const grip = 1 - smooth(0.05, 0.64, pull)
         pin = contact * smooth(0.06, 0.27, packed) * grip
+        if (pin && (wallX || wallZ)) {
+          // At a corner the last exposed shoulder still anchors the bank.
+          const cover = Math.min(
+            solid[i - 1] ? depth[i - 1] : Infinity, solid[i + 1] ? depth[i + 1] : Infinity,
+            solid[i - w] ? depth[i - w] : Infinity, solid[i + w] ? depth[i + w] : Infinity,
+          )
+          pin *= 1 - smooth(0.0025, 0.012, cover)
+        }
         // Even after the stack drains, bubbles wetting an exposed face
         // resist the current. A submerged face loses its hold.
         const wet = tip || smooth(-0.008, 0.025, Math.max(
@@ -427,10 +435,12 @@ export class FoamDrift {
         const stride = acrossX ? 1 : w
         const speed = acrossX ? u : v
         const a = i - stride, b = i + stride
+        // A fast but nearly dry shoulder cannot carry a full arm.
+        // Use the same wetting interval as the bank's incoming load.
         const l = !solid[a] && weight[a] === 1 && depth[a] >= 0.0025 && depth[a] < 0.12
-          ? Math.max(0, -speed[a]) : 0
+          ? Math.max(0, -speed[a]) * smooth(0.0025, 0.012, depth[a]) : 0
         const r = !solid[b] && weight[b] === 1 && depth[b] >= 0.0025 && depth[b] < 0.12
-          ? Math.max(0, speed[b]) : 0
+          ? Math.max(0, speed[b]) * smooth(0.0025, 0.012, depth[b]) : 0
         if (l + r > 0) {
           const base = Math.max(0, left - nextWeb)
           const moved = base * Math.min(0.45, caught, step * (l + r))
