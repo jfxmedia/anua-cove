@@ -113,12 +113,23 @@ export const groundShader = `
   // nearby water surface as the sea mesh instead of stretching a wet
   // vertex over the entire triangle. Fade with the solver at its rim.
   float bankLevel=seaLine;
+  vec4 front=tidalFront(location);
   if(inWindow(location) && abs(pos.y)<.68){
     float level=dot(basin(location).rg,vec2(65280.,255.))/32768.-1.;
-    bankLevel=mix(bankLevel,level,poolMix(location));
+    float solved=poolMix(location);
+    bankLevel=mix(bankLevel,level,solved);
+    // Fill the missing part of the fixed survey with the moving bed.
+    // Both survey channels already include their edge fade.
+    float outside=solved*(1.-shoreMask(shoreUV(location)));
+    if(outside>0.){
+      vec2 dims=vec2(textureSize(poolMap,0));
+      vec2 start=dims-vec2(pathWidth,sandSize.y*basinScale(dims)+16.*windowSize.y);
+      vec4 history=textureLod(poolMap,(start+8.*(location-surfOrigin))/dims,0.);
+      coast.rg+=outside*history.ra;
+      front.rgb+=outside*history.gbb;
+    }
   }
   float depth=bankLevel-pos.y;
-  vec4 front=tidalFront(location);
   vec2 offset=(location-printCenter)*.1;
   vec4 print=texture2D(printMap,offset+.5)*(1.-smoothstep(.41,.495,max(abs(offset.x),abs(offset.y))));
   print*=1.-smoothstep(.0,.045,depth);

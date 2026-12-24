@@ -455,3 +455,36 @@ swellTest('the same contact field runs on the outer shore in JS and Wasm', () =>
   const ref = trace(null)
   fast.forEach((v, i) => v.forEach((x, j) => assert(Math.abs(x - ref[i][j]) <= 1)))
 })
+
+swellTest('a mountain beach beyond both surveys stirs sand and carries a backwash seam', () => {
+  const s = new Swash(true, true)
+  s.flow.bake()
+  s.installPool(true)
+  const p = { x: 600, z: -219.276 }
+  assert.equal(surveyIndex(p.x, p.z, s.w, s.pages), -1)
+  const field = surfContact(s)
+  const { data, width, height } = s.atlas.image
+  const b = s.roaming
+  let sand = 0, seam = 0, damp = 0
+  for (let j = 0; j < 35; j++) {
+    s.update(2 + j / 15, 12, p)
+    field.advance(p)
+    assert.equal(s.local(p.x, p.z), b)
+    damp = Math.max(damp, s.sample(p.x, p.z))
+    for (let y = 0; y < 60; y++)
+      for (let x = 0; x < 60; x++) {
+        const k = 4 * ((y + 4 * s.sand.h + 4) * width + sandStart + x)
+        sand = Math.max(sand, data[k + 2])
+        seam = Math.max(seam, data[k + 3])
+      }
+  }
+  assert(sand > 60 && seam > 60 && damp > 0.5)
+  const left = sandStart + 3 * s.sand.w, top = height - s.sand.h - 2 * b.h
+  for (let row = 0; row < b.h; row++) {
+    const at = 4 * (left + (top + row) * width)
+    assert.deepEqual(data.subarray(at, at + 4 * b.w),
+      b.sandHistory.bytes.subarray(4 * row * b.w, 4 * (row + 1) * b.w))
+  }
+  s.update(5, 12, { x: 0, z: 0 })
+  assert.equal(s.sample(p.x, p.z), 0)
+})

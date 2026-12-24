@@ -215,3 +215,41 @@ test('camera compaction cannot move or remove initial static water contacts', ()
   contacts.step(0.03, player, wake)
   assert(foam.length && foam.every((a) => Math.abs(a.x + 12) < 0.25))
 })
+
+test('a post redirects incoming shallow flow and sheds foam beyond both survey pages', () => {
+  const scene = new Scene()
+  const mesh = new Mesh(new BoxGeometry(0.6, 0.6, 0.6))
+  mesh.position.set(600, 0, -220.5)
+  scene.add(mesh)
+  const model = { depth: [0.16], u: [0], v: [0] }
+  const pool = {
+    porous: true, time: 0, dx: 0.125, weight: [1], solid: [0], model,
+    // Only the seaward face has a solved cell here.
+    index: (x, z) => z < -220.84 ? 0 : -1,
+  }
+  const foam = [], spray = []
+  let level = 0
+  const shore = {
+    pages: 2, w: 512, local: () => pool, level: () => level,
+    bubbles: (x, z) => foam.push([x, z]),
+  }
+  const hull = geometryContacts(shore, scene)
+  const wake = new WakeInput()
+  const step = t => hull.step(t, mesh.position, wake, d => spray.push(d))
+  step(0)
+  step(1 / 30)
+  assert.equal(foam.length + spray.length, 0)
+  level = 0.026
+  model.u[0] = 0.12
+  model.v[0] = 0.85
+  step(2 / 30)
+  assert(foam.length && foam.every(([, z]) => z < -220.8))
+  assert(spray.length && spray.every(d => d.z < -220.8))
+  assert(model.v[0] > 0 && model.v[0] < 0.85)
+  assert.equal(model.u[0], 0.12)
+  assert.equal(model.depth[0], 0.16)
+  const after = model.v[0]
+  step(2 / 30)
+  assert.equal(model.v[0], after)
+  hull.dispose()
+})

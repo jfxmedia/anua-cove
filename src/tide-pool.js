@@ -12,6 +12,7 @@ import { sillLoad } from './sill-impact.js'
 import { FoamTrails } from './foam-trails.js'
 import { faceScale, pileUp, SurfaceRoller } from './swash-roller.js'
 import { ShallowWater } from './shallow-water.js'
+import { WindowSand } from './window-sand.js'
 import { SandVents } from './sand-vents.js'
 
 import {
@@ -103,7 +104,10 @@ export class TidePool {
     this.mouth = []
     this.rock = []
     this.solid = new Uint8Array(n)
-    if (bounds.roaming) this.inlets = new Array(n)
+    if (bounds.roaming) {
+      this.inlets = new Array(n)
+      this.sandHistory = new WindowSand(n)
+    }
     this.survey()
     this.stats = { steps: 0, exchange: 0, skipped: 0, addedFoam: 0, impacts: 0, infiltrated: 0 }
     this.reset()
@@ -252,7 +256,7 @@ export class TidePool {
       this.front,
     ]
     const offset = az * w + ax
-    fields.push(this.bank.credit, this.trails.peeling)
+    fields.push(this.bank.credit, this.trails.peeling, ...this.sandHistory.fields)
     const balance = this.stats.exchange - model.volume()
     const survey = [model.bed, this.base, this.solid, this.permeability, this.inlets, this.drift.peaks]
     for (const field of [...fields, ...survey])
@@ -279,6 +283,7 @@ export class TidePool {
   }
   reset() {
     this.time = null
+    this.sandHistory?.reset()
     this.moved = false
     this.model.reset(0)
     this.churn?.reset()

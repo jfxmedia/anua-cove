@@ -159,7 +159,12 @@ export class Swash {
     // return films. Stack the two signed face corrections at its foot.
     const faceX = w - pathWidth
     this.packFace = atlasWriter(atlas, sand.roller.relief, faceX, h - sand.h, sand.w, sand.h)
-    if (b) this.packWindowFace = atlasWriter(atlas, b.roller.relief, faceX, h - sand.h - b.h, b.w, b.h)
+    if (b) {
+      this.packWindowFace = atlasWriter(atlas, b.roller.relief, faceX, h - sand.h - b.h, b.w, b.h)
+      const historyY = h - sand.h - 2 * b.h
+      if (historyY < 2 * (spring.h + sand.h)) throw Error('Window sand overlaps drift paths')
+      this.packWindowSand = atlasWriter(atlas, b.sandHistory.bytes, faceX, historyY, b.w, b.h)
+    }
     sand.trails.film = new ReturnFilm(atlas, 0, h - 3 * sand.h, sand.w, sand.h)
     if (b) b.trails.film = new ReturnFilm(atlas, 3 * sand.w, h - 4 * b.h, b.w, b.h)
     if (b) this.packWindow = atlasWriter(atlas, b.bytes, 0, 4 * pool.h, 3 * b.w, 4 * b.h)
@@ -190,8 +195,10 @@ export class Swash {
       markAtlas(this.atlas, x, y, b.w, 2 * b.h)
     }
   }
-  writeWindow() {
+  writeWindow(hour = 9.7) {
     const b = this.roaming
+    b.sandHistory.update(b, dryingRate(hour))
+    this.packWindowSand()
     this.packWindow(b.trails.paintedRows)
     this.packWindowFace(b.roller.endRow, b.roller.firstRow)
     const x = sandStart
@@ -263,7 +270,10 @@ export class Swash {
   }
   sample(x, z) {
     const i = surveyIndex(x, z, this.w, this.pages)
-    return i < 0 ? 0 : this.data[i * 4] / 255
+    if (i >= 0) return this.data[i * 4] / 255
+    if (!this.windowActive) return 0
+    const j = this.roaming.index(x, z)
+    return j < 0 ? 0 : this.roaming.weight[j] * this.roaming.sandHistory.bytes[4 * j] / 255
   }
   brush(x, z, rx, rz, angle, strength, stone = false) {
     const c = Math.cos(angle),
@@ -411,7 +421,7 @@ export class Swash {
     if (!this.survey) this.sectors.select(player, this.inland)
     const moved = this.window?.advance(player, time)
     const windowEnd = profile ? performance.now() : 0
-    if (moved) this.writeWindow()
+    if (moved) this.writeWindow(hour)
     const windowPacked = profile ? performance.now() : 0
     if (profile) {
       profile.basinsMs = windowEnd - begin

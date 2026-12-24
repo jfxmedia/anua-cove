@@ -146,7 +146,10 @@ export function meshSection(shore, lines, pitch, bounds, strength, u, v) {
       const x = point.x + nx * 0.058,
         z = point.z + nz * 0.058
       const i = surveyIndex(x, z, shore.w, shore.pages)
-      if (i < 0) continue
+      const pool = shore.local?.(x, z)
+      const j = pool?.model && pool.time !== null ? pool.index(x, z) : -1
+      const weight = j < 0 ? 0 : pool.weight[j]
+      if (weight && (pool.solid[j] || pool.model.depth[j] < 0.002)) continue
       // Keep history on the object, independent of which triangle the
       // water currently cuts. Merge seams and overlapping thin details.
       const key = Math.floor(local[u] / pitch) + 65536 * Math.floor(local[v] / pitch)
@@ -162,12 +165,35 @@ export function meshSection(shore, lines, pitch, bounds, strength, u, v) {
         // Transform the same material point twice. Water sliding along
         // a sloping plank is not horizontal motion of the plank itself.
         old.copy(local).applyMatrix4(previous)
-        const vx = shore.velocityX[i] - (point.x - old.x) / dt
-        const vz = shore.velocityZ[i] - (point.z - old.z) / dt
+        // Use the same solved current as the foam, including beyond
+        // the survey. Fade back to the wider current at the grid rim.
+        // Open ocean still has the moving waterline and relative hull
+        // motion for the wake even where neither current grid reaches.
+        const ux = i < 0 ? 0 : shore.velocityX[i]
+        const uz = i < 0 ? 0 : shore.velocityZ[i]
+        const bodyX = (point.x - old.x) / dt, bodyZ = (point.z - old.z) / dt
+        const vx = (weight ? ux + weight * (pool.model.u[j] - ux) : ux) - bodyX
+        const vz = (weight ? uz + weight * (pool.model.v[j] - uz) : uz) - bodyZ
         const lift = (y - patch.y) / dt
         const rise = lift - (point.y - old.y) / dt
         const immersion = y - Math.max(box.min.y, bed)
         const wet = smooth(0.004, 0.1, immersion) * smooth(0, 0.04, box.max.y - y)
+        if (weight && wet) {
+          // Block only the incoming normal component over the fraction
+          // of a cell swept by the face. Leave the tangent, volume and
+          // air intact so the next water step can carry them around it.
+          const { u, v } = pool.model
+          const closing = (bodyX - u[j]) * nx + (bodyZ - v[j]) * nz
+          if (closing > 0) {
+            const speed = Math.min(2.45, closing)
+            const drag = 1 - Math.exp(-dt * speed * strength * wet * weight / pool.dx)
+            const impulse = speed * drag
+            const nextX = u[j] + nx * impulse, nextZ = v[j] + nz * impulse
+            const scale = 2.45 / Math.max(2.45, Math.hypot(nextX, nextZ))
+            u[j] = nextX * scale
+            v[j] = nextZ * scale
+          }
+        }
         releaseContact(shore, wake, emit, random, sample, patch, {
           t,
           dt,
