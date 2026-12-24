@@ -7,6 +7,7 @@ import { autoResolution, readEffects, saveEffects } from '../src/resolution.js'
 import { sceneryVisibility } from '../src/visibility.js'
 import { Swash } from '../src/swash.js'
 import { ShallowWater } from '../src/shallow-water.js'
+import { FoamBank, bankCapacity } from '../src/foam-bank.js'
 import { FoamDrift } from '../src/foam-drift.js'
 import { binary } from '../src/shore-binary.js'
 import { shoreThread, shoreSchedule } from '../src/shore-worker.js'
@@ -191,6 +192,54 @@ test('small surf pulses travel at the shallow-water speed without excessive damp
     assert(Math.abs(travel - 2 * speed) < 0.5 * m.dx, `depth ${h}, travel ${travel}`)
     const retained = (peak - h) / amplitude
     assert(retained >= floor && retained <= 1, `depth ${h}, retained ${retained}`)
+  }
+})
+
+swellTest('native foam pairs match JS at capacity, through landing, compaction and rock corners', () => {
+  const s = new Swash(false, true)
+  s.flow.bake()
+  s.installPool(false)
+  const dt = 1 / 30
+  const banks = [s.sand, s.pool, s.roaming].map((pool) => {
+    const { bank, bounds, model, dx, w } = pool
+    const js = new FoamBank(pool)
+    assert(bank.pairs)
+    model.bed.fill(0)
+    model.depth.fill(0.04)
+    model.c.fill(0.6)
+    pool.weight.fill(1)
+    pool.solid.fill(0)
+    const limit = pool === s.sand ? bankCapacity : 128
+    for (let i = w + 1; bank.live.length < limit && i < model.n - w; i++) {
+      if (i % w === 0 || i % w === w - 1) continue
+      model.u[i] = Math.sin(i) * 0.25
+      model.v[i] = Math.cos(i) * 0.25
+      bank.feed(pool, i, 0.4, 4, 0.8, 0.5, dt)
+    }
+    assert(bank.live.length >= limit)
+    bank.live.length = limit
+    const [p, q, drop, , twin] = bank.live
+    p.x = bounds.left + 2 * dx - 0.01
+    p.z = bounds.south + 2 * dx - 0.01
+    q.x = p.x + 0.02
+    q.z = p.z + 0.02
+    pool.solid[w + 2] = 1
+    drop.y = 0.06
+    twin.x = p.x
+    twin.z = p.z
+    js.live = bank.live.map((parcel) => ({ ...parcel }))
+    return { pool, bank, js, drop, limit }
+  })
+  for (let step = 0; step < 5; step++) {
+    for (const { pool, bank, js, drop, limit } of banks) {
+      if (step === 1) bank.live[3].x = js.live[3].x = pool.bounds.left - pool.dx
+      bank.advance(pool, dt)
+      js.advance(pool, dt)
+      assert.equal(bank.live.length, step ? limit - 1 : limit)
+      assert.deepEqual(bank.live, js.live)
+      assert.deepEqual(bank.head, js.head)
+      assert.equal(drop.y === null, step > 0)
+    }
   }
 })
 

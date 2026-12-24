@@ -25,6 +25,7 @@ try {
       '-Wl,--export=swash',
       '-Wl,--export=integrate',
       '-Wl,--export=transport',
+      '-Wl,--export=foamPairs',
       '-Wl,--export=springSurface',
       '-Wl,--export=packSurface',
       '-Wl,--export=__heap_base',

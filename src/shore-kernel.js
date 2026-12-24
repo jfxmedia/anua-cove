@@ -1,5 +1,6 @@
 import { surveyWorker } from './survey-worker.js'
 import { coastWorker } from './shore-worker.js'
+import { bankCapacity, parcelStride } from './foam-bank.js'
 import { binary } from './shore-binary.js'
 import { waveTrain, waveClock, waveStride, waveFrameLength } from './surf.js'
 import { smooth } from './coast.js'
@@ -41,9 +42,10 @@ export function shoreKernel(s) {
   const surfaces = basins.filter((b) => b !== s.spring)
   plan(s.spring, ['bytes', 'waterline', 'start', 'foam', 'nextFoam'])
   for (const b of surfaces) {
-    plan(b, ['bytes', 'waterline', 'shear', 'front'])
+    plan(b, ['bytes', 'waterline', 'shear', 'front', 'solid'])
+    plan(b.bank, ['head'])
     if (b.porous) {
-      plan(b, ['solid', 'crest', 'rise', 'breaking'])
+      plan(b, ['crest', 'rise', 'breaking'])
       plan(b.drift, ['film', 'slip'])
       plan(b.roller, ['air', 'u', 'v'])
       plan(b.drift.fields, [0, 1, 2, 3])
@@ -64,7 +66,7 @@ export function shoreKernel(s) {
     }
     return batch
   })
-  let api, base
+  let api, base, parcelOffset
   try {
     module ??= new WebAssembly.Module(Uint8Array.from(atob(binary), (x) => x.charCodeAt(0)))
     api = new WebAssembly.Instance(module).exports
@@ -74,11 +76,16 @@ export function shoreKernel(s) {
       entry.offset = end
       end += (entry.source.byteLength + 7) & ~7
     }
+    // All basins advance synchronously, so they can share one scratch buffer.
+    parcelOffset = end
+    end += bankCapacity * parcelStride * Float64Array.BYTES_PER_ELEMENT
     api.memory.grow(Math.max(0, Math.ceil((end - api.memory.buffer.byteLength) / 65536)))
   } catch {
     return null
   }
   const buffer = api.memory.buffer
+  const data = new Float64Array(buffer, parcelOffset, bankCapacity * parcelStride)
+  const ids = new Int32Array(buffer, parcelOffset, data.length * 2)
   const site = new Float64Array(buffer, base, cells.length * 9)
   const state = new Float64Array(buffer, base + site.byteLength, cells.length * 7)
   const q = s.flow.map.image.data
@@ -124,6 +131,12 @@ export function shoreKernel(s) {
   spring.surface = () => api.springSurface(spring.w, spring.model.n, ...streamFields, spring.foam.byteOffset)
   for (const b of surfaces) {
     b.texture.image.data = b.bytes
+    const { bank, solid } = b
+    bank.pairs = {
+      data, ids,
+      run: (count, dt) =>
+        api.foamPairs(parcelOffset, count, bank.head.byteOffset, bank.pitch, solid.byteOffset, b.w, solid.length, dt),
+    }
     const { depth, c, u, v } = b.model
     if (b.porous) {
       const { drift, roller } = b
