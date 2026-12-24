@@ -3,10 +3,10 @@ import { test } from 'node:test'
 import { FoamTrails } from '../src/foam-trails.js'
 import { ReturnFilm } from '../src/return-film.js'
 
-function beach() {
+function beach(compact = true) {
   const field = (v) => new Float32Array(23 * 23).fill(v)
   const model = { n: 529, depth: field(0.01), u: field(-0.26), v: field(0), c: field(0.08) }
-  const trails = new FoamTrails(23, 23, 0.1, true)
+  const trails = new FoamTrails(23, 23, 0.1, compact)
   const pool = {
     model, porous: true, solid: field(0), permeability: field(0.25), weight: field(1),
     bounds: { left: -1.15, south: -1.15 },
@@ -150,6 +150,65 @@ test('a short strand across two cell boundaries tears only when the intervening 
   assert.equal(b.prev, null)
   assert(a.strength > 0 && b.strength > 0)
 })
+
+for (const compact of [false, true]) {
+  test('a lifted web rounds an open shoulder without tearing across the other corner, compact=' + compact, () => {
+    for (const transpose of [false, true]) for (const sign of [1, -1]) for (const reverse of [false, true]) {
+      const point = (x, z) => transpose ? [10.5 + sign * (z - 10.5), x] : [10.5 + sign * (x - 10.5), z]
+      const cell = (x, z) => { const [a, b] = point(x, z); return a + 23 * b }
+      for (const cause of ['dry', 'rock', 'depleted']) for (const crossed of [false, true]) {
+        const { pool, trails, lift } = beach(compact)
+        lift(0.19)
+        pool.model.u.fill(0)
+        const [a, b] = trails.live
+        const points = [point(10.4, 10.1), point(11.2, 10.8)]
+        ;[[a.x, a.z], [b.x, b.z]] = reverse ? points.reverse() : points
+        // X is crossed first, then Z. The other leg of the enclosing
+        // rectangle does not belong to the wet material's centreline.
+        const i = crossed ? cell(11, 10) : cell(10, 11)
+        if (cause === 'dry') pool.model.depth[i] = 0
+        if (cause === 'rock') pool.solid[i] = 1
+        if (cause === 'depleted') pool.model.c[i] = 0
+        trails.advance(pool, 1 / 60)
+        assert(a.strength > 0 && b.strength > 0)
+        assert.equal(b.prev, crossed ? null : a, `${cause}, crossed=${crossed}, transpose=${transpose}, sign=${sign}, reverse=${reverse}`)
+        if (!crossed) assert(b.bridge > 0)
+      }
+    }
+  })
+  test('a lifted web cannot cut an exact blocked corner or skip an intermediate cell, compact=' + compact, () => {
+    for (const [start, end, blockers] of [
+      [[10.2, 10.2], [10.8, 10.8], [[11, 10], [10, 11]]],
+      [[10.47, 10.2], [11.53, 10.8], [[11, 10], [11, 11]]],
+      [[10.49, 10.49], [11.6, 11.6], [[11, 10], [10, 11], [11, 11], [12, 11], [11, 12]]],
+    ]) for (const [x, z] of blockers) for (const cause of ['dry', 'rock', 'depleted']) {
+      const { pool, trails, lift } = beach(compact)
+      lift(0.19)
+      pool.model.u.fill(0)
+      const [a, b] = trails.live
+      ;[a.x, a.z] = start
+      ;[b.x, b.z] = end
+      const i = x + 23 * z
+      if (cause === 'dry') pool.model.depth[i] = 0
+      if (cause === 'rock') pool.solid[i] = 1
+      if (cause === 'depleted') pool.model.c[i] = 0
+      trails.advance(pool, 1 / 60)
+      assert(a.strength > 0 && b.strength > 0)
+      assert.equal(b.prev, null, `${cause} at ${x},${z}`)
+    }
+    const { pool, trails, lift } = beach(compact)
+    lift(0.19)
+    pool.model.u.fill(0)
+    const [a, b] = trails.live
+    // Near-zero spans and zero tracer at a wet endpoint are valid.
+    a.x = b.x = 11
+    a.z = 11
+    b.z = 11 + 1e-12
+    pool.model.c[11 + 23 * 11] = 0
+    trails.advance(pool, 1 / 60)
+    assert.equal(b.prev, a)
+  })
+}
 
 test('touching caps lose their shared wall once and keep the gas centroid and both film knots', () => {
   const { pool, trails, lift } = beach()

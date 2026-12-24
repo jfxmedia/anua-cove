@@ -34,21 +34,38 @@ function connectFilm(p, q, length, reach, dt) {
   if (!p.bridge) p.prev = null
 }
 
-// A 1.05-cell strand can straddle two integer boundaries for a single
-// tick. Test the intervening water before deciding the strand has torn.
+// A short lifted web can turn around a wet shoulder without crossing
+// the dry/solid cell in the opposite corner of its bounding rectangle.
+// Visit the actual segment's nearest-centre cells in crossing order.
+// With reach capped at 1.8 cells this visits at most five cells on the
+// path and at most seven including both sides of exact corners.
+function wetLinkCell(solid, depth, c, i, start, end) {
+  return !solid[i] && depth[i] >= 0.0025 && (i === start || i === end || c[i] >= 0.004)
+}
+
 function wetLink(pool, x0, z0, x1, z1, w) {
   const { depth, c } = pool.model
-  const left = Math.min(x0, x1)
-  const right = Math.max(x0, x1)
-  const top = Math.max(z0, z1)
-  for (let z = Math.min(z0, z1); z <= top; z++) {
-    for (let x = left; x <= right; x++) {
-      const i = z * w + x
-      if (pool.solid[i] || depth[i] < 0.0025) return false
-      // A lifted end carries its own surface film. Across a gap we
-      // still need a continuous path of aerated water to hold a link.
-      if (c[i] < 0.004 && !(x === x0 && z === z0) && !(x === x1 && z === z1)) return false
+  const { solid } = pool
+  let x = Math.round(x0), z = Math.round(z0)
+  const endX = Math.round(x1), endZ = Math.round(z1)
+  const sx = Math.sign(x1 - x0), sz = Math.sign(z1 - z0)
+  const dx = Math.abs(x1 - x0), dz = Math.abs(z1 - z0)
+  const start = z * w + x, end = endZ * w + endX
+  if (!wetLinkCell(solid, depth, c, start, start, end)) return false
+  while (x !== endX || z !== endZ) {
+    // Compare crossing times by cross multiplication. Use the same
+    // half-cell boundaries as Math.round in the advection path.
+    const tx = x === endX ? Infinity : Math.abs(x + 0.5 * sx - x0) * dz
+    const tz = z === endZ ? Infinity : Math.abs(z + 0.5 * sz - z0) * dx
+    if (tx < tz - 1e-10) x += sx
+    else if (tz < tx - 1e-10) z += sz
+    else {
+      if (!wetLinkCell(solid, depth, c, z * w + x + sx, start, end) ||
+        !wetLinkCell(solid, depth, c, (z + sz) * w + x, start, end)) return false
+      x += sx
+      z += sz
     }
+    if (!wetLinkCell(solid, depth, c, z * w + x, start, end)) return false
   }
   return true
 }
@@ -661,7 +678,7 @@ export class FoamTrails {
         const reach = Math.min(1.8, 3 * drop.rest)
         if (!prev.strength || length > reach) drop.prev = null
         else if (drop.wash) {
-          if (!wetLink(pool, px, pz, nextCol, nextRow, w)) drop.prev = null
+          if (!wetLink(pool, prev.x, prev.z, xx, zz, w)) drop.prev = null
         } else if (
           Math.abs(nextCol - px) > 1 ||
           Math.abs(nextRow - pz) > 1 ||
