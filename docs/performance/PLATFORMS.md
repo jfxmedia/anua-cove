@@ -72,3 +72,19 @@ Start with [Chrome Performance](https://developer.chrome.com/docs/devtools/perfo
 Compare the primary metric with run-to-run noise. Report image, input, stability, memory, thermal and other-platform tradeoffs. Keep a reversible change and identify any unverified claims. Recheck primary vendor guidance when browser, driver, SDK or profiler support changes. Record the versions that produced the evidence.
 
 A [Trusted Web Activity](https://developer.chrome.com/docs/android/trusted-web-activity/overview) still renders through the browser. For a native feasibility study, benchmark the same C++ shore inputs as optimized Wasm and Android arm64 first. Include copies and synchronization. For rendering, start with a matched beach slice using [native Dawn](https://dawn.googlesource.com/dawn/+/refs/heads/main/README.md) and the same WGSL where practical. Compare direct [Vulkan](https://developer.android.com/games/develop/vulkan/overview) if traces identify a specific opportunity. Evaluate [frame pacing](https://developer.android.com/games/sdk/frame-pacing) and [thermal and CPU hints](https://developer.android.com/games/optimize/adpf). Require repeatable end-to-end gains at equivalent fidelity before recommending a second runtime.
+
+## Closed-loop cloud replay
+
+The fixed-input mobile replay exercises the shipped WebGPU application, with the same camera, noon clock, water simulation, Balanced/Adaptive settings and pixel dimensions in both builds. It starts a private loopback server for a specified built directory and uses a touch browser. It counts actual draw calls, triangles, pass/dispatch/submission counts, resource creation and queue upload payloads. CPU submit/completion and optional asynchronous GPU timestamp values are recorded separately. This is a controlled software workload comparison, not a measurement of phone FPS, GPU bandwidth, physical memory residency or thermal behavior. The first frame after each camera cut is excluded from the comparison.
+
+```sh
+# Before changing main, build and preserve an exact baseline dist elsewhere.
+DIST=/private/baseline/dist SCENES=beach,shallows,brush FRAMES=2 \
+  node tools/mobile-loop.mjs /private/before
+# Build the candidate and replay precisely the same input.
+DIST=dist SCENES=beach,shallows,brush FRAMES=2 \
+  node tools/mobile-loop.mjs /private/after
+node tools/compare-mobile-loop.mjs /private/before /private/after
+```
+
+Set `CHROME` to a working Chromium/Chrome headless binary with WebGPU support, `VIEW_WIDTH`, `VIEW_HEIGHT` and `DPR` to select the desired viewport, and `CAPTURE=1` **only if rendered visual review was requested**. Use the same settings for both runs. The comparator rejects mismatched drivers, viewport, MSAA, orientation, order, frame count and settings. When both sets contain PNGs, it compares corresponding RGB pixels without resampling. The images and JSON remain private, never part of the public game. Reverse the run order and repeat any timings close to measurement variation. To test a real device, use the same game's local beach/whole-island tests and physical frame budgets above. A cloud CPU/SwiftShader speedup is useful evidence only when the limiting workload translates to the target device.

@@ -92,7 +92,7 @@ export function autoResolution() {
   let quality, ceiling, effectsOnly, budget
   const levels = ['economy', 'balanced', 'full']
   let elapsed, count, late, fastWindows, strainedWindows, warmup
-  let trial, blocked, blockedPace
+  let trial, blocked, blockedPace, blockedEffects, blockedEffectsPace
   const gpu = []
   function pause() {
     elapsed = count = late = fastWindows = strainedWindows = 0
@@ -105,7 +105,7 @@ export function autoResolution() {
     budget = target
     pause()
     trial = null
-    blocked = blockedPace = 0
+    blocked = blockedPace = blockedEffects = blockedEffectsPace = 0
   }
   // The timer skips busy frames. Retain just this window's handles, so
   // late GPU results cannot affect a different render size or study.
@@ -160,8 +160,14 @@ export function autoResolution() {
       else if (++trial.misses < 2) return percent
       else {
         const restore = trial.percent
-        blockedPace = trial.mean
-        blocked = 20
+        quality = trial.quality
+        if (trial.kind === 'effects') {
+          blockedEffectsPace = trial.mean
+          blockedEffects = 20
+        } else {
+          blockedPace = trial.mean
+          blocked = 20
+        }
         trial = null
         pause()
         return restore
@@ -171,13 +177,21 @@ export function autoResolution() {
       if (!slow || mean > blockedPace * 1.2) blocked = 0
       else blocked--
     }
+    if (blockedEffects) {
+      if (!slow || mean > blockedEffectsPace * 1.2) blockedEffects = 0
+      else blockedEffects--
+    }
     let next = percent
     // Less than 75% of a 30 Hz budget on GPU suggests a CPU or frame cap.
     const overloaded = slow && (gpuMs === null || gpuMs >= budget * 0.75)
     if (!blocked && (overloaded || strainedWindows >= 2)) {
       // Spend secondary pixels before softening the foam and shoreline.
       // Do not change the player's manual scene size in effects-only Auto.
-      if (quality > 0) {
+      if (quality > 0 && !blockedEffects) {
+        // Treat reducing secondary targets as a trial too. On a CPU-bound
+        // phone without timestamp queries, blindly cycling all the way
+        // down needlessly blurs secondary detail without improving cadence.
+        if (slow) trial = { kind: 'effects', percent, quality, mean, misses: 0 }
         quality--
         pause()
         return percent
@@ -185,7 +199,7 @@ export function autoResolution() {
       if (effectsOnly) return percent
       const step = mean > 65 ? 3 : mean > 48 ? 2 : 1
       next = Math.max(67, percentages[Math.min(index + step, percentages.length - 1)])
-      if (next < percent) trial = { percent, mean, misses: 0 }
+      if (next < percent) trial = { kind: 'scene', percent, quality, mean, misses: 0 }
     } else if (fastWindows >= 4) {
       if (!effectsOnly && index > 0) next = percentages[index - 1]
       else if (quality < ceiling) {

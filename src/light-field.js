@@ -42,14 +42,13 @@ void main(){
  float ao=0.;
  #ifdef CONTACT
   localReturn=vec4(.0);
- #endif
- if(z<35.){
-  // Pick short differences on each side of a depth discontinuity.
-  vec3 h=nearer(eyePoint(st+vec2(px.x,0.))-p,p-eyePoint(st-vec2(px.x,0.)));
-  vec3 v=nearer(eyePoint(st+vec2(0.,px.y))-p,p-eyePoint(st-vec2(0.,px.y)));
-  vec3 n=normalize(cross(h,v));
-  #ifdef CONTACT
-   if(z<26.){
+  // The hemisphere trace ends at 26 m; contact rays at 16 m.
+  // Do not calculate the four neighboring depths beyond both reaches.
+  if(z<26.){
+   // Pick short differences on each side of a depth discontinuity.
+   vec3 h=nearer(eyePoint(st+vec2(px.x,0.))-p,p-eyePoint(st-vec2(px.x,0.)));
+   vec3 v=nearer(eyePoint(st+vec2(0.,px.y))-p,p-eyePoint(st-vec2(0.,px.y)));
+   vec3 n=normalize(cross(h,v));
     float raw=traceHemispheres(st,p,n,fract(dither+newAngle));
     // A heel is much thinner than the default 22.5 cm depth slab.
     // Limit excess occlusion near either moving foot before reprojection.
@@ -61,11 +60,13 @@ void main(){
      raw*=mix(.39,1.,smoothstep(.008,.061,d2));
     }
     ao=stabilize(raw,st,p);
-    float shadow=sunContact(p,n,st,fract(dither*7.17))*smoothstep(.0,.115,sun.y);
+    float shadow=0.;
+    if(z<16. && sun.y>0.){
+     shadow=sunContact(p,n,st,fract(dither*7.17))*smoothstep(.0,.115,sun.y);
+    }
     localReturn=vec4(shadow,.0,.0,.0);
-   }
-  #endif
- }
+  }
+ #endif
  vec3 viewRay=normalize(transpose(mat3(viewMatrix))*p);
  float farT=min(23.,length(p));
  float lit=0.,fog=0.;

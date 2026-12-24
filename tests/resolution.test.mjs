@@ -241,3 +241,17 @@ test('sunlight follows internal pixels, keeps the reference and never changes on
     }
   }
 })
+
+test('Auto restores an unhelpful effect reduction and can still find a useful scene reduction', () => {
+  const s = autoResolution()
+  let percent = 100
+  s.reset('full')
+  // Missing timestamps: secondary targets do not help, but scene pixels do.
+  for (let i = 0; i < 200; i++) percent = s.sample(percent === 100 ? 48 : 32, percent)
+  assert.equal(s.effects, 'full')
+  assert(percent < 100)
+  // Manual scene with Auto effects: do not sacrifice quality for CPU load.
+  s.reset('full', false)
+  for (let i = 0; i < 200; i++) assert.equal(s.sample(48, 100), 100)
+  assert.equal(s.effects, 'full')
+})

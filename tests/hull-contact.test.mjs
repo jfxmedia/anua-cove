@@ -253,3 +253,81 @@ test('a post redirects incoming shallow flow and sheds foam beyond both survey p
   assert.equal(model.v[0], after)
   hull.dispose()
 })
+
+test('static contact residency preserves order, exact emissions, and changes of parent or geometry', () => {
+  function world(snapshot) {
+    const { shore, wake, foam, drops } = fixture(false)
+    const scene = new Scene(), group = new Group()
+    const g = new BoxGeometry(0.3, 0.8, 0.3)
+    const mesh = new InstancedMesh(g, undefined, 5)
+    for (const [i, x, y, z] of [
+      [0, -12, 0.07, -7], [1, -11, 8, -7], [2, 90, 0, 90],
+      [3, -13, -2, -7], [4, -11, 0.07, -7],
+    ]) {
+      mesh.setMatrixAt(i, new Matrix4().makeTranslation(x, y, z))
+      if (snapshot) mesh.setColorAt(i, new Color())
+    }
+    group.add(mesh)
+    scene.add(group)
+    const contacts = geometryContacts(shore, scene)
+    shore.velocityZ.fill(0.8)
+    return { shore, wake, foam, drops, contacts, group, g }
+  }
+  const [reference, resident] = [world(false), world(true)]
+  for (const [i, y, x, z] of [
+    [0, 0, 0, 0], [1, 0, 0, 0], [2, 0, 0, 0], [3, 2, 0, 0],
+    [4, 2, 0, 0], [5, 0, 0, 0], [6, 0, 200, 0], [7, 0, 0, 0],
+    [8, 0, 0, 0], [9, 0, 0, 0], [10, 0, 0, 0],
+  ]) {
+    for (const v of [reference, resident]) {
+      v.group.position.set(x, y, z)
+      if (i === 9) v.g.translate(0, 0.1, 0)
+      v.shore.level = () => 0.01 + 0.004 * (i % 3)
+      v.contacts.step(i / 30, { x: -12, z: -7 }, v.wake, d => v.drops.push(d))
+    }
+    assert.deepEqual(resident.foam, reference.foam, 'foam at step ' + i)
+    assert.deepEqual(resident.drops, reference.drops, 'spray at step ' + i)
+    assert.deepEqual(resident.wake.props, reference.wake.props)
+    assert.deepEqual(resident.wake.plumes, reference.wake.plumes)
+  }
+  assert(reference.foam.length > 0)
+  reference.contacts.dispose()
+  resident.contacts.dispose()
+})
+
+test('dry static instances do not transform their bounds again until their world pose changes', () => {
+  const { shore, wake } = fixture(false)
+  const scene = new Scene(), group = new Group()
+  const mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), undefined, 1024)
+  for (let i = 0; i < mesh.count; i++) {
+    mesh.setMatrixAt(i, new Matrix4().makeTranslation(i, 8, -7))
+    mesh.setColorAt(i, new Color())
+  }
+  group.add(mesh)
+  scene.add(group)
+  const contacts = geometryContacts(shore, scene)
+  let transforms = 0
+  const apply = Box3.prototype.applyMatrix4
+  Box3.prototype.applyMatrix4 = function (m) {
+    transforms++
+    return apply.call(this, m)
+  }
+  try {
+    const step = t => contacts.step(t, { x: -12, z: -7 }, wake, null)
+    step(0)
+    assert.equal(transforms, 1024)
+    for (let i = 1; i <= 20; i++) step(i / 30)
+    assert.equal(transforms, 1024)
+    group.position.y = 0.5
+    step(1)
+    assert.equal(transforms, 2048)
+    step(1.1)
+    assert.equal(transforms, 2048)
+    mesh.geometry.translate(0, 0.5, 0)
+    step(1.2)
+    assert.equal(transforms, 3072)
+  } finally {
+    Box3.prototype.applyMatrix4 = apply
+    contacts.dispose()
+  }
+})

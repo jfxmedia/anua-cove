@@ -56,6 +56,8 @@ export function geometryContacts(shore, root) {
       version: g.attributes.position.version,
       instances: snapshot ? mesh.instanceMatrix.clone() : null,
       count: snapshot ? mesh.count : null,
+      worldMatrix: snapshot ? new Matrix4() : null,
+      wet: null,
       bodies: new Map(),
     })
   }
@@ -129,34 +131,62 @@ export function geometryContacts(shore, root) {
         record.position = g.attributes.position
         record.version = record.position.version
         record.bodies.clear()
+        record.wet = null
       }
       mesh.updateWorldMatrix(true, false, true)
       const count = record.count ?? (mesh.isInstancedMesh ? mesh.count : 1)
-      for (let i = 0; i < count; i++) {
-        if (mesh.isInstancedMesh) {
-          matrix.fromArray((record.instances ?? mesh.instanceMatrix).array, i * 16)
-          matrix.premultiply(mesh.matrixWorld)
-        } else matrix.copy(mesh.matrixWorld)
-        box.copy(g.boundingBox).applyMatrix4(matrix)
+      // Visibility already owns immutable instances for initial static
+      // batches. Index their exact world-space bounds once, excluding
+      // instances outside the solver's vertical band. A parent transform
+      // or geometry edit rebuilds the index before any contact is used.
+      // Order stays identical to the original snapshot, independent of
+      // camera membership, including when the player returns to a cell.
+      if (record.instances && (!record.wet || !record.worldMatrix.equals(mesh.matrixWorld))) {
+        record.worldMatrix.copy(mesh.matrixWorld)
+        record.wet = []
+        for (let i = 0; i < count; i++) {
+          matrix.fromArray(record.instances.array, i * 16).premultiply(mesh.matrixWorld)
+          box.copy(g.boundingBox).applyMatrix4(matrix)
+          if (box.min.y > 1.1 || box.max.y < -0.65) {
+            record.bodies.get(i)?.contact?.reset()
+            continue
+          }
+          record.wet.push({ i, pose: matrix.clone(), bounds: box.clone() })
+        }
+      }
+      const candidates = record.wet
+      for (let k = 0; k < (candidates?.length ?? count); k++) {
+        const cached = candidates?.[k]
+        const i = cached?.i ?? k
+        let pose = matrix, bounds = box
+        if (cached) {
+          pose = cached.pose
+          bounds = cached.bounds
+        } else {
+          if (mesh.isInstancedMesh) {
+            matrix.fromArray(mesh.instanceMatrix.array, i * 16).premultiply(mesh.matrixWorld)
+          } else matrix.copy(mesh.matrixWorld)
+          box.copy(g.boundingBox).applyMatrix4(matrix)
+        }
         let body = record.bodies.get(i)
         if (
-          box.min.y > 1.1 ||
-          box.max.y < -0.65 ||
-          box.min.x > player.x + 18 ||
-          box.max.x < player.x - 18 ||
-          box.min.z > player.z + 18 ||
-          box.max.z < player.z - 18
+          bounds.min.y > 1.1 ||
+          bounds.max.y < -0.65 ||
+          bounds.min.x > player.x + 18 ||
+          bounds.max.x < player.x - 18 ||
+          bounds.min.z > player.z + 18 ||
+          bounds.max.z < player.z - 18
         ) {
           body?.contact?.reset()
           continue
         }
         if (!body) {
-          body = { matrix: matrix.clone(), moving: mesh.userData.moving, contact: section(g, matrix) }
+          body = { matrix: pose.clone(), moving: mesh.userData.moving, contact: section(g, pose) }
           record.bodies.set(i, body)
         }
         if (!body.contact) continue
-        if (!body.moving && !body.matrix.equals(matrix)) body.moving = true
-        body.contact.step(matrix, t, wake, emit, body.moving ? grid : null, player)
+        if (!body.moving && !body.matrix.equals(pose)) body.moving = true
+        body.contact.step(pose, t, wake, emit, body.moving ? grid : null, player)
       }
       if (mesh.isInstancedMesh && !record.instances)
         for (const i of record.bodies.keys()) if (i >= count) record.bodies.delete(i)

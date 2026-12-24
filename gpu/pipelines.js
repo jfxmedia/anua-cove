@@ -119,11 +119,32 @@ export function materialPipelines(device, library, geometry, parameters, images)
     const m = mesh.material
     const frontFace = mesh.matrixWorld.determinant() < 0 !== !!out.screen ? 'ccw' : 'cw'
     const mirror = p.mirrorVariant && !!m.uniforms.reflected.value
+    // The target records are stable until resize/disposal. Most meshes
+    // revisit the same main, mirror and shadow pipeline on every frame.
+    // Keep dynamic switches and the actual transform winding in the
+    // comparison; build the pipeline's string key only on a cache miss.
+    const state = shape.targets.get(out)
+    const depth = !!out.depth
+    if (
+      state &&
+      state.mirror === mirror &&
+      state.formats === out.formats &&
+      state.sampleCount === out.sampleCount &&
+      state.depth === depth &&
+      state.frontFace === frontFace &&
+      state.side === m.side &&
+      state.transparent === m.transparent &&
+      state.blending === m.blending &&
+      state.depthTest === m.depthTest &&
+      state.depthWrite === m.depthWrite &&
+      state.colorWrite === m.colorWrite &&
+      state.alphaToCoverage === m.alphaToCoverage
+    ) return state.pipeline
     const key = [
       mirror,
       out.formats,
       out.sampleCount,
-      !!out.depth,
+      depth,
       frontFace,
       shape.key,
       m.side,
@@ -167,7 +188,14 @@ export function materialPipelines(device, library, geometry, parameters, images)
       })
       p.pipelines.set(key, pipeline)
     }
-    return p.pipelines.get(key)
+    const next = p.pipelines.get(key)
+    shape.targets.set(out, {
+      mirror, formats: out.formats, sampleCount: out.sampleCount, depth, frontFace,
+      side: m.side, transparent: m.transparent, blending: m.blending,
+      depthTest: m.depthTest, depthWrite: m.depthWrite, colorWrite: m.colorWrite,
+      alphaToCoverage: m.alphaToCoverage, pipeline: next,
+    })
+    return next
   }
   function draw(pass, mesh, out, builtins, stats, activePipeline) {
     if (mesh.isSkinnedMesh && !posed.has(mesh.skeleton)) {
@@ -178,7 +206,7 @@ export function materialPipelines(device, library, geometry, parameters, images)
     const p = prepare(mesh)
     let shape = p.cache.get(mesh)
     if (!shape || shape.geometry !== mesh.geometry) {
-      shape = { ...geometry.layout(mesh, p), geometry: mesh.geometry }
+      shape = { ...geometry.layout(mesh, p), geometry: mesh.geometry, targets: new WeakMap() }
       p.cache.set(mesh, shape)
     }
     const next = pipeline(mesh, p, out, shape)
