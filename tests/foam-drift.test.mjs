@@ -359,6 +359,47 @@ test('a moving remnant keeps one material origin through handoffs and flow rever
   assert(drift.fields[2][4] > 0)
 })
 
+test('a thinning trail keeps its material coordinates through travel, rest and reversal', () => {
+  const w = 9, h = 7, n = w * h, dt = 1 / 120
+  const field = value => new Float32Array(n).fill(value)
+  const model = { n, u: field(0), v: field(0), depth: field(0.03), c: field(0) }
+  const drift = new FoamDrift(n)
+  const pool = { model, w, h, dx: 0.09375, solid: new Uint8Array(n), dt }
+  const atlas = { width: w, data: new Uint8Array(8 * n) }
+  const at = i => (256 * atlas.data[4 * i] + atlas.data[4 * i + 1] - 32768) / 16384
+  // Begin with an old web, already displaced from where it formed.
+  let distance = 0.16
+  drift.fields[0].fill(distance)
+  drift.fields[2].fill(distance)
+  for (let frame = 0; frame < 480; frame++) {
+    pool.time = frame * dt
+    model.u.fill(frame < 240 ? 0.48 : frame < 360 ? 0 : -0.3)
+    distance += model.u[0] * dt
+    drift.lip.fill(0.018 * Math.exp(-0.4 * pool.time))
+    drift.drawn.set(drift.lip)
+    drift.advance(pool)
+    if (frame % 4 !== 3) continue
+    drift.write(atlas, 0, 0, pool)
+    // Any shader blend of the two samples should resolve the same wall.
+    for (const i of [31, 31 + n]) assert(Math.abs(at(i) - distance) < 1 / 16384)
+  }
+})
+
+test('a wet but empty neighbour does not rewind a stationary return strand', () => {
+  const w = 7, n = w * w, dt = 1 / 120
+  const field = value => new Float32Array(n).fill(value)
+  const model = { n, u: field(0), v: field(0), depth: field(0.022), c: field(0) }
+  const drift = new FoamDrift(n)
+  drift.fields[2].fill(0.28)
+  drift.film[24] = 0.006
+  for (let frame = 0; frame < 180; frame++) {
+    drift.advance({ model, w, dx: 0.09375, dt, time: frame * dt })
+    for (const x of [drift.fields[0], drift.fields[2]]) {
+      for (const i of [17, 23, 24, 25, 31]) assert.equal(x[i], Math.fround(0.28))
+    }
+  }
+})
+
 test('a hidden handoff tapers sharp wet shear without exporting a pattern across a dry gap', () => {
   const w = 9, n = w * w, dx = 0.09375
   const field = value => new Float32Array(n).fill(value)

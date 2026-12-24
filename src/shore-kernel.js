@@ -144,6 +144,22 @@ export function shoreKernel(s) {
       // The two field sets trade places after every step, including on a moving grid.
       const first = drift.fields
       const a = first.map((f) => f.byteOffset), z = drift.next.map((f) => f.byteOffset)
+      drift.shape = (fields, depth, w, dx, passes, reverse) =>
+        api.shapePaths(w, depth.length, dx, depth.byteOffset, ...(fields === first ? a : z), passes, reverse)
+      // Foam pairs have been read back before packing. Reuse their
+      // scratch space and keep the atlas in its existing JS buffer.
+      if (8 * depth.length <= data.byteLength) {
+        const rows = Array.from({ length: 2 * b.h }, (_, i) =>
+          new Uint8Array(buffer, parcelOffset + 4 * i * b.w, 4 * b.w))
+        drift.packPaths = (target, start, pitch, stride) => {
+          api.packPaths(b.w, b.h, parcelOffset, depth.byteOffset, u.byteOffset, v.byteOffset,
+            solid.byteOffset, ...(drift.next === first ? a : z))
+          for (let i = 0; i < b.h; i++, start += pitch) {
+            target.set(rows[i], start)
+            target.set(rows[i + b.h], start + stride)
+          }
+        }
+      }
       drift.transport = () => drift.fields === first
         ? api.transport(b.w, depth.length, b.dt, b.dx, ...fixed, ...a, ...z)
         : api.transport(b.w, depth.length, b.dt, b.dx, ...fixed, ...z, ...a)
