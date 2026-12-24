@@ -58,11 +58,14 @@ function neck(clusters, at, p, x, y, z, cover, dx) {
   if (span < 0.004 || Math.abs(ay) > 0.5 * dx) return at
   const stretch = max(1, span / (dx * p.rest))
   const wet = min(p.liquid * p.packed, q.liquid * q.packed)
-  const radius = 0.011 * sqrt(wet * p.wash / stretch)
+  // The raised neck and the surface film share the same remaining
+  // cross section, even if the ends drift back together.
+  const width = sqrt(p.bridge)
+  const radius = 0.011 * width * sqrt(wet * p.wash / stretch)
   if (radius < 0.0012) return at
   clusters.parcel.setXYZW(at, x + 0.5 * ax, y + 0.5 * ay, z + 0.5 * az, radius)
   clusters.roll.setXYZW(at, ax / span, ay / span, az / span, p.seed)
-  clusters.foam.setXYZW(at, min(cover, q.cover), 1 + 0.56 * span / radius, 0, -2)
+  clusters.foam.setXYZW(at, min(cover, q.cover) * width, 1 + 0.56 * span / radius, 0, -2)
   return at + 1
 }
 

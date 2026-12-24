@@ -180,12 +180,30 @@ test('separating flow draws a connected, narrowing web from a wet wall and tears
   front.step(1, { x: 0, z: 0 })
   front.cull()
   const { foam, parcel } = front.mesh.geometry.attributes
-  const widths = []
+  const widths = [], covers = []
   for (let j = 0; j < front.mesh.geometry.instanceCount; j++)
-    if (foam.getW(j) === -2) widths.push(parcel.getW(j))
+    if (foam.getW(j) === -2) {
+      widths.push(parcel.getW(j))
+      covers.push(foam.getX(j))
+    }
   // The middle is pulled hardest. The tip has entered slower water.
   assert.equal(widths.length, 3)
   assert(widths[1] < widths[0] && widths[1] < widths[2])
+  // A thinning bridge must also withdraw from the raised geometry.
+  const previous = tip.bridge
+  tip.bridge = 0.25 * previous
+  front.step(2, { x: 0, z: 0 })
+  front.cull()
+  const thinned = []
+  for (let j = 0; j < front.mesh.geometry.instanceCount; j++)
+    if (foam.getW(j) === -2) {
+      const scale = thinned.length === 2 ? 0.5 : 1
+      assert.equal(foam.getX(j), scale * covers[thinned.length])
+      thinned.push(parcel.getW(j))
+    }
+  assert.deepEqual(thinned.slice(0, 2), widths.slice(0, 2))
+  assert.equal(thinned[2], 0.5 * widths[2])
+  tip.bridge = previous
   // The last link fails while both ends still float. Recompression
   // cannot repair a broken wall.
   assert(tip.prev)
@@ -340,4 +358,53 @@ test('a returning thread thins at the tip and the rising face covers each end lo
     assert(root.coherence < 1)
     pool.dispose()
   }
+})
+
+test('a narrowing neck loses tension and a tear adds no pull across open water', () => {
+  function pull(length, bridge) {
+    const { pool, model, i } = channel()
+    const { trails } = pool
+    model.depth[i + 1] = 0.055
+    model.u[i] = 0.3
+    trails.peel(pool, i, 0.1, 0, 1, 0)
+    model.u.fill(0)
+    const [a, b] = trails.live
+    trails.live.length = 2
+    b.rest = 0.4
+    b.x = a.x + length
+    b.z = a.z
+    b.bridge = bridge
+    trails.advance(pool, dt)
+    assert(a.strength && b.strength)
+    assert.equal(a.vx + b.vx, 0)
+    assert.equal(!!b.prev, length < 1.2)
+    pool.dispose()
+    return a.vx
+  }
+  const full = pull(0.5, 1), thin = pull(0.5, 0.2)
+  assert(full > thin && thin > 0)
+  assert.equal(pull(1.3, 1), 0)
+})
+
+test('an old root lets go as its rock floods and cannot latch on again', () => {
+  const { pool, model, i } = channel()
+  pool.solid[i - 1] = 1
+  model.depth[i - 1] = 0
+  model.depth[i + 1] = 0.055
+  model.u[i] = 0.3
+  pool.trails.peel(pool, i, 0.1, 1, 1, 0)
+  const [root] = pool.trails.live
+  model.u.fill(0)
+  const grip = (cover) => {
+    model.depth[i - 1] = cover
+    pool.trails.advance(pool, dt)
+    assert(pool.trails.live.includes(root))
+    return root.grip
+  }
+  const dry = grip(0), thin = grip(0.007)
+  assert(dry > thin && thin > 0)
+  assert.equal(grip(0.007), thin)
+  assert.equal(grip(0.013), 0)
+  assert.equal(grip(0), 0)
+  pool.dispose()
 })
