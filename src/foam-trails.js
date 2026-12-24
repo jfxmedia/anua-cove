@@ -341,11 +341,13 @@ export class FoamTrails {
       let other = null, compression = 0
       for (let k = head[i]; k >= 0; k = nextCap[k]) {
         const q = live[k]
-        if (!q.cap || p.cap ** 3 + q.cap ** 3 > 0.014 ** 3) continue
+        if (!q.cap) continue
         const a = (q.x + q.capX - x) * dx, b = (q.z + q.capZ - z) * dx
         const gap = p.level - q.level
         const squeeze = 1 - (a * a + b * b + gap * gap) / (p.cap + q.cap) ** 2
-        if (squeeze > compression) {
+        // Only a closer contact can replace the candidate. Defer the
+        // two volume powers until the caps actually touch.
+        if (squeeze > compression && p.cap ** 3 + q.cap ** 3 <= 0.014 ** 3) {
           compression = squeeze
           other = q
         }
@@ -385,7 +387,8 @@ export class FoamTrails {
       drop.strength = 0
       drop.age += dt
       if (drop.life <= 0) continue
-      const cell = Math.round(x) + Math.round(z) * w
+      const col = Math.round(x), row = Math.round(z)
+      const cell = col + row * w
       const k = slip ? step * (1 + slip[cell]) : step
       const a = x + 0.5 * k * this.drift(u, x, z)
       const b = z + 0.5 * k * this.drift(v, x, z)
@@ -456,13 +459,14 @@ export class FoamTrails {
         }
       }
       if (xx < 1 || xx >= w - 2 || zz < 1 || zz >= h - 2) continue
-      let i = Math.round(xx) + Math.round(zz) * w
+      let nextCol = Math.round(xx), nextRow = Math.round(zz)
+      let i = nextCol + nextRow * w
       // A centre crossing the last wet face used to erase the whole
       // patch. Keep the tangential step where possible. Only the part
       // swept into the bank loses coherence over the patch radius.
       if (i !== cell && (depth[i] < 0.0025 || pool.solid?.[i])) {
-        const across = Math.round(xx) + Math.round(z) * w
-        const along = Math.round(x) + Math.round(zz) * w
+        const across = nextCol + row * w
+        const along = col + nextRow * w
         const slideX = depth[across] >= 0.0025 && !pool.solid?.[across]
         const slideZ = depth[along] >= 0.0025 && !pool.solid?.[along]
         const moveX = xx - x, moveZ = zz - z
@@ -475,7 +479,9 @@ export class FoamTrails {
         const blocked = Math.hypot(moveX - (xx - x), moveZ - (zz - z))
         drop.coherence = (drop.coherence ?? 1) * Math.exp(-3 * blocked / (drop.radius ?? 1))
         if (drop.coherence < 0.01) continue
-        i = Math.round(xx) + Math.round(zz) * w
+        nextCol = Math.round(xx)
+        nextRow = Math.round(zz)
+        i = nextCol + nextRow * w
       }
       const film = young ? Math.max(c[i], roller.air[i] * young) : c[i]
       if (depth[i] < 0.0025 || pool.solid?.[i]) continue
@@ -570,15 +576,15 @@ export class FoamTrails {
       if (prev) {
         const px = Math.round(prev.x)
         const pz = Math.round(prev.z)
-        const a = Math.round(xx) + pz * w
-        const b = px + Math.round(zz) * w
+        const a = nextCol + pz * w
+        const b = px + nextRow * w
         const length = Math.hypot(xx - prev.x, zz - prev.z)
         if (!prev.strength || length > Math.min(1.8, 3 * drop.rest)) drop.prev = null
         else if (drop.wash) {
-          if (!wetLink(pool, px, pz, Math.round(xx), Math.round(zz), w)) drop.prev = null
+          if (!wetLink(pool, px, pz, nextCol, nextRow, w)) drop.prev = null
         } else if (
-          Math.abs(Math.round(xx) - px) > 1 ||
-          Math.abs(Math.round(zz) - pz) > 1 ||
+          Math.abs(nextCol - px) > 1 ||
+          Math.abs(nextRow - pz) > 1 ||
           pool.solid[a] ||
           pool.solid[b] ||
           Math.min(depth[a], depth[b]) < 0.0025 ||
@@ -586,7 +592,7 @@ export class FoamTrails {
         ) drop.prev = null
         if (drop.prev && drop.liquid !== undefined) connectFilm(drop, prev, length, dt)
         if (drop.strand && prev.strength && length > drop.rest &&
-          (drop.prev || wetLink(pool, px, pz, Math.round(xx), Math.round(zz), w))) {
+          (drop.prev || wetLink(pool, px, pz, nextCol, nextRow, w))) {
           // Apply equal and opposite tension for the next step. On
           // rupture the last impulse stays with the newly free ends.
           const load = Math.min(0.68, length - drop.rest)
@@ -619,7 +625,7 @@ export class FoamTrails {
       // after resolving all contacts so a consumed cap cannot cut a hole.
       for (const p of live) {
         const q = p.contact
-        if (!q?.cap || !p.cap) continue
+        if (!q?.cap || !p.cap || p.thinning <= 0.46) continue
         const x = q.x + q.capX - p.x - p.capX
         const z = q.z + q.capZ - p.z - p.capZ
         const scale = smooth(0.46, 1, p.thinning) / Math.max(0.001, Math.hypot(x, z))
@@ -719,7 +725,7 @@ export class FoamTrails {
       const extent = Math.abs(tailX * alongX + tailZ * alongZ)
       for (let b = Math.ceil(z - rz); b <= z + rz; b++) {
         for (let a = Math.ceil(x - rx); a <= x + rx; a++) {
-          const along = (a - x) * alongX + (b - z) * alongZ
+          const along = extent ? (a - x) * alongX + (b - z) * alongZ : 0
           const t = extent ? clamp(along / extent, -1, 1) : 0
           const u = a - x - tailX * t, v = b - z - tailZ * t
           const dx = ((1 - sx) * u - sz * v) * inv

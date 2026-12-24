@@ -302,6 +302,36 @@ swellTest('native basin strips match JS through foam, dry sand and signed flow',
       b.drift.advance(b)
       assert.deepEqual(b.drift.fields, reference.fields)
     }
+    // Shape both the live and output buffers. Exercise boundary
+    // rows, separated wet runs, alternating sweeps and float stores.
+    assert.notEqual(b.drift.shape, reference.shape)
+    for (const fields of [b.drift.fields, b.drift.next]) {
+      for (let i = 0; i < m.n; i++) {
+        m.depth[i] = i % 17 === 7 ? 0 : 0.022
+        for (let k = 0; k < 4; k++) fields[k][i] = 0.53 * Math.sin(i * 1.32 + k)
+      }
+      const expected = fields.map(f => f.slice())
+      for (const [passes, reverse] of [[1, 1], [1, 0], [4, 0]]) {
+        reference.shape(expected, m.depth, b.w, b.dx, passes, reverse)
+        b.drift.shape(fields, m.depth, b.w, b.dx, passes, reverse)
+        assert.deepEqual(fields, expected)
+      }
+    }
+    assert.equal(typeof b.drift.packPaths, 'function')
+    const width = 2 * b.w + 5
+    const atlas = () => ({ width, data: new Uint8Array(4 * width * (2 * b.h + 3)).fill(37) })
+    for (const horizontal of [false, true]) {
+      const actual = atlas(), expected = atlas()
+      // Include negative offsets, saturation and signed half-texel ties.
+      for (let k = 0; k < 4; k++) {
+        const f = b.drift.fields[k]
+        f.fill((k % 2 ? -1 : 1) * (horizontal ? 2.1 : 0.125 + 0.5 / 16384), 0, b.w * 3)
+        reference.fields[k].set(f)
+      }
+      reference.write(expected, 2, 1, b, horizontal)
+      b.drift.write(actual, 2, 1, b, horizontal)
+      assert.deepEqual(actual.data, expected.data)
+    }
   }
 })
 

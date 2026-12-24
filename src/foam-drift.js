@@ -67,17 +67,17 @@ function shorten(value, neighbour, step) {
     : Math.max(value, Math.min(0, neighbour) - step)
 }
 
-function relaxPath(x, z, depth, w, step) {
+function relaxPath(x, z, attached, w, step) {
   // Sweep from both ends of each wet run. A coherent translation
   // survives intact, even one much larger than the local cell size.
   for (const stride of [1, w]) {
-    for (let i = stride; i < depth.length; i++) {
-      if (depth[i] <= 0.0005 || depth[i - stride] <= 0.0005 || (stride === 1 && i % w === 0)) continue
+    for (let i = stride; i < attached.length; i++) {
+      if (attached[i] <= 0 || attached[i - stride] <= 0 || (stride === 1 && i % w === 0)) continue
       x[i] = shorten(x[i], x[i - stride], step)
       z[i] = shorten(z[i], z[i - stride], step)
     }
-    for (let i = depth.length - stride - 1; i >= 0; i--) {
-      if (depth[i] <= 0.0005 || depth[i + stride] <= 0.0005 || (stride === 1 && (i + 1) % w === 0)) continue
+    for (let i = attached.length - stride - 1; i >= 0; i--) {
+      if (attached[i] <= 0 || attached[i + stride] <= 0 || (stride === 1 && (i + 1) % w === 0)) continue
       x[i] = shorten(x[i], x[i + stride], step)
       z[i] = shorten(z[i], z[i + stride], step)
     }
@@ -85,7 +85,7 @@ function relaxPath(x, z, depth, w, step) {
 }
 
 // The live path can fold between handoffs when a thin front drains
-// into a hollow. Limit relative displacement in the sampled map only.
+// into a hollow. Limit relative displacement without pulling toward the origin.
 // Equal opposite corrections preserve translation. With both edge
 // vectors below 0.32 cell, the displacement gradient norm is at most
 // sqrt(2) * 0.32, leaving room for the film to stretch without folding.
@@ -100,13 +100,14 @@ function limitEdge(x, z, i, j, limit, squared) {
   z[j] += fraction * b
 }
 
-function shapePaths(fields, depth, w, dx) {
+function shapePaths(fields, depth, w, dx, passes, reverse) {
   const [ax, az, bx, bz] = fields
   const limit = 0.32 * dx, squared = limit * limit
-  // Two pairs of opposing sweeps approximate the constraint.
+  // Opposing sweeps approximate the constraint.
   // Skip dry gaps so a stranded patch never tugs the next arrival.
   for (const stride of [1, w]) {
-    for (const sign of [1, -1, 1, -1]) {
+    for (let pass = 0; pass < passes; pass++) {
+      const sign = (pass + reverse) & 1 ? -1 : 1
       for (let i = sign > 0 ? stride : depth.length - 1; i >= stride && i < depth.length; i += sign) {
         const j = i - stride
         if (depth[i] <= 0.0005 || depth[j] <= 0.0005 || (stride === 1 && i % w === 0)) continue
@@ -119,6 +120,7 @@ function shapePaths(fields, depth, w, dx) {
 
 export class FoamDrift {
   constructor(n) {
+    this.shape = shapePaths
     this.contacts = []
     this.slip = new Float32Array(n)
     this.film = new Float32Array(n)
@@ -136,6 +138,8 @@ export class FoamDrift {
     this.fields = fields(n)
     this.next = fields(n)
     this.phase = null
+    this.lastSweep = -Infinity
+    this.reverse = 0
   }
   reset() {
     this.contacts.length = 0
@@ -145,6 +149,8 @@ export class FoamDrift {
     this.slip.fill(0)
     for (const field of this.fields) field.fill(0)
     this.phase = null
+    this.lastSweep = -Infinity
+    this.reverse = 0
   }
   // A rising, aerated sheet sweeps bubbles into a ridge as it runs into
   // thinner water. Measure the incoming depth flux along the current so
@@ -228,6 +234,11 @@ export class FoamDrift {
     const { w, dx, solid, weight, model, front } = pool
     const { n, depth, u, v, c, bed, head } = model
     const { film, delta, slip, lip, nextLip, peaks, drawn, nextDrawn } = this
+    // Resolve strain gradually at 30 Hz, independent of render cadence.
+    // Alternating the sweep direction avoids favouring one side of a rock.
+    this.shape(this.fields, depth, w, dx, 1, this.reverse)
+    this.reverse ^= 1
+    this.lastSweep = pool.time
     const ticks = pool.dt ? dt / pool.dt : 0
     delta.fill(0)
     this.contacts.length = 0
@@ -487,25 +498,37 @@ export class FoamDrift {
       const other = first ^ 2
       const x = old[first], z = old[first + 1]
       const liveX = old[other], liveZ = old[other + 1]
-      // A translating sheet keeps its bubble coordinates through the
-      // handoff, even after the lip has spread out into a thin film.
-      // Release them on a fast flush, burial or loss of surface air.
+      // A drainage window belongs to a moving sheet. Losing half the
+      // bubbles changes coverage, never half the distance already moved.
+      // Carry the full origin through thin films and their wet fringe.
+      // Only a breaking roller, burial or exhausted air replaces it.
+      const attached = next[0] // transport overwrites every scratch cell
+      const { c } = model
+      const { lip, film } = this
       for (let i = 0; i < n; i++) {
-        let keep = 0
-        if (depth[i] > 0.0005 && depth[i] < tailDepth) {
-          const supply = Math.max(this.lip[i], 3 * this.film[i], model.c?.[i] ?? 0)
-          const offset = liveX[i] * liveX[i] + liveZ[i] * liveZ[i]
-          const limit = 0.6
-          keep = smooth(0.004, 0.055, supply) * (1 - smooth(0.12, tailDepth, depth[i])) *
-            (1 - smooth(0.08, 0.58, pool.front?.[i] ?? 0)) *
-            limit / Math.sqrt(Math.max(limit * limit, offset))
-        }
-        x[i] = keep * liveX[i]
-        z[i] = keep * liveZ[i]
+        const wet = depth[i] > 0.0005 && depth[i] < tailDepth &&
+          (pool.front?.[i] ?? 0) < 0.54 && !pool.solid?.[i]
+        const air = lip[i] > 0 || film[i] > 0 || c?.[i] > 0.001
+        attached[i] = wet ? (air ? 1 : 0) : -1
       }
-      // Limit the strain of the hidden path only. A steep gradient
-      // stretches whole bubble groups into parallel streaks on retreat.
-      relaxPath(x, z, depth, w, 0.4 * dx)
+      for (let i = 0; i < n; i++) {
+        // Carry one wet cell of padding for bilinear lookups. Only an
+        // original air-bearing cell can extend the footprint.
+        const fringe = attached[i] === 0 && (attached[i - w] > 0 || attached[i + w] > 0 ||
+          (i % w !== 0 && attached[i - 1] > 0) || (i % w !== w - 1 && attached[i + 1] > 0))
+        // Renew a concealed path before flow takes it outside the
+        // signed two-metre map. A stalled or reversing patch can stay.
+        const horizon = driftPeriod / 2
+        const keep = (attached[i] > 0 || fringe) &&
+          Math.abs(liveX[i] + horizon * u[i]) < 1.99 &&
+          Math.abs(liveZ[i] + horizon * v[i]) < 1.99
+        x[i] = keep ? liveX[i] : 0
+        z[i] = keep ? liveZ[i] : 0
+      }
+      // A cold start or a sequence without bank solves can still carry
+      // sharp jumps. Taper those before exposure. A live sheet already
+      // constrained by the bank must never be shortened again on a timer.
+      if (time - this.lastSweep > 1 / 30 + 1e-7) relaxPath(x, z, attached, w, 0.4 * dx)
       this.phase = half
     }
     if (this.transport) {
@@ -571,9 +594,12 @@ export class FoamDrift {
     // The next transport overwrites every scratch cell in both kernels.
     const paths = this.next
     for (let k = 0; k < 4; k++) paths[k].set(this.fields[k])
-    shapePaths(paths, depth, w, pool.dx)
+    // Keep the same final constraint on every draw, including those
+    // between two bank ticks and immediately after a window move.
+    this.shape(paths, depth, w, pool.dx, 4, 0)
     const [ax, az, bx, bz] = paths
     const stride = 4 * (horizontal ? w : h * width)
+    if (this.packPaths) return this.packPaths(data, 4 * (left + top * width), 4 * width, stride)
     const steps = [-1, 1, -w, w]
     for (let row = 0; row < h; row++) {
       let j = 4 * (left + (top + row) * width)

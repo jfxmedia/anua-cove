@@ -662,3 +662,94 @@ extern "C" void foamPairs(Parcel* parcels, int count, int* head, int pitch,
         head[bin] = id;
     }
 }
+
+// FoamDrift.shape. Promote both samples before subtraction. As in JS,
+// round only on each Float32Array store, including between neighbours.
+static inline void limitEdge(float* x, float* z, int i, int j, double limit, double squared) {
+    double a = (double)x[i] - (double)x[j];
+    double b = (double)z[i] - (double)z[j];
+    double length2 = a * a + b * b;
+    if (length2 <= squared) return;
+    double fraction = 0.5 * (1 - limit / __builtin_sqrt(length2));
+    x[i] -= fraction * a;
+    z[i] -= fraction * b;
+    x[j] += fraction * a;
+    z[j] += fraction * b;
+}
+
+extern "C" void shapePaths(int w, int n, double dx, const double* depth,
+                           float* ax, float* az, float* bx, float* bz,
+                           int passes, int reverse) {
+    const double limit = 0.32 * dx;
+    const double squared = limit * limit;
+
+    // Preserve the JS traversal order on both axes. Start a new
+    // horizontal run on each row so its ends never form a pair.
+    for (int axis = 0; axis < 2; ++axis) {
+        const int stride = axis ? w : 1;
+        const int run = axis ? n : w;
+        for (int pass = 0; pass < passes; ++pass) {
+            const int sign = ((pass + reverse) & 1) ? -1 : 1;
+            for (int row = sign > 0 ? 0 : n-run; row >= 0 && row < n; row += sign*run) {
+                const int first = sign > 0 ? row+stride : row+run-1;
+                const int end = sign > 0 ? row+run : row+stride-1;
+                for (int i = first; i != end; i += sign) {
+                    const int j = i - stride;
+                    if (depth[i] <= 0.0005 || depth[j] <= 0.0005) continue;
+                    limitEdge(ax, az, i, j, limit, squared);
+                    limitEdge(bx, bz, i, j, limit, squared);
+                }
+            }
+        }
+    }
+}
+
+// Write the same two RGBA8 planes as FoamDrift.write. Round after
+// converting metres to the atlas range. Clamp before the integer cast.
+static inline void pathOffset(Byte* out, double metres) {
+    const double value = hi(0, lo(65535, 32768 + 16384 * metres));
+    const int floor = (int)value;
+    const int bits = floor + (value - floor >= 0.5);
+    out[0] = bits >> 8;
+    out[1] = bits & 255;
+}
+
+extern "C" void packPaths(int w, int h, Byte* out, const double* depth,
+                          const double* u, const double* v, const Byte* solid,
+                          const float* ax, const float* az, const float* bx, const float* bz) {
+    const int n = w*h;
+    const int steps[4] = {-1, 1, -w, w};
+    for (int row = 0; row < h; ++row) {
+        for (int col = 0; col < w; ++col) {
+            const int i = row*w + col;
+            double x0 = ax[i], z0 = az[i], x1 = bx[i], z1 = bz[i];
+            if (depth[i] <= 0.0005 && !solid[i]) {
+                // One texel of padding at the wet edge. Match the face
+                // order and incoming velocity weights of the JS solver.
+                x0 = z0 = x1 = z1 = 0;
+                double sum = 0;
+                for (int face = 0; face < 4; ++face) {
+                    if ((!face && !col) || (face == 1 && col == w-1)) continue;
+                    const int k = i + steps[face];
+                    if (k < 0 || k >= n || depth[k] <= 0.0005 || solid[k]) continue;
+                    const double toward = (face < 2 ? u[k] : v[k]) * (face & 1 ? -1 : 1);
+                    const double weight = hi(0.08, toward);
+                    x0 += weight*ax[k];
+                    z0 += weight*az[k];
+                    x1 += weight*bx[k];
+                    z1 += weight*bz[k];
+                    sum += weight;
+                }
+                const double scale = sum ? 1/sum : 0;
+                x0 *= scale;
+                z0 *= scale;
+                x1 *= scale;
+                z1 *= scale;
+            }
+            pathOffset(out + 4*i, x0);
+            pathOffset(out + 4*i + 2, z0);
+            pathOffset(out + 4*(i+n), x1);
+            pathOffset(out + 4*(i+n) + 2, z1);
+        }
+    }
+}
