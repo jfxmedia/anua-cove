@@ -326,16 +326,17 @@ export class TidePool {
       b = Math.floor((z - south) / this.dx)
     return a >= 0 && a < this.w && b >= 0 && b < this.h ? b * this.w + a : -1
   }
-  sample(field, x, z) {
+  sample(field, x, z, stride = 1) {
     const { left, south } = this.bounds
     const a = clamp((x - left) / this.dx - 0.5, 0, this.w - 1.00001),
       b = clamp((z - south) / this.dx - 0.5, 0, this.h - 1.00001)
-    const i = (a | 0) + (b | 0) * this.w,
+    const i = ((a | 0) + (b | 0) * this.w) * stride,
       u = a - (a | 0),
       v = b - (b | 0),
-      j = i + this.w
+      j = i + this.w * stride
     return (
-      (1 - v) * (field[i] * (1 - u) + field[i + 1] * u) + v * (field[j] * (1 - u) + field[j + 1] * u)
+      (1 - v) * (field[i] * (1 - u) + field[i + stride] * u) +
+      v * (field[j] * (1 - u) + field[j + stride] * u)
     )
   }
   level(x, z, t) {

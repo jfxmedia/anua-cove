@@ -10,7 +10,7 @@ import { land, clamp, smooth } from './coast.js'
 import { ContactHistory, StoneProfile } from './rock-contact.js'
 import { shoreWindowMotion } from './shore-window.js'
 import { pathWidth, sandBounds, sandStart, shoreWindow } from './wave-layout.js'
-import { TidePool } from './tide-pool.js'
+import { TidePool, poolWeight } from './tide-pool.js'
 import { RockFlow } from './rock-flow.js'
 import { tide, cachedSample, seaLevel, breakerStrength, waveStride, waveArrival } from './surf.js'
 // Lower half of the texture stores pore water, foam, baked contact and rock mask.
@@ -270,10 +270,19 @@ export class Swash {
   }
   sample(x, z) {
     const i = surveyIndex(x, z, this.w, this.pages)
-    if (i >= 0) return this.data[i * 4] / 255
-    if (!this.windowActive) return 0
-    const j = this.roaming.index(x, z)
-    return j < 0 ? 0 : this.roaming.weight[j] * this.roaming.sandHistory.bytes[4 * j] / 255
+    const fixed = i < 0 ? 0 : this.data[i * 4] / 255
+    if (!this.windowActive || (i >= 0 && i < this.pageSize)) return fixed
+    const pool = this.roaming
+    const weight = poolWeight(x, z, pool.bounds)
+    if (!weight) return fixed
+    // Match shoreMask and the ground shader's filtered sand history
+    // so footprints and audio don't switch maps in a single step.
+    const { left, south, span } = pages[1]
+    const u = (x - left) / span, v = (z - south) / (0.75 * span)
+    const mask = smooth(0, 0.012, Math.min(u, 1 - u, v, 1 - v))
+    if (mask === 1) return fixed
+    const moving = pool.sample(pool.sandHistory.bytes, x, z, 4) / 255
+    return fixed * mask + moving * weight * (1 - mask)
   }
   brush(x, z, rx, rz, angle, strength, stone = false) {
     const c = Math.cos(angle),
