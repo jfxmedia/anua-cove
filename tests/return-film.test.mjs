@@ -236,3 +236,17 @@ test('a velocity gradient stretches a dome and uniform motion lets it recover', 
   trails.advance(pool, 1 / 60)
   assert(p.bendX < bend)
 })
+
+test('a stalled middle leaves bubbles behind while each flowing shoulder lifts its own share', () => {
+  const { pool, trails, lift } = beach()
+  pool.model.u[264] = 0
+  pool.model.u[264 + 23] = -0.04
+  const share = lift(0.26)
+  assert(share > 0 && share < 2 * 0.72 / 3)
+  assert.equal(trails.live.length, 2)
+  const [a, b] = trails.live
+  assert.equal(b.prev, null)
+  const area = p => Math.PI * p.radius ** 2 * p.wash / 3 * (trails.dx / 3) ** 2
+  assert(area(a) < area(b))
+  assert(Math.abs(area(a) + area(b) - 0.26 * 0.04 * share) < 1e-8)
+})

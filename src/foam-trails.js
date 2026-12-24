@@ -24,7 +24,10 @@ function connectFilm(p, q, length, reach, dt) {
   q.liquid += transfer / b
   // Extension spreads the same liquid over a longer wall. The thinnest
   // end controls failure. A later compression cannot recreate the link.
-  const neck = Math.min(p.liquid, q.liquid) * Math.min(p.packed, q.packed) / stretch
+  // New water can cover one knot while the neighbours still carry
+  // bubbles. Only the surviving surface film can support a bridge.
+  const visible = p.wash ? Math.min(p.coherence, q.coherence) : 1
+  const neck = Math.min(p.liquid, q.liquid) * Math.min(p.packed, q.packed) * visible / stretch
   // Withdraw the footprint towards its own knot as the neck empties
   // or approaches its tensile limit. Compression can't refill a tear.
   p.bridge = Math.min(p.bridge ?? 1, smooth(0.11, 0.38, neck), 1 - smooth(p.rest, reach, length))
@@ -202,18 +205,6 @@ export class FoamTrails {
     const dx = (cell.x - up.x) / step,
       dz = (cell.z - up.z) / step
     const [nx, nz] = wetNormal(pool, i, this.w, dx, dz)
-    const speed = nx * u[i] + nz * v[i]
-    if (speed <= 0 || this.live.length >= this.limit) return 0
-    // A shallow, fast current pulls more loose. Compacted tracks retain
-    // a film while water in the more permeable sand drains away.
-    const pull = speed / Math.sqrt(9.81 * depth[i])
-    const mobile = smooth(0.045, 0.24, pull) * (0.84 - 0.48 * permeability[i])
-    // The aerated lip can stall while clear water passes beneath it.
-    // The air left at the high mark supports the surface film when
-    // the submerged tracer is already dilute.
-    const supply = Math.max(rimAir, c[i])
-    const share = mobile * smooth(0.004, 0.035, supply)
-    if (share < 0.06) return 0
     // Split a slanted crossing when its ends differ in distance to
     // the waterline by more than one atlas texel. Each half can then
     // follow its own current. The two share one strip's original area.
@@ -224,11 +215,10 @@ export class FoamTrails {
     const shift = Math.max(0, Math.min(0.45 * this.dx, step * reach - 0.5 * width))
     const travel = step * peak - shift
     const { left, south } = pool.bounds
-    // Integral of the atlas kernel (1 - r²)² is pi/3. Keep a small
-    // footprint resolvable, reducing its opacity by the missing area.
-    const area = (9 * spacing * width * share) / (this.dx * this.dx)
-    const radius = clamp(Math.sqrt((3 * area) / Math.PI), 1.42, 2.32)
-    const wash = Math.min(1, (3 * area) / (Math.PI * radius * radius))
+    // Integral of the atlas kernel (1 - r²)² is pi/3. Return only
+    // the fraction actually lifted, including clipped footprints.
+    const strip = (9 * spacing * width) / (this.dx * this.dx)
+    if (!strip) return 0
     let lifted = 0
     for (let k = 0; k < count && this.live.length < this.limit; k++) {
       const side = (k + 0.5) * spacing - 0.5 * step
@@ -239,10 +229,18 @@ export class FoamTrails {
       if (x < 2 || x >= this.w - 2 || z < 2 || z >= this.h - 2) continue
       const at = Math.round(x) + Math.round(z) * this.w
       if (solid[at] || weight[at] < 1 || depth[at] < 0.0025 || c[at] < 0.004) continue
-      if (at !== i) {
-        const [ax, az] = wetNormal(pool, at, this.w, dx, dz)
-        if (ax * u[at] + az * v[at] <= 0) continue
-      }
+      // Flow can stall against a stone while both shoulders still
+      // drain. Use each knot's outlet and leave the balance on sand.
+      let ax = nx, az = nz
+      if (at !== i) [ax, az] = wetNormal(pool, at, this.w, dx, dz)
+      const speed = ax * u[at] + az * v[at]
+      const pull = speed / Math.sqrt(9.81 * depth[at])
+      const mobile = smooth(0.045, 0.24, pull) * (0.84 - 0.48 * permeability[at])
+      const share = mobile * smooth(0.004, 0.035, Math.max(rimAir, c[at]))
+      if (share < 0.06) continue
+      const area = strip * share
+      const radius = clamp(Math.sqrt((3 * area) / Math.PI), 1.42, 2.32)
+      const wash = Math.min(1, (3 * area) / (Math.PI * radius * radius))
       // Carry the bubble coordinates from the high mark on the sand.
       // The marker itself starts on the surviving, wet side of the lip.
       const sourceX = startX - dx * travel
@@ -273,10 +271,10 @@ export class FoamTrails {
       drop.offsetZ = offsetZ
       drop.sx = 0.47 * (dz * dz - dx * dx)
       this.live.push(drop)
-      lifted++
+      lifted += Math.PI * radius * radius * wash / 3
       this.emitted++
     }
-    return (lifted / count) * share * Math.min(1, (Math.PI * radius * radius) / (3 * area))
+    return lifted / (strip * count)
   }
   // Start a broken strand along the actual collision line. Ordinary
   // tracer transport takes over as the airborne part lands. Keep this
@@ -445,17 +443,31 @@ export class FoamTrails {
           rz = step * roller.v[cell]
         const follow = roller.follow(cell)
         const opposed = (x - xx) * rx + (z - zz) * rz
-        if (opposed > 0 && young < 1 && pool.front[cell] > 0) {
+        if (young < 1 && pool.front[cell] > 0.03 && (opposed > 0 || drop.wash)) {
           const travel = Math.sqrt(rx * rx + rz * rz)
+          const back = travel ? opposed / travel : 0
           const caught = (1 - young) * follow * smooth(0.03, 0.4, pool.front[cell])
-          const back = opposed / travel
-          xx += rx * ((caught * back) / travel)
-          zz += rz * ((caught * back) / travel)
-          // Retire the optical patch as the lip crosses its radius (three
-          // atlas texels per solver cell). The water retains its tracer.
-          const radius = (drop.radius ?? 1) / 3
-          drop.coherence = (drop.coherence ?? 1) * Math.exp((-caught * (travel + back)) / radius)
-          if (drop.coherence < 0.01) continue
+          // Cancel only opposing motion. A slower strand can already
+          // be going shoreward when the next lip overtakes it.
+          if (back > 0) {
+            xx += rx * ((caught * back) / travel)
+            zz += rz * ((caught * back) / travel)
+          }
+          let crossing = back > 0 ? 1 : 0
+          if (drop.wash && pool.dt && travel + back > 0) {
+            const rise = (depth[cell] + pool.model.bed[cell] - pool.model.head[cell]) / pool.dt
+            // A fresh group can ride its own front. Reuse the raft's
+            // transition to independent motion for same-direction capture.
+            const old = smooth(0.12, 0.36, drop.age)
+            crossing = Math.max(smooth(0, 0.09, back / step), old * smooth(0.06, 0.3, rise))
+          }
+          // Only the distance swept relative to this knot covers its
+          // pattern. Leave the sheltered end and water tracer alone.
+          if (crossing) {
+            const radius = (drop.radius ?? 1) / 3
+            drop.coherence = (drop.coherence ?? 1) * Math.exp(-caught * crossing * (travel + back) / radius)
+            if (drop.coherence < 0.01) continue
+          }
         }
         xx += follow * young * (x + rx - xx)
         zz += follow * young * (z + rz - zz)
