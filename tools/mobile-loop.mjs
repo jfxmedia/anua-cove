@@ -30,13 +30,23 @@ const width = Number(process.env.VIEW_WIDTH || 288)
 const height = Number(process.env.VIEW_HEIGHT || 560)
 const dpr = Number(process.env.DPR || 1)
 const capture = process.env.CAPTURE === '1'
+const msaa = Number(process.env.MSAA || 4)
+assert([1,4].includes(msaa))
 const meshOverlay = process.env.MESH === '1'
+const particleSim = process.env.PARTICLE_SIM !== '0'
+const scale = Number(process.env.SCALE || 100)
+const effects = process.env.EFFECTS || 'balanced'
+const reflections = process.env.REFLECTIONS || 'adaptive'
+assert([100,90,85,80,75,67,50].includes(scale), 'Use a supported fixed scale')
+assert(['full','balanced','economy'].includes(effects), 'Use a fixed effects tier')
+assert(['standard','adaptive'].includes(reflections), 'Use a fixed reflection policy')
 const samples = Number(process.env.FRAMES || 3)
 assert(Number.isInteger(samples) && samples >= 2 && samples <= 20)
 assert(width > 0 && height > 0 && dpr > 0)
 // Stable scenes exercise different hot passes. Each first frame is uncounted
 // after a camera cut, avoiding cold work in the quiet/moving comparison.
 const poses = [
+  ['cove', -5.83, 2.27, -0.888, -0.292, 2.22],
   ['beach', -0.52, 2.38, -0.53, -0.27, 3.2],
   ['shallows', -1.06, -5.03, 0, -0.48, 5],
   ['brush', -0.7, 20.66, 3.04, -0.46, 7],
@@ -93,7 +103,11 @@ let browser
 try { browser = await launchGpu() } catch (error) { server.close(); throw error }
 const results = [], errors = [], requests = new Set()
 try {
-  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: dpr, isMobile: true, hasTouch: true })
+  // Software adapters can warm shaders/assets at smaller dimensions before
+  // measuring the exact target size. The resize happens before any compared
+  // image and preserves the same pose/solver.
+  const warmViewport = width * height * dpr * dpr > 600000 ? { width:288,height:432 } : {width,height}
+  const page = await browser.newPage({ viewport: warmViewport, deviceScaleFactor: dpr, isMobile: true, hasTouch: true })
   page.setDefaultTimeout(240000)
   page.on('pageerror', e => errors.push(e.message))
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)) })
@@ -109,29 +123,51 @@ try {
     await r.continue()
   })
   const started = performance.now()
-  await page.goto(origin + '/gpu/?verify&stats=0&hour=12')
+  await page.goto(origin + '/gpu/?verify&stats=0&hour=12' + (msaa===1?'&msaa=1':''))
   await page.waitForFunction(() => document.body.dataset.ready === 'true')
   const startupMs = performance.now() - started
   assert.deepEqual(errors, [])
   await page.addStyleTag({ content: '#hud{display:none!important}' })
   // Pin visual debug layers to the same settings in both builds.
-  await page.evaluate(mesh => {
-    for (const [id, on] of Object.entries({ waterSurface:true, waterMesh:mesh, waterParticles:false, waterParticleEffects:true })) {
+  await page.evaluate(({ mesh, particleSim, scale, effects, reflections }) => {
+    for (const [id, value] of Object.entries({ renderScale:String(scale), effectScale:effects, reflections })) {
+      const input = document.getElementById(id)
+      if (input.value !== value) {
+        input.value = value
+        input.dispatchEvent(new Event('change'))
+      }
+    }
+    for (const [id, on] of Object.entries({ waterSurface:true, waterMesh:mesh, waterParticles:false, waterParticleEffects:particleSim })) {
       const input = document.getElementById(id)
       if (input.checked !== on) input.click()
     }
-  }, meshOverlay)
+  }, { mesh:meshOverlay, particleSim, scale, effects, reflections })
+  if (warmViewport.width !== width || warmViewport.height !== height) await page.setViewportSize({width,height})
+  // Resize events arrive asynchronously on mobile emulation. Await the
+  // actual drawing buffer rather than recording stale warmup dimensions.
+  await page.waitForFunction(({width,height}) => {
+    const canvas = anua.renderer.domElement, dpr = devicePixelRatio
+    const limit = anua.renderer.capabilities.maxTextureSize
+    const fit = Math.min(1,limit/(width*dpr),limit/(height*dpr))
+    return canvas.width === Math.max(2, Math.round(width*dpr*fit)) &&
+      canvas.height === Math.max(2, Math.round(height*dpr*fit))
+  }, {width,height})
   const config = await page.evaluate(() => ({
     driver: anua.driver, browser: navigator.userAgent, touch: document.body.classList.contains('touch'),
     renderer: anua.renderer.isAnuaGPU, reflections: document.querySelector('#reflections').value,
     effects: document.querySelector('#effectScale').value,
+    scale: Number(document.querySelector('#renderScale').value),
+    internal: document.querySelector('#internal').textContent,
+    effectTargets: anua.view.effects,
     output: [anua.renderer.domElement.width, anua.renderer.domElement.height], samples: anua.view.samples,
     layers: Object.fromEntries(['waterSurface','waterMesh','waterParticles','waterParticleEffects'].map(id=>[id,document.getElementById(id).checked])),
     initial: { ...counts }, timingAvailable: !!(window.auditTimer = anua.renderer.timing()),
   }))
-  assert(config.touch && config.renderer && config.effects === 'balanced' && config.reflections === 'adaptive')
-  assert.deepEqual(config.layers, { waterSurface:true, waterMesh:meshOverlay, waterParticles:false, waterParticleEffects:true })
+  assert(config.touch && config.renderer && config.effects === effects && config.reflections === reflections && config.scale === scale)
+  assert.deepEqual(config.layers, { waterSurface:true, waterMesh:meshOverlay, waterParticles:false, waterParticleEffects:particleSim })
   config.startupMs = startupMs
+  config.warmViewport = warmViewport
+  assert.equal(config.samples || 1, msaa, 'Requested render sample count not active')
   config.startupFiles = requests.size
   config.fileBytes = (await Promise.all([...requests].map(p => stat(p)))).reduce((sum, s) => sum + s.size, 0)
   config.scenes = requested
@@ -156,9 +192,11 @@ try {
         const row = workload[0]
         // Mapping is asynchronous. Do not imply a timestamp when unsupported.
         if (row.gpu) for (let j = 0; j < 100 && row.gpu.exposure === undefined; j++) await new Promise(r => setTimeout(r, 10))
-        return { ...row, submittedMs, completedMs, leaves: view.brush.active.size, ...counts }
-      }, { x: x - Math.sin(yaw) * frame * 0.035, z: z - Math.cos(yaw) * frame * 0.035, yaw: yaw + frame * 0.008, pitch, t: t + 0.04 * frame, frameIndex: frameIndex++ })
+        return { ...row, submittedMs, completedMs, output:[renderer.domElement.width,renderer.domElement.height], internal:document.querySelector('#internal').textContent, effectTargets:view.effects, leaves: view.brush.active.size, ...counts }
+      }, { x: x - Math.sin(yaw) * frame * (name==='cove'?0:0.035), z: z - Math.cos(yaw) * frame * (name==='cove'?0:0.035), yaw: yaw + frame * (name==='cove'?0:0.008), pitch, t: t + 0.04 * frame, frameIndex: frameIndex++ })
       assert.deepEqual(errors, [])
+      assert.deepEqual(work.output, config.output)
+      assert.equal(work.internal, config.internal)
       assert(work.draws > 0 && work.triangles > 0 && work.renderPasses > 0)
       results.push({ name, frame, ...work })
       if (capture && frame > 0) await page.screenshot({ path: resolve(out, `${name}-${frame}.png`) })

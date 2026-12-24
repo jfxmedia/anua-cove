@@ -339,11 +339,11 @@ export class TidePool {
       v * (field[j] * (1 - u) + field[j + stride] * u)
     )
   }
-  level(x, z, t) {
+  level(x, z, t, offshore) {
     const a = poolWeight(x, z, this.bounds)
-    if (!a || this.time === null) return tide(x, z, t)
+    if (!a || this.time === null) return offshore ? offshore(t) : tide(x, z, t)
     const h = this.sample(this.waterline, x, z)
-    return a === 1 ? h : h * a + (1 - a) * tide(x, z, t)
+    return a === 1 ? h : h * a + (1 - a) * (offshore ? offshore(t) : tide(x, z, t))
   }
   // Add a radial momentum impulse and bubbles only to occupied cells.
   splash(x, z, strength, spray = false) {

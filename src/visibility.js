@@ -190,6 +190,7 @@ export function tileIndex(
   column = null,
   // Caustics and the refined sea require custom per-tile metadata.
   groupScenery = false,
+  cell = null,
 ) {
   if (maxTriangles !== Infinity && !(Number.isInteger(maxTriangles) && maxTriangles > 0))
     throw new RangeError('Tile spans must contain a positive, whole number of triangles')
@@ -212,8 +213,8 @@ export function tileIndex(
       z = p.getZ(a[j])
     const id =
       (j >= full.length ? 2 ** 40 : 0) +
-      (column ? column(x, z, size) : Math.floor(x / size)) +
-      65536 * Math.floor(z / size)
+      (cell ? cell(x, z, size) :
+        (column ? column(x, z, size) : Math.floor(x / size)) + 65536 * Math.floor(z / size))
     let cluster = map.get(id)
     if (!cluster) {
       cluster = { id: clusters.length, count: 0, distant: j >= full.length }
@@ -300,6 +301,15 @@ export function tileIndex(
   }
 }
 
+// The home grid has a dense surveyed beach and much wider cells outside.
+// Split only its dense region, avoiding thousands of sparse offshore bins.
+// All three triangle corners still bound the tile, including boundaries.
+export function homeTerrainTile(x, z, size) {
+  if (Math.abs(x) <= 17 && z >= -11 && z <= 21)
+    return 2 ** 39 + Math.floor(x / (size / 2)) + 65536 * Math.floor(z / (size / 2))
+  return Math.floor(x / size) + 65536 * Math.floor(z / size)
+}
+
 // The low-frequency mirror needs the palm canopy and tree trunks all the
 // way to the horizon. Keep short plants near the creek and low viewpoints.
 const understory = new Set([
@@ -365,16 +375,17 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     const flags = mesh.material.defines
     let job
     if (mesh.isInstancedMesh && mesh.instanceColor) job = instances(mesh, batches?.register(mesh))
-    else if (flags.LOCAL_COLOR && mesh.geometry.index && mesh.geometry.index.count > 2800) {
+    else if ((flags.LOCAL_COLOR || flags.HEADLAND) && mesh.geometry.index && mesh.geometry.index.count > 2800) {
       const index = tileIndex(
         mesh.geometry,
-        mesh.userData.tileSize ?? (flags.GROUND ? 2.6 : 1.85),
+        mesh.userData.tileSize ?? (flags.HEADLAND ? 8 : flags.GROUND ? 2.6 : 1.85),
         (b, indices, start, count) =>
           motionBounds(b, flags, mesh.geometry.attributes.hinge, indices, start, count),
         multiDraw ? mesh : null,
         Infinity,
         null,
         true,
+        flags.GROUND && !mesh.userData.gridSize ? homeTerrainTile : null,
       )
       mesh.frustumCulled = false
       const bounds = multiDraw && mesh.userData.gridSize && mesh.geometry.boundingBox

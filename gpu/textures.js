@@ -125,7 +125,8 @@ export function textureStore(device, timer) {
     const dimension = t.isDataArrayTexture ? '2d-array' : image.dimension
     const view = image.createView({ dimension })
     const nearest =
-      t.magFilter === T.NearestFilter || t.type === T.FloatType || image.format === 'r32float'
+      t.magFilter === T.NearestFilter || t.type === T.FloatType || image.format === 'r32float' ||
+      (image.format === 'depth24plus' && !t.compareFunction)
     const filter = nearest ? 'nearest' : 'linear'
     const sampler = device.createSampler({
       addressModeU: wrap(t.wrapS),
@@ -189,7 +190,9 @@ export function textureStore(device, timer) {
         depthClearValue: 1,
         depthStoreOp: t ? 'store' : 'discard',
       }
-      if (t?.compareFunction) register(t, image)
+      // A single-sampled depth24plus image supports an unfilterable-float binding.
+      // Existing postpasses read the red channel only; no resolve or copy is needed.
+      if (t?.compareFunction || (t && sampleCount === 1)) register(t, image)
       else if (t) {
         if (sampleCount !== 4) throw Error('Expected four-sample coast depth')
         const output = create({ format: 'r32float', usage: U.STORAGE_BINDING | U.TEXTURE_BINDING })

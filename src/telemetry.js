@@ -40,6 +40,36 @@ export function openingFrames() {
 
 const gpuPasses = ['ripples', 'shadows', 'caustics', 'mirror', 'scenery', 'lighting', 'sea', 'exposure']
 
+// Count the draw work submitted to each pass on every benchmark frame,
+// independently of sparse GPU timestamps. No allocation in ordinary play.
+export function passWorkCounter(stats) {
+  const values = {}
+  let pass, calls = stats.calls, triangles = stats.triangles
+  return {
+    values,
+    mark(next) {
+      if (pass) values[pass] = [stats.calls - calls, stats.triangles - triangles]
+      calls = stats.calls
+      triangles = stats.triangles
+      pass = next
+    },
+  }
+}
+
+function averagePassWork(samples) {
+  if (!samples.every(s => s.passWork)) return undefined
+  return Object.fromEntries(gpuPasses.map(pass => {
+    let draws = 0, triangles = 0
+    for (const s of samples) {
+      const [d, t] = s.passWork[pass] ?? [0, 0]
+      draws += d
+      triangles += t
+    }
+    return [pass, { draws: draws / samples.length, triangles: triangles / samples.length }]
+  }))
+}
+
+
 // Correlate each completed frame interval with the preceding frame's workload.
 // Callback time includes waits in the driver and can overlap GPU execution.
 // Never add it to the timer query values to infer frame time.
@@ -110,6 +140,7 @@ function detail(samples, intervals) {
     otherShoreMs: summarize(quiet.map((s) => s.shoreMs))?.mean,
     mirrorFrames: samples.filter((s) => s.mirror).length,
     gpuMs,
+    passWork: averagePassWork(samples),
     sampledGpuMs: sampled && { samples: sampled.frames, mean: sampled.mean, p95: sampled.p95 },
   }
 }
@@ -405,6 +436,11 @@ export function walkSummary(run) {
         .map(([key, s]) => key + ' ' + pair(s.mean, s.p95) + ' (' + s.frames + ', ' + s.over50ms + ')')
         .join(' · '),
     )
+  }
+  if (all?.passWork) {
+    lines.push('Submitted per frame mean · pass draws / triangles · skipped passes count as zero',
+      Object.entries(all.passWork).map(([key, q]) =>
+        key + ' ' + fixed(q.draws) + '/' + Math.round(q.triangles)).join(' · '))
   }
   if (gpu.length) {
     lines.push('GPU ms · sampled sum mean/P95 · pass means when active (samples)', ...gpu)
