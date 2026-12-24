@@ -31,17 +31,44 @@ function patches(count, minRadius, maxRadius, strength) {
   }
 }
 
-// Form long ridges on the boundaries of broad patches. As the film
-// drains, the two sides of a ridge recede toward the same curved line.
-// A second, independent field widens the junctions and breaks the
-// weakest links. Keep individual bubble windows out of this metre tile.
-patches(310, 24, 54, 1)
-patches(650, 13, 31, 0.42)
-const ridges = field.map(x => Math.exp(-4.5 * x * x))
-field.fill(0)
-patches(180, 31, 68, 0.39)
-patches(480, 14, 31, 0.135)
-for (let i = 0; i < field.length; i++) field[i] += 1.27 * ridges[i]
+// Open the film from the centres of clear pockets. Space their centres
+// on the torus, letting larger gaps displace smaller ones. Use a soft
+// minimum of squared distances so neighbouring openings join through
+// saddles, leaving the thickest material where several walls meet.
+const centres = []
+for (let k = 0; k < 92; k++) {
+  const radius = 19 + 17 * random()
+  let best, score = -1
+  for (let trial = 0; trial < 32; trial++) {
+    const x = random() * size, y = random() * size
+    let clear = Infinity
+    for (const p of centres) {
+      const dx = Math.abs(x - p.x), dy = Math.abs(y - p.y)
+      const d2 = Math.min(dx, size - dx) ** 2 + Math.min(dy, size - dy) ** 2
+      clear = Math.min(clear, d2 / (radius + p.radius) ** 2)
+    }
+    if (clear > score) {
+      best = { x, y, radius }
+      score = clear
+    }
+  }
+  centres.push(best)
+}
+for (const { x, y, radius } of centres) {
+  const bias = 0.1 * (radius - 27) + random() - 0.5
+  const reach = 3 * radius
+  for (let j = Math.ceil(y - reach); j <= y + reach; j++) {
+    const row = ((j + size) % size) * size
+    for (let i = Math.ceil(x - reach); i <= x + reach; i++) {
+      const d2 = ((i - x) ** 2 + (j - y) ** 2) / (radius * radius)
+      field[row + (i + size) % size] += Math.exp(bias - 3 * d2)
+    }
+  }
+}
+for (let i = 0; i < field.length; i++) field[i] = -Math.log(field[i]) / 3
+// Uneven drainage breaks up long runs of equally wide walls.
+patches(180, 31, 68, 0.28)
+patches(480, 14, 31, 0.09)
 
 // As in Zicore/Swash's foamBake.wgsl, use a near-normal distribution so
 // two drifting samples can trade places at nearly constant coverage.

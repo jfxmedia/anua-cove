@@ -87,6 +87,7 @@ test('foam retains the drift means and the same drainage contrast across the til
   let seam = 0
   let survivors = 0
   let centres = 0
+  let crossings = 0
   const filled = (x, y) => data[4 * (((y + height) % height) * width + (x + width) % width) + 3] > 186
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -100,8 +101,14 @@ test('foam retains the drift means and the same drainage contrast across the til
         // A thin network can have the same histogram but few interiors.
         if (filled(x - 2, y) && filled(x + 2, y) && filled(x, y - 2) && filled(x, y + 2)) centres++
       }
-      const dx = Math.abs(rank - data[x ? i - 1 : i + 4 * (width - 1) + 3])
-      const dy = Math.abs(rank - data[y ? i - 4 * width + 3 : i + 4 * (height - 1) * width + 3])
+      const left = data[x ? i - 1 : i + 4 * (width - 1) + 3]
+      const above = data[y ? i - 4 * width + 3 : i + 4 * (height - 1) * width + 3]
+      // At quarter load, many crossings at the same coverage indicate
+      // thin outlines. Too few leave only large unbroken swatches.
+      if ((rank >= 158) !== (left >= 158)) crossings++
+      if ((rank >= 158) !== (above >= 158)) crossings++
+      const dx = Math.abs(rank - left)
+      const dy = Math.abs(rank - above)
       variation += dx + dy
       if (!x) seam += dx
       if (!y) seam += dy
@@ -111,7 +118,8 @@ test('foam retains the drift means and the same drainage contrast across the til
   const means = [0.5115, 0.3337, 0.5583, 0.5]
   sums.forEach((sum, k) => assert(Math.abs(sum / (255 * n) - means[k]) < 0.0001))
   assert(survivors > 0.09 * n && survivors < 0.11 * n)
-  assert(centres > 0.4 * survivors)
+  assert(centres > 0.55 * survivors)
+  assert(crossings > 5500 && crossings < 10500)
   assert(seam / (width + height) < 1.35 * variation / (2 * n))
 })
 
