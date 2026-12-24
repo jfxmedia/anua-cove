@@ -13,6 +13,11 @@ export const bubbleLayer = 0.008
 // Fade its last few centimetres as it slides under the rising face.
 export const tailDepth = 0.17
 
+// The rising face covers the loose web and its lifted knots together.
+export function burialRate(depth, rise) {
+  return 25 * smooth(0.12, tailDepth, depth) * smooth(0.06, 0.3, rise)
+}
+
 export const beachPathsGLSL = `
 // The solved beach packs two displacements and the instantaneous velocity
 // alongside the water height. Linear texture filtering works on both bytes.
@@ -468,8 +473,7 @@ export class FoamDrift {
           drawn[i] = scale * web / (1 + dt * (loss + webLoss))
           if (d >= 0.12) {
             const rise = ticks ? (d + bed[i] - head[i]) / pool.dt : 0
-            const burial = smooth(0.12, tailDepth, d) * smooth(0.06, 0.3, rise)
-            drawn[i] /= 1 + dt * 25 * burial
+            drawn[i] /= 1 + dt * burialRate(d, rise)
             lip[i] = drawn[i]
           } else {
             lip[i] = drawn[i] + scale * (nextLip[i] - web) / (1 + dt * (loss + stackLoss))

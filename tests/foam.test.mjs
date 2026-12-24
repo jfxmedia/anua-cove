@@ -556,3 +556,72 @@ test('a raft slides along the last wet face and loses only the part swept into t
     assert.equal(trails.live.length, 0)
   }
 })
+
+test('the two wet shoulders carry foam independently of velocity inside the rock', () => {
+  for (const axis of [1, 11]) {
+    const { pool, trails } = collision()
+    const along = axis === 1 ? pool.model.v : pool.model.u
+    const patches = []
+    for (const side of [-1, 1]) {
+      const speed = side < 0 ? 0.21 : 0.42
+      for (let j = -2; j <= 2; j++) {
+        const face = 60 + j * (axis === 1 ? 11 : 1)
+        pool.solid[face] = 1
+        along[face] = -1
+        along[face + side * axis] = speed
+      }
+      const offset = side * 0.61
+      patches.push({ x: 5 + (axis === 1 ? offset : 0), z: 5 + (axis === 11 ? offset : 0),
+        age: 0.4, life: 2, sx: 0, sz: 0, radius: 1 })
+    }
+    trails.live = patches
+    trails.advance(pool, 1 / 60)
+    assert.equal(patches.length, 2)
+    for (const [k, p] of patches.entries()) {
+      const travel = (axis === 1 ? p.z : p.x) - 5
+      assert(Math.abs(travel - (k + 1) * 0.035) < 1e-6)
+    }
+  }
+})
+
+test('a retreating wall film sees the same extension as the open sheet', () => {
+  for (const side of [-1, 1]) {
+    const { pool, trails } = collision()
+    const p = { x: 5, z: 5, age: 0.4, life: 2, sx: 0, sz: 0, radius: 1, packed: 1 }
+    trails.live = [p]
+    pool.solid[60 - side] = 1
+    pool.model.u[60 + side] = side * 0.3
+    trails.advance(pool, 1 / 60)
+    assert(Math.abs(p.sx - 0.025) < 1e-6)
+    assert(Math.abs(p.packed - Math.exp(-0.05)) < 1e-6)
+  }
+})
+
+test('a floating patch cannot cut diagonally between two blocked faces', () => {
+  const { pool, trails } = collision()
+  const p = { x: 5.47, z: 5.47, age: 0.4, life: 2, sx: 0, sz: 0, radius: 1 }
+  trails.live = [p]
+  pool.solid[61] = pool.solid[71] = 1
+  pool.model.u.fill(0.4)
+  pool.model.v.fill(0.4)
+  trails.advance(pool, 1 / 60)
+  assert.equal(p.x, 5.47)
+  assert.equal(p.z, 5.47)
+  assert(p.strength > 0 && p.coherence < 1)
+})
+
+test('a diagonal current can round the open side of a corner but must slide at the closed side', () => {
+  for (const rock of [61, 71]) {
+    const { pool, trails } = collision()
+    const p = { x: 5.48, z: 5.46, age: 0.4, life: 2, sx: 0, sz: 0, radius: 1 }
+    trails.live = [p]
+    pool.solid[rock] = 1
+    pool.model.u.fill(0.4)
+    pool.model.v.fill(0.4)
+    trails.advance(pool, 1 / 60)
+    assert(p.z > 5.5)
+    // The segment meets the X face first.
+    if (rock === 61) assert.equal(p.x, 5.48)
+    else assert(p.x > 5.5)
+  }
+})
