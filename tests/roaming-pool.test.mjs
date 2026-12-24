@@ -163,3 +163,32 @@ swellTest('the mountain shore outside the wave chart floods and drains on both p
   a.dispose()
   b.dispose()
 })
+
+swellTest('wet sand and stranded air stay on the same bed cells through scrolling and dry independently', () => {
+  for (const compact of [false, true]) {
+    const p = grid(596.25, -223.25, compact)
+    p.advance(2)
+    const sand = p.sandHistory
+    const x = 600, z = -219.276, i = p.index(x, z)
+    p.model.depth[i] = 0.02
+    p.waterline[i] = 0.08
+    p.model.c[i] = 0.5
+    sand.update(p, 1)
+    const start = sand.fields.map(a => a[i])
+    assert(start[0] === 1 && start[1] === 1 && start[2] > 0.07 && start[3] >= 0.5)
+    p.move(596.75, -223.75, 2)
+    const j = p.index(x, z)
+    assert.notEqual(j, i)
+    assert.deepEqual(sand.fields.map(a => a[j]), start)
+    assert(sand.fields.every(a => a[p.w - 1] === 0))
+    p.model.depth[j] = 0
+    p.time += 1
+    sand.update(p, 1)
+    assert(sand.wet[j] > sand.film[j] && sand.wet[j] < 1)
+    assert(sand.foam[j] > 0 && sand.foam[j] < start[3])
+    assert.equal(p.model.depth[j], 0)
+    p.move(-4, 61, 4)
+    assert(sand.fields.every(a => a.every(value => value === 0)))
+    p.dispose()
+  }
+})

@@ -28,6 +28,8 @@ test('the local solve tracks real water from the berm on opposing shores and sle
     [42.54, 20, 39.2, 20],
     [-41.41, 20, -37, 20],
     [0, 64.83, 0, 60],
+    [56.17, 31.24, 60, 40],
+    [0, 64.83, 0, 54], // Still visible from eleven metres up the beach.
     [30, -21.59, 30, -17],
     [61, 10.66, 61, 10.66],
     [22, 81.77, 22, 81.77],
@@ -43,10 +45,14 @@ test('the local solve tracks real water from the berm on opposing shores and sle
     window.advance({ x: px, z: pz, yaw: Math.PI }, 1.05)
     assert.equal(moved, before)
   }
+  // Crossing the western edge keeps both basins active on their
+  // respective sides of the boundary.
+  assert(window.advance({ x: -10.5, z: 0 }, 1.1))
+  assert.equal(roaming.bounds.left + shoreWindow.width, -11.25)
   for (const p of [
     { x: 0, z: 30 },
     { x: 0, z: 0 },
-    { x: 60, z: 40 },
+    { x: 60, z: 50 },
     { x: 600, z: 120 },
     { x: 900, z: -300 },
   ]) {

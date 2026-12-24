@@ -17,16 +17,19 @@ const directions = [
 ]
 
 function thickness(s, i) {
+  if (s.model) return s.model.depth[i]
   return s.previousHeight[i] - ((s.contact.signal[4 * i + 2] * 1.12) / 255 - 0.66)
 }
 
 export function crossing(s, i, step, depth, rise, hit) {
   hit.lift = 0
   if (depth <= 0.008 || depth >= 0.56 || rise <= 0.006) return 0
-  const { velocityX: u, velocityZ: v, w, advected, flow } = s
+  const { w, advected, flow, model } = s
+  const u = model ? model.u : s.velocityX
+  const v = model ? model.v : s.velocityZ
   const row = step * w
   const compression = u[i - step] - u[i + step] + v[i - row] - v[i + row]
-  if (compression < 0.074 || flow.distance[i] <= step) return 0
+  if (compression < 0.074 || (!model && flow.distance[i] <= step)) return 0
   let best = 0.038
   for (let axis = 0; axis < 4; axis++) {
     const [ax, az] = directions[axis]
@@ -35,7 +38,7 @@ export function crossing(s, i, step, depth, rise, hit) {
     const l = i - off,
       r = i + off
     const closing = opposedSpeed(u[l] * ax + v[l] * az, -u[r] * ax - v[r] * az)
-    if (closing <= best || !advected[l] || !advected[r]) continue
+    if (closing <= best) continue
     const dx = u[l] - u[r],
       dz = v[l] - v[r]
     if (Math.abs(dx * az - dz * ax) > 2.6 * closing) continue
@@ -45,10 +48,9 @@ export function crossing(s, i, step, depth, rise, hit) {
       const a = i - k * stride,
         b = i + k * stride
       if (
-        !advected[a] ||
-        !advected[b] ||
-        flow.distance[a] === 0 ||
-        flow.distance[b] === 0 ||
+        (model
+          ? s.solid[a] || s.solid[b]
+          : !advected[a] || !advected[b] || flow.distance[a] === 0 || flow.distance[b] === 0) ||
         thickness(s, a) < 0.006 ||
         thickness(s, b) < 0.006
       )
@@ -119,6 +121,7 @@ export function surfContact(s) {
   const indices = new Int32Array(size * size)
   // Queue one tangent per fresh collision. Apply after all cells have
   // solved so foam cannot cascade down a row or trigger another splash.
+  const canSpread = new Uint8Array(indices.length)
   const fans = new Float32Array(3 * indices.length)
   let pressure = new Float32Array(indices.length),
     previous = new Float32Array(indices.length)
@@ -165,11 +168,7 @@ export function surfContact(s) {
   }
   function spread(cell, amount) {
     const k = 2 * cell + 1
-    if (amount <= next[k]) return
-    const i = indices[cell]
-    if (i < 0 || (i >= s.pageSize ? !s.sectors.outer : !s.sectors.cove)) return
-    const d = thickness(s, i)
-    if (d < 0.006 || d > 0.58) return
+    if (amount <= next[k] || !canSpread[cell]) return
     next[k] = amount
     const at = left + (cell % size) + (top + Math.floor(cell / size)) * atlas.width
     atlas.data[4 * at + 3] = Math.round(255 * amount)
@@ -196,6 +195,8 @@ export function surfContact(s) {
       fanCount = 0
     const moved = fresh || dx !== 0 || dz !== 0
     pressure.fill(0)
+    canSpread.fill(0)
+    const window = s.windowActive && s.roaming
     let visible = false
     for (let b = 0; b < size; b++) {
       const z = (z0 + b + 0.5) / scale - 7.5
@@ -206,30 +207,35 @@ export function surfContact(s) {
         next[k] = next[k + 1] = atlas.data[out] = atlas.data[out + 1] = 0
         if (moved) {
           const i = surveyIndex(x, z, w, s.pages)
-          indices[k / 2] =
-            i < 0 ||
-            !s.advected[i] ||
-            s.flow.distance[i] <= 1 ||
-            s.data[4 * i + 3] > 128 ||
-            channelWeight(x, z) > 0.1
-              ? -1
-              : i
+          // Reserve -1 for water beyond the survey. Re-evaluate the
+          // moving grid there every tick, even when the view is still.
+          const blocked = i >= 0 && (
+            !s.advected[i] || s.flow.distance[i] <= 1 ||
+            s.data[4 * i + 3] > 128 || channelWeight(x, z) > 0.1
+          )
+          indices[k / 2] = blocked ? -2 : i
         }
-        const i = indices[k / 2]
-        if (i < 0) continue
-        const d = thickness(s, i)
+        let i = indices[k / 2]
+        const local = i === -1
+        if (local) {
+          if (!window) continue
+          i = window.index(x, z)
+          if (i < 0 || !window.weight[i] || window.solid[i]) continue
+        } else if (i < 0 || (i >= s.pageSize ? !s.sectors.outer : !s.sectors.cove)) continue
+        const source = local ? window : s
+        const d = thickness(source, i)
         if (d < 0.001 || d > 0.58) continue
-        const outer = i >= s.pageSize
-        if (outer ? !s.sectors.outer : !s.sectors.cove) continue
-        const u = s.velocityX[i],
-          v = s.velocityZ[i]
-        const rise = (signal[4 * i + 3] - 128) / 252
-        const step = outer ? 1 : Math.round(w / 192)
-        const col = i % w,
-          row = i % s.pageSize
+        canSpread[k / 2] = +(d >= 0.006)
+        const u = local ? window.model.u[i] : s.velocityX[i]
+        const v = local ? window.model.v[i] : s.velocityZ[i]
+        const rise = local ? window.rise[i] : (signal[4 * i + 3] - 128) / 252
+        const step = local ? Math.round(0.25 / window.dx) : i >= s.pageSize ? 1 : Math.round(w / 192)
+        const stride = source.w
+        const col = i % stride, row = local ? i : i % s.pageSize
+        const cells = local ? window.model.n : s.pageSize
         let fold = 0
-        if (col >= step && col < w - step && row >= step * w && row < s.pageSize - step * w) {
-          fold = crossing(s, i, step, d, rise, hit)
+        if (col >= step && col < stride - step && row >= step * stride && row < cells - step * stride) {
+          fold = crossing(source, i, step, d, rise, hit)
           // Keep the clear pressure ridge even when the sand is too
           // deep for this meeting to entrain bubbles or eject spray.
           if (fold) {
@@ -251,7 +257,8 @@ export function surfContact(s) {
             }
           }
         }
-        let sand = pickup(d, rise, u * u + v * v, s.current[4 * i + 2] / 255, fold)
+        const breaker = local ? window.breaking[i] : s.current[4 * i + 2] / 255
+        let sand = pickup(d, rise, u * u + v * v, breaker, fold)
         let remnant = 0
         if (!fresh) {
           const ax = a + dx - u * dt * scale,
@@ -308,7 +315,7 @@ export function surfContact(s) {
         if (slot === count) count++
         event.power = power
         event.x = x
-        event.y = s.previousHeight[i]
+        event.y = local ? window.waterline[i] : s.previousHeight[i]
         event.rise = rise
         event.z = z
         event.nx = hit.nx

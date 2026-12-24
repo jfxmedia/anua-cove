@@ -10,14 +10,15 @@ const west = poolBounds.left
 const east = channelBounds.left + channelBounds.width
 const north = channelBounds.south + channelBounds.span
 const south = channelBounds.south
-const wakeDistance = 8,
-  sleepDistance = 9
+// Start the solve inside the visible foam falloff. Put it to sleep
+// only once the nearest crossing leaves the 16 m live-water range.
+const wakeDistance = 14,
+  sleepDistance = 16
 
 // Stay near the wet edge even when the observer steps back onto a berm.
 // Only move on a half-metre crossing, independent of camera direction.
 // Nearby crossings follow the actual beach, including concave stretches.
-function shoreFocus(x, z, active, row) {
-  const radius = active ? sleepDistance : wakeDistance
+function shoreFocus(x, z, radius, row) {
   let nearest = radius ** 2
   let dx, dz
   function consider(u, v) {
@@ -30,7 +31,13 @@ function shoreFocus(x, z, active, row) {
   }
   if (Math.abs(x) < 64 + radius && z > -44 - radius && z < 84 + radius) {
     const points = shoreCrossings()
-    for (let i = 0; i < points.length; i += 2) consider(points[i] - x, points[i + 1] - z)
+    for (let i = 0; i < points.length; i += 2) {
+      const u = points[i], v = points[i + 1]
+      // The spring and inlet have their own solvers. A crossing in
+      // either must not pull the moving grid away from an exposed beach.
+      if (u > west && u < east && v > south && v < north) continue
+      consider(u - x, v - z)
+    }
   }
   // The mountain coast extends beyond the wave chart. Search a small
   // world-aligned strip there, using the same zero crossing as the chart.
@@ -132,8 +139,11 @@ export function shoreWindowMotion(s) {
     const x = Math.round(p.x * 2) / 2,
       z = Math.round(p.z * 2) / 2
     if (x !== lastX || z !== lastZ) {
-      const home = x > west && x < east && z > south && z < north
-      const focus = home ? null : shoreFocus(x, z, s.windowActive, row)
+      // Start the adjacent beach before the player walks out of the
+      // fixed water. Never replace a cell of the original basin.
+      const margin = Math.min(x - west, east - x, z - south, north - z)
+      const radius = margin > 0 ? 6 : s.windowActive ? sleepDistance : wakeDistance
+      const focus = margin >= 2 ? null : shoreFocus(x, z, radius, row)
       if (!focus) reset()
       else if (focus.left !== origin.x || focus.bottom !== origin.y) {
         pool.move(focus.left, focus.bottom, t)
