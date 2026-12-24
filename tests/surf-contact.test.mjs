@@ -488,3 +488,32 @@ swellTest('a mountain beach beyond both surveys stirs sand and carries a backwas
   s.update(5, 12, { x: 0, z: 0 })
   assert.equal(s.sample(p.x, p.z), 0)
 })
+
+swellTest('footstep wetness fades into the moving sand across both outer survey edges', () => {
+  const s = new Swash(true, true)
+  s.flow.bake()
+  s.installPool(true)
+  for (const [x, z, dx, dz] of [[68, 3.99, 1, 0], [16.73, 72, 0, 1]]) {
+    s.update(dx ? 4 : 5, 12, { x, z })
+    const b = s.roaming
+    assert.equal(s.local(x, z), b)
+    // Give the maps different histories after retreat. At the boundary
+    // the two neighbouring moving cells contribute equally.
+    const at = (d) => s.sample(x + dx * d, z + dz * d)
+    const width = 0.012 * (dx ? 136 : 102)
+    for (const d of [-width, -width / 2, -0.000001]) {
+      const i = surveyIndex(x + dx * d, z + dz * d, s.w, s.pages)
+      s.data[4 * i] = 204
+    }
+    b.sandHistory.bytes.fill(0)
+    for (let i = 0; i < b.model.n; i++) b.sandHistory.bytes[4 * i] = 51
+    assert(Math.abs(at(-width) - 0.8) < 1e-6)
+    assert(Math.abs(at(-width / 2) - 0.5) < 1e-6)
+    assert(Math.abs(at(0.1) - 0.2) < 1e-6)
+    for (let i = 0; i < b.model.n; i++) {
+      const k = dx ? i % b.w : Math.floor(i / b.w)
+      if (k >= b.w / 2) b.sandHistory.bytes[4 * i] = 153
+    }
+    for (const d of [-0.000001, 0, 0.000001]) assert(Math.abs(at(d) - 0.4) < 1e-5)
+  }
+})
