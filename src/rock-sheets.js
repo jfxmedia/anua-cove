@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { land, rng, smooth } from './coast.js'
 import { rockWebs, sheetRows, webLimit } from './rock-webs.js'
+import { RockTopFoam, rockTopCapacity } from './rock-top-foam.js'
 import { impactLoad, surfaceRise } from './rock-contact.js'
 import { nearbySources, surveyIndex } from './shore-pages.js'
 import { head, channelWeight } from './spring-layout.js'
@@ -256,12 +257,14 @@ export function rockSheets(shore, deposit) {
     a.loaded = false
   })
   const jets = rockWebs(shore, strips, pitch, index, faceOffset, deposit)
+  const tops = new RockTopFoam(shore)
   const fans = []
   let time
   let random, last
   function reset() {
     fans.length = 0
     jets.reset()
+    tops.reset()
     time = undefined
     last = -Infinity
     random = rng(14368)
@@ -275,6 +278,7 @@ export function rockSheets(shore, deposit) {
     if (shore.last < last || t < time) reset()
     const dt = time === undefined ? 0 : Math.max(0, t - time)
     time = t
+    tops.step(t, p)
     for (let k = fans.length - 1; k >= 0; k--) {
       const f = fans[k]
       f.age = t - f.t
@@ -448,5 +452,6 @@ export function rockSheets(shore, deposit) {
     const used = fans.length * strips
     return rows === sheetRows ? jets.write(pos, film, used, impactStrips) : used
   }
-  return { step, write, reset, fans, webs: jets.webs, froth: jets.froth, capacity: jets.capacity }
+  const froth = (clusters, at) => tops.draw(clusters, jets.froth(clusters, at))
+  return { step, write, reset, fans, webs: jets.webs, tops, froth, capacity: jets.capacity + rockTopCapacity }
 }

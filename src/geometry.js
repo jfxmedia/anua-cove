@@ -2,6 +2,7 @@ import { pachira } from './pachira.js'
 import { fronds } from './fronds.js'
 import { wetAssets } from './wet-assets.js'
 import { rockSites } from './rock-sheets.js'
+import { registerRockTop } from './rock-top-foam.js'
 import { shellBed } from './strand.js'
 import { prepareRock, rockShape } from './rock-shape.js'
 import { head, section, channelWeight } from './spring-layout.js'
@@ -258,6 +259,10 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
     v.updateMatrix()
     const keyId = id.replace(/-lo$/, '')
     if (swash.rocks?.impacts && m.defines.RUNOFF) rockSites(swash.rocks.impacts, meshes[id], v.matrix)
+    if (swash.rocks && (m.defines.STONE || m.defines.PEBBLE) && sx > 0.105) {
+      swash.rocks.topFoamSites ??= new Map()
+      registerRockTop(swash.rocks.topFoamSites, meshes[keyId], meshes[id], v.matrix, land)
+    }
     if (swash.rocks && m.defines.RUNOFF && sx > 0.105) {
       swash.rocks.capture(meshes[id], v.matrix)
       // Use the actual instance transform, including non-uniform scale.

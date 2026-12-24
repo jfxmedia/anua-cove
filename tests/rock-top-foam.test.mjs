@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import * as T from 'three'
+import { BufferAttribute } from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { rockSheets } from '../src/rock-sheets.js'
+import { registerRockTop, rockTopCapacity } from '../src/rock-top-foam.js'
+
+function shoreFixture(count = 2) {
+  const site = (x, seed, slope = 0) => ({ x, z: -1, y: .1, seat: .1, slopeX: slope, slopeZ: 0, slope, seed })
+  const sites = new Map([['a', site(0, .1)], ['b', site(.04, .8, .4)]])
+  for (let i = 2; i < count; i++) sites.set(i, site(.1 + .005 * i, (i % 101) / 101))
+  const model = { depth: Float32Array.of(.03), c: Float32Array.of(.45) }
+  const pool = { model, weight: Float32Array.of(1), index: () => 0, surfaceAir: i => model.c[i] }
+  let level = .13
+  const shore = {
+    w: 48, pages: 1, last: 0, rocks: { impacts: [], topFoamSites: sites },
+    contact: { signal: new Uint8Array(48 * 36 * 4).fill(128) },
+    level: () => level, local: () => pool,
+  }
+  const sheets = rockSheets(shore)
+  const field = () => new BufferAttribute(new Float32Array(4 * sheets.capacity), 4)
+  const clusters = { parcel: field(), roll: field(), foam: field(), left: field(), right: field() }
+  const player = { x: 0, z: -1 }
+  let time = 0
+  function advance(seconds, water, air, depth = .03, fps = 30) {
+    level = water
+    model.c[0] = air
+    model.depth[0] = depth
+    for (let n = 0; n < Math.round(seconds * fps); n++) {
+      time += 1 / fps
+      shore.last = Math.floor(time * 30 + 1e-8) / 30
+      sheets.step(time, player)
+    }
+    const count = sheets.froth(clusters, 0)
+    return Array.from({ length: count }, (_, i) => ({
+      x: clusters.parcel.getX(i), y: clusters.parcel.getY(i), z: clusters.parcel.getZ(i), radius: clusters.parcel.getW(i),
+      air: clusters.foam.getX(i), cap: clusters.foam.getW(i),
+    }))
+  }
+  sheets.step(0, player)
+  return { advance, sheets, shore, model, player, sites, pool }
+}
+
+test('an ordinary aerated wet wave leaves separate cap clusters on the exposed rock top', () => {
+  const { advance, sheets, model } = shoreFixture()
+  assert.equal(advance(.3, .13, .45).length, 0, 'submerged residue is hidden')
+  const marks = advance(1 / 30, .09, .1, .01)
+  assert(marks.length >= 2, 'foam must remain on the top after retreat, even without an airborne jet')
+  assert(marks.every(p => p.y >= .099 && p.y < .13 && p.z === -1))
+  assert(marks.some(p => p.cap > 0), 'individual round caps')
+  assert(marks.every(p => p.air > 0 && p.radius > 0))
+  const later = advance(.5, .08, 0)
+  assert(later.length > 0 && later.length <= marks.length)
+  for (const p of later) assert(marks.some(q => q.x === p.x && q.y === p.y && q.z === p.z && q.cap === p.cap))
+  assert(later.reduce((s,p)=>s+p.air,0) < marks.reduce((s,p)=>s+p.air,0))
+  assert.equal(advance(6, .08, 0).length, 0)
+  assert.equal(model.c[0], 0, 'optical residue does not change conserved air')
+  sheets.reset()
+  assert.equal(advance(1 / 30, .08, .45).length, 0)
+})
+
+test('clear water, dry virtual heights and mere wetness leave no rock-top foam; the next clear flood rinses it', () => {
+  const { advance, sheets } = shoreFixture()
+  for (const [level, air, depth] of [[.09, .6, .03], [.13, .6, 0], [.13, 0, .03]]) {
+    assert.equal(advance(.3, level, air, depth).length, 0)
+    assert.equal(advance(.1, .08, 0, .01).length, 0)
+    assert.equal(sheets.tops.live.length, 0)
+  }
+  advance(.3, .13, .45)
+  assert(advance(.1, .09, 0).length > 0)
+  assert.equal(advance(.1, .13, 0).length, 0)
+  assert.equal(advance(.1, .09, 0).length, 0, 'clear flood cannot reveal an old dry deposit')
+  advance(.3, .13, .45)
+  assert(advance(.1, .09, 0).length > 0, 'a newly aerated crossing can charge a replacement')
+})
+
+test('a stream does not mistake the conserved fresh water fraction for aeration', () => {
+  const { advance, pool } = shoreFixture()
+  delete pool.surfaceAir
+  pool.foam = new Float32Array(1)
+  advance(.3, .13, .9)
+  assert.equal(advance(.1, .09, .9).length, 0)
+  pool.foam[0] = .45
+  advance(.3, .13, 0)
+  assert(advance(.1, .09, 0).length > 0)
+})
+
+test('foam charge and rupture depend on the committed water clock, not rendered cadence', () => {
+  function replay(fps) {
+    const { advance, player, sheets } = shoreFixture()
+    advance(.3, .13, .45, .03, fps)
+    const first = advance(.1, .09, 0, .025, fps)
+    player.x += .35
+    const series = []
+    for (let k = 0; k < 28; k++) series.push(advance(.2, .08, 0, .015, fps))
+    assert(first.some(p => p.cap > 0))
+    assert(series.some(frame => frame.filter(p => p.cap > 0).length === 1), 'independent cap rupture')
+    assert.equal(series.at(-1).length, 0)
+    assert(sheets.tops.live.length < 2 || sheets.tops.live.every(p => p.air < .025))
+    return [first, ...series]
+  }
+  assert.deepEqual(replay(30), replay(60))
+})
+
+test('same world anchor uses the exact actual triangle across canonical and simplified scans', () => {
+  const canonical = new T.BoxGeometry(.22, .16, .22)
+  const display = new T.BoxGeometry(.22, .12, .22)
+  const object = new T.Object3D()
+  object.position.set(.12, .13, -.9)
+  object.rotation.set(.19, .64, -.13)
+  object.scale.set(1.2, .79, .86)
+  object.updateMatrix()
+  const full = new Map(), compact = new Map()
+  registerRockTop(full, canonical, canonical, object.matrix, () => -.1)
+  registerRockTop(compact, canonical, display, object.matrix, () => -.1)
+  assert(full.size >= 15)
+  assert.deepEqual([...full.keys()], [...compact.keys()])
+  const ray = new T.Raycaster()
+  const mesh = geometry => {
+    const m = new T.Mesh(geometry, new T.MeshBasicMaterial({ side: T.DoubleSide }))
+    m.matrixAutoUpdate = false
+    m.matrix.copy(object.matrix)
+    m.updateMatrixWorld(true)
+    return m
+  }
+  const original = mesh(canonical), simplified = mesh(display)
+  let shifted = 0
+  for (const [key, p] of full) {
+    const q = compact.get(key)
+    assert.deepEqual([p.x,p.y,p.z,p.seed,p.slope], [q.x,q.y,q.z,q.seed,q.slope])
+    ray.ray.origin.set(p.x, 1, p.z)
+    ray.ray.direction.set(0, -1, 0)
+    assert(Math.abs(ray.intersectObject(original, false)[0].point.y - p.y) < 1e-6)
+    const rendered = ray.intersectObject(simplified, false)[0]?.point.y
+    if (rendered !== undefined) {
+      assert(Math.abs(rendered - q.seat) < 1e-6)
+      if (Math.abs(q.y - q.seat) > .006) shifted++
+    } else assert.equal(q.seat, undefined)
+  }
+  assert(shifted > 8)
+})
+
+test('hidden underside of a high rock never becomes a top mark; large shelves and live draws remain bounded', () => {
+  const low = new T.BoxGeometry(.22, .06, .22).translate(0, .06, 0)
+  const high = new T.BoxGeometry(.26, .1, .26).translate(0, .8, 0)
+  const combined = mergeGeometries([low, high])
+  const map = new Map()
+  registerRockTop(map, combined, combined, new T.Matrix4(), () => -.1)
+  assert.equal(map.size, 0)
+  const shelf = new T.BoxGeometry(4, .1, 4)
+  registerRockTop(map, shelf, shelf, new T.Matrix4(), () => -.2)
+  assert(map.size > 100 && map.size <= rockTopCapacity / 2)
+  const { advance, sheets } = shoreFixture(760)
+  advance(.35, .13, .6)
+  const marks = advance(.1, .09, 0)
+  assert(marks.length <= rockTopCapacity && marks.length > 200)
+  assert(sheets.tops.live.length <= rockTopCapacity / 2)
+  advance(7, .08, 0)
+  assert.equal(sheets.tops.live.length, 0)
+})
