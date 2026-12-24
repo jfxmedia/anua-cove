@@ -90,7 +90,10 @@ test('Auto lowers secondary targets first and respects a fixed scene size', () =
   assert.equal(auto.effects, 'economy')
   assert.equal(pct, 100)
   auto.reset('full', false, 1000 / 60)
-  for (let i = 0; i < 500; i++) assert.equal(auto.sample(42, 85), 85)
+  // Each lower effect tier actually buys time on this pixel-bound fixture.
+  // An unchanged slow cadence must instead restore the previous tier.
+  const cost = { full: 42, balanced: 32, economy: 24 }
+  for (let i = 0; i < 500; i++) assert.equal(auto.sample(cost[auto.effects], 85), 85)
   assert.equal(auto.effects, 'economy')
   for (let i = 0; i < 1500; i++) assert.equal(auto.sample(10, 85), 85)
   assert.equal(auto.effects, 'full')

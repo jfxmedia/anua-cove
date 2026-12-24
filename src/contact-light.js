@@ -85,9 +85,17 @@ float traceHemispheres(vec2 st,vec3 p,vec3 n,float spin){
   float front=projected.y*projected.y;
   highp uint used=0u;
   weightSum+=weight;
+  vec2 previous=vec2(1.e10);
   for(int j=0;j<RINGS;j++){
+   if(used==0xffffffffu)break;
    float f=(float(j)+.28+.63*stepNoise)/float(RINGS);
-   vec2 stepUV=floor(dir*(1.48+radiusPx*f*f)+.5)/size;
+   vec2 offset=floor(dir*(1.48+radiusPx*f*f)+.5);
+   // Small projected radii can put adjacent rings on the same pair
+   // of depth texels. Both directions already visited those blockers
+   // and occupied bins only accumulate within this slice.
+   if(all(equal(offset,previous)))continue;
+   previous=offset;
+   vec2 stepUV=offset/size;
    for(int side=0;side<2;side++){
     vec2 uv=st+(side==0?stepUV:-stepUV);
     if(!onScreen(uv))continue;

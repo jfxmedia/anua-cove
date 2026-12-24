@@ -53,7 +53,7 @@ void main(){
 // Optional camera reprojection at display resolution. Store logarithmic
 // scene distance in alpha. The opaque depth buffer does not track moving
 // water or blades, so limit history to matching, locally plausible colors.
-const resolveHistory = `
+export const resolveHistory = `
 uniform sampler2D source,depth,history;
 uniform vec2 texelStep,clip;
 uniform mat4 reprojection;
@@ -64,20 +64,30 @@ float distanceCode(float d){
 }
 void main(){
  vec3 c=texture2D(source,coord).rgb;
- vec2 dx=vec2(texelStep.x,0.),dy=vec2(0.,texelStep.y);
- vec3 w=texture2D(source,coord-dx).rgb,e=texture2D(source,coord+dx).rgb;
- vec3 n=texture2D(source,coord+dy).rgb,s=texture2D(source,coord-dy).rgb;
- vec3 lo=min(min(w,e),min(n,s)),hi=max(max(w,e),max(n,s));
  float d=texture2D(depth,coord).r;
+ float code=distanceCode(d);
+ // A first frame, camera cut or long frame has no reusable history.
+ // Keep writing the alpha depth code, but skip the five colour reads
+ // that could only be multiplied by zero. These targets have one mip.
+ gl_FragColor=vec4(c,code);
+ if(blend<=0.)return;
  vec4 p=reprojection*vec4(coord*2.-1.,2.*d-1.,1.);
+ if(p.w<=0.)return;
  vec3 q=.5+.5*p.xyz/max(p.w,.00001);
- vec4 old=texture2D(history,q.xy);
+ if(any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.))))return;
+ vec4 old=textureLod(history,q.xy,0.);
  float weight=blend;
- if(p.w<=0.||any(lessThan(q,vec3(0.)))||any(greaterThan(q,vec3(1.))))weight=0.;
  weight*=1.-smoothstep(.003,.013,abs(distanceCode(q.z)-old.a));
  weight*=1.-smoothstep(.025,.12,length(c-old.rgb));
+ // Disocclusions and mismatched moving water/foliage also reject
+ // history. The local colour clamp matters only if it contributes.
+ if(weight<=0.)return;
+ vec2 dx=vec2(texelStep.x,0.),dy=vec2(0.,texelStep.y);
+ vec3 w=textureLod(source,coord-dx,0.).rgb,e=textureLod(source,coord+dx,0.).rgb;
+ vec3 n=textureLod(source,coord+dy,0.).rgb,s=textureLod(source,coord-dy,0.).rgb;
+ vec3 lo=min(min(w,e),min(n,s)),hi=max(max(w,e),max(n,s));
  vec3 limited=clamp(old.rgb,min(lo,c),max(hi,c));
- gl_FragColor=vec4(mix(c,limited,weight),distanceCode(d));
+ gl_FragColor=vec4(mix(c,limited,weight),code);
 }`
 
 const finish = `

@@ -217,3 +217,79 @@ npm run check:pc
 - On each physical device start with the previous renderer, internal resolution and orientation. Keep first person, High, GI off and WebAssembly enabled. Run **B** or **Run coast walk** once cold and after ten minutes. Save the measurements locally. Use the same route for at least three alternating Standard and Adaptive pairs after warm-up. Keep the display refresh rate and power mode fixed. Note any thermal throttling. Then try 80% at the same reflection setting in a separate comparison.
 - Record mean and P95 frame interval, frames over 50 ms, mirror frames, shore and callback time, section counts and GPU timestamps when present. `node tools/compare-runs.mjs first.json second.json` reports differences in reflection timing and effect resolution. Compare WebGPU separately against the enhanced WebGL water route, keeping all other choices fixed. A renderer switch needs its own baseline.
 - Inspect the first turn, leaf silhouettes and reflections beside the boulder, circling back toward the jungle, rapidly turning in the shallows, throwing a pebble and switching to third person. Watch for glare, pop-in, delayed reflections, trailing foliage or a mismatched waterline. Keep Standard available if reprojection is distracting. The targets are sustained 30 FPS on Android and 60 FPS on PC, with fewer long frames. Only physical devices can confirm them.
+
+## Phone-first workload review (December 24, 2026)
+
+This pass preserves the common island, water and contact state. It targets the
+same work with fewer repeated calculations, not a separate low-detail physics
+engine. The source of truth is the matched cloud replay described in
+[PLATFORMS.md](PLATFORMS.md#closed-loop-cloud-replay), followed by physical
+device frame pacing.
+
+- **World residency and culling.** The eye, mirrored view and sun each select
+  their own triangle tiles and instance cells; trail-floor cells stream around
+  the player, and offscreen shadow casters remain eligible. Initial immutable
+  contact instances now cache the exact world-space bounds and filter only the
+  existing water elevation range. Parent transform or geometry revision
+  rebuilds the cache before use, and leaving/re-entering the contact range
+  preserves the original reset semantics. In an isolated replay with actual
+  island scenery, 21,363 static instance bounds were cached and 211 intersected
+  the water band. Four paired/reversed Node 24.22.3 cloud runs reduced the
+  inland contact stage from 4.11 to 0.047 ms and coastal contact from 7.38 to
+  2.41 ms (120 coastal steps). Exact contact/wake/spray parity was tested
+  separately. These are subsystem CPU costs, not phone FPS. [Unreal Engine
+  World Partition](https://dev.epicgames.com/documentation/unreal-engine/world-partition-in-unreal-engine)
+  and its [HLOD](https://dev.epicgames.com/documentation/unreal-engine/world-partition-hierarchical-level-of-detail-in-unreal-engine)
+  show how larger environments page spatial cells and keep distant proxies.
+  Cove should prototype asset residency and conservative occlusion separately
+  before replacing the existing culling.
+- **Renderer work.** A stable render-target record now memoizes each mesh's
+  fully checked pipeline key, preserving winding, mirror, alpha, depth, blend
+  and MSAA state. A mock 1,000 alternating main/mirror draw replay reduces key
+  construction to two while preserving all draws, uniform writes and binding
+  calls. Repeated quantized AO ring reads are skipped only when the same texel
+  pair has already been processed; horizon-mask replays preserve the result.
+  Beyond 26 m the contact shader skips four depth fetches for a normal that
+  cannot contribute; temporal resolve (optional) skips color neighbors when
+  history cannot contribute. [Android GPU optimization guidance](https://developer.android.com/games/optimize/optimization-tips)
+  and [WGSL explicit texture levels](https://www.w3.org/TR/WGSL/#texture-builtin-functions)
+  support eliminating unused shader work while testing equivalent images.
+- **Presentation.** Duplicate fullscreen/resize events no longer reset
+  reflection history, adaptive timing or input. Auto now restores secondary
+  effect resolution when a reduction does not improve sustained cadence,
+  and can separately trial scene resolution. Manual selections and full
+  reference settings remain unchanged.
+- **Native feasibility.** The runtime is already a custom WebGPU renderer
+  using Three.js for scene/geometry structures and C++/SIMD Wasm for shore
+  kernels. On the same pinned cloud x86 host, an isolated integration kernel
+  replay with the exact C++ arithmetic (160 successive steps, nine measured
+  batches per case, alternating order) measured native 142.59 µs vs Wasm
+  138.76 µs for 8,064 sand cells, and native 67.71 vs Wasm 70.11 µs for
+  3,600 west cells. Ten state arrays matched byte-for-byte after each paired
+  run. This is not Android ARM or complete frame evidence. A narrow native
+  [Vulkan inline sample-zero depth resolve](https://docs.vulkan.org/refpages/latest/refpages/source/VK_KHR_depth_stencil_resolve.html)
+  slice could remove the current WebGPU separate multisampled depth storage/
+  compute resolve if a real device trace establishes attachment bandwidth as
+  a bottleneck. Measure identical images, frame pacing and thermal behavior
+  before deciding on a renderer/backend port.
+- **Texture residency experiment, not shipped.** Official Arm astcenc 5.7.1
+  evaluated the existing 2048² frond RGBA and packed normal+tissue textures
+  through the complete twelve-level mip chain. ASTC 4×4 nominal bytes dropped
+  from 42.667 MiB to 10.667 MiB together (75%); the base color cutoff flips
+  were 0.057% of texels, visible color mean absolute error 1.18/255, and
+  normal mean angular error 0.945 degrees. Tiny mip cutoff error and moving
+  silhouettes still require rendering review. Khronos KTX 4.4.2 UASTC→ASTC
+  and BC7 kept the same nominal savings with slightly more error. The encoded
+  pair measured 5.53 MiB versus 1.80 MiB for the original WebP downloads;
+  residency gains aren't network gains. Trial alpha/normal-aware asset
+  compression explicitly on supported physical adapters, preserving the
+  existing Full and numerical map paths.
+- **Native foam contacts.** The Wasm pair kernel combines independent strain
+  arithmetic in SIMD and skips the liquid-spring ratios for overlapping
+  repulsion-only parcels. It evaluates the donor/receiver bound matching the
+  signed transfer, keeping the original fallback for zero or invalid inputs.
+  Six natural foam snapshots preserved the native state byte-for-byte. The
+  dense 8,117-parcel snapshot median was 14.44→13.87 ms in the isolated
+  cloud replay (~3.9%); whole-frame results were noisy, so no overall
+  speedup is attributed to this kernel alone. An unproven per-cell memo was
+  discarded rather than shipping unnecessary complexity.

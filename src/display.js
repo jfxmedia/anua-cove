@@ -32,7 +32,6 @@ export function createDisplay({ mobile, landscape, fullscreen, resize, note }) {
 
   function sync() {
     const portrait = innerHeight > innerWidth
-    const wasTurned = turned
     // Apply a quarter turn only while the OS still supplies a tall viewport.
     // A native rotate or resize automatically removes the extra transform.
     turned = requested && portrait
@@ -42,7 +41,19 @@ export function createDisplay({ mobile, landscape, fullscreen, resize, note }) {
     const label = requested ? 'Exit landscape' : full ? 'Exit fullscreen' : 'Fullscreen'
     fullscreen.setAttribute('aria-label', label)
     fullscreen.querySelector('use').setAttribute('href', full || requested ? '#compress' : '#expand')
-    return wasTurned !== turned
+  }
+
+  // Android can emit both fullscreenchange and resize for the same view.
+  // Do not invalidate GPU targets, reflection history, adaptive timers or
+  // touch contacts when neither the physical viewport nor mapping changed.
+  const state = () => [innerWidth, innerHeight, globalThis.devicePixelRatio ?? 1, turned]
+  let previous
+  function resized() {
+    sync()
+    const next = state()
+    if (previous && next.every((value, i) => value === previous[i])) return
+    previous = next
+    resize()
   }
 
   function release() {
@@ -56,7 +67,7 @@ export function createDisplay({ mobile, landscape, fullscreen, resize, note }) {
         /* Browser may have exited already. */
       }
     }
-    if (sync()) resize()
+    resized()
   }
 
   landscape.onclick = async () => {
@@ -71,7 +82,7 @@ export function createDisplay({ mobile, landscape, fullscreen, resize, note }) {
       /* An embedded browser can decline fullscreen. */
     }
     if (token !== generation) return
-    if (sync()) resize()
+    resized()
     if (screen.orientation?.lock) {
       lockRequested = true
       try {
@@ -93,15 +104,15 @@ export function createDisplay({ mobile, landscape, fullscreen, resize, note }) {
   }
   document.addEventListener('fullscreenchange', () => {
     if (!document.fullscreenElement && requested) release()
-    else if (sync()) resize()
+    else resized()
   })
   window.addEventListener('resize', () => {
-    sync()
-    resize()
+    resized()
   })
   window.addEventListener('keydown', (e) => {
     if (e.key === 'Escape' && requested && !document.fullscreenElement) release()
   })
   sync()
+  previous = state()
   return viewport
 }

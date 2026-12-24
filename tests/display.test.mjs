@@ -18,7 +18,7 @@ test('native lock follows fullscreen, physical rotation cancels fallback, Back r
   const calls = []
   const w = new EventTarget(),
     d = new EventTarget()
-  let turn
+  let turn, redraws = 0
   d.body = {
     classList: {
       toggle(name, enabled) {
@@ -68,11 +68,18 @@ test('native lock follows fullscreen, physical rotation cancels fallback, Back r
         return this
       },
     }
-  const display = createDisplay({ mobile: true, landscape, fullscreen, resize() {}, note: assert.fail })
+  const display = createDisplay({ mobile: true, landscape, fullscreen, resize() { redraws++ }, note: assert.fail })
   assert.equal(landscape.hidden, false)
+  w.dispatchEvent(new Event('resize'))
+  d.dispatchEvent(new Event('fullscreenchange'))
+  assert.equal(redraws, 0)
   await landscape.onclick()
   assert.deepEqual(calls, ['fullscreen', 'landscape'])
   assert.equal(turn, false)
+  assert.equal(redraws, 2) // fallback mapping, then physical rotation
+  w.dispatchEvent(new Event('resize'))
+  d.dispatchEvent(new Event('fullscreenchange'))
+  assert.equal(redraws, 2)
   assert.deepEqual([display.width, display.height], [844, 390])
   assert.deepEqual(display.point(40, 115), { x: 40, y: 115 })
   assert.equal(landscape.hidden, true)
@@ -85,4 +92,5 @@ test('native lock follows fullscreen, physical rotation cancels fallback, Back r
   assert.equal(landscape.hidden, false)
   assert.deepEqual([display.width, display.height], [390, 844])
   assert.equal(turn, false)
+  assert.equal(redraws, 3)
 })

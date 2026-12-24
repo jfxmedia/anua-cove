@@ -594,17 +594,21 @@ extern "C" void foamPairs(Parcel* parcels, int count, int* head, int pitch,
         const int i = p.cell;
         if (i < 0) continue; // Still airborne.
         const int bin = p.link;
-        const double px = p.x, pz = p.z, volume = p.volume, level = p.level;
-        const Pair velocity = readPair(&p.u);
-        Pair slopeSum = {}, acceleration = {};
+        const double volume = p.volume, level = p.level;
+        const Pair velocity = readPair(&p.u), position = readPair(&p.x);
+        Pair slopeSum = {}, acceleration = {}, strainSum = {};
         double height = p.height, liquid = p.liquid;
-        double normalSum = 0, shearSum = 0, support = 0, shade = 0;
+        double support = 0, shade = 0;
         for (int row = bin - pitch; row <= bin + pitch; row += pitch) {
             for (int k = row - 1; k <= row + 1; ++k) {
                 for (int j = head[k]; j >= 0; j = parcels[j].link) {
                     Parcel& q = parcels[j];
-                    const double x = q.x - px, z = q.z - pz;
-                    const double d2 = x*x + z*z;
+                    // Both coordinates share one load, but keep the
+                    // squared distance's original horizontal sum order.
+                    const Pair offset = readPair(&q.x) - position;
+                    const double x = offset[0], z = offset[1];
+                    const Pair square = offset*offset;
+                    const double d2 = square[0] + square[1];
                     if (d2 >= reach*reach || d2 < 1e-12) continue;
                     const int delta = __builtin_abs(i - q.cell);
                     if (delta > 1 && delta != width) {
@@ -618,30 +622,45 @@ extern "C" void foamPairs(Parcel* parcels, int count, int* head, int pitch,
                     q.height += kernel * w * volume;
                     const double gradient = (6 * kernel * weight * weight)/(reach*reach);
                     // Both axes see the same contact, in the same order.
-                    const Pair offset = {x, z};
                     const Pair slopeDelta = gradient * offset;
                     slopeSum += slopeDelta * q.volume;
                     wasm_v128_store(&q.slopeX, (v128_t)(readPair(&q.slopeX) - slopeDelta * volume));
                     const Pair relative = readPair(&q.u) - velocity;
                     const Pair dot = relative * offset;
                     const double rate = w * (dot[0] + dot[1])/(d2 + 0.012*0.012);
-                    const double normal = rate * (x*x - z*z)/d2, shear = rate * 2 * x * z/d2;
-                    normalSum += normal;
-                    q.normal += normal;
-                    shearSum += shear;
-                    q.shear += shear;
+                    // Independent strain components use one SIMD divide
+                    // and one pair of updates; no change to contact order
+                    // or to the exact scalar numerator operations.
+                    const Pair strain = Pair{rate*(square[0]-square[1]), rate*2*x*z}/d2;
+                    strainSum += strain;
+                    wasm_v128_store(&q.normal, (v128_t)(readPair(&q.normal)+strain));
                     support += w;
                     q.support += w;
-                    const double wet = min64(liquid/volume, q.liquid/q.volume);
-                    const double force = w * (min64(0, d-0.029)*155 + min64(0.014, max64(0, d-0.029))*wet*520);
+                    const double overlap = d-0.029;
+                    // Repulsion has no liquid-spring contribution. On
+                    // crowded caps avoid both ratios whose exact term is
+                    // zero, preserving the scalar addition's value.
+                    const double force = overlap < 0
+                        ? w * (overlap*155)
+                        : w * (min64(0.014, overlap)*min64(liquid/volume, q.liquid/q.volume)*520);
                     const double mass = (volume*q.volume)/(volume+q.volume);
                     const Pair impulse = mass * (force * offset / d + 5*w * relative);
                     acceleration += impulse / volume;
                     wasm_v128_store(&q.ax, (v128_t)(readPair(&q.ax) - impulse / q.volume));
                     const double rise = level-q.level;
                     const double flow = dt*w*9.81*rise*packet/reach;
-                    const double transfer = max64(-min64(q.liquid, max64(0, 0.4*packet-liquid)),
-                        min64(min64(liquid, max64(0, 0.4*packet-q.liquid)), flow));
+                    // Both nonnegative reservoirs bound the transfer on
+                    // opposite sides of zero. Only the bound in the
+                    // direction of flow can limit it. Retain the original
+                    // form for zero or out-of-invariant inputs.
+                    double transfer;
+                    if (flow > 0 && liquid >= 0 && q.liquid >= 0)
+                        transfer = min64(min64(liquid, max64(0, 0.4*packet-q.liquid)), flow);
+                    else if (flow < 0 && liquid >= 0 && q.liquid >= 0)
+                        transfer = max64(-min64(q.liquid, max64(0, 0.4*packet-liquid)), flow);
+                    else
+                        transfer = max64(-min64(q.liquid, max64(0, 0.4*packet-liquid)),
+                            min64(min64(liquid, max64(0, 0.4*packet-q.liquid)), flow));
                     liquid -= transfer;
                     q.liquid += transfer;
                     const double slope = max64(-1, min64(1, rise/d));
@@ -653,8 +672,7 @@ extern "C" void foamPairs(Parcel* parcels, int count, int* head, int pitch,
         p.link = head[bin];
         p.height = height;
         p.liquid = liquid;
-        p.normal = normalSum;
-        p.shear = shearSum;
+        wasm_v128_store(&p.normal, (v128_t)strainSum);
         p.support = support;
         p.shade = shade;
         wasm_v128_store(&p.slopeX, (v128_t)slopeSum);
