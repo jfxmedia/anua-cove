@@ -216,12 +216,26 @@ export function surfContact(s) {
           indices[k / 2] = blocked ? -2 : i
         }
         let i = indices[k / 2]
-        const local = i === -1
+        let local = i === -1
         if (local) {
           if (!window) continue
           i = window.index(x, z)
           if (i < 0 || !window.weight[i] || window.solid[i]) continue
         } else if (i < 0 || (i >= s.pageSize ? !s.sectors.outer : !s.sectors.cove)) continue
+        else if (window && i >= s.pageSize) {
+          // The last survey cell lacks a neighbour for the opposing flow.
+          // Take both sides from one fully covered patch, even while
+          // standing still as the moving bed loads or shifts underneath.
+          const col = i % w, offset = i - s.pageSize
+          if (col === 0 || col === w - 1 || offset < w || offset >= s.pageSize - w) {
+            const j = window.index(x, z)
+            if (j >= 0 && window.weight[j] === 1) {
+              if (window.solid[j]) continue
+              i = j
+              local = true
+            }
+          }
+        }
         const source = local ? window : s
         const d = thickness(source, i)
         if (d < 0.001 || d > 0.58) continue

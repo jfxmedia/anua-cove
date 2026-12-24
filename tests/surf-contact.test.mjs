@@ -517,3 +517,57 @@ swellTest('footstep wetness fades into the moving sand across both outer survey 
     for (const d of [-0.000001, 0, 0.000001]) assert(Math.abs(at(d) - 0.4) < 1e-5)
   }
 })
+
+swellTest('a crossing in the last survey cell lifts once and respects a dry gap or rock', () => {
+  const s = new Swash(true, true)
+  s.flow.bake()
+  s.installPool(true)
+  for (const [x, z, east] of [[67.875, 3.375, true], [15.625, 71.875, false]]) {
+    const p = { x, z }
+    s.update(east ? 3 : 5, 12, p)
+    const b = s.roaming
+    const i = b.index(x, z)
+    const step = east ? 1 : b.w
+    const speed = east ? b.model.u : b.model.v
+    assert.equal(b.weight[i], 1)
+    assert(surveyIndex(x, z, s.w, s.pages) >= 0)
+    b.model.depth.fill(0.06)
+    b.model.u.fill(0)
+    b.model.v.fill(0)
+    b.rise.fill(0)
+    b.rise[i] = 0.25
+    speed[i - 2 * step] = 0.5
+    speed[i + 2 * step] = -0.5
+    const field = surfContact(s)
+    const lifts = []
+    function tick() {
+      s.last += 0.05
+      field.advance(p, (u, v, nx, nz, lift) => {
+        if (u === x && v === z) lifts.push(lift)
+      })
+    }
+    b.model.depth[i + step] = 0
+    tick()
+    tick()
+    b.model.depth[i + step] = 0.06
+    b.solid[i + step] = 1
+    tick()
+    assert.equal(lifts.length, 0)
+    b.solid[i + step] = 0
+    b.weight[i] = 0.5
+    tick()
+    assert.equal(lifts.length, 0)
+    b.weight[i] = 1
+    tick()
+    assert.equal(lifts.length, 1)
+    assert(lifts[0] > 0.009)
+    const { data, width } = s.atlas.image
+    const col = Math.floor((x - field.shift.x + 7.5) * s.w / 96)
+    const row = Math.floor((z - field.shift.z + 7.5) * s.w / 96)
+    const at = sandStart + col + width * (4 * s.sand.h + 4 + row)
+    assert.equal(data[4 * at + 3], 255)
+    p.x += 0.5
+    tick()
+    assert.equal(lifts.length, 1)
+  }
+})
