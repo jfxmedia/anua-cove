@@ -271,10 +271,22 @@ export async function checkSwashFront(page) {
         float rank=6.*float(i)/127.-3.;
         value=vec4(perforatedFilm(.99,rank,.003),perforatedFilm(.84,rank,.003));
       }
+      if(k==46){
+        float t=float(i)/127.;
+        vec2 d=vec2(.0625,0.);
+        value=vec4(rankGain(t,d),rankGain(t,d+vec2(1.,-2.)),
+                   rankGain(t,vec2(1.,-2.)),drainageRank(.7,.7,t,vec4(0.,0.,1.,-2.)));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 46)
+  const rows = await readProfiles(page, shader, 47)
   for (let i = 0; i < 128; i++) {
+    const [rank, wrapped, repeat, single] = rows[46].slice(4 * i, 4 * i + 4)
+    const phase = i / 127, d2 = .0625 ** 2
+    const expected = 1 / Math.sqrt(1 - 2 * phase * (1 - phase) * d2 / (d2 + .00195))
+    assert(Math.abs(rank - expected) < 1e-5 && Math.abs(rank - wrapped) < 1e-6)
+    assert.equal(repeat, 1)
+    assert(Math.abs(single - 1.13) < 1e-5)
     const [lip, height, web] = rows[45].slice(4 * i, 4 * i + 4)
     assert(lip === 1 && height > .78)
     if (!i) assert(web === 0)
