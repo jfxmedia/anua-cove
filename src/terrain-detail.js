@@ -32,3 +32,104 @@ export function distantGrid(columns, rows, Index) {
   }
   return new Index(out)
 }
+
+
+// Join two parallel surveyed edge polylines without resampling either.
+// Advance the next longitudinal vertex (a zipper triangulation). The
+// cross-strip cuts are monotone at every interior X, so the same
+// triangles can provide exact floor height for any later decoration.
+export function terrainStrip(left, right) {
+  if (left.length < 2 || right.length < 2 || left[0][2] !== right[0][2] ||
+      left.at(-1)[2] !== right.at(-1)[2] || left[0][0] >= right[0][0])
+    throw new Error('Terrain strip needs parallel, coextensive edges')
+  const positions = new Float32Array([...left, ...right].flat())
+  const offset = left.length, end = right.length - 1, indices = [], cuts = [[0, offset]]
+  let a = 0, b = 0
+  const z = i => positions[3 * i + 2]
+  while (a + 1 < offset || b < end) {
+    if (b === end || (a + 1 < offset && z(a + 1) <= z(offset + b + 1))) {
+      indices.push(a, ++a, offset + b)
+    } else {
+      indices.push(a, offset + b + 1, offset + b)
+      b++
+    }
+    cuts.push([a, offset + b])
+  }
+  const first = positions[0], last = positions[3 * offset]
+  function sample(x, v) {
+    if (x < first || x > last || v < z(0) || v > z(offset - 1)) return null
+    const u = (x - first) / (last - first)
+    const cut = i => z(cuts[i][0]) * (1 - u) + z(cuts[i][1]) * u
+    let lo = 0, hi = cuts.length - 1
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1
+      if (cut(mid) <= v) lo = mid
+      else hi = mid
+    }
+    const i = 3 * indices[3 * lo], j = 3 * indices[3 * lo + 1], k = 3 * indices[3 * lo + 2]
+    const dx = positions[j] - positions[i], dz = positions[j + 2] - positions[i + 2],
+      ex = positions[k] - positions[i], ez = positions[k + 2] - positions[i + 2],
+      dy = positions[j + 1] - positions[i + 1], ey = positions[k + 1] - positions[i + 1]
+    const det = dx * ez - ex * dz
+    const slopeX = (dy * ez - ey * dz) / det, slopeZ = (dx * ey - ex * dy) / det
+    return { y: positions[i + 1] + (x - positions[i]) * slopeX + (v - positions[i + 2]) * slopeZ, slopeX, slopeZ }
+  }
+  return { positions, indices, sample }
+}
+
+
+// Each terrain patch computes one-sided border normals before GPU
+// culling and distant index selection. At coincident survey vertices,
+// average the real adjacent normals once at load; don't change heights,
+// pigments, interior normals, or any indices. The same result is then
+// available to the full terrain, its distant LOD and reflected scene.
+export function weldTerrainNormals(patches) {
+  const groups = new Map()
+  for (const { geometry, columns, rows } of patches) {
+    const { position, normal } = geometry.attributes
+    function visit(i) {
+      const key = position.getX(i)+','+position.getY(i)+','+position.getZ(i)
+      const entry = [normal, i]
+      const group = groups.get(key)
+      if (group) group.push(entry)
+      else groups.set(key, [entry])
+    }
+    if (columns && rows) {
+      for (let i=0; i<columns; i++) {
+        visit(i)
+        visit(i+(rows-1)*columns)
+      }
+      for (let j=1; j<rows-1; j++) {
+        visit(j*columns)
+        visit((j+1)*columns-1)
+      }
+    } else {
+      // The irregular eastern strip has only its two boundary chains.
+      for (let i=0; i<position.count; i++) visit(i)
+    }
+  }
+  let shared = 0
+  for (const group of groups.values()) {
+    if (group.length<2) continue
+    const [first, index] = group[0]
+    const a=first.getX(index), b=first.getY(index), c=first.getZ(index)
+    let x=a, y=b, z=c, differs=false
+    for (let j=1; j<group.length; j++) {
+      const [normal,i]=group[j]
+      const u=normal.getX(i), v=normal.getY(i), w=normal.getZ(i)
+      differs ||= u!==a || v!==b || w!==c
+      x+=u
+      y+=v
+      z+=w
+    }
+    if (!differs) continue
+    const length=Math.hypot(x,y,z)
+    if (!length) continue
+    x/=length
+    y/=length
+    z/=length
+    for (const [normal,i] of group) normal.setXYZ(i,x,y,z)
+    shared++
+  }
+  return shared
+}

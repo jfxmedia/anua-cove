@@ -10,6 +10,7 @@ import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { outlets } from './rock-outlets.js'
 import { makeSurface } from './surfaces.js'
+import { terrainStrip, weldTerrainNormals } from './terrain-detail.js'
 import { land, rng, shore, smooth, pigments } from './coast.js'
 function url(path) {
   return globalThis.anuaFiles?.[path] || './assets/' + path
@@ -323,31 +324,64 @@ export function terrain(env) {
     }
   }
   env.floorPatches = []
-  function patch(x, z, name) {
-    const floor = grid(x, z, land)
+  const seams = []
+  function surface(floor, name) {
     const points = floor.attributes.position
-    env.floorPatches.push({ x, z, points })
     const paint = new Float32Array(3 * points.count)
     for (let i = 0; i < points.count; i++)
       paint.set(pigments(points.getX(i), points.getZ(i), points.getY(i)), i * 3)
     floor.setAttribute('shade', new T.Float32BufferAttribute(paint, 3))
     const mesh = add(floor, material('sand', ['GROUND', 'LOCAL_COLOR']), false, true)
     mesh.name = name
+    return mesh
+  }
+  function patch(x, z, name) {
+    const floor = grid(x, z, land)
+    const mesh = surface(floor, name)
+    env.floorPatches.push({ x, z, points: floor.attributes.position })
+    seams.push({ geometry: floor, columns: x.length, rows: z.length })
     if (x !== xs || z !== zs) {
       mesh.userData.tileSize = 12
       mesh.userData.gridSize = [x.length, z.length]
     }
+    return floor
   }
-  patch(xs, zs, 'Forest floor, sand fan and seabed')
+  const home = patch(xs, zs, 'Forest floor, sand fan and seabed')
   const north = [...series(71, 161, 150), ...series(161, 396, 94).slice(1)]
   patch(xs, north, 'Western foothills')
   const south = [...series(-240, -80, 64), ...series(-80, 20, 50).slice(1)]
   const ridgeZ = [...zs.filter((z) => z >= 20), ...north.slice(1)]
   for (let start = 48; start < 1104; start += 96) {
     const x = series(start, start + 96, start < 816 ? 160 : 48)
-    patch(x, south, 'Southern escarpment')
+    if (start === 48) {
+      // The home seabed uses a finer longitudinal survey than the east
+      // escarpment. A shared X alone leaves non-coincident edge heights
+      // between its knots. Replace just the first eastern column with
+      // triangles connecting both original polylines. All other terrain
+      // remains a regular grid and retains the cheap distant index.
+      const east = patch(x.slice(1), south, 'Southern escarpment')
+      const west = south.filter(z => z < -80).map(z => [48, land(48, z), z])
+      const prefix = west.length
+      const p = home.attributes.position, q = east.attributes.position
+      const edge = (points, i) => [points.getX(i), points.getY(i), points.getZ(i)]
+      for (let j = 0; j < zs.length && zs[j] <= 20; j++) west.push(edge(p, (j + 1) * xs.length - 1))
+      const eastEdge = south.map((_, j) => edge(q, j * (x.length - 1)))
+      const stitch = terrainStrip(west, eastEdge)
+      const floor = geometry(stitch.positions, stitch.indices)
+      const normal = floor.attributes.normal
+      // Use the adjacent survey's normals as well as its heights along
+      // shared edges; the distant LOD only changes those grids' indices.
+      for (let j = prefix; j < west.length; j++)
+        normal.copyAt(j, home.attributes.normal, (j - prefix + 1) * xs.length - 1)
+      for (let j = 0; j < eastEdge.length; j++)
+        normal.copyAt(west.length + j, east.attributes.normal, j * (x.length - 1))
+      surface(floor, 'Eastern seabed transition')
+      env.floorPatches.push({ sample: stitch.sample })
+      seams.push({ geometry: floor })
+    } else patch(x, south, 'Southern escarpment')
     patch(x, ridgeZ, 'Lacandon ridge')
   }
+  weldTerrainNormals(seams)
   // Layered eroded silhouettes beyond the mouth. Leave a span of open horizon.
   const ridge = material('earth', ['HEADLAND'])
   const forest = material('earth', ['CANOPY', 'LOCAL_COLOR', 'DOUBLE'])
