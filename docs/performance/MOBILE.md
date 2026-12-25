@@ -340,3 +340,26 @@ passes instead of dropping the entire screen's resolution.
   WebGPU. It does not change the shared scene's shader variant or 4× default,
   but single sample can expose aliasing on foliage edges. The same-res visual
   comparison is a separate experiment; never confuse it with lossless speedups.
+
+### Hierarchical water-tile rejection
+
+The dense ocean grid previously tested every resident tile's bounding box
+separately on every eye pass, even far outside the camera. Reuse the existing
+16-tile enclosing bounds from scenery culling before examining child tiles.
+An enclosing box only rejects a group: each surviving tile still checks its own
+visibility and the refined shoreline mesh's per-tile exclusion flag. No tile
+indices, render order, draw spans, geometry, shader, or simulation change.
+This follows the conservative hierarchy approach investigated in
+[Blueprint Bin research](BLUEPRINTBIN.md) and the
+[Android geometry optimization guidance](https://developer.android.com/games/optimize/optimization-tips).
+
+An isolated Node 24 benchmark using the full production sea grid, camera
+frusta at 13 beach, submerged, inland and distant-coast poses, and alternating
+nine batches of 80 selections per path found 490,127 to 72,768 frustum
+box checks across the poses (-85.2%). The mean of the per-pose median
+selection times was 3.64 to 0.66 ms (-82.0%) on the cloud CPU, excluding
+mesh refinement, draw submission and simulation. Every selected index
+offset and count, base triangle count and refined draw count matched.
+The regression test checks the full grid, the near refinement, changing
+coasts and the unrestricted startup view. This is CPU workload evidence,
+not a measured S26 frame-rate improvement.
