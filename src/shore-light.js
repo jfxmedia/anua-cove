@@ -73,7 +73,11 @@ float shoreTransmission(vec3 bed,vec3 normal,float depth,float pixel,float tm){
  // Account for the measured water height before looking up fine detail.
  // The projected footprint broadens with travel through the water.
  vec2 p=bed.xz+shoreRay(sun,rise,lift);
- if(!sandy(p) || poolMix(p)<=.0)return 1.;
+ float rayWeight=sandy(p)?poolMix(p):0.;
+ if(rayWeight<=.0)return 1.;
+ // The projected ray can leave a saved foam patch while its bed point
+ // is still inside. Fade the last strand rather than dropping its shadow.
+ wet*=min(1.,rayWeight/max(.00001,weight));
  float spread=max(.0035+.065*column,pixel);
  float wall=packing;
  if(spread<.062){

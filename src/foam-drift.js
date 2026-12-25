@@ -192,6 +192,9 @@ export class FoamDrift {
   // power-law profile (surface/mean = 1 + 1/n) and taper it in deep water.
   // Move only the extra face flux, always in the direction of wet flow.
   // A resolved breaker front enables exchange with the upper layer.
+  // The relaxation strip is still water. Carry its surface film and
+  // tracer through wet neighbours, even before the display reaches full
+  // local authority. The atlas consumers already blend by poolMix.
   spread(pool, dt) {
     const { w, dx, solid, weight, model, front } = pool
     const { n, depth, u, v, c } = model
@@ -200,7 +203,7 @@ export class FoamDrift {
     slip.fill(0)
     for (let i = w + 1; i < n - w - 1; i++) {
       const d = depth[i]
-      if (c[i] < 0.008 || d < 0.0025 || d > 0.115 || solid[i] || weight[i] < 1) continue
+      if (c[i] < 0.008 || d < 0.0025 || d > 0.115 || solid[i] || weight[i] <= 0) continue
       if (i % w === 0 || i % w === w - 1) continue
       const thin = Math.min(1, (0.115 - d) / 0.09)
       const run = 0.24 * thin * Math.min(1, (u[i] * u[i] + v[i] * v[i]) / (9.81 * d))
@@ -212,7 +215,7 @@ export class FoamDrift {
       for (let axis = 0; axis < 2; axis++) {
         const velocity = axis ? v[i] : u[i]
         const j = i + (velocity > 0 ? 1 : -1) * (axis ? w : 1)
-        if (depth[j] < 0.0025 || solid[j] || weight[j] < 1 || c[j] >= 1) continue
+        if (depth[j] < 0.0025 || solid[j] || weight[j] <= 0 || c[j] >= 1) continue
         const transfer = Math.min(
           air * Math.min(0.5, (Math.abs(velocity) * run * dt) / dx),
           0.25 * depth[j] * (1 - c[j]),
@@ -231,7 +234,7 @@ export class FoamDrift {
     for (let i = 0; i < n; i++) {
       const d = depth[i]
       if (delta[i]) c[i] += delta[i] / d
-      if (!front || c[i] < 0.008 || d < 0.0025 || d >= 0.12 || solid[i] || weight[i] < 1) continue
+      if (!front || c[i] < 0.008 || d < 0.0025 || d >= 0.12 || solid[i] || weight[i] <= 0) continue
       const room = 0.3 * c[i] - film[i]
       if (room <= 0) continue
       const lift = rise * (1 - front[i]) * Math.min(1, (0.12 - d) / 0.06)
@@ -273,7 +276,7 @@ export class FoamDrift {
     for (let i = w + 1; i < n - w - 1; i++) {
       const packed = lip[i]
       const coating = film[i] || packed
-      if ((!coating && c[i] < 0.035) || solid[i] || weight[i] < 1) continue
+      if ((!coating && c[i] < 0.035) || solid[i] || weight[i] <= 0) continue
       const d = depth[i]
       if (d < 0.0025 || i % w === 0 || i % w === w - 1) continue
       const deep = d >= 0.12
@@ -294,7 +297,7 @@ export class FoamDrift {
         const l = solid[i - 1] ? i : i - 1, r = solid[i + 1] ? i : i + 1
         const s = solid[i - w] ? i : i - w, t = solid[i + w] ? i : i + w
         if (r > l && t > s && Math.min(depth[l], depth[r], depth[s], depth[t]) >= 0.0025 &&
-          Math.min(weight[l], weight[r], weight[s], weight[t]) === 1) {
+          Math.min(weight[l], weight[r], weight[s], weight[t]) > 0) {
           const gx = wallX ? 2 : 1, gz = wallZ ? 2 : 1
           const normal = gx * (u[r] - u[l]) - gz * (v[t] - v[s])
           const shear = gx * (v[r] - v[l]) + gz * (u[t] - u[s])
@@ -373,7 +376,7 @@ export class FoamDrift {
           const blocked = fraction * block * smooth(-0.018, 0.022, height - d)
           if (blocked > caught) acrossX = axis === 1
           caught += blocked
-        } else if (coating && weight[j] === 1 && depth[j] >= 0.0025) {
+        } else if (coating && weight[j] > 0 && depth[j] >= 0.0025) {
           const along = axis ? wallX && !wallZ : wallZ && !wallX
           const mobility = along ? 0.18 : 1
           const share = fraction * mobility
@@ -455,9 +458,9 @@ export class FoamDrift {
         const a = i - stride, b = i + stride
         // A fast but nearly dry shoulder cannot carry a full arm.
         // Use the same wetting interval as the bank's incoming load.
-        const l = !solid[a] && weight[a] === 1 && depth[a] >= 0.0025 && depth[a] < 0.12
+        const l = !solid[a] && weight[a] > 0 && depth[a] >= 0.0025 && depth[a] < 0.12
           ? Math.max(0, -speed[a]) * smooth(0.0025, 0.012, depth[a]) : 0
-        const r = !solid[b] && weight[b] === 1 && depth[b] >= 0.0025 && depth[b] < 0.12
+        const r = !solid[b] && weight[b] > 0 && depth[b] >= 0.0025 && depth[b] < 0.12
           ? Math.max(0, speed[b]) * smooth(0.0025, 0.012, depth[b]) : 0
         if (l + r > 0) {
           const base = Math.max(0, left - nextWeb)
@@ -479,7 +482,7 @@ export class FoamDrift {
       // Keep the ridge through zero velocity. Outgoing flux already
       // dilutes it on a spreading sheet. Drain faster over exposed sand
       // and submerge the remnants where the next bore crosses them.
-      if (nextLip[i] >= 0.002 || nextDrawn[i] >= 0.00025) {
+      if (weight[i] > 0 && (nextLip[i] >= 0.002 || nextDrawn[i] >= 0.00025)) {
         const d = depth[i]
         // A dense bank can float in a deeper sheet than the thin toe.
         // Its support washes out as the film spreads or the bore covers it.
@@ -511,7 +514,7 @@ export class FoamDrift {
       // Let inflow build up. With no gain, retire at half a byte of
       // surfaceAir (0.18 * 0.5 / 255) to bound the active footprint.
       const cutoff = delta[i] > 0 ? 0.00006 : 0.00035
-      film[i] = cover < cutoff || d < 0.0025 || d >= 0.12 || weight[i] < 1 || solid[i]
+      film[i] = cover < cutoff || d < 0.0025 || d >= 0.12 || weight[i] <= 0 || solid[i]
         ? 0 : cover / (1 + dt * 110 * Math.max(0, d - 0.085))
     }
   }

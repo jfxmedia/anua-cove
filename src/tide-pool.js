@@ -469,7 +469,7 @@ export class TidePool {
         coveImpact(this.churn, i, impactLoad(rise))
       const sand = this.porous && !this.solid[i]
       const shallow = !sand ? 1 : rise > 0.015 ? shallowBreak(d, rise) : 0
-      if (shallow && rise > 0.015 && d > 0.01 && previousDepth[i] > 0.01 && weight[i] === 1) {
+      if (shallow && rise > 0.015 && d > 0.01 && previousDepth[i] > 0.01 && weight[i] > 0) {
         let squeeze = 0.085,
           drift = 0,
           pair = 0,
@@ -482,7 +482,7 @@ export class TidePool {
           const l = i - step,
             r = i + step
           const closing = opposedSpeed(u[l] * ax + v[l] * az, -u[r] * ax - v[r] * az)
-          if (closing <= squeeze || min(depth[l], depth[r]) <= 0.01 || min(weight[l], weight[r]) < 1)
+          if (closing <= squeeze || min(depth[l], depth[r]) <= 0.01 || min(weight[l], weight[r]) <= 0)
             continue
           // Do not mistake tangential shear or solid corners for head-on flow.
           if (abs((u[l] - u[r]) * az - (v[l] - v[r]) * ax) > 3 * closing) continue
@@ -514,13 +514,15 @@ export class TidePool {
         const loading = fold - front[i] > 0.13
         if (sand && loading && front[i] < 0.44 && fold >= 0.44) contactAxis = pair
         if (sand ? fold > 0.19 && loading : fold > 0.18) {
-          this.recordStrike(i, sand ? fold : fold / 0.65, nx, nz, rise, drift, incoming, returning)
+          const step = this.axes[pair][0]
+          const authority = min(weight[i], weight[i - step], weight[i + step])
+          this.recordStrike(i, (sand ? fold : fold / 0.65) * authority, nx, nz, rise, drift, incoming, returning)
         }
       }
       const curl = (v[i + 1] - v[i - 1] - u[i + w] + u[i - w]) * k
       const closing = (u[i - 1] - u[i + 1] + v[i - w] - v[i + w]) * k
       if (ridge) {
-        const wet = sand && d >= 0.0025 && d < 0.14 && weight[i] === 1
+        const wet = sand && d >= 0.0025 && d < 0.14 && weight[i] > 0
         const held = wet ? ridge[i] * spread : 0
         const load = wet && closing > 0.12 ? this.roller.gather(this, i, closing, dt, held) : 0
         // Stop once the residual rounds to a single height unit.
@@ -547,11 +549,11 @@ export class TidePool {
             smooth(0.76, 3.3, closing) *
             smooth(0.045, 0.32, rise) *
             smooth(0.006, 0.027, d)
-          if (climb < 0 && speed > 0.49 && weight[i] === 1 && previousDepth[i] > 0.008)
+          if (climb < 0 && speed > 0.49 && weight[i] > 0 && previousDepth[i] > 0.008)
             bore = impactLoad(rise) * sillLoad(this, i, u[i] / speed, v[i] / speed)
         }
         fold = max(fold, bore)
-        if (fold > 0.01 && weight[i] === 1) {
+        if (fold > 0.01 && weight[i] > 0) {
           const rolling = this.roller.feed(this, i, fold, dt)
           if (contactAxis >= 0) {
             this.contacts[count++] = i
@@ -563,7 +565,7 @@ export class TidePool {
         // bubbles burst as their walls thin. Use positive divergence
         // to drain the film without whitening the returning current.
         rate = 13 * fold
-        if (rise > 0.004 && d > 0.003 && d < 0.055 && weight[i] === 1 &&
+        if (rise > 0.004 && d > 0.003 && d < 0.055 && weight[i] > 0 &&
             (c[i] > 0.024 || this.drift.film[i] > 0.024)) {
           this.drift.packLip(this, i, rise, dt, closing)
         }
@@ -571,7 +573,7 @@ export class TidePool {
         // instead of leaving with the bulk tracer. Keep the strongest
         // exposed layer, never accumulate a new deposit each tick.
         // It travels and clears with the same film that peels off rocks.
-        if (rise < 0 && d >= 0.0025 && d < 0.075 && c[i] > 0.008 && weight[i] === 1) {
+        if (rise < 0 && d >= 0.0025 && d < 0.075 && c[i] > 0.008 && weight[i] > 0) {
           const reveal = smooth(0, 0.038, -rise) * (1 - smooth(0.03, 0.075, d))
           const retained = min(0.14, 0.42 * c[i]) * reveal
           this.drift.film[i] = max(this.drift.film[i], retained)
@@ -624,7 +626,10 @@ export class TidePool {
       const axis = this.axes[code < 0 ? ~code : code]
       const left = model.depth[i - axis[0]],
         right = model.depth[i + axis[0]]
-      const rise = pileUp(model, i, axis, transit * smooth(0.24, 0.64, front[i]))
+      // At the relaxed boundary the incident sea owns part of the
+      // momentum. Taper the extra hydraulic impulse, not the foam film.
+      const authority = min(this.weight[i], this.weight[i - axis[0]], this.weight[i + axis[0]])
+      const rise = pileUp(model, i, axis, authority * transit * smooth(0.24, 0.64, front[i]))
       if (code >= 0 && rise > 0) this.roller.pinch(this, i, axis, rise, left, right, dt)
     }
     if (count) this.previousDepth.set(model.depth)

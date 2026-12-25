@@ -375,23 +375,27 @@ void main(){
             (1.-smoothstep(.84,1.38,waterDepth))*smoothstep(.019,.081,length(gradient))*
             max(smoothstep(.02,.16,pulse.y),smoothstep(.026,.092,pulse.x)*smoothstep(-.18,.0,pulse.y));
  breaking=mix(breaking,liveBreak,face);
- vec4 raft=vec4(0.);
- vec2 solved=vec2(0.);
+ vec4 raft=vec4(0.),localRaft=vec4(0.);
+ vec2 solved=vec2(0.),localSolved=vec2(0.);
  vec4 paths=vec4(0.);
  float distort=0.;
 
  if(pool>0.){
-   solved=basin(p).ba;
+   localSolved=basin(p).ba;
+   // Local foam signals must vanish smoothly at the end of the blend.
+   // Use raw values only inside the weighted history and breaker mixes.
+   solved=localSolved*pool;
    distort=1.-beachFlow*(1.-smoothstep(.068,.12,column));
-   raft=raftField(p+scatter.xy*(.037*distort));
-   history.g=mix(history.g,solved.x,pool);
+   localRaft=raftFieldAt(p,scatter.xy*(.037*distort));
+   raft=localRaft*pool;
+   history.g=mix(history.g,localSolved.x,pool);
    float bore=0.;
    if(beachFlow>0.){
      velocity=mix(velocity,flowPair(beachUV(p,2.))/12800.,beachFlow);
      paths=beachPaths(p);
      bore=surfMotion(p).z;
    }
-   breaking=mix(breaking,max(.69*solved.y,bore),pool);
+   breaking=mix(breaking,max(.69*localSolved.y,bore),pool);
  }
  float exposure=filmExposure(face,pulse.y,gradient,velocity);
  // The coarse contact map can still carry the previous seam. On a
@@ -793,11 +797,15 @@ void main(){
  // The solved swash already bends the film around obstacles. Keep its
  // undistorted sample in the shallows and reserve the second lookup
  // for rougher water and the rocky inlet.
- if(distort>0.)raft=mix(raft,raftField(p+.032*a+.015*b+scatter.xy*.03),.44*distort);
+ if(distort>0.){
+   localRaft=mix(localRaft,raftFieldAt(p,.032*a+.015*b+scatter.xy*.03),.44*distort);
+   raft=localRaft*pool;
+ }
  // Submerged air still scatters light above. Only exposed history can
  // draw a surface film.
  history.g*=exposure;
  raft*=exposure;
+ localRaft*=exposure;
  float drained=max(0.,raft.r-raft.g);
  vec3 f=filmAt(current,transport+shear,.64,.58,.0,.92*paths,blend.y,beachFlow);
  vec3 g=filmAt(current+.09*filmMotion*b,transport,.42,.237,.38,.8*paths,blend.z,beachFlow);
@@ -826,7 +834,7 @@ void main(){
  float rippleEdge=cap*smoothstep(.02,.21,eddy+history.g+collision);
  oldFoam*=clamp(.96+scatter.z*7.5+.22*rippleEdge,.57,1.16);
  float agitation=max(oldFoam,crestSheet)+.36*collision+.33*collar+.19*rippleEdge;
- agitation=mix(agitation,history.g*(.64+.08*rippleEdge)+.43*raft.r+.19*raft.g+.22*solved.y+.043*collision+.064*rippleEdge,pool);
+ agitation=mix(agitation,history.g*(.64+.08*rippleEdge)+.43*localRaft.r+.19*localRaft.g+.22*localSolved.y+.043*collision+.064*rippleEdge,pool);
  agitation+=.29*min(1.64,stirred)*(.54+.65*f.g);
  float coverage=clamp(agitation+rim*.38+contact*.44+rings*.83,0.,1.34);
  float island=clamp((f.r-.47)*1.13+(g.r-.53)*1.44+.11*streaks,-.6,.52);
@@ -857,8 +865,8 @@ void main(){
  float broad=1.-smoothstep(.00031,.0036,span2);
  float mass=smoothstep(.38,.64,.44*f.r+.39*g.r+.17*microFilm.r);
  float packing=mix(1.,.49+.79*mass+.21*web,broad);
- float etched=raft.g*(.76+.24*cellular)*packing+drained*(.032+1.16*networkAir*packing);
- float foldLine=solved.y*(.15+.42*fragments+.48*cellular)*packing;
+ float etched=localRaft.g*(.76+.24*cellular)*packing+max(0.,localRaft.r-localRaft.g)*(.032+1.16*networkAir*packing);
+ float foldLine=localSolved.y*(.15+.42*fragments+.48*cellular)*packing;
  float baseAir=1.-intact*(1.-smoothstep(.025,.31,history.g));
  float patches=max(foam*(.41+.41*cellular)*baseAir,foamAmount*max(etched,foldLine));
  foam=mix(foam,sat(patches),pool);
@@ -873,7 +881,7 @@ void main(){
  float diffuse=.20+.49*max(.0,dot(normalize(vec3(-slope.x*.53,1.,-slope.y*.53)),sun));
  // Premultiplied raft slopes light the sunward rims. Thick clusters
  // shade their far side, where the sky still fills the gaps.
- float relief=pool*dot(2.*raft.ba-raft.rr,sun.xz);
+ float relief=pool*dot(2.*localRaft.ba-localRaft.rr,sun.xz);
  float shade=sat(.51*drained+.26*coverage*(1.-web)-.75*relief);
  vec3 fill=vec3(.82,.89,.91)*ambient*(.85-.17*shade);
  vec3 ivory=vec3(.92,.91,.84)*direct*vis*max(.0,diffuse+.31*relief)*(.91-.41*shade);
@@ -987,9 +995,9 @@ void main(){
    float tail=threadPacking(lip,lipPacking.y);
    // The advancing face can overtake the old material. Only the new
    // roller can expose air here while the old film is underneath it.
-   float roller=smoothstep(.11,.54,solved.y);
-   float exposed=max(history.g,roller*solved.x);
-   float supply=filmPacking(exposed,waterDepth,impact,raft.r,raft.g,layers,tail);
+   float roller=smoothstep(.11,.54,localSolved.y);
+   float exposed=max(history.g,roller*localSolved.x);
+   float supply=filmPacking(exposed,waterDepth,max(localSolved.y,foldStrength),localRaft.r,localRaft.g,layers,tail);
    // Pack more air in the projecting lobes of the roll. Carry some
    // of it down the shallower shoulder, even on a weak arrival.
    float rush=inflow*max(toe.z,toe.w);
