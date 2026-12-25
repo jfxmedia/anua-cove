@@ -27,7 +27,12 @@ function interval(axis, value) {
   return low
 }
 export function floorSample(patches, x, z) {
-  for (const { x: s, z: i, points: o } of patches) {
+  for (const { x: s, z: i, points: o, sample } of patches) {
+    if (sample) {
+      const result = sample(x, z)
+      if (result) return result
+      continue
+    }
     if (x < s[0] || z < i[0] || x > s.at(-1) || z > i.at(-1)) continue
     const A = interval(s, x),
       r = interval(i, z),

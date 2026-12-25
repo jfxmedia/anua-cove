@@ -2,6 +2,8 @@
 
 [Mobile frame costs, controlled comparisons and test procedure](MOBILE.md)
 
+[Blueprint Bin research and ranked graphics experiments](BLUEPRINTBIN.md)
+
 [First-turn measurements, GPU preparation and reproduction steps](opening/README.md)
 
 ## Measure the beach on a phone

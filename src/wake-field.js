@@ -20,7 +20,8 @@ vec4 localWater(ivec2 tile,int width){
  vec2 p=wakeRegion.xy+(vec2(tile)+.5)/cells;
  vec3 uv=shoreUV(p);
  bool offshore=shoreMask(uv)<.001;
- vec4 seaCell=textureLod(sea,uv,0.);
+ // Keep depth and wet/dry classification continuous through the survey join.
+ vec4 seaCell=shoreRead(sea,p,0.);
  float level=(seaCell.r*255.-128.)/312.;
  float depth=offshore?2.:level-(seaCell.b*1.12-.66);
  if(depth<.006)return dry;

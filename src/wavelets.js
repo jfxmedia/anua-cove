@@ -72,7 +72,8 @@ void main(){
  vec2 margin=min(localPoint,vec2(32.,14.)-localPoint);
  float border=min(margin.x,margin.y);
  vec3 uv=shoreUV(p);
- vec4 signal=texture(sea,uv);
+ // Crossfade the same two overlapping surveys used by visible water.
+ vec4 signal=shoreRead(sea,p,0.);
  float level=(signal.r*255.-128.)/312.;
  float column=shoreMask(uv)<.001?2.:level-(signal.b*1.12-.66);
  ivec2 stone=ivec2(floor((p-surveyOrigin)*density));
