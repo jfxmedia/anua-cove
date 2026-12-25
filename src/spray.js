@@ -184,7 +184,7 @@ export function rockSpray(swash, compact) {
         const { x, z, nx, nz, power, side } = layer.sill
         if ((x - p.x) ** 2 + (z - p.z) ** 2 > 36) continue
         const i = pool.index(x, z)
-        if (i < 0 || pool.weight[i] < 1 || pool.solid[i] || pool.model.depth[i] < 0.01) continue
+        if (i < 0 || pool.weight[i] <= 0 || pool.solid[i] || pool.model.depth[i] < 0.01) continue
         burst(x, pool.waterline[i], z, 0.63 * power, nx, nz, 0.42 * side, false, 0, layer.sill)
       }
     }

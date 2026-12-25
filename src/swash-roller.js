@@ -92,7 +92,7 @@ export class SurfaceRoller {
       const l = i - step, r = i + step
       if (supply[l] <= 0.012 || supply[r] <= 0.012) continue
       const a = u[l] * x + v[l] * z, b = -(u[r] * x + v[r] * z)
-      if (a <= 0 || b <= 0 || solid[l] || solid[r] || min(weight[l], weight[r]) < 1) continue
+      if (a <= 0 || b <= 0 || solid[l] || solid[r] || min(weight[l], weight[r]) <= 0) continue
       const foam = min(supply[l], supply[r])
       const h = min(depth[l], depth[r])
       if (h < 0.0025) continue
@@ -129,7 +129,7 @@ export class SurfaceRoller {
       // Blue shares the signed face atlas. It survives reversal even
       // when the red and green pressure corrections have both stopped.
       const ridge = this.ridge[i]
-      if ((lip[i] > 0 || ridge) && depth[i] >= 0.0025 && depth[i] < tailDepth && weight[i] === 1) {
+      if ((lip[i] > 0 || ridge) && depth[i] >= 0.0025 && depth[i] < tailDepth && weight[i] > 0) {
         // A dense film supports more overlapping walls in the deeper
         // return flow. Resolve once per wet cell for the mesh, caps and
         // shadow. Keep transported packing and air budgets unchanged.
@@ -149,7 +149,7 @@ export class SurfaceRoller {
         end = max(end, i)
       }
       const active = max(breaking[i], min(air[i], front[i]))
-      if (active < 0.01 || rise[i] <= 0 || depth[i] <= 0.006 || weight[i] < 1 ||
+      if (active < 0.01 || rise[i] <= 0 || depth[i] <= 0.006 || weight[i] <= 0 ||
           solid[i] || bed[i] > base[i] + 0.012 || i % w === 0 || i % w === w - 1) continue
       const drive = smooth(0.01, 0.6, active) * smooth(0, 0.12, rise[i])
       for (let axis = 0; axis < 2; axis++) {
@@ -158,7 +158,7 @@ export class SurfaceRoller {
         if (incoming < 0.05) continue
         const dir = Math.sign(speed[i])
         const j = i + dir * (axis ? w : 1)
-        if (weight[j] < 1 || depth[j] <= 0.006 || solid[j] || bed[j] > base[j] + 0.012) continue
+        if (weight[j] <= 0 || depth[j] <= 0.006 || solid[j] || bed[j] > base[j] + 0.012) continue
         const drop = waterline[i] - waterline[j]
         const ahead = dir * speed[j]
         if (drop <= 0 || ahead >= incoming) continue
@@ -181,7 +181,7 @@ export class SurfaceRoller {
     const first = start - w, last = end + w
     for (let r = 0; r < pool.rock.length; r++) {
       const i = pool.rock[r]
-      if (i < first || i > last || depth[i] >= 0.03 || weight[i] < 1) continue
+      if (i < first || i > last || depth[i] >= 0.03 || weight[i] <= 0) continue
       const a = 4 * i + 2
       const bank = max(
         solid[i - 1] ? 0 : relief[a - 4], solid[i + 1] ? 0 : relief[a + 4],
@@ -236,7 +236,9 @@ export class SurfaceRoller {
     // The roller can still overrun the slower contact. Only the air
     // caught at the toe turns up against the opposing momentum flux.
     const drift = ahead < 0 ? meetingDrift(incoming, ahead, d, feed) : speed
-    this.front?.launch(i, nx, nz, jump, incoming, ahead, speed, side, source, undefined, drift)
+    // Geometry and ballistic spray have no atlas crossfade. Scale only
+    // their emission; transport the surface air throughout the wet strip.
+    this.front?.launch(i, nx, nz, jump, incoming, ahead, speed, side, source * pool.weight[i], undefined, drift)
     const release = min(opposedSpeed(incoming, -ahead), Math.sqrt(2 * gravity * jump))
     this.entrain(pool, i, source, nx, nz, speed, side, release, dt)
     return true
@@ -260,7 +262,7 @@ export class SurfaceRoller {
     const source = pool.front[i] * smooth(0.002, 0.024, rise)
     if (source < 0.005) return
     const lift = Math.sqrt(2 * gravity * rise)
-    this.front?.launch(i, nx, nz, 0, incoming, ahead, drift, side, source, lift)
+    this.front?.launch(i, nx, nz, 0, incoming, ahead, drift, side, source * pool.weight[i], lift)
     this.entrain(pool, i, source, nx, nz, drift, side, min(opposedSpeed(incoming, -ahead), lift), dt)
   }
   // At a balanced collision the contact speed vanishes, but both sheets
@@ -282,7 +284,7 @@ export class SurfaceRoller {
         const share = 0.5 * source * fraction * Math.abs(tangent)
         for (let sign = -1; sign <= 1; sign += 2) {
           const j = i + sign * step
-          if (solid[j] || weight[j] < 1 || model.depth[j] < 0.004) continue
+          if (solid[j] || weight[j] <= 0 || model.depth[j] < 0.004) continue
           this.mixAir(j, share, vx - sign * release * nz, vz + sign * release * nx)
           remaining -= share
         }
@@ -312,7 +314,7 @@ export class SurfaceRoller {
     const k = dt / dx
     const decay = Math.exp(-dt / 0.17)
     for (let i = w + 1; i < n - w - 1; i++) {
-      if (!air[i] || depth[i] < 0.004 || solid[i] || weight[i] < 1) continue
+      if (!air[i] || depth[i] < 0.004 || solid[i] || weight[i] <= 0) continue
       const a = u[i],
         b = v[i]
       // Water running into the lip turns some of its motion along the
@@ -338,8 +340,8 @@ export class SurfaceRoller {
           const side = face < 2 ? w : 1
           const tangent = face < 2 ? waterZ : waterX
           const l = i - side, r = i + side
-          const negative = !solid[l] && weight[l] === 1 ? max(0, -tangent[l]) * smooth(0.004, 0.012, depth[l]) : 0
-          const positive = !solid[r] && weight[r] === 1 ? max(0, tangent[r]) * smooth(0.004, 0.012, depth[r]) : 0
+          const negative = !solid[l] && weight[l] > 0 ? max(0, -tangent[l]) * smooth(0.004, 0.012, depth[l]) : 0
+          const positive = !solid[r] && weight[r] > 0 ? max(0, tangent[r]) * smooth(0.004, 0.012, depth[r]) : 0
           const total = negative + positive
           if (!total) continue
           const moved = air[i] * decay * scale * block * min(toward, total)
@@ -352,7 +354,7 @@ export class SurfaceRoller {
           left -= moved
           continue
         }
-        if (depth[j] < 0.004 || weight[j] < 1) continue
+        if (depth[j] < 0.004 || weight[j] <= 0) continue
         const fraction = (toward + (face < 2 ? sx : sz)) * scale
         const share = air[i] * decay * fraction
         cover[j] += share

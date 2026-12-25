@@ -477,14 +477,23 @@ vec3 surfMotion(vec2 p){
  vec4 q=textureLod(poolMap,beachUV(p,1.),0.);
  return vec3(.5*q.r,(dot(q.ga,vec2(65280.,255.))-32768.)/16384.,q.b);
 }
-vec4 raftField(vec2 p){
+// A perturbed lookup belongs to the same physical patch as the base
+// point. Clamp within that patch's texels instead of selecting a different
+// atlas rectangle when a wave or a wake nudges the sampling coordinates.
+vec4 raftFieldAt(vec2 p,vec2 offset){
  if(!particleEffects)return vec4(0.);
- if(inWindow(p))return textureLod(poolMap,windowUV(3.*(p-surfOrigin)+vec2(0.,windowSize.y)),0.);
+ if(inWindow(p)){
+   vec2 uv=clamp(3.*(p-surfOrigin+offset),vec2(.0625),3.*windowSize-.0625);
+   return textureLod(poolMap,windowUV(uv+vec2(0.,windowSize.y)),0.);
+ }
  bool s=sandy(p);
- vec2 uv=p+(s?sandOffset:poolOffset);
- vec2 xy=uv*vec2(1.,.75)+vec2(0.,(s?sandSize.y:poolSize.y)*.25);
+ vec2 span=s?sandSize:poolSize;
+ float texel=.5/basinScale(vec2(textureSize(poolMap,0)));
+ vec2 uv=clamp(p+(s?sandOffset:poolOffset)+offset,vec2(texel/3.),span-texel/3.);
+ vec2 xy=uv*vec2(1.,.75)+vec2(0.,span.y*.25);
  return textureLod(poolMap,basinUV(xy,s),0.);
 }
+vec4 raftField(vec2 p){return raftFieldAt(p,vec2(0.));}
 vec4 trainAt(float frame){
  float row=floor(frame/${train.stride}.);
  vec2 coord=vec2(frame-row*${train.stride}.,mod(row,${h}.)+${3 * h}.);

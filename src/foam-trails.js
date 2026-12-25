@@ -181,7 +181,7 @@ export class FoamTrails {
     const axis = contact ? scatter() * (pullX + pullZ) < pullX : Math.abs(u[i]) > Math.abs(v[i])
     const dx = axis ? Math.sign(u[i]) : 0, dz = axis ? 0 : Math.sign(v[i])
     const j = i + dx + dz * w
-    if (solid[j] || weight[j] < 1 || depth[j] <= depth[i] || depth[j] > 0.17) return
+    if (solid[j] || weight[j] <= 0 || depth[j] <= depth[i] || depth[j] > 0.17) return
     const side = 0.52 * (scatter() - 0.5)
     const rootX = 0.34 * (solid[i + 1] - solid[i - 1]) - dz * side
     const rootZ = 0.34 * (solid[i + w] - solid[i - w]) + dx * side
@@ -218,7 +218,7 @@ export class FoamTrails {
     const { model, weight, solid, permeability } = pool
     const { depth, c, u, v } = model
     const i = cell.poolIndex
-    if (i < 0 || weight[i] < 1 || solid[i] || depth[i] < 0.0025 || c[i] < 0.004) return 0
+    if (i < 0 || weight[i] <= 0 || solid[i] || depth[i] < 0.0025 || c[i] < 0.004) return 0
     const dx = (cell.x - up.x) / step,
       dz = (cell.z - up.z) / step
     const [nx, nz] = wetNormal(pool, i, this.w, dx, dz)
@@ -245,7 +245,7 @@ export class FoamTrails {
       const z = (startZ - south) / this.dx - 0.5
       if (x < 2 || x >= this.w - 2 || z < 2 || z >= this.h - 2) continue
       const at = Math.round(x) + Math.round(z) * this.w
-      if (solid[at] || weight[at] < 1 || depth[at] < 0.0025 || c[at] < 0.004) continue
+      if (solid[at] || weight[at] <= 0 || depth[at] < 0.0025 || c[at] < 0.004) continue
       // Flow can stall against a stone while both shoulders still
       // drain. Use each knot's outlet and leave the balance on sand.
       let ax = nx, az = nz
@@ -522,7 +522,7 @@ export class FoamTrails {
           const ax = Math.abs(nx) > Math.abs(nz) ? Math.sign(nx) : 0
           const az = ax ? 0 : Math.sign(nz)
           const down = cell + ax + az * w
-          if (back > 0 && !pool.solid[down] && pool.weight[down] === 1 && depth[down] > d) {
+          if (back > 0 && !pool.solid[down] && pool.weight[down] > 0 && depth[down] > d) {
             const shift = Math.min((0.008 - d) / (depth[down] - d), step * Math.sqrt(9.81 * depth[down]))
             xx += shift * ax
             zz += shift * az

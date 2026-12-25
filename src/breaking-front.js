@@ -80,13 +80,14 @@ function surfaceCaps(pool, clusters, at) {
     const x = bounds.left + dx * (p.x + (p.capX ?? 0) + 0.5)
     const z = bounds.south + dx * (p.z + (p.capZ ?? 0) + 0.5)
     const i = pool.index(x, z)
-    if (i < 0 || pool.solid[i] || pool.weight[i] < 1 || model.depth[i] < 0.003) continue
+    if (i < 0 || pool.solid[i] || pool.weight[i] <= 0 || model.depth[i] < 0.003) continue
     // The surface shader already lifts the rolling foam. As it passes,
     // seat the emerging cap on the remaining mantle used by water.js.
     const roll = max(pool.front[i], pool.roller.air[i])
-    const cover = p.intact * smooth(0.025, 0.37, p.strength) * (1 - smooth(0.04, 0.26, roll))
+    const authority = pool.sample(pool.weight, x, z)
+    const cover = authority * p.intact * smooth(0.025, 0.37, p.strength) * (1 - smooth(0.04, 0.26, roll))
     if (cover < 0.02) continue
-    const y = pool.sample(pool.waterline, x, z)
+    const y = authority < 1 ? pool.level(x, z, pool.time) : pool.sample(pool.waterline, x, z)
     const depth = pool.sample(model.depth, x, z)
     const wet = smooth(0.004, 0.024, depth) * (1 - smooth(0.14, 0.28, depth))
     // Match the surface and its sand shadow. Filter after combining
@@ -103,7 +104,7 @@ function surfaceCaps(pool, clusters, at) {
     const lip = depth < 0.066 ? lipLift(depth, air, pool.sample(pool.rise, x, z), packed) : 0
     const faceShift = faceRelief(pool, p)
     const support = faceShift > 0 ? smooth(0.001, 0.008, depth) * (1 - smooth(0.14, 0.28, depth)) : wet
-    const lift = max(wet * mantle, lip) + support * faceShift
+    const lift = authority * (max(wet * mantle, lip) + support * faceShift)
     const height = (0.28 + 0.51 * p.liquid) * (0.4 + 0.6 * p.intact)
     // Retain the signed lift so it can fade with the mesh at draw time.
     clusters.parcel.setXYZW(at, x, y + lift, z, p.cap)
@@ -128,21 +129,24 @@ function bankCaps(pool, clusters, at) {
   for (const p of bank.live) {
     const { x, z, seed, height } = p
     if (p.y !== null) {
+      const authority = pool.sample(pool.weight, x, z)
+      if (authority <= 0) continue
       const speed = Math.hypot(p.u, p.up, p.v)
       const stretch = 1 + 0.74 * min(2, speed)
       const radius = (0.003 + 0.007 * seed) / sqrt(stretch)
       clusters.parcel.setXYZW(at, x, p.y, z, radius)
       if (speed > 1e-6) clusters.roll.setXYZW(at, p.u / speed, p.up / speed, p.v / speed, seed)
       else clusters.roll.setXYZW(at, 0, 1, 0, seed)
-      clusters.foam.setXYZW(at++, 0.86, stretch, 0, -2)
+      clusters.foam.setXYZW(at++, 0.86 * authority, stretch, 0, -2)
       continue
     }
     const i = pool.index(x, z)
-    if (i < 0 || pool.weight[i] < 1 || model.depth[i] < 0.001) continue
+    if (i < 0 || pool.weight[i] <= 0 || model.depth[i] < 0.001) continue
+    const authority = pool.sample(pool.weight, x, z)
     const depth = pool.sample(model.depth, x, z)
-    const y = pool.sample(pool.waterline, x, z)
+    const y = authority < 1 ? pool.level(x, z, pool.time) : pool.sample(pool.waterline, x, z)
     const wet = smooth(0.001, 0.006, depth) * (1 - smooth(0.12, 0.23, depth))
-    const cover = wet * smooth(0.001, 0.012, height) * smooth(0.0000008, 0.000007, p.air)
+    const cover = authority * wet * smooth(0.001, 0.012, height) * smooth(0.0000008, 0.000007, p.air)
     if (cover < 0.015) continue
     let seat = 0
     if (pool.roller) {
@@ -157,7 +161,7 @@ function bankCaps(pool, clusters, at) {
     // along the bank. The column compacts as the stack grows deeper.
     const thick = wet * 0.089 * height / (height + 0.048)
     const slope = wet * 0.089 * 0.048 / ((height + 0.048) ** 2)
-    const lift = seat + 0.47 * thick
+    const lift = authority * (seat + 0.47 * thick)
     clusters.parcel.setXYZW(at, x, y + lift, z, radius)
     clusters.roll.setXYZW(at, p.bendX, p.bendZ, 0, seed)
     clusters.left.setXYZW(at, p.shade, p.liquid / p.volume, slope * p.slopeX, slope * p.slopeZ)

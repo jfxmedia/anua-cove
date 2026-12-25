@@ -47,7 +47,7 @@ export class FoamBank {
     const { model, w, dx, bounds, solid } = pool
     const { depth, c, u, v } = model
     const d = depth[i]
-    if (d < 0.003 || d > 0.19 || rise <= 0.008 || pool.weight[i] < 1) return
+    if (d < 0.003 || d > 0.19 || rise <= 0.008 || pool.weight[i] <= 0) return
     const air = max(c[i], pool.drift?.film[i] ?? 0)
     if (air < 0.018) return
     const wall = solid[i - 1] || solid[i + 1] || solid[i - w] || solid[i + w]
@@ -179,7 +179,7 @@ export class FoamBank {
         p.y += dt * (p.up - 0.5 * gravity * dt)
         p.up -= dt * gravity
         i = pool.index(p.x, p.z)
-        if (i < 0 || weight[i] < 1 || (solid[i] && depth[i] < 0.001 && p.y <= bed[i])) {
+        if (i < 0 || weight[i] <= 0 || (solid[i] && depth[i] < 0.001 && p.y <= bed[i])) {
           this.spare.push(p)
           continue
         }
@@ -192,7 +192,7 @@ export class FoamBank {
         p.y = null
         p.up = 0
       }
-      if (i < 0 || weight[i] < 1 || depth[i] < 0.001 || depth[i] > 0.25) {
+      if (i < 0 || weight[i] <= 0 || depth[i] < 0.001 || depth[i] > 0.25) {
         this.spare.push(p)
         continue
       }
@@ -294,10 +294,10 @@ export class FoamBank {
       const x = p.x + step * p.u,
         z = p.z + step * p.v
       const a = pool.index(x, p.z)
-      if (a >= 0 && depth[a] > 0.001 && weight[a] === 1) p.x = x
+      if (a >= 0 && depth[a] > 0.001 && weight[a] > 0) p.x = x
       else p.u = 0
       const b = pool.index(p.x, z)
-      if (b >= 0 && depth[b] > 0.001 && weight[b] === 1) p.z = z
+      if (b >= 0 && depth[b] > 0.001 && weight[b] > 0) p.z = z
       else p.v = 0
     }
   }
