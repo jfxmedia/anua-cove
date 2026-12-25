@@ -182,3 +182,34 @@ test('hidden underside of a high rock never becomes a top mark; large shelves an
   advance(7, .08, 0)
   assert.equal(sheets.tops.live.length, 0)
 })
+
+test('slope cutoff and signed grid coordinates retain exact visible rock anchors', () => {
+  // Both sheets cross signed world grid coordinates; one is just inside
+  // the original Math.hypot slope cutoff, the other just outside it.
+  const sheet = slope => {
+    const g = new T.BufferGeometry()
+    const x0 = -.16, x1 = .04, z0 = -.12, z1 = .12
+    const y0 = 0, y1 = (x1 - x0) * slope
+    g.setAttribute('position', new T.Float32BufferAttribute([
+      x0, y0, z0, x1, y1, z0, x0, y0, z1, x1, y1, z1,
+    ], 3))
+    g.setIndex([0, 2, 1, 1, 2, 3])
+    return g
+  }
+  const flat = sheet(1.7 - 1e-6), steep = sheet(1.7 + 1e-6)
+  const map = new Map(), rejected = new Map(), matrix = new T.Matrix4()
+  registerRockTop(map, flat, flat, matrix, () => -.2)
+  registerRockTop(rejected, steep, steep, matrix, () => -.2)
+  assert(map.size > 15)
+  assert.equal(rejected.size, 0)
+  const rows = new Set(), cols = new Set()
+  for (const [key, q] of map) {
+    assert.equal(key, q.col + ':' + q.row)
+    assert.equal(q.slope, Math.hypot(q.slopeX, q.slopeZ))
+    assert(q.slope < 1.7)
+    rows.add(q.row); cols.add(q.col)
+    assert.equal(q.seat, q.y)
+  }
+  assert([...rows].some(row => row < 0) && [...rows].some(row => row >= 0))
+  assert([...cols].some(col => col < 0) && [...cols].some(col => col >= 0))
+})

@@ -36,6 +36,24 @@ function scanTop(geometry, matrix, candidates = null) {
     high = Math.max(high, point.y)
   }
   if (!candidates && (low > .65 || high < -.12)) return sites
+  // The temporary scan visits only a bounded local grid. Integer keys
+  // avoid allocating a coordinate string for every triangle/sample test.
+  // Keep the public world-space string key and insertion order unchanged.
+  let minCol = Infinity, maxCol = -Infinity, minRow = Infinity, maxRow = -Infinity
+  for (let i = 0; i < xyz.length; i += 3) {
+    const col = Math.floor(xyz[i] / pitch), row = Math.floor(xyz[i + 2] / pitch)
+    minCol = Math.min(minCol, col); maxCol = Math.max(maxCol, col)
+    minRow = Math.min(minRow, row); maxRow = Math.max(maxRow, row)
+  }
+  const width = maxCol - minCol + 1, height = maxRow - minRow + 1
+  const numeric = [minCol, maxCol, minRow, maxRow, width * height].every(Number.isSafeInteger)
+  const keyAt = numeric ? (col, row) => (row - minRow) * width + (col - minCol) : (col, row) => col + ':' + row
+  const selected = candidates && new Map()
+  if (selected) for (const q of candidates.values()) {
+    // Out-of-bounds points cannot belong to the displayed triangle scan.
+    if (q.col >= minCol && q.col <= maxCol && q.row >= minRow && q.row <= maxRow)
+      selected.set(keyAt(q.col, q.row), q)
+  }
   let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity
   function bounds(points) {
     for (const q of points.values()) {
@@ -51,26 +69,35 @@ function scanTop(geometry, matrix, candidates = null) {
       const hi = Math.max(y, xyz[b + 1], xyz[c + 1]), lo = Math.min(y, xyz[b + 1], xyz[c + 1])
       if (mode === 0 && (lo > .65 || hi < -.12)) continue
       const ux = xyz[b] - x, uz = xyz[b + 2] - z, vx = xyz[c] - x, vz = xyz[c + 2] - z
-      const det = ux * vz - uz * vx
-      if (Math.abs(det) < 1e-9) continue
-      const uy = xyz[b + 1] - y, vy = xyz[c + 1] - y
-      const slopeX = (uy * vz - vy * uz) / det, slopeZ = (ux * vy - vx * uy) / det
-      const slope = Math.hypot(slopeX, slopeZ)
-      if (mode === 0 && slope >= 1.7) continue
-      // The first pass already includes every low, upward-facing point.
-      // The second checks only the candidate sites against any higher
-      // or steeper triangle, so cliffs never allocate vast unused maps.
-      if (mode === 1 && hi <= .65 && slope < 1.7) continue
       let left = Math.floor((x + Math.min(0, ux, vx)) / pitch), right = Math.floor((x + Math.max(0, ux, vx)) / pitch)
       let south = Math.floor((z + Math.min(0, uz, vz)) / pitch), north = Math.floor((z + Math.max(0, uz, vz)) / pitch)
       if (mode) {
         left = Math.max(left, x0); right = Math.min(right, x1)
         south = Math.max(south, z0); north = Math.min(north, z1)
       }
-      for (let row = Math.ceil(south / stride) * stride; row <= north; row += stride)
-        for (let col = Math.ceil(left / stride) * stride; col <= right; col += stride) {
-        const key = col + ':' + row
-        const prior = mode === 2 ? candidates.get(key) : sites.get(key)
+      const startRow = Math.ceil(south / stride) * stride
+      const startCol = Math.ceil(left / stride) * stride
+      if (startRow > north || startCol > right) continue
+      const det = ux * vz - uz * vx
+      if (Math.abs(det) < 1e-9) continue
+      const uy = xyz[b + 1] - y, vy = xyz[c + 1] - y
+      const slopeX = (uy * vz - vy * uz) / det, slopeZ = (ux * vy - vx * uy) / det
+      // Squared slope rejects the common cases without a robust hypot.
+      // Close to the cutoff, and for every accepted point, use the exact
+      // original Math.hypot result (including its rounding).
+      let slope
+      const squared = slopeX * slopeX + slopeZ * slopeZ
+      const near = !(squared < 2.89 - 1e-12 || squared > 2.89 + 1e-12)
+      if (near) slope = Math.hypot(slopeX, slopeZ)
+      if (mode === 0 && (near ? slope >= 1.7 : squared > 2.89)) continue
+      // The first pass already includes every low, upward-facing point.
+      // The second checks only the candidate sites against any higher
+      // or steeper triangle, so cliffs never allocate vast unused maps.
+      if (mode === 1 && hi <= .65 && (near ? slope < 1.7 : squared < 2.89)) continue
+      for (let row = startRow; row <= north; row += stride)
+        for (let col = startCol; col <= right; col += stride) {
+        const key = keyAt(col, row)
+        const prior = mode === 2 ? selected.get(key) : sites.get(key)
         if (mode && !prior) continue
         // Jitter within each cell rather than stamping a square grid.
         const id = Math.imul(col, 73856093) ^ Math.imul(row, 19349663)
@@ -82,6 +109,7 @@ function scanTop(geometry, matrix, candidates = null) {
         const height = y + s * uy + t * vy
         if (mode === 0 && (height < -.12 || height > .65)) continue
         if (height <= (sites.get(key)?.y ?? -Infinity)) continue
+        slope ??= Math.hypot(slopeX, slopeZ)
         sites.set(key, { col, row, stride, x: px, y: height, z: pz, slopeX, slopeZ, slope, seed: hash(id ^ 0x793be1) })
       }
     }
@@ -95,7 +123,7 @@ function scanTop(geometry, matrix, candidates = null) {
       for (const [key, q] of sites) if (q.y > .65 || q.slope >= 1.7) sites.delete(key)
     }
   }
-  return sites
+  return new Map(Array.from(sites.values(), q => [q.col + ':' + q.row, q]))
 }
 
 // Use the canonical scan for physics; substitute only the draw height
