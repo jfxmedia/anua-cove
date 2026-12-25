@@ -32,6 +32,8 @@ plant(world, tile.palms)
 groundCover(world)
 shore.flow.bake()
 shore.installPool(false, !process.env.REFERENCE)
+const particles = process.env.PARTICLE_SIM !== '0'
+if (!particles) shore.setParticles(false)
 console.log('wasm', !!shore.kernel)
 const pipeline = process.env.SHORE_WORKER === '3'
 const deferred = pipeline || process.env.SHORE_WORKER === '2'
@@ -98,6 +100,12 @@ if (process.env.SHORE_STAGES === '1') {
   for (const key of ['advance', 'spread', 'bank']) probe(sand.drift, key, 'drift.' + key)
   probe(sand.model, 'advance', 'model')
   probe(sand.trails, 'advance', 'trails')
+  for (const name of ['pool', 'spring']) {
+    const basin = shore[name]
+    for (const key of name === 'pool' ? ['boundary', 'whitewater', 'resolve'] : ['force', 'transport', 'surface'])
+      probe(basin, key, name + '.' + key)
+    probe(basin.model, 'advance', name + '.model')
+  }
 }
 const p = { x: Number(process.env.SHORE_X ?? 5.82), z: Number(process.env.SHORE_Z ?? 1.75) }
 const noop = () => {}
@@ -132,7 +140,7 @@ for (let i = -rate * 3; i < ticks; i++) {
   const mid = performance.now()
   if (flashes) flashes.advance(t, 1, p)
   const sprayStart = flashes ? performance.now() : mid
-  spray.step(t, p, noop)
+  if (particles) spray.step(t, p, noop)
   const end = performance.now()
   if (deferred) shore.submitSurvey()
   const dispatch = deferred ? performance.now() - end : 0
@@ -185,6 +193,7 @@ function stats(rows) {
 const report = {
   wasm: !!shore.kernel,
   impacts: !!process.env.IMPACTS,
+  particles,
   ...(parallel && {
     jobs: jobs.length,
     deferred, pipeline,
