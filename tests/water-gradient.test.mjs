@@ -1,58 +1,22 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { solvedStencilRegion, waterGradientGLSL } from '../src/water-gradient.js'
-import { poolBounds, sandBounds, shoreWindow } from '../src/wave-layout.js'
-import { channelBounds } from '../src/spring-layout.js'
+import { wavesGLSL } from '../src/surf.js'
+import { readFile } from 'node:fs/promises'
 
 const clamp=x=>Math.max(0,Math.min(1,x))
 function smooth(a,b,x){const t=clamp((x-a)/(b-a));return t*t*(3-2*t)}
-// Independent port of the UV choice and fully weighted branch in
-// waveSample: check each stencil endpoint rather than the center.
-function reference(x,z,ox,oz){
-  const cx=x-channelBounds.left
-  const cy=z-channelBounds.south
-  const channel=smooth(-4.48,-1.3,z+3*smooth(8.15,13,x))*
-    smooth(0,1.18,Math.min(cx,channelBounds.width-cx,channelBounds.span-cy))
-  if(channel>0) return channel===1?3:0
-  const dx=x-ox,dz=z-oz
-  const margin=Math.min(dx,dz,shoreWindow.width-dx,shoreWindow.span-dz)
-  if(margin>0)return smooth(shoreWindow.outer,shoreWindow.feather,margin)===1?1:0
-  if(x<sandBounds.left){
-    const a=x-poolBounds.left,b=z-poolBounds.south
-    const sx=Math.min(a,poolBounds.width-a),sz=Math.min(b,poolBounds.span-b)
-    const bend=.8+.14*Math.cos(1.96*x+1.53*z)+.08*Math.sin(2.53*z-.62*x)
-    return smooth(poolBounds.outer,poolBounds.feather+.45,sx*bend)*
-      smooth(poolBounds.outer,poolBounds.feather+.31,sz*bend)===1?4:0
-  }
-  const a=x-sandBounds.left,b=z-sandBounds.south
-  const sx=Math.min(a,sandBounds.width-a),sz=Math.min(b,sandBounds.span-b)
-  const w=sandBounds.feather+sandBounds.taper*Math.max(0,z)**2
-  return smooth(sandBounds.outer,w,sx)*smooth(sandBounds.outer,sandBounds.feather,sz)===1?2:0
-}
-test('certified fast liquid-gradient taps stay in one fully weighted atlas, including at roaming seams', () => {
-  assert.match(waterGradientGLSL,/if\(region==0\)return surfaceGradient/)
-  const counts=[0,0,0,0,0]
-  const starts=[[-9.75,-5.25],[-5.5,-3.25],[-2.5,-7.25],[6.25,5.75],[-18.5,-9.75]]
-  for (const [ox,oz] of starts) {
-    for(let x=-18;x<17;x+=.13)for(let z=-10;z<15;z+=.17){
-      const code=solvedStencilRegion(x,z,ox,oz)
-      if(!code)continue
-      counts[code]++
-      for(const [dx,dz] of [[.122,0],[-.122,0],[0,.122],[0,-.122]]){
-        assert.equal(reference(x+dx,z+dz,ox,oz),code,'stencil must not blend with other water')
-      }
-    }
-  }
-  assert(counts[1]>1000 && counts[2]>100 && counts[3]>1000 && counts[4]>100)
-})
-test('leave the moving window boundary and stream footprint to reference waves',()=>{
- const ox=-7,oz=-4
- for(const x of [ox,ox+.15,ox+1.15,ox+shoreWindow.width-.02])
-   assert.equal(solvedStencilRegion(x,oz+3,ox,oz),0)
- for(const x of [channelBounds.left-.08,channelBounds.left,channelBounds.left+.1])
-   assert.equal(solvedStencilRegion(x,-.5,-1,-4),0)
- assert.equal(solvedStencilRegion(channelBounds.left+5,-.5,-1,-4),3)
- assert.equal(solvedStencilRegion(-8.6,-1.55,15,15),4)
+
+test('sea vertex and fragment gradients share one height sampler across every basin boundary', async () => {
+  const shader = await readFile(new URL('../src/water.js', import.meta.url), 'utf8')
+  assert.match(shader, /gradient=surfaceGradient\(pos\.xz,t,wave\.x,forward\)/)
+  assert.match(shader, /localGradient=mix\(surfaceGradient\(p,t,0\.,0\.\),gradient,reuse\)/)
+  assert.doesNotMatch(shader, /solvedStencilRegion|solvedHeight|waterGradientGLSL/)
+  // The common sampler still returns directly from a fully weighted
+  // basin, so sharing the code does not add atlas reads in the interior.
+  assert.match(wavesGLSL, /if\(weight==1\.\)return local;/)
+  assert.match(wavesGLSL, /return waveSample\(p,tm,arrival,false,foam\)\.x;/)
+  assert.match(wavesGLSL, /vec2 plus=vec2\(seaHeight\(p\+dx,tm\),seaHeight\(p\+dx\.yx,tm\)\);/)
+  assert.match(wavesGLSL, /vec2 minus=vec2\(seaHeight\(p-dx,tm\),seaHeight\(p-dx\.yx,tm\)\);/)
 })
 
 test('the fused wake lookup keeps original height and transport texels for every visible layer', async () => {
