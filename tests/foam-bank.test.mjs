@@ -5,6 +5,7 @@ import { TidePool } from '../src/tide-pool.js'
 import { sandBounds } from '../src/wave-layout.js'
 import { breakingFront } from '../src/breaking-front.js'
 import { bankCapacity } from '../src/foam-bank.js'
+import { smooth } from '../src/coast.js'
 
 const dt = 1 / 30
 function channel(roaming = false) {
@@ -479,4 +480,31 @@ test('a tongue of new water opens the old web locally and leaves two floating gr
   trails.advance(pool, 1 / 60)
   assert.equal(right.prev, null)
   pool.dispose()
+})
+
+
+test('parcel drag and mobility are cached only for the current solved cell and step', () => {
+  const { pool, bank, model, feed } = channel()
+  bank.advance(pool, dt)
+  assert.equal(bank.cellStamp, null)
+  feed()
+  assert(bank.live.length > 1)
+  for (const [timeStep, depth, peak] of [[dt, .04, 0], [dt / 2, .018, .024], [dt * 1.4, .008, .017]]) {
+    model.depth.fill(depth)
+    pool.drift.peaks.fill(peak)
+    bank.advance(pool, timeStep)
+    const ground = bank.live.filter(p => p.y === null)
+    assert(ground.length > 0)
+    for (const p of ground) {
+      const i = p.cell
+      const grip = smooth(0, .01, pool.drift.peaks[i] - model.depth[i])
+      assert.equal(bank.cellStamp[i], bank.cellEpoch)
+      assert.equal(bank.cellDrag[i], 1 - Math.exp(-timeStep * (15 + 22 * grip)))
+      assert.equal(bank.cellMobility[i], (1 - .82 * grip) * smooth(.001, .011, model.depth[i]))
+    }
+  }
+  bank.cellEpoch = 0xffffffff
+  bank.advance(pool, dt)
+  assert.equal(bank.cellEpoch, 1)
+  for (const p of bank.live) if (p.y === null) assert.equal(bank.cellStamp[p.cell], 1)
 })
