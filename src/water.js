@@ -1091,12 +1091,18 @@ void main(){
  vec2 dh=vec2(dFdx(webHeight),dFdy(webHeight));
  // Keep centimetre-scale relief after individual caps become subpixel.
  // The directional change in height shades only the white material.
+ // A packed incoming lip has a continuous, rounded flank. Fine
+ // individual-cell height noise must not emboss the entire face.
+ // Keep the solved crest tilt and cool flank shading; the drainage
+ // field and bubble shoulders remain unchanged behind the crest.
+ float packedFront=smoothstep(.20,.70,density)*smoothstep(.12,.55,max(inflow,layers));
  float shape=resolvedWeb*max(fringe,surfaceAir);
  vec2 ridgeSlope=vec2(0.);
  float capShade=0.;
  if(shape>.002 || bridge>.002){
    ridgeSlope=(dy.yx*dh.x-dx.yx*dh.y)*vec2(1.,-1.)*sign(area)/max(abs(area),1.e-10);
    ridgeSlope*=inversesqrt(1.+2.5*dot(ridgeSlope,ridgeSlope));
+   ridgeSlope*=mix(1.,.30,packedFront);
    // Light the sloping flank of the wave as well as each mound.
    vec2 tilt=ridgeSlope+webWeight*(localGradient+.5*toe.xy);
    vec3 crestNormal=normalize(vec3(-tilt.x,1.,-tilt.y));

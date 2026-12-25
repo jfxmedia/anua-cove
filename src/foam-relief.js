@@ -99,9 +99,19 @@ float filmGain(float phase,vec2 separation){
 }
 // Sand and water see the same openings, even when the camera moves.
 // Keep the fine colour variation independent of the shared wall shape.
+// Drainage rank uses the broad alpha field of a repeating metre tile.
+// Its measured covariance falls off more slowly than the fine RGB detail.
+// Wrap the separation before estimating correlation: after a full repeat
+// both charts sample identical ranks rather than independent noise.
+float rankGain(float phase,vec2 separation){
+ vec2 d=fract(separation+.5)-.5;
+ float d2=dot(d,d);
+ float apart=d2/(d2+.00195);
+ return inversesqrt(1.-2.*phase*(1.-phase)*apart);
+}
 float drainageRank(float a,float b,float clock,vec4 paths){
  float weight=smoothstep(0.,1.,clock);
- return (mix(a,b,weight)-.5)*5.65*filmGain(weight,paths.xy-paths.zw);
+ return (mix(a,b,weight)-.5)*5.65*rankGain(weight,paths.xy-paths.zw);
 }
 // A high alpha means a persistent cap. Let each cap drain before deciding
 // which surface is exposed. Only soften the tie between similar heights.
