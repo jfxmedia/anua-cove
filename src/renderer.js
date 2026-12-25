@@ -369,7 +369,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     renderer.batch(() => {
       water.drawBreakers(visibility.eye, camera, projection.size.value.y)
       renderer.setRenderTarget(metering.composite)
-      renderer.render(water.waterScene, camera)
+      renderer.render(water.waterScene, camera, 'seaRaster')
       passWork?.mark('exposure')
       sample?.mark('exposure')
       metering.render(renderer, time, camera)

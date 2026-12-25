@@ -70,6 +70,34 @@ function averagePassWork(samples) {
 }
 
 
+// Both details alias timestamp pairs already included in sea. Compare only
+// complete instrumented samples; a skipped breaker is zero on those rows.
+// The raster category includes all composite draws, not just ocean shading.
+export function seaBreakdown(gpu) {
+  const rows = []
+  let breakerActive = 0, rejected = 0
+  for (const p of gpu) {
+    if (!Number.isFinite(p.exposure) || !Object.hasOwn(p, 'seaRaster')) continue
+    const { sea, seaRaster, seaBreaker = 0 } = p
+    const rest = sea - seaRaster - seaBreaker
+    if (![sea, seaRaster, seaBreaker].every(n => Number.isFinite(n) && n >= 0) || rest < -1e-8) {
+      rejected++
+      continue
+    }
+    rows.push([sea, seaRaster, seaBreaker, Math.max(0, rest)])
+    if (Object.hasOwn(p, 'seaBreaker')) breakerActive++
+  }
+  if (!rows.length) return rejected ? { samples: 0, breakerActive, rejected } : undefined
+  const stats = (i) => {
+    const { mean, p95 } = summarize(rows.map(row => row[i]))
+    return { mean, p95 }
+  }
+  return {
+    samples: rows.length, breakerActive, rejected,
+    sea: stats(0), raster: stats(1), breaker: stats(2), other: stats(3),
+  }
+}
+
 // Correlate each completed frame interval with the preceding frame's workload.
 // Callback time includes waits in the driver and can overlap GPU execution.
 // Never add it to the timer query values to infer frame time.
@@ -140,6 +168,7 @@ function detail(samples, intervals) {
     otherShoreMs: summarize(quiet.map((s) => s.shoreMs))?.mean,
     mirrorFrames: samples.filter((s) => s.mirror).length,
     gpuMs,
+    seaDetailMs: seaBreakdown(gpu),
     passWork: averagePassWork(samples),
     sampledGpuMs: sampled && { samples: sampled.frames, mean: sampled.mean, p95: sampled.p95 },
   }
@@ -359,7 +388,8 @@ export function walkSummary(run) {
     'Section | FPS | P95 ms | Frames | Mean ms | P99 ms | >30 fps budget | >50 ms | >100 ms | Draws | Triangles',
   )
   const cpu = [],
-    gpu = []
+    gpu = [],
+    seaDetails = []
   for (const [name, s] of rows) {
     lines.push(
       [
@@ -386,6 +416,14 @@ export function walkSummary(run) {
         s.mirrorFrames,
       ].join(' | '),
     )
+    const sea = s.seaDetailMs
+    if (sea?.samples) {
+      const ms = (q) => fixed(q.mean, 2) + '/' + fixed(q.p95, 2)
+      seaDetails.push(name + ' · sea ' + ms(sea.sea) + ' · raster ' + ms(sea.raster) +
+        ' · breaker ' + ms(sea.breaker) + ' · other ' + ms(sea.other) +
+        ' (' + sea.samples + ' samples, ' + sea.breakerActive + ' with breaker)')
+    }
+    if (sea?.rejected) seaDetails.push(name + ' · rejected ' + sea.rejected + ' inconsistent sea samples')
     const passes = Object.entries(s.gpuMs ?? {})
     if (!passes.length) continue
     const total = s.sampledGpuMs
@@ -445,6 +483,7 @@ export function walkSummary(run) {
   }
   if (gpu.length) {
     lines.push('GPU ms · sampled sum mean/P95 · pass means when active (samples)', ...gpu)
+    if (seaDetails.length) lines.push('GPU sea breakdown included above · paired ms mean/P95 · raster = all composite draws', ...seaDetails)
     const compaction = all?.compactionMs
     if (compaction) {
       lines.push(
