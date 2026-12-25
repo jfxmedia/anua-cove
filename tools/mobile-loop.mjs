@@ -32,6 +32,8 @@ const dpr = Number(process.env.DPR || 1)
 const capture = process.env.CAPTURE === '1'
 const msaa = Number(process.env.MSAA || 4)
 const spatial = process.env.UPSCALE === 'spatial'
+const seaProfile = process.env.SEA_PROFILE || null
+assert(seaProfile === null || ['full','foam-tail','foam-caps','bed-light','gradient'].includes(seaProfile))
 assert([1,4].includes(msaa))
 const meshOverlay = process.env.MESH === '1'
 const particleSim = process.env.PARTICLE_SIM !== '0'
@@ -124,7 +126,7 @@ try {
     await r.continue()
   })
   const started = performance.now()
-  await page.goto(origin + '/gpu/?verify&stats=0&hour=12' + (msaa===1?'&msaa=1':'') + (spatial?'&upscale=spatial':''))
+  await page.goto(origin + '/gpu/?verify&stats=0&hour=12' + (msaa===1?'&msaa=1':'') + (spatial?'&upscale=spatial':'') + (seaProfile?'&seaProfile='+seaProfile:''))
   await page.waitForFunction(() => document.body.dataset.ready === 'true')
   const startupMs = performance.now() - started
   assert.deepEqual(errors, [])
@@ -160,7 +162,7 @@ try {
     scale: Number(document.querySelector('#renderScale').value),
     internal: document.querySelector('#internal').textContent,
     effectTargets: anua.view.effects,
-    output: [anua.renderer.domElement.width, anua.renderer.domElement.height], samples: anua.view.samples, spatial: anua.view.spatialUpscale,
+    output: [anua.renderer.domElement.width, anua.renderer.domElement.height], samples: anua.view.samples, spatial: anua.view.spatialUpscale, seaProfile: anua.view.seaProfile ?? null,
     layers: Object.fromEntries(['waterSurface','waterMesh','waterParticles','waterParticleEffects'].map(id=>[id,document.getElementById(id).checked])),
     initial: { ...counts }, timingAvailable: !!(window.auditTimer = anua.renderer.timing()),
   }))
@@ -170,6 +172,9 @@ try {
   config.warmViewport = warmViewport
   assert.equal(config.samples || 1, msaa, 'Requested render sample count not active')
   assert.equal(!!config.spatial, spatial, 'Requested spatial reconstruction mode not active')
+  assert.equal(config.seaProfile, seaProfile, 'Requested sea diagnostic not active')
+  config.diagnosticFiles = [...requests].filter(p => /island-diag-.*\.json$/.test(p)).length
+  assert.equal(config.diagnosticFiles, seaProfile && seaProfile !== 'full' ? 1 : 0)
   config.startupFiles = requests.size
   config.fileBytes = (await Promise.all([...requests].map(p => stat(p)))).reduce((sum, s) => sum + s.size, 0)
   config.scenes = requested

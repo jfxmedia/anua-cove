@@ -36,7 +36,7 @@ import { passWorkCounter } from './telemetry.js'
 export function islandSamples(handheld, singleSample, maxSamples) {
   return maxSamples >= 4 && !(handheld && singleSample) ? 4 : 0
 }
-export function createView(renderer, loaded, temporal = false, handheld = false, singleSample = false, spatial = false) {
+export function createView(renderer, loaded, temporal = false, handheld = false, singleSample = false, spatial = false, seaProfile = null) {
   const compact = false
   if (!loaded.wavesReady) {
     loaded.tex.swell = installWaves(loaded.tex.swell)
@@ -167,7 +167,8 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
   const lighting = lightField(u, projection, compact)
   const spatialEnabled = handheld && spatial
   const metering = exposure(compact, u.darkness, temporal && !spatialEnabled ? projection : null, spatialEnabled)
-  const water = ocean(u, compact, world, projection, deposit, swash, renderer, dew)
+  const activeSeaProfile = handheld ? seaProfile : null
+  const water = ocean(u, compact, world, projection, deposit, swash, renderer, dew, activeSeaProfile)
   contacts.watch()
   const dir = new T.Vector3(),
     eye = new T.Vector3(),
@@ -468,6 +469,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
   return {
     get temporal() { return metering.temporal },
     get spatialUpscale() { return metering.spatial },
+    seaProfile: activeSeaProfile,
     get spatialActive() { return metering.spatialActive },
     get phoneEffects() { return projection.phoneEffects.value },
     samples: base.samples,

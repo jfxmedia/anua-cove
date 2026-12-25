@@ -80,6 +80,22 @@ assert(shaderEntry.includes(createHash('sha256').update(shaders).digest('hex').s
 assert(!inlet.includes(gpuEntry))
 const { modules, programs, required } = JSON.parse(shaders)
 const all = Object.values(programs)
+const diagnosticEntry = gpuBundle.toString().match(/\/(gpu\/island-diag-[a-f0-9]{16}\.json)/)?.[1]
+assert(diagnosticEntry && extra.includes(diagnosticEntry))
+const diagnosticBytes = await readFile('dist/' + diagnosticEntry)
+assert(diagnosticEntry.includes(createHash('sha256').update(diagnosticBytes).digest('hex').slice(0,16)))
+const diagnostic = JSON.parse(diagnosticBytes)
+assert(shaderEntry.includes(diagnostic.baseHash))
+assert.equal(diagnostic.baseModules, modules.length)
+assert.equal(Object.keys(diagnostic.programs).length,8)
+assert(Object.keys(diagnostic.programs).every(key => !Object.hasOwn(programs,key)))
+const diagnosticModules = modules.concat(diagnostic.modules)
+const diagnosticPrograms = Object.values(diagnostic.programs)
+assert.equal(diagnosticPrograms.filter(p=>p.separateSea).length,4)
+const diagnosticRequired = textureRequirements(diagnosticPrograms)
+for (const [key,maximum] of Object.entries(diagnosticRequired)) assert(maximum <= required[key])
+for (const p of diagnosticPrograms)
+  assert(diagnosticModules[p.vertex].includes('@vertex') && diagnosticModules[p.fragment].includes('@fragment'))
 assert.deepEqual(required, textureRequirements(all))
 // Only the fallback has to fit the guaranteed WebGPU defaults.
 const portable = textureRequirements(all.filter((p) => !p.separateSea))
@@ -128,7 +144,7 @@ for (const ext of ['js', 'wasm']) {
   const src = await readFile('node_modules/three/examples/jsm/libs/basis/basis_transcoder.' + ext)
   assert(src.equals(await readFile('dist/' + name)), name)
 }
-assert.equal(extra.length, 11, 'unexpected public files')
+assert.equal(extra.length, 12, 'unexpected public files')
 const digest = createHash('sha256')
 for (const f of shipped)
   digest.update(f + '\0').update(

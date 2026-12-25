@@ -34,4 +34,10 @@ vec3 bedLight(ivec2 pixel,float baseDepth,vec3 direct){
  vec2 uv=(vec2(pixel)+.5)/size;
  return localLight(texelFetch(under,pixel,0),uv,baseDepth,direct);
 }
+#ifdef SEA_PROFILE_BED_LIGHT
+// Diagnostic only: bypass the lighting reconstruction, never the shared pixel.
+vec3 rawBedLight(ivec2 pixel){
+ return readLight(texelFetch(under,pixel,0).rgb);
+}
+#endif
 `
