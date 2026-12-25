@@ -15,12 +15,74 @@ export function crestScale(elevation) {
   return 1 - 0.54 * smooth(133, 153, elevation)
 }
 
+// Sea grape (Coccoloba uvifera): one leathery, round-to-transverse blade on
+// a short stout petiole, not a narrow folded leaf attached directly to wood.
+// Flora of North America: https://efloras.org/florataxon.aspx?flora_id=1&taxon_id=220003077
+// Five rows enclose the actual painted blade. Dropping the unused end
+// centres pays for the petiole: still 16 triangles, using the same atlas.
+function seaGrapeBlade(reverse) {
+  const p = [],
+    uv = [],
+    colors = [],
+    breeze = [],
+    index = []
+  const socket = 0.03,
+    petiole = 0.055
+  function vertex(x, y, z, u, v, shade, wind) {
+    p.push(x, y, z)
+    uv.push((1 + (reverse ? 1 - u : u)) * 0.5, v * 0.5)
+    colors.push(shade, shade, shade)
+    breeze.push(wind)
+    return p.length / 3 - 1
+  }
+  // Half widths include a gutter around the alpha edge at every height.
+  const strips = [
+    [0, 0.11],
+    [socket, 0.245],
+    [0.31, 0.489],
+    [0.74, 0.443],
+    [1, 0.14],
+  ]
+  let prior
+  for (const [row, [v, half]] of strips.entries()) {
+    const x = v - socket
+    const columns = row === 0 || row === strips.length - 1 ? [-half, half] : [-half, 0, half]
+    const next = columns.map((z) => {
+      // Broad shoulders rise beside the midrib; some leathery margins roll
+      // under slightly. Reverse plates vary in cup as well as torsion.
+      const width = Math.abs(z) / half
+      const rise = (reverse ? -0.019 : 0.038) * width * Math.sin(PI * v)
+      const y = -0.125 * x * x + rise + (reverse ? -0.105 : 0.09) * x * z
+      const wind = Math.min(1, 0.8 * (x * x + z * z))
+      return vertex(x + petiole, y, z, 0.5 + z, v, 0.87 + 0.16 * v, wind)
+    })
+    if (prior) {
+      const [a, b, c] = prior, [d, e, f] = next
+      if (c === undefined) index.push(a, b, e, a, e, d, b, f, e)
+      else if (f === undefined) index.push(a, b, d, b, e, d, b, c, e)
+      else index.push(a, b, e, a, e, d, b, c, f, b, f, e)
+    }
+    prior = next
+  }
+  // Reuse the red midrib texels. The far end lies inside the lamina,
+  // and the near end is fixed to the existing branch pick in the wind.
+  const a = vertex(0, 0, 0, 0.5, socket, 0.84, 0)
+  const b = vertex(0, 0, 0.013, 0.502, socket, 0.84, 0)
+  const c = vertex(petiole + 0.004, 0, 0, 0.5, socket + 0.01, 0.9, 0)
+  const d = vertex(petiole + 0.004, 0, 0.013, 0.502, socket + 0.01, 0.9, 0)
+  index.push(a, b, c, b, d, c)
+  const g = geometry(p, index, uv, colors)
+  g.setAttribute('breeze', new Float32BufferAttribute(breeze, 1))
+  return g
+}
+
 // Each tile uses the same orientation as the original drawing. The
 // attachment of the peltate leaf is well inside its outline. Put a vertex
 // there so wind never separates the radiating veins from the petiole.
 export function ridgeLeaf(tile, reverse) {
+  if (tile === 1) return seaGrapeBlade(reverse)
   const blade = tile === 0
-  const foot = blade ? 0.38 : tile === 1 ? 0.03 : 0.02
+  const foot = blade ? 0.38 : 0.02
   const rows = blade ? [0, 0.19, foot, 0.69, 0.88, 1] : [0, foot, 0.42, 0.78, 1]
   const columns = blade ? 4 : 2
   const positions = [],
@@ -35,7 +97,7 @@ export function ridgeLeaf(tile, reverse) {
         z = u - 0.5
       const tip = x * x + z * z
       const rib = (blade ? -0.29 : -0.19) * x * x
-      const fold = (tile === 1 ? 0.15 : -0.19) * Math.abs(z)
+      const fold = -0.19 * Math.abs(z)
       const twist = (reverse ? -0.26 : 0.21) * x * z
       const i = positions.length / 3
       positions.push(x, rib + fold + twist, z)
@@ -181,7 +243,7 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
         young && grape
           ? [1.59, 0.65, 0.44]
           : [value * range(0.84, 1.08), value, value * range(0.89, 1.15)]
-      const width = length * (pioneer ? 1 : grape ? 0.94 : 0.75) * range(0.9, 1.06)
+      const width = length * (pioneer ? 1 : grape ? 1.22 : 0.75) * range(0.9, 1.06)
       env.batch(id, leaf, p.x, p.y, p.z, length, length, width, -a, tint, true, grape, pitch)
     }
 

@@ -34,6 +34,71 @@ function petiole(start, steps, indices, section, vertex) {
   for (let i = 1; i < sides - 1; i++) indices.push(end, end + i + 1, end + i)
 }
 
+// Ground arrowleaf: the two basal lobes of a sagittate blade have separate
+// posterior ribs; they join the anterior midrib at the end of the petiole.
+// Xanthosoma habit reference: Flora of Australia, vol. 50 (Christmas Island).
+// Pixel stations on the existing 1024px quequeste plate, with filtering gutters.
+// Separate strips on the first two rows leave the open sinus genuinely empty.
+const arrowleafRows = [
+  [0.5, 61, 118, 276, 795, 989, 1020],
+  [145, 58, 253, 463, 575, 825, 1015],
+  [350, 66, 377, 525, 679, 990],
+  [394, 64, 360, 526, 704, 990],
+  [625, 67, 320, 543, 754, 957],
+  [833, 250, 414, 558, 674, 808],
+  [1023.5, 513, 546, 565, 582, 616],
+]
+
+function arrowleafBlade(start, indices, vertex, reach, rise, span, tilt, curl, roll, age) {
+  const jointY = 394
+  const rowIds = []
+  for (const [y, ...xs] of arrowleafRows) {
+    const v = y / 1024
+    const t = (y - jointY) / 1024
+    const mid = y < jointY ? 526 : 526 + (39 * (y - jointY)) / (1024 - jointY)
+    const pitch = tilt - (t > 0 ? (0.65 + 0.32 * age) * t : 0)
+    const ids = []
+    for (const [i, px] of xs.entries()) {
+      const side = (px - mid) / 512
+      const abs = Math.abs(side)
+      // Sink each basal rib below its two flanks. Beyond the junction both
+      // halves fold about the single midrib; the older free tips hang down.
+      const back = Math.max(0, -t) / (jointY / 1024)
+      const rib = i === 1 || i === xs.length - 2 ? 1 : 0
+      const fold =
+        span *
+        (0.16 * abs - 0.23 * abs * abs +
+          back * ((0.09 + 0.2 * roll * Math.sign(side)) * abs - 0.11 * rib) +
+          side * (roll + curl * t) * 0.4)
+      ids.push(start++)
+      vertex(
+        reach + span * t * Math.cos(pitch) - Math.sin(pitch) * fold,
+        rise + span * t * Math.sin(pitch) + Math.cos(pitch) * fold,
+        side * span * 0.35 + curl * t * t * span * 0.26,
+        px / 1024,
+        v,
+        0.82 + 0.2 * v,
+        0.19 + 0.58 * Math.abs(t) + 0.24 * abs,
+      )
+    }
+    rowIds.push(ids)
+  }
+  for (let j = 1; j < rowIds.length; j++) {
+    const prev = rowIds[j - 1]
+    const next = rowIds[j]
+    // Treat each half as a strip of two quads. At the fork both strips
+    // share the same midrib vertex, not an overlapping transparent seam.
+    for (const side of [0, 1]) {
+      const a = side ? prev.length - 3 : 0
+      const b = side ? next.length - 3 : 0
+      for (let k = 0; k < 2; k++) {
+        const p = a + k, q = b + k
+        indices.push(prev[p], next[q], next[q + 1], next[q + 1], prev[p + 1], prev[p])
+      }
+    }
+  }
+}
+
 export function aroid(climbing, variant) {
   const random = rng(40713 + 2139 * variant + (climbing ? 349 : 0))
   const position = [],
@@ -55,7 +120,7 @@ export function aroid(climbing, variant) {
     const tilt = climbing ? -0.49 - 0.39 * random() : 0.87 - 1.2 * age
     const plate = variant % 2
     // Anchor in solid tissue just past the basal sinus on each plate.
-    const joint = climbing ? (plate ? 235 / 860 : 151 / 610) : 0.385
+    const joint = plate ? 235 / 860 : 151 / 610
     const curl = (random() - 0.5) * 0.81,
       roll = (random() - 0.5) * 0.43
     function vertex(x, y, z, u, v, brightness, wind) {
@@ -81,8 +146,11 @@ export function aroid(climbing, variant) {
       ],
       vertex,
     )
-    const cols = climbing ? 8 : 4,
-      rows = climbing ? 10 : 6
+    if (!climbing) {
+      arrowleafBlade(position.length / 3, indices, vertex, reach, rise, span, tilt, curl, roll, age)
+      continue
+    }
+    const cols = 8, rows = 10
     for (let row = 0; row <= rows; row++) {
       const v = row <= 2 ? (joint * row) / 2 : joint + ((1 - joint) * (row - 2)) / (rows - 2)
       const t = v - joint
@@ -90,7 +158,7 @@ export function aroid(climbing, variant) {
       for (let col = 0; col <= cols; col++) {
         const u = col / cols,
           side = 2 * u - 1
-        const across = side * span * (climbing ? 0.49 : 0.35)
+        const across = side * span * 0.49
         // The two lobes cup behind the petiole. Roll the margins under
         // along the midrib and let the two edges twist independently.
         const fold =
@@ -104,7 +172,7 @@ export function aroid(climbing, variant) {
           reach + span * t * Math.cos(pitch) - Math.sin(pitch) * fold,
           rise + span * t * Math.sin(pitch) + Math.cos(pitch) * fold,
           across + curl * t * t * span * 0.26,
-          climbing ? 0.5 * (plate + 0.014 + 0.98 * u) : 0.025 + 0.974 * u,
+          0.5 * (plate + 0.014 + 0.98 * u),
           0.002 + 0.996 * v,
           0.82 + 0.2 * v,
           0.19 + 0.58 * Math.abs(t) + 0.24 * Math.abs(side),
