@@ -1398,6 +1398,10 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     supportsTileBatches(renderer) ? plane : null,
     192,
     seaColumn,
+    // Reject a union of nearby static tile bounds first. The detail
+    // selector still checks every surviving tile's refined flag; a
+    // rejected enclosing box cannot contain a visible child.
+    true,
   )
   const waterScene = new T.Scene()
   const copy = new T.Mesh(

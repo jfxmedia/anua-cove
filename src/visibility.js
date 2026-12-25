@@ -188,7 +188,8 @@ export function tileIndex(
   batchMesh = null,
   maxTriangles = Infinity,
   column = null,
-  // Caustics and the refined sea require custom per-tile metadata.
+  // Group bounds only reject; the frustum still checks each surviving
+  // tile with its own metadata (including the refined sea flag).
   groupScenery = false,
   cell = null,
 ) {

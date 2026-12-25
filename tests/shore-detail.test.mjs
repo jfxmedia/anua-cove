@@ -3,7 +3,7 @@ import test from 'node:test'
 import * as T from 'three'
 import { grid as seaGrid } from '../src/geometry.js'
 import { seaAxes, seaColumn } from '../src/water.js'
-import { land } from '../src/coast.js'
+import { land, inset } from '../src/coast.js'
 import { shoreWindowMotion } from '../src/shore-window.js'
 import { shoreMesh } from '../src/shore-mesh.js'
 import { StoneProfile } from '../src/rock-contact.js'
@@ -319,4 +319,78 @@ test('the same moving solve refines long ocean spans without seams or changing t
       (u.length - 1) * (v.length - 1) * 6,
     )
   }
+})
+
+test('hierarchical sea tile rejection keeps exact resident spans and refinements at the reported beach and outer coasts', () => {
+  const { xs, zs } = seaAxes(false)
+  const source = seaGrid(xs, zs, () => 0, (x, z) =>
+    z <= 5 || (z <= 19 && x > 1.8 && x < 12.9) || inset(x, z) < 8)
+  const { position, normal } = source.attributes
+  for (let i = 0; i < position.count; i++) {
+    normal.setXYZ(i, 0, land(position.getX(i), position.getZ(i)), 0)
+    position.setY(i, (i % xs.length + 3 - Math.floor(i / xs.length) % 3) % 3)
+  }
+  source.setAttribute('bedProfile', normal)
+  source.deleteAttribute('normal')
+  function setup(grouped) {
+    const g = source.clone(), mesh = new T.Mesh(g), detail = shoreMesh(g, undefined, xs.length)
+    const tiles = tileIndex(g, 2.2, (box, ...args) => {
+      box.min.y = -1.1
+      box.max.y = 1.1
+      detail.register(box, ...args)
+      return box
+    }, mesh, 192, seaColumn, grouped)
+    return { g, mesh, detail, tiles }
+  }
+  const baseline = setup(false), grouped = setup(true)
+  const camera = new T.PerspectiveCamera(84, 360 / 650, .035, 425)
+  const f = new T.Frustum()
+  function select(s, origin, all = false) {
+    let calls = 0
+    const view = {
+      intersectsBox(box) {
+        calls++
+        return all || f.intersectsBox(box)
+      },
+    }
+    const volume = s.detail.select(view, origin, camera.position, false)
+    s.tiles.select(volume)
+    const { g, mesh, detail } = s
+    return {
+      calls,
+      spans: [
+        ...mesh._multiDrawStarts.subarray(0, mesh._multiDrawCount),
+        ...mesh._multiDrawCounts.subarray(0, mesh._multiDrawCount),
+      ],
+      count: g.drawRange.count,
+      refined: detail.mesh.visible ? detail.mesh.geometry.drawRange.count : 0,
+    }
+  }
+  let oldChecks = 0, newChecks = 0
+  const poses = [
+    [-5.83, 2.27, -.888, -.292], [-3.8, 1.3, .31, -.81],
+    [-4, 1, .3, -.8], [-11.83, -1.56, -1.093, -.745],
+    [11.58, -.52, .16, -.82], [-2.3, -6, -.25, -1.02],
+    [0, -14, 0, .05], [-42, 17, 1.3, -.5], [42, 20, -1.4, -.3],
+    [0, 65, Math.PI, -.35], [600, -219.5, 1.1, -.4], [-5.83, 2.27, -.888, -.292],
+  ]
+  for (const [x, z, yaw, pitch] of poses) {
+    camera.position.set(x, land(x, z) + 1.62, z)
+    camera.rotation.set(pitch, yaw, 0, 'YXZ')
+    camera.updateMatrixWorld()
+    f.setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse))
+    const origin = Math.abs(x) > 17 || z > 20 ? { x: x - 3.75, y: z - 3.75 } : null
+    const a = select(baseline, origin), b = select(grouped, origin)
+    assert.deepEqual(a.spans, b.spans)
+    assert.equal(a.count, b.count)
+    assert.equal(a.refined, b.refined)
+    oldChecks += a.calls
+    newChecks += b.calls
+  }
+  assert(newChecks < oldChecks * .3, 'skip offscreen groups before individual tile checks')
+  // Startup and unrestricted render views must still include every span.
+  const a = select(baseline, null, true), b = select(grouped, null, true)
+  assert.deepEqual(a.spans, b.spans)
+  assert.equal(a.count, b.count)
+  assert.equal(a.refined, b.refined)
 })
