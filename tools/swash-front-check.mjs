@@ -408,7 +408,8 @@ export async function checkSwashFront(page) {
     assert(wet >= drained && crown >= thin && wet >= crown && drained >= thin)
     if (i < 25) assert(wet === 0 && crown === 0)
     if (i === 64) assert(wet === 1 && crown > 0.3 && drained === 0)
-    if (i > 118) assert(thin === 1 && wet === 1)
+    // The spent single layer retains its physical light transmission.
+    if (i > 118) assert(Math.abs(thin - (0.44 + 0.56 * smooth((0.24 - 0.04) / (0.45 - 0.04)))) < 1e-5 && wet === 1)
     const [depth, impact, raft, spent] = rows[17].slice(i * 4, i * 4 + 4)
     assert(depth <= spent && spent <= impact && raft > spent)
     if (!i) assert(depth === 0 && impact === spent)
@@ -421,8 +422,11 @@ export async function checkSwashFront(page) {
     if (i >= 95) assert.equal(caught, 0)
     if (i > 0) assert(caught <= rows[18][4 * i - 4])
     const [opening, hollow, wall, ridge] = rows[19].slice(i * 4, i * 4 + 4)
-    if (i <= 15) assert(opening === 0 && hollow === 0 && wall === 1 && ridge > 0.75)
-    if (i >= 100) assert(Math.abs(opening - 0.36) < 1e-5 && Math.abs(wall - opening) < 1e-5)
+    // The partially drained layer transmits light even at a resolved wall.
+    // At coarse resolution both ranks converge to the attenuated area coverage.
+    const scatter = 0.44 + 0.56 * smooth((0.36 - 0.04) / (0.45 - 0.04))
+    if (i <= 15) assert(opening === 0 && hollow === 0 && Math.abs(wall - scatter) < 1e-5 && ridge > 0.75)
+    if (i >= 100) assert(Math.abs(opening - 0.36 * scatter) < 1e-5 && Math.abs(wall - opening) < 1e-5)
     const [fast, slow, receding, still] = rows[20].slice(i * 4, i * 4 + 4)
     assert(receding === 0 && still === 0 && fast >= slow)
     if (i > 0) assert(fast >= rows[20][4 * i - 4])

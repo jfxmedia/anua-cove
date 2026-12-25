@@ -296,9 +296,13 @@ try {
   if (timer) {
     for (const name of ['scenery', 'sea', 'exposure', 'compaction'])
       assert(Number.isFinite(timer.values[name]), name + ' timing')
-    const { compaction, ...passes } = timer.values
+    // These are aliases of timestamp pairs already included in their
+    // owning passes. Still verify their bounds, but never add them twice.
+    const { compaction, seaRaster, seaBreaker = 0, ...passes } = timer.values
     const sum = Object.values(passes).reduce((a, b) => a + b, 0)
     assert(compaction >= 0 && compaction <= sum)
+    assert(Number.isFinite(seaRaster) && seaRaster >= 0 && seaBreaker >= 0)
+    assert(seaRaster + seaBreaker <= passes.sea + 1e-6)
     if (touch) assert(Math.abs(sum - timer.total) < 1e-6)
     console.log('Timestamp samples', Object.keys(timer.values))
   }

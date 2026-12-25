@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mirrorHeight } from '../src/reflection.js'
+import { mirrorHeight, reflectionGLSL } from '../src/reflection.js'
 import { head, section } from '../src/spring-layout.js'
 
 test('the mirror tracks the resting surface from the sea to the raised spring', () => {
@@ -23,5 +23,36 @@ test('moving across the curved banks never jumps the reflected camera to sea lev
       last = h
     }
     assert.equal(last, 0)
+  }
+})
+
+
+test('shallow mirror confidence reuses both existing reads and keeps the ground path and border intact', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const shader=reflectionGLSL.slice(reflectionGLSL.indexOf('vec4 coastReflection('),reflectionGLSL.indexOf('float waterFresnel('))
+  assert.equal([...shader.matchAll(/textureLod\(source,/g)].length,2)
+  assert(shader.indexOf('if(valid<=0.)return vec4(0.);')<shader.indexOf('vec4 hitSample=textureLod(source,'))
+  assert.match(shader,/float uncertain=smoothstep\(\.02,\.12,abs\(hitSample\.a-a\)\);/)
+  assert.match(shader,/rgb=mix\(rgb,readLight\(originSample\.rgb\),guard\*uncertain\*originValid\)/)
+  const water=await readFile(new URL('../src/water.js',import.meta.url),'utf8')
+  const ground=await readFile(new URL('../src/surfaces.js',import.meta.url),'utf8')
+  assert.match(water,/float guard=phoneEffects\?\(1\.-smoothstep\(\.06,\.23,column\)\):0\.;/)
+  assert.match(ground,/coastReflection\(sandReflection,mirrorVP,pos,refl,blur,0\.\)/)
+})
+
+test('confidence is continuous, bounded and vanishes in deep or consistent reflection', () => {
+  const smooth=(lo,hi,x)=>{const t=Math.max(0,Math.min(1,(x-lo)/(hi-lo)));return t*t*(3-2*t)}
+  const alpha=z=>z/(z+8)
+  const fallback=(column,origin,hit,valid=1,phone=true)=>
+    (phone?1-smooth(.06,.23,column):0)*smooth(.02,.12,Math.abs(alpha(origin)-alpha(hit)))*valid
+  assert.equal(fallback(.045,3,3),0)
+  assert.equal(fallback(.045,3,100,0),0)
+  assert.equal(fallback(.045,3,100,1,false),0)
+  assert.equal(fallback(.23,3,100),0)
+  assert.equal(fallback(.045,3,100),1)
+  assert(fallback(.1,3,10)>0&&fallback(.1,3,10)<1)
+  for(let depth=.001;depth<.35;depth+=.001){
+    assert(fallback(depth,3,100)<=fallback(depth-.001,3,100)+1e-12)
+    assert(Math.abs(fallback(depth,3,100)-fallback(depth-.001,3,100))<.01)
   }
 })
