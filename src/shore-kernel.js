@@ -3,7 +3,57 @@ import { coastWorker } from './shore-worker.js'
 import { bankCapacity, parcelStride } from './foam-bank.js'
 import { binary } from './shore-binary.js'
 import { waveTrain, waveClock, waveStride, waveFrameLength } from './surf.js'
-import { smooth } from './coast.js'
+import { clamp, smooth } from './coast.js'
+
+// Fixed basin links stay valid for the life of this kernel; the roaming
+// grid has a separate moving mapping. Cache the spring's interpolation
+// stencil as well as its indices, rather than deriving it on each dispatch.
+export function fixedBoundary(pool, stream, cells, state) {
+  const table = [], indices = [], stencil = []
+  const { waterline, shear, model: { u, v, c } } = pool
+  for (let id = 0; id < cells.length; id++) {
+    const cell = cells[id]
+    if (cell.basin !== pool || !cell.blend) continue
+    indices.push(id)
+    table.push(id * 7, cell.poolIndex, cell.blend)
+    if (stream) {
+      // Exactly Spring.sample's clamped, cell-centred coordinates.
+      const a = clamp((cell.x - pool.bounds.left) / pool.dx - 0.5, 0, pool.w - 1.0001)
+      const b = clamp((cell.z - pool.bounds.south) / pool.dx - 0.5, 0, pool.h - 1.0001)
+      stencil.push((a | 0) + pool.w * (b | 0), a - (a | 0), b - (b | 0))
+    }
+  }
+  const sites = new Float64Array(table), samples = new Float64Array(stencil), w = pool.w
+  function gather(input, offset) {
+    // Transport swaps the spring's foam buffers, so resolve this reference
+    // at the start of every gather. All other field views are permanent.
+    const foam = stream ? pool.foam : c
+    for (let j = 0; j < sites.length; j += 3) {
+      const k = sites[j], at = sites[j + 1]
+      let h = waterline[at]
+      if (stream) {
+        const i = samples[j], x = samples[j + 1], z = samples[j + 2], row = i + w
+        h = (1 - z) * (waterline[i] + (waterline[i + 1] - waterline[i]) * x) +
+          z * (waterline[row] + (waterline[row + 1] - waterline[row]) * x)
+      }
+      if (input) {
+        input[offset++] = h
+        input[offset++] = shear[at]
+        input[offset++] = u[at]
+        input[offset++] = v[at]
+        input[offset++] = foam[at]
+      } else {
+        state[k] += (h - state[k]) * sites[j + 2]
+        state[k + 3] = shear[at]
+        state[k + 4] = u[at]
+        state[k + 5] = v[at]
+        state[k + 6] = foam[at]
+      }
+    }
+    return offset
+  }
+  return { gather, indices: new Uint32Array(indices) }
+}
 
 // One fixed memory per loaded coast. Texture images, spray and the solver all
 // use the same typed views. No copying the full survey across the JS/Wasm
@@ -226,51 +276,7 @@ export function shoreKernel(s) {
     }
   }
   // The mapping between the three local grids and the coast never moves.
-  // Gather by basin in flat tables so the hot loop reads consecutive data
-  // instead of walking the graph of shoreline cells for each swash tick.
-  const connections = [s.pool, s.sand, s.spring].map((pool) => {
-    const stream = pool === s.spring
-    const table = [], indices = []
-    for (let id = 0; id < cells.length; id++) {
-      const cell = cells[id]
-      if (cell.basin !== pool || !cell.blend) continue
-      indices.push(id)
-      table.push(id * 7, cell.poolIndex, cell.blend)
-      if (stream) table.push(cell.x, cell.z)
-    }
-    const sites = new Float64Array(table)
-    const {
-      waterline,
-      shear,
-      model: { u, v, c },
-    } = pool
-    function gather(input, offset) {
-      // The spring swaps foam buffers on transport. Its surface is sampled
-      // between grid points, while both tidal grids align with the survey.
-      const foam = stream ? pool.foam : c
-      for (let j = 0; j < sites.length; ) {
-        const k = sites[j++],
-          at = sites[j++],
-          weight = sites[j++]
-        const h = stream ? pool.sample(waterline, sites[j++], sites[j++]) : waterline[at]
-        if (input) {
-          input[offset++] = h
-          input[offset++] = shear[at]
-          input[offset++] = u[at]
-          input[offset++] = v[at]
-          input[offset++] = foam[at]
-          continue
-        }
-        state[k] += (h - state[k]) * weight
-        state[k + 3] = shear[at]
-        state[k + 4] = u[at]
-        state[k + 5] = v[at]
-        state[k + 6] = foam[at]
-      }
-      return offset
-    }
-    return { gather, indices: new Uint32Array(indices) }
-  })
+  const connections = [s.pool, s.sand, s.spring].map((pool) => fixedBoundary(pool, pool === s.spring, cells, state))
   s.enableWorker = (schedule) => {
     if (s.parallel || typeof Worker === 'undefined') return
     const factory = schedule === 'pipeline' ? surveyWorker : coastWorker
