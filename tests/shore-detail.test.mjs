@@ -4,7 +4,7 @@ import * as T from 'three'
 import { grid as seaGrid } from '../src/geometry.js'
 import { seaAxes, seaColumn } from '../src/water.js'
 import { land, inset } from '../src/coast.js'
-import { shoreWindowMotion } from '../src/shore-window.js'
+import { shoreHeightCache, shoreWindowMotion } from '../src/shore-window.js'
 import { shoreMesh } from '../src/shore-mesh.js'
 import { StoneProfile } from '../src/rock-contact.js'
 import { tileIndex } from '../src/visibility.js'
@@ -393,4 +393,23 @@ test('hierarchical sea tile rejection keeps exact resident spans and refinements
   assert.deepEqual(a.spans, b.spans)
   assert.equal(a.count, b.count)
   assert.equal(a.refined, b.refined)
+})
+
+test('shore searches reuse exact world heights across walking, reversals and distant jumps', () => {
+  let calls = 0
+  const sample = shoreHeightCache((x, z) => { calls++; return land(x,z) })
+  const read = (x, z, radius) => {
+    const begin = calls
+    for (let j = -radius; j <= radius; j++) for (let i = -radius; i <= radius; i++)
+      assert.equal(sample(x+i, z+j), land(x+i,z+j))
+    return calls - begin
+  }
+  assert.equal(read(600,-219,16),1089)
+  assert.equal(read(600,-219,14),0)
+  assert.equal(read(601,-219,16),33)
+  assert.equal(read(601,-220,16),33)
+  assert.equal(read(600,-219,16),65)
+  assert.equal(read(-600,-219,16),1089)
+  assert.equal(read(-599,-219,16),33)
+  assert.equal(read(600,-219,16),1089)
 })

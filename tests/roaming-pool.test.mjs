@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
 import { TidePool } from '../src/tide-pool.js'
+import { shoreWindowMotion } from '../src/shore-window.js'
+import { Vector2 } from 'three'
 import { shoreWindow } from '../src/wave-layout.js'
 import { swellTest } from './swell-fixture.mjs'
 
@@ -191,4 +193,77 @@ swellTest('wet sand and stranded air stay on the same bed cells through scrollin
     assert(sand.fields.every(a => a.every(value => value === 0)))
     p.dispose()
   }
+})
+
+swellTest('a short shoreline reversal remembers departed wet sand and decays foam without reviving water mass', () => {
+  for (const compact of [false, true]) {
+    const p = grid(596.25, -223.25, compact)
+    p.advance(2)
+    const sand = p.sandHistory
+    // Use a real non-solid bed cell on the strip that will scroll out.
+    const i = p.w * 24 + 2
+    const { left, south } = p.bounds
+    const x = left + 2.5 * p.dx, z = south + 24.5 * p.dx
+    assert.equal(p.solid[i], 0)
+    p.model.depth[i] = .02
+    p.waterline[i] = .08
+    p.model.c[i] = .5
+    sand.update(p, 1)
+    assert.equal(sand.wet[i], 1)
+    assert(sand.foam[i] > .4)
+    const original = sand.fields.map(a => a[i])
+    p.move(left + .5, south, 2)
+    assert.equal(p.index(x, z), -1)
+    // Advance history time without visiting the departed cells.
+    p.time += .5
+    sand.update(p, 1)
+    p.move(left, south, 2.5)
+    const j = p.index(x, z)
+    assert.equal(j, i)
+    assert(Math.abs(sand.wet[j] - original[0] * Math.exp(-.5 / 16.5)) < 1e-6)
+    assert(Math.abs(sand.film[j] - original[1] * Math.exp(-.5 * 1.24)) < 1e-6)
+    assert(Math.abs(sand.foam[j] - original[3] * Math.exp(-.5 / 1.17)) < 1e-6)
+    assert(Math.abs(sand.high[j] - (original[2] - .0075)) < 1e-6)
+    assert.equal(p.model.c[j], 0, 'optical residue must not reintroduce transported air')
+    assert(sand.recent.size <= sand.capacity)
+    p.move(-4, 61, 3)
+    assert.equal(sand.recent.size, 0, 'teleport clears recent history')
+    p.dispose()
+  }
+})
+
+swellTest('a real outer beach sleeps and wakes with its recent optical history, but never stale fluid', () => {
+  const pool = grid(596.25, -223.25)
+  const s = { w: 0, h: 0, cells: [], pages: 0, roaming: pool, surfOrigin: new Vector2(10000,10000) }
+  const motion = shoreWindowMotion(s)
+  const beach = { x: 600, z: -219.276 }
+  assert(motion.advance(beach, 2))
+  const sand = pool.sandHistory
+  const i = pool.base.findIndex((y,j)=>y>.16 && y<.32 && !pool.solid[j] && pool.weight[j]===1)
+  assert(i>=0)
+  const { left, south } = pool.bounds
+  const x = left + (i % pool.w + .5)*pool.dx
+  const z = south + (Math.floor(i/pool.w) + .5)*pool.dx
+  pool.model.depth[i] = 0
+  sand.update(pool, 1)
+  sand.wet[i] = .9
+  sand.film[i] = .7
+  sand.high[i] = .18
+  sand.foam[i] = .5
+  const at = sand.time
+  assert(!motion.advance({ x: 600, z: 120 }, 2.5))
+  assert(!s.windowActive && sand.recent.size>0)
+  assert(sand.fields.every(field=>field.every(value=>value===0)))
+  assert(motion.advance(beach, 5))
+  const j = pool.index(x,z)
+  assert(j>=0)
+  const dt = 5-at
+  assert(Math.abs(sand.wet[j]-.9*Math.exp(-dt/16.5))<1e-6)
+  assert(Math.abs(sand.film[j]-.7*Math.exp(-dt*1.24))<1e-6)
+  assert(Math.abs(sand.foam[j]-.5*Math.exp(-dt/1.17))<1e-6)
+  assert(pool.model.c[j]===0)
+  assert(!motion.advance({ x: 600, z: 120 }, 5.1))
+  motion.reset()
+  assert.equal(sand.recent.size,0)
+  pool.dispose()
 })
