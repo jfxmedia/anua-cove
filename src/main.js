@@ -14,6 +14,7 @@ import {
   saveReflections,
 } from './resolution.js'
 import { waterSettings } from './quality.js'
+import { readSeaProfile } from './sea-profile.js'
 import { bindWaterLayers } from './water-layers.js'
 import { shoreSchedule } from './shore-worker.js'
 import { clearWave, sendWave } from './sets.js'
@@ -66,7 +67,8 @@ async function main() {
     progress.value = value
   }
   // Check for an adapter before starting the large asset downloads.
-  const startRenderer = await prepareGpuRenderer(canvas, showFailure, pc)
+  const seaProfile = globalThis.anuaFiles ? null : readSeaProfile(params, touch, pc)
+  const startRenderer = await prepareGpuRenderer(canvas, showFailure, pc, seaProfile)
   let storage
   try {
     if (!params.has('verify')) storage = window.localStorage
@@ -92,7 +94,7 @@ async function main() {
   // Explicit handheld diagnostic only; do not change saved graphics preferences or PC.
   const spatial = !pc && touch && params.get('upscale') === 'spatial'
   const view = createView(renderer, loaded, params.get('temporal') === '1', touch,
-    !pc && params.get('msaa') === '1', spatial)
+    !pc && params.get('msaa') === '1', spatial, seaProfile)
   stage('Preparing the coast', 70)
   await new Promise(requestAnimationFrame)
   // Every full-island entry uses the same launch defaults, including old study bookmarks.
@@ -258,7 +260,8 @@ async function main() {
       detail,
     )
     $('internal').textContent = detail + ' · ' + percent + '% · ' + resolution() +
-      (view.spatialActive ? ' · Upscale spatial' : '')
+      (view.spatialActive ? ' · Upscale spatial' : '') +
+      (view.seaProfile ? ' · Sea diagnostic ' + view.seaProfile : '')
     $('resolution').textContent = 'Three.js · ' + api + ' · ' + resolution()
     frames.length = 0
   }
@@ -465,6 +468,7 @@ async function main() {
       outputResolution: pixels.outputWidth + ' × ' + pixels.outputHeight,
       samples: view.samples,
       ...(view.spatialActive && { upscale: 'spatial' }),
+      ...(view.seaProfile && { seaProfile: view.seaProfile }),
       walkNumber: ++completedWalks,
       foregroundSeconds: run.foregroundSeconds,
       browser: navigator.userAgent,
@@ -558,6 +562,7 @@ async function main() {
       ' · ' +
       resolution() +
       (lastRun.upscale === 'spatial' ? ' · Upscale spatial' : '') +
+      (lastRun.seaProfile ? ' · Sea diagnostic ' + lastRun.seaProfile : '') +
       ' · ' +
       api +
       '<br>' +

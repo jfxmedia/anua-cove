@@ -13,7 +13,7 @@ const pages = ['/', '/pc/', '/gpu/', '/water/', '/inlet/']
 const paths = (await readdir('dist', { recursive: true }))
   .filter((f) => /^(gpu|inlet|assets)[/\\](app-|island-|index-).+\.(js|css|json)$/.test(f))
   .map((f) => '/' + f.replaceAll('\\', '/'))
-assert.equal(paths.length, 4)
+assert.equal(paths.length, 5)
 await Promise.all([...pages, ...paths, '/app.webmanifest'].map(async (path) => {
   const expected = await readFile('dist' + path + (path.endsWith('/') ? 'index.html' : ''))
   const response = await fetch(origin + path, {

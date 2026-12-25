@@ -311,6 +311,7 @@ export function walkSummary(run) {
         'MSAA ' + (run.samples ? run.samples + '×' : 'off'),
         'Render ' + run.renderPercent + '%',
         ...(run.upscale === 'spatial' ? ['Upscale spatial'] : []),
+        ...(run.seaProfile ? ['Sea diagnostic ' + run.seaProfile] : []),
         'Output ' + run.outputResolution,
         (run.island ? 'Island test ' : run.cove?.motion ? 'Beach movement ' : run.cove ? 'Beach test ' : 'Walk ') + run.walkNumber,
         fixed(run.foregroundSeconds, 0) + ' s foreground before start',

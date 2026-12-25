@@ -1,4 +1,5 @@
 import { seaDefines, seaMapsGLSL } from './material-arrays.js'
+import { seaProfileDefines } from './sea-profile.js'
 import { flashField, planktonGLSL, sprayLight } from './bioluminescence.js'
 import { tileIndex, supportsTileBatches } from './visibility.js'
 import { streamLife } from './stream-life.js'
@@ -428,7 +429,7 @@ void main(){
  vec2 c=chopAt(p*1.47-drift*.71+a*.06).rg-.5;
  vec2 sparkle=chopAt(mat2(.72,-.69,.69,.72)*p*2.41-drift*.44+b*.086).gr-.5;
  vec2 localGradient=gradient;
- #ifndef MOBILE
+ #if !defined(MOBILE) && !defined(SEA_PROFILE_GRADIENT)
  // In the central grid the 7–8 cm vertex spacing already resolves
  // the 24.4 cm stencil. Fade inside the last dense metre.
  if(here<7.){
@@ -644,7 +645,11 @@ void main(){
  // Only reconstruct its nine-tap lighting while the bed contributes.
  float haze=smoothstep(1.18,5.,thickness/max(.01,bentPath))*smoothstep(.04,.65,column);
  vec3 bottom=vec3(.41,.385,.292)*air;
+ #ifdef SEA_PROFILE_BED_LIGHT
+ if(haze<1.)bottom=mix(rawBedLight(pixelCoord),bottom,haze);
+ #else
  if(haze<1.)bottom=mix(bedLight(pixelCoord,baseDepth,direct),bottom,haze);
+ #endif
  vec3 trans=exp(-min(optical,45.)*mix(vec3(.96,.479,.441),vec3(.72,.215,.167),fresh));
  vec3 lagoon=mix(vec3(.008,.229,.239),vec3(.004,.066,.128),smoothstep(.89,4.7,waterDepth));
  lagoon=mix(lagoon,vec3(.023,.313,.291),fresh);
@@ -768,6 +773,15 @@ void main(){
    gl_FragColor.rgb=meshTint(gl_FragColor.rgb,ink);
    return;
  }
+ #ifdef SEA_PROFILE_FOAM_TAIL
+ // Diagnostic only: keep the optical core and signed bed crossing, but
+ // omit the drifting surface blanket, cap relief and trapped pockets.
+ float sheet=bankCoverage(bankProfile,pos.xz-cameraPosition.xz,depthSlope,thickness,submerged,threads);
+ sheet=max(sheet,min(1.,toe.z+toe.w));
+ water=mix(bottom,water*(1.-.42*faceWindow),sheet);
+ gl_FragColor=finishWater(water,here);
+ gl_FragColor.rgb=meshTint(gl_FragColor.rgb,ink);
+ #else
  // Foam filaments break up and are carried inland, while a second field
  // records backwash. Depth differences also catch irregular vertical rock faces.
  // A thin patch of foam compresses on the leading side of a ripple,
@@ -1098,6 +1112,7 @@ void main(){
    float overlap=.14*height+.19*(1.-max(0.,view.y));
    float backing=foamBacking(max(packingAir,packedAir),density,max(foam,fringe));
    vec2 opacityScale=meanFilm(support,overlap);
+   #ifndef SEA_PROFILE_FOAM_CAPS
    if(nearFilm>.002){
      float stopped=pinnedTip*(1.-smoothstep(.0,.69,inflow))*(1.-smoothstep(.004,.012,column));
      // Keep the larger dome shoulders distinct while the fine froth
@@ -1184,6 +1199,7 @@ void main(){
      white*=filmLight;
      caps*=filmLight;
    }
+   #endif
    // A stack of overlapping films on the fresh roll scatters through
    // more than one bubble wall. The draining web is a single layer.
    opacityScale=mix(opacityScale,vec2(1.),.94*backing);
@@ -1267,6 +1283,7 @@ void main(){
  }
  gl_FragColor=finishWater(water,here);
  gl_FragColor.rgb=meshTint(gl_FragColor.rgb,ink);
+ #endif
 }`
 // About seven cells across on the dense grid. Adjacent rows can reuse
 // transformed wave vertices, and a portrait view clips narrower strips.
@@ -1304,7 +1321,7 @@ export function seaAxes(compact) {
   return { xs, zs }
 }
 
-export function ocean(u, compact, world, projection, deposit, swash, renderer, dew) {
+export function ocean(u, compact, world, projection, deposit, swash, renderer, dew, seaProfile = null) {
   const flashes = flashField(swash)
   const surf = surfContact(swash)
   u.flashUV.value.fromArray(flashes.uv)
@@ -1350,7 +1367,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     geometry,
     new T.ShaderMaterial({
       uniforms: params,
-      defines: { ...seaDefines(params), ...(compact ? { MOBILE: 1 } : {}) },
+      defines: { ...seaDefines(params), ...seaProfileDefines(seaProfile), ...(compact ? { MOBILE: 1 } : {}) },
       vertexShader: waveVert,
       fragmentShader: waveFrag,
       depthTest: true,

@@ -26,10 +26,15 @@ export default defineConfig(() => {
   const library = readFileSync('.build/island.json')
   const hash = createHash('sha256').update(library).digest('hex').slice(0, 16)
   const shaders = 'gpu/island-' + hash + '.json'
+  const diagnostics = readFileSync('.build/sea-diagnostics.json')
+  const diagnosticHash = createHash('sha256').update(diagnostics).digest('hex').slice(0, 16)
+  const diagnosticShaders = 'gpu/island-diag-' + diagnosticHash + '.json'
   const routes = ['/gpu/', '/pc/', '/water/']
   return {
     define: {
       ANUA_SHADERS: JSON.stringify('/' + shaders),
+      ANUA_SHADER_HASH: JSON.stringify(hash),
+      ANUA_SEA_DIAGNOSTICS: JSON.stringify('/' + diagnosticShaders),
       ANUA_SEA_LIMITS: JSON.stringify(JSON.parse(library).required),
     },
     build: {
@@ -50,9 +55,14 @@ export default defineConfig(() => {
             res.setHeader('Content-Type', 'application/json')
             res.end(library)
           })
+          server.middlewares.use('/' + diagnosticShaders, (_, res) => {
+            res.setHeader('Content-Type', 'application/json')
+            res.end(diagnostics)
+          })
         },
         generateBundle() {
           this.emitFile({ type: 'asset', fileName: shaders, source: library })
+          this.emitFile({ type: 'asset', fileName: diagnosticShaders, source: diagnostics })
         },
         async writeBundle({ dir }) {
           const page = await readFile(join(dir, 'index.html'), 'utf8')

@@ -10,6 +10,7 @@ import { Walker } from '../src/physics.js'
 import { createView } from '../src/renderer.js'
 import { createStudy } from '../water/study.js'
 import { shaderKey, definesFor } from '../gpu/layout.js'
+import { seaProfileVariants } from '../src/sea-profile.js'
 
 export async function catalogue() {
   const programs = new Map()
@@ -61,6 +62,8 @@ export async function catalogue() {
       record(o, defines)
       if (o.material.fragmentShader.includes('#ifdef SPATIAL_UPSCALE'))
         record(o, { ...defines, SPATIAL_UPSCALE: 1 })
+      if (o.material.fragmentShader.includes('#ifdef SEA_PROFILE_FOAM_TAIL'))
+        for (const variant of seaProfileVariants(defines)) record(o, variant)
       if (o.material.fragmentShader.includes('#ifdef SEPARATE_SEA'))
         record(o, { SEPARATE_SEA: 1, ...defines })
     })

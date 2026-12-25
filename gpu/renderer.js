@@ -10,18 +10,18 @@ import { geometryBuffers, parameters } from './buffers.js'
 import { materialPipelines } from './pipelines.js'
 import { requestIslandDevice } from './texture-limits.js'
 
-export async function prepareGpuRenderer(canvas, onError, highPerformance = false) {
+export async function prepareGpuRenderer(canvas, onError, highPerformance = false, seaProfile = null) {
   const gpu = await requestIslandDevice(
     navigator.gpu,
     highPerformance ? { powerPreference: 'high-performance' } : {},
     ANUA_SEA_LIMITS,
   )
-  const start = () => makeGpuRenderer(canvas, onError, gpu)
+  const start = () => makeGpuRenderer(canvas, onError, gpu, seaProfile)
   start.features = gpu.device.features
   return start
 }
 
-async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, expanded }) {
+async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, expanded }, seaProfile) {
   const timer = timestamps(device)
   let failure
   const lost = (message) => {
@@ -37,6 +37,21 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
   const response = await fetch(globalThis.anuaFiles?.island ?? ANUA_SHADERS)
   if (!response.ok) throw Error('Could not load the island shaders')
   const library = await response.json()
+  // Ordinary play and the full control diagnostic never download ablations.
+  // A failed experimental asset must not produce mislabeled reference timings.
+  if (seaProfile && seaProfile !== 'full') {
+    try {
+      const response = await fetch(ANUA_SEA_DIAGNOSTICS)
+      if (!response.ok) throw Error('Unavailable')
+      const diagnostics = await response.json()
+      if (diagnostics.baseHash !== ANUA_SHADER_HASH || diagnostics.baseModules !== library.modules.length)
+        throw Error('Mismatched shader library')
+      Object.assign(library.programs, diagnostics.programs)
+      library.modules.push(...diagnostics.modules)
+    } catch {
+      throw Error('Could not load sea diagnostic shaders. Remove seaProfile from the URL to play normally.')
+    }
+  }
   const images = textureStore(device, timer.writes),
     geometry = geometryBuffers(device),
     uniforms = parameters(device)
