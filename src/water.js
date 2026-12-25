@@ -17,7 +17,6 @@ import { grid, series } from './geometry.js'
 import { shoreMesh } from './shore-mesh.js'
 import { cornerGLSL, defaultLayers, meshGLSL, particleMarkers } from './water-layers.js'
 import { wavesGLSL } from './surf.js'
-import { waterGradientGLSL } from './water-gradient.js'
 import { first, uniform } from './atmosphere.js'
 import { entryProfile, stoneEntry, throwSpray } from './stone-entry.js'
 import { impactSheets } from './impact-sheets.js'
@@ -35,7 +34,6 @@ import { rng, land, inset } from './coast.js'
 const waveVert =
   cornerGLSL +
   wavesGLSL +
-  waterGradientGLSL +
   waveletGLSL +
   faceAtlasGLSL +
   lipLiftGLSL +
@@ -96,7 +94,7 @@ void main(){
  // Only the shading slope changes. Displacement and pulse stay exact.
  vec2 toEye=pos.xz-cameraPosition.xz;
  float forward=phoneEffects?smoothstep(36.,100.,dot(toEye,toEye))*smoothstep(.30,.55,wetDepth):0.;
- gradient=waterGradient(pos.xz,t,wave.x,forward);
+ gradient=surfaceGradient(pos.xz,t,wave.x,forward);
  depthSlope=gradient-bedProfile.xz;
  // Preserve the dry side of the crossing. Interpolating the clamped
  // column alone moves the waterline to the next row of vertices.
@@ -138,7 +136,6 @@ const waveFrag =
   first +
   reflectionGLSL +
   wavesGLSL +
-  waterGradientGLSL +
   facetsGLSL +
   resolveLight +
   immersionGLSL +
@@ -447,7 +444,7 @@ void main(){
        reuse=max(reuse,dense*(1.-solvedWeight)*smoothstep(.65,1.35,here));
      }
    }
-   if(reuse<1.)localGradient=mix(waterGradient(p,t,0.,0.),gradient,reuse);
+   if(reuse<1.)localGradient=mix(surfaceGradient(p,t,0.,0.),gradient,reuse);
  }
  #endif
  // Only the transition needs both slope fields. Keep the same blend

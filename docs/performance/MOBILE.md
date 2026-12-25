@@ -301,14 +301,22 @@ cost, with opaque scenery next. Device reports remain private. This pass
 keeps the 4× reference and common simulation, and attacks work inside those
 passes instead of dropping the entire screen's resolution.
 
-- In fully weighted solved western liquid regions, the sea vertex and
-  fragment slope stencil reads the same four packed height samples directly.
-  A conservative 0.123 m guard excludes seams and the full stream footprint,
-  leaving all uncertain or offshore stencil taps to the original reference
-  sampler. Over 39,000 certified stencil taps in five moving window poses
-  stayed within the required atlas; no solver or water-level changes. Outside
-  the survey, zero-weight shore/rock reads are skipped, and unused nighttime
-  shadow filtering is skipped. [Android shader profiling](https://developer.android.com/agi/frame-trace/shader-performance)
+- The sea vertex and fragment slope stencil both use the shared
+  reference water-height sampler. The earlier fully weighted direct-atlas
+  shortcut passed CPU region certification, but an S26 Ultra screenshot
+  showed a sharp rectangular optical discontinuity aligned with that
+  shortcut's sand-basin selection boundary. Reconstructing the camera
+  from stationary scenery located the corner and edge in world space.
+  Remove the duplicate path in all basins; do not blur the seam. The
+  reference sampler still returns early on fully weighted local heights,
+  and near/far gradient interpolation, reduced effects, and other
+  optimizations remain unchanged. Software WebGPU is correctness evidence
+  only; the physical phone must confirm the artifact is gone and measure
+  any performance change. [Crest water LOD notes](https://docs.crest.waveharmonic.com/Manual/Guides/SystemNotes.html)
+  similarly require continuous data transitions.
+- Outside the survey, zero-weight shore/rock reads are skipped, and unused
+  nighttime shadow filtering is skipped.
+  [Android shader profiling](https://developer.android.com/agi/frame-trace/shader-performance)
   cautions that actual texture/branch costs still depend on the device.
 - Static offshore headlands are now tiled, and only dense near-home terrain
   uses smaller culling cells. All triangle corners are included in conservative
