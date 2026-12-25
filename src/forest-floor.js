@@ -1,5 +1,6 @@
 import { Vector3 } from 'three'
 import { crossing, islandSurvey, land, rng } from './coast.js'
+import { nearestTrail } from './mountain.js'
 import { foliageBed } from './botany.js'
 const { abs, sin, cos, PI } = Math
 
@@ -9,12 +10,32 @@ export function forestFloor(env, hosts) {
   const rand = rng(80192),
     { leaf, finish } = foliageBed(env)
   const stats = { maidenhairs: 0, spikemoss: 0, litter: 0 }
-  function plant(x, z, kind, scale) {
+  function plant(x, z, kind, scale, pocket) {
     const margin = abs(x - crossing(z))
     if (z < 16 || z > 56 || (z < 23 && x > 2 && x < 12) || islandSurvey(x, z) < 0.61) return
     const fallen = kind === 'fallen',
       low = kind === 'spike'
     if (!fallen && margin < 0.55 + 0.12 * sin(z * 1.63)) return
+    // Some shoots in crowded verge drifts belong to the adjacent shaded bank.
+    // Test the original root first so the same shoots grow, with the same seed
+    // and frond budget. If a bank site is obstructed, leave its shoot in place.
+    if (pocket) {
+      const [X, Z] = pocket
+      const ground = land(X, Z)
+      if (
+        ground > 0.85 &&
+        abs(X - crossing(Z)) > 1.1 &&
+        (nearestTrail(X, Z)?.distance ?? 6) > 1.1 &&
+        !env.colliders.some(
+          o =>
+            (o.bottom ?? -Infinity) < ground + 0.35 &&
+            (X - o.x) ** 2 + (Z - o.z) ** 2 < (0.25 + Math.max(o.rx, o.rz)) ** 2,
+        )
+      ) {
+        x = X
+        z = Z
+      }
+    }
     const y = land(x, z)
     const root = new Vector3(x, fallen ? y + 0.006 : y - 0.017, z)
     const a = rand() * 2 * PI
@@ -68,7 +89,7 @@ export function forestFloor(env, hosts) {
     if (low) stats.spikemoss++
     else stats.maidenhairs++
   }
-  function drift(x, z, r, n, humid) {
+  function drift(x, z, r, n, humid, bank) {
     const phase = rand() * PI
     for (let j = 0; j < n; j++) {
       const a = rand() * 2 * PI,
@@ -76,11 +97,24 @@ export function forestFloor(env, hosts) {
         u = d * r * cos(a),
         v = d * r * 0.54 * sin(a)
       const kind = humid && j % 4 === 0 ? 'maidenhair' : humid && j % 3 === 0 ? 'spike' : 'fallen'
+      // Maidenhair follows a longer rhizome; spikemoss stays in a smaller
+      // broken mat. Both use the same seeded scatter as the parent drift.
+      let pocket
+      if (bank && kind !== 'fallen' && j % 5 < 3) {
+        const [bx, bz, angle] = bank
+        const along = u * (kind === 'spike' ? 0.38 : 0.7)
+        const across = v * 0.48 + 0.16 * sin(3 * along)
+        pocket = [
+          bx + along * cos(angle) - across * sin(angle),
+          bz + along * sin(angle) + across * cos(angle),
+        ]
+      }
       plant(
         x + u * cos(phase) - v * sin(phase),
         z + u * sin(phase) + v * cos(phase),
         kind,
         1.23 - 0.53 * d,
+        pocket,
       )
     }
   }
@@ -88,17 +122,19 @@ export function forestFloor(env, hosts) {
     if (h.z < 16 || h.z > 56) continue
     drift(h.x, h.z, 0.84 + rand() * 0.85, 14, rand() > 0.38)
   }
-  for (const [z, side, spread] of [
+  // Optional fourth entry: an unplanted wet-soil pocket under the next crown,
+  // surveyed as [x, z, bank bearing]. Leave intervening stretches as litter.
+  for (const [z, side, spread, bank] of [
     [16.8, -1, 0.82],
     [18.2, 1, 1.34],
-    [20.7, -1, 1.15],
+    [20.7, -1, 1.15, [-4.5, 22.25, 0.6]],
     [21.8, 1, 1.07],
-    [24.2, -1, 1.5],
-    [26.3, 1, 1.64],
+    [24.2, -1, 1.5, [-4.75, 25.25, -0.9]],
+    [26.3, 1, 1.64, [2.5, 25.5, 1.1]],
     [28.2, -1, 1.31],
-    [31.1, 1, 1.27],
+    [31.1, 1, 1.27, [3.75, 30.25, 0.35]],
     [32.3, 1, 1.39],
-    [34.6, -1, 0.93],
+    [34.6, -1, 0.93, [-3.5, 36.25, -0.55]],
     [37.2, 1, 1.41],
     [39, -1, 1.24],
     [42.8, 1, 1.13],
@@ -108,7 +144,7 @@ export function forestFloor(env, hosts) {
     [52.6, -1, 1.52],
     [54.8, 1, 1.1],
   ]) {
-    drift(crossing(z) + side * 0.92, z, spread, 43, true)
+    drift(crossing(z) + side * 0.92, z, spread, 43, true, bank)
     drift(crossing(z) - side * 0.62, z + 0.77, 0.84, 13, false)
   }
   finish('Fern banks and leaf litter', 11, false)
