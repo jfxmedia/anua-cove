@@ -173,3 +173,45 @@ test('instance hierarchy retains exact masks, prefixes and fallback compaction o
   verify(0, null)
   vis.dispose()
 })
+
+test('spatial forest masks keep original IDs across distant buckets, shadow sweeps and returning views', () => {
+  const n = 791, geometry = new T.BoxGeometry(4, 13, 4)
+  const material = new T.ShaderMaterial({ defines: { FOLIAGE: 1, RANGE_FADE: 1 } })
+  const spatial = new T.InstancedMesh(geometry, material, n)
+  const reference = new T.InstancedMesh(geometry, material, n)
+  spatial.name = 'leaves-growth-1'
+  const world = new T.Group(), transform = new T.Matrix4(), color = new T.Color()
+  for (let i = 0; i < n; i++) {
+    // Interleave distant cells, including negative coordinates and a partial word.
+    transform.makeTranslation(((i * 37) % 331) - 170, 3 + i % 17, ((i * 23) % 309) - 180)
+    for (const mesh of [spatial, reference]) {
+      mesh.setMatrixAt(i, transform)
+      mesh.setColorAt(i, color.setRGB(i / n, 0.3, 0.6))
+      mesh.layers.enable(1)
+      mesh.layers.enable(3)
+      mesh.userData.foliageRange = 66
+    }
+  }
+  world.add(spatial, reference)
+  const masks = [new Uint32Array(Math.ceil(n / 32) * 2), new Uint32Array(Math.ceil(n / 32) * 2)]
+  const vis = sceneryVisibility(world, new T.Vector3(0.3, 0.9, -0.2).normalize(), true, {
+    register: mesh => masks[mesh === spatial ? 0 : 1], dispose() {},
+  })
+  const eye = new T.PerspectiveCamera(60, 0.58, 0.035, 425)
+  const sun = new T.OrthographicCamera(-20, 20, 20, -20, 0.4, 79)
+  const verify = () => {
+    assert.deepEqual(masks[0], masks[1]); assert.equal(spatial.count, reference.count)
+    assert.equal(spatial.visible, reference.visible)
+  }
+  vis.prepareAll(0); verify(); assert.equal(spatial.count, n)
+  for (const [x, z] of [[-72, -108], [72, 108], [999, 999], [0, 0], [-72, -108]]) {
+    eye.position.set(x, 4, z); eye.lookAt(x+12, 5, z-40); eye.updateMatrixWorld()
+    sun.position.set(x+10, 39, z-8); sun.lookAt(x, 2, z); sun.updateMatrixWorld()
+    vis.cameras(eye, eye, true)
+    vis.prepare(eye, 0); verify()
+    vis.prepare(sun, 1); verify()
+    vis.prepare(sun, 3, 1.75); verify()
+  }
+  vis.prepareAll(3); verify(); assert.equal(spatial.count, n)
+  vis.dispose()
+})
