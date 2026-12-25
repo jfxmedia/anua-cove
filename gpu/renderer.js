@@ -81,7 +81,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
       a.id - b.id
     )
   }
-  function render(scene, camera) {
+  function render(scene, camera, detail) {
     if (failure) throw failure
     if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld()
     if (!camera.parent && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld()
@@ -115,7 +115,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
     const commands = pending ?? device.createCommandEncoder()
     geometry.compact(commands, draws, timer.writes)
     const pass = commands.beginRenderPass({
-      timestampWrites: timer.writes(),
+      timestampWrites: timer.writes(detail),
       colorAttachments: out.colors,
       depthStencilAttachment: out.depth,
     })

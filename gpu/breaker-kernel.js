@@ -359,7 +359,7 @@ export function breakerKernel(device, storageGeometry, attributes, index, timer,
       // A pass boundary makes storage writes visible as vertex and index
       // inputs. The sea batch submits the solve and its draws together.
       const encoder = batch()
-      const pass = encoder.beginComputePass({ timestampWrites: timer() })
+      const pass = encoder.beginComputePass({ timestampWrites: timer('seaBreaker') })
       pass.setPipeline(pipeline)
       pass.setBindGroup(0, group)
       pass.dispatchWorkgroups(count)
