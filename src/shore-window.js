@@ -15,10 +15,31 @@ const south = channelBounds.south
 const wakeDistance = 14,
   sleepDistance = 16
 
+// A world-aligned 33×33 toroidal height cache. The entire largest search
+// fits without aliasing. Each slot carries both exact world coordinates,
+// so a jump or a negative coordinate cannot reuse a different sample.
+// Static terrain heights do not change when the surf window sleeps.
+export function shoreHeightCache(height = land) {
+  const size = 2 * sleepDistance + 1, count = size * size
+  const xs = new Float64Array(count).fill(NaN)
+  const zs = new Float64Array(count)
+  const values = new Float64Array(count)
+  const slot = (v) => ((v % size) + size) % size
+  return (x, z) => {
+    const i = slot(x) + size * slot(z)
+    if (xs[i] !== x || zs[i] !== z) {
+      values[i] = height(x, z)
+      xs[i] = x
+      zs[i] = z
+    }
+    return values[i]
+  }
+}
+
 // Stay near the wet edge even when the observer steps back onto a berm.
 // Only move on a half-metre crossing, independent of camera direction.
 // Nearby crossings follow the actual beach, including concave stretches.
-function shoreFocus(x, z, radius, row) {
+function shoreFocus(x, z, radius, row, sampleHeight) {
   let nearest = radius ** 2
   let dx, dz
   function consider(u, v) {
@@ -48,7 +69,7 @@ function shoreFocus(x, z, radius, row) {
       for (let i = -radius; i <= radius; i++) {
         const u = Math.round(x) + i,
           v = Math.round(z) + j
-        const h = land(u, v)
+        const h = sampleHeight(u, v)
         const below = row[i + radius]
         if (Math.abs(u) >= 63 || v <= -43 || v >= 83) {
           if (i > -radius && h > 0 !== prev > 0) consider(u - x - h / (h - prev), v - z)
@@ -86,6 +107,7 @@ export function shoreWindowMotion(s) {
   for (let id = 0; id < s.cells.length; id++) ids[s.cells[id].i] = id
   const linked = []
   const row = new Float64Array(2 * sleepDistance + 1)
+  const sampleHeight = shoreHeightCache()
   let lastX, lastZ
   function unlink() {
     for (const id of linked) {
@@ -96,13 +118,17 @@ export function shoreWindowMotion(s) {
     }
     linked.length = 0
   }
-  function reset() {
+  function reset(sleep = false) {
     lastX = lastZ = undefined
-    if (!s.windowActive) return
+    if (!s.windowActive) {
+      if (!sleep && pool.sandHistory?.recent.size) pool.reset()
+      return
+    }
     unlink()
     s.windowActive = false
     origin.set(10000, 10000)
-    pool.reset()
+    if (sleep) pool.sandHistory?.sleep(pool)
+    pool.reset(sleep)
     pool.linkSites?.(linked)
   }
   function bind() {
@@ -143,10 +169,12 @@ export function shoreWindowMotion(s) {
       // fixed water. Never replace a cell of the original basin.
       const margin = Math.min(x - west, east - x, z - south, north - z)
       const radius = margin > 0 ? 6 : s.windowActive ? sleepDistance : wakeDistance
-      const focus = margin >= 2 ? null : shoreFocus(x, z, radius, row)
-      if (!focus) reset()
+      const focus = margin >= 2 ? null : shoreFocus(x, z, radius, row, sampleHeight)
+      if (!focus) reset(true)
       else if (focus.left !== origin.x || focus.bottom !== origin.y) {
-        pool.move(focus.left, focus.bottom, t)
+        const waking = !s.windowActive
+        pool.move(focus.left, focus.bottom, t, waking)
+        if (waking) pool.sandHistory?.wake(pool, t)
         s.windowActive = true
         origin.set(focus.left, focus.bottom)
         bind()

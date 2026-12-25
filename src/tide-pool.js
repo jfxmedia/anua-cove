@@ -213,18 +213,20 @@ export class TidePool {
     this.drainCount = count
     this.sandVents.index(this)
   }
-  move(left, south, time) {
+  move(left, south, time, keepRecent = false) {
     const { bounds, dx, w, h, model } = this
     if (!bounds.roaming) throw Error('Cannot move a fixed basin')
     if (this.time !== null && time < this.time - 1e-6) this.reset()
     const ax = Math.round((left - bounds.left) / dx)
     const az = Math.round((south - bounds.south) / dx)
     if (!ax && !az) return false
+    const restart = this.time === null || abs(ax) >= w || abs(az) >= h
+    if (!restart) this.sandHistory.scroll(this, ax, az)
     bounds.left += ax * dx
     bounds.south += az * dx
-    if (this.time === null || abs(ax) >= w || abs(az) >= h) {
+    if (restart) {
       this.survey()
-      this.reset()
+      this.reset(keepRecent)
       return true
     }
 
@@ -262,6 +264,7 @@ export class TidePool {
     for (const field of [...fields, ...survey])
       field.copyWithin(max(0, -offset), max(0, offset))
     this.survey(ax, az, fields)
+    this.sandHistory.scroll(this, ax, az, true)
     this.drift.contacts.length = 0 // Rebuild contact indices on the next bank step.
     // Count the net volume entering and leaving the moving window once.
     this.stats.exchange = balance + model.volume()
@@ -281,9 +284,9 @@ export class TidePool {
     this.moved = true
     return true
   }
-  reset() {
+  reset(keepRecent = false) {
     this.time = null
-    this.sandHistory?.reset()
+    this.sandHistory?.reset(keepRecent)
     this.moved = false
     this.model.reset(0)
     this.churn?.reset()
