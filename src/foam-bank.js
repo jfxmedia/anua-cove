@@ -28,6 +28,10 @@ export class FoamBank {
     const span = Math.max(pool.bounds.span, pool.h * pool.dx)
     this.head = new Int32Array(this.pitch * (Math.ceil(span / reach) + 2))
     this.credit = new Float32Array(pool.model.n)
+    // The optional particle mode allocates its per-cell scratch only
+    // when a real parcel exists. A solver-only beach pays no allocation.
+    this.cellStamp = this.cellDrag = this.cellMobility = null
+    this.cellEpoch = 0
     this.live = []
     this.spare = []
     this.serial = 0
@@ -166,11 +170,24 @@ export class FoamBank {
     for (let i = 0; i < credit.length; i++)
       if (credit[i]) credit[i] = depth[i] > 0.003 ? credit[i] * 0.8 : 0
     if (!live.length) return
+    if (!this.cellStamp) {
+      this.cellStamp = new Uint32Array(credit.length)
+      this.cellDrag = new Float64Array(credit.length)
+      this.cellMobility = new Float64Array(credit.length)
+    }
+    const freeDrag = 1 - Math.exp(-dt * 15)
+    let epoch = (this.cellEpoch + 1) >>> 0
+    if (!epoch) {
+      this.cellStamp.fill(0)
+      epoch = 1
+    }
+    this.cellEpoch = epoch
+    const { cellStamp, cellDrag, cellMobility } = this
     const pairs = live.length <= bankCapacity ? this.pairs : null
     head.fill(-1)
     let count = 0
     for (const p of live) {
-      let i = pool.index(p.x, p.z)
+      let i
       if (p.y !== null) {
         // Follow the ballistic arc until the moving surface catches it.
         // An exposed rock or drained bed ends the flight.
@@ -191,7 +208,7 @@ export class FoamBank {
         }
         p.y = null
         p.up = 0
-      }
+      } else i = pool.index(p.x, p.z)
       if (i < 0 || weight[i] <= 0 || depth[i] < 0.001 || depth[i] > 0.25) {
         this.spare.push(p)
         continue
@@ -282,10 +299,17 @@ export class FoamBank {
       const scale = 0.19 / Math.sqrt(max(0.19 ** 2, bx * bx + bz * bz))
       p.bendX = bx * scale
       p.bendZ = bz * scale
-      const tip = pool.drift?.peaks[i] ?? 0
-      const grip = smooth(0, 0.01, tip - depth[i])
-      const drag = 1 - Math.exp(-dt * (15 + 22 * grip))
-      const mobility = (1 - 0.82 * grip) * smooth(0.001, 0.011, depth[i])
+      // The bed and solved water do not change during a bank step.
+      // All parcels occupying this cell share its hydraulic drag and
+      // mobility; keep double precision and recompute every step.
+      if (cellStamp[i] !== epoch) {
+        const tip = pool.drift?.peaks[i] ?? 0
+        const grip = smooth(0, 0.01, tip - depth[i])
+        cellDrag[i] = grip ? 1 - Math.exp(-dt * (15 + 22 * grip)) : freeDrag
+        cellMobility[i] = (1 - 0.82 * grip) * smooth(0.001, 0.011, depth[i])
+        cellStamp[i] = epoch
+      }
+      const drag = cellDrag[i], mobility = cellMobility[i]
       p.u += (mobility * u[i] - p.u) * drag + p.ax * dt
       p.v += (mobility * v[i] - p.v) * drag + p.az * dt
       // Move tangentially along an exposed wall. A flooded shelf lets the
