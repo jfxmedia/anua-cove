@@ -37,6 +37,66 @@ function motionBounds(box, flags, hinge, indices, start, count) {
   box.max.y += soft ? 0.74 : flags.FROND ? 0.36 : 0.025
   return expanded(box, pad)
 }
+// The large eastern forest batches alternate species along kilometre-long
+// generation rows. A selection word is therefore not a spatial group.
+// Bucket original IDs without changing the resident source or draw order.
+function forestSelection(boxes, selection, mesh) {
+  const whole = new T.Box3(), regions = new Map()
+  for (let id = 0; id < boxes.length; id++) {
+    const box = boxes[id]
+    const x = Math.floor((box.min.x + box.max.x) / 72)
+    const z = Math.floor((box.min.z + box.max.z) / 72)
+    const regionKey = `${Math.floor(x / 4)},${Math.floor(z / 4)}`
+    let region = regions.get(regionKey)
+    if (!region) {
+      region = { box: new T.Box3(), cells: new Map() }
+      regions.set(regionKey, region)
+    }
+    const key = `${x},${z}`
+    let cell = region.cells.get(key)
+    if (!cell) {
+      cell = { box: new T.Box3(), ids: [] }
+      region.cells.set(key, cell)
+    }
+    cell.box.union(box)
+    cell.ids.push(id)
+  }
+  const coarse = []
+  for (const { box, cells } of regions.values()) {
+    const children = [...cells.values()]
+    for (const cell of children) {
+      box.union(cell.box)
+      cell.ids = Uint32Array.from(cell.ids)
+    }
+    whole.union(box)
+    coarse.push({ box, children })
+  }
+  return (volume) => {
+    selection.fill(0)
+    let count = 0
+    if (volume.intersectsBox(whole)) {
+      for (const region of coarse) {
+        if (!volume.intersectsBox(region.box)) continue
+        for (const cell of region.children) {
+          if (!volume.intersectsBox(cell.box)) continue
+          for (const id of cell.ids) {
+            if (volume.intersectsBox(boxes[id])) selection[(id >>> 5) * 2 + 1] |= 1 << (id & 31)
+          }
+        }
+      }
+      // Prefix offsets must follow original IDs, not the bucket traversal.
+      for (let i = 0; i < selection.length; i += 2) {
+        selection[i] = count
+        let bits = selection[i + 1]
+        bits -= (bits >>> 1) & 0x55555555
+        bits = (bits & 0x33333333) + ((bits >>> 2) & 0x33333333)
+        count += (((bits + (bits >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24
+      }
+    }
+    mesh.visible = count > 0
+    mesh.count = count
+  }
+}
 function instances(mesh, selection) {
   const geo = mesh.geometry
   if (!geo.boundingBox) geo.computeBoundingBox()
@@ -46,13 +106,17 @@ function instances(mesh, selection) {
   const hinges = selection ? null : hinge?.array.slice()
   const ids = selection ? null : new Int32Array(mesh.count).fill(-1)
   const boxes = []
+  const flags = mesh.material.defines
   mesh.computeBoundingSphere()
   mesh.frustumCulled = false
   for (let j = 0; j < mesh.count; j++) {
     const box = geo.boundingBox.clone().applyMatrix4(matrix.fromArray(transforms, j * 16))
-    const flags = mesh.material.defines
     boxes.push(motionBounds(box, flags))
   }
+  if (selection && boxes.length >= 256 && !mesh.layers.isEnabled(2) &&
+      flags.RANGE_FADE && !flags.SOFT && !flags.FLEX &&
+      /^(?:inland-)?(?:tree|leaves)-(?:lo|growth-[12])$/.test(mesh.name))
+    return forestSelection(boxes, selection, mesh)
   if (!selection) {
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
     mesh.instanceColor.setUsage(T.DynamicDrawUsage)

@@ -170,3 +170,43 @@ ocean material. Candidate/reference median ratios were 0.987 (beach), 1.138
 of 25 pairs improved. The trial does not establish Adreno behavior, and the
 possible extra clipping of transparent effects needs broader validation.
 Keep the original composite order; don't enable this variant by default.
+
+## Spatial forest resident selection
+
+The non-reflecting mature and secondary eastern tree batches span long,
+interleaved generation rows. Group their existing expanded bounds in 36 m
+cells inside 144 m regions. Keep original IDs, transforms, color data and
+shadow predicates. The GPU still receives the same mask and prefix stream;
+only the CPU rejection hierarchy changes. Leave reflecting and interactive
+soft foliage on the original path.
+
+In an offline Node 24.22.3 replay of the actual seeded forest generation,
+14 qualifying batches contained 41,373 wood and leaf instances. On 28
+fixed cove and mountain-route views, every mask word, prefix, visible count
+and batch visibility matched the original for the eye and both sun passes,
+including the all-visible initialization. Five alternating three-pass
+mean times per pose along the route were 0.704 / 0.768 / 0.806 / 0.856 /
+0.722 ms with generation-order culling and 0.294 / 0.311 / 0.293 / 0.312 /
+0.390 ms with the spatial hierarchy. The cove/trail pair remained near zero
+(0.013–0.020 ms versus 0.017–0.038 ms). Isolated hierarchy and bounds
+construction measured 32.7 versus 40.1 ms in that replay. This is a CPU
+visibility improvement inland, not a reduction in submitted triangles,
+shore shader cost, or a measured Android FPS gain.
+
+## Shared-gradient regression investigation
+
+The former direct four-tap atlas shortcut removed work from the local
+wave slope but produced an observable rectangular foam/water boundary.
+Do not restore it: the shared sampler is the single authority across the
+fixed basin, moving window, channel and analytic wave transitions.
+
+In a fixed-input 281 × 523 four-sample touch WebGPU replay, two
+shader-only probes retained the common height formula: an early-zero
+channel margin branch and an explicit height-only specialization of the
+existing waveSample body. Both matched every RGBA8 component of the
+complete frozen sea composite in three cove, shallow and channel views
+with the same submitted geometry. Three alternating pairs per probe in
+the cove were all slower on SwiftShader; shallows and channel had some
+faster pairs. The result does not establish device performance and does
+not justify shipping either probe. Keep the exact seam fix and pursue
+larger structural savings, not an independent optical region boundary.
