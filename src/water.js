@@ -251,6 +251,30 @@ vec2 cellLight(vec4 cell,vec2 slope,vec3 view,float height){
  shine*=shine;
  return vec2(sunward,shine*shine*shine*shine);
 }
+// The fragment needs both height/ripple and transport. They visit
+// different atlas entries, but use exactly the same wake patch and UV.
+// Keep all three contributing reads and share their coordinate work.
+vec4 surfaceWake(vec2 p,out vec4 motion){
+ vec2 uv=(p-rippleOrigin)/vec2(32.,14.);
+ vec2 edges=min(uv,1.-uv)*vec2(32.,14.);
+ vec2 dims=vec2(textureSize(wavelets,0));
+ float w=dims.x-wakeRegion.z;
+ float shore=smoothstep(.10,1.15,min(edges.x,edges.y));
+ vec4 r=vec4(0.);
+ if(shore>0.)r=fromRipple(textureLod(wavelets,uv*vec2(w/dims.x,1.),0.))*shore;
+ float f=patchAt(p,uv);
+ motion=vec4(0.);
+ if(f>0.){
+   vec2 tc=(vec2(w,0.)+uv*wakeRegion.z)/dims;
+   vec4 b=fromRipple(textureLod(wavelets,tc,0.))*f;
+   r.xyz+=b.xyz;
+   r.w=max(r.w,b.w);
+   tc=(vec2(w,wakeRegion.z)+uv*wakeRegion.z)/dims;
+   vec4 a=textureLod(wavelets,tc,0.);
+   motion=vec4((a.rg*255.-128.)/94.,a.ba)*f;
+ }
+ return r;
+}
 vec4 finishWater(vec3 water,float here){
  water=mix(water,horizon*.62,.78*(1.-exp(-here*.0033)));
  return vec4(storeLight(water),1.);
@@ -287,8 +311,8 @@ void main(){
  }
  vec3 view=normalize(cameraPosition-pos);
  vec2 p=pos.xz;
- vec4 scatter=rippleAt(p);
- vec4 trail=wakeMotion(p);
+ vec4 trail;
+ vec4 scatter=surfaceWake(p,trail);
  float column=min(waterDepth,thickness*max(view.y,.025));
  float shore=smoothstep(0.,.38,column);
  // A clamped contour at the edge of this tile must never seed an

@@ -102,6 +102,18 @@ test('quick island reports preserve timing alignment and compare matching local 
   assert.match(report(), /Sparse/)
   assert.equal(map.size, 1)
   assert(![...map.values()][0].includes('workload'))
+  // Experimental reconstruction must not overwrite the matching default run.
+  r.island.segments[1].sparse = false
+  const referenceKey = 'anua.island.' + r.island.mode
+  const reference = map.get(referenceKey)
+  r.upscale = 'spatial'
+  assert.doesNotMatch(report(), /previous/)
+  assert.match(report(), /previous/)
+  assert.equal(map.size, 2)
+  assert.equal(map.get(referenceKey), reference)
+  delete r.upscale
+  assert.match(report(), /previous/)
+
   const marks = []
   plotFrames(
     {

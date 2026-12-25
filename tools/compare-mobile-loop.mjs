@@ -8,13 +8,25 @@ assert(first && second, 'Usage: node tools/compare-mobile-loop.mjs BASELINE_DIR 
 const runs = await Promise.all([first, second].map(async dir => JSON.parse(await readFile(join(dir, 'work.json'), 'utf8'))))
 const [a, b] = runs
 const aaTrial = process.env.COMPARE_MSAA === '1'
+const upscaleTrial = process.env.COMPARE_UPSCALE === '1'
+// For an explicit reconstruction trial we intentionally vary the pixel budget
+// or the upscaler. Keep all other settings and frame inputs matched.
+if (upscaleTrial) assert(a.config.scale !== b.config.scale || !!a.config.spatial !== !!b.config.spatial, 'Upscale trial must vary scale or reconstruction')
 if (aaTrial) assert.deepEqual([a.config.samples || 1,b.config.samples || 1].sort((x,y)=>x-y), [1,4], 'AA trial must be 1× vs 4×')
 for (const key of ['driver', 'browser', 'touch', 'renderer', 'reflections', 'effects', 'output', 'samples', 'scenes', 'framesPerScene', 'dpr', 'layers', 'scale', 'internal', 'effectTargets', 'warmViewport'])
-  if (key !== 'samples' || !aaTrial) assert.deepEqual(a.config[key], b.config[key], `Incompatible run: ${key}`)
+  if (!(key === 'samples' && aaTrial) && !(upscaleTrial && ['scale','internal','effectTargets'].includes(key)))
+    assert.deepEqual(a.config[key], b.config[key], `Incompatible run: ${key}`)
+if (!upscaleTrial) assert.equal(!!a.config.spatial, !!b.config.spatial, 'Incompatible reconstruction')
+else console.log('Reconstruction trial:', a.config.scale, a.config.spatial ? 'spatial' : 'default', '→', b.config.scale, b.config.spatial ? 'spatial' : 'default', 'at matched output; effect target sizes may vary.')
 assert.deepEqual(a.results.map(r => [r.name, r.frame]), b.results.map(r => [r.name,r.frame]))
 for (let i=0; i<a.results.length; i++)
-  if (a.results[i].effectTargets && b.results[i].effectTargets)
+  if (a.results[i].effectTargets && b.results[i].effectTargets && (!upscaleTrial || a.config.scale === b.config.scale))
     assert.deepEqual(a.results[i].effectTargets,b.results[i].effectTargets, 'Mismatched active effect targets')
+if (upscaleTrial) for (const r of [a,b]) {
+  console.log('Rendered', r.config.internal, 'active effect targets:', r.results.at(-1).effectTargets)
+  assert(r.results.every(f => f.internal === r.config.internal), 'Unstable internal resolution')
+  assert(r.results.every(f => JSON.stringify(f.effectTargets) === JSON.stringify(r.results.at(-1).effectTargets)), 'Unstable effect target sizes')
+}
 if (aaTrial) console.log('MSAA diagnostic: intentional coverage difference; inspect silhouettes and motion before adopting.')
 const warm = r => r.results.filter(row => row.frame > 0)
 const metrics = ['draws','triangles','renderPasses','computePasses','dispatches','submits','bufferWrites','vertexBytes','otherBufferBytes','textureWrites','textureBytes','texturesAllocated','buffersAllocated','pipelinesAllocated','bindGroupsAllocated']
