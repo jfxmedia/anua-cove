@@ -736,7 +736,10 @@ void main(){
  // Most of the mirror already contains the sky. Only evaluate the
  // atmospheric shader again outside its coverage or with it disabled.
  vec4 coast=vec4(0.);
- if(mirrorDetail>0)coast=coastReflection(mirror,reflectionVP,pos,ray,reflectionLod);
+ if(mirrorDetail>0){
+   float guard=phoneEffects?(1.-smoothstep(.06,.23,column)):0.;
+   coast=coastReflection(mirror,reflectionVP,pos,ray,reflectionLod,guard);
+ }
  vec3 refl=coast.rgb;
  if(coast.a<1.)refl=mix(skyColor(ray,0.),refl,coast.a);
  // Resolved facets use exact Fresnel. For many slopes per pixel use

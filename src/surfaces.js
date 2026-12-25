@@ -914,7 +914,7 @@ ${groundShader}
    // Reuse the same mirrored coast as the water, with blur from sand roughness.
    if(mirrorDetail>0&&!reflected && pos.y>-.3 && pos.y<.48){
     float blur=clamp(rough*rough*11.+.17*length(cameraPosition-pos),.0,4.);
-    vec4 coastColor=coastReflection(sandReflection,mirrorVP,pos,refl,blur);
+    vec4 coastColor=coastReflection(sandReflection,mirrorVP,pos,refl,blur,0.);
     reflectedColor=mix(reflectedColor,coastColor.rgb,.85*coastColor.a);
    }
   #else

@@ -109,5 +109,5 @@ test('invalid reflected projection has exactly zero colour weight in both consum
     assert.match(text,use)
   }
   assert(reflectionGLSL.indexOf('if(valid<=0.)return vec4(0.);')<
-    reflectionGLSL.indexOf('vec3 rgb=textureLod(source'))
+    reflectionGLSL.indexOf('vec4 hitSample=textureLod(source'))
 })

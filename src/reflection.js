@@ -51,25 +51,37 @@ export const reflectionGLSL = `
 // Start at the actual surface and project the reflected world ray in
 // the same camera that rendered the cached mirror. A near rock moves
 // less than a distant treetop. Smooth depth across thin leaf silhouettes.
-vec4 coastReflection(sampler2D source,mat4 vp,vec3 p,vec3 ray,float lod){
+// The resolved single mirror cannot establish a perturbed-ray hit at
+// an occlusion boundary. Its filtered origin is still the reflection
+// from the resting plane. In the shallow handheld film, fade toward that
+// valid origin when the estimated hit has incompatible encoded depth.
+// Reuse both RGBA reads; preserve the ray path in consistent water, and
+// preserve the previous mirror-border sky fallback and ground shader.
+vec4 coastReflection(sampler2D source,mat4 vp,vec3 p,vec3 ray,float lod,float guard){
  vec4 start=vp*vec4(p,1.);
  vec4 dir=vp*vec4(ray,0.);
  vec2 origin=.5+.5*start.xy/max(.01,start.w);
- float a=textureLod(source,clamp(origin,.002,.998),1.65).a;
+ vec4 originSample=textureLod(source,clamp(origin,.002,.998),1.65);
+ float a=originSample.a;
  float sceneZ=8.*a/max(.03,1.-a);
  float travel=clamp((sceneZ-start.w)/max(.33,dir.w),.035,24.);
  vec4 hit=start+dir*travel;
  vec2 uv=.5+.5*hit.xy/max(.01,hit.w);
- // A visible bank can run to either side of the screen. Keep its
- // reflection there, fading through coarse mips only past the border.
  float edge=max(abs(uv.x-.5),abs(uv.y-.5));
  float valid=(1.-smoothstep(.498,.55,edge))*smoothstep(.01,.17,hit.w);
- // Both callers mix this colour using alpha. An invalid projection
- // contributes nothing, so the colour fetch has no visible result.
  if(valid<=0.)return vec4(0.);
  float blur=2.4*smoothstep(.487,.536,edge);
- vec3 rgb=textureLod(source,clamp(uv,.002,.998),max(lod,blur)).rgb;
- return vec4(readLight(rgb),valid);
+ vec4 hitSample=textureLod(source,clamp(uv,.002,.998),max(lod,blur));
+ vec3 rgb=readLight(hitSample.rgb);
+ if(guard>0.){
+   float originEdge=max(abs(origin.x-.5),abs(origin.y-.5));
+   float originValid=(1.-smoothstep(.498,.55,originEdge))*smoothstep(.01,.17,start.w);
+   // Depth is eye distance / (eye distance + 8); this continuous
+   // confidence ramp rejects a large near/far mismatch, not fine waves.
+   float uncertain=smoothstep(.02,.12,abs(hitSample.a-a));
+   rgb=mix(rgb,readLight(originSample.rgb),guard*uncertain*originValid);
+ }
+ return vec4(rgb,valid);
 }
 
 // Air to water. Share the transmitted cosine between Snell and both
