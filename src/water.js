@@ -13,7 +13,7 @@ import { changedItems } from './dynamic-attributes.js'
 import { resolveLight } from './light-field.js'
 import { refractionGLSL } from './refraction.js'
 import { reflectionGLSL } from './reflection.js'
-import { grid, series } from './geometry.js'
+import { series } from './geometry.js'
 import { shoreMesh } from './shore-mesh.js'
 import { cornerGLSL, defaultLayers, meshGLSL, particleMarkers } from './water-layers.js'
 import { wavesGLSL } from './surf.js'
@@ -1335,6 +1335,54 @@ export function seaAxes(compact) {
   return { xs, zs }
 }
 
+// The ocean has no normal attribute: it needs the surveyed bed gradient
+// and integer corner labels instead. Construct those final buffers directly.
+// The original flat mesh allocated JS arrays, converted them, computed
+// normals across every triangle, then overwrote all those normals.
+export function seaGrid(xs, zs) {
+  const n = xs.length, m = zs.length
+  const position = new Float32Array(3 * n * m)
+  const bed = new Float32Array(position.length)
+  const indices = new Uint32Array(6 * (n - 1) * (m - 1))
+  let end = 0
+  for (let j = 0; j < m; j++) {
+    const z = zs[j]
+    for (let i = 0; i < n; i++) {
+      const x = xs[i], k = j * n + i, a = 3 * k
+      position[a] = x
+      position[a + 1] = (i + 3 - j % 3) % 3
+      position[a + 2] = z
+      // Survey the stored float32 coordinates, as the original mesh did.
+      bed[a + 1] = land(position[a], position[a + 2])
+      // Keep the shared creek/headland edge and the original trim in
+      // double precision. Do not remove any additional beach triangles.
+      if (i * j && (z <= 5 || (z <= 19 && x > 1.8 && x < 12.9) || inset(x, z) < 8)) {
+        indices[end++] = k - n - 1
+        indices[end++] = k - 1
+        indices[end++] = k - n
+        indices[end++] = k - 1
+        indices[end++] = k
+        indices[end++] = k - n
+      }
+    }
+  }
+  // Preserve central differences in the original non-uniform grid and
+  // zero slopes at the edge, including vertices outside the trimmed area.
+  for (let j = 1; j < m - 1; j++) {
+    for (let i = 1; i < n - 1; i++) {
+      const a = 3 * (j * n + i)
+      bed[a] = (bed[a + 4] - bed[a - 2]) / (xs[i + 1] - xs[i - 1])
+      bed[a + 2] = (bed[a + 3 * n + 1] - bed[a - 3 * n + 1]) / (zs[j + 1] - zs[j - 1])
+    }
+  }
+  const geometry = new T.BufferGeometry()
+  geometry.setAttribute('position', new T.BufferAttribute(position, 3))
+  geometry.setAttribute('bedProfile', new T.BufferAttribute(bed, 3))
+  // Preserve Three's original index type for small test grids as well.
+  geometry.setIndex(new T.BufferAttribute(indices[end - 2] >= 65535 ? indices.slice(0, end) : new Uint16Array(indices.subarray(0, end)), 1))
+  return geometry
+}
+
 export function ocean(u, compact, world, projection, deposit, swash, renderer, dew, seaProfile = null) {
   const flashes = flashField(swash)
   const surf = surfContact(swash)
@@ -1351,32 +1399,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     surfUV: uniform(new T.Vector4(...surf.uv)),
     surfShift: uniform(new T.Vector2()),
   }
-  // A shared edge at the creek and headlands avoids cracks between grids.
-  // Skip the dry interior without dropping the far side of any beach.
-  const geometry = grid(
-    xs,
-    zs,
-    () => 0,
-    (x, z) => z <= 5 || (z <= 19 && x > 1.8 && x < 12.9) || inset(x, z) < 8,
-  )
-  const vertices = geometry.attributes.position
-  // Reuse the flat grid's unused normals for bed slope and elevation.
-  // Differentiating clamped depth per triangle produced sawtooth edges
-  // where a thin sheet turned on the sand. The offshore spacing varies.
-  const bed = geometry.attributes.normal
-  geometry.deleteAttribute('normal')
-  for (let k = 0; k < vertices.count; k++) {
-    bed.setXYZ(k, 0, land(vertices.getX(k), vertices.getZ(k)), 0)
-    vertices.setY(k, (k % xs.length + 3 - Math.floor(k / xs.length) % 3) % 3)
-  }
-  for (let j = 1; j < zs.length - 1; j++) {
-    for (let i = 1; i < xs.length - 1; i++) {
-      const k = j * xs.length + i
-      bed.setX(k, (bed.getY(k + 1) - bed.getY(k - 1)) / (xs[i + 1] - xs[i - 1]))
-      bed.setZ(k, (bed.getY(k + xs.length) - bed.getY(k - xs.length)) / (zs[j + 1] - zs[j - 1]))
-    }
-  }
-  geometry.setAttribute('bedProfile', bed)
+  const geometry = seaGrid(xs, zs)
   const plane = new T.Mesh(
     geometry,
     new T.ShaderMaterial({

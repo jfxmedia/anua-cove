@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as T from 'three'
 import { grid as seaGrid } from '../src/geometry.js'
-import { seaAxes, seaColumn } from '../src/water.js'
+import { seaAxes, seaColumn, seaGrid as directSeaGrid } from '../src/water.js'
 import { land, inset } from '../src/coast.js'
 import { shoreHeightCache, shoreWindowMotion } from '../src/shore-window.js'
 import { shoreMesh } from '../src/shore-mesh.js'
@@ -10,6 +10,34 @@ import { StoneProfile } from '../src/rock-contact.js'
 import { tileIndex } from '../src/visibility.js'
 import { poolWeight } from '../src/tide-pool.js'
 import { shoreWindow } from '../src/wave-layout.js'
+
+test('direct ocean buffers match the old mesh byte for byte in both full and compact islands', () => {
+  for (const compact of [false, true]) {
+    const { xs, zs } = seaAxes(compact)
+    const original = seaGrid(xs, zs, () => 0,
+      (x, z) => z <= 5 || (z <= 19 && x > 1.8 && x < 12.9) || inset(x, z) < 8)
+    const vertices = original.attributes.position
+    const bed = original.attributes.normal
+    for (let k = 0; k < vertices.count; k++) {
+      bed.setXYZ(k, 0, land(vertices.getX(k), vertices.getZ(k)), 0)
+      vertices.setY(k, (k % xs.length + 3 - Math.floor(k / xs.length) % 3) % 3)
+    }
+    for (let j = 1; j < zs.length - 1; j++) {
+      for (let i = 1; i < xs.length - 1; i++) {
+        const k = j * xs.length + i
+        bed.setX(k, (bed.getY(k + 1) - bed.getY(k - 1)) / (xs[i + 1] - xs[i - 1]))
+        bed.setZ(k, (bed.getY(k + xs.length) - bed.getY(k - xs.length)) / (zs[j + 1] - zs[j - 1]))
+      }
+    }
+    const direct = directSeaGrid(xs, zs)
+    const bytes = array => Buffer.from(array.buffer, array.byteOffset, array.byteLength)
+    assert(!direct.attributes.normal)
+    assert.equal(direct.index.array.constructor, original.index.array.constructor)
+    assert(bytes(direct.index.array).equals(bytes(original.index.array)))
+    assert(bytes(direct.attributes.position.array).equals(bytes(vertices.array)))
+    assert(bytes(direct.attributes.bedProfile.array).equals(bytes(bed.array)))
+  }
+})
 
 test('the local solve tracks real water from the berm on opposing shores and sleeps inland', () => {
   let moved = 0

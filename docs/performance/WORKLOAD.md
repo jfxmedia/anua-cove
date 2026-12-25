@@ -133,3 +133,40 @@ Compare sea GPU time and frame P95 on the [same cold and sustained walks](PLATFO
 In FoamBank.advance, all parcels in a solved cell now share cached double-precision drag and mobility for the current step. The cache is allocated only when the first live parcel is advanced; solver-only water does not allocate it. A new stamp invalidates coefficients on each step (including relocation, reset, or a changed dt), and zero grip shares the exact free-drag value. A flying parcel no longer computes the obsolete index before integrating its position. No particle capacity, coupling, solver, terrain, foam coverage or shader is changed.
 
 A 30 Hz, eight-second cove impact replay with all particles enabled compared three alternating runs of the original and the cache prototype. Bank-stage means were 7.931 / 7.493 / 7.829 ms versus 7.539 / 7.398 / 7.475 ms (3.6% less on average); whole main-thread water means were 31.674 / 31.799 / 33.366 versus 32.055 / 30.376 / 30.971 ms. All six produced the identical SHA-256 digest and identical contact/drop counts. A further replay of the final lazy-allocation implementation produced the same digest (stage 8.211 ms in a noisier run). These are cloud CPU replay observations, not Android frame-rate improvement; the cache is inactive with particle simulation off. The focused regression samples multiple depths, exposed peaks and time steps, including stamp wraparound.
+
+## Direct ocean geometry construction
+
+The water plane reuses the grid's normal slots for bed elevation and central
+slope. On a fresh load, the generic flat-grid constructor previously built
+number arrays, converted them, calculated every vertex normal, and immediately
+overwrote the normals. Construct the final typed attributes directly instead.
+Keep the original double-precision trim, float32 survey coordinates, outer
+zero slopes, corner labels, exact index order and all shore-detail topology.
+The full island retains 718,815 vertices and 1,198,406 triangles before culling;
+this does not reduce the resident mesh or sustained frame workload. Five alternating
+Node 24.22.3 construction pairs (including the bed survey, no other benchmarks
+running) reduced the full mesh time by 37–56% (median paired 43%) and the compact
+mesh by 37–65% (median paired 50%). These are cloud CPU construction timings,
+not phone loading or frame times.
+
+The regression test compares every position, bed and index byte with the original
+procedure for both island sizes. No visual, physical or LOD change is intended.
+
+### Hidden-water depth experiment (not shipped)
+
+[Arm's early-Z guidance](https://developer.arm.com/community/arm-community-blogs/b/mobile-graphics-and-gaming-blog/posts/console-quality-game-rendering-on-mobile)
+and [Android's depth-prepass case study](https://developer.android.com/stories/games/new-state-mobile)
+motivate trying opaque depth before ocean shading. In a task-local native
+WebGPU experiment, move the lit background copy before the ocean and write the
+resolved opaque depth (with a conservative 0.000002 depth offset) in the same
+draw; preserve the ocean's own depth reject. This avoids another draw but
+prevents the original background copy from skipping already-painted sea pixels.
+
+Five frozen 360 × 664 touch views with 4× MSAA on Chrome SwiftShader matched every
+composite RGB pixel, including the rock and shallows. Five alternating GPU
+timestamp pairs per view covered the entire composite pass, not just the
+ocean material. Candidate/reference median ratios were 0.987 (beach), 1.138
+(rock), 1.036 (shallows), 1.069 (inland trail), and 0.974 (look back); only 12
+of 25 pairs improved. The trial does not establish Adreno behavior, and the
+possible extra clipping of transparent effects needs broader validation.
+Keep the original composite order; don't enable this variant by default.
