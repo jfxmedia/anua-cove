@@ -68,7 +68,27 @@ function instances(mesh, selection) {
       groups.push(group)
     }
   }
+  // A second, conservative level skips up to eight adjacent words at a
+  // time. Use union bounds only for rejection; accepted children still
+  // receive their original tests and compact in the same order.
+  const chunks = []
+  let whole = null
+  if (groups.length >= 8) {
+    whole = new T.Box3()
+    for (let j = 0; j < groups.length; j += 8) {
+      const chunk = new T.Box3()
+      for (let k = j; k < Math.min(j + 8, groups.length); k++) chunk.union(groups[k])
+      chunks.push(chunk)
+      whole.union(chunk)
+    }
+  }
   return (frustum, layer) => {
+    if (whole && !frustum.intersectsBox(whole)) {
+      selection?.fill(0)
+      mesh.visible = false
+      mesh.count = 0
+      return
+    }
     const bounds = boxes
     let count = 0,
       first = bounds.length,
@@ -78,13 +98,30 @@ function instances(mesh, selection) {
       // Resident batches need only the output offset and visibility bits
       // for each block of 32. Share the same bounds and caster tests.
       const word = (j >>> 5) * 2
-      if (selection && (j & 31) === 0) {
-        selection[word] = count
-        selection[word + 1] = 0
-      }
-      if (groups.length && (j & 31) === 0 && !frustum.intersectsBox(groups[j >>> 5])) {
-        j += 31
-        continue
+      if ((j & 31) === 0) {
+        // Check the hierarchy only at word boundaries, not each blade.
+        // Reflections often keep most of the near ridge visible; the
+        // whole-batch rejection remains useful there without extra chunks.
+        if (layer !== 2 && chunks.length > 1 && (j & 255) === 0 &&
+            !frustum.intersectsBox(chunks[j >>> 8])) {
+          if (selection) {
+            const limit = Math.min(word + 16, selection.length)
+            for (let k = word; k < limit; k += 2) {
+              selection[k] = count
+              selection[k + 1] = 0
+            }
+          }
+          j += 255
+          continue
+        }
+        if (selection) {
+          selection[word] = count
+          selection[word + 1] = 0
+        }
+        if (groups.length && !frustum.intersectsBox(groups[j >>> 5])) {
+          j += 31
+          continue
+        }
       }
       if ((layer === 2 && box.max.y < -0.046) || !frustum.intersectsBox(box)) continue
       if (selection) selection[word + 1] |= 1 << (j & 31)

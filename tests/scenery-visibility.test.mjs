@@ -100,3 +100,76 @@ test('mixed-density survey tiles conservatively bound triangles at both bin size
   assert.equal(geo.drawRange.count,source.length)
   assert.equal(read().size,source.length/3)
 })
+
+test('instance hierarchy retains exact masks, prefixes and fallback compaction on returning views', () => {
+  const n = 785, geometry = new T.BoxGeometry(0.5, 0.5, 0.5)
+  geometry.computeBoundingBox()
+  const material = new T.ShaderMaterial({ defines: {} })
+  const resident = new T.InstancedMesh(geometry, material, n)
+  const fallback = new T.InstancedMesh(geometry, material, n)
+  const world = new T.Group(), transform = new T.Matrix4(), color = new T.Color()
+  const source = []
+  for (let i = 0; i < n; i++) {
+    const chunk = i >>> 8, x = (chunk - 1.5) * 60 + (i % 16) * 0.5
+    const z = -40 + ((i >>> 4) & 15) * 0.7
+    transform.makeTranslation(x, i % 7 === 0 ? -2 : 2, z)
+    source.push(transform.clone())
+    for (const mesh of [resident, fallback]) {
+      mesh.setMatrixAt(i, transform)
+      mesh.setColorAt(i, color.setRGB(i / n, 0.3, 0.6))
+      mesh.layers.enable(1)
+      mesh.layers.enable(2)
+    }
+  }
+  const masks = new Uint32Array(Math.ceil(n / 32) * 2)
+  world.add(resident, fallback)
+  const vis = sceneryVisibility(world, new T.Vector3(0, 1, 0), true, {
+    register: mesh => mesh === resident ? masks : null,
+    dispose() {},
+  })
+  const eye = new T.PerspectiveCamera(35, 0.65, 0.035, 180)
+  const mirror = eye.clone()
+  const box = new T.Box3()
+  function verify(layer, frustum) {
+    const expected = new Uint32Array(masks.length), survivors = []
+    for (let i = 0; i < n; i++) {
+      const word = (i >>> 5) * 2
+      if ((i & 31) === 0) expected[word] = survivors.length
+      box.copy(geometry.boundingBox).applyMatrix4(source[i])
+      if ((layer === 2 && box.max.y < -0.046) || (frustum && !frustum.intersectsBox(box))) continue
+      survivors.push(i)
+      expected[word + 1] |= 1 << (i & 31)
+    }
+    assert.deepEqual(masks, expected)
+    assert.equal(resident.count, survivors.length)
+    assert.equal(fallback.count, survivors.length)
+    assert.equal(resident.visible, survivors.length > 0)
+    assert.equal(fallback.visible, survivors.length > 0)
+    for (let i=0; i<survivors.length; i++) {
+      fallback.getMatrixAt(i, transform)
+      assert.deepEqual(transform.elements, Array.from(new Float32Array(source[survivors[i]].elements)))
+      fallback.getColorAt(i, color)
+      assert.equal(color.r, Math.fround(survivors[i] / n))
+    }
+  }
+  vis.prepareAll(0)
+  verify(0, null)
+  for (const x of [-90, 90, 200, -30, -90]) {
+    eye.position.set(x, 2, 0)
+    eye.lookAt(x, 2, -40)
+    mirror.position.set(x, -2, 0)
+    mirror.lookAt(x, 2, -40)
+    eye.updateMatrixWorld()
+    mirror.updateMatrixWorld()
+    vis.cameras(eye, mirror)
+    for (const [camera, layer] of [[eye, 0], [mirror, 2], [eye, 1]]) {
+      const f = vis.prepare(camera, layer)
+      verify(layer, f)
+    }
+  }
+  vis.prepareAll(2)
+  verify(2, null)
+  vis.prepareAll(0)
+  verify(0, null)
+  vis.dispose()
+})
