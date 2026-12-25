@@ -449,147 +449,152 @@ export class TidePool {
       decay = Math.exp(-dt * 0.81),
       drain = Math.exp(-dt / 0.1),
       spread = Math.exp(-dt / 0.14)
-    const { front, previousDepth, weight, breaker } = this
+    const { front, previousDepth, weight, breaker, porous, mean, solid } = this
+    const { bed } = this.model
+    const retainShear = max(0, 1 - dt * 3.85), meanWeight = dt / 1.6
     this.roller?.advance(this, dt)
     const ridge = this.roller?.ridge
     this.strikes.length = 0
     let count = 0
-    for (let i = w + 1; i < n - w - 1; i++) {
-      if (i % w === 0 || i % w === w - 1) continue
-      const d = depth[i]
-      if (this.porous) this.mean[i] += (this.model.bed[i] + d - this.mean[i]) * (dt / 1.6)
-      if (d < 0.002) {
-        if (ridge) ridge[i] = 0
-        c[i] = this.shear[i] = this.curl[i] = front[i] = 0
-        continue
-      }
-      // A returning sheet can meet the next wave at nearly zero centre
-      // speed. Only opposing components of two wet flows count.
-      let fold = 0, opposition = 0,
-        contactAxis = -1
-      const rise = (d - previousDepth[i]) / dt
-      if (this.churn && rise > minRise && previousDepth[i] > 0.008)
-        coveImpact(this.churn, i, impactLoad(rise))
-      const sand = this.porous && !this.solid[i]
-      const shallow = !sand ? 1 : rise > 0.015 ? shallowBreak(d, rise) : 0
-      if (shallow && rise > 0.015 && d > 0.01 && previousDepth[i] > 0.01 && weight[i] > 0) {
-        let squeeze = 0.085,
-          drift = 0,
-          pair = 0,
-          incoming = 0,
-          returning = 0,
-          nx = 0,
-          nz = 0
-        for (let axis = 0; axis < 4; axis++) {
-          const [step, ax, az] = this.axes[axis]
-          const l = i - step,
-            r = i + step
-          const closing = opposedSpeed(u[l] * ax + v[l] * az, -u[r] * ax - v[r] * az)
-          if (closing <= squeeze || min(depth[l], depth[r]) <= 0.01 || min(weight[l], weight[r]) <= 0)
-            continue
-          // Do not mistake tangential shear or solid corners for head-on flow.
-          if (abs((u[l] - u[r]) * az - (v[l] - v[r]) * ax) > 3 * closing) continue
-          if (axis > 1 && min(depth[i - 1], depth[i + 1], depth[i - w], depth[i + w]) <= 0.01) continue
-          if (sand && (this.solid[l] || this.solid[r])) continue
-          if (
-            sand &&
-            axis > 1 &&
-            (this.solid[i - 1] || this.solid[i + 1] || this.solid[i - w] || this.solid[i + w])
-          )
-            continue
-          pair = axis
-          squeeze = closing
-          // The stencil picks a pair of cells. Their actual relative
-          // velocity gives a continuous spray direction between axes.
-          const vx = u[l] - u[r],
-            vz = v[l] - v[r],
-            norm = 1 / sqrt(vx * vx + vz * vz)
-          nx = vx * norm
-          nz = vz * norm
-          incoming = u[l] * nx + v[l] * nz
-          returning = -(u[r] * nx + v[r] * nz)
-          drift = meetingDrift(incoming, -returning, depth[l], depth[r])
+    // Visit the same interior cells in row-major order, without modulo
+    // checks in the hot stencil loop.
+    for (let row = w; row < n - w; row += w) {
+      for (let i = row + 1; i < row + w - 1; i++) {
+        const d = depth[i]
+        if (porous) mean[i] += (bed[i] + d - mean[i]) * meanWeight
+        if (d < 0.002) {
+          if (ridge) ridge[i] = 0
+          c[i] = this.shear[i] = this.curl[i] = front[i] = 0
+          continue
         }
-        fold =
-          shallow * smooth(0.085, 0.315, squeeze) * smooth(0.015, 0.16, rise) * smooth(0.01, 0.035, d)
-        opposition = max(0, incoming) * max(0, returning)
-        if (!sand) fold *= 0.65
-        const loading = fold - front[i] > 0.13
-        if (sand && loading && front[i] < 0.44 && fold >= 0.44) contactAxis = pair
-        if (sand ? fold > 0.19 && loading : fold > 0.18) {
-          const step = this.axes[pair][0]
-          const authority = min(weight[i], weight[i - step], weight[i + step])
-          this.recordStrike(i, (sand ? fold : fold / 0.65) * authority, nx, nz, rise, drift, incoming, returning)
-        }
-      }
-      const curl = (v[i + 1] - v[i - 1] - u[i + w] + u[i - w]) * k
-      const closing = (u[i - 1] - u[i + 1] + v[i - w] - v[i + w]) * k
-      if (ridge) {
-        const wet = sand && d >= 0.0025 && d < 0.14 && weight[i] > 0
-        const held = wet ? ridge[i] * spread : 0
-        const load = wet && closing > 0.12 ? this.roller.gather(this, i, closing, dt, held) : 0
-        // Stop once the residual rounds to a single height unit.
-        ridge[i] = held > 1.5 * faceScale ? max(held, load) : load
-      }
-      this.curl[i] = curl
-      const speed = sqrt(u[i] * u[i] + v[i] * v[i])
-      const turbulence =
-        smooth(0.12, 0.82, speed) *
-        smooth(0.002, 0.045, d) *
-        clamp(0.29 * max(0, closing) + 0.106 * abs(curl) + (0.46 * speed) / sqrt(9.81 * d) - 0.17)
-      const shear = (this.shear[i] = max(turbulence, this.shear[i] * max(0, 1 - dt * 3.85)))
-      let rate = 2.23 * turbulence + 0.57 * shear
-      if (sand) {
-        // A compression can climb the bed or spill over a low ledge.
-        // Drainage alone cannot renew air.
-        let bore = 0
-        if (rise > 0.045 && closing > 0.76 && (shallow || speed > 0.49)) {
-          const bed = this.base
-          const climb = k * (u[i] * (bed[i + 1] - bed[i - 1]) + v[i] * (bed[i + w] - bed[i - w]))
-          bore =
-            shallow *
-            smooth(0.004, 0.039, climb) *
-            smooth(0.76, 3.3, closing) *
-            smooth(0.045, 0.32, rise) *
-            smooth(0.006, 0.027, d)
-          if (climb < 0 && speed > 0.49 && weight[i] > 0 && previousDepth[i] > 0.008)
-            bore = impactLoad(rise) * sillLoad(this, i, u[i] / speed, v[i] / speed)
-        }
-        fold = max(fold, bore)
-        if (fold > 0.01 && weight[i] > 0) {
-          const rolling = this.roller.feed(this, i, fold, dt)
-          if (contactAxis >= 0) {
-            this.contacts[count++] = i
-            // A negative axis marks a cell already fed by a travelling lip.
-            this.contacts[count++] = rolling ? ~contactAxis : contactAxis
+        // A returning sheet can meet the next wave at nearly zero centre
+        // speed. Only opposing components of two wet flows count.
+        let fold = 0, opposition = 0,
+          contactAxis = -1
+        const rise = (d - previousDepth[i]) / dt
+        if (this.churn && rise > minRise && previousDepth[i] > 0.008)
+          coveImpact(this.churn, i, impactLoad(rise))
+        const sand = porous && !solid[i]
+        const shallow = !sand ? 1 : rise > 0.015 ? shallowBreak(d, rise) : 0
+        if (shallow && rise > 0.015 && d > 0.01 && previousDepth[i] > 0.01 && weight[i] > 0) {
+          let squeeze = 0.085,
+            drift = 0,
+            pair = 0,
+            incoming = 0,
+            returning = 0,
+            nx = 0,
+            nz = 0
+          for (let axis = 0; axis < 4; axis++) {
+            const [step, ax, az] = this.axes[axis]
+            const l = i - step,
+              r = i + step
+            const closing = opposedSpeed(u[l] * ax + v[l] * az, -u[r] * ax - v[r] * az)
+            if (closing <= squeeze || min(depth[l], depth[r]) <= 0.01 || min(weight[l], weight[r]) <= 0)
+              continue
+            // Do not mistake tangential shear or solid corners for head-on flow.
+            if (abs((u[l] - u[r]) * az - (v[l] - v[r]) * ax) > 3 * closing) continue
+            if (axis > 1 && min(depth[i - 1], depth[i + 1], depth[i - w], depth[i + w]) <= 0.01) continue
+            if (sand && (this.solid[l] || this.solid[r])) continue
+            if (
+              sand &&
+              axis > 1 &&
+              (this.solid[i - 1] || this.solid[i + 1] || this.solid[i - w] || this.solid[i + w])
+            )
+              continue
+            pair = axis
+            squeeze = closing
+            // The stencil picks a pair of cells. Their actual relative
+            // velocity gives a continuous spray direction between axes.
+            const vx = u[l] - u[r],
+              vz = v[l] - v[r],
+              norm = 1 / sqrt(vx * vx + vz * vz)
+            nx = vx * norm
+            nz = vz * norm
+            incoming = u[l] * nx + v[l] * nz
+            returning = -(u[r] * nx + v[r] * nz)
+            drift = meetingDrift(incoming, -returning, depth[l], depth[r])
+          }
+          fold =
+            shallow * smooth(0.085, 0.315, squeeze) * smooth(0.015, 0.16, rise) * smooth(0.01, 0.035, d)
+          opposition = max(0, incoming) * max(0, returning)
+          if (!sand) fold *= 0.65
+          const loading = fold - front[i] > 0.13
+          if (sand && loading && front[i] < 0.44 && fold >= 0.44) contactAxis = pair
+          if (sand ? fold > 0.19 && loading : fold > 0.18) {
+            const step = this.axes[pair][0]
+            const authority = min(weight[i], weight[i - step], weight[i + step])
+            this.recordStrike(i, (sand ? fold : fold / 0.65) * authority, nx, nz, rise, drift, incoming, returning)
           }
         }
-        // Only the collapse supplies new air. In a stretching sheet,
-        // bubbles burst as their walls thin. Use positive divergence
-        // to drain the film without whitening the returning current.
-        rate = 13 * fold
-        if (rise > 0.004 && d > 0.003 && d < 0.055 && weight[i] > 0 &&
-            (c[i] > 0.024 || this.drift.film[i] > 0.024)) {
-          this.drift.packLip(this, i, rise, dt, closing)
+        const curl = (v[i + 1] - v[i - 1] - u[i + w] + u[i - w]) * k
+        const closing = (u[i - 1] - u[i + 1] + v[i - w] - v[i + w]) * k
+        if (ridge) {
+          const wet = sand && d >= 0.0025 && d < 0.14 && weight[i] > 0
+          const held = wet ? ridge[i] * spread : 0
+          const load = wet && closing > 0.12 ? this.roller.gather(this, i, closing, dt, held) : 0
+          // Stop once the residual rounds to a single height unit.
+          ridge[i] = held > 1.5 * faceScale ? max(held, load) : load
         }
-        // As aerated water drains, some bubbles stay at the surface
-        // instead of leaving with the bulk tracer. Keep the strongest
-        // exposed layer, never accumulate a new deposit each tick.
-        // It travels and clears with the same film that peels off rocks.
-        if (rise < 0 && d >= 0.0025 && d < 0.075 && c[i] > 0.008 && weight[i] > 0) {
-          const reveal = smooth(0, 0.038, -rise) * (1 - smooth(0.03, 0.075, d))
-          const retained = min(0.14, 0.42 * c[i]) * reveal
-          this.drift.film[i] = max(this.drift.film[i], retained)
+        this.curl[i] = curl
+        const speed = sqrt(u[i] * u[i] + v[i] * v[i])
+        const turbulence =
+          smooth(0.12, 0.82, speed) *
+          smooth(0.002, 0.045, d) *
+          clamp(0.29 * max(0, closing) + 0.106 * abs(curl) + (0.46 * speed) / sqrt(9.81 * d) - 0.17)
+        const shear = (this.shear[i] = max(turbulence, this.shear[i] * retainShear))
+        let rate = 2.23 * turbulence + 0.57 * shear
+        if (sand) {
+          // A compression can climb the bed or spill over a low ledge.
+          // Drainage alone cannot renew air.
+          let bore = 0
+          if (rise > 0.045 && closing > 0.76 && (shallow || speed > 0.49)) {
+            const bed = this.base
+            const climb = k * (u[i] * (bed[i + 1] - bed[i - 1]) + v[i] * (bed[i + w] - bed[i - w]))
+            bore =
+              shallow *
+              smooth(0.004, 0.039, climb) *
+              smooth(0.76, 3.3, closing) *
+              smooth(0.045, 0.32, rise) *
+              smooth(0.006, 0.027, d)
+            if (climb < 0 && speed > 0.49 && weight[i] > 0 && previousDepth[i] > 0.008)
+              bore = impactLoad(rise) * sillLoad(this, i, u[i] / speed, v[i] / speed)
+          }
+          fold = max(fold, bore)
+          if (fold > 0.01 && weight[i] > 0) {
+            const rolling = this.roller.feed(this, i, fold, dt)
+            if (contactAxis >= 0) {
+              this.contacts[count++] = i
+              // A negative axis marks a cell already fed by a travelling lip.
+              this.contacts[count++] = rolling ? ~contactAxis : contactAxis
+            }
+          }
+          // Only the collapse supplies new air. In a stretching sheet,
+          // bubbles burst as their walls thin. Use positive divergence
+          // to drain the film without whitening the returning current.
+          rate = 13 * fold
+          if (rise > 0.004 && d > 0.003 && d < 0.055 && weight[i] > 0 &&
+              (c[i] > 0.024 || this.drift.film[i] > 0.024)) {
+            this.drift.packLip(this, i, rise, dt, closing)
+          }
+          // As aerated water drains, some bubbles stay at the surface
+          // instead of leaving with the bulk tracer. Keep the strongest
+          // exposed layer, never accumulate a new deposit each tick.
+          // It travels and clears with the same film that peels off rocks.
+          if (rise < 0 && d >= 0.0025 && d < 0.075 && c[i] > 0.008 && weight[i] > 0) {
+            const reveal = smooth(0, 0.038, -rise) * (1 - smooth(0.03, 0.075, d))
+            const retained = min(0.14, 0.42 * c[i]) * reveal
+            this.drift.film[i] = max(this.drift.film[i], retained)
+          }
+          if (closing < 0 && c[i] > 0 && d < 0.12)
+            c[i] /= 1 - 0.45 * dt * closing * (1 - d / 0.12)
         }
-        if (closing < 0 && c[i] > 0 && d < 0.12)
-          c[i] /= 1 - 0.45 * dt * closing * (1 - d / 0.12)
+        front[i] = d > (sand ? 0.006 : 0.01) ? max(fold, front[i] * drain) : 0
+        const amount = (1 - c[i]) * min(1, dt * rate)
+        c[i] = c[i] * decay + amount
+        if (this.trails.enabled && rise > 0.008)
+          this.bank.feed(this, i, rise, closing, fold, amount, dt, opposition)
+        this.stats.addedFoam += amount * d * this.dx * this.dx
       }
-      front[i] = d > (sand ? 0.006 : 0.01) ? max(fold, front[i] * drain) : 0
-      const amount = (1 - c[i]) * min(1, dt * rate)
-      c[i] = c[i] * decay + amount
-      if (this.trails.enabled && rise > 0.008)
-        this.bank.feed(this, i, rise, closing, fold, amount, dt, opposition)
-      this.stats.addedFoam += amount * d * this.dx * this.dx
     }
     // Spray consumes a half-open time interval per display frame. Retain
     // all four possible 30 Hz samples in its 125 ms catch-up window.
