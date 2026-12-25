@@ -125,7 +125,8 @@ export function finishStop(run, heap, counters = {}) {
 // Persist a compact summary locally. The invitation path never enters here.
 export function compareIsland(run, storage) {
   const { island } = run
-  const key = 'anua.island.' + island.mode
+  // Preserve the reference run when an explicitly selected reconstruction diagnostic is active.
+  const key = 'anua.island.' + island.mode + (run.upscale === 'spatial' ? '.spatial' : '')
   const setup = JSON.stringify([
     run.route,
     run.driver,

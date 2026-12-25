@@ -90,7 +90,9 @@ async function main() {
   await new Promise(requestAnimationFrame)
   loaded.study = createStudy()
   // Explicit handheld diagnostic only; do not change saved graphics preferences or PC.
-  const view = createView(renderer, loaded, params.get('temporal') === '1', touch, !pc && params.get('msaa') === '1')
+  const spatial = !pc && touch && params.get('upscale') === 'spatial'
+  const view = createView(renderer, loaded, params.get('temporal') === '1', touch,
+    !pc && params.get('msaa') === '1', spatial)
   stage('Preparing the coast', 70)
   await new Promise(requestAnimationFrame)
   // Every full-island entry uses the same launch defaults, including old study bookmarks.
@@ -255,7 +257,8 @@ async function main() {
       outputHeight,
       detail,
     )
-    $('internal').textContent = detail + ' · ' + percent + '% · ' + resolution()
+    $('internal').textContent = detail + ' · ' + percent + '% · ' + resolution() +
+      (view.spatialActive ? ' · Upscale spatial' : '')
     $('resolution').textContent = 'Three.js · ' + api + ' · ' + resolution()
     frames.length = 0
   }
@@ -461,6 +464,7 @@ async function main() {
       effectSizes: view.effects,
       outputResolution: pixels.outputWidth + ' × ' + pixels.outputHeight,
       samples: view.samples,
+      ...(view.spatialActive && { upscale: 'spatial' }),
       walkNumber: ++completedWalks,
       foregroundSeconds: run.foregroundSeconds,
       browser: navigator.userAgent,
@@ -553,6 +557,7 @@ async function main() {
       lastRun.gi +
       ' · ' +
       resolution() +
+      (lastRun.upscale === 'spatial' ? ' · Upscale spatial' : '') +
       ' · ' +
       api +
       '<br>' +

@@ -70,6 +70,15 @@ test('local summaries distinguish particle simulation from markers without chang
   assert.deepEqual(privateReport(run), shared)
 })
 
+test('optional spatial upscaling is labeled locally without widening private reports', () => {
+  const run = walk()
+  const shared = privateReport(run)
+  assert.doesNotMatch(walkSummary(run), /Upscale spatial/)
+  run.upscale = 'spatial'
+  assert.match(walkSummary(run), /Upscale spatial/)
+  assert.deepEqual(privateReport(run), shared)
+})
+
 test('walk totals use exact frame budgets and pair each interval with the preceding work', () => {
   const { totals: t, sections } = walk()
   assert.equal(t.p50, 50)

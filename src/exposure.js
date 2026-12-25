@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { uniform } from './atmosphere.js'
 import { radianceGLSL } from './radiance.js'
+import { spatialUpscale } from './spatial-upscale.js'
 
 // Meter the complete refracted scene. The 1x1 ping-pong targets keep the
 // history on the GPU. Limit the effect of a single hot specular sample.
@@ -101,9 +102,15 @@ vec3 srgb(vec3 c){
 // Reconstruct the smaller linear-filtered image in compressed radiance.
 // Weight the two axes independently. Avoid halos along high contrast
 // leaf edges and cap the correction at the local colour range.
+#ifdef SPATIAL_UPSCALE
+${spatialUpscale}
+#endif
 vec3 reconstruct(){
  vec3 c=texture2D(source,coord).rgb;
  if(sharpen<=0.)return c;
+ #ifdef SPATIAL_UPSCALE
+  return spatialReconstruct(c);
+ #else
  vec2 dx=vec2(texelStep.x,0.),dy=vec2(0.,texelStep.y);
  vec3 w=texture2D(source,coord-dx).rgb,e=texture2D(source,coord+dx).rgb;
  vec3 n=texture2D(source,coord+dy).rgb,s=texture2D(source,coord-dy).rgb;
@@ -113,6 +120,7 @@ vec3 reconstruct(){
  vec3 lifted=c+gain.x*(c-.5*(e+w))+gain.y*(c-.5*(n+s));
  vec3 lo=min(min(w,e),min(n,s)),hi=max(max(w,e),max(n,s));
  return clamp(lifted,min(lo,c),max(hi,c));
+ #endif
 }
 void main(){
  vec3 c=readLight(reconstruct());
@@ -129,7 +137,7 @@ void main(){
  float dither=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
  gl_FragColor=vec4(encoded+dither/255.,1.);
 }`
-export function exposure(compact, darkness = uniform(0), projection = null) {
+export function exposure(compact, darkness = uniform(0), projection = null, spatial = false) {
   const make = (filter = T.LinearFilter) =>
     new T.WebGLRenderTarget(1, 1, { depthBuffer: false, minFilter: filter, magFilter: filter })
   const camera = new T.Camera(),
@@ -180,7 +188,7 @@ export function exposure(compact, darkness = uniform(0), projection = null) {
     smallHalo: uniform(targets[1].out.texture),
     wideHalo: uniform(targets[3].out.texture),
   }
-  const develop = pass(finish, screen)
+  const develop = pass(finish, screen, spatial ? { SPATIAL_UPSCALE: 1 } : {})
   const history = projection && {
     source,
     depth: projection.depth,
@@ -207,6 +215,8 @@ export function exposure(compact, darkness = uniform(0), projection = null) {
   }
   return {
     composite,
+    get spatial() { return spatial },
+    get spatialActive() { return spatial && screen.sharpen.value > 0 },
     get temporal() {
       return !!back
     },

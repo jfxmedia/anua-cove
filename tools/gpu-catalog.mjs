@@ -59,6 +59,8 @@ export async function catalogue() {
       if (!o.material?.isShaderMaterial) return
       const defines = definesFor(o)
       record(o, defines)
+      if (o.material.fragmentShader.includes('#ifdef SPATIAL_UPSCALE'))
+        record(o, { ...defines, SPATIAL_UPSCALE: 1 })
       if (o.material.fragmentShader.includes('#ifdef SEPARATE_SEA'))
         record(o, { SEPARATE_SEA: 1, ...defines })
     })

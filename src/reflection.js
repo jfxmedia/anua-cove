@@ -64,6 +64,9 @@ vec4 coastReflection(sampler2D source,mat4 vp,vec3 p,vec3 ray,float lod){
  // reflection there, fading through coarse mips only past the border.
  float edge=max(abs(uv.x-.5),abs(uv.y-.5));
  float valid=(1.-smoothstep(.498,.55,edge))*smoothstep(.01,.17,hit.w);
+ // Both callers mix this colour using alpha. An invalid projection
+ // contributes nothing, so the colour fetch has no visible result.
+ if(valid<=0.)return vec4(0.);
  float blur=2.4*smoothstep(.487,.536,edge);
  vec3 rgb=textureLod(source,clamp(uv,.002,.998),max(lod,blur)).rgb;
  return vec4(readLight(rgb),valid);
