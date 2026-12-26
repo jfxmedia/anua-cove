@@ -101,6 +101,148 @@ test('mixed-density survey tiles conservatively bound triangles at both bin size
   assert.equal(read().size,source.length/3)
 })
 
+test('palm spans preserve gusting tips, mirror-only crowns and offscreen shadow casters', () => {
+  const geometry = new T.BufferGeometry(), positions = [], breeze = []
+  // Eight bands in the same XZ bin. Only the last corner of band 1
+  // can enter the eye in a gust, and the reflected lens sees band 2.
+  const triangles = 256
+  for (const y of [0, 0.83, 3, 5, 7, 9, 11, 13]) {
+    for (let i = 0; i < triangles; i++) {
+      positions.push(0, y + 0.1, -6, 0.1, y + 0.1, -6, 0, y, -6)
+      breeze.push(0, 0, i === triangles - 1 ? 1.16 : 0)
+    }
+  }
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('breeze', new T.Float32BufferAttribute(breeze, 1))
+  const source = Array.from({ length: breeze.length }, (_, i) => i)
+  geometry.setIndex(source)
+  const defines = { LOCAL_COLOR: 1, FOLIAGE: 1, FROND: 1 }
+  const palm = new T.Mesh(geometry, new T.ShaderMaterial({ defines }))
+  palm.layers.enable(2)
+  palm.layers.enable(3)
+  const eye = new T.OrthographicCamera(-1, 1, 0.5, -0.5, 0.1, 20)
+  const mirror = eye.clone(), sun = new T.OrthographicCamera(-20, 20, 20, -20, 0.1, 30)
+  mirror.position.y = 3
+  mirror.updateMatrixWorld()
+  const light = new T.Vector3(1, 0, 0)
+  const vis = sceneryVisibility(palm, light, true)
+  const band = triangles * 3
+  function check(first, bands) {
+    assert.equal(palm._multiDrawCount, 1)
+    assert.equal(palm._multiDrawStarts[0], first * band * geometry.index.array.BYTES_PER_ELEMENT)
+    assert.equal(palm._multiDrawCounts[0], bands * band)
+  }
+  vis.cameras(eye, mirror)
+  vis.prepare(eye, 0)
+  check(0, 2)
+  vis.prepare(mirror, 2)
+  check(2, 1)
+  vis.prepare(sun, 3)
+  check(0, 3)
+  vis.cameras(eye, mirror, false)
+  vis.prepare(sun, 3)
+  check(0, 2)
+  light.set(0, 1, 0)
+  vis.prepare(sun, 3)
+  check(0, 8)
+  vis.prepareAll(0)
+  check(0, 8)
+  assert.deepEqual(Array.from(geometry.index.array), source)
+  vis.dispose()
+})
+
+test('the edge of a banana leaf survives its strongest flutter and a remote hinge sweep', () => {
+  const geometry = new T.PlaneGeometry(0.08, 0.08, 24, 24).translate(1.15, 0, -6)
+  const n = geometry.attributes.position.count
+  const hinges = new Float32Array(4 * n)
+  for (let i = 0; i < n; i++) hinges.set([3.5, 0, -6, 1], 4 * i)
+  geometry.setAttribute('hinge', new T.BufferAttribute(hinges, 4))
+  geometry.setAttribute('breeze', new T.BufferAttribute(new Float32Array(n).fill(1.74), 1))
+  const defines = { LOCAL_COLOR: 1, FOLIAGE: 1, FLEX: 1, MUSA: 1 }
+  const plant = new T.Mesh(geometry, new T.ShaderMaterial({ defines }))
+  const eye = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 20)
+  const vis = sceneryVisibility(plant, new T.Vector3(0, 1, 0), true)
+  function draw(x, active) {
+    eye.position.x = x
+    eye.updateMatrixWorld()
+    vis.cameras(eye, eye, false, active)
+    vis.prepare(eye, 0)
+    return plant.visible
+  }
+  assert(draw(0))
+  assert(!draw(-0.04))
+  assert(draw(-0.04, new Set([{ pivot: new T.Vector3(3.5, 0, -6) }])))
+  assert(!draw(-0.04))
+  vis.dispose()
+})
+
+test('a rotated plant drops empty corners but keeps its contact arc and original ID', () => {
+  const geometry = new T.BoxGeometry(0.1, 0.5, 3).rotateY(Math.PI / 4)
+  const defines = { FOLIAGE: 1, SOFT: 1, RANGE_FADE: 1 }
+  const plants = new T.InstancedMesh(geometry, new T.ShaderMaterial({ defines }), 2)
+  const pivot = new T.Vector3(1.45, 0, -6)
+  for (let i = 0; i < 2; i++) {
+    const transform = new T.Matrix4().makeRotationY(-Math.PI / 4)
+    transform.setPosition(i ? 0 : pivot.x, 0, -6)
+    plants.setMatrixAt(i, transform)
+    plants.setColorAt(i, new T.Color())
+  }
+  const source = plants.instanceMatrix.array.slice()
+  const mask = new Uint32Array(2)
+  const eye = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 20)
+  const vis = sceneryVisibility(plants, new T.Vector3(0, 1, 0), true, {
+    register: () => mask,
+    dispose() {},
+  })
+  function draw(active) {
+    vis.cameras(eye, eye, false, active)
+    vis.prepare(eye, 0)
+    return mask[1]
+  }
+  assert.equal(draw(), 0b10)
+  assert.equal(draw(new Set([{ pivot }])), 0b11)
+  assert.equal(draw(), 0b10)
+  eye.position.x = 0.5
+  eye.updateMatrixWorld()
+  assert.equal(draw(), 0b11)
+  assert.deepEqual(plants.instanceMatrix.array, source)
+  vis.dispose()
+})
+
+test('tilted, stretched trees retain every instance reaching the lens', () => {
+  const geometry = new T.ConeGeometry(1.3, 6, 9)
+  const camera = new T.OrthographicCamera(-1, 1, 2, -2, 0.1, 15)
+  const p = geometry.attributes.position, point = new T.Vector3(), transform = new T.Matrix4()
+  for (const defines of [{ WOOD: 1 }, { FOLIAGE: 1, COMPOUND: 1 }]) {
+    const trees = new T.InstancedMesh(geometry, new T.ShaderMaterial({ defines }), 64)
+    const mask = new Uint32Array(4)
+    for (let i = 0; i < trees.count; i++) {
+      transform.makeRotationFromEuler(new T.Euler(0.18, i * 0.29, -0.41))
+      transform.scale(new T.Vector3(0.45, 1.6, 1.25)).setPosition(i * 0.4 - 12, 0, -6)
+      trees.setMatrixAt(i, transform)
+      trees.setColorAt(i, new T.Color())
+    }
+    const vis = sceneryVisibility(trees, new T.Vector3(0, 1, 0), true, {
+      register: () => mask,
+      dispose() {},
+    })
+    for (const x of [-10, 1, 9, -10]) {
+      camera.position.x = x
+      camera.updateMatrixWorld()
+      vis.cameras(camera, camera, false)
+      const view = vis.prepare(camera, 0)
+      assert(trees.count > 0 && trees.count < 64)
+      for (let i = 0; i < 64; i++) {
+        if (mask[2 * (i >>> 5) + 1] & (1 << (i & 31))) continue
+        trees.getMatrixAt(i, transform)
+        for (let j = 0; j < p.count; j++)
+          assert(!view.containsPoint(point.fromBufferAttribute(p, j).applyMatrix4(transform)))
+      }
+    }
+    vis.dispose()
+  }
+})
+
 test('instance hierarchy retains exact masks, prefixes and fallback compaction on returning views', () => {
   const n = 785, geometry = new T.BoxGeometry(0.5, 0.5, 0.5)
   geometry.computeBoundingBox()
