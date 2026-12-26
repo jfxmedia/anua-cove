@@ -182,7 +182,16 @@ export function moor(env, u) {
   }
   rope.userData.waterContact = false
   update(0)
+  if (!g.boundingSphere) g.computeBoundingSphere()
+  const sphere = new T.Sphere()
   return {
+    // The world root is identity. The hull's local matrix is already
+    // current after flotation; the rope vertices (including all wraps)
+    // are already in world space and their bound updates with the line.
+    inMirror(view) {
+      return view.intersectsSphere(sphere.copy(g.boundingSphere).applyMatrix4(hull.matrix)) ||
+        view.intersectsSphere(line.geometry.boundingSphere)
+    },
     update,
     reset: boat.reset,
     near: (position) => position.distanceToSquared(hull.position) < 100,

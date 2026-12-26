@@ -6,7 +6,7 @@ import { moor } from './marisol.js'
 import { indexObstacles } from './collisions.js'
 import { prepareCove } from './startup.js'
 import { materialArrays } from './material-arrays.js'
-import { sceneryVisibility, supportsTileBatches } from './visibility.js'
+import { sceneryVisibility, supportsTileBatches, viewVolume } from './visibility.js'
 import { causticProjector } from './caustics.js'
 import { installWaves } from './surf.js'
 import { offshoreWind } from './sea-wind.js'
@@ -30,7 +30,7 @@ import { rockGrit } from './rock-grit.js'
 import { traveler } from './traveler.js'
 import { followCamera } from './camera.js'
 import { sunShadows } from './shadows.js'
-import { mirrorHeight, refreshMirror, mirrorVisibility } from './reflection.js'
+import { mirrorHeight, refreshMirror, mirrorVisibility, reflectedLens, boatNeedsMirror } from './reflection.js'
 import { ocean } from './water.js'
 import { passWorkCounter } from './telemetry.js'
 export function islandSamples(handheld, singleSample, maxSamples) {
@@ -170,13 +170,13 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
   const activeSeaProfile = handheld ? seaProfile : null
   const water = ocean(u, compact, world, projection, deposit, swash, renderer, dew, activeSeaProfile)
   contacts.watch()
-  const dir = new T.Vector3(),
-    eye = new T.Vector3(),
-    center = new T.Vector3()
+  const placeMirror = reflectedLens()
+  const candidateLens = new T.PerspectiveCamera(), boatFrustum = new T.Frustum()
   const receivers = mirrorVisibility(renderer.receiverProbe)
   let adaptive = false,
     oldReflection = -10,
     reflectedActor = false,
+    reflectedBoat = true,
     lastHour = -1,
     lastPos = new T.Vector3(100, 0, 0),
     lastRot = new T.Quaternion()
@@ -276,6 +276,14 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     const phoneReuse = reducedAdaptive && projection.phoneEffects.value
     const canSkip = adaptive && !flight && !show && !pebble && oldReflection >= 0
     const hidden = receivers.hidden(camera, time, canSkip)
+    const observer = flight || player
+    const nearBoat = boat.near(camera.position)
+    const boatGuard = phoneReuse && !hidden && u.mirrorDetail.value > 0 && nearBoat
+    let inLens = false
+    if (boatGuard) {
+      placeMirror(camera, candidateLens, mirrorHeight(observer.x, observer.z))
+      inLens = boat.inMirror(viewVolume(candidateLens, boatFrustum))
+    }
     const refresh =
       !hidden &&
       u.mirrorDetail.value > 0 &&
@@ -290,7 +298,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
           time - oldReflection,
           camera.position.distanceToSquared(lastPos),
           1 - Math.abs(lastRot.dot(camera.quaternion)),
-          show || !!pebble || boat.near(camera.position),
+          show || !!pebble || boatNeedsMirror(nearBoat, phoneReuse, reflectedBoat, inLens),
           u.mirrorDetail.value,
           stagger,
           // If the last mirror landed on a full shore update, take the
@@ -298,19 +306,12 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
           phoneReuse && oldReflection !== swash.last,
         ))
     inspecting = !!flight
-    const observer = flight || player
     if (refresh) {
       reflectedActor = show
-      eye.copy(camera.position)
-      eye.y = 2 * mirrorHeight(observer.x, observer.z) - eye.y
-      camera.getWorldDirection(dir)
-      dir.y *= -1
-      mirrorCam.position.copy(eye)
-      mirrorCam.up.set(0, -1, 0)
-      mirrorCam.lookAt(center.addVectors(eye, dir))
-      mirrorCam.projectionMatrix.copy(camera.projectionMatrix)
-      mirrorCam.projectionMatrixInverse.copy(camera.projectionMatrixInverse)
-      mirrorCam.updateMatrixWorld()
+      // When out of range, retain the conservative default. The first
+      // newly-near frame then clears/refreshes any previously drawn hull.
+      reflectedBoat = !boatGuard || inLens
+      placeMirror(camera, mirrorCam, mirrorHeight(observer.x, observer.z))
       projection.reflectionVP.value.multiplyMatrices(
         mirrorCam.projectionMatrix,
         mirrorCam.matrixWorldInverse,
