@@ -390,6 +390,8 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
         shoreMs: (prepared?.end ?? afterShore) - beforeShore + (prepared?.commitMs ?? 0),
         basinsMs: prepared?.basinsMs,
         basinWork: prepared?.basinWork,
+        poolWorker: prepared?.poolWorker,
+        poolWaitMs: prepared?.poolWaitMs,
         atlasMs: prepared?.atlasMs,
         commitMs: prepared?.commitMs,
         shoreUpdated: shoreStep,
@@ -439,6 +441,8 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     brush.dispose()
     swash.survey = null
     swash.parallel?.stop()
+    swash.basins?.invalidate()
+    swash.basins?.stop()
     swash.pool.dispose()
     swash.sand.dispose()
     swash.roaming?.dispose()

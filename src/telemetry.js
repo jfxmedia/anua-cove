@@ -109,7 +109,10 @@ function detail(samples, intervals) {
   const updated = samples.filter((s) => s.shoreUpdated)
   const jobs = samples.filter((s) => s.worker)
   const wait = summarize(jobs.map((s) => s.waitMs))
-  const main = summarize(samples.map((s) => s.shoreMs - (s.waitMs ?? 0)))
+  const poolJobs = samples.filter(s => s.poolWorker)
+  const poolWait = summarize(poolJobs.map(s => s.poolWaitMs))
+  const activeShore = s => s.shoreMs - (s.waitMs ?? 0) - (s.poolWaitMs ?? 0)
+  const main = summarize(samples.map(activeShore))
   const phases = {}
   if (samples.every((s) => Number.isFinite(s.basinsMs) && Number.isFinite(s.atlasMs))) {
     const measure = (values) => {
@@ -119,7 +122,7 @@ function detail(samples, intervals) {
     phases.basins = measure(samples.map((s) => s.basinsMs))
     phases.atlas = measure(samples.map((s) => s.atlasMs))
     phases.survey = measure(samples.map((s) =>
-      Math.max(0, s.shoreMs - (s.waitMs ?? 0) - s.basinsMs - s.atlasMs),
+      Math.max(0, activeShore(s) - s.basinsMs - s.atlasMs),
     ))
   }
   if (samples.every(s => s.basinWork)) {
@@ -167,6 +170,10 @@ function detail(samples, intervals) {
     deferredFrames: samples.filter((s) => s.commitMs != null).length,
     workerJobs: jobs.length,
     workerFallbacks: jobs.filter((s) => s.worker === 'fallback').length,
+    poolJobs: poolJobs.length,
+    poolFallbacks: poolJobs.filter(s => s.poolWorker === 'fallback').length,
+    poolWaitMs: poolWait?.mean,
+    poolWaitP95Ms: poolWait?.p95,
     waitMs: wait?.mean,
     waitP95Ms: wait?.p95,
     shoreMainMs: main.mean,
@@ -532,6 +539,10 @@ export function walkSummary(run) {
         ' · fallbacks ' +
         all.workerFallbacks,
     )
+  }
+  if (all?.poolJobs) {
+    lines.push('Parallel pool · jobs ' + all.poolJobs + ' · fallbacks ' + all.poolFallbacks +
+      ' · uncovered wait per job ' + pair(all.poolWaitMs, all.poolWaitP95Ms) + ' ms mean/P95')
   }
   if (all?.sprayDrops && all.breakerPatches) {
     const { sprayDrops, breakerPatches } = all

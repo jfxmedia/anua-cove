@@ -1,4 +1,6 @@
 import { surveyWorker } from './survey-worker.js'
+import { poolWorker } from './pool-worker.js'
+import { bindIntegration, modelKeys } from './shallow-water.js'
 import { coastWorker } from './shore-worker.js'
 import { bankCapacity, parcelStride } from './foam-bank.js'
 import { binary } from './shore-binary.js'
@@ -78,7 +80,6 @@ export function shoreKernel(s) {
     'currentFrames',
   ]
   const surveyKeys = ['signal', 'active', 'dose', 'bytes', 'changed']
-  const modelKeys = ['bed', 'depth', 'u', 'v', 'c', 'next', 'qx', 'qz', 'mass', 'head']
   const basins = [s.pool, s.sand, s.spring]
   if (s.roaming) basins.push(s.roaming)
   const models = basins.map((b) => b.model)
@@ -175,10 +176,7 @@ export function shoreKernel(s) {
   s.currentMap.image.data = s.currentFrames
   contact.forcing.image.data = contact.signal
   contact.wet.image.data = contact.bytes
-  for (const m of models) {
-    const pointers = modelKeys.map((k) => m[k].byteOffset)
-    m.integrate = (dt) => api.integrate(m.w, m.n, dt, m.dx, ...pointers, +m.surf)
-  }
+  for (const m of models) bindIntegration(m, api)
 
   const spring = s.spring
   const { bed, depth, c } = spring.model
@@ -277,6 +275,10 @@ export function shoreKernel(s) {
   }
   // The mapping between the three local grids and the coast never moves.
   const connections = [s.pool, s.sand, s.spring].map((pool) => fixedBoundary(pool, pool === s.spring, cells, state))
+  s.enableBasins = (factory) => {
+    const inlet = batches.find(({ owner }) => owner === s.pool)
+    s.basins ??= poolWorker(s.pool, factory, module, inlet.coeff, bands.train)
+  }
   s.enableWorker = (schedule) => {
     if (s.parallel || typeof Worker === 'undefined') return
     const factory = schedule === 'pipeline' ? surveyWorker : coastWorker

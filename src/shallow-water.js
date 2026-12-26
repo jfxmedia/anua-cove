@@ -7,6 +7,13 @@ const g = 9.81,
   minDepth = 1e-6
 const { max, min, abs, sqrt } = Math
 
+// Argument order of integrate() in native/shore.cpp, shared by both heaps.
+export const modelKeys = ['bed', 'depth', 'u', 'v', 'c', 'next', 'qx', 'qz', 'mass', 'head']
+export function bindIntegration(m, api) {
+  const pointers = modelKeys.map((k) => m[k].byteOffset)
+  m.integrate = (dt) => api.integrate(m.w, m.n, dt, m.dx, ...pointers, +m.surf)
+}
+
 export class ShallowWater {
   constructor(width, height, spacing) {
     this.w = width
@@ -15,8 +22,7 @@ export class ShallowWater {
     this.surf = false
     const n = (this.n = width * height)
     // Double-precision depths prevent slow volume drift in trapped puddles.
-    for (const a of ['bed', 'depth', 'u', 'v', 'c', 'next', 'qx', 'qz', 'mass', 'head'])
-      this[a] = new Float64Array(n)
+    for (const a of modelKeys) this[a] = new Float64Array(n)
     this.stats = { steps: 0, limited: 0 }
   }
   reset(level = 0) {

@@ -7,7 +7,7 @@ import { shoals } from './shoal.js'
 
 export function createStudy() {
   const enabled = { value: new URLSearchParams(location.search).get('mode') !== 'original' }
-  let pose,
+  let pose, swash,
     atlas,
     ui,
     packed = false,
@@ -18,12 +18,13 @@ export function createStudy() {
     },
     set active(value) {
       if (enabled.value === value) return
+      swash.basins?.flush()
       enabled.value = value
       this.flow.spring.reset()
       pose(value, 0)
     },
     build(env, renderer, world, u) {
-      const { swash } = env
+      swash = env.swash
       swash.spring.study = this
       this.flow = new BranchFlow(swash.spring)
       this.waves = windWaves(renderer, enabled)

@@ -183,6 +183,12 @@ test('shore timing separates overlapping jobs from solver and atlas work', () =>
   assert.deepEqual(totals.sprayDrops, { mean: 5, p95: 10 })
   assert.deepEqual(totals.breakerPatches, { mean: 2, p95: 4 })
   assert.deepEqual(totals.shorePhases.survey, { mean: 2.5, p95: 4 })
+  Object.assign(rows[0], { poolWorker: 'completed', poolWaitMs: 3 })
+  Object.assign(rows[1], { poolWorker: 'fallback', poolWaitMs: 1 })
+  const split = walkTotals([20, 30], rows)
+  assert.equal(split.shoreMainMs, 3.5)
+  assert.deepEqual(split.shorePhases.survey, { mean: 0.5, p95: 1 })
+  assert.match(walkSummary({ ...walk(), totals: split }), /Parallel pool · jobs 2 · fallbacks 1 .*2.0\/3.0/)
   assert.match(walkSummary({ ...walk(), totals }), /basins 2.0\/2.0 .*atlas copy 1.0\/1.0/)
 })
 

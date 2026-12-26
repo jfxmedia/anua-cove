@@ -171,6 +171,7 @@ export class Swash {
     return atlas
   }
   setParticles(enabled) {
+    this.basins?.flush()
     this.pool.setParticles(enabled)
     this.sand.setParticles(enabled)
     this.roaming?.setParticles(enabled)
@@ -222,6 +223,7 @@ export class Swash {
     return (t) => this.level(x, z, t, offshore)
   }
   reset() {
+    this.basins?.invalidate()
     this.parallel?.invalidate?.()
     this.survey = null
     this.contact.pendingSplashes = null
@@ -330,6 +332,7 @@ export class Swash {
       )
   }
   bubbles(x, z, power) {
+    this.basins?.flush()
     this.local(x, z)?.splash(x, z, power, true)
     const i = surveyIndex(x, z, this.w, this.pages)
     if (i < 0) return
@@ -390,6 +393,7 @@ export class Swash {
   // Publish a completed survey before movement. Leave failed asynchronous
   // jobs for update(), where the new simulation time is known.
   flushSurvey(profile, keepPending = false) {
+    this.basins?.flush()
     const survey = this.survey
     if (!survey || (keepPending && survey.pipeline && !survey.packet)) return
     this.survey = null
@@ -469,26 +473,47 @@ export class Swash {
       // clock without running up to 24 stale substeps on the first frame.
       const catchUp = asleep ? 1 / 30 : 0.2
       const start = profile ? performance.now() : 0
-      const pool = this.pool.advance(time, catchUp)
+      const split = pipeline && this.basins?.start(time, catchUp)
+      const pool = !split && this.pool.advance(time, catchUp)
       const poolEnd = profile ? performance.now() : 0
       const sand = this.sand.advance(time, catchUp)
       const sandEnd = profile ? performance.now() : 0
       const stream = this.spring.advance(time, catchUp)
       const solved = profile ? performance.now() : 0
-      if (pool || sand || stream) this.writeBasins(pool, sand, stream)
       if (profile) {
         profile.basinsMs += solved - start
         profile.basinWork.pool = poolEnd - start
         profile.basinWork.sand = sandEnd - poolEnd
         profile.basinWork.spring = solved - sandEnd
-        profile.atlasMs += performance.now() - solved
       }
+      if (split) {
+        return this.basins.join((apply) => {
+          const resume = profile ? performance.now() : 0
+          if (apply) apply()
+          else this.pool.advance(time, catchUp)
+          const packed = profile ? performance.now() : 0
+          this.writeBasins(true, sand, stream)
+          if (profile) {
+            profile.poolWorker = apply ? 'completed' : 'fallback'
+            profile.poolWaitMs = resume - solved
+            profile.basinsMs += packed - resume
+            profile.basinWork.pool += packed - resume
+            profile.atlasMs += performance.now() - packed
+          }
+          this.updateSurvey(time, previous, args, dispatch, job, profile)
+        })
+      }
+      if (pool || sand || stream) this.writeBasins(pool, sand, stream)
+      if (profile) profile.atlasMs += performance.now() - solved
     }
+    return this.updateSurvey(time, previous, args, dispatch, job, profile)
+  }
+  updateSurvey(time, previous, args, dispatch, job, profile) {
     if (!args || this.survey) return
     if (dispatch) {
       // Snapshot the freshly advanced boundary before drawing. The worker
       // runs concurrently with the rest of the frame, including GPU work.
-      this.contact.coefficients(dt, args[1])
+      this.contact.coefficients(args[0], args[1])
       const { retention, film, runoff } = this.contact
       const sentAt = profile ? performance.now() : undefined
       const result = this.parallel.start(time, [...args, retention, film, runoff])
