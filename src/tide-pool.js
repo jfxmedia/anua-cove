@@ -738,6 +738,12 @@ export class TidePool {
     if (this.trails.enabled) this.sandVents.advance(this)
   }
   advance(t, catchUp = 0.2) {
+    if (!this.stepTo(t, catchUp)) return false
+    this.resolve()
+    return true
+  }
+  // Surface packing stays with the renderer's Wasm heap and texture.
+  stepTo(t, catchUp) {
     if (this.time !== null && t < this.time - 1e-6) this.reset()
     if (this.time === null) {
       this.time = t - this.dt
@@ -774,7 +780,6 @@ export class TidePool {
     }
     if (count || this.moved) {
       this.stats.steps += count
-      this.resolve()
       this.moved = false
       return true
     }

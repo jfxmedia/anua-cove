@@ -1642,6 +1642,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
   let index = 0,
     total = 0
   function impact(x, z, t, amplitude, body) {
+    swash.basins?.flush()
     const stone = body?.kind === 'stone'
     let profile
     if (stone) {

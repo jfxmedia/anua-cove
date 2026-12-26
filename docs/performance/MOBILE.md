@@ -380,6 +380,16 @@ per-basin CPU intervals, effective GPU pass means (skipped passes are zero),
 per-view sampled coverage and water depth/diving. GPU execution and CPU
 intervals overlap; never add them. Existing private walk upload is unchanged.
 
+With the pipelined survey and particle simulation off, the fixed rock pool can
+run alongside the sand and spring when at least three pool steps are due.
+Both paths use the same fixed steps and inlet phases. The spring keeps its
+fish and sediment updates on the main thread. The pool joins before atlas
+publication and survey dispatch. Seeks, long gaps and short steps stay local.
+Use `?basinWorker=0` to compare with serial basins while retaining the survey
+worker. The parallel pool line counts jobs, local fallbacks and elapsed wait
+after the other basins finish. The main-thread pool column includes dispatch,
+publication and local solves. Compare elapsed shore and frame intervals too.
+
 The water table groups missed 30 FPS intervals by whether the measured callback
 fit within 1/30 second. For misses where it fit, remaining ms is the mean and
 P95 of each interval minus its own callback time. This includes all elapsed

@@ -378,6 +378,33 @@ try {
       water.entry.mesh.visible, water.entry.mesh.material.visible]
   })
   assert.deepEqual(disabled, [false, false, false, false, false, false, 0, 0, 0, 0, 0, 0, true, true])
+  const jobs = await page.evaluate(async () => {
+    const { view, player } = anua, s = view.swash
+    if (!s.parallel?.pipeline) return null
+    let completed = 0
+    async function replay(split) {
+      view.reset()
+      for (let i = 0; i <= 12; i++) {
+        const profile = {}
+        await s.update(1.3 + i / 30, 12, player, split, profile)
+        // Hold survey cadence fixed even when browser scheduling varies.
+        s.flushSurvey()
+        if (profile.poolWorker === 'completed') completed++
+        if (i === 3) view.water.impact(-8, -2, 1.4, 0.8)
+      }
+      return [s.pool.model.depth, s.pool.model.u, s.pool.model.c, s.pool.bytes,
+        s.sand.model.depth, s.spring.model.depth, s.previousHeight, s.foam, s.contact.bytes]
+        .map(a => new Uint8Array(a.buffer, a.byteOffset, a.byteLength).slice())
+    }
+    const local = await replay(false), parallel = await replay(true)
+    if (!local.every((field, i) => field.every((byte, j) => parallel[i][j] === byte)))
+      throw Error('Basin state changed under parallel stepping')
+    return completed
+  })
+  if (jobs !== null) {
+    assert(jobs > 0, 'No parallel pool job completed')
+    console.log('Matched serial water, contacts and foam with', jobs, 'parallel pool jobs')
+  }
   await page.keyboard.press('m')
   await master.check()
   await page.locator('#dismiss').click()

@@ -17,6 +17,7 @@ import { waterSettings } from './quality.js'
 import { readSeaProfile } from './sea-profile.js'
 import { bindWaterLayers } from './water-layers.js'
 import { shoreSchedule } from './shore-worker.js'
+import PoolWorker from './pool-thread.js?worker&inline'
 import { clearWave, sendWave } from './sets.js'
 import { assets } from './geometry.js'
 import { createView } from './renderer.js'
@@ -150,9 +151,15 @@ async function main() {
     opening = openingFrames()
   const scale = autoResolution()
   let autoTimer
+  function prepareBasins() {
+    const { swash } = view
+    if (swash.parallel?.pipeline && !swash.pool.trails.enabled && params.get('basinWorker') !== '0')
+      swash.enableBasins(() => new PoolWorker())
+  }
   bindWaterLayers($, storage, (layers) => {
     if (benchmark) endTest(false)
     view.water.setLayers(layers)
+    prepareBasins()
   })
   const selector = $('renderScale')
   const auto = touch ? new Option('Auto', 'auto') : null
@@ -688,6 +695,7 @@ async function main() {
     offshore = player.returnFlow > 0.22
   }
   function jump() {
+    view.swash.basins?.flush()
     if (player.jump(time)) swimControls()
   }
   function pause() {
@@ -833,7 +841,13 @@ async function main() {
       }
     }
   }
+  let queued = false, manualEpoch = 0
+  function nextFrame() {
+    if (!queued) requestAnimationFrame(tick)
+    queued = true
+  }
   function tick(raf) {
+    queued = false
     if (manual) return
     const now = performance.now(),
       ms = last ? now - last : 0
@@ -855,7 +869,7 @@ async function main() {
     if (flight) {
       if (flight.move(input.read(), input.altitude(), Math.min(ms / 1000, 0.1)))
         view.render(player, time, hour, player.pebble, null, flight)
-      requestAnimationFrame(tick)
+      nextFrame()
       return
     }
     const prepared = ready && !loaded.study.running
@@ -915,7 +929,7 @@ async function main() {
           if (b.repeat >= 0 && !finishStop(b, performance.memory?.usedJSHeapSize, sceneCounters())) {
             endTest(false)
             note('Incomplete island test. Try again.')
-            requestAnimationFrame(tick)
+            nextFrame()
             return
           }
           progress = ++b.repeat * stopSeconds
@@ -979,19 +993,19 @@ async function main() {
         time, hour, player, view.swash.parallel ? schedule : false, benchmark ? prepared : null,
       )
       if (pending) {
-        const run = benchmark
+        const run = benchmark, epoch = manualEpoch
         pending
           .then((valid) => {
             if (manual) return
-            if (valid && run === benchmark) draw(run, autoSample, prepared)
-            requestAnimationFrame(tick)
+            if (valid && !flight && run === benchmark && epoch === manualEpoch) draw(run, autoSample, prepared)
+            nextFrame()
           })
           .catch(showFailure)
         return
       }
       draw(benchmark, autoSample, prepared)
     } else draw(benchmark, autoSample)
-    if (ready) requestAnimationFrame(tick)
+    if (ready) nextFrame()
   }
   // Fresh games look along the shore toward the palms. Reset and the
   // measured walk still use the jungle trail. Entries store x, z, yaw, pitch,
@@ -1090,6 +1104,7 @@ async function main() {
         return time
       },
       stop() {
+        manualEpoch++
         view.swash.flushSurvey()
         manual = true
       },
@@ -1097,10 +1112,12 @@ async function main() {
         if (manual) {
           manual = false
           last = 0
-          requestAnimationFrame(tick)
+          nextFrame()
         }
       },
       frame(x, z, yaw, pitch, t = time, h = hour) {
+        manualEpoch++
+        view.swash.basins?.flush()
         manual = true
         clock(h)
         Object.assign(player, { x, z, y: land(x, z) + 1.62, yaw, pitch })
@@ -1109,12 +1126,16 @@ async function main() {
         draw()
       },
       advance(dt) {
+        manualEpoch++
+        view.swash.basins?.flush()
         time += dt
         player.move(input.read(dt), dt, time)
         swimControls()
         draw()
       },
       route(from, to) {
+        manualEpoch++
+        view.swash.basins?.flush()
         runStep(player, from, to, time + to - from)
         time += to - from
         swimControls()
@@ -1132,6 +1153,7 @@ async function main() {
   // Even a slow first frame should leave the full opening minute to play.
   timeline.resume(hour, Date.now())
   if (schedule !== 'local') view.swash.enableWorker?.(schedule)
+  prepareBasins()
   ready = true
   sound.listen()
   last = sampled = performance.now()
@@ -1143,7 +1165,7 @@ async function main() {
     body.classList.add('menu')
     $('invitation').hidden = false
   } else if (params.has('bench')) beginTest()
-  requestAnimationFrame(tick)
+  nextFrame()
 }
 function showFailure(error) {
   const state = $('state')
