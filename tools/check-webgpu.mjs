@@ -524,6 +524,35 @@ try {
   })
   assert.deepEqual(ripple, [1, 2, 1])
   console.log('One WebGPU submission for wind, two ripple steps and their gradient')
+  // Look up the spring, then stand in the dense bed above it. Exercise
+  // both shader paths on the same installed materials, including shadows.
+  const walk = await page.evaluate(async () => {
+    const { view, player, renderer } = anua
+    const { brush } = view
+    view.reset()
+    player.reset()
+    player.third = false
+    let resting = false, bending = false
+    for (const [x, z, yaw, time] of [
+      [3.5, 7.5, -2.79, 10],
+      [5.35, 8.2, Math.PI, 11],
+      [-0.45, 20.25, 3.14, 12],
+    ]) {
+      player.heading = yaw
+      anua.frame(x, z, yaw, -0.33, time, 8.5)
+      await renderer.settle()
+      const range = brush.activeHinges
+      if (renderer.info.render.calls < 10) throw Error('Missing scenery on spring walk')
+      if (range.x > range.y) resting = true
+      for (const { id } of brush.active) {
+        if (id < range.x || id > range.y) throw Error('Missing live hinge')
+        bending = true
+      }
+    }
+    return { resting, bending }
+  })
+  assert.deepEqual(walk, { resting: true, bending: true })
+  console.log('Spring approach and live foliage contact passed')
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
   assert.deepEqual(errors, [])
   console.log('WebGPU island passed on', await page.evaluate(() => anua.driver))

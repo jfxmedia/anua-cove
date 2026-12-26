@@ -173,6 +173,34 @@ export function surfContact(s) {
     const at = left + (cell % size) + (top + Math.floor(cell / size)) * atlas.width
     atlas.data[4 * at + 3] = Math.round(255 * amount)
   }
+  // The fixed survey and obstacle mask never change after geology. Shift
+  // the overlapping rectangle in one copy and replace the wrapped cells
+  // in the entering rows and columns. Live window checks stay in advance.
+  function mapSurvey(x0, z0, dx, dz, fresh) {
+    const w = s.w
+    const overlap = !fresh && Math.abs(dx) < size && Math.abs(dz) < size
+    if (overlap) {
+      const offset = dx + dz * size
+      indices.copyWithin(Math.max(0, -offset), Math.max(0, offset))
+    }
+    for (let b = 0; b < size; b++) {
+      const full = !overlap || b + dz < 0 || b + dz >= size
+      if (!full && !dx) continue
+      const start = full || dx < 0 ? 0 : size - dx
+      const end = full || dx > 0 ? size : -dx
+      const z = (z0 + b + 0.5) / scale - 7.5
+      for (let a = start; a < end; a++) {
+        const x = (x0 + a + 0.5) / scale - 7.5
+        const i = surveyIndex(x, z, w, s.pages)
+        // Reserve -1 for cells beyond the survey.
+        const blocked = i >= 0 && (
+          !s.advected[i] || s.flow.distance[i] <= 1 ||
+          s.data[4 * i + 3] > 128 || channelWeight(x, z) > 0.1
+        )
+        indices[a + b * size] = blocked ? -2 : i
+      }
+    }
+  }
   function advance(p, crest) {
     const time = s.last
     if (last === time) return
@@ -193,7 +221,7 @@ export function surfContact(s) {
       signal = s.contact.signal
     let count = 0,
       fanCount = 0
-    const moved = fresh || dx !== 0 || dz !== 0
+    if (fresh || dx || dz) mapSurvey(x0, z0, dx, dz, fresh)
     pressure.fill(0)
     canSpread.fill(0)
     const window = s.windowActive && s.roaming
@@ -202,26 +230,17 @@ export function surfContact(s) {
       const z = (z0 + b + 0.5) / scale - 7.5
       let out = 4 * (left + (top + b) * atlas.width) + 2
       for (let a = 0; a < size; a++, out += 4) {
-        const x = (x0 + a + 0.5) / scale - 7.5
         const k = 2 * (a + b * size)
         next[k] = next[k + 1] = atlas.data[out] = atlas.data[out + 1] = 0
-        if (moved) {
-          const i = surveyIndex(x, z, w, s.pages)
-          // Reserve -1 for water beyond the survey. Re-evaluate the
-          // moving grid there every tick, even when the view is still.
-          const blocked = i >= 0 && (
-            !s.advected[i] || s.flow.distance[i] <= 1 ||
-            s.data[4 * i + 3] > 128 || channelWeight(x, z) > 0.1
-          )
-          indices[k / 2] = blocked ? -2 : i
-        }
         let i = indices[k / 2]
+        if (i === -2) continue
+        const x = (x0 + a + 0.5) / scale - 7.5
         let local = i === -1
         if (local) {
           if (!window) continue
           i = window.index(x, z)
           if (i < 0 || !window.weight[i] || window.solid[i]) continue
-        } else if (i < 0 || (i >= s.pageSize ? !s.sectors.outer : !s.sectors.cove)) continue
+        } else if (i >= s.pageSize ? !s.sectors.outer : !s.sectors.cove) continue
         else if (window && i >= s.pageSize) {
           // The last survey cell lacks a neighbour for the opposing flow.
           // Take both sides from one fully covered patch, even while

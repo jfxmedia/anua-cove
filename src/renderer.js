@@ -78,6 +78,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
   const brush = new BrushField()
   u.brushMap = uniform(brush.texture)
   u.rotations = uniform(brush.rotations)
+  u.activeHinges = uniform(brush.activeHinges)
   u.shoreMap.value = swash.map
   u.grit.value = loaded.tex.foam
   u.bladeAtlas = uniform(loaded.tex.blade)

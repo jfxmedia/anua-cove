@@ -18,6 +18,7 @@ attribute vec4 hinge;
 attribute float firstBlade;
 #endif
 uniform sampler2D rotations;
+uniform vec2 activeHinges;
 vec3 turnBlade(vec3 v, vec4 q) {
  return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);
 }
@@ -31,9 +32,15 @@ float flexPlant(inout vec3 p, inout vec3 n) {
  vec3 pivot=hinge.xyz;
  #endif
  if(slot==0)return 0.;
- vec4 q=texelFetch(rotations,ivec2(slot%${side},slot/${side}),0);
- p=pivot+turnBlade(p-pivot,q);
- n=turnBlade(n,q);
+ // Slots outside the live interval are identity rotations. Keep the
+ // same pivot arithmetic and wind seed for every resting blade.
+ vec3 arm=p-pivot;
+ if(float(slot)>=activeHinges.x && float(slot)<=activeHinges.y){
+  vec4 q=texelFetch(rotations,ivec2(slot%${side},slot/${side}),0);
+  arm=turnBlade(arm,q);
+  n=turnBlade(n,q);
+ }
+ p=pivot+arm;
  return float(slot);
 }
 #endif
@@ -48,6 +55,7 @@ export class BrushField {
     this.cells = new Map()
     this.hinges = [null]
     this.active = new Set()
+    this.activeHinges = new T.Vector2(1, 0)
     this.time = -1
     this.rig = []
     this.margin = 0
@@ -159,8 +167,8 @@ export class BrushField {
       this.dirty.add(b.id)
       b.weight = 0
     }
-    this.upload()
     this.active.clear()
+    this.upload()
     this.time = -1
   }
   // A capsule follows each bone between frames. Fixed maximum substeps
@@ -215,6 +223,14 @@ export class BrushField {
   }
   upload() {
     if (!this.dirty.size) return
+    // Include springs settling after the last contact. A gap inside
+    // the range just costs a normal lookup. No active slot can be lost.
+    let first = side * side, last = 0
+    for (const { id } of this.active) {
+      first = Math.min(first, id)
+      last = Math.max(last, id)
+    }
+    this.activeHinges.set(first, last)
     // The first upload initializes every rest quaternion. After that
     // Three merges adjacent RGBA texels into a single sub-image upload.
     if (this.ready) {

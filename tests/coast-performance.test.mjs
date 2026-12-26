@@ -51,6 +51,63 @@ test('mirror hints expire and a late answer cannot hide a new camera', () => {
   assert(!check(0.49))
 })
 
+test('a pending depth check cannot move the lens of an accepted empty result', () => {
+  const camera = new T.PerspectiveCamera()
+  camera.position.y = 4
+  const reports = []
+  const probe = mirrorVisibility(() => ({
+    sample: (depth, inverse, done) => reports.push(done),
+  }))
+  const hidden = (time) => probe.hidden(camera, time, true)
+  probe.sample(camera, 0)
+  reports[0](true)
+  camera.position.x = 0.04
+  assert(hidden(0.16))
+  probe.sample(camera, 0.16)
+  camera.position.x = 0.08
+  assert(!hidden(0.18))
+  reports[1](true)
+  assert(!hidden(0.19))
+  probe.sample(camera, 0.25)
+  reports[2](true)
+  assert(hidden(0.3))
+  camera.zoom = 0.8
+  camera.updateProjectionMatrix()
+  assert(!hidden(0.31))
+})
+
+test('an elevated walk and turn drop stale depth checks and resume at the settled lens', () => {
+  const camera = new T.PerspectiveCamera()
+  camera.position.y = 4
+  const reports = []
+  const probe = mirrorVisibility(() => ({
+    sample: (depth, inverse, done) => reports.push(done),
+  }))
+  function frame(time) {
+    const hidden = probe.hidden(camera, time, true)
+    probe.sample(camera, time)
+    return hidden
+  }
+  assert(!frame(0))
+  for (let i = 1; i <= 60; i++) {
+    if (i <= 30) camera.position.x += 0.075
+    else camera.rotateY(0.02)
+    assert(!frame(i / 30))
+  }
+  assert.equal(reports.length, 1)
+  reports[0](true)
+  assert(!frame(2.02))
+  assert(!frame(2.06))
+  assert.equal(reports.length, 2)
+  reports[1](true)
+  assert(frame(2.08))
+  assert(!frame(0), 'rewind invalidates a previous hint')
+  assert.equal(reports.length, 3)
+  assert(!probe.hidden(camera, 0.01, false))
+  reports[2](true)
+  assert(!frame(0.02))
+})
+
 test('coarse patches keep the full border, winding and no interior cracks', () => {
   for (const cols of [17, 18, 49])
     for (const rows of [15, 16, 51]) {
