@@ -273,13 +273,6 @@ vec4 surfaceWake(vec2 p,out vec4 motion){
  }
  return r;
 }
-// The history, rock and both current fields share one survey position.
-// Reuse the selected layer outside the overlap. Keep the common two-page
-// filter (including its original mix order) throughout the transition.
-vec4 shoreRead(highp sampler2DArray field,vec2 p,float band,vec3 uv,bool overlap){
- if(overlap)return shoreRead(field,p,band);
- return textureLod(field,vec3(uv.xy,uv.z+band),0.);
-}
 vec4 finishWater(vec3 water,float here){
  water=mix(water,horizon*.62,.78*(1.-exp(-here*.0033)));
  return vec4(storeLight(water),1.);
@@ -323,14 +316,13 @@ void main(){
  // A clamped contour at the edge of this tile must never seed an
  // unbounded streak of foam across the horizon.
  vec3 flowUV=shoreUV(p);
- bool overlap=abs(shoreDistance(p))<.5;
  float validFlow=shoreMask(flowUV);
  // Outside the survey both samples have exactly zero influence,
  // including the meniscus which is multiplied by validFlow below.
  vec4 history=vec4(0.),rockField=vec4(0.);
  if(validFlow>0.){
-   history=shoreRead(shoreMap,p,0.,flowUV,overlap)*validFlow;
-   rockField=shoreRead(rockFlow,p,0.,flowUV,overlap);
+   history=shoreRead(shoreMap,p,0.)*validFlow;
+   rockField=shoreRead(rockFlow,p,0.);
  }
  // Keep moving breakers in the distance. Only local foam history and
  // advection fade before the sector stops ticking.
@@ -347,10 +339,10 @@ void main(){
  if(validFlow>0.){
    // On a survey tick the previous sample has the entire weight.
    // Only intervening frames need both current fields.
-   if(currentBlend<=0.)transported=shoreRead(currentMap,p,2.,flowUV,overlap);
+   if(currentBlend<=0.)transported=shoreRead(currentMap,p,2.);
    else{
-     transported=shoreRead(currentMap,p,0.,flowUV,overlap);
-     if(currentBlend<1.)transported=mix(shoreRead(currentMap,p,2.,flowUV,overlap),transported,currentBlend);
+     transported=shoreRead(currentMap,p,0.);
+     if(currentBlend<1.)transported=mix(shoreRead(currentMap,p,2.),transported,currentBlend);
    }
  }
  vec2 velocity=(transported.rg*255.-128.)/80.*validFlow;

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { swellTest } from './swell-fixture.mjs'
 import { Swash } from '../src/swash.js'
-import { pageIndex, pages, shorePagesGLSL } from '../src/shore-pages.js'
+import { pages, shorePagesGLSL } from '../src/shore-pages.js'
 import { smooth } from '../src/coast.js'
 import { wakeSolve } from '../src/wake-field.js'
 
@@ -49,35 +49,4 @@ swellTest('roaming shore wave depth does not jump at the 9.5m survey transition'
   }
   assert(Math.abs(blended(z + eps) - blended(z - eps)) < .0001)
   assert(blended(z + eps) > .004 && blended(z - eps) > .004)
-})
-
-test('sea fragments reuse one page only outside the entire survey overlap', () => {
-  const water = readFileSync(new URL('../src/water.js', import.meta.url), 'utf8')
-  assert.match(shorePagesGLSL, /if\(shoreDistance\(p\)>0\.\)/)
-  assert.match(shorePagesGLSL, /float d=shoreDistance\(p\)/)
-  assert.match(water, /bool overlap=abs\(shoreDistance\(p\)\)<\.5;/)
-  assert.match(water, /if\(overlap\)return shoreRead\(field,p,band\);\s+return textureLod\(field,vec3\(uv.xy,uv.z\+band\),0\.\)/)
-  const reads = [...water.matchAll(/shoreRead\((\w+),p,([02])\.,flowUV,overlap\)/g)]
-  assert.deepEqual(reads.map(([, field, band]) => [field, +band]), [
-    ['shoreMap', 0], ['rockFlow', 0], ['currentMap', 2], ['currentMap', 0], ['currentMap', 2],
-  ])
-
-  // Compare the actual page and band IDs to the nonzero taps of the
-  // two-page filter at each edge and corner, including one float32 step.
-  for (const edge of [-20, 20, -9.5, 21]) {
-    for (const offset of [-.5, 0, .5]) for (const step of [-(2 ** -18), 0, 2 ** -18]) {
-      const value = Math.fround(edge + offset + step)
-      for (const [x, z] of Math.abs(edge) === 20
-        ? [[value, 0], [value, -9.5], [value, 21.25]]
-        : [[0, value], [-20, value], [20.25, value]]) {
-        const d = Math.max(Math.abs(x) - 20, -9.5 - z, z - 21)
-        const w = smooth(-.5, .5, d)
-        for (const band of [0, 2]) {
-          const selected = Math.abs(d) < .5 ? [band, band + 1] : [band + pageIndex(x, z)]
-          const expected = [band, band + 1].filter((_, i) => i ? w > 0 : w < 1)
-          assert.deepEqual(selected, expected)
-        }
-      }
-    }
-  }
 })
