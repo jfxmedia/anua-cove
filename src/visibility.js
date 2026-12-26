@@ -16,21 +16,40 @@ function expanded(box, pad) {
   box.max.z += pad
   return box
 }
-function motionBounds(box, flags, hinge, indices, start, count) {
+const travel = new T.Vector3()
+function motionBounds(box, flags, rest = box, attributes, indices, start, count) {
   // Keep room for angular deflection and wind in every pass.
   if (!flags.FOLIAGE) return box
+  const breeze = attributes?.breeze
+  if (flags.FROND && breeze) {
+    // Palm tips can have bend > 1. Bound both oscillations in surfaces.js
+    // with gust <= .92 and |wave| <= 1.47, plus 5 mm for float rounding.
+    let bend = 0
+    for (let j = start; j < start + count; j++)
+      bend = Math.max(bend, Math.abs(breeze.getX(indices[j])))
+    return box.expandByVector(travel.set(0.187, 0.295, 0.12).multiplyScalar(bend).addScalar(0.005))
+  }
   const soft = flags.SOFT || flags.FLEX
   if (soft) {
     // Most blades only flutter. An instanced frond's pivot lies inside
     // its scan, but a tiled tip may be several cells from its hinge.
-    box.wind = box.clone().expandByScalar(flags.MUSA ? 0.16 : 0.08)
+    const hinge = attributes?.hinge
+    let amount = 1
     if (hinge) {
       const pivots = new T.Box3(),
         point = new T.Vector3()
-      for (let j = start; j < start + count; j++)
+      if (breeze) amount = 0
+      for (let j = start; j < start + count; j++) {
         pivots.expandByPoint(point.fromBufferAttribute(hinge, indices[j]))
+        if (breeze) amount = Math.max(amount, Math.abs(breeze.getX(indices[j])))
+      }
       box.pivots = pivots
     }
+    // flutter() peaks at .036 m. The banana rib adds a gain up to 2.45.
+    // Only tighten the idle box. Keep the full bounds below for contact.
+    const pulse = 0.036 * amount * (flags.MUSA ? 2.45 : 1)
+    travel.set(0.76, 0.63, 0.27).multiplyScalar(pulse).addScalar(0.005)
+    box.wind = rest.clone().expandByVector(travel)
   }
   const pad = soft ? 0.96 : flags.FROND ? 0.26 : 0.09
   box.min.y -= soft ? 1.1 : flags.FROND ? 0.36 : 0.025
@@ -126,6 +145,18 @@ function outsideStone(planes, box, transforms, offset, geometry) {
   }
   return false
 }
+// A turned plant's local box contains empty corners. Fit a second box at
+// 45 degrees once per batch. Both contain every vertex, so their world
+// intersection does too, even under a tilted or non-uniform transform.
+const diagonal = new T.Matrix4().makeRotationY(Math.PI / 4)
+const undoDiagonal = diagonal.clone().transpose()
+const oriented = new T.Matrix4(), clipped = new T.Box3()
+function diagonalBounds(position) {
+  const box = new T.Box3(), point = new T.Vector3()
+  for (let i = 0; i < position.count; i++)
+    box.expandByPoint(point.fromBufferAttribute(position, i).applyMatrix4(diagonal))
+  return box
+}
 function instances(mesh, selection) {
   const geo = mesh.geometry
   if (!geo.boundingBox) geo.computeBoundingBox()
@@ -139,11 +170,18 @@ function instances(mesh, selection) {
   const p = geo.attributes.position
   const stone = flags.STONE && !flags.FOLIAGE && !flags.FLOOR_PATCH &&
     !p.isInterleavedBufferAttribute && p.itemSize === 3 && p.array instanceof Float32Array
+  const fit = (flags.SOFT || flags.COMPOUND || flags.WOOD) && diagonalBounds(p)
   mesh.computeBoundingSphere()
   mesh.frustumCulled = false
   for (let j = 0; j < mesh.count; j++) {
     const box = geo.boundingBox.clone().applyMatrix4(matrix.fromArray(transforms, j * 16))
-    boxes.push(motionBounds(box, flags))
+    if (fit) {
+      oriented.multiplyMatrices(matrix, undoDiagonal)
+      clipped.copy(fit).applyMatrix4(oriented).expandByScalar(0.005).intersect(box)
+      // Soft plants retain the old swept box for the entire spring arc.
+      if (!flags.SOFT) box.copy(clipped)
+    }
+    boxes.push(motionBounds(box, flags, fit ? clipped : box))
   }
   if (selection && boxes.length >= 256 && !mesh.layers.isEnabled(2) &&
       flags.RANGE_FADE && !flags.SOFT && !flags.FLEX &&
@@ -272,12 +310,19 @@ function residentTiles(mesh, geometry, src, tiles, groupScenery, size) {
   })
   // Bounds already include wind and contact travel. Keep full and coarse
   // grids separate so terrain selection can reject an entire block safely.
-  const grouped = groupScenery && tiles.length >= 32
+  const flags = mesh.material?.defines
+  const stride = flags?.FROND ? 6 : 16
+  const grouped = groupScenery && tiles.length >= 2 * stride
   const blocks = []
+  // Reject a whole planting bed before visiting its smaller spans.
+  // The union includes the full spring motion, even when all leaves rest.
+  const canopy = grouped && flags?.CANOPY
+  const bed = groupScenery && flags?.FOLIAGE && tiles.length >= 8
+  const whole = canopy || bed ? new T.Box3() : null
+  if (whole) for (const tile of tiles) whole.union(tile.box)
   // Crown cards are scattered in generation order. Group their bounds in
   // six-by-six tile cells for rejection, keeping the original draw order.
-  const whole = grouped && mesh.material?.defines?.CANOPY ? new T.Box3() : null
-  if (whole) {
+  if (canopy) {
     const cells = new Map(), span = 6 * size
     for (const tile of tiles) {
       const { min, max } = tile.box
@@ -293,14 +338,13 @@ function residentTiles(mesh, geometry, src, tiles, groupScenery, size) {
       cell.box.union(tile.box)
       tile.cell = cell
     }
-    for (const cell of blocks) whole.union(cell.box)
   } else if (grouped) {
     for (let i = 0; i < tiles.length;) {
       const first = i, box = new T.Box3()
       box.distant = tiles[i].box.distant
       box.region = tiles[i].box.region
       do box.union(tiles[i++].box)
-      while (i < tiles.length && i - first < 16 && tiles[i].box.distant === box.distant && tiles[i].box.region === box.region)
+      while (i < tiles.length && i - first < stride && tiles[i].box.distant === box.distant && tiles[i].box.region === box.region)
       blocks[first] = { box, end: i }
     }
   }
@@ -310,22 +354,20 @@ function residentTiles(mesh, geometry, src, tiles, groupScenery, size) {
     let end = -1,
       runs = 0,
       total = 0
-    if (whole) {
-      if (!visible(whole, frustum, layer, extra)) {
-        mesh._multiDrawCount = 0
-        geometry.setDrawRange(0, 0)
-        return geometry
-      }
-      for (const cell of blocks) cell.keep = visible(cell.box, frustum, layer, extra)
+    if (whole && !visible(whole, frustum, layer, extra)) {
+      mesh._multiDrawCount = 0
+      geometry.setDrawRange(0, 0)
+      return geometry
     }
+    if (canopy) for (const cell of blocks) cell.keep = visible(cell.box, frustum, layer, extra)
     for (let i = 0; i < tiles.length;) {
-      const block = !whole && blocks[i]
+      const block = !canopy && blocks[i]
       if (block && !visible(block.box, frustum, layer, extra)) {
         i = block.end
         continue
       }
       const tile = tiles[i++]
-      if (whole && !tile.cell.keep) continue
+      if (canopy && !tile.cell.keep) continue
       if (!visible(tile.box, frustum, layer, extra)) continue
       if (tile.start === end) counts[runs - 1] += tile.count
       else {
@@ -575,9 +617,11 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
         mesh.geometry,
         mesh.userData.tileSize ?? (flags.HEADLAND ? 8 : flags.GROUND ? 2.6 : 1.85),
         (b, indices, start, count) =>
-          motionBounds(b, flags, mesh.geometry.attributes.hinge, indices, start, count),
+          motionBounds(b, flags, b, mesh.geometry.attributes, indices, start, count),
         multiDraw ? mesh : null,
-        Infinity,
+        // Separate high and low fronds sharing a ground tile without
+        // changing triangle order. Adjacent survivors still draw together.
+        multiDraw && flags.FROND ? 256 : Infinity,
         null,
         true,
         flags.GROUND && !mesh.userData.gridSize ? homeTerrainTile : null,
