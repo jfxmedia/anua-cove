@@ -36,7 +36,7 @@ const capture = process.env.CAPTURE === '1'
 const msaa = Number(process.env.MSAA || 4)
 const spatial = process.env.UPSCALE === 'spatial'
 const seaProfile = process.env.SEA_PROFILE || null
-assert(seaProfile === null || ['full','foam-tail','foam-caps','bed-light','gradient','single-film','full-film-mask','single-film-mask'].includes(seaProfile))
+assert(seaProfile === null || ['full','foam-tail','foam-caps','bed-light','gradient','single-film','full-film-mask','single-film-mask','clear-gate','clear-gate-mask'].includes(seaProfile))
 assert([1,4].includes(msaa))
 const feature = process.env.ISLAND_FEATURE || null
 const mirrorTrial = process.env.MIRROR_POLICY_TRIAL || null
@@ -253,13 +253,14 @@ try {
       // Read after the measured queue settles so diagnostics don't become
       // part of the workload being tested. Never assume the query was honored.
       let effective
-      if (feature || seaProfile === 'single-film') {
-        effective = await page.evaluate(({ feature, singleFilm }) => {
+      const filmDefine = {'single-film':'SEA_PROFILE_SINGLE_FILM','clear-gate':'SEA_PROFILE_CLEAR_GATE'}[seaProfile]
+      if (feature || filmDefine) {
+        effective = await page.evaluate(({ feature, filmDefine, filmProfile }) => {
           const view = anua.view
-          if (singleFilm) {
+          if (filmDefine) {
             let active = false
-            view.water.waterScene.traverse(n => { if (n.material?.defines?.SEA_PROFILE_SINGLE_FILM === 1) active = true })
-            return {active:active && view.seaProfile === 'single-film' && view.phoneEffects === true}
+            view.water.waterScene.traverse(n => { if (n.material?.defines?.[filmDefine] === 1) active = true })
+            return {active:active && view.seaProfile === filmProfile && view.phoneEffects === true}
           }
           if (feature === 'terrainBlocks') return {active:view.terrainBlocks === true}
           if (feature === 'motionInputs') return {
@@ -267,8 +268,8 @@ try {
           }
           const stats = view.swash.inletForecast?.stats
           return {active:!!stats, ...(stats && {poolHits:stats.poolHits,sandHits:stats.sandHits,misses:stats.misses,replies:stats.replies,circuitOpen:stats.circuitOpen})}
-        },{feature,singleFilm:seaProfile==='single-film'})
-        assert.equal(effective.active, seaProfile === 'single-film' || on, 'Candidate path inactive or unexpectedly enabled: '+(feature ?? seaProfile))
+        },{feature,filmDefine,filmProfile:seaProfile})
+        assert.equal(effective.active, !!filmDefine || on, 'Candidate path inactive or unexpectedly enabled: '+(feature ?? seaProfile))
         if (feature === 'motionInputs') assert.equal(effective.temporal, false, 'Motion input diagnostic is not temporal reconstruction')
       }
       results.push({ name, frame, input, ...work, ...(effective && {effective}) })

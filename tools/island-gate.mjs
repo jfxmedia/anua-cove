@@ -72,7 +72,7 @@ function validateRun(run) {
       assert.equal(r.effective?.active,c.featureEnabled,'Feature readback missing or inactive')
       if (c.feature==='motionInputs') assert((c.samples||1)===1 && r.effective.temporal===false,'Not a motion-input-only trial')
     }
-    if (c.seaProfile==='single-film') assert.equal(r.effective?.active,true,'Single-film material inactive')
+    if (['single-film','clear-gate'].includes(c.seaProfile)) assert.equal(r.effective?.active,true,'Film experiment material inactive')
   }
   if(c.feature==='inletForecast' && c.featureEnabled) {
     const coast=results.filter(r=>['foam-lip','clear-shallows','rock-runoff','east-pools','cove-first'].includes(r.name))

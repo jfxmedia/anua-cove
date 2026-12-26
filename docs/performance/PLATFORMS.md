@@ -207,3 +207,10 @@ changed build and requires real mirror draws in the Rock runoff view. Verify
 the build delta contains only the intended runtime change before attributing
 causality. An integrated build can measure *total* change versus archive but
 cannot separate the effects of multiple simultaneously active edits.
+
+
+The separate `seaProfile full clear-gate` diagnostic verifies that the
+`SEA_PROFILE_CLEAR_GATE` material was selected. It does not prove that any
+particular pixel took that branch, that it preserved foam, or that the target
+GPU ran faster. Use the independent coverage-mask/quality experiment before
+interpreting timings.

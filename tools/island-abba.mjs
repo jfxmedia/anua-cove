@@ -7,7 +7,7 @@ import { resolve, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 const [dirA,dirB,out,axis,v1,v2]=process.argv.slice(2)
 assert(dirA&&dirB&&out&&axis,'usage: node tools/island-abba.mjs BEFORE_DIST AFTER_DIST NEW_OUT_DIR build|mirrorPolicy|control|samples|scale|seaProfile|spatial|terrainBlocks|inletForecast|motionInputs [A B]')
-const controls={samples:['MSAA',['1','4']],scale:['SCALE',['50','67','75','80','85','90','100']],seaProfile:['SEA_PROFILE',['full','foam-tail','foam-caps','bed-light','gradient','single-film']],spatial:['UPSCALE',['default','spatial']]}
+const controls={samples:['MSAA',['1','4']],scale:['SCALE',['50','67','75','80','85','90','100']],seaProfile:['SEA_PROFILE',['full','foam-tail','foam-caps','bed-light','gradient','single-film','clear-gate']],spatial:['UPSCALE',['default','spatial']]}
 const features=['terrainBlocks','inletForecast','motionInputs']
 for (const f of features) controls[f]=['FEATURE_ON',['0','1']]
 assert(['build','control','mirrorPolicy',...Object.keys(controls)].includes(axis),'Unknown axis')
