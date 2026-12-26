@@ -7,6 +7,7 @@ import { uniform } from './atmosphere.js'
 import { wavesGLSL } from './surf.js'
 import { land } from './coast.js'
 import { rayGrid, rayTiles } from './ray-grid.js'
+import { causticSpectrumGLSL } from './caustic-spectrum.js'
 
 // The same short gravity waves tilt the visible surface and bend the sun.
 // The impact terms let a moving ring briefly interrupt the light pattern.
@@ -14,21 +15,7 @@ export const facetsGLSL =
   waveletGLSL +
   `
 uniform vec4 events[7];
-vec2 windSlope(vec2 p,float tm){
- // Longer undulations stretch and turn the short trains, breaking up
- // the interference lattice without changing their transport direction.
- // Slowly veering long waves bend each packet differently. The same
- // phase deformation is evaluated on the surface and projector.
- vec2 warp=sin(vec2(1.13*p.y+.74*p.x-1.17*tm,1.44*p.x-.53*p.y+.92*tm));
- p+=.14*warp+.075*sin(vec2(2.6*p.y+1.27*p.x-3.41*tm,2.1*p.x-2.3*p.y+2.4*tm)+warp.yx);
- vec4 kx=vec4(4.85,-12.1,16.2,-4.8);
- vec4 kz=vec4(10.7,7.4,5.3,21.1);
- vec4 a=vec4(.0094,.0068,.0053,.0037);
- vec4 c=cos(p.x*kx+p.y*kz+vec4(warp,-warp.yx)*1.48-vec4(10.74,11.80,12.93,14.56)*tm+vec4(2.,1.12,4.,6.4));
- vec3 shortX=vec3(21.5,5.8,-18.3),shortZ=vec3(10.7,-23.8,19.9);
- vec3 fine=cos(p.x*shortX+p.y*shortZ-vec3(15.34,15.5,16.28)*tm+vec3(2.4,.17,1.2))*vec3(.0033,.0026,.0018);
- return seaWind.x*vec2(dot(a*c,kx)+dot(fine,shortX),dot(a*c,kz)+dot(fine,shortZ));
-}
+${causticSpectrumGLSL}
 vec2 wakeSlope(vec2 delta,float age,float power,out float rings){
  // Even the fastest ring travels only 42.2 cm before handoff. Beyond
  // 1.3 m both envelopes are below 1e-8. Skip the trig on distant water
