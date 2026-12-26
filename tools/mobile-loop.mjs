@@ -7,6 +7,7 @@ import { resolve, extname } from 'node:path'
 import { createServer } from 'node:http'
 import { createReadStream } from 'node:fs'
 import { launchGpu } from './browser.mjs'
+import { recordSea, seaPair } from './sea-replay.mjs'
 import { createHash, randomUUID } from 'node:crypto'
 import { readdir, readFile } from 'node:fs/promises'
 import { waterStops, stops } from '../src/island-test.js'
@@ -32,6 +33,7 @@ const server = createServer(async (req, res) => {
 const width = Number(process.env.VIEW_WIDTH || 288)
 const height = Number(process.env.VIEW_HEIGHT || 560)
 const dpr = Number(process.env.DPR || 1)
+const reference = process.env.SEA_REFERENCE
 const capture = process.env.CAPTURE === '1'
 const msaa = Number(process.env.MSAA || 4)
 const spatial = process.env.UPSCALE === 'spatial'
@@ -76,7 +78,7 @@ const poses = process.env.ISLAND_GATES === '1' ? islandPoses : legacyPoses
 const requested = process.env.SCENES?.split(',') || poses.map(p => p[0])
 assert(requested.every(n => poses.some(p => p[0] === n)), 'Unknown scene')
 assert(new Set(requested).size === requested.length, 'Duplicate scene')
-assert([feature,seaProfile,mirrorTrial].filter(Boolean).length<=1, 'One diagnostic at a time')
+assert([feature,seaProfile,mirrorTrial,reference].filter(Boolean).length<=1, 'One diagnostic at a time')
 const selected = requested.map(n => poses.find(p => p[0] === n))
 await mkdir(out, { recursive: true })
 await new Promise((ok,fail) => server.on('error',fail).listen(0,'127.0.0.1',ok))
@@ -130,10 +132,11 @@ try {
   // image and preserves the same pose/solver.
   const warmViewport = width * height * dpr * dpr > 600000 ? { width:288,height:432 } : {width,height}
   const page = await browser.newPage({ viewport: warmViewport, deviceScaleFactor: dpr, isMobile: true, hasTouch: true })
-  page.setDefaultTimeout(240000)
+  page.setDefaultTimeout(process.env.CLIP_PI === '1' ? 540000 : 240000)
   page.on('pageerror', e => errors.push(e.message))
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)) })
   await page.addInitScript(instrument)
+  if (reference) await page.addInitScript(recordSea)
   await page.route('**/*', async r => {
     const url = new URL(r.request().url())
     if (url.protocol === 'blob:' && url.origin === origin) return r.continue()
@@ -224,6 +227,15 @@ try {
   config.scenes = requested
   config.framesPerScene = samples
   config.dpr = dpr
+  if (reference) {
+    const pair = await seaPair(resolve(reference), root, config.devicePath.sea === 'separate')
+    config.protocol = 'frozen-sea/1'
+    config.shaders = pair.shaders
+    // The caustics projector resizes on the first render after warm-up.
+    // Report the active targets with each frozen draw, never a stale size.
+    delete config.effectTargets
+    await page.evaluate(pair => window.setupSeaReplay(pair), pair)
+  }
   console.log('configuration', JSON.stringify(config))
   let frameIndex = 0
   for (const [name, x, z, yaw, pitch, t] of selected) {
@@ -271,14 +283,23 @@ try {
         assert.equal(effective.active, seaProfile === 'single-film' || on, 'Candidate path inactive or unexpectedly enabled: '+(feature ?? seaProfile))
         if (feature === 'motionInputs') assert.equal(effective.temporal, false, 'Motion input diagnostic is not temporal reconstruction')
       }
-      results.push({ name, frame, input, ...work, ...(effective && {effective}) })
+      if (reference && frame > 0) {
+        const sea = await page.evaluate(() => window.replaySea())
+        assert.deepEqual(errors, [])
+        console.log('Frozen sea', name, frame, JSON.stringify(sea))
+        results.push({ name, frame, input, effectTargets: work.effectTargets, sea })
+      }
+      if (!reference) results.push({ name, frame, input, ...work, ...(effective && {effective}) })
       if (capture && frame > 0) await page.screenshot({ path: resolve(out, `${name}-${frame}.png`) })
       console.log(name, frame, 'draws', work.draws, 'triangles', work.triangles, 'render passes', work.renderPasses, 'submit ms', work.submittedMs.toFixed(2), 'software completion ms', work.completedMs.toFixed(2))
     }
   }
   await page.evaluate(() => window.auditTimer?.dispose())
   config.endTime = Date.now()
-  await writeFile(resolve(out, 'work.json'), JSON.stringify({ config, results }, null, 2))
+  // Frozen replays deliberately add GPU work between frames. Keep them
+  // out of the complete-frame comparator and device workload gates.
+  await writeFile(resolve(out, reference ? 'sea.json' : 'work.json'), JSON.stringify({ config, results }, null, 2))
+  if (reference) assert(results.every(r => !r.sea.changed), 'Sea composite changed')
 } finally {
   await browser.close()
   await new Promise(ok => server.close(ok))

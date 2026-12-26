@@ -89,6 +89,36 @@ node tools/compare-mobile-loop.mjs /private/before /private/after
 
 Set `CHROME` to a working Chromium/Chrome headless binary with WebGPU support, `VIEW_WIDTH`, `VIEW_HEIGHT` and `DPR` to select the desired viewport, and `CAPTURE=1` **only if rendered visual review was requested**. Use the same settings for both runs. The comparator rejects mismatched drivers, viewport, MSAA, orientation, order, frame count and settings. When both sets contain PNGs, it compares corresponding RGB pixels without resampling. The images and JSON remain private, never part of the public game. Reverse the run order and repeat any timings close to measurement variation. To test a real device, use the same game's local beach/whole-island tests and physical frame budgets above. A cloud CPU/SwiftShader speedup is useful evidence only when the limiting workload translates to the target device.
 
+### Frozen sea raster comparison
+
+For an exact fragment optimization, save the reference build first. Then
+build the candidate and run the following on loopback. Set `CHROME` to
+the headless browser. On the Pi, `CLIP_PI=1` extends the startup timeout.
+
+```sh
+SEA_REFERENCE=captures/baseline DIST=dist ISLAND_GATES=1 \
+  SCENES=foam-lip,clear-shallows,cove-first FRAMES=2 \
+  VIEW_WIDTH=1079 VIEW_HEIGHT=1953 SCALE=75 PARTICLE_SIM=0 \
+  node tools/mobile-loop.mjs captures/sea-trial
+```
+
+After each camera cut the first frame settles the scene. Each later frame
+holds the candidate's real draw list, bindings, vertex shader, dynamic
+offsets and texture contents fixed. Only the ocean fragment shader changes.
+The tool checks the active array or separate layout, rejects identical
+shaders, and requires GPU timestamps. Use views with visible water.
+
+In `sea.json`, each result records the active `effectTargets` after the
+resize has taken effect. `visible` counts water pixels before the background and
+overlays. It excludes overdraw and helper lanes. `changed` counts RGBA8
+pixels that differ anywhere in the complete sea composite before exposure.
+A nonzero count fails the command after the file is saved. Each `pairsMs`
+row holds the reference and candidate raster times in that order. Execution
+order alternates over four pairs after warming both variants. Compare the
+distribution across multiple poses and wave phases. The times exclude
+breaker compute and the rest of the frame. Use the ordinary mobile loop
+for whole-build changes and a physical device for sustained frame pacing.
+
 ### Match a fixed handheld report
 
 For a targeted follow-up, set the same internal/presentation sizes and water

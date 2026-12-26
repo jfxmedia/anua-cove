@@ -215,3 +215,48 @@ test('spatial forest masks keep original IDs across distant buckets, shadow swee
   vis.prepareAll(3); verify(); assert.equal(spatial.count, n)
   vis.dispose()
 })
+
+test('scattered canopy cells reject offscreen cards without reordering any resident spans', () => {
+  const geometry = new T.BufferGeometry(), positions = []
+  for (let i = 0; i < 1024; i++) {
+    // Adjacent source cards can be on opposite sides of the island.
+    const id = (i * 397) % 1024, x = (id % 32) - 16, z = (id >>> 5) - 16
+    const y = i % 9 === 0 ? -2 : 1
+    positions.push(x, y, z, x + 1.4, y, z, x, y + 1, z + 0.25)
+  }
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geometry.setIndex(Array.from({ length: positions.length / 3 }, (_, i) => i))
+  function setup(canopy) {
+    const g = geometry.clone()
+    const mesh = new T.Mesh(g, new T.ShaderMaterial({ defines: { CANOPY: canopy } }))
+    const index = tileIndex(g, 1, undefined, mesh, Infinity, null, true)
+    let checks = 0
+    function region(x, z) {
+      const area = new T.Box3(new T.Vector3(x, -3, z), new T.Vector3(x + 2, 3, z + 2))
+      return { intersectsBox(b) { checks++; return area.intersectsBox(b) } }
+    }
+    return (layer, x, z, second) => {
+      checks = 0
+      index.select(x == null ? null : region(x, z), layer, second && region(...second))
+      const n = mesh._multiDrawCount
+      return {
+        checks,
+        spans: [g.drawRange.count, mesh._multiDrawStarts.slice(0, n), mesh._multiDrawCounts.slice(0, n)],
+      }
+    }
+  }
+  const previous = setup(false), spatial = setup(true)
+  let before = 0, after = 0
+  for (const pose of [
+    [0], [0, -13, 9], [2, -13, 9], [0, 100, 100],
+    [0, 11, -7, [-8, 12]], [2, 0, 0], [0, -13, 9], [0],
+  ]) {
+    const a = previous(...pose), b = spatial(...pose)
+    assert.deepEqual(b.spans, a.spans)
+    if (pose.length > 1) {
+      before += a.checks
+      after += b.checks
+    }
+  }
+  assert(after < before / 2, 'narrow views should skip scattered offscreen cells')
+})
