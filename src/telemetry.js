@@ -120,6 +120,12 @@ function detail(samples, intervals) {
       Math.max(0, s.shoreMs - (s.waitMs ?? 0) - s.basinsMs - s.atlasMs),
     ))
   }
+  if (samples.every(s => s.basinWork)) {
+    phases.byBasin = Object.fromEntries(['window', 'pool', 'sand', 'spring'].map(key => {
+      const { mean, p95 } = summarize(samples.map(s => s.basinWork[key]))
+      return [key, { mean, p95 }]
+    }))
+  }
   const spray = summarize(samples.map((s) => s.sprayDrops).filter(Number.isFinite))
   const breakers = summarize(samples.map((s) => s.breakerPatches).filter(Number.isFinite))
   const quiet = samples.filter((s) => !s.shoreUpdated)
@@ -168,6 +174,8 @@ function detail(samples, intervals) {
     otherShoreMs: summarize(quiet.map((s) => s.shoreMs))?.mean,
     mirrorFrames: samples.filter((s) => s.mirror).length,
     gpuMs,
+    ...(gpu.length && { gpuPerFrameMs: Object.fromEntries(gpuPasses.map(key =>
+      [key, gpu.reduce((ms, p) => ms + (p[key] ?? 0), 0) / gpu.length])) }),
     seaDetailMs: seaBreakdown(gpu),
     passWork: averagePassWork(samples),
     sampledGpuMs: sampled && { samples: sampled.frames, mean: sampled.mean, p95: sampled.p95 },
@@ -298,6 +306,11 @@ export function walkSummary(run) {
       .join(' · '),
     run.driver,
   ]
+  if (run.renderPath) {
+    const p = run.renderPath
+    lines.push(`Path · sea ${p.sea} · ${p.textures} textures / ${p.samplers} samplers · ASTC ${p.astc ? 'granted' : 'unavailable'} · resolution ${p.resolutionMode} · temporal ${p.temporal ? 'on' : 'off'}`,
+      'Loaded compressed maps · ' + (p.compressedMaps.map(([id, format]) => id + ':' + format).join(', ') || 'none'))
+  }
   if (run.waterLayers) {
     const { surface, mesh, particleEffects, particles } = run.waterLayers
     const on = (value) => (value ? 'on' : 'off')
@@ -313,7 +326,7 @@ export function walkSummary(run) {
         ...(run.upscale === 'spatial' ? ['Upscale spatial'] : []),
         ...(run.seaProfile ? ['Sea diagnostic ' + run.seaProfile] : []),
         'Output ' + run.outputResolution,
-        (run.island ? 'Island test ' : run.cove?.motion ? 'Beach movement ' : run.cove ? 'Beach test ' : 'Walk ') + run.walkNumber,
+        (run.island ? (run.island.mode === 'water-detail' ? 'Water detail test ' : 'Island test ') : run.cove?.motion ? 'Beach movement ' : run.cove ? 'Beach test ' : 'Walk ') + run.walkNumber,
         fixed(run.foregroundSeconds, 0) + ' s foreground before start',
         fixed(run.seconds) + ' s measured',
       ].join(' · '),
@@ -327,12 +340,19 @@ export function walkSummary(run) {
   }
   if (run.island) {
     const { laps, schedule, summary } = run.island
-    lines.push('Island · ' + laps + ' lap(s) · ' + schedule +
+    lines.push((run.island.mode === 'water-detail' ? 'Water detail · seven 8 s measured views after 2 s settling each' : 'Island') + ' · ' + laps + ' lap(s) · ' + schedule +
       (run.island.temporal ? ' · temporal' : ' · spatial') + ' · final lap table', ...summary)
     lines.push('Section | Frame change P95 | Input and physics | Character and plants | Camera culling | Worker fallbacks')
     for (const s of run.island.segments.filter(s => s.lap === laps)) {
       lines.push([s.name, fixed(s.jumpP95Ms), ...['movementMs', 'actorMs', 'cullMs'].map(k =>
         pair(s.cpu[k]?.mean, s.cpu[k]?.p95)), s.stats.workerFallbacks].join(' | '))
+    }
+    if (run.island.mode === 'water-detail') {
+      lines.push('Water view | Water depth mean/P95 (m) | Diving frames | GPU samples / frames')
+      for (const s of run.island.segments) lines.push([
+        s.name, pair(s.depth?.mean, s.depth?.p95), s.submergedFrames,
+        (s.stats.sampledGpuMs?.samples ?? 0) + '/' + s.stats.frames,
+      ].join(' | '))
     }
   }
   if (run.cove) {
@@ -476,6 +496,18 @@ export function walkSummary(run) {
         .map(([key, s]) => key + ' ' + pair(s.mean, s.p95) + ' (' + s.frames + ', ' + s.over50ms + ')')
         .join(' · '),
     )
+  }
+  if (all?.shorePhases?.byBasin) {
+    lines.push('Basin CPU ms per frame mean/P95 · window / selection, fixed pool, swash sand, spring')
+    for (const [name, s] of rows) {
+      const b = s.shorePhases?.byBasin
+      if (b) lines.push(name + ' · ' + Object.entries(b).map(([k, q]) => k + ' ' + pair(q.mean, q.p95)).join(' · '))
+    }
+  }
+  if (all?.gpuPerFrameMs && all.sampledGpuMs) {
+    lines.push('GPU ms per sampled frame · skipped passes counted as zero · ' +
+      Object.entries(all.gpuPerFrameMs).map(([k, v]) => k + ' ' + fixed(v, 2)).join(' · ') +
+      ' · coverage ' + all.sampledGpuMs.samples + '/' + run.frames)
   }
   if (all?.passWork) {
     lines.push('Submitted per frame mean · pass draws / triangles · skipped passes count as zero',

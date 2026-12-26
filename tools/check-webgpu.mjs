@@ -385,7 +385,7 @@ try {
   assert(await page.evaluate(() => !!anua.view.swash.sand.roller.front))
   console.log('Particle simulation shutdown and live restart passed')
   await page.keyboard.press('m')
-  const modes = ['cove', 'motion', 'water', 'walk', 'island', 'endurance']
+  const modes = ['cove', 'motion', 'water-detail', 'water', 'walk', 'island', 'endurance']
   assert.deepEqual(await page.locator('#testMode option').evaluateAll((items) => items.map((o) => o.value)), modes)
   for (const mode of modes) {
     await page.selectOption('#testMode', mode)
@@ -404,8 +404,38 @@ try {
     assert.equal(await page.locator('#note').textContent(), category + ' stopped')
     await page.keyboard.press('m')
   }
+  if (process.env.WATER_DETAIL === '1') {
+    await page.selectOption('#testMode', 'water-detail')
+    await page.locator('#waterParticleEffects').uncheck()
+    await page.selectOption('#renderScale', '67')
+    await page.evaluate(() => anua.resume())
+    await page.click('#benchmark')
+    await page.waitForFunction(() => anua.result?.island?.mode === 'water-detail')
+    assert.deepEqual(errors, [])
+    await page.locator('#result').waitFor({ state: 'visible' })
+    await page.evaluate(() => anua.stop())
+    const result = await page.evaluate(() => {
+      const r = anua.result
+      return {
+        names: Object.keys(r.sections), sections: r.island.segments.map(s =>
+          [s.name, s.stats.frames, s.stats.sampledGpuMs?.samples, !!s.stats.shorePhases?.byBasin, s.diving]),
+        path: r.renderPath, summary: r.island.summary,
+        frames: r.frames, work: r.island.workload.length,
+      }
+    })
+    assert.deepEqual(result.names, ['Cove first', 'Clear shallows', 'Foam lip', 'Rock runoff', 'East pools', 'Dive', 'Cove last'])
+    assert.equal(result.frames, result.work)
+    assert(result.sections.every(([, frames, , basins]) => frames > 0 && basins))
+    assert(result.path.sea && Array.isArray(result.path.compressedMaps))
+    assert(result.summary.some(s => s.startsWith('Same cove, start → end')))
+    console.log('Complete water detail diagnostic', JSON.stringify(result))
+    await page.click('#closeResult')
+    await page.keyboard.press('m')
+    await page.locator('#waterParticleEffects').check()
+    await page.selectOption('#renderScale', '100')
+  }
   await page.keyboard.press('Escape')
-  console.log('All six auto tests started and stopped from Settings')
+  console.log('All seven auto tests started and stopped from Settings')
   // Replay the same two seconds of swash with different display cadences
   // and lighting budgets. Compare the physical state before rendering.
   const parity = await page.evaluate(async () => {

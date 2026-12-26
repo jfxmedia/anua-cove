@@ -363,3 +363,19 @@ offset and count, base triangle count and refined draw count matched.
 The regression test checks the full grid, the near refinement, changing
 coasts and the unrestricted startup view. This is CPU workload evidence,
 not a measured S26 frame-rate improvement.
+
+
+### Water detail benchmark
+
+The gear menu's **Cove water detail** test uses seven ten-second stops:
+the original western cove camera, clear shallows, the foam lip, rock runoff,
+eastern pools, dive, and the identical original camera again. Two seconds
+settle at each stop; eight seconds are measured. The original 36-second
+beach test keeps its established route and timing. The first/last water-detail
+reference gives a within-run drift indicator at the same settings and camera,
+not a temperature reading or proof of throttling. Repeat only when needed
+under comparable cooling and foreground conditions. The local report records
+actually loaded compressed maps, granted texture layout, resolution mode,
+per-basin CPU intervals, effective GPU pass means (skipped passes are zero),
+per-view sampled coverage and water depth/diving. GPU execution and CPU
+intervals overlap; never add them. Existing private walk upload is unchanged.

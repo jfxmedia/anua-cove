@@ -17,6 +17,18 @@ export const stops = [
   ['Sunset', [-5.83, 2.27, -0.888, -0.292], 18.25],
   ['Big wave', [-2.68, 0.85, -0.53, -0.35]],
 ]
+// Use established camera positions around the western cove, including the
+// exact reference twice to expose within-run drift at identical settings.
+export const waterStops = [
+  ['Cove first', [-5.83, 2.27, -0.888, -0.292]],
+  ['Clear shallows', [-2.3, -6, -0.25, -1.02]],
+  ['Foam lip', [-2.68, 0.85, -0.53, -0.35]],
+  ['Rock runoff', [-11.83, -1.56, -1.093, -0.745]],
+  ['East pools', [11.58, -0.52, 0.16, -0.82]],
+  ['Dive', [-2.27, -17.5, 0, -0.17]],
+  ['Cove last', [-5.83, 2.27, -0.888, -0.292]],
+]
+export const stopsFor = mode => mode === 'water-detail' ? waterStops : stops
 export const stopSeconds = 10
 export const settle = 2
 export function islandRun(mode) {
@@ -24,7 +36,7 @@ export function islandRun(mode) {
   return {
     mode,
     laps,
-    length: laps * stops.length * stopSeconds,
+    length: laps * stopsFor(mode).length * stopSeconds,
     counters: {},
     segments: [],
     intervals: [],
@@ -33,8 +45,9 @@ export function islandRun(mode) {
   }
 }
 
-export function islandStep(player, index, phase, elapsed) {
-  const [name, [x, z, yaw, pitch]] = stops[index % stops.length]
+export function islandStep(player, index, phase, elapsed, mode) {
+  const route = stopsFor(mode)
+  const [name, [x, z, yaw, pitch]] = route[index % route.length]
   const time = 1 + phase
   if (!phase) Object.assign(player, { x, z, yaw, pitch, heading: yaw, y: land(x, z) + 1.62 })
   const t = phase - settle
@@ -71,7 +84,7 @@ export function islandStep(player, index, phase, elapsed) {
           if (crossed(0)) sendWave(1 + settle)
           break
         default:
-          player.yaw = yaw + 0.75 * Math.sin(t * 0.7)
+          if (mode !== 'water-detail') player.yaw = yaw + 0.75 * Math.sin(t * 0.7)
       }
     }
     player.move(input, dt, time)
@@ -87,7 +100,8 @@ export function finishStop(run, heap, counters = {}) {
   if (start < 0 || workload.length !== frames.length) return false
   const times = frames.slice(start),
     samples = workload.slice(start)
-  const name = stops[repeat % stops.length][0]
+  const route = stopsFor(island.mode)
+  const name = route[repeat % route.length][0]
   const stats = walkTotals(times, samples)
   const worst = times.indexOf(stats.longestMs)
   const cpu = {}
@@ -100,7 +114,7 @@ export function finishStop(run, heap, counters = {}) {
   const jumps = times.slice(1).map((ms, i) => Math.abs(ms - times[i]))
   const segment = {
     name,
-    lap: Math.floor(repeat / stops.length) + 1,
+    lap: Math.floor(repeat / route.length) + 1,
     offset: island.intervals.length,
     heapMiB: heap ? +(heap / 1048576).toFixed(1) : undefined,
     stats,
@@ -112,6 +126,8 @@ export function finishStop(run, heap, counters = {}) {
     swimming: samples.some((s) => s.swimming),
     climbing: samples.some((s) => s.climbing),
     diving: samples.some((s) => s.diving),
+    depth: summarize(samples.map(s => s.depth).filter(Number.isFinite)),
+    submergedFrames: samples.filter(s => s.diving).length,
   }
   island.segments.push(segment)
   island.sections[name] = stats
@@ -139,6 +155,8 @@ export function compareIsland(run, storage) {
     run.gi,
     run.shoreImplementation,
     run.waterLayers,
+    run.renderPath,
+    run.seaProfile,
     island.schedule,
     island.temporal,
   ])
@@ -153,6 +171,17 @@ export function compareIsland(run, storage) {
   const lines = [
     'P95 by lap ' + first.toFixed(1) + (island.laps > 1 ? ' → ' + last.toFixed(1) : '') + ' ms',
   ]
+  if (island.mode === 'water-detail') {
+    const a = run.sections['Cove first'], b = run.sections['Cove last']
+    if (a && b) {
+      const trend = (x, y) => Number.isFinite(x) && Number.isFinite(y)
+        ? x.toFixed(1) + ' → ' + y.toFixed(1) + ' ms' : 'unavailable'
+      lines.push('Same cove, start → end · frame ' + trend(a.mean, b.mean) +
+        ' · GPU ' + trend(a.sampledGpuMs?.mean, b.sampledGpuMs?.mean) +
+        ' · shore CPU ' + trend(a.shoreMainMs, b.shoreMainMs))
+      lines.push('Drift is not a temperature measurement.')
+    }
+  }
   const slow = island.segments.reduce((a, b) => (a.stats.longestMs > b.stats.longestMs ? a : b))
   lines.push('Longest ' + slow.stats.longestMs.toFixed(1) + ' ms in ' + slow.name)
   const heaps = island.segments.map((s) => s.heapMiB).filter(Number.isFinite)
@@ -168,7 +197,7 @@ export function compareIsland(run, storage) {
     )
   const missing = []
   if (!island.segments.some((s) => s.diving)) missing.push('dive')
-  if (!island.segments.some((s) => s.climbing)) missing.push('climb')
+  if (island.mode !== 'water-detail' && !island.segments.some((s) => s.climbing)) missing.push('climb')
   if (missing.length) lines.push('Missing action · ' + missing.join(', '))
   if (island.segments.some((s) => s.sparse) || missing.length) {
     lines.push('Sparse sample. Repeat before comparing.')

@@ -2,6 +2,14 @@ import { KTX2Loader } from 'three/addons/loaders/KTX2Loader.js'
 import { RGBA_ASTC_4x4_Format, RGBA_BPTC_Format, RGB_ETC2_Format } from 'three'
 import { sceneryMaps, foliageMaps } from '../src/scenery-maps.js'
 
+export function compressionLabel(format) {
+  return ({
+    [RGBA_ASTC_4x4_Format]: 'ASTC4x4',
+    [RGBA_BPTC_Format]: 'BC7',
+    [RGB_ETC2_Format]: 'ETC2',
+  })[format] ?? 'format-' + format
+}
+
 // Use the granted device feature, not the adapter's advertised ceiling.
 // ASTC foliage is direct, high-quality linear RGBA including the full
 // alpha mip chain; no Basis transcode or resolution reduction on device.

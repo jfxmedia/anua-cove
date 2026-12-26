@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import {
   stops,
+  waterStops,
+  stopsFor,
   islandRun,
   finishStop,
   islandStep,
@@ -39,7 +41,7 @@ test('island actions fire exactly once on and between frame boundaries', () => {
 function replay(mode) {
   const island = islandRun(mode)
   const b = { island, frames: [], workload: [] }
-  for (let j = 0; j < 9 * island.laps; j++) {
+  for (let j = 0; j < stopsFor(mode).length * island.laps; j++) {
     b.repeat = j
     for (let i = 0; i < 500; i++) {
       b.frames.push(i < 100 ? 99 : i === 201 ? 47 : 20)
@@ -53,8 +55,8 @@ function replay(mode) {
         actorMs: 1,
         cullMs: 0.3,
         moving: true,
-        diving: j % 9 === 4,
-        climbing: j % 9 === 5,
+        diving: stopsFor(mode)[j % stopsFor(mode).length][0] === 'Dive',
+        climbing: stopsFor(mode)[j % stopsFor(mode).length][0] === 'Climb',
         at: i,
       })
     }
@@ -215,4 +217,29 @@ swellTest('a dry displaced grid sleeps in the brush and wakes on leaving the fix
   }
   s.update(1.4, 12, { x: 0, z: 65 })
   assert(s.windowActive)
+})
+
+test('water detail route repeats the exact opening camera and separates the seven water views', () => {
+  assert.deepEqual(waterStops[0][1], waterStops.at(-1)[1])
+  const result = replay('water-detail')
+  assert.equal(result.island.length, 70)
+  assert.equal(result.island.trace.length, result.frames)
+  assert.deepEqual(Object.keys(result.sections), waterStops.map(([name]) => name))
+  assert.equal(result.island.segments.filter(s => s.diving).length, 1)
+  assert.equal(result.island.segments.filter(s => s.climbing).length, 0)
+  // Match the serialized main.js result: sections live on the report, not island.
+  delete result.island.sections
+  result.island.summary = compareIsland(result)
+  assert.match(walkSummary(result), /Same cove, start → end/)
+  assert.match(walkSummary(result), /Drift is not a temperature measurement/)
+  assert.match(walkSummary(result), /Water view \| Water depth/)
+  assert.doesNotMatch(walkSummary(result), /Missing action/)
+  for (const i of [0, waterStops.length - 1]) {
+    const player = { move() {} }
+    islandStep(player, i, 0, 0, 'water-detail')
+    assert.equal(player.x, waterStops[0][1][0])
+    assert.equal(player.yaw, waterStops[0][1][2])
+    islandStep(player, i, 5, 1/30, 'water-detail')
+    assert.equal(player.yaw, waterStops[0][1][2])
+  }
 })

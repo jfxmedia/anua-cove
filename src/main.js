@@ -1,4 +1,4 @@
-import { stops, stopSeconds, settle, islandRun, islandStep, finishStop, compareIsland, plotFrames } from './island-test.js'
+import { stopsFor, stopSeconds, settle, islandRun, islandStep, finishStop, compareIsland, plotFrames } from './island-test.js'
 import { trailStart } from './mountain.js'
 import { islandClock, formatTime, isNight, referenceHour, hourMs } from './day.js'
 import {
@@ -27,7 +27,7 @@ import { controls } from './input.js'
 import { createDisplay, isHandheld } from './display.js'
 import { desktopInstall, windowsLaunch } from './desktop-install.js'
 import { duration, runStep, beachStart, beachStep } from './route.js'
-import { compressedScenery } from '../gpu/scenery-textures.js'
+import { compressedScenery, compressionLabel } from '../gpu/scenery-textures.js'
 import { prepareGpuRenderer } from '../gpu/renderer.js'
 import {
   openingFrames,
@@ -82,6 +82,9 @@ async function main() {
       progress.value = p * 60
     }, compressed).finally(() => compressed?.dispose()),
   ])
+  const compressedMaps = Object.entries(loaded.tex)
+    .filter(([, texture]) => texture.isCompressedTexture)
+    .map(([id, texture]) => [id, compressionLabel(texture.format)]).sort(([a], [b]) => a.localeCompare(b))
   $('driver').textContent = driver
   const caps = renderer.capabilities
   const slots = `Per stage · ${caps.enabledTextures} of ${caps.maxTextures} textures, ${caps.enabledSamplers} of ${caps.maxSamplers} samplers enabled`
@@ -387,7 +390,7 @@ async function main() {
     }
     lockOff()
     reset()
-    const island = mode === 'island' || mode === 'endurance' ? islandRun(mode) : null
+    const island = ['island', 'endurance', 'water-detail'].includes(mode) ? islandRun(mode) : null
     const motion = mode === 'motion'
     const cove = motion || mode === 'cove'
     if (cove || island) setPerspective(false)
@@ -476,6 +479,15 @@ async function main() {
       browser: navigator.userAgent,
       renderer: 'Three.js r187 · ' + api,
       driver,
+      renderPath: {
+        sea: caps.separateSea ? 'separate' : 'array',
+        textures: caps.enabledTextures,
+        samplers: caps.enabledSamplers,
+        astc: startRenderer.features.has('texture-compression-astc'),
+        compressedMaps,
+        resolutionMode,
+        temporal: !!view.temporal,
+      },
       view: player.third ? 'Third person' : 'First person',
       fixedShadowFrames: counts.fixed ?? run.workload.filter((s) => s.fixed).length,
       movingShadowFrames: counts.moving ?? run.workload.filter((s) => s.moving).length,
@@ -540,7 +552,7 @@ async function main() {
       frameIntervalsMs: run.frames,
     }
     $('islandReport').hidden = !island
-    const islandTitle = island?.laps === 1 ? 'Whole island' : 'Island endurance'
+    const islandTitle = island?.mode === 'water-detail' ? 'Cove water detail' : island?.laps === 1 ? 'Whole island' : 'Island endurance'
     if (island) {
       const budget = 1000 / (touch ? 30 : 60)
       const lines = lastRun.island.summary = compareIsland(lastRun, storage)
@@ -549,7 +561,7 @@ async function main() {
         island.laps > 1 ? 'Table shows the final lap. Save for all laps.' : ''].join('\n')
     }
     $('testTitle').textContent = island ? islandTitle : run.motion ? 'Beach movement' : beach ? 'Beach test' : 'Coast walk'
-    $('again').textContent = island ? 'Repeat island test' : run.motion ? 'Repeat movement' : beach ? 'Test beach again' : 'Walk again'
+    $('again').textContent = island ? 'Repeat ' + islandTitle.toLowerCase() : run.motion ? 'Repeat movement' : beach ? 'Test beach again' : 'Walk again'
     $('report').innerHTML =
       '<b>' +
       metricString(data) +
@@ -918,9 +930,9 @@ async function main() {
           const phase = progress - b.repeat * stopSeconds
           b.warmup = phase < settle
           const action = performance.now()
-          time = islandStep(player, b.repeat, phase, progress - b.elapsed)
+          time = islandStep(player, b.repeat, phase, progress - b.elapsed, b.island.mode)
           prepared.movementMs = performance.now() - action
-          clock((stops[b.repeat % stops.length][2] ?? 12) + (phase * 1000) / hourMs)
+          clock((stopsFor(b.island.mode)[b.repeat % stopsFor(b.island.mode).length][2] ?? 12) + (phase * 1000) / hourMs)
         }
       } else if (b.cove) {
         const repeat = Math.min(coveRepeats - 1, Math.floor(progress / coveSeconds))
@@ -947,7 +959,7 @@ async function main() {
         runStep(player, b.elapsed, progress, time)
       }
       b.elapsed = progress
-      const label = (b.island ? stops[b.repeat % stops.length][0] + ' · ' : '') + Math.ceil(length - progress) + ' s'
+      const label = (b.island ? stopsFor(b.island.mode)[b.repeat % stopsFor(b.island.mode).length][0] + ' · ' : '') + Math.ceil(length - progress) + ' s'
       if ($('timer').textContent !== label) $('timer').textContent = label
       b.bar.style.transform = 'scaleX(' + progress / length + ')'
       if (progress >= length) {
