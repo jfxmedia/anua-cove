@@ -40,6 +40,7 @@ export function openingFrames() {
 
 const gpuPasses = ['ripples', 'shadows', 'caustics', 'mirror', 'scenery', 'lighting', 'sea', 'exposure']
 const budget30 = 1000 / 30
+const passSum = (gpu) => gpuPasses.reduce((ms, key) => ms + (gpu[key] ?? 0), 0)
 
 // Count the draw work submitted to each pass on every benchmark frame,
 // independently of sparse GPU timestamps. No allocation in ordinary play.
@@ -138,7 +139,7 @@ function detail(samples, intervals) {
   }
   // The exposure pass closes each query batch. Sum passes from the same
   // completed batch so a cached mirror costs zero in the sampled mean.
-  const sampled = summarize(gpu.map((p) => gpuPasses.reduce((ms, key) => ms + (p[key] ?? 0), 0)))
+  const sampled = summarize(gpu.map(passSum))
   // Geometry compaction is already included in the owning passes.
   const compaction = summarize(gpu.map((p) => p.compaction).filter(Number.isFinite))
   const sorted = intervals.slice().sort((a, b) => a - b)
@@ -196,17 +197,46 @@ function sectionStats(intervals, samples) {
   }
 }
 
+// Pair before filtering. The span can include gaps or overlapping passes,
+// and the map callback can arrive several frames after this interval.
+function gpuPacing(rows) {
+  const groups = {}
+  for (const [name, samples] of Object.entries(rows)) {
+    if (!samples.length) continue
+    const stats = (key) => {
+      const { mean, p95 } = summarize(samples.map((s) => s[key]))
+      return { mean, p95 }
+    }
+    groups[name] = {
+      samples: samples.length,
+      sumMs: stats('sumMs'),
+      spanMs: stats('spanMs'),
+      deliveryMs: stats('deliveryMs'),
+    }
+  }
+  return groups
+}
+
 // Run once when the walk ends. Group actual intervals, never average section
 // percentiles or infer refresh frequency from the sparse GPU timer samples.
 export function walkTotals(frames, work) {
   if (!frames.length || frames.length !== work.length) return null
   const groups = { neither: [], shore: [], mirror: [], both: [] }
   const remaining = []
+  const paired = { within: [], missed: [] }
   let callbackOver = 0
   for (let i = 0; i < frames.length; i++) {
-    const { shoreUpdated, mirror, callbackMs } = work[i]
+    const { shoreUpdated, mirror, callbackMs, gpu, gpuPacing: timing } = work[i]
     const group = shoreUpdated ? (mirror ? 'both' : 'shore') : mirror ? 'mirror' : 'neither'
     groups[group].push(frames[i])
+    if (timing && Number.isFinite(gpu?.exposure)) {
+      const { spanMs, deliveryMs } = timing
+      const sumMs = passSum(gpu)
+      if ([sumMs, spanMs, deliveryMs].every((ms) => Number.isFinite(ms) && ms >= 0)) {
+        const bucket = frames[i] > budget30 ? paired.missed : paired.within
+        bucket.push({ sumMs, spanMs, deliveryMs })
+      }
+    }
     // For misses with a callback inside budget, measure the rest of that
     // same interval. The clock alone cannot identify what delayed the next tick.
     if (frames[i] > budget30 && Number.isFinite(callbackMs) && callbackMs >= 0 && callbackMs <= frames[i]) {
@@ -220,6 +250,7 @@ export function walkTotals(frames, work) {
     cadence[name] = { ...summarize(intervals), over50ms: intervals.filter((ms) => ms > 50).length }
   }
   const stats = sectionStats(frames, work)
+  if (paired.within.length || paired.missed.length) stats.gpuPacing = gpuPacing(paired)
   if (remaining.length + callbackOver === stats.over30fpsBudget) {
     const gap = summarize(remaining)
     stats.missed30 = {
@@ -427,6 +458,7 @@ export function walkSummary(run) {
   )
   const cpu = [],
     gpu = [],
+    pacing = [],
     seaDetails = []
   const waterDetail = run.island?.mode === 'water-detail'
   for (const [name, s] of rows) {
@@ -460,6 +492,11 @@ export function walkSummary(run) {
         ] : []),
       ].join(' | '),
     )
+    if (waterDetail && s.gpuPacing) {
+      for (const [group, p] of Object.entries(s.gpuPacing)) {
+        pacing.push([name, group, p.samples, ...[p.sumMs, p.spanMs, p.deliveryMs].map(q => pair(q.mean, q.p95))].join(' | '))
+      }
+    }
     const sea = s.seaDetailMs
     if (sea?.samples) {
       const ms = (q) => fixed(q.mean, 2) + '/' + fixed(q.p95, 2)
@@ -540,6 +577,11 @@ export function walkSummary(run) {
   }
   if (gpu.length) {
     lines.push('GPU ms · sampled sum mean/P95 · pass means when active (samples)', ...gpu)
+    if (pacing.length) lines.push(
+      'Paired ms mean/P95 · span runs from earliest pass start to latest end. Query delivery includes queued work and browser scheduling.',
+      'Water view | 30 FPS budget | Samples | Pass sum | GPU span | Query submit to map callback',
+      ...pacing,
+    )
     if (seaDetails.length) lines.push('GPU sea breakdown included above · paired ms mean/P95 · raster = all composite draws', ...seaDetails)
     const compaction = all?.compactionMs
     if (compaction) {

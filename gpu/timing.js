@@ -29,24 +29,33 @@ export function timestamps(device) {
       next = 0.15,
       index = 0
     function collect(record, values) {
-      const { labels, overflow } = record
+      const { labels, overflow, pacing } = record
       const n = labels.length * 2
       if (!n || overflow) return
       const commands = device.createCommandEncoder()
       commands.resolveQuerySet(queries, 0, n, result, 0)
       commands.copyBufferToBuffer(result, 0, staging, 0, n * 8)
       device.queue.submit([commands.finish()])
+      const submitted = pacing && performance.now()
       pending = true
       staging
         .mapAsync(GPUMapMode.READ, 0, n * 8)
         .then(() => {
           if (disposed) return
+          // Includes queued GPU work and browser delivery of the map promise.
+          // This clock cannot measure display presentation or isolate GPU time.
+          const deliveryMs = pacing && performance.now() - submitted
           const times = new BigUint64Array(staging.getMappedRange(0, n * 8))
           const totals = {}
-          let total = 0
+          let total = 0, first = times[0], last = times[1]
           for (const [i, { label, detail }] of labels.entries()) {
-            const ns = times[i * 2 + 1] - times[i * 2]
+            const start = times[i * 2], end = times[i * 2 + 1]
+            const ns = end - start
             if (ns < 0n) return
+            if (pacing) {
+              if (start < first) first = start
+              if (end > last) last = end
+            }
             const ms = Number(ns) / 1e6
             total += ms
             totals[label] = (totals[label] || 0) + ms
@@ -55,6 +64,10 @@ export function timestamps(device) {
           }
           Object.assign(values, totals)
           record.totalMs = total
+          if (pacing) {
+            pacing.spanMs = Number(last - first) / 1e6
+            pacing.deliveryMs = deliveryMs
+          }
         })
         .catch(() => {})
         .finally(() => {
@@ -63,13 +76,15 @@ export function timestamps(device) {
         })
     }
     return {
-      sample(at) {
+      sample(at, measurePacing = false) {
         if (disposed || pending || active || at < next) return null
         next = at + 0.21 + ((++index * 0.073) % 0.14)
         const values = {},
-          record = { queries, labels: [] }
+          pacing = measurePacing ? {} : undefined,
+          record = { queries, labels: [], pacing }
         return {
           values,
+          pacing,
           get totalMs() {
             return record.totalMs
           },

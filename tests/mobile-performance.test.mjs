@@ -457,6 +457,77 @@ test('wake uploads track both footprints, clear once and survive missed draws an
   field.dispose()
 })
 
+test('ripple batches preserve every tick and split before replacing a pending wake texture', () => {
+  function replay(batch) {
+    const draws = [], submissions = [], restore = {}
+    let target = restore, queued = []
+    const submit = () => {
+      assert(queued.length)
+      // A write to the same texture before submit would affect every reader.
+      assert.equal(new Set(queued.map(d => d.wake)).size, 1)
+      assert.equal(new Set(queued.map(d => d.kicks)).size, 1)
+      submissions.push(queued.length)
+      queued = []
+    }
+    let batching = false
+    const renderer = {
+      isAnuaGPU: true,
+      getRenderTarget: () => target,
+      setRenderTarget(t) { target = t },
+      batch: batch && ((draw) => {
+        batching = true
+        draw(submit)
+        submit()
+        batching = false
+      }),
+      render(scene) {
+        const u = scene.children[0].material.uniforms
+        assert.notEqual(target.texture, u.state.value)
+        const draw = {
+          normals: target === field.resolved, t: u.t.value, blend: u.blend.value,
+          first: u.firstStep.value, emit: u.emit.value, shift: u.shift.value.toArray(),
+          wake: u.wakeInput.value.version, kicks: u.kicks.value.version,
+        }
+        draws.push(draw)
+        queued.push(draw)
+        if (!batching) submit()
+      },
+    }
+    const field = waveletField(
+      renderer,
+      { rocks: { ppm: 24 }, contact: {} },
+      { wavelets: {}, rippleOrigin: { value: new T.Vector2() }, wakeRegion: { value: new T.Vector4() } },
+    )
+    const advance = (tick, x = 0) => {
+      const from = submissions.length
+      field.advance(tick / 60, { x, z: 0, depth: 0, lift: 0 })
+      assert.equal(target, restore)
+      return submissions.slice(from)
+    }
+    const start = advance(0)
+    assert.deepEqual(advance(0), [])
+    assert.deepEqual(advance(0.5), [1])
+    const quiet = advance(2)
+    field.disturb(0, 0, 1)
+    const hit = advance(5)
+    field.wake.aerate(0, 0, 5 / 60, 1, 0, 0)
+    const delayed = advance(15)
+    const recovery = advance(90, 13)
+    const rewind = advance(0)
+    if (batch) {
+      assert.deepEqual(start, [1, 2])
+      assert.deepEqual(quiet, [3])
+      assert.deepEqual(hit, [1, 3])
+      assert(delayed.length >= 3, 'a delayed pulse and its clear both split earlier readers')
+      assert.deepEqual(recovery, [11])
+      assert.deepEqual(rewind, start)
+    }
+    field.dispose()
+    return draws
+  }
+  assert.deepEqual(replay(true), replay(false))
+})
+
 test('a distant second impact clears the first after quiet and skipped wake ticks', (t) => {
   const copy = checkUploads(t)
   const uploads = []

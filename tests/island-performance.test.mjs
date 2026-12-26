@@ -93,10 +93,12 @@ test('water detail pairs missed intervals with their callbacks and closes GPU sa
   const island = islandRun('water-detail')
   const budget = 1000 / 30
   const pending = {}
+  const late = {}
   const frames = [120, budget, 60, 80, 90, budget + 10]
   const workload = [1, 5, 20, 35, 30, budget].map((callbackMs, i) => ({
     warmup: i === 0, callbackMs, shoreMs: 1, effectsMs: 2, draws: 3, triangles: 4,
     gpu: i === 1 ? { sea: 6, exposure: 1 } : i === 4 ? pending : undefined,
+    gpuPacing: i === 1 ? { spanMs: 8, deliveryMs: 44 } : i === 4 ? late : undefined,
   }))
   assert(finishStop({ island, frames, workload, repeat: 2 }))
   const stats = island.sections['Foam lip']
@@ -106,21 +108,42 @@ test('water detail pairs missed intervals with their callbacks and closes GPU sa
   })
   // A delayed readback still writes to the original timer object after the cut.
   Object.assign(pending, { sea: 20, exposure: 2 })
+  Object.assign(late, { spanMs: 30, deliveryMs: 91 })
   const totals = walkTotals(island.intervals, island.trace)
   assert.deepEqual(totals.missed30, stats.missed30)
   assert.deepEqual(totals.sampledGpuMs, { samples: 1, mean: 7, p95: 7 })
   assert.deepEqual(totals.sampledGpuMs, stats.sampledGpuMs)
   assert.equal(island.segments[0].worst.gpu, undefined)
+  assert.equal(island.segments[0].worst.gpuPacing, undefined)
+  assert.deepEqual(totals.gpuPacing, stats.gpuPacing)
+  assert.equal(totals.gpuPacing.within.samples, 1)
+  assert.equal(totals.gpuPacing.missed, undefined)
   const summary = walkSummary({
     ...summarize(island.intervals), island: { ...island, summary: [] }, sections: island.sections, totals,
   })
   assert.match(summary, /Foam lip .*\| 3\/1 \| 36\.7\/60\.0/)
   assert.match(summary, /All .*\| 3\/1 \| 36\.7\/60\.0/)
+  assert.match(summary, /Foam lip \| within \| 1 \| 7\.0\/7\.0 \| 8\.0\/8\.0 \| 44\.0\/44\.0/)
   assert.deepEqual(walkTotals([budget], island.trace.slice(0, 1)).missed30, {
     callbackWithin: 0, callbackOver: 0, remainingMs: null,
   })
   // An inconsistent pair must not be reported as a measured gap.
   assert.equal(walkTotals([40], [{ ...island.trace[0], callbackMs: 41 }]).missed30, undefined)
+})
+
+test('water pacing keeps the original interval when queries are sparse, overlapping or incomplete', () => {
+  const row = (spanMs, deliveryMs, exposure = 0) => ({
+    callbackMs: 5, shoreMs: 1, effectsMs: 1, draws: 2, triangles: 3,
+    gpu: { sea: 10, seaRaster: 10, exposure }, gpuPacing: { spanMs, deliveryMs },
+  })
+  const work = [row(40, 60, NaN), row(12, 36, 2), row(0, -1), row(8, 41), row(15, 80, 4)]
+  const totals = walkTotals([110, 34, 70, 33, 82], work)
+  assert.deepEqual(totals.gpuPacing, {
+    within: { samples: 1, sumMs: { mean: 10, p95: 10 }, spanMs: { mean: 8, p95: 8 }, deliveryMs: { mean: 41, p95: 41 } },
+    missed: { samples: 2, sumMs: { mean: 13, p95: 14 }, spanMs: { mean: 13.5, p95: 15 }, deliveryMs: { mean: 58, p95: 80 } },
+  })
+  assert.equal(totals.sampledGpuMs.samples, 4)
+  assert.equal(walkTotals([110], work.slice(0, 1)).gpuPacing, undefined)
 })
 
 test('quick island reports preserve timing alignment and compare matching local runs only', () => {

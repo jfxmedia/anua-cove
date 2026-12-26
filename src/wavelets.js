@@ -239,7 +239,7 @@ export function waveletField(renderer, swash, u) {
   mesh.frustumCulled = false
   scene.add(mesh)
   let clock = null,
-    previous = -Infinity,
+    frameTime = -Infinity,
     firstHit = h,
     endHit = 0,
     lastFirst = h,
@@ -247,7 +247,7 @@ export function waveletField(renderer, swash, u) {
   const stats = {}
   function reset() {
     clock = null
-    previous = -Infinity
+    frameTime = -Infinity
     wake.reset()
     u.rippleOrigin.value.set(-16, -11)
     uniforms.shift.value.set(0, 0)
@@ -307,7 +307,7 @@ export function waveletField(renderer, swash, u) {
     }
     return true
   }
-  function pass(time, first) {
+  function pass(time, first, split) {
     if (!first) {
       const { left, top, right, bottom } = wake
       const active = wake.step(time)
@@ -316,6 +316,7 @@ export function waveletField(renderer, swash, u) {
       // Clear the previous footprint and write the new one in a single
       // transfer, including the first empty tick after a disturbance.
       if (bottom || wake.bottom) {
+        split?.()
         const x = Math.min(left, wake.left),
           y = Math.min(top, wake.top)
         markAtlas(forcing, x, y, Math.max(right, wake.right) - x, Math.max(bottom, wake.bottom) - y)
@@ -351,8 +352,8 @@ export function waveletField(renderer, swash, u) {
     if (!first) stats.steps++
   }
   function advance(time, player) {
-    if (time === previous) return
-    if (time < previous) reset()
+    if (time === frameTime) return
+    if (time < frameTime) reset()
     wake.follow(player, time)
     // Scroll by whole cells only on solver ticks. The old state is read
     // at its original world coordinates, including across a page crossing.
@@ -368,19 +369,28 @@ export function waveletField(renderer, swash, u) {
       clock = time - dt
       pass(clock, true)
     }
+    frameTime = time
     // Fixed steps with a bounded recovery after a stalled frame.
     clock = Math.max(clock, time - 10 * dt)
-    while (clock + dt <= time + 1e-7) {
+    if (renderer.batch && clock + dt <= time + 1e-7) renderer.batch(solveFrame)
+    else solveFrame()
+    renderer.setRenderTarget(restore)
+  }
+  function solveFrame(split) {
+    // Each pass has its own uniforms and reads the last ping-pong target.
+    // Only the first tick consumes kicks. Later ticks must submit preceding
+    // readers if they replace or clear the shared wake input texture.
+    let beforeUpload
+    while (clock + dt <= frameTime + 1e-7) {
       clock += dt
-      pass(clock, false)
+      pass(clock, false, beforeUpload)
+      beforeUpload = split
     }
-    previous = time
     uniforms.state.value = src.texture
-    uniforms.blend.value = Math.max(0, Math.min(1, (time - clock) / dt))
+    uniforms.blend.value = Math.max(0, Math.min(1, (frameTime - clock) / dt))
     mesh.material = normals
     renderer.setRenderTarget(resolved)
     renderer.render(scene, camera)
-    renderer.setRenderTarget(restore)
   }
   return {
     advance,

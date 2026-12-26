@@ -102,8 +102,12 @@ export function finishStop(run, heap, counters = {}) {
     samples = workload.slice(start)
   // mapAsync may still fill the timer object after the cut. Detach incomplete
   // samples so the saved trace, worst frame and run totals use the same cutoff.
-  for (const sample of samples)
-    if (sample.gpu && !Number.isFinite(sample.gpu.exposure)) sample.gpu = undefined
+  for (const sample of samples) {
+    if (sample.gpu && !Number.isFinite(sample.gpu.exposure)) {
+      sample.gpu = undefined
+      sample.gpuPacing = undefined
+    }
+  }
   const route = stopsFor(island.mode)
   const name = route[repeat % route.length][0]
   const stats = walkTotals(times, samples)
