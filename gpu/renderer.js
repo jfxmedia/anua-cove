@@ -69,13 +69,17 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
     uniforms.upload()
     device.queue.submit([commands.finish()])
   }
-  // Only group synchronous passes with stable inputs. A new view can
-  // overwrite instance lists, and each ripple tick can update textures.
+  // Queue writes take effect before the next submission. Finish earlier
+  // readers before changing an input shared by successive passes.
+  function split() {
+    submit(pending)
+    pending = device.createCommandEncoder()
+  }
   function batch(draw) {
     if (pending) throw Error('Nested WebGPU batch')
     pending = device.createCommandEncoder()
     try {
-      draw()
+      draw(split)
       submit(pending)
     } finally {
       pending = null

@@ -236,7 +236,9 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     const priorShore = prepared?.previous ?? swash.last
     if (!flight && !prepared) swash.update(time, hour, player)
     const afterShore = benchmark ? performance.now() : 0
-    const sample = benchmark ? benchmark.gpu?.sample(benchmark.elapsed) : autoSample
+    const sample = benchmark
+      ? benchmark.gpu?.sample(benchmark.elapsed, benchmark.island?.mode === 'water-detail')
+      : autoSample
     const passWork = benchmark ? passWorkCounter(renderer.info.render) : null
     passWork?.mark('ripples')
     sample?.mark('ripples')
@@ -404,6 +406,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
         caustic: caustics.passes !== priorLight,
         mirror: refresh,
         gpu: sample?.values,
+        gpuPacing: sample?.pacing,
         passWork: passWork?.values,
         sprayDrops: water.sprayCount,
         breakerPatches: water.breakers?.count ?? 0,
