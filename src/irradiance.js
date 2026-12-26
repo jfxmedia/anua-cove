@@ -162,14 +162,14 @@ void incidentLight(vec3 p,vec3 n){
  vec3 border=(q+.5)/vec3(${islandLayout.nx}.,${islandLayout.nz}.,${islandLayout.ny}.);
  float outer=max(abs(2.*border.x-1.),abs(2.*border.y-1.));
  float fade=max(smoothstep(.87,1.,outer),smoothstep(.8,1.,border.z));
- // Beyond the cove bake, substitute a single filtered two-channel
- // vertex read. Let treetops emerge into sunlight above the understory.
+ // The local bake fully replaces the island probes in its interior.
+ // Keep both inputs throughout the blend and the GI coordinates everywhere.
  vec4 wide=vec4(1.,0.,0.,0.);
- if(fade<1.){
+ if(valid<1. && fade<1.){
   wide=texture(islandSky,border);
   wide.yz-=vec2(128./255.);
  }
- if(fade>0.){
+ if(valid<1. && fade>0.){
   vec2 st=(p.xz-vec2(${ridge.x}.,${ridge.z}.))/vec2(${ridge.width * ridge.pitch}.,${ridge.height * ridge.pitch}.);
   vec2 crown=texture2D(ridgeCover,st).rg;
   float cover=crown.r*smoothstep(0.,7.,255.*crown.g-p.y);

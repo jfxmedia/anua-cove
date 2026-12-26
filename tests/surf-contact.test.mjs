@@ -296,6 +296,31 @@ test('a redirected current can strike the lee side of a rock once, only while ri
   assert.equal(hits.length, 1)
 })
 
+test('scrolling a dry contact grid then wetting it matches a fresh survey at the destination', () => {
+  const s = flatAtlas()
+  // Distinct sand energy and obstacles expose swapped rows and wrapped columns.
+  for (let i = 0; i < s.pageSize; i++) {
+    s.current[4 * i + 2] = (17 * i + Math.floor(i / s.w)) % 256
+    s.contact.signal[4 * i + 3] = 128
+    if (i % 23 === 0) s.data[4 * i + 3] = 255
+    if (i % 19 === 0) s.flow.distance[i] = 0
+  }
+  const { data } = s.atlas.image
+  const field = surfContact(s)
+  for (const [dx, dz] of [[1, 0], [0, -1], [-3, 2], [2, -5], [59, 1], [-60, 0], [0, 61]]) {
+    field.reset()
+    s.previousHeight.fill(-1)
+    field.advance({ x: -dx / 4, z: -dz / 4 })
+    s.last += 0.05
+    s.previousHeight.fill(0.04)
+    field.advance({ x: 0, z: 0 })
+    const scrolled = data.slice()
+    field.reset()
+    field.advance({ x: 0, z: 0 })
+    assert(scrolled.every((v, i) => v === data[i]), 'shift ' + [dx, dz])
+  }
+})
+
 test('a moving tile keeps world history, clears sand before foam and never replays a collision', () => {
   const s = flatAtlas()
   const { image: atlas } = s.atlas

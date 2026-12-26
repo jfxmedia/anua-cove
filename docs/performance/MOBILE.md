@@ -54,7 +54,7 @@ The biggest avoidable spike in this test was drawing the island twice on frames 
 
 On handheld Balanced and Economy, Adaptive can also reuse a reflection between shore steps for up to 39 ms, 10 cm and about 1.45 degrees from the last draw. A visible actor, nearby boat or thrown stone disables this extension. If a redraw coincided with a shore step, the next quiet slot keeps the original timing so the two updates do not stay synchronized. A steady view without a redraw can also reuse the sunlight projection for up to 34 ms between steps, with the same coverage and impact checks.
 
-Above 2.6 m, Adaptive can also skip the mirror when every ray in the resolved depth buffer ends above the 1.5 m receiver bound. This check uses an asynchronous four-byte result. It expires after 320 ms and drops out on a turn, movement, flight or resize. A visible receiver keeps the regular path.
+Above 2.6 m, Adaptive can also skip the mirror when every ray in the resolved depth buffer ends above the 1.5 m receiver bound. This check uses an asynchronous four-byte result. It expires after 320 ms and drops out on a turn, movement, flight or resize. After a move or turn invalidates the lens, the next depth check waits 45 ms for it to settle. The mirror keeps its regular refresh schedule during that wait.
 
 **Standard** retains the high refresh timer. Phones start with Adaptive, PCs with Standard. The gear menu stores the choice under `anua.reflections`. The existing `anua.renderScale` override remains independent. The two timing choices share the island, clock, movement, interactive plants and water fields. Neither changes foliage distances, shadow resolution, antialiasing or texture detail. GI still starts off. See [the system map](../ARCHITECTURE.md).
 

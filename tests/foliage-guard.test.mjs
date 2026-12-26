@@ -20,6 +20,42 @@ function makeRig(brush) {
   )
 }
 
+test('the shader interval includes distant IDs through contact, recoil and reset', () => {
+  const brush = new BrushField()
+  const bounds = brush.activeHinges
+  const fingertip = new T.Vector3(0, 1, 0.05)
+  const touch = [{ a: fingertip, b: fingertip, radius: 0.08 }]
+  for (let i = 0; i < 390; i++) {
+    const id = brush.register(0, 0, 0)
+    if (i === 0 || i === 389) brush.sample(id, 0, 1, 0, 0.05)
+  }
+  function check() {
+    for (let id = 1; id < brush.hinges.length; id++) {
+      if (id >= bounds.x && id <= bounds.y) continue
+      assert(!brush.active.has(brush.hinges[id]))
+      const offset = 4 * id
+      assert.deepEqual(Array.from(brush.data.subarray(offset, offset + 4)), [0, 0, 0, 1])
+    }
+  }
+  assert(bounds.x > bounds.y)
+  brush.step(touch, 0)
+  assert.deepEqual(bounds.toArray(), [1, 390])
+  assert.equal(brush.active.size, 2)
+  brush.rotations.onUpdate()
+  brush.step([], 1 / 30)
+  assert.deepEqual(bounds.toArray(), [1, 390])
+  check()
+  for (let i = 2; i <= 90; i++) brush.step([], i / 30)
+  assert(bounds.x > bounds.y)
+  check()
+  brush.step(touch, 3.1)
+  assert.equal(brush.active.size, 2)
+  brush.reset()
+  assert(bounds.x > bounds.y)
+  check()
+  brush.dispose()
+})
+
 test('only blades on a reachable chest or face path invite a guard', () => {
   const brush = new BrushField()
   const p = { x: 1, z: 3, heading: 0 }

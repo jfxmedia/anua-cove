@@ -127,10 +127,27 @@ export function mirrorVisibility(create) {
     until = -Infinity,
     generation = 0
   let pose
+  // A second scan can still be in flight while the first hint is valid.
+  // Keep that hint tied to the lens that actually produced it.
+  const accepted = { p: new T.Vector3(), q: new T.Quaternion() }
+  function moved(camera, lens) {
+    return (
+      camera.zoom !== lens.zoom ||
+      camera.position.distanceToSquared(lens.p) > 0.0025 ||
+      1 - Math.abs(camera.quaternion.dot(lens.q)) > 0.00002
+    )
+  }
   function reset() {
     generation++
     next = until = -Infinity
     pose = null
+  }
+  function remember(camera, time) {
+    pose ??= { p: new T.Vector3(), q: new T.Quaternion() }
+    pose.p.copy(camera.position)
+    pose.q.copy(camera.quaternion)
+    pose.zoom = camera.zoom
+    pose.time = time
   }
   return {
     reset,
@@ -139,23 +156,31 @@ export function mirrorVisibility(create) {
         if (pose) reset()
         return false
       }
-      if (
-        pose &&
-        (time < pose.time ||
-          camera.position.distanceToSquared(pose.p) > 0.0025 ||
-          1 - Math.abs(camera.quaternion.dot(pose.q)) > 0.00002)
-      )
-        reset()
+      if (pose && time < pose.time) reset()
+      if (pose && (moved(camera, pose) || (time < until && moved(camera, accepted)))) {
+        // Invalidate immediately. While walking or turning, wait for a
+        // stable view before spending another full depth scan on a hint.
+        generation++
+        until = -Infinity
+        next = time + 0.045
+        remember(camera, time)
+      }
       return time < until
     },
     sample(camera, time, depth, inverse) {
       if (!create || camera.position.y < 2.6 || time < next) return
       probe ??= create()
-      pose ??= { p: camera.position.clone(), q: camera.quaternion.clone(), time }
+      remember(camera, time)
       const id = ++generation
       next = time + 0.16
       probe.sample(depth, inverse, (empty) => {
-        if (generation === id) until = empty ? time + 0.32 : -Infinity
+        if (generation !== id) return
+        until = empty ? time + 0.32 : -Infinity
+        if (empty) {
+          accepted.p.copy(pose.p)
+          accepted.q.copy(pose.q)
+          accepted.zoom = pose.zoom
+        }
       })
     },
     dispose() {
