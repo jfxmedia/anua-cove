@@ -7,6 +7,7 @@ import { indexObstacles } from './collisions.js'
 import { prepareCove } from './startup.js'
 import { materialArrays } from './material-arrays.js'
 import { sceneryVisibility, supportsTileBatches } from './visibility.js'
+import { packWorldHinges } from './hinge-layout.js'
 import { causticProjector } from './caustics.js'
 import { installWaves } from './surf.js'
 import { offshoreWind } from './sea-wind.js'
@@ -75,7 +76,10 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
   u.seaMist = uniform(waterSettings.mist)
   u.foamAmount = uniform(waterSettings.foam)
   u.events = uniform(Array.from({ length: 7 }, () => new T.Vector4(0, 0, -10, 0)))
-  const brush = new BrushField()
+  const diagnostic = handheld && new URLSearchParams(globalThis.location?.search ?? '')
+  const packedHinges = !!diagnostic && diagnostic.has('verify') &&
+    diagnostic.get('packedHinges') === '1' && supportsTileBatches(renderer)
+  const brush = new BrushField(packedHinges)
   u.brushMap = uniform(brush.texture)
   u.rotations = uniform(brush.rotations)
   u.shoreMap.value = swash.map
@@ -132,6 +136,9 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     supportsTileBatches(renderer),
     renderer.instanceBatches,
   )
+  // Keep the original hinge attribute until visibility has recorded the
+  // full swept contact bounds and all construction/probe callbacks finish.
+  const hingePacking = packedHinges ? packWorldHinges(world, brush) : null
   // Install after static visibility indexing so the moving chips keep their transforms.
   const grit = rockGrit(
     world,
@@ -471,6 +478,8 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     get temporal() { return metering.temporal },
     get spatialUpscale() { return metering.spatial },
     seaProfile: activeSeaProfile,
+    packedHinges: !!hingePacking?.meshes,
+    hingePacking,
     get spatialActive() { return metering.spatialActive },
     get phoneEffects() { return projection.phoneEffects.value },
     samples: base.samples,

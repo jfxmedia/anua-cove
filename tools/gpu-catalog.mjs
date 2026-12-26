@@ -60,6 +60,10 @@ export async function catalogue() {
       if (!o.material?.isShaderMaterial) return
       const defines = definesFor(o)
       record(o, defines)
+      // Same material and motion arithmetic with an optional one-float
+      // global pivot ID on the mobile geometry.
+      if (defines.FLEX && !defines.SOFT && !defines.USE_INSTANCING && !defines.USE_SKINNING)
+        record(o, { ...defines, PACKED_HINGE: 1 })
       if (o.material.fragmentShader.includes('#ifdef SPATIAL_UPSCALE'))
         record(o, { ...defines, SPATIAL_UPSCALE: 1 })
       if (o.material.fragmentShader.includes('#ifdef SEA_PROFILE_FOAM_TAIL'))

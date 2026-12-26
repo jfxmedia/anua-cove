@@ -6,6 +6,7 @@ export function definesFor(mesh) {
   if (mesh.instanceColor) flags.USE_INSTANCING_COLOR = 1
   if (mesh.isSkinnedMesh) flags.USE_SKINNING = 1
   if (mesh.isPoints) flags.POINT_QUAD = 1
+  if (mesh.geometry?.attributes.packedHingeID) flags.PACKED_HINGE = 1
   return flags
 }
 

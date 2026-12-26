@@ -10,10 +10,15 @@ float forestFloor(vec2 p) {
 }
 `
 
-const side = 384
+export const hingeSide = 384
+const side = hingeSide
 export const hingeGLSL = `
 #if defined(FLEX) || defined(SOFT)
+#ifdef PACKED_HINGE
+attribute float packedHingeID;
+#else
 attribute vec4 hinge;
+#endif
 #ifdef SOFT
 attribute float firstBlade;
 #endif
@@ -26,12 +31,20 @@ float flexPlant(inout vec3 p, inout vec3 n) {
  if(firstBlade==0.)return 0.;
  int slot=int(firstBlade+hinge.w);
  vec3 pivot=(instanceMatrix*vec4(hinge.xyz,1.)).xyz;
+ #elif defined(PACKED_HINGE)
+ int slot=int(abs(packedHingeID));
  #else
  int slot=int(hinge.w);
  vec3 pivot=hinge.xyz;
  #endif
  if(slot==0)return 0.;
  vec4 q=texelFetch(rotations,ivec2(slot%${side},slot/${side}),0);
+ #ifdef PACKED_HINGE
+ // Only positive slots have proven bit-exact rest-space arithmetic.
+ // Negative slots keep the original subtract/add even at rest.
+ if(packedHingeID>0. && all(equal(q.xyz,vec3(0.))))return float(slot);
+ vec3 pivot=texelFetch(rotations,ivec2(slot%${side},slot/${side}+${side}),0).xyz;
+ #endif
  p=pivot+turnBlade(p-pivot,q);
  n=turnBlade(n,q);
  return float(slot);
@@ -44,20 +57,23 @@ const V = T.Vector3
 // Each stalk and blade share a pivot. Sample their actual arc once at plant
 // time. Only the cells swept by the rig and hinges settling back are live.
 export class BrushField {
-  constructor() {
+  constructor(packedHinges = false) {
+    this.packedHinges = packedHinges
     this.cells = new Map()
     this.hinges = [null]
     this.active = new Set()
     this.time = -1
     this.rig = []
     this.margin = 0
-    this.data = new Float32Array(side * side * 4)
-    this.rotations = new T.DataTexture(this.data, side, side, T.RGBAFormat, T.FloatType)
+    this.data = new Float32Array(side * side * 4 * (packedHinges ? 2 : 1))
+    this.rotations = new T.DataTexture(this.data, side, side * (packedHinges ? 2 : 1), T.RGBAFormat, T.FloatType)
     this.rotations.needsUpdate = true
     this.dirty = new Set()
+    this.pivotDirty = new Set()
     this.rotations.onUpdate = () => {
       this.ready = true
       this.dirty.clear()
+      this.pivotDirty.clear()
     }
     const w = 384,
       h = 416
@@ -85,6 +101,15 @@ export class BrushField {
       weight: 0,
     })
     this.data[id * 4 + 3] = 1
+    if (this.packedHinges) {
+      this.data.set([x, y, z, 0], (side * side + id) * 4)
+      // A future streamed plant may register after startup. Its new
+      // pivot and initial quaternion must be uploaded together.
+      if (this.ready) {
+        this.dirty.add(id)
+        this.pivotDirty.add(id)
+      }
+    }
     return id
   }
   sample(id, x, y, z, radius) {
@@ -214,12 +239,13 @@ export class BrushField {
     this.upload()
   }
   upload() {
-    if (!this.dirty.size) return
+    if (!this.dirty.size && !this.pivotDirty.size) return
     // The first upload initializes every rest quaternion. After that
     // Three merges adjacent RGBA texels into a single sub-image upload.
     if (this.ready) {
       this.rotations.clearUpdateRanges()
       for (const id of this.dirty) this.rotations.addUpdateRange(id * 4, 4)
+      for (const id of this.pivotDirty) this.rotations.addUpdateRange((side * side + id) * 4, 4)
     }
     this.rotations.needsUpdate = true
   }
