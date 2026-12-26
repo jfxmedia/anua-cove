@@ -231,6 +231,9 @@ try {
     const pair = await seaPair(resolve(reference), root, config.devicePath.sea === 'separate')
     config.protocol = 'frozen-sea/1'
     config.shaders = pair.shaders
+    // The caustics projector resizes on the first render after warm-up.
+    // Report the active targets with each frozen draw, never a stale size.
+    delete config.effectTargets
     await page.evaluate(pair => window.setupSeaReplay(pair), pair)
   }
   console.log('configuration', JSON.stringify(config))
@@ -284,7 +287,7 @@ try {
         const sea = await page.evaluate(() => window.replaySea())
         assert.deepEqual(errors, [])
         console.log('Frozen sea', name, frame, JSON.stringify(sea))
-        results.push({ name, frame, input, sea })
+        results.push({ name, frame, input, effectTargets: work.effectTargets, sea })
       }
       if (!reference) results.push({ name, frame, input, ...work, ...(effective && {effective}) })
       if (capture && frame > 0) await page.screenshot({ path: resolve(out, `${name}-${frame}.png`) })

@@ -108,7 +108,8 @@ offsets and texture contents fixed. Only the ocean fragment shader changes.
 The tool checks the active array or separate layout, rejects identical
 shaders, and requires GPU timestamps. Use views with visible water.
 
-In `sea.json`, `visible` counts water pixels before the background and
+In `sea.json`, each result records the active `effectTargets` after the
+resize has taken effect. `visible` counts water pixels before the background and
 overlays. It excludes overdraw and helper lanes. `changed` counts RGBA8
 pixels that differ anywhere in the complete sea composite before exposure.
 A nonzero count fails the command after the file is saved. Each `pairsMs`
