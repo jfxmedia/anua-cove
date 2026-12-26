@@ -99,7 +99,8 @@ async function main() {
   // Explicit handheld diagnostic only; do not change saved graphics preferences or PC.
   const spatial = !pc && touch && params.get('upscale') === 'spatial'
   const view = createView(renderer, loaded, params.get('temporal') === '1', touch,
-    !pc && params.get('msaa') === '1', spatial, seaProfile, !pc && params.has('verify') && params.get('motionInputs') === '1')
+    !pc && params.get('msaa') === '1', spatial, seaProfile, !pc && params.has('verify') && params.get('motionInputs') === '1',
+    !pc && params.has('verify') && params.get('upscale') === 'reconstruct')
   stage('Preparing the coast', 70)
   await new Promise(requestAnimationFrame)
   // Every full-island entry uses the same launch defaults, including old study bookmarks.
@@ -153,6 +154,7 @@ async function main() {
   bindWaterLayers($, storage, (layers) => {
     if (benchmark) endTest(false)
     view.water.setLayers(layers)
+    view.reconstruction?.reset()
   })
   const selector = $('renderScale')
   const auto = touch ? new Option('Auto', 'auto') : null
@@ -182,6 +184,7 @@ async function main() {
     if (benchmark) endTest(false)
     scale.pause()
     view.setAdaptiveReflections(reflections.value === 'adaptive')
+    view.reconstruction?.reset()
     showPreset()
     if (!saveReflections(storage, reflections.value) && !params.has('verify'))
       note('Reflections set for this visit')
@@ -265,7 +268,7 @@ async function main() {
       detail,
     )
     $('internal').textContent = detail + ' · ' + percent + '% · ' + resolution() +
-      (view.spatialActive ? ' · Upscale spatial' : '') +
+      (view.reconstruction?.active ? ' · Reconstruct diagnostic' : view.spatialActive ? ' · Upscale spatial' : '') +
       (view.seaProfile ? ' · Sea diagnostic ' + view.seaProfile : '')
     $('resolution').textContent = 'Three.js · ' + api + ' · ' + resolution()
     frames.length = 0
@@ -473,6 +476,7 @@ async function main() {
       outputResolution: pixels.outputWidth + ' × ' + pixels.outputHeight,
       samples: view.samples,
       ...(view.spatialActive && { upscale: 'spatial' }),
+      ...(view.reconstruction?.active && { upscale: 'reconstruct', reconstructionBytes: view.reconstruction.bytes }),
       ...(view.seaProfile && { seaProfile: view.seaProfile }),
       walkNumber: ++completedWalks,
       foregroundSeconds: run.foregroundSeconds,
@@ -575,7 +579,7 @@ async function main() {
       lastRun.gi +
       ' · ' +
       resolution() +
-      (lastRun.upscale === 'spatial' ? ' · Upscale spatial' : '') +
+      (lastRun.upscale === 'spatial' ? ' · Upscale spatial' : lastRun.upscale === 'reconstruct' ? ' · Reconstruct diagnostic' : '') +
       (lastRun.seaProfile ? ' · Sea diagnostic ' + lastRun.seaProfile : '') +
       ' · ' +
       api +

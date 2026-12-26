@@ -36,7 +36,7 @@ import { passWorkCounter } from './telemetry.js'
 export function islandSamples(handheld, singleSample, maxSamples) {
   return maxSamples >= 4 && !(handheld && singleSample) ? 4 : 0
 }
-export function createView(renderer, loaded, temporal = false, handheld = false, singleSample = false, spatial = false, seaProfile = null, motionStudy = false) {
+export function createView(renderer, loaded, temporal = false, handheld = false, singleSample = false, spatial = false, seaProfile = null, motionStudy = false, reconstructStudy = false) {
   const compact = false
   if (!loaded.wavesReady) {
     loaded.tex.swell = installWaves(loaded.tex.swell)
@@ -166,11 +166,15 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
   const dew = leafDew(world, u, projection.size, brush, garden.tips, deposit)
   const lighting = lightField(u, projection, compact)
   const spatialEnabled = handheld && spatial
-  const metering = exposure(compact, u.darkness, temporal && !spatialEnabled ? projection : null, spatialEnabled)
+  const reconstructEnabled = reconstructStudy && handheld && singleSample && !samples && renderer.reconstruction
+  const metering = exposure(compact, u.darkness, temporal && !spatialEnabled && !reconstructEnabled ? projection : null, spatialEnabled)
   const activeSeaProfile = handheld ? seaProfile : null
   const water = ocean(u, compact, world, projection, deposit, swash, renderer, dew, activeSeaProfile)
-  let motion
-  if (motionStudy && handheld && singleSample && !samples && renderer.motionInputs) {
+  let motion, reconstruction
+  if (reconstructEnabled) {
+    metering.composite.alphaSkip = water.backgroundCopy
+    reconstruction = renderer.reconstruction(base, metering.composite, boat.hull, stone)
+  } else if (motionStudy && handheld && singleSample && !samples && renderer.motionInputs) {
     // Only the background copy leaves alpha clear. Water and blended spray/foam mark
     // the exact fragments they cover, not a flat guessed water height or camera region.
     metering.composite.alphaSkip = water.backgroundCopy
@@ -206,6 +210,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     u.causticBias.value = Math.max(-0.55, Math.min(0, Math.log2(sunGrid / 1024)))
     lighting.resize(width, height, effects.lighting)
     metering.resize(width, height, outputWidth, outputHeight)
+    reconstruction?.resize(width, height, outputWidth, outputHeight)
     const sc = effects.mirror
     reflection.setSize(Math.max(1, Math.ceil(width * sc)), Math.max(1, Math.ceil(height * sc)))
     oldReflection = -10
@@ -272,6 +277,8 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     if (pebble) avatar.followGrip(player, stone.position)
     const afterActor = benchmark?.island ? performance.now() : 0
     camera.updateMatrixWorld()
+    reconstruction?.begin(camera)
+    try {
     projection.eyeToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
     u.eyeDepth.value = swash.level(camera.position.x, camera.position.z, time) - camera.position.y
     // Reflections reproject the last mirrored view between updates.
@@ -315,8 +322,8 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
       mirrorCam.position.copy(eye)
       mirrorCam.up.set(0, -1, 0)
       mirrorCam.lookAt(center.addVectors(eye, dir))
-      mirrorCam.projectionMatrix.copy(camera.projectionMatrix)
-      mirrorCam.projectionMatrixInverse.copy(camera.projectionMatrixInverse)
+      mirrorCam.projectionMatrix.copy(reconstruction?.nominalProjection ?? camera.projectionMatrix)
+      mirrorCam.projectionMatrixInverse.copy(reconstruction?.nominalInverse ?? camera.projectionMatrixInverse)
       mirrorCam.updateMatrixWorld()
       projection.reflectionVP.value.multiplyMatrices(
         mirrorCam.projectionMatrix,
@@ -381,8 +388,13 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
       passWork?.mark('exposure')
       sample?.mark('exposure')
       motion?.draw(time, camera, projection.eyeToWorld.value)
-      metering.render(renderer, time, camera)
+      const reconstructed = reconstruction?.draw(time, hour, camera, projection.eyeToWorld.value)
+      metering.render(renderer, time, camera, reconstructed)
     })
+    } finally {
+      reconstruction?.finish(camera)
+      if (reconstruction) projection.eyeToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
+    }
     passWork?.mark()
     sample?.mark()
     if (benchmark)
@@ -434,6 +446,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     u.twilightMap.value.dispose()
     lighting.dispose()
     motion?.dispose()
+    reconstruction?.dispose()
     metering.dispose()
     marks.dispose()
     indirect.dispose()
@@ -467,6 +480,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     shadows.reset()
     chase.reset()
     motion?.reset()
+    reconstruction?.reset()
     metering.reset()
     water.reset()
     dew.reset()
@@ -478,7 +492,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     swash.reset()
   }
   return {
-    motion,
+    motion, reconstruction,
     get temporal() { return metering.temporal },
     get spatialUpscale() { return metering.spatial },
     seaProfile: activeSeaProfile,

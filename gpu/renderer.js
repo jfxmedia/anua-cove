@@ -3,6 +3,7 @@
 import * as T from 'three'
 import { receiverProbe } from './receivers.js'
 import { motionInputs } from './motion-inputs.js'
+import { reconstruction } from './reconstruction.js'
 import { timestamps } from './timing.js'
 import { textureStore } from './textures.js'
 import { windField } from './compute.js'
@@ -153,6 +154,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
   const renderer = {
     isAnuaGPU: true,
     motionInputs: (base, composite, hull, stone) => motionInputs(device, images, () => pending, base, composite, hull, stone),
+    reconstruction: (base, composite, hull, stone) => reconstruction(device, images, () => pending, base, composite, hull, stone, timer.writes),
     receiverProbe: () => receiverProbe(device, images),
     instanceBatches: geometry.batches,
     domElement: canvas,

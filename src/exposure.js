@@ -242,7 +242,7 @@ export function exposure(compact, darkness = uniform(0), projection = null, spat
         out.setSize(w, h)
       }
     },
-    render(renderer, t, view) {
+    render(renderer, t, view, reconstructed = null) {
       eye.dt.value = last < 0 || t < last ? -1 : Math.min(1, t - last)
       last = t
       eye.previous.value = old.texture
@@ -273,7 +273,16 @@ export function exposure(compact, darkness = uniform(0), projection = null, spat
         back = front
         front = swap
       }
-      develop(renderer, null)
+      if (reconstructed) {
+        // This input is already at output resolution. Do not sharpen again
+        // using the smaller original pixel spacing.
+        screen.source.value = reconstructed
+        const sharpen = screen.sharpen.value
+        screen.sharpen.value = 0
+        develop(renderer, null)
+        screen.source.value = composite.texture
+        screen.sharpen.value = sharpen
+      } else develop(renderer, null)
     },
     reset() {
       valid = false
