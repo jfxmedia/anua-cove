@@ -267,6 +267,66 @@ test('nearby sand gets curved subcells without cracks, even when the lens crosse
   assert(!detail.mesh.visible)
 })
 
+test('turning trims only offscreen ends of the refined sea index buffer', () => {
+  const { xs, zs } = seaAxes(false)
+  const x = xs.filter(v => v >= -21 && v <= 1)
+  const z = zs.filter(v => v >= -10 && v <= 5)
+  const g = directSeaGrid(x, z)
+  const detail = shoreMesh(g, undefined, x.length)
+  const fine = detail.mesh.geometry
+  const tiles = tileIndex(g, 2.2, (box, ...args) => {
+    box.min.y = -1.1
+    box.max.y = 1.1
+    detail.register(box, ...args)
+    return box
+  }, new T.Mesh(g), 192, seaColumn, true)
+  const all = { intersectsBox: () => true }
+  const eye = new T.PerspectiveCamera(85, 809 / 1465, .035, 425)
+  const view = new T.Frustum(), box = new T.Box3(), point = new T.Vector3()
+  for (const [x, z, yaw, pitch, origin] of [
+    [-2.68, .85, -.53, -.35, null],
+    [-11.83, -1.56, -1.093, -.745, { x: -18.75, y: -5.75 }],
+  ]) {
+    eye.position.set(x, land(x, z) + 1.62, z)
+    for (const wire of [false, true]) {
+      const select = f => detail.select(f, origin, eye.position, wire)
+      select(all)
+      assert(detail.mesh.visible)
+      const n = fine.drawRange.count, version = fine.index.version
+      const ids = fine.index.array.slice(0, n)
+      for (const turn of [0, Math.PI]) {
+        eye.rotation.set(pitch, yaw + turn, 0, 'YXZ')
+        eye.updateMatrixWorld()
+        view.setFromProjectionMatrix(new T.Matrix4().multiplyMatrices(eye.projectionMatrix, eye.matrixWorldInverse))
+        tiles.select(select(view))
+        const { start, count } = fine.drawRange
+        assert(detail.mesh.visible && count > 0 && count < n)
+        assert.equal(start % 3 + count % 3, 0)
+        assert(start >= 0 && start + count <= n)
+        // Reconstruct the swept prism for every omitted triangle from the
+        // final positions, including any duplicates created for wire labels.
+        for (let i = 0; i < n; i += 3) {
+          if (i >= start && i < start + count) continue
+          box.makeEmpty()
+          for (let j = i; j < i + 3; j++)
+            box.expandByPoint(point.fromBufferAttribute(fine.attributes.position, ids[j]))
+          box.min.y = -1.4
+          box.max.y = 1.4
+          assert(!view.intersectsBox(box))
+        }
+      }
+      select(all)
+      assert.deepEqual(fine.drawRange, { start: 0, count: n })
+      assert.equal(fine.index.version, version)
+      assert.deepEqual(fine.index.array.subarray(0, n), ids)
+    }
+  }
+  // A failed rebuild (no edges in the wet band) must restore the base grid.
+  const fallback = detail.select(all, null, { x: -2.3, y: 1, z: -6 }, false)
+  assert(!detail.mesh.visible)
+  assert.equal(tiles.select(fallback).drawRange.count, g.index.count)
+})
+
 test('the runoff keeps both the coarse headland and the nearby wet edge refined', () => {
   const { xs, zs } = seaAxes(false)
   const x = xs.filter(a => a >= -20 && a <= -9)
