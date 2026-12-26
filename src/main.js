@@ -68,12 +68,14 @@ async function main() {
   }
   // Check for an adapter before starting the large asset downloads.
   const seaProfile = globalThis.anuaFiles ? null : readSeaProfile(params, touch, pc)
-  const startRenderer = await prepareGpuRenderer(canvas, showFailure, pc, seaProfile)
+  const startRenderer = await prepareGpuRenderer(canvas, showFailure, pc, seaProfile, touch && !pc)
   let storage
   try {
     if (!params.has('verify')) storage = window.localStorage
   } catch {}
-  const compressed = compressedScenery(startRenderer.features, readEffects(storage, touch) === 'full')
+  // The verification control changes only the two ASTC foliage maps.
+  const foliage = touch && !pc && !(params.has('verify') && params.get('foliageCompression') === '0')
+  const compressed = compressedScenery(startRenderer.features, readEffects(storage, touch) === 'full', foliage)
   const [{ renderer, driver }, loaded] = await Promise.all([
     startRenderer(),
     assets((p) => {

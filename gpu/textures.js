@@ -70,6 +70,7 @@ function downsample(device, timer) {
   }
 }
 function formatOf(t) {
+  if (t.format === T.RGBA_ASTC_4x4_Format) return 'astc-4x4-unorm'
   if (t.format === T.RGBA_BPTC_Format) return 'bc7-rgba-unorm'
   if (t.format === T.RGB_ETC2_Format) return 'etc2-rgb8unorm'
   if (t.format === T.RedFormat) return 'r8unorm'
@@ -262,7 +263,7 @@ export function textureStore(device, timer) {
     }
     if (t.isCompressedTexture) {
       // WebGPU copies the physical block extent, including sub-4px mips.
-      const block = t.format === T.RGBA_BPTC_Format ? 16 : 8
+      const block = t.format === T.RGB_ETC2_Format ? 8 : 16
       t.mipmaps.forEach((mip, mipLevel) => {
         const cols = Math.ceil(mip.width / 4),
           rows = Math.ceil(mip.height / 4)
