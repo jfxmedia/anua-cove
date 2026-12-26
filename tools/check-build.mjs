@@ -97,6 +97,16 @@ for (const [key,maximum] of Object.entries(diagnosticRequired)) assert(maximum <
 for (const p of diagnosticPrograms)
   assert(diagnosticModules[p.vertex].includes('@vertex') && diagnosticModules[p.fragment].includes('@fragment'))
 assert.deepEqual(required, textureRequirements(all))
+// Both full ocean layouts carry one optional daylight pipeline in the
+// same fragment module. Diagnostics always use their unmodified shaders.
+const daylight = all.filter(p => p.daylightVariant)
+assert.equal(daylight.length, 2)
+assert.equal(daylight.filter(p => p.separateSea).length, 1)
+for (const p of daylight) {
+  assert.match(modules[p.fragment], /@id\(1\) override daylightSea: bool = false;/)
+  assert(!modules[p.vertex].includes('daylightSea'))
+}
+assert(diagnosticPrograms.every(p => !p.daylightVariant && !diagnosticModules[p.fragment].includes('daylightSea')))
 // Only the fallback has to fit the guaranteed WebGPU defaults.
 const portable = textureRequirements(all.filter((p) => !p.separateSea))
 assert(portable.maxSampledTexturesPerShaderStage <= 16 && portable.maxSamplersPerShaderStage <= 16)

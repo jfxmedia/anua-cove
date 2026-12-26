@@ -3,6 +3,7 @@
 import glslang from '@webgpu/glslang'
 import { translate } from 'naga-wasm'
 import { ShaderChunk } from 'three'
+import { isSeaProfileVariant } from '../src/sea-profile.js'
 
 const compiler = glslang()
 
@@ -100,6 +101,8 @@ function separate(body, images) {
 export function compile(program, debug = () => {}) {
   const { vert, frag } = program
   const defines = { ...program.defines, ANUA_WEBGPU: 1 }
+  const daylightVariant = frag.includes('#ifdef SEA_PROFILE_FOAM_TAIL') && !isSeaProfileVariant(defines)
+  if (daylightVariant) defines.SEA_DAYLIGHT = 1
   const varyings = new Map(),
     images = new Map(),
     fields = new Map(),
@@ -236,6 +239,16 @@ export function compile(program, debug = () => {}) {
         header += 'layout(constant_id=0) const bool mirrorPass=false; bool reflected;\n'
         enter += 'reflected=mirrorPass;\n'
       }
+      if (daylightVariant) {
+        // The vertex stage and the generic pipeline read the original uniforms.
+        // Only the optional fragment pipeline can fold these constant branches.
+        header += 'layout(constant_id=1) const bool daylightSea=false;\n'
+        enter += `if(daylightSea){
+          phoneEffects=true; reducedEffects=true;
+          showSurface=true; showMesh=false; particleEffects=false;
+          darkness=0.; plankton=0.;
+        }\n`
+      }
       header += 'layout(location=0) out vec4 outColor;\n'
       body = body.replaceAll('gl_FragColor', 'outColor')
     }
@@ -286,6 +299,7 @@ export function compile(program, debug = () => {}) {
     vertex,
     fragment,
     mirrorVariant: mirrorVariant || undefined,
+    daylightVariant: daylightVariant || undefined,
     slots,
     attributes,
     uniforms,

@@ -17,9 +17,9 @@ function ocean({ programs, modules }, separate) {
     !!p.separateSea === separate &&
     ['rockFlow', 'currentMap', 'mirror'].every(key => p.textures.some(t => t.name === key)))
   assert.equal(entries.length, 1, 'Expected one ocean program per texture layout')
-  const [id, { vertex, fragment, ...layout }] = entries[0]
+  const [id, { vertex, fragment, daylightVariant, ...layout }] = entries[0]
   const code = modules[fragment]
-  return { id, code, layout, vertex: modules[vertex], hash: createHash('sha256').update(code).digest('hex') }
+  return { id, code, daylightVariant, layout, vertex: modules[vertex], hash: createHash('sha256').update(code).digest('hex') }
 }
 
 export async function seaPair(reference, candidate, separate) {
@@ -28,7 +28,7 @@ export async function seaPair(reference, candidate, separate) {
   assert.deepEqual(a.layout, b.layout, 'Different ocean bindings or uniforms')
   assert(a.vertex === b.vertex, 'Different ocean vertex shaders')
   assert.notEqual(a.hash, b.hash, 'Identical ocean fragment shaders')
-  return { id: b.id, shaders: [a.hash, b.hash], reference: a.code }
+  return { id: b.id, shaders: [a.hash, b.hash], reference: a.code, referenceDaylight: !!a.daylightVariant }
 }
 
 // Playwright injects this function before the first pipeline is created.
@@ -40,19 +40,26 @@ export function recordSea() {
     pipelines.set(result, { device: this, descriptor })
     return result
   }
+  const asyncPipeline = GPUDevice.prototype.createRenderPipelineAsync
+  if (asyncPipeline) GPUDevice.prototype.createRenderPipelineAsync = async function (descriptor) {
+    const result = await asyncPipeline.call(this, descriptor)
+    pipelines.set(result, { device: this, descriptor })
+    return result
+  }
   const view = GPUTexture.prototype.createView
   GPUTexture.prototype.createView = function (...args) {
     const result = view.apply(this, args)
     textures.set(result, this)
     return result
   }
-  window.setupSeaReplay = ({ id, reference }) => {
+  window.setupSeaReplay = ({ id, reference, referenceDaylight }) => {
     const renderer = anua.renderer, render = renderer.render
     const proto = GPUCommandEncoder.prototype, begin = proto.beginRenderPass
-    let frame, active, original
+    const originals = new WeakMap()
+    let frame, active
     renderer.render = function (...args) {
       if (args[2] !== 'seaRaster') return render.apply(this, args)
-      frame = null
+      frame = active = null
       proto.beginRenderPass = function (desc) {
         const pass = begin.call(this, desc)
         const draws = []
@@ -87,9 +94,14 @@ export function recordSea() {
       if (format !== 'rgba8unorm' || color.resolveTarget || desc.colorAttachments.length !== 1 ||
           color.loadOp !== 'clear' || color.storeOp !== 'store' || desc.depthStencilAttachment?.depthLoadOp !== 'clear')
         throw Error('Expected the cleared, single-sample RGBA8 sea composite')
+      let original = originals.get(active)
       if (!original) {
         const module = device.createShaderModule({ code: reference })
-        original = device.createRenderPipeline({ ...descriptor, fragment: { ...descriptor.fragment, module } })
+        // Older reference modules have no daylight override. For newer
+        // references compare the same settings in both pipelines.
+        const constants = referenceDaylight ? descriptor.fragment.constants : undefined
+        original = device.createRenderPipeline({ ...descriptor, fragment: { ...descriptor.fragment, module, constants } })
+        originals.set(active, original)
       }
       const target = device.createTexture({ size: [width, height], format,
         usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC | GPUTextureUsage.TEXTURE_BINDING })
@@ -144,7 +156,7 @@ export function recordSea() {
           pairsMs.push(pair)
         }
         if (!visible || pairsMs.flat().some(ms => !(ms > 0))) throw Error('Missing sea coverage or timestamps')
-        return { width, height, visible, changed, pairsMs }
+        return { width, height, visible, changed, pairsMs, daylight: !!descriptor.fragment.constants?.[1] }
       } finally {
         for (const resource of [read, target, times, queries]) resource.destroy()
         const error = await device.popErrorScope()

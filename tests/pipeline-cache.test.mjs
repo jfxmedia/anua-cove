@@ -90,3 +90,87 @@ test('stable main and mirror draws reuse pipeline keys, but preserve bindings, w
     Array.prototype.join=join
   }
 })
+
+function oceanPipeline(compile, profile) {
+  const uniforms = {}
+  for (const [key, value] of Object.entries({
+    solar: { y: 0.81 }, sun: { y: 0.81 }, plankton: 0, darkness: 0, showSurface: true,
+    showMesh: false, phoneEffects: true, reducedEffects: true, particleEffects: false,
+  })) uniforms[key] = { value }
+  const mesh = new T.Mesh(new T.PlaneGeometry(), new T.ShaderMaterial({ uniforms }))
+  const source = { daylightVariant: true, slots: 1, textures: [], vertex: 0, fragment: 1 }
+  const device = {
+    createShaderModule: () => ({}), createBindGroupLayout: () => ({}),
+    createPipelineLayout: () => ({}), createBindGroup: () => ({}),
+    createRenderPipeline: descriptor => descriptor, createRenderPipelineAsync: compile,
+  }
+  const library = { programs: { [shaderKey(mesh)]: source }, modules: ['', ''] }
+  const geometry = { layout: () => ({ layouts: [], attrs: [], key: 'ocean' }), draw() {} }
+  const material = materialPipelines(device, library, geometry, { buffer: {}, write: () => 0 }, {}, profile)
+  const target = { formats: ['rgba8unorm'], sampleCount: 1, depth: {} }
+  const pass = { setPipeline() {}, setBindGroup() {} }
+  return { uniforms, target, draw: (out = target) => material.draw(pass, mesh, out, {}, {}, null) }
+}
+
+test('the current light and layers select the ocean pipeline even on cache hits', async () => {
+  const pending = []
+  const { uniforms: u, target, draw } = oceanPipeline(descriptor => new Promise(resolve => {
+    pending.push({ descriptor, resolve })
+  }))
+  u.phoneEffects.value = false
+  const base = draw()
+  assert.equal(pending.length, 0)
+  u.phoneEffects.value = true
+  assert.equal(draw(), base)
+  assert.equal(draw(), base)
+  assert.equal(pending.length, 1)
+  const bright = pending[0].descriptor
+  assert.deepEqual(bright.fragment.constants, { 1: 1 })
+  assert.equal(bright.fragment.module, base.fragment.module)
+  assert.equal(bright.layout, base.layout)
+  assert.equal(bright.vertex, base.vertex)
+  assert.equal(base.fragment.constants, undefined)
+  const other = { ...target, sampleCount: 4 }
+  const second = draw(other)
+  assert.notEqual(base, second)
+  assert.equal(pending.length, 2)
+  u.particleEffects.value = true
+  pending[0].resolve(bright)
+  await Promise.resolve()
+  assert.equal(draw(), base)
+  u.particleEffects.value = false
+  assert.equal(draw(), bright)
+  assert.equal(draw(other), second)
+  pending[1].resolve(pending[1].descriptor)
+  await Promise.resolve()
+  assert.equal(draw(other), pending[1].descriptor)
+  assert.equal(draw({ ...target }), bright)
+  for (const [name, value] of Object.entries({
+    solar: { y: 0.28 }, sun: { y: 0 }, darkness: 0.01, plankton: 0.001,
+    phoneEffects: false, reducedEffects: false, showSurface: false, showMesh: true, particleEffects: true,
+  })) {
+    const saved = u[name].value
+    u[name].value = value
+    assert.equal(draw(), base, name)
+    u[name].value = saved
+    assert.equal(draw(), bright)
+  }
+  assert.equal(pending.length, 2)
+})
+
+test('daylight failure keeps the complete ocean available with no retries or diagnostic changes', async () => {
+  for (const compile of [() => { throw Error() }, () => Promise.reject(Error())]) {
+    let attempts = 0
+    const start = () => { attempts++; return compile() }
+    const { draw } = oceanPipeline(start)
+    const fallback = draw()
+    await Promise.resolve()
+    assert.equal(draw(), fallback)
+    assert.equal(attempts, 1)
+    const diagnostic = oceanPipeline(start, 'full')
+    assert.equal(diagnostic.draw(), diagnostic.draw())
+    assert.equal(attempts, 1)
+  }
+  const { draw } = oceanPipeline(undefined)
+  assert.equal(draw(), draw())
+})

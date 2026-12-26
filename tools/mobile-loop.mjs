@@ -101,6 +101,8 @@ function instrument() {
   measure(GPUDevice, 'createTexture', () => add('texturesAllocated'))
   measure(GPUDevice, 'createBuffer', () => add('buffersAllocated'))
   measure(GPUDevice, 'createRenderPipeline', () => add('pipelinesAllocated'))
+  if (GPUDevice.prototype.createRenderPipelineAsync)
+    measure(GPUDevice, 'createRenderPipelineAsync', () => add('pipelinesAllocated'))
   measure(GPUDevice, 'createBindGroup', () => add('bindGroupsAllocated'))
   measure(GPUQueue, 'writeBuffer', (buffer, offset, data, start = 0, size) => {
     const bytes = (size ?? (data.length ?? data.byteLength) - start) * (data.BYTES_PER_ELEMENT || 1)
