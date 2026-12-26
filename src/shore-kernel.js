@@ -1,3 +1,4 @@
+import { startInletForecast } from './inlet-forecast.js'
 import { surveyWorker } from './survey-worker.js'
 import { coastWorker } from './shore-worker.js'
 import { bankCapacity, parcelStride } from './foam-bank.js'
@@ -274,6 +275,21 @@ export function shoreKernel(s) {
       sample(count, start, owner === s ? 7 : 3, start * (owner === s ? 56 : 24))
       return destination
     }
+  }
+  // Opt-in fixed-inlet prefetch only. Both clocks and all basin interactions
+  // stay synchronous. A miss uses exactly the original Wasm sampler.
+  s.enableInletForecast = () => {
+    if (s.inletForecast || s.pool.dt !== s.sand.dt) return
+    const fixed = batches.filter(b => b.fixed)
+    if (fixed.length !== 2 || fixed[0].owner !== s.pool || fixed[1].owner !== s.sand) return
+    const cache = startInletForecast({ module, train: bands.train, coefficients: fixed.map(b => b.coeff),
+      counts: fixed.map(b => b.list.length), phaseSize: waveFrameLength, phaseAt: waveClock, dt: s.pool.dt })
+    if (!cache) return
+    const waves = s.pool.bulkWaves, heights = s.sand.bulkHeights
+    s.pool.bulkWaves = (t, start, count) =>
+      start == null && count == null ? (cache.read(0, t) ?? waves(t)) : waves(t, start, count)
+    s.sand.bulkHeights = t => cache.read(1, t) ?? heights(t)
+    s.inletForecast = cache
   }
   // The mapping between the three local grids and the coast never moves.
   const connections = [s.pool, s.sand, s.spring].map((pool) => fixedBoundary(pool, pool === s.spring, cells, state))

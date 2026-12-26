@@ -1132,6 +1132,7 @@ async function main() {
   // Even a slow first frame should leave the full opening minute to play.
   timeline.resume(hour, Date.now())
   if (schedule !== 'local') view.swash.enableWorker?.(schedule)
+  if (params.get('inletForecast') === '1') view.swash.enableInletForecast?.()
   ready = true
   sound.listen()
   last = sampled = performance.now()

@@ -1,3 +1,4 @@
+import { sendWave as forceWave, clearWave } from '../src/sets.js'
 // Profile the main-thread water simulation independently of GPU time.
 import { flashField } from '../src/bioluminescence.js'
 import { rockSpray } from '../src/spray.js'
@@ -64,6 +65,25 @@ if (parallel) {
   await ready.promise
   delete globalThis.Worker
 }
+// Study fixed-inlet lookahead on the actual island without changing survey
+// scheduling. SHORE_PACE=1 runs the matching baseline at display cadence.
+if (process.env.INLET_FORECAST === '1') {
+  const ready = Promise.withResolvers()
+  globalThis.Worker = class {
+    constructor() {
+      this.thread = new Worker(new URL('./inlet-profile-worker.mjs', import.meta.url))
+      this.thread.on('message', data => { this.onmessage({ data }); if (!data) ready.resolve() })
+      this.thread.on('error', err => { this.onerror(); ready.reject(err) })
+    }
+    postMessage(data, transfer) { this.thread.postMessage(data, transfer) }
+    terminate() { this.thread.terminate() }
+  }
+  shore.enableInletForecast()
+  if (!shore.inletForecast) throw Error('Fixed-inlet forecast unavailable')
+  await ready.promise
+  delete globalThis.Worker
+}
+let cpuStart, inletStart
 const rate = Number(process.env.HZ || 30),
   ticks = rate * +(process.env.STUDY_SECONDS || 5)
 const spray = rockSpray(shore, false)
@@ -109,6 +129,8 @@ if (process.env.SHORE_STAGES === '1') {
 }
 const p = { x: Number(process.env.SHORE_X ?? 5.82), z: Number(process.env.SHORE_Z ?? 1.75) }
 const noop = () => {}
+const physical = process.env.SHORE_STATE_CHECK === '1' ? createHash('sha256') : null
+const stateBytes = a => Buffer.from(a.buffer, a.byteOffset, a.byteLength)
 const digest = createHash('sha256')
 console.log(
   'size',
@@ -119,7 +141,8 @@ console.log(
   spray.ledges.length,
 )
 for (let i = -rate * 3; i < ticks; i++) {
-  const t = 18 + i / rate
+  const t = (physical ? 32 : 18) + i / rate
+  if (i === 0) { cpuStart = process.cpuUsage(); inletStart = { ...shore.inletForecast?.stats } }
   current = { pool: 0, sand: 0, spring: 0 }
   const old = shore.last
   // Finish before any new impulses, just like the animation callback.
@@ -134,6 +157,8 @@ for (let i = -rate * 3; i < ticks; i++) {
     if (Math.abs(p.x) > 19 || p.z > 22 || p.z < -10) shore.bubbles(p.x, p.z, 0.86)
     else shore.bubbles(5.72, 0.31, 0.86)
   }
+  if (physical && i === Math.floor(ticks / 2) && !forceWave(t)) throw Error('Manual wave rejected')
+  if (physical && i === Math.floor(3 * ticks / 4)) clearWave()
   const before = performance.now()
   const pending = shore.update(t, hour, island ? p : null, pipeline ? 'pipeline' : deferred ? 'deferred' : parallel, current)
   if (pending) await pending
@@ -164,11 +189,22 @@ for (let i = -rate * 3; i < ticks; i++) {
       digest.update(f)
     digest.update(JSON.stringify([spray.contacts, spray.drips]))
   }
+  if (physical && i >= 0) {
+    for (const b of [shore.pool, shore.sand, shore.spring]) {
+      for (const f of [b.model.depth, b.model.u, b.model.v, b.model.c, b.waterline, b.shear, b.bytes])
+        physical.update(stateBytes(f))
+      for (const f of b.drift?.fields ?? []) physical.update(stateBytes(f))
+      physical.update(JSON.stringify([b.time, b.stats, b.strikes, b.breaker, b.trails?.live]))
+    }
+  }
   // Model a display interval between submissions. Exclude idle time and
   // worker overlap from the cost of the main thread. Do not await a job.
-  if (deferred)
+  if (deferred || process.env.SHORE_PACE === '1')
     await new Promise((resolve) => setTimeout(resolve, Math.max(0, 1000 / rate - (performance.now() - start))))
 }
+const cpu = process.cpuUsage(cpuStart)
+const inlet = shore.inletForecast?.stats
+shore.inletForecast?.stop()
 shore.parallel?.stop()
 const samples = records.slice(-ticks)
 const jobs = samples.filter((s) => s.worker)
@@ -200,6 +236,12 @@ const report = {
     fallbacks: jobs.filter((s) => s.worker === 'fallback').length,
     meanWaitMs: jobs.reduce((total, s) => total + (s.waitMs ?? 0), 0) / jobs.length,
   }),
+  ...(inlet && { inlet: { ...inlet,
+    poolHits: inlet.poolHits - inletStart.poolHits, sandHits: inlet.sandHits - inletStart.sandHits,
+    misses: inlet.misses - inletStart.misses, workerElapsedMs: inlet.workerElapsedMs - inletStart.workerElapsedMs } }),
+  processCpuMsPerFrame: (cpu.user + cpu.system) / 1000 / ticks,
+  fixedBasinsP95Ms: samples.map(r => r.pool + r.sand)
+    .sort((a, b) => a - b)[Math.ceil(samples.length * 0.95) - 1],
   rate,
   hour,
   ticks,
@@ -211,6 +253,7 @@ const report = {
   }),
   full: stats(samples.filter((v) => v.full)),
   hash: digest.digest('hex'),
+  ...(physical && { physicalHash: physical.digest('hex') }),
   waterContacts: spray.contacts,
   droplets: spray.drips,
   cells: shore.cells.length,
