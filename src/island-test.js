@@ -172,7 +172,7 @@ export function compareIsland(run, storage) {
     'P95 by lap ' + first.toFixed(1) + (island.laps > 1 ? ' → ' + last.toFixed(1) : '') + ' ms',
   ]
   if (island.mode === 'water-detail') {
-    const a = island.sections['Cove first'], b = island.sections['Cove last']
+    const a = run.sections['Cove first'], b = run.sections['Cove last']
     if (a && b) {
       const trend = (x, y) => Number.isFinite(x) && Number.isFinite(y)
         ? x.toFixed(1) + ' → ' + y.toFixed(1) + ' ms' : 'unavailable'

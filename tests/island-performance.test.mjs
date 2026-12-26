@@ -227,6 +227,8 @@ test('water detail route repeats the exact opening camera and separates the seve
   assert.deepEqual(Object.keys(result.sections), waterStops.map(([name]) => name))
   assert.equal(result.island.segments.filter(s => s.diving).length, 1)
   assert.equal(result.island.segments.filter(s => s.climbing).length, 0)
+  // Match the serialized main.js result: sections live on the report, not island.
+  delete result.island.sections
   result.island.summary = compareIsland(result)
   assert.match(walkSummary(result), /Same cove, start → end/)
   assert.match(walkSummary(result), /Drift is not a temperature measurement/)

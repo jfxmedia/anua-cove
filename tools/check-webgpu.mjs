@@ -411,6 +411,8 @@ try {
     await page.evaluate(() => anua.resume())
     await page.click('#benchmark')
     await page.waitForFunction(() => anua.result?.island?.mode === 'water-detail')
+    assert.deepEqual(errors, [])
+    await page.locator('#result').waitFor({ state: 'visible' })
     await page.evaluate(() => anua.stop())
     const result = await page.evaluate(() => {
       const r = anua.result
