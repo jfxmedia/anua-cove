@@ -128,10 +128,18 @@ export function surveyWorker(s, module, site, coeff, stride, train, phaseSize, c
     }
   }
   for (const { indices } of connections) for (const id of indices) boundary.push(id)
+  // An opening frame may already have linked the moving shoreline.
+  // The persistent worker only receives the three fixed basin boundaries.
+  // Recreate those weights in its private copy, not the temporary links
+  // in the live array. The job after leaving the window must be uncoupled
+  // there; the local solver must retain its current roaming weights.
+  const sites = site.slice(0, 9 * count)
+  for (let j = 7; j < sites.length; j += 9) sites[j] = 0
+  for (const id of boundary) sites[9 * id + 7] = site[9 * id + 7]
   const offset = Math.ceil(at / 8) * 8
   const transport = transferWorker(surveyThread, {
     module, size, count, w: s.w, phaseSize, offset, spans, boundary: new Uint32Array(boundary),
-    active: contact.active.slice(0, size), sites: site.slice(0, 9 * count),
+    active: contact.active.slice(0, size), sites,
     coefficients: coeff.slice(0, stride * count), train: train.slice(),
   })
   if (!transport) return
