@@ -223,7 +223,7 @@ function visible(box, frustum, layer, extra) {
   )
 }
 
-function residentTiles(mesh, geometry, src, tiles, groupScenery) {
+function residentTiles(mesh, geometry, src, tiles, groupScenery, size) {
   const offsets = new Int32Array(tiles.length)
   const counts = new Int32Array(tiles.length)
   geometry.setIndex(new T.BufferAttribute(src, 1))
@@ -238,8 +238,29 @@ function residentTiles(mesh, geometry, src, tiles, groupScenery) {
   })
   // Bounds already include wind and contact travel. Keep full and coarse
   // grids separate so terrain selection can reject an entire block safely.
+  const grouped = groupScenery && tiles.length >= 32
   const blocks = []
-  if (groupScenery && tiles.length >= 32) {
+  // Crown cards are scattered in generation order. Group their bounds in
+  // six-by-six tile cells for rejection, keeping the original draw order.
+  const whole = grouped && mesh.material?.defines?.CANOPY ? new T.Box3() : null
+  if (whole) {
+    const cells = new Map(), span = 6 * size
+    for (const tile of tiles) {
+      const { min, max } = tile.box
+      const x = Math.floor((min.x + max.x) * 0.5 / span)
+      const z = Math.floor((min.z + max.z) * 0.5 / span)
+      const key = x + z * 65536
+      let cell = cells.get(key)
+      if (!cell) {
+        cell = { box: new T.Box3(), keep: false }
+        cells.set(key, cell)
+        blocks.push(cell)
+      }
+      cell.box.union(tile.box)
+      tile.cell = cell
+    }
+    for (const cell of blocks) whole.union(cell.box)
+  } else if (grouped) {
     for (let i = 0; i < tiles.length;) {
       const first = i, box = new T.Box3()
       box.distant = tiles[i].box.distant
@@ -255,13 +276,22 @@ function residentTiles(mesh, geometry, src, tiles, groupScenery) {
     let end = -1,
       runs = 0,
       total = 0
+    if (whole) {
+      if (!visible(whole, frustum, layer, extra)) {
+        mesh._multiDrawCount = 0
+        geometry.setDrawRange(0, 0)
+        return geometry
+      }
+      for (const cell of blocks) cell.keep = visible(cell.box, frustum, layer, extra)
+    }
     for (let i = 0; i < tiles.length;) {
-      const block = blocks[i]
+      const block = !whole && blocks[i]
       if (block && !visible(block.box, frustum, layer, extra)) {
         i = block.end
         continue
       }
       const tile = tiles[i++]
+      if (whole && !tile.cell.keep) continue
       if (!visible(tile.box, frustum, layer, extra)) continue
       if (tile.start === end) counts[runs - 1] += tile.count
       else {
@@ -378,7 +408,7 @@ export function tileIndex(
       start += count
     }
   }
-  if (batchMesh) return residentTiles(batchMesh, geometry, src, tiles, groupScenery)
+  if (batchMesh) return residentTiles(batchMesh, geometry, src, tiles, groupScenery, size)
   for (const tile of tiles) tile.indices = src.subarray(tile.start, tile.start + tile.count)
   const views = new Map()
   function select(frustum, layer = 0, extra = null) {
