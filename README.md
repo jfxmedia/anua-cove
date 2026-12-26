@@ -264,18 +264,35 @@ To prepare the game copy, export the Y-up hull and both oars without the loose g
 
 [Credits and licenses](public/credits.txt) list the CC0 scans, materials, sky and derived work. All processed assets are included. See [the traveler and shadow guide](docs/TRAVELER.md) for the character build and animation. For an optional scenery rebuild, the manifest lists upstream URLs and SHA-256 checksums. The full upstream downloads are omitted. The first command needs network access. The remaining commands replace the processed maps and geometry in this project.
 
+Only offline material authoring needs the pinned Python environment. Create it from the repository root before the full bake:
+
+```sh
+python3 -m venv .venv-ripples
+.venv-ripples/bin/python -m pip install -r tools/ripple-spectrum-requirements.txt
+```
+
 ```sh
 node tools/originals.mjs
 node tools/pack.mjs
 node tools/understory.mjs
 node tools/blades.mjs
-node tools/materials.mjs
+COVE_RIPPLE_PYTHON=.venv-ripples/bin/python node tools/materials.mjs
 node tools/wave-field.mjs
 node tools/relief.mjs
 node tools/rock-drainage.mjs
 npm run build
 node tools/standalone.mjs
 ```
+
+The capillary image has original transport slopes in RG and periodic optical slopes in BA. The latter redistribute the existing radial slope energy over a directional Fourier spectrum with matched covariance, avoiding the strong fourfold pattern of the former optical field. It is a single RGBA8 texture layer, shared by both sea layouts. The independent `caustic.webp` remains unchanged; relief authoring must not overwrite the BA slopes.
+
+For an isolated ripple bake, run:
+
+```sh
+COVE_RIPPLE_PYTHON=.venv-ripples/bin/python node tools/materials.mjs --ripples-only
+```
+
+This command regenerates only `capillary.png` from the original seeded authoring field, with the exact decoded-pixel contract checked by `node --test tests/relief.test.mjs`. Omit `--ripples-only` for the complete material bake. On Windows set `COVE_RIPPLE_PYTHON` to the virtual environment's Python executable. Normal development, builds and the game do not need Python or these dependencies.
 
 Regenerate `swell.png` with `node tools/wave-field.mjs` after changing rocks, the beach or the main wave bands. After moving rocks, terrain or palms, [rebuild both visibility fields](docs/ISLAND.md#reproduction). The packer writes `public/assets/light.png` and `public/assets/island-light.png`. Research files in `tools/gi/study` stay outside the browser build. The supplied assets are ready to use.
 
