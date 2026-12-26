@@ -17,6 +17,8 @@ try {
       '-mbulk-memory',
       '-msimd128',
       '-Wl,--export=waves',
+      '-Wl,--export=prepareWaveStatic',
+      '-Wl,--export=wavesCached',
       '-nostdlib',
       '-ffp-contract=off',
       '-fno-exceptions',

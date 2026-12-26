@@ -210,3 +210,35 @@ the cove were all slower on SwiftShader; shallows and channel had some
 faster pairs. The result does not establish device performance and does
 not justify shipping either probe. Keep the exact seam fix and pursue
 larger structural savings, not an independent optical region boundary.
+
+### Fixed inlet wave coefficients
+
+The v0.197 S26 water-detail report identified both the fixed pool and swash
+sand as significant contributors to CPU time in the clear shallows. Keep
+the finite-volume solver and its forcing unchanged: the
+[Clawpack shallow-water reference](https://www.clawpack.org/riemann_book/html/Shallow_water.html)
+describes the conservation-law model, and the
+[Android profiling guidance](https://developer.android.com/games/optimize/optimization-tips)
+recommends isolating expensive CPU functions before changing workload.
+
+The fixed pool and sand inlet samplers now reuse eight invariant
+double-precision coefficients of the existing wave formula. Dynamic wave
+phase, wet depth, reflections, breaking, and manual waves are evaluated
+exactly as before. Roaming, spring and worker survey paths retain the
+original sampler. The cached formula handles both height-only and full
+height/rise/swell output. It adds about 243 KiB of fixed inlet storage in
+the full island (3,892 inlets). No smaller timestep, grid, precision or
+altered simulation state.
+
+On a controlled cloud CPU replay, 960 wave clocks over 2,786 fixed pool
+inlets and 1,106 sand inlets (including a manual swell) matched every
+output byte against the previous Wasm sampler. Across six paired timed
+series, aggregate isolated sampling time fell 14.2% for the pool and
+10.9% for the sand. The spring's mixed result was held. In three
+alternating six-second, particle-off integrated runs at clear shallows,
+foam lip, and clear shallows with impacts, matching packed water/foam
+state hashes were retained. Combined basin mean ms/frame changed
+7.639→7.249, 7.952→8.608, 7.437→6.087; complete CPU P95 ms changed
+34.69→28.64, 36.58→33.21, 31.36→24.72. The whole-run mean is noisy;
+these results support the isolated work savings, not a physical S26 FPS
+claim. No change to the render shader or visual detail.

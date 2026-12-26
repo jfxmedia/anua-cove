@@ -377,9 +377,9 @@ extern "C" int integrate(int w,int n,double dt,double dx,
 // angular frequencies and set schedule once per call, including all trig.
 // Beach inlets need only height. Specialize at compile time so the
 // optimizer can discard the wind and wave derivatives in that loop.
-template<bool full>
+template<bool full, bool cached = false>
 static void sampleWaves(int count,const float* coeff,const Byte* train,const double* f,
-                        double* dst,int stride){
+                        double* dst,int stride,const double* pre=nullptr){
     const double t=f[0], length=f[20];
     constexpr int windBands=8, waveStride=14+2*windBands;
     // Packed by waveClock in surf.js and writeSetClock in sets.js.
@@ -387,6 +387,7 @@ static void sampleWaves(int count,const float* coeff,const Byte* train,const dou
     const int end=f[manual+2] ? manual+3 : manual;
     for(int j=0;j<count;++j,coeff+=waveStride,dst+=stride){
         const double shape=coeff[11];
+        const double* fixed=cached ? pre+8*j : nullptr;
         if(shape<0){
             dst[0]=0;
             if(full)dst[1]=dst[2]=0;
@@ -408,7 +409,7 @@ static void sampleWaves(int count,const float* coeff,const Byte* train,const dou
         };
         const double tick=(tau+.176*m+.058*n)*f[19];
         const Byte* b=pulse(tick);
-        double gain=(.95+.22*m-.15*n)*(.89+.67*shape);
+        double gain=(.95+.22*m-.15*n)*(cached?fixed[0]:.89+.67*shape);
         const double incident=gain*(b[3]+frac*(b[7]-b[3]))/1024;
         const double lag=coeff[17]<=0 || coeff[16]<=-.079?0:
             coeff[17]*(1-smooth(.92*incident,1.14*incident+.005,coeff[16]-base));
@@ -422,13 +423,13 @@ static void sampleWaves(int count,const float* coeff,const Byte* train,const dou
         const double broad=(b[0]+frac*(b[4]-b[0])-128)/1024;
         double face=b[1]+frac*(b[5]-b[1]), slope=b[2]+frac*(b[6]-b[2]);
         if(held>face){
-            const double tail=.92*smooth(0,.3,lag)*(1-smooth(.002,.105,coeff[16]))*smooth(0,12,held-face);
+            const double tail=.92*smooth(0,.3,lag)*(cached?fixed[5]:1-smooth(.002,.105,coeff[16]))*smooth(0,12,held-face);
             face+=tail*(held-face);
             slope+=tail*(heldRate-slope);
         }
         const double lip=(face-128)/1024;
         const double stage=6*(shape-.929+incident-.1)+lag-2.5*base;
-        const double climb=smooth(-.029,.091,coeff[16]);
+        const double climb=cached?fixed[1]:smooth(-.029,.091,coeff[16]);
         gain*=1+.12*smooth(-.24,.04,stage)-(.53-.38*climb)*smooth(.08,.73,stage);
         const double roll=gain*(broad+(lip-broad)*shape);
         double surge=0, spent=0, trainWeight=1, trainRate=0;
@@ -437,8 +438,8 @@ static void sampleWaves(int count,const float* coeff,const Byte* train,const dou
             const bool big=at>=manual;
             const double age=tau+.067*m-f[at];
             if(absd(age)>5.1 || !f[at+2])continue;
-            const double broken=big?smooth(.3,1,shape):0;
-            const double front=(3.25-.75*shape)*f[at+1];
+            const double broken=big?(cached?fixed[3]:smooth(.3,1,shape)):0;
+            const double front=(cached?fixed[4]:3.25-.75*shape)*f[at+1];
             const double tail=(4.36+.72*broken)*f[at+1];
             // Replace a coincident small roller and its rise as in sets.js.
             const double extent=age<0?front:tail;
@@ -455,7 +456,7 @@ static void sampleWaves(int count,const float* coeff,const Byte* train,const dou
             const double shoulder=(big?.25:.2)*(5.1-front);
             const double width=age<0?front+shoulder/q:tail;
             const double u=age/width;
-            const double pitch=smooth(.44,.81,shape)*(1-smooth(.87,1,shape));
+            const double pitch=cached?fixed[2]:smooth(.44,.81,shape)*(1-smooth(.87,1,shape));
             const double lead=q*front*(big?.41:.32)*pitch;
             const double widthIn=q*front-lead,widthOut=q*tail+lead+shoulder;
             const double spread=.52*broken*widthOut;
@@ -485,7 +486,7 @@ static void sampleWaves(int count,const float* coeff,const Byte* train,const dou
         dst[0]=level;
         if(full){dst[1]=rate;dst[2]=swell;}
         if(dst[0]<0 && shape>.42 && coeff[16]<0){
-            const double shelf=smooth(.42,.91,shape)*smooth(0,.055,-coeff[16]);
+            const double shelf=cached?fixed[6]:smooth(.42,.91,shape)*smooth(0,.055,-coeff[16]);
             const double depth=hi(.025,-coeff[16]);
             const double response=depth/(depth-shelf*dst[0]);
             dst[0]*=response;
@@ -495,7 +496,7 @@ static void sampleWaves(int count,const float* coeff,const Byte* train,const dou
         if(full && coeff[16]>0)dst[2]=lo(dst[2],hi(0,d));
         if(d>0 && coeff[16]>0){
             spent=hi(spent,.96*smooth(.05,.95,coeff[17])*(1-smooth(0,.1,surge)));
-            const double loss=spent*smooth(0,.06,coeff[16]),thin=.016/(.016+d);
+            const double loss=spent*(cached?fixed[7]:smooth(0,.06,coeff[16])),thin=.016/(.016+d);
             dst[0]=coeff[16]+d*(1-loss*(1-thin));
             if(full){dst[1]*=1-loss*(1-thin*thin);dst[2]*=1-loss*(1-thin);}
         }
@@ -507,6 +508,29 @@ extern "C" void waves(int count,const float* coeff,const Byte* train,const doubl
     if(stride==1)sampleWaves<false>(count,coeff,train,f,dst,1);
     else sampleWaves<true>(count,coeff,train,f,dst,stride);
 }
+
+// Reuse invariant, double-precision inlet coefficients for fixed basins.
+// The original sampler remains the reference and serves roaming/worker calls.
+extern "C" void prepareWaveStatic(int count, const float* coeff, double* out) {
+    constexpr int stride = 30;
+    for(int j=0;j<count;++j,coeff+=stride,out+=8){
+        const double shape=coeff[11],bed=coeff[16];
+        out[0]=.89+.67*shape;
+        out[1]=smooth(-.029,.091,bed);
+        out[2]=smooth(.44,.81,shape)*(1-smooth(.87,1,shape));
+        out[3]=smooth(.3,1,shape);
+        out[4]=3.25-.75*shape;
+        out[5]=1-smooth(.002,.105,bed);
+        out[6]=smooth(.42,.91,shape)*smooth(0,.055,-bed);
+        out[7]=smooth(0,.06,bed);
+    }
+}
+extern "C" void wavesCached(int count,const float* coeff,const Byte* train,const double* f,
+                            double* dst,int stride,const double* fixed){
+    if(stride==1)sampleWaves<false,true>(count,coeff,train,f,dst,1,fixed);
+    else sampleWaves<true,true>(count,coeff,train,f,dst,stride,fixed);
+}
+
 
 // TidePool.packSurface. Work directly in the first three strips of the
 // existing atlas. Foam trails below these rows still use their own clock.
