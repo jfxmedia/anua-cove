@@ -282,7 +282,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     let inLens = false
     if (boatGuard) {
       placeMirror(camera, candidateLens, mirrorHeight(observer.x, observer.z))
-      inLens = boat.inMirror(viewVolume(candidateLens, boatFrustum))
+      inLens = boat.inMirror(viewVolume(candidateLens, boatFrustum), u.sun.value)
     }
     const refresh =
       !hidden &&
@@ -474,6 +474,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     seaProfile: activeSeaProfile,
     get spatialActive() { return metering.spatialActive },
     get phoneEffects() { return projection.phoneEffects.value },
+    get mirrorCasterPolicy() { return adaptive && projection.phoneEffects.value ? 'shadow-swept-v1' : 'distance' },
     samples: base.samples,
     get effects() {
       const dimensions = (target) => target.width + ' × ' + target.height
