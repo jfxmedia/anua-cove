@@ -36,7 +36,7 @@ import { passWorkCounter } from './telemetry.js'
 export function islandSamples(handheld, singleSample, maxSamples) {
   return maxSamples >= 4 && !(handheld && singleSample) ? 4 : 0
 }
-export function createView(renderer, loaded, temporal = false, handheld = false, singleSample = false, spatial = false, seaProfile = null) {
+export function createView(renderer, loaded, temporal = false, handheld = false, singleSample = false, spatial = false, seaProfile = null, motionStudy = false) {
   const compact = false
   if (!loaded.wavesReady) {
     loaded.tex.swell = installWaves(loaded.tex.swell)
@@ -169,6 +169,13 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
   const metering = exposure(compact, u.darkness, temporal && !spatialEnabled ? projection : null, spatialEnabled)
   const activeSeaProfile = handheld ? seaProfile : null
   const water = ocean(u, compact, world, projection, deposit, swash, renderer, dew, activeSeaProfile)
+  let motion
+  if (motionStudy && handheld && singleSample && !samples && renderer.motionInputs) {
+    // Only the background copy leaves alpha clear. Water and blended spray/foam mark
+    // the exact fragments they cover, not a flat guessed water height or camera region.
+    metering.composite.alphaSkip = water.backgroundCopy
+    motion = renderer.motionInputs(base, metering.composite, boat.hull, stone)
+  }
   contacts.watch()
   const dir = new T.Vector3(),
     eye = new T.Vector3(),
@@ -373,6 +380,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
       renderer.render(water.waterScene, camera, 'seaRaster')
       passWork?.mark('exposure')
       sample?.mark('exposure')
+      motion?.draw(time, camera, projection.eyeToWorld.value)
       metering.render(renderer, time, camera)
     })
     passWork?.mark()
@@ -425,6 +433,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     layers.dispose()
     u.twilightMap.value.dispose()
     lighting.dispose()
+    motion?.dispose()
     metering.dispose()
     marks.dispose()
     indirect.dispose()
@@ -457,6 +466,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     lighting.reset()
     shadows.reset()
     chase.reset()
+    motion?.reset()
     metering.reset()
     water.reset()
     dew.reset()
@@ -468,6 +478,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     swash.reset()
   }
   return {
+    motion,
     get temporal() { return metering.temporal },
     get spatialUpscale() { return metering.spatial },
     seaProfile: activeSeaProfile,

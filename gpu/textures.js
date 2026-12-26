@@ -124,10 +124,11 @@ export function textureStore(device, timer) {
   const empty = new Map()
   function register(t, image, owned = false) {
     const dimension = t.isDataArrayTexture ? '2d-array' : image.dimension
-    const view = image.createView({ dimension })
+    const tagged = image.format === 'depth24plus-stencil8'
+    const view = image.createView({ dimension, ...(tagged && { aspect: 'depth-only' }) })
     const nearest =
       t.magFilter === T.NearestFilter || t.type === T.FloatType || image.format === 'r32float' ||
-      (image.format === 'depth24plus' && !t.compareFunction)
+      ((image.format === 'depth24plus' || tagged) && !t.compareFunction)
     const filter = nearest ? 'nearest' : 'linear'
     const sampler = device.createSampler({
       addressModeU: wrap(t.wrapS),
@@ -177,11 +178,12 @@ export function textureStore(device, timer) {
       const multi = create({ format, sampleCount, usage: temporary })
       return { view: multi.createView(), resolveTarget: out, loadOp: 'clear', storeOp: 'discard' }
     })
-    let depth
+    let depth, stencil
+    if (rt.motionTags && (sampleCount !== 1 || !rt.depthTexture)) throw Error('Motion inputs require single-sample scene depth')
     if (rt.depthBuffer) {
       const t = rt.depthTexture
       const image = create({
-        format: 'depth24plus',
+        format: rt.motionTags ? 'depth24plus-stencil8' : 'depth24plus',
         sampleCount,
         usage: t ? U.RENDER_ATTACHMENT | U.TEXTURE_BINDING : temporary,
       })
@@ -190,6 +192,10 @@ export function textureStore(device, timer) {
         depthLoadOp: 'clear',
         depthClearValue: 1,
         depthStoreOp: t ? 'store' : 'discard',
+      }
+      if (rt.motionTags) {
+        stencil = image.createView({ aspect: 'stencil-only' })
+        Object.assign(depth, { stencilLoadOp: 'clear', stencilClearValue: 0, stencilStoreOp: 'store' })
       }
       // A single-sampled depth24plus image supports an unfilterable-float binding.
       // Existing postpasses read the red channel only; no resolve or copy is needed.
@@ -201,7 +207,7 @@ export function textureStore(device, timer) {
         finish.push(resolve(depth.view, output))
       }
     }
-    const result = { colors, depth, formats, sampleCount, finish, width, height }
+    const result = { colors, depth, formats, sampleCount, finish, width, height, stencil, motionTags: rt.motionTags, alphaSkip: rt.alphaSkip }
     targets.set(rt, result)
     function dispose() {
       rt.removeEventListener('dispose', dispose)

@@ -2,6 +2,7 @@
 // All passes, including the mirrored camera, use the same queue.
 import * as T from 'three'
 import { receiverProbe } from './receivers.js'
+import { motionInputs } from './motion-inputs.js'
 import { timestamps } from './timing.js'
 import { textureStore } from './textures.js'
 import { windField } from './compute.js'
@@ -127,7 +128,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
     builtins.width = out.width
     builtins.height = out.height
     builtins.direction = out.screen ? -1 : 1
-    for (const color of out.colors) color.clearValue = [clear.r, clear.g, clear.b, alpha]
+    for (const color of out.colors) color.clearValue = [clear.r, clear.g, clear.b, out.alphaSkip ? 0 : alpha]
     const commands = pending ?? device.createCommandEncoder()
     geometry.compact(commands, draws, timer.writes)
     const pass = commands.beginRenderPass({
@@ -136,13 +137,22 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
       depthStencilAttachment: out.depth,
     })
     let pipeline
-    for (const mesh of draws) pipeline = materials.draw(pass, mesh, out, builtins, stats, pipeline)
+    let previousTag = -1
+    for (const mesh of draws) {
+      if (out.motionTags) {
+        const tag = out.motionTags(mesh)
+        if (tag !== previousTag) pass.setStencilReference(tag)
+        previousTag = tag
+      }
+      pipeline = materials.draw(pass, mesh, out, builtins, stats, pipeline)
+    }
     pass.end()
     for (const finalize of out.finish) finalize(commands)
     if (!pending) submit(commands)
   }
   const renderer = {
     isAnuaGPU: true,
+    motionInputs: (base, composite, hull, stone) => motionInputs(device, images, () => pending, base, composite, hull, stone),
     receiverProbe: () => receiverProbe(device, images),
     instanceBatches: geometry.batches,
     domElement: canvas,

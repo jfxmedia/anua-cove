@@ -1779,6 +1779,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
   }
   return {
     waterScene,
+    backgroundCopy: copy,
     setLayers,
     drawBreakers(view, camera, height) {
       if (params.particleEffects.value) breakers?.draw(view, camera, height)

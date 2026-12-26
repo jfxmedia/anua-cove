@@ -184,6 +184,7 @@ export function moor(env, u) {
   update(0)
   return {
     update,
+    hull,
     reset: boat.reset,
     near: (position) => position.distanceToSquared(hull.position) < 100,
   }

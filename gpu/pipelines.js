@@ -125,6 +125,7 @@ export function materialPipelines(device, library, geometry, parameters, images)
     // comparison; build the pipeline's string key only on a cache miss.
     const state = shape.targets.get(out)
     const depth = !!out.depth
+    const colorMask = m.colorWrite ? (out.alphaSkip === mesh ? 7 : 15) : 0
     if (
       state &&
       state.mirror === mirror &&
@@ -152,7 +153,7 @@ export function materialPipelines(device, library, geometry, parameters, images)
       m.blending,
       m.depthTest,
       m.depthWrite,
-      m.colorWrite,
+      colorMask, !!out.stencil,
       m.alphaToCoverage,
     ].join('/')
     if (!p.pipelines.has(key)) {
@@ -164,7 +165,7 @@ export function materialPipelines(device, library, geometry, parameters, images)
         fragment: {
           module: p.fragment,
           constants: p.mirrorVariant ? { 0: Number(mirror) } : undefined,
-          targets: out.formats.map((format) => ({ format, blend, writeMask: m.colorWrite ? 15 : 0 })),
+          targets: out.formats.map((format) => ({ format, blend, writeMask: colorMask })),
         },
         primitive: {
           topology: mesh.isPoints ? 'triangle-strip' : 'triangle-list',
@@ -176,7 +177,10 @@ export function materialPipelines(device, library, geometry, parameters, images)
         },
         depthStencil: out.depth
           ? {
-              format: 'depth24plus',
+              format: out.stencil ? 'depth24plus-stencil8' : 'depth24plus',
+              ...(out.stencil && {
+                stencilFront: { passOp: 'replace' }, stencilBack: { passOp: 'replace' },
+              }),
               depthCompare: m.depthTest ? 'less-equal' : 'always',
               depthWriteEnabled: m.depthTest && m.depthWrite,
             }
