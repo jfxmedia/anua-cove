@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as T from 'three'
 import { grid as seaGrid } from '../src/geometry.js'
-import { seaAxes, seaColumn, seaGrid as directSeaGrid } from '../src/water.js'
+import { seaAxes, seaColumn, seaGrid as directSeaGrid, seaImpacts } from '../src/water.js'
 import { land, inset } from '../src/coast.js'
 import { shoreHeightCache, shoreWindowMotion } from '../src/shore-window.js'
 import { shoreMesh } from '../src/shore-mesh.js'
@@ -10,6 +10,54 @@ import { StoneProfile } from '../src/rock-contact.js'
 import { tileIndex } from '../src/visibility.js'
 import { poolWeight } from '../src/tide-pool.js'
 import { shoreWindow } from '../src/wave-layout.js'
+
+test('sea draw packs active impacts in slot order without moving wakes or plume clocks', () => {
+  const ages = [0.8, 0.12, -0.01, 0.58, 2.53, 1.9, 0.21]
+  const hits = ages.map((age, i) => new T.Vector4(i, i + 1, 12 - age, 1))
+  const plumes = hits.map((e, i) => new T.Vector4(i + 3, i + 4, i === 5 ? 0 : 1, e.z))
+  const saved = JSON.stringify([hits, plumes])
+  const draw = seaImpacts(hits, plumes)
+  const check = (slots) => {
+    const count = draw.clouds[0].w
+    assert.equal(count, slots.length)
+    assert.deepEqual(draw.active.slice(0, count), slots.map((i) => hits[i]))
+    assert(draw.active.slice(count).every((e) => e.z === -10))
+    for (const [j, i] of slots.entries()) {
+      assert.deepEqual(draw.clouds[j].toArray().slice(0, 3), plumes[i].toArray().slice(0, 3))
+    }
+  }
+  check([])
+  draw.select(12, 0, false)
+  check([1, 6])
+  draw.select(12, 1, false)
+  check([1, 3, 6])
+  draw.select(12, 0, true)
+  check([0, 1, 3, 6])
+  draw.select(16, 1, true)
+  check([])
+  assert.equal(JSON.stringify([hits, plumes]), saved)
+  for (const hit of hits) hit.z = 15.9
+  draw.select(16, 0, false)
+  check([0, 1, 2, 3, 4, 5, 6])
+  for (const hit of hits) hit.z = -10
+  draw.select(0, 1, true)
+  check([])
+})
+
+test('sea impact expiry uses the same rounded clock and strict limits as the shader', () => {
+  const hits = [0, 0.34, 0.78, 2.52, 2.65, 3, -0.1].map((age) => new T.Vector4(0, 0, -age, 1))
+  const draw = seaImpacts(hits, hits.map(() => new T.Vector4(0, 0, 1, 0)))
+  for (const [glow, particles, count] of [[0, false, 1], [1, false, 2], [1, true, 3]]) {
+    draw.select(0, glow, particles)
+    assert.equal(draw.clouds[0].w, count)
+  }
+  // At ten hours the f32 event clocks straddle the wake cutoff.
+  hits[2].z = 36000 - 0.3401
+  hits[3].z = 36000 - 0.3419
+  draw.select(36000, 0, false)
+  assert.equal(draw.clouds[0].w, 1)
+  assert.equal(draw.active[0], hits[2])
+})
 
 test('direct ocean buffers match the old mesh byte for byte in both full and compact islands', () => {
   for (const compact of [false, true]) {

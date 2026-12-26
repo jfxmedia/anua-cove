@@ -131,6 +131,38 @@ void main(){
  }
  gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
 }`
+
+const ringEnd = 0.34,
+  flashEnd = 0.78,
+  sedimentEnd = 2.52
+
+// Keep the simulation's seven slots and their timestamps intact for wakes,
+// caustics and drifting sediment. Only the sea draw needs a packed list.
+export function seaImpacts(events, plumes) {
+  const idle = new T.Vector4(0, 0, -10, 0)
+  const active = events.map(() => idle)
+  const clouds = plumes.map(() => new T.Vector4(0, 0, 0, 0))
+  function select(time, plankton, particles) {
+    // Match the subtraction of two f32 uniforms, including at long uptimes.
+    const now = Math.fround(time)
+    const surfaceEnd = Math.fround(plankton > 0 ? flashEnd : ringEnd)
+    let count = 0
+    for (let i = 0; i < events.length; i++) {
+      const age = Math.fround(now - Math.fround(events[i].z))
+      if (age < 0) continue
+      if (age >= surfaceEnd && !(particles && plumes[i].z > 0 && age < Math.fround(sedimentEnd))) continue
+      active[count] = events[i]
+      clouds[count++].copy(plumes[i])
+    }
+    // Fixed-length shader replays must never see a stale or duplicate hit.
+    active.fill(idle, count)
+    // The shader reads only xyz for sediment. Use the spare lane for the
+    // loop bound, without adding a uniform slot or altering a live plume.
+    clouds[0].w = count
+  }
+  return { active, clouds, select }
+}
+
 const waveFrag =
   meshGLSL +
   first +
@@ -520,14 +552,13 @@ void main(){
  float rings=0.,sediment=0.,strike=0.;
  vec2 cloudPoint=p+b*.24+a*.16;
  vec2 cloudAxis=velocity*inversesqrt(.12+dot(velocity,velocity));
- for(int i=0;i<7;i++){
+ for(int i=0;i<int(clouds[0].w);i++){
   vec4 e=events[i];float age=t-e.z;
-  if(age<0.||age>2.65)continue;
   vec2 offset=p-e.xy;
   float ring=0.;
-  if(age<.34)slope+=wakeSlope(offset,age,e.w,ring);
+  if(age<${ringEnd})slope+=wakeSlope(offset,age,e.w,ring);
   rings+=ring;
-  if(plankton>0. && age<.78){
+  if(plankton>0. && age<${flashEnd}){
    // Light originates in the turbulent impact pocket. Only the first
    // short, steep part of a pressure ring can trigger more flashes.
    vec2 d=offset-velocity*age*.65+.029*b+.021*a;
@@ -537,7 +568,7 @@ void main(){
   }
   // Local silty water spreads and clears as suspended fines settle.
   vec4 finesCloud=clouds[i];
-  if(particleEffects && finesCloud.z>0. && age<2.52){
+  if(particleEffects && finesCloud.z>0. && age<${sedimentEnd}){
     vec2 delta=cloudPoint-finesCloud.xy;
     float radius=.086+.133*age;
     // Stretch can shrink the distance to .53 of its original value.
@@ -545,7 +576,7 @@ void main(){
     if(dot(delta,delta)>64.*radius*radius)continue;
     delta-=.47*cloudAxis*dot(delta,cloudAxis);
     sediment+=exp(-dot(delta,delta)/(radius*radius))*finesCloud.z*
-      smoothstep(.01,.18,age)*(1.-smoothstep(.19,2.52,age));
+      smoothstep(.01,.18,age)*(1.-smoothstep(.19,${sedimentEnd},age));
   }
  }
  // Surface turbulence and fine entrained air share the moving field.
@@ -1488,7 +1519,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
   const front = breakingFront(waterScene, swash, params, sheets)
   const entry = stoneEntry(waterScene, params, swash)
   const air = diveBubbles(world, params, swash)
-  params.clouds = uniform(air.plumes)
+  const impacts = seaImpacts(events, air.plumes)
+  params.events = uniform(impacts.active)
+  params.clouds = uniform(impacts.clouds)
   const drifting = streamLife(world, params, swash.spring)
   const count = compact ? 576 : 1024
   const haze = seaHaze(waterScene, params, compact)
@@ -1794,6 +1827,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     },
     cull(view, camera) {
       if (plane.material.visible) {
+        impacts.select(u.t.value, u.plankton.value, params.particleEffects.value)
         tiles.select(detail.select(view, swash.windowActive && swash.surfOrigin, camera, params.showMesh.value))
         if (detail.mesh.visible && !detail.mesh.parent) waterScene.add(detail.mesh)
       }
