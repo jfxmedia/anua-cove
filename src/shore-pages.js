@@ -56,14 +56,17 @@ export function layered(data, w, h, count, format = T.RGBAFormat) {
 // The same UV selection is used by ground, water, obstacles, contact
 // and ripple forcing. The overlap stays well inside both filtering gutters.
 export const shorePagesGLSL = `
+float shoreDistance(vec2 p){
+ return max(abs(p.x)-20.,max(-9.5-p.y,p.y-21.));
+}
 vec3 shoreUV(vec2 p) {
- if(abs(p.x)>20. || p.y< -9.5 || p.y>21.)return vec3((p+vec2(68.,30.))/vec2(136.,102.),1.);
+ if(shoreDistance(p)>0.)return vec3((p+vec2(68.,30.))/vec2(136.,102.),1.);
  return vec3((p+vec2(24.,12.))/vec2(48.,36.),0.);
 }
 // Both surveys are populated through the overlap. Cross-fade only the
 // last metre at the headlands and keep a single fetch elsewhere.
 vec4 shoreRead(highp sampler2DArray field, vec2 p, float band){
- float d=max(abs(p.x)-20.,max(-9.5-p.y,p.y-21.));
+ float d=shoreDistance(p);
  vec3 home=vec3((p+vec2(24.,12.))/vec2(48.,36.),band);
  vec3 outer=vec3((p+vec2(68.,30.))/vec2(136.,102.),band+1.);
  if(d<=-.5)return textureLod(field,home,0.);
