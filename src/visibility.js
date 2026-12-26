@@ -1,6 +1,6 @@
 // Conservative view culling. All tests are in cove metres. The eye,
 // its reflection and the moving sun each have an independent frustum.
-import { distantGrid } from './terrain-detail.js'
+import { blockGrid, distantGrid, surveyFaceError } from './terrain-detail.js'
 import * as T from 'three'
 import { changedItems } from './dynamic-attributes.js'
 const matrix = new T.Matrix4()
@@ -243,8 +243,9 @@ function residentTiles(mesh, geometry, src, tiles, groupScenery) {
     for (let i = 0; i < tiles.length;) {
       const first = i, box = new T.Box3()
       box.distant = tiles[i].box.distant
+      box.region = tiles[i].box.region
       do box.union(tiles[i++].box)
-      while (i < tiles.length && i - first < 16 && tiles[i].box.distant === box.distant)
+      while (i < tiles.length && i - first < 16 && tiles[i].box.distant === box.distant && tiles[i].box.region === box.region)
       blocks[first] = { box, end: i }
     }
   }
@@ -293,6 +294,7 @@ export function tileIndex(
   // tile with its own metadata (including the refined sea flag).
   groupScenery = false,
   cell = null,
+  independent = false,
 ) {
   if (maxTriangles !== Infinity && !(Number.isInteger(maxTriangles) && maxTriangles > 0))
     throw new RangeError('Tile spans must contain a positive, whole number of triangles')
@@ -300,15 +302,20 @@ export function tileIndex(
   const p = geometry.attributes.position
   const grid = batchMesh?.userData?.gridSize
   const coarse = grid && distantGrid(...grid, full.constructor)
-  const n = coarse ? full.length + coarse.length : Math.min(geometry.drawRange.count, full.length)
-  const a = coarse ? new full.constructor(n) : full
-  if (coarse) {
+  const mixedGrid = independent && (grid || batchMesh?.userData?.homeGridSize)
+  const local = mixedGrid && blockGrid(...mixedGrid, full.constructor)
+  const n = local || coarse ? full.length + (coarse?.length || 0) + (local?.length || 0) : Math.min(geometry.drawRange.count, full.length)
+  const a = local || coarse ? new full.constructor(n) : full
+  if (local || coarse) {
     a.set(full)
-    a.set(coarse, full.length)
+    if (coarse) a.set(coarse, full.length)
+    if (local) a.set(local, full.length + (coarse?.length || 0))
     geometry.computeBoundingBox()
   }
   const clusters = [],
     map = new Map()
+  const columns = mixedGrid?.[0], across = columns && Math.ceil((columns - 1) / 32)
+  const maps = [], regions = [], mixedStart = full.length + (coarse?.length || 0)
   const belongs = new Uint32Array(n / 3)
   for (let j = 0; j < n; j += 3) {
     const x = p.getX(a[j]),
@@ -317,10 +324,26 @@ export function tileIndex(
       (j >= full.length ? 2 ** 40 : 0) +
       (cell ? cell(x, z, size) :
         (column ? column(x, z, size) : Math.floor(x / size)) + 65536 * Math.floor(z / size))
-    let cluster = map.get(id)
+    let region, lookup = map
+    let distant = j >= full.length
+    if (local && (j < full.length || j >= mixedStart)) {
+      const i = a[j], k = a[j + 1], l = a[j + 2]
+      // A triangle belongs to the block owning its minimum cell corner.
+      // This even holds for coarse fans touching the far side of the block.
+      const ix = Math.floor(Math.min(i % columns, k % columns, l % columns) / 32)
+      const iz = Math.floor(Math.min(i,k,l) / columns / 32)
+      const index = ix + iz * across
+      region = regions[index] ??= { box: new T.Box3(), far: false, epoch: -1, error: 0 }
+      lookup = maps[index] ??= new Map()
+      if (j >= mixedStart) {
+        distant = 2
+        region.error = Math.max(region.error, surveyFaceError(p, columns, i, k, l))
+      }
+    }
+    let cluster = lookup.get(id)
     if (!cluster) {
-      cluster = { id: clusters.length, count: 0, distant: j >= full.length }
-      map.set(id, cluster)
+      cluster = { id: clusters.length, count: 0, distant, region }
+      lookup.set(id, cluster)
       clusters.push(cluster)
     }
     belongs[j / 3] = cluster.id
@@ -341,12 +364,16 @@ export function tileIndex(
   const tiles = [],
     v = new T.Vector3()
   start = 0
-  for (const { cursor: end, distant } of clusters) {
+  for (const { cursor: end, distant, region } of clusters) {
     while (start < end) {
       const count = Math.min(end - start, 3 * maxTriangles)
       const box = new T.Box3()
       for (let j = start; j < start + count; j++) box.expandByPoint(v.fromBufferAttribute(p, src[j]))
-      if (coarse) box.distant = distant
+      if (coarse || local) box.distant = distant
+      if (region) {
+        box.region = region
+        if (!distant) region.box.union(box)
+      }
       tiles.push({ start, count, box: expand(box, src, start, count) })
       start += count
     }
@@ -426,17 +453,18 @@ const understory = new Set([
   'epiphyte',
 ])
 
-export function sceneryVisibility(world, light, multiDraw = false, batches = null) {
+export function sceneryVisibility(world, light, multiDraw = false, batches = null, terrainBlocks = false) {
   const jobs = [[], [], [], []],
     disposers = []
   const eye = new T.Frustum(),
     sun = new T.Frustum(),
     mirror = new T.Frustum()
   const all = { intersectsBox: () => true }
+  const allFine = { intersectsBox: (b) => b.distant === false }
   const origin = new T.Vector3()
   const fades = []
   const contact = new T.Box3()
-  let reduced = false,
+  let epoch = 0, reduced = false,
     needsMirror = true,
     activeContact = false
   // The trail floor shares one list between the eye and the moving map.
@@ -457,6 +485,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     anchor = main.position,
     simplify = false,
   ) {
+    epoch++
     reduced = simplify
     // Use pivot locations even during paused flight. Include springs that
     // are still settling and allow for Float32 hinge quantization.
@@ -488,22 +517,42 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
         null,
         true,
         flags.GROUND && !mesh.userData.gridSize ? homeTerrainTile : null,
+        terrainBlocks && flags.GROUND,
       )
       mesh.frustumCulled = false
       const bounds = multiDraw && mesh.userData.gridSize && mesh.geometry.boundingBox
+      const mixed = terrainBlocks && multiDraw && (mesh.userData.gridSize || mesh.userData.homeGridSize)
       let far = false
       const terrain = {
         intersectsBox(b) {
-          return b.distant === far && terrain.volume.intersectsBox(b)
+          if (mixed && b.region) {
+            if (far) return false // use the original whole-patch distant stream
+            const r = b.region
+            if (r.epoch !== epoch) {
+              r.epoch = epoch
+              // New simplification is limited to one millimetre of vertical
+              // deviation per metre of range. Do not treat this geometric
+              // bound as a screen-space shading/colour guarantee.
+              const keep = Math.max(34, r.error * 1000)
+              r.far = reduced && r.box.distanceToPoint(origin) > (r.far ? keep : keep + 6)
+            }
+            if ((b.distant === 2) !== r.far) return false
+          } else if (b.distant !== far) return false
+          return terrain.volume.intersectsBox(b)
         },
       }
       job = (volume, layer) => {
-        if (bounds && volume !== all) {
-          // Switch the whole patch together. Keep both views on the same
-          // side of a six-metre hysteresis band and the home grid intact.
-          far = reduced && bounds.distanceToPoint(origin) > (far ? 34 : 40)
+        if ((bounds || mixed) && volume !== all) {
+          // Keep the original whole-patch distant stream on eligible
+          // grids. Within a near patch the optional region selector may
+          // still simplify far-away sections for both views.
+          far = !!bounds && reduced && bounds.distanceToPoint(origin) > (far ? 34 : 40)
           terrain.volume = volume
           volume = terrain
+        } else if (mixed && volume === all) {
+          // Allocate the maximum drawable survey, never all overlapping
+          // levels at once. Coarse rows remain resident in the source.
+          volume = allFine
         }
         mesh.geometry = index.select(volume, layer)
         mesh.visible = mesh.geometry.drawRange.count > 0

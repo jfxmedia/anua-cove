@@ -34,6 +34,44 @@ export function distantGrid(columns, rows, Index) {
 }
 
 
+// Independent survey blocks each retain their complete one-cell perimeter.
+// The outer edge of a coarse block is therefore identical to either level
+// of its neighbour, including nonuniform survey spacing and odd last rows.
+export function blockGrid(columns, rows, Index, step = 32) {
+  const cache = new Map()
+  const out = new Index(6 * (columns - 1) * (rows - 1))
+  let count = 0
+  for (let z = 0; z < rows - 1; z += step)
+    for (let x = 0; x < columns - 1; x += step) {
+      const w = Math.min(step + 1, columns - x), h = Math.min(step + 1, rows - z)
+      if (!cache.has(w + ',' + h)) cache.set(w + ',' + h, distantGrid(w, h, Uint32Array))
+      for (const k of cache.get(w + ',' + h))
+        out[count++] = (z + Math.floor(k / w)) * columns + x + k % w
+    }
+  return out.slice(0, count)
+}
+
+// Conservative vertical error of a coarse face against the original survey.
+// Each covered base triangle is contained in this (at most 3x3) vertex
+// rectangle. The difference of its height and the coarse plane is linear;
+// consequently no interior point can exceed the largest vertex error.
+// This remains true for nonuniform X/Z spacing and opposite diagonals.
+export function surveyFaceError(p, columns, a, b, c) {
+  const x = p.getX(a), y = p.getY(a), z = p.getZ(a)
+  const ux = p.getX(b)-x, uy = p.getY(b)-y, uz = p.getZ(b)-z
+  const vx = p.getX(c)-x, vy = p.getY(c)-y, vz = p.getZ(c)-z
+  const det = ux*vz-vx*uz
+  if (!det) return Infinity
+  const sx = (uy*vz-vy*uz)/det, sz = (ux*vy-vx*uy)/det
+  const x0 = Math.min(a%columns,b%columns,c%columns), x1 = Math.max(a%columns,b%columns,c%columns)
+  const row0 = Math.floor(Math.min(a,b,c)/columns), row1 = Math.floor(Math.max(a,b,c)/columns)
+  let error = 0
+  for (let row = row0; row <= row1; row++)
+    for (let i = row*columns+x0, end = row*columns+x1; i <= end; i++)
+      error = Math.max(error, Math.abs(p.getY(i)-y-sx*(p.getX(i)-x)-sz*(p.getZ(i)-z)))
+  return error
+}
+
 // Join two parallel surveyed edge polylines without resampling either.
 // Advance the next longitudinal vertex (a zipper triangulation). The
 // cross-strip cuts are monotone at every interior X, so the same

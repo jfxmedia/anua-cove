@@ -162,6 +162,26 @@ export function flotation(body, tie, water) {
   }
 }
 
+// Clip the hull/rope bounding sphere swept away from the light against
+// all six mirror planes. At t=0 it covers the geometry itself; the
+// unbounded ray includes shadows on any receiver, including distant ones
+// under grazing light. Expand for the 40m shadow map's widest filter (3
+// texels per axis at >=1536) and 2.6cm normal bias. False positives cost
+// a refresh; an off-camera caster must never lose its visible shadow.
+export function reflectedCaster(view, sphere, light) {
+  let first = 0, last = Infinity
+  const r = sphere.radius + 0.25
+  for (const plane of view.planes) {
+    const d = plane.distanceToPoint(sphere.center) + r
+    const v = plane.normal.dot(light)
+    if (v > 0) last = Math.min(last, d / v)
+    else if (v < 0) first = Math.max(first, d / v)
+    else if (d < 0) return false
+    if (last < first) return false
+  }
+  return true
+}
+
 export function moor(env, u) {
   const g = env.meshes.marisol
   g.setAttribute('shade', g.attributes.color)
@@ -182,7 +202,16 @@ export function moor(env, u) {
   }
   rope.userData.waterContact = false
   update(0)
+  if (!g.boundingSphere) g.computeBoundingSphere()
+  const sphere = new T.Sphere()
   return {
+    // The world root is identity. The hull's local matrix is already
+    // current after flotation; the rope vertices (including all wraps)
+    // are already in world space and their bound updates with the line.
+    inMirror(view, light) {
+      return reflectedCaster(view, sphere.copy(g.boundingSphere).applyMatrix4(hull.matrix), light) ||
+        reflectedCaster(view, line.geometry.boundingSphere, light)
+    },
     update,
     reset: boat.reset,
     near: (position) => position.distanceToSquared(hull.position) < 100,

@@ -119,3 +119,91 @@ savings. Remove the query parameter to return to 4×. The software replay uses
 comparison in the comparator. The images are **not expected to match
 pixel-for-pixel** for an AA trial. No physical frame-rate claims follow from
 SwiftShader.
+
+### Architecture gate: compare one change across the island
+
+Use `tools/island-abba.mjs` to run two compiled builds in A–B–B–A order
+without reloading a phone. Each run launches an independent, empty Chromium
+profile on loopback. The default represents the **requested input/output
+dimensions and settings**, not the speed or material limits of a phone:
+1079×1953 display, 75% rendering, 4× MSAA, Balanced effects, adaptive
+reflection, no particle simulation. It never changes a player's preferences or
+uploads data. Set `CHROME` to a working headless Chromium.
+Keep both compiled directories fixed across the four runs.
+
+```sh
+node tools/island-abba.mjs /private/base/dist /private/candidate/dist captures/structural build
+node tools/island-gate.mjs compare captures/structural/{A1,B1,B2,A2} build scenery.triangles jungle-sprint,summit 10 5
+```
+
+This example requires at least 10% fewer submitted scenery triangles in
+**each** specified view, in **both** trial orders. It checks cut and steady
+draws, triangles, render passes and upload bytes in every measured view against
+a 5% regression limit plus a small absolute noise floor. It prints per-view
+per-pass draws and triangles; do not read a triangle count as shaded pixel
+count. A small aggregate win does not erase a regression at the summit. Read
+the JSON on stdout; a failed gate exits nonzero before integration. Record
+the metric and minimum worthwhile improvement **before** looking at results.
+
+Use a newly named output directory each time. The default route covers the
+foam lip, clear shallows, rock runoff, eastern pools, jungle, summit, diving
+area and original cove. The first frame per view is a cut; later steps are
+steady camera samples. These are fixed inputs for a rendering comparison, not
+an eight-second physics trajectory or a device thermal test. The device
+benchmark remains responsible for actual walking, diving, collisions and
+sustained frame pacing. Small `VIEW_WIDTH`/`VIEW_HEIGHT`, `FRAMES` or a
+subset of `SCENES` are useful for smoke tests; such a subset is not a whole
+island result.
+
+For a one-variable experiment **on one build**, change only the named axis:
+`... DIST DIST OUT samples 4 1`, `... scale 75 67`,
+`... spatial default spatial` or `... seaProfile full gradient`.
+The comparator rejects a different build for these axes, mismatched device
+paths, replay poses, scene order, resolution settings, reused replicates and
+incomplete runs. `sea.gpu` is a *software-only* diagnostic metric; it requires
+timestamp coverage. Use it to choose experiments, not to announce a phone
+frame rate. Use a `control` A/A run (minimum reduction 0) to measure noise.
+Matching compiled route fingerprints cover the files inside `dist/gpu`; keep
+shared models and assets frozen for single-setting trials.
+
+For the actual device, save the **Water detail** and **Whole island** JSONs
+from the same version/device/settings locally, then run:
+
+```sh
+node tools/island-gate.mjs device /private/water.json /private/island.json 30
+```
+
+This deliberately strict gate requires every listed stop's **mean and P95**
+to be within 33.33 ms (or 16.67 ms for `60`). GPU rows show how much room
+remains for the water after the other *sampled* passes; that is a planning
+upper bound, not additional time to add to CPU work. Retain separate cold and
+after-ten-minutes pairs. Re-run the same gate on each pair; note time in the
+foreground, charging, and starting conditions yourself. No temperature sensor
+or fps guarantee for unvisited pixels is implied. Check sparse samples,
+visual continuity at a crossing, physical contacts and motion before shipping
+a structural change.
+
+
+Opt-in experimental lanes (require the **integrated candidate** in both
+directories when toggling a feature): `... terrainBlocks 0 1` checks the
+effective terrain visibility policy; `... inletForecast 0 1` checks worker
+replies, both pool and sand cache hits, and the fallback circuit;
+`... motionInputs 0 1` fixes 1× MSAA on *both* sides and checks the actual
+motion-field allocation with temporal reconstruction still off. The last is
+a **cost study**, not an upscaler or quality win. Use `seaProfile full
+single-film` only as a quality-rejected water cost control, not a recommended default; the replay also checks that
+the compiled material actually selected the specialization. If a required
+feature is absent, the trial errors instead of silently benchmarking the
+reference twice. Check registered feature names against the current branch
+before starting four full-size browser runs. For simulation trials
+`shoreMs` is the local main-thread software submission-side stage, not proof
+of a physical phone improvement. Raw run folders and device JSON stay private.
+
+
+For the shadow-swept reflection policy use `... V198_DIST MIRROR_ONLY_DIST
+OUT mirrorPolicy` (no query toggle): this compares the preserved archive's
+unreported old policy against the active `shadow-swept-v1` getter on the
+changed build and requires real mirror draws in the Rock runoff view. Verify
+the build delta contains only the intended runtime change before attributing
+causality. An integrated build can measure *total* change versus archive but
+cannot separate the effects of multiple simultaneously active edits.

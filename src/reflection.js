@@ -1,3 +1,4 @@
+import * as T from 'three'
 import { channelWeight, ease, head, hollow } from './spring-layout.js'
 
 // Use one planar view. Keep its elevation quiet during individual waves
@@ -7,6 +8,29 @@ export function mirrorHeight(x, z) {
   if (!weight || z <= -2) return 0
   return head(z) * weight * (1 - ease(1.15, 3.1, Math.abs(hollow(x, z))))
 }
+
+// Both the visibility query and the actual render must use the reflected lens,
+// not the main lens (or a screen-space estimate of the visible water).
+export function reflectedLens() {
+  const eye = new T.Vector3(), dir = new T.Vector3()
+  return (source, target, height) => {
+    eye.copy(source.position)
+    eye.y = 2 * height - eye.y
+    source.getWorldDirection(dir)
+    dir.y *= -1
+    target.position.copy(eye)
+    target.up.set(0, -1, 0)
+    target.lookAt(dir.add(eye))
+    target.projectionMatrix.copy(source.projectionMatrix)
+    target.projectionMatrixInverse.copy(source.projectionMatrixInverse)
+    target.updateMatrixWorld()
+  }
+}
+
+// Preserve the moving actor override for both cached pixels that need
+// erasing and the current hull/rope entering the proposed mirror view.
+export const boatNeedsMirror = (near, reducedPhone, wasVisible, isVisible) =>
+  near && (!reducedPhone || wasVisible || isVisible)
 
 // At phone frame rates a full shore step and a fresh mirror often fall
 // on the same frame. Reproject on those busy frames. Prefer a quiet

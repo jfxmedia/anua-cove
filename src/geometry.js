@@ -340,7 +340,8 @@ export function terrain(env) {
     const mesh = surface(floor, name)
     env.floorPatches.push({ x, z, points: floor.attributes.position })
     seams.push({ geometry: floor, columns: x.length, rows: z.length })
-    if (x !== xs || z !== zs) {
+    if (x === xs && z === zs) mesh.userData.homeGridSize = [x.length, z.length]
+    else {
       mesh.userData.tileSize = 12
       mesh.userData.gridSize = [x.length, z.length]
     }
