@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
+import { createHash } from 'node:crypto'
 
 const file = (name) => new URL('../public/assets/' + name, import.meta.url).pathname
 
@@ -71,8 +72,26 @@ test('the dry roughness channels and focused light survive the offline asset bui
     const { data } = await image.extractChannel(3).raw().toBuffer({ resolveWithObject: true })
     assert(data.some((p) => p < 254) && data.some((p) => p > 145), name)
   }
-  const flux = await sharp(file('caustic.webp')).greyscale().raw().toBuffer()
-  const blue = await sharp(file('capillary.png')).extractChannel(2).raw().toBuffer()
-  assert.equal(blue.length, flux.length)
-  assert(blue.equals(flux))
+  // Preserve the independently authored focused-light image exactly;
+  // no longer duplicate its pixels over the capillary optical slopes.
+  const flux = await sharp(file('caustic.webp')).greyscale().raw().toBuffer({ resolveWithObject: true })
+  assert.deepEqual([flux.info.width, flux.info.height, flux.info.channels], [512, 512, 1])
+  assert.equal(createHash('sha256').update(flux.data).digest('hex'),
+    '16ce882665b17538f2248d1ead1f8e32c7e3b56fcc7d0cab64244628860cb752')
+})
+
+test('the capillary map preserves original flow RG and deterministic periodic optical BA', async () => {
+  const { data, info } = await sharp(file('capillary.png')).raw().toBuffer({ resolveWithObject: true })
+  assert.deepEqual([info.width, info.height, info.channels], [512, 512, 4])
+  const rg = Buffer.alloc(512 * 512 * 2), ba = Buffer.alloc(rg.length)
+  for (let i = 0; i < 512 * 512; i++) {
+    rg[i * 2] = data[i * 4]
+    rg[i * 2 + 1] = data[i * 4 + 1]
+    ba[i * 2] = data[i * 4 + 2]
+    ba[i * 2 + 1] = data[i * 4 + 3]
+  }
+  const hash = (bytes) => createHash('sha256').update(bytes).digest('hex')
+  // Check decoded pixels, not compression metadata or encoder version.
+  assert.equal(hash(rg), '2929054c2852d461fbd449ae8dde28cb7609acebbdf6f6efc043c3dc1ed30aa4')
+  assert.equal(hash(ba), '38d20569e238a98cba4fe59baf77dadd6eb080842c3530643704de12403f2631')
 })

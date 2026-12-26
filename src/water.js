@@ -425,10 +425,18 @@ void main(){
  float normalSpeed=dot(velocity,away);
  vec2 slide=(turn*dot(velocity,turn)+away*max(0.,normalSpeed))*eddy;
  vec2 drift=vec2(-.05,.24)*t;
- vec2 a=chopAt(p*vec2(.26,.205)-drift*.27).rg-.5;
- vec2 b=chopAt(p.yx*vec2(.58,.49)+drift*.19).gr-.5;
- vec2 c=chopAt(p*1.47-drift*.71+a*.06).rg-.5;
- vec2 sparkle=chopAt(mat2(.72,-.69,.69,.72)*p*2.41-drift*.44+b*.086).gr-.5;
+ vec4 tapA=chopAt(p*vec2(.26,.205)-drift*.27);
+ vec2 a=tapA.rg-.5;
+ vec2 aSlope=tapA.ba-.5;
+ vec4 tapB=chopAt(p.yx*vec2(.58,.49)+drift*.19);
+ vec2 b=tapB.gr-.5;
+ vec2 bSlope=tapB.ab-.5;
+ vec4 tapC=chopAt(p*1.47-drift*.71+a*.06);
+ vec2 c=tapC.rg-.5;
+ vec2 cSlope=tapC.ba-.5;
+ vec4 tapSparkle=chopAt(mat2(.72,-.69,.69,.72)*p*2.41-drift*.44+b*.086);
+ vec2 sparkle=tapSparkle.gr-.5;
+ vec2 sparkleSlope=tapSparkle.ab-.5;
  vec2 localGradient=gradient;
  #if !defined(MOBILE) && !defined(SEA_PROFILE_GRADIENT)
  // In the central grid the 7–8 cm vertex spacing already resolves
@@ -455,7 +463,7 @@ void main(){
  // and sample positions, including the full wind spectrum up close.
  float offshore=smoothstep(5.,21.,here);
  vec2 slope=vec2(0.);
- if(offshore<1.)slope=lensSlope(p,localGradient,waterDepth,t)+(.083+.12*shore)*(a+.76*b+.53*c+.36*sparkle);
+ if(offshore<1.)slope=lensSlope(p,localGradient,waterDepth,t)+(.083+.12*shore)*(aSlope+.76*bSlope+.53*cSlope+.36*sparkleSlope);
  if(offshore>0.){
    // A grazing pixel covers more wavelets than a downward one.
    float texels=.173*foamWidth();
@@ -478,12 +486,12 @@ void main(){
  float jet=max(pool,eddy)*speedMask*(1.-channel)*live;
  slope=mix(slope,localGradient,.58*calm);
  slope=mix(slope,localGradient*.84,.41*sheltered);
- slope+=rebound+.048*eddy*b;
+ slope+=rebound+.048*eddy*bSlope;
  // Give the traveling face more relief than the quieter water behind it.
- slope=mix(slope,localGradient*1.19+rebound+.045*(a+.82*b),.60*ridge*(1.-offshore));
- slope+=(.153*collision+.28*breaking)*(a+.77*c);
+ slope=mix(slope,localGradient*1.19+rebound+.045*(aSlope+.82*bSlope),.60*ridge*(1.-offshore));
+ slope+=(.153*collision+.28*breaking)*(aSlope+.77*cSlope);
  vec2 across=vec2(-velocity.y,velocity.x);
- slope+=.092*jet*across*dot(across,c+.61*sparkle)/(.45+dot(across,across));
+ slope+=.092*jet*across*dot(across,cSlope+.61*sparkleSlope)/(.45+dot(across,across));
  if(channel>.0){
    vec2 flow=velocity;
    float speed=length(flow);
@@ -546,7 +554,7 @@ void main(){
  float entrained=trail.z*local;
  float stirred=min(1.6,.72*churn+.43*entrained);
  vec2 shear=trail.xy*local;
- slope+=(.16*churn+.082*entrained)*(c+.68*sparkle)+.083*shear;
+ slope+=(.16*churn+.082*entrained)*(cSlope+.68*sparkleSlope)+.083*shear;
  slope+=rebound*(.24+.34*churn);
  float sheetEdge=1.-smoothstep(.008,.064,column);
  float threads=.5;
@@ -593,7 +601,7 @@ void main(){
  // Short reflected ripples along the timber, broken up by the same chop.
  if(plankGap<.35){
    float ripple=sin(51.*plankGap+4.*a.x-7.6*t);
-   slope+=(.065*ripple+.13*c)*(1.-smoothstep(0.,.35,plankGap))*
+   slope+=(.065*ripple+.13*cSlope)*(1.-smoothstep(0.,.35,plankGap))*
       vec2(worldToBoat[0].z,worldToBoat[2].z)*sign(hull.z);
  }
  // A pixel can cover several short wind waves along a grazing ray.

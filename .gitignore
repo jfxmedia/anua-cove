@@ -27,6 +27,7 @@ test-results/
 .worktrees/
 .build/
 __pycache__/
+.venv-ripples/
 *.pyc
 
 # Local Blender projects and backups
