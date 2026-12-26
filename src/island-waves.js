@@ -129,9 +129,10 @@ export function outerWave(x, z, out) {
   out[17] = Math.max(0, 6 * (out[16] + 0.055))
 }
 
-export const islandWaveGLSL = `
-vec4 islandPath(vec2 p){
+export const islandOffset = '3.*(p+vec2(64.,44.))'
+export const islandWaveGLSL = (prepared = false) => `
+vec4 ${prepared ? 'islandPathAt(vec2 offset)' : 'islandPath(vec2 p)'}{
  vec2 size=vec2(textureSize(waveMap,0));
- return textureLod(waveMap,(vec2(0.,size.y-size.x)+3.*(p+vec2(64.,44.)))/size,0.);
+ return textureLod(waveMap,(vec2(0.,size.y-size.x)+${prepared ? 'offset' : islandOffset})/size,0.);
 }
 `

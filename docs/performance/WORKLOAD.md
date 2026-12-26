@@ -211,6 +211,48 @@ faster pairs. The result does not establish device performance and does
 not justify shipping either probe. Keep the exact seam fix and pursue
 larger structural savings, not an independent optical region boundary.
 
+### Staging the fragment slope calculation
+
+The ocean fragment shader samples the same local model at +x, +z, −x
+and −z, each 12.2 cm from the centre. The four weights belong to the
+individual taps. A weight of exactly one already supplies the final
+height. A single loop handles the remaining taps, including the complete
+incident wave train and the original blend at every fractional weight.
+There is no new region test or direct atlas shortcut. The vertex shader
+keeps its forward and centred stencils.
+
+A loop over the entire sampler moved address arithmetic into the loop.
+It changed some clear-water, inlet and underwater colour bytes on
+SwiftShader. The final version keeps the spring lookup with the local
+sample and forms both the wave and island map coordinates at the original
+points before the loop. Check each slope component as well as the complete
+pre-exposure sea composite. [WGSL floating-point evaluation](https://www.w3.org/TR/WGSL/#floating-point-evaluation)
+allows rounding differences between equivalent expressions.
+
+A [frozen sea replay](PLATFORMS.md#frozen-sea-raster-comparison) against
+v0.204 used Chromium SwiftShader at 809 × 1465, Balanced effects, Adaptive
+reflections, 4× MSAA and particle simulation off. A separate coverage
+probe counted the local stencil on 61% of visible ocean pixels at the foam
+lip, 55% in clear shallows and 5% at runoff. With six alternating pairs per
+view, median paired sea raster time fell 1.9% at the lip (11 of 12 pairs
+faster across morning and noon), rose 0.6% in clear shallows (2 of 6
+faster) and fell 0.9% at runoff (4 of 6 faster).
+
+At a low camera during a second morning replay at 809 × 1465, the ocean
+covered 1,037,801 pixels. All used the local stencil. All eight pairs were faster,
+with a median reduction of 6.6%. In this batch clear shallows fell 3.4%
+(6 of 8 faster) and the foam lip fell 6.9% (8 of 8 faster). The median
+difference in 12 interleaved reference-only pairs was −0.35%. Across both
+batches at 809 × 1465, 39 of 48 pairs were faster (median −3.5%).
+Three close views at 450 × 814 were less consistent (14 of 24 faster,
+median −2.3%).
+
+All 35 complete sea composites matched in RGBA8. Both measured slope
+components also matched across 29 probes, including moving foam, a foot
+impact, the survey edge, eastern pools, inlet and dive. A phone driver
+could unroll the loop or spill its four temporary coordinate vectors.
+These software measurements cannot predict sustained device FPS.
+
 ### Fixed inlet wave coefficients
 
 The v0.197 S26 water-detail report identified both the fixed pool and swash

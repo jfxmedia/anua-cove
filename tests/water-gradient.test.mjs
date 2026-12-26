@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { wavesGLSL } from '../src/surf.js'
+import { wavesGLSL, seaFragmentWavesGLSL } from '../src/surf.js'
 import { readFile } from 'node:fs/promises'
 
 const clamp=x=>Math.max(0,Math.min(1,x))
@@ -9,14 +9,66 @@ function smooth(a,b,x){const t=clamp((x-a)/(b-a));return t*t*(3-2*t)}
 test('sea vertex and fragment gradients share one height sampler across every basin boundary', async () => {
   const shader = await readFile(new URL('../src/water.js', import.meta.url), 'utf8')
   assert.match(shader, /gradient=surfaceGradient\(pos\.xz,t,wave\.x,forward\)/)
-  assert.match(shader, /localGradient=mix\(surfaceGradient\(p,t,0\.,0\.\),gradient,reuse\)/)
+  assert.match(shader, /const waveFrag =[\s\S]*?seaFragmentWavesGLSL \+/)
+  assert.match(shader, /localGradient=mix\(surfaceGradient\(p,t\),gradient,reuse\)/)
   assert.doesNotMatch(shader, /solvedStencilRegion|solvedHeight|waterGradientGLSL/)
+  // Both shaders must sample the same local height and evaluate the
+  // same incident wave. The fragment delays the fully solved return.
+  const local = s => s.match(/float channel=channelMix\(p\);[\s\S]*?\n }/)[0]
+    .replace('float weight=', 'weight=').replace('if(weight==1.)return local;', '').replace(/\s+/g, '')
+  const incident = s => s.match(/float edge=min\(24\.-abs\(p.x\)[\s\S]*?return mix\(raw,local,weight\);/)[0]
+    .replace('islandPathAt(coords.zw)', 'islandPath(p)')
+  assert.equal(local(seaFragmentWavesGLSL), local(wavesGLSL))
+  assert.equal(incident(seaFragmentWavesGLSL), incident(wavesGLSL))
+  assert.ok(seaFragmentWavesGLSL.includes('return vec4((p+vec2(24.,12.))/vec2(48.,18.),3.*(p+vec2(64.,44.)));'))
   // The common sampler still returns directly from a fully weighted
   // basin, so sharing the code does not add atlas reads in the interior.
   assert.match(wavesGLSL, /if\(weight==1\.\)return local;/)
   assert.match(wavesGLSL, /return waveSample\(p,tm,arrival,false,foam\)\.x;/)
   assert.match(wavesGLSL, /vec2 plus=vec2\(seaHeight\(p\+dx,tm\),seaHeight\(p\+dx\.yx,tm\)\);/)
   assert.match(wavesGLSL, /vec2 minus=vec2\(seaHeight\(p-dx,tm\),seaHeight\(p-dx\.yx,tm\)\);/)
+})
+
+test('the fragment stencil keeps the original tap order and skips only fully solved heights', () => {
+  const stencil = seaFragmentWavesGLSL.slice(seaFragmentWavesGLSL.indexOf('vec2 surfaceGradient('))
+  const offsets = ['+dx', '+dx.yx', '-dx', '-dx.yx']
+  for (const [i, lane] of [...'xyzw'].entries()) {
+    assert.ok(stencil.includes(`heights.${lane}=shoreTap(p${offsets[i]},weight.${lane});`))
+  }
+  const coords = offsets.map(offset => `coordsAt(p${offset})`).join(',')
+  assert.ok(stencil.includes('if(any(notEqual(weight,vec4(1.))))'))
+  assert.ok(stencil.includes(`vec4[4](${coords})`))
+  assert.equal(stencil.match(/mixWave\(/g).length, 1)
+  assert.ok(stencil.includes('if(weight.x!=1.)h=mixWave(p+offset,tm,h,weight.x,coords[i]).x;'))
+  assert.ok(stencil.includes('heights=vec4(heights.yzw,h);'))
+  assert.ok(stencil.includes('weight=weight.yzwx;'))
+  assert.ok(stencil.includes('offset=vec2(-offset.y,offset.x);'))
+  assert.ok(stencil.includes('return (heights.xy-heights.zw)/0.244;'))
+
+  // Exercise all 81 combinations, including the float just below 1.
+  // Distinct values per tap expose a misplaced height or weight.
+  const f = Math.fround, step = f(0.122)
+  const weights = [0, f(1 - 2 ** -24), 1]
+  const x = f(18.8), z = f(-8.6)
+  const points = [[f(x+step),z],[x,f(z+step)],[f(x-step),z],[x,f(z-step)]]
+  const mix = ([x,z], local, weight) => f((x-2*z)*(1-weight) + local*weight)
+  for (let mask = 0; mask < 3 ** 4; mask++) {
+    const w = points.map((_, i) => weights[Math.floor(mask/3**i) % 3])
+    const h = [0.25, 0.5, -0.25, -0.5]
+    const expected = points.map((p, i) => mix(p, h[i], w[i]))
+    let dx = step, dz = 0
+    if (w.some(v => v !== 1)) {
+      for (const point of points) {
+        const tap = [f(x+dx), f(z+dz)]
+        assert.deepEqual(tap, point)
+        const local = h.shift(), weight = w.shift()
+        h.push(weight === 1 ? local : mix(tap, local, weight))
+        w.push(weight)
+        ;[dx, dz] = [-dz, dx]
+      }
+    }
+    assert.deepEqual(h, expected)
+  }
 })
 
 test('the fused wake lookup keeps original height and transport texels for every visible layer', async () => {

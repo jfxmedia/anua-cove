@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { offshoreWind } from './sea-wind.js'
-import { islandWaves, outerWave, islandWaveGLSL, fieldWidth } from './island-waves.js'
+import { islandWaves, outerWave, islandWaveGLSL, islandOffset, fieldWidth } from './island-waves.js'
 import { channelBounds } from './spring-layout.js'
 import { longWave, setsGLSL, manualWave, writeSetClock } from './sets.js'
 import { train, pathWidth, sandStart, sandBounds, poolBounds, seaGrid, swellBands, shortBands, shoreWindow } from './wave-layout.js'
@@ -400,7 +400,10 @@ function windGroup(start) {
  }`
 }
 const vector = (x, y) => 'vec2(' + x.toFixed(7) + ',' + y.toFixed(7) + ')'
-export const wavesGLSL = `
+const waveUV = '(p+vec2(24.,12.))/vec2(48.,18.)'
+const arrivalTime = '(p.y+12.)/3.15+.037*p.x'
+const gradientStep = 0.122
+const waveInputs = (prepared) => `
 ${setsGLSL}
 const vec2 poolOffset=${vector(-poolBounds.left, -poolBounds.south)},poolSize=${vector(poolBounds.width, poolBounds.span)};
 const vec2 sandOffset=${vector(-sandBounds.left, -sandBounds.south)},sandSize=${vector(sandBounds.width, sandBounds.span)};
@@ -427,7 +430,7 @@ vec2 windowUV(vec2 xy){
  float ppm=basinScale(dims);
  return (xy*8.+vec2(0.,4.*poolSize.y*ppm))/dims;
 }
-${islandWaveGLSL}
+${islandWaveGLSL(prepared)}
 
 const vec2 springOrigin=${vector(channelBounds.left, channelBounds.south)};
 float channelMix(vec2 p){
@@ -499,14 +502,13 @@ vec4 trainAt(float frame){
  vec2 coord=vec2(frame-row*${train.stride}.,mod(row,${h}.)+${3 * h}.);
  return textureLod(waveMap,(coord+.5)/vec2(textureSize(waveMap,0)),0.)*255.-vec4(128.,128.,128.,0.);
 }
-// The four slope taps need height only. A literal motion flag allows
-// the compiler to omit the eight wind cosines and the transported velocity
-// read at those taps, while keeping one formula for every height.
-vec3 waveSample(vec2 p,float tm,out float arrival,bool motion,out vec3 foam){
- foam=vec3(0.);
- arrival=(p.y+12.)/3.15+.037*p.x;
+`
+
+// Both stencils use this exact channel, basin and foam calculation at
+// every tap, including the blend through the moving window.
+const localSample = (deferred) => `
  float channel=channelMix(p);
- float weight=channel>0.?channel:poolMix(p);
+ ${deferred ? '' : 'float '}weight=channel>0.?channel:poolMix(p);
  vec3 local=vec3(0.);
  if(weight>0.){
    vec4 cell=channel>0.?springAt(p):basin(p);
@@ -515,9 +517,10 @@ vec3 waveSample(vec2 p,float tm,out float arrival,bool motion,out vec3 foam){
      local.yz=surfMotion(p).xy;
      foam=vec3(cell.ba,1.)*weight;
    }
-   if(weight==1.)return local;
- }
- vec2 st=(p+vec2(24.,12.))/vec2(48.,18.);
+   ${deferred ? '' : 'if(weight==1.)return local;'}
+ }`
+
+const incidentSample = (prepared) => `
  float edge=min(24.-abs(p.x),min(12.+p.y,6.-p.y));
  float tile=smoothstep(.3,1.7,edge);
  vec3 a,b;
@@ -525,7 +528,7 @@ vec3 waveSample(vec2 p,float tm,out float arrival,bool motion,out vec3 foam){
  float shoal=0.;
  vec2 supply=vec2(-1.,0.);
  if(pathBlend<1. && abs(p.x)<63. && p.y>-43. && p.y<83.){
-   vec4 chart=islandPath(p);
+   vec4 chart=${prepared ? 'islandPathAt(coords.zw)' : 'islandPath(p)'};
    arrival=dot(chart.rg,vec2(65280.,255.))*(64./65535.)-16.;
    shoal=chart.b;
    float bed=7.*chart.a-6.;
@@ -594,7 +597,25 @@ vec3 waveSample(vec2 p,float tm,out float arrival,bool motion,out vec3 foam){
    raw.x=supply.x+d*(1.-loss*(1.-thin));
    raw.yz*=1.-loss*(1.-vec2(thin,thin*thin));
  }
- return mix(raw,local,weight);
+ return mix(raw,local,weight);`
+
+const breakerGLSL = `
+float breakerStrength(vec3 pulse,float column,float bed){
+ float h=min(.15,pulse.y)+.75*max(0.,pulse.y-.27);
+ return smoothstep(.014,.065,pulse.y)*smoothstep(-.105,.14,pulse.z)*smoothstep(.014,.072,column)*(1.-smoothstep(.01+.85*h,.034+1.46*h,max(0.,-bed)));
+}
+`
+
+export const wavesGLSL = waveInputs(false) + `
+// The four slope taps need height only. A literal motion flag allows
+// the compiler to omit the eight wind cosines and the transported velocity
+// read at those taps, while keeping one formula for every height.
+vec3 waveSample(vec2 p,float tm,out float arrival,bool motion,out vec3 foam){
+ foam=vec3(0.);
+ arrival=${arrivalTime};
+ ${localSample(false)}
+ vec2 st=${waveUV};
+ ${incidentSample(false)}
 }
 vec3 travellingPulse(vec2 p,float tm,out float arrival){
  vec3 foam;
@@ -610,22 +631,61 @@ vec3 seaPulse(vec2 p,float tm){
  return travellingPulse(p,tm,arrival);
 }
 vec2 surfaceGradient(vec2 p,float tm,float center,float forward){
- const vec2 dx=vec2(.122,0.);
+ const vec2 dx=vec2(${gradientStep},0.);
  vec2 plus=vec2(seaHeight(p+dx,tm),seaHeight(p+dx.yx,tm));
- vec2 slope=(plus-center)/.122;
+ vec2 slope=(plus-center)/${gradientStep};
  if(forward>=1.)return slope;
  vec2 minus=vec2(seaHeight(p-dx,tm),seaHeight(p-dx.yx,tm));
- vec2 centered=(plus-minus)/.244;
+ vec2 centered=(plus-minus)/${2 * gradientStep};
  return forward>0.?mix(centered,slope,forward):centered;
 }
 vec2 seaGradient(vec2 p,float tm){
  return surfaceGradient(p,tm,0.,0.);
+}` + breakerGLSL
+
+// Only the ocean fragment needs four centred heights every time. Keep
+// the original four local taps and a single call site for the incident
+// wave train. A partial weight still evaluates both models at that tap.
+export const seaFragmentWavesGLSL = waveInputs(true) + `
+float shoreTap(vec2 p,out float weight){
+ const bool motion=false;
+ vec3 foam;
+ ${localSample(true)}
+ return local.x;
 }
-float breakerStrength(vec3 pulse,float column,float bed){
- float h=min(.15,pulse.y)+.75*max(0.,pulse.y-.27);
- return smoothstep(.014,.065,pulse.y)*smoothstep(-.105,.14,pulse.z)*smoothstep(.014,.072,column)*(1.-smoothstep(.01+.85*h,.034+1.46*h,max(0.,-bed)));
+vec3 mixWave(vec2 p,float tm,float height,float weight,vec4 coords){
+ const bool motion=false;
+ vec3 local=vec3(height,0.,0.);
+ float arrival=${arrivalTime};
+ vec2 st=coords.xy;
+ ${incidentSample(true)}
 }
-`
+vec4 coordsAt(vec2 p){
+ return vec4(${waveUV},${islandOffset});
+}
+vec2 surfaceGradient(vec2 p,float tm){
+ const vec2 dx=vec2(${gradientStep},0.);
+ vec4 weight,heights;
+ heights.x=shoreTap(p+dx,weight.x);
+ heights.y=shoreTap(p+dx.yx,weight.y);
+ heights.z=shoreTap(p-dx,weight.z);
+ heights.w=shoreTap(p-dx.yx,weight.w);
+ if(any(notEqual(weight,vec4(1.)))){
+   // Prepare both map addresses at the original positions. Computing
+   // them inside the loop changed f32 rounding at the inlet and offshore.
+   vec4 coords[4]=vec4[4](coordsAt(p+dx),coordsAt(p+dx.yx),coordsAt(p-dx),coordsAt(p-dx.yx));
+   vec2 offset=dx;
+   for(int i=0;i<4;i++){
+     float h=heights.x;
+     if(weight.x!=1.)h=mixWave(p+offset,tm,h,weight.x,coords[i]).x;
+     // Rotate in +x, +z, -x, -z order. Four turns restore the original lanes.
+     heights=vec4(heights.yzw,h);
+     weight=weight.yzwx;
+     offset=vec2(-offset.y,offset.x);
+   }
+ }
+ return (heights.xy-heights.zw)/${2 * gradientStep};
+}` + breakerGLSL
 
 export function waveTrain() {
   return field && pulses
