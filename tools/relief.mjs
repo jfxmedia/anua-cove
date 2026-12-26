@@ -110,11 +110,6 @@ await map(
   null,
   87,
 )
-// Pack caustic flux alongside the two water slopes, saving one fragment
-// sampler for the local impressions field on 16-unit WebGL 2 devices.
-const field = await rgb(out + 'capillary.png', 512)
-const flux = await gray(out + 'caustic.webp', 512)
-for (let i = 0; i < flux.length; i++) field[i * 3 + 2] = flux[i]
-await sharp(field, raw(512, 3))
-  .png()
-  .toFile(out + 'capillary.png')
+// The independent caustic.webp stays intact. The water projector now
+// computes light directly; capillary RG/BA packing belongs exclusively to
+// tools/materials.mjs and must never be overwritten by relief authoring.

@@ -1,6 +1,22 @@
 // Author tileable microstructure maps and a coconut frond opacity atlas.
 import sharp from 'sharp'
+import { execFileSync } from 'node:child_process'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { rng, clamp } from '../src/coast.js'
+
+const ripplePython = process.env.COVE_RIPPLE_PYTHON || 'python3'
+const ripplePack = fileURLToPath(new URL('./pack-ripple-spectrum.py', import.meta.url))
+const rippleOnly = process.argv.includes('--ripples-only')
+// Fail before rewriting any assets if the optional authoring environment
+// is absent. Ordinary npm build/test never needs this environment.
+try {
+  execFileSync(ripplePython, [ripplePack, '--check-dependencies'], { stdio: 'inherit' })
+} catch {
+  throw Error('Ripple authoring needs the pinned Python environment: see tools/ripple-spectrum-requirements.txt and README.md')
+}
 const rand = rng(9047),
   N = 512,
   dir = 'public/assets/'
@@ -94,16 +110,22 @@ for (let i = 0; i < N * N; i++) {
     b = at(x, z + 1) - at(x, z - 1)
   set(ripples, i, 0.5 + a * 0.83, 0.5 + b * 0.64, 0.5 + h[i] * 0.21)
 }
-for (const [id, buf] of [
-  ['foam', field],
-  ['capillary', ripples],
-])
-  await sharp(buf, { raw: { width: N, height: N, channels: 3 } })
-    .png()
-    .toFile(dir + id + '.png')
-// Add drainage ranks without advancing the shared random stream.
-await import('./foam-lace.mjs')
-// Bake the shared bubble layer for the water and wet sand.
-await import('./shore-bubbles.mjs')
-// Regenerate the botanical plates separately from the water maps.
-await import('./palm-maps.mjs')
+// Pack the original RG and new periodic BA optical slopes into one
+// texture. Never leave the published asset as a temporary RGB image.
+const scratch = await mkdtemp(join(tmpdir(), 'cove-ripples-'))
+try {
+  const source = join(scratch, 'capillary.png')
+  await sharp(ripples, { raw: { width: N, height: N, channels: 3 } }).png().toFile(source)
+  execFileSync(ripplePython, [ripplePack, '--input', source, '--output', dir + 'capillary.png'], { stdio: 'inherit' })
+} finally {
+  await rm(scratch, { recursive: true, force: true })
+}
+if (!rippleOnly) {
+  await sharp(field, { raw: { width: N, height: N, channels: 3 } }).png().toFile(dir + 'foam.png')
+  // Add drainage ranks without advancing the shared random stream.
+  await import('./foam-lace.mjs')
+  // Bake the shared bubble layer for the water and wet sand.
+  await import('./shore-bubbles.mjs')
+  // Regenerate the botanical plates separately from the water maps.
+  await import('./palm-maps.mjs')
+}

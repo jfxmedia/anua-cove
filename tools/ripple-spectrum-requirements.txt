@@ -1,0 +1,3 @@
+# Offline ripple authoring only; no runtime/build dependency.
+numpy==2.3.5
+Pillow==13.0.0
