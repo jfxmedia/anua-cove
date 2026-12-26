@@ -172,7 +172,9 @@ export function impressions(u, swash, compact) {
   obj.frustumCulled = false
   scene.add(obj)
   const clear = new T.Color()
-  let updated = -1
+  // The target persists across resets. Clear once on first use and whenever
+  // the last visible mark disappears, including after moving the window.
+  let updated = -1, empty = false
   function draw(renderer, p, t, hour) {
     memory.step(p, t, hour)
     u.legLine.value = land(p.x, p.z) + p.lift + memory.shins
@@ -201,6 +203,7 @@ export function impressions(u, swash, compact) {
       }
     }
     geo.instanceCount = count
+    if (!count && empty) return
     changedItems(pose, count)
     changedItems(mass, count)
     renderer.getClearColor(clear)
@@ -208,6 +211,7 @@ export function impressions(u, swash, compact) {
     renderer.setClearColor(0, 0)
     renderer.setRenderTarget(target)
     renderer.render(scene, camera)
+    empty = count === 0
     renderer.setClearColor(clear, alpha)
   }
   return {

@@ -15,6 +15,8 @@ import { surfContact } from '../src/surf-contact.js'
 import { BranchFlow } from '../water/flow.js'
 import { Swash } from '../src/swash.js'
 import { waveletField } from '../src/wavelets.js'
+import { impressions } from '../src/impressions.js'
+import { windWaves } from '../water/waves.js'
 import { swellTest } from './swell-fixture.mjs'
 
 test('adaptive reflections defer only short, quiet camera moves on busy shore frames', () => {
@@ -454,6 +456,82 @@ test('wake uploads track both footprints, clear once and survive missed draws an
   field.wake.surface(-3, 0, 0.008)
   assert(tick(7) > 0)
   assert.equal(tick(0), full)
+  field.dispose()
+})
+
+test('an empty footprint target clears once and still follows time, drips, travel and resets', () => {
+  const u = {}, draws = []
+  const p = { x: 0, z: 14, lift: 0 }
+  let water = -100
+  const marks = impressions(u, { level: () => water, sample: () => 0.8 }, false)
+  const renderer = {
+    getClearColor() {}, getClearAlpha() { return 1 }, setClearColor() {},
+    setRenderTarget(target) { assert.equal(target.texture, u.printMap.value) },
+    render(scene) { draws.push(scene.children[0].geometry.instanceCount) },
+  }
+  const draw = t => marks.draw(renderer, p, t, 12)
+  draw(1)
+  water = 25
+  draw(1.1)
+  assert.equal(marks.memory.last, 1.1)
+  assert(u.legLine.value > 25)
+  water = -100
+  marks.memory.deposit(0, 14, 0.02, 1.11)
+  draw(1.12)
+  assert.deepEqual(draws, [0])
+  draw(1.2)
+  p.x = 9
+  draw(1.21)
+  p.x = 10
+  draw(1.22)
+  assert.equal(u.printCenter.value.x, 10)
+  p.x = 0
+  draw(1.23)
+  marks.reset()
+  draw(1.24)
+  draw(1.4)
+  marks.memory.stepAt(0, 14, 0, 1, 1.42)
+  draw(1.43)
+  draw(0)
+  draw(0.2)
+  assert.deepEqual(draws, [0, 1, 0, 1, 0, 1, 0])
+  marks.dispose()
+})
+
+test('each new wind sample precedes its gradient in the final ripple batch', () => {
+  const enabled = { value: true }, trace = []
+  let target
+  const renderer = {
+    isAnuaGPU: true,
+    wind: () => ({ texture: {}, update: t => trace.push(t) }),
+    getRenderTarget: () => target,
+    setRenderTarget(t) { target = t },
+    batch(draw) {
+      draw(() => trace.push('split'))
+      trace.push('submit')
+    },
+    render() { trace.push(target === field.resolved ? 'gradient' : 'solve') },
+  }
+  const waves = windWaves(renderer, enabled)
+  const field = waveletField(renderer, { rocks: { ppm: 24 }, contact: {}, spring: { study: { waves } } },
+    { wavelets: {}, rippleOrigin: { value: new T.Vector2() }, wakeRegion: { value: new T.Vector4() } })
+  const advance = t => field.advance(t, { x: 0, z: 0, depth: 0, lift: 0 })
+  advance(0)
+  assert.deepEqual(trace.slice(-3), [0, 'gradient', 'submit'])
+  advance(0)
+  advance(0.01)
+  assert.equal(waves.dispatches, 1)
+  field.wake.aerate(0, 0, 0.02, 1, 0, 0)
+  advance(0.15)
+  assert(trace.includes('split'))
+  assert.deepEqual(trace.slice(-3), [4 / 30, 'gradient', 'submit'])
+  enabled.value = false
+  advance(0.2)
+  assert.equal(waves.dispatches, 2)
+  enabled.value = true
+  advance(0.05)
+  assert.deepEqual(trace.slice(-3), [1 / 30, 'gradient', 'submit'])
+  assert.equal(waves.dispatches, 3)
   field.dispose()
 })
 

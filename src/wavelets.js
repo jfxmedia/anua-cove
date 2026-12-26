@@ -232,7 +232,8 @@ export function waveletField(renderer, swash, u) {
     })
   const solve = material(propagate),
     normals = material(gradient)
-  swash.spring?.study?.waves.install(normals)
+  const wind = swash.spring?.study?.waves
+  wind?.install(normals)
   const mesh = new T.Mesh(new T.PlaneGeometry(2, 2), solve),
     camera = new T.Camera(),
     scene = new T.Scene()
@@ -372,7 +373,7 @@ export function waveletField(renderer, swash, u) {
     frameTime = time
     // Fixed steps with a bounded recovery after a stalled frame.
     clock = Math.max(clock, time - 10 * dt)
-    if (renderer.batch && clock + dt <= time + 1e-7) renderer.batch(solveFrame)
+    if (renderer.batch && (wind || clock + dt <= time + 1e-7)) renderer.batch(solveFrame)
     else solveFrame()
     renderer.setRenderTarget(restore)
   }
@@ -386,6 +387,9 @@ export function waveletField(renderer, swash, u) {
       pass(clock, false, beforeUpload)
       beforeUpload = split
     }
+    // Only the gradient reads windMap. Encode its 30 Hz producer here,
+    // after any wake upload splits and before the texture is sampled.
+    wind?.update(frameTime)
     uniforms.state.value = src.texture
     uniforms.blend.value = Math.max(0, Math.min(1, (frameTime - clock) / dt))
     mesh.material = normals
