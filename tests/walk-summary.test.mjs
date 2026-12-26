@@ -185,3 +185,15 @@ test('shore timing separates overlapping jobs from solver and atlas work', () =>
   assert.deepEqual(totals.shorePhases.survey, { mean: 2.5, p95: 4 })
   assert.match(walkSummary({ ...walk(), totals }), /basins 2.0\/2.0 .*atlas copy 1.0\/1.0/)
 })
+
+test('effective GPU means count cached passes as zero and report loaded formats without sharing data', () => {
+  const r = walk()
+  const original = privateReport(r)
+  r.renderPath = { sea: 'array', textures: 16, samplers: 16, astc: true,
+    resolutionMode: 75, temporal: false, compressedMaps: [['pachira', 'ASTC4x4']] }
+  assert.equal(r.totals.gpuPerFrameMs.mirror, 1.5)
+  assert.equal(r.totals.gpuPerFrameMs.sea, 7.5)
+  assert.match(walkSummary(r), /Loaded compressed maps · pachira:ASTC4x4/)
+  assert.match(walkSummary(r), /coverage 2\/6/)
+  assert.deepEqual(privateReport(r), original)
+})

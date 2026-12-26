@@ -438,6 +438,7 @@ export class Swash {
     const windowPacked = profile ? performance.now() : 0
     if (profile) {
       profile.basinsMs = windowEnd - begin
+      profile.basinWork = { window: windowEnd - begin, pool: 0, sand: 0, spring: 0 }
       profile.atlasMs = windowPacked - windowEnd
     }
     const previous = this.last
@@ -469,12 +470,17 @@ export class Swash {
       const catchUp = asleep ? 1 / 30 : 0.2
       const start = profile ? performance.now() : 0
       const pool = this.pool.advance(time, catchUp)
+      const poolEnd = profile ? performance.now() : 0
       const sand = this.sand.advance(time, catchUp)
+      const sandEnd = profile ? performance.now() : 0
       const stream = this.spring.advance(time, catchUp)
       const solved = profile ? performance.now() : 0
       if (pool || sand || stream) this.writeBasins(pool, sand, stream)
       if (profile) {
         profile.basinsMs += solved - start
+        profile.basinWork.pool = poolEnd - start
+        profile.basinWork.sand = sandEnd - poolEnd
+        profile.basinWork.spring = solved - sandEnd
         profile.atlasMs += performance.now() - solved
       }
     }
