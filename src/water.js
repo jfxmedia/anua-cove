@@ -16,7 +16,7 @@ import { reflectionGLSL } from './reflection.js'
 import { series } from './geometry.js'
 import { shoreMesh } from './shore-mesh.js'
 import { cornerGLSL, defaultLayers, meshGLSL, particleMarkers } from './water-layers.js'
-import { wavesGLSL } from './surf.js'
+import { wavesGLSL, seaFragmentWavesGLSL } from './surf.js'
 import { first, uniform } from './atmosphere.js'
 import { entryProfile, stoneEntry, throwSpray } from './stone-entry.js'
 import { impactSheets } from './impact-sheets.js'
@@ -167,7 +167,7 @@ const waveFrag =
   meshGLSL +
   first +
   reflectionGLSL +
-  wavesGLSL +
+  seaFragmentWavesGLSL +
   facetsGLSL +
   resolveLight +
   immersionGLSL +
@@ -488,7 +488,7 @@ void main(){
        reuse=max(reuse,dense*(1.-solvedWeight)*smoothstep(.65,1.35,here));
      }
    }
-   if(reuse<1.)localGradient=mix(surfaceGradient(p,t,0.,0.),gradient,reuse);
+   if(reuse<1.)localGradient=mix(surfaceGradient(p,t),gradient,reuse);
  }
  #endif
  // Only the transition needs both slope fields. Keep the same blend
