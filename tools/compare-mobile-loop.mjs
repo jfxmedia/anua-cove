@@ -9,6 +9,10 @@ const runs = await Promise.all([first, second].map(async dir => JSON.parse(await
 const [a, b] = runs
 const aaTrial = process.env.COMPARE_MSAA === '1'
 const upscaleTrial = process.env.COMPARE_UPSCALE === '1'
+const seaTrial = process.env.COMPARE_SEA_PROFILE === '1'
+assert(Number(aaTrial)+Number(upscaleTrial)+Number(seaTrial)<=1, 'Only one requested comparison axis at a time')
+if (!seaTrial) assert.equal(a.config.seaProfile ?? null,b.config.seaProfile ?? null,'Different sea shader diagnostics; use an explicit COMPARE_SEA_PROFILE trial')
+else assert.notEqual(a.config.seaProfile ?? 'full',b.config.seaProfile ?? 'full','Sea shader diagnostic did not change')
 // For an explicit reconstruction trial we intentionally vary the pixel budget
 // or the upscaler. Keep all other settings and frame inputs matched.
 if (upscaleTrial) assert(a.config.scale !== b.config.scale || !!a.config.spatial !== !!b.config.spatial, 'Upscale trial must vary scale or reconstruction')
