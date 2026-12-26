@@ -126,11 +126,15 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
   const avatar = traveler(world, env, loaded, u)
   loaded.study?.build(env, renderer, world, u)
   const shadows = sunShadows(world, u, compact)
+  const diagnostic = handheld && new URLSearchParams(globalThis.location?.search ?? '')
+  const terrainBlocks = !!diagnostic && diagnostic.has('verify') &&
+    diagnostic.get('terrainBlocks') === '1' && supportsTileBatches(renderer)
   const visibility = sceneryVisibility(
     world,
     u.sun.value,
     supportsTileBatches(renderer),
     renderer.instanceBatches,
+    terrainBlocks,
   )
   // Install after static visibility indexing so the moving chips keep their transforms.
   const grit = rockGrit(
@@ -471,6 +475,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     get temporal() { return metering.temporal },
     get spatialUpscale() { return metering.spatial },
     seaProfile: activeSeaProfile,
+    get terrainBlocks() { return terrainBlocks && effects !== effectScales.full },
     get spatialActive() { return metering.spatialActive },
     get phoneEffects() { return projection.phoneEffects.value },
     samples: base.samples,
