@@ -113,6 +113,12 @@ export function shoreKernel(s) {
     if (owner !== s) {
       batch.output = new Float64Array(capacity * 3)
       plan(batch, ['output'])
+      // Fixed inlet coefficients do not change between substeps. The
+      // roaming window and spring retain the uncached sampler.
+      if (owner === s.pool || owner === s.sand) {
+        batch.fixed = new Float64Array(capacity * 8)
+        plan(batch, ['fixed'])
+      }
     }
     return batch
   })
@@ -222,7 +228,7 @@ export function shoreKernel(s) {
     b.packSurface = () => api.packSurface(b.w, b.h, ...pointers)
   }
   let mobile = []
-  for (const { owner, list, coeff, output } of batches) {
+  for (const { owner, list, coeff, output, fixed } of batches) {
     for (let j = 0; j < list.length; j++) {
       const cell = list[j]
       const params = cell.wave || cell.coeff
@@ -246,32 +252,26 @@ export function shoreKernel(s) {
       }
     }
     const destination = output || state
+    if (fixed) api.prepareWaveStatic(list.length, coeff.byteOffset, fixed.byteOffset)
+    const sample = (count, start, stride, offset) => {
+      const from = coeff.byteOffset + start * waveStride * Float32Array.BYTES_PER_ELEMENT
+      const to = destination.byteOffset + offset
+      if (fixed) api.wavesCached(count, from, bands.train.byteOffset, bands.frame.byteOffset,
+        to, stride, fixed.byteOffset + start * 8 * Float64Array.BYTES_PER_ELEMENT)
+      else api.waves(count, from, bands.train.byteOffset, bands.frame.byteOffset, to, stride)
+    }
     // The beach derives momentum from the admitted depth. Reuse its
     // scratch output and keep the three-channel sampler for other callers.
     if (owner.porous) {
       owner.bulkHeights = (t) => {
         waveClock(t, bands.frame)
-        api.waves(
-          list.length,
-          coeff.byteOffset,
-          bands.train.byteOffset,
-          bands.frame.byteOffset,
-          destination.byteOffset,
-          1,
-        )
+        sample(list.length, 0, 1, 0)
         return destination
       }
     }
     owner.bulkWaves = (t, start = 0, count = list.length) => {
       waveClock(t, bands.frame)
-      api.waves(
-        count,
-        coeff.byteOffset + start * waveStride * Float32Array.BYTES_PER_ELEMENT,
-        bands.train.byteOffset,
-        bands.frame.byteOffset,
-        destination.byteOffset + start * (owner === s ? 56 : 24),
-        owner === s ? 7 : 3,
-      )
+      sample(count, start, owner === s ? 7 : 3, start * (owner === s ? 56 : 24))
       return destination
     }
   }
