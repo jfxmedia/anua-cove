@@ -403,7 +403,12 @@ const vector = (x, y) => 'vec2(' + x.toFixed(7) + ',' + y.toFixed(7) + ')'
 const waveUV = '(p+vec2(24.,12.))/vec2(48.,18.)'
 const arrivalTime = '(p.y+12.)/3.15+.037*p.x'
 const gradientStep = 0.122
-const waveInputs = (prepared) => `
+// Only the sea fragment needs to classify four taps at once. Leave a
+// 3 mm rounding margin between the stencil and each blend boundary.
+const gradientGuard = gradientStep + 0.003
+const waveInputs = (prepared) => {
+  const inside = (test) => prepared ? `interior=${test};` : ''
+  return `
 ${setsGLSL}
 const vec2 poolOffset=${vector(-poolBounds.left, -poolBounds.south)},poolSize=${vector(poolBounds.width, poolBounds.span)};
 const vec2 sandOffset=${vector(-sandBounds.left, -sandBounds.south)},sandSize=${vector(sandBounds.width, sandBounds.span)};
@@ -448,17 +453,25 @@ vec2 basinUV(vec2 xy,bool sand){
  return (xy*vec2(3.,4.)*ppm+vec2(sand?sandStart:0.,0.))/dims;
 }
 bool sandy(vec2 p){return p.x>=-sandOffset.x || inWindow(p);}
-float poolMix(vec2 p){
+float poolMix(vec2 p${prepared ? ',out bool interior' : ''}){
+ ${inside('false')}
  vec2 inner=windowSize*.5-abs(p-surfOrigin-windowSize*.5);
  float fade=min(inner.x,inner.y);
- if(fade>0.)return smoothstep(${shoreWindow.outer},${shoreWindow.feather},fade);
+ if(fade>0.){
+   ${inside(`fade>${shoreWindow.feather}+${gradientGuard}`)}
+   return smoothstep(${shoreWindow.outer},${shoreWindow.feather},fade);
+ }
  bool s=sandy(p);
  vec2 a=p+(s?sandOffset:poolOffset),b=(s?sandSize:poolSize)-a;
  float margin=min(min(a.x,a.y),min(b.x,b.y));
  if(margin<=0.)return 0.;
  if(s){
-   if(p.y<=0.)return smoothstep(${sandBounds.outer},${sandBounds.feather},margin);
+   if(p.y<=0.){
+     ${inside(`margin>${sandBounds.feather}+${gradientGuard}`)}
+     return smoothstep(${sandBounds.outer},${sandBounds.feather},margin);
+   }
    vec2 width=vec2(${sandBounds.feather})+vec2(${sandBounds.taper}*p.y*p.y,0.);
+   ${inside(`all(greaterThan(min(a,b),width+${gradientGuard}))`)}
    vec2 w=smoothstep(vec2(${sandBounds.outer}),width,min(a,b));
    return w.x*w.y;
  }
@@ -466,6 +479,7 @@ float poolMix(vec2 p){
  vec2 mask=smoothstep(vec2(${poolBounds.outer}),vec2(${poolBounds.feather})+vec2(.45,.31),min(a,b)*bend);
  return mask.x*mask.y;
 }
+${prepared ? 'float poolMix(vec2 p){bool interior;return poolMix(p,interior);}' : ''}
 vec4 basin(vec2 p){
  if(inWindow(p))return textureLod(poolMap,windowUV(p-surfOrigin),0.);
  bool s=sandy(p);
@@ -503,21 +517,25 @@ vec4 trainAt(float frame){
  return textureLod(waveMap,(coord+.5)/vec2(textureSize(waveMap,0)),0.)*255.-vec4(128.,128.,128.,0.);
 }
 `
+}
 
-// Both stencils use this exact channel, basin and foam calculation at
-// every tap, including the blend through the moving window.
-const localSample = (deferred) => `
+// Both stencils use the same priority, addresses and packed height.
+// Only the centre sample needs the transported velocity and foam.
+const localWeight = 'channel>0.?channel:poolMix(p)'
+const localCell = 'channel>0.?springAt(p):basin(p)'
+const localElevation = 'dot(cell.rg,vec2(65280.,255.))/32768.-1.'
+const localSample = `
  float channel=channelMix(p);
- ${deferred ? '' : 'float '}weight=channel>0.?channel:poolMix(p);
+ float weight=${localWeight};
  vec3 local=vec3(0.);
  if(weight>0.){
-   vec4 cell=channel>0.?springAt(p):basin(p);
-   local.x=dot(cell.rg,vec2(65280.,255.))/32768.-1.;
+   vec4 cell=${localCell};
+   local.x=${localElevation};
    if(motion && channel==0. && sandy(p)){
      local.yz=surfMotion(p).xy;
      foam=vec3(cell.ba,1.)*weight;
    }
-   ${deferred ? '' : 'if(weight==1.)return local;'}
+   if(weight==1.)return local;
  }`
 
 const incidentSample = (prepared) => `
@@ -613,7 +631,7 @@ export const wavesGLSL = waveInputs(false) + `
 vec3 waveSample(vec2 p,float tm,out float arrival,bool motion,out vec3 foam){
  foam=vec3(0.);
  arrival=${arrivalTime};
- ${localSample(false)}
+ ${localSample}
  vec2 st=${waveUV};
  ${incidentSample(false)}
 }
@@ -647,11 +665,14 @@ vec2 seaGradient(vec2 p,float tm){
 // the original four local taps and a single call site for the incident
 // wave train. A partial weight still evaluates both models at that tap.
 export const seaFragmentWavesGLSL = waveInputs(true) + `
-float shoreTap(vec2 p,out float weight){
- const bool motion=false;
- vec3 foam;
- ${localSample(true)}
- return local.x;
+float shoreWeight(vec2 p,out float channel){
+ channel=channelMix(p);
+ return ${localWeight};
+}
+float localHeight(vec2 p,float channel,float weight){
+ if(weight<=0.)return 0.;
+ vec4 cell=${localCell};
+ return ${localElevation};
 }
 vec3 mixWave(vec2 p,float tm,float height,float weight,vec4 coords){
  const bool motion=false;
@@ -663,13 +684,28 @@ vec3 mixWave(vec2 p,float tm,float height,float weight,vec4 coords){
 vec4 coordsAt(vec2 p){
  return vec4(${waveUV},${islandOffset});
 }
-vec2 surfaceGradient(vec2 p,float tm){
+vec2 surfaceGradient(vec2 p,float tm,bool interior){
  const vec2 dx=vec2(${gradientStep},0.);
- vec4 weight,heights;
- heights.x=shoreTap(p+dx,weight.x);
- heights.y=shoreTap(p+dx.yx,weight.y);
- heights.z=shoreTap(p-dx,weight.z);
- heights.w=shoreTap(p-dx.yx,weight.w);
+ vec4 weight=vec4(1.),channels=vec4(0.);
+ // The moving window cannot overlap a fixed basin or the spring. On
+ // sand a z step changes the tapered width by less than one step, so
+ // the centre clearance covers all four axial neighbours.
+ if(!interior){
+   vec2 taps[4]=vec2[4](p+dx,p+dx.yx,p-dx,p-dx.yx);
+   for(int j=0;j<4;j++){
+     float c;
+     float w=shoreWeight(taps[j],c);
+     weight=vec4(weight.yzw,w);
+     channels=vec4(channels.yzw,c);
+   }
+ }
+ // Keep the original height expressions outside the loop. Changing
+ // address arithmetic can change f32 rounding at transitions.
+ vec4 heights;
+ heights.x=localHeight(p+dx,channels.x,weight.x);
+ heights.y=localHeight(p+dx.yx,channels.y,weight.y);
+ heights.z=localHeight(p-dx,channels.z,weight.z);
+ heights.w=localHeight(p-dx.yx,channels.w,weight.w);
  if(any(notEqual(weight,vec4(1.)))){
    // Prepare both map addresses at the original positions. Computing
    // them inside the loop changed f32 rounding at the inlet and offshore.

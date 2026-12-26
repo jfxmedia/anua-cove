@@ -2,6 +2,9 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { wavesGLSL, seaFragmentWavesGLSL } from '../src/surf.js'
 import { readFile } from 'node:fs/promises'
+import { poolWeight } from '../src/tide-pool.js'
+import { sandBounds, poolBounds, shoreWindow } from '../src/wave-layout.js'
+import { channelBounds, channelWeight } from '../src/spring-layout.js'
 
 const clamp=x=>Math.max(0,Math.min(1,x))
 function smooth(a,b,x){const t=clamp((x-a)/(b-a));return t*t*(3-2*t)}
@@ -10,15 +13,19 @@ test('sea vertex and fragment gradients share one height sampler across every ba
   const shader = await readFile(new URL('../src/water.js', import.meta.url), 'utf8')
   assert.match(shader, /gradient=surfaceGradient\(pos\.xz,t,wave\.x,forward\)/)
   assert.match(shader, /const waveFrag =[\s\S]*?seaFragmentWavesGLSL \+/)
-  assert.match(shader, /localGradient=mix\(surfaceGradient\(p,t\),gradient,reuse\)/)
+  assert.match(shader, /localGradient=mix\(surfaceGradient\(p,t,interior\),gradient,reuse\)/)
   assert.doesNotMatch(shader, /solvedStencilRegion|solvedHeight|waterGradientGLSL/)
   // Both shaders must sample the same local height and evaluate the
   // same incident wave. The fragment delays the fully solved return.
-  const local = s => s.match(/float channel=channelMix\(p\);[\s\S]*?\n }/)[0]
-    .replace('float weight=', 'weight=').replace('if(weight==1.)return local;', '').replace(/\s+/g, '')
+  for (const source of [wavesGLSL, seaFragmentWavesGLSL]) {
+    assert.ok(source.includes('channel>0.?channel:poolMix(p)'))
+    assert.ok(source.includes('dot(cell.rg,vec2(65280.,255.))/32768.-1.'))
+    assert.ok(source.includes('channel>0.?springAt(p):basin(p)'))
+  }
+  const basin = source => source.slice(source.indexOf('vec4 basin('), source.indexOf('vec2 beachUV('))
+  assert.equal(basin(seaFragmentWavesGLSL), basin(wavesGLSL))
   const incident = s => s.match(/float edge=min\(24\.-abs\(p.x\)[\s\S]*?return mix\(raw,local,weight\);/)[0]
     .replace('islandPathAt(coords.zw)', 'islandPath(p)')
-  assert.equal(local(seaFragmentWavesGLSL), local(wavesGLSL))
   assert.equal(incident(seaFragmentWavesGLSL), incident(wavesGLSL))
   assert.ok(seaFragmentWavesGLSL.includes('return vec4((p+vec2(24.,12.))/vec2(48.,18.),3.*(p+vec2(64.,44.)));'))
   // The common sampler still returns directly from a fully weighted
@@ -33,8 +40,14 @@ test('the fragment stencil keeps the original tap order and skips only fully sol
   const stencil = seaFragmentWavesGLSL.slice(seaFragmentWavesGLSL.indexOf('vec2 surfaceGradient('))
   const offsets = ['+dx', '+dx.yx', '-dx', '-dx.yx']
   for (const [i, lane] of [...'xyzw'].entries()) {
-    assert.ok(stencil.includes(`heights.${lane}=shoreTap(p${offsets[i]},weight.${lane});`))
+    assert.ok(stencil.includes(`heights.${lane}=localHeight(p${offsets[i]},channels.${lane},weight.${lane});`))
   }
+  assert.ok(stencil.includes('vec4 weight=vec4(1.),channels=vec4(0.);'))
+  assert.ok(stencil.includes('if(!interior)'))
+  assert.ok(stencil.includes('vec2[4](p+dx,p+dx.yx,p-dx,p-dx.yx)'))
+  assert.equal(stencil.match(/shoreWeight\(/g).length, 1)
+  assert.ok(stencil.includes('weight=vec4(weight.yzw,w);'))
+  assert.ok(stencil.includes('channels=vec4(channels.yzw,c);'))
   const coords = offsets.map(offset => `coordsAt(p${offset})`).join(',')
   assert.ok(stencil.includes('if(any(notEqual(weight,vec4(1.))))'))
   assert.ok(stencil.includes(`vec4[4](${coords})`))
@@ -69,6 +82,58 @@ test('the fragment stencil keeps the original tap order and skips only fully sol
     }
     assert.deepEqual(h, expected)
   }
+})
+
+test('interior slope taps all have full basin weight and zero channel weight', () => {
+  const f = Math.fround, step = f(0.122), guard = 0.125
+  const sand = sandBounds, pool = poolBounds, river = channelBounds
+  const east = river.left + river.width, north = river.south + river.span
+  const west = pool.left, south = river.south
+  // The sand and spring share an edge. The taper changes more slowly
+  // than an axial step everywhere on the sand.
+  assert.equal(sand.left + sand.width, river.left)
+  assert.ok(2 * sand.taper * (sand.south + sand.span) < 1)
+  assert.ok(seaFragmentWavesGLSL.includes('interior=all(greaterThan(min(a,b),width+0.125))'))
+  assert.ok(seaFragmentWavesGLSL.includes('interior=fade>1.15+0.125'))
+  assert.ok(seaFragmentWavesGLSL.includes('interior=margin>0.84+0.125'))
+  const margin = (x, z, b) => Math.min(x-b.left, b.left+b.width-x, z-b.south, b.south+b.span-z)
+  let fixed = 0, moving = 0
+  for (const [left, bottom] of [
+    [west-shoreWindow.width, -4], [east, -4], [0, south-shoreWindow.span], [0, north],
+    [east-shoreWindow.width, south-shoreWindow.span], [1552.5, -675], [10000, 10000],
+  ]) {
+    const window = { ...shoreWindow, left, south: bottom }
+    function check(x, z) {
+      const fade = margin(x,z,window)
+      const shelf = sand.feather + guard
+      const width = shelf + sand.taper * Math.max(0,z)**2
+      const full = fade > 0 ? fade > window.feather+guard :
+        Math.min(z-sand.south, sand.south+sand.span-z) > shelf &&
+        Math.min(x-sand.left, river.left-x) > width
+      if (!full) return
+      if (fade > 0) moving++
+      else fixed++
+      for (const [u,v] of [[f(x+step),z],[x,f(z+step)],[f(x-step),z],[x,f(z-step)]]) {
+        assert.equal(channelWeight(u,v), 0)
+        const domain = margin(u,v,window)>0 ? window : u>=sand.left ? sand : pool
+        assert.equal(poolWeight(u,v,domain), 1)
+        assert.equal(domain, fade > 0 ? window : sand)
+      }
+    }
+    // Straddle both sand margins and the window feather while the
+    // window abuts each side of the fixed surveys.
+    const edges = [west, sand.left, river.left, 13, east, left, left+window.width]
+    const rows = [south, -7.48, pool.south, sand.south, -0.001, 0, 2, 3.53, 4.5, north,
+      bottom, bottom+window.span/2, bottom+window.span]
+    const offsets = [0, step, guard-0.0001, guard+0.0001, sand.feather+guard+0.0001,
+      window.feather+guard-0.0001, window.feather+guard+0.0001, 2]
+    const around = a => offsets.flatMap(d => [f(a-d), f(a+d)])
+    for (const z of rows.flatMap(around)) {
+      const edge = sand.feather + sand.taper * Math.max(0,z)**2
+      for (const x of [...edges, sand.left+edge, river.left-edge].flatMap(around)) check(x,z)
+    }
+  }
+  assert.ok(fixed > 0 && moving > 0)
 })
 
 test('the fused wake lookup keeps original height and transport texels for every visible layer', async () => {

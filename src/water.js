@@ -391,7 +391,8 @@ void main(){
  // state to its last subpixel so white surf never outlines inland stones.
  float headwater=channel*smoothstep(1.85,5.48,p.y);
  float fresh=max(headwater,channel*stream.b);
- float pool=poolMix(p);
+ bool interior;
+ float pool=poolMix(p,interior);
  float beachFlow=sandy(p)?pool:0.;
  float rolling=1.-pool+beachFlow;
  // The travelling sea resolves a new front every frame. Using the last
@@ -481,7 +482,7 @@ void main(){
        reuse=max(reuse,dense*(1.-solvedWeight)*smoothstep(.65,1.35,here));
      }
    }
-   if(reuse<1.)localGradient=mix(surfaceGradient(p,t),gradient,reuse);
+   if(reuse<1.)localGradient=mix(surfaceGradient(p,t,interior),gradient,reuse);
  }
  #endif
  // Only the transition needs both slope fields. Keep the same blend
