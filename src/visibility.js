@@ -97,6 +97,35 @@ function forestSelection(boxes, selection, mesh) {
     mesh.count = count
   }
 }
+// A rotated rock can pass the world box test even when its entire scan
+// misses the lens. Only refine the four side planes (keep the original
+// near/far clipping), with 5 mm of clearance for float32 rounding.
+const stoneMargin = 0.005
+const stoneCenter = new T.Vector3(), stonePlane = new T.Vector4()
+const identity = new T.Matrix4()
+function outsideStone(planes, box, transforms, offset, geometry) {
+  box.getCenter(stoneCenter)
+  const { min, max } = geometry.boundingBox
+  const p = geometry.attributes.position.array
+  for (let i = 0; i < 4; i++) {
+    const plane = planes[i]
+    if (plane.distanceToPoint(stoneCenter) >= -stoneMargin) continue
+    // Pull the world plane back to local space. With no renormalization
+    // its distances remain in metres even under non-uniform scale.
+    matrix.fromArray(transforms, offset).transpose()
+    const { x, y, z, w } = stonePlane.copy(plane.normal)
+      .setW(plane.constant + stoneMargin).applyMatrix4(matrix)
+    if (x * (x > 0 ? max.x : min.x) +
+        y * (y > 0 ? max.y : min.y) +
+        z * (z > 0 ? max.z : min.z) + w < 0) return true
+    // Reject only if every vertex lies beyond this same plane. Vertices
+    // outside different planes can still make a triangle across the view.
+    let j = 0
+    while (j < p.length && x * p[j] + y * p[j + 1] + z * p[j + 2] + w < 0) j += 3
+    if (j === p.length) return true
+  }
+  return false
+}
 function instances(mesh, selection) {
   const geo = mesh.geometry
   if (!geo.boundingBox) geo.computeBoundingBox()
@@ -107,6 +136,9 @@ function instances(mesh, selection) {
   const ids = selection ? null : new Int32Array(mesh.count).fill(-1)
   const boxes = []
   const flags = mesh.material.defines
+  const p = geo.attributes.position
+  const stone = flags.STONE && !flags.FOLIAGE && !flags.FLOOR_PATCH &&
+    !p.isInterleavedBufferAttribute && p.itemSize === 3 && p.array instanceof Float32Array
   mesh.computeBoundingSphere()
   mesh.frustumCulled = false
   for (let j = 0; j < mesh.count; j++) {
@@ -154,6 +186,7 @@ function instances(mesh, selection) {
       return
     }
     const bounds = boxes
+    const sides = stone && layer === 0 && mesh.matrixWorld.equals(identity) && frustum.planes
     let count = 0,
       first = bounds.length,
       end = 0
@@ -188,6 +221,7 @@ function instances(mesh, selection) {
         }
       }
       if ((layer === 2 && box.max.y < -0.046) || !frustum.intersectsBox(box)) continue
+      if (sides && outsideStone(sides, box, transforms, j * 16, geo)) continue
       if (selection) selection[word + 1] |= 1 << (j & 31)
       else if (ids[count] !== j) {
         ids[count] = j

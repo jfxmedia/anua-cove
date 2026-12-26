@@ -379,3 +379,45 @@ camera headings, two aspect ratios and both wire settings retained
 2,909,472 of 3,520,608 submitted patch triangles. Distinct vertex indices
 per frame fell 17.8% in aggregate. These counts exclude the base ocean.
 The replay checked the swept bounds of every omitted triangle.
+
+## Rigid stone visibility at the waterline
+
+A rotated scan's world box can reach inside the view when the entire
+rock misses it. After the normal box test, check rigid stones against
+the four eye side planes in object space. Keep the rock unless a single
+plane excludes every vertex by at least 5 mm in world space. Do not
+combine rejections from different planes. Shadows, reflections, rock
+contacts and the order of surviving instances keep their existing paths.
+
+Following [Android frame profiling guidance](https://developer.android.com/agi/frame-trace/renderpasses),
+separate geometry saved from time saved. At the start of the water-detail
+views, a portrait replay at 315 × 570, Balanced, Adaptive and 4× MSAA
+removed 37,994 scenery triangles at the foam lip, 41,246 at runoff,
+8,930 in the cove and 10,478 at the eastern pools. Resolved RGBA8 and
+all four depth samples matched v0.206 across those four views, clear
+shallows, dive and two morning turns. The median paired scenery time
+fell 2.1% across 20 Chromium SwiftShader pairs, with only 11 faster.
+Ten interleaved baseline pairs had a median change of +0.9%.
+
+Across 156 seeded portrait and landscape views, stone triangles fell
+from 9,943,840 to 8,774,862. A separate projection check covered every
+vertex of all 616 additional omissions. In isolated Node 24 selection
+replays the extra median CPU cost was about 0.085 ms at the lip and
+0.065 ms at runoff. These measurements establish fewer submitted
+triangles. The net frame-time effect on hardware remains open.
+
+### Sea shader experiments held at v0.206
+
+In frozen sea replays, changing the placement of implicit foam texture
+reads or moving height sample positions into a loop changed some RGBA8
+values. Preparing positions and map coordinates first restored byte
+parity for the tested vertex variant. Preserve both position and output
+checks when changing [floating-point evaluation](https://www.w3.org/TR/WGSL/#floating-point-evaluation).
+
+At 809 × 1465, Balanced, Adaptive and 4× MSAA in the 16-texture path,
+the local slope calculation ran on 100% of visible ocean pixels in
+close swash and 70.6% at the foam lip. Detailed bubble shading ran
+on 47.7% and 31.5% respectively, and on none in clear shallows.
+Across these three views the prepared vertex loop was faster in only
+5 of 18 pairs. Median paired time changed by +2.4% versus +2.5% in
+nine interleaved reference-only pairs. Keep the existing shaders.
