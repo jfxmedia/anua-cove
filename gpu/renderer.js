@@ -56,7 +56,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
   const images = textureStore(device, timer.writes),
     geometry = geometryBuffers(device),
     uniforms = parameters(device)
-  const materials = materialPipelines(device, library, geometry, uniforms, images)
+  const materials = materialPipelines(device, library, geometry, uniforms, images, seaProfile)
   const clear = new T.Color(0),
     vp = new T.Matrix4(),
     frustum = new T.Frustum()

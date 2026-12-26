@@ -159,7 +159,11 @@ vec3 skyColor(vec3 v,float sunDisc){
  float low=exp(-y*3.85);
  float disk=sunDisc*(1.-smoothstep(.00364,.00584,length(solar-v)));
  vec3 day=vec3(.0);
- if(solar.y>.078){
+ if(
+ #ifdef SEA_DAYLIGHT
+   daylightSea ||
+ #endif
+   solar.y>.078){
  float amber=warm*low;
  vec3 skylight=mix(vec3(1.51,1.65,1.76),vec3(2.39,1.25,.80),amber);
  vec3 c=cloud*skylight*air;
@@ -170,7 +174,11 @@ vec3 skyColor(vec3 v,float sunDisc){
  vec3 rim=horizon*(.60+.23*facing);
  c=mix(rim,c,smoothstep(-.023,.155,y));
  day=c+glow+direct*(24.*disk);
- if(solar.y>.27564)return day;
+ if(
+ #ifdef SEA_DAYLIGHT
+   daylightSea ||
+ #endif
+   solar.y>.27564)return day;
  }
 
  // Curved Earth casts a rising shadow through the atmosphere. Tabulate

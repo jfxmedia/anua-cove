@@ -38,7 +38,16 @@ function blending(material) {
   }
 }
 
-export function materialPipelines(device, library, geometry, parameters, images) {
+// Match the uniforms of this draw, including a restored settings profile.
+// Above .28 the sky always takes its daytime return (threshold .27564).
+function daylight(u) {
+  return u.phoneEffects.value && u.reducedEffects.value &&
+    u.showSurface.value && !u.showMesh.value && !u.particleEffects.value &&
+    u.plankton.value === 0 && u.darkness.value === 0 &&
+    u.solar.value.y > 0.28 && u.sun.value.y > 0
+}
+
+export function materialPipelines(device, library, geometry, parameters, images, seaProfile = null) {
   // All color, mirror and shadow passes share the same posed skeleton.
   // Do not upload its bone texture again for every garment and pass.
   const posed = new Set()
@@ -69,6 +78,7 @@ export function materialPipelines(device, library, geometry, parameters, images)
       p = {
         ...source,
         id,
+        daylightVariant: source.daylightVariant && !seaProfile && !!device.createRenderPipelineAsync,
         layout,
         vertex: shader(source.vertex),
         fragment: shader(source.fragment),
@@ -115,6 +125,26 @@ export function materialPipelines(device, library, geometry, parameters, images)
     }
     return cache.current.group
   }
+  // An eligible draw starts compilation once per compatible target layout.
+  // Continue drawing the complete shader while pending or on failure. A late
+  // completion only populates its own entry, never the current draw state.
+  async function prepareDaylight(entry) {
+    const descriptor = entry.descriptor
+    entry.descriptor = null
+    try {
+      entry.daylight = await device.createRenderPipelineAsync({
+        ...descriptor,
+        fragment: { ...descriptor.fragment, constants: { 1: 1 } },
+      })
+    } catch {
+      // This optional optimization is unavailable on this device.
+    }
+  }
+  function selectSea(entry, uniforms) {
+    if (!daylight(uniforms)) return entry.base
+    if (entry.descriptor) prepareDaylight(entry)
+    return entry.daylight ?? entry.base
+  }
   function pipeline(mesh, p, out, shape) {
     const m = mesh.material
     const frontFace = mesh.matrixWorld.determinant() < 0 !== !!out.screen ? 'ccw' : 'cw'
@@ -157,7 +187,7 @@ export function materialPipelines(device, library, geometry, parameters, images)
     ].join('/')
     if (!p.pipelines.has(key)) {
       const blend = blending(m)
-      const pipeline = device.createRenderPipeline({
+      const descriptor = {
         label: p.id,
         layout: p.pipelineLayout,
         vertex: { module: p.vertex, buffers: shape.layouts },
@@ -185,8 +215,9 @@ export function materialPipelines(device, library, geometry, parameters, images)
           count: out.sampleCount,
           alphaToCoverageEnabled: out.sampleCount > 1 && m.alphaToCoverage,
         },
-      })
-      p.pipelines.set(key, pipeline)
+      }
+      const base = device.createRenderPipeline(descriptor)
+      p.pipelines.set(key, p.daylightVariant ? { base, descriptor } : base)
     }
     const next = p.pipelines.get(key)
     shape.targets.set(out, {
@@ -209,7 +240,8 @@ export function materialPipelines(device, library, geometry, parameters, images)
       shape = { ...geometry.layout(mesh, p), geometry: mesh.geometry, targets: new WeakMap() }
       p.cache.set(mesh, shape)
     }
-    const next = pipeline(mesh, p, out, shape)
+    const cached = pipeline(mesh, p, out, shape)
+    const next = p.daylightVariant ? selectSea(cached, mesh.material.uniforms) : cached
     if (next !== activePipeline) pass.setPipeline(next)
     const offset = parameters.write(p, mesh, builtins)
     dynamicOffset[0] = offset

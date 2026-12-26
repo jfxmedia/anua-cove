@@ -664,7 +664,11 @@ void main(){
  float ndv=sat(dot(n,view)),ct;
  float reflectance=waterFresnel(ndv,ct);
  float vis=.66;
- if(sun.y>0.)vis=mix(.66,visibility(pos,vec3(0.,1.,0.)),smoothstep(.0,.058,sun.y));
+ if(
+ #ifdef SEA_DAYLIGHT
+   daylightSea ||
+ #endif
+   sun.y>0.)vis=mix(.66,visibility(pos,vec3(0.,1.,0.)),smoothstep(.0,.058,sun.y));
  // Refraction changes the light path through water, never the scene lookup.
  vec3 underRay=(ndv*n-view)/1.333-ct*n;
  float perMetre=1./max(.43,-underRay.y);
