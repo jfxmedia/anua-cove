@@ -47,7 +47,6 @@ export function createStudy() {
     step(time, player, impact, wake) {
       this.fish.draw(enabled.value, time, player, wake)
       if (!enabled.value) return
-      this.waves.update(time)
       const flow = this.flow
       pose(true, flow.fall)
       flow.displace(wake, time)

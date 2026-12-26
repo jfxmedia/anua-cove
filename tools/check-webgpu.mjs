@@ -501,6 +501,29 @@ try {
   })
   assert(parity.count > 0 && parity.same && parity.changed, JSON.stringify(parity))
   console.log('Balanced and Full matched water, air and', parity.count, 'foam parcels')
+  const ripple = await page.evaluate(async () => {
+    const { view, study, renderer } = anua, field = view.water.wavelets
+    study.active = true
+    field.reset()
+    const dry = { x: 0, z: 0, depth: 0, lift: 0 }
+    field.advance(1, dry)
+    const start = study.waves.dispatches, steps = field.stats.steps
+    const submit = GPUQueue.prototype.submit
+    let submissions = 0
+    try {
+      GPUQueue.prototype.submit = function (commands) {
+        submissions++
+        return submit.call(this, commands)
+      }
+      field.advance(1 + 1 / 30, dry)
+    } finally {
+      GPUQueue.prototype.submit = submit
+    }
+    await renderer.settle()
+    return [study.waves.dispatches - start, field.stats.steps - steps, submissions]
+  })
+  assert.deepEqual(ripple, [1, 2, 1])
+  console.log('One WebGPU submission for wind, two ripple steps and their gradient')
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
   assert.deepEqual(errors, [])
   console.log('WebGPU island passed on', await page.evaluate(() => anua.driver))

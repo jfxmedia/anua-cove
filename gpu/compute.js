@@ -38,7 +38,7 @@ export function depthResolver(device, timer) {
   }
 }
 
-export function windField(device, register, size, spectrum, timer) {
+export function windField(device, register, size, spectrum, timer, currentBatch) {
   const texture = new T.Texture()
   texture.wrapS = texture.wrapT = T.RepeatWrapping
   texture.generateMipmaps = false
@@ -83,13 +83,14 @@ export function windField(device, register, size, spectrum, timer) {
     update(time) {
       seconds[0] = time
       device.queue.writeBuffer(clock, 0, seconds)
-      const commands = device.createCommandEncoder()
+      const batch = currentBatch?.()
+      const commands = batch ?? device.createCommandEncoder()
       const pass = commands.beginComputePass({ timestampWrites: timer() })
       pass.setPipeline(pipeline)
       pass.setBindGroup(0, group)
       pass.dispatchWorkgroups(size / 8, size / 8)
       pass.end()
-      device.queue.submit([commands.finish()])
+      if (!batch) device.queue.submit([commands.finish()])
     },
     dispose() {
       field.destroy()
