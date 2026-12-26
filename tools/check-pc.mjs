@@ -124,7 +124,7 @@ try {
   assert(limits.includes(`${caps.maxBreakers} visible breakers`))
   assert.equal(game.version, expected)
   assert.equal(game.start, 'cove')
-  assert.equal(game.time, '12:00')
+  assert.equal(game.time, '08:30')
   assert.deepEqual(game.pose, covePose)
   assert.equal(game.third, false)
   assert(game.enhanced)

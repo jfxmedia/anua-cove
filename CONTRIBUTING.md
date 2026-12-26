@@ -31,10 +31,10 @@ Choose the saved **anua-cove** environment for a new task. Each task gets an iso
 
 | Built path | Expected starting point |
 | --- | --- |
-| `/` | WebGPU, western beach in a regular tab |
-| `/water/` | Western beach at noon, add `?start=spring` for the study |
-| `/gpu/` | Western beach at noon, add `?start=spring` for the study |
-| `/pc/` | Western beach, high-performance WebGPU request |
+| `/` | WebGPU, western beach at 08:30 in a regular tab |
+| `/water/` | Western beach at 08:30, add `?start=spring` for the study |
+| `/gpu/` | Western beach at 08:30, add `?start=spring` for the study |
+| `/pc/` | Western beach at 08:30, high-performance WebGPU request |
 | `/inlet/` | Separate WebGPU inlet study |
 
 For the [eastern pools](docs/TIDE-POOL.md#eastern-shelf), use `/?start=east&hour=9.7`. When comparing changes, match effect settings, resolution and simulation time. See [WebGPU](docs/WEBGPU.md).

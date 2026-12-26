@@ -81,7 +81,7 @@ try {
     if (legacy) {
       assert.deepEqual(await page.evaluate(() => window.opening), {
         view: 'cove',
-        time: '12:00',
+        time: '08:30',
         first: 'true',
       })
       assert.deepEqual(errors, [])
@@ -108,7 +108,7 @@ try {
       enhanced: true,
       touch,
       start: [...covePose, false],
-      time: '12:00',
+      time: '08:30',
       gi: 'off',
     })
     assert.deepEqual(errors, [])

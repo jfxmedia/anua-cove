@@ -4,7 +4,7 @@
 
 ![The first wave from the public High link](rollers/live.png)
 
-Stand still for two sets. Look along the crest as it turns toward the boulder, then down at the sand. A narrower white edge runs inland. A thin patch of water retreats down the slope and meets the next crest. The [normal entrance](https://anua-cove.jesf777.workers.dev/) and [PC launcher](https://anua-cove.jesf777.workers.dev/pc/) start at eye level facing the western break at noon.
+Stand still for two sets. Look along the crest as it turns toward the boulder, then down at the sand. A narrower white edge runs inland. A thin patch of water retreats down the slope and meets the next crest. The [normal entrance](https://anua-cove.jesf777.workers.dev/) and [PC launcher](https://anua-cove.jesf777.workers.dev/pc/) start at eye level facing the western break at 08:30.
 
 ## What I used from real shores
 

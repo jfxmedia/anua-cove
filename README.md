@@ -6,7 +6,7 @@
 
 Use current Chrome with WebGPU and hardware acceleration on Android or PC. [Play on PC](https://anua-cove.jesf777.workers.dev/pc/) requests the high-performance adapter. The [spring](https://anua-cove.jesf777.workers.dev/gpu/?start=spring&hour=9.7) and [water study](https://anua-cove.jesf777.workers.dev/water/?start=spring&hour=9.7) links open the same island further inland.
 
-All four island links (`/`, `/pc/`, `/gpu/` and `/water/`) default to **first person at noon** on the western beach, looking along the shoreline toward the rocks and palms. Reload to return to this view. For a closer look at the waves, choose **Breakers** under **Water tests → Jump to**. Choose **Cove** to return to the opening viewpoint. Use the framed person icon or press **V** to switch to third person. Tap the eye or press **V** again to return. The sun or moon opens the 24-hour slider, camera selector and performance tools. All rendering, movement and water run on the device.
+All four island links (`/`, `/pc/`, `/gpu/` and `/water/`) default to **first person at 08:30** on the western beach, looking along the shoreline toward the rocks and palms. Reload to return to this view. For a closer look at the waves, choose **Breakers** under **Water tests → Jump to**. Choose **Cove** to return to the opening viewpoint. Use the framed person icon or press **V** to switch to third person. Tap the eye or press **V** again to return. The sun or moon opens the 24-hour slider, camera selector and performance tools. All rendering, movement and water run on the device.
 
 Tap the gear to slide out the top controls. Tap it again or touch the scene to close them. Choose the sliders to open **Cove settings**, or press **M**. **Render resolution** starts at **100% · Native**. Try 90% or 85% on a PC, and 80% on a phone. Each browser profile remembers its own choice when local storage is available. Compare the same timed walk with **B**. See [jungle lighting and render resolution](docs/CANOPY.md).
 
@@ -36,7 +36,7 @@ Walk through the cenote and look back. The same surface model follows the travel
 
 ## The six-hour island clock
 
-Tap the sun or moon to set the time. One island minute takes 15 real seconds. Day and night last three real hours each. The clock keeps running while the tab is in the background. A fresh game or reload starts at 12:00 unless the link specifies an hour. Press **P** or tap **Pause** to freeze the island and fly the camera. Resume to return to the traveler at the same island time. The automated walk always starts at 09:42, then returns to your clock.
+Tap the sun or moon to set the time. One island minute takes 15 real seconds. Day and night last three real hours each. The clock keeps running while the tab is in the background. A fresh game or reload starts at 08:30 unless the link specifies an hour. Press **P** or tap **Pause** to freeze the island and fly the camera. Resume to return to the traveler at the same island time. The automated walk always starts at 09:42, then returns to your clock.
 
 [Rendering and shoreline measurements, sky research and device checks](docs/performance/README.md)
 

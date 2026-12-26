@@ -63,7 +63,7 @@ try {
     const [x, z, yaw, pitch] = covePose
     assert.deepEqual(data.pos, [x, land(x, z) + 1.62, z])
     assert.deepEqual(data.angles, [yaw, pitch])
-    assert.equal(data.time, '12:00')
+    assert.equal(data.time, '08:30')
     assert.deepEqual(data.eye, data.pos)
     assert.equal(data.webgpu, true)
     assert.equal(data.third, false)
