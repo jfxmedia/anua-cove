@@ -191,7 +191,7 @@ replies, both pool and sand cache hits, and the fallback circuit;
 `... motionInputs 0 1` fixes 1× MSAA on *both* sides and checks the actual
 motion-field allocation with temporal reconstruction still off. The last is
 a **cost study**, not an upscaler or quality win. Use `seaProfile full
-single-film` for the water material candidate; the replay also checks that
+single-film` only as a quality-rejected water cost control, not a recommended default; the replay also checks that
 the compiled material actually selected the specialization. If a required
 feature is absent, the trial errors instead of silently benchmarking the
 reference twice. Check registered feature names against the current branch

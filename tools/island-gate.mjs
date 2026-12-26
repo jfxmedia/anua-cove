@@ -70,7 +70,7 @@ function validateRun(run) {
     assert.equal(r.internal,c.internal)
     if (c.feature) {
       assert.equal(r.effective?.active,c.featureEnabled,'Feature readback missing or inactive')
-      if (c.feature==='motionInputs') assert(c.samples===1 && r.effective.temporal===false,'Not a motion-input-only trial')
+      if (c.feature==='motionInputs') assert((c.samples||1)===1 && r.effective.temporal===false,'Not a motion-input-only trial')
     }
     if (c.seaProfile==='single-film') assert.equal(r.effective?.active,true,'Single-film material inactive')
   }
@@ -154,14 +154,16 @@ export function deviceBudget(water,whole,fps) {
     const needed=r===water?['Cove first','Clear shallows','Foam lip','Rock runoff','East pools','Dive','Cove last']:['Beach','Brush','Jungle sprint','Fast turns','Dive','Climb','Summit','Sunset','Big wave']
     assert.equal(r.island.laps,1)
     assert.deepEqual(r.island.segments.map(s=>s.name),needed,'Missing, repeated or reordered device stops')
+    let offset=0
     for (const s of r.island.segments) {
       const t=s.stats, g=t?.sampledGpuMs
       assert(!s.sparse && Number.isFinite(t?.mean) && Number.isFinite(t.p95) && t.frames>=20 && t.mean*t.frames>=7200,'Incomplete stop: '+s.name)
-      assert(Number.isFinite(s.offset) && s.offset >= 0 && Array.isArray(r.frameIntervalsMs) &&
+      assert(s.offset===offset && Array.isArray(r.frameIntervalsMs) &&
         s.offset+t.frames<=r.frameIntervalsMs.length,'Missing raw intervals: '+s.name)
       const raw=r.frameIntervalsMs.slice(s.offset,s.offset+t.frames).sort((x,y)=>x-y)
       assert(raw.every(x=>Number.isFinite(x)&&x>0) && Math.abs(raw[Math.ceil(.95*raw.length)-1]-t.p95)<.01 &&
         Math.abs(mean(raw)-t.mean)<.01,'Segment does not match its raw frame times: '+s.name)
+      offset += t.frames
       const normalized=t.gpuPerFrameMs
       // GPU allowance after the other sampled passes. Negative means even
       // eliminating this pass would not reach the budget; never add CPU time.
@@ -169,8 +171,9 @@ export function deviceBudget(water,whole,fps) {
       rows.push({route:r.island.mode,scene:s.name,mean:t.mean,p95:t.p95,frames:t.frames,gpuSamples:g?.samples??0,seaMs:normalized?.sea??null,
         seaAllowanceMs:other===null?null:budget-other,pass:t.mean<=budget && t.p95<=budget})
     }
+    assert.equal(offset,r.frameIntervalsMs.length,'Unassigned device frames')
   }
-  return {budget,rows,pass:rows.every(r=>r.pass),scope:'these sampled physical views only; no thermal inference'}
+  return {budget,foregroundAgeSeconds:{water:water.foregroundSeconds??null,island:whole.foregroundSeconds??null},rows,pass:rows.every(r=>r.pass),scope:'these sampled physical views only; no thermal inference'}
 }
 
 if (process.argv[1] && import.meta.url===pathToFileURL(resolve(process.argv[1])).href) {

@@ -54,3 +54,20 @@ test('future inlet only counts when both physical basin forecasts actually serve
   assert(compareRuns(s,{...opts,axis:'inletForecast'}).pass)
   s[1].results.forEach(r=>r.effective.poolHits=0);assert.throws(()=>compareRuns(s,{...opts,axis:'inletForecast'}),/reuse/)
 })
+test('single sample is encoded as zero MSAA samples in the renderer',()=>{
+  const s=runs();s.forEach((r,i)=>{
+    r.config.entryHash=s[0].config.entryHash;r.config.feature='motionInputs';r.config.featureEnabled=i===1||i===2;r.config.samples=0
+    r.results.forEach(row=>row.effective={active:r.config.featureEnabled,temporal:false})
+  })
+  assert(compareRuns(s,{...opts,axis:'motionInputs'}).pass)
+  s[2].results[0].effective.temporal=true;assert.throws(()=>compareRuns(s,{...opts,axis:'motionInputs'}),/motion-input-only/)
+})
+test('paired builds need observed runoff mirror draws and effective candidate policy',()=>{
+  const s=runs()
+  for(const [i,r] of s.entries()) {
+    r.config.scenes=['foam-lip','rock-runoff'];r.config.mirrorPolicy=i===1||i===2?'shadow-swept-v1':null
+    r.results.forEach(row=>{if(row.name==='summit'){row.name='rock-runoff';row.mirror=true}})
+  }
+  assert(compareRuns(s,{...opts,axis:'mirrorPolicy'}).pass)
+  s[1].results.forEach(r=>r.mirror=false);assert.throws(()=>compareRuns(s,{...opts,axis:'mirrorPolicy'}),/mirror submission/)
+})
