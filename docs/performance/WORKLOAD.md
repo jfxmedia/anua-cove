@@ -421,3 +421,52 @@ on 47.7% and 31.5% respectively, and on none in clear shallows.
 Across these three views the prepared vertex loop was faster in only
 5 of 18 pairs. Median paired time changed by +2.4% versus +2.5% in
 nine interleaved reference-only pairs. Keep the existing shaders.
+
+### Reusing the centre blend for local water slopes
+
+Against `38d4fdd`, keep all four height reads at their original coordinates.
+In sand and roaming water, test the centre against the end of the blend
+plus 0.125 m. The offsets are 0.122 m along one axis at a time. The
+steepest lateral taper is 0.585 m per metre and roaming windows cannot
+overlap the fixed basins. Inside that margin every tap has unit local
+weight and zero channel weight. Elsewhere evaluate the original weights
+individually, including through the spring and the western rocks.
+
+Frozen WebGPU draws on Chromium SwiftShader used the 16-texture path,
+809 × 1465 at 75%, 4× MSAA, Balanced, Adaptive, GI and particles off.
+The mirror was 356 × 645, lighting 470 × 850 and caustics 640 × 800.
+Count eligible pixels in the visible ocean only. Each avoids four
+channel and basin weight evaluations. The counts exclude overdraw.
+
+| View | Eligible / visible | Median sea time change | Identical shader control |
+| --- | ---: | ---: | ---: |
+| Close swash | 974,840 / 1,037,801 | −3.0% | +0.1% |
+| Noon foam lip | 536,840 / 764,783 | −0.2% | −0.8% |
+| Morning foam lip | 545,898 / 789,930 | −3.3% | −0.6% |
+| Clear shallows | 0 / 1,185,185 | −2.9% | −0.4% |
+| Rock runoff | 927 / 691,792 | −1.2% | −1.7% |
+
+The complete sea pass was faster in 25 of 34 alternating pairs.
+The median paired change was −2.3% versus −1.1% for 34 interleaved
+control pairs. At four other wave phases, one candidate rotated among
+two reference draws. Compared with their geometric mean, the candidate
+was faster in 19 of 24 triplets (median −2.1%). Close swash changed by
+−3.4%, morning foam by −3.1%, noon foam by −0.7% and clear water by
+−2.1%. Both noon results are within control variation. Clear water
+never qualified, so avoid attributing its timing to the shortcut.
+
+The smaller 465 × 840 probe ending at the slope
+was faster in 23 of 30 pairs, with a median change of −2.4% versus
+−0.1% for the controls. A version that also rejected distant basins
+and reorganized texture addresses did better in this probe, but worse
+in the complete draw. Keep the smaller change.
+
+Both slope components and 3,145,728 tap weights matched bit for bit
+across 786,432 test positions, including 894,780 fractional weights.
+A separate attempt to specialize the texture read changed slope bits
+at 65,665 positions and was discarded. Use the
+[frozen sea comparison](PLATFORMS.md#frozen-sea-raster-comparison)
+for repeatable full draws. [Android shader guidance](https://developer.android.com/agi/frame-trace/shader-performance)
+explains why different compiler choices for branching and loop unrolling
+can affect register use. The counts describe work removed in the shader.
+Device frame times remain unmeasured for this change.
