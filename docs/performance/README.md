@@ -76,7 +76,7 @@ The paired CPU runs in js.json and wasm.json include a three-second warmup and 1
 
 ## Time, atmosphere and night vision
 
-Android and PC start at 12:00 on each launch or reload unless a link specifies an hour. Every 15 real seconds advance one island minute. Dawn is at 06:00 and sunset at 18:00. Day and night each last three real hours. A local clock anchor keeps time moving through slow frames and background tabs. The full-day slider changes the time for this game. Only the spring study pages restore the clock from storage. There is no server clock or shared setting.
+Android and PC start at 08:30 on each launch or reload unless a link specifies an hour. Every 15 real seconds advance one island minute. Dawn is at 06:00 and sunset at 18:00. Day and night each last three real hours. A local clock anchor keeps time moving through slow frames and background tabs. The full-day slider changes the time for this game. Only the spring study pages restore the clock from storage. There is no server clock or shared setting.
 
 The sky is an original approximation for this coastal scene. Its daylight arc preserves the existing art direction and continues below the horizon. A full moon follows opposite the sun every night. Both direct terms fall to zero at the changeover. The stars are procedural, rotated about a tilted pole. The game does not model calendar dates, lunar phases or a measured star catalog.
 

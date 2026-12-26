@@ -167,7 +167,7 @@ try {
     assert.deepEqual(errors, [])
   }
   assert.equal(await page.locator('#waterView').inputValue(), 'cove')
-  assert.equal(await page.locator('#time').textContent(), '12:00')
+  assert.equal(await page.locator('#time').textContent(), '08:30')
   const pose = await page.evaluate(() => {
     const { x, z, yaw, pitch, third } = anua.player
     return [x, z, yaw, pitch, third]

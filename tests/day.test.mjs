@@ -9,7 +9,7 @@ import { dryingRate } from '../src/swash.js'
 test('three wall hours of daylight and three of night, independent of frame cadence', () => {
   const now = 1777000000000
   const c = islandClock(now)
-  assert.equal(formatTime(c.read(now)), '12:00')
+  assert.equal(formatTime(c.read(now)), '08:30')
   c.set(6, now)
   assert.equal(cycleMs, 21600000)
   assert.equal(c.read(now + 15 * 60000), 7)
@@ -24,15 +24,16 @@ test('three wall hours of daylight and three of night, independent of frame cade
   assert.equal(formatTime(c.read(now + 4.5 * 3600000)), '00:00')
   assert.equal(formatTime(c.read(now + 6 * 3600000)), '06:00')
 })
-test('game launches return to noon after a late night unless the link specifies a valid hour', () => {
+test('game launches return to 08:30 after a late night unless the link specifies a valid hour', () => {
   const now = 1777000000000
   const game = islandClock(now)
   game.set(23.75, now)
   const later = now + hourMs
   assert.equal(game.read(later), 0.75)
   for (const requested of [null, '', ' ', 'bad', '-1', '25']) {
-    assert.equal(islandClock(later, requested).read(later), 12)
+    assert.equal(islandClock(later, requested).read(later), 8.5)
   }
+  assert.equal(islandClock(later, '12').read(later), 12)
   assert.equal(islandClock(later, '9.7').read(later), 9.7)
   assert.equal(islandClock(later, '0').read(later), 0)
 })
@@ -41,7 +42,7 @@ test('a new island clock ignores the previous visit, including study links and s
   const visit = islandClock(now, '9.7')
   visit.set(17.75, now)
   assert.equal(formatTime(visit.read(now)), '17:45')
-  assert.equal(formatTime(islandClock(now).read(now)), '12:00')
+  assert.equal(formatTime(islandClock(now).read(now)), '08:30')
   assert.equal(islandClock(now, '24').read(now), 0)
 })
 test('one continuous solar arc, a moon opposite the sun, calm twilight handover and no midnight flicker', () => {

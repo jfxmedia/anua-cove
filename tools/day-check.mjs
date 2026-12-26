@@ -11,7 +11,7 @@ try {
     isMobile: true,
   })
   const errors = []
-  page.setDefaultTimeout(185000)
+  page.setDefaultTimeout(process.env.CLIP_PI === '1' ? 540000 : 185000)
   page.on('pageerror', (e) => errors.push(e.message))
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text().slice(-250))
@@ -58,7 +58,7 @@ try {
     assert.deepEqual(errors, [])
   }
   await page.goto('http://127.0.0.1:' + (process.env.PORT || 3191) + '/')
-  await sample(0, '12:00', 'sun')
+  await sample(0, '08:30', 'sun')
   await page.locator('#gear').tap()
   await page.locator('#clock').tap()
   await page.locator('#hour').fill('6')
@@ -75,7 +75,7 @@ try {
   await page.keyboard.press('p')
   await sample(60000, '00:01', 'moon')
   await page.reload()
-  await sample(0, '12:00', 'sun')
+  await sample(0, '08:30', 'sun')
 } finally {
   await browser.close()
 }

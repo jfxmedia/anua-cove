@@ -21,7 +21,7 @@ The comparison measures the combined cost of all enhanced effects. Original uses
 
 ## Implementation
 
-The [island renderer](WEBGPU.md) and simulation are shared by all four launch pages. The plain `/water/` and `/gpu/` links open at the cove at noon. Select **Water tests → Jump to → Spring** or add `?start=spring` for the spring.
+The [island renderer](WEBGPU.md) and simulation are shared by all four launch pages. The plain `/water/` and `/gpu/` links open at the cove at 08:30. Select **Water tests → Jump to → Spring** or add `?start=spring` for the spring.
 
 - [BranchFlow](../water/flow.js) moves a local sill on the 40 Hz spring grid. It preserves the volume of the displaced columns. A separate passive tracer models suspended fines. The water shader reads this field below the stream in unused atlas rows. Freshwater transport is independent.
 - The [wood](../water/branch.js) pivots at a fixed bank position. The obstruction approximates the wood and trapped material in a depth-averaged solver. It can be stepped through and does not have rigid-body collisions. Fish steer in the solved current and dart after splashes. Leaves slide along the obstruction. Fish and leaves do not displace water.
