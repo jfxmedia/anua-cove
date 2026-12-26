@@ -282,8 +282,10 @@ behavior. The 17-frame foot-contact sequence matched the v0.203 sea
 composite byte for byte across both effects profiles, including night glow,
 slot reuse and particle toggles.
 
-One early runoff comparison differed by one level in a single RGBA8
-channel. On a fresh replay at the same pose and clock, and again 50 ms
-later, both shaders agreed with themselves and each other. This includes
-the isolated ocean, the composite, and a shared-input control. Keep the
-zero-difference check for future frozen comparisons.
+At runoff, a synthetic inactive-slot comparison differed by one level in
+one RGBA8 channel. Repeating the original shader on identical input also
+varied by one level across up to three channels on two adjacent pixels.
+With the actual inactive game slots, the original and candidate matched
+on both repeated draws. Keep the zero-difference gate and repeat the
+reference against itself if this recurs. The origin of this variation is
+unresolved.
