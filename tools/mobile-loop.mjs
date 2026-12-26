@@ -7,6 +7,9 @@ import { resolve, extname } from 'node:path'
 import { createServer } from 'node:http'
 import { createReadStream } from 'node:fs'
 import { launchGpu } from './browser.mjs'
+import { createHash, randomUUID } from 'node:crypto'
+import { readdir, readFile } from 'node:fs/promises'
+import { waterStops, stops } from '../src/island-test.js'
 
 const root = resolve(process.env.DIST || 'dist')
 const out = resolve(process.argv[2] || 'captures/mobile-loop')
@@ -33,8 +36,15 @@ const capture = process.env.CAPTURE === '1'
 const msaa = Number(process.env.MSAA || 4)
 const spatial = process.env.UPSCALE === 'spatial'
 const seaProfile = process.env.SEA_PROFILE || null
-assert(seaProfile === null || ['full','foam-tail','foam-caps','bed-light','gradient'].includes(seaProfile))
+assert(seaProfile === null || ['full','foam-tail','foam-caps','bed-light','gradient','single-film','full-film-mask','single-film-mask'].includes(seaProfile))
 assert([1,4].includes(msaa))
+const feature = process.env.ISLAND_FEATURE || null
+const mirrorTrial = process.env.MIRROR_POLICY_TRIAL || null
+assert([null,'archive','candidate'].includes(mirrorTrial))
+const on = process.env.FEATURE_ON === '1'
+assert(feature === null || ['terrainBlocks','inletForecast','motionInputs'].includes(feature), 'Unrecognized runtime feature')
+assert(!on || feature, 'Feature without selector')
+if (feature === 'motionInputs') assert.equal(msaa, 1, 'Both motion-input profiles require single sample')
 const meshOverlay = process.env.MESH === '1'
 const particleSim = process.env.PARTICLE_SIM !== '0'
 const scale = Number(process.env.SCALE || 100)
@@ -48,7 +58,7 @@ assert(Number.isInteger(samples) && samples >= 2 && samples <= 20)
 assert(width > 0 && height > 0 && dpr > 0)
 // Stable scenes exercise different hot passes. Each first frame is uncounted
 // after a camera cut, avoiding cold work in the quiet/moving comparison.
-const poses = [
+const legacyPoses = [
   ['cove', -5.83, 2.27, -0.888, -0.292, 2.22],
   ['beach', -0.52, 2.38, -0.53, -0.27, 3.2],
   ['shallows', -1.06, -5.03, 0, -0.48, 5],
@@ -56,8 +66,17 @@ const poses = [
   ['boulder', 5.82, 1.75, 1.25, -0.23, 9],
   ['lookback', -1.06, -5.6, Math.PI + 0.24, 0.13, 11],
 ]
+// Coordinates come from the game's real island benchmark. These are fixed
+// render samples, not a replay of every physics input in an eight-second walk.
+const islandPoses = ['Foam lip','Clear shallows','Rock runoff','East pools','Jungle sprint','Summit','Dive','Cove first'].map((name,i) => {
+  const pose = [...waterStops, ...stops].find(([n]) => n === name)[1]
+  return [name.toLowerCase().replaceAll(' ', '-'), ...pose.slice(0,4), 2.22 + i]
+})
+const poses = process.env.ISLAND_GATES === '1' ? islandPoses : legacyPoses
 const requested = process.env.SCENES?.split(',') || poses.map(p => p[0])
 assert(requested.every(n => poses.some(p => p[0] === n)), 'Unknown scene')
+assert(new Set(requested).size === requested.length, 'Duplicate scene')
+assert([feature,seaProfile,mirrorTrial].filter(Boolean).length<=1, 'One diagnostic at a time')
 const selected = requested.map(n => poses.find(p => p[0] === n))
 await mkdir(out, { recursive: true })
 await new Promise((ok,fail) => server.on('error',fail).listen(0,'127.0.0.1',ok))
@@ -117,6 +136,7 @@ try {
   await page.addInitScript(instrument)
   await page.route('**/*', async r => {
     const url = new URL(r.request().url())
+    if (url.protocol === 'blob:' && url.origin === origin) return r.continue()
     const path = resolve(root, '.' + url.pathname + (url.pathname.endsWith('/') ? 'index.html' : ''))
     if (url.origin !== origin || !path.startsWith(root + '/') || url.pathname.startsWith('/api/')) {
       errors.push('Unexpected request ' + url.pathname)
@@ -126,7 +146,7 @@ try {
     await r.continue()
   })
   const started = performance.now()
-  await page.goto(origin + '/gpu/?verify&stats=0&hour=12' + (msaa===1?'&msaa=1':'') + (spatial?'&upscale=spatial':'') + (seaProfile?'&seaProfile='+seaProfile:''))
+  await page.goto(origin + '/gpu/?verify&stats=0&hour=12' + (msaa===1?'&msaa=1':'') + (spatial?'&upscale=spatial':'') + (seaProfile?'&seaProfile='+seaProfile:'') + (on?'&'+feature+'=1':''))
   await page.waitForFunction(() => document.body.dataset.ready === 'true')
   const startupMs = performance.now() - started
   assert.deepEqual(errors, [])
@@ -156,7 +176,12 @@ try {
       canvas.height === Math.max(2, Math.round(height*dpr*fit))
   }, {width,height})
   const config = await page.evaluate(() => ({
-    driver: anua.driver, browser: navigator.userAgent, touch: document.body.classList.contains('touch'),
+    driver: anua.driver, devicePath: {
+      sea: anua.renderer.capabilities.separateSea ? 'separate' : 'array',
+      textures: anua.renderer.capabilities.enabledTextures, samplers: anua.renderer.capabilities.enabledSamplers,
+      solver: anua.view.swash.kernel ? 'wasm' : 'js', gi: anua.view.indirect.mode === 'on',
+      third: !!anua.player.third,
+    }, browser: navigator.userAgent, touch: document.body.classList.contains('touch'),
     renderer: anua.renderer.isAnuaGPU, reflections: document.querySelector('#reflections').value,
     effects: document.querySelector('#effectScale').value,
     scale: Number(document.querySelector('#renderScale').value),
@@ -168,6 +193,25 @@ try {
   }))
   assert(config.touch && config.renderer && config.effects === effects && config.reflections === reflections && config.scale === scale)
   assert.deepEqual(config.layers, { waterSurface:true, waterMesh:meshOverlay, waterParticles:false, waterParticleEffects:particleSim })
+  // Stable fingerprint of this route's compiled entry and complete shader
+  // catalog (including diagnostics not loaded by the default path).
+  const entry = resolve(root, 'gpu')
+  const hash = createHash('sha256')
+  for (const name of (await readdir(entry)).filter(n => /\.(html|js|json)$/.test(n)).sort())
+    hash.update(name).update('\0').update(await readFile(resolve(entry, name)))
+  config.entryHash = hash.digest('hex')
+  config.protocol = 'fixed-water-island/1'
+  config.source = 'software-webgpu-workload'
+  config.runId = randomUUID()
+  config.startTime = performance.timeOrigin
+  if (mirrorTrial) {
+    const readback = await page.evaluate(()=>({mobile:anua.view.phoneEffects, policy:anua.view.mirrorCasterPolicy ?? null}))
+    assert(readback.mobile === true && config.effects === 'balanced' && config.reflections === 'adaptive', 'Mirror policy needs handheld Balanced/Adaptive')
+    config.mirrorPolicy = readback.policy
+    assert.equal(config.mirrorPolicy,mirrorTrial==='candidate'?'shadow-swept-v1':null, 'Expected archived v0.198 (unreported) versus active shadow-swept-v1 policy')
+  }
+  config.feature = feature
+  config.featureEnabled = on
   config.startupMs = startupMs
   config.warmViewport = warmViewport
   assert.equal(config.samples || 1, msaa, 'Requested render sample count not active')
@@ -184,7 +228,8 @@ try {
   let frameIndex = 0
   for (const [name, x, z, yaw, pitch, t] of selected) {
     for (let frame = 0; frame < samples; frame++) {
-      const work = await page.evaluate(async ({ x, z, yaw, pitch, t, frameIndex }) => {
+      const input = { x: x - Math.sin(yaw) * frame * (name==='cove'?0:0.035), z: z - Math.cos(yaw) * frame * (name==='cove'?0:0.035), yaw: yaw + frame * (name==='cove'?0:0.008), pitch, t: t + 0.04 * frame, hour: 12, frameIndex: frameIndex++ }
+      const work = await page.evaluate(async ({ x, z, yaw, pitch, t, hour, frameIndex }) => {
         await anua.renderer.settle()
         window.counts = {}
         const { view, renderer } = anua, original = view.render, workload = []
@@ -192,7 +237,7 @@ try {
         view.render = (p, s, h, pebble) => original(p, s, h, pebble, {
           tickStart: start, workload, elapsed: frameIndex * 0.5 + 0.5, gpu: window.auditTimer, island: true,
         })
-        try { anua.frame(x, z, yaw, pitch, t, 12) } finally { view.render = original }
+        try { anua.frame(x, z, yaw, pitch, t, hour) } finally { view.render = original }
         const submittedMs = performance.now() - start
         await renderer.settle()
         const completedMs = performance.now() - start
@@ -200,17 +245,39 @@ try {
         // Mapping is asynchronous. Do not imply a timestamp when unsupported.
         if (row.gpu) for (let j = 0; j < 100 && row.gpu.exposure === undefined; j++) await new Promise(r => setTimeout(r, 10))
         return { ...row, submittedMs, completedMs, output:[renderer.domElement.width,renderer.domElement.height], internal:document.querySelector('#internal').textContent, effectTargets:view.effects, leaves: view.brush.active.size, ...counts }
-      }, { x: x - Math.sin(yaw) * frame * (name==='cove'?0:0.035), z: z - Math.cos(yaw) * frame * (name==='cove'?0:0.035), yaw: yaw + frame * (name==='cove'?0:0.008), pitch, t: t + 0.04 * frame, frameIndex: frameIndex++ })
+      }, input)
       assert.deepEqual(errors, [])
       assert.deepEqual(work.output, config.output)
       assert.equal(work.internal, config.internal)
       assert(work.draws > 0 && work.triangles > 0 && work.renderPasses > 0)
-      results.push({ name, frame, ...work })
+      // Read after the measured queue settles so diagnostics don't become
+      // part of the workload being tested. Never assume the query was honored.
+      let effective
+      if (feature || seaProfile === 'single-film') {
+        effective = await page.evaluate(({ feature, singleFilm }) => {
+          const view = anua.view
+          if (singleFilm) {
+            let active = false
+            view.water.waterScene.traverse(n => { if (n.material?.defines?.SEA_PROFILE_SINGLE_FILM === 1) active = true })
+            return {active:active && view.seaProfile === 'single-film' && view.phoneEffects === true}
+          }
+          if (feature === 'terrainBlocks') return {active:view.terrainBlocks === true}
+          if (feature === 'motionInputs') return {
+            active:!!view.motion?.fieldView, temporal:!!view.temporal,
+          }
+          const stats = view.swash.inletForecast?.stats
+          return {active:!!stats, ...(stats && {poolHits:stats.poolHits,sandHits:stats.sandHits,misses:stats.misses,replies:stats.replies,circuitOpen:stats.circuitOpen})}
+        },{feature,singleFilm:seaProfile==='single-film'})
+        assert.equal(effective.active, seaProfile === 'single-film' || on, 'Candidate path inactive or unexpectedly enabled: '+(feature ?? seaProfile))
+        if (feature === 'motionInputs') assert.equal(effective.temporal, false, 'Motion input diagnostic is not temporal reconstruction')
+      }
+      results.push({ name, frame, input, ...work, ...(effective && {effective}) })
       if (capture && frame > 0) await page.screenshot({ path: resolve(out, `${name}-${frame}.png`) })
       console.log(name, frame, 'draws', work.draws, 'triangles', work.triangles, 'render passes', work.renderPasses, 'submit ms', work.submittedMs.toFixed(2), 'software completion ms', work.completedMs.toFixed(2))
     }
   }
   await page.evaluate(() => window.auditTimer?.dispose())
+  config.endTime = Date.now()
   await writeFile(resolve(out, 'work.json'), JSON.stringify({ config, results }, null, 2))
 } finally {
   await browser.close()
