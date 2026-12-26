@@ -379,3 +379,9 @@ actually loaded compressed maps, granted texture layout, resolution mode,
 per-basin CPU intervals, effective GPU pass means (skipped passes are zero),
 per-view sampled coverage and water depth/diving. GPU execution and CPU
 intervals overlap; never add them. Existing private walk upload is unchanged.
+
+The water table groups missed 30 FPS intervals by whether the measured callback
+fit within 1/30 second. For misses where it fit, remaining ms is the mean and
+P95 of each interval minus its own callback time. This includes all elapsed
+time until the next callback starts. Its cause requires a trace. Each view
+and the run total count only GPU queries completed by that view's cutoff.

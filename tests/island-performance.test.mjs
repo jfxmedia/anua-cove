@@ -89,6 +89,40 @@ test('15 minute endurance folds 90 stops without retaining full workload objects
   assert.equal(finishStop({ island: r.island, frames: [1], workload: [] }), false)
 })
 
+test('water detail pairs missed intervals with their callbacks and closes GPU samples at each cut', () => {
+  const island = islandRun('water-detail')
+  const budget = 1000 / 30
+  const pending = {}
+  const frames = [120, budget, 60, 80, 90, budget + 10]
+  const workload = [1, 5, 20, 35, 30, budget].map((callbackMs, i) => ({
+    warmup: i === 0, callbackMs, shoreMs: 1, effectsMs: 2, draws: 3, triangles: 4,
+    gpu: i === 1 ? { sea: 6, exposure: 1 } : i === 4 ? pending : undefined,
+  }))
+  assert(finishStop({ island, frames, workload, repeat: 2 }))
+  const stats = island.sections['Foam lip']
+  assert.equal(stats.over30fpsBudget, 4)
+  assert.deepEqual(stats.missed30, {
+    callbackWithin: 3, callbackOver: 1, remainingMs: { mean: 110 / 3, p95: 60 },
+  })
+  // A delayed readback still writes to the original timer object after the cut.
+  Object.assign(pending, { sea: 20, exposure: 2 })
+  const totals = walkTotals(island.intervals, island.trace)
+  assert.deepEqual(totals.missed30, stats.missed30)
+  assert.deepEqual(totals.sampledGpuMs, { samples: 1, mean: 7, p95: 7 })
+  assert.deepEqual(totals.sampledGpuMs, stats.sampledGpuMs)
+  assert.equal(island.segments[0].worst.gpu, undefined)
+  const summary = walkSummary({
+    ...summarize(island.intervals), island: { ...island, summary: [] }, sections: island.sections, totals,
+  })
+  assert.match(summary, /Foam lip .*\| 3\/1 \| 36\.7\/60\.0/)
+  assert.match(summary, /All .*\| 3\/1 \| 36\.7\/60\.0/)
+  assert.deepEqual(walkTotals([budget], island.trace.slice(0, 1)).missed30, {
+    callbackWithin: 0, callbackOver: 0, remainingMs: null,
+  })
+  // An inconsistent pair must not be reported as a measured gap.
+  assert.equal(walkTotals([40], [{ ...island.trace[0], callbackMs: 41 }]).missed30, undefined)
+})
+
 test('quick island reports preserve timing alignment and compare matching local runs only', () => {
   const r = replay('island')
   assert.equal(r.island.length, 90)
