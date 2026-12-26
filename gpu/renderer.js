@@ -10,11 +10,12 @@ import { geometryBuffers, parameters } from './buffers.js'
 import { materialPipelines } from './pipelines.js'
 import { requestIslandDevice } from './texture-limits.js'
 
-export async function prepareGpuRenderer(canvas, onError, highPerformance = false, seaProfile = null) {
+export async function prepareGpuRenderer(canvas, onError, highPerformance = false, seaProfile = null, preferAstc = false) {
   const gpu = await requestIslandDevice(
     navigator.gpu,
     highPerformance ? { powerPreference: 'high-performance' } : {},
     ANUA_SEA_LIMITS,
+    preferAstc,
   )
   const start = () => makeGpuRenderer(canvas, onError, gpu, seaProfile)
   start.features = gpu.device.features

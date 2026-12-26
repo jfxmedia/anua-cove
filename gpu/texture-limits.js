@@ -42,15 +42,17 @@ const islandLimits = [
   'maxTextureArrayLayers',
 ]
 
-export async function requestIslandDevice(gpu, preference, required) {
+export async function requestIslandDevice(gpu, preference, required, preferAstc = false) {
   async function getAdapter() {
     const adapter = await gpu?.requestAdapter(preference)
     if (!adapter) throw Error('A WebGPU adapter is unavailable on this browser or device.')
     return adapter
   }
-  function request(adapter, requiredLimits, compressed = true) {
+  function request(adapter, requiredLimits, compressed = true, astc = preferAstc) {
     const requiredFeatures = adapter.features.has('timestamp-query') ? ['timestamp-query'] : []
     if (compressed) {
+      if (astc && adapter.features.has('texture-compression-astc'))
+        requiredFeatures.push('texture-compression-astc')
       for (const feature of ['texture-compression-bc', 'texture-compression-etc2']) {
         if (!adapter.features.has(feature)) continue
         requiredFeatures.push(feature)
@@ -75,6 +77,7 @@ export async function requestIslandDevice(gpu, preference, required) {
   }
   if (
     fitsTextures(adapter.limits, required) ||
+    (preferAstc && adapter.features.has('texture-compression-astc')) ||
     adapter.features.has('texture-compression-bc') ||
     adapter.features.has('texture-compression-etc2')
   ) {
@@ -83,6 +86,7 @@ export async function requestIslandDevice(gpu, preference, required) {
       const device = await request(
         adapter,
         fitsTextures(adapter.limits, required) ? required : undefined,
+        true, false,
       )
       return { adapter, device, separateSea: fitsTextures(device.limits, required) }
     } catch {

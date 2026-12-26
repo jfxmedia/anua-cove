@@ -121,3 +121,31 @@ test('retry rejected requests on fresh adapters with the PC preference', async (
   assert.equal(gpu.requests[2].requiredLimits, undefined)
   await assert.rejects(requestIslandDevice(undefined, {}, limits(17, 16)), /adapter is unavailable/)
 })
+
+test('handheld ASTC is optional and leaves legacy and PC compression choices available', async () => {
+  const features = new Set(['timestamp-query','texture-compression-astc','texture-compression-etc2','texture-compression-bc'])
+  for (const [preferAstc, expected] of [
+    [true, ['timestamp-query','texture-compression-astc','texture-compression-bc']],
+    [false, ['timestamp-query','texture-compression-bc']],
+  ]) {
+    const requests = []
+    const gpu = {async requestAdapter() {
+      return {limits: availablePC, features, async requestDevice(d) {requests.push(d);return {limits:availablePC}}}
+    }}
+    await requestIslandDevice(gpu, {}, limits(17,16), preferAstc)
+    assert.deepEqual(requests[0].requiredFeatures, expected)
+  }
+  const requests = []
+  const gpu = {async requestAdapter() {
+    return {limits: availablePC, features, async requestDevice(d) {
+      requests.push(d)
+      if (d.requiredFeatures.includes('texture-compression-astc')) throw Error('ASTC denied')
+      return {limits:availablePC}
+    }}
+  }}
+  await requestIslandDevice(gpu, {}, limits(17,16), true)
+  assert.deepEqual(requests.map(r=>r.requiredFeatures), [
+    ['timestamp-query','texture-compression-astc','texture-compression-bc'],
+    ['timestamp-query','texture-compression-bc'],
+  ])
+})
