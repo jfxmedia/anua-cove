@@ -224,13 +224,6 @@ vec3 filmAt(vec2 p,vec2 v,float rate,float scale,float seed,vec4 paths,float pha
  if(beach<1.)film=mix(advect(p,v,rate,scale,seed),film,beach);
  return film;
 }
-vec2 filmBeads(vec2 p,vec2 travel,float rate,float clock,float pixel,vec4 paths,float phase,float beach){
- if(beach<=0.)return driftingBeads(p,travel,rate,clock,pixel);
- vec2 bubbles=mix(swashBead(p-paths.xy,clock,pixel),
-                  swashBead(p-paths.zw,clock,pixel),phase);
- if(beach<1.)bubbles=mix(driftingBeads(p,travel,rate,clock,pixel),bubbles,beach);
- return bubbles;
-}
 ${bubblePatchGLSL}
 // Only foamy pixels near the player read this sparse pair of rotations.
 // Their shorter radius measures how much of the original pattern is

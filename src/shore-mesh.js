@@ -172,6 +172,7 @@ export function shoreMesh(base, material, columns) {
     if (close && !edges.includes(2)) return false
     count = 0
     for (const tile of selected) {
+      tile.first = end
       for (let j = tile.start; j < tile.stop; j += 3) {
         const a = source[j],
           b = source[j + 1],
@@ -188,7 +189,27 @@ export function shoreMesh(base, material, columns) {
         else if (ca && !bc) divide(c, a, b, n)
         else divide(a, b, c, n)
       }
+      tile.end = end
     }
+    return true
+  }
+  // Subdivision stays inside each source triangle in XZ, and wire labels
+  // duplicate vertices without reordering indices. Leave extra vertical
+  // room for wakes and raised foam and a horizontal margin for rounding.
+  const testBox = new T.Box3()
+  const pad = new T.Vector3(.001, .3, .001)
+  function inView(tile) {
+    return eye.intersectsBox(testBox.copy(tile.box).expandByVector(pad))
+  }
+  function trim() {
+    // A single contiguous range keeps the index buffer resident across
+    // turns. Retain interior gaps and the original order for depth ties.
+    let first = 0, last = selected.length - 1
+    while (first <= last && !inView(selected[first])) first++
+    if (first > last) return false
+    while (last > first && !inView(selected[last])) last--
+    const start = selected[first].first
+    geometry.setDrawRange(start, selected[last].end - start)
     return true
   }
   let left, south, eye, far
@@ -250,7 +271,8 @@ export function shoreMesh(base, material, columns) {
       }
     }
     eye = view
-    mesh.visible = (near || !!origin) && !!ready && view.intersectsBox(bounds)
+    // The outer builder stitches fans across tiles and owns its full range.
+    mesh.visible = (near || !!origin) && !!ready && view.intersectsBox(bounds) && (far || trim())
     return mesh.visible ? outside : view
   }
   return { mesh, register, select }

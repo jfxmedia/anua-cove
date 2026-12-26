@@ -331,3 +331,51 @@ With the actual inactive game slots, the original and candidate matched
 on both repeated draws. Keep the zero-difference gate and repeat the
 reference against itself if this recurs. The origin of this variation is
 unresolved.
+
+## Sea bubble shading and refined shore visibility
+
+The film takes two staggered samples along a drifting current or two
+along the transported paths. Only the transition between them uses all
+four. Keep the drift reset, transported phase and final beach weight
+independent. The same procedural rim and centre function now runs in a
+loop over those samples. The translated WGSL has one call site for
+`swashBead` instead of four. The number of bubble evaluations at each
+pixel is unchanged. A driver can still unroll the loop.
+
+Following [Android shader analysis](https://developer.android.com/agi/frame-trace/shader-performance)
+(February 2026), measure the whole sea pass and check the actual coverage
+of each branch. In a [frozen replay](PLATFORMS.md#frozen-sea-raster-comparison)
+against v0.205 at 809 × 1465, Balanced, Adaptive, 4× MSAA and particle
+simulation off, the trapped-air branch evaluated beads on 30.2% of visible
+water pixels in close swash. No visible pixels used it in clear shallows.
+That view also timed faster, so the timing differences cannot be attributed
+to fewer bubble samples.
+
+With eight alternating pairs per view, median paired sea raster time
+fell 5.5% at the foam lip (14 of 16 faster across morning and noon),
+2.6% in close swash, 5.0% in clear shallows and 3.5% at runoff. Across
+all 40 pairs the median reduction was 4.1%, with 33 faster. Twenty
+interleaved reference-only pairs had a median difference of +1.4%.
+These are isolated Chromium SwiftShader timings. Device performance and
+sustained frame pacing remain unmeasured.
+
+The shader-only comparison matched all 30 pre-exposure RGBA8 composites
+across the five timed views and 25 other frames. Both computed bubble
+components also matched bit for bit in a separate 262,144-input probe
+of the translated shader functions. Keep the drifting, transported and
+mixed profiles in `tools/swash-front-check.mjs` independent of the camera.
+
+[Android render pass guidance](https://developer.android.com/agi/frame-trace/renderpasses)
+(February 2026) separates vertex binning from fragment shading. The
+refined shore mesh keeps all its shared edge subdivisions and changes
+only the first index and count of one contiguous draw. Trim whole tiles
+from either end outside the frustum, keeping extra displacement margin.
+Keep interior gaps, wire labels and depth order. The outer mesh stitches
+fans across tiles and retains its entire draw. Camera turns require no
+new index data.
+
+A geometry replay using full-density shore patches, seven poses, six
+camera headings, two aspect ratios and both wire settings retained
+2,909,472 of 3,520,608 submitted patch triangles. Distinct vertex indices
+per frame fell 17.8% in aggregate. These counts exclude the base ocean.
+The replay checked the swept bounds of every omitted triangle.

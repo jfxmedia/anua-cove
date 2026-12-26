@@ -277,9 +277,30 @@ export async function checkSwashFront(page) {
         value=vec4(rankGain(t,d),rankGain(t,d+vec2(1.,-2.)),
                    rankGain(t,vec2(1.,-2.)),drainageRank(.7,.7,t,vec4(0.,0.,1.,-2.)));
       }
+      if(k>=47){
+        // Independent reference for a drifting film, a transported film
+        // and the overlap. Cross both drift resets while the paths exchange.
+        float phase=float(i)/127.,rate=float(i)/32.,clock=2.7+phase;
+        float beach=k==47?0.:(k==48?1.:.2+.6*phase);
+        vec2 p=vec2(.013*float(i%16),.017*float(i/16)),travel=vec2(.11,-.07);
+        vec4 paths=vec4(.027,-.063,-.047,.086);
+        float u=fract(rate),v=fract(u+.5);
+        vec2 drift=mix(swashBead(p-travel*(u-.5),clock,.001),
+                       swashBead(p-travel*(v-.5)+vec2(.34,.7),clock,.001),abs(2.*u-1.));
+        vec2 carried=mix(swashBead(p-paths.xy,clock,.001),swashBead(p-paths.zw,clock,.001),phase);
+        value=vec4(mix(drift,carried,beach),filmBeads(p,travel,rate,clock,.001,paths,phase,beach));
+      }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 47)
+  const rows = await readProfiles(page, shader, 50)
+  for (const row of rows.slice(47)) {
+    assert(row.some((v, i) => i % 4 === 0 && v > .25), 'missing reference rims')
+    assert(row.some((v, i) => i % 4 === 1 && v > .25), 'missing reference centres')
+    for (let i = 0; i < row.length; i += 4) {
+      assert(Math.abs(row[i] - row[i + 2]) < 1e-6, 'bubble rim changed')
+      assert(Math.abs(row[i + 1] - row[i + 3]) < 1e-6, 'bubble centre changed')
+    }
+  }
   for (let i = 0; i < 128; i++) {
     const [rank, wrapped, repeat, single] = rows[46].slice(4 * i, 4 * i + 4)
     const phase = i / 127, d2 = .0625 ** 2

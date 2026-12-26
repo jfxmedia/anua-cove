@@ -241,11 +241,35 @@ float filmExposure(float face,float rise,vec2 slope,vec2 velocity){
 
 ${filmShapeGLSL}
 
-// Two staggered drifts keep the cells moving through a reset.
-vec2 driftingBeads(vec2 p,vec2 travel,float phase,float clock,float pixelWidth){
- float u=fract(phase),v=fract(u+.5);
- return mix(swashBead(p-travel*(u-.5),clock,pixelWidth),
-            swashBead(p-travel*(v-.5)+vec2(.34,.7),clock,pixelWidth),abs(2.*u-1.));
+// Keep one copy of the procedural bead calculation for both backtraces.
+// Only a partial beach weight needs the transported pair and the drifting
+// pair. Each keeps its own clock and the original order of interpolation.
+vec2 filmBeads(vec2 p,vec2 travel,float rate,float clock,float pixel,vec4 paths,float phase,float beach){
+ vec2 result=vec2(0.);
+ for(int tap=0;tap<2;tap++){
+   vec2 a,b;
+   float ratio=phase;
+   if(beach<=0. || tap>0){
+     // Stagger the drifts so each trace resets while hidden.
+     float u=fract(rate),v=fract(u+.5);
+     a=p-travel*(u-.5);
+     b=p-travel*(v-.5)+vec2(.34,.7);
+     ratio=abs(2.*u-1.);
+   }else{
+     a=p-paths.xy;
+     b=p-paths.zw;
+   }
+   vec2 first=vec2(0.),pair=vec2(0.);
+   for(int side=0;side<2;side++){
+     vec2 r=swashBead(side==0?a:b,clock,pixel);
+     if(side==0)first=r;
+     else pair=mix(first,r,ratio);
+   }
+   if(tap==1)return mix(pair,result,beach);
+   result=pair;
+   if(beach<=0. || beach>=1.)break;
+ }
+ return result;
 }
 
 // Estimate distance to the bank from the local bed slope, or use the
