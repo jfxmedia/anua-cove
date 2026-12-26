@@ -152,6 +152,23 @@ test('WebGPU slides visible tiles, skips resident indices and forgets stale suff
     assert.equal(draw([[3240, 9], ...runs.slice(1)]), 9)
     assert.equal(draw([[3240, 9], [3300, 6]]), 0)
     assert.equal(draw([[3240, 9], [3300, 6], [7101, 45]]), 45)
+    // Grow through both ends of a resident run. Its middle remains in
+    // place, while the second run has to slide to make room.
+    draw([[300, 1500], [4002, 30]])
+    assert.equal(draw([[210, 1800], [4002, 30]]), 330)
+    assert.equal(draw([[210, 1911], [4002, 30]]), 141)
+    assert.equal(draw([[180, 1941], [4002, 30]]), 30)
+    // Merge two ranges and keep the larger intersection. A small gap
+    // inside one chunk should never force a second workgroup.
+    assert.equal(draw([[180, 3852], [5001, 6]]), 1917)
+    draw([[210, 90], [501, 15]])
+    assert.equal(draw([[180, 150], [501, 15]]), 150)
+    // Occupy every run slot. Early gathers can overwrite already consumed
+    // candidates, while the last run must still be reused at its offset.
+    const packed = Array.from({ length: 12 }, (_, i) => [i * 90, 36])
+    draw(packed)
+    const shifted = packed.map(([start, count], i) => [i < 11 ? start + 45 : start, count])
+    assert.equal(draw(shifted), 11 * 36)
     // Exercise alternating views, subsets of previous runs and near-full
     // buffers where a matching range would move the draw out of bounds.
     for (let mask = 3; mask < 256; mask++) {

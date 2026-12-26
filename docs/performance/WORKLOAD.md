@@ -242,3 +242,50 @@ state hashes were retained. Combined basin mean ms/frame changed
 34.69→28.64, 36.58→33.21, 31.36→24.72. The whole-run mean is noisy;
 these results support the isolated work savings, not a physical S26 FPS
 claim. No change to the render shader or visual detail.
+
+## Sea impact selection and visible index reuse
+
+[Android's shader profiling guide](https://developer.android.com/agi/frame-trace/shader-performance)
+recommends measuring repeated computation and branch cost. The sea used to
+check seven impact ages per fragment. The clock and effect switches are
+uniform across both sea meshes. Select contributing slots once per view in
+original order, matching the shader's f32 clock subtraction. A ring lasts
+0.34 s, a plankton flash 0.78 s and suspended fines at most 2.52 s.
+The first packed cloud's spare w component carries the loop count. Only
+the sea draw sees this list. The caustics, wakes and drifting plumes keep
+their original slots and timestamps.
+
+For a [frozen comparison](PLATFORMS.md#frozen-sea-raster-comparison), use
+the new build as the candidate. Its unused event slots have expired
+timestamps so an older fixed-length reference shader can read them safely.
+For a change to the selection rules, also compare against the original
+seven unpacked events and plumes at **each** ocean uniform offset. Check
+daytime rings, glow after sunset, particle toggles, slot wrap and retreat.
+A shared packed list alone could hide an incorrectly dropped event.
+
+The visible tile planner can keep the middle of a growing or merged run
+at its previous destination. It gathers the uncovered ends only when they
+fit the original span budget. On a 28-view camera replay with six moving
+samples per view, WebGPU readback matched all 325,883,508 source indices
+across Balanced and Full. Compared with v0.203, copied indices fell 12.4%
+and 17.2% respectively. Workgroups fell 6.1% and 9.8%. Three of the 336
+frames copied more indices as the preferred offset changed. CPU planning
+cost rose about 0.003–0.004 ms per frame in the isolated median. Neither
+the draw order nor the number of dispatches changed.
+
+In an alternating Chromium SwiftShader replay at 809 × 1465, Balanced,
+Adaptive and 4× MSAA, median paired sea raster time fell 4.4% with zero
+or two active impacts (22 of 24 pairs faster). With all seven slots active
+it rose 0.6% (6 of 18 pairs faster). These are isolated software measurements.
+Use the same water-detail route on hardware for frame pacing and thermal
+behavior. The 17-frame foot-contact sequence matched the v0.203 sea
+composite byte for byte across both effects profiles, including night glow,
+slot reuse and particle toggles.
+
+At runoff, a synthetic inactive-slot comparison differed by one level in
+one RGBA8 channel. Repeating the original shader on identical input also
+varied by one level across up to three channels on two adjacent pixels.
+With the actual inactive game slots, the original and candidate matched
+on both repeated draws. Keep the zero-difference gate and repeat the
+reference against itself if this recurs. The origin of this variation is
+unresolved.

@@ -2,12 +2,21 @@
 // residentTiles can shift as a camera moves or we switch to a shadow view.
 // Slide firstIndex to keep matching runs in place, then gather just the gaps.
 const chunk = 1024
+
+function gather(table, n, start, dst, count) {
+  for (let j = 0; j < count; j += chunk) {
+    table[n++] = start + j
+    table[n++] = dst + j
+    table[n++] = Math.min(chunk, count - j)
+  }
+  return n
+}
+
 export function tilePlan(mesh) {
   const { array } = mesh.geometry.index
   const starts = mesh._multiDrawStarts,
     counts = mesh._multiDrawCounts
   const previous = new Uint32Array(starts.length * 3) // source, end, destination
-  const anchors = new Int32Array(starts.length)
   const table = new Uint32Array((starts.length + Math.ceil(array.length / chunk)) * 3)
   let used = 0
 
@@ -19,46 +28,70 @@ export function tilePlan(mesh) {
     const space = capacity - mesh.geometry.drawRange.count
     // Center a cold fill, leaving room for growth in either direction.
     let first = Math.floor(space / 6) * 3
+    // Stage one candidate per run at the end of the existing span table.
+    // The first i runs emit at most i + ceil(array.length / chunk) spans,
+    // so writing from the front never reaches an unread candidate.
+    const pending = table.length - 3 * runs
     let prev = 0,
       output = 0,
       best = 0,
-      streak = 0
+      streak = 0,
+      last = -1
     for (let i = 0; i < runs; i++) {
       const start = starts[i] / array.BYTES_PER_ELEMENT
       const count = counts[i]
+      const end = start + count
       while (prev < used && previous[prev + 1] <= start) prev += 3
-      let anchor = -1
-      if (prev < used && previous[prev] <= start && start + count <= previous[prev + 1]) {
-        const base = previous[prev + 2] + (start - previous[prev]) - output
-        if (base >= 0 && base <= space) anchor = base
+      // A turn may extend, shrink or merge visible runs. Retain the
+      // largest resident intersection that fits the new draw.
+      const slot = pending + i * 3
+      let longest = 0,
+        anchor = -1
+      for (let k = prev; k < used && previous[k] < end; k += 3) {
+        const base = previous[k + 2] + (start - previous[k]) - output
+        if (base < 0 || base > space) continue
+        const left = Math.max(0, previous[k] - start)
+        const right = Math.max(0, end - previous[k + 1])
+        const overlap = count - left - right
+        if (overlap <= longest) continue
+        // Splitting a run must never cost an extra table entry.
+        if (
+          left && right &&
+          Math.ceil(left / chunk) + Math.ceil(right / chunk) > Math.ceil(count / chunk)
+        ) continue
+        longest = overlap
+        anchor = base
+        table[slot + 1] = left
+        table[slot + 2] = count - right
       }
-      anchors[i] = anchor
-      // Choose the longest consecutive group with the same required offset.
-      streak = i && anchors[i - 1] === anchor ? streak + count : count
-      if (anchor >= 0 && streak > best) {
+      table[slot] = anchor + 1 // zero means no reusable intersection
+      // Slide the draw to keep the longest streak sharing one offset.
+      streak = anchor === last ? streak + longest : longest
+      last = anchor
+      if (streak > best) {
         best = streak
         first = anchor
       }
       output += count
     }
 
+    used = 0
     let dst = first,
       n = 0
-    used = 0
     for (let i = 0; i < runs; i++) {
       const start = starts[i] / array.BYTES_PER_ELEMENT
       const count = counts[i]
       previous[used++] = start
       previous[used++] = start + count
       previous[used++] = dst
-      // Only a proven match can skip work. Forget any older suffix on shrink.
-      if (anchors[i] !== first) {
-        for (let j = 0; j < count; j += chunk) {
-          table[n++] = start + j
-          table[n++] = dst + j
-          table[n++] = Math.min(chunk, count - j)
-        }
-      }
+      // A resident interval is safe only at its original destination.
+      const slot = pending + i * 3
+      if (table[slot] === first + 1) {
+        const left = table[slot + 1],
+          resume = table[slot + 2]
+        if (left) n = gather(table, n, start, dst, left)
+        if (resume < count) n = gather(table, n, start + resume, dst + resume, count - resume)
+      } else n = gather(table, n, start, dst, count)
       dst += count
     }
     return { first, groups: n / 3 }
