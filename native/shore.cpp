@@ -257,118 +257,167 @@ extern "C" int integrate(int w,int n,double dt,double dx,
         next[i]=d;mass[i]=d*c[i];qx[i]=d*u[i];qz[i]=d*v[i];
         i++;
     }
+    // The open boundaries can force velocity or tracer even at zero depth.
+    // Trim only pairs with all four fields exactly zero. Keep the full
+    // pre-step head above for contact, foam and rise on the dry banks.
+    struct Span {
+        int first,end;
+        void include(Span other) {
+            if(other.first<first)first=other.first;
+            if(other.end>end)end=other.end;
+        }
+    };
+    constexpr int capacity=160; // The largest island basin has 140 rows.
+    Span active[capacity];
+    const int rows=w>0?n/w:0;
+    const auto empty=[&](int at){
+        const auto pair=[&](const double* p){return wasm_v128_load(p+at);};
+        return !wasm_v128_any_true(wasm_v128_or(
+            wasm_v128_or(pair(depth),pair(c)),wasm_v128_or(pair(u),pair(v))));
+    };
+    if(rows<=capacity){
+        for(int row=0;row<rows;row++){
+            const int base=row*w;
+            int first=0,end=w;
+            while(first+1<end && empty(base+first))first+=2;
+            while(first+1<end && empty(base+end-2))end-=2;
+            active[row]={first,first==w?0:end};
+        }
+    }
+    // A taller grid simply runs the full sweep. No persistent mask or
+    // previous-step bounds to invalidate on a reset, move or worker reply.
+    const auto span=[&](int row){return rows<=capacity?active[row]:Span{0,w};};
     for(int axis=0;axis<2;axis++){
         const int offset=axis?w:1;
         const double* normal=axis?v:u;
         const double* tangent=axis?u:v;
         double* qn=axis?qz:qx;
         double* qt=axis?qx:qz;
-        int rowEnd=w;
-        for(int a=0,b=offset;b<n;++a,++b){
-            if(!axis && b==rowEnd){ rowEnd+=w; continue; }
-            if(depth[a]+depth[b]==0)continue;
-            if(b+1<n && (axis ? w>1 : b+1<rowEnd)){
-                const Pair sill=larger(readPair(bed+a),readPair(bed+b));
-                const Pair l=readPair(head+a)-sill, r=readPair(head+b)-sill;
-                if(wasm_i64x2_all_true((v128_t)(smaller(l,r)>1e-6))){
-                    const Pair ul=readPair(normal+a),ur=readPair(normal+b);
-                    const Pair cl=root(g*l),cr=root(g*r),zero={0,0},limit={maxSpeed,maxSpeed};
-                    Pair f,adv,lp,rp;
-                    if(surf){
-                        const Pair back=smaller(limit,larger(zero,larger(cl-ul,cr-ur)));
-                        const Pair ahead=smaller(limit,larger(zero,larger(cr+ur,cl+ul)));
-                        const Pair scale=lambda/(ahead+back);
-                        const Pair fl=scale*ahead*l*(ul+back),fr=scale*back*r*(ur-ahead);
-                        f=fl+fr;
-                        adv=fl*ul+fr*ur;
-                        const Pair pressure=.5*g*scale*(r*r-l*l);
-                        lp=back*pressure;
-                        rp=ahead*pressure;
-                    }else{
-                        const Pair s=smaller(limit,larger(magnitude(ul)+cl,magnitude(ur)+cr));
-                        f=.5*lambda*(l*(ul+s)+r*(ur-s));
-                        adv=.5*lambda*(l*ul*(ul+s)+r*ur*(ur-s));
-                        lp=rp=.25*g*lambda*(r*r-l*l);
+        // Visit both faces of each active cell, including a dry neighbour
+        // that can flood or reflect momentum. Keep the original face order.
+        for(int row=0;row<rows-axis;row++){
+            Span range=span(row);
+            if(axis)range.include(span(row+1));
+            else {
+                if(range.first>0)--range.first;
+                if(range.end==w)--range.end;
+            }
+            const int end=row*w+range.end;
+            for(int a=row*w+range.first,b=a+offset;a<end;++a,++b){
+                if(depth[a]+depth[b]==0)continue;
+                if(a+1<end){
+                    const Pair sill=larger(readPair(bed+a),readPair(bed+b));
+                    const Pair l=readPair(head+a)-sill, r=readPair(head+b)-sill;
+                    if(wasm_i64x2_all_true((v128_t)(smaller(l,r)>1e-6))){
+                        const Pair ul=readPair(normal+a),ur=readPair(normal+b);
+                        const Pair cl=root(g*l),cr=root(g*r),zero={0,0},limit={maxSpeed,maxSpeed};
+                        Pair f,adv,lp,rp;
+                        if(surf){
+                            const Pair back=smaller(limit,larger(zero,larger(cl-ul,cr-ur)));
+                            const Pair ahead=smaller(limit,larger(zero,larger(cr+ur,cl+ul)));
+                            const Pair scale=lambda/(ahead+back);
+                            const Pair fl=scale*ahead*l*(ul+back),fr=scale*back*r*(ur-ahead);
+                            f=fl+fr;
+                            adv=fl*ul+fr*ur;
+                            const Pair pressure=.5*g*scale*(r*r-l*l);
+                            lp=back*pressure;
+                            rp=ahead*pressure;
+                        }else{
+                            const Pair s=smaller(limit,larger(magnitude(ul)+cl,magnitude(ur)+cr));
+                            f=.5*lambda*(l*(ul+s)+r*(ur-s));
+                            adv=.5*lambda*(l*ul*(ul+s)+r*ur*(ur-s));
+                            lp=rp=.25*g*lambda*(r*r-l*l);
+                        }
+                        const auto donor=[&](const double* p) -> Pair {
+                            return (Pair)wasm_v128_bitselect(wasm_v128_load(p+a),wasm_v128_load(p+b),
+                                                             (v128_t)(f>=zero));
+                        };
+                        const Pair dye=f*donor(c),ft=f*donor(tangent);
+                        fluxPair(next+a,next+b,f,f,axis);
+                        fluxPair(mass+a,mass+b,dye,dye,axis);
+                        fluxPair(qt+a,qt+b,ft,ft,axis);
+                        fluxPair(qn+a,qn+b,adv+lp,adv-rp,axis);
+                        ++a; ++b;
+                        continue;
                     }
-                    const auto donor=[&](const double* p) -> Pair {
-                        return (Pair)wasm_v128_bitselect(wasm_v128_load(p+a),wasm_v128_load(p+b),
-                                                         (v128_t)(f>=zero));
-                    };
-                    const Pair dye=f*donor(c),ft=f*donor(tangent);
-                    fluxPair(next+a,next+b,f,f,axis);
-                    fluxPair(mass+a,mass+b,dye,dye,axis);
-                    fluxPair(qt+a,qt+b,ft,ft,axis);
-                    fluxPair(qn+a,qn+b,adv+lp,adv-rp,axis);
-                    ++a; ++b;
+                }
+                const double sill=hi(bed[a],bed[b]);
+                const double l=hi(0,head[a]-sill),r=hi(0,head[b]-sill);
+                const double ul=normal[a],ur=normal[b];
+                if(l+r<=1e-6){
+                    // Only a reflecting wall uses the unreconstructed speed.
+                    if(ul>0)qn[a]-=lambda*ul*depth[a]*(ul+__builtin_sqrt(g*depth[a]));
+                    if(ur<0)qn[b]-=lambda*ur*depth[b]*(__builtin_sqrt(g*depth[b])-ur);
                     continue;
                 }
+                const double cl=__builtin_sqrt(g*l),cr=__builtin_sqrt(g*r);
+                double f,adv,leftPressure,rightPressure;
+                if(surf){
+                    // HLL signal bounds, including the dry-bed rarefaction.
+                    const double back=lo(maxSpeed,hi(0,hi(l?cl-ul:2*cr-ur,r?cr-ur:0)));
+                    const double ahead=lo(maxSpeed,hi(0,hi(r?cr+ur:2*cl+ul,l?cl+ul:0)));
+                    const double scale=lambda/(ahead+back);
+                    const double fromLeft=scale*ahead*l*(ul+back);
+                    const double fromRight=scale*back*r*(ur-ahead);
+                    f=fromLeft+fromRight;
+                    adv=fromLeft*ul+fromRight*ur;
+                    const double pressure=.5*g*scale*(r*r-l*l);
+                    leftPressure=back*pressure;
+                    rightPressure=ahead*pressure;
+                }else{
+                    const double s=lo(maxSpeed,hi(absd(ul)+cl,absd(ur)+cr));
+                    f=.5*lambda*(l*(ul+s)+r*(ur-s));
+                    adv=.5*lambda*(l*ul*(ul+s)+r*ur*(ur-s));
+                    leftPressure=rightPressure=.25*g*lambda*(r*r-l*l);
+                }
+                const int donor=f>=0?a:b;
+                const double ft=f*tangent[donor],dye=f*c[donor];
+                next[a]-=f;next[b]+=f;mass[a]-=dye;mass[b]+=dye;qt[a]-=ft;qt[b]+=ft;
+                qn[a]-=adv+leftPressure;qn[b]+=adv-rightPressure;
             }
-            const double sill=hi(bed[a],bed[b]);
-            const double l=hi(0,head[a]-sill),r=hi(0,head[b]-sill);
-            const double ul=normal[a],ur=normal[b];
-            if(l+r<=1e-6){
-                // Only a reflecting wall uses the unreconstructed speed.
-                if(ul>0)qn[a]-=lambda*ul*depth[a]*(ul+__builtin_sqrt(g*depth[a]));
-                if(ur<0)qn[b]-=lambda*ur*depth[b]*(__builtin_sqrt(g*depth[b])-ur);
-                continue;
-            }
-            const double cl=__builtin_sqrt(g*l),cr=__builtin_sqrt(g*r);
-            double f,adv,leftPressure,rightPressure;
-            if(surf){
-                // HLL signal bounds, including the dry-bed rarefaction.
-                const double back=lo(maxSpeed,hi(0,hi(l?cl-ul:2*cr-ur,r?cr-ur:0)));
-                const double ahead=lo(maxSpeed,hi(0,hi(r?cr+ur:2*cl+ul,l?cl+ul:0)));
-                const double scale=lambda/(ahead+back);
-                const double fromLeft=scale*ahead*l*(ul+back);
-                const double fromRight=scale*back*r*(ur-ahead);
-                f=fromLeft+fromRight;
-                adv=fromLeft*ul+fromRight*ur;
-                const double pressure=.5*g*scale*(r*r-l*l);
-                leftPressure=back*pressure;
-                rightPressure=ahead*pressure;
-            }else{
-                const double s=lo(maxSpeed,hi(absd(ul)+cl,absd(ur)+cr));
-                f=.5*lambda*(l*(ul+s)+r*(ur-s));
-                adv=.5*lambda*(l*ul*(ul+s)+r*ur*(ur-s));
-                leftPressure=rightPressure=.25*g*lambda*(r*r-l*l);
-            }
-            const int donor=f>=0?a:b;
-            const double ft=f*tangent[donor],dye=f*c[donor];
-            next[a]-=f;next[b]+=f;mass[a]-=dye;mass[b]+=dye;qt[a]-=ft;qt[b]+=ft;
-            qn[a]-=adv+leftPressure;qn[b]+=adv-rightPressure;
         }
     }
-    for(int i=0;i<n;i++){
-        // Interior pairs share the constant drag law. Leave thin sheets,
-        // dry cells and the speed limiter to the scalar path.
-        if(i+1<n){
-            const Pair d=readPair(next+i);
-            if(wasm_i64x2_all_true((v128_t)(d>(surf?.055:1e-6)))){
-                const Pair a=readPair(qx+i)/d,b=readPair(qz+i)/d,vel=root(a*a+b*b);
-                const Pair floor={.002,.002},zero={0,0};
-                const Pair scale=1./(1.+dt*(.092+(.021*vel)/larger(floor,d)));
-                if(!wasm_v128_any_true((v128_t)(vel*scale>cap))){
-                    wasm_v128_store(depth+i,(v128_t)d);
-                    wasm_v128_store(c+i,(v128_t)larger(zero,readPair(mass+i)/d));
-                    wasm_v128_store(u+i,(v128_t)(a*scale));
-                    wasm_v128_store(v+i,(v128_t)(b*scale));
-                    ++i;
-                    continue;
+    // Fluxes use the original depths, so only direct neighbours can
+    // change during this substep. Recompute the spans on the next one.
+    for(int row=0;row<rows;row++){
+        Span range=span(row);
+        if(range.first>0)--range.first;
+        if(range.end<w)++range.end;
+        if(row>0)range.include(span(row-1));
+        if(row+1<rows)range.include(span(row+1));
+        const int end=row*w+range.end;
+        for(int i=row*w+range.first;i<end;i++){
+            // Interior pairs share the constant drag law. Leave thin sheets,
+            // dry cells and the speed limiter to the scalar path.
+            if(i+1<end){
+                const Pair d=readPair(next+i);
+                if(wasm_i64x2_all_true((v128_t)(d>(surf?.055:1e-6)))){
+                    const Pair a=readPair(qx+i)/d,b=readPair(qz+i)/d,vel=root(a*a+b*b);
+                    const Pair floor={.002,.002},zero={0,0};
+                    const Pair scale=1./(1.+dt*(.092+(.021*vel)/larger(floor,d)));
+                    if(!wasm_v128_any_true((v128_t)(vel*scale>cap))){
+                        wasm_v128_store(depth+i,(v128_t)d);
+                        wasm_v128_store(c+i,(v128_t)larger(zero,readPair(mass+i)/d));
+                        wasm_v128_store(u+i,(v128_t)(a*scale));
+                        wasm_v128_store(v+i,(v128_t)(b*scale));
+                        ++i;
+                        continue;
+                    }
                 }
             }
+            const double d=depth[i]=hi(0,next[i]);
+            c[i]=d>0?hi(0,mass[i]/d):0;
+            if(d<=1e-6){u[i]=v[i]=0;continue;}
+            const double a=qx[i]/d,b=qz[i]/d,vel=__builtin_sqrt(a*a+b*b);
+            double drag=.021;
+            if(surf && d<.055 && bed[i]>-.08){
+                const double rise=(d+bed[i]-head[i])/dt;
+                drag-=.013*smooth(0,.045,rise)*(1-smooth(.018,.055,d));
+            }
+            double scale=1/(1+dt*(.092+(drag*vel)/hi(.002,d)));
+            if(vel*scale>cap){scale=cap/vel;limited++;}
+            u[i]=a*scale;v[i]=b*scale;
         }
-        const double d=depth[i]=hi(0,next[i]);
-        c[i]=d>0?hi(0,mass[i]/d):0;
-        if(d<=1e-6){u[i]=v[i]=0;continue;}
-        const double a=qx[i]/d,b=qz[i]/d,vel=__builtin_sqrt(a*a+b*b);
-        double drag=.021;
-        if(surf && d<.055 && bed[i]>-.08){
-            const double rise=(d+bed[i]-head[i])/dt;
-            drag-=.013*smooth(0,.045,rise)*(1-smooth(.018,.055,d));
-        }
-        double scale=1/(1+dt*(.092+(drag*vel)/hi(.002,d)));
-        if(vel*scale>cap){scale=cap/vel;limited++;}
-        u[i]=a*scale;v[i]=b*scale;
     }
     return limited;
 }
