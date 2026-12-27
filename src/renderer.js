@@ -191,6 +191,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     effects = Object.hasOwn(effectScales, preset) ? effectScales[preset] : effectScales.full
     u.reducedEffects.value = effects !== effectScales.full
     projection.phoneEffects.value = handheld && u.reducedEffects.value
+    base.orderFoliage = projection.phoneEffects.value && samples === 4
     if (renderer.domElement.width !== outputWidth || renderer.domElement.height !== outputHeight)
       renderer.setSize(outputWidth, outputHeight, false)
     projection.size.value.set(width, height)

@@ -10,6 +10,24 @@ import { geometryBuffers, parameters } from './buffers.js'
 import { materialPipelines } from './pipelines.js'
 import { requestIslandDevice } from './texture-limits.js'
 
+function order(a, b) {
+  return (
+    Number(a.material.transparent) - Number(b.material.transparent) ||
+    a.renderOrder - b.renderOrder ||
+    a.material.id - b.material.id ||
+    a.id - b.id
+  )
+}
+
+// Draw soft understory after the grass and other opaque surfaces. A
+// fixed group avoids order changes as the lens moves through the leaves.
+// Keep explicit layers, transparent draws and ties in their original order.
+export function foliageOrder(a, b) {
+  if (a.material.transparent || b.material.transparent || a.renderOrder !== b.renderOrder)
+    return order(a, b)
+  return (a.material.defines?.SOFT || 0) - (b.material.defines?.SOFT || 0) || order(a, b)
+}
+
 export async function prepareGpuRenderer(canvas, onError, highPerformance = false, seaProfile = null, preferAstc = false) {
   const gpu = await requestIslandDevice(
     navigator.gpu,
@@ -94,14 +112,6 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
     if (o.frustumCulled && !frustum.intersectsObject(o)) return
     draws.push(o)
   }
-  function order(a, b) {
-    return (
-      Number(a.material.transparent) - Number(b.material.transparent) ||
-      a.renderOrder - b.renderOrder ||
-      a.material.id - b.material.id ||
-      a.id - b.id
-    )
-  }
   function render(scene, camera, detail) {
     if (failure) throw failure
     if (scene.matrixWorldAutoUpdate) scene.updateMatrixWorld()
@@ -115,7 +125,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
     draws.length = 0
     layers = camera.layers
     scene.traverseVisible(collect)
-    draws.sort(order)
+    draws.sort(target?.orderFoliage ? foliageOrder : order)
     const out = target
       ? images.target(target)
       : {
@@ -140,6 +150,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
       colorAttachments: out.colors,
       depthStencilAttachment: out.depth,
     })
+    uniforms.beginPass()
     let pipeline
     for (const mesh of draws) pipeline = materials.draw(pass, mesh, out, builtins, stats, pipeline)
     pass.end()

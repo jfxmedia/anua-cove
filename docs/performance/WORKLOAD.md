@@ -542,3 +542,51 @@ common excluding plane for all three corners including wind. No omission
 contained an active hinge. Shadow and mirror selections matched. A
 separate WebGPU readback checked 38,030,175 indices using deterministic
 source values and sampled ranges from Brush and Fast turns.
+
+### Foliage draw order and shared surface uniforms
+
+In the handheld Balanced and Economy main view with 4× MSAA, draw
+soft understory after other opaque scenery at the same render order.
+Keep material and mesh order within each group. A fixed group avoids
+distance-based order changes during turns. Transparent draws, Full
+effects, desktop, single-sample, mirror and shadow passes retain their
+original order.
+
+Use the additive coverage method above with a second channel for
+alpha-to-coverage materials. Keep the original shader alpha in both
+runs. Compare with `e7a87fe` on Chromium SwiftShader at 809 × 1465,
+Balanced, 4× MSAA, noon and simulation time 3 s.
+
+| Eye x, z, yaw, pitch | All passing scenery writes | Alpha-to-coverage writes |
+| --- | ---: | ---: |
+| −0.70, 20.66, 0, −0.30 | −4.67% | −11.85% |
+| 5.82, 1.75, 2.8, −0.23 | −0.46% | −1.57% |
+
+Passing writes include partially covered edges. They cannot measure
+early rejection, shader invocations or bandwidth. Without instrumentation
+all four depth samples matched at every pixel. At equal depth the last
+surface can change. Two resolved scenery pixels differed in Brush and
+five in the turn, with maximum differences of 13/255 RGB and 61/255
+alpha across the two views. Moving palm fronds too increased the turn
+differences to 25 pixels. Putting blades ahead of terrain regressed one
+turn timing in a separate 315 × 570 sweep. Keep both groups in place.
+
+The CPU comparison isolates uniform reuse at 315 × 570. Replay
+the original sorted draw lists from those two views through material and parameter preparation. Use the compiled
+shader catalogue and live uniforms, with geometry and device calls
+stubbed out. Compare the full block at each draw's dynamic offset.
+Camera and shadow draws have independent lifetimes, including inside
+one command submission. Skinned draws retain individual blocks.
+
+| Draw list | Uniform bytes before → after | Bind-group calls before → after |
+| --- | ---: | ---: |
+| Brush camera | 90,880 → 23,296 | 90 → 42 |
+| Brush moving shadows | 7,936 → 2,560 | 31 → 14 |
+| Turn camera | 103,424 → 18,432 | 102 → 35 |
+| Turn moving shadows | 9,728 → 3,072 | 38 → 16 |
+
+The camera and shadow replays matched all 261 uniform blocks. Each
+draw still checks textures for uploads. Skip a bind only if the active
+pipeline, group and dynamic offset match in the same pass. These
+measurements isolate preparation and coverage. Check sustained frame
+pacing and leaf intersections separately on hardware.
