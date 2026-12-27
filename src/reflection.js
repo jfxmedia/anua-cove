@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { channelWeight, ease, head, hollow } from './spring-layout.js'
+import { islandLayout } from './probe-layout.js'
 
 // Use one planar view. Keep its elevation quiet during individual waves
 // and when orbiting. On the banks, blend gradually back to the sea plane.
@@ -70,6 +71,26 @@ export function refreshMirror(
   )
 }
 
+// Only the broad shelter and the horizontal direction of openings are
+// needed outside the mirror. Use the same metre probes as wet ground,
+// sampled once per vertex on both the base grid and the refined shore.
+const { origin, pitch, nx, nz, ny } = islandLayout
+export const waterShelterGLSL = `
+uniform highp sampler3D islandSky;
+vec3 waterShelter(vec3 p){
+ vec3 at=(p.xzy+vec3(0.,0.,.17)-vec3(${origin.join(',')}))/${pitch.toFixed(1)};
+ vec3 uv=(at+.5)/vec3(${nx}.,${nz}.,${ny}.);
+ vec2 edge=abs(2.*uv.xy-1.);
+ float support=1.-smoothstep(.87,1.,max(edge.x,edge.y));
+ if(support<=0.)return vec3(0.);
+ vec3 sky=textureLod(islandSky,uv,0.).rgb;
+ // Complement of the wet film's directional sky access. Fade out
+ // in open water where the missing rays already have a sky horizon.
+ float enclosed=1.-smoothstep(.32,.68,sky.r);
+ return support*enclosed*vec3(.94*(1.-sky.r),vec2(128./255.)-sky.gb);
+}
+`
+
 export const reflectionGLSL = `
 // The mirror's otherwise unused alpha stores z / (z + 8). Sky has a=1.
 // Start at the actual surface and project the reflected world ray in
@@ -80,7 +101,7 @@ export const reflectionGLSL = `
 // from the resting plane. In the shallow handheld film, fade toward that
 // valid origin when the estimated hit has incompatible encoded depth.
 // Reuse both RGBA reads; preserve the ray path in consistent water, and
-// preserve the previous mirror-border sky fallback and ground shader.
+// return confidence separately so each surface can fill the mirror border.
 vec4 coastReflection(sampler2D source,mat4 vp,vec3 p,vec3 ray,float lod,float guard){
  vec4 start=vp*vec4(p,1.);
  vec4 dir=vp*vec4(ray,0.);
