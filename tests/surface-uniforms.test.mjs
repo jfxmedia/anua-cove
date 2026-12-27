@@ -115,8 +115,10 @@ test('shadow materials still distinguish different local fields and slot positio
 test('phone scenery preserves explicit order, transparent draws and ties inside each foliage group', () => {
   const surface = (id, ...flags) => new T.Mesh(undefined,
     makeSurface({ multisample: { value: true } }, {}, id, flags))
+  const offshore = surface('earth', 'CANOPY')
   const palm = surface('frond', 'FOLIAGE', 'FROND')
   const fern = surface('fern', 'FOLIAGE', 'SOFT')
+  const inland = surface('earth', 'CANOPY', 'DISTANT')
   const tree = surface('tree', 'WOOD')
   const other = new T.Mesh(undefined, tree.material)
   const crown = surface('pachira', 'FOLIAGE', 'COMPOUND')
@@ -126,8 +128,8 @@ test('phone scenery preserves explicit order, transparent draws and ties inside 
   const mist = surface('mist', 'SOFT')
   const spray = surface('spray', 'BLADE')
   mist.material.transparent = spray.material.transparent = true
-  const list = [spray, mist, sky, fern, palm, other, blade, crown, tree]
-  const expected = [palm, tree, other, crown, blade, fern, sky, mist, spray]
+  const list = [spray, mist, sky, inland, fern, palm, other, offshore, blade, crown, tree]
+  const expected = [palm, tree, other, crown, blade, fern, offshore, inland, sky, mist, spray]
   assert.deepEqual(list.sort(foliageOrder).map(m => m.id), expected.map(m => m.id))
   assert.equal(fern.material.alphaToCoverage, true)
   assert.equal(blade.material.alphaToCoverage, true)

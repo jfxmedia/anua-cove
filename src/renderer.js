@@ -136,6 +136,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     supportsTileBatches(renderer),
     renderer.instanceBatches,
     terrainBlocks,
+    handheld,
   )
   // Install after static visibility indexing so the moving chips keep their transforms.
   const grit = rockGrit(
