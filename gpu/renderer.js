@@ -19,13 +19,18 @@ function order(a, b) {
   )
 }
 
-// Draw soft understory after the grass and other opaque surfaces. A
-// fixed group avoids order changes as the lens moves through the leaves.
-// Keep explicit layers, transparent draws and ties in their original order.
+// Leave distant canopy cards until after the dense foreground. Only
+// samples actually covered by nearer surfaces can hide a card, including
+// at moving alpha-to-coverage edges. Keep a fixed order through turns.
+function foliageGroup(mesh) {
+  const flags = mesh.material.defines
+  return flags?.CANOPY ? 2 : flags?.SOFT ? 1 : 0
+}
+
 export function foliageOrder(a, b) {
   if (a.material.transparent || b.material.transparent || a.renderOrder !== b.renderOrder)
     return order(a, b)
-  return (a.material.defines?.SOFT || 0) - (b.material.defines?.SOFT || 0) || order(a, b)
+  return foliageGroup(a) - foliageGroup(b) || order(a, b)
 }
 
 export async function prepareGpuRenderer(canvas, onError, highPerformance = false, seaProfile = null, preferAstc = false) {

@@ -590,3 +590,62 @@ draw still checks textures for uploads. Skip a bind only if the active
 pipeline, group and dynamic offset match in the same pass. These
 measurements isolate preparation and coverage. Check sustained frame
 pacing and leaf intersections separately on hardware.
+
+### Current-view vegetation occlusion
+
+On handheld Balanced and Economy, test in-range instanced plants
+against the ground and up to four large stone interiors before compacting
+the main view. Index the same nonuniform survey knots as the renderer.
+The entire near plane has to start above one patch, and a cross section
+of rays to the entire wind-expanded box must pass below it. Keep the
+outermost vertices of each possible distant fan in the test. Use closed
+rock scans only, with an asset test checking both LODs for welded edges,
+interior and clearance. Skip active contacts. Reset the blockers on every
+camera prepare, including flight and turns. The mixed terrain diagnostic
+retains its own selection path.
+
+A fully contained tile group can submit one contiguous span. A complete
+group of in-range compound leaves can keep its original mask in one
+operation. Descend through groups that cross a frustum or range edge.
+The spatial index for large inland batches also covers soft plants.
+
+Compare with `d1412b9` in a Node replay of Island test 1. Use the full
+scene, portrait aspect 1079/1953 and 30 simulation steps per second.
+Alternate the order of the two visibility calls at each pose after two
+settling seconds. Count only the matched instanced foliage in the eye
+pass. The timing covers the entire main camera visibility selection.
+
+| Section | Mean foliage triangles before → after | Median selection ms before → after | P95 ms before → after |
+| --- | ---: | ---: | ---: |
+| Brush | 217,400 → 216,495 | 5.07 → 4.90 | 5.83 → 5.61 |
+| Fast turns | 144,325 → 140,290 | 3.80 → 3.28 | 4.79 → 4.29 |
+| Jungle sprint | 149,403 → 140,357 | 3.84 → 3.86 | 4.25 → 4.36 |
+| Climb | 54,727 → 54,059 | 3.53 → 2.75 | 3.85 → 3.49 |
+
+Across 2,160 measured poses, 62,940 fewer instance submissions included
+repeated appearances of the same plants. The compared mirror and moving
+shadow masks, non-foliage masks and tile spans matched. Jungle sprint
+had less geometry with a small CPU cost in this run. Dive had no
+instanced foliage savings and selection P95 rose from 2.76 to 3.02 ms.
+
+In the handheld 4× MSAA path, draw distant canopy cards after foreground
+plants. Let actual per-sample depth cover the background through wind
+and alpha-tested edges. No density threshold or previous-frame mask is
+used. In an isolated SwiftShader order comparison at 315 × 570, passing
+scenery writes fell 0.35% and 0.49% at two Brush positions, 0.08% in
+Jungle sprint and stayed level in two turns. All five resolved colors
+and all depth samples matched. Delaying every compound crown also
+changed three pixels in one turn, so keep those crowns in place.
+These measurements describe CPU selection and submitted work. Measure
+frame pacing separately on hardware.
+
+For the integrated comparison, toggle the occlusion decision and restore
+the previous canopy order in an offline build. Compare at 809 × 1465
+with Balanced effects, a 356 × 645 reflection target, 470 × 850 lighting
+and a 640 × 800 caustic target. Use high-omission poses from the route
+and a return to the first pose. On SwiftShader the resolved RGBA bytes
+and four depth samples per pixel matched in all five comparisons.
+The selected Brush, turn, inland and climb frames omitted 3,220, 29,168,
+23,625 and 1,846 triangles respectively. The return repeated the Brush
+result. The final defensive checks for disabled depth testing and custom
+frustum methods have separate unit coverage.

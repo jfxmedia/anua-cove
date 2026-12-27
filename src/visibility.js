@@ -2,6 +2,7 @@
 // its reflection and the moving sun each have an independent frustum.
 import { blockGrid, distantGrid, surveyFaceError } from './terrain-detail.js'
 import * as T from 'three'
+import { stoneCore, vegetationOcclusion } from './occlusion.js'
 import { changedItems } from './dynamic-attributes.js'
 const matrix = new T.Matrix4()
 export function viewVolume(camera, out = new T.Frustum()) {
@@ -157,7 +158,7 @@ function diagonalBounds(position) {
     box.expandByPoint(point.fromBufferAttribute(position, i).applyMatrix4(diagonal))
   return box
 }
-function instances(mesh, selection) {
+function instances(mesh, selection, blockers) {
   const geo = mesh.geometry
   if (!geo.boundingBox) geo.computeBoundingBox()
   const transforms = selection ? mesh.instanceMatrix.array : mesh.instanceMatrix.array.slice()
@@ -181,11 +182,16 @@ function instances(mesh, selection) {
       // Soft plants retain the old swept box for the entire spring arc.
       if (!flags.SOFT) box.copy(clipped)
     }
+    if (stone && blockers && flags.DOUBLE && !flags.RANGE_FADE) box.core = stoneCore(mesh.name, box, matrix)
     boxes.push(motionBounds(box, flags, fit ? clipped : box))
   }
+  // The largest inland understory batches have the same scattered
+  // planting order as the trees. Cull their cells before testing occlusion.
+  const forest = !flags.SOFT && !flags.FLEX &&
+    /^(?:inland-)?(?:tree|leaves)-(?:lo|growth-[12])$/.test(mesh.name)
+  const inland = blockers && flags.SOFT && boxes.length >= 1024
   if (selection && boxes.length >= 256 && !mesh.layers.isEnabled(2) &&
-      flags.RANGE_FADE && !flags.SOFT && !flags.FLEX &&
-      /^(?:inland-)?(?:tree|leaves)-(?:lo|growth-[12])$/.test(mesh.name))
+      flags.RANGE_FADE && (forest || inland))
     return forestSelection(boxes, selection, mesh)
   if (!selection) {
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
@@ -253,13 +259,27 @@ function instances(mesh, selection) {
           selection[word] = count
           selection[word + 1] = 0
         }
-        if (groups.length && !frustum.intersectsBox(groups[j >>> 5])) {
-          j += 31
-          continue
+        if (groups.length) {
+          const group = groups[j >>> 5]
+          if (!frustum.intersectsBox(group)) {
+            j += 31
+            continue
+          }
+          // A complete word of compound leaves fits in the lens and in
+          // range. Once the occlusion test keeps this group, take it whole.
+          if (selection && flags.COMPOUND && frustum.containsWord?.(group)) {
+            const n = Math.min(32, bounds.length - j)
+            selection[word + 1] = 0xffffffff >>> (32 - n)
+            count += n
+            j += 31
+            continue
+          }
         }
       }
       if ((layer === 2 && box.max.y < -0.046) || !frustum.intersectsBox(box)) continue
       if (sides && outsideStone(sides, box, transforms, j * 16, geo)) continue
+      if (sides && box.core && mesh.material.visible && mesh.material.depthTest && mesh.material.depthWrite)
+        blockers.stone(box.core)
       if (selection) selection[word + 1] |= 1 << (j & 31)
       else if (ids[count] !== j) {
         ids[count] = j
@@ -306,6 +326,13 @@ function crossesEdge(box, planes) {
         n.z * (n.z > 0 ? min.z : max.z) < 0) return true
   }
   return false
+}
+
+function farthestSquared(box, origin) {
+  const x = Math.max(origin.x - box.min.x, box.max.x - origin.x)
+  const y = Math.max(origin.y - box.min.y, box.max.y - origin.y)
+  const z = Math.max(origin.z - box.min.z, box.max.z - origin.z)
+  return x * x + y * y + z * z
 }
 
 function residentTiles(mesh, geometry, src, tiles, groupScenery, size, capacity) {
@@ -358,7 +385,8 @@ function residentTiles(mesh, geometry, src, tiles, groupScenery, size, capacity)
       box.region = tiles[i].box.region
       do box.union(tiles[i++].box)
       while (i < tiles.length && i - first < stride && tiles[i].box.distant === box.distant && tiles[i].box.region === box.region)
-      blocks[first] = { box, end: i }
+      const start = tiles[first].start
+      blocks[first] = { box, end: i, start, count: tiles[i - 1].start + tiles[i - 1].count - start }
     }
   }
   // Each pass consumes its spans immediately. Join consecutive tiles to
@@ -372,16 +400,30 @@ function residentTiles(mesh, geometry, src, tiles, groupScenery, size, capacity)
       geometry.setDrawRange(0, 0)
       return geometry
     }
-    if (canopy) for (const cell of blocks) cell.keep = visible(cell.box, frustum, layer, extra)
+    // A full cell can skip testing its tiles. Custom volume filters must
+    // explicitly certify the entire block, including range and LOD.
+    const simple = layer === 0 && !extra && frustum instanceof T.Frustum &&
+      frustum.intersectsBox === T.Frustum.prototype.intersectsBox
+    const nested = layer === 0 && !extra && frustum?.containsTiles
+    if (canopy) for (const cell of blocks) {
+      cell.keep = visible(cell.box, frustum, layer, extra)
+      cell.full = cell.keep && (simple ? !crossesEdge(cell.box, frustum.planes) : nested && frustum.containsTiles(cell.box))
+    }
     for (let i = 0; i < tiles.length;) {
       const block = !canopy && blocks[i]
       if (block && !visible(block.box, frustum, layer, extra)) {
         i = block.end
         continue
       }
-      const tile = tiles[i++]
-      if (canopy && !tile.cell.keep) continue
-      if (!visible(tile.box, frustum, layer, extra)) continue
+      let tile
+      if (block && (simple ? !crossesEdge(block.box, frustum.planes) : nested && frustum.containsTiles(block.box))) {
+        i = block.end
+        tile = block
+      } else {
+        tile = tiles[i++]
+        if (canopy && !tile.cell.keep) continue
+        if (!(canopy && tile.cell.full) && !visible(tile.box, frustum, layer, extra)) continue
+      }
       const parts = tile.parts && layer === 0 && frustum?.refine?.(tile.box) ? tile.parts : null
       const length = parts ? parts.length : 1
       for (let j = 0; j < length; j++) {
@@ -599,7 +641,8 @@ const understory = new Set([
   'epiphyte',
 ])
 
-export function sceneryVisibility(world, light, multiDraw = false, batches = null, terrainBlocks = false) {
+export function sceneryVisibility(world, light, multiDraw = false, batches = null, terrainBlocks = false, occlude = false) {
+  const blockers = occlude && multiDraw && !terrainBlocks ? vegetationOcclusion() : null
   const jobs = [[], [], [], []],
     disposers = []
   const eye = new T.Frustum(),
@@ -651,8 +694,9 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     if (!mesh.isMesh || mesh.isSkinnedMesh || mesh.userData.moving || !mesh.frustumCulled) return
     const flags = mesh.material.defines
     let job
-    if (mesh.isInstancedMesh && mesh.instanceColor) job = instances(mesh, batches?.register(mesh))
+    if (mesh.isInstancedMesh && mesh.instanceColor) job = instances(mesh, batches?.register(mesh), blockers)
     else if ((flags.LOCAL_COLOR || flags.HEADLAND) && mesh.geometry.index && mesh.geometry.index.count > 2800) {
+      const ground = flags.GROUND && blockers?.ground(mesh)
       const index = tileIndex(
         mesh.geometry,
         mesh.userData.tileSize ?? (flags.HEADLAND ? 8 : flags.GROUND ? 2.6 : 1.85),
@@ -672,6 +716,9 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       const mixed = terrainBlocks && multiDraw && (mesh.userData.gridSize || mesh.userData.homeGridSize)
       let far = false
       const terrain = {
+        // All rows in a block have the same distant flag. The parent
+        // has already passed that test and the eye-frustum intersection.
+        containsTiles: b => !mixed && terrain.volume === eye && !crossesEdge(b, eye.planes),
         intersectsBox(b) {
           if (mixed && b.region) {
             if (far) return false // use the original whole-patch distant stream
@@ -695,6 +742,14 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
           // grids. Within a near patch the optional region selector may
           // still simplify far-away sections for both views.
           far = !!bounds && reduced && bounds.distanceToPoint(origin) > (far ? 34 : 40)
+          // A survey outside the eye cannot occlude a visible plant.
+          // Still advance whole-patch LOD hysteresis above on every view.
+          if (!mixed && volume === eye && !eye.intersectsBox(bounds)) {
+            mesh._multiDrawCount = 0
+            mesh.geometry.setDrawRange(0, 0)
+            mesh.visible = false
+            return
+          }
           terrain.volume = volume
           volume = terrain
         } else if (mixed && volume === all) {
@@ -704,6 +759,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
         }
         mesh.geometry = index.select(volume, layer)
         mesh.visible = mesh.geometry.drawRange.count > 0
+        if (ground && layer === 0 && volume !== all) ground()
       }
       disposers.push(() => index.dispose(mesh.geometry))
     } else return
@@ -723,14 +779,12 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       // one of its cards is still contributing to the transition.
       mesh.userData.fadeSphere = new T.Vector4(0, 0, 0, mesh.userData.minRange)
       fades.push(mesh.userData.fadeSphere)
-      const far = new T.Vector3(),
-        axes = ['x', 'y', 'z']
       const distant = {
+        containsTiles: b => distant.volume === eye && b.distanceToPoint(origin) > mesh.userData.minRange &&
+          !crossesEdge(b, eye.planes),
         intersectsBox(box) {
           if (!distant.volume.intersectsBox(box)) return false
-          for (const axis of axes)
-            far[axis] = Math.max(origin[axis] - box.min[axis], box.max[axis] - origin[axis])
-          return far.lengthSq() > mesh.userData.minRange ** 2
+          return farthestSquared(box, origin) > mesh.userData.minRange ** 2
         },
       }
       job = (volume, layer) => {
@@ -752,7 +806,14 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       // tall silhouettes, paired canopy LODs and all contact geometry.
       const lowBed = flags.RANGE_FADE && understory.has(id) && !flags.MUSA && !mesh.userData.minRange
       const bedEnd = lowBed ? Math.min(reach, smallCaster ? 22 : 26) : reach
+      // The dense instanced beds have cheap, tight boxes. Whole crown
+      // tiles are too broad to justify these extra tests.
+      const occludeBed = blockers && mesh.isInstancedMesh && flags.FOLIAGE
       const nearby = {
+        containsWord(b) {
+          if (nearby.volume !== eye || !reduced || !blockers || crossesEdge(b, eye.planes)) return false
+          return farthestSquared(b, origin) < bounds.radius ** 2
+        },
         refine(box) {
           // Keep the complete parent through a touch or settling spring.
           if (box.wind && activeContact && contact.intersectsBox(box.pivots ?? box)) return false
@@ -762,7 +823,13 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
           // The shader fades from rest coordinates in all passes.
           if (!bounds.intersectsBox(b.wind ?? b)) return false
           const swept = b.wind && activeContact && contact.intersectsBox(b.pivots ?? b)
-          return nearby.volume.intersectsBox(swept ? b : (b.wind ?? b))
+          const box = swept ? b : (b.wind ?? b)
+          if (!nearby.volume.intersectsBox(box)) return false
+          if (!occludeBed || !reduced || nearby.volume !== eye) return true
+          // Group bounds lack individual pivots. Descend through them
+          // whenever a soft plant might be moving or settling.
+          if (swept || (flags.SOFT && activeContact && !b.wind)) return true
+          return !blockers.hidden(box)
         },
       }
       job = (volume, layer) => {
@@ -798,6 +865,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     const view = viewVolume(camera, layer === 0 ? eye : layer === 2 ? mirror : sun)
     // Orthographic sides only. The fixed cache needs its full guard band.
     if (layer === 3 && inset) for (let i = 0; i < 4; i++) sun.planes[i].constant -= inset
+    if (layer === 0) blockers?.begin(camera, reduced)
     for (const activate of jobs[layer]) activate(layer === 3 ? moving : view, layer)
     return view
   }
