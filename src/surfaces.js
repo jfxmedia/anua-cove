@@ -13,6 +13,7 @@ import { hingeGLSL } from './brush.js'
 import { materialLightGLSL } from './contact-light.js'
 import { reflectionGLSL } from './reflection.js'
 import { probeVertex } from './irradiance.js'
+const rangeFade = 'defined(RANGE_FADE) && (!defined(SUN_PASS) || defined(FOLIAGE))'
 // A moving shadow camera snaps by whole texels. Pin the dither to
 // resting geometry so the same leaf keeps its pattern during a run.
 const fadeGLSL = `
@@ -30,7 +31,7 @@ void cutFloorPatch(){
 }
 #endif
 
-#ifdef RANGE_FADE
+#if ${rangeFade}
 varying float coverage;
 #if defined(SUN_PASS) && defined(FOLIAGE)
 varying vec3 fadeRest;
@@ -42,10 +43,17 @@ float threshold(){
 #endif
 #endif
 `
+// The WebGPU catalogue assigns streams and uniform slots before driver
+// optimization. Keep only position, motion and coverage inputs for depth.
+const cutout =
+  '(defined(FOLIAGE) && !defined(GRASS) && !defined(STALK)) || defined(SWARD) || defined(PART_HAIR) || defined(PART_BROWS)'
+const needsUV = `!defined(SUN_PASS) || ${cutout} || defined(MUSA)`
 const vert =
   probeVertex +
+  '\n#ifndef SUN_PASS\n' +
   wavesGLSL +
   waveletGLSL +
+  '\n#endif\n' +
   hingeGLSL +
   windGLSL +
   `
@@ -68,28 +76,44 @@ vec4 floorVertex(mat4 placement, vec3 vertex, vec3 eye){
  return vec4((placement*vec4(vertex,1.)).xyz,fade);
 }
 #endif
+#if !defined(SUN_PASS) || defined(FOLIAGE)
 uniform float t;
+#endif
+#ifndef SUN_PASS
 varying float seaLine;
 uniform bool reflected;
-#ifdef RANGE_FADE
+#endif
+#if ${rangeFade}
 uniform vec4 fadeSphere;
 varying float coverage;
-#if defined(SUN_PASS) && defined(FOLIAGE)
+#ifdef SUN_PASS
 varying vec3 fadeRest;
 #endif
 #endif
+#ifndef SUN_PASS
 varying vec3 pos,norm,tint;
+#endif
+#if ${needsUV}
 varying vec2 coord;
+#endif
 void main(){
  vec3 p=position;
- vec3 n=normal;
+ #ifdef SUN_PASS
+  vec3 pos;
+ #else
+  vec3 n=normal;
+ #endif
  #ifdef USE_SKINNING
   #include <skinbase_vertex>
   mat4 skin=bindMatrixInverse*(boneMatX*skinWeight.x+boneMatY*skinWeight.y+boneMatZ*skinWeight.z+boneMatW*skinWeight.w)*bindMatrix;
   p=(skin*vec4(p,1.)).xyz;
-  n=mat3(skin)*n;
+  #ifndef SUN_PASS
+   n=mat3(skin)*n;
+  #endif
  #endif
- tint=vec3(1.);
+ #ifndef SUN_PASS
+  tint=vec3(1.);
+ #endif
  #ifdef USE_INSTANCING
   #ifdef FLOOR_PATCH
    floorMask=floorVertex(instanceMatrix,p,floorEye);
@@ -101,18 +125,26 @@ void main(){
   #else
    p=(instanceMatrix*vec4(p,1.)).xyz;
   #endif
-  mat3 m=mat3(instanceMatrix);
-  n=m*(n/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])));
+  #ifndef SUN_PASS
+   mat3 m=mat3(instanceMatrix);
+   n=m*(n/vec3(dot(m[0],m[0]),dot(m[1],m[1]),dot(m[2],m[2])));
+  #endif
  #endif
- #ifdef USE_INSTANCING_COLOR
-  tint=instanceColor;
- #endif
- #ifdef LOCAL_COLOR
-  tint*=shade;
+ #ifndef SUN_PASS
+  #ifdef USE_INSTANCING_COLOR
+   tint=instanceColor;
+  #endif
+  #ifdef LOCAL_COLOR
+   tint*=shade;
+  #endif
  #endif
  pos=(modelMatrix*vec4(p,1.)).xyz;
- norm=normalize(mat3(modelMatrix)*n);
- coord=uv;
+ #ifndef SUN_PASS
+  norm=normalize(mat3(modelMatrix)*n);
+ #endif
+ #if ${needsUV}
+  coord=uv;
+ #endif
  #if defined(SWARD) && defined(USE_INSTANCING) && !defined(FOLIAGE)
   // Each pile gets a stable permutation of the first sixteen drawings.
   // Both the view and shadow pass use the resting position.
@@ -122,7 +154,7 @@ void main(){
   float plate=mod(index+shift,16.);
   coord=(fract(tile)+vec2(mod(plate,8.),floor(plate/8.)))/vec2(8.,3.);
  #endif
- #ifdef RANGE_FADE
+ #if ${rangeFade}
   #if defined(SUN_PASS) && defined(FOLIAGE)
    fadeRest=pos;
   #endif
@@ -143,6 +175,10 @@ void main(){
    pos+=bend*gust*(vec3(.138,.18,.082)*wave+vec3(.0,.056,.009)*sin(t*4.6+pos.x*3.8+pos.y));
   #elif defined(FLEX) || defined(SOFT)
    vec2 rest=pos.xz;
+   #ifdef SUN_PASS
+    // flexPlant rotates the position and normal independently.
+    vec3 norm=vec3(0.);
+   #endif
    float slot=flexPlant(pos,norm);
    #ifdef FLEX
     float wind=breeze;
@@ -158,7 +194,9 @@ void main(){
     pulse*=1.8+.65*sin(6.*coord.y-4.2*t+slot);
    #endif
    pos+=vec3(.76,.63,.27)*pulse;
-   norm=normalize(norm+vec3(.6,1.6,.4)*pulse);
+   #ifndef SUN_PASS
+    norm=normalize(norm+vec3(.6,1.6,.4)*pulse);
+   #endif
   #else
    // Each broadleaf crown has its own lulls. The scanned wood stays still.
    vec2 root=instanceMatrix[3].xz;
@@ -187,8 +225,10 @@ void main(){
 const shadow =
   fadeGLSL +
   `
+#if ${cutout}
 varying vec2 coord;
 uniform sampler2D albedo;
+#endif
 void main(){
  #ifdef FLOOR_PATCH
   cutFloorPatch();
@@ -196,7 +236,7 @@ void main(){
  #if defined(RANGE_FADE) && defined(FOLIAGE)
  if(coverage<1. && coverage<=threshold())discard;
  #endif
- #if (defined(FOLIAGE) && !defined(GRASS) && !defined(STALK)) || defined(SWARD) || defined(PART_HAIR) || defined(PART_BROWS)
+ #if ${cutout}
  if(texture2D(albedo,coord).a<.39)discard;
  #endif
  gl_FragColor=vec4(1.);
@@ -1002,7 +1042,7 @@ export function makeSurface(u, textures, id, flags = []) {
       colorWrite: !depth,
       alphaToCoverage: Boolean((use.FOLIAGE || use.SWARD) && !depth && u.multisample.value),
       side: flags.includes('DOUBLE') || depth ? T.DoubleSide : T.FrontSide,
-      vertexShader: (use.LOCAL_COLOR ? 'attribute vec3 shade;\n' : '') + vert,
+      vertexShader: (use.LOCAL_COLOR && !depth ? 'attribute vec3 shade;\n' : '') + vert,
       fragmentShader: depth ? shadow : frag,
     })
   const m = create(false)
