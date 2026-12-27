@@ -89,6 +89,32 @@ test('15 minute endurance folds 90 stops without retaining full workload objects
   assert.equal(finishStop({ island: r.island, frames: [1], workload: [] }), false)
 })
 
+test('island timing pairs exact 60 and 30 FPS budgets with the same frame and sampled gaps', () => {
+  const island = islandRun('island')
+  const frames = [1000 / 60, 20, 42, 60]
+  const workload = [4, 15, 20, 38].map((callbackMs, i) => ({
+    callbackMs, shoreMs: 1, effectsMs: 2, draws: 3, triangles: 4,
+    gpu: { scenery: 9, exposure: 1 },
+    gpuPacing: { spanMs: 10 + i, gapMs: i, deliveryMs: 20 },
+  }))
+  assert(finishStop({ island, frames, workload, repeat: 1 }))
+  const totals = walkTotals(island.intervals, island.trace)
+  assert.deepEqual(totals.missed60, { callbackWithin: 1, callbackOver: 2 })
+  assert.deepEqual(totals.missed30, {
+    callbackWithin: 1, callbackOver: 1, remainingMs: { mean: 22, p95: 22 },
+  })
+  assert.deepEqual(totals.gpuPacing60, island.sections.Brush.gpuPacing60)
+  assert.equal(totals.gpuPacing60.within.samples, 1)
+  assert.equal(totals.gpuPacing.within.samples, 2)
+  assert.deepEqual(totals.gpuPacing60.missed.gapMs, { mean: 2, p95: 3 })
+  const summary = walkSummary({
+    ...summarize(island.intervals), island: { ...island, summary: [] }, sections: island.sections, totals,
+  })
+  assert.match(summary, /Brush .*\| 1\/2 \| 1\/1 \| 22\.0\/22\.0/)
+  assert.match(summary, /Section \| 60 FPS budget .*\| Gaps/)
+  assert.match(summary, /Brush \| missed \| 3 .*\| 2\.0\/3\.0/)
+})
+
 test('water detail pairs missed intervals with their callbacks and closes GPU samples at each cut', () => {
   const island = islandRun('water-detail')
   const budget = 1000 / 30

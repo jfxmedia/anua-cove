@@ -238,7 +238,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     if (!flight && !prepared) swash.update(time, hour, player)
     const afterShore = benchmark ? performance.now() : 0
     const sample = benchmark
-      ? benchmark.gpu?.sample(benchmark.elapsed, benchmark.island?.mode === 'water-detail')
+      ? benchmark.gpu?.sample(benchmark.elapsed, !!benchmark.island)
       : autoSample
     const passWork = benchmark ? passWorkCounter(renderer.info.render) : null
     passWork?.mark('ripples')

@@ -150,7 +150,7 @@ export function geometryBuffers(device) {
     stats.calls++
     stats.triangles += mesh.isPoints ? count * 2 : (count * instances) / 3
   }
-  return { layout, draw, compact, batches, storageGeometry }
+  return { layout, draw, compact, upload: tiles.upload, batches, storageGeometry }
 }
 
 // Match the compiler's vec4 slots. One upload per submission, with a dynamic

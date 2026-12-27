@@ -58,6 +58,8 @@ test('sea detail aliases consume the existing query slots and resolve without do
   assert.equal(session.sample(2, true), null, 'no second read while mapping')
   await setImmediate()
   assert.equal(water.pacing.spanMs, 9)
+  assert.equal(water.pacing.gapMs, 1)
+  assert.deepEqual(water.pacing.gapsBeforeMs, { exposure: 1 })
   assert(water.pacing.deliveryMs >= 0)
   assert.equal(water.totalMs, 12)
   assert.deepEqual(water.values, { sea: 9, seaRaster: 3, seaBreaker: 6, exposure: 3 })

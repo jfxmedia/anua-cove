@@ -470,3 +470,35 @@ for repeatable full draws. [Android shader guidance](https://developer.android.c
 explains why different compiler choices for branching and loop unrolling
 can affect register use. The counts describe work removed in the shader.
 Device frame times remain unmeasured for this change.
+
+### Tile uploads and island frame gaps
+
+The visibility planner still chooses the same runs. For upload, split each
+copy into at most 1,024 indices and pack its length minus one into the
+five high bits of each of the two offsets. The remaining 27 bits per
+offset address up to 134,217,728 indices per mesh. A 128 KiB staging
+table holds the changed runs across a submission. The
+[dynamic storage offsets](https://www.w3.org/TR/webgpu/#dom-gpubindingcommandsmixin-setbindgroup)
+follow the device alignment. Submit the table with one
+[queue write](https://www.w3.org/TR/webgpu/#dom-gpuqueue-writebuffer)
+before its command buffer. A table that cannot fit uses its own buffer.
+
+In an isolated Chromium WebGPU replay against `d1ff86d`, use the first
+80 measured frames of Brush, Fast turns, Jungle sprint, Sunset, Big wave
+and Beach at a fixed 30 Hz, portrait aspect and every other mirror update.
+Replay the selected scenery runs once per view. Alternate the two paths,
+discard one warmup pair and count only span writes over five pairs per
+stop. Calls fell from 47,960 to 5,935 and bytes from 30,341,496 to
+27,167,440 including alignment. Padding increased bytes at Fast turns
+and Jungle sprint. CPU encoding was faster in 18 of 30 pairs. A separate
+sparse readback checked 35,561,682 indices against the original ranges
+using deterministic source values. Full-frame and hardware gains remain
+unmeasured.
+
+The local island report pairs completed GPU samples with frame intervals
+at the 60 FPS budget. Water detail keeps its 30 FPS grouping. Both show
+callback misses at both budgets. Gaps measure time outside the union of
+timestamped passes between the earliest start and latest finish. Check
+the local trace for gaps by following pass. Those gaps can include
+unmeasured work and scheduling delays. They cannot identify a stall's
+cause or establish when the display presented a frame.

@@ -39,7 +39,7 @@ export function openingFrames() {
 }
 
 const gpuPasses = ['ripples', 'shadows', 'caustics', 'mirror', 'scenery', 'lighting', 'sea', 'exposure']
-const budget30 = 1000 / 30
+const budget30 = 1000 / 30, budget60 = 1000 / 60
 const passSum = (gpu) => gpuPasses.reduce((ms, key) => ms + (gpu[key] ?? 0), 0)
 
 // Count the draw work submitted to each pass on every benchmark frame,
@@ -219,6 +219,7 @@ function gpuPacing(rows) {
       sumMs: stats('sumMs'),
       spanMs: stats('spanMs'),
       deliveryMs: stats('deliveryMs'),
+      ...(samples.every((s) => Number.isFinite(s.gapMs) && s.gapMs >= 0 && s.gapMs <= s.spanMs) && { gapMs: stats('gapMs') }),
     }
   }
   return groups
@@ -231,6 +232,8 @@ export function walkTotals(frames, work) {
   const groups = { neither: [], shore: [], mirror: [], both: [] }
   const remaining = []
   const paired = { within: [], missed: [] }
+  const paired60 = { within: [], missed: [] }
+  let within60 = 0, over60 = 0
   let callbackOver = 0
   for (let i = 0; i < frames.length; i++) {
     const { shoreUpdated, mirror, callbackMs, gpu, gpuPacing: timing } = work[i]
@@ -241,12 +244,18 @@ export function walkTotals(frames, work) {
       const sumMs = passSum(gpu)
       if ([sumMs, spanMs, deliveryMs].every((ms) => Number.isFinite(ms) && ms >= 0)) {
         const bucket = frames[i] > budget30 ? paired.missed : paired.within
-        bucket.push({ sumMs, spanMs, deliveryMs })
+        const row = { sumMs, spanMs, deliveryMs, gapMs: timing.gapMs }
+        bucket.push(row)
+        const bucket60 = frames[i] > budget60 ? paired60.missed : paired60.within
+        bucket60.push(row)
       }
     }
     // For misses with a callback inside budget, measure the rest of that
     // same interval. The clock alone cannot identify what delayed the next tick.
-    if (frames[i] > budget30 && Number.isFinite(callbackMs) && callbackMs >= 0 && callbackMs <= frames[i]) {
+    if (frames[i] > budget60 && Number.isFinite(callbackMs) && callbackMs >= 0 && callbackMs <= frames[i]) {
+      if (callbackMs > budget60) over60++
+      else within60++
+      if (frames[i] <= budget30) continue
       if (callbackMs > budget30) callbackOver++
       else remaining.push(frames[i] - callbackMs)
     }
@@ -257,7 +266,12 @@ export function walkTotals(frames, work) {
     cadence[name] = { ...summarize(intervals), over50ms: intervals.filter((ms) => ms > 50).length }
   }
   const stats = sectionStats(frames, work)
-  if (paired.within.length || paired.missed.length) stats.gpuPacing = gpuPacing(paired)
+  if (paired.within.length || paired.missed.length) {
+    stats.gpuPacing = gpuPacing(paired)
+    stats.gpuPacing60 = gpuPacing(paired60)
+  }
+  if (within60 + over60 === stats.over60fpsBudget)
+    stats.missed60 = { callbackWithin: within60, callbackOver: over60 }
   if (remaining.length + callbackOver === stats.over30fpsBudget) {
     const gap = summarize(remaining)
     stats.missed30 = {
@@ -493,15 +507,18 @@ export function walkSummary(run) {
         pair(s.effectsMs, s.effectsP95Ms),
         s.fullShoreFrames,
         s.mirrorFrames,
-        ...(waterDetail ? [
+        ...(run.island ? [
+          s.missed60 ? s.missed60.callbackWithin + '/' + s.missed60.callbackOver : '–',
           missed ? missed.callbackWithin + '/' + missed.callbackOver : '–',
           missed?.remainingMs ? pair(missed.remainingMs.mean, missed.remainingMs.p95) : '–',
         ] : []),
       ].join(' | '),
     )
-    if (waterDetail && s.gpuPacing) {
-      for (const [group, p] of Object.entries(s.gpuPacing)) {
-        pacing.push([name, group, p.samples, ...[p.sumMs, p.spanMs, p.deliveryMs].map(q => pair(q.mean, q.p95))].join(' | '))
+    const timing = waterDetail ? s.gpuPacing : s.gpuPacing60
+    if (run.island && timing) {
+      for (const [group, p] of Object.entries(timing)) {
+        pacing.push([name, group, p.samples, ...[p.sumMs, p.spanMs, p.deliveryMs, p.gapMs]
+          .map(q => q ? pair(q.mean, q.p95) : '–')].join(' | '))
       }
     }
     const sea = s.seaDetailMs
@@ -525,7 +542,7 @@ export function walkSummary(run) {
   }
   lines.push(
     'Elapsed ms mean/P95 | Callback | Shore | Effects | Full shore frames | Mirror frames' +
-      (waterDetail ? ' | 30 FPS misses by callback within/over budget | Remaining ms for within-budget callbacks' : ''),
+      (run.island ? ' | 60 FPS misses by callback within/over budget | 30 FPS misses by callback within/over budget | Remaining ms for within-budget callbacks at 30 FPS' : ''),
     ...cpu,
   )
   if (all?.workerJobs != null) {
@@ -590,7 +607,9 @@ export function walkSummary(run) {
     lines.push('GPU ms · sampled sum mean/P95 · pass means when active (samples)', ...gpu)
     if (pacing.length) lines.push(
       'Paired ms mean/P95 · span runs from earliest pass start to latest end. Query delivery includes queued work and browser scheduling.',
-      'Water view | 30 FPS budget | Samples | Pass sum | GPU span | Query submit to map callback',
+      'Gaps count time between timestamped passes. Their cause is unknown.',
+      (waterDetail ? 'Water view | 30' : 'Section | 60') +
+        ' FPS budget | Samples | Pass sum | GPU span | Query submit to map callback | Gaps',
       ...pacing,
     )
     if (seaDetails.length) lines.push('GPU sea breakdown included above · paired ms mean/P95 · raster = all composite draws', ...seaDetails)
