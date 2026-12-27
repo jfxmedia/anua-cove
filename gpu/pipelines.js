@@ -52,6 +52,7 @@ export function materialPipelines(device, library, geometry, parameters, images,
   // Do not upload its bone texture again for every garment and pass.
   const posed = new Set()
   const dynamicOffset = new Uint32Array(1)
+  let activeGroup
   const shaders = new Map(),
     programs = new Map(),
     materials = new WeakMap()
@@ -244,8 +245,14 @@ export function materialPipelines(device, library, geometry, parameters, images,
     const next = p.daylightVariant ? selectSea(cached, mesh.material.uniforms) : cached
     if (next !== activePipeline) pass.setPipeline(next)
     const offset = parameters.write(p, mesh, builtins)
-    dynamicOffset[0] = offset
-    pass.setBindGroup(0, group(mesh, p), dynamicOffset, 0, 1)
+    // Resolve textures on every draw, including uploads. The first draw
+    // of each pass has no active pipeline and must always set its group.
+    const bindings = group(mesh, p)
+    if (next !== activePipeline || bindings !== activeGroup || dynamicOffset[0] !== offset) {
+      activeGroup = bindings
+      dynamicOffset[0] = offset
+      pass.setBindGroup(0, bindings, dynamicOffset, 0, 1)
+    }
     geometry.draw(pass, mesh, shape.attrs, stats)
     return next
   }

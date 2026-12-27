@@ -155,7 +155,7 @@ export function geometryBuffers(device) {
 }
 
 // Match the compiler's vec4 slots. One upload per submission, with a dynamic
-// offset per object so successive draws see their own transforms.
+// offset per distinct block so successive draws see their own transforms.
 export function parameters(device) {
   const data = new Float32Array(512 * 1024)
   const buffer = device.createBuffer({
@@ -163,9 +163,47 @@ export function parameters(device) {
     usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST,
   })
   const alignment = device.limits.minUniformBufferOffsetAlignment / 4
-  let next = 0
+  const layouts = new Map()
+  const programs = new WeakMap()
+  let next = 0, pass = 0
+  function layout(program) {
+    let plan = programs.get(program)
+    if (plan) return plan
+    // Match the complete slot layout, even across shader variants.
+    const key = JSON.stringify([program.slots, program.uniforms])
+    plan = layouts.get(key)
+    if (!plan) {
+      const names = program.uniforms.map((field) => field.name)
+      const local = ['viewMatrix', 'projectionMatrix', 'cameraPosition', 'modelMatrix', 'fadeSphere']
+      const shared = names.filter((name) => !local.includes(name))
+      plan = { shared, fades: names.includes('fadeSphere'), pass: -1 }
+      layouts.set(key, plan)
+    }
+    programs.set(program, plan)
+    return plan
+  }
+  function matches(plan, u, matrix, fade) {
+    if (plan.pass !== pass || !plan.model.equals(matrix) || (fade && !plan.fade.equals(fade))) return false
+    if (plan.source !== u) {
+      for (const name of plan.shared) if (plan.source[name] !== u[name]) return false
+    }
+    return true
+  }
   function write(program, mesh, builtins) {
     const base = next
+    // Within one synchronous pass camera and lighting are fixed. Different
+    // surfaces can bind the same bytes when all remaining inputs match.
+    if ((mesh.material.sunPass || mesh.material.defines?.SUN_PASS) && !mesh.isSkinnedMesh) {
+      const plan = layout(program)
+      const u = mesh.material.uniforms
+      const fade = plan.fades && (mesh.userData.fadeSphere ?? u.fadeSphere.value)
+      if (matches(plan, u, mesh.matrixWorld, fade)) return plan.offset
+      plan.pass = pass
+      plan.source = u
+      plan.offset = base * 4
+      plan.model = mesh.matrixWorld
+      plan.fade = fade
+    }
     next += Math.ceil((program.slots * 4) / alignment) * alignment
     if (next > data.length) throw Error('Island uniform buffer exhausted')
     data[base] = builtins.width
@@ -188,9 +226,11 @@ export function parameters(device) {
   }
   return {
     write,
+    beginPass() { pass++ },
     buffer,
     upload() {
       if (next) device.queue.writeBuffer(buffer, 0, data, 0, next)
+      pass++
       next = 0
     },
   }

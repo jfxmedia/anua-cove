@@ -174,3 +174,48 @@ test('daylight failure keeps the complete ocean available with no retries or dia
   const { draw } = oceanPipeline(undefined)
   assert.equal(draw(), draw())
 })
+
+test('only adjacent draws with the same pipeline, group and offset can skip a bind', () => {
+  const first = {}, second = {}
+  const mesh = new T.Mesh(new T.BoxGeometry(), new T.ShaderMaterial({
+    uniforms: { albedo: { value: first } },
+  }))
+  const p = { slots: 1, vertex: 0, fragment: 1, textures: [
+    { name: 'albedo', type: 'sampler2D', binding: 1, visibility: 2 },
+  ] }
+  const library = { programs: { [shaderKey(mesh)]: p }, modules: ['', ''] }
+  const device = {
+    createBindGroupLayout: () => ({}), createBindGroup: () => ({}),
+    createShaderModule: () => ({}), createPipelineLayout: () => ({}),
+    createRenderPipeline: () => ({}),
+  }
+  let offset = 0, uploads = 0, draws = 0
+  const geometry = {
+    layout: () => ({ layouts: [], attrs: [], key: '' }),
+    draw() { draws++ },
+  }
+  const m = materialPipelines(device, library, geometry, { buffer: {}, write: () => offset }, {
+    texture(t) { uploads++; return t },
+  })
+  const binds = []
+  const pass = { setPipeline() {}, setBindGroup(i, g, offsets) { binds.push([g, offsets[0]]) } }
+  const out = { formats: ['rgba8unorm'], sampleCount: 4, depth: {} }
+  let pipeline
+  function draw() { pipeline = m.draw(pass, mesh, out, {}, {}, pipeline) }
+  draw()
+  draw()
+  offset = 256
+  draw()
+  mesh.material.uniforms.albedo.value = second
+  draw()
+  mesh.material.depthWrite = false
+  draw()
+  pipeline = undefined
+  draw()
+  assert.equal(draws, 6)
+  assert.equal(uploads, 6)
+  assert.deepEqual(binds.map(row => row[1]), [0, 256, 256, 256, 256])
+  assert.equal(binds[0][0], binds[1][0])
+  assert.notEqual(binds[1][0], binds[2][0])
+  assert.equal(binds[2][0], binds[3][0])
+})
