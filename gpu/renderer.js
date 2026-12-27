@@ -66,6 +66,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
     alpha = 1,
     pending = null
   function submit(commands) {
+    geometry.upload()
     uniforms.upload()
     device.queue.submit([commands.finish()])
   }

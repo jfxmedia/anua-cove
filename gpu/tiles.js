@@ -101,56 +101,107 @@ export function tilePlan(mesh) {
 
 export function tileBatches(device) {
   const cache = new WeakMap()
+  // Pack changed tables in submission order. Bind just one table per
+  // dispatch, with the offset aligned to the adapter's storage limit.
+  const layout = device.createBindGroupLayout({
+    entries: ['read-only-storage', 'read-only-storage', 'storage'].map((type, binding) => ({
+      binding, visibility: GPUShaderStage.COMPUTE, buffer: { type, hasDynamicOffset: binding === 0 },
+    })),
+  })
   const pipeline = device.createComputePipeline({
-    layout: 'auto',
+    layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
     compute: {
       module: device.createShaderModule({
         code: `
-    struct Span { src:u32, dst:u32, length:u32 }
+    struct Span { src:u32, dst:u32 }
     @group(0) @binding(0) var<storage,read> spans:array<Span>;
     @group(0) @binding(1) var<storage,read> indices:array<u32>;
     @group(0) @binding(2) var<storage,read_write> visible:array<u32>;
     @compute @workgroup_size(128)
     fn main(@builtin(workgroup_id) id:vec3u, @builtin(local_invocation_index) lane:u32){
       let span=spans[id.x];
-      for(var k=lane;k<span.length;k+=128u){
-        visible[span.dst+k]=indices[span.src+k];
+      let length=1u+((span.src>>27u)|((span.dst>>27u)<<5u));
+      let src=span.src&0x7ffffffu;
+      let dst=span.dst&0x7ffffffu;
+      for(var k=lane;k<length;k+=128u){
+        visible[dst+k]=indices[src+k];
       }
     }`,
       }),
     },
   })
+  const alignment = device.limits.minStorageBufferOffsetAlignment / 4
+  const offset = new Uint32Array(1)
+  const tableData = new Uint32Array(32768)
+  const shared = device.createBuffer({
+    label: 'Tile spans', size: tableData.byteLength,
+    usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST,
+  })
+  let used = 0
+  // Like the dynamic uniforms, do not recycle offsets between views
+  // recorded in the same command buffer. Only submit() resets the cursor.
+  function upload() {
+    if (used) device.queue.writeBuffer(shared, 0, tableData, 0, used)
+    used = 0
+  }
   function allocate(mesh) {
     const index = mesh.geometry.index
     const { table, update } = tilePlan(mesh)
+    const words = table.length / 3 * 2
+    if (index.count > 2 ** 27) throw Error('Tile mesh exceeds packed index range')
     const storage = (size, use) => device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | use })
-    const spans = storage(table.byteLength, GPUBufferUsage.COPY_DST)
-    spans.label = 'Tile spans'
     const indices = storage(index.count * 4, GPUBufferUsage.COPY_DST | GPUBufferUsage.INDEX)
     // A single span (including the warm-up draw) uses the source
     // directly. Only allocate a gathering buffer when a pass needs it.
-    const record = { table, spans, indices, capacity: 0, first: 0 }
+    const record = { indices, capacity: 0, first: 0 }
+    const bind = (buffer) => device.createBindGroup({
+      layout,
+      entries: [
+        { binding: 0, resource: { buffer, size: words * 4 } },
+        { binding: 1, resource: { buffer: indices } },
+        { binding: 2, resource: { buffer: record.visible } },
+      ],
+    })
     record.update = () => {
       const count = mesh.geometry.drawRange.count
       const grow = count > record.capacity
       if (grow) {
-        const capacity = Math.min(index.count, Math.max(4096, 2 ** Math.ceil(Math.log2(count))))
-        const visible = storage(capacity * 4, GPUBufferUsage.INDEX)
-        const group = device.createBindGroup({
-          layout: pipeline.getBindGroupLayout(0),
-          entries: [spans, indices, visible].map((buffer, binding) => ({ binding, resource: { buffer } })),
-        })
+        record.capacity = Math.min(index.count, Math.max(4096, 2 ** Math.ceil(Math.log2(count))))
         record.visible?.destroy()
-        Object.assign(record, { capacity, visible, group })
+        record.visible = storage(record.capacity * 4, GPUBufferUsage.INDEX)
+        record.group = record.fallback = null
       }
       return update(record.capacity, grow)
+    }
+    record.stage = (groups) => {
+      const start = Math.ceil(used / alignment) * alignment
+      // Check the entire binding even though this draw uses only its prefix.
+      const fits = start + words <= tableData.length
+      const out = fits ? tableData : table
+      let next = fits ? start : 0
+      // Store the ten bits of length - 1 in the high bits of the two
+      // offsets. An overflow table can be packed in place from the front.
+      for (let i = 0; i < 3 * groups; i += 3) {
+        const length = table[i + 2] - 1
+        out[next++] = table[i] | (length << 27)
+        out[next++] = table[i + 1] | ((length >>> 5) << 27)
+      }
+      if (fits) {
+        offset[0] = start * 4
+        used = next
+        return (record.group ??= bind(shared))
+      }
+      offset[0] = 0
+      record.spans ??= storage(words * 4, GPUBufferUsage.COPY_DST)
+      device.queue.writeBuffer(record.spans, 0, table, 0, next)
+      return (record.fallback ??= bind(record.spans))
     }
     const data = index.array instanceof Uint32Array ? index.array : new Uint32Array(index.array)
     device.queue.writeBuffer(indices, 0, data)
     cache.set(mesh, record)
     mesh.geometry.addEventListener('dispose', function dispose() {
       this.removeEventListener('dispose', dispose)
-      spans.destroy()
+      record.spans?.destroy()
       indices.destroy()
       record.visible?.destroy()
       cache.delete(mesh)
@@ -166,12 +217,12 @@ export function tileBatches(device) {
       const { first, groups } = record.update()
       record.first = first
       if (!groups) continue
-      device.queue.writeBuffer(record.spans, 0, record.table, 0, 3 * groups)
+      const group = record.stage(groups)
       if (!pass) {
         pass = begin()
         pass.setPipeline(pipeline)
       }
-      pass.setBindGroup(0, record.group)
+      pass.setBindGroup(0, group, offset, 0, 1)
       pass.dispatchWorkgroups(groups)
     }
   }
@@ -186,5 +237,5 @@ export function tileBatches(device) {
       pass.drawIndexed(mesh._multiDrawCounts[0], 1, start)
     }
   }
-  return { compact, draw }
+  return { compact, draw, upload }
 }

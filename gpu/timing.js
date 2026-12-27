@@ -47,12 +47,14 @@ export function timestamps(device) {
           const deliveryMs = pacing && performance.now() - submitted
           const times = new BigUint64Array(staging.getMappedRange(0, n * 8))
           const totals = {}
+          const intervals = pacing ? [] : null
           let total = 0, first = times[0], last = times[1]
           for (const [i, { label, detail }] of labels.entries()) {
             const start = times[i * 2], end = times[i * 2 + 1]
             const ns = end - start
             if (ns < 0n) return
             if (pacing) {
+              intervals.push({ start, end, label })
               if (start < first) first = start
               if (end > last) last = end
             }
@@ -67,6 +69,22 @@ export function timestamps(device) {
           if (pacing) {
             pacing.spanMs = Number(last - first) / 1e6
             pacing.deliveryMs = deliveryMs
+            // Merge the actual timestamp intervals. Passes can overlap or
+            // arrive out of order. An uncovered interval precedes the next
+            // pass, but the timestamps alone cannot explain its cause.
+            intervals.sort((a, b) => Number(a.start - b.start))
+            const gaps = {}
+            let through = first, uncovered = 0n
+            for (const { start, end, label } of intervals) {
+              if (start > through) {
+                const gap = start - through
+                uncovered += gap
+                gaps[label] = (gaps[label] ?? 0) + Number(gap) / 1e6
+              }
+              if (end > through) through = end
+            }
+            pacing.gapMs = Number(uncovered) / 1e6
+            pacing.gapsBeforeMs = gaps
           }
         })
         .catch(() => {})

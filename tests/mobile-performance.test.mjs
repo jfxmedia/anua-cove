@@ -131,7 +131,7 @@ test('mirror defaults respect device type, manual override and blocked storage',
 
 // Capture the exact API parameters, including byte offsets, without GPU readback.
 function recorder(t) {
-  for (const key of ['GPUBufferUsage', 'GPUTextureUsage']) {
+  for (const key of ['GPUBufferUsage', 'GPUTextureUsage', 'GPUShaderStage']) {
     const old = Object.getOwnPropertyDescriptor(globalThis, key)
     if (old) continue
     globalThis[key] = { VERTEX: 1, COPY_DST: 2, TEXTURE_BINDING: 4 }
@@ -141,6 +141,9 @@ function recorder(t) {
   }
   const writes = []
   const device = {
+    limits: { minStorageBufferOffsetAlignment: 256 },
+    createBindGroupLayout() {},
+    createPipelineLayout() {},
     createShaderModule() {},
     createComputePipeline() {},
     createSampler() {},
