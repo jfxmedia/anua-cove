@@ -12,7 +12,7 @@ import * as T from 'three'
 import { changedItems } from './dynamic-attributes.js'
 import { resolveLight } from './light-field.js'
 import { refractionGLSL } from './refraction.js'
-import { reflectionGLSL } from './reflection.js'
+import { reflectionGLSL, waterShelterGLSL } from './reflection.js'
 import { series } from './geometry.js'
 import { shoreMesh } from './shore-mesh.js'
 import { cornerGLSL, defaultLayers, meshGLSL, particleMarkers } from './water-layers.js'
@@ -46,6 +46,8 @@ varying vec2 gradient,depthSlope,bankProfile;
 varying float crest,waterDepth,frothHeight,faceOffset;
 varying vec2 lipPacking;
 varying vec2 pulse;
+varying vec3 mirrorShelter;
+${waterShelterGLSL}
 // Cubic B-spline as four bilinear reads of the packed liquid level.
 // Positive weights cannot ring across the wet/dry step. Keep taps
 // inside the basin and never filter the air tracer through a stone.
@@ -88,6 +90,7 @@ void main(){
  }
  float lift=perturbation.w*smoothstep(.001,.013,perturbation.z);
  pos.y=wave.x*fade+perturbation.z*smoothstep(.006,mix(.084,.031,lift),wetDepth);
+ mirrorShelter=waterShelter(pos);
  waterDepth=max(.0,pos.y-bedProfile.y);
  // Keep the centred slope at the waterline and near the camera. Far
  // out on a phone, reuse the centre height for one-sided differences.
@@ -206,6 +209,7 @@ varying vec2 gradient,depthSlope,bankProfile;
 varying float crest,waterDepth,frothHeight,faceOffset;
 varying vec2 lipPacking;
 varying vec2 pulse;
+varying vec3 mirrorShelter;
 ${refractionGLSL}
 float distanceToEye(vec2 uv){
  return eyeDistance(textureLod(depth,uv,0.).r);
@@ -779,7 +783,13 @@ void main(){
    coast=coastReflection(mirror,reflectionVP,pos,ray,reflectionLod,guard);
  }
  vec3 refl=coast.rgb;
- if(coast.a<1.)refl=mix(skyColor(ray,0.),refl,coast.a);
+ if(coast.a<1.){
+   // Only fill the missing fraction. Keep direct sun and any resolved
+   // tree silhouettes in the mirror independent of this diffuse estimate.
+   float cover=sat(mirrorShelter.x+dot(ray.xz,mirrorShelter.yz));
+   vec3 outside=mix(skyColor(ray,0.),ambient*vec3(.11,.15,.08),cover);
+   refl=mix(outside,refl,coast.a);
+ }
  // Resolved facets use exact Fresnel. For many slopes per pixel use
  // a broad, masking-limited mean about the level surface. Keep the
  // local sky and headland colours even at grazing angles.

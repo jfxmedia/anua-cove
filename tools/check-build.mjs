@@ -107,6 +107,14 @@ for (const p of daylight) {
   assert(!modules[p.vertex].includes('daylightSea'))
 }
 assert(diagnosticPrograms.every(p => !p.daylightVariant && !diagnosticModules[p.fragment].includes('daylightSea')))
+// The mirror fallback must leave both fragment layouts at their original
+// texture budget. The island probe is already resident for wet ground.
+for (const p of [...daylight, ...diagnosticPrograms]) {
+  const sky = p.textures.find(t => t.name === 'islandSky')
+  assert.equal(sky.visibility, 1)
+  assert.equal(sky.samplerVisibility, 1)
+  assert.equal(diagnosticModules[p.vertex].match(/textureSampleLevel\(img_islandSky,/g)?.length, 1)
+}
 // Only the fallback has to fit the guaranteed WebGPU defaults.
 const portable = textureRequirements(all.filter((p) => !p.separateSea))
 assert(portable.maxSampledTexturesPerShaderStage <= 16 && portable.maxSamplersPerShaderStage <= 16)

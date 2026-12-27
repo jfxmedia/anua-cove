@@ -185,10 +185,32 @@ test('the fused wake lookup keeps original height and transport texels for every
 test('invalid reflected projection has exactly zero colour weight in both consumers', async () => {
   const { reflectionGLSL } = await import('../src/reflection.js')
   const { readFile } = await import('node:fs/promises')
-  for(const [file, use] of [['water.js',/mix\(skyColor\(ray,0\.\),refl,coast\.a\)/],['surfaces.js',/mix\(reflectedColor,coastColor\.rgb,\.85\*coastColor\.a\)/]]){
+  for(const [file, use] of [['water.js',/mix\(outside,refl,coast\.a\)/],['surfaces.js',/mix\(reflectedColor,coastColor\.rgb,\.85\*coastColor\.a\)/]]){
     const text=await readFile(new URL('../src/'+file,import.meta.url),'utf8')
     assert.match(text,use)
   }
   assert(reflectionGLSL.indexOf('if(valid<=0.)return vec4(0.);')<
     reflectionGLSL.indexOf('vec4 hitSample=textureLod(source'))
+})
+
+test('the water fallback follows openings in the island probes and leaves open sky alone', async () => {
+  const { default: sharp } = await import('sharp')
+  const { islandLayout: { nx, nz, origin: [x0, z0] } } = await import('../src/probe-layout.js')
+  const { waterShelterGLSL } = await import('../src/reflection.js')
+  const bytes = await sharp('public/assets/island-light.png').raw().toBuffer()
+  // Sample the half-metre elevation slice. The second half of each
+  // atlas row stores local occlusion, which is not sky direction.
+  function shelter(x, z, rayZ) {
+    const i = 3 * (x - x0 + 2 * nx * (z - z0 + 2 * nz))
+    const sky = bytes[i] / 255
+    const enclosed = 1 - smooth(.32, .68, sky)
+    return clamp(enclosed * (.94 * (1 - sky) + rayZ * (128 - bytes[i + 2]) / 255))
+  }
+  assert.match(waterShelterGLSL, /vec2\(128\.\/255\.\)-sky\.gb/)
+  for (const z of [-1, 0, 1]) {
+    assert.equal(shelter(0, -4, z), 0)
+    assert(shelter(7, 14, z) > shelter(6, 9, z))
+  }
+  // Looking out toward the sea should admit more sky than looking inland.
+  assert(shelter(6, 9, -1) < shelter(6, 9, 1))
 })
