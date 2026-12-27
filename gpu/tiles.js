@@ -213,7 +213,15 @@ export function tileBatches(device) {
     for (const mesh of draws) {
       if (!mesh.isBatchedMesh) continue
       const record = cache.get(mesh) ?? allocate(mesh)
-      if (mesh._multiDrawCount < 2) continue
+      const runs = mesh._multiDrawCount
+      if (runs < 2) continue
+      // Large blade beds alternate between a few long sun ranges and a
+      // more fragmented eye selection. Drawing the sun ranges in place
+      // preserves the previous camera output for the next gather.
+      const flags = mesh.material?.defines
+      record.direct = flags?.SUN_PASS && flags.FLEX && (flags.GRASS || flags.BLADE || flags.STALK) &&
+        runs <= 12 && mesh.geometry.drawRange.count >= 12288 * (runs - 1)
+      if (record.direct) continue
       const { first, groups } = record.update()
       record.first = first
       if (!groups) continue
@@ -228,14 +236,17 @@ export function tileBatches(device) {
   }
   function draw(pass, mesh, count) {
     const record = cache.get(mesh)
-    if (mesh._multiDrawCount > 1) {
+    const runs = mesh._multiDrawCount
+    if (runs > 1 && !record.direct) {
       pass.setIndexBuffer(record.visible, 'uint32')
       pass.drawIndexed(count, 1, record.first)
-    } else if (mesh._multiDrawCount === 1) {
-      pass.setIndexBuffer(record.indices, 'uint32')
-      const start = mesh._multiDrawStarts[0] / mesh.geometry.index.array.BYTES_PER_ELEMENT
-      pass.drawIndexed(mesh._multiDrawCounts[0], 1, start)
+      return 1
     }
+    const bytes = mesh.geometry.index.array.BYTES_PER_ELEMENT
+    if (runs) pass.setIndexBuffer(record.indices, 'uint32')
+    for (let i = 0; i < runs; i++)
+      pass.drawIndexed(mesh._multiDrawCounts[i], 1, mesh._multiDrawStarts[i] / bytes)
+    return runs
   }
   return { compact, draw, upload }
 }

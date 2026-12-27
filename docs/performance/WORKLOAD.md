@@ -502,3 +502,43 @@ timestamped passes between the earliest start and latest finish. Check
 the local trace for gaps by following pass. Those gaps can include
 unmeasured work and scheduling delays. They cannot identify a stall's
 cause or establish when the display presented a frame.
+
+### Brush and fast turns at the edge of the camera
+
+Keep the original bed tiles for range fades, reflections and moving
+shadows. Inside a tile crossing a camera plane, bound consecutive groups
+of up to 512 blade triangles or 128 rigid root and chip triangles. Include
+all three corners, maximum flutter and a rounding margin. When an active
+hinge can affect a tile, retain the whole parent through spring recovery.
+This changes neither source indices nor the order of surviving triangles.
+
+A shadow gather can overwrite the compacted camera indices every frame.
+For flexible grass, blades and stalks, use the immutable source directly
+when there are at most 12 shadow ranges with at least 4,096 triangles
+per additional draw. The camera can then reuse its previous output.
+Count each source draw in the pass totals. More fragmented shadow lists
+keep the original gather.
+
+Against `08b2e0b`, replay the island route with a first-person portrait
+camera at 60 simulation ticks per second, Balanced ranges and a mirror
+refresh every third tick. After two seconds of settling, count eight
+seconds per stop. These means cover the affected scenery batches only.
+
+| Stop | Camera triangles before → after | Gathered indices across passes before → after | Extra draws per frame |
+| --- | ---: | ---: | ---: |
+| Brush | 462,101 → 420,909 | 222,700 → 203,969 | 17.9 |
+| Fast turns | 111,009 → 105,172 | 205,890 → 150,709 | 3.4 |
+
+The extra tests cost about 0.13 ms in warmed Brush selection on the Pi.
+Fast turns selection was close to even. Brush P95 gathered indices
+rose from 436,140 to 443,799. Fast turns P95 fell from 1,052,406 to
+791,577. Check those tradeoffs on the target GPU before inferring a
+change in pacing.
+
+A second replay used 16:9, Full ranges, 30 ticks per second and a mirror
+refresh every other tick. Across both replays of Brush, Fast turns,
+Sunset and Beach, all 33,601,257 additional triangle omissions had a
+common excluding plane for all three corners including wind. No omission
+contained an active hinge. Shadow and mirror selections matched. A
+separate WebGPU readback checked 38,030,175 indices using deterministic
+source values and sampled ranges from Brush and Fast turns.

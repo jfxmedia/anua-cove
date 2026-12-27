@@ -402,3 +402,72 @@ test('scattered canopy cells reject offscreen cards without reordering any resid
   }
   assert(after < before / 2, 'narrow views should skip scattered offscreen cells')
 })
+
+test('blade ranges refine only camera edges and retain flutter, contact and all caster indices', () => {
+  const geometry = new T.BufferGeometry(), positions = [], hinges = [], breeze = []
+  // All four bands share one tile. The third reaches the camera only
+  // through flutter at the final vertex of the final triangle.
+  const band = 512 * 3
+  for (const x of [0.5, 1.5, 1.02, 1.55]) {
+    for (let j = 0; j < band; j++) {
+      positions.push(x, j % 3 * 0.01, -6)
+      breeze.push(j === band - 1 ? 1 : 0)
+      hinges.push(1.5, 0, -6, 1)
+    }
+  }
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geometry.setAttribute('breeze', new T.Float32BufferAttribute(breeze, 1))
+  geometry.setAttribute('hinge', new T.Float32BufferAttribute(hinges, 4))
+  geometry.setIndex(Array.from(breeze.keys()))
+  const defines = { LOCAL_COLOR: 1, FOLIAGE: 1, FLEX: 1, GRASS: 1 }
+  const mesh = new T.Mesh(geometry, new T.ShaderMaterial({ defines }))
+  mesh.layers.enable(2)
+  mesh.layers.enable(3)
+  const eye = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 20)
+  const sun = new T.OrthographicCamera(-10, 10, 10, -10, 0.1, 20)
+  const visibility = sceneryVisibility(mesh, new T.Vector3(0, 1, 0), true)
+  const runs = () => Array.from({ length: mesh._multiDrawCount }, (_, i) => [
+    mesh._multiDrawStarts[i] / geometry.index.array.BYTES_PER_ELEMENT, mesh._multiDrawCounts[i],
+  ])
+  const full = [[0, 4 * band]]
+  visibility.cameras(eye, eye)
+  visibility.prepare(eye, 0)
+  assert.deepEqual(runs(), [[0, band], [2 * band, band]])
+  visibility.prepare(eye, 2)
+  assert.deepEqual(runs(), full)
+  visibility.prepare(sun, 3)
+  assert.deepEqual(runs(), full)
+  visibility.cameras(eye, eye, false, new Set([{ pivot: new T.Vector3(1.5, 0, -6) }]))
+  visibility.prepare(eye, 0)
+  assert.deepEqual(runs(), full)
+  for (const x of [0.8, -0.1, 0]) {
+    eye.position.x = x
+    eye.updateMatrixWorld()
+    visibility.cameras(eye, eye)
+    visibility.prepare(eye, 0)
+    assert.deepEqual(runs(), x > 0 ? full : x < 0 ? [[0, band]] : [[0, band], [2 * band, band]])
+  }
+  visibility.prepareAll(0)
+  assert.deepEqual(runs(), full)
+  visibility.dispose()
+})
+
+test('a rigid chip crossing the range limit still refines only against the camera planes', () => {
+  const geometry = new T.BufferGeometry(), positions = []
+  const band = 128 * 3
+  for (let i = 0; i < 8; i++)
+    for (let j = 0; j < band; j++) positions.push(i === 1 ? 1.5 : 0.5, 0, i < 2 ? -19.9 : -20.1)
+  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
+  geometry.setIndex(Array.from({ length: 8 * band }, (_, i) => i))
+  const mesh = new T.Mesh(geometry, new T.ShaderMaterial({
+    name: 'chip', defines: { WOOD: 1, LOCAL_COLOR: 1 },
+  }))
+  const eye = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 40)
+  const vis = sceneryVisibility(mesh, new T.Vector3(0, 1, 0), true)
+  vis.cameras(eye, eye)
+  vis.prepare(eye, 0)
+  assert.equal(mesh._multiDrawCount, 2)
+  assert.equal(geometry.drawRange.count, 7 * band)
+  assert.equal(mesh._multiDrawCounts[1], 6 * band)
+  vis.dispose()
+})
