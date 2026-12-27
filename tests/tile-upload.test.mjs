@@ -81,4 +81,42 @@ test('tile uploads preserve dispatch offsets through submission, reuse, growth a
   assert.notEqual(dispatches[0].visible, dispatches[3].visible)
   assert.equal(dispatches[3].offset, 0)
   assert.equal(dispatches[3].groups, 6)
+
+  // A moving shadow can use the original long runs without disturbing
+  // the compacted camera buffer. Revisit the camera with no new upload.
+  const bed = mesh(3)
+  bed.geometry.index.array = new Uint16Array(24000)
+  bed.geometry.index.count = 24000
+  bed.material = { defines: { FLEX: 1, GRASS: 1 } }
+  const camera = () => {
+    bed.material.defines.SUN_PASS = 0
+    bed._multiDrawStarts[1] = 9000
+    bed._multiDrawCounts[0] = 1026
+    bed.geometry.drawRange.count = 1059
+    run(bed)
+    tiles.upload()
+  }
+  camera()
+  const visible = dispatches.at(-1).visible
+  const before = writes.length
+  bed.material.defines.SUN_PASS = 1
+  bed._multiDrawStarts[1] = 30000
+  bed._multiDrawCounts[0] = 13002
+  bed.geometry.drawRange.count = 13035
+  run(bed)
+  tiles.upload()
+  const draws = []
+  let index
+  const render = {
+    setIndexBuffer(buffer) { index = buffer },
+    drawIndexed(...args) { draws.push(args) },
+  }
+  assert.equal(tiles.draw(render, bed, 13035), 2)
+  assert.notEqual(index, visible)
+  assert.deepEqual(draws, [[13002, 1, 3], [33, 1, 15000]])
+  camera()
+  assert.equal(tiles.draw(render, bed, 1059), 1)
+  assert.equal(index, visible)
+  assert.equal(writes.length, before)
+  assert.equal(visible.dead, undefined)
 })

@@ -140,14 +140,15 @@ export function geometryBuffers(device) {
       if (batch && attrs[i] === batch) batches.bind(pass, i, batch)
       else pass.setVertexBuffer(i, attrs[i] ? buffer(attrs[i]) : zero)
     }
-    if (mesh.isBatchedMesh) tiles.draw(pass, mesh, count)
+    let calls = 1
+    if (mesh.isBatchedMesh) calls = tiles.draw(pass, mesh, count)
     else if (index) {
       const wide = index.array instanceof Uint32Array
       pass.setIndexBuffer(buffer(index, true), wide ? 'uint32' : 'uint16')
       pass.drawIndexed(count, instances, first)
     } else if (mesh.isPoints) pass.draw(4, count, 0, first)
     else pass.draw(count, instances, first)
-    stats.calls++
+    stats.calls += calls
     stats.triangles += mesh.isPoints ? count * 2 : (count * instances) / 3
   }
   return { layout, draw, compact, upload: tiles.upload, batches, storageGeometry }

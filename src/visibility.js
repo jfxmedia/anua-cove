@@ -295,9 +295,22 @@ function visible(box, frustum, layer, extra) {
   )
 }
 
-function residentTiles(mesh, geometry, src, tiles, groupScenery, size) {
-  const offsets = new Int32Array(tiles.length)
-  const counts = new Int32Array(tiles.length)
+// A dense bed can straddle a side of the lens. Only visit its smaller
+// ranges if the corner farthest outside a plane actually crosses it.
+function crossesEdge(box, planes) {
+  const { min, max } = box
+  for (let i = 0; i < planes.length; i++) {
+    const { normal: n, constant } = planes[i]
+    if (constant + n.x * (n.x > 0 ? min.x : max.x) +
+        n.y * (n.y > 0 ? min.y : max.y) +
+        n.z * (n.z > 0 ? min.z : max.z) < 0) return true
+  }
+  return false
+}
+
+function residentTiles(mesh, geometry, src, tiles, groupScenery, size, capacity) {
+  const offsets = new Int32Array(capacity)
+  const counts = new Int32Array(capacity)
   geometry.setIndex(new T.BufferAttribute(src, 1))
   Object.assign(mesh, {
     isBatchedMesh: true,
@@ -369,13 +382,19 @@ function residentTiles(mesh, geometry, src, tiles, groupScenery, size) {
       const tile = tiles[i++]
       if (canopy && !tile.cell.keep) continue
       if (!visible(tile.box, frustum, layer, extra)) continue
-      if (tile.start === end) counts[runs - 1] += tile.count
-      else {
-        offsets[runs] = tile.start * src.BYTES_PER_ELEMENT
-        counts[runs++] = tile.count
+      const parts = tile.parts && layer === 0 && frustum?.refine?.(tile.box) ? tile.parts : null
+      const length = parts ? parts.length : 1
+      for (let j = 0; j < length; j++) {
+        const span = parts ? parts[j] : tile
+        if (parts && !frustum.volume.intersectsBox(span.box)) continue
+        if (span.start === end) counts[runs - 1] += span.count
+        else {
+          offsets[runs] = span.start * src.BYTES_PER_ELEMENT
+          counts[runs++] = span.count
+        }
+        end = span.start + span.count
+        total += span.count
       }
-      end = tile.start + tile.count
-      total += tile.count
     }
     mesh._multiDrawCount = runs
     geometry.setDrawRange(0, total)
@@ -469,6 +488,13 @@ export function tileIndex(
   }
   const tiles = [],
     v = new T.Vector3()
+  // Keep the original tile order and range tests. Child boxes only
+  // refine the main camera, never the sun or mirrored view.
+  const flags = groupScenery && batchMesh?.material?.defines
+  const blades = flags?.FLEX && (flags.GRASS || flags.BLADE || flags.STALK)
+  const debris = flags?.ROOTS || (flags?.WOOD && batchMesh.material.name === 'chip')
+  const detail = blades ? 512 : debris ? 128 : Infinity
+  let capacity = 0
   start = 0
   for (const { cursor: end, distant, region } of clusters) {
     while (start < end) {
@@ -480,11 +506,25 @@ export function tileIndex(
         box.region = region
         if (!distant) region.box.union(box)
       }
-      tiles.push({ start, count, box: expand(box, src, start, count) })
+      const tile = { start, count, box: expand(box, src, start, count) }
+      if (count > 3 * detail) {
+        tile.parts = []
+        for (let first = start; first < start + count; first += 3 * detail) {
+          const n = Math.min(3 * detail, start + count - first)
+          const bounds = new T.Box3()
+          for (let j = first; j < first + n; j++)
+            bounds.expandByPoint(v.fromBufferAttribute(p, src[j]))
+          // Retain the full flutter envelope and a rounding margin.
+          const part = blades ? expand(bounds, src, first, n).wind : bounds.expandByScalar(0.005)
+          tile.parts.push({ start: first, count: n, box: part })
+        }
+      }
+      capacity += tile.parts?.length ?? 1
+      tiles.push(tile)
       start += count
     }
   }
-  if (batchMesh) return residentTiles(batchMesh, geometry, src, tiles, groupScenery, size)
+  if (batchMesh) return residentTiles(batchMesh, geometry, src, tiles, groupScenery, size, capacity)
   for (const tile of tiles) tile.indices = src.subarray(tile.start, tile.start + tile.count)
   const views = new Map()
   function select(frustum, layer = 0, extra = null) {
@@ -713,6 +753,11 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       const lowBed = flags.RANGE_FADE && understory.has(id) && !flags.MUSA && !mesh.userData.minRange
       const bedEnd = lowBed ? Math.min(reach, smallCaster ? 22 : 26) : reach
       const nearby = {
+        refine(box) {
+          // Keep the complete parent through a touch or settling spring.
+          if (box.wind && activeContact && contact.intersectsBox(box.pivots ?? box)) return false
+          return crossesEdge(box.wind ?? box, eye.planes)
+        },
         intersectsBox(b) {
           // The shader fades from rest coordinates in all passes.
           if (!bounds.intersectsBox(b.wind ?? b)) return false
