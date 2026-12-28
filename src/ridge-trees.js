@@ -185,6 +185,7 @@ function branches() {
 export function ridgeTrees(env, stampCrown, coveOnly = false) {
   const ground = (x, z) => floorSample(env.floorPatches, x, z)?.y ?? land(x, z)
   const leaf = env.material('ridge', ['DOUBLE', 'FOLIAGE', 'LOCAL_COLOR', 'RANGE_FADE', 'COMPOUND'])
+  const perchSites = (env.birdPerches ??= [])
   const coastal = branches(),
     inland = branches()
 
@@ -347,6 +348,17 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
         mid.y -= 0.08 * reach
         const stem = [start, mid, tip]
         grow(stem, [width * 0.42, width * 0.25, 0.012], 5, bark, random() * 8)
+        if (grape && Math.abs(x) < 16 && z < 15 && j % 2 === 0) {
+          // Sample the stem without changing the planting RNG. A bird faces across the branch.
+          const site = start.clone().lerp(mid, 0.66)
+          const dx = mid.x - start.x, dz = mid.z - start.z
+          const slope = (mid.y - start.y) / Math.hypot(dx, dz)
+          const radius = width * 0.31
+          if (slope < 0.75) perchSites.push({
+            x: site.x, y: site.y + radius, z: site.z, type: 'branch',
+            yaw: Math.atan2(dz, -dx), slope, radius,
+          })
+        }
         if (pioneer) rosette(stem, dir)
         else
           for (let k = -1; k <= 1; k++)
