@@ -212,7 +212,10 @@ export function sectors(cells, pageSize) {
     // buffers. Freeze each departing block in both slots exactly once.
     preserveFoam(foam, next) {
       tick++
-      for (const block of ranges) block.tick = tick
+      for (const block of ranges) {
+        block.resumed = block.tick !== tick - 1
+        block.tick = tick
+      }
       for (const block of previous) {
         if (block.tick === tick) continue
         if (block === home) next.set(foam.subarray(0, pageSize))

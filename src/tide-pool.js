@@ -765,7 +765,9 @@ export class TidePool {
     }
     const { dt, model } = this
     if (t - this.time > catchUp + 0.005) {
-      this.stats.skipped += t - this.time - catchUp
+      const skipped = t - this.time - catchUp
+      this.stats.skipped += skipped
+      if (this.trails.enabled) this.trails.skip(skipped)
       this.time = t - catchUp
       this.bank.reset()
       this.drift?.reset()
