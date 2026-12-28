@@ -262,8 +262,11 @@ export async function checkSwashFront(page) {
         float x=float(i)/127.;
         vec4 bead=vec4(x,.5,.82,.78);
         vec3 view=vec3(.6,.8,0.),sun=vec3(0.,1.,0.);
+        vec2 slope=domeSlope(bead);
+        float side=dot(slope,sun.xz),facing=dot(slope,view.xz);
         value=vec4(bubbleGroup(x,x,.9),bubbleGroup(x,.1,.9),
-                   capShoulder(bead,view,sun,.001),capShoulder(bead,view,sun,.04));
+                   capShoulder(bead.b,side,facing,0.,.001,1.,0.),
+                   capShoulder(bead.b,side,facing,0.,.04,1.,1.));
       }
       if(k==45){
         // The deepest window closes inside the stacked lip, then
@@ -277,7 +280,22 @@ export async function checkSwashFront(page) {
         value=vec4(rankGain(t,d),rankGain(t,d+vec2(1.,-2.)),
                    rankGain(t,vec2(1.,-2.)),drainageRank(.7,.7,t,vec4(0.,0.,1.,-2.)));
       }
-      if(k>=47){
+      if(k==51){
+        // Drain the same bubble in exposed and sheltered positions.
+        float supply=float(i)/127.;
+        vec4 bead=vec4(.5,.5,.7,.46);
+        value=vec4(heldPocket(bead,supply,0.),heldPocket(bead,supply,1.));
+      }
+      if(k==50){
+        // At fixed lighting, only resolved large domes darken above a
+        // stack. Catch a highlight and the hollow should brighten again.
+        float group=float(i)/127.;
+        value=vec4(capShoulder(.82,0.,.9,0.,.001,1.,group),
+                   capShoulder(.82,0.,.9,1.,.001,1.,group),
+                   capShoulder(.02,0.,.9,0.,.001,1.,group),
+                   capShoulder(.82,0.,.9,0.,.04,1.,group));
+      }
+      if(k>=47 && k<50){
         // Independent reference for a drifting film, a transported film
         // and the overlap. Cross both drift resets while the paths exchange.
         float phase=float(i)/127.,rate=float(i)/32.,clock=2.7+phase;
@@ -292,8 +310,8 @@ export async function checkSwashFront(page) {
       }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 50)
-  for (const row of rows.slice(47)) {
+  const rows = await readProfiles(page, shader, 52)
+  for (const row of rows.slice(47, 50)) {
     assert(row.some((v, i) => i % 4 === 0 && v > .25), 'missing reference rims')
     assert(row.some((v, i) => i % 4 === 1 && v > .25), 'missing reference centres')
     for (let i = 0; i < row.length; i += 4) {
@@ -301,7 +319,17 @@ export async function checkSwashFront(page) {
       assert(Math.abs(row[i + 1] - row[i + 3]) < 1e-6, 'bubble centre changed')
     }
   }
+  assert(rows[51].slice(0, 4).every(x => x === 0))
+  assert(rows[51].slice(-4).every(x => x > 0))
+  assert(rows[51].some((x, i, row) => i % 4 === 0 && row[i + 2] > x))
   for (let i = 0; i < 128; i++) {
+    const held = rows[51].slice(4 * i, 4 * i + 4)
+    assert(held[2] >= held[0] && held[3] >= held[1])
+    if (i) assert(held.every((x, j) => x >= rows[51][4 * (i - 1) + j]))
+    const [hollow, glint, tiny, distant] = rows[50].slice(4 * i, 4 * i + 4)
+    assert(tiny === 1 && distant === 1)
+    assert(hollow > 0.14 && glint > 1 && glint === rows[50][1])
+    if (i) assert(hollow < rows[50][4 * (i - 1)])
     const [rank, wrapped, repeat, single] = rows[46].slice(4 * i, 4 * i + 4)
     const phase = i / 127, d2 = .0625 ** 2
     const expected = 1 / Math.sqrt(1 - 2 * phase * (1 - phase) * d2 / (d2 + .00195))
