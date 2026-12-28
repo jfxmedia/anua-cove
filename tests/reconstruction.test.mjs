@@ -1,0 +1,235 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { Vector3, PerspectiveCamera, Vector4, Matrix4, WebGLRenderTarget, DepthTexture, Object3D } from 'three'
+import {
+  reconstruction,
+  reconstructionJitter,
+  historyBytes,
+  reconstructionWGSL,
+} from '../gpu/reconstruction.js'
+
+import { lightField } from '../src/light-field.js'
+import { compile } from '../tools/gpu-shaders.mjs'
+import { textureStore } from '../gpu/textures.js'
+import { reconstructionMode } from '../src/renderer.js'
+import { readResolution } from '../src/resolution.js'
+
+test('8 jitter phases are unique, subpixel bounded and periodically repeat', () => {
+  const seq = Array.from({ length: 8 }, (_, i) => reconstructionJitter(i))
+  assert.equal(new Set(seq.map((p) => p.join(','))).size, 8)
+  for (const p of seq) assert(p.every((x) => x >= -0.5 && x < 0.5))
+  assert.deepEqual(reconstructionJitter(8), seq[0])
+})
+
+test('jitter offsets projected UV by exactly the requested fraction of an input pixel', () => {
+  const camera = new PerspectiveCamera(65, 809 / 1465, 0.035, 425)
+  const nominal = camera.projectionMatrix.clone()
+  const p = new Vector4(0.48, -0.3, -2.7, 1)
+  const a = p.clone().applyMatrix4(nominal)
+  for (let i = 0; i < 8; i++) {
+    const pair = reconstructionJitter(i),
+      j = [pair[0] / 809, pair[1] / 1465]
+    camera.projectionMatrix.copy(nominal)
+    camera.projectionMatrix.elements[8] -= 2 * j[0]
+    camera.projectionMatrix.elements[9] -= 2 * j[1]
+    const b = p.clone().applyMatrix4(camera.projectionMatrix)
+    assert(Math.abs((b.x / b.w - a.x / a.w) * 0.5 - j[0]) < 1e-9)
+    assert(Math.abs((b.y / b.w - a.y / a.w) * 0.5 - j[1]) < 1e-9)
+    assert.equal(a.z / a.w, b.z / b.w)
+  }
+})
+
+test('color at output and depth/class at input avoid an extra motion field', () => {
+  assert.equal(historyBytes(809, 1465, 1079, 1953), 26339776)
+  const old = 16 * 809 * 1465 + 8 * 1079 * 1953
+  assert(historyBytes(809, 1465, 1079, 1953) < old)
+})
+
+test('compute reconstruction WGSL validates', async () => {
+  const { translate } = await import('naga-wasm')
+  const words = translate({ from: 'wgsl', source: reconstructionWGSL, to: 'spirv' })
+  assert.equal(words[0], 0x07230203)
+})
+
+test('matched one-sample PC and handheld trials need both switches and respect existing profiles', () => {
+  const selected = (query, storage) => reconstructionMode(new URLSearchParams(query), storage)
+  for (const query of [
+    '',
+    'temporal=1',
+    'upscale=reconstruct',
+    'upscale=spatial&msaa=1',
+    'msaa=1',
+    'upscale=control&msaa=4',
+  ]) {
+    assert.equal(selected(query), null)
+  }
+  for (const name of ['reconstruct', 'control']) {
+    const query = 'upscale=' + name + '&msaa=1'
+    assert.deepEqual(selected(query), { name, initialScale: 75 })
+    assert.equal(
+      selected(query, {
+        getItem() {
+          throw Error('Storage unavailable')
+        },
+      }).initialScale,
+      75,
+    )
+    for (const saved of ['100', '80', '67', 'auto']) {
+      const storage = { getItem: (key) => (key === 'anua.renderScale' ? saved : null) }
+      const trial = selected(query, storage)
+      assert.equal(trial.initialScale, null)
+      for (const touch of [true, false])
+        assert.equal(
+          trial.initialScale ?? readResolution(storage, touch),
+          readResolution(storage, touch),
+        )
+    }
+  }
+})
+
+test('temporal resources switch at native size and reject stale input after cuts, freeze and reset', () => {
+  globalThis.GPUTextureUsage = {
+    RENDER_ATTACHMENT: 1,
+    TEXTURE_BINDING: 2,
+    STORAGE_BINDING: 4,
+    COPY_SRC: 8,
+  }
+  globalThis.GPUBufferUsage = { UNIFORM: 16, COPY_DST: 32 }
+  const writes = [],
+    imagesMade = [],
+    dispatches = []
+  const device = {
+    createTexture(options) {
+      const t = {
+        ...options,
+        dimension: '2d',
+        mipLevelCount: 1,
+        destroy: () => {
+          t.destroyed = true
+        },
+        createView: (options) => ({ texture: t, options }),
+      }
+      imagesMade.push(t)
+      return t
+    },
+    createShaderModule: () => ({}),
+    createComputePipeline: () => ({ getBindGroupLayout: () => ({}) }),
+    createSampler: (options) => options,
+    createBuffer: () => ({ destroy() {} }),
+    createBindGroup: (options) => options,
+    queue: { writeBuffer: (_buffer, _offset, data) => writes.push(data.slice()) },
+  }
+  const pending = () => ({
+    beginComputePass: () => ({
+      setPipeline() {},
+      setBindGroup() {},
+      dispatchWorkgroups: (x, y) => dispatches.push([x, y]),
+      end() {},
+    }),
+  })
+  const images = textureStore(device, () => {})
+  const base = new WebGLRenderTarget(100, 84),
+    composite = new WebGLRenderTarget(100, 84)
+  base.depthTexture = new DepthTexture(100, 84)
+  const hull = new Object3D(),
+    stone = new Object3D(),
+    copy = new Object3D()
+  const effect = reconstruction(device, images, pending, base, composite, hull, stone, () => {})
+  const camera = new PerspectiveCamera(65, 100 / 84, 0.035, 425)
+  const resize = (w, h) => effect.resize(100, 84, w, h, copy)
+  resize(100, 84)
+  effect.begin(camera)
+  assert.equal(effect.active, false)
+  assert.equal(effect.bytes, 0)
+  assert.equal(imagesMade.length, 0)
+  const original = images.target(base)
+  assert.equal(original.depth.view.texture.format, 'depth24plus')
+  resize(134, 112)
+  assert.equal(effect.active, true)
+  assert.equal(effect.bytes, historyBytes(100, 84, 134, 112))
+  assert.equal(original.depth.view.texture.destroyed, true)
+  const target = images.target(base)
+  assert.equal(target.depth.view.texture.format, 'depth24plus-stencil8')
+  assert.equal(target.stencil.options.aspect, 'stencil-only')
+  assert.equal(images.texture(base.depthTexture).view.options.aspect, 'depth-only')
+  assert.equal(images.target(composite).alphaSkip, copy)
+  const frame = (time, hour = 12, eyeDepth = -1) => {
+    camera.updateMatrixWorld()
+    const saved = camera.projectionMatrix.clone(),
+      inverse = camera.projectionMatrixInverse.clone()
+    effect.begin(camera)
+    assert(!camera.projectionMatrix.equals(saved))
+    const resolved = effect.draw(
+      time,
+      hour,
+      camera,
+      new Matrix4().multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse),
+      eyeDepth,
+    )
+    effect.finish(camera)
+    assert(camera.projectionMatrix.equals(saved) && camera.projectionMatrixInverse.equals(inverse))
+    assert(resolved?.isTexture)
+    assert.deepEqual(dispatches.at(-1), [17, 14])
+    return writes.at(-1)[66]
+  }
+  assert.equal(frame(0), 0)
+  assert.equal(frame(0.03), 1)
+  assert.equal(frame(0.03), 0)
+  assert.equal(frame(0.06), 1)
+  camera.zoom = 1.1
+  camera.updateProjectionMatrix()
+  assert.equal(frame(0.09), 0)
+  camera.position.x += 2
+  assert.equal(frame(0.12), 0)
+  camera.rotation.y += 1
+  assert.equal(frame(0.15), 0)
+  assert.equal(frame(0.18, 18), 0)
+  assert.equal(frame(0.21, 18), 1)
+  assert.equal(frame(0.6, 18), 0)
+  assert.equal(frame(0.4, 18), 0)
+  effect.reset()
+  assert.equal(frame(0.43, 18), 0)
+  resize(134, 112)
+  assert.equal(frame(0.46, 18), 0)
+  assert.equal(frame(0.49, 18, 0), 0)
+  assert.equal(frame(0.52, 18, 0.5), 0)
+  assert.equal(frame(0.55, 18), 0)
+  assert.equal(frame(0.58, 18), 1)
+  const histories = imagesMade.filter((image) => image.label?.includes('history'))
+  assert.equal(histories.length, 4)
+  resize(100, 84)
+  assert(histories.every((t) => t.destroyed))
+  assert.equal(effect.bytes, 0)
+  assert.equal(images.target(base).stencil, undefined)
+  assert.equal(images.target(composite).alphaSkip, null)
+  assert.equal(effect.draw(0.5, 18, camera), null)
+  effect.dispose()
+})
+
+test('lighting unprojects and recovers the eye pixel at every jitter phase', () => {
+  const light = lightField({ sun: { value: new Vector3(0, 1, 0) } }, {}, false)
+  const camera = new PerspectiveCamera(72, 809 / 1465, .035, 425)
+  const p = new Vector4(.23, -.38, -1.8, 1)
+  let material
+  const renderer = {
+    setRenderTarget() {},
+    render(scene) { material = scene.children[0].material },
+  }
+  light.resize(809, 1465)
+  for (let i = 0; i < 9; i++) {
+    const [x,y] = i < 8 ? reconstructionJitter(i) : [0,0]
+    camera.projectionMatrix.elements[8] = -2 * x / 809
+    camera.projectionMatrix.elements[9] = -2 * y / 1465
+    light.render(renderer, camera, i / 60)
+    const lens = material.uniforms.tanFov.value
+    const clip = p.clone().applyMatrix4(camera.projectionMatrix)
+    const u = .5 + .5 * clip.x / clip.w, v = .5 + .5 * clip.y / clip.w
+    assert(Math.abs(clip.w * (2 * u - 1 + lens.z) * lens.x - p.x) < 1e-12)
+    assert(Math.abs(clip.w * (2 * v - 1 + lens.w) * lens.y - p.y) < 1e-12)
+    assert(Math.abs(.5 - .5 * (p.x / (p.z * lens.x) + lens.z) - u) < 1e-12)
+    assert(Math.abs(.5 - .5 * (p.y / (p.z * lens.y) + lens.w) - v) < 1e-12)
+  }
+  const shader = compile({defines: material.defines, vert: material.vertexShader, frag: material.fragmentShader})
+  assert(shader.fragment.length > 0)
+  light.dispose()
+})

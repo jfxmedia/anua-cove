@@ -1,5 +1,6 @@
 // Conservative view culling. All tests are in cove metres. The eye,
 // its reflection and the moving sun each have an independent frustum.
+import { maxClusterStep, terrainClusters, terrainLens } from './terrain-clusters.js'
 import { blockGrid, distantGrid, surveyFaceError } from './terrain-detail.js'
 import * as T from 'three'
 import { stoneCore, vegetationOcclusion } from './occlusion.js'
@@ -181,7 +182,8 @@ function diagonalBounds(position) {
     box.expandByPoint(point.fromBufferAttribute(position, i).applyMatrix4(diagonal))
   return box
 }
-function instances(mesh, selection, blockers) {
+function instances(mesh, batches, blockers) {
+  const selection = batches?.register(mesh)
   const geo = mesh.geometry
   if (!geo.boundingBox) geo.computeBoundingBox()
   const transforms = selection ? mesh.instanceMatrix.array : mesh.instanceMatrix.array.slice()
@@ -214,8 +216,24 @@ function instances(mesh, selection, blockers) {
     /^(?:inland-)?(?:tree|leaves)-(?:lo|growth-[12])$/.test(mesh.name)
   const inland = blockers && flags.SOFT && boxes.length >= 1024
   if (selection && boxes.length >= 256 && !mesh.layers.isEnabled(2) &&
-      flags.RANGE_FADE && (forest || inland))
-    return forestSelection(boxes, selection, mesh)
+      flags.RANGE_FADE && (forest || inland)) {
+    const select = forestSelection(boxes, selection, mesh)
+    // Only the non-interactive compound crowns use indirect draws. Keep
+    // CPU selection for the sun sweep, startup samples and custom views.
+    // The GPU may submit extra occluded crowns, still tested by depth.
+    const gpu = forest && flags.COMPOUND && flags.FOLIAGE && geo.index &&
+      !mesh.userData.minRange && Number.isFinite(mesh.userData.foliageRange) &&
+      batches.registerForest?.(batches.get(mesh), boxes)
+    if (!gpu) return select
+    return (volume, layer) => {
+      const range = geo.drawRange
+      gpu.planes = layer === 0 && plainFrustum(volume.volume) &&
+        range.start === 0 && range.count >= geo.index.count ? volume.volume.planes : null
+      if (!gpu.planes) return select(volume)
+      mesh.visible = true
+      mesh.count = boxes.length
+    }
+  }
   if (!selection) {
     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage)
     mesh.instanceColor.setUsage(T.DynamicDrawUsage)
@@ -773,7 +791,7 @@ const understory = new Set([
   'epiphyte',
 ])
 
-export function sceneryVisibility(world, light, multiDraw = false, batches = null, terrainBlocks = false, occlude = false) {
+export function sceneryVisibility(world, light, multiDraw = false, batches = null, terrainBlocks = false, occlude = false, clusterLod = false) {
   const blockers = occlude && multiDraw && !terrainBlocks ? vegetationOcclusion() : null
   const jobs = [[], [], [], []],
     disposers = []
@@ -783,6 +801,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
   const all = { intersectsBox: () => true }
   const allFine = { intersectsBox: (b) => b.distant === false }
   const origin = new T.Vector3()
+  const lenses = clusterLod && multiDraw ? [{}, null, {}] : null
   const fades = []
   const contact = new T.Box3()
   let epoch = 0, reduced = false,
@@ -805,8 +824,13 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     active = null,
     anchor = main.position,
     simplify = false,
+    height = 0,
   ) {
     epoch++
+    if (lenses) {
+      terrainLens(main, height, lenses[0])
+      if (refresh) terrainLens(reflection, height, lenses[2])
+    }
     reduced = simplify
     // Use pivot locations even during paused flight. Include springs that
     // are still settling and allow for Float32 hinge quantization.
@@ -826,8 +850,15 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     if (!mesh.isMesh || mesh.isSkinnedMesh || mesh.userData.moving || !mesh.frustumCulled) return
     const flags = mesh.material.defines
     let job
-    if (mesh.isInstancedMesh && mesh.instanceColor) job = instances(mesh, batches?.register(mesh), blockers)
-    else if ((flags.LOCAL_COLOR || flags.HEADLAND) && mesh.geometry.index && mesh.geometry.index.count > 2800) {
+    if (mesh.isInstancedMesh && mesh.instanceColor) job = instances(mesh, batches, blockers)
+    else if (lenses && (mesh.userData.homeGridSize || mesh.userData.headlandGridSize)) {
+      const select = terrainClusters(mesh, mesh.userData.homeGridSize ?? mesh.userData.headlandGridSize)
+      const ground = flags.GROUND && blockers?.ground(mesh, maxClusterStep)
+      job = (volume, layer) => {
+        select(volume === all || !lenses[layer] ? null : volume, layer, lenses[layer], origin)
+        if (ground && layer === 0 && volume !== all) ground()
+      }
+    } else if ((flags.LOCAL_COLOR || flags.HEADLAND) && mesh.geometry.index && mesh.geometry.index.count > 2800) {
       const ground = flags.GROUND && blockers?.ground(mesh)
       const index = tileIndex(
         mesh.geometry,

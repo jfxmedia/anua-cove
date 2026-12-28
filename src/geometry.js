@@ -410,12 +410,13 @@ export function terrain(env) {
     }
     const horizontal = Math.ceil(span * (compact ? 1.69 : 2.5))
     const vertical = Math.ceil(depth * (compact ? 1 : 1.6))
-    add(
+    const headland = add(
       grid(series(cx - span, cx + span, horizontal), series(cz - depth, cz + depth, vertical), shape),
       ridge,
       false,
       true,
     )
+    headland.userData.headlandGridSize = [horizontal + 1, vertical + 1]
     // At a hundred metres the trees project to a few pixels each. Scatter
     // clumps down each slope, oriented toward the playable part of the coast.
     const P = [],

@@ -50,7 +50,7 @@ uniform highp sampler2DArray sea;
 uniform vec2 surveyOrigin,rippleOrigin;
 uniform ivec2 shift;
 uniform float t,dt;
-uniform bool firstStep,emit;
+uniform bool firstStep,emit,adaptiveWater;
 // Nine-point Laplacian. The leading dispersion error is the same along
 // axes and diagonals. Reflect blocked links, including closed corners.
 float waveCurvature(ivec2 p,float h,vec4 e,vec4 w,vec4 n,vec4 s){
@@ -95,6 +95,15 @@ void main(){
  // Zero normal flux on the scanned wall. A neighboring wet cell
  // contributes to the Laplacian only if it is connected by water.
  float curvature=waveCurvature(at,h,E,W,N,S);
+ float front=rock(N)-rock(S), side=rock(E)-rock(W);
+ float area=abs(front)+abs(side);
+ // The nine-point stencil includes incoming diagonals. Only an exactly
+ // stationary, unforced cell with no wall source can skip dispersion.
+ // Still write both wet time levels, including newly flooded dry cells.
+ if(adaptiveWater && !emit && h==0. && previous==0. && curvature==0. && area==0.){
+  gl_FragColor=vec4(storeHeight(0.),storeHeight(0.));
+  return;
+ }
  float shallow=smoothstep(.008,.155,column);
  // 80 cm waves offshore. At 24 texels/m and 60 Hz, Courant <= .448.
  float courant2=courantSquared(column,7.85,density*dt);
@@ -104,8 +113,6 @@ void main(){
  // A real, moving contact line sheds a short train of waves. Mix two
  // scales of roughness along the face. Only incoming flow and draining
  // rock faces can drive it. Unforced boundaries just reflect.
- float front=rock(N)-rock(S), side=rock(E)-rock(W);
- float area=abs(front)+abs(side);
  if(area>0.){
   // Sample outside the cells that already turn the current along the wall.
   // Only the incoming normal component can generate stagnation head.
@@ -184,7 +191,7 @@ void main(){
 
 export const waveletGLSL = wakeSample
 
-export function waveletField(renderer, swash, u) {
+export function waveletField(renderer, swash, u, adaptive = false) {
   const { ppm } = swash.rocks,
     w = 32 * ppm,
     h = 14 * ppm
@@ -220,6 +227,7 @@ export function waveletField(renderer, swash, u) {
     dt: uniform(dt),
     firstStep: uniform(false),
     emit: uniform(false),
+    adaptiveWater: uniform(adaptive),
     blend: uniform(1),
   }
   const material = (fragmentShader) =>

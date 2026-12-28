@@ -3,9 +3,9 @@
 import { instanceBatches, instanceStride } from './instances.js'
 import { tileBatches } from './tiles.js'
 
-export function geometryBuffers(device) {
+export function geometryBuffers(device, gpuFoliage = false) {
   const tiles = tileBatches(device)
-  const batches = instanceBatches(device)
+  const batches = instanceBatches(device, gpuFoliage)
   function compact(commands, draws, timer) {
     let pass
     const begin = () =>
@@ -145,6 +145,14 @@ export function geometryBuffers(device) {
     else if (index) {
       const wide = index.array instanceof Uint32Array
       pass.setIndexBuffer(buffer(index, true), wide ? 'uint32' : 'uint16')
+      if (batch?.forest?.planes) {
+        pass.drawIndexedIndirect(batch.forest.draws, batch.forest.offset)
+        stats.calls++
+        stats.gpuFoliageDraws++
+        // The instance count stays on the GPU. Report direct triangles
+        // separately rather than pretending all resident trees were drawn.
+        return
+      }
       pass.drawIndexed(count, instances, first)
     } else if (mesh.isPoints) pass.draw(4, count, 0, first)
     else pass.draw(count, instances, first)

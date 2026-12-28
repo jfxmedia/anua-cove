@@ -2,6 +2,8 @@
 // All passes, including the mirrored camera, use the same queue.
 import * as T from 'three'
 import { receiverProbe } from './receivers.js'
+import { motionInputs } from './motion-inputs.js'
+import { reconstruction } from './reconstruction.js'
 import { timestamps } from './timing.js'
 import { textureStore } from './textures.js'
 import { windField } from './compute.js'
@@ -77,14 +79,14 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
     }
   }
   const images = textureStore(device, timer.writes),
-    geometry = geometryBuffers(device),
+    geometry = geometryBuffers(device, new URLSearchParams(globalThis.location?.search).get('gpuFoliage') === '1'),
     uniforms = parameters(device)
   const materials = materialPipelines(device, library, geometry, uniforms, images, seaProfile)
   const clear = new T.Color(0),
     vp = new T.Matrix4(),
     frustum = new T.Frustum()
   const builtins = { cameraPosition: new T.Vector3() }
-  const stats = { calls: 0, triangles: 0 }
+  const stats = { calls: 0, triangles: 0, gpuFoliageDraws: 0 }
   let target = null,
     alpha = 1,
     pending = null
@@ -147,7 +149,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
     builtins.width = out.width
     builtins.height = out.height
     builtins.direction = out.screen ? -1 : 1
-    for (const color of out.colors) color.clearValue = [clear.r, clear.g, clear.b, alpha]
+    for (const color of out.colors) color.clearValue = [clear.r, clear.g, clear.b, out.alphaSkip ? 0 : alpha]
     const commands = pending ?? device.createCommandEncoder()
     geometry.compact(commands, draws, timer.writes)
     const pass = commands.beginRenderPass({
@@ -157,13 +159,25 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
     })
     uniforms.beginPass()
     let pipeline
-    for (const mesh of draws) pipeline = materials.draw(pass, mesh, out, builtins, stats, pipeline)
+    let previousTag = -1
+    for (const mesh of draws) {
+      if (out.motionTags) {
+        const tag = out.motionTags(mesh)
+        if (tag !== previousTag) pass.setStencilReference(tag)
+        previousTag = tag
+      }
+      pipeline = materials.draw(pass, mesh, out, builtins, stats, pipeline)
+    }
     pass.end()
     for (const finalize of out.finish) finalize(commands)
     if (!pending) submit(commands)
   }
   const renderer = {
     isAnuaGPU: true,
+    motionInputs: (base, composite, hull, stone) =>
+      motionInputs(device, images, () => pending, base, composite, hull, stone),
+    reconstruction: (base, composite, hull, stone) =>
+      reconstruction(device, images, () => pending, base, composite, hull, stone, timer.writes),
     receiverProbe: () => receiverProbe(device, images),
     instanceBatches: geometry.batches,
     domElement: canvas,
@@ -183,7 +197,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
       render: stats,
       reset() {
         materials.beginFrame()
-        stats.calls = stats.triangles = 0
+        stats.calls = stats.triangles = stats.gpuFoliageDraws = 0
       },
     },
     setSize(width, height) {

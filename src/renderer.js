@@ -34,10 +34,24 @@ import { sunShadows } from './shadows.js'
 import { mirrorHeight, refreshMirror, mirrorVisibility, reflectedLens, boatNeedsMirror } from './reflection.js'
 import { ocean } from './water.js'
 import { passWorkCounter } from './telemetry.js'
+// Requiring both switches keeps legacy bookmarks (including PC ?msaa=1)
+// on their original sampling policy. Never write a profile from a URL.
+export function reconstructionMode(params, storage) {
+  const name = params.get('upscale')
+  if (params.get('msaa') !== '1' || (name !== 'reconstruct' && name !== 'control')) return null
+  let saved
+  try {
+    saved = storage?.getItem('anua.renderScale')
+  } catch {}
+  return { name, initialScale: saved == null ? 75 : null }
+}
 export function islandSamples(handheld, singleSample, maxSamples) {
   return maxSamples >= 4 && !(handheld && singleSample) ? 4 : 0
 }
-export function createView(renderer, loaded, temporal = false, handheld = false, singleSample = false, spatial = false, seaProfile = null) {
+export function createView(
+  renderer, loaded, temporal = false, handheld = false, singleSample = false, spatial = false,
+  seaProfile = null, motionStudy = false, experiment = null,
+) {
   const compact = false
   if (!loaded.wavesReady) {
     loaded.tex.swell = installWaves(loaded.tex.swell, loaded.seaSeed)
@@ -91,7 +105,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
   } else u.seaMaps = u.shoreBubbles
   u.sandReflection = uniform(null)
   u.mirrorVP = uniform(new T.Matrix4())
-  const samples = compact ? 0 : islandSamples(handheld, singleSample, renderer.capabilities.maxSamples)
+  const samples = compact || experiment ? 0 : islandSamples(handheld, singleSample, renderer.capabilities.maxSamples)
   u.multisample = uniform(samples > 1)
   // Antialiasing is independent of the compact material's baked shader profile.
   u.mobileMaterial = uniform(compact)
@@ -128,9 +142,10 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
   loaded.study?.build(env, renderer, world, u)
   const grackle = createShoreBird(world, u, colliders, env.birdPerches ?? [], swash)
   const shadows = sunShadows(world, u, compact)
-  const diagnostic = handheld && new URLSearchParams(globalThis.location?.search ?? '')
-  const terrainBlocks = !!diagnostic && diagnostic.has('verify') &&
+  const diagnostic = new URLSearchParams(globalThis.location?.search ?? '')
+  const terrainBlocks = handheld && diagnostic.has('verify') &&
     diagnostic.get('terrainBlocks') === '1' && supportsTileBatches(renderer)
+  const clusterLod = !terrainBlocks && diagnostic.get('clusterLod') === '1' && supportsTileBatches(renderer)
   const visibility = sceneryVisibility(
     world,
     u.sun.value,
@@ -138,6 +153,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     renderer.instanceBatches,
     terrainBlocks,
     handheld,
+    clusterLod,
   )
   // Install after static visibility indexing so the moving chips keep their transforms.
   const grit = rockGrit(
@@ -173,9 +189,23 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
   const dew = leafDew(world, u, projection.size, brush, garden.tips, deposit)
   const lighting = lightField(u, projection, compact)
   const spatialEnabled = handheld && spatial
-  const metering = exposure(compact, u.darkness, temporal && !spatialEnabled ? projection : null, spatialEnabled)
+  const legacy = temporal && !spatialEnabled && !experiment && !motionStudy
+  const metering = exposure(compact, u.darkness, legacy ? projection : null, spatialEnabled)
   const activeSeaProfile = handheld ? seaProfile : null
   const water = ocean(u, compact, world, projection, deposit, swash, renderer, dew, activeSeaProfile)
+  // Only the background copy leaves composite alpha clear. Water and
+  // spray must not inherit the motion of the bed beneath them.
+  let motion, reconstruction
+  if (experiment === 'reconstruct') {
+    reconstruction = renderer.reconstruction(base, metering.composite, boat.hull, stone)
+  } else if (!experiment && motionStudy && handheld && singleSample && !samples) {
+    metering.composite.alphaSkip = water.backgroundCopy
+    motion = renderer.motionInputs(base, metering.composite, boat.hull, stone)
+  }
+  function resetHistory() {
+    reconstruction?.reset()
+    motion?.reset()
+  }
   contacts.watch()
   const placeMirror = reflectedLens()
   const candidateLens = new T.PerspectiveCamera(), candidateFrustum = new T.Frustum()
@@ -207,6 +237,8 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     u.causticBias.value = Math.max(-0.55, Math.min(0, Math.log2(sunGrid / 1024)))
     lighting.resize(width, height, effects.lighting)
     metering.resize(width, height, outputWidth, outputHeight)
+    motion?.reset()
+    reconstruction?.resize(width, height, outputWidth, outputHeight, water.backgroundCopy)
     const sc = effects.mirror
     reflection.setSize(Math.max(1, Math.ceil(width * sc)), Math.max(1, Math.ceil(height * sc)))
     oldReflection = -10
@@ -339,7 +371,9 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     // Follow the traveler for range fades and cell residency, but always
     // use the actual lens for projection and frustum culling.
     const anchor = player.third && !flight ? player : camera.position
-    visibility.cameras(camera, mirrorCam, refresh, brush.active, anchor, effects !== effectScales.full)
+    // Bound simplification in display pixels even when the input is upscaled.
+    const terrainHeight = clusterLod ? Math.max(base.height, renderer.domElement.height) : base.height
+    visibility.cameras(camera, mirrorCam, refresh, brush.active, anchor, effects !== effectScales.full, terrainHeight)
     updateFloor(anchor, visibility.floor)
     // The world root is identity. Passes change draw lists and uniforms,
     // never transforms. The traveler already updated its contact chains.
@@ -379,24 +413,40 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     const cullStart = benchmark?.island ? performance.now() : 0
     visibility.prepare(camera, 0)
     const cullMs = benchmark?.island ? performance.now() - cullStart : undefined
-    renderer.batch(() => {
-      renderer.setRenderTarget(base)
-      renderer.render(world, camera)
-      passWork?.mark('lighting')
-      sample?.mark('lighting')
-      lighting.render(renderer, camera)
-    })
-    if (canSkip) receivers.sample(camera, time, base.depthTexture, projection.eyeToWorld.value)
-    passWork?.mark('sea')
-    sample?.mark('sea')
-    renderer.batch(() => {
-      water.drawBreakers(visibility.eye, camera, projection.size.value.y)
-      renderer.setRenderTarget(metering.composite)
-      renderer.render(water.waterScene, camera, 'seaRaster')
-      passWork?.mark('exposure')
-      sample?.mark('exposure')
-      metering.render(renderer, time, camera)
-    })
+    // Keep the nominal lens for mirror scheduling, shadows and simulation.
+    // Apply the same jitter only to the main eye and its dependent passes.
+    const inverse = projection.eyeToWorld.value
+    if (reconstruction?.active) {
+      reconstruction.begin(camera)
+      inverse.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
+    }
+    try {
+      renderer.batch(() => {
+        renderer.setRenderTarget(base)
+        renderer.render(world, camera)
+        passWork?.mark('lighting')
+        sample?.mark('lighting')
+        lighting.render(renderer, camera)
+      })
+      if (canSkip) receivers.sample(camera, time, base.depthTexture, projection.eyeToWorld.value)
+      passWork?.mark('sea')
+      sample?.mark('sea')
+      renderer.batch(() => {
+        water.drawBreakers(visibility.eye, camera, projection.size.value.y)
+        renderer.setRenderTarget(metering.composite)
+        renderer.render(water.waterScene, camera, 'seaRaster')
+        passWork?.mark('exposure')
+        sample?.mark('exposure')
+        motion?.draw(time, hour, camera, inverse)
+        const resolved = reconstruction?.draw(time, hour, camera, inverse, u.eyeDepth.value)
+        metering.render(renderer, time, camera, resolved)
+      })
+    } finally {
+      if (reconstruction?.active) {
+        reconstruction.finish(camera)
+        inverse.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
+      }
+    }
     passWork?.mark()
     sample?.mark()
     if (benchmark)
@@ -429,6 +479,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
         breakerPatches: water.breakers?.count ?? 0,
         draws: renderer.info.render.calls,
         triangles: renderer.info.render.triangles,
+        gpuFoliageDraws: renderer.info.render.gpuFoliageDraws,
       })
   }
   function dispose() {
@@ -450,6 +501,8 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     layers.dispose()
     u.twilightMap.value.dispose()
     lighting.dispose()
+    motion?.dispose()
+    reconstruction?.dispose()
     metering.dispose()
     marks.dispose()
     indirect.dispose()
@@ -485,6 +538,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     lighting.reset()
     shadows.reset()
     chase.reset()
+    resetHistory()
     metering.reset()
     water.reset()
     dew.reset()
@@ -497,10 +551,14 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     swash.reset()
   }
   return {
+    motion, reconstruction, resetHistory,
     get temporal() { return metering.temporal },
     get spatialUpscale() { return metering.spatial },
     seaProfile: activeSeaProfile,
+    clusterLod,
     get terrainBlocks() { return terrainBlocks && effects !== effectScales.full },
+    get gpuFoliage() { return !!renderer.instanceBatches?.gpuFoliage },
+    get gpuFoliageDraws() { return renderer.info.render.gpuFoliageDraws ?? 0 },
     get spatialActive() { return metering.spatialActive },
     get phoneEffects() { return projection.phoneEffects.value },
     get mirrorCasterPolicy() { return adaptive && projection.phoneEffects.value ? 'shadow-swept-v1' : 'distance' },
@@ -532,6 +590,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     camera,
     zoom: chase.zoom,
     setAdaptiveReflections(enabled) {
+      resetHistory()
       adaptive = enabled
       oldReflection = -10
       receivers.reset()

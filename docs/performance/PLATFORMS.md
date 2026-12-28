@@ -56,6 +56,21 @@ The chart plots peak frame intervals against the platform budget. Compare the sa
 
 For an experimental camera-reprojection comparison, add `?temporal=1` and select a render scale below 100%. This adds two display-size RGBA8 targets and a pass. Check moving foam, canopy edges, a quick reversal and a camera cut against the same scale with the flag removed. Opaque depth cannot track individual waves and leaf motion. Leave this off for baseline runs. Native resolution always uses the original output path.
 
+### Isolate the WebGPU experiments
+
+Use a normal visit for the full reference. Change one query at a time on the same route, save and wave. The switches do not change world generation, shore physics, object IDs or saved quality choices.
+
+| Query | Work being tested | Check before enabling by default |
+| --- | --- | --- |
+| `?adaptiveWater=1` | Skip film shading on clear wet columns after lighting, refraction and both displaced foam samples. Skip a stationary ripple update only after checking the nine-point stencil, both time levels, walls and forcing. | Compare the retreat, next arrival, rock wakes and the gap under the lip. Measure sea and ripple GPU time separately. |
+| `?gpuFoliage=1` | Cull eligible forest batches on the GPU and draw surviving instances indirectly in source order. Shadow, mirror and unsupported batches keep their existing CPU paths. | Time the inland turn and verify canopy coverage. GPU-selected leaves count towards draws but are excluded from CPU triangle totals. |
+| `?clusterLod=1` | Select terrain and headland index clusters using projected height error. Keep shared boundary samples, the nearest 20 m and the tidal band at full detail. | Check ridge silhouettes and reflections. Compare gather cost, memory and triangles. More index ranges can outweigh fewer triangles. |
+| `?upscale=reconstruct&msaa=1` | [Reproject stable surfaces](MOTION-INPUTS.md) and filter current samples on moving water, foliage and rejected pixels. | Compare with `?upscale=control&msaa=1` at identical scale below 100%. Inspect turns, waving fronds and exposed wet sand. |
+
+The water path adapts [Epic’s water classification](https://dev.epicgames.com/documentation/unreal-engine/single-layer-water-shading-model-in-unreal-engine) to the existing fragment pass. This avoids another target and pass on [tile-based GPUs](https://developer.android.com/agi/frame-trace/renderpasses). Terrain borrows the projected-error approach from [Nanite](https://dev.epicgames.com/documentation/en-us/unreal-engine/nanite-virtualized-geometry-in-unreal-engine) for existing indexed surveys. It does not stream arbitrary meshes. The shared Wasm foam kernel evaluates the two transfer limits in parallel with SIMD while retaining the same neighbour order as JS.
+
+`npm run check:webgpu` includes the water guard cases. Use `PREVIEWS=1` only for an explicitly requested visual check. Run `node tools/check-gpu-foliage.mjs` for compute parity and the [combined numeric test](MOTION-INPUTS.md#verification) to verify the switches together.
+
 ## 4. Trace the limiting stage
 
 | Observation | Next experiment |

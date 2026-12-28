@@ -1,3 +1,5 @@
+import { forestCulling } from './forest.js'
+
 // One immutable source for static scenery. Moving objects and effects keep
 // their ordinary attribute streams. A record is four matrix columns, linear
 // RGB and the first contact blade, even if this pass uses only the matrix.
@@ -39,7 +41,8 @@ export function changedBlocks(batch, table, next) {
   return next
 }
 
-export function instanceBatches(device) {
+export function instanceBatches(device, gpuFoliage = false) {
+  const forest = gpuFoliage ? forestCulling(device) : null
   const batches = new Map()
   let count = 0,
     words = 0,
@@ -102,8 +105,21 @@ export function instanceBatches(device) {
     let next = 0
     for (const mesh of draws) {
       const batch = batches.get(mesh)
-      if (batch) next = changedBlocks(batch, gpu.table, next)
+      if (!batch) continue
+      if (batch.forest?.planes) {
+        forest.enqueue(batch, mesh, gpu)
+        continue
+      }
+      // An indirect eye draw may have rewritten any prefix of this batch.
+      // Restore all surviving CPU-selected instances on the next sun pass,
+      // even when the shadow mask itself has not changed since last frame.
+      if (batch.forest?.draws) {
+        batch.previous.fill(0)
+        batch.forest.draws = null
+      }
+      next = changedBlocks(batch, gpu.table, next)
     }
+    forest?.dispatch(begin)
     if (!next) return
     device.queue.writeBuffer(gpu.blocks, 0, gpu.table, 0, next)
     const pass = begin()
@@ -113,6 +129,7 @@ export function instanceBatches(device) {
   }
 
   function dispose() {
+    forest?.dispose()
     batches.clear()
     count = words = 0
     if (!gpu) return
@@ -122,6 +139,8 @@ export function instanceBatches(device) {
 
   return {
     register,
+    registerForest: forest?.register,
+    get gpuFoliage() { return !!forest?.enabled },
     compact,
     dispose,
     get: (mesh) => batches.get(mesh),

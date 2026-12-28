@@ -150,7 +150,8 @@ export function finishStop(run, heap, counters = {}) {
 export function compareIsland(run, storage) {
   const { island } = run
   // Preserve the reference run when an explicitly selected reconstruction diagnostic is active.
-  const key = 'anua.island.' + island.mode + (run.upscale === 'spatial' ? '.spatial' : '')
+  const features = ['adaptiveWater', 'gpuFoliage', 'clusterLod'].filter(k => run.renderPath?.[k])
+  const key = ['anua.island', island.mode, run.upscale, ...features].filter(Boolean).join('.')
   const setup = JSON.stringify([
     run.route,
     run.driver,
