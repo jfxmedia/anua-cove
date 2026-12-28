@@ -185,6 +185,7 @@ function branches() {
 export function ridgeTrees(env, stampCrown, coveOnly = false) {
   const ground = (x, z) => floorSample(env.floorPatches, x, z)?.y ?? land(x, z)
   const leaf = env.material('ridge', ['DOUBLE', 'FOLIAGE', 'LOCAL_COLOR', 'RANGE_FADE', 'COMPOUND'])
+  const perchSites = env.birdPerches ??= []
   const coastal = branches(),
     inland = branches()
 
@@ -347,6 +348,12 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
         mid.y -= 0.08 * reach
         const stem = [start, mid, tip]
         grow(stem, [width * 0.42, width * 0.25, 0.012], 5, bark, random() * 8)
+        if (grape && Math.abs(x) < 16 && z < 15 && j % 2 === 0) {
+          // Register the same generated branch centerline and radius.
+          const site = start.clone().lerp(mid, 0.66)
+          perchSites.push({ x: site.x, y: site.y + width * 0.31, z: site.z, type: 'branch',
+            yaw: Math.atan2(mid.z - start.z, -(mid.x - start.x)) })
+        }
         if (pioneer) rosette(stem, dir)
         else
           for (let k = -1; k <= 1; k++)
