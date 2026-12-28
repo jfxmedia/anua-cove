@@ -155,7 +155,8 @@ export function materialPipelines(device, library, geometry, parameters, images,
     // Keep dynamic switches and the actual transform winding in the
     // comparison; build the pipeline's string key only on a cache miss.
     const state = shape.targets.get(out)
-    const depth = !!out.depth
+    const depth = !out.depth ? null : out.stencil ? 'depth24plus-stencil8' : 'depth24plus'
+    const colorMask = m.colorWrite ? (out.alphaSkip === mesh ? 7 : 15) : 0
     if (
       state &&
       state.mirror === mirror &&
@@ -168,7 +169,7 @@ export function materialPipelines(device, library, geometry, parameters, images,
       state.blending === m.blending &&
       state.depthTest === m.depthTest &&
       state.depthWrite === m.depthWrite &&
-      state.colorWrite === m.colorWrite &&
+      state.colorMask === colorMask &&
       state.alphaToCoverage === m.alphaToCoverage
     ) return state.pipeline
     const key = [
@@ -183,7 +184,7 @@ export function materialPipelines(device, library, geometry, parameters, images,
       m.blending,
       m.depthTest,
       m.depthWrite,
-      m.colorWrite,
+      colorMask,
       m.alphaToCoverage,
     ].join('/')
     if (!p.pipelines.has(key)) {
@@ -195,7 +196,7 @@ export function materialPipelines(device, library, geometry, parameters, images,
         fragment: {
           module: p.fragment,
           constants: p.mirrorVariant ? { 0: Number(mirror) } : undefined,
-          targets: out.formats.map((format) => ({ format, blend, writeMask: m.colorWrite ? 15 : 0 })),
+          targets: out.formats.map((format) => ({ format, blend, writeMask: colorMask })),
         },
         primitive: {
           topology: mesh.isPoints ? 'triangle-strip' : 'triangle-list',
@@ -207,7 +208,11 @@ export function materialPipelines(device, library, geometry, parameters, images,
         },
         depthStencil: out.depth
           ? {
-              format: 'depth24plus',
+              format: depth,
+              ...(out.stencil && {
+                stencilFront: { passOp: 'replace' },
+                stencilBack: { passOp: 'replace' },
+              }),
               depthCompare: m.depthTest ? 'less-equal' : 'always',
               depthWriteEnabled: m.depthTest && m.depthWrite,
             }
@@ -224,7 +229,7 @@ export function materialPipelines(device, library, geometry, parameters, images,
     shape.targets.set(out, {
       mirror, formats: out.formats, sampleCount: out.sampleCount, depth, frontFace,
       side: m.side, transparent: m.transparent, blending: m.blending,
-      depthTest: m.depthTest, depthWrite: m.depthWrite, colorWrite: m.colorWrite,
+      depthTest: m.depthTest, depthWrite: m.depthWrite, colorMask,
       alphaToCoverage: m.alphaToCoverage, pipeline: next,
     })
     return next

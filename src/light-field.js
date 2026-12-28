@@ -19,7 +19,9 @@ uniform vec3 heels[2];
 uniform sampler2D depth;
 uniform highp sampler2DShadow shadowTex,movingTex;
 uniform mat4 lightVP,fixedVP;
-uniform vec2 size,clip,tanFov;
+uniform vec2 size,clip;
+// Inverse projected extents and the current off-axis lens shift.
+uniform vec4 tanFov;
 uniform vec3 sun;
 varying vec2 coord;
 float eyeDepth(vec2 at){
@@ -27,7 +29,7 @@ float eyeDepth(vec2 at){
  return clip.x*clip.y/(clip.y+raw*(clip.x-clip.y));
 }
 vec3 eyePoint(vec2 at){
- return eyeDepth(at)*vec3((2.*at-1.)*tanFov,-1.);
+ return eyeDepth(at)*vec3((2.*at-1.+tanFov.zw)*tanFov.xy,-1.);
 }
 #ifdef CONTACT
 ${contactGLSL}
@@ -278,7 +280,7 @@ export function lightField(u, projection, compact) {
     newAngle.value = retention.value = 0
   }
   const { depth, clip, size } = projection
-  const tanFov = uniform(new T.Vector2())
+  const tanFov = uniform(new T.Vector4())
   projection.lightField = uniform(field.texture)
   projection.extraLight = uniform(null)
   projection.lightPixel = uniform(new T.Vector2())
@@ -348,7 +350,7 @@ export function lightField(u, projection, compact) {
       // The lens can change without a resize. Reconstruct positions with
       // the same projection as the depth buffer and the water pass.
       const lens = camera.projectionMatrix.elements
-      tanFov.value.set(1 / lens[0], 1 / lens[5])
+      tanFov.value.set(1 / lens[0], 1 / lens[5], lens[8], lens[9])
       const dt = sampleTime - then
       const reuse = dt > 0 && dt < 0.13 && lastSun.dot(u.sun.value) > 0.99998
       newAngle.value = reuse ? (newAngle.value + 0.618033989) % 1 : 0

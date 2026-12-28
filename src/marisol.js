@@ -213,6 +213,7 @@ export function moor(env, u) {
         reflectedCaster(view, line.geometry.boundingSphere, light)
     },
     update,
+    hull,
     reset: boat.reset,
     near: (position) => position.distanceToSquared(hull.position) < 100,
   }

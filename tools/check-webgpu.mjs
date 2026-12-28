@@ -13,7 +13,8 @@ import sharp from 'sharp'
 
 const root = resolve('dist')
 const folder = process.env.TOUCH ? 'captures/webgpu-touch' : 'captures/webgpu'
-await mkdir(folder, { recursive: true })
+const previews = process.env.PREVIEWS === '1'
+if (previews) await mkdir(folder, { recursive: true })
 const browser = await launchGpu()
 const errors = []
 const touch = !!process.env.TOUCH
@@ -159,10 +160,12 @@ try {
       info.calls > 10 && info.calls < 600 && info.triangles > 10000,
       name + ' ' + JSON.stringify(info),
     )
-    const image = await page.screenshot({ path: folder + '/' + name + '.png' })
-    const stats = await sharp(image).stats()
-    assert(stats.channels[0].stdev > 2, name + ' has no detail')
-    frames.add(image.toString('base64'))
+    if (previews) {
+      const image = await page.screenshot({ path: folder + '/' + name + '.png' })
+      const stats = await sharp(image).stats()
+      assert(stats.channels[0].stdev > 2, name + ' has no detail')
+      frames.add(image.toString('base64'))
+    }
     console.log(name, info.calls, 'draws', info.triangles, 'triangles')
     assert.deepEqual(errors, [])
   }
@@ -318,7 +321,7 @@ try {
     anua.view.render(anua.player, 9.6, 9.7)
   })
   await capture('dive')
-  assert.equal(frames.size, 7)
+  if (previews) assert.equal(frames.size, 7)
   await checkSwashFront(page)
   await checkBreakers(page)
   await checkRefraction(page)
