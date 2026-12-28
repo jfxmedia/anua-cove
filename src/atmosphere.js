@@ -299,6 +299,16 @@ float visibility(vec3 p,vec3 n,float outside){
  vec3 rockP=(fixedVP*receiver).xyz*.5+.5;
  sp.z-=.00016;
  rockP.z-=.00016;
+ #ifdef FOLIAGE
+  // Both maps cost four filtered reads here. Under the canopy the moving
+  // map more often reaches zero, which already fixes the minimum. Keep
+  // the edge blend even in full shadow and the wider Full filter below.
+  if(reducedEffects){
+   float moving=contactFilter(movingTex,sp);
+   if(moving>0.)moving=min(contactFilter(shadowTex,rockP),moving);
+   return mix(moving,outside,smoothstep(.36,.45,edge));
+  }
+ #endif
  float fixedVis=contactFilter(shadowTex,rockP);
  float vis=0.;
  if(fixedVis>0.){
