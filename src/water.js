@@ -406,24 +406,17 @@ void main(){
             (1.-smoothstep(.84,1.38,waterDepth))*smoothstep(.019,.081,length(gradient))*
             max(smoothstep(.02,.16,pulse.y),smoothstep(.026,.092,pulse.x)*smoothstep(-.18,.0,pulse.y));
  breaking=mix(breaking,liveBreak,face);
- vec4 raft=vec4(0.),localRaft=vec4(0.);
  vec2 solved=vec2(0.),localSolved=vec2(0.);
- vec4 paths=vec4(0.);
- float distort=0.;
 
  if(pool>0.){
    localSolved=basin(p).ba;
    // Local foam signals must vanish smoothly at the end of the blend.
    // Use raw values only inside the weighted history and breaker mixes.
    solved=localSolved*pool;
-   distort=1.-beachFlow*(1.-smoothstep(.068,.12,column));
-   localRaft=raftFieldAt(p,scatter.xy*(.037*distort));
-   raft=localRaft*pool;
    history.g=mix(history.g,localSolved.x,pool);
    float bore=0.;
    if(beachFlow>0.){
      velocity=mix(velocity,flowPair(beachUV(p,2.))/12800.,beachFlow);
-     paths=beachPaths(p);
      bore=surfMotion(p).z;
    }
    breaking=mix(breaking,max(.69*localSolved.y,bore),pool);
@@ -698,27 +691,27 @@ void main(){
  lagoon=mix(lagoon,vec3(.023,.313,.291),fresh);
  lagoon*=air*(.39+.61*vis)*vec3(1.+.08*warm,1.-.35*warm,1.-.45*warm);
  vec3 water=bottom*trans+lagoon*(1.-trans);
- // A short path through a sunlit crest scatters green-blue light toward
- // the eye. Gate it by the advancing face, sun direction and shadow.
- float backlight=smoothstep(.06,.89,-dot(view.xz,sun.xz))*(1.-darkness);
+ // The rolling shoulder still filters the bed in full shadow. Only
+ // direct scattering and the later sun glints vanish at zero visibility.
  float thin=ridge*smoothstep(.022,.19,length(localGradient))*smoothstep(.032,.21,column);
- // Approximate single scattering along the refracted path. The
- // oblique sun lights through thinner green faces, with the warm
- // wavelengths dying away fastest in longer columns.
- float cosTheta=clamp(dot(underRay,sun),-1.,1.);
- float scatterPhase=.39/max(.24,1.25+cosTheta);
- float solarPath=min(5.,optical)*(.47+.54*(1.-sun.y));
- vec3 beamTrans=exp(-solarPath*vec3(.69,.22,.143));
- float incidence=smoothstep(-.17,.49,dot(n,sun));
- float veil=(1.-.62*entrained)*(1.-.43*churn);
- vec3 inscatter=vec3(.041,.137,.129)*(1.-trans)*beamTrans*scatterPhase;
- vec3 lipLight=vec3(.024,.194,.161)*thin*backlight*(1.-channel)*(.71+.58*scatterPhase);
- // Green-blue light through a clear rolling shoulder. Retain the
- // refracted bed in the shallows and the natural shade under the lip.
  float glass=intact*thin*(.6+.34*smoothstep(-.4,.55,a.x+b.y));
  water*=1.-glass*vec3(.36,.065,.04);
- lipLight+=vec3(.009,.107,.124)*glass*(.44+.56*incidence);
- water+=direct*vis*veil*(incidence*inscatter+lipLight);
+ if(vis>0.){
+   float backlight=smoothstep(.06,.89,-dot(view.xz,sun.xz))*(1.-darkness);
+   // Approximate single scattering along the refracted path. The
+   // oblique sun lights through thinner green faces, with the warm
+   // wavelengths dying away fastest in longer columns.
+   float cosTheta=clamp(dot(underRay,sun),-1.,1.);
+   float scatterPhase=.39/max(.24,1.25+cosTheta);
+   float solarPath=min(5.,optical)*(.47+.54*(1.-sun.y));
+   vec3 beamTrans=exp(-solarPath*vec3(.69,.22,.143));
+   float incidence=smoothstep(-.17,.49,dot(n,sun));
+   float veil=(1.-.62*entrained)*(1.-.43*churn);
+   vec3 inscatter=vec3(.041,.137,.129)*(1.-trans)*beamTrans*scatterPhase;
+   vec3 lipLight=vec3(.024,.194,.161)*thin*backlight*(1.-channel)*(.71+.58*scatterPhase);
+   lipLight+=vec3(.009,.107,.124)*glass*(.44+.56*incidence);
+   water+=direct*vis*veil*(incidence*inscatter+lipLight);
+ }
  // Entrained air beneath the skin stays translucent after a spilling
  // lip has passed. Use the same travelling cells for the film above it.
  vec2 transport=mix(velocity,slide,.65*eddy)*(1.+.46*jet);
@@ -730,6 +723,9 @@ void main(){
  vec2 blend=smoothstep(vec2(0.),vec2(1.),q+q*(1.-q)*skew);
  float exchange=blend.x;
  float filmMotion=1.-beachFlow*(1.-max(speedMask,solved.y));
+ // Only the upper surface samples the two transported foam paths.
+ vec4 paths=vec4(0.);
+ if(beachFlow>0.)paths=beachPaths(p);
  vec3 microFilm=filmAt(p+a*(.064*filmMotion),transport,.81,1.65,.13,paths,exchange,beachFlow);
  float bubbles=microFilm.b;
  // A moving bore lifts sand just behind the millimetre-thin contact.
@@ -752,6 +748,13 @@ void main(){
      grains*=1.+closeSand*speck*(3.2*seed.z-1.1);
    }
    water=mix(water,grains,lifted*(.23+.5*billow));
+ }
+ vec4 raft=vec4(0.),localRaft=vec4(0.);
+ float distort=0.;
+ if(pool>0. && particleEffects){
+   distort=1.-beachFlow*(1.-smoothstep(.068,.12,column));
+   localRaft=raftFieldAt(p,scatter.xy*(.037*distort));
+   raft=localRaft*pool;
  }
  float aerated=sat(.49*breaking+.53*collision+.32*history.g+.27*raft.g+.17*ridge*rising);
  aerated*=smoothstep(.024,.32,column)*(1.-headwater);
@@ -800,20 +803,22 @@ void main(){
  vec3 transmitted=water*(1.-reflectance);
  water=transmitted+refl*reflectance;
  // Carry the fine glints with the same moving cells along the rock.
- vec2 glintSlope=.069*sparkle+.068*jet*(microFilm.rb-vec2(.51,.56));
- vec3 facets=normalize(n+vec3(glintSlope.x,0.,glintSlope.y));
- float glint=ggx(facets,view,.125+min(.21,.34*sigma+.094*brokenLight),.0204);
- // Unresolved capillary facets integrate the sun disc over the pixel's
- // angular footprint. Glints track the actual sun and die out in shade.
- vec3 H=normalize(view+sun);
- float grazing=max(.09,dot(facets,view));
- float spread=min(.096,.013+.27*sigma+.025*breaking);
- float var=spread*spread;
- float angular=max(0.,1.-dot(facets,H));
- float fres=.0204+.9796*pow(1.-sat(dot(view,H)),5.);
- float pin=min(15.,exp(-angular/var)*fres/(25.1327*var*grazing));
- pin*=smoothstep(.015,.24,dot(facets,sun))*smoothstep(.008,.092,column);
- water+=direct*vis*(.48*glint+.64*pin)*(1.-.62*breaking)*(1.-.67*brokenLight);
+ if(vis>0.){
+   vec2 glintSlope=.069*sparkle+.068*jet*(microFilm.rb-vec2(.51,.56));
+   vec3 facets=normalize(n+vec3(glintSlope.x,0.,glintSlope.y));
+   float glint=ggx(facets,view,.125+min(.21,.34*sigma+.094*brokenLight),.0204);
+   // Unresolved capillary facets integrate the sun disc over the pixel's
+   // angular footprint. Glints track the actual sun and die out in shade.
+   vec3 H=normalize(view+sun);
+   float grazing=max(.09,dot(facets,view));
+   float spread=min(.096,.013+.27*sigma+.025*breaking);
+   float var=spread*spread;
+   float angular=max(0.,1.-dot(facets,H));
+   float fres=.0204+.9796*pow(1.-sat(dot(view,H)),5.);
+   float pin=min(15.,exp(-angular/var)*fres/(25.1327*var*grazing));
+   pin*=smoothstep(.015,.24,dot(facets,sun))*smoothstep(.008,.092,column);
+   water+=direct*vis*(.48*glint+.64*pin)*(1.-.62*breaking)*(1.-.67*brokenLight);
+ }
  // Skip the drifting films outside the widest rim, contact and collar
  // when no current, wake or impact can supply surface air.
  // A clear swell still shades the water directly below its face.

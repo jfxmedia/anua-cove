@@ -1,7 +1,10 @@
+import { shoreLookupGLSL } from './shore-pages.js'
+
 // Right of the shore texture, two square tiles share the existing ping-pong
 // passes. Upper tile holds horizontal momentum, entrained air and agitation.
 // Lower tile uses the shore's fixed point pair of surface displacements.
 export const wakeSolve = `
+${shoreLookupGLSL}
 uniform sampler2D wakeInput;
 uniform highp sampler2DArray currents;
 uniform vec4 wakeRegion; // lower world corner, tile width in texels, active
@@ -18,10 +21,11 @@ vec4 localWater(ivec2 tile,int width){
  if(wakeRegion.w==0.||firstStep||outside(tile,n))return dry;
  float cells=float(n)*.125;
  vec2 p=wakeRegion.xy+(vec2(tile)+.5)/cells;
- vec3 uv=shoreUV(p);
- bool offshore=shoreMask(uv)<.001;
- // Keep depth and wet/dry classification continuous through the survey join.
- vec4 seaCell=shoreRead(sea,p,0.);
+ // Depth and current must cross the survey join together. Switching
+ // velocity alone can turn a wake abruptly in continuously wet cells.
+ ShoreLookup lookup=shoreLookup(p);
+ bool offshore=shoreMask(lookup.primary)<.001;
+ vec4 seaCell=shoreRead(sea,lookup,0.);
  float level=(seaCell.r*255.-128.)/312.;
  float depth=offshore?2.:level-(seaCell.b*1.12-.66);
  if(depth<.006)return dry;
@@ -44,7 +48,7 @@ vec4 localWater(ivec2 tile,int width){
    ivec2 q=prev+ivec2(0,n);
    vec4 flow=fresh?still:texelFetch(state,q,0);
    vec2 v=(flow.rg*255.-128.)/94.;
-   vec2 stream=offshore?vec2(0.):(textureLod(currents,uv,0.).rg*255.-128.)/80.;
+   vec2 stream=offshore?vec2(0.):(shoreRead(currents,lookup,0.).rg*255.-128.)/80.;
    // At an exposed survey face, turn incoming momentum along the
    // tangent. A receding or submerged obstacle cannot seed whitewater.
    float strike=0.;
