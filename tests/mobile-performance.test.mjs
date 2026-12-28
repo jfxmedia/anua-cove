@@ -158,7 +158,11 @@ function recorder(t, sources) {
         writes.push([offset, start, count])
       },
       writeTexture({ origin }, data, { offset, bytesPerRow }, size) {
-        sources?.push(data)
+        // The queue snapshots the bytes at the call. A later layer can
+        // reuse the same packing buffer before texture() returns.
+        sources?.push(data instanceof Uint32Array
+          ? new Uint8Array(data.buffer, data.byteOffset, bytesPerRow * size[1]).slice()
+          : data)
         writes.push([origin, offset, bytesPerRow, size])
       },
     },
@@ -308,6 +312,38 @@ function checkUploads(t, inspect) {
     return bytes
   }
 }
+
+test('narrow survey bands preserve distinct rows and layers when sharing upload storage', (t) => {
+  const width = 512, rows = 384
+  const bytes = 4 * width * rows * 2
+  const map = layered(new Uint8Array(bytes + 16).subarray(16), width, rows * 2, 2)
+  const strides = []
+  const copy = checkUploads(t, (_, source, offset, stride) => strides.push(stride))
+  copy(map)
+  map.userData.updateRows = [
+    [{ start: 11, count: 147, x: 390, width: 76 }, { start: 160, count: 40, x: 2, width: 236 }],
+    [{ start: 3, count: 124, x: 18, width: 418 }, { start: 150, count: 180, x: 5, width: 120 }],
+  ]
+  for (const round of [0, 1]) {
+    // Replacing the source must also replace any view of its words.
+    if (round) map.image.data = map.image.data.slice()
+    const data = map.image.data
+    strides.length = 0
+    for (const [z, bands] of map.userData.updateRows.entries()) {
+      map.addLayerUpdate(z)
+      for (const b of bands) {
+        for (let row = 0; row < b.count; row++) {
+          const start = ((z * rows + row + b.start) * width + b.x) * 4
+          for (let i = 0; i < 4 * b.width; i++) data[start + i] = i + 13 * row + 7 * z + round
+        }
+      }
+    }
+    map.needsUpdate = true
+    copy(map)
+    assert.deepEqual(strides, [76 * 4, 236 * 4, width * 4, width * 4])
+  }
+  map.dispose()
+})
 
 test('foam copies clear the old footprint once, including when the water retreats between draws', (t) => {
   const copy = checkUploads(t)
