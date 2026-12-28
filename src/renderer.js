@@ -177,7 +177,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
   const water = ocean(u, compact, world, projection, deposit, swash, renderer, dew, activeSeaProfile)
   contacts.watch()
   const placeMirror = reflectedLens()
-  const candidateLens = new T.PerspectiveCamera(), boatFrustum = new T.Frustum()
+  const candidateLens = new T.PerspectiveCamera(), candidateFrustum = new T.Frustum()
   const receivers = mirrorVisibility(renderer.receiverProbe)
   let adaptive = false,
     oldReflection = -10,
@@ -210,6 +210,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     reflection.setSize(Math.max(1, Math.ceil(width * sc)), Math.max(1, Math.ceil(height * sc)))
     oldReflection = -10
     receivers.reset()
+    caustics.invalidate()
   }
   let inspecting = false
   function render(
@@ -291,8 +292,15 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     let inLens = false
     if (boatGuard) {
       placeMirror(camera, candidateLens, mirrorHeight(observer.x, observer.z))
-      inLens = boat.inMirror(viewVolume(candidateLens, boatFrustum), u.sun.value)
+      inLens = boat.inMirror(viewVolume(candidateLens, candidateFrustum), u.sun.value)
     }
+    const boatRefresh = boatNeedsMirror(nearBoat, phoneReuse, reflectedBoat, inLens)
+    // Keep the cached reflected lens available to the light projector on
+    // a still phone. Never expand the shadow or scenery lists for it.
+    const stillMirror = phoneReuse && canSkip && !hidden && u.mirrorDetail.value > 0 &&
+      !reflectedActor && !boatRefresh && Math.abs(hour - lastHour) <= 0.001 &&
+      camera.position.equals(lastPos) && camera.quaternion.equals(lastRot) &&
+      camera.projectionMatrix.equals(mirrorCam.projectionMatrix)
     const refresh =
       !hidden &&
       u.mirrorDetail.value > 0 &&
@@ -307,7 +315,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
           time - oldReflection,
           camera.position.distanceToSquared(lastPos),
           1 - Math.abs(lastRot.dot(camera.quaternion)),
-          show || !!pebble || boatNeedsMirror(nearBoat, phoneReuse, reflectedBoat, inLens),
+          show || !!pebble || boatRefresh,
           u.mirrorDetail.value,
           stagger,
           // If the last mirror landed on a full shore update, take the
@@ -344,8 +352,11 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     shadows.render(renderer, hour, visibility, observer)
     passWork?.mark('caustics')
     sample?.mark('caustics')
-    const carryLight = (stagger || phoneReuse) && !refresh && !show && !pebble
-    caustics.render(renderer, visibility, observer, sunGrid, carryLight)
+    // At 30 Hz a small timing variation can expire the projection on the
+    // quiet frame, just before the mirror asks for its own coverage.
+    const reserve = stillMirror && !refresh ? viewVolume(mirrorCam, candidateFrustum) : null
+    const carryLight = stillMirror || ((stagger || phoneReuse) && !refresh && !show && !pebble)
+    caustics.render(renderer, visibility, observer, sunGrid, carryLight, reserve)
     water.cull(visibility.eye, camera.position)
     if (refresh) {
       passWork?.mark('mirror')
@@ -469,6 +480,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     clearWave()
     oldReflection = -10
     receivers.reset()
+    caustics.invalidate()
     lighting.reset()
     shadows.reset()
     chase.reset()
@@ -520,6 +532,7 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
       adaptive = enabled
       oldReflection = -10
       receivers.reset()
+      caustics.invalidate()
     },
     prepare(hour, progress) {
       clock(hour)

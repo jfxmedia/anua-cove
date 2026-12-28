@@ -47,7 +47,7 @@ export function poolWorker(pool, factory, module, coeff, train) {
     start(target, catchUp) {
       if (!ready || busy || pool.time === null || pool.trails.enabled || pool.churn) return false
       const gap = target - pool.time
-      if (gap < 3 * dt - 1e-7 || gap > catchUp + 0.005) return false
+      if (gap < 2 * dt - 1e-7 || gap > catchUp + 0.005) return false
       packet ??= new ArrayBuffer(size)
       let offset = poolFields(pool, packet, true)
       // Include the real manual-set and wind phases. Repeat the solver's
