@@ -131,3 +131,14 @@ test('escape favors a side perch over a route through an approaching player', ()
     assert.equal(b.flight.to, side)
   }
 })
+
+test('a close observer still leaves a sideways escape toward a cove ledge', () => {
+  const branch = { x: -9.03, z: 7.02, y: 1.42, type: 'branch' }
+  const ledge = { x: -6.61, z: -1.73, y: 1, type: 'rock' }
+  const player = { x: -3.92, z: 1.1 }
+  for (let seed = 0; seed < 30; seed++) {
+    const b = new ShoreBird({ ...env, perches: [branch, ledge] }, dry, seed)
+    step(b, 0, 0.2, player)
+    assert.equal(b.flight.to, ledge)
+  }
+})

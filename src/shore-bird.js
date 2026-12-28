@@ -19,7 +19,10 @@ function crossesPlayer(from, x, z, player) {
   const dx = x - from.x,
     dz = z - from.z
   const u = clamp(((player.x - from.x) * dx + (player.z - from.z) * dz) / (dx * dx + dz * dz || 1))
-  return u > 0 && Math.hypot(from.x + u * dx - player.x, from.z + u * dz - player.z) < 1
+  // At very close range a side step can already start within a metre.
+  // Judge whether the path makes that gap appreciably smaller.
+  const clearance = Math.min(1, 0.9 * distance(from, player))
+  return u > 0 && Math.hypot(from.x + u * dx - player.x, from.z + u * dz - player.z) < clearance
 }
 
 export function birdHabitat(colliders, branches, bed = land) {
