@@ -53,19 +53,23 @@ export function layered(data, w, h, count, format = T.RGBAFormat) {
   return t
 }
 
+const shoreDistance = 'max(abs(p.x)-20.,max(-9.5-p.y,p.y-21.))'
+const homeUV = '(p+vec2(24.,12.))/vec2(48.,36.)'
+const outerUV = '(p+vec2(68.,30.))/vec2(136.,102.)'
+
 // The same UV selection is used by ground, water, obstacles, contact
 // and ripple forcing. The overlap stays well inside both filtering gutters.
 export const shorePagesGLSL = `
 vec3 shoreUV(vec2 p) {
- if(abs(p.x)>20. || p.y< -9.5 || p.y>21.)return vec3((p+vec2(68.,30.))/vec2(136.,102.),1.);
- return vec3((p+vec2(24.,12.))/vec2(48.,36.),0.);
+ if(abs(p.x)>20. || p.y< -9.5 || p.y>21.)return vec3(${outerUV},1.);
+ return vec3(${homeUV},0.);
 }
 // Both surveys are populated through the overlap. Cross-fade only the
 // last metre at the headlands and keep a single fetch elsewhere.
 vec4 shoreRead(highp sampler2DArray field, vec2 p, float band){
- float d=max(abs(p.x)-20.,max(-9.5-p.y,p.y-21.));
- vec3 home=vec3((p+vec2(24.,12.))/vec2(48.,36.),band);
- vec3 outer=vec3((p+vec2(68.,30.))/vec2(136.,102.),band+1.);
+ float d=${shoreDistance};
+ vec3 home=vec3(${homeUV},band);
+ vec3 outer=vec3(${outerUV},band+1.);
  if(d<=-.5)return textureLod(field,home,0.);
  vec4 other=textureLod(field,outer,0.);
  if(d>=.5)return other;
@@ -74,6 +78,32 @@ vec4 shoreRead(highp sampler2DArray field, vec2 p, float band){
 float shoreMask(vec3 st){
  vec2 d=min(st.xy,1.-st.xy);
  return smoothstep(0.,st.z>.5?.012:.043,min(d.x,d.y));
+}
+`
+
+// Water reads history, rock exposure and both current bands at one
+// position. Share the choice of survey, coordinates and blend across them.
+// Within the metre of overlap use the outer page as the primary sample.
+// Both masks are exactly one there. Even at the closest edge the home
+// margin is 2/36 (> .043) and the outer margin is 20/102 (> .012).
+export const shoreLookupGLSL = `
+struct ShoreLookup {
+ vec3 primary;
+ vec2 home;
+ float weight;
+ bool overlap;
+};
+ShoreLookup shoreLookup(vec2 p){
+ float d=${shoreDistance};
+ vec2 home=${homeUV};
+ vec2 outer=${outerUV};
+ vec3 uv=d<=-.5 ? vec3(home,0.) : vec3(outer,1.);
+ return ShoreLookup(uv,home,smoothstep(-.5,.5,d),abs(d)<.5);
+}
+vec4 shoreRead(highp sampler2DArray field,ShoreLookup lookup,float band){
+ vec4 value=textureLod(field,vec3(lookup.primary.xy,band+lookup.primary.z),0.);
+ if(!lookup.overlap)return value;
+ return mix(textureLod(field,vec3(lookup.home,band),0.),value,lookup.weight);
 }
 `
 

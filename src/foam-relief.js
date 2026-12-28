@@ -99,9 +99,17 @@ float capDrain(vec4 bead,float film,float pinning){
 }
 // A stopped bead follows the air left at this point. The travelling
 // film can pass over it without making its wall blink on and off.
-vec2 heldPocket(vec4 bead,float supply,float pinning){
- float held=smoothstep(.37,.67,bead.a+.41*min(1.,supply)-.24*capDrain(bead,supply,pinning));
- return held*vec2(.91*bubbleWall(bead),.37);
+vec2 heldPocket(vec4 bead,float supply,float pinning,float lod){
+ float loss=.24*capDrain(bead,supply,pinning);
+ float held=smoothstep(.37,.67,bead.a+.41*min(1.,supply)-loss);
+ // Stagger the last rupture by the baked cap's persistence and size.
+ // Filtering mixes short-lived gaps into surviving rims. Compensate
+ // for the measured fall in wall persistence per mip of shore-bubbles.
+ // The clamp keeps the entire transition inside the coarse .002–.052.
+ float centre=.555+.05*pinning-lod*(.026+.006*pinning);
+ float offset=clamp(.15*(bead.a-loss-centre),-.015,.015);
+ float intact=smoothstep(.017,.037,supply+offset);
+ return (held*intact)*vec2(.91*bubbleWall(bead),.37);
 }
 `
 

@@ -37,7 +37,7 @@ export function indexRunup(s) {
         const owner = s.pages !== 2 || pageIndex(x, z) === +(i >= s.pageSize)
         block.tips.push({
           i, y, up, step, cell: owner ? s.cells[k] : null,
-          wet: false, returning: false, peak: 0, width: 0, air: 0, advanced: 0, last: 0, hold: 0, released: 0, pickup: 0,
+          wet: false, detached: false, peak: 0, width: 0, air: 0, advanced: 0, fed: 0, hold: 0, released: 0, pickup: 0,
         })
       }
     }
@@ -64,6 +64,10 @@ function exposeSand(s, cell, depth) {
   s.data[4 * i] = Math.round(255 * s.wet[i] * (1 - 0.38 * exposed * pores * (1 - cover)))
 }
 
+function remaining(tip, time) {
+  return 1 - smooth(0, 0.86, time - tip.fed - tip.hold)
+}
+
 // Run after both solver paths. The foam itself keeps flowing downhill.
 // Only the furthest crossing can leave a stationary rim on the sand.
 export function holdRunup(s, time, previous) {
@@ -87,22 +91,26 @@ export function holdRunup(s, time, previous) {
       // Once overtopped, never arm this row again during the return.
       if (cold || gap <= 0 || previous < 0) {
         tip.peak = 0
-        tip.returning = false
+        tip.detached = false
       }
       // Rewetting the lower sample does not yet reach the stranded
       // groups uphill. Keep their position and original drainage clock.
-      if (wet && !tip.wet && tip.peak) tip.returning = true
-      if (wet && tip.peak && tip.returning && depth >= tip.peak * (depth + gap)) {
+      if (wet && !tip.wet && tip.peak) tip.detached = true
+      if (wet && tip.peak && tip.detached && depth >= tip.peak * (depth + gap)) {
         tip.peak = 0
         tip.wet = false
       }
       if (wet && gap > 0 && (tip.peak || (!tip.wet && foam[i] > 0.01))) {
         const reach = depth / (depth + gap)
         // Let the moving water draw its own foam until the lip stalls.
-        if (!tip.peak) tip.returning = false
-        if (!tip.peak || reach > tip.peak + 0.04) tip.advanced = time
-        if (reach > tip.peak) {
+        if (!tip.peak) tip.detached = false
+        const advancing = !tip.peak || reach > tip.peak + 0.04
+        // A climbing sheet can carry its original air higher. Once it
+        // loses that supply, small ripples cannot move or refill the mark.
+        if (advancing || (reach > tip.peak && tip.fed === previous)) {
+          if (advancing) tip.advanced = time
           if (!tip.peak) tip.released = 0
+          if (foam[i] > 0.01) tip.fed = time
           // Remember the air that reached the high mark. A foamy first
           // arrival can already be quite clear by the time it stalls.
           tip.air = Math.max(tip.peak ? tip.air : 0, foam[i])
@@ -114,23 +122,26 @@ export function holdRunup(s, time, previous) {
           tip.hold = (0.48 + 0.34 * smooth(0.01, 0.25, foam[i])) * drainage
           tip.peak = reach
           tip.width = rimWidth(depth, gap, tip.step)
-          tip.last = time
-        } else if (!cold && !tip.returning && tip.last === previous) {
+        } else if (!cold && !tip.detached) {
           const retreat = (tip.peak - reach) * tip.step
           // Release once, while the wet sheet still touches the strip.
           // Evaporation or infiltration without return flow cannot lift it.
           const cell = tip.cell
           if (!tip.released && retreat > 0.35 * tip.width && cell?.basin?.porous) {
             const pool = cell.basin
-            tip.released = pool.trails.pickup(pool, cell, up, tip.step, tip.width, tip.peak, tip.air, reach)
+            const width = tip.width * remaining(tip, time)
+            if (width) tip.released = pool.trails.pickup(pool, cell, up, tip.step, width, tip.peak, tip.air, reach)
             if (tip.released) tip.pickup = time
           }
-          if (retreat <= tip.width) tip.last = time
+          // Losing air ends replenishment, but the attached sheet can
+          // still pick up surviving bubbles until it leaves the strip.
+          if (retreat > tip.width) tip.detached = true
+          else if (foam[i] > 0.01 && tip.fed === previous) tip.fed = time
         }
       }
       tip.wet = wet
       if (!tip.peak) continue
-      const life = 1 - smooth(0, 0.86, time - tip.last - tip.hold)
+      const life = remaining(tip, time)
       if (!life) {
         tip.peak = 0
         continue

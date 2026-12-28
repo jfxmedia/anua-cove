@@ -27,6 +27,7 @@ import { faceScale } from './swash-roller.js'
 import { faceAtlasGLSL, lipLiftGLSL, swashFrontGLSL } from './swash-front.js'
 import { bubblePatchGLSL, filmBlendGLSL } from './foam-relief.js'
 import { filmShadeGLSL } from './shore-light.js'
+import { shoreLookupGLSL } from './shore-pages.js'
 import { surfContact } from './surf-contact.js'
 import { rockSpray } from './spray.js'
 import { rockSheets } from './rock-sheets.js'
@@ -169,6 +170,7 @@ export function seaImpacts(events, plumes) {
 const waveFrag =
   meshGLSL +
   first +
+  shoreLookupGLSL +
   reflectionGLSL +
   seaFragmentWavesGLSL +
   facetsGLSL +
@@ -344,14 +346,15 @@ void main(){
  float shore=smoothstep(0.,.38,column);
  // A clamped contour at the edge of this tile must never seed an
  // unbounded streak of foam across the horizon.
- vec3 flowUV=shoreUV(p);
- float validFlow=shoreMask(flowUV);
+ ShoreLookup survey=shoreLookup(p);
+ float surveyMask=shoreMask(survey.primary);
+ float validFlow=surveyMask;
  // Outside the survey both samples have exactly zero influence,
  // including the meniscus which is multiplied by validFlow below.
  vec4 history=vec4(0.),rockField=vec4(0.);
  if(validFlow>0.){
-   history=shoreRead(shoreMap,p,0.)*validFlow;
-   rockField=shoreRead(rockFlow,p,0.);
+   history=shoreRead(shoreMap,survey,0.)*validFlow;
+   rockField=shoreRead(rockFlow,survey,0.);
  }
  // Keep moving breakers in the distance. Only local foam history and
  // advection fade before the sector stops ticking.
@@ -368,11 +371,9 @@ void main(){
  if(validFlow>0.){
    // On a survey tick the previous sample has the entire weight.
    // Only intervening frames need both current fields.
-   if(currentBlend<=0.)transported=shoreRead(currentMap,p,2.);
-   else{
-     transported=shoreRead(currentMap,p,0.);
-     if(currentBlend<1.)transported=mix(shoreRead(currentMap,p,2.),transported,currentBlend);
-   }
+   transported=shoreRead(currentMap,survey,currentBlend<=0.?2.:0.);
+   if(currentBlend>0. && currentBlend<1.)
+     transported=mix(shoreRead(currentMap,survey,2.),transported,currentBlend);
  }
  vec2 velocity=(transported.rg*255.-128.)/80.*validFlow;
  float collision=transported.a*validFlow;
@@ -596,7 +597,7 @@ void main(){
  float grain=sat(threads+.51*b.x+.33*c.y);
  float heldTip=0.,pull=0.;
  if(gl_FrontFacing && sand>.01 && waterDepth<.025 && column>.0005){
-   heldTip=smoothstep(.12,.49,tidalFront(p).a)*(1.-smoothstep(.0,.06,history.a));
+   heldTip=smoothstep(.12,.49,shoreRead(shoreMap,survey,2.).a*surveyMask)*(1.-smoothstep(.0,.06,history.a));
    pull=returnPull(velocity,depthSlope,pulse.y,column,solved.x)*onSand*sand;
  }
  float pinnedTip=heldTip*(1.-pull);
@@ -1169,28 +1170,29 @@ void main(){
      // Keep the larger dome shoulders distinct while the fine froth
      // filters to the mean. Both backtraces use the same footprint.
      float capPixel=cellPixel*(1.-.23*nearFilm*webWeight);
-     vec4 cell;
+     // Sample the flowing caps once on either side of the handoff.
+     // A fully coherent patch needs only its own transported sample.
+     vec4 cell=vec4(0.);
+     if(bridge<.45)
+       cell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support);
      if(bridge>.015){
-       cell=bubbleAt(carried.xy,bubbleLod(capPixel));
+       vec4 carriedCap=bubbleAt(carried.xy,bubbleLod(capPixel));
        // Retain bright junctions until that group of bubbles ruptures.
        // The baked cap persistence varies per bubble, even on a still frame.
        // Cut openings in the transported coordinates too. Otherwise every
        // separated strand exposes the round footprint of the solver kernel.
        vec2 lace=foamAt(carried.xy,log2(max(1.,5.*cellPixel*foamWidth()))).rg;
        float film=.48*min(.59,carried.z)+.73*(lace.x-.51)+.24*(lace.y-.34);
-       float joined=smoothstep(.34,.61,cell.a+film);
+       float joined=smoothstep(.34,.61,carriedCap.a+film);
        float walls=bridge*smoothstep(-.065,.16,film)*(.10+.90*joined);
        // Fade back to the travelling field when two films lose coherence.
        // Changing material coordinates abruptly at the perimeter pops cells.
-       if(bridge<.45){
-         vec4 flowCell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support);
-         cell=mix(flowCell,cell,smoothstep(.015,.45,bridge));
-       }
+       cell=mix(cell,carriedCap,smoothstep(.015,.45,bridge));
        // A thin released strand can open its own windows. A folded
        // strand riding a stack shares the continuous foam underneath.
        foam*=1.-bridge*(1.-backing);
        fringe=max(fringe,walls);
-     }else cell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support);
+     }
      cell=viewedBubble(cell,view,nearFilm*(.48+.52*height));
      float survive=smoothstep(.14,.54,cell.a+support);
      float walls=bubbleWall(cell);
@@ -1281,16 +1283,20 @@ void main(){
    // A wet edge can hold a bubble, but cannot generate fresh air.
    // Exposed history and the retained lip drain independently of light.
    float source=max(max(history.g,lip),max(raft.r,max(entrained,bow)));
-   float pocket=margin*reach*(1.-.8*toe.z)*smoothstep(.002,.052,source);
-   if(pocket>.002){
+   float pocket=margin*reach*(1.-.8*toe.z);
+   float remaining=smoothstep(.002,.052,source);
+   if(pocket*remaining>.002){
      // Match the arrested groups on wet grains. Only unresolved
      // pockets use the average coverage of the passing strands.
      float fine=1.-smoothstep(.0013,.0051,pixelWidth);
      vec2 pin=vec2(0.);
-     if(fine>0.)pin=heldPocket(bubbleAt(bubbleUV(p),bubbleLod(pixelWidth)),source,eddy);
+     if(fine>0.){
+       float lod=bubbleLod(pixelWidth);
+       pin=heldPocket(bubbleAt(bubbleUV(p),lod),source,eddy,lod);
+     }
      float trapped=smoothstep(.31,.61,.41*f.r+.36*microFilm.r+.23*f.b+.12*history.g+.08*swirl);
      float lace=trapped*max(.19*cellular,(.12+.39*stir)*strands);
-     pocketAlpha=pocket*mix(lace,pin.x,fine);
+     pocketAlpha=pocket*mix(lace*remaining,pin.x,fine);
      pocketLight=pin.y*fine;
    }
  }

@@ -117,7 +117,7 @@ test('only the furthest foamy lip holds while the sheet drains down the beach', 
   assert(step(0.064)[1] > 0)
   assert.deepEqual(step(0.09), clear)
 })
-test('stranded foam drains after separation even when a lower sample stays underwater', () => {
+function strandedLip() {
   const s = {
     w: 8,
     spring: {},
@@ -130,13 +130,17 @@ test('stranded foam drains after separation even when a lower sample stays under
     foam: new Float32Array(2),
   }
   indexRunup(s)
-  const step = (tick, height, air) => {
+  return (tick, height, air) => {
     s.front.fill(0)
     s.previousHeight.fill(height)
     s.foam.fill(air)
     holdRunup(s, tick / 10, (tick - 1) / 10)
     return s.front[3] + s.front[7]
   }
+}
+
+test('stranded foam drains after separation even when a lower sample stays underwater', () => {
+  const step = strandedLip()
   step(0, 0.04, 0)
   step(1, 0.055, 0.25)
   step(2, 0.09, 0.02)
@@ -153,6 +157,44 @@ test('stranded foam drains after separation even when a lower sample stays under
     previous = amount
   }
   assert.equal(previous, 0)
+})
+
+test('clear water touching a stranded lip cannot keep it alive or repaint its bubbles', () => {
+  for (const ripple of [false, true]) {
+    const step = strandedLip()
+    step(0, 0.04, 0)
+    step(1, 0.055, 0.25)
+    // The foamy arrival is already clear by the high mark.
+    step(2, 0.09, 0)
+    step(3, 0.09, 0)
+    const peak = step(4, 0.09, 0)
+    assert(peak > 0)
+    let last = peak, fading = false
+    for (let j = 0; j < 30; j++) {
+      // Only a centimetre of horizontal retreat, inside the strip.
+      // Little rises can even nudge the high mark forward.
+      const height = ripple && j % 2 ? 0.09 + j * 0.00001 : 0.088
+      const amount = step(j + 5, height, 0)
+      assert(amount <= last)
+      if (amount > 0 && amount < peak) fading = true
+      last = amount
+    }
+    assert.equal(last, 0)
+    assert(fading)
+  }
+})
+
+test('a detached mark rinses only when clear water actually reaches it', () => {
+  const step = strandedLip()
+  step(0, 0.04, 0)
+  step(1, 0.09, 0.25)
+  step(2, 0.09, 0.25)
+  const peak = step(3, 0.09, 0.25)
+  assert(peak > 0)
+  // The lower sample stays wet through separation and re-overtaking.
+  assert.equal(step(4, 0.07, 0), peak)
+  assert.equal(step(5, 0.087, 0), peak)
+  assert.equal(step(6, 0.091, 0), 0)
 })
 
 test('a receding foamy crossing splits once between the sand and the moving water', () => {
@@ -197,6 +239,23 @@ test('a receding foamy crossing splits once between the sand and the moving wate
     if (mode === 'dry') model.depth[60] = 0
     if (mode === 'full') trails.limit = 0
     if (mode === 'porous') basin.permeability[60] = 1
+    if (mode === 'late') {
+      // The survey loses its air before the local current turns.
+      // Only the width still visible on the sand can leave with it.
+      s.foam.fill(0)
+      for (let k = 4; k < 15; k++) tick(k, 0.0545)
+      assert.equal(trails.live.length, 0)
+      const partial = tick(15, 0.052)
+      assert(partial > 0 && partial < peak)
+      assert.equal(trails.live.length, 1)
+      const p = trails.live[0]
+      const area = (Math.PI / 3) * p.radius ** 2 * p.wash * (trails.dx / 3) ** 2
+      const share = s.sectors.ranges[0].tips[0].released
+      assert(share > 0 && Math.abs(area - share * partial / 255 * maxRimWidth * 0.1) < 0.00005)
+      assert(tick(16, 0.051) < partial)
+      assert.equal(trails.live.length, 1)
+      return
+    }
     tick(4, 0.052)
     tick(5, 0.051)
     const left = tick(6, 0.051)
@@ -219,6 +278,7 @@ test('a receding foamy crossing splits once between the sand and the moving wate
     return left
   }
   for (const mode of ['still', 'incoming', 'clear', 'rock', 'dry', 'full']) reverse(mode)
+  reverse('late')
   const retained = reverse('return')
   assert(reverse('porous') > retained)
   assert.equal(reverse('dilute'), retained)
