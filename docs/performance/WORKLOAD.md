@@ -649,3 +649,31 @@ The selected Brush, turn, inland and climb frames omitted 3,220, 29,168,
 23,625 and 1,846 triangles respectively. The return repeated the Brush
 result. The final defensive checks for disabled depth testing and custom
 frustum methods have separate unit coverage.
+
+### Distant crown selection
+
+The offshore and inland crown batches cover 9,015 resident tiles in
+generation order. Group them spatially once, keep the expanded corners
+at double precision and test surviving cells against the current view.
+Only planes crossing a cell can reject its children. Test each reflected
+child against the waterline. At the inland distance transition keep the
+original far-corner test relative to the player's anchor. A fresh bit per
+tile restores the original index runs, including across word boundaries.
+The bounds, tile IDs, start offsets and bits use about 0.48 MiB of typed
+array data. No visibility result carries across views.
+
+Compare with `f08775f` on Island test 1 at 30 simulation steps per second,
+1079/1953 aspect and a mirror refresh every other step. In a paired Node
+replay, switch only the crown selector on the same scene. Alternate which
+runs first for both mirror and main passes and reverse that order on the
+second measured lap. Discard a warmup lap and the two settling seconds
+per stop. Sum CPU visibility preparation for camera, mirror and scheduled
+shadow passes per step. Across 4,320 measured steps P95 fell from 9.60
+to 8.08 ms. Brush went from 10.42 to 8.79 ms and Fast turns from 8.02
+to 7.83 ms. The smaller turn result varied with scene setup in separate
+replays. These times exclude the GPU and the rest of the frame.
+
+A separate nine-stop comparison included settling, loading and camera
+cuts. Every selected span, instance mask and GPU copy plan matched. An
+extra shortcut for repeated GPU copy plans had mixed timings and stayed
+out of the renderer.

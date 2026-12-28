@@ -403,6 +403,60 @@ test('scattered canopy cells reject offscreen cards without reordering any resid
   assert(after < before / 2, 'narrow views should skip scattered offscreen cells')
 })
 
+test('canopy spans cross word boundaries and retain the live view, range anchor and mirror cutoff', () => {
+  for (const length of [64, 65]) {
+    const g = new T.BufferGeometry(), vertices = [], indices = [], tiles = []
+    for (let i = 0; i < length; i++) {
+      const x = (i * 5) % 8 - 4, z = -8 - (i >> 3), y = i % 7 === 0 ? -1 : 0
+      const start = indices.length
+      vertices.push(x, y, z, x + 0.5, y, z, x, y + 0.5, z)
+      for (let j = 0; j < 16 + i % 3; j++) indices.push(i * 3, i * 3 + 1, i * 3 + 2)
+      const box = new T.Box3(new T.Vector3(x, y, z), new T.Vector3(x + 0.5, y + 0.5, z))
+      tiles.push({ box, start, count: indices.length - start })
+    }
+    g.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+    g.setIndex(new T.BufferAttribute(new Uint32Array(indices), 1))
+    const mesh = new T.Mesh(g, new T.ShaderMaterial({ defines: { LOCAL_COLOR: 1, CANOPY: 1 } }))
+    mesh.layers.enable(2)
+    mesh.userData.tileSize = 1
+    mesh.userData.minRange = 5
+    const vis = sceneryVisibility(mesh, new T.Vector3(0, 1, 0), true)
+    const eye = new T.OrthographicCamera(-6, 6, 2, -2, 0.1, 40)
+    const mirror = eye.clone()
+    const anchor = new T.Vector3()
+    function check(camera, layer) {
+      const volume = viewVolume(camera)
+      const expected = []
+      for (const { box, start, count } of tiles) {
+        if (!volume.intersectsBox(box) || (layer === 2 && box.max.y < -0.046)) continue
+        const far = box.getCenter(new T.Vector3())
+        for (const axis of ['x', 'y', 'z']) far[axis] = far[axis] > anchor[axis] ? box.max[axis] : box.min[axis]
+        if (far.distanceToSquared(anchor) <= 25) continue
+        const last = expected.at(-1)
+        if (last && last[0] + last[1] === start) last[1] += count
+        else expected.push([start, count])
+      }
+      vis.prepare(camera, layer)
+      const actual = Array.from({ length: mesh._multiDrawCount }, (_, i) =>
+        [mesh._multiDrawStarts[i] / 4, mesh._multiDrawCounts[i]])
+      assert.deepEqual(actual, expected)
+      assert.equal(g.drawRange.count, expected.reduce((sum, run) => sum + run[1], 0))
+    }
+    for (const [x, z, yaw] of [[0, 0, 0], [0, -10, 0], [3, 0, 0.3], [0, 0, Math.PI], [0, 0, 0]]) {
+      anchor.set(0, 0, z)
+      eye.position.x = x
+      eye.rotation.y = yaw
+      mirror.rotation.y = -yaw
+      eye.updateMatrixWorld()
+      mirror.updateMatrixWorld()
+      vis.cameras(eye, mirror, true, null, anchor)
+      check(mirror, 2)
+      check(eye, 0)
+    }
+    vis.dispose()
+  }
+})
+
 test('blade ranges refine only camera edges and retain flutter, contact and all caster indices', () => {
   const geometry = new T.BufferGeometry(), positions = [], hinges = [], breeze = []
   // All four bands share one tile. The third reaches the camera only
