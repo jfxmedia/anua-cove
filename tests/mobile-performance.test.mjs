@@ -9,7 +9,7 @@ import { readReflections, saveReflections } from '../src/resolution.js'
 import { layered, shoreRows, surveyBands } from '../src/shore-pages.js'
 import { ContactHistory } from '../src/rock-contact.js'
 import { FoamTrails } from '../src/foam-trails.js'
-import { atlasWriter } from '../src/shore-atlas.js'
+import { atlasWriter, markAtlas } from '../src/shore-atlas.js'
 import { flashField } from '../src/bioluminescence.js'
 import { surfContact } from '../src/surf-contact.js'
 import { BranchFlow } from '../water/flow.js'
@@ -130,7 +130,7 @@ test('mirror defaults respect device type, manual override and blocked storage',
 })
 
 // Capture the exact API parameters, including byte offsets, without GPU readback.
-function recorder(t) {
+function recorder(t, sources) {
   for (const key of ['GPUBufferUsage', 'GPUTextureUsage', 'GPUShaderStage']) {
     const old = Object.getOwnPropertyDescriptor(globalThis, key)
     if (old) continue
@@ -158,6 +158,7 @@ function recorder(t) {
         writes.push([offset, start, count])
       },
       writeTexture({ origin }, data, { offset, bytesPerRow }, size) {
+        sources?.push(data)
         writes.push([origin, offset, bytesPerRow, size])
       },
     },
@@ -266,25 +267,39 @@ test('shore rows handle unsorted cells, independent pages, full foam and reset',
 
 // Replay the actual WebGPU writes into a second image. Comparing every
 // byte catches stale water, wet stone or foam outside the active strip.
-function checkUploads(t) {
-  const { device, writes } = recorder(t)
+function checkUploads(t, inspect) {
+  const sources = []
+  const { device, writes } = recorder(t, sources)
   const { texture } = textureStore(device)
   const resident = new Map()
   return (map) => {
     const data = map.image.data
     if (!resident.has(map)) resident.set(map, new Uint8Array(data.length))
     const image = resident.get(map)
-    writes.length = 0
+    writes.length = sources.length = 0
     texture(map)
     let bytes = 0
+    let index = 0
+    const pitch = data.byteLength / (map.image.height * (map.image.depth ?? 1))
+    const pixel = pitch / map.image.width
     for (const [[x, y, z], offset, stride, [width, rows, count]] of writes) {
-      const pixel = stride / map.image.width
+      const source = sources[index++]
+      inspect?.(map, source, offset, stride, width, rows)
       assert(x >= 0 && width > 0 && x + width <= map.image.width)
-      assert.equal(offset, (z * map.image.height + y) * stride + x * pixel)
+      const dest = (z * map.image.height + y) * pitch + x * pixel
+      if (source === data) {
+        assert.equal(offset, dest)
+        assert.equal(stride, pitch)
+      } else {
+        assert.equal(count, 1)
+        assert.equal(stride, width * pixel)
+      }
       for (let layer = 0; layer < count; layer++) {
         for (let row = 0; row < rows; row++) {
-          const at = offset + (layer * map.image.height + row) * stride
-          image.set(data.subarray(at, at + width * pixel), at)
+          const line = layer * map.image.height + row
+          const at = offset + line * stride
+          assert(at + width * pixel <= source.byteLength)
+          image.set(source.subarray(at, at + width * pixel), dest + line * pitch)
         }
       }
       bytes += width * pixel * rows * count
@@ -301,7 +316,7 @@ test('foam copies clear the old footprint once, including when the water retreat
   const map = new T.DataTexture(new Uint8Array(32 * 40 * 4), 32, 40)
   map.userData.updateRects = new Map()
   const bytes = new Uint8Array(width * height * 4)
-  const pack = atlasWriter(map, bytes, 5, 4, width, height)
+  const pack = atlasWriter(map, bytes, 5, 4, width, height, true)
   const trails = new FoamTrails(width / 3, height / 4, 0.1, false)
   const paint = () => {
     trails.paint(bytes)
@@ -323,6 +338,12 @@ test('foam copies clear the old footprint once, including when the water retreat
   assert.equal(copy(map), spread)
   assert(map.image.data.every((v) => v === 0))
   paint()
+  assert.equal(copy(map), base)
+  // A second writer at the same origin invalidates the packed source
+  // until the combined rectangle has reached the GPU.
+  paint()
+  map.image.data[(4 * 32 + 5) * 4] = 17
+  markAtlas(map, 5, 4, 1, 1)
   assert.equal(copy(map), base)
   map.dispose()
 })
@@ -395,28 +416,47 @@ test('wet rock uploads separate the creek at 3 m even across missed draws', (t) 
 })
 
 swellTest('wading updates only active rows across coast changes, missed draws and resets', (t) => {
-  const copy = checkUploads(t)
   const s = new Swash(true, true)
+  const packed = new Set()
+  const copy = checkUploads(t, (map, source) => {
+    if (map === s.atlas && source !== map.image.data) packed.add(source)
+  })
   s.flow.bake()
   for (const { x, i } of s.cells) if (x < -2) s.contact.active[i] = 1
   s.installPool(true)
   const uploads = () =>
     copy(s.currentMap) + copy(s.contact.forcing) + copy(s.map) + copy(s.contact.wet) + copy(s.atlas)
   const initial = uploads()
+  assert.equal(packed.size, 0)
   s.update(1, 9.7, { x: -2, z: 2 })
   const home = uploads()
+  for (const b of [s.pool, s.sand, s.spring]) assert(packed.has(b.bytes))
+  const paths = [...packed].find((source) => source.length === 8 * s.sand.model.n)
+  assert(paths)
   s.update(1.05, 9.7, { x: -2, z: -5 })
   assert(s.sectors.cove && s.sectors.outer)
   const both = uploads()
   assert(both > home && both < 1.4 * home)
+  // Miss a fixed draw, then let a moving beach reuse the parcel scratch.
+  // The pending sand paths must still belong to the fixed beach.
+  packed.clear()
+  s.update(1.09, 9.7, { x: -2, z: 2 })
   s.bubbles(0, -26, 0.8)
   s.update(1.1, 9.7, { x: 0, z: 65 })
   s.update(1.15, 9.7, { x: 42, z: 21 })
+  assert(!s.sectors.cove)
   uploads()
+  assert(packed.has(paths))
+  assert(packed.has(s.roaming.bytes) && packed.has(s.roaming.sandHistory.bytes))
   s.update(1.2, 9.7, { x: 0, z: 0 })
   uploads()
+  s.update(1.3, 9.7, { x: -3, z: 1 })
+  s.setParticles(false)
+  uploads()
+  packed.clear()
   s.reset()
   assert.equal(uploads(), initial)
+  assert.equal(packed.size, 0)
 })
 
 test('wake uploads track both footprints, clear once and survive missed draws and reset', (t) => {

@@ -123,7 +123,7 @@ export function shoreKernel(s) {
     }
     return batch
   })
-  let api, base, parcelOffset
+  let api, base, parcelOffset, pathOffset
   try {
     module ??= new WebAssembly.Module(Uint8Array.from(atob(binary), (x) => x.charCodeAt(0)))
     api = new WebAssembly.Instance(module).exports
@@ -136,6 +136,10 @@ export function shoreKernel(s) {
     // All basins advance synchronously, so they can share one scratch buffer.
     parcelOffset = end
     end += bankCapacity * parcelStride * Float64Array.BYTES_PER_ELEMENT
+    // The fixed beach can upload both paths as one packed strip. Keep
+    // it valid through later parcel work and a moving-window update.
+    pathOffset = end
+    end += 8 * s.sand.model.n
     api.memory.grow(Math.max(0, Math.ceil((end - api.memory.buffer.byteLength) / 65536)))
   } catch {
     return null
@@ -200,18 +204,21 @@ export function shoreKernel(s) {
       const a = first.map((f) => f.byteOffset), z = drift.next.map((f) => f.byteOffset)
       drift.shape = (fields, depth, w, dx, passes, reverse) =>
         api.shapePaths(w, depth.length, dx, depth.byteOffset, ...(fields === first ? a : z), passes, reverse)
-      // Foam pairs have been read back before packing. Reuse their
-      // scratch space and keep the atlas in its existing JS buffer.
-      if (8 * depth.length <= data.byteLength) {
+      // The roaming paths lie side by side in the atlas. Their staging
+      // rows still borrow the parcel scratch space for this call only.
+      const strip = b === s.sand ? new Uint8Array(buffer, pathOffset, 8 * depth.length) : undefined
+      if (strip || 8 * depth.length <= data.byteLength) {
+        const output = strip ? pathOffset : parcelOffset
         const rows = Array.from({ length: 2 * b.h }, (_, i) =>
-          new Uint8Array(buffer, parcelOffset + 4 * i * b.w, 4 * b.w))
+          new Uint8Array(buffer, output + 4 * i * b.w, 4 * b.w))
         drift.packPaths = (target, start, pitch, stride) => {
-          api.packPaths(b.w, b.h, parcelOffset, depth.byteOffset, u.byteOffset, v.byteOffset,
+          api.packPaths(b.w, b.h, output, depth.byteOffset, u.byteOffset, v.byteOffset,
             solid.byteOffset, ...(drift.next === first ? a : z))
           for (let i = 0; i < b.h; i++, start += pitch) {
             target.set(rows[i], start)
             target.set(rows[i + b.h], start + stride)
           }
+          return strip
         }
       }
       drift.transport = () => drift.fields === first

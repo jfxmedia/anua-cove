@@ -684,10 +684,12 @@ export class TidePool {
   resolve() {
     const { depth, bed, n } = this.model
     const { waterline: h, bytes } = this
+    const sink = this.porous ? 0.012 : 0.025
     for (let i = 0; i < n; i++) {
       // A dry cell places the water mesh a little below the sand.
-      const dry = 1 - smooth(0.0004, 0.004, depth[i])
-      h[i] = bed[i] + depth[i] - dry * ((this.porous ? 0.012 : 0.025) + max(0, bed[i] - this.base[i]))
+      const d = depth[i], y = bed[i] + d
+      if (d >= 0.004) h[i] = y
+      else h[i] = y - (1 - smooth(0.0004, 0.004, d)) * (sink + max(0, bed[i] - this.base[i]))
     }
     for (let j = 0; j < this.rock.length; j++) {
       const i = this.rock[j]

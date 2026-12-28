@@ -286,7 +286,18 @@ export function textureStore(device, timer) {
         )
       const rects = t.userData?.updateRects
       if (rec.version !== -1 && rects?.size && !t.userData.full) {
-        for (const r of rects.values()) write(0, 1, r.y, r.height, r.x, r.width)
+        for (const r of rects.values()) {
+          // The browser transfers the span between rows too. A packed
+          // strip keeps unrelated atlas columns out of that span.
+          if (r.source) {
+            device.queue.writeTexture(
+              { texture: rec.image, origin: [r.x, r.y, 0] },
+              r.source,
+              { offset: 0, bytesPerRow: r.width * pixel },
+              [r.width, r.height, 1],
+            )
+          } else write(0, 1, r.y, r.height, r.x, r.width)
+        }
       } else if (rec.version !== -1 && t.layerUpdates?.size) {
         for (const z of t.layerUpdates) {
           const bands = t.userData.updateRows?.[z]
