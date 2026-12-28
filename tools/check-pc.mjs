@@ -17,7 +17,8 @@ const dir = resolve('dist')
 const expected = (await readFile(dir + '/index.html', 'utf8')).match(/id="version">([^<]+)</)[1]
 const fallback = process.env.PC_FALLBACK === '1'
 const out = fallback ? 'captures/pc-fallback' : 'captures/pc'
-await mkdir(out, { recursive: true })
+const previews = process.env.PREVIEWS === '1'
+if (previews) await mkdir(out, { recursive: true })
 const bootstrap = createServer((_, res) => res.end('<!doctype html>'))
 await new Promise((done) => bootstrap.listen(0, '127.0.0.1', done))
 const origin = 'http://127.0.0.1:' + bootstrap.address().port
@@ -25,6 +26,7 @@ const app = await chromium
   .launchPersistentContext('', {
     executablePath: process.env.CHROME || '/usr/bin/chromium',
     headless: true,
+    chromiumSandbox: process.env.CHROME_SANDBOX === '1',
     viewport: null,
     ignoreDefaultArgs: ['about:blank'],
     args: [
@@ -42,7 +44,7 @@ const app = await chromium
   .finally(() => bootstrap.close())
 try {
   const [page] = app.pages()
-  page.setDefaultTimeout(300000)
+  page.setDefaultTimeout(process.env.CLIP_PI === '1' ? 600000 : 300000)
   const errors = [],
     visits = []
   page.on('pageerror', (e) => errors.push(e.message))
@@ -128,10 +130,10 @@ try {
   assert.deepEqual(game.pose, covePose)
   assert.equal(game.third, false)
   assert(game.enhanced)
-  await page.screenshot({ path: out + '/launch.png' })
+  if (previews) await page.screenshot({ path: out + '/launch.png' })
   await checkBreakers(page)
   await checkWaveInput(page, false)
-  if (process.env.ROCK_REPLAY) await replayRock(page, out, process.env.ROCK_REPLAY === 'ledge')
+  if (previews && process.env.ROCK_REPLAY) await replayRock(page, out, process.env.ROCK_REPLAY === 'ledge')
   // The legacy launcher must still redirect once and stay on the PC
   // route even when the high-performance adapter cannot be opened.
   await page.evaluate(() => sessionStorage.setItem('unavailable', '1'))
