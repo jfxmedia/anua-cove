@@ -100,6 +100,7 @@ try {
   assert.equal(result.route, pc ? '/pc/' : '/gpu/')
   for (const key of ['gpuFoliage', 'clusterLod', 'adaptiveWater'])
     assert.equal(result[key], extra.get(key) === '1', key)
+  if (result.gpuFoliage) assert(result.gpuFoliageDraws > 0, 'no indirect forest draws')
   assert.equal(result.samples, 0)
   assert.equal(result.legacyTemporal, false)
   assert(result.active && !result.motionOnly && result.nominalRestored)
@@ -121,6 +122,7 @@ try {
   assert(result.hold.tags[4] > 50, 'no reactive water')
   assert(result.hold.reuse[1] > 50, 'no stable visible terrain history')
   assert(result.hold.reuse[2] > 5, 'no independently moving hull history')
+  assert(result.move.reuse[1] > 50 && result.move.reuse[2] > 5, 'motion lost terrain or hull history')
   assert.notDeepEqual(result.cold.jitter, result.hold.jitter)
 } finally {
   await browser.close()
