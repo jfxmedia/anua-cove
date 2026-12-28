@@ -11,8 +11,10 @@ float filmShade(float cover,float height,vec2 slope,vec3 light,float visibility,
  float sunlit=visibility*smoothstep(.06,.24,light.y);
  float lee=max(0.,dot(slope,light.xz));
  float volume=smoothstep(.0,.006,height);
- float shade=cover*(.19+.17*volume)+.26*lee*volume;
- return sunlit*mix(1.,.60,projected)*min(.44,shade);
+ // A steep neighbour cannot darken an open hole. Where the sand
+ // already receives the shadow, only a raised stack adds shelter.
+ float shade=cover*(.19+(.17+.26*lee)*volume);
+ return sunlit*mix(1.,.60*volume,projected)*min(.44,shade);
 }
 `
 
@@ -24,11 +26,27 @@ vec2 shoreRay(vec3 light,float column,float lift){
  float vertical=sqrt(1.333*1.333-dot(light.xz,light.xz));
  return light.xz*(max(column,0.)/vertical+lift/max(.16,light.y));
 }
-float filmTransmission(float wall,float packing,float breaker,float wet,float lightY){
- // The wall intercepts direct light. A little scattered light still
- // gets through a packed roller. The sky term is handled independently.
+// A stretched thread can span a large area with very little air.
+// Estimate its thickness from the top 32 mm used by filmPacking.
+// A packed root or an aerated impact still supports the full shadow.
+float shadowStack(float column,float air,float layers,float drawn,float fold){
+ float bank=max(layers,fold*smoothstep(.012,.095,air));
+ float bubbles=smoothstep(0.,.008,min(column,.032)*air);
+ float stretch=smoothstep(.06,.58,drawn);
+ return mix(bubbles*(1.-.92*stretch),1.,bank);
+}
+float shadowLift(float column,float lip,float packing,float fold,float body){
+ // Trace the centre of extinction. The last single walls settle
+ // close to the liquid even if the outline of the lip is still wide.
+ float top=max(min(.58*column,.003+.013*packing+.013*fold),packedLift(column,lip));
+ return .56*mix(min(top,.0012),top,body);
+}
+float filmTransmission(vec2 film,float body,float packing,float breaker,float wet,float lightY){
+ // Both the wall and the rounded crown come from the moving film.
+ // Fine edges admit more direct light than the high junctions.
+ float wall=film.x*mix(.16+.24*film.y,1.,body);
  float screen=wall*(.54+.18*packing);
- float trapped=breaker*(.12+.22*packing);
+ float trapped=wall*breaker*(.12+.22*packing);
  float blocked=screen+(1.-screen)*trapped;
  return 1.-blocked*wet*smoothstep(.06,.24,lightY);
 }
@@ -57,15 +75,16 @@ float shoreTransmission(vec3 bed,vec3 normal,float depth,float pixel,float tm){
  float column=rise+dot(normal.xz,at-bed.xz)/max(.35,normal.y);
  if(column<=.0006)return 1.;
  vec2 raft=raftField(at).rg;
- vec4 face=column<${tailDepth}?beachFace(at):vec4(0.);
+ // Filtering can still see a stretched neighbour at the last wet
+ // cell. Release its shadow as the caustic projection takes over.
+ vec4 face=column<${tailDepth}?beachFace(at)*(1.-smoothstep(.14,${tailDepth},column)):vec4(0.);
  vec2 stack=face.ba;
- float packing=filmPacking(cell.b,column,cell.a,raft.x,raft.y,
-                           lipLayers(stack.x,stack.y),threadPacking(stack.x,stack.y));
+ float layers=lipLayers(stack.x,stack.y);
+ float packing=filmPacking(cell.b,column,cell.a,raft.x,raft.y,layers,threadPacking(stack.x,stack.y));
  if(packing<.003)return 1.;
  float fold=smoothstep(.018,.84,cell.a);
- // The caster spans the whole column of froth. Trace its centre of
- // extinction rather than projecting every wall from the very top.
- float lift=.56*max(min(.58*column,.003+.013*packing+.013*fold),packedLift(column,stack.x));
+ float body=shadowStack(column,max(cell.b,.34*raft.x),layers,stack.y,fold);
+ float lift=shadowLift(column,stack.x,packing,fold,body);
  lift+=.56*max(0.,face.g-face.r)*${255 * faceScale}*smoothstep(.001,.008,column);
  float wet=weight*min(1.,foamAmount)*smoothstep(0.,.006,rise+lift)
            *(1.-smoothstep(.14,.42,column))*(1.-smoothstep(.24,.42,depth));
@@ -79,7 +98,7 @@ float shoreTransmission(vec3 bed,vec3 normal,float depth,float pixel,float tm){
  // is still inside. Fade the last strand rather than dropping its shadow.
  wet*=min(1.,rayWeight/max(.00001,weight));
  float spread=max(.0035+.065*column,pixel);
- float wall=packing;
+ vec2 film=vec2(packing);
  if(spread<.062){
    vec4 paths=beachPaths(p);
    float phase=abs(2.*fract(tm/${driftPeriod})-1.);
@@ -87,8 +106,9 @@ float shoreTransmission(vec3 bed,vec3 normal,float depth,float pixel,float tm){
    float a=textureLod(grit,p-paths.xy,lod).a;
    float b=textureLod(grit,p-paths.zw,lod).a;
    float rank=drainageRank(a,b,phase,paths);
-   wall=perforatedFilm(packing,rank,spread).x;
+   // Converge to the same area average when the last gaps disappear.
+   film=mix(perforatedFilm(packing,rank,spread),film,smoothstep(.045,.062,spread));
  }
- return filmTransmission(wall,packing,fold,wet,sun.y);
+ return filmTransmission(film,body,packing,fold,wet,sun.y);
 }
 `
