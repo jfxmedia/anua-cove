@@ -345,8 +345,10 @@ try {
       return anua.player.z < z && anua.player.yaw > yaw + 0.2
     })
     assert(steered)
-    // Chromium can acknowledge touchCancel while the render from advance()
-    // is still queued. Synchronize on the captured button's release.
+    // On the Pi, advance() can queue more than 15 s of software rendering.
+    // Drain that single frame before timing the actual touch cancellation.
+    // Leave the release deadline and both input assertions unchanged.
+    if (process.env.CLIP_PI === '1') await page.evaluate(() => anua.renderer.settle())
     const running = page.locator('#run')
     assert.equal(await running.getAttribute('aria-pressed'), 'true')
     await send('touchCancel', [])
