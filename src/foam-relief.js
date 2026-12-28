@@ -52,19 +52,14 @@ float bubbleGroup(float backing,float covered,float clump){
  return smoothstep(.24,.78,covered)*smoothstep(.12,.76,backing)
        *(.24+.76*smoothstep(.24,.68,clump));
 }
-// Resolve the curved shoulder of a cap against diffuse light from
-// underneath. The submerged walls keep the centre bright. This factor
-// shades only reflected light and cannot punch through to the bed.
-float capShoulder(vec4 bead,vec3 view,vec3 sun,float pixel){
- vec2 u=domeSlope(bead);
- float rise=.007*bead.b;
- float visible=smoothstep(.00012+.19*pixel,.00045+.57*pixel,rise);
- vec3 n=normalize(vec3(.86*u.x,1.,.86*u.y));
- float glint=pow(max(0.,dot(reflect(-view,n),sun)),32.);
- float edge=smoothstep(.025,.58,dot(u,u));
- float side=dot(u,.48*sun.xz-.65*view.xz);
- float arc=edge*(.44*side-.16)+.11*side+.68*glint;
- return 1.+visible*clamp(arc,-.33,.66);
+// Use the slope and highlight that already light the bubble wall.
+// Only a stack of foam can shade the inside without exposing the bed.
+float capShoulder(float height,float side,float nearSide,float glint,float pixel,float backing,float group){
+ float rise=.007*height;
+ float visible=smoothstep(.00015+.20*pixel,.00062+.58*pixel,rise);
+ float arc=clamp(.55*side-.56*nearSide+.86*glint-.09,-.33,.66);
+ float large=smoothstep(.00084+.42*pixel,.0021+.70*pixel,rise);
+ return 1.+(.3+.7*backing)*visible*arc-.52*group*large*(1.-glint);
 }
 // The crest draws over the moving sheet. In the solved swash these
 // are the same bubbles. Solve rim + (1 - rim) * base = max(rim, wall)
@@ -86,6 +81,12 @@ float capDrain(vec4 bead,float film,float pinning){
  float broad=smoothstep(.12*profile,.32*profile,bead.b);
  float loss=1.-smoothstep(.065,.62,film);
  return loss*(.71+.29*broad)*(1.-.62*pinning);
+}
+// A stopped bead follows the air left at this point. The travelling
+// film can pass over it without making its wall blink on and off.
+vec2 heldPocket(vec4 bead,float supply,float pinning){
+ float held=smoothstep(.37,.67,bead.a+.41*min(1.,supply)-.24*capDrain(bead,supply,pinning));
+ return held*vec2(.91*bubbleWall(bead),.37);
 }
 `
 

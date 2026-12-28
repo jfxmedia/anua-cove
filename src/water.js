@@ -253,16 +253,16 @@ vec4 movingCells(vec2 uv,vec4 offsets,float phase,float lod,float supply){
  vec4 b=bubbleAt(uv-bubbleTurn*offsets.zw*5.,lod);
  return exposedCap(a,b,phase,supply);
 }
-vec4 surfaceCells(vec2 p,vec4 paths,float exchange,float beach,vec2 velocity,float pin,float pixel,float supply,float scale){
- vec2 uv=bubbleUV(p)*scale;
- float lod=bubbleLod(pixel*scale);
+vec4 surfaceCells(vec2 p,vec4 paths,float exchange,float beach,vec2 velocity,float pin,float pixel,float supply){
+ vec2 uv=bubbleUV(p);
+ float lod=bubbleLod(pixel);
  if(pin>=1.)return bubbleAt(uv,lod);
  vec4 cell=vec4(0.);
- if(beach>0.)cell=movingCells(uv,paths*scale,exchange,lod,supply);
+ if(beach>0.)cell=movingCells(uv,paths,exchange,lod,supply);
  if(beach<1.){
    vec2 age=fract(1.1*t+vec2(0.,.5));
    float phase=smoothstep(.0,1.,abs(2.*age.x-1.));
-   cell=mix(movingCells(uv,.62*scale*velocity.xyxy*(age.xxyy-.5),phase,lod,supply),cell,beach);
+   cell=mix(movingCells(uv,.62*velocity.xyxy*(age.xxyy-.5),phase,lod,supply),cell,beach);
  }
  if(pin>0.)cell=mix(cell,bubbleAt(uv,lod),pin);
  return cell;
@@ -721,13 +721,12 @@ void main(){
  // Entrained air beneath the skin stays translucent after a spilling
  // lip has passed. Use the same travelling cells for the film above it.
  vec2 transport=mix(velocity,slide,.65*eddy)*(1.+.46*jet);
- // The fine web, clumps and broad patches exchange at different times
- // across the wave. The skew vanishes at both endpoints so even a path
- // reset on a still beach is invisible. Both paths share a world origin.
+ // The fine film and the broad walls exchange independently. Both
+ // weights reach the same endpoints when a hidden path restarts.
  float cycle=t/${driftPeriod};
  float q=abs(2.*fract(cycle)-1.);
- vec3 skew=clamp(3.*vec3(a.x+b.y,a.y-b.x,b.x-a.x)+vec3(0.,.43,-.43),-1.,1.);
- vec3 blend=smoothstep(vec3(0.),vec3(1.),q+q*(1.-q)*skew);
+ vec2 skew=clamp(3.*vec2(a.x+b.y,a.y-b.x)+vec2(0.,.43),-1.,1.);
+ vec2 blend=smoothstep(vec2(0.),vec2(1.),q+q*(1.-q)*skew);
  float exchange=blend.x;
  float filmMotion=1.-beachFlow*(1.-max(speedMask,solved.y));
  vec3 microFilm=filmAt(p+a*(.064*filmMotion),transport,.81,1.65,.13,paths,exchange,beachFlow);
@@ -854,9 +853,32 @@ void main(){
  raft*=exposure;
  localRaft*=exposure;
  float drained=max(0.,raft.r-raft.g);
- vec3 f=filmAt(current,transport+shear,.64,.58,.0,.92*paths,blend.y,beachFlow);
- vec3 g=filmAt(current+.09*filmMotion*b,transport,.42,.237,.38,.8*paths,blend.z,beachFlow);
- float rim=(1.-smoothstep(.003,.052+(g.r-.28)*.096,column))*(1.-smoothstep(14.,30.,here));
+ // One moving pair supplies the clumps (RGB) and the order in which
+ // the film opens (alpha). The sand shadow uses the same metre tile.
+ float pixelWidth=max(length(bedX.xy),length(bedY.xy));
+ float area=dx.x*dy.y-dx.y*dy.x;
+ float cellPixel=max(.46*pixelWidth,sqrt(abs(area)));
+ float footprintTexels=cellPixel*foamWidth();
+ vec3 f=vec3(0.);
+ vec2 ranks=vec2(0.);
+ if(beachFlow>0.){
+   float lod=log2(max(1.,footprintTexels));
+   vec4 left=foamAt(p-paths.xy,lod),right=foamAt(p-paths.zw,lod);
+   f=foamBlend(left.rgb,right.rgb,blend.y,filmGain(blend.y,paths.xy-paths.zw));
+   ranks=vec2(left.a,right.a);
+ }
+ if(beachFlow<1.){
+   // Keep deflected flow outside the solver. Use an explicit footprint
+   // where adjacent pixels can take different paths through the overlap.
+   float age=fract(t*.64);
+   vec2 offset=.68*(transport+shear)/.64;
+   float lod=log2(max(1.,.58*footprintTexels));
+   vec3 first=foamAt((current-offset*(age-.5))*.58,lod).rgb;
+   vec3 second=foamAt((current-offset*(fract(age+.5)-.5))*.58+vec2(.34,.7),lod).rgb;
+   float phase=smoothstep(.0,1.,abs(2.*age-1.));
+   f=mix(foamBlend(first,second,phase,inversesqrt(1.-2.*phase*(1.-phase))),f,beachFlow);
+ }
+ float rim=(1.-smoothstep(.003,.052+(f.r-.28)*.096,column))*(1.-smoothstep(14.,30.,here));
  float impactAir=sat(.6*speedMask+.78*collision+.46*breaking+.29*history.g);
  float contact=swirl*(1.-smoothstep(.009,.064+.22*impactAir,thickness))*(.28+.72*impactAir);
  float collar=(1.-smoothstep(.008,.067+.21*impactAir,edge))*(.08+.73*impactAir);
@@ -865,12 +887,10 @@ void main(){
  contact*=mix(1.,.22+.78*replenished,eddy);
  // Use the same current for fragmentation as for coverage. A scrolling
  // stencil across the crest would shear through the advected air.
- float streaks=.57*microFilm.g+.43*g.g;
  float activeSurf=max(breaking,collision);
  float crestSheet=breaking*(.69+.30*wash);
- float fragments=smoothstep(.26,.77,.44*g.g+.34*f.b+.45*streaks);
- float lather=.64*g.g+.36*f.g;
- float spill=smoothstep(.18,.83,.57*lather+.26*g.r+.30*fragments);
+ float fragments=smoothstep(.26,.77,.59*f.g+.34*f.b+.28*microFilm.g);
+ float spill=smoothstep(.18,.83,.57*f.g+.26*f.r+.30*fragments);
  // Foam caught in the pool follows the tracer. Let isolated quiet
  // pockets clear, even along the rock where the sea usually foams.
  collar*=1.-pool*.84;
@@ -884,39 +904,29 @@ void main(){
  agitation=mix(agitation,history.g*(.64+.08*rippleEdge)+.43*localRaft.r+.19*localRaft.g+.22*localSolved.y+.043*collision+.064*rippleEdge,pool);
  agitation+=.29*min(1.64,stirred)*(.54+.65*f.g);
  float coverage=clamp(agitation+rim*.38+contact*.44+rings*.83,0.,1.34);
- float island=clamp((f.r-.47)*1.13+(g.r-.53)*1.44+.11*streaks,-.6,.52);
- float network=.69*f.g+.32*g.g+.22*bubbles;
- float cluster=smoothstep(.23,.99,coverage+island);
- // A bright part of the drifting texture cannot create foam on its own.
- float film=smoothstep(.28,.86,coverage*.74+island+.38*network-.12)*smoothstep(.0,.18,coverage);
- float lace=smoothstep(.29,.79,network+.18*island)*smoothstep(.09,.46,coverage);
- float foam=sat(foamAmount*(film*(.61+f.b*.196+bubbles*.21)*cluster+.36*lace+
-                   rim*.095+contact*.11+activeSurf*.112));
- // A newly folded seam is continuous for an instant, then drains
- // into moving thin walls around transparent holes as the rafts age.
+ // The turbulent front joins into a sheet. Flow pulls that sheet
+ // into strands. The packed lip and its drainage are resolved below.
  float cellular=smoothstep(.21,.73,microFilm.g+.19*(f.g-.5));
  float web=smoothstep(.26,.62,.57*microFilm.g+.32*f.g+.22*bubbles);
- // Surface tension leaves air along shared walls as the film drains.
- // Two scales travel with the water. Keep transparent windows open
- // between them, fading to average coverage below pixel resolution.
+ float mass=smoothstep(.32,.70,.72*f.r+.28*microFilm.r);
  float resolved=1.-smoothstep(.000013,.00025,span2);
- float strands=mix(web,smoothstep(.38,.71,.74*microFilm.g+.36*f.g+.17*g.g),resolved);
- // Fresh air is dense at the advancing fold. Once the raft drains,
- // carry its outline on the two flow paths and open up the cell centres.
- float walls=smoothstep(.32,.68,.62*microFilm.g+.28*f.g+.26*g.g);
- float thinning=smoothstep(.03,.44,drained)*resolved;
+ float strands=mix(web,smoothstep(.38,.71,.74*microFilm.g+.53*f.g),resolved);
+ float walls=smoothstep(.32,.68,.62*microFilm.g+.54*f.g);
+ // The lip carries the stretched fraction even with parcels disabled.
+ float stretched=smoothstep(.06,.58,lipPacking.y)*(1.-layers);
+ float thinning=max(smoothstep(.03,.44,drained),stretched)*resolved;
  float networkAir=mix(strands,walls*(.41+.59*web),thinning);
- // The two broad advected fields tear a raft into unequal islands.
- // Young foam packs the spaces between cells, old foam survives on
- // their walls. Fade to the original coverage at grazing distances.
- float broad=1.-smoothstep(.00031,.0036,span2);
- float mass=smoothstep(.38,.64,.44*f.r+.39*g.r+.17*microFilm.r);
- float packing=mix(1.,.49+.79*mass+.21*web,broad);
- float etched=localRaft.g*(.76+.24*cellular)*packing+max(0.,localRaft.r-localRaft.g)*(.032+1.16*networkAir*packing);
- float foldLine=localSolved.y*(.15+.42*fragments+.48*cellular)*packing;
+ // Open water and the stream have no beach film. Their tracer and
+ // the breaking face supply the opacity, never the pattern alone.
+ float lace=web*smoothstep(.09,.46,coverage);
+ float sheetAir=smoothstep(.1,.94,coverage+.52*(mass-.5)+.24*(web-.5))*smoothstep(.0,.18,coverage);
+ float foam=sat(foamAmount*(sheetAir*(.53+.27*cellular+.2*bubbles)+.32*lace+
+                   rim*.095+contact*.11+activeSurf*.112));
+ float packing=mix(1.,.49+.79*mass+.21*web,1.-smoothstep(.00031,.0036,span2));
+ float etched=localRaft.g*(.76+.24*cellular)+max(0.,localRaft.r-localRaft.g)*(.032+1.16*networkAir);
+ float foldLine=localSolved.y*(.15+.42*fragments+.48*cellular);
  float baseAir=1.-intact*(1.-smoothstep(.025,.31,history.g));
- float patches=max(foam*(.41+.41*cellular)*baseAir,foamAmount*max(etched,foldLine));
- foam=mix(foam,sat(patches),pool);
+ foam=mix(foam,sat(max(foam*(.41+.41*cellular)*baseAir,foamAmount*max(etched,foldLine)*packing)),pool);
  if(channel>0.){
    float seam=4.*fresh*(1.-fresh);
    float airLine=stream.a*channel*(.51+1.25*fragments)+seam*channel*(.053+.24*breaking)*lace;
@@ -933,32 +943,22 @@ void main(){
  vec3 fill=vec3(.82,.89,.91)*ambient*(.85-.17*shade);
  vec3 ivory=vec3(.92,.91,.84)*direct*vis*max(.0,diffuse+.31*relief)*(.91-.41*shade);
  vec3 white=fill+ivory;
- // A thin sheet turns translucent as air drains between the lamellae.
- float pinholes=smoothstep(.26,.72,f.b*.53+.63*bubbles);
- foam*=.71+.29*pinholes;
- foam*=1.-(1.-pool)*(.60-.64*spill)*smoothstep(.035,.59,breaking);
- foam*=1.-faceWindow*(.96-.19*spill);
- white*=.74+.21*bubbles+.098*f.g+.061*g.r;
- // Close to the eye, reveal the transparent cores of draining cells.
- // The mip-filtered web closes to smooth coverage at a distance.
+ // An intact shoulder lifts through the old surface. New air can
+ // remain at the fold, while the translucent face stays visible.
  float detail=(1.-smoothstep(2.,6.,here))*(1.-channel);
- float openCell=smoothstep(.45,.73,microFilm.r)*(1.-web);
- foam*=1.-detail*openCell*(.38+.31*drained);
- white*=1.+.113*rippleEdge+.26*detail*(cellular-.37);
- // Leave clear, draining gaps across the width of each spent roller.
- float torn=(1.-channel)*(1.-collision)*smoothstep(.01,.10,activeSurf+history.g);
- foam*=1.-torn*(.13+.42*(1.-spill))*(1.-.62*fragments);
+ white*=(.74+.21*bubbles+.098*f.g+.061*f.r)*(1.+.113*rippleEdge+.26*detail*(cellular-.37));
+ foam*=1.-faceWindow*(.96-.19*spill);
+ foam*=mix(.72,1.,web)*(1.-detail*(1.-web)*(.25+.34*drained));
  foam*=1.-.985*headwater;
  // Clear spring water suppresses sea foam, but newly entrained air
  // still scatters the light for a few moments behind a passing body.
  vec2 trace=p-.16*shear+.021*a+.036*rebound;
- float pixelWidth=max(length(bedX.xy),length(bedY.xy));
  float texelSpan=pixelWidth*foamWidth();
  if(entrained>.003){
    // Filter the smallest air pockets to their screen footprint. Broader
    // folds follow the advected field and the measured current on the bed.
    vec3 beads=foamAt(trace*1.16,clamp(log2(max(1.,texelSpan)),.0,5.)).rgb;
-   float fold=smoothstep(.34,.67,.47*f.g+.25*g.r+.28*beads.r);
+   float fold=smoothstep(.34,.67,.47*f.g+.25*f.r+.28*beads.r);
    float flecks=smoothstep(.32,.68,.65*beads.g+.29*beads.b+.16*bubbles);
    float whitewater=entrained*(.041+.51*flecks+.17*churn)*(.31+.87*fold);
    float air=smoothstep(.08,.68,entrained)*smoothstep(.025,.45,churn);
@@ -1005,19 +1005,11 @@ void main(){
  foam=max(foam,sat(foamAmount)*packedAir);
  white+=packedAir*(.14*fill+.21*ivory);
  bow=max(bow,min(1.,foamAmount)*smoothstep(.33,.96,churning)*(.42+.5*web));
- if(bow>.003){
-   vec2 along=velocity+shear+.27*turn*dot(velocity,turn);
-   vec2 cell=filmBeads(.74*(p+.024*rebound),.095*along,8.*t,4.4*t,.74*pixelWidth,.6*paths,exchange,beachFlow);
-   float fine=1.-smoothstep(.004,.013,pixelWidth);
-   float clusters=smoothstep(.21,.68,.45*microFilm.g+.4*microFilm.b+.15*f.g);
-   float froth=mix((.48+.52*clusters)*(1.-.65*cell.y*fine),1.,cell.x*fine);
-   foam=max(foam,bow*froth);
-   white+=bow*(.22*fill+(.21+.58*cell.x*fine)*ivory);
- }
- // At a low angle the long axis alone blurs even cells that still span
- // many pixels along the crest. Filter by area, limiting anisotropy.
- float area=dx.x*dy.y-dx.y*dy.x;
- float cellPixel=max(.46*pixelWidth,sqrt(abs(area)));
+ // A crossing feeds the same travelling cells as the wall below.
+ // Independent short-lived rims here would fill their openings twice.
+ float foamFold=bow*(.48+.52*fragments);
+ foam=max(foam,foamFold);
+ white+=foamFold*(.22*fill+.44*ivory);
  float nearFilm=1.-smoothstep(.0025,.009,cellPixel);
  float fringe=0.,density=0.,windowCover=0.;
  vec3 carried=vec3(0.);
@@ -1057,14 +1049,7 @@ void main(){
    webWeight=contactFilm*live*
              (1.-smoothstep(.25,.55,waterDepth))*(1.-sat(stirred+bow));
    if(webWeight>.001 && supply>.0001){
-     // Normals, scattering and breakup share the exact same backtraces.
-     // The two phases reset out of sight. Filter the metre-scale pattern
-     // independently of the 20 cm bubble caps.
-     float lod=log2(max(1.,cellPixel*foamWidth()));
-     vec2 aPos=p-paths.xy,bPos=p-paths.zw;
-     float left=foamAt(aPos,lod).a;
-     float right=foamAt(bPos,lod).a;
-     webRank=drainageRank(left,right,q,paths);
+     webRank=drainageRank(ranks.x,ranks.y,q,paths);
      // Vary the width along a crest. At impact the thick fold can bridge
      // a window, but a depleting marker can only leave a narrower thread.
      float fold=max(roller,layers);
@@ -1077,9 +1062,12 @@ void main(){
      // Keep the wet junctions while the surrounding film drains.
      // A depleted web breaks into small groups along its last walls.
      // Sample the existing moving film so the gaps follow the backwash.
-     float spent=(1.-smoothstep(.035,.21,air))*resolvedWeb;
+     // The exposed sheet can still stream away after the raised lip
+     // has settled. Thin its weak links first and protect the packed root.
+     float release=speedMask*(1.-inflow)*(1.-smoothstep(.08,.51,air));
+     float spent=max(1.-smoothstep(.035,.21,air),max(stretched,release)*(1.-fold))*resolvedWeb;
      float beads=smoothstep(.22,.57,.64*microFilm.g+.36*microFilm.r);
-     layer*=1.-spent*(1.-beads);
+     layer*=1.-spent*(1.-beads)*.92;
      float cover=max(layer.x,connected);
      packingAir=webWeight*max(air,connected);
      tuft=max(connected,layer.y);
@@ -1193,14 +1181,14 @@ void main(){
        // Fade back to the travelling field when two films lose coherence.
        // Changing material coordinates abruptly at the perimeter pops cells.
        if(bridge<.45){
-         vec4 flowCell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support,1.);
+         vec4 flowCell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support);
          cell=mix(flowCell,cell,smoothstep(.015,.45,bridge));
        }
        // A thin released strand can open its own windows. A folded
        // strand riding a stack shares the continuous foam underneath.
        foam*=1.-bridge*(1.-backing);
        fringe=max(fringe,walls);
-     }else cell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support,1.);
+     }else cell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support);
      cell=viewedBubble(cell,view,nearFilm*(.48+.52*height));
      float survive=smoothstep(.14,.54,cell.a+support);
      float walls=bubbleWall(cell);
@@ -1219,7 +1207,7 @@ void main(){
      // reaches the far inner wall, while the near wall shades the pit.
      // Use the moving dome height so pits and glints travel together.
      vec2 section=bubbleSection(cell,cellPixel);
-     float cavity=webWeight*section.x*(1.-backing);
+     float cavity=webWeight*section.x*(1.-backing)*survive;
      // A thin wall transmits the bed. A packed crest keeps a cool
      // hollow and a bright far rim. Leave the sun reflection in place.
      windowCover=cavity*nearFilm*(1.-.57*density)*(1.-.84*light.y);
@@ -1245,18 +1233,12 @@ void main(){
      float diffuseCap=.63*smoothstep(.002,.014,frothHeight)*(1.-max(cavity,lip));
      white=mix(white,crown,capDetail*(1.-diffuseCap));
      caps=mix(caps,crown,detailWeight);
-     // The 20 cm patch still controls transmission and the sand shadow.
-     // A second fixed scale resolves groups on top of the packed layer.
-     // Both lookups follow the same two paths as the underlying film.
+     // The baked patch contains a few large domes among the small
+     // cells. Reveal their curved shoulders in groups on a thick roll.
+     // A pit here shades the foam beneath it, never the sand.
      float core=bubbleGroup(backing,max(foam,fringe),.64*group+.36*mass);
-     float sheen=capShoulder(cell,view,sun,capPixel);
-     if(core>.002){
-       vec4 broadCap=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support,.62);
-       broadCap=viewedBubble(broadCap,view,.73*nearFilm);
-       float shoulder=capShoulder(broadCap,view,sun,.62*capPixel);
-       sheen=mix(sheen,shoulder,core);
-     }
-     float filmLight=1.+nearFilm*(.32+.68*backing+.25*pillow)*(sheen-1.);
+     float lightRatio=capShoulder(cell.b,side,nearSide,light.y,capPixel,backing,core);
+     float filmLight=mix(1.,lightRatio,nearFilm*survive);
      white*=filmLight;
      caps*=filmLight;
    }
@@ -1282,6 +1264,10 @@ void main(){
    caps=caps*lightScale+bounce;
    white=white*lightScale+bounce;
  }
+ // Keep detail in the sunlit top and give the lee side a cool fill.
+ vec3 albedo=mix(vec3(1.),vec3(.69,.73,.78),webWeight);
+ white*=albedo;
+ caps*=albedo;
  // Tiny pockets of air can stay pinned after the main raft drains.
  float pocketAlpha=0.,pocketLight=0.;
  float reach=live*(1.-fresh)*min(1.,foamAmount)*(1.-smoothstep(.004,.011,pixelWidth));
@@ -1290,21 +1276,20 @@ void main(){
    float grade=length(axis.xy)/max(.000000000001,abs(axis.z));
    float stir=sat(.52*speedMask+.58*collision+.55*solved.y+.63*trail.w+.35*cap);
    float margin=poolMargin(waterDepth,grade,thickness,swirl,stir);
-   float trapped=smoothstep(.31,.61,.41*g.r+.36*microFilm.r+.23*f.b+.12*history.g+.08*swirl);
-   float pocket=margin*trapped*reach*(1.-.8*toe.z)*mix(1.,.21+.79*replenished,eddy);
+   // A wet edge can hold a bubble, but cannot generate fresh air.
+   // Exposed history and the retained lip drain independently of light.
+   float source=max(max(history.g,lip),max(raft.r,max(entrained,bow)));
+   float pocket=margin*reach*(1.-.8*toe.z)*smoothstep(.002,.052,source);
    if(pocket>.002){
-     // A gentle back-and-forth drift while pinned. On a hit carry the
-     // loose strands with the local wake and around the face.
-     vec2 flow=velocity+shear;
-     flow=mix(flow,turn*dot(flow,turn)+.18*flow,eddy);
-     vec2 pinned=p+.004*(microFilm.rg-.5)+.013*stir*rebound;
+     // Match the arrested groups on wet grains. Only unresolved
+     // pockets use the average coverage of the passing strands.
      float fine=1.-smoothstep(.0013,.0051,pixelWidth);
-     vec2 bead=vec2(0.);
-     if(fine>.002)bead=filmBeads(1.92*pinned,(.026+.18*stir)*flow,.47*t,.18*t,1.92*pixelWidth,.12*paths,exchange,beachFlow);
-     float lace=(.12+.39*stir)*strands*(.46+.54*cellular);
-     float specks=mix(.19*cellular,.94*bead.x,fine);
-     pocketAlpha=pocket*max(specks,lace*(1.-fine*bead.y));
-     pocketLight=.37*bead.x;
+     vec2 pin=vec2(0.);
+     if(fine>0.)pin=heldPocket(bubbleAt(bubbleUV(p),bubbleLod(pixelWidth)),source,eddy);
+     float trapped=smoothstep(.31,.61,.41*f.r+.36*microFilm.r+.23*f.b+.12*history.g+.08*swirl);
+     float lace=trapped*max(.19*cellular,(.12+.39*stir)*strands);
+     pocketAlpha=pocket*mix(lace,pin.x,fine);
+     pocketLight=pin.y*fine;
    }
  }
  // A floating wall is visible over millimetres of retreating water.

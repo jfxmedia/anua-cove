@@ -72,6 +72,10 @@ The [water shader](../src/water.js) also shades the water immediately below the 
 
 ### Keeping caps visible across scales
 
+In fully solved swash the [surface shader](../src/water.js) reads two positions in the metre tile. RGB gives the travelling clumps and alpha gives their drainage order. This replaces six filtered reads where both clumps and drainage are active. The fine film still moves separately. The overlap with open water also samples the offshore flow.
+
+A thick roll shows the larger domes in the same 20 cm patch as the fine cells. Their height, slope and highlight shade the hollows without opening holes through the stack. As the lip settles, a fast draining sheet can break into groups even after the raised lip stops stretching. Close to the camera, test the last wet pockets at a fixed point. Their caps should lose support as local air drains, even across a reset of the moving film. Sheltered pockets hold longer. At 5.1 mm per pixel the pockets use only the filtered coverage of the strands.
+
 The two [drift paths](../src/foam-drift.js) share an origin. As they overlap, [filmGain](../src/foam-relief.js) removes the contrast boost used for independent samples. Below 0.25 mm of separation a single read covers both paths. Otherwise each cap competes according to its height, survival and phase. A narrow transition softens the crossover. The persistent markers still control irreversible rupture and the division between the moving and stranded web.
 
 Between 0.6 and 4 mm per pixel the surface and fringe blend toward their mean coverage. To recalibrate `meanFilm`, evaluate `bubbleWall` and the survival threshold at all 512 × 512 texel centres without parallax or glint. Sweep support from −0.31 to 0.47 and wall overlap from 0 to 0.33. Average the two **clamped** opacity multipliers separately. This follows the filtering approach in [Swash](https://github.com/Zicore/swash/blob/339d120/src/shaders/foam.wgsl#L810-L842) using a polynomial fit for our existing texture. Normals and glints can still resolve until 9 mm per pixel.
