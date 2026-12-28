@@ -2,6 +2,8 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { driveSea, measureSurf } from '../src/beach-flow.js'
 import { ShallowWater } from '../src/shallow-water.js'
+import { TidePool } from '../src/tide-pool.js'
+import { smooth } from '../src/coast.js'
 
 function surf(w, h) {
   const s = new ShallowWater(w, h, 0.09375)
@@ -84,6 +86,47 @@ test('a thin advancing or draining film keeps its signed rise as the mesh sinks 
   model.bed[i] += 0.03
   assert.equal(sample(0.003, 0.06), 0)
   assert.equal(pool.crest[i], 0)
+})
+
+test('the dry mesh offset fades continuously to zero at four millimetres', () => {
+  const depths = [0, 0.0004, 0.002, 0.003999, 0.004, 0.004001, 0.2]
+  const model = surf(depths.length, 1)
+  model.depth.set(depths)
+  model.bed.fill(0.03)
+  const waterline = new Float32Array(model.n)
+  for (const porous of [false, true]) {
+    TidePool.prototype.resolve.call({
+      model, porous, w: model.w, waterline, base: new Float32Array(model.n), rock: [],
+      roller: { shape() {} }, packSurface() {}, trails: { enabled: false }, texture: {},
+    })
+    const sink = (porous ? 0.012 : 0.025) + 0.03
+    assert.deepEqual(waterline, Float32Array.from(depths, (d) =>
+      0.03 + d - (1 - smooth(0.0004, 0.004, d)) * sink))
+  }
+})
+
+test('a rising crest needs sufficient depth and relative height to spill', () => {
+  const model = surf(3, 3)
+  const field = () => new Float32Array(model.n)
+  const pool = {
+    model, dt, w: model.w, dx: model.dx, base: field(), mean: field(),
+    waterline: field(), rise: field(), crest: field(), breaking: field(), front: field(),
+  }
+  const i = 4
+  pool.front[i] = 1
+  pool.waterline[i - 1] = 0.05
+  pool.waterline[i] = 0.025
+  model.u[i] = 1
+  for (const d of [0.08, 0.008, 0.25]) {
+    model.depth[i] = d
+    model.bed[i] = pool.waterline[i] - d
+    pool.base[i] = model.bed[i]
+    model.head[i] = pool.waterline[i] - 0.05 * dt
+    measureSurf(pool)
+    assert.equal(pool.crest[i], Math.fround(Math.min(d, pool.waterline[i])))
+    assert.equal(pool.rise[i], Math.fround(0.05))
+    assert.equal(pool.breaking[i] > 0, d === 0.08)
+  }
 })
 
 test('the dry-bed fan travels at u + 2c into the empty cell in either direction', () => {

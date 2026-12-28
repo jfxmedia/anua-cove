@@ -151,9 +151,9 @@ export class Swash {
     this.kernel = accelerate ? shoreKernel(this) : null
     const atlas = this.atlas
     atlas.userData.updateRects = new Map()
-    this.packPool = atlasWriter(atlas, pool.bytes, 0, 0, 3 * pool.w, 4 * pool.h)
-    this.packSand = atlasWriter(atlas, sand.bytes, sandStart, 0, 3 * sand.w, 4 * sand.h)
-    this.packSpring = atlasWriter(atlas, spring.bytes, w - spring.w, 0, spring.w, spring.h)
+    this.packPool = atlasWriter(atlas, pool.bytes, 0, 0, 3 * pool.w, 4 * pool.h, true)
+    this.packSand = atlasWriter(atlas, sand.bytes, sandStart, 0, 3 * sand.w, 4 * sand.h, true)
+    this.packSpring = atlasWriter(atlas, spring.bytes, w - spring.w, 0, spring.w, spring.h, true)
     const b = this.roaming
     // The strip below the spring and its drift tiles is clear of both
     // return films. Stack the two signed face corrections at its foot.
@@ -163,11 +163,11 @@ export class Swash {
       this.packWindowFace = atlasWriter(atlas, b.roller.relief, faceX, h - sand.h - b.h, b.w, b.h)
       const historyY = h - sand.h - 2 * b.h
       if (historyY < 2 * (spring.h + sand.h)) throw Error('Window sand overlaps drift paths')
-      this.packWindowSand = atlasWriter(atlas, b.sandHistory.bytes, faceX, historyY, b.w, b.h)
+      this.packWindowSand = atlasWriter(atlas, b.sandHistory.bytes, faceX, historyY, b.w, b.h, true)
     }
     sand.trails.film = new ReturnFilm(atlas, 0, h - 3 * sand.h, sand.w, sand.h)
     if (b) b.trails.film = new ReturnFilm(atlas, 3 * sand.w, h - 4 * b.h, b.w, b.h)
-    if (b) this.packWindow = atlasWriter(atlas, b.bytes, 0, 4 * pool.h, 3 * b.w, 4 * b.h)
+    if (b) this.packWindow = atlasWriter(atlas, b.bytes, 0, 4 * pool.h, 3 * b.w, 4 * b.h, true)
     return atlas
   }
   setParticles(enabled) {
@@ -192,8 +192,8 @@ export class Swash {
       this.packFace(b.roller.endRow, b.roller.firstRow)
       const x = this.atlas.image.width - pathWidth
       const y = 2 * this.spring.h
-      b.drift.write(this.atlas.image, x, y, b)
-      markAtlas(this.atlas, x, y, b.w, 2 * b.h)
+      const paths = b.drift.write(this.atlas.image, x, y, b)
+      markAtlas(this.atlas, x, y, b.w, 2 * b.h, paths)
     }
   }
   writeWindow(hour = 9.7) {
