@@ -131,6 +131,49 @@ test('caustic reuse requires a short interval, stable coverage and no active ent
   assert(!frame(0.143, 640, true))
 })
 
+test('a steady mirror can share the previous projection across a late 30 Hz frame', () => {
+  const state = projectorHistory()
+  const eye = new T.Frustum(), lens = new T.Frustum()
+  const u = {
+    t: { value: 0 },
+    causticCenter: { value: new T.Vector2() },
+    surfOrigin: { value: new T.Vector2() },
+    bigWave: { value: new T.Vector2() },
+    eyeDepth: { value: -1 },
+    causticQuality: { value: 2 },
+    sun: { value: new T.Vector3(0, 1, 0) },
+    events: { value: [] },
+  }
+  const frame = (time, mirror, reserve = null, carry = true) => {
+    u.t.value = time
+    return state.reuse(u, { eye, mirror }, 896, carry, reserve)
+  }
+  assert(!frame(0, null))
+  // A reservation alone cannot force work or expand the cached coverage.
+  assert(frame(0.01, null, lens))
+  assert(!frame(0.02, lens))
+  state.invalidate()
+  let projections = 0
+  for (let i = 0; i < 240; i++) {
+    const t = i / 30 + (i % 2) * 0.001
+    if (!frame(t, i % 2 ? null : lens, i % 2 ? lens : null)) projections++
+  }
+  assert.equal(projections, 121)
+  assert(frame(8, lens))
+  assert(!frame(8.01, lens)) // Reuse never advances the projection clock.
+  assert(!frame(8.04, lens, null, false))
+  lens.planes[2].constant += 0.02
+  assert(!frame(8.05, lens))
+  u.surfOrigin.value.x += 1
+  assert(!frame(8.06, lens))
+  u.bigWave.value.x = 8.9
+  assert(!frame(8.07, lens))
+  u.bigWave.value.y = 0.15
+  assert(frame(8.08, lens))
+  state.invalidate()
+  assert(!frame(8.09, lens))
+})
+
 test('a plume plunges, rises and leaves only air where large bubbles surface', () => {
   const world = new T.Scene()
   const level = land(-2, -2) + 0.34

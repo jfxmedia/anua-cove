@@ -387,12 +387,14 @@ try {
     const jobs = []
     async function replay(split) {
       view.reset()
-      for (let i = 0; i <= 12; i++) {
+      // Alternate short pairs, a normal frame and a ten-step catch-up.
+      const ticks = [0, 2, 4, 12, 14, 16, 26, 30, 32, 34, 38, 40, 48]
+      for (const [i, tick] of ticks.entries()) {
         const profile = {}
         // Real frames yield to the worker-ready and message events. Awaiting
         // a local update alone only yields to microtasks.
         if (split) await new Promise(resolve => setTimeout(resolve, 0))
-        await s.update(1.3 + i / 30, 12, player, split, profile)
+        await s.update(1.3 + tick / 120, 12, player, split, profile)
         // Hold survey cadence fixed even when browser scheduling varies.
         s.flushSurvey()
         if (profile.poolWorker === 'completed') completed++
@@ -411,6 +413,31 @@ try {
   })
   if (jobs !== null) {
     console.log('Matched serial water, contacts and foam with', jobs, 'parallel pool jobs')
+  }
+  if (touch) {
+    const updates = await page.evaluate(async () => {
+      const { view, player, renderer } = anua
+      for (const [id, choice] of [['effectScale', 'balanced'], ['reflections', 'adaptive']]) {
+        const el = document.getElementById(id)
+        el.value = choice
+        el.dispatchEvent(new Event('change'))
+      }
+      view.reset()
+      player.reset()
+      player.third = false
+      const frames = []
+      // The late frame needs new light. The next mirror can share that
+      // projection for 32 ms. A turn immediately requires new coverage.
+      for (const t of [3, 3.044, 3.079, 3.111, 3.125]) {
+        const before = view.caustics.passes
+        anua.frame(-2.68, 0.85, t === 3.125 ? 0.5 : -0.53, -0.35, t, 12)
+        await renderer.settle()
+        frames.push(view.caustics.passes - before)
+      }
+      return frames
+    })
+    assert.deepEqual(updates, [1, 1, 1, 0, 1])
+    console.log('Steady adaptive mirror shared projected light until the turn')
   }
   await page.keyboard.press('m')
   await master.check()

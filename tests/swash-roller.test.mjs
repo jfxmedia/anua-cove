@@ -413,6 +413,29 @@ test('a stationary surface over a bed step and a blocked jump cannot launch a tr
   beach.dispose()
 })
 
+test('an 83 ms catch-up preserves the same foam and impacts as five 60 Hz frames', () => {
+  function run(stride) {
+    const pool = new TidePool({ at: () => null }, false, sandBounds)
+    pool.setParticles(false)
+    pool.advance(3)
+    pool.splash(-1.59, -1.12, 1)
+    for (let i = stride; i <= 10; i += stride) pool.advance(3 + i * pool.dt)
+    pool.dispose()
+    return pool
+  }
+  const steady = run(2), late = run(10)
+  assert(steady.stats.addedFoam > 0)
+  assert.equal(steady.stats.steps, 11)
+  assert.deepEqual(late.stats, steady.stats)
+  assert.deepEqual(late.strikeHistory, steady.strikeHistory)
+  for (const field of ['depth', 'u', 'v', 'c']) assert.deepEqual(late.model[field], steady.model[field])
+  assert.deepEqual(late.previousDepth, steady.previousDepth)
+  assert.deepEqual(late.roller.air, steady.roller.air)
+  assert.deepEqual(late.roller.ridge, steady.roller.ridge)
+  assert.deepEqual(late.drift.fields, steady.drift.fields)
+  assert.deepEqual(late.bytes, steady.bytes)
+})
+
 test('a diagonal meeting needs an open wet path, even with strong compression', () => {
   const pool = new TidePool({ at: () => null }, false, sandBounds)
   const { model, roller, w } = pool

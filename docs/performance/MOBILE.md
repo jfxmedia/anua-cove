@@ -50,9 +50,13 @@ Five opaque scenery maps can use KTX2 with BC7 or ETC2 at the original dimension
 
 The biggest avoidable spike in this test was drawing the island twice on frames that also update the shore. At 25 display frames per second a frame spans 40 ms. The original high reflection timer expired after 22 ms and the full shore update ran at intervals of at least 45 ms. At that cadence every frame redrew the mirror and every other frame also did a full shore update.
 
-**Adaptive** keeps the same mirror texture and reprojects the previous view on eligible shore frames. The next eligible quiet frame gets priority for a redraw. The standard Adaptive limits are 55 ms of image age, 15 cm of travel and roughly two degrees of rotation. On Balanced and Economy a stationary first-person view can reuse a reflection through 80 ms on a full shore update. This covers a missed refresh without adding a second island draw to the catch-up step. With no mirror redraw, a steady view on the same step can reuse the sunlight projection for up to 34 ms. An impact, missing coverage or waterline transition still requires a fresh projection. Full keeps the original timing. A quick turn, a visible character or a thrown pebble keeps the usual refresh path. Resizing, a clock jump, a changed camera projection or switching the setting invalidates history. Moving shadows and projected caustics can skip coverage needed solely by a mirror that will not be drawn. The fixed sun cache still covers its own independent volume.
+**Adaptive** keeps the same mirror texture and reprojects the previous view on eligible shore frames. The next eligible quiet frame gets priority for a redraw. The standard Adaptive limits are 55 ms of image age, 15 cm of travel and roughly two degrees of rotation. On Balanced and Economy a stationary first-person view can reuse a reflection through 80 ms on a full shore update. This covers a missed refresh without adding a second island draw to the catch-up step. A steady view without a mirror redraw can reuse the sunlight projection for up to 34 ms. An impact, missing coverage or waterline transition still requires a fresh projection. Full keeps the original timing. A quick turn, a visible character or a thrown pebble keeps the usual refresh path. Resizing, a clock jump, a changed camera projection or switching the setting invalidates history. Moving shadows and projected caustics can skip coverage needed solely by a mirror that will not be drawn. The fixed sun cache still covers its own independent volume.
 
 On handheld Balanced and Economy, Adaptive can also reuse a reflection between shore steps for up to 39 ms, 10 cm and about 1.45 degrees from the last draw. A visible actor, nearby boat or thrown stone disables this extension. If a redraw coincided with a shore step, the next quiet slot keeps the original timing so the two updates do not stay synchronized. A steady view without a redraw can also reuse the sunlight projection for up to 34 ms between steps, with the same coverage and impact checks.
+
+At a stationary first-person lens on handheld Adaptive with reduced effects, a fresh sunlight projection can include the cached reflection frustum even when the mirror is idle. The next mirror draw can reuse this coverage for up to 34 ms. Only the projector sees the extra receivers. Both frusta, the sun, grid, wave launch and active impacts gate reuse. A change in camera pose, an actor, a pebble or a boat requiring a fresh reflection disables the extension on mirror draws.
+
+In a fixed-lens scheduling replay at 30 Hz over eight seconds, alternating 34.33 and 32.33 ms intervals in the unfavorable phase took 120 projections instead of 240. Steady intervals took 120 in both cases. At the noon foam lip with 1079 × 1953 portrait projection and an 896 × 1120 caustic target, including the reflected view increased submitted projector triangles from 200,852 to 202,028 on a refresh. These are work counts. Check the actual pass times separately on hardware.
 
 Above 2.6 m, Adaptive can also skip the mirror when every ray in the resolved depth buffer ends above the 1.5 m receiver bound. This check uses an asynchronous four-byte result. It expires after 320 ms and drops out on a turn, movement, flight or resize. After a move or turn invalidates the lens, the next depth check waits 45 ms for it to settle. The mirror keeps its regular refresh schedule during that wait.
 
@@ -381,10 +385,10 @@ per-view sampled coverage and water depth/diving. GPU execution and CPU
 intervals overlap; never add them. Existing private walk upload is unchanged.
 
 With the pipelined survey and particle simulation off, the fixed rock pool can
-run alongside the sand and spring when at least three pool steps are due.
+run alongside the sand and spring when at least two pool steps are due.
 Both paths use the same fixed steps and inlet phases. The spring keeps its
 fish and sediment updates on the main thread. The pool joins before atlas
-publication and survey dispatch. Seeks, long gaps and short steps stay local.
+publication and survey dispatch. Seeks, long gaps and single steps stay local.
 Use `?basinWorker=0` to compare with serial basins while retaining the survey
 worker. The parallel pool line counts jobs, local fallbacks and elapsed wait
 after the other basins finish. The main-thread pool column includes dispatch,

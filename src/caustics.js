@@ -154,23 +154,28 @@ export function projectorHistory() {
     x,
     z,
     mirror,
+    originX,
+    originZ,
+    launch,
     quality
   const previous = new T.Frustum(),
+    reflected = new T.Frustum(),
     sun = new T.Vector3()
-  const steady = (plane, i) => {
-    const old = previous.planes[i]
-    return (
-      plane.normal.distanceToSquared(old.normal) < 1e-8 &&
-      Math.abs(plane.constant - old.constant) < 0.012
-    )
-  }
+  const steady = (plane, old) => (
+    plane.normal.distanceToSquared(old.normal) < 1e-8 &&
+    Math.abs(plane.constant - old.constant) < 0.012
+  )
+  const steadyEye = (plane, i) => steady(plane, previous.planes[i])
+  const steadyMirror = (plane, i) => steady(plane, reflected.planes[i])
   return {
     invalidate() {
       last = -Infinity
     },
-    reuse(u, view, pixels, stagger = false) {
+    reuse(u, view, pixels, stagger = false, reserve = null) {
       const t = u.t.value,
-        center = u.causticCenter.value
+        center = u.causticCenter.value,
+        origin = u.surfOrigin?.value,
+        wave = u.bigWave?.value.x
       if (!view || u.eyeDepth.value >= -0.028) {
         last = -Infinity
         return false
@@ -184,9 +189,10 @@ export function projectorHistory() {
         u.causticQuality.value === quality &&
         center.x === x &&
         center.y === z &&
-        (!view.mirror || mirror) &&
+        origin?.x === originX && origin?.y === originZ && wave === launch &&
+        (!view.mirror || (mirror && view.mirror.planes.every(steadyMirror))) &&
         sun.distanceToSquared(u.sun.value) < 1e-9 &&
-        view.eye.planes.every(steady) &&
+        view.eye.planes.every(steadyEye) &&
         !u.events.value.some((e) => e.z <= t && t - e.z < 0.34)
       )
         return true
@@ -195,7 +201,14 @@ export function projectorHistory() {
       z = center.y
       quality = u.causticQuality.value
       width = pixels
-      mirror = !!view.mirror
+      originX = origin?.x
+      originZ = origin?.y
+      launch = wave
+      // Reserve reflected receivers only on a redraw we already owe.
+      // A cached projection needs to cover just the lenses drawn this frame.
+      const coverage = view.mirror ?? reserve
+      mirror = !!coverage
+      if (coverage) reflected.copy(coverage)
       previous.copy(view.eye)
       sun.copy(u.sun.value)
       return false
@@ -309,7 +322,7 @@ export function causticProjector(u) {
       )
     },
   }
-  function render(renderer, visibility, player, projectorWidth = 1280, stagger = false) {
+  function render(renderer, visibility, player, projectorWidth = 1280, stagger = false, reserve = null) {
     const x = player?.x || 0,
       z = player?.z || 0
     if (Math.abs(x) < 10 && z >= -13 && z < 15) center.set(0, 0)
@@ -324,7 +337,7 @@ export function causticProjector(u) {
       return
     }
     const width = quality === 2 ? projectorWidth : 640
-    if (history.reuse(u, visibility, width, stagger)) return
+    if (history.reuse(u, visibility, width, stagger, reserve)) return
     if (target.width !== width) {
       if (grid) {
         scene.remove(grid)
@@ -365,7 +378,7 @@ export function causticProjector(u) {
     sunY = Math.floor(u.sun.value.y * 128) / 128
     if (!full) {
       eye.set(visibility.eye)
-      mirror.set(visibility.mirror)
+      mirror.set(visibility.mirror ?? reserve)
     }
     tiles.select(bounds)
     renderer.setRenderTarget(target)
@@ -376,6 +389,7 @@ export function causticProjector(u) {
   return {
     render,
     target,
+    invalidate: history.invalidate,
     get passes() {
       return passes
     },
