@@ -449,11 +449,11 @@ export class TidePool {
       decay = Math.exp(-dt * 0.81),
       drain = Math.exp(-dt / 0.1),
       spread = Math.exp(-dt / 0.14)
-    const { front, previousDepth, weight, breaker, porous, mean, solid } = this
+    const { front, previousDepth, weight, breaker, porous, mean, solid, axes, roller } = this
     const { bed } = this.model
     const retainShear = max(0, 1 - dt * 3.85), meanWeight = dt / 1.6
-    this.roller?.advance(this, dt)
-    const ridge = this.roller?.ridge
+    roller?.advance(this, dt)
+    const ridge = roller?.ridge
     this.strikes.length = 0
     let count = 0
     // Visit the same interior cells in row-major order, without modulo
@@ -484,8 +484,11 @@ export class TidePool {
             returning = 0,
             nx = 0,
             nz = 0
+          // Catch-up can repeat this stencil several times per frame.
+          // Read the three entries directly to avoid an iterator per axis.
           for (let axis = 0; axis < 4; axis++) {
-            const [step, ax, az] = this.axes[axis]
+            const direction = axes[axis]
+            const step = direction[0], ax = direction[1], az = direction[2]
             const l = i - step,
               r = i + step
             const closing = opposedSpeed(u[l] * ax + v[l] * az, -u[r] * ax - v[r] * az)
@@ -521,7 +524,7 @@ export class TidePool {
           const loading = fold - front[i] > 0.13
           if (sand && loading && front[i] < 0.44 && fold >= 0.44) contactAxis = pair
           if (sand ? fold > 0.19 && loading : fold > 0.18) {
-            const step = this.axes[pair][0]
+            const step = axes[pair][0]
             const authority = min(weight[i], weight[i - step], weight[i + step])
             this.recordStrike(i, (sand ? fold : fold / 0.65) * authority, nx, nz, rise, drift, incoming, returning)
           }
@@ -531,7 +534,7 @@ export class TidePool {
         if (ridge) {
           const wet = sand && d >= 0.0025 && d < 0.14 && weight[i] > 0
           const held = wet ? ridge[i] * spread : 0
-          const load = wet && closing > 0.12 ? this.roller.gather(this, i, closing, dt, held) : 0
+          const load = wet && closing > 0.12 ? roller.gather(this, i, closing, dt, held) : 0
           // Stop once the residual rounds to a single height unit.
           ridge[i] = held > 1.5 * faceScale ? max(held, load) : load
         }
@@ -561,7 +564,7 @@ export class TidePool {
           }
           fold = max(fold, bore)
           if (fold > 0.01 && weight[i] > 0) {
-            const rolling = this.roller.feed(this, i, fold, dt)
+            const rolling = roller.feed(this, i, fold, dt)
             if (contactAxis >= 0) {
               this.contacts[count++] = i
               // A negative axis marks a cell already fed by a travelling lip.
@@ -604,8 +607,8 @@ export class TidePool {
       this.strikes.sort((a, b) => b.power - a.power)
       // Keep the collision line at its momentum balance. Only the upper
       // spray and the overturning particle rows ride over that line.
-      if (this.roller) {
-        const { air, u, v } = this.roller
+      if (roller) {
+        const { air, u, v } = roller
         for (const hit of this.strikes) {
           const i = this.index(hit.x, hit.z)
           const speed = hit.nx * u[i] + hit.nz * v[i]

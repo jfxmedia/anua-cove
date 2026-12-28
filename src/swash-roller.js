@@ -88,9 +88,10 @@ export class SurfaceRoller {
     const supply = this.cover
     let height = 0
     for (let axis = 0; axis < 4; axis++) {
-      const [step, x, z] = axes[axis]
+      const direction = axes[axis], step = direction[0]
       const l = i - step, r = i + step
       if (supply[l] <= 0.012 || supply[r] <= 0.012) continue
+      const x = direction[1], z = direction[2]
       const a = u[l] * x + v[l] * z, b = -(u[r] * x + v[r] * z)
       if (a <= 0 || b <= 0 || solid[l] || solid[r] || min(weight[l], weight[r]) <= 0) continue
       const foam = min(supply[l], supply[r])
