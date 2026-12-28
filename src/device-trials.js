@@ -108,6 +108,8 @@ export function measureTrial(report, step, run, foamTransfer) {
     'reflections',
     'gi',
     'renderPath',
+    'waterLayers',
+    'shoreImplementation',
     'frames',
     'fps',
     'mean',
@@ -162,7 +164,7 @@ export function checkpoint(report, step, run, foamTransfer) {
 // Navigation rebuilds the real device pipelines, so control and candidate
 // never share shader state. Consume the checkpoint once to prevent replays
 // on accidental reload, duplicate clicks or restoration from browser history.
-export function takeProgress(storage, key, search, current) {
+export function takeProgress(storage, key, search) {
   const raw = storage.getItem(key)
   storage.removeItem(key)
   if (!raw) throw Error('No active comparison')
@@ -170,6 +172,10 @@ export function takeProgress(storage, key, search, current) {
   const index = report.rows.length + report.skipped.length
   const step = trialPlan(report.quick)[index]
   if (!step || trialQuery(index, step) !== search) throw Error('Test order changed')
+  return report
+}
+
+export function checkDevice(report, current) {
   for (const field of [
     'driver',
     'version',
@@ -180,5 +186,4 @@ export function takeProgress(storage, key, search, current) {
     'reflections',
   ])
     if (report[field] !== current[field]) throw Error('Device, display or version changed')
-  return report
 }

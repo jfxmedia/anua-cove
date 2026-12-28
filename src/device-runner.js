@@ -1,8 +1,12 @@
-import { checkpoint, takeProgress, trialPlan, trialQuery } from './device-trials.js'
+import { checkDevice, checkpoint, takeProgress, trialPlan, trialQuery } from './device-trials.js'
 
 // Explicit verification links only. No remote reporting, invitation or change
 // to saved graphics settings. One tab retains compact results across reloads.
 export function deviceRunner({ get, begin, driver, kernel, display }) {
+  // The trials own the camera until Return to game. A canvas tap would
+  // otherwise dismiss the panel and expose movement controls between runs.
+  display.inert = true
+  document.body.classList.add('menu')
   const route = location.pathname
   const key = 'anua.trials.' + route
   const version = get('version').textContent
@@ -25,6 +29,20 @@ export function deviceRunner({ get, begin, driver, kernel, display }) {
     active = false,
     pending,
     wakeLock
+  // Keep keyboard shortcuts from starting a second benchmark or changing
+  // the camera between routes. Escape still stops the current comparison.
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.metaKey || event.altKey || event.ctrlKey) return
+      if (event.code === 'Escape' && active) {
+        if (get('running').hidden) finish('Test interrupted')
+        else get('stopWalk').click()
+      }
+      event.stopPropagation()
+    },
+    true,
+  )
   const index = () => report.rows.length + report.skipped.length
   function add(tag, text, click) {
     const child = document.createElement(tag)
@@ -112,6 +130,7 @@ export function deviceRunner({ get, begin, driver, kernel, display }) {
       finish(error.message)
       return true
     }
+    document.body.classList.add('menu')
     const next = plan[index()]
     if (!next) finish()
     else if (previous.profile !== next.profile) transfer()
@@ -131,14 +150,15 @@ export function deviceRunner({ get, begin, driver, kernel, display }) {
     )
     add(
       'p',
-      'Results stay in this tab. Save the JSON before leaving. Your graphics preferences stay unchanged.',
+      'The screen may stay awake. Results stay in this tab. Save the JSON before leaving. Your graphics preferences stay unchanged.',
     )
     add('button', 'Full test · 41 min', () => start(false))
     add('button', 'Coast walks only · 7 min', () => start(true))
     exit()
   } else {
     try {
-      report = takeProgress(sessionStorage, key, location.search, identity)
+      report = takeProgress(sessionStorage, key, location.search)
+      checkDevice(report, identity)
       plan = trialPlan(report.quick)
       const { percent } = plan[index()].profile
       const selector = get('renderScale')
