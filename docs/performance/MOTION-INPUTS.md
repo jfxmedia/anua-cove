@@ -21,7 +21,7 @@ History uses two RGBA8 display buffers and two R32Uint input buffers. At 809 × 
 
 ## Verification
 
-Run `node --test tests/motion-inputs.test.mjs tests/reconstruction.test.mjs tests/reconstruction-filter.test.mjs`. For numerical browser checks, serve the built game on loopback with an unused port. Set `PORT` and `CHROME` and run `node tools/check-reconstruction.mjs`. Use `PC=1` for the desktop launcher, `CLIP_PI=1` for a longer startup timeout and optionally `EXTRA='gpuFoliage=1&clusterLod=1'` to verify combined activation. These checks read only numeric results and produce no previews.
+Run `node --test tests/motion-inputs.test.mjs tests/reconstruction.test.mjs tests/reconstruction-filter.test.mjs`. For numerical browser checks, serve the built game on loopback with an unused port. Set `PORT` and `CHROME` and run `node tools/check-reconstruction.mjs`. Use `PC=1` for the desktop launcher, `CLIP_PI=1` for a longer startup timeout and optionally `EXTRA='gpuFoliage=1&clusterLod=1&adaptiveWater=1'` to verify combined activation. These checks read only numeric results and produce no previews.
 
 A separate handheld diagnostic (`/gpu/?verify&msaa=1&motionInputs=1`, `node tools/check-motion-inputs.mjs`) derives an unjittered motion field without reconstructing display color. The two RGBA16F buffers cost 16 bytes per render pixel combined. Red and green store previous UV minus current UV. Blue stores current view depth. Alpha holds the class, negative on rejection, zero for unknown and −4 on water coverage. Normal play and the fused reconstruction never allocate these diagnostic fields.
 

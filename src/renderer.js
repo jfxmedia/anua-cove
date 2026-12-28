@@ -371,7 +371,9 @@ export function createView(
     // Follow the traveler for range fades and cell residency, but always
     // use the actual lens for projection and frustum culling.
     const anchor = player.third && !flight ? player : camera.position
-    visibility.cameras(camera, mirrorCam, refresh, brush.active, anchor, effects !== effectScales.full, base.height)
+    // Bound simplification in display pixels even when the input is upscaled.
+    const terrainHeight = clusterLod ? Math.max(base.height, renderer.domElement.height) : base.height
+    visibility.cameras(camera, mirrorCam, refresh, brush.active, anchor, effects !== effectScales.full, terrainHeight)
     updateFloor(anchor, visibility.floor)
     // The world root is identity. Passes change draw lists and uniforms,
     // never transforms. The traveler already updated its contact chains.

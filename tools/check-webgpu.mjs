@@ -6,6 +6,7 @@ import { checkWaveInput } from './wave-input-check.mjs'
 import { covePose } from './cove-start.mjs'
 import { checkBreakers } from './breaker-check.mjs'
 import { checkRefraction } from './refraction-check.mjs'
+import { checkAdaptiveWater } from './adaptive-water-check.mjs'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -325,6 +326,7 @@ try {
   await checkSwashFront(page)
   await checkBreakers(page)
   await checkRefraction(page)
+  await checkAdaptiveWater(page)
   if (touch) {
     await hideHud.evaluate((style) => style.remove())
     const session = await page.context().newCDPSession(page)
