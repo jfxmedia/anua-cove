@@ -368,9 +368,8 @@ function markCell(cell, planes, mask, selected, reflected) {
   }
 }
 
-// Crown cards are scattered in generation order. Visit only surviving
-// spatial cells, then decode the selected tiles in the original index order.
-function crownTiles(mesh, geometry, src, tiles, size, whole) {
+// Cull in spatial order, then decode the survivors in source order.
+function spatialTiles(mesh, geometry, src, tiles, size, whole) {
   const cells = new Map(), span = 6 * size
   const starts = new Uint32Array(tiles.length + 1)
   // One trailing zero bit closes the last run, even for a multiple of 32.
@@ -381,10 +380,12 @@ function crownTiles(mesh, geometry, src, tiles, size, whole) {
     const { min, max } = box
     const x = Math.floor((min.x + max.x) * 0.5 / span)
     const z = Math.floor((min.z + max.z) * 0.5 / span)
-    const key = x + z * 65536
+    // The two survey resolutions are independent index streams.
+    const key = x + z * 65536 + (box.distant ? 2 ** 40 : 0)
     let cell = cells.get(key)
     if (!cell) {
       cell = { box: new T.Box3(), ids: [] }
+      cell.box.distant = box.distant
       cells.set(key, cell)
     }
     cell.box.union(box)
@@ -405,7 +406,7 @@ function crownTiles(mesh, geometry, src, tiles, size, whole) {
   }
   const offsets = mesh._multiDrawStarts, counts = mesh._multiDrawCounts
   function select(frustum, layer = 0, extra = null) {
-    if (!visible(whole, frustum, layer, extra)) {
+    if (whole && !visible(whole, frustum, layer, extra)) {
       mesh._multiDrawCount = 0
       geometry.setDrawRange(0, 0)
       return geometry
@@ -475,13 +476,15 @@ function residentTiles(mesh, geometry, src, tiles, groupScenery, size, capacity)
   const stride = flags?.FROND ? 6 : 16
   const grouped = groupScenery && tiles.length >= 2 * stride
   const blocks = []
-  // Reject a whole planting bed before visiting its smaller spans.
-  // The union includes the full spring motion, even when all leaves rest.
-  const canopy = grouped && flags?.CANOPY
+  // Mixed surveys need the original per-region distance decisions.
+  const spatial = grouped && (flags?.CANOPY || flags?.HEADLAND ||
+    (flags?.GROUND && !tiles[0].box.region))
   const bed = groupScenery && flags?.FOLIAGE && tiles.length >= 8
-  const whole = canopy || bed ? new T.Box3() : null
+  // A union of both survey resolutions has no single distant flag.
+  // Test those patch bounds in the owning pass before filtering cells.
+  const whole = (spatial && !mesh.userData.gridSize) || bed ? new T.Box3() : null
   if (whole) for (const tile of tiles) whole.union(tile.box)
-  if (canopy && capacity === tiles.length) return crownTiles(mesh, geometry, src, tiles, size, whole)
+  if (spatial && capacity === tiles.length) return spatialTiles(mesh, geometry, src, tiles, size, whole)
   if (grouped) {
     for (let i = 0; i < tiles.length;) {
       const first = i, box = new T.Box3()
@@ -815,9 +818,14 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       const mixed = terrainBlocks && multiDraw && (mesh.userData.gridSize || mesh.userData.homeGridSize)
       let far = false
       const terrain = {
+        tilePlanes() {
+          const view = this.volume
+          if (!mixed && (view === eye || view === mirror) &&
+              view.intersectsBox === T.Frustum.prototype.intersectsBox) return view.planes
+        },
         // All rows in a block have the same distant flag. The parent
         // has already passed that test and the eye-frustum intersection.
-        containsTiles: b => !mixed && terrain.volume === eye && !crossesEdge(b, eye.planes),
+        containsTiles: b => terrain.volume === eye && terrain.tilePlanes() && !crossesEdge(b, eye.planes),
         intersectsBox(b) {
           if (mixed && b.region) {
             if (far) return false // use the original whole-patch distant stream
@@ -841,9 +849,9 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
           // grids. Within a near patch the optional region selector may
           // still simplify far-away sections for both views.
           far = !!bounds && reduced && bounds.distanceToPoint(origin) > (far ? 34 : 40)
-          // A survey outside the eye cannot occlude a visible plant.
-          // Still advance whole-patch LOD hysteresis above on every view.
-          if (!mixed && volume === eye && !eye.intersectsBox(bounds)) {
+          // Reject against this pass only after advancing whole-patch
+          // LOD hysteresis. Only the main view can register a blocker.
+          if (!mixed && (volume === eye || volume === mirror) && !volume.intersectsBox(bounds)) {
             mesh._multiDrawCount = 0
             mesh.geometry.setDrawRange(0, 0)
             mesh.visible = false

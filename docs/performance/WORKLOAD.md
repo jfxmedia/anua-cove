@@ -677,3 +677,28 @@ A separate nine-stop comparison included settling, loading and camera
 cuts. Every selected span, instance mask and GPU copy plan matched. An
 extra shortcut for repeated GPU copy plans had mixed timings and stayed
 out of the renderer.
+
+### Terrain selection during turns
+
+Fast turns often refresh the reflection on consecutive frames. Group
+the home survey, outer patches and headlands into spatial cells once.
+Keep the two outer patch resolutions in separate cells and advance the
+distance thresholds even when the reflected lens turns away. Survey
+regions with independent detail choices retain their original selector.
+The packed data for 14,782 tiles uses about 0.79 MiB of typed arrays.
+Each pass still selects its own tiles in the original draw order.
+
+Compare with `b9ebc70` using the paired Node replay above. Use the Island
+test clock, the adaptive mirror motion and age tests, and a 45 ms shore
+step threshold. Omit receiver probes and water solves. Across 4,320
+measured steps at 30 Hz, P95 CPU time preparing visibility for the main
+view, mirror and scheduled shadows fell from 7.70 to 5.90 ms. Fast turns
+went from 8.72 to 6.72 ms and Brush from 8.16 to 6.38 ms. Use the same
+nearest-rank percentile as the game. A 60 Hz replay of Fast turns, Brush
+and Jungle sprint measured 960 steps per stop. Their respective P95s
+went from 7.85 to 6.37 ms, 7.45 to 5.95 ms and 5.74 to 5.30 ms.
+
+In a separate nine-stop replay, refresh every Fast turns step and every
+other step elsewhere. Include startup, settling and cuts. Both scenes
+produced identical instance masks, 2,530,909 draw spans and 64,999 GPU
+copy plans. These CPU replays exclude rendering and presentation.
