@@ -1,6 +1,7 @@
 import { plantSize } from './fronds.js'
 import { Float32BufferAttribute } from 'three'
 import { coconut } from './palms.js'
+import { palmPerches } from './palm-perch.js'
 import { forestFloor } from './forest-floor.js'
 import { epiphytes } from './epiphytes.js'
 import { thicket } from './thicket.js'
@@ -85,7 +86,10 @@ export function palms(env, trees, rand, trunks, limbs) {
         if (i * j) bark.I.push(k - m - 2, k - m - 1, k, k - m - 2, k, k - 1)
       }
     }
-    coconut(crown, x + lx, base + H, z + lz, R, near, compact, rand, trees === leePalms && H < 7.6)
+    const onRib = near
+      ? palmPerches((env.birdPerches ??= []), { x: x + lx, y: base + H, z: z + lz })
+      : undefined
+    coconut(crown, x + lx, base + H, z + lz, R, near, compact, rand, trees === leePalms && H < 7.6, onRib)
   }
   for (const [b, c] of chunks.values()) {
     add(geometry(b.P, b.I, b.U, b.C), stem).name = 'Coconut trunks'

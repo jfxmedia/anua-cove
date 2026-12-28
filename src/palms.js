@@ -46,7 +46,11 @@ function spindle(g, x, y, z, a, reach, dy, radius, color, fruit = false) {
   }
 }
 
-export function coconut(g, x, y, z, R, near, compact, rand, exposed) {
+export function ribRadius(t) {
+  return 0.004 + 0.032 * (1 - t) ** 1.35
+}
+
+export function coconut(g, x, y, z, R, near, compact, rand, exposed, onRib) {
   const count = near ? 23 : compact ? 11 : 16,
     offset = rand() * 2 * PI
   // A separate stream for sub-leaf detail keeps the planting survey stable.
@@ -90,6 +94,7 @@ export function coconut(g, x, y, z, R, near, compact, rand, exposed) {
     function emit(d, h, side, u, v, gain, bend, row) {
       point(g, x + A * d - B * side, h, z + B * d + A * side, u, v, hue, gain, bend, row)
     }
+    const first = g.B.length
     for (let j = 0; j <= steps; j++) {
       const t = j / steps
       for (let b = 0; b <= cols; b++) {
@@ -111,13 +116,16 @@ export function coconut(g, x, y, z, R, near, compact, rand, exposed) {
         )
       }
     }
-    if (!individual) continue
+    if (!individual) {
+      if (!dry) onRib?.(g, first + cols / 2, cols + 1, N)
+      continue
+    }
     // The lowest skirt is seen edge-on. Give each pinna its own silhouette
     // and droop, growing directly from a tapering, triangular rachis.
     for (let j = 0; j <= N; j++) {
       const t = j / N,
         [d, h, s] = rib[j],
-        r = 0.004 + 0.032 * (1 - t) ** 1.35
+        r = ribRadius(t)
       for (let k = 0; k < 4; k++) {
         const ang = (2 * PI * k) / 3
         emit(
@@ -132,6 +140,8 @@ export function coconut(g, x, y, z, R, near, compact, rand, exposed) {
         )
       }
     }
+    // Vertex zero of each triangular row is the top of the rib.
+    if (!dry) onRib?.(g, first, 4, N)
     const pairs = floor(43 + length * 4)
     for (const side of [-1, 1])
       for (let b = 0; b < pairs; b++) {
