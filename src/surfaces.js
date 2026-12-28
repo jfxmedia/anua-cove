@@ -882,7 +882,7 @@ ${groundShader}
   ao*=1.-.38*soleMask;
   // Shadow the illuminated grains and their specular lobe before the
   // water refracts the bed. Sky fill and coast reflections stay visible.
-  if(sh>.001 && soil<1.){
+  if(showSurface && sh>.001 && soil<1.){
     float area=abs(beadDx.x*beadDy.y-beadDx.y*beadDy.x);
     float shadowPixel=max(.46*pixel,sqrt(area));
     sh*=mix(1.,shoreTransmission(pos,geometric,depth,shadowPixel,t),1.-soil);
