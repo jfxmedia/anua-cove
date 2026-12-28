@@ -335,6 +335,127 @@ function farthestSquared(box, origin) {
   return x * x + y * y + z * z
 }
 
+// For a cell intersecting the view, only planes crossing the cell can
+// exclude any child. Use the same dot-product order as Three's Plane.
+function crossingPlanes({ min, max }, planes) {
+  let mask = 0
+  for (let i = 0; i < 6; i++) {
+    const { normal: n, constant } = planes[i]
+    if (n.x * (n.x > 0 ? min.x : max.x) +
+        n.y * (n.y > 0 ? min.y : max.y) +
+        n.z * (n.z > 0 ? min.z : max.z) + constant < 0) mask |= 1 << i
+  }
+  return mask
+}
+
+function markCell(cell, planes, mask, selected, reflected) {
+  const { ids, bounds } = cell
+  for (let j = 0; j < ids.length; j++) {
+    const k = j * 6
+    if (reflected && bounds[k + 4] < -0.046) continue
+    let remaining = mask
+    while (remaining) {
+      const { normal: n, constant } = planes[31 - Math.clz32(remaining & -remaining)]
+      if (n.x * bounds[n.x > 0 ? k + 3 : k] +
+          n.y * bounds[n.y > 0 ? k + 4 : k + 1] +
+          n.z * bounds[n.z > 0 ? k + 5 : k + 2] + constant < 0) break
+      remaining &= remaining - 1
+    }
+    if (!remaining) {
+      const i = ids[j]
+      selected[i >>> 5] |= 1 << (i & 31)
+    }
+  }
+}
+
+// Crown cards are scattered in generation order. Visit only surviving
+// spatial cells, then decode the selected tiles in the original index order.
+function crownTiles(mesh, geometry, src, tiles, size, whole) {
+  const cells = new Map(), span = 6 * size
+  const starts = new Uint32Array(tiles.length + 1)
+  // One trailing zero bit closes the last run, even for a multiple of 32.
+  const selected = new Uint32Array((tiles.length >>> 5) + 1)
+  for (let i = 0; i < tiles.length; i++) {
+    const { box, start } = tiles[i]
+    starts[i] = start
+    const { min, max } = box
+    const x = Math.floor((min.x + max.x) * 0.5 / span)
+    const z = Math.floor((min.z + max.z) * 0.5 / span)
+    const key = x + z * 65536
+    let cell = cells.get(key)
+    if (!cell) {
+      cell = { box: new T.Box3(), ids: [] }
+      cells.set(key, cell)
+    }
+    cell.box.union(box)
+    cell.ids.push(i)
+  }
+  starts[tiles.length] = src.length
+  const blocks = Array.from(cells.values())
+  // Keep each cell's bounds contiguous in CPU memory. These are the
+  // exact expanded corners, without a second rounding or quantization.
+  for (const cell of blocks) {
+    cell.ids = Uint32Array.from(cell.ids)
+    cell.bounds = new Float64Array(cell.ids.length * 6)
+    for (let j = 0; j < cell.ids.length; j++) {
+      const { min, max } = tiles[cell.ids[j]].box
+      min.toArray(cell.bounds, j * 6)
+      max.toArray(cell.bounds, j * 6 + 3)
+    }
+  }
+  const offsets = mesh._multiDrawStarts, counts = mesh._multiDrawCounts
+  function select(frustum, layer = 0, extra = null) {
+    if (!visible(whole, frustum, layer, extra)) {
+      mesh._multiDrawCount = 0
+      geometry.setDrawRange(0, 0)
+      return geometry
+    }
+    const simple = !extra && frustum instanceof T.Frustum &&
+      frustum.intersectsBox === T.Frustum.prototype.intersectsBox
+    const nested = layer === 0 && !extra && frustum?.containsTiles
+    selected.fill(0)
+    for (const cell of blocks) {
+      const { box, ids } = cell
+      if (!visible(box, frustum, layer, extra)) continue
+      // Distance-filtered cells use the same plane mask only if every
+      // child clears the transition. Otherwise keep the exact tile test.
+      const planes = simple ? frustum.planes : !extra && frustum?.tilePlanes?.(box)
+      if (planes) {
+        markCell(cell, planes, crossingPlanes(box, planes), selected, layer === 2)
+      } else {
+        const full = nested && frustum.containsTiles(box)
+        for (let j = 0; j < ids.length; j++) {
+          const i = ids[j]
+          if (full || visible(tiles[i].box, frustum, layer, extra)) selected[i >>> 5] |= 1 << (i & 31)
+        }
+      }
+    }
+    // Each transition opens or closes one run. Carry the previous high
+    // bit across words so adjacent spans stay merged at tile 32, 64, ...
+    let carry = 0, start = -1, runs = 0, total = 0
+    for (let w = 0; w < selected.length; w++) {
+      const word = selected[w]
+      let changes = word ^ ((word << 1) | carry)
+      carry = word >>> 31
+      while (changes) {
+        const at = starts[w * 32 + 31 - Math.clz32(changes & -changes)]
+        if (start < 0) start = at
+        else {
+          offsets[runs] = start * src.BYTES_PER_ELEMENT
+          counts[runs++] = at - start
+          total += at - start
+          start = -1
+        }
+        changes &= changes - 1
+      }
+    }
+    mesh._multiDrawCount = runs
+    geometry.setDrawRange(0, total)
+    return geometry
+  }
+  return { select, dispose() {} }
+}
+
 function residentTiles(mesh, geometry, src, tiles, groupScenery, size, capacity) {
   const offsets = new Int32Array(capacity)
   const counts = new Int32Array(capacity)
@@ -360,25 +481,8 @@ function residentTiles(mesh, geometry, src, tiles, groupScenery, size, capacity)
   const bed = groupScenery && flags?.FOLIAGE && tiles.length >= 8
   const whole = canopy || bed ? new T.Box3() : null
   if (whole) for (const tile of tiles) whole.union(tile.box)
-  // Crown cards are scattered in generation order. Group their bounds in
-  // six-by-six tile cells for rejection, keeping the original draw order.
-  if (canopy) {
-    const cells = new Map(), span = 6 * size
-    for (const tile of tiles) {
-      const { min, max } = tile.box
-      const x = Math.floor((min.x + max.x) * 0.5 / span)
-      const z = Math.floor((min.z + max.z) * 0.5 / span)
-      const key = x + z * 65536
-      let cell = cells.get(key)
-      if (!cell) {
-        cell = { box: new T.Box3(), keep: false }
-        cells.set(key, cell)
-        blocks.push(cell)
-      }
-      cell.box.union(tile.box)
-      tile.cell = cell
-    }
-  } else if (grouped) {
+  if (canopy && capacity === tiles.length) return crownTiles(mesh, geometry, src, tiles, size, whole)
+  if (grouped) {
     for (let i = 0; i < tiles.length;) {
       const first = i, box = new T.Box3()
       box.distant = tiles[i].box.distant
@@ -405,12 +509,8 @@ function residentTiles(mesh, geometry, src, tiles, groupScenery, size, capacity)
     const simple = layer === 0 && !extra && frustum instanceof T.Frustum &&
       frustum.intersectsBox === T.Frustum.prototype.intersectsBox
     const nested = layer === 0 && !extra && frustum?.containsTiles
-    if (canopy) for (const cell of blocks) {
-      cell.keep = visible(cell.box, frustum, layer, extra)
-      cell.full = cell.keep && (simple ? !crossesEdge(cell.box, frustum.planes) : nested && frustum.containsTiles(cell.box))
-    }
     for (let i = 0; i < tiles.length;) {
-      const block = !canopy && blocks[i]
+      const block = blocks[i]
       if (block && !visible(block.box, frustum, layer, extra)) {
         i = block.end
         continue
@@ -421,8 +521,7 @@ function residentTiles(mesh, geometry, src, tiles, groupScenery, size, capacity)
         tile = block
       } else {
         tile = tiles[i++]
-        if (canopy && !tile.cell.keep) continue
-        if (!(canopy && tile.cell.full) && !visible(tile.box, frustum, layer, extra)) continue
+        if (!visible(tile.box, frustum, layer, extra)) continue
       }
       const parts = tile.parts && layer === 0 && frustum?.refine?.(tile.box) ? tile.parts : null
       const length = parts ? parts.length : 1
@@ -780,6 +879,10 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       mesh.userData.fadeSphere = new T.Vector4(0, 0, 0, mesh.userData.minRange)
       fades.push(mesh.userData.fadeSphere)
       const distant = {
+        tilePlanes(b) {
+          if ((this.volume === eye || this.volume === mirror) && b.distanceToPoint(origin) > mesh.userData.minRange)
+            return this.volume.planes
+        },
         containsTiles: b => distant.volume === eye && b.distanceToPoint(origin) > mesh.userData.minRange &&
           !crossesEdge(b, eye.planes),
         intersectsBox(box) {
