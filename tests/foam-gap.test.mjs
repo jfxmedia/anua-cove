@@ -90,3 +90,68 @@ swellTest('trails survive pauses and short stalls but expire during a long inlan
     assert.ok(!basin.bytes.subarray(4 * 3 * basin.w * basin.h).some(Boolean))
   }
 })
+
+swellTest('a sleeping basin loses old tracer before a fresh splash and advances the remaining time once', () => {
+  const shore = new Swash(false, true)
+  shore.flow.bake()
+  shore.installPool(false)
+  shore.setParticles(false)
+  const beach = { x: -5, z: -0.3 }
+  const inland = { x: 0, z: 30 }
+  const basins = [shore.pool, shore.sand]
+  shore.update(18, 8.5, beach)
+  shore.update(18.1, 8.5, inland)
+  shore.update(33, 8.5, inland)
+  // Check the source before the first hydraulic step can move the bubbles.
+  function expectSource(b, i, value) {
+    const step = b.boundary
+    b.boundary = function (t) {
+      assert.ok(Math.abs(this.model.c[i] - value) < 1e-12)
+      this.boundary = step
+      return step.call(this, t)
+    }
+  }
+  const wet = b => b.model.depth.findIndex((d, i) => d > 0.02 && b.weight[i] === 1)
+  for (const b of basins) {
+    const { c } = b.model
+    const i = wet(b)
+    assert.ok(i >= 0)
+    const x = b.bounds.left + (i % b.w + 0.5) * b.dx
+    const z = b.bounds.south + (Math.floor(i / b.w) + 0.5) * b.dx
+    c[i] = 0.8
+    shore.bubbles(x, z, 1)
+    const aged = 0.8 * Math.exp(-0.81 * (33 - 1 / 30 - b.time))
+    const mixed = aged + 0.39 * (1 - aged)
+    assert.ok(Math.abs(c[i] - mixed) < 1e-12)
+    expectSource(b, i, mixed * Math.exp(-0.81 * 0.25))
+  }
+  shore.update(33.25, 8.5, beach)
+  // A slow frame at the beach has no sleeping interval. A subsequent
+  // trip without a fresh splash still drains the original tracer.
+  for (const b of basins) {
+    const i = wet(b)
+    b.model.c[i] = 0.6
+    expectSource(b, i, 0.6)
+  }
+  shore.update(33.55, 8.5, beach)
+  shore.update(33.65, 8.5, inland)
+  for (const b of basins) {
+    const i = wet(b)
+    b.model.c[i] = 0.7
+    expectSource(b, i, 0.7 * Math.exp(-0.81 * (36 - 1 / 30 - b.time)))
+  }
+  shore.update(36, 8.5, beach)
+  // The ridge already uses the shorter wake budget before the usual
+  // replay limit expires. A drop at 180 ms is still new at 200 ms.
+  shore.update(36.18, 8.5, inland)
+  for (const b of basins) {
+    const i = wet(b)
+    const x = b.bounds.left + (i % b.w + 0.5) * b.dx
+    const z = b.bounds.south + (Math.floor(i / b.w) + 0.5) * b.dx
+    b.model.c[i] = 0
+    shore.bubbles(x, z, 1)
+    expectSource(b, i, 0.39 * Math.exp(-0.81 * 0.02))
+  }
+  shore.update(36.2, 8.5, beach)
+  for (const b of basins) assert.equal(b.boundary, Object.getPrototypeOf(b).boundary)
+})

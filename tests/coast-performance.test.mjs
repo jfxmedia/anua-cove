@@ -640,5 +640,30 @@ swellTest('complete survey snapshots match local rock wetness, impulses and both
   s.flushSurvey(recovered, true)
   assert.equal(recovered.worker, 'completed')
   assert.equal(s.last, 1.6)
+
+  // On the first tick back, both paths must read the same aged source
+  // and keep the new drop replayed after the worker snapshot.
+  async function wake(mode) {
+    s.reset()
+    s.setParticles(false)
+    s.update(2, 8.5, p)
+    const inland = { x: 0.38, z: 30 }
+    s.update(2.05, 8.5, inland)
+    s.update(17, 8.5, inland)
+    s.bubbles(-5.67, -2.02, 0.7)
+    s.update(17.1, 8.5, inland)
+    s.update(17.15, 8.5, p, mode)
+    s.bubbles(-5.67, -2.02, 0.4)
+    await Promise.resolve()
+    await Promise.resolve()
+    const profile = {}
+    s.flushSurvey(profile)
+    if (mode) assert.equal(profile.worker, 'completed')
+    return [s.data, s.foam, s.nextFoam, s.previousHeight, s.currentFrames, s.contact.bytes]
+      .map((field) => field.slice())
+  }
+  const localWake = await wake(false)
+  const workerWake = await wake('pipeline')
+  localWake.forEach((a, i) => assert(a.every((x, j) => x === workerWake[i][j]), 'wake channel ' + i))
   s.parallel.stop()
 })

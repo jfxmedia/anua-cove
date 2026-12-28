@@ -154,14 +154,21 @@ export function surveyBands(cells, width, height) {
   return spans
 }
 
+export function foamDecay(seconds) {
+  return Math.exp(-seconds / 1.17)
+}
+
 // Sort only exterior cells into contiguous strips. No allocation when the
 // eye moves. A margin beyond the wake and spray gives the foam time to form.
-export function sectors(cells, pageSize) {
+export function sectors(cells, pageSize, advected) {
   const groups = new Map()
   let firstOuter = cells.length
   for (let id = 0; id < cells.length; id++) {
     const c = cells[id]
-    if (c.i < pageSize) continue
+    if (c.i < pageSize) {
+      advected[c.i] = 1
+      continue
+    }
     firstOuter = Math.min(firstOuter, id)
     const x = Math.floor(c.x / 8),
       z = Math.floor(c.z / 8),
@@ -178,6 +185,9 @@ export function sectors(cells, pageSize) {
       south = Infinity,
       north = -Infinity
     for (const cell of group.cells) {
+      // The existing occupancy byte also identifies the clock for a
+      // returning splash. The outer page spans at most 18 × 13 blocks.
+      advected[cell.i] = 2 + blocks.length
       cells.push(cell)
       if (cell.y < -0.48) continue
       left = Math.min(left, cell.x)
@@ -205,14 +215,53 @@ export function sectors(cells, pageSize) {
   const previous = []
   let tick = 0
   const home = { start: 0, count: firstOuter }
+  const all = [home, ...blocks]
+  // The upcoming solve already charges time since the last survey.
+  // Catch up only earlier missed ticks, once, before copying to a
+  // worker or mixing fresh bubbles. Both frozen slots need the same
+  // value if this block stays asleep or dispatch falls back locally.
+  function catchUp(block, s) {
+    const since = block.foamTime
+    if (since === s.last) return
+    block.foamTime = s.last
+    if (since === undefined || since < 0) return
+    const decay = foamDecay(s.last - since)
+    if (block === home && block.water) {
+      // Walk the four disjoint upload bands in memory order. Holes in
+      // them are zero here. Off-grid drops live in offshoreFoam.
+      const { foam, nextFoam, w } = s
+      for (const span of block.water) {
+        let at = span.start * w + span.x
+        for (let row = 0; row < span.count; row++, at += w)
+          for (let i = at; i < at + span.width; i++) nextFoam[i] = foam[i] *= decay
+      }
+      return
+    }
+    for (let j = block.start; j < block.start + block.count; j++) {
+      const i = cells[j].i
+      s.foam[i] *= decay
+      s.nextFoam[i] = s.foam[i]
+    }
+  }
   return {
     ranges,
     firstOuter,
+    resetFoam() {
+      for (const block of all) block.foamTime = undefined
+    },
+    resumeFoam(s, owner) {
+      if (owner) catchUp(all[owner - 1], s)
+      else for (const block of ranges) catchUp(block, s)
+    },
     // Selection also runs between ticks. Only a completed survey swaps
     // buffers. Freeze each departing block in both slots exactly once.
-    preserveFoam(foam, next) {
+    preserveFoam(foam, next, time, first) {
+      // A drop may have landed before the first survey, on a distant
+      // block. Start its clock here, even if the block is still asleep.
+      if (first) for (const block of all) if (block.foamTime < 0) block.foamTime = time
       tick++
       for (const block of ranges) {
+        block.foamTime = time
         block.resumed = block.tick !== tick - 1
         block.tick = tick
       }
@@ -232,7 +281,7 @@ export function sectors(cells, pageSize) {
     // The water survey is fixed after geology runs. Bound each block once.
     indexRows(width) {
       const rows = pageSize / width
-      for (const block of [home, ...blocks]) {
+      for (const block of all) {
         const part = cells.slice(block.start, block.start + block.count)
         block.layer = block === home ? 0 : 1
         if (block === home) block.water = surveyBands(part, width, rows)

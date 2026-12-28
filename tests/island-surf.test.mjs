@@ -328,3 +328,54 @@ swellTest('sleeping shores retain the latest foam across odd and even buffer swa
     assert.equal(Buffer.compare(visit(true), visit(false)), 0)
   }
 })
+
+swellTest('only missed survey intervals drain sleeping cove and outer foam before transport', () => {
+  const s = makeShore(true)
+  s.setParticles(false)
+  const both = { x: 31.9, z: 5 }
+  const west = { x: -5, z: 0 }
+  const east = { x: 32.2, z: 5 }
+  const home = surveyIndex(-5.67, -2.02, s.w, 2)
+  const outer = surveyIndex(42.54, 20, s.w, 2)
+  const at = (time, player) => s.update(time, 8.5, player)
+  const drain = (x, dt) => Math.fround(x * Math.exp(-dt / 1.17))
+  assert(s.advected[home] && s.advected[outer])
+  for (const [sleep, idle, live] of [[east, home, outer], [west, outer, home]]) {
+    s.reset()
+    at(1, both)
+    s.foam[idle] = 0.75
+    at(1.05, sleep)
+    at(2, sleep)
+    assert.equal(s.foam[idle], 0.75)
+    s.foam[live] = 0.5
+    // The resumed solve itself already charges 3 s. Its source buffer
+    // (now nextFoam) owes only the first second of the absence.
+    at(5, both)
+    assert.equal(s.nextFoam[idle], drain(0.75, 1))
+    assert.equal(s.nextFoam[live], 0.5)
+    s.foam[idle] = 0.75
+    at(5.05, sleep)
+    at(20, sleep)
+    s.depositFoam(idle, 1)
+    const old = drain(0.75, 15)
+    const mixed = Math.fround(old + (1 - old) * 0.39)
+    assert.equal(s.foam[idle], mixed)
+    at(20, sleep)
+    at(20.25, sleep)
+    at(20.30, both)
+    assert.equal(s.nextFoam[idle], drain(mixed, 0.25))
+  }
+  // The first splash after a seek must not inherit the old block clock.
+  s.reset()
+  s.depositFoam(home, 1)
+  at(1, both)
+  assert.equal(s.nextFoam[home], Math.fround(0.39))
+  // A drop can also precede the first survey of a distant shore.
+  // Its clock starts with the world, even when that shore starts asleep.
+  s.reset()
+  s.depositFoam(outer, 1)
+  at(12, west)
+  at(15, west)
+  at(15.05, both)
+  assert.equal(s.nextFoam[outer], drain(Math.fround(0.39), 3))
+})
