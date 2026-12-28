@@ -28,6 +28,7 @@ import {
 import { poolBounds } from './wave-layout.js'
 
 const { min, max, abs, sqrt } = Math
+const airDecay = dt => Math.exp(-dt * 0.81)
 // Nearest water samples for extending the surface under solid stone.
 // Sort offsets once so scrolling the grid never sorts per rock cell.
 const stencil = []
@@ -286,6 +287,7 @@ export class TidePool {
   }
   reset(keepRecent = false) {
     this.time = null
+    this.sleepUntil = this.airThrough = -Infinity
     this.sandHistory?.reset(keepRecent)
     this.moved = false
     this.model.reset(0)
@@ -348,11 +350,26 @@ export class TidePool {
     const h = this.sample(this.waterline, x, z)
     return a === 1 ? h : h * a + (1 - a) * (offshore ? offshore(t) : tide(x, z, t))
   }
+  // This is the air carried by the water column. Use whitewater's
+  // decay for missed time only, leaving the replay to the actual waves.
+  drainAir(until) {
+    const from = max(this.time, this.airThrough)
+    if (until <= from) return
+    const decay = airDecay(until - from)
+    const { c } = this.model
+    for (let i = 0; i < c.length; i++) c[i] *= decay
+    this.airThrough = until
+  }
+  wakeAir(time, catchUp) {
+    if (this.time !== null && time - this.time > catchUp + 0.005) this.drainAir(time - catchUp)
+    this.sleepUntil = this.airThrough = -Infinity
+  }
   // Add a radial momentum impulse and bubbles only to occupied cells.
   splash(x, z, strength, spray = false) {
     const { left, south } = this.bounds
     const i = this.index(x, z)
     if (i < 0) return
+    if (this.sleepUntil > this.airThrough) this.drainAir(this.sleepUntil)
     const { depth, u, v, c } = this.model
     if (spray) {
       if (depth[i] > 0.002) c[i] += min(0.4, strength * 0.39) * (1 - c[i])
@@ -446,7 +463,7 @@ export class TidePool {
   whitewater(dt) {
     const { u, v, depth, c, n, w } = this.model
     const k = 0.5 / this.dx,
-      decay = Math.exp(-dt * 0.81),
+      decay = airDecay(dt),
       drain = Math.exp(-dt / 0.1),
       spread = Math.exp(-dt / 0.14)
     const { front, previousDepth, weight, breaker, porous, mean, solid, axes, roller } = this

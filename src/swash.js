@@ -1,6 +1,6 @@
 import { atlasWriter, markAtlas } from './shore-atlas.js'
 import { ReturnFilm } from './return-film.js'
-import { pages, surveyIndex, layered, sectors, uploadPage, markRows } from './shore-pages.js'
+import { pages, surveyIndex, layered, sectors, foamDecay, uploadPage, markRows } from './shore-pages.js'
 import { holdRunup, indexRunup } from './runup-edge.js'
 import { shoreKernel } from './shore-kernel.js'
 import { Spring } from './spring.js'
@@ -21,6 +21,7 @@ export function dryingRate(hour) {
   return 0.41 + 0.86 * solar * solar
 }
 const encodeLevel = (h) => Math.round(clamp(h + 0.34) * 255)
+const replayLimit = 0.2, wakeInterval = 1 / 30
 export class Swash {
   constructor(compact = false, island = false) {
     this.surfOrigin = new T.Vector2(10000, 10000)
@@ -99,10 +100,9 @@ export class Swash {
         }
       }
       const speed = Math.max(0.00018, Math.hypot(fx, fz))
-      this.advected[i] = 1
       this.cells.push({ x, z, y, i, poolIndex: -1, wave, fx: fx / speed, fz: fz / speed })
     }
-    this.sectors = sectors(this.cells, this.pageSize)
+    this.sectors = sectors(this.cells, this.pageSize, this.advected)
     this.sectors.select()
     this.reset()
   }
@@ -238,6 +238,7 @@ export class Swash {
     this.sand?.reset()
     this.spring?.reset()
     this.contact.reset()
+    this.sectors.resetFoam()
     this.foam.fill(0)
     this.nextFoam.fill(0)
     for (const i of this.offshoreFoam.keys()) this.data[4 * i + 1] = 0
@@ -344,6 +345,7 @@ export class Swash {
   }
   depositFoam(i, power) {
     const moving = this.advected[i]
+    if (moving) this.sectors.resumeFoam(this, moving)
     const old = moving ? this.foam[i] : (this.offshoreFoam.get(i) ?? 0)
     const next = old + (1 - old) * Math.min(0.42, power * 0.39)
     if (moving) this.foam[i] = this.nextFoam[i] = next
@@ -459,12 +461,13 @@ export class Swash {
     // windows and seeks use the original path with their live links.
     let job, args, dispatch
     if (!this.survey && dt >= 0.045) {
+      this.sectors.resumeFoam(this)
       const rate = dryingRate(hour)
       // Exposed water drains rapidly into sand. Pore water persists much longer.
       const decay = Math.exp((-dt * rate) / 16.5),
         drainFilm = Math.exp(-dt * (0.91 + 0.33 * rate)),
         surgeDecay = Math.exp(-dt * 2.1),
-        fDecay = Math.exp(-dt / 1.17),
+        fDecay = foamDecay(dt),
         momentum = first ? 1 : 1 - Math.exp(-dt * 7.6)
       args = [dt, rate, +first, decay, drainFilm, surgeDecay, fDecay, momentum]
       if (background && !first && !failed && this.sectors.cove && !this.windowActive && this.parallel) {
@@ -473,18 +476,28 @@ export class Swash {
         else job = this.parallel.start(time, args)
       }
     }
-    if (this.pool && this.sectors.cove) {
+    // The ridge commits to a short replay immediately. Keep that budget
+    // through a move to another sleeping region until the basins wake.
+    const gap = this.pool?.time == null ? 0 : time - this.pool.time
+    const shortReplay = gap > replayLimit + 0.005 || (fixedSleeping && this.pool?.sleepUntil > -Infinity)
+    if (this.pool && !this.sectors.cove) {
+      // Only record the missed interval here. A fresh splash may need
+      // the old air drained before the player returns.
+      if ((this.inland || shortReplay) && gap > wakeInterval + 0.005)
+        this.pool.sleepUntil = this.sand.sleepUntil = time - wakeInterval
+    } else if (this.pool) {
       // Advance each fixed clock independently. Faster displays can present
       // multiple frames before any of the packed water surfaces change.
       // The headlands and offshore boundary put the same basins to sleep
       // as the ridge. Once the gap exceeds stepTo's replay window, use
       // the ridge wake budget there too. Keep short crossings continuous.
-      const expired = fixedSleeping && this.pool.time !== null && time - this.pool.time > 0.2 + 0.005
-      const catchUp = asleep || expired ? 1 / 30 : 0.2
+      const catchUp = asleep || (fixedSleeping && shortReplay) ? wakeInterval : replayLimit
       const start = profile ? performance.now() : 0
+      if (fixedSleeping) this.pool.wakeAir(time, catchUp)
       const split = pipeline && this.basins?.start(time, catchUp)
       const pool = !split && this.pool.advance(time, catchUp)
       const poolEnd = profile ? performance.now() : 0
+      if (fixedSleeping) this.sand.wakeAir(time, catchUp)
       const sand = this.sand.advance(time, catchUp)
       const sandEnd = profile ? performance.now() : 0
       const stream = this.spring.advance(time, catchUp)
@@ -570,7 +583,7 @@ export class Swash {
         else this.offshoreFoam.delete(i)
       }
     }
-    this.sectors.preserveFoam(this.foam, this.nextFoam)
+    this.sectors.preserveFoam(this.foam, this.nextFoam, time, first)
     const resumed = this.currentInterval && this.saveCurrent(false)
     this.contact.begin(dt, rate, this.sectors)
     if (this.kernel) this.kernel(time, ...args, packet)
