@@ -150,10 +150,10 @@ export async function checkSwashFront(page) {
         float f=float(i)/127.;
         vec2 openCell=perforatedFilm(.48,-1.5,.003);
         vec2 wall=perforatedFilm(.48,1.5,.003);
-        value=vec4(filmTransmission(openCell.x,.48,0.,f,.8),
-                   filmTransmission(wall.x,.48,0.,f,.8),
-                   filmTransmission(wall.x,.48,.8,f,.8),
-                   filmTransmission(wall.x,.48,.8,f,0.));
+        value=vec4(filmTransmission(openCell,1.,.48,0.,f,.8),
+                   filmTransmission(wall,1.,.48,0.,f,.8),
+                   filmTransmission(wall,1.,.48,.8,f,.8),
+                   filmTransmission(wall,1.,.48,.8,f,0.));
       }
       if(k==30){
         // Continue the profile another 128 mm, beyond the rear shoulder.
@@ -320,6 +320,38 @@ export async function checkSwashFront(page) {
         vec4 cap=vec4(.5,.5,.08,.83);
         value=vec4(heldPocket(cap,.052,1.,lod),heldPocket(cap,.002,1.,lod));
       }
+      if(k==57){
+        // A hole opens over a pressurised cell on the lee of a raised wall.
+        // Neither the projected shadow nor the surface may fill that hole.
+        float load=float(i)/127.;
+        vec2 slope=vec2(.42,0.);
+        vec3 light=vec3(.6,.8,0.);
+        value=vec4(filmTransmission(vec2(0.),1.,load,load,1.,light.y),
+                   filmShade(0.,.008*load,slope,light,1.,1.),
+                   filmShade(0.,.008*load,slope,light,1.,0.),
+                   filmTransmission(vec2(1.),1.,1.,1.,1.,light.y));
+      }
+      if(k==58){
+        // Pull a strand away from the root without changing its footprint.
+        // A fresh collision at the same depth can support the stack again.
+        float drawn=float(i)/127.;
+        float body=shadowStack(.025,.32,0.,drawn,0.);
+        float fresh=shadowStack(.025,.32,0.,drawn,1.);
+        float lift=shadowLift(.025,.35,.6,0.,body);
+        vec2 wall=perforatedFilm(.6,1.,.005);
+        value=vec4(shoreRay(vec3(.6,.8,0.),.025,lift).x,
+                   filmTransmission(wall,body,.6,0.,1.,.8),
+                   filmTransmission(wall,fresh,.6,0.,1.,.8),
+                   shadowStack(.025,.32,1.,drawn,0.));
+      }
+      if(k==59){
+        // Drain the carrier beneath a fixed wall and a thinner edge.
+        float column=.032*float(i)/127.;
+        float body=shadowStack(column,.25,0.,0.,0.);
+        value=vec4(body,filmTransmission(vec2(1.),body,.6,0.,1.,.8),
+                   filmTransmission(vec2(1.,0.),body,.6,0.,1.,.8),
+                   shadowStack(column,0.,0.,0.,1.));
+      }
       if(k==51){
         // Drain the same bubble in exposed and sheltered positions.
         float supply=float(i)/127.;
@@ -350,7 +382,22 @@ export async function checkSwashFront(page) {
       }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 57)
+  const rows = await readProfiles(page, shader, 60)
+  for (let i = 0; i < rows[57].length; i += 4) {
+    const [gap, sand, pool, lip] = rows[57].slice(i, i + 4)
+    assert(gap === 1 && sand === 0 && pool === 0, 'open foam still casts a shadow')
+    assert(lip > .17 && lip < .20, 'packed lip lost its shadow')
+    const [offset, loose, renewed, root] = rows[58].slice(i, i + 4)
+    assert(root === 1 && loose >= renewed && renewed === rows[58][2])
+    const [body, crown, edge, clear] = rows[59].slice(i, i + 4)
+    assert(clear === 0 && edge >= crown)
+    if (i) {
+      assert(offset <= rows[58][i - 4] && loose >= rows[58][i - 3])
+      assert(body >= rows[59][i - 4] && crown <= rows[59][i - 3])
+    }
+  }
+  assert(rows[58].at(-4) < rows[58][0] - .005 && rows[58].at(-3) > rows[58][1] + .3)
+  assert(rows[59][2] > rows[59][1] && rows[59].at(-3) < rows[59][1] - .3)
   for (const row of rows.slice(47, 50)) {
     assert(row.some((v, i) => i % 4 === 0 && v > .25), 'missing reference rims')
     assert(row.some((v, i) => i % 4 === 1 && v > .25), 'missing reference centres')
