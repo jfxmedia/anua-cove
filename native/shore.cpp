@@ -718,18 +718,15 @@ extern "C" void foamPairs(Parcel* parcels, int count, int* head, int pitch,
                     wasm_v128_store(&q.ax, (v128_t)(readPair(&q.ax) - impulse / q.volume));
                     const double rise = level-q.level;
                     const double flow = dt*w*9.81*rise*packet/reach;
-                    // Both nonnegative reservoirs bound the transfer on
-                    // opposite sides of zero. Only the bound in the
-                    // direction of flow can limit it. Retain the original
-                    // form for zero or out-of-invariant inputs.
-                    double transfer;
-                    if (flow > 0 && liquid >= 0 && q.liquid >= 0)
-                        transfer = min64(min64(liquid, max64(0, 0.4*packet-q.liquid)), flow);
-                    else if (flow < 0 && liquid >= 0 && q.liquid >= 0)
-                        transfer = max64(-min64(q.liquid, max64(0, 0.4*packet-liquid)), flow);
-                    else
-                        transfer = max64(-min64(q.liquid, max64(0, 0.4*packet-liquid)),
-                            min64(min64(liquid, max64(0, 0.4*packet-q.liquid)), flow));
+                    // Evaluate both directions of FoamBank.join together.
+                    // Each donor is limited by the other parcel's free space.
+                    // Keep IEEE min/max (including signed zero), then commit
+                    // immediately so the next neighbour sees both new levels.
+                    const Pair donors = {liquid, q.liquid};
+                    const Pair space = Pair{0.4*packet, 0.4*packet} - Pair{q.liquid, liquid};
+                    const Pair allowed = (Pair)wasm_f64x2_min((v128_t)donors,
+                        wasm_f64x2_max(wasm_f64x2_splat(0), (v128_t)space));
+                    const double transfer = max64(-allowed[1], min64(allowed[0], flow));
                     liquid -= transfer;
                     q.liquid += transfer;
                     const double slope = max64(-1, min64(1, rise/d));

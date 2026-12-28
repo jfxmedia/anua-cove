@@ -20,7 +20,7 @@ import { shoreSchedule } from './shore-worker.js'
 import PoolWorker from './pool-thread.js?worker&inline'
 import { clearWave, sendWave } from './sets.js'
 import { assets } from './geometry.js'
-import { createView } from './renderer.js'
+import { createView, reconstructionMode } from './renderer.js'
 import { freeCamera } from './camera.js'
 import { Walker } from './physics.js'
 import { coveSound } from './sound.js'
@@ -100,10 +100,12 @@ async function main() {
   // Verification uses the same reproducible seed as the offline sampler.
   if (!params.has('verify')) loaded.seaSeed = crypto.getRandomValues(new Uint32Array(1))[0]
   loaded.study = createStudy()
-  // Explicit handheld diagnostic only; do not change saved graphics preferences or PC.
+  const experiment = reconstructionMode(params, storage)
   const spatial = !pc && touch && params.get('upscale') === 'spatial'
+  const singleSample = !pc && params.get('msaa') === '1'
+  const motionStudy = touch && singleSample && params.has('verify') && params.get('motionInputs') === '1'
   const view = createView(renderer, loaded, params.get('temporal') === '1', touch,
-    !pc && params.get('msaa') === '1', spatial, seaProfile)
+    singleSample, spatial, seaProfile, motionStudy, experiment?.name)
   stage('Preparing the coast', 70)
   await new Promise(requestAnimationFrame)
   // Every full-island entry uses the same launch defaults, including old study bookmarks.
@@ -126,7 +128,7 @@ async function main() {
   )
   const sound = coveSound(view, player, storage)
   let time = 1.3,
-    resolutionMode = readResolution(storage, touch),
+    resolutionMode = experiment?.initialScale ?? readResolution(storage, touch),
     percent = resolutionMode === 'auto' ? 100 : resolutionMode,
     pixels,
     last = 0,
@@ -162,6 +164,7 @@ async function main() {
   bindWaterLayers($, storage, (layers) => {
     if (benchmark) endTest(false)
     view.water.setLayers(layers)
+    view.resetHistory()
     prepareBasins()
   })
   const selector = $('renderScale')
@@ -276,12 +279,14 @@ async function main() {
     )
     $('internal').textContent = detail + ' · ' + percent + '% · ' + resolution() +
       (view.spatialActive ? ' · Upscale spatial' : '') +
+      (view.reconstruction?.active ? ' · Temporal reconstruction' : experiment ? ' · 1× control' : '') +
       (view.seaProfile ? ' · Sea diagnostic ' + view.seaProfile : '')
     $('resolution').textContent = 'Three.js · ' + api + ' · ' + resolution()
     frames.length = 0
   }
   function setPerspective(third) {
     if (benchmark) return
+    if (player.third !== third) view.resetHistory()
     player.third = third
     const swap = $('swapView')
     swap.setAttribute('aria-label', third ? 'Switch to first person' : 'Switch to third person')
@@ -317,6 +322,7 @@ async function main() {
       if (benchmark) return
     }
     view.indirect.toggle()
+    view.resetHistory()
     giButton.setAttribute('aria-pressed', view.indirect.mode === 'on')
   }
   let lastMinute = -1
@@ -483,6 +489,9 @@ async function main() {
       outputResolution: pixels.outputWidth + ' × ' + pixels.outputHeight,
       samples: view.samples,
       ...(view.spatialActive && { upscale: 'spatial' }),
+      ...(experiment && (view.reconstruction?.active
+        ? { upscale: 'reconstruct', reconstructionBytes: view.reconstruction.bytes }
+        : { upscale: 'control' })),
       ...(view.seaProfile && { seaProfile: view.seaProfile }),
       walkNumber: ++completedWalks,
       foregroundSeconds: run.foregroundSeconds,
@@ -495,8 +504,11 @@ async function main() {
         samplers: caps.enabledSamplers,
         astc: startRenderer.features.has('texture-compression-astc'),
         compressedMaps,
+        ...(view.water.adaptive && { adaptiveWater: true }),
+        ...(view.gpuFoliage && { gpuFoliage: true }),
+        ...(view.clusterLod && { clusterLod: true }),
         resolutionMode,
-        temporal: !!view.temporal,
+        temporal: !!(view.temporal || view.reconstruction?.active),
       },
       view: player.third ? 'Third person' : 'First person',
       fixedShadowFrames: counts.fixed ?? run.workload.filter((s) => s.fixed).length,
@@ -530,7 +542,7 @@ async function main() {
         : undefined,
       island: island ? {
         mode: island.mode, laps: island.laps, schedule: view.swash.parallel ? schedule : 'local',
-        segments: island.segments, workload: island.trace, temporal: !!view.temporal,
+        segments: island.segments, workload: island.trace, temporal: !!(view.temporal || view.reconstruction?.active),
       } : undefined,
       sections: island ? island.sections : beach ? beach.sections : walkProfile(run.frames, run.workload),
       totals: walkTotals(run.frames, island?.trace ?? run.workload),
@@ -586,6 +598,7 @@ async function main() {
       ' · ' +
       resolution() +
       (lastRun.upscale === 'spatial' ? ' · Upscale spatial' : '') +
+      (lastRun.upscale === 'reconstruct' ? ' · Temporal reconstruction' : lastRun.upscale === 'control' ? ' · 1× control' : '') +
       (lastRun.seaProfile ? ' · Sea diagnostic ' + lastRun.seaProfile : '') +
       ' · ' +
       api +
@@ -715,6 +728,7 @@ async function main() {
     }
     last = 0
     frames.length = 0
+    view.resetHistory()
     sound.freeze(!!flight)
     body.classList.toggle('paused', !!flight)
   }
@@ -802,11 +816,13 @@ async function main() {
   }
   $('hour').oninput = (e) => {
     const now = Date.now()
+    view.resetHistory()
     timeline.set(+e.target.value, now)
     clock(timeline.read(now), true)
   }
   $('pin').onchange = (e) => showMetrics(e.target.checked)
   document.addEventListener('visibilitychange', () => {
+    view.resetHistory()
     last = 0
     frames.length = 0
     if (document.hidden && benchmark) endTest(false)

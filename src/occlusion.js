@@ -16,7 +16,7 @@ export function stoneCore(name, box, transform) {
 
 // Index the real nonuniform survey, not an approximation to land().
 // Round outwards to eighths of a metre, then to full mesh cells. Every
-// distant triangle stays within one even-aligned two-cell rectangle.
+// coarse triangle stays in an aligned rectangle of step × step cells.
 function axis(n, coord, step) {
   const start = coord(0), end = coord(n - 1)
   const lower = new Uint16Array(Math.ceil((end - start) * 8) + 1)
@@ -28,10 +28,11 @@ function axis(n, coord, step) {
   return { start, end, lower, last: n - 1 }
 }
 
-function survey(mesh) {
+function survey(mesh, step) {
   const home = mesh.userData.homeGridSize
   const [columns, rows] = home || mesh.userData.gridSize
-  const p = mesh.geometry.attributes.position, step = home ? 1 : 2
+  const p = mesh.geometry.attributes.position
+  step ??= home ? 1 : 2
   const x = axis(columns, i => p.getX(i), step)
   const z = axis(rows, j => p.getZ(j * columns), step)
   return { x, z, columns, p, step }
@@ -59,9 +60,9 @@ export function vegetationOcclusion() {
   const rocks = []
   const eye = new T.Vector3(), forward = new T.Vector3()
   let patch, near, enabled
-  function ground(mesh) {
+  function ground(mesh, step) {
     if (!mesh.userData.gridSize && !mesh.userData.homeGridSize) return
-    const s = survey(mesh)
+    const s = survey(mesh, step)
     return () => {
       if (!enabled || patch || !mesh.visible || !mesh.material.visible ||
           !mesh.material.depthTest || !mesh.material.depthWrite || !mesh.matrixWorld.equals(identity)) return

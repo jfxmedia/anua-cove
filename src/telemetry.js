@@ -198,6 +198,9 @@ function sectionStats(intervals, samples) {
     ...summarize(intervals),
     meanDraws: mean('draws'),
     meanTriangles: mean('triangles'),
+    ...(samples.some(s => s.gpuFoliageDraws > 0) && {
+      meanGpuFoliageDraws: samples.reduce((sum, s) => sum + (s.gpuFoliageDraws ?? 0), 0) / samples.length,
+    }),
     shoreCpuMs: cpu.mean,
     shoreCpuP95Ms: cpu.p95,
     ...(Number.isFinite(samples[0].callbackMs) ? detail(samples, intervals) : {}),
@@ -392,7 +395,9 @@ export function walkSummary(run) {
         run.lighting,
         'MSAA ' + (run.samples ? run.samples + '×' : 'off'),
         'Render ' + run.renderPercent + '%',
-        ...(run.upscale === 'spatial' ? ['Upscale spatial'] : []),
+        ...(run.upscale ? ['Upscale ' + run.upscale] : []),
+        ...(run.renderPath?.adaptiveWater ? ['Adaptive water'] : []),
+        ...(run.renderPath?.clusterLod ? ['Terrain clusters'] : []),
         ...(run.seaProfile ? ['Sea diagnostic ' + run.seaProfile] : []),
         'Output ' + run.outputResolution,
         (run.island ? (run.island.mode === 'water-detail' ? 'Water detail test ' : 'Island test ') : run.cove?.motion ? 'Beach movement ' : run.cove ? 'Beach test ' : 'Walk ') + run.walkNumber,
@@ -474,6 +479,8 @@ export function walkSummary(run) {
   }
   const rows = Object.entries(run.sections).map(([key, s]) => [sectionNames[key] ?? key, s])
   if (all) rows.unshift(['All', all])
+  if (rows.some(([, s]) => s.meanGpuFoliageDraws > 0))
+    lines.push('GPU foliage enabled · Draws include indirect leaves. Triangle counts exclude those leaves.')
   lines.push(
     'Section | FPS | P95 ms | Frames | Mean ms | P99 ms | >30 fps budget | >50 ms | >100 ms | Draws | Triangles',
   )

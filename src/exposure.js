@@ -242,7 +242,7 @@ export function exposure(compact, darkness = uniform(0), projection = null, spat
         out.setSize(w, h)
       }
     },
-    render(renderer, t, view) {
+    render(renderer, t, view, reconstructed = null) {
       eye.dt.value = last < 0 || t < last ? -1 : Math.min(1, t - last)
       last = t
       eye.previous.value = old.texture
@@ -273,7 +273,18 @@ export function exposure(compact, darkness = uniform(0), projection = null, spat
         back = front
         front = swap
       }
-      develop(renderer, null)
+      if (!reconstructed) return develop(renderer, null)
+      // Meter and spread still read the scene. The reconstruction is at
+      // display resolution and already filtered, so skip the low-res lift.
+      const sharpen = screen.sharpen.value
+      screen.source.value = reconstructed
+      screen.sharpen.value = 0
+      try {
+        develop(renderer, null)
+      } finally {
+        screen.source.value = composite.texture
+        screen.sharpen.value = sharpen
+      }
     },
     reset() {
       valid = false

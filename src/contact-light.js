@@ -52,7 +52,7 @@ float sunContact(vec3 p,vec3 n,vec2 start,float jitter){
   float f=(float(i)+.38+jitter*.56)/float(CONTACT_STEPS);
   vec3 q=origin+L*(.009+.32*f*f);
   if(q.z>-.045)break;
-  vec2 uv=.5-.5*q.xy/(q.z*tanFov);
+  vec2 uv=.5-.5*(q.xy/(q.z*tanFov.xy)+tanFov.zw);
   if(!onScreen(uv))break;
   if(length((uv-start)*size)<1.22)continue;
   float hit=-q.z-eyeDepth(uv);
