@@ -861,6 +861,16 @@ void main(){
     localRaft.r==0. && localRaft.g==0. && breaking==0. && collision==0. &&
     cap==0. && stirred==0. && rings==0. && foldStrength==0. &&
     scatter.z<=.001 && lipPacking.x==0. && lipPacking.y==0.;
+ // Inside solved sand, 64 mm clears the toe, rills and pinned edge.
+ // With no exposed air, either the intact sheet suppresses the old
+ // mask (baseAir and foldLine both zero), or the moving film replaces
+ // it completely (webWeight one). Pressure alone cannot feed a film.
+ bool clearSwash=beachFlow==1. && channel==0. && column>=.064 && bankProfile.x>=.04 &&
+    max(max(history.g,localSolved.x),max(localRaft.r,localRaft.g))==0. &&
+    max(stirred,foldStrength)==0. && lip==0. && scatter.z<=.001 && excitation<=.001 &&
+    ((intact==1. && localSolved.y==0.) ||
+     (live==1. && lipContact==1. && waterDepth<=.25 && foamAmount>0.));
+ clearColumn=clearColumn || clearSwash;
  // Keep clear lanes in the derivative group with their exact zero height.
  // Returning here would leave a neighbouring bubble with an undefined slope.
  float webHeight=0.;

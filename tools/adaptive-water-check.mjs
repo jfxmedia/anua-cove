@@ -1,4 +1,4 @@
-// Run the actual two GLSL guards through the island compiler. Start with a
+// Run the actual GLSL guards through the island compiler. Start with a
 // quiet, wet sample, then independently restore each source of surface work.
 // This checks material decisions without reading any rendered frames.
 import assert from 'node:assert/strict'
@@ -7,7 +7,9 @@ import { readProfiles } from './gpu-profile.mjs'
 
 export async function checkAdaptiveWater(page) {
   const source = (name) => readFile(new URL('../src/' + name + '.js', import.meta.url), 'utf8')
-  const clear = (await source('water')).match(/bool clearColumn=([^;]+);/)[1]
+  const water = await source('water')
+  const clear = water.match(/bool clearColumn=([^;]+);/)[1]
+  const swash = water.match(/bool clearSwash=([^;]+);/)[1]
   const stationary = (await source('wavelets')).match(/if\((adaptiveWater && !emit[^)]+)\)/)[1]
   const shader = `#version 450
     layout(local_size_x=64) in;
@@ -32,12 +34,33 @@ export async function checkAdaptiveWater(page) {
       vec3 scatter=vec3(0.,0.,i==24?.0011:.001);
       vec2 lipPacking=vec2(i==25?unit:0.,i==26?unit:0.);
       bool openWater=${clear};
-      samples[i]=vec4(float(quiet),float(openWater),0.,0.);
+      // Fully solved sand. At the first boundary the last rill fades
+      // and the bank is fully wet. A single nonzero air sample matters.
+      float beachFlow=i==27?1.-unit:1.,lip=i==28?unit:(i==36?-unit:0.);
+      column=i==29?.064-unit:.064;
+      float live=i==30||i>=34?1.-unit:1.,lipContact=i==31?1.-unit:1.;
+      float waterDepth=i==32?.25+unit:.25,foamAmount=i==33?0.:1.;
+      // Outside full takeover, either a fold or a broken sheet needs
+      // the old mask. Centre interpolation can extrapolate a negative lip.
+      if(i==34)localSolved.y=unit;
+      float intact=i==35?0.:1.;
+      bool drained=${swash};
+      // A pressure pulse without air can still leave a clear window,
+      // but only while the moving film replaces all of the older mask.
+      intact=0.;
+      localSolved.y=.6;
+      bool pressure=${swash};
+      samples[i]=vec4(float(quiet),float(openWater),float(drained),float(pressure));
     }`
   const [row] = await readProfiles(page, shader, 1)
   for (let i = 0; i <= 26; i++) {
     assert.equal(row[4 * i], Number(i === 0 || i >= 7), 'wave guard ' + i)
     assert.equal(row[4 * i + 1], Number(i === 0 || (i >= 2 && i <= 6)), 'foam guard ' + i)
   }
-  console.log('WebGPU passed 27 stationary wave and clear water cases')
+  for (let i = 0; i <= 36; i++) {
+    const blocked = [10, 11, 12, 13, 14, 16, 17, 21, 23, 24, 27, 28, 29].includes(i)
+    assert.equal(row[4 * i + 2], Number(!blocked && i < 34), 'drained swash ' + i)
+    assert.equal(row[4 * i + 3], Number(!blocked && i < 30), 'pressure without air ' + i)
+  }
+  console.log('WebGPU passed stationary wave, clear water and drained swash cases')
 }
