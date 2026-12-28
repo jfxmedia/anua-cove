@@ -1,7 +1,7 @@
 // One frequency at a time, propagate a monochromatic tide across the actual
 // shoals. Measure in-phase and quadrature coefficients after transients die
 // out. The browser can reconstruct the scattered waves for any continuous t.
-import { fronts, rollers } from './rollers.mjs'
+import { fronts } from './rollers.mjs'
 import * as T from 'three'
 import sharp from 'sharp'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
@@ -62,7 +62,7 @@ for (let j = 0; j < flood.length; j++) {
   if (i >= w) add(i - w)
   if (i < n - w) add(i + w)
 }
-const bytes = Buffer.alloc(n * 12)
+const bytes = Buffer.alloc(n * 9)
 const report = { ...seaGrid, solid: n - flood.length, frequencies: [] }
 function solve(band, rocks) {
   const [, kx, kz, omega, phase] = band
@@ -209,10 +209,9 @@ for (let k = 0; k < 3; k++) {
   report.frequencies.push(summary)
 }
 report.propagation = fronts(bytes, bed, open)
-report.rollers = rollers(bytes)
-console.log(report.propagation, report.rollers)
+console.log(report.propagation)
 await mkdir('docs/surf', { recursive: true })
-await sharp(bytes, { raw: { width: w, height: h * 4, channels: 3 } })
+await sharp(bytes, { raw: { width: w, height: h * 3, channels: 3 } })
   .png({ compressionLevel: 9 })
   .toFile('public/assets/swell.png')
 await writeFile('docs/surf/field.json', JSON.stringify(report, null, 2) + '\n')

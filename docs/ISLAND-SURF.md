@@ -8,13 +8,17 @@ The inlet retains its measured wave atlas. Outside it, `src/island-waves.js` sam
 
 Along the upper beach the cove chart gives way to the island chart between Z = 4.3 and 5.7 m. Sample the island bed throughout this overlap, even over dry sand. Substituting deep water here lets a large wave reappear inland and exposes the straight mesh boundary at Z = 5 m. The local sand solver widens its lateral blend uphill so the run-up rounds off on each side. Its submerged inlets stay fixed.
 
-Every coast samples the same irregular train and the same occasional large sets from `src/sets.js`. Timing is deterministic at a given simulation time. The travel-time field, shoaling and bed height share the original wave texture. The CPU, JavaScript fallback, native kernels and shaders agree on phase and world space. The underlying method approximates refraction. It does not simulate the full offshore water volume.
+Every coast samples the [same incident sea](../src/incident-sea.js). Each visit draws a seed once, before the water texture, Wasm and worker buffers are built. Reset, pause, movement and graphics settings preserve that seed. Use `?verify` for a reproducible run with the offline sampler's seed. The travel-time field, shoaling and bed height use the same wave texture across the CPU, native kernels and shaders. This approximates refraction. It does not simulate the full offshore water volume.
+
+The incoming roller period varies smoothly around 3.5 s. The input is bounded to roughly 2.6–5.3 s. Local wind waves, meandering crests, shadowing and backwash change the spacing seen at a particular stone. A sheltered hollow can miss a crest altogether. The [player wave](../src/sets.js) is a separate input. Normal play has no timer for large sets.
 
 [Offshore wind](../src/sea-wind.js) changes the amplitude and directional balance of the eight short-wave bands over time. The same envelope and its derivative supply surface height and rate of rise to JavaScript, WebAssembly and the sea shader. The finer projected ripples respond to the strength of the breeze. The long swells and manual set controls keep their existing clocks. Replaying from a fixed time gives the same wind.
 
 ## Local interactions
 
 In the [reference sequence](SHORE-WATER-REFERENCE.md) the incoming lip divides around a stone and the retreating foam stretches while individual bubbles linger. In the solved shallows, a compressed lip suppresses the release of entrained air. As the lip passes, some of the transported tracer rises into the mobile film. The model uses a nominal rise speed of 7.5 cm/s and an effective 8 mm bubble layer. Strain breaks up weak films faster. Rigid rotation alone leaves them intact. These are model parameters, not measurements from the footage.
+
+All active shore grids use the local current, depth, compression and turn around ledges to entrain air. A collapsing lip can supply additional air on sand. Take the stronger contribution to avoid counting it twice. The [surface shader](../src/water.js) uses the exposed tracer to open the same moving web, including near the spring mouth. A current pressing against a wet obstruction can pack the web there. Movement alone over a flat bed cannot supply fresh air.
 
 On the western sand and moving shoreline grid, the water mesh carries the breaking front. Air parcels still follow their trajectories and can leave bubbles when they land. Drawing linked volumes above those beaches produced a jagged white ridge when looking inland. Separate collision and spill sheets left triangular spikes through the same edge. Both overlays are excluded there. Keep the foam film, isolated surface bubbles and rock splashes visible.
 

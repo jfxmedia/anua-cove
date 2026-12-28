@@ -280,6 +280,19 @@ export async function checkSwashFront(page) {
         value=vec4(rankGain(t,d),rankGain(t,d+vec2(1.,-2.)),
                    rankGain(t,vec2(1.,-2.)),drainageRank(.7,.7,t,vec4(0.,0.,1.,-2.)));
       }
+      if(k==52){
+        // Sweep the local tracer across a web, its opening and a rock.
+        float air=float(i)/127.;
+        value=vec4(currentFoam(.4,1.,air,1.,1.,1.,0.,0.).x,
+                   currentFoam(.4,1.,air,1.,0.,1.,0.,0.).x,
+                   currentFoam(0.,1.,air,1.,0.,0.,0.,1.));
+      }
+      if(k==53){
+        float web=float(i)/127.;
+        value=vec4(currentFoam(.4,1.,1.,1.,web,0.,0.,0.).x,
+                   currentFoam(.4,1.,1.,1.,web,1.,1.,0.).x,
+                   currentFoam(0.,1.,1.,0.,web,1.,0.,1.));
+      }
       if(k==51){
         // Drain the same bubble in exposed and sheltered positions.
         float supply=float(i)/127.;
@@ -310,7 +323,7 @@ export async function checkSwashFront(page) {
       }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 52)
+  const rows = await readProfiles(page, shader, 54)
   for (const row of rows.slice(47, 50)) {
     assert(row.some((v, i) => i % 4 === 0 && v > .25), 'missing reference rims')
     assert(row.some((v, i) => i % 4 === 1 && v > .25), 'missing reference centres')
@@ -323,6 +336,12 @@ export async function checkSwashFront(page) {
   assert(rows[51].slice(-4).every(x => x > 0))
   assert(rows[51].some((x, i, row) => i % 4 === 0 && row[i + 2] > x))
   for (let i = 0; i < 128; i++) {
+    const [strand, opening, against, relief] = rows[52].slice(4 * i, 4 * i + 4)
+    assert(against === relief && against >= 0 && against <= 1)
+    if (!i) assert(strand === opening && against === 0)
+    if (i > 34) assert(strand > .8 && opening < .21 && against === 1)
+    const [still, crest, noWater, dry] = rows[53].slice(4 * i, 4 * i + 4)
+    assert(Math.abs(still - .4) < 1e-6 && crest === still && noWater === 0 && dry === 0)
     const held = rows[51].slice(4 * i, 4 * i + 4)
     assert(held[2] >= held[0] && held[3] >= held[1])
     if (i) assert(held.every((x, j) => x >= rows[51][4 * (i - 1) + j]))

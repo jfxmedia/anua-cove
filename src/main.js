@@ -96,6 +96,9 @@ async function main() {
     ` · Workgroup memory ${caps.enabledWorkgroupBytes / 1024} of ${caps.maxWorkgroupBytes / 1024} KiB`
   stage('Preparing light and water', 62)
   await new Promise(requestAnimationFrame)
+  // One shared sea per visit. Keep it through resets and profile changes.
+  // Verification uses the same reproducible seed as the offline sampler.
+  if (!params.has('verify')) loaded.seaSeed = crypto.getRandomValues(new Uint32Array(1))[0]
   loaded.study = createStudy()
   // Explicit handheld diagnostic only; do not change saved graphics preferences or PC.
   const spatial = !pc && touch && params.get('upscale') === 'spatial'

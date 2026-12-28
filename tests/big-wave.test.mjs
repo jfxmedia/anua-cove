@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { swellTest as test } from './swell-fixture.mjs'
-import { arrival, clearWave, longWave, manualWave, sendWave } from '../src/sets.js'
+import { clearWave, longWave, manualWave, sendWave } from '../src/sets.js'
 import { coefficients, seaLevel } from '../src/surf.js'
 import { Swash } from '../src/swash.js'
 import { land } from '../src/coast.js'
@@ -9,11 +9,11 @@ import { train } from '../src/wave-layout.js'
 test('one set owns the rising and falling face where an ordinary roller would split it', (ctx) => {
   ctx.after(clearWave)
   // At the first point one button press used to produce two distinct
-  // peaks at 41.23 and 42.18 s. The second site split a natural set.
-  for (const [x, z, launch] of [[-1.7, -1.95, 38], [-3.5, -4.3, null]]) {
+  // peaks at 41.23 and 42.18 s. Also check the deeper approach.
+  for (const [x, z, launch] of [[-1.7, -1.95, 38], [-3.5, -4.3, 16]]) {
     const c = coefficients(x, z)
-    if (launch !== null) sendWave(launch)
-    const origin = launch === null ? arrival(4) : manualWave(launch + 1).origin
+    assert(sendWave(launch))
+    const { origin } = manualWave(launch + 1)
     const t = origin + c[10] - train.advance
     const info = {}
     let peak = 0,
@@ -29,11 +29,13 @@ test('one set owns the rising and falling face where an ordinary roller would sp
   }
 })
 
-test('set shoulders hand back the smaller train continuously with its correct rise', () => {
-  const t = arrival(4)
+test('set shoulders hand back the smaller train continuously with its correct rise', (ctx) => {
+  ctx.after(clearWave)
+  assert(sendWave(4))
+  const wave = manualWave(5)
   const sample = (age) => {
     const info = { rate: 0 }
-    longWave(t + age, 0.82, 0, info)
+    longWave(wave.origin + age, 0.82, 0, info, 0, wave)
     return info
   }
   assert.equal(sample(0).trainWeight, 0)
@@ -46,7 +48,9 @@ test('set shoulders hand back the smaller train continuously with its correct ri
   }
 })
 
-test('a falling set cannot light a crest higher than the remaining shoreline film', () => {
+test('a falling set cannot light a crest higher than the remaining shoreline film', (ctx) => {
+  ctx.after(clearWave)
+  assert(sendWave(16))
   const c = coefficients(-3.5, -0.6)
   assert(c[16] > 0)
   const info = {}
@@ -61,10 +65,10 @@ test('a falling set cannot light a crest higher than the remaining shoreline fil
 
 test('shoaling advances the crest without changing the set area or desynchronizing its rise', (ctx) => {
   ctx.after(clearWave)
-  const launch = arrival(0) - 0.85
-  sendWave(launch)
-  for (const waves of [null, manualWave(launch + 1)]) {
-    const height = (age, shoal, info) => longWave(arrival(0) + age, shoal, 0, info, 0, waves)
+  assert(sendWave(16))
+  for (const t of [16.4, 17]) {
+    const wave = manualWave(t)
+    const height = (age, shoal, info) => longWave(wave.origin + age, shoal, 0, info, 0, wave)
     for (const shoal of [0.85, 0.94, 1]) {
       let area = 0
       for (let j = -510; j <= 510; j++) area += height(j / 100, shoal) / 100
@@ -85,9 +89,9 @@ test('shoaling advances the crest without changing the set area or desynchronizi
   }
 })
 
-test('one big wave replaces an overlapping set, travels to the sand and fades out', (ctx) => {
+test('one manual wave displaces ordinary rollers, travels to the sand and fades out', (ctx) => {
   ctx.after(clearWave)
-  const launch = arrival(0) - 0.85
+  const launch = 16
   // Measure incident height offshore. At Z = -4 the large swell
   // should already be breaking and feeding the depth-limited bore.
   const outer = coefficients(-1.7, -6)
@@ -167,18 +171,26 @@ test('the upper beach stays dry through the cove chart boundary during large set
       assert(seaLevel(c, k / 10) < bed, `detached water at ${x},${z} at t=${k / 10}`)
 })
 
-test('an existing natural crest passes through without an artificial restart', (ctx) => {
+test('no background pulse changes the train or blocks the player wave', (ctx) => {
   ctx.after(clearWave)
-  const t = arrival(0)
-  const c = coefficients(-1.7, -4.6)
-  const natural = seaLevel(c, t + 1.5)
-  for (const age of [-0.8, 0, 0.7, 1.65, 3.3, 5]) assert.equal(sendWave(t + age), false)
-  assert.equal(seaLevel(c, t + 1.5), natural)
-  assert(sendWave(t + 5.2))
-  assert(manualWave(t + 6).amplitude > 0)
-  clearWave()
-  assert.equal(manualWave(t + 6).amplitude, 0)
-  assert(sendWave(1.3))
+  const info = { rate: 0.25 }
+  // Sweep through multiple former offshore set windows, including
+  // negative travel times and a jump across clock periods.
+  for (let i = -600; i <= 3600; i++) {
+    const t = i / 10
+    assert.equal(longWave(t, 0.82, 0.4, info, 0.2, manualWave(t)), 0)
+    assert.equal(info.trainWeight, 1)
+    assert.equal(info.trainRate, 0)
+    assert.equal(info.setHeight, 0)
+    assert.equal(info.spent, 0)
+    assert.equal(info.rate, 0.25)
+  }
+  for (const t of [16.8, 17, 18, 20, 21.8]) {
+    assert(sendWave(t))
+    assert(manualWave(t + 1).amplitude > 0)
+    clearWave()
+    assert.equal(manualWave(t + 1).amplitude, 0)
+  }
 })
 
 test('a strong run-up stays connected across the submerged shelf even during backwash', (ctx) => {
@@ -268,5 +280,5 @@ test('accelerated surf follows one launch through expiry, rearming and reset', (
   assert(sendWave(13))
   for (const t of [13.2, 14.6, 18.7, 19]) checkBoundary(sand, t)
   clearWave()
-  checkBoundary(sand, 14.6)
+  for (const t of [14.6, 17, 18.5, 20.5, 74, 106]) checkBoundary(sand, t)
 })

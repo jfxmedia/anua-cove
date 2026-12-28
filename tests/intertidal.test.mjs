@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { BufferAttribute } from 'three'
 import { swellTest } from './swell-fixture.mjs'
+import { clearWave, sendWave } from '../src/sets.js'
 import { land } from '../src/coast.js'
 import { coefficients, seaLevel, tide } from '../src/surf.js'
 import { levels, rockProfile, rockSheets, strips, fanStrips } from '../src/rock-sheets.js'
@@ -22,7 +23,10 @@ test('the sandy run-up rounds off inland without narrowing the incoming bore', (
   assert.equal(poolWeight(-1, 3.5, sandBounds), 1)
 })
 
-swellTest('A separated set loses depth and breaking energy while the sea keeps its full pulse', () => {
+swellTest('A separated set loses depth and breaking energy while the sea keeps its full pulse', (ctx) => {
+  ctx.after(clearWave)
+  const launch = 23
+  assert(sendWave(launch))
   const x = -3.1,
     z = 1
   const high = coefficients(x, z),
@@ -30,37 +34,38 @@ swellTest('A separated set loses depth and breaking energy while the sea keeps i
   supplied[17] = 0
   const full = {},
     sheet = {}
-  // Find the incident maximum at this bank. The former 22.5 s sample
-  // included a second small roller and now lies on the falling shoulder.
+  // Follow the incident maximum at this bank and its falling shoulder.
   const bed = land(x, z)
   let peak = -Infinity,
     arrival = 0
   for (let k = 0; k <= 100; k++) {
-    const t = 21.4 + k / 50
+    const t = launch + 5 + k / 50
     const h = seaLevel(supplied, t) - bed
     if (h > peak) {
       arrival = t
       peak = h
     }
   }
-  assert(peak > 0.1 && arrival < 22.5)
-  for (const t of [arrival, 22.5]) {
+  assert(peak > 0.1 && arrival > launch + 5 && arrival < launch + 7)
+  for (const t of [arrival, arrival + 0.25]) {
     const depth = seaLevel(high, t, sheet) - bed
     const head = seaLevel(supplied, t, full) - bed
     assert(depth > 0.004 && depth < 0.025 && depth < 0.25 * head)
     assert(sheet.swell < full.swell * 0.25 && Math.abs(sheet.rate) < Math.abs(full.rate) * 0.25)
     assert.equal(tide(x, z, t), seaLevel(high, t, sheet))
   }
-  assert.equal(seaLevel(high, 21), seaLevel(supplied, 21))
+  assert.equal(seaLevel(high, launch + 5), seaLevel(supplied, launch + 5))
   const offshore = coefficients(0, -1.6),
     incoming = offshore.slice()
   incoming[17] = 3
-  assert.equal(seaLevel(incoming, 20), seaLevel(offshore, 20))
+  assert.equal(seaLevel(incoming, launch + 4), seaLevel(offshore, launch + 4))
 })
 
 swellTest(
   'The sandy gully accepts a bore, drains after the crest and accounts for the exchanged volume',
-  () => {
+  (ctx) => {
+    ctx.after(clearWave)
+    assert(sendWave(16))
     const pool = new TidePool({ at: () => null }, false, sandBounds)
     const x = -1.7,
       z = 1.15,

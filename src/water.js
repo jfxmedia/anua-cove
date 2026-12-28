@@ -996,14 +996,6 @@ void main(){
  float edging=churning*(.09+.68*frayed+.22*bubbles)+.43*shallow*strands;
  white+=surge*frayed*(.09*fill+.18*ivory);
  foam=max(foam,min(1.,foamAmount)*sat(edging));
- // Incoming water pushes exposed air up against the rock. Let the
- // pile lose height as the pressure falls, leaving the advected film.
- float pressure=max(smoothstep(.12,.74,-normalSpeed),max(collision,solved.y*speedMask));
- float pile=(pool-beachFlow)*eddy*live*smoothstep(.003,.026,column)*
-            smoothstep(.025,.26,max(history.g,raft.r)+.5*solved.y)*sat(pressure);
- float packedAir=pile*sat(.38+.51*fragments+.33*mass+.19*web);
- foam=max(foam,sat(foamAmount)*packedAir);
- white+=packedAir*(.14*fill+.21*ivory);
  bow=max(bow,min(1.,foamAmount)*smoothstep(.33,.96,churning)*(.42+.5*web));
  // A crossing feeds the same travelling cells as the wall below.
  // Independent short-lived rims here would fill their openings twice.
@@ -1081,6 +1073,17 @@ void main(){
      foam=mix(foam,cover*sat(foamAmount),webWeight);
    }else foam*=1.-webWeight;
  }
+ // Apply one web to the exposed tracer from every current, including
+ // the river mouth. Pack it against the rock after the beach film so
+ // the moving openings cannot erase the incoming pressure.
+ float pressure=max(smoothstep(.12,.74,-normalSpeed),max(collision,solved.y*speedMask));
+ float pile=eddy*sat(pressure)*sat(.38+.51*fragments+.33*mass+.19*web);
+ float wetSheet=live*(1.-fresh)*smoothstep(.003,.026,column);
+ vec2 movingFoam=currentFoam(foam,sat(foamAmount),max(history.g,raft.r),wetSheet,networkAir,
+                            max(speedMask,collision),sat(max(layers,impact)+bow+stirred),pile);
+ foam=movingFoam.x;
+ float packedAir=movingFoam.y;
+ white+=packedAir*(.14*fill+.21*ivory);
  vec3 caps=white;
  // The contact can travel beyond the original footprint. Follow the
  // released rafts on the water side, without rolling a second crest.

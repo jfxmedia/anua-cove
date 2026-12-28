@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { Walker } from '../src/physics.js'
 import { land } from '../src/coast.js'
 import { tide, seaLevel, coefficients } from '../src/surf.js'
-import { arrival, longWave } from '../src/sets.js'
+import { clearWave, longWave, manualWave, sendWave } from '../src/sets.js'
 import { followCamera } from '../src/camera.js'
 import { PerspectiveCamera, Vector4 } from 'three'
 
@@ -65,17 +65,20 @@ test('outbound swimming enters a return current without reaching a mesh edge', (
   p.move({ side: 0, forward: 0 }, 5, 100)
   assert(p.z > -37)
 })
-test('rare set profiles stay separated, continuous and volume balanced', () => {
-  for (let i = -4; i < 18; i++) {
-    const t = arrival(i)
-    assert(arrival(i + 1) - t > 25)
-    let area = 0
-    for (let j = -510; j <= 510; j++) area += longWave(t + j * 0.01, 0.49, 0.21) * 0.01
-    assert(Math.abs(area) < 0.00001)
-  }
+test('ordinary water stays small and a player swell balances its drawdown', (ctx) => {
+  ctx.after(clearWave)
   const coeff = coefficients(-2, -5),
     info = {}
   const upper = Array.from({ length: 4800 }, (_, i) => seaLevel(coeff, i / 60, info))
-  assert(Math.max(...upper) > 0.16)
-  assert(upper.filter((h) => h > 0.15).length < 100)
+  assert(Math.max(...upper) > 0.1 && Math.max(...upper) < 0.17)
+  assert(Math.min(...upper) < -0.07 && Math.min(...upper) > -0.15)
+  assert(sendWave(17))
+  const wave = manualWave(18)
+  for (let i = 0; i <= 20; i++) {
+    let area = 0
+    for (let j = -510; j <= 510; j++) {
+      area += longWave(wave.origin + j * 0.01, i / 20, 0.21, null, 0, wave) * 0.01
+    }
+    assert(Math.abs(area) < 0.00001)
+  }
 })

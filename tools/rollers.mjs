@@ -66,7 +66,7 @@ export function fronts(bytes, bed, open) {
   }
   return { secondsAtCenter: [-10, -7, -4, -2, 0, 1].map((z) => [z, delay[(z + 12) * 8 * w + w / 2]]) }
 }
-// Continuous, seeded sequence. Construct a smooth train and its shoaling
+// Test fixture only. Recreate the pre-v0.227 train and its shoaling
 // version from the same events. Each pulse subtracts a broad displacement
 // with equal integrated area, so a group cannot lift the entire sea.
 export function rollers(bytes) {

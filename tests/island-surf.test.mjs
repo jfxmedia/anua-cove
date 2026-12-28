@@ -2,6 +2,7 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
 import { swellTest } from './swell-fixture.mjs'
+import { clearWave, sendWave } from '../src/sets.js'
 import { land } from '../src/coast.js'
 import { coefficients, seaLevel } from '../src/surf.js'
 import { Swash } from '../src/swash.js'
@@ -49,8 +50,9 @@ const stations = [
   [-18, -8.94, 0, 1],
 ]
 swellTest(
-  'irregular small rollers, larger sets and different arrival times at seven outer shores',
-  () => {
+  'irregular small rollers, a manual swell and different arrival times at seven outer shores',
+  (ctx) => {
+    ctx.after(clearWave)
     const peaks = new Set()
     for (const [x, z, dx, dz] of stations) {
       const c = coefficients(x, z)
@@ -74,7 +76,15 @@ swellTest(
         }
         if (info.swell < 0.005) up = false
       }
-      assert.ok(high > 0.19 && low < -0.05)
+      assert.ok(high > 0.08 && high < 0.19 && low < -0.05)
+      // Sample player waves at different phases of the background swell.
+      let surge = 0
+      for (let launch = 4; launch < 120; launch += 13) {
+        assert(sendWave(launch))
+        for (let i = 0; i < 240; i++) surge = Math.max(surge, seaLevel(c, launch + i / 20))
+      }
+      clearWave()
+      assert.ok(surge > 0.19)
       assert.ok(crests.length > 12)
       assert.ok(new Set(crests.slice(1).map((t, i) => t - crests[i])).size > 6)
       peaks.add(crests.join(','))
@@ -167,7 +177,7 @@ swellTest('moving the active coast preserves buffer parity, surface height and o
   let broken = 0,
     retreat = 0,
     film = 0
-  // Let the high part of the beach drain after the long natural set.
+  // Let the high part of the beach drain after a train of small rollers.
   // A receding film must expose sand while its pore water is still visible.
   for (let i = 0; i < 161; i++) {
     s.update(20.4 + i / 20, 9.7, p)

@@ -1,4 +1,4 @@
-import { swellTest as test, raw } from './swell-fixture.mjs'
+import { swellTest as test, raw, recordedSwell } from './swell-fixture.mjs'
 import assert from 'node:assert/strict'
 import { pathWidth, sandBounds, seaGrid, train } from '../src/wave-layout.js'
 import {
@@ -10,30 +10,25 @@ import {
   packWaveRows,
   waveArrival,
 } from '../src/surf.js'
+import { clearWave, sendWave } from '../src/sets.js'
 import { Swash } from '../src/swash.js'
 import { TidePool } from '../src/tide-pool.js'
 import { land } from '../src/coast.js'
 import { SurfaceMemory } from '../src/impressions.js'
 test('the temporal atlas joins across row boundaries and at the end of the sequence', () => {
   const { width: w, height: h } = seaGrid
-  assert.equal(raw.length, w * h * 12)
+  assert.equal(raw.length, w * h * 9)
   const linear = waveTrain()
   assert.equal(linear.length, (train.stride * h + 1) * 4)
   const pulses = new Uint8Array(w * h * 4)
   packWaveRows(pulses, 0)
   for (let j = 0; j < h; j++) {
-    const i = 3 * ((j + 3 * h) * w + w - 1),
-      k = 3 * (3 * h + ((j + 1) % h)) * w
-    assert.equal(raw.compare(raw, k, k + 3, i, i + 3), 0)
     const end = 4 * ((j + 1) * w - 1),
       start = 4 * ((j + 1) % h) * w
     assert.deepEqual(pulses.subarray(end, end + 4), pulses.subarray(start, start + 4))
-    // The GPU's padded rows must still reproduce all three source lanes.
-    for (let x = 0; x < w; x++) {
-      const pixel = j * w + x
-      for (let lane = 0; lane < 3; lane++)
-        assert.equal(pulses[4 * pixel + lane], raw[9 * w * h + 3 * pixel + lane])
-    }
+    // Include the incident envelope in the CPU/GPU comparison.
+    const i = 4 * j * train.stride
+    assert.deepEqual(pulses.subarray(4 * j * w, 4 * (j + 1) * w), linear.subarray(i, i + 4 * w))
   }
   const c = coefficients(-2, -1)
   for (const start of [0, train.period, train.stride / train.rate]) {
@@ -54,7 +49,7 @@ test('arrival probes match the full wave across sand, rock and outer chart seams
     assert.deepEqual(phases.subarray(0, 6), wave.subarray(0, 6))
   }
 })
-test('small rollers carry water behind the peak without lifting the mean sea level', () => {
+recordedSwell('small rollers carry water behind the peak without lifting the mean sea level', () => {
   const { height: h } = seaGrid
   const pulses = waveTrain()
   for (const lane of [0, 1]) {
@@ -69,7 +64,7 @@ test('small rollers carry water behind the peak without lifting the mean sea lev
   assert(seaLevel(c, 3.86) > 0.12 * peak)
   assert(seaLevel(c, 4.56) < 0)
 })
-test('a larger crest pitches farther out and sheds height before it reaches the sand', () => {
+recordedSwell('a larger crest pitches farther out and sheds height before it reaches the sand', () => {
   function face(z, t) {
     const info = {},
       bed = land(0, z),
@@ -87,7 +82,7 @@ test('a larger crest pitches farther out and sheds height before it reaches the 
   assert(large.breakAge < falling.breakAge && falling.breakAge < spent.breakAge)
   assert(falling.air > 0.6 && spent.swell < 0.75 * large.swell)
 })
-test('the breaking wave sends a fast thin edge up the sand, then stalls and drains', () => {
+recordedSwell('the breaking wave sends a fast thin edge up the sand, then stalls and drains', () => {
   const shore = new Swash(false)
   shore.flow.bake()
   shore.installPool(false)
@@ -134,7 +129,7 @@ test('the breaking wave sends a fast thin edge up the sand, then stalls and drai
   assert(film > 0.003 && film < 0.028 && sand.level(0, 0.5, 6.1) < land(0, 0.5))
   assert(forward > 0.28 && returnFlow < -0.025)
 })
-test('the western lip stays packed through the turn and retreats into the next bore', () => {
+recordedSwell('the western lip stays packed through the turn and retreats into the next bore', () => {
   const shore = new Swash(false)
   shore.flow.bake()
   shore.installPool(false)
@@ -167,7 +162,9 @@ test('the western lip stays packed through the turn and retreats into the next b
   advance(148)
   assert(model.v[returning] > 0.3 && packed(returning) > 0.7)
 })
-test('the western beach carries one continuous bore across the exposed sand', () => {
+test('the western beach carries one continuous bore across the exposed sand', (ctx) => {
+  ctx.after(clearWave)
+  assert(sendWave(16))
   for (const compact of [false, true]) {
     const beach = new TidePool({ at: () => null }, compact, sandBounds)
     // The old boundary mixed the incident trough back into the solved
@@ -190,7 +187,7 @@ test('the western beach carries one continuous bore across the exposed sand', ()
   }
 })
 
-test('successive rollers collapse in different places and leave moving foam on the sand', () => {
+recordedSwell('successive rollers collapse in different places and leave moving foam on the sand', () => {
   const beach = new TidePool({ at: () => null }, false, sandBounds)
   const { c, depth, v } = beach.model
   const x = -1.4
@@ -230,7 +227,8 @@ test('small crests advance through the same transect, vary in height and spill m
     const records = [],
       crests = []
     let foam = 0
-    for (let k = 0; k < 3600; k++) {
+    // Two minutes of ordinary surf, including quiet stretches between groups.
+    for (let k = 0; k < 7200; k++) {
       const t = k / 60,
         d = seaLevel(c, t, info) - y
       records.push(info.swell)
@@ -249,10 +247,10 @@ test('small crests advance through the same transect, vary in height and spill m
   const outside = run(-7),
     middle = run(-4),
     inside = run(-2)
-  assert(outside.foam === 0 && inside.foam > 65 && inside.foam > middle.foam)
+  assert(outside.foam === 0 && inside.foam > 90 && inside.foam > middle.foam)
   const spacing = inside.crests.slice(1).map((e, i) => e.t - inside.crests[i].t)
   const heights = inside.crests.map((q) => q.height)
-  assert(heights.length > 13 && Math.max(...heights) > 1.9 * Math.min(...heights))
+  assert(heights.length > 26 && Math.max(...heights) > 1.9 * Math.min(...heights))
   assert(Math.max(...spacing) - Math.min(...spacing) > 1.6)
   const tracked = middle.crests.filter((p) =>
     inside.crests.some((q) => q.t - p.t > 0.65 && q.t - p.t < 1.88),

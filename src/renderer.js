@@ -39,7 +39,7 @@ export function islandSamples(handheld, singleSample, maxSamples) {
 export function createView(renderer, loaded, temporal = false, handheld = false, singleSample = false, spatial = false, seaProfile = null) {
   const compact = false
   if (!loaded.wavesReady) {
-    loaded.tex.swell = installWaves(loaded.tex.swell)
+    loaded.tex.swell = installWaves(loaded.tex.swell, loaded.seaSeed)
     loaded.wavesReady = true
   }
   const colliders = [],
@@ -65,7 +65,6 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
   u.rockWet = uniform(swash.contact.wet)
   u.waveMap = uniform(loaded.tex.swell)
   u.bigWave = uniform(new T.Vector2())
-  u.bigBlend = uniform(0)
   u.seaWind = uniform(new T.Vector4(1, 0, 0, 0))
   u.advancedLight = uniform(true)
   u.causticMap = uniform(null)
@@ -231,7 +230,6 @@ export function createView(renderer, loaded, temporal = false, handheld = false,
     }
     u.t.value = time
     const wave = manualWave(time)
-    u.bigBlend.value = wave.blend
     offshoreWind(time, u.seaWind.value)
     u.bigWave.value.set(wave.origin, wave.amplitude)
     clock(hour)
