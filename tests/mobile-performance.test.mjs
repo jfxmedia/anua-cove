@@ -706,6 +706,40 @@ swellTest('the inland ridge sleeps only fixed basins and bounds the return step'
   assert.deepEqual(steps(), warm)
 })
 
+swellTest('long returns from either headland and open water rejoin the fixed clocks once', () => {
+  const s = new Swash(false, true)
+  s.flow.bake()
+  s.installPool(false)
+  s.setParticles(false)
+  const basins = [s.sand, s.pool, s.spring]
+  const steps = () => basins.map(b => b.stats.steps)
+  const since = before => steps().map((n, i) => n - before[i])
+  for (const [x, z, nearX, nearZ] of [[32.5, 5, 31.9, 5], [-32.5, -4, -31.9, -4], [0, -23, 0, -21.95]]) {
+    s.reset()
+    const near = { x: nearX, z: nearZ }
+    s.update(1, 8.5, near)
+    const before = steps()
+    s.update(1.1, 8.5, { x, z })
+    s.update(6, 8.5, { x, z })
+    assert(!s.sectors.cove && !s.inland)
+    assert.deepEqual(steps(), before)
+    s.update(6.1, 8.5, near)
+    assert(s.sectors.cove)
+    assert.deepEqual(since(before), [4, 4, 1])
+    for (const b of basins) assert(Math.abs(6.1 - b.time) < b.dt)
+    const resumed = steps()
+    s.update(6.2, 8.5, near)
+    assert.deepEqual(since(resumed), [12, 12, 4])
+  }
+  // A brief step across the boundary can be replayed completely.
+  const before = steps()
+  const skipped = basins.map(b => b.stats.skipped)
+  s.update(6.24, 8.5, { x: 0, z: -22.01 })
+  s.update(6.3, 8.5, { x: 0, z: -21.99 })
+  assert.deepEqual(since(before), [12, 12, 4])
+  assert.deepEqual(basins.map(b => b.stats.skipped), skipped)
+})
+
 test('planned survey uploads bound the actual wet rows and leave uncovered gaps', () => {
   const cells = [63, 0, 1, 8, 55, 18, 10, 19, 38, 47].map((i) => ({ i }))
   const bands = surveyBands(cells, 8, 8)

@@ -355,21 +355,27 @@ export class Swash {
   currentBlend(time) {
     return this.currentInterval ? clamp((time - this.last) / this.currentInterval) : 1
   }
-  saveCurrent() {
+  saveCurrent(afterSolve) {
     const { currentFrames, current, sectors, w, pageSize } = this
     if (!sectors.indexed) {
       currentFrames.set(current, current.length)
       return
     }
-    // Match the rows sent by uploadPage. A sleeping sector and its
-    // previous sample stay untouched together until it becomes active.
-    for (const { layer, water } of sectors.ranges) {
+    // Copy each span once. Continuous sectors keep the previous tick.
+    // A returning sector seeds both slots with its first live solution.
+    let deferred = false
+    for (const { layer, water, resumed } of sectors.ranges) {
+      if (resumed !== afterSolve) {
+        deferred = true
+        continue
+      }
       for (const span of water) {
         let at = 4 * (layer * pageSize + span.start * w + span.x)
         for (let j = 0; j < span.count; j++, at += 4 * w)
           currentFrames.copyWithin(current.length + at, at, at + 4 * span.width)
       }
     }
+    return deferred
   }
   // Start only after the draw has deposited this frame's spray. The worker
   // owns a snapshot, never the live basin or the textures being displayed.
@@ -434,6 +440,7 @@ export class Swash {
     // (vent at z=14.47). Sleep the same survey and basins as on an outer
     // beach. Wake well upstream of its bank, with 2 m of hysteresis.
     const asleep = this.inland
+    const fixedSleeping = !this.sectors.cove
     this.inland = this.pages > 1 && !!player && player.z >= (asleep ? 26 : 28)
     if (!this.survey) this.sectors.select(player, this.inland)
     const moved = this.window?.advance(player, time)
@@ -469,9 +476,11 @@ export class Swash {
     if (this.pool && this.sectors.cove) {
       // Advance each fixed clock independently. Faster displays can present
       // multiple frames before any of the packed water surfaces change.
-      // A returning basin retains its state. Rejoin the incident wave
-      // clock without running up to 24 stale substeps on the first frame.
-      const catchUp = asleep ? 1 / 30 : 0.2
+      // The headlands and offshore boundary put the same basins to sleep
+      // as the ridge. Once the gap exceeds stepTo's replay window, use
+      // the ridge wake budget there too. Keep short crossings continuous.
+      const expired = fixedSleeping && this.pool.time !== null && time - this.pool.time > 0.2 + 0.005
+      const catchUp = asleep || expired ? 1 / 30 : 0.2
       const start = profile ? performance.now() : 0
       const split = pipeline && this.basins?.start(time, catchUp)
       const pool = !split && this.pool.advance(time, catchUp)
@@ -548,7 +557,6 @@ export class Swash {
   finishUpdate(time, previous, args, packet) {
     const [dt, rate, first] = args
     this.currentInterval = first || dt > 0.1 ? 0 : dt
-    if (this.currentInterval) this.saveCurrent()
     this.last = time
     // A drop can land beyond the active flow cells. Fade those short
     // bubble patches independently so the texture never holds a stale ring.
@@ -563,9 +571,11 @@ export class Swash {
       }
     }
     this.sectors.preserveFoam(this.foam, this.nextFoam)
+    const resumed = this.currentInterval && this.saveCurrent(false)
     this.contact.begin(dt, rate, this.sectors)
     if (this.kernel) this.kernel(time, ...args, packet)
     else this.reference(time, ...args)
+    if (resumed) this.saveCurrent(true)
     this.contact.finish()
     const temp = this.foam
     this.foam = this.nextFoam

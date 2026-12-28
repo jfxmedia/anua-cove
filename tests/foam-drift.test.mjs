@@ -287,6 +287,47 @@ swellTest('the shader sees two current samples while spray uses the latest solut
   assert.equal(shore.currentBlend(0), 1)
 })
 
+swellTest('only returning shore sectors discard stale currents at the first interpolated tick', () => {
+  const shore = new Swash(true, true)
+  shore.flow.bake()
+  shore.installPool(true)
+  shore.setParticles(false)
+  const at = (time, x) => shore.update(time, 8.5, { x, z: 5 })
+  const before = () => new Set(shore.sectors.ranges)
+  const previous = shore.currentFrames.subarray(shore.current.length)
+  function cross(time, x) {
+    const active = before()
+    const old = shore.current.slice()
+    at(time, x)
+    assert.equal(shore.currentBlend(time), 0)
+    let resumed = 0, moving = 0
+    for (const block of shore.sectors.ranges) {
+      const expected = active.has(block) ? old : shore.current
+      for (let id = block.start; id < block.start + block.count; id++) {
+        const k = 4 * shore.cells[id].i
+        for (let j = k; j < k + 4; j++) {
+          assert.equal(previous[j], expected[j])
+          if (old[j] !== shore.current[j]) {
+            if (active.has(block)) moving++
+            else resumed++
+          }
+        }
+      }
+    }
+    assert(moving > 0 && resumed > 0, JSON.stringify({ time, moving, resumed }))
+  }
+  at(1, -5)
+  at(1.06, -5)
+  cross(1.12, 31.9)
+  at(6, 32.2)
+  cross(6.05, 31.9)
+  const live = shore.current.slice()
+  // Crossing between survey ticks never breaks a valid sample pair.
+  at(6.07, 32.2)
+  at(6.10, 31.9)
+  assert.deepEqual(previous.subarray(0, shore.pageSize * 4), live.subarray(0, shore.pageSize * 4))
+})
+
 test('a charged rock face sheds its film down the reversing current without moving any water or air', () => {
   const n = 49
   const field = (x = 0) => new Float32Array(n).fill(x)

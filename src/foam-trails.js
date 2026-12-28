@@ -4,6 +4,9 @@
 import { clamp, rng, smooth } from './coast.js'
 import { burialRate, wallGrip } from './foam-drift.js'
 
+const shelteredDrain = 0.88
+const minimumAging = 0.52
+
 // Remaining liquid in the surface films, relative to their initial thickness.
 // This is a property of the optical tracers. Exchanging it must never move
 // water or air in the basin. The area of a node is proportional to r².
@@ -162,6 +165,24 @@ export class FoamTrails {
     this.random = rng(571922)
     this.fizz = rng(74835)
     this.emitted = 0
+  }
+  // Across unsolved time the old lip is gone and we have no current
+  // or exposure samples. Apply only the sheltered film losses. The
+  // first resolved step updates the surviving links and their opacity.
+  skip(dt) {
+    this.peeling.fill(0)
+    let kept = 0
+    for (const p of this.live) {
+      p.spent = (p.spent ?? p.age) + dt * minimumAging
+      p.age += dt
+      if (p.spent >= p.life) {
+        p.strength = 0
+        continue
+      }
+      if (p.liquid !== undefined) p.liquid /= 1 + dt * shelteredDrain * p.liquid
+      this.live[kept++] = p
+    }
+    this.live.length = kept
   }
   // Accumulate the newly stretched fraction of a cell. Sample the
   // separating current, favouring the faster outlet at a rock corner.
@@ -609,7 +630,7 @@ export class FoamTrails {
         drop.level = (pool.model.bed?.[i] ?? 0) + depth[i]
         // Drain fastest on exposed, permeable sand. Integrate dh/dt =
         // -k h² exactly so a nearly empty film loses liquid more slowly.
-        const rate = 0.88 + exposed * loss * (drop.wash ? 0.48 : 1)
+        const rate = shelteredDrain + exposed * loss * (drop.wash ? 0.48 : 1)
         drop.liquid /= 1 + dt * rate * drop.liquid
       }
       drop.x = xx
@@ -655,7 +676,7 @@ export class FoamTrails {
       // stretched tips run out before their sheltered, wet roots.
       // A positive minimum rate also bounds residency in still water.
       const support = (drop.packed ?? 1) * (drop.wash ? drop.liquid : drop.air)
-      const rate = 0.52 + 0.62 * (1 - support) + 0.32 * exposed * loss
+      const rate = minimumAging + 0.62 * (1 - support) + 0.32 * exposed * loss
       drop.spent = (drop.spent ?? drop.age - dt) + dt * rate
       const remaining = 1 - smooth(0.4, 1, drop.spent / drop.life)
       if (!remaining) continue
