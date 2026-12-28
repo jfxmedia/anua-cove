@@ -1,0 +1,46 @@
+import { clamp, smooth } from './coast.js'
+import { beat } from './grackle-beat.js'
+
+// A single symmetric Blender action. The controller owns the clock. Phase
+// zero is high at the shoulder and the hand reverses a little later.
+export function poseWings(wings, { phase, spread, tuck, brake, bank, bound = 0 }) {
+  const cycle = phase / (2 * Math.PI)
+  const frame = (cycle - Math.floor(cycle)) * beat.length
+  const i = Math.floor(frame)
+  const a = beat[i],
+    b = beat[(i + 1) % beat.length]
+  const sample = (k) => (a[k] + (b[k] - a[k]) * (frame - i)) * 0.001
+  // Open from the flank before extending the wrist. A short closed-wing
+  // bound interrupts the stroke without stopping its phase clock.
+  const open = spread * (1 - bound)
+  const roll = smooth(0, 0.78, open)
+  const arm = smooth(0.07, 0.95, open)
+  const hand = smooth(0.2, 1, open)
+  const turn = clamp(bank, -0.6, 0.6) * open
+  const drive = 0.46 + 0.54 * tuck
+  const lift = 0.49 * (1 - tuck) + 0.11 * brake
+  const stroke = sample(2)
+  for (const { s, shoulder, elbow, wrist } of wings) {
+    // At low clearance the bottom of the stroke rises. The outside wing
+    // carries farther in a turn. On approach both wrists swing forward.
+    const height = lift + drive * stroke + s * turn * (0.1 + 0.12 * stroke)
+    shoulder.rotation.set(
+      arm * (sample(0) - 0.21 * brake),
+      s * (1.25 + arm * (sample(1) - 0.12 * brake - 1.25)),
+      s * (-1.57 + roll * (height + 1.57)),
+      'ZYX',
+    )
+    elbow.rotation.set(
+      arm * sample(3),
+      s * (-0.97 + arm * (sample(4) + 0.97)),
+      s * arm * drive * sample(5),
+      'ZYX',
+    )
+    wrist.rotation.set(
+      hand * (sample(6) - 0.15 * brake),
+      s * (0.92 + hand * (sample(7) - 0.1 * brake - 0.92)) - 0.16 * turn * hand,
+      s * hand * drive * sample(8),
+      'ZYX',
+    )
+  }
+}

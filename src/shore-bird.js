@@ -1,17 +1,14 @@
 import { clamp, land, rng, shore, smooth } from './coast.js'
+import { angle, heading, distance, inCove, planFlight, fly, supportAt } from './grackle-flight.js'
 import { nearby } from './collisions.js'
 
 const TAU = Math.PI * 2
 const STEP = 1 / 60
-const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
-const angle = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
-const heading = (a, b) => Math.atan2(b.x - a.x, b.z - a.z)
 const mix = (a, b, t) => a + (b - a) * t
 
 // The dry shoulder of the opening beach, in view even in portrait. Keep every
 // route inside the same convex patch, including the bend of an escape flight.
 const home = { x: -3.22, z: 0.45 }
-const inCove = (x, z) => Math.hypot(x + 4.25, z - 2.25) <= 6.8
 
 // Prefer a clear line past the walker even when the far end of a route
 // looks safe. Leave room for the sideways bend in the actual flight.
@@ -50,7 +47,7 @@ export function birdHabitat(colliders, branches, bed = land) {
     return true
   }
 
-  const perches = branches.filter(({ x, z }) => inCove(x, z))
+  const perches = branches.filter(({ x, z, type }) => inCove(x, z, type === 'palm' ? 0.16 : 0))
   const neighbors = [
     [-0.035, 0],
     [0.035, 0],
@@ -85,6 +82,22 @@ export class ShoreBird {
 
   reset() {
     this.random = rng(this.seed)
+    // Gestures and gait can change without reseeding the feeding choices.
+    this.motion = rng(this.seed ^ 0x4326)
+    this.gaze = rng(this.seed ^ 0x9e37)
+    this.night = false
+    this.pivot = this.bound = this.tilt = this.aim = this.lookTilt = this.lookPitch = 0
+    this.blink = this.display = this.flick = this.hopLift = 0
+    this.sleep = 0
+    this.blinkIn = 1.3
+    this.flickIn = 2
+    this.sinceLanding = 1
+    this.departIn = 8.5 + 3 * this.motion()
+    this.support = null
+    this.watching = false
+    this.displayAt = this.hesitate = Infinity
+    this.pecks = 0
+    this.pace = 0.48
     this.time = null
     this.accumulator = 0
     this.alarm = 0
@@ -94,7 +107,19 @@ export class ShoreBird {
     this.pitch = this.bank = this.speed = this.travel = this.phase = 0
     this.headYaw = this.headPitch = this.lookYaw = this.headTimer = 0
     this.position = { ...home, y: this.habitat.bed(home.x, home.z) }
-    this.events = { ground: 0, flee: 0, swash: 0, launches: 0, landings: 0, branch: 0, rock: 0 }
+    this.events = {
+      ground: 0,
+      flee: 0,
+      swash: 0,
+      launches: 0,
+      landings: 0,
+      branch: 0,
+      rock: 0,
+      palm: 0,
+      hops: 0,
+      pecks: 0,
+      displays: 0,
+    }
     this.setState('scan', 1.2)
   }
 
@@ -102,6 +127,7 @@ export class ShoreBird {
     this.state = state
     this.age = 0
     this.decision = time
+    if (state === 'peck') this.events.pecks++
   }
 
   water(x, z, t) {
@@ -143,18 +169,25 @@ export class ShoreBird {
     return best
   }
 
-  pickPerch(player, t, panic) {
+  pickPerch(player, t, panic, high = false) {
     let best = null,
       score = -Infinity
     for (const site of this.habitat.perches) {
+      const palm = site.type === 'palm'
       const d = distance(site, this.position),
         safe = distance(site, player)
-      if (site === this.site || d < 1.2 || safe < 2.3 || this.level(site.x, site.z, t) > site.y - 0.04)
+      if (
+        site === this.site ||
+        d < 1.2 ||
+        (!palm && safe < 2.3) ||
+        this.level(site.x, site.z, t) > site.y - 0.04
+      )
         continue
       const recent = Math.max(0, 12 - (t - (this.visits.get(site) ?? -100)))
       const s =
-        -0.12 * d +
-        (panic ? Math.min(5, safe) * 0.45 + site.y * 0.4 : 0) -
+        (palm ? (high ? 10 : -1.15) : 0) -
+        0.12 * d +
+        (panic ? Math.min(5, safe) * 0.45 + Math.min(2, site.y) * 0.4 : 0) -
         recent * 0.15 -
         (crossesPlayer(this.position, site.x, site.z, player) ? 4 : 0) +
         this.random() * 1.6
@@ -166,79 +199,96 @@ export class ShoreBird {
     return best
   }
 
-  launch(to) {
+  launch(to, player) {
     if (!to) return false
-    const from = { ...this.position },
-      d = distance(from, to)
-    const bearing = heading(from, to)
-    const bend = (this.random() - 0.5) * Math.min(1.6, d * 0.22)
-    const mid = {
-      x: (from.x + to.x) / 2 + Math.cos(bearing) * bend,
-      z: (from.z + to.z) / 2 - Math.sin(bearing) * bend,
-    }
-    if (!inCove(mid.x, mid.z)) {
-      mid.x = (from.x + to.x) / 2
-      mid.z = (from.z + to.z) / 2
-    }
-    const route = (s) => ({
-      x: mix(mix(from.x, mid.x, s), mix(mid.x, to.x, s), s),
-      z: mix(mix(from.z, mid.z, s), mix(mid.z, to.z, s), s),
-    })
-    // Set one continuous arc over the actual curved track. Snapping each
-    // frame to the surface below would pop the bird up at vertical faces.
-    let rise = 0.48 + Math.abs(to.y - from.y) * 0.55
-    // Sample more densely where the feet leave and meet the ledge.
-    const samples = Math.max(24, Math.ceil(d * 12))
-    for (let i = 1; i < samples; i++) {
-      const s = smooth(0, 1, i / samples),
-        { x, z } = route(s),
-        arc = Math.sin(Math.PI * s)
-      const obstacle = this.habitat.surface(x, z) - mix(from.y, to.y, s)
-      rise = Math.max(rise, obstacle / arc + 0.28)
-    }
-    if (rise > 3.5) return false
-    const duration = Math.max(0.72, d / 6.4 + 0.36, rise / 2.4 + 0.34)
-    this.flight = { from, to, route, rise, duration }
-    this.site = this.target = null
-    this.headPitch = 0
-    this.phase = 0
-    this.setState('flight', duration)
+    const flight = planFlight(this, to, player)
+    if (!flight) return false
+    // Blend out the current stance even if startled in mid-strike.
+    flight.dip = this.state === 'peck' ? clamp(-this.headPitch / 0.78) ** 2 : 0
+    flight.display = this.display
+    flight.flick = this.flick
+    flight.stride = this.speed
+    flight.pivot = this.pivot
+    flight.age = this.age
+    flight.grip = this.support ?? this.site
+    this.pivot = 0
+    this.flight = flight
+    this.target = this.site = this.support = null
+    if (!this.display && this.sinceLanding > 0.16) this.phase = 0
+    this.headPitch = this.bound = this.hopLift = 0
+    this.setState('flight', flight.duration)
     this.events.launches++
     return true
   }
 
-  fly(dt, t, player) {
+  // Keep the site identity for visit memory, even while its support moves.
+  pin(t) {
+    const p = supportAt(this.site, t)
+    if (this.support) this.yaw += angle(this.support.yaw, p.yaw)
+    this.support = p
+    Object.assign(this.position, { x: p.x, y: p.y, z: p.z })
+  }
+
+  land(t, player) {
+    const { to } = this.flight
     const p = this.position
-    const { from, to, route, duration, rise } = this.flight
-    const u = clamp(this.age / duration)
-    const s = smooth(0, 1, u),
-      { x, z } = route(s)
-    const y = mix(from.y, to.y, s) + Math.sin(Math.PI * s) * rise
-    const step = Math.hypot(x - p.x, z - p.z)
-    let dir = step > 0.0005 ? Math.atan2(x - p.x, z - p.z) : this.yaw
-    if (Number.isFinite(to.yaw) && u > 0.75) {
-      const aligned = Math.abs(angle(dir, to.yaw)) < Math.PI / 2 ? to.yaw : to.yaw + Math.PI
-      dir += angle(dir, aligned) * smooth(0.75, 0.97, u)
-    }
-    const turn = angle(this.yaw, dir)
-    this.yaw += clamp(turn, -dt * 12, dt * 12)
-    this.bank = mix(this.bank, clamp(-turn * 1.5, -0.5, 0.5), dt * 8)
-    const climb = clamp(-Math.atan2(y - p.y, Math.max(0.01, step)), -0.6, 0.35)
-    this.pitch = mix(this.pitch, mix(climb, -0.24, smooth(0.72, 0.92, u)), dt * 15)
-    this.speed = step / dt
-    Object.assign(p, { x, z, y })
-    this.phase += TAU * (u < 0.22 ? 11 : u > 0.78 ? 10 : 8.5) * dt
-    if (u < 1) return
-    Object.assign(p, { x: to.x, y: to.y, z: to.z })
     this.site = to.type === 'sand' ? null : to
-    const flooded = this.site ? this.level(to.x, to.z, t) > to.y - 0.02 : !this.ground(to.x, to.z, t)
-    if ((flooded || distance(p, player) < 1.05) && this.launch(this.pickPerch(player, t, true))) return
+    if (to.sample) this.pin(t)
+    else Object.assign(p, { x: to.x, y: to.y, z: to.z })
+    // Keep the wings open through a touch-and-go if the ledge has flooded
+    // or a walker reached the landing spot first.
+    this.speed = this.sinceLanding = this.bound = 0
+    const flooded = this.site ? this.level(p.x, p.z, t) > p.y - 0.02 : !this.ground(p.x, p.z, t)
+    if (
+      (flooded || (to.type !== 'palm' && distance(p, player) < 1.05)) &&
+      this.launch(this.pickPerch(player, t, true), player)
+    )
+      return
     if (this.site) this.visits.set(to, t)
     this.events.landings++
     this.events[this.site ? to.type : 'ground']++
-    this.speed = 0
     this.flight = null
-    this.setState(this.site ? 'perch' : 'scan', this.site ? 2 + this.random() * 3 : 0.5 + this.random())
+    this.displayAt = this.motion() < 0.62 ? 0.55 + this.motion() * 0.72 : Infinity
+    this.departIn = 5 + this.motion() * 9
+    this.setState(
+      this.site ? 'perch' : 'scan',
+      this.site ? 2.3 + this.motion() * 2.8 : 0.4 + this.motion(),
+    )
+  }
+
+  // On a short change of direction the legs push off together. Check the
+  // intervening sand before committing to a ballistic step.
+  startHop() {
+    const p = this.position,
+      to = this.target
+    if (distance(p, to) > 0.46 || Math.abs(p.y - to.y) > 0.07) return false
+    for (let i = 1; i < 5; i++) {
+      if (!this.habitat.clearGround(mix(p.x, to.x, i / 5), mix(p.z, to.z, i / 5))) return false
+    }
+    this.hopFrom = { ...p, yaw: this.yaw }
+    this.setState('hop', 0.24 + this.motion() * 0.095)
+    this.events.hops++
+    return true
+  }
+
+  hop() {
+    const from = this.hopFrom,
+      to = this.target
+    const seconds = this.decision - 0.08
+    const s = clamp((this.age - 0.05) / seconds)
+    this.yaw = from.yaw + angle(from.yaw, heading(from, to)) * smooth(0, 1, this.age / this.decision)
+    const p = this.position
+    p.x = mix(from.x, to.x, s)
+    p.z = mix(from.z, to.z, s)
+    this.hopLift = 4 * s * (1 - s)
+    p.y = Math.max(
+      this.habitat.bed(p.x, p.z),
+      mix(from.y, to.y, s) + 4.905 * seconds * seconds * s * (1 - s),
+    )
+    if (this.age >= this.decision) {
+      this.target = null
+      this.setState('scan', 0.22 + this.motion() * 0.52)
+    }
   }
 
   walk(dt, t, wet) {
@@ -249,12 +299,18 @@ export class ShoreBird {
       this.target = null
       this.speed = 0
       if (retreat || wet) this.setState('scan', 0.55 + this.random())
-      else this.setState('peck', 0.31 + this.random() * 0.15)
+      else this.setState('peck', 0.26 + this.random() * 0.15)
       return
     }
     const turn = angle(this.yaw, heading(p, this.target))
-    this.yaw += clamp(turn, -12 * dt, 12 * dt)
-    const desired = (retreat ? 1.48 : 0.48) * Math.max(0, Math.cos(turn)) * smooth(0, 0.145, d)
+    const pivot = clamp(turn, -10 * dt, 10 * dt)
+    this.yaw += pivot
+    // Shift weight from foot to foot when pivoting on the spot.
+    this.pivot = mix(this.pivot, Math.abs(pivot) / (dt * 10), 0.52)
+    // Accelerate in brief bouts, with a check before the final steps.
+    const check = 1 - 0.82 * (1 - smooth(0, 0.14, Math.abs(this.age - this.hesitate)))
+    const desired =
+      (retreat ? 1.25 : this.pace * check) * Math.max(0, Math.cos(turn)) * smooth(0, 0.13, d)
     this.speed = mix(this.speed, desired, 1 - Math.exp(-18 * dt))
     const step = Math.min(d, this.speed * dt)
     const x = p.x + Math.sin(this.yaw) * step,
@@ -277,8 +333,9 @@ export class ShoreBird {
 
   // One fixed simulation clock for both render profiles. Camera inspection
   // never calls advance, and replaying a frame cannot advance the pose twice.
-  advance(time, player) {
+  advance(time, player, night = false) {
     if (this.time !== null && time < this.time - 1e-9) this.reset()
+    this.night = night
     if (this.time === null) this.time = time
     this.accumulator += Math.min(0.35, time - this.time)
     this.time = time
@@ -286,36 +343,92 @@ export class ShoreBird {
       this.accumulator -= STEP
       this.tick(STEP, time - this.accumulator, player)
     }
+    // The frond is displaced at the exact frame time, also between fixed ticks.
+    if (this.site?.sample) this.pin(time)
+  }
+
+  look(dt, player, threat) {
+    const random = this.gaze
+    const flying = this.state === 'flight'
+    const peck = this.state === 'peck'
+    const asleep = this.night && this.site?.type === 'palm'
+    this.headTimer -= dt
+    this.blinkIn -= dt
+    this.flickIn -= dt
+    if (flying || peck || asleep) {
+      this.lookYaw = this.lookPitch = this.lookTilt = this.headTimer = 0
+    } else if (this.headTimer <= 0 || (this.alarm > 0 && !this.watching)) {
+      this.watching = this.alarm > 0 || (threat < 4 && random() < 0.29)
+      const scanning = this.state === 'scan' || this.state === 'perch'
+      const direction = this.watching
+        ? heading(this.position, player)
+        : this.target
+          ? heading(this.position, this.target)
+          : this.yaw
+      const look = clamp(
+        angle(this.yaw, direction) + (this.watching ? 0 : (random() - 0.5) * (scanning ? 2.45 : 0.6)),
+        -1.32,
+        1.32,
+      )
+      if (Math.abs(look - this.lookYaw) > 0.72 && this.blinkIn > 0.22 && random() < 0.58)
+        this.blinkIn = 0
+      this.lookYaw = look
+      this.lookPitch = this.watching
+        ? this.site?.type === 'palm'
+          ? 0.44
+          : -0.21
+        : random() * 0.32 - (scanning ? 0.14 : 0.03)
+      this.lookTilt = (random() - 0.5) * (this.watching ? 0.54 : 0.27)
+      this.headTimer = random() < 0.4 ? 0.12 + random() * 0.19 : 0.42 + random() * 1.25
+    }
+    if (this.blinkIn < -0.105) this.blinkIn = 1.5 + random() * 3.6
+    this.sleep = clamp(this.sleep + dt * (asleep ? 4 : -8))
+    this.blink =
+      this.sleep > 0 ? smooth(0, 1, this.sleep) : Math.sin(Math.PI * clamp(-this.blinkIn / 0.105))
+    if (this.flickIn < -0.27) this.flickIn = 0.85 + random() * 3.6
+    this.flick = asleep || flying ? 0 : Math.sin(Math.PI * clamp(-this.flickIn / 0.27)) ** 2
+    this.aim = mix(this.aim, this.lookPitch, 0.28)
+    this.tilt = mix(this.tilt, this.lookTilt, 0.31)
+    if (!flying) this.headYaw = mix(this.headYaw, this.lookYaw, 0.49)
+    const display = this.site && !asleep ? clamp((this.age - this.displayAt) / 0.78) : 0
+    if (display > 0 && this.display === 0 && display < 1) this.events.displays++
+    this.display = display >= 1 ? 0 : Math.sin(Math.PI * display) ** 2
   }
 
   tick(dt, t, player) {
-    const p = this.position
     this.age += dt
-    const threat = distance(p, player)
+    this.sinceLanding += dt
+    this.departIn -= dt
+    if (this.site?.sample) this.pin(t)
+    const p = this.position
+    // A person passing beneath a crown is well out of reach.
+    const high = this.site?.type === 'palm'
+    const threat = high ? Math.hypot(distance(p, player), p.y - (player.y ?? 0)) : distance(p, player)
     const closing =
       ((p.x - player.x) * (player.vx || 0) + (p.z - player.z) * (player.vz || 0)) /
       Math.max(0.01, threat)
     this.alarm = clamp(this.alarm + dt * (threat < 1.1 || (closing > 0.45 && threat < 2.75) ? 3 : -0.8))
-    this.headTimer -= dt
-    if (this.state === 'flight' || this.state === 'peck') {
-      this.lookYaw = 0
-      this.headTimer = 0
-    } else if (this.headTimer <= 0) {
-      const watching = this.alarm > 0 || (threat < 3.5 && this.random() < 0.32)
-      this.lookYaw = watching
-        ? clamp(angle(this.yaw, heading(p, player)), -1.15, 1.15)
-        : (this.random() - 0.5) * 2.1
-      this.headTimer = 0.26 + this.random() * 1.16
+    this.look(dt, player, threat)
+    if (this.state === 'flight') {
+      if (fly(this, dt, t)) this.land(t, player)
+      return
     }
-    this.headYaw = mix(this.headYaw, this.lookYaw, 1 - Math.exp(-28 * dt))
-    if (this.state === 'flight') return this.fly(dt, t, player)
+    if (this.state === 'hop') return this.hop()
     this.bank = mix(this.bank, 0, dt * 15)
     this.pitch = mix(this.pitch, 0, dt * 15)
+    const progress = clamp(this.age / this.decision)
+    if (!this.target) this.pivot *= 0.55
     this.headPitch =
-      this.state === 'peck' ? -0.78 * Math.sin(Math.PI * clamp(this.age / this.decision)) : 0
+      this.state === 'peck' ? -0.78 * smooth(0, 0.42, progress) * (1 - smooth(0.51, 1, progress)) : 0
     const wet = this.site ? this.level(p.x, p.z, t) > p.y - 0.02 : this.water(p.x, p.z, t) > 0.007
-    if ((threat < 1.1 || (threat < 2.1 && closing > 0.45)) && this.alarm > 0.2) {
-      if (this.launch(this.pickPerch(player, t, true) ?? this.chooseGround(player, t, true, wet))) {
+    const flee = threat < 1.1 || (threat < 2.1 && closing > 0.45)
+    if (flee && this.alarm > 0.2) {
+      if (
+        this.launch(
+          this.pickPerch(player, t, true, !high) ?? this.chooseGround(player, t, true, wet),
+          player,
+        )
+      ) {
         this.events.flee++
         return
       }
@@ -324,7 +437,7 @@ export class ShoreBird {
       this.events.swash++
       const target = this.chooseGround(player, t, false, true)
       if (this.site || !target) {
-        if (this.launch(this.pickPerch(player, t, true) ?? target)) return
+        if (this.launch(this.pickPerch(player, t, true) ?? target, player)) return
       } else {
         this.target = target
         this.headPitch = 0
@@ -333,18 +446,36 @@ export class ShoreBird {
     }
     if (this.target) return this.walk(dt, t, wet)
     if (this.age < this.decision) return
+    if (this.night && high) return
+    if (this.night || (!this.site && this.departIn <= 0)) {
+      const preferPalm = this.night || !this.events.palm || this.motion() < 0.46
+      const site = this.pickPerch(player, t, false, preferPalm)
+      if (site && (!this.night || site.type === 'palm') && this.launch(site, player)) return
+      this.departIn = 1.6
+    }
     if (this.site) {
-      if (!this.launch(this.chooseGround(player, t) ?? this.pickPerch(player, t, false)))
+      const change = high && this.motion() < 0.34 ? this.pickPerch(player, t, false, true) : null
+      if (
+        !this.launch(change ?? this.chooseGround(player, t) ?? this.pickPerch(player, t, false), player)
+      )
         this.decision += 1
     } else if (this.state === 'peck') {
-      this.setState('scan', 0.45 + this.random() * 1.45)
+      if (!this.pecks && this.motion() < 0.33) {
+        this.pecks = 1
+        this.yaw += 0.16 * (this.motion() - 0.5)
+        this.setState('peck', 0.22 + this.motion() * 0.12)
+      } else {
+        this.pecks = 0
+        this.setState('scan', 0.29 + this.random() * 1.32)
+      }
     } else {
-      if (this.travel > 0.5 && this.random() < 0.16 && this.launch(this.pickPerch(player, t, false)))
-        return
-      if (this.random() < 0.28) this.setState('peck', 0.32 + this.random() * 0.14)
+      if (this.random() < 0.28) this.setState('peck', 0.28 + this.random() * 0.13)
       else {
         this.target = this.chooseGround(player, t)
-        this.setState(this.target ? 'walk' : 'scan', this.target ? 2.75 : 0.5)
+        this.pace = 0.35 + 0.46 * this.motion()
+        this.hesitate = this.motion() < 0.5 ? 0.26 + this.motion() * 0.57 : Infinity
+        if (this.target && this.travel > 0.15 && this.motion() < 0.55 && this.startHop()) return
+        this.setState(this.target ? 'walk' : 'scan', this.target ? 2.6 : 0.5)
       }
     }
   }
