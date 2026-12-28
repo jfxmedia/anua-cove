@@ -752,16 +752,17 @@ extern "C" void foamPairs(Parcel* parcels, int count, int* head, int pitch,
 
 // FoamDrift.shape. Promote both samples before subtraction. As in JS,
 // round only on each Float32Array store, including between neighbours.
-static inline void limitEdge(float* x, float* z, int i, int j, double limit, double squared) {
+static inline bool limitEdge(float* x, float* z, int i, int j, double limit, double squared) {
     double a = (double)x[i] - (double)x[j];
     double b = (double)z[i] - (double)z[j];
     double length2 = a * a + b * b;
-    if (length2 <= squared) return;
+    if (length2 <= squared) return false;
     double fraction = 0.5 * (1 - limit / __builtin_sqrt(length2));
     x[i] -= fraction * a;
     z[i] -= fraction * b;
     x[j] += fraction * a;
     z[j] += fraction * b;
+    return true;
 }
 
 extern "C" void shapePaths(int w, int n, double dx, const double* depth,
@@ -770,23 +771,39 @@ extern "C" void shapePaths(int w, int n, double dx, const double* depth,
     const double limit = 0.32 * dx;
     const double squared = limit * limit;
 
-    // Preserve the JS traversal order on both axes. Start a new
-    // horizontal run on each row so its ends never form a pair.
-    for (int axis = 0; axis < 2; ++axis) {
-        const int stride = axis ? w : 1;
-        const int run = axis ? n : w;
+    // Independent rows can finish their horizontal sweeps before
+    // moving to the next row. Once a pass makes no corrections, the
+    // reverse pass would see exactly the same pairs, in reverse order.
+    for (int row = 0; row < n; row += w) {
         for (int pass = 0; pass < passes; ++pass) {
             const int sign = ((pass + reverse) & 1) ? -1 : 1;
-            for (int row = sign > 0 ? 0 : n-run; row >= 0 && row < n; row += sign*run) {
-                const int first = sign > 0 ? row+stride : row+run-1;
-                const int end = sign > 0 ? row+run : row+stride-1;
-                for (int i = first; i != end; i += sign) {
-                    const int j = i - stride;
-                    if (depth[i] <= 0.0005 || depth[j] <= 0.0005) continue;
-                    limitEdge(ax, az, i, j, limit, squared);
-                    limitEdge(bx, bz, i, j, limit, squared);
+            const int first = sign > 0 ? row+1 : row+w-1;
+            const int end = sign > 0 ? row+w : row;
+            bool changed = false;
+            for (int i = first; i != end; i += sign) {
+                if (depth[i] <= 0.0005 || depth[i-1] <= 0.0005) continue;
+                changed |= limitEdge(ax, az, i, i-1, limit, squared);
+                changed |= limitEdge(bx, bz, i, i-1, limit, squared);
+            }
+            if (!changed) break;
+        }
+    }
+    // Columns are independent too. Visit adjacent columns together
+    // for contiguous reads, retaining the original order within each.
+    const int block = passes == 1 ? w : 8;
+    for (int col = 0; col < w; col += block) {
+        const int width = w-col < block ? w-col : block;
+        for (int pass = 0; pass < passes; ++pass) {
+            const int sign = ((pass + reverse) & 1) ? -1 : 1;
+            bool changed = false;
+            for (int row = sign > 0 ? w : n-w; row >= w && row < n; row += sign*w) {
+                for (int i = row+col; i < row+col+width; ++i) {
+                    if (depth[i] <= 0.0005 || depth[i-w] <= 0.0005) continue;
+                    changed |= limitEdge(ax, az, i, i-w, limit, squared);
+                    changed |= limitEdge(bx, bz, i, i-w, limit, squared);
                 }
             }
+            if (!changed) break;
         }
     }
 }

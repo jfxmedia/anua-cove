@@ -283,15 +283,26 @@ export async function checkSwashFront(page) {
       if(k==52){
         // Sweep the local tracer across a web, its opening and a rock.
         float air=float(i)/127.;
-        value=vec4(currentFoam(.4,1.,air,1.,1.,1.,0.,0.).x,
-                   currentFoam(.4,1.,air,1.,0.,1.,0.,0.).x,
-                   currentFoam(0.,1.,air,1.,0.,0.,0.,1.));
+        value=vec4(currentFoam(.4,1.,air,1.,1.,1.,0.,0.,0.,0.).x,
+                   currentFoam(.4,1.,air,1.,0.,1.,0.,0.,0.,0.).x,
+                   currentFoam(0.,1.,air,1.,0.,0.,0.,1.,0.,0.));
       }
       if(k==53){
         float web=float(i)/127.;
-        value=vec4(currentFoam(.4,1.,1.,1.,web,0.,0.,0.).x,
-                   currentFoam(.4,1.,1.,1.,web,1.,1.,0.).x,
-                   currentFoam(0.,1.,1.,0.,web,1.,0.,1.));
+        value=vec4(currentFoam(.4,1.,1.,1.,web,0.,0.,0.,0.,0.).x,
+                   currentFoam(.4,1.,1.,1.,web,1.,1.,0.,0.,0.).x,
+                   currentFoam(0.,1.,1.,0.,web,1.,0.,1.,0.,0.));
+      }
+      if(k==54){
+        // The current's strand crosses a real opening in the draining
+        // film, then its clear centre crosses the surviving wall.
+        float w=float(i)/127.;
+        float supply=filmPacking(.26,.04,0.,0.,0.,0.,0.);
+        float gap=perforatedFilm(supply,-1.,.002).x;
+        float wall=perforatedFilm(supply,1.,.002).x;
+        value=vec4(currentFoam(.4,1.,.26,1.,1.,1.,0.,0.,gap,w).x,
+                   currentFoam(.4,1.,.26,1.,0.,1.,0.,0.,wall,w).x,
+                   currentFoam(.4,1.,.26,1.,1.,1.,0.,.9,gap,w));
       }
       if(k==51){
         // Drain the same bubble in exposed and sheltered positions.
@@ -323,7 +334,7 @@ export async function checkSwashFront(page) {
       }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 54)
+  const rows = await readProfiles(page, shader, 55)
   for (const row of rows.slice(47, 50)) {
     assert(row.some((v, i) => i % 4 === 0 && v > .25), 'missing reference rims')
     assert(row.some((v, i) => i % 4 === 1 && v > .25), 'missing reference centres')
@@ -335,6 +346,14 @@ export async function checkSwashFront(page) {
   assert(rows[51].slice(0, 4).every(x => x === 0))
   assert(rows[51].slice(-4).every(x => x > 0))
   assert(rows[51].some((x, i, row) => i % 4 === 0 && row[i + 2] > x))
+  const [freeStrand, freeOpening] = rows[52].slice(-4)
+  for (let i = 0; i < 128; i++) {
+    const [gap, wall, pile, pileHeight] = rows[54].slice(4 * i, 4 * i + 4)
+    const w = i / 127
+    assert(Math.abs(gap - (1 - w) * freeStrand) < 1e-6, 'second pattern filled a draining window at ' + w)
+    assert(Math.abs(wall - ((1 - w) * freeOpening + w)) < 1e-6, 'moving water cut through a supported wall')
+    assert(pile === pileHeight && Math.abs(pileHeight - .9) < 1e-6, 'wet rock pressure lost in the opening')
+  }
   for (let i = 0; i < 128; i++) {
     const [strand, opening, against, relief] = rows[52].slice(4 * i, 4 * i + 4)
     assert(against === relief && against >= 0 && against <= 1)
