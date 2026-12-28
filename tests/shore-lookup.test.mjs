@@ -1,0 +1,46 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { pageIndex, pages, shoreLookupGLSL, shorePagesGLSL } from '../src/shore-pages.js'
+import { compile } from '../tools/gpu-shaders.mjs'
+
+// The prepared path chooses the outer page throughout the overlap.
+// The old mask changes page halfway across. Check both masks including
+// the corners, where only the smallest edge distance matters.
+function mask(x, z, layer) {
+  const { left, south, span } = pages[layer]
+  const u = (x - left) / span, v = (z - south) / (.75 * span)
+  const t = Math.max(0, Math.min(1, Math.min(u, v, 1 - u, 1 - v) / (layer ? .012 : .043)))
+  return t * t * (3 - 2 * t)
+}
+
+test('primary survey preserves the wet edge mask across all four transitions', () => {
+  const offsets = [-.51, -.5, -.49999, -.25, 0, .25, .49999, .5, .51]
+  for (const x of [0, 13, 67.5, 68, ...offsets.flatMap(d => [20 + d, -20 - d])]) {
+    for (const z of [-30, -29.5, 0, 71.5, 72, ...offsets.flatMap(d => [-9.5 - d, 21 + d])]) {
+      const d = Math.max(Math.abs(x) - 20, -9.5 - z, z - 21)
+      const primary = d <= -.5 ? 0 : 1
+      assert.equal(mask(x, z, primary), mask(x, z, pageIndex(x, z)))
+      if (Math.abs(d) < .5) {
+        assert.equal(mask(x, z, 0), 1)
+        assert.equal(mask(x, z, 1), 1)
+      }
+    }
+  }
+})
+
+test('prepared shore reads share one blend and reserve the second tap for the overlap', () => {
+  const { fragment, textures } = compile({
+    vert: 'void main(){gl_Position=vec4(position,1.);}',
+    frag: shorePagesGLSL + shoreLookupGLSL + `
+      uniform highp sampler2DArray shoreMap;
+      void main(){
+        ShoreLookup q=shoreLookup(gl_FragCoord.xy);
+        gl_FragColor=(shoreRead(shoreMap,q,0.)+shoreRead(shoreMap,q,2.))*shoreMask(q.primary);
+      }
+    `,
+  })
+  assert.equal(textures.length, 1)
+  assert.equal(fragment.match(/textureSampleLevel\(/g).length, 2)
+  assert.match(shoreLookupGLSL, /abs\(d\)<\.5/)
+  assert.match(shoreLookupGLSL, /if\(!lookup.overlap\)return value;/)
+})

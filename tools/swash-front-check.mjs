@@ -304,11 +304,27 @@ export async function checkSwashFront(page) {
                    currentFoam(.4,1.,.26,1.,0.,1.,0.,0.,wall,w).x,
                    currentFoam(.4,1.,.26,1.,1.,1.,0.,.9,gap,w));
       }
+      if(k==55){
+        // Follow a broad cap from its centre to its shoulder. Adjacent
+        // fine bubbles and a sheltered cap should outlast it.
+        float air=.064*float(i)/127.;
+        vec4 broad=vec4(.5,.5,.4,.74);
+        vec4 shoulder=vec4(.9,.5,.144,.74);
+        vec4 fine=vec4(.5,.5,.08,.74);
+        value=vec4(heldPocket(broad,air,0.,0.).y,heldPocket(shoulder,air,0.,0.).y,
+                   heldPocket(fine,air,0.,0.).y,heldPocket(broad,air,1.,0.).y);
+      }
+      if(k==56){
+        // Sample both ends of the draining interval across the mip chain.
+        float lod=3.75*float(i)/127.;
+        vec4 cap=vec4(.5,.5,.08,.83);
+        value=vec4(heldPocket(cap,.052,1.,lod),heldPocket(cap,.002,1.,lod));
+      }
       if(k==51){
         // Drain the same bubble in exposed and sheltered positions.
         float supply=float(i)/127.;
         vec4 bead=vec4(.5,.5,.7,.46);
-        value=vec4(heldPocket(bead,supply,0.),heldPocket(bead,supply,1.));
+        value=vec4(heldPocket(bead,supply,0.,0.),heldPocket(bead,supply,1.,0.));
       }
       if(k==50){
         // At fixed lighting, only resolved large domes darken above a
@@ -334,7 +350,7 @@ export async function checkSwashFront(page) {
       }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 55)
+  const rows = await readProfiles(page, shader, 57)
   for (const row of rows.slice(47, 50)) {
     assert(row.some((v, i) => i % 4 === 0 && v > .25), 'missing reference rims')
     assert(row.some((v, i) => i % 4 === 1 && v > .25), 'missing reference centres')
@@ -346,6 +362,19 @@ export async function checkSwashFront(page) {
   assert(rows[51].slice(0, 4).every(x => x === 0))
   assert(rows[51].slice(-4).every(x => x > 0))
   assert(rows[51].some((x, i, row) => i % 4 === 0 && row[i + 2] > x))
+  const drainingCaps = rows[55]
+  for (let i = 0; i < 128; i++) {
+    const ends = rows[56].slice(4 * i, 4 * i + 4)
+    assert(ends[0] > 0 && ends[1] > 0 && ends[2] === 0 && ends[3] === 0)
+    assert.deepEqual(ends, rows[56].slice(0, 4))
+    const caps = drainingCaps.slice(4 * i, 4 * i + 4)
+    const [centre, shoulder, fine, sheltered] = caps
+    assert(Math.abs(centre - shoulder) < 1e-6)
+    if (i < 4) assert(caps.every(x => x === 0), 'residual foam in clear water')
+    if (i) assert(caps.every((x, j) => x >= drainingCaps[4 * (i - 1) + j]), 'a draining cap reappeared')
+    if (i === 53) assert(centre < .01 && fine > .12 && sheltered > .23)
+    if (i === 127) assert(caps.every(x => x > .1), 'missing supplied cap')
+  }
   const [freeStrand, freeOpening] = rows[52].slice(-4)
   for (let i = 0; i < 128; i++) {
     const [gap, wall, pile, pileHeight] = rows[54].slice(4 * i, 4 * i + 4)
