@@ -1,3 +1,4 @@
+import { createShoreBird } from './grackle.js'
 import { geometryContacts } from './geometry-contacts.js'
 import { ridgeTrees } from './ridge-trees.js'
 import { easternForest } from './eastern-forest.js'
@@ -139,6 +140,7 @@ export function createView(
   const chase = followCamera(camera, u)
   const avatar = traveler(world, env, loaded, u)
   loaded.study?.build(env, renderer, world, u)
+  const grackle = createShoreBird(world, u, colliders, env.birdPerches ?? [], swash)
   const shadows = sunShadows(world, u, compact)
   const diagnostic = new URLSearchParams(globalThis.location?.search ?? '')
   const terrainBlocks = handheld && diagnostic.has('verify') &&
@@ -279,6 +281,7 @@ export function createView(
     if (!flight) {
       boat.update(time)
       water.step(time, player, contacts)
+      grackle.step(time, player)
     }
     const afterEffects = benchmark ? performance.now() : 0
     let show
@@ -539,6 +542,7 @@ export function createView(
     dew.reset()
     boat.reset()
     contacts.reset()
+    grackle.reset()
     grit.reset()
     marks.reset()
     brush.reset()
@@ -574,6 +578,7 @@ export function createView(
     brush,
     garden,
     avatar,
+    grackle,
     shadows,
     colliders,
     water,
