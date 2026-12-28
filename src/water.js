@@ -1020,7 +1020,7 @@ void main(){
  // A bore traps air across its face. Behind it a single film opens up
  // in order of thickness. Separate white masks over the same water fill
  // one another's holes, particularly after the small bubbles disappear.
- float reliefHeight=0.,packingAir=0.,webWeight=0.;
+ float reliefHeight=0.,packingAir=0.,webWeight=0.,filmCover=0.;
  float webRank=0.,tuft=0.;
  if(beachFlow>0. && foamAmount>0.){
    float tail=threadPacking(lip,lipPacking.y);
@@ -1060,7 +1060,7 @@ void main(){
      float spent=max(1.-smoothstep(.035,.21,air),max(stretched,release)*(1.-fold))*resolvedWeb;
      float beads=smoothstep(.22,.57,.64*microFilm.g+.36*microFilm.r);
      layer*=1.-spent*(1.-beads)*.92;
-     float cover=max(layer.x,connected);
+     filmCover=max(layer.x,connected);
      packingAir=webWeight*max(air,connected);
      tuft=max(connected,layer.y);
      float height=max(frothHeight*max(layers,rush),min(.58*waterDepth,.003+.013*air+.013*fold));
@@ -1070,8 +1070,7 @@ void main(){
      float shelter=1.-.35*foot;
      vec3 scatterLight=fill*(.66+.29*tuft)+ivory*(.28+.75*tuft+.21*web)*shelter;
      white=mix(white,scatterLight,webWeight);
-     foam=mix(foam,cover*sat(foamAmount),webWeight);
-   }else foam*=1.-webWeight;
+   }
  }
  // Apply one web to the exposed tracer from every current, including
  // the river mouth. Pack it against the rock after the beach film so
@@ -1080,7 +1079,7 @@ void main(){
  float pile=eddy*sat(pressure)*sat(.38+.51*fragments+.33*mass+.19*web);
  float wetSheet=live*(1.-fresh)*smoothstep(.003,.026,column);
  vec2 movingFoam=currentFoam(foam,sat(foamAmount),max(history.g,raft.r),wetSheet,networkAir,
-                            max(speedMask,collision),sat(max(layers,impact)+bow+stirred),pile);
+                            max(speedMask,collision),sat(max(layers,impact)+bow+stirred),pile,filmCover,webWeight);
  foam=movingFoam.x;
  float packedAir=movingFoam.y;
  white+=packedAir*(.14*fill+.21*ivory);
