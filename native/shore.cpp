@@ -423,7 +423,7 @@ extern "C" int integrate(int w,int n,double dt,double dx,
 }
 
 // The same retarded wave train as surf.js. JS computes the shared clock,
-// angular frequencies and set schedule once per call, including all trig.
+// angular frequencies and manual impulse once per call, including all trig.
 // Beach inlets need only height. Specialize at compile time so the
 // optimizer can discard the wind and wave derivatives in that loop.
 template<bool full, bool cached = false>
@@ -432,8 +432,8 @@ static void sampleWaves(int count,const float* coeff,const Byte* train,const dou
     const double t=f[0], length=f[20];
     constexpr int windBands=8, waveStride=14+2*windBands;
     // Packed by waveClock in surf.js and writeSetClock in sets.js.
-    constexpr int sets=21+4*windBands, manual=sets+9;
-    const int end=f[manual+2] ? manual+3 : manual;
+    constexpr int manual=21+4*windBands+9;
+    const double amplitude=f[manual+2];
     for(int j=0;j<count;++j,coeff+=waveStride,dst+=stride){
         const double shape=coeff[11];
         const double* fixed=cached ? pre+8*j : nullptr;
@@ -482,44 +482,40 @@ static void sampleWaves(int count,const float* coeff,const Byte* train,const dou
         gain*=1+.12*smooth(-.24,.04,stage)-(.53-.38*climb)*smooth(.08,.73,stage);
         const double roll=gain*(broad+(lip-broad)*shape);
         double surge=0, spent=0, trainWeight=1, trainRate=0;
-        // Three natural arrivals, then the optional player swell.
-        for(int at=sets;at<end;at+=3){
-            const bool big=at>=manual;
-            const double age=tau+.067*m-f[at];
-            if(absd(age)>5.1 || !f[at+2])continue;
-            const double broken=big?(cached?fixed[3]:smooth(.3,1,shape)):0;
-            const double front=(cached?fixed[4]:3.25-.75*shape)*f[at+1];
-            const double tail=(4.36+.72*broken)*f[at+1];
+        const double age=tau+.067*m-f[manual];
+        if(amplitude>0 && absd(age)<=5.1){
+            const double broken=cached?fixed[3]:smooth(.3,1,shape);
+            const double front=cached?fixed[4]:3.25-.75*shape;
+            const double tail=4.36+.72*broken;
             // Replace a coincident small roller and its rise as in sets.js.
             const double extent=age<0?front:tail;
             const double phase=absd(age)/extent;
             if(phase<.86){
                 const double p=hi(0,(phase-.52)/.34);
-                const double load=smooth(0,.2,f[at+2]);
+                const double load=smooth(0,.2,amplitude);
                 const double keep=1-load*(1-p*p*(3-2*p));
                 const double change=load*6*p*(1-p)*(age<0?-1:1)/(.34*extent);
-                trainRate=trainRate*keep+trainWeight*change;
-                trainWeight*=keep;
+                trainRate=change;
+                trainWeight=keep;
             }
-            const double q=big?.3+.1*broken:.44-.09*shape;
-            const double shoulder=(big?.25:.2)*(5.1-front);
+            const double q=.3+.1*broken;
+            const double shoulder=.25*(5.1-front);
             const double width=age<0?front+shoulder/q:tail;
             const double u=age/width;
             const double pitch=cached?fixed[2]:smooth(.44,.81,shape)*(1-smooth(.87,1,shape));
-            const double lead=q*front*(big?.41:.32)*pitch;
+            const double lead=q*front*.41*pitch;
             const double widthIn=q*front-lead,widthOut=q*tail+lead+shoulder;
             const double spread=.52*broken*widthOut;
             const double peak=1-spread/(widthIn+widthOut+spread);
             const double side=age< -lead?widthIn:widthOut+spread;
             const double v=(age+lead)/side;
             const double x=hi(0,1-v*v),y=hi(0,1-u*u);
-            const double scale=(f[at+2]*(1-.42*broken)*(.88+.16*shape)*(.98+.109*n))/(1-q);
+            const double scale=(amplitude*(1-.42*broken)*(.88+.16*shape)*(.98+.109*n))/(1-q);
             rate+=scale*6*(q*u*y*y/width-peak*v*x*x/side);
-            const double pulseHeight=scale*(peak*x*x*x-q*y*y*y);
-            surge+=pulseHeight;
-            if(coeff[17]>0 && pulseHeight>.012){
+            surge=scale*(peak*x*x*x-q*y*y*y);
+            if(coeff[17]>0 && surge>.012){
                 const double back=(age+coeff[17])/(tail*q);
-                spent=hi(spent,smooth(.08,.68,back)*smooth(.012,.09,pulseHeight));
+                spent=smooth(.08,.68,back)*smooth(.012,.09,surge);
             }
         }
         rate+=gain*(slope-128)*trainWeight/140+roll*trainRate;

@@ -545,7 +545,19 @@ export class TidePool {
           smooth(0.002, 0.045, d) *
           clamp(0.29 * max(0, closing) + 0.106 * abs(curl) + (0.46 * speed) / sqrt(9.81 * d) - 0.17)
         const shear = (this.shear[i] = max(turbulence, this.shear[i] * retainShear))
+        // Currents wrap flooded ledges and break at their feet on any
+        // coast. On an open bed require a rising compression or a tight
+        // turn in a wet channel. A sliding sheet carries old foam away.
         let rate = 2.23 * turbulence + 0.57 * shear
+        if (rate > 0) {
+          const ledge = solid[i] || solid[i - 1] || solid[i + 1] || solid[i - w] || solid[i + w]
+          if (ledge) rate *= smooth(0.01, 0.25, max(0, closing) + abs(curl))
+          else {
+            const squeeze = smooth(0.01, 0.09, rise) * smooth(0.65, 3.5, closing)
+            const turn = smooth(0.045, 0.095, d) * smooth(0.08, 0.78, abs(curl))
+            rate *= max(squeeze, turn)
+          }
+        }
         if (sand) {
           // A compression can climb the bed or spill over a low ledge.
           // Drainage alone cannot renew air.
@@ -571,10 +583,9 @@ export class TidePool {
               this.contacts[count++] = rolling ? ~contactAxis : contactAxis
             }
           }
-          // Only the collapse supplies new air. In a stretching sheet,
-          // bubbles burst as their walls thin. Use positive divergence
-          // to drain the film without whitening the returning current.
-          rate = 13 * fold
+          // A collapsing lip may carry more air than the local churn.
+          // Count their common supply just once.
+          rate = max(rate, 13 * fold)
           if (rise > 0.004 && d > 0.003 && d < 0.055 && weight[i] > 0 &&
               (c[i] > 0.024 || this.drift.film[i] > 0.024)) {
             this.drift.packLip(this, i, rise, dt, closing)

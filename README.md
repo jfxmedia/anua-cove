@@ -72,7 +72,7 @@ This is a surface model. The paths are precomputed, and the wave history control
 
 From the western rocks, head into the water to the right of the slanted boulder. From the trail, pass the main boulder on its left. At chest depth the traveler treads water. Push forward for a head-up breaststroke. Press **V** to see the hands gather, heels draw up and legs whip together. Release movement to tread in place while the current carries you. On touch screens the up arrow changes to a down arrow. Tap it or press **Space** to submerge. Look down or up as you swim to steer vertically. Press again to surface or stop swimming for a few seconds to float up. In first person, look up to see the sky refract through the waves.
 
-The larger swell arrives at irregular intervals, roughly once a minute. Look at the western shelf as it washes over the low stones. After the crest, water stays in hollows as the surrounding sand drains.
+Each visit starts with a fresh sea. Small incoming crests are usually a few seconds apart. Watch them split at the western shelf. Water stays in hollows as the surrounding sand drains. Where currents turn around ledges or collide, foam gathers in a web that opens as the water slows.
 
 ![Morning glints at the edge of the cove](docs/swim/shore/sparkles.png)
 
@@ -183,7 +183,7 @@ On a phone held upright, tap the gear, then the rotating phone icon. Hold the ph
 | Run the measured route | B | **Coast walk → Run** in settings |
 | Hide or restore the interface | H | Fullscreen icon keeps the touch controls available |
 
-Each big wave has a 12-second cycle. While a swell is in motion, another press leaves it alone and queues nothing. A large natural set already arriving can also keep the control busy for a few seconds.
+The big wave control sends one swell into the regular surf. It takes 12 seconds to complete. Pressing again during that time leaves the wave alone and queues nothing. The island benchmark also uses this control for its Big wave section.
 
 Press **V** or tap the eye to watch the traveler. Face a boulder within arm’s reach and press jump once. He steps onto a low shelf, braces both hands on a taller ledge or climbs a tall face in stages. Let go of forward movement to stop at the top. Turn away to jump normally. [How rock climbing works](docs/TRAVELER.md#rock-climbing)
 

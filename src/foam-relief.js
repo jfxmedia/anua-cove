@@ -71,6 +71,16 @@ vec2 capOpacity(float wall,float rim,float sharedFilm,float windowCover){
  float base=max(0.,wall-rim)/max(.00001,1.-rim);
  return vec2(mix(wall,base,sharedFilm),rim);
 }
+// Let a loose sheet open between strands while leaving the stacked
+// lip and fresh wake intact. Only exposed air can pile against a rock.
+// Return visible coverage and the compressed fraction used for relief.
+vec2 currentFoam(float foam,float amount,float air,float reach,float network,float motion,float occupied,float pile){
+ float supplied=reach*smoothstep(.025,.26,air);
+ float weight=.72*supplied*motion*(1.-occupied);
+ float web=max(foam*(.30+.70*network),amount*network);
+ float held=supplied*pile;
+ return vec2(max(mix(foam,web,weight),amount*held),held);
+}
 // Compare cap radius to the capillary length of water (~2.7 mm).
 // The baked height is radius * profile / 2, in units of 7 mm. Compare
 // in height space so nearly vertical walls cannot divide by zero.

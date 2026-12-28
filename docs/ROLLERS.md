@@ -22,12 +22,14 @@ The [saved NOAA records](rollers/oahu.json) cover 30 October through 14 December
 ## How the motion works
 
 1. A low-amplitude, 11.34 s swell and weaker 7.15 s and 4.53 s waves run through the terrain and rock scattering calculation. The longest component has a 2.9 cm input amplitude. Several small waves can ride the same gradual rise and fall.
-2. A separate seeded sequence contains 350 small rollers in 1,149 seconds. A wave’s size and spacing depend partly on its neighbors. Some sets build, others fade, and occasional lulls let the backwash clear. The underlying sequence joins continuously. Swell, wind and lateral changes continue across that join. Replaying from the same time gives the same conditions.
-3. [The wave bake](../tools/rollers.mjs) solves for arrival time through the cove using local water depth, finite-depth dispersion and rock barriers. The water draws down ahead of each crest and stays elevated behind it. The trough balances the integrated area of both sides of the wave. [Large sets](../src/sets.js) also draw water from ahead to sustain the trailing shoulder. Side-to-side variation gives sections of a crest different arrival times and breaking strengths.
+2. The [incident sea](../src/incident-sea.js) varies frequency and amplitude smoothly around a random starting phase. The 48 Hz field covers 1,149 seconds. Its phase closes across the wrap. Wind, swell and lateral variation keep advancing independently. The game draws one seed on load. Use `?verify` for the same sea across runs.
+3. [The wave bake](../tools/rollers.mjs) solves for arrival time through the cove using local depth, finite-depth dispersion and rock barriers. The game generates the fourth texture section during loading. The shallow profile has a steep front and a longer shoulder. The incoming sea has zero mean displacement before quantization. A [player wave](../src/sets.js) draws water from ahead to sustain its trailing shoulder.
 4. [Surface calculations](../src/surf.js) on the CPU and GPU use the same texture. Its four sections store two sets of wave coefficients, a travel-time and shoaling map, and the wave sequence. Foam and spray depend on the advancing face, water depth and local obstruction. The same water reaches the sand, caustics, footprints, rock wetting and [west pool](TIDE-POOL.md).
 5. I lowered the sand sill at the west inlet by up to 7.9 cm, leaving the rock meshes in place. I rebuilt the wave map and lighting data. At 4.5 s on High the inlet had 2.8 cm of water, while the hollow held 16.3 cm. Both grids still produced recirculation and transported foam through the inlet in both directions over [90 seconds](pool/flow.json).
 
-## What changed in numbers
+## Earlier roller measurements
+
+The comparisons below use the historical fixed wave train. Current timing and foam checks are in [the island surf guide](ISLAND-SURF.md).
 
 The [study](../tools/roller-study.mjs) samples each location 60 times per simulated second for three minutes. The table compares the standard deviation of surface elevation in the [preceding public release](rollers/previous.json) and this build. It includes all base wave components and excludes local impact ripples. Values use the same metre-based coordinates on both builds.
 

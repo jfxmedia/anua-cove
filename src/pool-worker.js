@@ -29,7 +29,7 @@ export function poolWorker(pool, factory, module, coeff, train) {
     // Copy the immutable inlet once. Never structured-clone a Wasm subarray.
     const mouth = pool.mouth.map(({ i, angle, relax, factor }) => ({ i, angle, relax, factor }))
     worker.postMessage({
-      module, grid: { w, h, dx, dt, stride, axes, bounds, weight, mouth },
+      module, grid: { w, h, dx, dt, stride, axes, bounds, weight, mouth, solid: pool.solid.slice() },
       bed: pool.model.bed.slice(), coeff: coeff.slice(), train: train.slice(), frameSize: waveFrameLength,
     })
   } catch {

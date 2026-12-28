@@ -48,9 +48,10 @@ test('a breaker reverses the outlet without stopping the upper current or losing
   const lower = [],
     upper = [],
     mixed = []
-  for (let i = 0; i <= 1040; i++) {
+  // Allow several ordinary fronts to reach the outlet after spin-up.
+  for (let i = 0; i <= 1280; i++) {
     stream.advance(i / 40)
-    if (i < 640 || i > 960) continue
+    if (i < 640) continue
     lower.push(stream.sample(m.v, section(0.1), 0.1))
     upper.push(stream.sample(m.v, section(7.4), 7.4))
     mixed.push(stream.sample(m.c, section(-1.12), -1.12))

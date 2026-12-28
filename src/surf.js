@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { incidentSea } from './incident-sea.js'
 import { offshoreWind } from './sea-wind.js'
 import { islandWaves, outerWave, islandWaveGLSL, islandOffset, fieldWidth } from './island-waves.js'
 import { channelBounds } from './spring-layout.js'
@@ -37,14 +38,21 @@ const delays = new Uint8Array(w * h)
 // alpha lane of the temporal atlas. Keep the CPU train contiguous with
 // one wrap sample, so every interpolation can read its next neighbour.
 const pulses = new Uint8Array(4 * (trainLength + 1))
-function packTrain(bytes) {
+function packTrain(bytes, seed) {
   const n = trainLength
-  const lip = (j) => {
-    const i = (j + n) % n
-    return bytes[9 * w * h + 3 * (i + Math.floor(i / train.stride)) + 1] - 128
+  if (bytes.length === w * h * 9) incidentSea(pulses, seed)
+  else {
+    // Historical wave inputs for repeatable comparisons of the solver.
+    for (let j = 0; j < n; j++) {
+      const i = 9 * w * h + 3 * (j + Math.floor(j / train.stride))
+      pulses[4 * j] = bytes[i]
+      pulses[4 * j + 1] = bytes[i + 1]
+      pulses[4 * j + 2] = bytes[i + 2]
+    }
   }
+  const lip = (j) => pulses[4 * ((j + n) % n) + 1] - 128
   // Cross-fade successive incident heights in the trough, across the
-  // periodic seam too. The atlas starts on a crest, not a zero crossing.
+  // periodic seam too. The first sample can fall anywhere on a crest.
   const peaks = []
   // The rounded samples can form a short plateau partway up a face.
   // Take one maximum per positive excursion, starting in a trough.
@@ -69,23 +77,19 @@ function packTrain(bytes) {
       envelope[j % n] = Math.round(start + (end - start) * smooth(0.32, 0.64, (j - a) / (b - a)))
     }
   }
-  for (let j = 0; j < n; j++) {
-    const i = 9 * w * h + 3 * (j + Math.floor(j / train.stride))
-    pulses[4 * j] = bytes[i]
-    pulses[4 * j + 1] = bytes[i + 1]
-    pulses[4 * j + 2] = bytes[i + 2]
-    pulses[4 * j + 3] = envelope[j]
-  }
+  for (let j = 0; j < n; j++) pulses[4 * j + 3] = envelope[j]
   pulses.copyWithin(4 * n, 0, 4)
 }
-let survey, fieldRevision = 0
-export function setSwellField(bytes) {
-  if (bytes && bytes.length !== w * h * 12) throw Error('Incorrect swell field size')
-  if (field !== bytes) fieldRevision++
+let survey, seaSeed, fieldRevision = 0
+export function setSwellField(bytes, seed = train.seed) {
+  if (bytes && bytes.length !== w * h * 9 && bytes.length !== w * h * 12) throw Error('Incorrect swell field size')
+  if (field !== bytes || seed !== seaSeed) fieldRevision++
   field = bytes
-  if (!bytes || survey === bytes) return
+  if (!bytes || (survey === bytes && seed === seaSeed)) return
+  packTrain(bytes, seed)
+  seaSeed = seed
+  if (survey === bytes) return
   survey = bytes
-  packTrain(bytes)
   for (let i = 0; i < w; i++) {
     const x = seaGrid.x + (i + 0.5) * dx
     let supply = 0
@@ -99,23 +103,23 @@ export function setSwellField(bytes) {
     }
   }
 }
-export function installWaves(texture) {
+export function installWaves(texture, seed) {
   const im = texture.image
-  if (im.width !== w || im.height !== h * 4) throw Error('Wrong wave atlas')
+  if (im.width !== w || (im.height !== h * 3 && im.height !== h * 4)) throw Error('Wrong wave atlas')
   const canvas = document.createElement('canvas')
   canvas.width = w
-  canvas.height = im.height
+  canvas.height = h * 3
   const ctx = canvas.getContext('2d')
   ctx.drawImage(im, 0, 0)
-  const data = ctx.getImageData(0, 0, w, h * 4).data
-  const b = new Uint8Array(w * h * 12)
+  const data = ctx.getImageData(0, 0, w, h * 3).data
+  const b = new Uint8Array(w * h * 9)
   for (let j = 0, i = 0; j < b.length; j += 3, i += 4) {
     b[j] = data[i]
     b[j + 1] = data[i + 1]
     b[j + 2] = data[i + 2]
   }
   canvas.width = canvas.height = 1
-  setSwellField(b)
+  setSwellField(b, seed)
   if (fieldWidth !== w) throw Error('Wrong island wave width')
   const packed = new Uint8Array(w * (4 * h + w) * 4)
   packed.set(data)
@@ -124,7 +128,7 @@ export function installWaves(texture) {
     packed[4 * i + 3] = heights[i]
     packed[4 * (i + w * h) + 3] = delays[i]
   }
-  packed.set(islandWaves(), data.length)
+  packed.set(islandWaves(), 16 * w * h)
   const map = new T.DataTexture(packed, w, 4 * h + w)
   map.minFilter = map.magFilter = T.LinearFilter
   map.needsUpdate = true
@@ -169,7 +173,7 @@ function interp(i, u, v) {
 // pairs occupy 6–9, with the remaining pairs following the chart.
 const windIndex = (i) => (i < 2 ? 6 : 14) + 2 * i
 export const waveStride = windIndex(shortBands.length)
-// The fixed clock ends with wind. Append three natural sets and one manual set.
+// Keep the final player impulse at the same offset in worker and native frames.
 const setOffset = 21 + windClock.length
 export const waveFrameLength = setOffset + 4 * 3
 function surveyAt(a, k, u, v) {
@@ -273,8 +277,7 @@ export function seaLevel(coeff, t, extra) {
     part = stamp - whole,
     k = pulseIndex(whole)
   const incident = (gain * (pulses[k + 3] + part * (pulses[k + 7] - pulses[k + 3]))) / 1024
-  // A higher bank can still be reached by a rare long set, whose
-  // independent clock and supply delay are unchanged below.
+  // A player swell can still carry water across a higher bank.
   const lag = coeff[16] <= -0.079
     ? 0
     : coeff[17] * (1 - smooth(0.92 * incident, 1.14 * incident + 0.005, coeff[16] - y))

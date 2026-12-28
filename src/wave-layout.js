@@ -57,7 +57,7 @@ function windSea(significantHeight, peakPeriod, depth) {
   return bins
 }
 export const shortBands = windSea(0.08, 1.8, 1.2)
-// Temporal data in the last quarter of the wave texture. The last
+// Runtime wave train after the three static coastal maps. The last
 // column of each line is also the first sample of the next line.
 export const train = {
   rate: 48,
