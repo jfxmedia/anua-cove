@@ -4,6 +4,7 @@ import * as T from 'three'
 import { tilePlan } from '../gpu/tiles.js'
 import { changedBlocks, instanceBatches } from '../gpu/instances.js'
 import { sceneryVisibility } from '../src/visibility.js'
+import { makeSurface } from '../src/surfaces.js'
 import { shaderKey } from '../gpu/layout.js'
 import { materialPipelines } from '../gpu/pipelines.js'
 import { timestamps } from '../gpu/timing.js'
@@ -245,6 +246,31 @@ test('Shader translation tracks exact active bindings, per-stage limits and matr
   assert.match(program.fragment, /texture_2d_array/)
   assert(!program.vertex.includes('img_shore'))
   assert(!program.fragment.includes('img_other'))
+})
+
+test('leaves retain cutouts, lighting and contact without binding wet surface inputs', () => {
+  function surface(id, flags, multisample) {
+    const m = makeSurface({ multisample: { value: multisample } }, { [id + '-n']: {} }, id, flags)
+    return compile({ defines: m.defines, vert: m.vertexShader, frag: m.fragmentShader })
+  }
+  const wet = ['shoreMap', 'skyMap', 'twilightMap', 'causticMap', 'sandReflection']
+  for (const msaa of [true, false]) {
+    const leaf = surface('blade', ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'BLADE', 'FLEX'], msaa)
+    const textures = leaf.textures.map(t => t.name)
+    for (const name of ['albedo', 'normalTex', 'shadowTex', 'movingTex', 'rotations', 'grit'])
+      assert(textures.includes(name), name)
+    assert.deepEqual(textures.filter(name => wet.includes(name)), [])
+    for (const name of ['focus', 'multisample']) assert(leaf.uniforms.some(u => u.name === name), name)
+    // Three 256-byte blocks, even for the flexible, normal-mapped undergrowth.
+    assert(leaf.slots * 16 <= 768)
+    assert.equal(leaf.mirrorVariant, true)
+    assert.doesNotMatch(leaf.fragment, /textureSampleCompare\(/)
+    assert.match(leaf.fragment, /textureSampleCompareLevel\(img_shadowTex,/)
+    assert.match(leaf.fragment, /textureSampleCompareLevel\(img_movingTex,/)
+    assert.match(leaf.fragment, /fwidth\([\s\S]*discard/)
+  }
+  const sand = surface('sand', ['GROUND', 'LOCAL_COLOR'], true)
+  for (const name of wet) assert(sand.textures.some(t => t.name === name), name)
 })
 
 test('GPU timestamp collection stays disabled on unsupported adapters', () => {

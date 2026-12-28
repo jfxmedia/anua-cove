@@ -50,7 +50,7 @@ const cutout =
 const needsUV = `!defined(SUN_PASS) || ${cutout} || defined(MUSA)`
 const vert =
   probeVertex +
-  '\n#ifndef SUN_PASS\n' +
+  '\n#if !defined(SUN_PASS) && !defined(FOLIAGE)\n' +
   wavesGLSL +
   waveletGLSL +
   '\n#endif\n' +
@@ -80,7 +80,9 @@ vec4 floorVertex(mat4 placement, vec3 vertex, vec3 eye){
 uniform float t;
 #endif
 #ifndef SUN_PASS
+#ifndef FOLIAGE
 varying float seaLine;
+#endif
 uniform bool reflected;
 #endif
 #if ${rangeFade}
@@ -244,9 +246,11 @@ void main(){
 const frag =
   first +
   fadeGLSL +
+  '\n#ifndef FOLIAGE\n' +
   reflectionGLSL +
   materialLightGLSL +
   receiveGLSL +
+  '\n#endif\n' +
   saturationGLSL +
   '\n#if defined(RUNOFF) || defined(GROUND)\n' +
   wavesGLSL +
@@ -257,18 +261,25 @@ const frag =
   flashFieldGLSL +
   '\n#endif\n' +
   `
+#ifndef FOLIAGE
 varying float seaLine;
+#endif
 varying vec3 pos,norm,tint;
 varying vec2 coord;
 varying vec4 roomLight;
 varying vec3 bounceEnergy,bounceAxis;
 uniform float bounceKey;
+#ifndef FOLIAGE
 uniform sampler2D sandReflection;
 uniform int mirrorDetail;
 uniform float legLine;
 uniform mat4 mirrorVP;
+#endif
 uniform bool multisample;
-uniform vec4 focus, soles;
+uniform vec4 focus;
+#ifndef FOLIAGE
+uniform vec4 soles;
+#endif
 uniform sampler2D albedo,normalTex,armTex,earth,earthN,strata,strataN;
 #if defined(STONE) || defined(PEBBLE) || defined(LIMESTONE)
 uniform sampler2D intertidal;
@@ -306,8 +317,12 @@ void main(){
  vec3 base;
  float film=0.,subsurface=0.,glaze=0.;
  float alpha=1.,rough=.74,ao=1.,wet=0.,occ=1.,spec=.036;
- vec4 coast=beach(pos.xz);
- float detail=texture2D(grit,pos.xz*.157).r;
+ // Leaves have no coastal film. Keep the shore and sky textures out
+ // of their bind groups, including for the mirrored scenery pass.
+ #ifndef FOLIAGE
+  vec4 coast=beach(pos.xz);
+  float detail=texture2D(grit,pos.xz*.157).r;
+ #endif
  #ifdef GROUND
 ${groundShader}
  #elif defined(LIMESTONE)
@@ -905,7 +920,9 @@ ${groundShader}
  #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)
   col*=exp(-max(.0,seaLine-pos.y)*vec3(.255,.094,.061));
  #endif
- vec3 indirectPart=base*fill;
+ #ifndef FOLIAGE
+  vec3 indirectPart=base*fill;
+ #endif
  float grazing=1.-sat(dot(n,v));
  #ifdef FOLIAGE
    // Thin tissue scatters some green and yellow light toward the eye.
@@ -921,7 +938,6 @@ ${groundShader}
    float backSky=sat(.53-.47*geometric.y-.59*direction);
    leafFill+=transmission*ambient*backSky*(.091+.31*openSky)*ao*access;
    col+=leafFill;
-   indirectPart+=leafFill;
    vec3 leafRay=reflect(-v,n);
    float gap=sat(.12+.88*openSky+dot(leafRay.xz,roomLight.gb)*1.49);
    float sheen=(.012+.115*pow(grazing,4.))*(.16+.84*max(0.,leafRay.y));
@@ -942,6 +958,7 @@ ${groundShader}
    #endif
  #endif
  col+=direct*sh*ggx(n,v,rough,spec)*(.74-.32*film)*(1.-.93*subsurface);
+ #ifndef FOLIAGE
  if(film>.014){
   vec3 refl=reflect(-v,n);
   float skyAccess=sat(.06+.94*openSky+dot(refl.xz,roomLight.gb));
@@ -982,10 +999,11 @@ ${groundShader}
  if(advancedLight&&!reflected){
   // Keep the leaf coverage output intact for MSAA. Other surfaces get
   // an estimate of how much light should respond to local occlusion.
-  #if !defined(FOLIAGE) && !defined(SWARD)
+  #ifndef SWARD
    alpha=.80*indirectRatio(indirectPart,col);
   #endif
  }
+ #endif
  if(reflected)alpha=1./(1.+8.*gl_FragCoord.w);
  gl_FragColor=vec4(storeLight(mist(col,pos)),alpha);
 }`
