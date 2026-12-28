@@ -702,3 +702,33 @@ In a separate nine-stop replay, refresh every Fast turns step and every
 other step elsewhere. Include startup, settling and cuts. Both scenes
 produced identical instance masks, 2,530,909 draw spans and 64,999 GPU
 copy plans. These CPU replays exclude rendering and presentation.
+
+### Plant ranges and moving shadow selection
+
+In the eye, reflection and sun views, evaluate the farthest corner of a
+box against each plane directly. Preserve Three r187's dot product order
+and keep boxes touching a plane. Test the squared distance from the
+anchor to the closest point on the wind bounds before applying contact
+motion. Keep the shadow sweep, mirror cutoff and all fade radii. A custom
+box filter must still be able to split a fully visible group.
+
+Compare two copies of the island with the same cameras, light and active
+plant contacts, using `254d1b5` as the control. Vary which scene runs
+first by step and reverse the order for the second measured lap. Use the
+portrait aspect, adaptive mirror schedule and settling periods above.
+At 60 simulation steps per second, measure 960 steps per stop after a
+warmup lap. Sum the CPU visibility preparation times across scheduled
+passes before taking P95. Moving shadow time is included in the total.
+
+| Stop | Visibility P95 ms before → after | Moving shadow selection P95 ms before → after |
+| --- | ---: | ---: |
+| Fast turns | 6.75 → 5.00 | 2.08 → 1.57 |
+| Brush | 6.45 → 5.06 | 1.93 → 1.51 |
+| Jungle sprint | 5.33 → 4.33 | 1.30 → 1.05 |
+
+Across these three stops, visibility P95 fell from 6.44 to 5.01 ms.
+Including warmup, settling and startup, the two scenes matched on
+instance masks, 5,903,093 draw spans and 176,002 copy plans. A separate
+16:9 replay with Full ranges at 30 Hz matched all nine stops, including
+3,133,800 spans. The replays omit water solves, receiver probes, GPU
+execution and presentation.

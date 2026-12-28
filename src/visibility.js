@@ -5,6 +5,29 @@ import * as T from 'three'
 import { stoneCore, vegetationOcclusion } from './occlusion.js'
 import { changedItems } from './dynamic-attributes.js'
 const matrix = new T.Matrix4()
+
+// A moving shadow, reflection and eye pass can each visit thousands of
+// plant boxes. Evaluate Three's farthest corner directly, without writing
+// a temporary vector for every plane. Keep Plane.distanceToPoint's order
+// and its strict comparison so a box touching the plane still survives.
+class SceneryFrustum extends T.Frustum {
+  intersectsBox({ min, max }) {
+    for (let i = 0; i < 6; i++) {
+      const { normal: n, constant } = this.planes[i]
+      if (n.x * (n.x > 0 ? max.x : min.x) +
+          n.y * (n.y > 0 ? max.y : min.y) +
+          n.z * (n.z > 0 ? max.z : min.z) + constant < 0) return false
+    }
+    return true
+  }
+}
+
+// Custom filters can exclude children even inside all six planes.
+function plainFrustum(view) {
+  return view instanceof T.Frustum && (view.intersectsBox === T.Frustum.prototype.intersectsBox ||
+    view.intersectsBox === SceneryFrustum.prototype.intersectsBox)
+}
+
 export function viewVolume(camera, out = new T.Frustum()) {
   return out.setFromProjectionMatrix(
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
@@ -328,6 +351,15 @@ function crossesEdge(box, planes) {
   return false
 }
 
+// Same closest point as clamping the anchor to the box. The squared
+// radius is shared by the entire batch for this pass.
+function inRange({ min, max }, origin, radius2) {
+  const x = Math.max(0, min.x - origin.x, origin.x - max.x)
+  const y = Math.max(0, min.y - origin.y, origin.y - max.y)
+  const z = Math.max(0, min.z - origin.z, origin.z - max.z)
+  return x * x + y * y + z * z <= radius2
+}
+
 function farthestSquared(box, origin) {
   const x = Math.max(origin.x - box.min.x, box.max.x - origin.x)
   const y = Math.max(origin.y - box.min.y, box.max.y - origin.y)
@@ -411,8 +443,7 @@ function spatialTiles(mesh, geometry, src, tiles, size, whole) {
       geometry.setDrawRange(0, 0)
       return geometry
     }
-    const simple = !extra && frustum instanceof T.Frustum &&
-      frustum.intersectsBox === T.Frustum.prototype.intersectsBox
+    const simple = !extra && plainFrustum(frustum)
     const nested = layer === 0 && !extra && frustum?.containsTiles
     selected.fill(0)
     for (const cell of blocks) {
@@ -509,8 +540,7 @@ function residentTiles(mesh, geometry, src, tiles, groupScenery, size, capacity)
     }
     // A full cell can skip testing its tiles. Custom volume filters must
     // explicitly certify the entire block, including range and LOD.
-    const simple = layer === 0 && !extra && frustum instanceof T.Frustum &&
-      frustum.intersectsBox === T.Frustum.prototype.intersectsBox
+    const simple = layer === 0 && !extra && plainFrustum(frustum)
     const nested = layer === 0 && !extra && frustum?.containsTiles
     for (let i = 0; i < tiles.length;) {
       const block = blocks[i]
@@ -747,9 +777,9 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
   const blockers = occlude && multiDraw && !terrainBlocks ? vegetationOcclusion() : null
   const jobs = [[], [], [], []],
     disposers = []
-  const eye = new T.Frustum(),
-    sun = new T.Frustum(),
-    mirror = new T.Frustum()
+  const eye = new SceneryFrustum(),
+    sun = new SceneryFrustum(),
+    mirror = new SceneryFrustum()
   const all = { intersectsBox: () => true }
   const allFine = { intersectsBox: (b) => b.distant === false }
   const origin = new T.Vector3()
@@ -820,8 +850,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       const terrain = {
         tilePlanes() {
           const view = this.volume
-          if (!mixed && (view === eye || view === mirror) &&
-              view.intersectsBox === T.Frustum.prototype.intersectsBox) return view.planes
+          if (!mixed && (view === eye || view === mirror) && plainFrustum(view)) return view.planes
         },
         // All rows in a block have the same distant flag. The parent
         // has already passed that test and the eye-frustum intersection.
@@ -888,11 +917,11 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       fades.push(mesh.userData.fadeSphere)
       const distant = {
         tilePlanes(b) {
-          if ((this.volume === eye || this.volume === mirror) && b.distanceToPoint(origin) > mesh.userData.minRange)
-            return this.volume.planes
+          const view = this.volume
+          if ((view === eye || view === mirror) && plainFrustum(view) &&
+              b.distanceToPoint(origin) > mesh.userData.minRange) return view.planes
         },
-        containsTiles: b => distant.volume === eye && b.distanceToPoint(origin) > mesh.userData.minRange &&
-          !crossesEdge(b, eye.planes),
+        containsTiles: b => distant.volume === eye && distant.tilePlanes(b) && !crossesEdge(b, eye.planes),
         intersectsBox(box) {
           if (!distant.volume.intersectsBox(box)) return false
           return farthestSquared(box, origin) > mesh.userData.minRange ** 2
@@ -911,7 +940,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
         fades.push(mesh.userData.fadeSphere)
       }
       const activate = job
-      const bounds = new T.Sphere(origin, reach)
+      let radius2 = reach * reach
       const smallCaster = flags.GRASS || flags.BLOOM || id === 'blade'
       // Only shorten beds with a continuous rest-space fade. Preserve
       // tall silhouettes, paired canopy LODs and all contact geometry.
@@ -922,8 +951,8 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       const occludeBed = blockers && mesh.isInstancedMesh && flags.FOLIAGE
       const nearby = {
         containsWord(b) {
-          if (nearby.volume !== eye || !reduced || !blockers || crossesEdge(b, eye.planes)) return false
-          return farthestSquared(b, origin) < bounds.radius ** 2
+          if (nearby.volume !== eye || !reduced || !blockers || !plainFrustum(eye) || crossesEdge(b, eye.planes)) return false
+          return farthestSquared(b, origin) < radius2
         },
         refine(box) {
           // Keep the complete parent through a touch or settling spring.
@@ -932,14 +961,16 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
         },
         intersectsBox(b) {
           // The shader fades from rest coordinates in all passes.
-          if (!bounds.intersectsBox(b.wind ?? b)) return false
-          const swept = b.wind && activeContact && contact.intersectsBox(b.pivots ?? b)
-          const box = swept ? b : (b.wind ?? b)
-          if (!nearby.volume.intersectsBox(box)) return false
-          if (!occludeBed || !reduced || nearby.volume !== eye) return true
+          const wind = b.wind, rest = wind ?? b
+          if (!inRange(rest, origin, radius2)) return false
+          const swept = activeContact && wind && contact.intersectsBox(b.pivots ?? b)
+          const box = swept ? b : rest
+          if (nearby.volume !== eye) return nearby.volume.intersectsBox(box)
+          if (!eye.intersectsBox(box)) return false
+          if (!occludeBed || !reduced) return true
           // Group bounds lack individual pivots. Descend through them
           // whenever a soft plant might be moving or settling.
-          if (swept || (flags.SOFT && activeContact && !b.wind)) return true
+          if (swept || (flags.SOFT && activeContact && !wind)) return true
           return !blockers.hidden(box)
         },
       }
@@ -956,7 +987,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
             end = Math.min(reach, short + 3 / Math.max(0.08, light.y))
           }
         }
-        bounds.radius = end
+        radius2 = end * end
         if (mesh.userData.fadeSphere && !mesh.userData.minRange) mesh.userData.fadeSphere.w = end
         nearby.volume = volume
         // Fixed shadow caches and startup buffers must stay independent
@@ -966,8 +997,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     }
     if (understory.has(id)) {
       const activate = job
-      const close = new T.Sphere(origin, 6)
-      const bank = { intersectsBox: (b) => close.intersectsBox(b) && mirror.intersectsBox(b) }
+      const bank = { intersectsBox: (b) => inRange(b, origin, 6 ** 2) && mirror.intersectsBox(b) }
       job = (volume, layer) => activate(reduced && layer === 2 && volume !== all ? bank : volume, layer)
     }
     for (let i = 0; i < 4; i++) if (mesh.layers.isEnabled(i)) jobs[i].push(job)

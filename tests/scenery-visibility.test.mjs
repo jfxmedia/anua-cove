@@ -3,6 +3,69 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import { sceneryVisibility, viewVolume, tileIndex, homeTerrainTile } from '../src/visibility.js'
 
+test('scenery box tests match Three at the eye, reflection and inset sun boundaries', () => {
+  const vis = sceneryVisibility(new T.Scene(), new T.Vector3(0, 1, 0))
+  const eye = new T.PerspectiveCamera(73, 0.55, 0.035, 425)
+  const mirror = eye.clone(), sun = new T.OrthographicCamera(-20, 20, 20, -20, 0.4, 79)
+  eye.position.set(510, 14, -8)
+  mirror.position.set(510, -14, -8)
+  sun.position.set(490, 41, 10)
+  for (const camera of [eye, mirror, sun]) {
+    camera.lookAt(498, 2, -34)
+    camera.updateMatrixWorld()
+  }
+  vis.cameras(eye, mirror)
+  for (const [camera, layer] of [[eye, 0], [mirror, 2], [sun, 1], [sun, 3]]) {
+    const view = vis.prepare(camera, layer, 1.75)
+    const expected = viewVolume(camera)
+    if (layer === 3) for (let i = 0; i < 4; i++) expected.planes[i].constant -= 1.75
+    const centre = new T.Vector3(0, 0, -12).applyMatrix4(camera.matrixWorld)
+    const size = new T.Vector3(2, 4, 1)
+    for (const plane of expected.planes) {
+      const edge = plane.projectPoint(centre, new T.Vector3())
+      for (const delta of [-1e-8, 0, 1e-8]) {
+        const p = edge.clone().addScaledVector(plane.normal, delta)
+        const box = new T.Box3(p.clone(), p.clone())
+        assert.equal(view.intersectsBox(box), expected.intersectsBox(box))
+        box.setFromCenterAndSize(p, size)
+        assert.equal(view.intersectsBox(box), expected.intersectsBox(box))
+      }
+    }
+  }
+  vis.dispose()
+})
+
+test('anchored foliage keeps tangent boxes at the reflection and main range limits', () => {
+  const g = new T.BoxGeometry(2, 2, 2)
+  g.computeBoundingBox()
+  const anchor = new T.Vector3(-4, 1, -18)
+  const offsets = [[0, 0], [7, 0], [7.001, 0], [-7, 9], [-7, 9.001], [-11, 0], [0, -11]]
+  const plants = new T.InstancedMesh(g, new T.ShaderMaterial({ name: 'fern', defines: { RANGE_FADE: 1 } }), offsets.length)
+  plants.userData.foliageRange = 10
+  plants.layers.enable(2)
+  const boxes = offsets.map(([x, z], i) => {
+    const matrix = new T.Matrix4().makeTranslation(anchor.x + x, anchor.y, anchor.z + z)
+    plants.setMatrixAt(i, matrix)
+    plants.setColorAt(i, new T.Color())
+    plants.getMatrixAt(i, matrix)
+    return g.boundingBox.clone().applyMatrix4(matrix)
+  })
+  const mask = new Uint32Array(2)
+  const vis = sceneryVisibility(plants, new T.Vector3(0, 1, 0), true, {
+    register: () => mask, dispose() {},
+  })
+  const camera = new T.OrthographicCamera(-20, 20, 20, -20, 0.1, 40)
+  for (const reduced of [true, false, true]) {
+    vis.cameras(camera, camera, true, null, anchor, reduced)
+    for (const layer of [2, 0]) {
+      vis.prepare(camera, layer)
+      const sphere = new T.Sphere(anchor, reduced && layer === 2 ? 6 : 10)
+      boxes.forEach((box, i) => assert.equal(!!(mask[1] & (1 << i)), sphere.intersectsBox(box)))
+    }
+  }
+  vis.dispose()
+})
+
 test('offshore headlands tile without altering triangles or losing a newly visible silhouette', () => {
   // A broad island with many triangles on either side of the camera.
   // HEADLAND has no LOCAL_COLOR attribute and previously drew as one mesh.
@@ -305,8 +368,8 @@ test('instance hierarchy retains exact masks, prefixes and fallback compaction o
     mirror.updateMatrixWorld()
     vis.cameras(eye, mirror)
     for (const [camera, layer] of [[eye, 0], [mirror, 2], [eye, 1]]) {
-      const f = vis.prepare(camera, layer)
-      verify(layer, f)
+      vis.prepare(camera, layer)
+      verify(layer, viewVolume(camera))
     }
   }
   vis.prepareAll(2)
@@ -424,11 +487,11 @@ test('canopy spans cross word boundaries and retain the live view, range anchor 
     const eye = new T.OrthographicCamera(-6, 6, 2, -2, 0.1, 40)
     const mirror = eye.clone()
     const anchor = new T.Vector3()
-    function check(camera, layer) {
+    function check(camera, layer, filter = () => true) {
       const volume = viewVolume(camera)
       const expected = []
       for (const { box, start, count } of tiles) {
-        if (!volume.intersectsBox(box) || (layer === 2 && box.max.y < -0.046)) continue
+        if (!filter(box) || !volume.intersectsBox(box) || (layer === 2 && box.max.y < -0.046)) continue
         const far = box.getCenter(new T.Vector3())
         for (const axis of ['x', 'y', 'z']) far[axis] = far[axis] > anchor[axis] ? box.max[axis] : box.min[axis]
         if (far.distanceToSquared(anchor) <= 25) continue
@@ -453,6 +516,10 @@ test('canopy spans cross word boundaries and retain the live view, range anchor 
       check(mirror, 2)
       check(eye, 0)
     }
+    const filter = box => box.min.x < 2
+    const lens = viewVolume(eye)
+    vis.eye.intersectsBox = box => filter(box) && lens.intersectsBox(box)
+    check(eye, 0, filter)
     vis.dispose()
   }
 })
