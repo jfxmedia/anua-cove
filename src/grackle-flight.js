@@ -125,6 +125,7 @@ export function planFlight(bird, to, player) {
     rate: 8.1 + random() * 1.65,
     coast: duration > 1 && climb < 1.4 ? 0.41 + random() * 0.18 : 0,
     facing: 0,
+    nextLook: 0,
   }
 }
 
@@ -139,7 +140,7 @@ export function fly(bird, dt, t) {
   if (u === 0) {
     Object.assign(p, { x: first.x, y: first.y, z: first.z })
     bird.speed = 0
-    bird.yaw = f.yaw + f.turn * smooth(0, push, bird.age)
+    bird.turnBy(angle(bird.yaw, f.yaw + f.turn * smooth(0, push, bird.age)))
     bird.headYaw = mix(bird.headYaw, clamp(angle(bird.yaw, heading(first, a)), -1, 1), 0.45)
     return false
   }
@@ -167,15 +168,25 @@ export function fly(bird, dt, t) {
   // Use the tangent for the head lead, not the wind velocity of the perch.
   const next = route(start, a, b, target, Math.min(1, s + 0.08))
   let dir = step > 0.001 ? heading(p, q) : bird.yaw
-  if (Number.isFinite(target.yaw) && remaining < 0.32) {
-    if (!f.facing) f.facing = Math.cos(dir - target.yaw) >= 0 ? 1 : -1
+  // Face the fruit when there is a raceme within reach. Give the bird
+  // time to rotate across the branch even on a reversed approach.
+  const align = to.fruit ? 0.51 : 0.32
+  if (Number.isFinite(target.yaw) && remaining < align) {
+    if (!f.facing) f.facing = to.fruit || Math.cos(dir - target.yaw) >= 0 ? 1 : -1
     const aligned = target.yaw + (f.facing < 0 ? Math.PI : 0)
-    dir += angle(dir, aligned) * (1 - smooth(0.045, 0.32, remaining))
+    dir += angle(dir, aligned) * (1 - smooth(0.045, align, remaining))
   }
   const turn = angle(bird.yaw, dir)
-  bird.yaw += clamp(turn, -dt * 14, dt * 14)
+  bird.turnBy(clamp(turn, -dt * 14, dt * 14))
   const ahead = angle(bird.yaw, heading(q, next))
-  bird.headYaw = mix(bird.headYaw, clamp(ahead, -0.86, 0.86) * (1 - brake), 0.46)
+  // Short glances into the next bend punctuate a steadier gaze as the
+  // chest banks. Stay on the approach bearing during the flare.
+  if (bird.age >= f.nextLook || Math.abs(bird.headYaw) > 0.9) {
+    f.sight = bird.yaw + clamp(ahead, -0.86, 0.86)
+    f.nextLook = bird.age + 0.08 + bird.gaze() * 0.075
+  }
+  const glance = clamp(angle(bird.yaw, f.sight), -0.95, 0.95) * (1 - brake)
+  bird.headYaw = mix(bird.headYaw, glance, 0.79)
   // Lean into lateral acceleration, with a small lead from the upcoming curve.
   const lateral = (step / dt) * (clamp(turn, -0.24, 0.24) / dt)
   const bank = clamp(-Math.atan2(lateral, 9.81) - ahead * 0.38, -0.68, 0.68)

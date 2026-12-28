@@ -103,8 +103,16 @@ export class ShoreBird {
     this.alarm = 0
     this.target = this.site = this.flight = null
     this.visits = new Map()
+    this.crowns = new Map()
+    this.lastClimb = null
+    this.ripeAt = new Map()
+    this.treeStops = 0
+    this.hunger = 0.52
+    this.feedAt = Infinity
+    this.bite = this.swallow = this.gape = 0
     this.yaw = 0.75
     this.pitch = this.bank = this.speed = this.travel = this.phase = 0
+    this.anchor = null
     this.headYaw = this.headPitch = this.lookYaw = this.headTimer = 0
     this.position = { ...home, y: this.habitat.bed(home.x, home.z) }
     this.events = {
@@ -119,11 +127,14 @@ export class ShoreBird {
       hops: 0,
       pecks: 0,
       displays: 0,
+      fruit: 0,
+      transfers: 0,
     }
     this.setState('scan', 1.2)
   }
 
   setState(state, time) {
+    if (state === 'walk' || state === 'hop' || state === 'retreat') this.headTimer = 0
     this.state = state
     this.age = 0
     this.decision = time
@@ -169,11 +180,19 @@ export class ShoreBird {
     return best
   }
 
+  ripe(site, t) {
+    return !!site.fruit && t >= (this.ripeAt.get(site) ?? -Infinity)
+  }
+
   pickPerch(player, t, panic, high = false) {
     let best = null,
       score = -Infinity
     for (const site of this.habitat.perches) {
       const palm = site.type === 'palm'
+      // An overhead transfer can pass over a walker. Insist on a
+      // different tree on this leg, even if the closest rib is unused.
+      const transfer = this.site?.type === 'palm' && high && !panic
+      if (transfer && (!palm || (site.crown && site.crown === this.site.crown))) continue
       const d = distance(site, this.position),
         safe = distance(site, player)
       if (
@@ -184,12 +203,19 @@ export class ShoreBird {
       )
         continue
       const recent = Math.max(0, 12 - (t - (this.visits.get(site) ?? -100)))
+      const lastTree = this.crowns.get(site.crown) ?? -100
+      const familiar = site.crown ? 3.6 * (1 - smooth(0, 32, t - lastTree)) : 0
+      const repeat = !panic && !this.site && site.crown && site.crown === this.lastClimb
+      const food = !panic && !high && this.ripe(site, t) ? 7 * this.hunger : 0
       const s =
-        (palm ? (high ? 10 : -1.15) : 0) -
+        (palm ? (high ? 14 : -1.15) : 0) +
+        food -
+        familiar -
+        (repeat ? 2.8 : 0) -
         0.12 * d +
         (panic ? Math.min(5, safe) * 0.45 + Math.min(2, site.y) * 0.4 : 0) -
         recent * 0.15 -
-        (crossesPlayer(this.position, site.x, site.z, player) ? 4 : 0) +
+        (!transfer && crossesPlayer(this.position, site.x, site.z, player) ? 4 : 0) +
         this.random() * 1.6
       if (s > score) {
         score = s
@@ -208,12 +234,18 @@ export class ShoreBird {
     flight.display = this.display
     flight.flick = this.flick
     flight.stride = this.speed
+    this.feedAt = Infinity
+    // A startle interrupts a reach without straightening the neck in one tick.
+    flight.bite = this.bite
+    flight.swallow = this.swallow
+    flight.gape = this.gape
+    this.bite = this.swallow = this.gape = 0
     flight.pivot = this.pivot
     flight.age = this.age
     flight.grip = this.support ?? this.site
     this.pivot = 0
     this.flight = flight
-    this.target = this.site = this.support = null
+    this.target = this.site = this.support = this.anchor = null
     if (!this.display && this.sinceLanding > 0.16) this.phase = 0
     this.headPitch = this.bound = this.hopLift = 0
     this.setState('flight', flight.duration)
@@ -221,10 +253,19 @@ export class ShoreBird {
     return true
   }
 
+  // A fixation has an island bearing. The neck counter-rotates as the
+  // chest catches up, until a new glance or the limit of a comfortable turn.
+  turnBy(change) {
+    this.yaw += change
+    this.headYaw = clamp(this.headYaw - change, -1.42, 1.42)
+    this.lookYaw -= change
+    if (Math.abs(this.lookYaw) > 1.4) this.headTimer = 0
+  }
+
   // Keep the site identity for visit memory, even while its support moves.
   pin(t) {
     const p = supportAt(this.site, t)
-    if (this.support) this.yaw += angle(this.support.yaw, p.yaw)
+    if (this.support) this.turnBy(angle(this.support.yaw, p.yaw))
     this.support = p
     Object.assign(this.position, { x: p.x, y: p.y, z: p.z })
   }
@@ -233,8 +274,11 @@ export class ShoreBird {
     const { to } = this.flight
     const p = this.position
     this.site = to.type === 'sand' ? null : to
-    if (to.sample) this.pin(t)
-    else Object.assign(p, { x: to.x, y: to.y, z: to.z })
+    this.headTimer = 0
+    if (to.sample) {
+      this.pin(t)
+      this.anchor = { ...p }
+    } else Object.assign(p, { x: to.x, y: to.y, z: to.z })
     // Keep the wings open through a touch-and-go if the ledge has flooded
     // or a walker reached the landing spot first.
     this.speed = this.sinceLanding = this.bound = 0
@@ -245,15 +289,59 @@ export class ShoreBird {
     )
       return
     if (this.site) this.visits.set(to, t)
+    if (!this.flight.source && to.type === 'palm') this.lastClimb = to.crown
+    if (to.crown) {
+      if (this.flight.source?.crown && to.crown !== this.flight.source.crown) this.events.transfers++
+      this.crowns.set(to.crown, t)
+    }
+    this.treeStops = this.site ? this.treeStops + 1 : 0
     this.events.landings++
     this.events[this.site ? to.type : 'ground']++
     this.flight = null
-    this.displayAt = this.motion() < 0.62 ? 0.55 + this.motion() * 0.72 : Infinity
+    this.feedAt =
+      !this.night && this.ripe(to, t) && this.hunger > 0.22 ? 0.55 + 0.42 * this.motion() : Infinity
+    this.displayAt =
+      !Number.isFinite(this.feedAt) && this.motion() < 0.62 ? 0.55 + this.motion() * 0.72 : Infinity
     this.departIn = 5 + this.motion() * 9
     this.setState(
       this.site ? 'perch' : 'scan',
       this.site ? 2.3 + this.motion() * 2.8 : 0.4 + this.motion(),
     )
+  }
+
+  // Inspect the raceme, jab, pinch off a morsel and lift the bill to
+  // swallow. Only mark the site depleted at contact, never on approach.
+  feed(t) {
+    if (!Number.isFinite(this.feedAt)) return
+    const time = this.age - this.feedAt
+    this.bite = smooth(0, 0.17, time) * (1 - smooth(0.23, 0.42, time))
+    this.swallow = smooth(0.32, 0.49, time) * (1 - smooth(0.58, 0.78, time))
+    this.gape =
+      smooth(0.07, 0.15, time) * (1 - smooth(0.17, 0.225, time)) +
+      0.55 * smooth(0.37, 0.48, time) * (1 - smooth(0.49, 0.55, time))
+    if (time >= 0.17 && this.ripe(this.site, t)) {
+      this.hunger = 0.05
+      this.ripeAt.set(this.site, t + 54 + this.motion() * 32)
+      this.events.fruit++
+    }
+    if (time > 0.78) this.feedAt = Infinity
+  }
+
+  leavePerch(player, t, high) {
+    // Use the crown as a lookout. A moving observer on the feeding patch
+    // or a recent scare favours another high refuge before descending.
+    const guarded = distance(player, home) < 1.85 || this.alarm > 0.1
+    const explore = this.treeStops === 1 && this.motion() < 0.74
+    let next
+    if (high && (guarded || explore) && this.treeStops < 3) next = this.pickPerch(player, t, false, true)
+    if (!next && high && this.treeStops < 3 && this.hunger > 0.32 && !guarded) {
+      const candidate = this.pickPerch(player, t, false)
+      if (candidate?.fruit && this.ripe(candidate, t)) next = candidate
+    }
+    if (!next && this.treeStops < 3 && guarded && !high) next = this.pickPerch(player, t, false, true)
+    if (next && this.launch(next, player)) return
+    if (!this.launch(this.chooseGround(player, t) ?? this.pickPerch(player, t, false), player))
+      this.decision += 1
   }
 
   // On a short change of direction the legs push off together. Check the
@@ -276,7 +364,8 @@ export class ShoreBird {
       to = this.target
     const seconds = this.decision - 0.08
     const s = clamp((this.age - 0.05) / seconds)
-    this.yaw = from.yaw + angle(from.yaw, heading(from, to)) * smooth(0, 1, this.age / this.decision)
+    const facing = from.yaw + angle(from.yaw, heading(from, to)) * smooth(0, 1, this.age / this.decision)
+    this.turnBy(angle(this.yaw, facing))
     const p = this.position
     p.x = mix(from.x, to.x, s)
     p.z = mix(from.z, to.z, s)
@@ -304,7 +393,7 @@ export class ShoreBird {
     }
     const turn = angle(this.yaw, heading(p, this.target))
     const pivot = clamp(turn, -10 * dt, 10 * dt)
-    this.yaw += pivot
+    this.turnBy(pivot)
     // Shift weight from foot to foot when pivoting on the spot.
     this.pivot = mix(this.pivot, Math.abs(pivot) / (dt * 10), 0.52)
     // Accelerate in brief bouts, with a check before the final steps.
@@ -355,7 +444,12 @@ export class ShoreBird {
     this.headTimer -= dt
     this.blinkIn -= dt
     this.flickIn -= dt
-    if (flying || peck || asleep) {
+    if (this.site && this.age >= this.feedAt - 0.28 && this.age < this.feedAt + 0.78) {
+      this.lookYaw = 0
+      this.lookPitch = 0.39
+      this.lookTilt = this.age < this.feedAt ? -0.23 : 0
+      this.headTimer = 0
+    } else if (flying || peck || asleep) {
       this.lookYaw = this.lookPitch = this.lookTilt = this.headTimer = 0
     } else if (this.headTimer <= 0 || (this.alarm > 0 && !this.watching)) {
       this.watching = this.alarm > 0 || (threat < 4 && random() < 0.29)
@@ -379,7 +473,12 @@ export class ShoreBird {
           : -0.21
         : random() * 0.32 - (scanning ? 0.14 : 0.03)
       this.lookTilt = (random() - 0.5) * (this.watching ? 0.54 : 0.27)
-      this.headTimer = random() < 0.4 ? 0.12 + random() * 0.19 : 0.42 + random() * 1.25
+      this.headTimer = random() < 0.19 ? 0.65 + random() * 0.86 : 0.16 + random() * 0.39
+    } else if (
+      this.watching &&
+      Math.abs(angle(this.yaw + this.lookYaw, heading(this.position, player))) > 0.34
+    ) {
+      this.headTimer = 0
     }
     if (this.blinkIn < -0.105) this.blinkIn = 1.5 + random() * 3.6
     this.sleep = clamp(this.sleep + dt * (asleep ? 4 : -8))
@@ -389,7 +488,10 @@ export class ShoreBird {
     this.flick = asleep || flying ? 0 : Math.sin(Math.PI * clamp(-this.flickIn / 0.27)) ** 2
     this.aim = mix(this.aim, this.lookPitch, 0.28)
     this.tilt = mix(this.tilt, this.lookTilt, 0.31)
-    if (!flying) this.headYaw = mix(this.headYaw, this.lookYaw, 0.49)
+    if (!flying) {
+      const change = this.lookYaw - this.headYaw
+      this.headYaw += Math.abs(change) < 0.009 ? change : clamp(change * 0.68, -0.62, 0.62)
+    }
     const display = this.site && !asleep ? clamp((this.age - this.displayAt) / 0.78) : 0
     if (display > 0 && this.display === 0 && display < 1) this.events.displays++
     this.display = display >= 1 ? 0 : Math.sin(Math.PI * display) ** 2
@@ -399,7 +501,17 @@ export class ShoreBird {
     this.age += dt
     this.sinceLanding += dt
     this.departIn -= dt
-    if (this.site?.sample) this.pin(t)
+    if (!this.night) this.hunger = Math.min(1, this.hunger + dt / 49)
+    if (this.site?.sample) {
+      this.pin(t)
+      // The feet follow even the fast gusts. Let the neck take up a few
+      // millimetres of sway around a slower moving reference.
+      if (this.anchor) {
+        this.anchor.x = mix(this.anchor.x, this.position.x, 0.1)
+        this.anchor.y = mix(this.anchor.y, this.position.y, 0.1)
+        this.anchor.z = mix(this.anchor.z, this.position.z, 0.1)
+      }
+    }
     const p = this.position
     // A person passing beneath a crown is well out of reach.
     const high = this.site?.type === 'palm'
@@ -444,6 +556,7 @@ export class ShoreBird {
         this.setState('retreat', 1.8)
       }
     }
+    if (this.site) this.feed(t)
     if (this.target) return this.walk(dt, t, wet)
     if (this.age < this.decision) return
     if (this.night && high) return
@@ -454,11 +567,7 @@ export class ShoreBird {
       this.departIn = 1.6
     }
     if (this.site) {
-      const change = high && this.motion() < 0.34 ? this.pickPerch(player, t, false, true) : null
-      if (
-        !this.launch(change ?? this.chooseGround(player, t) ?? this.pickPerch(player, t, false), player)
-      )
-        this.decision += 1
+      this.leavePerch(player, t, high)
     } else if (this.state === 'peck') {
       if (!this.pecks && this.motion() < 0.33) {
         this.pecks = 1

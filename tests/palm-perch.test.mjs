@@ -70,6 +70,11 @@ test('western palm sites stay on the wind-bent rib, including contact under both
   palms(env, placements().palms.slice(0, 9), rng(778), [], [])
   const sites = birdHabitat(env.colliders, env.birdPerches).perches
   assert(new Set(sites.map((p) => p.crown)).size >= 2)
+  assert(sites.some((p) => p.y > 11.5))
+  for (const crown of new Set(sites.map((p) => p.crown))) {
+    const levels = sites.filter((p) => p.crown === crown).map((p) => p.y)
+    assert(Math.max(...levels) - Math.min(...levels) > 1.4)
+  }
   for (const site of sites) {
     assert.equal(site.type, 'palm')
     assert(site.y > 8 && site.radius > 0.01)

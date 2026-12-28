@@ -37,13 +37,23 @@ function support(a, b, radius) {
 // frond can sway freely while still having enough width for a grasp.
 export function palmPerches(sites, crown) {
   return (geometry, first, stride, steps) => {
-    for (let j = Math.floor((steps * 2) / 3) - 1; j >= Math.floor(steps * 0.42); j--) {
+    for (let j = Math.floor((steps * 2) / 3); j >= Math.floor(steps * 0.42); j--) {
       const a = vertex(geometry, first + j * stride)
       const b = vertex(geometry, first + (j + 1) * stride)
       const radius = (ribRadius(j / steps) + ribRadius((j + 1) / steps)) / 2
       const rest = support(a, b, radius)
-      if (rest.z > crown.z - 1 || Math.abs(rest.slope) > 0.6 || rest.y > crown.y + 0.9) continue
-      if (sites.some((p) => p.crown === crown && Math.hypot(rest.x - p.x, rest.z - p.z) < 1.4)) break
+      // Keep clear of the dense inner skirt. The more exposed upper
+      // fronds can carry a bird one segment farther along their rib.
+      const upper = rest.y > crown.y + 0.9
+      if (radius < (upper ? 0.01 : 0.012)) continue
+      if (Math.hypot(rest.x - crown.x, rest.z - crown.z) < (upper ? 2.3 : 1.9)) break
+      if (rest.z > crown.z - 0.65 || Math.abs(rest.slope) > 0.6) continue
+      // Upper and lower fronds can share a bearing with ample headroom.
+      if (
+        sites.some(
+          (p) => p.crown === crown && Math.hypot(rest.x - p.x, rest.y - p.y, rest.z - p.z) < 1.3,
+        )
+      ) break
       sites.push({
         ...rest,
         crown,

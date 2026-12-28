@@ -88,3 +88,50 @@ test('the long central feathers overlap as the tail opens and closes', () => {
     }
   }
 })
+
+test('the throat joins the skull through the full hold and thrust of a walking step', () => {
+  const { root, pose } = grackleRig(new Scene(), {})
+  const brain = new ShoreBird({ bed: () => 0, perches: [] }, () => -1)
+  Object.assign(brain, { state: 'walk', speed: 0.62, yaw: 0 })
+  const head = root.getObjectByName('Head and bill')
+  const throat = root.getObjectByName('Throat')
+  const breast = root.getObjectByName('Torso')
+  const reach = []
+  for (let i = 0; i <= 16; i++) {
+    brain.travel = (i * 0.061) / 16
+    pose(brain)
+    root.updateMatrixWorld(true)
+    const skull = head.localToWorld(new Vector3(0, -0.003, -0.003))
+    const neck = throat.localToWorld(new Vector3(0, 0.031, 0))
+    assert.ok(neck.distanceTo(skull) < 1e-6)
+    reach.push(breast.worldToLocal(skull.clone()).z)
+    // Sample the actual mesh between the breast and head, on both sides.
+    for (const t of [0.2, 0.5, 0.8]) {
+      const p = throat.localToWorld(new Vector3(0, 0.031 * t, 0))
+      for (const side of [-1, 1]) {
+        const ray = new Raycaster(p, new Vector3(side, 0, 0))
+        const hit = ray.intersectObject(throat)[0]
+        assert.ok(hit && hit.distance > 0.012 && hit.distance < 0.026)
+      }
+    }
+  }
+  assert.ok(Math.max(...reach) - Math.min(...reach) > 0.03)
+})
+
+test('hooked fore toes and rear claws finish on the same ground plane', () => {
+  const { root, update } = bird()
+  update(0)
+  for (const name of ['Fore toes', 'Hallux']) {
+    for (const foot of root.getObjectsByProperty('name', name)) {
+      const { position } = foot.geometry.attributes
+      const p = new Vector3()
+      const contacts = []
+      for (let i = 0; i < position.count; i++) {
+        p.fromBufferAttribute(position, i).applyMatrix4(foot.matrixWorld)
+        assert.ok(p.y > -0.0001)
+        if (p.y < 0.00012) contacts.push(i)
+      }
+      assert.equal(contacts.length, name === 'Fore toes' ? 3 : 1)
+    }
+  }
+})
