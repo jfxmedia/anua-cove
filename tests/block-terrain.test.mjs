@@ -3,7 +3,58 @@ import assert from 'node:assert/strict'
 import * as T from 'three'
 import { grid } from '../src/geometry.js'
 import { surveyFaceError } from '../src/terrain-detail.js'
-import { sceneryVisibility } from '../src/visibility.js'
+import { sceneryVisibility, tileIndex, viewVolume } from '../src/visibility.js'
+
+test('terrain cells match individual tiles through hidden turns, reflection clipping and LOD changes', () => {
+  const axis = Array.from({ length: 65 }, (_, i) => i)
+  const geometry = grid(axis, axis.slice(0, 49), x => (x - 30) * 0.08)
+  const mesh = new T.Mesh(geometry, new T.ShaderMaterial({ defines: { GROUND: 1, LOCAL_COLOR: 1 } }))
+  mesh.layers.enable(2)
+  mesh.userData.gridSize = [65, 49]
+  mesh.userData.tileSize = 2
+  // The reference visits every tile in the same two resident index streams.
+  const ref = new T.Mesh(geometry.clone())
+  ref.userData.gridSize = mesh.userData.gridSize
+  const tiles = tileIndex(ref.geometry, 2, undefined, ref)
+  const vis = sceneryVisibility(mesh, new T.Vector3(0, 1, 0), true)
+  assert.deepEqual(geometry.index.array, ref.geometry.index.array)
+  const eye = new T.OrthographicCamera(-18, 18, 12, -12, 0.1, 130)
+  const mirror = eye.clone()
+  const runs = m => Array.from({ length: m._multiDrawCount }, (_, i) =>
+    [m._multiDrawStarts[i], m._multiDrawCounts[i]])
+  function check(distance, far, hidden = false, reduced = true) {
+    eye.position.set(20, 5, 70)
+    eye.lookAt(24, 0, 24)
+    mirror.position.set(38, -5, 70)
+    mirror.lookAt(32, 0, hidden ? 100 : 24)
+    eye.updateMatrixWorld()
+    mirror.updateMatrixWorld()
+    vis.cameras(eye, mirror, true, null, new T.Vector3(-distance, 0, 24), reduced)
+    for (const [camera, layer] of [[mirror, 2], [eye, 0]]) {
+      const volume = viewVolume(camera)
+      tiles.select({ intersectsBox: b => b.distant === far && volume.intersectsBox(b) }, layer)
+      vis.prepare(camera, layer)
+      assert.equal(mesh.visible, !(layer === 2 && hidden))
+      assert.equal(geometry.drawRange.count, ref.geometry.drawRange.count)
+      assert.deepEqual(runs(mesh), runs(ref))
+      // Only the invisible mirror pass can advance the distance band here.
+      if (hidden) break
+    }
+  }
+  check(40, false)
+  check(41, true, true)
+  check(37, true)
+  check(34, false)
+  check(37, false)
+  check(50, false, false, false)
+  // A custom volume can reject tiles even inside all six camera planes.
+  const lens = viewVolume(eye)
+  vis.eye.intersectsBox = b => b.min.z < 17 && lens.intersectsBox(b)
+  tiles.select({ intersectsBox: b => !b.distant && vis.eye.intersectsBox(b) })
+  vis.prepare(eye, 0)
+  assert.deepEqual(runs(mesh), runs(ref))
+  vis.dispose()
+})
 
 function surface(home, enabled) {
   // Include odd final strips and nonuniform spacing. No shoreline or terrain
