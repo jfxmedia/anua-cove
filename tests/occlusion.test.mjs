@@ -142,3 +142,21 @@ test('a custom frustum can still reject individual tiles inside the lens', () =>
   tiles.select(lens)
   assert.equal(g.drawRange.count, count)
 })
+
+test('a custom eye filter can split a fully contained group of compound leaves', () => {
+  const positions = Array.from({ length: 257 }, (_, i) => [i % 2 ? -2 : 2, 0, -12])
+  const leaves = plants(positions, { FOLIAGE: 1, COMPOUND: 1 })
+  leaves.userData.foliageRange = 66
+  const words = new Uint32Array(18)
+  const batches = { register: () => words, dispose() {} }
+  const c = camera()
+  const vis = sceneryVisibility(leaves, new T.Vector3(0, 1, 0), true, batches, false, true)
+  vis.cameras(c, c, false, null, c.position, true)
+  vis.eye.intersectsBox = box => box.max.x >= 0
+  vis.prepare(c, 0)
+  assert.equal(leaves.count, 129)
+  assert.equal(words[1], 0x55555555)
+  assert.equal(words.at(-2), 128)
+  assert.equal(words.at(-1), 1)
+  vis.dispose()
+})
