@@ -7,6 +7,12 @@ import { binary } from './shore-binary.js'
 import { waveTrain, waveClock, waveStride, waveFrameLength } from './surf.js'
 import { clamp, smooth } from './coast.js'
 
+// This comparison switches only the liquid transfer, not other SIMD work.
+export function foamTransferMode(params) {
+  return params.has('verify') && params.get('trials') === '1' && params.get('foamTransfer') === 'scalar'
+    ? 'scalar' : 'simd'
+}
+
 // Fixed basin links stay valid for the life of this kernel; the roaming
 // grid has a separate moving mapping. Cache the spring's interpolation
 // stencil as well as its indices, rather than deriving it on each dispatch.
@@ -187,13 +193,15 @@ export function shoreKernel(s) {
   const streamFields = [spring.bytes, spring.waterline, spring.start, bed, depth, c].map((a) => a.byteOffset)
   // Transport exchanges the two foam fields after every 40 Hz step.
   spring.surface = () => api.springSurface(spring.w, spring.model.n, ...streamFields, spring.foam.byteOffset)
+  const foamTransfer = foamTransferMode(new URLSearchParams(globalThis.location?.search ?? ''))
+  const foamPairs = foamTransfer === 'scalar' ? api.foamPairsScalar : api.foamPairs
   for (const b of surfaces) {
     b.texture.image.data = b.bytes
     const { bank, solid } = b
     bank.pairs = {
       data, ids,
       run: (count, dt) =>
-        api.foamPairs(parcelOffset, count, bank.head.byteOffset, bank.pitch, solid.byteOffset, b.w, solid.length, dt),
+        foamPairs(parcelOffset, count, bank.head.byteOffset, bank.pitch, solid.byteOffset, b.w, solid.length, dt),
     }
     const { depth, c, u, v } = b.model
     if (b.porous) {
@@ -314,7 +322,7 @@ export function shoreKernel(s) {
       local: worker.local,
     }
   }
-  return function step(t, dt, rate, first, decay, drainFilm, surgeDecay, foamDecay, momentum, packet) {
+  function step(t, dt, rate, first, decay, drainFilm, surgeDecay, foamDecay, momentum, packet) {
     if (packet) s.parallel.apply(packet)
     else s.parallel?.invalidate?.()
     for (const range of s.sectors.ranges) {
@@ -379,4 +387,6 @@ export function shoreKernel(s) {
       )
     }
   }
+  step.foamTransfer = foamTransfer
+  return step
 }

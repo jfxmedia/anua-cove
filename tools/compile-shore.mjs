@@ -30,6 +30,7 @@ try {
       '-Wl,--export=shapePaths',
       '-Wl,--export=packPaths',
       '-Wl,--export=foamPairs',
+      '-Wl,--export=foamPairsScalar',
       '-Wl,--export=springSurface',
       '-Wl,--export=packSurface',
       '-Wl,--export=__heap_base',

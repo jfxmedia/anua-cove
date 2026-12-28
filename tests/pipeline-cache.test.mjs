@@ -91,14 +91,14 @@ test('stable main and mirror draws reuse pipeline keys, but preserve bindings, w
   }
 })
 
-function oceanPipeline(compile, profile) {
+function oceanPipeline(compile, profile, variants = {}) {
   const uniforms = {}
   for (const [key, value] of Object.entries({
     solar: { y: 0.81 }, sun: { y: 0.81 }, plankton: 0, darkness: 0, showSurface: true,
     showMesh: false, phoneEffects: true, reducedEffects: true, particleEffects: false,
   })) uniforms[key] = { value }
   const mesh = new T.Mesh(new T.PlaneGeometry(), new T.ShaderMaterial({ uniforms }))
-  const source = { daylightVariant: true, slots: 1, textures: [], vertex: 0, fragment: 1 }
+  const source = { daylightVariant: true, slots: 1, textures: [], vertex: 0, fragment: 1, ...variants }
   const device = {
     createShaderModule: () => ({}), createBindGroupLayout: () => ({}),
     createPipelineLayout: () => ({}), createBindGroup: () => ({}),
@@ -109,8 +109,39 @@ function oceanPipeline(compile, profile) {
   const material = materialPipelines(device, library, geometry, { buffer: {}, write: () => 0 }, {}, profile)
   const target = { formats: ['rgba8unorm'], sampleCount: 1, depth: {} }
   const pass = { setPipeline() {}, setBindGroup() {} }
-  return { uniforms, target, draw: (out = target) => material.draw(pass, mesh, out, {}, {}, null) }
+  return { uniforms, target, mesh, draw: (out = target, object = mesh) => material.draw(pass, object, out, {}, {}, null) }
 }
+
+test('sea and ripple pipelines isolate the immutable water choice through daylight promotion', async () => {
+  for (const daylightVariant of [false, true]) {
+    const pending = []
+    const { mesh, draw, target } = oceanPipeline(d => new Promise(resolve => {
+      pending.push({ descriptor: d, resolve })
+    }), null, { adaptiveVariant: true, daylightVariant })
+    mesh.material.uniforms.adaptiveWater = { value: false }
+    const alternate = new T.Mesh(mesh.geometry, mesh.material.clone())
+    alternate.material.uniforms.adaptiveWater.value = true
+    const base = draw(), adaptive = draw(target, alternate)
+    assert.deepEqual(base.fragment.constants, { 2: 0 })
+    assert.deepEqual(adaptive.fragment.constants, { 2: 1 })
+    assert.equal(base.fragment.module, adaptive.fragment.module)
+    assert.equal(draw(), base)
+    assert.equal(draw(target, alternate), adaptive)
+    assert.equal(pending.length, daylightVariant ? 2 : 0)
+    if (!daylightVariant) continue
+    // Complete the experimental pipeline first. Neither material should
+    // pick up the other's override, even when the render target changes.
+    for (const i of [1, 0]) {
+      assert.deepEqual(pending[i].descriptor.fragment.constants, { 1: 1, 2: i })
+      pending[i].resolve(pending[i].descriptor)
+      await Promise.resolve()
+      assert.equal(draw(), i ? base : pending[0].descriptor)
+      assert.equal(draw({ ...target }, alternate), pending[1].descriptor)
+    }
+    alternate.material.uniforms.darkness.value = 1
+    assert.equal(draw(target, alternate), adaptive)
+  }
+})
 
 test('the current light and layers select the ocean pipeline even on cache hits', async () => {
   const pending = []

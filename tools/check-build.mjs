@@ -107,6 +107,18 @@ for (const p of daylight) {
   assert(!modules[p.vertex].includes('daylightSea'))
 }
 assert(diagnosticPrograms.every(p => !p.daylightVariant && !diagnosticModules[p.fragment].includes('daylightSea')))
+// The two ocean layouts and the fixed-step ripple solver specialize the
+// same immutable switch. Do not change the eight diagnostic layouts.
+const adaptive = all.filter(p => p.adaptiveVariant)
+assert.equal(adaptive.length, 3)
+assert(daylight.every(p => p.adaptiveVariant))
+assert(adaptive.some(p => p.textures.some(t => t.name === 'kicks')))
+for (const p of adaptive) {
+  assert.match(modules[p.fragment], /@id\(2\) override adaptiveWater: bool = false;/)
+  assert(!modules[p.vertex].includes('adaptiveWater'))
+  assert(!p.uniforms.some(u => u.name === 'adaptiveWater'))
+}
+assert(diagnosticPrograms.every(p => !p.adaptiveVariant && p.uniforms.some(u => u.name === 'adaptiveWater')))
 // The mirror fallback must leave both fragment layouts at their original
 // texture budget. The island probe is already resident for wet ground.
 for (const p of [...daylight, ...diagnosticPrograms]) {

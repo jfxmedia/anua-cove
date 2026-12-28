@@ -156,6 +156,11 @@ export function compile(program, debug = () => {}) {
   // discard. Never fold actual leaf cutouts or the moving waterline.
   const mirrorVariant = fields.get('reflected') === 'bool' && uses(f, 'reflected') && !uses(v, 'reflected')
   if (mirrorVariant) fields.delete('reflected')
+  // The sea and wavelet materials share one immutable URL choice. Keep
+  // the diagnostic programs on their original uniform layouts.
+  const adaptiveVariant = fields.get('adaptiveWater') === 'bool' && !isSeaProfileVariant(defines) &&
+    uses(f, 'adaptiveWater') && !uses(v, 'adaptiveWater')
+  if (adaptiveVariant) fields.delete('adaptiveWater')
   const uniforms = []
   let slots = 1,
     globals = '',
@@ -249,6 +254,7 @@ export function compile(program, debug = () => {}) {
           darkness=0.; plankton=0.;
         }\n`
       }
+      if (adaptiveVariant) header += 'layout(constant_id=2) const bool adaptiveWater=false;\n'
       header += 'layout(location=0) out vec4 outColor;\n'
       body = body.replaceAll('gl_FragColor', 'outColor')
     }
@@ -305,6 +311,7 @@ export function compile(program, debug = () => {}) {
     fragment,
     mirrorVariant: mirrorVariant || undefined,
     daylightVariant: daylightVariant || undefined,
+    adaptiveVariant: adaptiveVariant || undefined,
     slots,
     attributes,
     uniforms,

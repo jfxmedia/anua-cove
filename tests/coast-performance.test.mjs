@@ -10,6 +10,7 @@ import { ShallowWater } from '../src/shallow-water.js'
 import { FoamBank, bankCapacity } from '../src/foam-bank.js'
 import { FoamDrift } from '../src/foam-drift.js'
 import { binary } from '../src/shore-binary.js'
+import { foamTransferMode } from '../src/shore-kernel.js'
 import { shoreThread, shoreSchedule } from '../src/shore-worker.js'
 import { surveyThread } from '../src/survey-worker.js'
 import { swellTest } from './swell-fixture.mjs'
@@ -255,10 +256,34 @@ test('small surf pulses travel at the shallow-water speed without excessive damp
   }
 })
 
+test('scalar foam transfer requires an explicit verification trial', () => {
+  const mode = query => foamTransferMode(new URLSearchParams(query))
+  for (const query of [
+    '', 'foamTransfer=scalar', 'trials=1&foamTransfer=scalar', 'verify&foamTransfer=scalar',
+    'verify&trials=0&foamTransfer=scalar', 'verify&trials=1', 'verify&trials=1&foamTransfer=simd',
+  ]) assert.equal(mode(query), 'simd')
+  assert.equal(mode('verify&trials=1&foamTransfer=scalar'), 'scalar')
+})
+
 swellTest('native foam pairs match JS at capacity, through landing, compaction and rock corners', () => {
+  checkFoamPairs('simd')
+})
+
+swellTest('scalar trial uses the same ordered contacts at capacity across all three banks', (ctx) => {
+  const previous = globalThis.location
+  ctx.after(() => {
+    if (previous === undefined) delete globalThis.location
+    else globalThis.location = previous
+  })
+  globalThis.location = { search: '?verify&trials=1&foamTransfer=scalar' }
+  checkFoamPairs('scalar')
+})
+
+function checkFoamPairs(mode) {
   const s = new Swash(false, true)
   s.flow.bake()
   s.installPool(false)
+  assert.equal(s.kernel.foamTransfer, mode)
   const dt = 1 / 30
   const banks = [s.sand, s.pool, s.roaming].map((pool) => {
     const { bank, bounds, model, dx, w } = pool
@@ -301,7 +326,7 @@ swellTest('native foam pairs match JS at capacity, through landing, compaction a
       assert.equal(drop.y === null, step > 0)
     }
   }
-})
+}
 
 swellTest('native basin strips match JS through foam, dry sand and signed flow', () => {
   const s = new Swash(false, true)
