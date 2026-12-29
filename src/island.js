@@ -1,3 +1,4 @@
+import { bankSite } from './creek-site.js'
 import { plantSize } from './fronds.js'
 // Planted in world metres. Each patch has a long axis, a direction, a
 // canopy count and an understory count. The edges deliberately overlap.
@@ -21,7 +22,7 @@ export const leePalms = [
   [4.7, 56.2, 8.8, -1.8, 3.1, 4.4],
   [6.9, 55.6, 7.1, 2, 3.4, 4.1],
   [13.4, 58, 6.6, 2.3, 1.3, 3.6],
-  [22.5, 56, 9.5, -1.7, 2.9, 4.6],
+  [24.88, 55.33, 9.5, -1.7, 2.9, 4.6],
   [27, 53, 7.3, 3.4, 1, 4.2],
   [33.8, 48, 6.8, 2.2, 1.5, 3.4],
   [35.7, 37, 10, 1.5, 2, 4.5],
@@ -132,7 +133,11 @@ export function plantStands(env, broadleaf) {
         z = cz + u * s + v * c
       if (islandSurvey(x, z) < 0.48 || (z > 20 && Math.abs(x - crossing(z)) < 0.72)) continue
       if (i < trees) {
-        if (gap(x, z) || env.colliders.some((o) => (o.x - x) ** 2 + (o.z - z) ** 2 < 2.2)) continue
+        if (gap(x, z) || env.colliders.some(o => {
+          if (o.creek) return false
+          const site = o.survey ?? o
+          return (site.x - x) ** 2 + (site.z - z) ** 2 < 2.2
+        })) continue
         broadleaf(x, z, i === 0 ? 12.8 : 5.2 + rand() * 5.3)
         continue
       }
@@ -141,12 +146,13 @@ export function plantStands(env, broadleaf) {
       const id = species[i % 3],
         h = (sun ? 0.68 : 0.45) + rand() ** 1.4 * (sun ? 1.68 : 1.16)
       const tone = 0.61 + 0.47 * rand()
+      const [X, Z] = bankSite(x, z, 0.21 + 0.13 * h)
       env.batch(
         id + '-lo',
         env.material(id, ['DOUBLE', 'FOLIAGE', 'SOFT']),
-        x,
-        land(x, z) - 0.029,
-        z,
+        X,
+        land(X, Z) - 0.029,
+        Z,
         ...plantSize(id, x, z, h),
         rand() * 6.28,
         [tone * 0.91, tone, tone * 0.84],

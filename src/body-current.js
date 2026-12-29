@@ -1,3 +1,4 @@
+import { creekAt } from './jungle-creek.js'
 import { clamp, smooth } from './coast.js'
 
 const { max, min, hypot, exp } = Math
@@ -29,7 +30,12 @@ export function readCurrent(p, dt, t) {
   // Beyond the solved beach, a surface slope drives orbital motion. The
   // relaxation time limits drift in a standing swell. Fade it under a dive.
   const response = 1 - exp(-dt * 6)
-  if (weight < 1 && p.swimming) {
+  const creek = z >= 16.4 && creekAt(x, z)
+  if (creek && creek.bank <= .12) {
+    const blend = smooth(16.4, 17.5, z)
+    vx += (creek.vx - vx) * blend
+    vz += (creek.vz - vz) * blend
+  } else if (weight < 1 && p.swimming) {
     const s = p.surface
     const gain = (1 - weight) * 9.81 * exp(-max(0, p.waterY - p.y)) / (6 * 0.6)
     vx -= gain * (s(x + 0.3, z, t) - s(x - 0.3, z, t))

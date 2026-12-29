@@ -1,3 +1,4 @@
+import { creekAt } from './jungle-creek.js'
 // Two moving grids of stable terrain cells. Only upload new instance data when visible membership changes.
 import {
   Vector3,
@@ -90,7 +91,7 @@ export function floorCell(patches, col, row, ferns = false) {
       density = Math.max(smooth(30, 35, worldZ), smooth(59, 66, worldX))
     if (!density || random() > density) continue
     const sample = floorSample(patches, worldX, worldZ)
-    if (!sample || sample.y < 1.8) continue
+    if (!sample || sample.y < 1.8 || creekAt(worldX, worldZ)?.bank < 0.21) continue
     const { y: height, slopeX, slopeZ } = sample,
       grade = Math.hypot(slopeX, slopeZ)
     if (grade > 1.6) continue

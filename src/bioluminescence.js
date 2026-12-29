@@ -1,3 +1,4 @@
+import { creekAt } from './jungle-creek.js'
 import { sandStart } from './wave-layout.js'
 import { markAtlas } from './shore-atlas.js'
 import { channelWeight } from './spring-layout.js'
@@ -10,9 +11,10 @@ export const planktonVisibility = (solarY) => 1 - smooth(-0.42, -0.09, solarY)
 // Individual flashes in airborne spray are short enough to die before
 // the main arc peaks. Only a fraction of the drops contain enough cells.
 export function sprayLight(drop, age, visible, spring) {
-  if (!visible || age < 0 || age >= 0.142 || drop.vy <= 0) return 0
+  if (drop.fresh || !visible || age < 0 || age >= 0.142 || drop.vy <= 0) return 0
   const seed = (drop.r * 12437) % 1
   if (seed < 0.53) return 0
+  if (drop.z > 16.4 && creekAt(drop.x, drop.z)) return 0
   const ocean = !channelWeight(drop.x, drop.z)
     ? 1
     : 1 - smooth(0.06, 0.7, spring.sample(spring.model.c, drop.x, drop.z))

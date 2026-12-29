@@ -1,9 +1,10 @@
+import { bankSite } from './creek-site.js'
 import { grassTile, swardUV } from './trail-plants.js'
 import { rockShape } from './rock-shape.js'
 import { section, head, channelWeight } from './spring-layout.js'
 import * as T from 'three'
 import { geometry } from './geometry.js'
-import { crossing, inlandShift, land, rng, clamp, smooth, trail, verge, station } from './coast.js'
+import { crossing, inlandShift, forestSurvey, land, rng, clamp, smooth, trail, verge, station } from './coast.js'
 import { rootBeds, wrack, hummocks, specimens, vineBeds, flowers } from './garden.js'
 const { sin, cos, PI, max, min, abs, exp, sqrt } = Math,
   tau = 2 * PI
@@ -261,7 +262,8 @@ function rosettes(env, tips) {
     // Advance it to keep every subsequent plant in its authored position.
     for (let i = (steps + 1) * (spans + 1); i < (originalSteps + 1) * (originalSpans + 1); i++) rand()
   }
-  function rosette(type, x, z, S, start, extent, feature) {
+  function rosette(type, seedX, seedZ, S, start, extent, feature) {
+    const [x, z] = bankSite(seedX, seedZ, 0.15 + S * 0.21)
     const y = land(x, z) - 0.028,
       count = type === 1 ? 7 : 10
     env.swash.brush(x, z, 0.48 * S, 0.48 * S, 0, 0.69)
@@ -302,7 +304,7 @@ function rosettes(env, tips) {
     const x = rand() * 29 - 14.5,
       z = trail(x) + rand() * 10 - 0.32
     const s = 0.36 + rand() * 0.75
-    if (verge(x, z) < 0.96 || land(x, z) < 0.47 || (env.compact && i > 84)) continue
+    if (verge(x, z) < 0.96 || forestSurvey(x, z) < 0.47 || (env.compact && i > 84)) continue
     rosette(i % 3 === 0 ? 1 : 0, x, z, s, rand() * tau, 1, false)
   }
   // Shaded hollows have low, broad rosettes. The open verge carries
@@ -313,7 +315,7 @@ function rosettes(env, tips) {
       side = i % 2 ? 1 : -1
     const x = crossing(z) + side * (1.1 + 4.7 * floorRand())
     const scale = 0.34 + 0.83 * floorRand()
-    if (land(x, z) < 0.54) continue
+    if (forestSurvey(x, z) < 0.54) continue
     rosette(i % 3 ? 0 : 1, x, z, scale, side > 0 ? PI : 0, 1, false)
     for (let k = 0; k < 5; k++) {
       const X = x + (floorRand() - 0.5) * 2,
@@ -360,7 +362,7 @@ function rosettes(env, tips) {
     const l = 0.037 + rand() ** 1.97 * 0.227
     if (
       (verge(x, z) < -0.27 && rand() < 0.77) ||
-      land(x, z) < 0.29 ||
+      forestSurvey(x, z) < 0.29 ||
       (env.compact && abs(x) > 3 && i % 2)
     )
       continue
@@ -438,7 +440,7 @@ function rosettes(env, tips) {
         lateral = floorRand() - 0.5
       const x = cx - sin(dir) * d * 0.89 + cos(dir) * lateral
       const z = cz + cos(dir) * d * 0.89 + sin(dir) * lateral
-      if (land(x, z) < 0.56) continue
+      if (forestSurvey(x, z) < 0.56) continue
       rosette(i % 2, x, z, 0.29 + 0.89 * floorRand(), dir, 0.87, false)
       for (let j = 0; j < 6; j++) {
         const X = x + floorRand() * 1.7 - 0.85,
@@ -475,8 +477,9 @@ export function sedges(env, meadow) {
     rand = rng(1810),
     plate = rng(31383)
   let tufts = 0
-  function tuft(x, z, h, thickness, count) {
-    if (land(x, z) < 0.34) return
+  function tuft(seedX, seedZ, h, thickness, count) {
+    if (forestSurvey(seedX, seedZ) < 0.34) return
+    const [x, z] = bankSite(seedX, seedZ, 0.12)
     const g = cell(batches, x, z, 14),
       hue = 0.69 + 0.53 * rand()
     if (!meadow) env.swash.brush(x, z, 0.55 * h, 0.54 * h, 0.61, 0.52)

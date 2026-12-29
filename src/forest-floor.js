@@ -1,3 +1,4 @@
+import { bankSite } from './creek-site.js'
 import { Vector3 } from 'three'
 import { crossing, islandSurvey, land, rng } from './coast.js'
 import { nearestTrail } from './mountain.js'
@@ -36,6 +37,7 @@ export function forestFloor(env, hosts) {
         z = Z
       }
     }
+    if (!fallen) [x, z] = bankSite(x, z, 0.12)
     const y = land(x, z)
     const root = new Vector3(x, fallen ? y + 0.006 : y - 0.017, z)
     const a = rand() * 2 * PI

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { swellTest as test } from './swell-fixture.mjs'
-import { section, vent, head, channelWeight, gradeBanks } from '../src/spring-layout.js'
+import { section, head, channelWeight, gradeBanks } from '../src/spring-layout.js'
 import { Spring } from '../src/spring.js'
 import { streamLife } from '../src/stream-life.js'
 import { Scene } from 'three'
@@ -8,12 +8,13 @@ import { land, setback } from '../src/coast.js'
 import { wetAssets } from '../src/wet-assets.js'
 import sharp from 'sharp'
 
-test('continuous sandy channel with opposing bends, a deep source and a beach apron', () => {
+test('continuous sandy channel with opposing bends, a shallow junction and a beach apron', () => {
   assert(setback(0) > 5 && setback(7) > 10)
   assert(section(3.82) > section(8.45) + 2.8)
   assert(section(14) > section(8.45) + 1.5)
   assert.equal(channelWeight(14.6, -3.6), 1)
-  assert(head(vent[1]) - land(...vent) > 1)
+  const formerSink = head(14.47) - land(7.05, 14.47)
+  assert(formerSink > .15 && formerSink < .34)
   for (let z = -1; z <= 15; z += 0.1) {
     const x = section(z)
     assert.equal(channelWeight(x, z), 1)
@@ -35,10 +36,11 @@ test('the upper banks rise over metres on both bends and around the head of the 
       if (z >= 11) assert(land(x + sign * 2, z) - y < 0.87)
     }
   }
-  // The back of the bowl also crosses the old rectangular survey boundary.
-  for (let z = 18; z < 23; z += 0.1) {
-    const rise = land(6.7, z + 0.1) - land(6.7, z)
-    assert(rise > -0.01 && rise < 0.055)
+  // The incoming current crosses the old survey boundary below the banks.
+  for (let z = 16; z < 18.75; z += .1) {
+    const x = section(z)
+    assert(head(z) - land(x, z) > .12)
+    assert(Math.abs(land(x, z + .1) - land(x, z)) < .055)
   }
 })
 
@@ -89,7 +91,7 @@ test('steady bank shear transports old foam without entraining new air', () => {
   assert(stream.foam[i - stream.w] > 0)
 })
 
-test('surface flecks need transported foam while the vent keeps bubbling in clear water', () => {
+test('clear cells at the old spring no longer bubble without transported foam', () => {
   const stream = new Spring()
   const life = streamLife(new Scene(), {}, stream)
   const count = () => life.points.geometry.drawRange.count
@@ -101,16 +103,16 @@ test('surface flecks need transported foam while the vent keeps bubbling in clea
   }
   stream.shear.fill(1)
   life.step(0)
-  assert(count() > 0 && count() <= 100)
+  assert.equal(count(), 0)
   assert.equal(samples, count() + life.leaves.count)
-  for (const a of Object.values(life.points.geometry.attributes))
-    assert.deepEqual(a.updateRanges, [{ start: 0, count: count() * a.itemSize }])
   stream.foam.fill(0.5)
   life.step(0.05)
   assert(count() > 100 && life.leaves.count > 0)
+  for (const a of Object.values(life.points.geometry.attributes))
+    assert.deepEqual(a.updateRanges, [{ start: 0, count: count() * a.itemSize }])
   stream.foam.fill(0)
   life.step(0.1)
-  assert(count() <= 100)
+  assert.equal(count(), 0)
 })
 
 test('a local splash changes foam and momentum without creating volume', () => {

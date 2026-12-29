@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { barriers, bearing, gate, sampleBand, streamPower } from '../src/sound-field.js'
 import { soundScene } from '../src/sound-scene.js'
+import { falls, landing, pool } from '../src/jungle-creek.js'
 import { soundSettings } from '../src/sound.js'
 import { banks } from '../src/sound-mixer.js'
 import { clips } from '../src/sound-clips.js'
@@ -62,6 +63,7 @@ test('creek mouth quiets under reversed flow and dry probes go silent', () => {
 function scene() {
   const cues = [],
     loops = {},
+    pans = {},
     under = []
   const p = { x: 0, y: 1.62, z: -5, yaw: 0, effort: 0 }
   const view = {
@@ -72,14 +74,42 @@ function scene() {
   }
   const bus = {
     play: (...args) => cues.push(args),
-    loop: (id, name, level) => {
+    loop: (id, name, level, pan) => {
       loops[id] = level
+      pans[id] = pan
     },
     immerse: (on) => under.push(on),
     follow() {},
   }
-  return { p, cues, loops, under, audio: soundScene(view, p, bus, 7) }
+  return { p, cues, loops, pans, under, audio: soundScene(view, p, bus, 7) }
 }
+
+test('creek voices follow the ford and waterfall without adding loops or leaking back to the sea', () => {
+  const { audio, loops, pans, p } = scene()
+  audio.update(0, 12)
+  const ids = Object.keys(loops)
+  assert.equal(ids.length, 14)
+  Object.assign(p, { x: 19, z: 35 })
+  audio.update(1, 12)
+  assert(loops.stream0 > 0.05 && pans.stream0 > 0)
+  p.x = 21
+  audio.update(2, 12)
+  assert(loops.stream0 > 0.05 && pans.stream0 < 0)
+  Object.assign(p, { x: pool.x, z: pool.z, y: falls.y + 0.2 })
+  audio.update(3, 12)
+  const distant = loops.stream1
+  assert(distant > loops.stream0 && pans.stream1 > 0)
+  p.yaw = Math.PI
+  audio.update(4, 12)
+  assert(pans.stream1 < 0)
+  p.x = landing
+  audio.update(5, 12)
+  assert(loops.stream1 > distant && Math.abs(pans.stream1) < 0.01)
+  Object.assign(p, { x: 0, z: -5 })
+  audio.update(6, 12)
+  assert.equal(loops.stream0 + loops.stream1, 0)
+  assert.deepEqual(Object.keys(loops), ids)
+})
 
 test('one wet foot and one two-footed landing have exactly two sound attacks', () => {
   const { audio, cues } = scene()

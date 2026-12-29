@@ -1,3 +1,5 @@
+import { waterfall } from './waterfall.js'
+import { creekAt, falls } from './jungle-creek.js'
 import { waterMotionGLSL } from './surface-motion.js'
 import { seaDefines, seaMapsGLSL } from './material-arrays.js'
 import { seaProfileDefines } from './sea-profile.js'
@@ -383,6 +385,8 @@ void main(){
  float liveBreak=breakerStrength(vec3(crest,pulse),waterDepth,crest-waterDepth);
  float breaking=max(transported.b*validFlow,liveBreak);
  float channel=channelMix(p);
+ float upstream=channel*smoothstep(16.4,17.5,p.y);
+ if(upstream>0.)velocity=mix(velocity,creekFlow(p),upstream);
  // Only nearby shallows need the two transported fields. Filter the last
  // metre well inside the tile, including when a camera follows from behind.
  vec2 load=vec2(0.);
@@ -537,10 +541,10 @@ void main(){
      (.39+.27*turbulence)*(slope-localGradient-rebound)+ripples*(.23+1.19*turbulence);
    slope=mix(slope,riverSlope,fresh);
    slope+=seam*channel*(.082*textureFlow+.047*small);
-   vec2 vent=p-vec2(7.05,14.47)+.037*a;
-   float ventR=length(vent);
-   float swell=sin(28.*ventR-7.3*t+.72*sin(t*2.41)+1.72*textureFlow.g);
-   slope+=(.044*vent/(.06+ventR)*swell+.146*small+.096*windlet)*exp(-2.17*ventR*ventR);
+   // The canopy shelters the basin from sea chop. Preserve the solved
+   // ripple normals and the short wake of a swimmer crossing the pool.
+   float shelteredReach=upstream*(1.-smoothstep(.07,.5,speed));
+   slope=mix(slope,localGradient+rebound+.019*windlet+.021*small,.78*shelteredReach);
  }
  float rings=0.,sediment=0.,strike=0.;
  vec2 cloudPoint=p+b*.24+a*.16;
@@ -688,6 +692,7 @@ void main(){
  if(haze<1.)bottom=mix(bedLight(pixelCoord,baseDepth,direct),bottom,haze);
  #endif
  vec3 trans=exp(-min(optical,45.)*mix(vec3(.96,.479,.441),vec3(.72,.215,.167),fresh));
+ trans=mix(trans,exp(-min(optical,45.)*vec3(.285,.087,.058)),upstream);
  vec3 lagoon=mix(vec3(.008,.229,.239),vec3(.004,.066,.128),smoothstep(.89,4.7,waterDepth));
  lagoon=mix(lagoon,vec3(.023,.313,.291),fresh);
  lagoon*=air*(.39+.61*vis)*vec3(1.+.08*warm,1.-.35*warm,1.-.45*warm);
@@ -997,6 +1002,9 @@ void main(){
    foam*=1.-faceWindow*(.96-.19*spill);
    foam*=mix(.72,1.,web)*(1.-detail*(1.-web)*(.25+.34*drained));
    foam*=1.-.985*headwater;
+   // The fresh fraction suppresses marine foam. Local air rises in the
+   // impact hollow and drains along the outgoing current independently.
+   foam=max(foam,upstream*stream.a*sat(.37+.54*cellular+.34*fragments));
    // Clear spring water suppresses sea foam, but newly entrained air
    // still scatters the light for a few moments behind a passing body.
    vec2 trace=p-.16*shear+.021*a+.036*rebound;
@@ -1425,6 +1433,10 @@ export function seaAxes(compact) {
     ...series(78, 495, 46).slice(1),
     ...series(495, 825, 16).slice(1),
   ]
+  // Put vertices on each side of the discontinuity. The water between
+  // those columns stays inside the cliff, behind the free-falling sheet.
+  xs.push(falls.x - .035, falls.x, falls.x + .14, falls.x + 1.6)
+  xs.sort((a, b) => a - b)
   return { xs, zs }
 }
 
@@ -1432,6 +1444,13 @@ export function seaAxes(compact) {
 // and integer corner labels instead. Construct those final buffers directly.
 // The original flat mesh allocated JS arrays, converted them, computed
 // normals across every triangle, then overwrote all those normals.
+export function waterTile(x, z) {
+  if (z <= 5 || (z <= 19 && x > 1.8 && x < 12.9) || inset(x, z) < 8) return true
+  if (z <= 19) return false
+  const section = creekAt(x, z)
+  return section && section.bank < .8
+}
+
 export function seaGrid(xs, zs) {
   const n = xs.length, m = zs.length
   const position = new Float32Array(3 * n * m)
@@ -1449,7 +1468,7 @@ export function seaGrid(xs, zs) {
       bed[a + 1] = land(position[a], position[a + 2])
       // Keep the shared creek/headland edge and the original trim in
       // double precision. Do not remove any additional beach triangles.
-      if (i * j && (z <= 5 || (z <= 19 && x > 1.8 && x < 12.9) || inset(x, z) < 8)) {
+      if (i * j && waterTile(x, z)) {
         indices[end++] = k - n - 1
         indices[end++] = k - 1
         indices[end++] = k - n
@@ -1517,7 +1536,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     2.2,
     (b, indices, start, count) => {
       b.min.y = -1.1
-      b.max.y = 1.1
+      b.max.y = b.max.z > 16 && b.min.z < 68 && b.max.x > 3 && b.min.x < 48 ? 6.5 : 1.1
       detail.register(b, indices, start, count)
       return b
     },
@@ -1530,6 +1549,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     true,
   )
   const waterScene = new T.Scene()
+  const cascade = waterfall(waterScene, params)
   const copy = new T.Mesh(
     new T.PlaneGeometry(2, 2),
     new T.ShaderMaterial({
@@ -1684,7 +1704,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     params.particleEffects.value = particleEffects
     showMarkers = particles && particleEffects
     for (const draw of natural) draw.material.visible = surface && particleEffects
-    plane.material.visible = entry.mesh.material.visible = surface || mesh
+    plane.material.visible = entry.mesh.material.visible = cascade.mesh.material.visible = surface || mesh
     // Rock rims and GPU breaker sheets share a particle-driven material.
     films.material.visible = (surface || mesh) && particleEffects
     if (simulate === params.particleEffects.value) return
@@ -1715,6 +1735,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     const y = swash.level(x, z, t)
     swash.spring?.study?.fish.disturb(x, z, amplitude)
     swash.local(x, z).splash(x, z, amplitude)
+    swash.creek?.splash(x, z, amplitude)
     wavelets.disturb(x, z, amplitude)
     const slot = index++ % 7
     events[slot].set(x, z, t, amplitude)
@@ -1777,6 +1798,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       front.step(t, p)
     }
     swash.spring?.study?.step(t, p, impact, wavelets.wake)
+    cascade.step(t, p, simulate ? emit : null, haze, air)
     if (simulate) {
       haze.step(t)
       air.step(t, p, wavelets.wake)
@@ -1868,6 +1890,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     sheets.reset()
     films.reset()
     breakers?.reset()
+    cascade.reset()
     haze.reset()
     air.reset()
     random = rng(1234)

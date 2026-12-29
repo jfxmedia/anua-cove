@@ -37,7 +37,7 @@ export function shade(plane, copy, enabled) {
     silt +
       `
     vec2 fines=vec2(0.);
-    if(studyOn && channel>0.){
+    if(studyOn && channel>0. && upstream<1.){
       vec2 dims=vec2(textureSize(poolMap,0));
       vec2 st=clamp((p-springOrigin+.046*a)/${channelBounds.dx},vec2(.5),vec2(springWidth-.5,${height - 0.5}));
       fines=channel*textureLod(poolMap,(st+vec2(dims.x-springWidth,springHeight))/dims,0.).rg;

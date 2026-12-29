@@ -1,13 +1,13 @@
 // A small, bounded population follows the actual velocity field. Surface
-// flecks can turn upstream. Bubbles rise out of the vent, then disperse.
+// flecks can turn upstream.
 // Both draw in the world depth pass so the pool refracts submerged bubbles
 // and a foreground rock hides them.
 import * as T from 'three'
 import { changedItems } from './dynamic-attributes.js'
 import { first } from './atmosphere.js'
 import { rng, clamp, smooth } from './coast.js'
-import { vent, section } from './spring-layout.js'
-const { sin, cos, PI, max, hypot } = Math
+import { section } from './spring-layout.js'
+const { sin, cos, PI } = Math
 
 export function streamLife(world, params, spring) {
   const m = spring.model
@@ -95,7 +95,6 @@ export function streamLife(world, params, spring) {
   const pieces = Array.from({ length: leafCount + count }, (_, i) => ({
     i,
     leaf: i < leafCount,
-    vent: i >= leafCount && i < 108,
   }))
   function spawn(a, warm) {
     const seed = random(),
@@ -103,18 +102,10 @@ export function streamLife(world, params, spring) {
     a.age = 0
     a.spin = angle
     a.size = a.leaf ? 0.078 + 0.065 * seed : 0.0011 + 0.0038 * seed
-    a.rise = 0.215 + random() * 0.28
     if (a.leaf) {
       a.life = 54 + random() * 19
       a.z = warm ? 1.55 + a.i * 1.52 : 12.68 + random() * 0.76
       a.x = section(a.z) + (random() - 0.5) * (warm ? 0.63 : 0.97)
-    } else if (a.vent) {
-      a.life = 1.67 + random() * 1.76
-      const r = 0.052 + seed * 0.26
-      a.x = vent[0] + cos(angle) * r
-      a.z = vent[1] + sin(angle) * r
-      a.depth = 0.31 + random() * 0.285
-      if (warm) a.depth *= random()
     } else {
       a.life = 0.82 + random() * 2.24
       a.z = a.i % 3 === 0 ? 1.28 + random() * 11.15 : -1.93 + random() * 2.34
@@ -151,21 +142,11 @@ export function streamLife(world, params, spring) {
       }
       const u = spring.sample(m.u, a.x, a.z),
         v = spring.sample(m.v, a.x, a.z)
-      const dx = a.x - vent[0],
-        dz = a.z - vent[1]
-      const lift = a.vent ? max(0, 0.58 - hypot(dx, dz)) : 0
-      a.x += dt * (u + dx * lift * 1.23 + 0.019 * cos(t * 3.2 + a.spin))
-      a.z += dt * (v + dz * lift * 1.23 + 0.016 * sin(t * 2.7 - a.spin))
-      // Keep every path moving, but skip the wave sample and packing for
-      // clear surface cells and vent bubbles still below the bed.
-      let depth = 0, strength = 1
+      a.x += dt * (u + 0.019 * cos(t * 3.2 + a.spin))
+      a.z += dt * (v + 0.016 * sin(t * 2.7 - a.spin))
+      let strength = 1
       if (a.leaf) spring.study?.flow.deflect(a, dt)
-      else if (a.vent) {
-        depth = a.depth = max(-0.002, a.depth - dt * a.rise)
-        if (depth > m.depth[i]) continue
-        strength = 0.79
-      } else {
-        depth = -0.002
+      else {
         strength = smooth(0.012, 0.36, spring.sample(spring.foam, a.x, a.z))
         if (!strength) continue
       }
@@ -181,7 +162,7 @@ export function streamLife(world, params, spring) {
         leaves.setMatrixAt(k++, obj.matrix)
       } else {
         grains[3 * j] = a.x
-        grains[3 * j + 1] = y - depth
+        grains[3 * j + 1] = y + .002
         grains[3 * j + 2] = a.z
         sizes[2 * j] = a.size
         sizes[2 * j + 1] = fade * strength

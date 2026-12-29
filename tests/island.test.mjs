@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { assets, geology, scenery } from '../src/geometry.js'
 import { plant } from '../src/vegetation.js'
 import { groundCover } from '../src/understory.js'
-import { land, crossing, placements, islandSurvey } from '../src/coast.js'
+import { land, crossing, placements, islandSurvey, forestSurvey } from '../src/coast.js'
 import { BrushField } from '../src/brush.js'
 import { indexObstacles, nearby } from '../src/collisions.js'
 import { Walker, resolve } from '../src/physics.js'
@@ -17,6 +17,7 @@ test('original planting survey, raised interior, and the eastern land bridge', (
     [-7.78, -1, -0.1353952141],
     [-5, 1.5, 0.2260563049],
     [12, 3, 0.4599921822],
+    [7, 14, -0.6563368918],
     [0, 4, 0.3420154048],
     [5, 1, 0.1519537776],
     [-14, -7, -0.2691577999],
@@ -44,7 +45,6 @@ test('sand rises through the old shelf and eases into the higher island', () => 
   for (const [x, z] of [
     [-7.78, -1],
     [12, -2],
-    [7, 14],
     [0, -4],
   ])
     assert(Math.abs(land(x, z) - islandSurvey(x, z)) < 1e-8)
@@ -54,7 +54,7 @@ test('sand rises through the old shelf and eases into the higher island', () => 
     [17, 24],
     [0, 23],
   ])
-    assert(Math.abs(land(x, z) - islandSurvey(x, z) - 0.9) < 1e-8)
+    assert(Math.abs(forestSurvey(x, z) - islandSurvey(x, z) - 0.9) < 1e-8)
 })
 
 test('walk both ways between beaches through the planted scene', async (t) => {

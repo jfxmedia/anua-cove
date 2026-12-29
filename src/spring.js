@@ -1,4 +1,5 @@
-import { channelBounds, channelWeight, head, section, vent } from './spring-layout.js'
+import { discharge as creekDischarge } from './jungle-creek.js'
+import { channelBounds, channelWeight, head, section } from './spring-layout.js'
 import { land, clamp, smooth } from './coast.js'
 import { ShallowWater } from './shallow-water.js'
 import { coveImpact } from './cove-impact.js'
@@ -19,11 +20,11 @@ export class Spring {
     this.dt = 1 / 40
     this.cells = []
     this.open = []
-    this.vents = []
+    this.inlets = []
     this.solid = new Uint8Array(m.n)
     this.weight = new Float32Array(m.n)
     this.bytes = new Uint8Array(4 * m.n)
-    for (const key of ['waterline', 'foam', 'nextFoam', 'shear', 'start', 'dir', 'jet'])
+    for (const key of ['waterline', 'foam', 'nextFoam', 'shear', 'start', 'dir'])
       this[key] = new Float32Array(m.n)
     let area = 0
     for (let i = 0; i < m.n; i++) {
@@ -40,10 +41,11 @@ export class Spring {
         this.open.push({ i, x, z, wave: cachedSample(x, z), k: 1 - exp(-12 * this.dt * (1 - mix)) })
       if (floor > max(0.406, rest + 0.12)) continue
       this.cells.push(i)
-      const jet = (this.jet[i] = exp(-((x - vent[0]) ** 2 / 0.22 + (z - vent[1]) ** 2 / 0.26)))
-      if (jet > 0.015 && m.bed[i] < -0.05) {
-        this.vents.push(i)
-        area += jet * dx * dx
+      // Pass the upper reach's discharge through the last two rows.
+      const column = rest - m.bed[i]
+      if (i >= m.n - 2 * w && column > .02) {
+        this.inlets.push({ i, column })
+        area += column * dx * dx
       }
     }
     this.area = area
@@ -84,7 +86,7 @@ export class Spring {
       const d = (m.depth[i] = max(0, this.start[i] - m.bed[i]))
       if (d > 0) {
         m.c[i] = smooth(-2.4, 2.1, z)
-        m.v[i] = -0.38 * smooth(-1.8, 1.5, z) * (1 - smooth(10, 14, z)) * smooth(0, 0.12, d)
+        m.v[i] = -0.38 * smooth(-1.8, 1.5, z) * smooth(0, 0.12, d)
         m.u[i] = m.v[i] * this.dir[i]
       }
     }
@@ -108,7 +110,7 @@ export class Spring {
       const d = depth[i],
         target = max(0, y - bed[i])
       // Relax the open boundary to the ocean, exporting outgoing fresh
-      // water and admitting seawater. Never inject salt up at the vent.
+      // water and admitting seawater. Never inject salt up at the inlet.
       const change = k * (target - d)
       depth[i] += change
       exchange += change
@@ -123,17 +125,15 @@ export class Spring {
         )
     }
     this.stats.exchange += exchange * this.dx ** 2
-    // Spring discharge responds to the hydraulic head. Small changes in
-    // the upwelling disturb a sheltered, otherwise smooth surface.
-    const slow = 0.022 * sin(2.7 * t)
-    const fast = 0.011 * sin(5.17 * t)
-    for (const i of this.vents) {
-      const amount =
-        ((this.jet[i] * dt) / this.area) *
-        clamp(0.176 + 2.9 * (0.233 - bed[i] - depth[i]) + slow + fast, 0, 0.345)
+    // The inland reach supplies fresh momentum and volume. Ease the
+    // inflow when the tailwater backs up during a strong ocean surge.
+    const discharge = creekDischarge + .012 * sin(.93 * t) + .008 * sin(2.71 * t)
+    for (const { i, column } of this.inlets) {
       const d = depth[i]
+      const amount = column * dt / this.area * clamp(discharge + 2 * (column - d), 0, .43)
       if (amount > 0) {
         c[i] = (c[i] * d + amount) / (d + amount)
+        v[i] = (v[i] * d - .69 * amount) / (d + amount)
         depth[i] = d + amount
         this.stats.inflow += amount * this.dx ** 2
       }
@@ -178,6 +178,8 @@ export class Spring {
     const { u, v, depth, c } = m,
       k = dt / this.dx
     for (const i of this.cells) {
+      // Finite-volume division can overshoot a pure fresh cell by one ulp.
+      if (c[i] > 1) c[i] = 1
       if (depth[i] < 0.002 || i < w || i >= m.n - w || i % w === 0 || i % w === w - 1) {
         next[i] = this.shear[i] = 0
         continue

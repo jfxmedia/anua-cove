@@ -1,3 +1,4 @@
+import { creekGLSL } from './creek-water.js'
 import * as T from 'three'
 import { incidentSea } from './incident-sea.js'
 import { offshoreWind } from './sea-wind.js'
@@ -417,6 +418,7 @@ const vec2 poolOffset=${vector(-poolBounds.left, -poolBounds.south)},poolSize=${
 const vec2 sandOffset=${vector(-sandBounds.left, -sandBounds.south)},sandSize=${vector(sandBounds.width, sandBounds.span)};
 
 uniform sampler2D waveMap,poolMap;
+${creekGLSL}
 uniform bool particleEffects;
 uniform vec2 surfOrigin;
 uniform vec4 seaWind;
@@ -442,13 +444,29 @@ ${islandWaveGLSL(prepared)}
 
 const vec2 springOrigin=${vector(channelBounds.left, channelBounds.south)};
 float channelMix(vec2 p){
+ // The complete join lies within the fully weighted lower survey.
+ // Above it the channel mask must exclude dry banks and the east coast.
+ if(p.y>=17.5){
+   if(!inCreekChart(p))return 0.;
+   return creekCell(p).r>0.?1.:0.;
+ }
  vec2 a=p-springOrigin,b=${vector(channelBounds.width, channelBounds.span)}-a;
  return smoothstep(-4.48,-1.3,p.y+3.*smoothstep(8.15,13.,p.x))*smoothstep(.0,1.18,min(min(a.x,b.x),b.y));
 }
 vec4 springAt(vec2 p){
+ // channelMix already chose the codec. Select one address before sampling.
  vec2 dims=vec2(textureSize(poolMap,0));
  vec2 at=clamp((p-springOrigin)/${channelBounds.dx},vec2(.5),vec2(springWidth-.5,springHeight-.5));
- return textureLod(poolMap,(at+vec2(dims.x-springWidth,0.))/dims,0.);
+ at=p.y>=17.5?creekTexel(p):at+vec2(dims.x-springWidth,0.);
+ vec4 cell=textureLod(poolMap,at/dims,0.);
+ if(p.y>=17.5)cell.b=1.;
+ return cell;
+}
+float channelLevel(vec2 p,vec4 cell,float height){
+ if(p.y>=17.5)return creekHeight(cell,p);
+ if(p.y<=16.4)return height;
+ vec4 chart=creekCell(p);
+ return chart.r>0.?mix(height,creekHeight(chart,p),smoothstep(16.4,17.5,p.y)):height;
 }
 vec2 basinUV(vec2 xy,bool sand){
  vec2 dims=vec2(textureSize(poolMap,0));
@@ -534,6 +552,7 @@ const localSample = `
  if(weight>0.){
    vec4 cell=${localCell};
    local.x=${localElevation};
+   if(channel>0.)local.x=channelLevel(p,cell,local.x);
    if(motion && channel==0. && sandy(p)){
      local.yz=surfMotion(p).xy;
      foam=vec3(cell.ba,1.)*weight;
@@ -675,7 +694,8 @@ float shoreWeight(vec2 p,out float channel){
 float localHeight(vec2 p,float channel,float weight){
  if(weight<=0.)return 0.;
  vec4 cell=${localCell};
- return ${localElevation};
+ float height=${localElevation};
+ return channel>0.?channelLevel(p,cell,height):height;
 }
 vec3 mixWave(vec2 p,float tm,float height,float weight,vec4 coords){
  const bool motion=false;

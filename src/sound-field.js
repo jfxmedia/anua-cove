@@ -2,7 +2,7 @@ import { pageIndex } from './shore-pages.js'
 // World-space probes consume the same CPU maps on either shore solver.
 // No camera rays, textures or per-droplet messages from the GPU.
 import { clamp, shore, smooth } from './coast.js'
-import { section, vent } from './spring-layout.js'
+import { section } from './spring-layout.js'
 
 const { abs, cos, sin, hypot, max, sqrt } = Math
 
@@ -88,7 +88,7 @@ export function shoreSensors(swash) {
   }
   // Pack only what the audio tick needs, without walking scattered render objects.
   for (const b of bands) b.cells = new Float32Array(b.cells)
-  const streams = [vent, ...[8, 4.3, 1.1].map((z) => [section(z), z])].map(([x, z]) => ({
+  const streams = [14, 8, 4.3, 1.1].map((z) => [section(z), z]).map(([x, z]) => ({
     x,
     z,
     i: swash.spring.index(x, z),

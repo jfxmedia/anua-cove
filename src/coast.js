@@ -1,3 +1,5 @@
+import { bankSite } from './creek-site.js'
+import { creekAt, creekBed } from './jungle-creek.js'
 import { mountainHeight, nearestTrail } from './mountain.js'
 import { carve, gradeBanks } from './spring-layout.js'
 export const inlandShift = 5.25
@@ -114,6 +116,16 @@ export const verge = (x, z) => abs(x - station(z)) - station(z, 2)
 // Interpolated painting masks. Red is soil, green is the wet understory,
 // blue is the narrow ridge of washed-up fragments above the swash.
 export function pigments(x, z, y) {
+  const creek = creekAt(x, z)
+  if (creek && creek.bank < .7) {
+    const wet = smooth(.7, -.15, creek.bank) * smooth(14, 17, z)
+    const base = forestPaint(x, z, y)
+    // Pale gravel remains visible in sun gaps. Soil gathers on the banks.
+    return [base[0] * (1 - .89 * wet), base[1] * (1 - .78 * wet), base[2] + .18 * wet]
+  }
+  return forestPaint(x, z, y)
+}
+function forestPaint(x, z, y) {
   const grove = groveWeight(x, z)
   if (grove > 0) {
     const distance = z < 25 ? abs(x - crossing(z)) : (nearestTrail(x, z)?.distance ?? 6)
@@ -218,7 +230,7 @@ function islandBed(x, z, raised) {
     }
     if (raised) old = beach(x, z, old)
     if (blend === 0) {
-      const bed = carve(x, z, old)
+      const bed = carve(x, z, old, !raised)
       return x > 9.63 && x < 13.88 && z > -3.76 && z < -0.86 ? eastBed(x, z, bed) : bed
     }
   }
@@ -249,10 +261,15 @@ function islandBed(x, z, raised) {
     const point = Math.min(surface, old + smooth(0.46, 1.45, old) * (surface - old))
     surface += rim * (point - surface)
   }
-  return carve(x, z, old + blend * (surface - old))
+  return carve(x, z, old + blend * (surface - old), !raised)
 }
 
 export function land(x, z) {
+  return creekBed(x, z, forestSurvey(x, z))
+}
+
+// Use the original ridgeline for scatter decisions before grading the creek.
+export function forestSurvey(x, z) {
   const foot = smooth(25, 43, z) * smooth(-28, -4, x) * (1 - smooth(46, 58, z) * (1 - smooth(7, 31, x)))
   const blend = Math.max(foot, smooth(49, 69, x), smooth(57, 81, z) * smooth(7, 35, x))
   if (!blend) return coveHeight(x, z)
@@ -278,7 +295,7 @@ export function islandSurvey(x, z) {
 // Keep the original scatter decisions independent of new inland heights.
 // All rendered geometry and collisions use land() for their final height.
 export function coveSurvey(x, z) {
-  return carve(x, z, survey(x, z))
+  return carve(x, z, survey(x, z), true)
 }
 
 function survey(x, z) {
@@ -456,19 +473,19 @@ export function placements() {
         ])
     }
   }
-  // Spring-head limestone, a low sill, and a few isolated wetted cobbles.
+  // Bank limestone and wetted cobbles leave the upstream passage open.
   rocks.push(
     ['reef', 4.19, 14.93, 1.16, -0.57, 0.28, 0.63],
-    ['granite', 5.44, 16.44, 1.23, -1.24, 0.26, 0.71],
-    ['reef', 7.22, 16.56, 1.59, -0.85, 0.27, 0.82],
-    ['shard', 8.14, 16.31, 0.94, 0.93, 0.28],
+    ['granite', 5.08, 16.44, 1.23, -1.24, 0.26, 0.71],
+    ['reef', 8.65, 16.56, 1.59, -0.85, 0.27, 0.82],
+    ['shard', 8.49, 15.72, 0.94, 0.93, 0.28],
     ['tor', 9.94, 14.66, 1.46, 1.5, 0.3, 0.75],
     ['reef', 9.85, 13.53, 0.59, -1, 0.2],
     ['granite', 4.43, 13.34, 0.72, 1.8, 0.235, 0.8],
     ['shard', 4.63, 13.02, 0.36, 0.3, 0.22],
-    ['shard', 6.82, 14.83, 0.71, 0.56, 0.22],
-    ['reef', 6.94, 14.13, 0.43, 1.22, 0.18],
-    ['reef', 7.39, 14.42, 0.56, 2.44, 0.18],
+    ['shard', 5.66, 14.83, 0.71, 0.56, 0.22],
+    ['reef', 8.14, 14.13, 0.43, 1.22, 0.18],
+    ['reef', 8.31, 14.42, 0.56, 2.44, 0.18],
     ['granite', 5.61, 11.52, 0.73, 0.31, 0.24, 0.73],
     ['shard', 8.39, 11.72, 0.43, -1, 0.26],
     ['reef', 4.26, 8.39, 0.46, 0.71, 0.21],
@@ -481,7 +498,7 @@ export function placements() {
     [4.05, 15.6, 6.73, 1.46, -2.08, 3.62],
     [10.4, 13.54, 7.74, -1.22, -2.42, 3.76],
     [11.06, 13.66, 6.08, 1.56, -1.21, 3.01],
-    [5.78, 17.35, 8.26, 0.17, -1.64, 4.21],
+    [5.02, 17.35, 8.26, 0.17, -1.64, 4.21],
   )
   rocks.push(
     ['granite', 10.01, -2.11, 1.49, 1.38, 0.17, 0.87],
@@ -497,5 +514,6 @@ export function placements() {
     ['shard', 12.89, -1.78, 0.71, -0.55, 0.09],
     ['reef', 13.63, -3.54, 0.82, 0.42, 0.23],
   )
+  for (const p of palms) [p[0], p[1]] = bankSite(p[0], p[1], .46)
   return { rocks, palms }
 }

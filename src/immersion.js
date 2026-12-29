@@ -48,10 +48,13 @@ vec3 submergedScene(vec3 c,vec2 uv,float z){
  vec3 stepTrans=transmission*transmission;
  vec3 shafts=vec3(0.);
  vec2 beamSlope=beam.xz/max(.32,-beam.y);
+ // Anchor the pool's shaft projection to its own surface.
+ float level=cameraPosition.y+eyeDepth;
+ float datum=level>1.5?level:0.;
  for(int j=0;j<steps;j++){
     float travel=spacing*(.5+float(j));
     vec3 pt=cameraPosition+ray*travel;
-    vec2 focus=pt.xz+beamSlope*max(0.,2.25+pt.y);
+    vec2 focus=pt.xz+beamSlope*max(0.,2.25+pt.y-datum);
     vec2 st=(focus-causticCenter+vec2(16.,21.))/vec2(32.,40.);
     float edge=max(abs(st.x-.5),abs(st.y-.5));
     // The square footprint has zero weight beyond the projector.
