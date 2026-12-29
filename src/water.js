@@ -405,9 +405,7 @@ void main(){
  float rolling=1.-pool+beachFlow;
  // The travelling sea resolves a new front every frame. Using the last
  // packed break here also leaves a stationary copy until the next tick.
- float face=rolling*(1.-channel)*smoothstep(.014,.062,waterDepth)*
-            (1.-smoothstep(.84,1.38,waterDepth))*smoothstep(.019,.081,length(gradient))*
-            max(smoothstep(.02,.16,pulse.y),smoothstep(.026,.092,pulse.x)*smoothstep(-.18,.0,pulse.y));
+ float face=rolling*(1.-channel)*advancingFace(waterDepth,gradient,pulse);
  breaking=mix(breaking,liveBreak,face);
  vec2 solved=vec2(0.),localSolved=vec2(0.);
 
@@ -600,7 +598,7 @@ void main(){
  float inflow;
  // A floating stack rides up with the swell. Submerge it when the
  // breaking front actually reaches this part of the returning film.
- float lip=lipPacking.x*lipContact*max(exposure,1.-smoothstep(.16,.35,pulse.y));
+ float lip=lipPacking.x*lipContact*floatingLip(exposure,pulse.y);
  float layers=lipLayers(lip,lipPacking.y);
  // The raised mesh can cover dry sand between its last two vertices.
  // Round the foam at the signed crossing, before the dry vertex.
@@ -1077,7 +1075,7 @@ void main(){
      float tail=threadPacking(lip,lipPacking.y);
      // The advancing face can overtake the old material. Only the new
      // roller can expose air here while the old film is underneath it.
-     float roller=smoothstep(.11,.54,localSolved.y);
+     float roller=rollerStrength(localSolved.y);
      float exposed=max(history.g,roller*localSolved.x);
      float supply=filmPacking(exposed,waterDepth,max(localSolved.y,foldStrength),localRaft.r,localRaft.g,layers,tail);
      // Pack more air in the projecting lobes of the roll. Carry some
@@ -1107,10 +1105,8 @@ void main(){
        // Sample the existing moving film so the gaps follow the backwash.
        // The exposed sheet can still stream away after the raised lip
        // has settled. Thin its weak links first and protect the packed root.
-       float release=speedMask*(1.-inflow)*(1.-smoothstep(.08,.51,air));
-       float spent=max(1.-smoothstep(.035,.21,air),max(stretched,release)*(1.-fold))*resolvedWeb;
        float beads=smoothstep(.22,.57,.64*microFilm.g+.36*microFilm.r);
-       layer*=1.-spent*(1.-beads)*.92;
+       layer*=filmSurvival(air,fold,stretched,speedMask*(1.-inflow),resolvedWeb,beads);
        filmCover=max(layer.x,connected);
        packingAir=webWeight*max(air,connected);
        tuft=max(connected,layer.y);
@@ -1358,11 +1354,11 @@ void main(){
      pocketLight=pin.y*fine;
    }
  }
- // A floating wall is visible over millimetres of retreating water.
- // Keep the bed intersection fade for the water itself, but don't
- // fade a surviving wall twice as the underlying sheet gets thin.
+ // Seat the water against the bed before laying the floating film over it.
+ float sheet=bankCoverage(bankProfile,pos.xz-cameraPosition.xz,depthSlope,thickness,submerged,threads);
+ sheet=max(sheet,min(1.,toe.z+toe.w));
  float floatingWall=webWeight*exposure*(1.-inflow*(1.-density));
- float wallAlpha=foam*smoothstep(.001,mix(.025,.008,floatingWall),thickness);
+ float wallAlpha=seatedWall(foam,thickness,floatingWall,sheet);
  float rimAlpha=min(1.,fringe)*min(1.,foamAmount);
  if(waterDepth<.036){
    float seat=smoothstep(.0001,.0018,toeColumn);
@@ -1376,17 +1372,12 @@ void main(){
  // including wakes and pool foam. Leave reflections and glints intact.
  float cover=max(pocketAlpha,mix(max(wallAlpha,rimAlpha),rimAlpha+(1.-rimAlpha)*wallAlpha,webWeight));
  float projected=beachFlow*(1.-channel)*(1.-smoothstep(.14,.42,column));
- water-=transmitted*filmShade(cover,webHeight,ridgeSlope,sun,vis,projected);
- water=mix(water,white,wallAlpha);
+ float shade=filmShade(cover,webHeight,ridgeSlope,sun,vis,projected);
+ // The short contact shadow belongs under the surviving foam.
+ float contact=.38*toe.w*cover;
+ water-=transmitted*mix(shade,1.,contact);
  water*=1.-(.42-.21*intact)*faceWindow*(1.-.7*foam);
- water*=1.-.38*toe.w*sat(fringe+density);
- // Every bank, including the spring and the sheltered side of rocks,
- // meets the same lit bed. Keep moving lips and floating walls distinct.
- float sheet=bankCoverage(bankProfile,pos.xz-cameraPosition.xz,depthSlope,thickness,submerged,threads);
- sheet=max(sheet,min(1.,toe.z+toe.w));
- sheet=max(sheet,floatingWall*wallAlpha);
- water=mix(bottom,water,sheet);
- // The fresh bubbles sit on top of the dark contact with the sand.
+ water=wallOverSheet(bottom,water,white,sheet,wallAlpha);
  water=mix(water,caps,rimAlpha);
  water=mix(water,white+ivory*pocketLight,pocketAlpha);
  if(excitation>.001){
