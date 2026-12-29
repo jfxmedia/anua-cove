@@ -10,6 +10,7 @@ import {
 import { startClimb, advanceClimb, catchRock } from './climb.js'
 import { landingZ } from './jump-pose.js'
 import { nearby } from './collisions.js'
+import { aimCascadeStone, stepCascadeStone } from './cascade-stone.js'
 import { resetSwimming, dive, propulsion, flotation, buoyancy } from './swimming.js'
 import { land, cove, clamp } from './coast.js'
 import { tide } from './surf.js'
@@ -151,6 +152,7 @@ export class Walker {
       distance: 0,
       step: 0,
       pebble: null,
+      lodgedStone: null,
       wetSteps: 0,
       splashes: 0,
       depth: 0,
@@ -188,6 +190,7 @@ export class Walker {
     const dx = -sin(this.yaw),
       dz = -cos(this.yaw)
     this.throwTime = 0
+    this.lodgedStone = null
     this.pebble = {
       x: this.x + dx * 0.32 - dz * 0.25,
       z: this.z + dz * 0.32 + dx * 0.25,
@@ -196,6 +199,7 @@ export class Walker {
       vz: dz * speed,
       vy: 0.69 + sin(this.pitch) * 2.51,
     }
+    aimCascadeStone(this, this.pebble, dx, dz)
   }
   move(input, dt, time) {
     if (!(dt > 0)) return
@@ -386,10 +390,18 @@ export class Walker {
   projectile(dt, time) {
     const b = this.pebble
     if (!b) return
-    b.x += b.vx * dt
-    b.z += b.vz * dt
-    b.vy -= 9.81 * dt
-    b.y += b.vy * dt
+    if (b.radius) {
+      this.lodgedStone = stepCascadeStone(b, dt, this.colliders)
+      if (this.lodgedStone) {
+        this.pebble = null
+        return
+      }
+    } else {
+      b.x += b.vx * dt
+      b.z += b.vz * dt
+      b.vy -= 9.81 * dt
+      b.y += b.vy * dt
+    }
     const bed = land(b.x, b.z),
       water = this.surface(b.x, b.z, time)
     if (b.y <= Math.max(water, bed)) {
@@ -408,7 +420,9 @@ export class Walker {
     }
     if (
       nearby(this.colliders, b.x, b.z).some(
-        (o) => o.top > b.y && !(o.bottom > b.y) && hypot(o.x - b.x, o.z - b.z) < Math.min(o.rx, o.rz),
+        (o) => b.radius && o.creek && o.shape
+          ? o.shape.height(b.x, b.z) > b.y - b.radius
+          : o.top > b.y && !(o.bottom > b.y) && hypot(o.x - b.x, o.z - b.z) < Math.min(o.rx, o.rz),
       )
     )
       this.pebble = null

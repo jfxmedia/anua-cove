@@ -1,5 +1,6 @@
 import { falls, discharge, creekAt } from './jungle-creek.js'
 import { ledgeBack, ledgeFront, ledgeHeight } from './falls-rock.js'
+import { advect, divert, firstContact, receiver, sweepBodies } from './cascade-contact.js'
 import { rng, land } from './coast.js'
 
 // Following each parcel through all three drops keeps the water that
@@ -83,6 +84,20 @@ function trace(p, source, swirl, cross) {
 // Shared by the particle skin and detached beads. Shelf films lie flat
 // against the scanned profile. Airborne segments accelerate under gravity.
 export function trajectory(out, p, age) {
+  if (p.live) {
+    const s = p.live
+    const dt = clamp(age - s.age, 0, 1 / rate)
+    out.x = s.x + s.vx * dt
+    out.y = s.y + s.vy * dt
+    out.z = s.z + s.vz * dt
+    out.vx = -s.vx
+    out.vy = s.vy
+    out.vz = s.vz
+    out.stage = s.stage
+    out.progress = s.progress
+    out.run = s.run
+    return out
+  }
   const stage = age < p.arcs[1].start ? 0 : age < p.arcs[2].start ? 1 : 2
   const a = p.arcs[stage]
   const dt = age - a.start
@@ -117,11 +132,12 @@ export function cascadeFlow(seed = 413993) {
   })))
   const swirl = new Float32Array(strands), turn = new Float32Array(strands)
   const events = [], strikes = [], crowns = [], inflow = []
-  let tick, pressure = 0
+  let tick, pressure = 0, obstacles = []
   const row = i => history[((i % rows) + rows) % rows]
 
   function reset() {
     tick = undefined
+    obstacles = []
     pressure = 0
     events.length = crowns.length = inflow.length = strikes.length = 0
     swirl.fill(0)
@@ -170,26 +186,42 @@ export function cascadeFlow(seed = 413993) {
       p.volume = a.area * p.vx * p.load
       total += p.volume
       p.stage = 0
+      p.live = null
+      p.side = Math.sign(a.across)
       trace(p, a, s, c)
       p.end = p.arcs[2].hit
     }
-    for (const p of layer) p.volume *= discharge / (rate * total)
+    for (const p of layer) {
+      p.volume *= discharge / (rate * total)
+      p.radius = clamp(sqrt(p.volume * rate / (Math.PI * 2.6)), .01, .042)
+    }
   }
 
-  function splash(p, a, i, t, x, y, z, vy, random) {
+  function splash(p, a, i, t, x, y, z, vy, random, hit) {
+    if (tick === undefined) return
     const { stage, vx, vz } = a
     const { volume, rough } = p
-    strikes.push({ i, t, stage, x, y, z, vx: -vx, vy: -vy, vz, volume, rough })
+    const strike = { i, t, stage, x, y, z, vx: -vx, vy: -vy, vz, volume, rough }
+    if (hit) {
+      const { obstacle, nx, ny, nz } = hit
+      Object.assign(strike, { obstacle, nx, ny, nz, speed: vy })
+    }
+    strikes.push(strike)
     // At each collision, incoming energy ejects a fan. The strongest
     // jets split at the rim while slower ones feed the clinging film.
     const energy = .5 * volume * vy * vy * (1 + 1.7 * rough)
-    const pool = stage === 2
+    const pool = stage === 2 && !hit
     if (random() >= (pool ? 194 : 83) * energy) return
     const angle = (random() - .5) * 4.75
     const radial = vy * (.16 + .38 * random())
-    const dx = -.37 * vx - radial * cos(angle)
-    const dz = vz + radial * sin(angle)
+    let dx = -.37 * vx - radial * cos(angle)
+    let dz = vz + radial * sin(angle)
     const lift = vy * (.29 + .09 * rough + .49 * random() ** 2)
+    if (hit) {
+      const outward = max(0, .31 * vy - dx * hit.nx - dz * hit.nz - lift * hit.ny)
+      dx += hit.nx * outward
+      dz += hit.nz * outward
+    }
     const plume = pool && random() < (.081 + .09 * rough) * p.load
     const mist = lift > 1.95 && random() < (plume ? .65 : .052) * (.7 + rough)
     events.push({ i, stage, x, y: y + .014, z, t, vx: dx, vz: dz, vy: lift, r: .0023 + .0035 * random(),
@@ -211,21 +243,99 @@ export function cascadeFlow(seed = 413993) {
     }
   }
 
-  const bead = {}
-  function advance(i, level, impact) {
+  const from = {}, to = {}
+  function redirect(p, i, age, level, impact, random) {
+    const dt = 1 / rate
+    let s = p.live
+    if (s) {
+      from.x = s.x
+      from.y = s.y
+      from.z = s.z
+      advect(s, dt)
+      s.progress = min(1, s.progress + dt * 3)
+    } else {
+      // Unobstructed arcs stay analytic. Only sections inside a body's
+      // swept X range need the more expensive shelf and flight samples.
+      const stage = age < p.arcs[1].start ? 0 : age < p.arcs[2].start ? 1 : 2
+      const a = p.arcs[stage], next = p.arcs[stage + 1]
+      const x = next && age > a.hit
+        ? a.hx + (next.x - a.hx) * (age - a.hit) / (next.start - a.hit)
+        : a.x - a.vx * (age - a.start)
+      let near = false
+      for (const b of obstacles) {
+        if (abs(x - b.x) <= p.radius + .065 + b.rx + abs(b.dx)) {
+          near = true
+          break
+        }
+      }
+      if (!near) return false
+      trajectory(from, p, age - dt)
+      trajectory(to, p, age)
+    }
+    const hit = firstContact(from, s ?? to, obstacles, p.radius)
+    if (!s && !hit) return false
+    if (hit) {
+      if (!s) {
+        s = p.live = { ...from, vx: -from.vx, air: p.arcs[from.stage].air }
+        p.end = Infinity
+      }
+      const dx = hit.x - hit.obstacle.x, dz = hit.z - hit.obstacle.z
+      const side = Math.sign(dz - dx * s.vz / max(.1, -s.vx)) || p.side
+      const speed = divert(s, hit, dt, side)
+      if (speed > .25 && s.touch !== hit.obstacle.id) {
+        const a = { stage: s.stage, vx: -s.vx, vz: s.vz }
+        splash(p, a, i, i / rate - (1 - hit.u) * dt, hit.x, hit.y, hit.z, speed, random, hit)
+      }
+      s.touch = hit.obstacle.id
+    } else {
+      s.touch = null
+    }
+    const y = receiver(s, level)
+    if (y !== undefined) {
+      const vy = max(.15, -s.vy)
+      const a = { stage: s.stage, vx: -s.vx, vz: s.vz }
+      if (s.stage === 2) {
+        impact(s.x, s.z, p.volume * vy, p.rough, s.air)
+        p.end = age
+        p.stage = 3
+        s.y = y
+      } else {
+        s.air += (1 - s.air) * min(.8, vy ** 2 * (.019 + .04 * p.rough))
+        s.vx = clamp(.66 * s.vx - .13 * vy, -1.67, -.45)
+        s.vz *= .76
+        s.vy = .14 * s.vx
+      }
+      splash(p, a, i, i / rate, s.x, y, s.z, vy, random)
+    }
+    s.age = age
+    return true
+  }
+
+  const bead = {}, ignore = () => {}
+  function advance(i, level, impact, bodies = [], steps = 1) {
     if (tick === i) return
     if (tick !== i - 1) {
       reset()
+      if (bodies.length) obstacles = sweepBodies([], bodies)
       // Prime just the parcels still crossing the shelves. A camera
       // cut should not deliver a backlog of old impacts to the pool.
       for (let n = i - rows + 1; n < i; n++) {
         launch(n, seedAt(seed, n))
         const age = (i - n - 1) / rate
         for (const p of row(n)) {
-          while (p.stage < 3 && p.arcs[p.stage].hit <= age) p.stage++
+          if (obstacles.length) {
+            // A rock left on a shelf must already have a downstream wake
+            // when we walk back into range or inspect the paused scene.
+            for (let j = 1; j < i - n && p.stage < 3; j++) {
+              if (!p.live && j / rate > p.end) break
+              redirect(p, n + j, j / rate, level, ignore)
+            }
+          }
+          if (!p.live) while (p.stage < 3 && p.arcs[p.stage].hit <= age) p.stage++
         }
       }
     }
+    obstacles = bodies.length ? sweepBodies(obstacles, bodies, steps) : []
     tick = i
     const random = seedAt(seed, i)
     launch(i, random)
@@ -242,6 +352,7 @@ export function cascadeFlow(seed = 413993) {
       const age = k / rate
       for (const p of row(i - k)) {
         if (p.stage === 3) continue
+        if ((p.live || obstacles.length) && redirect(p, i, age, level, impact, random)) continue
         const a = p.arcs[p.stage]
         if (age < a.hit - .05) continue
         let y = a.hy, x = a.hx, z = a.hz, contact = a.hit
@@ -271,10 +382,14 @@ export function cascadeFlow(seed = 413993) {
       trajectory(bead, p, k / rate)
       if (bead.run || bead.progress < .29) continue
       const { x, y, z, stage } = bead
-      const remaining = p.arcs[stage].hit - k / rate
+      const remaining = p.live ? .23 : p.arcs[stage].hit - k / rate
       events.push({ i, stage, x, y, z, t: i / rate, remaining, vx: -bead.vx - random() * .54,
         vy: bead.vy, vz: bead.vz + (random() - .5) * .96, r: .0014 + random() * .0042 })
     }
   }
-  return { seed, row, events, crowns, strikes, advance, reset, disturb, get tick() { return tick } }
+  return {
+    seed, row, events, crowns, strikes, advance, reset, disturb,
+    get obstacles() { return obstacles },
+    get tick() { return tick },
+  }
 }

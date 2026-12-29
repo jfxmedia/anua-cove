@@ -651,6 +651,39 @@ try {
     falls.attached, 'attached and', falls.submerged, 'submerged foam samples')
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
   assert.deepEqual(errors, [])
+  // Use the real throw and both live receivers. Advance the fixed creek
+  // clock without forcing a full software draw on every physics tick.
+  const diverted = await page.evaluate(async ([x, z, yaw, pitch]) => {
+    const { player, view: { water, swash }, renderer } = anua
+    const { creek } = swash
+    anua.frame(x, z, yaw, pitch, 13.3, 12)
+    player.drop()
+    let contacts = 0, clinging = 0, left = 0, right = 0
+    for (let i = 1; i <= 120; i++) {
+      const t = 13.3 + i / 60
+      player.move({ forward: 0, side: 0 }, 1 / 60, t)
+      creek.advance(t, player)
+      water.jetFoam.step(t, player, true)
+      clinging = Math.max(clinging, water.jetFoam.stats.clinging)
+      for (const e of creek.cascade.strikes) {
+        if (e.i !== creek.cascade.tick) continue
+        if (e.obstacle) contacts++
+        else if (e.stage === 2 && i > 90 && player.lodgedStone) {
+          if (e.z < player.lodgedStone.z - .15) left++
+          if (e.z > player.lodgedStone.z + .15) right++
+        }
+      }
+    }
+    anua.frame(x, z, yaw, pitch, 15.3, 12)
+    await renderer.settle()
+    const stone = water.jetFoam.bubbles.parent.getObjectByName('Thrown stone')
+    const drawn = !!(player.lodgedStone && stone?.visible && stone.material.visible)
+    player.reset()
+    return { drawn, contacts, clinging, left, right }
+  }, fallsView)
+  assert(Object.values(diverted).every(Boolean), JSON.stringify(diverted))
+  console.log('Rock diverted waterfall', JSON.stringify(diverted))
+  assert.deepEqual(errors, [])
   if (process.env.WATER_HISTORY_DATA) {
     const { collectHistory } = await import('./collect-history.mjs')
     await collectHistory(page, process.env.WATER_HISTORY_DATA, true)

@@ -1872,6 +1872,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
         Z = d.z + d.vz * age
       // Returning spray goes to one receiver. Large drops that re-enter
       // moving water add momentum and bubbles, without spawning more spray.
+      if (d.fresh && swash.creek.cascade.obstacles.some(b =>
+        ((X - b.x) / b.rx) ** 2 + ((y - b.y) / b.ry) ** 2 + ((Z - b.z) / b.rz) ** 2 < 1)) continue
       if (d.fresh && age > d.vy / 9.81 && X > 13.7 && Math.abs(Z - falls.z) < 1.22) {
         const shelf = X >= ledgeFront(0, Z) ? 0 : 1
         if (X >= ledgeFront(shelf, Z) && y <= ledgeHeight(shelf, X, Z)) continue
@@ -1955,8 +1957,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
   return {
     waterScene,
     jetFoam,
-    inspectFalls(t, lens) {
-      cascade.inspect(t, lens, simulate, jetFoam)
+    inspectFalls(t, lens, player) {
+      cascade.inspect(t, lens, simulate, jetFoam, player)
     },
     adaptive,
     backgroundCopy: copy,

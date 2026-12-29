@@ -54,8 +54,9 @@ export function cascadeSkin() {
         prev = false
         continue
       }
-      const { x, y, z, vx, vy, progress, run } = trajectory(point, p, age)
-      const speed = hypot(vx, vy)
+      const { x, y, z, vx, vy, vz, progress, run } = trajectory(point, p, age)
+      const tilt = max(.0001, hypot(vx, vy))
+      const speed = p.live ? max(.42, hypot(tilt, vz)) : tilt
       const stretch = run ? 0 : min(1, progress * 1.35)
       const neck = min(1, max(0, (p.load - .24 * stretch * stretch) * 3.4))
       if (!run && neck < .095) {
@@ -71,28 +72,33 @@ export function cascadeSkin() {
       const depth = j ? rn : .034
       const support = run ? point.stage : point.stage - 1
       const contact = run ? 1 : max(0, 1 - progress / .17)
-      const nx = vy / speed, ny = vx / speed
+      // Rotate the section about the full velocity, including lateral
+      // deflection. A spreading film retains its upward-facing normal.
+      const nx = vy / tilt, ny = vx / tilt
+      const roll = run || !p.live ? 0 : vz / hypot(tilt, vz)
+      const bx = ny * roll, by = -nx * roll, bz = sqrt(max(0, 1 - roll * roll))
       for (let k = 0; k < columns; k++) {
         const [a, b] = circle[k]
         const side = across * b
-        const xx = x + depth * a * nx + (j ? 0 : .026)
-        let yy = y + depth * a * ny
+        const xx = x + depth * a * nx + side * bx + (j ? 0 : .026)
+        const zz = z + side * bz
+        let yy = y + depth * a * ny + side * by
         // The underside follows the rock even where a rivulet thins.
         // Release that constraint smoothly as it leaves the overhang.
         if (support < 0) yy -= contact * depth
         else if (a < 0 && contact > 0) {
-          const seat = ledgeHeight(support, xx, z + side) - .003
+          const seat = ledgeHeight(support, xx, zz) - .003
           yy += contact * (y + (y - seat) * a - yy)
         }
-        position.setXYZ(v, xx, yy, z + side)
-        axis.setXYZ(v, nx * a * across, ny * a * across, b * depth)
+        position.setXYZ(v, xx, yy, zz)
+        axis.setXYZ(v, nx * a * across + bx * b * depth, ny * a * across + by * b * depth, bz * b * depth)
         path.setXYZW(v, b, progress, p.arcs[0].z + side, t - age)
-        flux.setXYZ(v++, p.load, p.rough, p.arcs[point.stage].air)
+        flux.setXYZ(v++, p.load, p.rough, p.live?.air ?? p.arcs[point.stage].air)
       }
       // Don't bridge gaps when a jet tears, or trail long triangles
       // between two parcels that took different routes over a ledge.
       const reach = .058 + 1.25 * across
-      if (prev && (x - px) ** 2 + (y - py) ** 2 + (z - pz) ** 2 < (width + reach) ** 2) link()
+      if (prev && (x - px) ** 2 + (y - py) ** 2 + (z - pz) ** 2 < min(.16, width + reach) ** 2) link()
       px = x
       py = y
       pz = z
@@ -176,6 +182,23 @@ export function cascadeSkin() {
       knot(c, age, -.72 + .31 * c.bias, life)
       knot(c, age, c.bias, life)
       knot(c, age, .72 + .31 * c.bias, life)
+    }
+    // Wider films can overlap a stone even when their particle centres
+    // are clear. Seat those vertices on the same boundary as the solve.
+    for (const body of flow.obstacles) {
+      const { x, y, z, rx, ry, rz } = body
+      const xyz = position.array
+      for (let k = 0; k < 3 * v; k += 3) {
+        const dx = xyz[k] - x
+        if (Math.abs(dx) >= rx) continue
+        const dy = xyz[k + 1] - y, dz = xyz[k + 2] - z
+        const rr = (dx / rx) ** 2 + (dy / ry) ** 2 + (dz / rz) ** 2
+        if (rr >= 1 || !rr) continue
+        const push = 1.006 / sqrt(rr)
+        xyz[k] = x + dx * push
+        xyz[k + 1] = y + dy * push
+        xyz[k + 2] = z + dz * push
+      }
     }
     geometry.setDrawRange(0, n)
     geometry.index.needsUpdate = true

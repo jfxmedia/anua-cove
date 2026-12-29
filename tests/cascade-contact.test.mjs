@@ -1,0 +1,106 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { cascadeFlow, rate, rows, trajectory } from '../src/cascade.js'
+import { fallsObstacles, firstContact, sweepBodies } from '../src/cascade-contact.js'
+import { cascadeSkin } from '../src/cascade-skin.js'
+import { creekWater, creekRows } from '../src/creek-water.js'
+import { discharge, falls, pool } from '../src/jungle-creek.js'
+
+const rock = { id: 'stone', x: 14.405, y: 1.247, z: 21.967, rx: .15, ry: .15, rz: .15 }
+const flat = () => falls.y, ignore = () => {}
+const distance = (x, y, z) => Math.hypot(x - rock.x, y - rock.y, z - rock.z)
+
+test('a swept obstacle intercepts a bead even when both endpoint samples miss', () => {
+  const moving = sweepBodies([{ ...rock, x: 14.21 }], [{ ...rock, x: 14.6 }])
+  const point = { x: 14.4, y: rock.y, z: rock.z }
+  const hit = firstContact(point, point, moving, .01)
+  assert(hit && hit.u > 0 && hit.u < .1 && hit.nx > .99)
+  assert.equal(firstContact(point, point, sweepBodies([], [{ ...rock, x: 14.6 }]), .01), null)
+})
+
+test('a new rock splits existing jets, moves the pool impacts and releases the downstream wake', () => {
+  const f = cascadeFlow(), clear = cascadeFlow(), skin = cascadeSkin()
+  const point = {}
+  let left = 0, right = 0, center = 0, normal = 0, contact = 0
+  const start = 12, stop = start + rate * 3
+  for (let i = 0; i <= stop + rows; i++) {
+    const blocked = i >= start && i < stop
+    for (const p of f.row(i)) assert(!p.live || p.stage === 3, 'no active particle overwritten')
+    f.advance(i, flat, ignore, blocked ? [rock] : [])
+    clear.advance(i, flat, ignore)
+    if (i === start) {
+      assert(f.strikes.some(e => e.i === i && e.obstacle))
+      assert(f.row(i - 40).some(p => p.live) || f.strikes.some(e => e.obstacle && e.speed > 1))
+    }
+    if (i === stop) {
+      assert(!f.strikes.some(e => e.i === i && e.obstacle))
+      assert(Array.from({ length: rows }, (_, k) => f.row(i - k)).some(layer =>
+        layer.some(p => p.live && p.stage !== 3)), 'existing redirected particles retain momentum')
+    }
+    if (i < stop - rate || i >= stop) continue
+    for (const e of f.strikes) {
+      if (e.i !== i) continue
+      if (e.obstacle) {
+        assert(e.speed > 0 && Math.abs(Math.hypot(e.nx, e.ny, e.nz) - 1) < 1e-6)
+        contact++
+      } else if (e.stage === 2) {
+        if (e.z < rock.z - .1) left += e.volume
+        else if (e.z > rock.z + .1) right += e.volume
+        else center += e.volume
+      }
+    }
+    for (const e of clear.strikes)
+      if (e.i === i && e.stage === 2 && Math.abs(e.z - rock.z) <= .1) normal += e.volume
+    if (i % 15) continue
+    skin.update(i / rate, f, true)
+    const { index, attributes: { position }, drawRange } = skin.geometry
+    for (let k = 0; k < drawRange.count; k++) {
+      const j = index.getX(k)
+      assert(distance(position.getX(j), position.getY(j), position.getZ(j)) > rock.rx - .0001)
+    }
+    for (let k = 0; k < rows; k++) for (const p of f.row(i - k)) {
+      if (p.stage === 3) continue
+      const { x, y, z } = trajectory(point, p, k / rate)
+      assert(distance(x, y, z) >= rock.rx)
+    }
+  }
+  assert(contact > 60 && left > .025 && right > .025)
+  assert(normal > .02 && center < normal * .2)
+  assert(Math.abs(left + right + center - discharge) < .006)
+  assert.deepEqual(f.strikes, clear.strikes)
+})
+
+test('a rock left in the flow survives a camera cut without delivering old pool impulses', () => {
+  const f = cascadeFlow()
+  for (const tick of [320, 10]) {
+    let n = 0
+    f.advance(tick, flat, () => n++, [rock])
+    const arriving = f.strikes.filter(e => !e.obstacle && e.stage === 2)
+    assert(arriving.length > 0 && arriving.length < 48 && n === arriving.length)
+    assert(arriving.every(e => e.i === tick && Math.abs(e.z - rock.z) > .085))
+  }
+})
+
+test('the creek samples player, projectile and placed rocks at simulation time', () => {
+  const player = { ...pool, colliders: [{ kind: 'rock', creek: true, ...rock }] }
+  assert.equal(fallsObstacles(player).length, 0)
+  player.colliders.push({ kind: 'rock', x: rock.x, z: rock.z, bottom: rock.y - .15, top: rock.y + .15,
+    rx: rock.rx, rz: rock.rz })
+  assert.equal(fallsObstacles(player).length, 1)
+  player.colliders.pop()
+  assert.equal(fallsObstacles({ ...player, x: 13.6, y: 1.9 }).length, 2)
+  function run(stride) {
+    const image = { width: 516, height: creekRows, data: new Uint8Array(516 * creekRows * 4) }
+    const field = creekWater({ image, userData: {} })
+    const projectile = { x: 14.405, y: 1.247, z: 21.6, radius: .15 }
+    const actor = { ...player, pebble: projectile }
+    for (let i = 0; i <= rate; i += stride) {
+      projectile.z = 21.6 + i / 128
+      field.advance(i / rate, actor)
+      field.advance(i / rate, actor)
+    }
+    assert(field.cascade.strikes.some(e => e.obstacle))
+    return image.data
+  }
+  assert.deepEqual(run(1), run(2))
+})
