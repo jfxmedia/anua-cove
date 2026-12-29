@@ -1,5 +1,6 @@
 import * as T from 'three'
-import { strands, rows, rate, trajectory, maxFans } from './cascade.js'
+import { rate, maxFans } from './cascade.js'
+import { cascadeSheet, sheetVertices } from './cascade-sheet.js'
 import { changedItems } from './dynamic-attributes.js'
 import { ledgeHeight, ledgeWall } from './falls-rock.js'
 import { falls } from './jungle-creek.js'
@@ -18,107 +19,87 @@ const circle = Array.from({ length: columns }, (_, k) => {
   return [cos(angle), sin(angle)]
 })
 
-// One closed cross-section per parcel. Never connect adjacent jets across
-// the chute. Neighbouring sections within a jet join only while in contact.
+// One draw for the open sheet, film strips, ejected fans and closed beads.
 export function cascadeSkin() {
   const geometry = new T.BufferGeometry()
-  const rings = strands * (rows + 1) + maxFans * (fanRows + 1)
+  const rings = maxFans * (fanRows + 1)
     + maxFilm + (3 * maxFans + maxBeads + maxLoose) * (beadRows + 1)
   function attribute(name, size) {
-    const a = new T.BufferAttribute(new Float32Array(columns * rings * size), size)
+    const a = new T.BufferAttribute(new Float32Array((sheetVertices + columns * rings) * size), size)
     geometry.setAttribute(name, a.setUsage(T.DynamicDrawUsage))
     return a
   }
   const position = attribute('position', 3), axis = attribute('surfaceAxis', 3)
   const path = attribute('path', 4), flux = attribute('flux', 3)
-  const indices = new Uint16Array(rings * 6 * (columns - 1))
+  const indices = new Uint16Array(6 * (sheetVertices + rings * (columns - 1)))
   geometry.setIndex(new T.BufferAttribute(indices, 1).setUsage(T.DynamicDrawUsage))
   geometry.setDrawRange(0, 0)
   geometry.boundingSphere = new T.Sphere(new T.Vector3(falls.x - 1, falls.y + .8, falls.z), 2.7)
-  const point = {}
-  let v, n, loose
-  function link() {
-    for (let k = v - columns + 1; k < v; k++) {
-      indices[n++] = k - columns - 1
-      indices[n++] = k - 1
-      indices[n++] = k - columns
-      indices[n++] = k - 1
-      indices[n++] = k
-      indices[n++] = k - columns
+  const reconstruct = cascadeSheet(position, axis, path, flux, quad, seat)
+  let v, n, loose, obstacles
+
+  function seat(start, end) {
+    // Wider films can overlap a stone even when their particle centres
+    // are clear. Seat those vertices on the same boundary as the solve.
+    for (const body of obstacles) {
+      const { x, y, z, rx, ry, rz } = body
+      const xyz = position.array
+      for (let k = 3 * start; k < 3 * end; k += 3) {
+        const dx = xyz[k] - x
+        if (Math.abs(dx) >= rx) continue
+        const dy = xyz[k + 1] - y, dz = xyz[k + 2] - z
+        const rr = (dx / rx) ** 2 + (dy / ry) ** 2 + (dz / rz) ** 2
+        if (rr >= 1) continue
+        if (!rr) {
+          xyz[k] = x - rx * 1.006
+          continue
+        }
+        const push = 1.006 / sqrt(rr)
+        xyz[k] = x + dx * push
+        xyz[k + 1] = y + dy * push
+        xyz[k + 2] = z + dz * push
+      }
     }
   }
 
-  function jet(t, flow, lane, spray) {
-    let prev = false, px, py, pz, width
-    for (let j = 0; j <= rows; j++) {
-      const i = flow.tick - max(0, j - 1)
-      const age = j ? max(0, t - i / rate) : 0
-      const p = flow.row(i)[lane]
-      // Follow every parcel to the local moving water surface, including
-      // slower ones that are still falling after a neighbour has landed.
-      if (age > p.end + .01) {
-        prev = false
-        continue
-      }
-      const { x, y, z, vx, vy, vz, progress, run } = trajectory(point, p, age)
-      const tilt = max(.0001, hypot(vx, vy))
-      const speed = p.live ? max(.42, hypot(tilt, vz)) : tilt
-      const stretch = run ? 0 : min(1, progress * 1.35)
-      const neck = min(1, max(0, (p.load - .24 * stretch * stretch) * 3.4))
-      if (!run && neck < .16) {
-        if (spray && loose < maxLoose) {
-          const r = min(.011, .0045 + .18 * p.radius)
-          bead(x, y, z, -vx, vy, vz, r, 0, t - age)
-          loose++
-        }
-        prev = false
-        continue
-      }
-      // Volume / distance gives sectional area. In the air longitudinal
-      // strain narrows the section. On stone it spreads into a flatter film.
-      const radius = sqrt(p.volume * rate / (PI * speed))
-      const rz = run ? radius * 2.38 : radius * (1.56 - .62 * stretch) * neck
-      const rn = run ? radius * .44 : radius * (.65 + .29 * stretch) * sqrt(neck)
-      const across = j ? rz : .5 * falls.width / strands
-      const depth = j ? rn : .034
-      const support = run ? point.stage : p.live ? point.stage - 1 : p.arcs[point.stage].support
-      const contact = run ? 1 : max(0, 1 - progress / .17)
-      // Rotate the section about the full velocity, including lateral
-      // deflection. A spreading film retains its upward-facing normal.
-      const nx = vy / tilt, ny = vx / tilt
-      const roll = run || !j ? 0 : vz / hypot(tilt, vz)
-      const bx = ny * roll, by = -nx * roll, bz = sqrt(max(0, 1 - roll * roll))
-      for (let k = 0; k < columns; k++) {
-        const [a, b] = circle[k]
-        const side = across * b
-        const xx = x + depth * a * nx + side * bx + (j ? 0 : .026)
-        const zz = z + side * bz
-        let yy = y + depth * a * ny + side * by
-        // The underside follows the rock even where a rivulet thins.
-        // Release that constraint smoothly as it leaves the overhang.
-        if (support < 0) yy -= contact * depth
-        else if (a < 0 && contact > 0) {
-          // The edge of a film may span a narrow fissure or reach a
-          // taller neighbour. Don't pull its underside up the next face.
-          const rock = ledgeHeight(support, xx, zz)
-          const seat = max(y - .045, min(y, rock - .003))
-          yy += contact * (y + (y - seat) * a - yy)
-        }
-        position.setXYZ(v, xx, yy, zz)
-        axis.setXYZ(v, nx * a * across + bx * b * depth, ny * a * across + by * b * depth, bz * b * depth)
-        path.setXYZW(v, b, progress, p.arcs[0].z + side, t - age)
-        flux.setXYZ(v++, p.load, p.rough, p.live?.air ?? p.arcs[point.stage].air)
-      }
-      // Don't bridge gaps when a jet tears, or trail long triangles
-      // between two parcels that took different routes over a ledge.
-      const reach = .058 + 1.25 * across
-      if (prev && (x - px) ** 2 + (y - py) ** 2 + (z - pz) ** 2 < min(.16, width + reach) ** 2) link()
-      px = x
-      py = y
-      pz = z
-      width = across
-      prev = true
-    }
+  // Clip at sharp changes of depth before the two halves of a patch can
+  // fold through each other. A long stretched triangle reads as a spike.
+  const pa = new T.Vector3(), pb = new T.Vector3(), pc = new T.Vector3(), pd = new T.Vector3()
+  const diagonal = new T.Vector3(), first = new T.Vector3(), second = new T.Vector3()
+  function quad(a, b, c, d) {
+    pa.fromBufferAttribute(position, a)
+    pb.fromBufferAttribute(position, b)
+    pc.fromBufferAttribute(position, c)
+    pd.fromBufferAttribute(position, d)
+    const limit = .085 ** 2
+    if (pa.distanceToSquared(pb) > limit || pa.distanceToSquared(pc) > limit ||
+        pb.distanceToSquared(pc) > limit || pd.distanceToSquared(pb) > limit ||
+        pd.distanceToSquared(pc) > limit) return false
+    diagonal.subVectors(pc, pb)
+    first.subVectors(pa, pb).cross(diagonal)
+    second.subVectors(pb, pd).cross(diagonal)
+    if (first.dot(second) <= 0) return false
+    indices[n++] = a
+    indices[n++] = b
+    indices[n++] = c
+    indices[n++] = b
+    indices[n++] = d
+    indices[n++] = c
+    return true
+  }
+
+  function section(join) {
+    if (obstacles.length) seat(v - columns, v)
+    if (!join) return
+    for (let k = v - columns + 1; k < v; k++)
+      quad(k - columns - 1, k - 1, k - columns, k)
+  }
+
+  function detached(p, point, start) {
+    if (loose >= maxLoose) return
+    const { x, y, z, vx, vy, vz } = point
+    bead(x, y, z, -vx, vy, vz, min(.011, .0045 + .18 * p.radius), 0, start)
+    loose++
   }
 
   // The thickest knots separate from the thinning rim of a splash fan.
@@ -136,6 +117,10 @@ export function cascadeSkin() {
 
   function bead(x, y, z, vx, vy, vz, r, life, start) {
     if (r < .0001) return
+    // A swept stone can swallow a detached bead before it expires.
+    for (const b of obstacles) {
+      if (((x - b.x) / b.rx) ** 2 + ((y - b.y) / b.ry) ** 2 + ((z - b.z) / b.rz) ** 2 < 1) return
+    }
     // A bead released straight down still needs a horizontal basis.
     const h = hypot(vx, vz), speed = max(.001, hypot(h, vy))
     const ux = h ? vx / h : 1, uz = h ? vz / h : 0
@@ -154,8 +139,21 @@ export function cascadeSkin() {
         path.setXYZW(v, b, 4, z + b * r, start)
         flux.setXYZ(v++, 1 - life, .44, 0)
       }
-      if (j) link()
+      // Only one triangle per segment at each pole of the ellipsoid.
+      if (j) for (let k = v - columns + 1; k < v; k++) {
+        if (j !== 1) {
+          indices[n++] = k - columns - 1
+          indices[n++] = k - 1
+          indices[n++] = k - columns
+        }
+        if (j !== beadRows) {
+          indices[n++] = k - 1
+          indices[n++] = k
+          indices[n++] = k - columns
+        }
+      }
     }
+    if (obstacles.length) seat(v - (beadRows + 1) * columns, v)
   }
 
   // Neighbouring packets from the same wet groove form a strip until
@@ -227,25 +225,29 @@ export function cascadeSkin() {
               axis.setXYZ(v, -.28, 1, .56 * u - rise / across)
             }
           } else {
-            // A free, thinning rope has a closed cross section.
-            const [a, b] = circle[k]
-            side = b
+            // Keep the rounded front of a detached thread without
+            // blending a second, opaque-looking wall through the first.
+            const [u, ridge] = arch[k]
+            side = u
             const r = min(.014, radius) * (join && next ? .87 : .52)
-            position.setXYZ(v, x + a * r, y, z + b * r)
-            axis.setXYZ(v, a, 0, b)
+            const tilt = min(.65, max(-.65, -vx / speed))
+            position.setXYZ(v, x - ridge * r, y + tilt * ridge * r, z + u * r)
+            axis.setXYZ(v, -ridge, tilt * ridge, u)
           }
           path.setXYZW(v, side, -1 - stretch, z + side * across, start)
           flux.setXYZ(v++, mass, rough, p.air)
         }
-        if (join) link()
+        section(join)
         join = next
       }
     }
   }
 
   function update(t, flow, spray) {
-    v = n = loose = 0
-    for (let lane = 0; lane < strands; lane++) jet(t, flow, lane, spray)
+    obstacles = flow.obstacles
+    v = sheetVertices
+    n = loose = 0
+    reconstruct(t, flow, spray ? detached : null)
     runoff(t, flow, spray)
     // Resolve the larger cores of the shed spray into actual geometry.
     // The same event supplies a fine glint in the spray pass.
@@ -266,41 +268,33 @@ export function cascadeSkin() {
       const c = flow.crowns[i], age = max(0, t - c.t)
       const life = min(1, age * 4.905 / c.lift)
       if (life >= 1) continue
-      for (let j = 0; j <= fanRows; j++) {
-        const u = j / fanRows, out = age * (.64 + .36 * u)
+      // The membrane thins as its area increases. Fast, wide ejecta
+      // turn into separate ballistic knots long before they land.
+      const reach = age * hypot(c.vx, c.vz, c.lift)
+      const film = max(0, 1 - (reach * (2.15 + 2.2 * c.width)) ** 2)
+      for (let j = 0; film && j <= fanRows; j++) {
+        // Follow a short segment of the ejection arc. Its rim breaks
+        // into knots as the impact drains away from the root.
+        const u = j / fanRows
+        const trail = min(age, .078, .14 * age / max(.001, reach))
+        const out = age - (1 - u) * trail * .91
         for (let k = 0; k < columns; k++) {
           const side = 2 * k / (columns - 1) - 1
-          const bend = c.width * side
-          const tip = c.lift * (1 - .31 * side * side + .26 * c.bias * side)
-          const up = age * (tip - 4.905 * age)
-          position.setXYZ(v, c.x + out * (c.vx - c.vz * bend),
-            c.y + u * max(0, up) - .016 * (1 - u), c.z + out * (c.vz + c.vx * bend))
+          const bend = c.width * side * (.36 + .51 * u)
+          const tip = c.lift * (1.04 - .21 * side * side + .26 * c.bias * side)
+          const flight = out * (1 - .15 * side * side + .07 * c.bias * side)
+          const up = flight * (tip - 4.905 * flight)
+          position.setXYZ(v, c.x + flight * (c.vx - c.vz * bend),
+            c.y + up, c.z + flight * (c.vz + c.vx * bend))
           axis.setXYZ(v, 0, 1, 0)
-          path.setXYZW(v, side, 2 + u, c.z + .11 * side, c.t - .13 * u)
-          flux.setXYZ(v++, 1 - life, .5 + .5 * u, 0)
+          path.setXYZW(v, side, 2 + u, c.z + .11 * side, t - flight)
+          flux.setXYZ(v++, film * (1 - life) * (1 - .64 * side * side), .5 + .5 * u, 0)
         }
-        if (j) link()
+        section(j)
       }
       knot(c, age, -.72 + .31 * c.bias, life)
       knot(c, age, c.bias, life)
       knot(c, age, .72 + .31 * c.bias, life)
-    }
-    // Wider films can overlap a stone even when their particle centres
-    // are clear. Seat those vertices on the same boundary as the solve.
-    for (const body of flow.obstacles) {
-      const { x, y, z, rx, ry, rz } = body
-      const xyz = position.array
-      for (let k = 0; k < 3 * v; k += 3) {
-        const dx = xyz[k] - x
-        if (Math.abs(dx) >= rx) continue
-        const dy = xyz[k + 1] - y, dz = xyz[k + 2] - z
-        const rr = (dx / rx) ** 2 + (dy / ry) ** 2 + (dz / rz) ** 2
-        if (rr >= 1 || !rr) continue
-        const push = 1.006 / sqrt(rr)
-        xyz[k] = x + dx * push
-        xyz[k + 1] = y + dy * push
-        xyz[k + 2] = z + dz * push
-      }
     }
     geometry.setDrawRange(0, n)
     geometry.index.needsUpdate = true

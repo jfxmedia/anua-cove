@@ -1,11 +1,12 @@
 import * as T from 'three'
-import { waterShelterGLSL } from './reflection.js'
+import { reflectionGLSL, waterShelterGLSL } from './reflection.js'
 import { sprayLightGLSL } from './spray-light.js'
 import { first } from './atmosphere.js'
 import { sheetReliefGLSL } from './foam-relief.js'
 import { fallsObstacles } from './cascade-contact.js'
 import { cascadeFlow, rate } from './cascade.js'
 import { pool } from './jungle-creek.js'
+import { sheetColumns } from './cascade-sheet.js'
 import { columns, cascadeSkin } from './cascade-skin.js'
 import { seaDefines, seaMapsGLSL } from './material-arrays.js'
 import { cornerGLSL, meshGLSL } from './water-layers.js'
@@ -21,7 +22,8 @@ varying vec4 sheet;
 varying vec3 load;
 varying vec3 radial;
 void main(){
- corner=cornerLabel(gl_VertexIndex,${columns});
+ int stride=path.y>=0. && path.y<2.?${sheetColumns}:${columns};
+ corner=cornerLabel(gl_VertexIndex,stride);
  point=position;
  shelter=waterShelter(point);
  sheet=path;
@@ -30,7 +32,7 @@ void main(){
  gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
 }`
 
-const fragment = meshGLSL + first + sprayLightGLSL + seaMapsGLSL + sheetReliefGLSL + `
+const fragment = meshGLSL + first + reflectionGLSL + sprayLightGLSL + seaMapsGLSL + sheetReliefGLSL + `
 uniform sampler2D depth;
 uniform vec2 size;
 uniform float foamAmount;
@@ -50,25 +52,22 @@ void main(){
    gl_FragColor=wireOnly(ink);
    return;
  }
- // Material coordinates are attached to a parcel at birth. Stretching
- // lengthens the highlights and opens transparent gaps between threads.
+ // Lateral distance spans the curtain. Launch time carries detail with
+ // the water and stretches it along the fall as the sheet accelerates.
  vec2 st=vec2(sheet.z,-sheet.w*1.35);
- // Give even the narrowest run a transverse coordinate. The longitudinal
- // coordinate travels with the water, stretching as the film accelerates.
  if(rivulet)st.x+=.009*sheet.x;
- vec2 fold=chopAt(st*vec2(1.87,.55)).rg-.5;
- vec3 pores=foamAt(st*vec2(2.74,.89)+fold*.069).rgb;
+ bool curtain=!splash && !rivulet;
+ vec4 slopes=chopAt(st*(curtain?vec2(1.62,.32):vec2(1.87,.55)))-.5;
+ vec2 fold=slopes.rg;
+ vec3 pores=foamAt(st*vec2(2.74,curtain?.39:.89)+fold*.069).rgb;
  float rim=smoothstep(.57,1.,abs(sheet.x));
  float stretch=smoothstep(.12,1.,sheet.y);
  float thread=smoothstep(.18,.84,pores.g+.28*pores.b+.24*fold.x);
- float mass=sat(load.x*(.83+.44*thread));
+ float ridge=smoothstep(-.14,.14,slopes.b+.68*(pores.r-.5));
+ float mass=sat(load.x*(.63+.54*ridge+.19*thread));
  float fray=smoothstep(.06,.45,mass+.36*thread-.31*rim);
- float cover=mix(1.,fray,stretch);
- if(splash)cover=fray*sat(load.x*2.8)*(1.-smoothstep(2.68,3.12,sheet.y));
- if(drop)cover=sat(load.x*5.);
- float entrain=sat((.12+.59*load.y+.32*rim)*(.22+.95*thread));
- // Clear, fast water near the lip breaks into intermittent ropes.
- float airFill=sat(foamAmount*(splash?.57+.24*thread:(.28*load.z+entrain*(.015+.69*stretch*stretch))));
+ float cover=1.;
+ float airFill=0.;
  vec3 dx=dFdx(point),dy=dFdy(point);
  vec3 face=cross(dx,dy);
  vec3 normal=face/max(length(face),1.e-10);
@@ -77,32 +76,49 @@ void main(){
  vec2 side=vec2(dFdx(sheet.x),dFdy(sheet.x));
  vec3 ax=dFdx(axis),ay=dFdy(axis);
  vec3 n=normal;
- float speed=sat(-sheet.y-1.);
- if(rivulet){
-   // Differentiate the across-stream coordinate on the actual face.
-   // A meniscus follows the banks of a turning run even on an undercut.
-   n=normalize(mix(axis,dot(normal,axis)<0.?-normal:normal,.16));
-   vec3 across=cross(dy*side.x-dx*side.y,normal);
+ if(!splash){
+   // Project the curtain's lateral (+Z) direction onto the smooth
+   // surface. An attached rivulet can turn back through a crack, so
+   // recover its own bank direction instead.
+   n=dot(axis,axis)>.5?axis:normal;
+   vec3 across=rivulet?cross(dy*side.x-dx*side.y,normal):vec3(0.,0.,1.);
    across-=n*dot(across,n);
    across/=max(1.e-10,length(across));
    vec3 along=cross(n,across);
-   float curl=sheet.x*(.17+.96*rim)*(.86+.28*mass);
-   float roll=.76*fold.y+.26*(pores.r-.5);
-   n=normalize(n+across*(curl+.57*fold.x)+along*roll*(.71+.72*speed));
-   // Keep the wet stone readable between reflections. Whitewater is
-   // restricted to air carried around a corner or down from an impact.
-   airFill=sat(foamAmount*load.z*(.22+.68*thread+.21*rim));
-   cover=sat(.32+1.26*load.x)*(1.-.30*rim);
+   if(rivulet){
+     float speed=sat(-sheet.y-1.);
+     float curl=sheet.x*(.17+.96*rim)*(.86+.28*mass);
+     float roll=.76*fold.y+.26*(pores.r-.5);
+     n=normalize(n+across*(curl+.57*fold.x)+along*roll*(.71+.72*speed));
+     airFill=sat(foamAmount*load.z*(.16+.56*thread+.12*rim));
+     cover=sat(.32+1.26*load.x)*(1.-.30*rim);
+   }else{
+     // Fold the margins only at a real tear. The packed BA slopes
+     // add narrow ripples across the flow and gentler ones along it.
+     float shear=sat(.36*load.y+stretch*(.36+.32*load.y)+.28*rim);
+     float curl=sheet.x*rim*(.08+.39*ridge);
+     vec2 slope=(slopes.ba+.66*fold)*vec2(1.63,.81)*(.63+shear);
+     n=normalize(n+across*(slope.x+curl)+along*slope.y);
+     // Air from the last strike travels with the parcel. Surface breakup
+     // first affects the rough margins, leaving clear lanes through it.
+     float torn=stretch*load.y*(.09+.34*rim+.16*(1.-mass));
+     airFill=sat(foamAmount*(load.z*(.22+.66*thread)+torn*thread));
+     cover=mix(1.,fray,max(stretch*(1.-mass),rim));
+   }
  }else if(drop){
    // One front surface represents both interfaces of a clear bead.
    // Reject its far side so a small drop never blends over itself.
    visible=visible && dot(axis,eye)>0.;
    n=axis;
-   airFill=0.;
+   cover=sat(load.x*5.);
  }else{
-   if(!splash)n=normalize(mix(axis,dot(normal,axis)<0.?-normal:normal,.12+.18*stretch));
+   // A spreading fan thins toward its free edge. Leave clear openings
+   // between the pockets of air lifted at the foot of the splash.
+   float height=sheet.y-2.;
    vec3 ripple=vec3(fold.x,.36*fold.y,pores.g-.5);
-   n=normalize(n+(ripple-n*dot(ripple,n))*(.15+.34*stretch+.22*load.y));
+   n=normalize(n+(ripple-n*dot(ripple,n))*(.49+.22*load.y));
+   airFill=sat(foamAmount*(.14+.52*thread)*(1.-.74*height));
+   cover=fray*sat(load.x*2.8)*(1.-smoothstep(.48,1.,height+.23*(1.-thread)));
  }
  if(dot(n,eye)<0.)n=-n;
  visible=visible && cover>=.025 && dot(face,face)>1.e-20;
@@ -111,22 +127,33 @@ void main(){
  vec3 caps=sheetRelief(point,st,airFill,visible,lit);
  if(!visible)discard;
  vec3 ray=reflect(-eye,n);
- float fres=.0204+.9796*pow(1.-sat(dot(n,eye)),5.);
+ // Both sides of a free sheet reflect. The thin film against stone
+ // has only one air interface. Use the transmitted angle for path length.
+ float ct,cosine=sat(dot(n,eye));
+ float fres=waterFresnel(cosine,ct);
+ if(!rivulet)fres=2.*fres/(1.+fres);
  // Integrate narrow glints across a pixel as the neck turns or a bead
  // shrinks. A wider lobe returns less light at its centre.
  float power=mix(drop?390.:rivulet?310.:228.,72.,airFill);
  float spread=dot(ax,ax)+dot(ay,ay)+(rivulet?.43*dot(side,side):0.);
  float sharp=1./(1.+power*.14*min(.24,spread));
- float glint=lit*(drop?sharp:sqrt(sharp))*pow(sat(dot(ray,sun)),power*sharp);
+ // At grazing angles waves conceal each other's crests. Account for
+ // this loss before the sky or sunlight can trace a solid silhouette.
+ float rough=.048+.11*load.y+.16*airFill+.34*min(.5,sqrt(spread));
+ float masking=2.*cosine/(cosine+sqrt(mix(rough*rough,1.,cosine*cosine)));
+ fres*=masking;
+ float glint=lit*masking*(drop?sharp:sqrt(sharp))*pow(sat(dot(ray,sun)),power*sharp);
  vec3 beam=direct*lit;
  vec3 fill=ambient*sprayFill(shelter,vec3(0.,1.,0.));
- vec3 bank=fill*vec3(.14,.21,.105);
+ vec3 bank=fill*vec3(.19,.22,.135);
  float window=skyAccess(shelter,ray.xz)*smoothstep(.0,.46,ray.y);
  vec3 reflected=mix(bank,skyColor(ray,0.),window);
  float back=pow(sat(dot(-eye,sun)),4.);
- vec3 film=ambient*sprayFill(shelter,n)*vec3(.39,.58,.5);
- film+=beam*vec3(.32,.7,.61)*back*(1.-.64*mass)*.24;
- float density=.046+.14*mass;
+ // Centimetres of clear water have little intrinsic colour. A thick
+ // fold gathers diffuse light from both sides and catches backlighting.
+ vec3 film=mix(ambient*sprayFill(shelter,n),fill,.33)*vec3(.68,.76,.69);
+ film+=beam*back*(1.-.64*mass)*.19;
+ float density=(.026+mass*(.046+.098*ridge))/ct;
  if(rivulet){
    float edge=rim*sat(.47+1.6*fold.y+.54*thread);
    film=mix(film,fill,.23+.47*edge);
@@ -138,10 +165,9 @@ void main(){
    vec3 exitAxis=n-2.*dot(n,inside)*inside;
    vec3 through=refract(inside,-exitAxis,1./.75);
    float gap=skyAccess(shelter,through.xz)*smoothstep(.0,.39,through.y);
-   film=mix(bank,fill*1.46,.2+.8*gap);
+   film=mix(bank,fill*1.18,.2+.8*gap);
    film+=beam*pow(sat(dot(through,sun)),30.);
-   density=.087+.31*gap+.12*abs(through.y);
-   fres=2.*fres/(1.+fres);
+   density=.068+.27*gap+.11*abs(through.y);
  }
  // Multiple scattering gives the frothy portions a softly lit core.
  // Distinguish the broad sky opening from a direct patch of sunlight.
