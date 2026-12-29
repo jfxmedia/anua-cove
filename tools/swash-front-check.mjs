@@ -352,6 +352,31 @@ export async function checkSwashFront(page) {
                    filmTransmission(vec2(1.,0.),body,.6,0.,1.,.8),
                    shadowStack(column,0.,0.,0.,1.));
       }
+      if(k==60){
+        // A 4 mm sightline to the sand over a retreating sheet. Put
+        // water and foam in separate channels to measure both weights.
+        float sheet=bankCoverage(vec2(.0028,0.),vec2(0.),vec2(0.),.004,0.,.5);
+        float wall=seatedWall(float(i)/127.,.004,1.,sheet);
+        vec3 layers=wallOverSheet(vec3(1,0,0),vec3(0,1,0),vec3(0,0,1),sheet,wall);
+        value=vec4(layers,seatedWall(1.,.004,0.,0.));
+      }
+      if(k==61){
+        // Follow a rising 8 cm face over an old film, then renew the
+        // same air with a roller. A raft travelling with the wave stays up.
+        vec2 pulse=vec2(0.,.16*float(i)/127.),slope=vec2(.09,0.);
+        float face=advancingFace(.08,slope,pulse);
+        float exposed=filmExposure(face,pulse.y,slope,vec2(0.));
+        vec2 old=casterFilm(vec2(.3,0.),vec2(0.),vec2(0.),0.,.08,exposed,0.);
+        vec2 raft=casterFilm(vec2(0.),vec2(.9,.7),vec2(0.),0.,.08,exposed,0.);
+        vec2 impact=casterFilm(vec2(.3,1.),vec2(0.),vec2(0.),0.,.08,exposed,1.);
+        value=vec4(filmTransmission(perforatedFilm(old.x,1.,.0087),old.y,old.x,0.,1.,.8),
+                   raft.x,impact.x,filmExposure(face,pulse.y,slope,vec2(-pulse.y/.09,0.)));
+      }
+      if(k==62){
+        float pull=float(i)/127.;
+        value=vec4(filmSurvival(.3,0.,pull,0.,1.,.5),filmSurvival(.3,1.,pull,0.,1.,.5),
+                   filmSurvival(.3,0.,pull,0.,0.,.5),floatingLip(0.,.35*pull));
+      }
       if(k==51){
         // Drain the same bubble in exposed and sheltered positions.
         float supply=float(i)/127.;
@@ -382,7 +407,24 @@ export async function checkSwashFront(page) {
       }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 60)
+  const rows = await readProfiles(page, shader, 63)
+  for (let i = 0; i < 128; i++) {
+    const [bed, water, wall, clipped] = rows[60].slice(4 * i, 4 * i + 4)
+    const expected = (i / 127) * (3 / 7) ** 2 * (3 - 2 * 3 / 7)
+    assert(Math.abs(wall - expected) < 1e-6, 'floating foam faded into the bed twice')
+    assert(Math.abs(bed + water + wall - 1) < 1e-6 && water > 0 && water < .012 && clipped === 0)
+    const [sun, raft, impact, riding] = rows[61].slice(4 * i, 4 * i + 4)
+    assert(impact > .98 && riding === 1)
+    const [loose, root, distant, lip] = rows[62].slice(4 * i, 4 * i + 4)
+    assert(root === 1 && distant === 1)
+    if (i) {
+      assert(sun >= rows[61][4 * i - 4] && raft <= rows[61][4 * i - 3])
+      assert(loose <= rows[62][4 * i - 4] && lip <= rows[62][4 * i - 1])
+    }
+  }
+  assert(rows[61][0] < .38 && rows[61][1] > .4)
+  assert(rows[61].at(-4) === 1 && rows[61].at(-3) === 0, 'buried film still shadows the sand')
+  assert(rows[62].at(-4) < .55 && rows[62].at(-1) === 0)
   for (let i = 0; i < rows[57].length; i += 4) {
     const [gap, sand, pool, lip] = rows[57].slice(i, i + 4)
     assert(gap === 1 && sand === 0 && pool === 0, 'open foam still casts a shadow')

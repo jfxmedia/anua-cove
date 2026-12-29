@@ -1,12 +1,23 @@
 import { beachPathsGLSL, driftPeriod, tailDepth } from './foam-drift.js'
 import { filmBlendGLSL } from './foam-relief.js'
 import { faceAtlasGLSL, filmShapeGLSL, packedLiftGLSL } from './swash-front.js'
+import { gradientStep } from './surf.js'
 import { faceScale } from './swash-roller.js'
 
 // Short-range extinction just below the surface. The slope points
 // toward taller foam. Only the lee side gets the extra shelter. The
 // projected beach shadow already handles most of the direct bed light.
 export const filmShadeGLSL = `
+// A rock clips both layers. On a retreating sheet the signed wet
+// crossing still seats the bubbles, but the bed fade belongs to the
+// water alone. Never use wall opacity as a second water mask.
+float seatedWall(float foam,float gap,float floating,float sheet){
+ float wet=smoothstep(.001,mix(.025,.008,floating),gap);
+ return foam*wet*mix(sheet,1.,floating);
+}
+vec3 wallOverSheet(vec3 bed,vec3 water,vec3 white,float sheet,float wall){
+ return mix(mix(bed,water,sheet),white,wall);
+}
 float filmShade(float cover,float height,vec2 slope,vec3 light,float visibility,float projected){
  float sunlit=visibility*smoothstep(.06,.24,light.y);
  float lee=max(0.,dot(slope,light.xz));
@@ -35,6 +46,15 @@ float shadowStack(float column,float air,float layers,float drawn,float fold){
  float stretch=smoothstep(.06,.58,drawn);
  return mix(bubbles*(1.-.92*stretch),1.,bank);
 }
+// Project only the air still exposed to sunlight. A fresh roller
+// can renew the surface even when the old raft is fully submerged.
+vec2 casterFilm(vec2 source,vec2 raft,vec2 stack,float layers,float column,float exposure,float fold){
+ float air=source.x*max(exposure,rollerStrength(source.y));
+ raft*=exposure;
+ float packing=filmPacking(air,column,source.y,raft.x,raft.y,layers,threadPacking(stack.x,stack.y));
+ float body=shadowStack(column,max(air,.34*raft.x),layers,stack.y,fold);
+ return vec2(packing,body);
+}
 float shadowLift(float column,float lip,float packing,float fold,float body){
  // Trace the centre of extinction. The last single walls settle
  // close to the liquid even if the outline of the lip is still wide.
@@ -62,6 +82,14 @@ ${filmShapeGLSL}
 ${faceAtlasGLSL}
 ${packedLiftGLSL}
 ${shoreRayGLSL}
+// Read the local solver heights only where an advancing face can
+// bury the film. Use the water mesh stencil without the offshore train.
+vec2 casterSlope(vec2 p){
+ const vec2 dx=vec2(${gradientStep},0.);
+ const vec2 scale=vec2(65280.,255.)/(32768.*${2 * gradientStep});
+ return vec2(dot(basin(p+dx).rg-basin(p-dx).rg,scale),
+             dot(basin(p+dx.yx).rg-basin(p-dx.yx).rg,scale));
+}
 float shoreTransmission(vec3 bed,vec3 normal,float depth,float pixel,float tm){
  if(foamAmount<=0. || sun.y<=.06 || depth<-.025 || depth>=.42)return 1.;
  vec2 at=bed.xz+shoreRay(sun,depth,.006);
@@ -78,12 +106,32 @@ float shoreTransmission(vec3 bed,vec3 normal,float depth,float pixel,float tm){
  // Filtering can still see a stretched neighbour at the last wet
  // cell. Release its shadow as the caustic projection takes over.
  vec4 face=column<${tailDepth}?beachFace(at)*(1.-smoothstep(.14,${tailDepth},column)):vec4(0.);
+ vec2 delta=at-cameraPosition.xz;
+ face*=1.-smoothstep(25.,100.,dot(delta,delta));
  vec2 stack=face.ba;
+ if(max(max(cell.b,raft.x),stack.x)<=0.)return 1.;
+ float exposure=1.,drain=0.;
+ // At the atlas edge the wave blends into the offshore solution.
+ // Fade the local correction before a slope tap can cross into another tile.
+ float local=smoothstep(.06,.5,weight);
+ if(column>.014 && local>0.){
+   vec2 pulse=surfMotion(at).xy;
+   vec2 velocity=flowPair(beachUV(at,2.))/12800.;
+   if(pulse.y>.012){
+     vec2 slope=casterSlope(at);
+     float front=local*advancingFace(column,slope,pulse);
+     exposure=filmExposure(front,pulse.y,slope,velocity);
+     stack.x*=floatingLip(exposure,pulse.y);
+   }
+   // At the very front inflow feeds the film. Farther back the
+   // water shader releases the weak links with the local current.
+   drain=local*smoothstep(.024,.036,column)*smoothstep(.09,.95,length(velocity));
+ }
  float layers=lipLayers(stack.x,stack.y);
- float packing=filmPacking(cell.b,column,cell.a,raft.x,raft.y,layers,threadPacking(stack.x,stack.y));
- if(packing<.003)return 1.;
  float fold=smoothstep(.018,.84,cell.a);
- float body=shadowStack(column,max(cell.b,.34*raft.x),layers,stack.y,fold);
+ vec2 caster=casterFilm(cell.ba,raft,stack,layers,column,exposure,fold);
+ float packing=caster.x,body=caster.y;
+ if(packing<.003)return 1.;
  float lift=shadowLift(column,stack.x,packing,fold,body);
  lift+=.56*max(0.,face.g-face.r)*${255 * faceScale}*smoothstep(.001,.008,column);
  float wet=weight*min(1.,foamAmount)*smoothstep(0.,.006,rise+lift)
@@ -106,8 +154,13 @@ float shoreTransmission(vec3 bed,vec3 normal,float depth,float pixel,float tm){
    float a=textureLod(grit,p-paths.xy,lod).a;
    float b=textureLod(grit,p-paths.zw,lod).a;
    float rank=drainageRank(a,b,phase,paths);
+   // The projected footprint averages many tiny beads. Keep their
+   // mean contribution on a spent thread, never the full old wall.
+   float stretch=smoothstep(.06,.58,stack.y)*(1.-layers);
+   float resolved=1.-smoothstep(.012,.062,spread);
+   float survival=filmSurvival(packing,max(rollerStrength(cell.a),layers),stretch,drain,resolved,.5);
    // Converge to the same area average when the last gaps disappear.
-   film=mix(perforatedFilm(packing,rank,spread),film,smoothstep(.045,.062,spread));
+   film=survival*mix(perforatedFilm(packing,rank,spread),film,smoothstep(.045,.062,spread));
  }
  return filmTransmission(film,body,packing,fold,wet,sun.y);
 }

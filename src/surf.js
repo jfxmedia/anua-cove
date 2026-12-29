@@ -406,7 +406,7 @@ function windGroup(start) {
 const vector = (x, y) => 'vec2(' + x.toFixed(7) + ',' + y.toFixed(7) + ')'
 const waveUV = '(p+vec2(24.,12.))/vec2(48.,18.)'
 const arrivalTime = '(p.y+12.)/3.15+.037*p.x'
-const gradientStep = 0.122
+export const gradientStep = 0.122
 // Only the sea fragment needs to classify four taps at once. Leave a
 // 3 mm rounding margin between the stencil and each blend boundary.
 const gradientGuard = gradientStep + 0.003
