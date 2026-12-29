@@ -1,3 +1,5 @@
+import { Vector3 } from 'three'
+import { foliageBed } from './botany.js'
 import { creekAt, creekPath, falls, pool } from './jungle-creek.js'
 import { nearestTrail } from './mountain.js'
 import { land, rng } from './coast.js'
@@ -50,22 +52,48 @@ export function creekStones(env) {
     })
   }
 
-  // Embed the ledges below the plunge, with one offset break at the lip.
-  // A wide slab resting on two shoulders shades the upstream fissure.
-  // Offsets in metres from the lip and the still pool surface.
+  // One high buttress on the near bank. Across the water a broken
+  // tongue of lower stone extends out onto the flooded gravel.
+  // Stations relative to the brink and the still surface, in metres.
   for (const [id, dx, dz, size, angle, stretch, base, shade] of [
-    ['tor', 0.14, -1.82, 2.08, -0.36, 1.59, -0.29, 0.69],
-    ['reef', -0.46, -2.26, 2.36, 0.51, 1.12, -0.59, 0.64],
-    ['granite', -0.16, 1.93, 2.34, 1.26, 1.96, -0.32, 0.71],
-    ['shard', -1.03, 2.25, 1.83, -0.67, 1.24, -0.41, 0.81],
-    ['reef', -1.47, -1.17, 0.88, 0.91, 1.31, -0.36, 0.68],
-    ['tor', -1.6, 1.07, 0.72, -0.77, 1.14, -0.34, 0.72],
-    ['shard', 0.37, 1.12, 1.18, -1.52, 1.14, 1.4, 0.65],
-    ['granite', 1.33, -1.16, 1.79, -1.17, 1.29, 1.19, 0.71],
-    ['tor', 1.98, 1.24, 1.82, 0.76, 1.16, 1.16, 0.73],
-    ['reef', 2.11, -0.2, 2.42, 0.18, 0.64, 2.03, 0.59],
-    ['shard', 2.48, -1.41, 1.73, -0.42, 1.62, 1.61, 0.77],
+    ['tor', -.68, -2.03, 2.66, -.28, 1.71, -.38, .69],
+    ['granite', -1.32, -1.52, 1.71, 1.34, 1.92, -.36, .68],
+    ['shard', -.13, -1.38, 1.76, 1.33, 1.29, 1.43, .73],
+    ['reef', -1.68, -2.4, 1.54, .28, 1.34, -.23, .61],
+    ['granite', -1.98, -1.19, 1.02, 1.64, 1.16, -.38, .8],
+    ['granite', -.16, 1.61, 2.17, 1.87, 1.15, 1.05, .67],
+    ['reef', -.75, 2.06, 2.24, .56, 1.58, -.4, .65],
+    ['tor', -1.38, 1.46, 1.43, -.63, 1.18, -.36, .71],
+    ['shard', -1.89, 1.96, 1.53, 1.17, .91, -.28, .8],
+    ['reef', -2.21, 1.21, .93, -1.26, 1.26, -.37, .74],
+    ['shard', -2.73, 1.43, .83, -.84, .95, -.31, .76],
+    // The spring exits a diagonal crack between buried blocks.
+    ['granite', .92, -1.13, 1.94, 1.17, 1.42, 1.54, .7],
+    ['tor', 1.98, 1.24, 1.82, .76, 1.16, 1.16, .73],
+    ['reef', 1.94, -.48, 2.28, 1.03, 1.19, 1.78, .63],
+    ['shard', 1.77, -1.29, 1.57, -.48, 1.47, 1.81, .67],
   ]) stone(id, falls.x + dx, falls.z + dz, size, angle, stretch, falls.y + base, shade)
+
+  // Tumbled fragments collect at the feet of the largest blocks. Keep
+  // this random sequence independent of the older waterline survey.
+  const debris = rng(172954)
+  for (const [dx, dz, reach, count] of [
+    [-2.36, 1.52, .91, 32], [-1.52, 2.54, .68, 14],
+    [-1.87, -1.29, .63, 23], [-2.12, -2.34, .84, 12],
+  ]) {
+    for (let i = 0; i < count; i++) {
+      const d = Math.sqrt(debris()), angle = debris() * Math.PI * 2
+      const x = falls.x + dx + reach * d * cos(angle)
+      const z = falls.z + dz + reach * .67 * d * sin(angle)
+      const y = ground(env, x, z)
+      const size = .047 + (.52 - .23 * d) * debris() ** 2
+      if (Math.abs(z - falls.z) < .68 + size * .5 || y > falls.y + .22) continue
+      if (colliders.some(o => o.creek && o.shape.height(x, z) > y + .06)) continue
+      const id = size < .16 ? 'pebble' : debris() < .68 ? 'shard' : 'reef'
+      stone(id, x, z, size, angle + debris() * 2, .87 + debris() * .81,
+        y - size * (.04 + .15 * debris()), .56 + .43 * debris())
+    }
+  }
 
   banks(random, 1.95, (x, z, nx, nz, basin) => {
     const count = 4 + Math.floor(random() * 9)
@@ -107,4 +135,59 @@ export function creekPlants(env) {
         (0.52 + 0.63 * reach) * (0.74 + 0.55 * random()), id)
     }
   })
+  fallGardens(env)
+}
+
+// A vertical ray finds shelves that collect litter. A horizontal ray
+// picks out the exposed wet cracks below them, even under an overhang.
+function fallGardens(env) {
+  const random = rng(546824)
+  const rocks = env.colliders.filter(o =>
+    o.creek && o.x > falls.x - 3.2 && Math.abs(o.z - falls.z) < 3)
+  const { moss, leaf, finish } = foliageBed(env)
+  const jitter = r => r * (random() + random() - 1)
+  const start = falls.x - 3.45
+  for (const [dx, dz, span, count] of [
+    [-1.2, -1.9, .93, 13], [-1.98, -1.34, .36, 4], [.58, -1.19, .72, 7],
+    [-1.36, 1.5, .64, 5], [-.74, 2.13, .62, 4], [1.63, -.24, .58, 4],
+  ]) {
+    for (let i = 0; i < count; i++) {
+      const x = falls.x + dx + jitter(span), z = falls.z + dz + jitter(span)
+      if (x < falls.x + .8 && Math.abs(z - falls.z) < .91) continue
+      let y = -Infinity
+      for (const o of rocks) y = Math.max(y, o.shape.height(x, z))
+      if (y < Math.max(ground(env, x, z), falls.y) + .09) continue
+      const kind = random()
+      const id = kind < .74 ? 'fern' : kind < .88 ? 'arum' : 'quequeste'
+      const scale = (.44 + .69 * random()) * Math.min(1, .39 + .38 * (y - falls.y))
+      const tone = .66 + .32 * random()
+      env.batch(...understoryPlant(env, id), x, y - .038, z,
+        scale, scale * (.74 + .44 * random()), scale, random() * 6.28,
+        [tone * .79, tone, tone * .68], true, true)
+    }
+  }
+  // Larger trailing maidenhairs on the shady buttress, fine mats in
+  // the spray, then a long bare gap over the fallen blocks opposite.
+  for (const [dz, height, extent, count] of [
+    [-1.91, 1.33, .49, 19], [-1.13, 1.74, .32, 15],
+    [-1.32, .43, .31, 14], [.97, .41, .22, 8], [1.78, 1.28, .4, 7],
+  ]) {
+    for (let i = 0; i < count; i++) {
+      const z = falls.z + dz + jitter(extent), y = falls.y + height + jitter(.53)
+      if (y < falls.y + .08 || Math.abs(z - falls.z) < .78) continue
+      let x = Infinity
+      for (const o of rocks) x = Math.min(x, start + o.shape.face(start, z, 1, 0, y))
+      if (x > falls.x || y < ground(env, x, z) + .03) continue
+      const root = new Vector3(x + .006, y, z)
+      const size = Math.min(.27 + .29 * random(), 1.32 * (y - falls.y), Math.abs(z - falls.z) - .48)
+      moss(root, Math.PI, size * .13, [.57, .74, .36])
+      for (let j = 0; j < 5; j++) {
+        const length = size * (.27 + .69 * random())
+        leaf(root, j < 2 ? 'maidenhair' : 'spike', Math.PI + jitter(1.45), length,
+          length * .19, .26 + jitter(.72), .97 + .86 * random(), [.68, 1.06, .66],
+          { steps: 5, twist: jitter(.7), swerve: jitter(.44), wind: .08 })
+      }
+    }
+  }
+  finish('Ferns in spring fractures', 14, true)
 }

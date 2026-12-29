@@ -1,5 +1,5 @@
 import { cascadeFoam } from './cascade-foam.js'
-import { ledgeFront, ledgeHeight } from './falls-rock.js'
+import { sprayHitsRock } from './falls-rock.js'
 import { waterfall } from './waterfall.js'
 import { creekAt, falls } from './jungle-creek.js'
 import { waterMotionGLSL } from './surface-motion.js'
@@ -1876,10 +1876,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       // moving water add momentum and bubbles, without spawning more spray.
       if ((d.fresh || d.stone) && swash.creek.cascade.obstacles.some(b =>
         ((X - b.x) / b.rx) ** 2 + ((y - b.y) / b.ry) ** 2 + ((Z - b.z) / b.rz) ** 2 < 1)) continue
-      if ((d.fresh || d.stone) && age > d.vy / 9.81 && X > 13.7 && Math.abs(Z - falls.z) < 1.22) {
-        const shelf = X >= ledgeFront(0, Z) ? 0 : 1
-        if (X >= ledgeFront(shelf, Z) && y <= ledgeHeight(shelf, X, Z)) continue
-      }
+      if ((d.fresh || d.stone) && age > d.vy / 9.81 && sprayHitsRock(X, y, Z)) continue
       const stone = swash.rocks.at(X, Z)
       // A falling bead can cross a thin crown in one frame. Test the
       // vertical interval and put the dose on the exposed surface.

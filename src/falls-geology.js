@@ -1,62 +1,98 @@
+import { BufferGeometry, ShapeUtils, Vector2 } from 'three'
 import { geometry } from './geometry.js'
 import { land } from './coast.js'
+import { wetTracks } from './cascade.js'
 import { rockShape } from './rock-shape.js'
-import { ledgeBack, ledgeFront, ledgeHeight, ledgeWall } from './falls-rock.js'
+import { blocks, crown, ledgeBack, ledgeHeight } from './falls-rock.js'
 
-// Trace a continuous section up the submerged foot, both overhangs and the
-// eroded chute behind the top drop. Shared vertices keep the wet seams closed.
+// All the fractured blocks share a draw and triangle index for contact.
+// Every exposed end has its own split face and its own material coordinates.
 export function tufaGeometry() {
-  const p = [], indices = [], uv = []
+  const p = [], indices = [], uv = [], shade = []
+  const { abs, min, max, sin, cos } = Math
+  const paths = wetTracks()
   let stride
-  for (let j = -1; j <= 101; j++) {
-    const z = 22 + (Math.max(0, Math.min(100, j)) - 50) * .025
-    const side = j < 0 ? -.14 : j > 100 ? .14 : 0
-    const start = p.length / 3
-    function point(x, y) {
+  function band(z, start, seed, edge) {
+    const first = p.length / 3
+    const local = paths.filter(q => abs(q.z - z) < q.radius)
+    return (x, y, crease) => {
       const k = p.length / 3
-      const h = side ? .05 + .018 * y : y
-      p.push(x, h, z + side)
-      uv.push(.65 * z, .65 * (x + h))
-      if (start && k > start) {
+      p.push(x, y, z)
+      uv.push(z, x + y)
+      // Water stains the receiving grooves and dribbles beneath their
+      // overhangs. Leave high dry facets between neighbouring branches.
+      let wet = max(0, min(1, (.69 - y) / .21))
+      for (const q of local) {
+        const fall = q.y - y
+        const drip = q.lip && fall > 0
+        const dx = x - q.x - (drip ? min(.13, fall * .26) : 0)
+        const dist = dx * dx + (drip ? .061 : 1) * fall * fall + (z - q.z) ** 2
+        wet = max(wet, 1 - dist / (q.radius * q.radius))
+      }
+      shade.push(wet, min(1, crease + edge), seed)
+      if (!start && k > first) {
         indices.push(k - stride - 1, k - 1, k - stride, k - 1, k, k - stride)
       }
     }
-    // Meet the upper wall at its actual intersection with the sloped shelf.
-    let joint = ledgeFront(0, z)
-    for (let i = 0; i < 5; i++) joint = ledgeWall(0, ledgeHeight(1, joint, z), z)
-    let y = .08
-    const back = ledgeBack(z)
-    for (const stage of [1, 0]) {
-      const lip = ledgeFront(stage, z)
-      const top = ledgeHeight(stage, lip, z)
-      for (let i = stage ? 0 : 1; i <= 32; i++) {
-        const h = top - (top - y) * (1 - i / 32) ** 1.3
-        point(ledgeWall(stage, h, z), h)
-      }
-      for (let i = 1; i <= 26; i++) {
-        const x = lip + ((stage ? joint : back) - lip) * i / 26
-        y = ledgeHeight(stage, x, z)
-        point(x, y)
-      }
-    }
-    const crest = land(15.5, z)
-    for (let i = 1; i <= 20; i++) {
-      const t = i / 20
-      const x = back + (15.5 - back) * t
-      const rib = .032 * Math.sin(25 * z + 2 * t) + .019 * Math.cos(32 * z - 7 * t)
-      point(x, Math.max(land(x, z) + .014, y + (crest - y) * t ** .64 + rib * Math.sin(Math.PI * t)))
-    }
-    point(15.56, crest - .1)
-    stride = p.length / 3 - start
   }
-  return geometry(p, indices, uv)
+  for (const b of blocks) {
+    const seed = (b.seed * .618034) % 1
+    for (let j = 0; j <= b.count; j++) {
+      const s = b.sections[j]
+      const z = b.center + b.width * (2 * j / b.count - 1)
+      const first = p.length / 3
+      const write = band(z, !j, seed, .36 * max(0, 1 - min(j, b.count - j) / 4))
+      const front = s.wall[0].x
+      write(s.back, b.base, .76)
+      for (const { x, y } of s.wall) {
+        write(x, y, .18 + min(.57, max(0, (x - min(s.x, front)) * 3.4)))
+      }
+      for (let m = 1; m <= 18; m++) {
+        const x = s.x + (s.back - s.x) * (m / 18) ** 1.35
+        write(x, crown(s, x), .045 + .3 * (m / 18) ** 3)
+      }
+      write(s.back, b.base, .76)
+      stride = p.length / 3 - first
+      // Preserve the undercut when closing an exposed fracture plane.
+      if (j === 0 || j === b.count) {
+        const ends = []
+        for (let k = first; k < first + stride - 1; k++)
+          ends.push(new Vector2(p[3 * k], p[3 * k + 1]))
+        for (const [a, c, d] of ShapeUtils.triangulateShape(ends, []))
+          indices.push(first + a, first + (j ? c : d), first + (j ? d : c))
+      }
+    }
+  }
+  // A short recessed chute seals the spring to the top rocks. Keep the
+  // gravel behind the water, including between two neighbouring blocks.
+  for (let j = 0; j <= 112; j++) {
+    const z = 20.74 + .0225 * j, back = ledgeBack(z)
+    const first = p.length / 3
+    const point = band(z, !j, .73, .08)
+    const base = min(1.74, ledgeHeight(0, back, z))
+    const crest = land(15.5, z)
+    point(back, .08, .74)
+    for (let i = 0; i <= 20; i++) {
+      const t = i / 20, x = back + (15.5 - back) * t
+      const rib = .029 * sin(25 * z + 2 * t) + .015 * cos(32 * z - 7 * t)
+      point(x, max(land(x, z) + .009, base + (crest - base) * t ** .81 + rib * sin(Math.PI * t)), .42)
+    }
+    point(15.56, crest - .13, .4)
+    stride = p.length / 3 - first
+  }
+  return geometry(p, indices, uv, shade)
 }
 
 export function fallsGeology(env) {
   const g = tufaGeometry()
-  const mesh = env.add(g, env.material('strata', ['DOUBLE', 'LIMESTONE', 'TUFA']), true, true)
-  mesh.name = 'Spring tufa ledges'
-  const shape = rockShape(g, 0, 0, 0, 1, 0)
+  const mesh = env.add(g, env.material('strata', ['DOUBLE', 'LIMESTONE', 'TUFA', 'LOCAL_COLOR']), true, true)
+  mesh.name = 'Spring boulders'
+  // Visibility tiles rewrite the draw indices as the camera turns.
+  // Keep fixed triangle numbers for the collision grid, sharing positions.
+  const solid = new BufferGeometry()
+  solid.setAttribute('position', g.attributes.position)
+  solid.setIndex(g.index.clone())
+  const shape = rockShape(solid, 0, 0, 0, 1, 0)
   const { min, max } = shape.bounds
   env.colliders.push({
     x: (min.x + max.x) / 2, z: (min.z + max.z) / 2, a: 0,

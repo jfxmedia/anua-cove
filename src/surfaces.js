@@ -388,45 +388,65 @@ ${groundShader}
   float pit=1.-smoothstep(.16,.44,grain);
   float crown=smoothstep(.34,.94,n.y);
   float oxide=smoothstep(.50,.72,bed+.24*(detail-.5))*(1.-.83*crown);
-  wet=sat(.12+.44*humidity+.36*pit-.24*crown);
-  base=mix(vec3(.176,.161,.138),vec3(.131,.082,.048),oxide)*tint;
-  base*=(.66+.67*grain+.48*(bed-.5)+.13*crown)*(1.-.25*pit-.28*wet);
-  n=normalize(n-surfaceSlope(geometric,.0022*grain+.0012*bed));
-  rough=mix(.81,.56,wet)-.052*crown;
-  ao=1.-.27*pit;
   #ifdef TUFA
-   // The interior of the broad lower reef UV island is unbroken stone.
-   // Fold each projection within that swatch, away from atlas seams. Warp
-   // the bedding across the flutes and use the same chart for scan relief.
-   vec3 axis=vec3(1.17*pos.x+.21*pos.y,.94*pos.y-.19*pos.z,1.12*pos.z+.23*pos.x);
-   vec3 tile=abs(fract(.5*axis+vec3(.12,.08,-.09)*(detail-.5))-.5)*2.;
-   vec2 faceUV=vec2(.35,.61)+tile.zy*vec2(.261,.234);
-   vec2 topUV=vec2(.35,.61)+tile.xz*vec2(.261,.234);
-   vec2 sideUV=vec2(.35,.61)+tile.xy*vec2(.261,.234);
+   // LOCAL_COLOR carries exposure, recess depth and a stable block seed.
+   // The same face stays weathered when the water moves away from it.
+   float path=tint.r,cleft=tint.g,block=tint.b;
+   vec3 local=pos-vec3(14.,.5,22.);
+   // The calibrated swatches are inside two separate UV islands of the
+   // reef scan. Project about 60 cm of stone across each crop and warp
+   // the folds with the mineral patches to break up mirrored features.
+   vec2 wall=vec2(.62*local.x+.86*local.z,.92*local.y-.25*local.x+.16*local.z);
+   vec2 field=texture2D(grit,.29*wall+block).ra-.5;
+   vec3 axis=local*(1.44+.46*block)+vec3(2.1,3.8,1.7)*block;
+   axis+=vec3(.32*local.y,.28*local.z-.24*local.x,-.26*local.y)+.19*field.xyx;
+   vec3 tile=abs(fract(.5*axis)-.5)*2.;
+   vec2 origin=mix(vec2(.372,.156),vec2(.362,.653),step(.71,block));
+   vec2 faceUV=origin+tile.zy*.222;
+   vec2 topUV=origin+tile.xz*.222;
+   vec2 sideUV=origin+tile.xy*.222;
    vec3 scan=weight.x*texture2D(albedo,faceUV).rgb+weight.y*texture2D(albedo,topUV).rgb+
              weight.z*texture2D(albedo,sideUV).rgb;
    float relief=dot(weight,vec3(texture2D(normalTex,faceUV).a,
                                 texture2D(normalTex,topUV).a,
                                 texture2D(normalTex,sideUV).a));
-   // Dark burnished grooves below the flow, iron and moss at the margins.
-   // The foot wets and emerges with the simulated pool surface.
-   float streak=texture2D(grit,vec2(.79*pos.z+.11*pos.x,.094*pos.y)).r-.5;
-   float margin=abs(pos.z-22.)+.39*streak+.18*(bed-.5)+.14*(relief-.5);
+   float fissure=sat(.82*cleft+.42*pit+.49*smoothstep(.44,.71,1.-relief));
+   // Gravity streaks break up the edge of each surveyed rivulet. Pores
+   // and sheltered cracks stay damp beyond the continuous reflecting film.
+   float rivulet=texture2D(grit,vec2(wall.x*1.09+.089*field.y,local.y*.18)).r-.5;
    float depth=seaLine-pos.y;
-   float wash=max(1.-smoothstep(.31,.93,margin),smoothstep(-.16,.0,depth));
-   float moss=smoothstep(.42,.73,.56*detail+.39*relief+.22*crown+.19*grain-.11*oxide);
-   moss*=smoothstep(.43,.82,margin)*(1.-wash);
-   float coat=sat(wash*(.82+.34*streak+.21*crown-.19*pit));
-   wet=max(wet,wash);
-   subsurface=smoothstep(.006,.073,depth);
+   float wash=max(smoothstep(.13,.86,path+.36*rivulet+.16*field.x),
+                  smoothstep(-.125,.012,depth+.043*rivulet+.034*fissure));
+   float coat=smoothstep(.25,1.,wash+.14*pit+.31*rivulet);
+   wet=sat(.09+.14*humidity+.28*fissure+.26*path+.69*wash);
+   subsurface=smoothstep(.003,.066,depth);
    film=(1.-subsurface)*coat;
-   rough=mix(rough,.22+.12*pit,coat);
-   spec=mix(spec,.0204,coat);
-   base=mix(base,linearize(scan),.61);
-   base=mix(base,vec3(.048,.074,.018)*(.54+grain),.84*moss);
-   base*=mix(vec3(1.),vec3(.37,.47,.55),wet)*(.75+.42*relief);
-   ao*=.64+.36*smoothstep(.18,.59,relief);
-   n=normalize(n-surfaceSlope(geometric,.0065*relief+.0011*grain)*(1.-.46*coat));
+   // A dull olive mat roots in damp clefts and runs over the shoulders.
+   // Keep a thin darker biofilm at the edge of the scoured stone.
+   float fleck=field.x+.34*field.y+.35*(grain-.46)+.24*(relief-.55);
+   float root=smoothstep(-.03,.23,fleck+.15*cleft+.13*crown-.044*oxide);
+   float moss=root*(1.-smoothstep(.13,.76,wash))*smoothstep(-.84,-.22,n.y);
+   float algae=smoothstep(.02,.32,fleck+.36*wet)*wash*(1.-.82*coat);
+   vec3 rock=mix(vec3(.161,.141,.114),vec3(.126,.085,.052),oxide);
+   base=mix(rock,linearize(scan),.57)*(.78+.47*grain+.46*field.x);
+   base=mix(base,vec3(.043,.056,.023),.66*algae);
+   vec3 mat=mix(vec3(.021,.032,.009),vec3(.094,.124,.026),sat(grain+field.y));
+   base=mix(base,mat,.9*moss);
+   base*=mix(vec3(1.),vec3(.31,.37,.46),wet)*(.74+.43*relief);
+   ao=(1.-.56*fissure)*(.8+.2*smoothstep(.23,.56,relief));
+   rough=mix(.77+.12*moss,.19+.16*pit,coat);
+   spec=mix(.035,.0204,coat);
+   // Smooth the substrate's high frequencies where a continuous layer
+   // of water catches directional highlights from the canopy openings.
+   float ridges=.0062*relief+.0021*grain+.0034*moss+.0006*bed;
+   n=normalize(n-surfaceSlope(geometric,ridges)*(1.-.59*coat));
+  #else
+   wet=sat(.12+.44*humidity+.36*pit-.24*crown);
+   base=mix(vec3(.176,.161,.138),vec3(.131,.082,.048),oxide)*tint;
+   base*=(.66+.67*grain+.48*(bed-.5)+.13*crown)*(1.-.25*pit-.28*wet);
+   n=normalize(n-surfaceSlope(geometric,.0022*grain+.0012*bed));
+   rough=mix(.81,.56,wet)-.052*crown;
+   ao=1.-.27*pit;
   #endif
  #elif defined(HEADLAND)
   vec2 rockUV=pos.xy*.074+pos.z*.046;
@@ -1088,7 +1108,7 @@ ${groundShader}
 export function makeSurface(u, textures, id, flags = []) {
   const asset = wetAssets[id]
   if (asset) flags = [...flags, 'RUNOFF']
-  // Project the island's reef scan on the ledges without the runoff atlas
+  // Project the island's reef scan on the outcrop without the runoff atlas
   // authored for that particular boulder's UVs and drainage outlets.
   const textureId = flags.includes('TUFA') ? 'reef' : asset?.material || id
   const use = Object.fromEntries(flags.map((f) => [f, 1]))

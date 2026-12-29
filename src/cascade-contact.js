@@ -123,7 +123,7 @@ export function advect(s, dt) {
   if (s.run) {
     const grade = (ledgeHeight(s.stage, s.x, s.z + .02) - ledgeHeight(s.stage, s.x, s.z - .02)) / .04
     s.vx += (-1.2 - s.vx) * .11
-    s.vz = s.vz * .947 - gravity * dt * grade
+    s.vz = s.vz * .966 - .19 * gravity * dt * min(.85, max(-.85, grade))
     s.vy = .14 * s.vx
     s.air *= 1 - dt
   } else {

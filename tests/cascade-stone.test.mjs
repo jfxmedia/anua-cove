@@ -26,7 +26,17 @@ function settle(p, hz) {
   if (rock) {
     assert.equal(rock.id, moving)
     assert.equal(rock.radius, moving.radius)
-    assert(Math.abs(rock.y - rock.radius - colliders[0].shape.height(rock.x, rock.z)) < .002)
+    // A tilted block supports an off-centre patch of the rock. Survey
+    // the underside independently, including the space above a fissure.
+    const shape = colliders[0].shape
+    let height = -Infinity
+    for (let i = -14; i <= 14; i++) for (let j = -14; j <= 14; j++) {
+      const u = .01 * i, v = .01 * j
+      const h2 = rock.radius ** 2 - u ** 2 - v ** 2
+      if (h2 < 0) continue
+      height = Math.max(height, shape.height(rock.x + u, rock.z + v) + Math.sqrt(h2))
+    }
+    assert(Math.abs(rock.y - height) < .002, JSON.stringify([rock.x, rock.z, rock.y, height]))
   }
   return rock
 }
@@ -69,14 +79,19 @@ test('a second throw can move the obstruction sideways, then reset clears it', (
 })
 
 test('a glancing throw rebounds from the chute onto the upper step', () => {
-  const p = start()
-  p.pitch = .1
-  p.drop()
-  const b = p.pebble
-  assert(b.vx > 0)
-  const rock = settle(p, 60)
-  assert(rock && b.vx < 0)
-  assert(rock.x > ledgeFront(0, rock.z) && rock.x < ledgeBack(rock.z))
+  let first
+  for (const hz of [30, 60, 144]) {
+    const p = start()
+    p.pitch = .1
+    p.drop()
+    const b = p.pebble
+    assert(b.vx > 0)
+    const rock = settle(p, hz)
+    assert(rock && b.vx < 0)
+    assert(rock.x > ledgeFront(0, rock.z) && rock.x < ledgeBack(rock.z))
+    first ??= rock
+    assert(Math.hypot(rock.x - first.x, rock.y - first.y, rock.z - first.z) < .0002)
+  }
 })
 
 test('low shots splash in the pool and ordinary throws retain their short range', () => {

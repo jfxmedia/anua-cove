@@ -22,6 +22,7 @@ test('a new rock splits existing jets, moves the pool impacts and releases the d
   const f = cascadeFlow(), clear = cascadeFlow(), skin = cascadeSkin()
   const point = {}
   let left = 0, right = 0, center = 0, normal = 0, contact = 0
+  let inflight = 0
   const start = 12, stop = start + rate * 3
   for (let i = 0; i <= stop + rows; i++) {
     const blocked = i >= start && i < stop
@@ -36,6 +37,12 @@ test('a new rock splits existing jets, moves the pool impacts and releases the d
       assert(!f.strikes.some(e => e.i === i && e.obstacle))
       assert(Array.from({ length: rows }, (_, k) => f.row(i - k)).some(layer =>
         layer.some(p => p.live && p.stage !== 3)), 'existing redirected particles retain momentum')
+    }
+    // Deflection changes transit time. Count water still above the pool
+    // at both ends of the one-second measurement.
+    if (i === stop - rate - 1 || i === stop - 1) {
+      for (let k = 0; k < rows; k++) for (const p of f.row(i - k))
+        if (p.stage !== 3) inflight += i === stop - 1 ? -p.volume : p.volume
     }
     if (i < stop - rate || i >= stop) continue
     for (const e of f.strikes) {
@@ -66,7 +73,7 @@ test('a new rock splits existing jets, moves the pool impacts and releases the d
   }
   assert(contact > 60 && left > .025 && right > .025)
   assert(normal > .02 && center < normal * .2)
-  assert(Math.abs(left + right + center - discharge) < .006)
+  assert(Math.abs(left + right + center - discharge - inflight) < 1e-9)
   assert.deepEqual(f.strikes, clear.strikes)
 })
 
