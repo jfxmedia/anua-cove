@@ -47,6 +47,7 @@ export function creekWater(atlas, seed) {
   const speed = new Float32Array(w * h), height = new Float32Array(w * h)
   const foam = new Float32Array(w * h)
   const dt = 1 / rate
+  const survival = Math.exp(-dt / .92)  // Air clears within a few seconds of the last strike.
   let left = w, bottom = h, right = 0, north = 0
   let last
   function pack(i) {
@@ -106,7 +107,15 @@ export function creekWater(atlas, seed) {
     speed[c.r] += .14 * impulse
     speed[c.b] += .25 * impulse
     speed[c.t] += .25 * impulse
-    foam[k] = min(1, foam[k] + momentum * (94 + 212 * rough))
+    // Air rises around the moving jet, strongest on its downstream
+    // side. Spread the source over one cell of the turbulent mixing
+    // layer so the dense core can still feed a broken fringe.
+    const dose = momentum * (78 + 226 * rough)
+    foam[k] = min(1, foam[k] + dose)
+    foam[c.l] = min(1, foam[c.l] + .56 * dose)
+    foam[c.r] = min(1, foam[c.r] + .14 * dose)
+    foam[c.b] = min(1, foam[c.b] + .32 * dose)
+    foam[c.t] = min(1, foam[c.t] + .32 * dose)
   }
 
   function update(tick) {
@@ -125,8 +134,8 @@ export function creekWater(atlas, seed) {
       // Transport entrained air along the surveyed current. Bubble loss
       // continues between impacts, including in the lee of each strand.
       const mix = foam[l] + foam[r] + foam[b] + foam[t] - 4 * foam[k]
-      air[k] = .969 * (foam[k] + c.ax * (foam[c.fromX] - foam[k]) +
-        c.az * (foam[c.fromZ] - foam[k]) + .037 * mix)
+      air[k] = survival * (foam[k] + c.ax * (foam[c.fromX] - foam[k]) +
+        c.az * (foam[c.fromZ] - foam[k]) + .024 * mix)
     }
     // Remove the mean velocity introduced by spatially varying drag
     // and phase speed. Ripples redistribute the surveyed volume.

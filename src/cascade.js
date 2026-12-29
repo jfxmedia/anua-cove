@@ -121,19 +121,36 @@ export function cascadeFlow(seed = 413993) {
     // fraction of its kinetic energy ejects droplets above the surface.
     const amount = p.volume * vy
     impact(x, z, amount, p.rough)
-    const energy = amount * (1 + 1.7 * p.rough)
-    if (random() >= 180 * energy) return
-    const angle = (random() - .5) * 5.2
-    const radial = .38 + 1.33 * random()
+    // A rougher stream traps more air between folds. Sample a burst
+    // against the incident kinetic energy, then split the ejected film
+    // into a leading drop and a fan of slower, finer beads at its rim.
+    const energy = .5 * amount * vy * (1 + 1.7 * p.rough)
+    if (random() >= 51 * energy) return
+    const angle = (random() - .5) * 4.65
+    const radial = .48 + 1.43 * random()
     const vx = -.32 * p.vx - radial * cos(angle)
     const vz = p.vz + radial * sin(angle)
-    const lift = vy * (.1 + .39 * random() ** 2)
-    const plume = random() < .058 * p.load
-    events.push({ i, x, y: y + .014, z, t, vx, vz, vy: lift, r: .0015 + .0043 * random() ** 2,
-      plume, mist: plume && random() < .21 })
-    if (random() < .17 + .28 * p.rough && crowns.length < 32) {
-      crowns.push({ x, y, z, t, vx, vz, lift: min(2.14, .49 + lift * .69),
-        width: .16 + .37 * random(), bias: random() - .5 })
+    const lift = vy * (.16 + .085 * p.rough + .36 * random() ** 2)
+    const plume = random() < (.049 + .09 * p.rough) * p.load
+    const mist = plume && lift > 1.75 && random() < .48 + .34 * p.rough
+    events.push({ i, x, y: y + .014, z, t, vx, vz, vy: lift, r: .0023 + .0035 * random(),
+      plume, mist })
+    if (random() >= .17 + .28 * p.rough) return
+    const width = .19 + .39 * random(), bias = random() - .5
+    if (crowns.length < 32) {
+      crowns.push({ x, y, z, t, vx, vz, lift: min(2.14, .49 + lift * .69), width, bias })
+    }
+    // Keep the fan and its spray on the same axis. Air and mist belong
+    // to the initial strike only, never to each fragment of the fan.
+    const beads = 2 + Math.floor(4 * random() * (.5 + p.rough))
+    for (let j = 0; j < beads; j++) {
+      const side = 2 * (j + random()) / beads - 1
+      const spread = side * width
+      const speed = .76 + .43 * random()
+      events.push({ i, x, y: y + .014, z, t,
+        vx: (vx - vz * spread) * speed, vz: (vz + vx * spread) * speed,
+        vy: lift * (.76 + .31 * random() + .22 * bias * side),
+        r: .0016 + .0027 * random() })
     }
   }
 

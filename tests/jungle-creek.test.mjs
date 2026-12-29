@@ -101,6 +101,66 @@ test('pool disturbances propagate out from the jets, independent of display rate
   assert.equal(a.field.level(pool.x, pool.z, 0), falls.y)
 })
 
+test('a dense patch of air drifts downstream and drains when the impacts stop', () => {
+  const { field, updateRects } = setup()
+  for (let i = 0; i <= 120; i++) field.advance(i / 60, pool)
+  // Inspect the actual alpha channel supplied to the water material.
+  const [{ source, width }] = updateRects.values()
+  function footprint() {
+    let dense = 0, fringe = 0, sum = 0, moment = 0
+    for (let j = 0; j < source.length / 4; j++) {
+      const air = source[4 * j + 3] / 255
+      if (air > .5) dense++
+      if (air > .2) fringe++
+      sum += air
+      moment += air * (j % width)
+    }
+    return { dense, fringe, sum, x: moment / sum }
+  }
+  const live = footprint()
+  // At 11.25 samples per metre, keep a compact turbulent core and
+  // a wider fringe. Most of the gravel shelf must stay clear.
+  assert.ok(live.dense > 40 && live.dense < 100)
+  assert.ok(live.fringe > live.dense * 1.5 && live.fringe < 200)
+  field.cascade.advance = () => {}
+  for (let i = 121; i <= 180; i++) field.advance(i / 60, pool)
+  const drifting = footprint()
+  assert.ok(drifting.x < live.x - 1)
+  assert.ok(drifting.sum > .2 * live.sum && drifting.sum < .5 * live.sum)
+  for (let i = 181; i <= 240; i++) field.advance(i / 60, pool)
+  assert.equal(footprint().fringe, 0)
+})
+
+test('splash fans eject groups of diverging beads and only violent strikes atomize', () => {
+  const { field } = setup()
+  let fans = 0, mist = 0, elevated = 0
+  for (let i = 0; i < 120; i++) {
+    field.advance(i / 60, pool)
+    const jets = new Map()
+    for (const e of field.cascade.events) {
+      if (e.i !== i || e.vy <= 0) continue
+      if (e.mist) {
+        assert.ok(e.plume && e.vy > 1.75)
+        mist++
+      }
+      if (e.vy ** 2 / (2 * 9.81) > .25) elevated++
+      const key = [e.x, e.y, e.z, e.t].join()
+      if (!jets.has(key)) jets.set(key, [])
+      jets.get(key).push(e)
+    }
+    for (const group of jets.values()) {
+      if (group.length < 3) continue
+      const [lead, ...beads] = group
+      const cross = beads.map(b => lead.vx * b.vz - lead.vz * b.vx)
+      assert.ok(Math.min(...cross) < 0 && Math.max(...cross) > 0)
+      assert.ok(beads.every(b => !b.mist && !b.plume))
+      fans++
+    }
+  }
+  assert.ok(fans > 30 && elevated > 100)
+  assert.ok(mist > 0 && mist < fans)
+})
+
 test('walk into the pool, wade to the falls and walk out without swimming', () => {
   const { field } = setup()
   const p = new Walker([], () => {}, () => {}, (x, z) => field.level(x, z, 0))

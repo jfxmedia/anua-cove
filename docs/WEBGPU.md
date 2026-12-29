@@ -19,7 +19,7 @@ Choose a route in **Auto test** and press **Run**. **B** still starts the coast 
 
 ## Water debug
 
-Open **M** or the gear menu and find **Water debug**. Water, Mesh and Particle sim start on. Markers starts off. Settings persist locally. For a clean comparison, leave Water on and turn off Mesh and Markers.
+Open **M** or the gear menu and find **Water debug**. Water and Particle sim start on. Mesh and Markers start off. Saved switches take priority on return visits. For natural water, leave Water and Particle sim on and turn off Mesh and Markers.
 
 - **Particle sim** switches the particle simulation on and off during play. Turning it off clears live particles, their foam trails and new particle feedback. Previously deposited wetness and ripples fade naturally. Switching back on lets new particles form in the current water.
 - **Water** shows the shaded surface and natural effects. Hiding it keeps simulation, wet terrain and lighting active.

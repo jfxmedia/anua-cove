@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { waterShelterGLSL } from './reflection.js'
+import { sprayLightGLSL } from './spray-light.js'
 import { first } from './atmosphere.js'
 import { sheetReliefGLSL } from './foam-relief.js'
 import { falls, flight, pool } from './jungle-creek.js'
@@ -86,26 +88,27 @@ function skin() {
   return { geometry, update }
 }
 
-const vertex = cornerGLSL + `
+const vertex = cornerGLSL + waterShelterGLSL + `
 attribute vec4 path;
 attribute vec4 flux;
-varying vec3 point;
+varying vec3 point,shelter;
 varying vec4 sheet;
 varying vec4 load;
 void main(){
  corner=cornerLabel(gl_VertexIndex,${columns});
  point=position;
+ shelter=waterShelter(point);
  sheet=path;
  load=flux;
  gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
 }`
 
-const fragment = meshGLSL + first + seaMapsGLSL + sheetReliefGLSL + `
+const fragment = meshGLSL + first + sprayLightGLSL + seaMapsGLSL + sheetReliefGLSL + `
 uniform sampler2D depth;
 uniform vec2 size;
 uniform float foamAmount;
 uniform bool particleEffects;
-varying vec3 point;
+varying vec3 point,shelter;
 varying vec4 sheet;
 varying vec4 load;
 void main(){
@@ -131,7 +134,8 @@ void main(){
  float cover=mix(1.,fray,stretch);
  if(splash)cover=fray*sat(load.x*2.8)*(1.-smoothstep(2.68,3.12,sheet.y));
  float entrain=sat((.12+.59*load.y+.32*rim)*(.22+.95*thread));
- float airFill=sat(foamAmount*(splash?.73+.22*thread:entrain*(.04+.94*stretch)));
+ // Clear, fast water near the lip breaks into intermittent ropes.
+ float airFill=sat(foamAmount*(splash?.57+.24*thread:entrain*(.015+.74*stretch*stretch)));
  vec3 face=cross(dFdx(point),dFdy(point));
  vec3 n=face/max(length(face),1.e-10);
  // The velocity tangent supplies a smooth longitudinal normal through
@@ -147,27 +151,34 @@ void main(){
  vec3 ripple=vec3(fold.x,.36*fold.y,pores.g-.5);
  n=normalize(n+(ripple-n*dot(ripple,n))*(.21+.47*stretch+.32*load.y));
  visible=visible && cover>=.025;
- float lit=visible?visibility(point,vec3(0.,1.,0.)):0.;
+ float openSky=skyAccess(shelter,vec2(0.));
+ float lit=visible?visibility(point,n,openSky):0.;
  vec3 caps=sheetRelief(point,st,airFill,visible,lit);
  if(!visible)discard;
  vec3 ray=reflect(-eye,n);
  float fres=.0204+.9796*pow(1.-sat(dot(n,eye)),5.);
- float glint=pow(sat(dot(ray,sun)),mix(228.,72.,airFill));
+ float glint=lit*pow(sat(dot(ray,sun)),mix(228.,72.,airFill));
  vec3 beam=direct*lit;
- vec3 sky=skyColor(ray,0.)*mix(.27,1.,lit);
- vec3 reflectedLight=mix(ambient*vec3(.18,.27,.17),sky,smoothstep(-.1,.58,ray.y));
- float thin=1.-.64*mass;
+ vec3 fill=ambient*sprayFill(shelter,vec3(0.,1.,0.));
+ vec3 bank=fill*vec3(.14,.21,.105);
+ float window=skyAccess(shelter,ray.xz)*smoothstep(.0,.46,ray.y);
+ vec3 reflected=mix(bank,skyColor(ray,0.),window);
  float back=pow(sat(dot(-eye,sun)),4.);
- vec3 film=mix(ambient*vec3(.39,.58,.5),reflectedLight,sat(.23+.77*fres));
- film+=beam*vec3(.38,.82,.72)*back*thin*.32;
- float shadow=1.-.22*mass*stretch;
- vec3 white=(ambient*.86+beam*(.29+.45*abs(dot(n,sun))+.17*back))*caps.y*shadow+beam*caps.z;
+ vec3 film=ambient*sprayFill(shelter,n)*vec3(.39,.58,.5);
+ film+=beam*vec3(.32,.7,.61)*back*(1.-.64*mass)*.24;
+ // Multiple scattering gives the frothy portions a softly lit core.
+ // Distinguish the broad sky opening from a direct patch of sunlight.
+ float incident=abs(dot(n,sun));
+ float shadow=1.-.24*mass*stretch;
+ vec3 white=(fill*.88+beam*(.065+.58*incident+.14*back))*caps.y*shadow+beam*caps.z;
  float bubbles=sat(airFill*caps.x);
- vec3 color=mix(film,white,bubbles)+beam*glint*(2.8-1.7*bubbles);
- // Blend over the already-lit rock and pool, never pull a bright
- // background pixel through the silhouette of an intervening branch.
- float alpha=cover*sat(.086+.095*mass+.75*bubbles+.67*fres+.76*glint*lit);
- gl_FragColor=vec4(meshTint(storeLight(mist(color,point)),ink),alpha);
+ // Composite each contribution once. The uncovered fraction transmits
+ // the actual lit rock or pool behind the sheet at this exact pixel.
+ float specular=(1.-bubbles)*mix(fres,1.,glint);
+ float body=(1.-bubbles-specular)*(.046+.14*mass);
+ float alpha=bubbles+specular+body;
+ vec3 color=(white*bubbles+film*body+reflected*specular+direct*glint*(1.-.8*bubbles))/max(.001,alpha);
+ gl_FragColor=vec4(meshTint(storeLight(mist(color,point)),ink),cover*alpha);
 }`
 
 export function waterfall(scene, params, flow) {
@@ -198,13 +209,17 @@ export function waterfall(scene, params, flow) {
     update(t, flow, !!emit)
     // Simulation owns collision timing. Rendering may see several
     // arrivals in a frame or the same tick twice on a fast display.
-    if (last === undefined || last > flow.tick) last = flow.tick - 1
+    // On entry the simulation has already primed the landing. Include
+    // the bounded tail at its original ages, once, on the first draw.
+    if (last === undefined || last > flow.tick) last = -Infinity
     if (emit) for (const e of flow.events) {
       if (e.i <= last) continue
       const { x, y, z, t, vx, vy, vz, r } = e
       emit({ x, y, z, t, vx, vy, vz, r, fresh: true })
       if (e.plume) air?.burst(x, y - .014, z, t, .26 + .12 * vy, vx, vz)
-      if (e.mist) haze.burst(x, y, z, t, .38 + .12 * vy)
+      // Only a rough impact that ejected fast beads qualified in the
+      // solver. Pass its momentum to the mist without a second surf gate.
+      if (e.mist) haze.burst(x, y, z, t, min(1, vy / 3.1), e)
     }
     last = flow.tick
   }

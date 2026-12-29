@@ -1,15 +1,17 @@
-// Light carried by airborne salt droplets, separate from the forest fog.
+// Light carried by airborne water droplets, separate from the forest fog.
 // Emit small expanding wind-blown volumes only at a source of churn.
 import * as T from 'three'
 import { changedItems } from './dynamic-attributes.js'
 import { rng, clamp } from './coast.js'
+import { waterShelterGLSL } from './reflection.js'
+import { sprayLightGLSL } from './spray-light.js'
 import { first } from './atmosphere.js'
 
-const vertex = `
+const vertex = waterShelterGLSL + `
 attribute vec4 center;
 attribute vec3 state;
 varying vec2 q;
-varying vec3 airPoint,info;
+varying vec3 airPoint,info,shelter;
 varying float eye;
 void main(){
  vec4 pos=viewMatrix*vec4(center.xyz,1.);
@@ -20,14 +22,15 @@ void main(){
  pos.xy+=offset;
  airPoint=center.xyz+transpose(mat3(viewMatrix))*vec3(offset,0.);
  info=state;
+ shelter=waterShelter(center.xyz);
  gl_Position=projectionMatrix*pos;
 }`
 const fragment =
-  first +
+  first + sprayLightGLSL +
   `
 uniform sampler2D depth;
 uniform vec2 size,clip;
-varying vec3 airPoint,info;
+varying vec3 airPoint,info,shelter;
 varying vec2 q;
 varying float eye;
 void main(){
@@ -44,7 +47,9 @@ void main(){
  if(opacity<.002)discard;
  vec3 eyeDir=normalize(airPoint-cameraPosition);
  float phase=pow(max(.0,dot(eyeDir,sun)),5.);
- vec3 light=ambient*.88+direct*(.43+1.67*phase)*visibility(airPoint,vec3(0.,1.,0.));
+ vec3 up=vec3(0.,1.,0.);
+ float beam=visibility(airPoint,up,skyAccess(shelter,vec2(0.)));
+ vec3 light=ambient*sprayFill(shelter,up)*.88+direct*(.43+1.67*phase)*beam;
  gl_FragColor=vec4(storeLight(light),min(.36,opacity*(1.+.52*phase)));
 }`
 export function seaHaze(scene, params, compact) {
@@ -77,8 +82,11 @@ export function seaHaze(scene, params, compact) {
   let random = rng(425),
     last = -1,
     total = 0
-  function burst(x, y, z, t, strength) {
-    if (!params.seaMist.value || params.eyeDepth.value > 0 || strength < 0.74 || cloud.length >= max) return
+  function burst(x, y, z, t, strength, impact) {
+    if (!params.seaMist.value || params.eyeDepth.value > 0 || cloud.length >= max) return
+    // The plunging jet already selects mist by impact speed and load.
+    // Breaking surf still needs its own energy threshold.
+    if (!impact && strength < .74) return
     // Only fresh, energetic impacts atomize. A sheet crossing several
     // neighbouring samples is still just one brief puff.
     for (const d of cloud) {
@@ -90,11 +98,13 @@ export function seaHaze(scene, params, compact) {
       z,
       t,
       strength: clamp(strength),
-      life: 0.24 + 0.25 * random(),
+      life: impact ? .62 + .34 * random() : .24 + .25 * random(),
       seed: random() * 13,
-      wind: 0.36 + 0.57 * random(),
-      lift: 0.12 + 0.26 * random(),
-      size: 0.09 + 0.09 * random(),
+      // Tiny droplets slow rapidly, then drift out with the entrained air.
+      wind: impact ? -.18 + .23 * impact.vx : .36 + .57 * random(),
+      cross: impact ? .28 * impact.vz : null,
+      lift: impact ? .16 + .13 * impact.vy : .12 + .26 * random(),
+      size: impact ? .21 + .12 * random() : .09 + .09 * random(),
     })
     total++
   }
@@ -123,9 +133,9 @@ export function seaHaze(scene, params, compact) {
         continue
       }
       const x = d.x + d.wind * age,
-        z = d.z + age * (0.36 + 0.14 * d.wind)
+        z = d.z + age * (d.cross ?? (.36 + .14 * d.wind))
       const r = d.size * (0.52 + 1.22 * u) * (0.86 + 0.78 * d.strength)
-      const y = d.y + 0.054 + d.lift * age * (1 - 0.46 * u)
+      const y = d.y + (d.cross === null ? .054 : .115) + d.lift * age * (1 - 0.46 * u)
       const fade = Math.min(1, u * 7) * (1 - u) ** 1.32
       position.setXYZW(count, x, y, z, r)
       state.setXYZ(count, 0.15 * d.strength * fade, d.seed, age)
