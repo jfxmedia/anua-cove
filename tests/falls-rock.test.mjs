@@ -2,10 +2,11 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { definesFor } from '../gpu/layout.js'
 import { textureRequirements } from '../gpu/texture-limits.js'
-import { cascadeFlow, rate } from '../src/cascade.js'
+import { cascadeFlow, rate, trajectory } from '../src/cascade.js'
 import { fallsGeology } from '../src/falls-geology.js'
-import { ledgeBack, ledgeFront, ledgeHeight, ledgeWall } from '../src/falls-rock.js'
+import { blocks, ledgeFront, ledgeHeight, ledgeWall, sprayHitsRock } from '../src/falls-rock.js'
 import { falls } from '../src/jungle-creek.js'
+import { tileIndex } from '../src/visibility.js'
 import { makeSurface } from '../src/surfaces.js'
 import { compile } from '../tools/gpu-shaders.mjs'
 
@@ -22,48 +23,79 @@ fallsGeology({
 })
 const { shape } = colliders[0]
 
-test('both impacts and the running films meet the actual stone collision triangles', () => {
-  for (let j = -32; j <= 32; j++) {
-    const z = falls.z + .02 * j
-    for (const stage of [0, 1]) {
-      const front = ledgeFront(stage, z)
-      const impact = stage ? 14.37 : 15.05
-      const end = stage ? ledgeFront(0, z) - .2 : ledgeBack(z)
-      assert(front < impact && impact < end)
-      for (const x of [front + .004, (front + impact) * .5, impact, end - .01]) {
-        assert(Math.abs(shape.height(x, z) - ledgeHeight(stage, x, z)) < .003)
-      }
+test('broken crowns overlap at different angles, with wet tracks and dry stone between them', () => {
+  const { position, shade } = mesh.geometry.attributes
+  const surfaces = new Set()
+  let wet = 0, dry = 0
+  for (let i = 0; i < position.count; i++) {
+    surfaces.add(shade.getZ(i))
+    if (position.getY(i) < falls.y + .25) continue
+    if (shade.getX(i) > .8) wet++
+    if (shade.getX(i) < .15) dry++
+  }
+  assert.equal(surfaces.size, blocks.length + 1) // Include the recessed spring chute.
+  assert(wet > 500 && dry > 500)
+  for (const stage of [0, 1]) {
+    const rocks = blocks.filter(b => b.stage === stage)
+    assert(rocks.length >= 4 && rocks.some(b => b.tilt < -.3) && rocks.some(b => b.tilt > .3))
+    const front = [], height = []
+    for (let j = -32; j <= 32; j++) {
+      const z = falls.z + .02 * j
+      const x = ledgeFront(stage, z)
+      front.push(x)
+      height.push(ledgeHeight(stage, x, z))
     }
-    if (Math.abs(z - falls.z) <= falls.width / 2) {
-      // The jet must clear the cliff rather than disappear into the stone.
-      for (let x = falls.x; x > 15.06; x -= .01) {
-        const t = (falls.x - x) / falls.speed
-        assert(shape.height(x, z) < falls.y + falls.drop - 4.905 * t * t)
-      }
-    }
+    assert(Math.max(...front) - Math.min(...front) > .32)
+    assert(Math.max(...height) - Math.min(...height) > .32)
   }
 })
 
-test('slow outer strands emerge clear of the chute and land on the mesh', () => {
-  const flow = cascadeFlow()
+test('jets cross open slots or strike solid stone, and films stay on the visible crowns', () => {
+  const flow = cascadeFlow(), point = {}
+  let direct = 0, stepped = 0
   for (let i = 0; i < 2 * rate; i++) {
     flow.advance(i, () => falls.y, () => {})
     for (const parcel of flow.row(i)) {
+      if (parcel.arcs[1].skip) direct++
+      else stepped++
       for (const arc of parcel.arcs.slice(0, 2)) {
+        if (arc.skip) continue
         assert(Math.abs(shape.height(arc.hx, arc.hz) - arc.hy) < .003)
+        for (let j = 0; j < arc.count; j++) {
+          const x = arc.path[2 * j], z = arc.path[2 * j + 1]
+          assert(Math.abs(shape.height(x, z) - ledgeHeight(arc.stage, x, z)) < .005)
+        }
+      }
+      // Include the free flight over the chute and any missed rocks.
+      for (let age = 0; age < parcel.end; age += .019) {
+        const { x, y, z } = trajectory(point, parcel, age)
+        assert(y >= shape.height(x, z) - .003)
       }
     }
   }
+  assert(direct > 100 && stepped > direct)
 })
 
-test('foam and bubble contact follows both undercuts and the submerged toe', () => {
+test('returning spray finds the projecting toe and can fall into the open water beside it', () => {
+  const z = falls.z + 1.18
+  const front = ledgeFront(1, z)
+  const x = front + .007, y = shape.height(x, z)
+  assert(Number.isFinite(y) && x < 13.7)
+  assert(sprayHitsRock(x, y - .005, z))
+  assert(!sprayHitsRock(x, y + .005, z))
+  assert(!sprayHitsRock(front - .01, falls.y, z))
+})
+
+test('foam and bubble contact follows individual undercuts down to the submerged toe', () => {
   for (const stage of [0, 1]) {
     for (let j = -32; j <= 32; j++) {
-      const z = falls.z + .02 * j
+      // Between cross sections, clear of shared ends and their float rounding.
+      const z = falls.z + .02 * j + .0037
       const lip = ledgeHeight(stage, ledgeFront(stage, z), z)
       for (let y = stage ? falls.y - .18 : 1.26; y < lip - .02; y += .033) {
-        const hit = 13 + shape.face(13, z, 1, 0, y)
-        assert(Math.abs(hit - ledgeWall(stage, y, z)) < .006)
+        // Probe locally because another block can project in front of this one.
+        const x = ledgeWall(stage, y, z)
+        assert(Math.abs(shape.face(x - .002, z, 1, 0, y) - .002) < .0001)
       }
     }
   }
@@ -81,9 +113,30 @@ test('wet stone projects the reef scan, samples the pool and casts shadows in th
     })
   }
   const lit = program(mesh.material)
+  assert(lit.attributes.includes('shade'))
   const bindings = lit.textures.map((t) => t.name)
   for (const key of ['poolMap', 'albedo', 'normalTex', 'intertidal']) assert(bindings.includes(key))
   const limits = textureRequirements([lit])
   assert(limits.maxSampledTexturesPerShaderStage <= 16 && limits.maxSamplersPerShaderStage <= 16)
   assert.deepEqual(program(mesh.material.sunPass).attributes, ['position'])
+})
+
+test('turning away from the outcrop cannot move the stone contacts under a thrown rock', () => {
+  const colliders = []
+  let g
+  fallsGeology({
+    colliders,
+    add(geometry) { g = geometry; return {} },
+    material: () => ({}),
+  })
+  const { shape } = colliders[0]
+  const contact = () => [shape.height(14.3, 21.94), shape.height(15, 22.1), shape.face(13, 22, 1, 0, .48)]
+  const before = contact()
+  assert(before.every(Number.isFinite))
+  const tiles = tileIndex(g, 1.85)
+  for (const limit of [Infinity, 14, 0, Infinity]) {
+    tiles.select({ intersectsBox: box => box.min.x < limit })
+    assert.deepEqual(contact(), before)
+  }
+  tiles.dispose(g)
 })

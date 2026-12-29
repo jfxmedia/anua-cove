@@ -403,7 +403,7 @@ export class Walker {
     if (!b) return
     let bounce
     if (b.radius) {
-      const { x, y, z, vx, vy, vz } = b
+      const { x, z, vx, vz } = b
       this.lodgedStone = stepCascadeStone(b, dt, this.colliders)
       if (this.lodgedStone) {
         this.pebble = null
@@ -412,18 +412,10 @@ export class Walker {
       if (vx !== b.vx) {
         // A low shot can reach water and strike the chute within one step.
         // Finish the reflected leg from the face and retain the incoming leg.
-        let lo = 0, hi = dt
-        for (let i = 0; i < 10; i++) {
-          const t = .5 * (lo + hi)
-          const probe = { x, y, z, vx, vy, vz }
-          stepCascadeStone(probe, t, this.colliders)
-          if (probe.vx === vx) lo = t
-          else hi = t
-        }
-        const lag = dt - hi
+        const lag = dt - b.bounceTime
         bounce = { vx, vz, lag }
-        b.x = x + vx * hi + b.vx * lag
-        b.z = z + vz * hi + b.vz * lag
+        b.x = x + vx * b.bounceTime + b.vx * lag
+        b.z = z + vz * b.bounceTime + b.vz * lag
       }
     } else {
       b.x += b.vx * dt

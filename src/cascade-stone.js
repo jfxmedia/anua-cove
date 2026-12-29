@@ -1,6 +1,6 @@
 import { nearby } from './collisions.js'
 import { falls } from './jungle-creek.js'
-import { ledgeBack, ledgeFront, ledgeHeight, ledgeWall } from './falls-rock.js'
+import { ledgeFront } from './falls-rock.js'
 
 const radius = .15
 const { abs, hypot, max, min, sqrt, tan } = Math
@@ -24,55 +24,115 @@ export function aimCascadeStone(player, b, dx, dz) {
   b.radius = radius
 }
 
-function rebound(b, x) {
-  b.x = x
-  b.vx *= -.28
-  b.vz *= .61
-  return null
+// Cast the lower hemisphere onto the same triangles the player walks on.
+// The ball can bridge a fracture with its centre above empty space. The
+// leading rim catches glances against the steep rock behind a landing.
+function ring(r, samples, leading = false) {
+  const points = []
+  for (let j = 0; j < samples; j++) {
+    const a = j * Math.PI * 2 / samples
+    const dx = r * Math.cos(a)
+    if (!leading || dx >= -.001) points.push([dx, r * Math.sin(a), sqrt(radius ** 2 - r ** 2)])
+  }
+  return points
+}
+const cap = [[0, 0, radius], ...ring(.046, 12), ...ring(.093, 12)]
+const hemisphere = [...cap, ...ring(.138, 12, true), ...ring(.149, 24, true)]
+
+function sweep(faces, x, y, z, vx, vy, vz, dt) {
+  const probes = vx > 0 ? hemisphere : cap
+  const unsupported = (x, y, z) => !faces.some(face => face.height(x, z) > y - 1.35 * radius)
+  // Refine only the contacts reached within this substep. A throw over
+  // a clear segment should do no bisections at all.
+  function hit(probes, t, collect) {
+    const X = x + vx * t, Y = y + t * (vy - 4.905 * t), Z = z + vz * t
+    const clear = vx <= 0 && unsupported(X, Y, Z)
+    for (const probe of probes) {
+      const [dx, dz, h] = probe
+      if (clear && dx > .01) continue
+      for (const face of faces) {
+        if (face.height(X + dx, Z + dz) < Y - h) continue
+        if (!collect) return probe
+        collect.push(probe)
+        break
+      }
+    }
+  }
+  const touching = []
+  let lo = 0, hi = dt
+  // Catch the short contact window on the far side of a crack just
+  // after the ball has glanced off a higher block.
+  if (vx < 0) hit(probes, dt * .5, touching)
+  if (touching.length) hi = dt * .5
+  else hit(probes, dt, touching)
+  let probe = touching[0]
+  if (!probe) return null
+  for (let i = 0; i < 11; i++) {
+    const t = .5 * (lo + hi)
+    const q = hit(touching, t)
+    if (q) {
+      hi = t
+      probe = q
+    } else lo = t
+  }
+  const [dx, dz, h] = probe
+  const X = x + vx * hi, Y = y + hi * (vy - 4.905 * hi), Z = z + vz * hi
+  // A front corner can clip the ball above the pool. A sideways point
+  // of support in the fracture can still hold it up.
+  const glance = h < .5 * radius || vy - 9.81 * hi > 0 ||
+    (dx > .01 && unsupported(X, Y, Z))
+  return { x: X, y: Y, z: Z, t: hi, dx, dz, glance }
 }
 
-// A single collider spans both ledges. Resolve the sloping stone
-// before the broad scenery filter can swallow a throw.
+// Refine the point of support on the tilted face around the first probe.
+// A steep joint above the ball's underside is a side wall, not support.
+function settle(faces, hit, id) {
+  const { x, y, z } = hit
+  let { dx, dz } = hit, top = y
+  for (const step of [.028, .014, .007]) {
+    const cx = dx, cz = dz
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const u = cx + i * step, v = cz + j * step
+      const h2 = radius ** 2 - u * u - v * v
+      if (h2 <= 0) continue
+      const h = sqrt(h2)
+      for (const face of faces) {
+        const support = face.height(x + u, z + v) + h
+        if (support > top && support < y + .02) {
+          top = support
+          dx = u
+          dz = v
+        }
+      }
+    }
+  }
+  return { x, y: top, z, radius, id }
+}
+
 export function stepCascadeStone(b, dt, colliders) {
   const { x, y, z, vx, vy, vz } = b
   b.x += vx * dt
   b.y += (vy - 4.905 * dt) * dt
   b.z += vz * dt
   b.vy -= 9.81 * dt
-  if (abs(b.z - falls.z) > .8 || b.x < ledgeFront(1, b.z) - radius - .1) return null
-  for (const stage of [0, 1]) {
-    const lip = ledgeFront(stage, b.z)
-    const back = stage ? ledgeFront(0, b.z) : ledgeBack(b.z)
-    if (b.x > back || b.x < lip - radius - .1) continue
-    // A low throw bounces off the face and can still splash in the pool.
-    // Round the corner by the ball radius so a grazing throw cannot
-    // vanish inside the crest between two substeps.
-    const rise = b.y - ledgeHeight(stage, lip, b.z)
-    if (vx > 0 && rise < radius && x < lip) {
-      const stop = rise < 0 ? ledgeWall(stage, b.y, b.z) - radius : lip - sqrt(radius ** 2 - rise ** 2)
-      if (b.x >= stop) return rebound(b, stop)
-    }
-    if (b.x < lip || b.vy >= 0 || b.y - radius > ledgeHeight(stage, b.x, b.z)) continue
-    if (y - radius < ledgeHeight(stage, x, z)) continue
-    // Refine the first downward crossing within this physics substep.
-    let lo = 0, hi = dt
-    for (let i = 0; i < 10; i++) {
-      const t = .5 * (lo + hi)
-      const bottom = y + t * (vy - 4.905 * t) - radius
-      if (bottom > ledgeHeight(stage, x + vx * t, z + vz * t)) lo = t
-      else hi = t
-    }
-    const X = x + vx * hi, Z = z + vz * hi
-    if (X >= ledgeFront(stage, Z))
-      return { x: X, y: ledgeHeight(stage, X, Z) + radius, z: Z, radius, id: b }
+  if (abs(b.z - falls.z) > 1.25 || b.x < falls.x - 2.5 || b.x > falls.x + .4) return null
+  const faces = []
+  for (const o of nearby(colliders, b.x, b.z)) {
+    if (!o.creek || !o.shape) continue
+    const { min, max } = o.shape.bounds
+    if (b.y - radius < max.y && b.x + radius >= min.x && b.x - radius <= max.x &&
+        b.z + radius >= min.z && b.z - radius <= max.z) faces.push(o.shape)
   }
-  // Higher throws can glance off the steep chute behind the top step.
-  // Probe the leading quadrant against the same triangles as the player.
-  const nose = radius * Math.SQRT1_2
-  if (vx > 0 && b.x + nose > ledgeBack(b.z) && b.x < falls.x) {
-    for (const o of nearby(colliders, b.x, b.z)) {
-      if (o.creek && o.shape?.height(b.x + nose, b.z) > b.y - nose) return rebound(b, x)
-    }
+  if (!faces.length) return null
+  let hit = sweep(faces, x, y, z, vx, vy, vz, dt)
+  if (vx > 0 && hit?.glance) {
+    b.bounceTime = hit.t
+    // Impact on one side also deflects the rebound laterally.
+    b.vx *= -.46
+    b.vz = .4 * vz - .33 * hypot(vx, vz) * hit.dz / radius
+    // The remaining fraction of this substep can already reach a lower
+    // block. Reuse the same collision time for water entry in Walker.
+    hit = sweep(faces, hit.x, hit.y, hit.z, b.vx, vy - 9.81 * hit.t, b.vz, dt - hit.t)
   }
-  return null
+  return hit && !hit.glance ? settle(faces, hit, b) : null
 }

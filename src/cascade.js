@@ -3,14 +3,17 @@ import { ledgeBack, ledgeFront, ledgeHeight } from './falls-rock.js'
 import { advect, divert, firstContact, receiver, sweepBodies } from './cascade-contact.js'
 import { rng, land } from './coast.js'
 
-// Following each parcel through all three drops keeps the water that
-// leaves a shelf linked to the strike and pressure pulse that fed it.
+// Follow each parcel from the spring to the pool so even a free jet
+// across a gap delivers the right volume and momentum.
 export const rate = 60, strands = 16, rows = 154, maxFans = 64
 const g = 9.81, span = falls.width / strands
 const { min, max, abs, cos, sin, sqrt } = Math
 const clamp = (v, a, b) => max(a, min(b, v))
 const dropTime = (h, vy) => (sqrt(vy * vy + 2 * g * h) + vy) / g
 const seedAt = (seed, i) => rng(seed ^ Math.imul(i, 0x9e3779b1))
+
+// Residual cross-current and convergence at the narrow spring throat.
+const lateralSpeed = a => -.07 - .108 * a.across
 
 function surveyLip() {
   return Array.from({ length: strands }, (_, j) => {
@@ -21,17 +24,91 @@ function surveyLip() {
     const lateral = across / falls.width
     // Ridges on either side and smaller grooves in the lip concentrate
     // the discharge. Thin marginal tongues can pinch off in flight.
-    const channel = .5 + .5 * cos(31 * across + .8 * sin(13 * across))
+    const low = ledgeHeight(0, 15, z)
+    const channel = clamp(.32 + .54 * (1.79 - low) + .61 * Math.exp(-((across + .064) ** 2) / .012) +
+      .39 * Math.exp(-((across - .289) ** 2) / .004) - .21 * Math.exp(-((across - .17) ** 2) / .006), .045, 1)
     const speed = -lip.vx * (.95 + .11 * channel - .72 * lateral ** 2)
     return { across, z, speed, channel, area: depth * span }
   })
 }
 
-// Solve for the first intersection of the parabola with the sloping
-// ledge. The surface's small grade makes time-of-flight iteration contract.
+// Trace the first intersection of a falling stream with a block crown.
+// Distinct stones can end on different sides of the same trajectory.
+// Crossing a notch without hitting stone preserves the entire free arc.
+function contact(a) {
+  const { stage, x, y, z, vx, vy, vz } = a
+  let t = dropTime(y - falls.y, vy)
+  if (stage < 2) {
+    // Bound the contact by the pool and work backwards from each
+    // trial height. Refine only the cases near a change of facet.
+    t = dropTime(max(0, y - ledgeHeight(stage, x, z)), vy)
+    for (let n = 0; n < 7; n++) {
+      const h = ledgeHeight(stage, x - vx * t, z + vz * t)
+      const next = dropTime(max(0, y - h), vy)
+      if (abs(next - t) < .00008) break
+      t = next
+    }
+  }
+  a.hx = x - vx * t
+  a.hz = z + vz * t
+  a.hy = stage === 2 ? falls.y : ledgeHeight(stage, a.hx, a.hz)
+  if (stage < 2 && (a.hx < ledgeFront(stage, a.hz) || t <= 0 ||
+      abs(y + t * (vy - .5 * g * t) - a.hy) > .006)) return false
+  a.hit = a.start + t
+  return true
+}
+
+// Follow the cross grade over the broken surface. The parcels in a
+// shallow groove keep their lateral momentum as they leave its end.
+// Store a short, reusable polyline to replay the same turns on the mesh.
+const step = .035
+function runout(a, cross, swirl) {
+  const normal = (a.hit - a.start) * g - a.vy
+  let x = a.hx, z = a.hz, h = a.hy
+  let vx = clamp(.61 * a.vx + .128 * normal + .047 * swirl, .82, 1.41)
+  let vz = .59 * a.vz + .10 * cross
+  const path = a.path ??= new Float32Array(66)
+  let n = 0
+  path[0] = x
+  path[1] = z
+  for (; n < 32; n++) {
+    const grade = (ledgeHeight(a.stage, x, z + .026) - ledgeHeight(a.stage, x, z - .026)) / .052
+    vz = clamp(.85 * vz - .037 * clamp(grade, -.83, .83), -.44, .44)
+    const nextZ = clamp(z + step * vz / vx, falls.z - .69, falls.z + .69)
+    const edge = ledgeFront(a.stage, nextZ)
+    const nextX = min(x, max(x - step, edge))
+    if (x - nextX < .0002) break
+    const y = ledgeHeight(a.stage, nextX, nextZ)
+    // A submerged seam carries a film. A sharp drop releases it.
+    if (h - y > .055) break
+    if (y - h > .038) {
+      vz *= -.58
+      if (x - step < ledgeFront(a.stage, z)) break
+      x -= step
+      h = ledgeHeight(a.stage, x, z)
+    } else {
+      vx = clamp(.965 * vx + .031 + 1.35 * (h - y), .79, 1.43)
+      x = nextX
+      z = nextZ
+      h = y
+    }
+    path[2 * n + 2] = x
+    path[2 * n + 3] = z
+    if (x <= edge + .0002) { n++; break }
+  }
+  if (!n) { path[2] = x; path[3] = z }
+  a.count = n
+  a.exitX = x
+  a.exitZ = z
+  a.exitY = h + .033
+  a.speed = vx
+  a.turn = vz
+  a.transit = max(.0001, (a.hx - x) / vx)
+}
+
 function trace(p, source, swirl, cross) {
   let x = falls.x, y = falls.y + falls.drop, z = source.z, start = 0
-  let vx = p.vx, vy = p.vy, vz = p.vz, air = 0
+  let vx = p.vx, vy = p.vy, vz = p.vz, air = 0, support = -1
   for (let stage = 0; stage < 3; stage++) {
     const a = p.arcs[stage]
     a.stage = stage
@@ -43,42 +120,46 @@ function trace(p, source, swirl, cross) {
     a.vx = vx
     a.vy = vy
     a.vz = vz
-    let target = stage === 2 ? falls.y : ledgeHeight(stage, x, z)
-    let t = dropTime(y - target, vy)
-    if (stage < 2) {
-      for (let n = 0; n < 4; n++) {
-        target = ledgeHeight(stage, x - vx * t, z + vz * t)
-        t = dropTime(y - target, vy)
+    a.support = support
+    a.skip = !contact(a)
+    if (a.skip) {
+      a.hit = start
+      continue
+    }
+    if (stage === 2) break
+    runout(a, cross, swirl)
+    const normalSpeed = g * (a.hit - start) - vy
+    const entrain = min(.8, normalSpeed ** 2 * (.019 + .04 * p.rough))
+    air = (air + (1 - air) * entrain) * Math.exp(-a.transit * .96)
+    start = a.hit + a.transit
+    x = a.exitX
+    y = a.exitY
+    z = a.exitZ
+    vx = a.speed
+    vy = -.14 * vx
+    vz = a.turn
+    support = stage
+  }
+}
+
+// Survey the undisturbed flow for the long-term stain on the stone.
+// Keep this independent of the session seed and any temporary obstacles.
+export function wetTracks() {
+  const tracks = []
+  for (const a of surveyLip()) {
+    const p = { arcs: [{}, {}, {}], vx: max(a.speed, 1.3), vy: 0, vz: lateralSpeed(a), rough: .42 }
+    trace(p, a, 0, 0)
+    for (const arc of p.arcs) {
+      if (arc.skip || arc.stage === 2) continue
+      for (let j = 0; j <= arc.count; j++) {
+        const x = arc.path[2 * j], z = arc.path[2 * j + 1]
+        tracks.push({ x, z, y: ledgeHeight(arc.stage, x, z),
+          radius: .104 + .096 * a.channel + (j ? 0 : .084), lip: j === arc.count })
       }
     }
-    a.hit = start + t
-    a.hx = x - vx * t
-    a.hy = target
-    a.hz = z + vz * t
-    if (stage === 2) break
-
-    // Lose normal momentum on impact. A fraction turns into a spreading
-    // film, steered by the cross-slope of the actual rock under the jet.
-    const mid = (a.hx + ledgeFront(stage, a.hz)) * .5
-    const grade = (ledgeHeight(stage, mid, a.hz + .036) - ledgeHeight(stage, mid, a.hz - .036)) / .072
-    const normalSpeed = g * t - vy
-    const push = .64 * vx + .125 * normalSpeed
-    const turn = clamp(.24 * vz - .58 * grade + .11 * cross, -.29, .29)
-    const side = clamp(a.hz - falls.z + turn * .33, -.61, .61)
-    z = falls.z + side
-    x = ledgeFront(stage, z)
-    y = ledgeHeight(stage, x, z) + .038
-    const run = a.hx - x
-    const transit = run / max(1, push)
-    start = a.hit + transit
-    // Carry a bounded fraction of trapped air into the next free jet.
-    // Rougher impacts entrain more, longer shelf transits let it drain.
-    const entrain = min(.8, normalSpeed ** 2 * (.019 + .04 * p.rough))
-    air = (air + (1 - air) * entrain) * Math.exp(-transit * .96)
-    vx = clamp(push + .04 * swirl, .83, 1.31)
-    vy = -.13 * vx
-    vz = turn * .34
+    tracks.push({ x: falls.x, z: a.z, y: falls.y + falls.drop - .1, radius: .25, lip: true })
   }
+  return tracks
 }
 
 // Shared by the particle skin and detached beads. Shelf films lie flat
@@ -104,14 +185,15 @@ export function trajectory(out, p, age) {
   out.stage = stage
   out.run = stage < 2 && age > a.hit
   if (out.run) {
-    const b = p.arcs[stage + 1]
-    const u = (age - a.hit) / (b.start - a.hit)
-    out.x = a.hx + (b.x - a.hx) * u
-    out.z = a.hz + (b.z - a.hz) * u
-    out.y = ledgeHeight(stage, out.x, out.z) + .029 + .009 * u
-    out.vx = b.vx
-    out.vy = -.14 * b.vx
-    out.vz = (b.z - a.hz) / (b.start - a.hit)
+    const u = min(1, (age - a.hit) / a.transit)
+    const r = u * a.count, i = min(max(0, a.count - 1), Math.floor(r)), f = r - i
+    const path = a.path
+    out.x = path[i * 2] * (1 - f) + path[i * 2 + 2] * f
+    out.z = path[i * 2 + 1] * (1 - f) + path[i * 2 + 3] * f
+    out.y = ledgeHeight(stage, out.x, out.z) + .028 + .005 * u
+    out.vx = a.speed
+    out.vy = -.14 * a.speed
+    out.vz = (path[i * 2 + 3] - path[i * 2 + 1]) * a.count / a.transit
     out.progress = 1 - .74 * u
   } else {
     out.x = a.x - a.vx * dt
@@ -174,7 +256,7 @@ export function cascadeFlow(seed = 413993) {
       const grain = random() - .5
       p.vx = clamp(a.speed * (1 + .052 * pressure + .068 * s), .89, 1.48)
       p.vy = .075 * s + .028 * grain
-      p.vz = .078 * c - .038 * sin(31 * a.across)
+      p.vz = lateralSpeed(a) + .087 * c
       // The stream is still supported on the sloped rear of the chute
       // until it clears the back of the receiving shelf.
       const endZ = a.z + .34 * p.vz
@@ -189,6 +271,7 @@ export function cascadeFlow(seed = 413993) {
       p.live = null
       p.side = Math.sign(a.across)
       trace(p, a, s, c)
+      while (p.arcs[p.stage].skip) p.stage++
       p.end = p.arcs[2].hit
     }
     for (const p of layer) {
@@ -257,10 +340,9 @@ export function cascadeFlow(seed = 413993) {
       // Unobstructed arcs stay analytic. Only sections inside a body's
       // swept X range need the more expensive shelf and flight samples.
       const stage = age < p.arcs[1].start ? 0 : age < p.arcs[2].start ? 1 : 2
-      const a = p.arcs[stage], next = p.arcs[stage + 1]
-      const x = next && age > a.hit
-        ? a.hx + (next.x - a.hx) * (age - a.hit) / (next.start - a.hit)
-        : a.x - a.vx * (age - a.start)
+      const a = p.arcs[stage]
+      const x = age > a.hit && stage < 2
+        ? trajectory(to, p, age).x : a.x - a.vx * (age - a.start)
       let near = false
       for (const b of obstacles) {
         if (abs(x - b.x) <= p.radius + .065 + b.rx + abs(b.dx)) {
@@ -371,6 +453,7 @@ export function cascadeFlow(seed = 413993) {
         }
         splash(p, a, i, (i - k) / rate + contact, x, y, z, vy, random)
         p.stage++
+        if (p.arcs[p.stage]?.skip) p.stage++
       }
     }
     // Necking at low discharge sheds a moving bead in the same

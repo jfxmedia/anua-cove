@@ -51,10 +51,19 @@ test('a continuous .82 m lip divides into moving, disconnected jets, fans and ro
   assert.ok(runs.length > strands && connected.size > strands * rate)
 })
 
-test('parcels transport the measured discharge across both shelves and enter a raised pool sooner', () => {
+test('parcels transport the measured discharge through open slots and over rocks and enter a raised pool sooner', () => {
   function run(seed, surface) {
     const flow = cascadeFlow(seed)
     const water = [0, 0, 0], contacts = [], point = {}
+    // Balance each receiver over the same time window, including parcels
+    // in transit at its boundaries. A clear flight contributes no rock strike.
+    const sent = [0, 0, 0]
+    function inventory(i, sign) {
+      for (let k = 0; k < rows; k++) {
+        for (const p of flow.row(i - k))
+          for (let j = p.stage; j < 3; j++) if (!p.arcs[j].skip) sent[j] += sign * p.volume
+      }
+    }
     let received = 0, expected = 0, first, time
     for (let i = 0; i <= 3 * rate; i++) {
       flow.advance(i, () => surface, (x, z, impulse, rough, air) => {
@@ -67,6 +76,9 @@ test('parcels transport the measured discharge across both shelves and enter a r
         water[hit.stage] += hit.volume
         if (hit.stage === 2) expected += hit.volume * -hit.vy
       }
+      if (i === rate) inventory(i, 1)
+      if (i > rate) for (const p of flow.row(i))
+        for (const a of p.arcs) if (!a.skip) sent[a.stage] += p.volume
       const volume = flow.row(i).reduce((sum, p) => sum + p.volume, 0)
       assert.ok(Math.abs(volume * rate - discharge) < 1e-8)
       flow.advance(i, still, () => assert.fail('duplicate collision'))
@@ -76,15 +88,18 @@ test('parcels transport the measured discharge across both shelves and enter a r
         time = first.end
         assert(first.end < rows / rate)
         for (const a of first.arcs) {
+          if (a.skip) continue
           const mid = (a.hit - a.start) * .5
           trajectory(point, first, mid + a.start)
           assert.equal(point.stage, a.stage)
           assert(Math.abs(point.y - (a.y + a.vy * mid - 4.905 * mid ** 2)) < 1e-8)
-          if (a.stage < 2) assert(trajectory(point, first, a.hit + .03).run)
+          if (a.stage < 2) assert(trajectory(point, first, a.hit + a.transit * .5).run)
         }
       }
     }
-    for (const v of water) assert.ok(Math.abs(v / (2 * discharge) - 1) < .025)
+    inventory(3 * rate, -1)
+    for (let j = 0; j < 3; j++) assert(Math.abs(water[j] - sent[j]) < 1e-9)
+    assert(water[1] < .98 * water[0] && water[1] > .45 * water[0])
     assert(Math.abs(received - expected) < 1e-9)
     return { contacts, time }
   }

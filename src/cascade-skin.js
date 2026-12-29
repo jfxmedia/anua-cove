@@ -70,12 +70,12 @@ export function cascadeSkin() {
       const rn = run ? radius * .44 : radius * (.65 + .29 * stretch) * sqrt(neck)
       const across = j ? rz : .5 * falls.width / strands
       const depth = j ? rn : .034
-      const support = run ? point.stage : point.stage - 1
+      const support = run ? point.stage : p.live ? point.stage - 1 : p.arcs[point.stage].support
       const contact = run ? 1 : max(0, 1 - progress / .17)
       // Rotate the section about the full velocity, including lateral
       // deflection. A spreading film retains its upward-facing normal.
       const nx = vy / tilt, ny = vx / tilt
-      const roll = run || !p.live ? 0 : vz / hypot(tilt, vz)
+      const roll = run || !j ? 0 : vz / hypot(tilt, vz)
       const bx = ny * roll, by = -nx * roll, bz = sqrt(max(0, 1 - roll * roll))
       for (let k = 0; k < columns; k++) {
         const [a, b] = circle[k]
@@ -87,7 +87,10 @@ export function cascadeSkin() {
         // Release that constraint smoothly as it leaves the overhang.
         if (support < 0) yy -= contact * depth
         else if (a < 0 && contact > 0) {
-          const seat = ledgeHeight(support, xx, zz) - .003
+          // The edge of a film may span a narrow fissure or reach a
+          // taller neighbour. Don't pull its underside up the next face.
+          const rock = ledgeHeight(support, xx, zz)
+          const seat = max(y - .045, min(y, rock - .003))
           yy += contact * (y + (y - seat) * a - yy)
         }
         position.setXYZ(v, xx, yy, zz)

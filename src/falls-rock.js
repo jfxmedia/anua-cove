@@ -1,42 +1,166 @@
-// World-space profile shared by the rock mesh, the falling water and foam.
-// Each shelf has a scalloped spill edge, shallow flutes and higher shoulders.
-// The lower shelf projects further into the pool. Water travels towards -X.
-const { abs, cos, sin, max, min } = Math
-function shoulder(d) {
-  const u = max(0, min(1, (abs(d) - .66) / .59))
-  return u * u * (3 - 2 * u)
+// Broken rock at the spring. Each block has its own fracture planes,
+// overhang and strike. Water moves toward -X. The two groups identify
+// possible receivers for a falling parcel, not a pair of continuous steps.
+const { abs, min, max, sin, cos, floor } = Math
+const clamp = x => max(0, min(1, x))
+const origin = 22
+const spacing = .0125
+
+// Group, lateral centre and half width, downstream corner, skew, length,
+// lip elevation, cross grade, uphill grade, base, undercut, fracture seed.
+const outcrop = [
+  // A high shoulder on the shaded side. A narrow crack between the
+  // tilted slabs below it directs a runnel away from the main tongue.
+  [0, -.92, .52, 14.48, -.37, 1.27, 2.16, -.59, .37, .23, .13, 7],
+  [0, -.51, .26, 14.69, .41, .91, 1.88, -.46, .19, .48, .15, 12],
+  [0, -.13, .34, 14.77, .20, .70, 1.65, -.19, .31, .54, .083, 23],
+  [0, .29, .26, 14.55, -.68, .96, 1.51, -.46, .36, .31, .14, 17],
+  [0, .71, .42, 14.96, -.18, .79, 1.88, .57, .34, .55, .07, 31],
+  [0, 1.05, .39, 14.51, .73, 1.25, 1.54, .42, .58, .11, .11, 42],
+  // A projecting, split toe on the near side and a deep slot to its
+  // right. The fast branch clears the broken toe and goes straight in.
+  [1, -1.06, .41, 13.92, .29, 1.01, 1.13, -.65, .41, .04, .25, 6],
+  [1, -.57, .41, 13.89, -.31, 1.14, 1.28, -.53, .16, .02, .13, 37],
+  [1, -.08, .32, 14.04, .34, .91, 1.025, .21, .23, .06, .072, 4],
+  [1, .34, .25, 14.36, -.48, .78, .78, -.53, .35, .035, .095, 51],
+  [1, .79, .39, 14.04, .61, 1.29, .93, .52, .31, .01, .16, 16],
+  [1, 1.13, .39, 13.69, -.38, 1.14, .72, -.29, .57, .02, .047, 39],
+]
+
+// Sections form a clipped, irregular polyhedron. The two corners break
+// at different angles. Diagonal joints cross the face below the wet lip.
+function section(b, z) {
+  const { center, width, front, skew, length, top, tilt, grade, seed } = b
+  const d = z - center, u = d / width
+  const phase = seed * 3.716
+  const low = max(0, -u - .38 - .19 * cos(phase))
+  const high = max(0, u - .56 + .2 * sin(phase))
+  const cut = low * (.29 + .14 * sin(seed)) + high * (.4 + .17 * cos(seed))
+  const fault = abs(d - .13 * sin(phase)) - abs(.13 * sin(phase))
+  const chip = .024 * sin(phase + d * 13) + .009 * cos(seed - d * 39) + .005 * sin(69 * d + seed)
+  const x = front + d * skew + length * cut + .27 * fault + chip
+  const y = top + tilt * d - .48 * cut - .23 * fault + .51 * chip
+  const back = max(x + .08, front + length - d * skew * .34 - .62 * cut)
+  return { x, y, back, grade: grade + .11 * sin(phase + d * 6), phase: phase + d * 4 }
 }
 
-// At the back of the upper landing the rock rises steeply to the spring lip.
+export const blocks = outcrop.map(([stage, offset, width, front, skew, length, top, tilt, grade, base, cavity, seed]) => {
+  const center = origin + offset
+  const b = { stage, center, width, front, skew, length, top, tilt, grade, base, cavity, seed }
+  b.count = Math.ceil(width * 2 / spacing)
+  b.sections = Array.from({ length: b.count + 1 }, (_, j) =>
+    section(b, center + width * (2 * j / b.count - 1)))
+  // Keep the exact wall vertices. A millimetre-scale bubble has to
+  // contact the triangle between samples, even at a sharp overhang.
+  for (const a of b.sections) {
+    a.wall = []
+    for (let i = 0; i <= 22; i++) {
+      const y = a.y - (a.y - base) * (1 - i / 22) ** 1.4
+      a.wall.push({ y, x: face(b, a, y) })
+    }
+  }
+  return b
+})
+
+// A lookup by lateral section keeps the same survey cheap for moving
+// films, droplet re-entry, bubble contact and the visible rock triangles.
+const tiers = [0, 1].map(stage => blocks.filter(b => b.stage === stage))
+function sample(b, z, out) {
+  const u = clamp(.5 + (z - b.center) / (2 * b.width)) * b.count
+  const i = min(b.count - 1, floor(u)), f = u - i
+  const a = b.sections[i], c = b.sections[i + 1]
+  out.left = a.wall
+  out.right = c.wall
+  out.f = f
+  out.x = a.x + f * (c.x - a.x)
+  out.y = a.y + f * (c.y - a.y)
+  out.back = a.back + f * (c.back - a.back)
+  out.grade = a.grade + f * (c.grade - a.grade)
+  out.phase = a.phase + f * (c.phase - a.phase)
+  return out
+}
+
+export function crown(s, x) {
+  const run = max(0, x - s.x)
+  const joint = .014 * (cos(s.phase + 17 * run) - cos(s.phase))
+  return s.y + s.grade * run + .028 * run / (.033 + run) + joint
+}
+
+function face(b, s, y) {
+  const h = max(0, s.y - y), u = h / (s.y - b.base)
+  const cleft = abs(sin(s.phase * 1.8 + h * 3.6))
+  const plane = .115 * cleft + .029 * cos(5 * s.phase - 4 * h) +
+    .013 * sin(11 * s.phase + h * 24) + .012 * sin(s.phase * 2 + 37 * h)
+  return s.x + h / (h + .074) * (b.cavity + plane - .083) +
+    u * (.12 * cos(s.phase) - .14 * u + .07 * abs(sin(h * 9 + s.phase)))
+}
+
+const s = {}
+// Returning spray can land off the main flow, beyond the projecting
+// toe or in a gap at either end. Only a crown directly beneath it counts.
+const firstRock = min(...blocks.map(b => min(...b.sections.map(a => a.x))))
+const extent = max(...blocks.map(b => abs(b.center - origin) + b.width))
+export function sprayHitsRock(x, y, z) {
+  if (x < firstRock || abs(z - origin) > extent) return false
+  for (const b of blocks) {
+    if (abs(z - b.center) > b.width) continue
+    sample(b, z, s)
+    if (x >= s.x && x <= s.back && y <= crown(s, x)) return true
+  }
+  return false
+}
+
 export function ledgeBack(z) {
-  return 15.12 + .045 * sin(11 * z) + .024 * sin(21 * z)
+  const d = z - origin
+  return 15.15 + .052 * sin(9.1 * d) - .056 * d + .021 * sin(23 * d)
 }
 
 export function ledgeFront(stage, z) {
-  const d = z - 22
-  const a = d + stage * 1.8
-  const notch = .56 * sin(6.1 * a) + .29 * cos(13.4 * a + .61) + .15 * sin(27 * a)
-  return (stage ? 14.06 : 14.77) + (stage ? .085 : .065) * notch +
-    shoulder(d) * (.09 + .22 * sin(5.3 * a))
+  let x = 15.5
+  for (const b of tiers[stage]) {
+    if (abs(z - b.center) > b.width) continue
+    x = min(x, sample(b, z, s).x)
+  }
+  return x
 }
 
 export function ledgeHeight(stage, x, z) {
-  const d = z - 22
-  const a = d + stage * 1.8
-  const run = max(0, x - ledgeFront(stage, z))
-  const flutes = .017 * sin(9 * a + run) + .009 * cos(19.8 * a - 2 * run) +
-    .005 * sin(43 * a + run * 6)
-  return (stage ? 1.05 : 1.69) + flutes + .125 * run + .017 * run / (.026 + run) +
-    shoulder(d) * (.14 + .081 * cos(7.4 * a + 2 * run) + .039 * sin(12.8 * a - run))
+  let y = -Infinity, nearest = Infinity, lip = .5
+  for (const b of tiers[stage]) {
+    if (abs(z - b.center) > b.width) continue
+    sample(b, z, s)
+    if (s.x < nearest) {
+      nearest = s.x
+      lip = s.y
+    }
+    if (x >= s.x - 1e-6 && x <= s.back) y = max(y, crown(s, x))
+  }
+  return y === -Infinity ? lip : y
 }
 
-// The wet face curls under the lip before broadening into a submerged foot.
-// Evaluate in Y so submerged bubbles and emerging froth share the same wall.
+function wallPoint(b, y) {
+  const { left, right, f } = s
+  const row = 22 * (1 - ((s.y - y) / (s.y - b.base)) ** (1 / 1.4))
+  const i = max(0, min(21, floor(row)))
+  const lo = left[i], top = left[i + 1], rightLo = right[i], rightTop = right[i + 1]
+  // Intersect the same diagonal as the index buffer.
+  const h = top.y + f * (rightLo.y - top.y)
+  const x = top.x + f * (rightLo.x - top.x)
+  return x + (y - h) * (y < h ? (top.x - lo.x) / (top.y - lo.y)
+    : (rightTop.x - rightLo.x) / (rightTop.y - rightLo.y))
+}
+
 export function ledgeWall(stage, y, z) {
-  const front = ledgeFront(stage, z)
-  const drop = max(0, ledgeHeight(stage, front, z) - y)
-  const a = z - 22 + stage * 1.8
-  const rib = .041 * sin(13 * a + .9 * drop) + .021 * cos(32 * a - 3 * drop)
-  const seam = .041 * cos(17 * drop - 2.1 * a) + .014 * sin(36 * drop + a)
-  return front + drop / (.06 + drop) * (.063 + rib + seam) - .21 * drop * drop
+  let x = Infinity, closest = Infinity, lip = 15.5
+  for (const b of tiers[stage]) {
+    if (abs(z - b.center) > b.width) continue
+    sample(b, z, s)
+    if (y < b.base || y > s.y) {
+      if (abs(y - s.y) < closest) {
+        closest = abs(y - s.y)
+        lip = s.x
+      }
+    } else x = min(x, wallPoint(b, y))
+  }
+  return x === Infinity ? lip : x
 }

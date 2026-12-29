@@ -342,6 +342,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
       if (p.age >= p.life) continue
       if (p.stage < 0) {
         drain(p, obstacles, lag)
+        if (obstacles.length) displace(p, obstacles, lag)
         live[n++] = p
         continue
       }
