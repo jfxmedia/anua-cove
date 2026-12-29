@@ -54,6 +54,8 @@ Set the clock to **21:00** and look past the western rocks. Watch for small blue
 
 From the regular start, turn right along the beach and go past the large boulder. Follow the creek inland. The stream bends left into a shallow gravel pool just beyond the old spring. From that bend it’s 50 feet to the underground source above the [jungle falls](https://anua-cove.jesf777.workers.dev/?start=falls&hour=12). A short spring run spills six feet over a narrow lip. Wade across the pool. The water deepens gradually to about one foot under the falls. Use **Water tests → Jump to → Jungle falls** to start in the shallows. At the outlet, watch foam turn back toward the sea as the larger waves retreat. Use **Water tests → Jump to → Cove** to return to the starting view.
 
+To climb the waterfall, face the middle of the falling water and keep moving forward with **W** or the left stick. The traveler reaches for the first ledge and steps up to the spring. Pull back during the first reach to stay in the falling water, or back down from the top to return to the pool. Press **V** or use the camera button to watch the flow split around the traveler.
+
 ![Two bends across the beach with the sea beyond](docs/spring/creek.png)
 
 ## Watch the western slab drain

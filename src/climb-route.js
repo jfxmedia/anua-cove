@@ -1,4 +1,6 @@
 import { land } from './coast.js'
+import { falls } from './jungle-creek.js'
+import { walkingSurface } from './trail-stones.js'
 import { nearby } from './collisions.js'
 import { standingHeight, onFootprint } from './rock-floor.js'
 
@@ -28,7 +30,17 @@ function clear(route, list, d, y, pad) {
 // continuation behind the lip. A narrow spire can't support a stand.
 function landing(r, list) {
   const shape = r.rock.shape
-  r.height = (d, x = 0) => shape.height(...locate(r, d, x)) - r.base
+  // A planted pair of feet can fit on a short wet tread. Keep the
+  // same cross-slope and height spread limits as a full rock landing.
+  const cascade = r.cascade
+  const side = cascade ? 0.12 : 0.15
+  const heel = cascade ? 0.09 : 0.13
+  const toe = cascade ? 0.09 : 0.19
+  r.height = (d, x = 0) => {
+    const [u, v] = locate(r, d, x)
+    const y = shape.height(u, v)
+    return (cascade ? Math.max(y, walkingSurface(u, v)) : y) - r.base
+  }
   r.face = (y, x = 0) => {
     const [u, v] = locate(r, -0.55, x)
     return shape.face(u, v, r.dx, r.dz, r.base + y, 3.4) - 0.55
@@ -44,26 +56,29 @@ function landing(r, list) {
       edge = d
       if (edge > 1.18) return
     }
-    if (d - edge < 0.23 || high - y > 0.11 || y > 6.5) continue
-    const left = r.height(d, -0.15),
-      right = r.height(d, 0.15)
+    if (cascade && (y > 1.16 || d > 0.94)) return
+    if (d - edge < (cascade ? 0.16 : 0.23) || high - y > 0.11 || y > 6.5) continue
+    const left = r.height(d, -side),
+      right = r.height(d, side)
     const span = [
       y,
       left,
       right,
-      r.height(d - 0.13),
-      r.height(d + 0.19),
+      r.height(d - heel),
+      r.height(d + toe),
       r.height(d + 0.12, 0.12),
       r.height(d + 0.12, -0.12),
     ]
     if (Math.max(...span) - Math.min(...span) > 0.215 || Math.abs(left - right) > 0.148) continue
     const [x, z] = locate(r, d)
-    if (y + r.base < land(x, z) + 0.06 || !clear(r, list, d, y, 0.267)) continue
+    // The last step out of the chute can straddle rock and stream bed.
+    if (!cascade && y + r.base < land(x, z) + 0.06) continue
+    if (!clear(r, list, d, y, 0.267)) continue
     // Locate the upper edge rather than treating the foot of a sloping
     // formation as the lip. Measure the near wall independently at the hips.
     let lip = d
     while (lip > edge && r.height(lip - 0.04) >= y - 0.16) lip -= 0.04
-    if (d - lip < 0.13) continue
+    if (d - lip < (cascade ? 0.075 : 0.13)) continue
     const face = r.face(Math.min(0.72, y * 0.55))
     if (y > 1.75 && (!Number.isFinite(face) || face > 1.18 || lip < face - 0.42)) return
     const front = Number.isFinite(face) ? Math.min(lip, face) : edge
@@ -80,6 +95,31 @@ function landing(r, list) {
     r.side = left < right ? -1 : 1
     r.kind = y < 0.63 ? 'step' : y < 1.74 ? 'mantle' : 'wall'
     return r
+  }
+}
+
+// The ledges and the chute are one scan. Find the next reachable
+// footing in the travel direction, even when already standing on it.
+export function* cascadeRoutes(p, rock) {
+  const offset = p.z - falls.z
+  if (Math.abs(offset) > falls.width / 2 + 0.2) return
+  const base = standingHeight(p)
+  // At the foot, a projecting toe can meet a knee before the centre
+  // line reaches the stone. Probe the inside foot as well as the hips.
+  const ahead = 0.4 / Math.hypot(p.vx, p.vz)
+  const x = p.x + p.vx * ahead, z = p.z + p.vz * ahead
+  if (rock.shape.height(x, z) < base + 0.22 &&
+    (p.support || rock.shape.height(x, z - Math.sign(offset) * 0.13) < base + 0.22)) return
+  // Try straight ahead first. Prefer a foothold towards the open
+  // channel when either bank would support the same stride.
+  const heading = Math.atan2(-p.vx, -p.vz)
+  for (const turn of [0, 0.19, -0.19, 0.38, -0.38, 0.57, -0.57]) {
+    const aim = heading + (offset > 0 ? turn : -turn)
+    const r = {
+      rock, from: p.support, x: p.x, z: p.z, base, minRise: 0.18,
+      cascade: true, aim, dx: -Math.sin(aim), dz: -Math.cos(aim),
+    }
+    if (r.dx > 0.55 && landing(r, p.colliders)) yield r
   }
 }
 

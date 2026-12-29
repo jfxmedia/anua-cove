@@ -137,3 +137,29 @@ test('an entering stone keeps its moving obstacle identity until it sinks clear 
   b.y = .28
   assert.deepEqual(fallsObstacles({ sunkStone: b }), [])
 })
+
+test('a moving forearm sweeps the water at the wrist while leaving space around its bend', () => {
+  const a = { x: 14, y: 1.1, z: 22 }, b = { x: 13.8, y: 1.4, z: 22 }
+  const pose = [{ from: { name: 'ElbowL' }, a, b, radius: .058 }]
+  const player = { x: 14, y: 2, z: 22 }
+  const before = fallsObstacles(player, pose)
+  b.x = 14.2
+  const after = fallsObstacles(player, pose)
+  assert.equal(before.length, 1)
+  assert.equal(before[0].x, 13.9)
+  const moving = sweepBodies(before, after)
+  const wrist = { x: 14, y: 1.39, z: 22 }
+  const clear = { x: 13.82, y: 1.13, z: 22 }
+  assert.equal(firstContact(clear, clear, moving, .005), null)
+  assert.equal(firstContact(wrist, wrist, sweepBodies([], after), .005), null)
+  const hit = firstContact(wrist, wrist, moving, .005)
+  assert(hit && hit.u > .25 && hit.u < .5)
+  assert.equal(hit.obstacle.limb, 'ElbowL')
+  assert(hit.obstacle.dx > .34 && hit.obstacle.dx < .4)
+  const halfway = sweepBodies(before, after, 2)
+  const end = sweepBodies(halfway, after)
+  assert.equal(halfway[0].hx, 0)
+  assert.equal(end[0].hx, after[0].hx)
+  assert.equal(end[0].x, after[0].x)
+  assert(Math.abs(firstContact(wrist, wrist, halfway, .005).u * .5 - hit.u) < .00001)
+})

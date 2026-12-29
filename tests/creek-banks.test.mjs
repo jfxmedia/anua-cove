@@ -5,7 +5,11 @@ import { Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { land } from '../src/coast.js'
 import { creekPlants, creekStones } from '../src/creek-banks.js'
-import { falls } from '../src/jungle-creek.js'
+import { locate } from '../src/climb-route.js'
+import { indexObstacles } from '../src/collisions.js'
+import { creekAt, falls, fallsView, landing, pool } from '../src/jungle-creek.js'
+import { Walker } from '../src/physics.js'
+import { standingHeight } from '../src/rock-floor.js'
 
 const meshes = {}, batches = [], objects = [], colliders = []
 const loader = new GLTFLoader()
@@ -31,6 +35,7 @@ const env = {
   },
 }
 creekStones(env)
+indexObstacles(colliders)
 
 test('the scree meets the bed and the spring emerges from a fissure behind the open lip', () => {
   let blocks = 0, fragments = 0
@@ -74,4 +79,67 @@ test('the trailing ferns anchor on exposed rock faces and leave the flow open', 
     assert(Math.abs(12 + first - x) < .009)
   }
   assert(roots > 24)
+})
+
+function wade(x, z, yaw) {
+  const player = new Walker(colliders, () => {}, () => {}, (x, z) => creekAt(x, z).level)
+  return Object.assign(player, { x, z, y: land(x, z) + 1.62, yaw, heading: yaw })
+}
+
+test('forward wading climbs the two rock shelves and reaches the feeder on foot', () => {
+  for (const [x, z, yaw, hz, forward] of [
+    [fallsView[0], fallsView[1], fallsView[2], 60, 1],
+    [pool.x, 21.84, -Math.PI / 2, 30, 0.52],
+    [pool.x, 22, -Math.PI / 2, 60, 1],
+    [pool.x, 22.12, -Math.PI / 2, 30, 0.52],
+    [pool.x, 22.25, -Math.PI / 2, 60, 1],
+  ]) {
+    const p = wade(x, z, yaw)
+    const supports = []
+    let t = 0, entered = false
+    while (p.x < falls.x + 0.16 && t < 10) {
+      const { x, y, z, climb } = p
+      t += 1 / hz
+      p.move({ forward, side: 0 }, 1 / hz, t)
+      if (Math.abs(p.x - landing) < 0.1 && Math.abs(p.z - falls.z) < 0.4) entered = true
+      assert(!p.airborne && !p.swimming)
+      assert(Math.hypot(p.x - x, p.z - z) * hz < 3 && Math.abs(p.y - y) * hz < 3)
+      if (climb && climb !== p.climb) {
+        // A display frame can include the first substep of the next climb.
+        const [u, v] = locate(climb, climb.end)
+        const floor = Math.max(land(u, v), ...colliders.map(o => o.shape.height(u, v)))
+        assert(Math.abs(climb.base + climb.rise - floor) < 1e-5)
+        assert(Math.hypot(u - p.x, v - p.z) < 0.05)
+        supports.push(floor)
+      }
+    }
+    assert(entered && p.x >= falls.x + 0.16)
+    assert(supports.some(y => y > 0.9 && y < 1.3))
+    assert(supports.some(y => y > 1.5 && y < 1.9))
+    assert(standingHeight(p) > 2.1 && creekAt(p.x, p.z).depth > 0.02)
+    for (let i = 0; i < hz * 4 && p.x > pool.x + 0.5; i++) {
+      t += 1 / hz
+      p.move({ forward: -1, side: 0 }, 1 / hz, t)
+      assert(!p.climb)
+    }
+    assert(p.x < pool.x + 0.6 && !p.support && !p.airborne && p.depth > 0.15)
+  }
+})
+
+test('a wader can wait under the falling water or back out of the first grip', () => {
+  const p = wade(pool.x, pool.z, -Math.PI / 2)
+  let t = 0
+  function move(forward) {
+    t += 1 / 60
+    p.move({ forward, side: 0 }, 1 / 60, t)
+  }
+  while (!p.climb && t < 3) move(1)
+  assert.equal(p.climb?.kind, 'mantle')
+  const { x, z } = p.climb
+  for (let i = 0; i < 8; i++) move(1)
+  while (p.climb && t < 4) move(-1)
+  assert(!p.climb && !p.support)
+  for (let i = 0; i < 30; i++) move(0)
+  assert(Math.hypot(p.x - x, p.z - z) < 0.02 && Math.abs(p.x - landing) < 0.1)
+  assert(!p.climb && !p.airborne)
 })

@@ -360,7 +360,7 @@ export function cascadeFlow(seed = 413993) {
         ? trajectory(to, p, age).x : a.x - a.vx * (age - a.start)
       let near = false
       for (const b of obstacles) {
-        if (abs(x - b.x) <= p.radius + .065 + b.rx + abs(b.dx)) {
+        if (abs(x - b.x) <= p.radius + .065 + b.rx + abs(b.dx) + abs(b.dhx ?? 0)) {
           near = true
           break
         }

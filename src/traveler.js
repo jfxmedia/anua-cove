@@ -154,7 +154,7 @@ export function traveler(world, env, loaded, u) {
   actor.traverse(bone => {
     if (needed.has(bone)) contactBones.push(bone)
   })
-  function update(p, time, show) {
+  function pose(p, time) {
     if (p.climb !== catching) {
       catching = null
       // A short jump can launch and reach the wall between two frames.
@@ -169,7 +169,6 @@ export function traveler(world, env, loaded, u) {
         for (let i = 0; i < catchBones.length; i++) flightPose[i].copy(catchBones[i].quaternion)
       }
     }
-    actor.visible = show
     const soles = u.soles.value
     soles.set(100, 100, 100, 100)
     const y = standingHeight(p)
@@ -485,9 +484,37 @@ export function traveler(world, env, loaded, u) {
       for (const leg of legs) leg.poseHand(.034+.157*scoop+.074*(1-p.effort),smooth(0,1,p.swimBlend))
       soles.set(100, 100, 100, 100)
     }
-    if (!show || p.support) soles.set(100, 100, 100, 100)
+  }
+
+  function contacts(show) {
     if (show) actor.updateMatrixWorld(true)
     else for (const bone of contactBones) bone.updateWorldMatrix(false, false)
+    for (const part of body) {
+      part.a.setFromMatrixPosition(part.from.matrixWorld)
+      part.b.setFromMatrixPosition(part.to.matrixWorld)
+    }
+  }
+
+  // The creek ticks before the chase camera decides whether to display
+  // the rig. Solve this frame's gait and climb grips once in either view.
+  let prepared
+  function contactPose(p, time) {
+    pose(p, time)
+    contacts(false)
+    prepared = p
+    return body
+  }
+
+  function update(p, time, show) {
+    if (prepared === p && lastTime === time) {
+      if (show) actor.updateMatrixWorld(true)
+    } else {
+      pose(p, time)
+      contacts(show)
+    }
+    prepared = null
+    actor.visible = show
+    if (!show || p.support) u.soles.value.set(100, 100, 100, 100)
     // Track the moving heel even on the swing leg. The locked sole
     // separately controls whether there is a contact on the sand.
     if (u.heels) {
@@ -497,13 +524,9 @@ export function traveler(world, env, loaded, u) {
         else heel.set(0, -100, 0)
       }
     }
-    for (const part of body) {
-      part.a.setFromMatrixPosition(part.from.matrixWorld)
-      part.b.setFromMatrixPosition(part.to.matrixWorld)
-    }
   }
   return {
-    update,
+    update, contactPose,
     actor,
     body,
     // Blend the rendered stone from the closing fingers to its ballistic
