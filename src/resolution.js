@@ -3,6 +3,7 @@ const key = 'anua.renderScale'
 const upscaleKey = 'anua.superResolution'
 const sharpnessKey = 'anua.sharpness'
 const trackingKey = 'anua.surfaceTracking'
+const profileKey = 'anua.reconstructionProfile'
 const mirrorKey = 'anua.reflections'
 const effectsKey = 'anua.effectScale'
 
@@ -89,6 +90,28 @@ export function readSuperResolution(storage, resolution) {
       storage.getItem(key) === String(resolution)) return name
   } catch {}
   return resolution === 100 ? 'native' : 'custom'
+}
+
+// A profile only tunes an explicitly selected temporal mode. Keep it when
+// switching to manual resolution or changing sharpness at native resolution.
+const profiles = ['classic', 'advanced', 'linear']
+
+export function readReconstructionProfile(storage) {
+  try {
+    const profile = storage?.getItem(profileKey)
+    if (profiles.includes(profile)) return profile
+  } catch {}
+  return 'advanced'
+}
+
+export function saveReconstructionProfile(storage, profile) {
+  if (!storage || !profiles.includes(profile)) return false
+  try {
+    storage.setItem(profileKey, profile)
+    return true
+  } catch {
+    return false
+  }
 }
 
 export function readReconstruction(storage) {

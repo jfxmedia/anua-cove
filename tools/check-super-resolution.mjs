@@ -54,6 +54,8 @@ try {
   await page.locator('#settings').evaluate(button => button.click())
   const mode = page.locator('#superResolution')
   const scale = page.locator('#renderScale')
+  const profile = page.locator('#reconstructionProfile')
+  const profileInfo = page.locator('#profileInfo')
   const tracking = page.locator('#surfaceTracking')
   const sharpness = page.locator('#sharpness')
   const strength = page.locator('#sharpnessValue')
@@ -86,6 +88,10 @@ try {
     const temporal = name !== 'native' && name !== 'custom'
     assert.equal(await mode.inputValue(), name)
     assert.equal(await scale.inputValue(), name === 'automatic' ? 'auto' : String(percent))
+    assert.equal(await profile.isVisible(), temporal)
+    assert.equal(await profileInfo.isVisible(), temporal)
+    assert.equal(await profile.isEnabled(), temporal)
+    if (temporal) assert.equal(await profile.inputValue(), 'advanced')
     assert.equal(await tracking.isVisible(), temporal)
     assert.equal(await tracking.isEnabled(), temporal)
     if (temporal) assert(await tracking.isChecked())
@@ -115,11 +121,12 @@ try {
     assert.deepEqual(errors, [])
     return frame
   }
-  function report(motion, { tags, reuse, moved }) {
-    console.log(JSON.stringify({ motion, tags, reuse, moved }))
-    for (const counts of [tags, reuse, moved]) assert.equal(counts.length, 7)
+  function report(motion, { tags, reuse, moved, leafEdges, edgeReuse }) {
+    console.log(JSON.stringify({ motion, tags, reuse, moved, leafEdges, edgeReuse }))
+    for (const counts of [tags, reuse, moved]) assert.equal(counts.length, 8)
     assert.equal(tags.reduce((sum, n) => sum + n, 0), output[0] * output[1])
     assert.equal(reuse[4], 0, 'reactive surfaces must use current samples')
+    assert.equal(moved[7], 0, 'static bed followed the moving water')
   }
 
   await check('native', 100)
@@ -147,16 +154,35 @@ try {
   assert.deepEqual(first.input, output.map((n) => Math.round(n * 0.75)))
   assert(first.reuse.every((n) => n === 0))
   assert(move.reuse[1] > 50 && move.reuse[2] > 5, 'missing terrain or hull history in motion')
-  assert(move.tags[4] + move.tags[6] > 50, 'missing water coverage')
+  assert(move.tags[4] + move.tags[6] + move.tags[7] > 50, 'missing water coverage')
   assert(move.moved[6] + hold.moved[6] > 0, 'no water motion distinct from camera motion')
   assert(move.tags[6] + hold.tags[6] > 0 && move.reuse[6] + hold.reuse[6] > 0, 'no water history')
+
+  assert.equal(first.profile, 'advanced')
+  assert.equal(first.phases, 14)
+  await profile.selectOption('linear')
+  const linear = await step(turn)
+  assert.equal(linear.profile, 'linear')
+  assert(linear.reuse.every(n => n === 0), 'profile switch retained old pixels')
+  const lit = await step(turn)
+  report('linear light', lit)
+  assert(lit.reuse[1] > 0)
+  await profile.selectOption('classic')
+  const classic = await step(turn)
+  assert.equal(classic.phases, 8)
+  assert.equal(classic.leafEdges, 0)
+  assert(move.leafEdges + hold.leafEdges > 0, 'missing partially covered leaves')
+  assert(classic.reuse.every(n => n === 0))
+  await profile.selectOption('advanced')
+  await step(turn)
+  assert((await step(turn)).reuse[1] > 0)
 
   // Hold the camera still so the resets cannot be attributed to a camera cut.
   await tracking.evaluate(input => input.click())
   const off = await step(turn)
   report('tracking off', off)
   assert.equal(await tracking.isChecked(), false)
-  assert.equal(off.tags[5] + off.tags[6], 0)
+  assert.equal(off.tags[5] + off.tags[6] + off.tags[7], 0)
   assert(off.tags[4] > 50 && off.reuse.every(n => n === 0), 'tracking switch retained history')
   await tracking.evaluate(input => input.click())
   const on = await step(turn)
@@ -175,6 +201,10 @@ try {
     await mode.selectOption(name)
     await check(name, percent)
     const frame = await step()
+    if (name === 'performance') {
+      assert.equal(frame.phases, 32)
+      assert.match(await profileInfo.textContent(), /32-frame cycle/)
+    }
     assert.deepEqual(frame.input, output.map((n) => Math.round(n * percent / 100)))
     assert(frame.reuse.every((n) => n === 0), name + ' retained stale history')
   }
@@ -214,6 +244,12 @@ try {
   assert.deepEqual(errors, [])
   console.log(JSON.stringify({ route, driver: await page.evaluate(() => anua.driver), output, states }))
 
+  if (process.env.HISTORY_DATA) {
+    const { collectHistory } = await import('./collect-history.mjs')
+    await collectHistory(page, process.env.HISTORY_DATA)
+    assert.deepEqual(errors, [])
+  }
+
   // Ordinary play reads storage. Seed the browser profile, load the first
   // real frame in that mode, then switch back through the actual controls.
   if (process.env.RETURNING === '1') {
@@ -222,6 +258,7 @@ try {
       localStorage.setItem('anua.renderScale', '67')
       localStorage.setItem('anua.superResolution', 'balanced')
       localStorage.setItem('anua.sharpness', '42')
+      localStorage.setItem('anua.reconstructionProfile', 'linear')
       localStorage.setItem('anua.surfaceTracking', 'false')
     })
     await page.goto(origin + route)
@@ -234,6 +271,10 @@ try {
     assert.equal(await sharpness.inputValue(), '42')
     assert.equal(await strength.textContent(), '42%')
     assert.equal(await tracking.isChecked(), false)
+    assert.equal(await profile.inputValue(), 'linear')
+    await page.locator('#gear').evaluate(button => button.click())
+    await page.locator('#settings').evaluate(button => button.click())
+    await profile.selectOption('classic')
     await setSharpness(58)
     await tracking.evaluate(input => input.click())
     await mode.evaluate(select => {
@@ -242,8 +283,9 @@ try {
     })
     assert.deepEqual(await page.evaluate(() => [
       localStorage.getItem('anua.renderScale'), localStorage.getItem('anua.superResolution'),
+      localStorage.getItem('anua.reconstructionProfile'),
       localStorage.getItem('anua.sharpness'), localStorage.getItem('anua.surfaceTracking'),
-    ]), ['100', 'native', '58', 'true'])
+    ]), ['100', 'native', 'classic', '58', 'true'])
     assert.deepEqual(errors, [])
     console.log('Saved Balanced loaded. Native, sharpness and tracking persisted.')
   }

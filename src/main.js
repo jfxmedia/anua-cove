@@ -6,6 +6,8 @@ import {
   phoneGraphics,
   superResolution,
   readSuperResolution,
+  readReconstructionProfile,
+  saveReconstructionProfile,
   readReconstruction,
   saveReconstruction,
   startPercent,
@@ -187,6 +189,9 @@ async function main() {
   const targetFps = touch ? 30 : 60
   const sharpness = $('sharpness')
   const tracking = $('surfaceTracking')
+  const profile = $('reconstructionProfile')
+  const profileInfo = $('profileInfo')
+  profile.value = studySampling ? 'classic' : readReconstructionProfile(storage)
   const tuning = readReconstruction(storage)
   $('sharpening').hidden = studySampling
   $('superInfo').hidden = studySampling
@@ -202,6 +207,28 @@ async function main() {
     const active = !studySampling && !!sampling()
     tracking.parentElement.hidden = tracking.disabled = !active
     view.setSurfaceTracking(active && tracking.checked)
+  }
+  function applyProfile() {
+    const effect = view.reconstruction
+    const active = !studySampling && !!effect?.active
+    profile.parentElement.hidden = profile.disabled = profileInfo.hidden = !active
+    if (effect?.active) effect.setProfile(profile.value)
+    if (!active) return
+    const detail = {
+      advanced: 'Protects fine edges',
+      linear: 'Experimental highlight blending',
+      classic: 'Original smoothing',
+    }
+    profileInfo.textContent = effect.phases + '-frame cycle · ' + detail[profile.value]
+  }
+  profile.onchange = () => {
+    if (profile.disabled) return
+    if (benchmark) endTest(false)
+    if (flight) flight.dirty = true
+    applyProfile()
+    scale.pause()
+    if (!saveReconstructionProfile(storage, profile.value) && !params.has('verify'))
+      note('Reconstruction set for this visit')
   }
   sharpness.oninput = () => {
     if (benchmark) endTest(false)
@@ -340,6 +367,8 @@ async function main() {
       detail,
       sampling(),
     )
+    // The first temporal selection creates the reconstruction pass inside resize.
+    applyProfile()
     upscale.querySelector('[value="custom"]').disabled = resolutionMode === 100
     const temporal = view.reconstruction?.active
     const nativeAA = upscale.value === 'aa'
@@ -347,6 +376,7 @@ async function main() {
       const size = resolution() + ' → ' + outputWidth + ' × ' + outputHeight
       let description = temporal ? 'Temporal · ' + size : 'Temporal off · ' + size
       if (upscale.value === 'native') description = 'Full resolution · Temporal off'
+      if (!temporal) description += ' · Choose Native AA or Quality for reconstruction'
       if (nativeAA) description = 'Temporal anti-aliasing at full size'
       if (upscale.value === 'automatic') description = 'Temporal · ' + targetFps + ' FPS target · ' + percent + '%'
       $('superInfo').textContent = description
@@ -586,6 +616,7 @@ async function main() {
         ...(!studySampling && sharpness.valueAsNumber > 0 && { sharpness: sharpness.valueAsNumber }),
         ...(!studySampling && view.reconstruction?.active && {
           superResolution: upscale.value, surfaceTracking: tracking.checked,
+          reconstructionProfile: profile.value,
         }),
         temporal: !!(view.temporal || view.reconstruction?.active),
       },

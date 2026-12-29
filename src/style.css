@@ -430,7 +430,7 @@ input[type='range'] {
   margin: 0;
   gap: 5px;
 }
-#playPage .readings .row + .row {
+#playPage .readings :is(.row, [hidden]) + .row {
   margin-top: 4px;
 }
 .pixels select {
@@ -466,10 +466,15 @@ input[type='range'] {
 #mobileGraphics:not([hidden]) + .resolutionGrid {
   margin-top: 4px;
 }
+#profileInfo,
 #superInfo {
   display: block;
   margin-top: 4px;
   font-size: 12px;
+}
+#profileInfo {
+  align-self: center;
+  margin-bottom: 4px;
 }
 #mute {
   color: var(--mint);

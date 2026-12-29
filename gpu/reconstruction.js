@@ -1,10 +1,16 @@
 // Object-aware temporal reconstruction. No additional geometry draws,
 // no separately materialized motion field, and no readback during play.
 import { Matrix4, Vector3, Quaternion, Texture, DepthTexture, UnsignedIntType } from 'three'
+import { leafDriftWGSL } from '../src/surface-motion.js'
 import { motionTag, rigidReprojection } from './motion-inputs.js'
 import { reconstructionFilterWGSL } from './reconstruction-filter.js'
 
-export function reconstructionJitter(frame) {
+// Keep roughly the same subpixel density at each internal resolution.
+export function reconstructionPhases(width, output, profile) {
+  if (profile === 'classic' || width <= 0) return 8
+  return Math.min(32, Math.max(8, Math.round(8 * (output / width) ** 2)))
+}
+export function reconstructionJitter(frame, phases = 8) {
   function halton(i, b) {
     let v = 0,
       f = 1 / b
@@ -15,7 +21,7 @@ export function reconstructionJitter(frame) {
     }
     return v - 0.5
   }
-  const i = (frame % 8) + 1
+  const i = (frame % phases) + 1
   return [halton(i, 2), halton(i, 3)]
 }
 export const historyBytes = (w, h, ow, oh) => 8 * (w * h + ow * oh)
@@ -40,6 +46,19 @@ struct Frame {
 @group(0) @binding(10) var seaTags: texture_2d<u32>;
 
 ${reconstructionFilterWGSL}
+${leafDriftWGSL}
+// Keep temporal variance and rejection tests in the bounded encoding.
+// Only the optional light integration path unpacks scene radiance.
+fn light(c:vec3f)->vec3f {
+  let u=c*c;
+  return u/max(vec3f(.015625),1.-u);
+}
+fn encode(c:vec3f)->vec3f {
+  let l=clamp(c,vec3f(0.),vec3f(64.));
+  return sqrt(l/(1.+l));
+}
+fn linearLight()->bool {return f.tracking.z>0.;}
+fn advanced()->bool {return f.tracking.y>0.;}
 fn viewDepth(d:f32)->f32 {
   return f.policy.x*f.policy.y/(f.policy.y+d*(f.policy.x-f.policy.y));
 }
@@ -51,17 +70,21 @@ fn inside(uv:vec2f)->bool {
   return all(uv>=vec2f(0.))&&all(uv<vec2f(1.));
 }
 // 1..3 are rigid, 4 is reactive, 5 is a wind-animated leaf and 6 is
-// clear water. The last visible sea draw must be the surface itself.
+// moving water. 7 follows a visible static bed through shallow water.
+// The last visible sea draw must be the surface itself.
 // Particles can change alpha, but cannot forge the stencil of that draw.
 fn surface(p:vec2i, a:f32)->u32 {
   if(a>0.) {
-    if(f.tracking.x>0. && a<225.5/255. && textureLoad(seaTags,p,0).x==6u){return 6u;}
+    if(f.tracking.x>0. && a<226.5/255. && textureLoad(seaTags,p,0).x==6u){
+      if(a<225.5/255.){return 6u;}
+      if(advanced()&&textureLoad(tags,p,0).x==1u){return 7u;}
+    }
     return 4u;
   }
   let id=textureLoad(tags,p,0).x;
   if(id==5u) {
     let v=textureLoad(scenery,p,0).a;
-    if(v<215.5/255.||v>248.5/255.){return 0u;}
+    if(v<215.5/255.||v>254.5/255.){return 0u;}
   }
   return id;
 }
@@ -76,13 +99,7 @@ fn drift(p:vec2i,id:u32)->vec2f {
     return q*abs(q)*.1;
   }
   if(id==5u) {
-    let k=u32(round(textureLoad(scenery,p,0).a*255.));
-    if(k>216u) {
-      let n=k-217u;
-      let dirs=array<vec2f,8>(vec2f(1,0),vec2f(.7071,.7071),vec2f(0,1),vec2f(-.7071,.7071),
-                             vec2f(-1,0),vec2f(-.7071,-.7071),vec2f(0,-1),vec2f(.7071,-.7071));
-      return dirs[n%8u]*vec4f(.16,.5,1.25,3.)[n/8u];
-    }
+    return leafDrift(u32(round(textureLoad(scenery,p,0).a*255.)));
   }
   return vec2f(0.);
 }
@@ -91,8 +108,11 @@ fn drift(p:vec2i,id:u32)->vec2f {
 // surface class, so hardware filtering here would blend invalid neighbors.
 fn previousTap(p:vec2i, tag:u32)->vec4f {
   let t=textureLoad(pastColor,p,0);
-  let sameClass=(u32(round(t.a*255.))&7u)==tag;
-  return select(vec4f(0.),vec4f(t.rgb,1.),sameClass);
+  let code=u32(round(t.a*255.));
+  // Never smear partially covered leaves into a solid surface or vice versa.
+  if((code&39u)!=tag){return vec4f(0.);}
+  if(linearLight()){return vec4f(light(t.rgb),1.);}
+  return vec4f(t.rgb,1.);
 }
 fn previousColor(uv:vec2f, size:vec2u, tag:u32)->vec4f {
   let pos=uv*vec2f(size)-.5;
@@ -135,26 +155,35 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
   let c01=textureLoad(source,p01,0);
   let c11=textureLoad(source,p11,0);
   let scale=r.x/f32(size.x);
-  var c=reconstructionFilter(c00.rgb,c10.rgb,c01.rgb,c11.rgb,frac,scale);
-  // Reject mixed coverage even at silhouettes over a static bed.
-  var tag=surface(p00,c00.a);
+  var c:vec3f;
+  if(linearLight()){
+    c=encode(reconstructionFilter(light(c00.rgb),light(c10.rgb),light(c01.rgb),light(c11.rgb),frac,scale));
+  }else{
+    c=reconstructionFilter(c00.rgb,c10.rgb,c01.rgb,c11.rgb,frac,scale);
+  }
+  let ids=vec4u(surface(p00,c00.a),surface(p10,c10.a),surface(p01,c01.a),surface(p11,c11.a));
+  let p=clamp(vec2i(floor(px+.5)),vec2i(0),edge);
+  let center=u32(frac.x>=.5)+2u*u32(frac.y>=.5);
+  var tag=ids[center];
   var reused=false;
   var moved=false;
-  if(tag>0u&&tag!=4u&&surface(p10,c10.a)==tag&&
-      surface(p01,c01.a)==tag&&surface(p11,c11.a)==tag) {
-    let d00=surfaceZ(p00,tag);
-    let d10=surfaceZ(p10,tag);
-    let d01=surfaceZ(p01,tag);
-    let d11=surfaceZ(p11,tag);
-    let z0=viewDepth(min(min(d00,d10),min(d01,d11)));
-    let z1=viewDepth(max(max(d00,d10),max(d01,d11)));
-    // Same coarse surface class can still hide a different foreground.
-    // Do not track depth edges as smooth surfaces.
+  // Keep edges of thin fronds only where the current pixel is predominantly
+  // leaf. Reject overlap with any fluid, and do not project the background.
+  let matchLeaf=ids==vec4u(5u);
+  let taps=vec4f(1.-frac.x,frac.x,1.-frac.x,frac.x)*vec4f(1.-frac.y,1.-frac.y,frac.y,frac.y);
+  let coverage=dot(select(vec4f(0.),taps,matchLeaf),vec4f(1.));
+  let partial=advanced()&&tag==5u&&!all(matchLeaf)&&coverage>.68&&
+              !any(ids==vec4u(4u))&&all(ids<=vec4u(5u));
+  if(tag>0u&&tag!=4u&&(all(ids==vec4u(tag))||partial)) {
+    var depths=vec4f(surfaceZ(p00,tag),surfaceZ(p10,tag),surfaceZ(p01,tag),surfaceZ(p11,tag));
+    if(partial){depths=select(vec4f(depths[center]),depths,matchLeaf);}
+    let z0=viewDepth(min(min(depths.x,depths.y),min(depths.z,depths.w)));
+    let z1=viewDepth(max(max(depths.x,depths.y),max(depths.z,depths.w)));
+    // Same coarse class can still hide a different foreground.
     if(z1>=f.policy.y*.999||z1-z0>max(.025,.035*z0)){tag=0u;}
     else if(f.policy.z>0.&&(tag!=3u||f.policy.w>0.)) {
-      let p=clamp(vec2i(floor(px+.5)),vec2i(0),edge);
       let s=(vec2f(p)+.5)/r;
-      let d=surfaceZ(p,tag);
+      let d=depths[center];
       let h=f.invVP*vec4f(s*2.-1.,d*2.-1.,1.);
       let world=h/h.w;
       var old=f.oldVP*world;
@@ -169,11 +198,12 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
         let m=textureLoad(pastMeta,vec2i(prevMetaUV*r),0).x;
         let tolerance=select(max(.018,.006*old.w),max(.026,.012*old.w),tag>=5u);
         if((m&7u)==tag&&abs(decodedZ(m)-old.w)<=tolerance) {
-          let history=previousColor(prevUV,size,tag);
+          let history=previousColor(prevUV,size,tag+select(0u,32u,partial));
           // Require a majority of compatible history. Reduce trust near
           // disocclusions, during quick turns and on moving shadow edges.
           if(history.a>.5) {
-            let past=history.rgb/history.a;
+            var past=history.rgb/history.a;
+            if(linearLight()){past=encode(past);}
             let delta=abs(c-past);
             let change=max(max(delta.r,delta.g),delta.b);
             let travel=length((prevUV-uv)*r);
@@ -182,7 +212,7 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
             // changes of lighting more aggressively than on rigid geometry.
             var weight=mix(.78,.56,scale*2.-1.)*stable*history.a;
             if(tag>=5u){
-              weight*=select(.78,.55,tag==6u)*(1.-smoothstep(.012,.065,change));
+              weight*=select(.78,.55,tag>=6u)*(1.-smoothstep(.012,.065,change));
             }
             // Limit the reprojected color to the local range and variance.
             // At half scale a single bright texel may span four output pixels.
@@ -191,16 +221,38 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
             let mean=.25*(c00.rgb+c10.rgb+c01.rgb+c11.rgb);
             let square=.25*(c00.rgb*c00.rgb+c10.rgb*c10.rgb+c01.rgb*c01.rgb+c11.rgb*c11.rgb);
             let radius=1.35*sqrt(max(vec3f(0.),square-mean*mean))+.002;
-            c=mix(c,clamp(past,max(lo,mean-radius),min(hi,mean+radius)),weight);
+            if(advanced()){
+              // Disocclusions often span just one display pixel. Fade near
+              // the depth limit and reject footprints straddling old edges.
+              weight*=1.-smoothstep(.35,1.,abs(decodedZ(m)-old.w)/tolerance);
+              let metaPos=prevMetaUV*r-.5;
+              let loc=vec2i(floor(metaPos));
+              let opposite=clamp(loc+vec2i(1)-vec2i(fract(metaPos)>=vec2f(.5)),vec2i(0),edge);
+              let other=textureLoad(pastMeta,opposite,0).x;
+              if((other&7u)!=tag||abs(decodedZ(other)-old.w)>tolerance){
+                let boundary=abs(fract(metaPos)-.5);
+                weight*=smoothstep(.04,.42,max(boundary.x,boundary.y));
+              }
+              if(partial){weight*=.55*coverage;}
+              if(tag>=6u){
+                // Sun glints and reflections can move across the flow.
+                let peak=max(hi.r,max(hi.g,hi.b));
+                weight*=1.-smoothstep(.83,.975,peak)*smoothstep(.004,.03,change);
+              }
+            }
+            let limited=clamp(past,max(lo,mean-radius),min(hi,mean+radius));
+            // Offline training tap
+            if(linearLight()){c=encode(mix(light(c),light(limited),weight));}
+            else {c=mix(c,limited,weight);}
             reused=weight>0.;
           }
         }
       }
     }
   } else if(tag!=4u) {tag=0u;}
-  // Alpha stores eligibility and a test-only history-used bit. The exposure
-  // finishing shader reads only RGB; no new shader catalog is required.
-  textureStore(resolved,at,vec4f(c,f32(tag+select(0u,8u,reused)+select(0u,16u,moved))/255.));
+  // Alpha packs the surface class, reuse, motion and partial coverage.
+  // Only RGB enters the exposure pass.
+  textureStore(resolved,at,vec4f(c,f32(tag+select(0u,8u,reused)+select(0u,16u,moved)+select(0u,32u,partial&&tag==5u))/255.));
 }`
 
 const mat = () => new Matrix4()
@@ -227,10 +279,11 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     rotation = new Quaternion()
   const jitter = [0, 0],
     previousJitter = [0, 0],
-    sequence = Array.from({ length: 8 }, (_, i) => reconstructionJitter(i))
+    sequence = Array.from({ length: 32 }, (_, i) => reconstructionJitter(i, 32))
   let color = [],
     meta = [],
     aliases = [],
+    bindings = [],
     groups = [],
     oldDepth = null
   let width = 0,
@@ -243,7 +296,8 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     previousTime = NaN,
     previousHour = NaN,
     oldStone = false
-  let jittered = false
+  let jittered = false, profile = 'classic'
+  const phases = () => reconstructionPhases(width, ow, profile)
   const previousProjection = mat()
   const sameView = (camera) =>
     position.distanceToSquared(camera.position) < 1 &&
@@ -259,6 +313,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     color = []
     meta = []
     aliases = []
+    bindings = []
     groups = []
     oldDepth = null
     index = 0
@@ -300,23 +355,21 @@ export function reconstruction(device, images, pending, base, composite, hull, s
       images.register(t, image)
       return t
     })
-    groups = color.map((image, i) =>
-      device.createBindGroup({
-        layout: pipeline.getBindGroupLayout(0),
-        entries: [
-          { binding: 0, resource: { buffer: uniform } },
-          { binding: 1, resource: images.texture(base.depthTexture).view },
-          { binding: 2, resource: rt.stencil },
-          { binding: 3, resource: images.texture(composite.texture).view },
-          { binding: 4, resource: color[1 - i].createView() },
-          { binding: 5, resource: meta[1 - i].createView() },
-          { binding: 6, resource: image.createView() },
-          { binding: 7, resource: meta[i].createView() },
-          { binding: 8, resource: images.texture(base.texture).view },
-          { binding: 9, resource: images.texture(composite.depthTexture ?? base.depthTexture).view },
-          { binding: 10, resource: sea.stencil ?? rt.stencil },
-        ],
-      }),
+    bindings = color.map((image, i) => [
+      { binding: 0, resource: { buffer: uniform } },
+      { binding: 1, resource: images.texture(base.depthTexture).view },
+      { binding: 2, resource: rt.stencil },
+      { binding: 3, resource: images.texture(composite.texture).view },
+      { binding: 4, resource: color[1 - i].createView() },
+      { binding: 5, resource: meta[1 - i].createView() },
+      { binding: 6, resource: image.createView() },
+      { binding: 7, resource: meta[i].createView() },
+      { binding: 8, resource: images.texture(base.texture).view },
+      { binding: 9, resource: images.texture(composite.depthTexture ?? base.depthTexture).view },
+      { binding: 10, resource: sea.stencil ?? rt.stencil },
+    ])
+    groups = bindings.map(entries =>
+      device.createBindGroup({ layout: pipeline.getBindGroupLayout(0), entries }),
     )
   }
   return {
@@ -328,6 +381,14 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     },
     get bytes() {
       return active() ? historyBytes(width, height, ow, oh) : 0
+    },
+    get phases() { return phases() },
+    get profile() { return profile },
+    setProfile(value) {
+      const next = value === 'linear' || value === 'advanced' ? value : 'classic'
+      if (next === profile) return
+      profile = next
+      reset()
     },
     get tracking() { return !!surfaceMaterial },
     resize(w, h, outW, outH, backgroundCopy, useHistory = true, aa = false, material = null) {
@@ -356,7 +417,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
         composite.alphaSkip = active() ? backgroundCopy : null
       }
     },
-    begin(camera, time, u) {
+    begin(camera, time, u, sample) {
       if (!active()) return
       setup()
       projection.copy(camera.projectionMatrix)
@@ -370,7 +431,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
         else u.trackVP.value.multiplyMatrices(projection, camera.matrixWorldInverse)
       }
       invProjection.copy(camera.projectionMatrixInverse)
-      const pair = sequence[phase++ % 8]
+      const pair = sample ?? sequence[phase++ % phases()]
       jitter[0] = pair[0] / width
       jitter[1] = pair[1] / height
       camera.projectionMatrix.elements[8] -= 2 * jitter[0]
@@ -384,7 +445,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
       camera.projectionMatrixInverse.copy(invProjection)
       jittered = false
     },
-    draw(time, hour, camera, inverseVP, eyeDepth) {
+    draw(time, hour, camera, inverseVP, eyeDepth, inspectInputs) {
       if (!jittered) return null
       // Underwater the background itself is optically altered. Reject
       // all history there and on the first frame back above the surface.
@@ -404,6 +465,8 @@ export function reconstruction(device, images, pending, base, composite, hull, s
       data.set(jitter, 68)
       data.set(previousJitter, 70)
       data[72] = Number(!!surfaceMaterial)
+      data[73] = Number(profile !== 'classic')
+      data[74] = Number(profile === 'linear')
       device.queue.writeBuffer(uniform, 0, data)
       const pass = pending().beginComputePass({
         label: 'Cove temporal reconstruction (opt in)',
@@ -413,6 +476,9 @@ export function reconstruction(device, images, pending, base, composite, hull, s
       pass.setBindGroup(0, groups[index])
       pass.dispatchWorkgroups(Math.ceil(ow / 8), Math.ceil(oh / 8))
       pass.end()
+      // The offline verifier can replay the exact same GPU inputs at a
+      // second resolution. Normal play never allocates a training buffer.
+      if (inspectInputs) inspectInputs(device, pending(), data, bindings[index])
       const output = aliases[index]
       index = 1 - index
       count++
@@ -444,9 +510,10 @@ export function reconstruction(device, images, pending, base, composite, hull, s
         device.queue.submit([cmd.finish()])
         await buffer.mapAsync(GPUMapMode.READ)
         const a = new Uint8Array(buffer.getMappedRange()),
-          tags = Array(7).fill(0),
-          reuse = Array(7).fill(0),
-          moved = Array(7).fill(0)
+          tags = Array(8).fill(0),
+          reuse = Array(8).fill(0),
+          moved = Array(8).fill(0)
+        let leafEdges = 0, edgeReuse = 0
         for (let y = 0; y < oh; y++)
           for (let x = 0; x < ow; x++) {
             const n = a[y * row + x * 4 + 3],
@@ -454,6 +521,10 @@ export function reconstruction(device, images, pending, base, composite, hull, s
             tags[tag]++
             if (n & 8) reuse[tag]++
             if (n & 16) moved[tag]++
+            if (n & 32) {
+              leafEdges++
+              if (n & 8) edgeReuse++
+            }
           }
         return {
           width: ow,
@@ -462,9 +533,10 @@ export function reconstruction(device, images, pending, base, composite, hull, s
           tags,
           reuse,
           moved,
+          leafEdges, edgeReuse,
           count,
           bytes: historyBytes(width, height, ow, oh),
-          jitter: [...jitter],
+          profile, phases: phases(), jitter: [...jitter],
         }
       } finally {
         buffer.destroy()

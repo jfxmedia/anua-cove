@@ -4,6 +4,7 @@ import { Vector3, PerspectiveCamera, Vector4, Matrix4, WebGLRenderTarget, DepthT
 import {
   reconstruction,
   reconstructionJitter,
+  reconstructionPhases,
   historyBytes,
   reconstructionWGSL,
 } from '../gpu/reconstruction.js'
@@ -19,6 +20,19 @@ test('8 jitter phases are unique, subpixel bounded and periodically repeat', () 
   assert.equal(new Set(seq.map((p) => p.join(','))).size, 8)
   for (const p of seq) assert(p.every((x) => x >= -0.5 && x < 0.5))
   assert.deepEqual(reconstructionJitter(8), seq[0])
+})
+
+test('scale-dependent sampling covers each cycle and stays bounded after rounding', () => {
+  for (const [width, count] of [[100, 8], [85, 11], [75, 14], [67, 18], [50, 32], [49, 32]]) {
+    for (const mode of ['advanced', 'linear']) {
+      assert.equal(reconstructionPhases(width, 100, mode), count)
+      const cycle = Array.from({ length: count }, (_, i) => reconstructionJitter(i, count))
+      assert.equal(new Set(cycle.map(pair => pair.join(','))).size, count)
+      assert.deepEqual(reconstructionJitter(count, count), cycle[0])
+      assert(cycle.flat().every(x => Math.abs(x) <= .5))
+    }
+    assert.equal(reconstructionPhases(width, 100, 'classic'), 8)
+  }
 })
 
 test('jitter offsets projected UV by exactly the requested fraction of an input pixel', () => {
@@ -196,6 +210,18 @@ test('temporal resources switch at native size and reject stale input after cuts
   assert.equal(frame(0.52, 18, 0.5), 0)
   assert.equal(frame(0.55, 18), 0)
   assert.equal(frame(0.58, 18), 1)
+  effect.setProfile('advanced')
+  assert.equal(effect.phases, 14)
+  assert.equal(frame(.61, 18), 0)
+  assert.deepEqual([...writes.at(-1).slice(73,75)], [1, 0])
+  effect.setProfile('advanced')
+  assert.equal(frame(.64, 18), 1)
+  effect.setProfile('linear')
+  assert.equal(frame(.67, 18), 0)
+  assert.deepEqual([...writes.at(-1).slice(73,75)], [1, 1])
+  effect.setProfile('classic')
+  assert.equal(frame(.7, 18), 0)
+  assert.deepEqual([...writes.at(-1).slice(73,75)], [0, 0])
   const histories = imagesMade.filter((image) => image.label?.includes('history'))
   assert.equal(histories.length, 4)
   // Raw 75% and Quality can share both dimensions but never attachments.

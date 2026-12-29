@@ -8,6 +8,8 @@ import {
   readEffects,
   readResolution,
   readReconstruction,
+  readReconstructionProfile,
+  saveReconstructionProfile,
   readSuperResolution,
   saveReconstruction,
   startPercent,
@@ -320,6 +322,36 @@ test('sharpness and motion tracking persist independently of scale and degrade s
   items.set('anua.sharpness', '200')
   items.set('anua.surfaceTracking', 'bad')
   assert.deepEqual(readReconstruction(storage), { sharpness: 0, tracking: true })
+})
+
+test('reconstruction profiles tune existing modes without opting manual or native saves into temporal', () => {
+  const items = new Map()
+  const storage = { getItem: k => items.get(k), setItem: (k, v) => items.set(k, v) }
+  const denied = { getItem() { throw Error('blocked') }, setItem() { throw Error('blocked') } }
+  for (const missing of [null, denied, storage]) assert.equal(readReconstructionProfile(missing), 'advanced')
+  assert(!saveReconstructionProfile(denied, 'linear'))
+  assert(saveResolution(storage, 75, 'quality'))
+  assert(saveReconstruction(storage, 42, false))
+  assert.equal(readReconstructionProfile(storage), 'advanced')
+  for (const profile of ['classic', 'advanced', 'linear']) {
+    assert(saveReconstructionProfile(storage, profile))
+    assert.equal(readReconstructionProfile(storage), profile)
+    assert.deepEqual(readReconstruction(storage), { sharpness: 42, tracking: false })
+    assert.equal(readSuperResolution(storage, 75), 'quality')
+  }
+  for (const bad of [null, '', 'constructor', 'LINEAR', ['linear']]) {
+    assert(!saveReconstructionProfile(storage, bad))
+    assert.equal(readReconstructionProfile(storage), 'linear')
+  }
+  for (const percent of [75, 100]) {
+    assert(saveResolution(storage, percent))
+    assert(saveReconstruction(storage, 58, true))
+    assert.equal(readSuperResolution(storage, percent), percent === 100 ? 'native' : 'custom')
+    assert.equal(readReconstructionProfile(storage), 'linear')
+  }
+  items.set('anua.reconstructionProfile', 'bad')
+  assert.equal(readReconstructionProfile(storage), 'advanced')
+  assert.deepEqual(readReconstruction(storage), { sharpness: 58, tracking: true })
 })
 
 test('Automatic uses only named temporal scales and targets 30 FPS on phones and 60 FPS on PC', () => {
