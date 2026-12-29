@@ -684,6 +684,62 @@ try {
   assert(Object.values(diverted).every(Boolean), JSON.stringify(diverted))
   console.log('Rock diverted waterfall', JSON.stringify(diverted))
   assert.deepEqual(errors, [])
+  // Throw twice from the same eye position, allowing the rock to tumble
+  // on its way into the pool. Exclude airborne water over the cascade.
+  const entries = await page.evaluate(async () => {
+    const { player, view: { water, swash }, renderer } = anua
+    const { mesh } = water.entry
+    const spray = water.waterScene.getObjectByName('Water spray')
+    const results = []
+    for (const start of [16, 18]) {
+      const frame = t => anua.frame(9.6, 22, -Math.PI / 2, -.55, t, 12)
+      frame(start)
+      player.drop()
+      const first = player.splashes
+      let time = start
+      for (let i = 1; i <= 60 && player.pebble; i++) {
+        time = start + i / 60
+        player.move({ forward: 0, side: 0 }, 1 / 60, time)
+      }
+      const result = { contacts: player.splashes - first, samples: [] }
+      let elapsed = 0
+      for (const age of [.062, .147]) {
+        while (elapsed < age) {
+          const dt = Math.min(1 / 120, age - elapsed)
+          elapsed += dt
+          player.projectile(dt, time + elapsed)
+        }
+        frame(time + age)
+        await renderer.settle()
+        const g = mesh.geometry
+        const pos = g.attributes.position
+        let top = -1, beads = 0
+        for (let i = 0; i < g.drawRange.count; i++) {
+          const k = g.index.getX(i)
+          top = Math.max(top, pos.getY(k) - swash.level(pos.getX(k), pos.getZ(k), time + age))
+        }
+        const drop = spray.geometry.attributes
+        for (let i = 0; i < water.sprayCount; i++) {
+          const x = drop.position.getX(i), z = drop.position.getZ(i)
+          if (drop.flight.getW(i) < 0 && Math.hypot(x - 11.2, z - 22.25) < .9 &&
+              drop.position.getY(i) > swash.level(x, z, time + age) + .02) beads++
+        }
+        const rock = water.jetFoam.bubbles.parent.getObjectByName('Thrown stone')
+        const submerged = rock.visible && player.sunkStone?.y < swash.level(rock.position.x, rock.position.z, time + age)
+        result.samples.push({ drawn: mesh.visible && mesh.material.visible && spray.visible, top, beads, submerged })
+      }
+      results.push(result)
+    }
+    return results
+  })
+  for (const { contacts, samples } of entries) {
+    assert.equal(contacts, 1)
+    assert(samples.every(s => s.drawn && s.submerged && s.top > .015 && s.top < .6 && s.beads > 0), JSON.stringify(entries))
+    assert.notEqual(samples[0].top, samples[1].top)
+  }
+  assert.notEqual(entries[0].samples[0].top, entries[1].samples[0].top)
+  console.log('Moving stone splashes', JSON.stringify(entries))
+  assert.deepEqual(errors, [])
   if (process.env.WATER_HISTORY_DATA) {
     const { collectHistory } = await import('./collect-history.mjs')
     await collectHistory(page, process.env.WATER_HISTORY_DATA, true)

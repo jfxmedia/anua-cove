@@ -291,20 +291,21 @@ export function createView(
     prepared = null,
   ) {
     renderer.info.reset()
-    const rock = pebble || player.lodgedStone
+    const rock = pebble || player.lodgedStone || player.sunkStone
     if (lodged !== player.lodgedStone) {
       oldReflection = -10
       lodged = player.lodgedStone
     }
     stone.visible = !!rock
     if (rock) {
+      stone.userData.throwSeed = rock.seed ?? rock.id?.seed
       stone.position.copy(rock)
-      if (pebble) stone.rotation.set(time * 11, time * 6, time * 10)
+      if (rock.spin !== undefined) stone.rotation.set(rock.angleX, rock.angleY, rock.angleZ, 'YXZ')
       else stone.rotation.set(0, 0, 0)
       if (rock.radius) {
         stone.scale.setScalar(2 * rock.radius).divide(rockSize)
-        stone.position.sub(offset.copy(rockCenter).multiply(stone.scale).applyQuaternion(stone.quaternion))
       } else stone.scale.copy(pebbleScale)
+      stone.position.sub(offset.copy(rockCenter).multiply(stone.scale).applyQuaternion(stone.quaternion))
     }
     u.t.value = time
     const wave = manualWave(time)

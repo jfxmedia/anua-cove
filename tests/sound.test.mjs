@@ -155,6 +155,13 @@ test('stone entry is located at contact and the return jet uses the visible cavi
   assert.equal(audio.stats.stones, 1)
 })
 
+test('a skim in a thin film has no cavity sound', () => {
+  const { audio, cues } = scene()
+  audio.impact(2, -5, 3.1, 1.23, { kind: 'stone', vx: 3, vy: -.4, vz: -1, depth: .02 })
+  assert.equal(cues[0][0], 'entry')
+  assert(!cues.some(c => c[0] === 'drop11'))
+})
+
 test('the eye crosses the waterline without chatter and the clock fades the birds', () => {
   const { audio, loops, p, under } = scene()
   audio.update(0, 10)

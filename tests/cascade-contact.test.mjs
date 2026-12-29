@@ -104,3 +104,15 @@ test('the creek samples player, projectile and placed rocks at simulation time',
   }
   assert.deepEqual(run(1), run(2))
 })
+
+test('an entering stone keeps its moving obstacle identity until it sinks clear of the jets', () => {
+  const b = { x: 13.7, z: 22, y: .67, radius: .15 }
+  const airborne = fallsObstacles({ pebble: b })
+  b.y = .4
+  const partly = fallsObstacles({ sunkStone: b })
+  assert.equal(airborne.length, 1)
+  assert.equal(partly.length, 1)
+  assert.equal(airborne[0].id, partly[0].id)
+  b.y = .28
+  assert.deepEqual(fallsObstacles({ sunkStone: b }), [])
+})

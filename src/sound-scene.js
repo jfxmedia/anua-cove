@@ -1,6 +1,6 @@
 import { clamp, land, pigments, smooth, trail, rng } from './coast.js'
 import { creekAt, creekPath, falls, landing } from './jungle-creek.js'
-import { entryProfile } from './stone-entry.js'
+import { entryProfile } from './entry-flow.js'
 import { clips } from './sound-clips.js'
 import { barriers, bearing, sampleBand, shoreSensors, streamPower } from './sound-field.js'
 
@@ -136,7 +136,7 @@ export function soundScene({ swash, water, colliders, camera }, p, bus, seed) {
       )
       return
     }
-    const { energy, delay } = entryProfile(b.vx, b.vy, b.vz, b.depth)
+    const { energy, delay, closure } = entryProfile(b.vx, b.vy, b.vz, b.depth, b)
     const level = (energy * (1 - r.block * 0.41)) / (1 + 0.079 * r.d)
     const arrival = r.d / 343,
       point = { x, z }
@@ -152,13 +152,15 @@ export function soundScene({ swash, water, colliders, camera }, p, bus, seed) {
       point,
       delay: arrival + 0.012,
     })
-    bus.play('drop11', 0.5 * level, 1.02, r.pan, 8200, {
-      priority: 3,
-      point,
-      delay: arrival + delay,
-      trim: 0.24,
-    })
-    bus.play(2, 0.35 * level, 0.82, r.pan, 8800, { point, delay: arrival + delay + 0.02 })
+    if (closure > .08) {
+      bus.play('drop11', 0.5 * level * closure, 1.02, r.pan, 8200, {
+        priority: 3,
+        point,
+        delay: arrival + delay,
+        trim: 0.24,
+      })
+      bus.play(2, 0.35 * level * closure, 0.82, r.pan, 8800, { point, delay: arrival + delay + 0.02 })
+    }
     for (let j = 0; j < 5 * energy; j++) {
       const dt = 0.16 + random() * 0.64
       bus.play(

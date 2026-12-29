@@ -11,6 +11,7 @@ import { startClimb, advanceClimb, catchRock } from './climb.js'
 import { landingZ } from './jump-pose.js'
 import { nearby } from './collisions.js'
 import { aimCascadeStone, stepCascadeStone } from './cascade-stone.js'
+import { sinkStone, stoneContact, tumble } from './thrown-rock.js'
 import { resetSwimming, dive, propulsion, flotation, buoyancy } from './swimming.js'
 import { land, cove, clamp } from './coast.js'
 import { tide } from './surf.js'
@@ -96,7 +97,8 @@ function nextPlant(p, remaining, floor) {
 }
 
 export class Walker {
-  constructor(colliders, impact, footfall = () => {}, surface = tide, basinAt) {
+  constructor(colliders, impact, footfall = () => {}, surface = tide, basinAt, throwSeed = 0) {
+    this.throwSeed = throwSeed
     this.basinAt = basinAt
     this.surface = surface
     this.footfall = footfall
@@ -153,6 +155,7 @@ export class Walker {
       step: 0,
       pebble: null,
       lodgedStone: null,
+      sunkStone: null,
       wetSteps: 0,
       splashes: 0,
       depth: 0,
@@ -191,6 +194,7 @@ export class Walker {
       dz = -cos(this.yaw)
     this.throwTime = 0
     this.lodgedStone = null
+    this.sunkStone = null
     this.pebble = {
       x: this.x + dx * 0.32 - dz * 0.25,
       z: this.z + dz * 0.32 + dx * 0.25,
@@ -200,6 +204,9 @@ export class Walker {
       vy: 0.69 + sin(this.pitch) * 2.51,
     }
     aimCascadeStone(this, this.pebble, dx, dz)
+    // Advance only for accepted throws. Resetting the player keeps this sequence.
+    this.throwSeed = (this.throwSeed + 0x9e3779b9) >>> 0
+    tumble(this.pebble, this.throwSeed)
   }
   move(input, dt, time) {
     if (!(dt > 0)) return
@@ -388,34 +395,52 @@ export class Walker {
     this.projectile(dt, time)
   }
   projectile(dt, time) {
+    if (this.sunkStone && !this.sunkStone.resting) {
+      sinkStone(this.sunkStone, dt, time, this)
+      return
+    }
     const b = this.pebble
     if (!b) return
+    let bounce
     if (b.radius) {
+      const { x, y, z, vx, vy, vz } = b
       this.lodgedStone = stepCascadeStone(b, dt, this.colliders)
       if (this.lodgedStone) {
         this.pebble = null
         return
       }
+      if (vx !== b.vx) {
+        // A low shot can reach water and strike the chute within one step.
+        // Finish the reflected leg from the face and retain the incoming leg.
+        let lo = 0, hi = dt
+        for (let i = 0; i < 10; i++) {
+          const t = .5 * (lo + hi)
+          const probe = { x, y, z, vx, vy, vz }
+          stepCascadeStone(probe, t, this.colliders)
+          if (probe.vx === vx) lo = t
+          else hi = t
+        }
+        const lag = dt - hi
+        bounce = { vx, vz, lag }
+        b.x = x + vx * hi + b.vx * lag
+        b.z = z + vz * hi + b.vz * lag
+      }
     } else {
       b.x += b.vx * dt
       b.z += b.vz * dt
+      b.y += (b.vy - 4.905 * dt) * dt
       b.vy -= 9.81 * dt
-      b.y += b.vy * dt
     }
-    const bed = land(b.x, b.z),
-      water = this.surface(b.x, b.z, time)
-    if (b.y <= Math.max(water, bed)) {
-      if (water > bed) {
-        this.impact(b.x, b.z, time, 1.23, {
-          kind: 'stone',
-          vx: b.vx,
-          vy: b.vy,
-          vz: b.vz,
-          depth: water - bed,
-        })
-        this.splashes++
-      }
+    b.angleX += b.spin * dt
+    const hit = stoneContact(b, dt, time, this.surface, this.basinAt, bounce)
+    if (hit) {
       this.pebble = null
+      if (!hit.dry) {
+        this.sunkStone = b
+        this.impact(hit.x, hit.z, hit.t, 1.23, hit.body)
+        this.splashes++
+        sinkStone(b, time - hit.t, time, this)
+      }
       return
     }
     if (

@@ -295,7 +295,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     count = 0,
     previousTime = NaN,
     previousHour = NaN,
-    oldStone = false
+    oldStone = null
   let jittered = false, profile = 'classic'
   const phases = () => reconstructionPhases(width, ow, profile)
   const previousProjection = mat()
@@ -305,7 +305,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     projection.equals(previousProjection)
   const reset = () => {
     previousTime = NaN
-    oldStone = false
+    oldStone = null
     phase = 0
   }
   function release() {
@@ -461,7 +461,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
       previousVP.toArray(data, 16)
       rigidReprojection(prev, previousVP, hullModel, hull.matrixWorld).toArray(data, 32)
       rigidReprojection(prev, previousVP, stoneModel, stone.matrixWorld).toArray(data, 48)
-      data.set([camera.near, camera.far, Number(continuous), Number(oldStone && stone.visible)], 64)
+      data.set([camera.near, camera.far, Number(continuous), Number(stone.visible && oldStone === stone.userData.throwSeed)], 64)
       data.set(jitter, 68)
       data.set(previousJitter, 70)
       data[72] = Number(!!surfaceMaterial)
@@ -487,7 +487,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
       previousVP.multiplyMatrices(projection, camera.matrixWorldInverse)
       hullModel.copy(hull.matrixWorld)
       stoneModel.copy(stone.matrixWorld)
-      oldStone = stone.visible
+      oldStone = stone.visible ? stone.userData.throwSeed : null
       position.copy(camera.position)
       rotation.copy(camera.quaternion)
       previousProjection.copy(projection)

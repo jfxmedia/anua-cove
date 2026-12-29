@@ -16,7 +16,7 @@ export function fallsObstacles(player) {
         y + ry < falls.y - .05 || y - ry > falls.y + falls.drop + .12) return
     bodies.push({ id, x, y, z, rx, ry, rz })
   }
-  for (const stone of [player.pebble, player.lodgedStone]) {
+  for (const stone of [player.pebble, player.lodgedStone, player.sunkStone]) {
     if (!stone) continue
     const r = stone.radius ?? .046
     add(stone.id ?? stone, stone.x, stone.y, stone.z, r, r, r)
