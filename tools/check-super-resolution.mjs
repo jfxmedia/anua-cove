@@ -190,10 +190,11 @@ try {
   const cold = await step(forest)
   t += 0.05
   const leaves = await step(forest)
+  report('native AA reset', cold)
   report('native AA foliage', leaves)
   assert.deepEqual(cold.input, output)
   assert(cold.reuse.every(n => n === 0), 'Native AA retained stale history')
-  assert(leaves.reuse[1] + leaves.reuse[5] > 0, 'Native AA failed to accumulate')
+  assert(cold.tags[5] > 0 && leaves.reuse[5] > 0, 'Native AA failed to seed leaf history after a cut')
   assert(move.tags[5] + leaves.tags[5] > 0 && move.reuse[5] + leaves.reuse[5] > 0, 'no foliage history')
   let wind = move.moved[5] + hold.moved[5] + leaves.moved[5]
   if (!wind) {

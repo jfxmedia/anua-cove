@@ -245,6 +245,10 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     oldStone = false
   let jittered = false
   const previousProjection = mat()
+  const sameView = (camera) =>
+    position.distanceToSquared(camera.position) < 1 &&
+    Math.abs(rotation.dot(camera.quaternion)) > 0.98 &&
+    projection.equals(previousProjection)
   const reset = () => {
     previousTime = NaN
     oldStone = false
@@ -355,13 +359,16 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     begin(camera, time, u) {
       if (!active()) return
       setup()
+      projection.copy(camera.projectionMatrix)
       if (surfaceMaterial) {
         const dt = time - previousTime
-        const advance = dt > 0 && dt <= 0.1 ? dt : 0
+        const advance = dt > 0 && dt <= 0.1 && sameView(camera) ? dt : 0
         u.trackFrame.value.set(width, height, time - advance, advance)
-        u.trackVP.value.copy(previousVP)
+        // A cut must seed the new view. Points behind the old eye would
+        // otherwise be marked invalid for another frame even at zero drift.
+        if (advance) u.trackVP.value.copy(previousVP)
+        else u.trackVP.value.multiplyMatrices(projection, camera.matrixWorldInverse)
       }
-      projection.copy(camera.projectionMatrix)
       invProjection.copy(camera.projectionMatrixInverse)
       const pair = sequence[phase++ % 8]
       jitter[0] = pair[0] / width
@@ -388,9 +395,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
         time > previousTime &&
         time - previousTime <= 0.1 &&
         Math.abs(hour - previousHour) < 0.02 &&
-        position.distanceToSquared(camera.position) < 1 &&
-        Math.abs(rotation.dot(camera.quaternion)) > 0.98 &&
-        projection.equals(previousProjection)
+        sameView(camera)
       inverseVP.toArray(data, 0)
       previousVP.toArray(data, 16)
       rigidReprojection(prev, previousVP, hullModel, hull.matrixWorld).toArray(data, 32)

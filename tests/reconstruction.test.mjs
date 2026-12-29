@@ -237,6 +237,10 @@ test('temporal resources switch at native size and reject stale input after cuts
   assert(Math.abs(u.trackFrame.value.w - .03) < 1e-8)
   assert.equal(frame(1.5, 12, -1, [13, 11]), 0)
   assert.equal(u.trackFrame.value.w, 0)
+  camera.rotation.y += Math.PI
+  assert.equal(frame(1.51, 12, -1, [13, 11]), 0)
+  assert.equal(u.trackFrame.value.w, 0)
+  assert(u.trackVP.value.equals(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)))
   const waterDepth = images.target(composite).depth.view.texture
   aa(null)
   leaf.material.transparent = false
