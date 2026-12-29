@@ -15,8 +15,13 @@ the game and ecological research behind this approach.
 - [Measurements of Colombian Carib grackles, table 1](https://doi.org/10.1007/s43388-021-00070-1)
   give mean lengths of 25.4 cm for the body including the tail, 9.9 cm for
   the tail and 2.5 cm for the bill in 17 breeding males. Their mean span was
-  34.3 cm. The model measures about 25 cm from bill to tail and opens to
+  34.3 cm. The model measures about 26 cm from bill to tail and opens to
   about 35 cm across.
+- [Island males](https://birdfinding.info/carib-grackle/) vary in tail length.
+  The longest pair of feathers measures 11 cm on this bird, within the
+  108–112 mm range for male Orquilla specimens in
+  [Hellmayr, 1937, p. 83, note 2](https://archive.org/details/catalogueofbirds1310hell/page/83/mode/1up).
+  Five shorter pairs overlap on either side to form a wedge.
 - The [University of the West Indies species account](https://sta.uwi.edu/fst/lifesciences/sites/default/files/lifesciences/documents/ogatt/Quiscalus_lugubris%20-%20Carib%20Grackle.pdf)
   describes the male's violet-black sheen, yellow-white iris, wedge-shaped
   tail and V-shaped tail carriage in flight.
@@ -177,6 +182,13 @@ The [eyelid study](https://pmc.ncbi.nlm.nih.gov/articles/PMC10705787/) informed
 the quick sweep of the nictitating membrane and the slow rise of the lower lid
 at rest. The opaque, mirror and moving shadow passes share a single pose.
 
+As the joints fold, the [wing feathers](../src/grackle-fold.js) overlap
+around the curved flank. The tips of the primaries draw in over the tail.
+The bill follows the folded shoulder feather when the bird preens.
+Each mesh stores two shapes in joint coordinates and updates its positions
+and normals during transitions. A full stroke uses the original Blender
+action and the open shape.
+
 During walking, the head holds position as the chest advances and then
 moves forward quickly once per step. Hops bypass this action. The rig solves
 the head orientation relative to the horizon, with quick glances into bends
@@ -190,7 +202,16 @@ Their timing and extent are estimates for a Carib grackle.
 The home range is clipped to the first cove, both points and the lower
 trail, within 24 m of (−4.25, 2.25). [Flight planning](../src/grackle-flight.js)
 keeps control points inside that boundary, samples ground and rock clearance
-and tries different bends around trunks. Longer crossings alternate powered
+and tries different bends around trunks. For fairly level flights between
+branches or palms it first tries a shallow descent and a powered pull-up.
+[Wang et al.](https://doi.org/10.1007/s42235-018-0041-9) measured this pattern
+in zebra finches. The depth in the game is an estimate, up to 44 cm below
+the line between supports before wingbeats and obstacle avoidance. Rising
+ground reduces it. If the bird cannot clear the canopy, another bird or
+a visitor, it can still take a higher route. Short hops and steep climbs
+retain their push upwards.
+
+Longer crossings alternate powered
 recovery with short coasts. Vertical speed carries through each fold in
 the wings, with an additional small oscillation tied to the stroke. See
 [intermittent flight in starlings](https://pubmed.ncbi.nlm.nih.gov/9319121/). Legs push off before the

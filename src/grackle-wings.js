@@ -22,7 +22,8 @@ export function poseWings(wings, { phase, spread, tuck, brake, bank, bound = 0, 
   const drive = 0.46 + 0.54 * tuck
   const lift = 0.49 * (1 - tuck) + 0.11 * brake + 0.23 * balancing
   const stroke = sample(2)
-  for (const { s, shoulder, elbow, wrist } of wings) {
+  for (const { s, shoulder, elbow, wrist, fanFeathers } of wings) {
+    fanFeathers?.(open)
     // At low clearance the bottom of the stroke rises. The outside wing
     // carries farther in a turn. On approach both wrists swing forward.
     const height = lift + drive * stroke + s * turn * (0.1 + 0.12 * stroke)
