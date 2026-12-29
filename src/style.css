@@ -405,7 +405,6 @@ section h1 {
 section .row:first-child {
   margin-bottom: 14px;
 }
-#dismiss,
 #decline,
 #closeResult {
   margin-right: -8px;
@@ -827,7 +826,7 @@ progress::-webkit-progress-value {
   overflow: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
-  padding: 11px 4px 9px;
+  padding: 8px 4px;
   margin: 0 -4px;
 }
 #graphicsPage, .settingsGroup, #manualScale, #islandPage {
@@ -941,6 +940,9 @@ progress::-webkit-progress-value {
   #panel {
     padding-inline: 10px;
     font-size: 12px;
+  }
+  #playPage {
+    padding-block: 4px;
   }
   #settingTabs button {
     gap: 3px;

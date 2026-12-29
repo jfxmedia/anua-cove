@@ -13,10 +13,17 @@ test('one fixed water profile, maximum detail', () => {
   }, TypeError)
 })
 
-test('the panel offers resolution alongside play and measurement controls', async () => {
+test('settings group graphics, island and tools without changing fixed simulation controls', async () => {
   const html = await readFile('index.html', 'utf8')
   const ids = new Set([...html.matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]))
+  for (const name of ['graphics', 'island', 'tools']) {
+    assert.match(html, new RegExp('id="' + name + 'Tab"[^>]*role="tab"[^>]*aria-controls="' + name + 'Page"'))
+    assert.match(html, new RegExp('id="' + name + 'Page"[^>]*role="tabpanel"[^>]*aria-labelledby="' + name + 'Tab"'))
+  }
   for (const id of [
+    'superResolution',
+    'manualScale',
+    'reconstructionProfile',
     'gi',
     'firstPerson',
     'thirdPerson',
@@ -32,9 +39,7 @@ test('the panel offers resolution alongside play and measurement controls', asyn
     assert(ids.has(id), id)
   for (const id of [
     'giFull',
-    'graphicsTab',
     'waterTab',
-    'graphicsPage',
     'waterPage',
     'scale',
     'mobile',
