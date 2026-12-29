@@ -94,7 +94,7 @@ export function creekWater(atlas, seed) {
   const next = new Float32Array(w * h), air = new Float32Array(w * h)
   const cascade = cascadeFlow(seed)
 
-  function strike(x, z, momentum, rough) {
+  function strike(x, z, momentum, rough, trapped) {
     const k = pixel(x, z)
     const c = wet[k]
     if (!c) return
@@ -110,7 +110,7 @@ export function creekWater(atlas, seed) {
     // Air rises around the moving jet, strongest on its downstream
     // side. Spread the source over one cell of the turbulent mixing
     // layer so the dense core can still feed a broken fringe.
-    const dose = momentum * (78 + 226 * rough)
+    const dose = momentum * (78 + 226 * rough + 216 * trapped)
     foam[k] = min(1, foam[k] + dose)
     foam[c.l] = min(1, foam[c.l] + .56 * dose)
     foam[c.r] = min(1, foam[c.r] + .14 * dose)

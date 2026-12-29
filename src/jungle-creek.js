@@ -1,11 +1,16 @@
+import { ledgeFront, ledgeHeight } from './falls-rock.js'
+
 // Looking inland (+Z), the summit is to the left (+X). Follow distance
 // along the bends, not the straight line from the beach to the source.
 export const falls = { x: 15.5, z: 22, y: .5, drop: 1.83, speed: 1.35, width: .82 }
 export const pool = { x: 11.4, z: falls.z, rx: 4.35, rz: 3.15 }
-export const fallsView = [7.3, pool.z, -Math.PI / 2, -.12]
+// The named start looks obliquely across the three drops from the shallows.
+export const fallsView = [10.5, 20.8, -1.862, -.143]
 export const discharge = .12
-export const flight = Math.sqrt(2 * falls.drop / 9.81)
-export const landing = falls.x - falls.speed * flight
+// The landing reference for audio and probes follows the last rock edge.
+// The moving pressure footprint itself comes from individual impacts.
+const toe = ledgeFront(1, falls.z)
+export const landing = toe - 1.08 * Math.sqrt(2 * (ledgeHeight(1, toe, falls.z) - falls.y) / 9.81)
 const { sin, cos, min, max, abs, hypot, floor } = Math
 
 const mix = (a, b, u) => a + (b - a) * u
@@ -71,7 +76,7 @@ export function creekAt(x, z) {
   // Broad, slow throughflow turns toward the narrow outlet. Keep the
   // faster impact current confined to a tongue below the falling water.
   const drift = discharge / (2 * pool.rz - 1.65) / .28
-  let vx = -drift - .27 * apron * ramp(1.06, .2, abs(dz))
+  let vx = -drift - .27 * ramp(landing - 2.5, landing - .35, x) * ramp(1.06, .2, abs(dz))
   let vz = -.85 * drift * ramp(falls.x - 1.6, pool.x - 1, x)
   const candidates = cells.get(key(x, z))
   if (candidates) {

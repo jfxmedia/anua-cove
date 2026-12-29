@@ -251,11 +251,11 @@ void main(){
  #ifndef SUN_PASS
   // Even a faded vertex contributes light to the visible part of its triangle.
   incidentLight(pos,norm);
-  #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)
+  #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)||defined(TUFA)
    seaLine=0.;
    if(pos.y<.68)seaLine=seaHeight(pos.xz,t);
    else if(pos.y<6.6 && inCreekChart(pos.xz))seaLine=creekHeight(creekCell(pos.xz),pos.xz);
-   #if defined(STONE)||defined(STRANDED)||defined(TRAVELER)||defined(GROUND)||defined(MARISOL)
+   #if defined(STONE)||defined(STRANDED)||defined(TRAVELER)||defined(GROUND)||defined(MARISOL)||defined(TUFA)
     if(pos.y<seaLine+.39 && pos.y>seaLine-.42)seaLine+=rippleAt(pos.xz).z;
    #endif
   #endif
@@ -347,7 +347,7 @@ void main(){
  #ifdef FLOOR_PATCH
   cutFloorPatch();
  #endif
- #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)
+ #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)||defined(TUFA)
   if(reflected && pos.y<seaLine-.018)discard;
  #else
   if(reflected && pos.y<-.045)discard;
@@ -394,6 +394,40 @@ ${groundShader}
   n=normalize(n-surfaceSlope(geometric,.0022*grain+.0012*bed));
   rough=mix(.81,.56,wet)-.052*crown;
   ao=1.-.27*pit;
+  #ifdef TUFA
+   // The interior of the broad lower reef UV island is unbroken stone.
+   // Fold each projection within that swatch, away from atlas seams. Warp
+   // the bedding across the flutes and use the same chart for scan relief.
+   vec3 axis=vec3(1.17*pos.x+.21*pos.y,.94*pos.y-.19*pos.z,1.12*pos.z+.23*pos.x);
+   vec3 tile=abs(fract(.5*axis+vec3(.12,.08,-.09)*(detail-.5))-.5)*2.;
+   vec2 faceUV=vec2(.35,.61)+tile.zy*vec2(.261,.234);
+   vec2 topUV=vec2(.35,.61)+tile.xz*vec2(.261,.234);
+   vec2 sideUV=vec2(.35,.61)+tile.xy*vec2(.261,.234);
+   vec3 scan=weight.x*texture2D(albedo,faceUV).rgb+weight.y*texture2D(albedo,topUV).rgb+
+             weight.z*texture2D(albedo,sideUV).rgb;
+   float relief=dot(weight,vec3(texture2D(normalTex,faceUV).a,
+                                texture2D(normalTex,topUV).a,
+                                texture2D(normalTex,sideUV).a));
+   // Dark burnished grooves below the flow, iron and moss at the margins.
+   // The foot wets and emerges with the simulated pool surface.
+   float streak=texture2D(grit,vec2(.79*pos.z+.11*pos.x,.094*pos.y)).r-.5;
+   float margin=abs(pos.z-22.)+.39*streak+.18*(bed-.5)+.14*(relief-.5);
+   float depth=seaLine-pos.y;
+   float wash=max(1.-smoothstep(.31,.93,margin),smoothstep(-.16,.0,depth));
+   float moss=smoothstep(.42,.73,.56*detail+.39*relief+.22*crown+.19*grain-.11*oxide);
+   moss*=smoothstep(.43,.82,margin)*(1.-wash);
+   float coat=sat(wash*(.82+.34*streak+.21*crown-.19*pit));
+   wet=max(wet,wash);
+   subsurface=smoothstep(.006,.073,depth);
+   film=(1.-subsurface)*coat;
+   rough=mix(rough,.22+.12*pit,coat);
+   spec=mix(spec,.0204,coat);
+   base=mix(base,linearize(scan),.61);
+   base=mix(base,vec3(.048,.074,.018)*(.54+grain),.84*moss);
+   base*=mix(vec3(1.),vec3(.37,.47,.55),wet)*(.75+.42*relief);
+   ao*=.64+.36*smoothstep(.18,.59,relief);
+   n=normalize(n-surfaceSlope(geometric,.0065*relief+.0011*grain)*(1.-.46*coat));
+  #endif
  #elif defined(HEADLAND)
   vec2 rockUV=pos.xy*.074+pos.z*.046;
   vec3 strata=linearize(texture2D(earth,rockUV).rgb);
@@ -947,7 +981,7 @@ ${groundShader}
   fill+=direct*bounceEnergy*(response*ao);
  }
  float sunFlux=1.;
- #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)
+ #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)||defined(TUFA)
   sunFlux=solarFocus(pos,seaLine-pos.y,nl*sh);
  #endif
  #ifdef FOLIAGE
@@ -958,7 +992,7 @@ ${groundShader}
   base*=1.-green*keyLight*(.13+.18*smoothstep(.12,.39,leafY));
  #endif
  vec3 col=base*(fill+direct*(nl*sh*occ*sunFlux));
- #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)
+ #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)||defined(TUFA)
   col*=exp(-max(.0,seaLine-pos.y)*vec3(.255,.094,.061)*mix(1.,.52,smoothstep(.32,1.,seaLine)));
  #endif
  #ifndef FOLIAGE
@@ -1054,7 +1088,9 @@ ${groundShader}
 export function makeSurface(u, textures, id, flags = []) {
   const asset = wetAssets[id]
   if (asset) flags = [...flags, 'RUNOFF']
-  const textureId = asset?.material || id
+  // Project the island's reef scan on the ledges without the runoff atlas
+  // authored for that particular boulder's UVs and drainage outlets.
+  const textureId = flags.includes('TUFA') ? 'reef' : asset?.material || id
   const use = Object.fromEntries(flags.map((f) => [f, 1]))
   if (u.mobileMaterial?.value ?? !u.multisample.value) use.MOBILE = 1
   if (textures[textureId + '-n']) use.NORMAL_MAP = 1

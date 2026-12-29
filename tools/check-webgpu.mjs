@@ -597,12 +597,12 @@ try {
   })
   assert.deepEqual(walk, { resting: true, bending: true })
   console.log('Spring approach and live foliage contact passed')
-  const falls = await page.evaluate(async ({ pose, strike }) => {
+  const falls = await page.evaluate(async ({ pose, strike, centerZ }) => {
     const { view, renderer } = anua
     const { water, swash } = view
     const samples = [], positions = []
     const spray = water.waterScene.getObjectByName('Water spray')
-    let mist = false, lifted = 0
+    let mist = false, lifted = 0, foam = 0, submerged = 0, attached = 0, knots = 0
     const sheet = water.waterScene.getObjectByName('Spring waterfall')
     const [x, z, yaw, pitch] = pose
     for (const offset of [0, .1, .2]) {
@@ -610,7 +610,7 @@ try {
       anua.frame(x + 2 * offset, z + offset, yaw + .8 * offset, pitch, time, 12)
       await renderer.settle()
       if (renderer.info.render.calls < 10) throw Error('Missing jungle scenery')
-      samples.push(swash.level(strike, z, time))
+      samples.push(swash.level(strike, centerZ, time))
       if (!sheet?.material.visible || !sheet.geometry.drawRange.count)
         throw Error('Missing spring waterfall')
       const { position, path } = sheet.geometry.attributes
@@ -618,11 +618,20 @@ try {
       while (mid < path.count && path.getY(mid) < .5) mid++
       if (mid === path.count) throw Error('Missing airborne parcels')
       positions.push(position.getX(mid))
+      const { jetFoam } = water
+      if (jetFoam.surface.visible && jetFoam.surface.material.visible) {
+        foam += jetFoam.stats.surface
+        attached += jetFoam.stats.attached
+      }
+      if (jetFoam.bubbles.visible && jetFoam.bubbles.material.visible)
+        submerged += jetFoam.stats.submerged
+      for (let j = 0; j < sheet.geometry.drawRange.count; j += 3)
+        if (path.getY(sheet.geometry.index.getX(j)) >= 4) knots++
       const { mesh } = water.haze
       if (mesh.visible && mesh.material.visible) {
         const { center, state } = mesh.geometry.attributes
         for (let j = 0; j < mesh.geometry.instanceCount; j++)
-          if (Math.abs(center.getX(j) - strike) < 1 && state.getX(j) > .02) mist = true
+          if (Math.abs(center.getX(j) - strike) < 1.8 && state.getX(j) > .02) mist = true
       }
       // Other splash sources share the draw buffer. Only count
       // airborne freshwater beads that have risen clear of the pool.
@@ -632,12 +641,14 @@ try {
           if (drops.flight.getW(j) < 0 && drops.position.getY(j) > samples.at(-1) + .12) lifted++
       }
     }
-    return { mist, lifted, samples, positions }
-  }, { pose: fallsView, strike: landing })
+    return { mist, lifted, samples, positions, attached, foam, submerged, knots }
+  }, { pose: fallsView, strike: landing, centerZ: brink.z })
   assert(falls.mist && falls.lifted > 8 && falls.samples.every(y => Math.abs(y - brink.y) < .15), JSON.stringify(falls))
+  assert(falls.foam > 0 && falls.attached > 0 && falls.submerged > 0 && falls.knots > 0, JSON.stringify(falls))
   assert.equal(new Set(falls.samples).size, 3)
   assert.equal(new Set(falls.positions).size, 3)
-  console.log('Moving pool, waterfall spray and mist passed', falls.lifted, 'airborne samples')
+  console.log('Moving pool, cascade foam, spray and mist passed', falls.lifted, 'airborne samples',
+    falls.attached, 'attached and', falls.submerged, 'submerged foam samples')
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
   assert.deepEqual(errors, [])
   if (process.env.WATER_HISTORY_DATA) {

@@ -4,82 +4,99 @@ import { Scene } from 'three'
 import { seaHaze } from '../src/sea-haze.js'
 import { creekRows, creekWater } from '../src/creek-water.js'
 import { waterfall } from '../src/waterfall.js'
-import { cascadeFlow, rate, columns, rows, lanes } from '../src/cascade.js'
-import { land } from '../src/coast.js'
-import { discharge, falls, flight, landing } from '../src/jungle-creek.js'
+import { cascadeFlow, rate, strands, rows, trajectory } from '../src/cascade.js'
+import { columns } from '../src/cascade-skin.js'
+import { discharge, falls, landing } from '../src/jungle-creek.js'
 import { compile } from '../tools/gpu-shaders.mjs'
 
 const still = () => falls.y
 const ignore = () => {}
-const surfaceIndices = 6 * lanes * rows * (columns - 1)
-
-test('a continuous .82 m lip thins into accelerating parcels and shifting splash fans', () => {
+test('a continuous .82 m lip divides into moving, disconnected jets, fans and rounded drops', () => {
   const flow = cascadeFlow()
   const cascade = waterfall(new Scene(), {}, flow)
   const { geometry } = cascade.mesh
-  const { position, path } = geometry.attributes
+  const { position, path, surfaceAxis } = geometry.attributes
   for (let i = 0; i <= rate; i++) flow.advance(i, still, ignore)
   cascade.step(1, falls, ignore, { burst: ignore })
   const lip = [], foot = []
-  let splash = 0
+  const connected = new Set()
+  let knots = 0, fans = 0
   for (let i = 0; i < geometry.drawRange.count; i++) {
     const v = geometry.index.getX(i)
     const x = position.getX(v), y = position.getY(v), z = position.getZ(v)
     const progress = path.getY(v)
-    assert.ok(Number.isFinite(x + y + z))
+    assert.ok(Number.isFinite(x + y + z + surfaceAxis.getZ(v)))
     if (progress >= 2) {
-      splash = Math.max(splash, y - falls.y)
+      if (progress >= 4) knots++
+      else fans++
       continue
     }
-    if (progress < .92) assert.ok(y >= land(x, z))
-    if (progress === 0) {
+    if (i % (6 * (columns - 1)) === 0) connected.add(v)
+    if (x >= falls.x + .02 && progress === 0) {
       lip.push(z)
-      assert(x >= falls.x && x - falls.x < .05)
-      assert(Math.abs(y - falls.y - falls.drop) < 1e-5)
-    } else if (progress < 1) {
-      const age = 1 - path.getW(v)
-      const p = flow.row(Math.round((1 - age) * rate))[Math.floor(v / (columns * (rows + 1))) * columns + v % columns]
-      assert(Math.abs(y - (falls.y + falls.drop + p.vy * age - 4.905 * age * age)) < 1e-5)
-    } else if (y < falls.y) foot.push(x)
+      assert(y <= falls.y + falls.drop + .001)
+    }
+    if (y < falls.y + .05) foot.push(x)
   }
   assert.ok(Math.abs(Math.max(...lip) - Math.min(...lip) - falls.width) < 1e-5)
-  assert.ok(Math.min(...foot) < landing && Math.max(...foot) > landing + .1)
-  assert.ok(splash > .04 && splash < .26)
-  const before = position.array.slice(0, 3 * (rows + 1) * columns)
+  assert.ok(Math.min(...foot) < landing && Math.max(...foot) > landing + .03)
+  assert(knots > 0 && fans > 0)
+  const before = position.array.slice(0, 3 * columns * 12)
   cascade.step(1 + .5 / rate, falls, ignore, { burst: ignore })
   assert.notDeepEqual(before, position.array.slice(0, before.length))
-  cascade.step(1 + .5 / rate, falls, null)
-  assert.equal(geometry.drawRange.count, surfaceIndices)
+  cascade.step(1, falls, null)
+  assert.equal(geometry.drawRange.count, connected.size * 6 * (columns - 1))
+  // Each new run in the index buffer is an actual break in the mesh.
+  const runs = [...connected].filter(v => !connected.has(v - columns))
+  assert.ok(runs.length > strands && connected.size > strands * rate)
 })
 
-test('parcels transfer the spring discharge once and hit a raised surface sooner', () => {
+test('parcels transport the measured discharge across both shelves and enter a raised pool sooner', () => {
   function run(seed, surface) {
     const flow = cascadeFlow(seed)
-    let received = 0
-    const contacts = []
-    for (let i = 0; i <= 2 * rate; i++) {
-      flow.advance(i, () => surface, (x, z, impulse) => {
+    const water = [0, 0, 0], contacts = [], point = {}
+    let received = 0, expected = 0, first, time
+    for (let i = 0; i <= 3 * rate; i++) {
+      flow.advance(i, () => surface, (x, z, impulse, rough, air) => {
         contacts.push([i, x, z])
+        assert(air > 0 && air < 1)
         if (i > rate) received += impulse
       })
+      for (const hit of flow.strikes) {
+        if (hit.i !== i || i <= rate) continue
+        water[hit.stage] += hit.volume
+        if (hit.stage === 2) expected += hit.volume * -hit.vy
+      }
       const volume = flow.row(i).reduce((sum, p) => sum + p.volume, 0)
       assert.ok(Math.abs(volume * rate - discharge) < 1e-8)
       flow.advance(i, still, () => assert.fail('duplicate collision'))
+      if (!i) first = flow.row(i)[0]
+      if (i === rate * 2) {
+        assert.equal(first.stage, 3)
+        time = first.end
+        assert(first.end < rows / rate)
+        for (const a of first.arcs) {
+          const mid = (a.hit - a.start) * .5
+          trajectory(point, first, mid + a.start)
+          assert.equal(point.stage, a.stage)
+          assert(Math.abs(point.y - (a.y + a.vy * mid - 4.905 * mid ** 2)) < 1e-8)
+          if (a.stage < 2) assert(trajectory(point, first, a.hit + .03).run)
+        }
+      }
     }
-    const expected = discharge * Math.sqrt(2 * 9.81 * (falls.y + falls.drop - surface))
-    assert.ok(Math.abs(received / expected - 1) < .025)
-    return contacts
+    for (const v of water) assert.ok(Math.abs(v / (2 * discharge) - 1) < .025)
+    assert(Math.abs(received - expected) < 1e-9)
+    return { contacts, time }
   }
   const a = run(191, falls.y), b = run(191, falls.y + .15)
-  assert.notDeepEqual(a, run(981, falls.y))
-  assert.ok(Math.abs(flight - .61) < .005)
-  assert.ok(a.some(([i, x, z]) => b.some(([j, u, v]) => j < i && Math.hypot(u - x, v - z) < .003)))
+  assert.notDeepEqual(a.contacts, run(981, falls.y).contacts)
+  assert(b.time + .03 < a.time)
 })
 
 test('an upstream disturbance arrives at the lip before changing the landing', () => {
   const a = cascadeFlow(17), b = cascadeFlow(17)
   const impactsA = [], impactsB = []
-  for (let i = 0; i <= 100; i++) {
+  for (let i = 0; i <= 155; i++) {
     a.advance(i, still, (...p) => impactsA.push(p))
     b.advance(i, still, (...p) => impactsB.push(p))
     if (i === 0) a.disturb(falls.x + .3, falls.z, 1)
@@ -121,9 +138,12 @@ test('irregular spray, air and light mist share impacts across frame rates and r
   assert(drops.every(d => d.fresh && d.r > 0 && d.r < .006))
   const batches = Array.from({ length: rate }, (_, i) => drops.filter(d => Math.ceil(d.t * rate) === i).length)
   assert(new Set(batches).size > 4)
-  assert(mist.length > 0 && mist.length < bubbles.length && bubbles.length < drops.length)
+  assert(mist.length > 0 && bubbles.length > 0 && bubbles.length + mist.length < drops.length)
+  assert(bubbles.every(([, y]) => Math.abs(y - falls.y) < .02))
+  assert(mist.every(a => a[5].vy > 1.95))
+  assert(mist.some(([, y]) => y > 1))
   for (const [x, y, z, t] of [...mist, ...bubbles]) {
-    assert(Math.abs(y - falls.y) < .02)
+    assert(y >= falls.y && y < falls.y + falls.drop)
     assert(drops.some(d => d.x === x && d.z === z && d.t === t && d.vy > 0))
   }
 })
@@ -152,11 +172,11 @@ test('the direct falls start shows aged spray and accepts wisps above the moving
   for (let i = 1; i <= 180; i++) {
     step(8.2 + i / rate)
     if (!haze.mesh.visible) continue
-    assert(haze.mesh.geometry.instanceCount <= 5)
+    assert(haze.mesh.geometry.instanceCount <= 15)
     for (let j = 0; j < haze.mesh.geometry.instanceCount; j++) {
       const y = center.getY(j)
-      assert(y > falls.y && y < falls.y + .6 && state.getX(j) <= .15)
-      if (state.getX(j) > .035 && center.getW(j) > .17) {
+      assert(y > falls.y && y < falls.y + falls.drop && state.getX(j) <= .15)
+      if (y < falls.y + .6 && state.getX(j) > .035 && center.getW(j) > .17) {
         mist++
         break
       }
@@ -177,4 +197,27 @@ test('both waterfall layouts compile with sky, moving canopy shadows and opaque 
     assert.deepEqual(textures.map(t => t.name),
       ['islandSky', 'twilightMap', 'shadowTex', 'movingTex', 'skyMap', 'grit', ...maps, 'depth'])
   }
+})
+
+test('a paused flight from a dormant creek sees a frozen fall without touching the live solver', () => {
+  const flow = cascadeFlow()
+  const cascade = waterfall(new Scene(), {}, flow)
+  const { geometry } = cascade.mesh
+  let frozen = 0
+  const foam = { step(t, lens, enabled, sample) {
+    assert(enabled && sample.tick === 10 * rate && sample.strikes.length > 0)
+    frozen++
+  } }
+  cascade.inspect(10, { x: 0, z: 0 }, true, foam)
+  assert.equal(geometry.drawRange.count, 0)
+  cascade.inspect(10, falls, true, foam)
+  assert(geometry.drawRange.count > 0)
+  const version = geometry.index.version
+  cascade.inspect(10, falls, true, foam)
+  assert.equal(geometry.index.version, version)
+  assert.equal(frozen, 1)
+  assert.equal(flow.tick, undefined)
+  assert.equal(flow.strikes.length, 0)
+  cascade.step(10, { x: 0, z: 0 }, null)
+  assert.equal(geometry.drawRange.count, 0)
 })

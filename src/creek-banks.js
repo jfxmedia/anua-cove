@@ -4,6 +4,7 @@ import { land, rng } from './coast.js'
 import { understoryPlant } from './trail-plants.js'
 import { floorSample } from './trail-floor.js'
 import { rockShape } from './rock-shape.js'
+import { fallsGeology } from './falls-geology.js'
 
 const { cos, sin, hypot } = Math
 
@@ -31,6 +32,7 @@ function banks(random, gap, visit) {
 }
 
 export function creekStones(env) {
+  fallsGeology(env)
   const { batch, meshes, material, colliders } = env
   const random = rng(413079)
   function stone(id, x, z, size, angle, stretch, base, tone) {
@@ -52,12 +54,13 @@ export function creekStones(env) {
   // A wide slab resting on two shoulders shades the upstream fissure.
   // Offsets in metres from the lip and the still pool surface.
   for (const [id, dx, dz, size, angle, stretch, base, shade] of [
-    ['tor', 0.14, -1.59, 2.08, -0.36, 1.59, -0.29, 0.69],
+    ['tor', 0.14, -1.82, 2.08, -0.36, 1.59, -0.29, 0.69],
     ['reef', -0.46, -2.26, 2.36, 0.51, 1.12, -0.59, 0.64],
-    ['granite', -0.16, 1.53, 2.34, 1.26, 1.96, -0.32, 0.71],
+    ['granite', -0.16, 1.93, 2.34, 1.26, 1.96, -0.32, 0.71],
     ['shard', -1.03, 2.25, 1.83, -0.67, 1.24, -0.41, 0.81],
-    ['reef', 0.48, -0.1, 2.08, -0.1, 1.13, 0.56, 0.53],
-    ['shard', 0.37, 0.71, 1.18, -1.52, 1.14, 1.4, 0.65],
+    ['reef', -1.47, -1.17, 0.88, 0.91, 1.31, -0.36, 0.68],
+    ['tor', -1.6, 1.07, 0.72, -0.77, 1.14, -0.34, 0.72],
+    ['shard', 0.37, 1.12, 1.18, -1.52, 1.14, 1.4, 0.65],
     ['granite', 1.33, -1.16, 1.79, -1.17, 1.29, 1.19, 0.71],
     ['tor', 1.98, 1.24, 1.82, 0.76, 1.16, 1.16, 0.73],
     ['reef', 2.11, -0.2, 2.42, 0.18, 0.64, 2.03, 0.59],
