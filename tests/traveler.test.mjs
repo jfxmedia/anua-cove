@@ -299,8 +299,8 @@ test('uphill loading and downhill braking come from travel over the same hillsid
   }
   for (const hz of [30, 60, 144]) {
     const flat = walk(-8.25, 5.25, -Math.PI / 2, hz)
-    const up = walk(5.5, 18, Math.PI, hz)
-    const down = walk(5.5, 23, 0, hz)
+    const up = walk(27, 34, Math.PI, hz)
+    const down = walk(27, 39, 0, hz)
     assert(up.lean > flat.lean + 0.1 && down.lean < flat.lean - 0.025)
     assert(down.flex > flat.flex + 0.2 && down.height < flat.height - 0.045)
     assert(Math.max(up.length, down.length) < flat.length - 0.08)

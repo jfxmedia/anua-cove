@@ -88,8 +88,8 @@ test('hill pitch follows travel, respects an orbit, and settles without changing
     for (const uphill of [false, true]) {
       const { p, camera, follow } = setup()
       const yaw = uphill ? Math.PI : 0
-      const z = uphill ? 18 : 23
-      Object.assign(p, { x: 5.5, z, yaw, heading: yaw, third, y: land(5.5, z) + 1.62 })
+      const x = 27, z = uphill ? 34 : 39
+      Object.assign(p, { x, z, yaw, heading: yaw, third, y: land(x, z) + 1.62 })
       const inputPitch = p.pitch
       const base = inputPitch - (third ? 0.069 : 0)
       p.move({ forward: 1, side: 0 }, 1, 1)
