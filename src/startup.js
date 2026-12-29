@@ -74,12 +74,17 @@ function surfaceTextures(world) {
 
 export async function prepareCove(
   renderer,
-  { world, sea, imprints, shadows, visibility, samples, reflected },
+  { world, sea, imprints, shadows, visibility, samples, reconstruct, reflected },
   progress,
 ) {
   const original = renderer.getRenderTarget()
   const target = new T.WebGLRenderTarget(4, 4)
   const main = new T.WebGLRenderTarget(4, 4, { samples })
+  if (reconstruct) {
+    // Returning players need the stencil variant warmed before their first turn.
+    main.depthTexture = new T.DepthTexture(4, 4, T.UnsignedIntType)
+    main.motionTags = () => 0
+  }
   const depth = new T.WebGLRenderTarget(4, 4, { format: T.RedFormat })
   const camera = new T.PerspectiveCamera(65, 1, 0.035, 425)
   camera.position.set(0, 1.6, 0)

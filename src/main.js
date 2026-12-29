@@ -4,6 +4,8 @@ import { islandClock, formatTime, isNight, referenceHour, hourMs } from './day.j
 import {
   autoResolution,
   phoneGraphics,
+  superResolution,
+  readSuperResolution,
   percentages,
   readEffects,
   saveEffects,
@@ -104,8 +106,18 @@ async function main() {
   const spatial = !pc && touch && params.get('upscale') === 'spatial'
   const singleSample = !pc && params.get('msaa') === '1'
   const motionStudy = touch && singleSample && params.has('verify') && params.get('motionInputs') === '1'
+  let resolutionMode = experiment?.initialScale ?? readResolution(storage, touch)
+  const upscale = $('superResolution')
+  // An explicit renderer study owns the sampling policy for that visit.
+  const studySampling = !!(experiment || singleSample || spatial || params.get('temporal') === '1' || seaProfile)
+  upscale.parentElement.hidden = studySampling
+  upscale.value = readSuperResolution(studySampling ? null : storage, resolutionMode)
+  function sampling() {
+    if (experiment) return experiment.name
+    return upscale.value === 'native' || upscale.value === 'custom' ? null : 'reconstruct'
+  }
   const view = createView(renderer, loaded, params.get('temporal') === '1', touch,
-    singleSample, spatial, seaProfile, motionStudy, experiment?.name)
+    singleSample, spatial, seaProfile, motionStudy, sampling())
   stage('Preparing the coast', 70)
   await new Promise(requestAnimationFrame)
   // Every full-island entry uses the same launch defaults, including old study bookmarks.
@@ -128,7 +140,6 @@ async function main() {
   )
   const sound = coveSound(view, player, storage)
   let time = 1.3,
-    resolutionMode = experiment?.initialScale ?? readResolution(storage, touch),
     percent = resolutionMode === 'auto' ? 100 : resolutionMode,
     pixels,
     last = 0,
@@ -204,19 +215,30 @@ async function main() {
     selector.add(new Option(label, String(value)))
   }
   selector.value = String(resolutionMode)
-  selector.onchange = () => {
+  function chooseResolution(value, mode) {
     if (benchmark) endTest(false)
-    resolutionMode = selector.value === 'auto' ? 'auto' : Number(selector.value)
+    resolutionMode = value
+    selector.value = String(value)
+    upscale.value = mode
     defaultEffects()
-    percent = resolutionMode === 'auto' ? 100 : resolutionMode
+    percent = value === 'auto' ? 100 : value
     resize()
-    if (!saveResolution(storage, resolutionMode) && !params.has('verify'))
+    if (!saveResolution(storage, value, mode) && !params.has('verify'))
       note('Resolution set for this visit')
+  }
+  selector.onchange = () => {
+    const value = selector.value === 'auto' ? 'auto' : Number(selector.value)
+    chooseResolution(value, value === 100 ? 'native' : 'custom')
+  }
+  upscale.onchange = () => {
+    const mode = upscale.value
+    chooseResolution(mode === 'custom' ? resolutionMode : superResolution[mode], mode)
   }
   function showPreset() {
     if (!touch) return
     for (const [name, preset] of Object.entries(phoneGraphics)) {
       const active =
+        upscale.value === 'custom' &&
         resolutionMode === preset.resolution &&
         effects.value === preset.effects &&
         reflections.value === preset.reflections
@@ -231,6 +253,7 @@ async function main() {
       $(name + 'Graphics').onclick = () => {
         if (benchmark) endTest(false)
         explicitEffects = true
+        upscale.value = 'custom'
         resolutionMode = preset.resolution
         selector.value = String(resolutionMode)
         percent = resolutionMode === 'auto' ? 100 : resolutionMode
@@ -276,7 +299,9 @@ async function main() {
       outputWidth,
       outputHeight,
       detail,
+      sampling(),
     )
+    upscale.querySelector('[value="custom"]').disabled = resolutionMode === 100
     $('internal').textContent = detail + ' · ' + percent + '% · ' + resolution() +
       (view.spatialActive ? ' · Upscale spatial' : '') +
       (view.reconstruction?.active ? ' · Temporal reconstruction' : experiment ? ' · 1× control' : '') +
@@ -489,9 +514,9 @@ async function main() {
       outputResolution: pixels.outputWidth + ' × ' + pixels.outputHeight,
       samples: view.samples,
       ...(view.spatialActive && { upscale: 'spatial' }),
-      ...(experiment && (view.reconstruction?.active
+      ...(view.reconstruction?.active
         ? { upscale: 'reconstruct', reconstructionBytes: view.reconstruction.bytes }
-        : { upscale: 'control' })),
+        : experiment && { upscale: 'control' }),
       ...(view.seaProfile && { seaProfile: view.seaProfile }),
       walkNumber: ++completedWalks,
       foregroundSeconds: run.foregroundSeconds,

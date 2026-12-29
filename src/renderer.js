@@ -50,7 +50,7 @@ export function islandSamples(handheld, singleSample, maxSamples) {
 }
 export function createView(
   renderer, loaded, temporal = false, handheld = false, singleSample = false, spatial = false,
-  seaProfile = null, motionStudy = false, experiment = null,
+  seaProfile = null, motionStudy = false, initialSampling = null,
 ) {
   const compact = false
   if (!loaded.wavesReady) {
@@ -105,7 +105,7 @@ export function createView(
   } else u.seaMaps = u.shoreBubbles
   u.sandReflection = uniform(null)
   u.mirrorVP = uniform(new T.Matrix4())
-  const samples = compact || experiment ? 0 : islandSamples(handheld, singleSample, renderer.capabilities.maxSamples)
+  const samples = compact ? 0 : islandSamples(handheld, singleSample, renderer.capabilities.maxSamples)
   u.multisample = uniform(samples > 1)
   // Antialiasing is independent of the compact material's baked shader profile.
   u.mobileMaterial = uniform(compact)
@@ -163,7 +163,7 @@ export function createView(
     avatar.actor,
   )
   const base = new T.WebGLRenderTarget(1, 1)
-  base.samples = samples
+  base.samples = initialSampling ? 0 : samples
   base.depthTexture = new T.DepthTexture(1, 1, T.UnsignedIntType)
   const caustics = causticProjector(u)
   const reflection = new T.WebGLRenderTarget(1, 1, {
@@ -189,16 +189,14 @@ export function createView(
   const dew = leafDew(world, u, projection.size, brush, garden.tips, deposit)
   const lighting = lightField(u, projection, compact)
   const spatialEnabled = handheld && spatial
-  const legacy = temporal && !spatialEnabled && !experiment && !motionStudy
+  const legacy = temporal && !spatialEnabled && !initialSampling && !motionStudy
   const metering = exposure(compact, u.darkness, legacy ? projection : null, spatialEnabled)
   const activeSeaProfile = handheld ? seaProfile : null
   const water = ocean(u, compact, world, projection, deposit, swash, renderer, dew, activeSeaProfile)
   // Only the background copy leaves composite alpha clear. Water and
   // spray must not inherit the motion of the bed beneath them.
   let motion, reconstruction
-  if (experiment === 'reconstruct') {
-    reconstruction = renderer.reconstruction(base, metering.composite, boat.hull, stone)
-  } else if (!experiment && motionStudy && handheld && singleSample && !samples) {
+  if (!initialSampling && motionStudy && handheld && singleSample && !samples) {
     metering.composite.alphaSkip = water.backgroundCopy
     motion = renderer.motionInputs(base, metering.composite, boat.hull, stone)
   }
@@ -219,11 +217,21 @@ export function createView(
     lastRot = new T.Quaternion()
   let effects = effectScales.full
   let sunGrid = effects.caustics
-  function resize(width, height, aspect, outputWidth = width, outputHeight = height, preset = 'full') {
+  function resize(width, height, aspect, outputWidth = width, outputHeight = height, preset = 'full', upscale = initialSampling) {
+    const reconstruct = upscale === 'reconstruct'
+    const nextSamples = upscale ? 0 : samples
+    if (base.samples !== nextSamples) {
+      // Even a manual 75% -> Quality change needs fresh attachment descriptors.
+      base.dispose()
+      base.samples = nextSamples
+    }
+    u.multisample.value = nextSamples > 1
+    if (reconstruct && !reconstruction)
+      reconstruction = renderer.reconstruction(base, metering.composite, boat.hull, stone)
     effects = Object.hasOwn(effectScales, preset) ? effectScales[preset] : effectScales.full
     u.reducedEffects.value = effects !== effectScales.full
     projection.phoneEffects.value = handheld && u.reducedEffects.value
-    base.orderFoliage = projection.phoneEffects.value && samples === 4
+    base.orderFoliage = projection.phoneEffects.value && nextSamples === 4
     if (renderer.domElement.width !== outputWidth || renderer.domElement.height !== outputHeight)
       renderer.setSize(outputWidth, outputHeight, false)
     projection.size.value.set(width, height)
@@ -238,7 +246,7 @@ export function createView(
     lighting.resize(width, height, effects.lighting)
     metering.resize(width, height, outputWidth, outputHeight)
     motion?.reset()
-    reconstruction?.resize(width, height, outputWidth, outputHeight, water.backgroundCopy)
+    reconstruction?.resize(width, height, outputWidth, outputHeight, water.backgroundCopy, reconstruct)
     const sc = effects.mirror
     reflection.setSize(Math.max(1, Math.ceil(width * sc)), Math.max(1, Math.ceil(height * sc)))
     oldReflection = -10
@@ -551,7 +559,8 @@ export function createView(
     swash.reset()
   }
   return {
-    motion, reconstruction, resetHistory,
+    motion, resetHistory,
+    get reconstruction() { return reconstruction },
     get temporal() { return metering.temporal },
     get spatialUpscale() { return metering.spatial },
     seaProfile: activeSeaProfile,
@@ -562,7 +571,7 @@ export function createView(
     get spatialActive() { return metering.spatialActive },
     get phoneEffects() { return projection.phoneEffects.value },
     get mirrorCasterPolicy() { return adaptive && projection.phoneEffects.value ? 'shadow-swept-v1' : 'distance' },
-    samples: base.samples,
+    get samples() { return base.samples },
     get effects() {
       const dimensions = (target) => target.width + ' × ' + target.height
       return {
@@ -608,6 +617,7 @@ export function createView(
           shadows,
           visibility,
           samples: base.samples,
+          reconstruct: initialSampling === 'reconstruct',
           reflected: u.reflected,
         },
         progress,
