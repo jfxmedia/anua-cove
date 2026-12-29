@@ -105,7 +105,7 @@ vec4 wireOnly(float ink){
 
 // Share the real draw prefixes, including the post-cull foam instances
 // and the GPU-written APIC buffers. No readback or particle copy.
-export function particleMarkers(scene, params, { spray, caps, air, stream, haze, dew, sheet, breakers }) {
+export function particleMarkers(scene, params, { spray, caps, jetFoam, air, stream, haze, dew, sheet, breakers }) {
   const groups = []
   const center = new T.Vector3()
   function add(source, kind, color, field = 'position', extra, filter = 'true') {
@@ -149,6 +149,8 @@ export function particleMarkers(scene, params, { spray, caps, air, stream, haze,
     groups.push({ source, points, kind })
   }
   add(caps, 'foam', '1.,.47,.05', 'parcel')
+  add(jetFoam.surface, 'cascade foam', '1.,.47,.05', 'parcel')
+  add(jetFoam.bubbles, 'plunge air', '.24,.68,1.', 'parcel')
   add(haze, 'mist', '.97,.29,.95', 'center', 'state', 'p.w>.09 && state.x>0.')
   add(air, 'air', '.24,.68,1.', 'position', 'radius', 'abs(radius)*scale>.15 && p.w>.14')
   add(stream, 'stream', '.24,.68,1.', 'position', 'drop', 'drop.x*scale>.15 && drop.y>0.')

@@ -25,11 +25,13 @@ function patch(ppm, read = () => {}) {
   return { origin, field }
 }
 
-test('the source and landing stay inside the ripple grid from the opposite bank', () => {
+test('the source and landing stay inside the ripple grid from both waterfall approaches', () => {
   const { origin, field } = patch(24)
   field.advance(0, { x: 7, z: 0 })
   assert.deepEqual(origin.toArray(), [-16, -11])
-  field.advance(1 / 60, { x: fallsView[0], z: fallsView[1] })
+  field.advance(1 / 60, { x: pool.x - pool.rx, z: pool.z })
+  assert(landing - origin.x < 32 && falls.x + 1.6 - origin.x < 32)
+  field.advance(2 / 60, { x: fallsView[0], z: fallsView[1] })
   for (const x of [pool.x - pool.rx, landing, falls.x + 1.6]) {
     assert(x - origin.x > 1.24 && origin.x + 32 - x > 1.24)
     field.disturb(x, falls.z, 0.25, true)

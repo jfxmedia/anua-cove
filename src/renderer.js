@@ -314,6 +314,7 @@ export function createView(
     let show
     if (flight) {
       // The skeleton is already posed, even when hidden in first person.
+      water.inspectFalls(time, flight)
       camera.position.copy(flight)
       camera.rotation.set(flight.pitch, flight.yaw, 0, 'YXZ')
       if (camera.zoom !== 1) {

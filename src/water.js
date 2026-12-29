@@ -1,3 +1,5 @@
+import { cascadeFoam } from './cascade-foam.js'
+import { ledgeFront, ledgeHeight } from './falls-rock.js'
 import { waterfall } from './waterfall.js'
 import { creekAt, falls } from './jungle-creek.js'
 import { waterMotionGLSL } from './surface-motion.js'
@@ -1581,6 +1583,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
   )
   const waterScene = new T.Scene()
   const cascade = waterfall(waterScene, params, swash.creek.cascade)
+  const jetFoam = cascadeFoam(world, waterScene, params, swash.creek)
   const copy = new T.Mesh(
     new T.PlaneGeometry(2, 2),
     new T.ShaderMaterial({
@@ -1730,6 +1733,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
   const markers = particleMarkers(waterScene, params, {
     spray: particles,
     caps: front.mesh,
+    jetFoam,
     air: air.particles,
     stream: drifting.points,
     haze: haze.mesh,
@@ -1737,7 +1741,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     sheet: breakers?.sheet ?? films.mesh,
     breakers,
   })
-  const natural = [particles, front.mesh, haze.mesh, air.particles, drifting.points, dew.points]
+  const natural = [jetFoam.surface, jetFoam.bubbles, particles, front.mesh, haze.mesh, air.particles, drifting.points, dew.points]
   let showMarkers = false
   let simulate = true
   function setLayers({ surface, mesh, particles, particleEffects = true }) {
@@ -1841,6 +1845,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     }
     swash.spring?.study?.step(t, p, impact, wavelets.wake)
     cascade.step(t, p, simulate ? emit : null, haze, air)
+    jetFoam.step(t, p, simulate)
     if (simulate) {
       haze.step(t)
       air.step(t, p, wavelets.wake)
@@ -1867,6 +1872,10 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
         Z = d.z + d.vz * age
       // Returning spray goes to one receiver. Large drops that re-enter
       // moving water add momentum and bubbles, without spawning more spray.
+      if (d.fresh && age > d.vy / 9.81 && X > 13.7 && Math.abs(Z - falls.z) < 1.22) {
+        const shelf = X >= ledgeFront(0, Z) ? 0 : 1
+        if (X >= ledgeFront(shelf, Z) && y <= ledgeHeight(shelf, X, Z)) continue
+      }
       const stone = swash.rocks.at(X, Z)
       // A falling bead can cross a thin crown in one frame. Test the
       // vertical interval and put the dose on the exposed surface.
@@ -1935,6 +1944,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     films.reset()
     breakers?.reset()
     cascade.reset()
+    jetFoam.reset()
     haze.reset()
     air.reset()
     random = rng(1234)
@@ -1944,6 +1954,10 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
   }
   return {
     waterScene,
+    jetFoam,
+    inspectFalls(t, lens) {
+      cascade.inspect(t, lens, simulate, jetFoam)
+    },
     adaptive,
     backgroundCopy: copy,
     surfaceMaterial: plane.material,
