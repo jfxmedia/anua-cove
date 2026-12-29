@@ -1,4 +1,5 @@
 import { clamp, smooth } from './coast.js'
+import { constrainRange } from './grackle-range.js'
 
 const mix = (a, b, t) => a + (b - a) * t
 export const angle = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
@@ -8,15 +9,16 @@ export const inCove = (x, z, margin = 0) => Math.hypot(x + 4.25, z - 2.25) <= 6.
 export const supportAt = (site, t) => (site.sample ? site.sample(t) : site)
 
 // A cubic lets a bird bank one way on departure and the other on approach.
-// Its convex hull stays on the beach even when the destination frond moves.
-function bend(from, to, part, offset, side) {
+// Keep the convex hull inside the selected habitat, including on detours.
+function bend(from, to, part, offset, side, radius) {
   const x = mix(from.x, to.x, part) + offset * Math.cos(side)
   const z = mix(from.z, to.z, part) - offset * Math.sin(side)
-  return controlPoint(x, z)
+  return controlPoint(x, z, radius)
 }
 
-function controlPoint(x, z) {
-  const k = 6.7 / Math.max(6.7, Math.hypot(x + 4.25, z - 2.25))
+function controlPoint(x, z, radius) {
+  if (radius > 6.7) ({ x, z } = constrainRange(x, z))
+  const k = radius / Math.max(radius, Math.hypot(x + 4.25, z - 2.25))
   return { x: -4.25 + k * (x + 4.25), z: 2.25 + k * (z - 2.25) }
 }
 
@@ -34,7 +36,7 @@ function route(from, a, b, to, s) {
 
 // Approach the exposed side of the crown. Project the last control point
 // outward to avoid flying through the fruit and trunk to reach the rib.
-function outsideCrown(p, site) {
+function outsideCrown(p, site, radius) {
   if (!site?.crown) return
   const { x, z } = site.crown
   const dx = site.x - x,
@@ -42,22 +44,22 @@ function outsideCrown(p, site) {
   const dot = (p.x - site.x) * dx + (p.z - site.z) * dz
   if (dot >= 0) return
   const shift = -dot / Math.max(0.01, dx * dx + dz * dz)
-  Object.assign(p, controlPoint(p.x + shift * dx, p.z + shift * dz))
+  Object.assign(p, controlPoint(p.x + shift * dx, p.z + shift * dz, radius))
 }
 
 // On escape the direct line to a high palm can still pass through the
 // walker before the bird gains height. Try both shoulders, keeping the
 // first curve when it already has room.
-function clearWalker(from, a, b, to, player, bearing) {
+function clearWalker(from, a, b, to, player, bearing, radius) {
   if (!player) return
   const ceiling = player.y ?? 2
   if (Math.min(from.y, to.y) > ceiling + 0.4) return
   const room = Math.min(0.82, 0.86 * distance(from, player))
   let best = -1
   for (const offset of [0, 1.85, -1.85, 3, -3]) {
-    const start = offset ? bend(from, to, 0.19, offset, bearing) : a
-    const end = offset ? bend(from, to, 0.71, offset * 0.66, bearing) : b
-    if (offset) outsideCrown(end, to)
+    const start = offset ? bend(from, to, 0.19, offset, bearing, radius) : a
+    const end = offset ? bend(from, to, 0.71, offset * 0.66, bearing, radius) : b
+    if (offset) outsideCrown(end, to, radius)
     let gap = Infinity
     for (let i = 1; i < 32; i++) {
       const s = i / 32
@@ -73,7 +75,68 @@ function clearWalker(from, a, b, to, player, bearing) {
   }
 }
 
-export function planFlight(bird, to, player) {
+// Integrate a short acceleration from toe-off and a flare to rest. Long
+// crossings spend the extra time at cruise instead of accelerating throughout.
+function progress(t, air, diverted) {
+  const launch = Math.min(0.42, air * 0.4)
+  const flare = Math.min(0.48, air * 0.45)
+  const ramp = diverted ? 0 : 0.32
+  const advance = t - ramp * launch + (ramp * Math.max(0, launch - t) ** 2) / launch
+  const slow = (0.5 * Math.max(0, flare - (air - t)) ** 2) / flare
+  return clamp((advance - slow) / (air - ramp * launch - 0.5 * flare))
+}
+
+// A steep descent needs only one brief tuck. On level crossings vary
+// the burst lengths and time spent folded, leaving room to launch and flare.
+function bouts(air, d, climb, rate, random) {
+  if (climb >= Math.max(1.4, 0.11 * d)) return []
+  const span = climb < -0.45 * d ? Math.min(0.74, air - 0.28) : air - 0.28
+  const count = Math.max(1, Math.round(span / (0.65 + random() * 0.16)))
+  const period = span / count
+  const first = 0.1 + (air - 0.28 - span) / 2
+  const cycles = []
+  let start = first
+  for (let i = 1; i <= count; i++) {
+    const jitter = i === count ? 0 : 0.07 * Math.sin(rate + i * 2.1)
+    const end = first + (i + jitter) * period
+    const half = (end - start) / 2
+    const coast = Math.min(half * 0.43, 0.126 + 0.023 * Math.sin(rate + (i - 1) * 2.4))
+    cycles.push({ start, end, half, coast })
+    start = end
+  }
+  return cycles
+}
+
+// Each powered bout arrests the previous descent and builds upward speed.
+// Once the wings fold, momentum carries the bird over the crest. Match
+// height and velocity at each handoff and leave both contact poses untouched.
+function boundAt(f, t) {
+  const cycle = f.cycles.find((c) => t >= c.start && t < c.end)
+  if (!cycle) return { lift: 0, fold: 0 }
+  const { start, half, coast } = cycle
+  const offset = Math.abs(t - start - half)
+  const gravity = 8.8
+  const lift =
+    offset <= coast
+      ? 0.5 * gravity * (half * coast - offset ** 2)
+      : (0.5 * gravity * coast * (half - offset) ** 2) / (half - coast)
+  const fold = 1 - smooth(coast - 0.055, coast + 0.035, offset)
+  return { lift, fold }
+}
+
+function obstructed(f, habitat, samples) {
+  if (!habitat.blocked) return false
+  for (let i = 1; i < samples; i++) {
+    const t = (f.air * i) / samples
+    const s = progress(t, f.air, f.diverted)
+    const { x, z } = route(f.from, f.a, f.b, f.to, s)
+    const y = mix(f.from.y, f.to.y, s) + f.rise * Math.sin(Math.PI * s) + boundAt(f, t).lift
+    if (habitat.blocked(x, y + 0.08, z)) return true
+  }
+  return false
+}
+
+export function planFlight(bird, to, player, diverted = false) {
   const from = { ...bird.position },
     d = distance(from, to)
   const climb = to.y - from.y,
@@ -81,52 +144,75 @@ export function planFlight(bird, to, player) {
   const random = bird.motion
   const sign = random() < 0.5 ? -1 : 1
   const width = Math.min(2.35, d * 0.34) * (0.38 + 0.62 * random())
-  const a = bend(from, to, 0.28, width * sign, bearing)
-  const b = bend(from, to, 0.7, width * sign * (random() < 0.68 ? -0.75 : 0.75), bearing)
-  outsideCrown(a, bird.site)
-  outsideCrown(b, to)
-  clearWalker(from, a, b, to, player, bearing)
-
-  // Only the extra arch is constrained, never the height of the destination.
-  // A descending bird leaves its perch with a push and levels off near land.
+  const approach = random() < 0.68 ? -0.75 : 0.75
   const arch = 0.39 + random() * 0.34 + Math.max(0, -climb) * 0.105
-  let rise = arch
-  const samples = Math.max(24, Math.ceil(d * 14))
-  for (let i = 1; i < samples; i++) {
-    const s = smooth(0, 1, i / samples)
-    const { x, z } = route(from, a, b, to, s)
-    const above = bird.habitat.surface(x, z) - mix(from.y, to.y, s)
-    rise = Math.max(rise, above / Math.sin(Math.PI * s) + 0.32)
+  const radius = (bird.habitat.range || 6.8) - 0.1
+  const detour = sign * Math.min(3.6, d * 0.4)
+  const bends = bird.habitat.blocked ? [0, -detour, detour] : [0]
+  for (const offset of bends) {
+    // Carry the incoming tangent into a go-around. The second control
+    // still allows a turn to either side of an obstructing trunk.
+    const lead = Math.min(d * 0.35, bird.speed * 0.48)
+    const a = diverted
+      ? controlPoint(from.x + Math.sin(bird.yaw) * lead, from.z + Math.cos(bird.yaw) * lead, radius)
+      : bend(from, to, 0.28, offset || width * sign, bearing, radius)
+    const b = bend(from, to, 0.7, offset || width * sign * approach, bearing, radius)
+    outsideCrown(a, bird.site, radius)
+    outsideCrown(b, to, radius)
+    clearWalker(from, a, b, to, player, bearing, radius)
+
+    // The terrain arch is a lower bound. Every coast adds height above it.
+    const length = (distance(from, a) + distance(a, b) + distance(b, to) + d) * 0.5
+    const samples = Math.max(24, Math.ceil(length * 14))
+    let rise = arch
+    for (let i = 1; i < samples; i++) {
+      const s = smooth(0, 1, i / samples)
+      const { x, z } = route(from, a, b, to, s)
+      const above = bird.habitat.surface(x, z) - mix(from.y, to.y, s)
+      rise = Math.max(rise, above / Math.sin(Math.PI * s) + 0.32)
+      if (rise > 3.5) break
+    }
+    if (rise > 3.5) continue
+    const cruise = 6.7 + random() + 1.7 * smooth(6, 15, d)
+    // Tangents redirected around two crowns can make the middle of
+    // the cubic much faster than its average. Limit that peak as well.
+    const middle = 0.75 * Math.hypot(to.x - from.x + b.x - a.x, to.z - from.z + b.z - a.z)
+    const duration = Math.max(
+      middle / 11.5 + 0.45,
+      0.69,
+      length / cruise + 0.31 + 0.14 * smooth(6, 15, d),
+      rise / 2.6 + 0.35,
+      Math.abs(climb) / (climb > 0 ? 4.1 : 5.3) + 0.34,
+    )
+    // Allow a quick pivot before the feet leave the support on reversals.
+    const turn = angle(bird.yaw, heading(from, a))
+    const crouch = 0.065 + random() * 0.035
+    const push = diverted ? 0 : Math.max(crouch, Math.abs(turn) / 15)
+    const air = duration - crouch
+    const rate = 8.1 + random() * 1.65
+    const cycles = duration > 1 ? bouts(air, d, climb, rate, random) : []
+    const f = {
+      from,
+      to,
+      a,
+      b,
+      rise,
+      air,
+      rate,
+      cycles,
+      duration: air + push,
+      diverted,
+      source: bird.site,
+      yaw: bird.yaw,
+      turn,
+      push,
+      crouch,
+      facing: 0,
+      nextLook: 0,
+    }
+    if (!obstructed(f, bird.habitat, samples)) return f
   }
-  if (rise > 3.5) return null
-  const length = (distance(from, a) + distance(a, b) + distance(b, to) + d) * 0.5
-  const duration = Math.max(
-    0.69,
-    length / (6.7 + random()) + 0.31,
-    rise / 2.6 + 0.35,
-    Math.abs(climb) / (climb > 0 ? 4.1 : 5.3) + 0.34,
-  )
-  // Allow a quick pivot before the feet leave the support on reversals.
-  const turn = angle(bird.yaw, heading(from, a))
-  const crouch = 0.065 + random() * 0.035
-  const push = Math.max(crouch, Math.abs(turn) / 15)
-  return {
-    from,
-    to,
-    a,
-    b,
-    rise,
-    duration: duration + push - crouch,
-    source: bird.site,
-    yaw: bird.yaw,
-    turn,
-    push,
-    crouch,
-    rate: 8.1 + random() * 1.65,
-    coast: duration > 1 && climb < 1.4 ? 0.41 + random() * 0.18 : 0,
-    facing: 0,
-    nextLook: 0,
-  }
+  return null
 }
 
 export function fly(bird, dt, t) {
@@ -134,10 +220,11 @@ export function fly(bird, dt, t) {
   const { from, to, a, b, rise, duration, push } = f
   const target = supportAt(to, t)
   const p = bird.position
-  const u = clamp((bird.age - push) / (duration - push))
+  const elapsed = clamp(bird.age - push, 0, f.air)
   const first = f.source?.sample && bird.age < push + 0.14 ? supportAt(f.source, t) : from
   f.grip = bird.age < push + 0.08 ? (f.source?.sample ? first : f.source) : target
-  if (u === 0) {
+  if (elapsed === 0 && f.diverted) return false
+  if (elapsed === 0) {
     Object.assign(p, { x: first.x, y: first.y, z: first.z })
     bird.speed = 0
     bird.turnBy(angle(bird.yaw, f.yaw + f.turn * smooth(0, push, bird.age)))
@@ -145,8 +232,7 @@ export function fly(bird, dt, t) {
     return false
   }
 
-  // Nonzero velocity at toe-off, then accelerate, coast and flare.
-  const s = u * (0.46 + u * (2.08 - 1.54 * u))
+  const s = progress(elapsed, f.air, f.diverted)
   const start = f.source?.sample
     ? {
         x: mix(first.x, from.x, smooth(0, 0.14, bird.age - push)),
@@ -158,12 +244,12 @@ export function fly(bird, dt, t) {
   const envelope = Math.sin(Math.PI * s)
   const remaining = duration - bird.age
   const brake = 1 - smooth(0.035, 0.26, remaining)
-  // A short folded interval between powered bouts on level or downhill flights.
-  bird.bound = f.coast ? 1 - smooth(0.035, 0.12, Math.abs(u - f.coast) * duration) : 0
+  const { lift, fold } = boundAt(f, elapsed)
+  bird.bound = fold
   const rate = f.rate + 2.1 * (1 - smooth(0, 0.18, bird.age - push)) + 1.25 * brake
   bird.phase += 2 * Math.PI * dt * rate * (1 - 0.95 * bird.bound)
-  const heave = 0.004 * Math.sin(bird.phase - 0.8) * (1 - bird.bound)
-  const y = mix(start.y, target.y, s) + envelope * (rise + heave)
+  const heave = -0.004 * Math.sin(bird.phase) * (1 - bird.bound)
+  const y = mix(start.y, target.y, s) + envelope * (rise + heave) + lift
   const step = distance(p, q)
   // Use the tangent for the head lead, not the wind velocity of the perch.
   const next = route(start, a, b, target, Math.min(1, s + 0.08))
@@ -195,5 +281,5 @@ export function fly(bird, dt, t) {
   bird.pitch = mix(bird.pitch, mix(slope, -0.36, brake), 0.24)
   bird.speed = step / dt
   Object.assign(p, { x: q.x, y, z: q.z })
-  return u >= 1
+  return bird.age >= duration
 }

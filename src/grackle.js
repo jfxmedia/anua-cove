@@ -181,7 +181,7 @@ function vane(steps, length, color, sheen, sample) {
 }
 
 // The shaft bows towards the narrow leading vane and twists toward the tip.
-function feather(a, b, width, color, sheen, sweep = 0) {
+function feather(a, b, width, color, sheen, sweep = 0, shaft) {
   const along = b.clone().sub(a)
   const side = V(-along.z, 0, along.x).normalize()
   return vane(8, along.length(), color, sheen, (t, j) => {
@@ -190,6 +190,7 @@ function feather(a, b, width, color, sheen, sweep = 0) {
     const p = a.clone().lerp(b, t)
     p.addScaledVector(side, j * w * (1 - j * sweep) + sweep * width * arch * 0.78)
     p.y += width * (0.21 - 0.17 * Math.abs(j) + 0.43 * j * sweep * (t - 0.25)) * arch
+    if (!j) shaft?.push(p)
     return p
   })
 }
@@ -394,10 +395,10 @@ function makeWing(body, m, s) {
   const arm = contour(
     [
       [-9, 0, 0, 0],
-      [-3, 14, -9, 8],
-      [6, 21, -11, 10],
-      [18, 23, -10, 11],
-      [30, 19, -8, 9],
+      [-3, 11, -9, 8],
+      [6, 16, -11, 10],
+      [18, 17, -10, 11],
+      [30, 15, -8, 9],
       [38, 14, -5, 6],
       [44, 0, 0, 0],
     ],
@@ -406,17 +407,20 @@ function makeWing(body, m, s) {
     12,
   )
   arm.rotateY((s * Math.PI) / 2).translate(0, 0, -0.011)
-  const scapulars = [arm]
+  // Lay the scapulars back along the folded arm. Keep the centreline of
+  // the uppermost feather for the bill to follow as this shoulder moves.
+  const scapulars = [arm],
+    shaft = []
   for (let i = 0; i < 6; i++) {
-    const x = s * (0.001 + 0.0058 * i)
     scapulars.push(
       feather(
-        V(x, 0.006, 0.001),
-        V(x + s * 0.008, 0.002, -0.049 + 0.0018 * i),
+        V(s * 0.004, 0.007, -0.029 + i * 0.006),
+        V(s * (0.037 + i * 0.001), 0.004, -0.038 + i * 0.0069),
         0.0073,
         back,
         0.72,
         s * 0.12,
+        i === 0 ? shaft : undefined,
       ),
     )
   }
@@ -494,7 +498,7 @@ function makeWing(body, m, s) {
       ),
     )
   mesh(vanes, m, tail, 'Tail')
-  return { s, shoulder, elbow, wrist, tail }
+  return { s, shoulder, elbow, wrist, tail, shaft }
 }
 
 const upper = 0.04,
@@ -612,11 +616,54 @@ export function grackleRig(world, u, perches = []) {
   const gaze = new T.Euler(0, 0, 0, 'YXZ')
   const sight = new T.Quaternion()
   const correction = new T.Vector3()
+  // Groom a raised shoulder by drawing the closed bill out along the
+  // shaft. Lift and open it during recovery. For sleep, nestle the bill
+  // just inside the same feather layer and keep both feet gripping.
+  const target = new T.Vector3()
+  function reachShoulder(side, weight, rest, age) {
+    const { shoulder, shaft } = wings[side === 1 ? 1 : 0]
+    const cycle = age * 14.6 + 0.56 * Math.sin(5 * age)
+    const pull = 0.5 - 0.5 * Math.cos(cycle)
+    const lift = Math.max(0, -Math.sin(cycle))
+    const groom = weight * (1 - rest)
+    shoulder.rotation.z -= side * (0.14 + 0.032 * lift) * groom
+    // Choose a point between neighbouring vertices on the moving shaft.
+    const t = mixAngle(0.24 + 0.63 * pull, 0.64, rest) * (shaft.length - 1)
+    const i = Math.floor(t)
+    target
+      .lerpVectors(shaft[i], shaft[i + 1], t - i)
+      .applyQuaternion(shoulder.quaternion)
+      .add(shoulder.position)
+    target.y += 0.009 * lift * (1 - rest) - 0.0105 * rest
+    target.x -= side * 0.003 * rest
+
+    const pitch = 0.44 - 0.02 * rest - 0.06 * lift * (1 - rest)
+    const yaw = side * (2.83 + 0.036 * rest)
+    const roll = -side * (0.36 + 0.17 * rest)
+    sight.setFromEuler(gaze.set(pitch, yaw, roll))
+    correction.set(0, -0.006, 0.05).applyQuaternion(sight)
+    head.position.lerp(target.sub(correction), weight)
+    // Pass above the folded wing on the way in and out. Interpolate the
+    // yaw explicitly so an opposite glance cannot send the bill through
+    // the back of the neck on the shortest quaternion arc.
+    const arc = 4 * weight * (1 - weight)
+    head.position.y += 0.006 * arc
+    gaze.setFromQuaternion(head.quaternion)
+    gaze.x = mixAngle(gaze.x, pitch, weight) - 0.19 * arc
+    gaze.y = mixAngle(gaze.y, yaw, weight)
+    gaze.z = mixAngle(gaze.z, roll, weight)
+    head.quaternion.setFromEuler(gaze)
+    jaw.rotation.x = mixAngle(jaw.rotation.x, (0.025 + 0.13 * lift) * (1 - rest), weight)
+  }
+
   function pose(b) {
     const flying = b.state === 'flight'
     const push = flying ? (b.flight.push ?? 0) : 0
-    const inAir = b.age - push
+    const inAir = b.age - push + (flying && b.flight.diverted ? 0.2 : 0)
     const release = push ? 1 - smooth(0, b.flight.crouch, b.age) : 0
+    const preen = release ? release * (b.flight.preen ?? 0) : (b.preen ?? 0)
+    const restWeight = smooth(0, 1, b.sleep) * (flying ? release : 1)
+    const grooming = Math.abs(preen) * (1 - restWeight)
     const puff = release ? release * b.flight.display : b.display
     const flick = release ? release * b.flight.flick : b.flick
     const bite = release ? release * b.flight.bite : b.bite
@@ -673,13 +720,19 @@ export function grackleRig(world, u, perches = []) {
           0.014,
         )
       : 0
-    const crouch = 0.013 * load + 0.01 * compression + 0.006 * b.hopLift + 0.004 * bite
+    const crouch =
+      0.013 * load +
+      0.01 * compression +
+      0.006 * b.hopLift +
+      0.004 * bite +
+      0.005 * grooming +
+      0.016 * restWeight
     const breath = 0.00085 * Math.sin((b.time ?? 0) * 5.2) * (1 - dip) * (1 - spread)
     body.position.y = 0.085 + bob + dip * (slope - 0.014) - crouch + breath
     body.rotation.set(
       b.pitch + 0.92 * dip + 0.14 * load + 0.085 * vigor + 0.14 * puff + 0.32 * bite - 0.13 * swallow,
       0,
-      b.bank - balance,
+      b.bank - balance - 0.066 * preen * (1 - restWeight),
     )
     // One hold and thrust per footfall. During the hold the neck gives
     // up exactly the distance the feet have carried the body. The shorter
@@ -738,8 +791,12 @@ export function grackleRig(world, u, perches = []) {
     }
     jaw.rotation.x =
       0.18 * gape + 0.11 * 4 * dip * (1 - dip) + puff * (0.16 + 0.08 * Math.sin(b.age * 26))
-    express(b.blink, puff, b.sleep > 0 || (b.night && b.site?.type === 'palm'))
     poseWings(wings, { phase, spread, tuck, brake, bank: b.bank, bound: b.bound })
+    if (grooming || restWeight) {
+      const side = preen < 0 ? -1 : 1
+      reachShoulder(side, grooming + restWeight, restWeight, b.age + (release ? b.flight.age : 0))
+    }
+    express(b.blink, puff + 0.34 * restWeight, b.sleep > 0 || (b.night && b.site?.type === 'palm'))
     for (const { s, tail } of wings) {
       // Raise and fan the tail for a display, cup it in flight and steer into turns.
       tail.rotation.set(
@@ -750,6 +807,7 @@ export function grackleRig(world, u, perches = []) {
           0.15 * brake +
           0.57 * puff +
           0.22 * flick +
+          0.09 * restWeight +
           0.075 * vigor * Math.sin(gait * Math.PI * 4),
         -s * (0.045 * brake + 0.12 * puff) - 0.22 * b.bank,
         s * (0.08 + 0.51 * spread),
@@ -845,16 +903,16 @@ function seaGrapes(site, world, m) {
   return { site, berry }
 }
 
-export function createShoreBird(world, u, colliders, branches, swash) {
-  const habitat = birdHabitat(colliders, branches),
+export function createShoreBird(world, u, colliders, branches, swash, trunks) {
+  const habitat = birdHabitat(colliders, branches, undefined, { trunks }),
     brain = new ShoreBird(habitat, (x, z, t) => swash.level(x, z, t))
   const rig = grackleRig(world, u, habitat.perches)
   rig.pose(brain)
   return {
     brain,
     rig,
-    step(time, player) {
-      brain.advance(time, player, u.solar?.value.y < 0)
+    step(time, player, hour) {
+      brain.advance(time, player, u.solar?.value.y < 0, hour)
       rig.pose(brain)
     },
     reset() {
