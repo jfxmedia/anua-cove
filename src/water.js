@@ -385,7 +385,7 @@ void main(){
  float liveBreak=breakerStrength(vec3(crest,pulse),waterDepth,crest-waterDepth);
  float breaking=max(transported.b*validFlow,liveBreak);
  float channel=channelMix(p);
- float upstream=upperWeight(p);
+ float upstream=channel*smoothstep(16.4,17.5,p.y);
  if(upstream>0.)velocity=mix(velocity,creekFlow(p),upstream);
  // Only nearby shallows need the two transported fields. Filter the last
  // metre well inside the tile, including when a camera follows from behind.

@@ -443,30 +443,28 @@ vec2 windowUV(vec2 xy){
 ${islandWaveGLSL(prepared)}
 
 const vec2 springOrigin=${vector(channelBounds.left, channelBounds.south)};
-float upperWeight(vec2 p){
- if(!inCreekChart(p))return 0.;
- return creekCell(p).r>0.?smoothstep(16.4,17.5,p.y):0.;
-}
 float channelMix(vec2 p){
- // Beyond the join, only a populated creek cell uses the upper codec.
- // The lower survey also has dry cells here with a different height bias.
- if(p.y>=17.5)return upperWeight(p);
- if(upperWeight(p)>0.)return 1.;
+ // The complete join lies within the fully weighted lower survey.
+ // Above it the channel mask must exclude dry banks and the east coast.
+ if(p.y>=17.5){
+   if(!inCreekChart(p))return 0.;
+   return creekCell(p).r>0.?1.:0.;
+ }
  vec2 a=p-springOrigin,b=${vector(channelBounds.width, channelBounds.span)}-a;
  return smoothstep(-4.48,-1.3,p.y+3.*smoothstep(8.15,13.,p.x))*smoothstep(.0,1.18,min(min(a.x,b.x),b.y));
 }
 vec4 springAt(vec2 p){
- if(inCreekChart(p) && p.y>=17.5){
-   vec4 chart=creekCell(p);
-   if(chart.r>0.)return vec4(chart.rg,1.,chart.a);
- }
+ // channelMix already chose the codec. Select one address before sampling.
  vec2 dims=vec2(textureSize(poolMap,0));
  vec2 at=clamp((p-springOrigin)/${channelBounds.dx},vec2(.5),vec2(springWidth-.5,springHeight-.5));
- return textureLod(poolMap,(at+vec2(dims.x-springWidth,0.))/dims,0.);
+ at=p.y>=17.5?creekTexel(p):at+vec2(dims.x-springWidth,0.);
+ vec4 cell=textureLod(poolMap,at/dims,0.);
+ if(p.y>=17.5)cell.b=1.;
+ return cell;
 }
 float channelLevel(vec2 p,vec4 cell,float height){
- if(!inCreekChart(p))return height;
  if(p.y>=17.5)return creekHeight(cell,p);
+ if(p.y<=16.4)return height;
  vec4 chart=creekCell(p);
  return chart.r>0.?mix(height,creekHeight(chart,p),smoothstep(16.4,17.5,p.y)):height;
 }

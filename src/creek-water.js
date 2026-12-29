@@ -161,9 +161,11 @@ export const creekGLSL = `
 bool inCreekChart(vec2 p){
  return p.y>16.4 && p.y<68. && p.x>3.16 && p.x<47.84;
 }
+vec2 creekTexel(vec2 p){
+ return (p-vec2(${x0}.,${z0}.))*${ppm}+vec2(0.,${top}.);
+}
 vec4 creekCell(vec2 p){
- vec2 at=(p-vec2(${x0}.,${z0}.))*${ppm};
- return textureLod(poolMap,(at+vec2(0.,${top}.))/vec2(textureSize(poolMap,0)),0.);
+ return textureLod(poolMap,creekTexel(p)/vec2(textureSize(poolMap,0)),0.);
 }
 float creekHeight(vec4 cell,vec2 p){
  float h=dot(cell.rg,vec2(65280.,255.))/8192.;

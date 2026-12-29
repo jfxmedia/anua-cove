@@ -82,7 +82,7 @@ void main(){
  vec2 slope=lensSlope(p-.076*wake.xy,gradient,column,t);
  float creek=channelMix(p);
  if(creek>.0){
-   float chop=upperWeight(p)>0.?.13:.48;
+   float chop=mix(.48,.13,smoothstep(16.4,17.5,p.y));
    slope=mix(slope,gradient+chop*windSlope(p,t),creek*springAt(p).b*.81);
  }
  slope+=secondary.xy*surface;
