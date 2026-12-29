@@ -8,6 +8,21 @@ import { faceScale } from './swash-roller.js'
 // toward taller foam. Only the lee side gets the extra shelter. The
 // projected beach shadow already handles most of the direct bed light.
 export const filmShadeGLSL = `
+// Keep hemispherical sky and directional light separate. A steep
+// wall can hide the sun while still seeing much of the sky. Several
+// layers of bubbles scatter light into the lee of a packed fold.
+vec2 foamFacet(float shape,float facing,float slope2,float web,float backing){
+ float occlusion=shape*slope2*(.21+.38*web);
+ float beam=1.+shape*.92*facing-occlusion;
+ return vec2(1.-.36*occlusion,mix(max(.24,beam),1.,.38*backing));
+}
+// The rounded lip and the resolved slope describe the same turn at
+// different scales. Blend their lighting across the last few mm.
+vec2 lipLight(vec2 facet,float foot,float face,float crown,float sunward){
+ float beam=mix(.38,.94,smoothstep(-.55,.55,sunward));
+ vec2 light=mix(facet,vec2(.94,beam),face);
+ return light*vec2(1.-.08*foot,1.-.15*foot+.10*crown);
+}
 // A rock clips both layers. On a retreating sheet the signed wet
 // crossing still seats the bubbles, but the bed fade belongs to the
 // water alone. Never use wall opacity as a second water mask.

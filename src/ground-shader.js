@@ -374,7 +374,8 @@ export const groundShader = `
     film=max(film,.74*intact);
     float fine=rim*(.08+.19*strand.g);
     float coverage=max(fine,bubbleWall(bead)*(.75+.25*rim))*intact;
-    base=mix(base*(1.-.18*intact),vec3(.74,.81,.79),coverage);
+    // Only the surviving walls shade the grain inside a thin dome.
+    base=mix(base*(1.-.18*coverage),vec3(.74,.81,.79),coverage);
   }
   ao=(1.-coast.b*.76)*(1.-soil*.3)*(1.-.09*micro-.17*print.r);
   float soleMask=max(soleShade(pos,soles.xy,heels[0]),soleShade(pos,soles.zw,heels[1]));
