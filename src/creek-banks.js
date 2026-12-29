@@ -1,6 +1,7 @@
 import { creekAt, creekPath, falls, pool } from './jungle-creek.js'
 import { nearestTrail } from './mountain.js'
 import { land, rng } from './coast.js'
+import { understoryPlant } from './trail-plants.js'
 import { floorSample } from './trail-floor.js'
 import { rockShape } from './rock-shape.js'
 
@@ -17,7 +18,7 @@ function banks(random, gap, visit) {
   for (let i = 1; i < creekPath.length; i++) {
     const p = creekPath[i], q = creekPath[i - 1]
     const dx = p.x - q.x, dz = p.z - q.z, step = hypot(dx, dz)
-    if (p.s < next || !step || p.z < 19 || hypot(pool.x - p.x, pool.z - p.z) < pool.rx) continue
+    if (p.s < next || !step || p.z < 17.6 || hypot(pool.x - p.x, pool.z - p.z) < pool.rx) continue
     next = p.s + gap * (1 + 1.4 * random())
     const side = random() < 0.5 ? -1 : 1
     const nx = -side * dz / step, nz = side * dx / step
@@ -70,7 +71,9 @@ export function creekStones(env) {
       const X = x + across * nx + along * nz, Z = z + across * nz - along * nx
       const site = creekAt(X, Z)
       if ((nearestTrail(X, Z)?.distance ?? 6) < 1.2) continue
-      if (!site || site.bank < -0.94 || site.bank > 0.6 || (X > falls.x - 1.35 && basin)) continue
+      if (Z < 17.3 || !site || site.bank < -0.94 || site.bank > 0.6 || (X > falls.x - 1.35 && basin)) continue
+      // Keep the shallow entrance on the lower side of the pool open.
+      if (X < pool.x - pool.rx + 1.4 && Math.abs(Z - pool.z) < 1.3) continue
       const rock = !j && site.bank > -0.21
       const size = rock ? (basin ? 1.1 : 0.5) * (0.65 + random()) : 0.05 + random() ** 3 * 0.25
       const id = rock ? (random() < 0.6 ? 'reef' : 'shard') : 'pebble'
@@ -80,16 +83,16 @@ export function creekStones(env) {
   })
 }
 
-export function creekPlants(env, mesh, material) {
+export function creekPlants(env) {
   const random = rng(88574)
   function clump(x, z, scale, id) {
     const site = creekAt(x, z)
     if ((nearestTrail(x, z)?.distance ?? 6) < 1.25) return
-    if (!site || site.bank < 0.14 || site.bank > 2.3) return
+    if (z < 17.3 || !site || site.bank < 0.14 || site.bank > 2.3) return
     const y = ground(env, x, z)
-    if (y < site.level + 0.045 || env.colliders.some(o => o.creek && o.shape.height(x, z) > y)) return
+    if (y < site.level + 0.045 || env.colliders.some(o => o.shape?.height(x, z) > y)) return
     const tone = 0.72 + 0.4 * random()
-    env.batch(mesh(id, x), material(id), x, y - 0.053, z,
+    env.batch(...understoryPlant(env, id), x, y - 0.053, z,
       scale, scale * (0.81 + 0.28 * random()), scale, random() * 6.28,
       [tone * 0.85, tone, tone * 0.72], true, true)
   }

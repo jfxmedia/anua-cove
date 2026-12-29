@@ -514,6 +514,15 @@ export function placements() {
     ['shard', 12.89, -1.78, 0.71, -0.55, 0.09],
     ['reef', 13.63, -3.54, 0.82, 0.42, 0.23],
   )
-  for (const p of palms) [p[0], p[1]] = bankSite(p[0], p[1], .46)
+  for (const p of palms) {
+    let [x, z] = bankSite(p[0], p[1], .46)
+    if (x === p[0] && z === p[1]) continue
+    // A transplanted palm needs a dry footing beyond the bank limestone.
+    if (rocks.some(([, a, b, size]) => Math.hypot(x - a, z - b) < .5 * size + .18))
+      [x, z] = bankSite(p[0], p[1], 1.64)
+    p.survey = { x: p[0], z: p[1] }
+    p[0] = x
+    p[1] = z
+  }
   return { rocks, palms }
 }

@@ -5,12 +5,12 @@ import { markAtlas } from './shore-atlas.js'
 // Between the coast surveys and the return films. The second, half-scale
 // chart keeps the steady current distinct from particle and wave velocity.
 export const creekTop = 576
-const x0 = 3, z0 = 16, ppm = 6.4, top = creekTop, w = 288, h = 336
+const x0 = 3, z0 = 16, ppm = 6.4, top = creekTop, w = 112, h = 80
 export const creekRows = top + h
 const dx = 1 / ppm
 const { max, min, floor, sin, exp, abs } = Math
 const pixel = (x, z) => floor((x - x0) * ppm) + w * floor((z - z0) * ppm)
-const west = 31, south = 54, width = 14, span = 12
+const west = 6, south = 18, width = 10, span = 8
 const left = floor((west - x0) * ppm), bottom = floor((south - z0) * ppm)
 let chart
 function survey() {
@@ -120,7 +120,7 @@ export function creekWater(atlas) {
     publish()
   }
   function advance(t, player) {
-    if (!player || (player.x - pool.x) ** 2 + (player.z - pool.z) ** 2 > 32 ** 2) return
+    if (!player || (player.x - pool.x) ** 2 + (player.z - pool.z) ** 2 > 16 ** 2) return
     const tick = floor(t / dt + 1e-6)
     if (tick < last || tick - last > 8) reset()
     if (tick === last) return
@@ -159,7 +159,7 @@ export function creekWater(atlas) {
 // resting column for refracted light and wake propagation, alpha holds air.
 export const creekGLSL = `
 bool inCreekChart(vec2 p){
- return p.y>16.4 && p.y<68. && p.x>3.16 && p.x<47.84;
+ return p.y>16.4 && p.y<${z0 + h * dx - dx} && p.x>${x0 + dx} && p.x<${x0 + w * dx - dx};
 }
 vec2 creekTexel(vec2 p){
  return (p-vec2(${x0}.,${z0}.))*${ppm}+vec2(0.,${top}.);
@@ -169,7 +169,7 @@ vec4 creekCell(vec2 p){
 }
 float creekHeight(vec4 cell,vec2 p){
  float h=dot(cell.rg,vec2(65280.,255.))/8192.;
- float run=p.x-${falls.x}.;
+ float run=p.x-${falls.x};
  if(abs(run)<.2 && abs(p.y-${falls.z}.)<1.)h=${falls.y}+(run<0.?0.:${falls.drop}+.058*run);
  return h;
 }

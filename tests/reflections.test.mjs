@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { falls, pool } from '../src/jungle-creek.js'
 import { PerspectiveCamera } from 'three'
 import { mirrorHeight, mirrorVisibility, reflectionGLSL } from '../src/reflection.js'
 import { head, section } from '../src/spring-layout.js'
@@ -31,12 +32,12 @@ test('moving across the curved banks never jumps the reflected camera to sea lev
 test('the sea-level depth hint cannot hide reflections on the raised jungle pool', () => {
   const lens = new PerspectiveCamera()
   const visibility = mirrorVisibility(() => ({ sample() { assert.fail('sea probe in pool view') } }))
-  lens.position.set(33, 5.6, 60)
-  lens.lookAt(44, 4.25, 60)
+  lens.position.set(pool.x, 3.2, pool.z)
+  lens.lookAt(falls.x, falls.y + falls.drop, falls.z)
   lens.updateMatrixWorld()
   visibility.sample(lens, 0)
   assert.equal(visibility.hidden(lens, .1, true), false)
-  assert.equal(mirrorHeight(38.4, 60), 4.25)
+  assert.equal(mirrorHeight(pool.x, pool.z), falls.y)
 })
 
 test('shallow mirror confidence reuses both existing reads and keeps the ground path and border intact', async () => {

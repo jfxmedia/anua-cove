@@ -1,6 +1,5 @@
 import { creekAt } from './jungle-creek.js'
 import { bankSite } from './creek-site.js'
-import { creekPlants } from './creek-banks.js'
 // Rebuild the seeded v0.116 mountain forest. Maintain independent streams for layout, growth and detail.
 import { Vector3 } from 'three'
 import { crestScale } from './ridge-trees.js'
@@ -12,10 +11,10 @@ import { trunk } from './collisions.js'
 import { epiphytes } from './epiphytes.js'
 import { thicket } from './thicket.js'
 import { sedges, floorDetails } from './understory.js'
-import { plantSize, frondVariant } from './fronds.js'
+import { plantSize } from './fronds.js'
 import { onTree } from './lianas.js'
 import { route, nearestTrail } from './mountain.js'
-import { aroid, heliconia, understorySpecies, monstera } from './trail-plants.js'
+import { understoryPlant, understorySpecies, monstera } from './trail-plants.js'
 import { figOrchard } from './figs.js'
 import { ramones } from './ramon.js'
 import { dunes } from './dunes.js'
@@ -150,22 +149,9 @@ export function easternForest(env, stampCrown) {
     quequeste: 0,
     heliconia: 0,
   }
-  function plantMesh(species, x) {
-    const variant = x > 105 ? Math.floor(4 * variation()) : 0
-    if (species === 'quequeste' || species === 'heliconia') {
-      const Y = species + '-' + variant
-      stats[species]++
-      env.meshes[Y] ??= species === 'quequeste' ? aroid(false, variant) : heliconia(variant)
-      return Y
-    }
-    return frondVariant(env.meshes, species, variant)
-  }
-  function plantMaterial(species) {
-    const flags = ['DOUBLE', 'FOLIAGE', 'SOFT']
-    if (species === 'quequeste' || species === 'heliconia') {
-      flags.push('LOCAL_COLOR')
-    }
-    return species === 'heliconia' ? material('musa', [...flags, 'MUSA']) : material(species, flags)
+  function plant(species, x) {
+    if (species in stats) stats[species]++
+    return understoryPlant(env, species, x > 105 ? Math.floor(4 * variation()) : 0)
   }
   function tint(x, rgb) {
     if (x <= 105) return rgb
@@ -259,8 +245,7 @@ export function easternForest(env, stampCrown) {
       ),
       J = 0.85 + detail() * 2.4
     batch(
-      plantMesh(species, x),
-      plantMaterial(species),
+      ...plant(species, x),
       X,
       heightAt(X, Z, altitude) - 0.09,
       Z,
@@ -326,8 +311,7 @@ export function easternForest(env, stampCrown) {
           st = Math.min(V * 1.43, 0.54 + random() * 1.58),
           q = 0.62 + random() * 0.42
         batch(
-          plantMesh(tt, W),
-          plantMaterial(tt),
+          ...plant(tt, W),
           W,
           land(W, Z) - 0.052,
           Z,
@@ -364,7 +348,6 @@ export function easternForest(env, stampCrown) {
       )
     }
   }
-  creekPlants(env, plantMesh, plantMaterial)
   env.flush(26)
   finish('Mountain leaf litter', 16, false)
   for (const [F, R, S] of clearings)

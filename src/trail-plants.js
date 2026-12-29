@@ -4,6 +4,17 @@ import { smooth, rng, land } from './coast.js'
 import { geometry } from './geometry.js'
 import { onTree } from './lianas.js'
 import { nearestTrail } from './mountain.js'
+import { frondVariant } from './fronds.js'
+
+export function understoryPlant({ meshes, material }, species, variant = 0) {
+  const flags = ['DOUBLE', 'FOLIAGE', 'SOFT']
+  if (species !== 'quequeste' && species !== 'heliconia')
+    return [frondVariant(meshes, species, variant), material(species, flags)]
+  const id = species + '-' + variant
+  meshes[id] ??= species === 'quequeste' ? aroid(false, variant) : heliconia(variant)
+  flags.push('LOCAL_COLOR')
+  return [id, species === 'heliconia' ? material('musa', [...flags, 'MUSA']) : material(species, flags)]
+}
 
 // Sweep a tapered petiole into the blade. The narrow stalk stripe must
 // stay separate from the blade UVs even where their geometry meets.

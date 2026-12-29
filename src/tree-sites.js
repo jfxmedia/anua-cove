@@ -19,8 +19,6 @@ export const gumboLimbo = [
   [207, 56.1, 6.2, -1.37],
   [143.2, 66, 6.6, 2.25],
   [90.4, 61.1, 4.9, 1.7],
-  // Reach across the outflow without roofing over the pool centre.
-  [34.4, 64.45, 6.7, -0.85],
 ]
 
 export const trumpetTrees = [
@@ -47,8 +45,6 @@ export const trumpetTrees = [
   [118.6, 57.5, 7.1, 2.15],
   [68.4, 52.7, 5.5, 0.71],
   [38, 55, 6.5, 1.72],
-  [35, 55.4, 5.2, 0.74],
-  [44.5, 56.7, 4.36, 1.93],
 ]
 
 // Low salt-pruned crowns behind the wash line. Keep the sand fan and
