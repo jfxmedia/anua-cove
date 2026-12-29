@@ -50,7 +50,7 @@ Set the clock to **21:00** and look past the western rocks. Watch for small blue
 
 [Compare the renders](docs/spring/compare.html) · [References, tests and adding wet objects](docs/spring/README.md)
 
-From the regular start, turn right along the beach and go past the large boulder. Follow the creek inland. The stream bends left into a swimming pool just beyond the old spring. From that bend it’s 50 feet to the underground source above the [jungle falls](https://anua-cove.jesf777.workers.dev/?start=falls&hour=12). A short spring run spills six feet into a pool deep enough to swim in. Use **Water tests → Jump to → Jungle falls** to start in the shallows. At the outlet, watch foam turn back toward the sea as the larger waves retreat. Use **Water tests → Jump to → Cove** to return to the starting view.
+From the regular start, turn right along the beach and go past the large boulder. Follow the creek inland. The stream bends left into a shallow gravel pool just beyond the old spring. From that bend it’s 50 feet to the underground source above the [jungle falls](https://anua-cove.jesf777.workers.dev/?start=falls&hour=12). A short spring run spills six feet over a narrow lip. Wade across the pool. The water deepens gradually to about one foot under the falls. Use **Water tests → Jump to → Jungle falls** to start in the shallows. At the outlet, watch foam turn back toward the sea as the larger waves retreat. Use **Water tests → Jump to → Cove** to return to the starting view.
 
 ![Two bends across the beach with the sea beyond](docs/spring/creek.png)
 
@@ -228,7 +228,7 @@ The main bundle contains Three.js and the custom passes together. Keeping a sing
 | Files under `src` | Responsibility |
 |---|---|
 | `coast.js`, `geometry.js` | Deterministic metre-based layout, terrain height, glTF loading, mesh levels, instances and terrain generation. Y is up. Negative Z faces the sea. |
-| `jungle-creek.js`, `creek-water.js`, `waterfall.js` | Inland channel, pool waves, falling sheets and spray. |
+| `jungle-creek.js`, `cascade.js`, `creek-water.js`, `waterfall.js` | Inland channel, airborne parcels, pool waves and spray. |
 | `spring-layout.js`, `spring.js`, `stream-life.js` | Bed sections, freshwater inflow, breaking waves over the east shelf, freshwater fraction, bubbles and leaves. |
 | `wet-assets.js`, `rock-outlets.js` | Drainage registry and generated release points for wet props. |
 | `tide-pool.js`, `shallow-water.js`, `foam-trails.js` | Local water levels, momentum and foam transport through the west inlet and sand hollows. |
