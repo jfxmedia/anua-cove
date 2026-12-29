@@ -50,7 +50,7 @@ export function ribRadius(t) {
   return 0.004 + 0.032 * (1 - t) ** 1.35
 }
 
-export function coconut(g, x, y, z, R, near, compact, rand, exposed, onRib) {
+export function coconut(g, x, y, z, R, near, compact, rand, exposed, onFrond) {
   const count = near ? 23 : compact ? 11 : 16,
     offset = rand() * 2 * PI
   // A separate stream for sub-leaf detail keeps the planting survey stable.
@@ -117,7 +117,7 @@ export function coconut(g, x, y, z, R, near, compact, rand, exposed, onRib) {
       }
     }
     if (!individual) {
-      if (!dry) onRib?.(g, first + cols / 2, cols + 1, N)
+      onFrond?.(g, first + cols / 2, cols + 1, N, i + 1, dry)
       continue
     }
     // The lowest skirt is seen edge-on. Give each pinna its own silhouette
@@ -140,8 +140,6 @@ export function coconut(g, x, y, z, R, near, compact, rand, exposed, onRib) {
         )
       }
     }
-    // Vertex zero of each triangular row is the top of the rib.
-    if (!dry) onRib?.(g, first, 4, N)
     const pairs = floor(43 + length * 4)
     for (const side of [-1, 1])
       for (let b = 0; b < pairs; b++) {
@@ -183,6 +181,8 @@ export function coconut(g, x, y, z, R, near, compact, rand, exposed, onRib) {
           }
         }
       }
+    // The first vertex of each triangular row is on top of the rib.
+    onFrond?.(g, first, 4, N, i + 1, dry, pairs)
   }
   const sheath = [1.16, 0.96, 0.91]
   for (let i = 0; i < (close ? 10 : 5); i++) {

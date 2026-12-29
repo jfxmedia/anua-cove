@@ -1,7 +1,9 @@
 import { Float32BufferAttribute, Vector3 } from 'three'
 import { geometry } from './geometry.js'
 import { land, rng, smooth } from './coast.js'
+import { canopyIndex } from './grackle-canopy.js'
 import { inCove } from './grackle-flight.js'
+import { inRange } from './grackle-range.js'
 import { trunk } from './collisions.js'
 import { floorSample } from './trail-floor.js'
 import { gumboLimbo, seaGrapes, trumpetTrees } from './tree-sites.js'
@@ -186,33 +188,68 @@ function branches() {
 // A sea-grape raceme hangs from a leaf axil. Pair a sturdy shoot with a
 // nearby higher leaf socket, leaving the bird facing across the wood.
 // https://ask.ifas.ufl.edu/publication/st175
-function grapeCanopy(sites, shoots, axils) {
-  for (const site of shoots) {
+function grapeCanopy(sites, shoots, axils, parts) {
+  const { clearance, occluded } = canopyIndex(parts)
+  const candidates = []
+  for (const { origin, ...site } of shoots) {
+    candidates.push(site)
     const c = cos(site.yaw), s = sin(site.yaw)
-    for (const p of axils) {
-      const dx = p.x - site.x, dz = p.z - site.z
-      const forward = dx * s + dz * c
-      if (
-        p.y - site.y < 0.14 || p.y - site.y > 0.21 ||
-        Math.abs(Math.abs(forward) - 0.105) > 0.03 ||
-        Math.abs(dx * c - dz * s) > 0.025
-      ) continue
-      if (forward < 0) {
-        site.yaw += PI
-        site.slope *= -1
+    // Try the middle of the grip first, then a step closer to the fork.
+    for (const u of [0, 0.2]) {
+      const radius = site.radius + u * (0.016 - site.radius)
+      const x = site.x + u * (origin.x - site.x), z = site.z + u * (origin.z - site.z)
+      const y = site.y + u * (origin.y + site.radius - site.y)
+      for (const fruit of axils) {
+        const dx = fruit.x - x, dz = fruit.z - z
+        if (fruit.y - y < 0.14 || fruit.y - y > 0.21 || dx * dx + dz * dz > 0.245 ** 2) continue
+        const forward = dx * s + dz * c, side = dx * c - dz * s
+        const sign = forward < 0 ? -1 : 1
+        // A slight turn around a round twig lowers both contact points.
+        const angle = Math.max(-0.6, Math.min(0.6, Math.atan2(side * sign, Math.abs(forward))))
+        const top = y - site.radius + Math.sqrt(radius ** 2 - (0.014 * sin(angle)) ** 2)
+        const yaw = site.yaw + (sign < 0 ? PI : 0) + angle
+        if (Math.abs(dx * cos(yaw) - dz * sin(yaw)) >= 0.02) continue
+        if (Math.hypot(dx - 0.105 * sin(yaw), fruit.y - top - 0.085, dz - 0.105 * cos(yaw)) >= 0.14) continue
+        if (clearance(x, top + 0.09, z, 0, site) < 0.065) continue
+        // The ripe berry hangs below the socket. Check the bill path
+        // against the leaves of the supporting shoot as well.
+        const berry = { x: x + 0.115 * sin(yaw), y: top + 0.086, z: z + 0.115 * cos(yaw) }
+        if (occluded({ x, y: top + 0.1, z }, berry, 0)) continue
+        candidates.push({ ...site, x, y: top, z, yaw, radius, slope: sign * site.slope * cos(angle), fruit })
       }
-      site.fruit = p
-      break
     }
   }
   // Keep the feeding sites and then the highest exposed shoots in each gap.
-  shoots.sort((a, b) => Number(!!b.fruit) - Number(!!a.fruit) || b.y - a.y)
+  candidates.sort((a, b) => Number(!!b.fruit) - Number(!!a.fruit) || b.y - a.y)
   const chosen = []
-  for (const site of shoots) {
-    if (chosen.some(p => Math.hypot(p.x - site.x, p.z - site.z) < 0.35)) continue
+  for (const site of candidates) {
+    if (chosen.some(p => Math.hypot(p.x - site.x, p.z - site.z) < 0.33)) continue
     chosen.push(site)
   }
   sites.push(...chosen)
+}
+
+// Follow the wide shoulders and tip of the existing sea grape blade.
+// Use the same scale and YXZ rotation as the instanced leaf. The radius
+// gives the leathery margins room to flutter without closing all the gaps.
+function grapeLeaf(canopy, crown, frond, geometry, p, a, pitch, length, width) {
+  const v = geometry.attributes.position
+  function at(i) {
+    const x = length * v.getX(i),
+      y = length * v.getY(i),
+      z = width * v.getZ(i)
+    const d = x * cos(pitch) - y * sin(pitch)
+    return {
+      x: p.x + d * cos(a) - z * sin(a),
+      y: p.y + x * sin(pitch) + y * cos(pitch),
+      z: p.z + d * sin(a) + z * cos(a),
+    }
+  }
+  // The third strip spans vertices 5 through 7. The last has no centre.
+  const c = at(11),
+    tip = at(12)
+  for (const key of ['x', 'y', 'z']) c[key] = (c[key] + tip[key]) / 2
+  canopy.push({ a: at(5), b: at(7), c, radius: 0.019, kind: 'leaf', crown, frond })
 }
 
 export function ridgeTrees(env, stampCrown, coveOnly = false) {
@@ -230,12 +267,28 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
     const range = (a, b) => a + random() * (b - a)
     const grape = species === seaGrapes,
       pioneer = species === trumpetTrees
-    const { grow } = grape ? coastal : inland
+    const wood = grape ? coastal : inland
     const base = new Vector3(x, ground(x, z), z)
     const radius = height * (grape ? 0.041 : pioneer ? 0.014 : 0.039)
     const bark = grape ? [0.78, 0.74, 0.69] : pioneer ? [0.83, 0.92, 0.76] : [1.19, 0.58, 0.36]
     const bias = grape ? 0.24 : 0.12
     const crown = offset(base, aspect, height * bias, height)
+    const canopy = grape && inRange(x, z, -height * 1.6) ? (env.birdCanopy ??= []) : null
+    const firstPart = canopy?.length
+    // As on palms, only the supporting shoot can be excluded during contact.
+    let shootId = 0
+    function grow(path, radii, ...args) {
+      wood.grow(path, radii, ...args)
+      if (!canopy) return
+      const frond = shootId++
+      let a = { ...path[0] }
+      for (let i = 1; i < path.length; i++) {
+        const b = { ...path[i] }
+        canopy.push({ a, b, radius: Math.max(radii[i - 1], radii[i]), kind: 'wood', crown, frond })
+        a = b
+      }
+      return frond
+    }
     const coastalGrape = grape && Math.abs(x) < 16 && z < 15
     const shoots = [], axils = []
     const fork = offset(
@@ -270,7 +323,7 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
       )
     }
 
-    function blade(p, a, pitch, length, young) {
+    function blade(p, a, pitch, length, young, frond) {
       const tile = pioneer ? 0 : grape ? 1 : young ? 3 : 2
       const reverse = random() > 0.5
       const id = 'ridge-' + tile + (reverse ? '-reverse' : '')
@@ -281,6 +334,7 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
           ? [1.59, 0.65, 0.44]
           : [value * range(0.84, 1.08), value, value * range(0.89, 1.15)]
       const width = length * (pioneer ? 1 : grape ? 1.22 : 0.75) * range(0.9, 1.06)
+      if (canopy) grapeLeaf(canopy, crown, frond, env.meshes[id], p, a, pitch, length, width)
       env.batch(id, leaf, p.x, p.y, p.z, length, length, width, -a, tint, true, grape, pitch)
     }
 
@@ -311,7 +365,7 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
       const bend = range(-0.37, 0.37)
       const middle = offset(origin, angle + bend, size * 0.46, size * 0.19)
       const tip = offset(origin, angle, size * 0.85, size * range(0.25, 0.88))
-      grow([origin, middle, tip], [0.016, 0.011, 0.004], 4, bark, random() * 6)
+      const frond = grow([origin, middle, tip], [0.016, 0.011, 0.004], 4, bark, random() * 6)
       if (coastalGrape) {
         // Midway along the stout first segment, before the slender tip.
         const p = origin.clone().lerp(middle, 0.5)
@@ -319,7 +373,8 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
           const dx = middle.x - origin.x, dz = middle.z - origin.z
           const radius = (0.016 + 0.011) / 2
           shoots.push({
-            x: p.x, y: p.y + radius, z: p.z, type: 'branch', species: 'sea-grape', crown,
+            origin,
+            x: p.x, y: p.y + radius, z: p.z, type: 'branch', species: 'sea-grape', crown, frond,
             yaw: Math.atan2(dz, -dx), slope: (middle.y - origin.y) / Math.hypot(dx, dz), radius,
           })
         }
@@ -329,7 +384,7 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
       for (let i = 0; i < count; i++) {
         const t = 0.13 + (0.87 * i) / (count - 1)
         const p = t < 0.5 ? origin.clone().lerp(middle, 2 * t) : middle.clone().lerp(tip, 2 * t - 1)
-        if (coastalGrape && i >= count - 3 && i < count - 1) axils.push(p)
+        if (coastalGrape && i >= count - 3) axils.push(p)
         const a = angle + (i % 2 ? 1 : -1) * range(0.46, 1.58) * (1.24 - 0.58 * t)
         blade(
           p,
@@ -337,6 +392,7 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
           range(-0.66, 0.33) + 0.68 * t,
           range(0.16, 0.26) * (grape ? 1 : 1.37),
           flushing && i >= count - 2,
+          frond,
         )
       }
     }
@@ -396,7 +452,7 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
         const mid = start.clone().lerp(tip, 0.54)
         mid.y -= 0.08 * reach
         const stem = [start, mid, tip]
-        grow(stem, [width * 0.42, width * 0.25, 0.012], 5, bark, random() * 8)
+        const frond = grow(stem, [width * 0.42, width * 0.25, 0.012], 5, bark, random() * 8)
         if (coastalGrape && j % 2 === 0) {
           // Sample the stem without changing the planting RNG. A bird faces across the branch.
           const site = start.clone().lerp(mid, 0.66)
@@ -404,7 +460,7 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
           const slope = (mid.y - start.y) / Math.hypot(dx, dz)
           const radius = width * 0.31
           if (slope < 0.75) perchSites.push({
-            x: site.x, y: site.y + radius, z: site.z, type: 'branch', species: 'sea-grape', crown,
+            x: site.x, y: site.y + radius, z: site.z, type: 'branch', species: 'sea-grape', crown, frond,
             yaw: Math.atan2(dz, -dx), slope, radius,
           })
         }
@@ -414,7 +470,7 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
             shoot(tip, dir + 1.55 * k, range(0.35, 0.62) * (grape ? 0.82 : 1.18))
       }
     }
-    if (shoots.length) grapeCanopy(perchSites, shoots, axils)
+    if (shoots.length) grapeCanopy(perchSites, shoots, axils, canopy.slice(firstPart))
     stampCrown?.(crown.x, crown.z, crown.y, height * (pioneer ? 0.25 : 0.52))
   }
 

@@ -568,7 +568,7 @@ function makeLeg(root, m, s) {
 }
 
 const mixAngle = (a, b, t) => a + (b - a) * t
-export function grackleRig(world, u, perches = []) {
+export function grackleRig(world, u, perches = [], shareCrop = false) {
   const m = material(u),
     root = joint(world),
     body = joint(root, 0, 0.085, 0)
@@ -609,10 +609,13 @@ export function grackleRig(world, u, perches = []) {
   const wings = [-1, 1].map((s) => makeWing(body, m, s))
   const legs = [-1, 1].map((s) => makeLeg(root, m, s))
 
-  const bunches = perches.filter((site) => site.fruit).map((site) => seaGrapes(site, world, m))
-  const morsel = bunches.length
-    ? mesh([ellipsoid([0, 0, 0], [0.003, 0.0024, 0.0044], [0.36, 0.095, 0.09])], m, head, 'Fruit pulp')
-    : null
+  const bunches = shareCrop
+    ? []
+    : perches.filter((site) => site.fruit).map((site) => seaGrapes(site, world, m))
+  const morsel =
+    bunches.length || shareCrop
+      ? mesh([ellipsoid([0, 0, 0], [0.003, 0.0024, 0.0044], [0.36, 0.095, 0.09])], m, head, 'Fruit pulp')
+      : null
   const gaze = new T.Euler(0, 0, 0, 'YXZ')
   const sight = new T.Quaternion()
   const correction = new T.Vector3()
@@ -670,7 +673,7 @@ export function grackleRig(world, u, perches = []) {
     const swallow = release ? release * b.flight.swallow : b.swallow
     const gape = release ? release * b.flight.gape : b.gape
     const left = flying ? b.flight.duration - b.age : 0
-    const settling = 1 - smooth(0, 0.155, b.sinceLanding)
+    const settling = (1 - (b.landingFold ?? 0)) * (1 - smooth(0, 0.155, b.sinceLanding))
     // The legs provide the initial impulse. Keep the wing open through
     // touchdown, then carry the last stroke smoothly into the fold.
     const opening = flying ? smooth(0, 0.14, inAir + 0.052) : 0
@@ -903,20 +906,49 @@ function seaGrapes(site, world, m) {
   return { site, berry }
 }
 
-export function createShoreBird(world, u, colliders, branches, swash, trunks) {
-  const habitat = birdHabitat(colliders, branches, undefined, { trunks }),
-    brain = new ShoreBird(habitat, (x, z, t) => swash.level(x, z, t))
+export function createShoreBird(world, u, colliders, branches, swash, trunks, canopy, pair = false) {
+  const habitat = birdHabitat(colliders, branches, undefined, { trunks, canopy })
+  const level = (x, z, t) => swash.level(x, z, t)
+  const brain = new ShoreBird(habitat, level)
   const rig = grackleRig(world, u, habitat.perches)
-  rig.pose(brain)
+  const peer = pair ? new ShoreBird(habitat, level, 19482) : null
+  const companion = peer ? grackleRig(world, u, [], true) : null
+  function start() {
+    if (peer) {
+      brain.peer = peer
+      peer.peer = brain
+      peer.ripeAt = brain.ripeAt
+      peer.stock = brain.stock = new Map()
+      // Settle in the nearest other dry patch, leaving the first view clear.
+      const distance = (p) => Math.hypot(p.x - brain.position.x, p.z - brain.position.z)
+      const patch = habitat.patches
+        .filter((p) => distance(p) > 1.6)
+        .sort((a, b) => distance(a) - distance(b))[0]
+      if (patch) {
+        peer.patch = patch
+        peer.position = { x: patch.x, y: patch.y, z: patch.z }
+        peer.yaw = Math.atan2(brain.position.x - patch.x, brain.position.z - patch.z)
+      }
+      companion.pose(peer)
+    }
+    rig.pose(brain)
+  }
+  function reset() {
+    brain.reset()
+    peer?.reset()
+    start()
+  }
+  start()
   return {
     brain,
     rig,
+    peer,
+    companion,
+    reset,
     step(time, player, hour) {
+      if (peer && brain.time !== null && time < brain.time - 1e-9) reset()
       brain.advance(time, player, u.solar?.value.y < 0, hour)
-      rig.pose(brain)
-    },
-    reset() {
-      brain.reset()
+      companion?.pose(peer)
       rig.pose(brain)
     },
   }
