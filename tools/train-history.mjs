@@ -23,15 +23,20 @@ function randomSource(seed) {
 
 // Independent reservoirs bound pilot memory without letting validation rows
 // influence even the training RNG. Keep each entire camera run on one side.
-export async function dataset(lines, limit = 65536) {
+export async function dataset(lines, limit = 65536, evaluation = false) {
   const train = [], validation = [], sequences = new Map()
   const fitRandom = randomSource(98), testRandom = randomSource(21)
   const counts = { train: 0, validation: 0 }
-  let line = 0
+  const heldPaths = []
+  let signature, line = 0
   for await (const text of lines) {
     ++line
     if (!text.trim()) continue
-    const { sequence, frame, split, samples } = JSON.parse(text)
+    const { sequence, frame, split, samples, signature: stamp = 'legacy' } = JSON.parse(text)
+    if (typeof stamp !== 'string' || (stamp !== 'legacy' && !/^[a-f0-9]{64}$/.test(stamp)))
+      throw Error('Invalid replay signature at line ' + line)
+    signature ??= stamp
+    if (signature !== stamp) throw Error('Mixed replay signatures. Keep incompatible batches separate.')
     if (typeof sequence !== 'string' || !sequence.trim() || !Array.isArray(samples) ||
         !Number.isSafeInteger(frame) || frame < 0 || !['train', 'validation'].includes(split))
       throw Error('Invalid frame at line ' + line)
@@ -46,11 +51,20 @@ export async function dataset(lines, limit = 65536) {
       if (!valid(s)) throw Error('Invalid history sample at line ' + line)
       const seen = ++counts[split]
       const i = seen <= limit ? seen - 1 : Math.floor(random() * seen)
-      if (i < limit) into[i] = s
+      if (i < limit) {
+        into[i] = s
+        if (split === 'validation') heldPaths[i] = sequence
+      }
     }
   }
-  if (!train.length || !validation.length) throw Error('Need training and held-out samples')
-  return { train, validation, counts }
+  if (!validation.length) throw Error('Need held-out samples')
+  if (!evaluation && !train.length) throw Error('Need training samples')
+  // Report the very same reservoir as the aggregate, including paths with
+  // no surviving rows. Keep path identifiers out of saved checkpoints.
+  const tracks = new Map()
+  for (const [name, run] of sequences) if (run.split === 'validation') tracks.set(name, [])
+  validation.forEach((sample, i) => tracks.get(heldPaths[i]).push(sample))
+  return { train, validation, counts, tracks, signature }
 }
 
 // 10 inputs plus bias, 8 tanh hidden units and one tanh output. The final
@@ -161,8 +175,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (!input || !output || (mode && mode !== '--evaluate') || extra.length)
     throw Error('Usage: node tools/train-history.mjs samples.ndjson model.json [--evaluate]')
   const lines = createInterface({ input: createReadStream(input), crlfDelay: Infinity })
-  const { train, validation, counts } = await dataset(lines)
+  const { train, validation, counts, tracks, signature } = await dataset(lines, undefined, mode === '--evaluate')
   const model = mode ? JSON.parse(await readFile(output, 'utf8')) : trainHistory(train)
+  if (signature === 'legacy') console.warn('Unversioned pilot data. Verify its source before reuse.')
+  if (mode && (model.signature ?? 'legacy') !== signature)
+    throw Error('Model and samples use different replay signatures')
   const report = {
     counts,
     train: evaluateHistory(model, train),
@@ -170,6 +187,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   }
   // An offline candidate, even if it loses. Never promote automatically or
   // include any captured colors, sequence names or paths in the checkpoint.
-  if (!mode) await writeFile(output, JSON.stringify({ ...model, report }) + '\n', { flag: 'wx' })
-  console.log(JSON.stringify(report, null, 2))
+  if (!mode) await writeFile(output, JSON.stringify({ ...model, signature, report }) + '\n', { flag: 'wx' })
+  const heldOut = Array.from(tracks, ([sequence, rows]) => ({
+    sequence, samples: rows.length, ...evaluateHistory(model, rows),
+  }))
+  console.log(JSON.stringify({ ...report, signature, heldOut }, null, 2))
 }

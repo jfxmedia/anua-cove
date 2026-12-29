@@ -59,6 +59,24 @@ A separate handheld diagnostic (`/gpu/?verify&msaa=1&motionInputs=1`, `node tool
 
 Compare the same resolution, effects and mirror settings during the cold and warmed-up walks on both target devices. Compare against the full-quality reference separately. A software browser verifies execution and rejection conditions only.
 
+## Batch review
+
+The game never learns from players. A new object goes through the same reconstruction as existing objects. Its pixels need valid motion and depth or a reason to discard history. For example, the opaque rock behind a waterfall can reuse history while spray in front of it may need the current frame. A model cannot fix motion that was never supplied. See [reactive surfaces](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/super-resolution-temporal/) and [the DLSS integration guide](https://github.com/NVIDIA-RTX/Streamline/blob/main/docs/ProgrammingGuideDLSS.md) for the same distinction in other renderers.
+
+**Feature sessions.** Ship the normal feature checks. Note a new kind of motion or a reproducible artifact in the PR. No training step, feature-specific checkpoint, shared log or new CI job is needed.
+
+**Upscaling sessions.** Review a group of visual changes at a milestone, or sooner for a reproducible regression. From the synced repository root run `node tools/history-review.mjs`. To narrow the comparison, supply a baseline such as `origin/main` on a feature branch or a release tag. The read-only command compares the selected commit with the current tree, including uncommitted changes and new non-ignored files. It needs the baseline in the local Git history. It neither renders nor downloads anything.
+
+| Report | Decision |
+| --- | --- |
+| Spatial fit inputs | The live eight coefficients depend on five material maps and the filter recipe. If the inputs actually changed, compare the incumbent and new fit on held-out regions before regenerating any shipped constants. |
+| Replay and motion | Inspect changes to the resolve, row format and motion encoding. A change in meaning requires fresh compatible pairs. Trainer-only changes can often use the same data. |
+| Scene coverage | Review new views and movement, including changes to materials that write motion. Add a held-out path for missing behavior. A new tree using existing wind may need no new samples. |
+
+File names are hints. Inspect relevant diffs, including appearance or motion changes outside these paths. Once a batch is assessed, set `reviewed` in `tools/history-review.mjs` to the full source commit covered by the review. Keep the previous marker until gaps are covered or explicitly carried forward. The marker records review progress. Keep the training revision with the private checkpoint. Ordinary branches never advance it.
+
+**Evaluate first.** Keep one stable set of unseen camera runs. Add a distinct validation path for a new challenge, with an independent path for fitting only if needed. On the same path replace old rows instead of concatenating duplicate frames. Keep each sequence on its original side of the split across batches. Reuse compatible older paths for regression coverage. Evaluate before spending time on a refit. Check the number of eligible samples and both errors per path and surface. A path with no eligible rows is a gap in the measurement. A lower overall error can conceal a regression on a short path. Keep the current solution when a candidate fails. Check real motion over successive frames driven by the candidate and measure on both target devices before shipping any learned history correction.
+
 ## Offline history training
 
 With the current build served on loopback, set `PORT` and `CHROME` as above. Run one job at a time through the local resource wrapper on the Pi. Use fresh paths inside the ignored captures directory.
@@ -71,6 +89,12 @@ cat captures/history.ndjson captures/waves.ndjson > captures/combined.ndjson
 node tools/train-history.mjs captures/combined.ndjson captures/candidate.json
 node tools/train-history.mjs captures/combined.ndjson captures/candidate.json --evaluate
 ```
+
+For a short follow-up, add `HISTORY_PATHS=palms,backwash` to the first collection command or `HISTORY_PATHS=east-current` to the second. Use a new output name. The collector keeps the scheduled times and resets history at each selected path. Earlier paths can still influence simulation state, so compare candidates on identical rows and repeat the complete sequence before promotion.
+
+The evaluator accepts validation-only rows, so a new holdout can test an existing compatible checkpoint without collecting training paths again. The console includes `heldOut` results per camera from the same bounded sample as the total. Checkpoints omit camera names and retain aggregate statistics and the replay signature. Save the source commit, settings and counts next to private data outside disposable worktrees. The review command points to the local archive when present. Use a new batch directory under `anua-cove/captures/history` in the user state directory. Other machines need their own local data. Only share the code and review marker through Git.
+
+New rows carry a signature of both offline shaders and their jitter schedules. The two grid sizes can mix. Different signatures cannot mix or be evaluated against each other. Legacy rows and checkpoints still work together in isolation with a warning. Keep unversioned data separate. Only assign a signature retrospectively when the exact replay code and schedule have been verified. The signature cannot detect scene changes or changes to the meaning of inputs upstream. Bump the row revision in `historySignature()` if those semantics change. Keep the build and collection code from the same revision.
 
 Only the offline tool installs the second resolve and reads numerical training rows. It uses the verification page with particle effects enabled, debug overlays off and fixed camera paths. Normal play has no training buffer, collection, model download or training request.
 

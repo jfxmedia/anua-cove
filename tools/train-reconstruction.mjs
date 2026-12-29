@@ -1,6 +1,5 @@
 // Fit a small spatial interpolation table on the game's own source maps.
 // No frames, game saves or player data. Run with Node from the project root.
-import sharp from 'sharp'
 import { writeFile } from 'node:fs/promises'
 import { pathToFileURL } from 'node:url'
 
@@ -53,18 +52,21 @@ export function diagonalFilter(a, b, c, d, u, v) {
   return { weight, correction: (a - b - c + d) * (corner - u * v) * weight }
 }
 
+export const materialMaps = [
+  ['foam.png', 1],
+  ['shore-bubbles.webp', 0],
+  ['frond.webp', 3],
+  ['fern.webp', 3],
+  ['sand.webp', 1],
+]
+
 export async function samplesPerMap(count) {
+  const { default: sharp } = await import('sharp')
   let seed = 0xdbc0fe
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
   const train = [],
     validation = []
-  for (const [map, channel] of [
-    ['foam.png', 1],
-    ['shore-bubbles.webp', 0],
-    ['frond.webp', 3],
-    ['fern.webp', 3],
-    ['sand.webp', 1],
-  ]) {
+  for (const [map, channel] of materialMaps) {
     const {
       data,
       info: { width, height },
