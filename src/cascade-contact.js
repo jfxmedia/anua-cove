@@ -8,20 +8,29 @@ const nearby = new WeakMap()
 // Keep the broad phase independent of the player's static obstacle grid.
 // A loose rock can enter the current at any time. The existing tufa and
 // shore scans already bound the chute, so don't fill their overhangs twice.
-export function fallsObstacles(player) {
+export function fallsObstacles(player, pose) {
   const bodies = []
-  function add(id, x, y, z, rx, ry, rz) {
+  function add(id, x, y, z, rx, ry, rz, segment) {
     if (!(rx > 0 && ry > 0 && rz > 0) || !Number.isFinite(x + y + z + rx + ry + rz)) return
     if (x + rx < 12.75 || x - rx > falls.x + .06 || abs(z - falls.z) > 1.25 + rz ||
         y + ry < falls.y - .05 || y - ry > falls.y + falls.drop + .12) return
-    bodies.push({ id, x, y, z, rx, ry, rz })
+    bodies.push({ id, x, y, z, rx, ry, rz, ...segment })
   }
   for (const stone of [player.pebble, player.lodgedStone, player.sunkStone]) {
     if (!stone) continue
     const r = stone.radius ?? .046
     add(stone.id ?? stone, stone.x, stone.y, stone.z, r, r, r)
   }
-  if (player.x > 12.6 && Number.isFinite(player.y)) {
+  if (pose) {
+    // Capture both endpoints by value. The box only culls candidates.
+    // A bent elbow or an open stride leaves a real passage for the jet.
+    for (const { from, a, b, radius } of pose) {
+      const hx = .5 * (b.x - a.x), hy = .5 * (b.y - a.y), hz = .5 * (b.z - a.z)
+      add('traveler:' + from.name, a.x + hx, a.y + hy, a.z + hz,
+        radius + abs(hx), radius + abs(hy), radius + abs(hz),
+        { limb: from.name, radius, hx, hy, hz, dx: 0, dy: 0, dz: 0, dhx: 0, dhy: 0, dhz: 0 })
+    }
+  } else if (player.x > 12.6 && Number.isFinite(player.y)) {
     // The head and shoulders may be in the lower jet even with both feet
     // still on the shallow bed. Coordinates are relative to the eye.
     add('head', player.x, player.y - .01, player.z, .128, .155, .128)
@@ -58,9 +67,88 @@ export function sweepBodies(before, after, steps = 1) {
     const span = hypot(b.x - a.x, b.y - a.y, b.z - a.z)
     const f = span < .4 * steps ? 1 / steps : 0
     const dx = (b.x - a.x) * f, dy = (b.y - a.y) * f, dz = (b.z - a.z) * f
-    return { ...b, x: b.x - (steps - 1) * dx, y: b.y - (steps - 1) * dy,
+    const body = { ...b, x: b.x - (steps - 1) * dx, y: b.y - (steps - 1) * dy,
       z: b.z - (steps - 1) * dz, dx, dy, dz }
+    if (b.limb) {
+      body.dhx = (b.hx - a.hx) * f
+      body.dhy = (b.hy - a.hy) * f
+      body.dhz = (b.hz - a.hz) * f
+      body.hx -= (steps - 1) * body.dhx
+      body.hy -= (steps - 1) * body.dhy
+      body.hz -= (steps - 1) * body.dhz
+      body.rx = b.radius + abs(body.hx)
+      body.ry = b.radius + abs(body.hy)
+      body.rz = b.radius + abs(body.hz)
+    }
+    return body
   })
+}
+
+// Closest material point on the bone, with -1 and +1 at its two ends.
+function along(x, y, z, hx, hy, hz) {
+  const l2 = hx * hx + hy * hy + hz * hz
+  return l2 ? max(-1, min(1, (x * hx + y * hy + z * hz) / l2)) : 0
+}
+
+function section(out, b, k) {
+  out.x = b.x + k * b.hx
+  out.y = b.y + k * b.hy
+  out.z = b.z + k * b.hz
+  out.dx = b.dx + k * b.dhx
+  out.dy = b.dy + k * b.dhy
+  out.dz = b.dz + k * b.dhz
+  out.rx = out.ry = out.rz = b.radius
+  return out
+}
+
+// The nearest sphere of a capsule can use the existing ellipsoid contact
+// and drainage rules. Scratch is only valid until the next lookup.
+const scratch = {}
+export function bodySection(b, x, y, z, lag = 0) {
+  if (!b.limb) return b
+  const k = along(x - b.x + lag * b.dx, y - b.y + lag * b.dy, z - b.z + lag * b.dz,
+    b.hx - lag * b.dhx, b.hy - lag * b.dhy, b.hz - lag * b.dhz)
+  return section(scratch, b, k)
+}
+
+export function insideBody(b, x, y, z) {
+  if (abs(x - b.x) >= b.rx || abs(y - b.y) >= b.ry || abs(z - b.z) >= b.rz) return false
+  const s = bodySection(b, x, y, z)
+  return ((x - s.x) / s.rx) ** 2 + ((y - s.y) / s.ry) ** 2 + ((z - s.z) / s.rz) ** 2 < 1
+}
+
+// Advance to the moving capsule's separating plane. Either end of the
+// bone can rotate towards the water faster than its centre translates.
+function limbContact(from, to, b, radius, earliest) {
+  const x = to.x - b.x, y = to.y - b.y, z = to.z - b.z
+  const dx = to.x - from.x - b.dx
+  if (abs(x) > b.rx + radius + abs(dx) + abs(b.dhx)) return
+  const dy = to.y - from.y - b.dy
+  if (abs(y) > b.ry + radius + abs(dy) + abs(b.dhy)) return
+  const dz = to.z - from.z - b.dz
+  if (abs(z) > b.rz + radius + abs(dz) + abs(b.dhz)) return
+  const r = b.radius + radius
+  let u = 0
+  for (let i = 0; i < 10 && u <= 1 && u < earliest; i++) {
+    const t = u - 1
+    const hx = b.hx + t * b.dhx, hy = b.hy + t * b.dhy, hz = b.hz + t * b.dhz
+    const px = x + t * dx, py = y + t * dy, pz = z + t * dz
+    const k = along(px, py, pz, hx, hy, hz)
+    const ax = px - k * hx, ay = py - k * hy, az = pz - k * hz
+    const distance = sqrt(ax * ax + ay * ay + az * az)
+    if (distance <= r + .00001) {
+      const nx = distance ? ax / distance : -1
+      const ny = distance ? ay / distance : 0, nz = distance ? az / distance : 0
+      // Store the contact velocity at the wrist, shin, etc. The splash
+      // and wet patch outlive the temporary nearest-point calculation.
+      const obstacle = section({ id: b.id, limb: b.limb }, b, k)
+      return { obstacle, u, nx, ny, nz,
+        x: obstacle.x + nx * r, y: obstacle.y + ny * r, z: obstacle.z + nz * r }
+    }
+    const closing = abs(ax * b.dhx + ay * b.dhy + az * b.dhz) - (ax * dx + ay * dy + az * dz)
+    if (closing <= 0) return
+    u += (distance - r) * distance / closing
+  }
 }
 
 // Sweep the section centre in the moving body's unit sphere. An entering
@@ -68,6 +156,14 @@ export function sweepBodies(before, after, steps = 1) {
 export function firstContact(from, to, bodies, radius) {
   let hit = null, earliest = 2
   for (const b of bodies) {
+    if (b.limb) {
+      const contact = limbContact(from, to, b, radius, earliest)
+      if (contact) {
+        hit = contact
+        earliest = hit.u
+      }
+      continue
+    }
     const rx = b.rx + radius, ry = b.ry + radius, rz = b.rz + radius
     const x = (from.x - b.x + b.dx) / rx, y = (from.y - b.y + b.dy) / ry
     const z = (from.z - b.z + b.dz) / rz

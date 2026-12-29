@@ -1,6 +1,6 @@
 import { clamp, smooth } from './coast.js'
 import { lift, lean } from './climb-motion.js'
-import { findRoute, locate } from './climb-route.js'
+import { findRoute, cascadeRoutes, locate } from './climb-route.js'
 import { nearby } from './collisions.js'
 
 const { sin, cos, min, max, abs, hypot } = Math
@@ -424,6 +424,13 @@ function path(r) {
     tracks.forEach((track, i) => sample(track, pose, r.points[i]))
   }
   return true
+}
+
+export function climbCascade(p, rock) {
+  if (p.airborne || p.launchIn || p.swimming || p.vx < 0.05 || p.vx < abs(p.vz)) return false
+  // A broad enough landing can still lack a handhold on one side.
+  for (const r of cascadeRoutes(p, rock)) if (mount(p, r)) return true
+  return false
 }
 
 export function startClimb(p) {

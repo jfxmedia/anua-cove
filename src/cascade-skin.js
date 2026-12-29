@@ -1,3 +1,4 @@
+import { bodySection, insideBody } from './cascade-contact.js'
 import * as T from 'three'
 import { rate, maxFans } from './cascade.js'
 import { cascadeSheet, sheetVertices } from './cascade-sheet.js'
@@ -38,27 +39,26 @@ export function cascadeSkin() {
   const reconstruct = cascadeSheet(position, axis, path, flux, quad, seat)
   let v, n, loose, obstacles
 
-  function seat(start, end) {
-    // Wider films can overlap a stone even when their particle centres
-    // are clear. Seat those vertices on the same boundary as the solve.
-    for (const body of obstacles) {
-      const { x, y, z, rx, ry, rz } = body
-      const xyz = position.array
-      for (let k = 3 * start; k < 3 * end; k += 3) {
-        const dx = xyz[k] - x
-        if (Math.abs(dx) >= rx) continue
-        const dy = xyz[k + 1] - y, dz = xyz[k + 2] - z
-        const rr = (dx / rx) ** 2 + (dy / ry) ** 2 + (dz / rz) ** 2
-        if (rr >= 1) continue
-        if (!rr) {
-          xyz[k] = x - rx * 1.006
-          continue
-        }
-        const push = 1.006 / sqrt(rr)
-        xyz[k] = x + dx * push
-        xyz[k + 1] = y + dy * push
-        xyz[k + 2] = z + dz * push
+  // Wider films can overlap a stone even when their particle centres
+  // are clear. Seat those vertices on the same boundary as the solve.
+  function seat(body, start, end) {
+    const xyz = position.array
+    for (let k = 3 * start; k < 3 * end; k += 3) {
+      if (Math.abs(xyz[k] - body.x) >= body.rx || Math.abs(xyz[k + 1] - body.y) >= body.ry ||
+          Math.abs(xyz[k + 2] - body.z) >= body.rz) continue
+      const { x, y, z, rx, ry, rz } = bodySection(body, xyz[k], xyz[k + 1], xyz[k + 2])
+      const dx = xyz[k] - x
+      const dy = xyz[k + 1] - y, dz = xyz[k + 2] - z
+      const rr = (dx / rx) ** 2 + (dy / ry) ** 2 + (dz / rz) ** 2
+      if (rr >= 1) continue
+      if (!rr) {
+        xyz[k] = x - rx * 1.006
+        continue
       }
+      const push = 1.006 / sqrt(rr)
+      xyz[k] = x + dx * push
+      xyz[k + 1] = y + dy * push
+      xyz[k + 2] = z + dz * push
     }
   }
 
@@ -89,7 +89,7 @@ export function cascadeSkin() {
   }
 
   function section(join) {
-    if (obstacles.length) seat(v - columns, v)
+    for (const body of obstacles) seat(body, v - columns, v)
     if (!join) return
     for (let k = v - columns + 1; k < v; k++)
       quad(k - columns - 1, k - 1, k - columns, k)
@@ -118,9 +118,7 @@ export function cascadeSkin() {
   function bead(x, y, z, vx, vy, vz, r, life, start) {
     if (r < .0001) return
     // A swept stone can swallow a detached bead before it expires.
-    for (const b of obstacles) {
-      if (((x - b.x) / b.rx) ** 2 + ((y - b.y) / b.ry) ** 2 + ((z - b.z) / b.rz) ** 2 < 1) return
-    }
+    for (const b of obstacles) if (insideBody(b, x, y, z)) return
     // A bead released straight down still needs a horizontal basis.
     const h = hypot(vx, vz), speed = max(.001, hypot(h, vy))
     const ux = h ? vx / h : 1, uz = h ? vz / h : 0
@@ -153,7 +151,10 @@ export function cascadeSkin() {
         }
       }
     }
-    if (obstacles.length) seat(v - (beadRows + 1) * columns, v)
+    for (const body of obstacles) {
+      if (Math.abs(x - body.x) < body.rx + length && Math.abs(y - body.y) < body.ry + length &&
+          Math.abs(z - body.z) < body.rz + length) seat(body, v - (beadRows + 1) * columns, v)
+    }
   }
 
   // Neighbouring packets from the same wet groove form a strip until

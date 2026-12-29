@@ -168,7 +168,8 @@ export function creekWater(atlas, seed) {
     if (tick < last || tick - last > 8) reset()
     if (tick === last) return
     last ??= tick - 8
-    const bodies = fallsObstacles(player)
+    const near = player.x > 12 && player.x < falls.x + 1.2 && abs(player.z - falls.z) < 2.4
+    const bodies = fallsObstacles(player, near ? creek.contactPose?.(player, t) : null)
     while (last < tick) {
       update(last + 1, bodies, tick - last)
       last++
@@ -200,7 +201,8 @@ export function creekWater(atlas, seed) {
         speed[i] -= impulse
       }
   }
-  return { advance, reset, level, splash, cascade }
+  const creek = { advance, reset, level, splash, cascade, contactPose: null }
+  return creek
 }
 
 // Height is unsigned in eighths of a millimetre. Blue holds the signed

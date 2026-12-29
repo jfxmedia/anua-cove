@@ -148,6 +148,7 @@ export function createView(
   world.add(stone)
   const chase = followCamera(camera, u)
   const avatar = traveler(world, env, loaded, u)
+  swash.creek.contactPose = avatar.contactPose
   loaded.study?.build(env, renderer, world, u)
   const diagnostic = new URLSearchParams(globalThis.location?.search ?? '')
   const grackle = createShoreBird(

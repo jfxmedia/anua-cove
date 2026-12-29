@@ -97,6 +97,6 @@ export function fallsGeology(env) {
   env.colliders.push({
     x: (min.x + max.x) / 2, z: (min.z + max.z) / 2, a: 0,
     rx: (max.x - min.x) / 2, rz: (max.z - min.z) / 2,
-    top: max.y, shape, kind: 'rock', creek: true,
+    top: max.y, shape, kind: 'rock', creek: true, cascade: true,
   })
 }

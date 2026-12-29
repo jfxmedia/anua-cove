@@ -1,3 +1,4 @@
+import { insideBody } from './cascade-contact.js'
 import { falls } from './jungle-creek.js'
 import { rate, rows, trajectory } from './cascade.js'
 
@@ -63,8 +64,8 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     }
   }
 
-  function mask(obstacles) {
-    for (let i = width; i < sheetVertices; i++) {
+  function inlet() {
+    for (let i = width; i < 3 * width; i++) {
       if (!depth[i] && i >= 2 * width) continue
       const s = (floor(i / width) - .5) * ds
       const z = (i % width - middle - .5) * dz
@@ -78,14 +79,30 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
         slope[i] += w
         load[i] += w * .35
       }
-      if (depth[i] < threshold || !obstacles.length) continue
-      const x = run[i] / depth[i]
-      for (const b of obstacles) {
-        if (((falls.x - x - b.x) / b.rx) ** 2 + ((top - s + x - b.y) / b.ry) ** 2 +
-            ((falls.z + z - b.z) / b.rz) ** 2 < 1) {
+    }
+  }
+
+  // Bound both passes in the same surface chart. One cell of padding
+  // covers the shifted perimeter vertices and the upstream join. A hand
+  // crossing the curtain only visits the rows and columns it can touch.
+  function contact(b, vertices) {
+    const s = falls.x - b.x + top - b.y, z = b.z - falls.z
+    const reach = b.rx + b.ry
+    const first = max(vertices ? 0 : 1, floor((s - reach) / ds) - 1)
+    const last = min(height - 1, ceil((s + reach) / ds) + 1)
+    const left = max(0, middle + floor((z - b.rz) / dz) - 1)
+    const right = min(width - 1, middle + ceil((z + b.rz) / dz) + 1)
+    for (let j = first; j <= last; j++) {
+      if (vertices) {
+        seat(b, j * width + left, j * width + right + 1)
+        continue
+      }
+      for (let k = left; k <= right; k++) {
+        const i = j * width + k
+        if (depth[i] < threshold) continue
+        const x = run[i] / depth[i]
+        if (insideBody(b, falls.x - x, top - (j - .5) * ds + x, falls.z + (k - middle - .5) * dz))
           depth[i] = 0
-          break
-        }
       }
     }
   }
@@ -174,9 +191,10 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
         else deposit(p, age)
       }
     }
-    mask(flow.obstacles)
+    inlet()
+    for (const b of flow.obstacles) contact(b, false)
     surface(t)
-    seat(0, sheetVertices)
+    for (const b of flow.obstacles) contact(b, true)
     connect()
   }
 }

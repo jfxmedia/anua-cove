@@ -514,3 +514,22 @@ test('hidden contact chains follow the fully posed rig throughout a turn and jum
     }
   }
 })
+
+test('water samples this step’s limb positions before the camera chooses a view', () => {
+  const early = fixture(), ordinary = fixture()
+  for (let i = 1; i < 36; i++) {
+    const t = i / 30, show = i % 4 < 2
+    for (const { p } of [early, ordinary]) p.move(forward, 1 / 30, t)
+    const pose = early.rig.contactPose(early.p, t)
+    ordinary.rig.update(ordinary.p, t, show)
+    assert.equal(pose.length, 15)
+    for (let j = 0; j < pose.length; j++) {
+      assert(pose[j].a.distanceTo(ordinary.rig.body[j].a) < 1e-6)
+      assert(pose[j].b.distanceTo(ordinary.rig.body[j].b) < 1e-6)
+    }
+    early.rig.update(early.p, t, show)
+    assert.equal(early.rig.actor.visible, show)
+    assert.deepEqual(early.soles, ordinary.soles)
+    assert.deepEqual(early.heels, ordinary.heels)
+  }
+})

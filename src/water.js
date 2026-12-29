@@ -1,3 +1,4 @@
+import { insideBody } from './cascade-contact.js'
 import { cascadeFoam } from './cascade-foam.js'
 import { sprayHitsRock } from './falls-rock.js'
 import { waterfall } from './waterfall.js'
@@ -1874,8 +1875,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
         Z = d.z + d.vz * age
       // Returning spray goes to one receiver. Large drops that re-enter
       // moving water add momentum and bubbles, without spawning more spray.
-      if ((d.fresh || d.stone) && swash.creek.cascade.obstacles.some(b =>
-        ((X - b.x) / b.rx) ** 2 + ((y - b.y) / b.ry) ** 2 + ((Z - b.z) / b.rz) ** 2 < 1)) continue
+      if ((d.fresh || d.stone) && swash.creek.cascade.obstacles.some(b => insideBody(b, X, y, Z))) continue
       if ((d.fresh || d.stone) && age > d.vy / 9.81 && sprayHitsRock(X, y, Z)) continue
       const stone = swash.rocks.at(X, Z)
       // A falling bead can cross a thin crown in one frame. Test the

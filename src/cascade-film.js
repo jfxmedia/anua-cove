@@ -1,5 +1,5 @@
 import { ledgeFront, ledgeHeight, ledgeWall } from './falls-rock.js'
-import { firstContact, divert } from './cascade-contact.js'
+import { bodySection, firstContact, divert } from './cascade-contact.js'
 import { falls } from './jungle-creek.js'
 
 const { abs, max, min, hypot, round } = Math
@@ -227,7 +227,10 @@ export function cascadeFilm(rate) {
       // A newly wetted lip or a projection onto a crown can close the
       // last millimetres of a gap under a lodged stone. Keep the film
       // on the wet perimeter at that height rather than pushing it down.
-      for (const p of c.points) for (const b of bodies) {
+      for (const p of c.points) for (const solid of bodies) {
+        if (Math.abs(p.x - solid.x) >= solid.rx || Math.abs(p.y - solid.y) >= solid.ry ||
+            Math.abs(p.z - solid.z) >= solid.rz) continue
+        const b = bodySection(solid, p.x, p.y, p.z)
         const x = (p.x - b.x) / b.rx, y = (p.y - b.y) / b.ry, z = (p.z - b.z) / b.rz
         const r2 = x * x + z * z
         if (r2 + y * y >= 1) continue

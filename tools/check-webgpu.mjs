@@ -1,6 +1,6 @@
 // Exercise the built island offline, including real WebGPU draws and compute.
 // SwiftShader checks correctness only. Do not publish these timings as FPS.
-import { falls as brink, fallsView, landing } from '../src/jungle-creek.js'
+import { falls as brink, fallsView, landing, pool } from '../src/jungle-creek.js'
 import { launchGpu } from './browser.mjs'
 import { checkSwashFront } from './swash-front-check.mjs'
 import { checkWaveInput } from './wave-input-check.mjs'
@@ -745,6 +745,53 @@ try {
     await collectHistory(page, process.env.WATER_HISTORY_DATA, true)
     assert.deepEqual(errors, [])
   }
+  // Drive the real player, contact rig and creek together. Between WebGPU
+  // samples advance the same pose and fixed water ticks as a live walk.
+  const ascent = await page.evaluate(async ({ x, z }) => {
+    const { player, view, renderer } = anua
+    const { creek } = view.swash
+    const mode = document.querySelector('#superResolution')
+    mode.value = 'balanced'
+    mode.dispatchEvent(new Event('change'))
+    const profile = document.querySelector('#reconstructionProfile')
+    if (!view.reconstruction?.active || profile.disabled || !document.querySelector('#surfaceTracking').checked)
+      throw Error('Missing temporal controls')
+    profile.value = 'advanced'
+    profile.dispatchEvent(new Event('change'))
+    view.reset()
+    player.reset()
+    player.third = true
+    player.heading = -Math.PI / 2
+    anua.frame(x, z, player.heading, -.18, 32, 12)
+    await renderer.settle()
+    const hits = new Set()
+    let crest = false, mantle = false, step = false
+    for (let i = 1; i <= 330; i++) {
+      const t = 32 + i / 30
+      player.move({ forward: crest ? -1 : 1, side: 0 }, 1 / 30, t)
+      creek.advance(t, player)
+      if (player.climb?.kind === 'mantle') mantle = true
+      if (player.climb?.kind === 'step') step = true
+      for (const e of creek.cascade.strikes) {
+        if (e.obstacle?.limb) hits.add(e.obstacle.limb)
+      }
+      if (i === 60 || i === 61 || i === 105) {
+        player.third = i !== 105
+        view.render(player, t, 12)
+        await renderer.settle()
+        if (view.avatar.actor.visible !== player.third || !view.reconstruction.active)
+          throw Error('Missing waterfall camera or temporal reconstruction')
+      } else view.avatar.update(player, t, player.third)
+      if (player.x > 15.66 && !player.climb) crest = true
+      if (crest && player.x < x + .4 && !player.support && !player.airborne) break
+    }
+    return { crest, mantle, step, returned: crest && player.x < x + .4, hits: [...hits] }
+  }, pool)
+  assert(ascent.crest && ascent.mantle && ascent.step && ascent.returned, JSON.stringify(ascent))
+  for (const group of [/^Hand/, /^Foot/, /^(Chest|Hips)/]) assert(ascent.hits.some(h => group.test(h)), JSON.stringify(ascent))
+  assert.match(await page.locator('#internal').textContent(), /67%.*Temporal reconstruction/)
+  assert.deepEqual(errors, [])
+  console.log('Waterfall climb, return and temporal reconstruction passed', ascent.hits.join(' '))
   console.log('WebGPU island passed on', await page.evaluate(() => anua.driver))
 } finally {
   await browser.close()

@@ -7,7 +7,7 @@ import {
   contactOffset,
   onFootprint,
 } from './rock-floor.js'
-import { startClimb, advanceClimb, catchRock } from './climb.js'
+import { startClimb, climbCascade, advanceClimb, catchRock } from './climb.js'
 import { landingZ } from './jump-pose.js'
 import { nearby } from './collisions.js'
 import { aimCascadeStone, stepCascadeStone } from './cascade-stone.js'
@@ -47,7 +47,9 @@ export function resolve(p, colliders, pad = radius, floor) {
       const clearance = Math.min(pad, o.clearance ?? pad)
       const k = hypot(x / (o.rx + clearance), z / (o.rz + clearance))
       if (k >= 1) continue
-      if (o.shape && floor !== undefined && lowApproach(p, o, floor)) {
+      // The whole cascade shares one bounding box. Its open recesses
+      // and the shelves inside it need the triangle tests in trackRock.
+      if (o.shape && floor !== undefined && (o.cascade || lowApproach(p, o, floor))) {
         approach = true
         continue
       }
@@ -270,6 +272,12 @@ export class Walker {
       return
     }
     if (approach || this.support || this.departed || leaping) trackRock(this, x0, z0, start, dt)
+    const rock = this.support || this.departed
+    if (rock?.cascade && forward > 0.05 && this.throwTime > 0.38 && climbCascade(this, rock)) {
+      this.throwTime += dt
+      this.projectile(dt, time)
+      return
+    }
     const travelled = hypot(this.x - x0, this.z - z0)
     const moving = travelled / dt
     if (basin && moving <= 5.8) pushWater(this, basin, (this.x - x0) / dt, (this.z - z0) / dt, dt)
