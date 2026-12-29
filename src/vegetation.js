@@ -1,6 +1,7 @@
 import { plantSize } from './fronds.js'
 import { Float32BufferAttribute } from 'three'
 import { coconut } from './palms.js'
+import { broadleafCanopy } from './grackle-broadleaf.js'
 import { inRange } from './grackle-range.js'
 import { palmPerches } from './palm-perch.js'
 import { forestFloor } from './forest-floor.js'
@@ -100,10 +101,16 @@ export function palms(env, trees, rand, trunks, limbs) {
         if (i * j) bark.I.push(k - m - 2, k - m - 1, k, k - m - 2, k, k - 1)
       }
     }
-    const onRib = inRange(x + lx, z + lz, -R)
-      ? palmPerches((env.birdPerches ??= []), { x: x + lx, y: base + H, z: z + lz })
+    // A long outer frond can pass through the flight range even when
+    // the sturdy middle of its rib is too far away to support a landing.
+    const onFrond = inRange(x + lx, z + lz, -1.3 * R - 0.8)
+      ? palmPerches(
+          inRange(x + lx, z + lz, -R) ? (env.birdPerches ??= []) : null,
+          { x: x + lx, y: base + H, z: z + lz },
+          (env.birdCanopy ??= []),
+        )
       : undefined
-    coconut(crown, x + lx, base + H, z + lz, R, near, compact, rand, trees === leePalms && H < 7.6, onRib)
+    coconut(crown, x + lx, base + H, z + lz, R, near, compact, rand, trees === leePalms && H < 7.6, onFrond)
   }
   for (const [b, c] of chunks.values()) {
     add(geometry(b.P, b.I, b.U, b.C), stem).name = 'Coconut trunks'
@@ -131,6 +138,7 @@ export function plant(env, trees) {
     if (s >= 5 && (z > 13 || abs(x) > 19)) hosts.push({ x, y, z, h: s, a, model: 'tree' + id })
     batch('tree' + id, wood, x, y, z, s, s, s, a, [0.66, 0.62, 0.57])
     batch('leaves' + id, leaves, x, y, z, s, s, s, a, [tone * 0.87, tone, tone * 0.82])
+    broadleafCanopy(env, id, x, y, z, s, a)
     // The scanned tree forks towards local -Z above the root flare.
     const lean = 0.042 * s,
       dx = -sin(a) * lean,

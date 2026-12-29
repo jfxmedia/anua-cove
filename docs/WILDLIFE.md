@@ -30,9 +30,8 @@ not bundled code, training data or permission to ship media.
    occupied. [Animalia's owl](https://github.com/ElCeejo/animalia/blob/main/mobs/owl.lua#L9-L31)
    is a compact example of discovering and validating a home in a voxel world.
 5. **Share space.** [PERCH](https://decnet-games.github.io/PERCH-DOC/)
-   documents a Unity reservation system. Before adding a second bird, give
-   competing animals a way to reserve space on a support and release it on
-   diversion. Treat vendor performance claims as unverified here.
+   documents a Unity reservation system. The [grackle pair](../src/grackle-social.js)
+   reserves the proposed landing during approach and releases it on diversion. Treat vendor performance claims as unverified here.
 
 ## What can it perceive, remember and learn?
 
@@ -62,8 +61,36 @@ not bundled code, training data or permission to ship media.
   The current animal uses the island's existing clock, collision index and
   procedural supports without an additional runtime.
 
+## When can one bird affect another?
+
+- [Great-tailed grackle attention](https://pubmed.ncbi.nlm.nih.gov/33956161/)
+  compares targets presented to the two eyes. Vary head orientation and
+  cover when testing which bird detects a movement. Visual fields and
+  detection distances still need species-specific evidence.
+- [Carib grackles learning from tutors](https://faculty.knox.edu/jtemplet/caribgrackle_imitation97.pdf)
+  and [food theft in Carib grackles](https://pubmed.ncbi.nlm.nih.gov/16989960/)
+  give reasons to watch a neighbor's bill. The cove models attention to a
+  feeding area. Copying a handling technique and stealing are separate behaviors.
+- [Pigeon flock vigilance](https://pmc.ncbi.nlm.nih.gov/articles/PMC11392528/)
+  links the first detection to later escapes. Test a normal departure, a
+  sudden escape in full view and one hidden by an intervening leaf. Avoid
+  passing the same alarm back to the first bird.
+- [Head-on encounters in budgerigars](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0162435)
+  suggest checking both horizontal and vertical separation. Compare the
+  birds at the same instant, including between samples. A crossing at
+  different times can be perfectly safe.
+
 ## What makes a flight and landing convincing?
 
+- [Pigeons flying between poles](https://pubmed.ncbi.nlm.nih.gov/24812052/)
+  favored wider gaps. With [horizontal obstacles](https://pubmed.ncbi.nlm.nih.gov/28163883/)
+  they favored alignment with their heading. Test width and steering demand
+  separately, then block the far side of an otherwise inviting opening.
+- [Body awareness in budgerigars](https://link.springer.com/article/10.1186/s12983-014-0064-y)
+  and [anticipatory wing closure](https://pubmed.ncbi.nlm.nih.gov/27270506/)
+  motivate testing the spread span and folded body separately. Compare
+  the start of the fold with the moment the wings would reach the obstacle.
+  Check the last stroke near a moving landing as well as mid-flight.
 - [Guerrilla's Horizon flight planning](https://www.guerrilla-games.com/read/putting-the-ai-back-into-air)
   describes a runtime height map and hierarchical route refinement.
   [Valve's crow](https://github.com/ValveSoftware/source-sdk-2013/blob/master/src/game/server/hl2/npc_crow.cpp#L488-L659)

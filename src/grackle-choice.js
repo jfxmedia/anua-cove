@@ -1,5 +1,6 @@
 import { clamp, smooth } from './coast.js'
 import { distance, heading, supportAt } from './grackle-flight.js'
+import { socialScore } from './grackle-social.js'
 import { nearestPass } from './grackle-day.js'
 
 // The substrate stores a small unrendered supply of invertebrates/seeds.
@@ -12,12 +13,14 @@ function potential(p) {
 export function probe(b, t) {
   const p = b.patch
   const prior = potential(p)
-  const previous = b.food.get(p)
+  const previous = (b.stock ?? b.food).get(p)
   const stock = previous ? 1 - (1 - previous.stock) * Math.exp((previous.time - t) / 42) : 1
   const hit = b.search() < prior * stock ? 1 : 0
   const learned = expectation(b, p, t)
   const quality = learned + 0.19 * (hit - learned)
-  b.food.set(p, { quality, stock: Math.max(0, stock - 0.37 * hit), time: t })
+  const update = { quality, stock: Math.max(0, stock - 0.37 * hit), time: t }
+  b.food.set(p, update)
+  b.stock?.set(p, update)
   if (hit) {
     b.hunger = Math.max(0, b.hunger - 0.085)
     b.events.finds++
@@ -64,6 +67,7 @@ export function destinations(b, player, t, reason) {
   const from = b.position
   function offer(site, goal, value) {
     const key = site.crown ?? site
+    value += socialScore(b, site, t)
     // Dense crowns don't get more lottery tickets. Rank the best foothold
     // under each crown, with a small seeded variation between alternatives.
     if (value > (options.get(key)?.value ?? -Infinity)) options.set(key, { site, goal, value })
@@ -107,6 +111,7 @@ export function destinations(b, player, t, reason) {
       sway = 10 * Math.hypot(q.x - next.x, q.y - next.y, q.z - next.z)
       if (Math.abs(q.slope) > 0.78) continue
     }
+    if (b.habitat.canopy && b.habitat.canopy.clearance(q.x, q.y + 0.09, q.z, eta, site) < 0.066) continue
     const cover = site.shade ?? 0
     const recent = 1 - smooth(3, 27, t - (b.visits.get(site) ?? -100))
     const familiar = site.crown ? 1 - smooth(0, 34, t - (b.crowns.get(site.crown) ?? -100)) : 0
@@ -126,7 +131,18 @@ export function destinations(b, player, t, reason) {
         ? 2.95 + caution
         : 1.6
     const refuge = shade * (cover * 2.45 + (high ? 0.85 : 0))
-    const fruit = b.ripe(site, t) ? 2.8 + 5.15 * b.hunger - 2 * survey - 3 * caution : 0
+    // A ripe cluster is a lure when seen or remembered. A fruit taken
+    // by another bird out of view cannot change the remembered state.
+    const crop = b.crop?.get(site)
+    const recentView = crop && t - crop.time < 65
+    const ripe = b.habitat.canopy ? recentView && crop.ripe : b.ripe(site, t)
+    // A hungry resident can investigate a familiar fruiting tree even
+    // when the state of the crop is unknown behind a screen of leaves.
+    const fruit = ripe
+      ? 2.8 + 5.15 * b.hunger - 2 * survey - 3 * caution
+      : site.fruit && !recentView
+        ? 1.9 + 4.2 * b.hunger - 1.4 * survey - 3 * caution
+        : 0
     const goal = fruit > watch ? 'fruit' : refuge > 1 ? 'rest' : 'watch'
     offer(site, goal, Math.max(watch, fruit) + refuge - penalty)
   }

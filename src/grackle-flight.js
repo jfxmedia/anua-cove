@@ -1,4 +1,6 @@
 import { clamp, smooth } from './coast.js'
+import { steer, threadCanopy, closeWings, watchAhead } from './grackle-gaps.js'
+import { flightConflict } from './grackle-social.js'
 import { constrainRange } from './grackle-range.js'
 
 const mix = (a, b, t) => a + (b - a) * t
@@ -124,6 +126,34 @@ function boundAt(f, t) {
   return { lift, fold }
 }
 
+// Use the same trajectory for anticipation, encounters and the animated
+// root. The only extra motion during rendering is the 4 mm stroke heave.
+export function positionAt(f, age, time = f.start + age) {
+  const { from, to, push, a, b, air } = f
+  const elapsed = clamp(age - push, 0, air)
+  const s = progress(elapsed, air, f.diverted)
+  let start = from
+  if (f.source?.sample && elapsed < 0.14) {
+    const q = f.source.sample(time)
+    const k = smooth(0, 0.14, elapsed)
+    start = { x: mix(q.x, from.x, k), y: mix(q.y, from.y, k), z: mix(q.z, from.z, k) }
+  }
+  const target = supportAt(to, time)
+  const p = route(start, a, b, target, s)
+  p.y = mix(start.y, target.y, s) + Math.sin(Math.PI * s) * f.rise + boundAt(f, elapsed).lift
+  // Clear the lip of a rib before setting the feet down. Do the reverse
+  // on launch so even a steep descent starts with a push above the blade.
+  if (f.canopy) {
+    const left = f.air - elapsed
+    if (f.to.type === 'palm')
+      p.y += 0.235 * smooth(0, 0.19, left) * (1 - smooth(0.31, 0.6, left)) * smooth(0, 0.18, elapsed)
+    if (f.source?.type === 'palm')
+      p.y += 0.18 * smooth(0, 0.13, elapsed) * (1 - smooth(0.19, 0.43, elapsed)) * smooth(0, 0.18, left)
+  }
+  steer(f, age, p)
+  return p
+}
+
 function obstructed(f, habitat, samples) {
   if (!habitat.blocked) return false
   for (let i = 1; i < samples; i++) {
@@ -193,6 +223,8 @@ export function planFlight(bird, to, player, diverted = false) {
     const cycles = duration > 1 ? bouts(air, d, climb, rate, random) : []
     const f = {
       from,
+      canopy: !!bird.habitat.canopy,
+      start: bird.now ?? bird.time ?? 0,
       to,
       a,
       b,
@@ -210,14 +242,32 @@ export function planFlight(bird, to, player, diverted = false) {
       facing: 0,
       nextLook: 0,
     }
-    if (!obstructed(f, bird.habitat, samples)) return f
+    const clear = bird.habitat.canopy
+      ? threadCanopy(f, bird.habitat, positionAt)
+      : !obstructed(f, bird.habitat, samples)
+    if (clear && !flightConflict(bird, f, positionAt)) return f
   }
   return null
 }
 
+export function rethinkGap(b, t) {
+  if (!watchAhead(b, t, positionAt)) return false
+  const next = { ...b.flight, gaps: b.flight.gaps?.slice() }
+  if (!threadCanopy(next, b.habitat, positionAt, b.age)) return true
+  const remainder = { duration: next.duration - b.age }
+  if (
+    flightConflict(b, remainder, (f, age) =>
+      f === remainder ? positionAt(next, b.age + age) : positionAt(f, age),
+    )
+  )
+    return true
+  b.flight = next
+  return false
+}
+
 export function fly(bird, dt, t) {
   const f = bird.flight
-  const { from, to, a, b, rise, duration, push } = f
+  const { from, to, a, duration, push } = f
   const target = supportAt(to, t)
   const p = bird.position
   const elapsed = clamp(bird.age - push, 0, f.air)
@@ -226,6 +276,7 @@ export function fly(bird, dt, t) {
   if (elapsed === 0 && f.diverted) return false
   if (elapsed === 0) {
     Object.assign(p, { x: first.x, y: first.y, z: first.z })
+    bird.bound = closeWings(f, bird.age)
     bird.speed = 0
     bird.turnBy(angle(bird.yaw, f.yaw + f.turn * smooth(0, push, bird.age)))
     bird.headYaw = mix(bird.headYaw, clamp(angle(bird.yaw, heading(first, a)), -1, 1), 0.45)
@@ -233,26 +284,18 @@ export function fly(bird, dt, t) {
   }
 
   const s = progress(elapsed, f.air, f.diverted)
-  const start = f.source?.sample
-    ? {
-        x: mix(first.x, from.x, smooth(0, 0.14, bird.age - push)),
-        y: mix(first.y, from.y, smooth(0, 0.14, bird.age - push)),
-        z: mix(first.z, from.z, smooth(0, 0.14, bird.age - push)),
-      }
-    : from
-  const q = route(start, a, b, target, s)
+  const q = positionAt(f, bird.age, t)
   const envelope = Math.sin(Math.PI * s)
   const remaining = duration - bird.age
   const brake = 1 - smooth(0.035, 0.26, remaining)
-  const { lift, fold } = boundAt(f, elapsed)
-  bird.bound = fold
+  bird.bound = Math.max(boundAt(f, elapsed).fold, closeWings(f, bird.age))
   const rate = f.rate + 2.1 * (1 - smooth(0, 0.18, bird.age - push)) + 1.25 * brake
   bird.phase += 2 * Math.PI * dt * rate * (1 - 0.95 * bird.bound)
   const heave = -0.004 * Math.sin(bird.phase) * (1 - bird.bound)
-  const y = mix(start.y, target.y, s) + envelope * (rise + heave) + lift
+  const y = q.y + envelope * heave
   const step = distance(p, q)
   // Use the tangent for the head lead, not the wind velocity of the perch.
-  const next = route(start, a, b, target, Math.min(1, s + 0.08))
+  const next = positionAt(f, Math.min(f.duration, bird.age + 0.125))
   let dir = step > 0.001 ? heading(p, q) : bird.yaw
   // Face the fruit when there is a raceme within reach. Give the bird
   // time to rotate across the branch even on a reversed approach.

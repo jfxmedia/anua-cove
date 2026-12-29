@@ -140,9 +140,12 @@ export function createView(
   const chase = followCamera(camera, u)
   const avatar = traveler(world, env, loaded, u)
   loaded.study?.build(env, renderer, world, u)
-  const grackle = createShoreBird(world, u, colliders, env.birdPerches ?? [], swash, env.birdTrunks)
-  const shadows = sunShadows(world, u, compact)
   const diagnostic = new URLSearchParams(globalThis.location?.search ?? '')
+  const grackle = createShoreBird(
+    world, u, colliders, env.birdPerches ?? [], swash, env.birdTrunks, env.birdCanopy,
+    diagnostic.get('birds') === '2',
+  )
+  const shadows = sunShadows(world, u, compact)
   const terrainBlocks = handheld && diagnostic.has('verify') &&
     diagnostic.get('terrainBlocks') === '1' && supportsTileBatches(renderer)
   const clusterLod = !terrainBlocks && diagnostic.get('clusterLod') === '1' && supportsTileBatches(renderer)
