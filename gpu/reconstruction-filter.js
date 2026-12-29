@@ -14,6 +14,14 @@ fn reconstructionFilter(c00: vec3f, c10: vec3f, c01: vec3f, c11: vec3f, frac: ve
   let t = frac*frac*(3.-2.*frac);
   let bilinear = mix(mix(c00,c10,frac.x),mix(c01,c11,frac.x),frac.y);
   let smoothed = mix(mix(c00,c10,t.x),mix(c01,c11,t.x),t.y);
-  return mix(bilinear,smoothed,gain);
+  // Prefer the smoother of the two diagonals along a thin strand. The
+  // triangle and the fitted filter are both convex and share all four taps.
+  let mainDiff=abs(c00-c11);
+  let crossDiff=abs(c10-c01);
+  let m=max(mainDiff.r,max(mainDiff.g,mainDiff.b));
+  let n=max(crossDiff.r,max(crossDiff.g,crossDiff.b));
+  let corner=select(max(0.,frac.x+frac.y-1.),min(frac.x,frac.y),m<n);
+  let triangle=bilinear+(c00-c10-c01+c11)*(corner-frac.x*frac.y);
+  return mix(mix(bilinear,smoothed,gain),triangle,abs(m-n)/(.04+m+n));
 }
 `

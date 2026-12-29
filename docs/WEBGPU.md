@@ -4,6 +4,8 @@ Use current Chrome with WebGPU over HTTPS or localhost. [Play on Android](https:
 
 The [Windows PC game](https://anua-cove.jesf777.workers.dev/pc/) requests a high-performance adapter for the same island and beach start. Check the adapter in **M**. The label under the game name and the copied **B** walk summary show the same release number.
 
+Choose **Super resolution** in the gear menu or press **M**. Try Quality at 75% for a first comparison with Native. [Modes and saved settings](performance/MOTION-INPUTS.md) describe how to compare the same scale with and without temporal upscaling.
+
 ## Testing on a phone and PC
 
 1. Open one tab at a time. Use the same orientation and browser profile. In the gear menu check the graphics API, adapter and internal pixel dimensions. Browser privacy rules can hide the model. Leave the bulb off, use first person and match the saved resolution.

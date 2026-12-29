@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { weights } from '../gpu/reconstruction-weights.js'
-import { basis, fit, score, samplesPerMap } from '../tools/train-reconstruction.mjs'
+import { basis, diagonalFilter, fit, score, samplesPerMap } from '../tools/train-reconstruction.mjs'
 
 test('filter weights remain convex at knots and extreme user scales', () => {
   assert.equal(weights.length, 8)
@@ -16,8 +16,23 @@ test('filter weights remain convex at knots and extreme user scales', () => {
 
 test('fitted spatial filter beats bilinear on held-out material samples', async () => {
   const { train, validation } = await samplesPerMap(30000)
-  const baseline = score(validation, Array(8).fill(0))
+  const baseline = validation.reduce((sum, s) => sum + s.bilinearError ** 2, 0) / validation.length
+  assert(score(validation, weights) < score(validation, Array(8).fill(0)))
   assert(score(validation, weights) < baseline)
   // Codec and math-library rounding can differ slightly across platforms.
   assert(score(validation, fit(train)) < baseline)
+})
+
+test('diagonal interpolation stays bounded and symmetric at thin edges and corners', () => {
+  for (const taps of [[0, 1, 0, 0], [1, 0, 0.6, 0.9], [0.3, 0.3, 0.3, 0.3], [1, 0, 0, 1]]) {
+    const [a, b, c, d] = taps
+    for (const u of [0, 0.24, 0.5, 0.81, 1]) for (const v of [0, 0.35, 0.5, 0.67, 1]) {
+      const { correction, weight } = diagonalFilter(a, b, c, d, u, v)
+      const base = (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v
+      assert(weight >= 0 && weight <= 1)
+      assert(base + correction >= Math.min(...taps) - 1e-10)
+      assert(base + correction <= Math.max(...taps) + 1e-10)
+      assert(Math.abs(correction - diagonalFilter(b, a, d, c, 1 - u, v).correction) < 1e-10)
+    }
+  }
 })

@@ -1,4 +1,4 @@
-// Experimental object-aware reconstruction. No additional geometry draws,
+// Object-aware temporal reconstruction. No additional geometry draws,
 // no separately materialized motion field, and no readback during play.
 import { Matrix4, Vector3, Quaternion, Texture } from 'three'
 import { motionTag, rigidReprojection } from './motion-inputs.js'
@@ -46,6 +46,24 @@ fn decodedZ(m:u32)->f32 {return bitcast<f32>(m&0xfffffffcu);}
 fn inside(uv:vec2f)->bool {
   return all(uv>=vec2f(0.))&&all(uv<vec2f(1.));
 }
+// Interpolate in display space without letting a previously visible frond,
+// crest or silhouette leak into the background. The alpha channel holds the
+// surface class, so hardware filtering here would blend invalid neighbors.
+fn previousTap(p:vec2i, tag:u32)->vec4f {
+  let t=textureLoad(pastColor,p,0);
+  let sameClass=(u32(round(t.a*255.))&7u)==tag;
+  return select(vec4f(0.),vec4f(t.rgb,1.),sameClass);
+}
+fn previousColor(uv:vec2f, size:vec2u, tag:u32)->vec4f {
+  let pos=uv*vec2f(size)-.5;
+  let a=vec2i(floor(pos));
+  let t=fract(pos);
+  let edge=vec2i(size)-1;
+  let lo=max(a,vec2i(0));
+  let hi=min(a+1,edge);
+  return mix(mix(previousTap(lo,tag),previousTap(vec2i(hi.x,lo.y),tag),t.x),
+             mix(previousTap(vec2i(lo.x,hi.y),tag),previousTap(hi,tag),t.x),t.y);
+}
 @compute @workgroup_size(8,8)
 fn main(@builtin(global_invocation_id) gid:vec3u) {
   let size=textureDimensions(resolved);
@@ -76,7 +94,8 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
   let c10=textureLoad(source,p10,0);
   let c01=textureLoad(source,p01,0);
   let c11=textureLoad(source,p11,0);
-  var c=mix(mix(c00.rgb,c10.rgb,frac.x),mix(c01.rgb,c11.rgb,frac.x),frac.y);
+  let scale=r.x/f32(size.x);
+  var c=reconstructionFilter(c00.rgb,c10.rgb,c01.rgb,c11.rgb,frac,scale);
   // Never blend an edge with reactive water, spray or foam, even if all
   // depth taps belong to static sand below it. Unknown material fails closed.
   let reactive=max(max(c00.a,c10.a),max(c01.a,c11.a))>0.;
@@ -103,31 +122,35 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
       if(tag==2u){old=f.oldHull*world;}else if(tag==3u){old=f.oldStone*world;}
       let prevUV=.5+.5*old.xy/max(old.w,1e-8)+uv-(s-f.jitter.xy);
       // Color history is in unjittered output coordinates. Depth history is
-      // in the previous jittered input raster. Nearest avoids class leakage
-      // from interpolating color history across a previously reactive edge.
+      // in the previous jittered input raster. Test depth before reading color.
       let prevMetaUV=prevUV+f.jitter.zw;
       if(old.w>0.&&abs(old.z)<=old.w&&inside(prevUV)&&inside(prevMetaUV)) {
         let m=textureLoad(pastMeta,vec2i(prevMetaUV*r),0).x;
         if((m&3u)==tag&&abs(decodedZ(m)-old.w)<=max(.018,.006*old.w)) {
-          let past=textureLoad(pastColor,vec2i(prevUV*vec2f(size)),0);
-          let cat=u32(round(past.a*255.))&7u;
-          if(cat==tag) {
-            let delta=abs(c-past.rgb);
-            let weight=.58*(1.-smoothstep(.025,.12,max(max(delta.r,delta.g),delta.b)));
+          let history=previousColor(prevUV,size,tag);
+          // Require a majority of compatible history. Reduce trust near
+          // disocclusions, during quick turns and on moving shadow edges.
+          if(history.a>.5) {
+            let past=history.rgb/history.a;
+            let delta=abs(c-past);
+            let change=max(max(delta.r,delta.g),delta.b);
+            let travel=length((prevUV-uv)*r);
+            let stable=(1.-smoothstep(.018,.105,change))*(1.-.55*smoothstep(1.,14.,travel));
+            let weight=mix(.78,.56,scale*2.-1.)*stable*history.a;
+            // Limit the reprojected color to the local range and variance.
+            // At half scale a single bright texel may span four output pixels.
             let lo=min(min(c00.rgb,c10.rgb),min(c01.rgb,c11.rgb));
             let hi=max(max(c00.rgb,c10.rgb),max(c01.rgb,c11.rgb));
-            c=mix(c,clamp(past.rgb,lo,hi),weight);
+            let mean=.25*(c00.rgb+c10.rgb+c01.rgb+c11.rgb);
+            let square=.25*(c00.rgb*c00.rgb+c10.rgb*c10.rgb+c01.rgb*c01.rgb+c11.rgb*c11.rgb);
+            let radius=1.35*sqrt(max(vec3f(0.),square-mean*mean))+.002;
+            c=mix(c,clamp(past,max(lo,mean-radius),min(hi,mean+radius)),weight);
             reused=weight>0.;
           }
         }
       }
     }
   } else if(!reactive) {tag=0u;}
-  // Never carry old shading across the moving lip or an exposed edge.
-  // The material-trained fallback uses the very same four current taps.
-  if (!reused) {
-    c = reconstructionFilter(c00.rgb, c10.rgb, c01.rgb, c11.rgb, frac, r.x / f32(size.x));
-  }
   // Alpha stores eligibility and a test-only history-used bit. The exposure
   // finishing shader reads only RGB; no new shader catalog is required.
   textureStore(resolved,at,vec4f(c,f32(tag+select(0u,8u,reused))/255.));
@@ -183,8 +206,9 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     index = 0
     reset()
   }
+  let enabled = false
   const active = () =>
-    width > 0 && height > 0 && width <= ow && height <= oh && (width < ow || height < oh)
+    enabled && width > 0 && height > 0 && width <= ow && height <= oh && (width < ow || height < oh)
   function setup() {
     const rt = images.target(base)
     if (oldDepth === rt.stencil && color.length) return
@@ -243,13 +267,14 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     get bytes() {
       return active() ? historyBytes(width, height, ow, oh) : 0
     },
-    resize(w, h, outW, outH, backgroundCopy) {
-      if (width === w && height === h && ow === outW && oh === outH) {
+    resize(w, h, outW, outH, backgroundCopy, useHistory = true) {
+      if (enabled === useHistory && width === w && height === h && ow === outW && oh === outH) {
         reset()
         return
       }
       const wasActive = active()
       release()
+      enabled = useHistory
       width = w
       height = h
       ow = outW

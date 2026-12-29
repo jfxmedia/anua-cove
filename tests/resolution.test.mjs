@@ -7,6 +7,8 @@ import {
   projectorWidth,
   readEffects,
   readResolution,
+  readSuperResolution,
+  superResolution,
   renderSize,
   saveEffects,
   saveResolution,
@@ -254,4 +256,36 @@ test('Auto restores an unhelpful effect reduction and can still find a useful sc
   s.reset('full', false)
   for (let i = 0; i < 200; i++) assert.equal(s.sample(48, 100), 100)
   assert.equal(s.effects, 'full')
+})
+
+test('only an explicitly selected matching mode restores temporal reconstruction', () => {
+  const items = new Map()
+  const profile = { getItem: k => items.get(k), setItem: (k, v) => items.set(k, v) }
+  const current = handheld => readSuperResolution(profile, readResolution(profile, handheld))
+  assert.deepEqual(superResolution, { native: 100, ultra: 85, quality: 75, balanced: 67, performance: 50 })
+  for (const handheld of [true, false]) {
+    items.clear()
+    assert.equal(current(handheld), 'native')
+    items.set('anua.renderScale', '75')
+    assert.equal(current(handheld), 'custom')
+    for (const [mode, value] of Object.entries(superResolution)) {
+      assert(saveResolution(profile, value, mode))
+      assert.equal(current(handheld), mode)
+      assert.equal(readResolution(profile, handheld), value)
+      assert(saveResolution(profile, value))
+      assert.equal(current(handheld), value === 100 ? 'native' : 'custom')
+    }
+    assert(saveResolution(profile, 75, 'quality'))
+    assert(!saveResolution(profile, 67, 'quality'))
+    assert(!saveResolution(profile, 75, 'constructor'))
+    assert.equal(current(handheld), 'quality')
+    items.set('anua.renderScale', '80')
+    assert.equal(current(handheld), 'custom')
+    items.set('anua.superResolution', 'unknown')
+    assert.equal(current(handheld), 'custom')
+    assert(saveResolution(profile, 'auto'))
+    assert.equal(current(handheld), handheld ? 'custom' : 'native')
+  }
+  assert.equal(readSuperResolution({ getItem() { throw Error('blocked') } }, 75), 'custom')
+  assert.equal(saveResolution(undefined, 85, 'ultra'), false)
 })

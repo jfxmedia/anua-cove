@@ -44,6 +44,15 @@ export function fit(samples) {
 const mix = (a, b, f) => a + (b - a) * f
 const ease = (x) => x * x * (3 - 2 * x)
 const lerp = (a, b, c, d, x, y) => mix(mix(a, b, x), mix(c, d, x), y)
+// Scalar equivalent of the shader for each training channel. When one
+// diagonal has stronger contrast, interpolate across the other triangle.
+export function diagonalFilter(a, b, c, d, u, v) {
+  const m = Math.abs(a - d), n = Math.abs(b - c)
+  const corner = m < n ? Math.min(u, v) : Math.max(0, u + v - 1)
+  const weight = Math.abs(m - n) / (0.04 + m + n)
+  return { weight, correction: (a - b - c + d) * (corner - u * v) * weight }
+}
+
 export async function samplesPerMap(count) {
   let seed = 0xdbc0fe
   const random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296
@@ -85,10 +94,12 @@ export async function samplesPerMap(count) {
         c = read(x, y + step),
         d = read(x + step, y + step)
       const base = lerp(a, b, c, d, u, v)
-      const delta = lerp(a, b, c, d, ease(u), ease(v)) - base
-      const error = read(x + u * step, y + v * step) - base
+      const { weight, correction } = diagonalFilter(a, b, c, d, u, v)
+      const delta = (lerp(a, b, c, d, ease(u), ease(v)) - base) * (1 - weight)
+      const bilinearError = read(x + u * step, y + v * step) - base
+      const error = bilinearError - correction
       const contrast = Math.max(a, b, c, d) - Math.min(a, b, c, d)
-      ;(hold ? validation : train).push({ b: basis(contrast, scale), error, delta })
+      ;(hold ? validation : train).push({ b: basis(contrast, scale), error, delta, bilinearError })
     }
   }
   return { train, validation }
@@ -105,7 +116,7 @@ export function score(samples, weights) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const { train, validation } = await samplesPerMap(30000)
   const weights = fit(train)
-  const base = score(validation, Array(8).fill(0)),
+  const base = validation.reduce((sum, s) => sum + s.bilinearError ** 2, 0) / validation.length,
     trained = score(validation, weights)
   console.log({ train: train.length, validation: validation.length, weights, base, trained })
   if (!(trained < base)) throw Error('No reduction in held-out interpolation error')

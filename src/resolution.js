@@ -1,5 +1,6 @@
 // Keep each browser profile independent, including the desktop launcher.
 const key = 'anua.renderScale'
+const upscaleKey = 'anua.superResolution'
 const mirrorKey = 'anua.reflections'
 const effectsKey = 'anua.effectScale'
 
@@ -65,6 +66,19 @@ export function saveReflections(storage, choice) {
 }
 export const percentages = Object.freeze([100, 90, 85, 80, 75, 67, 50])
 
+// Percentages are per axis. Never infer temporal rendering from a pre-existing
+// manual percentage, even if it exactly matches a named mode.
+export const superResolution = Object.freeze({ native: 100, ultra: 85, quality: 75, balanced: 67, performance: 50 })
+
+export function readSuperResolution(storage, resolution) {
+  if (resolution === 100) return 'native'
+  try {
+    const name = storage?.getItem(upscaleKey)
+    if (Object.hasOwn(superResolution, name) && superResolution[name] === resolution) return name
+  } catch {}
+  return 'custom'
+}
+
 export function readResolution(storage, handheld = false) {
   try {
     const saved = storage?.getItem(key)
@@ -75,10 +89,13 @@ export function readResolution(storage, handheld = false) {
   return 100
 }
 
-export function saveResolution(storage, percent) {
+export function saveResolution(storage, percent, mode = 'custom') {
   if (!storage || (percent !== 'auto' && !percentages.includes(percent))) return false
+  if (mode !== 'custom' && (!Object.hasOwn(superResolution, mode) || superResolution[mode] !== percent))
+    return false
   try {
     storage.setItem(key, String(percent))
+    storage.setItem(upscaleKey, mode)
     return true
   } catch {
     return false
