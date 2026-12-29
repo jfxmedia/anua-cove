@@ -10,10 +10,14 @@ const vertex = `
 attribute vec3 pigment;
 attribute float sheen;
 varying vec3 p,n,c;
+varying vec2 vane;
 varying float iridescence;
 void main(){
  p=(modelMatrix*vec4(position,1.)).xyz;
- n=normalize(mat3(modelMatrix)*normal);c=pigment;iridescence=sheen;
+ // The telescoping neck stretches along only one local axis.
+ mat3 axes=mat3(modelMatrix);
+ vec3 scale2=vec3(dot(axes[0],axes[0]),dot(axes[1],axes[1]),dot(axes[2],axes[2]));
+ n=normalize(axes*(normal/scale2));c=pigment;iridescence=sheen;vane=uv;
  gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
 }`
 function material(u) {
@@ -26,6 +30,7 @@ function material(u) {
       first +
       `
  varying vec3 p,n,c;
+ varying vec2 vane;
  varying float iridescence;
  void main(){
   if(reflected && p.y<-.045)discard;
@@ -33,15 +38,29 @@ function material(u) {
   if(!gl_FrontFacing)N=-N;
   float incidence=max(0.,dot(N,sun));
   float light=visibility(p,N);
-  float angle=sat(dot(N,normalize(v+sun)));
+  vec3 halfRay=normalize(v+sun);
+  float angle=sat(dot(N,halfRay));
+  // The shaft and the chevron of barbs are fixed to each individual vane.
+  // Fade fine detail before it becomes smaller than a screen pixel.
+  float along=vane.y-1.;
+  float offset=abs(vane.x);
+  float barb=along*6.-offset*12.;
+  float fine=1.-smoothstep(.75,3.1,fwidth(barb));
+  float resolved=smoothstep(.5,1.,vane.y)*(1.-smoothstep(.20,.68,fwidth(vane.x)));
+  float shaft=1.-smoothstep(.018,.09,offset);
+  float fibre=resolved*(.21*shaft+.065*fine*sin(barb)-.11*offset*offset);
+  // A thin reflective layer in the barbules changes colour with the
+  // light-view angle. The tilt of each vane determines highlight strength.
+  float facing=sat(dot(halfRay,v));
   // Negative sheen marks the cornea. Its tight wet highlight stays
   // neutral, while tilted feather vanes shift from steel blue to violet.
   float eye=max(-iridescence,0.);
-  vec3 sheenColor=mix(vec3(.013,.049,.082),vec3(.068,.022,.142),smoothstep(.52,.96,angle));
+  vec3 sheenColor=mix(vec3(.009,.046,.075),vec3(.066,.022,.118),smoothstep(.48,.97,facing));
   float gloss=pow(angle,12.);
-  vec3 col=c*(ambient*.65+direct*incidence*light);
+  vec3 col=c*(ambient*(.55+.21*N.y)+direct*incidence*light);
   col+=max(iridescence,0.)*sheenColor*(.11*ambient+direct*light*incidence*(.09+.68*gloss));
-  col+=direct*light*incidence*(gloss*.03+eye*pow(gloss,12.)*.36);
+  col*=1.+fibre;
+  col+=direct*light*incidence*(gloss*.023+eye*pow(gloss,12.)*.36);
   col+=ambient*eye*.16*smoothstep(.42,.92,reflect(-v,N).y);
   gl_FragColor=vec4(storeLight(mist(col,p)),reflected?1./(1.+8.*gl_FragCoord.w):1.);
  }`,
@@ -56,7 +75,6 @@ function material(u) {
   return m
 }
 function tinted(g, color, sheen) {
-  g.deleteAttribute('uv')
   const n = g.attributes.position.count,
     rgb = new Float32Array(n * 3),
     gloss = new Float32Array(n)
@@ -64,6 +82,7 @@ function tinted(g, color, sheen) {
     rgb.set(color, i * 3)
     gloss[i] = sheen
   }
+  g.setAttribute('uv', new T.BufferAttribute(new Float32Array(n * 2), 2))
   g.setAttribute('pigment', new T.BufferAttribute(rgb, 3))
   g.setAttribute('sheen', new T.BufferAttribute(gloss, 1))
   return g
@@ -72,7 +91,7 @@ const black = [0.009, 0.012, 0.016],
   back = [0.012, 0.016, 0.022],
   headColor = [0.012, 0.011, 0.019],
   beak = [0.021, 0.024, 0.023],
-  leg = [0.032, 0.029, 0.027]
+  leg = [0.021, 0.021, 0.023]
 function ellipsoid(position, scale, color, sheen = 0) {
   const g = scale[0] < 0.01 ? new T.SphereGeometry(1, 10, 6) : new T.SphereGeometry(1, 16, 10)
   g.scale(...scale)
@@ -89,7 +108,7 @@ function tapered(a, b, r1, r2, color) {
 // Cross-sections from rear to front, in mm: Z, half width, bottom, top.
 // Single vertices close both ends. One continuous surface carries the
 // taper from the breast to the rump and the separate slopes of the bill.
-function contour(rows, color, sheen, sides = 16) {
+function contour(rows, color, sheen, sides = 20) {
   const vertices = [],
     indices = []
   let prior
@@ -121,48 +140,89 @@ function contour(rows, color, sheen, sides = 16) {
   g.computeVertexNormals()
   return tinted(g, color, sheen)
 }
-// A tapered cambered vane, with a raised rachis profile. Layer real feather
-// silhouettes instead of using a flat paddle for either wing or tail.
-function feather(a, b, width, color, sheen, sweep = 0) {
-  const along = b.clone().sub(a),
-    side = V(-along.z, 0, along.x).normalize(),
-    verts = [],
-    idx = []
-  for (let i = 0; i <= 8; i++) {
-    const t = i / 8,
-      w = width * Math.pow(Math.sin(Math.PI * t), 0.53) * (1 - 0.32 * t)
-    const center = a.clone().lerp(b, t)
-    if (i === 0 || i === 8) {
-      verts.push(...center.toArray())
-    } else
-      for (let j = -1; j <= 1; j++) {
-        const p = center.clone().addScaledVector(side, j * w * (1 - j * sweep))
-        p.y += width * (0.22 - 0.18 * Math.abs(j) + 0.22 * j * sweep) * Math.sin(Math.PI * t)
-        verts.push(...p.toArray())
-      }
-    if (i === 1) idx.push(0, 1, 2, 0, 2, 3)
-    if (i === 8) idx.push(19, 22, 20, 20, 22, 21)
-    if (i > 1 && i < 8) {
-      const k = 1 + (i - 2) * 3
-      for (const a of [k, k + 1]) idx.push(a, a + 3, a + 1, a + 1, a + 3, a + 4)
+// Each station has a shaft and two edges. The root and tip close at
+// single vertices. Vane coordinates travel with the articulated mesh.
+function vane(steps, length, color, sheen, sample) {
+  const vertices = [],
+    indices = [],
+    uv = []
+  let prior
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps
+    const k = vertices.length / 3
+    const end = !i || i === steps
+    for (const side of end ? [0] : [-1, 0, 1]) {
+      const v = sample(t, side)
+      vertices.push(v.x, v.y, v.z)
+      uv.push(side, 1 + t * length * 1000)
     }
+    if (i === 1) indices.push(0, 1, 2, 0, 2, 3)
+    else if (i === steps) indices.push(prior, k, prior + 1, prior + 1, k, prior + 2)
+    else if (i > 1)
+      for (let j = 0; j < 2; j++) {
+        indices.push(prior + j, k + j, prior + j + 1, prior + j + 1, k + j, k + j + 1)
+      }
+    prior = k
   }
   const g = new T.BufferGeometry()
-  g.setAttribute('position', new T.Float32BufferAttribute(verts, 3))
-  g.setIndex(idx)
+  g.setAttribute('position', new T.Float32BufferAttribute(vertices, 3))
+  g.setIndex(indices)
   g.computeVertexNormals()
-  // A lighter shaft with darker, less reflective edges separates
-  // overlapping feathers without another material or a texture map.
   tinted(g, color, sheen)
+  g.attributes.uv.array.set(uv)
   const { pigment, sheen: gloss } = g.attributes
-  for (let i = 1; i < pigment.count - 1; i += 3) {
-    for (const edge of [i, i + 2]) {
-      pigment.setXYZ(edge, color[0] * 0.67, color[1] * 0.67, color[2] * 0.67)
-      gloss.setX(edge, sheen * 0.61)
-    }
+  for (let i = 1; i < pigment.count - 1; i++) {
+    const edge = Math.abs(uv[2 * i])
+    const shade = (1 - 0.26 * edge) * (0.8 + (0.2 * uv[2 * i + 1]) / (1 + length * 1000))
+    pigment.setXYZ(i, color[0] * shade, color[1] * shade, color[2] * shade)
+    gloss.setX(i, sheen * (1 - 0.35 * edge))
   }
   return g
 }
+
+// The shaft bows towards the narrow leading vane and twists toward the tip.
+function feather(a, b, width, color, sheen, sweep = 0) {
+  const along = b.clone().sub(a)
+  const side = V(-along.z, 0, along.x).normalize()
+  return vane(8, along.length(), color, sheen, (t, j) => {
+    const arch = Math.sin(Math.PI * t)
+    const w = width * Math.pow(arch, 0.52) * (0.69 + 0.38 * t)
+    const p = a.clone().lerp(b, t)
+    p.addScaledVector(side, j * w * (1 - j * sweep) + sweep * width * arch * 0.78)
+    p.y += width * (0.21 - 0.17 * Math.abs(j) + 0.43 * j * sweep * (t - 0.25)) * arch
+    return p
+  })
+}
+
+// Short contour feathers follow the changing cross-section of the body.
+// Their roots sit under the skin and the free tips lap the next row.
+function plumage(rows, color, sheen, bands) {
+  const parts = [contour(rows, color, sheen)]
+  for (const [from, to, count] of bands) {
+    for (let i = 0; i < count; i++) {
+      const angle = (2 * Math.PI * (i + 0.5 * (from % 2))) / count
+      const length = (rows[from][0] - rows[to][0]) * 0.001
+      const shade = 0.87 + 0.1 * Math.sin(4.75 * i + from)
+      parts.push(
+        vane(5, length, color, sheen * shade, (t, j) => {
+          const station = from + (to - from) * t
+          const k = Math.floor(station),
+            a = rows[k],
+            b = rows[k + 1]
+          const mix = (n) => a[n] + (b[n] - a[n]) * (station - k)
+          const fan = Math.sin(Math.PI * t)
+          const u = angle + (j * 3.65 * Math.sqrt(fan)) / count + 0.08 * t * Math.sin(2 * angle)
+          const loft = -0.00065 + t * 0.00094 + fan * (0.00125 - 0.00052 * Math.abs(j))
+          const x = (mix(1) * 0.001 + loft) * Math.sin(u)
+          const y = (mix(2) + mix(3)) * 0.0005 + ((mix(3) - mix(2)) * 0.0005 + loft) * Math.cos(u)
+          return V(x, y, mix(0) * 0.001)
+        }),
+      )
+    }
+  }
+  return parts
+}
+
 function mesh(parts, m, parent, name) {
   const g = mergeGeometries(parts)
   parts.forEach((p) => p.dispose())
@@ -192,7 +252,8 @@ function eye(head, features, m, s) {
   }
   for (const patch of [
     cap(0.0052, 0, 0.397, [0.002, 0.002, 0.003], -1),
-    cap(0.0052, 0.397, 0.77, [0.71, 0.62, 0.26], -1),
+    cap(0.0052, 0.397, 0.48, [0.55, 0.43, 0.11], -1),
+    cap(0.0052, 0.48, 0.77, [0.78, 0.7, 0.35], -1),
     cap(0.0052, 0.77, 1.1, [0.017, 0.012, 0.016], 0),
   ]) {
     patch.rotateY(cant)
@@ -218,22 +279,27 @@ function eye(head, features, m, s) {
 function makeHead(body, m) {
   const head = joint(body, 0, 0.055, 0.052)
   const features = [
-    contour(
+    ...plumage(
       [
-        [-26, 0, -3, -3],
-        [-24, 10, -13, 6],
-        [-19, 16.4, -18, 15],
-        [-12, 19.8, -20, 20],
-        [-4, 21.2, -21, 21.5],
+        [-29, 0, -5, -5],
+        [-26, 10, -14, 5],
+        [-21, 16, -19, 14],
+        [-13, 20, -21, 19],
+        [-5, 21.4, -21, 20.6],
         [4, 20.5, -20, 20],
         [10, 18.9, -19, 18],
-        [16, 15.7, -16, 14],
-        [21, 10.7, -12, 9],
-        [25, 5.9, -8, 4],
+        [16, 15.7, -16, 13.1],
+        [21, 10.7, -12, 8.2],
+        [25, 5.9, -8, 4.4],
         [27, 0, -3, -3],
       ],
       headColor,
       1,
+      [
+        [5, 3, 17],
+        [4, 2, 16],
+        [3, 1, 14],
+      ],
     ),
     contour(
       [
@@ -247,9 +313,17 @@ function makeHead(body, m) {
       ],
       beak,
       0,
-      10,
+      16,
     ),
   ]
+  // Flattened black nares follow the sloping sides of the culmen.
+  for (const s of [-1, 1]) {
+    const nostril = ellipsoid([0, 0, 0], [0.00042, 0.00066, 0.00148], [0.003, 0.002, 0.003])
+    nostril.rotateX(0.27)
+    nostril.rotateY(-s * 0.2)
+    nostril.translate(0.0041 * s, 0.00004, 0.029)
+    features.push(nostril)
+  }
   const lids = [-1, 1].map((s) => eye(head, features, m, s))
   mesh(features, m, head, 'Head and bill')
   const jaw = joint(head, 0, -0.007, 0.019)
@@ -263,38 +337,51 @@ function makeHead(body, m) {
           [20, 2.9, -2, 0.4],
           [30, 0, 0.5, 0.5],
         ],
-        leg,
+        beak,
         0,
-        10,
+        12,
       ),
+      // The tongue stays with the lower mandible during a gape.
+      ellipsoid([0, 0.00028, 0.01], [0.0029, 0.0007, 0.01], [0.078, 0.025, 0.025]),
     ],
     m,
     jaw,
     'Lower bill',
   )
 
-  // Keep the throat on the neck as the head turns. Raise its short
-  // contour feathers together, leaving the mandible free to articulate.
-  const throat = joint(body, 0, 0.044, 0.054)
-  const ruff = [ellipsoid([0, -0.011, 0], [0.016, 0.019, 0.014], headColor, 0.85)]
-  for (let i = -3; i <= 3; i++) {
-    const vane = feather(
-      V(i * 0.003, 0.009, 0),
-      V(i * 0.004, 0.012, 0.029 - 0.00065 * i * i),
-      0.0058,
-      headColor,
-      0.81,
-    )
-    vane.rotateX(Math.PI / 2)
-    vane.rotateY(i * 0.13)
-    ruff.push(vane)
-  }
+  // A tapered sleeve follows the back of the skull. The lower rings stay
+  // buried in the breast, even at full extension of a feeding strike.
+  const throat = joint(body, 0, 0.024, 0.035)
+  const ruff = plumage(
+    [
+      [-9, 0, 0, 0],
+      [-4, 17, -18, 17],
+      [2, 21, -20, 20],
+      [9, 20, -19, 20],
+      [16, 18, -18, 20],
+      [23, 16, -17, 19],
+      [30, 15, -16, 16],
+      [37, 11, -11, 11],
+      [42, 0, 0, 0],
+    ],
+    headColor,
+    0.86,
+    [
+      [6, 3, 16],
+      [5, 2, 15],
+    ],
+  )
+  for (const g of ruff) g.rotateX(-Math.PI / 2)
   mesh(ruff, m, throat, 'Throat')
+  const up = V(0, 1, 0),
+    axis = V(0, 0, 0)
   function express(blink = 0, puff = 0, asleep = false) {
     for (const close of lids) close(clamp(blink), asleep)
-    throat.scale.setScalar(1 + 0.11 * clamp(puff))
-    throat.rotation.x = -0.15 * clamp(puff)
+    axis.set(0, -0.003, -0.003).applyQuaternion(head.quaternion).add(head.position).sub(throat.position)
+    throat.scale.set(1 + 0.09 * puff, axis.length() / 0.031, 1 + 0.17 * puff)
+    throat.quaternion.setFromUnitVectors(up, axis.normalize())
   }
+  express()
   return { head, jaw, express }
 }
 
@@ -302,13 +389,53 @@ function makeWing(body, m, s) {
   const shoulder = joint(body, s * 0.024, 0.015, 0.029),
     elbow = joint(shoulder, s * 0.037, 0, -0.009),
     wrist = joint(elbow, s * 0.034, 0, -0.01)
-  mesh(
-    [ellipsoid([s * 0.016, 0, -0.01], [0.026, 0.011, 0.021], back, 0.75)],
-    m,
-    shoulder,
-    'Wing shoulder',
+  // Taper the leading edge from a deep shoulder to a narrow wrist.
+  // Short scapulars overlap the shoulder and the inner flight feathers.
+  const arm = contour(
+    [
+      [-9, 0, 0, 0],
+      [-3, 14, -9, 8],
+      [6, 21, -11, 10],
+      [18, 23, -10, 11],
+      [30, 19, -8, 9],
+      [38, 14, -5, 6],
+      [44, 0, 0, 0],
+    ],
+    back,
+    0.74,
+    12,
   )
-  const secondary = [ellipsoid([s * 0.016, 0, -0.009], [0.023, 0.009, 0.019], back, 0.7)]
+  arm.rotateY((s * Math.PI) / 2).translate(0, 0, -0.011)
+  const scapulars = [arm]
+  for (let i = 0; i < 6; i++) {
+    const x = s * (0.001 + 0.0058 * i)
+    scapulars.push(
+      feather(
+        V(x, 0.006, 0.001),
+        V(x + s * 0.008, 0.002, -0.049 + 0.0018 * i),
+        0.0073,
+        back,
+        0.72,
+        s * 0.12,
+      ),
+    )
+  }
+  mesh(scapulars, m, shoulder, 'Wing shoulder')
+  const forearm = contour(
+    [
+      [-6, 0, 0, 0],
+      [1, 17, -7, 8],
+      [14, 19, -8, 9],
+      [26, 16, -6, 7],
+      [34, 12, -5, 5],
+      [39, 0, 0, 0],
+    ],
+    back,
+    0.68,
+    12,
+  )
+  forearm.rotateY((s * Math.PI) / 2).translate(0, 0, -0.009)
+  const secondary = [forearm]
   for (let i = 0; i < 7; i++)
     secondary.push(
       feather(
@@ -374,6 +501,33 @@ const upper = 0.04,
   lower = 0.036,
   hipWidth = 0.014,
   strideLength = 0.122
+// Continuous tapered joints and a hooked claw. A single ring follows
+// each pad or bend, with a darker tip on the last two segments.
+function digit(x, z) {
+  const path = [
+    [-0.06, 0, 0],
+    [0, 0, 1.75],
+    [0.26, -0.62, 1.29],
+    [0.46, -0.87, 1.47],
+    [0.65, -0.91, 1.05],
+    [0.77, -1.09, 1.22],
+    [0.87, -0.9, 0.76],
+    [0.95, -1.31, 0.45],
+    [1, -2.45, 0],
+  ]
+  const length = Math.hypot(x, z)
+  const g = contour(
+    path.map(([t, y, r]) => [length * t, r, y - r, y + r]),
+    leg,
+    0,
+    8,
+  )
+  g.rotateY(Math.atan2(x, z))
+  const { pigment } = g.attributes
+  for (let i = pigment.count - 17; i < pigment.count; i++) pigment.setXYZ(i, 0.009, 0.009, 0.012)
+  return g
+}
+
 function makeLeg(root, m, s) {
   const thigh = joint(root, s * hipWidth, 0.069, 0),
     shin = joint(thigh, 0, -upper, 0),
@@ -387,56 +541,77 @@ function makeLeg(root, m, s) {
     thigh,
     'Upper leg',
   )
-  mesh([tapered(V(0, 0, 0), V(0, -lower, 0), 0.0028, 0.0019, leg)], m, shin, 'Tarsus')
-  const toes = []
-  for (let i = -1; i <= 1; i++) {
-    const knuckle = V(i * 0.008, -0.001, 0.015 - Math.abs(i) * 0.003)
-    toes.push(
-      tapered(V(0, 0, 0), knuckle, 0.0017, 0.001, leg),
-      tapered(knuckle, V(i * 0.01, -0.0024, knuckle.z + 0.005), 0.001, 0.0004, leg),
-    )
-  }
-  const fore = mesh(toes, m, foot, 'Fore toes')
-  const rear = mesh([tapered(V(0, 0, 0), V(0, -0.002, -0.014), 0.0018, 0.0006, leg)], m, foot, 'Hallux')
+  const ankle = contour(
+    [
+      [-2, 0, 0, 0],
+      [0, 3.1, -3, 3],
+      [3, 2.55, -2.55, 2.55],
+      [17, 2.15, -2.2, 2.2],
+      [31, 1.9, -1.9, 1.9],
+      [35, 2.4, -2.2, 2.4],
+      [37, 2, -1.6, 1.6],
+      [38, 0, 0, 0],
+    ],
+    leg,
+    0,
+    10,
+  )
+  ankle.rotateX(Math.PI / 2)
+  mesh([ankle], m, shin, 'Tarsus')
+  const fore = mesh([digit(-10, 17), digit(0, 20), digit(10, 17)], m, foot, 'Fore toes')
+  const rear = mesh([digit(0, -14)], m, foot, 'Hallux')
   return { s, thigh, shin, foot, fore, rear }
 }
 
 const mixAngle = (a, b, t) => a + (b - a) * t
-export function grackleRig(world, u) {
+export function grackleRig(world, u, perches = []) {
   const m = material(u),
     root = joint(world),
     body = joint(root, 0, 0.085, 0)
   root.name = 'Carib grackle'
-  mesh(
+  const breast = plumage(
     [
-      contour(
-        [
-          [-73, 0, -7, -7],
-          [-60, 9, -13, 0],
-          [-51, 15, -16, 8],
-          [-35, 20, -20, 18],
-          [-21, 24, -22, 27],
-          [-5, 26, -22, 34],
-          [10, 26, -19, 42],
-          [25, 25, -14, 50],
-          [38, 22, -7, 58],
-          [49, 19, 2, 58],
-          [57, 14, 11, 50],
-          [63, 9, 20, 43],
-          [66, 0, 31, 31],
-        ],
-        back,
-        0.72,
-      ),
+      [-73, 0, -6, -6],
+      [-64, 8, -12, 1],
+      [-53, 14, -16, 10],
+      [-40, 18, -19, 18],
+      [-26, 22, -22, 24],
+      [-12, 25, -23, 31],
+      [1, 26.5, -22, 36],
+      [15, 27, -19, 40],
+      [27, 26, -14, 44],
+      [38, 23.5, -8, 45],
+      [47, 20, -1, 41],
+      [54, 15, 6, 36],
+      [59, 9, 12, 30],
+      [62, 0, 22, 22],
     ],
-    m,
-    body,
-    'Torso',
+    back,
+    0.75,
+    [
+      [11, 9, 15],
+      [10, 8, 17],
+      [9, 7, 18],
+      [8, 6, 18],
+      [7, 5, 17],
+      [6, 4, 16],
+      [5, 3, 15],
+      [4, 2, 14],
+      [3, 1, 12],
+    ],
   )
+  mesh(breast, m, body, 'Torso')
   const { head, jaw, express } = makeHead(body, m)
   const wings = [-1, 1].map((s) => makeWing(body, m, s))
   const legs = [-1, 1].map((s) => makeLeg(root, m, s))
 
+  const bunches = perches.filter((site) => site.fruit).map((site) => seaGrapes(site, world, m))
+  const morsel = bunches.length
+    ? mesh([ellipsoid([0, 0, 0], [0.003, 0.0024, 0.0044], [0.36, 0.095, 0.09])], m, head, 'Fruit pulp')
+    : null
+  const gaze = new T.Euler(0, 0, 0, 'YXZ')
+  const sight = new T.Quaternion()
+  const correction = new T.Vector3()
   function pose(b) {
     const flying = b.state === 'flight'
     const push = flying ? (b.flight.push ?? 0) : 0
@@ -444,6 +619,9 @@ export function grackleRig(world, u) {
     const release = push ? 1 - smooth(0, b.flight.crouch, b.age) : 0
     const puff = release ? release * b.flight.display : b.display
     const flick = release ? release * b.flight.flick : b.flick
+    const bite = release ? release * b.flight.bite : b.bite
+    const swallow = release ? release * b.flight.swallow : b.swallow
+    const gape = release ? release * b.flight.gape : b.gape
     const left = flying ? b.flight.duration - b.age : 0
     const settling = 1 - smooth(0, 0.155, b.sinceLanding)
     // The legs provide the initial impulse. Keep the wing open through
@@ -495,27 +673,71 @@ export function grackleRig(world, u) {
           0.014,
         )
       : 0
-    const crouch = 0.013 * load + 0.01 * compression + 0.006 * b.hopLift
+    const crouch = 0.013 * load + 0.01 * compression + 0.006 * b.hopLift + 0.004 * bite
     const breath = 0.00085 * Math.sin((b.time ?? 0) * 5.2) * (1 - dip) * (1 - spread)
     body.position.y = 0.085 + bob + dip * (slope - 0.014) - crouch + breath
     body.rotation.set(
-      b.pitch + 0.92 * dip + 0.14 * load + 0.085 * vigor + 0.14 * puff,
+      b.pitch + 0.92 * dip + 0.14 * load + 0.085 * vigor + 0.14 * puff + 0.32 * bite - 0.13 * swallow,
       0,
       b.bank - balance,
     )
-    // The neck opposes the roll and anticipates the next heading. Smooth the
-    // return from a low foraging glance independently of the stance cycle.
-    head.rotation.set(
-      0.78 * dip - b.pitch * 0.65 + b.aim * (1 - dip) - 0.45 * puff,
-      b.headYaw * (1 - dip),
-      b.tilt * (1 - dip) - b.bank * 0.75 + balance,
-    )
+    // One hold and thrust per footfall. During the hold the neck gives
+    // up exactly the distance the feet have carried the body. The shorter
+    // thrust brings the eyes ahead of the next step without a backward jerk.
+    const step = (gait * 2) % 1
+    const advance = (smooth(0.26, 0.74, step) - step) * strideLength * 0.5
+    const steady = vigor * (1 - 0.65 * pivot)
+    const inspect = (1 - dip) * (1 - spread)
+    const glance = b.headYaw * (1 - dip)
+    const cock = Math.sin(glance) * inspect
     head.position.set(
-      0,
-      0.055 - 0.004 * dip + 0.006 * puff,
-      0.052 + 0.014 * dip + 0.003 * Math.cos(gait * Math.PI * 4) * vigor + 0.004 * opening,
+      0.004 * cock,
+      0.055 - 0.004 * dip + 0.006 * puff + 0.004 * steady - 0.88 * bob,
+      0.052 + 0.014 * dip + advance * steady + 0.004 * opening - 0.003 * cock * cock,
     )
-    jaw.rotation.x = 0.11 * 4 * dip * (1 - dip) + puff * (0.16 + 0.08 * Math.sin(b.age * 26))
+    // Express the gaze relative to the horizon, then solve for the local
+    // neck rotation. A turned head can stay level even through a hard bank.
+    gaze.set(
+      1.7 * dip + 0.35 * b.pitch + b.aim * (1 - dip) - 0.31 * puff + 0.14 * load + 0.02 * vigor,
+      glance,
+      b.tilt * (1 - dip) + 0.22 * b.bank,
+    )
+    const feeding = bite + swallow
+    gaze.x = mixAngle(gaze.x, 0.55, bite) - 0.54 * swallow
+    gaze.y *= 1 - feeding
+    gaze.z *= 1 - feeding
+    sight.setFromEuler(gaze)
+    head.quaternion.copy(body.quaternion).invert()
+    if (b.anchor) {
+      const { x, y, z } = b.anchor
+      const dx = x - position.x,
+        dz = z - position.z
+      correction.set(dx * cos - dz * sin, y - position.y, dx * sin + dz * cos)
+      correction.clampLength(0, 0.008).applyQuaternion(head.quaternion)
+      head.position.addScaledVector(correction, 0.8 * inspect * (1 - b.sleep))
+    }
+    if (bite) {
+      // Solve backwards from the front of the berry to the base of the
+      // bill, then to the neck. Keep both feet on the branch.
+      correction.set(0, -0.006, 0.05).applyQuaternion(sight).negate()
+      correction.y += berryY - body.position.y
+      correction.z += berryZ - 0.006
+      head.position.lerp(correction.applyQuaternion(head.quaternion), bite)
+    }
+    head.position.y += 0.005 * swallow
+    head.quaternion.multiply(sight)
+    for (const { site, berry } of bunches) berry.visible = b.ripe(site, b.time ?? 0)
+    if (morsel) {
+      const elapsed = b.age - b.feedAt
+      morsel.visible = !!b.site?.fruit && elapsed >= 0.17 && elapsed < 0.52 && !b.ripe(b.site, b.time)
+      if (morsel.visible) {
+        const drawIn = smooth(0.35, 0.52, elapsed)
+        morsel.position.set(0, -0.008, 0.048 - 0.023 * drawIn)
+        morsel.scale.setScalar(1 - drawIn)
+      }
+    }
+    jaw.rotation.x =
+      0.18 * gape + 0.11 * 4 * dip * (1 - dip) + puff * (0.16 + 0.08 * Math.sin(b.age * 26))
     express(b.blink, puff, b.sleep > 0 || (b.night && b.site?.type === 'palm'))
     poseWings(wings, { phase, spread, tuck, brake, bank: b.bank, bound: b.bound })
     for (const { s, tail } of wings) {
@@ -579,10 +801,54 @@ export function grackleRig(world, u) {
   return { root, pose }
 }
 
+// Fruit hangs from a surveyed shoot. Keep the accessible ripe drupe a
+// separate mesh so a successful bite can deplete just that feeding spot.
+const berryY = 0.086,
+  berryZ = 0.115
+function seaGrapes(site, world, m) {
+  const base = joint(world, site.x, site.y, site.z)
+  base.rotation.y = site.yaw
+  const stem = [0.12, 0.09, 0.024]
+  const anchor = V(site.fruit.x - site.x, site.fruit.y - site.y, site.fruit.z - site.z).applyAxisAngle(
+    V(0, 1, 0),
+    -site.yaw,
+  )
+  const top = V(0.003, 0.121, berryZ + 0.013)
+  const parts = [
+    tapered(anchor, top, 0.0022, 0.0017, stem),
+    tapered(top, V(-0.002, 0.023, berryZ + 0.013), 0.0017, 0.0006, stem),
+  ]
+  const colors = [
+    [0.067, 0.016, 0.046],
+    [0.16, 0.034, 0.04],
+    [0.19, 0.152, 0.022],
+    [0.16, 0.229, 0.037],
+  ]
+  for (let i = 0; i < 15; i++) {
+    const a = i * 2.4
+    const x = 0.013 * Math.sin(a),
+      y = 0.119 - 0.0065 * i,
+      z = berryZ + 0.013 + 0.013 * Math.cos(a)
+    // Leave a channel open on the bill side for the ripe fruit.
+    if (z < berryZ + 0.009 && Math.abs(y - berryY) < 0.019) continue
+    const r = 0.0086 + 0.00075 * Math.cos(i)
+    parts.push(ellipsoid([x, y, z], [r, r * 1.09, r], colors[Math.floor(i / 4)]))
+  }
+  mesh(parts, m, base, 'Sea grape cluster')
+  const berry = mesh(
+    [ellipsoid([0, 0, 0], [0.009, 0.0096, 0.009], [0.089, 0.015, 0.05])],
+    m,
+    base,
+    'Ripe sea grape',
+  )
+  berry.position.set(0, berryY, berryZ)
+  return { site, berry }
+}
+
 export function createShoreBird(world, u, colliders, branches, swash) {
   const habitat = birdHabitat(colliders, branches),
     brain = new ShoreBird(habitat, (x, z, t) => swash.level(x, z, t))
-  const rig = grackleRig(world, u)
+  const rig = grackleRig(world, u, habitat.perches)
   rig.pose(brain)
   return {
     brain,

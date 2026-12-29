@@ -1,6 +1,7 @@
 import { Float32BufferAttribute, Vector3 } from 'three'
 import { geometry } from './geometry.js'
 import { land, rng, smooth } from './coast.js'
+import { inCove } from './grackle-flight.js'
 import { trunk } from './collisions.js'
 import { floorSample } from './trail-floor.js'
 import { gumboLimbo, seaGrapes, trumpetTrees } from './tree-sites.js'
@@ -182,6 +183,38 @@ function branches() {
   return { grow, finish }
 }
 
+// A sea-grape raceme hangs from a leaf axil. Pair a sturdy shoot with a
+// nearby higher leaf socket, leaving the bird facing across the wood.
+// https://ask.ifas.ufl.edu/publication/st175
+function grapeCanopy(sites, shoots, axils) {
+  for (const site of shoots) {
+    const c = cos(site.yaw), s = sin(site.yaw)
+    for (const p of axils) {
+      const dx = p.x - site.x, dz = p.z - site.z
+      const forward = dx * s + dz * c
+      if (
+        p.y - site.y < 0.14 || p.y - site.y > 0.21 ||
+        Math.abs(Math.abs(forward) - 0.105) > 0.03 ||
+        Math.abs(dx * c - dz * s) > 0.025
+      ) continue
+      if (forward < 0) {
+        site.yaw += PI
+        site.slope *= -1
+      }
+      site.fruit = p
+      break
+    }
+  }
+  // Keep the feeding sites and then the highest exposed shoots in each gap.
+  shoots.sort((a, b) => Number(!!b.fruit) - Number(!!a.fruit) || b.y - a.y)
+  const chosen = []
+  for (const site of shoots) {
+    if (chosen.some(p => Math.hypot(p.x - site.x, p.z - site.z) < 0.35)) continue
+    chosen.push(site)
+  }
+  sites.push(...chosen)
+}
+
 export function ridgeTrees(env, stampCrown, coveOnly = false) {
   const ground = (x, z) => floorSample(env.floorPatches, x, z)?.y ?? land(x, z)
   const leaf = env.material('ridge', ['DOUBLE', 'FOLIAGE', 'LOCAL_COLOR', 'RANGE_FADE', 'COMPOUND'])
@@ -202,6 +235,9 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
     const radius = height * (grape ? 0.041 : pioneer ? 0.014 : 0.039)
     const bark = grape ? [0.78, 0.74, 0.69] : pioneer ? [0.83, 0.92, 0.76] : [1.19, 0.58, 0.36]
     const bias = grape ? 0.24 : 0.12
+    const crown = offset(base, aspect, height * bias, height)
+    const coastalGrape = grape && Math.abs(x) < 16 && z < 15
+    const shoots = [], axils = []
     const fork = offset(
       base,
       aspect,
@@ -276,11 +312,24 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
       const middle = offset(origin, angle + bend, size * 0.46, size * 0.19)
       const tip = offset(origin, angle, size * 0.85, size * range(0.25, 0.88))
       grow([origin, middle, tip], [0.016, 0.011, 0.004], 4, bark, random() * 6)
+      if (coastalGrape) {
+        // Midway along the stout first segment, before the slender tip.
+        const p = origin.clone().lerp(middle, 0.5)
+        if (p.y > base.y + 0.58 * height && inCove(p.x, p.z)) {
+          const dx = middle.x - origin.x, dz = middle.z - origin.z
+          const radius = (0.016 + 0.011) / 2
+          shoots.push({
+            x: p.x, y: p.y + radius, z: p.z, type: 'branch', species: 'sea-grape', crown,
+            yaw: Math.atan2(dz, -dx), slope: (middle.y - origin.y) / Math.hypot(dx, dz), radius,
+          })
+        }
+      }
       const count = grape ? 8 : 10
       const flushing = random() < 0.32
       for (let i = 0; i < count; i++) {
         const t = 0.13 + (0.87 * i) / (count - 1)
         const p = t < 0.5 ? origin.clone().lerp(middle, 2 * t) : middle.clone().lerp(tip, 2 * t - 1)
+        if (coastalGrape && i >= count - 3 && i < count - 1) axils.push(p)
         const a = angle + (i % 2 ? 1 : -1) * range(0.46, 1.58) * (1.24 - 0.58 * t)
         blade(
           p,
@@ -348,14 +397,14 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
         mid.y -= 0.08 * reach
         const stem = [start, mid, tip]
         grow(stem, [width * 0.42, width * 0.25, 0.012], 5, bark, random() * 8)
-        if (grape && Math.abs(x) < 16 && z < 15 && j % 2 === 0) {
+        if (coastalGrape && j % 2 === 0) {
           // Sample the stem without changing the planting RNG. A bird faces across the branch.
           const site = start.clone().lerp(mid, 0.66)
           const dx = mid.x - start.x, dz = mid.z - start.z
           const slope = (mid.y - start.y) / Math.hypot(dx, dz)
           const radius = width * 0.31
           if (slope < 0.75) perchSites.push({
-            x: site.x, y: site.y + radius, z: site.z, type: 'branch',
+            x: site.x, y: site.y + radius, z: site.z, type: 'branch', species: 'sea-grape', crown,
             yaw: Math.atan2(dz, -dx), slope, radius,
           })
         }
@@ -365,12 +414,8 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
             shoot(tip, dir + 1.55 * k, range(0.35, 0.62) * (grape ? 0.82 : 1.18))
       }
     }
-    stampCrown?.(
-      x + height * bias * cos(aspect),
-      z + height * bias * sin(aspect),
-      base.y + height,
-      height * (pioneer ? 0.25 : 0.52),
-    )
+    if (shoots.length) grapeCanopy(perchSites, shoots, axils)
+    stampCrown?.(crown.x, crown.z, crown.y, height * (pioneer ? 0.25 : 0.52))
   }
 
   for (const group of [seaGrapes, trumpetTrees, gumboLimbo]) for (const site of group) tree(site, group)

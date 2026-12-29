@@ -2,10 +2,11 @@
 
 Look at the sand just right of centre in the opening view. Stand still for a
 feeding bout, or walk toward the bird to prompt an escape. Follow the first
-climb by turning inland and looking up at the palm fronds. During the day it
-returns to the feeding area, sometimes via a second perch. At night it settles
-in a palm. A reload or world reset
-starts the same bird on the beach again.
+climb by turning inland and looking up at the palm fronds. Watch for a quick
+crossing to another crown, then a descent toward the fruiting sea grape on
+the west side. Routes change with the observer, recent visits and appetite.
+The bird returns to the beach during the day and roosts in a palm at night.
+A world reset also resets the feeding sites and visit history.
 
 ## Shape and movement
 
@@ -33,13 +34,49 @@ starts the same bird on the beach again.
   The controller varies stride speed and pauses, mixes in short two-footed
   hops and holds the head still between quick changes of gaze.
 
+## Feeding and tree choice
+
+The [Carib grackle diet account](https://www.oiseaux.net/en/oiseaux/carib.grackle.html)
+includes insects, seeds, fruit and berries. The cove's palms bear whole coconuts.
+The bird uses those trees for cover and lookout points. The smaller fruit is on
+the sea grape. [UF/IFAS](https://ask.ifas.ufl.edu/publication/st175) describes
+clusters of roughly 19 mm green fruit that ripen to dark purple and attract
+birds. Feeding on this particular plant is a plausible pairing for the game.
+
+Seven exposed ribs across two coconut crowns and eight sea-grape branches
+fit in the opening patch. [The tree generator](../src/ridge-trees.js) pairs
+two shoots with nearby leaf sockets. Each supports a bunch with one accessible
+ripe fruit. The grackle turns across the branch, inspects the cluster and
+reaches for it. The bill takes a mouthful and tilts up to swallow. Scaring
+it away before contact leaves the fruit available.
+
+The controller scores distance, flight clearance, food, recent use of the
+whole tree and the last tree approached from the ground. An occupied feeding
+patch encourages another high stop. The bird can switch trees, wait for a
+better opening or return to sand. A picked site becomes available again
+after 54–86 simulation seconds. Appetite and replenishment are gameplay
+timings. The controller runs entirely in the local simulation.
+
 ## Implementation
 
-[grackle.js](../src/grackle.js) generates the original mesh from body contours,
-a tapered bill, overlapping wing coverts, flight feathers and a cupped tail.
+[grackle.js](../src/grackle.js) builds overlapping contour feathers on the
+breast, skull and articulated neck. A fitted throat follows the skull as it
+extends. Individual vanes carry a shaft and fine barbs that fade with distance.
+The angle-dependent colour is a visual approximation informed by
+[iridescence in grackle relatives](https://pmc.ncbi.nlm.nih.gov/articles/PMC1885357/).
+The model includes nostrils, a tongue, jointed toes and hooked claws.
 The [eyelid study](https://pmc.ncbi.nlm.nih.gov/articles/PMC10705787/) informed
 the quick sweep of the nictitating membrane and the slow rise of the lower lid
 at rest. The opaque, mirror and moving shadow passes share a single pose.
+
+During walking, the head holds position as the chest advances and then
+moves forward quickly once per step. Hops bypass this action. The rig solves
+the head orientation relative to the horizon, with quick glances into bends
+and a small amount of neck movement to absorb wind gusts. These motions draw
+on [bird walking studies](https://pubmed.ncbi.nlm.nih.gov/17987297/),
+[zebra finch flight](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0003956)
+and [moving-perch experiments with pigeons](https://www.frontiersin.org/journals/neuroscience/articles/10.3389/fnins.2017.00551/full).
+Their timing and extent are estimates for a Carib grackle.
 
 [shore-bird.js](../src/shore-bird.js) steps at 60 Hz on the island clock.
 The feeding patch, rock ledges and branch sites stay within a 6.8 m radius
@@ -85,5 +122,5 @@ stores one side in milliradians. Keep the editable take private. The
 bank, braking, fold and display poses. Ordinary game builds use the checked-in
 track and need no Blender installation.
 
-Run `node --test tests/grackle*.test.mjs tests/shore-bird.test.mjs tests/palm-perch.test.mjs`
+Run `node --test tests/grackle*.test.mjs tests/shore-bird.test.mjs tests/palm-perch.test.mjs tests/fruit-perch.test.mjs`
 for pose, movement, contact, visibility, flight, retreat and replay checks.
