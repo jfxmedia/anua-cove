@@ -55,14 +55,19 @@ vec4 localWater(ivec2 tile,int width){
    // tangent. A receding or submerged obstacle cannot seed whitewater.
    float strike=0.;
    if(!fresh){
-     vec2 wall=vec2(rock(texelFetch(state,prev+X,0))-rock(texelFetch(state,prev-X,0)),
-                    rock(texelFetch(state,prev+Z,0))-rock(texelFetch(state,prev-Z,0)));
+     vec4 e=texelFetch(state,prev+X,0),w=texelFetch(state,prev-X,0);
+     vec4 nSide=texelFetch(state,prev+Z,0),s=texelFetch(state,prev-Z,0);
+     vec2 wall=vec2(rock(e)-rock(w),rock(nSide)-rock(s));
      if(dot(wall,wall)>.1){
        wall=normalize(wall);
        vec2 tangent=vec2(-wall.y,wall.x);
        float intake=max(0.,dot(v+stream,wall));
        strike=min(1.,intake)*wet;
-       float turn=clamp(3.*dot(stream,tangent)+.68*sin(dot(p,vec2(12.,17.))+6.7*t),-1.,1.);
+       // Spill along the face toward lower pressure. Reuse the same four
+       // height samples that identified the wall, including reflected waves.
+       vec2 slope=.5*cells*vec2(neighbour(e,0.)-neighbour(w,0.),
+                                neighbour(nSide,0.)-neighbour(s,0.));
+       float turn=clamp(3.*dot(stream-9.81*dt*slope,tangent),-1.,1.);
        dv+=strike*(tangent*.097*turn-wall*.076);
        stream-=wall*max(0.,dot(stream,wall));
      }
@@ -84,17 +89,18 @@ vec4 localWater(ivec2 tile,int width){
    vec2 speed=sign(velocity)*floor(abs(velocity)*94.);
    return vec4(128.+speed,floor(vec2(air,churn)*255.))/255.;
  }
- vec4 cell=fresh?vec4(0.):texelFetch(state,prev,0);
- float h=cell.r==0.?0.:readHeight(cell.rg);
- float last=cell.r==0.?0.:readHeight(cell.ba);
- float lap=0.;
+ vec4 cell=fresh?atRest:connected(texelFetch(state,prev,0),atRest);
+ float h=readHeight(cell.rg);
+ float last=readHeight(cell.ba);
+ vec2 lap=vec2(0.);
  if(!fresh){
-   lap=waveCurvature(prev,h,texelFetch(state,prev+X,0),texelFetch(state,prev-X,0),
+   lap=waveCurvature(prev,cell,texelFetch(state,prev+X,0),texelFetch(state,prev-X,0),
                            texelFetch(state,prev+Z,0),texelFetch(state,prev-Z,0));
  }
  // The longer (~1.12 m) player wake bends across the same shallows.
  float courant2=courantSquared(depth,5.6,dt*cells);
- float dh=(h-last)*(.983-.11*(1.-wet)-.47*(1.-sponge))+lap*courant2;
+ float losses=.11*(1.-wet)+.47*(1.-sponge);
+ float dh=rippleStep(h-last,losses,lap,courant2,cells);
  h+=(force.r*255.-128.)*.00040;
  float next=(h+dh)*(.998-.10*(1.-sponge)-.024*(1.-wet));
  next/=1.+6.*max(0.,abs(next)-.04);

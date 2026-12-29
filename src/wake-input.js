@@ -6,6 +6,21 @@ const { abs, hypot, sin, round, max, min } = Math
 const byte = (v) => min(255, max(0, round(v)))
 const sat = (v) => min(1, max(0, v))
 
+// Integrate a radial impact over each texel. Round the water crossing
+// each face once, so one cell's loss is its neighbour's gain even for
+// a tiny drop between texels. In the continuum this gives (4d-1)(1-d)².
+function flux(x, zz, inverse, gain) {
+  const w = 1 - (x * x + zz) * inverse
+  return w > 0 ? round(gain * x * w * w * w) : 0
+}
+export function cavity(x, z, radius, power) {
+  const xx = x * x, zz = z * z
+  if (xx + zz >= (radius + 0.5) ** 2) return 0
+  const inverse = 1 / (radius * radius), gain = power * 0.5
+  return flux(x - 0.5, zz, inverse, gain) - flux(x + 0.5, zz, inverse, gain) +
+    flux(z - 0.5, xx, inverse, gain) - flux(z + 0.5, xx, inverse, gain)
+}
+
 export class WakeInput {
   constructor(size = 160) {
     this.n = size
@@ -100,7 +115,8 @@ export class WakeInput {
     if (!player) return
     const { x, z, depth, lift, swimming, y, waterY, stroke, strideMetres } = player
     const previous = this.last
-    this.last = { x, z, time }
+    const gait = player.gaitDistance ?? strideMetres ?? 0
+    this.last = { x, z, time, gait, swimming }
     const dt = previous ? time - previous.time : 0
     const vx = dt > 0 ? (x - previous.x) / dt : 0
     const vz = dt > 0 ? (z - previous.z) / dt : 0
@@ -124,8 +140,11 @@ export class WakeInput {
       heading: player.heading,
       stride: sat(speed / 0.65),
       strength: cut ? 0 : depthGain * sat((slip - 0.06) / 1.52),
-      phase: swimming ? stroke : ((player.gaitDistance ?? strideMetres) * Math.PI) / 0.75,
-      rate: swimming ? (player.strokeRate ?? 0) : 6.8,
+      phase: swimming ? stroke : (gait * Math.PI) / 0.75,
+      // A frame can span several solver ticks. Reconstruct the actual
+      // stride between poses, including short steps in deeper water.
+      rate: swimming ? (player.strokeRate ?? 0) :
+        cut || previous.swimming ? 0 : ((gait - previous.gait) * Math.PI) / (0.75 * dt),
       swimming,
     }
     if (cut) {
@@ -307,7 +326,7 @@ export class WakeInput {
         continue
       if (!p) continue
       this.until = max(this.until, t + (drop ? 1.9 : 4.2))
-      const r = drop ? 0.126 : 0.21 + 0.061 * abs(power)
+      const r = drop ? max(2.5 / k, 0.126) : 0.21 + 0.061 * abs(power)
       this.stamp(x, z, r, 0, 0, power * (drop ? 0.23 : 1), 0)
     }
     this.pending.length = 0
@@ -319,10 +338,12 @@ export class WakeInput {
     const cx = x * ppm - this.x - 0.5,
       cy = z * ppm - this.z - 0.5,
       r = radius * ppm
-    const left = max(1, Math.ceil(cx - r)),
-      top = max(1, Math.ceil(cy - r)),
-      right = min(n - 1, Math.floor(cx + r) + 1),
-      bottom = min(n - 1, Math.floor(cy + r) + 1)
+    const impact = !airOnly && !side
+    const extent = impact ? r + 0.5 : r
+    const left = max(1, Math.ceil(cx - extent)),
+      top = max(1, Math.ceil(cy - extent)),
+      right = min(n - 1, Math.floor(cx + extent) + 1),
+      bottom = min(n - 1, Math.floor(cy + extent) + 1)
     if (left >= right || top >= bottom) return
     this.left = min(this.left, left)
     this.top = min(this.top, top)
@@ -332,10 +353,11 @@ export class WakeInput {
       for (let i = left; i < right; i++) {
         const u = (i - cx) / r,
           v = (j - cy) / r
+        const a = 4 * (j * n + i)
+        if (impact) b[a] = byte(b[a] + cavity(i - cx, j - cy, r, 88 * power))
         const d = u * u + v * v
         if (d >= 1) continue
         const w = power * (1 - d) ** 2
-        const a = 4 * (j * n + i)
         if (airOnly) {
           b[a + 3] = byte(b[a + 3] + 232 * w)
         } else if (side && fx === 0 && fz === 0) {
@@ -353,9 +375,6 @@ export class WakeInput {
           b[a + 2] = byte(b[a + 2] + (14 * fz + 38 * v + side * 115 * u) * w)
           b[a + 3] = byte(b[a + 3] + (max(0, 14 - 48 * f) + 158 * bow * max(0, f)) * w)
         } else {
-          // Integral over the disc is zero. The rim receives the volume
-          // removed from the centre and the radial impulse pushes it out.
-          b[a] = byte(b[a] + 88 * (4 * d - 1) * w)
           b[a + 1] = byte(b[a + 1] + 320 * u * w)
           b[a + 2] = byte(b[a + 2] + 320 * v * w)
           b[a + 3] = byte(b[a + 3] + 222 * abs(w))

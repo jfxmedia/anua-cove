@@ -107,7 +107,7 @@ export class Swash {
     this.sectors.select()
     this.reset()
   }
-  installPool(compact, accelerate = true) {
+  installPool(compact, accelerate = true, seed) {
     this.sectors.indexRows(this.w)
     const pool = (this.pool = new TidePool(this.rocks, compact))
     // Exact cell alignment on both presets makes the current, wetness and
@@ -153,7 +153,7 @@ export class Swash {
     this.kernel = accelerate ? shoreKernel(this) : null
     const atlas = this.atlas
     atlas.userData.updateRects = new Map()
-    this.creek = creekWater(atlas)
+    this.creek = creekWater(atlas, seed)
     this.packPool = atlasWriter(atlas, pool.bytes, 0, 0, 3 * pool.w, 4 * pool.h, true)
     this.packSand = atlasWriter(atlas, sand.bytes, sandStart, 0, 3 * sand.w, 4 * sand.h, true)
     this.packSpring = atlasWriter(atlas, spring.bytes, w - spring.w, 0, spring.w, spring.h, true)

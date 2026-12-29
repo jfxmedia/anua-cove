@@ -1,33 +1,12 @@
 // Looking inland (+Z), the summit is to the left (+X). Follow distance
 // along the bends, not the straight line from the beach to the source.
-export const falls = { x: 15.5, z: 22, y: .5, drop: 1.83, speed: 1.35, width: 1.64 }
+export const falls = { x: 15.5, z: 22, y: .5, drop: 1.83, speed: 1.35, width: .82 }
 export const pool = { x: 11.4, z: falls.z, rx: 4.35, rz: 3.15 }
 export const fallsView = [7.3, pool.z, -Math.PI / 2, -.12]
-export const discharge = .24
+export const discharge = .12
 export const flight = Math.sqrt(2 * falls.drop / 9.81)
 export const landing = falls.x - falls.speed * flight
 const { sin, cos, min, max, abs, hypot, floor } = Math
-// Fractional edges along the crest and relative speed through each notch.
-// Contiguous at the lip, with faster central tongues and two side trickles.
-export const edges = [-0.5, -0.39, -0.048, 0.32, 0.5]
-export const speeds = [0.79, 1.08, 0.98, 0.85]
-
-export function jet(lane, side, age) {
-  const start = edges[lane], end = edges[lane + 1]
-  const centre = falls.width * (start + end) / 2
-  const half = falls.width * (end - start) / 2
-  const across = centre + half * side
-  const speed = falls.speed * (speeds[lane] + 0.048 * sin(22 * across) - 0.035 * side ** 2)
-  // Acceleration thins the sheet. Some contraction goes into width, the
-  // rest into thickness, leaving clear slots between the bottom strands.
-  const taper = (speed / hypot(speed, 9.81 * age)) ** 0.22
-  return {
-    x: falls.x - speed * age,
-    y: falls.y + falls.drop * (1 - (age / flight) ** 2),
-    z: falls.z + centre + half * side * taper,
-    speed, across,
-  }
-}
 
 const mix = (a, b, u) => a + (b - a) * u
 function ramp(a, b, v) {
@@ -42,8 +21,8 @@ const stations = [
   [6.72, 16.55, .265, 1.2, .22],
   [7.5, 18.34, .306, 1.11, .23],
   [8.93, 19.53, .47, 1.16, .25],
-  [9.98, 21.17, falls.y, 1.28, .39],
-  [pool.x, pool.z, falls.y, 1.42, .66],
+  [9.98, 21.17, falls.y, 1.28, .268],
+  [pool.x, pool.z, falls.y, 1.42, .28],
 ]
 export const creekPath = []
 const cells = new Map()
@@ -84,13 +63,16 @@ export function creekAt(x, z) {
   const scallop = .18 * sin(1.42 * x + .58 * z) + .12 * cos(2.13 * z - .5 * x)
   let bank = (radius - 1) * pool.rz + scallop
   let level = falls.y
-  let depth = 2.14 * ramp(0, pool.rz - .35, -bank) + .29 * ramp(0, 1.1, -bank)
-  // A deeper pocket below the jets, with a steep back wall at the lip.
-  const scour = ramp(falls.x - 3.6, falls.x - 1, x) * ramp(2.6, .55, abs(dz))
-  bank = mix(bank, x - falls.x + .34, scour)
-  depth = mix(depth, 1.56, scour)
-  let vx = -.042 - .32 * scour
-  let vz = -.026 * sin(dx)
+  // Flood a single gravel shelf under the jets and across the basin.
+  // The gently shoaling margins and the creek share its 28 cm datum.
+  const apron = ramp(falls.x - 3.6, falls.x - 1, x) * ramp(2.6, .55, abs(dz))
+  bank = mix(bank, x - falls.x + .34, apron)
+  let depth = .28 * mix(ramp(0, 1.65, -bank), 1, apron)
+  // Broad, slow throughflow turns toward the narrow outlet. Keep the
+  // faster impact current confined to a tongue below the falling water.
+  const drift = discharge / (2 * pool.rz - 1.65) / .28
+  let vx = -drift - .27 * apron * ramp(1.06, .2, abs(dz))
+  let vz = -.85 * drift * ramp(falls.x - 1.6, pool.x - 1, x)
   const candidates = cells.get(key(x, z))
   if (candidates) {
     let best = 36, edge, along
@@ -114,7 +96,8 @@ export function creekAt(x, z) {
         const u = side * r / width
         const channel = mix(a.depth, b.depth, along)
         const cut = channel * (1 - min(1, abs(u + .21 * sin(.53 * s) * (1 - u * u)) ** 1.9))
-        const speed = min(1.24, discharge / (1.31 * channel * width)) * (1 - .55 * min(1, u * u))
+        // Depth times velocity integrated across the curved section.
+        const speed = min(1.24, discharge / (1.16 * channel * width)) * (1 - .55 * min(1, u * u))
         const w = ramp(-.6, .6, bank - margin)
         level = mix(level, mix(a.level, b.level, along), w)
         depth = mix(depth, cut, w)
@@ -128,15 +111,17 @@ export function creekAt(x, z) {
   // Never slope the upper free surface down through the falling sheet.
   const run = x - falls.x
   if (run >= 0) {
-    const span = abs(dz - .13 * sin(run * 2.2))
+    const span = abs(dz - .13 * sin(run * 2.2) * ramp(0, .52, run))
     // The upstream sheet overlaps the lip by a few centimetres. A shallow
     // notch across its full width keeps gravel below both outer trickles.
-    const notch = .14 * ramp(.3, .04, run)
-    bank = hypot(max(0, run - 1.12), span) - falls.width * .5 - notch + .34 * ramp(.12, 1.65, run)
+    const notch = .14 * ramp(.6, .04, run)
+    // Slightly wider under the slab, ending 1.6 m behind the brink.
+    const half = falls.width * .5 + .1 * ramp(.15, 1.25, run)
+    bank = hypot(max(0, run - 1.09), span) - half - notch
     level = falls.y + falls.drop + .058 * min(1.6, run)
-    depth = (.125 + .095 * ramp(0, 1.1, run)) * ramp(0, .38, -bank)
+    depth = (.11 + .097 * ramp(0, 1.1, run)) * ramp(0, .28, -bank)
     vx = -falls.speed + .61 * ramp(0, 1.25, run)
-    vz = -.16 * cos(run * 2.2)
+    vz = -.21 * cos(run * 2.2) * ramp(0, .52, run)
   }
   if (bank >= 3.9) return null
   return { bank, level, depth, vx, vz }
@@ -146,14 +131,16 @@ export function creekBed(x, z, h) {
   const c = creekAt(x, z)
   if (!c) return h
   const { level, bank, depth } = c
-  const gravel = .014 * sin(3.62 * x + z) + .012 * cos(4.19 * z - 1.7 * x) + .007 * sin(7.4 * z + 5.7 * x)
+  // Even when all three undulations coincide the resting depth stays
+  // under a foot, without flattening the low points with a hard clamp.
+  const gravel = .009 * sin(3.62 * x + z) + .008 * cos(4.19 * z - 1.7 * x) + .005 * sin(7.4 * z + 5.7 * x)
   const rim = max(0, bank)
   const y = level - depth + gravel + rim * (.34 + .058 * sin(x + z * .4))
   const run = x - falls.x
   const bed = mix(h, y, ramp(14, 16.25, z) * ramp(3.9, .42, bank))
   if (run >= 0 || run <= -2.6 || abs(z - falls.z) >= 5.5) return bed
   // Broaden the cliff into the shoulders. At the lip the rock stays
-  // under the departing sheet, with room for the impact hollow below.
+  // under the departing sheet, with room for the impact on the shelf below.
   const side = abs(z - falls.z)
   const face = ramp(-.65 - 1.95 * ramp(1, 4, side), 0, run)
   const rimHeight = creekBed(falls.x, z, h)

@@ -1,4 +1,4 @@
-import { discharge as creekDischarge } from './jungle-creek.js'
+import { discharge } from './jungle-creek.js'
 import { channelBounds, channelWeight, head, section } from './spring-layout.js'
 import { land, clamp, smooth } from './coast.js'
 import { ShallowWater } from './shallow-water.js'
@@ -6,7 +6,7 @@ import { coveImpact } from './cove-impact.js'
 import { impactLoad } from './rock-contact.js'
 import { cachedSample, seaLevel, tide } from './surf.js'
 
-const { max, min, exp, abs, sin } = Math
+const { max, min, exp, abs } = Math
 // A depth-averaged channel driven by a spring head inland and by the same
 // wave field as the sea at the open end. c is a conservative fresh fraction.
 // Surface foam has a much shorter lifetime and its own backtraced transport.
@@ -127,7 +127,6 @@ export class Spring {
     this.stats.exchange += exchange * this.dx ** 2
     // The inland reach supplies fresh momentum and volume. Ease the
     // inflow when the tailwater backs up during a strong ocean surge.
-    const discharge = creekDischarge + .012 * sin(.93 * t) + .008 * sin(2.71 * t)
     for (const { i, column } of this.inlets) {
       const d = depth[i]
       const amount = column * dt / this.area * clamp(discharge + 2 * (column - d), 0, .43)

@@ -11,28 +11,12 @@ import { rayGrid, rayTiles } from './ray-grid.js'
 import { causticSpectrumGLSL } from './caustic-spectrum.js'
 
 // The same short gravity waves tilt the visible surface and bend the sun.
-// The impact terms let a moving ring briefly interrupt the light pattern.
+// The two solved ripple fields carry disturbances across both passes.
 export const facetsGLSL =
   waveletGLSL +
   `
 uniform vec4 events[7];
 ${causticSpectrumGLSL}
-vec2 wakeSlope(vec2 delta,float age,float power,out float rings){
- // Even the fastest ring travels only 42.2 cm before handoff. Beyond
- // 1.3 m both envelopes are below 1e-8. Skip the trig on distant water
- // and on the rest of the sunlight grid when a foot hits the surface.
- rings=0.;
- if(dot(delta,delta)>1.69)return vec2(0.);
- float r=length(delta),q=r-1.24*age,tail=r-.83*age;
- // Only keep sub-grid capillary detail at the actual point of entry.
- // The two propagation grids carry the longer, reflected waves.
- power*=.49*(1.-smoothstep(.075,.34,age));
- float shape=exp(-24.01*q*q)*(1.-smoothstep(.03,2.65,age))*power;
- float ripple=exp(-37.21*tail*tail)*(1.-smoothstep(.04,1.74,age))*power;
- rings=(shape*.41+ripple*.14)*(1.-.88*smoothstep(.32,1.19,age));
- // Near-field crown. The propagated field takes over and sees obstacles.
- return (1.-.86*smoothstep(.26,.97,age))*delta/(.001+r)*(sin(32.*q)*shape*.31+sin(56.*tail)*ripple*.103);
-}
 vec2 lensSlope(vec2 p,vec2 slope,float depth,float tm){
  float s=smoothstep(0.,.38,depth);
  return slope*mix(.42,.94,s)+windSlope(p,tm)*mix(.17,.91,s);
@@ -86,12 +70,6 @@ void main(){
    slope=mix(slope,gradient+chop*windSlope(p,t),creek*springAt(p).b*.81);
  }
  slope+=secondary.xy*surface;
- for(int i=0;i<7;i++){
-  vec4 e=events[i];float age=t-e.z;
-  if(age<.0||age>.34)continue;
-  float ring;
-  slope+=wakeSlope(p-e.xy,age,e.w,ring);
- }
  vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
  vec3 ray=refract(-sun,n,1./1.333);
  // Intersection with the local tangent plane of the surveyed seabed.
