@@ -8,6 +8,18 @@ vec2 bubbleUV(vec2 p){
 vec2 domeSlope(vec4 bead){
  return transpose(bubbleTurn)*(bead.rg*2.-1.);
 }
+// The two transported angles wrap once per tile. Recover their
+// gradient in metres on the water plane, independent of camera tilt.
+// Twice the determinant over squared length is 1 for round bubbles,
+// 0 for collapsed coordinates and negative for a folded patch.
+float capCoherence(vec2 dx,vec2 dy,vec2 du,vec2 dv){
+ du-=floor(du+.5);
+ dv-=floor(dv+.5);
+ vec2 x=du*dy.y-dv*dx.y;
+ vec2 z=dv*dx.x-du*dy.x;
+ float roundness=2.*(x.x*z.y-x.y*z.x)/max(1.e-24,dot(x,x)+dot(z,z));
+ return smoothstep(.45,.88,roundness);
+}
 // Intersect the view ray with the baked parabolic cap in radius units.
 // For u = offset / radius, h / radius = (1 - dot(u,u)) / 2.
 // Solve for the new height along the ray and move the slope with it.
@@ -29,6 +41,18 @@ float bubbleWall(vec4 bead){
  float h=.007*bead.b;
  float wall=1.-.94*smoothstep(.000025,.0011,h);
  return mix(.37,wall,smoothstep(.15,.31,bead.a));
+}
+// A reflected highlight screens the view through a clear cap only
+// where the sun is visible. Return wall coverage and the open fraction
+// of the window, leaving the actual reflected light to the sun term.
+vec2 capScreen(float wall,float survive,float glint,float sunlit){
+ float flash=glint*sunlit;
+ return vec2(survive*max(.055+.945*wall,.78*flash),1.-.84*flash);
+}
+// Averaging light across a packed group keeps a coherent white crown,
+// while a loose edge still resolves each dome, window and glint.
+vec2 stackedCaps(vec2 caps,vec2 backing){
+ return mix(caps,vec2(1.),backing);
 }
 // Height is half the radius at the summit. Fade the clear centre
 // when the dome spans fewer than a few pixels, keeping the brighter
@@ -158,7 +182,7 @@ vec2 meanFilm(float support,float overlap){
 // gradient from material coordinates into the plane of the actual fold.
 // Return the fraction of scattering retained, diffuse light and glint.
 export const sheetReliefGLSL = bubblePatchGLSL + `
-vec3 sheetRelief(vec3 point,vec2 uv,float air,bool visible){
+vec3 sheetRelief(vec3 point,vec2 uv,float air,bool visible,float sunlit){
  vec3 dx=dFdx(point),dy=dFdy(point);
  vec2 du=dFdx(uv),dv=dFdy(uv);
  float pixel=max(.46*max(length(du),length(dv)),sqrt(abs(du.x*dv.y-du.y*dv.x)));
@@ -186,8 +210,8 @@ vec3 sheetRelief(vec3 point,vec2 uv,float air,bool visible){
  float glint=pow(max(.0,dot(reflect(-view,cap),sun)),24.);
  float wall=bubbleWall(bead);
  float joined=smoothstep(.15,.51,bead.a+.22*air);
- float scatter=max((.12+.83*wall+.15*air)*(.26+.74*joined),.82*glint);
- float light=.58+.52*max(.0,dot(cap,sun))+.17*wall;
+ float scatter=max((.12+.83*wall+.15*air)*(.26+.74*joined),.82*glint*sunlit);
+ float light=mix(.86+.14*wall,.58+.52*max(.0,dot(cap,sun))+.17*wall,sunlit);
  return mix(neutral,vec3(min(1.,scatter),light,glint),near);
 }
 `

@@ -377,6 +377,35 @@ export async function checkSwashFront(page) {
         value=vec4(filmSurvival(.3,0.,pull,0.,1.,.5),filmSurvival(.3,1.,pull,0.,1.,.5),
                    filmSurvival(.3,0.,pull,0.,0.,.5),floatingLip(0.,.35*pull));
       }
+      if(k==63){
+        // Move the sun across a packed lip with a fixed amount of sky.
+        // Leave the last contact bright enough to read even in full shade.
+        float turn=2.*float(i)/127.-1.;
+        vec2 slope=foamFacet(1.,turn,.36,1.,1.);
+        value=vec4(slope,lipLight(slope,1.,1.,0.,turn));
+      }
+      if(k==64){
+        // Rotate a transparent cap through the reflected sun behind a
+        // rock and in open light. No flash may close a sheltered window.
+        float flash=float(i)/127.;
+        value=vec4(capScreen(.06,1.,flash,0.),capScreen(.06,1.,flash,1.));
+      }
+      if(k==65){
+        float air=float(i)/127.;
+        vec2 hollow=stackedCaps(vec2(.08,.58),vec2(air));
+        vec2 crest=stackedCaps(vec2(.8,1.27),vec2(air));
+        value=vec4(hollow,crest);
+      }
+      if(k==66){
+        // Repeat across an angle seam and a foreshortened camera axis.
+        // Only distortion of the material itself should lose detail.
+        float shear=4.*float(i)/127.;
+        vec2 a=vec2(.001,0.),b=vec2(.0004,.003);
+        vec2 u=5.*bubbleTurn*a,w=5.*bubbleTurn*b;
+        vec2 tilted=w+3.*shear*u;
+        value=vec4(capCoherence(a,b,u,w),capCoherence(a,b,u+vec2(1,-1),w),
+                   capCoherence(a,b,u,tilted),capCoherence(a,b,-u,w));
+      }
       if(k==51){
         // Drain the same bubble in exposed and sheltered positions.
         float supply=float(i)/127.;
@@ -407,7 +436,30 @@ export async function checkSwashFront(page) {
       }
       samples[128*k+i]=value;
     }`
-  const rows = await readProfiles(page, shader, 63)
+  const rows = await readProfiles(page, shader, 67)
+  for (let i = 0; i < 128; i++) {
+    const [round, wrapped, shear, flipped] = rows[66].slice(4 * i, 4 * i + 4)
+    assert(round === 1 && wrapped === 1 && flipped === 0)
+    if (i) assert(shear <= rows[66][4 * i - 2] + 1e-6)
+  }
+  assert(rows[66][2] === 1 && rows[66].at(-2) === 0)
+  for (let i = 0; i < 128; i++) {
+    const [sky, sun, footSky, footSun] = rows[63].slice(4 * i, 4 * i + 4)
+    assert(sky === rows[63][0] && footSky === rows[63][2] && sky > .88 && footSky > .82)
+    assert(sun > .48 && footSun > .3)
+    const [shade, hole, lit, window] = rows[64].slice(4 * i, 4 * i + 4)
+    assert(shade === rows[64][0] && shade < .12 && hole === 1 && lit >= shade && window <= 1)
+    const [wall, trough, ridge, peak] = rows[65].slice(4 * i, 4 * i + 4)
+    assert(wall <= ridge && trough <= 1 && peak >= 1)
+    if (i) {
+      assert(sun >= rows[63][4 * i - 3] && footSun >= rows[63][4 * i - 1])
+      assert(lit >= rows[64][4 * i - 2] && window <= rows[64][4 * i - 1])
+      assert(wall > rows[65][4 * i - 4] && peak - trough < rows[65][4 * i - 1] - rows[65][4 * i - 3])
+    }
+  }
+  assert(rows[63].at(-1) > rows[63][3] + .4 && rows[63].at(-3) > 1)
+  assert(rows[64].at(-2) > .75 && rows[64].at(-1) < .2)
+  assert(rows[65].slice(-4).every(x => Math.abs(1 - x) < 1e-6))
   for (let i = 0; i < 128; i++) {
     const [bed, water, wall, clipped] = rows[60].slice(4 * i, 4 * i + 4)
     const expected = (i / 127) * (3 / 7) ** 2 * (3 - 2 * 3 / 7)

@@ -106,10 +106,11 @@ void main(){
  if(splash)airFill=max(airFill,sat(.58*foamAmount));
  vec3 n=normalize(cross(dFdx(point),dFdy(point)));
  n=normalize(n+vec3(fold.x,.33*fold.y,pores.g-.5)*(.28+.49*stretch));
- vec3 caps=sheetRelief(point,st,airFill,visible);
- if(!visible || cover<.025)discard;
+ visible=visible && cover>=.025;
+ float lit=visible?visibility(point,vec3(0.,1.,0.)):0.;
+ vec3 caps=sheetRelief(point,st,airFill,visible,lit);
+ if(!visible)discard;
  vec3 eye=normalize(cameraPosition-point);
- float lit=visibility(point,vec3(0.,1.,0.));
  float fres=pow(1.-sat(abs(dot(n,eye))),4.);
  float glint=pow(sat(dot(reflect(-eye,n),sun)),96.);
  vec3 beam=direct*lit;
@@ -118,7 +119,7 @@ void main(){
  vec3 white=(ambient*.84+beam*(.33+.38*abs(n.y)))*caps.y+beam*caps.z;
  float bubbles=airFill*caps.x;
  vec3 color=mix(film,white,bubbles)+beam*glint*(1.84-.86*bubbles);
- float alpha=cover*sat(.16+.57*bubbles+.31*fres+.52*glint);
+ float alpha=cover*sat(.16+.57*bubbles+.31*fres+.52*glint*lit);
  gl_FragColor=vec4(meshTint(storeLight(mist(color,point)),ink),alpha);
 }`
 

@@ -96,20 +96,24 @@ export function impactSheets(scene, params, sheets) {
           alpha=sheet.y*smoothstep(.0,.21,sheet.x)*(.16*(1.-rim)+1.23*beads);
         }
         airFill=sat(airFill)*sat(foamAmount);
-        vec3 caps=sheetRelief(point,uv,sat(airFill),alpha>=.015);
-        airFill*=caps.x;
-        if(alpha<.015)discard;
+        bool visible=alpha>=.015;
+        float lit=visible?visibility(point,vec3(0.,1.,0.)):0.;
+        vec3 caps=sheetRelief(point,uv,airFill,visible,lit);
+        if(!visible)discard;
+        // The rising edge holds several bubble layers. Preserve the
+        // separate tear mask so the clear gaps between jets stay open.
+        vec2 crown=stackedCaps(caps.xy,vec2(.72*rim*smoothstep(.62,.95,airFill)));
+        airFill*=crown.x;
         vec3 eye=normalize(cameraPosition-point);
-        float lit=visibility(point,vec3(0.,1.,0.));
         float through=pow(max(0.,dot(-eye,sun)),3.);
         float flash=pow(max(0.,dot(reflect(-eye,n),sun)),88.);
         vec3 body=vec3(.19,.64,.61)*(ambient+direct*lit*(.37+.8*through));
         vec3 airLight=(ambient+direct*lit*(.44+.4*abs(n.y)))*(.69+.48*pores.g);
-        airLight=airLight*caps.y+direct*lit*caps.z;
+        airLight=airLight*crown.y+direct*lit*caps.z;
         if(meeting){
           // The underside is shaded by the lifted rim. Keep a broken
           // sunlit edge where the folded surface turns toward the light.
-          float exposed=sat(abs(dot(n,sun))+.12*pores.b);
+          float exposed=mix(.5,sat(abs(dot(n,sun))+.12*pores.b),lit);
           body*=vec3(.78,.76,.69)*(.66+.48*exposed);
           airLight*=.72+.42*exposed+.2*rim;
         }
