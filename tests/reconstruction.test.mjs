@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Vector3, PerspectiveCamera, Vector4, Matrix4, WebGLRenderTarget, DepthTexture, Object3D } from 'three'
+import { Vector3, PerspectiveCamera, Vector4, Matrix4, WebGLRenderTarget, DepthTexture, Object3D, Mesh } from 'three'
 import {
   reconstruction,
   reconstructionJitter,
@@ -153,11 +153,12 @@ test('temporal resources switch at native size and reject stale input after cuts
   assert.equal(target.stencil.options.aspect, 'stencil-only')
   assert.equal(images.texture(base.depthTexture).view.options.aspect, 'depth-only')
   assert.equal(images.target(composite).alphaSkip, copy)
-  const frame = (time, hour = 12, eyeDepth = -1) => {
+  const u = { trackFrame: { value: new Vector4() }, trackVP: { value: new Matrix4() } }
+  const frame = (time, hour = 12, eyeDepth = -1, dispatchSize = [17, 14]) => {
     camera.updateMatrixWorld()
     const saved = camera.projectionMatrix.clone(),
       inverse = camera.projectionMatrixInverse.clone()
-    effect.begin(camera)
+    effect.begin(camera, time, u)
     assert(!camera.projectionMatrix.equals(saved))
     const resolved = effect.draw(
       time,
@@ -169,7 +170,7 @@ test('temporal resources switch at native size and reject stale input after cuts
     effect.finish(camera)
     assert(camera.projectionMatrix.equals(saved) && camera.projectionMatrixInverse.equals(inverse))
     assert(resolved?.isTexture)
-    assert.deepEqual(dispatches.at(-1), [17, 14])
+    assert.deepEqual(dispatches.at(-1), dispatchSize)
     return writes.at(-1)[66]
   }
   assert.equal(frame(0), 0)
@@ -213,6 +214,45 @@ test('temporal resources switch at native size and reject stale input after cuts
   assert.equal(images.target(base).stencil, undefined)
   assert.equal(images.target(composite).alphaSkip, null)
   assert.equal(effect.draw(0.5, 18, camera), null)
+
+  // Native AA can run without changing the scene dimensions. A normal
+  // one-sample control at the same size must still allocate no history.
+  const sea = new Mesh(), leaf = new Mesh()
+  leaf.material.defines = { FOLIAGE: 1, RANGE_FADE: 1 }
+  const aa = (material) => effect.resize(100, 84, 100, 84, copy, true, true, material)
+  aa(sea.material)
+  assert.equal(effect.active, true)
+  assert.equal(effect.tracking, true)
+  assert.equal(images.target(base).motionTags(leaf), 5)
+  assert.equal(images.target(composite).motionTags(sea), 6)
+  assert.equal(images.target(composite).motionTags(copy), 0)
+  assert.equal(images.target(composite).depth.depthStoreOp, 'store')
+  assert.equal(images.texture(composite.depthTexture).view.options.aspect, 'depth-only')
+  leaf.material.transparent = true
+  assert.equal(images.target(base).motionTags(leaf), 0)
+  assert.equal(frame(1, 12, -1, [13, 11]), 0)
+  assert.equal(frame(1.03, 12, -1, [13, 11]), 1)
+  assert.equal(writes.at(-1)[72], 1)
+  assert.deepEqual(u.trackFrame.value.toArray().slice(0, 3), [100, 84, 1])
+  assert(Math.abs(u.trackFrame.value.w - .03) < 1e-8)
+  assert.equal(frame(1.5, 12, -1, [13, 11]), 0)
+  assert.equal(u.trackFrame.value.w, 0)
+  const waterDepth = images.target(composite).depth.view.texture
+  aa(null)
+  leaf.material.transparent = false
+  assert.equal(images.target(base).motionTags(leaf), 0)
+  assert.equal(waterDepth.destroyed, true)
+  assert.equal(images.target(composite).depth.depthStoreOp, 'discard')
+  assert.equal(images.target(composite).stencil, undefined)
+  assert.equal(frame(1.53, 12, -1, [13, 11]), 0)
+  assert.equal(writes.at(-1)[72], 0)
+  assert.equal(frame(1.56, 12, -1, [13, 11]), 1)
+  aa(sea.material)
+  assert.equal(frame(1.59, 12, -1, [13, 11]), 0)
+  resize(100, 84)
+  assert.equal(effect.active, false)
+  assert.equal(effect.bytes, 0)
+  assert.equal(composite.depthTexture, null)
   effect.dispose()
 })
 

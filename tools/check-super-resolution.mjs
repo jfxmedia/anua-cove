@@ -54,7 +54,22 @@ try {
   await page.locator('#settings').evaluate(button => button.click())
   const mode = page.locator('#superResolution')
   const scale = page.locator('#renderScale')
+  const tracking = page.locator('#surfaceTracking')
+  const sharpness = page.locator('#sharpness')
+  const strength = page.locator('#sharpnessValue')
+  const internal = page.locator('#internal')
+  async function setSharpness(value) {
+    await sharpness.evaluate((input, value) => {
+      input.value = String(value)
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      input.dispatchEvent(new Event('change', { bubbles: true }))
+    }, value)
+    assert.equal(await strength.textContent(), value + '%')
+  }
   assert(await mode.isVisible())
+  assert(await sharpness.isVisible())
+  assert.equal(await sharpness.inputValue(), '0')
+  assert.equal(await strength.textContent(), '0%')
   assert.equal(await page.locator('#mobileGraphics').isVisible(), !pc)
   const output = await page.evaluate(() => [anua.renderer.domElement.width, anua.renderer.domElement.height])
   const states = []
@@ -70,7 +85,17 @@ try {
     })
     const temporal = name !== 'native' && name !== 'custom'
     assert.equal(await mode.inputValue(), name)
-    assert.equal(await scale.inputValue(), String(percent))
+    assert.equal(await scale.inputValue(), name === 'automatic' ? 'auto' : String(percent))
+    assert.equal(await tracking.isVisible(), temporal)
+    assert.equal(await tracking.isEnabled(), temporal)
+    if (temporal) assert(await tracking.isChecked())
+    const label = await internal.textContent()
+    assert.equal(label.includes('Temporal reconstruction'), temporal, label)
+    if (name === 'aa') assert.match(label, /Native AA/)
+    if (name === 'aa' || name === 'automatic') {
+      const overflow = await page.locator('#panel').evaluate(el => el.scrollWidth - el.clientWidth)
+      assert(overflow <= 1, name + ' caused horizontal scrolling by ' + overflow + 'px')
+    }
     assert.deepEqual(state.output, output)
     assert.equal(state.samples, temporal ? 0 : 4)
     assert.equal(state.active, temporal)
@@ -78,15 +103,23 @@ try {
     states.push([name, percent, state.samples, state.bytes])
   }
   let t = 4
-  async function step(offset = 0, yaw = 0.83) {
-    const frame = await page.evaluate(async ({ t, offset, yaw }) => {
-      anua.frame(-8.7 + offset, -3.6, yaw, -0.2, t, 12)
+  const cove = [-8.7, -3.6, 0.83, -0.2]
+  const turn = [-8.65, -3.6, 0.85, -0.2]
+  async function step(pose = cove) {
+    const frame = await page.evaluate(async ({ t, pose }) => {
+      anua.frame(...pose, t, 12)
       await anua.renderer.settle()
       return anua.view.reconstruction?.inspect() ?? null
-    }, { t, offset, yaw })
+    }, { t, pose })
     t += 0.03
     assert.deepEqual(errors, [])
     return frame
+  }
+  function report(motion, { tags, reuse, moved }) {
+    console.log(JSON.stringify({ motion, tags, reuse, moved }))
+    for (const counts of [tags, reuse, moved]) assert.equal(counts.length, 7)
+    assert.equal(tags.reduce((sum, n) => sum + n, 0), output[0] * output[1])
+    assert.equal(reuse[4], 0, 'reactive surfaces must use current samples')
   }
 
   await check('native', 100)
@@ -102,19 +135,39 @@ try {
   assert.equal(await step(), null)
   await mode.selectOption('quality')
   await check('quality', 75)
+  await setSharpness(35)
   const first = await step()
-  const move = await step(0.05, 0.85)
-  const cut = await step(0.05, -2.4)
+  const move = await step(turn)
+  const hold = await step(turn)
+  report('shore turn', move)
+  report('moving water', hold)
   assert.deepEqual(first.input, output.map((n) => Math.round(n * 0.75)))
   assert(first.reuse.every((n) => n === 0))
   assert(move.reuse[1] > 50 && move.reuse[2] > 5, 'missing terrain or hull history in motion')
-  assert(move.tags[4] > 50 && move.reuse[4] === 0, 'reactive water must use current samples')
+  assert(move.tags[4] + move.tags[6] > 50, 'missing water coverage')
+  assert(move.tags[6] + hold.tags[6] > 0 && move.reuse[6] + hold.reuse[6] > 0, 'no water history')
+
+  // Hold the camera still so the resets cannot be attributed to a camera cut.
+  await tracking.evaluate(input => input.click())
+  const off = await step(turn)
+  report('tracking off', off)
+  assert.equal(await tracking.isChecked(), false)
+  assert.equal(off.tags[5] + off.tags[6], 0)
+  assert(off.tags[4] > 50 && off.reuse.every(n => n === 0), 'tracking switch retained history')
+  await tracking.evaluate(input => input.click())
+  const on = await step(turn)
+  report('tracking restored', on)
+  assert(await tracking.isChecked())
+  assert(on.reuse.every(n => n === 0), 'restored tracking retained history')
+  const cut = await step([-8.65, -3.6, -2.4, -0.2])
   assert(cut.reuse.every((n) => n === 0), 'camera cut retained history')
 
   await scale.selectOption('80')
   await check('custom', 80)
   assert.equal(await step(), null)
-  for (const [name, percent] of [['ultra', 85], ['balanced', 67], ['performance', 50]]) {
+  for (const [name, percent] of [
+    ['ultra', 85], ['balanced', 67], ['performance', 50], ['automatic', pc ? 85 : 75],
+  ]) {
     await mode.selectOption(name)
     await check(name, percent)
     const frame = await step()
@@ -124,6 +177,20 @@ try {
   await mode.selectOption('native')
   await check('native', 100)
   assert.equal(await step(), null)
+  // Enter Native AA at unchanged input dimensions and face the canopy.
+  await mode.selectOption('aa')
+  await check('aa', 100)
+  assert.equal(await sharpness.inputValue(), '35')
+  await setSharpness(100)
+  const forest = [0.38, 28.13, -1.97, 0.18]
+  const cold = await step(forest)
+  const leaves = await step(forest)
+  report('native AA foliage', leaves)
+  assert.deepEqual(cold.input, output)
+  assert(cold.reuse.every(n => n === 0), 'Native AA retained stale history')
+  assert(leaves.reuse[1] + leaves.reuse[5] > 0, 'Native AA failed to accumulate')
+  assert(move.tags[5] + leaves.tags[5] > 0 && move.reuse[5] + leaves.reuse[5] > 0, 'no foliage history')
+  await setSharpness(0)
   await mode.selectOption('quality')
   await scale.selectOption('100')
   await check('native', 100)
@@ -137,6 +204,8 @@ try {
     await page.evaluate(() => {
       localStorage.setItem('anua.renderScale', '67')
       localStorage.setItem('anua.superResolution', 'balanced')
+      localStorage.setItem('anua.sharpness', '42')
+      localStorage.setItem('anua.surfaceTracking', 'false')
     })
     await page.goto(origin + route)
     await page.waitForFunction(() => document.body.dataset.ready || document.querySelector('#state a'),
@@ -144,16 +213,22 @@ try {
     assert.equal(await page.getAttribute('body', 'data-ready'), 'true', JSON.stringify(errors))
     assert.equal(await mode.inputValue(), 'balanced')
     assert.equal(await scale.inputValue(), '67')
-    assert.match(await page.locator('#internal').textContent(), /Temporal reconstruction/)
+    assert.match(await internal.textContent(), /Temporal reconstruction/)
+    assert.equal(await sharpness.inputValue(), '42')
+    assert.equal(await strength.textContent(), '42%')
+    assert.equal(await tracking.isChecked(), false)
+    await setSharpness(58)
+    await tracking.evaluate(input => input.click())
     await mode.evaluate(select => {
       select.value = 'native'
       select.dispatchEvent(new Event('change'))
     })
     assert.deepEqual(await page.evaluate(() => [
       localStorage.getItem('anua.renderScale'), localStorage.getItem('anua.superResolution'),
-    ]), ['100', 'native'])
+      localStorage.getItem('anua.sharpness'), localStorage.getItem('anua.surfaceTracking'),
+    ]), ['100', 'native', '58', 'true'])
     assert.deepEqual(errors, [])
-    console.log('Saved Balanced loaded and Native persisted')
+    console.log('Saved Balanced loaded. Native, sharpness and tracking persisted.')
   }
 } finally {
   await browser.close()

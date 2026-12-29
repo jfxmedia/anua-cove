@@ -6,6 +6,9 @@ import {
   phoneGraphics,
   superResolution,
   readSuperResolution,
+  readReconstruction,
+  saveReconstruction,
+  startPercent,
   percentages,
   readEffects,
   saveEffects,
@@ -106,14 +109,15 @@ async function main() {
   const spatial = !pc && touch && params.get('upscale') === 'spatial'
   const singleSample = !pc && params.get('msaa') === '1'
   const motionStudy = touch && singleSample && params.has('verify') && params.get('motionInputs') === '1'
-  let resolutionMode = experiment?.initialScale ?? readResolution(storage, touch)
   const upscale = $('superResolution')
   // An explicit renderer study owns the sampling policy for that visit.
   const studySampling = !!(experiment || singleSample || spatial || params.get('temporal') === '1' || seaProfile)
+  let resolutionMode = experiment?.initialScale ?? readResolution(storage, touch, !studySampling)
   upscale.parentElement.hidden = studySampling
   upscale.value = readSuperResolution(studySampling ? null : storage, resolutionMode)
   function sampling() {
     if (experiment) return experiment.name
+    if (upscale.value === 'aa') return 'aa'
     return upscale.value === 'native' || upscale.value === 'custom' ? null : 'reconstruct'
   }
   const view = createView(renderer, loaded, params.get('temporal') === '1', touch,
@@ -140,7 +144,7 @@ async function main() {
   )
   const sound = coveSound(view, player, storage)
   let time = 1.3,
-    percent = resolutionMode === 'auto' ? 100 : resolutionMode,
+    percent = startPercent(upscale.value, resolutionMode, touch),
     pixels,
     last = 0,
     sampled = 0,
@@ -179,8 +183,38 @@ async function main() {
     prepareBasins()
   })
   const selector = $('renderScale')
-  const auto = touch ? new Option('Auto', 'auto') : null
-  if (auto) selector.add(auto)
+  const auto = new Option('Auto', 'auto')
+  const targetFps = touch ? 30 : 60
+  const sharpness = $('sharpness')
+  const tracking = $('surfaceTracking')
+  const tuning = readReconstruction(storage)
+  $('sharpening').hidden = studySampling
+  $('superInfo').hidden = studySampling
+  sharpness.value = String(tuning.sharpness)
+  tracking.checked = tuning.tracking
+
+  function applySharpness() {
+    if (flight) flight.dirty = true
+    $('sharpnessValue').value = sharpness.value + '%'
+    view.setSharpness(studySampling ? 0 : sharpness.valueAsNumber / 100)
+  }
+  function applyTracking() {
+    const active = !studySampling && !!sampling()
+    tracking.parentElement.hidden = tracking.disabled = !active
+    view.setSurfaceTracking(active && tracking.checked)
+  }
+  sharpness.oninput = () => {
+    if (benchmark) endTest(false)
+    applySharpness()
+  }
+  sharpness.onchange = tracking.onchange = () => {
+    if (benchmark) endTest(false)
+    applySharpness()
+    applyTracking()
+    scale.pause()
+    if (!saveReconstruction(storage, sharpness.valueAsNumber, tracking.checked) && !params.has('verify'))
+      note('Image settings set for this visit')
+  }
   const effects = $('effectScale')
   const autoEffects = effects.querySelector('option[value="auto"]')
   let explicitEffects = false
@@ -188,7 +222,9 @@ async function main() {
     explicitEffects = !!storage?.getItem('anua.effectScale')
   } catch {}
   function defaultEffects() {
-    if (!explicitEffects) effects.value = resolutionMode === 'auto' ? 'auto' : readEffects(null, touch)
+    if (explicitEffects) return
+    const phoneAuto = touch && resolutionMode === 'auto' && upscale.value !== 'automatic'
+    effects.value = phoneAuto ? 'auto' : readEffects(null, touch)
   }
   effects.value = readEffects(storage, touch)
   defaultEffects()
@@ -214,14 +250,12 @@ async function main() {
     const label = value === 100 ? '100% · Native' : value + '%'
     selector.add(new Option(label, String(value)))
   }
-  selector.value = String(resolutionMode)
   function chooseResolution(value, mode) {
     if (benchmark) endTest(false)
     resolutionMode = value
-    selector.value = String(value)
     upscale.value = mode
     defaultEffects()
-    percent = value === 'auto' ? 100 : value
+    percent = startPercent(mode, value, touch)
     resize()
     if (!saveResolution(storage, value, mode) && !params.has('verify'))
       note('Resolution set for this visit')
@@ -232,7 +266,8 @@ async function main() {
   }
   upscale.onchange = () => {
     const mode = upscale.value
-    chooseResolution(mode === 'custom' ? resolutionMode : superResolution[mode], mode)
+    // Custom keeps the current input size, including Automatic's last step.
+    chooseResolution(mode === 'custom' ? percent : superResolution[mode], mode)
   }
   function showPreset() {
     if (!touch) return
@@ -255,8 +290,7 @@ async function main() {
         explicitEffects = true
         upscale.value = 'custom'
         resolutionMode = preset.resolution
-        selector.value = String(resolutionMode)
-        percent = resolutionMode === 'auto' ? 100 : resolutionMode
+        percent = startPercent(upscale.value, resolutionMode, touch)
         effects.value = preset.effects
         reflections.value = preset.reflections
         view.setAdaptiveReflections(reflections.value === 'adaptive')
@@ -277,16 +311,21 @@ async function main() {
     if (flight) flight.dirty = true
     if (!automatic) {
       showPreset()
-      // With both controls on Auto, start at native and let the GPU
-      // and frame timings decide how much detail the phone can sustain.
+      applySharpness()
+      applyTracking()
+      // Only phone profiles offer a separate non-temporal Auto setting.
+      if (touch || resolutionMode === 'auto') {
+        if (!auto.parentElement) selector.add(auto, 0)
+      } else auto.remove()
+      selector.value = String(resolutionMode)
       const ceiling = resolutionMode === 'auto' ? 'full' : readEffects(null, touch)
       const preset = effects.value === 'auto' ? ceiling : null
-      scale.reset(preset, resolutionMode === 'auto', 1000 / (touch ? 30 : 60))
+      scale.reset(preset, resolutionMode === 'auto', 1000 / targetFps, upscale.value === 'automatic')
       autoTimer?.dispose()
       autoTimer = preset || resolutionMode === 'auto' ? renderer.timing() : null
     }
     autoEffects.text = scale.effects ? 'Auto · ' + scale.effects : 'Auto'
-    if (auto) auto.text = resolutionMode === 'auto' ? 'Auto · ' + percent + '%' : 'Auto'
+    auto.text = resolutionMode === 'auto' ? 'Auto · ' + percent + '%' : 'Auto'
     pixels = renderSize(display, devicePixelRatio, limits, percent)
     const { width, height, outputWidth, outputHeight } = pixels
     const detail = scale.effects ?? effects.value
@@ -302,9 +341,20 @@ async function main() {
       sampling(),
     )
     upscale.querySelector('[value="custom"]').disabled = resolutionMode === 100
+    const temporal = view.reconstruction?.active
+    const nativeAA = upscale.value === 'aa'
+    if (!studySampling) {
+      const size = resolution() + ' → ' + outputWidth + ' × ' + outputHeight
+      let description = temporal ? 'Temporal · ' + size : 'Temporal off · ' + size
+      if (upscale.value === 'native') description = 'Full resolution · Temporal off'
+      if (nativeAA) description = 'Temporal anti-aliasing at full size'
+      if (upscale.value === 'automatic') description = 'Temporal · ' + targetFps + ' FPS target · ' + percent + '%'
+      $('superInfo').textContent = description
+    }
     $('internal').textContent = detail + ' · ' + percent + '% · ' + resolution() +
       (view.spatialActive ? ' · Upscale spatial' : '') +
-      (view.reconstruction?.active ? ' · Temporal reconstruction' : experiment ? ' · 1× control' : '') +
+      (temporal ? ' · Temporal reconstruction' : experiment ? ' · 1× control' : '') +
+      (nativeAA ? ' · Native AA' : '') +
       (view.seaProfile ? ' · Sea diagnostic ' + view.seaProfile : '')
     $('resolution').textContent = 'Three.js · ' + api + ' · ' + resolution()
     frames.length = 0
@@ -533,6 +583,10 @@ async function main() {
         ...(view.gpuFoliage && { gpuFoliage: true }),
         ...(view.clusterLod && { clusterLod: true }),
         resolutionMode,
+        ...(!studySampling && sharpness.valueAsNumber > 0 && { sharpness: sharpness.valueAsNumber }),
+        ...(!studySampling && view.reconstruction?.active && {
+          superResolution: upscale.value, surfaceTracking: tracking.checked,
+        }),
         temporal: !!(view.temporal || view.reconstruction?.active),
       },
       view: player.third ? 'Third person' : 'First person',
@@ -624,6 +678,7 @@ async function main() {
       resolution() +
       (lastRun.upscale === 'spatial' ? ' · Upscale spatial' : '') +
       (lastRun.upscale === 'reconstruct' ? ' · Temporal reconstruction' : lastRun.upscale === 'control' ? ' · 1× control' : '') +
+      (lastRun.renderPath.superResolution === 'aa' ? ' · Native AA' : '') +
       (lastRun.seaProfile ? ' · Sea diagnostic ' + lastRun.seaProfile : '') +
       ' · ' +
       api +

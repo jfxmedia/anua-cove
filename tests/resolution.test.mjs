@@ -7,7 +7,10 @@ import {
   projectorWidth,
   readEffects,
   readResolution,
+  readReconstruction,
   readSuperResolution,
+  saveReconstruction,
+  startPercent,
   superResolution,
   renderSize,
   saveEffects,
@@ -261,19 +264,26 @@ test('Auto restores an unhelpful effect reduction and can still find a useful sc
 test('only an explicitly selected matching mode restores temporal reconstruction', () => {
   const items = new Map()
   const profile = { getItem: k => items.get(k), setItem: (k, v) => items.set(k, v) }
-  const current = handheld => readSuperResolution(profile, readResolution(profile, handheld))
-  assert.deepEqual(superResolution, { native: 100, ultra: 85, quality: 75, balanced: 67, performance: 50 })
+  const current = handheld => readSuperResolution(profile, readResolution(profile, handheld, true))
+  assert.deepEqual(superResolution, {
+    native: 100, aa: 100, automatic: 'auto', ultra: 85, quality: 75, balanced: 67, performance: 50,
+  })
   for (const handheld of [true, false]) {
     items.clear()
+    assert.equal(current(handheld), 'native')
+    items.set('anua.superResolution', 'aa')
+    assert.equal(current(handheld), 'native')
+    items.set('anua.renderScale', 'damaged')
     assert.equal(current(handheld), 'native')
     items.set('anua.renderScale', '75')
     assert.equal(current(handheld), 'custom')
     for (const [mode, value] of Object.entries(superResolution)) {
       assert(saveResolution(profile, value, mode))
       assert.equal(current(handheld), mode)
-      assert.equal(readResolution(profile, handheld), value)
+      assert.equal(readResolution(profile, handheld, true), value)
+      if (mode === 'automatic') assert.equal(readResolution(profile), 100, 'numeric-only inlet')
       assert(saveResolution(profile, value))
-      assert.equal(current(handheld), value === 100 ? 'native' : 'custom')
+      assert.equal(current(handheld), value === 100 || (!handheld && value === 'auto') ? 'native' : 'custom')
     }
     assert(saveResolution(profile, 75, 'quality'))
     assert(!saveResolution(profile, 67, 'quality'))
@@ -288,4 +298,81 @@ test('only an explicitly selected matching mode restores temporal reconstruction
   }
   assert.equal(readSuperResolution({ getItem() { throw Error('blocked') } }, 75), 'custom')
   assert.equal(saveResolution(undefined, 85, 'ultra'), false)
+})
+
+test('sharpness and motion tracking persist independently of scale and degrade safely', () => {
+  const items = new Map()
+  const storage = { getItem: k => items.get(k), setItem: (k, v) => items.set(k, v) }
+  const denied = { getItem() { throw Error('blocked') }, setItem() { throw Error('blocked') } }
+  for (const missing of [null, denied, storage])
+    assert.deepEqual(readReconstruction(missing), { sharpness: 0, tracking: true })
+  assert(saveResolution(storage, 100, 'aa'))
+  for (const n of [0, 27, 100]) {
+    assert(saveReconstruction(storage, n, false))
+    assert.deepEqual(readReconstruction(storage), { sharpness: n, tracking: false })
+    assert.equal(readSuperResolution(storage, 100), 'aa')
+  }
+  assert(saveResolution(storage, 'auto', 'automatic'))
+  for (const bad of [-1, 2.5, 125, null, '25', NaN]) assert(!saveReconstruction(storage, bad, true))
+  assert(!saveReconstruction(denied, 25, true))
+  assert(!saveReconstruction(storage, 25, 'false'))
+  assert.deepEqual(readReconstruction(storage), { sharpness: 100, tracking: false })
+  items.set('anua.sharpness', '200')
+  items.set('anua.surfaceTracking', 'bad')
+  assert.deepEqual(readReconstruction(storage), { sharpness: 0, tracking: true })
+})
+
+test('Automatic uses only named temporal scales and targets 30 FPS on phones and 60 FPS on PC', () => {
+  for (const handheld of [true, false]) {
+    const s = autoResolution()
+    const budget = 1000 / (handheld ? 30 : 60)
+    let percent = startPercent('automatic', 'auto', handheld)
+    assert.equal(percent, handheld ? 75 : 85)
+    assert.equal(startPercent('custom', 'auto', handheld), 100)
+    assert.equal(startPercent('aa', 100, handheld), 100)
+    s.reset(null, true, budget, true)
+    const visited = [percent]
+    const run = (seconds, cost, gpu = cost) => {
+      const timer = { sample: () => ({ totalMs: gpu * budget }) }
+      for (let t = 0; t < seconds * 1000; t += budget * cost) {
+        const next = s.sample(budget * cost, percent)
+        if (next !== percent) visited.push(next)
+        percent = next
+        s.profile(timer, t / 1000)
+      }
+    }
+    run(3, 1.6, 0.3) // A slow browser frame alone is not GPU pressure.
+    assert.equal(visited.length, 1)
+    run(2.1, 1.7)
+    assert.equal(percent, handheld ? 67 : 75)
+    run(2.1, 1.4)
+    if (!handheld) run(2.1, 1.2)
+    assert.equal(percent, 50)
+    run(4, 1)
+    assert.equal(percent, 50)
+    run(20, 1, 0.35)
+    assert.deepEqual(visited, handheld ? [75, 67, 50, 67, 75, 85] : [85, 75, 67, 50, 67, 75, 85])
+    assert.equal(s.effects, undefined)
+    s.reset(null, true, budget)
+    assert.equal(s.sample(16, 100), 100)
+  }
+})
+
+test('Automatic recovers on a capped display without GPU timings and backs off after a reduction', () => {
+  const scale = autoResolution()
+  scale.reset(null, true, 1000 / 60, true)
+  let percent = 75
+  const run = (frames, fps) => {
+    for (let i = 0; i < frames; i++) percent = scale.sample(1000 / fps, percent)
+  }
+  run(600, 60)
+  assert.equal(percent, 75)
+  run(60, 60)
+  assert.equal(percent, 85)
+  run(80, 38)
+  assert.equal(percent, 75)
+  run(1100, 60)
+  assert.equal(percent, 75)
+  run(600, 60)
+  assert.equal(percent, 85)
 })

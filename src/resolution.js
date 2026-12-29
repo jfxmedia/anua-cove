@@ -1,6 +1,8 @@
 // Keep each browser profile independent, including the desktop launcher.
 const key = 'anua.renderScale'
 const upscaleKey = 'anua.superResolution'
+const sharpnessKey = 'anua.sharpness'
+const trackingKey = 'anua.surfaceTracking'
 const mirrorKey = 'anua.reflections'
 const effectsKey = 'anua.effectScale'
 
@@ -68,21 +70,57 @@ export const percentages = Object.freeze([100, 90, 85, 80, 75, 67, 50])
 
 // Percentages are per axis. Never infer temporal rendering from a pre-existing
 // manual percentage, even if it exactly matches a named mode.
-export const superResolution = Object.freeze({ native: 100, ultra: 85, quality: 75, balanced: 67, performance: 50 })
+export const superResolution = Object.freeze({
+  native: 100, aa: 100, automatic: 'auto', ultra: 85, quality: 75, balanced: 67, performance: 50,
+})
+const temporalSteps = [
+  superResolution.ultra, superResolution.quality, superResolution.balanced, superResolution.performance,
+]
 
-export function readSuperResolution(storage, resolution) {
-  if (resolution === 100) return 'native'
-  try {
-    const name = storage?.getItem(upscaleKey)
-    if (Object.hasOwn(superResolution, name) && superResolution[name] === resolution) return name
-  } catch {}
-  return 'custom'
+export function startPercent(mode, resolution, handheld) {
+  if (mode === 'automatic') return handheld ? superResolution.quality : superResolution.ultra
+  return resolution === 'auto' ? 100 : resolution
 }
 
-export function readResolution(storage, handheld = false) {
+export function readSuperResolution(storage, resolution) {
+  try {
+    const name = storage?.getItem(upscaleKey)
+    if (Object.hasOwn(superResolution, name) && superResolution[name] === resolution &&
+      storage.getItem(key) === String(resolution)) return name
+  } catch {}
+  return resolution === 100 ? 'native' : 'custom'
+}
+
+export function readReconstruction(storage) {
+  try {
+    const value = Number(storage?.getItem(sharpnessKey))
+    return {
+      sharpness: Number.isInteger(value) && value >= 0 && value <= 100 ? value : 0,
+      tracking: storage?.getItem(trackingKey) !== 'false',
+    }
+  } catch {
+    return { sharpness: 0, tracking: true }
+  }
+}
+
+export function saveReconstruction(storage, sharpness, tracking) {
+  if (!storage || !Number.isInteger(sharpness) || sharpness < 0 || sharpness > 100 ||
+    typeof tracking !== 'boolean') return false
+  try {
+    storage.setItem(sharpnessKey, String(sharpness))
+    storage.setItem(trackingKey, String(tracking))
+    return true
+  } catch {
+    return false
+  }
+}
+
+export function readResolution(storage, handheld = false, allowTemporal = false) {
   try {
     const saved = storage?.getItem(key)
-    if (handheld && saved === 'auto') return 'auto'
+    // The inlet and desktop diagnostics only accept numerical percentages.
+    if (saved === 'auto' && (handheld || (allowTemporal && storage.getItem(upscaleKey) === 'automatic')))
+      return 'auto'
     const value = Number(saved)
     if (percentages.includes(value)) return value
   } catch {}
@@ -104,23 +142,26 @@ export function saveResolution(storage, percent, mode = 'custom') {
 
 // Measure delivered frames, including GPU back pressure. Discard the first
 // few frames after reallocating targets. One hitch or a suspended tab should
-// never lower the scene resolution. Leave 50% for explicit manual selection.
+// never lower the scene resolution. Only temporal Automatic can step down to 50%.
 export function autoResolution() {
-  let quality, ceiling, effectsOnly, budget
+  let quality, ceiling, effectsOnly, budget, steps
   const levels = ['economy', 'balanced', 'full']
   let elapsed, count, late, fastWindows, strainedWindows, warmup
+  let cappedWindows, recoveryDelay
   let trial, blocked, blockedPace, blockedEffects, blockedEffectsPace
   const gpu = []
   function pause() {
-    elapsed = count = late = fastWindows = strainedWindows = 0
+    elapsed = count = late = fastWindows = strainedWindows = cappedWindows = 0
     warmup = 600
     gpu.length = 0
   }
-  function reset(preset = null, scene = true, target = 1000 / 30) {
+  function reset(preset = null, scene = true, target = 1000 / 30, temporal = false) {
     quality = ceiling = levels.indexOf(preset)
     effectsOnly = !scene
+    steps = temporal ? temporalSteps : percentages
     budget = target
     pause()
+    recoveryDelay = 0
     trial = null
     blocked = blockedPace = blockedEffects = blockedEffectsPace = 0
   }
@@ -149,18 +190,25 @@ export function autoResolution() {
 
     const mean = elapsed / count
     const slow = mean > budget * 1.11 && late > count / 4
-    const index = percentages.indexOf(percent)
+    const index = steps.indexOf(percent)
     const times = gpu.map((s) => s.totalMs).filter((t) => t > 0 && Number.isFinite(t))
     gpu.length = 0
     // A single timestamp might cover an atypical mirror refresh. Use the
     // median of at least three completed samples or fall back to cadence.
     const gpuMs = times.length >= 3 ? times.sort((a, b) => a - b)[times.length >> 1] : null
-    const ratio = index > 0 ? percentages[index - 1] / percent : 1
+    const ratio = index > 0 ? steps[index - 1] / percent : 1
     const room =
       gpuMs === null
         ? mean < budget * 0.78
         : mean <= budget * 1.05 && gpuMs * ratio * ratio < budget * 0.75
     fastWindows = room && late < count / 10 ? fastWindows + 1 : 0
+    // Chrome may cap presentation at 60 Hz without exposing GPU timestamps.
+    // Probe a higher temporal scale after sustained on-time frames, backing
+    // off for another twelve windows after any reduction to avoid oscillation.
+    const capped = steps === temporalSteps && gpuMs === null && index > 0 &&
+      mean <= budget * 1.03 && late < count / 10 && !recoveryDelay
+    cappedWindows = capped ? cappedWindows + 1 : 0
+    if (recoveryDelay) recoveryDelay--
     // Max Auto can average 30 FPS by alternating short and missed frames.
     // Require sustained GPU pressure before trimming secondary targets.
     // Keep the stricter mean test for reductions to scene resolution.
@@ -214,11 +262,19 @@ export function autoResolution() {
         return percent
       }
       if (effectsOnly) return percent
-      const step = mean > 65 ? 3 : mean > 48 ? 2 : 1
-      next = Math.max(67, percentages[Math.min(index + step, percentages.length - 1)])
-      if (next < percent) trial = { kind: 'scene', percent, quality, mean, misses: 0 }
-    } else if (fastWindows >= 4) {
-      if (!effectsOnly && index > 0) next = percentages[index - 1]
+      if (steps === temporalSteps) {
+        // Measure one named reduction at a time before sacrificing more detail.
+        next = steps[index + 1] ?? percent
+      } else {
+        const step = mean > 65 ? 3 : mean > 48 ? 2 : 1
+        next = Math.max(67, steps[Math.min(index + step, steps.length - 1)])
+      }
+      if (next < percent) {
+        recoveryDelay = 12
+        trial = { kind: 'scene', percent, quality, mean, misses: 0 }
+      }
+    } else if (fastWindows >= 4 || cappedWindows >= 8) {
+      if (!effectsOnly && index > 0) next = steps[index - 1]
       else if (quality < ceiling) {
         quality++
         pause()
