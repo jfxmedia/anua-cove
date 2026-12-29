@@ -1,7 +1,8 @@
 # Carib grackle in the western cove
 
-Look at the sand just right of centre in the opening view. Stand still for a
-feeding bout, or approach from the beach or the lower trail. A direct walk
+Look for the grackle on the rock on the right side of the starting beach,
+about eight metres away. Turn a little right in portrait. Pause to watch
+or approach from the beach or the lower trail. A direct walk
 usually triggers a flight sooner than passing alongside. Follow the bird's
 turn toward a lookout, then watch for a short flight under power followed by
 a rise and dip with folded wings. Fruit, recent feeding, estimated canopy
@@ -57,8 +58,9 @@ simulation seconds.
   square metre inside a bounded western home range. Ground slope, freshwater,
   rocks, trunks and room to take a step determine which openings survive.
   It retains up to 32 spaced feeding patches. Each landing samples a new
-  point in a patch and checks current water and player motion. The opening
-  position is an introduction in the portrait view. It gets no return bonus.
+  point in a patch and checks current water and player motion. On entry,
+  each bird looks for a dry ledge or patch farther away if a large animal
+  already occupies the feeding area. The introduction gets no return bonus.
 - The same scan inspects real frond ribs, grape branches and stone ledges.
   It compares radius, slope, cover and free approach. Bark rings supply the
   curve of leaning palms above head height. Rebuild the catalogue when
@@ -100,6 +102,31 @@ These are geometric queries, independent of the player's camera and render
 quality. Gaps in a painted leaf, fine twigs and individual feathers can
 differ from the clearance model. Eye positions, visual range, memory,
 reaction times and clearance margins are estimates for this simulation.
+
+## What makes the bird take off?
+
+[Barbados fieldwork, Figure 1](https://biology.mcgill.ca/faculty/lefebvre/articles/Ducatez_etal_2016_AnimCogn.pdf#page=5)
+plots two Carib grackle means around 6.7 and 9.2 m for direct approaches.
+These are readings from the QL markers. The panel letters in the caption
+and habitat labels disagree, and the authors found no significant difference
+between habitats for this species. Use the scale of the observations.
+
+The [risk model](../src/grackle-day.js) uses 7.62 m (25 feet) as the starting
+point for a direct walk on exposed sand. A faster approach and recent escape
+increase that distance. A bird may watch a passerby for a while before
+leaving. High perches allow a closer horizontal pass, consistent with
+[measurements in forest birds](https://pmc.ncbi.nlm.nih.gov/articles/PMC6015756/).
+An unseen approach from behind a rock can still surprise it at close range.
+
+The bird can steer toward a high palm over an occupied beach. It checks
+the low portion of the route, the projected landing and its next ground
+steps. It stops following a hidden walker after 1.15 seconds but avoids
+landing near the last predicted location for up to 32 seconds after seeing
+them. Each visitor has a separate memory. Register future large land animals
+in `view.grackle.largeAnimals` with stable objects containing world `x`, `z`,
+head elevation `y` and horizontal velocities `vx`, `vz` in metres per second.
+Remove the same object on despawn. The most immediate threat can trigger
+escape while every remembered visitor affects the choice of refuge.
 
 ## Two grackles
 
@@ -177,6 +204,17 @@ the rib of a live frond. Keep the displacement in sync with the FROND path in
 wind between fixed ticks. The ankles solve for slope, toes curl around the rib
 and the body counters changes in tilt. The same bird can use lower sea-grape
 stems and rock ledges. The paused camera can move while the bird stays still.
+
+[Landing corrections](../src/grackle-landing.js) depend on the rib's motion,
+inclination and thickness. The bird can speed up its last beats, grip with
+folded wings and lift the wings for short balancing strokes while the tail
+counters the body's pitch. It checks overhead clearance through the recovery.
+On rock and sand it brakes, folds and settles without that second burst.
+[Diamond dove measurements](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0199662)
+showed similar approach speeds across supports. The birds used wings and
+tail for balance after contact. [Pigeon kinematics](https://doi.org/10.1242/jeb.038109)
+informed the final strokes. The game's 0.19–0.35 second correction is a
+tuning range for the existing Blender action.
 
 Wingbeat frequency, stride, escape distances and display timing are animation
 estimates. The bird can still intersect individual leaves, does not weigh down
