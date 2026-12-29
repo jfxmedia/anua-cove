@@ -6,6 +6,7 @@ import { flightConflict } from './grackle-social.js'
 import { constrainRange } from './grackle-range.js'
 
 const mix = (a, b, t) => a + (b - a) * t
+const perch = (site) => site?.type === 'branch' || site?.type === 'palm'
 export const angle = (a, b) => Math.atan2(Math.sin(b - a), Math.cos(b - a))
 export const heading = (a, b) => Math.atan2(b.x - a.x, b.z - a.z)
 export const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
@@ -90,6 +91,11 @@ function progress(t, air, diverted) {
   return clamp((advance - slow) / (air - ramp * launch - 0.5 * flare))
 }
 
+function bout(start, end, coast) {
+  const half = (end - start) / 2
+  return { start, end, half, coast: Math.min(half * 0.43, coast) }
+}
+
 // A steep descent needs only one brief tuck. On level crossings vary
 // the burst lengths and time spent folded, leaving room to launch and flare.
 function bouts(air, d, climb, rate, random) {
@@ -103,9 +109,7 @@ function bouts(air, d, climb, rate, random) {
   for (let i = 1; i <= count; i++) {
     const jitter = i === count ? 0 : 0.07 * Math.sin(rate + i * 2.1)
     const end = first + (i + jitter) * period
-    const half = (end - start) / 2
-    const coast = Math.min(half * 0.43, 0.126 + 0.023 * Math.sin(rate + (i - 1) * 2.4))
-    cycles.push({ start, end, half, coast })
+    cycles.push(bout(start, end, 0.126 + 0.023 * Math.sin(rate + (i - 1) * 2.4)))
     start = end
   }
   return cycles
@@ -142,7 +146,12 @@ export function positionAt(f, age, time = f.start + age) {
   }
   const target = supportAt(to, time)
   const p = route(start, a, b, target, s)
-  p.y = mix(start.y, target.y, s) + Math.sin(Math.PI * s) * f.rise + boundAt(f, elapsed).lift
+  // A small push off the support precedes the descent. Ease back up under
+  // the next perch before the final flare, carrying the flap/coast motion
+  // over the whole curve. The dip vanishes at takeoff and touchdown.
+  const arc = Math.sin(Math.PI * s)
+  const lift = f.sag ? arc * (0.11 * (1 - arc) - f.sag * arc) : arc * f.rise
+  p.y = mix(start.y, target.y, s) + lift + boundAt(f, elapsed).lift
   // Clear the lip of a rib before setting the feet down. Do the reverse
   // on launch so even a steep descent starts with a push above the blade.
   if (f.canopy) {
@@ -157,15 +166,20 @@ export function positionAt(f, age, time = f.start + age) {
 }
 
 function obstructed(f, habitat, samples) {
-  if (!habitat.blocked) return false
+  const moving = f.to.sample || f.source?.sample
+  if (!habitat.blocked && !moving) return false
   for (let i = 1; i < samples; i++) {
-    const t = (f.air * i) / samples
-    const s = progress(t, f.air, f.diverted)
-    const { x, z } = route(f.from, f.a, f.b, f.to, s)
-    const y = mix(f.from.y, f.to.y, s) + f.rise * Math.sin(Math.PI * s) + boundAt(f, t).lift
-    if (habitat.blocked(x, y + 0.08, z)) return true
+    const { x, y, z } = positionAt(f, f.push + (f.air * i) / samples)
+    if (habitat.blocked?.(x, y + 0.08, z) || (moving && habitat.surface(x, z) > y + 0.004)) return true
   }
   return false
+}
+
+function clearRoute(bird, f, samples) {
+  const clear = bird.habitat.canopy
+    ? threadCanopy(f, bird.habitat, positionAt)
+    : !obstructed(f, bird.habitat, samples)
+  return clear && !flightConflict(bird, f, positionAt) && !lowPass(bird, f)
 }
 
 // A pair of distant supports can still put a low crossing right in a
@@ -198,7 +212,17 @@ export function planFlight(bird, to, player, diverted = false) {
   const sign = random() < 0.5 ? -1 : 1
   const width = Math.min(2.35, d * 0.34) * (0.38 + 0.62 * random())
   const approach = random() < 0.68 ? -0.75 : 0.75
-  const arch = 0.39 + random() * 0.34 + Math.max(0, -climb) * 0.105
+  const effort = random()
+  const arch = 0.39 + effort * 0.34 + Math.max(0, -climb) * 0.105
+  // Descent and powered recovery after Wang et al. (zebra finches,
+  // https://doi.org/10.1007/s42235-018-0041-9). Depth and slope limits
+  // are tuned for this rig. Keep hops and evasive turns on powered arcs.
+  const depth =
+    !diverted && perch(bird.site) && perch(to) && d > 2.5
+      ? Math.min(0.44, d * (0.044 + 0.012 * effort)) *
+        smooth(2.5, 5, d) *
+        (1 - smooth(0.06, 0.24, Math.abs(climb) / d))
+      : 0
   const radius = (bird.habitat.range || 6.8) - 0.1
   const detour = sign * Math.min(3.6, d * 0.4)
   const bends = bird.habitat.blocked ? [0, -detour, detour] : [0]
@@ -214,15 +238,20 @@ export function planFlight(bird, to, player, diverted = false) {
     outsideCrown(b, to, radius)
     clearWalker(from, a, b, to, player, bearing, radius)
 
-    // The terrain arch is a lower bound. Every coast adds height above it.
+    // Keep the same terrain margin for both shapes. The swoop's lower
+    // bound is -sag * sin²; the push, flare and coasts only add height.
     const length = (distance(from, a) + distance(a, b) + distance(b, to) + d) * 0.5
     const samples = Math.max(24, Math.ceil(length * 14))
     let rise = arch
+    let sag = depth
     for (let i = 1; i < samples; i++) {
       const s = smooth(0, 1, i / samples)
       const { x, z } = route(from, a, b, to, s)
       const above = bird.habitat.surface(x, z) - mix(from.y, to.y, s)
-      rise = Math.max(rise, above / Math.sin(Math.PI * s) + 0.32)
+      const arc = Math.sin(Math.PI * s)
+      const required = above / arc + 0.32
+      rise = Math.max(rise, required)
+      if (sag > 0) sag = Math.min(sag, -required / arc)
       if (rise > 3.5) break
     }
     if (rise > 3.5) continue
@@ -265,10 +294,19 @@ export function planFlight(bird, to, player, diverted = false) {
       facing: 0,
       nextLook: 0,
     }
-    const clear = bird.habitat.canopy
-      ? threadCanopy(f, bird.habitat, positionAt)
-      : !obstructed(f, bird.habitat, samples)
-    if (clear && !flightConflict(bird, f, positionAt) && !lowPass(bird, f)) return f
+    // Gap search mutates its candidate. Never carry a failed swoop's
+    // steering or wing folds onto the higher fallback.
+    if (sag >= 0.025) {
+      const swoop = { ...f, sag }
+      // With only one coast, tuck on the way down and power through
+      // the pull-up. A long folded crest here would erase the dip.
+      if (cycles.length === 1) {
+        const { start, half, coast } = cycles[0]
+        swoop.cycles = [bout(start, start + half, coast)]
+      }
+      if (clearRoute(bird, swoop, samples)) return swoop
+    }
+    if (clearRoute(bird, f, samples)) return f
   }
   return null
 }

@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { first } from './atmosphere.js'
+import { foldingWing } from './grackle-fold.js'
 import { poseWings } from './grackle-wings.js'
 import { ShoreBird, birdHabitat } from './shore-bird.js'
 import { clamp, smooth } from './coast.js'
@@ -142,13 +143,13 @@ function contour(rows, color, sheen, sides = 20) {
 }
 // Each station has a shaft and two edges. The root and tip close at
 // single vertices. Vane coordinates travel with the articulated mesh.
-function vane(steps, length, color, sheen, sample) {
+function vane(steps, length, color, sheen, sample, spacing = (t) => t) {
   const vertices = [],
     indices = [],
     uv = []
   let prior
   for (let i = 0; i <= steps; i++) {
-    const t = i / steps
+    const t = spacing(i / steps)
     const k = vertices.length / 3
     const end = !i || i === steps
     for (const side of end ? [0] : [-1, 0, 1]) {
@@ -181,18 +182,27 @@ function vane(steps, length, color, sheen, sample) {
 }
 
 // The shaft bows towards the narrow leading vane and twists toward the tip.
-function feather(a, b, width, color, sheen, sweep = 0, shaft) {
+function feather(a, b, width, color, sheen, sweep = 0, camber = 0, shaft) {
   const along = b.clone().sub(a)
   const side = V(-along.z, 0, along.x).normalize()
-  return vane(8, along.length(), color, sheen, (t, j) => {
-    const arch = Math.sin(Math.PI * t)
-    const w = width * Math.pow(arch, 0.52) * (0.69 + 0.38 * t)
-    const p = a.clone().lerp(b, t)
-    p.addScaledVector(side, j * w * (1 - j * sweep) + sweep * width * arch * 0.78)
-    p.y += width * (0.21 - 0.17 * Math.abs(j) + 0.43 * j * sweep * (t - 0.25)) * arch
-    if (!j) shaft?.push(p)
-    return p
-  })
+  // Round the free tips. Preserve even spacing on the preening path
+  // where the bill moves from one sample to the next.
+  return vane(
+    8,
+    along.length(),
+    color,
+    sheen,
+    (t, j) => {
+      const arch = Math.sin(Math.PI * t)
+      const w = width * Math.pow(arch, 0.52) * (0.69 + 0.38 * t)
+      const p = a.clone().lerp(b, t)
+      p.addScaledVector(side, j * w * (1 - j * sweep) + sweep * width * arch * 0.78)
+      p.y += camber * arch + width * (0.21 - 0.17 * Math.abs(j) + 0.43 * j * sweep * (t - 0.25)) * arch
+      if (!j) shaft?.push(p)
+      return p
+    },
+    (t) => (shaft ? t : t * (1.68 - 0.68 * t)),
+  )
 }
 
 // Short contour feathers follow the changing cross-section of the body.
@@ -282,12 +292,12 @@ function makeHead(body, m) {
   const features = [
     ...plumage(
       [
-        [-29, 0, -5, -5],
-        [-26, 10, -14, 5],
-        [-21, 16, -19, 14],
-        [-13, 20, -21, 19],
-        [-5, 21.4, -21, 20.6],
-        [4, 20.5, -20, 20],
+        [-31, 0, -7, -7],
+        [-28, 10, -15, 2],
+        [-23, 16, -19, 11],
+        [-15, 20, -21, 17.5],
+        [-5, 21.4, -21, 19.75],
+        [4, 20.5, -20, 19.5],
         [10, 18.9, -19, 18],
         [16, 15.7, -16, 13.1],
         [21, 10.7, -12, 8.2],
@@ -359,9 +369,9 @@ function makeHead(body, m) {
       [-4, 17, -18, 17],
       [2, 21, -20, 20],
       [9, 20, -19, 20],
-      [16, 18, -18, 20],
-      [23, 16, -17, 19],
-      [30, 15, -16, 16],
+      [16, 19.5, -18, 21],
+      [23, 18, -17, 21],
+      [30, 16, -16, 18],
       [37, 11, -11, 11],
       [42, 0, 0, 0],
     ],
@@ -411,7 +421,8 @@ function makeWing(body, m, s) {
   // the uppermost feather for the bill to follow as this shoulder moves.
   const scapulars = [arm],
     shaft = []
-  for (let i = 0; i < 6; i++) {
+  const camber = [0, 0.002, 0.0048, 0.0053, 0.0047, 0.0024]
+  for (let i = 0; i < camber.length; i++) {
     scapulars.push(
       feather(
         V(s * 0.004, 0.007, -0.029 + i * 0.006),
@@ -420,11 +431,12 @@ function makeWing(body, m, s) {
         back,
         0.72,
         s * 0.12,
+        camber[i],
         i === 0 ? shaft : undefined,
       ),
     )
   }
-  mesh(scapulars, m, shoulder, 'Wing shoulder')
+  const mantle = mesh(scapulars, m, shoulder, 'Wing shoulder')
   const forearm = contour(
     [
       [-6, 0, 0, 0],
@@ -440,6 +452,18 @@ function makeWing(body, m, s) {
   )
   forearm.rotateY((s * Math.PI) / 2).translate(0, 0, -0.009)
   const secondary = [forearm]
+  // The inner secondaries reach back in towards the body. Let them
+  // overlap the elbow during the wrist reversal.
+  for (let i = 1; i <= 5; i++)
+    secondary.push(
+      feather(
+        V(-s * 0.002 * i, 0, -0.009),
+        V(s * (0.009 - 0.008 * i), -0.002, -0.052 + 0.00032 * i * i),
+        0.01,
+        black,
+        0.65,
+      ),
+    )
   for (let i = 0; i < 7; i++)
     secondary.push(
       feather(
@@ -454,10 +478,18 @@ function makeWing(body, m, s) {
   for (let i = 0; i < 6; i++) {
     const x = s * (0.001 + i * 0.006)
     secondary.push(
-      feather(V(x, 0.006, -0.004), V(x + s * 0.007, 0.002, -0.034 + 0.001 * i), 0.0065, back, 0.8),
+      feather(
+        V(x, 0.007, 0.002),
+        V(x + s * 0.007, 0.002, -0.036 + 0.001 * i),
+        0.0065,
+        back,
+        0.8,
+        0,
+        0.004,
+      ),
     )
   }
-  mesh(secondary, m, elbow, 'Secondary feathers')
+  const inner = mesh(secondary, m, elbow, 'Secondary feathers')
   const primary = []
   for (let i = 0; i < 9; i++)
     primary.push(
@@ -481,24 +513,38 @@ function makeWing(body, m, s) {
         s * 0.16,
       ),
     )
-  mesh(primary, m, wrist, 'Primary feathers')
+  const outer = mesh(primary, m, wrist, 'Primary feathers')
 
-  // Overlap the two long inner vanes so the centre stays filled when
-  // the tail spreads in display or rolls into a shallow V in flight.
-  const tail = joint(body, 0, 0.004, -0.052),
-    vanes = [feather(V(0, 0, 0), V(-s * 0.01, -0.001, -0.1), 0.011, black, 0.63)]
-  for (let i = 0; i < 5; i++)
+  // Six graduated rectrices on each side. The broad inner pair cover
+  // the centre seam even when the tail opens in display.
+  const tail = joint(body, 0, 0.004, -0.052)
+  const vanes = []
+  for (let i = 0; i < 6; i++) {
+    const length = 0.11 - 0.0015 * i - 0.00056 * i * i
+    const width = i === 0 ? 0.011 : 0.0072
     vanes.push(
-      feather(
-        V(s * i * 0.001, 0, 0),
-        V(s * (i * 0.0055 - 0.0015), 0, -0.099 + i * 0.004),
-        0.0075,
+      vane(
+        12,
+        length,
         black,
-        0.62,
+        0.65,
+        (u, j) => {
+          const arch = Math.sin(u * Math.PI)
+          const edge = width * Math.pow(arch, 0.45)
+          return V(
+            s * (i * 0.001 + (0.001 + i * 0.0022) * u) + j * edge,
+            0.0008 * arch * (1 - Math.abs(j)) - 0.00042 * i * u,
+            -length * u,
+          )
+        },
+        (t) => Math.sin(t * Math.PI * 0.5),
       ),
     )
+  }
   mesh(vanes, m, tail, 'Tail')
-  return { s, shoulder, elbow, wrist, tail, shaft }
+  const wing = { s, shoulder, elbow, wrist, tail, shaft }
+  wing.fanFeathers = foldingWing(wing, [mantle, inner, outer])
+  return wing
 }
 
 const upper = 0.04,
@@ -538,8 +584,9 @@ function makeLeg(root, m, s) {
     foot = joint(shin, 0, -lower, 0)
   mesh(
     [
-      ellipsoid([0, -0.006, 0], [0.009, 0.016, 0.01], black, 0.48),
-      tapered(V(0, 0, 0), V(0, -upper, 0), 0.0046, 0.003, leg),
+      ellipsoid([0, -0.004, 0], [0.009, 0.015, 0.009], black, 0.48),
+      tapered(V(0, 0, 0), V(0, -upper, 0), 0.004, 0.00245, leg),
+      ellipsoid([0, -upper, 0], [0.00315, 0.0034, 0.0033], leg),
     ],
     m,
     thigh,
@@ -631,17 +678,17 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
     const groom = weight * (1 - rest)
     shoulder.rotation.z -= side * (0.14 + 0.032 * lift) * groom
     // Choose a point between neighbouring vertices on the moving shaft.
-    const t = mixAngle(0.24 + 0.63 * pull, 0.64, rest) * (shaft.length - 1)
+    const t = mixAngle(0.35 + 0.51 * pull, 0.64, rest) * (shaft.length - 1)
     const i = Math.floor(t)
     target
       .lerpVectors(shaft[i], shaft[i + 1], t - i)
       .applyQuaternion(shoulder.quaternion)
       .add(shoulder.position)
-    target.y += 0.009 * lift * (1 - rest) - 0.0105 * rest
-    target.x -= side * 0.003 * rest
+    target.y += 0.009 * lift * (1 - rest) - 0.00165 * rest
+    target.x -= side * 0.0006 * rest
 
-    const pitch = 0.44 - 0.02 * rest - 0.06 * lift * (1 - rest)
-    const yaw = side * (2.83 + 0.036 * rest)
+    const pitch = 0.57 + 0.05 * rest - 0.06 * lift * (1 - rest)
+    const yaw = side * (2.94 + 0.02 * rest)
     const roll = -side * (0.36 + 0.17 * rest)
     sight.setFromEuler(gaze.set(pitch, yaw, roll))
     correction.set(0, -0.006, 0.05).applyQuaternion(sight)
@@ -817,10 +864,11 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
     }
     express(b.blink, puff + 0.34 * restWeight, b.sleep > 0 || (b.night && b.site?.type === 'palm'))
     for (const { s, tail } of wings) {
-      // Raise and fan the tail for a display, cup it in flight and steer into turns.
+      // Follow the rump into a peck so the wing tips stay over the tail.
+      // Fan for a display, cup in flight and steer into turns.
       tail.rotation.set(
         -0.29 -
-          0.39 * dip -
+          0.045 * dip -
           0.55 * b.pitch +
           fan * 0.055 * Math.sin(phase) +
           0.15 * brake -
@@ -829,8 +877,8 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
           0.22 * flick +
           0.09 * restWeight +
           0.075 * vigor * Math.sin(gait * Math.PI * 4),
-        -s * (0.045 * brake + 0.12 * puff) - 0.22 * b.bank,
-        s * (0.08 + 0.51 * fan),
+        -s * (0.045 * brake + 0.055 * puff) - 0.22 * b.bank,
+        s * (0.17 + 0.42 * fan),
       )
     }
 
