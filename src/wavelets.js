@@ -5,7 +5,7 @@ import { minRise, fullRise } from './rock-contact.js'
 // displacements are signed fixed point, so the solver works on WebGL 2
 // without a float framebuffer or float blending on the phone.
 import * as T from 'three'
-import { WakeInput } from './wake-input.js'
+import { WakeInput, cavity } from './wake-input.js'
 import { markAtlas } from './shore-atlas.js'
 import { wakeSolve, wakeSample } from './wake-field.js'
 import { uniform } from './atmosphere.js'
@@ -61,15 +61,26 @@ uniform vec2 surveyOrigin,rippleOrigin;
 uniform ivec2 shift;
 uniform float t,dt;
 uniform bool firstStep,emit,adaptiveWater;
-// Nine-point Laplacian. The leading dispersion error is the same along
-// axes and diagonals. Reflect blocked links, including closed corners.
-float waveCurvature(ivec2 p,float h,vec4 e,vec4 w,vec4 n,vec4 s){
- float axial=neighbour(e,h)+neighbour(w,h)+neighbour(n,h)+neighbour(s,h)-4.*h;
- float corners=(e.r*n.r>0.?neighbour(texelFetch(state,p+X+Z,0),h):h)
-              +(w.r*n.r>0.?neighbour(texelFetch(state,p-X+Z,0),h):h)
-              +(e.r*s.r>0.?neighbour(texelFetch(state,p+X-Z,0),h):h)
-              +(w.r*s.r>0.?neighbour(texelFetch(state,p-X-Z,0),h):h)-4.*h;
- return (4.*axial+corners)/6.;
+// Reflect both time levels at blocked links, including closed corners.
+const vec4 atRest=vec4(128./255.,0.,128./255.,0.);
+vec4 connected(vec4 v,vec4 center){return v.r==0.?center:v;}
+vec2 waveCurvature(ivec2 p,vec4 c,vec4 e,vec4 w,vec4 n,vec4 s){
+ // Apply the isotropic nine-point stencil before unpacking. Constant
+ // byte offsets cancel, and BA gives velocity curvature at no extra taps.
+ vec4 axial=connected(e,c)+connected(w,c)+connected(n,c)+connected(s,c)-4.*c;
+ vec4 corners=(e.r*n.r>0.?connected(texelFetch(state,p+X+Z,0),c):c)
+             +(w.r*n.r>0.?connected(texelFetch(state,p-X+Z,0),c):c)
+             +(e.r*s.r>0.?connected(texelFetch(state,p+X-Z,0),c):c)
+             +(w.r*s.r>0.?connected(texelFetch(state,p-X-Z,0),c):c)-4.*c;
+ vec4 lap=(4.*axial+corners)/6.;
+ vec2 units=vec2(65280.,255.)/precisionScale;
+ float height=dot(lap.rg,units);
+ return vec2(height,height-dot(lap.ba,units));
+}
+float rippleStep(float speed,float losses,vec2 curvature,float courant2,float cells){
+ // Effective turbulent diffusion in m²/s. Short, steep disturbances lose
+ // energy faster than the long wake. Scale by dt / dx² on either grid.
+ return (.991-losses)*speed+dot(curvature,vec2(courant2,.0016*dt*cells*cells));
 }
 ${wakeSolve}
 
@@ -98,20 +109,20 @@ void main(){
  }
  at+=shift;
  if(firstStep||any(lessThan(at,ivec2(1)))||any(greaterThanEqual(at,textureSize(kicks,0)-1))){gl_FragColor=vec4(storeHeight(0.),storeHeight(0.));return;}
- vec4 local=texelFetch(state,at,0);
+ vec4 local=connected(texelFetch(state,at,0),atRest);
  vec4 E=texelFetch(state,at+X,0), W=texelFetch(state,at-X,0);
  vec4 N=texelFetch(state,at+Z,0), S=texelFetch(state,at-Z,0);
- float h=local.r==0.?0.:readHeight(local.rg);
- float previous=local.r==0.?0.:readHeight(local.ba);
+ float h=readHeight(local.rg);
+ float previous=readHeight(local.ba);
  // Zero normal flux on the scanned wall. A neighboring wet cell
  // contributes to the Laplacian only if it is connected by water.
- float curvature=waveCurvature(at,h,E,W,N,S);
+ vec2 curvature=waveCurvature(at,local,E,W,N,S);
  float front=rock(N)-rock(S), side=rock(E)-rock(W);
  float area=abs(front)+abs(side);
  // The nine-point stencil includes incoming diagonals. Only an exactly
  // stationary, unforced cell with no wall source can skip dispersion.
  // Still write both wet time levels, including newly flooded dry cells.
- if(adaptiveWater && !emit && h==0. && previous==0. && curvature==0. && area==0.){
+ if(adaptiveWater && !emit && h==0. && previous==0. && all(equal(curvature,vec2(0.))) && area==0.){
   gl_FragColor=vec4(storeHeight(0.),storeHeight(0.));
   return;
  }
@@ -119,11 +130,10 @@ void main(){
  // 80 cm waves offshore. At 24 texels/m and 60 Hz, Courant <= .448.
  float courant2=courantSquared(column,7.85,density*dt);
  float sponge=smoothstep(.04,1.24,border);
- float drag=.984-(1.-shallow)*.084-(1.-sponge)*.39;
- float velocity=drag*(h-previous)+courant2*curvature;
- // A real, moving contact line sheds a short train of waves. Mix two
- // scales of roughness along the face. Only incoming flow and draining
- // rock faces can drive it. Unforced boundaries just reflect.
+ float losses=(1.-shallow)*.084+(1.-sponge)*.39;
+ float velocity=rippleStep(h-previous,losses,curvature,courant2,density);
+ // An advancing contact line drives the exposed face. Unforced
+ // boundaries just reflect waves arriving from either side.
  if(area>0.){
   // Sample outside the cells that already turn the current along the wall.
   // Only the incoming normal component can generate stagnation head.
@@ -137,13 +147,8 @@ void main(){
   float head=min(min(.048,.54*column),.84*speed*speed/19.62);
   // Damped approach to a bounded height. A steady current must not add
   // another impulse on every tick. The existing wave step spreads the rise.
-  velocity+=load*(.14*(head-h)-.31*velocity);
-  float drive=sqrt(signal.g)*(.68+.32*smoothstep(-.16,.19,rise));
-  // Don't double-drive a stair step or keep ringing on the ebb. At
-  // low depth the shortest period would span only three grid cells.
-  float phase=sin(2.7*p.x+.82*p.y)+.52*sin(5.6*p.y-1.5*p.x);
-  float packet=.78*sin(11.8*t+phase)+.49*shallow*sin(18.6*t-1.8*phase+2.3*p.x);
-  velocity+=.007*sqrt(courant2)*drive*load*packet;
+  float response=.14+.095*signal.g*smoothstep(.035,.36,rise);
+  velocity+=load*(response*(head-h)-.31*velocity);
  }
  if(emit){
   // A height impulse with a raised rim has nearly zero volume. Add it
@@ -287,8 +292,8 @@ export function waveletField(renderer, swash, u, adaptive = false) {
   reset()
   function disturb(x, z, power, drop = false) {
     wake.hit(x, z, power, drop)
-    const radius = drop ? Math.max(1.55, ppm * 0.08) : ppm * (0.113 + 0.035 * power)
-    if (!stamp(x, z, radius, (drop ? 0.004 : 0.012) * power)) return
+    const radius = drop ? Math.max(2.5, ppm * 0.134) : ppm * (0.19 + 0.06 * Math.abs(power))
+    if (!stamp(x, z, radius, (drop ? 0.0064 : 0.012) * power)) return
     if (drop) stats.drops++
     else stats.impacts++
   }
@@ -300,7 +305,7 @@ export function waveletField(renderer, swash, u, adaptive = false) {
     const cx = (x - u.rippleOrigin.value.x) * ppm - 0.5,
       cy = (z - u.rippleOrigin.value.y) * ppm - 0.5
     if (cx < 1 || cx >= w - 1 || cy < 1 || cy >= h - 1) return
-    const size = Math.ceil(radius * (nx === undefined ? 2.2 : 1.5))
+    const size = Math.ceil(nx === undefined ? radius + 0.5 : radius * 1.5)
     const from = Math.max(1, Math.floor(cy) - size)
     const end = Math.min(h - 1, Math.ceil(cy) + size + 1)
     firstHit = Math.min(firstHit, from)
@@ -311,19 +316,17 @@ export function waveletField(renderer, swash, u, adaptive = false) {
           dz = j - cy
         let delta
         if (nx === undefined) {
-          const d = (dx * dx + dz * dz) / (radius * radius)
-          if (d > 4.84) continue
-          delta = (1.42 * d - 1) * Math.exp(-1.42 * d) * gain
+          delta = cavity(dx, dz, radius, gain / 0.00032)
         } else {
           // A narrow raised seam with two troughs. The cross-section
           // integrates to zero. Neighbouring segments taper into it.
           const u = ((dx * nx + dz * nz) / (0.19 * ppm)) ** 2
           const v = ((dz * nx - dx * nz) / radius) ** 2
           if (u >= 1 || v >= 1) continue
-          delta = gain * (1 - 7 * u) * (1 - u) ** 2 * (1 - v) ** 2
+          delta = Math.round((gain / 0.00032) * (1 - 7 * u) * (1 - u) ** 2 * (1 - v) ** 2)
         }
         const pos = i + j * w
-        kicks[pos] = Math.max(1, Math.min(255, kicks[pos] + Math.round(delta / 0.00032)))
+        kicks[pos] = Math.max(1, Math.min(255, kicks[pos] + delta))
       }
     }
     return true
@@ -380,8 +383,11 @@ export function waveletField(renderer, swash, u, adaptive = false) {
     // at its original world coordinates, including across a page crossing.
     if (player && (clock === null || clock + dt <= time + 1e-7)) {
       const origin = u.rippleOrigin.value
-      const x = Math.abs(player.x) < 10 ? -16 : Math.round(player.x / 4) * 4 - 16
-      const z = player.z >= -8 && player.z <= 0.5 ? -11 : Math.round(player.z / 2) * 2 - 7
+      // Anchor only the cove. Inland the entire feeder and plunge pool
+      // must stay clear of the absorbing edge from the opposite bank.
+      const beach = player.z >= -8 && player.z <= 0.5
+      const x = beach && Math.abs(player.x) < 10 ? -16 : Math.round(player.x / 4) * 4 - 16
+      const z = beach ? -11 : Math.round(player.z / 2) * 2 - 7
       uniforms.shift.value.set((x - origin.x) * ppm, (z - origin.y) * ppm)
       origin.set(x, z)
     }

@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { creekAt, creekPath, falls, pool, landing, fallsView } from '../src/jungle-creek.js'
+import { creekAt, creekPath, discharge, falls, pool, landing, fallsView } from '../src/jungle-creek.js'
 import { creekWater, creekRows, creekTop } from '../src/creek-water.js'
 import { land } from '../src/coast.js'
 import { Walker } from '../src/physics.js'
@@ -13,7 +13,7 @@ function setup() {
   return { field, image, updateRects }
 }
 
-test('a continuously wet, winding creek reaches a deep jungle pool on both meshes', () => {
+test('a continuously wet, winding creek reaches a shallow jungle pool on both meshes', () => {
   const { field } = setup()
   const end = creekPath.at(-1)
   // Measure to the spring beneath the slab, including the crossing of
@@ -27,7 +27,7 @@ test('a continuously wet, winding creek reaches a deep jungle pool on both meshe
     assert.ok(land(x, z) > 0)
   }
   const grids = [seaAxes(false), seaAxes(true)]
-  let last = 0
+  let last = 0, bed
   for (const { x, z, level } of creekPath) {
     assert.ok(level >= last)
     last = level
@@ -36,15 +36,46 @@ test('a continuously wet, winding creek reaches a deep jungle pool on both meshe
     if (z < 17.5) continue
     const surface = field.level(x, z, 0)
     assert.ok(Math.abs(surface - level) < .012)
-    assert.ok(surface - land(x, z) > .1)
+    const y = land(x, z)
+    assert.ok(surface - y > .18 && surface - y <= .3048)
+    if (bed !== undefined) assert.ok(Math.abs(y - bed) < .05)
+    bed = y
   }
   const { x, z } = falls
-  assert.ok(field.level(pool.x, pool.z, 0) - land(pool.x, pool.z) > 2.3)
+  assert.equal(falls.width, .82)
+  assert.equal(discharge, .12)
+  // Integrated depth times normal speed at the brink and at the outlet.
+  let crest = 0, outlet = 0
+  for (let i = -150; i <= 150; i++) {
+    const u = i * .01
+    const a = creekAt(x, z + u), b = creekAt(7 + u, 17.5)
+    crest -= .01 * a.vx * Math.max(0, a.level - land(x, z + u))
+    outlet -= .01 * b.vz * Math.max(0, b.level - land(7 + u, 17.5))
+  }
+  assert.ok(Math.abs(crest - discharge) < .01 && Math.abs(outlet - discharge) < .01)
   assert.ok(Math.abs(field.level(x, z, 0) - field.level(x - .03, z, 0) - 1.83) < .001)
-  assert.ok(land(x + 1.3, z) < field.level(x + 1.3, z, 0))
+  for (let i = 0; i <= 30; i++) {
+    const upstream = x + .05 * i
+    assert.ok(land(upstream, z) < field.level(upstream, z, 0))
+  }
   assert.ok(land(x + 1.75, z) > field.level(x + 1.75, z, 0))
   assert.ok(creekAt(x + .2, z).vx < -1)
   assert.equal(field.level(-4, 3, .23), .23)
+})
+
+test('the entire pool stays within one foot at rest, including the landing', () => {
+  const { field } = setup()
+  let deepest = 0
+  for (let i = -45; i <= 40; i++) {
+    for (let j = -36; j <= 36; j++) {
+      const x = pool.x + i * .1, z = pool.z + j * .1
+      const depth = field.level(x, z, 0) - land(x, z)
+      deepest = Math.max(deepest, depth)
+      assert.ok(depth <= .3048)
+    }
+  }
+  assert.ok(deepest > .29)
+  for (const x of [pool.x, landing]) assert.ok(falls.y - land(x, pool.z) > .25)
 })
 
 test('pool disturbances propagate out from the jets, independent of display rate', () => {
@@ -70,17 +101,23 @@ test('pool disturbances propagate out from the jets, independent of display rate
   assert.equal(a.field.level(pool.x, pool.z, 0), falls.y)
 })
 
-test('wade in, swim across the pool and step out through the shallows', () => {
+test('walk into the pool, wade to the falls and walk out without swimming', () => {
   const { field } = setup()
   const p = new Walker([], () => {}, () => {}, (x, z) => field.level(x, z, 0))
   const [x, z, yaw] = fallsView
-  Object.assign(p, { x, z, y: land(x, z) + 1.62, yaw })
+  const start = x - .9
+  Object.assign(p, { x: start, z, y: land(start, z) + 1.62, yaw })
+  assert.ok(land(start, z) > field.level(start, z, 0))
+  let frame = 0
   function walk(n) {
-    for (let i = 0; i < n; i++) p.move({ forward: 1, side: 0 }, 1 / 60, i / 60)
+    for (let i = 0; i < n; i++) {
+      p.move({ forward: 1, side: 0 }, 1 / 60, ++frame / 60)
+      assert.ok(!p.swimming && !p.airborne && p.depth <= .3048)
+    }
   }
-  walk(230)
-  assert.ok(p.swimming && p.depth > 2 && p.x > pool.x - .5 && p.currentX < 0)
-  p.yaw = Math.PI / 2
   walk(260)
-  assert.ok(!p.swimming && p.depth < .6 && p.x < x + .65)
+  assert.ok(p.x > landing - .6 && p.depth > .24 && p.currentX < 0)
+  p.yaw = Math.PI / 2
+  walk(280)
+  assert.ok(p.depth === 0 && p.x < start + .25)
 })

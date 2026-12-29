@@ -541,10 +541,12 @@ void main(){
      (.39+.27*turbulence)*(slope-localGradient-rebound)+ripples*(.23+1.19*turbulence);
    slope=mix(slope,riverSlope,fresh);
    slope+=seam*channel*(.082*textureFlow+.047*small);
-   // The canopy shelters the basin from sea chop. Preserve the solved
-   // ripple normals and the short wake of a swimmer crossing the pool.
-   float shelteredReach=upstream*(1.-smoothstep(.07,.5,speed));
-   slope=mix(slope,localGradient+rebound+.019*windlet+.021*small,.78*shelteredReach);
+   // At the spring, falling packets and disturbances supply the broad
+   // slope. Corrugate those facets where air and shear disturb the film.
+   float broken=sat(.74*stream.a+1.7*length(rebound)+.38*speed);
+   vec2 drape=localGradient+rebound+(.019+.094*broken)*windlet+
+     (.016+.082*broken)*small+roughWater*(.013+.117*broken)*speedMask;
+   slope=mix(slope,drape,upstream);
  }
  float rings=0.,sediment=0.,strike=0.;
  vec2 cloudPoint=p+b*.24+a*.16;
@@ -553,7 +555,12 @@ void main(){
   vec4 e=events[i];float age=t-e.z;
   vec2 offset=p-e.xy;
   float ring=0.;
-  if(age<${ringEnd})slope+=wakeSlope(offset,age,e.w,ring);
+  // An entry can aerate a passing crest, but its slope already comes
+  // from the pressure grids. Do not superimpose a circular animation.
+  if(age<${ringEnd}){
+    float edge=smoothstep(.006,.11,length(rebound)+.32*cap);
+    ring=e.w*edge*(1.-smoothstep(.025,.32,age))*(1.-smoothstep(.015,.43,dot(offset,offset)));
+  }
   rings+=ring;
   if(plankton>0. && age<${flashEnd}){
    // Light originates in the turbulent impact pocket. Only the first
@@ -626,11 +633,10 @@ void main(){
    float clear=1.-smoothstep(.001,.008,frothHeight+max(0.,faceOffset));
    slope+=rockMeniscus(dx,dy,gapChange,thickness,waterDepth,exposed)*clear*validFlow;
  }
- // Short reflected ripples along the timber, broken up by the same chop.
+ // Redirect the incident wake along the timber, including still water.
  if(plankGap<.35){
-   float ripple=sin(51.*plankGap+4.*a.x-7.6*t);
-   slope+=(.065*ripple+.13*cSlope)*(1.-smoothstep(0.,.35,plankGap))*
-      vec2(worldToBoat[0].z,worldToBoat[2].z)*sign(hull.z);
+   vec2 wall=vec2(worldToBoat[0].z,worldToBoat[2].z)*sign(hull.z);
+   slope-=wall*dot(rebound+.48*localGradient,wall)*(1.-smoothstep(0.,.35,plankGap));
  }
  // A pixel can cover several short wind waves along a grazing ray.
  // Move their unresolved tilt into the reflected cone and sun lobe.
@@ -1006,8 +1012,9 @@ void main(){
    foam*=mix(.72,1.,web)*(1.-detail*(1.-web)*(.25+.34*drained));
    foam*=1.-.985*headwater;
    // The fresh fraction suppresses marine foam. Local air rises in the
-   // impact hollow and drains along the outgoing current independently.
-   foam=max(foam,upstream*stream.a*sat(.37+.54*cellular+.34*fragments));
+   // shallow impact zone and drains with the outward surface current.
+   float landingFilm=stream.a*sat(.38+.51*cellular+.32*fragments);
+   foam=max(foam,upstream*landingFilm*sat(foamAmount));
    // Clear spring water suppresses sea foam, but newly entrained air
    // still scatters the light for a few moments behind a passing body.
    vec2 trace=p-.16*shear+.021*a+.036*rebound;
@@ -1438,6 +1445,13 @@ export function seaAxes(compact) {
     ...series(78, 495, 46).slice(1),
     ...series(495, 825, 16).slice(1),
   ]
+  // Match the stream's longitudinal resolution across the pool. Keep
+  // the exact old rows outside it, including the far side of the island.
+  for (let j = zs.length - 1; j > 0; j--) {
+    if (zs[j-1] < 19 || zs[j] > 26) continue
+    const z = zs[j-1], dz = (zs[j] - z) * .25
+    zs.splice(j, 0, z + dz, z + 2 * dz, z + 3 * dz)
+  }
   // Put vertices on each side of the discontinuity. The water between
   // those columns stays inside the cliff, behind the free-falling sheet.
   xs.push(falls.x - .035, falls.x, falls.x + .14, falls.x + 1.6)
@@ -1554,7 +1568,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     true,
   )
   const waterScene = new T.Scene()
-  const cascade = waterfall(waterScene, params)
+  const cascade = waterfall(waterScene, params, swash.creek.cascade)
   const copy = new T.Mesh(
     new T.PlaneGeometry(2, 2),
     new T.ShaderMaterial({

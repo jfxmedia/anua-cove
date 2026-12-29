@@ -122,7 +122,7 @@ export function createView(
   terrain(env)
   geology(env, tile.rocks)
   u.rockFlow = uniform(swash.flow.bake())
-  u.poolMap.value = swash.installPool(compact)
+  u.poolMap.value = swash.installPool(compact, true, loaded.seaSeed)
   plant(env, tile.palms)
   const garden = groundCover(env)
   env.flush()

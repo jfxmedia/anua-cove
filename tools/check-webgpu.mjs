@@ -92,6 +92,16 @@ try {
   assert.equal(await unsupported.locator('#state a').getAttribute('href'), url)
   assert.deepEqual(await unsupported.evaluate(() => window.graphics), [])
   await unsupported.close()
+  // The standalone compute probes create their own GPU devices. Release
+  // their compiler memory before allocating the full island and mirrors.
+  const compute = await browser.newPage()
+  await compute.route('**/*', r => r.fulfill({ body: '', contentType: 'text/html' }))
+  await compute.goto('http://127.0.0.1:45872/')
+  await checkSwashFront(compute)
+  await checkBreakers(compute)
+  await checkRefraction(compute)
+  await checkAdaptiveWater(compute)
+  await compute.close()
   const page = await open(true)
   assert.deepEqual(errors, [])
   assert.equal(await page.getAttribute('body', 'data-ready'), 'true', await page.locator('#state').textContent())
@@ -324,10 +334,6 @@ try {
   })
   await capture('dive')
   if (previews) assert.equal(frames.size, 7)
-  await checkSwashFront(page)
-  await checkBreakers(page)
-  await checkRefraction(page)
-  await checkAdaptiveWater(page)
   if (touch) {
     await hideHud.evaluate((style) => style.remove())
     const session = await page.context().newCDPSession(page)
@@ -589,7 +595,8 @@ try {
   const falls = await page.evaluate(async ({ pose, strike }) => {
     const { view, renderer } = anua
     const { water, swash } = view
-    const samples = []
+    const samples = [], positions = []
+    const sheet = water.waterScene.getObjectByName('Spring waterfall')
     const [x, z, yaw, pitch] = pose
     for (const offset of [0, .1]) {
       const time = 13 + offset
@@ -597,12 +604,19 @@ try {
       await renderer.settle()
       if (renderer.info.render.calls < 10) throw Error('Missing jungle scenery')
       samples.push(swash.level(strike, z, time))
+      if (!sheet?.material.visible || !sheet.geometry.drawRange.count)
+        throw Error('Missing spring waterfall')
+      const { position, path } = sheet.geometry.attributes
+      let mid = 0
+      while (mid < path.count && path.getY(mid) < .5) mid++
+      if (mid === path.count) throw Error('Missing airborne parcels')
+      positions.push(position.getX(mid))
     }
-    const sheet = water.waterScene.getObjectByName('Spring waterfall')
-    return { live: sheet?.material.visible && water.sprayCount > 0, samples }
+    return { live: water.sprayCount > 0, samples, positions }
   }, { pose: fallsView, strike: landing })
   assert(falls.live && falls.samples.every(y => Math.abs(y - brink.y) < .15))
   assert.notEqual(...falls.samples)
+  assert.notEqual(...falls.positions)
   console.log('Moving plunge pool and waterfall spray passed')
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
   assert.deepEqual(errors, [])
