@@ -1,6 +1,7 @@
 // Offline only. Replay the production resolve on a decimated grid. All
 // sensor inputs, including depth, classifications and motion, come from
 // the same high-resolution draw as the target. The game has no data sink.
+import { createHash } from 'node:crypto'
 import { reconstructionWGSL, reconstructionJitter } from '../gpu/reconstruction.js'
 
 export function sampleGrid(frame, factor) {
@@ -47,4 +48,16 @@ fn sensor(p:vec2i)->vec2i {
               records[k+2u]=vec4f(truth.b,weight,change,travel);
               records[k+3u]=vec4f(max(range.r,max(range.g,range.b)),scale,f32(tag),history.a);
             }`)
+}
+
+// Both grids are compatible within a batch. Fingerprint the actual replay
+// shaders and jitter schedule together, independent of scenery and paths.
+// Bump the row revision for semantic changes outside these shaders.
+export function historySignature() {
+  const hash = createHash('sha256').update('cove-history-rows-v1')
+  for (const factor of [2, 4]) {
+    hash.update(historyShader(factor))
+    for (let i = 0; i < 32; i++) hash.update(JSON.stringify(sampleGrid(i, factor)))
+  }
+  return hash.digest('hex')
 }

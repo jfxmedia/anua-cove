@@ -75,6 +75,11 @@ Use one codebase, one browser build and one shared simulation. A player loading 
 
 **For physical device studies, measure on both devices.** Follow the [Android and Windows performance workflow](docs/performance/PLATFORMS.md) for comparisons and architecture decisions. Repeat the same **B** walk cold and after ten minutes. Also walk into and out of the shallows repeatedly to catch frame spikes. Target 60 FPS on ASUS G16 (16.7 ms per frame) and 30 FPS on Galaxy S26 Ultra (33.3 ms). Record adapter, profile, actual render size, mean and P95 frame times and stalls per the [measurement guide](docs/ARCHITECTURE.md#evidence-and-release). Confirm [current bottlenecks](docs/performance/WORKLOAD.md) before changing rendering quality or architecture. Preserve the high-quality reference.
 
+## Super resolution across sessions
+
+- Keep ordinary features independent of training. Git records the changed files. Do not collect examples, refit weights, update a queue or wait for a model in a routine feature session. For new moving or translucent materials, check motion, depth and history rejection as part of the feature. Mention any new coverage gap or visible trail in its PR.
+- In a dedicated upscaling review, run `node tools/history-review.mjs` from the synced project root and follow the [batch workflow](docs/performance/MOTION-INPUTS.md#batch-review). Review related changes together. Evaluate existing weights on held-out paths before deciding to retrain. Keep data and candidates private. Never promote a model automatically.
+
 ## Before handoff
 
 - Run `npm run check` during integration. Reuse passing results for unchanged inputs through push and merge. For rendering changes use the relevant WebGPU browser check and targeted motion tests. Compare the same pose, time, renderer and internal resolution. Document what ran, what failed and which physical devices still need testing.

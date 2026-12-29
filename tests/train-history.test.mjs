@@ -47,3 +47,31 @@ test('a serialized neural blend learns opposite trust for foliage and water with
   assert.equal(predict(model, sample(6, 1)), 1)
   assert.throws(() => evaluateHistory({ ...model, weights: [] }, held), /Invalid history model/)
 })
+
+test('capture versions cannot mix and evaluation can use held-out paths alone', async () => {
+  const training = frame('a', 'train', [sample(1)])
+  const held = frame('b', 'validation', [sample(6)])
+  const stamp = (row, signature) => JSON.stringify({ ...JSON.parse(row), signature })
+  const version = 'a'.repeat(64)
+  const a = stamp(training, version), b = stamp(held, version)
+  assert.equal((await dataset([training, held])).signature, 'legacy')
+  assert.equal((await dataset([a, b])).signature, version)
+  await assert.rejects(dataset([a, held]), /Mixed replay/)
+  await assert.rejects(dataset([training, b]), /Mixed replay/)
+  await assert.rejects(dataset([a, stamp(held, 'b'.repeat(64))]), /Mixed replay/)
+  await assert.rejects(dataset([a, stamp(held, 'invalid')]), /Invalid replay/)
+  await assert.rejects(dataset([b]), /training/)
+  assert.deepEqual((await dataset([b], 2, true)).validation, [sample(6)])
+})
+
+test('track scores use exactly the retained validation rows after reservoir replacements', async () => {
+  const rows = tag => Array.from({ length: 120 }, () => sample(tag))
+  const { tracks, validation } = await dataset([
+    frame('a', 'train', rows(1)), frame('b', 'validation', rows(5)),
+    frame('c', 'validation', rows(6)), frame('d', 'validation', []),
+  ], 32)
+  assert.deepEqual(tracks.get('b'), validation.filter(s => s[14] === 5))
+  assert.deepEqual(tracks.get('c'), validation.filter(s => s[14] === 6))
+  assert.deepEqual(tracks.get('d'), [])
+  assert(!tracks.has('a'))
+})

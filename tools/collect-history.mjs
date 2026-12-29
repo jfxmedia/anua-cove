@@ -1,7 +1,7 @@
 // Offline numeric pilot for tools/check-super-resolution.mjs. No screenshots,
 // game saves, player inputs, user IDs or network requests are involved.
 import { open } from 'node:fs/promises'
-import { historyShader, sampleGrid } from './history-shader.mjs'
+import { historyShader, historySignature, sampleGrid } from './history-shader.mjs'
 
 const paths = [
   // Whole camera paths stay on one side of the split. Each starts cold.
@@ -125,14 +125,19 @@ function install({ code, factor }) {
   return { width, height, input: [w / 2, h / 2], output: [w, h], samplesPerPixel: factor ** 2 }
 }
 
-export async function collectHistory(page, file, waterOnly = false) {
+export async function collectHistory(page, file, waterOnly = false, env = process.env) {
   const url = new URL(page.url())
   if (url.hostname !== '127.0.0.1' || !url.searchParams.has('verify'))
     throw Error('Offline verification page required')
-  const factor = Number(process.env.HISTORY_GRID || 2)
-  const frames = Number(process.env.HISTORY_FRAMES || 5)
+  const factor = Number(env.HISTORY_GRID || 2)
+  const frames = Number(env.HISTORY_FRAMES || 5)
   if (!Number.isInteger(frames) || frames < 2 || frames > 100) throw Error('Use 2 to 100 frames')
+  const runs = waterOnly ? waterPaths : paths
+  const selected = env.HISTORY_PATHS?.split(',').map(name => name.trim())
+  if (selected?.some(name => !runs.some(([id]) => id === name)))
+    throw Error('Choose HISTORY_PATHS from ' + runs.map(([id]) => id).join(','))
   const code = historyShader(factor)
+  const signature = historySignature()
   const output = await open(file, 'wx', 0o600)
   try {
     await page.evaluate(() => {
@@ -150,7 +155,12 @@ export async function collectHistory(page, file, waterOnly = false) {
     const sizes = await page.evaluate(install, { code, factor })
     console.log('Offline training', sizes)
     let t = waterOnly ? 9 : 6
-    for (const [sequence, split, start, hour] of waterOnly ? waterPaths : paths) {
+    for (const [sequence, split, start, hour] of runs) {
+      // Preserve the time assigned to each camera even in a targeted run.
+      if (selected && !selected.includes(sequence)) {
+        for (let i = 0; i < frames; i++) t += .033
+        continue
+      }
       let count = 0
       for (let frame = 0; frame < frames; frame++) {
         const pose = start.slice()
@@ -159,7 +169,7 @@ export async function collectHistory(page, file, waterOnly = false) {
         const grid = sampleGrid(frame, factor)
         const samples = await page.evaluate(args => window.historyPilot.step(args),
           { pose, t, hour, grid, reset: frame === 0 })
-        await output.writeFile(JSON.stringify({ sequence, split, frame, pose, t, hour, grid, sizes, samples }) + '\n')
+        await output.writeFile(JSON.stringify({ signature, sequence, split, frame, pose, t, hour, grid, sizes, samples }) + '\n')
         count += samples.length
         t += .033
       }
