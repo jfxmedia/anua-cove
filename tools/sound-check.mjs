@@ -89,6 +89,7 @@ try {
   }
   await page.locator('#gear').tap()
   await page.locator('#settings').tap()
+  await page.tap('#islandTab')
   await page.screenshot({ path: out + '/settings.png' })
   await page.locator('#mute').tap()
   await page.waitForFunction(() => anua.audio.context === 'suspended', undefined, { timeout: 4000 })

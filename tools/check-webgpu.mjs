@@ -128,7 +128,8 @@ try {
   await page.locator('#gear').click()
   await page.locator('#settings').click()
   assert(await page.locator('#panel').isVisible())
-  assert.equal(await page.locator('#mobileGraphics').isVisible(), touch)
+  assert(await page.locator('#mobileGraphics').isHidden())
+  await page.click('#toolsTab')
   await page.click('#waterTools summary')
   assert(await page.locator('#waterView').isVisible())
   await page.click('#waterTools summary')
@@ -480,7 +481,10 @@ try {
   if (process.env.WATER_DETAIL === '1') {
     await page.selectOption('#testMode', 'water-detail')
     await page.locator('#waterParticleEffects').uncheck()
+    await page.click('#graphicsTab')
+    await page.selectOption('#superResolution', 'custom')
     await page.selectOption('#renderScale', '67')
+    await page.click('#toolsTab')
     await page.evaluate(() => anua.resume())
     await page.click('#benchmark')
     await page.waitForFunction(() => anua.result?.island?.mode === 'water-detail')
@@ -505,6 +509,7 @@ try {
     await page.click('#closeResult')
     await page.keyboard.press('m')
     await page.locator('#waterParticleEffects').check()
+    await page.click('#graphicsTab')
     await page.selectOption('#renderScale', '100')
   }
   await page.keyboard.press('Escape')

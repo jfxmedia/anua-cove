@@ -193,11 +193,94 @@
             <svg><use href="#close" /></svg>
           </button>
         </div>
+        <div id="settingTabs" role="tablist" aria-label="Settings">
+          <button id="graphicsTab" role="tab" aria-selected="true" aria-controls="graphicsPage">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><rect x="2" y="3" width="16" height="11" rx="2"/><path d="M10 14v3M6 17h8"/></svg>Graphics
+          </button>
+          <button id="islandTab" role="tab" aria-selected="false" aria-controls="islandPage" tabindex="-1">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 13h16M5 17h10M5 13a5 5 0 0 1 10 0M10 3v2M3 6l1.5 1.5M17 6l-1.5 1.5"/></svg>Island
+          </button>
+          <button id="toolsTab" role="tab" aria-selected="false" aria-controls="toolsPage" tabindex="-1">
+            <svg aria-hidden="true" viewBox="0 0 20 20"><path d="M2 10h4l2-7 4 14 2-7h4"/></svg>Tools
+          </button>
+        </div>
         <div id="playPage">
-          <div class="playControls">
+          <div id="graphicsPage" role="tabpanel" aria-labelledby="graphicsTab">
+            <div class="settingsGroup">
+              <div class="row pixels">
+                <label for="superResolution">Super resolution</label>
+                <select id="superResolution" aria-describedby="superInfo outputSize">
+                  <option value="automatic">Automatic</option>
+                  <option value="ultra">Ultra Quality</option>
+                  <option value="quality">Quality</option>
+                  <option value="balanced">Balanced</option>
+                  <option value="performance">Performance</option>
+                  <option value="aa">Native AA</option>
+                  <option value="native">Native</option>
+                  <option value="custom">Custom</option>
+                </select>
+              </div>
+              <div id="scaleInfo" hidden>
+                <strong id="activeScale"></strong>
+                <span id="superInfo"></span>
+                <small id="outputSize"></small>
+              </div>
+              <div id="manualScale" hidden>
+                <div class="row pixels">
+                  <label for="renderScale">Scene scale</label>
+                  <select id="renderScale"></select>
+                </div>
+                <div class="row" id="mobileGraphics" hidden>
+                  <span>Shortcuts</span>
+                  <div class="modes" role="group" aria-label="Phone graphics">
+                    <button id="smoothGraphics">Smooth</button>
+                    <button id="maxGraphics">Max Auto</button>
+                  </div>
+                </div>
+              </div>
+              <div class="row pixels" hidden>
+                <label for="reconstructionProfile">Reconstruction</label>
+                <select id="reconstructionProfile" aria-describedby="profileInfo" disabled>
+                  <option value="advanced">Advanced</option>
+                  <option value="linear">Linear light</option>
+                  <option value="classic">Classic</option>
+                </select>
+              </div>
+              <small id="profileInfo" hidden></small>
+            </div>
+            <div class="settingsGroup">
+              <div class="effectPair">
+                <div class="row pixels">
+                  <label for="effectScale">Effects</label>
+                  <select id="effectScale" title="Reflections, contact lighting and underwater sunlight">
+                    <option value="auto">Auto</option>
+                    <option value="full">Full</option>
+                    <option value="balanced">Balanced</option>
+                    <option value="economy">Economy</option>
+                  </select>
+                </div>
+                <div class="row pixels">
+                  <label for="reflections">Reflections</label>
+                  <select id="reflections">
+                    <option value="adaptive">Adaptive</option>
+                    <option value="standard">Standard</option>
+                  </select>
+                </div>
+              </div>
+              <div class="row" id="sharpening" hidden>
+                <label for="sharpness">Sharpness</label>
+                <input type="range" id="sharpness" min="0" max="100" step="1" value="0" />
+                <output for="sharpness" id="sharpnessValue">0%</output>
+              </div>
+              <label class="row pin" for="surfaceTracking" hidden>
+                Track water and foliage <input type="checkbox" id="surfaceTracking" checked />
+              </label>
+            </div>
+          </div>
+          <div id="islandPage" role="tabpanel" aria-labelledby="islandTab" hidden>
             <div class="row">
-              <label for="hour">Island time</label
-              ><output for="hour" id="time"></output>
+              <label for="hour">Island time</label>
+              <output for="hour" id="time"></output>
             </div>
             <input type="range" id="hour" min="0" max="24" step=".05" value="8.5" />
             <div class="ends">
@@ -218,85 +301,15 @@
               <input type="range" id="volume" min="0" max="100" step="1" value="78" />
               <output for="volume" id="volumeValue">78%</output>
             </div>
-            <fieldset id="waterLayers">
-              <legend>Water debug</legend>
-              <div>
-                <label><input id="waterSurface" type="checkbox" checked />Water</label>
-                <label><input id="waterMesh" type="checkbox" />Mesh</label>
-                <label><input id="waterParticleEffects" type="checkbox" checked />Particle sim</label>
-                <label><input id="waterParticles" type="checkbox" />Markers</label>
-              </div>
-            </fieldset>
             <button class="action" id="reset">
               <svg><use href="#resetIcon" /></svg>Return to trail <small class="desktop">R</small>
             </button>
+            <button class="action" id="install" hidden>
+              <svg aria-hidden="true"><use href="#installIcon" /></svg>Install Anua Cove
+            </button>
           </div>
-          <div class="readings">
-            <div class="row" id="mobileGraphics" hidden>
-              <span>Graphics</span>
-              <div class="modes" role="group" aria-label="Phone graphics">
-                <button id="smoothGraphics">Smooth</button>
-                <button id="maxGraphics">Max Auto</button>
-              </div>
-            </div>
-            <div class="resolutionGrid">
-              <div class="row pixels">
-                <label for="superResolution">Super resolution</label>
-                <select id="superResolution" aria-describedby="superInfo"
-                    title="Native AA smooths edges at full size. Automatic adapts the scene resolution. Changing Render resolution switches off temporal smoothing.">
-                  <option value="native">Native</option>
-                  <option value="aa">Native AA</option>
-                  <option value="automatic">Automatic</option>
-                  <option value="ultra">Ultra Quality</option>
-                  <option value="quality">Quality</option>
-                  <option value="balanced">Balanced</option>
-                  <option value="performance">Performance</option>
-                  <option value="custom">Custom</option>
-                </select>
-              </div>
-              <div class="row pixels">
-                <label for="renderScale">Render resolution</label>
-                <select id="renderScale"></select>
-              </div>
-              <div class="row pixels" hidden>
-                <label for="reconstructionProfile">Reconstruction</label>
-                <select id="reconstructionProfile" aria-describedby="profileInfo" disabled>
-                  <option value="advanced">Advanced</option>
-                  <option value="linear">Linear light</option>
-                  <option value="classic">Classic</option>
-                </select>
-              </div>
-              <small id="profileInfo" hidden></small>
-              <div class="row pixels">
-                <label for="effectScale">Effect resolution</label>
-                <select id="effectScale" title="Reflections, contact lighting and underwater sunlight">
-                  <option value="auto">Auto</option>
-                  <option value="full">Full</option>
-                  <option value="balanced">Balanced</option>
-                  <option value="economy">Economy</option>
-                </select>
-              </div>
-              <div class="row pixels">
-                <label for="reflections">Reflections</label>
-                <select id="reflections">
-                  <option value="adaptive">Adaptive</option>
-                  <option value="standard">Standard</option>
-                </select>
-              </div>
-            </div>
-            <small id="superInfo" hidden></small>
-            <div class="row" id="sharpening" hidden>
-              <label for="sharpness">Sharpness</label>
-              <input type="range" id="sharpness" min="0" max="100" step="1" value="0" />
-              <output for="sharpness" id="sharpnessValue">0%</output>
-            </div>
-            <div class="imageFlags">
-              <label class="row pin" for="surfaceTracking" hidden>
-                Track water and foliage <input type="checkbox" id="surfaceTracking" checked />
-              </label>
-              <label class="row pin" for="pin">Show performance <input type="checkbox" id="pin" /></label>
-            </div>
-            <label for="testMode">Auto test</label>
+          <div id="toolsPage" role="tabpanel" aria-labelledby="toolsTab" hidden>
+            <label for="testMode">Performance test</label>
             <div class="row pixels tests">
               <select id="testMode">
                 <option value="cove">Beach performance · 3 × 12 s</option>
@@ -309,6 +322,16 @@
               </select>
               <button id="benchmark"><svg aria-hidden="true"><use href="#play" /></svg>Run</button>
             </div>
+            <div id="previous" hidden></div>
+            <fieldset id="waterLayers">
+              <legend>Water layers</legend>
+              <div>
+                <label><input id="waterSurface" type="checkbox" checked />Water</label>
+                <label><input id="waterMesh" type="checkbox" />Mesh</label>
+                <label><input id="waterParticleEffects" type="checkbox" checked />Particles</label>
+                <label><input id="waterParticles" type="checkbox" />Markers</label>
+              </div>
+            </fieldset>
             <div class="diagnostics">
               <details id="waterTools">
                 <summary>Water tests</summary>
@@ -336,11 +359,8 @@
               </details>
             </div>
           </div>
-          <button class="action" id="install" hidden>
-            <svg aria-hidden="true"><use href="#installIcon" /></svg>Install Anua Cove
-          </button>
-          <div id="previous" hidden></div>
         </div>
+        <label class="row pin" for="pin">Show performance <input type="checkbox" id="pin" /></label>
       </section>
       <section id="invitation" aria-labelledby="inviteTitle" hidden>
         <div class="row">

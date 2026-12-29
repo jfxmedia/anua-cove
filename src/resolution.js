@@ -67,7 +67,7 @@ export function saveReflections(storage, choice) {
     return false
   }
 }
-export const percentages = Object.freeze([100, 90, 85, 80, 75, 67, 50])
+export const percentages = Object.freeze([100, 90, 85, 80, 75, 67, 60, 50])
 
 // Percentages are per axis. Never infer temporal rendering from a pre-existing
 // manual percentage, even if it exactly matches a named mode.
@@ -75,7 +75,7 @@ export const superResolution = Object.freeze({
   native: 100, aa: 100, automatic: 'auto', ultra: 85, quality: 75, balanced: 67, performance: 50,
 })
 const temporalSteps = [
-  superResolution.ultra, superResolution.quality, superResolution.balanced, superResolution.performance,
+  superResolution.ultra, superResolution.quality, superResolution.balanced, 60, superResolution.performance,
 ]
 
 export function startPercent(mode, resolution, handheld) {
@@ -286,8 +286,12 @@ export function autoResolution() {
       }
       if (effectsOnly) return percent
       if (steps === temporalSteps) {
-        // Measure one named reduction at a time before sacrificing more detail.
-        next = steps[index + 1] ?? percent
+        // Between Balanced and Performance, a 60% input can recover a
+        // modest miss with 44% more samples than 50%. Skip it if even
+        // ideal pixel scaling would still miss the frame budget.
+        const cost = gpuMs ?? mean
+        const skip = percent === 67 && cost * (60 / 67) ** 2 > budget
+        next = steps[index + (skip ? 2 : 1)] ?? percent
       } else {
         const step = mean > 65 ? 3 : mean > 48 ? 2 : 1
         next = Math.max(67, steps[Math.min(index + step, steps.length - 1)])
@@ -297,8 +301,12 @@ export function autoResolution() {
         trial = { kind: 'scene', percent, quality, mean, misses: 0 }
       }
     } else if (fastWindows >= 4 || cappedWindows >= 8) {
-      if (!effectsOnly && index > 0) next = steps[index - 1]
-      else if (quality < ceiling) {
+      if (!effectsOnly && index > 0) {
+        // Bypass the intermediate allocation if Balanced already fits.
+        const skip = steps === temporalSteps && percent === 50 &&
+          gpuMs !== null && gpuMs * (67 / 50) ** 2 < budget * .75
+        next = steps[index - (skip ? 2 : 1)]
+      } else if (quality < ceiling) {
         quality++
         pause()
       }

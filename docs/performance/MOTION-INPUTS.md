@@ -1,6 +1,6 @@
 # Temporal reconstruction on WebGPU
 
-In **Cove settings → Super resolution**, choose how the scene reaches the display. The UI and canvas keep their output size. All four island entries share this WebGPU implementation. It runs locally without an external model or frame generation.
+In **Cove settings → Graphics → Super resolution**, choose how the scene reaches the display. The UI and canvas keep their output size. All four island entries share this WebGPU implementation. It runs locally without an external model or frame generation.
 
 | Mode | Input per axis | What changes |
 | --- | --- | --- |
@@ -10,7 +10,9 @@ In **Cove settings → Super resolution**, choose how the scene reaches the disp
 | Ultra Quality, Quality, Balanced, Performance | 85%, 75%, 67%, 50% | Single-sample input and temporal reconstruction at display size |
 | Custom | Manual or phone Auto | Regular rendering at the selected scale |
 
-Automatic uses the four named input sizes and measures sustained frame intervals. When GPU timestamps are available it uses them to avoid reducing quality during a CPU stall. It can reverse an ineffective reduction. Actual frame rates depend on the device and scene. Native AA, Automatic and the four fixed temporal modes enable **Track water and foliage** by default. Toggle it in place to compare the two motion policies. With **Show performance** enabled, close settings and check for **Temporal reconstruction**.
+Automatic measures sustained frame intervals. It can use a 60% step between Balanced and Performance when a moderate slowdown makes 67% too costly. At 60%, the scene contains about 44% more pixels than at 50%. Severe pressure can skip the intermediate step. This adapts the [input resolution at fixed output size](https://developer.nvidia.com/blog/new-features-to-dlss-coming-to-nvidia-rtx-unreal-engine-4-branch/). It does not use NVIDIA software.
+
+Unless you saved a separate **Effects** setting, Automatic also adjusts effects first, starting at Balanced on phones and Full on desktop. This can preserve more scene detail when secondary targets are expensive. When GPU timestamps are available it uses them to avoid reducing quality during a CPU stall. It can reverse an ineffective reduction. Actual frame rates depend on the device and scene. Native AA, Automatic and the four fixed temporal modes enable **Track water and foliage** by default. Toggle it in place to compare the two motion policies. With **Show performance** enabled, close settings and check for **Temporal reconstruction**.
 
 Select **Quality** and leave sharpness at zero to compare the three **Reconstruction** profiles without changing the input size.
 
@@ -22,7 +24,7 @@ Select **Quality** and leave sharpness at zero to compare the three **Reconstruc
 
 **Sharpness** starts at zero. A positive value adds contrast-limited sharpening in the final display pass, outside the stored history. Higher values can emphasize sparkle or noise. The design draws on [AMD CAS 1.2](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/contrast-adaptive-sharpening/).
 
-Each browser remembers the mode, reconstruction profile, sharpness and tracking preference. A saved mode must agree with the saved render resolution. Editing **Render resolution** or selecting **Smooth** or **Max Auto** returns to regular rendering. Custom keeps the current input percentage when leaving Automatic. Changing the reconstruction profile, tracking policy, scale or sampling layout discards previous samples. Old manual percentages alone never opt into temporal rendering.
+Each browser remembers the mode, reconstruction profile, sharpness and tracking preference. A saved mode must agree with the saved render resolution. Choose **Custom** to reveal **Scene scale** and the phone shortcuts **Smooth** and **Max Auto**. These use regular rendering. Custom keeps the current input percentage when leaving Automatic. Changing the reconstruction profile, tracking policy, scale or sampling layout discards previous samples. Old manual percentages alone never opt into temporal rendering.
 
 ## Matched trials
 

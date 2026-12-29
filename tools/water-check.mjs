@@ -53,6 +53,7 @@ try {
     assert(await page.locator(id).isHidden())
     await page.locator('#gear').tap()
     await page.locator('#settings').tap()
+    await page.tap('#toolsTab')
     if (!(await page.locator('#waterTools').evaluate((el) => el.open)))
       await page.locator('#waterTools summary').tap()
     await page.locator(id).tap()
@@ -77,6 +78,7 @@ try {
   async function compare() {
     await page.tap('#gear')
     await page.tap('#settings')
+    await page.tap('#toolsTab')
     await page.selectOption('#testMode', 'water')
     await page.tap('#benchmark')
     assert(await page.evaluate(() => anua.study.running))
@@ -116,6 +118,7 @@ try {
   await page.locator('#dismissWater').tap()
   await page.tap('#gear')
   await page.locator('#settings').tap()
+  await page.tap('#toolsTab')
   await page.locator('#waterTools').scrollIntoViewIfNeeded()
   await save('gear')
   assert.deepEqual(errors, [])

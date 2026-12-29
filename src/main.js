@@ -1,3 +1,4 @@
+import { settingsTabs } from './settings-tabs.js'
 import { stopsFor, stopSeconds, settle, islandRun, islandStep, finishStop, compareIsland, plotFrames } from './island-test.js'
 import { fallsView } from './jungle-creek.js'
 import { trailStart } from './mountain.js'
@@ -195,7 +196,7 @@ async function main() {
   profile.value = studySampling ? 'classic' : readReconstructionProfile(storage)
   const tuning = readReconstruction(storage)
   $('sharpening').hidden = studySampling
-  $('superInfo').hidden = studySampling
+  $('scaleInfo').hidden = studySampling
   sharpness.value = String(tuning.sharpness)
   tracking.checked = tuning.tracking
 
@@ -251,8 +252,7 @@ async function main() {
   } catch {}
   function defaultEffects() {
     if (explicitEffects) return
-    const phoneAuto = touch && resolutionMode === 'auto' && upscale.value !== 'automatic'
-    effects.value = phoneAuto ? 'auto' : readEffects(null, touch)
+    effects.value = resolutionMode === 'auto' ? 'auto' : readEffects(null, touch)
   }
   effects.value = readEffects(storage, touch)
   defaultEffects()
@@ -346,7 +346,10 @@ async function main() {
         if (!auto.parentElement) selector.add(auto, 0)
       } else auto.remove()
       selector.value = String(resolutionMode)
-      const ceiling = resolutionMode === 'auto' ? 'full' : readEffects(null, touch)
+      // Legacy Max Auto starts at Full. Automatic starts at the device
+      // default unless the player explicitly picked Auto effects.
+      const fullAuto = resolutionMode === 'auto' && (explicitEffects || upscale.value !== 'automatic')
+      const ceiling = fullAuto ? 'full' : readEffects(null, touch)
       const preset = effects.value === 'auto' ? ceiling : null
       scale.reset(preset, resolutionMode === 'auto', 1000 / targetFps, upscale.value === 'automatic')
       autoTimer?.dispose()
@@ -370,16 +373,16 @@ async function main() {
     )
     // The first temporal selection creates the reconstruction pass inside resize.
     applyProfile()
-    upscale.querySelector('[value="custom"]').disabled = resolutionMode === 100
+    $('manualScale').hidden = !studySampling && upscale.value !== 'custom'
     const temporal = view.reconstruction?.active
     const nativeAA = upscale.value === 'aa'
     if (!studySampling) {
-      const size = resolution() + ' → ' + outputWidth + ' × ' + outputHeight
-      let description = temporal ? 'Temporal · ' + size : 'Temporal off · ' + size
-      if (upscale.value === 'native') description = 'Full resolution · Temporal off'
-      if (!temporal) description += ' · Choose Native AA or Quality for reconstruction'
-      if (nativeAA) description = 'Temporal anti-aliasing at full size'
-      if (upscale.value === 'automatic') description = 'Temporal · ' + targetFps + ' FPS target · ' + percent + '%'
+      $('activeScale').textContent = percent + '%'
+      $('outputSize').textContent = resolution() + ' → ' + outputWidth + ' × ' + outputHeight
+      let description = temporal ? 'Temporal upscaling' : 'Manual · Temporal off'
+      if (upscale.value === 'native') description = 'Full size · Temporal off'
+      if (nativeAA) description = 'Full size · Temporal AA'
+      if (upscale.value === 'automatic') description = 'Temporal · ' + targetFps + ' FPS target'
       $('superInfo').textContent = description
     }
     $('internal').textContent = detail + ' · ' + percent + '% · ' + resolution() +
@@ -474,6 +477,7 @@ async function main() {
     body.classList.remove('clean')
     input.clear()
   }
+  const selectSettings = settingsTabs($)
   function settings() {
     if (!$('panel').hidden) {
       close()
@@ -484,7 +488,7 @@ async function main() {
     close()
     body.classList.add('menu')
     $('panel').hidden = false
-    $('panel').scrollTop = 0
+    $('playPage').scrollTop = 0
     $('settings').setAttribute('aria-expanded', 'true')
   }
   function showMetrics(on = !$('pin').checked) {
@@ -882,7 +886,10 @@ async function main() {
     dismiss: close,
     clock: () => {
       settings()
-      if (!$('panel').hidden) $('hour').focus({ preventScroll: true })
+      if (!$('panel').hidden) {
+        selectSettings($('islandTab'))
+        $('hour').focus({ preventScroll: true })
+      }
     },
     reset,
     benchmark: () => {

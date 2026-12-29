@@ -354,7 +354,7 @@ test('reconstruction profiles tune existing modes without opting manual or nativ
   assert.deepEqual(readReconstruction(storage), { sharpness: 58, tracking: true })
 })
 
-test('Automatic uses only named temporal scales and targets 30 FPS on phones and 60 FPS on PC', () => {
+test('Automatic bypasses intermediate work under heavy load and targets 30 FPS on phones and 60 FPS on PC', () => {
   for (const handheld of [true, false]) {
     const s = autoResolution()
     const budget = 1000 / (handheld ? 30 : 60)
@@ -378,7 +378,7 @@ test('Automatic uses only named temporal scales and targets 30 FPS on phones and
     run(2.1, 1.7)
     assert.equal(percent, handheld ? 67 : 75)
     run(2.1, 1.4)
-    if (!handheld) run(2.1, 1.2)
+    if (!handheld) run(2.1, 1.3)
     assert.equal(percent, 50)
     run(4, 1)
     assert.equal(percent, 50)
@@ -407,4 +407,33 @@ test('Automatic recovers on a capped display without GPU timings and backs off a
   assert.equal(percent, 75)
   run(600, 60)
   assert.equal(percent, 85)
+})
+
+test('Automatic absorbs a modest miss at 60% and keeps output pixels on both devices', () => {
+  for (const budget of [1000 / 30, 1000 / 60]) {
+    for (const timed of [true, false]) {
+      const scale = autoResolution()
+      scale.reset(null, true, budget, true)
+      let percent = 67
+      function run(seconds, cost) {
+        const timer = timed ? { sample: () => ({ totalMs: cost * budget }) } : null
+        for (let t = 0; t < seconds * 1000; t += cost * budget) {
+          percent = scale.sample(cost * budget, percent)
+          scale.profile(timer, t / 1000)
+        }
+      }
+      run(2, 1.16)
+      assert.equal(percent, 60)
+      const size = renderSize({ width: 1080, height: 1920 }, 1, { width: 4096, height: 4096 }, percent)
+      assert.deepEqual([size.width, size.height, size.outputWidth, size.outputHeight], [648, 1152, 1080, 1920])
+      run(5, 1)
+      assert.equal(percent, 60)
+      run(2, 1.4)
+      assert.equal(percent, 50)
+      if (timed) {
+        run(6, .5)
+        assert.equal(percent, 60, 'recover detail when 67% would exceed headroom')
+      }
+    }
+  }
 })
