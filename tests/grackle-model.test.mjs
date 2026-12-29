@@ -135,3 +135,82 @@ test('hooked fore toes and rear claws finish on the same ground plane', () => {
     }
   }
 })
+
+test('the folded shoulders slope away from the spine and the long primaries lie against the tail', () => {
+  const { root, update } = bird()
+  update(0)
+  const torso = root.getObjectByName('Torso')
+  const shoulders = root.getObjectsByProperty('name', 'Wing shoulder')
+  const down = new Vector3(0, -1, 0).transformDirection(torso.matrixWorld)
+  for (const side of [-1, 1]) {
+    for (const z of [-0.018, -0.008, 0, 0.008, 0.018]) {
+      let last = 0
+      for (let i = 0; i <= 25; i++) {
+        const p = torso.localToWorld(new Vector3(side * i * 0.001, 0.1, z))
+        const hit = new Raycaster(p, down).intersectObjects([torso, ...shoulders])[0]
+        // Allow individual feather ridges, but no second peak at the elbow.
+        assert.ok(hit && hit.distance >= last - 0.002)
+        last = Math.max(last, hit.distance)
+      }
+    }
+  }
+  const p = new Vector3()
+  for (const wing of root.getObjectsByProperty('name', 'Primary feathers')) {
+    const local = new Matrix4().copy(torso.matrixWorld).invert().multiply(wing.matrixWorld)
+    const { position } = wing.geometry.attributes
+    for (let i = 0; i < position.count; i++) {
+      p.fromBufferAttribute(position, i).applyMatrix4(local)
+      if (p.z < -0.09) assert.ok(Math.abs(p.x) < 0.014 && p.y < 0)
+    }
+  }
+})
+
+test('the longest rectrices are central and each successive pair steps back', () => {
+  const { root, update } = bird()
+  update(0)
+  for (const tail of root.getObjectsByProperty('name', 'Tail')) {
+    const { position, uv } = tail.geometry.attributes
+    const tips = []
+    for (let i = 0; i < position.count; i++) {
+      if (i + 1 === position.count || uv.getY(i + 1) === 1)
+        tips.push({ x: Math.abs(position.getX(i)), length: -position.getZ(i) })
+    }
+    tips.sort((a, b) => a.x - b.x)
+    assert.equal(tips.length, 6)
+    assert.ok(tips[0].length > 0.108 && tips[0].length < 0.112)
+    assert.ok(tips[5].length > 0.085 && tips[5].length < 0.095)
+    for (let i = 1; i < tips.length; i++) assert.ok(tips[i].length < tips[i - 1].length)
+  }
+})
+
+test('wing shapes follow the opening stroke, retain culling bounds and stop uploading at rest', () => {
+  const { root, pose } = grackleRig(new Scene(), {})
+  const b = new ShoreBird({ bed: () => 0, perches: [] }, () => -1)
+  const wings = ['Wing shoulder', 'Secondary feathers', 'Primary feathers'].map(
+    (name) => root.getObjectByName(name).geometry,
+  )
+  const p = new Vector3()
+  pose(b)
+  const folded = wings.map((g) => g.attributes.position.array.slice())
+  const versions = wings.map(({ attributes: a }) => ({
+    position: a.position.version,
+    normal: a.normal.version,
+  }))
+  pose(b)
+  for (const [i, g] of wings.entries()) assert.equal(g.attributes.position.version, versions[i].position)
+  for (let step = 0; step <= 20; step++) {
+    b.sinceLanding = (0.146 * step) / 20
+    pose(b)
+    for (const [i, g] of wings.entries()) {
+      const { position, normal } = g.attributes
+      assert.equal(position.version - versions[i].position, normal.version - versions[i].normal)
+      for (let j = 0; j < position.count; j++) {
+        p.fromBufferAttribute(position, j)
+        assert.ok(p.distanceTo(g.boundingSphere.center) < g.boundingSphere.radius + 1e-7)
+        assert.ok(p.fromBufferAttribute(normal, j).length() > 0.1)
+      }
+      if (step === 0) assert.notDeepEqual(position.array, folded[i])
+      if (step === 20) assert.deepEqual(position.array, folded[i])
+    }
+  }
+})
