@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Scene } from 'three'
+import { seaHaze } from '../src/sea-haze.js'
+import { creekRows, creekWater } from '../src/creek-water.js'
 import { waterfall } from '../src/waterfall.js'
 import { cascadeFlow, rate, columns, rows, lanes } from '../src/cascade.js'
 import { land } from '../src/coast.js'
@@ -126,6 +128,46 @@ test('irregular spray, air and light mist share impacts across frame rates and r
   }
 })
 
+test('the direct falls start shows aged spray and accepts wisps above the moving pool', () => {
+  const image = { width: 516, height: creekRows, data: new Uint8Array(516 * creekRows * 4) }
+  const creek = creekWater({ image, userData: {} })
+  const scene = new Scene()
+  const params = { seaMist: { value: true }, eyeDepth: { value: -.3 } }
+  const haze = seaHaze(scene, params, false)
+  const sheet = waterfall(scene, params, creek.cascade)
+  const drops = []
+  const emit = (d) => drops.push(d)
+  function step(t) {
+    creek.advance(t, falls)
+    sheet.step(t, falls, emit, haze)
+    haze.step(t)
+  }
+  step(8.2)
+  assert(drops.some(d => 8.2 - d.t > .08 && d.vy > 1))
+  const initial = drops.length
+  step(8.2)
+  assert.equal(drops.length, initial)
+  let mist = 0
+  const { center, state } = haze.mesh.geometry.attributes
+  for (let i = 1; i <= 180; i++) {
+    step(8.2 + i / rate)
+    if (!haze.mesh.visible) continue
+    assert(haze.mesh.geometry.instanceCount <= 5)
+    for (let j = 0; j < haze.mesh.geometry.instanceCount; j++) {
+      const y = center.getY(j)
+      assert(y > falls.y && y < falls.y + .6 && state.getX(j) <= .15)
+      if (state.getX(j) > .035 && center.getW(j) > .17) {
+        mist++
+        break
+      }
+    }
+  }
+  assert(mist > 75 && haze.total > 3)
+  params.seaMist.value = false
+  step(11.22)
+  assert(!haze.mesh.visible && haze.count === 0)
+})
+
 test('both waterfall layouts compile with sky, moving canopy shadows and opaque scene depth', () => {
   for (const params of [{}, { foamMap: {} }]) {
     const { material } = waterfall(new Scene(), params, cascadeFlow()).mesh
@@ -133,6 +175,6 @@ test('both waterfall layouts compile with sky, moving canopy shadows and opaque 
     const { textures } = compile({ defines, vert, frag })
     const maps = params.foamMap ? ['foamMap', 'chopMap'] : ['seaMaps']
     assert.deepEqual(textures.map(t => t.name),
-      ['twilightMap', 'shadowTex', 'movingTex', 'skyMap', 'grit', ...maps, 'depth'])
+      ['islandSky', 'twilightMap', 'shadowTex', 'movingTex', 'skyMap', 'grit', ...maps, 'depth'])
   }
 })

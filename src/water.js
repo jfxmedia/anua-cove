@@ -10,6 +10,7 @@ import { diveBubbles } from './air-bubbles.js'
 import { immersionGLSL, volumeGLSL, undersideGLSL } from './immersion.js'
 import { waveletGLSL, waveletField } from './wavelets.js'
 import { facetsGLSL } from './caustics.js'
+import { sprayLightGLSL, splashFootprintGLSL } from './spray-light.js'
 import { seaHaze } from './sea-haze.js'
 import * as T from 'three'
 import { changedItems } from './dynamic-attributes.js'
@@ -672,12 +673,16 @@ void main(){
  }
  float ndv=sat(dot(n,view)),ct;
  float reflectance=waterFresnel(ndv,ct);
+ // At the creek the same canopy that shades the gravel intercepts
+ // skylight reaching suspended air. Do not darken the lit bed or mirror.
+ float enclosure=headwater*sat(mirrorShelter.x);
+ float skyShare=1.-.78*enclosure;
  float vis=.66;
  if(
  #ifdef SEA_DAYLIGHT
    daylightSea ||
  #endif
-   sun.y>0.)vis=mix(.66,visibility(pos,vec3(0.,1.,0.)),smoothstep(.0,.058,sun.y));
+   sun.y>0.)vis=mix(.66,visibility(pos,vec3(0.,1.,0.),1.-enclosure),smoothstep(.0,.058,sun.y));
  // Refraction changes the light path through water, never the scene lookup.
  vec3 underRay=(ndv*n-view)/1.333-ct*n;
  float perMetre=1./max(.43,-underRay.y);
@@ -691,7 +696,7 @@ void main(){
  // On long, grazing paths the optical model replaces the entire bed.
  // Only reconstruct its nine-tap lighting while the bed contributes.
  float haze=smoothstep(1.18,5.,thickness/max(.01,bentPath))*smoothstep(.04,.65,column);
- vec3 bottom=vec3(.41,.385,.292)*air;
+ vec3 bottom=vec3(.41,.385,.292)*air*skyShare;
  #ifdef SEA_PROFILE_BED_LIGHT
  if(haze<1.)bottom=mix(rawBedLight(pixelCoord),bottom,haze);
  #else
@@ -701,7 +706,7 @@ void main(){
  trans=mix(trans,exp(-min(optical,45.)*vec3(.285,.087,.058)),upstream);
  vec3 lagoon=mix(vec3(.008,.229,.239),vec3(.004,.066,.128),smoothstep(.89,4.7,waterDepth));
  lagoon=mix(lagoon,vec3(.023,.313,.291),fresh);
- lagoon*=air*(.39+.61*vis)*vec3(1.+.08*warm,1.-.35*warm,1.-.45*warm);
+ lagoon*=air*(.39*skyShare+.61*vis)*vec3(1.+.08*warm,1.-.35*warm,1.-.45*warm);
  vec3 water=bottom*trans+lagoon*(1.-trans);
  // The rolling shoulder still filters the bed in full shadow. Only
  // direct scattering and the later sun glints vanish at zero visibility.
@@ -774,7 +779,11 @@ void main(){
  float faceWindow=smoothstep(.038,.14,pulse.x)*smoothstep(-.12,.13,pulse.y)*rolling
                   *smoothstep(.08,.22,column);
  aerated*=1.-.64*faceWindow;
- vec3 froth=(ambient*.76+vis*direct*.31)*vec3(.29,.62,.57);
+ // Light in the submerged bubble cloud is distinct from the film above
+ // it. Both are confined to actual entrained air in the creek atlas.
+ float plunge=upstream*stream.a*sat(foamAmount);
+ vec3 froth=(ambient*(.76*skyShare)+vis*direct*.31)*vec3(.29,.62,.57);
+ water=mix(water,froth,.38*plunge);
  water=mix(water,froth,aerated*smoothstep(-.18,.41,a.y+b.x+.46*microFilm.r));
  float silt=sat(sediment*(.64+2.6*b.x+1.4*a.y))*smoothstep(.017,.16,column)*(1.-smoothstep(.52,1.4,waterDepth));
  water=mix(water,air*vec3(.35,.306,.183)*(.43+.57*vis),.56*silt);
@@ -810,7 +819,7 @@ void main(){
  // local sky and headland colours even at grazing angles.
  float mean=.0204+.42*square(square(1.-sat(view.y)));
  reflectance=mix(reflectance*escape,mean,.74*unresolved);
- float brokenLight=sat(.63*aerated+.64*churn+.48*entrained);
+ float brokenLight=sat(.63*aerated+.64*churn+.48*entrained+.82*plunge);
  reflectance*=1.-.39*brokenLight;
  vec3 transmitted=water*(1.-reflectance);
  water=transmitted+refl*reflectance;
@@ -1001,7 +1010,7 @@ void main(){
    // shade their far side, where the sky still fills the gaps.
    float relief=pool*dot(2.*localRaft.ba-localRaft.rr,sun.xz);
    float shade=sat(.51*drained+.26*coverage*(1.-web)-.75*relief*vis);
-   fill=vec3(.82,.89,.91)*ambient*(.85-.17*shade);
+   fill=vec3(.82,.89,.91)*ambient*(.85-.17*shade)*skyShare;
    ivory=vec3(.92,.91,.84)*direct*vis*max(.0,diffuse+.31*relief)*(.91-.41*shade);
    wallLight=vec2(1.);
    // An intact shoulder lifts through the old surface. New air can
@@ -1013,8 +1022,11 @@ void main(){
    foam*=1.-.985*headwater;
    // The fresh fraction suppresses marine foam. Local air rises in the
    // shallow impact zone and drains with the outward surface current.
-   float landingFilm=stream.a*sat(.38+.51*cellular+.32*fragments);
-   foam=max(foam,upstream*landingFilm*sat(foamAmount));
+   // The impact packs overlapping bubbles. As the tracer spreads,
+   // the same drifting cells open clear windows around the edge.
+   float packedJet=smoothstep(.19,.79,plunge);
+   float landingFilm=plunge*mix(.18+.59*cellular+.45*fragments,1.,packedJet);
+   foam=max(foam,sat(landingFilm));
    // Clear spring water suppresses sea foam, but newly entrained air
    // still scatters the light for a few moments behind a passing body.
    vec2 trace=p-.16*shear+.021*a+.036*rebound;
@@ -1180,7 +1192,7 @@ void main(){
    // On a spent sheet the air carried per unit area limits the relief
    // above a single film. Leave the rolling fringe and fresh folds raised.
    airColumn=max(solved.x,history.g)*min(.047,column);
-   float tuftHeight=.0012+.0034*web+.0021*mass+.0027*raft.r+.018*packedAir;
+   float tuftHeight=.012*plunge+.0012+.0034*web+.0021*mass+.0027*raft.r+.018*packedAir;
    // Expansion redirects packed coverage into strands. Lower the exposed
    // layer between strands while fresh air can still support the lip.
    opened=intact*thinning*(1.-networkAir);
@@ -1634,10 +1646,10 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       uniforms: params,
       transparent: true,
       depthWrite: false,
-      vertexShader: `
+      vertexShader: waterShelterGLSL + splashFootprintGLSL + `
       attribute float radius;
       attribute vec4 flight;
-      varying vec3 stretch;
+      varying vec3 stretch,shelter;
       varying float sparkle;
       uniform vec2 size;
       varying float coverage;
@@ -1647,9 +1659,11 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
         vec4 p=projectionMatrix*eye;
         gl_Position=p;
         point=position;
-        sparkle=flight.w;
+        bool jet=flight.w<0.;
+        sparkle=max(0.,flight.w);
+        shelter=jet?waterShelter(point):vec3(0.);
         float projected=size.y*radius*projectionMatrix[1][1]/max(.02,p.w);
-        if(projected<=.21){
+        if(!jet && projected<=.21){
           gl_PointSize=0.;
           gl_Position=vec4(2.,2.,2.,1.);
           return;
@@ -1663,16 +1677,23 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
         // the old size ceiling and minimum radius for subpixel drops.
         float shutter=mix(.0018,.0025,smoothstep(.55,1.8,speed));
         stretch=vec3(motion/max(.001,speed),min(1.35,shutter*speed/max(radius,.002)));
-        gl_PointSize=clamp(projected*(1.+stretch.z),1.65,23.);
-        coverage=smoothstep(.21,1.32,projected);
+        if(jet){
+          vec3 footprint=splashFootprint(radius,projected,stretch.z,p.w);
+          gl_PointSize=footprint.x;
+          stretch.z=footprint.y;
+          coverage=footprint.z;
+        }else{
+          gl_PointSize=clamp(projected*(1.+stretch.z),1.65,23.);
+          coverage=smoothstep(.21,1.32,projected);
+        }
       }`,
       fragmentShader:
-        first +
+        first + sprayLightGLSL +
         `
        uniform sampler2D depth;
        uniform vec2 size;
        varying float coverage,sparkle;
-       varying vec3 stretch;
+       varying vec3 stretch,shelter;
        varying vec3 point;
        void main(){
          vec2 q=(gl_PointCoord*2.-1.)*vec2(1.,-1.);
@@ -1686,14 +1707,16 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
          float taper=1.-.72*blur*blur*along*along;
          vec3 norm=transpose(mat3(viewMatrix))*vec3(q,sqrt(1.-r));
          vec3 ray=reflect(normalize(point-cameraPosition),norm);
-         float shade=visibility(point,vec3(0.,1.,0.));
-         vec3 color=ambient*(.63+.34*r+.31*max(0.,norm.y));
+         vec3 up=vec3(0.,1.,0.);
+         float shade=visibility(point,up,skyAccess(shelter,vec2(0.)));
+         vec3 color=ambient*sprayFill(shelter,up)*(.63+.34*r+.31*max(0.,norm.y));
          color+=direct*shade*(.17+.23*r+.46*max(0.,dot(norm,sun))+(3.1-1.2*blur)*pow(max(.0,dot(ray,sun)),15.));
          color+=vec3(.009,.38,.73)*sparkle*(1.-r*.56);
          gl_FragColor=vec4(storeLight(color),coverage*taper*(.62+.21*r)/(1.+.32*stretch.z)*(1.-smoothstep(.74,1.,r)));
        }`,
     }),
   )
+  particles.name = 'Water spray'
   particles.frustumCulled = false
   // Draw spray over the composed water. The composite depth rejects
   // submerged fragments, while the base depth rejects scenery in front.
@@ -1880,7 +1903,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       flight[n * 4] = d.vx
       flight[n * 4 + 1] = d.vy - 9.81 * age
       flight[n * 4 + 2] = d.vz
-      flight[n * 4 + 3] = sprayLight(d, age, u.plankton.value, swash.spring)
+      // Marine emission is non-negative. A negative value identifies
+      // unlit spring spray without another per-particle buffer.
+      flight[n * 4 + 3] = d.fresh ? -1 : sprayLight(d, age, u.plankton.value, swash.spring)
       radii[n++] = d.r
     }
     if (first) {

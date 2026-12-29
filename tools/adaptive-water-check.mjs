@@ -3,6 +3,7 @@
 // This checks material decisions without reading any rendered frames.
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
+import { splashFootprintGLSL, sprayLightGLSL } from '../src/spray-light.js'
 import { readProfiles } from './gpu-profile.mjs'
 
 export async function checkAdaptiveWater(page) {
@@ -10,10 +11,22 @@ export async function checkAdaptiveWater(page) {
   const clear = (await source('water')).match(/bool clearColumn=([^;]+);/)[1]
   const stationary = (await source('wavelets')).match(/if\((adaptiveWater && !emit[^{}]+)\)\s*\{/)[1]
   const shader = `#version 450
+    ${splashFootprintGLSL}
+    ${sprayLightGLSL}
     layout(local_size_x=64) in;
     layout(set=0,binding=0,std430) buffer Profile { vec4 samples[]; };
     void main(){
       int i=int(gl_GlobalInvocationID.x);
+      // Exercise the real droplet filter on a 75% portrait render
+      // at the opposite bank and the same launch just above the pool.
+      if(i>=28){
+        float r=i==28?.0016:.0058;
+        float range=i==30?.8:7.5;
+        vec3 footprint=splashFootprint(r,360.*r*1.25/range,.5,range);
+        vec3 cover=i==31?vec3(0.):vec3(.81,.0,.0);
+        samples[i]=vec4(footprint,sprayFill(cover,vec3(0.,1.,0.)).g);
+        return;
+      }
       bool adaptiveWater=i!=1,emit=i==2;
       const float unit=1./320000.;
       float h=i==3?unit:0.,previous=i==4?-unit:0.;
@@ -40,5 +53,10 @@ export async function checkAdaptiveWater(page) {
     assert.equal(row[4 * i], Number(i === 0 || (i >= 7 && i < 27)), 'wave guard ' + i)
     assert.equal(row[4 * i + 1], Number(i === 0 || (i >= 2 && i <= 6) || i === 27), 'foam guard ' + i)
   }
+  const [small, large, close, open] = [28, 29, 30, 31].map(i => row.slice(i * 4, i * 4 + 4))
+  assert(small[0] > 1.8 && small[2] > .15 && small[2] < large[2])
+  assert(large[0] < 3.5 && large[2] < .8 && close[0] > large[0] && close[2] === 1)
+  assert(large[3] > .2 && large[3] < .48 && open[3] === 1)
+  console.log('WebGPU passed spray coverage and canopy light checks')
   console.log('WebGPU passed 28 stationary wave and clear water cases')
 }

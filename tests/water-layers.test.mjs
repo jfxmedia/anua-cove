@@ -22,7 +22,7 @@ test('water layers persist independently, including all hidden and all visible',
   const data = new Map()
   const storage = { getItem: (k) => data.get(k), setItem: (k, value) => data.set(k, value) }
   const controls = menu(storage)
-  assert.deepEqual(controls.read(), { surface: true, mesh: true, particles: false, particleEffects: true })
+  assert.deepEqual(controls.read(), { surface: true, mesh: false, particles: false, particleEffects: true })
   for (let i = 0; i < 8; i++) {
     const expected = { surface: !!(i & 1), mesh: !!(i & 2), particles: !!(i & 4), particleEffects: true }
     controls.change('waterSurface', expected.surface)
@@ -58,9 +58,9 @@ test('unavailable or corrupt browser storage leaves all three switches usable', 
   for (const storage of [undefined, { getItem: denied, setItem: denied },
     { getItem: () => '{' }, { getItem: () => '{"mesh":"false"}' }]) {
     const controls = menu(storage)
-    assert.equal(controls.read().mesh, true)
-    controls.change('waterMesh', false)
-    assert.deepEqual(controls.read(), { surface: true, mesh: false, particles: false, particleEffects: true })
+    assert.equal(controls.read().mesh, false)
+    controls.change('waterMesh', true)
+    assert.deepEqual(controls.read(), { surface: true, mesh: true, particles: false, particleEffects: true })
   }
 })
 

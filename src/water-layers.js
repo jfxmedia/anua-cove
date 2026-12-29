@@ -2,7 +2,7 @@ import * as T from 'three'
 import { verticesPerPatch } from '../gpu/breaker-kernel.js'
 
 const key = 'anua.waterLayers'
-export const defaultLayers = Object.freeze({ surface: true, mesh: true, particles: false, particleEffects: true })
+export const defaultLayers = Object.freeze({ surface: true, mesh: false, particles: false, particleEffects: true })
 
 export function bindWaterLayers(get, storage, apply) {
   let saved

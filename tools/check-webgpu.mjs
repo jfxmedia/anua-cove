@@ -137,7 +137,7 @@ try {
   await page.click('#data summary')
   assert(await page.locator('#resolution').isHidden())
   assert(await page.locator('#waterSurface').isChecked())
-  assert(await page.locator('#waterMesh').isChecked())
+  assert(!(await page.locator('#waterMesh').isChecked()))
   assert(!(await page.locator('#waterParticles').isChecked()))
   assert(await page.locator('#waterParticleEffects').isChecked())
   // Hold a single pose for every layer combination. End with just the shaded
@@ -596,9 +596,11 @@ try {
     const { view, renderer } = anua
     const { water, swash } = view
     const samples = [], positions = []
+    const spray = water.waterScene.getObjectByName('Water spray')
+    let mist = false, lifted = 0
     const sheet = water.waterScene.getObjectByName('Spring waterfall')
     const [x, z, yaw, pitch] = pose
-    for (const offset of [0, .1]) {
+    for (const offset of [0, .1, .2]) {
       const time = 13 + offset
       anua.frame(x + 2 * offset, z + offset, yaw + .8 * offset, pitch, time, 12)
       await renderer.settle()
@@ -611,13 +613,26 @@ try {
       while (mid < path.count && path.getY(mid) < .5) mid++
       if (mid === path.count) throw Error('Missing airborne parcels')
       positions.push(position.getX(mid))
+      const { mesh } = water.haze
+      if (mesh.visible && mesh.material.visible) {
+        const { center, state } = mesh.geometry.attributes
+        for (let j = 0; j < mesh.geometry.instanceCount; j++)
+          if (Math.abs(center.getX(j) - strike) < 1 && state.getX(j) > .02) mist = true
+      }
+      // Other splash sources share the draw buffer. Only count
+      // airborne freshwater beads that have risen clear of the pool.
+      if (spray.visible && spray.material.visible) {
+        const drops = spray.geometry.attributes
+        for (let j = 0; j < water.sprayCount; j++)
+          if (drops.flight.getW(j) < 0 && drops.position.getY(j) > samples.at(-1) + .12) lifted++
+      }
     }
-    return { live: water.sprayCount > 0, samples, positions }
+    return { mist, lifted, samples, positions }
   }, { pose: fallsView, strike: landing })
-  assert(falls.live && falls.samples.every(y => Math.abs(y - brink.y) < .15))
-  assert.notEqual(...falls.samples)
-  assert.notEqual(...falls.positions)
-  console.log('Moving plunge pool and waterfall spray passed')
+  assert(falls.mist && falls.lifted > 8 && falls.samples.every(y => Math.abs(y - brink.y) < .15), JSON.stringify(falls))
+  assert.equal(new Set(falls.samples).size, 3)
+  assert.equal(new Set(falls.positions).size, 3)
+  console.log('Moving pool, waterfall spray and mist passed', falls.lifted, 'airborne samples')
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
   assert.deepEqual(errors, [])
   if (process.env.WATER_HISTORY_DATA) {
