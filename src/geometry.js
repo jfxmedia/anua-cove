@@ -1,3 +1,4 @@
+import { falls } from './jungle-creek.js'
 import { creekStones } from './creek-banks.js'
 import { pachira } from './pachira.js'
 import { fronds } from './fronds.js'
@@ -326,7 +327,7 @@ export function terrain(env) {
   }
   // Sample the brink explicitly so the terrain cannot cut across the
   // stream or protrude through the falling sheets between two columns.
-  xs.push(43.45, 43.62, 43.77, 43.92, 44, 44.22, 45.54, 45.66)
+  for (const offset of [-.55, -.38, -.23, -.08, 0, .22, 1.54, 1.66]) xs.push(falls.x + offset)
   xs.sort((a, b) => a - b)
   env.floorPatches = []
   const seams = []

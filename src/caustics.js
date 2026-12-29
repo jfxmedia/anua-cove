@@ -1,4 +1,4 @@
-import { creekPath, pool } from './jungle-creek.js'
+import { creekPath, pool, falls } from './jungle-creek.js'
 import { islandWaves, fieldWidth } from './island-waves.js'
 import { shorePagesGLSL } from './shore-pages.js'
 import { supportsTileBatches } from './visibility.js'
@@ -317,7 +317,7 @@ export function causticProjector(u) {
           tile.cz = center.y
           // Only retest the reach when the projector changes tiles.
           const near = (x,z,r) => x+r>b.min.x && x-r<b.max.x && z+r>b.min.z && z-r<b.max.z
-          tile.creek = b.max.z>16 && b.min.z<66 && b.max.x>4 && b.min.x<47 &&
+          tile.creek = b.max.z>16 && b.min.z<28 && b.max.x>4 && b.min.x<21 &&
             (near(pool.x,pool.z,7.6) || creekPath.some(p => near(p.x,p.z,p.width+.55)))
           const bottom = home ? b.min.y : minimumBed(b)
           tile.dry = !tile.creek && (bottom > 0.72 || (home && b.min.z > 4 && (b.max.x < 1.7 || b.min.x > 12.9)))
@@ -326,7 +326,7 @@ export function causticProjector(u) {
         tile.reach = tile.column * rayReach(sunY, home ? tile.tilt : Infinity)
         // The mip filter still has a square footprint, independent of ray travel.
         b.min.y = -6.7
-        b.max.y = tile.creek ? 6.5 : 1.1
+        b.max.y = tile.creek ? falls.y + falls.drop + .4 : 1.1
         b.min.x -= 0.72
         b.max.x += 0.72
         b.min.z -= 0.72

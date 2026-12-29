@@ -50,7 +50,7 @@ Set the clock to **21:00** and look past the western rocks. Watch for small blue
 
 [Compare the renders](docs/spring/compare.html) · [References, tests and adding wet objects](docs/spring/README.md)
 
-From the regular start, turn right along the beach and go past the large boulder. Follow the creek inland. Beyond the old spring bend it winds left through the jungle for about 100 yards. Wade across the gravel ford and follow the current upstream to the [jungle falls](https://anua-cove.jesf777.workers.dev/?start=falls&hour=12). A short spring run spills six feet into a pool deep enough to swim in. Use **Water tests → Jump to → Jungle falls** to start in the shallows. At the outlet, watch foam turn back toward the sea as the larger waves retreat. Use **Water tests → Jump to → Cove** to return to the starting view.
+From the regular start, turn right along the beach and go past the large boulder. Follow the creek inland. The stream bends left into a swimming pool just beyond the old spring. From that bend it’s 50 feet to the underground source above the [jungle falls](https://anua-cove.jesf777.workers.dev/?start=falls&hour=12). A short spring run spills six feet into a pool deep enough to swim in. Use **Water tests → Jump to → Jungle falls** to start in the shallows. At the outlet, watch foam turn back toward the sea as the larger waves retreat. Use **Water tests → Jump to → Cove** to return to the starting view.
 
 ![Two bends across the beach with the sea beyond](docs/spring/creek.png)
 

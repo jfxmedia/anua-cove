@@ -1,4 +1,5 @@
 import { stopsFor, stopSeconds, settle, islandRun, islandStep, finishStop, compareIsland, plotFrames } from './island-test.js'
+import { fallsView } from './jungle-creek.js'
 import { trailStart } from './mountain.js'
 import { islandClock, formatTime, isNight, referenceHour, hourMs } from './day.js'
 import {
@@ -1159,7 +1160,7 @@ async function main() {
     ['palms', [-0.4, 14.5, -1.22, 0.07, 1.3, 0]],
     ['set', [-8.28, -0.27, 0.19, -0.449, 16.4, 32]],
     ['cenote', [6.94, 14.38, -3.05, -0.25, 11.9, 22]],
-    ['falls', [33.08, 59.78, -1.59, -0.12, 8.2, 0]],
+    ['falls', [...fallsView, 8.2, 0]],
     ['creek', [7.77, 10.4, 0.39, -0.42, 12.1, 22]],
     ['outlet', [4.86, 1.82, -0.53, -0.46, 17.25, 28]],
     ['runoff', [-11.83, -1.56, -1.093, -0.745, 18.85, 42]],
