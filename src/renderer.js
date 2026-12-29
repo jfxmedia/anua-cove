@@ -71,6 +71,8 @@ export function createView(
   u.showSurface = uniform(true)
   u.particleEffects = uniform(true)
   u.eyeDepth = uniform(0)
+  u.trackFrame = uniform(new T.Vector4(0, 0, 0, 0))
+  u.trackVP = uniform(new T.Matrix4())
   u.poolMap = uniform(null)
   u.surfOrigin = uniform(swash.surfOrigin)
   u.wavelets = uniform(null)
@@ -199,6 +201,16 @@ export function createView(
   // Only the background copy leaves composite alpha clear. Water and
   // spray must not inherit the motion of the bed beneath them.
   let motion, reconstruction
+  let trackSurfaces = false, nativeAA = false
+  function setSurfaceTracking(enabled) {
+    if (enabled === trackSurfaces) return
+    trackSurfaces = enabled
+    if (reconstruction?.active)
+      reconstruction.resize(
+        base.width, base.height, renderer.domElement.width, renderer.domElement.height,
+        water.backgroundCopy, true, nativeAA, enabled ? water.surfaceMaterial : null,
+      )
+  }
   if (!initialSampling && motionStudy && handheld && singleSample && !samples) {
     metering.composite.alphaSkip = water.backgroundCopy
     motion = renderer.motionInputs(base, metering.composite, boat.hull, stone)
@@ -221,7 +233,8 @@ export function createView(
   let effects = effectScales.full
   let sunGrid = effects.caustics
   function resize(width, height, aspect, outputWidth = width, outputHeight = height, preset = 'full', upscale = initialSampling) {
-    const reconstruct = upscale === 'reconstruct'
+    nativeAA = upscale === 'aa'
+    const reconstruct = nativeAA || upscale === 'reconstruct'
     const nextSamples = upscale ? 0 : samples
     if (base.samples !== nextSamples) {
       // Even a manual 75% -> Quality change needs fresh attachment descriptors.
@@ -249,7 +262,10 @@ export function createView(
     lighting.resize(width, height, effects.lighting)
     metering.resize(width, height, outputWidth, outputHeight)
     motion?.reset()
-    reconstruction?.resize(width, height, outputWidth, outputHeight, water.backgroundCopy, reconstruct)
+    reconstruction?.resize(
+      width, height, outputWidth, outputHeight, water.backgroundCopy, reconstruct, nativeAA,
+      reconstruct && trackSurfaces ? water.surfaceMaterial : null,
+    )
     const sc = effects.mirror
     reflection.setSize(Math.max(1, Math.ceil(width * sc)), Math.max(1, Math.ceil(height * sc)))
     oldReflection = -10
@@ -428,7 +444,7 @@ export function createView(
     // Apply the same jitter only to the main eye and its dependent passes.
     const inverse = projection.eyeToWorld.value
     if (reconstruction?.active) {
-      reconstruction.begin(camera)
+      reconstruction.begin(camera, time, u)
       inverse.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
     }
     try {
@@ -454,6 +470,7 @@ export function createView(
       })
     } finally {
       if (reconstruction?.active) {
+        u.trackFrame.value.x = 0
         reconstruction.finish(camera)
         inverse.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
       }
@@ -562,7 +579,7 @@ export function createView(
     swash.reset()
   }
   return {
-    motion, resetHistory,
+    motion, resetHistory, setSurfaceTracking, setSharpness: metering.setSharpness,
     get reconstruction() { return reconstruction },
     get temporal() { return metering.temporal },
     get spatialUpscale() { return metering.spatial },
@@ -620,7 +637,7 @@ export function createView(
           shadows,
           visibility,
           samples: base.samples,
-          reconstruct: initialSampling === 'reconstruct',
+          reconstruct: initialSampling === 'reconstruct' || initialSampling === 'aa',
           reflected: u.reflected,
         },
         progress,

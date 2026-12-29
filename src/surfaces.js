@@ -9,6 +9,7 @@ import { first, uniform } from './atmosphere.js'
 import { groundHelpers, groundShader } from './ground-shader.js'
 import { wavesGLSL } from './surf.js'
 import { windGLSL } from './leaf-wind.js'
+import { surfaceMotionGLSL, leafMotionGLSL } from './surface-motion.js'
 import { hingeGLSL } from './brush.js'
 import { materialLightGLSL } from './contact-light.js'
 import { reflectionGLSL } from './reflection.js'
@@ -57,6 +58,17 @@ const vert =
   hingeGLSL +
   windGLSL +
   `
+#if defined(FOLIAGE) && !defined(SUN_PASS)
+${surfaceMotionGLSL}
+varying vec3 leafDrift;
+#endif
+#if defined(FOLIAGE) && defined(FROND)
+vec3 frondBend(vec3 root,float bend,float clock){
+ float gust=.48+.26*sin(.57*clock-.21*root.z)+.18*sin(.93*clock+.37*root.x);
+ float wave=sin(root.x*.63+root.z*.39-clock*1.52)+.47*sin(clock*2.49+root.z*.95+root.y);
+ return bend*gust*(vec3(.138,.18,.082)*wave+vec3(.0,.056,.009)*sin(clock*4.6+root.x*3.8+root.y));
+}
+#endif
 #if defined(FLEX) || defined(FROND) || defined(COMPOUND)
 attribute float breeze;
 #endif
@@ -169,12 +181,17 @@ void main(){
   #endif
  #endif
  #ifdef FOLIAGE
+  #ifndef SUN_PASS
+   bool trackLeaf=trackFrame.x>0.;
+   vec3 offset=vec3(0.);
+  #endif
   #ifdef FROND
    // Exposed crowns catch passing gusts. Keep the base tied to the trunk.
-   float bend=breeze;
-   float gust=.48+.26*sin(.57*t-.21*pos.z)+.18*sin(.93*t+.37*pos.x);
-   float wave=sin(pos.x*.63+pos.z*.39-t*1.52)+.47*sin(t*2.49+pos.z*.95+pos.y);
-   pos+=bend*gust*(vec3(.138,.18,.082)*wave+vec3(.0,.056,.009)*sin(t*4.6+pos.x*3.8+pos.y));
+   vec3 bend=frondBend(pos,breeze,t);
+   #ifndef SUN_PASS
+    if(trackLeaf)offset=frondBend(pos,breeze,trackFrame.z)-bend;
+   #endif
+   pos+=bend;
   #elif defined(FLEX) || defined(SOFT)
    vec2 rest=pos.xz;
    #ifdef SUN_PASS
@@ -195,6 +212,17 @@ void main(){
     // The petiole stays fixed. Gusts travel down the rib to the torn edges.
     pulse*=1.8+.65*sin(6.*coord.y-4.2*t+slot);
    #endif
+   #ifndef SUN_PASS
+    // A bent contact hinge lacks a reliable previous rotation.
+    trackLeaf=trackLeaf && !(slot>=activeHinges.x && slot<=activeHinges.y);
+    if(trackLeaf){
+     float oldPulse=wind*flutter(slot,rest,trackFrame.z);
+     #ifdef MUSA
+      oldPulse*=1.8+.65*sin(6.*coord.y-4.2*trackFrame.z+slot);
+     #endif
+     offset=vec3(.76,.63,.27)*(oldPulse-pulse);
+    }
+   #endif
    pos+=vec3(.76,.63,.27)*pulse;
    #ifndef SUN_PASS
     norm=normalize(norm+vec3(.6,1.6,.4)*pulse);
@@ -209,7 +237,15 @@ void main(){
    #else
     float amount=smoothstep(.24,.92,position.y);
    #endif
-   pos+=vec3(.71,.52,.28)*flutter(seed,root,t)*amount;
+   float flutterNow=flutter(seed,root,t);
+   #ifndef SUN_PASS
+    if(trackLeaf)offset=vec3(.71,.52,.28)*(flutter(seed,root,trackFrame.z)-flutterNow)*amount;
+   #endif
+   pos+=vec3(.71,.52,.28)*flutterNow*amount;
+  #endif
+  #ifndef SUN_PASS
+   leafDrift=vec3(0.);
+   if(trackLeaf)leafDrift=vec3(driftPixels(pos,offset),1.);
   #endif
  #endif
  #ifndef SUN_PASS
@@ -263,6 +299,9 @@ const frag =
   `
 #ifndef FOLIAGE
 varying float seaLine;
+#endif
+#ifdef FOLIAGE
+${leafMotionGLSL}
 #endif
 varying vec3 pos,norm,tint;
 varying vec2 coord;
@@ -1003,6 +1042,9 @@ ${groundShader}
    alpha=.80*indirectRatio(indirectPart,col);
   #endif
  }
+ #endif
+ #ifdef FOLIAGE
+  if(leafDrift.z>0.)alpha=leafByte();
  #endif
  if(reflected)alpha=1./(1.+8.*gl_FragCoord.w);
  gl_FragColor=vec4(storeLight(mist(col,pos)),alpha);
