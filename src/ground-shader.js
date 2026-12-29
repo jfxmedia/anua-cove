@@ -103,7 +103,10 @@ export const groundShader = `
   // The cove and spring retain the original sand transition.
   float upland=max(smoothstep(25.,38.,pos.z),smoothstep(40.,64.,pos.x))*smoothstep(.85,2.,pos.y);
   float forest=max(smoothstep(28.,36.,pos.z),smoothstep(50.,65.,pos.x))*smoothstep(1.35,2.45,pos.y);
-  soil=mix(soil,1.,upland);
+  float upperBed=smoothstep(16.4,18.,pos.z)*smoothstep(.14,.32,seaLine)*
+    (1.-smoothstep(-.04,.22,pos.y-seaLine+.083*(grain-.5)));
+  forest*=1.-upperBed;
+  soil=mix(mix(soil,1.,upland),.11,upperBed);
   float dry=smoothstep(-.16,.73,pos.y+macro*.37+detail*.27-.33);
   float shelly=smoothstep(.21,.9,tint.b+feather+.18*(dapple-.5))*smoothstep(.05,.32,pos.y);
   float rot=smoothstep(.17,.63,tint.g+feather*.87);
@@ -270,6 +273,7 @@ export const groundShader = `
   // free surface. Keep a wider dark zone behind the thin bright film.
   float streamBank=smoothstep(.23,2.32,pos.z)*smoothstep(1.93,3.64,pos.x)*
       (1.-smoothstep(10.7,12.48,pos.x))*(1.-smoothstep(16.04,17.65,pos.z));
+  streamBank=max(streamBank,upperBed);
   float seep=streamBank*smoothstep(-.148,-.008,depth+.041*(grain-.54)+.047*(dapple-.37));
   poreWater=max(poreWater,seep);
   float retreat=smoothstep(.012,.091,-depth)*smoothstep(.005,.077,front.g-bankLevel);

@@ -2,6 +2,7 @@ import { trunk } from './collisions.js'
 import * as T from 'three'
 import { land, rng, smooth } from './coast.js'
 import { geometry } from './geometry.js'
+import { bankSite } from './creek-site.js'
 import { mats } from './island.js'
 
 const { sin, cos, PI, abs, min, max } = Math
@@ -249,8 +250,7 @@ export function bananas(env) {
       const radius = 0.43 + 0.38 * colony()
       shoot(
         form,
-        x + radius * cos(bearing),
-        z + radius * sin(bearing),
+        ...bankSite(x + radius * cos(bearing), z + radius * sin(bearing), 0.18),
         h,
         bearing,
         0.079 + 0.14 * colony(),

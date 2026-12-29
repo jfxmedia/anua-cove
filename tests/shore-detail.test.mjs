@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import * as T from 'three'
 import { grid as seaGrid } from '../src/geometry.js'
-import { seaAxes, seaColumn, seaGrid as directSeaGrid, seaImpacts } from '../src/water.js'
+import { seaAxes, waterTile, seaColumn, seaGrid as directSeaGrid, seaImpacts } from '../src/water.js'
 import { land, inset } from '../src/coast.js'
 import { shoreHeightCache, shoreWindowMotion } from '../src/shore-window.js'
 import { shoreMesh } from '../src/shore-mesh.js'
@@ -59,11 +59,10 @@ test('sea impact expiry uses the same rounded clock and strict limits as the sha
   assert.equal(draw.active[0], hits[2])
 })
 
-test('direct ocean buffers match the old mesh byte for byte in both full and compact islands', () => {
+test('direct ocean buffers match the reference mesh with the extended stream in both full and compact islands', () => {
   for (const compact of [false, true]) {
     const { xs, zs } = seaAxes(compact)
-    const original = seaGrid(xs, zs, () => 0,
-      (x, z) => z <= 5 || (z <= 19 && x > 1.8 && x < 12.9) || inset(x, z) < 8)
+    const original = seaGrid(xs, zs, () => 0, waterTile)
     const vertices = original.attributes.position
     const bed = original.attributes.normal
     for (let k = 0; k < vertices.count; k++) {

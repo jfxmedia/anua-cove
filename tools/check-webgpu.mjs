@@ -585,6 +585,22 @@ try {
   })
   assert.deepEqual(walk, { resting: true, bending: true })
   console.log('Spring approach and live foliage contact passed')
+  const falls = await page.evaluate(async () => {
+    const { view, renderer } = anua
+    const { water, swash } = view
+    const samples = []
+    for (const [x, z, yaw, time] of [[33.08, 59.78, -1.59, 13], [33.3, 59.9, -1.51, 13.1]]) {
+      anua.frame(x, z, yaw, -.12, time, 12)
+      await renderer.settle()
+      if (renderer.info.render.calls < 10) throw Error('Missing jungle scenery')
+      samples.push(swash.level(43.15, 60, time))
+    }
+    const sheet = water.waterScene.getObjectByName('Spring waterfall')
+    return { live: sheet?.material.visible && water.sprayCount > 0, samples }
+  })
+  assert(falls.live && falls.samples.every(y => Math.abs(y - 4.25) < .15))
+  assert.notEqual(...falls.samples)
+  console.log('Moving plunge pool and waterfall spray passed')
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
   assert.deepEqual(errors, [])
   if (process.env.WATER_HISTORY_DATA) {

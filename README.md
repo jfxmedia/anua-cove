@@ -24,7 +24,7 @@ Tap the gear to slide out the top controls. Tap it again or touch the scene to c
 
 ## Listen to the shore
 
-Click, tap or press a game key to start sound in Chrome. The speaker and volume slider in **Cove settings** remember your choice on this device. Turn beside the rocks to hear the surf move across the stereo field. Try the same throw in the cenote, then swim out and dive. **B** starts a repeatable walk with sand, shallow steps and a stone entering the sea at about 34.4 seconds.
+Click, tap or press a game key to start sound in Chrome. The speaker and volume slider in **Cove settings** remember your choice on this device. Turn beside the rocks to hear the surf move across the stereo field. Try the same throw in the jungle pool, then swim out and dive. **B** starts a repeatable walk with sand, shallow steps and a stone entering the sea at about 34.4 seconds.
 
 [Sound implementation, recordings and test procedure](docs/SOUND.md)
 
@@ -32,7 +32,7 @@ Click, tap or press a game key to start sound in Chrome. The speaker and volume 
 
 The top-left readout shows FPS, mean and peak frame time over the latest sample, effect preset, render scale and internal resolution. Press **I** or use **Show performance** in settings to toggle it. Open with `?stats=0` to start with it hidden. The Windows launcher requests a **1400 × 840** window on each fresh launch. Ordinary tabs keep their existing size.
 
-Walk through the cenote and look back. The same surface model follows the traveler out to sea. Try throwing a stone near the edge of the pool or a boulder. See [wake physics, measurements and object integration](docs/WAKES.md).
+Wade into the creek and look back downstream. The same surface model follows the traveler out to sea. Try throwing a stone near the edge of the pool or a boulder. See [wake physics, measurements and object integration](docs/WAKES.md).
 
 ## The six-hour island clock
 
@@ -50,7 +50,7 @@ Set the clock to **21:00** and look past the western rocks. Watch for small blue
 
 [Compare the renders](docs/spring/compare.html) · [References, tests and adding wet objects](docs/spring/README.md)
 
-From the regular start, turn right along the beach and go past the large boulder. Follow the water inland to a clear pool under the palms. At the outlet, watch foam turn back toward the sea as the larger waves retreat. Use **Water tests → Jump to → Cove** to return to the starting view.
+From the regular start, turn right along the beach and go past the large boulder. Follow the creek inland. Beyond the old spring bend it winds left through the jungle for about 100 yards. Wade across the gravel ford and follow the current upstream to the [jungle falls](https://anua-cove.jesf777.workers.dev/?start=falls&hour=12). A short spring run spills six feet into a pool deep enough to swim in. Use **Water tests → Jump to → Jungle falls** to start in the shallows. At the outlet, watch foam turn back toward the sea as the larger waves retreat. Use **Water tests → Jump to → Cove** to return to the starting view.
 
 ![Two bends across the beach with the sea beyond](docs/spring/creek.png)
 
@@ -228,7 +228,8 @@ The main bundle contains Three.js and the custom passes together. Keeping a sing
 | Files under `src` | Responsibility |
 |---|---|
 | `coast.js`, `geometry.js` | Deterministic metre-based layout, terrain height, glTF loading, mesh levels, instances and terrain generation. Y is up. Negative Z faces the sea. |
-| `spring-layout.js`, `spring.js`, `stream-life.js` | Bed sections, spring pressure, breaking waves over the east shelf, freshwater fraction, bubbles and leaves. |
+| `jungle-creek.js`, `creek-water.js`, `waterfall.js` | Inland channel, pool waves, falling sheets and spray. |
+| `spring-layout.js`, `spring.js`, `stream-life.js` | Bed sections, freshwater inflow, breaking waves over the east shelf, freshwater fraction, bubbles and leaves. |
 | `wet-assets.js`, `rock-outlets.js` | Drainage registry and generated release points for wet props. |
 | `tide-pool.js`, `shallow-water.js`, `foam-trails.js` | Local water levels, momentum and foam transport through the west inlet and sand hollows. |
 | `sets.js`, `wave-layout.js`, `surf.js`, `rock-flow.js`, `swash.js` | Wave frequencies, measured profiles shared by JS and shaders, scan contours, current, wetness and foam transport. |

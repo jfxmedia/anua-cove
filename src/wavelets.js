@@ -1,3 +1,4 @@
+import { creekGLSL } from './creek-water.js'
 import { shorePagesGLSL } from './shore-pages.js'
 import { minRise, fullRise } from './rock-contact.js'
 // Local wave propagation over the scanned shore. The two most recent
@@ -45,7 +46,16 @@ const propagate =
   common +
   `
 ${shorePagesGLSL}
-uniform sampler2D survey,kicks;
+uniform sampler2D survey,kicks,poolMap;
+${creekGLSL}
+bool upperColumn(vec2 p,inout float level,inout float depth){
+ if(!inCreekChart(p))return false;
+ vec4 cell=creekCell(p);
+ if(cell.r<=0.)return false;
+ level=creekHeight(cell,p);
+ depth=cell.b*3.2-.52;
+ return true;
+}
 uniform highp sampler2DArray sea;
 uniform vec2 surveyOrigin,rippleOrigin;
 uniform ivec2 shift;
@@ -76,6 +86,7 @@ void main(){
  vec4 signal=shoreRead(sea,p,0.);
  float level=(signal.r*255.-128.)/312.;
  float column=shoreMask(uv)<.001?2.:level-(signal.b*1.12-.66);
+ upperColumn(p,level,column);
  ivec2 stone=ivec2(floor((p-surveyOrigin)*density));
  vec2 interval=vec2(-.51);
  if(all(greaterThanEqual(stone,ivec2(0)))&&all(lessThan(stone,textureSize(survey,0))))
@@ -221,6 +232,7 @@ export function waveletField(renderer, swash, u, adaptive = false) {
     currents: uniform(swash.currentMap),
     scroll: uniform(new T.Vector2()),
     sea: uniform(swash.contact.forcing),
+    poolMap: uniform(swash.atlas),
     kicks: uniform(impulses),
     density: uniform(ppm),
     t: uniform(0),

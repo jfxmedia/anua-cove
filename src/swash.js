@@ -1,3 +1,4 @@
+import { creekWater, creekRows, creekTop } from './creek-water.js'
 import { atlasWriter, markAtlas } from './shore-atlas.js'
 import { ReturnFilm } from './return-film.js'
 import { pages, surveyIndex, layered, sectors, foamDecay, uploadPage, markRows } from './shore-pages.js'
@@ -137,7 +138,8 @@ export class Swash {
       2 * spring.h + 2 * sand.h,
     )
     // Leave the last row of window tiles for the two drift paths.
-    const h = rows + Math.max(3 * sand.h, 4 * windowRows)
+    if (rows > creekTop) throw Error('Coast overlaps creek')
+    const h = creekRows + Math.max(3 * sand.h, 4 * windowRows)
     const moving = this.roaming?.w ?? 0
     if (
       3 * Math.max(pool.w, moving) > sandStart ||
@@ -151,6 +153,7 @@ export class Swash {
     this.kernel = accelerate ? shoreKernel(this) : null
     const atlas = this.atlas
     atlas.userData.updateRects = new Map()
+    this.creek = creekWater(atlas)
     this.packPool = atlasWriter(atlas, pool.bytes, 0, 0, 3 * pool.w, 4 * pool.h, true)
     this.packSand = atlasWriter(atlas, sand.bytes, sandStart, 0, 3 * sand.w, 4 * sand.h, true)
     this.packSpring = atlasWriter(atlas, spring.bytes, w - spring.w, 0, spring.w, spring.h, true)
@@ -216,7 +219,8 @@ export class Swash {
         : this.spring
   }
   level(x, z, t, offshore) {
-    return this.pool ? this.local(x, z).level(x, z, t, offshore) : offshore ? offshore(t) : tide(x, z, t)
+    const base = this.pool ? this.local(x, z).level(x, z, t, offshore) : offshore ? offshore(t) : tide(x, z, t)
+    return this.creek && z > 16.4 ? this.creek.level(x, z, base) : base
   }
   fixedLevel(x, z) {
     const offshore = fixedTide(x, z)
@@ -237,6 +241,7 @@ export class Swash {
     this.pool?.reset()
     this.sand?.reset()
     this.spring?.reset()
+    this.creek?.reset()
     this.contact.reset()
     this.sectors.resetFoam()
     this.foam.fill(0)
@@ -438,9 +443,8 @@ export class Swash {
     const begin = profile ? performance.now() : 0
     this.pending = null
     if (time < this.last) this.reset()
-    // Beyond the inland ridge the nearest fixed water is the spring
-    // (vent at z=14.47). Sleep the same survey and basins as on an outer
-    // beach. Wake well upstream of its bank, with 2 m of hysteresis.
+    // The plunge pool has its own clock above the fixed coastal grids.
+    this.creek?.advance(time, player)
     const asleep = this.inland
     const fixedSleeping = !this.sectors.cove
     this.inland = this.pages > 1 && !!player && player.z >= (asleep ? 26 : 28)

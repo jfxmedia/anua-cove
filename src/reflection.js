@@ -1,3 +1,4 @@
+import { creekAt } from './jungle-creek.js'
 import * as T from 'three'
 import { channelWeight, ease, head, hollow } from './spring-layout.js'
 import { islandLayout } from './probe-layout.js'
@@ -6,8 +7,12 @@ import { islandLayout } from './probe-layout.js'
 // and when orbiting. On the banks, blend gradually back to the sea plane.
 export function mirrorHeight(x, z) {
   const weight = channelWeight(x, z)
-  if (!weight || z <= -2) return 0
-  return head(z) * weight * (1 - ease(1.15, 3.1, Math.abs(hollow(x, z))))
+  if (z <= -2) return 0
+  const base = weight ? head(z) * weight * (1 - ease(1.15, 3.1, Math.abs(hollow(x, z)))) : 0
+  const inland = z > 16.4 && creekAt(x, z)
+  if (!inland) return base
+  const surface = inland.level * (1 - ease(.65, 3.9, inland.bank))
+  return base + (surface - base) * ease(16.4, 17.5, z)
 }
 
 // Both the visibility query and the actual render must use the reflected lens,
@@ -148,6 +153,14 @@ export function mirrorVisibility(create) {
     until = -Infinity,
     generation = 0
   let pose
+  // The depth hint only rules out receivers below 1.5 m. Do not use it
+  // if an elevated reach could be in view, including from the ridge.
+  const upper = new T.Box3(new T.Vector3(7, 1.45, 23), new T.Vector3(47, 6.65, 66))
+  const frustum = new T.Frustum(), matrix = new T.Matrix4()
+  function aboveCreek(camera) {
+    matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    return frustum.setFromProjectionMatrix(matrix).intersectsBox(upper)
+  }
   // A second scan can still be in flight while the first hint is valid.
   // Keep that hint tied to the lens that actually produced it.
   const accepted = { p: new T.Vector3(), q: new T.Quaternion() }
@@ -173,7 +186,7 @@ export function mirrorVisibility(create) {
   return {
     reset,
     hidden(camera, time, enabled) {
-      if (!enabled || camera.position.y < 2.6 || !create) {
+      if (!enabled || camera.position.y < 2.6 || !create || (pose && aboveCreek(camera))) {
         if (pose) reset()
         return false
       }
@@ -189,7 +202,7 @@ export function mirrorVisibility(create) {
       return time < until
     },
     sample(camera, time, depth, inverse) {
-      if (!create || camera.position.y < 2.6 || time < next) return
+      if (!create || camera.position.y < 2.6 || time < next || aboveCreek(camera)) return
       probe ??= create()
       remember(camera, time)
       const id = ++generation

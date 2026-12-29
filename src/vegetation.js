@@ -1,3 +1,4 @@
+import { bankSite } from './creek-site.js'
 import { plantSize } from './fronds.js'
 import { Float32BufferAttribute } from 'three'
 import { coconut } from './palms.js'
@@ -129,11 +130,12 @@ export function plant(env, trees) {
   const leaves = material('pachira', ['FOLIAGE', 'LOCAL_COLOR', 'COMPOUND', 'DOUBLE']),
     wood = material('tree', ['DOUBLE', 'WOOD'])
   const hosts = []
-  function broadleaf(x, z, s, near = false, yaw) {
+  function broadleaf(seedX, seedZ, s, near = false, yaw) {
+    const [x, z] = bankSite(seedX, seedZ, 0.51 + 0.04 * s)
     const y = land(x, z) - s * 0.059,
       a = yaw ?? rand() * 6.28,
       tone = 0.68 + 0.48 * rand()
-    if (z > 21 && gap(x, z)) return
+    if (seedZ > 21 && gap(seedX, seedZ)) return
     const id = near ? '' : '-lo'
     if (s >= 5 && (z > 13 || abs(x) > 19)) hosts.push({ x, y, z, h: s, a, model: 'tree' + id })
     batch('tree' + id, wood, x, y, z, s, s, s, a, [0.66, 0.62, 0.57])
@@ -143,7 +145,10 @@ export function plant(env, trees) {
     const lean = 0.042 * s,
       dx = -sin(a) * lean,
       dz = -cos(a) * lean
-    colliders.push(trunk(x, z, dx, dz, 0.023 * s, y + s, 'tree'))
+    const base = trunk(x, z, dx, dz, 0.023 * s, y + s, 'tree')
+    // Keep the pre-channel spacing test for later stands.
+    if (x !== seedX || z !== seedZ) base.survey = { x: seedX + dx / 2, z: seedZ + dz / 2 }
+    colliders.push(base)
     // Both detail levels of Pachira have the same three-way fork.
     // Match the main branch used by the vines and the two lower boughs
     // measured on the wood scan. Stop at the reach of a jumping player.
@@ -199,6 +204,7 @@ export function plant(env, trees) {
       color = 0.57 + rand() * 0.62
     const near = abs(x) < (compact ? 3.86 : 5.5) && z > 5 && z < 17.65 + inlandShift
     const dimensions = plantSize(id, x, z, s)
+    ;[x, z] = bankSite(x, z, 0.2 + 0.12 * s)
     batch(
       id + (near && s > 1.18 ? '' : '-lo'),
       material(id, ['DOUBLE', 'FOLIAGE', 'SOFT']),
@@ -214,11 +220,12 @@ export function plant(env, trees) {
     swash.brush(x, z, dimensions[0] * 0.46, dimensions[2] * 0.46, 0, 0.68)
   }
   for (let i = 0; i < 74; i++) {
-    const x = rand() * 29 - 14.5,
+    let x = rand() * 29 - 14.5,
       z = trail(x) + 1.58 + rand() * 5.4
     if (abs(x) < 1.75 || coveSurvey(x, z) < 0.32) continue
     const s = 1.3 + rand() * 2.2
     const dimensions = plantSize('arum', x, z, s)
+    ;[x, z] = bankSite(x, z, 0.2 + 0.12 * s)
     batch(
       'arum-lo',
       material('arum', ['DOUBLE', 'FOLIAGE', 'SOFT']),

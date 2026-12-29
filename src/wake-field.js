@@ -28,6 +28,7 @@ vec4 localWater(ivec2 tile,int width){
  vec4 seaCell=shoreRead(sea,lookup,0.);
  float level=(seaCell.r*255.-128.)/312.;
  float depth=offshore?2.:level-(seaCell.b*1.12-.66);
+ bool forest=upperColumn(p,level,depth);
  if(depth<.006)return dry;
  // The same survey covers the sea, channel and elevated spring. Let a
  // submerged ledge pass the pulse, but reflect it at an exposed wall.
@@ -49,6 +50,7 @@ vec4 localWater(ivec2 tile,int width){
    vec4 flow=fresh?still:texelFetch(state,q,0);
    vec2 v=(flow.rg*255.-128.)/94.;
    vec2 stream=offshore?vec2(0.):(shoreRead(currents,lookup,0.).rg*255.-128.)/80.;
+   if(forest)stream=creekFlow(p);
    // At an exposed survey face, turn incoming momentum along the
    // tangent. A receding or submerged obstacle cannot seed whitewater.
    float strike=0.;

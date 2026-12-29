@@ -1,3 +1,4 @@
+import { creekStones } from './creek-banks.js'
 import { pachira } from './pachira.js'
 import { fronds } from './fronds.js'
 import { wetAssets } from './wet-assets.js'
@@ -323,6 +324,10 @@ export function terrain(env) {
         if (axis[j] >= min && axis[j] <= max) axis.splice(j, 0, (axis[j - 1] + axis[j]) * 0.5)
     }
   }
+  // Sample the brink explicitly so the terrain cannot cut across the
+  // stream or protrude through the falling sheets between two columns.
+  xs.push(43.45, 43.62, 43.77, 43.92, 44, 44.22, 45.54, 45.66)
+  xs.sort((a, b) => a - b)
   env.floorPatches = []
   const seams = []
   function surface(floor, name) {
@@ -548,6 +553,7 @@ export function geology(env, rocks) {
       false,
     )
   }
+  creekStones(env)
   swash.contact?.survey(swash.rocks)
   const valves = env.add(
     geometry(...shellBed(swash.rocks)),

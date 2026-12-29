@@ -1,3 +1,4 @@
+import { bankSite } from './creek-site.js'
 // Thin, folded blades for the strata between the large scans. Group by
 // material, then let the normal spatial index cull each pass independently.
 import * as T from 'three'
@@ -195,12 +196,13 @@ export function thicket(env, hosts, shoots, climbers = []) {
     }
   }
   const stats = { saplings: 0, seedlings: 0, palms: 0 }
-  function shoot(x, z, height, kind) {
-    const bed = shoots ? land(x, z) : islandSurvey(x, z),
-      edge = abs(x - crossing(z))
-    if (bed < 0.51 || (z < 16 && abs(x) < 16) || (z < 23 && x > 2 && x < 12 && bed < 0.67)) return
+  function shoot(seedX, seedZ, height, kind) {
+    const bed = shoots ? land(seedX, seedZ) : islandSurvey(seedX, seedZ),
+      edge = abs(seedX - crossing(seedZ))
+    if (bed < 0.51 || (seedZ < 16 && abs(seedX) < 16) || (seedZ < 23 && seedX > 2 && seedX < 12 && bed < 0.67)) return
     // Reserve an irregular clear tread, including room for a turning camera.
-    if (!shoots && edge < 0.61 + 0.16 * sin(z * 1.5) + 0.48 * height) return
+    if (!shoots && edge < 0.61 + 0.16 * sin(seedZ * 1.5) + 0.48 * height) return
+    const [x, z] = bankSite(seedX, seedZ, 0.16 + 0.19 * height)
     const y = land(x, z)
     const root = new T.Vector3(x, y - 0.023, z)
     const a = random() * 2 * PI

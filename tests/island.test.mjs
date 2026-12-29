@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { assets, geology, scenery } from '../src/geometry.js'
 import { plant } from '../src/vegetation.js'
 import { groundCover } from '../src/understory.js'
-import { land, crossing, placements, islandSurvey } from '../src/coast.js'
+import { land, crossing, placements, islandSurvey, forestSurvey } from '../src/coast.js'
 import { BrushField } from '../src/brush.js'
 import { indexObstacles, nearby } from '../src/collisions.js'
 import { Walker, resolve } from '../src/physics.js'
@@ -54,7 +54,7 @@ test('sand rises through the old shelf and eases into the higher island', () => 
     [17, 24],
     [0, 23],
   ])
-    assert(Math.abs(land(x, z) - islandSurvey(x, z) - 0.9) < 1e-8)
+    assert(Math.abs(forestSurvey(x, z) - islandSurvey(x, z) - 0.9) < 1e-8)
 })
 
 test('walk both ways between beaches through the planted scene', async (t) => {

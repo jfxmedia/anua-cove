@@ -252,9 +252,11 @@ void main(){
   // Even a faded vertex contributes light to the visible part of its triangle.
   incidentLight(pos,norm);
   #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)
-   seaLine=pos.y<.68?seaHeight(pos.xz,t):0.;
+   seaLine=0.;
+   if(pos.y<.68)seaLine=seaHeight(pos.xz,t);
+   else if(pos.y<6.6 && inCreekChart(pos.xz))seaLine=creekHeight(creekCell(pos.xz),pos.xz);
    #if defined(STONE)||defined(STRANDED)||defined(TRAVELER)||defined(GROUND)||defined(MARISOL)
-    if(pos.y<.39 && pos.y>-.42)seaLine+=rippleAt(pos.xz).z;
+    if(pos.y<seaLine+.39 && pos.y>seaLine-.42)seaLine+=rippleAt(pos.xz).z;
    #endif
   #endif
  #endif
@@ -800,7 +802,7 @@ ${groundShader}
    vec2 flowUV=pos.xz*1.12+pos.y*vec2(.042,.073);
    vec2 flowDx=dFdx(flowUV),flowDy=dFdy(flowUV);
    film=0.;
-   if(pos.y<1.5){
+   if(pos.y<max(1.5,seaLine+.44)){
     vec4 front=tidalFront(pos.xz);
     float channel=textureGrad(grit,flowUV,flowDx,flowDy).r;
     float streak=smoothstep(.45,.82,channel+.14*cavity);
@@ -957,7 +959,7 @@ ${groundShader}
  #endif
  vec3 col=base*(fill+direct*(nl*sh*occ*sunFlux));
  #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)
-  col*=exp(-max(.0,seaLine-pos.y)*vec3(.255,.094,.061));
+  col*=exp(-max(.0,seaLine-pos.y)*vec3(.255,.094,.061)*mix(1.,.52,smoothstep(.32,1.,seaLine)));
  #endif
  #ifndef FOLIAGE
   vec3 indirectPart=base*fill;

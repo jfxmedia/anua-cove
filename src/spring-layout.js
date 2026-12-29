@@ -1,7 +1,6 @@
 // Metres in the eastern bay. +Z is upstream. Each survey row is a
 // cross-section of the bed, with independently shaped sand shoulders.
 const { min, max, abs, cos, sin, exp } = Math
-export const vent = [7.05, 14.47]
 export const channelBounds = { left: 2.25, south: -7.5, width: 14.625, span: 26.25, dx: 0.1875 }
 const rows = [
   //   z, center, west and east radius, bed, resting surface
@@ -19,13 +18,13 @@ const rows = [
   [9.66, 5.62, 1.09, 1.34, -0.052, 0.174],
   [10.72, 6.59, 1.42, 1.08, -0.035, 0.19],
   [11.53, 7.1, 1.48, 1.64, -0.058, 0.209],
-  [12.46, 7.32, 2.17, 2.56, -0.181, 0.226],
-  [13.65, 7.03, 2.95, 3.21, -0.323, 0.232],
-  [14.72, 6.83, 2.65, 3.14, -0.49, 0.234],
-  [15.56, 6.49, 2.2, 2.61, -0.23, 0.234],
-  [16.53, 6.28, 1.24, 1.68, 0.112, 0.234],
-  [17.4, 6.58, 1.21, 1.42, 0.413, 0.234],
-  [18.8, 6.73, 1.24, 1.49, 0.625, 0.234],
+  [12.46, 7.32, 1.44, 1.56, -0.036, 0.226],
+  [13.65, 7.03, 1.29, 1.36, -0.018, 0.232],
+  [14.72, 6.88, 1.25, 1.32, 0.012, 0.234],
+  [15.56, 6.78, 1.22, 1.28, 0.024, 0.248],
+  [16.53, 6.68, 1.24, 1.18, 0.042, 0.264],
+  [17.4, 6.69, 1.21, 1.16, 0.057, 0.282],
+  [18.8, 7.05, 1.14, 1.1, 0.086, 0.320],
 ]
 export function section(z, col = 1) {
   let j = 1
@@ -105,8 +104,7 @@ export function carve(x, z, h) {
   let bed = below + (head(z) - below) * profile + relief
   bed += 0.043 * exp(-((x - 6.1) ** 2 / 0.44 + (z - 5.95) ** 2 / 0.82))
   bed += 0.055 * exp(-((x - 7.39) ** 2 / 0.17 + (z - 1.58) ** 2 / 0.44))
-  bed -= 0.405 * exp(-((x - vent[0]) ** 2 / 0.37 + (z - vent[1]) ** 2 / 0.48))
-  bed += pool * (0.056 * sin(x * 2.5 + z * 0.74) * cos(1.89 * z) + 0.013 * cos(x * 6.7 - z * 2.17))
+  bed += pool * (0.015 * sin(x * 2.5 + z * 0.74) * cos(1.89 * z) + 0.013 * cos(x * 6.7 - z * 2.17))
   if (v > 1) bed = min(bed, head(z) + 0.31 * (v - 1) + relief + max(0, below - head(z)))
   return h + w * (1 - bank) * (bed - h)
 }

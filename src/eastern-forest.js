@@ -1,7 +1,10 @@
+import { creekAt } from './jungle-creek.js'
+import { bankSite } from './creek-site.js'
+import { creekPlants } from './creek-banks.js'
 // Rebuild the seeded v0.116 mountain forest. Maintain independent streams for layout, growth and detail.
 import { Vector3 } from 'three'
 import { crestScale } from './ridge-trees.js'
-import { smooth, rng, land } from './coast.js'
+import { smooth, rng, forestSurvey, land } from './coast.js'
 import { geometry } from './geometry.js'
 import { palms } from './vegetation.js'
 import { foliageBed } from './botany.js'
@@ -50,6 +53,7 @@ function treeVariant(meshes, species, variant) {
   return name
 }
 export function easternForest(env, stampCrown) {
+  const heightAt = (x, z, survey) => creekAt(x, z) ? land(x, z) : survey
   const { batch, material, colliders } = env,
     random = rng(70427),
     wood = material('tree', ['DOUBLE', 'WOOD', 'RANGE_FADE']),
@@ -172,16 +176,17 @@ export function easternForest(env, stampCrown) {
   let trees = 0
   for (let F = -220; F < 372; F += 6)
     for (let R = -36; R < 1086; R += 6) {
-      const S = R + random() * 5.8,
-        Y = F + random() * 5.8
-      if (S < 39 && Y < 58) continue
-      const J = land(S, Y)
-      if (J < 1.3 || random() < sunlight(S, Y)) continue
-      const N = nearestTrail(S, Y),
-        O = (10 + random() * 9 + 2 * Math.sin(Y * 0.14 + S * 0.023)) * (0.48 + 0.52 * smooth(1, 8, J))
+      const seedX = R + random() * 5.8,
+        seedZ = F + random() * 5.8
+      if (seedX < 39 && seedZ < 58) continue
+      const J = forestSurvey(seedX, seedZ)
+      if (J < 1.3 || random() < sunlight(seedX, seedZ)) continue
+      const N = nearestTrail(seedX, seedZ),
+        O = (10 + random() * 9 + 2 * Math.sin(seedZ * 0.14 + seedX * 0.023)) * (0.48 + 0.52 * smooth(1, 8, J))
       if (N && N.distance < 1.05 + 0.06 * O) continue
+      const [S, Y] = bankSite(seedX, seedZ, 0.88)
       const height = O * crestScale(J),
-        K = J - 0.059 * height,
+        K = heightAt(S, Y, J) - 0.059 * height,
         V = random() * 6.28,
         W = 0.62 + 0.46 * random(),
         Z =
@@ -195,7 +200,7 @@ export function easternForest(env, stampCrown) {
       if (N && X) {
         hosts.push(X)
       }
-      locations.push([S, Y])
+      locations.push([seedX, seedZ])
       trees++
       const crownHeight = X ? height : 1.25 * height
       stampCrown?.(S, Y, K + 1.06 * crownHeight, 0.42 * Math.max(X?.sx ?? height, X?.sz ?? height))
@@ -230,20 +235,22 @@ export function easternForest(env, stampCrown) {
       Y = R + detail() * 5 - 2.5,
       J = nearestTrail(S, Y)
     if ((J?.distance ?? 6) < 2 || sunlight(S, Y) > 0.3) continue
-    const N = land(S, Y)
+    const N = forestSurvey(S, Y)
     if (N < 1.1) continue
     const O = 2.8 + detail() * 5.9,
       K = detail() * 6.28,
       V = S >= 195 && J && J.distance > 2.9 && O > 7 && Math.hypot(S - F, Y - R) > 2.1
     const height = O * crestScale(N)
-    tree(S, N - 0.059 * height, Y, height, K, 1, false, V)
+    const [x, z] = bankSite(S, Y, 0.58)
+    tree(x, heightAt(x, z, N) - 0.059 * height, z, height, K, 1, false, V)
   }
   env.flush(38)
   ramones(env, ramonTrees)
   function scatter(x, z) {
     if ((x < 39 && z < 58) || sunlight(x, z) > 0.5 || (nearestTrail(x, z)?.distance ?? 6) < 1.65) return
-    const altitude = land(x, z)
+    const altitude = forestSurvey(x, z)
     if (altitude < 1) return
+    const [X, Z] = bankSite(x, z, 0.55)
     const species = understorySpecies(
         x,
         z,
@@ -254,9 +261,9 @@ export function easternForest(env, stampCrown) {
     batch(
       plantMesh(species, x),
       plantMaterial(species),
-      x,
-      altitude - 0.09,
-      z,
+      X,
+      heightAt(X, Z, altitude) - 0.09,
+      Z,
       ...plantSize(species, x, z, J),
       detail() * 6.28,
       tint(x, [0.51, 0.66, 0.47]),
@@ -357,6 +364,7 @@ export function easternForest(env, stampCrown) {
       )
     }
   }
+  creekPlants(env, plantMesh, plantMaterial)
   env.flush(26)
   finish('Mountain leaf litter', 16, false)
   for (const [F, R, S] of clearings)

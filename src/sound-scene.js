@@ -1,10 +1,46 @@
 import { clamp, land, pigments, smooth, trail, rng } from './coast.js'
+import { creekAt, creekPath, falls, landing } from './jungle-creek.js'
 import { entryProfile } from './stone-entry.js'
 import { clips } from './sound-clips.js'
 import { barriers, bearing, sampleBand, shoreSensors, streamPower } from './sound-field.js'
 
 const { sin, max, min, hypot } = Math
 const falloff = (d, reach) => 1 / (1 + (d / reach) ** 1.85)
+
+// Sample the steady upper current about once per metre. Blend adjacent
+// bends so a listener between two arms never hears the stream jump sides.
+const bends = creekPath
+  .filter((_, i) => i % 4 === 0)
+  .map(({ x, z, level }) => {
+    const { vx, vz } = creekAt(x, z)
+    return { x, z, level, gain: 0.19 * hypot(vx, vz) }
+  })
+
+function upperCreek(p, lower, power) {
+  let x = 0,
+    z = 0,
+    h = 0,
+    gain = 0,
+    sum = 0
+  for (const b of bends) {
+    const d2 = (b.x - p.x) ** 2 + (b.z - p.z) ** 2
+    if (d2 >= 49) continue
+    const w = (1 / (1 + d2) - 1 / 50) ** 2
+    x += w * (b.x - lower.x)
+    z += w * (b.z - lower.z)
+    h += w * (b.level - 0.28)
+    gain += w * b.gain
+    sum += w
+  }
+  const blend = smooth(lower.z, lower.z + 4, p.z)
+  const u = blend / (sum || 1)
+  return {
+    x: lower.x + u * x,
+    z: lower.z + u * z,
+    h: 0.28 + u * h,
+    gain: (1 - blend) * power + u * gain * smooth(0, 0.02, sum),
+  }
+}
 
 // The same interface drives the live context and the offline listening test.
 // Listener location follows the body through camera zoom. Immersion follows
@@ -305,20 +341,29 @@ export function soundScene({ swash, water, colliders, camera }, p, bus, seed) {
         7 + 17 * j,
       )
     }
-    for (const [i, s] of streams.entries())
+    for (const [i, s] of streams.entries()) {
+      // At this distance both anchors are below the mixer's audible
+      // threshold. Reuse the bend's creek loop at the falling jets' foot.
+      if (i === 1 && hypot(p.x - landing, p.z - falls.z) < 32) {
+        bed('stream1', 'creek', landing, falls.z, falls.y, 0.33, 3.75, 11600, 0.74, 0.943, 7.3)
+        continue
+      }
+      const power = streamPower(swash.spring, s)
+      const upstream = i === 0 && p.z > s.z ? upperCreek(p, s, power) : null
       bed(
         'stream' + i,
         'creek',
-        s.x,
-        s.z,
-        0.28,
-        streamPower(swash.spring, s),
+        upstream?.x ?? s.x,
+        upstream?.z ?? s.z,
+        upstream?.h ?? 0.28,
+        upstream?.gain ?? power,
         3.35,
         11900,
         0.82,
         0.88 + i * 0.063,
         i * 7.3,
       )
+    }
     const gust = 0.9 + 0.1 * sin(0.93 * p.x + 0.49 * p.z - 1.87 * t)
     const day = smooth(5.4, 6.7, hour) * smooth(18.75, 17.45, hour)
     bed('palms', 'leaves', -4, 17, 4, gust * (0.08 + 0.33 * forest), 18, 9900, 0.6, 0.96, 5)

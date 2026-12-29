@@ -1,3 +1,4 @@
+import { creekPath, pool } from './jungle-creek.js'
 import { islandWaves, fieldWidth } from './island-waves.js'
 import { shorePagesGLSL } from './shore-pages.js'
 import { supportsTileBatches } from './visibility.js'
@@ -37,6 +38,9 @@ vec2 lensSlope(vec2 p,vec2 slope,float depth,float tm){
  return slope*mix(.42,.94,s)+windSlope(p,tm)*mix(.17,.91,s);
 }
 `
+// The offshore bathymetry saturates at +1 m. For the inland strip
+// recover the real bed from its own chart instead of projecting through
+// several metres of imaginary water.
 const vertex =
   shorePagesGLSL +
   wavesGLSL +
@@ -49,15 +53,21 @@ uniform vec2 causticCenter;
 attribute vec2 bedSlope;
 varying vec2 source;
 varying float flux;
+float rayBed(vec2 p){
+ if(inCreekChart(p)){
+   vec4 chart=creekCell(p);
+   if(chart.r>0.)return creekHeight(chart,p)-(chart.b*3.2-.52);
+ }
+ return islandPath(p).a*7.-6.;
+}
 void main(){
  vec2 p=position.xz+causticCenter;
  float bed=position.y;
  vec2 tilt=bedSlope;
  if(any(notEqual(causticCenter,vec2(0.)))){
    vec2 dx=vec2(1./3.,0.);
-   bed=islandPath(p).a*7.-6.;
-   tilt=(vec2(islandPath(p+dx).a,islandPath(p+dx.yx).a)-
-         vec2(islandPath(p-dx).a,islandPath(p-dx.yx).a))*10.5;
+   bed=rayBed(p);
+   tilt=(vec2(rayBed(p+dx),rayBed(p+dx.yx))-vec2(rayBed(p-dx),rayBed(p-dx.yx)))*1.5;
  }
  float arrival;
  vec3 film;
@@ -71,7 +81,10 @@ void main(){
  float churn=clamp(max(secondary.w,wake.z+.66*wake.w)*surface,0.,1.);
  vec2 slope=lensSlope(p-.076*wake.xy,gradient,column,t);
  float creek=channelMix(p);
- if(creek>.0)slope=mix(slope,gradient+.48*windSlope(p,t),creek*springAt(p).b*.81);
+ if(creek>.0){
+   float chop=upperWeight(p)>0.?.13:.48;
+   slope=mix(slope,gradient+chop*windSlope(p,t),creek*springAt(p).b*.81);
+ }
  slope+=secondary.xy*surface;
  for(int i=0;i<7;i++){
   vec4 e=events[i];float age=t-e.z;
@@ -302,15 +315,18 @@ export function causticProjector(u) {
         if (moved) {
           tile.cx = center.x
           tile.cz = center.y
-          // The original inlet is the only water inland of the cove.
+          // Only retest the reach when the projector changes tiles.
+          const near = (x,z,r) => x+r>b.min.x && x-r<b.max.x && z+r>b.min.z && z-r<b.max.z
+          tile.creek = b.max.z>16 && b.min.z<66 && b.max.x>4 && b.min.x<47 &&
+            (near(pool.x,pool.z,7.6) || creekPath.some(p => near(p.x,p.z,p.width+.55)))
           const bottom = home ? b.min.y : minimumBed(b)
-          tile.dry = bottom > 0.72 || (home && b.min.z > 4 && (b.max.x < 1.7 || b.min.x > 12.9))
-          tile.column = Math.max(0, 1.1 - bottom)
+          tile.dry = !tile.creek && (bottom > 0.72 || (home && b.min.z > 4 && (b.max.x < 1.7 || b.min.x > 12.9)))
+          tile.column = Math.max(tile.creek ? 2.8 : 0, 1.1 - bottom)
         }
         tile.reach = tile.column * rayReach(sunY, home ? tile.tilt : Infinity)
         // The mip filter still has a square footprint, independent of ray travel.
         b.min.y = -6.7
-        b.max.y = 1.1
+        b.max.y = tile.creek ? 6.5 : 1.1
         b.min.x -= 0.72
         b.max.x += 0.72
         b.min.z -= 0.72
