@@ -92,6 +92,16 @@ try {
   assert.equal(await unsupported.locator('#state a').getAttribute('href'), url)
   assert.deepEqual(await unsupported.evaluate(() => window.graphics), [])
   await unsupported.close()
+  // The standalone compute probes create their own GPU devices. Release
+  // their compiler memory before allocating the full island and mirrors.
+  const compute = await browser.newPage()
+  await compute.route('**/*', r => r.fulfill({ body: '', contentType: 'text/html' }))
+  await compute.goto('http://127.0.0.1:45872/')
+  await checkSwashFront(compute)
+  await checkBreakers(compute)
+  await checkRefraction(compute)
+  await checkAdaptiveWater(compute)
+  await compute.close()
   const page = await open(true)
   assert.deepEqual(errors, [])
   assert.equal(await page.getAttribute('body', 'data-ready'), 'true', await page.locator('#state').textContent())
@@ -324,10 +334,6 @@ try {
   })
   await capture('dive')
   if (previews) assert.equal(frames.size, 7)
-  await checkSwashFront(page)
-  await checkBreakers(page)
-  await checkRefraction(page)
-  await checkAdaptiveWater(page)
   if (touch) {
     await hideHud.evaluate((style) => style.remove())
     const session = await page.context().newCDPSession(page)
