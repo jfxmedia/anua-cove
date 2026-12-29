@@ -138,6 +138,9 @@ try {
   await setSharpness(35)
   const first = await step()
   const move = await step(turn)
+  // At software-test resolution give subpixel surface drift time to cross
+  // a quantization step while staying inside the 100 ms continuity limit.
+  t += 0.05
   const hold = await step(turn)
   report('shore turn', move)
   report('moving water', hold)
@@ -145,6 +148,7 @@ try {
   assert(first.reuse.every((n) => n === 0))
   assert(move.reuse[1] > 50 && move.reuse[2] > 5, 'missing terrain or hull history in motion')
   assert(move.tags[4] + move.tags[6] > 50, 'missing water coverage')
+  assert(move.moved[6] + hold.moved[6] > 0, 'no water motion distinct from camera motion')
   assert(move.tags[6] + hold.tags[6] > 0 && move.reuse[6] + hold.reuse[6] > 0, 'no water history')
 
   // Hold the camera still so the resets cannot be attributed to a camera cut.
@@ -184,12 +188,24 @@ try {
   await setSharpness(100)
   const forest = [0.38, 28.13, -1.97, 0.18]
   const cold = await step(forest)
+  t += 0.05
   const leaves = await step(forest)
   report('native AA foliage', leaves)
   assert.deepEqual(cold.input, output)
   assert(cold.reuse.every(n => n === 0), 'Native AA retained stale history')
   assert(leaves.reuse[1] + leaves.reuse[5] > 0, 'Native AA failed to accumulate')
   assert(move.tags[5] + leaves.tags[5] > 0 && move.reuse[5] + leaves.reuse[5] > 0, 'no foliage history')
+  let wind = move.moved[5] + hold.moved[5] + leaves.moved[5]
+  if (!wind) {
+    // Gusts are intermittent in the sheltered understory. Also try exposed palms.
+    const palms = [-.52, 2.38, -.53, .63]
+    await step(palms)
+    t += .05
+    const gust = await step(palms)
+    report('exposed palms', gust)
+    wind += gust.moved[5]
+  }
+  assert(wind > 0, 'no leaf motion distinct from camera motion')
   await setSharpness(0)
   await mode.selectOption('quality')
   await scale.selectOption('100')
