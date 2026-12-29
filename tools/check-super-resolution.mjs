@@ -38,6 +38,7 @@ try {
   await page.goto(origin + route + '?verify&stats=0')
   await page.waitForFunction(
     () => document.body.dataset.ready === 'true' || document.querySelector('#state a'),
+    null, { polling: 100 },
   )
   assert.equal(
     await page.getAttribute('body', 'data-ready'),
@@ -47,8 +48,10 @@ try {
   assert.equal(new URL(page.url()).pathname, route)
   assert.match(await page.locator('#resolution').textContent(), /WebGPU/)
   page.setDefaultTimeout(30000)
-  await page.locator('#gear').click()
-  await page.locator('#settings').click()
+  // A software adapter can wait for presentation long after the game is
+  // ready. Keep UI activation independent of the paused animation loop.
+  await page.locator('#gear').evaluate(button => button.click())
+  await page.locator('#settings').evaluate(button => button.click())
   const mode = page.locator('#superResolution')
   const scale = page.locator('#renderScale')
   assert(await mode.isVisible())
@@ -87,8 +90,12 @@ try {
   }
 
   await check('native', 100)
-  for (const id of ['waterMesh', 'waterParticles', 'waterParticleEffects'])
-    await page.locator('#' + id).setChecked(false)
+  await page.evaluate(() => {
+    for (const id of ['waterMesh', 'waterParticles', 'waterParticleEffects']) {
+      const input = document.getElementById(id)
+      if (input.checked) input.click()
+    }
+  })
   // Cross the MSAA / temporal boundary at the very same target size.
   await scale.selectOption('75')
   await check('custom', 75)
@@ -132,7 +139,8 @@ try {
       localStorage.setItem('anua.superResolution', 'balanced')
     })
     await page.goto(origin + route)
-    await page.waitForFunction(() => document.body.dataset.ready || document.querySelector('#state a'))
+    await page.waitForFunction(() => document.body.dataset.ready || document.querySelector('#state a'),
+      null, { polling: 100 })
     assert.equal(await page.getAttribute('body', 'data-ready'), 'true', JSON.stringify(errors))
     assert.equal(await mode.inputValue(), 'balanced')
     assert.equal(await scale.inputValue(), '67')
