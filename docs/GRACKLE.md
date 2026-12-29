@@ -1,12 +1,13 @@
 # Carib grackle in the western cove
 
 Look at the sand just right of centre in the opening view. Stand still for a
-feeding bout, or walk toward the bird to prompt an escape. Follow the first
-climb by turning inland and looking up at the palm fronds. Watch for a quick
-crossing to another crown, then a descent toward the fruiting sea grape on
-the west side. Routes change with the observer, recent visits and appetite.
-The bird returns to the beach during the day and roosts in a palm at night.
-A world reset also resets the feeding sites and visit history.
+feeding bout, or approach from the beach or the lower trail. A direct walk
+usually triggers a flight sooner than passing alongside. Follow the bird's
+turn toward a lookout, then watch for a short flight under power followed by
+a rise and dip with folded wings. Fruit, recent feeding, estimated canopy
+cover, wind and the observer change the next choice. A world reset clears
+the feeding sites and visit history. The [wildlife shelf](WILDLIFE.md) links
+the game and ecological research behind this approach.
 
 ## Shape and movement
 
@@ -43,19 +44,64 @@ the sea grape. [UF/IFAS](https://ask.ifas.ufl.edu/publication/st175) describes
 clusters of roughly 19 mm green fruit that ripen to dark purple and attract
 birds. Feeding on this particular plant is a plausible pairing for the game.
 
-Seven exposed ribs across two coconut crowns and eight sea-grape branches
-fit in the opening patch. [The tree generator](../src/ridge-trees.js) pairs
-two shoots with nearby leaf sockets. Each supports a bunch with one accessible
-ripe fruit. The grackle turns across the branch, inspects the cluster and
-reaches for it. The bill takes a mouthful and tilts up to swallow. Scaring
-it away before contact leaves the fruit available.
+[The tree generator](../src/ridge-trees.js) pairs two shoots with nearby
+leaf sockets. Each supports a bunch with one available ripe fruit. The
+grackle turns across the branch, inspects the cluster and reaches for it.
+The bill takes a mouthful and tilts up to swallow. Scaring it away before
+contact leaves the fruit available. Picked fruit returns after 54–86
+simulation seconds.
 
-The controller scores distance, flight clearance, food, recent use of the
-whole tree and the last tree approached from the ground. An occupied feeding
-patch encourages another high stop. The bird can switch trees, wait for a
-better opening or return to sand. A picked site becomes available again
-after 54–86 simulation seconds. Appetite and replenishment are gameplay
-timings. The controller runs entirely in the local simulation.
+## From geometry to movement
+
+- [Habitat discovery](../src/grackle-range.js) samples one candidate per
+  square metre inside a bounded western home range. Ground slope, freshwater,
+  rocks, trunks and room to take a step determine which openings survive.
+  It retains up to 32 spaced feeding patches. Each landing samples a new
+  point in a patch and checks current water and player motion. The opening
+  position is an introduction in the portrait view. It gets no return bonus.
+- The same scan inspects real frond ribs, grape branches and stone ledges.
+  It compares radius, slope, cover and free approach. Bark rings supply the
+  curve of leaning palms above head height. Rebuild the catalogue when
+  regenerating the island. Estimated shade comes from crown geometry.
+- [Choice](../src/grackle-choice.js) scores feasible destinations for
+  foraging, lookout, rest, escape and roosting. Each tree gets one entry
+  in a weighted draw. A blocked route promotes another candidate. A moving
+  rib is sampled at estimated arrival for grip slope and sway. The bird
+  tracks the actual frond throughout its approach and after landing.
+- Each completed ground probe can find a small unrendered food item. Success
+  reduces hunger and local stock, and dry searches encourage departure.
+  A productive patch stays familiar longer than its stock takes to recover.
+  Visit history, recent scares and appetite are separate. This takes cues from
+  [memory-based foraging models](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0136057)
+  and [step selection](https://besjournals.onlinelibrary.wiley.com/doi/full/10.1111/2041-210X.14263).
+- [Perception](../src/grackle-day.js) samples sightlines to a nearby walker
+  against rock, terrain and trunks. Direction, predicted passing distance,
+  speed, height and a recent scare affect alarm. A low approach can turn
+  into a climb if the clearing floods or becomes occupied. A last-moment
+  arrival can still produce a touch-and-go.
+
+## Island day
+
+The species uses open habitats and forest edges by day and high communal
+roosts at night. See [UWI's species account](https://sta.uwi.edu/fst/lifesciences/sites/default/files/lifesciences/documents/ogatt/Quiscalus_lugubris%20-%20Carib%20Grackle.pdf)
+and the [field account](https://www.oiseaux.net/en/oiseaux/carib.grackle.html).
+The island represents one male. These are approximate design bands around
+the game's sunrise and sunset. They adjust preferences and available actions.
+No field data establish these precise times, feeding rates or distances.
+
+| Island hour | Likely activity |
+| --- | --- |
+| 18 to pre-dawn | Rest high in a palm, tuck the bill into shoulder feathers, wake briefly to scan. |
+| Just before 06 | Raise the head and look around while remaining on the roost. |
+| 06 to midmorning | Search open dry ground and the forest margin. Seek fruit or a lookout as conditions change. |
+| Late morning through early afternoon | Give cover more weight, pause longer in trees and preen either shoulder. |
+| Late afternoon | Resume shorter feeding and lookout bouts as the shade preference fades. |
+| Approaching 18 | Increasingly favor high perches, then settle in a palm. |
+
+The sleep and grooming poses draw on [passerine sleep](https://pubs.usgs.gov/publication/70173538)
+and [Cornell's example of preening](https://www.youtube.com/watch?v=qktOZrPobxs).
+To exercise the daily transitions, try `?hour=5.95`,
+`?hour=12` and `?hour=17.95` on the island.
 
 ## Implementation
 
@@ -79,10 +125,13 @@ and [moving-perch experiments with pigeons](https://www.frontiersin.org/journals
 Their timing and extent are estimates for a Carib grackle.
 
 [shore-bird.js](../src/shore-bird.js) steps at 60 Hz on the island clock.
-The feeding patch, rock ledges and branch sites stay within a 6.8 m radius
-around (−4.25, 2.25) in the western cove. [Flight planning](../src/grackle-flight.js)
+The home range is clipped to the first cove, both points and the lower
+trail, within 24 m of (−4.25, 2.25). [Flight planning](../src/grackle-flight.js)
 keeps control points inside that boundary, samples ground and rock clearance
-and considers the observer before choosing a curve. Legs push off before the
+and tries different bends around trunks. Longer crossings alternate powered
+recovery with short coasts. Vertical speed carries through each fold in
+the wings, with an additional small oscillation tied to the stroke. See
+[intermittent flight in starlings](https://pubmed.ncbi.nlm.nih.gov/9319121/). Legs push off before the
 first full stroke. The head leads the turn and the feet reach forward during
 braking. These cues draw on [finch and dove takeoffs](https://doi.org/10.1242/jeb.074484)
 and [lovebird turns](https://pubmed.ncbi.nlm.nih.gov/26107413/).

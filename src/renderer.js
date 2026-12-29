@@ -140,7 +140,7 @@ export function createView(
   const chase = followCamera(camera, u)
   const avatar = traveler(world, env, loaded, u)
   loaded.study?.build(env, renderer, world, u)
-  const grackle = createShoreBird(world, u, colliders, env.birdPerches ?? [], swash)
+  const grackle = createShoreBird(world, u, colliders, env.birdPerches ?? [], swash, env.birdTrunks)
   const shadows = sunShadows(world, u, compact)
   const diagnostic = new URLSearchParams(globalThis.location?.search ?? '')
   const terrainBlocks = handheld && diagnostic.has('verify') &&
@@ -289,7 +289,7 @@ export function createView(
     if (!flight) {
       boat.update(time)
       water.step(time, player, contacts)
-      grackle.step(time, player)
+      grackle.step(time, player, hour)
     }
     const afterEffects = benchmark ? performance.now() : 0
     let show
