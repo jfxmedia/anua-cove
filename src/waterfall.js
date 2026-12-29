@@ -145,9 +145,10 @@ void main(){
  // capillary slopes pick up the light as the column thins and tears.
  vec3 ripple=vec3(fold.x,.36*fold.y,pores.g-.5);
  n=normalize(n+(ripple-n*dot(ripple,n))*(.21+.47*stretch+.32*load.y));
- vec3 caps=sheetRelief(point,st,airFill,visible);
- if(!visible || cover<.018)discard;
- float lit=visibility(point,vec3(0.,1.,0.));
+ visible=visible && cover>=.025;
+ float lit=visible?visibility(point,vec3(0.,1.,0.)):0.;
+ vec3 caps=sheetRelief(point,st,airFill,visible,lit);
+ if(!visible)discard;
  vec3 ray=reflect(-eye,n);
  float fres=.0204+.9796*pow(1.-sat(dot(n,eye)),5.);
  float glint=pow(sat(dot(ray,sun)),mix(228.,72.,airFill));
@@ -164,7 +165,7 @@ void main(){
  vec3 color=mix(film,white,bubbles)+beam*glint*(2.8-1.7*bubbles);
  // Blend over the already-lit rock and pool, never pull a bright
  // background pixel through the silhouette of an intervening branch.
- float alpha=cover*sat(.086+.095*mass+.75*bubbles+.67*fres+.76*glint);
+ float alpha=cover*sat(.086+.095*mass+.75*bubbles+.67*fres+.76*glint*lit);
  gl_FragColor=vec4(meshTint(storeLight(mist(color,point)),ink),alpha);
 }`
 

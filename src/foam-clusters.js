@@ -141,14 +141,18 @@ void main(){
   if(alpha<.018 || gl_FragCoord.z>texelFetch(depth,ivec2(gl_FragCoord.xy),0).r)discard;
   vec3 ray=normalize(cameraPosition-point);
   vec3 n=normalize(gradient);
+  // Skip the shadow filter on the hidden side of a raised bank.
+  // Keep these lanes alive through the cap derivatives below.
+  float taper=dome< -2.5?.88*smoothstep(.06,.78,dot(n,ray)):1.;
+  float light=(dome>= -2.5 || alpha*taper>=.02)?visibility(point,vec3(0.,1.,0.)):0.;
   float scatter,flash;
   if(dome< -2.5){
     vec2 uv=local.xz+vec2(.36,-.62)*local.y+seed*vec2(1.32,.73);
     // Blend two fixed sizes across the dome. The centre carries grouped
     // caps, while the thinning perimeter resolves into finer bubbles.
     float core=bubbleGroup(alpha,alpha,seed)*smoothstep(.04,.8,n.y);
-    vec3 caps=sheetRelief(point,1.48*uv,alpha,true);
-    vec3 broad=sheetRelief(point,.72*uv,alpha,core>.002);
+    vec3 caps=sheetRelief(point,1.48*uv,alpha,true,light);
+    vec3 broad=sheetRelief(point,.72*uv,alpha,core>.002,light);
     caps=mix(caps,broad,core);
     // Deeper wet layers scatter through the openings of the top film.
     // Dry margins reveal single cap walls, then transparent water.
@@ -158,9 +162,10 @@ void main(){
     // Keep the crown bright without opening dark holes in its centre.
     float skyGap=1./(1.+(.63-.36*max(0.,n.y))*bank.x);
     float cushion=smoothstep(.05,.86,n.y);
-    scatter=(.74+.09*seed+.15*cushion)*mix(.55,1.,skyGap)*caps.y;
+    vec2 crown=stackedCaps(caps.xy,vec2(fill,fill*cushion));
+    scatter=(.74+.09*seed+.15*cushion)*mix(.55,1.,skyGap)*crown.y;
     flash=caps.z*skyGap;
-    alpha*=mix(caps.x,1.,fill)*smoothstep(.06,.78,dot(n,ray))*.88;
+    alpha*=crown.x*taper;
   }else if(dome>0.){
     // A translucent window above the water with a strongly scattering
     // contact ring. Allow direct sun to shine even on the clear centre.
@@ -170,7 +175,7 @@ void main(){
     // Shared walls retract toward the edge of contact. The outer arc
     // stays bright until one larger dome replaces the pair.
     float opening=smoothstep(.12,.76,dot(local.xz,bank));
-    alpha*=max(.055+.91*wall,.9*flash)*(1.-opening);
+    alpha*=max(.055+.91*wall,.9*flash*light)*(1.-opening);
   }else{
     // Keep fine cells locked to the tumbling water. Average the rims
     // once a pixel covers several bubbles, including distant breaks.
@@ -182,13 +187,12 @@ void main(){
     float facing=abs(dot(n,ray));
     float pile=dome< -1.5?1.:0.;
     float filmAlpha=alpha*mix(strand,.19+.81*strand,pile)*smoothstep(.02,.65,facing)*(.94+.32*pile);
-    vec3 caps=sheetRelief(point,uv,sat(alpha),filmAlpha>=.02);
+    vec3 caps=sheetRelief(point,uv,sat(alpha),filmAlpha>=.02,light);
     scatter=(.78+.14*seed+.09*strand)*caps.y;
     flash=caps.z;
     alpha=filmAlpha*caps.x;
   }
   if(alpha<.02)discard;
-  float light=visibility(point,vec3(0.,1.,0.));
   float sky=.5+.5*n.y;
   vec3 diffuse=ambient*(.64+.35*sky)+direct*light*(.15+.69*max(0.,dot(n,sun)));
   vec3 color=diffuse*scatter+direct*light*flash;

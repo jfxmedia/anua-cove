@@ -900,7 +900,10 @@ void main(){
  float pixelWidth,area,cellPixel,fragments,cellular,strands,foam,bow,nearFilm,mass;
  float fringe,density,windowCover,resolvedWeb,packingAir,webWeight,tuft,packedAir;
  float surfaceAir,airColumn,opened,bridge;
- vec3 f,fill,ivory,white,carried,caps;
+ vec3 f,fill,ivory,carried=vec3(0.);
+ // Each response stores the weights of sky fill and direct light.
+ // Resolve RGB once the dome, crest and wet contact are known.
+ vec2 wallLight,rimLight;
  if(!clearColumn){
    // Foam filaments break up and are carried inland, while a second field
    // records backwash. Depth differences also catch irregular vertical rock faces.
@@ -997,14 +1000,14 @@ void main(){
    // Premultiplied raft slopes light the sunward rims. Thick clusters
    // shade their far side, where the sky still fills the gaps.
    float relief=pool*dot(2.*localRaft.ba-localRaft.rr,sun.xz);
-   float shade=sat(.51*drained+.26*coverage*(1.-web)-.75*relief);
+   float shade=sat(.51*drained+.26*coverage*(1.-web)-.75*relief*vis);
    fill=vec3(.82,.89,.91)*ambient*(.85-.17*shade);
    ivory=vec3(.92,.91,.84)*direct*vis*max(.0,diffuse+.31*relief)*(.91-.41*shade);
-   white=fill+ivory;
+   wallLight=vec2(1.);
    // An intact shoulder lifts through the old surface. New air can
    // remain at the fold, while the translucent face stays visible.
    float detail=(1.-smoothstep(2.,6.,here))*(1.-channel);
-   white*=(.74+.21*bubbles+.098*f.g+.061*f.r)*(1.+.113*rippleEdge+.26*detail*(cellular-.37));
+   wallLight*=(.74+.21*bubbles+.098*f.g+.061*f.r)*(1.+.113*rippleEdge+.26*detail*(cellular-.37));
    foam*=1.-faceWindow*(.96-.19*spill);
    foam*=mix(.72,1.,web)*(1.-detail*(1.-web)*(.25+.34*drained));
    foam*=1.-.985*headwater;
@@ -1037,7 +1040,7 @@ void main(){
        float visible=closeAir*(.31+.69*smoothstep(.16,.71,.52*beads.r+.48*flecks));
        float membrane=mix(foam*(1.-.65*cell.y),1.,cell.x);
        foam=mix(foam,membrane,visible);
-       white+=visible*cell.x*(.19*fill+ivory*(.19+.51*beads.b));
+       wallLight+=visible*cell.x*vec2(.19,.19+.51*beads.b);
      }
    }
    // Renew whitewater at a loaded face while the obstacle deflects flow.
@@ -1056,17 +1059,16 @@ void main(){
    float surge=smoothstep(.28,.77,foldStrength);
    float frayed=mix(walls*(.28+.72*cellular),.29+.71*web,surge);
    float edging=churning*(.09+.68*frayed+.22*bubbles)+.43*shallow*strands;
-   white+=surge*frayed*(.09*fill+.18*ivory);
+   wallLight+=surge*frayed*vec2(.09,.18);
    foam=max(foam,min(1.,foamAmount)*sat(edging));
    bow=max(bow,min(1.,foamAmount)*smoothstep(.33,.96,churning)*(.42+.5*web));
    // A crossing feeds the same travelling cells as the wall below.
    // Independent short-lived rims here would fill their openings twice.
    float foamFold=bow*(.48+.52*fragments);
    foam=max(foam,foamFold);
-   white+=foamFold*(.22*fill+.44*ivory);
+   wallLight+=foamFold*vec2(.22,.44);
    nearFilm=1.-smoothstep(.0025,.009,cellPixel);
    fringe=0.;density=0.;windowCover=0.;
-   carried=vec3(0.);
    float afloat=0.;
    resolvedWeb=1.-smoothstep(.012,.062,cellPixel);
    // RockFlow covers a metre around obstacles. In the solved swash the
@@ -1130,8 +1132,8 @@ void main(){
        reliefHeight=tuft*height;
        float foot=fold*smoothstep(.12,.51,length(localGradient));
        float shelter=1.-.35*foot;
-       vec3 scatterLight=fill*(.66+.29*tuft)+ivory*(.28+.75*tuft+.21*web)*shelter;
-       white=mix(white,scatterLight,webWeight);
+       vec2 scatterLight=vec2(.76+.24*tuft,(.43+.62*tuft+.13*web)*shelter);
+       wallLight=mix(wallLight,scatterLight,webWeight);
      }
    }
    // Apply one web to the exposed tracer from every current, including
@@ -1144,8 +1146,8 @@ void main(){
                               max(speedMask,collision),sat(max(layers,impact)+bow+stirred),pile,filmCover,webWeight);
    foam=movingFoam.x;
    packedAir=movingFoam.y;
-   white+=packedAir*(.14*fill+.21*ivory);
-   caps=white;
+   wallLight+=packedAir*vec2(.14,.21);
+   rimLight=wallLight;
    // The contact can travel beyond the original footprint. Follow the
    // released rafts on the water side, without rolling a second crest.
    float loose=pull*max(heldTip,smoothstep(.015,.5,raft.r))*(1.-afloat);
@@ -1169,7 +1171,7 @@ void main(){
      noseCover=max(noseCover,packedNose*shoulder);
      density=max(density,noseCover);
      fringe=max(fringe,noseCover*(.91+.09*flecks));
-     caps+=fill*(.12+.16*flecks)+.14*ivory;
+     rimLight+=vec2(.12+.16*flecks,.14);
    }
    // Raise every exposed web, wherever air was actually entrained. The
    // scalar height follows the transported strands even outside a basin.
@@ -1194,6 +1196,7 @@ void main(){
    webHeight=max(max(filmRelief,fringe*tuftHeight),bridge*(.001+.006*carried.z))+mound;
  }
  vec2 dh=vec2(dFdx(webHeight),dFdy(webHeight));
+ vec2 capDx=dFdx(carried.xy),capDy=dFdy(carried.xy);
  if(clearColumn){
    water*=1.-(.42-.21*intact)*faceWindow;
    gl_FragColor=finishWater(water,here);
@@ -1210,7 +1213,9 @@ void main(){
  float packedFront=smoothstep(.20,.70,density)*smoothstep(.12,.55,max(inflow,layers));
  float shape=resolvedWeb*max(fringe,surfaceAir);
  vec2 ridgeSlope=vec2(0.);
- float capShade=0.;
+ float backing=foamBacking(max(packingAir,packedAir),density,max(foam,fringe));
+ vec2 facet=vec2(1.);
+ vec3 bounce=vec3(0.);
  if(shape>.002 || bridge>.002){
    ridgeSlope=(dy.yx*dh.x-dx.yx*dh.y)*vec2(1.,-1.)*sign(area)/max(abs(area),1.e-10);
    ridgeSlope*=inversesqrt(1.+2.5*dot(ridgeSlope,ridgeSlope));
@@ -1220,10 +1225,7 @@ void main(){
    vec3 crestNormal=normalize(vec3(-tilt.x,1.,-tilt.y));
    float facing=dot(crestNormal,sun)-sun.y;
    float slopeShade=dot(ridgeSlope,ridgeSlope);
-   float shade=max(.27,1.+shape*(.92*facing-(.21+.38*webWeight)*slopeShade));
-   capShade=webWeight*max(0.,1.-shade);
-   white*=shade;
-   caps*=shade;
+   facet=foamFacet(shape,facing,slopeShade,webWeight,backing);
  }
  if(max(bridge,max(fringe,surfaceAir))>.002){
    float supply=smoothstep(.0006,.009,airColumn);
@@ -1231,7 +1233,6 @@ void main(){
    float height=sat(.55*supply+.35*group+.35*toe.z+.42*density+.52*bridge+.36*layers);
    float support=.21*group+.18*height+(.08*foam-.31*opened)*(1.-bridge);
    float overlap=.14*height+.19*(1.-max(0.,view.y));
-   float backing=foamBacking(max(packingAir,packedAir),density,max(foam,fringe));
    vec2 opacityScale=meanFilm(support,overlap);
    #ifndef SEA_PROFILE_FOAM_CAPS
    if(nearFilm>.002){
@@ -1242,21 +1243,27 @@ void main(){
      // Sample the flowing caps once on either side of the handoff.
      // A fully coherent patch needs only its own transported sample.
      vec4 cell=vec4(0.);
-     if(bridge<.45)
+     // A parcel can stretch around a stone much farther than a single
+     // bubble can. Keep the strand but resolve its domes along the bounded
+     // backtraces when the transported coordinates fold or shear.
+     float follow=0.;
+     if(bridge>.015)
+       follow=smoothstep(.015,.45,bridge)*capCoherence(dx,dy,capDx,capDy);
+     if(follow<1.)
        cell=surfaceCells(p,paths,exchange,beachFlow,transport,stopped,capPixel,support);
      if(bridge>.015){
        vec4 carriedCap=bubbleAt(carried.xy,bubbleLod(capPixel));
+       // Fade back to the travelling field when two films lose coherence.
+       // Changing material coordinates abruptly at the perimeter pops cells.
+       cell=mix(cell,carriedCap,follow);
        // Retain bright junctions until that group of bubbles ruptures.
        // The baked cap persistence varies per bubble, even on a still frame.
        // Cut openings in the transported coordinates too. Otherwise every
        // separated strand exposes the round footprint of the solver kernel.
        vec2 lace=foamAt(carried.xy,log2(max(1.,5.*cellPixel*foamWidth()))).rg;
        float film=.48*min(.59,carried.z)+.73*(lace.x-.51)+.24*(lace.y-.34);
-       float joined=smoothstep(.34,.61,carriedCap.a+film);
+       float joined=smoothstep(.34,.61,cell.a+film);
        float walls=bridge*smoothstep(-.065,.16,film)*(.10+.90*joined);
-       // Fade back to the travelling field when two films lose coherence.
-       // Changing material coordinates abruptly at the perimeter pops cells.
-       cell=mix(cell,carriedCap,smoothstep(.015,.45,bridge));
        // A thin released strand can open its own windows. A folded
        // strand riding a stack shares the continuous foam underneath.
        foam*=1.-bridge*(1.-backing);
@@ -1266,16 +1273,16 @@ void main(){
      float survive=smoothstep(.14,.54,cell.a+support);
      float walls=bubbleWall(cell);
      vec2 light=cellLight(cell,slope+ridgeSlope,view,.68+.61*height);
-     float cover=survive*max(.055+.945*walls,.78*light.y);
+     vec2 screen=capScreen(walls,survive,light.y,vis);
      // At a glancing angle more walls overlap along the line of sight.
-     float opacity=mix(cover,1.,overlap*survive);
+     float opacity=mix(screen.x,1.,overlap*survive);
      // A thin sunward rim catches direct light. In deeper aerated water
      // the surrounding walls shade the transparent window between them.
      float side=dot(domeSlope(cell),sun.xz);
      float sunRim=walls*side;
      float hollow=height*(1.-walls);
-     vec3 crown=fill*(.52+.27*walls+.27*height-.23*hollow)
-               +ivory*(.12+1.28*light.x*(1.-.35*hollow)+.46*max(0.,sunRim)+1.84*light.y);
+     vec2 crown=vec2(.52+.27*walls+.27*height-.23*hollow,
+                     .12+1.28*light.x*(1.-.35*hollow)+.46*max(0.,sunRim)+1.84*light.y);
      // The largest caps on a packed film have a clear centre. Light
      // reaches the far inner wall, while the near wall shades the pit.
      // Use the moving dome height so pits and glints travel together.
@@ -1283,19 +1290,18 @@ void main(){
      float cavity=webWeight*section.x*(1.-backing)*survive;
      // A thin wall transmits the bed. A packed crest keeps a cool
      // hollow and a bright far rim. Leave the sun reflection in place.
-     windowCover=cavity*nearFilm*(1.-.57*density)*(1.-.84*light.y);
+     windowCover=cavity*nearFilm*(1.-.57*density)*screen.y;
      // At noon the horizontal sun direction is small. Even then the
      // near wall screens the hollow and we see sky in the far wall.
      // A depleted wall has less depth to shade its own hollow.
      float rimDepth=mix(.38,1.,smoothstep(.08,.48,max(packingAir,density)));
      float innerWall=section.y*webWeight*nearFilm*(1.-.9*backing)*rimDepth;
      float nearSide=dot(domeSlope(cell),view.xz);
-     crown*=1.-innerWall*sat(.12+1.04*nearSide+.48*side);
-     crown+=ivory*innerWall*(.08+max(0.,-.86*side-.65*nearSide));
-     vec3 inside=.15*fill+ivory*(.024+.64*max(.0,-side)+.94*light.y);
-     // The cap and the underlying wall share a sheltered side. Keep a
-     // cool fill in the troughs even where individual bubbles resolve.
-     crown=mix(crown,inside,cavity)*(1.-vec3(.73,.64,.52)*capShade);
+     crown.x*=1.-.35*innerWall*sat(.12+1.04*nearSide);
+     crown.y*=1.-innerWall*sat(.12+1.04*nearSide+.48*side);
+     crown.y+=innerWall*(.08+max(0.,-.86*side-.65*nearSide));
+     vec2 inside=vec2(.22,.024+.64*max(.0,-side)+.94*light.y);
+     crown=mix(crown,inside,cavity);
      // Preserve the broad shading of the mound beneath a thin sheen
      // of surface bubbles. A transparent window returns as it drains.
      float detailWeight=nearFilm*(1.-.87*backing);
@@ -1304,16 +1310,16 @@ void main(){
      vec2 wallCover=min(vec2(1.,1.33),vec2(1.25,1.41)*opacity);
      opacityScale=mix(wallCover,opacityScale,smoothstep(.0006,.004,cellPixel));
      float diffuseCap=.63*smoothstep(.002,.014,frothHeight)*(1.-max(cavity,lip));
-     white=mix(white,crown,capDetail*(1.-diffuseCap));
-     caps=mix(caps,crown,detailWeight);
+     wallLight=mix(wallLight,crown,capDetail*(1.-diffuseCap));
+     rimLight=mix(rimLight,crown,detailWeight);
      // The baked patch contains a few large domes among the small
      // cells. Reveal their curved shoulders in groups on a thick roll.
      // A pit here shades the foam beneath it, never the sand.
      float core=bubbleGroup(backing,max(foam,fringe),.64*group+.36*mass);
-     float lightRatio=capShoulder(cell.b,side,nearSide,light.y,capPixel,backing,core);
-     float filmLight=mix(1.,lightRatio,nearFilm*survive);
-     white*=filmLight;
-     caps*=filmLight;
+     float arc=capShoulder(cell.b,side,nearSide,light.y,capPixel,backing,core);
+     vec2 filmLight=mix(vec2(1.),vec2(1.-.21*core*section.x,arc),nearFilm*survive);
+     wallLight*=filmLight;
+     rimLight*=filmLight;
    }
    #endif
    // A stack of overlapping films on the fresh roll scatters through
@@ -1332,15 +1338,14 @@ void main(){
    float roll=webWeight*max(density,max(layers,inflow*smoothstep(.025,.19,solved.x)));
    roll*=1.-smoothstep(.012,.029,waterDepth);
    float lipFace=roll*(1.-smoothstep(.0005,.013,toeColumn));
-   vec3 lightScale=vec3(1.-.24*foot+.11*roll*toe.z)-vec3(.68,.58,.39)*lipFace;
-   vec3 bounce=.24*min(bottom,fill+ivory)*foot;
-   caps=caps*lightScale+bounce;
-   white=white*lightScale+bounce;
+   facet=lipLight(facet,foot,lipFace,roll*toe.z,-dot(toe.xy,sun.xz));
+   bounce=.18*min(bottom,fill+ivory)*foot;
  }
  // Keep detail in the sunlit top and give the lee side a cool fill.
  vec3 albedo=mix(vec3(1.),vec3(.69,.73,.78),webWeight);
- white*=albedo;
- caps*=albedo;
+ vec3 skyFill=fill*facet.x,sunFill=ivory*facet.y;
+ vec3 white=(wallLight.x*skyFill+wallLight.y*sunFill+bounce)*albedo;
+ vec3 caps=(rimLight.x*skyFill+rimLight.y*sunFill+bounce)*albedo;
  // Tiny pockets of air can stay pinned after the main raft drains.
  float pocketAlpha=0.,pocketLight=0.;
  float reach=live*(1.-fresh)*min(1.,foamAmount)*(1.-smoothstep(.004,.011,pixelWidth));

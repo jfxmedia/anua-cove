@@ -88,7 +88,8 @@ export function stoneEntry(waterScene, uniforms, swash) {
         n=normalize(n+.34*vec3(fold.x,pores.g-.5,fold.y));
         float froth=smoothstep(.24,.96,aeration.y+.32*aeration.z);
         bool visible=alpha>=.015 && gl_FragCoord.z<=textureLod(depth,gl_FragCoord.xy/size,0.).r;
-        vec3 caps=sheetRelief(point,uv,froth*holes,visible);
+        float lit=visible?visibility(point,vec3(0.,1.,0.)):0.;
+        vec3 caps=sheetRelief(point,uv,froth*holes,visible,lit);
         if(!visible)discard;
         vec3 eye=normalize(cameraPosition-point);
         // Bend only the sun reflection toward the opening. The contour is
@@ -101,7 +102,6 @@ export function stoneEntry(waterScene, uniforms, swash) {
         slope*=inversesqrt(max(1.e-20,dot(slope,slope)+90000.*dot(area,area)));
         vec3 ray=reflect(-eye,normalize(n-curl*slope));
         float fres=pow(1.-clamp(abs(dot(n,eye)),.0,1.),4.);
-        float lit=visibility(point,vec3(0.,1.,0.));
         float glint=pow(clamp(dot(sun,ray),0.,1.),76.);
         froth*=caps.x;
         vec3 c=ambient*(.53+.47*froth)+direct*lit*(.22+.26*abs(n.y)+.28*froth);
