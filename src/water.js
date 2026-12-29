@@ -1,3 +1,4 @@
+import { waterMotionGLSL } from './surface-motion.js'
 import { seaDefines, seaMapsGLSL } from './material-arrays.js'
 import { seaProfileDefines } from './sea-profile.js'
 import { flashField, planktonGLSL, sprayLight } from './bioluminescence.js'
@@ -305,6 +306,7 @@ vec4 surfaceWake(vec2 p,out vec4 motion){
  }
  return r;
 }
+${waterMotionGLSL}
 vec4 finishWater(vec3 water,float here){
  water=mix(water,horizon*.62,.78*(1.-exp(-here*.0033)));
  return vec4(storeLight(water),1.);
@@ -827,6 +829,8 @@ void main(){
     pool==0. && channel==0. && history.g==0. && breaking==0. && collision==0. &&
     cap==0. && stirred==0. && rings==0. && (live==0. || scatter.z<=.001) && excitation<=.001){
    gl_FragColor=finishWater(water*(1.-.42*faceWindow),here);
+   if(trackFrame.x>0. && ink==0. && reflectance<.55)
+     gl_FragColor.a=waterByte(pos,velocity,pulse.y,gradient);
    gl_FragColor.rgb=meshTint(gl_FragColor.rgb,ink);
    return;
  }
@@ -1162,6 +1166,8 @@ void main(){
  if(clearColumn){
    water*=1.-(.42-.21*intact)*faceWindow;
    gl_FragColor=finishWater(water,here);
+   if(trackFrame.x>0. && ink==0. && reflectance<.55)
+     gl_FragColor.a=waterByte(pos,velocity,pulse.y,gradient);
    gl_FragColor.rgb=meshTint(gl_FragColor.rgb,ink);
    return;
  }
@@ -1369,6 +1375,12 @@ void main(){
    water+=light*(1.-reflectance*(.77-.54*foam));
  }
  gl_FragColor=finishWater(water,here);
+ // Only a stable, wet column can carry history. The old film and the new
+ // swash front can travel in opposite directions over the very same bed.
+ if(trackFrame.x>0. && ink==0. && reflectance<.55 && thickness>.035 && column>.025 &&
+    foam<.025 && bridge<.02 && wallAlpha<.02 && rimAlpha<.02 && pocketAlpha<.02 &&
+    breaking<.045 && collision<.04 && stirred<.025 && rings<.02 && excitation<.001 && sheet>.98)
+   gl_FragColor.a=waterByte(pos,velocity,pulse.y,gradient);
  gl_FragColor.rgb=meshTint(gl_FragColor.rgb,ink);
  #endif
 }`
@@ -1859,6 +1871,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     waterScene,
     adaptive,
     backgroundCopy: copy,
+    surfaceMaterial: plane.material,
     setLayers,
     drawBreakers(view, camera, height) {
       if (params.particleEffects.value) breakers?.draw(view, camera, height)

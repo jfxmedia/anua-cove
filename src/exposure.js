@@ -93,8 +93,8 @@ void main(){
 
 const finish = `
 uniform sampler2D source,exposureMap,smallHalo,wideHalo;
-uniform vec2 texelStep;
-uniform float sharpen;
+uniform vec2 texelStep,displayStep;
+uniform float sharpen,sharpness;
 varying vec2 coord;
 vec3 srgb(vec3 c){
  return mix(c*12.92,1.055*pow(max(vec3(0.),c),vec3(1./2.4))-.055,step(.0031308,c));
@@ -122,8 +122,27 @@ vec3 reconstruct(){
  return clamp(lifted,min(lo,c),max(hi,c));
  #endif
 }
+// User sharpness is separate from the built-in low-resolution lift.
+// Work in linear light, one display pixel from the centre, and never
+// feed this correction back into the meter, bloom or temporal history.
+vec3 displayDetail(vec3 c){
+ if(sharpness<=0.)return c;
+ vec2 dx=vec2(displayStep.x,0.),dy=vec2(0.,displayStep.y);
+ vec3 w=readLight(textureLod(source,coord-dx,0.).rgb);
+ vec3 e=readLight(textureLod(source,coord+dx,0.).rgb);
+ vec3 n=readLight(textureLod(source,coord+dy,0.).rgb);
+ vec3 s=readLight(textureLod(source,coord-dy,0.).rgb);
+ vec3 lo=min(c,min(min(w,e),min(n,s))),hi=max(c,max(max(w,e),max(n,s)));
+ vec3 luma=vec3(.2126,.7152,.0722);
+ // Fade out on high contrast silhouettes and glints. Limit the change
+ // to 12% of local brightness and keep each channel inside its range.
+ float contrast=dot(hi-lo,luma)/max(.01,dot(hi,luma));
+ float detail=dot(c-.25*(w+e+n+s),luma)/max(.01,dot(c,luma));
+ float gain=sharpness*(1.-smoothstep(.3,.9,contrast));
+ return clamp(c*(1.+gain*clamp(detail,-.12,.12)),lo,hi);
+}
 void main(){
- vec3 c=readLight(reconstruct());
+ vec3 c=displayDetail(readLight(reconstruct()));
  float stops=dot(texture2D(exposureMap,vec2(.5)).rg,vec2(5.,5./255.))-1.;
  vec3 tight=readLight(texture2D(smallHalo,coord).rgb);
  vec3 wide=readLight(texture2D(wideHalo,coord).rgb);
@@ -182,7 +201,9 @@ export function exposure(compact, darkness = uniform(0), projection = null, spat
   }
   const screen = {
     texelStep: uniform(new T.Vector2()),
+    displayStep: uniform(new T.Vector2()),
     sharpen: uniform(0),
+    sharpness: uniform(0),
     source: uniform(composite.texture),
     exposureMap: uniform(old.texture),
     smallHalo: uniform(targets[1].out.texture),
@@ -220,9 +241,13 @@ export function exposure(compact, darkness = uniform(0), projection = null, spat
     get temporal() {
       return !!back
     },
+    setSharpness(fraction) {
+      screen.sharpness.value = Number.isFinite(fraction) ? Math.max(0, Math.min(1, fraction)) : 0
+    },
     resize(width, height, outputWidth = width, outputHeight = height) {
       composite.setSize(width, height)
       screen.texelStep.value.set(1 / width, 1 / height)
+      screen.displayStep.value.set(1 / outputWidth, 1 / outputHeight)
       const ratio = Math.min(width / outputWidth, height / outputHeight)
       releaseHistory()
       if (history && ratio < 1) {
