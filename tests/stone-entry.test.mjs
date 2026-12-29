@@ -5,7 +5,7 @@ import { smooth } from '../src/coast.js'
 import { stoneEntry } from '../src/stone-entry.js'
 import { compile } from '../tools/gpu-shaders.mjs'
 
-test('stone tears steer only the sun reflection using the original coverage and textures', () => {
+test('stone splashes keep optical coverage separate from tearing under both sea layouts', () => {
   for (const uniforms of [{}, { foamMap: {} }]) {
     const { material } = stoneEntry(new Scene(), uniforms, {}).mesh
     const { defines, vertexShader: vert, fragmentShader: frag } = material
@@ -13,10 +13,17 @@ test('stone tears steer only the sun reflection using the original coverage and 
     assert.match(frag, /vec3 slope=cross\(dy\*dh.x-dx\*dh.y,n\)/)
     assert.match(frag, /reflect\(-eye,normalize\(n-curl\*slope\)\)/)
     assert.match(frag, /float alpha=aeration\.x\*mix\(1\.,holes,torn\);/)
-    assert.match(frag, /float fres=pow\(1\.-clamp\(abs\(dot\(n,eye\)\)/)
+    assert.match(frag, /float fres=\.0204\+\.9796\*pow\(1\.-sat\(abs\(dot\(n,eye\)\)\),5\.\);/)
+    assert.match(frag, /skyAccess\(shelter,ray\.xz\)/)
+    assert.match(frag, /alpha\*opacity\);/)
     const { textures } = compile({ defines, vert, frag })
     const maps = uniforms.foamMap ? ['foamMap', 'chopMap'] : ['seaMaps']
-    assert.deepEqual(textures.map(t => t.name), ['shadowTex', 'movingTex', ...maps, 'depth'])
+    assert.deepEqual(textures.map(t => t.name),
+      ['islandSky', 'twilightMap', 'shadowTex', 'movingTex', 'skyMap', 'grit', ...maps, 'depth'])
+    // The volume lookup belongs to vertices, even on the packed layout.
+    assert.equal(textures[0].visibility, 1)
+    assert(textures.slice(1).every(t => t.visibility === 2))
+    for (const stage of [1, 2]) assert(textures.filter(t => t.samplerVisibility & stage).length <= 16)
   }
 })
 

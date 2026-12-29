@@ -145,6 +145,7 @@ async function main() {
     },
     (x, z, t) => view.swash.level(x, z, t),
     (x, z) => view.swash.local(x, z),
+    loaded.seaSeed,
   )
   const sound = coveSound(view, player, storage)
   let time = 1.3,

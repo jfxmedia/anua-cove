@@ -109,7 +109,7 @@ export function motionInputs(device, images, pending, base, composite, hull, sto
   const priorProjection = mat()
   let priorTime = NaN,
     priorHour = NaN,
-    oldStoneVisible = false,
+    oldStone = null,
     count = 0
   const clear = () => {
     for (const t of targets) t.destroy()
@@ -164,7 +164,7 @@ export function motionInputs(device, images, pending, base, composite, hull, sto
       rigidReprojection(prev, lastVP, hullModel, hull.matrixWorld).toArray(data, 32)
       rigidReprojection(prev, lastVP, stoneModel, stone.matrixWorld).toArray(data, 48)
       data.set(
-        [camera.near, camera.far, Number(continuous), Number(oldStoneVisible && stone.visible)],
+        [camera.near, camera.far, Number(continuous), Number(stone.visible && oldStone === stone.userData.throwSeed)],
         64,
       )
       device.queue.writeBuffer(uniform, 0, data)
@@ -177,7 +177,7 @@ export function motionInputs(device, images, pending, base, composite, hull, sto
       count++
       priorTime = time
       priorHour = hour
-      oldStoneVisible = stone.visible
+      oldStone = stone.visible ? stone.userData.throwSeed : null
       priorProjection.copy(camera.projectionMatrix)
       lastVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
       hullModel.copy(hull.matrixWorld)
@@ -191,7 +191,7 @@ export function motionInputs(device, images, pending, base, composite, hull, sto
     },
     reset() {
       priorTime = NaN
-      oldStoneVisible = false
+      oldStone = null
     },
     dispose() {
       clear()

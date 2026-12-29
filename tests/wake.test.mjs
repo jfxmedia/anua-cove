@@ -1,10 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Scene } from 'three'
-import { rng } from '../src/coast.js'
 import { Walker } from '../src/physics.js'
 import { WakeInput } from '../src/wake-input.js'
-import { entryProfile, stoneEntry, throwSpray } from '../src/stone-entry.js'
+import { entryProfile, stoneEntry } from '../src/stone-entry.js'
 
 const pose = (z = 14, extra = {}) => ({
   x: 7,
@@ -132,21 +131,24 @@ test('sheet and particles share direction, energy and one delayed return impulse
   const profile = entryProfile(3, -5, 0, 0.48)
   assert(entryProfile(3, -5, 0, 0.02).energy < profile.energy)
   const drops = []
-  throwSpray(drops, rng(9), 0, 0.23, 0, 1, profile)
-  assert(drops.length > 90)
-  assert(drops.some((d) => d.t >= 1 + profile.delay))
-  assert(drops.reduce((s, d) => s + d.vx, 0) / drops.length > 0.35)
   const scene = new Scene(),
     sheet = stoneEntry(scene, {}, { level: () => 0.23 }),
     hits = []
   const wake = new WakeInput()
   wake.hit = (...args) => hits.push(args)
   sheet.start(0, 0, 1, profile)
-  for (const t of [1.05, 1.14, 1.2, 1.35]) {
-    sheet.step(t, wake)
-    assert(sheet.mesh.visible)
+  for (let i = 1; i <= 42; i++) {
+    const t = 1 + i / 60
+    sheet.step(t, wake, d => {
+      assert(d.t <= t + 1e-8)
+      drops.push(d)
+    })
+    if (i <= 12) assert(sheet.mesh.visible)
     assert(sheet.mesh.geometry.attributes.position.array.every(Number.isFinite))
   }
+  assert(drops.length > 90)
+  assert(drops.some((d) => d.t >= 1 + profile.delay))
+  assert(drops.reduce((s, d) => s + d.vx, 0) / drops.length > .35)
   assert(wake.props.get('stone').x > 0)
   assert.equal(hits.length, 1)
   assert(hits[0][0] > 0 && hits[0][2] < 0)

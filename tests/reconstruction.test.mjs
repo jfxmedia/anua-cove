@@ -187,10 +187,19 @@ test('temporal resources switch at native size and reject stale input after cuts
     assert.deepEqual(dispatches.at(-1), dispatchSize)
     return writes.at(-1)[66]
   }
+  // A stone can be picked up again without an invisible frame. The new
+  // throw cannot inherit the previous stone's motion from the pool bed.
+  stone.userData.throwSeed = 0
   assert.equal(frame(0), 0)
+  assert.equal(writes.at(-1)[67], 0)
   assert.equal(frame(0.03), 1)
-  assert.equal(frame(0.03), 0)
+  assert.equal(writes.at(-1)[67], 1)
+  stone.userData.throwSeed = 19
+  assert.equal(frame(0.045), 1)
+  assert.equal(writes.at(-1)[67], 0)
+  assert.equal(frame(0.045), 0)
   assert.equal(frame(0.06), 1)
+  assert.equal(writes.at(-1)[67], 1)
   camera.zoom = 1.1
   camera.updateProjectionMatrix()
   assert.equal(frame(0.09), 0)

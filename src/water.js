@@ -24,7 +24,7 @@ import { shoreMesh } from './shore-mesh.js'
 import { cornerGLSL, defaultLayers, meshGLSL, particleMarkers } from './water-layers.js'
 import { wavesGLSL, seaFragmentWavesGLSL } from './surf.js'
 import { first, uniform } from './atmosphere.js'
-import { entryProfile, stoneEntry, throwSpray } from './stone-entry.js'
+import { entryProfile, stoneEntry } from './stone-entry.js'
 import { impactSheets } from './impact-sheets.js'
 import { breakerPatches } from './breaker-patches.js'
 import { breakingFront } from './breaking-front.js'
@@ -1663,7 +1663,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
         gl_Position=p;
         point=position;
         bool jet=flight.w<0.;
-        sparkle=max(0.,flight.w);
+        sparkle=jet?-1.-flight.w:flight.w;
         shelter=jet?waterShelter(point):vec3(0.);
         float projected=size.y*radius*projectionMatrix[1][1]/max(.02,p.w);
         if(!jet && projected<=.21){
@@ -1770,7 +1770,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     const stone = body?.kind === 'stone'
     let profile
     if (stone) {
-      profile = entryProfile(body.vx, body.vy, body.vz, body.depth)
+      profile = entryProfile(body.vx, body.vy, body.vz, body.depth, body)
       amplitude = profile.power
       entry.start(x, z, t, profile)
     } else if (body?.kind === 'foot') {
@@ -1786,15 +1786,13 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     const slot = index++ % 7
     events[slot].set(x, z, t, amplitude)
     total++
-    const energy = stone ? profile.energy : amplitude
-    if (body?.kind !== 'foot')
-      wavelets.wake.aerate(x, z, t, energy, body?.vx ?? 0, body?.vz ?? 0)
+    const energy = stone ? profile.energy * (.34 + .66 * profile.closure) : amplitude
+    const dx = profile?.tx ?? body?.vx ?? 0, dz = profile?.tz ?? body?.vz ?? 0
+    if (body?.kind !== 'foot') wavelets.wake.aerate(x, z, t, energy, dx, dz)
     if (!simulate) return
-    air.burst(x, y, z, t, energy, body?.vx ?? 0, body?.vz ?? 0, slot, body?.kind === 'foot')
-    if (body?.kind !== 'foot') haze.burst(x, y, z, t, 0.81 * energy)
-    if (stone) {
-      throwSpray(drops, random, x, y, z, t, profile)
-    } else {
+    air.burst(x, y, z, t, energy, dx, dz, slot, body?.kind === 'foot')
+    if (body?.kind !== 'foot' && (!stone || energy > 1)) haze.burst(x, y, z, t, 0.81 * energy)
+    if (!stone) {
       const foot = body?.kind === 'foot'
       const lift = Math.sqrt(amplitude)
       for (let i = 0; i < (foot ? 46 : 63) * amplitude; i++) {
@@ -1814,6 +1812,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     }
     if (drops.length > count) drops.splice(0, drops.length - count)
   }
+  // Reserve the last hundred slots for local throws. Keep the newest
+  // beads when heavy surf and a second impact fill the shared pool.
+  const emitEntry = (d) => drops.push(d)
   const emit = (d) => {
     if (drops.length < count - 100) drops.push(d)
   }
@@ -1835,7 +1836,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     params.surfShift.value.set(surf.shift.x, surf.shift.z)
     u.flashBlend.value = flashes.advance(t, u.plankton.value, p)
     u.flashShift.value.set(flashes.shift.x, flashes.shift.z)
-    entry.step(t, wavelets.wake)
+    entry.step(t, wavelets.wake, simulate ? emitEntry : null)
+    if (drops.length > count) drops.splice(0, drops.length - count)
     if (simulate) breakers?.begin(t, p)
     wash.step(t, p, simulate ? emit : null, onBreak, crossing)
     if (simulate) {
@@ -1872,9 +1874,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
         Z = d.z + d.vz * age
       // Returning spray goes to one receiver. Large drops that re-enter
       // moving water add momentum and bubbles, without spawning more spray.
-      if (d.fresh && swash.creek.cascade.obstacles.some(b =>
+      if ((d.fresh || d.stone) && swash.creek.cascade.obstacles.some(b =>
         ((X - b.x) / b.rx) ** 2 + ((y - b.y) / b.ry) ** 2 + ((Z - b.z) / b.rz) ** 2 < 1)) continue
-      if (d.fresh && age > d.vy / 9.81 && X > 13.7 && Math.abs(Z - falls.z) < 1.22) {
+      if ((d.fresh || d.stone) && age > d.vy / 9.81 && X > 13.7 && Math.abs(Z - falls.z) < 1.22) {
         const shelf = X >= ledgeFront(0, Z) ? 0 : 1
         if (X >= ledgeFront(shelf, Z) && y <= ledgeHeight(shelf, X, Z)) continue
       }
@@ -1914,9 +1916,10 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       flight[n * 4] = d.vx
       flight[n * 4 + 1] = d.vy - 9.81 * age
       flight[n * 4 + 2] = d.vz
-      // Marine emission is non-negative. A negative value identifies
-      // unlit spring spray without another per-particle buffer.
-      flight[n * 4 + 3] = d.fresh ? -1 : sprayLight(d, age, u.plankton.value, swash.spring)
+      // Negative values select subpixel coverage and canopy shelter.
+      // Preserve any marine flash carried by a thrown stone's spray.
+      const light = d.fresh ? 0 : sprayLight(d, age, u.plankton.value, swash.spring)
+      flight[n * 4 + 3] = d.fresh || d.stone ? -1 - light : light
       radii[n++] = d.r
     }
     if (first) {
