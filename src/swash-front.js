@@ -82,6 +82,33 @@ float lipLift(float depth,float air,float rise,float lip){
 `
 
 export const filmShapeGLSL = `
+// The visible foam and the shadow ray must agree on which side of
+// the advancing face carries the old film.
+float advancingFace(float depth,vec2 slope,vec2 pulse){
+ return smoothstep(.014,.062,depth)*(1.-smoothstep(.84,1.38,depth))*
+        smoothstep(.019,.081,length(slope))*
+        max(smoothstep(.02,.16,pulse.y),smoothstep(.026,.092,pulse.x)*smoothstep(-.18,.0,pulse.y));
+}
+// Vertical speed following the film is d(eta)/dt + velocity · grad(eta).
+// A wave lifting through returning foam buries its old pattern. A sheet
+// travelling with the face, or draining away behind it, stays exposed.
+float filmExposure(float face,float rise,vec2 slope,vec2 velocity){
+ float lift=rise+dot(velocity,slope);
+ return 1.-face*smoothstep(.012,.094,rise)*smoothstep(.01,.084,lift);
+}
+
+float floatingLip(float exposure,float rise){
+ return max(exposure,1.-smoothstep(.16,.35,rise));
+}
+// A new roller can still bring air to the surface over a buried raft.
+float rollerStrength(float impact){
+ return smoothstep(.11,.54,impact);
+}
+float filmSurvival(float air,float fold,float stretched,float drain,float resolved,float beads){
+ float release=drain*(1.-smoothstep(.08,.51,air));
+ float spent=max(1.-smoothstep(.035,.21,air),max(stretched,release)*(1.-fold))*resolved;
+ return 1.-spent*(1.-beads)*.92;
+}
 // Preserve the dense root of a stretched patch. Its thinner shoulders
 // open first. The sand shadow follows the same order of breakup.
 float lipLayers(float lip,float drawn){
@@ -113,7 +140,7 @@ float filmPacking(float air,float depth,float impact,float raft,float fresh,floa
  carried+=support*(1.-carried)*(.53+.47*sheet);
  // The pressure pulse can precede the aerated water. It can pack a
  // real roller tightly, but cannot put a fringe on a clear wave.
- float breaking=max(smoothstep(.11,.54,impact),.74*fresh)*smoothstep(.012,.095,supply);
+ float breaking=max(rollerStrength(impact),.74*fresh)*smoothstep(.012,.095,supply);
  return wet*mix(mix(carried,.99,breaking),.995,layers);
 }
 // Alpha in the one-metre tile ranks the order in which the holes close.
@@ -230,14 +257,6 @@ float swashFoam(vec2 front,float patchiness,float lace,float air){
 }
 
 ${beadGLSL}
-
-// Vertical speed following the film is d(eta)/dt + velocity · grad(eta).
-// A wave lifting through returning foam buries its old pattern. A sheet
-// travelling with the face, or draining away behind it, stays exposed.
-float filmExposure(float face,float rise,vec2 slope,vec2 velocity){
- float lift=rise+dot(velocity,slope);
- return 1.-face*smoothstep(.012,.094,rise)*smoothstep(.01,.084,lift);
-}
 
 ${filmShapeGLSL}
 
