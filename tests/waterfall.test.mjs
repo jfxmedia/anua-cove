@@ -5,50 +5,77 @@ import { seaHaze } from '../src/sea-haze.js'
 import { creekRows, creekWater } from '../src/creek-water.js'
 import { waterfall } from '../src/waterfall.js'
 import { cascadeFlow, rate, strands, rows, trajectory } from '../src/cascade.js'
-import { columns } from '../src/cascade-skin.js'
+import { sheetColumns } from '../src/cascade-sheet.js'
 import { discharge, falls, landing } from '../src/jungle-creek.js'
 import { compile } from '../tools/gpu-shaders.mjs'
 
 const still = () => falls.y
 const ignore = () => {}
-test('a continuous .82 m lip divides into moving, disconnected jets, fans and rounded drops', () => {
+test('one open 82 cm lip divides into moving tongues, rock films, splash fans and rounded drops', () => {
   const flow = cascadeFlow()
   const cascade = waterfall(new Scene(), {}, flow)
   const { geometry } = cascade.mesh
   const { position, path, surfaceAxis } = geometry.attributes
   for (let i = 0; i <= rate; i++) flow.advance(i, still, ignore)
   cascade.step(1, falls, ignore, { burst: ignore })
-  const lip = [], foot = []
-  const connected = new Set()
-  let knots = 0, fans = 0
+  const lip = new Set(), foot = [], sections = new Map()
+  const launches = new Set(flow.crowns.map(c => Math.fround(c.t)))
+  let knots = 0, fans = 0, skin = 0, tips = 0
+  assert(position.count < 65536)
   for (let i = 0; i < geometry.drawRange.count; i++) {
     const v = geometry.index.getX(i)
     const x = position.getX(v), y = position.getY(v), z = position.getZ(v)
     const progress = path.getY(v)
     assert.ok(Number.isFinite(x + y + z + surfaceAxis.getZ(v)))
+    const next = geometry.index.getX(i % 3 === 2 ? i - 2 : i + 1)
+    assert(Math.hypot(x - position.getX(next), y - position.getY(next), z - position.getZ(next)) < .09)
     if (progress >= 2) {
       if (progress >= 4) knots++
-      else fans++
+      else {
+        fans++
+        if (progress === 3 && path.getX(v) === 0) {
+          assert(launches.has(path.getW(v)), 'the fan tip keeps its launch time as it travels')
+          tips++
+        }
+      }
       continue
     }
-    if (i % (6 * (columns - 1)) === 0) connected.add(v)
+    skin++
+    if (progress < 0) continue
     if (x >= falls.x + .02 && progress === 0) {
-      lip.push(z)
+      lip.add(v)
       assert(y <= falls.y + falls.drop + .001)
     }
     if (y < falls.y + .05) foot.push(x)
+    assert(Math.abs(path.getZ(v) - (z - falls.z)) < 2e-6)
+    // Collect indexed cross-edges. Each pair of wet neighbours must
+    // actually share the same vertex instead of coincident tube walls.
+    if (Math.floor(next / sheetColumns) === Math.floor(v / sheetColumns)) {
+      const row = Math.floor(v / sheetColumns)
+      if (!sections.has(row)) sections.set(row, new Set())
+      sections.get(row).add(Math.min(v, next))
+    }
   }
-  assert.ok(Math.abs(Math.max(...lip) - Math.min(...lip) - falls.width) < 1e-5)
-  assert.ok(Math.min(...foot) < landing && Math.max(...foot) > landing + .03)
-  assert(knots > 0 && fans > 0)
-  const before = position.array.slice(0, 3 * columns * 12)
+  const seam = [...lip].sort((a, b) => a - b)
+  assert(seam.length > strands)
+  assert(Math.abs(position.getZ(seam.at(-1)) - position.getZ(seam[0]) - falls.width) < 1e-5)
+  for (let i = 1; i < seam.length; i++) {
+    const v = seam[i]
+    assert.equal(v, seam[i - 1] + 1)
+    assert(sections.get(0).has(v - 1))
+    assert(position.getZ(v) > position.getZ(v - 1))
+    if (i < seam.length - 1) assert.equal(path.getX(v), 0)
+  }
+  const runs = [...sections.values()].map(edges => [...edges].filter(k => !edges.has(k - 1)).length)
+  assert.deepEqual(runs.slice(0, 4), [1, 1, 1, 1])
+  assert(Math.max(...runs) >= 3)
+  assert(Math.min(...foot) < landing && Math.max(...foot) > landing + .03)
+  assert(knots > 0 && fans > 0 && tips > 0)
+  const before = position.array.slice(0, 3 * sheetColumns * 12)
   cascade.step(1 + .5 / rate, falls, ignore, { burst: ignore })
   assert.notDeepEqual(before, position.array.slice(0, before.length))
   cascade.step(1, falls, null)
-  assert.equal(geometry.drawRange.count, connected.size * 6 * (columns - 1))
-  // Each new run in the index buffer is an actual break in the mesh.
-  const runs = [...connected].filter(v => !connected.has(v - columns))
-  assert.ok(runs.length > strands && connected.size > strands * rate)
+  assert.equal(geometry.drawRange.count, skin)
 })
 
 test('parcels transport the measured discharge through open slots and over rocks and enter a raised pool sooner', () => {

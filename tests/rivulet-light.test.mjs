@@ -26,6 +26,33 @@ test('a turning rivulet keeps its two banks distinct through a fold and a camera
   }
 })
 
+test('free water reflects at both interfaces without an opaque outline at grazing angles', () => {
+  assert.match(shader, /float fres=waterFresnel\(cosine,ct\);/)
+  assert.match(shader, /if\(!rivulet\)fres=2\.\*fres\/\(1\.\+fres\);/)
+  assert.match(shader, /fres\*=masking;/)
+  assert.match(shader, /float glint=lit\*masking\*/)
+  // Sweep incidence from the silhouette to face-on, including the
+  // smoothest lip and roughest unresolved splash. Even the thickest
+  // unaerated fold should show the stone clearly when viewed face-on.
+  const ior = 1.333
+  for (let i = 0; i <= 100; i++) {
+    const c = i / 100, ct = Math.sqrt(1 - (1 - c * c) / (ior * ior))
+    const rs = (c - ior * ct) / (c + ior * ct)
+    const rp = (ior * c - ct) / (ior * c + ct)
+    const fres = .5 * (rs * rs + rp * rp)
+    for (const rough of [.048, .17, .49]) {
+      const mask = 2 * c / (c + Math.hypot(c, rough * Math.sqrt(1 - c * c)))
+      const reflected = mask * 2 * fres / (1 + fres)
+      assert(reflected >= 0 && reflected < .8)
+      if (!i) assert.equal(reflected, 0)
+      if (i === 100) assert(Math.abs(reflected - .04) < .0002)
+      const transmission = (1 - reflected) * (1 - (.026 + .046 + .098) / ct)
+      assert(transmission >= 0 && transmission <= 1)
+      if (i >= 80) assert(transmission > .74)
+    }
+  }
+})
+
 test('a clear bead transmits an inverted view through its two interfaces with one depth-tested blend', () => {
   assert.equal(motionTag(mesh), 0)
   assert(mesh.material.transparent && !mesh.material.depthWrite && mesh.material.forceSinglePass)

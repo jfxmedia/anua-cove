@@ -69,6 +69,9 @@ test('a new rock splits existing jets, moves the pool impacts and releases the d
     for (let k = 0; k < drawRange.count; k++) {
       const j = index.getX(k)
       assert(distance(position.getX(j), position.getY(j), position.getZ(j)) > rock.rx - .0001)
+      const next = index.getX(k % 3 === 2 ? k - 2 : k + 1)
+      assert(Math.hypot(position.getX(j) - position.getX(next), position.getY(j) - position.getY(next),
+        position.getZ(j) - position.getZ(next)) < .09, 'seating a film on the rock cannot stretch a spike')
     }
     for (let k = 0; k < rows; k++) for (const p of f.row(i - k)) {
       if (p.stage === 3) continue
