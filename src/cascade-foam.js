@@ -125,28 +125,35 @@ export function cascadeFoam(world, waterScene, params, creek) {
     // A midair collision on the last descent is still above the pool.
     const obstacle = e.obstacle
     const poolHit = !obstacle && e.stage === 2
-    const impulse = e.volume * max(0, obstacle ? e.speed : -e.vy) * (.45 + e.rough)
-    if (poolHit) jets.push(e)
-    if (random() >= impulse * 205 || live.length >= capacity) return
+    const normal = max(0, e.speed ?? -e.vy)
+    const impulse = e.volume * normal * (.45 + e.rough)
+    // Returning drops raise tiny, short-lived caps. A grazing bead
+    // joins the film without entraining air or driving a pool jet.
+    const fine = e.secondary
+    const shelfHit = !poolHit && !obstacle
+    const yieldRate = fine ? 1520 * min(1, max(0, (normal - .52) / 1.5)) : shelfHit ? 290 : 205
+    if (poolHit && (!fine || normal > .52)) jets.push(e)
+    if (random() >= impulse * yieldRate || live.length >= capacity) return
     const a = 2 * Math.PI * random()
     // A small part of the radial splash turns back into the recess at
     // the foot. Entrained air can then stick to this wall too.
-    const backwash = poolHit && cos(a) > .79 && random() < .34 + .33 * e.rough
-    const speed = backwash ? -.51 * e.vy : (.15 + .19 * e.rough) * (1 + random())
+    const backwash = poolHit && !fine && cos(a) > .79 && random() < .34 + .33 * e.rough
+    const spread = fine ? .26 : shelfHit ? .66 : 1
+    const speed = backwash ? -.51 * e.vy : spread * (.15 + .19 * e.rough) * (1 + random())
     const seed = random()
-    const x = e.x + .034 * cos(a), z = e.z + .034 * sin(a)
-    const current = poolHit && creekAt(x, z)
+    const offset = poolHit ? .034 * spread : 0
+    const x = e.x + offset * cos(a), z = e.z + offset * sin(a)
     const p = {
-      stage: e.stage, x, y: e.y, z, seed, a,
+      stage: e.stage, x, y: e.y, z, seed, a, fine,
       vx: (poolHit ? .16 : .55) * e.vx + speed * cos(a),
       vz: .42 * e.vz + speed * sin(a),
-      currentX: poolHit ? current.vx : -.68,
-      currentZ: poolHit ? current.vz : .19 * e.vz,
-      bed: poolHit ? max(.02, current.depth - .056) : 0,
-      r: (.018 + .031 * random()) * (.84 + .27 * e.rough),
-      age: 0, emerged: 0, spin: 0, life: poolHit ? 1.25 + 1.15 * random() : .46 + .61 * random(),
-      attached: false, depth: 0, down: 0, pressure: 0, bend: 0,
+      currentX: -.62 - .14 * e.rough, currentZ: .16 * e.vz, bed: 0,
+      r: (.018 + .031 * random()) * (.84 + .27 * e.rough) * (fine ? .38 : shelfHit ? .88 : 1),
+      age: 0, emerged: 0, spin: 0,
+      life: fine ? .28 + .39 * random() : poolHit ? 1.25 + 1.15 * random() : .46 + .61 * random(),
+      attached: !!e.wall, depth: 0, down: e.wall ? .29 : 0, pressure: 0, bend: e.wall ? 1 : 0,
     }
+    if (poolHit) enterPool(p)
     if (obstacle) {
       // Store contact on the unit sphere of the solid, independent of
       // its translation. Water loses most of its speed at the boundary.
@@ -159,8 +166,6 @@ export function cascadeFoam(world, waterScene, params, creek) {
       p.u = u * scale
       p.v = v * scale
       p.w = w * scale
-      p.x = e.x
-      p.z = e.z
       p.vx *= .57
       p.vz *= .57
       p.down = -.22 * e.vy
@@ -228,16 +233,21 @@ export function cascadeFoam(world, waterScene, params, creek) {
     }
     if (p.stage < 0) {
       if (y > creek.level(x, z, falls.y)) return
-      p.stage = 2
-      const current = creekAt(x, z)
-      p.currentX = current.vx
-      p.currentZ = current.vz
-      p.bed = max(.02, current.depth - .056)
+      enterPool(p)
     }
     p.attached = false
     p.obstacle = null
     p.down = p.bend = 0
-    if (p.stage < 2) shelf(p)
+    if (p.stage < 2) shelf(p, 0)
+  }
+
+  function enterPool(p) {
+    const current = creekAt(p.x, p.z)
+    p.stage = 2
+    p.currentX = current.vx
+    p.currentZ = current.vz
+    p.bed = max(.02, current.depth - .056)
+    p.down = p.bend = 0
   }
 
   // A stone entering the flow can cover foam emitted a few ticks ago.
@@ -261,26 +271,64 @@ export function cascadeFoam(world, waterScene, params, creek) {
     }
   }
 
-  function shelf(p) {
+  function shelf(p, step) {
+    const { stage, x, y, z } = p
     if (!p.attached) {
-      const edge = ledgeFront(p.stage, p.z)
-      // The running film is thickest at the lip and thins to a wet
-      // contact at the sheltered margins of the shelf.
-      const cover = min(1, max(0, (.63 - abs(p.z - falls.z)) / .22))
-      const film = .024 + .009 * max(0, 1 - (p.x - edge) / .26)
-      p.y = ledgeHeight(p.stage, max(edge, p.x), p.z) + cover * film
-      p.attached = p.x <= edge
-      if (p.attached) p.down = .55
+      // Sample the same cross grade as the current. Slow bubbles
+      // converge in a groove and leave the high shoulders clear.
+      const slope = (ledgeHeight(stage, x, z + .026) - ledgeHeight(stage, x, z - .026)) / .052
+      p.vx += .09 * (p.currentX - p.vx)
+      p.vz += .12 * (p.currentZ - p.vz) - .042 * max(-.83, min(.83, slope))
+      p.x += p.vx * step
+      p.z += p.vz * step
+      const edge = ledgeFront(stage, p.z)
+      const lip = p.x <= edge
+      const top = ledgeHeight(stage, max(edge, p.x), p.z)
+      // A fracture may put an entirely different crown underneath
+      // the patch. Let it collect against the joint and drain there.
+      if (abs(top - y) > .065 || edge > x + .018) {
+        p.x = x
+        p.z = z
+        p.vz *= -.25
+        p.life = min(p.life, p.age + .24)
+        return
+      }
+      const cover = min(1, max(0, (.68 - abs(p.z - falls.z)) / .22))
+      p.y = top + cover * min(lip ? .006 : .024, .62 * p.r)
+      if (!lip) return
+      p.attached = true
+      p.down = .55
+      p.x = edge
+      p.vz *= .55
     }
-    if (p.attached) {
-      // The receding film pins to the fluted face and drains under
-      // gravity. It cannot float out along the tangent of the lip.
-      p.down += (.04 + .17 * p.seed - p.down) * .14
-      p.bend = min(1, p.bend + dt * 8)
-      p.y -= p.down * dt
-      p.x = ledgeWall(p.stage, p.y, p.z) - .13 * p.r
-      p.vz *= .91
+    // On a rough face keep the patch on the same piece of stone.
+    // The foremost wall can switch by tens of cm at a narrow crack.
+    p.down += (.04 + .17 * p.seed - p.down) * .14
+    p.bend = min(1, p.bend + dt * 8)
+    const nextY = p.y - p.down * dt
+    const left = ledgeWall(stage, nextY, p.z - .012), right = ledgeWall(stage, nextY, p.z + .012)
+    const slope = (right - left) / .024
+    // Follow the draining film toward a recess. Projecting onto the
+    // face reduces lateral motion where the wall turns sharply.
+    p.vz = .88 * p.vz + .018 * slope / (1 + slope * slope)
+    const nextZ = p.z + p.vz * dt
+    const nextX = ledgeWall(stage, nextY, nextZ) - .13 * p.r
+    if (abs(nextX - p.x) < .036) {
+      p.x = nextX
+      p.z = nextZ
+    } else {
+      p.vz = 0
+      const here = ledgeWall(stage, nextY, p.z) - .13 * p.r
+      if (abs(here - p.x) > .036) {
+        p.life = min(p.life, p.age + .16)
+        return
+      }
+      p.x = here
     }
+    p.y = nextY
+    // Foam can now form deep on the lower face. Hand it to the
+    // current where the moving waterline meets the rock.
+    if (p.y < falls.y + .18 && p.y <= creek.level(p.x, p.z, falls.y)) enterPool(p)
   }
 
   function plunge(p) {
@@ -306,9 +354,9 @@ export function cascadeFoam(world, waterScene, params, creek) {
     p.pressure *= .79
     for (const e of jets) {
       const dx = p.x - e.x, dz = p.z - e.z
-      const weight = 1 - (dx * dx + dz * dz) / .021
+      const weight = 1 - (dx * dx + dz * dz) / (e.secondary ? .005 : .021)
       if (weight <= 0) continue
-      const kick = weight * e.volume * max(0, -e.vy) * (.45 + e.rough) * 250
+      const kick = weight * e.volume * max(0, e.speed ?? -e.vy) * (.45 + e.rough) * 250
       hit = true
       p.pressure += kick * weight
       // The edge of the jet can turn and eject a patch. Near the
@@ -332,9 +380,11 @@ export function cascadeFoam(world, waterScene, params, creek) {
     const lag = end - tick
     jets.length = 0
     const random = rng(Math.imul(tick, 0x9e3779b1))
+    // Secondary events must not resample the main jets.
+    const drops = rng(Math.imul(tick, 0x85ebca6b) ^ 0xc2b2ae35)
     while (start < hits.length && hits[start].i <= tick) {
       const e = hits[start++]
-      if (e.i === tick) strike(e, random)
+      if (e.i === tick) strike(e, e.secondary ? drops : random)
     }
     let n = 0
     for (const p of live) {
@@ -346,13 +396,11 @@ export function cascadeFoam(world, waterScene, params, creek) {
         live[n++] = p
         continue
       }
-      const inPool = p.stage === 2
-      const drag = inPool ? .035 : .09
-      p.vx += (p.currentX - p.vx) * drag
-      p.vz += (p.currentZ - p.vz) * drag
-      p.x += p.vx * dt
-      p.z += p.vz * dt
-      if (inPool) {
+      if (p.stage === 2) {
+        p.vx += (p.currentX - p.vx) * .035
+        p.vz += (p.currentZ - p.vz) * .035
+        p.x += p.vx * dt
+        p.z += p.vz * dt
         plunge(p)
         p.spin *= .95
         p.a += p.spin * dt
@@ -365,8 +413,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
           p.vx = p.depth ? min(0, p.vx) : 0
         }
       } else {
-        if (abs(p.z - falls.z) > .74) continue
-        shelf(p)
+        shelf(p, dt)
       }
       if (obstacles.length) displace(p, obstacles, lag)
       live[n++] = p
@@ -407,8 +454,9 @@ export function cascadeFoam(world, waterScene, params, creek) {
         const sy = half + (wide - half) * p.bend
         const side = p.bend, up = 1 - side
         const rx = sx * r, ry = sy * r
-        foam.add(x, y, z, r, sx, sy, 1, .1 + .9 * seed)
-        foam.add(x + up * dx * rx, y + side * dx * ry, z + dz * r, (.48 + .31 * seed) * r, sx, sy, 1, 1 - seed)
+        const pile = p.fine ? .31 : 1
+        foam.add(x, y, z, r, sx, sy, 1, pile * (.1 + .9 * seed))
+        foam.add(x + up * dx * rx, y + side * dx * ry, z + dz * r, (.48 + .31 * seed) * r, sx, sy, 1, pile * (1 - seed))
         foam.add(x - (.52 * dx * up + .74 * side) * rx, y + (.74 * up - .52 * side * dx) * ry,
           z - .52 * dz * r, (.22 + .19 * seed) * r, 1, .9, 1, -1)
         foam.add(x - (.9 * dz * up + .32 * side) * rx, y + (.32 * up - .9 * side * dz) * ry,

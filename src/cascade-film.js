@@ -1,0 +1,243 @@
+import { ledgeFront, ledgeHeight, ledgeWall } from './falls-rock.js'
+import { firstContact, divert } from './cascade-contact.js'
+import { falls } from './jungle-creek.js'
+
+const { abs, max, min, hypot, round } = Math
+const clamp = (v, a, b) => max(a, min(b, v))
+const cell = .043
+const width = 16
+const columns = width * 2 + 1
+const g = 9.81
+
+// Gather the slower boundary layer crossing the lip in short spans of
+// stone. A hollow between high spots retains more than an exposed point.
+// Each packet carries its share of the parent parcel all the way to water.
+export function cascadeFilm(rate) {
+  const dt = 1 / rate
+  const channels = Array.from({ length: 2 * columns }, (_, i) => ({
+    stage: i < columns ? 0 : 1, points: [], pending: 0, z: 0, air: 0, rough: 0, age: 0,
+  }))
+  const spare = []
+  function reset() {
+    for (const c of channels) {
+      for (const p of c.points) spare.push(p)
+      c.points.length = c.pending = c.age = c.z = c.rough = c.air = 0
+    }
+  }
+
+  function feed(p, stage, x, z, speed, air) {
+    if (abs(z - falls.z) > cell * width) return
+    const edge = ledgeFront(stage, z)
+    if (abs(x - edge) > .032) return
+    const y = ledgeHeight(stage, edge, z)
+    const left = z - .026, right = z + .026
+    const l = ledgeHeight(stage, ledgeFront(stage, left), left)
+    const r = ledgeHeight(stage, ledgeFront(stage, right), right)
+    const cut = clamp((l + r - 2 * y) * 20, -.55, 1)
+    // The sharp turn into a deep undercut sheds a faster film sooner.
+    // Slower, thinner margins can wrap around a rounded, wet corner.
+    const bend = clamp((ledgeWall(stage, y - .04, z) - edge) * 16, 0, 1)
+    const retained = clamp((.127 + .094 * cut - .061 * bend) /
+      (.32 + .43 * speed ** 2 + .34 * p.load), .018, .31)
+    const volume = p.volume * retained
+    p.volume -= volume
+    const aim = z + clamp(.45 * (l - r), -.023, .023)
+    const i = clamp(round((aim - falls.z) / cell), -width, width)
+    const c = channels[stage * columns + width + i]
+    c.z += z * volume
+    c.rough += p.rough * volume
+    c.air += air * volume
+    c.pending += volume
+  }
+
+  function release(c, tick) {
+    if (!c.pending) return
+    // A starved outlet swells for a few ticks before a bead can escape.
+    if (c.pending < .000006 && ++c.age < 4) return
+    const p = spare.pop() ?? {}
+    const z = c.z / c.pending, stage = c.stage
+    const x = ledgeFront(stage, z)
+    p.stage = stage
+    p.x = x - .004
+    p.y = ledgeHeight(stage, x, z) + .012
+    p.z = z
+    p.born = tick
+    p.volume = c.pending
+    p.rough = c.rough / c.pending
+    p.air = c.air / c.pending
+    p.vx = -.12
+    p.vz = 0
+    p.vy = -.39 - .35 * p.rough
+    p.wall = true
+    p.run = false
+    p.touch = null
+    p.airborne = 0
+    c.points.push(p)
+    c.pending = c.age = c.z = c.rough = c.air = 0
+  }
+
+  // Gravity projected into the local fold. The normal component of the
+  // incoming velocity is lost at contact. A convex break can demand more
+  // inward acceleration than a thin wet film will sustain.
+  function cling(p) {
+    const { stage, x, y, z } = p
+    const down = min(1.93, -p.vy + dt * (g - 2.8 * p.vy ** 2))
+    const nextY = y - dt * down
+    const here = ledgeWall(stage, nextY, z)
+    const left = ledgeWall(stage, nextY, z - .01)
+    const right = ledgeWall(stage, nextY, z + .01)
+    const slope = clamp((right - left) * 50, -2, 2)
+    // Follow a recess while it bends across the stone. Resist jumping
+    // between blocks at a lateral discontinuity.
+    const offset = clamp((here - x - .004) * 28, -.8, .8)
+    const vz = clamp(.82 * p.vz + (.046 - .17 * offset) * slope / (1 + slope * slope), -.32, .32)
+    const nextZ = z + dt * vz
+    const wall = ledgeWall(stage, nextY, nextZ)
+    const turn = wall - .004 - x - p.vx * dt
+    const hold = .009 + .011 / (1 + 45000 * p.volume)
+    if (turn > hold || abs(wall - here) > .041 || abs(wall - x) > .048) {
+      p.wall = false
+      p.vx = min(-.065, p.vx)
+      return
+    }
+    p.vx = clamp((wall - .004 - x) * rate, -.9, .91)
+    p.vy = -down
+    p.vz = vz
+    p.x = wall - .004
+    p.y = nextY
+    p.z = nextZ
+  }
+
+  // Runoff that reaches another boulder fans along its crown before
+  // rounding that lip too. A step down releases the film into free fall.
+  function cross(p) {
+    const { stage, x, z } = p
+    const slope = (ledgeHeight(stage, x, z + .018) - ledgeHeight(stage, x, z - .018)) / .036
+    p.vz = .92 * p.vz - .051 * clamp(slope, -1, 1)
+    p.vx = min(-.65, p.vx - .033)
+    const nextZ = z + p.vz * dt
+    const edge = ledgeFront(stage, nextZ)
+    const nextX = max(x + p.vx * dt, edge)
+    const y = ledgeHeight(stage, nextX, nextZ) + .009
+    if (nextX > x + .01 || y < p.y - .066) {
+      p.run = false
+      return
+    }
+    if (y > p.y + .046) p.vz *= -.65
+    else p.z = nextZ
+    p.x = nextX
+    p.y = ledgeHeight(stage, p.x, p.z) + .009
+    p.vy = -.18
+    if (p.x <= edge + .001) {
+      p.wall = true
+      p.run = false
+      p.vx = -.1
+      p.vy = -.51
+    }
+  }
+
+  const from = {}
+  function move(p, level, bodies, hit) {
+    from.x = p.x
+    from.y = p.y
+    from.z = p.z
+    if (p.run) cross(p)
+    else if (p.wall) cling(p)
+    if (!p.wall && !p.run) {
+      p.airborne += dt
+      p.x += dt * p.vx
+      p.y += dt * (p.vy - .5 * g * dt)
+      p.z += dt * p.vz
+      p.vy -= g * dt
+    } else {
+      p.airborne = 0
+      p.air *= .976
+    }
+    const body = bodies.length && firstContact(from, p, bodies, .006)
+    if (body) {
+      const speed = divert(p, body, dt, Math.sign(p.z - falls.z) || 1)
+      if (speed > .28 && body.obstacle.id !== p.touch) hit(p, speed, body)
+      p.touch = body.obstacle.id
+      p.wall = p.run = false
+    } else p.touch = null
+
+    // A free bead can be caught again by a protruding facet below it.
+    if (!p.wall && !p.run && !body) {
+      const wall = ledgeWall(p.stage, p.y, p.z)
+      if (p.x > wall + .033 && p.x >= ledgeFront(p.stage, p.z)) {
+        // The forward edge moved under the falling bead at a notch.
+        // Catch the new crown here instead of snapping to its far lip.
+        const top = ledgeHeight(p.stage, p.x, p.z)
+        if (p.y <= top && top < from.y + .015) {
+          p.y = top
+          p.run = true
+          hit(p, max(.1, -p.vy))
+          p.y += .009
+          p.vy = -.16
+        } else if (p.y < top) {
+          p.z = from.z
+          p.vz *= -.5
+        }
+      } else if (p.x >= wall - .003 && p.y < ledgeHeight(p.stage, wall, p.z)) {
+        const speed = max(.1, (p.x - wall + .003) * rate)
+        p.x = wall - .004
+        p.wall = true
+        if (p.airborne > .04 && speed > .22) hit(p, min(speed, hypot(p.vx, p.vy)))
+        p.vx = 0
+        p.vy = min(-.25, .57 * p.vy)
+      }
+    }
+    if (!p.stage && p.x >= ledgeFront(1, p.z)) {
+      const y = ledgeHeight(1, p.x, p.z)
+      if (p.y <= y + .006 && y <= from.y + .027) {
+        p.stage = 1
+        p.wall = false
+        p.run = true
+        p.y = y
+        hit(p, max(.1, -p.vy))
+        p.air = min(.83, p.air + .035 * p.vy ** 2)
+        p.vx = -.58 - .13 * abs(p.vy)
+        p.vy = -.19
+        p.y += .009
+      }
+    }
+    if (p.y < falls.y + .18) {
+      const y = level(p.x, p.z, falls.y)
+      if (p.y <= y) {
+        p.stage = 2
+        p.wall = false
+        p.y = y
+        hit(p, max(.1, -p.vy))
+        return false
+      }
+    }
+    return true
+  }
+
+  function step(tick, level, bodies, hit) {
+    for (const c of channels) {
+      let n = 0
+      for (const p of c.points) {
+        if (move(p, level, bodies, hit)) c.points[n++] = p
+        else spare.push(p)
+      }
+      c.points.length = n
+      release(c, tick)
+      if (!bodies.length) continue
+      // A newly wetted lip or a projection onto a crown can close the
+      // last millimetres of a gap under a lodged stone. Keep the film
+      // on the wet perimeter at that height rather than pushing it down.
+      for (const p of c.points) for (const b of bodies) {
+        const x = (p.x - b.x) / b.rx, y = (p.y - b.y) / b.ry, z = (p.z - b.z) / b.rz
+        const r2 = x * x + z * z
+        if (r2 + y * y >= 1) continue
+        const radius = Math.sqrt(1 - y * y)
+        const scale = r2 > 1e-9 ? radius / Math.sqrt(r2) : 0
+        p.x = b.x + b.rx * (scale ? scale * x : -radius)
+        p.z = b.z + b.rz * z * scale
+        p.wall = p.run = false
+      }
+    }
+  }
+  return { channels, feed, step, reset }
+}

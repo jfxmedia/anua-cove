@@ -41,8 +41,13 @@ test('a new rock splits existing jets, moves the pool impacts and releases the d
     // Deflection changes transit time. Count water still above the pool
     // at both ends of the one-second measurement.
     if (i === stop - rate - 1 || i === stop - 1) {
+      const sign = i === stop - 1 ? -1 : 1
       for (let k = 0; k < rows; k++) for (const p of f.row(i - k))
-        if (p.stage !== 3) inflight += i === stop - 1 ? -p.volume : p.volume
+        if (p.stage !== 3) inflight += sign * p.volume
+      for (const c of f.film.channels) {
+        inflight += sign * c.pending
+        for (const p of c.points) inflight += sign * p.volume
+      }
     }
     if (i < stop - rate || i >= stop) continue
     for (const e of f.strikes) {
@@ -84,7 +89,13 @@ test('a rock left in the flow survives a camera cut without delivering old pool 
     f.advance(tick, flat, () => n++, [rock])
     const arriving = f.strikes.filter(e => !e.obstacle && e.stage === 2)
     assert(arriving.length > 0 && arriving.length < 48 && n === arriving.length)
-    assert(arriving.every(e => e.i === tick && Math.abs(e.z - rock.z) > .085))
+    assert(arriving.every(e => e.i === tick))
+    // The primary jets clear the stone. A small fraction of the runoff
+    // behind it can drain straight down the recessed face.
+    const wake = arriving.filter(e => Math.abs(e.z - rock.z) <= .085)
+    assert(wake.every(e => e.secondary && e.x > rock.x - .5))
+    const volume = list => list.reduce((sum, e) => sum + e.volume, 0)
+    assert(volume(wake) < volume(arriving) * .1)
   }
 })
 

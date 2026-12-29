@@ -1,3 +1,4 @@
+import { cascadeFilm } from './cascade-film.js'
 import { falls, discharge, creekAt } from './jungle-creek.js'
 import { ledgeBack, ledgeFront, ledgeHeight } from './falls-rock.js'
 import { advect, divert, firstContact, receiver, sweepBodies } from './cascade-contact.js'
@@ -7,7 +8,7 @@ import { rng, land } from './coast.js'
 // across a gap delivers the right volume and momentum.
 export const rate = 60, strands = 16, rows = 154, maxFans = 64
 const g = 9.81, span = falls.width / strands
-const { min, max, abs, cos, sin, sqrt } = Math
+const { min, max, abs, cos, sin, sqrt, hypot } = Math
 const clamp = (v, a, b) => max(a, min(b, v))
 const dropTime = (h, vy) => (sqrt(vy * vy + 2 * g * h) + vy) / g
 const seedAt = (seed, i) => rng(seed ^ Math.imul(i, 0x9e3779b1))
@@ -209,6 +210,7 @@ export function trajectory(out, p, age) {
 
 export function cascadeFlow(seed = 413993) {
   const nozzle = surveyLip()
+  const film = cascadeFilm(rate)
   const history = Array.from({ length: rows }, () => nozzle.map(() => ({
     arcs: [{}, {}, {}],
   })))
@@ -221,6 +223,7 @@ export function cascadeFlow(seed = 413993) {
     tick = undefined
     obstacles = []
     pressure = 0
+    film.reset()
     events.length = crowns.length = inflow.length = strikes.length = 0
     swirl.fill(0)
     turn.fill(0)
@@ -268,6 +271,7 @@ export function cascadeFlow(seed = 413993) {
       p.volume = a.area * p.vx * p.load
       total += p.volume
       p.stage = 0
+      p.released = 0
       p.live = null
       p.side = Math.sign(a.across)
       trace(p, a, s, c)
@@ -280,11 +284,12 @@ export function cascadeFlow(seed = 413993) {
     }
   }
 
-  function splash(p, a, i, t, x, y, z, vy, random, hit) {
+  function splash(p, a, i, t, x, y, z, vy, random, hit, secondary = false) {
     if (tick === undefined) return
     const { stage, vx, vz } = a
     const { volume, rough } = p
     const strike = { i, t, stage, x, y, z, vx: -vx, vy: -vy, vz, volume, rough }
+    if (secondary) Object.assign(strike, { secondary, wall: p.wall, speed: vy })
     if (hit) {
       const { obstacle, nx, ny, nz } = hit
       Object.assign(strike, { obstacle, nx, ny, nz, speed: vy })
@@ -294,24 +299,33 @@ export function cascadeFlow(seed = 413993) {
     // jets split at the rim while slower ones feed the clinging film.
     const energy = .5 * volume * vy * vy * (1 + 1.7 * rough)
     const pool = stage === 2 && !hit
-    if (random() >= (pool ? 194 : 83) * energy) return
+    if (random() >= (pool ? 194 : secondary ? 720 : 156) * energy) return
     const angle = (random() - .5) * 4.75
-    const radial = vy * (.16 + .38 * random())
+    const fine = secondary ? .72 : 1
+    const radial = fine * vy * (.19 + .4 * random())
     let dx = -.37 * vx - radial * cos(angle)
     let dz = vz + radial * sin(angle)
-    const lift = vy * (.29 + .09 * rough + .49 * random() ** 2)
+    // A glancing hit on a slope spreads sideways across the stone.
+    // Point the ejecta downhill, preserving the arriving cross-current.
+    let lift = fine * vy * (.26 + .09 * rough + .51 * random() ** 2)
+    if (!hit && !pool) {
+      const grade = (ledgeHeight(stage, x, z + .018) - ledgeHeight(stage, x, z - .018)) / .036
+      dz -= .32 * vy * clamp(grade, -.83, .83)
+      dx -= min(.62, .13 * vy)
+      lift *= 1 - .24 * min(1, abs(grade))
+    }
     if (hit) {
       const outward = max(0, .31 * vy - dx * hit.nx - dz * hit.nz - lift * hit.ny)
       dx += hit.nx * outward
       dz += hit.nz * outward
     }
-    const plume = pool && random() < (.081 + .09 * rough) * p.load
+    const plume = pool && !secondary && random() < (.081 + .09 * rough) * p.load
     const mist = lift > 1.95 && random() < (plume ? .65 : .052) * (.7 + rough)
-    events.push({ i, stage, x, y: y + .014, z, t, vx: dx, vz: dz, vy: lift, r: .0023 + .0035 * random(),
+    events.push({ i, stage, x, y: y + .014, z, t, vx: dx, vz: dz, vy: lift, r: fine * (.0023 + .0035 * random()),
       plume, mist })
-    const fan = random() < .24 + .32 * rough
+    const fan = random() < .26 + .36 * rough
     if (!fan) return
-    const width = .15 + .42 * random(), bias = random() - .5
+    const width = fine * (.15 + .42 * random()), bias = random() - .5
     if (crowns.length < maxFans)
       crowns.push({ stage, x, y, z, t, vx: dx, vz: dz, lift: .78 * lift, width, bias })
     const beads = 2 + Math.floor(4 * random() * (.5 + rough))
@@ -330,6 +344,7 @@ export function cascadeFlow(seed = 413993) {
   function redirect(p, i, age, level, impact, random) {
     const dt = 1 / rate
     let s = p.live
+    const before = s?.stage, running = s?.run
     if (s) {
       from.x = s.x
       from.y = s.y
@@ -358,7 +373,7 @@ export function cascadeFlow(seed = 413993) {
     if (!s && !hit) return false
     if (hit) {
       if (!s) {
-        s = p.live = { ...from, vx: -from.vx, air: p.arcs[from.stage].air }
+        s = p.live = { ...from, since: age, vx: -from.vx, air: p.arcs[from.stage].air }
         p.end = Infinity
       }
       const dx = hit.x - hit.obstacle.x, dz = hit.z - hit.obstacle.z
@@ -373,6 +388,8 @@ export function cascadeFlow(seed = 413993) {
       s.touch = null
     }
     const y = receiver(s, level)
+    if (running && before < s.stage && tick !== undefined && !hit)
+      film.feed(p, before, from.x, from.z, hypot(s.vx, s.vz), s.air)
     if (y !== undefined) {
       const vy = max(.15, -s.vy)
       const a = { stage: s.stage, vx: -s.vx, vz: s.vz }
@@ -393,12 +410,21 @@ export function cascadeFlow(seed = 413993) {
     return true
   }
 
+  // Debit the parent only once it reaches the edge, after any collision
+  // upstream has had a chance to change which crack gets the water.
+  function release(p, a) {
+    const b = p.arcs[a.support]
+    film.feed(p, b.stage, b.exitX, b.exitZ, b.speed, a.air)
+    p.released = a.stage
+  }
+
   const bead = {}, ignore = () => {}
   function advance(i, level, impact, bodies = [], steps = 1) {
     if (tick === i) return
     if (tick !== i - 1) {
       reset()
       if (bodies.length) obstacles = sweepBodies([], bodies)
+      const arrivals = Array.from({ length: rows }, () => [])
       // Prime just the parcels still crossing the shelves. A camera
       // cut should not deliver a backlog of old impacts to the pool.
       for (let n = i - rows + 1; n < i; n++) {
@@ -413,8 +439,19 @@ export function cascadeFlow(seed = 413993) {
               redirect(p, n + j, j / rate, level, ignore)
             }
           }
+          for (const a of p.arcs) {
+            if (a.skip || a.support < 0 || a.start > age || (p.live && a.start >= p.live.since)) continue
+            arrivals[i - n - Math.ceil(a.start * rate)].push(p, a)
+          }
           if (!p.live) while (p.stage < 3 && p.arcs[p.stage].hit <= age) p.stage++
         }
+      }
+      // Reconstruct older runoff in order, without sending historical
+      // spray, bubbles or pressure pulses to the current frame.
+      for (let k = rows - 1; k > 0; k--) {
+        const a = arrivals[k]
+        for (let j = 0; j < a.length; j += 2) release(a[j], a[j + 1])
+        film.step(i - k, level, obstacles, ignore)
       }
     }
     obstacles = bodies.length ? sweepBodies(obstacles, bodies, steps) : []
@@ -436,6 +473,7 @@ export function cascadeFlow(seed = 413993) {
         if (p.stage === 3) continue
         if ((p.live || obstacles.length) && redirect(p, i, age, level, impact, random)) continue
         const a = p.arcs[p.stage]
+        if (p.released < a.stage && a.support >= 0 && age >= a.start) release(p, a)
         if (age < a.hit - .05) continue
         let y = a.hy, x = a.hx, z = a.hz, contact = a.hit
         if (a.stage === 2) {
@@ -456,6 +494,12 @@ export function cascadeFlow(seed = 413993) {
         if (p.arcs[p.stage]?.skip) p.stage++
       }
     }
+    const splashRandom = seedAt(seed ^ 0x145ac9, i)
+    film.step(i, level, obstacles, (p, speed, body) => {
+      const { stage, x, y, z, volume, rough, air } = p
+      if (stage === 2 && !body) impact(x, z, volume * speed, rough, min(.95, air + .04))
+      splash(p, { stage, vx: -p.vx, vz: p.vz }, i, i / rate, x, y, z, speed, splashRandom, body, true)
+    })
     // Necking at low discharge sheds a moving bead in the same
     // trajectory as its parent, including on the two lower falls.
     for (let j = 0; j < strands; j++) {
@@ -471,7 +515,7 @@ export function cascadeFlow(seed = 413993) {
     }
   }
   return {
-    seed, row, events, crowns, strikes, advance, reset, disturb,
+    seed, row, film, events, crowns, strikes, advance, reset, disturb,
     get obstacles() { return obstacles },
     get tick() { return tick },
   }
