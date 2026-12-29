@@ -5,7 +5,8 @@ import { ShoreBird } from '../src/shore-bird.js'
 import { grackleRig } from '../src/grackle.js'
 import { angle } from '../src/grackle-flight.js'
 
-const quiet = { x: -5.83, z: 2.27, y: 1.9 }
+// Leave the feeding shoot undisturbed until the interruption test approaches.
+const quiet = { x: 2.4, z: 2.27, y: 1.9 }
 const first = { x: -4.5, y: 9, z: 5, type: 'palm', crown: { x: -4.6, z: 7 }, yaw: 0.5, slope: 0.1 }
 const second = { ...first, x: -7, z: 6, crown: { x: -8, z: 8 } }
 const branch = {

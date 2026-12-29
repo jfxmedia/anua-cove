@@ -1,3 +1,4 @@
+import { pressure } from './grackle-day.js'
 import { angle, heading, distance } from './grackle-flight.js'
 
 // Reconstruct the head from the fixed-step pose instead of reading the
@@ -46,22 +47,60 @@ function clearLine(h, start, end, t) {
 
 const absent = { x: 1e4, y: 1.6, z: 1e4, vx: 0, vz: 0 }
 
-// A brief prediction survives a blink or passing behind a trunk. Hidden
-// changes of direction must not leak into route choice or head tracking.
+// Each bird remembers only its own sightings. The short prediction can
+// direct the gaze. An older sighting can still discourage a low landing
+// without pointing the head at an animal hidden by the canopy.
+const walkerKey = Symbol('walker')
 export function observeWalker(b, player, t) {
-  if (!b.habitat.canopy) return player
-  if (t >= b.sightAt) {
-    const head = { x: player.x, z: player.z, y: player.y ?? 1.62 }
-    b.sightAt = t + (b.flight ? 0.08 : 0.12)
-    b.seesPlayer =
-      distance(b.position, head) < 17 && (canSee(b, head, t, 0) || canSee(b, head, t, -0.56))
-    if (b.seesPlayer) b.seen = { ...head, vx: player.vx || 0, vz: player.vz || 0, t }
+  const visitors = b.visitors
+  visitors.length = 0
+  const scan = t >= b.sightAt
+  if (scan) b.sightAt = t + (b.flight ? 0.08 : 0.12)
+  let target = absent,
+    best = -Infinity
+  b.seesPlayer = false
+  function consider(key, actor) {
+    let record = b.sightings.get(key)
+    const close = distance(b.position, actor) < 1.25 && b.position.y < (actor.y ?? 1.62) + 1.25
+    if (scan || close) {
+      const head = { x: actor.x, y: actor.y ?? 1.62, z: actor.z }
+      const visible =
+        close ||
+        (distance(b.position, head) < 22 && (canSee(b, head, t, 0) || canSee(b, head, t, -0.56)))
+      if (visible) {
+        record = { visible, t, last: { ...head, vx: actor.vx || 0, vz: actor.vz || 0 } }
+        b.sightings.set(key, record)
+      } else if (record) record.visible = false
+      else return
+    }
+    if (!record) return
+    const age = t - record.t
+    if (age > 32) {
+      b.sightings.delete(key)
+      return
+    }
+    let sighting = actor
+    if (!record.visible) {
+      const { x, y, z, vx, vz } = record.last
+      const dt = Math.min(age, 1.15)
+      sighting = { x: x + vx * dt, y, z: z + vz * dt, vx: 0, vz: 0 }
+    }
+    visitors.push(sighting)
+    if (age > 1.15) return
+    const score = pressure(b, sighting, t) - (record.visible ? 0 : 4)
+    if (score > best) {
+      best = score
+      target = sighting
+      b.seesPlayer = record.visible
+    }
   }
-  if (b.seesPlayer || distance(b.position, player) < 1.25) return player
-  if (!b.seen || t - b.seen.t > 1.15) return absent
-  const { x, y, z, vx, vz } = b.seen
-  const dt = t - b.seen.t
-  return { x: x + vx * dt, y, z: z + vz * dt, vx, vz }
+  consider(walkerKey, player)
+  const animals = b.habitat.largeAnimals
+  if (animals) for (const actor of animals) consider(actor, actor)
+  if (scan && animals && b.sightings.size)
+    for (const key of b.sightings.keys())
+      if (key !== walkerKey && !animals?.has(key)) b.sightings.delete(key)
+  return target
 }
 
 // Survey the actual berry at the tip of the bill, not the branch under
