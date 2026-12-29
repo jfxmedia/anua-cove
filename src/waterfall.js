@@ -146,7 +146,7 @@ export function waterfall(scene, params) {
     last = null
   }
   function step(t, player, emit, haze, air) {
-    if (!emit || (player.x - falls.x) ** 2 + (player.z - falls.z) ** 2 > 22 ** 2) return reset()
+    if (!emit || (player.x - falls.x) ** 2 + (player.z - falls.z) ** 2 > 13 ** 2) return reset()
     const tick = Math.floor(t * 120)
     if (last === null || last > tick) last = tick - 1
     for (let i = Math.max(tick - 23, last + 1); i <= tick; i++) {

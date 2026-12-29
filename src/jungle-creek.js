@@ -1,7 +1,8 @@
 // Looking inland (+Z), the summit is to the left (+X). Follow distance
 // along the bends, not the straight line from the beach to the source.
-export const falls = { x: 44, z: 60, y: 4.25, drop: 1.83, speed: 1.35, width: 1.64 }
-export const pool = { x: 38.4, z: 60, rx: 5.85, rz: 4.6 }
+export const falls = { x: 15.5, z: 22, y: .5, drop: 1.83, speed: 1.35, width: 1.64 }
+export const pool = { x: 11.4, z: falls.z, rx: 4.35, rz: 3.15 }
+export const fallsView = [7.3, pool.z, -Math.PI / 2, -.12]
 export const discharge = .24
 export const flight = Math.sqrt(2 * falls.drop / 9.81)
 export const landing = falls.x - falls.speed * flight
@@ -22,7 +23,7 @@ export function jet(lane, side, age) {
   const taper = (speed / hypot(speed, 9.81 * age)) ** 0.22
   return {
     x: falls.x - speed * age,
-    y: falls.y + falls.drop - 0.5 * 9.81 * age * age,
+    y: falls.y + falls.drop * (1 - (age / flight) ** 2),
     z: falls.z + centre + half * side * taper,
     speed, across,
   }
@@ -34,32 +35,15 @@ function ramp(a, b, v) {
   return u * u * (3 - 2 * u)
 }
 
-// Centre, rest elevation, half width, thalweg depth. Cross the existing
-// summit trail at a shallow gravel ford, leaving the ridge above intact.
+// Centre, rest elevation, half width, thalweg depth. The full route
+// includes the pool crossing and the last 1.6 m under the source slab.
 const stations = [
   [6.9, 14.47, .234, 1.29, .22],
-  [6.88, 18.4, .304, 1.13, .23],
-  [10.2, 21.7, .54, 1.42, .28],
-  [14.1, 20.8, .87, 1.13, .21],
-  [17.1, 22.9, 1.14, 1.24, .24],
-  [15.8, 25.7, 1.31, 1.08, .2],
-  [11.8, 27.4, 1.49, 1.31, .32],
-  [10.4, 30.3, 1.66, 1.12, .24],
-  [13.1, 33, 1.93, 1.19, .21],
-  [17.8, 32.2, 2.29, 1.46, .36],
-  [20, 35.6, 2.84, 1.02, .18],
-  [17.9, 39, 3.32, 1.33, .15],
-  [13.6, 42.4, 3.41, 1.06, .27],
-  [14, 46.1, 3.49, 1.28, .28],
-  [18, 47, 3.59, 1.02, .2],
-  [22, 45.5, 3.72, 1.26, .23],
-  [25.9, 47.5, 3.84, 1.14, .22],
-  [25.1, 51.8, 3.94, 1.38, .34],
-  [22.8, 55.1, 4.04, 1.09, .19],
-  [25.7, 58.5, 4.15, 1.32, .23],
-  [30.5, 57.7, 4.23, 1.06, .22],
-  [34.5, 60.2, falls.y, 1.32, .39],
-  [pool.x, pool.z, falls.y, 2, .66],
+  [6.72, 16.55, .265, 1.2, .22],
+  [7.5, 18.34, .306, 1.11, .23],
+  [8.93, 19.53, .47, 1.16, .25],
+  [9.98, 21.17, falls.y, 1.28, .39],
+  [pool.x, pool.z, falls.y, 1.42, .66],
 ]
 export const creekPath = []
 const cells = new Map()
@@ -94,23 +78,19 @@ for (let j = 1; j < stations.length; j++) {
 // Positive bank distances are dry. Width, depth and current vary together.
 // The same cross-section drives ground, contact, planting and the GPU atlas.
 export function creekAt(x, z) {
-  if (z < 14 || z > 70 || x < 1 || x > 51) return null
+  if (z < 14 || z > 30 || x < 1 || x > 22) return null
   const dx = x - pool.x, dz = z - pool.z
-  const basin = z > 51 && x > 28
-  let bank = Infinity, level = 0, depth = 0, vx = 0, vz = 0
-  if (basin) {
-    const radius = hypot(dx / pool.rx, dz / pool.rz)
-    const scallop = .18 * sin(1.42 * x + .58 * z) + .12 * cos(2.13 * z - .5 * x)
-    bank = (radius - 1) * pool.rz + scallop
-    level = falls.y
-    depth = 2.14 * ramp(0, 3.8, -bank) + .29 * ramp(0, 1.1, -bank)
-    // A deeper pocket below the jets, with a steep back wall at the lip.
-    const scour = ramp(40, 43, x) * ramp(2.6, .55, abs(dz))
-    bank = mix(bank, x - falls.x + .34, scour)
-    depth = mix(depth, 1.56, scour)
-    vx = -.042 - .32 * scour
-    vz = -.026 * sin(dx)
-  }
+  const radius = hypot(dx / pool.rx, dz / pool.rz)
+  const scallop = .18 * sin(1.42 * x + .58 * z) + .12 * cos(2.13 * z - .5 * x)
+  let bank = (radius - 1) * pool.rz + scallop
+  let level = falls.y
+  let depth = 2.14 * ramp(0, pool.rz - .35, -bank) + .29 * ramp(0, 1.1, -bank)
+  // A deeper pocket below the jets, with a steep back wall at the lip.
+  const scour = ramp(falls.x - 3.6, falls.x - 1, x) * ramp(2.6, .55, abs(dz))
+  bank = mix(bank, x - falls.x + .34, scour)
+  depth = mix(depth, 1.56, scour)
+  let vx = -.042 - .32 * scour
+  let vz = -.026 * sin(dx)
   const candidates = cells.get(key(x, z))
   if (candidates) {
     let best = 36, edge, along
@@ -147,9 +127,12 @@ export function creekAt(x, z) {
   // At the brink there are two levels in the same vertical section.
   // Never slope the upper free surface down through the falling sheet.
   const run = x - falls.x
-  if (basin && run >= 0) {
+  if (run >= 0) {
     const span = abs(dz - .13 * sin(run * 2.2))
-    bank = hypot(max(0, run - 1.12), span) - falls.width * .5 + .34 * ramp(.12, 1.65, run)
+    // The upstream sheet overlaps the lip by a few centimetres. A shallow
+    // notch across its full width keeps gravel below both outer trickles.
+    const notch = .14 * ramp(.3, .04, run)
+    bank = hypot(max(0, run - 1.12), span) - falls.width * .5 - notch + .34 * ramp(.12, 1.65, run)
     level = falls.y + falls.drop + .058 * min(1.6, run)
     depth = (.125 + .095 * ramp(0, 1.1, run)) * ramp(0, .38, -bank)
     vx = -falls.speed + .61 * ramp(0, 1.25, run)

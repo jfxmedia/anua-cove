@@ -1541,7 +1541,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     2.2,
     (b, indices, start, count) => {
       b.min.y = -1.1
-      b.max.y = b.max.z > 16 && b.min.z < 68 && b.max.x > 3 && b.min.x < 48 ? 6.5 : 1.1
+      b.max.y = b.max.z > 16 && b.min.z < 28 && b.max.x > 3 && b.min.x < 21 ? falls.y + falls.drop + .4 : 1.1
       detail.register(b, indices, start, count)
       return b
     },

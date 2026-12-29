@@ -1,4 +1,5 @@
 import { clamp, land, smooth } from './coast.js'
+import { creekAt } from './jungle-creek.js'
 
 // A travel-time field steers the existing wave train, including its irregular
 // larger sets. Fit one more square below the cove spectrum in the same sampler.
@@ -21,10 +22,12 @@ export function islandWaves() {
       for (const q of [i ? k - 1 : k, j ? k - n : k]) {
         if (bed[k] > 0 === bed[q] > 0) continue
         const f = bed[k] / (bed[k] - bed[q])
-        crossings.push(
-          (i + 0.5 - (q === k - 1 ? f : 0)) * step - 64,
-          (j + 0.5 - (q === k - n ? f : 0)) * step - 44,
-        )
+        const x = (i + 0.5 - (q === k - 1 ? f : 0)) * step - 64
+        const z = (j + 0.5 - (q === k - n ? f : 0)) * step - 44
+        // The plunge pool cuts below sea level. Its submerged contour
+        // must neither bend the swell nor wake the moving surf grid.
+        if (z > 16.4 && creekAt(x, z)?.bank < 0) continue
+        crossings.push(x, z)
         distance[k] = Math.min(distance[k], f)
         distance[q] = Math.min(distance[q], 1 - f)
       }

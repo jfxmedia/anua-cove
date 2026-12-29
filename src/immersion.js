@@ -1,3 +1,5 @@
+import { pool } from './jungle-creek.js'
+
 // Light reaching a submerged observer. Distances are in metres. Direct
 // illumination has already crossed the surface at the receiver.
 export const immersionGLSL = `
@@ -50,7 +52,8 @@ vec3 submergedScene(vec3 c,vec2 uv,float z){
  vec2 beamSlope=beam.xz/max(.32,-beam.y);
  // Anchor the pool's shaft projection to its own surface.
  float level=cameraPosition.y+eyeDepth;
- float datum=level>1.5?level:0.;
+ bool poolView=abs(cameraPosition.x-${pool.x})<5. && abs(cameraPosition.z-${pool.z}.)<3.6;
+ float datum=poolView && level>.3?level:0.;
  for(int j=0;j<steps;j++){
     float travel=spacing*(.5+float(j));
     vec3 pt=cameraPosition+ray*travel;

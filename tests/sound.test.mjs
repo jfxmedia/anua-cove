@@ -3,7 +3,8 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { barriers, bearing, gate, sampleBand, streamPower } from '../src/sound-field.js'
 import { soundScene } from '../src/sound-scene.js'
-import { falls, landing, pool } from '../src/jungle-creek.js'
+import { creekPath, falls, landing, pool } from '../src/jungle-creek.js'
+import { section } from '../src/spring-layout.js'
 import { soundSettings } from '../src/sound.js'
 import { banks } from '../src/sound-mixer.js'
 import { clips } from '../src/sound-clips.js'
@@ -60,7 +61,7 @@ test('creek mouth quiets under reversed flow and dry probes go silent', () => {
   assert.equal(streamPower(water, point), 0)
 })
 
-function scene() {
+function scene(spring = { index: () => -1 }) {
   const cues = [],
     loops = {},
     pans = {},
@@ -69,7 +70,7 @@ function scene() {
   const view = {
     camera: { position: p },
     colliders: [],
-    swash: { cells: [], spring: { index: () => -1 }, level: () => 0, sample: () => 1 },
+    swash: { cells: [], spring, level: () => 0, sample: () => 1 },
     water: { wash: { ledges: [] }, wavelets: { wake: { pose: { strength: 0.7 } } } },
   }
   const bus = {
@@ -84,15 +85,36 @@ function scene() {
   return { p, cues, loops, pans, under, audio: soundScene(view, p, bus, 7) }
 }
 
-test('creek voices follow the ford and waterfall without adding loops or leaking back to the sea', () => {
+test('the nearby falls leave the lower bend audible and both positions influence the mix', () => {
+  const spring = {
+    index: (_, z) => z === 8 ? 0 : -1,
+    model: { u: [0], v: [-0.55], depth: [0.18] },
+    shear: [0.08],
+  }
+  const { audio, loops, pans, p } = scene(spring)
+  Object.assign(p, { x: section(8) + 1, z: 8 })
+  audio.update(0, 12)
+  assert(loops.stream1 > 0.15 && pans.stream1 < 0)
+  Object.assign(p, { x: creekPath[0].x, z: creekPath[0].z })
+  audio.update(1, 12)
+  const combined = loops.stream1
+  const pan = pans.stream1
+  spring.model.depth[0] = 0
+  audio.update(2, 12)
+  assert(loops.stream1 > 0 && loops.stream1 < combined)
+  assert(pans.stream1 > pan)
+})
+
+test('creek voices follow the short reach and falls without extra loops or spill at sea', () => {
   const { audio, loops, pans, p } = scene()
   audio.update(0, 12)
   const ids = Object.keys(loops)
   assert.equal(ids.length, 14)
-  Object.assign(p, { x: 19, z: 35 })
+  const bend = creekPath.find((b) => b.s >= 3)
+  Object.assign(p, { x: bend.x - 1, z: bend.z })
   audio.update(1, 12)
   assert(loops.stream0 > 0.05 && pans.stream0 > 0)
-  p.x = 21
+  p.x = bend.x + 1
   audio.update(2, 12)
   assert(loops.stream0 > 0.05 && pans.stream0 < 0)
   Object.assign(p, { x: pool.x, z: pool.z, y: falls.y + 0.2 })
@@ -103,6 +125,7 @@ test('creek voices follow the ford and waterfall without adding loops or leaking
   audio.update(4, 12)
   assert(pans.stream1 < 0)
   p.x = landing
+  p.z = falls.z
   audio.update(5, 12)
   assert(loops.stream1 > distant && Math.abs(pans.stream1) < 0.01)
   Object.assign(p, { x: 0, z: -5 })

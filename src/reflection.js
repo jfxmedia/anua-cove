@@ -1,4 +1,4 @@
-import { creekAt } from './jungle-creek.js'
+import { creekAt, falls } from './jungle-creek.js'
 import * as T from 'three'
 import { channelWeight, ease, head, hollow } from './spring-layout.js'
 import { islandLayout } from './probe-layout.js'
@@ -155,7 +155,10 @@ export function mirrorVisibility(create) {
   let pose
   // The depth hint only rules out receivers below 1.5 m. Do not use it
   // if an elevated reach could be in view, including from the ridge.
-  const upper = new T.Box3(new T.Vector3(7, 1.45, 23), new T.Vector3(47, 6.65, 66))
+  const upper = new T.Box3(
+    new T.Vector3(falls.x - 1, 1.45, falls.z - 2),
+    new T.Vector3(falls.x + 2, falls.y + falls.drop + .5, falls.z + 2),
+  )
   const frustum = new T.Frustum(), matrix = new T.Matrix4()
   function aboveCreek(camera) {
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)

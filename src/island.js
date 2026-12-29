@@ -22,7 +22,7 @@ export const leePalms = [
   [4.7, 56.2, 8.8, -1.8, 3.1, 4.4],
   [6.9, 55.6, 7.1, 2, 3.4, 4.1],
   [13.4, 58, 6.6, 2.3, 1.3, 3.6],
-  [24.88, 55.33, 9.5, -1.7, 2.9, 4.6],
+  [22.5, 56, 9.5, -1.7, 2.9, 4.6],
   [27, 53, 7.3, 3.4, 1, 4.2],
   [33.8, 48, 6.8, 2.2, 1.5, 3.4],
   [35.7, 37, 10, 1.5, 2, 4.5],
@@ -63,7 +63,8 @@ const trailMats = [
 // ground. Keep these out of gap() so planting them never rerolls the forest.
 // The last column counts young suckers in addition to mother and daughter.
 export const mats = [
-  ...trailMats,
+  // Leave room for the daughter stem beside each relocated mother.
+  ...trailMats.map(([id, x, z, ...rest]) => [id, ...bankSite(x, z, 1.5), ...rest]),
   [1, -31, 51, 3.26, -0.57, 0.58, true, 3],
   [1, -27, 47, 2.93, 1.77, 0.42, false, 1],
   [0, -34, 24, 2.08, 2.84, 0.34, false, 2],

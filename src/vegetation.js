@@ -1,3 +1,4 @@
+import { creekPlants } from './creek-banks.js'
 import { bankSite } from './creek-site.js'
 import { plantSize } from './fronds.js'
 import { Float32BufferAttribute } from 'three'
@@ -22,8 +23,9 @@ export function palms(env, trees, rand, trunks, limbs) {
   const stem = material('bark', ['LOCAL_COLOR', 'DOUBLE', 'BARK', 'COCONUT'])
   const leaf = material('frond', ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'FROND'])
   const chunks = new Map()
-  for (const [x, z, H, lx, lz, R] of trees) {
-    const near = abs(x) < 12 && z < 19,
+  for (const palm of trees) {
+    const [x, z, H, lx, lz, R] = palm
+    const near = abs(palm.survey?.x ?? x) < 12 && (palm.survey?.z ?? z) < 19,
       base = land(x, z) - 0.17
     if (x < 48) swash.brush(x, z, 0.75, 0.75, 0, 0.88)
     const key = Math.floor((x + 7) / 14) + '/' + Math.floor((z + 7) / 15)
@@ -39,17 +41,10 @@ export function palms(env, trees, rand, trunks, limbs) {
     const chest = Math.min(1, 1.57 / H)
     const curve = (t) => t * t * (2.32 - 1.32 * t)
     const lean = curve(chest)
-    colliders.push(
-      trunk(
-        x,
-        z,
-        lx * lean + sin(chest * PI) * drift,
-        lz * lean,
-        0.191 * (0.72 + H * 0.038),
-        base + H,
-        'palm',
-      ),
-    )
+    const dx = lx * lean + sin(chest * PI) * drift, dz = lz * lean
+    const collider = trunk(x, z, dx, dz, 0.191 * (0.72 + H * 0.038), base + H, 'palm')
+    if (palm.survey) collider.survey = { x: palm.survey.x + dx / 2, z: palm.survey.z + dz / 2 }
+    colliders.push(collider)
     // At head height the strongly leaning coconuts have already
     // curved clear of their chest-height footprint. Follow the bark
     // through the upper reach of a jump, leaving room to walk under it.
@@ -248,5 +243,6 @@ export function plant(env, trees) {
   // limbs only after that layout is fixed so no planted meshes move.
   colliders.push(...limbs)
   bananas(env)
+  creekPlants(env)
   return { ...thicket(env, hosts), ...epiphytes(env, hosts, trunks), ...forestFloor(env, hosts) }
 }

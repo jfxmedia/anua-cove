@@ -218,16 +218,18 @@ export function soundScene({ swash, water, colliders, camera }, p, bus, seed) {
     )
   }
 
-  function bed(id, bank, x, z, h, level, reach, cutoff, width, pitch, offset, spread = 0) {
+  function source(x, z, h, level, reach, cutoff, width, spread = 0) {
     const direct = level * falloff(hypot(x - p.x, z - p.z), reach)
-    if (direct < 0.007) {
-      bus.loop(id, bank, 0, 0, cutoff, pitch, offset)
-      return
-    }
+    if (direct < 0.007) return { gain: 0, pan: 0, hz: cutoff }
     const r = bearing(p, x, z, h, rocks)
     const gain = direct * (1 - 0.37 * r.block)
     const hz = (cutoff * (1 - 0.74 * r.block) * (0.78 + 0.22 * r.facing)) / (1 + 0.04 * r.d)
-    bus.loop(id, bank, gain, r.pan * width + spread, max(480, hz), pitch, offset)
+    return { gain, pan: r.pan * width + spread, hz: max(480, hz) }
+  }
+
+  function bed(id, bank, x, z, h, level, reach, cutoff, width, pitch, offset, spread) {
+    const { gain, pan, hz } = source(x, z, h, level, reach, cutoff, width, spread)
+    bus.loop(id, bank, gain, pan, hz, pitch, offset)
   }
 
   function update(t, hour) {
@@ -342,17 +344,9 @@ export function soundScene({ swash, water, colliders, camera }, p, bus, seed) {
       )
     }
     for (const [i, s] of streams.entries()) {
-      // At this distance both anchors are below the mixer's audible
-      // threshold. Reuse the bend's creek loop at the falling jets' foot.
-      if (i === 1 && hypot(p.x - landing, p.z - falls.z) < 32) {
-        bed('stream1', 'creek', landing, falls.z, falls.y, 0.33, 3.75, 11600, 0.74, 0.943, 7.3)
-        continue
-      }
       const power = streamPower(swash.spring, s)
       const upstream = i === 0 && p.z > s.z ? upperCreek(p, s, power) : null
-      bed(
-        'stream' + i,
-        'creek',
+      const voice = source(
         upstream?.x ?? s.x,
         upstream?.z ?? s.z,
         upstream?.h ?? 0.28,
@@ -360,9 +354,20 @@ export function soundScene({ swash, water, colliders, camera }, p, bus, seed) {
         3.35,
         11900,
         0.82,
-        0.88 + i * 0.063,
-        i * 7.3,
       )
+      if (i === 1) {
+        // The falls and the lower bend now overlap. Screen each position
+        // separately, then share a loop in proportion to received power.
+        const d = hypot(p.x - landing, p.z - falls.z)
+        const jets = source(landing, falls.z, falls.y, 0.33 * smooth(21, 13, d), 3.75, 11600, 0.74)
+        if (jets.gain > 0) {
+          voice.gain = hypot(voice.gain, jets.gain)
+          const share = (jets.gain / voice.gain) ** 2
+          voice.pan += share * (jets.pan - voice.pan)
+          voice.hz += share * (jets.hz - voice.hz)
+        }
+      }
+      bus.loop('stream' + i, 'creek', voice.gain, voice.pan, voice.hz, 0.88 + i * 0.063, i * 7.3)
     }
     const gust = 0.9 + 0.1 * sin(0.93 * p.x + 0.49 * p.z - 1.87 * t)
     const day = smooth(5.4, 6.7, hour) * smooth(18.75, 17.45, hour)

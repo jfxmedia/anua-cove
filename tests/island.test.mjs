@@ -7,6 +7,7 @@ import { assets, geology, scenery } from '../src/geometry.js'
 import { plant } from '../src/vegetation.js'
 import { groundCover } from '../src/understory.js'
 import { land, crossing, placements, islandSurvey, forestSurvey } from '../src/coast.js'
+import { creekAt } from '../src/jungle-creek.js'
 import { BrushField } from '../src/brush.js'
 import { indexObstacles, nearby } from '../src/collisions.js'
 import { Walker, resolve } from '../src/physics.js'
@@ -29,7 +30,7 @@ test('original planting survey, raised interior, and the eastern land bridge', (
       const h = land(x, z)
       if (z === -36 || (z === 70 && x < 7)) assert(h < 0)
       if (z > 20) assert(h < (x <= -28 ? 3.55 : 7.5))
-      if (z > 24 && z < 53 && Math.abs(x) < 35) assert(h > 0.28)
+      if (z > 24 && z < 53 && Math.abs(x) < 35) assert(h > 0.28 || creekAt(x, z)?.bank < 0)
     }
   }
 })

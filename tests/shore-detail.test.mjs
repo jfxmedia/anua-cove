@@ -4,6 +4,7 @@ import * as T from 'three'
 import { grid as seaGrid } from '../src/geometry.js'
 import { seaAxes, waterTile, seaColumn, seaGrid as directSeaGrid, seaImpacts } from '../src/water.js'
 import { land, inset } from '../src/coast.js'
+import { pool } from '../src/jungle-creek.js'
 import { shoreHeightCache, shoreWindowMotion } from '../src/shore-window.js'
 import { shoreMesh } from '../src/shore-mesh.js'
 import { StoneProfile } from '../src/rock-contact.js'
@@ -126,6 +127,7 @@ test('the local solve tracks real water from the berm on opposing shores and sle
   assert.equal(roaming.bounds.left + shoreWindow.width, -11.25)
   for (const p of [
     { x: 0, z: 30 },
+    pool, // The submerged bed crosses zero only within fresh water.
     { x: 0, z: 0 },
     { x: 60, z: 50 },
     { x: 600, z: 120 },

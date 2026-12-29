@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { creekAt, creekPath, falls, pool, landing } from '../src/jungle-creek.js'
+import { creekAt, creekPath, falls, pool, landing, fallsView } from '../src/jungle-creek.js'
 import { creekWater, creekRows, creekTop } from '../src/creek-water.js'
 import { land } from '../src/coast.js'
 import { Walker } from '../src/physics.js'
@@ -16,8 +16,16 @@ function setup() {
 test('a continuously wet, winding creek reaches a deep jungle pool on both meshes', () => {
   const { field } = setup()
   const end = creekPath.at(-1)
-  assert.ok(end.s > 89 && end.s < 98 && end.x > creekPath[0].x + 30)
-  assert.ok(end.s > 1.5 * Math.hypot(end.x - creekPath[0].x, end.z - creekPath[0].z))
+  // Measure to the spring beneath the slab, including the crossing of
+  // the pool. The old highland sites should be dry forest again.
+  const length = end.s + Math.hypot(falls.x - end.x, falls.z - end.z) + 1.6
+  assert.ok(Math.abs(length - 50 * .3048) < .03)
+  assert.ok(end.x > creekPath[0].x && end.s > Math.hypot(end.x - creekPath[0].x, end.z - creekPath[0].z))
+  for (const [x, z] of [[17.9, 39], [38.4, 60], [44, 60]]) {
+    assert.equal(creekAt(x, z), null)
+    assert.equal(field.level(x, z, 0), 0)
+    assert.ok(land(x, z) > 0)
+  }
   const grids = [seaAxes(false), seaAxes(true)]
   let last = 0
   for (const { x, z, level } of creekPath) {
@@ -65,13 +73,14 @@ test('pool disturbances propagate out from the jets, independent of display rate
 test('wade in, swim across the pool and step out through the shallows', () => {
   const { field } = setup()
   const p = new Walker([], () => {}, () => {}, (x, z) => field.level(x, z, 0))
-  Object.assign(p, { x: 33.08, z: 59.78, y: land(33.08, 59.78) + 1.62, yaw: -Math.PI / 2 })
+  const [x, z, yaw] = fallsView
+  Object.assign(p, { x, z, y: land(x, z) + 1.62, yaw })
   function walk(n) {
     for (let i = 0; i < n; i++) p.move({ forward: 1, side: 0 }, 1 / 60, i / 60)
   }
-  walk(300)
-  assert.ok(p.swimming && p.depth > 2 && p.x > 38 && p.currentX < 0)
+  walk(230)
+  assert.ok(p.swimming && p.depth > 2 && p.x > pool.x - .5 && p.currentX < 0)
   p.yaw = Math.PI / 2
-  walk(330)
-  assert.ok(!p.swimming && p.depth < .6 && p.x < 34)
+  walk(260)
+  assert.ok(!p.swimming && p.depth < .6 && p.x < x + .65)
 })
