@@ -258,6 +258,15 @@
                 <label for="renderScale">Render resolution</label>
                 <select id="renderScale"></select>
               </div>
+              <div class="row pixels" hidden>
+                <label for="reconstructionProfile">Reconstruction</label>
+                <select id="reconstructionProfile" aria-describedby="profileInfo" disabled>
+                  <option value="advanced">Advanced</option>
+                  <option value="linear">Linear light</option>
+                  <option value="classic">Classic</option>
+                </select>
+              </div>
+              <small id="profileInfo" hidden></small>
               <div class="row pixels">
                 <label for="effectScale">Effect resolution</label>
                 <select id="effectScale" title="Reflections, contact lighting and underwater sunlight">

@@ -12,29 +12,56 @@ vec2 driftPixels(vec3 point,vec3 offset){
 }
 `
 
-// Keep leaf alpha above the contact-light discriminator (.84). 216 is
-// stationary, 217..248 are four speeds in eight directions, 255 rejects.
+// Keep leaf motion above the contact-light cutoff (.84). Preserve the
+// original 32 offsets and spend the last six codes on slow-moving leaves.
+// Choose the nearest vector by projection on each candidate direction.
+// For a unit axis d and radius r, minimizing |v-r*d|² is equivalent to
+// maximizing r*(dot(v,d)-r/2). No angular functions or random dither.
 export const leafMotionGLSL = `
 varying vec3 leafDrift;
 float leafByte(){
  vec2 v=leafDrift.xy;
- float r=length(v);
- if(leafDrift.z<.999||r>4.)return 1.;
- if(r<.072)return 216./255.;
+ if(leafDrift.z<.999||dot(v,v)>16.)return 1.;
  vec2 a=abs(v);
- float axis=a.y<.414214*a.x?0.:(a.x<.414214*a.y?2.:1.);
+ float slow=max(a.x,.5*a.x+.8660254*a.y);
+ if(slow<.0325)return 216./255.;
+ float along=max(max(a.x,a.y),.7071068*(a.x+a.y));
+ if(.065*(slow-.0325)>.16*(along-.08)){
+   float axis=a.y<.5773503*a.x?0.:1.;
+   if(v.x<0.)axis=3.-axis;
+   if(v.y<0.&&axis>0.)axis=6.-axis;
+   return (249.+axis)/255.;
+ }
+ float axis=a.y<.41421356*a.x?0.:(a.x<.41421356*a.y?2.:1.);
  if(v.x<0.)axis=4.-axis;
  if(v.y<0.&&axis>0.)axis=8.-axis;
- float level=r<.31?0.:(r<.8?1.:(r<2.?2.:3.));
+ float level=along<.33?0.:(along<.875?1.:(along<2.125?2.:3.));
  return (217.+8.*level+axis)/255.;
 }
 `
 
-// The sea writes opaque color. Its alpha byte can hold two signed square-
-// root encoded offsets. Zero belongs to dry scenery, 255 to reactive fluid.
-// Independent coverage from stencil prevents a spray blend forging a code.
+export const leafDriftWGSL = `
+fn leafDrift(k:u32)->vec2f {
+  if(k<=216u||k>=255u){return vec2f(0.);}
+  if(k>=249u){
+    let slow=array<vec2f,6>(vec2f(1,0),vec2f(.5,.8660254),vec2f(-.5,.8660254),
+                           vec2f(-1,0),vec2f(-.5,-.8660254),vec2f(.5,-.8660254));
+    return slow[k-249u]*.065;
+  }
+  let n=k-217u;
+  let dirs=array<vec2f,8>(vec2f(1,0),vec2f(.7071068,.7071068),vec2f(0,1),vec2f(-.7071068,.7071068),
+                         vec2f(-1,0),vec2f(-.7071068,-.7071068),vec2f(0,-1),vec2f(.7071068,-.7071068));
+  return dirs[n%8u]*vec4f(.16,.5,1.25,3.)[n/8u];
+}
+`
+
+// The sea writes opaque color. 1..225 encode a pair of signed square-root
+// offsets. Code 226 requests static bed depth and zero surface drift. Zero
+// belongs to dry scenery, 255 to reactive fluid. A separate stencil keeps a
+// spray blend from forging a code.
 export const waterMotionGLSL = surfaceMotionGLSL + `
-float waterByte(vec3 point,vec2 velocity,float rise,vec2 slope){
+float waterByte(bool bed,vec3 point,vec2 velocity,float rise,vec2 slope){
+ if(bed)return 226./255.;
  float vertical=rise+dot(slope,velocity);
  vec2 v=driftPixels(point,-trackFrame.w*vec3(velocity.x,vertical,velocity.y));
  if(max(abs(v.x),abs(v.y))>4.9)return 1.;

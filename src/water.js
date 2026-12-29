@@ -806,6 +806,7 @@ void main(){
  vec3 transmitted=water*(1.-reflectance);
  water=transmitted+refl*reflectance;
  // Carry the fine glints with the same moving cells along the rock.
+ vec3 sunGlint=vec3(0.);
  if(vis>0.){
    vec2 glintSlope=.069*sparkle+.068*jet*(microFilm.rb-vec2(.51,.56));
    vec3 facets=normalize(n+vec3(glintSlope.x,0.,glintSlope.y));
@@ -820,7 +821,27 @@ void main(){
    float fres=.0204+.9796*pow(1.-sat(dot(view,H)),5.);
    float pin=min(15.,exp(-angular/var)*fres/(25.1327*var*grazing));
    pin*=smoothstep(.015,.24,dot(facets,sun))*smoothstep(.008,.092,column);
-   water+=direct*vis*(.48*glint+.64*pin)*(1.-.62*breaking)*(1.-.67*brokenLight);
+   sunGlint=direct*vis*(.48*glint+.64*pin)*(1.-.62*breaking)*(1.-.67*brokenLight);
+   water+=sunGlint;
+ }
+ // A reflected cloud and the sun disc can move independently of the
+ // current. Reject dominant reflected light using the actual linear
+ // contributions, including bright glints at low Fresnel reflectance.
+ // In shallow clear windows the scene lookup follows the stationary bed.
+ // The resolver separately verifies the underlying geometry and its depth.
+ bool trackWater=trackFrame.x>0. && ink==0. && reflectance<.55 &&
+    thickness>.035 && column>.025 && breaking<.045 && collision<.04 &&
+    stirred<.025 && rings<.02 && excitation<.001 &&
+    lifted<.045 && silt<.045 && aerated<.055;
+ bool trackBed=false;
+ if(trackWater){
+   vec3 luma=vec3(.2126,.7152,.0722);
+   float total=max(.0001,dot(water,luma));
+   float specular=dot(sunGlint,luma);
+   float reflectedLight=specular+reflectance*dot(refl,luma);
+   trackWater=specular<.09*total && reflectedLight<.52*total;
+   float bedLightShare=dot(bottom*trans,luma)*(1.-reflectance)*(1.-haze);
+   trackBed=optical<.65 && bedLightShare>.68*total;
  }
  // Skip the drifting films outside the widest rim, contact and collar
  // when no current, wake or impact can supply surface air.
@@ -829,8 +850,7 @@ void main(){
     pool==0. && channel==0. && history.g==0. && breaking==0. && collision==0. &&
     cap==0. && stirred==0. && rings==0. && (live==0. || scatter.z<=.001) && excitation<=.001){
    gl_FragColor=finishWater(water*(1.-.42*faceWindow),here);
-   if(trackFrame.x>0. && ink==0. && reflectance<.55)
-     gl_FragColor.a=waterByte(pos,velocity,pulse.y,gradient);
+   if(trackWater)gl_FragColor.a=waterByte(trackBed,pos,velocity,pulse.y,gradient);
    gl_FragColor.rgb=meshTint(gl_FragColor.rgb,ink);
    return;
  }
@@ -1166,8 +1186,7 @@ void main(){
  if(clearColumn){
    water*=1.-(.42-.21*intact)*faceWindow;
    gl_FragColor=finishWater(water,here);
-   if(trackFrame.x>0. && ink==0. && reflectance<.55)
-     gl_FragColor.a=waterByte(pos,velocity,pulse.y,gradient);
+   if(trackWater)gl_FragColor.a=waterByte(trackBed,pos,velocity,pulse.y,gradient);
    gl_FragColor.rgb=meshTint(gl_FragColor.rgb,ink);
    return;
  }
@@ -1377,10 +1396,8 @@ void main(){
  gl_FragColor=finishWater(water,here);
  // Only a stable, wet column can carry history. The old film and the new
  // swash front can travel in opposite directions over the very same bed.
- if(trackFrame.x>0. && ink==0. && reflectance<.55 && thickness>.035 && column>.025 &&
-    foam<.025 && bridge<.02 && wallAlpha<.02 && rimAlpha<.02 && pocketAlpha<.02 &&
-    breaking<.045 && collision<.04 && stirred<.025 && rings<.02 && excitation<.001 && sheet>.98)
-   gl_FragColor.a=waterByte(pos,velocity,pulse.y,gradient);
+ if(trackWater && foam<.025 && bridge<.02 && cover<.02 && sheet>.98)
+   gl_FragColor.a=waterByte(trackBed,pos,velocity,pulse.y,gradient);
  gl_FragColor.rgb=meshTint(gl_FragColor.rgb,ink);
  #endif
 }`
