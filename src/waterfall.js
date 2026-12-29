@@ -3,6 +3,7 @@ import { waterShelterGLSL } from './reflection.js'
 import { sprayLightGLSL } from './spray-light.js'
 import { first } from './atmosphere.js'
 import { sheetReliefGLSL } from './foam-relief.js'
+import { fallsObstacles } from './cascade-contact.js'
 import { cascadeFlow, rate } from './cascade.js'
 import { pool } from './jungle-creek.js'
 import { columns, cascadeSkin } from './cascade-skin.js'
@@ -155,13 +156,14 @@ export function waterfall(scene, params, flow) {
   // The paused camera can reach a dormant creek while the player stays
   // on the beach. Build one frozen sample without advancing the live flow
   // or injecting any impacts into the player's water, spray or audio.
-  function inspect(t, lens, enabled, foam) {
+  function inspect(t, lens, enabled, foam, player) {
     if (geometry.drawRange.count || (lens.x - pool.x) ** 2 + (lens.z - pool.z) ** 2 > 16 ** 2) return
     const sample = cascadeFlow(flow.seed)
     const end = Math.floor(t * rate)
     const rest = (x, z, y) => y
     const ignore = () => {}
-    for (let i = end - 8; i <= end; i++) sample.advance(i, rest, ignore)
+    const bodies = player ? fallsObstacles(player) : []
+    for (let i = end - 8; i <= end; i++) sample.advance(i, rest, ignore, bodies)
     update(t, sample, enabled)
     foam.step(t, lens, enabled, sample)
   }

@@ -136,7 +136,14 @@ export function createView(
   dome.layers.enable(2)
   world.add(dome)
   const stone = new T.Mesh(loaded.meshes.pebble, env.material('pebble', ['DOUBLE']))
-  stone.scale.set(0.127, 0.21, 0.115)
+  stone.name = 'Thrown stone'
+  const pebbleScale = new T.Vector3(.127, .21, .115)
+  if (!stone.geometry.boundingBox) stone.geometry.computeBoundingBox()
+  const rockSize = stone.geometry.boundingBox.getSize(new T.Vector3())
+  const rockCenter = stone.geometry.boundingBox.getCenter(new T.Vector3())
+  const offset = new T.Vector3()
+  let lodged
+  stone.scale.copy(pebbleScale)
   stone.visible = false
   world.add(stone)
   const chase = followCamera(camera, u)
@@ -284,10 +291,20 @@ export function createView(
     prepared = null,
   ) {
     renderer.info.reset()
-    stone.visible = !!pebble
-    if (pebble) {
-      stone.position.copy(pebble)
-      stone.rotation.set(time * 11, time * 6, time * 10)
+    const rock = pebble || player.lodgedStone
+    if (lodged !== player.lodgedStone) {
+      oldReflection = -10
+      lodged = player.lodgedStone
+    }
+    stone.visible = !!rock
+    if (rock) {
+      stone.position.copy(rock)
+      if (pebble) stone.rotation.set(time * 11, time * 6, time * 10)
+      else stone.rotation.set(0, 0, 0)
+      if (rock.radius) {
+        stone.scale.setScalar(2 * rock.radius).divide(rockSize)
+        stone.position.sub(offset.copy(rockCenter).multiply(stone.scale).applyQuaternion(stone.quaternion))
+      } else stone.scale.copy(pebbleScale)
     }
     u.t.value = time
     const wave = manualWave(time)
@@ -314,7 +331,7 @@ export function createView(
     let show
     if (flight) {
       // The skeleton is already posed, even when hidden in first person.
-      water.inspectFalls(time, flight)
+      water.inspectFalls(time, flight, player)
       camera.position.copy(flight)
       camera.rotation.set(flight.pitch, flight.yaw, 0, 'YXZ')
       if (camera.zoom !== 1) {

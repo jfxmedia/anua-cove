@@ -2,10 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Scene } from 'three'
 import { cascadeFoam } from '../src/cascade-foam.js'
-import { rate } from '../src/cascade.js'
+import { cascadeFlow, rate } from '../src/cascade.js'
 import { land } from '../src/coast.js'
 import { creekRows, creekWater } from '../src/creek-water.js'
-import { ledgeWall } from '../src/falls-rock.js'
+import { ledgeWall, ledgeHeight } from '../src/falls-rock.js'
 import { falls, landing, pool } from '../src/jungle-creek.js'
 import { compile } from '../tools/gpu-shaders.mjs'
 
@@ -99,6 +99,84 @@ test('bounded impact history drains in calm water and resets on cuts or a layer 
   burst(30001)
   reset()
   assert.equal(stats.surface + stats.attached + stats.submerged + stats.dives + stats.returns, 0)
+})
+
+test('an inserted rock redirects old foam, accumulates new foam and releases it when removed', () => {
+  const rock = { id: 'rock', x: 14.405, y: 1.247, z: 21.967, rx: .15, ry: .15, rz: .15 }
+  const cascade = cascadeFlow(), level = () => falls.y
+  const { step, surface, stats } = cascadeFoam(new Scene(), new Scene(), {}, { cascade, level })
+  let attached = 0
+  for (let i = 0; i <= 2 * rate; i++) {
+    const blocked = i >= 30 && i < 2 * rate
+    cascade.advance(i, level, () => {}, blocked ? [rock] : [])
+    step(i / rate, pool, true)
+    if (!blocked) assert.equal(stats.clinging, 0)
+    else {
+      attached += stats.clinging
+      const a = surface.geometry.attributes.parcel
+      for (let j = 0; j < surface.geometry.instanceCount; j += 4) {
+        const r = Math.hypot(a.getX(j) - rock.x, a.getY(j) - rock.y, a.getZ(j) - rock.z)
+        assert(r >= rock.rx - .001)
+      }
+    }
+  }
+  assert(attached > 0 && stats.surface > 0)
+})
+
+function obstacleStrike(x, y, nx, ny) {
+  const rock = { id: 1, x, y, z: falls.z, rx: .15, ry: .125, rz: .2 }
+  const hit = {
+    i: 0, stage: 2, obstacle: { ...rock }, nx, ny, nz: 0, speed: 3,
+    x: x + nx * rock.rx, y: y + ny * rock.ry, z: rock.z,
+    vx: -1, vy: -3, vz: .1, volume: .002, rough: 1,
+  }
+  const cascade = { tick: 0, strikes: [hit], obstacles: [rock] }
+  const { step, stats, surface } = cascadeFoam(new Scene(), new Scene(), {}, {
+    cascade, level: () => falls.y,
+  })
+  const a = surface.geometry.attributes.parcel
+  function sample(tick) {
+    cascade.tick = tick
+    step(tick / rate, pool, true)
+    assert.equal(stats.surface, 1)
+    return { x: a.getX(0), y: a.getY(0), z: a.getZ(0), ...stats }
+  }
+  return { sample, cascade, rock }
+}
+
+test('a wet patch rides the same moving rock, then falls onto a shelf when it is removed', () => {
+  const { sample, cascade, rock } = obstacleStrike(14.38, 1.38, 0, 1)
+  const first = sample(0)
+  assert.equal(first.clinging, 1)
+  assert(first.y > rock.y + rock.ry && first.y < rock.y + rock.ry + .015)
+  cascade.obstacles = [{ ...rock, z: rock.z + .15 }]
+  const second = sample(2)
+  assert(Math.abs(second.z - first.z - .15) < .015)
+  assert.equal(second.clinging, 1)
+  // Replacing the obstacle at another position must not carry this patch.
+  cascade.obstacles = [{ ...rock, id: 2 }]
+  const loose = sample(3)
+  assert.equal(loose.clinging, 0)
+  assert(loose.z > rock.z + .15 && loose.y < second.y)
+  const next = sample(4), after = sample(5)
+  assert(Math.abs((after.y - 2 * next.y + loose.y) * rate ** 2 + 9.81) < .01)
+  sample(13)
+  const landed = sample(21)
+  const top = ledgeHeight(1, landed.x, landed.z)
+  assert(landed.y >= top && landed.y <= top + .035)
+})
+
+test('foam slides around a stationary stone and only enters the pool after falling clear', () => {
+  const { sample, rock } = obstacleStrike(landing, .85, -1, 0)
+  const first = sample(0), side = sample(2)
+  assert(first.clinging && side.clinging)
+  assert(side.x > first.x && side.y < first.y)
+  const below = sample(10)
+  assert(!below.clinging && below.y < rock.y - rock.ry && below.y > falls.y)
+  const landed = sample(18)
+  assert.equal(landed.y, falls.y)
+  assert.equal(landed.dives, 0)
+  assert.equal(landed.attached, 0)
 })
 
 test('instanced shells compile for the water pass and submerged air samples no attached depth', () => {

@@ -10,7 +10,7 @@ import { rippleLookups } from './material-arrays.js'
 import { waterShelterGLSL } from './reflection.js'
 import { sprayLightGLSL } from './spray-light.js'
 
-const { abs, min, max, cos, sin } = Math
+const { abs, min, max, cos, sin, hypot } = Math
 const capacity = 320, dt = 1 / rate
 const vertex = waterShelterGLSL + `
 attribute vec4 parcel,shape;
@@ -108,13 +108,13 @@ function batch(scene, uniforms, submerged) {
 export function cascadeFoam(world, waterScene, params, creek) {
   const foam = batch(waterScene, params, false), air = batch(world, params, true)
   const live = [], jets = []
-  const stats = { surface: 0, attached: 0, submerged: 0, dives: 0, returns: 0 }
+  const stats = { surface: 0, attached: 0, clinging: 0, submerged: 0, dives: 0, returns: 0 }
   let last
 
   function reset() {
     last = undefined
     live.length = jets.length = 0
-    stats.surface = stats.attached = stats.submerged = stats.dives = stats.returns = 0
+    stats.surface = stats.attached = stats.clinging = stats.submerged = stats.dives = stats.returns = 0
     foam.publish()
     air.publish()
   }
@@ -122,8 +122,10 @@ export function cascadeFoam(world, waterScene, params, creek) {
   // Air production follows the incoming normal momentum. A broken,
   // corrugated jet carries more pockets than a smooth stream.
   function strike(e, random) {
-    const poolHit = e.stage === 2
-    const impulse = e.volume * max(0, -e.vy) * (.45 + e.rough)
+    // A midair collision on the last descent is still above the pool.
+    const obstacle = e.obstacle
+    const poolHit = !obstacle && e.stage === 2
+    const impulse = e.volume * max(0, obstacle ? e.speed : -e.vy) * (.45 + e.rough)
     if (poolHit) jets.push(e)
     if (random() >= impulse * 205 || live.length >= capacity) return
     const a = 2 * Math.PI * random()
@@ -134,7 +136,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
     const seed = random()
     const x = e.x + .034 * cos(a), z = e.z + .034 * sin(a)
     const current = poolHit && creekAt(x, z)
-    live.push({
+    const p = {
       stage: e.stage, x, y: e.y, z, seed, a,
       vx: (poolHit ? .16 : .55) * e.vx + speed * cos(a),
       vz: .42 * e.vz + speed * sin(a),
@@ -144,7 +146,119 @@ export function cascadeFoam(world, waterScene, params, creek) {
       r: (.018 + .031 * random()) * (.84 + .27 * e.rough),
       age: 0, emerged: 0, spin: 0, life: poolHit ? 1.25 + 1.15 * random() : .46 + .61 * random(),
       attached: false, depth: 0, down: 0, pressure: 0, bend: 0,
-    })
+    }
+    if (obstacle) {
+      // Store contact on the unit sphere of the solid, independent of
+      // its translation. Water loses most of its speed at the boundary.
+      p.stage = -1
+      p.obstacle = obstacle
+      p.attached = true
+      p.life += .72
+      const u = e.nx * obstacle.rx, v = e.ny * obstacle.ry, w = e.nz * obstacle.rz
+      const scale = 1 / max(.0001, hypot(u, v, w))
+      p.u = u * scale
+      p.v = v * scale
+      p.w = w * scale
+      p.x = e.x
+      p.z = e.z
+      p.vx *= .57
+      p.vz *= .57
+      p.down = -.22 * e.vy
+    }
+    live.push(p)
+  }
+
+  // Project the draining velocity onto the tangent plane of the wet
+  // ellipsoid. The inverse radii convert its local point to a world normal.
+  function slide(p, body, lag) {
+    const { rx, ry, rz } = body
+    const x = p.u / rx, y = p.v / ry, z = p.w / rz
+    const inv = 1 / hypot(x, y, z)
+    const nx = x * inv, ny = y * inv, nz = z * inv
+    p.down += 9.81 * dt
+    const normal = p.vx * nx - p.down * ny + p.vz * nz
+    const drag = .71 + .12 * p.seed
+    p.vx = (p.vx - normal * nx) * drag
+    p.vz = (p.vz - normal * nz) * drag
+    p.down = (p.down + normal * ny) * drag
+    const u = p.u + dt * p.vx / rx
+    const v = p.v - dt * p.down / ry
+    const w = p.w + dt * p.vz / rz
+    const scale = 1 / hypot(u, v, w)
+    p.u = u * scale
+    p.v = v * scale
+    p.w = w * scale
+    const offset = .16 * p.r
+    p.x = body.x - (body.dx ?? 0) * lag + rx * p.u + offset * nx
+    p.y = body.y - (body.dy ?? 0) * lag + ry * p.v + offset * ny
+    p.z = body.z - (body.dz ?? 0) * lag + rz * p.w + offset * nz
+    p.bend = abs(nx)
+    // Surface adhesion fails around the underside. Keep the tangential
+    // velocity as the foam leaves the solid and falls to the next surface.
+    p.attached = ny > -.14 - .26 * p.seed
+  }
+
+  function drain(p, obstacles, lag) {
+    let body
+    if (p.attached) {
+      for (const candidate of obstacles) {
+        if (candidate === p.obstacle || (candidate.id != null && candidate.id === p.obstacle.id)) {
+          body = candidate
+          break
+        }
+      }
+    }
+    if (body) slide(p, body, lag)
+    else {
+      p.attached = false
+      p.bend *= .8
+      p.x += p.vx * dt
+      p.z += p.vz * dt
+      p.y -= dt * (p.down + 4.905 * dt)
+      p.down += 9.81 * dt
+    }
+    // Test the actual receiving surface, since an obstacle can deflect
+    // foam past a step or disappear entirely while the water is falling.
+    const { x, y, z } = p
+    for (let stage = 0; stage < 2; stage++) {
+      if (abs(z - falls.z) > 1.21 || x < ledgeFront(stage, z)) continue
+      if (y > ledgeHeight(stage, x, z) + .019) return
+      p.stage = stage
+      break
+    }
+    if (p.stage < 0) {
+      if (y > creek.level(x, z, falls.y)) return
+      p.stage = 2
+      const current = creekAt(x, z)
+      p.currentX = current.vx
+      p.currentZ = current.vz
+      p.bed = max(.02, current.depth - .056)
+    }
+    p.attached = false
+    p.obstacle = null
+    p.down = p.bend = 0
+    if (p.stage < 2) shelf(p)
+  }
+
+  // A stone entering the flow can cover foam emitted a few ticks ago.
+  // Push these patches out to its wet perimeter at their present height.
+  function displace(p, obstacles, lag) {
+    const y = p.stage === 2 ? creek.level(p.x, p.z, falls.y) - p.depth : p.y
+    for (const b of obstacles) {
+      const dx = p.x - b.x + (b.dx ?? 0) * lag
+      if (abs(dx) >= b.rx) continue
+      const dy = (y - b.y + (b.dy ?? 0) * lag) / b.ry
+      if (abs(dy) >= 1) continue
+      const dz = p.z - b.z + (b.dz ?? 0) * lag
+      const rr = (dx / b.rx) ** 2 + (dz / b.rz) ** 2
+      if (rr >= 1 - dy * dy) continue
+      if (rr < 1e-8) p.x -= b.rx * Math.sqrt(1 - dy * dy)
+      else {
+        const scale = Math.sqrt((1 - dy * dy) / rr) - 1
+        p.x += dx * scale
+        p.z += dz * scale
+      }
+    }
   }
 
   function shelf(p) {
@@ -213,7 +327,9 @@ export function cascadeFoam(world, waterScene, params, creek) {
     }
   }
 
-  function advance(tick, start, hits) {
+  function advance(tick, start, { strikes: hits, obstacles = [], tick: end }) {
+    // A display frame can contain several swept obstacle positions.
+    const lag = end - tick
     jets.length = 0
     const random = rng(Math.imul(tick, 0x9e3779b1))
     while (start < hits.length && hits[start].i <= tick) {
@@ -224,6 +340,11 @@ export function cascadeFoam(world, waterScene, params, creek) {
     for (const p of live) {
       p.age += dt
       if (p.age >= p.life) continue
+      if (p.stage < 0) {
+        drain(p, obstacles, lag)
+        live[n++] = p
+        continue
+      }
       const inPool = p.stage === 2
       const drag = inPool ? .035 : .09
       p.vx += (p.currentX - p.vx) * drag
@@ -246,6 +367,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
         if (abs(p.z - falls.z) > .74) continue
         shelf(p)
       }
+      if (obstacles.length) displace(p, obstacles, lag)
       live[n++] = p
     }
     live.length = n
@@ -253,7 +375,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
   }
 
   function publish() {
-    stats.surface = stats.attached = stats.submerged = 0
+    stats.surface = stats.attached = stats.clinging = stats.submerged = 0
     for (const p of live) {
       const { x, z, seed, a, depth } = p
       const y = p.stage === 2 ? creek.level(x, z, falls.y) - depth : p.y
@@ -271,7 +393,10 @@ export function cascadeFoam(world, waterScene, params, creek) {
         air.add(x - span * dx, y - span * .36, z - span * dz, radius * .39, 1, 1, 1, -1)
       } else {
         stats.surface++
-        if (p.attached) stats.attached++
+        if (p.attached) {
+          stats.attached++
+          if (p.obstacle) stats.clinging++
+        }
         // A flattened core and an overlapping shoulder share a neck.
         // Smaller clear domes sit partly embedded in the crown and rim.
         const flatten = min(.31, .36 * p.pressure)
@@ -305,7 +430,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
       last = tick - 8
     }
     let start = 0
-    while (last < tick) start = advance(++last, start, flow.strikes)
+    while (last < tick) start = advance(++last, start, flow)
     publish()
   }
 

@@ -1,3 +1,4 @@
+import { fallsObstacles } from './cascade-contact.js'
 import { creekAt, falls, pool } from './jungle-creek.js'
 import { land, clamp, smooth } from './coast.js'
 import { cascadeFlow, rate } from './cascade.js'
@@ -118,8 +119,8 @@ export function creekWater(atlas, seed) {
     foam[c.t] = min(1, foam[c.t] + .32 * dose)
   }
 
-  function update(tick) {
-    cascade.advance(tick, level, strike)
+  function update(tick, bodies, steps) {
+    cascade.advance(tick, level, strike, bodies, steps)
     let net = 0
     for (const c of cells) {
       const { k, l, r, b, t } = c
@@ -165,7 +166,11 @@ export function creekWater(atlas, seed) {
     if (tick < last || tick - last > 8) reset()
     if (tick === last) return
     last ??= tick - 8
-    while (last < tick) update(++last)
+    const bodies = fallsObstacles(player)
+    while (last < tick) {
+      update(last + 1, bodies, tick - last)
+      last++
+    }
     publish()
   }
   function level(x, z, base) {
