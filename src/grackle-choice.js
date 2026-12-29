@@ -1,0 +1,178 @@
+import { clamp, smooth } from './coast.js'
+import { distance, heading, supportAt } from './grackle-flight.js'
+import { nearestPass } from './grackle-day.js'
+
+// The substrate stores a small unrendered supply of invertebrates/seeds.
+// The bird knows only its prior and the results of its own probes. The
+// actual supply recovers faster than good feeding places are forgotten.
+function potential(p) {
+  return clamp(0.25 + (p.shade ?? 0) * 0.22 + (p.radius ?? 0.8) * 0.18)
+}
+
+export function probe(b, t) {
+  const p = b.patch
+  const prior = potential(p)
+  const previous = b.food.get(p)
+  const stock = previous ? 1 - (1 - previous.stock) * Math.exp((previous.time - t) / 42) : 1
+  const hit = b.search() < prior * stock ? 1 : 0
+  const learned = expectation(b, p, t)
+  const quality = learned + 0.19 * (hit - learned)
+  b.food.set(p, { quality, stock: Math.max(0, stock - 0.37 * hit), time: t })
+  if (hit) {
+    b.hunger = Math.max(0, b.hunger - 0.085)
+    b.events.finds++
+    b.effort = Math.max(0, b.effort - 1.65)
+  } else b.effort += 1
+  return hit
+}
+
+function expectation(b, p, t) {
+  const prior = potential(p)
+  const memory = b.food.get(p)
+  return memory ? prior + (memory.quality - prior) * Math.exp((memory.time - t) / 190) : prior
+}
+
+// A short search is worthwhile after a find. Dry probes and exposure tip
+// the balance towards leaving. The opening gets one visible feeding bout.
+export function givingUp(b, t) {
+  const yieldEstimate = expectation(b, b.patch, t)
+  const exposure = b.day.shade * (1 - (b.patch.shade ?? 0))
+  return b.effort > 5.5 + 8 * yieldEstimate + 2 * b.hunger - 3.5 * exposure - 4 * b.day.dusk
+}
+
+function groundSite(b, p, player, t, caution) {
+  for (let i = 0; i < 4; i++) {
+    const a = b.routes() * Math.PI * 2,
+      r = Math.sqrt(b.routes()) * p.radius
+    const x = p.x + Math.sin(a) * r,
+      z = p.z + Math.cos(a) * r
+    if (!b.ground(x, z, t) || nearestPass({ x, z }, player, 2) < 2.6 + 1.5 * caution) continue
+    const y = b.habitat.bed(x, z)
+    if (y < 0.18 || !b.habitat.clearGround(x + 0.09, z) || !b.habitat.clearGround(x - 0.09, z)) continue
+    return { x, y, z, type: 'sand', patch: p }
+  }
+}
+
+// Compare different uses of the same landscape on one scale. A familiar
+// feeding patch can still be a poor choice if the walker just flushed it.
+export function destinations(b, player, t, reason) {
+  const { roost, shade, dusk, dawn } = b.day
+  const panic = reason === 'escape' || reason === 'divert'
+  const caution = panic ? 1 : Math.max(b.alarm, 1 - smooth(4, 23, t - b.lastScare))
+  const survey = (1 - smooth(3.8, 8.8, b.offGround)) * (1 - 0.48 * smooth(0.74, 1, b.hunger))
+  const options = new Map()
+  const from = b.position
+  function offer(site, goal, value) {
+    const key = site.crown ?? site
+    // Dense crowns don't get more lottery tickets. Rank the best foothold
+    // under each crown, with a small seeded variation between alternatives.
+    if (value > (options.get(key)?.value ?? -Infinity)) options.set(key, { site, goal, value })
+  }
+  function cost(site) {
+    const d = distance(from, site)
+    const outer = smooth(8, 20, Math.hypot(site.x + 4.25, site.z - 2.25))
+    const away = Math.min(14, nearestPass(site, player, 1.5))
+    const travel = (panic ? 0.042 : 0.083) * d + 0.043 * Math.max(0, site.y - from.y)
+    const risk =
+      b.scare && site.type !== 'palm'
+        ? 4 * (1 - smooth(1, 6, distance(site, b.scare))) * (1 - smooth(4, 39, t - b.lastScare))
+        : 0
+    const intercept = site.y < 3 || from.y < 3 ? crossesPlayer(from, site.x, site.z, player) : false
+    // Open ground near the forest boundary offers a better view while
+    // feeding. Give up some visibility for shelter in the heat.
+    const cover = site.patch?.shade ?? site.shade ?? 0
+    const exposure = roost ? 0 : cover * (1.04 - 1.5 * shade) * (1 - caution)
+    return (
+      travel +
+      exposure +
+      outer * (1.22 - 1.55 * caution) +
+      risk +
+      (intercept ? 4 : 0) -
+      caution * 0.22 * away
+    )
+  }
+  for (const site of b.habitat.perches) {
+    const high = site.type === 'palm'
+    if (site === b.site || (site.crown && site.crown === b.site?.crown) || (roost && !high)) continue
+    const d = distance(from, site)
+    if (d < 1.2 || (!high && nearestPass(site, player, 1.6) < (panic ? 3.2 : 2.3))) continue
+    if (reason === 'divert' && (!high || Math.cos(heading(from, site) - b.yaw) < -0.45)) continue
+    // Predict the slope and speed of the wind-bent rib at arrival.
+    const eta = t + 0.35 + Math.max(d / 8, Math.abs(site.y - from.y) / 4)
+    const q = supportAt(site, eta)
+    if (b.level(q.x, q.z, t) > q.y - 0.04 || b.habitat.blocked?.(q.x, q.y + 0.09, q.z)) continue
+    let sway = 0
+    if (site.sample) {
+      const next = site.sample(eta + 0.1)
+      sway = 10 * Math.hypot(q.x - next.x, q.y - next.y, q.z - next.z)
+      if (Math.abs(q.slope) > 0.78) continue
+    }
+    const cover = site.shade ?? 0
+    const recent = 1 - smooth(3, 27, t - (b.visits.get(site) ?? -100))
+    const familiar = site.crown ? 1 - smooth(0, 34, t - (b.crowns.get(site.crown) ?? -100)) : 0
+    const penalty = cost(site) + 1.75 * recent + 3.4 * familiar + sway + 0.38 * Math.abs(q.slope ?? 0)
+    if (roost) {
+      offer(site, 'roost', 3 * cover + 0.14 * q.y + (site === b.roost ? 5 : 0) - penalty)
+      continue
+    }
+    if (panic) {
+      const safety = high ? 3.9 : site.type === 'rock' ? 3.5 : 2.3
+      offer(site, 'escape', safety + 0.22 * Math.min(3, q.y) - penalty)
+      continue
+    }
+    const watch = high
+      ? 1.25 + 4.85 * survey + 3 * caution + 2.8 * dusk
+      : site.type === 'rock'
+        ? 2.95 + caution
+        : 1.6
+    const refuge = shade * (cover * 2.45 + (high ? 0.85 : 0))
+    const fruit = b.ripe(site, t) ? 2.8 + 5.15 * b.hunger - 2 * survey - 3 * caution : 0
+    const goal = fruit > watch ? 'fruit' : refuge > 1 ? 'rest' : 'watch'
+    offer(site, goal, Math.max(watch, fruit) + refuge - penalty)
+  }
+  if (!roost && reason !== 'divert') {
+    if (b.habitat.patches?.length) {
+      for (const p of b.habitat.patches) {
+        if (distance(from, p) < 1.5 || (p === b.patch && !b.site)) continue
+        const recent = 1 - smooth(6, 78, t - (b.patches.get(p) ?? -100))
+        const food = expectation(b, p, t)
+        const value =
+          2.05 +
+          food * (2 + 3 * b.hunger) +
+          0.6 * dawn -
+          2.5 * survey -
+          3.3 * caution -
+          4.6 * recent -
+          shade * (1.25 - 1.4 * p.shade) -
+          dusk * 2 +
+          0.045 * b.offGround
+        const site = groundSite(b, p, player, t, caution)
+        if (site) offer(site, panic ? 'escape' : 'forage', value - cost(site))
+      }
+    } else if (b.site && !panic) {
+      const site = b.chooseGround(player, t)
+      if (site) offer(site, 'forage', 3.3 - 2 * survey)
+    }
+  }
+  // Gumbel perturbation gives a weighted draw without replacement. Keep
+  // runners-up for immediate replanning if a trunk blocks the first route.
+  const scale = panic ? 0.28 : 0.47
+  return [...options.values()]
+    .map((o) => {
+      const u = clamp(b.routes(), 0.001, 0.999)
+      return { ...o, score: o.value - scale * Math.log(-Math.log(u)) }
+    })
+    .sort((a, b) => b.score - a.score)
+}
+
+// Prefer a clear line past the walker even when the far end of a route
+// looks safe. Leave room for the sideways bend in the actual flight.
+export function crossesPlayer(from, x, z, player) {
+  const dx = x - from.x,
+    dz = z - from.z
+  const u = clamp(((player.x - from.x) * dx + (player.z - from.z) * dz) / (dx * dx + dz * dz || 1))
+  // At very close range a side step can already start within a metre.
+  // Judge whether the path makes that gap appreciably smaller.
+  const clearance = Math.min(1, 0.9 * distance(from, player))
+  return u > 0 && Math.hypot(from.x + u * dx - player.x, from.z + u * dz - player.z) < clearance
+}

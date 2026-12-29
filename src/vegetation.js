@@ -1,6 +1,7 @@
 import { plantSize } from './fronds.js'
 import { Float32BufferAttribute } from 'three'
 import { coconut } from './palms.js'
+import { inRange } from './grackle-range.js'
 import { palmPerches } from './palm-perch.js'
 import { forestFloor } from './forest-floor.js'
 import { epiphytes } from './epiphytes.js'
@@ -64,6 +65,10 @@ export function palms(env, trees, rand, trunks, limbs) {
       limbs.push(trunk(rx, rz, dx, dz, width, base + t * H, 'palm', base + from * H))
       from = t
     }
+    // The walker's ellipse ends at chest height along the lean. Use the
+    // actual bark rings for flights past the upper trunk and crown.
+    const flightPath = inRange(x + lx, z + lz, -Math.max(R, Math.hypot(lx, lz) + 1))
+    let previous
     for (let j = 0; j <= L; j++) {
       const t = j / L,
         q = curve(t)
@@ -73,6 +78,15 @@ export function palms(env, trees, rand, trunks, limbs) {
         (0.105 + 0.078 * (1 - t) + 0.128 * Math.exp(-t * 20) + 0.042 * sin(t ** 10 * PI)) *
         (0.971 + 0.067 * rand()) *
         (0.72 + H * 0.038)
+      if (flightPath) {
+        const y = base + t * H
+        if (previous) {
+          const { x, z, y: bottom, r } = previous
+          const section = trunk(x, z, cx - x, cz - z, Math.max(radius, r), y, 'palm', bottom)
+          ;(env.birdTrunks ??= []).push(section)
+        }
+        previous = { x: cx, z: cz, y, r: radius }
+      }
       // Tie on the actual stem ring, including its seeded bend and taper.
       if (x === -17.35 && z === -4.2 && j === 3) env.mooring = { x: cx, y: base + t * H, z: cz, radius }
       for (let i = 0; i <= m; i++) {
@@ -86,7 +100,7 @@ export function palms(env, trees, rand, trunks, limbs) {
         if (i * j) bark.I.push(k - m - 2, k - m - 1, k, k - m - 2, k, k - 1)
       }
     }
-    const onRib = near
+    const onRib = inRange(x + lx, z + lz, -R)
       ? palmPerches((env.birdPerches ??= []), { x: x + lx, y: base + H, z: z + lz })
       : undefined
     coconut(crown, x + lx, base + H, z + lz, R, near, compact, rand, trees === leePalms && H < 7.6, onRib)

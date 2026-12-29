@@ -33,7 +33,7 @@ function support(a, b, radius) {
   }
 }
 
-// Choose exposed sections facing the beach. The middle third of a green
+// Choose exposed sections around the crown. The middle third of a green
 // frond can sway freely while still having enough width for a grasp.
 export function palmPerches(sites, crown) {
   return (geometry, first, stride, steps) => {
@@ -47,7 +47,7 @@ export function palmPerches(sites, crown) {
       const upper = rest.y > crown.y + 0.9
       if (radius < (upper ? 0.01 : 0.012)) continue
       if (Math.hypot(rest.x - crown.x, rest.z - crown.z) < (upper ? 2.3 : 1.9)) break
-      if (rest.z > crown.z - 0.65 || Math.abs(rest.slope) > 0.6) continue
+      if (Math.abs(rest.slope) > 0.6) continue
       // Upper and lower fronds can share a bearing with ample headroom.
       if (
         sites.some(
