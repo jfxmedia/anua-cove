@@ -27,7 +27,7 @@ the game and ecological research behind this approach.
   A closing approach prompts flight sooner.
 - The [Carib grackle field account](https://www.oiseaux.net/en/oiseaux/carib.grackle.html)
   describes high communal roosts and a display with the tail raised and wings
-  quivering. The solitary cove bird borrows the gesture, with an inflated
+  quivering. The cove bird borrows the gesture, with an inflated
   throat and a brief tail fan. Its short folded-wing intervals follow the
   [species flight description](https://www.oiseaux-birds.com/card-carib-grackle.html).
 - [Slaughter and colleagues, table 1](https://blumsteinlab.eeb.ucla.edu/wp-content/uploads/sites/104/2017/05/Slaughter_etal_2013_Ethology.pdf)
@@ -74,18 +74,53 @@ simulation seconds.
   Visit history, recent scares and appetite are separate. This takes cues from
   [memory-based foraging models](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0136057)
   and [step selection](https://besjournals.onlinelibrary.wiley.com/doi/full/10.1111/2041-210X.14263).
-- [Perception](../src/grackle-day.js) samples sightlines to a nearby walker
-  against rock, terrain and trunks. Direction, predicted passing distance,
-  speed, height and a recent scare affect alarm. A low approach can turn
-  into a climb if the clearing floods or becomes occupied. A last-moment
-  arrival can still produce a touch-and-go.
+
+## What the bird sees
+
+[Vision](../src/grackle-sight.js) follows the simulated head, including turns,
+a rear blind area, blinks and sleep. It traces sightlines from the eyes to
+a walker's head and chest, another grackle and the ripe berry on each cluster.
+A hidden walker leaves a brief prediction based on the last visible motion.
+A person within 1.25 m can still prompt an escape. The bird remembers a fruit
+sighting for up to 65 seconds and can investigate a tree when hungry. Picking
+fruit behind cover changes the food supply immediately. A neighbor has to see
+the empty cluster or visit to discover that change.
+
+The [canopy index](../src/grackle-canopy.js) stores stems, frond ribs and
+simplified leaf surfaces. Palm vertices follow the wind at the time of each
+query. Pachira and sea grape leaves have fixed margins for movement.
+[Flight planning](../src/grackle-gaps.js) has access to this geometry even
+beyond the current view. It probes across a blocked route for an opening,
+checks both sides of the opening and tests the revised path to touchdown.
+A brief narrow passage prompts a wing fold ahead of entry. The bird flares
+above a palm rib and rechecks the way ahead in flight. If a route closes,
+it can change course, divert to another landing or turn back.
+
+These are geometric queries, independent of the player's camera and render
+quality. Gaps in a painted leaf, fine twigs and individual feathers can
+differ from the clearance model. Eye positions, visual range, memory,
+reaction times and clearance margins are estimates for this simulation.
+
+## Two grackles
+
+Add `?birds=2` to the island URL. Watch for a glance at a feeding neighbor,
+then approach one bird while the other has a clear view. A close witness may
+take off after a short delay. A more distant one may just look up. A bird
+behind cover can miss the cue. An ordinary departure does not spread alarm.
+
+[Each bird](../src/grackle-social.js) has its own attention, hunger, memory
+and random streams. A visible find makes a patch more interesting. They
+share the food supply and reserve separate landing spots. Flight plans
+check simultaneous separation along both routes, assuming a grounded
+neighbor stays put. Both run on the same fixed clock. This mode models a
+pair of foragers and leaves flock hierarchies and vocal calls for later.
 
 ## Island day
 
 The species uses open habitats and forest edges by day and high communal
 roosts at night. See [UWI's species account](https://sta.uwi.edu/fst/lifesciences/sites/default/files/lifesciences/documents/ogatt/Quiscalus_lugubris%20-%20Carib%20Grackle.pdf)
 and the [field account](https://www.oiseaux.net/en/oiseaux/carib.grackle.html).
-The island represents one male. These are approximate design bands around
+The island starts with one male by default. These are approximate design bands around
 the game's sunrise and sunset. They adjust preferences and available actions.
 No field data establish these precise times, feeding rates or distances.
 
@@ -171,5 +206,5 @@ stores one side in milliradians. Keep the editable take private. The
 bank, braking, fold and display poses. Ordinary game builds use the checked-in
 track and need no Blender installation.
 
-Run `node --test tests/grackle*.test.mjs tests/shore-bird.test.mjs tests/palm-perch.test.mjs tests/fruit-perch.test.mjs`
+Run `node --test --test-concurrency=1 tests/grackle*.test.mjs tests/shore-bird.test.mjs tests/palm-perch.test.mjs tests/fruit-perch.test.mjs`
 for pose, movement, contact, visibility, flight, retreat and replay checks.

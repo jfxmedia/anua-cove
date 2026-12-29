@@ -47,7 +47,7 @@ export function disturbance(b, player, t, dt) {
   const closing =
     ((p.x - player.x) * (player.vx || 0) + (p.z - player.z) * (player.vz || 0)) / Math.max(0.01, d)
   const uneasy = 1 - smooth(3, 28, t - b.lastScare)
-  if (b.habitat.blocked && above < 2.8 && d < 11 && t >= b.sightAt) {
+  if (!b.habitat.canopy && b.habitat.blocked && above < 2.8 && d < 11 && t >= b.sightAt) {
     b.seesPlayer = visible(b.habitat, p, player, d)
     b.sightAt = t + 0.12
   }

@@ -1,6 +1,18 @@
 import { clamp, land, rng, shore, smooth } from './coast.js'
-import { angle, heading, distance, inCove, planFlight, fly, supportAt } from './grackle-flight.js'
+import {
+  angle,
+  heading,
+  distance,
+  inCove,
+  planFlight,
+  fly,
+  supportAt,
+  rethinkGap,
+} from './grackle-flight.js'
 import { indexObstacles, nearby } from './collisions.js'
+import { canopyIndex } from './grackle-canopy.js'
+import { observePeer, peerClear } from './grackle-social.js'
+import { canSee, observeWalker, inspectFruit } from './grackle-sight.js'
 import { initialHour } from './day.js'
 import { activity, disturbance, nearestPass } from './grackle-day.js'
 import { crossesPlayer, destinations, givingUp, probe } from './grackle-choice.js'
@@ -84,6 +96,7 @@ export function birdHabitat(colliders, branches, bed = land, expanded = null) {
     surface,
     clearGround,
     blocked,
+    canopy: expanded.canopy?.length ? canopyIndex(expanded.canopy) : null,
     perches: rangePerches(perches, blocked),
     patches: rangePatches(clearGround, bed, blocked, branches),
     range: rangeRadius,
@@ -132,6 +145,10 @@ export class ShoreBird {
     this.time = null
     this.accumulator = 0
     this.alarm = 0
+    this.social = this.seen = this.now = null
+    this.crop = new Map()
+    this.inspectAt = this.retryAt = -Infinity
+    this.landingFold = 0
     this.sightAt = -Infinity
     this.seesPlayer = true
     this.target = this.site = this.flight = null
@@ -183,7 +200,11 @@ export class ShoreBird {
   }
 
   ground(x, z, t) {
-    return this.habitat.clearGround(x, z) && this.water(x, z, t) < 0.006
+    return (
+      this.habitat.clearGround(x, z) &&
+      this.water(x, z, t) < 0.006 &&
+      peerClear(this, { x, y: this.habitat.bed(x, z), z })
+    )
   }
 
   chooseGround(player, t, panic = false, wet = false) {
@@ -223,11 +244,14 @@ export class ShoreBird {
   }
 
   depart(player, t, reason) {
+    if (t < this.retryAt) return false
     for (const { site, goal } of destinations(this, player, t, reason).slice(0, 5)) {
       if (!this.launch(site, player)) continue
       this.intent = goal
       return true
     }
+    // Let the foliage move before sampling fifteen blocked routes again.
+    if (this.habitat.canopy) this.retryAt = t + 0.22
     return false
   }
 
@@ -294,6 +318,7 @@ export class ShoreBird {
     } else Object.assign(p, { x: to.x, y: to.y, z: to.z })
     // Keep the wings open through a touch-and-go if the ledge has flooded
     // or a walker reached the landing spot first.
+    this.landingFold = this.bound
     this.speed = this.sinceLanding = this.bound = 0
     const flooded = this.site ? this.level(p.x, p.z, t) > p.y - 0.02 : !this.ground(p.x, p.z, t)
     if (
@@ -302,6 +327,7 @@ export class ShoreBird {
     )
       return
     if (this.site) this.visits.set(to, t)
+    if (to.fruit) this.crop.set(to, { ripe: this.ripe(to, t), time: t })
     if (to.patch) {
       this.patch = to.patch
       this.patches.set(to.patch, t)
@@ -350,6 +376,7 @@ export class ShoreBird {
     if (time >= 0.17 && this.ripe(this.site, t)) {
       this.hunger = 0.05
       this.ripeAt.set(this.site, t + 54 + this.motion() * 32)
+      this.crop.set(this.site, { ripe: false, time: t })
       this.events.fruit++
     }
     if (time > 0.78) this.feedAt = Infinity
@@ -418,6 +445,7 @@ export class ShoreBird {
     const depth = this.water(x, z, t)
     if (
       this.habitat.clearGround(x, z) &&
+      peerClear(this, { x, y: p.y, z }) &&
       (wet ? depth <= this.water(p.x, p.z, t) + 0.006 : depth < 0.01)
     ) {
       p.x = x
@@ -435,6 +463,24 @@ export class ShoreBird {
   // never calls advance, and replaying a frame cannot advance the pose twice.
   advance(time, player, night = false, hour = night ? 0 : initialHour) {
     if (this.time !== null && time < this.time - 1e-9) this.reset()
+    this.updateDay(time, player, hour)
+    // Interleave decisions so both birds see the same clock and the
+    // first landing reservation is in place before the other bird chooses.
+    this.peer?.updateDay(time, player, hour)
+    if (this.peer) this.peer.time = time
+    this.accumulator += Math.min(0.35, time - this.time)
+    this.time = time
+    while (this.accumulator + 1e-9 >= STEP) {
+      this.accumulator -= STEP
+      this.tick(STEP, time - this.accumulator, player)
+      this.peer?.tick(STEP, time - this.accumulator, player)
+    }
+    // The frond is displaced at the exact frame time, also between fixed ticks.
+    if (this.site?.sample) this.pin(time)
+    if (this.peer?.site?.sample) this.peer.pin(time)
+  }
+
+  updateDay(time, player, hour) {
     const wasRoosting = this.day.roost
     this.day = activity(hour)
     this.night = this.day.dark
@@ -459,17 +505,9 @@ export class ShoreBird {
       // Unfold from sleep before taking off, even after a clock jump.
       if (this.site || this.state === 'scan') this.decision = this.age + 0.7
     }
-    this.accumulator += Math.min(0.35, time - this.time)
-    this.time = time
-    while (this.accumulator + 1e-9 >= STEP) {
-      this.accumulator -= STEP
-      this.tick(STEP, time - this.accumulator, player)
-    }
-    // The frond is displaced at the exact frame time, also between fixed ticks.
-    if (this.site?.sample) this.pin(time)
   }
 
-  look(dt, player, threat) {
+  look(dt, player, threat, companion = null) {
     const random = this.gaze
     const flying = this.state === 'flight'
     const peck = this.state === 'peck'
@@ -496,8 +534,18 @@ export class ShoreBird {
       this.headTimer = 0
     } else if (flying || peck || asleep || this.preen) {
       this.lookYaw = this.lookPitch = this.lookTilt = this.headTimer = 0
+    } else if (companion && (threat > 5 || !this.seesPlayer)) {
+      this.watching = false
+      this.lookYaw = clamp(angle(this.yaw, heading(this.position, companion)), -1.32, 1.32)
+      this.lookPitch = clamp(
+        Math.atan2(this.position.y - companion.y, distance(this.position, companion)),
+        -0.6,
+        0.6,
+      )
+      this.lookTilt = 0.15
+      this.headTimer = 0
     } else if (this.headTimer <= 0 || (this.alarm > 0 && !this.watching)) {
-      this.watching = this.alarm > 0 || (threat < 4 && random() < 0.29)
+      this.watching = threat < 18 && (this.alarm > 0 || (threat < 4 && random() < 0.29))
       const scanning = this.state === 'scan' || this.state === 'perch'
       const direction = this.watching
         ? heading(this.position, player)
@@ -557,38 +605,65 @@ export class ShoreBird {
 
   // Recheck a low approach before committing the feet. A walker may have
   // entered the clearing since takeoff. Bank away without resetting the beat.
-  checkApproach(t, player) {
+  checkApproach(t, player, blocked = false) {
     const f = this.flight,
       left = f.duration - this.age
     if (
-      f.diverted ||
-      f.to.type === 'palm' ||
-      left > 1.35 ||
-      left < 0.33 ||
-      this.age < f.push + 0.26 ||
-      this.bound > 0.12 ||
-      t < f.checkAfter
+      !blocked &&
+      (f.diverted ||
+        f.to.type === 'palm' ||
+        left > 1.35 ||
+        left < 0.33 ||
+        this.age < f.push + 0.26 ||
+        this.bound > 0.12 ||
+        t < f.checkAfter)
     )
       return
     f.checkAfter = t + 0.12
-    if (nearestPass(f.to, player, left + 0.3) > 1.9 && this.level(f.to.x, f.to.z, t) <= f.to.y + 0.006)
+    if (
+      !blocked &&
+      nearestPass(f.to, player, left + 0.3) > 1.9 &&
+      this.level(f.to.x, f.to.z, t) <= f.to.y + 0.006
+    )
       return
     let redirect
     for (const { site } of destinations(this, player, t, 'divert').slice(0, 4)) {
       redirect = planFlight(this, site, player, true)
       if (redirect) break
     }
+    if (blocked && !redirect) {
+      // If the opening disappears and no forward refuge is clear, turn
+      // back toward the departure support or a nearby dry landing.
+      const back = f.source ?? { ...f.from, type: 'sand' }
+      if (
+        !f.diverted &&
+        peerClear(this, back) &&
+        nearestPass(back, player, 1) > 1.5 &&
+        this.level(back.x, back.z, t) < back.y + 0.006
+      )
+        redirect = planFlight(this, back, player, true)
+      if (!redirect)
+        for (const { site } of destinations(this, player, t, 'escape').slice(0, 4)) {
+          redirect = planFlight(this, site, player, true)
+          if (redirect) break
+        }
+    }
     if (!redirect) return
     this.intent = 'escape'
-    this.lastScare = t
-    this.scare = f.to
+    if (!blocked) {
+      this.lastScare = t
+      this.scare = f.to
+    }
     this.flight = redirect
     this.setState('flight', redirect.duration)
     this.events.diversions++
     return true
   }
 
-  tick(dt, t, player) {
+  tick(dt, t, walker) {
+    this.now = t
+    const player = observeWalker(this, walker, t)
+    if (this.habitat.canopy && !this.night && t >= this.inspectAt) inspectFruit(this, t)
     this.age += dt
     this.sinceLanding += dt
     if (this.site) this.offGround = Math.min(32, this.offGround + dt)
@@ -608,9 +683,11 @@ export class ShoreBird {
     // A person passing beneath a crown is well out of reach.
     const high = this.site?.type === 'palm'
     const { threat, flee } = disturbance(this, player, t, dt)
-    this.look(dt, player, threat)
+    const social = observePeer(this, t, canSee)
+    this.alarm = clamp(this.alarm + social.alert)
+    this.look(dt, player, threat, social.look)
     if (this.state === 'flight') {
-      if (this.habitat.range && this.checkApproach(t, player)) this.age = dt
+      if (this.habitat.range && this.checkApproach(t, player, rethinkGap(this, t))) this.age = dt
       if (fly(this, dt, t)) this.land(t, player)
       return
     }
@@ -622,7 +699,7 @@ export class ShoreBird {
     this.headPitch =
       this.state === 'peck' ? -0.78 * smooth(0, 0.42, progress) * (1 - smooth(0.51, 1, progress)) : 0
     const wet = this.site ? this.level(p.x, p.z, t) > p.y - 0.02 : this.water(p.x, p.z, t) > 0.007
-    if (flee) {
+    if (flee || social.flee) {
       if (this.escape(player, t, wet)) return
     }
     if (wet && this.state !== 'retreat') {
