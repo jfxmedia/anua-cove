@@ -587,6 +587,11 @@ try {
   console.log('Spring approach and live foliage contact passed')
   assert.deepEqual(await page.evaluate(() => window.graphics), ['webgpu'])
   assert.deepEqual(errors, [])
+  if (process.env.WATER_HISTORY_DATA) {
+    const { collectHistory } = await import('./collect-history.mjs')
+    await collectHistory(page, process.env.WATER_HISTORY_DATA, true)
+    assert.deepEqual(errors, [])
+  }
   console.log('WebGPU island passed on', await page.evaluate(() => anua.driver))
 } finally {
   await browser.close()

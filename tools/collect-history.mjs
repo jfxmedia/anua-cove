@@ -12,6 +12,15 @@ const paths = [
   ['backwash', 'validation', [-8.1, -4.3, 1.12, -.48], 8.5],
 ]
 
+// A close view over very clear sand can produce almost exclusively bed
+// history. Look out to sea over deeper columns for moving-water coverage.
+const waterPaths = [
+  ['swell', 'train', [-2.3, -8.2, -.12, -.72], 11],
+  ['west-current', 'train', [-6.4, -9.3, .33, -.95], 14],
+  ['east-current', 'validation', [3.1, -8.7, -.27, -.81], 10],
+  ['swell-turn', 'validation', [-4.2, -7.8, -.39, -.54], 13],
+]
+
 // This function runs only in an isolated local verification page. Render one
 // unjittered high-resolution frame and derive both sides of each pair on GPU.
 // Keep the replay history separate from the real Native AA pass.
@@ -116,7 +125,7 @@ function install({ code, factor }) {
   return { width, height, input: [w / 2, h / 2], output: [w, h], samplesPerPixel: factor ** 2 }
 }
 
-export async function collectHistory(page, file) {
+export async function collectHistory(page, file, waterOnly = false) {
   const url = new URL(page.url())
   if (url.hostname !== '127.0.0.1' || !url.searchParams.has('verify'))
     throw Error('Offline verification page required')
@@ -126,15 +135,22 @@ export async function collectHistory(page, file) {
   const code = historyShader(factor)
   const output = await open(file, 'wx', 0o600)
   try {
-    await page.locator('#superResolution').selectOption('aa')
     await page.evaluate(() => {
-      const particles = document.getElementById('waterParticleEffects')
-      if (!particles.checked) particles.click()
+      anua.stop()
+      for (const [id, enabled] of Object.entries({
+        waterSurface: true, waterParticleEffects: true, waterParticles: false, waterMesh: false,
+      })) {
+        const input = document.getElementById(id)
+        if (input.checked !== enabled) input.click()
+      }
+      const mode = document.getElementById('superResolution')
+      mode.value = 'aa'
+      mode.dispatchEvent(new Event('change', { bubbles: true }))
     })
     const sizes = await page.evaluate(install, { code, factor })
     console.log('Offline training', sizes)
-    let t = 6
-    for (const [sequence, split, start, hour] of paths) {
+    let t = waterOnly ? 9 : 6
+    for (const [sequence, split, start, hour] of waterOnly ? waterPaths : paths) {
       let count = 0
       for (let frame = 0; frame < frames; frame++) {
         const pose = start.slice()

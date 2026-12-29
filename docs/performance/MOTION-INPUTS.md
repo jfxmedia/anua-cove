@@ -66,14 +66,16 @@ With the current build served on loopback, set `PORT` and `CHROME` as above. Run
 ```sh
 mkdir -p captures
 PC=1 HISTORY_DATA=captures/history.ndjson node tools/check-super-resolution.mjs
-node tools/train-history.mjs captures/history.ndjson captures/candidate.json
-node tools/train-history.mjs captures/history.ndjson captures/candidate.json --evaluate
+TOUCH=1 HISTORY_GRID=4 WATER_HISTORY_DATA=captures/waves.ndjson npm run check:webgpu
+cat captures/history.ndjson captures/waves.ndjson > captures/combined.ndjson
+node tools/train-history.mjs captures/combined.ndjson captures/candidate.json
+node tools/train-history.mjs captures/combined.ndjson captures/candidate.json --evaluate
 ```
 
 Only the offline tool installs the second resolve and reads numerical training rows. It uses the verification page with particle effects enabled, debug overlays off and fixed camera paths. Normal play has no training buffer, collection, model download or training request.
 
 Following [Arm's paired-sample method](https://github.com/arm/neural-graphics-model-gym/blob/main/docs/nss/nss_data_capture_guide.md), the tool derives a jittered half-scale input and a supersampled reference from the same unjittered scene draw. It samples depth, motion and color together and encodes motion in input pixel units. It averages light over 2×2 samples per target pixel by default. Set `HISTORY_GRID=4` for 4×4 samples and `HISTORY_FRAMES=32` to exercise a full cycle per path. The small verification viewport is for a pipeline pilot. Filtering the same high-resolution raster cannot reproduce every low-resolution material choice.
 
-The training paths cover shoreline, understory and shallows. Exposed palms and backwash stay separate for validation. Each sequence starts with empty history. A row includes the filtered current color, clipped past color, target, baseline weight, color change, motion distance, contrast, scale, material class and history coverage. The target is excluded from the network inputs. The trainer fits a bounded correction to the history weight with eight hidden units and exports a local JSON checkpoint. Rejected history remains off.
+The first run trains on shoreline, understory and shallows and holds out exposed palms and backwash. The second run adds two deeper-water tracks to each split so shallow sand cannot dominate the moving-water measurement. Check sample counts for each group before interpreting scores. Each sequence starts with empty history. A row includes the filtered current color, clipped past color, target, baseline weight, color change, motion distance, contrast, scale, material class and history coverage. The target is excluded from the network inputs. The trainer fits a bounded correction to the history weight with eight hidden units and exports a local JSON checkpoint. Rejected history remains off.
 
 Compare per-channel mean absolute and squared errors against Advanced by surface group. These metrics cover eligible samples before output rounding and use the baseline's previous frames. They cannot establish stability over a full sequence driven by the model, visual quality or device performance. A checkpoint stays offline pending those tests.
