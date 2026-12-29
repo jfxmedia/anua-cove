@@ -60,8 +60,14 @@ test('parcels transport the measured discharge through open slots and over rocks
     const sent = [0, 0, 0]
     function inventory(i, sign) {
       for (let k = 0; k < rows; k++) {
-        for (const p of flow.row(i - k))
-          for (let j = p.stage; j < 3; j++) if (!p.arcs[j].skip) sent[j] += sign * p.volume
+        for (const p of flow.row(i - k)) {
+          if (p.stage === 0) sent[0] += sign * p.volume
+          if (p.stage !== 3) sent[2] += sign * p.volume
+        }
+      }
+      for (const c of flow.film.channels) {
+        sent[2] += sign * c.pending
+        for (const p of c.points) sent[2] += sign * p.volume
       }
     }
     let received = 0, expected = 0, first, time
@@ -73,12 +79,24 @@ test('parcels transport the measured discharge through open slots and over rocks
       })
       for (const hit of flow.strikes) {
         if (hit.i !== i || i <= rate) continue
-        water[hit.stage] += hit.volume
+        // Reattachments on the same face can repeat. Count the primary
+        // rock contacts and every final arrival in the moving pool.
+        if (hit.stage === 2 || !hit.secondary) water[hit.stage] += hit.volume
         if (hit.stage === 2) expected += hit.volume * -hit.vy
       }
       if (i === rate) inventory(i, 1)
-      if (i > rate) for (const p of flow.row(i))
-        for (const a of p.arcs) if (!a.skip) sent[a.stage] += p.volume
+      if (i > rate) {
+        for (const p of flow.row(i)) {
+          if (!p.arcs[0].skip) sent[0] += p.volume
+          sent[2] += p.volume
+        }
+        // The incoming volume on the second crown depends on the
+        // amount already pulled around the lip of the first.
+        for (let k = 1; k < rows; k++) for (const p of flow.row(i - k)) {
+          const a = p.arcs[1]
+          if (!a.skip && Math.ceil(a.hit * rate) === k) sent[1] += p.volume
+        }
+      }
       const volume = flow.row(i).reduce((sum, p) => sum + p.volume, 0)
       assert.ok(Math.abs(volume * rate - discharge) < 1e-8)
       flow.advance(i, still, () => assert.fail('duplicate collision'))

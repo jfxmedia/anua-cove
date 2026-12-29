@@ -41,6 +41,7 @@ varying vec3 load;
 varying vec3 radial;
 void main(){
  float ink=meshLine();
+ bool rivulet=sheet.y<0.;
  bool drop=sheet.y>3.5;
  bool splash=sheet.y>=2.;
  bool visible=(!splash || particleEffects) && gl_FragCoord.z<=textureLod(depth,gl_FragCoord.xy/size,0.).r;
@@ -52,6 +53,9 @@ void main(){
  // Material coordinates are attached to a parcel at birth. Stretching
  // lengthens the highlights and opens transparent gaps between threads.
  vec2 st=vec2(sheet.z,-sheet.w*1.35);
+ // Give even the narrowest run a transverse coordinate. The longitudinal
+ // coordinate travels with the water, stretching as the film accelerates.
+ if(rivulet)st.x+=.009*sheet.x;
  vec2 fold=chopAt(st*vec2(1.87,.55)).rg-.5;
  vec3 pores=foamAt(st*vec2(2.74,.89)+fold*.069).rgb;
  float rim=smoothstep(.57,1.,abs(sheet.x));
@@ -65,29 +69,55 @@ void main(){
  float entrain=sat((.12+.59*load.y+.32*rim)*(.22+.95*thread));
  // Clear, fast water near the lip breaks into intermittent ropes.
  float airFill=sat(foamAmount*(splash?.57+.24*thread:(.28*load.z+entrain*(.015+.69*stretch*stretch))));
- vec3 face=cross(dFdx(point),dFdy(point));
- vec3 n=face/max(length(face),1.e-10);
- // A smooth radial normal follows the changing section of each jet.
- // The thin, torn fans use the actual deformed triangle instead.
- if(!splash || drop){
-   vec3 axis=radial/max(1.e-7,length(radial));
-   n=normalize(mix(axis,dot(n,axis)<0.?-n:n,drop?.03:.12+.18*stretch));
- }
- if(drop)airFill=.22*sat(foamAmount);
+ vec3 dx=dFdx(point),dy=dFdy(point);
+ vec3 face=cross(dx,dy);
+ vec3 normal=face/max(length(face),1.e-10);
+ vec3 axis=radial/max(1.e-7,length(radial));
  vec3 eye=normalize(cameraPosition-point);
+ vec2 side=vec2(dFdx(sheet.x),dFdy(sheet.x));
+ vec3 ax=dFdx(axis),ay=dFdy(axis);
+ vec3 n=normal;
+ float speed=sat(-sheet.y-1.);
+ if(rivulet){
+   // Differentiate the across-stream coordinate on the actual face.
+   // A meniscus follows the banks of a turning run even on an undercut.
+   n=normalize(mix(axis,dot(normal,axis)<0.?-normal:normal,.16));
+   vec3 across=cross(dy*side.x-dx*side.y,normal);
+   across-=n*dot(across,n);
+   across/=max(1.e-10,length(across));
+   vec3 along=cross(n,across);
+   float curl=sheet.x*(.17+.96*rim)*(.86+.28*mass);
+   float roll=.76*fold.y+.26*(pores.r-.5);
+   n=normalize(n+across*(curl+.57*fold.x)+along*roll*(.71+.72*speed));
+   // Keep the wet stone readable between reflections. Whitewater is
+   // restricted to air carried around a corner or down from an impact.
+   airFill=sat(foamAmount*load.z*(.22+.68*thread+.21*rim));
+   cover=sat(.32+1.26*load.x)*(1.-.30*rim);
+ }else if(drop){
+   // One front surface represents both interfaces of a clear bead.
+   // Reject its far side so a small drop never blends over itself.
+   visible=visible && dot(axis,eye)>0.;
+   n=axis;
+   airFill=0.;
+ }else{
+   if(!splash)n=normalize(mix(axis,dot(normal,axis)<0.?-normal:normal,.12+.18*stretch));
+   vec3 ripple=vec3(fold.x,.36*fold.y,pores.g-.5);
+   n=normalize(n+(ripple-n*dot(ripple,n))*(.15+.34*stretch+.22*load.y));
+ }
  if(dot(n,eye)<0.)n=-n;
- // Calm water rolls over the lip as one surface. The anisotropic
- // capillary slopes pick up the light as the column thins and tears.
- vec3 ripple=vec3(fold.x,.36*fold.y,pores.g-.5);
- n=normalize(n+(ripple-n*dot(ripple,n))*(drop?.065:.15+.34*stretch+.22*load.y));
- visible=visible && cover>=.025;
+ visible=visible && cover>=.025 && dot(face,face)>1.e-20;
  float openSky=skyAccess(shelter,vec2(0.));
  float lit=visible?visibility(point,n,openSky):0.;
  vec3 caps=sheetRelief(point,st,airFill,visible,lit);
  if(!visible)discard;
  vec3 ray=reflect(-eye,n);
  float fres=.0204+.9796*pow(1.-sat(dot(n,eye)),5.);
- float glint=lit*pow(sat(dot(ray,sun)),mix(228.,72.,airFill));
+ // Integrate narrow glints across a pixel as the neck turns or a bead
+ // shrinks. A wider lobe returns less light at its centre.
+ float power=mix(drop?390.:rivulet?310.:228.,72.,airFill);
+ float spread=dot(ax,ax)+dot(ay,ay)+(rivulet?.43*dot(side,side):0.);
+ float sharp=1./(1.+power*.14*min(.24,spread));
+ float glint=lit*(drop?sharp:sqrt(sharp))*pow(sat(dot(ray,sun)),power*sharp);
  vec3 beam=direct*lit;
  vec3 fill=ambient*sprayFill(shelter,vec3(0.,1.,0.));
  vec3 bank=fill*vec3(.14,.21,.105);
@@ -96,6 +126,23 @@ void main(){
  float back=pow(sat(dot(-eye,sun)),4.);
  vec3 film=ambient*sprayFill(shelter,n)*vec3(.39,.58,.5);
  film+=beam*vec3(.32,.7,.61)*back*(1.-.64*mass)*.24;
+ float density=.046+.14*mass;
+ if(rivulet){
+   float edge=rim*sat(.47+1.6*fold.y+.54*thread);
+   film=mix(film,fill,.23+.47*edge);
+   density=.054+.084*mass+.17*edge;
+ }else if(drop){
+   // Approximate the path through the curved bead with its local sphere.
+   // A low, inverted sliver of canopy light comes through the far side.
+   vec3 inside=refract(-eye,n,.75);
+   vec3 exitAxis=n-2.*dot(n,inside)*inside;
+   vec3 through=refract(inside,-exitAxis,1./.75);
+   float gap=skyAccess(shelter,through.xz)*smoothstep(.0,.39,through.y);
+   film=mix(bank,fill*1.46,.2+.8*gap);
+   film+=beam*pow(sat(dot(through,sun)),30.);
+   density=.087+.31*gap+.12*abs(through.y);
+   fres=2.*fres/(1.+fres);
+ }
  // Multiple scattering gives the frothy portions a softly lit core.
  // Distinguish the broad sky opening from a direct patch of sunlight.
  float incident=abs(dot(n,sun));
@@ -104,10 +151,11 @@ void main(){
  float bubbles=sat(airFill*caps.x);
  // Composite each contribution once. The uncovered fraction transmits
  // the actual lit rock or pool behind the sheet at this exact pixel.
- float specular=(1.-bubbles)*mix(fres,1.,glint);
- float body=(1.-bubbles-specular)*(.046+.14*mass);
- float alpha=bubbles+specular+body;
- vec3 color=(white*bubbles+film*body+reflected*specular+direct*glint*(1.-.8*bubbles))/max(.001,alpha);
+ float sunCover=(1.-bubbles)*glint;
+ float specular=(1.-bubbles-sunCover)*fres;
+ float body=(1.-bubbles-sunCover-specular)*density;
+ float alpha=bubbles+sunCover+specular+body;
+ vec3 color=(white*bubbles+film*body+reflected*specular+direct*sunCover)/max(.001,alpha);
  gl_FragColor=vec4(meshTint(storeLight(mist(color,point)),ink),cover*alpha);
 }`
 

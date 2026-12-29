@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { cascadeFlow, rate, rows } from '../src/cascade.js'
+import { cascadeFilm } from '../src/cascade-film.js'
+import { cascadeSkin } from '../src/cascade-skin.js'
+import { fallsGeology } from '../src/falls-geology.js'
+import { ledgeFront, ledgeHeight } from '../src/falls-rock.js'
+import { discharge, falls } from '../src/jungle-creek.js'
+
+const flat = () => falls.y, ignore = () => {}
+
+function storage(flow) {
+  let sum = 0
+  for (let j = 0; j < rows; j++) for (const p of flow.row(flow.tick - j))
+    if (p.stage < 3) sum += p.volume
+  for (const c of flow.film.channels) {
+    sum += c.pending
+    for (const p of c.points) sum += p.volume
+  }
+  return sum
+}
+
+test('slower water wraps around the same edge and a starved groove drains to the last drop', () => {
+  const film = cascadeFilm(rate)
+  const z = falls.z, x = ledgeFront(1, z)
+  function feed(speed) {
+    const p = { volume: .00001, rough: .25, load: .64 }
+    film.feed(p, 1, x, z, speed, .12)
+    return .00001 - p.volume
+  }
+  const slow = feed(.64), fast = feed(1.5)
+  assert(slow > fast * 1.5 && fast > 0)
+  film.step(0, flat, [], ignore)
+  assert(film.channels.some(c => c.pending > 0 && !c.points.length))
+  let out = 0
+  for (let i = 1; i <= rate; i++) film.step(i, flat, [], p => {
+    if (p.stage === 2) out += p.volume
+  })
+  assert(Math.abs(slow + fast - out) < 1e-12)
+  assert(film.channels.every(c => !c.points.length && !c.pending))
+})
+
+test('film follows both rock meshes, splits into free drops and reaches new receivers without creating water', () => {
+  const colliders = []
+  fallsGeology({ colliders, add: () => ({}), material: () => ({}) })
+  const { shape } = colliders[0]
+  const flow = cascadeFlow()
+  const body = { id: 'test', x: 14.3, y: 1.32, z: 21.94, rx: .15, ry: .15, rz: .15 }
+  let last, free = 0, lower = 0, pool = 0, diverted = 0, caught = 0
+  const face = [0, 0], spray = [0, 0, 0]
+  for (let i = 0; i < 2 * rate; i++) {
+    const blocked = i >= 18 && i < 90
+    flow.advance(i, flat, ignore, blocked ? [body] : [])
+    let out = 0
+    for (const hit of flow.strikes) {
+      if (hit.i !== i) continue
+      if (hit.stage === 2 && !hit.obstacle) out += hit.volume
+      if (!hit.secondary) continue
+      if (hit.obstacle) diverted++
+      else if (hit.wall) caught++
+      else if (hit.stage === 1) lower++
+      else if (hit.stage === 2) pool += hit.volume
+    }
+    for (const d of flow.events) if (d.i === i && d.vy > .15) spray[d.stage]++
+    const stored = storage(flow)
+    if (i) assert(Math.abs(stored - last + out - discharge / rate) < 1e-10)
+    last = stored
+    for (const c of flow.film.channels) for (const p of c.points) {
+      assert(i - p.born < rows && p.y > falls.y)
+      if (blocked) assert(Math.hypot(p.x - body.x, p.y - body.y, p.z - body.z) > .14999)
+      if (p.airborne > .06) free++
+      if (!p.wall || i % 11 || i === p.born) continue
+      // Test the real triangle within the thin water layer, including
+      // faces that bend back underneath their own overhang.
+      const edge = ledgeFront(p.stage, p.z)
+      const lip = ledgeHeight(p.stage, edge, p.z)
+      if (p.y > lip - .002 && p.y <= lip + .014) {
+        assert(Math.abs(p.x - edge) < .012)
+        continue
+      }
+      const d = shape.face(p.x, p.z, 1, 0, p.y)
+      assert(Math.abs(d - .004) < .001)
+      face[p.stage]++
+    }
+  }
+  assert(face.every(n => n > 50) && spray.every(n => n > 100))
+  assert(free > 100 && lower > 100 && caught > 10 && diverted > 10)
+  assert(pool > .06 * discharge && pool < .56 * discharge)
+  flow.reset()
+  assert(flow.film.channels.every(c => !c.points.length && !c.pending))
+})
+
+test('subframe strips stay on their own facet and never bridge an opening to a detached bead', () => {
+  const flow = cascadeFlow(), skin = cascadeSkin()
+  const { index, drawRange, attributes: { position, path, surfaceAxis } } = skin.geometry
+  assert(index.array instanceof Uint16Array && position.count <= 65536)
+  for (let i = 0; i < 36; i++) {
+    flow.advance(i, flat, ignore)
+    if (i % 5) continue
+    skin.update((i + .82) / rate, flow, true)
+    assert(drawRange.count <= index.count)
+    let film = 0, beads = 0
+    for (let j = 0; j < drawRange.count; j += 3) {
+      const a = index.getX(j)
+      if (path.getY(a) >= 4) beads++
+      if (path.getY(a) >= 0) continue
+      film++
+      for (let k = 0; k < 3; k++) {
+        const b = index.getX(j + k)
+        assert(path.getY(b) < 0 && path.getY(b) >= -2)
+        assert(Math.hypot(surfaceAxis.getX(b), surfaceAxis.getY(b), surfaceAxis.getZ(b)) > .9)
+        const span = Math.hypot(position.getX(a) - position.getX(b),
+          position.getY(a) - position.getY(b), position.getZ(a) - position.getZ(b))
+        assert(span < .12)
+      }
+    }
+    assert(film > 1000 && beads > 1000)
+  }
+})

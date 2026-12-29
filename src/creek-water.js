@@ -101,7 +101,9 @@ export function creekWater(atlas, seed) {
     if (!c) return
     // The mean inflow is already in the discharge survey. Displace
     // the surface down at contact and up around it, biased downstream.
-    const impulse = momentum * (1.72 + 2.26 * rough)
+    // An aerated, corrugated tongue lands in clumps. Concentrate its
+    // displacement at the strike while preserving the balancing ring.
+    const impulse = momentum * (1.72 + 2.26 * rough + 1.32 * trapped)
     speed[k] -= impulse
     // A link into the bank reflects its share back into this cell.
     speed[c.l] += .36 * impulse

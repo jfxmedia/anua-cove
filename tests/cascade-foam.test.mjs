@@ -5,7 +5,7 @@ import { cascadeFoam } from '../src/cascade-foam.js'
 import { cascadeFlow, rate } from '../src/cascade.js'
 import { land } from '../src/coast.js'
 import { creekRows, creekWater } from '../src/creek-water.js'
-import { ledgeWall, ledgeHeight } from '../src/falls-rock.js'
+import { ledgeFront, ledgeWall, ledgeHeight } from '../src/falls-rock.js'
 import { falls, landing, pool } from '../src/jungle-creek.js'
 import { compile } from '../tools/gpu-shaders.mjs'
 
@@ -32,11 +32,14 @@ test('live jets leave foam on both faces, push it below the moving pool and rele
     const x = a.getX(j), y = a.getY(j), z = a.getZ(j)
     assert(Number.isFinite(x + y + z))
     assert(a.getW(j) > a.getW(j + 1) && a.getW(j + 1) > a.getW(j + 2))
-    if (y > .7) {
+    const level = creek.level(x, z, falls.y)
+    if (y > level + 1e-5) {
       const stage = y > 1.4 ? 0 : 1
-      if (Math.abs(x - ledgeWall(stage, y, z)) < .012) faces[stage]++
+      const attached = Math.abs(x - ledgeWall(stage, y, z)) < .012
+      if (y <= .7) assert(attached, 'low patches should touch the rock down to the waterline')
+      if (attached) faces[stage]++
     } else {
-      assert(Math.abs(y - creek.level(x, z, falls.y)) < 1e-5)
+      assert(Math.abs(y - level) < 1e-5)
       if (x < landing - .4) downstream++
       else emitted++
     }
@@ -61,6 +64,60 @@ test('live jets leave foam on both faces, push it below the moving pool and rele
     slower.step(3, pool, true)
     assert.deepEqual(data, slower[key].geometry.attributes.parcel.array.slice(0, n))
   }
+})
+
+function returningDrops(hit) {
+  const drop = {
+    i: 0, secondary: true, volume: .00003, rough: 1, speed: 2.8, vx: -.54, vy: -3, vz: 0, ...hit,
+  }
+  const cascade = { tick: 0, strikes: new Array(100).fill(drop) }
+  const { step, stats, surface } = cascadeFoam(new Scene(), new Scene(), {}, {
+    cascade, level: () => falls.y,
+  })
+  for (let i = 0; i <= 12; i++) {
+    cascade.tick = i
+    step(i / rate, pool, true)
+  }
+  assert.equal(stats.dives, 0)
+  return { stats, ...surface.geometry.attributes }
+}
+
+test('returning drops follow opposing cross slopes and graze without churning up the film', () => {
+  const z = 21.95
+  for (const stage of [0, 1]) {
+    const x = ledgeFront(stage, z) + .22, y = ledgeHeight(stage, x, z)
+    const hit = { stage, x, y, z }
+    assert.equal(returningDrops({ ...hit, speed: .25 }).stats.surface, 0)
+    const { stats, parcel } = returningDrops(hit)
+    assert(stats.surface > 0 && stats.surface < 50)
+    let drift = 0
+    for (let i = 0; i < stats.surface * 4; i += 4) {
+      const u = parcel.getX(i), v = parcel.getZ(i)
+      const height = parcel.getY(i) - ledgeHeight(stage, u, v)
+      assert(u < x && height > 0 && height < .015)
+      drift += v - z
+    }
+    assert((stage ? -drift : drift) / stats.surface > .008)
+  }
+})
+
+test('fine bubbles drain down the struck face without jumping a half-metre crack', () => {
+  const stage = 0, y = 1.2, z = 22.548, x = ledgeWall(stage, y, z)
+  assert(ledgeWall(stage, y, z + .01) - x > .4)
+  const { stats, parcel, shape } = returningDrops({ stage, x, y, z, vz: 1.22, wall: true })
+  assert(stats.attached > 0 && stats.attached === stats.surface)
+  for (let i = 0; i < stats.surface * 4; i += 4) {
+    const u = parcel.getX(i), h = parcel.getY(i), v = parcel.getZ(i)
+    assert(h < y && Math.abs(u - x) < .03 && Math.abs(u - ledgeWall(stage, h, v)) < .003)
+    assert(parcel.getW(i) < .022 && shape.getW(i) < .32)
+  }
+})
+
+test('a low wall strike leaves foam on the pool when the draining film reaches it', () => {
+  const stage = 1, y = falls.y + .015, z = falls.z, x = ledgeWall(stage, y, z)
+  const { stats, parcel } = returningDrops({ stage, x, y, z, wall: true })
+  assert(stats.surface > 0)
+  for (let i = 0; i < stats.surface * 4; i += 4) assert.equal(parcel.getY(i), falls.y)
 })
 
 test('bounded impact history drains in calm water and resets on cuts or a layer change', () => {
