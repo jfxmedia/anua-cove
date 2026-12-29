@@ -4,6 +4,7 @@ import { sprayLightGLSL } from './spray-light.js'
 import { first } from './atmosphere.js'
 import { sheetReliefGLSL } from './foam-relief.js'
 import { fallsObstacles } from './cascade-contact.js'
+import { cascadeWorker, copyCascade } from './cascade-worker.js'
 import { cascadeFlow, rate } from './cascade.js'
 import { pool } from './jungle-creek.js'
 import { sheetColumns } from './cascade-sheet.js'
@@ -202,15 +203,41 @@ export function waterfall(scene, params, flow) {
   mesh.renderOrder = 1
   scene.add(mesh)
 
-  let last
+  // Delay only the draw mesh until the current shoulder camera is known.
+  // The GPU culls against the same sphere. Keep a guard for temporal jitter.
+  const bounds = geometry.boundingSphere.clone()
+  bounds.radius += .15
+  let last, pendingTime, spray, builder
+  function enableWorker(factory) {
+    builder = cascadeWorker(factory)
+    return (t, player) => {
+      // Prior visibility is only a scheduling hint. Newly exposed water
+      // is reconstructed locally in prepare() using the exact current view.
+      if (!spray || !material.visible || !geometry.drawRange.count || !player ||
+          (player.x - pool.x) ** 2 + (player.z - pool.z) ** 2 > 16 ** 2) return
+      return builder.start(t, flow, spray)
+    }
+  }
+  function stopWorker() {
+    builder?.stop()
+  }
+  function prepare(view, job) {
+    if (pendingTime === undefined || (view && !view.intersectsSphere(bounds))) return
+    if (job?.result && job.t === pendingTime && job.spray === spray) copyCascade(geometry, job.result)
+    else update(pendingTime, flow, spray)
+    pendingTime = undefined
+  }
   function reset() {
-    last = undefined
+    last = pendingTime = undefined
     geometry.setDrawRange(0, 0)
   }
-  function step(t, player, emit, haze, air) {
+  function step(t, player, emit, haze, air, defer = false) {
     if (flow.tick === undefined || (player.x - pool.x) ** 2 + (player.z - pool.z) ** 2 > 16 ** 2)
       return reset()
-    update(t, flow, !!emit)
+    pendingTime = t
+    spray = !!emit
+    geometry.setDrawRange(0, 0)
+    if (!defer) prepare()
     // Simulation owns collision timing. Rendering may see several
     // arrivals in a frame or the same tick twice on a fast display.
     // On entry the simulation has already primed the landing. Include
@@ -231,7 +258,7 @@ export function waterfall(scene, params, flow) {
   // on the beach. Build one frozen sample without advancing the live flow
   // or injecting any impacts into the player's water, spray or audio.
   function inspect(t, lens, enabled, foam, player) {
-    if (geometry.drawRange.count || (lens.x - pool.x) ** 2 + (lens.z - pool.z) ** 2 > 16 ** 2) return
+    if (pendingTime !== undefined || geometry.drawRange.count || (lens.x - pool.x) ** 2 + (lens.z - pool.z) ** 2 > 16 ** 2) return
     const sample = cascadeFlow(flow.seed)
     const end = Math.floor(t * rate)
     const rest = (x, z, y) => y
@@ -241,5 +268,5 @@ export function waterfall(scene, params, flow) {
     update(t, sample, enabled)
     foam.step(t, lens, enabled, sample)
   }
-  return { mesh, step, reset, inspect }
+  return { mesh, step, prepare, reset, inspect, enableWorker, stopWorker }
 }

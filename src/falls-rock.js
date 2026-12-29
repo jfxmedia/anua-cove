@@ -62,16 +62,21 @@ export const blocks = outcrop.map(([stage, offset, width, front, skew, length, t
   return b
 })
 
-// A lookup by lateral section keeps the same survey cheap for moving
-// films, droplet re-entry, bubble contact and the visible rock triangles.
-const tiers = [0, 1].map(stage => blocks.filter(b => b.stage === stage))
+// Index the survey laterally. Keep the original block order, exact
+// footprint test and full-precision interpolation at every query.
+const extent = max(...blocks.map(b => abs(b.center - origin) + b.width))
+const binsPerMetre = 32, mid = Math.ceil(extent * binsPerMetre)
+const tiers = [0, 1].map(stage => Array.from({ length: 2 * mid + 1 }, (_, i) => {
+  const z = origin + (i - mid) / binsPerMetre
+  return blocks.filter(b => b.stage === stage && b.center + b.width >= z && b.center - b.width <= z + 1 / binsPerMetre)
+}))
+const empty = []
+const candidates = (stage, z) => tiers[stage][floor((z - origin) * binsPerMetre) + mid] ?? empty
+const coordinate = (b, z) => clamp(.5 + (z - b.center) / (2 * b.width)) * b.count
 function sample(b, z, out) {
-  const u = clamp(.5 + (z - b.center) / (2 * b.width)) * b.count
+  const u = coordinate(b, z)
   const i = min(b.count - 1, floor(u)), f = u - i
   const a = b.sections[i], c = b.sections[i + 1]
-  out.left = a.wall
-  out.right = c.wall
-  out.f = f
   out.x = a.x + f * (c.x - a.x)
   out.y = a.y + f * (c.y - a.y)
   out.back = a.back + f * (c.back - a.back)
@@ -82,6 +87,7 @@ function sample(b, z, out) {
 
 export function crown(s, x) {
   const run = max(0, x - s.x)
+  if (run === 0) return s.y
   const joint = .014 * (cos(s.phase + 17 * run) - cos(s.phase))
   return s.y + s.grade * run + .028 * run / (.033 + run) + joint
 }
@@ -99,7 +105,6 @@ const s = {}
 // Returning spray can land off the main flow, beyond the projecting
 // toe or in a gap at either end. Only a crown directly beneath it counts.
 const firstRock = min(...blocks.map(b => min(...b.sections.map(a => a.x))))
-const extent = max(...blocks.map(b => abs(b.center - origin) + b.width))
 export function sprayHitsRock(x, y, z) {
   if (x < firstRock || abs(z - origin) > extent) return false
   for (const b of blocks) {
@@ -117,16 +122,18 @@ export function ledgeBack(z) {
 
 export function ledgeFront(stage, z) {
   let x = 15.5
-  for (const b of tiers[stage]) {
+  for (const b of candidates(stage, z)) {
     if (abs(z - b.center) > b.width) continue
-    x = min(x, sample(b, z, s).x)
+    const u = coordinate(b, z), i = min(b.count - 1, floor(u))
+    const a = b.sections[i], c = b.sections[i + 1]
+    x = min(x, a.x + (u - i) * (c.x - a.x))
   }
   return x
 }
 
 export function ledgeHeight(stage, x, z) {
   let y = -Infinity, nearest = Infinity, lip = .5
-  for (const b of tiers[stage]) {
+  for (const b of candidates(stage, z)) {
     if (abs(z - b.center) > b.width) continue
     sample(b, z, s)
     if (s.x < nearest) {
@@ -138,10 +145,14 @@ export function ledgeHeight(stage, x, z) {
   return y === -Infinity ? lip : y
 }
 
-function wallPoint(b, y) {
-  const { left, right, f } = s
-  const row = 22 * (1 - ((s.y - y) / (s.y - b.base)) ** (1 / 1.4))
-  const i = max(0, min(21, floor(row)))
+// The nonlinear row index decreases monotonically with normalized depth.
+// If both ends of a bin select the same row, so does every point inside.
+// Evaluate the original power at any bin containing a row boundary.
+const wallRow = depth => max(0, min(21, floor(22 * (1 - depth ** (1 / 1.4)))))
+const wallRows = Uint8Array.from({ length: 257 }, (_, i) => wallRow(i / 256))
+function wallPoint(left, right, f, depth, y) {
+  const bin = floor(256 * depth)
+  const i = wallRows[bin] === wallRows[bin + 1] ? wallRows[bin] : wallRow(depth)
   const lo = left[i], top = left[i + 1], rightLo = right[i], rightTop = right[i + 1]
   // Intersect the same diagonal as the index buffer.
   const h = top.y + f * (rightLo.y - top.y)
@@ -152,15 +163,17 @@ function wallPoint(b, y) {
 
 export function ledgeWall(stage, y, z) {
   let x = Infinity, closest = Infinity, lip = 15.5
-  for (const b of tiers[stage]) {
+  for (const b of candidates(stage, z)) {
     if (abs(z - b.center) > b.width) continue
-    sample(b, z, s)
-    if (y < b.base || y > s.y) {
-      if (abs(y - s.y) < closest) {
-        closest = abs(y - s.y)
-        lip = s.x
+    const u = coordinate(b, z), i = min(b.count - 1, floor(u)), f = u - i
+    const a = b.sections[i], c = b.sections[i + 1]
+    const top = a.y + f * (c.y - a.y)
+    if (y < b.base || y > top) {
+      if (abs(y - top) < closest) {
+        closest = abs(y - top)
+        lip = a.x + f * (c.x - a.x)
       }
-    } else x = min(x, wallPoint(b, y))
+    } else x = min(x, wallPoint(a.wall, c.wall, f, (top - y) / (top - b.base), y))
   }
   return x === Infinity ? lip : x
 }

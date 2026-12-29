@@ -439,7 +439,6 @@ export function createView(
     const reserve = stillMirror && !refresh ? viewVolume(mirrorCam, candidateFrustum) : null
     const carryLight = stillMirror || ((stagger || phoneReuse) && !refresh && !show && !pebble)
     caustics.render(renderer, visibility, observer, sunGrid, carryLight, reserve)
-    water.cull(visibility.eye, camera.position)
     if (refresh) {
       passWork?.mark('mirror')
       sample?.mark('mirror')
@@ -460,6 +459,8 @@ export function createView(
     const cullStart = benchmark?.island ? performance.now() : 0
     visibility.prepare(camera, 0)
     const cullMs = benchmark?.island ? performance.now() - cullStart : undefined
+    // The bank test needs the current eye's opaque terrain selection.
+    water.cull(visibility.eye, camera.position, visibility.waterView, prepared?.falls)
     // Keep the nominal lens for mirror scheduling, shadows and simulation.
     // Apply the same jitter only to the main eye and its dependent passes.
     const inverse = projection.eyeToWorld.value
@@ -567,6 +568,7 @@ export function createView(
     swash.contact.dispose()
     swash.rocks.texture.dispose()
     contacts.dispose()
+    water.stopFallsWorker()
     water.wavelets.dispose()
     water.breakers?.dispose()
     swash.currentMap.dispose()

@@ -160,3 +160,34 @@ test('a custom eye filter can split a fully contained group of compound leaves',
   assert.equal(words.at(-1), 1)
   vis.dispose()
 })
+
+test('the full sight line to a distant wave must cross opaque ground, including at saddles', () => {
+  const c = camera(), b = vegetationOcclusion()
+  const distant = new T.Box3(new T.Vector3(-.25, -1.1, -16), new T.Vector3(.25, 1.1, -15))
+  c.position.y = 1.9
+  c.updateMatrixWorld()
+  for (const gap of [false, true]) {
+    const bank = terrain((x, z) => z < -3 && z > -11 && !(gap && x === 0) ? 2.6 : 0)
+    const select = b.ground(bank)
+    b.begin(c, true)
+    select()
+    assert.equal(b.behindBank(distant), !gap)
+    const falls = distant.clone()
+    falls.max.y = 2.73
+    assert.equal(b.behindBank(falls), false)
+    const near = distant.clone().translate(new T.Vector3(0, 0, 9))
+    assert.equal(b.behindBank(near), false)
+    b.begin(c, false)
+    select()
+    assert.equal(b.behindBank(distant), false)
+    b.begin(c, true)
+    bank.material.depthWrite = false
+    select()
+    assert.equal(b.behindBank(distant), false)
+  }
+  c.position.y = 6
+  c.updateMatrixWorld()
+  b.begin(c, true)
+  b.ground(terrain((x, z) => z < -3 && z > -11 ? 2.6 : 0))()
+  assert.equal(b.behindBank(distant), false)
+})

@@ -1,7 +1,7 @@
 import { cascadeFilm } from './cascade-film.js'
 import { falls, discharge, creekAt } from './jungle-creek.js'
 import { ledgeBack, ledgeFront, ledgeHeight } from './falls-rock.js'
-import { advect, divert, firstContact, receiver, sweepBodies } from './cascade-contact.js'
+import { advect, divert, firstContact, receiver, sweepBodies, sweptBounds } from './cascade-contact.js'
 import { rng, land } from './coast.js'
 
 // Follow each parcel from the spring to the pool so even a free jet
@@ -216,12 +216,17 @@ export function cascadeFlow(seed = 413993) {
   })))
   const swirl = new Float32Array(strands), turn = new Float32Array(strands)
   const events = [], strikes = [], crowns = [], inflow = []
-  let tick, pressure = 0, obstacles = []
+  let tick, pressure = 0, obstacles = [], bounds
+  function sweep(bodies, steps) {
+    obstacles = bodies.length ? sweepBodies(obstacles, bodies, steps) : []
+    bounds = obstacles.length ? sweptBounds(obstacles) : null
+  }
   const row = i => history[((i % rows) + rows) % rows]
 
   function reset() {
     tick = undefined
     obstacles = []
+    bounds = null
     pressure = 0
     film.reset()
     events.length = crowns.length = inflow.length = strikes.length = 0
@@ -356,20 +361,25 @@ export function cascadeFlow(seed = 413993) {
       // swept X range need the more expensive shelf and flight samples.
       const stage = age < p.arcs[1].start ? 0 : age < p.arcs[2].start ? 1 : 2
       const a = p.arcs[stage]
-      const x = age > a.hit && stage < 2
-        ? trajectory(to, p, age).x : a.x - a.vx * (age - a.start)
+      const run = age > a.hit && stage < 2
+      const reach = p.radius + .065
+      // The sampled shelf path never reverses X. Its ends bound the
+      // whole run, including Float32 path rounding inside the margin.
+      if (run && (a.hx + reach < bounds.left || a.exitX - reach > bounds.right)) return false
+      const x = run ? trajectory(to, p, age).x : a.x - a.vx * (age - a.start)
+      if (x + reach < bounds.left || x - reach > bounds.right) return false
       let near = false
       for (const b of obstacles) {
-        if (abs(x - b.x) <= p.radius + .065 + b.rx + abs(b.dx) + abs(b.dhx ?? 0)) {
+        if (abs(x - b.x) <= reach + b.rx + abs(b.dx) + abs(b.dhx ?? 0)) {
           near = true
           break
         }
       }
       if (!near) return false
       trajectory(from, p, age - dt)
-      trajectory(to, p, age)
+      if (!run) trajectory(to, p, age)
     }
-    const hit = firstContact(from, s ?? to, obstacles, p.radius)
+    const hit = firstContact(from, s ?? to, obstacles, p.radius, bounds)
     if (!s && !hit) return false
     if (hit) {
       if (!s) {
@@ -423,7 +433,7 @@ export function cascadeFlow(seed = 413993) {
     if (tick === i) return
     if (tick !== i - 1) {
       reset()
-      if (bodies.length) obstacles = sweepBodies([], bodies)
+      if (bodies.length) sweep(bodies)
       const arrivals = Array.from({ length: rows }, () => [])
       // Prime just the parcels still crossing the shelves. A camera
       // cut should not deliver a backlog of old impacts to the pool.
@@ -451,10 +461,10 @@ export function cascadeFlow(seed = 413993) {
       for (let k = rows - 1; k > 0; k--) {
         const a = arrivals[k]
         for (let j = 0; j < a.length; j += 2) release(a[j], a[j + 1])
-        film.step(i - k, level, obstacles, ignore)
+        film.step(i - k, level, obstacles, ignore, bounds)
       }
     }
-    obstacles = bodies.length ? sweepBodies(obstacles, bodies, steps) : []
+    sweep(bodies, steps)
     tick = i
     const random = seedAt(seed, i)
     launch(i, random)
@@ -499,7 +509,7 @@ export function cascadeFlow(seed = 413993) {
       const { stage, x, y, z, volume, rough, air } = p
       if (stage === 2 && !body) impact(x, z, volume * speed, rough, min(.95, air + .04))
       splash(p, { stage, vx: -p.vx, vz: p.vz }, i, i / rate, x, y, z, speed, splashRandom, body, true)
-    })
+    }, bounds)
     // Necking at low discharge sheds a moving bead in the same
     // trajectory as its parent, including on the two lower falls.
     for (let j = 0; j < strands; j++) {

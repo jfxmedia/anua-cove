@@ -26,6 +26,7 @@ import { waterSettings } from './quality.js'
 import { readSeaProfile } from './sea-profile.js'
 import { bindWaterLayers } from './water-layers.js'
 import { shoreSchedule } from './shore-worker.js'
+import FallsWorker from './cascade-thread.js?worker&inline'
 import PoolWorker from './pool-thread.js?worker&inline'
 import { clearWave, sendWave } from './sets.js'
 import { assets } from './geometry.js'
@@ -1128,9 +1129,13 @@ async function main() {
     swimControls()
     if (prepared && (view.swash.parallel || benchmark)) {
       prepared.start = benchmark ? performance.now() : 0
-      const pending = view.swash.update(
-        time, hour, player, view.swash.parallel ? schedule : false, benchmark ? prepared : null,
+      let pending = view.swash.update(
+        time, hour, player, view.swash.parallel ? schedule : false, benchmark ? prepared : null, prepared,
       )
+      if (prepared.falls) {
+        const mesh = prepared.falls.join()
+        pending = pending ? Promise.all([pending, mesh]).then(([valid]) => valid) : mesh
+      }
       if (pending) {
         const run = benchmark, epoch = manualEpoch
         pending
@@ -1293,6 +1298,9 @@ async function main() {
   // Even a slow first frame should leave the full opening minute to play.
   timeline.resume(hour, Date.now())
   if (schedule !== 'local') view.swash.enableWorker?.(schedule)
+  if (view.swash.parallel?.pipeline && navigator.hardwareConcurrency >= 6) {
+    view.water.enableFallsWorker(() => new FallsWorker())
+  }
   prepareBasins()
   ready = true
   sound.listen()

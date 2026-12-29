@@ -419,7 +419,7 @@ export class Swash {
       if (survey.started) profile.worker = survey.packet ? 'completed' : 'fallback'
     }
   }
-  update(time, hour = 9.7, player = null, background = false, profile = null) {
+  update(time, hour = 9.7, player = null, background = false, profile = null, frame = null) {
     // Also cover manual stepping and switching out of the interactive loop.
     // A slow worker may span several fast display frames. Keep advancing
     // the local water. Never queue a second survey or wait to draw.
@@ -445,6 +445,9 @@ export class Swash {
     if (time < this.last) this.reset()
     // The plunge pool has its own clock above the fixed coastal grids.
     this.creek?.advance(time, player)
+    // Reconstruct the visible waterfall from the completed creek tick
+    // while advancing the independent coastal grids on this thread.
+    if (pipeline && frame) frame.falls = this.startFalls?.(time, player)
     const asleep = this.inland
     const fixedSleeping = !this.sectors.cove
     this.inland = this.pages > 1 && !!player && player.z >= (asleep ? 26 : 28)

@@ -191,6 +191,35 @@ test('each point emits four corners and two triangles, including an offset parti
   assert.deepEqual(stats, { calls: 2, triangles: 304 })
 })
 
+test('dynamic indices upload aligned live ranges after initialization and culling', (t) => {
+  const { device, writes } = recorder(t)
+  const buffers = geometryBuffers(device)
+  const geometry = new T.BufferGeometry()
+  const pass = { setIndexBuffer() {}, drawIndexed() {} }
+  const draw = () => buffers.draw(pass, { geometry }, [], { calls: 0, triangles: 0 })
+  for (const Type of [Uint16Array, Uint32Array]) {
+    const index = new T.BufferAttribute(new Type(96), 1)
+    geometry.setIndex(index)
+    changedItems(index, 6)
+    draw()
+    geometry.setDrawRange(0, 0)
+    changedItems(index, 42, 18)
+    draw()
+    geometry.setDrawRange(0, 42)
+    changedItems(index, 24, 6)
+    draw()
+    changedItems(index, 9, 3)
+    draw()
+    changedItems(index, 9, 0)
+    draw()
+    assert.deepEqual(index.updateRanges, [])
+  }
+  assert.deepEqual(writes, [
+    [0, 0, 96], [12, 6, 36], [0, 0, 96], [0, 0, 96],
+    [0, 0, 96], [24, 6, 36], [12, 3, 6], [0, 0, 9],
+  ])
+})
+
 test('resident attributes retain pending changes across culls, then consume one span', (t) => {
   const { device, writes } = recorder(t)
   const geometry = new T.BufferGeometry()

@@ -10,8 +10,18 @@ export const creekTop = 576
 const x0 = 3, z0 = 16, ppm = 11.25, top = creekTop, w = 192, h = 132
 export const creekRows = top + h
 const dx = 1 / ppm
+const sectionPad = 1e-6
 const { min, floor, abs } = Math
 const pixel = (x, z) => floor((x - x0) * ppm) + w * floor((z - z0) * ppm)
+function inside(x, z) {
+  return x >= x0 + dx && x <= x0 + w * dx - dx && z >= z0 + dx && z <= z0 + h * dx - dx
+}
+function lip(x, z) {
+  return abs(x - falls.x) < .2 && abs(z - falls.z) < 1
+}
+function interpolate(a, b, c, d, u, v) {
+  return ((1 - u) * a + u * b) * (1 - v) + ((1 - u) * c + u * d) * v
+}
 let chart
 function survey() {
   if (chart) return chart
@@ -47,23 +57,25 @@ export function creekWater(atlas, seed) {
   const cells = [], wet = new Array(w * h)
   const speed = new Float32Array(w * h), height = new Float32Array(w * h)
   const foam = new Float32Array(w * h)
+  const sectionRange = { min: -sectionPad, max: sectionPad }
   const dt = 1 / rate
   const survival = Math.exp(-dt / .92)  // Air clears within a few seconds of the last strike.
   let left = w, bottom = h, right = 0, north = 0
   let last
-  function pack(i) {
-    const a = 4 * ((top + floor(i / w)) * stride + i % w)
+  function pack(i, a) {
     const word = Math.round((rest[i] + height[i]) * 8192)
     data[a] = word >> 8
     data[a + 1] = word & 255
-    data[a + 2] = Math.round(clamp((column[i] + .52) / 3.2) * 255)
     data[a + 3] = Math.round(foam[i] * 255)
   }
   for (let j = 0; j < h; j++) {
     if (j < h / 2) data.set(flow.subarray(j * 2 * w, (j + 1) * 2 * w), 4 * ((top + j) * stride + w))
     for (let k = j * w; k < (j + 1) * w; k++) {
       if (!rest[k]) continue
-      pack(k)
+      // Surveyed bed depth and the atlas address stay fixed across ticks.
+      const offset = 4 * ((top + j) * stride + k % w)
+      data[offset + 2] = Math.round(clamp((column[k] + .52) / 3.2) * 255)
+      pack(k, offset)
       if (rest[k] !== falls.y || column[k] <= .008) continue
       left = Math.min(left, k % w)
       right = Math.max(right, k % w)
@@ -77,7 +89,7 @@ export function creekWater(atlas, seed) {
       const diag = (a, d) => a === k || d === k ? k : link(a + d - k)
       const vx = flowVelocity[k * 2]
       const vz = flowVelocity[k * 2 + 1]
-      const cell = { k, l, r, b, t, bl: diag(b,l), br: diag(b,r), tl: diag(t,l), tr: diag(t,r),
+      const cell = { k, offset, l, r, b, t, bl: diag(b,l), br: diag(b,r), tl: diag(t,l), tr: diag(t,r),
         gain: c2 * (dt * ppm) ** 2 / 6, drag: .996 - .19 * (1 - smooth(.01, .14, column[k])),
         fromX: vx < 0 ? r : l, fromZ: vz < 0 ? t : b, ax: abs(vx) * dt * ppm, az: abs(vz) * dt * ppm }
       cells.push(cell)
@@ -143,21 +155,40 @@ export function creekWater(atlas, seed) {
     // Remove the mean velocity introduced by spatially varying drag
     // and phase speed. Ripples redistribute the surveyed volume.
     const bias = net / cells.length
-    for (const { k } of cells) {
+    // Include the zero deviation of non-moving neighbours. Bound the
+    // actual Float32 solve on the final tick, before atlas quantization.
+    let low = 0, high = 0
+    for (const { k, offset } of cells) {
       speed[k] = next[k] - bias
       height[k] += speed[k]
       foam[k] = air[k]
+      if (steps === 1) {
+        low = min(low, height[k])
+        high = Math.max(high, height[k])
+        pack(k, offset)
+      }
+    }
+    if (steps === 1) {
+      // A zero surface would defer to the outside tide. Fail open for
+      // that case or a non-finite/out-of-range solution.
+      const valid = low > -falls.y && high < 1
+      sectionRange.min = valid ? low - sectionPad : -Infinity
+      sectionRange.max = valid ? high + sectionPad : Infinity
     }
   }
   function publish() {
-    for (const { k } of cells) pack(k)
     // Upload contiguous rows without the unused atlas columns between them.
     for (let j = 0; j < rows; j++) patch.set(lines[j], 4 * columns * j)
     markAtlas(atlas, left, top + bottom, columns, rows, patch)
   }
   function reset() {
     if (last === undefined) return
-    for (const { k } of cells) height[k] = speed[k] = foam[k] = 0
+    for (const { k, offset } of cells) {
+      height[k] = speed[k] = foam[k] = 0
+      pack(k, offset)
+    }
+    sectionRange.min = -sectionPad
+    sectionRange.max = sectionPad
     cascade.reset()
     last = undefined
     publish()
@@ -176,16 +207,27 @@ export function creekWater(atlas, seed) {
     }
     publish()
   }
+  // A fully surveyed, unblended stencil is a convex combination of
+  // resting heights plus deviations within sectionRange. Exclude holes,
+  // the lip override and upper shelf. Leave a micron for interpolation
+  // and the final base + (surface - base) rounding at island scales.
+  function sectionRest(x, z) {
+    if (z < 17.5 || !inside(x, z) || lip(x, z)) return NaN
+    const a = (x - x0) * ppm - .5, b = (z - z0) * ppm - .5
+    const i = floor(a) + w * floor(b)
+    const l = rest[i], r = rest[i + 1], s = rest[i + w], t = rest[i + w + 1]
+    if (!(min(l, r, s, t) > 0 && Math.max(l, r, s, t) <= falls.y)) return NaN
+    return interpolate(l, r, s, t, a - floor(a), b - floor(b))
+  }
   function level(x, z, base) {
-    if (x < x0 + dx || x > x0 + w * dx - dx || z < z0 + dx || z > z0 + h * dx - dx) return base
+    if (!inside(x, z)) return base
     const a = (x - x0) * ppm - .5, b = (z - z0) * ppm - .5
     const i = floor(a) + w * floor(b), u = a - floor(a), v = b - floor(b)
-    const y = k => rest[k] + height[k]
-    let surface = ((1 - u) * y(i) + u * y(i + 1)) * (1 - v) +
-      ((1 - u) * y(i + w) + u * y(i + w + 1)) * v
+    let surface = interpolate(rest[i] + height[i], rest[i + 1] + height[i + 1],
+      rest[i + w] + height[i + w], rest[i + w + 1] + height[i + w + 1], u, v)
     if (!surface) return base
     // Keep the two water levels separate even within one filter footprint.
-    if (abs(x - falls.x) < .2 && abs(z - falls.z) < 1)
+    if (lip(x, z))
       surface = falls.y + (x < falls.x ? 0 : falls.drop + .058 * (x - falls.x))
     return base + (surface - base) * smooth(16.4, 17.5, z)
   }
@@ -201,7 +243,7 @@ export function creekWater(atlas, seed) {
         speed[i] -= impulse
       }
   }
-  const creek = { advance, reset, level, splash, cascade, contactPose: null }
+  const creek = { advance, reset, level, sectionRest, sectionRange, splash, cascade, contactPose: null }
   return creek
 }
 

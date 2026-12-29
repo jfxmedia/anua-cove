@@ -123,10 +123,14 @@ export function cascadeFilm(rate) {
       p.run = false
       return
     }
-    if (y > p.y + .046) p.vz *= -.65
-    else p.z = nextZ
+    if (y > p.y + .046) {
+      p.vz *= -.65
+      p.y = ledgeHeight(stage, nextX, z) + .009
+    } else {
+      p.z = nextZ
+      p.y = y
+    }
     p.x = nextX
-    p.y = ledgeHeight(stage, p.x, p.z) + .009
     p.vy = -.18
     if (p.x <= edge + .001) {
       p.wall = true
@@ -137,7 +141,7 @@ export function cascadeFilm(rate) {
   }
 
   const from = {}
-  function move(p, level, bodies, hit) {
+  function move(p, level, bodies, hit, bounds) {
     from.x = p.x
     from.y = p.y
     from.z = p.z
@@ -153,7 +157,7 @@ export function cascadeFilm(rate) {
       p.airborne = 0
       p.air *= .976
     }
-    const body = bodies.length && firstContact(from, p, bodies, .006)
+    const body = bodies.length && firstContact(from, p, bodies, .006, bounds)
     if (body) {
       const speed = divert(p, body, dt, Math.sign(p.z - falls.z) || 1)
       if (speed > .28 && body.obstacle.id !== p.touch) hit(p, speed, body)
@@ -214,11 +218,11 @@ export function cascadeFilm(rate) {
     return true
   }
 
-  function step(tick, level, bodies, hit) {
+  function step(tick, level, bodies, hit, bounds) {
     for (const c of channels) {
       let n = 0
       for (const p of c.points) {
-        if (move(p, level, bodies, hit)) c.points[n++] = p
+        if (move(p, level, bodies, hit, bounds)) c.points[n++] = p
         else spare.push(p)
       }
       c.points.length = n
@@ -227,19 +231,26 @@ export function cascadeFilm(rate) {
       // A newly wetted lip or a projection onto a crown can close the
       // last millimetres of a gap under a lodged stone. Keep the film
       // on the wet perimeter at that height rather than pushing it down.
-      for (const p of c.points) for (const solid of bodies) {
-        if (Math.abs(p.x - solid.x) >= solid.rx || Math.abs(p.y - solid.y) >= solid.ry ||
-            Math.abs(p.z - solid.z) >= solid.rz) continue
-        const b = bodySection(solid, p.x, p.y, p.z)
-        const x = (p.x - b.x) / b.rx, y = (p.y - b.y) / b.ry, z = (p.z - b.z) / b.rz
-        const r2 = x * x + z * z
-        if (r2 + y * y >= 1) continue
-        const radius = Math.sqrt(1 - y * y)
-        const scale = r2 > 1e-9 ? radius / Math.sqrt(r2) : 0
-        p.x = b.x + b.rx * (scale ? scale * x : -radius)
-        p.z = b.z + b.rz * z * scale
-        p.wall = p.run = false
+      for (const p of c.points) {
+        if (bounds && (p.x < bounds.left || p.x > bounds.right || p.y < bounds.bottom || p.y > bounds.top)) continue
+        seat(p, bodies)
       }
+    }
+  }
+
+  function seat(p, bodies) {
+    for (const solid of bodies) {
+      if (Math.abs(p.x - solid.x) >= solid.rx || Math.abs(p.y - solid.y) >= solid.ry ||
+          Math.abs(p.z - solid.z) >= solid.rz) continue
+      const b = bodySection(solid, p.x, p.y, p.z)
+      const x = (p.x - b.x) / b.rx, y = (p.y - b.y) / b.ry, z = (p.z - b.z) / b.rz
+      const r2 = x * x + z * z
+      if (r2 + y * y >= 1) continue
+      const radius = Math.sqrt(1 - y * y)
+      const scale = r2 > 1e-9 ? radius / Math.sqrt(r2) : 0
+      p.x = b.x + b.rx * (scale ? scale * x : -radius)
+      p.z = b.z + b.rz * z * scale
+      p.wall = p.run = false
     }
   }
   return { channels, feed, step, reset }

@@ -325,12 +325,14 @@ test('static contact residency preserves order, exact emissions, and changes of 
     [0, 0, 0, 0], [1, 0, 0, 0], [2, 0, 0, 0], [3, 2, 0, 0],
     [4, 2, 0, 0], [5, 0, 0, 0], [6, 0, 200, 0], [7, 0, 0, 0],
     [8, 0, 0, 0], [9, 0, 0, 0], [10, 0, 0, 0],
+    [11, 0, 0, 0], [12, 0, 0, 0], [13, 0, 0, 0], [14, 0, 0, 0],
   ]) {
     for (const v of [reference, resident]) {
       v.group.position.set(x, y, z)
       if (i === 9) v.g.translate(0, 0.1, 0)
       v.shore.level = () => 0.01 + 0.004 * (i % 3)
-      v.contacts.step(i / 30, { x: -12, z: -7 }, v.wake, d => v.drops.push(d))
+      const playerX = i === 11 ? 6.5 : i === 12 ? 70 : -12
+      v.contacts.step(i / 30, { x: playerX, z: -7 }, v.wake, d => v.drops.push(d))
     }
     assert.deepEqual(resident.foam, reference.foam, 'foam at step ' + i)
     assert.deepEqual(resident.drops, reference.drops, 'spray at step ' + i)
