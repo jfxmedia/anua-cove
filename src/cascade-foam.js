@@ -1,0 +1,314 @@
+import * as T from 'three'
+import { first } from './atmosphere.js'
+import { rate } from './cascade.js'
+import { rng } from './coast.js'
+import { changedItems } from './dynamic-attributes.js'
+import { ledgeFront, ledgeHeight, ledgeWall } from './falls-rock.js'
+import { sheetReliefGLSL } from './foam-relief.js'
+import { creekAt, falls, landing, pool } from './jungle-creek.js'
+import { rippleLookups } from './material-arrays.js'
+import { waterShelterGLSL } from './reflection.js'
+import { sprayLightGLSL } from './spray-light.js'
+
+const { abs, min, max, cos, sin } = Math
+const capacity = 320, dt = 1 / rate
+const vertex = waterShelterGLSL + `
+attribute vec4 parcel,shape;
+uniform vec2 size;
+varying vec3 point,local,gradient,shelter;
+varying float seed,coverage;
+void main(){
+ local=position*parcel.w;
+ point=parcel.xyz+shape.xyz*local;
+ gradient=position/max(shape.xyz,vec3(.001));
+ shelter=waterShelter(parcel.xyz);
+ seed=shape.w;
+ gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
+ float pixels=size.y*projectionMatrix[1][1]*parcel.w/max(.02,gl_Position.w);
+ coverage=smoothstep(.12,1.24,pixels);
+}`
+
+// The small films on the merged volumes use the island's bubble atlas.
+// Detached air has a clear centre and a bright curved perimeter. It is
+// seen through the refracting pool, before the opaque depth is available.
+function fragment(submerged) {
+  return first + sprayLightGLSL + (submerged ? '' :
+    'uniform highp sampler2DArray shoreBubbles;' + rippleLookups('shoreBubbles') +
+    sheetReliefGLSL + 'uniform sampler2D depth;\n') + `
+uniform float foamAmount;
+varying vec3 point,local,gradient,shelter;
+varying float seed,coverage;
+void main(){
+ vec3 n=normalize(gradient),eye=normalize(cameraPosition-point);
+ float facing=sat(dot(n,eye));
+ float access=skyAccess(shelter,vec2(0.));
+ bool visible=coverage>.005 && foamAmount>0.;
+ ${submerged ? '' : 'visible=visible && gl_FragCoord.z<=texelFetch(depth,ivec2(gl_FragCoord.xy),0).r;'}
+ float lit=visible?visibility(point,vec3(0.,1.,0.),access):0.;
+ vec3 diffuse=ambient*sprayFill(shelter,n)+direct*lit*(.13+.66*sat(dot(n,sun)));
+ float glint=pow(sat(dot(reflect(-eye,n),sun)),55.);
+ float rim=1.-smoothstep(.06,.78,facing);
+ float alpha=.09+.72*rim+.54*glint*lit;
+ vec3 color=diffuse*(.44+.52*rim)+direct*lit*glint;
+ ${submerged ? '' : `
+ // Lock the microstructure to the parcel, including on vertical faces.
+ vec2 uv=local.xz+local.y*vec2(.53,-.7)+seed*vec2(.62,1.17);
+ vec3 caps=sheetRelief(point,uv,.91,visible && seed>0.,lit);
+ if(!visible)discard;
+ if(seed>0.){
+   float pile=.27+.29*seed;
+   alpha=mix(caps.x,1.,pile)*smoothstep(.01,.5,facing);
+   color=diffuse*caps.y*(.83+.13*seed)+direct*lit*(.71*caps.z+.22*glint);
+ }`}
+ alpha=sat(alpha)*sat(foamAmount)*coverage;
+ if(alpha<.02)discard;
+ gl_FragColor=vec4(storeLight(mist(color,point)),alpha);
+}`
+}
+
+function batch(scene, uniforms, submerged) {
+  const sphere = new T.SphereGeometry(1, 7, 5)
+  const g = new T.InstancedBufferGeometry()
+  g.setAttribute('position', sphere.attributes.position)
+  g.setAttribute('uv', sphere.attributes.uv)
+  g.setIndex(sphere.index)
+  function attribute(name) {
+    const a = new T.InstancedBufferAttribute(new Float32Array(capacity * 4 * 4), 4)
+    g.setAttribute(name, a.setUsage(T.DynamicDrawUsage))
+    return a
+  }
+  const parcel = attribute('parcel'), shape = attribute('shape')
+  const mesh = new T.Mesh(g, new T.ShaderMaterial({
+    uniforms,
+    vertexShader: vertex,
+    fragmentShader: fragment(submerged),
+    transparent: true,
+    depthWrite: !submerged,
+  }))
+  mesh.name = submerged ? 'Plunge pool air' : 'Cascade foam'
+  mesh.renderOrder = 1
+  // Every instance is in world coordinates, including the receding tail.
+  g.boundingSphere = new T.Sphere(new T.Vector3(landing, 1, falls.z), 3.6)
+  scene.add(mesh)
+  let count = 0
+  function add(x, y, z, r, sx, sy, sz, seed) {
+    parcel.setXYZW(count, x, y, z, r)
+    shape.setXYZW(count++, sx, sy, sz, seed)
+  }
+  function publish() {
+    mesh.visible = count > 0
+    g.instanceCount = count
+    changedItems(parcel, count)
+    changedItems(shape, count)
+    count = 0
+  }
+  return { mesh, add, publish }
+}
+
+export function cascadeFoam(world, waterScene, params, creek) {
+  const foam = batch(waterScene, params, false), air = batch(world, params, true)
+  const live = [], jets = []
+  const stats = { surface: 0, attached: 0, submerged: 0, dives: 0, returns: 0 }
+  let last
+
+  function reset() {
+    last = undefined
+    live.length = jets.length = 0
+    stats.surface = stats.attached = stats.submerged = stats.dives = stats.returns = 0
+    foam.publish()
+    air.publish()
+  }
+
+  // Air production follows the incoming normal momentum. A broken,
+  // corrugated jet carries more pockets than a smooth stream.
+  function strike(e, random) {
+    const poolHit = e.stage === 2
+    const impulse = e.volume * max(0, -e.vy) * (.45 + e.rough)
+    if (poolHit) jets.push(e)
+    if (random() >= impulse * 205 || live.length >= capacity) return
+    const a = 2 * Math.PI * random()
+    // A small part of the radial splash turns back into the recess at
+    // the foot. Entrained air can then stick to this wall too.
+    const backwash = poolHit && cos(a) > .79 && random() < .34 + .33 * e.rough
+    const speed = backwash ? -.51 * e.vy : (.15 + .19 * e.rough) * (1 + random())
+    const seed = random()
+    const x = e.x + .034 * cos(a), z = e.z + .034 * sin(a)
+    const current = poolHit && creekAt(x, z)
+    live.push({
+      stage: e.stage, x, y: e.y, z, seed, a,
+      vx: (poolHit ? .16 : .55) * e.vx + speed * cos(a),
+      vz: .42 * e.vz + speed * sin(a),
+      currentX: poolHit ? current.vx : -.68,
+      currentZ: poolHit ? current.vz : .19 * e.vz,
+      bed: poolHit ? max(.02, current.depth - .056) : 0,
+      r: (.018 + .031 * random()) * (.84 + .27 * e.rough),
+      age: 0, emerged: 0, spin: 0, life: poolHit ? 1.25 + 1.15 * random() : .46 + .61 * random(),
+      attached: false, depth: 0, down: 0, pressure: 0, bend: 0,
+    })
+  }
+
+  function shelf(p) {
+    if (!p.attached) {
+      const edge = ledgeFront(p.stage, p.z)
+      // The running film is thickest at the lip and thins to a wet
+      // contact at the sheltered margins of the shelf.
+      const cover = min(1, max(0, (.63 - abs(p.z - falls.z)) / .22))
+      const film = .024 + .009 * max(0, 1 - (p.x - edge) / .26)
+      p.y = ledgeHeight(p.stage, max(edge, p.x), p.z) + cover * film
+      p.attached = p.x <= edge
+      if (p.attached) p.down = .55
+    }
+    if (p.attached) {
+      // The receding film pins to the fluted face and drains under
+      // gravity. It cannot float out along the tangent of the lip.
+      p.down += (.04 + .17 * p.seed - p.down) * .14
+      p.bend = min(1, p.bend + dt * 8)
+      p.y -= p.down * dt
+      p.x = ledgeWall(p.stage, p.y, p.z) - .13 * p.r
+      p.vz *= .91
+    }
+  }
+
+  function plunge(p) {
+    if (p.depth > 0) {
+      // Drag arrests the plunge. The larger pockets then rise faster.
+      p.down += (-.12 - 2.9 * p.r - p.down) * .116
+      p.depth += p.down * dt
+      if (p.depth > p.bed) {
+        p.depth = p.bed
+        p.down = 0
+      }
+      if (p.depth <= 0) {
+        p.depth = 0
+        p.r *= .68
+        p.emerged = p.age
+        stats.returns++
+      }
+      return
+    }
+    // Only the actual footprints of subsequent impacts can drag an
+    // existing patch under. A near miss instead pushes the edges apart.
+    let hit = false
+    p.pressure *= .79
+    for (const e of jets) {
+      const dx = p.x - e.x, dz = p.z - e.z
+      const weight = 1 - (dx * dx + dz * dz) / .021
+      if (weight <= 0) continue
+      const kick = weight * e.volume * max(0, -e.vy) * (.45 + e.rough) * 250
+      hit = true
+      p.pressure += kick * weight
+      // The edge of the jet can turn and eject a patch. Near the
+      // centre the plume holds it down against the lateral current.
+      const side = kick / (1 + p.pressure)
+      p.spin += 12 * side * (dx * e.vz - dz * e.vx)
+      p.vx += dx * side * 1.75
+      p.vz += dz * side * 1.75
+    }
+    if (hit && p.age > 2 * dt && p.pressure > .42 + .61 * p.seed) {
+      p.down = min(1.85, .85 + .86 * p.pressure)
+      p.depth = min(p.bed, p.down * dt)
+      p.pressure = 0
+      p.vx = min(-.22, p.vx)
+      stats.dives++
+    }
+  }
+
+  function advance(tick, start, hits) {
+    jets.length = 0
+    const random = rng(Math.imul(tick, 0x9e3779b1))
+    while (start < hits.length && hits[start].i <= tick) {
+      const e = hits[start++]
+      if (e.i === tick) strike(e, random)
+    }
+    let n = 0
+    for (const p of live) {
+      p.age += dt
+      if (p.age >= p.life) continue
+      const inPool = p.stage === 2
+      const drag = inPool ? .035 : .09
+      p.vx += (p.currentX - p.vx) * drag
+      p.vz += (p.currentZ - p.vz) * drag
+      p.x += p.vx * dt
+      p.z += p.vz * dt
+      if (inPool) {
+        plunge(p)
+        p.spin *= .95
+        p.a += p.spin * dt
+        // Pockets swept back towards the foot of the fall slide along
+        // the submerged rock instead of disappearing through the wall.
+        const wall = ledgeWall(1, falls.y - p.depth, p.z)
+        p.attached = p.x > wall - (p.attached ? .7 : .45) * p.r
+        if (p.attached) {
+          p.x = wall - .45 * p.r
+          p.vx = p.depth ? min(0, p.vx) : 0
+        }
+      } else {
+        if (abs(p.z - falls.z) > .74) continue
+        shelf(p)
+      }
+      live[n++] = p
+    }
+    live.length = n
+    return start
+  }
+
+  function publish() {
+    stats.surface = stats.attached = stats.submerged = 0
+    for (const p of live) {
+      const { x, z, seed, a, depth } = p
+      const y = p.stage === 2 ? creek.level(x, z, falls.y) - depth : p.y
+      const r = p.r * min(1, 17 * (p.age - p.emerged + dt), 6 * (p.life - p.age))
+      const dx = cos(a), dz = sin(a)
+      if (depth > 0) {
+        stats.submerged++
+        // A pulled-down patch separates into smaller pockets in the
+        // water column, gathering back together at the surface.
+        const span = min(1.5 * depth, .43 * r + .2 * depth)
+        const radius = min(.43 * depth, .32 * r)
+        air.add(x, y, z, radius, 1, .84, 1, -1)
+        air.add(x + span * dx, y, z + span * dz, radius * .68, 1, .92, 1, -1)
+        air.add(x - span * dz, y + span * .3, z + span * dx, radius * .46, 1, 1, 1, -1)
+        air.add(x - span * dx, y - span * .36, z - span * dz, radius * .39, 1, 1, 1, -1)
+      } else {
+        stats.surface++
+        if (p.attached) stats.attached++
+        // A flattened core and an overlapping shoulder share a neck.
+        // Smaller clear domes sit partly embedded in the crown and rim.
+        const flatten = min(.31, .36 * p.pressure)
+        const wide = .79 + .42 * seed + .45 * flatten
+        const half = (.4 + .23 * seed) * (1 - flatten)
+        const sx = wide + (half - wide) * p.bend
+        const sy = half + (wide - half) * p.bend
+        const side = p.bend, up = 1 - side
+        const rx = sx * r, ry = sy * r
+        foam.add(x, y, z, r, sx, sy, 1, .1 + .9 * seed)
+        foam.add(x + up * dx * rx, y + side * dx * ry, z + dz * r, (.48 + .31 * seed) * r, sx, sy, 1, 1 - seed)
+        foam.add(x - (.52 * dx * up + .74 * side) * rx, y + (.74 * up - .52 * side * dx) * ry,
+          z - .52 * dz * r, (.22 + .19 * seed) * r, 1, .9, 1, -1)
+        foam.add(x - (.9 * dz * up + .32 * side) * rx, y + (.32 * up - .9 * side * dz) * ry,
+          z + .9 * dx * r, (.23 - .08 * seed) * r, 1, 1, 1, -1)
+      }
+    }
+    foam.publish()
+    air.publish()
+  }
+
+  function step(t, player, enabled, flow = creek.cascade) {
+    const tick = flow.tick
+    if (!enabled || tick === undefined || (player.x - pool.x) ** 2 + (player.z - pool.z) ** 2 > 16 ** 2) {
+      if (last !== undefined) reset()
+      return
+    }
+    if (tick === last) return
+    if (last === undefined || tick < last || tick - last > 8) {
+      reset()
+      last = tick - 8
+    }
+    let start = 0
+    while (last < tick) start = advance(++last, start, flow.strikes)
+    publish()
+  }
+
+  reset()
+  return { step, reset, surface: foam.mesh, bubbles: air.mesh, stats }
+}

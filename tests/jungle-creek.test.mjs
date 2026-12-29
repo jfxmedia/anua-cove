@@ -140,7 +140,7 @@ test('splash fans eject groups of diverging beads and only violent strikes atomi
     for (const e of field.cascade.events) {
       if (e.i !== i || e.vy <= 0) continue
       if (e.mist) {
-        assert.ok(e.plume && e.vy > 1.75)
+        assert.ok(e.vy > 1.95 && (!e.plume || e.stage === 2))
         mist++
       }
       if (e.vy ** 2 / (2 * 9.81) > .25) elevated++
@@ -164,8 +164,10 @@ test('splash fans eject groups of diverging beads and only violent strikes atomi
 test('walk into the pool, wade to the falls and walk out without swimming', () => {
   const { field } = setup()
   const p = new Walker([], () => {}, () => {}, (x, z) => field.level(x, z, 0))
-  const [x, z, yaw] = fallsView
-  const start = x - .9
+  const [x, viewZ] = fallsView
+  const depth = field.level(x, viewZ, 0) - land(x, viewZ)
+  assert.ok(depth > .1 && depth < .3048)
+  const start = pool.x - pool.rx - .65, z = pool.z, yaw = -Math.PI / 2
   Object.assign(p, { x: start, z, y: land(start, z) + 1.62, yaw })
   assert.ok(land(start, z) > field.level(start, z, 0))
   let frame = 0
