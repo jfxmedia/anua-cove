@@ -17,6 +17,7 @@ test('original planting survey, raised interior, and the eastern land bridge', (
     [-7.78, -1, -0.1353952141],
     [-5, 1.5, 0.2260563049],
     [12, 3, 0.4599921822],
+    [7, 14, -0.6563368918],
     [0, 4, 0.3420154048],
     [5, 1, 0.1519537776],
     [-14, -7, -0.2691577999],
@@ -44,7 +45,6 @@ test('sand rises through the old shelf and eases into the higher island', () => 
   for (const [x, z] of [
     [-7.78, -1],
     [12, -2],
-    [7, 14],
     [0, -4],
   ])
     assert(Math.abs(land(x, z) - islandSurvey(x, z)) < 1e-8)

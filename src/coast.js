@@ -230,7 +230,7 @@ function islandBed(x, z, raised) {
     }
     if (raised) old = beach(x, z, old)
     if (blend === 0) {
-      const bed = carve(x, z, old)
+      const bed = carve(x, z, old, !raised)
       return x > 9.63 && x < 13.88 && z > -3.76 && z < -0.86 ? eastBed(x, z, bed) : bed
     }
   }
@@ -261,7 +261,7 @@ function islandBed(x, z, raised) {
     const point = Math.min(surface, old + smooth(0.46, 1.45, old) * (surface - old))
     surface += rim * (point - surface)
   }
-  return carve(x, z, old + blend * (surface - old))
+  return carve(x, z, old + blend * (surface - old), !raised)
 }
 
 export function land(x, z) {
@@ -295,7 +295,7 @@ export function islandSurvey(x, z) {
 // Keep the original scatter decisions independent of new inland heights.
 // All rendered geometry and collisions use land() for their final height.
 export function coveSurvey(x, z) {
-  return carve(x, z, survey(x, z))
+  return carve(x, z, survey(x, z), true)
 }
 
 function survey(x, z) {
