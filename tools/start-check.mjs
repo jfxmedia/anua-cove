@@ -73,6 +73,7 @@ try {
     if (touch) {
       await page.locator('#gear').tap()
       await page.locator('#settings').tap()
+      await page.tap('#islandTab')
       await page.locator('#thirdPerson').tap()
       await page.locator('#dismiss').tap()
     } else await page.keyboard.press('v')

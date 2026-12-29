@@ -72,7 +72,15 @@ try {
   assert(await sharpness.isVisible())
   assert.equal(await sharpness.inputValue(), '0')
   assert.equal(await strength.textContent(), '0%')
-  assert.equal(await page.locator('#mobileGraphics').isVisible(), !pc)
+  assert(await scale.isHidden())
+  assert(await page.locator('#mobileGraphics').isHidden())
+  await page.locator('#graphicsTab').focus()
+  await page.keyboard.press('ArrowRight')
+  assert(await page.locator('#hour').isVisible())
+  await page.keyboard.press('End')
+  assert(await page.locator('#benchmark').isVisible())
+  await page.keyboard.press('Home')
+  assert(await mode.isVisible())
   const output = await page.evaluate(() => [anua.renderer.domElement.width, anua.renderer.domElement.height])
   const states = []
   async function check(name, percent) {
@@ -88,6 +96,9 @@ try {
     const temporal = name !== 'native' && name !== 'custom'
     assert.equal(await mode.inputValue(), name)
     assert.equal(await scale.inputValue(), name === 'automatic' ? 'auto' : String(percent))
+    assert.equal(await scale.isVisible(), name === 'custom')
+    assert.equal(await page.locator('#mobileGraphics').isVisible(), !pc && name === 'custom')
+    assert.equal(await page.locator('#activeScale').textContent(), percent + '%')
     assert.equal(await profile.isVisible(), temporal)
     assert.equal(await profileInfo.isVisible(), temporal)
     assert.equal(await profile.isEnabled(), temporal)
@@ -137,6 +148,7 @@ try {
     }
   })
   // Cross the MSAA / temporal boundary at the very same target size.
+  await mode.selectOption('custom')
   await scale.selectOption('75')
   await check('custom', 75)
   assert.equal(await step(), null)
@@ -192,6 +204,7 @@ try {
   const cut = await step([-8.65, -3.6, -2.4, -0.2])
   assert(cut.reuse.every((n) => n === 0), 'camera cut retained history')
 
+  await mode.selectOption('custom')
   await scale.selectOption('80')
   await check('custom', 80)
   assert.equal(await step(), null)
@@ -200,6 +213,10 @@ try {
   ]) {
     await mode.selectOption(name)
     await check(name, percent)
+    if (name === 'automatic') {
+      assert.equal(await page.locator('#effectScale').inputValue(), 'auto')
+      assert.match(await page.locator('#superInfo').textContent(), pc ? /60 FPS/ : /30 FPS/)
+    }
     const frame = await step()
     if (name === 'performance') {
       assert.equal(frame.phases, 32)
@@ -239,6 +256,7 @@ try {
   assert(wind > 0, 'no leaf motion distinct from camera motion')
   await setSharpness(0)
   await mode.selectOption('quality')
+  await mode.selectOption('custom')
   await scale.selectOption('100')
   await check('native', 100)
   assert.deepEqual(errors, [])

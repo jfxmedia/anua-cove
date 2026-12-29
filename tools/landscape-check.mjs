@@ -157,6 +157,7 @@ try {
   )
   await touch('touchEnd', [])
   await tap('settings')
+  await page.tap('#islandTab')
   await page.locator('#hour').fill('12.5')
   assert.equal(await page.locator('#time').textContent(), '12:30')
   const panelSize = () =>
@@ -178,6 +179,7 @@ try {
   assert(!report.physicalRotation.button && !report.physicalRotation.turned)
   await shot('wide')
   await tap('settings')
+  await page.tap('#islandTab')
   report.widePanel = await panelSize()
   assert(fits(report.widePanel), JSON.stringify(report.widePanel))
   await shot('landscape-panel')

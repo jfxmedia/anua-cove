@@ -81,6 +81,7 @@ async function persist(touch, percent) {
   if (touch) {
     await page.tap('#gear')
     await page.tap('#settings')
+    await page.selectOption('#superResolution', 'custom')
     await page.tap('#smoothGraphics')
     await checkSize(page, 75)
     assert.equal(await effects.inputValue(), 'balanced')
@@ -91,6 +92,7 @@ async function persist(touch, percent) {
   } else {
     await page.click('#gear')
     await page.click('#settings')
+    await page.selectOption('#superResolution', 'custom')
   }
   const reflections = page.locator('#reflections')
   assert.equal(await reflections.inputValue(), touch ? 'adaptive' : 'standard')
@@ -176,6 +178,7 @@ try {
     })
     await page.click('#gear')
     await page.click('#settings')
+    await page.selectOption('#superResolution', 'custom')
     await page.selectOption('#renderScale', String(percent))
     await page.click('#dismiss')
     const scene = await checkSize(page, percent)
