@@ -110,7 +110,8 @@ varying vec4 sheet;
 varying vec4 load;
 void main(){
  float ink=meshLine();
- bool splash=sheet.y>1.;
+ // A trough can keep a parcel airborne beyond its still-water flight.
+ bool splash=sheet.y>=2.;
  bool visible=(!splash || particleEffects) && gl_FragCoord.z<=textureLod(depth,gl_FragCoord.xy/size,0.).r;
  if(!showSurface){
    if(!visible)discard;

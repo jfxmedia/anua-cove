@@ -43,7 +43,7 @@ export function creekWater(atlas, seed) {
   const { rest, column, flow, flowVelocity } = survey()
   const { width: stride, data } = atlas.image
   if (stride < w * 1.5 || atlas.image.height < creekRows) throw Error('Creek exceeds water atlas')
-  const cells = []
+  const cells = [], wet = new Array(w * h)
   const speed = new Float32Array(w * h), height = new Float32Array(w * h)
   const foam = new Float32Array(w * h)
   const dt = 1 / rate
@@ -75,9 +75,11 @@ export function creekWater(atlas, seed) {
       const diag = (a, d) => a === k || d === k ? k : link(a + d - k)
       const vx = flowVelocity[k * 2]
       const vz = flowVelocity[k * 2 + 1]
-      cells.push({ k, l, r, b, t, bl: diag(b,l), br: diag(b,r), tl: diag(t,l), tr: diag(t,r),
+      const cell = { k, l, r, b, t, bl: diag(b,l), br: diag(b,r), tl: diag(t,l), tr: diag(t,r),
         gain: c2 * (dt * ppm) ** 2 / 6, drag: .996 - .19 * (1 - smooth(.01, .14, column[k])),
-        fromX: vx < 0 ? r : l, fromZ: vz < 0 ? t : b, ax: abs(vx) * dt * ppm, az: abs(vz) * dt * ppm })
+        fromX: vx < 0 ? r : l, fromZ: vz < 0 ? t : b, ax: abs(vx) * dt * ppm, az: abs(vz) * dt * ppm }
+      cells.push(cell)
+      wet[k] = cell
     }
   }
   // Bound a single upload to the exact wet footprint. This keeps the
@@ -93,20 +95,23 @@ export function creekWater(atlas, seed) {
 
   function strike(x, z, momentum, rough) {
     const k = pixel(x, z)
-    if (column[k] <= .008 || rest[k] !== falls.y) return
+    const c = wet[k]
+    if (!c) return
     // The mean inflow is already in the discharge survey. Displace
     // the surface down at contact and up around it, biased downstream.
     const impulse = momentum * (1.72 + 2.26 * rough)
     speed[k] -= impulse
-    speed[k-1] += .36 * impulse
-    speed[k+1] += .14 * impulse
-    speed[k-w] += .25 * impulse
-    speed[k+w] += .25 * impulse
+    // A link into the bank reflects its share back into this cell.
+    speed[c.l] += .36 * impulse
+    speed[c.r] += .14 * impulse
+    speed[c.b] += .25 * impulse
+    speed[c.t] += .25 * impulse
     foam[k] = min(1, foam[k] + momentum * (94 + 212 * rough))
   }
 
   function update(tick) {
     cascade.advance(tick, level, strike)
+    let net = 0
     for (const c of cells) {
       const { k, l, r, b, t } = c
       // Nine-point pressure stencil suppresses square wavefronts.
@@ -116,15 +121,19 @@ export function creekWater(atlas, seed) {
       const cross = height[c.bl] + height[c.br] + height[c.tl] + height[c.tr] - 4 * height[k]
       const viscous = speed[l] + speed[r] + speed[b] + speed[t] - 4 * speed[k]
       next[k] = speed[k] * c.drag + (4 * plus + cross) * c.gain + .016 * viscous
+      net += next[k]
       // Transport entrained air along the surveyed current. Bubble loss
       // continues between impacts, including in the lee of each strand.
       const mix = foam[l] + foam[r] + foam[b] + foam[t] - 4 * foam[k]
       air[k] = .969 * (foam[k] + c.ax * (foam[c.fromX] - foam[k]) +
         c.az * (foam[c.fromZ] - foam[k]) + .037 * mix)
     }
+    // Remove the mean velocity introduced by spatially varying drag
+    // and phase speed. Ripples redistribute the surveyed volume.
+    const bias = net / cells.length
     for (const { k } of cells) {
-      speed[k] = next[k]
-      height[k] += next[k]
+      speed[k] = next[k] - bias
+      height[k] += speed[k]
       foam[k] = air[k]
     }
   }
