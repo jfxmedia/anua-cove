@@ -1,5 +1,7 @@
 import { clamp, smooth } from './coast.js'
 import { steer, threadCanopy, closeWings, watchAhead } from './grackle-gaps.js'
+import { landingResponse, landingSpace } from './grackle-landing.js'
+import { exposed, beachDistance } from './grackle-day.js'
 import { flightConflict } from './grackle-social.js'
 import { constrainRange } from './grackle-range.js'
 
@@ -166,6 +168,27 @@ function obstructed(f, habitat, samples) {
   return false
 }
 
+// A pair of distant supports can still put a low crossing right in a
+// walker's face. Check the actual bends, climb and descent. Allow escape
+// from within the margin and high flights over an occupied beach.
+export function lowPass(b, f, start = f.push, end = f.duration) {
+  if (!b.habitat.range || !b.visitors?.length) return false
+  for (const visitor of b.visitors) {
+    const separation = distance(b.position, visitor)
+    const radius = Math.min(0.85 * beachDistance, Math.max(0.4, separation - 0.45))
+    for (let age = start; age < end; age += 0.07) {
+      const p = positionAt(f, age)
+      const limit = radius * exposed(p, visitor)
+      if (!limit) continue
+      const ahead = Math.min(1.3, age - start)
+      const x = visitor.x + (visitor.vx || 0) * ahead
+      const z = visitor.z + (visitor.vz || 0) * ahead
+      if (Math.hypot(p.x - x, p.z - z) < limit) return true
+    }
+  }
+  return false
+}
+
 export function planFlight(bird, to, player, diverted = false) {
   const from = { ...bird.position },
     d = distance(from, to)
@@ -245,7 +268,7 @@ export function planFlight(bird, to, player, diverted = false) {
     const clear = bird.habitat.canopy
       ? threadCanopy(f, bird.habitat, positionAt)
       : !obstructed(f, bird.habitat, samples)
-    if (clear && !flightConflict(bird, f, positionAt)) return f
+    if (clear && !flightConflict(bird, f, positionAt) && !lowPass(bird, f)) return f
   }
   return null
 }
@@ -289,7 +312,15 @@ export function fly(bird, dt, t) {
   const remaining = duration - bird.age
   const brake = 1 - smooth(0.035, 0.26, remaining)
   bird.bound = Math.max(boundAt(f, elapsed).fold, closeWings(f, bird.age))
-  const rate = f.rate + 2.1 * (1 - smooth(0, 0.18, bird.age - push)) + 1.25 * brake
+  if (remaining < 0.43 && f.landing === undefined) f.landing = landingResponse(bird, to, t + remaining)
+  // A brief flurry as the feet reach forward, easing on the final stroke.
+  // Keep the route and the existing clearance folds independent of beat rate.
+  const flurry = (1 - smooth(0.26, 0.43, remaining)) * smooth(0, 0.1, remaining)
+  const rate =
+    f.rate +
+    2.1 * (1 - smooth(0, 0.18, bird.age - push)) +
+    0.65 * brake +
+    (f.landing ? f.landing.rate - f.rate : 0.65) * flurry
   bird.phase += 2 * Math.PI * dt * rate * (1 - 0.95 * bird.bound)
   const heave = -0.004 * Math.sin(bird.phase) * (1 - bird.bound)
   const y = q.y + envelope * heave
@@ -324,5 +355,7 @@ export function fly(bird, dt, t) {
   bird.pitch = mix(bird.pitch, mix(slope, -0.36, brake), 0.24)
   bird.speed = step / dt
   Object.assign(p, { x: q.x, y, z: q.z })
-  return bird.age >= duration
+  if (remaining > 0) return false
+  if (f.landing && !landingSpace(bird, to, t, f.landing.duration)) f.landing = null
+  return true
 }

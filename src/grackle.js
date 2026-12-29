@@ -673,13 +673,22 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
     const swallow = release ? release * b.flight.swallow : b.swallow
     const gape = release ? release * b.flight.gape : b.gape
     const left = flying ? b.flight.duration - b.age : 0
-    const settling = (1 - (b.landingFold ?? 0)) * (1 - smooth(0, 0.155, b.sinceLanding))
-    // The legs provide the initial impulse. Keep the wing open through
-    // touchdown, then carry the last stroke smoothly into the fold.
+    const elapsed = b.sinceLanding
+    const landing = b.landing && elapsed < b.landing.duration ? b.landing : null
+    const settled = landing
+      ? smooth(landing.duration - 0.13, landing.duration, elapsed)
+      : smooth(0, 0.145, elapsed)
+    // When a rib forced the wings shut, lift the shoulders only after
+    // contact. An ordinary touchdown carries the last stroke into a fold.
+    const reopen = landing ? smooth(0, 0.103, elapsed) : 0
+    const balancing = landing ? smooth(0, 0.046, elapsed) * (flying ? release : 1) : 0
+    const settling = (1 - (b.landingFold ?? 0) * (1 - reopen)) * (1 - settled)
+    const rock = landing ? 0.065 * landing.effort * Math.sin(34 * elapsed) * (1 - settled) : 0
     const opening = flying ? smooth(0, 0.14, inAir + 0.052) : 0
     const spread = Math.max(opening, settling, puff * (0.22 + 0.047 * Math.sin(b.age * 67)))
+    const fan = Math.max(spread, 1 - settled)
     const tuck = flying ? smooth(0, 0.134, inAir) * smooth(0.075, 0.265, left) : 0
-    const brake = flying ? 1 - smooth(0.036, 0.255, left) : settling
+    const brake = flying ? 1 - smooth(0.036, 0.255, left) : 1 - settled
     const reach = flying ? brake * smooth(0, 0.075, left) : 0
     const load =
       push > 0
@@ -733,7 +742,14 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
     const breath = 0.00085 * Math.sin((b.time ?? 0) * 5.2) * (1 - dip) * (1 - spread)
     body.position.y = 0.085 + bob + dip * (slope - 0.014) - crouch + breath
     body.rotation.set(
-      b.pitch + 0.92 * dip + 0.14 * load + 0.085 * vigor + 0.14 * puff + 0.32 * bite - 0.13 * swallow,
+      b.pitch +
+        rock +
+        0.92 * dip +
+        0.14 * load +
+        0.085 * vigor +
+        0.14 * puff +
+        0.32 * bite -
+        0.13 * swallow,
       0,
       b.bank - balance - 0.066 * preen * (1 - restWeight),
     )
@@ -794,7 +810,7 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
     }
     jaw.rotation.x =
       0.18 * gape + 0.11 * 4 * dip * (1 - dip) + puff * (0.16 + 0.08 * Math.sin(b.age * 26))
-    poseWings(wings, { phase, spread, tuck, brake, bank: b.bank, bound: b.bound })
+    poseWings(wings, { phase, spread, tuck, brake, bank: b.bank, bound: b.bound, balancing })
     if (grooming || restWeight) {
       const side = preen < 0 ? -1 : 1
       reachShoulder(side, grooming + restWeight, restWeight, b.age + (release ? b.flight.age : 0))
@@ -806,14 +822,15 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
         -0.29 -
           0.39 * dip -
           0.55 * b.pitch +
-          spread * 0.055 * Math.sin(phase) +
-          0.15 * brake +
+          fan * 0.055 * Math.sin(phase) +
+          0.15 * brake -
+          2.5 * rock +
           0.57 * puff +
           0.22 * flick +
           0.09 * restWeight +
           0.075 * vigor * Math.sin(gait * Math.PI * 4),
         -s * (0.045 * brake + 0.12 * puff) - 0.22 * b.bank,
-        s * (0.08 + 0.51 * spread),
+        s * (0.08 + 0.51 * fan),
       )
     }
 
@@ -944,6 +961,8 @@ export function createShoreBird(world, u, colliders, branches, swash, trunks, ca
     rig,
     peer,
     companion,
+    // Register stable world-space actors here. Other grackles have their own social cues.
+    largeAnimals: habitat.largeAnimals,
     reset,
     step(time, player, hour) {
       if (peer && brain.time !== null && time < brain.time - 1e-9) reset()

@@ -8,13 +8,15 @@ import {
   fly,
   supportAt,
   rethinkGap,
+  lowPass,
 } from './grackle-flight.js'
 import { indexObstacles, nearby } from './collisions.js'
 import { canopyIndex } from './grackle-canopy.js'
 import { observePeer, peerClear } from './grackle-social.js'
 import { canSee, observeWalker, inspectFruit } from './grackle-sight.js'
 import { initialHour } from './day.js'
-import { activity, disturbance, nearestPass } from './grackle-day.js'
+import { settleBeat } from './grackle-landing.js'
+import { activity, disturbance, landingRoom } from './grackle-day.js'
 import { crossesPlayer, destinations, givingUp, probe } from './grackle-choice.js'
 import { inRange, rangeRadius, rangePerches, rangePatches } from './grackle-range.js'
 
@@ -22,8 +24,8 @@ const TAU = Math.PI * 2
 const STEP = 1 / 60
 const mix = (a, b, t) => a + (b - a) * t
 
-// An introduction within the portrait view. Once the bird leaves this
-// patch, each feeding bout has its own centre.
+// Initial feeding area if the beach is vacant. An occupied start uses
+// a more distant surveyed ledge or feeding patch.
 const home = { x: -3.22, z: 0.45 }
 
 export function birdHabitat(colliders, branches, bed = land, expanded = null) {
@@ -100,6 +102,7 @@ export function birdHabitat(colliders, branches, bed = land, expanded = null) {
     perches: rangePerches(perches, blocked),
     patches: rangePatches(clearGround, bed, blocked, branches),
     range: rangeRadius,
+    largeAnimals: new Set(),
   }
 }
 
@@ -116,6 +119,8 @@ export class ShoreBird {
     // Gestures and gait can change without reseeding the feeding choices.
     this.motion = rng(this.seed ^ 0x4326)
     this.gaze = rng(this.seed ^ 0x9e37)
+    this.balance = rng(this.seed ^ 0x5515)
+    this.landing = null
     this.routes = rng(this.seed ^ 0xb84)
     this.patches = new Map()
     this.patch = home
@@ -145,7 +150,10 @@ export class ShoreBird {
     this.time = null
     this.accumulator = 0
     this.alarm = 0
-    this.social = this.seen = this.now = null
+    this.crowded = 0
+    this.social = this.now = null
+    this.visitors = []
+    this.sightings = new Map()
     this.crop = new Map()
     this.inspectAt = this.retryAt = -Infinity
     this.landingFold = 0
@@ -225,6 +233,7 @@ export class ShoreBird {
       const d = Math.hypot(x - player.x, z - player.z)
       if (d < (panic ? 2.1 : 1.55)) continue
       const y = this.habitat.bed(x, z)
+      if (this.habitat.range && !wet && landingRoom(this, { x, y, z }, player, 0.75, -0.6) < 0) continue
       const safety = panic ? Math.min(d, 4) : wet ? (y - p.y) * 4 : 0
       const s =
         safety -
@@ -283,7 +292,7 @@ export class ShoreBird {
     this.pivot = 0
     this.flight = flight
     this.target = this.site = this.support = this.anchor = null
-    if (!this.display && this.sinceLanding > 0.16) this.phase = 0
+    if (!this.display && this.sinceLanding > 0.16 && !this.landing) this.phase = 0
     this.headPitch = this.bound = this.hopLift = 0
     this.setState('flight', flight.duration)
     this.events.launches++
@@ -318,11 +327,15 @@ export class ShoreBird {
     } else Object.assign(p, { x: to.x, y: to.y, z: to.z })
     // Keep the wings open through a touch-and-go if the ledge has flooded
     // or a walker reached the landing spot first.
+    this.landing = this.flight.landing
     this.landingFold = this.bound
     this.speed = this.sinceLanding = this.bound = 0
     const flooded = this.site ? this.level(p.x, p.z, t) > p.y - 0.02 : !this.ground(p.x, p.z, t)
     if (
-      (flooded || (to.type !== 'palm' && distance(p, player) < 1.05)) &&
+      (flooded ||
+        (this.habitat.range
+          ? landingRoom(this, p, player, 0.45, -0.5) < 0
+          : distance(p, player) < 1.05)) &&
       this.depart(player, t, 'escape')
     )
       return
@@ -418,7 +431,7 @@ export class ShoreBird {
     }
   }
 
-  walk(dt, t, wet) {
+  walk(dt, t, wet, player) {
     const p = this.position,
       d = distance(p, this.target)
     const retreat = this.state === 'retreat'
@@ -445,6 +458,7 @@ export class ShoreBird {
     const depth = this.water(x, z, t)
     if (
       this.habitat.clearGround(x, z) &&
+      (wet || !this.habitat.range || landingRoom(this, { x, y: p.y, z }, player, 0.3, -0.95) >= 0) &&
       peerClear(this, { x, y: p.y, z }) &&
       (wet ? depth <= this.water(p.x, p.z, t) + 0.006 : depth < 0.01)
     ) {
@@ -480,6 +494,36 @@ export class ShoreBird {
     if (this.peer?.site?.sample) this.peer.pin(time)
   }
 
+  // Select the first daytime position from the existing survey. Do this
+  // only on world entry, before either bird can be seen moving. A player
+  // walking into the same space later has to be detected normally.
+  settleIn(player, time) {
+    const { perches, patches, largeAnimals } = this.habitat
+    const visitors = [player, ...largeAnimals]
+    const occupied = (p) => visitors.some((a) => landingRoom(this, p, a, 1, 0.25) < 0)
+    if (!occupied(this.position)) return
+    let best = null,
+      cost = Infinity
+    for (const p of [...perches, ...patches]) {
+      if (p.type && p.type !== 'rock') continue
+      if (occupied(p) || !peerClear(this, p) || this.level(p.x, p.z, time) >= p.y - 0.08) continue
+      const score = distance(home, p) + (p.type === 'rock' ? 0 : 1.4)
+      if (score < cost) {
+        best = p
+        cost = score
+      }
+    }
+    if (!best) return
+    this.position = { x: best.x, y: best.y, z: best.z }
+    this.yaw = heading(best, home)
+    if (best.type === 'rock') {
+      this.site = best
+      this.visits.set(best, time)
+      this.intent = 'watch'
+      this.setState('perch', 2.2 + this.motion() * 2)
+    } else this.patch = best
+  }
+
   updateDay(time, player, hour) {
     const wasRoosting = this.day.roost
     this.day = activity(hour)
@@ -487,6 +531,7 @@ export class ShoreBird {
     if (this.time === null) {
       this.time = time
       // Loading a sleeping island should reveal an already occupied roost.
+      if (!this.day.roost && this.habitat.largeAnimals) this.settleIn(player, time)
       if (this.day.roost && this.habitat.range) {
         const roost = destinations(this, player, time, 'roost')[0]?.site
         if (roost) {
@@ -610,20 +655,16 @@ export class ShoreBird {
       left = f.duration - this.age
     if (
       !blocked &&
-      (f.diverted ||
-        f.to.type === 'palm' ||
-        left > 1.35 ||
-        left < 0.33 ||
-        this.age < f.push + 0.26 ||
-        this.bound > 0.12 ||
-        t < f.checkAfter)
+      (f.diverted || left < 0.33 || this.age < f.push + 0.26 || this.bound > 0.12 || t < f.checkAfter)
     )
       return
     f.checkAfter = t + 0.12
     if (
       !blocked &&
-      nearestPass(f.to, player, left + 0.3) > 1.9 &&
-      this.level(f.to.x, f.to.z, t) <= f.to.y + 0.006
+      !lowPass(this, f, this.age, Math.min(this.age + 0.76, f.duration)) &&
+      (left > 1.35 ||
+        (landingRoom(this, f.to, player, left + 0.3, -0.35) >= 0 &&
+          this.level(f.to.x, f.to.z, t) <= f.to.y + 0.006))
     )
       return
     let redirect
@@ -631,14 +672,15 @@ export class ShoreBird {
       redirect = planFlight(this, site, player, true)
       if (redirect) break
     }
-    if (blocked && !redirect) {
+    if (!redirect) {
       // If the opening disappears and no forward refuge is clear, turn
       // back toward the departure support or a nearby dry landing.
       const back = f.source ?? { ...f.from, type: 'sand' }
       if (
+        blocked &&
         !f.diverted &&
         peerClear(this, back) &&
-        nearestPass(back, player, 1) > 1.5 &&
+        landingRoom(this, back, player, 1) >= 0 &&
         this.level(back.x, back.z, t) < back.y + 0.006
       )
         redirect = planFlight(this, back, player, true)
@@ -666,6 +708,7 @@ export class ShoreBird {
     if (this.habitat.canopy && !this.night && t >= this.inspectAt) inspectFruit(this, t)
     this.age += dt
     this.sinceLanding += dt
+    if (!this.flight && this.landing) settleBeat(this, dt)
     if (this.site) this.offGround = Math.min(32, this.offGround + dt)
     else if (!this.flight) this.effort += dt
     if (!this.night) this.hunger = Math.min(1, this.hunger + (dt * (this.flight ? 1.35 : 1)) / 49)
@@ -721,7 +764,7 @@ export class ShoreBird {
       this.swallow = 0.57 * smooth(0.55, 0.76, progress) * (1 - smooth(0.78, 0.99, progress))
     else if (!this.site) this.swallow = 0
     if (this.site) this.feed(t)
-    if (this.target) return this.walk(dt, t, wet)
+    if (this.target) return this.walk(dt, t, wet, player)
     if (this.age < this.decision) return
     if (this.day.roost && high) {
       this.roost = this.site

@@ -21,22 +21,20 @@ function step(b, from, to, player = far, hz = 60) {
   for (let t = from; t <= to + 1e-8; t += 1 / hz) b.advance(t, player)
 }
 
-test('the first feeding bout is in view from the standing cove start, including portrait', () => {
+test('a walker appearing close to the opening feeding spot prompts an escape, including in portrait', () => {
   const b = new ShoreBird(birdHabitat([], perches), dry)
   const [x, z, yaw, pitch] = covePose
   const camera = new PerspectiveCamera(65, 9 / 20, 0.035, 425)
   camera.position.set(x, land(x, z) + 1.62, z)
   camera.rotation.set(pitch, yaw, 0, 'YXZ')
   camera.updateMatrixWorld()
-  const states = new Set()
-  for (let i = 0; i <= 240; i++) {
+  for (let i = 0; i <= 6; i++) {
     b.advance(2.22 + i / 30, { x, z })
-    states.add(b.state)
     const q = new Vector3().copy(b.position).project(camera)
     assert.ok(Math.abs(q.x) < 0.95 && Math.abs(q.y) < 0.95 && Math.abs(q.z) < 1)
   }
-  assert.ok(states.has('peck') && states.has('walk'))
-  assert.equal(b.events.flee, 0)
+  assert.equal(b.events.flee, 1)
+  assert.equal(b.state, 'flight')
 })
 
 test('cove limits apply to perches, steps and curved escape flights during pursuit', () => {
@@ -64,7 +62,7 @@ test('a tilted palm blocks ground steps along its trunk but leaves the sides cle
 
 test('watches a quiet observer but flies from a closing player at the same distance', () => {
   const b = new ShoreBird(env, dry)
-  const player = { x: b.position.x - 1.9, z: b.position.z }
+  const player = { x: b.position.x - 6.5, z: b.position.z }
   step(b, 0, 0.5, player)
   assert.equal(b.events.flee, 0)
   step(b, 0.5, 0.75, { ...player, vx: 1.5 })

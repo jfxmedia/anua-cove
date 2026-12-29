@@ -1,7 +1,7 @@
 import { clamp, smooth } from './coast.js'
 import { distance, heading, supportAt } from './grackle-flight.js'
 import { socialScore } from './grackle-social.js'
-import { nearestPass } from './grackle-day.js'
+import { nearestPass, landingRoom } from './grackle-day.js'
 
 // The substrate stores a small unrendered supply of invertebrates/seeds.
 // The bird knows only its prior and the results of its own probes. The
@@ -49,8 +49,9 @@ function groundSite(b, p, player, t, caution) {
       r = Math.sqrt(b.routes()) * p.radius
     const x = p.x + Math.sin(a) * r,
       z = p.z + Math.cos(a) * r
-    if (!b.ground(x, z, t) || nearestPass({ x, z }, player, 2) < 2.6 + 1.5 * caution) continue
+    if (!b.ground(x, z, t)) continue
     const y = b.habitat.bed(x, z)
+    if (landingRoom(b, { x, y, z }, player, 2, 0.6 + 1.4 * caution) < 0) continue
     if (y < 0.18 || !b.habitat.clearGround(x + 0.09, z) || !b.habitat.clearGround(x - 0.09, z)) continue
     return { x, y, z, type: 'sand', patch: p }
   }
@@ -75,6 +76,7 @@ export function destinations(b, player, t, reason) {
   function cost(site) {
     const d = distance(from, site)
     const outer = smooth(8, 20, Math.hypot(site.x + 4.25, site.z - 2.25))
+    const room = b.habitat.range ? landingRoom(b, site, player, 1.5) : Infinity
     const away = Math.min(14, nearestPass(site, player, 1.5))
     const travel = (panic ? 0.042 : 0.083) * d + 0.043 * Math.max(0, site.y - from.y)
     const risk =
@@ -87,6 +89,7 @@ export function destinations(b, player, t, reason) {
     const cover = site.patch?.shade ?? site.shade ?? 0
     const exposure = roost ? 0 : cover * (1.04 - 1.5 * shade) * (1 - caution)
     return (
+      1.3 * (1 - smooth(0, 4, room)) +
       travel +
       exposure +
       outer * (1.22 - 1.55 * caution) +
@@ -99,7 +102,13 @@ export function destinations(b, player, t, reason) {
     const high = site.type === 'palm'
     if (site === b.site || (site.crown && site.crown === b.site?.crown) || (roost && !high)) continue
     const d = distance(from, site)
-    if (d < 1.2 || (!high && nearestPass(site, player, 1.6) < (panic ? 3.2 : 2.3))) continue
+    if (d < 1.2) continue
+    if (
+      b.habitat.range
+        ? landingRoom(b, site, player, 2, 0.35 + 1.05 * caution) < 0
+        : !high && nearestPass(site, player, 1.6) < (panic ? 3.2 : 2.3)
+    )
+      continue
     if (reason === 'divert' && (!high || Math.cos(heading(from, site) - b.yaw) < -0.45)) continue
     // Predict the slope and speed of the wind-bent rib at arrival.
     const eta = t + 0.35 + Math.max(d / 8, Math.abs(site.y - from.y) / 4)
@@ -121,7 +130,7 @@ export function destinations(b, player, t, reason) {
       continue
     }
     if (panic) {
-      const safety = high ? 3.9 : site.type === 'rock' ? 3.5 : 2.3
+      const safety = high ? 4.9 : site.type === 'rock' ? 3.5 : 2.3
       offer(site, 'escape', safety + 0.22 * Math.min(3, q.y) - penalty)
       continue
     }

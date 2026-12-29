@@ -61,6 +61,20 @@ not bundled code, training data or permission to ship media.
   The current animal uses the island's existing clock, collision index and
   procedural supports without an additional runtime.
 
+## How close can a larger animal get?
+
+- [Barbados flight initiation distances](https://biology.mcgill.ca/faculty/lefebvre/articles/Ducatez_etal_2016_AnimCogn.pdf#page=5)
+  include Carib grackles (QL). Compare a direct approach, a pause and a
+  pass across the bird's line of sight. Measure when it leaves separately
+  from where it will land again.
+- [Perch height and recreation](https://pmc.ncbi.nlm.nih.gov/articles/PMC6015756/)
+  and [distance to refuge](https://pubmed.ncbi.nlm.nih.gov/35753455/) suggest
+  testing the same approach on open sand, beside cover and under a high perch.
+- In a small [dog approach study](https://www.mdpi.com/2673-6004/4/3/23)
+  magpie-larks flew more often around an unleashed dog. Escape distance
+  did not differ significantly. Check the kind of escape as well as the
+  distance before assigning new species a fixed effect on other wildlife.
+
 ## When can one bird affect another?
 
 - [Great-tailed grackle attention](https://pubmed.ncbi.nlm.nih.gov/33956161/)
@@ -82,6 +96,10 @@ not bundled code, training data or permission to ship media.
 
 ## What makes a flight and landing convincing?
 
+- [Diamond doves on flexible perches](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0199662)
+  used wings and tail to regain their balance. The difference in stabilization
+  time between materials fell short of significance. Vary the response and
+  test the last approach stroke, grip and recovery independently.
 - [Pigeons flying between poles](https://pubmed.ncbi.nlm.nih.gov/24812052/)
   favored wider gaps. With [horizontal obstacles](https://pubmed.ncbi.nlm.nih.gov/28163883/)
   they favored alignment with their heading. Test width and steering demand

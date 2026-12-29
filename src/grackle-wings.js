@@ -3,7 +3,7 @@ import { beat } from './grackle-beat.js'
 
 // A single symmetric Blender action. The controller owns the clock. Phase
 // zero is high at the shoulder and the hand reverses a little later.
-export function poseWings(wings, { phase, spread, tuck, brake, bank, bound = 0 }) {
+export function poseWings(wings, { phase, spread, tuck, brake, bank, bound = 0, balancing = 0 }) {
   const cycle = phase / (2 * Math.PI)
   const frame = (cycle - Math.floor(cycle)) * beat.length
   const i = Math.floor(frame)
@@ -13,12 +13,14 @@ export function poseWings(wings, { phase, spread, tuck, brake, bank, bound = 0 }
   // Open from the flank before extending the wrist. A short closed-wing
   // bound interrupts the stroke without stopping its phase clock.
   const open = spread * (1 - bound)
-  const roll = smooth(0, 0.78, open)
-  const arm = smooth(0.07, 0.95, open)
-  const hand = smooth(0.2, 1, open)
+  // Lift the upper arm before reaching out past the inclined rib. Keep
+  // these short balancing strokes above the plane of the feet.
+  const roll = (1 - balancing) * smooth(0, 0.78, open) + balancing * clamp(1.18 * open)
+  const arm = smooth(0.07 + 0.21 * balancing, 0.95, open)
+  const hand = smooth(0.2 + 0.22 * balancing, 1, open)
   const turn = clamp(bank, -0.6, 0.6) * open
   const drive = 0.46 + 0.54 * tuck
-  const lift = 0.49 * (1 - tuck) + 0.11 * brake
+  const lift = 0.49 * (1 - tuck) + 0.11 * brake + 0.23 * balancing
   const stroke = sample(2)
   for (const { s, shoulder, elbow, wrist } of wings) {
     // At low clearance the bottom of the stroke rises. The outside wing
