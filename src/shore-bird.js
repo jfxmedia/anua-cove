@@ -19,6 +19,8 @@ import { settleBeat } from './grackle-landing.js'
 import { activity, disturbance, landingRoom } from './grackle-day.js'
 import { crossesPlayer, destinations, givingUp, probe } from './grackle-choice.js'
 import { inRange, rangeRadius, rangePerches, rangePatches } from './grackle-range.js'
+import { inspectBank, leaveWater, resetWater, visitStream, waterNeeds } from './grackle-stream.js'
+import { resetVoice, vocalize } from './grackle-voice.js'
 
 const TAU = Math.PI * 2
 const STEP = 1 / 60
@@ -98,6 +100,7 @@ export function birdHabitat(colliders, branches, bed = land, expanded = null) {
     surface,
     clearGround,
     blocked,
+    spring: expanded.spring,
     canopy: expanded.canopy?.length ? canopyIndex(expanded.canopy) : null,
     perches: rangePerches(perches, blocked),
     patches: rangePatches(clearGround, bed, blocked, branches),
@@ -107,11 +110,21 @@ export function birdHabitat(colliders, branches, bed = land, expanded = null) {
 }
 
 export class ShoreBird {
-  constructor(habitat, level, seed = 28417) {
+  constructor(habitat, level, seed = 28417, profile = null) {
     this.habitat = habitat
     this.level = level
     this.seed = seed
+    this.profile = profile
+    this.peers = []
     this.reset()
+  }
+
+  get peer() {
+    return this.peers[0] ?? null
+  }
+
+  set peer(other) {
+    this.peers = other ? [other] : []
   }
 
   reset() {
@@ -120,6 +133,8 @@ export class ShoreBird {
     this.motion = rng(this.seed ^ 0x4326)
     this.gaze = rng(this.seed ^ 0x9e37)
     this.balance = rng(this.seed ^ 0x5515)
+    resetWater(this)
+    resetVoice(this)
     this.landing = null
     this.routes = rng(this.seed ^ 0xb84)
     this.patches = new Map()
@@ -173,6 +188,9 @@ export class ShoreBird {
     this.position = { ...home, y: this.habitat.bed(home.x, home.z) }
     this.events = {
       ground: 0,
+      calls: 0,
+      sips: 0,
+      baths: 0,
       flee: 0,
       swash: 0,
       launches: 0,
@@ -189,7 +207,14 @@ export class ShoreBird {
       preens: 0,
       diversions: 0,
     }
-    this.setState('scan', 1.2)
+    // Keep the original lookout still at entry while its neighbors
+    // start looking around and feeding on individual schedules.
+    if (this.profile?.id) {
+      this.blinkIn += this.gaze() * 1.4
+      this.flickIn += this.motion() * 2.1
+      this.hunger = 0.38 + 0.34 * this.search()
+    }
+    this.setState('scan', this.profile?.id ? 0.45 + this.motion() * 1.6 : 1.2)
   }
 
   setState(state, time) {
@@ -285,6 +310,7 @@ export class ShoreBird {
     flight.bite = this.bite
     flight.swallow = this.swallow
     flight.gape = this.gape
+    leaveWater(this, this.now ?? 0, flight)
     this.bite = this.swallow = this.gape = 0
     flight.pivot = this.pivot
     flight.age = this.age
@@ -356,17 +382,20 @@ export class ShoreBird {
     this.feedAt =
       !this.night && this.ripe(to, t) && this.hunger > 0.22 ? 0.55 + 0.42 * this.motion() : Infinity
     this.displayAt =
-      !Number.isFinite(this.feedAt) && this.motion() < 0.62 ? 0.55 + this.motion() * 0.72 : Infinity
+      !this.peers.length && !Number.isFinite(this.feedAt) && this.motion() < 0.62
+        ? 0.55 + this.motion() * 0.72
+        : Infinity
     this.setState(
       this.site ? 'perch' : 'scan',
       this.site ? 2.3 + this.motion() * 2.8 : 0.4 + this.motion(),
     )
+    if (to.edge && !flooded && !this.day.roost) inspectBank(this, to)
     if (this.site) {
       const shelter = to.shade > 0.38 || to.type === 'palm'
       if (shelter && this.day.roost) this.roost = to
       if (!this.day.roost && !Number.isFinite(this.feedAt) && shelter) {
         this.decision += this.day.shade * (7 + this.routes() * 13)
-        if (this.routes() < 0.27 + 0.56 * this.day.shade) {
+        if (this.wet > 0.2 || this.routes() < 0.27 + 0.56 * this.day.shade) {
           this.groomAt = 1 + this.routes()
           this.groomSide = this.routes() < 0.5 ? -1 : 1
           this.displayAt = Infinity
@@ -478,36 +507,40 @@ export class ShoreBird {
   advance(time, player, night = false, hour = night ? 0 : initialHour) {
     if (this.time !== null && time < this.time - 1e-9) this.reset()
     this.updateDay(time, player, hour)
-    // Interleave decisions so both birds see the same clock and the
-    // first landing reservation is in place before the other bird chooses.
-    this.peer?.updateDay(time, player, hour)
-    if (this.peer) this.peer.time = time
+    // Interleave decisions in resident order. A landing reservation must
+    // be visible to the next bird even during a frame with multiple ticks.
+    for (const peer of this.peers) {
+      peer.updateDay(time, player, hour)
+      peer.time = time
+    }
     this.accumulator += Math.min(0.35, time - this.time)
     this.time = time
     while (this.accumulator + 1e-9 >= STEP) {
       this.accumulator -= STEP
       this.tick(STEP, time - this.accumulator, player)
-      this.peer?.tick(STEP, time - this.accumulator, player)
+      for (const peer of this.peers) peer.tick(STEP, time - this.accumulator, player)
     }
     // The frond is displaced at the exact frame time, also between fixed ticks.
     if (this.site?.sample) this.pin(time)
-    if (this.peer?.site?.sample) this.peer.pin(time)
+    for (const peer of this.peers) if (peer.site?.sample) peer.pin(time)
   }
 
   // Select the first daytime position from the existing survey. Do this
-  // only on world entry, before either bird can be seen moving. A player
+  // only on world entry, before the birds can be seen moving. A player
   // walking into the same space later has to be detected normally.
   settleIn(player, time) {
     const { perches, patches, largeAnimals } = this.habitat
     const visitors = [player, ...largeAnimals]
     const occupied = (p) => visitors.some((a) => landingRoom(this, p, a, 1, 0.25) < 0)
-    if (!occupied(this.position)) return
+    const { x, y, z } = this.position
+    if (!occupied(this.position) && peerClear(this, this.position) && this.level(x, z, time) < y - 0.08)
+      return
     let best = null,
       cost = Infinity
     for (const p of [...perches, ...patches]) {
       if (p.type && p.type !== 'rock') continue
       if (occupied(p) || !peerClear(this, p) || this.level(p.x, p.z, time) >= p.y - 0.08) continue
-      const score = distance(home, p) + (p.type === 'rock' ? 0 : 1.4)
+      const score = distance(this.patch, p) + (p.type === 'rock' ? 0 : 1.4)
       if (score < cost) {
         best = p
         cost = score
@@ -529,6 +562,8 @@ export class ShoreBird {
     this.day = activity(hour)
     this.night = this.day.dark
     if (this.time === null) {
+      this.nextCall += time
+      this.nextWater += time
       this.time = time
       // Loading a sleeping island should reveal an already occupied roost.
       if (!this.day.roost && this.habitat.largeAnimals) this.settleIn(player, time)
@@ -545,10 +580,15 @@ export class ShoreBird {
         }
       }
     }
+    if (wasRoosting && !this.day.roost) {
+      this.nextCall = time + 1 + 12 * this.chatter()
+      this.nextWater = time + 5 + 14 * this.wash()
+    }
     if (wasRoosting !== this.day.roost && this.state !== 'flight') {
       this.groomAt = Infinity
       // Unfold from sleep before taking off, even after a clock jump.
-      if (this.site || this.state === 'scan') this.decision = this.age + 0.7
+      if (this.site || this.state === 'scan')
+        this.decision = this.age + 0.7 + (this.profile?.id ? this.motion() * 1.6 : 0)
     }
   }
 
@@ -577,7 +617,7 @@ export class ShoreBird {
       this.lookPitch = 0.39
       this.lookTilt = this.age < this.feedAt ? -0.23 : 0
       this.headTimer = 0
-    } else if (flying || peck || asleep || this.preen) {
+    } else if (flying || peck || asleep || this.preen || this.bankVisit) {
       this.lookYaw = this.lookPitch = this.lookTilt = this.headTimer = 0
     } else if (companion && (threat > 5 || !this.seesPlayer)) {
       this.watching = false
@@ -642,6 +682,7 @@ export class ShoreBird {
       this.depart(player, t, 'escape') ||
       (!this.habitat.range && this.launch(this.chooseGround(player, t, true, wet), player))
     ) {
+      vocalize(this, t, true)
       this.events.flee++
       return true
     }
@@ -704,6 +745,8 @@ export class ShoreBird {
 
   tick(dt, t, walker) {
     this.now = t
+    waterNeeds(this, dt)
+    vocalize(this, t)
     const player = observeWalker(this, walker, t)
     if (this.habitat.canopy && !this.night && t >= this.inspectAt) inspectFruit(this, t)
     this.age += dt
@@ -745,6 +788,7 @@ export class ShoreBird {
     if (flee || social.flee) {
       if (this.escape(player, t, wet)) return
     }
+    if (this.bankVisit && visitStream(this, dt, t, player)) return
     if (wet && this.state !== 'retreat') {
       this.events.swash++
       const target = this.chooseGround(player, t, false, true)

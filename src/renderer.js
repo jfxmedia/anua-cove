@@ -155,7 +155,7 @@ export function createView(
   const diagnostic = new URLSearchParams(globalThis.location?.search ?? '')
   const grackle = createShoreBird(
     world, u, colliders, env.birdPerches ?? [], swash, env.birdTrunks, env.birdCanopy,
-    diagnostic.get('birds') === '2',
+    diagnostic.get('birds'),
   )
   const shadows = sunShadows(world, u, compact)
   const terrainBlocks = handheld && diagnostic.has('verify') &&
@@ -208,6 +208,7 @@ export function createView(
   const metering = exposure(compact, u.darkness, legacy ? projection : null, spatialEnabled)
   const activeSeaProfile = handheld ? seaProfile : null
   const water = ocean(u, compact, world, projection, deposit, swash, renderer, dew, activeSeaProfile)
+  grackle.habitat.impact = water.impact
   // Only the background copy leaves composite alpha clear. Water and
   // spray must not inherit the motion of the bed beneath them.
   let motion, reconstruction

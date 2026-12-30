@@ -9,6 +9,7 @@ Sound starts on a click, tap or key after the cove is ready. Chrome may wait for
 - Steps use the foot position, actual water height, terrain pigments, wetness, foot side and landing force. A wet step fires two existing game callbacks. The footfall owns the sound. The water impact still produces ripples. The two marks of a jump landing share one attack.
 - The thrown stone sounds at contact. Its level, delayed second splash and smaller returns follow the same entry energy and cavity timing as the rendered effect. The bubble buffers use damped oscillations based on estimated air pocket sizes.
 - The player anchors stereo position in both views. World sounds pan as the view turns. Intervening rock and wood colliders reduce high frequencies. Camera immersion blends a filtered surface mix with slower underwater wash and local bubbles. Separate crossing thresholds avoid chatter between waves.
+- The five grackles produce individual synthesized contact and alarm calls. The mix locates each note at its source and taps the existing splash bank for a bathing stroke. Muting sound leaves social responses intact. The two ambient canopy loops are independent.
 - Wind follows one of the vegetation phases. The island clock fades two canopy bird sources at dusk and back around dawn. The vegetation and birds are illustrative field recordings from several regions. The submerged layer is a designed approximation. Local Caribbean wildlife, nocturnal insects and hydrophone recordings would improve geographic detail.
 
 ## Cost and failure behaviour

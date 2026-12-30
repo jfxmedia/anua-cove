@@ -28,6 +28,10 @@ export function nearestPass(p, player, seconds) {
 // needs more room than an already occupied perch above a passing walker.
 export const beachDistance = 7.62
 
+// Keep the original walker's threshold for the first resident. Bolder
+// neighbors tolerate a closer pass and return a little sooner after it.
+const caution = (b) => 2.4 * (0.5 - (b.profile?.boldness ?? 0.5))
+
 export function exposed(p, visitor) {
   const above = Math.max(0, p.y - (visitor.y ?? 1.62))
   return 1 - smooth(0.3, 3.5, above)
@@ -36,10 +40,11 @@ export function exposed(p, visitor) {
 // Predict a pass during the descent. A stationary visitor still occupies
 // the patch after the bird has stopped looking in that direction.
 export function landingRoom(b, p, player, seconds, extra = 0) {
+  const margin = beachDistance + caution(b) + extra
   let room = Infinity
   for (const visitor of b.visitors?.length ? b.visitors : [player]) {
     const d = nearestPass(p, visitor, seconds)
-    room = Math.min(room, d - (beachDistance + extra) * exposed(p, visitor))
+    room = Math.min(room, d - margin * exposed(p, visitor))
   }
   return room
 }
@@ -62,7 +67,7 @@ export function pressure(b, visitor, t) {
   const radius = direct
     ? beachDistance + 0.58 * (speed - 1.4) + 1.2 * uneasy
     : 4.55 + 0.75 * uneasy + 0.58 * speed
-  return radius * exposed(p, visitor) - d
+  return (radius + caution(b)) * exposed(p, visitor) - d
 }
 
 export function disturbance(b, player, t, dt) {
@@ -73,7 +78,7 @@ export function disturbance(b, player, t, dt) {
   const margin = pressure(b, player, t)
   // Lingering beside a feeding spot gradually displaces the bird even
   // if the visitor stops short of the immediate escape threshold.
-  const crowding = beachDistance * exposed(p, player) - d
+  const crowding = (beachDistance + caution(b)) * exposed(p, player) - d
   if (b.flight) b.crowded = 0
   else b.crowded = clamp(b.crowded + dt * (crowding > 0 && b.seesPlayer ? 0.32 + 0.18 * crowding : -0.6))
   const danger = above < 3.5 && (d < 1.25 || (b.seesPlayer && (margin > 0 || b.crowded >= 1)))

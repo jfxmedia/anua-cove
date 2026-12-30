@@ -3,7 +3,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { first } from './atmosphere.js'
 import { foldingWing } from './grackle-fold.js'
 import { poseWings } from './grackle-wings.js'
+import { bathBlink, bodyScale, cheekDip, sipPitch } from './grackle-posture.js'
 import { ShoreBird, birdHabitat } from './shore-bird.js'
+import { residentProfiles, settleFlock } from './grackle-social.js'
 import { clamp, smooth } from './coast.js'
 
 const V = (x, y, z) => new T.Vector3(x, y, z)
@@ -24,7 +26,7 @@ void main(){
 function material(u) {
   const m = new T.ShaderMaterial({
     name: 'Grackle plumage',
-    uniforms: u,
+    uniforms: { ...u, birdWet: { value: 0 } },
     side: T.DoubleSide,
     vertexShader: vertex,
     fragmentShader:
@@ -33,6 +35,7 @@ function material(u) {
  varying vec3 p,n,c;
  varying vec2 vane;
  varying float iridescence;
+ uniform float birdWet;
  void main(){
   if(reflected && p.y<-.045)discard;
   vec3 N=normalize(n),v=normalize(cameraPosition-p);
@@ -60,8 +63,11 @@ function material(u) {
   float gloss=pow(angle,12.);
   vec3 col=c*(ambient*(.55+.21*N.y)+direct*incidence*light);
   col+=max(iridescence,0.)*sheenColor*(.11*ambient+direct*light*incidence*(.09+.68*gloss));
-  col*=1.+fibre;
-  col+=direct*light*incidence*(gloss*.023+eye*pow(gloss,12.)*.36);
+  // Wet barbs darken and carry a narrower highlight. The bill, eye,
+  // legs and fruit all have non-positive sheen and stay unchanged.
+  float damp=birdWet*step(.001,iridescence);
+  col*=(1.+fibre)*(1.-.34*damp);
+  col+=direct*light*incidence*(gloss*.023+eye*pow(gloss,12.)*.36+damp*.09*gloss*gloss*gloss);
   col+=ambient*eye*.16*smoothstep(.42,.92,reflect(-v,N).y);
   gl_FragColor=vec4(storeLight(mist(col,p)),reflected?1./(1.+8.*gl_FragCoord.w):1.);
  }`,
@@ -615,7 +621,33 @@ function makeLeg(root, m, s) {
 }
 
 const mixAngle = (a, b, t) => a + (b - a) * t
-export function grackleRig(world, u, perches = [], shareCrop = false) {
+// Keep the original male as the reference. In females the back and
+// primaries are darker than the warm breast, and the tail is shorter
+// even after allowing for the smaller body. Preserve eyes and bare skin.
+function dress(root, profile) {
+  const female = profile?.sex === 'female'
+  const variation = Math.sin((profile?.id ?? 0) * 2.4)
+  const size = bodyScale(profile)
+  root.scale.setScalar(size)
+  if (!female && !variation) return size
+  root.traverse((part) => {
+    if (!part.isMesh) return
+    if (part.name === 'Tail') part.scale.z = (female ? 0.83 : 1) + 0.038 * variation
+    const { pigment, sheen, position } = part.geometry.attributes
+    for (let i = 0; i < sheen.count; i++) {
+      if (sheen.getX(i) <= 0) continue
+      if (female) {
+        const breast = part.name === 'Torso' ? 1 - smooth(-0.02, 0.024, position.getY(i)) : 0
+        const tone = pigment.getX(i) * (1 + 0.15 * variation + 0.65 * breast)
+        pigment.setXYZ(i, 4.5 * tone, 2.85 * tone, 1.86 * tone)
+      }
+      sheen.setX(i, sheen.getX(i) * (female ? 0.12 : 1 + 0.13 * variation))
+    }
+  })
+  return size
+}
+
+export function grackleRig(world, u, perches = [], shareCrop = false, profile = {}) {
   const m = material(u),
     root = joint(world),
     body = joint(root, 0, 0.085, 0)
@@ -655,6 +687,7 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
   const { head, jaw, express } = makeHead(body, m)
   const wings = [-1, 1].map((s) => makeWing(body, m, s))
   const legs = [-1, 1].map((s) => makeLeg(root, m, s))
+  const size = dress(root, profile)
 
   const bunches = shareCrop
     ? []
@@ -664,6 +697,7 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
       ? mesh([ellipsoid([0, 0, 0], [0.003, 0.0024, 0.0044], [0.36, 0.095, 0.09])], m, head, 'Fruit pulp')
       : null
   const gaze = new T.Euler(0, 0, 0, 'YXZ')
+  const sweep = new T.Euler(0, 0, 0, 'ZYX')
   const sight = new T.Quaternion()
   const correction = new T.Vector3()
   // Groom a raised shoulder by drawing the closed bill out along the
@@ -719,6 +753,23 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
     const bite = release ? release * b.flight.bite : b.bite
     const swallow = release ? release * b.flight.swallow : b.swallow
     const gape = release ? release * b.flight.gape : b.gape
+    // Carry the interrupted pose into the launch crouch. Only the
+    // feather wetness persists through the climb.
+    const source = release ? b.flight : b
+    const weight = flying ? release : 1
+    const drink = (source.drink ?? 0) * weight
+    const bathe = (source.bathe ?? 0) * weight
+    const flutter = (source.flutter ?? 0) * weight
+    const call = b.call ?? 0
+    const shake = (source.shake ?? 0) * weight
+    const waterDepth = (source.waterDepth ?? 0) / size
+    const bathPhase = source.bathPhase ?? 0
+    const stroke = 2 * Math.PI * bathPhase
+    const dunk = cheekDip(flutter, bathPhase)
+    const toss = flutter * Math.max(0, -Math.sin(stroke))
+    const twist = shake * Math.sin((b.time ?? 0) * 61)
+    const roll = 0.13 * flutter * Math.sin(stroke + 0.75) + 0.21 * twist
+    m.uniforms.birdWet.value = b.wet ?? 0
     const left = flying ? b.flight.duration - b.age : 0
     const elapsed = b.sinceLanding
     const landing = b.landing && elapsed < b.landing.duration ? b.landing : null
@@ -733,7 +784,7 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
     const rock = landing ? 0.065 * landing.effort * Math.sin(34 * elapsed) * (1 - settled) : 0
     const opening = flying ? smooth(0, 0.14, inAir + 0.052) : 0
     const spread = Math.max(opening, settling, puff * (0.22 + 0.047 * Math.sin(b.age * 67)))
-    const fan = Math.max(spread, 1 - settled)
+    const fan = Math.max(spread, 1 - settled, flutter * 0.55)
     const tuck = flying ? smooth(0, 0.134, inAir) * smooth(0.075, 0.265, left) : 0
     const brake = flying ? 1 - smooth(0.036, 0.255, left) : 1 - settled
     const reach = flying ? brake * smooth(0, 0.075, left) : 0
@@ -754,9 +805,14 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
         : 0
     const { phase, position, yaw } = b
     const gait = b.travel / strideLength
-    const walking = b.state === 'walk' || b.state === 'retreat'
+    const walking = b.state === 'walk' || b.state === 'retreat' || b.state === 'wade'
+    // The short approach to water ends with both feet planted. Shorten
+    // the final step before the bill starts down or the breast settles.
+    const plant = b.state === 'wade' && b.bankVisit
+      ? smooth(0, 0.11, b.age) * smooth(0, 0.05, Math.abs(b.bankVisit.toe - position.x))
+      : 1
     const vigor = walking
-      ? smooth(0, 0.25, b.speed)
+      ? smooth(0, 0.25, b.speed) * plant
       : release
         ? release * smooth(0, 0.25, b.flight.stride)
         : 0
@@ -774,7 +830,8 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
     // Crouch into the strike and close the lower bill just before contact.
     const slope = dip
       ? clamp(
-          b.habitat.bed(position.x + 0.068 * sin, position.z + 0.068 * cos) - position.y,
+          (b.habitat.bed(position.x + size * 0.068 * sin, position.z + size * 0.068 * cos) -
+            position.y) / size,
           -0.014,
           0.014,
         )
@@ -785,6 +842,9 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
       0.006 * b.hopLift +
       0.004 * bite +
       0.005 * grooming +
+      0.014 * drink +
+      0.034 * bathe +
+      0.007 * dunk +
       0.016 * restWeight
     const breath = 0.00085 * Math.sin((b.time ?? 0) * 5.2) * (1 - dip) * (1 - spread)
     body.position.y = 0.085 + bob + dip * (slope - 0.014) - crouch + breath
@@ -795,11 +855,32 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
         0.14 * load +
         0.085 * vigor +
         0.14 * puff +
+        (0.82 - 5.5 * waterDepth) * drink +
+        0.12 * bathe +
+        0.28 * dunk -
+        0.14 * toss +
         0.32 * bite -
         0.13 * swallow,
-      0,
-      b.bank - balance - 0.066 * preen * (1 - restWeight),
+      -0.09 * twist,
+      b.bank - balance - 0.066 * preen * (1 - restWeight) + roll,
     )
+    // At a stream edge the toes step downhill while the long primaries
+    // and tail still reach over the bank. Lift the rump just enough to
+    // clear the folded hand, then solve the tail against its own reach.
+    let tailLimit = -Infinity
+    let uphill = 0
+    if (b.bankVisit || (release && b.flight.waterDepth !== undefined)) {
+      const behind = (d) =>
+        (b.habitat.bed(position.x - sin * d * size, position.z - cos * d * size) - position.y) / size
+      const rise = behind(0.11)
+      uphill = flutter * smooth(0, 0.044, rise)
+      const pitch = Math.asin(clamp((rise + 0.031 - body.position.y) / 0.11, 0, 0.48))
+      body.rotation.x += weight * Math.max(0, pitch - body.rotation.x)
+      const length = 0.11 * wings[0].tail.scale.z
+      const base = body.position.y + 0.004 + 0.052 * Math.sin(body.rotation.x)
+      tailLimit = Math.asin(clamp((behind(0.052 + length) + 0.01 - base) / length, -1, 0.85)) -
+        body.rotation.x
+    }
     // One hold and thrust per footfall. During the hold the neck gives
     // up exactly the distance the feet have carried the body. The shorter
     // thrust brings the eyes ahead of the next step without a backward jerk.
@@ -825,6 +906,10 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
     gaze.x = mixAngle(gaze.x, 0.55, bite) - 0.54 * swallow
     gaze.y *= 1 - feeding
     gaze.z *= 1 - feeding
+    gaze.x = mixAngle(gaze.x, sipPitch, drink) - 0.22 * call
+    gaze.x = mixAngle(gaze.x, 0.35, dunk) - 0.59 * toss
+    gaze.y = gaze.y * (1 - drink) * (1 - flutter) - 0.17 * twist
+    gaze.z = gaze.z * (1 - drink) + 0.65 * roll
     sight.setFromEuler(gaze)
     head.quaternion.copy(body.quaternion).invert()
     if (b.anchor) {
@@ -839,9 +924,23 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
       // Solve backwards from the front of the berry to the base of the
       // bill, then to the neck. Keep both feet on the branch.
       correction.set(0, -0.006, 0.05).applyQuaternion(sight).negate()
-      correction.y += berryY - body.position.y
-      correction.z += berryZ - 0.006
+      correction.y += berryY / size - body.position.y
+      correction.z += (berryZ - 0.006) / size
       head.position.lerp(correction.applyQuaternion(head.quaternion), bite)
+    }
+    if (drink) {
+      // Solve the upper bill onto the water 8 cm ahead of the feet.
+      // The fixed world target also lets the smaller birds reach it.
+      correction.set(0, -0.006, 0.05).applyQuaternion(sight).negate()
+      correction.y += waterDepth - 0.003 / size - body.position.y
+      correction.z += 0.08 / size
+      head.position.lerp(correction.applyQuaternion(head.quaternion), drink)
+    }
+    if (dunk) {
+      // Roll the breast and lower the cheek into the water, then
+      // throw the head back as the cupped hands rise.
+      correction.set(0, Math.max(0.034, waterDepth + 0.01) - body.position.y, 0.075)
+      head.position.lerp(correction.applyQuaternion(head.quaternion), dunk)
     }
     head.position.y += 0.005 * swallow
     head.quaternion.multiply(sight)
@@ -856,13 +955,29 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
       }
     }
     jaw.rotation.x =
-      0.18 * gape + 0.11 * 4 * dip * (1 - dip) + puff * (0.16 + 0.08 * Math.sin(b.age * 26))
-    poseWings(wings, { phase, spread, tuck, brake, bank: b.bank, bound: b.bound, balancing })
+      0.18 * gape + 0.11 * 4 * dip * (1 - dip) + puff * (0.16 + 0.08 * Math.sin(b.age * 26)) +
+      0.055 * drink + 0.29 * call
+    poseWings(wings, {
+      phase, spread, tuck, brake, bank: b.bank, bound: b.bound, balancing, flutter, bathPhase,
+    })
+    // Sweep the cupped wings forward into the stream, away from the
+    // rising bed behind the feet. Apply the correction in torso space
+    // so each joint still follows the authored stroke on either bank.
+    if (uphill) {
+      for (const { shoulder, s } of wings) {
+        sweep.set(0.6 * uphill, -1.25 * s * uphill, 0.12 * s * uphill)
+        shoulder.quaternion.premultiply(sight.setFromEuler(sweep))
+      }
+    }
     if (grooming || restWeight) {
       const side = preen < 0 ? -1 : 1
       reachShoulder(side, grooming + restWeight, restWeight, b.age + (release ? b.flight.age : 0))
     }
-    express(b.blink, puff + 0.34 * restWeight, b.sleep > 0 || (b.night && b.site?.type === 'palm'))
+    express(
+      Math.max(b.blink, bathBlink(dunk)),
+      puff + 0.34 * restWeight + 0.75 * call + 0.32 * swallow + 0.38 * bathe + 0.46 * shake,
+      b.sleep > 0 || (b.night && b.site?.type === 'palm'),
+    )
     for (const { s, tail } of wings) {
       // Follow the rump into a peck so the wing tips stay over the tail.
       // Fan for a display, cup in flight and steer into turns.
@@ -876,10 +991,12 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
           0.57 * puff +
           0.22 * flick +
           0.09 * restWeight +
+          0.19 * bathe + 0.26 * toss +
           0.075 * vigor * Math.sin(gait * Math.PI * 4),
-        -s * (0.045 * brake + 0.055 * puff) - 0.22 * b.bank,
+        -s * (0.045 * brake + 0.055 * puff + 0.046 * bathe) - 0.22 * b.bank - 0.21 * twist,
         s * (0.17 + 0.42 * fan),
       )
+      if (tailLimit > tail.rotation.x) tail.rotation.x += weight * (tailLimit - tail.rotation.x)
     }
 
     for (const { s, thigh, shin, foot, fore, rear } of legs) {
@@ -889,13 +1006,13 @@ export function grackleRig(world, u, perches = [], shareCrop = false) {
       const stride = (stance ? 0.5 - u : -0.5 + smooth(0, 1, u)) * strideLength * 0.54 * vigor
       const pivotLift = 0.009 * pivot * Math.max(0, s * Math.sin(stepPhase)) * (1 - vigor)
       const lift = pivotLift + 0.014 * b.hopLift + (stance ? 0 : Math.sin(Math.PI * u) * 0.018 * vigor)
-      const x = position.x + s * hipWidth * cos + stride * sin
-      const z = position.z - s * hipWidth * sin + stride * cos
+      const x = position.x + size * (s * hipWidth * cos + stride * sin)
+      const z = position.z + size * (-s * hipWidth * sin + stride * cos)
       let contact = 0
       if (branch) contact = -s * hipWidth * Math.cos(yaw - (support.yaw ?? yaw)) * (support.slope ?? 0)
       else if (!flying || release) {
         const y = support ? b.habitat.surface(x, z) : b.habitat.bed(x, z)
-        contact = (y - position.y) * (flying ? release : 1 - b.hopLift)
+        contact = ((y - position.y) / size) * (flying ? release : 1 - b.hopLift)
       }
 
       // Aim both segments at the support, with the hock behind the ankle.
@@ -971,40 +1088,27 @@ function seaGrapes(site, world, m) {
   return { site, berry }
 }
 
-export function createShoreBird(world, u, colliders, branches, swash, trunks, canopy, pair = false) {
-  const habitat = birdHabitat(colliders, branches, undefined, { trunks, canopy })
+export function createShoreBird(world, u, colliders, branches, swash, trunks, canopy, count) {
+  const habitat = birdHabitat(colliders, branches, undefined, { trunks, canopy, spring: swash.spring })
   const level = (x, z, t) => swash.level(x, z, t)
-  const brain = new ShoreBird(habitat, level)
-  const rig = grackleRig(world, u, habitat.perches)
-  const peer = pair ? new ShoreBird(habitat, level, 19482) : null
-  const companion = peer ? grackleRig(world, u, [], true) : null
-  function start() {
-    if (peer) {
-      brain.peer = peer
-      peer.peer = brain
-      peer.ripeAt = brain.ripeAt
-      peer.stock = brain.stock = new Map()
-      // Settle in the nearest other dry patch, leaving the first view clear.
-      const distance = (p) => Math.hypot(p.x - brain.position.x, p.z - brain.position.z)
-      const patch = habitat.patches
-        .filter((p) => distance(p) > 1.6)
-        .sort((a, b) => distance(a) - distance(b))[0]
-      if (patch) {
-        peer.patch = patch
-        peer.position = { x: patch.x, y: patch.y, z: patch.z }
-        peer.yaw = Math.atan2(brain.position.x - patch.x, brain.position.z - patch.z)
-      }
-      companion.pose(peer)
-    }
-    rig.pose(brain)
+  const birds = residentProfiles(count).map((p) => new ShoreBird(habitat, level, p.seed, p))
+  const rigs = birds.map((b, i) => grackleRig(world, u, habitat.perches, i > 0, b.profile))
+  const [brain, peer = null] = birds
+  const [rig, companion = null] = rigs
+  function pose() {
+    for (let i = 0; i < birds.length; i++) rigs[i].pose(birds[i])
   }
   function reset() {
-    brain.reset()
-    peer?.reset()
-    start()
+    for (const b of birds) b.reset()
+    settleFlock(birds)
+    pose()
   }
-  start()
+  settleFlock(birds)
+  pose()
   return {
+    habitat,
+    birds,
+    rigs,
     brain,
     rig,
     peer,
@@ -1013,10 +1117,9 @@ export function createShoreBird(world, u, colliders, branches, swash, trunks, ca
     largeAnimals: habitat.largeAnimals,
     reset,
     step(time, player, hour) {
-      if (peer && brain.time !== null && time < brain.time - 1e-9) reset()
+      if (brain.time !== null && time < brain.time - 1e-9) reset()
       brain.advance(time, player, u.solar?.value.y < 0, hour)
-      companion?.pose(peer)
-      rig.pose(brain)
+      pose()
     },
   }
 }
