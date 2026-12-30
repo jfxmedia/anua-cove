@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { first } from './atmosphere.js'
-import { rate } from './cascade.js'
+import { maxLiveTicks, rate, warmTicks } from './cascade.js'
 import { bodySection } from './cascade-contact.js'
 import { rng } from './coast.js'
 import { changedItems } from './dynamic-attributes.js'
@@ -616,9 +616,11 @@ export function cascadeFoam(world, waterScene, params, creek) {
       return
     }
     if (tick === last) return
-    if (last === undefined || tick < last || tick - last > 8) {
+    // The cascade retains strikes for the entire live frame. Replaying
+    // only the startup window here would discard older foam on a hitch.
+    if (last === undefined || tick < last || tick - last > maxLiveTicks) {
       reset()
-      last = tick - 8
+      last = tick - warmTicks
     }
     let start = 0
     while (last < tick) start = advance(++last, start, flow)

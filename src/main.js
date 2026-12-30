@@ -3,7 +3,7 @@ import { settingsTabs } from './settings-tabs.js'
 import { stopsFor, stopSeconds, settle, islandRun, islandStep, finishStop, compareIsland, plotFrames } from './island-test.js'
 import { fallsView } from './jungle-creek.js'
 import { trailStart } from './mountain.js'
-import { islandClock, formatTime, isNight, referenceHour, hourMs } from './day.js'
+import { islandClock, formatTime, isNight, referenceHour, hourMs, maxFrameSeconds } from './day.js'
 import {
   autoResolution,
   phoneGraphics,
@@ -1129,7 +1129,7 @@ async function main() {
         b.warmup = phase < coveWarmup
         clock(12 + (phase * 1000) / hourMs)
         time = openingTime - coveWarmup + phase
-        const dt = Math.min(phase, progress - b.elapsed, 0.18)
+        const dt = Math.min(phase, progress - b.elapsed, maxFrameSeconds)
         if (b.motion) beachStep(player, phase - coveWarmup, dt, time)
         else player.move({ forward: 0, side: 0 }, dt, time)
       } else {
@@ -1147,7 +1147,7 @@ async function main() {
       }
     } else {
       if (ready) clock(timeline.read(Date.now()))
-      const dt = Math.min(0.18, ms * 0.001)
+      const dt = Math.min(maxFrameSeconds, ms * 0.001)
       time += dt
       player.move(input.read(dt), dt, time)
     }

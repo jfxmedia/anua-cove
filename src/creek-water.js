@@ -1,7 +1,7 @@
 import { fallsObstacles } from './cascade-contact.js'
 import { creekAt, falls, pool } from './jungle-creek.js'
 import { land, clamp, smooth } from './coast.js'
-import { cascadeFlow, rate } from './cascade.js'
+import { cascadeFlow, rate, warmTicks, maxLiveTicks } from './cascade.js'
 import { markAtlas } from './shore-atlas.js'
 
 // Between the coast surveys and the return films. The second, half-scale
@@ -290,10 +290,14 @@ export function creekWater(atlas, seed) {
     markAtlas(atlas, left, top + bottom, columns, rows, patch)
   }
   let outstanding, missed = 0, retryAt = -Infinity
+  let previousRange = Infinity, previousTick, lastInside
   function reset() {
     outstanding?.cancel()
     missed = 0
     retryAt = -Infinity
+    previousRange = Infinity
+    previousTick = lastInside = undefined
+    cascade.reset()
     if (last === undefined) return
     for (const c of cells) {
       const { k, offset } = c
@@ -303,7 +307,6 @@ export function creekWater(atlas, seed) {
     }
     sectionRange.min = -sectionPad
     sectionRange.max = sectionPad
-    cascade.reset()
     last = undefined
     publish()
   }
@@ -355,12 +358,38 @@ export function creekWater(atlas, seed) {
 
   function advance(t, player, overlap = false) {
     flush()
-    if (!player || (player.x - pool.x) ** 2 + (player.z - pool.z) ** 2 > 16 ** 2) return
+    if (!player) return
     const tick = floor(t / dt + 1e-6)
-    if (tick < last || tick - last > 8) reset()
+    // A seek invalidates the archive as well as the live pressure forecast.
+    // Normal slow frames can be longer than the eight-tick startup history.
+    if (tick < previousTick || tick - previousTick > maxLiveTicks) reset()
+    const range = Math.hypot(player.x - pool.x, player.z - pool.z)
+    const closing = previousRange - range
+    const elapsed = tick - previousTick
+    previousRange = range
+    previousTick = tick
+    if (range <= 16) lastInside = tick
+    // Coast briefly across the edge to avoid restarting on every footstep.
+    // Never keep a full solve running for someone standing outside the bend.
+    else if (lastInside === undefined || tick - lastInside > maxLiveTicks || range > 16.5) {
+      if (last !== undefined) reset()
+      // Spread the 153 survey rows over an inbound walk. Even at a run
+      // there are at least 40 water ticks in this band. Cap work per draw.
+      if (closing > 0 && elapsed > 0 && range < 18.5) {
+        // Seed from the crossing of the band, independent of whether a
+        // draw spanned one or two water ticks.
+        const lead = floor(elapsed * min(1, (18.5 - range) / closing) + 1e-6)
+        cascade.prepare(tick - warmTicks + 1, min(12, 5 * elapsed), level, lead)
+      }
+      return
+    }
     if (tick === last) return
+    // When several draws fall behind, keep the end-of-frame prediction but
+    // remove the optional mid-frame readback wait. Resume it after a second
+    // without another large backlog. All intermediate ticks still run.
+    if (tick - last > warmTicks) retryAt = max(retryAt, tick + rate)
     const split = overlap && cascade.fluid?.onGPU && tick >= retryAt && tick - last >= 2
-    last ??= tick - 8
+    last ??= tick - warmTicks
     const near = player.x > 12 && player.x < falls.x + 1.2 && abs(player.z - falls.z) < 2.4
     const bodies = fallsObstacles(player, near ? creek.contactPose?.(player, t) : null)
     while (last < tick) {
