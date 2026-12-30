@@ -48,6 +48,19 @@ try {
   assert.equal(new URL(page.url()).pathname, route)
   assert.match(await page.locator('#resolution').textContent(), /WebGPU/)
   page.setDefaultTimeout(30000)
+  if (!pc) {
+    const quick = page.locator('#quickResolution')
+    const value = (id) => page.locator('#' + id).inputValue()
+    assert.equal(await value('superResolution'), 'native')
+    assert.equal(await value('effectScale'), 'balanced')
+    await quick.evaluate(button => button.click())
+    assert.equal(await value('superResolution'), 'automatic')
+    assert.equal(await value('effectScale'), 'auto')
+    await quick.evaluate(button => button.click())
+    assert.equal(await value('superResolution'), 'native')
+    assert.equal(await value('effectScale'), 'balanced')
+    assert.equal(await quick.getAttribute('aria-pressed'), 'false')
+  }
   // A software adapter can wait for presentation long after the game is
   // ready. Keep UI activation independent of the paused animation loop.
   await page.locator('#gear').evaluate(button => button.click())

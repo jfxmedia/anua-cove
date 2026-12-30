@@ -7,6 +7,20 @@ export function wheelSteps(e) {
   return clamp(e.deltaY * units, -3, 3)
 }
 
+// Chrome may suppress a click after a drag or a second finger. Use the
+// initial touch contact and ignore its subsequent synthetic click.
+export function bindAction(button, action) {
+  button.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'touch') {
+      event.preventDefault()
+      if (!button.disabled) action()
+    }
+  })
+  button.onclick = (event) => {
+    if (event.pointerType !== 'touch' && !event.sourceCapabilities?.firesTouchEvents) action()
+  }
+}
+
 export function controls(canvas, player, actions, display) {
   const keys = new Set(),
     stick = document.querySelector('#joystick'),
@@ -51,37 +65,54 @@ export function controls(canvas, player, actions, display) {
     knob.style.transform = ''
     stick.classList.remove('pressed')
   }
-  // The right edge leaves little room to swipe. Hold an offset to keep
-  // turning, with a small neutral zone around the original contact.
+  // Autorun is a tap toggle, independent of both thumb contacts. A fresh
+  // movement mode clears it so entering water or grabbing a wall cannot
+  // unexpectedly propel the traveler. Swimming can opt in to a fast stroke.
   const run = document.getElementById('run')
-  let runner = null,
-    startX = 0,
-    turn = 0
+  let running = false,
+    runner = null,
+    previousMode
+  const runMode = () => player.climb ? 'climb' : player.diving ? 'dive' : player.swimming ? 'swim' : 'land'
   function stopRun() {
+    running = false
     runner = null
-    turn = 0
     run.setAttribute('aria-pressed', 'false')
-    run.firstElementChild.style.transform = ''
+  }
+  function syncRunMode() {
+    const mode = runMode()
+    if (mode !== previousMode) {
+      stopRun()
+      previousMode = mode
+      run.disabled = mode === 'climb'
+      run.setAttribute('aria-label', mode === 'swim' || mode === 'dive' ? 'Auto-swim' : 'Auto-run')
+    }
+  }
+  function toggleRun() {
+    syncRunMode()
+    if (!display.mobile || !actions.active() || actions.flight() || run.disabled) return
+    running = !running
+    run.setAttribute('aria-pressed', String(running))
   }
   run.addEventListener('pointerdown', (e) => {
-    if (runner !== null || !actions.active() || actions.flight() || e.button !== 0) return
+    if (runner !== null || e.button !== 0 || !actions.active() || actions.flight()) return
+    toggleRun()
     e.preventDefault()
-    run.setPointerCapture(e.pointerId)
     runner = e.pointerId
-    startX = display.point(e.clientX, e.clientY).x
-    run.setAttribute('aria-pressed', 'true')
+    run.setPointerCapture(e.pointerId)
   })
-  run.addEventListener('pointermove', (e) => {
-    if (e.pointerId !== runner) return
-    const offset = display.point(e.clientX, e.clientY).x - startX
-    turn = Math.sign(offset) * clamp((Math.abs(offset) - 5) / 26, 0, 1)
-    run.firstElementChild.style.transform = 'translateX(' + turn * 7 + 'px)'
+  run.addEventListener('pointerup', (e) => {
+    if (e.pointerId === runner) runner = null
   })
-  run.addEventListener('contextmenu', (e) => e.preventDefault())
-  for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'])
+  for (const name of ['pointercancel', 'lostpointercapture'])
     run.addEventListener(name, (e) => {
       if (e.pointerId === runner) stopRun()
     })
+  // Keyboard / assistive activation; the pointer path already toggled it.
+  run.addEventListener('click', (e) => {
+    if (e.detail === 0) toggleRun()
+  })
+  run.addEventListener('contextmenu', (e) => e.preventDefault())
+  syncRunMode()
 
   const vertical = new Map()
   for (const [id, direction] of [['ascend', 1], ['descend', -1]]) {
@@ -234,6 +265,7 @@ export function controls(canvas, player, actions, display) {
   const down = (a, b) => Number(keys.has(a) || keys.has(b))
   return {
     clear,
+    syncRunMode,
     altitude() {
       let lift = down('KeyE', 'Space') - down('KeyQ', 'KeyC')
       for (const direction of vertical.values()) lift += direction
@@ -242,8 +274,8 @@ export function controls(canvas, player, actions, display) {
     read(dt = 0) {
       const side = clamp(dx + down('KeyD', 'ArrowRight') - down('KeyA', 'ArrowLeft'), -1, 1)
       const forward = clamp(-dy + down('KeyW', 'ArrowUp') - down('KeyS', 'ArrowDown'), -1, 1)
-      const running = runner !== null
-      if (running) player.yaw -= turn * 2.35 * dt
+      syncRunMode()
+      if (running && (!actions.active() || actions.flight())) stopRun()
       return {
         side,
         forward: running && Math.hypot(side, forward) < 0.12 ? 1 : forward,
