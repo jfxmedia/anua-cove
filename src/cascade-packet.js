@@ -1,0 +1,187 @@
+import { rate, rows, strands, trajectory } from './cascade.js'
+
+export const maxBeads = 64, maxLoose = 265
+const { min, max } = Math
+const drop = 2 // The other two sample kinds are airborne (0) and running (1).
+
+export function beadLife(t, e) {
+  if (e.vy >= 0 || e.r < .0025) return
+  const age = t - e.t, life = age / min(.23, e.remaining)
+  if (age <= 0 || life >= 1) return
+  return life
+}
+
+// Both paths see the same trajectory at the frame's fractional tick. A
+// worker receives only these samples, never the arc history or live solver.
+export function sampleCascade(t, flow, deposit, detached) {
+  const point = {}
+  if (flow.samples) {
+    const a = flow.samples
+    for (let i = 0; i < a.length;) {
+      point.x = a[i++]
+      point.y = a[i++]
+      point.z = a[i++]
+      point.vx = a[i++]
+      point.vy = a[i++]
+      point.vz = a[i++]
+      const kind = a[i++]
+      if (kind === drop) {
+        const start = a[i++], radius = a[i++]
+        detached?.(point, start, radius)
+      } else {
+        point.run = kind === 1
+        point.progress = a[i++]
+        const age = a[i++], load = a[i++], rough = a[i++], volume = a[i++], air = a[i++]
+        deposit(point, age, load, rough, volume, air)
+      }
+    }
+    return
+  }
+  for (let j = 0; j < rows; j++) {
+    const tick = flow.tick - j, age = max(0, t - tick / rate)
+    const layer = flow.row(tick)
+    for (let k = 0; k < layer.length; k++) {
+      const p = layer[k]
+      if (age > p.end + .01) continue
+      trajectory(point, p, age)
+      const strain = point.run ? 0 : min(1, point.progress * 1.35)
+      if (strain && p.load < .047 + .24 * strain * strain) detached?.(point, t - age, p.radius)
+      else deposit(point, age, p.load, p.rough, p.volume, p.live?.air ?? p.arcs[point.stage].air)
+    }
+  }
+}
+
+export function packCascade(t, flow, spray, buffer) {
+  // Reserve the worst case per row plus the current film. Round up to
+  // avoid reallocating as the channels grow. Transfer the same buffer back.
+  const { channels } = flow.film
+  let size = 13 * rows * strands + channels.length + 9 * (maxBeads + flow.crowns.length)
+  for (const c of channels) size += 13 * c.points.length
+  const bytes = size * Float64Array.BYTES_PER_ELEMENT
+  if (!buffer || buffer.byteLength < bytes) buffer = new ArrayBuffer(Math.ceil(bytes / 65536) * 65536)
+  const a = new Float64Array(buffer)
+  let i = 0, loose = 0, events = 0, crowns = 0
+  function motion(p) {
+    a[i++] = p.x
+    a[i++] = p.y
+    a[i++] = p.z
+    a[i++] = p.vx
+    a[i++] = p.vy
+    a[i++] = p.vz
+  }
+  function deposit(p, age, load, rough, volume, air) {
+    motion(p)
+    a[i++] = +p.run
+    a[i++] = p.progress
+    a[i++] = age
+    a[i++] = load
+    a[i++] = rough
+    a[i++] = volume
+    a[i++] = air
+  }
+  function detached(p, start, radius) {
+    if (loose >= maxLoose) return
+    loose++
+    motion(p)
+    a[i++] = drop
+    a[i++] = start
+    a[i++] = radius
+  }
+  sampleCascade(t, flow, deposit, spray ? detached : null)
+  const samples = i
+  for (const { points } of channels) {
+    a[i++] = points.length
+    for (const p of points) {
+      motion(p)
+      a[i++] = p.born
+      a[i++] = p.stage
+      a[i++] = +p.wall
+      a[i++] = +p.run
+      a[i++] = p.volume
+      a[i++] = p.rough
+      a[i++] = p.air
+    }
+  }
+  if (spray) {
+    for (const e of flow.events) {
+      if (beadLife(t, e) === undefined) continue
+      motion(e)
+      a[i++] = e.t
+      a[i++] = e.r
+      a[i++] = e.remaining
+      if (++events === maxBeads) break
+    }
+    for (const c of flow.crowns) {
+      if (max(0, t - c.t) * 4.905 / c.lift >= 1) continue
+      a[i++] = c.x
+      a[i++] = c.y
+      a[i++] = c.z
+      a[i++] = c.vx
+      a[i++] = c.vz
+      a[i++] = c.t
+      a[i++] = c.lift
+      a[i++] = c.width
+      a[i++] = c.bias
+      crowns++
+    }
+  }
+  // IDs can reference entire scene objects, including collider functions.
+  const obstacles = flow.obstacles.map(({ id, ...body }) => body)
+  return { t, spray, tick: flow.tick, buffer, samples, channels: channels.length, events, crowns, obstacles }
+}
+
+export function unpackCascade(packet, previous) {
+  const flow = previous ?? { film: { channels: [] }, events: [], crowns: [] }
+  const a = new Float64Array(packet.buffer)
+  flow.tick = packet.tick
+  flow.obstacles = packet.obstacles
+  flow.samples = a.subarray(0, packet.samples)
+  let i = packet.samples
+  function motion(p) {
+    p.x = a[i++]
+    p.y = a[i++]
+    p.z = a[i++]
+    p.vx = a[i++]
+    p.vy = a[i++]
+    p.vz = a[i++]
+  }
+  const { channels } = flow.film
+  channels.length = packet.channels
+  for (let j = 0; j < channels.length; j++) {
+    const { points } = channels[j] ??= { points: [] }
+    points.length = a[i++]
+    for (let k = 0; k < points.length; k++) {
+      const p = points[k] ??= {}
+      motion(p)
+      p.born = a[i++]
+      p.stage = a[i++]
+      p.wall = !!a[i++]
+      p.run = !!a[i++]
+      p.volume = a[i++]
+      p.rough = a[i++]
+      p.air = a[i++]
+    }
+  }
+  flow.events.length = packet.events
+  for (let j = 0; j < packet.events; j++) {
+    const e = flow.events[j] ??= {}
+    motion(e)
+    e.t = a[i++]
+    e.r = a[i++]
+    e.remaining = a[i++]
+  }
+  flow.crowns.length = packet.crowns
+  for (let j = 0; j < packet.crowns; j++) {
+    const c = flow.crowns[j] ??= {}
+    c.x = a[i++]
+    c.y = a[i++]
+    c.z = a[i++]
+    c.vx = a[i++]
+    c.vz = a[i++]
+    c.t = a[i++]
+    c.lift = a[i++]
+    c.width = a[i++]
+    c.bias = a[i++]
+  }
+  return flow
+}

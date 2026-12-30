@@ -20,6 +20,25 @@ function solid(mesh) {
   )
 }
 
+// Broad phase for stationary batches. The list covers every player
+// position within a four-metre cell. Rebuild in instance order, resetting
+// any contacts that leave the list before a return to the same cell.
+function nearbyInstances(record, player) {
+  const x = Math.floor(player.x / 4) * 4, z = Math.floor(player.z / 4) * 4
+  if (record.cellX === x && record.cellZ === z) return record.near
+  record.cellX = x
+  record.cellZ = z
+  const near = record.near
+  near.length = 0
+  for (const item of record.wet) {
+    const { min, max } = item.bounds
+    if (min.x > x + 22 || max.x < x - 18 || min.z > z + 22 || max.z < z - 18)
+      record.bodies.get(item.i)?.contact?.reset()
+    else near.push(item)
+  }
+  return near
+}
+
 export function geometryContacts(shore, root) {
   const meshes = new Map(),
     watched = new Set(),
@@ -58,6 +77,9 @@ export function geometryContacts(shore, root) {
       count: snapshot ? mesh.count : null,
       worldMatrix: snapshot ? new Matrix4() : null,
       wet: null,
+      near: snapshot ? [] : null,
+      cellX: null,
+      cellZ: null,
       bodies: new Map(),
     })
   }
@@ -144,6 +166,7 @@ export function geometryContacts(shore, root) {
       if (record.instances && (!record.wet || !record.worldMatrix.equals(mesh.matrixWorld))) {
         record.worldMatrix.copy(mesh.matrixWorld)
         record.wet = []
+        record.cellX = null
         for (let i = 0; i < count; i++) {
           matrix.fromArray(record.instances.array, i * 16).premultiply(mesh.matrixWorld)
           box.copy(g.boundingBox).applyMatrix4(matrix)
@@ -154,7 +177,7 @@ export function geometryContacts(shore, root) {
           record.wet.push({ i, pose: matrix.clone(), bounds: box.clone() })
         }
       }
-      const candidates = record.wet
+      const candidates = record.wet ? nearbyInstances(record, player) : null
       for (let k = 0; k < (candidates?.length ?? count); k++) {
         const cached = candidates?.[k]
         const i = cached?.i ?? k

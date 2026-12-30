@@ -98,10 +98,10 @@ export function vegetationOcclusion() {
       rocks[i] = core
     }
   }
-  function under(s, min, max, t) {
-    const y = eye.y + (max.y - eye.y) * t + 0.04
-    const a = eye.x + (min.x - eye.x) * t - 0.04, b = eye.x + (max.x - eye.x) * t + 0.04
-    const c = eye.z + (min.z - eye.z) * t - 0.04, d = eye.z + (max.z - eye.z) * t + 0.04
+  function under(s, min, max, t, pad = 0.04, lift = 0) {
+    const y = eye.y + (max.y + lift - eye.y) * t + pad
+    const a = eye.x + (min.x - eye.x) * t - pad, b = eye.x + (max.x - eye.x) * t + pad
+    const c = eye.z + (min.z - eye.z) * t - pad, d = eye.z + (max.z - eye.z) * t + pad
     return separated(s, a, b, c, d, y, false)
   }
   function hidden({ min, max }) {
@@ -129,5 +129,29 @@ export function vegetationOcclusion() {
     }
     return false
   }
-  return { ground, begin, stone, hidden }
+  // Water reads the opaque depth at this same pixel. For distant sea
+  // tiles, test whether every ray to the tile passes beneath the terrain
+  // before reaching the water. Sample in metres from the lens so even a
+  // distant horizon tile can be rejected by a nearby rise. A missed ridge
+  // just leaves more triangles to the regular depth test.
+  function behindBank({ min, max }) {
+    if (!patch || max.y > 1.1) return false
+    const dx = Math.max(0, min.x - eye.x, eye.x - max.x)
+    const dz = Math.max(0, min.z - eye.z, eye.z - max.z)
+    const range = Math.max(dx, dz)
+    if (range < 12) return false
+    // Leave another metre above the ordinary ocean's padded wave bounds.
+    // The elevated spring and the refined near-shore patches never qualify.
+    for (let distance = 5; distance <= 20 && distance < .8 * range; distance += 3) {
+      if (under(patch, min, max, distance / range, .08, 1)) return true
+    }
+    return false
+  }
+  // Only the immutable home survey from a low creek lens. High climbing
+  // views see over the bank, so keep the faster plain frustum there.
+  function bank() {
+    if (patch && eye.z > 16 && eye.z < 28 && eye.x > 3 && eye.x < 21 && eye.y < 2.55)
+      return patch.p
+  }
+  return { ground, begin, stone, hidden, behindBank, bank }
 }

@@ -281,3 +281,35 @@ test('a paused flight from a dormant creek sees a frozen fall without touching t
   cascade.step(10, { x: 0, z: 0 }, null)
   assert.equal(geometry.drawRange.count, 0)
 })
+
+test('turning away skips only the mesh and a paused turn sees the live fall immediately', () => {
+  const flow = cascadeFlow()
+  const a = waterfall(new Scene(), {}, flow), b = waterfall(new Scene(), {}, flow)
+  const geometry = b.mesh.geometry
+  const active = [], culled = [], haze = { burst: ignore }
+  for (let i = 12; i <= 18; i++) {
+    flow.advance(i, still, ignore)
+    a.step(i / rate, falls, e => active.push(e), haze)
+    b.step(i / rate, falls, e => culled.push(e), haze, null, true)
+    b.prepare({ intersectsSphere: () => false })
+    assert.equal(geometry.drawRange.count, 0)
+  }
+  assert(active.length > 0)
+  assert.deepEqual(active, culled)
+  b.inspect(18 / rate, falls, true, { step: () => assert.fail('live sample was replaced') })
+  b.prepare({ intersectsSphere: () => true })
+  const count = geometry.drawRange.count, ref = a.mesh.geometry
+  assert.equal(count, ref.drawRange.count)
+  assert(count > 0)
+  assert.deepEqual(geometry.index.array.subarray(0, count), ref.index.array.subarray(0, count))
+  for (const name in ref.attributes) {
+    const array = geometry.attributes[name].array, baseline = ref.attributes[name]
+    for (let i = 0; i < count; i++) {
+      const k = geometry.index.array[i] * baseline.itemSize
+      for (let j = k; j < k + baseline.itemSize; j++) assert.equal(array[j], baseline.array[j])
+    }
+  }
+  const version = geometry.index.version
+  b.prepare({ intersectsSphere: () => true })
+  assert.equal(geometry.index.version, version)
+})

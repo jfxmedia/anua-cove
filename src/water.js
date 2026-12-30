@@ -492,39 +492,41 @@ void main(){
    if(reuse<1.)localGradient=mix(surfaceGradient(p,t,interior),gradient,reuse);
  }
  #endif
- // Only the transition needs both slope fields. Keep the same blend
- // and sample positions, including the full wind spectrum up close.
- float offshore=smoothstep(5.,21.,here);
- vec2 slope=vec2(0.);
- if(offshore<1.)slope=lensSlope(p,localGradient,waterDepth,t)+(.083+.12*shore)*(aSlope+.76*bSlope+.53*cSlope+.36*sparkleSlope);
- if(offshore>0.){
-   // A grazing pixel covers more wavelets than a downward one.
-   float texels=.173*foamWidth();
-   float area=abs(dx.x*dy.y-dx.y*dy.x)*texels*texels;
-   float lod=clamp(.5*log2(max(1.,area)),.0,5.75);
-   vec2 seaA=chopAt(p*vec2(.154,.194)-drift*.37,lod).rg-.5;
-   vec2 seaB=chopAt(mat2(.73,.68,-.68,.73)*p*.061+drift*.122,max(.0,lod-1.5)).rg-.5;
-   slope=mix(slope,seaA*.48+seaB*.36+gradient*.45,offshore);
- }
  // The resolved pressure waves turn the same facets that bend sunlight.
  float local=smoothstep(.007,.095,waterDepth)*(1.-smoothstep(7.,17.,here));
  vec2 rebound=scatter.xy*local;
  float cap=scatter.w*local;
- // Rocks screen the short wind chop within a few decimetres of the wall.
- float sheltered=eddy*(1.-smoothstep(.02,.19,breaking));
  float speedMask=smoothstep(.09,.95,length(velocity));
- float calm=pool*(1.-speedMask);
  // A narrow jet carries the fine film nearly at current speed. Keep
  // wind chop and the slower, trapped water in the lee independent.
  float jet=max(pool,eddy)*speedMask*(1.-channel)*live;
- slope=mix(slope,localGradient,.58*calm);
- slope=mix(slope,localGradient*.84,.41*sheltered);
- slope+=rebound+.048*eddy*bSlope;
- // Give the traveling face more relief than the quieter water behind it.
- slope=mix(slope,localGradient*1.19+rebound+.045*(aSlope+.82*bSlope),.60*ridge*(1.-offshore));
- slope+=(.153*collision+.28*breaking)*(aSlope+.77*cSlope);
- vec2 across=vec2(-velocity.y,velocity.x);
- slope+=.092*jet*across*dot(across,cSlope+.61*sparkleSlope)/(.45+dot(across,across));
+ vec2 slope=vec2(0.);
+ // At full upstream weight the creek slope replaces the whole sea
+ // normal. Keep the original gradients and both fields through the bend.
+ if(upstream<1.){
+   float offshore=smoothstep(5.,21.,here);
+   if(offshore<1.)slope=lensSlope(p,localGradient,waterDepth,t)+(.083+.12*shore)*(aSlope+.76*bSlope+.53*cSlope+.36*sparkleSlope);
+   if(offshore>0.){
+     // A grazing pixel covers more wavelets than a downward one.
+     float texels=.173*foamWidth();
+     float area=abs(dx.x*dy.y-dx.y*dy.x)*texels*texels;
+     float lod=clamp(.5*log2(max(1.,area)),.0,5.75);
+     vec2 seaA=chopAt(p*vec2(.154,.194)-drift*.37,lod).rg-.5;
+     vec2 seaB=chopAt(mat2(.73,.68,-.68,.73)*p*.061+drift*.122,max(.0,lod-1.5)).rg-.5;
+     slope=mix(slope,seaA*.48+seaB*.36+gradient*.45,offshore);
+   }
+   // Rocks screen the short wind chop within a few decimetres of the wall.
+   float sheltered=eddy*(1.-smoothstep(.02,.19,breaking));
+   float calm=pool*(1.-speedMask);
+   slope=mix(slope,localGradient,.58*calm);
+   slope=mix(slope,localGradient*.84,.41*sheltered);
+   slope+=rebound+.048*eddy*bSlope;
+   // Give the traveling face more relief than the quieter water behind it.
+   slope=mix(slope,localGradient*1.19+rebound+.045*(aSlope+.82*bSlope),.60*ridge*(1.-offshore));
+   slope+=(.153*collision+.28*breaking)*(aSlope+.77*cSlope);
+   vec2 across=vec2(-velocity.y,velocity.x);
+   slope+=.092*jet*across*dot(across,cSlope+.61*sparkleSlope)/(.45+dot(across,across));
+ }
  if(channel>.0){
    vec2 flow=velocity;
    float speed=length(flow);
@@ -532,19 +534,21 @@ void main(){
    vec2 along=vec2(-dir.y,dir.x);
    vec2 textureFlow=advect(p+.037*b,flow,.93,.71,.26).gb-.5;
    vec2 small=advect(p+.014*a,flow,1.42,1.78,.48).rg-.5;
-   float seam=4.*fresh*(1.-fresh);
    vec2 roughWater=dir*dot(textureFlow,dir)+.53*along*dot(textureFlow,along);
-   vec2 ripples=roughWater*.123+small*.067;
    // A slowly varying train of fine riffles over sand. The same current
    // that carries leaves stretches the moving glints into the bend.
    vec2 bubbleUV=vec2(.43,.64)*p+a*.094+b*.07;
    vec2 windlet=advect(bubbleUV,flow*vec2(.43,.64),.53,4.02,.15).gb-.5;
-   ripples+=.041*windlet;
-   float turbulence=clamp(1.13*speed+.84*breaking+.26*collision,0.,1.);
-   vec2 riverSlope=localGradient*.92+rebound+
-     (.39+.27*turbulence)*(slope-localGradient-rebound)+ripples*(.23+1.19*turbulence);
-   slope=mix(slope,riverSlope,fresh);
-   slope+=seam*channel*(.082*textureFlow+.047*small);
+   if(upstream<1.){
+     float seam=4.*fresh*(1.-fresh);
+     vec2 ripples=roughWater*.123+small*.067;
+     ripples+=.041*windlet;
+     float turbulence=clamp(1.13*speed+.84*breaking+.26*collision,0.,1.);
+     vec2 riverSlope=localGradient*.92+rebound+
+       (.39+.27*turbulence)*(slope-localGradient-rebound)+ripples*(.23+1.19*turbulence);
+     slope=mix(slope,riverSlope,fresh);
+     slope+=seam*channel*(.082*textureFlow+.047*small);
+   }
    // At the spring, falling packets and disturbances supply the broad
    // slope. Corrugate those facets where air and shear disturb the film.
    float broken=sat(.74*stream.a+1.7*length(rebound)+.38*speed);
@@ -1563,6 +1567,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
   plane.renderOrder = 0
   plane.frustumCulled = false
   const detail = shoreMesh(geometry, plane.material, xs.length)
+  const lastView = new T.Frustum(), lastEye = new T.Vector3()
+  let bank, revision
   // The signed water atlas spans +/-1 m. Reserve additional room for
   // wakes before testing bounds, including when looking up from below.
   const tiles = tileIndex(
@@ -1847,7 +1853,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       front.step(t, p)
     }
     swash.spring?.study?.step(t, p, impact, wavelets.wake)
-    cascade.step(t, p, simulate ? emit : null, haze, air)
+    cascade.step(t, p, simulate ? emit : null, haze, air, true)
     jetFoam.step(t, p, simulate)
     if (simulate) {
       haze.step(t)
@@ -1957,6 +1963,10 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
   return {
     waterScene,
     jetFoam,
+    enableFallsWorker(factory) {
+      swash.startFalls = cascade.enableWorker(factory)
+    },
+    stopFallsWorker: cascade.stopWorker,
     inspectFalls(t, lens, player) {
       cascade.inspect(t, lens, simulate, jetFoam, player)
     },
@@ -1968,10 +1978,23 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       if (params.particleEffects.value) breakers?.draw(view, camera, height)
       markers(showMarkers, view)
     },
-    cull(view, camera) {
+    cull(view, camera, waterView = view, job) {
       if (plane.material.visible) {
+        cascade.prepare(view, job)
         impacts.select(u.t.value, u.plankton.value, params.particleEffects.value)
-        tiles.select(detail.select(view, swash.windowActive && swash.surfOrigin, camera, params.showMesh.value))
+        // Only the regular, resident ocean grid has a camera-only index
+        // selection here. A moving shore window still rebuilds its seam.
+        const fixed = !swash.windowActive && plane.isBatchedMesh && waterView.bank
+        if (!fixed || fixed !== bank || revision !== fixed.version || !lastEye.equals(camera) ||
+            !lastView.planes.every((p, i) => p.equals(view.planes[i]))) {
+          tiles.select(detail.select(waterView, swash.windowActive && swash.surfOrigin, camera, params.showMesh.value))
+          bank = fixed
+          if (fixed) {
+            revision = bank.version
+            lastEye.copy(camera)
+            lastView.copy(view)
+          }
+        }
         if (detail.mesh.visible && !detail.mesh.parent) waterScene.add(detail.mesh)
       }
       if (front.mesh.material.visible || showMarkers) front.cull(view)

@@ -51,17 +51,20 @@ export function geometryBuffers(device, gpuFoliage = false) {
       data = padded
     }
     // Upload an entire fresh allocation, even when the startup pass draws
-    // just one primitive. Only packed Float32 attributes use component spans.
+    // just one primitive. writeBuffer takes the destination in bytes and
+    // the source in elements. Both byte ranges must be word aligned.
+    // Fall back to the full upload for converted or padded streams.
     const span = attr.updateRanges?.[0]
     if (
       rec.version !== undefined &&
       span &&
       attr.updateRanges.length === 1 &&
       data === attr.array &&
-      data instanceof Float32Array &&
-      !attr.isInterleavedBufferAttribute
+      !attr.isInterleavedBufferAttribute &&
+      (span.start * data.BYTES_PER_ELEMENT) % 4 === 0 &&
+      (span.count * data.BYTES_PER_ELEMENT) % 4 === 0
     ) {
-      device.queue.writeBuffer(rec.buffer, span.start * 4, data, span.start, span.count)
+      device.queue.writeBuffer(rec.buffer, span.start * data.BYTES_PER_ELEMENT, data, span.start, span.count)
     } else device.queue.writeBuffer(rec.buffer, 0, data)
     attr.clearUpdateRanges?.()
     rec.version = version

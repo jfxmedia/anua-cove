@@ -21,14 +21,17 @@ vec4 localWater(ivec2 tile,int width){
  if(wakeRegion.w==0.||firstStep||outside(tile,n))return dry;
  float cells=float(n)*.125;
  vec2 p=wakeRegion.xy+(vec2(tile)+.5)/cells;
- // Depth and current must cross the survey join together. Switching
- // velocity alone can turn a wake abruptly in continuously wet cells.
+ // The creek chart supplies both depth and current. Only its gaps need
+ // the coastal fields, with the same survey blend for both quantities.
+ float level=0.,depth=0.;
+ bool forest=upperColumn(p,level,depth);
  ShoreLookup lookup=shoreLookup(p);
  bool offshore=shoreMask(lookup.primary)<.001;
- vec4 seaCell=shoreRead(sea,lookup,0.);
- float level=(seaCell.r*255.-128.)/312.;
- float depth=offshore?2.:level-(seaCell.b*1.12-.66);
- bool forest=upperColumn(p,level,depth);
+ if(!forest){
+   vec4 seaCell=shoreRead(sea,lookup,0.);
+   level=(seaCell.r*255.-128.)/312.;
+   depth=offshore?2.:level-(seaCell.b*1.12-.66);
+ }
  if(depth<.006)return dry;
  // The same survey covers the sea, channel and elevated spring. Let a
  // submerged ledge pass the pulse, but reflect it at an exposed wall.
@@ -49,8 +52,9 @@ vec4 localWater(ivec2 tile,int width){
    ivec2 q=prev+ivec2(0,n);
    vec4 flow=fresh?still:texelFetch(state,q,0);
    vec2 v=(flow.rg*255.-128.)/94.;
-   vec2 stream=offshore?vec2(0.):(shoreRead(currents,lookup,0.).rg*255.-128.)/80.;
+   vec2 stream;
    if(forest)stream=creekFlow(p);
+   else stream=offshore?vec2(0.):(shoreRead(currents,lookup,0.).rg*255.-128.)/80.;
    // At an exposed survey face, turn incoming momentum along the
    // tangent. A receding or submerged obstacle cannot seed whitewater.
    float strike=0.;

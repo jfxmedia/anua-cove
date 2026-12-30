@@ -1,6 +1,7 @@
 import { insideBody } from './cascade-contact.js'
 import { falls } from './jungle-creek.js'
-import { rate, rows, trajectory } from './cascade.js'
+import { rate } from './cascade.js'
+import { sampleCascade } from './cascade-packet.js'
 
 // In this chute both the horizontal run and the vertical drop advance the
 // water. Their sum gives a well-conditioned chart even around a turning lip.
@@ -17,11 +18,20 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
   const field = () => new Float32Array(sheetVertices + width + 1)
   const depth = field(), run = field(), slope = field(), stretch = field()
   const birth = field(), load = field(), rough = field(), air = field()
-  const point = {}
+  const wet = new Uint16Array(sheetVertices)
+  const lateral = Float64Array.from({ length: width }, (_, k) => (k - middle - .5) * dz)
+  let count
 
-  function deposit(p, age) {
-    const { x, y, z, vx, vy, vz, progress, stage } = point
-    const distance = falls.x - x, s = distance + (top - y), lateral = z - falls.z
+  // Clear every channel at a masked site. Neighbouring corners can
+  // then accumulate all four samples without a branch per component.
+  function clear(i) {
+    depth[i] = run[i] = slope[i] = stretch[i] = 0
+    birth[i] = load[i] = rough[i] = air[i] = 0
+  }
+
+  function deposit(point, age, amount, noise, volume, entrained) {
+    const { x, y, z, vx, vy, vz, progress } = point
+    const distance = falls.x - x, s = distance + (top - y), across = z - falls.z
     const strain = point.run ? 0 : min(1, progress * 1.25)
     const forward = max(.45, vx - vy)
     const grade = min(1, max(0, vx / forward))
@@ -29,36 +39,34 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     // Stretch the support along the local velocity. A slow wet shelf spreads
     // across grooves. An accelerating curtain draws in at its thinner margins.
     const length = min(.144, .042 + 1.14 * forward / rate)
-    const span = .079 + .018 * p.load - strain * (.042 + .014 * p.rough)
-    const mass = 3 * p.volume / (Math.PI * length * span)
-    const entrained = p.live?.air ?? p.arcs[stage].air
+    const span = .079 + .018 * amount - strain * (.042 + .014 * noise)
+    const mass = 3 * volume / (Math.PI * length * span)
     const start = max(1, ceil((s - length) / ds + .5))
     const end = min(height - 1, floor((s + length) / ds + .5))
     for (let j = start; j <= end; j++) {
       const along = (j - .5) * ds - s
-      const center = lateral + drift * along
+      const center = across + drift * along
       const predicted = distance + grade * along
       const kernel = 1 - (along / length) ** 2
       const left = max(1, ceil((center - span) / dz + middle + .5))
       const right = min(width - 1, floor((center + span) / dz + middle + .5))
-      for (let k = left; k <= right; k++) {
-        const r = kernel - (((k - middle - .5) * dz - center) / span) ** 2
+      for (let k = left, i = j * width + left; k <= right; k++, i++) {
+        const r = kernel - ((lateral[k] - center) / span) ** 2
         if (r <= 0) continue
-        const i = j * width + k, w = r * r * mass
+        const w = r * r * mass
         // A stream clearing an overhang can pass in front of another. Do
         // not average the two onto an imaginary surface between the rocks.
         if (depth[i] && abs(predicted * depth[i] - run[i]) > .09 * depth[i]) {
           if (w <= depth[i]) continue
-          depth[i] = run[i] = slope[i] = stretch[i] = 0
-          birth[i] = load[i] = rough[i] = air[i] = 0
+          clear(i)
         }
         depth[i] += w
         run[i] += w * predicted
         slope[i] += w * grade
         stretch[i] += w * progress
         birth[i] += w * age
-        load[i] += w * p.load
-        rough[i] += w * p.rough
+        load[i] += w * amount
+        rough[i] += w * noise
         air[i] += w * entrained
       }
     }
@@ -71,7 +79,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
       const z = (i % width - middle - .5) * dz
       // The creek still supports the whole lip between emission ticks.
       // Complete the first half-cell with horizontal water from the inlet.
-      if (s < .06 && abs(z) > falls.width / 2) depth[i] = 0
+      if (s < .06 && abs(z) > falls.width / 2) clear(i)
       else if (s < ds && depth[i] < threshold) {
         const w = threshold * 1.01 - depth[i]
         depth[i] += w
@@ -102,7 +110,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
         if (depth[i] < threshold) continue
         const x = run[i] / depth[i]
         if (insideBody(b, falls.x - x, top - (j - .5) * ds + x, falls.z + (k - middle - .5) * dz))
-          depth[i] = 0
+          clear(i)
       }
     }
   }
@@ -115,13 +123,19 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     return max(-.42, min(.42, (threshold - .5 * (a + b)) / (b - a)))
   }
 
+  function corners(field, i) {
+    return field[i] + field[i + 1] + field[i + width] + field[i + width + 1]
+  }
+
   function surface(t) {
+    count = 0
     for (let i = 0; i < sheetVertices; i++) {
       const a = depth[i], b = depth[i + 1], c = depth[i + width], d = depth[i + width + 1]
       if (max(a, b, c, d) < threshold) {
         path.array[4 * i + 1] = 0
         continue
       }
+      if (a >= threshold) wet[count++] = i
       const col = i % width, row = floor(i / width)
       const left = max(a, c), right = max(b, d)
       const edge = left < threshold ? -1 : right < threshold ? 1 : 0
@@ -129,35 +143,22 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
       const shift = offset(max(a, b), max(c, d))
       const s = (row + shift) * ds
       const sum = a + b + c + d
-      let x = 0, grade = 0, progress = 0, age = 0, pressure = 0, noise = 0, bubbles = 0
-      for (let k = i; k <= i + width; k += width) {
-        for (let m = k; m <= k + 1; m++) {
-          if (!depth[m]) continue
-          x += run[m]
-          grade += slope[m]
-          progress += stretch[m]
-          age += birth[m]
-          pressure += load[m]
-          noise += rough[m]
-          bubbles += air[m]
-        }
-      }
-      grade /= sum
+      const grade = corners(slope, i) / sum
       // Extrapolate the fitted tangent to this corner and give the front
       // a rounded relief from the local volume. Seat the source in the creek.
       const rise = .033 * sum / (.19 + sum)
-      x = x / sum + grade * ds * (shift + .5 * (a + b - c - d) / sum) + rise * min(1, s / .23)
+      const x = corners(run, i) / sum + grade * ds * (shift + .5 * (a + b - c - d) / sum) + rise * min(1, s / .23)
       if (row) position.setXYZ(i, falls.x - x, top - s + x, falls.z + z)
       else position.setXYZ(i, falls.x + .026, top, falls.z + z)
       axis.setXYZ(i, grade - 1, grade, 0)
-      path.setXYZW(i, edge, row ? min(1, progress / sum) : 0, z, row ? t - age / sum : t)
-      flux.setXYZ(i, pressure / sum, noise / sum, bubbles / sum)
+      path.setXYZW(i, edge, row ? min(1, corners(stretch, i) / sum) : 0, z, row ? t - corners(birth, i) / sum : t)
+      flux.setXYZ(i, corners(load, i) / sum, corners(rough, i) / sum, corners(air, i) / sum)
     }
   }
 
   function connect() {
-    for (let i = width; i < sheetVertices; i++) {
-      if (depth[i] < threshold) continue
+    for (let j = 0; j < count; j++) {
+      const i = wet[j]
       const a = i - width - 1, b = a + 1, c = i - 1
       const xa = position.getX(a), xb = position.getX(b)
       const xc = position.getX(c), xd = position.getX(i)
@@ -181,16 +182,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     load.fill(0)
     rough.fill(0)
     air.fill(0)
-    for (let j = 0; j < rows; j++) {
-      const tick = flow.tick - j, age = max(0, t - tick / rate)
-      for (const p of flow.row(tick)) {
-        if (age > p.end + .01) continue
-        trajectory(point, p, age)
-        const strain = point.run ? 0 : min(1, point.progress * 1.35)
-        if (strain && p.load < .047 + .24 * strain * strain) detached?.(p, point, t - age)
-        else deposit(p, age)
-      }
-    }
+    sampleCascade(t, flow, deposit, detached)
     inlet()
     for (const b of flow.obstacles) contact(b, false)
     surface(t)

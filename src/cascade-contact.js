@@ -84,6 +84,22 @@ export function sweepBodies(before, after, steps = 1) {
   })
 }
 
+// Bound every swept body once per tick. Include motion of both ends
+// of a rotating segment and a margin for contact tolerance. This is a
+// rejection test only. Surviving pairs retain their exact evaluation order.
+export function sweptBounds(bodies) {
+  let left = Infinity, right = -Infinity, bottom = Infinity, top = -Infinity
+  for (const b of bodies) {
+    const x = b.rx + abs(b.dx) + abs(b.dhx ?? 0) + .00002
+    const y = b.ry + abs(b.dy) + abs(b.dhy ?? 0) + .00002
+    left = min(left, b.x - x)
+    right = max(right, b.x + x)
+    bottom = min(bottom, b.y - y)
+    top = max(top, b.y + y)
+  }
+  return { left, right, bottom, top }
+}
+
 // Closest material point on the bone, with -1 and +1 at its two ends.
 function along(x, y, z, hx, hy, hz) {
   const l2 = hx * hx + hy * hy + hz * hz
@@ -122,7 +138,6 @@ export function insideBody(b, x, y, z) {
 function limbContact(from, to, b, radius, earliest) {
   const x = to.x - b.x, y = to.y - b.y, z = to.z - b.z
   const dx = to.x - from.x - b.dx
-  if (abs(x) > b.rx + radius + abs(dx) + abs(b.dhx)) return
   const dy = to.y - from.y - b.dy
   if (abs(y) > b.ry + radius + abs(dy) + abs(b.dhy)) return
   const dz = to.z - from.z - b.dz
@@ -153,9 +168,13 @@ function limbContact(from, to, b, radius, earliest) {
 
 // Sweep the section centre in the moving body's unit sphere. An entering
 // rock can catch an already airborne parcel, even between two 60 Hz ticks.
-export function firstContact(from, to, bodies, radius) {
+export function firstContact(from, to, bodies, radius, bounds) {
+  if (bounds && (min(from.x, to.x) - radius > bounds.right || max(from.x, to.x) + radius < bounds.left ||
+      min(from.y, to.y) - radius > bounds.top || max(from.y, to.y) + radius < bounds.bottom)) return null
   let hit = null, earliest = 2
+  const travel = to.x - from.x
   for (const b of bodies) {
+    if (abs(to.x - b.x) > b.rx + radius + abs(travel - b.dx) + abs(b.dhx ?? .00002)) continue
     if (b.limb) {
       const contact = limbContact(from, to, b, radius, earliest)
       if (contact) {

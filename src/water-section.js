@@ -92,8 +92,8 @@ export function waveGrid(shore) {
 export function meshSection(shore, lines, pitch, bounds, strength, u, v) {
   const previous = new Matrix4(),
     normals = new Matrix3()
-  const a = new Vector3(),
-    b = new Vector3(),
+  const worldA = new Vector3(),
+    worldB = new Vector3(),
     n = new Vector3()
   const local = new Vector3(),
     point = new Vector3(),
@@ -105,8 +105,7 @@ export function meshSection(shore, lines, pitch, bounds, strength, u, v) {
     fixed,
     serial = 0
   const fixedBox = new Box3(),
-    fixedPose = new Matrix4(),
-    fixedNormals = new Matrix3()
+    fixedPose = new Matrix4()
   // Preserve exact horizontal coordinates, including signed zero. All
   // endpoint levels read the same committed water surface during a step.
   const negativeZero = Symbol()
@@ -115,27 +114,35 @@ export function meshSection(shore, lines, pitch, bounds, strength, u, v) {
   }
   function bake(matrix) {
     const byX = new Map(), cache = []
+    const creek = shore.fixedLevel && shore.creek
+    normals.getNormalMatrix(matrix)
     function endpoint(p) {
       const x = key(p.x), z = key(p.z)
       let byZ = byX.get(x)
       if (!byZ) byX.set(x, (byZ = new Map()))
       let at = byZ.get(z)
       if (!at) {
-        at = { x: p.x, z: p.z, serial: -1, level: shore.fixedLevel?.(p.x, p.z) }
+        at = { x: p.x, z: p.z, serial: -1, level: shore.fixedLevel?.(p.x, p.z),
+          rest: creek?.sectionRest?.(p.x, p.z) ?? NaN }
         byZ.set(z, at)
       }
       return at
     }
     for (const line of lines) {
-      a.copy(line.a).applyMatrix4(matrix)
-      b.copy(line.b).applyMatrix4(matrix)
+      const a = worldA.copy(line.a).applyMatrix4(matrix)
+      const b = worldB.copy(line.b).applyMatrix4(matrix)
       if (Math.min(a.y, b.y) > 1.1 || Math.max(a.y, b.y) < -0.65) continue
-      cache.push({ line, a: a.clone(), b: b.clone(), x: a.x, z: a.z, atA: endpoint(a), atB: endpoint(b) })
+      n.copy(line.normal).applyNormalMatrix(normals)
+      const len = Math.hypot(n.x, n.z)
+      if (len < 0.15) continue
+      const atA = endpoint(a), atB = endpoint(b)
+      const da = a.y - atA.rest, db = b.y - atB.rest
+      cache.push({ line, a: a.clone(), b: b.clone(), x: a.x, z: a.z, atA, atB,
+        nx: n.x / len, nz: n.z / len, low: Math.min(da, db), high: Math.max(da, db) })
     }
-    fixed = { cache, nearby: nearbySources(cache, 18.001) }
+    fixed = { creek, cache, nearby: nearbySources(cache, 18.001) }
     fixedPose.copy(matrix)
     fixedBox.copy(bounds).applyMatrix4(matrix)
-    fixedNormals.getNormalMatrix(matrix)
   }
   function fixedSample(at, time) {
     if (at.serial === serial) return at.value
@@ -160,24 +167,23 @@ export function meshSection(shore, lines, pitch, bounds, strength, u, v) {
       // The static mesh's original section order matters for patch
       // ownership. Bake only fixed rigid poses; moving props still follow
       // the original grid and world transforms.
-      if (!fixed || !fixedPose.equals(matrix)) bake(matrix)
+      if (!fixed || fixed.creek !== (shore.fixedLevel && shore.creek) || !fixedPose.equals(matrix)) bake(matrix)
       box.copy(fixedBox)
-      normals.copy(fixedNormals)
     }
     const top = grid?.max ?? 1.1,
       bottom = grid?.min ?? -0.65
     const sample = grid?.sample ?? ((x, z) => shore.level(x, z, t))
     const candidates = grid ? lines : player ? fixed.nearby(player) : fixed.cache
+    const range = grid ? null : fixed.creek?.sectionRange
     for (const record of candidates) {
+      // Both endpoints are strictly dry or both strictly submerged.
+      // A missing stencil makes both bounds NaN, retaining the exact
+      // sampler alongside all possible crossings and equality cases.
+      if (range && (record.low > range.max || record.high < range.min)) continue
       const line = grid ? record : record.line
-      if (grid) {
-        a.copy(line.a).applyMatrix4(matrix)
-        b.copy(line.b).applyMatrix4(matrix)
-      } else {
-        a.copy(record.a)
-        b.copy(record.b)
-      }
-      if (Math.min(a.y, b.y) > top || Math.max(a.y, b.y) < bottom) continue
+      const a = grid ? worldA.copy(line.a).applyMatrix4(matrix) : record.a
+      const b = grid ? worldB.copy(line.b).applyMatrix4(matrix) : record.b
+      if (grid && (Math.min(a.y, b.y) > top || Math.max(a.y, b.y) < bottom)) continue
       if (player && (Math.abs(a.x - player.x) > 18 || Math.abs(a.z - player.z) > 18)) continue
       const da = a.y - (grid ? sample(a.x, a.z) : fixedSample(record.atA, t)),
         db = b.y - (grid ? sample(b.x, b.z) : fixedSample(record.atB, t))
@@ -185,11 +191,14 @@ export function meshSection(shore, lines, pitch, bounds, strength, u, v) {
       const f = da / (da - db)
       local.lerpVectors(line.a, line.b, f)
       point.lerpVectors(a, b, f)
-      n.copy(line.normal).applyNormalMatrix(normals)
-      const len = Math.hypot(n.x, n.z)
-      if (len < 0.15) continue
-      const nx = n.x / len,
+      let nx = record.nx, nz = record.nz
+      if (grid) {
+        n.copy(line.normal).applyNormalMatrix(normals)
+        const len = Math.hypot(n.x, n.z)
+        if (len < 0.15) continue
+        nx = n.x / len
         nz = n.z / len
+      }
       const x = point.x + nx * 0.058,
         z = point.z + nz * 0.058
       const i = surveyIndex(x, z, shore.w, shore.pages)

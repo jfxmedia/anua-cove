@@ -798,6 +798,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
   const eye = new SceneryFrustum(),
     sun = new SceneryFrustum(),
     mirror = new SceneryFrustum()
+  const waterView = { intersectsBox: box => eye.intersectsBox(box) && !blockers.behindBank(box) }
   const all = { intersectsBox: () => true }
   const allFine = { intersectsBox: (b) => b.distant === false }
   const origin = new T.Vector3()
@@ -1049,6 +1050,10 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       for (const activate of jobs[layer]) activate(all, layer)
     },
     eye,
+    get waterView() {
+      waterView.bank = blockers?.bank()
+      return waterView.bank ? waterView : eye
+    },
     floor,
     get mirror() {
       return needsMirror ? mirror : null

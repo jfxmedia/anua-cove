@@ -92,12 +92,18 @@ void main(){
  vec2 p=localPoint+rippleOrigin;
  vec2 margin=min(localPoint,vec2(32.,14.)-localPoint);
  float border=min(margin.x,margin.y);
- vec3 uv=shoreUV(p);
- // Crossfade the same two overlapping surveys used by visible water.
- vec4 signal=shoreRead(sea,p,0.);
- float level=(signal.r*255.-128.)/312.;
- float column=shoreMask(uv)<.001?2.:level-(signal.b*1.12-.66);
- upperColumn(p,level,column);
+ // On the creek the coastal survey is only needed beside a wall.
+ // Elsewhere keep its blended depth and reuse the same contact sample.
+ float level=0.,column=0.;
+ bool forest=upperColumn(p,level,column);
+ vec2 wallLoad=vec2(0.);
+ if(!forest){
+   vec3 uv=shoreUV(p);
+   vec4 signal=shoreRead(sea,p,0.);
+   level=(signal.r*255.-128.)/312.;
+   column=shoreMask(uv)<.001?2.:level-(signal.b*1.12-.66);
+   wallLoad=signal.ga;
+ }
  ivec2 stone=ivec2(floor((p-surveyOrigin)*density));
  vec2 interval=vec2(-.51);
  if(all(greaterThanEqual(stone,ivec2(0)))&&all(lessThan(stone,textureSize(survey,0))))
@@ -141,13 +147,14 @@ void main(){
   vec2 approach=(shoreRead(currents,p-.23*inward,0.).rg*255.-128.)/80.;
   float speed=max(.0,dot(approach,inward));
   float exposed=max(max(exposureAt(E),exposureAt(W)),max(exposureAt(N),exposureAt(S)));
-  float rise=(signal.a*255.-128.)/252.;
+  if(forest)wallLoad=shoreRead(sea,p,0.).ga;
+  float rise=(wallLoad.y*255.-128.)/252.;
   float load=exposed*smoothstep(.004,.026,column)*smoothstep(.24,.34,speed)*
              smoothstep(${minRise},${fullRise},rise);
   float head=min(min(.048,.54*column),.84*speed*speed/19.62);
   // Damped approach to a bounded height. A steady current must not add
   // another impulse on every tick. The existing wave step spreads the rise.
-  float response=.14+.095*signal.g*smoothstep(.035,.36,rise);
+  float response=.14+.095*wallLoad.x*smoothstep(.035,.36,rise);
   velocity+=load*(response*(head-h)-.31*velocity);
  }
  if(emit){
