@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { cascadeFlow, rate, rows } from '../src/cascade.js'
 import { cascadeFilm } from '../src/cascade-film.js'
+import { sheetColumns, sheetVertices } from '../src/cascade-sheet.js'
 import { cascadeSkin } from '../src/cascade-skin.js'
 import { fallsGeology } from '../src/falls-geology.js'
 import { ledgeFront, ledgeHeight } from '../src/falls-rock.js'
@@ -94,6 +95,7 @@ test('subframe film stays on its facet, separate from free threads and beneath t
   const flow = cascadeFlow(), skin = cascadeSkin()
   const { index, drawRange, attributes: { position, path, surfaceAxis } } = skin.geometry
   assert(index.array instanceof Uint16Array && position.count <= 65536)
+  let joined = 0
   for (let i = 0; i < 36; i++) {
     flow.advance(i, flat, ignore)
     if (i % 5) continue
@@ -102,27 +104,38 @@ test('subframe film stays on its facet, separate from free threads and beneath t
     let film = 0, beads = 0, attached = 0, curtain = false
     for (let j = 0; j < drawRange.count; j += 3) {
       const a = index.getX(j)
-      if (path.getY(a) >= 0 && path.getY(a) < 2) curtain = true
       if (path.getY(a) >= 4) beads++
-      if (path.getY(a) >= 0) continue
-      assert(!curtain)
+      if (path.getY(a) >= 2) continue
+      const triangle = [a, index.getX(j + 1), index.getX(j + 2)]
+      const main = triangle.filter(v => v < sheetVertices).length
+      if (main) curtain = true
+      if (main === 3) continue
+      if (main) joined++
       film++
       if (path.getY(a) < -2.5) {
+        assert(!curtain)
         attached++
-        const labels = [a, index.getX(j + 1), index.getX(j + 2)].map(v => path.getY(v))
-        assert.equal(new Set(labels).size, 3, 'each sparse triangle has three distinct wireframe corners')
       }
-      for (let k = 0; k < 3; k++) {
-        const b = index.getX(j + k)
+      const labels = new Set()
+      for (const b of triangle) {
         const tag = path.getY(b)
-        assert((tag <= -1 && tag >= -2) || (Number.isInteger(tag) && tag <= -3 && tag >= -5))
         assert.equal(tag < -2.5, path.getY(a) < -2.5)
+        if (b < sheetVertices) {
+          assert(tag >= 0 && tag <= 1 && path.getX(b) === 0, 'a weld has no rolled rim')
+          labels.add(((b % sheetColumns) % 3 + 3 - Math.floor(b / sheetColumns) % 3) % 3)
+        } else {
+          const label = tag < -2.5 ? -tag - 3 : -2 * tag - 2
+          assert(Number.isInteger(label) && label >= 0 && label <= 2)
+          labels.add(label)
+        }
         assert(Math.hypot(surfaceAxis.getX(b), surfaceAxis.getY(b), surfaceAxis.getZ(b)) > .9)
         const span = Math.hypot(position.getX(a) - position.getX(b),
           position.getY(a) - position.getY(b), position.getZ(a) - position.getZ(b))
-        assert(span < .12)
+        assert(span < .09)
       }
+      assert.equal(labels.size, 3, 'each sparse triangle has three distinct wireframe corners')
     }
     assert(curtain && attached > 1000 && film > attached && beads > 1000)
   }
+  assert(joined > 0, 'runoff shares indices with the passing curtain at a confluence')
 })
