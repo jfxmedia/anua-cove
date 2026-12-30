@@ -80,8 +80,7 @@ body.turned {
   margin-left: auto;
   border-radius: 50%;
 }
-#gear[aria-expanded='true'],
-#run[aria-pressed='true'] {
+#gear[aria-expanded='true'] {
   background: var(--mint);
   color: #0b322a;
 }
@@ -314,15 +313,79 @@ svg {
   width: 25px;
   height: 25px;
 }
-#run {
-  position: absolute;
-  bottom: calc(100% + 12px);
-  right: 0;
+/* Keep the three movement actions at the bottom and the expandable
+   settings column just below the original top-right gear. The visible
+   circles shrink from 56px to 39.2px; interaction targets remain 44px. */
+#quickActions {
+  right: calc(var(--x) + 2px);
+  gap: clamp(0px, calc((100cqw - 2 * var(--x) - 268px) / 2), 8px);
+}
+#quickControls {
+  top: calc(var(--y) + 56px);
+  bottom: auto;
+  right: calc(var(--x) + 2px);
+  flex-direction: column;
+  gap: 8px;
+}
+@container (max-width: 265px) {
+  .touch #quickActions {
+    display: grid;
+    grid-template-columns: repeat(2, 44px);
+    gap: 3px;
+  }
+  #quickActions #drop {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+}
+@container (max-height: 230px) {
+  #quickControls {
+    flex-direction: row;
+    gap: 4px;
+  }
+}
+:is(#quickActions, #quickControls) button {
+  position: relative;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  background: none;
+  border: none;
+  box-shadow: none;
+  backdrop-filter: none;
   -webkit-touch-callout: none;
 }
-#run svg {
-  width: 28px;
-  height: 28px;
+:is(#quickActions, #quickControls) button::before {
+  content: '';
+  position: absolute;
+  inset: 2.4px;
+  border-radius: 50%;
+  border: 1px solid #ffffff38;
+  background: #0e201fb8;
+  pointer-events: none;
+}
+:is(#quickActions, #quickControls) button[aria-pressed='true']::before {
+  background: var(--mint);
+}
+:is(#quickActions, #quickControls) button[aria-pressed='true'] {
+  color: #0b322a;
+}
+:is(#quickActions, #quickControls) button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+:is(#quickActions, #quickControls) svg {
+  position: relative;
+  width: 20px;
+  height: 20px;
+}
+#quickActions #drop[hidden] {
+  display: flex !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+.touch #quick #swapView {
+  display: none;
 }
 #note,
 #running {

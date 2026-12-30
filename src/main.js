@@ -35,7 +35,8 @@ import { createView, reconstructionMode } from './renderer.js'
 import { freeCamera } from './camera.js'
 import { Walker } from './physics.js'
 import { coveSound } from './sound.js'
-import { controls } from './input.js'
+import { bindAction, controls } from './input.js'
+import { quickResolution } from './mobile-quick.js'
 import { createDisplay, isHandheld } from './display.js'
 import { desktopInstall, windowsLaunch } from './desktop-install.js'
 import { duration, runStep, beachStart, beachStep } from './route.js'
@@ -121,6 +122,9 @@ async function main() {
   let resolutionMode = experiment?.initialScale ?? readResolution(storage, touch, !studySampling)
   upscale.parentElement.hidden = studySampling
   upscale.value = readSuperResolution(studySampling ? null : storage, resolutionMode)
+  const quickUpscale = quickResolution(
+    $('quickResolution'), upscale, touch ? storage : null, chooseResolution, studySampling,
+  )
   function sampling() {
     if (experiment) return experiment.name
     if (upscale.value === 'aa') return 'aa'
@@ -389,6 +393,7 @@ async function main() {
     $('manualScale').hidden = !studySampling && upscale.value !== 'custom'
     const temporal = view.reconstruction?.active
     const nativeAA = upscale.value === 'aa'
+    quickUpscale.sync()
     if (!studySampling) {
       $('activeScale').textContent = percent + '%'
       $('outputSize').textContent = resolution() + ' → ' + outputWidth + ' × ' + outputHeight
@@ -410,9 +415,11 @@ async function main() {
     if (benchmark) return
     if (player.third !== third) view.resetHistory()
     player.third = third
-    const swap = $('swapView')
-    swap.setAttribute('aria-label', third ? 'Switch to first person' : 'Switch to third person')
-    swap.querySelector('use').setAttribute('href', third ? '#eyeView' : '#personView')
+    for (const id of ['swapView', 'quickView']) {
+      const swap = $(id)
+      swap.setAttribute('aria-label', third ? 'Switch to first person' : 'Switch to third person')
+      swap.querySelector('use').setAttribute('href', third ? '#eyeView' : '#personView')
+    }
     for (const [id, active] of [
       ['firstPerson', !third],
       ['thirdPerson', third],
@@ -823,6 +830,7 @@ async function main() {
   let lastAction = 'Jump',
     offshore = false
   function swimControls() {
+    input.syncRunMode()
     const action = player.climb
       ? 'Climb'
       : player.swimming
@@ -935,18 +943,14 @@ async function main() {
     drop,
     bigWave,
     swapView: toggleView,
+    quickView: toggleView,
+    quickResolution: () => {
+      if (!ready || benchmark || flight || loaded.study.running || body.classList.contains('menu')) return
+      quickUpscale.toggle()
+    },
     gi: toggleGI,
-  })) {
-    $(id).addEventListener('pointerdown', (event) => {
-      if (event.pointerType === 'touch') {
-        event.preventDefault()
-        action()
-      }
-    })
-    $(id).onclick = (event) => {
-      if (event.pointerType !== 'touch') action()
-    }
-  }
+  }))
+    bindAction($(id), action)
   $('hour').oninput = (e) => {
     const now = Date.now()
     view.resetHistory()
