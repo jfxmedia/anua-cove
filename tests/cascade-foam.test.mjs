@@ -23,7 +23,7 @@ function run(stride) {
 }
 
 test('live jets leave foam on both faces, push it below the moving pool and release bubbles', () => {
-  const { creek, stats, surface, bubbles } = run(1)
+  const { creek, stats, surface, bubbles, suds } = run(1)
   assert(stats.attached > 0 && stats.dives > stats.returns && stats.returns > 0)
   assert.equal(surface.geometry.instanceCount, stats.surface)
   assert.equal(bubbles.geometry.instanceCount, 4 * stats.submerged)
@@ -62,17 +62,63 @@ test('live jets leave foam on both faces, push it below the moving pool and rele
   }
   assert(depth > .05 && depth < .28)
 
+  // Only patches touching the surface of the receiving pool can carry
+  // suds. Each base follows the moving water, even within a cluster.
+  const g = suds.geometry, { parcel, shape: cap } = g.attributes
+  assert(g.instanceCount > emitted + downstream)
+  assert(g.instanceCount <= 7 * (emitted + downstream))
+  let high = 0, fine = 0
+  for (let j = 0; j < g.instanceCount; j++) {
+    const y = creek.level(parcel.getX(j), parcel.getZ(j), falls.y)
+    assert(Math.abs(parcel.getY(j) - y) < .00001)
+    const length = Math.hypot(cap.getX(j), cap.getY(j), cap.getZ(j))
+    assert(Math.abs(length - 1) < 1e-6 && cap.getY(j) > 0)
+    const radius = parcel.getW(j), rise = cap.getW(j) * radius
+    assert(0 < rise && rise <= radius && radius < .02)
+    if (rise > .006) high++
+    if (radius < .005) fine++
+  }
+  assert(high > 0 && fine > 0)
+
   const slower = run(2)
   assert.deepEqual(stats, slower.stats)
-  for (const key of ['surface', 'bubbles']) {
-    const g = (key === 'surface' ? surface : bubbles).geometry
+  for (const [key, { geometry: g }] of Object.entries({ surface, bubbles, suds })) {
     const n = 4 * g.instanceCount
     slower.step(3, pool, true)
+    assert.equal(g.instanceCount, slower[key].geometry.instanceCount)
     for (const field of key === 'surface' ? ['parcel', 'shape', 'span'] : ['parcel', 'shape']) {
       const data = g.attributes[field].array.slice(0, n)
       assert.deepEqual(data, slower[key].geometry.attributes[field].array.slice(0, n))
     }
   }
+})
+
+test('a single pool strike raises staggered domes that burst while the film drifts', () => {
+  const hit = { i: 0, stage: 2, x: landing, y: falls.y, z: falls.z, vx: -1, vy: -3, vz: 0, volume: .002, rough: 1 }
+  const flow = { tick: 0, strikes: [hit] }
+  const { step, suds, surface } = cascadeFoam(new Scene(), new Scene(), {}, { level: () => falls.y })
+  const g = suds.geometry, { position, shape } = g.attributes
+  let top = 0, base = 0
+  for (let i = 0; i < position.count; i++) {
+    const h = position.getY(i)
+    assert(h >= 0)
+    if (h === 1) top++
+    if (h < .00001) base++
+  }
+  assert(top && base)
+  const counts = new Set()
+  let initial, peak = 0
+  for (; flow.tick <= rate * 1.23; flow.tick++) {
+    step(flow.tick / rate, pool, true, flow)
+    counts.add(g.instanceCount)
+    if (!flow.tick) initial = shape.getW(0)
+    if (suds.visible) peak = Math.max(peak, shape.getW(0))
+    const version = shape.version
+    step(flow.tick / rate, pool, true, flow)
+    assert.equal(shape.version, version)
+  }
+  assert(peak > initial && counts.size > 3)
+  assert(!suds.visible && surface.visible)
 })
 
 test('a drifting pool film follows the ripple slope and drains before its footprint collapses', () => {
@@ -157,7 +203,7 @@ test('a low wall strike leaves foam on the pool when the draining film reaches i
 
 test('bounded impact history drains in calm water and resets on cuts or a layer change', () => {
   const cascade = { tick: 0, strikes: [] }
-  const { step, reset, stats, surface, bubbles } = cascadeFoam(new Scene(), new Scene(), {}, {
+  const { step, reset, stats, surface, bubbles, suds } = cascadeFoam(new Scene(), new Scene(), {}, {
     cascade, level: () => falls.y,
   })
   const hit = { stage: 2, x: landing, y: falls.y, z: falls.z, vx: -1, vy: -3, vz: 0, volume: .002, rough: 1 }
@@ -174,7 +220,7 @@ test('bounded impact history drains in calm water and resets on cuts or a layer 
     cascade.tick = tick
     step(tick / rate, pool, true)
   }
-  assert(!surface.visible && !bubbles.visible)
+  assert(!surface.visible && !bubbles.visible && !suds.visible)
   burst(3)
   assert(surface.visible && stats.dives === 0)
   // Outgoing pressure alone cannot pull a new patch down after the
@@ -183,11 +229,12 @@ test('bounded impact history drains in calm water and resets on cuts or a layer 
   step(9 / rate, pool, true)
   assert.equal(stats.dives, 0)
   step(9 / rate, pool, false)
-  assert(!surface.visible && !bubbles.visible)
+  assert(!surface.visible && !bubbles.visible && !suds.visible)
   burst(30000)
-  assert(surface.visible && !bubbles.visible)
+  assert(surface.visible && suds.visible && !bubbles.visible)
   step(500, { x: 0, z: 0 }, true)
   assert.equal(surface.geometry.instanceCount, 0)
+  assert.equal(suds.geometry.instanceCount, 0)
   burst(30001)
   reset()
   assert.equal(stats.surface + stats.attached + stats.submerged + stats.dives + stats.returns, 0)
@@ -297,12 +344,14 @@ test('foam tracks the wet end of an arm and washes away quickly', () => {
 
 test('instanced films blend in the water pass and submerged air samples no attached depth', () => {
   const world = new Scene(), water = new Scene()
-  const { surface, bubbles } = cascadeFoam(world, water, {}, {})
+  const { surface, bubbles, suds } = cascadeFoam(world, water, {}, {})
   assert.equal(surface.parent, water)
+  assert.equal(suds.parent, water)
   assert.equal(bubbles.parent, world)
   assert.equal(motionTag(surface), 0)
   assert.equal(motionTag(bubbles), 0)
-  for (const { geometry, material } of [surface, bubbles]) {
+  assert.equal(motionTag(suds), 0)
+  for (const { geometry, material } of [surface, bubbles, suds]) {
     assert(geometry.isInstancedBufferGeometry && geometry.index.count > 30)
     assert(material.transparent && material.depthTest && !material.depthWrite)
     const { defines, vertexShader: vert, fragmentShader: frag } = material
@@ -310,7 +359,7 @@ test('instanced films blend in the water pass and submerged air samples no attac
     for (const name of attributes) assert(geometry.attributes[name])
     const maps = textures.map(t => t.name)
     for (const key of ['islandSky', 'shadowTex', 'movingTex']) assert(maps.includes(key))
-    assert.equal(maps.includes('depth'), material === surface.material)
+    assert.equal(maps.includes('depth'), material !== bubbles.material)
     assert.equal(maps.includes('shoreBubbles'), material === surface.material)
   }
 })

@@ -76,7 +76,7 @@ test('markers reuse live buffers and reject inactive and out-of-view drops', () 
   geometry.attributes.position.setX(1, 1)
   const caps = new T.Mesh(geometry.clone())
   caps.geometry.instanceCount = 3
-  const jetFoam = { surface: caps, bubbles: caps }
+  const jetFoam = { surface: caps, bubbles: caps, suds: caps }
   caps.geometry.attributes.parcel.setX(0, 1)
   const breakers = { count: 1 }
   const draw = particleMarkers(scene, {}, {
@@ -87,7 +87,7 @@ test('markers reuse live buffers and reject inactive and out-of-view drops', () 
   draw(true, view)
   assert.equal(get('spray').visible, false)
   assert.equal(get('foam').geometry.drawRange.count, 3)
-  for (const kind of ['cascade foam', 'plunge air']) {
+  for (const kind of ['cascade foam', 'plunge suds', 'plunge air']) {
     assert.equal(get(kind).geometry.drawRange.count, 3)
     assert.equal(get(kind).geometry.attributes.position, caps.geometry.attributes.parcel)
   }

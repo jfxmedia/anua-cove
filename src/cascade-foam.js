@@ -13,12 +13,13 @@ import { sprayLightGLSL } from './spray-light.js'
 
 const { abs, min, max, cos, sin, hypot } = Math
 const capacity = 320, dt = 1 / rate
+const capsPerPatch = 7
 const vertex = waterShelterGLSL + `
 attribute vec4 parcel,shape;
 uniform vec2 size;
 varying vec3 point,gradient,shelter;
 varying float coverage;
-#ifndef SUBMERGED
+#ifdef FILM
 attribute vec4 span;
 varying vec2 filmCoord,patchCoord;
 varying float wet;
@@ -28,6 +29,15 @@ void main(){
  point=parcel.xyz+shape.xyz*position*parcel.w;
  gradient=position/max(shape.xyz,vec3(.001));
  float radius=parcel.w;
+ #elif defined(SUDS)
+ // Turn a hemisphere onto the measured ripple. The base stays seated
+ // while the roof rises and collapses. Apply inverse scale to normals.
+ vec3 up=shape.xyz;
+ vec3 tangent=vec3(position.x,0.,position.z);
+ tangent-=(up+vec3(0.,1.,0.))*(dot(tangent,up)/(1.+up.y));
+ float radius=parcel.w;
+ point=parcel.xyz+radius*(tangent+up*(position.y*shape.w));
+ gradient=tangent*shape.w+up*position.y;
  #else
  // Two tangent vectors carry a shallow, bowed patch over the surface.
  // Its tail trails upstream. The centreline bends with the strand.
@@ -36,14 +46,14 @@ void main(){
  vec3 outward=normalize(cross(along,across));
  float u=position.x,v=position.y;
  float taper=1.-.39*u*u+.21*u;
- float bend=u*(1.-u)*(.5-shape.w);
+ float bend=u*(1.-u)*(.5-abs(shape.w));
  float crest=(1.-v*v)*(1.-.57*u*u);
  float lift=min(.0045,.23*radius)*(.35+.65*span.w);
  point=parcel.xyz+along*u+across*(v*taper+bend)+outward*(.0004+lift*crest);
  gradient=outward+.31*v*normalize(across)+.08*u*normalize(along);
  patchCoord=position.xy;
- filmCoord=vec2(u*length(along),v*radius)+shape.w*vec2(.62,1.17);
- wet=span.w;
+ filmCoord=vec2(u*length(along),v*radius)+abs(shape.w)*vec2(.62,1.17);
+ wet=shape.w<0.?-span.w:span.w;
  #endif
  shelter=waterShelter(parcel.xyz);
  gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
@@ -57,12 +67,14 @@ const fragment = first + sprayLightGLSL + `
 uniform float foamAmount;
 varying vec3 point,gradient,shelter;
 varying float coverage;
-#ifndef SUBMERGED
+#ifdef FILM
 uniform highp sampler2DArray shoreBubbles;
 ` + rippleLookups('shoreBubbles') + sheetReliefGLSL + `
-uniform sampler2D depth;
 varying vec2 filmCoord,patchCoord;
 varying float wet;
+#endif
+#ifndef SUBMERGED
+uniform sampler2D depth;
 #endif
 void main(){
  vec3 n=normalize(gradient);
@@ -76,17 +88,31 @@ void main(){
  float rim=1.-smoothstep(.06,.78,sat(dot(n,eye)));
  float alpha=.09+.72*rim+.54*glint*lit;
  vec3 color=diffuse*(.44+.52*rim)+direct*lit*glint;
+ #elif defined(SUDS)
+ if(!visible || gl_FragCoord.z>texelFetch(depth,ivec2(gl_FragCoord.xy),0).r)discard;
+ vec3 eye=normalize(cameraPosition-point);
+ float lit=visibility(point,n,access);
+ float rim=1.-smoothstep(.05,.73,sat(dot(n,eye)));
+ vec3 ray=reflect(-eye,n);
+ float sky=smoothstep(.08,.88,ray.y)*skyAccess(shelter,ray.xz);
+ float glint=pow(sat(dot(ray,sun)),74.)*lit;
+ // A thin clear window, a shaded shoulder and a narrow reflected
+ // sky arc. Keep overlapping bubbles in the shade of the canopy.
+ float alpha=.095+.39*rim+.31*sky+.49*glint;
+ vec3 color=ambient*(sprayFill(shelter,n)*(.52+.32*rim)+.69*sky)
+           +direct*(.43*lit*sat(dot(n,sun))+glint);
  #else
  // Gaps open between the finer walls as the film drains. Keep this
  // envelope when the individual dome relief becomes subpixel.
  vec4 cells=texture2D(grit,filmCoord*vec2(1.63,3.28));
  vec2 edge=abs(patchCoord);
  float taper=(1.-smoothstep(.34,1.,edge.x))*(1.-smoothstep(.21,1.,edge.y));
- float lace=smoothstep(.49,.82,cells.a+.22*cells.g+.19*wet);
- float layer=wet*taper*(.14+.86*lace);
+ bool pool=wet<0.;
+ float lace=smoothstep(.49,.82,cells.a+.22*cells.g+.19*abs(wet));
+ float layer=abs(wet)*taper*(pool?.29+.48*cells.r:.14+.86*lace);
  visible=visible && layer>.024 && gl_FragCoord.z<=texelFetch(depth,ivec2(gl_FragCoord.xy),0).r;
  float lit=visible?visibility(point,n,access):0.;
- vec3 caps=sheetRelief(point,filmCoord,layer,visible,lit);
+ vec3 caps=sheetRelief(point,filmCoord,layer,visible && !pool,lit);
  if(!visible)discard;
  float alpha=layer*(.21+.52*caps.x);
  vec3 diffuse=ambient*sprayFill(shelter,n)*(.57+.22*access);
@@ -98,28 +124,27 @@ void main(){
  gl_FragColor=vec4(storeLight(mist(color,point)),alpha);
 }`
 
-function batch(scene, uniforms, submerged) {
-  const base = submerged ? new T.SphereGeometry(1, 7, 5) : new T.PlaneGeometry(2, 2, 4, 4)
+function batch(scene, uniforms, kind, name, base, perPatch = 1) {
   const g = new T.InstancedBufferGeometry()
   g.setAttribute('position', base.attributes.position)
   g.setAttribute('uv', base.attributes.uv)
   g.setIndex(base.index)
   function attribute(name) {
-    const a = new T.InstancedBufferAttribute(new Float32Array(capacity * (submerged ? 4 : 1) * 4), 4)
+    const a = new T.InstancedBufferAttribute(new Float32Array(capacity * perPatch * 4), 4)
     g.setAttribute(name, a.setUsage(T.DynamicDrawUsage))
     return a
   }
   const parcel = attribute('parcel'), shape = attribute('shape')
-  const span = submerged ? null : attribute('span')
+  const span = kind === 'FILM' ? attribute('span') : null
   const mesh = new T.Mesh(g, new T.ShaderMaterial({
     uniforms,
-    defines: submerged ? { SUBMERGED: 1 } : {},
+    defines: { [kind]: 1 },
     vertexShader: vertex,
     fragmentShader: fragment,
     transparent: true,
     depthWrite: false,
   }))
-  mesh.name = submerged ? 'Plunge pool air' : 'Cascade foam'
+  mesh.name = name
   mesh.renderOrder = 1
   // Every instance is in world coordinates, including the receding tail.
   g.boundingSphere = new T.Sphere(new T.Vector3(landing, 1, falls.z), 3.6)
@@ -142,7 +167,10 @@ function batch(scene, uniforms, submerged) {
 }
 
 export function cascadeFoam(world, waterScene, params, creek) {
-  const foam = batch(waterScene, params, false), air = batch(world, params, true)
+  const foam = batch(waterScene, params, 'FILM', 'Cascade foam', new T.PlaneGeometry(2, 2, 4, 4))
+  const air = batch(world, params, 'SUBMERGED', 'Plunge pool air', new T.SphereGeometry(1, 7, 5), 4)
+  const suds = batch(waterScene, params, 'SUDS', 'Plunge pool suds',
+    new T.SphereGeometry(1, 9, 3, 0, 2 * Math.PI, 0, Math.PI / 2), capsPerPatch)
   const live = [], jets = []
   const stats = { surface: 0, attached: 0, clinging: 0, submerged: 0, dives: 0, returns: 0 }
   let last
@@ -153,6 +181,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
     stats.surface = stats.attached = stats.clinging = stats.submerged = stats.dives = stats.returns = 0
     foam.publish()
     air.publish()
+    suds.publish()
   }
 
   // Air production follows the incoming normal momentum. A broken,
@@ -466,6 +495,33 @@ export function cascadeFoam(world, waterScene, params, creek) {
   }
 
   const normal = new T.Vector3(), along = new T.Vector3(), across = new T.Vector3()
+  // A patch carries a mixture of pockets up to the free surface. Keep
+  // their sizes, positions and rupture times stable across display rates
+  // without consuming random numbers from either impact stream.
+  function surfaceBubbles(p, r, age, retained) {
+    const random = rng(p.seed * 4294967296)
+    const squeeze = 1 / (1 + .8 * p.pressure)
+    let angle = p.a
+    for (let i = 0; i < capsPerPatch; i++) {
+      const size = random(), timing = random(), spacing = random()
+      angle += .58 + .96 * random()
+      const start = i ? .19 * timing * timing : 0
+      const end = start + (.24 + .86 * random()) * (p.fine ? .44 : 1)
+      const rise = min(1, (age - start) * (13 + 16 * size), (end - age) * 26)
+      if (rise <= 0) continue
+      const scale = i ? .14 + .23 * size : .36 + .23 * size
+      const radius = min(.019, r * scale) * (.52 + .48 * rise)
+      if (radius < .0014) continue
+      // Rotation from near misses pulls the smaller caps around the
+      // larger one. Resample height at each foot across steep ripples.
+      const offset = r * (i ? .51 + .54 * spacing + .22 * (1 - retained) : .15 * spacing)
+      const x = p.x + offset * cos(angle), z = p.z + offset * sin(angle)
+      const y = creek.level(x, z, falls.y)
+      const height = rise * (.52 + .39 * timing) * (.48 + .52 * retained) * squeeze
+      suds.add(x, y, z, radius, normal.x, normal.y, normal.z, height)
+    }
+  }
+
   function patch(p, y, r) {
     const { x, z, seed, stage, bend } = p
     if (stage === 2) {
@@ -504,7 +560,10 @@ export function cascadeFoam(world, waterScene, params, creek) {
     const width = r * (.53 + .2 * seed + min(.18, .16 * p.pressure)) * (.64 + .36 * retained)
     along.setLength(r * (1.37 + .9 * stretch))
     across.crossVectors(normal, along).setLength(width)
-    foam.add(x, y, z, r, along.x, along.y, along.z, seed, across, wet)
+    // The seed's sign selects the softer film under explicit domes.
+    const inPool = stage === 2
+    foam.add(x, y, z, r, along.x, along.y, along.z, inPool ? -max(.000001, seed) : seed, across, wet)
+    if (inPool) surfaceBubbles(p, r, age, retained)
   }
 
   function publish() {
@@ -535,6 +594,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
     }
     foam.publish()
     air.publish()
+    suds.publish()
   }
 
   function step(t, player, enabled, flow = creek.cascade) {
@@ -554,5 +614,5 @@ export function cascadeFoam(world, waterScene, params, creek) {
   }
 
   reset()
-  return { step, reset, surface: foam.mesh, bubbles: air.mesh, stats }
+  return { step, reset, surface: foam.mesh, bubbles: air.mesh, suds: suds.mesh, stats }
 }
