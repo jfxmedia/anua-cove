@@ -37,8 +37,8 @@ export function sampleCascade(t, flow, deposit, detached) {
       point.vz = a[i++]
       const kind = a[i++]
       if (kind === drop) {
-        const start = a[i++], radius = a[i++]
-        detached?.(point, start, radius)
+        const start = a[i++], radius = a[i++], fraction = a[i++]
+        detached?.(point, start, radius, fraction)
       } else {
         point.run = kind === 1
         point.progress = a[i++]
@@ -55,9 +55,20 @@ export function sampleCascade(t, flow, deposit, detached) {
       const p = layer[k]
       if (age > p.end + .01) continue
       trajectory(point, p, age)
-      const strain = point.run ? 0 : min(1, point.progress * 1.35)
-      if (strain && p.load < .047 + .24 * strain * strain) detached?.(point, t - age, p.radius)
-      else deposit(point, age, p.load, p.rough, p.volume, sheetFroth(p, point.stage, age))
+      // The weak margins of the main curtain also pinch progressively.
+      // Keep launch identity fixed while the neck drains into the drop.
+      let fraction = 0
+      if (!point.run && p.load < .42) {
+        const fall = max(0, -point.vy)
+        const stretch = fall / max(.1, Math.abs(point.vx) + fall)
+        const strain = min(1, max(0, point.progress * 1.35))
+        const limit = .046 + (.115 + .1 * p.rough + .126 * stretch) * strain ** 2
+        const u = min(1, max(0, .5 + (limit - p.load) / .085))
+        fraction = u * u * (3 - 2 * u) * min(1, 6 * strain)
+      }
+      if (fraction) detached?.(point, t - age, p.radius, fraction)
+      if (fraction < 1)
+        deposit(point, age, p.load, p.rough, p.volume * (1 - fraction), sheetFroth(p, point.stage, age))
     }
   }
 }
@@ -66,8 +77,9 @@ export function packCascade(t, flow, spray, buffer) {
   // Reserve the worst case per row plus the current film. Round up to
   // avoid reallocating as the channels grow. Transfer the same buffer back.
   const { channels } = flow.film
-  let size = 13 * rows * strands + channels.length + 9 * (maxBeads + flow.crowns.length)
-  for (const c of channels) size += 13 * c.points.length
+  // A pinching sample can supply both a sheet and a partial drop.
+  let size = 13 * rows * strands + 10 * maxLoose + channels.length + 9 * (maxBeads + flow.crowns.length)
+  for (const c of channels) size += 14 * c.points.length
   const bytes = size * Float64Array.BYTES_PER_ELEMENT
   if (!buffer || buffer.byteLength < bytes) buffer = new ArrayBuffer(Math.ceil(bytes / 65536) * 65536)
   const a = new Float64Array(buffer)
@@ -90,13 +102,14 @@ export function packCascade(t, flow, spray, buffer) {
     a[i++] = volume
     a[i++] = froth
   }
-  function detached(p, start, radius) {
+  function detached(p, start, radius, fraction) {
     if (loose >= maxLoose) return
     loose++
     motion(p)
     a[i++] = drop
     a[i++] = start
     a[i++] = radius
+    a[i++] = fraction
   }
   sampleCascade(t, flow, deposit, spray ? detached : null)
   const samples = i
@@ -105,6 +118,7 @@ export function packCascade(t, flow, spray, buffer) {
     for (const p of points) {
       motion(p)
       a[i++] = p.born
+      a[i++] = p.airborne
       a[i++] = p.stage
       a[i++] = +p.wall
       a[i++] = +p.run
@@ -165,6 +179,7 @@ export function unpackCascade(packet, previous) {
       const p = points[k] ??= {}
       motion(p)
       p.born = a[i++]
+      p.airborne = a[i++]
       p.stage = a[i++]
       p.wall = !!a[i++]
       p.run = !!a[i++]

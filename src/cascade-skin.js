@@ -2,8 +2,7 @@ import { bodySection, insideBody } from './cascade-contact.js'
 import * as T from 'three'
 import { rate, maxFans } from './cascade.js'
 import { beadLife, maxBeads, maxLoose, showDrop } from './cascade-packet.js'
-import { drain } from './cascade-froth.js'
-import { cascadeSheet, sheetVertices } from './cascade-sheet.js'
+import { cascadeSheet, sheetVertices, spillVertices } from './cascade-sheet.js'
 import { changedItems } from './dynamic-attributes.js'
 import { cascadeCoating, coatingVertices } from './cascade-coating.js'
 import { falls } from './jungle-creek.js'
@@ -11,12 +10,6 @@ import { falls } from './jungle-creek.js'
 export const columns = 9
 const fanRows = 4, beadRows = 4
 const { min, max, sqrt, PI, cos, sin, hypot } = Math
-// Keep the combined draw within 16-bit indices even at full occupancy.
-const maxFilm = 1650
-const arch = Array.from({ length: columns }, (_, k) => {
-  const angle = PI * (k / (columns - 1) - .5)
-  return { side: sin(angle), ridge: cos(angle) }
-})
 const circle = Array.from({ length: columns }, (_, k) => {
   const angle = 2 * PI * k / (columns - 1)
   return { a: cos(angle), b: sin(angle) }
@@ -46,22 +39,23 @@ for (let j = 1, n = 0; j <= beadRows; j++) {
 // One draw for the open sheet, rock film, threads, ejected fans and closed beads.
 export function cascadeSkin() {
   const geometry = new T.BufferGeometry()
+  // Keep the combined draw within 16-bit indices even at full occupancy.
   const rings = maxFans * (fanRows + 1)
-    + maxFilm + (3 * maxFans + maxBeads + maxLoose) * (beadRows + 1)
+    + (3 * maxFans + maxBeads + maxLoose) * (beadRows + 1)
   function attribute(name, size) {
-    const a = new T.BufferAttribute(new Float32Array((sheetVertices + coatingVertices + columns * rings) * size), size)
+    const a = new T.BufferAttribute(new Float32Array((sheetVertices + coatingVertices + spillVertices + columns * rings) * size), size)
     geometry.setAttribute(name, a.setUsage(T.DynamicDrawUsage))
     return a
   }
   const position = attribute('position', 3), axis = attribute('surfaceAxis', 3)
   const path = attribute('path', 4), flux = attribute('flux', 3)
   const xyz = position.array, normals = axis.array, st = path.array, loads = flux.array
-  const indices = new Uint16Array(6 * (sheetVertices + coatingVertices + rings * (columns - 1)))
+  const indices = new Uint16Array(6 * (sheetVertices + coatingVertices + spillVertices + rings * (columns - 1)))
   const curtainStart = indices.length - 6 * sheetVertices
   geometry.setIndex(new T.BufferAttribute(indices, 1).setUsage(T.DynamicDrawUsage))
   geometry.setDrawRange(0, 0)
   geometry.boundingSphere = new T.Sphere(new T.Vector3(falls.x - 1, falls.y + .8, falls.z), 2.7)
-  const { reconstruct, connect, exposure } = cascadeSheet(position, axis, path, flux, quad, seat)
+  const { reconstruct, connect, exposure, spill } = cascadeSheet(position, axis, path, flux, quad, seat)
   const coat = cascadeCoating(position, axis, path, flux, quad, seat)
   let v, n, loose, obstacles
 
@@ -115,28 +109,19 @@ export function cascadeSkin() {
     return true
   }
 
-  function section(join, x, y, z) {
-    // A detached section fits inside 5 cm of its centre.
-    // After a deflection, check every remaining body in order. Fans do
-    // not share this bound.
-    let bounded = x !== undefined
-    for (let j = 0; j < obstacles.length; j++) {
-      const body = obstacles[j]
-      if (bounded && (Math.abs(x - body.x) > body.rx + .051 ||
-          Math.abs(y - body.y) > body.ry + .051 || Math.abs(z - body.z) > body.rz + .051)) continue
-      if (seat(body, v - columns, v)) bounded = false
-    }
+  function section(join) {
+    for (const body of obstacles) seat(body, v - columns, v)
     if (!join) return
     for (let k = v - columns + 1; k < v; k++)
       quad(k - columns - 1, k - 1, k - columns, k)
   }
 
-  function detached(point, start, radius) {
+  function detached(point, start, radius, fraction) {
     if (loose >= maxLoose) return
     loose++
     if (!showDrop(start, radius)) return
     const { x, y, z, vx, vy, vz } = point
-    bead(x, y, z, -vx, vy, vz, min(.011, .0045 + .18 * radius), 0, start)
+    bead(x, y, z, -vx, vy, vz, min(.011, .0045 + .18 * radius) * Math.cbrt(fraction), 0, start)
   }
 
   // The thickest knots separate from the thinning rim of a splash fan.
@@ -200,61 +185,21 @@ export function cascadeSkin() {
     }
   }
 
-  // Only free threads have their own curved banks. A break in the
-  // flow or a return to the rock always terminates the strip.
-  function together(a, b) {
-    if (!b || b.wall || b.run || b.born - a.born > 2 || a.stage !== b.stage) return false
-    const reach = min(.079, .015 + 9 * sqrt(min(a.volume, b.volume)))
-    return (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2 < reach ** 2
-  }
-
-  function runoff(lag, flow, spray) {
-    const inFlight = drain(1, lag, false)
-    let sections = 0
-    for (const { points } of flow.film.channels) {
-      let join = false
-      for (let i = 0; i < points.length; i++) {
-        const p = points[i], start = p.born / rate
-        if (p.wall || p.run) { join = false; continue }
-        const { vx, vy, vz, rough } = p
-        const speed = max(.28, hypot(vx, vy, vz))
-        const radius = min(.023, sqrt(p.volume * rate / (PI * speed)))
-        const x = p.x + lag * vx, y = p.y + lag * vy
-        const z = p.z + lag * vz
-        const next = together(p, points[i + 1])
-        if (!join && !next) {
-          if (spray && loose < maxLoose) {
-            // A pinched thread resolves into a head and sometimes a
-            // trailing satellite. Their separation follows the velocity.
-            const r = min(.0105, .005 + .24 * radius)
-            if (showDrop(start, p.volume)) bead(x, y, z, vx, vy, vz, r, 0, start)
-            loose++
-            if (p.rough > .37 && loose < maxLoose) {
-              const dt = 3.8 * r / speed
-              if (showDrop(start, -p.volume))
-                bead(x - vx * dt, y - vy * dt, z - vz * dt, vx, vy, vz, .57 * r, 0, start)
-              loose++
-            }
-          }
-          continue
-        }
-        if (++sections > maxFilm) return
-        const visible = exposure(x, y, z)
-        const mass = min(1, radius * 54) * visible
-        const froth = p.froth * inFlight
-        const stretch = min(1, speed / 2.4)
-        const r = min(.014, radius) * (join && next ? .87 : .52)
-        const tilt = min(.65, max(-.65, -vx / speed))
-        for (let k = 0; k < columns; k++) {
-          const { side: u, ridge } = arch[k]
-          position.setXYZ(v, x - ridge * r, y + tilt * ridge * r, z + u * r)
-          axis.setXYZ(v, -ridge, tilt * ridge, u)
-          path.setXYZW(v, u * visible, -1 - stretch, z - falls.z + u * r, start)
-          flux.setXYZ(v++, mass, rough, froth)
-        }
-        section(join, x, y, z)
-        join = next
-      }
+  // Transfer the thinning neck into a moving bead. Keep the same stable
+  // spray selection for its lifetime and place a satellite in its wake.
+  function shed(a, fraction) {
+    if (loose >= maxLoose) return
+    const { x, y, z, p, speed } = a
+    const { vx, vy, vz, volume } = p
+    const start = p.born / rate
+    const r = min(.0105, .005 + .24 * a.radius) * Math.cbrt(fraction)
+    loose++
+    if (showDrop(start, volume)) bead(x, y, z, vx, vy, vz, r, 0, start)
+    if (p.rough > .37 && loose < maxLoose) {
+      loose++
+      const dt = 3.8 * r / speed
+      if (showDrop(start, -volume))
+        bead(x - vx * dt, y - vy * dt, z - vz * dt, vx, vy, vz, .57 * r, 0, start)
     }
   }
 
@@ -262,7 +207,8 @@ export function cascadeSkin() {
     obstacles = flow.obstacles
     v = sheetVertices
     n = loose = 0
-    reconstruct(t, flow, spray ? detached : null)
+    const lag = max(0, min(1 / rate, t - flow.tick / rate))
+    reconstruct(t, flow, spray ? detached : null, lag, spray ? shed : null)
     // Validate the curtain before testing for submerged film. Stage its
     // triangles in the reserved tail of this same index allocation.
     const first = n
@@ -270,10 +216,9 @@ export function cascadeSkin() {
     connect()
     const curtainEnd = n
     n = first
-    const lag = max(0, min(1 / rate, t - flow.tick / rate))
-    // Preserve the nine-column wireframe labels of the following strips.
-    v = Math.ceil(coat(flow, lag, v, exposure) / columns) * columns
-    runoff(lag, flow, spray)
+    v = coat(flow, lag, v, exposure)
+    // Pad only after both sparse surfaces for the nine-column fan labels.
+    v = Math.ceil(spill(t, v, obstacles) / columns) * columns
     // Composite the translucent curtain over the runoff behind it.
     indices.copyWithin(n, curtainStart, curtainEnd)
     n += curtainEnd - curtainStart

@@ -7,28 +7,17 @@ import { waterfall } from '../src/waterfall.js'
 const { mesh } = waterfall(new Scene(), {}, {})
 const shader = mesh.material.fragmentShader
 
-test('a turning rivulet keeps its two banks distinct through a fold and a camera reversal', () => {
-  assert.match(shader, /cross\(dy\*side\.x-dx\*side\.y,normal\)/)
-  assert.match(shader, /float curl=sheet\.x\*.*rim/)
-  const x = new Vector3(1, 0, 0), y = new Vector3(0, 1, 0)
-  // Under a tilted perspective the screen basis is neither orthogonal
-  // nor constant. The recovered direction must still point to bank +1.
-  for (const turn of [0, .5, 1.7, 3.1, 4.6]) {
-    const bank = x.clone().applyAxisAngle(y, turn)
-    for (const side of [-1, 1]) {
-      const dx = bank.clone().multiplyScalar(.002 * side).addScaledVector(y, -.0007)
-      const dy = y.clone().multiplyScalar(.001).addScaledVector(bank, .0003 * side)
-      const normal = dx.clone().cross(dy).normalize()
-      const du = dx.dot(bank), dv = dy.dot(bank)
-      const across = dy.clone().multiplyScalar(du).addScaledVector(dx, -dv).cross(normal).normalize()
-      assert(across.distanceTo(bank) < 1e-6)
-    }
-  }
+test('a torn sheet keeps one lateral coordinate and curls only at a stretched free edge', () => {
+  assert.match(shader, /bool curtain=!splash && !attached;/)
+  assert.match(shader, /vec3 across=vec3\(0\.,0\.,1\.\);/)
+  assert.match(shader, /float curl=sheet\.x\*rim\*.*stretch;/)
+  assert.doesNotMatch(shader, /st\.x\+=.*sheet\.x/)
+  assert.match(shader, /cover\*=mix\(1\.,smoothstep.*load\.w\);/)
 })
 
 test('free water reflects at both interfaces without an opaque outline at grazing angles', () => {
   assert.match(shader, /float fres=waterFresnel\(cosine,ct\);/)
-  assert.match(shader, /if\(!rivulet\)fres=2\.\*fres\/\(1\.\+fres\);/)
+  assert.match(shader, /if\(!attached\)fres=2\.\*fres\/\(1\.\+fres\);/)
   assert.match(shader, /fres\*=masking;/)
   assert.match(shader, /float glint=lit\*masking\*/)
   // Sweep incidence from the silhouette to face-on, including the

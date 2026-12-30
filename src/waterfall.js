@@ -21,16 +21,21 @@ attribute vec3 flux;
 attribute vec3 surfaceAxis;
 varying vec3 point,shelter;
 varying vec4 sheet;
-varying vec3 load;
+varying vec4 load;
 varying vec3 radial;
 void main(){
  int stride=path.y>=0. && path.y<2.?${sheetColumns}:${columns};
- // The sparse rock grid stores its original corner color in path.y.
- corner=path.y< -2.5?vec3(equal(ivec3(int(-path.y)-3),ivec3(0,1,2))):cornerLabel(gl_VertexIndex,stride);
+ // Both sparse surfaces retain the wireframe colors of their grid.
+ int label=path.y< -2.5?int(-path.y)-3:int(-2.*path.y)-2;
+ corner=path.y<0.?vec3(equal(ivec3(label),ivec3(0,1,2))):cornerLabel(gl_VertexIndex,stride);
  point=position;
  shelter=waterShelter(point);
  sheet=path;
- load=flux;
+ // Decode before interpolation. Thin runoff can now share vertices
+ // directly with the curtain, including both ends of a tear.
+ bool thin=path.y<0. && path.y>= -2.5;
+ if(thin)sheet.y=1.-.78*flux.x;
+ load=vec4(flux,thin?1.:0.);
  radial=surfaceAxis;
  gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
 }`
@@ -42,11 +47,10 @@ uniform float foamAmount;
 uniform bool particleEffects;
 varying vec3 point,shelter;
 varying vec4 sheet;
-varying vec3 load;
+varying vec4 load;
 varying vec3 radial;
 void main(){
  float ink=meshLine();
- bool rivulet=sheet.y<0.;
  bool attached=sheet.y< -2.5;
  bool drop=sheet.y>3.5;
  bool splash=sheet.y>=2.;
@@ -59,8 +63,7 @@ void main(){
  // Lateral distance spans the curtain. Launch time carries detail with
  // the water and stretches it along the fall as the sheet accelerates.
  vec2 st=vec2(sheet.z,-sheet.w*1.35);
- if(rivulet && !attached)st.x+=.009*sheet.x;
- bool curtain=!splash && !rivulet;
+ bool curtain=!splash && !attached;
  vec4 slopes=chopAt(st*(curtain?vec2(1.62,.32):vec2(1.87,.55)))-.5;
  vec2 fold=slopes.rg;
  vec3 pores=foamAt(st*vec2(2.74,curtain?.39:.89)+fold*.069).rgb;
@@ -81,10 +84,10 @@ void main(){
  vec3 ax=dFdx(axis),ay=dFdy(axis);
  vec3 n=normal;
  if(!splash){
-   // Only a detached thread needs its own bank direction. The film
-   // and curtain share a transverse coordinate even across a joint.
+   // Keep one continuous reflection across the sheet. The lateral
+   // coordinate and launch time are shared through every confluence.
    n=dot(axis,axis)>.5?axis:normal;
-   vec3 across=rivulet && !attached?cross(dy*side.x-dx*side.y,normal):vec3(0.,0.,1.);
+   vec3 across=vec3(0.,0.,1.);
    across-=n*dot(across,n);
    across/=max(1.e-10,length(across));
    vec3 along=cross(n,across);
@@ -94,19 +97,12 @@ void main(){
      n=normalize(n+across*(.22*fold.x)+along*(.18*fold.y+.08*(pores.r-.5)));
      airFill=sat(foamAmount*load.z*(.24+.48*thread)*smoothstep(.02,.27,load.x));
      cover=smoothstep(0.,.30,load.x)*(.94-.81*rim);
-   }else if(rivulet){
-     float speed=sat(-sheet.y-1.);
-     float curl=sheet.x*(.10+.46*rim)*(.86+.28*mass);
-     float roll=.76*fold.y+.26*(pores.r-.5);
-     n=normalize(n+across*(curl+.57*fold.x)+along*roll*(.71+.72*speed));
-     airFill=sat(foamAmount*load.z*(.32+.45*thread+.08*rim));
-     cover=smoothstep(0.,.12,load.x)*sat(.32+1.26*load.x)*(1.-.48*rim);
    }else{
      // Fold the margins only at a real tear. The packed BA slopes
      // add narrow ripples across the flow and gentler ones along it.
      float shear=sat(.36*load.y+stretch*(.36+.32*load.y)+.28*rim);
-     float curl=sheet.x*rim*(.08+.39*ridge);
-     vec2 slope=(slopes.ba+.66*fold)*vec2(1.63,.81)*(.63+shear);
+     float curl=sheet.x*rim*(.04+.19*ridge)*stretch;
+     vec2 slope=(slopes.ba+.66*fold)*vec2(1.36,.72)*(.55+shear);
      n=normalize(n+across*(slope.x+curl)+along*slope.y);
      // A strike traps air throughout the fold. As the sheet clears, the
      // last bubbles trace fine threads. A torn clear edge still reflects
@@ -114,7 +110,10 @@ void main(){
      float churn=load.z;
      float core=churn*(.36+.27*mass);
      airFill=sat(foamAmount*churn*mix(.18+.67*thread,.72+.21*thread,core));
+     // A continuous core survives texture variation. Taper only the
+     // sparse necks and open banks as their volume falls away.
      cover=mix(1.,fray,max(stretch*(1.-mass),rim)*(1.-core));
+     cover*=mix(1.,smoothstep(.01,.32,load.x)*(1.-.53*rim),load.w);
    }
  }else if(drop){
    // One front surface represents both interfaces of a clear bead.
@@ -142,11 +141,11 @@ void main(){
  // has only one air interface. Use the transmitted angle for path length.
  float ct,cosine=sat(dot(n,eye));
  float fres=waterFresnel(cosine,ct);
- if(!rivulet)fres=2.*fres/(1.+fres);
+ if(!attached)fres=2.*fres/(1.+fres);
  // Integrate narrow glints across a pixel as the neck turns or a bead
  // shrinks. A wider lobe returns less light at its centre.
- float power=mix(drop?390.:rivulet?310.:228.,72.,airFill);
- float spread=dot(ax,ax)+dot(ay,ay)+(rivulet && !attached?.43*dot(side,side):0.);
+ float power=mix(drop?390.:attached?310.:228.,72.,airFill);
+ float spread=dot(ax,ax)+dot(ay,ay)+(curtain?.12*dot(side,side):0.);
  float sharp=1./(1.+power*.14*min(.24,spread));
  // At grazing angles waves conceal each other's crests. Account for
  // this loss before the sky or sunlight can trace a solid silhouette.
@@ -168,10 +167,6 @@ void main(){
  if(curtain)density+=.029*mass*(1.-ridge)/ct;
  if(attached){
    density=(.023+.09*load.x)/ct;
- }else if(rivulet){
-   float edge=rim*sat(.47+1.6*fold.y+.54*thread);
-   film=mix(film,fill,.23+.47*edge);
-   density=.054+.084*mass+.06*edge;
  }else if(drop){
    // Approximate the path through the curved bead with its local sphere.
    // A low, inverted sliver of canopy light comes through the far side.
