@@ -349,7 +349,7 @@ export function creekWater(atlas, seed) {
       },
     }
     result.then(job.finish, job.finish)
-    timer = setTimeout(job.finish, 4)
+    timer = setTimeout(job.finish, cascade.fluid.waitMs)
     return promise
   }
 

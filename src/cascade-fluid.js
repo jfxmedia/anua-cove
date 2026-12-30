@@ -28,7 +28,7 @@ export function cascadeFluid(rate, rows, row, film, gpu) {
   const { input } = pressure
   const parcels = new Array(pressure.capacity)
   const stats = { submitted: 0, applied: 0, cpu: 0, late: 0, errors: 0 }
-  let pending, poolResult, projected
+  let pending, poolResult, projected, solveMs
 
   function prepare(i) {
     let count = 0
@@ -79,7 +79,17 @@ export function cascadeFluid(rate, rows, row, film, gpu) {
       stats.cpu++
       if (job?.result) stats.late++
     }
-    const correction = ready || pressure.solve()
+    let correction = ready
+    if (!ready) {
+      const start = gpu && performance.now()
+      correction = pressure.solve()
+      if (gpu) {
+        // Estimate what the intermediate prediction can save on this
+        // device. Ignore long pauses in a cold or interrupted solve.
+        const cost = min(4, performance.now() - start)
+        solveMs = solveMs === undefined ? cost : .75 * solveMs + .25 * cost
+      }
+    }
     for (let j = 0; j < pressure.count; j++) {
       const s = parcels[j]
       s.vx += correction[4 * j]
@@ -111,5 +121,6 @@ export function cascadeFluid(rate, rows, row, film, gpu) {
     predict, solve, move, reset, dispose, stats, onGPU: !!gpu,
     get pending() { return pending?.result },
     get poolResult() { return poolResult },
+    get waitMs() { return max(1, Math.ceil(solveMs ?? 4)) },
   }
 }

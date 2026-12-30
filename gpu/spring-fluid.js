@@ -11,7 +11,7 @@ struct Parcel { posVolume: vec4f, velocity: vec4f }
 @group(0) @binding(1) var<storage, read> graph: array<u32>;
 @group(0) @binding(2) var<storage, read_write> scratch: array<vec4f>;
 @group(0) @binding(3) var<storage, read_write> result: array<vec4f>;
-@group(0) @binding(4) var<uniform> stepIndex: u32;
+override stepIndex: u32;
 
 const h: f32 = ${supportRadius};
 const kernel: f32 = ${poly6};
@@ -100,21 +100,26 @@ fn correct(@builtin(global_invocation_id) id: vec3u) {
 
 export function createSpringFluid(device) {
   const U = GPUBufferUsage
-  const types = ['read-only-storage', 'read-only-storage', 'storage', 'storage', 'uniform']
+  const types = ['read-only-storage', 'read-only-storage', 'storage', 'storage']
   const bindings = device.createBindGroupLayout({
     entries: types.map((type, binding) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type } })),
   })
   const layout = device.createPipelineLayout({ bindGroupLayouts: [bindings] })
   const module = device.createShaderModule({ label: 'Spring fluid', code })
-  const pipeline = entryPoint => device.createComputePipeline({ layout, compute: { module, entryPoint } })
-  const measure = pipeline('measure')
-  const correct = pipeline('correct')
+  // Specialize before dispatch. The first projection never needs to
+  // fetch a neighbour's offset or evaluate shear and rock gradients.
+  const steps = [0, 1].map(stepIndex => {
+    const pipeline = entryPoint => device.createComputePipeline({
+      layout, compute: { module, entryPoint, constants: { stepIndex } },
+    })
+    return [pipeline('measure'), pipeline('correct')]
+  })
   const buffers = []
   // A late intermediate step must not occupy the next frame's readback.
   // All other buffers are shared in queue order, with copies before reuse.
   const slots = [{}, {}]
   let capacity = 0, disposed = false
-  let parcels, graph, result, groups, pool
+  let parcels, graph, result, group, pool
 
   function allocate(size, usage) {
     const buffer = device.createBuffer({ size, usage })
@@ -144,13 +149,9 @@ export function createSpringFluid(device) {
     const scratch = allocate(32 * n + sections.byteLength, U.STORAGE | U.COPY_DST)
     device.queue.writeBuffer(scratch, 32 * n, sections)
     result = allocate(16 * n, U.STORAGE | U.COPY_SRC)
-    groups = [0, 1].map(step => {
-      const flag = allocate(4, U.UNIFORM | U.COPY_DST)
-      device.queue.writeBuffer(flag, 0, new Uint32Array([step]))
-      return device.createBindGroup({
-        layout: bindings,
-        entries: [parcels, graph, scratch, result, flag].map((buffer, binding) => ({ binding, resource: { buffer } })),
-      })
+    group = device.createBindGroup({
+      layout: bindings,
+      entries: [parcels, graph, scratch, result].map((buffer, binding) => ({ binding, resource: { buffer } })),
     })
     capacity = n
   }
@@ -172,8 +173,8 @@ export function createSpringFluid(device) {
       device.queue.writeBuffer(graph, 0, neighbors, 0, neighbors[count + 1])
       const encoder = device.createCommandEncoder()
       const pass = encoder.beginComputePass()
-      for (const group of groups) {
-        pass.setBindGroup(0, group)
+      pass.setBindGroup(0, group)
+      for (const [measure, correct] of steps) {
         pass.setPipeline(measure)
         pass.dispatchWorkgroups(Math.ceil(count / 64))
         pass.setPipeline(correct)
