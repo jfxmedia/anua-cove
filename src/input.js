@@ -65,9 +65,8 @@ export function controls(canvas, player, actions, display) {
     knob.style.transform = ''
     stick.classList.remove('pressed')
   }
-  // Autorun is a tap toggle, independent of both thumb contacts. A fresh
-  // movement mode clears it so entering water or grabbing a wall cannot
-  // unexpectedly propel the traveler. Swimming can opt in to a fast stroke.
+  // Run is a latched speed modifier, not a movement command. A new
+  // movement mode clears the selection; swimming can opt in to a fast stroke.
   const run = document.getElementById('run')
   let running = false,
     runner = null,
@@ -84,7 +83,7 @@ export function controls(canvas, player, actions, display) {
       stopRun()
       previousMode = mode
       run.disabled = mode === 'climb'
-      run.setAttribute('aria-label', mode === 'swim' || mode === 'dive' ? 'Auto-swim' : 'Auto-run')
+      run.setAttribute('aria-label', mode === 'swim' || mode === 'dive' ? 'Fast swim' : 'Run')
     }
   }
   function toggleRun() {
@@ -278,8 +277,8 @@ export function controls(canvas, player, actions, display) {
       if (running && (!actions.active() || actions.flight())) stopRun()
       return {
         side,
-        forward: running && Math.hypot(side, forward) < 0.12 ? 1 : forward,
-        fast: running || !!down('ShiftLeft', 'ShiftRight'),
+        forward,
+        fast: (running && !!(dx || dy)) || !!down('ShiftLeft', 'ShiftRight'),
       }
     },
   }
