@@ -165,7 +165,11 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
       const a = i - width - 1, b = a + 1, c = i - 1
       const xa = position.getX(a), xb = position.getX(b)
       const xc = position.getX(c), xd = position.getX(i)
-      if (!quad(a, c, b, i)) continue
+      if (!quad(a, c, b, i)) {
+        // An open hole cannot attenuate the runoff behind it.
+        depth[i] = 0
+        continue
+      }
       // Average the transverse tilt of connected facets only. The velocity
       // fit supplies a smooth longitudinal tangent even at the contour.
       const tilt = max(-.8, min(.8, (xb + xd - xa - xc) / (8 * dz)))
@@ -176,7 +180,27 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     }
   }
 
-  return function reconstruct(t, flow, detached) {
+  // Attenuate a second air interface only where the curtain occupies
+  // the same space. A thread in front of a recess can still glint.
+  function overlap(i, distance) {
+    const d = depth[i]
+    if (d <= threshold) return 0
+    const gap = abs(run[i] / d - distance)
+    return min(1, (d - threshold) / .024) * max(0, 1 - gap / min(.085, .024 + 1.35 * d))
+  }
+
+  function exposure(x, y, z) {
+    const distance = falls.x - x
+    const u = (z - falls.z) / dz + middle + .5, v = (distance + top - y) / ds + .5
+    const col = floor(u), row = floor(v)
+    if (col < 0 || col >= width - 1 || row < 0 || row >= height - 1) return 1
+    const i = row * width + col, a = u - col, b = v - row
+    const upper = (1 - a) * overlap(i, distance) + a * overlap(i + 1, distance)
+    const lower = (1 - a) * overlap(i + width, distance) + a * overlap(i + width + 1, distance)
+    return 1 - ((1 - b) * upper + b * lower)
+  }
+
+  function reconstruct(t, flow, detached) {
     depth.fill(0)
     run.fill(0)
     slope.fill(0)
@@ -190,6 +214,6 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     for (const b of flow.obstacles) contact(b, false)
     surface(t)
     for (const b of flow.obstacles) contact(b, true)
-    connect()
   }
+  return { reconstruct, exposure, connect }
 }
