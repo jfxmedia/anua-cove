@@ -8,7 +8,9 @@ import { readProfiles } from './gpu-profile.mjs'
 
 export async function checkAdaptiveWater(page) {
   const source = (name) => readFile(new URL('../src/' + name + '.js', import.meta.url), 'utf8')
-  const clear = (await source('water')).match(/bool clearColumn=([^;]+);/)[1]
+  const water = await source('water')
+  const clear = water.match(/bool clearColumn=([^;]+);/)[1]
+  const swash = water.match(/bool clearSwash=([^;]+);/)[1]
   const stationary = (await source('wavelets')).match(/if\((adaptiveWater && !emit[^{}]+)\)\s*\{/)[1]
   const shader = `#version 450
     ${splashFootprintGLSL}
@@ -59,4 +61,38 @@ export async function checkAdaptiveWater(page) {
   assert(large[3] > .2 && large[3] < .48 && open[3] === 1)
   console.log('WebGPU passed spray coverage and canopy light checks')
   console.log('WebGPU passed 28 stationary wave and clear water cases')
+
+  // Two ways to drain the older mask: an intact sheet, or a fully
+  // replacing film with no air. Disturb each input by one small amount.
+  // The swash predicate is independent of the adaptive-water setting.
+  const [drain] = await readProfiles(page, `#version 450
+    layout(local_size_x=64) in;
+    layout(set=0,binding=0,std430) buffer Profile { vec4 samples[]; };
+    void main(){
+      int i=int(gl_GlobalInvocationID.x);
+      const float e=1./320000.;
+      float beachFlow=i==1?1.-e:1.,channel=i==2?e:0.;
+      float column=i==3?.064-e:.064;
+      vec2 bankProfile=vec2(i==4?.04-e:.04,0.);
+      vec2 history=vec2(0.,i==5?e:0.);
+      vec2 localSolved=vec2(i==6?e:0.,0.);
+      vec2 localRaft=vec2(i==7?e:0.,i==8?e:0.);
+      float stirred=i==9?e:0.,foldStrength=i==10?e:0.;
+      float lip=i==11?e:(i==12?-e:0.);
+      vec3 scatter=vec3(0.,0.,i==13?.001+e:.001);
+      float excitation=i==14?.001+e:.001;
+      float intact=i==15?1.-e:1.,live=0.,lipContact=0.,waterDepth=.3,foamAmount=0.;
+      localSolved.y=i==16?e:0.;
+      bool sheet=${swash};
+      intact=0.;localSolved.y=.6;
+      live=i==17?1.-e:1.;lipContact=i==18?1.-e:1.;
+      waterDepth=i==19?.25+e:.25;foamAmount=i==20?0.:1.;
+      bool film=${swash};
+      samples[i]=vec4(float(sheet),float(film),0.,0.);
+    }`, 1)
+  for (let i = 0; i <= 20; i++) {
+    assert.equal(drain[4*i], Number(i === 0 || i >= 17), 'intact clear swash ' + i)
+    assert.equal(drain[4*i+1], Number(i === 0 || i === 15 || i === 16), 'replacing clear film ' + i)
+  }
+  console.log('WebGPU passed 42 drained-swash branch checks')
 }
