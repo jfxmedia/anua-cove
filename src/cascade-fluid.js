@@ -1,0 +1,107 @@
+import { createPressure } from './particle-pressure.js'
+import { ledgeHeight } from './falls-rock.js'
+import { falls } from './jungle-creek.js'
+
+const gravity = 9.81
+const { min, max } = Math
+
+// Project the incident velocity onto the local crown. Resolve slopes over
+// a parcel width so a fracture between blocks isn't an almost vertical ramp.
+export function slide(s, loss) {
+  const { x, z, stage } = s
+  const gx = min(.85, max(-.85, (ledgeHeight(stage, x + .024, z) - ledgeHeight(stage, x - .024, z)) / .048))
+  const gz = min(.85, max(-.85, (ledgeHeight(stage, x, z + .024) - ledgeHeight(stage, x, z - .024)) / .048))
+  const inward = max(0, gx * s.vx + gz * s.vz - s.vy) / (1 + gx * gx + gz * gz)
+  s.vx = loss * (s.vx - gx * inward)
+  // Cross-flow traverses the ridges between drainage grooves. Dissipate
+  // more of that component on rough impacts, without steering a free jet.
+  s.vz = loss * (s.vz - gz * inward) / (1 + .16 * inward + .05)
+  s.vy = loss * (s.vy + inward)
+}
+
+// The next prediction depends on the just-finished tick, never on the
+// camera or a future body pose. Only the fixed-step owner may integrate it.
+// A late readback can complete but can never advance water or fire a hit.
+export function cascadeFluid(rate, rows, row, film, gpu) {
+  const dt = 1 / rate
+  const pressure = createPressure()
+  const { input } = pressure
+  const parcels = new Array(pressure.capacity)
+  const stats = { submitted: 0, applied: 0, cpu: 0, late: 0, errors: 0 }
+  let pending
+
+  function prepare(i) {
+    let count = 0
+    function add(s, volume) {
+      const offset = 8 * count
+      parcels[count++] = s
+      input[offset] = s.x - falls.x + dt * s.vx
+      input[offset + 1] = s.y - falls.y + dt * (s.vy - .5 * gravity * dt)
+      input[offset + 2] = s.z - falls.z + dt * s.vz
+      input[offset + 3] = volume
+      input[offset + 4] = s.vx
+      input[offset + 5] = s.vy - gravity * dt
+      input[offset + 6] = s.vz
+    }
+    for (let k = 1; k < rows; k++) {
+      for (const p of row(i - k)) if (p.stage !== 3) add(p.live, p.volume)
+    }
+    // The thin, adhering film has its own wall constraint. Once detached,
+    // drops can rejoin a nearby jet and exchange momentum with it.
+    for (const c of film.channels) for (const p of c.points) {
+      if (!p.run && !p.wall && count < pressure.capacity) add(p, p.volume)
+    }
+    pressure.prepare(count)
+  }
+
+  function predict(i) {
+    if (!gpu) return
+    prepare(i)
+    const result = gpu.submit(pressure)
+    const job = pending = { i, result }
+    if (!result) return
+    stats.submitted++
+    result.then(data => {
+      if (pending === job) job.data = data
+    }, () => { stats.errors++ })
+  }
+
+  function solve(i) {
+    const job = pending
+    pending = null
+    if (job?.i !== i) prepare(i)
+    const ready = job?.i === i && job.data
+    if (ready) stats.applied++
+    else {
+      stats.cpu++
+      if (job?.result) stats.late++
+    }
+    const correction = ready || pressure.solve()
+    for (let j = 0; j < pressure.count; j++) {
+      const s = parcels[j]
+      s.vx += correction[4 * j]
+      s.vy += correction[4 * j + 1]
+      s.vz += correction[4 * j + 2]
+    }
+  }
+
+  function move(s) {
+    s.vy -= gravity * dt
+    if (s.run) {
+      slide(s, .977)
+      s.air *= 1 - dt
+    }
+    s.x += dt * s.vx
+    s.y += dt * (s.vy + .5 * gravity * dt)
+    s.z += dt * s.vz
+  }
+
+  function reset() {
+    pending = null
+  }
+  function dispose() {
+    reset()
+    gpu?.dispose()
+  }
+  return { predict, solve, move, reset, dispose, stats, get pending() { return pending?.result } }
+}

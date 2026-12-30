@@ -5,6 +5,7 @@ import { launchGpu } from './browser.mjs'
 import { checkSwashFront } from './swash-front-check.mjs'
 import { checkWaveInput } from './wave-input-check.mjs'
 import { covePose } from './cove-start.mjs'
+import { checkSpringFluid } from './check-spring-fluid.mjs'
 import { checkBreakers } from './breaker-check.mjs'
 import { checkRefraction } from './refraction-check.mjs'
 import { checkAdaptiveWater } from './adaptive-water-check.mjs'
@@ -70,7 +71,9 @@ async function open(supported) {
     window.graphics = []
     proto.getContext = function (type, ...args) {
       if (type === 'webgpu' || type.startsWith('webgl')) graphics.push(type)
-      return get.call(this, type, ...args)
+      const context = get.call(this, type, ...args)
+      if (type === 'webgpu') window.islandContext = context
+      return context
     }
     // Stop before the first free-running frame, even on very fast adapters.
     new MutationObserver(() => {
@@ -597,6 +600,7 @@ try {
   })
   assert.deepEqual(walk, { resting: true, bending: true })
   console.log('Spring approach and live foliage contact passed')
+  await checkSpringFluid(page)
   const falls = await page.evaluate(async ({ pose, strike, centerZ }) => {
     const { view, renderer } = anua
     const { water, swash } = view
@@ -658,11 +662,16 @@ try {
     const { creek } = swash
     anua.frame(x, z, yaw, pitch, 13.3, 12)
     player.drop()
+    const { fluid } = creek.cascade
+    const start = { ...fluid.stats }
     let contacts = 0, clinging = 0, left = 0, right = 0, bubbling = 0
     for (let i = 1; i <= 120; i++) {
       const t = 13.3 + i / 60
       player.move({ forward: 0, side: 0 }, 1 / 60, t)
       creek.advance(t, player)
+      // Let the queued result reach the next tick in this synthetic loop.
+      // Real frames already yield back to the browser between draws.
+      await (fluid.pending ?? new Promise(resolve => setTimeout(resolve, 0)))
       water.jetFoam.step(t, player, true)
       clinging = Math.max(clinging, water.jetFoam.stats.clinging)
       if (i > 90 && player.lodgedStone) {
@@ -692,10 +701,15 @@ try {
     const stone = water.jetFoam.bubbles.parent.getObjectByName('Thrown stone')
     const drawn = !!(player.lodgedStone && stone?.visible && stone.material.visible)
     player.reset()
-    return { drawn, contacts, clinging, left, right, bubbling }
+    const pressure = {}
+    for (const key of ['submitted', 'applied', 'errors', 'cpu', 'late'])
+      pressure[key] = fluid.stats[key] - start[key]
+    return { drawn, contacts, clinging, left, right, bubbling, pressure }
   }, fallsView)
   assert(Object.values(diverted).every(Boolean), JSON.stringify(diverted))
   assert(diverted.bubbling > 20, JSON.stringify(diverted))
+  const { submitted, applied, errors: failures } = diverted.pressure
+  assert(submitted >= 100 && applied >= 100 && failures === 0, JSON.stringify(diverted.pressure))
   console.log('Rock diverted waterfall', JSON.stringify(diverted))
   assert.deepEqual(errors, [])
   // Throw twice from the same eye position, allowing the rock to tumble

@@ -123,6 +123,7 @@ export function createView(
   geology(env, tile.rocks)
   u.rockFlow = uniform(swash.flow.bake())
   u.poolMap.value = swash.installPool(compact, true, loaded.seaSeed)
+  swash.creek.cascade.enableFluid(renderer.springFluid?.())
   plant(env, tile.palms)
   const garden = groundCover(env)
   env.flush()
@@ -557,6 +558,7 @@ export function createView(
     indirect.dispose()
     brush.dispose()
     swash.survey = null
+    swash.creek.cascade.fluid.dispose()
     swash.parallel?.stop()
     swash.basins?.invalidate()
     swash.basins?.stop()

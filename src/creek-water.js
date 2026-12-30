@@ -103,7 +103,7 @@ export function creekWater(atlas, seed) {
       const cell = { k, offset, l, r, b, t, bl: diag(b,l), br: diag(b,r), tl: diag(t,l), tr: diag(t,r),
         gain: c2 * (dt * ppm) ** 2 / 6, drag: .996 - .19 * (1 - smooth(.01, .14, column[k])),
         vx: flowVelocity[k * 2], vz: flowVelocity[k * 2 + 1], jetX: 0, jetZ: 0, pressure: 0,
-        inverseVolume: 1 / (dx * dx * max(.08, column[k])) }
+        rise: 0, inverseVolume: 1 / (dx * dx * max(.08, column[k])) }
       cells.push(cell)
       wet[k] = cell
     }
@@ -120,7 +120,7 @@ export function creekWater(atlas, seed) {
   const cascade = cascadeFlow(seed)
   const targets = new Array(9), weights = new Float64Array(9)
 
-  function strike(x, z, momentum, rough, trapped, mx = 0, mz = 0) {
+  function strike(x, z, momentum, rough, trapped, mx = 0, mz = 0, volume = 0) {
     const u = (x - x0) * ppm, v = (z - z0) * ppm
     const i = floor(u), j = floor(v), center = wet[i + w * j]
     if (!center || !(momentum > 0)) return
@@ -136,7 +136,16 @@ export function creekWater(atlas, seed) {
       sum += weights[count++]
     }
     const impulse = momentum * (2.45 + 3.2 * rough + 1.9 * trapped)
-    const dose = momentum * (78 + 226 * rough + 216 * trapped)
+    // A rising wave meets the jet harder. The work spent entraining air
+    // depends on approach normal to the moving surface. Use the previous
+    // liquid step so another impact this tick cannot change the answer.
+    let approach = momentum
+    if (volume) {
+      const sx = .5 * ppm * (height[center.r] - height[center.l])
+      const sz = .5 * ppm * (height[center.t] - height[center.b])
+      approach = max(0, momentum + volume * center.rise + mx * sx + mz * sz) / Math.sqrt(1 + sx * sx + sz * sz)
+    }
+    const dose = approach * (78 + 226 * rough + 216 * trapped)
     // Split each opposing pair without changing the total displaced
     // water. A glancing jet pushes the ring towards its actual exit.
     const bias = .23 / max(momentum * .58, abs(mx), abs(mz), 1e-10)
@@ -197,6 +206,7 @@ export function creekWater(atlas, seed) {
     for (const c of cells) {
       const { k, offset, l, r, b, t } = c
       speed[k] = next[k] - bias
+      c.rise = speed[k] / dt
       height[k] += speed[k]
       foam[k] = film[k]
       fresh[k] = air[k]
@@ -229,7 +239,7 @@ export function creekWater(atlas, seed) {
     if (last === undefined) return
     for (const c of cells) {
       const { k, offset } = c
-      c.jetX = c.jetZ = c.pressure = 0
+      c.jetX = c.jetZ = c.pressure = c.rise = 0
       height[k] = speed[k] = foam[k] = fresh[k] = surface[k] = 0
       pack(k, offset)
     }

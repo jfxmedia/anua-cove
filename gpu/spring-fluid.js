@@ -1,0 +1,183 @@
+import { poly6, supportRadius } from '../src/particle-pressure.js'
+
+// Same two Jacobi projections as createPressure.solve(). Each dispatch
+// consumes the previous dispatch's completed array. Only four storage
+// bindings, no floating-point atomics or per-neighbour readback.
+const code = `
+struct Parcel { posVolume: vec4f, velocity: vec4f }
+@group(0) @binding(0) var<storage, read> parcels: array<Parcel>;
+@group(0) @binding(1) var<storage, read> graph: array<u32>;
+@group(0) @binding(2) var<storage, read_write> scratch: array<vec4f>;
+@group(0) @binding(3) var<storage, read_write> result: array<vec4f>;
+@group(0) @binding(4) var<uniform> stepIndex: u32;
+
+const h: f32 = ${supportRadius};
+const kernel: f32 = ${poly6};
+
+fn offset(i: u32) -> vec3f {
+  if (stepIndex == 0u) { return vec3f(0.0); }
+  return scratch[graph[0] + i].xyz;
+}
+
+fn direction(delta: vec3f, d: f32, i: u32, j: u32) -> vec3f {
+  if (d > 1e-5) { return delta / d; }
+  return vec3f(select(-1.0, 1.0, j > i), 0.0, 0.0);
+}
+
+@compute @workgroup_size(64)
+fn measure(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  if (i >= graph[0]) { return; }
+  let p = parcels[i].posVolume;
+  let shift = offset(i);
+  let wi = p.w * kernel;
+  var rho = wi;
+  var grad = vec3f(0.0);
+  var norm = 0.0;
+  var total = 0.0;
+  for (var e = graph[i+1u]; e < graph[i+2u]; e++) {
+    let j = graph[e];
+    let r = parcels[j].posVolume;
+    let delta = (r.xyz - p.xyz) / h + (offset(j) - shift);
+    let d2 = dot(delta, delta);
+    if (d2 >= 1.0) { continue; }
+    let d = sqrt(d2);
+    let wj = r.w * kernel;
+    let g = (64.0 / 7.0) * (1.0-d) * (1.0-d);
+    let w = 1.0 - d2;
+    rho += wj * w * w * w;
+    grad += g * wj * direction(delta, d, i, j);
+    norm += g * wj * g * wi;
+    total += g * wj;
+  }
+  let lambda = -max(0.0, rho - 1.0) / (dot(grad, grad) + norm + 0.01);
+  scratch[i] = vec4f(lambda, rho, total, wi);
+}
+
+@compute @workgroup_size(64)
+fn correct(@builtin(global_invocation_id) id: vec3u) {
+  let i = id.x;
+  if (i >= graph[0]) { return; }
+  let p = parcels[i];
+  let shift = offset(i);
+  let a = scratch[i];
+  var displacement = vec3f(0.0);
+  var dv = vec3f(0.0);
+  for (var e = graph[i+1u]; e < graph[i+2u]; e++) {
+    let j = graph[e];
+    let r = parcels[j];
+    let delta = (r.posVolume.xyz - p.posVolume.xyz) / h + (offset(j) - shift);
+    let d2 = dot(delta, delta);
+    if (d2 >= 1.0) { continue; }
+    let d = sqrt(d2);
+    let n = direction(delta, d, i, j);
+    let b = scratch[j];
+    let bound = 0.035 / max(1e-5, max(a.z, b.z));
+    let lambda = a.x + b.x - 0.008 * max(0.0, 1.0 - d / 0.32);
+    displacement += max(-bound, lambda) * (64.0 / 7.0) * b.w * (1.0-d) * (1.0-d) * n;
+    if (stepIndex != 0u) {
+      let density = max(a.y, b.y);
+      let w = 1.0 - d2;
+      let weight = b.w * w * w * w / max(1.0, density);
+      let cohesion = 0.15 * max(0.0, d - 0.28) * clamp(10.0 * (1.0 - density), 0.0, 1.0);
+      let shear = clamp(r.velocity.xyz - p.velocity.xyz, vec3f(-2.0), vec3f(2.0));
+      dv += weight * (0.055 * shear + cohesion * n);
+    }
+  }
+  if (stepIndex == 0u) {
+    scratch[graph[0] + i] = vec4f(displacement, 0.0);
+  } else {
+    result[i] = vec4f((shift + displacement) * h * 60.0 + dv, a.y);
+  }
+}
+`
+
+export function createSpringFluid(device) {
+  const U = GPUBufferUsage
+  const types = ['read-only-storage', 'read-only-storage', 'storage', 'storage', 'uniform']
+  const bindings = device.createBindGroupLayout({
+    entries: types.map((type, binding) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type } })),
+  })
+  const layout = device.createPipelineLayout({ bindGroupLayouts: [bindings] })
+  const module = device.createShaderModule({ label: 'Spring fluid', code })
+  const pipeline = entryPoint => device.createComputePipeline({ layout, compute: { module, entryPoint } })
+  const measure = pipeline('measure')
+  const correct = pipeline('correct')
+  const buffers = []
+  let capacity = 0, busy = false, disposed = false
+  let parcels, graph, result, readback, groups
+
+  function allocate(size, usage) {
+    const buffer = device.createBuffer({ size, usage })
+    buffers.push(buffer)
+    return buffer
+  }
+
+  function release() {
+    for (const buffer of buffers) buffer.destroy()
+    buffers.length = 0
+    capacity = 0
+  }
+
+  function reserve(pressure) {
+    if (capacity >= pressure.capacity) return
+    release()
+    const n = pressure.capacity
+    parcels = allocate(pressure.input.byteLength, U.STORAGE | U.COPY_DST)
+    graph = allocate(pressure.neighbors.byteLength, U.STORAGE | U.COPY_DST)
+    const scratch = allocate(32 * n, U.STORAGE)
+    result = allocate(16 * n, U.STORAGE | U.COPY_SRC)
+    readback = allocate(16 * n, U.MAP_READ | U.COPY_DST)
+    groups = [0, 1].map(step => {
+      const flag = allocate(4, U.UNIFORM | U.COPY_DST)
+      device.queue.writeBuffer(flag, 0, new Uint32Array([step]))
+      return device.createBindGroup({
+        layout: bindings,
+        entries: [parcels, graph, scratch, result, flag].map((buffer, binding) => ({ binding, resource: { buffer } })),
+      })
+    })
+    capacity = n
+  }
+
+  async function dispatch(pressure) {
+    try {
+      reserve(pressure)
+      const { count, input, neighbors } = pressure
+      const bytes = 16 * count
+      device.queue.writeBuffer(parcels, 0, input, 0, 8 * count)
+      device.queue.writeBuffer(graph, 0, neighbors, 0, neighbors[count + 1])
+      const encoder = device.createCommandEncoder()
+      const pass = encoder.beginComputePass()
+      for (const group of groups) {
+        pass.setBindGroup(0, group)
+        pass.setPipeline(measure)
+        pass.dispatchWorkgroups(Math.ceil(count / 64))
+        pass.setPipeline(correct)
+        pass.dispatchWorkgroups(Math.ceil(count / 64))
+      }
+      pass.end()
+      encoder.copyBufferToBuffer(result, 0, readback, 0, bytes)
+      device.queue.submit([encoder.finish()])
+      await readback.mapAsync(GPUMapMode.READ, 0, bytes)
+      try {
+        return new Float32Array(readback.getMappedRange(0, bytes)).slice()
+      } finally {
+        readback.unmap()
+      }
+    } finally {
+      busy = false
+    }
+  }
+
+  return {
+    submit(pressure) {
+      if (busy || disposed || !pressure.count) return null
+      busy = true
+      return dispatch(pressure)
+    },
+    dispose() {
+      disposed = true
+      release()
+    },
+  }
+}
