@@ -29,7 +29,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     birth[i] = load[i] = rough[i] = air[i] = 0
   }
 
-  function deposit(point, age, amount, noise, volume, entrained) {
+  function deposit(point, age, amount, noise, volume, froth) {
     const { x, y, z, vx, vy, vz, progress } = point
     const distance = falls.x - x, s = distance + (top - y), across = z - falls.z
     const strain = point.run ? 0 : min(1, progress * 1.25)
@@ -39,7 +39,10 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     // Stretch the support along the local velocity. A slow wet shelf spreads
     // across grooves. An accelerating curtain draws in at its thinner margins.
     const length = min(.144, .042 + 1.14 * forward / rate)
-    const span = .079 + .018 * amount - strain * (.042 + .014 * noise)
+    // A turbulent tongue spreads slightly as it leaves a rock. Normalize
+    // the wider support by area, keeping the same parcel volume and dry gaps.
+    const spread = .009 * min(1, amount) * min(1, 4 * froth)
+    const span = .079 + .018 * amount - strain * (.042 + .014 * noise - spread)
     const mass = 3 * volume / (Math.PI * length * span)
     const start = max(1, ceil((s - length) / ds + .5))
     const end = min(height - 1, floor((s + length) / ds + .5))
@@ -67,7 +70,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
         birth[i] += w * age
         load[i] += w * amount
         rough[i] += w * noise
-        air[i] += w * entrained
+        air[i] += w * froth
       }
     }
   }

@@ -5,6 +5,7 @@ import { first } from './atmosphere.js'
 import { sheetReliefGLSL } from './foam-relief.js'
 import { fallsObstacles } from './cascade-contact.js'
 import { cascadeWorker, copyCascade } from './cascade-worker.js'
+import { showDrop } from './cascade-packet.js'
 import { cascadeFlow, rate } from './cascade.js'
 import { pool } from './jungle-creek.js'
 import { sheetColumns } from './cascade-sheet.js'
@@ -91,7 +92,7 @@ void main(){
      float curl=sheet.x*(.17+.96*rim)*(.86+.28*mass);
      float roll=.76*fold.y+.26*(pores.r-.5);
      n=normalize(n+across*(curl+.57*fold.x)+along*roll*(.71+.72*speed));
-     airFill=sat(foamAmount*load.z*(.16+.56*thread+.12*rim));
+     airFill=sat(foamAmount*load.z*(.32+.45*thread+.08*rim));
      cover=sat(.32+1.26*load.x)*(1.-.30*rim);
    }else{
      // Fold the margins only at a real tear. The packed BA slopes
@@ -100,11 +101,13 @@ void main(){
      float curl=sheet.x*rim*(.08+.39*ridge);
      vec2 slope=(slopes.ba+.66*fold)*vec2(1.63,.81)*(.63+shear);
      n=normalize(n+across*(slope.x+curl)+along*slope.y);
-     // Air from the last strike travels with the parcel. Surface breakup
-     // first affects the rough margins, leaving clear lanes through it.
-     float torn=stretch*load.y*(.09+.34*rim+.16*(1.-mass));
-     airFill=sat(foamAmount*(load.z*(.22+.66*thread)+torn*thread));
-     cover=mix(1.,fray,max(stretch*(1.-mass),rim));
+     // A strike traps air throughout the fold. As the sheet clears, the
+     // last bubbles trace fine threads. A torn clear edge still reflects
+     // the sky, but texture breakup alone cannot make whitewater.
+     float churn=load.z;
+     float core=churn*(.36+.27*mass);
+     airFill=sat(foamAmount*churn*mix(.18+.67*thread,.72+.21*thread,core));
+     cover=mix(1.,fray,max(stretch*(1.-mass),rim)*(1.-core));
    }
  }else if(drop){
    // One front surface represents both interfaces of a clear bead.
@@ -155,6 +158,7 @@ void main(){
  vec3 film=mix(ambient*sprayFill(shelter,n),fill,.33)*vec3(.68,.76,.69);
  film+=beam*back*(1.-.64*mass)*.19;
  float density=(.026+mass*(.046+.098*ridge))/ct;
+ if(curtain)density+=.029*mass*(1.-ridge)/ct;
  if(rivulet){
    float edge=rim*sat(.47+1.6*fold.y+.54*thread);
    film=mix(film,fill,.23+.47*edge);
@@ -246,7 +250,7 @@ export function waterfall(scene, params, flow) {
     if (emit) for (const e of flow.events) {
       if (e.i <= last) continue
       const { x, y, z, t, vx, vy, vz, r } = e
-      emit({ x, y, z, t, vx, vy, vz, r, fresh: true })
+      emit({ x, y, z, t, vx, vy, vz, r, fresh: true, hidden: !showDrop(t, r) })
       if (e.plume) air?.burst(x, y - .014, z, t, .26 + .12 * vy, vx, vz)
       // Only a rough impact that ejected fast beads qualified in the
       // solver. Pass its momentum to the mist without a second surf gate.

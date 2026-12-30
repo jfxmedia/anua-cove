@@ -1,5 +1,6 @@
 import { ledgeFront, ledgeHeight, ledgeWall } from './falls-rock.js'
 import { bodySection, firstContact, divert } from './cascade-contact.js'
+import { churn, drain } from './cascade-froth.js'
 import { falls } from './jungle-creek.js'
 
 const { abs, max, min, hypot, round } = Math
@@ -14,18 +15,19 @@ const g = 9.81
 // Each packet carries its share of the parent parcel all the way to water.
 export function cascadeFilm(rate) {
   const dt = 1 / rate
+  const onStone = drain(1, dt, true), inFlight = drain(1, dt, false)
   const channels = Array.from({ length: 2 * columns }, (_, i) => ({
-    stage: i < columns ? 0 : 1, points: [], pending: 0, z: 0, air: 0, rough: 0, age: 0,
+    stage: i < columns ? 0 : 1, points: [], pending: 0, z: 0, air: 0, froth: 0, rough: 0, age: 0,
   }))
   const spare = []
   function reset() {
     for (const c of channels) {
       for (const p of c.points) spare.push(p)
-      c.points.length = c.pending = c.age = c.z = c.rough = c.air = 0
+      c.points.length = c.pending = c.age = c.z = c.rough = c.air = c.froth = 0
     }
   }
 
-  function feed(p, stage, x, z, speed, air) {
+  function feed(p, stage, x, z, speed, air, froth = 0) {
     if (abs(z - falls.z) > cell * width) return
     const edge = ledgeFront(stage, z)
     if (abs(x - edge) > .032) return
@@ -47,13 +49,17 @@ export function cascadeFilm(rate) {
     c.z += z * volume
     c.rough += p.rough * volume
     c.air += air * volume
+    c.froth += froth * volume
     c.pending += volume
   }
 
   function release(c, tick) {
     if (!c.pending) return
     // A starved outlet swells for a few ticks before a bead can escape.
-    if (c.pending < .000006 && ++c.age < 4) return
+    if (c.pending < .000006 && ++c.age < 4) {
+      c.froth *= onStone
+      return
+    }
     const p = spare.pop() ?? {}
     const z = c.z / c.pending, stage = c.stage
     const x = ledgeFront(stage, z)
@@ -65,6 +71,7 @@ export function cascadeFilm(rate) {
     p.volume = c.pending
     p.rough = c.rough / c.pending
     p.air = c.air / c.pending
+    p.froth = c.froth / c.pending
     p.vx = -.12
     p.vz = 0
     p.vy = -.39 - .35 * p.rough
@@ -73,7 +80,7 @@ export function cascadeFilm(rate) {
     p.touch = null
     p.airborne = 0
     c.points.push(p)
-    c.pending = c.age = c.z = c.rough = c.air = 0
+    c.pending = c.age = c.z = c.rough = c.air = c.froth = 0
   }
 
   // Gravity projected into the local fold. The normal component of the
@@ -145,6 +152,7 @@ export function cascadeFilm(rate) {
     from.x = p.x
     from.y = p.y
     from.z = p.z
+    p.froth *= p.run || p.wall ? onStone : inFlight
     if (p.run) cross(p)
     else if (p.wall) cling(p)
     if (!p.wall && !p.run) {
@@ -160,7 +168,10 @@ export function cascadeFilm(rate) {
     const body = bodies.length && firstContact(from, p, bodies, .006, bounds)
     if (body) {
       const speed = divert(p, body, dt, Math.sign(p.z - falls.z) || 1)
-      if (speed > .28 && body.obstacle.id !== p.touch) hit(p, speed, body)
+      if (speed > .28 && body.obstacle.id !== p.touch) {
+        p.froth = churn(p.froth, speed, p.rough)
+        hit(p, speed, body)
+      }
       p.touch = body.obstacle.id
       p.wall = p.run = false
     } else p.touch = null
@@ -175,6 +186,7 @@ export function cascadeFilm(rate) {
         if (p.y <= top && top < from.y + .015) {
           p.y = top
           p.run = true
+          p.froth = churn(p.froth, max(.1, -p.vy), p.rough)
           hit(p, max(.1, -p.vy))
           p.y += .009
           p.vy = -.16
@@ -186,7 +198,11 @@ export function cascadeFilm(rate) {
         const speed = max(.1, (p.x - wall + .003) * rate)
         p.x = wall - .004
         p.wall = true
-        if (p.airborne > .04 && speed > .22) hit(p, min(speed, hypot(p.vx, p.vy)))
+        if (p.airborne > .04 && speed > .22) {
+          const strike = min(speed, hypot(p.vx, p.vy))
+          p.froth = churn(p.froth, strike, p.rough)
+          hit(p, strike)
+        }
         p.vx = 0
         p.vy = min(-.25, .57 * p.vy)
       }
@@ -198,6 +214,7 @@ export function cascadeFilm(rate) {
         p.wall = false
         p.run = true
         p.y = y
+        p.froth = churn(p.froth, max(.1, -p.vy), p.rough)
         hit(p, max(.1, -p.vy))
         p.air = min(.83, p.air + .035 * p.vy ** 2)
         p.vx = -.58 - .13 * abs(p.vy)

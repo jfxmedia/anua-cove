@@ -1,7 +1,8 @@
 import { bodySection, insideBody } from './cascade-contact.js'
 import * as T from 'three'
 import { rate, maxFans } from './cascade.js'
-import { beadLife, maxBeads, maxLoose } from './cascade-packet.js'
+import { beadLife, maxBeads, maxLoose, showDrop } from './cascade-packet.js'
+import { drain } from './cascade-froth.js'
 import { cascadeSheet, sheetVertices } from './cascade-sheet.js'
 import { changedItems } from './dynamic-attributes.js'
 import { ledgeHeight, ledgeWall } from './falls-rock.js'
@@ -131,14 +132,16 @@ export function cascadeSkin() {
 
   function detached(point, start, radius) {
     if (loose >= maxLoose) return
+    loose++
+    if (!showDrop(start, radius)) return
     const { x, y, z, vx, vy, vz } = point
     bead(x, y, z, -vx, vy, vz, min(.011, .0045 + .18 * radius), 0, start)
-    loose++
   }
 
   // The thickest knots separate from the thinning rim of a splash fan.
   // Give each a rounded silhouette that stretches along its velocity.
   function knot(c, age, side, life) {
+    if (!showDrop(c.t, side)) return
     const s = side * c.width
     const vx = c.vx - c.vz * s, vz = c.vz + c.vx * s
     const lift = c.lift * (1.14 - .24 * side * side + .26 * c.bias * side)
@@ -208,6 +211,7 @@ export function cascadeSkin() {
 
   function runoff(t, flow, spray) {
     const lag = max(0, min(1 / rate, t - flow.tick / rate))
+    const onStone = drain(1, lag, true), inFlight = drain(1, lag, false)
     let sections = 0
     for (const { points } of flow.film.channels) {
       let join = false
@@ -224,11 +228,12 @@ export function cascadeSkin() {
             // A pinched thread resolves into a head and sometimes a
             // trailing satellite. Their separation follows the velocity.
             const r = min(.0105, .005 + .24 * radius)
-            bead(x, y, z, vx, vy, vz, r, 0, start)
+            if (run || wall || showDrop(start, p.volume)) bead(x, y, z, vx, vy, vz, r, 0, start)
             loose++
             if (!run && !wall && p.rough > .37 && loose < maxLoose) {
               const dt = 3.8 * r / speed
-              bead(x - vx * dt, y - vy * dt, z - vz * dt, vx, vy, vz, .57 * r, 0, start)
+              if (showDrop(start, -p.volume))
+                bead(x - vx * dt, y - vy * dt, z - vz * dt, vx, vy, vz, .57 * r, 0, start)
               loose++
             }
           }
@@ -244,6 +249,7 @@ export function cascadeSkin() {
         if (wall) x += min(.019, max(-.019, center - x))
         else if (run) y += min(.017, max(-.017, center - y))
         const mass = min(1, radius * 54)
+        const froth = p.froth * (run || wall ? onStone : inFlight)
         const stretch = min(1, speed / 2.4)
         const grade = wall ? min(1.7, max(-1.7, -vx / speed)) : 0
         for (let k = 0; k < columns; k++) {
@@ -272,7 +278,7 @@ export function cascadeSkin() {
             axis.setXYZ(v, -ridge, tilt * ridge, u)
           }
           path.setXYZW(v, u, -1 - stretch, z + u * across, start)
-          flux.setXYZ(v++, mass, rough, p.air)
+          flux.setXYZ(v++, mass, rough, froth)
         }
         section(join, x, y, z)
         join = next
@@ -293,11 +299,13 @@ export function cascadeSkin() {
       for (const e of flow.events) {
         const life = beadLife(t, e)
         if (life === undefined) continue
+        // Count candidates before selection to match the worker packet.
+        if (count++ === maxBeads) break
+        if (!showDrop(e.t, e.r)) continue
         const age = t - e.t
         const r = e.r * 2.46 * min(1, age * 50, (1 - life) * 6)
         bead(e.x + e.vx * age, e.y + age * (e.vy - 4.905 * age), e.z + e.vz * age,
           e.vx, e.vy - 9.81 * age, e.vz, r, life, e.t)
-        if (++count === maxBeads) break
       }
     }
     const fans = spray ? flow.crowns.length : 0

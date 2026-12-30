@@ -1911,6 +1911,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
         }
       }
       drops[--first] = d
+      // Unresolved waterfall spray still lands, wets rock and excites
+      // the pool. Only omit it from the visible point buffer.
+      if (d.hidden) continue
       spray[n * 3] = X
       spray[n * 3 + 1] = y
       spray[n * 3 + 2] = Z
