@@ -649,8 +649,9 @@ struct Parcel {
 };
 static_assert(sizeof(Parcel) == 17 * sizeof(double));
 
-extern "C" void foamPairs(Parcel* parcels, int count, int* head, int pitch,
-                          const Byte* solid, int width, int cells, double dt) {
+template <bool vectorTransfer>
+static void pairSweep(Parcel* parcels, int count, int* head, int pitch,
+                      const Byte* solid, int width, int cells, double dt) {
     // Match Math.min/max, including the sign of zero in the flow limits.
     const auto min64 = [](double a, double b) { return __builtin_wasm_min_f64(a, b); };
     const auto max64 = [](double a, double b) { return __builtin_wasm_max_f64(a, b); };
@@ -718,15 +719,27 @@ extern "C" void foamPairs(Parcel* parcels, int count, int* head, int pitch,
                     wasm_v128_store(&q.ax, (v128_t)(readPair(&q.ax) - impulse / q.volume));
                     const double rise = level-q.level;
                     const double flow = dt*w*9.81*rise*packet/reach;
-                    // Evaluate both directions of FoamBank.join together.
-                    // Each donor is limited by the other parcel's free space.
-                    // Keep IEEE min/max (including signed zero), then commit
-                    // immediately so the next neighbour sees both new levels.
-                    const Pair donors = {liquid, q.liquid};
-                    const Pair space = Pair{0.4*packet, 0.4*packet} - Pair{q.liquid, liquid};
-                    const Pair allowed = (Pair)wasm_f64x2_min((v128_t)donors,
-                        wasm_f64x2_max(wasm_f64x2_splat(0), (v128_t)space));
-                    const double transfer = max64(-allowed[1], min64(allowed[0], flow));
+                    double transfer;
+                    if constexpr (vectorTransfer) {
+                        // Evaluate both directions of FoamBank.join together.
+                        // Each donor is limited by the other parcel's free space.
+                        // Keep IEEE min/max (including signed zero), then commit
+                        // immediately so the next neighbour sees both new levels.
+                        const Pair donors = {liquid, q.liquid};
+                        const Pair space = Pair{0.4*packet, 0.4*packet} - Pair{q.liquid, liquid};
+                        const Pair allowed = (Pair)wasm_f64x2_min((v128_t)donors,
+                            wasm_f64x2_max(wasm_f64x2_splat(0), (v128_t)space));
+                        transfer = max64(-allowed[1], min64(allowed[0], flow));
+                    } else {
+                        // Pre-#254 directional limits for a matched device trial.
+                        if (flow > 0 && liquid >= 0 && q.liquid >= 0)
+                            transfer = min64(min64(liquid, max64(0, 0.4*packet-q.liquid)), flow);
+                        else if (flow < 0 && liquid >= 0 && q.liquid >= 0)
+                            transfer = max64(-min64(q.liquid, max64(0, 0.4*packet-liquid)), flow);
+                        else
+                            transfer = max64(-min64(q.liquid, max64(0, 0.4*packet-liquid)),
+                                min64(min64(liquid, max64(0, 0.4*packet-q.liquid)), flow));
+                    }
                     liquid -= transfer;
                     q.liquid += transfer;
                     const double slope = max64(-1, min64(1, rise/d));
@@ -745,6 +758,16 @@ extern "C" void foamPairs(Parcel* parcels, int count, int* head, int pitch,
         wasm_v128_store(&p.ax, (v128_t)acceleration);
         head[bin] = id;
     }
+}
+
+extern "C" void foamPairs(Parcel* parcels, int count, int* head, int pitch,
+                          const Byte* solid, int width, int cells, double dt) {
+    pairSweep<true>(parcels, count, head, pitch, solid, width, cells, dt);
+}
+
+extern "C" void foamPairsScalar(Parcel* parcels, int count, int* head, int pitch,
+                                const Byte* solid, int width, int cells, double dt) {
+    pairSweep<false>(parcels, count, head, pitch, solid, width, cells, dt);
 }
 
 // FoamDrift.shape. Promote both samples before subtraction. As in JS,

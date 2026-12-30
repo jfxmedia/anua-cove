@@ -71,14 +71,19 @@ export function materialPipelines(device, library, geometry, parameters, images,
       (mesh.isPoints ? 8 : 0)
     if (variants.has(flags)) return variants.get(flags)
     const id = shaderKey(mesh)
-    let p = programs.get(id)
+    const source = library.programs[id]
+    if (!source) throw Error('Missing WebGPU material ' + id + ' ' + (mesh.name || m.name))
+    // Fixed for the life of this material. Keep the choice out of the
+    // per-draw cache checks and separate pipelines sharing the same WGSL.
+    const adaptive = source.adaptiveVariant && !seaProfile && !!m.uniforms.adaptiveWater.value
+    const key = adaptive ? id + '/adaptive' : id
+    let p = programs.get(key)
     if (!p) {
-      const source = library.programs[id]
-      if (!source) throw Error('Missing WebGPU material ' + id + ' ' + (mesh.name || m.name))
       const layout = bindings(device, source)
       p = {
         ...source,
         id,
+        adaptive,
         daylightVariant: source.daylightVariant && !seaProfile && !!device.createRenderPipelineAsync,
         layout,
         vertex: shader(source.vertex),
@@ -88,7 +93,7 @@ export function materialPipelines(device, library, geometry, parameters, images,
         cache: new WeakMap(),
         inputs: [],
       }
-      programs.set(id, p)
+      programs.set(key, p)
     }
     variants.set(flags, p)
     return p
@@ -135,7 +140,7 @@ export function materialPipelines(device, library, geometry, parameters, images,
     try {
       entry.daylight = await device.createRenderPipelineAsync({
         ...descriptor,
-        fragment: { ...descriptor.fragment, constants: { 1: 1 } },
+        fragment: { ...descriptor.fragment, constants: { ...descriptor.fragment.constants, 1: 1 } },
       })
     } catch {
       // This optional optimization is unavailable on this device.
@@ -189,13 +194,14 @@ export function materialPipelines(device, library, geometry, parameters, images,
     ].join('/')
     if (!p.pipelines.has(key)) {
       const blend = blending(m)
+      const constants = p.mirrorVariant ? { 0: Number(mirror) } : undefined
       const descriptor = {
         label: p.id,
         layout: p.pipelineLayout,
         vertex: { module: p.vertex, buffers: shape.layouts },
         fragment: {
           module: p.fragment,
-          constants: p.mirrorVariant ? { 0: Number(mirror) } : undefined,
+          constants: p.adaptiveVariant ? { ...constants, 2: Number(p.adaptive) } : constants,
           targets: out.formats.map((format) => ({ format, blend, writeMask: colorMask })),
         },
         primitive: {

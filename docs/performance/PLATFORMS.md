@@ -71,6 +71,18 @@ The water path adapts [Epic’s water classification](https://dev.epicgames.com/
 
 `npm run check:webgpu` includes the water guard cases. Use `PREVIEWS=1` only for an explicitly requested visual check. Run `node tools/check-gpu-foliage.mjs` for compute parity and the [combined numeric test](MOTION-INPUTS.md#verification) to verify the switches together.
 
+### Run the comparisons on real hardware
+
+Open the [Galaxy test](https://anua-cove.jesf777.workers.dev/gpu/?verify&trials=1) or [G16 test](https://anua-cove.jesf777.workers.dev/pc/?verify&trials=1) in Chrome. Check the reported adapter and keep each device in a fixed orientation with comparable cooling, brightness and power. These verification links use one repeatable sea, disable the mesh overlay and bypass saved settings. Normal visits keep the saved choices. No invitation or upload is involved.
+
+- **Coast walks only** runs eleven 40-second B walks. Use this to screen candidates. It cannot establish sustained gains.
+- **Full test** adds the three-window beach movement and stationary tests to every walk. It repeats the sequence in the same order, with over 20 minutes of foreground play between matching runs. Allow 41 minutes plus loading. Start cool. Only the first reference starts cool, so repeat isolated comparisons from matched temperatures before promoting a setting. Keep the tab in front. The screen wake lock is best effort. Stopping a route leaves previous rows available to save.
+- The native group uses 4× MSAA. Compare the previous scalar foam transfer to the current SIMD transfer, then each rendering switch independently and the three together. The 75% group separates reduced resolution, single sampling, reconstruction, the three switches with single sampling and all features together. Both groups use identical simulation clocks, shore capacity and collision geometry.
+- **Save local comparison** downloads one private JSON. Keep it outside Git. Run `node tools/compare-device-trials.mjs phone.json laptop.json` locally. The tool checks matching conditions and reports changes by mode and pass. Per-device deltas are in milliseconds and percentage points of frames over 50 ms. A software adapter cannot establish physical performance. Verify actual hardware separately because a route or browser label alone cannot identify it.
+- Check the foam fork, draining gaps, contact shadows, canopy motion and distant rock edges during the same walk. Check individual and combined changes. Keep a setting experimental if the speed gain is noisy, stalls increase or realism is uncertain. The runner never changes defaults.
+
+The adaptive water switch is a [WGSL pipeline override](https://www.w3.org/TR/WGSL/#override-declarations) for normal sea and ripple materials. This makes its value constant at pipeline creation. The compiler can remove unused branches. Count any speed improvement only after timing the affected passes. The earlier scalar control changes only the foam transfer bounds.
+
 ## 4. Trace the limiting stage
 
 | Observation | Next experiment |

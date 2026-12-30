@@ -190,3 +190,29 @@ test('mirror clipping uses a pipeline override without dropping independent cuto
   assert(shared.uniforms.some((u) => u.name === 'reflected'))
   assert.doesNotMatch(shared.fragment, /override mirrorPass/)
 })
+
+test('adaptive water specializes fragment-only choices and preserves diagnostic uniforms', () => {
+  const program = {
+    defines: {},
+    vert: 'void main(){gl_Position=vec4(position,1.);}',
+    frag: `uniform bool firstStep,emit,adaptiveWater;
+      void main(){
+        if(adaptiveWater && !emit){gl_FragColor=vec4(0.);return;}
+        gl_FragColor=vec4(firstStep ? 1. : 0.);
+      }`,
+  }
+  const p = compile(program)
+  assert.equal(p.adaptiveVariant, true)
+  assert.match(p.fragment, /@id\(2\) override adaptiveWater: bool = false;/)
+  assert.deepEqual(p.uniforms.map(u => u.name), ['firstStep', 'emit'])
+  for (const other of [
+    { ...program, defines: { SEA_PROFILE_FOAM_CAPS: 1 } },
+    { ...program, vert: 'uniform bool adaptiveWater; void main(){gl_Position=vec4(position, adaptiveWater ? 2. : 1.);}' },
+  ]) {
+    const control = compile(other)
+    assert(!control.adaptiveVariant)
+    assert.doesNotMatch(control.fragment, /override adaptiveWater/)
+    assert.equal(control.slots, p.slots + 1)
+    assert(control.uniforms.some(u => u.name === 'adaptiveWater'))
+  }
+})

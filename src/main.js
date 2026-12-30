@@ -55,6 +55,7 @@ import {
   sectionNames,
   walkSummary,
 } from './telemetry.js'
+import { deviceRunner } from './device-runner.js'
 import { createStudy } from '../water/study.js'
 import { takeInvitation, submitWalk } from './private-walk.js'
 import { land } from './coast.js'
@@ -157,6 +158,7 @@ async function main() {
     foregroundMs = 0,
     completedWalks = 0,
     notice,
+    trials = null,
     benchmark = null,
     lastRun = null,
     ready = false,
@@ -567,6 +569,7 @@ async function main() {
     $('swapView').disabled = false
     giButton.disabled = giButton.getAttribute('aria-busy') === 'true'
     if (!success) {
+      if (trials?.completed(null)) return
       note(run.island ? 'Island test stopped' : run.cove ? 'Beach test stopped' : run.ticket ? 'Walk stopped. Nothing sent.' : 'Walk stopped')
       return
     }
@@ -577,6 +580,7 @@ async function main() {
     }
     const beach = run.cove && coveProfile(run.frames, run.workload)
     if (run.cove && !beach) {
+      if (trials?.completed(null)) return
       note('Incomplete beach test. Try again.')
       return
     }
@@ -587,6 +591,7 @@ async function main() {
     }
     const data = summarize(run.frames)
     if (!data) {
+      if (trials?.completed(null)) return
       note('No frame samples')
       return
     }
@@ -690,6 +695,7 @@ async function main() {
       stoneSplashes: counts.splashes,
       frameIntervalsMs: run.frames,
     }
+    if (trials?.completed(lastRun)) return
     $('islandReport').hidden = !island
     const islandTitle = island?.mode === 'water-detail' ? 'Cove water detail' : island?.laps === 1 ? 'Whole island' : 'Island endurance'
     if (island) {
@@ -1312,6 +1318,11 @@ async function main() {
   if (invitation) {
     body.classList.add('menu')
     $('invitation').hidden = false
+  } else if (params.has('verify') && params.get('trials') === '1' &&
+             ['/gpu/', '/pc/'].includes(location.pathname)) {
+    trials = deviceRunner({
+      get: $, begin: beginTest, driver, kernel: view.swash.kernel, display: renderer.domElement,
+    })
   } else if (params.has('bench')) beginTest()
   nextFrame()
 }
