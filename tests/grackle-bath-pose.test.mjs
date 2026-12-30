@@ -126,18 +126,29 @@ test('a steep stream bank lifts the rump and tail while the bill keeps reaching 
   b.bankVisit = { toe: 0 }
   b.habitat.bed = (x, z) => -0.51 * z
   const p = new Vector3()
-  for (const drink of [0, 0.5, 1]) {
-    const bill = update({ drink, waterDepth: 0.013 })
-    for (const name of ['Tail', 'Primary feathers']) {
+  function clearance() {
+    let lowest = Infinity
+    for (const name of ['Tail', 'Primary feathers', 'Secondary feathers']) {
       for (const mesh of root.getObjectsByProperty('name', name)) {
         const { position } = mesh.geometry.attributes
         for (let i = 0; i < position.count; i++) {
           p.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld)
           assert.ok(p.y >= b.habitat.bed(p.x, p.z))
+          lowest = Math.min(lowest, p.y)
         }
       }
     }
+    return lowest
+  }
+  for (const drink of [0, 0.5, 1]) {
+    const bill = update({ drink, waterDepth: 0.013 })
+    clearance()
     if (drink === 1) assert.ok(Math.abs(bill.y - 0.01) < 1e-6)
+  }
+  for (let i = 0; i < 24; i++) {
+    update({ drink: 0, bathe: 1, flutter: 1, bathPhase: i / 24, waterDepth: 0.033 })
+    const low = clearance()
+    if (i === 12) assert.ok(low < b.waterDepth)
   }
 })
 

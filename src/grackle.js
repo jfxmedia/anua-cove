@@ -697,6 +697,7 @@ export function grackleRig(world, u, perches = [], shareCrop = false, profile = 
       ? mesh([ellipsoid([0, 0, 0], [0.003, 0.0024, 0.0044], [0.36, 0.095, 0.09])], m, head, 'Fruit pulp')
       : null
   const gaze = new T.Euler(0, 0, 0, 'YXZ')
+  const sweep = new T.Euler(0, 0, 0, 'ZYX')
   const sight = new T.Quaternion()
   const correction = new T.Vector3()
   // Groom a raised shoulder by drawing the closed bill out along the
@@ -867,10 +868,13 @@ export function grackleRig(world, u, perches = [], shareCrop = false, profile = 
     // and tail still reach over the bank. Lift the rump just enough to
     // clear the folded hand, then solve the tail against its own reach.
     let tailLimit = -Infinity
+    let uphill = 0
     if (b.bankVisit || (release && b.flight.waterDepth !== undefined)) {
       const behind = (d) =>
         (b.habitat.bed(position.x - sin * d * size, position.z - cos * d * size) - position.y) / size
-      const pitch = Math.asin(clamp((behind(0.11) + 0.031 - body.position.y) / 0.11, 0, 0.48))
+      const rise = behind(0.11)
+      uphill = flutter * smooth(0, 0.044, rise)
+      const pitch = Math.asin(clamp((rise + 0.031 - body.position.y) / 0.11, 0, 0.48))
       body.rotation.x += weight * Math.max(0, pitch - body.rotation.x)
       const length = 0.11 * wings[0].tail.scale.z
       const base = body.position.y + 0.004 + 0.052 * Math.sin(body.rotation.x)
@@ -956,6 +960,15 @@ export function grackleRig(world, u, perches = [], shareCrop = false, profile = 
     poseWings(wings, {
       phase, spread, tuck, brake, bank: b.bank, bound: b.bound, balancing, flutter, bathPhase,
     })
+    // Sweep the cupped wings forward into the stream, away from the
+    // rising bed behind the feet. Apply the correction in torso space
+    // so each joint still follows the authored stroke on either bank.
+    if (uphill) {
+      for (const { shoulder, s } of wings) {
+        sweep.set(0.6 * uphill, -1.25 * s * uphill, 0.12 * s * uphill)
+        shoulder.quaternion.premultiply(sight.setFromEuler(sweep))
+      }
+    }
     if (grooming || restWeight) {
       const side = preen < 0 ? -1 : 1
       reachShoulder(side, grooming + restWeight, restWeight, b.age + (release ? b.flight.age : 0))
