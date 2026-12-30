@@ -11,7 +11,7 @@ const x0 = 3, z0 = 16, ppm = 11.25, top = creekTop, w = 192, h = 132
 export const creekRows = top + h
 const dx = 1 / ppm
 const sectionPad = 1e-6
-const { min, floor, abs } = Math
+const { min, max, floor, abs } = Math
 const pixel = (x, z) => floor((x - x0) * ppm) + w * floor((z - z0) * ppm)
 function inside(x, z) {
   return x >= x0 + dx && x <= x0 + w * dx - dx && z >= z0 + dx && z <= z0 + h * dx - dx
@@ -21,6 +21,12 @@ function lip(x, z) {
 }
 function interpolate(a, b, c, d, u, v) {
   return ((1 - u) * a + u * b) * (1 - v) + ((1 - u) * c + u * d) * v
+}
+// Quadratic B-spline weights on the three nearest cell centres. Their
+// first moment follows the jet continuously across a cell boundary.
+function weight(distance) {
+  const r = abs(distance)
+  return r < .5 ? .75 - r * r : .5 * (1.5 - r) ** 2
 }
 let chart
 function survey() {
@@ -56,14 +62,21 @@ export function creekWater(atlas, seed) {
   if (stride < w * 1.5 || atlas.image.height < creekRows) throw Error('Creek exceeds water atlas')
   const cells = [], wet = new Array(w * h)
   const speed = new Float32Array(w * h), height = new Float32Array(w * h)
+  const fresh = new Float32Array(w * h), surface = new Float32Array(w * h)
   const foam = new Float32Array(w * h)
   const sectionRange = { min: -sectionPad, max: sectionPad }
   const dt = 1 / rate
-  const survival = Math.exp(-dt / .92)  // Air clears within a few seconds of the last strike.
+  // Large pockets vent rapidly. A thinner film rides the outflow after
+  // the surface has fallen back. Neither changes the surveyed discharge.
+  const vent = Math.exp(-dt / .125), survival = Math.exp(-dt / .92)
+  const jetDrag = Math.exp(-dt / .16), pressureDecay = Math.exp(-dt / .035)
+  // At this air concentration the unconstrained plume reaches half its
+  // rise. Roughly 3 mm of accumulated downward push suppresses most of it.
+  const halfLift = .33, confinement = 320
   let left = w, bottom = h, right = 0, north = 0
   let last
   function pack(i, a) {
-    const word = Math.round((rest[i] + height[i]) * 8192)
+    const word = Math.round((rest[i] + surface[i]) * 8192)
     data[a] = word >> 8
     data[a + 1] = word & 255
     data[a + 3] = Math.round(foam[i] * 255)
@@ -87,11 +100,10 @@ export function creekWater(atlas, seed) {
       const link = n => column[n] > .008 && rest[n] === falls.y ? n : k
       const l = link(k - 1), r = link(k + 1), b = link(k - w), t = link(k + w)
       const diag = (a, d) => a === k || d === k ? k : link(a + d - k)
-      const vx = flowVelocity[k * 2]
-      const vz = flowVelocity[k * 2 + 1]
       const cell = { k, offset, l, r, b, t, bl: diag(b,l), br: diag(b,r), tl: diag(t,l), tr: diag(t,r),
         gain: c2 * (dt * ppm) ** 2 / 6, drag: .996 - .19 * (1 - smooth(.01, .14, column[k])),
-        fromX: vx < 0 ? r : l, fromZ: vz < 0 ? t : b, ax: abs(vx) * dt * ppm, az: abs(vz) * dt * ppm }
+        vx: flowVelocity[k * 2], vz: flowVelocity[k * 2 + 1], jetX: 0, jetZ: 0, pressure: 0,
+        inverseVolume: 1 / (dx * dx * max(.08, column[k])) }
       cells.push(cell)
       wet[k] = cell
     }
@@ -104,33 +116,47 @@ export function creekWater(atlas, seed) {
     const start = 4 * ((top + bottom + j) * stride + left)
     return data.subarray(start, start + 4 * columns)
   })
-  const next = new Float32Array(w * h), air = new Float32Array(w * h)
+  const next = new Float32Array(w * h), air = new Float32Array(w * h), film = new Float32Array(w * h)
   const cascade = cascadeFlow(seed)
+  const targets = new Array(9), weights = new Float64Array(9)
 
-  function strike(x, z, momentum, rough, trapped) {
-    const k = pixel(x, z)
-    const c = wet[k]
-    if (!c) return
-    // The mean inflow is already in the discharge survey. Displace
-    // the surface down at contact and up around it, biased downstream.
-    // An aerated, corrugated tongue lands in clumps. Concentrate its
-    // displacement at the strike while preserving the balancing ring.
-    const impulse = momentum * (1.72 + 2.26 * rough + 1.32 * trapped)
-    speed[k] -= impulse
-    // A link into the bank reflects its share back into this cell.
-    speed[c.l] += .36 * impulse
-    speed[c.r] += .14 * impulse
-    speed[c.b] += .25 * impulse
-    speed[c.t] += .25 * impulse
-    // Air rises around the moving jet, strongest on its downstream
-    // side. Spread the source over one cell of the turbulent mixing
-    // layer so the dense core can still feed a broken fringe.
+  function strike(x, z, momentum, rough, trapped, mx = 0, mz = 0) {
+    const u = (x - x0) * ppm, v = (z - z0) * ppm
+    const i = floor(u), j = floor(v), center = wet[i + w * j]
+    if (!center || !(momentum > 0)) return
+    const a = u - i - .5, b = v - j - .5
+    // Reflect the pressure at a bank. Renormalize the input over the
+    // connected wet footprint so no air or thrust leaks onto dry land.
+    let sum = 0, count = 0
+    for (let t = -1; t <= 1; t++) for (let s = -1; s <= 1; s++) {
+      const c = wet[center.k + s + w * t]
+      if (!c || (s && t && (!wet[center.k + s] || !wet[center.k + w * t]))) continue
+      targets[count] = c
+      weights[count] = weight(a - s) * weight(b - t)
+      sum += weights[count++]
+    }
+    const impulse = momentum * (2.45 + 3.2 * rough + 1.9 * trapped)
     const dose = momentum * (78 + 226 * rough + 216 * trapped)
-    foam[k] = min(1, foam[k] + dose)
-    foam[c.l] = min(1, foam[c.l] + .56 * dose)
-    foam[c.r] = min(1, foam[c.r] + .14 * dose)
-    foam[c.b] = min(1, foam[c.b] + .32 * dose)
-    foam[c.t] = min(1, foam[c.t] + .32 * dose)
+    // Split each opposing pair without changing the total displaced
+    // water. A glancing jet pushes the ring towards its actual exit.
+    const bias = .23 / max(momentum * .58, abs(mx), abs(mz), 1e-10)
+    const bx = mx * bias, bz = mz * bias
+    for (let n = 0; n < count; n++) {
+      const c = targets[n], k = c.k
+      const share = weights[n] / sum
+      const push = share * impulse
+      c.pressure += push
+      speed[k] -= push
+      speed[c.l] += (.25 - bx) * push
+      speed[c.r] += (.25 + bx) * push
+      speed[c.b] += (.25 - bz) * push
+      speed[c.t] += (.25 + bz) * push
+      const mix = share * c.inverseVolume
+      c.jetX += mx * mix
+      c.jetZ += mz * mix
+      fresh[k] += share * dose
+      foam[k] = min(1, foam[k] + 2.34 * share * dose)
+    }
   }
 
   function update(tick, bodies, steps) {
@@ -146,11 +172,18 @@ export function creekWater(atlas, seed) {
       const viscous = speed[l] + speed[r] + speed[b] + speed[t] - 4 * speed[k]
       next[k] = speed[k] * c.drag + (4 * plus + cross) * c.gain + .016 * viscous
       net += next[k]
-      // Transport entrained air along the surveyed current. Bubble loss
-      // continues between impacts, including in the lee of each strand.
+      // Transport both populations with the local jet and the creek.
+      // Limit travel to reserve the rest of the stencil for diffusion.
+      const vx = c.vx + c.jetX, vz = c.vz + c.jetZ
+      const travel = min(dt * ppm, .68 / (abs(vx) + abs(vz)))
+      const ax = abs(vx) * travel, az = abs(vz) * travel
+      const fromX = vx < 0 ? r : l, fromZ = vz < 0 ? t : b
+      c.jetX *= jetDrag
+      c.jetZ *= jetDrag
       const mix = foam[l] + foam[r] + foam[b] + foam[t] - 4 * foam[k]
-      air[k] = survival * (foam[k] + c.ax * (foam[c.fromX] - foam[k]) +
-        c.az * (foam[c.fromZ] - foam[k]) + .024 * mix)
+      film[k] = survival * (foam[k] + ax * (foam[fromX] - foam[k]) + az * (foam[fromZ] - foam[k]) + .024 * mix)
+      const spread = fresh[l] + fresh[r] + fresh[b] + fresh[t] - 4 * fresh[k]
+      air[k] = vent * (fresh[k] + ax * (fresh[fromX] - fresh[k]) + az * (fresh[fromZ] - fresh[k]) + .054 * spread)
     }
     // Remove the mean velocity introduced by spatially varying drag
     // and phase speed. Ripples redistribute the surveyed volume.
@@ -158,13 +191,21 @@ export function creekWater(atlas, seed) {
     // Include the zero deviation of non-moving neighbours. Bound the
     // actual Float32 solve on the final tick, before atlas quantization.
     let low = 0, high = 0
-    for (const { k, offset } of cells) {
+    for (const c of cells) {
+      const { k, offset, l, r, b, t } = c
       speed[k] = next[k] - bias
       height[k] += speed[k]
-      foam[k] = air[k]
+      foam[k] = film[k]
+      fresh[k] = air[k]
+      // Downward pressure holds air under the core. The shoulders
+      // rise as the jet shifts and releases the pockets. Smooth only
+      // the lift, keeping gas expansion out of the wave Laplacian.
+      const q = .56 * air[k] + .11 * (air[l] + air[r] + air[b] + air[t])
+      surface[k] = height[k] + min(.127, .52 * column[k]) * q / (halfLift + q + confinement * c.pressure)
+      c.pressure *= pressureDecay
       if (steps === 1) {
-        low = min(low, height[k])
-        high = Math.max(high, height[k])
+        low = min(low, surface[k])
+        high = max(high, surface[k])
         pack(k, offset)
       }
     }
@@ -183,8 +224,10 @@ export function creekWater(atlas, seed) {
   }
   function reset() {
     if (last === undefined) return
-    for (const { k, offset } of cells) {
-      height[k] = speed[k] = foam[k] = 0
+    for (const c of cells) {
+      const { k, offset } = c
+      c.jetX = c.jetZ = c.pressure = 0
+      height[k] = speed[k] = foam[k] = fresh[k] = surface[k] = 0
       pack(k, offset)
     }
     sectionRange.min = -sectionPad
@@ -223,27 +266,42 @@ export function creekWater(atlas, seed) {
     if (!inside(x, z)) return base
     const a = (x - x0) * ppm - .5, b = (z - z0) * ppm - .5
     const i = floor(a) + w * floor(b), u = a - floor(a), v = b - floor(b)
-    let surface = interpolate(rest[i] + height[i], rest[i + 1] + height[i + 1],
-      rest[i + w] + height[i + w], rest[i + w + 1] + height[i + w + 1], u, v)
-    if (!surface) return base
+    let y = interpolate(rest[i] + surface[i], rest[i + 1] + surface[i + 1],
+      rest[i + w] + surface[i + w], rest[i + w + 1] + surface[i + w + 1], u, v)
+    if (!y) return base
     // Keep the two water levels separate even within one filter footprint.
     if (lip(x, z))
-      surface = falls.y + (x < falls.x ? 0 : falls.drop + .058 * (x - falls.x))
-    return base + (surface - base) * smooth(16.4, 17.5, z)
+      y = falls.y + (x < falls.x ? 0 : falls.drop + .058 * (x - falls.x))
+    return base + (y - base) * smooth(16.4, 17.5, z)
   }
-  function splash(x, z, power) {
+  function boil(x, z) {
+    if (!inside(x, z)) return 0
+    const a = (x - x0) * ppm - .5, b = (z - z0) * ppm - .5
+    const i = floor(a) + w * floor(b)
+    const q = interpolate(fresh[i], fresh[i + 1], fresh[i + w], fresh[i + w + 1], a - floor(a), b - floor(b))
+    return q / (halfLift + q)
+  }
+  function splash(x, z, power, entry) {
     if (x >= falls.x) return cascade.disturb(x, z, power)
     if (x < x0 || z < z0 || z >= z0 + h * dx) return
     const i = pixel(x, z)
     if (rest[i] !== falls.y || column[i] < .02) return
     const impulse = min(1, power) * .003
+    if (entry) {
+      // A low throw can miss the ledge and enter the pool directly.
+      // Use its single entry pulse and the same tangential velocity and
+      // cavity closure as the crown, without also firing the radial kick.
+      const mass = impulse / max(.1, entry.speed)
+      strike(x, z, impulse, .4, entry.closure, mass * entry.tx, mass * entry.tz)
+      return
+    }
     for (const j of [i - 1, i + 1, i - w, i + w])
       if (column[j] > .008 && rest[j] === falls.y) {
         speed[j] += impulse
         speed[i] -= impulse
       }
   }
-  const creek = { advance, reset, level, sectionRest, sectionRange, splash, cascade, contactPose: null }
+  const creek = { advance, reset, level, boil, sectionRest, sectionRange, splash, cascade, contactPose: null }
   return creek
 }
 

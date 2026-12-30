@@ -1358,11 +1358,14 @@ void main(){
  // and opacity belong in this layer. Let the disturbed slopes break
  // up a soft bed of fine air as it leaves the jets.
  if(plunge>0.){
-   float boil=smoothstep(.014,.18,length(localGradient+rebound));
+   // The same lifted vertices support the bubble caps. Open the
+   // descending throat and catch more sky on the exposed shoulders.
+   float rise=smoothstep(.002,.046,crest-${falls.y});
+   float boil=smoothstep(.023,.24,length(localGradient+rebound));
    float fold=smoothstep(.22,.78,.64*f.r+.36*microFilm.r+.18*boil);
-   float film=plunge*mix(.09+.39*fold,.52+.15*boil+.12*fold,smoothstep(.12,.84,plunge));
+   float film=plunge*mix(.09+.39*fold,.37+.17*boil+.12*fold+.17*rise,smoothstep(.12,.84,plunge));
    float share=max(0.,film-foam)/max(.001,film);
-   wallLight=mix(wallLight,vec2(.86,.74),share);
+   wallLight=mix(wallLight,vec2(.77+.15*rise,.68+.09*rise),share);
    foam=max(foam,film);
  }
  // Keep detail in the sunlit top and give the lee side a cool fill.
@@ -1795,7 +1798,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     const y = swash.level(x, z, t)
     swash.spring?.study?.fish.disturb(x, z, amplitude)
     swash.local(x, z).splash(x, z, amplitude)
-    swash.creek?.splash(x, z, amplitude)
+    swash.creek?.splash(x, z, amplitude, profile)
     wavelets.disturb(x, z, amplitude)
     const slot = index++ % 7
     events[slot].set(x, z, t, amplitude)

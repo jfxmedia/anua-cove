@@ -2,9 +2,10 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { land } from '../src/coast.js'
 import { indexObstacles } from '../src/collisions.js'
+import { creekRows, creekWater } from '../src/creek-water.js'
 import { fallsGeology } from '../src/falls-geology.js'
 import { ledgeBack, ledgeFront } from '../src/falls-rock.js'
-import { falls, fallsView } from '../src/jungle-creek.js'
+import { falls, fallsView, landing } from '../src/jungle-creek.js'
 import { Walker } from '../src/physics.js'
 
 const colliders = []
@@ -76,6 +77,48 @@ test('a second throw can move the obstruction sideways, then reset clears it', (
   assert(second && second.z > first.z + .16)
   p.reset()
   assert.equal(p.lodgedStone, null)
+})
+
+test('throwing onto the lower shelf moves the boil and a second throw reopens the first channel', () => {
+  const image = { width: 516, height: creekRows, data: new Uint8Array(516 * creekRows * 4) }
+  const creek = creekWater({ image }, 12345)
+  const p = start()
+  let tick = 0
+  function advance(end) {
+    while (tick < end) {
+      const t = ++tick / 60
+      p.move({ forward: 0, side: 0 }, 1 / 60, t)
+      creek.advance(t, p)
+    }
+  }
+  function sample() {
+    let core = 0, left = 0, right = 0, peak = 0
+    for (let i = 0; i < 30; i++) {
+      advance(tick + 1)
+      core += creek.boil(landing, falls.z)
+      for (let j = -6; j <= 6; j++) for (let k = -8; k <= 8; k++) {
+        const x = landing + j * .09, z = falls.z + k * .09
+        const air = creek.boil(x, z)
+        if (k <= -2) left += air
+        if (k >= 2) right += air
+        if (air > .1) peak = Math.max(peak, creek.level(x, z, 0) - falls.y)
+      }
+    }
+    assert(peak > .025 && peak < .1)
+    return { core, left, right }
+  }
+  advance(30)
+  p.drop()
+  advance(110)
+  const split = sample()
+  assert(p.lodgedStone && split.right > split.left && split.left > 0)
+  advance(150)
+  p.yaw -= .064
+  p.drop()
+  advance(230)
+  const reopened = sample()
+  assert(p.lodgedStone && reopened.left > reopened.right)
+  assert(reopened.core > 1.5 * split.core)
 })
 
 test('a glancing throw rebounds from the chute onto the upper step', () => {

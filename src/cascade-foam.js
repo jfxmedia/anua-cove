@@ -310,6 +310,8 @@ export function cascadeFoam(world, waterScene, params, creek) {
   function enterPool(p) {
     const current = creekAt(p.x, p.z)
     p.stage = 2
+    // Runoff can reach the pool long after the initial shelf impact.
+    p.emerged = p.age
     p.currentX = current.vx
     p.currentZ = current.vz
     p.bed = max(.02, current.depth - .056)
@@ -500,6 +502,9 @@ export function cascadeFoam(world, waterScene, params, creek) {
   // without consuming random numbers from either impact stream.
   function surfaceBubbles(p, r, age, retained) {
     const random = rng(p.seed * 4294967296)
+    // Sample the completed solve only at publication. A display frame
+    // can consume several ticks of impacts, each with a different jet.
+    const boil = creek.boil?.(p.x, p.z) ?? 0
     const squeeze = 1 / (1 + .8 * p.pressure)
     let angle = p.a
     for (let i = 0; i < capsPerPatch; i++) {
@@ -510,14 +515,14 @@ export function cascadeFoam(world, waterScene, params, creek) {
       const rise = min(1, (age - start) * (13 + 16 * size), (end - age) * 26)
       if (rise <= 0) continue
       const scale = i ? .14 + .23 * size : .36 + .23 * size
-      const radius = min(.019, r * scale) * (.52 + .48 * rise)
+      const radius = min(.019, r * scale * (1 + .72 * boil)) * (.52 + .48 * rise)
       if (radius < .0014) continue
       // Rotation from near misses pulls the smaller caps around the
       // larger one. Resample height at each foot across steep ripples.
       const offset = r * (i ? .51 + .54 * spacing + .22 * (1 - retained) : .15 * spacing)
       const x = p.x + offset * cos(angle), z = p.z + offset * sin(angle)
       const y = creek.level(x, z, falls.y)
-      const height = rise * (.52 + .39 * timing) * (.48 + .52 * retained) * squeeze
+      const height = rise * min(.98, .52 + .39 * timing + .42 * boil) * (.48 + .52 * retained) * squeeze
       suds.add(x, y, z, radius, normal.x, normal.y, normal.z, height)
     }
   }
