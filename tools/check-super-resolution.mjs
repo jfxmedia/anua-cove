@@ -274,6 +274,7 @@ try {
         view.water.step(time, player)
       }
     })
+    let movingFilm = 0, retainedFilm = 0
     for (let j = 0; j < 7; j++) {
       const frame = await page.evaluate(async t => {
         const { view, player, renderer } = anua
@@ -282,8 +283,11 @@ try {
         return view.reconstruction.inspect()
       }, 3.2 + j / 20)
       report('stone ' + j, frame)
+      movingFilm += frame.moved[8]
+      retainedFilm += frame.reuse[8]
       assert.deepEqual(errors, [])
     }
+    assert(movingFilm > 0 && retainedFilm > 0, 'no stable exposed foam in the warmed retreat')
   } else {
     // Exercise opposing sheet motion in a near view and a turn through
     // the wash. Only an opaque, stable water draw may reuse class 8.
