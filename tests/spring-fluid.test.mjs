@@ -209,6 +209,8 @@ test('a stalled intermediate readback can expire, be flushed or be cancelled on 
   for (let i = 0; i < 5; i++) {
     ref.field.advance(i / 30, pool)
     const done = field.advance(i / 30, pool, true)
+    const budget = field.cascade.fluid.waitMs
+    assert(budget === 1 || budget === 2, 'limit the wait before a full local solve')
     if (i === 2) field.flush()
     if (i === 4) assert.equal(done, undefined, 'repeated misses back off without losing a step')
     else if (i) assert.equal(await done, true)

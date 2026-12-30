@@ -121,6 +121,8 @@ export function cascadeFluid(rate, rows, row, film, gpu) {
     predict, solve, move, reset, dispose, stats, onGPU: !!gpu,
     get pending() { return pending?.result },
     get poolResult() { return poolResult },
-    get waitMs() { return max(1, Math.ceil(solveMs ?? 4)) },
+    // Keep at least half the expected saving (to timer precision).
+    // A late result also costs a full CPU solve after the wait.
+    get waitMs() { return max(1, Math.ceil(.5 * (solveMs ?? 4))) },
   }
 }
