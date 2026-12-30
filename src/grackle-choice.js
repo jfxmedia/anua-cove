@@ -1,5 +1,6 @@
 import { clamp, smooth } from './coast.js'
 import { distance, heading, supportAt } from './grackle-flight.js'
+import { streamBanks } from './grackle-stream.js'
 import { socialScore } from './grackle-social.js'
 import { nearestPass, landingRoom } from './grackle-day.js'
 
@@ -139,7 +140,8 @@ export function destinations(b, player, t, reason) {
       : site.type === 'rock'
         ? 2.95 + caution
         : 1.6
-    const refuge = shade * (cover * 2.45 + (high ? 0.85 : 0))
+    const drying = reason === 'dry' && b.wet > 0.2 && (high || cover > 0.38)
+    const refuge = drying ? 5 : shade * (cover * 2.45 + (high ? 0.85 : 0))
     // A ripe cluster is a lure when seen or remembered. A fruit taken
     // by another bird out of view cannot change the remembered state.
     const crop = b.crop?.get(site)
@@ -154,6 +156,13 @@ export function destinations(b, player, t, reason) {
         : 0
     const goal = fruit > watch ? 'fruit' : refuge > 1 ? 'rest' : 'watch'
     offer(site, goal, Math.max(watch, fruit) + refuge - penalty)
+  }
+  if (reason === 'move') {
+    for (const site of streamBanks(b, player, t)) {
+      if (distance(site, from) < 0.65) continue
+      const need = site.edge.bath ? b.bathNeed : b.thirst
+      offer(site, site.edge.bath ? 'bathe' : 'drink', 5.7 + 4 * need - cost(site))
+    }
   }
   if (!roost && reason !== 'divert') {
     if (b.habitat.patches?.length) {

@@ -61,7 +61,7 @@ test('creek mouth quiets under reversed flow and dry probes go silent', () => {
   assert.equal(streamPower(water, point), 0)
 })
 
-function scene(spring = { index: () => -1 }) {
+function scene(spring = { index: () => -1 }, birds = []) {
   const cues = [],
     loops = {},
     pans = {},
@@ -69,6 +69,7 @@ function scene(spring = { index: () => -1 }) {
   const p = { x: 0, y: 1.62, z: -5, yaw: 0, effort: 0 }
   const view = {
     camera: { position: p },
+    grackle: { birds },
     colliders: [],
     swash: { cells: [], spring, level: () => 0, sample: () => 1 },
     water: { wash: { ledges: [] }, wavelets: { wake: { pose: { strength: 0.7 } } } },
@@ -206,4 +207,18 @@ test('the six mono banks ship locally and each clip lies inside the contacts rec
       }
     }
   }
+})
+
+test('a nearby call is panned at its origin once and an old call is silent on resume', () => {
+  const source = { x: -2, y: 0.3, z: -6 }
+  const b = { position: source, voice: { at: 0.08, kind: 'contact', pitch: 0.97, source } }
+  const { audio, cues } = scene(undefined, [b])
+  for (const t of [0, 0.08, 0.16, 0.25]) audio.update(t, 9)
+  const notes = cues.filter(([kind]) => kind === 'contact')
+  assert.equal(notes.length, 1)
+  const [, gain, pitch, pan, , options] = notes[0]
+  assert(gain > 0 && pitch === 0.97 && pan < 0 && options.point === source)
+  b.voice = { ...b.voice, kind: 'alarm', at: 1 }
+  audio.update(3, 9)
+  assert(!cues.some(([kind]) => kind === 'alarm'))
 })

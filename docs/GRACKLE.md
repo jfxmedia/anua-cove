@@ -1,7 +1,7 @@
-# Carib grackle in the western cove
+# Carib grackles in the western cove
 
-Look for the grackle on the rock on the right side of the starting beach,
-about eight metres away. Turn a little right in portrait. Pause to watch
+Five residents share the cove. Look for the first male on the rock on the right side of the starting beach,
+about eight metres away. Turn a little right in portrait. Stand still to watch
 or approach from the beach or the lower trail. A direct walk
 usually triggers a flight sooner than passing alongside. Follow the bird's
 turn toward a lookout, then watch for a short flight under power followed by
@@ -24,7 +24,11 @@ the game and ecological research behind this approach.
   Five shorter pairs overlap on either side to form a wedge.
 - The [University of the West Indies species account](https://sta.uwi.edu/fst/lifesciences/sites/default/files/lifesciences/documents/ogatt/Quiscalus_lugubris%20-%20Carib%20Grackle.pdf)
   describes the male's violet-black sheen, yellow-white iris, wedge-shaped
-  tail and V-shaped tail carriage in flight.
+  tail and V-shaped tail carriage in flight. The three females have shorter
+  tails, smaller bodies and warmer brown plumage. Each bird varies a little
+  in size and sheen. These are adult Carib grackles. For a Pacific Mexico
+  setting, the [Great-tailed Grackle](https://www.allaboutbirds.org/guide/Great-tailed_Grackle/lifehistory)
+  would need its own larger proportions, voice and field references.
 - [Lefebvre and colleagues](https://faculty.knox.edu/jtemplet/caribgrackle_imitation97.pdf)
   observed pecking and open-bill food handling. In the game the bird plants
   its feet, crouches, opens its lower bill and closes it at the sand.
@@ -134,26 +138,74 @@ head elevation `y` and horizontal velocities `vx`, `vz` in metres per second.
 Remove the same object on despawn. The most immediate threat can trigger
 escape while every remembered visitor affects the choice of refuge.
 
-## Two grackles
+## Five neighbors
 
-Add `?birds=2` to the island URL. Watch for a glance at a feeding neighbor,
-then approach one bird while the other has a clear view. A close witness may
-take off after a short delay. A more distant one may just look up. A bird
-behind cover can miss the cue. An ordinary departure does not spread alarm.
+Two males and three females start around the beach, both points and the
+lower trail. For a smaller comparison use `?birds=1` through `?birds=4`.
+A reset restores the same residents and their starting preferences.
 
-[Each bird](../src/grackle-social.js) has its own attention, hunger, memory
-and random streams. A visible find makes a patch more interesting. They
-share the food supply and reserve separate landing spots. Flight plans
-check simultaneous separation along both routes, assuming a grounded
-neighbor stays put. Both run on the same fixed clock. This mode models a
-pair of foragers and leaves flock hierarchies and vocal calls for later.
+[Each bird](../src/grackle-social.js) has its own appetite, boldness, tendency
+to seek company, observations and random streams. They deplete the same food.
+A visible find attracts interest, but even a hungry observer has to probe
+for itself. [Barbados experiments](https://faculty.knox.edu/jtemplet/caribgrackle_imitation97.pdf)
+found learning from other birds. The game models attention to the location
+of a find. It does not model learned techniques, family ties or dominance.
+
+Walk toward a bird while its neighbors watch. A close witness may follow
+a startled departure. Hearing an alarm through foliage can prompt a glance
+and a pause. Hearing alone never points to a concealed walker. A quiet
+neighbor may answer a contact call once. A perched male that has recently
+seen a nearby female may fan his tail while calling. The [calls](../src/grackle-voice.js)
+are synthesized approximations. Muting sound leaves the birds' hearing
+intact. Each proposed flight checks its path against the other four birds
+at the same times and reserves space to land. At dusk the group favors
+a stand of nearby palms and looks for separate grips.
+
+## Drinking and bathing
+
+Open `?start=grackles` to face the lower bends from the trail. Keep still
+and leave about eight metres of space. The birds choose when to visit.
+The [bank search](../src/grackle-stream.js) checks both sides
+between Z 7.5 and 15.9 m. A candidate needs a dry landing, clear steps
+and a wet cell at the bill. The [spring solver](../src/spring.js) supplies
+the current, waterline and fresh fraction. Reject a solid or nearly dry
+cell, speeds above 0.38 m/s and fresh fractions below 90%. The bird
+rechecks conditions while it visits. An approaching walker, an alarm
+or a surge can interrupt a visit. A wave washing over a feeding patch
+elsewhere still makes the bird retreat.
+
+- A thirsty bird walks about 21 cm into the shallows. With roughly 13 mm
+  over its feet it dips the bill and tips its head up two or three times.
+- A bath needs about 33 mm over the feet. Watch for two bouts of rocking
+  and quick wing flicks with a pause to look up. The eyelids cover the
+  eyes during a dunk. Each strong downstroke gives the water a small
+  impulse at the bird. Wet feathers darken, the bird shakes and it favors
+  a sheltered perch for preening. Wetness fades faster in flight and
+  during preening.
+- Visits compete with feeding, travel and avoiding danger. Thirst increases
+  faster in flight and around midday. The urge to bathe builds more slowly,
+  tapers near dusk and stops on the roost. The durations, distances, depth
+  and current limits are tuning choices for this island.
+
+[Morand-Ferron et al., pp. 343–344](https://biology.mcgill.ca/faculty/lefebvre/articles/Ferronetal_2006.pdf#page=4)
+mention drinking and bathing at puddles in Barbados. Their experiments
+studied theft of food dipped in water. [Stream edges](https://www.ornithology.org/birds-in-the-backyard/bird-baths)
+are a plausible extension for the game. [Stanford's account](https://web.stanford.edu/group/stanfordbirds/text/essays/Bathing_and_Dusting.html)
+describes the wading bath and drying sequence in songbirds. None of
+these sources establishes an hourly bathing schedule for Carib grackles.
+
+[Observations of Great-tailed Grackles in Panama](https://portal.amelica.org/ameli/journal/224/2243301004/html/)
+describe shared bathing puddles and frequent grooming after a bath. In the
+game a bird that sees a dip or wing flutter briefly favors that bend on
+its next water trip. It must still need water and find a separate safe
+approach. The memory and its duration are an extrapolation to this flock.
 
 ## Island day
 
 The species uses open habitats and forest edges by day and high communal
 roosts at night. See [UWI's species account](https://sta.uwi.edu/fst/lifesciences/sites/default/files/lifesciences/documents/ogatt/Quiscalus_lugubris%20-%20Carib%20Grackle.pdf)
 and the [field account](https://www.oiseaux.net/en/oiseaux/carib.grackle.html).
-The island starts with one male by default. These are approximate design bands around
+These are approximate design bands around
 the game's sunrise and sunset. They adjust preferences and available actions.
 No field data establish these precise times, feeding rates or distances.
 
@@ -240,9 +292,9 @@ tuning range for the existing Blender action.
 
 Wingbeat frequency, stride, escape distances and display timing are animation
 estimates. The bird can still intersect individual leaves, does not weigh down
-the frond and has no recorded calls.
+the frond and has no field-recorded calls.
 
-## Editing the wingbeat
+## Editing the wingbeat and bathing stroke
 
 The [Blender 4.3 tool](../tools/animation/grackle.py) builds a private take
 from the [current game mesh](../tools/animation/grackle-reference.mjs) and
@@ -259,9 +311,9 @@ blender -b --disable-autoexec --offline-mode "$studio/Grackle.blend" --python-ex
   -P tools/animation/grackle.py -- bake src/grackle-beat.js
 ```
 
-Edit the Wingbeat action between these commands. Use mirrored rotations on
-frames 1–24 and repeat frame 1 on frame 25. The bake validates the loop and
-stores one side in milliradians. Keep the editable take private. The
+Edit the Wingbeat and Bath actions between these commands. Use mirrored
+rotations on frames 1–24 and repeat frame 1 on frame 25. The bake validates
+both loops and stores one side in milliradians. Keep the editable take private. The
 [runtime sampler](../src/grackle-wings.js) interpolates the cycle and adds
 bank, braking, fold and display poses. Ordinary game builds use the checked-in
 track and need no Blender installation.
