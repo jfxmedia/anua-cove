@@ -742,15 +742,43 @@ try {
         const submerged = rock.visible && player.sunkStone?.y < swash.level(rock.position.x, rock.position.z, time + age)
         result.samples.push({ drawn: mesh.visible && mesh.material.visible && spray.visible, top, beads, submerged })
       }
+      // Follow the same throw past its apex and through re-entry.
+      // Keep the water clocks running between the two presentation poses.
+      let returning = 0, caps = 0
+      for (const age of [.405, .81]) {
+        while (elapsed < age) {
+          const dt = Math.min(1 / 60, age - elapsed)
+          elapsed += dt
+          player.projectile(dt, time + elapsed)
+          swash.creek.advance(time + elapsed, player)
+          water.jetFoam.step(time + elapsed, player, true)
+        }
+        frame(time + age)
+        await renderer.settle()
+        if (age === .405) {
+          const { position, flight } = spray.geometry.attributes
+          for (let j = 0; j < water.sprayCount; j++)
+            if (flight.getW(j) < 0 && flight.getY(j) < 0 &&
+              Math.hypot(position.getX(j) - 11.2, position.getZ(j) - 22.25) < .9) returning++
+          const { instanceCount, attributes: { parcel } } = water.jetFoam.suds.geometry
+          for (let j = 0; j < instanceCount; j++)
+            if (Math.hypot(parcel.getX(j) - 11.2, parcel.getZ(j) - 22.25) < .9) caps++
+        }
+      }
+      result.returning = returning
+      result.caps = caps
+      result.settled = !mesh.visible && !mesh.geometry.drawRange.count
       results.push(result)
     }
     return results
   })
-  for (const { contacts, samples } of entries) {
+  for (const { contacts, samples, returning, caps, settled } of entries) {
     assert.equal(contacts, 1)
+    assert(returning > 0 && settled, JSON.stringify(entries))
     assert(samples.every(s => s.drawn && s.submerged && s.top > .015 && s.top < .6 && s.beads > 0), JSON.stringify(entries))
     assert.notEqual(samples[0].top, samples[1].top)
   }
+  assert(entries.some(e => e.caps > 0), JSON.stringify(entries))
   assert.notEqual(entries[0].samples[0].top, entries[1].samples[0].top)
   console.log('Moving stone splashes', JSON.stringify(entries))
   assert.deepEqual(errors, [])

@@ -196,7 +196,10 @@ export function cascadeFoam(world, waterScene, params, creek) {
     // joins the film without entraining air or driving a pool jet.
     const fine = e.secondary
     const shelfHit = !poolHit && !obstacle
-    const yieldRate = fine ? 1520 * min(1, max(0, (normal - .52) / 1.5)) : shelfHit ? 290 : 205
+    // Stone entries carry the actual volume of a single bead or strip.
+    // Cascade particles each represent a much larger group of drops.
+    const yieldRate = fine ? (e.returning ? 69000 : 1520) * min(1, max(0, (normal - .52) / 1.5))
+      : shelfHit ? 290 : 205
     if (poolHit && (!fine || normal > .52)) jets.push(e)
     if (random() >= impulse * yieldRate || live.length >= capacity) return
     const a = 2 * Math.PI * random()
