@@ -1,3 +1,5 @@
+import { binary } from './pressure-binary.js'
+
 // Position Based Fluids (Macklin & Müller), in units of the support radius.
 // Each parcel carries volume, so equal and opposite impulses change the
 // smaller parcel's speed more. Only compression generates pressure.
@@ -7,7 +9,37 @@ const maxNeighbours = 40
 const search = supportRadius * 1.08 // include pairs approaching in the first projection
 const bin = (x, y, z) => (x & 31) | ((y & 31) << 5) | ((z & 31) << 10)
 
-export function createPressure(capacity = 3072) {
+// Build the graph directly in upload memory. If a readback misses its
+// deadline, project that same graph locally without another copy or scan.
+let module
+function pressureKernel(capacity) {
+  let api
+  try {
+    module ??= new WebAssembly.Module(Uint8Array.from(atob(binary), c => c.charCodeAt(0)))
+    api = new WebAssembly.Instance(module).exports
+  } catch {
+    return null
+  }
+  const { buffer } = api.memory
+  const input = new Float32Array(buffer, api.input.value, capacity * 8)
+  const neighbors = new Uint32Array(buffer, api.neighbors.value, capacity * (maxNeighbours + 1) + 2)
+  const result = new Float32Array(buffer, api.result.value, capacity * 4)
+  function prepare(count) {
+    if (!Number.isInteger(count) || count < 0 || count > capacity) throw new RangeError('Invalid parcel count')
+    api.prepare(count)
+  }
+  function solve() {
+    api.solve()
+    return result
+  }
+  return { capacity, input, neighbors, prepare, solve, get count() { return neighbors[0] } }
+}
+
+export function createPressure(capacity = 3072, native = true) {
+  if (native && capacity === 3072) {
+    const kernel = pressureKernel(capacity)
+    if (kernel) return kernel
+  }
   // xyz + volume (m³), velocity + spare. The packed graph and input also
   // go directly to WebGPU. Only solve() needs the CPU projection buffers.
   const input = new Float32Array(capacity * 8)
