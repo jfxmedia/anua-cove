@@ -90,7 +90,7 @@ test('film follows both rock meshes, splits into free drops and reaches new rece
   assert(flow.film.channels.every(c => !c.points.length && !c.pending))
 })
 
-test('subframe strips stay on their own facet and never bridge an opening to a detached bead', () => {
+test('subframe film stays on its facet, separate from free threads and beneath the curtain', () => {
   const flow = cascadeFlow(), skin = cascadeSkin()
   const { index, drawRange, attributes: { position, path, surfaceAxis } } = skin.geometry
   assert(index.array instanceof Uint16Array && position.count <= 65536)
@@ -99,21 +99,30 @@ test('subframe strips stay on their own facet and never bridge an opening to a d
     if (i % 5) continue
     skin.update((i + .82) / rate, flow, true)
     assert(drawRange.count <= index.count)
-    let film = 0, beads = 0
+    let film = 0, beads = 0, attached = 0, curtain = false
     for (let j = 0; j < drawRange.count; j += 3) {
       const a = index.getX(j)
+      if (path.getY(a) >= 0 && path.getY(a) < 2) curtain = true
       if (path.getY(a) >= 4) beads++
       if (path.getY(a) >= 0) continue
+      assert(!curtain)
       film++
+      if (path.getY(a) < -2.5) {
+        attached++
+        const labels = [a, index.getX(j + 1), index.getX(j + 2)].map(v => path.getY(v))
+        assert.equal(new Set(labels).size, 3, 'each sparse triangle has three distinct wireframe corners')
+      }
       for (let k = 0; k < 3; k++) {
         const b = index.getX(j + k)
-        assert(path.getY(b) < 0 && path.getY(b) >= -2)
+        const tag = path.getY(b)
+        assert((tag <= -1 && tag >= -2) || (Number.isInteger(tag) && tag <= -3 && tag >= -5))
+        assert.equal(tag < -2.5, path.getY(a) < -2.5)
         assert(Math.hypot(surfaceAxis.getX(b), surfaceAxis.getY(b), surfaceAxis.getZ(b)) > .9)
         const span = Math.hypot(position.getX(a) - position.getX(b),
           position.getY(a) - position.getY(b), position.getZ(a) - position.getZ(b))
         assert(span < .12)
       }
     }
-    assert(film > 1000 && beads > 1000)
+    assert(curtain && attached > 1000 && film > attached && beads > 1000)
   }
 })

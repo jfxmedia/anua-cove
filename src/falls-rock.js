@@ -131,8 +131,11 @@ export function ledgeFront(stage, z) {
   return x
 }
 
-export function ledgeHeight(stage, x, z) {
+// The film mesh also needs the supporting block. The collision queries
+// use the same envelope without requesting a material boundary.
+export function ledgeHeight(stage, x, z, support) {
   let y = -Infinity, nearest = Infinity, lip = .5
+  if (support) support.block = null
   for (const b of candidates(stage, z)) {
     if (abs(z - b.center) > b.width) continue
     sample(b, z, s)
@@ -140,7 +143,11 @@ export function ledgeHeight(stage, x, z) {
       nearest = s.x
       lip = s.y
     }
-    if (x >= s.x - 1e-6 && x <= s.back) y = max(y, crown(s, x))
+    if (x >= s.x - 1e-6 && x <= s.back) {
+      const top = crown(s, x)
+      if (support && top > y) support.block = b
+      y = max(y, top)
+    }
   }
   return y === -Infinity ? lip : y
 }
@@ -161,8 +168,9 @@ function wallPoint(left, right, f, depth, y) {
     : (rightTop.x - rightLo.x) / (rightTop.y - rightLo.y))
 }
 
-export function ledgeWall(stage, y, z) {
+export function ledgeWall(stage, y, z, support) {
   let x = Infinity, closest = Infinity, lip = 15.5
+  if (support) support.block = null
   for (const b of candidates(stage, z)) {
     if (abs(z - b.center) > b.width) continue
     const u = coordinate(b, z), i = min(b.count - 1, floor(u)), f = u - i
@@ -173,7 +181,11 @@ export function ledgeWall(stage, y, z) {
         closest = abs(y - top)
         lip = a.x + f * (c.x - a.x)
       }
-    } else x = min(x, wallPoint(a.wall, c.wall, f, (top - y) / (top - b.base), y))
+    } else {
+      const front = wallPoint(a.wall, c.wall, f, (top - y) / (top - b.base), y)
+      if (support && front < x) support.block = b
+      x = min(x, front)
+    }
   }
   return x === Infinity ? lip : x
 }
