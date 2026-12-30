@@ -95,6 +95,7 @@ const finish = `
 uniform sampler2D source,exposureMap,smallHalo,wideHalo;
 uniform vec2 texelStep,displayStep;
 uniform float sharpen,sharpness;
+uniform bool temporal;
 varying vec2 coord;
 vec3 srgb(vec3 c){
  return mix(c*12.92,1.055*pow(max(vec3(0.),c),vec3(1./2.4))-.055,step(.0031308,c));
@@ -105,8 +106,7 @@ vec3 srgb(vec3 c){
 #ifdef SPATIAL_UPSCALE
 ${spatialUpscale}
 #endif
-vec3 reconstruct(){
- vec3 c=texture2D(source,coord).rgb;
+vec3 reconstruct(vec3 c){
  if(sharpen<=0.)return c;
  #ifdef SPATIAL_UPSCALE
   return spatialReconstruct(c);
@@ -125,8 +125,15 @@ vec3 reconstruct(){
 // User sharpness is separate from the built-in low-resolution lift.
 // Work in linear light, one display pixel from the centre, and never
 // feed this correction back into the meter, bloom or temporal history.
-vec3 displayDetail(vec3 c){
+vec3 displayDetail(vec3 c,float flags){
  if(sharpness<=0.)return c;
+ // The temporal image is sampled at display texel centres. Skip four
+ // neighbours on silhouettes, spray, rejected foam and partial leaves.
+ if(temporal){
+   int code=int(flags*255.+.5);
+   int surface=code&15;
+   if(surface==0||surface==4||(code&64)!=0)return c;
+ }
  vec2 dx=vec2(displayStep.x,0.),dy=vec2(0.,displayStep.y);
  vec3 w=readLight(textureLod(source,coord-dx,0.).rgb);
  vec3 e=readLight(textureLod(source,coord+dx,0.).rgb);
@@ -142,7 +149,8 @@ vec3 displayDetail(vec3 c){
  return clamp(c*(1.+gain*clamp(detail,-.12,.12)),lo,hi);
 }
 void main(){
- vec3 c=displayDetail(readLight(reconstruct()));
+ vec4 tap=texture2D(source,coord);
+ vec3 c=displayDetail(readLight(reconstruct(tap.rgb)),tap.a);
  float stops=dot(texture2D(exposureMap,vec2(.5)).rg,vec2(5.,5./255.))-1.;
  vec3 tight=readLight(texture2D(smallHalo,coord).rgb);
  vec3 wide=readLight(texture2D(wideHalo,coord).rgb);
@@ -204,6 +212,7 @@ export function exposure(compact, darkness = uniform(0), projection = null, spat
     displayStep: uniform(new T.Vector2()),
     sharpen: uniform(0),
     sharpness: uniform(0),
+    temporal: uniform(false),
     source: uniform(composite.texture),
     exposureMap: uniform(old.texture),
     smallHalo: uniform(targets[1].out.texture),
@@ -302,11 +311,13 @@ export function exposure(compact, darkness = uniform(0), projection = null, spat
       // Meter and spread still read the scene. The reconstruction is at
       // display resolution and already filtered, so skip the low-res lift.
       const sharpen = screen.sharpen.value
+      screen.temporal.value = true
       screen.source.value = reconstructed
       screen.sharpen.value = 0
       try {
         develop(renderer, null)
       } finally {
+        screen.temporal.value = false
         screen.source.value = composite.texture
         screen.sharpen.value = sharpen
       }

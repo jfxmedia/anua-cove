@@ -1,3 +1,4 @@
+import { autoTrace } from './auto-trace.js'
 import { settingsTabs } from './settings-tabs.js'
 import { stopsFor, stopSeconds, settle, islandRun, islandStep, finishStop, compareIsland, plotFrames } from './island-test.js'
 import { fallsView } from './jungle-creek.js'
@@ -179,8 +180,15 @@ async function main() {
   })
   const frames = [],
     opening = openingFrames()
-  const scale = autoResolution()
+  const scale = autoResolution(), trace = autoTrace()
+  const autoDetails = document.createElement('small')
+  autoDetails.id = 'autoStats'
+  $('rates').after(autoDetails)
   let autoTimer
+  function pauseAuto() {
+    scale.pause()
+    trace.reset()
+  }
   function prepareBasins() {
     const { swash } = view
     if (swash.parallel?.pipeline && !swash.pool.trails.enabled && params.get('basinWorker') !== '0')
@@ -234,7 +242,7 @@ async function main() {
     if (benchmark) endTest(false)
     if (flight) flight.dirty = true
     applyProfile()
-    scale.pause()
+    pauseAuto()
     if (!saveReconstructionProfile(storage, profile.value) && !params.has('verify'))
       note('Reconstruction set for this visit')
   }
@@ -246,7 +254,7 @@ async function main() {
     if (benchmark) endTest(false)
     applySharpness()
     applyTracking()
-    scale.pause()
+    pauseAuto()
     if (!saveReconstruction(storage, sharpness.valueAsNumber, tracking.checked) && !params.has('verify'))
       note('Image settings set for this visit')
   }
@@ -274,7 +282,7 @@ async function main() {
   view.setAdaptiveReflections(reflections.value === 'adaptive')
   reflections.onchange = () => {
     if (benchmark) endTest(false)
-    scale.pause()
+    pauseAuto()
     view.setAdaptiveReflections(reflections.value === 'adaptive')
     showPreset()
     if (!saveReflections(storage, reflections.value) && !params.has('verify'))
@@ -358,6 +366,9 @@ async function main() {
       const ceiling = fullAuto ? 'full' : readEffects(null, touch)
       const preset = effects.value === 'auto' ? ceiling : null
       scale.reset(preset, resolutionMode === 'auto', 1000 / targetFps, upscale.value === 'automatic')
+      trace.reset()
+      autoDetails.hidden = !preset && resolutionMode !== 'auto'
+      autoDetails.textContent = trace.label
       autoTimer?.dispose()
       autoTimer = preset || resolutionMode === 'auto' ? renderer.timing() : null
     }
@@ -496,6 +507,7 @@ async function main() {
     lockOff()
     close()
     body.classList.add('menu')
+    autoDetails.textContent = trace.label
     $('panel').hidden = false
     $('playPage').scrollTop = 0
     $('settings').setAttribute('aria-expanded', 'true')
@@ -950,6 +962,7 @@ async function main() {
   $('pin').onchange = (e) => showMetrics(e.target.checked)
   document.addEventListener('visibilitychange', () => {
     view.resetHistory()
+    pauseAuto()
     last = 0
     frames.length = 0
     if (document.hidden && benchmark) endTest(false)
@@ -1001,15 +1014,18 @@ async function main() {
     let autoSample
     if (resolutionMode === 'auto' || effects.value === 'auto') {
       // Walk measurements and study captures keep their starting resolution.
-      if (!ready || benchmark || flight || loaded.study.running || document.hidden) scale.pause()
+      if (!ready || benchmark || flight || loaded.study.running || document.hidden) pauseAuto()
       else {
+        trace.frame(ms)
         const before = scale.effects
         const next = scale.sample(ms, percent)
         if (next !== percent || before !== scale.effects) {
+          trace.change(percent, next, before, scale.effects)
           percent = next
           resize(true)
         }
         autoSample = scale.profile(autoTimer, now / 1000)
+        if (autoSample) trace.gpu(autoSample)
       }
     }
     if (flight) {
@@ -1036,7 +1052,10 @@ async function main() {
           if (prepared) prepared.hud = true
           $('numbers').textContent = rate + ' · peak ' + Math.round(Math.max(...frames)) + ' ms'
         }
-        if (!$('panel').hidden) $('rates').textContent = rate
+        if (!$('panel').hidden) {
+          $('rates').textContent = rate
+          if (!autoDetails.hidden && autoDetails.textContent !== trace.label) autoDetails.textContent = trace.label
+        }
       }
       frames.length = 0
       sampled = now

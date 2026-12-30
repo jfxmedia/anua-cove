@@ -8,8 +8,8 @@ import { createInterface } from 'node:readline'
 import { pathToFileURL } from 'node:url'
 
 const unit = (v) => v >= 0 && v <= 1
-const tags = [1, 2, 3, 5, 6, 7]
-const group = (s) => ({ 5: 'foliage', 6: 'water', 7: 'bed' })[s[14]] ?? 'rigid'
+const tags = [1, 2, 3, 5, 6, 7, 8]
+const group = (s) => ({ 5: 'foliage', 6: 'water', 7: 'bed', 8: 'foam' })[s[14]] ?? 'rigid'
 
 function valid(s) {
   return Array.isArray(s) && s.length === 16 && s.every(Number.isFinite) &&
@@ -75,7 +75,7 @@ const version = 'cove-history-v1'
 function features(s) {
   return [
     s[9], Math.min(1, s[10] * 8), Math.min(1, s[11] / 16), Math.min(1, s[12] * 4),
-    s[13], s[15], +(s[14] === 5), s[14] === 7 ? -1 : +(s[14] === 6),
+    s[13], s[15], +(s[14] === 5), s[14] === 7 ? -1 : s[14] === 8 ? .5 : +(s[14] === 6),
     (s[0] + s[1] + s[2]) / 3, (s[3] + s[4] + s[5] - s[0] - s[1] - s[2]) / 3, 1,
   ]
 }

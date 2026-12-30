@@ -147,7 +147,7 @@ try {
   }
   function report(motion, { tags, reuse, moved, leafEdges, edgeReuse }) {
     console.log(JSON.stringify({ motion, tags, reuse, moved, leafEdges, edgeReuse }))
-    for (const counts of [tags, reuse, moved]) assert.equal(counts.length, 8)
+    for (const counts of [tags, reuse, moved]) assert.equal(counts.length, 9)
     assert.equal(tags.reduce((sum, n) => sum + n, 0), output[0] * output[1])
     assert.equal(reuse[4], 0, 'reactive surfaces must use current samples')
     assert.equal(moved[7], 0, 'static bed followed the moving water')
@@ -179,10 +179,16 @@ try {
   assert.deepEqual(first.input, output.map((n) => Math.round(n * 0.75)))
   assert(first.reuse.every((n) => n === 0))
   assert(move.reuse[1] > 50 && move.reuse[2] > 5, 'missing terrain or hull history in motion')
-  assert(move.tags[4] + move.tags[6] + move.tags[7] > 50, 'missing water coverage')
+  assert(move.tags[4] + move.tags[6] + move.tags[7] + move.tags[8] > 50, 'missing water coverage')
   assert(move.moved[6] + hold.moved[6] > 0, 'no water motion distinct from camera motion')
   assert(move.tags[6] + hold.tags[6] > 0 && move.reuse[6] + hold.reuse[6] > 0, 'no water history')
 
+  // Effects-only changes must retain depth and coverage at a fixed input.
+  const effects = page.locator('#effectScale')
+  await effects.selectOption(pc ? 'balanced' : 'full')
+  const changed = await step(turn)
+  assert(changed.reuse[1] > 0, 'secondary effect resize discarded the terrain history')
+  await effects.selectOption('auto')
   assert.equal(first.profile, 'advanced')
   assert.equal(first.phases, 14)
   await profile.selectOption('linear')
@@ -207,7 +213,7 @@ try {
   const off = await step(turn)
   report('tracking off', off)
   assert.equal(await tracking.isChecked(), false)
-  assert.equal(off.tags[5] + off.tags[6] + off.tags[7], 0)
+  assert.equal(off.tags[5] + off.tags[6] + off.tags[7] + off.tags[8], 0)
   assert(off.tags[4] > 50 && off.reuse.every(n => n === 0), 'tracking switch retained history')
   await tracking.evaluate(input => input.click())
   const on = await step(turn)
@@ -267,6 +273,46 @@ try {
     wind += gust.moved[5]
   }
   assert(wind > 0, 'no leaf motion distinct from camera motion')
+  if (pc) {
+    // Warm the swash before following one stone through the retreat.
+    // A clock jump alone would start with an empty surface film.
+    await page.evaluate(() => {
+      const effects = document.getElementById('waterParticleEffects')
+      if (!effects.checked) effects.click()
+      const { view, player } = anua
+      Object.assign(player, { x: -4.655, y: .955, z: -.425, yaw: -.65, heading: -.65, pitch: -.96 })
+      for (let j = 0; j < 57; j++) {
+        const time = 1.3 + j / 30
+        view.swash.update(time, 12, player)
+        view.water.step(time, player)
+      }
+    })
+    let movingFilm = 0, retainedFilm = 0
+    for (let j = 0; j < 7; j++) {
+      const frame = await page.evaluate(async t => {
+        const { view, player, renderer } = anua
+        view.render(player, t, 12, null)
+        await renderer.settle()
+        return view.reconstruction.inspect()
+      }, 3.2 + j / 20)
+      report('stone ' + j, frame)
+      movingFilm += frame.moved[8]
+      retainedFilm += frame.reuse[8]
+      assert.deepEqual(errors, [])
+    }
+    assert(movingFilm > 0 && retainedFilm > 0, 'no stable exposed foam in the warmed retreat')
+  } else {
+    // Exercise opposing sheet motion in a near view and a turn through
+    // the wash. Only an opaque, stable water draw may reuse class 8.
+    const beach = [-5.83, 2.27, -.888, -.99]
+    const wash = [-8.1, -4.3, 1.12, -.48]
+    for (const [pose, time] of [[beach, 2.22], [wash, 8.5], [[-4.85,-5.4,2.55,-.72],10.91]]) {
+      t = time
+      const cut = await step(pose)
+      assert(cut.reuse.every(n => n === 0))
+      for (let j = 0; j < 2; ++j) report('wash ' + time, await step(pose))
+    }
+  }
   await setSharpness(0)
   await mode.selectOption('quality')
   await mode.selectOption('custom')

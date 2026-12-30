@@ -14,6 +14,15 @@ import { hingeGLSL } from './brush.js'
 import { materialLightGLSL } from './contact-light.js'
 import { reflectionGLSL } from './reflection.js'
 import { probeVertex } from './irradiance.js'
+
+// Correct half the mip distance to the display footprint. A full correction
+// can alias where history is rejected. Cap the shift at half a mip even if
+// automatic resolution falls below half scale.
+export function materialFootprint(width, height, outputWidth, outputHeight, temporal) {
+  if (!temporal || width <= 0 || height <= 0 || width >= outputWidth || height >= outputHeight) return 1
+  return Math.sqrt(Math.max(.5, width / outputWidth, height / outputHeight))
+}
+
 const rangeFade = 'defined(RANGE_FADE) && (!defined(SUN_PASS) || defined(FOLIAGE))'
 // A moving shadow camera snaps by whole texels. Pin the dither to
 // resting geometry so the same leaf keeps its pattern during a run.
@@ -328,6 +337,16 @@ uniform sampler2D intertidal;
 #ifdef SCAN_BARK
 uniform sampler2D barkDetail;
 #endif
+#if defined(GROUND) || defined(STONE) || defined(PEBBLE) || defined(TUFA) || defined(TILED_BARK) || defined(SCAN_BARK) || (defined(LEAF_MASK) && !defined(BLADE))
+uniform float detailFootprint;
+float pigmentWidth(){return reflected?1.:detailFootprint;}
+#endif
+#if defined(STONE) || defined(PEBBLE) || defined(TUFA) || defined(SCAN_BARK)
+vec4 finePigment(vec2 uv){
+ float width=pigmentWidth();
+ return textureGrad(albedo,uv,dFdx(uv)*width,dFdy(uv)*width);
+}
+#endif
 ${groundHelpers}
 vec3 perturb(vec3 n,vec2 uv,vec3 map){
  vec3 dx=dFdx(pos),dy=dFdy(pos);
@@ -405,8 +424,8 @@ ${groundShader}
    vec2 faceUV=origin+tile.zy*.222;
    vec2 topUV=origin+tile.xz*.222;
    vec2 sideUV=origin+tile.xy*.222;
-   vec3 scan=weight.x*texture2D(albedo,faceUV).rgb+weight.y*texture2D(albedo,topUV).rgb+
-             weight.z*texture2D(albedo,sideUV).rgb;
+   vec3 scan=weight.x*finePigment(faceUV).rgb+weight.y*finePigment(topUV).rgb+
+             weight.z*finePigment(sideUV).rgb;
    float relief=dot(weight,vec3(texture2D(normalTex,faceUV).a,
                                 texture2D(normalTex,topUV).a,
                                 texture2D(normalTex,sideUV).a));
@@ -485,17 +504,25 @@ ${groundShader}
     float patchMix=smoothstep(.43,.59,field.r+.23*(detail-.5)+.16*(field.g-.33));
     vec2 offset=vec2(.473,.317);
     vec2 barkTap=barkUV+step(1.,patchMix)*offset;
-    vec4 tex=textureGrad(albedo,barkTap,dx,dy);
+    float pigmentScale=pigmentWidth();
+    vec2 colorDx=dx*pigmentScale,colorDy=dy*pigmentScale;
+    vec4 tex=textureGrad(albedo,barkTap,colorDx,colorDy);
     vec4 sampleN=textureGrad(normalTex,barkTap,dx,dy);
     if(patchMix>0. && patchMix<1.){
      vec4 otherN=textureGrad(normalTex,barkUV+offset,dx,dy);
      patchMix=sat(patchMix+3.2*patchMix*(1.-patchMix)*(otherN.a-sampleN.a));
-     tex=mix(tex,textureGrad(albedo,barkUV+offset,dx,dy),patchMix);
+     tex=mix(tex,textureGrad(albedo,barkUV+offset,colorDx,colorDy),patchMix);
      sampleN=mix(sampleN,otherN,patchMix);
     }
+   #elif defined(STONE) || defined(PEBBLE) || defined(SCAN_BARK)
+    vec4 tex=finePigment(coord);
    #else
     vec4 tex=texture2D(albedo,coord);
    #endif
+  #endif
+  #if defined(FOLIAGE) && defined(LEAF_MASK) && !defined(BLADE)
+   // Preserve the full quad derivatives before the alpha test.
+   vec2 leafDx=dFdx(coord),leafDy=dFdy(coord);
   #endif
   #if defined(FOLIAGE) || defined(SWARD)
    #ifdef BLADE
@@ -554,7 +581,14 @@ ${groundShader}
   #endif
   float cavity=.5;
   #ifdef NORMAL_MAP
-   #ifndef TILED_BARK
+   #if defined(FOLIAGE) && defined(LEAF_MASK) && !defined(BLADE)
+    // Tissue shares a sample with the normal. Recover only a quarter of
+    // the colour correction in slow, opaque interiors. Leave the cutout,
+    // fast flutter, unsupported bends and glossy dew at the original LOD.
+    float slow=step(.999,leafDrift.z)*(1.-smoothstep(.04,1.,dot(leafDrift.xy,leafDrift.xy)));
+    float veins=mix(1.,pigmentWidth(),.25*slow*smoothstep(.72,.96,tex.a));
+    vec4 sampleN=textureGrad(normalTex,coord,leafDx*veins,leafDy*veins);
+   #elif !defined(TILED_BARK)
     vec4 sampleN=texture2D(normalTex,coord);
    #endif
    vec3 bump=sampleN.rgb*2.-1.;

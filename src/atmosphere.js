@@ -27,6 +27,7 @@ export function atmosphere(sky) {
     humidity: uniform(0),
     warm: uniform(0),
     reflected: uniform(false),
+    detailFootprint: uniform(1),
     reducedEffects: uniform(false),
     shadowTex: uniform(null),
     movingTex: uniform(null),

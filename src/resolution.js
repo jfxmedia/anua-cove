@@ -214,21 +214,27 @@ export function autoResolution() {
     const mean = elapsed / count
     const slow = mean > budget * 1.11 && late > count / 4
     const index = steps.indexOf(percent)
-    const times = gpu.map((s) => s.totalMs).filter((t) => t > 0 && Number.isFinite(t))
+    const times = gpu.filter((s) => s.totalMs > 0 && Number.isFinite(s.totalMs))
     gpu.length = 0
     // A single timestamp might cover an atypical mirror refresh. Use the
     // median of at least three completed samples or fall back to cadence.
-    const gpuMs = times.length >= 3 ? times.sort((a, b) => a - b)[times.length >> 1] : null
-    const ratio = index > 0 ? steps[index - 1] / percent : 1
+    const median = times.length >= 3 ? times.sort((a, b) => a.totalMs - b.totalMs)[times.length >> 1] : null
+    const gpuMs = median?.totalMs ?? null
+    // Recovery probes used to scale even display-sized work by the scene
+    // pixel ratio. Keep the measured reconstruction dispatch in the budget
+    // once, at its current cost. It is already included in the GPU total.
+    const resolve = median?.values?.reconstruction
+    const fixed = resolve > 0 && resolve < gpuMs ? resolve : 0
+    const projected = pct => fixed + (gpuMs - fixed) * (pct / percent) ** 2
     const room =
       gpuMs === null
         ? mean < budget * 0.78
-        : mean <= budget * 1.05 && gpuMs * ratio * ratio < budget * 0.75
+        : mean <= budget * 1.05 && projected(steps[index - 1] ?? percent) < budget * 0.75
     fastWindows = room && late < count / 10 ? fastWindows + 1 : 0
     // Chrome may cap presentation at 60 Hz without exposing GPU timestamps.
     // Probe a higher temporal scale after sustained on-time frames, backing
     // off for another twelve windows after any reduction to avoid oscillation.
-    const capped = steps === temporalSteps && gpuMs === null && index > 0 &&
+    const capped = steps === temporalSteps && gpuMs === null && (index > 0 || quality < ceiling) &&
       mean <= budget * 1.03 && late < count / 10 && !recoveryDelay
     cappedWindows = capped ? cappedWindows + 1 : 0
     if (recoveryDelay) recoveryDelay--
@@ -281,6 +287,9 @@ export function autoResolution() {
         // down needlessly blurs secondary detail without improving cadence.
         if (slow) trial = { kind: 'effects', percent, quality, mean, misses: 0 }
         quality--
+        // Also allow capped displays to recover effects once the scene
+        // has reached its ceiling. Delay that probe after a recent cut.
+        if (steps === temporalSteps) recoveryDelay = 12
         pause()
         return percent
       }
@@ -304,7 +313,7 @@ export function autoResolution() {
       if (!effectsOnly && index > 0) {
         // Bypass the intermediate allocation if Balanced already fits.
         const skip = steps === temporalSteps && percent === 50 &&
-          gpuMs !== null && gpuMs * (67 / 50) ** 2 < budget * .75
+          gpuMs !== null && projected(67) < budget * .75
         next = steps[index - (skip ? 2 : 1)]
       } else if (quality < ceiling) {
         quality++

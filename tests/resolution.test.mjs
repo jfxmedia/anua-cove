@@ -437,3 +437,41 @@ test('Automatic absorbs a modest miss at 60% and keeps output pixels on both dev
     }
   }
 })
+
+test('Automatic restores secondary detail on capped displays even at maximum scene size', () => {
+  for (const budget of [1000 / 30, 1000 / 60]) {
+    const scale = autoResolution()
+    scale.reset('balanced', true, budget, true)
+    const run = (seconds, interval) => {
+      for (let t = 0; t < seconds * 1000; t += interval) assert.equal(scale.sample(interval, 85), 85)
+    }
+    run(2, budget * 1.2)
+    assert.equal(scale.effects, 'economy')
+    run(16, budget)
+    assert.equal(scale.effects, 'economy', 'avoid probing too soon after the cut')
+    run(11, budget)
+    assert.equal(scale.effects, 'balanced')
+    run(20, budget)
+    assert.equal(scale.effects, 'balanced', 'respect the device ceiling')
+  }
+})
+
+test('Automatic projects display-size reconstruction cost once when probing a higher scale', () => {
+  for (const budget of [1000 / 30, 1000 / 60]) {
+    function recover(portion) {
+      const scale = autoResolution()
+      let percent = 50
+      const timer = { sample: () => ({ totalMs: budget * .46, values: { reconstruction: budget * portion } }) }
+      scale.reset(null, true, budget, true)
+      for (let t = 0; t < 6000; t += budget) {
+        percent = scale.sample(budget, percent)
+        scale.profile(timer, t / 1000)
+      }
+      return percent
+    }
+    assert.equal(recover(.12), 67)
+    assert.equal(recover(0), 60)
+    assert.equal(recover(NaN), 60)
+    assert.equal(recover(.5), 60, 'invalid timing exceeding the total')
+  }
+})

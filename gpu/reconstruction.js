@@ -1,7 +1,7 @@
 // Object-aware temporal reconstruction. No additional geometry draws,
 // no separately materialized motion field, and no readback during play.
 import { Matrix4, Vector3, Quaternion, Texture, DepthTexture, UnsignedIntType } from 'three'
-import { leafDriftWGSL } from '../src/surface-motion.js'
+import { leafDriftWGSL, foamDriftWGSL } from '../src/surface-motion.js'
 import { motionTag, rigidReprojection } from './motion-inputs.js'
 import { reconstructionFilterWGSL } from './reconstruction-filter.js'
 
@@ -47,6 +47,7 @@ struct Frame {
 
 ${reconstructionFilterWGSL}
 ${leafDriftWGSL}
+${foamDriftWGSL}
 // Keep temporal variance and rejection tests in the bounded encoding.
 // Only the optional light integration path unpacks scene radiance.
 fn light(c:vec3f)->vec3f {
@@ -63,44 +64,49 @@ fn viewDepth(d:f32)->f32 {
   return f.policy.x*f.policy.y/(f.policy.y+d*(f.policy.x-f.policy.y));
 }
 fn packDepth(z:f32,tag:u32)->u32 {
-  return (bitcast<u32>(z)&0xfffffff8u)|tag;
+  return (bitcast<u32>(z)&0xfffffff0u)|tag;
 }
-fn decodedZ(m:u32)->f32 {return bitcast<f32>(m&0xfffffff8u);}
+fn decodedZ(m:u32)->f32 {return bitcast<f32>(m&0xfffffff0u);}
 fn inside(uv:vec2f)->bool {
   return all(uv>=vec2f(0.))&&all(uv<vec2f(1.));
 }
 // 1..3 are rigid, 4 is reactive, 5 is a wind-animated leaf and 6 is
 // moving water. 7 follows a visible static bed through shallow water.
-// The last visible sea draw must be the surface itself.
-// Particles can change alpha, but cannot forge the stencil of that draw.
+// 8 is slowly drifting surface foam. Keep the motion code in the high
+// bits in registers, so the chosen tap needs no second material lookup.
+// Only the actual sea surface can supply a code, never a spray overlay.
 fn surface(p:vec2i, a:f32)->u32 {
   if(a>0.) {
-    if(f.tracking.x>0. && a<226.5/255. && textureLoad(seaTags,p,0).x==6u){
-      if(a<225.5/255.){return 6u;}
-      if(advanced()&&textureLoad(tags,p,0).x==1u){return 7u;}
+    if(f.tracking.x>0. && a<251.5/255. && textureLoad(seaTags,p,0).x==6u){
+      let code=u32(round(a*255.));
+      if(code<226u){return 6u|(code<<8u);}
+      if(advanced()){
+        if(code>226u){return 8u|(code<<8u);}
+        if(textureLoad(tags,p,0).x==1u){return 7u;}
+      }
     }
     return 4u;
   }
   let id=textureLoad(tags,p,0).x;
   if(id==5u) {
-    let v=textureLoad(scenery,p,0).a;
-    if(v<215.5/255.||v>254.5/255.){return 0u;}
+    let v=u32(round(textureLoad(scenery,p,0).a*255.));
+    if(v<216u||v>254u){return 0u;}
+    return 5u|(v<<8u);
   }
   return id;
 }
 fn surfaceZ(p:vec2i,id:u32)->f32 {
-  if(id==6u){return textureLoad(seaDepth,p,0);}
+  if(id==6u||id==8u){return textureLoad(seaDepth,p,0);}
   return textureLoad(depth,p,0);
 }
-fn drift(p:vec2i,id:u32)->vec2f {
+fn drift(code:u32,id:u32)->vec2f {
+  if(id==8u){return foamDrift(code);}
   if(id==6u) {
-    let k=u32(round(textureLoad(source,p,0).a*255.))-1u;
+    let k=code-1u;
     let q=vec2f(f32(k%15u),f32(k/15u))-7.;
     return q*abs(q)*.1;
   }
-  if(id==5u) {
-    return leafDrift(u32(round(textureLoad(scenery,p,0).a*255.)));
-  }
+  if(id==5u){return leafDrift(code);}
   return vec2f(0.);
 }
 // Interpolate in display space without letting a previously visible frond,
@@ -110,7 +116,7 @@ fn previousTap(p:vec2i, tag:u32)->vec4f {
   let t=textureLoad(pastColor,p,0);
   let code=u32(round(t.a*255.));
   // Never smear partially covered leaves into a solid surface or vice versa.
-  if((code&39u)!=tag){return vec4f(0.);}
+  if((code&79u)!=tag){return vec4f(0.);}
   if(linearLight()){return vec4f(light(t.rgb),1.);}
   return vec4f(t.rgb,1.);
 }
@@ -132,16 +138,6 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
   let dim=textureDimensions(source);
   let r=vec2f(dim);
   let edge=vec2i(dim)-1;
-  // Every input texel has exactly one writer (output >= input in both axes).
-  // The second history is compact at input resolution rather than a full
-  // RGBA16 motion image. Both outputs share the same dispatch.
-  if(all(gid.xy<dim)) {
-    let tag=surface(at,textureLoad(source,at,0).a);
-    let d=surfaceZ(at,tag);
-    let safe=tag>0u&&tag!=4u&&d<1.;
-    textureStore(metadata,at,vec4u(select(0u,packDepth(viewDepth(d),tag),safe),0,0,0));
-  }
-
   let uv=(vec2f(at)+.5)/vec2f(size);
   let px=(uv+f.jitter.xy)*r-.5;
   let a=vec2i(floor(px));
@@ -161,7 +157,15 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
   }else{
     c=reconstructionFilter(c00.rgb,c10.rgb,c01.rgb,c11.rgb,frac,scale);
   }
-  let ids=vec4u(surface(p00,c00.a),surface(p10,c10.a),surface(p01,c01.a),surface(p11,c11.a));
+  let codes=vec4u(surface(p00,c00.a),surface(p10,c10.a),surface(p01,c01.a),surface(p11,c11.a));
+  let ids=codes&vec4u(15u);
+  // Assign each input texel to the first display pixel that lands on it
+  // before jitter. The step never exceeds 1, and subpixel jitter keeps
+  // this owner inside the four taps, including the clamped image edges.
+  let cell=floor(uv*r);
+  let prior=floor((vec2f(at)-.5)/vec2f(size)*r);
+  let owns=all(prior<cell);
+  let tap=u32(cell.x>f32(a.x))+2u*u32(cell.y>f32(a.y));
   let p=clamp(vec2i(floor(px+.5)),vec2i(0),edge);
   let center=u32(frac.x>=.5)+2u*u32(frac.y>=.5);
   var tag=ids[center];
@@ -172,10 +176,25 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
   let matchLeaf=ids==vec4u(5u);
   let taps=vec4f(1.-frac.x,frac.x,1.-frac.x,frac.x)*vec4f(1.-frac.y,1.-frac.y,frac.y,frac.y);
   let coverage=dot(select(vec4f(0.),taps,matchLeaf),vec4f(1.));
-  let partial=advanced()&&tag==5u&&!all(matchLeaf)&&coverage>.68&&
+  let solid=all(ids==vec4u(tag));
+  let partial=advanced()&&tag==5u&&!solid&&coverage>.54&&
               !any(ids==vec4u(4u))&&all(ids<=vec4u(5u));
-  if(tag>0u&&tag!=4u&&(all(ids==vec4u(tag))||partial)) {
-    var depths=vec4f(surfaceZ(p00,tag),surfaceZ(p10,tag),surfaceZ(p01,tag),surfaceZ(p11,tag));
+  let eligible=tag>0u&&tag!=4u&&(solid||partial);
+  var depths=vec4f(1.);
+  if(eligible){
+    depths=vec4f(surfaceZ(p00,tag),surfaceZ(p10,tag),surfaceZ(p01,tag),surfaceZ(p11,tag));
+  }
+  if(owns){
+    let id=ids[tap];
+    var packed=0u;
+    if(id>0u&&id!=4u){
+      var z=depths[tap];
+      if(!eligible){z=surfaceZ(vec2i(cell),id);}
+      if(z<1.){packed=packDepth(viewDepth(z),id);}
+    }
+    textureStore(metadata,vec2i(cell),vec4u(packed,0,0,0));
+  }
+  if(eligible){
     if(partial){depths=select(vec4f(depths[center]),depths,matchLeaf);}
     let z0=viewDepth(min(min(depths.x,depths.y),min(depths.z,depths.w)));
     let z1=viewDepth(max(max(depths.x,depths.y),max(depths.z,depths.w)));
@@ -188,7 +207,7 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
       let world=h/h.w;
       var old=f.oldVP*world;
       if(tag==2u){old=f.oldHull*world;}else if(tag==3u){old=f.oldStone*world;}
-      let deltaPx=drift(p,tag);
+      let deltaPx=drift(codes[center]>>8u,tag);
       moved=any(abs(deltaPx)>vec2f(.001));
       let prevUV=.5+.5*old.xy/max(old.w,1e-8)+uv-(s-f.jitter.xy)+deltaPx/r;
       // Color history is in unjittered output coordinates. Depth history is
@@ -197,8 +216,8 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
       if(old.w>0.&&abs(old.z)<=old.w&&inside(prevUV)&&inside(prevMetaUV)) {
         let m=textureLoad(pastMeta,vec2i(prevMetaUV*r),0).x;
         let tolerance=select(max(.018,.006*old.w),max(.026,.012*old.w),tag>=5u);
-        if((m&7u)==tag&&abs(decodedZ(m)-old.w)<=tolerance) {
-          let history=previousColor(prevUV,size,tag+select(0u,32u,partial));
+        if((m&15u)==tag&&abs(decodedZ(m)-old.w)<=tolerance) {
+          let history=previousColor(prevUV,size,tag+select(0u,64u,partial));
           // Require a majority of compatible history. Reduce trust near
           // disocclusions, during quick turns and on moving shadow edges.
           if(history.a>.5) {
@@ -229,18 +248,34 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
               let loc=vec2i(floor(metaPos));
               let opposite=clamp(loc+vec2i(1)-vec2i(fract(metaPos)>=vec2f(.5)),vec2i(0),edge);
               let other=textureLoad(pastMeta,opposite,0).x;
-              if((other&7u)!=tag||abs(decodedZ(other)-old.w)>tolerance){
+              if((other&15u)!=tag||abs(decodedZ(other)-old.w)>tolerance){
                 let boundary=abs(fract(metaPos)-.5);
                 weight*=smoothstep(.04,.42,max(boundary.x,boundary.y));
               }
-              if(partial){weight*=.55*coverage;}
+              if(partial){
+                // A thin leaf and the background can move independently.
+                // Fade continuously at the coverage limit and on fast bends.
+                let confidence=smoothstep(.54,.84,coverage);
+                weight*=mix(.08,.72,confidence)*(1.-smoothstep(.5,2.,length(deltaPx)));
+              }
+              if(tag==8u){
+                // Foam can stretch or break even while the water under it
+                // moves smoothly. Reject brightening, fast drift and turns.
+                weight*=.62*(1.-smoothstep(.008,.038,change))*
+                         (1.-smoothstep(.4,1.5,length(deltaPx)));
+              }
               if(tag>=6u){
                 // Sun glints and reflections can move across the flow.
                 let peak=max(hi.r,max(hi.g,hi.b));
                 weight*=1.-smoothstep(.83,.975,peak)*smoothstep(.004,.03,change);
               }
             }
-            let limited=clamp(past,max(lo,mean-radius),min(hi,mean+radius));
+            var limited=clamp(past,max(lo,mean-radius),min(hi,mean+radius));
+            if(partial){
+              // Never borrow a bright sky or dark background across a frond.
+              let limit=mix(.009,.038,coverage);
+              limited=clamp(limited,c-limit,c+limit);
+            }
             // Offline training tap
             if(linearLight()){c=encode(mix(light(c),light(limited),weight));}
             else {c=mix(c,limited,weight);}
@@ -251,8 +286,8 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
     }
   } else if(tag!=4u) {tag=0u;}
   // Alpha packs the surface class, reuse, motion and partial coverage.
-  // Only RGB enters the exposure pass.
-  textureStore(resolved,at,vec4f(c,f32(tag+select(0u,8u,reused)+select(0u,16u,moved)+select(0u,32u,partial&&tag==5u))/255.));
+  // Presentation can skip sharpening at reactive edges using this byte.
+  textureStore(resolved,at,vec4f(c,f32(tag+select(0u,16u,reused)+select(0u,32u,moved)+select(0u,64u,partial&&tag==5u))/255.));
 }`
 
 const mat = () => new Matrix4()
@@ -308,11 +343,16 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     oldStone = null
     phase = 0
   }
-  function release() {
-    for (const t of [...color, ...meta]) t.destroy()
-    color = []
+  function release(keepOutput = false) {
+    // Auto may change only the input resolution. Keep the display pair
+    // and its aliases, but never sample color against a new depth grid.
+    if (!keepOutput) {
+      for (const t of color) t.destroy()
+      color = []
+      aliases = []
+    }
+    for (const t of meta) t.destroy()
     meta = []
-    aliases = []
     bindings = []
     groups = []
     oldDepth = null
@@ -324,8 +364,8 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     enabled && width > 0 && height > 0 && width <= ow && height <= oh && (nativeAA || width < ow || height < oh)
   function setup() {
     const rt = images.target(base)
-    if (oldDepth === rt.stencil && color.length) return
-    release()
+    if (oldDepth === rt.stencil && groups.length) return
+    if (groups.length) release(true)
     pipeline ??= device.createComputePipeline({
       label: 'Cove conservative temporal reconstruction',
       layout: 'auto',
@@ -334,7 +374,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     uniform ??= device.createBuffer({ size: data.byteLength, usage: B.UNIFORM | B.COPY_DST })
     const sea = images.target(composite)
     oldDepth = rt.stencil
-    color = [0, 1].map((i) =>
+    if (!color.length) color = [0, 1].map((i) =>
       device.createTexture({
         label: 'Cove color history ' + i,
         size: [ow, oh],
@@ -350,7 +390,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
         usage: U.STORAGE_BINDING | U.TEXTURE_BINDING,
       }),
     )
-    aliases = color.map((image) => {
+    if (!aliases.length) aliases = color.map((image) => {
       const t = new Texture()
       images.register(t, image)
       return t
@@ -391,19 +431,22 @@ export function reconstruction(device, images, pending, base, composite, hull, s
       reset()
     },
     get tracking() { return !!surfaceMaterial },
-    resize(w, h, outW, outH, backgroundCopy, useHistory = true, aa = false, material = null) {
+    resize(w, h, outW, outH, backgroundCopy, useHistory = true, aa = false, material = null, effectsOnly = false) {
       if (enabled === useHistory && nativeAA === aa && surfaceMaterial === material && width === w && height === h && ow === outW && oh === outH) {
-        reset()
+        // Only secondary targets changed. Surface and depth tests still
+        // apply, and the next frame must pass the normal camera-cut gates.
+        if (!effectsOnly) reset()
         return
       }
       const wasActive = active()
-      release()
+      const sameOutput = ow === outW && oh === outH
       enabled = useHistory
       nativeAA = aa
       width = w
       height = h
       ow = outW
       oh = outH
+      release(sameOutput && active())
       const tracked = active() ? material : null
       if (wasActive !== active() || surfaceMaterial !== tracked) {
         // Output-only resizes can change eligibility without reallocating
@@ -501,7 +544,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
       uniform?.destroy()
     },
     async inspect() {
-      if (!color.length) return null
+      if (!groups.length) return null
       const row = Math.ceil((ow * 4) / 256) * 256
       const buffer = device.createBuffer({ size: row * oh, usage: B.MAP_READ | B.COPY_DST })
       try {
@@ -510,20 +553,20 @@ export function reconstruction(device, images, pending, base, composite, hull, s
         device.queue.submit([cmd.finish()])
         await buffer.mapAsync(GPUMapMode.READ)
         const a = new Uint8Array(buffer.getMappedRange()),
-          tags = Array(8).fill(0),
-          reuse = Array(8).fill(0),
-          moved = Array(8).fill(0)
+          tags = Array(9).fill(0),
+          reuse = Array(9).fill(0),
+          moved = Array(9).fill(0)
         let leafEdges = 0, edgeReuse = 0
         for (let y = 0; y < oh; y++)
           for (let x = 0; x < ow; x++) {
             const n = a[y * row + x * 4 + 3],
-              tag = n & 7
+              tag = n & 15
             tags[tag]++
-            if (n & 8) reuse[tag]++
-            if (n & 16) moved[tag]++
-            if (n & 32) {
+            if (n & 16) reuse[tag]++
+            if (n & 32) moved[tag]++
+            if (n & 64) {
               leafEdges++
-              if (n & 8) edgeReuse++
+              if (n & 16) edgeReuse++
             }
           }
         return {
