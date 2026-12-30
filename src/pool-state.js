@@ -1,6 +1,12 @@
 // One transferable packet, never a view into the renderer's Wasm memory.
 // The solver overwrites next, mass and flux scratch on every substep.
-export function poolFields(pool, packet, write) {
+// Input ends with wave phases; output ends with the solver's last head
+// (bed + pre-step depth). These tails are never needed at the same time.
+export function poolPacketSize(cells, phaseBytes) {
+  return (4 * 8 + 4 * 4) * cells + Math.max(8 * cells, phaseBytes)
+}
+
+function poolFields(pool, packet, write, result) {
   let offset = 0
   function copy(field) {
     const slot = new field.constructor(packet, offset, field.length)
@@ -13,12 +19,22 @@ export function poolFields(pool, packet, write) {
   copy(u)
   copy(v)
   copy(c)
-  copy(head)
   copy(pool.previousDepth)
   copy(pool.front)
   copy(pool.shear)
   copy(pool.curl)
+  // Every dispatch runs at least two substeps. JS and Wasm both rebuild
+  // head before using it, but the completed head is observable on return.
+  if (result) copy(head)
   return offset
+}
+
+export function poolInput(pool, packet, write) {
+  return poolFields(pool, packet, write, false)
+}
+
+export function poolResult(pool, packet, write) {
+  return poolFields(pool, packet, write, true)
 }
 
 export function poolState(pool) {
