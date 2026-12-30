@@ -196,6 +196,8 @@ test('irregular spray, air and light mist share impacts across frame rates and r
   assert(drops.some(d => d.vy < 0 && d.y > falls.y + .2))
   assert(drops.some(d => d.vy > 1 && d.y < falls.y + .06))
   assert(drops.every(d => d.fresh && d.r > 0 && d.r < .006))
+  const fraction = drops.filter(d => !d.hidden).length / drops.length
+  assert(fraction > .44 && fraction < .56, 'retain about half the visible spray at both frame rates')
   const batches = Array.from({ length: rate }, (_, i) => drops.filter(d => Math.ceil(d.t * rate) === i).length)
   assert(new Set(batches).size > 4)
   assert(mist.length > 0 && bubbles.length > 0 && bubbles.length + mist.length < drops.length)

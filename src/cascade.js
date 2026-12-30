@@ -1,4 +1,5 @@
 import { cascadeFilm } from './cascade-film.js'
+import { churn, drain, sheetFroth } from './cascade-froth.js'
 import { falls, discharge, creekAt } from './jungle-creek.js'
 import { ledgeBack, ledgeFront, ledgeHeight } from './falls-rock.js'
 import { advect, divert, firstContact, receiver, sweepBodies, sweptBounds } from './cascade-contact.js'
@@ -109,11 +110,13 @@ function runout(a, cross, swirl) {
 
 function trace(p, source, swirl, cross) {
   let x = falls.x, y = falls.y + falls.drop, z = source.z, start = 0
-  let vx = p.vx, vy = p.vy, vz = p.vz, air = 0, support = -1
+  let vx = p.vx, vy = p.vy, vz = p.vz, air = 0, froth = 0, support = -1
   for (let stage = 0; stage < 3; stage++) {
     const a = p.arcs[stage]
     a.stage = stage
     a.air = air
+    a.froth = froth
+    a.churn = 0
     a.x = x
     a.y = y
     a.z = z
@@ -130,6 +133,8 @@ function trace(p, source, swirl, cross) {
     if (stage === 2) break
     runout(a, cross, swirl)
     const normalSpeed = g * (a.hit - start) - vy
+    a.churn = churn(drain(froth, a.hit - start, false), normalSpeed, p.rough)
+    froth = drain(a.churn, a.transit, true)
     const entrain = min(.8, normalSpeed ** 2 * (.019 + .04 * p.rough))
     air = (air + (1 - air) * entrain) * Math.exp(-a.transit * .96)
     start = a.hit + a.transit
@@ -354,6 +359,7 @@ export function cascadeFlow(seed = 413993) {
       from.x = s.x
       from.y = s.y
       from.z = s.z
+      s.froth = drain(s.froth, dt, s.run)
       advect(s, dt)
       s.progress = min(1, s.progress + dt * 3)
     } else {
@@ -383,13 +389,16 @@ export function cascadeFlow(seed = 413993) {
     if (!s && !hit) return false
     if (hit) {
       if (!s) {
-        s = p.live = { ...from, since: age, vx: -from.vx, air: p.arcs[from.stage].air }
+        const froth = sheetFroth(p, from.stage, age - dt)
+        s = p.live = { ...from, since: age, vx: -from.vx, air: p.arcs[from.stage].air,
+          froth: drain(froth, dt, from.run) }
         p.end = Infinity
       }
       const dx = hit.x - hit.obstacle.x, dz = hit.z - hit.obstacle.z
       const side = Math.sign(dz - dx * s.vz / max(.1, -s.vx)) || p.side
       const speed = divert(s, hit, dt, side)
       if (speed > .25 && s.touch !== hit.obstacle.id) {
+        s.froth = churn(s.froth, speed, p.rough)
         const a = { stage: s.stage, vx: -s.vx, vz: s.vz }
         splash(p, a, i, i / rate - (1 - hit.u) * dt, hit.x, hit.y, hit.z, speed, random, hit)
       }
@@ -399,7 +408,7 @@ export function cascadeFlow(seed = 413993) {
     }
     const y = receiver(s, level)
     if (running && before < s.stage && tick !== undefined && !hit)
-      film.feed(p, before, from.x, from.z, hypot(s.vx, s.vz), s.air)
+      film.feed(p, before, from.x, from.z, hypot(s.vx, s.vz), s.air, s.froth)
     if (y !== undefined) {
       const vy = max(.15, -s.vy)
       const a = { stage: s.stage, vx: -s.vx, vz: s.vz }
@@ -410,6 +419,7 @@ export function cascadeFlow(seed = 413993) {
         s.y = y
       } else {
         s.air += (1 - s.air) * min(.8, vy ** 2 * (.019 + .04 * p.rough))
+        s.froth = churn(s.froth, vy, p.rough)
         s.vx = clamp(.66 * s.vx - .13 * vy, -1.67, -.45)
         s.vz *= .76
         s.vy = .14 * s.vx
@@ -424,7 +434,7 @@ export function cascadeFlow(seed = 413993) {
   // upstream has had a chance to change which crack gets the water.
   function release(p, a) {
     const b = p.arcs[a.support]
-    film.feed(p, b.stage, b.exitX, b.exitZ, b.speed, a.air)
+    film.feed(p, b.stage, b.exitX, b.exitZ, b.speed, a.air, a.froth)
     p.released = a.stage
   }
 
