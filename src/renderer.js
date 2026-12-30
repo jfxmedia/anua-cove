@@ -1,4 +1,5 @@
 import { createShoreBird } from './grackle.js'
+import { createSanderlings } from './sanderlings.js'
 import { geometryContacts } from './geometry-contacts.js'
 import { ridgeTrees } from './ridge-trees.js'
 import { easternForest } from './eastern-forest.js'
@@ -157,6 +158,7 @@ export function createView(
     world, u, colliders, env.birdPerches ?? [], swash, env.birdTrunks, env.birdCanopy,
     diagnostic.get('birds'),
   )
+  const sanderlings = createSanderlings(world, u, swash, grackle)
   const shadows = sunShadows(world, u, compact)
   const terrainBlocks = handheld && diagnostic.has('verify') &&
     diagnostic.get('terrainBlocks') === '1' && supportsTileBatches(renderer)
@@ -333,6 +335,7 @@ export function createView(
       boat.update(time)
       water.step(time, player, contacts)
       grackle.step(time, player, hour)
+      sanderlings.step(time, player)
     }
     const afterEffects = benchmark ? performance.now() : 0
     let show
@@ -602,6 +605,7 @@ export function createView(
     boat.reset()
     contacts.reset()
     grackle.reset()
+    sanderlings.reset()
     grit.reset()
     marks.reset()
     brush.reset()
@@ -639,6 +643,7 @@ export function createView(
     garden,
     avatar,
     grackle,
+    sanderlings,
     shadows,
     colliders,
     water,
