@@ -45,7 +45,7 @@ function upperCreek(p, lower, power) {
 // The same interface drives the live context and the offline listening test.
 // Listener location follows the body through camera zoom. Immersion follows
 // the rendered eye, including the third-person boom crossing the surface.
-export function soundScene({ swash, water, colliders, camera }, p, bus, seed) {
+export function soundScene({ swash, water, colliders, camera, grackle }, p, bus, seed) {
   const random = rng(seed),
     last = {},
     rocks = barriers(colliders)
@@ -220,8 +220,8 @@ export function soundScene({ swash, water, colliders, camera }, p, bus, seed) {
     )
   }
 
-  function source(x, z, h, level, reach, cutoff, width, spread = 0) {
-    const direct = level * falloff(hypot(x - p.x, z - p.z), reach)
+  function source(x, z, h, level, reach, cutoff, width, spread = 0, height = 0) {
+    const direct = level * falloff(hypot(x - p.x, z - p.z, height), reach)
     if (direct < 0.007) return { gain: 0, pan: 0, hz: cutoff }
     const r = bearing(p, x, z, h, rocks)
     const gain = direct * (1 - 0.37 * r.block)
@@ -235,11 +235,26 @@ export function soundScene({ swash, water, colliders, camera }, p, bus, seed) {
   }
 
   function update(t, hour) {
+    const lastScan = scan
     const dt = t - scan
     if (dt >= 0 && dt < 0.059) return
     scan = t
     stats.scans++
     bus.follow(p)
+    for (const b of grackle?.birds ?? []) {
+      const call = b.voice
+      if (call && call.at > lastScan && call.at <= t && t - call.at < 0.16) {
+        const { x, y, z } = call.source
+        const alarm = call.kind === 'alarm'
+        const v = source(x, z, y + 0.14, alarm ? 0.44 : 0.34, alarm ? 8 : 6, 12800, 1, 0, y + 0.14 - p.y)
+        bus.play(call.kind, v.gain, call.pitch, v.pan, v.hz, { priority: 1, point: call.source })
+      }
+      if (b.splashAt > lastScan && b.splashAt <= t && t - b.splashAt < 0.12) {
+        const { x, y, z } = b.position
+        const v = source(x, z, y + 0.04, 0.08, 3, 11500, 1)
+        bus.play('drop3', v.gain, 1.36, v.pan, v.hz, { priority: 0 })
+      }
+    }
     const eye = camera.position
     const depth = swash.level(eye.x, eye.z, t) - eye.y
     const under = depth > (immersed ? -0.045 : 0.045)

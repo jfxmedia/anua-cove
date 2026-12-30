@@ -1,15 +1,20 @@
 import { clamp, smooth } from './coast.js'
-import { beat } from './grackle-beat.js'
+import { beat, bath } from './grackle-beat.js'
 
-// A single symmetric Blender action. The controller owns the clock. Phase
-// zero is high at the shoulder and the hand reverses a little later.
-export function poseWings(wings, { phase, spread, tuck, brake, bank, bound = 0, balancing = 0 }) {
-  const cycle = phase / (2 * Math.PI)
-  const frame = (cycle - Math.floor(cycle)) * beat.length
+// Symmetric Blender actions. The controller owns the clock. Both start
+// high at the shoulder, with the hand reversing a little later.
+function strokeAt(track, cycle) {
+  const frame = (cycle - Math.floor(cycle)) * track.length
   const i = Math.floor(frame)
-  const a = beat[i],
-    b = beat[(i + 1) % beat.length]
-  const sample = (k) => (a[k] + (b[k] - a[k]) * (frame - i)) * 0.001
+  const a = track[i],
+    b = track[(i + 1) % track.length]
+  return (k) => (a[k] + (b[k] - a[k]) * (frame - i)) * 0.001
+}
+
+export function poseWings(wings, pose) {
+  const { phase, spread, tuck, brake, bank, bound = 0, balancing = 0, flutter = 0 } = pose
+  const sample = strokeAt(beat, phase / (2 * Math.PI))
+  const bathStroke = flutter ? strokeAt(bath, pose.bathPhase) : null
   // Open from the flank before extending the wrist. A short closed-wing
   // bound interrupts the stroke without stopping its phase clock.
   const open = spread * (1 - bound)
@@ -23,7 +28,7 @@ export function poseWings(wings, { phase, spread, tuck, brake, bank, bound = 0, 
   const lift = 0.49 * (1 - tuck) + 0.11 * brake + 0.23 * balancing
   const stroke = sample(2)
   for (const { s, shoulder, elbow, wrist, fanFeathers } of wings) {
-    fanFeathers?.(open)
+    fanFeathers?.(open + (0.55 - open) * flutter)
     // At low clearance the bottom of the stroke rises. The outside wing
     // carries farther in a turn. On approach both wrists swing forward.
     const height = lift + drive * stroke + s * turn * (0.1 + 0.12 * stroke)
@@ -45,5 +50,21 @@ export function poseWings(wings, { phase, spread, tuck, brake, bank, bound = 0, 
       s * hand * drive * sample(8),
       'ZYX',
     )
+    if (bathStroke) {
+      // Keep the hand cupped through the splash. An interrupted bath
+      // blends directly into the initial opening of the escape stroke.
+      function cup(joint, k) {
+        const r = joint.rotation
+        r.set(
+          r.x + (bathStroke(k) - r.x) * flutter,
+          r.y + (s * bathStroke(k + 1) - r.y) * flutter,
+          r.z + (s * bathStroke(k + 2) - r.z) * flutter,
+          'ZYX',
+        )
+      }
+      cup(shoulder, 0)
+      cup(elbow, 3)
+      cup(wrist, 6)
+    }
   }
 }
