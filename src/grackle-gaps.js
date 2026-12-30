@@ -11,6 +11,28 @@ function room(h, p, t, support, checkBed = true) {
   return h.canopy.clearance(p.x, p.y + 0.09, p.z, t, support?.type === 'branch' ? support : null)
 }
 
+// Allow the tighter body envelope only at the actual grip, not anywhere
+// near the unbent crown. Pass the catalogued site through to clearance so
+// other branches (including those on the same tree) still count.
+function nearGrip(site, p, time) {
+  if (!site?.crown) return false
+  const q = site.sample ? site.sample(time) : site
+  return (p.x - q.x) ** 2 + (p.y - q.y) ** 2 + (p.z - q.z) ** 2 < 0.24 ** 2
+}
+
+// 0 = blocked, 1 = folded wings only, 2 = free stroke. Most probes see
+// clear air: don't evaluate either wind-bent perch unless a surface is near.
+function flightRoom(f, h, p, time, checkBed = true) {
+  let gap = room(h, p, time, null, checkBed)
+  if (gap >= spread) return 2
+  const grip = nearGrip(f.to, p, time) ? f.to : nearGrip(f.source, p, time) ? f.source : null
+  if (grip?.type === 'branch') {
+    gap = room(h, p, time, grip, checkBed)
+    if (gap >= spread) return 2
+  }
+  return gap >= (grip ? 0.066 : folded) ? 1 : 0
+}
+
 // Look across the obstructed bearing for a gap. Probe its entrance and exit
 // too so that a slit in one layer need not open into the next. Favor roomy
 // passages close to the intended line and use both horizontal and vertical
@@ -107,24 +129,20 @@ export function threadCanopy(f, h, point, start = f.push) {
         const r = k / samples
         const p = { x: previous.x + r * dx, y: previous.y + r * dy, z: previous.z + r * dz }
         const elapsed = age - ((1 - r) * span) / n
-        const departure = Math.hypot(p.x - f.from.x, p.y - f.from.y, p.z - f.from.z)
-        const arrival = Math.hypot(p.x - f.to.x, p.y - f.to.y, p.z - f.to.z)
-        const support = arrival < 0.24 ? f.to : departure < 0.24 ? f.source : null
-        const required = support?.crown ? 0.066 : folded
         // The original arch has already been checked against the bed and
         // rocks. Check every displaced curve again, including its descent.
-        const clear = room(
+        const space = flightRoom(
+          f,
           h,
           p,
           f.start + elapsed,
-          support,
           !!f.gaps || !!f.to.sample || !!f.source?.sample,
         )
-        if (clear < required) {
+        if (!space) {
           blocked = elapsed
           break
         }
-        if (clear < spread) {
+        if (space === 1) {
           const prev = apertures.at(-1)
           if (!prev || elapsed - prev[1] > 0.12) apertures.push([elapsed, elapsed])
           else prev[1] = elapsed
@@ -151,16 +169,17 @@ export function threadCanopy(f, h, point, start = f.push) {
 export function watchAhead(b, t, point) {
   const f = b.flight,
     h = b.habitat
-  if (!h.canopy || b.age < f.push || b.age < f.checkGap || f.duration - b.age < 0.38) return false
+  if (!h.canopy || b.age < f.push || b.age < f.checkGap || f.duration - b.age < 0.12) return false
   f.checkGap = b.age + 0.09
   f.start = t - b.age
-  const until = Math.min(f.duration - 0.14, b.age + 0.52)
-  for (let age = b.age + 0.18; age < until; age += 0.019) {
+  const until = Math.min(f.duration, b.age + 0.52)
+  for (let age = Math.min(b.age + 0.18, until); ; age = Math.min(age + 0.019, until)) {
+    const time = f.start + age
     const p = point(f, age)
-    const required = closeWings(f, age) > 0.94 ? folded : spread
-    if (room(h, p, f.start + age) >= required) continue
-    if (Math.hypot(p.x - f.to.x, p.y - f.to.y, p.z - f.to.z) < 0.24) break
-    return true
+    const required = closeWings(f, age) > 0.94 ? 1 : 2
+    if (flightRoom(f, h, p, time) < required) return true
+    // Include touchdown itself. The final sample can be the first place
+    // an encroaching blade crosses the feet, even on an otherwise clear arc.
+    if (age === until) return false
   }
-  return false
 }
