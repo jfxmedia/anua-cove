@@ -154,3 +154,50 @@ test('wet articulated feathers write opaque depth and reject static history', ()
   })
   assert(count > 10)
 })
+
+test('the flutter cups both hands through the surface and throws the bill back over planted toes', () => {
+  for (const profile of [male, female]) {
+    const { root, find, update } = bird(profile)
+    const hands = root.getObjectsByProperty('name', 'Primary feathers')
+    const toe = find('Fore toes')
+    const foot = toe.getWorldPosition(new Vector3())
+    const depth = 0.033
+    const point = new Vector3()
+    const poses = []
+    for (let i = 0; i <= 24; i++) {
+      const tip = update({ bathe: 1, flutter: 1, bathPhase: i / 24, waterDepth: depth })
+      assert.ok(toe.getWorldPosition(point).distanceTo(foot) < 1e-6)
+      const handsY = hands.map((mesh) => {
+        let low = Infinity
+        const { position } = mesh.geometry.attributes
+        const side = Math.sign(mesh.parent.position.x)
+        for (let j = 0; j < position.count; j++) {
+          point.fromBufferAttribute(position, j).applyMatrix4(mesh.matrixWorld)
+          assert.ok(side * point.x > 0)
+          low = Math.min(low, point.y)
+        }
+        assert.ok(low > 0, 'primaries must clear the bed')
+        return low
+      })
+      poses.push({ tip, handsY })
+    }
+    const top = poses[0], low = poses[12], lift = poses[20]
+    assert.ok(top.handsY.every((v) => v > depth + 0.02))
+    assert.ok(low.handsY.some((v) => v < depth))
+    assert.ok(low.tip.y < depth && lift.tip.y > depth + 0.065)
+    assert.ok(top.tip.distanceTo(poses[24].tip) < 1e-6)
+    assert.ok(top.handsY.every((y, i) => Math.abs(y - poses[24].handsY[i]) < 1e-6))
+  }
+})
+
+test('a startle halfway through a bath carries the lowered head into the push-off', () => {
+  const { b, update, find } = bird(male)
+  b.bankVisit = { bath: true }
+  const tip = update({ state: 'bathe', bathe: 1, flutter: 1, bathPhase: 0.5, waterDepth: 0.033 })
+  const shoulder = find('Wing shoulder').parent
+  const pose = shoulder.quaternion.clone()
+  assert.ok(b.launch({ type: 'palm', x: 2, y: 3, z: -3, yaw: 0, slope: 0 }))
+  assert.ok(update({}).distanceTo(tip) < 1e-6)
+  assert.ok(shoulder.quaternion.angleTo(pose) < 1e-6)
+  assert.ok(update({ age: 0.14 }).y > 0.10)
+})
