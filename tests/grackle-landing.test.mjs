@@ -4,6 +4,7 @@ import { Scene, Vector3 } from 'three'
 import { rng } from '../src/coast.js'
 import { grackleRig } from '../src/grackle.js'
 import { canopyIndex } from '../src/grackle-canopy.js'
+import { positionAt, rethinkGap } from '../src/grackle-flight.js'
 import { landingResponse } from '../src/grackle-landing.js'
 import { palmPerches } from '../src/palm-perch.js'
 import { coconut } from '../src/palms.js'
@@ -143,4 +144,63 @@ test('an overhanging blade arriving during the follow-through vetoes reopening',
   assert.equal(b.site, f.to)
   assert.equal(b.landingFold, 1)
   assert.equal(b.landing, null)
+})
+
+test('a neighboring blade moving across the grip in the final flare prompts a go-around', () => {
+  const b = palmArrival()
+  const f = b.flight
+  b.age = f.duration - 0.29
+  const t = f.start + b.age
+  Object.assign(b.position, positionAt(f, b.age))
+  // First establish that the wind-bent palm's own rib allows this approach.
+  assert.equal(rethinkGap(b, t), false)
+  const palm = b.habitat.canopy
+  const grip = f.to.sample(f.start + f.duration)
+  const y = grip.y + 0.09
+  const blade = canopyIndex([{
+    kind: 'leaf',
+    a: { x: grip.x - 0.4, y, z: grip.z - 0.4 },
+    b: { x: grip.x + 0.4, y, z: grip.z - 0.4 },
+    c: { x: grip.x, y, z: grip.z + 0.4 },
+    crown: f.to.crown,
+    frond: f.to.frond + 1,
+  }])
+  b.habitat.canopy = {
+    clearance(...args) {
+      return Math.min(palm.clearance(...args), blade.clearance(...args))
+    },
+  }
+  // Let the existing 90 ms recheck interval expire.
+  b.age += 0.1
+  Object.assign(b.position, positionAt(f, b.age))
+  assert.equal(rethinkGap(b, t + 0.1), true)
+})
+
+test('a blocked landing diverts to a free perch without planting or teleporting', () => {
+  const target = { x: 0, y: 2, z: 7, type: 'branch', crown: { x: 0, z: 8 }, frond: 1 }
+  const refuge = { x: 4, y: 4, z: 10, type: 'palm', crown: { x: 5, z: 11 }, frond: 1 }
+  const b = new ShoreBird({ ...flat, perches: [refuge], canopy: canopyIndex([]) }, () => -1)
+  b.advance(0, far)
+  b.position = { x: 0, y: 0, z: 0 }
+  assert(b.launch(target, far))
+  const f = b.flight
+  const change = Math.ceil((f.duration - 0.31) * 60)
+  for (let i = 1; i < 360 && b.flight; i++) {
+    if (i === change) {
+      b.habitat.canopy = canopyIndex([{
+        kind: 'leaf',
+        a: { x: -0.35, y: 2.1, z: 6.93 },
+        b: { x: 0.35, y: 2.1, z: 6.93 },
+        c: { x: 0, y: 2.1, z: 7.4 },
+        crown: target.crown,
+        frond: 2,
+      }])
+    }
+    const { x, y, z } = b.position
+    b.advance(i / 60, far)
+    assert(Math.hypot(b.position.x - x, b.position.y - y, b.position.z - z) < 0.24)
+  }
+  assert.equal(b.events.diversions, 1)
+  assert.equal(b.events.landings, 1)
+  assert.equal(b.site, refuge)
 })
