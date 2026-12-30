@@ -52,6 +52,7 @@ export function foliageBed(env) {
       shape = null,
       lean = null,
       ground = false,
+      baseTint = tint,
     } = {},
   ) {
     const center = root.clone(),
@@ -59,6 +60,9 @@ export function foliageBed(env) {
       normal = new Vector3(),
       point = new Vector3()
     const blade = axis[3]
+    // Every litter vertex uses the same rest-height reference; only its
+    // contact with the terrain under the curved blade varies.
+    const rootGround = ground ? land(root.x, root.z) : 0
     for (let i = 0; i <= steps; i++) {
       const t = i / steps,
         at = (i - 0.5) / steps
@@ -84,13 +88,13 @@ export function foliageBed(env) {
           .copy(center)
           .addScaledVector(lateral, w * (u * cos(rot) - fold * abs(u) * sin(rot)))
           .addScaledVector(normal, w * (u * sin(rot) + fold * abs(u) * cos(rot)))
-        if (ground) point.y += land(point.x, point.z) - land(root.x, root.z)
+        if (ground) point.y += land(point.x, point.z) - rootGround
         vertex(
           point,
           plate,
           j / cols,
           t,
-          tint,
+          i === 0 ? baseTint : tint,
           0.61 + 0.49 * t + 0.07 * u,
           axis,
           wind * t * t,

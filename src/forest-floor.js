@@ -66,6 +66,10 @@ export function forestFloor(env, hosts) {
     }
     const n = low ? 5 : 7
     const hue = rand()
+    const tint = low ? [0.45 + 0.21 * hue, 0.73 + 0.23 * hue, 0.71] : [0.82 + 0.47 * hue, 1.28, 0.88]
+    // Adiantum latifolium has a dark purple-brown stipe. Tint the basal
+    // stalk below the first green pinnae on its existing atlas plate.
+    const baseTint = low ? tint : [0.32 * tint[0], 0.16 * tint[1], 0.43 * tint[2]]
     for (let j = 0; j < n; j++) {
       const l = scale * (low ? 0.103 + 0.094 * rand() : 0.23 + 0.18 * rand())
       leaf(
@@ -76,8 +80,9 @@ export function forestFloor(env, hosts) {
         l * (low ? 0.17 : 0.211),
         0.82 + (0.63 * j) / n,
         0.73 + 0.88 * rand(),
-        low ? [0.45 + 0.21 * hue, 0.73 + 0.23 * hue, 0.71] : [0.82 + 0.47 * hue, 1.28, 0.88],
+        tint,
         {
+          baseTint,
           steps: low ? 3 : 5,
           cols: low ? 1 : 2,
           twist: rand() * 1.25 - 0.64,
