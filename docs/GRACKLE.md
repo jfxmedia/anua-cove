@@ -100,7 +100,8 @@ query. Pachira and sea grape leaves have fixed margins for movement.
 beyond the current view. It probes across a blocked route for an opening,
 checks both sides of the opening and tests the revised path to touchdown.
 A brief narrow passage prompts a wing fold ahead of entry. The bird flares
-above a palm rib and rechecks the way ahead in flight. If a route closes,
+above a palm rib and rechecks the way ahead in flight, including the grip
+point on the moving perch during the final approach. If a route closes,
 it can change course, divert to another landing or turn back.
 
 These are geometric queries, independent of the player's camera and render
