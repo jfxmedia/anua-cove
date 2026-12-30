@@ -22,3 +22,19 @@ export function sheetFroth(p, stage, age) {
   if (stage < 2 && !a.skip && age >= a.hit) return drain(a.churn, age - a.hit, true)
   return drain(a.froth, age - a.start, false)
 }
+
+// The covered volume controls how much light a fold scatters. A pocket
+// can concentrate bubbles, but cannot create them in clear water.
+export const sheetAirGLSL = `
+vec2 sheetAir(float mass,float froth,float pockets,float amount){
+ float core=froth*(.46+.54*mass);
+ float scatter=amount*core*(.66+.64*pockets+.36*core);
+ return vec2(core,clamp(scatter,0.,1.));
+}
+// A packed patch has more bubbles behind the clear window of a cap.
+// Lose that backing first as the sheet drains off the stone.
+vec2 sheetBacking(float air,float wall,float mass){
+ float stack=smoothstep(.10,.55,air)*mass;
+ return vec2(stack,air*mix(wall,1.,.54*stack));
+}
+`

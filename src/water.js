@@ -791,7 +791,7 @@ void main(){
  // it. Both are confined to actual entrained air in the creek atlas.
  float plunge=upstream*stream.a*sat(foamAmount);
  vec3 froth=(ambient*(.76*skyShare)+vis*direct*.31)*vec3(.29,.62,.57);
- water=mix(water,froth,.38*plunge);
+ water=mix(water,froth,.21*plunge);
  water=mix(water,froth,aerated*smoothstep(-.18,.41,a.y+b.x+.46*microFilm.r));
  float silt=sat(sediment*(.64+2.6*b.x+1.4*a.y))*smoothstep(.017,.16,column)*(1.-smoothstep(.52,1.4,waterDepth));
  water=mix(water,air*vec3(.35,.306,.183)*(.43+.57*vis),.56*silt);
@@ -1370,10 +1370,12 @@ void main(){
    // descending throat and catch more sky on the exposed shoulders.
    float rise=smoothstep(.002,.046,crest-${falls.y});
    float boil=smoothstep(.023,.24,length(localGradient+rebound));
-   float fold=smoothstep(.22,.78,.64*f.r+.36*microFilm.r+.18*boil);
-   float film=plunge*mix(.09+.39*fold,.37+.17*boil+.12*fold+.17*rise,smoothstep(.12,.84,plunge));
+   // The foam is white on the rising side of a boil. Thin the quieter
+   // pockets between those shoulders so the moving caps stand out.
+   float fold=smoothstep(.23,.68,.56*f.r+.44*microFilm.r+.11*boil);
+   float film=plunge*mix(.045+.32*fold,.17+.16*boil+.32*fold+.16*rise,smoothstep(.12,.84,plunge));
    float share=max(0.,film-foam)/max(.001,film);
-   wallLight=mix(wallLight,vec2(.77+.15*rise,.68+.09*rise),share);
+   wallLight=mix(wallLight,vec2(.84+.15*rise,.71+.12*rise),share);
    foam=max(foam,film);
  }
  // Keep detail in the sunlit top and give the lee side a cool fill.

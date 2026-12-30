@@ -3,6 +3,7 @@ import { reflectionGLSL, waterShelterGLSL } from './reflection.js'
 import { sprayLightGLSL } from './spray-light.js'
 import { first } from './atmosphere.js'
 import { sheetReliefGLSL } from './foam-relief.js'
+import { sheetAirGLSL } from './cascade-froth.js'
 import { fallsObstacles } from './cascade-contact.js'
 import { cascadeWorker, copyCascade } from './cascade-worker.js'
 import { showDrop } from './cascade-packet.js'
@@ -37,10 +38,13 @@ void main(){
  if(thin)sheet.y=1.-.78*flux.x;
  load=vec4(flux,thin?1.:0.);
  radial=surfaceAxis;
+ // A lateral displacement on the sheet chart moves X and Y equally.
+ // Its contribution reverses sign as the surface turns over a lip.
+ if(thin || (path.y>=0. && path.y<2.))radial.z*=-(radial.x+radial.y);
  gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
 }`
 
-const fragment = meshGLSL + first + reflectionGLSL + sprayLightGLSL + seaMapsGLSL + sheetReliefGLSL + `
+const fragment = meshGLSL + first + reflectionGLSL + sprayLightGLSL + seaMapsGLSL + sheetReliefGLSL + sheetAirGLSL + `
 uniform sampler2D depth;
 uniform vec2 size;
 uniform float foamAmount;
@@ -60,18 +64,22 @@ void main(){
    gl_FragColor=wireOnly(ink);
    return;
  }
- // Lateral distance spans the curtain. Launch time carries detail with
- // the water and stretches it along the fall as the sheet accelerates.
- vec2 st=vec2(sheet.z,-sheet.w*1.35);
  bool curtain=!splash && !attached;
- vec4 slopes=chopAt(st*(curtain?vec2(1.62,.32):vec2(1.87,.55)))-.5;
+ // Launch time already stretches the pattern as a jet accelerates.
+ // Match the median speed of the curtain and turn the fine bubbles
+ // away from the larger folds so a glint cannot draw a white stripe.
+ vec2 st=vec2(sheet.z,-sheet.w*(curtain?2.55:1.35));
+ vec4 slopes=chopAt(st*(curtain?vec2(.94,.71):attached?vec2(1.14,.88):vec2(1.87,.55)))-.5;
  vec2 fold=slopes.rg;
- vec3 pores=foamAt(st*vec2(2.74,curtain?.39:.89)+fold*.069).rgb;
+ vec2 poresUV=splash?st*vec2(2.74,.89):mat2(1.42,.86,-.86,1.42)*st;
+ vec3 pores=foamAt(poresUV+fold*(splash?.069:.024)).rgb;
  float rim=smoothstep(.57,1.,abs(sheet.x));
  float stretch=smoothstep(.12,1.,sheet.y);
  float thread=smoothstep(.18,.84,pores.g+.28*pores.b+.24*fold.x);
- float ridge=smoothstep(-.14,.14,slopes.b+.68*(pores.r-.5));
- float mass=sat(load.x*(.63+.54*ridge+.19*thread));
+ float ridge=splash?smoothstep(-.14,.14,slopes.b+.68*(pores.r-.5)):smoothstep(-.27,.27,slopes.b+.34*fold.x);
+ // The interpolated volume controls transmission across the sheet.
+ // Keep strong texture breakup only on the tips of a splash fan.
+ float mass=sat(load.x*(splash?.63+.54*ridge+.19*thread:1.));
  float fray=smoothstep(.06,.45,mass+.36*thread-.31*rim);
  float cover=1.;
  float airFill=0.;
@@ -94,25 +102,23 @@ void main(){
    if(attached){
      // The shared normal already contains the film's broad crest.
      // Soften the last wet sample without lighting each groove's rim.
-     n=normalize(n+across*(.22*fold.x)+along*(.18*fold.y+.08*(pores.r-.5)));
-     airFill=sat(foamAmount*load.z*(.24+.48*thread)*smoothstep(.02,.27,load.x));
+     n=normalize(n+across*(.19*fold.x)+along*(.16*fold.y));
+     airFill=sat(foamAmount*load.z*(.58+.52*thread)*smoothstep(.02,.27,load.x));
      cover=smoothstep(0.,.30,load.x)*(.94-.81*rim);
    }else{
-     // Fold the margins only at a real tear. The packed BA slopes
-     // add narrow ripples across the flow and gentler ones along it.
+     // Bend the margins only at a real tear. Dampen the fine normal
+     // perturbation where aerated water obscures the interface.
      float shear=sat(.36*load.y+stretch*(.36+.32*load.y)+.28*rim);
-     float curl=sheet.x*rim*(.04+.19*ridge)*stretch;
-     vec2 slope=(slopes.ba+.66*fold)*vec2(1.36,.72)*(.55+shear);
+     float curl=sheet.x*rim*(.04+.11*ridge)*stretch;
+     vec2 slope=(slopes.ba+.48*fold)*vec2(.68,.54)*(.6+.7*shear)*(1.-.45*load.z);
      n=normalize(n+across*(slope.x+curl)+along*slope.y);
-     // A strike traps air throughout the fold. As the sheet clears, the
-     // last bubbles trace fine threads. A torn clear edge still reflects
-     // the sky, but texture breakup alone cannot make whitewater.
-     float churn=load.z;
-     float core=churn*(.36+.27*mass);
-     airFill=sat(foamAmount*churn*mix(.18+.67*thread,.72+.21*thread,core));
+     // Several layers of entrained air scatter together at an impact.
+     // The last, isolated bubbles drain with the parcel's own tracer.
+     vec2 air=sheetAir(mass,load.z,thread,foamAmount);
+     airFill=air.y;
      // A continuous core survives texture variation. Taper only the
      // sparse necks and open banks as their volume falls away.
-     cover=mix(1.,fray,max(stretch*(1.-mass),rim)*(1.-core));
+     cover=mix(1.,fray,max(stretch*(1.-mass),rim)*(1.-air.x));
      cover*=mix(1.,smoothstep(.01,.32,load.x)*(1.-.53*rim),load.w);
    }
  }else if(drop){
@@ -134,7 +140,9 @@ void main(){
  visible=visible && cover>=.025 && dot(face,face)>1.e-20;
  float openSky=skyAccess(shelter,vec2(0.));
  float lit=visible?visibility(point,n,openSky):0.;
- vec3 caps=sheetRelief(point,st,airFill,visible,lit);
+ // Resolve the wider pockets on a churning sheet. The atlas mip and
+ // screen footprint still integrate small bubbles into the white core.
+ vec3 caps=sheetRelief(point,curtain?.78*st:st,airFill,visible,lit);
  if(!visible)discard;
  vec3 ray=reflect(-eye,n);
  // Both sides of a free sheet reflect. The thin film against stone
@@ -164,7 +172,7 @@ void main(){
  vec3 film=mix(ambient*sprayFill(shelter,n),fill,.33)*vec3(.68,.76,.69);
  film+=beam*back*(1.-.64*mass)*.19;
  float density=(.026+mass*(.046+.098*ridge))/ct;
- if(curtain)density+=.029*mass*(1.-ridge)/ct;
+ if(curtain)density=(.034+mass*(.103+.042*ridge))/ct;
  if(attached){
    density=(.023+.09*load.x)/ct;
  }else if(drop){
@@ -182,8 +190,10 @@ void main(){
  // Distinguish the broad sky opening from a direct patch of sunlight.
  float incident=abs(dot(n,sun));
  float shadow=1.-.24*mass*stretch;
- vec3 white=(fill*.88+beam*(.065+.58*incident+.14*back))*caps.y*shadow+beam*caps.z;
- float bubbles=sat(airFill*caps.x);
+ vec2 backing=sheetBacking(airFill,caps.x,splash?0.:mass);
+ vec3 skylight=mix(fill,vec3(dot(fill,vec3(.21,.72,.07))),.26*backing.x);
+ vec3 white=(skylight*(.88+.18*backing.x)+beam*(.065+.58*incident+.14*back))*caps.y*shadow+beam*caps.z;
+ float bubbles=backing.y;
  // Composite each contribution once. The uncovered fraction transmits
  // the actual lit rock or pool behind the sheet at this exact pixel.
  float sunCover=(1.-bubbles)*glint;

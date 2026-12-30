@@ -5,7 +5,7 @@ import { seaHaze } from '../src/sea-haze.js'
 import { creekRows, creekWater } from '../src/creek-water.js'
 import { waterfall } from '../src/waterfall.js'
 import { cascadeFlow, rate, strands, rows, trajectory } from '../src/cascade.js'
-import { sheetColumns } from '../src/cascade-sheet.js'
+import { sheetColumns, sheetVertices } from '../src/cascade-sheet.js'
 import { discharge, falls, landing } from '../src/jungle-creek.js'
 import { compile } from '../tools/gpu-shaders.mjs'
 
@@ -76,6 +76,41 @@ test('one open 82 cm lip divides into moving tongues, rock films, splash fans an
   assert.notDeepEqual(before, position.array.slice(0, before.length))
   cascade.step(1, falls, null)
   assert.equal(geometry.drawRange.count, skin)
+})
+
+test('connected folds stay smooth while the live sheet tears and aerates around a stone', () => {
+  const flow = cascadeFlow(413993)
+  flow.enableFluid()
+  const cascade = waterfall(new Scene(), {}, flow)
+  const { geometry } = cascade.mesh
+  const { surfaceAxis, flux } = geometry.attributes
+  const stone = { id: 'rock', x: 14.405, y: 1.247, z: 21.967, rx: .15, ry: .15, rz: .15 }
+  const axis = (v) => {
+    const x = surfaceAxis.getX(v), y = surfaceAxis.getY(v)
+    const z = -(x + y) * surfaceAxis.getZ(v)
+    const d = Math.hypot(x, y, z)
+    return [x / d, y / d, z / d]
+  }
+  for (let i = 0; i <= 80; i++) {
+    flow.advance(i, still, ignore, i >= 64 ? [stone] : [])
+    if (i !== 48 && i !== 80) continue
+    cascade.step(i / rate, falls, ignore, { burst: ignore })
+    const edges = new Set()
+    for (let j = 0; j < geometry.drawRange.count; j += 3) {
+      const a = geometry.index.getX(j), b = geometry.index.getX(j + 2)
+      if (a < sheetVertices && b === a + 1) edges.add(a)
+    }
+    let sharp = 0, aerated = 0, clear = 0, gaps = 0
+    for (const v of edges) {
+      const [x, y, z] = axis(v), [u, w, h] = axis(v + 1)
+      if (x * u + y * w + z * h < Math.cos(Math.PI / 9)) sharp++
+      if (flux.getZ(v) > .35) aerated++
+      if (flux.getZ(v) === 0) clear++
+      if (edges.has(v + 2) && !edges.has(v + 1)) gaps++
+    }
+    assert(edges.size > 2000 && sharp < .05 * edges.size)
+    assert(aerated > 100 && clear > 100 && gaps > 0)
+  }
 })
 
 test('parcels transport the measured discharge through open slots and over rocks and enter a raised pool sooner', () => {

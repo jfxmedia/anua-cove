@@ -49,7 +49,10 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     const length = secondary ? min(.082, .029 + .91 * forward / rate) : min(.144, .042 + 1.14 * forward / rate)
     // A turbulent tongue spreads slightly as it leaves a rock. Normalize
     // the wider support by area, keeping the same parcel volume and dry gaps.
-    const spread = .009 * min(1, amount) * min(1, 4 * froth)
+    // A full tongue still spans adjacent launch sites as it stretches.
+    // Let thin edges contract as before so they can shed separate drops.
+    const filled = min(1, max(0, (amount - .4) * 2.5))
+    const spread = .009 * min(1, amount) * min(1, 4 * froth) + .012 * filled
     // Let each new lip issue a broad sheet. Contraction builds as
     // gravity stretches it, then concentrates flow into the heavier jets.
     const u = point.run ? 0 : min(1, progress * 1.14)
@@ -194,7 +197,10 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     // Average the transverse tilt of connected facets only. The velocity
     // fit supplies a smooth longitudinal tangent even at the contour.
     const dx = position.getX(b) + position.getX(d) - position.getX(a) - position.getX(c)
-    const tilt = max(-limit, min(limit, dx / (8 * dz)))
+    // One vertex can collect four quarters of the slope. Roll off
+    // steep folds gradually so a depth jump cannot turn the reflection
+    // sideways in a single cell. Leave the actual contour untouched.
+    const tilt = max(-limit, min(limit, dx / (8 * dz + 3.2 * abs(dx))))
     axis.array[3 * a + 2] += tilt
     axis.array[3 * b + 2] += tilt
     axis.array[3 * c + 2] += tilt
@@ -206,7 +212,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     for (let j = 0; j < count; j++) {
       const i = wet[j]
       // An open hole cannot attenuate the runoff behind it.
-      if (!patch(i - width - 1, i - width, i - 1, i, .8)) depth[i] = 0
+      if (!patch(i - width - 1, i - width, i - 1, i, .21)) depth[i] = 0
     }
   }
 
