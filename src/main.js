@@ -849,6 +849,7 @@ async function main() {
     offshore = player.returnFlow > 0.22
   }
   function jump() {
+    view.swash.creek.flush()
     view.swash.basins?.flush()
     if (player.jump(time)) swimControls()
   }
@@ -861,6 +862,7 @@ async function main() {
       timeline.resume(hour, Date.now())
       flight = null
     } else {
+      view.swash.creek.flush()
       view.swash.flushSurvey()
       flight = freeCamera(view.camera, player.third)
     }
@@ -1150,14 +1152,14 @@ async function main() {
       player.move(input.read(dt), dt, time)
     }
     swimControls()
-    if (prepared && (view.swash.parallel || benchmark)) {
+    if (prepared && (view.swash.parallel || benchmark || view.swash.creek.cascade.fluid?.onGPU)) {
       prepared.start = benchmark ? performance.now() : 0
       let pending = view.swash.update(
         time, hour, player, view.swash.parallel ? schedule : false, benchmark ? prepared : null, prepared,
       )
-      if (prepared.falls) {
-        const mesh = prepared.falls.join()
-        pending = pending ? Promise.all([pending, mesh]).then(([valid]) => valid) : mesh
+      if (prepared.creek || prepared.falls) {
+        const mesh = prepared.creek ?? prepared.falls.join()
+        pending = pending ? Promise.all([pending, mesh]).then(([valid, complete]) => valid && complete) : mesh
       }
       if (pending) {
         const run = benchmark, epoch = manualEpoch
@@ -1273,6 +1275,7 @@ async function main() {
       },
       stop() {
         manualEpoch++
+        view.swash.creek.flush()
         view.swash.flushSurvey()
         manual = true
       },
@@ -1285,6 +1288,7 @@ async function main() {
       },
       frame(x, z, yaw, pitch, t = time, h = hour) {
         manualEpoch++
+        view.swash.creek.flush()
         view.swash.basins?.flush()
         manual = true
         clock(h)
@@ -1295,6 +1299,7 @@ async function main() {
       },
       advance(dt) {
         manualEpoch++
+        view.swash.creek.flush()
         view.swash.basins?.flush()
         time += dt
         player.move(input.read(dt), dt, time)
@@ -1303,6 +1308,7 @@ async function main() {
       },
       route(from, to) {
         manualEpoch++
+        view.swash.creek.flush()
         view.swash.basins?.flush()
         runStep(player, from, to, time + to - from)
         time += to - from

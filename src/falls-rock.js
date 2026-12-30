@@ -120,36 +120,55 @@ export function ledgeBack(z) {
   return 15.15 + .052 * sin(9.1 * d) - .056 * d + .021 * sin(23 * d)
 }
 
-export function ledgeFront(stage, z) {
-  let x = 15.5
+// Contact probes the edge, the crown and often the same crown again for
+// flight progress. Keep one exact cross section, including overlapping
+// blocks. A gradient along X can reuse it too, without rounding Z.
+const strip = blocks.map(() => ({}))
+const probe = { stage: -1, z: NaN, count: 0, front: Infinity, lip: .5, x: NaN, y: NaN, block: null }
+function survey(stage, z) {
+  if (stage === probe.stage && z === probe.z) return
+  probe.stage = stage
+  probe.z = z
+  probe.count = 0
+  probe.front = Infinity
+  probe.lip = .5
+  probe.x = NaN
   for (const b of candidates(stage, z)) {
     if (abs(z - b.center) > b.width) continue
-    const u = coordinate(b, z), i = min(b.count - 1, floor(u))
-    const a = b.sections[i], c = b.sections[i + 1]
-    x = min(x, a.x + (u - i) * (c.x - a.x))
+    const point = sample(b, z, strip[probe.count++])
+    point.block = b
+    if (point.x < probe.front) {
+      probe.front = point.x
+      probe.lip = point.y
+    }
   }
-  return x
+}
+
+export function ledgeFront(stage, z) {
+  survey(stage, z)
+  return min(15.5, probe.front)
 }
 
 // The film mesh also needs the supporting block. The collision queries
 // use the same envelope without requesting a material boundary.
 export function ledgeHeight(stage, x, z, support) {
-  let y = -Infinity, nearest = Infinity, lip = .5
-  if (support) support.block = null
-  for (const b of candidates(stage, z)) {
-    if (abs(z - b.center) > b.width) continue
-    sample(b, z, s)
-    if (s.x < nearest) {
-      nearest = s.x
-      lip = s.y
+  survey(stage, z)
+  if (x !== probe.x) {
+    probe.x = x
+    probe.block = null
+    let y = -Infinity
+    for (let i = 0; i < probe.count; i++) {
+      const point = strip[i]
+      if (x >= point.x - 1e-6 && x <= point.back) {
+        const top = crown(point, x)
+        if (top > y) probe.block = point.block
+        y = max(y, top)
+      }
     }
-    if (x >= s.x - 1e-6 && x <= s.back) {
-      const top = crown(s, x)
-      if (support && top > y) support.block = b
-      y = max(y, top)
-    }
+    probe.y = y === -Infinity ? probe.lip : y
   }
-  return y === -Infinity ? lip : y
+  if (support) support.block = probe.block
+  return probe.y
 }
 
 // The nonlinear row index decreases monotonically with normalized depth.
