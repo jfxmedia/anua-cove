@@ -6,6 +6,7 @@ export const rate = 180
 const dt = 1 / rate, g = 9.81
 const { hypot, sqrt, min, max, cos, sin, PI } = Math
 export const sectors = 56
+const sphere = 4 * PI / 3
 
 // Approximate the neck as a cylindrical void one footprint below the
 // surface. Hydrostatic pressure reverses its initial expansion. Surface
@@ -50,9 +51,13 @@ export function entryProfile(vx, vy, vz, depth, body = {}) {
 
 export function newEntry(x, y, z, t, profile, fallback) {
   const random = rng(profile.seed ?? fallback)
+  // Only a shallow layer rides up with a broad stone. Reserve some of
+  // this displaced water for the recoil if the neck is going to close.
+  const { radius, footprint, speed, wet, closure } = profile
+  const volume = min(.00052, sphere * footprint ** 2 * min(radius, .05) * wet ** 2 * min(.76, .14 * speed))
   const e = { ...profile, x, y, z, t, tick: 0, random, cx: x, cz: z, ux: profile.tx, uz: profile.tz, sink: profile.down,
     neck: { width: profile.footprint, velocity: profile.expansion },
-    plunge: 0, closed: false, sheets: [], budget: 0 }
+    volume, recoil: closure > .08 ? .22 * closure : 0, plunge: 0, closed: false, sheets: [], budget: 0 }
   launch(e, false)
   return e
 }
@@ -87,51 +92,65 @@ function launch(e, jet) {
       dx, dz, x, y, z, bx: x, bz: z, base: y, vx: vx + dx * spread, vz: vz + dz * spread,
       vy: up + e.waterVy + spread * (dx * e.slopeX + dz * e.slopeZ),
       ux: vx + dx * (jet ? 0 : .53 * spread), uz: vz + dz * (jet ? 0 : .53 * spread),
-      flux, strain: 0, mass: 1, live: flux > .14 && up > .12, torn: false,
+      flux, strain: 0, mass: 1, film: 1, live: flux > .14 && up > .12, torn: false, opening: 0,
       strength: (.88 + .58 * random()) * (jet ? .65 : 1) * sqrt(flux),
       loss: random(), beads: sqrt(radius / .035) * (jet ? 1.75 : 3.3) * min(1.6, speed / 5),
     })
   }
+  const total = nodes.reduce((s, p) => s + (p.live ? p.flux : 0), 0)
+  const water = e.volume * (jet ? e.recoil : 1 - e.recoil)
+  for (const p of nodes) p.volume = p.live ? water * p.flux / total : 0
   e.sheets.push({ nodes, r, phase, jet })
 }
 
 // Transfer the moving rim's velocity to a bead as it pinches off. Its
 // ballistic return, wet rock contact and pressure impulse use the common
 // spray receiver. No future launch times are put in the particle pool.
-function shed(e, p, amount, emit) {
+function shed(e, p, amount, open, emit) {
   const { random } = e
   p.loss += amount * p.beads
-  p.mass = max(0, p.mass - amount)
+  p.film = max(0, p.film - amount)
   while (p.loss >= 1) {
     p.loss--
-    const scatter = (.12 + .21 * random()) * e.speed
+    // Fine ejecta escape first. The rim collects water in its tips as
+    // it retracts. Their heavier drops leave nearer the lip velocity.
+    const tip = clamp(.68 * (1 - p.film) + .52 * open + .33 * p.strain)
+    const scatter = (.09 + .2 * random()) * e.speed * (1 - .73 * tip)
     const peel = random() * scatter
-    const cross = (random() - .5) * .68 * scatter
-    const r = min(.009, (.0012 + .0041 * random() ** 2) * sqrt(e.radius / .035))
+    const cross = (random() - .5) * .5 * scatter
+    const size = (.0012 + .0024 * tip + .0022 * random() ** 2) * sqrt(e.radius / .035)
+    const r = min(.009, size, Math.cbrt(.53 * p.volume * p.mass / sphere))
     const vy = p.vy + scatter * (.16 + .84 * random())
-    const vx = p.vx + .083 * e.wet * e.tx + p.dx * peel - p.dz * cross
-    const vz = p.vz + .083 * e.wet * e.tz + p.dz * peel + p.dx * cross
-    if (emit && e.budget < 310) {
-      emit({ x: p.x, y: p.y, z: p.z, t: e.t + e.tick / rate, vx, vy, vz, r, stone: true })
-      e.budget++
-    }
+    const vx = p.vx + .06 * e.wet * e.tx + p.dx * peel - p.dz * cross
+    const vz = p.vz + .06 * e.wet * e.tz + p.dz * peel + p.dx * cross
+    if (r <= .001 || e.budget >= 310) continue
+    const volume = sphere * r ** 3
+    p.mass -= volume / p.volume
+    e.budget++
+    emit?.({ x: p.x, y: p.y, z: p.z, t: e.t + e.tick / rate, vx, vy, vz, r, volume, stone: true })
   }
 }
 
-function advanceRim(e, sheet, emit) {
+function advanceRim(e, sheet, emit, pool) {
   const { nodes, jet, r } = sheet
   const n = nodes.length
   // Couple neighbouring parcels until the stretching film breaks.
   // Apply equal and opposite impulses before advecting either endpoint.
   for (let i = 0; i < n; i++) {
     const p = nodes[i], q = nodes[(i + 1) % n]
-    if (p.torn || !p.live || !q.live) continue
+    if (!p.live || !q.live) continue
     const dx = q.x - p.x, dy = q.y - p.y, dz = q.z - p.z
     const span = hypot(dx, dy, dz)
     const strain = max(0, span / (2 * PI * r / n) - 1)
-    p.strain = clamp(strain / (8 * p.strength))
-    if (p.strain >= 1) {
+    // A thinning bridge fails before a well-fed one. Once cut, its
+    // edges retract at the capillary speed sqrt(2 sigma / rho h).
+    const height = max(.006, .5 * (p.y - p.base + q.y - q.base))
+    const thickness = (p.mass * p.volume + q.mass * q.volume) / max(.00001, 2 * height * span)
+    p.strain = clamp(strain / ((2.2 + 3.6 * smooth(.00012, .001, thickness)) * p.strength))
+    if (p.torn || p.strain >= 1) {
       p.torn = true
+      const speed = sqrt(.000144 / max(.000035, thickness * (.23 + .77 * p.film)))
+      p.opening = min(1, p.opening + dt * speed / max(.025, height))
       continue
     }
     const tension = dt * 175 * strain / (1 + strain)
@@ -147,7 +166,7 @@ function advanceRim(e, sheet, emit) {
     const p = nodes[i]
     if (!p.live) continue
     const prev = nodes[(i + n - 1) % n], next = nodes[(i + 1) % n]
-    const free = p.torn || !next.live || prev.torn || !prev.live
+    const open = !next.live || !prev.live ? 1 : max(p.opening, prev.opening)
     // The foot runs out along the surface. A taut film pulls the lip
     // back toward its foot while gravity turns the sheet over.
     p.ux += dt * 23 * (e.waterVx - p.ux)
@@ -158,17 +177,23 @@ function advanceRim(e, sheet, emit) {
     p.vx += dt * (pull * (p.bx - p.x) + 3 * (e.waterVx - p.vx))
     p.vz += dt * (pull * (p.bz - p.z) + 3 * (e.waterVz - p.vz))
     p.vy -= dt * g
+    const before = p.y - p.base
     p.x += dt * p.vx
     p.z += dt * p.vz
     p.y += dt * p.vy
     p.base += dt * (e.waterVy + p.ux * e.slopeX + p.uz * e.slopeZ)
-    if (p.y <= p.base || p.mass <= .035) {
+    if (pool && p.vy < 0) p.base = pool.level(p.x, p.z, p.base)
+    if (p.y <= p.base) {
+      // Only the water still carried by this tongue comes back here.
+      // Separated beads have their own landing sites and times.
+      const lag = dt * clamp((p.base - p.y) / max(.000001, before + p.base - p.y))
+      pool?.land(p.x - p.vx * lag, p.z - p.vz * lag, p.vx, p.vy, p.vz, p.volume * p.mass, true)
       p.live = false
       continue
     }
     const stretch = hypot(p.y - p.base, p.x - p.bx, p.z - p.bz) / r
-    const drain = (free ? 13 : .81) + 5 * p.strain + (jet ? .26 : .59) * stretch
-    shed(e, p, min(p.mass, dt * drain / p.strength), emit)
+    const drain = .81 + 4.8 * open + 3 * p.strain + (jet ? .26 : .59) * stretch
+    if (p.film > 0) shed(e, p, min(p.film, dt * drain / p.strength), open, emit)
     live = true
   }
   return live
@@ -176,13 +201,13 @@ function advanceRim(e, sheet, emit) {
 
 // Drag on the immersed stone shifts the cavity and shortens the wake.
 // The pressure rebound is fired once and only for a closed air pocket.
-export function advanceEntry(e, time, wake, emit) {
+export function advanceEntry(e, time, wake, emit, pool) {
   const target = Math.floor((time - e.t) * rate + 1e-7)
   if (target < e.tick || target > 2 * rate) return false
   while (e.tick < target) {
     e.tick++
     for (let j = e.sheets.length - 1; j >= 0; j--)
-      if (!advanceRim(e, e.sheets[j], emit)) e.sheets.splice(j, 1)
+      if (!advanceRim(e, e.sheets[j], emit, pool)) e.sheets.splice(j, 1)
     if (e.closed) continue
     const drag = 1 / (1 + dt * .105 * hypot(e.ux, e.uz, e.sink) / e.radius)
     e.ux *= drag

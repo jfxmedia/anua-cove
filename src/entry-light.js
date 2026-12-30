@@ -24,7 +24,7 @@ void main(){
  vec2 fold=chopAt(uv*2.).rg-.5;
  vec3 pores=foamAt(uv+.025*fold).rgb;
  float thin=1.-aeration.x;
- float strain=sat(.63*thin+.55*aeration.z);
+ float strain=sat(.18*thin+.88*aeration.z);
  float holes=smoothstep(.15,.53,pores.g+.18*pores.b+.24-.49*strain);
  float torn=smoothstep(.22,.84,sheet.y)*smoothstep(.14,.7,strain);
  float alpha=aeration.x*mix(1.,holes,torn);

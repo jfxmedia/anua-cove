@@ -161,6 +161,9 @@ export function creekWater(atlas, seed) {
 
   function update(tick, bodies, steps) {
     cascade.advance(tick, level, strike, bodies, steps)
+    // Land the returning crown and rain on the same water tick as the
+    // waterfall. A slow display can span several different receivers.
+    creek.entryStep?.(tick * dt, strike)
     let net = 0
     for (const c of cells) {
       const { k, l, r, b, t } = c
@@ -301,7 +304,11 @@ export function creekWater(atlas, seed) {
         speed[i] -= impulse
       }
   }
-  const creek = { advance, reset, level, boil, sectionRest, sectionRange, splash, cascade, contactPose: null }
+  function inPool(x, z) {
+    return inside(x, z) && !!wet[pixel(x, z)]
+  }
+  const creek = { advance, reset, level, boil, inPool, sectionRest, sectionRange, splash, cascade,
+    contactPose: null, entryStep: null }
   return creek
 }
 

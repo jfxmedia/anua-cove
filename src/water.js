@@ -26,6 +26,7 @@ import { cornerGLSL, defaultLayers, meshGLSL, particleMarkers } from './water-la
 import { wavesGLSL, seaFragmentWavesGLSL } from './surf.js'
 import { first, uniform } from './atmosphere.js'
 import { entryProfile, stoneEntry } from './stone-entry.js'
+import { flightAt, poolReturns } from './entry-return.js'
 import { impactSheets } from './impact-sheets.js'
 import { breakerPatches } from './breaker-patches.js'
 import { breakingFront } from './breaking-front.js'
@@ -1642,7 +1643,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
   const sheets = rockSheets(swash, deposit)
   const films = impactSheets(waterScene, params, sheets)
   const front = breakingFront(waterScene, swash, params, sheets)
-  const entry = stoneEntry(waterScene, params, swash)
+  const rain = swash.creek && poolReturns(swash, wavelets, d => { if (simulate) emitEntry(d) }, deposit)
+  const entry = stoneEntry(waterScene, params, swash, rain)
   const air = diveBubbles(world, params, swash)
   const impacts = seaImpacts(events, air.plumes)
   params.events = uniform(impacts.active)
@@ -1874,6 +1876,41 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     if (simulate) stepSpray(t)
     wavelets.advance(t, p)
   }
+  const bead = {}
+  function received(d, X, y, Z, vy, age, t) {
+    // Returning spray goes to one receiver. Large drops that re-enter
+    // moving water add momentum and bubbles, without spawning more spray.
+    if ((d.fresh || d.stone) && swash.creek.cascade.obstacles.some(b => insideBody(b, X, y, Z))) return true
+    if ((d.fresh || d.stone) && vy < 0 && sprayHitsRock(X, y, Z)) return true
+    const stone = swash.rocks.at(X, Z)
+    // A falling bead can cross a thin crown in one frame. Test the
+    // vertical interval and put the dose on the exposed surface.
+    if (stone && age > 0.026 && y <= stone[1] && Math.max(y, d.lastY ?? d.y) >= stone[0]) {
+      const hitY = Math.min(stone[1], Math.max(y, d.lastY ?? d.y))
+      if (hitY > swash.level(X, Z, t)) {
+        swash.contact.splash(X, hitY, Z, d.r)
+        return true
+      }
+    }
+    d.lastY = y
+    if (vy < 0) {
+      const floor = land(X, Z),
+        surface = swash.level(X, Z, t)
+      if (y <= Math.max(floor, surface)) {
+        if (floor > surface) deposit(X, Z, d.r, t)
+        else if (d.r > 0.0034 && (!stone || surface > stone[1] || surface < stone[0])) {
+          const speed = Math.min(1.55, -vy * 0.53)
+          const strength = Math.min(1.23, d.r * 93 * speed)
+          if (strength > 0.115) {
+            wavelets.disturb(X, Z, strength, true)
+            swash.bubbles(X, Z, strength)
+          }
+        }
+        return true
+      }
+    }
+    return false
+  }
   function stepSpray(t) {
     let n = 0
     // Pack survivors backwards so impacts still land newest first and
@@ -1886,40 +1923,14 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
         drops[--first] = d
         continue
       }
-      const y = d.y + d.vy * age - 4.905 * age * age
-      const X = d.x + d.vx * age,
-        Z = d.z + d.vz * age
-      // Returning spray goes to one receiver. Large drops that re-enter
-      // moving water add momentum and bubbles, without spawning more spray.
-      if ((d.fresh || d.stone) && swash.creek.cascade.obstacles.some(b => insideBody(b, X, y, Z))) continue
-      if ((d.fresh || d.stone) && age > d.vy / 9.81 && sprayHitsRock(X, y, Z)) continue
-      const stone = swash.rocks.at(X, Z)
-      // A falling bead can cross a thin crown in one frame. Test the
-      // vertical interval and put the dose on the exposed surface.
-      if (stone && age > 0.026 && y <= stone[1] && Math.max(y, d.lastY ?? d.y) >= stone[0]) {
-        const hitY = Math.min(stone[1], Math.max(y, d.lastY ?? d.y))
-        if (hitY > swash.level(X, Z, t)) {
-          swash.contact.splash(X, hitY, Z, d.r)
-          continue
-        }
-      }
-      d.lastY = y
-      if (age > d.vy / 9.81) {
-        const floor = land(X, Z),
-          surface = swash.level(X, Z, t)
-        if (y <= Math.max(floor, surface)) {
-          if (floor > surface) deposit(X, Z, d.r, t)
-          else if (d.r > 0.0034 && (!stone || surface > stone[1] || surface < stone[0])) {
-            const speed = Math.min(1.55, (9.81 * age - d.vy) * 0.53)
-            const strength = Math.min(1.23, d.r * 93 * speed)
-            if (strength > 0.115) {
-              wavelets.disturb(X, Z, strength, true)
-              swash.bubbles(X, Z, strength)
-            }
-          }
-          continue
-        }
-      }
+      if (d.landed) continue
+      if (d.stone) flightAt(d, age, bead)
+      const y = d.stone ? bead.y : d.y + d.vy * age - 4.905 * age * age
+      const X = d.stone ? bead.x : d.x + d.vx * age
+      const Z = d.stone ? bead.z : d.z + d.vz * age
+      const vy = d.stone ? bead.vy : d.vy - 9.81 * age
+      // Pool beads already test their receivers at the fixed water tick.
+      if (!d.pool && received(d, X, y, Z, vy, age, t)) continue
       drops[--first] = d
       // Unresolved waterfall spray still lands, wets rock and excites
       // the pool. Only omit it from the visible point buffer.
@@ -1929,9 +1940,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       spray[n * 3 + 2] = Z
       // Splashes can carry a still-flashing population out of the water.
       // Use the launch site, so crossing the mouth in flight cannot relight it.
-      flight[n * 4] = d.vx
-      flight[n * 4 + 1] = d.vy - 9.81 * age
-      flight[n * 4 + 2] = d.vz
+      flight[n * 4] = d.stone ? bead.vx : d.vx
+      flight[n * 4 + 1] = vy
+      flight[n * 4 + 2] = d.stone ? bead.vz : d.vz
       // Negative values select subpixel coverage and canopy shelter.
       // Preserve any marine flash carried by a thrown stone's spray.
       const light = d.fresh ? 0 : sprayLight(d, age, u.plankton.value, swash.spring)
