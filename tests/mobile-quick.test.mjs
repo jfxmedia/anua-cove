@@ -66,3 +66,55 @@ test('an invalid or unavailable saved option falls back to supported Automatic; 
   assert.deepEqual(locked.calls, [])
   assert.equal(locked.values.get('anua.lastTemporalMode'), 'balanced')
 })
+
+test('Run selects sprint speed without issuing movement or rewriting the joystick direction', async t => {
+  const { controls } = await import('../src/input.js')
+  const element = () => {
+    const attributes = new Map()
+    return Object.assign(new EventTarget(), {
+      setAttribute: (name, value) => attributes.set(name, value),
+      getAttribute: name => attributes.get(name),
+      classList: { add() {}, remove() {} },
+      firstElementChild: { style: {} },
+      setPointerCapture() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 104, height: 104 }),
+    })
+  }
+  const run = element(), stick = element(), canvas = element(), vertical = element()
+  const originalWindow = globalThis.window, originalDocument = globalThis.document
+  globalThis.window = new EventTarget()
+  globalThis.document = Object.assign(new EventTarget(), {
+    querySelector: () => stick,
+    getElementById: id => id === 'run' ? run : vertical,
+  })
+  t.after(() => {
+    globalThis.window = originalWindow
+    globalThis.document = originalDocument
+  })
+  const player = {}
+  const input = controls(canvas, player, { active: () => true, flight: () => null }, {
+    mobile: true,
+    point: (x, y) => ({ x, y }),
+  })
+  const event = (target, type, pointerId, clientX = 52, clientY = 52) =>
+    target.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), {
+      pointerType: 'touch', button: 0, pointerId, clientX, clientY,
+    }))
+  event(run, 'pointerdown', 1)
+  event(run, 'pointerup', 1)
+  assert.equal(run.getAttribute('aria-pressed'), 'true')
+  const idle = { side: 0, forward: 0, fast: false }
+  assert.deepEqual(input.read(), idle)
+  event(canvas, 'pointerdown', 2)
+  event(canvas, 'pointermove', 2, 104, 52)
+  assert.deepEqual(input.read(), { side: 1, forward: 0, fast: true })
+  event(canvas, 'pointermove', 2, 52, 104)
+  assert.deepEqual(input.read(), { side: 0, forward: -1, fast: true })
+  event(canvas, 'pointermove', 2)
+  assert.deepEqual(input.read(), idle)
+  event(canvas, 'pointerup', 2)
+  assert.deepEqual(input.read(), idle)
+  assert.equal(run.getAttribute('aria-pressed'), 'true')
+  input.clear()
+  assert.equal(run.getAttribute('aria-pressed'), 'false')
+})
