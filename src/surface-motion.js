@@ -56,9 +56,10 @@ fn leafDrift(k:u32)->vec2f {
 `
 
 // The sea writes opaque color. 1..225 encode a pair of signed square-root
-// offsets. Code 226 requests static bed depth and zero surface drift. Zero
-// belongs to dry scenery, 255 to reactive fluid. A separate stencil keeps a
-// spray blend from forging a code.
+// offsets. Code 226 requests static bed depth and zero surface drift.
+// 227..251 describe the slower exposed film. Zero belongs to dry scenery,
+// 255 to reactive fluid. A separate stencil keeps a spray blend from
+// forging a code.
 export const waterMotionGLSL = surfaceMotionGLSL + `
 float waterByte(bool bed,vec3 point,vec2 velocity,float rise,vec2 slope){
  if(bed)return 226./255.;
@@ -67,5 +68,28 @@ float waterByte(bool bed,vec3 point,vec2 velocity,float rise,vec2 slope){
  if(max(abs(v.x),abs(v.y))>4.9)return 1.;
  vec2 q=7.+sign(v)*floor(sqrt(abs(v)*10.)+.5);
  return (1.+q.x+15.*q.y)/255.;
+}
+float foamByte(vec3 point,vec2 velocity,float rise,vec2 slope,float depth){
+ // Match the shallow surface slip used in FoamDrift.spread. The packed
+ // velocity is the depth mean. The exposed bubbles travel a little faster.
+ float thin=clamp((.115-depth)/.09,0.,1.);
+ float slip=.24*thin*min(1.,dot(velocity,velocity)/(9.81*depth));
+ vec2 flow=velocity*(1.+slip);
+ float vertical=rise+dot(slope,flow);
+ vec2 v=driftPixels(point,-trackFrame.w*vec3(flow.x,vertical,flow.y));
+ // Nearest signed offsets are 0, 1/4 and 1 input pixel. Reject a poor
+ // approximation instead of smearing a fine bubble across a clear window.
+ vec2 q=sign(v)*(step(vec2(.125),abs(v))+step(vec2(.625),abs(v)));
+ vec2 error=v-q*abs(q)*.25;
+ if(dot(error,error)>.0625)return 1.;
+ return (239.+q.x+5.*q.y)/255.;
+}
+`
+
+export const foamDriftWGSL = `
+fn foamDrift(code:u32)->vec2f {
+  let k=code-227u;
+  let q=vec2f(f32(k%5u),f32(k/5u))-2.;
+  return q*abs(q)*.25;
 }
 `

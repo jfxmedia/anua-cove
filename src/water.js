@@ -1437,6 +1437,15 @@ void main(){
  // swash front can travel in opposite directions over the very same bed.
  if(trackWater && foam<.025 && bridge<.02 && cover<.02 && sheet>.98)
    gl_FragColor.a=waterByte(trackBed,pos,velocity,pulse.y,gradient);
+ // Only an exposed, transported beach film has a known surface velocity.
+ // Require its actual visible wall, away from advancing stacks, folding
+ // seams, pinned bubbles and spray. A newly uncovered window uses the
+ // original bed or water class even when its neighbours still carry foam.
+ else if(trackWater && beachFlow>.98 && channel==0. && sheet>.98 &&
+         history.g>.025 && exposure>.98 && wallAlpha>.18 &&
+         impact<.04 && layers<.02 && cap<.02 && bow<.02 &&
+         rimAlpha<.02 && pocketAlpha<.02 && bridge<.02)
+   gl_FragColor.a=foamByte(pos,velocity,pulse.y,gradient,waterDepth);
  gl_FragColor.rgb=meshTint(gl_FragColor.rgb,ink);
  #endif
 }`

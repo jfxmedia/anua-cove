@@ -54,7 +54,7 @@ fn sensor(p:vec2i)->vec2i {
 // shaders and jitter schedule together, independent of scenery and paths.
 // Bump the row revision for semantic changes outside these shaders.
 export function historySignature() {
-  const hash = createHash('sha256').update('cove-history-rows-v1')
+  const hash = createHash('sha256').update('cove-history-rows-v2')
   for (const factor of [2, 4]) {
     hash.update(historyShader(factor))
     for (let i = 0; i < 32; i++) hash.update(JSON.stringify(sampleGrid(i, factor)))

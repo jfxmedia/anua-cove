@@ -26,6 +26,7 @@ import { lightField } from './light-field.js'
 import { waterSettings } from './quality.js'
 import { effectScales, projectorWidth } from './resolution.js'
 import { irradiance } from './irradiance.js'
+import { materialFootprint } from './surfaces.js'
 import { exposure } from './exposure.js'
 import { rockGrit } from './rock-grit.js'
 import { traveler } from './traveler.js'
@@ -253,6 +254,7 @@ export function createView(
     u.multisample.value = nextSamples > 1
     if (reconstruct && !reconstruction)
       reconstruction = renderer.reconstruction(base, metering.composite, boat.hull, stone)
+    const previousEffects = effects
     effects = Object.hasOwn(effectScales, preset) ? effectScales[preset] : effectScales.full
     u.reducedEffects.value = effects !== effectScales.full
     projection.phoneEffects.value = handheld && u.reducedEffects.value
@@ -273,8 +275,9 @@ export function createView(
     motion?.reset()
     reconstruction?.resize(
       width, height, outputWidth, outputHeight, water.backgroundCopy, reconstruct, nativeAA,
-      reconstruct && trackSurfaces ? water.surfaceMaterial : null,
+      reconstruct && trackSurfaces ? water.surfaceMaterial : null, previousEffects !== effects,
     )
+    u.detailFootprint.value = materialFootprint(width, height, outputWidth, outputHeight, reconstruction?.active)
     const sc = effects.mirror
     reflection.setSize(Math.max(1, Math.ceil(width * sc)), Math.max(1, Math.ceil(height * sc)))
     oldReflection = -10

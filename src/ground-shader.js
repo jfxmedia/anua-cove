@@ -52,7 +52,8 @@ ForestSample forestScan(float layer, mat2 axis, float scale, vec2 at, vec2 dx, v
  }
  vec2 slope=transpose(axis)*((bump.xy-.5)*vec2(1.,-1.));
  bump.xy=.5+slope*vec2(1.,-1.);
- return ForestSample(textureGrad(terrainMaps,vec3(uv,layer),u,w),bump);
+ float pigmentScale=pigmentWidth();
+ return ForestSample(textureGrad(terrainMaps,vec3(uv,layer),u*pigmentScale,w*pigmentScale),bump);
 }
 // Take derivatives before wrapping atlas UVs or branching on material.
 struct BiomeTap { vec2 uv; vec2 dx; vec2 dy; };
@@ -61,6 +62,12 @@ BiomeTap terrainTap(vec2 uv){
 }
 vec4 groundMap(float layer, BiomeTap tap){
  return textureGrad(terrainMaps,vec3(tap.uv,layer),tap.dx,tap.dy);
+}
+// Keep relief and parallax gradients at the raster footprint. Only pull
+// the diffuse scans (with their packed matte roughness) closer to the eye.
+vec4 groundColor(float layer, BiomeTap tap){
+ float pigmentScale=pigmentWidth();
+ return textureGrad(terrainMaps,vec3(tap.uv,layer),tap.dx*pigmentScale,tap.dy*pigmentScale);
 }
 uniform vec2 printCenter;
 uniform vec3 heels[2];
@@ -167,7 +174,7 @@ export const groundShader = `
   vec4 surface=vec4(0.),bumps=vec4(0.);
   BiomeTap sandTap=terrainTap(uv),duneTap=terrainTap(sandUV);
   if(forest<1.){
-    vec4 a=groundMap(SAND_COLOR,sandTap), b=groundMap(DUNE_COLOR,duneTap);
+    vec4 a=groundColor(SAND_COLOR,sandTap), b=groundColor(DUNE_COLOR,duneTap);
     a.rgb*=vec3(1.49,1.55,1.63);
     b.rgb*=vec3(1.04,1.104,1.21);
     surface=mix(a,b,.27+.51*dry);
@@ -202,7 +209,7 @@ export const groundShader = `
     mulch=mix(mulch,shoots,damp*.79);
     coverN=mix(coverN,biomeTex(strataN,decayTap),rot*.66);
     coverN=mix(coverN,biomeTex(strataN,shootsTap),damp*.79);
-    vec4 humus=groundMap(SOIL_COLOR,soilTap);
+    vec4 humus=groundColor(SOIL_COLOR,soilTap);
     humus.rgb*=vec3(1.06,1.035,.99);
     vec4 dirtNormal=groundMap(SOIL_RELIEF,soilTap);
     mat=sat(mat+1.63*(coverN.a-dirtNormal.a)*mat*(1.-mat));

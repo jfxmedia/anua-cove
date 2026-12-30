@@ -54,7 +54,7 @@ test('sharpness follows display pixels and only the final pass sees the reconstr
     setRenderTarget() {},
     render(scene) {
       const { uniforms: u } = scene.children[0].material
-      draws.push([u.source.value, u.sharpen?.value, u.sharpness?.value, u.displayStep?.value.toArray()])
+      draws.push([u.source.value, u.sharpen?.value, u.sharpness?.value, u.displayStep?.value.toArray(), u.temporal?.value])
     },
   }
   function check(amount, lift, outputStep, input = null) {
@@ -65,7 +65,7 @@ test('sharpness follows display pixels and only the final pass sees the reconstr
       assert.notEqual(source, resolved)
       assert.equal(sharpness, undefined)
     }
-    assert.deepEqual(draws.at(-1), [input ?? meter.composite.texture, lift, amount, outputStep])
+    assert.deepEqual(draws.at(-1), [input ?? meter.composite.texture, lift, amount, outputStep, !!input])
   }
   const pixel = [1 / 640, 1 / 480]
   meter.resize(320, 240, 640, 480)

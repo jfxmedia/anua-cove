@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFile } from 'node:fs/promises'
-import { leafMotionGLSL, leafDriftWGSL, waterMotionGLSL } from '../src/surface-motion.js'
+import { leafMotionGLSL, leafDriftWGSL, waterMotionGLSL, foamDriftWGSL } from '../src/surface-motion.js'
 
 test('slow leaf codes resolve subpixel wind and preserve all faster offsets', () => {
   // Check the actual decoder table, including signs across the two axes.
@@ -42,7 +42,7 @@ test('slow leaf codes resolve subpixel wind and preserve all faster offsets', ()
   }
 })
 
-test('clear windows use a distinct bed code and strong glints or foam stay reactive', async () => {
+test('clear windows use a distinct bed code and strong glints stay reactive', async () => {
   const sea = await readFile(new URL('../src/water.js', import.meta.url), 'utf8')
   assert.match(waterMotionGLSL, /if\(bed\)return 226\.\/255\./)
   assert.match(waterMotionGLSL, /1\.\+q.x\+15\.\*q.y/)
@@ -51,4 +51,38 @@ test('clear windows use a distinct bed code and strong glints or foam stay react
   assert.match(sea, /trackWater && foam<\.025 && bridge<\.02 && cover<\.02 && sheet>\.98/)
   // Offshore, certified open columns and the full shore path.
   assert.equal(sea.match(/waterByte\(trackBed,/g).length, 3)
+})
+
+test('only exposed solved foam can transport its colour between frames', async () => {
+  const sea = await readFile(new URL('../src/water.js', import.meta.url), 'utf8')
+  assert.equal(sea.match(/foamByte\(/g).length, 1)
+  const gate = sea.slice(sea.indexOf('else if(trackWater && beachFlow'), sea.indexOf('gl_FragColor.a=foamByte'))
+  assert.match(gate, /beachFlow>\.98 && channel==0\. && sheet>\.98/)
+  assert.match(gate, /history.g>\.025 && exposure>\.98 && wallAlpha>\.18/)
+  assert.match(gate, /impact<\.04 && layers<\.02 && cap<\.02 && bow<\.02/)
+  assert.match(gate, /rimAlpha<\.02 && pocketAlpha<\.02 && bridge<\.02/)
+  assert.match(waterMotionGLSL, /flow=velocity\*\(1\.\+slip\)/)
+})
+
+test('signed film offsets fit between bed and spray with at most a quarter pixel of drift error', () => {
+  assert.match(waterMotionGLSL, /239\.\+q.x\+5\.\*q.y/)
+  assert.match(waterMotionGLSL, /dot\(error,error\)>\.0625/)
+  assert.match(foamDriftWGSL, /code-227u/)
+  assert.match(foamDriftWGSL, /f32\(k%5u\),f32\(k\/5u\)/)
+  assert.match(foamDriftWGSL, /q\*abs\(q\)\*\.25/)
+  const level = v => Math.sign(v) * (Number(Math.abs(v) >= .125) + Number(Math.abs(v) >= .625))
+  const offset = q => q * Math.abs(q) * .25
+  const codes = new Set()
+  for (let x = -2; x <= 2; x += 1 / 16) {
+    for (let y = -2; y <= 2; y += 1 / 16) {
+      const u = level(x), v = level(y)
+      if (Math.hypot(x - offset(u), y - offset(v)) > .25) continue
+      const code = 239 + u + 5 * v
+      assert(code > 226 && code < 252)
+      codes.add(code)
+      const k = code - 227
+      assert(Math.hypot(x - offset(k % 5 - 2), y - offset(Math.floor(k / 5) - 2)) <= .25)
+    }
+  }
+  assert.equal(codes.size, 25)
 })

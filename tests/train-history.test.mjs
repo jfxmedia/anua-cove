@@ -33,10 +33,10 @@ test('a serialized neural blend learns opposite trust for foliage and water with
   const training = Array.from({ length: 512 }, (_, i) => sample(5 + i % 2))
   const model = JSON.parse(JSON.stringify(trainHistory(training)))
   assert.deepEqual(trainHistory(training), model)
-  const held = [sample(5, 0.46), sample(6, 0.54), sample(7), sample(1)]
+  const held = [sample(5, 0.46), sample(6, 0.54), sample(7), sample(1), sample(8)]
   const report = evaluateHistory(model, held)
-  assert.equal(report.all.samples, 4)
-  for (const key of ['foliage', 'water', 'bed', 'rigid']) assert.equal(report[key].samples, 1)
+  assert.equal(report.all.samples, 5)
+  for (const key of ['foliage', 'water', 'bed', 'rigid', 'foam']) assert.equal(report[key].samples, 1)
   for (const key of ['foliage', 'water']) {
     assert(report[key].mae < report[key].baselineMae)
     assert(report[key].mse < report[key].baselineMse)

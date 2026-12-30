@@ -101,7 +101,7 @@ test('matched one-sample PC and handheld trials need both switches and respect e
   }
 })
 
-test('temporal resources switch at native size and reject stale input after cuts, freeze and reset', () => {
+test('temporal resources switch at native size and reject stale input after cuts, freeze and reset', async () => {
   globalThis.GPUTextureUsage = {
     RENDER_ATTACHMENT: 1,
     TEXTURE_BINDING: 2,
@@ -233,6 +233,20 @@ test('temporal resources switch at native size and reject stale input after cuts
   assert.deepEqual([...writes.at(-1).slice(73,75)], [0, 0])
   const histories = imagesMade.filter((image) => image.label?.includes('history'))
   assert.equal(histories.length, 4)
+  effect.resize(100, 84, 134, 112, copy, true, false, null, true)
+  assert.equal(frame(.73, 18), 1, 'effects alone preserve the accumulated image')
+  const outputs = histories.filter(t => t.format === 'rgba8unorm')
+  assert.equal(outputs.length, 2)
+  for (const w of [80, 100]) {
+    base.setSize(w, 84)
+    composite.setSize(w, 84)
+    effect.resize(w, 84, 134, 112, copy)
+    assert.equal(await effect.inspect(), null)
+    assert.equal(frame(w === 80 ? .76 : .79, 18), 0)
+    assert(outputs.every(t => !t.destroyed))
+    assert.equal(imagesMade.filter(t => t.label?.includes('color history')).length, 2)
+    assert.equal(imagesMade.filter(t => t.label?.includes('depth/class') && !t.destroyed).length, 2)
+  }
   // Raw 75% and Quality can share both dimensions but never attachments.
   effect.resize(100, 84, 134, 112, copy, false)
   assert(histories.every((t) => t.destroyed))
@@ -321,4 +335,28 @@ test('lighting unprojects and recovers the eye pixel at every jitter phase', () 
   const shader = compile({defines: material.defines, vert: material.vertexShader, frag: material.fragmentShader})
   assert(shader.fragment.length > 0)
   light.dispose()
+})
+
+test('each input coordinate has exactly one metadata writer inside its jittered footprint', () => {
+  const f = Math.fround
+  // Check each axis independently. The Cartesian product must write the
+  // whole grid once, even on odd displays and the rounded Auto ladder.
+  for (const out of [1, 2, 7, 133, 192, 1079, 1953, 2560, 3840]) {
+    for (const scale of [.5, .6, .67, .75, .85, 1]) {
+      const size = Math.round(out * scale)
+      const owner = x => Math.floor(f(f((x + .5) / out) * size))
+      let written = 0
+      for (let at = 0; at < out; at++) {
+        const cell = owner(at)
+        if (owner(at - 1) >= cell) continue
+        assert.equal(cell, written++)
+        const uv = f((at + .5) / out)
+        for (const jitter of [-.5, 0, .49999]) {
+          const base = Math.floor(f(f(f(uv + f(jitter / size)) * size) - .5))
+          assert(base === cell || base + 1 === cell)
+        }
+      }
+      assert.equal(written, size)
+    }
+  }
 })
