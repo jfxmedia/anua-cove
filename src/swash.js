@@ -444,10 +444,16 @@ export class Swash {
     this.pending = null
     if (time < this.last) this.reset()
     // The plunge pool has its own clock above the fixed coastal grids.
-    this.creek?.advance(time, player)
+    const finishing = this.creek?.advance(time, player, !!frame)
     // Reconstruct the visible waterfall from the completed creek tick
     // while advancing the independent coastal grids on this thread.
-    if (pipeline && frame) frame.falls = this.startFalls?.(time, player)
+    if (finishing) {
+      frame.creek = finishing.then(valid => {
+        if (!valid || !pipeline) return valid
+        frame.falls = this.startFalls?.(time, player)
+        return frame.falls?.join() ?? true
+      })
+    } else if (pipeline && frame) frame.falls = this.startFalls?.(time, player)
     const asleep = this.inland
     const fixedSleeping = !this.sectors.cove
     this.inland = this.pages > 1 && !!player && player.z >= (asleep ? 26 : 28)

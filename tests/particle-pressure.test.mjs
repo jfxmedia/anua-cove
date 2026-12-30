@@ -2,6 +2,26 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { createPressure } from '../src/particle-pressure.js'
 
+test('native upload graph and missed-frame corrections match the JavaScript solver exactly', () => {
+  const wasm = createPressure(), js = createPressure(wasm.capacity, false)
+  assert.equal(wasm.input.buffer, wasm.neighbors.buffer)
+  assert.throws(() => wasm.prepare(wasm.capacity + 1), RangeError)
+  let seed = 4552
+  const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32
+  for (const [count, width] of [[80, 0], [174, .23], [3072, 1.3], [1, 1], [0, 0], [315, .49]]) {
+    for (let i = 0; i < count; i++) {
+      wasm.input.set([(random() - .5) * width, random() * width, (random() - .5) * width,
+        .000005 + .00029 * random(), random(), -4 * random(), random(), 0], 8 * i)
+    }
+    js.input.set(wasm.input)
+    wasm.prepare(count)
+    js.prepare(count)
+    const end = js.neighbors[count + 1]
+    assert.deepEqual(wasm.neighbors.subarray(0, end), js.neighbors.subarray(0, end))
+    assert.deepEqual(wasm.solve().subarray(0, 4 * count), js.solve().subarray(0, 4 * count))
+  }
+})
+
 test('nearby jets exchange tangential velocity until they separate', () => {
   const p = createPressure(2)
   p.input.set([0, .5, -.03, .000125, 0, -4.5, 0, 0, 0, .5, .03, .000125, 0, -3, 0, 0])

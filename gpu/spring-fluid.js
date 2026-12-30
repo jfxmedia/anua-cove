@@ -1,4 +1,6 @@
 import { poly6, supportRadius } from '../src/particle-pressure.js'
+import { createSpringPool } from './spring-pool.js'
+import { rockProjection, springSections } from './spring-rock.js'
 
 // Same two Jacobi projections as createPressure.solve(). Each dispatch
 // consumes the previous dispatch's completed array. Only four storage
@@ -9,10 +11,12 @@ struct Parcel { posVolume: vec4f, velocity: vec4f }
 @group(0) @binding(1) var<storage, read> graph: array<u32>;
 @group(0) @binding(2) var<storage, read_write> scratch: array<vec4f>;
 @group(0) @binding(3) var<storage, read_write> result: array<vec4f>;
-@group(0) @binding(4) var<uniform> stepIndex: u32;
+override stepIndex: u32;
 
 const h: f32 = ${supportRadius};
 const kernel: f32 = ${poly6};
+
+${rockProjection}
 
 fn offset(i: u32) -> vec3f {
   if (stepIndex == 0u) { return vec3f(0.0); }
@@ -87,25 +91,35 @@ fn correct(@builtin(global_invocation_id) id: vec3u) {
   if (stepIndex == 0u) {
     scratch[graph[0] + i] = vec4f(displacement, 0.0);
   } else {
-    result[i] = vec4f((shift + displacement) * h * 60.0 + dv, a.y);
+    var change = (shift + displacement) * h * 60.0 + dv;
+    if (p.velocity.w > 0.0) { change = slide(p, change); }
+    result[i] = vec4f(change, a.y);
   }
 }
 `
 
 export function createSpringFluid(device) {
   const U = GPUBufferUsage
-  const types = ['read-only-storage', 'read-only-storage', 'storage', 'storage', 'uniform']
+  const types = ['read-only-storage', 'read-only-storage', 'storage', 'storage']
   const bindings = device.createBindGroupLayout({
     entries: types.map((type, binding) => ({ binding, visibility: GPUShaderStage.COMPUTE, buffer: { type } })),
   })
   const layout = device.createPipelineLayout({ bindGroupLayouts: [bindings] })
   const module = device.createShaderModule({ label: 'Spring fluid', code })
-  const pipeline = entryPoint => device.createComputePipeline({ layout, compute: { module, entryPoint } })
-  const measure = pipeline('measure')
-  const correct = pipeline('correct')
+  // Specialize before dispatch. The first projection never needs to
+  // fetch a neighbour's offset or evaluate shear and rock gradients.
+  const steps = [0, 1].map(stepIndex => {
+    const pipeline = entryPoint => device.createComputePipeline({
+      layout, compute: { module, entryPoint, constants: { stepIndex } },
+    })
+    return [pipeline('measure'), pipeline('correct')]
+  })
   const buffers = []
-  let capacity = 0, busy = false, disposed = false
-  let parcels, graph, result, readback, groups
+  // A late intermediate step must not occupy the next frame's readback.
+  // All other buffers are shared in queue order, with copies before reuse.
+  const slots = [{}, {}]
+  let capacity = 0, disposed = false
+  let parcels, graph, result, group, pool
 
   function allocate(size, usage) {
     const buffer = device.createBuffer({ size, usage })
@@ -115,6 +129,12 @@ export function createSpringFluid(device) {
 
   function release() {
     for (const buffer of buffers) buffer.destroy()
+    for (const slot of slots) {
+      slot.buffer?.destroy()
+      slot.buffer = null
+    }
+    pool?.dispose()
+    pool = null
     buffers.length = 0
     capacity = 0
   }
@@ -125,55 +145,68 @@ export function createSpringFluid(device) {
     const n = pressure.capacity
     parcels = allocate(pressure.input.byteLength, U.STORAGE | U.COPY_DST)
     graph = allocate(pressure.neighbors.byteLength, U.STORAGE | U.COPY_DST)
-    const scratch = allocate(32 * n, U.STORAGE)
+    const sections = springSections()
+    const scratch = allocate(32 * n + sections.byteLength, U.STORAGE | U.COPY_DST)
+    device.queue.writeBuffer(scratch, 32 * n, sections)
     result = allocate(16 * n, U.STORAGE | U.COPY_SRC)
-    readback = allocate(16 * n, U.MAP_READ | U.COPY_DST)
-    groups = [0, 1].map(step => {
-      const flag = allocate(4, U.UNIFORM | U.COPY_DST)
-      device.queue.writeBuffer(flag, 0, new Uint32Array([step]))
-      return device.createBindGroup({
-        layout: bindings,
-        entries: [parcels, graph, scratch, result, flag].map((buffer, binding) => ({ binding, resource: { buffer } })),
-      })
+    group = device.createBindGroup({
+      layout: bindings,
+      entries: [parcels, graph, scratch, result].map((buffer, binding) => ({ binding, resource: { buffer } })),
     })
     capacity = n
   }
 
-  async function dispatch(pressure) {
+  async function dispatch(pressure, water, slot) {
     try {
       reserve(pressure)
       const { count, input, neighbors } = pressure
       const bytes = 16 * count
+      if (water) pool ??= createSpringPool(device, water)
+      const extra = water ? pool.bytes : 0
+      const size = 16 * capacity + extra
+      if (!slot.buffer || slot.buffer.size < size) {
+        slot.buffer?.destroy()
+        slot.buffer = device.createBuffer({ size, usage: U.MAP_READ | U.COPY_DST })
+      }
+      const readback = slot.buffer
       device.queue.writeBuffer(parcels, 0, input, 0, 8 * count)
       device.queue.writeBuffer(graph, 0, neighbors, 0, neighbors[count + 1])
       const encoder = device.createCommandEncoder()
       const pass = encoder.beginComputePass()
-      for (const group of groups) {
-        pass.setBindGroup(0, group)
+      pass.setBindGroup(0, group)
+      for (const [measure, correct] of steps) {
         pass.setPipeline(measure)
         pass.dispatchWorkgroups(Math.ceil(count / 64))
         pass.setPipeline(correct)
         pass.dispatchWorkgroups(Math.ceil(count / 64))
       }
+      if (water) pool.encode(pass, water)
       pass.end()
       encoder.copyBufferToBuffer(result, 0, readback, 0, bytes)
+      if (water) encoder.copyBufferToBuffer(pool.buffer, 0, readback, bytes, extra)
       device.queue.submit([encoder.finish()])
-      await readback.mapAsync(GPUMapMode.READ, 0, bytes)
+      await readback.mapAsync(GPUMapMode.READ, 0, bytes + extra)
       try {
-        return new Float32Array(readback.getMappedRange(0, bytes)).slice()
+        const data = new Float32Array(readback.getMappedRange(0, bytes + extra)).slice()
+        if (!water) return data
+        const correction = data.subarray(0, count * 4)
+        correction.pool = data.subarray(count * 4)
+        return correction
       } finally {
         readback.unmap()
       }
     } finally {
-      busy = false
+      slot.busy = false
     }
   }
 
   return {
-    submit(pressure) {
-      if (busy || disposed || !pressure.count) return null
-      busy = true
-      return dispatch(pressure)
+    projectsRock: true,
+    submit(pressure, water, intermediate = false) {
+      const slot = slots[intermediate ? 1 : 0]
+      if (slot.busy || disposed || !pressure.count) return null
+      slot.busy = true
+      return dispatch(pressure, water, slot)
     },
     dispose() {
       disposed = true
