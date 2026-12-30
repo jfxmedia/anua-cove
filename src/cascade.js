@@ -413,7 +413,7 @@ export function cascadeFlow(seed = 413993) {
       const vy = max(.15, -s.vy)
       const a = { stage: s.stage, vx: -s.vx, vz: s.vz }
       if (s.stage === 2) {
-        impact(s.x, s.z, p.volume * vy, p.rough, s.air)
+        impact(s.x, s.z, p.volume * vy, p.rough, s.air, p.volume * s.vx, p.volume * s.vz)
         p.end = age
         p.stage = 3
         s.y = y
@@ -506,7 +506,9 @@ export function cascadeFlow(seed = 413993) {
         if (age < contact) continue
         const vy = (contact - a.start) * g - a.vy
         if (a.stage === 2) {
-          impact(x, z, p.volume * vy, p.rough, a.air)
+          // Ballistic arcs store positive travel towards decreasing X.
+          // Deliver world-space horizontal momentum just like a deflected jet.
+          impact(x, z, p.volume * vy, p.rough, a.air, -p.volume * a.vx, p.volume * a.vz)
           p.end = contact
         }
         splash(p, a, i, (i - k) / rate + contact, x, y, z, vy, random)
@@ -517,7 +519,8 @@ export function cascadeFlow(seed = 413993) {
     const splashRandom = seedAt(seed ^ 0x145ac9, i)
     film.step(i, level, obstacles, (p, speed, body) => {
       const { stage, x, y, z, volume, rough, air } = p
-      if (stage === 2 && !body) impact(x, z, volume * speed, rough, min(.95, air + .04))
+      if (stage === 2 && !body)
+        impact(x, z, volume * speed, rough, min(.95, air + .04), volume * p.vx, volume * p.vz)
       splash(p, { stage, vx: -p.vx, vz: p.vz }, i, i / rate, x, y, z, speed, splashRandom, body, true)
     }, bounds)
     // Necking at low discharge sheds a moving bead in the same

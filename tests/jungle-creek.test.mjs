@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { creekAt, creekPath, discharge, falls, pool, landing, fallsView } from '../src/jungle-creek.js'
 import { creekWater, creekRows, creekTop } from '../src/creek-water.js'
+import { entryProfile } from '../src/entry-flow.js'
 import { land } from '../src/coast.js'
 import { Walker } from '../src/physics.js'
 import { seaAxes, waterTile } from '../src/water.js'
@@ -101,6 +102,50 @@ test('pool disturbances propagate out from the jets, independent of display rate
   assert.equal(a.field.level(pool.x, pool.z, 0), falls.y)
 })
 
+test('a jet crosses a texel edge continuously and redirects both air and pressure', () => {
+  // A surveyed column centre in X and an exact cell boundary in Z.
+  const dx = 1 / 11.25, x = 3 + 120.5 * dx, z = 16 + 67 * dx
+  function pulse(offset, mz) {
+    const { field } = setup()
+    field.cascade.advance = (tick, level, strike) => {
+      if (tick === 0) strike(x, z + offset, .0018, .6, .6, 0, mz)
+    }
+    field.advance(0, pool)
+    field.advance(4 / 60, pool)
+    let sum = 0, moment = 0
+    for (let i = -6; i <= 6; i++) for (let j = -6.5; j <= 6.5; j++) {
+      const air = field.boil(x + i * dx, z + j * dx)
+      sum += air
+      moment += air * j * dx
+    }
+    return { center: moment / sum, tilt: field.level(x, z + .1, 0) - field.level(x, z - .1, 0) }
+  }
+  const a = pulse(-.005, 0), b = pulse(.005, 0)
+  assert.ok(Math.abs(b.center - a.center - .01) < .001)
+  const left = pulse(0, -.0007), right = pulse(0, .0007)
+  assert.ok(left.center < 0 && right.center > 0)
+  assert.ok(left.tilt < -.002 && right.tilt > .002)
+})
+
+test('a stone entering the pool directly sends a single directional pulse, then vents', () => {
+  const { field } = setup()
+  field.cascade.advance = () => {}
+  const { x, z } = pool
+  function throwAcross(vz) {
+    field.reset()
+    field.advance(0, pool)
+    const entry = entryProfile(0, -4, vz, .28, { radius: .06 })
+    field.splash(x, z, entry.power, entry)
+    field.advance(4 / 60, pool)
+    const tilt = field.level(x, z + .1, 0) - field.level(x, z - .1, 0)
+    assert.ok(field.boil(x, z) > .1)
+    for (let i = 5; i <= 45; i++) field.advance(i / 60, pool)
+    assert.ok(field.boil(x, z) < .005)
+    return tilt
+  }
+  assert.ok(throwAcross(3) > throwAcross(-3) + .005)
+})
+
 test('a dense patch of air drifts downstream and drains when the impacts stop', () => {
   const { field, updateRects } = setup()
   for (let i = 0; i <= 120; i++) field.advance(i / 60, pool)
@@ -118,17 +163,24 @@ test('a dense patch of air drifts downstream and drains when the impacts stop', 
     return { dense, fringe, sum, x: moment / sum }
   }
   const live = footprint()
+  const boil = field.boil(landing, pool.z)
+  assert.ok(boil > .1)
   // At 11.25 samples per metre, keep a compact turbulent core and
   // a wider fringe. Most of the gravel shelf must stay clear.
   assert.ok(live.dense > 40 && live.dense < 100)
   assert.ok(live.fringe > live.dense * 1.5 && live.fringe < 200)
   field.cascade.advance = () => {}
-  for (let i = 121; i <= 180; i++) field.advance(i / 60, pool)
+  for (let i = 121; i <= 150; i++) field.advance(i / 60, pool)
+  assert.ok(field.boil(landing, pool.z) < .08 * boil)
+  assert.ok(footprint().sum > .4 * live.sum)
+  for (let i = 151; i <= 180; i++) field.advance(i / 60, pool)
   const drifting = footprint()
   assert.ok(drifting.x < live.x - 1)
   assert.ok(drifting.sum > .2 * live.sum && drifting.sum < .5 * live.sum)
   for (let i = 181; i <= 240; i++) field.advance(i / 60, pool)
   assert.equal(footprint().fringe, 0)
+  field.reset()
+  assert.equal(field.boil(landing, pool.z), 0)
 })
 
 test('splash fans eject groups of diverging beads and only violent strikes atomize', () => {

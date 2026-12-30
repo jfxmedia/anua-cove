@@ -658,13 +658,26 @@ try {
     const { creek } = swash
     anua.frame(x, z, yaw, pitch, 13.3, 12)
     player.drop()
-    let contacts = 0, clinging = 0, left = 0, right = 0
+    let contacts = 0, clinging = 0, left = 0, right = 0, bubbling = 0
     for (let i = 1; i <= 120; i++) {
       const t = 13.3 + i / 60
       player.move({ forward: 0, side: 0 }, 1 / 60, t)
       creek.advance(t, player)
       water.jetFoam.step(t, player, true)
       clinging = Math.max(clinging, water.jetFoam.stats.clinging)
+      if (i > 90 && player.lodgedStone) {
+        const g = water.jetFoam.suds.geometry
+        const { parcel, shape } = g.attributes
+        for (let j = 0; j < g.instanceCount; j++) {
+          const x = parcel.getX(j), z = parcel.getZ(j)
+          if (creek.boil(x, z) > .1 && parcel.getW(j) * shape.getW(j) > .005) {
+            if (Math.abs(parcel.getY(j) - creek.level(x, z, 0)) > .00001)
+              throw Error('A bubble detached from the moving pool')
+            bubbling++
+            break
+          }
+        }
+      }
       for (const e of creek.cascade.strikes) {
         if (e.i !== creek.cascade.tick) continue
         if (e.obstacle) contacts++
@@ -679,9 +692,10 @@ try {
     const stone = water.jetFoam.bubbles.parent.getObjectByName('Thrown stone')
     const drawn = !!(player.lodgedStone && stone?.visible && stone.material.visible)
     player.reset()
-    return { drawn, contacts, clinging, left, right }
+    return { drawn, contacts, clinging, left, right, bubbling }
   }, fallsView)
   assert(Object.values(diverted).every(Boolean), JSON.stringify(diverted))
+  assert(diverted.bubbling > 20, JSON.stringify(diverted))
   console.log('Rock diverted waterfall', JSON.stringify(diverted))
   assert.deepEqual(errors, [])
   // Throw twice from the same eye position, allowing the rock to tumble
