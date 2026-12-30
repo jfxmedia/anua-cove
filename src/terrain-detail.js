@@ -1,54 +1,79 @@
+// Size the final index buffer, without materializing a JS number array.
+// Full 2x2 interior cells use two triangles. A boundary cell instead has
+// a four-triangle fan plus one extra triangle per split exterior edge.
+// The one-cell-wide remainders use three triangles (two at their corner).
+function distantCount(width, height) {
+  if (width <= 0 || height <= 0) return 0
+  const nx = Math.floor(width / 2), nz = Math.floor(height / 2)
+  const ox = width % 2, oz = height % 2
+  const sidesX = nx > 0 ? 2 - ox : 0, sidesZ = nz > 0 ? 2 - oz : 0
+  const full = nx * nz
+  const interior = Math.max(0, nx - sidesX) * Math.max(0, nz - sidesZ)
+  return 3 * (2 * full + 2 * (full - interior) + sidesX * nz + sidesZ * nx +
+    3 * (ox * nz + oz * nx) + 2 * ox * oz)
+}
+
 // Reuse the survey vertices, pigments and normals. Only the index stream
 // changes. Split an outside edge at every original vertex, even where
 // a finer adjacent patch meets a coarse one. Odd last strips stay intact.
 export function distantGrid(columns, rows, Index) {
-  const out = []
-  const lastX = columns - 1,
-    lastZ = rows - 1
+  const lastX = columns - 1, lastZ = rows - 1
+  const out = new Index(distantCount(lastX, lastZ))
+  let cursor = 0
+  function tri(a, b, c) {
+    out[cursor++] = a
+    out[cursor++] = b
+    out[cursor++] = c
+  }
   for (let z = 0; z < lastZ; z += 2) {
     for (let x = 0; x < lastX; x += 2) {
       const a = z * columns + x
-      const dx = Math.min(2, lastX - x),
-        dz = Math.min(2, lastZ - z)
-      const b = a + columns * dz,
-        c = b + dx,
-        d = a + dx
+      const dx = Math.min(2, lastX - x), dz = Math.min(2, lastZ - z)
+      const b = a + columns * dz, c = b + dx, d = a + dx
       // An odd strip shares its long edge with a two-cell quad.
-      if (dx === 1 && dz === 2) out.push(a, b, d, d, b, c - columns, c - columns, b, c)
-      else if (dz === 1 && dx === 2) out.push(a, b, b + 1, a, b + 1, d, d, b + 1, c)
-      else if (dx === 1 || (x && z && x + dx !== lastX && z + dz !== lastZ)) out.push(a, b, d, b, c, d)
-      else {
+      if (dx === 1 && dz === 2) {
+        tri(a, b, d); tri(d, b, c - columns); tri(c - columns, b, c)
+      } else if (dz === 1 && dx === 2) {
+        tri(a, b, b + 1); tri(a, b + 1, d); tri(d, b + 1, c)
+      } else if (dx === 1 || (x && z && x + dx !== lastX && z + dz !== lastZ)) {
+        tri(a, b, d); tri(b, c, d)
+      } else {
         const middle = a + columns + 1
-        if (!x) out.push(a, a + columns, middle, a + columns, b, middle)
-        else out.push(a, b, middle)
-        if (z + dz === lastZ) out.push(b, b + 1, middle, b + 1, c, middle)
-        else out.push(b, c, middle)
-        if (x + dx === lastX) out.push(c, c - columns, middle, c - columns, d, middle)
-        else out.push(c, d, middle)
-        if (!z) out.push(d, d - 1, middle, d - 1, a, middle)
-        else out.push(d, a, middle)
+        if (!x) { tri(a, a + columns, middle); tri(a + columns, b, middle) }
+        else tri(a, b, middle)
+        if (z + dz === lastZ) { tri(b, b + 1, middle); tri(b + 1, c, middle) }
+        else tri(b, c, middle)
+        if (x + dx === lastX) { tri(c, c - columns, middle); tri(c - columns, d, middle) }
+        else tri(c, d, middle)
+        if (!z) { tri(d, d - 1, middle); tri(d - 1, a, middle) }
+        else tri(d, a, middle)
       }
     }
   }
-  return new Index(out)
+  return out
 }
-
 
 // Independent survey blocks each retain their complete one-cell perimeter.
 // The outer edge of a coarse block is therefore identical to either level
 // of its neighbour, including nonuniform survey spacing and odd last rows.
 export function blockGrid(columns, rows, Index, step = 32) {
-  const cache = new Map()
-  const out = new Index(6 * (columns - 1) * (rows - 1))
+  const width = columns - 1, height = rows - 1, cache = new Map()
+  // Count complete and remainder templates first. Don't reserve the whole
+  // fine survey and then allocate another array to trim its unused suffix.
+  let size = 0
+  for (let z = 0; z < height; z += step)
+    for (let x = 0; x < width; x += step)
+      size += distantCount(Math.min(step, width - x), Math.min(step, height - z))
+  const out = new Index(size)
   let count = 0
-  for (let z = 0; z < rows - 1; z += step)
-    for (let x = 0; x < columns - 1; x += step) {
+  for (let z = 0; z < height; z += step)
+    for (let x = 0; x < width; x += step) {
       const w = Math.min(step + 1, columns - x), h = Math.min(step + 1, rows - z)
       if (!cache.has(w + ',' + h)) cache.set(w + ',' + h, distantGrid(w, h, Uint32Array))
       for (const k of cache.get(w + ',' + h))
         out[count++] = (z + Math.floor(k / w)) * columns + x + k % w
     }
-  return out.slice(0, count)
+  return out
 }
 
 // Conservative vertical error of a coarse face against the original survey.
