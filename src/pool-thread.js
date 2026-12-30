@@ -1,6 +1,6 @@
 import { TidePool } from './tide-pool.js'
 import { ShallowWater, bindIntegration, modelKeys } from './shallow-water.js'
-import { poolFields, poolState } from './pool-state.js'
+import { poolInput, poolResult, poolState } from './pool-state.js'
 
 // Only the fixed rock grid. The spring study, moving sand, particle banks,
 // contacts and GPU resources remain with their original owners.
@@ -45,10 +45,10 @@ function createSolver({ module, grid, bed, coeff, train, frameSize }) {
     const { modelStats, ...metadata } = state
     Object.assign(pool, metadata)
     model.stats = modelStats
-    frames = new Float64Array(packet, poolFields(pool, packet, false))
+    frames = new Float64Array(packet, poolInput(pool, packet, false))
     cursor = 0
     pool.stepTo(target, 0.2)
-    poolFields(pool, packet, true)
+    poolResult(pool, packet, true)
     self.postMessage({ id, packet, state: poolState(pool) }, [packet])
   }
 }

@@ -1,11 +1,11 @@
 import { waveClock, waveFrameLength } from './surf.js'
-import { applyPoolState, poolFields, poolState } from './pool-state.js'
+import { applyPoolState, poolInput, poolPacketSize, poolResult, poolState } from './pool-state.js'
 
 export function poolWorker(pool, factory, module, coeff, train) {
   let worker, packet, busy, pending, ready = false, sequence = 0
   const { w, h, dx, dt, stride, axes, bounds, weight } = pool
   const frameBytes = waveFrameLength * 8
-  const size = (5 * 8 + 4 * 4) * w * h + Math.ceil(0.205 / dt) * frameBytes
+  const size = poolPacketSize(w * h, Math.ceil(0.205 / dt) * frameBytes)
   function stop() {
     ready = false
     worker?.terminate()
@@ -49,7 +49,7 @@ export function poolWorker(pool, factory, module, coeff, train) {
       const gap = target - pool.time
       if (gap < 2 * dt - 1e-7 || gap > catchUp + 0.005) return false
       packet ??= new ArrayBuffer(size)
-      let offset = poolFields(pool, packet, true)
+      let offset = poolInput(pool, packet, true)
       // Include the real manual-set and wind phases. Repeat the solver's
       // additions exactly, including its tolerance at substep boundaries.
       for (let t = pool.time + dt; t <= target + 1e-7; t += dt) {
@@ -82,7 +82,7 @@ export function poolWorker(pool, factory, module, coeff, train) {
             pending = null
             try {
               commit(state && (() => {
-                poolFields(pool, packet, false)
+                poolResult(pool, packet, false)
                 applyPoolState(pool, state)
                 pool.resolve()
               }))
