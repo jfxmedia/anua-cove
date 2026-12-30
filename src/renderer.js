@@ -558,6 +558,7 @@ export function createView(
     indirect.dispose()
     brush.dispose()
     swash.survey = null
+    swash.creek.reset()
     swash.creek.cascade.fluid.dispose()
     swash.parallel?.stop()
     swash.basins?.invalidate()

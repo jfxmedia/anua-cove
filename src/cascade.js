@@ -487,7 +487,7 @@ export function cascadeFlow(seed = 413993) {
   }
 
   const bead = {}, ignore = () => {}
-  function advance(i, level, impact, bodies = [], steps = 1) {
+  function advance(i, level, impact, bodies = [], steps = 1, withPool = false) {
     if (tick === i) return
     if (tick !== i - 1) {
       reset()
@@ -593,7 +593,7 @@ export function cascadeFlow(seed = 413993) {
         p.stage = 3
         p.end = -Infinity
       }
-      if (steps === 1) fluid.predict(i + 1)
+      if (!withPool && steps === 1) fluid.predict(i + 1)
     }
     // Necking at low discharge sheds a moving bead in the same
     // trajectory as its parent, including on the two lower falls.
