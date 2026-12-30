@@ -119,6 +119,26 @@ export function creekWater(atlas, seed) {
   const next = new Float32Array(w * h), air = new Float32Array(w * h), film = new Float32Array(w * h)
   const cascade = cascadeFlow(seed)
   const targets = new Array(9), weights = new Float64Array(9)
+  const poolStats = { applied: 0, cells: 0, corrected: 0 }
+  let poolData, dirty
+
+  // Give only wet cells a GPU address. Reuse the survey's exact reflected
+  // neighbours, including diagonals blocked by a dry corner.
+  function preparePool() {
+    const count = cells.length
+    const ids = new Uint32Array(w * h)
+    const stencil = new Uint32Array(count * 10)
+    const constants = new Float32Array(stencil.buffer)
+    for (let i = 0; i < count; i++) ids[cells[i].k] = i
+    for (let i = 0; i < count; i++) {
+      const c = cells[i]
+      stencil.set([ids[c.l], ids[c.r], ids[c.b], ids[c.t], ids[c.bl], ids[c.br], ids[c.tl], ids[c.tr]], i * 10)
+      constants[i * 10 + 8] = c.gain
+      constants[i * 10 + 9] = c.drag
+    }
+    dirty = new Uint8Array(w * h)
+    return { count, stencil, input: new Float32Array(count * 6), travel: dt * ppm, survival, vent }
+  }
 
   function strike(x, z, momentum, rough, trapped, mx = 0, mz = 0, volume = 0) {
     const u = (x - x0) * ppm, v = (z - z0) * ppm
@@ -154,6 +174,7 @@ export function creekWater(atlas, seed) {
       const c = targets[n], k = c.k
       const share = weights[n] / sum
       const push = share * impulse
+      if (dirty) dirty[k] = dirty[c.l] = dirty[c.r] = dirty[c.b] = dirty[c.t] = 1
       c.pressure += push
       speed[k] -= push
       speed[c.l] += (.25 - bx) * push
@@ -168,14 +189,31 @@ export function creekWater(atlas, seed) {
     }
   }
 
-  function update(tick, bodies, steps) {
-    cascade.advance(tick, level, strike, bodies, steps)
+  function update(tick, bodies, steps, submitNext = false) {
+    cascade.advance(tick, level, strike, bodies, steps, true)
+    const fluid = cascade.fluid
+    const prediction = fluid?.poolResult
     // Land the returning crown and rain on the same water tick as the
     // waterfall. A slow display can span several different receivers.
     creek.entryStep?.(tick * dt, strike)
+    if (prediction) {
+      poolStats.applied++
+      poolStats.cells += cells.length
+    }
     let net = 0
-    for (const c of cells) {
+    for (let i = 0; i < cells.length; i++) {
+      const c = cells[i]
       const { k, l, r, b, t } = c
+      // Impacts write speed, bubbles and jet velocity, never height.
+      // Only the four side neighbours can read a newly changed value.
+      if (prediction && !(dirty[k] | dirty[l] | dirty[r] | dirty[b] | dirty[t])) {
+        next[k] = prediction[3 * i]
+        film[k] = prediction[3 * i + 1]
+        air[k] = prediction[3 * i + 2]
+        net += next[k]
+        continue
+      }
+      if (prediction) poolStats.corrected++
       // Nine-point pressure stencil suppresses square wavefronts.
       // Viscosity is proportional to velocity curvature, so short
       // creases die away first while longer rings can reach the bank.
@@ -190,8 +228,6 @@ export function creekWater(atlas, seed) {
       const travel = min(dt * ppm, .68 / (abs(vx) + abs(vz)))
       const ax = abs(vx) * travel, az = abs(vz) * travel
       const fromX = vx < 0 ? r : l, fromZ = vz < 0 ? t : b
-      c.jetX *= jetDrag
-      c.jetZ *= jetDrag
       const mix = foam[l] + foam[r] + foam[b] + foam[t] - 4 * foam[k]
       film[k] = survival * (foam[k] + ax * (foam[fromX] - foam[k]) + az * (foam[fromZ] - foam[k]) + .024 * mix)
       const spread = fresh[l] + fresh[r] + fresh[b] + fresh[t] - 4 * fresh[k]
@@ -200,10 +236,14 @@ export function creekWater(atlas, seed) {
     // Remove the mean velocity introduced by spatially varying drag
     // and phase speed. Ripples redistribute the surveyed volume.
     const bias = net / cells.length
+    const submit = fluid?.onGPU && (steps === 1 || submitNext)
+    if (submit) poolData ??= preparePool()
+    const input = submit && poolData.input
     // Include the zero deviation of non-moving neighbours. Bound the
     // actual Float32 solve on the final tick, before atlas quantization.
     let low = 0, high = 0
-    for (const c of cells) {
+    for (let i = 0; i < cells.length; i++) {
+      const c = cells[i]
       const { k, offset, l, r, b, t } = c
       speed[k] = next[k] - bias
       c.rise = speed[k] / dt
@@ -216,6 +256,16 @@ export function creekWater(atlas, seed) {
       const q = .56 * air[k] + .11 * (air[l] + air[r] + air[b] + air[t])
       surface[k] = height[k] + min(.127, .52 * column[k]) * q / (halfLift + q + confinement * c.pressure)
       c.pressure *= pressureDecay
+      c.jetX *= jetDrag
+      c.jetZ *= jetDrag
+      if (input) {
+        input[6 * i] = height[k]
+        input[6 * i + 1] = speed[k]
+        input[6 * i + 2] = foam[k]
+        input[6 * i + 3] = fresh[k]
+        input[6 * i + 4] = c.vx + c.jetX
+        input[6 * i + 5] = c.vz + c.jetZ
+      }
       if (steps === 1) {
         low = min(low, surface[k])
         high = max(high, surface[k])
@@ -229,13 +279,21 @@ export function creekWater(atlas, seed) {
       sectionRange.min = valid ? low - sectionPad : -Infinity
       sectionRange.max = valid ? high + sectionPad : Infinity
     }
+    if (submit) {
+      dirty.fill(0)
+      fluid.predict(tick + 1, poolData, submitNext)
+    }
   }
   function publish() {
     // Upload contiguous rows without the unused atlas columns between them.
     for (let j = 0; j < rows; j++) patch.set(lines[j], 4 * columns * j)
     markAtlas(atlas, left, top + bottom, columns, rows, patch)
   }
+  let outstanding, missed = 0, retryAt = -Infinity
   function reset() {
+    outstanding?.cancel()
+    missed = 0
+    retryAt = -Infinity
     if (last === undefined) return
     for (const c of cells) {
       const { k, offset } = c
@@ -249,17 +307,67 @@ export function creekWater(atlas, seed) {
     last = undefined
     publish()
   }
-  function advance(t, player) {
+  function flush() {
+    outstanding?.finish()
+  }
+
+  // At 30 Hz a second water tick is due before the next draw. Its
+  // pressure and pool work can overlap the independent coastal grids.
+  // The caller joins only after those grids have started. Keep the
+  // original pose and sweep fraction until the second tick commits.
+  function finishFrame(tick, bodies, result) {
+    let timer
+    const { stats } = cascade.fluid
+    const previous = stats.applied
+    const { promise, resolve, reject } = Promise.withResolvers()
+    const job = outstanding = {
+      finish() {
+        if (outstanding !== job) return
+        clearTimeout(timer)
+        outstanding = null
+        try {
+          update(tick, bodies, 1)
+          last = tick
+          publish()
+          // A saturated GPU can miss an entire sequence of mid-frame
+          // deadlines. Keep the normal prediction going, but stop
+          // spending extra time waiting for a second one on every draw.
+          if (stats.applied > previous) missed = 0
+          else if (++missed >= 3) {
+            retryAt = tick + 2 * rate
+            missed = 0
+          }
+          resolve(true)
+        } catch (error) {
+          reject(error)
+        }
+      },
+      cancel() {
+        clearTimeout(timer)
+        outstanding = null
+        resolve(false)
+      },
+    }
+    result.then(job.finish, job.finish)
+    timer = setTimeout(job.finish, cascade.fluid.waitMs)
+    return promise
+  }
+
+  function advance(t, player, overlap = false) {
+    flush()
     if (!player || (player.x - pool.x) ** 2 + (player.z - pool.z) ** 2 > 16 ** 2) return
     const tick = floor(t / dt + 1e-6)
     if (tick < last || tick - last > 8) reset()
     if (tick === last) return
+    const split = overlap && cascade.fluid?.onGPU && tick >= retryAt && tick - last >= 2
     last ??= tick - 8
     const near = player.x > 12 && player.x < falls.x + 1.2 && abs(player.z - falls.z) < 2.4
     const bodies = fallsObstacles(player, near ? creek.contactPose?.(player, t) : null)
     while (last < tick) {
-      update(last + 1, bodies, tick - last)
+      const submit = split && last === tick - 2
+      update(last + 1, bodies, tick - last, submit)
       last++
+      if (submit && cascade.fluid.pending) return finishFrame(tick, bodies, cascade.fluid.pending)
     }
     publish()
   }
@@ -310,6 +418,7 @@ export function creekWater(atlas, seed) {
     }
     for (const j of [i - 1, i + 1, i - w, i + w])
       if (column[j] > .008 && rest[j] === falls.y) {
+        if (dirty) dirty[i] = dirty[j] = 1
         speed[j] += impulse
         speed[i] -= impulse
       }
@@ -317,7 +426,7 @@ export function creekWater(atlas, seed) {
   function inPool(x, z) {
     return inside(x, z) && !!wet[pixel(x, z)]
   }
-  const creek = { advance, reset, level, boil, inPool, sectionRest, sectionRange, splash, cascade,
+  const creek = { advance, reset, flush, level, boil, inPool, sectionRest, sectionRange, splash, cascade, poolStats,
     contactPose: null, entryStep: null }
   return creek
 }

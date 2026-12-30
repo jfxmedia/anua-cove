@@ -157,3 +157,78 @@ test('the same pressure and pool wake reach 30 and 60 Hz displays, including aft
   }
   assert(peak > .001 && air > .1)
 })
+
+function poolWithDriver(driver) {
+  const image = { width: 516, height: creekRows, data: new Uint8Array(516 * creekRows * 4) }
+  const field = creekWater({ image }, 12345)
+  field.cascade.enableFluid(driver)
+  return { field, image }
+}
+
+test('two GPU ticks use the same swept obstacle and publish the same full-resolution pool', async () => {
+  let between = 0
+  const { field, image } = poolWithDriver({
+    submit(p, water, intermediate) {
+      assert(water.count > 0)
+      if (intermediate) between++
+      return Promise.resolve(p.solve().slice())
+    },
+  })
+  const ref = poolWithDriver()
+  const stone = { id: 'stone', x: 14.405, y: 1.247, z: 21.83, radius: .15 }
+  const player = { ...pool, lodgedStone: stone }
+  for (let i = 0; i < 8; i++) {
+    stone.z += .03
+    const t = i / 30
+    ref.field.advance(t, player)
+    const done = field.advance(t, player, true)
+    if (i) {
+      assert.equal(field.cascade.tick, 2 * i - 1)
+      assert.equal(await done, true)
+    }
+    await field.cascade.fluid.pending
+    assert.equal(field.cascade.tick, 2 * i)
+    assert.deepEqual(image.data, ref.image.data)
+    assert.deepEqual(field.cascade.strikes, ref.field.cascade.strikes)
+  }
+  assert.equal(between, 7)
+  assert.equal(field.cascade.fluid.stats.applied, 14)
+})
+
+test('a stalled intermediate readback can expire, be flushed or be cancelled on a seek', async () => {
+  const waits = []
+  const { field, image } = poolWithDriver({
+    submit(p, water, intermediate) {
+      if (!intermediate) return Promise.resolve(p.solve().slice())
+      const job = Promise.withResolvers()
+      waits.push(job)
+      return job.promise
+    },
+  })
+  const ref = poolWithDriver()
+  for (let i = 0; i < 5; i++) {
+    ref.field.advance(i / 30, pool)
+    const done = field.advance(i / 30, pool, true)
+    const budget = field.cascade.fluid.waitMs
+    assert(budget === 1 || budget === 2, 'limit the wait before a full local solve')
+    if (i === 2) field.flush()
+    if (i === 4) assert.equal(done, undefined, 'repeated misses back off without losing a step')
+    else if (i) assert.equal(await done, true)
+    await field.cascade.fluid.pending
+    assert.deepEqual(image.data, ref.image.data)
+  }
+  assert.equal(field.cascade.fluid.stats.late, 3)
+  field.reset()
+  field.advance(0, pool)
+  await field.cascade.fluid.pending
+  const invalid = field.advance(1 / 30, pool, true)
+  field.reset()
+  assert.equal(await invalid, false)
+  assert.equal(waits.length, 4)
+  for (const wait of waits) wait.resolve(new Float32Array(0))
+  await Promise.all(waits.map(wait => wait.promise))
+  assert.equal(field.cascade.tick, undefined)
+  field.advance(0, pool)
+  ref.field.advance(0, pool)
+  assert.deepEqual(image.data, ref.image.data)
+})
