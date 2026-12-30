@@ -1,25 +1,37 @@
 import { pressure } from './grackle-day.js'
 import { angle, heading, distance } from './grackle-flight.js'
+import { bathBlink, bodyScale, cheekDip, sipPitch } from './grackle-posture.js'
 
 // Reconstruct the head from the fixed-step pose instead of reading the
 // previous rendered frame. Two lateral eyes leave a small rear blind area.
 // Exact fields, visual range and retention are estimates for this species.
 export function canSee(b, target, t, height = 0.1) {
   if (b.sleep > 0.55 || b.blink > 0.85) return false
+  const { drink = 0, bathe = 0, flutter = 0, waterDepth = 0 } = b
+  const dunk = cheekDip(flutter, b.bathPhase)
+  // The third eyelid sweeps across during the submerged portion of a
+  // bath. A bird dipping its bill can still see the nearby surface.
+  if (dunk && bathBlink(dunk) > 0.85) return false
   const p = b.position
-  const yaw = b.yaw + b.headYaw
+  const scale = bodyScale(b.profile)
+  const yaw = b.yaw + b.headYaw * (1 - drink) * (1 - flutter)
   const end = { x: target.x, y: target.y + height, z: target.z }
   const bearing = angle(yaw, heading(p, end))
   const flat = distance(p, end)
-  const pitch = Math.atan2(end.y - p.y - 0.14, flat) + b.aim + b.pitch * 0.35
+  const reach = scale * 0.052 * (1 - drink) + 0.08 * drink + 0.023 * dunk
+  const base = (0.14 + 0.015 * b.headPitch - 0.04 * bathe) * scale
+  const eyeY =
+    p.y + base * (1 - drink - dunk) + (waterDepth + 0.044 * scale) * drink + (waterDepth + 0.01) * dunk
+  const pitch =
+    Math.atan2(end.y - eyeY, flat) + (b.aim + b.pitch * 0.35) * (1 - drink) + sipPitch * drink
   if (Math.abs(bearing) > 2.83 || Math.abs(pitch) > 1.43 || flat > (b.night ? 6 : 27)) return false
   // Start at the nearer eye when looking sideways. Straight ahead, either
   // eye can pick up a target at the edge of a leaf.
   const side = bearing > 0 ? 1 : -1
   const eye = {
-    x: p.x + 0.052 * Math.sin(b.yaw),
-    y: p.y + 0.14 + 0.015 * b.headPitch,
-    z: p.z + 0.052 * Math.cos(b.yaw),
+    x: p.x + reach * Math.sin(b.yaw),
+    y: eyeY,
+    z: p.z + reach * Math.cos(b.yaw),
   }
   for (const s of [side, -side]) {
     const start = {

@@ -30,7 +30,7 @@ not bundled code, training data or permission to ship media.
    occupied. [Animalia's owl](https://github.com/ElCeejo/animalia/blob/main/mobs/owl.lua#L9-L31)
    is a compact example of discovering and validating a home in a voxel world.
 5. **Share space.** [PERCH](https://decnet-games.github.io/PERCH-DOC/)
-   documents a Unity reservation system. The [grackle pair](../src/grackle-social.js)
+   documents a Unity reservation system. The [grackle group](../src/grackle-social.js)
    reserves the proposed landing during approach and releases it on diversion. Treat vendor performance claims as unverified here.
 
 ## What can it perceive, remember and learn?

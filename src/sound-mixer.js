@@ -1,4 +1,5 @@
 import { clamp, rng } from './coast.js'
+import { grackleNote } from './grackle-voice.js'
 import { clips } from './sound-clips.js'
 
 // One context, one master. Mono sources use equal-power stereo panners.
@@ -49,6 +50,7 @@ export function soundMixer(ctx, sounds, now = () => ctx.currentTime) {
   const tracks = new Map(),
     shots = new Set()
   const stats = { peak: 0, started: 0, dropped: 0 }
+  const calls = { alarm: grackleNote(ctx, true, rate), contact: grackleNote(ctx, false, rate) }
   const pockets = [bubbles(ctx, 0), bubbles(ctx, 1), bubbles(ctx, 2)]
   mix.gain.value = 0
   air.type = 'lowpass'
@@ -117,11 +119,11 @@ export function soundMixer(ctx, sounds, now = () => ctx.currentTime) {
   // silence between sounds. Never allow playback to run into the next clip.
   function play(key, level, pitch, pan, cutoff, options = {}) {
     const { delay = 0, priority = 1, trim = 0, length = Infinity, point, wet = false } = options
-    const bubble = typeof key === 'number'
-    const buffer = bubble ? pockets[key] : sounds.contacts
+    const generated = typeof key === 'number' ? pockets[key] : calls[key]
+    const buffer = generated ?? sounds.contacts
     if (!buffer || level < 0.003) return
-    const offset = bubble ? 0 : clips[key][0] / rate + trim
-    const duration = Math.min(length, (bubble ? buffer.duration : clips[key][1] / rate - trim) / pitch)
+    const offset = generated ? 0 : clips[key][0] / rate + trim
+    const duration = Math.min(length, (generated ? buffer.duration : clips[key][1] / rate - trim) / pitch)
     if (duration < 0.012) return
     const time = now(),
       start = time + delay
