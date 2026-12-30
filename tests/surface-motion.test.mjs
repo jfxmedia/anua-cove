@@ -56,11 +56,13 @@ test('clear windows use a distinct bed code and strong glints stay reactive', as
 test('only exposed solved foam can transport its colour between frames', async () => {
   const sea = await readFile(new URL('../src/water.js', import.meta.url), 'utf8')
   assert.equal(sea.match(/foamByte\(/g).length, 1)
-  const gate = sea.slice(sea.indexOf('else if(trackWater && beachFlow'), sea.indexOf('gl_FragColor.a=foamByte'))
-  assert.match(gate, /beachFlow>\.98 && channel==0\. && sheet>\.98/)
-  assert.match(gate, /history.g>\.025 && exposure>\.98 && wallAlpha>\.18/)
-  assert.match(gate, /impact<\.04 && layers<\.02 && cap<\.02 && bow<\.02/)
-  assert.match(gate, /rimAlpha<\.02 && pocketAlpha<\.02 && bridge<\.02/)
+  const gate = sea.slice(sea.indexOf('bool trackFilm='), sea.indexOf('gl_FragColor.a=foamByte'))
+  assert.match(gate, /trackWater && beachFlow>\.98 && channel==0\./)
+  assert.match(gate, /history.g>\.025 && exposure>\.98 && impact<\.04 && layers<\.02/)
+  assert.match(gate, /trackFilm && sheet>\.98 && cap<\.02 && bow<\.02/)
+  assert.match(gate, /rimAlpha<\.02 && pocketAlpha<\.02/)
+  assert.match(gate, /trackWater && thickness>\.035 && column>\.025 && aerated<\.055/)
+  assert.match(gate, /wallAlpha>\.55 && webWeight>\.85 && toe.z\+toe.w<\.02/)
   assert.match(waterMotionGLSL, /flow=velocity\*\(1\.\+slip\)/)
 })
 

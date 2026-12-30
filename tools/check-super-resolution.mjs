@@ -260,7 +260,31 @@ try {
     wind += gust.moved[5]
   }
   assert(wind > 0, 'no leaf motion distinct from camera motion')
-  if (!pc) {
+  if (pc) {
+    // Warm the swash before following one stone through the retreat.
+    // A clock jump alone would start with an empty surface film.
+    await page.evaluate(() => {
+      const effects = document.getElementById('waterParticleEffects')
+      if (!effects.checked) effects.click()
+      const { view, player } = anua
+      Object.assign(player, { x: -4.655, y: .955, z: -.425, yaw: -.65, heading: -.65, pitch: -.96 })
+      for (let j = 0; j < 57; j++) {
+        const time = 1.3 + j / 30
+        view.swash.update(time, 12, player)
+        view.water.step(time, player)
+      }
+    })
+    for (let j = 0; j < 7; j++) {
+      const frame = await page.evaluate(async t => {
+        const { view, player, renderer } = anua
+        view.render(player, t, 12, null)
+        await renderer.settle()
+        return view.reconstruction.inspect()
+      }, 3.2 + j / 20)
+      report('stone ' + j, frame)
+      assert.deepEqual(errors, [])
+    }
+  } else {
     // Exercise opposing sheet motion in a near view and a turn through
     // the wash. Only an opaque, stable water draw may reuse class 8.
     const beach = [-5.83, 2.27, -.888, -.99]

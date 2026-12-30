@@ -856,9 +856,9 @@ void main(){
  // In shallow clear windows the scene lookup follows the stationary bed.
  // The resolver separately verifies the underlying geometry and its depth.
  bool trackWater=trackFrame.x>0. && ink==0. && reflectance<.55 &&
-    thickness>.035 && column>.025 && breaking<.045 && collision<.04 &&
+    thickness>.01 && column>.008 && breaking<.045 && collision<.04 &&
     stirred<.025 && rings<.02 && excitation<.001 &&
-    lifted<.045 && silt<.045 && aerated<.055;
+    lifted<.045 && silt<.045;
  bool trackBed=false;
  if(trackWater){
    vec3 luma=vec3(.2126,.7152,.0722);
@@ -869,6 +869,13 @@ void main(){
    float bedLightShare=dot(bottom*trans,luma)*(1.-reflectance)*(1.-haze);
    trackBed=optical<.65 && bedLightShare>.68*total;
  }
+ // A settled opaque film can remain exposed after the column drains
+ // below the clear-water limit. Submerged air is also a poor proxy for
+ // the motion of the white surface over it. Keep the old limits for
+ // transmission and refraction, including both clear-column shortcuts.
+ bool trackFilm=trackWater && beachFlow>.98 && channel==0. &&
+                history.g>.025 && exposure>.98 && impact<.04 && layers<.02;
+ trackWater=trackWater && thickness>.035 && column>.025 && aerated<.055;
  // Skip the drifting films outside the widest rim, contact and collar
  // when no current, wake or impact can supply surface air.
  // A clear swell still shades the water directly below its face.
@@ -1441,10 +1448,10 @@ void main(){
  // Require its actual visible wall, away from advancing stacks, folding
  // seams, pinned bubbles and spray. A newly uncovered window uses the
  // original bed or water class even when its neighbours still carry foam.
- else if(trackWater && beachFlow>.98 && channel==0. && sheet>.98 &&
-         history.g>.025 && exposure>.98 && wallAlpha>.18 &&
-         impact<.04 && layers<.02 && cap<.02 && bow<.02 &&
-         rimAlpha<.02 && pocketAlpha<.02 && bridge<.02)
+ else if(trackFilm && sheet>.98 && cap<.02 && bow<.02 &&
+         rimAlpha<.02 && pocketAlpha<.02 &&
+         ((trackWater && wallAlpha>.18 && bridge<.02) ||
+          (wallAlpha>.55 && webWeight>.85 && toe.z+toe.w<.02)))
    gl_FragColor.a=foamByte(pos,velocity,pulse.y,gradient,waterDepth);
  gl_FragColor.rgb=meshTint(gl_FragColor.rgb,ink);
  #endif
