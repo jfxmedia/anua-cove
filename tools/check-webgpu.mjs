@@ -342,33 +342,92 @@ try {
     await hideHud.evaluate((style) => style.remove())
     const session = await page.context().newCDPSession(page)
     const send = (type, touchPoints) => session.send('Input.dispatchTouchEvent', { type, touchPoints })
-    const run = await page.locator('#run').boundingBox()
-    const rock = await page.locator('#drop').boundingBox()
-    assert(run.y + run.height < rock.y && run.x === rock.x)
-    const thumb = { x: run.x + run.width / 2, y: run.y + run.height / 2, id: 11 }
     await page.keyboard.press('r')
-    await send('touchStart', [thumb])
-    assert.deepEqual(await page.evaluate(() => anua.read()), { side: 0, forward: 1, fast: true })
-    await send('touchMove', [{ ...thumb, x: thumb.x - 48 }])
-    const steered = await page.evaluate(() => {
-      const { z, yaw } = anua.player
-      anua.advance(0.15)
-      return anua.player.z < z && anua.player.yaw > yaw + 0.2
-    })
-    assert(steered)
-    // Chromium can acknowledge touchCancel while the render from advance()
-    // is still queued. Synchronize on the captured button's release.
+    const slots = await Promise.all(['drop', 'jump', 'run'].map(
+      id => page.locator('#' + id).boundingBox(),
+    ))
+    for (let i = 1; i < slots.length; i++) {
+      assert(slots[i - 1].x + slots[i - 1].width <= slots[i].x)
+      assert(slots[i].y === slots[0].y)
+    }
+    const gearBounds = await page.locator('#gear').boundingBox()
+    const viewBounds = await page.locator('#quickView').boundingBox()
+    const upscaleBounds = await page.locator('#quickResolution').boundingBox()
+    assert(gearBounds.y + gearBounds.height < viewBounds.y)
+    assert(viewBounds.y + viewBounds.height < upscaleBounds.y)
+    assert(upscaleBounds.y + upscaleBounds.height < slots[0].y)
+    const run = slots[2]
+    assert(run.width >= 44 && run.height >= 44)
+    const thumb = { x: run.x + run.width / 2, y: run.y + run.height / 2, id: 11 }
     const running = page.locator('#run')
+    const neutral = { side: 0, forward: 0, fast: false }
+    const stick = await page.locator('#joystick').boundingBox()
+    const pad = { x: stick.x + stick.width / 2, y: stick.y + stick.height / 2, id: 13 }
+    await send('touchStart', [thumb])
+    await send('touchEnd', [])
     assert.equal(await running.getAttribute('aria-pressed'), 'true')
+    assert.deepEqual(await page.evaluate(() => anua.read()), neutral)
+    const yaw = await page.evaluate(() => anua.player.yaw)
+    await send('touchStart', [{ x: 190, y: 200, id: 12 }])
+    await send('touchMove', [{ x: 115, y: 200, id: 12 }])
+    await page.waitForFunction(yaw => anua.player.yaw > yaw + 0.2, yaw)
+    await send('touchEnd', [])
+    assert.deepEqual(await page.evaluate(() => anua.read()), neutral)
+    // Sprint sideways, then backwards. The quick toggle changes speed,
+    // never the intended direction. Centering and releasing stop movement.
+    await send('touchStart', [pad])
+    await send('touchMove', [{ ...pad, x: pad.x + 52 }])
+    await page.waitForFunction(() => anua.read().side > 0.95)
+    assert.deepEqual(await page.evaluate(() => anua.read()), { side: 1, forward: 0, fast: true })
+    await send('touchMove', [{ ...pad, y: pad.y + 52 }])
+    await page.waitForFunction(() => anua.read().forward < -0.95)
+    assert.deepEqual(await page.evaluate(() => anua.read()), { side: 0, forward: -1, fast: true })
+    await send('touchMove', [pad])
+    await page.waitForFunction(() => !anua.read().fast)
+    assert.deepEqual(await page.evaluate(() => anua.read()), neutral)
+    await send('touchEnd', [])
+    assert.equal(await running.getAttribute('aria-pressed'), 'true')
+    assert.deepEqual(await page.evaluate(() => anua.read()), neutral)
+    await send('touchStart', [thumb])
+    await send('touchEnd', [])
+    assert.equal(await running.getAttribute('aria-pressed'), 'false')
+    assert.deepEqual(await page.evaluate(() => anua.read()), neutral)
+    await send('touchStart', [thumb])
     await send('touchCancel', [])
     await page.locator('#run[aria-pressed="false"]').waitFor({ state: 'attached', timeout: 15000 })
-    assert.deepEqual(await page.evaluate(() => anua.read()), { side: 0, forward: 0, fast: false })
+    assert.deepEqual(await page.evaluate(() => anua.read()), neutral)
     await send('touchStart', [thumb])
+    await send('touchEnd', [])
     await page.keyboard.press('p')
     assert(await page.locator('#run').isHidden())
-    await send('touchEnd', [])
     await page.tap('#resume')
     assert.equal(await page.evaluate(() => anua.read().fast), false)
+    const third = await page.evaluate(() => anua.player.third)
+    await page.tap('#quickView')
+    assert.equal(await page.evaluate(() => anua.player.third), !third)
+    await page.tap('#quickView')
+    assert.equal(await page.evaluate(() => anua.player.third), third)
+    const srSettings = () => page.evaluate(() =>
+      ['effectScale', 'reflections', 'reconstructionProfile'].map(
+        id => document.getElementById(id).value,
+      ))
+    const before = await srSettings()
+    await page.tap('#quickResolution')
+    assert.equal(await page.locator('#quickResolution').getAttribute('aria-pressed'), 'true')
+    assert.equal(await page.locator('#superResolution').inputValue(), 'automatic')
+    await page.evaluate(() => {
+      const menu = document.getElementById('superResolution')
+      menu.value = 'quality'
+      menu.dispatchEvent(new Event('change'))
+    })
+    await page.tap('#quickResolution')
+    assert.equal(await page.locator('#quickResolution').getAttribute('aria-pressed'), 'false')
+    assert.equal(await page.locator('#superResolution').inputValue(), 'native')
+    await page.tap('#quickResolution')
+    assert.equal(await page.locator('#superResolution').inputValue(), 'quality')
+    assert.deepEqual(await srSettings(), before)
+    await page.tap('#quickResolution')
+    assert.equal(await page.locator('#superResolution').inputValue(), 'native')
     await checkWaveInput(page, true)
   }
   // These checks change the player, splash history and clock. Keep the

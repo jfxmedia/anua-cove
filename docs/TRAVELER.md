@@ -2,7 +2,7 @@
 
 Press **V** or tap the eye icon to follow the traveler. Start at the western rocks, walk onto the open sand and orbit while standing still. The mouse wheel moves the camera closer. On a phone, the left thumb moves and the right thumb orbits. Each fresh load opens in first person.
 
-Hold **Shift** while moving on the keyboard to run. Press **Space** or tap the jump arrow. In chest-deep water the traveler begins to float and the same control initiates a dive. See [the field guide](UNDERSTORY.md) for the movement and vegetation checks.
+Hold **Shift** while moving on the keyboard to run. On a phone, tap the runner on the right to toggle running speed while moving the left stick. Centering or releasing the stick stops movement without turning off the run selection. Tap again to return to walking speed. Drag the open screen to look. The toggle clears when entering or leaving the water, climbing, opening settings or pausing. While swimming, tap it to swim faster when moving the stick. Press **Space** or tap the jump arrow. In chest-deep water the traveler begins to float and the same control initiates a dive. See [the field guide](UNDERSTORY.md) for the movement and vegetation checks.
 
 ## Camera and motion
 

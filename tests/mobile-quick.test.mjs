@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { quickResolution } from '../src/mobile-quick.js'
+import { superResolution } from '../src/resolution.js'
+
+function fixture(mode = 'native', saved, blocked = false, disabled = []) {
+  const values = new Map(saved ? [['anua.lastTemporalMode', saved]] : [])
+  const storage = {
+    getItem: key => values.get(key),
+    setItem: (key, value) => values.set(key, value),
+  }
+  const menu = {
+    value: mode,
+    options: [...Object.keys(superResolution), 'custom'].map(value => ({ value, disabled: disabled.includes(value) })),
+  }
+  const button = { setAttribute(name, value) { this[name] = value } }
+  const calls = []
+  const quick = quickResolution(button, menu, storage, (scale, name) => {
+    menu.value = name
+    calls.push([scale, name])
+  }, blocked)
+  return { quick, button, menu, values, calls }
+}
+
+test('the mobile quick switch restores Automatic by default and switches off to native, not a manual guess', () => {
+  const { quick, button, menu, calls } = fixture('custom')
+  assert.equal(button['aria-pressed'], 'false')
+  quick.toggle()
+  assert.equal(menu.value, 'automatic')
+  assert.equal(button['aria-pressed'], 'true')
+  quick.toggle()
+  assert.equal(button['aria-pressed'], 'false')
+  assert.deepEqual(calls, [['auto', 'automatic'], [100, 'native']])
+})
+
+test('Graphics changes and reloading while disabled preserve the chosen temporal mode', () => {
+  const { quick, button, menu, values, calls } = fixture('quality')
+  for (const [key, value] of [
+    ['anua.effectScale', 'economy'],
+    ['anua.reflections', 'adaptive'],
+    ['anua.reconstructionProfile', 'classic'],
+  ]) values.set(key, value)
+  quick.toggle()
+  assert.equal(values.get('anua.lastTemporalMode'), 'quality')
+  menu.value = 'balanced'
+  quick.sync()
+  assert.equal(button['aria-pressed'], 'true')
+  quick.toggle()
+  quick.toggle()
+  assert.deepEqual(calls.at(-1), [67, 'balanced'])
+  assert.equal(values.get('anua.effectScale'), 'economy')
+  assert.equal(values.get('anua.reflections'), 'adaptive')
+  assert.equal(values.get('anua.reconstructionProfile'), 'classic')
+  const reload = fixture('native', values.get('anua.lastTemporalMode'))
+  reload.quick.toggle()
+  assert.deepEqual(reload.calls, [[67, 'balanced']])
+})
+
+test('an invalid or unavailable saved option falls back to supported Automatic; explicit diagnostics stay locked', () => {
+  const { quick, calls } = fixture('native', 'quality', false, ['quality'])
+  quick.toggle()
+  assert.deepEqual(calls, [['auto', 'automatic']])
+  const locked = fixture('quality', 'balanced', true)
+  assert.equal(locked.button.disabled, true)
+  locked.quick.toggle()
+  assert.deepEqual(locked.calls, [])
+  assert.equal(locked.values.get('anua.lastTemporalMode'), 'balanced')
+})
+
+test('Run selects sprint speed without issuing movement or rewriting the joystick direction', async t => {
+  const { controls } = await import('../src/input.js')
+  const element = () => {
+    const attributes = new Map()
+    return Object.assign(new EventTarget(), {
+      setAttribute: (name, value) => attributes.set(name, value),
+      getAttribute: name => attributes.get(name),
+      classList: { add() {}, remove() {} },
+      firstElementChild: { style: {} },
+      setPointerCapture() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 104, height: 104 }),
+    })
+  }
+  const run = element(), stick = element(), canvas = element(), vertical = element()
+  const originalWindow = globalThis.window, originalDocument = globalThis.document
+  globalThis.window = new EventTarget()
+  globalThis.document = Object.assign(new EventTarget(), {
+    querySelector: () => stick,
+    getElementById: id => id === 'run' ? run : vertical,
+  })
+  t.after(() => {
+    globalThis.window = originalWindow
+    globalThis.document = originalDocument
+  })
+  const player = {}
+  const input = controls(canvas, player, { active: () => true, flight: () => null }, {
+    mobile: true,
+    point: (x, y) => ({ x, y }),
+  })
+  const event = (target, type, pointerId, clientX = 52, clientY = 52) =>
+    target.dispatchEvent(Object.assign(new Event(type, { cancelable: true }), {
+      pointerType: 'touch', button: 0, pointerId, clientX, clientY,
+    }))
+  event(run, 'pointerdown', 1)
+  event(run, 'pointerup', 1)
+  assert.equal(run.getAttribute('aria-pressed'), 'true')
+  const idle = { side: 0, forward: 0, fast: false }
+  assert.deepEqual(input.read(), idle)
+  event(canvas, 'pointerdown', 2)
+  event(canvas, 'pointermove', 2, 104, 52)
+  assert.deepEqual(input.read(), { side: 1, forward: 0, fast: true })
+  event(canvas, 'pointermove', 2, 52, 104)
+  assert.deepEqual(input.read(), { side: 0, forward: -1, fast: true })
+  event(canvas, 'pointermove', 2)
+  assert.deepEqual(input.read(), idle)
+  event(canvas, 'pointerup', 2)
+  assert.deepEqual(input.read(), idle)
+  assert.equal(run.getAttribute('aria-pressed'), 'true')
+  input.clear()
+  assert.equal(run.getAttribute('aria-pressed'), 'false')
+})
