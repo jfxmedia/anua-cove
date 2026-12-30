@@ -150,6 +150,7 @@ export function particleMarkers(scene, params, { spray, caps, jetFoam, air, stre
   }
   add(caps, 'foam', '1.,.47,.05', 'parcel')
   add(jetFoam.surface, 'cascade foam', '1.,.47,.05', 'parcel')
+  add(jetFoam.suds, 'plunge suds', '1.,.47,.05', 'parcel')
   add(jetFoam.bubbles, 'plunge air', '.24,.68,1.', 'parcel')
   add(haze, 'mist', '.97,.29,.95', 'center', 'state', 'p.w>.09 && state.x>0.')
   add(air, 'air', '.24,.68,1.', 'position', 'radius', 'abs(radius)*scale>.15 && p.w>.14')

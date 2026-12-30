@@ -1027,13 +1027,6 @@ void main(){
    foam*=1.-faceWindow*(.96-.19*spill);
    foam*=mix(.72,1.,web)*(1.-detail*(1.-web)*(.25+.34*drained));
    foam*=1.-.985*headwater;
-   // The fresh fraction suppresses marine foam. Local air rises in the
-   // shallow impact zone and drains with the outward surface current.
-   // The impact packs overlapping bubbles. As the tracer spreads,
-   // the same drifting cells open clear windows around the edge.
-   float packedJet=smoothstep(.19,.79,plunge);
-   float landingFilm=plunge*mix(.18+.59*cellular+.45*fragments,1.,packedJet);
-   foam=max(foam,sat(landingFilm));
    // Clear spring water suppresses sea foam, but newly entrained air
    // still scatters the light for a few moments behind a passing body.
    vec2 trace=p-.16*shear+.021*a+.036*rebound;
@@ -1199,7 +1192,7 @@ void main(){
    // On a spent sheet the air carried per unit area limits the relief
    // above a single film. Leave the rolling fringe and fresh folds raised.
    airColumn=max(solved.x,history.g)*min(.047,column);
-   float tuftHeight=.012*plunge+.0012+.0034*web+.0021*mass+.0027*raft.r+.018*packedAir;
+   float tuftHeight=.0012+.0034*web+.0021*mass+.0027*raft.r+.018*packedAir;
    // Expansion redirects packed coverage into strands. Lower the exposed
    // layer between strands while fresh air can still support the lip.
    opened=intact*thinning*(1.-networkAir);
@@ -1359,6 +1352,18 @@ void main(){
    float lipFace=roll*(1.-smoothstep(.0005,.013,toeColumn));
    facet=lipLight(facet,foot,lipFace,roll*toe.z,-dot(toe.xy,sun.xz));
    bounce=.18*min(bottom,fill+ivory)*foot;
+ }
+ // Composite the plume after the beach film. It has its own moving
+ // surface bubbles, so neither the tiling cell walls nor their height
+ // and opacity belong in this layer. Let the disturbed slopes break
+ // up a soft bed of fine air as it leaves the jets.
+ if(plunge>0.){
+   float boil=smoothstep(.014,.18,length(localGradient+rebound));
+   float fold=smoothstep(.22,.78,.64*f.r+.36*microFilm.r+.18*boil);
+   float film=plunge*mix(.09+.39*fold,.52+.15*boil+.12*fold,smoothstep(.12,.84,plunge));
+   float share=max(0.,film-foam)/max(.001,film);
+   wallLight=mix(wallLight,vec2(.86,.74),share);
+   foam=max(foam,film);
  }
  // Keep detail in the sunlit top and give the lee side a cool fill.
  vec3 albedo=mix(vec3(1.),vec3(.69,.73,.78),webWeight);
@@ -1748,7 +1753,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     sheet: breakers?.sheet ?? films.mesh,
     breakers,
   })
-  const natural = [jetFoam.surface, jetFoam.bubbles, particles, front.mesh, haze.mesh, air.particles, drifting.points, dew.points]
+  const natural = [
+    jetFoam.surface, jetFoam.suds, jetFoam.bubbles, particles, front.mesh, haze.mesh, air.particles, drifting.points, dew.points,
+  ]
   let showMarkers = false
   let simulate = true
   function setLayers({ surface, mesh, particles, particleEffects = true }) {
