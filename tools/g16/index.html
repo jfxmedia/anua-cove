@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Anua Cove · Intel Arc benchmark</title>
+    <link rel="icon" href="/g16/mark.svg" />
+    <link rel="stylesheet" href="/g16/tools/g16/style.css" />
+    <script type="module" src="/g16/tools/g16/client.js"></script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <img src="/g16/mark.svg" width="36" height="36" alt="" />
+        Anua Cove <small>Private test</small>
+      </header>
+      <section>
+        <h1>Intel Arc benchmark</h1>
+        <p>
+          Two 40-second walks from the jungle into the shallows. Plug in the G16 and keep this tab
+          visible at the same size through both walks.
+        </p>
+        <div id="stage" hidden></div>
+        <div class="panel">
+          <strong id="title">Coast walk</strong>
+          <div id="status" role="status">First person · 1280 × 720 · WebGL 2</div>
+          <div id="device"></div>
+          <div id="results" hidden>
+            <table aria-label="Frame times by walk">
+              <thead>
+                <tr>
+                  <th>Walk</th>
+                  <th>FPS</th>
+                  <th>Mean ms</th>
+                  <th>P95 ms</th>
+                  <th>&gt;50 ms</th>
+                </tr>
+              </thead>
+              <tbody></tbody>
+            </table>
+            <p id="change"></p>
+            <small>Lower frame times are better. The last column counts frames over 50 ms.</small>
+          </div>
+        </div>
+        <details id="help">
+          <summary>How to select Intel Arc on Windows</summary>
+          <p>
+            Use a regular Chrome window on the laptop display. In Settings → System → Display → Graphics,
+            select Chrome → Options → Power saving. Check that Windows lists Intel Arc, save, then fully
+            quit and reopen Chrome. This affects all Chrome windows. The Anua shortcut requests NVIDIA.
+          </p>
+        </details>
+        <label
+          ><input type="checkbox" id="repeat" /> Stay ready for up to 4 more pairs within 30
+          minutes</label
+        >
+        <button id="start">Run and share both walks</button>
+        <button id="stop" hidden>Stop test session</button>
+        <footer>
+          Completed pairs send the GPU name, resolution, settings, frame timings and workload to this
+          private workspace. The server keeps the latest pair in memory for one hour. Stop or close the
+          tab to end testing.
+        </footer>
+      </section>
+    </main>
+  </body>
+</html>
