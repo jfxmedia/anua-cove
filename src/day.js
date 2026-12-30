@@ -1,5 +1,6 @@
 // One simulated minute takes 15 wall seconds. Anchor once instead of summing
 // capped physics steps so backgrounding a tab cannot slow the sky down.
+export const maxFrameSeconds = .18
 export const hourMs = 900000
 export const cycleMs = 24 * hourMs
 export const initialHour = 8.5

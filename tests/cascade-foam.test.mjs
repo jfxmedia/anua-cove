@@ -22,6 +22,18 @@ function run(stride) {
   return { creek, ...foam }
 }
 
+function sameFoam(reference, batched) {
+  assert.deepEqual(batched.stats, reference.stats)
+  for (const key of ['surface', 'suds', 'bubbles']) {
+    const a = reference[key].geometry, b = batched[key].geometry
+    assert.equal(a.instanceCount, b.instanceCount)
+    for (const field of key === 'surface' ? ['parcel', 'shape', 'span'] : ['parcel', 'shape']) {
+      const n = 4 * a.instanceCount
+      assert.deepEqual(b.attributes[field].array.subarray(0, n), a.attributes[field].array.subarray(0, n))
+    }
+  }
+}
+
 test('live jets leave foam on both faces, push it below the moving pool and release bubbles', () => {
   const { creek, stats, surface, bubbles, suds } = run(1)
   assert(stats.attached > 0 && stats.dives > stats.returns && stats.returns > 0)
@@ -81,15 +93,24 @@ test('live jets leave foam on both faces, push it below the moving pool and rele
   assert(high > 0 && fine > 0)
 
   const slower = run(2)
-  assert.deepEqual(stats, slower.stats)
-  for (const [key, { geometry: g }] of Object.entries({ surface, bubbles, suds })) {
-    const n = 4 * g.instanceCount
-    slower.step(3, pool, true)
-    assert.equal(g.instanceCount, slower[key].geometry.instanceCount)
-    for (const field of key === 'surface' ? ['parcel', 'shape', 'span'] : ['parcel', 'shape']) {
-      const data = g.attributes[field].array.slice(0, n)
-      assert.deepEqual(data, slower[key].geometry.attributes[field].array.slice(0, n))
+  slower.step(3, pool, true)
+  sameFoam({ stats, surface, bubbles, suds }, slower)
+})
+
+test('slow frames retain every jet strike and live patch through eleven water ticks', () => {
+  // Hold the waterline fixed to isolate strike timing from pool motion.
+  const cascade = cascadeFlow(), level = () => falls.y
+  const create = () => cascadeFoam(new Scene(), new Scene(), {}, { cascade, level })
+  const reference = create(), batched = create()
+  let tick = 0
+  for (const end of [0, 11, 21, 32, 41]) {
+    for (; tick <= end; tick++) {
+      cascade.advance(tick, level, () => {})
+      reference.step(tick / rate, pool, true)
     }
+    batched.step(end / rate, pool, true)
+    assert(reference.stats.surface > 0)
+    sameFoam(reference, batched)
   }
 })
 
@@ -232,10 +253,18 @@ test('bounded impact history drains in calm water and resets on cuts or a layer 
   assert(!surface.visible && !bubbles.visible && !suds.visible)
   burst(30000)
   assert(surface.visible && suds.visible && !bubbles.visible)
-  step(500, { x: 0, z: 0 }, true)
+  // Twelve ticks exceeds the longest live interval. A fresh view only
+  // seeds the last eight ticks, even when the cascade retains older hits.
+  cascade.tick += 12
+  cascade.strikes = [{ ...hit, i: cascade.tick - 8 }]
+  step(cascade.tick / rate, pool, true)
+  assert(!surface.visible && !bubbles.visible && !suds.visible)
+  burst(30013)
+  assert(surface.visible)
+  step(cascade.tick / rate, { x: 0, z: 0 }, true)
   assert.equal(surface.geometry.instanceCount, 0)
   assert.equal(suds.geometry.instanceCount, 0)
-  burst(30001)
+  burst(30014)
   reset()
   assert.equal(stats.surface + stats.attached + stats.submerged + stats.dives + stats.returns, 0)
 })

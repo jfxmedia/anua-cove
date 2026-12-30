@@ -5,10 +5,14 @@ import { falls, discharge, creekAt } from './jungle-creek.js'
 import { ledgeBack, ledgeFront, ledgeHeight } from './falls-rock.js'
 import { advect, divert, firstContact, receiver, sweepBodies, sweptBounds } from './cascade-contact.js'
 import { rng, land } from './coast.js'
+import { maxFrameSeconds } from './day.js'
 
 // Follow each parcel from the spring to the pool so even a free jet
 // across a gap delivers the right volume and momentum.
 export const rate = 60, strands = 16, rows = 154, maxFans = 64
+// A display interval capped at 180 ms can cross eleven 60 Hz boundaries.
+// The initial landing history is shorter and is not a live frame limit.
+export const warmTicks = 8, maxLiveTicks = Math.ceil(maxFrameSeconds * rate)
 const g = 9.81, span = falls.width / strands
 const { min, max, abs, cos, sin, sqrt, hypot } = Math
 const clamp = (v, a, b) => max(a, min(b, v))
@@ -222,12 +226,14 @@ export function cascadeFlow(seed = 413993) {
   })))
   const swirl = new Float32Array(strands), turn = new Float32Array(strands)
   const events = [], strikes = [], crowns = [], inflow = []
-  let tick, pressure = 0, obstacles = [], bounds, fluid
+  let tick, pressure = 0, obstacles = [], bounds, fluid, primedUntil
   function sweep(bodies, steps) {
     obstacles = bodies.length ? sweepBodies(obstacles, bodies, steps) : []
     bounds = obstacles.length ? sweptBounds(obstacles) : null
   }
-  const row = i => history[((i % rows) + rows) % rows]
+  const slot = i => ((i % rows) + rows) % rows
+  const row = i => history[slot(i)]
+  const arrivals = Array.from({ length: rows }, () => [])
 
   function enableFluid(gpu) {
     fluid?.dispose()
@@ -237,6 +243,8 @@ export function cascadeFlow(seed = 413993) {
 
   function reset() {
     fluid?.reset()
+    primedUntil = undefined
+    for (const queue of arrivals) queue.length = 0
     tick = undefined
     obstacles = []
     bounds = null
@@ -487,46 +495,58 @@ export function cascadeFlow(seed = 413993) {
   }
 
   const bead = {}, ignore = () => {}
+  // Archive incoming paths and their runoff in chronological order. A release
+  // is consumed before its parent slot can be reused. Do not send historical
+  // impulses, pressure work, spray or bubbles into the live pool.
+  function surveyRow(n, level, first) {
+    launch(n, seedAt(seed, n))
+    for (const p of row(n)) {
+      if (obstacles.length) {
+        // A stone left on a shelf must have its wake on the first visible tick.
+        for (let j = 1; j < first - n && p.stage < 3; j++) {
+          if (!p.live && j / rate > p.end) break
+          redirect(p, n + j, j / rate, level, ignore)
+        }
+      }
+      for (const a of p.arcs) {
+        if (a.skip || a.support < 0 || (p.live && a.start >= p.live.since)) continue
+        const delay = Math.ceil(a.start * rate)
+        if (delay < rows - 1) arrivals[slot(n + delay)].push(p, a)
+      }
+    }
+    const queue = arrivals[slot(n)]
+    for (let j = 0; j < queue.length; j += 2) release(queue[j], queue[j + 1])
+    queue.length = 0
+    film.step(n, level, obstacles, ignore, bounds)
+  }
+
+  // Roll the same survey forward as the player approaches. Nothing is live
+  // until advance() consumes the archive at the actual time of arrival.
+  function prepare(first, budget, level, lead = 0) {
+    const oldest = first - rows + 1
+    if (tick !== undefined) return
+    if (primedUntil === undefined || primedUntil < oldest || primedUntil > first) {
+      reset()
+      primedUntil = oldest - lead
+    }
+    const end = min(first, primedUntil + budget)
+    while (primedUntil < end) surveyRow(primedUntil++, level, first)
+  }
+
   function advance(i, level, impact, bodies = [], steps = 1, withPool = false) {
     if (tick === i) return
     if (tick !== i - 1) {
-      reset()
+      // A seek or an obstacle in the chute needs a fresh, complete survey.
+      if (bodies.length || primedUntil === undefined || primedUntil < i - rows + 1 || primedUntil > i)
+        reset()
       if (bodies.length) sweep(bodies)
-      const arrivals = Array.from({ length: rows }, () => [])
-      // Prime just the parcels still crossing the shelves. A camera
-      // cut should not deliver a backlog of old impacts to the pool.
-      for (let n = i - rows + 1; n < i; n++) {
-        launch(n, seedAt(seed, n))
-        const age = (i - n - 1) / rate
-        for (const p of row(n)) {
-          if (obstacles.length) {
-            // A rock left on a shelf must already have a downstream wake
-            // when we walk back into range or inspect the paused scene.
-            for (let j = 1; j < i - n && p.stage < 3; j++) {
-              if (!p.live && j / rate > p.end) break
-              redirect(p, n + j, j / rate, level, ignore)
-            }
-          }
-          for (const a of p.arcs) {
-            if (a.skip || a.support < 0 || a.start > age || (p.live && a.start >= p.live.since)) continue
-            arrivals[i - n - Math.ceil(a.start * rate)].push(p, a)
-          }
-          if (!p.live) while (p.stage < 3 && p.arcs[p.stage].hit <= age) p.stage++
-        }
-      }
-      // Reconstruct older runoff in order, without sending historical
-      // spray, bubbles or pressure pulses to the current frame.
-      for (let k = rows - 1; k > 0; k--) {
-        const a = arrivals[k]
-        for (let j = 0; j < a.length; j += 2) release(a[j], a[j + 1])
-        film.step(i - k, level, obstacles, ignore, bounds)
-      }
-      // A cold start uses the survey to seed a full column without
-      // replaying 2.5 seconds of pressure passes. Discard every forecast
-      // at this boundary, including future contact positions and times.
-      if (fluid) for (let k = 1; k < rows; k++) for (const p of row(i - k)) {
-        if (p.stage === 3 || p.live) continue
+      for (let n = primedUntil ?? i - rows + 1; n < i; n++) surveyRow(n, level, i)
+      primedUntil = undefined
+      for (let k = 1; k < rows; k++) for (const p of row(i - k)) {
+        if (p.live) continue
         const age = (k - 1) / rate
+        while (p.stage < 3 && p.arcs[p.stage].hit <= age) p.stage++
+        if (!fluid || p.stage === 3) continue
         const s = trajectory({}, p, age)
         s.age = age
         s.vx = -s.vx
@@ -610,7 +630,7 @@ export function cascadeFlow(seed = 413993) {
     }
   }
   return {
-    seed, row, film, events, crowns, strikes, advance, reset, disturb, enableFluid,
+    seed, row, film, events, crowns, strikes, advance, reset, disturb, enableFluid, prepare,
     get fluid() { return fluid },
     get obstacles() { return obstacles },
     get tick() { return tick },
