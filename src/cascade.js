@@ -1,4 +1,5 @@
 import { cascadeFilm } from './cascade-film.js'
+import { cascadeFluid, slide } from './cascade-fluid.js'
 import { churn, drain, sheetFroth } from './cascade-froth.js'
 import { falls, discharge, creekAt } from './jungle-creek.js'
 import { ledgeBack, ledgeFront, ledgeHeight } from './falls-rock.js'
@@ -221,14 +222,21 @@ export function cascadeFlow(seed = 413993) {
   })))
   const swirl = new Float32Array(strands), turn = new Float32Array(strands)
   const events = [], strikes = [], crowns = [], inflow = []
-  let tick, pressure = 0, obstacles = [], bounds
+  let tick, pressure = 0, obstacles = [], bounds, fluid
   function sweep(bodies, steps) {
     obstacles = bodies.length ? sweepBodies(obstacles, bodies, steps) : []
     bounds = obstacles.length ? sweptBounds(obstacles) : null
   }
   const row = i => history[((i % rows) + rows) % rows]
 
+  function enableFluid(gpu) {
+    fluid?.dispose()
+    reset()
+    fluid = cascadeFluid(rate, rows, row, film, gpu)
+  }
+
   function reset() {
+    fluid?.reset()
     tick = undefined
     obstacles = []
     bounds = null
@@ -284,9 +292,15 @@ export function cascadeFlow(seed = 413993) {
       p.released = 0
       p.live = null
       p.side = Math.sign(a.across)
-      trace(p, a, s, c)
-      while (p.arcs[p.stage].skip) p.stage++
-      p.end = p.arcs[2].hit
+      if (fluid && tick !== undefined) {
+        p.live = { x: falls.x, y: falls.y + falls.drop, z: a.z, vx: -p.vx, vy: p.vy, vz: p.vz,
+          stage: 0, progress: 0, age: 0, run: false, air: 0, froth: 0, touch: null }
+        p.end = Infinity
+      } else {
+        trace(p, a, s, c)
+        while (p.arcs[p.stage].skip) p.stage++
+        p.end = p.arcs[2].hit
+      }
     }
     for (const p of layer) {
       p.volume *= discharge / (rate * total)
@@ -360,8 +374,11 @@ export function cascadeFlow(seed = 413993) {
       from.y = s.y
       from.z = s.z
       s.froth = drain(s.froth, dt, s.run)
-      advect(s, dt)
-      s.progress = min(1, s.progress + dt * 3)
+      if (fluid && tick !== undefined) fluid.move(s)
+      else {
+        advect(s, dt)
+        s.progress = min(1, s.progress + dt * 3)
+      }
     } else {
       // Unobstructed arcs stay analytic. Only sections inside a body's
       // swept X range need the more expensive shelf and flight samples.
@@ -406,23 +423,54 @@ export function cascadeFlow(seed = 413993) {
     } else {
       s.touch = null
     }
-    const y = receiver(s, level)
-    if (running && before < s.stage && tick !== undefined && !hit)
-      film.feed(p, before, from.x, from.z, hypot(s.vx, s.vz), s.air, s.froth)
+    let y = receiver(s, level, fluid && !hit ? from : null)
+    if (fluid && tick !== undefined) {
+      p.stage = s.stage
+      if (s.stage === 2 && y !== undefined && !hit && from.y > y) {
+        // Intersect this substep with the moving pool. A fast jet can
+        // cross several centimetres between consecutive creek ticks.
+        const f = (from.y - y) / (from.y - s.y)
+        s.x = from.x + (s.x - from.x) * f
+        s.z = from.z + (s.z - from.z) * f
+        y = level(s.x, s.z, falls.y)
+      }
+      if (!s.run) {
+        const bed = s.stage === 2 ? falls.y : ledgeHeight(s.stage, s.x, s.z)
+        s.progress = max(0, -s.vy) / sqrt(max(.01, s.vy ** 2 + 2 * g * max(0, s.y - bed)))
+      }
+    }
+    if (running && before < s.stage && tick !== undefined && !hit) {
+      // Intersect the skewed lip. Either endpoint of a fast substep can
+      // be too far from its edge to supply the adhering layer.
+      let x = from.x, z = from.z
+      if (fluid) {
+        const start = from.x - ledgeFront(before, from.z)
+        const end = s.x - ledgeFront(before, s.z)
+        if (start >= 0 && end < 0) {
+          const u = start / (start - end)
+          x += u * (s.x - x)
+          z += u * (s.z - z)
+        }
+      }
+      film.feed(p, before, x, z, hypot(s.vx, s.vz), s.air, s.froth)
+    }
     if (y !== undefined) {
       const vy = max(.15, -s.vy)
       const a = { stage: s.stage, vx: -s.vx, vz: s.vz }
       if (s.stage === 2) {
-        impact(s.x, s.z, p.volume * vy, p.rough, s.air, p.volume * s.vx, p.volume * s.vz)
+        impact(s.x, s.z, p.volume * vy, p.rough, s.air, p.volume * s.vx, p.volume * s.vz, p.volume)
         p.end = age
         p.stage = 3
         s.y = y
       } else {
         s.air += (1 - s.air) * min(.8, vy ** 2 * (.019 + .04 * p.rough))
         s.froth = churn(s.froth, vy, p.rough)
-        s.vx = clamp(.66 * s.vx - .13 * vy, -1.67, -.45)
-        s.vz *= .76
-        s.vy = .14 * s.vx
+        if (fluid && tick !== undefined) slide(s, .72)
+        else {
+          s.vx = clamp(.66 * s.vx - .13 * vy, -1.67, -.45)
+          s.vz *= .76
+          s.vy = .14 * s.vx
+        }
       }
       splash(p, a, i, i / rate, s.x, y, s.z, vy, random)
     }
@@ -473,7 +521,23 @@ export function cascadeFlow(seed = 413993) {
         for (let j = 0; j < a.length; j += 2) release(a[j], a[j + 1])
         film.step(i - k, level, obstacles, ignore, bounds)
       }
+      // A cold start uses the survey to seed a full column without
+      // replaying 2.5 seconds of pressure passes. Discard every forecast
+      // at this boundary, including future contact positions and times.
+      if (fluid) for (let k = 1; k < rows; k++) for (const p of row(i - k)) {
+        if (p.stage === 3 || p.live) continue
+        const age = (k - 1) / rate
+        const s = trajectory({}, p, age)
+        s.age = age
+        s.vx = -s.vx
+        s.air = p.arcs[s.stage].air
+        s.froth = sheetFroth(p, s.stage, age)
+        p.live = s
+        p.stage = s.stage
+        p.end = Infinity
+      }
     }
+    fluid?.solve(i)
     sweep(bodies, steps)
     tick = i
     const random = seedAt(seed, i)
@@ -520,9 +584,17 @@ export function cascadeFlow(seed = 413993) {
     film.step(i, level, obstacles, (p, speed, body) => {
       const { stage, x, y, z, volume, rough, air } = p
       if (stage === 2 && !body)
-        impact(x, z, volume * speed, rough, min(.95, air + .04), volume * p.vx, volume * p.vz)
+        impact(x, z, volume * speed, rough, min(.95, air + .04), volume * p.vx, volume * p.vz, volume)
       splash(p, { stage, vx: -p.vx, vz: p.vz }, i, i / rate, x, y, z, speed, splashRandom, body, true)
     }, bounds)
+    if (fluid) {
+      for (const p of row(i + 1)) if (p.stage !== 3) {
+        film.retain(p, i)
+        p.stage = 3
+        p.end = -Infinity
+      }
+      if (steps === 1) fluid.predict(i + 1)
+    }
     // Necking at low discharge sheds a moving bead in the same
     // trajectory as its parent, including on the two lower falls.
     for (let j = 0; j < strands; j++) {
@@ -538,7 +610,8 @@ export function cascadeFlow(seed = 413993) {
     }
   }
   return {
-    seed, row, film, events, crowns, strikes, advance, reset, disturb,
+    seed, row, film, events, crowns, strikes, advance, reset, disturb, enableFluid,
+    get fluid() { return fluid },
     get obstacles() { return obstacles },
     get tick() { return tick },
   }

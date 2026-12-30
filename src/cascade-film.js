@@ -83,6 +83,17 @@ export function cascadeFilm(rate) {
     c.pending = c.age = c.z = c.rough = c.air = c.froth = 0
   }
 
+  // A pocket held by a rock can drain more slowly than the entire
+  // free-flight history. Keep its position and mass when the row wraps.
+  function retain(parent, tick) {
+    const s = parent.live, stage = min(1, s.stage)
+    const i = clamp(round((s.z - falls.z) / cell), -width, width)
+    const p = spare.pop() ?? {}
+    Object.assign(p, s, { stage, born: tick, volume: parent.volume, rough: parent.rough,
+      airborne: 0, wall: false, touch: s.touch ?? null })
+    channels[stage * columns + width + i].points.push(p)
+  }
+
   // Gravity projected into the local fold. The normal component of the
   // incoming velocity is lost at contact. A convex break can demand more
   // inward acceleration than a thin wet film will sustain.
@@ -270,5 +281,5 @@ export function cascadeFilm(rate) {
       p.wall = p.run = false
     }
   }
-  return { channels, feed, step, reset }
+  return { channels, feed, retain, step, reset }
 }

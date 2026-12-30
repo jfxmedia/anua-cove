@@ -7,6 +7,7 @@ import { reconstruction } from './reconstruction.js'
 import { timestamps } from './timing.js'
 import { textureStore } from './textures.js'
 import { windField } from './compute.js'
+import { createSpringFluid } from './spring-fluid.js'
 import { breakerKernel, historySlots, portablePatchLimit } from './breaker-kernel.js'
 import { geometryBuffers, parameters } from './buffers.js'
 import { materialPipelines } from './pipelines.js'
@@ -218,6 +219,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
     initTexture: images.texture,
     copyTextureToTexture: images.copyTextureToTexture,
     wind: (size, spectrum) => windField(device, images.register, size, spectrum, timer.writes, () => pending),
+    springFluid: () => createSpringFluid(device),
     breakers: (attributes, index) =>
       breakerKernel(device, geometry.storageGeometry, attributes, index, timer.writes, () => pending),
     timing: timer.begin,

@@ -251,7 +251,7 @@ export function advect(s, dt) {
   s.z += s.vz * dt
 }
 
-export function receiver(s, level) {
+export function receiver(s, level, from) {
   while (s.stage < 2) {
     const edge = ledgeFront(s.stage, s.z)
     if (s.x < edge || abs(s.z - falls.z) > 1.21) {
@@ -261,6 +261,23 @@ export function receiver(s, level) {
       continue
     }
     const y = ledgeHeight(s.stage, s.x, s.z)
+    // A parcel pushed across a fracture can encounter a vertical side
+    // before it reaches the crown. Keep the tangential travel instead
+    // of lifting the water onto a higher block.
+    if (from && y > from.y + .01) {
+      const along = ledgeHeight(s.stage, s.x, from.z)
+      if (along <= from.y + .01) {
+        s.z = from.z
+        s.vz = 0
+        continue
+      }
+      const across = ledgeHeight(s.stage, from.x, s.z)
+      if (across <= from.y + .01) {
+        s.x = from.x
+        s.vx = 0
+        continue
+      }
+    }
     if (s.y > y + .045) {
       s.run = false
       return
