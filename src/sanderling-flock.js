@@ -1,0 +1,311 @@
+import { clamp, land, rng, smooth } from './coast.js'
+import { angle } from './grackle-flight.js'
+import { highBeach } from './sanderling-shore.js'
+import { strideLength } from './sanderling-gait.js'
+import { crossBeach, flush } from './sanderling-flight.js'
+
+const step = 1 / 60
+const gap = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
+const turn = (b, yaw, limit) => {
+  b.yaw += clamp(angle(b.yaw, yaw), -limit, limit)
+}
+
+function resident(id) {
+  const random = rng(14609 + 13121 * id)
+  const tempo = random()
+  return {
+    id, random, tempo, shy: random(), stridePhase: id * 0.371, travel: 0, speed: 0,
+    x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: Math.PI, look: 0, glance: 0, alert: 0,
+    flight: 0, bank: 0, arc: null, wingPhase: random() * 6.28, wet: 0, blink: 0,
+    probe: 0, swallow: 0, deep: false, feed: null, nextPeck: 0, resume: 0,
+    follow: Infinity, nextFlight: 0, callAt: -Infinity, findAt: -Infinity,
+    state: 'watch', edge: {}, ahead: {},
+    events: { pecks: 0, probes: 0, finds: 0, aborts: 0, flights: 0, retreats: 0 },
+  }
+}
+
+function scan(b, t) {
+  // Continue the quick head withdrawal even when a surge or launch
+  // interrupts a strike before contact.
+  if (!b.feed) {
+    b.probe = Math.max(0, b.probe - 0.25)
+    b.swallow = Math.max(0, b.swallow - 0.25)
+  }
+  if (t >= b.turnAt) {
+    b.glance = (b.random() - 0.5) * (b.speed > 1 ? 0.32 : 1.68)
+    b.turnAt = t + 0.24 + 0.84 * b.random()
+  }
+  b.look += (b.glance - b.look) * 0.31
+  if (t > b.blinkAt + 0.1) b.blinkAt = t + 1.4 + 3.3 * b.random()
+  b.blink = Math.max(0, 1 - Math.abs(t - b.blinkAt - 0.05) / 0.05)
+}
+
+// A small prey patch is accessible for only a few seconds after exposure.
+// Everyone eats from the same patch. A successful strike can attract
+// another bird, which still has to find its own prey.
+function strike(b, flock, shore, t) {
+  const f = b.feed
+  const a = (t - f.start) / f.duration
+  const x = b.x + 0.08 * Math.sin(b.yaw)
+  const z = b.z + 0.08 * Math.cos(b.yaw)
+  const at = shore.sample(x, z, b.ahead)
+  if (!f.hit && (at.depth > 0.012 || at.hazard > z + 0.08 || !flock.clear(x, z))) return false
+  b.probe = smooth(0, 0.36, a) * (1 - smooth(0.5, 0.83, a))
+  if (!f.hit && a >= 0.38) {
+    f.hit = true
+    b.events[b.deep ? 'probes' : 'pecks']++
+    const i = clamp(Math.floor((x - shore.left) / 0.3), 0, flock.picked.length - 1)
+    const chance = (0.12 + 0.26 * at.fresh + (b.deep ? 0.14 : 0)) * smooth(0, 3, t - flock.picked[i])
+    if (b.random() < chance) {
+      flock.picked[i] = t
+      b.findX = x
+      b.findZ = z
+      b.findAt = t
+      b.events.finds++
+      f.found = true
+    }
+  }
+  b.swallow = f.found ? smooth(0.67, 0.92, a) * (1 - smooth(1, 1.34, a)) : 0
+  if (a >= (f.found ? 1.34 : 1)) {
+    b.feed = null
+    b.state = 'watch'
+    b.nextPeck = t + (b.random() < 0.32 ? 0.09 : 0.32 + 0.65 * b.random())
+  }
+  return true
+}
+
+// Near neighbors influence direction, spacing and patch choice. Steering
+// is calculated from one snapshot before any ground bird takes a step.
+function steer(b, flock, shore, player, t) {
+  const { left, right } = shore
+  const s = shore.sample(b.x, b.z, b.edge)
+  const px = b.x - player.x, pz = b.z - player.z
+  const d = Math.max(0.001, Math.hypot(px, pz))
+  const closing = clamp(((player.vx || 0) * px + (player.vz || 0) * pz) / d, 0, 3)
+  const unease = 1 - smooth(1.25, 2.1 + b.shy * 0.48 + closing * 0.75, d)
+  const wet = s.depth
+  const margin = b.z - s.hazard
+  // Keep running until clear of the lip. A millimetre of jitter at the
+  // trigger distance should not provoke another turn on the next step.
+  const risk = wet > 0.012 || margin < (b.evading ? 0.15 : 0.05) + 0.19 * s.incoming
+  if (risk && !b.evading) b.events.retreats++
+  b.evading = risk
+  const copied = b.follow <= t
+  const startled = d < 1.12 + 0.42 * closing + b.shy * 0.22
+  const flood = wet > 0.055 && s.incoming > 0.1
+  b.alert = Math.max(unease, risk ? 0.75 : 0, b.alert - step * 0.93)
+  b.wet = clamp(b.wet + step * (wet > 0.006 ? 0.91 : -0.048), 0, 0.68)
+  if (copied) b.follow = Infinity
+  if ((copied || startled || flood) && b.nextFlight <= t) {
+    if (flush(b, flock, shore, player, t, copied)) return
+    b.nextFlight = t + 0.25
+  }
+  let sx = 0, sz = 0, lead = 0, nearby = 0, attraction = 0, pressure = 0
+  for (const q of flock.birds) {
+    if (b === q) continue
+    if (q.arc) {
+      const dx = b.x - q.arc.x, dz = b.z - q.arc.z
+      const distance = Math.max(0.001, Math.hypot(dx, dz))
+      const avoid = 1 - smooth(0.26, 0.56, distance)
+      sx += 1.6 * avoid * dx / distance
+      sz += 1.45 * avoid * dz / distance
+      pressure = Math.max(pressure, avoid)
+      continue
+    }
+    const r = Math.max(gap(b, q), 0.001)
+    const dx = q.x - b.x, dz = q.z - b.z
+    const avoid = 1 - smooth(0.24, 0.62, r)
+    pressure = Math.max(pressure, avoid)
+    sx -= 1.6 * avoid * dx / r
+    sz -= 1.45 * avoid * dz / r
+    if (r < 1.65) {
+      lead += q.lastVx
+      nearby++
+      if (q.fleeing && margin < 0.4)
+        sz += 0.24 * q.lastVz * (1 - r / 1.65)
+    }
+    if (r > 1.1) sx += 0.09 * dx
+    if (t - q.findAt < 1.8 && r < 1.5 && Math.abs(q.findZ - s.edge) < 0.42)
+      attraction += (q.findX - b.x) * 0.52
+  }
+  for (const other of flock.grackles) {
+    const q = other.position
+    if (Math.abs(q.y - b.y) > 0.38) continue
+    const r = Math.max(gap(b, q), 0.001)
+    const avoid = 1 - smooth(0.3, 0.77, r)
+    pressure = Math.max(pressure, avoid)
+    sx += avoid * 1.9 * (b.x - q.x) / r
+    sz += avoid * 1.9 * (b.z - q.z) / r
+  }
+  if (b.feed) {
+    if (!risk && unease < 0.32 && pressure < 0.86 && strike(b, flock, shore, t)) return
+    if (!b.feed.hit) b.events.aborts++
+    b.feed = null
+    b.nextPeck = t + 0.21 + b.random() * 0.38
+  }
+  // A row of six equally spaced runners looks mechanical. Each makes a
+  // short independent search, with an occasional sideways run to rejoin.
+  if (t >= b.searchAt) {
+    b.side = (b.random() - 0.5) * 0.98
+    b.standoff = 0.09 + b.random() * 0.25
+    b.searchAt = t + 0.42 + b.random() * 1.95
+  }
+  const zone = b.z - s.edge
+  const feedable = zone > 0.036 && zone < 0.46 && (s.fresh > 0.05 || zone < 0.16)
+  if (!risk && feedable && wet < 0.006 && s.incoming < 0.25 && unease < 0.18 &&
+      pressure < 0.62 && t > b.resume && t >= b.nextPeck && b.speed < 0.67) {
+    // Probe down the beach or obliquely along the exposed strip. Check
+    // the actual bill target again at contact, even in the same bout.
+    const target = Math.PI + clamp(b.side * 2.6, -1.23, 1.23)
+    turn(b, target, step * 19)
+    b.vx = b.vz = b.speed = 0
+    b.state = 'watch'
+    if (Math.abs(angle(b.yaw, target)) < 0.15) {
+      b.deep = b.random() < 0.1 + 0.17 * s.fresh
+      b.feed = { start: t, duration: (b.deep ? 0.41 : 0.26) + 0.11 * b.random() }
+      b.state = b.deep ? 'probe' : 'peck'
+    }
+    return
+  }
+  let dx = b.side + sx + attraction + (nearby ? 0.37 * lead / nearby : 0)
+  dx += 0.75 * ((1 - smooth(left, left + 0.48, b.x)) - smooth(right - 0.48, right, b.x))
+  let dz = 0
+  if (risk) {
+    b.state = 'retreat'
+    dz = Math.max(0.7 + s.incoming, -margin * 4 + 0.56, wet * 65) + Math.max(0, sz)
+    dx *= 0.75
+  } else if (t < b.resume || unease > 0.45) {
+    b.state = 'watch'
+    dx = sx
+    dz = sz
+  } else {
+    const target = s.hazard + b.standoff + 0.24 * s.incoming
+    dz = clamp((target - b.z) * 3.7 + Math.min(0, s.speed) * 0.55 - 0.13 * s.retreat, -1.7, 1.72) + sz
+    b.state = dz < -0.27 ? 'follow' : dz > 0.38 && s.incoming > 0.1 ? 'retreat' : 'search'
+  }
+  dx += unease * 1.95 * px / d
+  dz += unease * 1.95 * (risk ? Math.max(0, pz) : pz) / d
+  // A walker up the beach must not herd a bird into a breaking wave.
+  if (!risk && margin < 0.21) dz = Math.max(dz, -Math.max(0, margin) * 3.5)
+  if (wet > 0.018) dz = Math.max(dz, 1.45)
+  const targetSpeed = Math.hypot(dx, dz)
+  const pace = Math.min(risk || unease > 0.5 ? 2.35 : 1.43 + b.tempo * 0.33, targetSpeed)
+  if (pace > 0.065) turn(b, Math.atan2(dx, dz), step * (risk ? 28 : 17))
+  // Slow the feet through reversals, before accelerating along the new heading.
+  const facing = Math.max(0, (Math.sin(b.yaw) * dx + Math.cos(b.yaw) * dz) / (targetSpeed || 1))
+  b.speed = clamp(pace > 0.065 ? pace * facing : 0,
+    Math.max(0, b.speed - step * 18), b.speed + step * (risk ? 14 : 8))
+  b.vx = Math.sin(b.yaw) * b.speed
+  b.vz = Math.cos(b.yaw) * b.speed
+}
+
+function walk(b, flock, shore) {
+  if (b.speed <= 0) return
+  const x = clamp(b.x + step * b.vx, shore.left, shore.right)
+  const z = clamp(b.z + step * b.vz, -2.8, highBeach)
+  const y = flock.bed(x, z)
+  let blocked = !flock.clear(x, z, y)
+  for (const q of flock.birds) {
+    if (q === b || q.flight > 0.25) continue
+    const d = Math.hypot(x - q.x, z - q.z)
+    if (d < 0.23 && d < gap(b, q)) blocked = true
+  }
+  if (blocked) {
+    b.vx = b.vz = b.speed = 0
+    b.searchAt = 0
+    return
+  }
+  const length = Math.hypot(x - b.x, z - b.z)
+  b.vx = (x - b.x) / step
+  b.vz = (z - b.z) / step
+  b.speed = length / step
+  b.travel += length
+  b.stridePhase += length / strideLength(b.speed)
+  b.x = x
+  b.z = z
+  b.y = y
+}
+
+export function sanderlingFlock(shore, habitat = {}, grackles = []) {
+  const bed = habitat.bed ?? land
+  const birds = []
+  const picked = new Float64Array(Math.ceil((shore.right - shore.left) / 0.3))
+  const clear = (x, z, y = bed(x, z)) => (!habitat.surface || habitat.surface(x, z) <= y + 0.012)
+    && !habitat.blocked?.(x, y + 0.08, z)
+  const flock = { birds, bed, clear, grackles, picked, reset, advance, get active() { return last !== null } }
+  let last, carry
+
+  function reset() {
+    last = null
+    carry = 0
+    shore.reset()
+    picked.fill(-Infinity)
+    for (let i = 0; i < 6; i++) birds[i] = resident(i)
+  }
+  function settle(t, player) {
+    const width = shore.right - shore.left
+    for (const b of birds) {
+      const home = shore.left + width * (b.id + 0.58 + b.random() * 0.37) / 6.4
+      const buffer = 0.17 + b.random() * 0.48
+      let found = false
+      // A returning player, stone or a high wave may occupy the usual
+      // strip. Try nearby beach first, then fan out along the whole shore.
+      for (let j = 0; j < 28 && !found; j++) {
+        b.x = j ? shore.left + (home - shore.left + width * j * 0.618) % width : home
+        const p = shore.sample(b.x, 0, b.edge)
+        const z = clamp(p.hazard + buffer, -2.8, highBeach)
+        for (let k = 0; k < 14; k++) {
+          b.z = Math.min(z + 0.11 * k, highBeach)
+          if (gap(b, player) > 1.36 && shore.sample(b.x, b.z, b.edge).depth < 0.004 &&
+              clear(b.x, b.z) && !grackles.some(q => gap(b, q.position) < 0.48) &&
+              !birds.some(q => q.id < b.id && gap(b, q) < 0.39)) {
+            found = true
+            break
+          }
+          if (b.z === highBeach) break
+        }
+      }
+      if (!found) return false
+      b.y = bed(b.x, b.z)
+      b.yaw += b.random() * 1.7 - 0.85
+      b.turnAt = b.searchAt = t
+      b.blinkAt = t + 0.5 + 3 * b.random()
+      b.nextPeck = t + b.random() * 0.75
+    }
+    return true
+  }
+  function advance(t, player) {
+    if (last !== null && (t < last - 1e-8 || t - last > 1)) reset()
+    if (t === last) return false
+    if (!shore.update(t)) {
+      if (last !== null) reset()
+      return false
+    }
+    if (last !== null) carry += t - last
+    else if (!settle(t, player)) {
+      reset()
+      return false
+    }
+    last = t
+    while (carry + 1e-9 >= step) {
+      carry -= step
+      const time = t - carry
+      for (const b of birds) {
+        b.lastVx = b.vx
+        b.lastVz = b.vz
+        b.fleeing = b.vz > 0.85 && b.state === 'retreat'
+      }
+      for (const b of birds) {
+        scan(b, time)
+        if (!b.arc) steer(b, flock, shore, player, time)
+      }
+      for (const b of birds) {
+        if (b.arc) crossBeach(b, flock, shore, time, step)
+        else walk(b, flock, shore)
+      }
+    }
+    return true
+  }
+  reset()
+  return flock
+}
