@@ -289,9 +289,11 @@ export function creekWater(atlas, seed) {
     for (let j = 0; j < rows; j++) patch.set(lines[j], 4 * columns * j)
     markAtlas(atlas, left, top + bottom, columns, rows, patch)
   }
-  let outstanding
+  let outstanding, missed = 0, retryAt = -Infinity
   function reset() {
     outstanding?.cancel()
+    missed = 0
+    retryAt = -Infinity
     if (last === undefined) return
     for (const c of cells) {
       const { k, offset } = c
@@ -315,6 +317,8 @@ export function creekWater(atlas, seed) {
   // original pose and sweep fraction until the second tick commits.
   function finishFrame(tick, bodies, result) {
     let timer
+    const { stats } = cascade.fluid
+    const previous = stats.applied
     const { promise, resolve, reject } = Promise.withResolvers()
     const job = outstanding = {
       finish() {
@@ -325,6 +329,14 @@ export function creekWater(atlas, seed) {
           update(tick, bodies, 1)
           last = tick
           publish()
+          // A saturated GPU can miss an entire sequence of mid-frame
+          // deadlines. Keep the normal prediction going, but stop
+          // spending extra time waiting for a second one on every draw.
+          if (stats.applied > previous) missed = 0
+          else if (++missed >= 3) {
+            retryAt = tick + 2 * rate
+            missed = 0
+          }
           resolve(true)
         } catch (error) {
           reject(error)
@@ -347,7 +359,7 @@ export function creekWater(atlas, seed) {
     const tick = floor(t / dt + 1e-6)
     if (tick < last || tick - last > 8) reset()
     if (tick === last) return
-    const split = overlap && cascade.fluid?.onGPU && tick - last >= 2
+    const split = overlap && cascade.fluid?.onGPU && tick >= retryAt && tick - last >= 2
     last ??= tick - 8
     const near = player.x > 12 && player.x < falls.x + 1.2 && abs(player.z - falls.z) < 2.4
     const bodies = fallsObstacles(player, near ? creek.contactPose?.(player, t) : null)

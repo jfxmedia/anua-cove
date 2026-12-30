@@ -206,19 +206,23 @@ test('a stalled intermediate readback can expire, be flushed or be cancelled on 
     },
   })
   const ref = poolWithDriver()
-  for (let i = 0; i < 3; i++) {
+  for (let i = 0; i < 5; i++) {
     ref.field.advance(i / 30, pool)
     const done = field.advance(i / 30, pool, true)
     if (i === 2) field.flush()
-    if (i) assert.equal(await done, true)
+    if (i === 4) assert.equal(done, undefined, 'repeated misses back off without losing a step')
+    else if (i) assert.equal(await done, true)
     await field.cascade.fluid.pending
     assert.deepEqual(image.data, ref.image.data)
   }
-  assert.equal(field.cascade.fluid.stats.late, 2)
-  const invalid = field.advance(3 / 30, pool, true)
+  assert.equal(field.cascade.fluid.stats.late, 3)
+  field.reset()
+  field.advance(0, pool)
+  await field.cascade.fluid.pending
+  const invalid = field.advance(1 / 30, pool, true)
   field.reset()
   assert.equal(await invalid, false)
-  assert.equal(waits.length, 3)
+  assert.equal(waits.length, 4)
   for (const wait of waits) wait.resolve(new Float32Array(0))
   await Promise.all(waits.map(wait => wait.promise))
   assert.equal(field.cascade.tick, undefined)
