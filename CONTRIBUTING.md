@@ -12,7 +12,7 @@ Open **jfxmedia/anua-cove** in a new Codex task for each feature. Each task need
 
 ### Pi development
 
-Use the dedicated CLI checkout and read its ignored `.private/README.md`. Select the native runtime matching `.nvmrc`. Keep the previous release checkout pinned. On a configured clone, `git pi summary` shows the comparison baseline, `git pi profile` runs the working solver in both orders, `git pi check` integrates the game and `git pi clip` records the most recent build. Run these sequentially. Keep servers on loopback and devices off the critical path. Log software rendering separately from solver costs and physical GPU results.
+Use the dedicated CLI checkout and read its ignored `.private/README.md` for the configured execution worker and invocation. Coordinate and run lightweight checks on the Pi; send heavy builds, browser correctness tests, asset processing and other compute-heavy commands to the configured worker. Use cloud Codex for reasoning rather than switching to local inference. On each worker use a fresh isolated checkout and the native runtime matching `.nvmrc`, with bounded concurrency, memory, CPU and time limits. Keep the previous release checkout pinned. On a configured Pi clone, `git pi summary` shows the comparison baseline, `git pi profile` runs the working solver in both orders, `git pi check` integrates the game and `git pi clip` records the most recent build. Reserve these heavier local paths for deliberate Pi-specific checks, not concurrent routine work; use the configured worker or hosted CI otherwise. Keep servers on loopback and devices off the critical path. Log software rendering separately from solver costs and physical GPU results.
 
 For a breakdown in any checkout, run the following with the same seed and impacts. The probes add overhead, so leave `SHORE_STAGES` unset for comparisons. The `sandMeanMs` values are milliseconds per measured tick including all substeps. The resolve stage includes packing and painting. The profiler excludes drawing and concurrent worker time.
 
@@ -95,7 +95,7 @@ Use a GitHub issue or the task brief for ownership. Reserve shared wiring for on
 ## Checks and review
 
 - `npm run check` runs simulation, privacy and Git isolation tests, builds the game, checks shipped assets and bundles the Worker into .build/ outside the public tree.
-- The browser checks run offline against dist/ in Chromium. Set CHROME to the executable if needed. Captures stay in captures/.
+- The browser checks run offline against dist/ in Chromium. Use the configured worker's documented sandbox-enabled invocation (for the supported system browser, set `CHROME` and `CHROME_SANDBOX=1`) and its bounded browser slot. The WebGPU correctness launcher selects SwiftShader; these timings are not native GPU or phone FPS. Captures stay in captures/.
 - `npm run check:webgpu` checks the beach start on `/gpu/`. Set `TOUCH=1` for the main beach and two-thumb controls. `npm run check:pc` checks the Windows app launch, high-performance adapter request, beach start and unsupported devices.
 - Every deployment follows the [direct Cloudflare procedure](docs/HOSTING.md#updating-the-cove). All game testing ends at merge. The owner tests the live game.
 - `npm start` serves dist/ locally on port 3000. Set PORT for concurrent previews. `node tools/standalone.mjs` regenerates the portable HTML. Neither build output is checked in.
