@@ -33,7 +33,7 @@ export function createSanderlings(world, u, swash, grackle) {
     mesh.layers.enable(2)
     mesh.userData.moving = true
     // The whole feeding corridor plus the offshore arc of a flush.
-    mesh.boundingSphere = new T.Sphere(new T.Vector3(-2.3, 0.65, 0), 5.5)
+    mesh.boundingSphere = new T.Sphere(new T.Vector3(-2.3, 0.65, 0.35), 6.1)
     mesh.visible = false
     world.add(mesh)
     batches.push({ mesh, instances })

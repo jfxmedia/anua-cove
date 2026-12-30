@@ -111,6 +111,17 @@ test('sleep, returning players and obstructed ground never leave stale or buried
     assert(Math.hypot(b.x - player.x, b.z - player.z) > 1.36)
     assert(b.x >= -4 && b.z <= 3.65 && b.travel === 0)
   }
-  shore.wet = 5
+  // The large player wave crosses the ordinary feeding beach. All six
+  // must be able to run above the crest and come back to the wet sand.
+  shore.wet = 4
+  shore.front = 2
+  for (let i = 1; i <= 170; i++) flock.advance(75 + i / 60, observer)
+  assert(flock.birds.every(b => b.z > 4 && b.z <= 5))
+  shore.front = -10
+  shore.wet = 0.3
+  shore.back = 0.5
+  for (let i = 171; i <= 360; i++) flock.advance(75 + i / 60, observer)
+  assert(flock.birds.every(b => b.z < 2))
+  shore.wet = 5.5
   assert(!flock.advance(95, player) && !flock.active)
 })

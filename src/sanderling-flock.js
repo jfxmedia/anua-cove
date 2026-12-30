@@ -1,5 +1,6 @@
 import { clamp, land, rng, smooth } from './coast.js'
 import { angle } from './grackle-flight.js'
+import { highBeach } from './sanderling-shore.js'
 import { strideLength } from './sanderling-gait.js'
 import { crossBeach, flush } from './sanderling-flight.js'
 
@@ -201,7 +202,7 @@ function steer(b, flock, shore, player, t) {
 function walk(b, flock, shore) {
   if (b.speed <= 0) return
   const x = clamp(b.x + step * b.vx, shore.left, shore.right)
-  const z = clamp(b.z + step * b.vz, -2.8, 3.65)
+  const z = clamp(b.z + step * b.vz, -2.8, highBeach)
   const y = flock.bed(x, z)
   let blocked = !flock.clear(x, z, y)
   for (const q of flock.birds) {
@@ -252,16 +253,16 @@ export function sanderlingFlock(shore, habitat = {}, grackles = []) {
       for (let j = 0; j < 28 && !found; j++) {
         b.x = j ? shore.left + (home - shore.left + width * j * 0.618) % width : home
         const p = shore.sample(b.x, 0, b.edge)
-        const z = clamp(p.hazard + buffer, -2.8, 3.65)
+        const z = clamp(p.hazard + buffer, -2.8, highBeach)
         for (let k = 0; k < 14; k++) {
-          b.z = Math.min(z + 0.11 * k, 3.65)
+          b.z = Math.min(z + 0.11 * k, highBeach)
           if (gap(b, player) > 1.36 && shore.sample(b.x, b.z, b.edge).depth < 0.004 &&
               clear(b.x, b.z) && !grackles.some(q => gap(b, q.position) < 0.48) &&
               !birds.some(q => q.id < b.id && gap(b, q) < 0.39)) {
             found = true
             break
           }
-          if (b.z === 3.65) break
+          if (b.z === highBeach) break
         }
       }
       if (!found) return false

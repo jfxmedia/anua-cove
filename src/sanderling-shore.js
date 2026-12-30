@@ -1,4 +1,9 @@
 import { clamp, land, smooth } from './coast.js'
+import { sandBounds } from './wave-layout.js'
+
+// A player-launched bore can reach the top of the fixed basin. Leave
+// half a metre of dry ground beyond it for the last few steps uphill.
+export const highBeach = sandBounds.south + sandBounds.span + 0.5
 
 // The open sand fan between the west reef and the tor. Here +Z is uphill.
 // Use the same four millimetre wet threshold as the resolved sand surface.

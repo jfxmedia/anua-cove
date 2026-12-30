@@ -1,5 +1,6 @@
 import { clamp, smooth } from './coast.js'
 import { angle } from './grackle-flight.js'
+import { highBeach } from './sanderling-shore.js'
 
 // Check a possible route against the trajectories already chosen by
 // earlier departures. A crossing is safe if the birds pass at different
@@ -38,7 +39,7 @@ export function flush(b, flock, shore, player, t, copied) {
   for (let i = 0; i < 24; i++) {
     const x = left + (right - left) * (i + 0.18 + b.random() * 0.64) / 24
     const coast = shore.sample(x, 0, b.ahead)
-    const z = clamp(coast.hazard + 0.46 + b.random() * 0.95, 0.5, 3.4)
+    const z = clamp(coast.hazard + 0.46 + b.random() * 0.95, 0.5, highBeach - 0.1)
     const d = Math.hypot(x - b.x, z - b.z)
     if (d < 0.95 || shore.sample(x, z, b.ahead).depth > 0.004 || !flock.clear(x, z)) continue
     const room = Math.hypot(x - player.x - (player.vx || 0) * 0.6, z - player.z - (player.vz || 0) * 0.6)
@@ -88,7 +89,7 @@ export function crossBeach(b, flock, shore, t, dt) {
   // Track the rising lip during final approach. Ease the legs down as
   // the wings brake. A surge can still provoke another run at touchdown.
   const edge = shore.sample(f.x, f.z, b.ahead)
-  const safeZ = Math.min(3.6, Math.max(f.z, edge.hazard + 0.22))
+  const safeZ = Math.min(highBeach, Math.max(f.z, edge.hazard + 0.22))
   if (flock.clear(f.x, safeZ)) f.z += (safeZ - f.z) * Math.min(1, 12 * dt)
   f.toY = flock.bed(f.x, f.z)
   const prevX = b.x, prevZ = b.z
