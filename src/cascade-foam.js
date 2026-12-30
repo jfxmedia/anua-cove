@@ -98,9 +98,13 @@ void main(){
  float glint=pow(sat(dot(ray,sun)),74.)*lit;
  // A thin clear window, a shaded shoulder and a narrow reflected
  // sky arc. Keep overlapping bubbles in the shade of the canopy.
- float alpha=.095+.39*rim+.31*sky+.49*glint;
- vec3 color=ambient*(sprayFill(shelter,n)*(.52+.32*rim)+.69*sky)
-           +direct*(.43*lit*sat(dot(n,sun))+glint);
+ // Neighbouring caps share thicker white walls. A shallow cap keeps
+ // a clear centre even where the film below it is still churning.
+ float wall=rim*rim;
+ float alpha=.075+.37*rim+.29*wall+.4*sky+.49*glint;
+ vec3 scatter=sprayFill(shelter,mix(n,vec3(0.,1.,0.),rim));
+ vec3 color=ambient*(scatter*(.51+.49*rim)+.76*sky)
+           +direct*(lit*(.41*sat(dot(n,sun))+.15*wall)+glint);
  #else
  // Gaps open between the finer walls as the film drains. Keep this
  // envelope when the individual dome relief becomes subpixel.
@@ -109,7 +113,7 @@ void main(){
  float taper=(1.-smoothstep(.34,1.,edge.x))*(1.-smoothstep(.21,1.,edge.y));
  bool pool=wet<0.;
  float lace=smoothstep(.49,.82,cells.a+.22*cells.g+.19*abs(wet));
- float layer=abs(wet)*taper*(pool?.29+.48*cells.r:.14+.86*lace);
+ float layer=abs(wet)*taper*(pool?.16+.45*cells.r+.23*lace:.14+.86*lace);
  visible=visible && layer>.024 && gl_FragCoord.z<=texelFetch(depth,ivec2(gl_FragCoord.xy),0).r;
  float lit=visible?visibility(point,n,access):0.;
  vec3 caps=sheetRelief(point,filmCoord,layer,visible && !pool,lit);

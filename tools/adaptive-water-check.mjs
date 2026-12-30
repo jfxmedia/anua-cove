@@ -4,6 +4,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { splashFootprintGLSL, sprayLightGLSL } from '../src/spray-light.js'
+import { sheetAirGLSL } from '../src/cascade-froth.js'
 import { readProfiles } from './gpu-profile.mjs'
 
 export async function checkAdaptiveWater(page) {
@@ -13,10 +14,21 @@ export async function checkAdaptiveWater(page) {
   const shader = `#version 450
     ${splashFootprintGLSL}
     ${sprayLightGLSL}
+    ${sheetAirGLSL}
     layout(local_size_x=64) in;
     layout(set=0,binding=0,std430) buffer Profile { vec4 samples[]; };
     void main(){
       int i=int(gl_GlobalInvocationID.x);
+      // Sweep through the same range of local froth at a fixed load.
+      // Resolve a dome centre, its thicker wall and a disabled foam layer.
+      if(i>=32){
+        float froth=float(i-32)/95.;
+        float air=sheetAir(.8,froth,.5,1.).y;
+        vec2 centre=sheetBacking(air,.12,.8);
+        float wall=sheetBacking(air,1.,.8).y;
+        samples[i]=vec4(centre,wall,sheetAir(.8,froth,1.,0.).y);
+        return;
+      }
       // Exercise the real droplet filter on a 75% portrait render
       // at the opposite bank and the same launch just above the pool.
       if(i>=28){
@@ -57,6 +69,15 @@ export async function checkAdaptiveWater(page) {
   assert(small[0] > 1.8 && small[2] > .15 && small[2] < large[2])
   assert(large[0] < 3.5 && large[2] < .8 && close[0] > large[0] && close[2] === 1)
   assert(large[3] > .2 && large[3] < .48 && open[3] === 1)
+  assert.deepEqual(row.slice(128, 132), [0, 0, 0, 0])
+  for (let i = 33; i < 128; i++) {
+    const [stack, centre, wall, disabled] = row.slice(4 * i, 4 * i + 4)
+    assert(centre > 0 && centre < wall && wall <= 1 && disabled === 0)
+    assert(centre >= row[4 * i - 3] && wall >= row[4 * i - 2])
+    if (i === 38) assert.equal(stack, 0)
+    if (i === 80) assert(stack > .65 && centre > .20 && wall > .48)
+  }
+  console.log('WebGPU passed 96 waterfall bubble and drainage samples')
   console.log('WebGPU passed spray coverage and canopy light checks')
   console.log('WebGPU passed 28 stationary wave and clear water cases')
 }
