@@ -6,7 +6,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { motionTag } from '../gpu/motion-inputs.js'
 import { distantForest, crownBlend, midstoryEnd } from '../src/distant-forest.js'
 import { scenery } from '../src/geometry.js'
-import { palms } from '../src/vegetation.js'
+import { batchPalms, palms } from '../src/vegetation.js'
 import { land, rng } from '../src/coast.js'
 import { pachira } from '../src/pachira.js'
 import { sceneryVisibility } from '../src/visibility.js'
@@ -184,6 +184,50 @@ test('western foliage hands off in both passes while the bent coconut still reac
         assert.equal(m.visible, expected, m.name + ' at ' + distance)
       }
     }
+  }
+  vis.dispose()
+})
+
+test('western palm tiles share two draws and keep original waterline cells and frond bends', () => {
+  const { world, env, distant } = scene()
+  env.swash.brush = () => {}
+  palms(env, [[-12, 7, 8, 2, 1, 3], [12, 9, 10, 1, 2, 4], [3, 28, 7, -1, 0, 2]], rng(778), [], [], distant)
+  const original = [...world.children]
+  const trunks = original.filter(m => m.material.defines.COCONUT)
+  const crowns = original.filter(m => m.material.defines.FROND)
+  const indices = trunks.map(m => m.geometry.index.array.slice())
+  assert.equal(trunks.length, 3)
+  batchPalms(world, env)
+  const render = world.children.filter(m => m.layers.isEnabled(0))
+  assert.equal(render.length, 2)
+  for (const mesh of render) {
+    assert.equal(mesh.userData.waterContact, false)
+    assert(mesh.layers.isEnabled(1) && mesh.layers.isEnabled(2))
+    const parts = mesh.material.defines.FROND ? crowns : trunks
+    assert.equal(mesh.geometry.index.count, parts.reduce((n, m) => n + m.geometry.index.count, 0))
+    for (const [name, attribute] of Object.entries(mesh.geometry.attributes)) {
+      let start = 0
+      for (const part of parts) {
+        const a = part.geometry.attributes[name].array
+        assert.deepEqual(attribute.array.subarray(start, start + a.length), a)
+        start += a.length
+      }
+    }
+  }
+  const vis = sceneryVisibility(world, new T.Vector3(0, 1, 0), true)
+  const camera = new T.PerspectiveCamera(65, 1, .035, 1100)
+  for (const z of [60, 400, 60]) {
+    camera.position.set(0, 4, z)
+    camera.updateMatrixWorld()
+    vis.cameras(camera, camera, true)
+    vis.prepare(camera, 0)
+    for (const m of render) assert.equal(m.visible, z === 60)
+  }
+  for (const [i, trunk] of trunks.entries()) {
+    assert.equal(trunk.parent, world)
+    assert.equal(trunk.layers.mask, 0)
+    assert.equal(trunk.visible, false)
+    assert.deepEqual(trunk.geometry.index.array, indices[i])
   }
   vis.dispose()
 })

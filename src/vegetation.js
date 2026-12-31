@@ -1,3 +1,4 @@
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { distantForest, westernReach } from './distant-forest.js'
 import { creekPlants } from './creek-banks.js'
 import { bankSite } from './creek-site.js'
@@ -17,6 +18,35 @@ import { onTree } from './lianas.js'
 import { setback, inlandShift, coveSurvey, land, trail, rng } from './coast.js'
 import { geometry } from './geometry.js'
 const { PI, sin, cos, abs } = Math
+// Submit the western palms as one tiled skin and one tiled canopy.
+// Keep the original small trunk cells for exact waterline contacts and
+// the original vertex order for frond perches and attached epiphytes.
+export function batchPalms(world, env) {
+  const groups = new Map()
+  for (const mesh of world.children) {
+    const flags = mesh.material?.defines
+    if (!mesh.userData.foliageRange || !(flags?.COCONUT || flags?.FROND)) continue
+    if (!groups.has(mesh.material)) groups.set(mesh.material, [])
+    groups.get(mesh.material).push(mesh)
+  }
+  for (const [material, cells] of groups) {
+    if (cells.length < 2) continue
+    const g = mergeGeometries(cells.map(m => m.geometry))
+    const batch = env.add(g, material)
+    batch.name = cells[0].name
+    batch.userData.foliageRange = cells[0].userData.foliageRange
+    batch.userData.waterContact = false
+    for (const mesh of cells) {
+      if (material.defines.FROND) world.remove(mesh)
+      else {
+        // The section solver uses each cell's original span and indices.
+        mesh.layers.disableAll()
+        mesh.visible = mesh.frustumCulled = false
+      }
+    }
+  }
+}
+
 // Arch each blade along its rib and fold the two sides independently.
 // Geometry holds up when looking straight into a crown from below.
 export function palms(env, trees, rand, trunks, limbs, distant) {
