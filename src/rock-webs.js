@@ -258,13 +258,24 @@ export function rockWebs(shore, strips, pitch, index, faceOffset, deposit) {
                 p.vx += (shore.velocityX[i] - p.vx) * drag
                 p.vz += (shore.velocityZ[i] - p.vz) * drag
               }
-              p.x += h * p.vx
-              p.z += h * p.vz
-              const water = shore.level(p.x, p.z, time)
-              const rock = shore.rocks.at(p.x, p.z)
+              const x = p.x + h * p.vx,
+                z = p.z + h * p.vz
+              let water = shore.level(x, z, time)
+              let rock = shore.rocks.at(x, z)
+              // The film can climb a small step, not pass inside a tall
+              // face. Pin on the incoming side at its own waterline.
+              const reach = p.y + 0.03
+              if (rock && rock[0] < water && rock[1] > Math.max(water, reach)) {
+                p.hit = 1
+                water = shore.level(p.x, p.z, time)
+                rock = shore.rocks.at(p.x, p.z)
+              } else {
+                p.x = x
+                p.z = z
+              }
               const floor = rock && rock[0] < water ? rock[1] : land(p.x, p.z)
               if (floor > water) p.hit = 1
-              p.y = Math.max(water, Math.min(p.y + 0.03, floor))
+              p.y = Math.max(water, Math.min(reach, floor))
             }
             p.air *= Math.exp(-h * (p.hit === 1 ? 3.7 : 5.2))
             if (p.air < 0.025) {

@@ -95,7 +95,8 @@ test('both presentation shaders compile with the same four texture bindings and 
     }, 0, new T.Camera())
     const { vertexShader: vert, fragmentShader: frag, defines } = final
     const shader = compile({ vert, frag, defines })
-    assert.deepEqual(shader.textures.map(t => t.name), ['source', 'exposureMap', 'smallHalo', 'wideHalo'])
+    assert.deepEqual(shader.textures.map(t => [t.name, t.visibility]),
+      [['exposureMap', 1], ['source', 2], ['smallHalo', 2], ['wideHalo', 2]])
     assert.match(frag, /if\(sharpness<=0\.\)return c;/)
     assert.match(shader.fragment, /textureSampleLevel/)
     meter.dispose()

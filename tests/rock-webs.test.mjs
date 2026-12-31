@@ -213,6 +213,59 @@ test('the visible froth follows the parcel and can refloat without depositing tw
   assert.equal(sheets.froth(clouds, 0), 0)
 })
 
+function driftingParcel() {
+  const hit = strike()
+  hit.shore.contact.signal.fill(128)
+  const { points } = hit.sheets.webs[0]
+  for (const q of points) q.volume = 0
+  const p = points[0]
+  Object.assign(p, { x: 0, z: -2.01, y: 0.04, hit: 2, air: 1, volume: 1e-6, vx: 0, vz: 1.24 })
+  return { ...hit, p }
+}
+
+test('drifting foam strands outside a steep face until water clears it', () => {
+  const { sheets, step, shore, air, wet, sand, p } = driftingParcel()
+  const impacts = [air.length, wet.length, sand.length]
+  const { volume } = p
+  shore.level = (x, z) => (z > -2 ? 0.055 : 0.04)
+  step(0.07 + 1 / 60)
+  assert.equal(p.hit, 1)
+  assert(p.z < -2, 'the anchor must not sink into the wall')
+  assert.equal(p.y, 0.04)
+  const field = () => new BufferAttribute(new Float32Array(4 * sheets.capacity), 4)
+  const clouds = { parcel: field(), roll: field(), foam: field() }
+  assert.equal(sheets.froth(clouds, 0), 1)
+  assert(clouds.parcel.getZ(0) < -2)
+  assert.equal(clouds.foam.getZ(0), 1)
+  shore.level = () => 0.08
+  step(0.07 + 2 / 60)
+  assert.equal(p.hit, 1)
+  assert(p.z < -2)
+  assert.equal(p.y, 0.08)
+  shore.level = () => 0.18
+  step(0.07 + 3 / 60)
+  assert.equal(p.hit, 2)
+  assert(p.z > -2)
+  assert.equal(p.y, 0.18)
+  assert.equal(p.volume, volume)
+  assert.deepEqual([air.length, wet.length, sand.length], impacts)
+})
+
+test('drifting foam still reaches a low shelf or passes under an overhang', () => {
+  for (const [span, state, elevation] of [
+    [[0, 0.065], 1, 0.065],
+    [[0.12, 0.23], 2, 0.04],
+    [[0, 0.03], 2, 0.04],
+  ]) {
+    const { step, shore, p } = driftingParcel()
+    shore.rocks.at = (x, z) => (z > -2 ? span : null)
+    step(0.07 + 1 / 60)
+    assert(p.z > -2)
+    assert.equal(p.hit, state)
+    assert.equal(p.y, elevation)
+  }
+})
+
 swellTest('landed parcels reuse only the offshore forcing at the current anchor', () => {
   const { sheets, shore, step } = strike()
   let water = 0.04
