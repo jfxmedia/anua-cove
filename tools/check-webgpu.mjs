@@ -725,10 +725,16 @@ try {
       samples.push(swash.level(strike, centerZ, time))
       if (!sheet?.material.visible || !sheet.geometry.drawRange.count)
         throw Error('Missing spring waterfall')
-      const { position, path } = sheet.geometry.attributes
-      let mid = 0
-      while (mid < path.count && path.getY(mid) < .5) mid++
-      if (mid === path.count) throw Error('Missing airborne parcels')
+      // Free drops can precede the packed curtain. Only sample drawn
+      // curtain vertices, never padding or a disconnected splash.
+      const { index, drawRange, attributes: { position, path } } = sheet.geometry
+      let mid
+      for (let j = 0; j < drawRange.count; j += 3) {
+        const vertex = index.getX(j), progress = path.getY(vertex)
+        if (progress >= 4) knots++
+        if (mid === undefined && progress >= .5 && progress <= 1) mid = vertex
+      }
+      if (mid === undefined) throw Error('Missing airborne parcels')
       positions.push(position.getX(mid))
       const { jetFoam } = water
       if (jetFoam.surface.visible && jetFoam.surface.material.visible) {
@@ -737,8 +743,6 @@ try {
       }
       if (jetFoam.bubbles.visible && jetFoam.bubbles.material.visible)
         submerged += jetFoam.stats.submerged
-      for (let j = 0; j < sheet.geometry.drawRange.count; j += 3)
-        if (path.getY(sheet.geometry.index.getX(j)) >= 4) knots++
       const { mesh } = water.haze
       if (mesh.visible && mesh.material.visible) {
         const { center, state } = mesh.geometry.attributes

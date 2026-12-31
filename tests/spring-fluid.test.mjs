@@ -99,9 +99,9 @@ test('late pressure cannot leak across catch-up, resets or a replay of the same 
   let disposed = false
   const flow = cascadeFlow()
   flow.enableFluid({
-    submit(pressure) {
+    submit(pressure, water, intermediate, current) {
       const job = Promise.withResolvers()
-      deferred.push({ ...job, data: pressure.solve().slice() })
+      deferred.push({ ...job, current, data: pressure.solve().slice() })
       return job.promise
     },
     dispose() { disposed = true },
@@ -114,9 +114,13 @@ test('late pressure cannot leak across catch-up, resets or a replay of the same 
   assert.equal(deferred.length, 1)
   flow.advance(1, flat, ignore)
   assert.equal(flow.fluid.stats.late, 1)
+  assert(!deferred[0].current())
+  assert(deferred[1].current())
   assert.deepEqual(sample(flow), sample(reference))
   flow.reset()
   flow.advance(0, flat, ignore)
+  assert(!deferred[1].current())
+  assert(deferred[2].current())
   deferred[0].resolve(deferred[0].data.fill(1))
   deferred[1].resolve(deferred[1].data.fill(-1))
   await Promise.all([deferred[0].promise, deferred[1].promise])
@@ -193,6 +197,28 @@ test('two GPU ticks use the same swept obstacle and publish the same full-resolu
   }
   assert.equal(between, 7)
   assert.equal(field.cascade.fluid.stats.applied, 14)
+})
+
+test('busy GPU slots independently skip pool submissions without losing pressure or strikes', async () => {
+  let busy = true
+  const sent = []
+  const { field, image } = poolWithDriver({
+    available(intermediate) { return intermediate !== busy },
+    submit(p, water, intermediate) {
+      sent.push(intermediate)
+      return Promise.resolve(p.solve().slice())
+    },
+  })
+  const ref = poolWithDriver()
+  for (let i = 0; i < 4; i++) {
+    busy = i < 2
+    ref.field.advance(i / 30, pool)
+    await field.advance(i / 30, pool, true)
+    await field.cascade.fluid.pending
+    assert.deepEqual(image.data, ref.image.data)
+    assert.deepEqual(field.cascade.strikes, ref.field.cascade.strikes)
+  }
+  assert.deepEqual(sent, [false, false, true, true])
 })
 
 test('a stalled intermediate readback can expire, be flushed or be cancelled on a seek', async () => {

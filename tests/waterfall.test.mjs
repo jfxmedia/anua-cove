@@ -5,12 +5,16 @@ import { seaHaze } from '../src/sea-haze.js'
 import { creekRows, creekWater } from '../src/creek-water.js'
 import { waterfall } from '../src/waterfall.js'
 import { cascadeFlow, rate, strands, rows, trajectory } from '../src/cascade.js'
-import { sheetColumns, sheetVertices } from '../src/cascade-sheet.js'
 import { discharge, falls, landing } from '../src/jungle-creek.js'
 import { compile } from '../tools/gpu-shaders.mjs'
 
 const still = () => falls.y
 const ignore = () => {}
+// Recover the physical cross-section without assuming a fixed GPU stride.
+function rowAt(position, id) {
+  const s = falls.x - position.getX(id) + falls.y + falls.drop - position.getY(id)
+  return Math.max(0, Math.round(s / .029))
+}
 test('one open 82 cm lip divides into moving tongues, rock films, splash fans and rounded drops', () => {
   const flow = cascadeFlow()
   const cascade = waterfall(new Scene(), {}, flow)
@@ -50,8 +54,8 @@ test('one open 82 cm lip divides into moving tongues, rock films, splash fans an
     assert(Math.abs(path.getZ(v) - (z - falls.z)) < 2e-6)
     // Collect indexed cross-edges. Each pair of wet neighbours must
     // actually share the same vertex instead of coincident tube walls.
-    if (Math.floor(next / sheetColumns) === Math.floor(v / sheetColumns)) {
-      const row = Math.floor(v / sheetColumns)
+    const row = rowAt(position, v)
+    if (path.getY(next) >= 0 && rowAt(position, next) === row) {
       if (!sections.has(row)) sections.set(row, new Set())
       sections.get(row).add(Math.min(v, next))
     }
@@ -71,7 +75,7 @@ test('one open 82 cm lip divides into moving tongues, rock films, splash fans an
   assert(Math.max(...runs) >= 3)
   assert(Math.min(...foot) < landing && Math.max(...foot) > landing + .03)
   assert(knots > 0 && fans > 0 && tips > 0)
-  const before = position.array.slice(0, 3 * sheetColumns * 12)
+  const before = position.array.slice(0, 3 * (seam.at(-1) + 1))
   cascade.step(1 + .5 / rate, falls, ignore, { burst: ignore })
   assert.notDeepEqual(before, position.array.slice(0, before.length))
   cascade.step(1, falls, null)
@@ -83,7 +87,9 @@ test('connected folds stay smooth while the live sheet tears and aerates around 
   flow.enableFluid()
   const cascade = waterfall(new Scene(), {}, flow)
   const { geometry } = cascade.mesh
-  const { surfaceAxis, flux } = geometry.attributes
+  const { surfaceAxis, flux, path, position } = geometry.attributes
+  const curtain = v => path.getY(v) >= 0 && path.getY(v) < 2
+  const stride = position.count
   const stone = { id: 'rock', x: 14.405, y: 1.247, z: 21.967, rx: .15, ry: .15, rz: .15 }
   const axis = (v) => {
     const x = surfaceAxis.getX(v), y = surfaceAxis.getY(v)
@@ -98,13 +104,14 @@ test('connected folds stay smooth while the live sheet tears and aerates around 
     const edges = new Set(), perimeter = new Set(), wet = new Set()
     for (let j = 0; j < geometry.drawRange.count; j += 3) {
       const a = geometry.index.getX(j), b = geometry.index.getX(j + 2)
-      if (a < sheetVertices && b === a + 1) edges.add(a)
-      if (a < 3 * sheetColumns || a >= sheetVertices) continue
+      if (!curtain(a)) continue
+      if (curtain(b) && b === a + 1) edges.add(a)
+      if (rowAt(position, a) < 3) continue
       for (let k = 0; k < 3; k++) {
         const u = geometry.index.getX(j + k), v = geometry.index.getX(j + (k + 1) % 3)
-        if (u >= sheetVertices || v >= sheetVertices) continue
+        if (!curtain(u) || !curtain(v)) continue
         wet.add(u)
-        const edge = Math.min(u, v) * sheetVertices + Math.max(u, v)
+        const edge = Math.min(u, v) * stride + Math.max(u, v)
         if (!perimeter.delete(edge)) perimeter.add(edge)
       }
     }
@@ -112,7 +119,7 @@ test('connected folds stay smooth while the live sheet tears and aerates around 
     // downstream tip of a torn sheet and the clearings around a stone.
     let thin = 0
     for (const edge of perimeter) {
-      const a = Math.floor(edge / sheetVertices), b = edge % sheetVertices
+      const a = Math.floor(edge / stride), b = edge % stride
       wet.delete(a)
       wet.delete(b)
       if ((flux.getX(a) + flux.getX(b)) / 2 < .6) thin++

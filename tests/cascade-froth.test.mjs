@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cascadeFlow, rate, rows } from '../src/cascade.js'
+import { beadLife, cascadeFlow, rate, rows } from '../src/cascade.js'
 import { cascadeFilm } from '../src/cascade-film.js'
 import { churn, sheetFroth } from '../src/cascade-froth.js'
-import { beadLife, showDrop } from '../src/cascade-packet.js'
+import { showDrop } from '../src/cascade-packet.js'
 import { ledgeFront } from '../src/falls-rock.js'
 import { falls } from '../src/jungle-creek.js'
 

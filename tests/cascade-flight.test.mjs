@@ -3,7 +3,6 @@ import test from 'node:test'
 import { rate } from '../src/cascade.js'
 import { cascadeFlight } from '../src/cascade-flight.js'
 import { sampleCascade, showDrop } from '../src/cascade-packet.js'
-import { sheetVertices } from '../src/cascade-sheet.js'
 import { cascadeSkin } from '../src/cascade-skin.js'
 import { falls } from '../src/jungle-creek.js'
 
@@ -30,8 +29,8 @@ function topology(skin, state, spray = true) {
   for (let j = 0; j < drawRange.count; j += 3) {
     const ids = [index.getX(j), index.getX(j + 1), index.getX(j + 2)]
     if (path.getY(ids[0]) === 4) { beads++; continue }
-    if (ids.every(i => i < sheetVertices)) continue
-    if (ids.some(i => i < sheetVertices)) welds++
+    if (ids.every(i => path.getY(i) >= 0)) continue
+    if (ids.some(i => path.getY(i) >= 0)) welds++
     const a = root(ids[0])
     for (const i of ids) {
       parent.set(root(i), a)
@@ -40,6 +39,28 @@ function topology(skin, state, spray = true) {
   }
   return { regions: new Set([...parent.keys()].map(root)).size, beads, welds, width }
 }
+
+test('detached drops keep their volume as they accelerate', () => {
+  const skin = cascadeSkin(), state = flow([])
+  const { drawRange, index, attributes: { path, position } } = skin.geometry
+  const drop = { x: 13, y: 1.3, z: falls.z, t: .95, vx: 0, vz: 0, r: .003, remaining: .2 }
+  while (!showDrop(drop.t, drop.r)) drop.r += .00001
+  state.events.push(drop)
+  for (const speed of [1, 4, 9]) {
+    drop.vy = -speed
+    skin.update(1, state, true)
+    let length = 0, radius = 0
+    const center = drop.y + .05 * (drop.vy - 4.905 * .05)
+    for (let j = 0; j < drawRange.count; j++) {
+      const id = index.getX(j)
+      if (path.getY(id) !== 4) continue
+      length = Math.max(length, Math.abs(position.getY(id) - center))
+      radius = Math.max(radius, Math.abs(position.getX(id) - drop.x))
+    }
+    assert(length > radius && length < 2 * radius)
+    assert(Math.abs(radius * radius * length / (2.46 * drop.r) ** 3 - 1) < .001)
+  }
+})
 
 test('one free sheet draws across channels, narrows in flight and separates at an opening', () => {
   const skin = cascadeSkin()

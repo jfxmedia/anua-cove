@@ -156,7 +156,11 @@ export function createSpringFluid(device) {
     capacity = n
   }
 
-  async function dispatch(pressure, water, slot) {
+  function available(intermediate) {
+    return !disposed && !slots[intermediate ? 1 : 0].busy
+  }
+
+  async function dispatch(pressure, water, slot, current) {
     try {
       reserve(pressure)
       const { count, input, neighbors } = pressure
@@ -187,6 +191,9 @@ export function createSpringFluid(device) {
       device.queue.submit([encoder.finish()])
       await readback.mapAsync(GPUMapMode.READ, 0, bytes + extra)
       try {
+        // A CPU fallback or reset can retire this prediction while mapping.
+        // Still unmap and release its slot, without copying a stale pool.
+        if (current && !current()) return
         const data = new Float32Array(readback.getMappedRange(0, bytes + extra)).slice()
         if (!water) return data
         const correction = data.subarray(0, count * 4)
@@ -202,11 +209,12 @@ export function createSpringFluid(device) {
 
   return {
     projectsRock: true,
-    submit(pressure, water, intermediate = false) {
+    available,
+    submit(pressure, water, intermediate = false, current) {
+      if (!available(intermediate) || !pressure.count) return null
       const slot = slots[intermediate ? 1 : 0]
-      if (slot.busy || disposed || !pressure.count) return null
       slot.busy = true
-      return dispatch(pressure, water, slot)
+      return dispatch(pressure, water, slot, current)
     },
     dispose() {
       disposed = true

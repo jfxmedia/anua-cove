@@ -71,6 +71,6 @@ test('a rejected curtain cell leaves the rock fully exposed', () => {
   sheet.reconstruct(1, flow, null)
   const probe = () => sheet.exposure(falls.x - .032, falls.y + falls.drop, falls.z)
   assert(probe() < .8)
-  sheet.connect()
+  sheet.connect(1, 0, [])
   assert.equal(probe(), 1)
 })

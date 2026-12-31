@@ -2,8 +2,8 @@ import { cascadeFilm } from './cascade-film.js'
 import { cascadeFluid, slide } from './cascade-fluid.js'
 import { churn, drain, sheetFroth } from './cascade-froth.js'
 import { falls, discharge, creekAt, pool } from './jungle-creek.js'
-import { ledgeBack, ledgeFront, ledgeHeight } from './falls-rock.js'
-import { advect, divert, firstContact, receiver, sweepBodies, sweptBounds } from './cascade-contact.js'
+import { ledgeBack, ledgeFront, ledgeHeight, sprayHitsRock } from './falls-rock.js'
+import { advect, divert, firstContact, insideBody, receiver, sweepBodies, sweptBounds } from './cascade-contact.js'
 import { rng, land } from './coast.js'
 import { maxFrameSeconds } from './day.js'
 
@@ -226,6 +226,18 @@ export function trajectory(out, p, age) {
   return out
 }
 
+export function beadLife(t, e, flow) {
+  // A splash deflected down by a moving obstacle is still point spray.
+  // Only shed beads have a remaining flight to bound their mesh lifetime.
+  if (e.vy >= 0 || e.r < .0025 || !(e.remaining > 0)) return
+  const age = t - e.t, life = age / min(.23, e.remaining)
+  if (age <= 0 || life >= 1) return
+  // Fractional frames can cross the receiver before the next fixed
+  // tick. Only the live owner tests it. Worker packets are prefiltered.
+  if (flow?.landed?.(e, age)) return
+  return life
+}
+
 export function cascadeFlow(seed = 413993) {
   const nozzle = surveyLip()
   const film = cascadeFilm(rate)
@@ -234,7 +246,7 @@ export function cascadeFlow(seed = 413993) {
   })))
   const swirl = new Float32Array(strands), turn = new Float32Array(strands)
   const events = [], strikes = [], crowns = [], inflow = []
-  let tick, pressure = 0, obstacles = [], bounds, fluid, primedUntil
+  let tick, poolLevel, pressure = 0, obstacles = [], bounds, fluid, primedUntil
   function sweep(bodies, steps) {
     obstacles = bodies.length ? sweepBodies(obstacles, bodies, steps) : []
     bounds = obstacles.length ? sweptBounds(obstacles) : null
@@ -253,7 +265,7 @@ export function cascadeFlow(seed = 413993) {
     fluid?.reset()
     primedUntil = undefined
     for (const queue of arrivals) queue.length = 0
-    tick = undefined
+    tick = poolLevel = undefined
     obstacles = []
     bounds = null
     pressure = 0
@@ -326,6 +338,15 @@ export function cascadeFlow(seed = 413993) {
 
   function splash(p, a, i, t, x, y, z, vy, random, hit, secondary = false) {
     if (tick === undefined) return
+    if (hit) {
+      // The solver stores a contact on the body's end-of-step pose.
+      // Emit from that material point at impact, before it moves on.
+      const lag = 1 - hit.u, b = hit.obstacle
+      t = (i - lag) / rate
+      x = hit.x - lag * b.dx
+      y = hit.y - lag * b.dy
+      z = hit.z - lag * b.dz
+    }
     const { stage, vx, vz } = a
     const { volume, rough } = p
     const strike = { i, t, stage, x, y, z, vx: -vx, vy: -vy, vz, volume, rough }
@@ -354,29 +375,39 @@ export function cascadeFlow(seed = 413993) {
       dx -= min(.62, .13 * vy)
       lift *= 1 - .24 * min(1, abs(grade))
     }
-    if (hit) {
-      const outward = max(0, .31 * vy - dx * hit.nx - dz * hit.nz - lift * hit.ny)
-      dx += hit.nx * outward
-      dz += hit.nz * outward
-    }
     const plume = pool && !secondary && random() < (.081 + .09 * rough) * p.load
     const mist = lift > 1.95 && random() < (plume ? .65 : .052) * (.7 + rough)
-    events.push({ i, stage, x, y: y + .014, z, t, vx: dx, vz: dz, vy: lift, r: fine * (.0023 + .0035 * random()),
-      plume, mist })
+    if (hit) {
+      // Use the full normal, including beneath a descending stone.
+      const outward = max(0, .31 * vy - dx * hit.nx - dz * hit.nz - lift * hit.ny)
+      dx += hit.nx * outward
+      lift += hit.ny * outward
+      dz += hit.nz * outward
+      x += .014 * hit.nx
+      y += .014 * hit.ny
+      z += .014 * hit.nz
+    } else y += .014
+    events.push({ i, stage, x, y, z, t, vx: dx, vz: dz, vy: lift, r: fine * (.0023 + .0035 * random()),
+      plume, mist: mist && lift > 0 })
     const fan = random() < .26 + .36 * rough
     if (!fan) return
     const width = fine * (.15 + .42 * random()), bias = random() - .5
-    if (crowns.length < maxFans)
-      crowns.push({ stage, x, y, z, t, vx: dx, vz: dz, lift: .78 * lift, width, bias })
+    if (lift > 0 && crowns.length < maxFans)
+      crowns.push({ stage, x: strike.x, y: strike.y, z: strike.z, t, vx: dx, vz: dz, lift: .78 * lift, width, bias })
     const beads = 2 + Math.floor(4 * random() * (.5 + rough))
     for (let j = 0; j < beads; j++) {
       const side = 2 * (j + random()) / beads - 1
       const spread = side * width
       const speed = .76 + .43 * random()
-      events.push({ i, stage, x, y: y + .014, z, t,
-        vx: (dx - dz * spread) * speed, vz: (dz + dx * spread) * speed,
-        vy: lift * (.76 + .31 * random() + .22 * bias * side),
-        r: .0016 + .0027 * random() })
+      let sx = (dx - dz * spread) * speed, sz = (dz + dx * spread) * speed
+      let sy = lift * (.76 + .31 * random() + .22 * bias * side)
+      if (hit) {
+        const outward = max(0, .1 * vy - sx * hit.nx - sy * hit.ny - sz * hit.nz)
+        sx += hit.nx * outward
+        sy += hit.ny * outward
+        sz += hit.nz * outward
+      }
+      events.push({ i, stage, x, y, z, t, vx: sx, vz: sz, vy: sy, r: .0016 + .0027 * random() })
     }
   }
 
@@ -433,19 +464,21 @@ export function cascadeFlow(seed = 413993) {
       if (speed > .25 && s.touch !== hit.obstacle.id) {
         s.froth = churn(s.froth, speed, p.rough)
         const a = { stage: s.stage, vx: -s.vx, vz: s.vz }
-        splash(p, a, i, i / rate - (1 - hit.u) * dt, hit.x, hit.y, hit.z, speed, random, hit)
+        splash(p, a, i, i / rate, s.x, s.y, s.z, speed, random, hit)
       }
       s.touch = hit.obstacle.id
     } else {
       s.touch = null
     }
     let y = receiver(s, level, fluid && !hit ? from : null)
+    let contactTime = i / rate
     if (fluid && tick !== undefined) {
       p.stage = s.stage
       if (s.stage === 2 && y !== undefined && !hit && from.y > y) {
         // Intersect this substep with the moving pool. A fast jet can
         // cross several centimetres between consecutive creek ticks.
         const f = (from.y - y) / (from.y - s.y)
+        contactTime = (i - 1 + f) / rate
         s.x = from.x + (s.x - from.x) * f
         s.z = from.z + (s.z - from.z) * f
         y = level(s.x, s.z, falls.y)
@@ -488,7 +521,7 @@ export function cascadeFlow(seed = 413993) {
           s.vy = .14 * s.vx
         }
       }
-      splash(p, a, i, i / rate, s.x, y, s.z, vy, random)
+      splash(p, a, i, contactTime, s.x, y, s.z, vy, random)
     }
     s.age = age
     return true
@@ -503,6 +536,13 @@ export function cascadeFlow(seed = 413993) {
   }
 
   const bead = {}, ignore = () => {}
+  function landed(e, age) {
+    const x = e.x + age * e.vx, z = e.z + age * e.vz, y = e.y + age * (e.vy - .5 * g * age)
+    if (sprayHitsRock(x, y, z) || y <= poolLevel(x, z, falls.y)) return true
+    for (const b of obstacles) if (insideBody(b, x, y, z)) return true
+    return false
+  }
+
   // Archive incoming paths and their runoff in chronological order. A release
   // is consumed before its parent slot can be reused. Do not send historical
   // impulses, pressure work, spray or bubbles into the live pool.
@@ -575,6 +615,13 @@ export function cascadeFlow(seed = 413993) {
       while (expired < list.length && i - list[expired].i > 14) expired++
       if (expired) list.splice(0, expired)
     }
+    // Retire just the mesh at its first receiver, even on intermediate
+    // ticks. Keep the launch for the spray pass that owns re-entry forces.
+    poolLevel = level
+    const t = i / rate
+    for (const e of events) {
+      if (beadLife(t, e) !== undefined && landed(e, t - e.t)) e.remaining = 0
+    }
     for (let j = crowns.length - 1; j >= 0; j--) {
       const c = crowns[j]
       if (i / rate - c.t > 2 * c.lift / g) crowns.splice(j, 1)
@@ -638,7 +685,7 @@ export function cascadeFlow(seed = 413993) {
     }
   }
   return {
-    seed, row, film, events, crowns, strikes, advance, reset, disturb, enableFluid, prepare,
+    seed, row, film, events, crowns, strikes, landed, advance, reset, disturb, enableFluid, prepare,
     get fluid() { return fluid },
     get obstacles() { return obstacles },
     get tick() { return tick },
