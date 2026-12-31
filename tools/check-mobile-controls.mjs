@@ -12,7 +12,7 @@ import { gamePoint } from './src/display.js'
 import { quickResolution } from './src/mobile-quick.js'
 const $ = id => document.getElementById(id)
 const player = { yaw: 0, pitch: 0 }
-const calls = { jump: 0, drop: 0, view: 0 }
+const calls = { jump: 0, drop: 0, view: 0, next: 0 }
 let active = true, flight = null
 const display = {
   mobile: matchMedia('(pointer: coarse)').matches,
@@ -25,10 +25,11 @@ const input = controls($('scene'), player, {
   flight: () => flight,
   magnification: () => 1,
   jump: () => calls.jump++,
+  nextView: () => calls.next++,
   pause: () => { input.clear(); flight = {} },
   escape: () => {},
 }, display)
-for (const [id, name] of [['jump', 'jump'], ['drop', 'drop'], ['quickView', 'view']])
+for (const [id, name] of [['jump', 'jump'], ['drop', 'drop'], ['quickView', 'view'], ['nextView', 'next']])
   bindAction($(id), () => calls[name]++)
 const menu = $('superResolution')
 menu.value = 'native'
@@ -43,7 +44,9 @@ window.check = { player, calls, input, display, setFlight(value) { input.clear()
 `
 const html = (await readFile('index.html', 'utf8')).replace(
   '<script type="module" src="./src/main.js"></script>',
-  '<script type="module">' + init + '</script>',
+  // Standalone input imports the terrain survey, which uses Three's trail spline.
+  '<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js"}}</script>' +
+    '<script type="module">' + init + '</script>',
 )
 const browser = await launch(['--disable-gpu'])
 const errors = []
@@ -65,7 +68,7 @@ async function pageFor(touch) {
 
 try {
   const page = await pageFor(true)
-  const ids = ['drop', 'jump', 'run', 'quickView', 'quickResolution']
+  const ids = ['drop', 'jump', 'run', 'quickView', 'quickResolution', 'nextView']
   const clamped = await page.evaluate(() => getComputedStyle(document.querySelector('#drop'), '::before').inset)
   assert.equal(clamped, '2.4px')
   for (const [width, height] of [[320, 480], [390, 844], [844, 390], [480, 320], [460, 250], [460, 200], [240, 400]]) {
@@ -82,7 +85,7 @@ try {
       assert(!overlaps(box, stick))
       assert(!boxes.some(other => box !== other && overlaps(box, other)))
     }
-    const [drop, jump, run, view, upscale] = boxes
+    const [drop, jump, run, view, upscale, next] = boxes
     assert(jump.x + jump.width <= run.x)
     assert.equal(jump.y, run.y)
     if (width > 265) {
@@ -90,10 +93,15 @@ try {
       assert.equal(drop.y, jump.y)
     } else assert(drop.y + drop.height <= jump.y)
     assert(view.y + view.height <= run.y)
-    if (height > 230) {
+    if (height > 285) {
       assert.equal(view.x, upscale.x)
       assert(view.y + view.height < upscale.y)
-    } else assert(view.x + view.width <= upscale.x)
+      assert(upscale.y + upscale.height < next.y)
+    } else {
+      assert(view.x + view.width <= upscale.x)
+      assert(upscale.x + upscale.width <= next.x)
+    }
+    assert(next.y + next.height <= run.y)
     assert(upscale.y + upscale.height <= run.y)
   }
   // Simulate unusually generous display cutout insets using the exact
@@ -189,8 +197,8 @@ try {
   await send('touchStart', [runner])
   await send('touchCancel', [])
   assert.deepEqual(await read(), neutral)
-  for (const id of ['jump', 'drop', 'quickView']) await page.tap('#' + id)
-  assert.deepEqual(await page.evaluate(() => check.calls), { jump: 1, drop: 1, view: 1 })
+  for (const id of ['jump', 'drop', 'quickView', 'nextView']) await page.tap('#' + id)
+  assert.deepEqual(await page.evaluate(() => check.calls), { jump: 1, drop: 1, view: 1, next: 1 })
 
   await page.tap('#run')
   await page.evaluate(() => { check.player.swimming = true; check.input.syncRunMode() })
@@ -240,6 +248,11 @@ try {
 
   const desktop = await pageFor(false)
   assert(await desktop.locator('#quickActions').isHidden())
+  assert(await desktop.locator('#quickView').isHidden())
+  await desktop.click('#nextView')
+  await desktop.keyboard.press('n')
+  await desktop.keyboard.press('Control+n')
+  assert.equal(await desktop.evaluate(() => check.calls.next), 2)
   await desktop.keyboard.down('w')
   await desktop.keyboard.down('Shift')
   assert.deepEqual(await desktop.evaluate(() => check.input.read()), fast)

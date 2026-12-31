@@ -43,7 +43,7 @@ export function controls(study, game) {
     updateBranch()
   }
   function go(key) {
-    game.reset()
+    game.reset(key)
     game.setPerspective(false)
     selector.value = key
     const [x, z, yaw, pitch, t] = starts.get(key === 'dive' ? 'swim' : key)

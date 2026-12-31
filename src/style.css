@@ -321,11 +321,15 @@ svg {
   gap: clamp(0px, calc((100cqw - 2 * var(--x) - 268px) / 2), 8px);
 }
 #quickControls {
+  display: flex;
   top: calc(var(--y) + 56px);
   bottom: auto;
   right: calc(var(--x) + 2px);
   flex-direction: column;
   gap: 8px;
+}
+body:not(.touch) #quickControls button:not(#nextView) {
+  display: none;
 }
 @container (max-width: 265px) {
   .touch #quickActions {
@@ -338,10 +342,13 @@ svg {
     justify-self: end;
   }
 }
-@container (max-height: 230px) {
+@container (max-height: 285px) {
   #quickControls {
     flex-direction: row;
     gap: 4px;
+  }
+  header:has(#gear[aria-expanded='true']) ~ #quickControls {
+    visibility: hidden;
   }
 }
 :is(#quickActions, #quickControls) button {

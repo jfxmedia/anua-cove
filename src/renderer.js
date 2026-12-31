@@ -610,15 +610,19 @@ export function createView(
     reflection.dispose()
     caustics.dispose()
   }
-  function reset() {
-    clearWave()
+  function cameraCut() {
+    chase.cut()
+    resetHistory()
     oldReflection = -10
     receivers.reset()
     caustics.invalidate()
+  }
+  function reset() {
+    clearWave()
+    cameraCut()
     lighting.reset()
     shadows.reset()
     chase.reset()
-    resetHistory()
     metering.reset()
     water.reset()
     dew.reset()
@@ -635,7 +639,7 @@ export function createView(
     swash.reset()
   }
   return {
-    motion, resetHistory, setSurfaceTracking, setSharpness: metering.setSharpness,
+    motion, resetHistory, cameraCut, setSurfaceTracking, setSharpness: metering.setSharpness,
     get reconstruction() { return reconstruction },
     get temporal() { return metering.temporal },
     get spatialUpscale() { return metering.spatial },

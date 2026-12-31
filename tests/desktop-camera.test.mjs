@@ -6,6 +6,8 @@ import { PerspectiveCamera, Vector3, Vector4 } from 'three'
 import { followCamera, freeCamera } from '../src/camera.js'
 import { wheelSteps } from '../src/input.js'
 import { Walker } from '../src/physics.js'
+import { fallsView } from '../src/jungle-creek.js'
+import { trailStart } from '../src/mountain.js'
 import { lightField } from '../src/light-field.js'
 import { desktopInstall } from '../src/desktop-install.js'
 
@@ -85,6 +87,37 @@ test('third person at maximum zoom out retracts on a new obstruction and eases o
   for (let i = 0; i < 120; i++) tick()
   assert(Math.abs(camera.position.z - far) < 0.001)
 })
+test('a location change snaps the camera to ground, keeping the lens and stones in the world', () => {
+  const { p, camera, follow, tick } = scene()
+  follow.zoom(-2, false)
+  tick(1)
+  const lens = camera.zoom
+  p.third = true
+  tick()
+  p.drop()
+  const pebble = p.pebble
+  assert(pebble)
+  Object.assign(p, { vx: 3, vy: -2, airborne: true, support: {}, climb: {}, swimming: true, diving: true })
+  p.relocate(trailStart(-1))
+  follow.cut()
+  tick()
+  assert(p.third && p.y === 119.62 && Math.abs(camera.position.y - p.y) < 1)
+  assert(!p.support && !p.climb && !p.airborne && !p.swimming && !p.diving)
+  assert.equal(Math.hypot(p.vx, p.vy, p.vz), 0)
+  assert.equal(p.pebble, pebble)
+  p.pebble = null
+  p.lodgedStone = pebble
+  p.relocate(fallsView)
+  follow.cut()
+  tick()
+  assert(Math.abs(camera.position.y - p.y) < 1)
+  assert.equal(p.lodgedStone, pebble)
+  p.third = false
+  tick()
+  assert.equal(camera.zoom, lens)
+  p.reset()
+  assert.equal(p.lodgedStone, null)
+})
 test('the lighting pass uses inverse projected extents at every zoom level without resizing', () => {
   const { camera, follow, tick } = scene()
   const light = lightField({ sun: { value: new Vector3(0, 1, 0) } }, {}, false)
@@ -108,7 +141,8 @@ test('the lighting pass uses inverse projected extents at every zoom level witho
 test('all gameplay buttons are icon only and named for accessibility', async () => {
   const html = (await readFile('index.html', 'utf8')).split('<section id="panel"')[0]
   const buttons = [...html.matchAll(/<button\b([^>]+)>([\s\S]*?)<\/button>/g)]
-  assert.equal(buttons.length, 18)
+  assert.equal(buttons.length, 19)
+  assert.match(html, /id="nextView"[^>]+aria-keyshortcuts="N"/)
   assert.match(html, /id="gear"[^>]+aria-controls="quick" aria-expanded="false"/)
   assert.match(html, /id="quick"[^>]+ inert>/)
   assert.match(html, /id="run"[^>]+aria-pressed="false"/)
