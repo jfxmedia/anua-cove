@@ -765,3 +765,40 @@ test('quickly retreating from a blocked granite step does not snap a shoe across
     }
   }
 })
+
+test('loaded rock mantles place the palm, not its little-finger edge, on the scanned tread', async () => {
+  for (const hz of [30, 60, 144]) {
+    for (const fast of [false, true]) {
+      const { p, point, tick } = await graniteApproach(hz, Math.PI / 6, 14.1, 1.6)
+      for (let i = 0; i < hz * 3 && !p.climb; i++) tick(1, fast)
+      const r = p.climb
+      assert.equal(r?.kind, 'mantle')
+      let held = 0, aligned = 0, prev, palms
+      for (let frame = 0; p.climb === r && frame < hz * 3; frame++) {
+        tick(1, fast)
+        const hands = ['L', 'R'].map(side => point('Hand' + side))
+        const contacts = r.points.slice(1, 3).map(v => v.slice(0, 5))
+        if (r.time > 0.18 && r.duration - r.time > 0.114) {
+          for (const [i, side] of ['L', 'R'].entries()) {
+            const [d, , x, pitch, weight] = contacts[i]
+            if (weight < 0.995 || pitch > 0.66 || !prev ||
+              !contacts[i].every((v, j) => Math.abs(v - prev[i][j]) < 1e-7)) continue
+            const nx = (r.height(d + 0.055, x + 0.04) - r.height(d + 0.055, x - 0.04)) / 0.08
+            const nz = (r.height(d + 0.105, x) - r.height(d + 0.005, x)) / 0.1
+            if (!Number.isFinite(nx) || !Number.isFinite(nz) || Math.max(Math.abs(nx), Math.abs(nz)) > 2) continue
+            const normal = new T.Vector3(r.dx * nz - r.dz * nx, -1, r.dz * nz + r.dx * nx).normalize()
+            const facing = point('Fingers' + side).sub(hands[i])
+              .cross(point('Thumb1' + side).sub(hands[i])).normalize().multiplyScalar(i ? -1 : 1)
+            if (facing.dot(normal) > Math.cos(32 * Math.PI / 180)) aligned++
+            assert(hands[i].distanceTo(palms[i]) < 0.014, 'rotating palm displaced planted wrist')
+            held++
+          }
+        }
+        prev=contacts
+        palms=hands
+      }
+      assert(held > hz * 0.18 && aligned / held > 0.9, 'little-finger edge took the mantle load')
+      assert(!p.climb && !p.airborne && p.support)
+    }
+  }
+})

@@ -2,7 +2,7 @@ import { rng, clamp, smooth } from './coast.js'
 import { minRise, surfaceRise } from './rock-contact.js'
 import { pocketSpacing2 } from './beach-flow.js'
 import { pageIndex, nearbySources } from './shore-pages.js'
-import { cachedSample, seaLevel, tide } from './surf.js'
+import { fixedTide, seaLevel, tide } from './surf.js'
 
 // Water impacts and gravity-driven drainage share a survey of the rock cut.
 // Trigger only while the wave rises into the face. Shared shore levels
@@ -45,11 +45,11 @@ export function rockSpray(swash, compact) {
     const { x, y, z, dx, dz } = lip
     const edge = swash.rocks.at(x + dx * 0.042, z + dz * 0.042)
     if (edge && edge[1] > y - 0.01) continue
-    // A stationary outlet beyond the basins only needs its wave
-    // coefficients once. Still evaluate its height at the current time.
-    const wave = swash.local?.(x)?.index(x, z) < 0 ? cachedSample(x, z) : null
+    // The outlet is fixed, not its water source. Cache only the offshore
+    // coefficients; the creek can cover a lip beyond the coastal grids.
+    const offshore = fixedTide(x, z)
     const film = swash.contact?.filmIndex?.(x, y, z) ?? -1
-    ledges.push({ ...lip, load: 0, wave, film })
+    ledges.push({ ...lip, load: 0, offshore, film })
   }
   const nearbySites = nearbySources(sites, 10)
   const nearbyLedges = nearbySources(ledges, 12, (a) => {
@@ -84,8 +84,7 @@ export function rockSpray(swash, compact) {
         a.load = 0
         continue
       }
-      const inside = swash.windowActive && swash.roaming.index(a.x, a.z) >= 0
-      const thickness = (a.wave && !inside ? seaLevel(a.wave, t) : swash.level(a.x, a.z, t)) - a.y
+      const thickness = swash.level(a.x, a.z, t, a.offshore) - a.y
       if (thickness > 0.001) {
         a.load = Math.min(1, a.load + dt * 9 * smooth(0, 0.021, thickness))
         continue

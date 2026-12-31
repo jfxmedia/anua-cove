@@ -6,6 +6,7 @@ import { nearbySources } from './shore-pages.js'
 // A centimetre-scale patch describes existing aerated water, not new air.
 const pitch = 0.04
 const range = 7, slack = .5
+const crossingWindow = .25
 const limit = 384
 const siteBudget = 384
 export const rockTopCapacity = 2 * limit
@@ -193,16 +194,21 @@ export class RockTopFoam {
     this.tick = 0
   }
   // Work once for each committed shore snapshot, not the render frame.
-  step(player) {
+  step(player, frameDt) {
     const { shore, live } = this
     const clock = shore.last
     if (clock === this.last) return
     const dt = this.last === undefined ? 0 : clock - this.last
-    if (dt < 0 || dt > .25) this.reset()
+    // One missed survey can span two ordinary frames. Keep aging already
+    // exposed bubbles, but never reconstruct an unobserved wet crossing.
+    const missed = dt > crossingWindow
+    const reset = dt < 0 || dt > 2 * crossingWindow || (missed && frameDt > crossingWindow)
+    if (reset) this.reset()
     this.last = clock
-    if (dt <= 0 || dt > .25) return
+    if (dt <= 0 || reset) return
     const tick = ++this.tick
-    for (const p of this.near(player)) {
+    for (const p of missed ? live : this.near(player)) {
+      if (missed && p.covered) continue
       if ((p.x - player.x) ** 2 + (p.z - player.z) ** 2 > range * range) continue
       // Retirements compact the live list after this pass. Until then
       // a new site cannot displace a loaded one or use its slot.
@@ -225,6 +231,10 @@ export class RockTopFoam {
       const immersed = depth >= .0025 && gap > (p.covered ? .0005 : .0025)
       if (!immersed) {
         if (p.live) p.covered = false
+        continue
+      }
+      if (missed) {
+        this.clear(p) // Rinse the old deposit, don't charge a new one.
         continue
       }
       const load = smooth(.025, .29, source) * smooth(.002, .014, gap)

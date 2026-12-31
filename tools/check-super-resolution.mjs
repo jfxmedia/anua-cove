@@ -357,6 +357,45 @@ async function checkModes(page) {
       for (let j = 0; j < 2; ++j) report('wash ' + time, await step(pose))
     }
   }
+  if (process.env.RESOLVE_ZOOM === '1') {
+    await mode.selectOption('quality')
+    await profile.selectOption('advanced')
+    const previous = await page.evaluate(() => {
+      const { view, player } = anua
+      player.third = false
+      view.cameraCut()
+      const effect = view.reconstruction
+      const draw = effect.draw
+      window.restoreZoomDraw = () => { effect.draw = draw }
+      effect.draw = (...args) => {
+        const inspect = args[5]
+        args[5] = (device, encoder, data, inputs) => {
+          window.zoomContinuity = data[50]
+          inspect?.(device,encoder,data,inputs)
+        }
+        return draw(...args)
+      }
+      return view.camera.zoom
+    })
+    await step(turn)
+    await step(turn)
+    await page.evaluate(() => anua.view.zoom(-1, false))
+    const zoomed = await step(turn)
+    assert.equal(await page.evaluate(() => window.zoomContinuity), .5)
+    assert(await page.evaluate(() => anua.view.camera.zoom) > previous)
+    assert(zoomed.reuse[1] > 0, 'Optical zoom discarded all visible terrain')
+    report('smooth optical zoom', zoomed)
+    await profile.selectOption('linear')
+    const cut = await step(turn)
+    assert.equal(await page.evaluate(() => window.zoomContinuity), 0)
+    assert(cut.reuse.every(n => n === 0), 'Profile change retained zoom history')
+    await profile.selectOption('advanced')
+    await page.evaluate(() => {
+      window.restoreZoomDraw()
+      delete window.restoreZoomDraw
+      delete window.zoomContinuity
+    })
+  }
   await setSharpness(0)
   await mode.selectOption('quality')
   await mode.selectOption('custom')

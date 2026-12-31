@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { beadLife, cascadeFlow, rate, rows, trajectory } from '../src/cascade.js'
-import { fallsObstacles, firstContact, sweepBodies } from '../src/cascade-contact.js'
+import { fallsObstacles, firstContact, sprayApproach, sweepBodies } from '../src/cascade-contact.js'
 import { showDrop } from '../src/cascade-packet.js'
 import { sprayHitsRock } from '../src/falls-rock.js'
 import { cascadeSkin } from '../src/cascade-skin.js'
@@ -53,6 +53,33 @@ test('jet and film strikes follow the falling stone at contact and eject spray o
     }
   }
   assert(jets && films && spray, 'exercise both paths between ticks and their spray')
+})
+
+test('a sharp turn transfers bounded speed to spray without suppressing the impact', () => {
+  const f = cascadeFlow(413993)
+  f.enableFluid()
+  // Reproduce a 30 cm wrist sweep in one tick. The pose is a kinematic
+  // obstacle, not a sustained 18 m/s jet across the clearing.
+  const { x, y } = rock
+  const arm = z => fallsObstacles({}, [{ from: { name: 'forearm' }, radius: .068,
+    a: { x, y: y - .09, z }, b: { x, y: y + .09, z } }])
+  f.advance(0, flat, ignore, arm(21.82))
+  f.advance(1, flat, ignore, arm(22.12))
+  const times = new Set(f.strikes.filter(s => s.obstacle?.limb && s.speed > 15).map(s => s.t))
+  const spray = f.events.filter(e => times.has(e.t))
+  assert(spray.length && f.crowns.some(c => times.has(c.t)))
+  const peak = Math.max(...spray.map(e => Math.hypot(e.vx, e.vy, e.vz)))
+  assert(peak > 3 && peak < 7, 'keep an energetic splash without the pose spike')
+})
+
+test('the transfer limit preserves incoming jets, ordinary motion and thrown stones', () => {
+  const body = { limb: 'forearm', dx: 2 / rate, dy: 0, dz: 0 }
+  const hit = { obstacle: body, nx: 1, ny: 0, nz: 0 }
+  assert.equal(sprayApproach(hit, 4, rate), 4)
+  assert.equal(sprayApproach(hit, 8, rate), 6)
+  assert.equal(sprayApproach({ ...hit, nx: -1 }, 8, rate), 8)
+  assert.equal(sprayApproach({ ...hit, obstacle: rock }, 13, rate), 13)
+  assert.equal(sprayApproach(undefined, 8, rate), 8)
 })
 
 test('shed mesh drops stay retired after striking a ledge or the moving pool', () => {
