@@ -329,11 +329,15 @@ try {
     await renderer.settle()
     const cap = pelican.site
     if (!cap || cap.broken || pelican.y !== cap.top) throw Error('Pelican missed its piling')
-    for (const dt of [0.1, 0.85]) anua.frame(cap.x, cap.z + 4.6, 0, 0.08, t + dt, 8.5)
+    anua.frame(...beach, t + 0.1, 22)
+    const asleep = pelican.state === 'rest' && pelican.blink === 1
+    anua.frame(cap.x, cap.z + 4.6, 0, 0.08, t + 0.2, 22)
+    const awake = pelican.state === 'launch' && pelican.blink === 0
+    anua.frame(cap.x, cap.z + 4.6, 0, 0.08, t + 0.95, 22)
     await renderer.settle()
-    return [pelican.events.landings, pelican.events.alarms, pelican.air > 0, frigate.y > 10]
+    return [pelican.events.landings, asleep, awake, pelican.events.alarms, pelican.air > 0, frigate.y > 10]
   })
-  assert.deepEqual(visit, [1, 1, true, true])
+  assert.deepEqual(visit, [1, true, true, 1, true, true])
   assert.deepEqual(errors, [])
   console.log('Pelican landed and flushed at the old pilings with a frigatebird offshore')
   await page.keyboard.press('v')
