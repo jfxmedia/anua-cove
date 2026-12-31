@@ -96,16 +96,21 @@ export function seabirdFlight(posts, water) {
     if (alarm || (!night && t >= depart)) {
       if (alarm) b.events.alarms++
       departFrom(b.site, t, false)
+      b.blink = 0
       b.state = 'launch'
       return
     }
-    if (t >= nextLook) {
+    if (night) {
+      b.targetLook = -0.28
+      b.targetNod = 0.39
+      nextLook = t
+    } else if (t >= nextLook) {
       b.targetLook = (rand() - 0.5) * 2.32
       b.targetNod = -0.12 + rand() * 0.47
       nextLook = t + 0.8 + rand() * 3.4
     }
     const groom = age - b.groomAt
-    b.preen = smooth(0, 1.05, groom) * smooth(4.7, 3.25, groom) * smooth(0, 1.4, depart - t)
+    b.preen = night ? 0 : smooth(0, 1.05, groom) * smooth(4.7, 3.25, groom) * smooth(0, 1.4, depart - t)
     b.look += (b.targetLook - b.look) * min(1, 4.6 * dt)
     b.nod += (b.targetNod - b.nod) * min(1, 3.9 * dt)
     b.blink = night ? 1 : smooth(0.995, 1, cos(1.83 * t))

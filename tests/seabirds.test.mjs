@@ -70,7 +70,10 @@ test('approach speed and nearby impacts can interrupt a night roost', () => {
   const flock = seabirdFlight(posts, water), [b] = flock.birds
   for (const rush of [true, false]) {
     flock.reset()
-    for (let i = 0; i <= 130; i++) flock.step(i / 2, beach, 22)
+    for (let i = 0; i <= 130; i++) {
+      flock.step(i / 2, beach, 22)
+      assert.equal(b.preen, 0)
+    }
     const { x, z } = b.site, player = { x, z: z + 8, vz: 0 }
     flock.disturb(x, z, 0.9)
     flock.step(65.1, player, 22)
@@ -80,6 +83,7 @@ test('approach speed and nearby impacts can interrupt a night roost', () => {
     else flock.disturb(x, z + 4, 1.1)
     flock.step(65.2, player, 22)
     assert.equal(b.state, 'launch')
+    assert.equal(b.blink, 0)
     flock.step(66, player, 22)
     assert(b.air > 0 && !b.site && b.events.alarms === 1)
   }
