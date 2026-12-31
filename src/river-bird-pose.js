@@ -1,33 +1,10 @@
+import { wingPose } from './perching-bird.js'
 import { Vector3 } from 'three'
 import { clamp, smooth } from './coast.js'
 import { kingfisher, kiskadee } from './river-bird-action.js'
 
 const up = new Vector3(0, 1, 0), axis = new Vector3()
 const mix = (a, b, t) => a + t * (b - a)
-
-function wingPose(rig, phase, open, bank) {
-  const track = rig.king ? kingfisher : kiskadee
-  const cycle = phase / (2 * Math.PI)
-  const sample = (cycle - Math.floor(cycle)) * track.length
-  const frame = Math.floor(sample)
-  const a = track[frame], b = track[(frame + 1) % track.length]
-  const angle = k => 0.001 * mix(a[k], b[k], sample - frame)
-  // The elbow opens first. Carry the wing above the feet for partial
-  // downstrokes at lift-off and on the last approach to a perch.
-  const lift = smooth(0, 0.49, open)
-  const reach = smooth(0.17, 1, open)
-  for (const { s, shoulder, hand, fold } of rig.wings) {
-    const elevation = mix(0.59, angle(2), reach) - 0.17 * s * bank
-    fold(open)
-    shoulder.rotation.set(
-      angle(0) * reach,
-      s * mix(1.34, angle(1), reach),
-      s * mix(-1.28, elevation, lift),
-      'ZYX',
-    )
-    hand.rotation.set(angle(3) * reach, s * angle(4) * reach, s * angle(5) * reach, 'ZYX')
-  }
-}
 
 function legPose(leg, king, height, tuck, b) {
   const { s, foot, shin } = leg
@@ -99,7 +76,7 @@ export function poseRiverBird(rig, b, t) {
   tail.rotation.set(raiseTail * perch + 0.062 * beat - 0.15 * crouch
     + 0.075 * Math.cos(t * 57) * shake, -0.53 * bank - 0.13 * shiver, 0)
   for (const leg of rig.legs) legPose(leg, king, height, tuck, b)
-  wingPose(rig, phase, open, bank)
+  wingPose(rig, king ? kingfisher : kiskadee, phase, open, bank)
 
   const strike = clamp(b.strike ?? 0) * perch
   const look = b.look ?? 0

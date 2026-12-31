@@ -2,6 +2,8 @@ import { createShoreBird } from './grackle.js'
 import { createSanderlings } from './sanderlings.js'
 import { riverPerches } from './river-perches.js'
 import { createRiverBirds } from './river-birds.js'
+import { canopySites } from './canopy-sites.js'
+import { createCanopyBirds } from './canopy-birds.js'
 import { geometryContacts } from './geometry-contacts.js'
 import { ridgeTrees } from './ridge-trees.js'
 import { easternForest } from './eastern-forest.js'
@@ -131,6 +133,7 @@ export function createView(
   plant(env, tile.palms)
   const garden = groundCover(env)
   env.flush()
+  env.canopy = canopySites(colliders)
   easternForest(env, indirect.stampCrown)
   ridgeTrees(env, indirect.stampCrown)
   const updateFloor = trailFloor(world, env)
@@ -138,6 +141,7 @@ export function createView(
   const contacts = geometryContacts(swash, world)
   const perches = riverPerches(env)
   indexObstacles(colliders)
+  env.canopy.finish()
   const dome = skyDome(u)
   dome.layers.enable(2)
   world.add(dome)
@@ -163,6 +167,7 @@ export function createView(
   )
   const sanderlings = createSanderlings(world, u, swash, grackle)
   const riverBirds = createRiverBirds(world, u, perches, swash, grackle.habitat, grackle.birds)
+  const canopyBirds = createCanopyBirds(world, u, env.canopy)
   const shadows = sunShadows(world, u, compact)
   const terrainBlocks = handheld && diagnostic.has('verify') &&
     diagnostic.get('terrainBlocks') === '1' && supportsTileBatches(renderer)
@@ -341,6 +346,7 @@ export function createView(
       grackle.step(time, player, hour)
       sanderlings.step(time, player)
       riverBirds.step(time, player, hour)
+      canopyBirds.step(time, player, hour)
     }
     const afterEffects = benchmark ? performance.now() : 0
     let show
@@ -612,6 +618,7 @@ export function createView(
     grackle.reset()
     sanderlings.reset()
     riverBirds.reset()
+    canopyBirds.reset()
     grit.reset()
     marks.reset()
     brush.reset()
@@ -651,6 +658,7 @@ export function createView(
     grackle,
     sanderlings,
     riverBirds,
+    canopyBirds,
     shadows,
     colliders,
     water,

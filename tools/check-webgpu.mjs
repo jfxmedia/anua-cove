@@ -5,6 +5,7 @@ import { launchGpu } from './browser.mjs'
 import { checkSwashFront } from './swash-front-check.mjs'
 import { checkWaveInput } from './wave-input-check.mjs'
 import { covePose } from './cove-start.mjs'
+import { trailStart } from '../src/mountain.js'
 import { checkSpringFluid } from './check-spring-fluid.mjs'
 import { checkBreakers } from './breaker-check.mjs'
 import { checkRefraction } from './refraction-check.mjs'
@@ -290,6 +291,32 @@ try {
   assert.deepEqual(hunt, [3, 15, true, true, 1, true])
   assert.deepEqual(errors, [])
   console.log('Creek hunt reached the water after a change of perch')
+  const forest = await page.evaluate(async starts => {
+    const { view, player, renderer } = anua
+    const flock = view.canopyBirds
+    const flights = []
+    for (const [i, [x, z, yaw, pitch, start]] of starts.entries()) {
+      flock.reset()
+      anua.frame(x, z, yaw, pitch, start, 8.5)
+      const pair = flock.birds.slice(2 * i, 2 * i + 2)
+      for (let frame = 1; frame <= 1200; frame++) {
+        const t = start + frame / 20
+        flock.step(t, player, 8.5)
+        const bird = pair.find(b => b.air > 0.65 && b.open > 0.5)
+        if (!bird) continue
+        const dx = bird.x - x, dz = bird.z - z
+        anua.frame(x, z, Math.atan2(-dx, -dz),
+          Math.atan2(bird.y - player.y, Math.hypot(dx, dz)), t, 8.5)
+        await renderer.settle()
+        flights.push(bird.species)
+        break
+      }
+    }
+    return flights
+  }, [trailStart(243, -1.58, 0.18), trailStart(622, -0.993, 0.406)])
+  assert.deepEqual(forest, ['tanager', 'trogon'])
+  assert.deepEqual(errors, [])
+  console.log('Both forest pairs flew under WebGPU')
   await page.keyboard.press('v')
   await page.keyboard.down('w')
   const moved = await page.evaluate(() => {

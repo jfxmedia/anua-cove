@@ -1,5 +1,6 @@
 import { clamp, rng } from './coast.js'
 import { grackleNote } from './grackle-voice.js'
+import { canopyNote } from './canopy-calls.js'
 import { riverNote } from './river-calls.js'
 import { clips } from './sound-clips.js'
 
@@ -120,9 +121,9 @@ export function soundMixer(ctx, sounds, now = () => ctx.currentTime) {
   // silence between sounds. Never allow playback to run into the next clip.
   function play(key, level, pitch, pan, cutoff, options = {}) {
     const { delay = 0, priority = 1, trim = 0, length = Infinity, point, wet = false } = options
-    // Cache the river phrases on first use, off the startup path.
+    // Cache wildlife notes on first use, off the startup path.
     const generated = typeof key === 'number' ? pockets[key]
-      : clips[key] ? null : (calls[key] ??= riverNote(ctx, key, rate))
+      : clips[key] ? null : (calls[key] ??= riverNote(ctx, key, rate) ?? canopyNote(ctx, key, rate))
     const buffer = generated ?? sounds.contacts
     if (!buffer || level < 0.003) return
     const offset = generated ? 0 : clips[key][0] / rate + trim
@@ -143,6 +144,7 @@ export function soundMixer(ctx, sounds, now = () => ctx.currentTime) {
     }
     const v = voice(buffer, pitch, pan, cutoff, wet)
     v.point = point
+    v.elevated = options.elevated
     v.end = start + duration
     v.rank = priority + level
     v.gain.setValueAtTime(0, start)
@@ -172,8 +174,9 @@ export function soundMixer(ctx, sounds, now = () => ctx.currentTime) {
         }
         if (!v.point) continue
         const dx = v.point.x - p.x,
-          dz = v.point.z - p.z
-        v.pan.setTargetAtTime((0.86 * (c * dx - s * dz)) / Math.max(1.65, Math.hypot(dx, dz)), t, 0.04)
+          dz = v.point.z - p.z,
+          dy = v.elevated ? v.point.y - p.y : 0
+        v.pan.setTargetAtTime((0.86 * (c * dx - s * dz)) / Math.max(1.65, Math.hypot(dx, dy, dz)), t, 0.04)
       }
     },
     volume(percent) {
