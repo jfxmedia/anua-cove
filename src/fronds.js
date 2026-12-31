@@ -1,13 +1,24 @@
 import * as T from 'three'
 
+// Scale factor at the onset of mature growth and remaining expansion.
+// The source clumps stand 0.50 m (Anthurium), 0.42 m (Goeppertia)
+// and 0.43 m (fern). The taller arrowleaf and heliconia grow in gaps.
+const growth = {
+  arum: [1.03, 0.23],
+  calathea: [1.44, 0.34],
+  fern: [1.58, 0.41],
+  quequeste: [1.68, 0.53],
+  heliconia: [1.6, 0.48],
+}
+
 // Keep the scanned roots and every independent blade pivot. Different
 // amounts of light and lateral space produce taller or spreading clumps.
 // The same instance transform feeds contact samples and rendered normals.
 export function plantSize(id, x, z, h) {
   const spread = Math.sin(x * 4.66 + z * 1.92)
   const width = Math.sin(z * 7.18 - x * 0.372)
-  const limit = id === 'arum' ? 1.48 : id === 'calathea' ? 1.84 : 1.93
-  const size = Math.min(h, limit) + Math.max(0, h - limit) * 0.32
+  const [mature, extra] = growth[id] ?? growth.fern
+  const size = h <= mature ? h : mature + extra * Math.tanh((h - mature) / extra)
   return [
     size * (1 + 0.145 * spread),
     size * (1 - 0.116 * spread + 0.07 * width),

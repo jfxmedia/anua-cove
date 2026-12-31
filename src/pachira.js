@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { rng } from './coast.js'
+import { rng, smooth } from './coast.js'
 import { connectedParts } from './fronds.js'
 
 // Use the scan's distribution of terminal leaves as a growth guide. Each
@@ -51,23 +51,32 @@ export function pachira(guide, wood, close) {
         1.23,
         max(-0.39, angle * 0.58 + 0.39 + 0.53 * (random() - 0.5) + (shoot === 2 ? 0.45 : 0)),
       )
-      const length = max(1.26 * delta.length(), size * (0.9 + 0.23 * random())) * (close ? 0.92 : 1)
-      const width = size * (0.451 + random() * 0.126) * (close ? 0.88 : 1)
+      // Compress only the longest shoots. Scale the blade width more
+      // gently so palmately divided leaves still fill the outer crown.
+      const reachToWood = max(1.26 * delta.length(), size * (0.9 + 0.23 * random()))
+      const length = (reachToWood - 0.39 * max(0, reachToWood - 0.23)) * (close ? 0.92 : 1)
+      const width = min(0.28, size) * (0.451 + random() * 0.126) * (close ? 0.88 : 1)
       const roll = (random() - 0.5) * 1.76
       const sweep = (random() - 0.5) * 0.074
       const panel = Math.floor(4 * random())
+      // Fresh, paler growth stays folded around the leader. Older
+      // sprays roll out towards the light on either side of the fork.
       const hue = 0.82 + 0.34 * random(),
-        young = random() ** 3
+        ageTint = random() ** 3,
+        young = shoot === 2 ? 0.38 + 0.62 * ageTint : ageTint
       for (let j = 0; j <= rows; j++) {
         const t = j / rows,
           d = t * length
         const reach = d * cos(tilt) + 0.18 * d * t * sin(tilt)
-        const y = d * (sin(tilt) - 0.39 * t)
+        const y = d * (sin(tilt) - (0.46 - 0.24 * young) * t)
+        const rollAt = roll * (1.12 - 0.42 * t) + side * 0.27 * t
+        const curl = 0.28 + 0.33 * t - 0.86 * young
+        const open = 1 - 0.12 * young * smooth(0, 0.72, t)
         for (let i = 0; i <= cols; i++) {
           const u = (2 * i) / cols - 1
-          const across = u * width * (0.89 + 0.11 * t)
-          const w = across * cos(roll) + sweep * t * t
-          const fold = across * sin(roll) - u * u * width * (0.29 + 0.16 * t)
+          const across = u * width * open * (0.93 + 0.08 * t)
+          const w = across * cos(rollAt) + sweep * t * t
+          const fold = across * sin(rollAt) - u * u * width * curl
           const dx = reach - fold * sin(tilt)
           q.set(p0.x + A * dx - B * w, p0.y + y + fold * cos(tilt), p0.z + B * dx + A * w)
           const k = p.length / 3

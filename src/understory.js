@@ -270,17 +270,21 @@ function rosettes(env, tips) {
     for (let i = 0; i < count; i++) {
       const f = i / (count - 1),
         a = start + i * (type === 0 ? PI + 0.064 : 2.39996) + (i ? rand() * 0.31 : 0)
+      // Ginger sheaths overlap in a narrow pseudostem with alternating
+      // short-stalked blades. The taro fans out on individual petioles.
+      const ginger = type === 0
       const len =
-        S * (type === 0 ? 0.71 : 0.57) * (0.96 - 0.41 * f + 0.16 * rand()) * (i === 0 ? extent : 1)
-      const w = S * (type === 0 ? 0.092 : 0.203) * (0.67 + rand() * 0.37)
-      const d = S * (type === 0 ? 0.116 : 0.39) * (1 - f * 0.72)
-      const alt = S * (0.56 + 0.21 * rand() + 0.37 * f) * (type === 1 ? 1.16 : 0.74)
+        S * (ginger ? 0.36 : 0.57) * (0.96 - 0.41 * f + 0.16 * rand()) * (i === 0 ? extent : 1)
+      const w = S * (ginger ? 0.037 : 0.203) * (0.67 + rand() * 0.37)
+      const d = S * (ginger ? 0.023 : 0.39) * (1 - f * 0.72)
+      const jitter = rand()
+      const alt = S * (ginger ? 0.36 + 0.61 * f + 0.046 * jitter : 1.16 * (0.56 + 0.21 * jitter + 0.37 * f))
       const X = x + d * cos(a),
         Z = z + d * sin(a)
       const h = y + alt
       const id = env.brush?.register(x, y, z) ?? 0
-      stalk(x, y, z, X, h, Z, S * (type === 0 ? 0.009 : 0.014), -0.39, id)
-      const rise = S * ((type === 0 ? -0.24 : -0.26) + f * (type === 0 ? 0.99 : 0.71) + rand() * 0.096)
+      stalk(x, y, z, X, h, Z, S * (ginger ? 0.009 : 0.014), -0.39, id)
+      const rise = S * ((ginger ? -0.12 : -0.26) + f * (ginger ? 0.36 : 0.71) + rand() * 0.096)
       const dy = max(land(X + cos(a) * len, Z + sin(a) * len) + 0.12 - h, rise)
       leaf(
         type,
@@ -291,7 +295,7 @@ function rosettes(env, tips) {
         len,
         w,
         dy,
-        S * (0.081 + 0.059 * rand()),
+        S * (0.081 + 0.059 * rand()) * (ginger ? 0.51 : 1),
         0.72 + 0.49 * rand(),
         feature,
         feature && (i < 4 || i === 6),
@@ -500,7 +504,9 @@ export function sedges(env, meadow) {
         Y = land(X, Z) - 0.016
       const r = h * (0.53 + 0.61 * rand()) * (old ? 0.84 : 1)
       const arc = 0.28 + rand() * 1.5 + (old ? 0.51 : 0),
-        width = thickness * (0.57 + 0.81 * rand())
+        // The first number is a half-width. Narrow the formerly
+        // strap-like coastal sedges and keep the taller meadow broader.
+        width = min(meadow ? 0.019 : 0.009, thickness * (0.49 + 0.45 * rand()))
       const twist = (rand() - 0.5) * 3.22,
         off = g.P.length / 3
       const green = 0.64 + rand() * 0.45
@@ -510,7 +516,7 @@ export function sedges(env, meadow) {
           d = (r * (1 - cos(f * arc))) / arc,
           alt = (r * sin(f * arc)) / arc
         const angle = a + 0.36 + twist * f * (0.64 + 0.36 * f)
-        const w = width * (1 - f ** 1.58) + 0.00035
+        const w = width * (1 - f ** 2.24) * (old ? 0.84 : 1) + 0.00035
         const k = off + i * 2
         for (const side of [-1, 1]) {
           const xx = X + c * d - sin(angle) * side * w,

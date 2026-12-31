@@ -217,6 +217,22 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
     getClearAlpha: () => alpha,
     initRenderTarget: images.target,
     initTexture: images.texture,
+    async preparePlantTexture(texture) {
+      // Optional close detail can fail without taking down the base scene.
+      device.pushErrorScope('out-of-memory')
+      device.pushErrorScope('validation')
+      let allocation, validation
+      try {
+        images.texture(texture)
+      } finally {
+        // An unsuccessful allocation may also invalidate its mip views.
+        // Pop both scopes before the main frame can start recording.
+        validation = device.popErrorScope()
+        allocation = device.popErrorScope()
+      }
+      const [oom, invalid] = await Promise.all([allocation, validation])
+      if (oom || invalid) throw oom ?? invalid
+    },
     copyTextureToTexture: images.copyTextureToTexture,
     wind: (size, spectrum) => windField(device, images.register, size, spectrum, timer.writes, () => pending),
     springFluid: () => createSpringFluid(device),

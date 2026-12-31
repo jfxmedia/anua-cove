@@ -170,6 +170,27 @@ def transfer(name, pair, mask, frame, blade):
     material[mask, 2 if sward else 3] = 64 + 5 * np.rint((tissue.clip(low, 244) - 64) / 5)
 
 
+def refine_frame(uv):
+    """Double the leaflet grid while retaining the winning blade at overlaps."""
+    # Bilinear coordinates only between samples on the same leaflet.
+    # Never average a tangent ID or project across an edge into a neighbour.
+    out = np.repeat(np.repeat(uv, 2, axis=0), 2, axis=1)
+    for axis in (0, 1):
+        for offset, step in [(0, 1), (1, -1)]:
+            dst = np.moveaxis(out, axis, 0)[offset::2]
+            left = np.moveaxis(uv, axis, 0)
+            right = np.roll(left, step, axis=0)
+            blend = ((left[:, :, 2] == right[:, :, 2]) &
+                     (np.abs(left[:, :, 3] - right[:, :, 3]) < .02) &
+                     (np.abs(left[:, :, 0] - right[:, :, 0]) < .35) &
+                     (np.abs(left[:, :, 1] - right[:, :, 1]) < .12))
+            blend[0 if step == 1 else -1] = False
+            delta = np.where(blend[:, :, None], .25 * (right[:, :, :2] - left[:, :, :2]), 0)
+            dst[:, ::2, :2] += delta
+            dst[:, 1::2, :2] += delta
+    return out
+
+
 def paint(name, original, leaves, frame_file):
     color, material = original
     h, w = color.shape[:2]
@@ -177,7 +198,13 @@ def paint(name, original, leaves, frame_file):
         material[:, :, 2] = 124
     if frame_file.exists():
         # Exact axes of individual leaflets, including overlaps and broken tips.
-        uv = np.fromfile(frame_file, dtype=np.float32).reshape(h, w, 4)
+        uv = np.fromfile(frame_file, dtype=np.float32)
+        side = int(np.sqrt(uv.size // 4))
+        uv = uv.reshape(side, side, 4)
+        if side != w:
+            if w != h or w != 2 * side:
+                raise ValueError('Incorrect leaflet frame dimensions')
+            uv = refine_frame(uv)
         mask = (color[:, :, 3] >= 100) & (np.abs(uv[:, :, 2:]).sum(axis=2) > .01)
         bank = leaves(PLANTS[name])
         # A constant scan per leaflet. Palm tangent changes continuously
@@ -215,7 +242,8 @@ def paint(name, original, leaves, frame_file):
     recipe = PLANTS[name]
     if name == 'epiphyte':
         for i, (key, x, y, width, height) in enumerate(EPIPHYTE):
-            box = np.s_[y * 256:(y + height) * 256, x * 256:(x + width) * 256]
+            cell = w // 8
+            box = np.s_[y * cell:(y + height) * cell, x * cell:(x + width) * cell]
             paint_part(key, box, mask[box], i, True)
     elif isinstance(recipe, tuple):
         columns, panels = recipe

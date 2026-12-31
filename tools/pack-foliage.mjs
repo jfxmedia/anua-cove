@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process'
 import { mkdir } from 'node:fs/promises'
 import sharp from 'sharp'
-import { foliageMaps } from '../src/scenery-maps.js'
+import { foliageMaps, foliageBlock } from '../src/scenery-maps.js'
 
 const root = '.build/foliage'
 await mkdir(root, { recursive: true })
@@ -35,9 +35,10 @@ for (const id of targets.length ? targets : foliageMaps) {
     data = next
   }
   const raw = root + '/' + id + '.ktx2'
+  const edge = foliageBlock(id)
   const dest = 'public/assets/' + id + '-astc.ktx2'
   execFileSync(process.env.TOKTX || 'toktx', [
-    '--t2','--encode','astc','--astc_blk_d','4x4','--astc_quality','thorough',
+    '--t2','--encode','astc','--astc_blk_d',edge + 'x' + edge,'--astc_quality','thorough',
     '--assign_oetf','linear','--mipmap','--threads','3',raw,...files,
   ], { stdio: 'inherit' })
   execFileSync(process.env.KTX || 'ktx', ['deflate','--zstd','9',raw,dest], {stdio:'inherit'})

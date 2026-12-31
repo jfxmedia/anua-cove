@@ -17,6 +17,32 @@ const points = (n, t) =>
   )
 const curve = (n, t) => new CatmullRomCurve3(n).getPoints(t)
 const clearance = (n) => nearestTrail(n.x, n.z)?.distance ?? 6
+// Ficus aurea. Alternate leathery blades, each carried by a short
+// yellow-green petiole. A small unfolding leaf closes the shoot. Nine
+// stalks and blades cost 90 triangles, down from 96 for eight blades.
+export function figShoot(bed, stem, bearing, range) {
+  for (let node = 1; node <= 9; node++) {
+    const bud = node === 9
+    // Reuse the original eight sets of draws. A new terminal bud cannot
+    // perturb the root network or the next branch used by a bird.
+    const length = bud ? 0.069 : range(0.094, 0.15)
+    const spread = bud ? 0.38 : range(0.64, 1.54)
+    const a = bearing + (node % 2 ? -spread : spread)
+    const width = bud ? 0.016 : range(0.019, 0.031)
+    const pitch = bud ? 1.29 : range(0.21, 1.22)
+    const twist = bud ? 0.18 : range(-0.48, 0.48)
+    const socket = bed.leaf(
+      stem[node], 'strap', a, length * 0.26, 0.0016, pitch, 0,
+      [1.48, 1.05, 0.58], { steps: 1, cols: 1, flex: 0, wind: 0, fold: 0 },
+    )
+    bed.leaf(
+      socket, 'coin', a, length, width, pitch, bud ? 0.31 : 0.81,
+      bud ? [1.43, 0.89, 0.47] : [0.76, 0.89, 0.68],
+      { steps: 2, flex: 0, wind: 0.16, fold: bud ? 0.57 : 0.11, twist },
+    )
+  }
+}
+
 function strangler(env, strand, bed, host, rock, station, age) {
   const random = rng(Math.imul(station, 7919)),
     range = (k, z) => k + (z - k) * random(),
@@ -234,25 +260,7 @@ function strangler(env, strand, bed, host, rock, station, age) {
         )
       wood(R, 0.026, (S) => 1 - 0.91 * S)
       if (L === 1 || L === 4) env.canopy?.fig(station, R)
-      for (let S = 2; S <= 9; S++) {
-        const Y = range(0.14, 0.265)
-        bed.leaf(
-          R[S],
-          'coin',
-          F + (S % 2 ? 1 : -1) * range(0.64, 1.54),
-          Y,
-          Y * range(0.27, 0.4),
-          range(0.21, 1.22),
-          0.95,
-          S === 9 ? [1.43, 0.89, 0.47] : [0.76, 0.89, 0.68],
-          {
-            steps: 3,
-            flex: 0,
-            wind: 0.16,
-            twist: range(-0.48, 0.48),
-          },
-        )
-      }
+      figShoot(bed, R, F, range)
     }
   }
   const I = integer(2, 4) + Math.round(2 * age)
