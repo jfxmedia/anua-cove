@@ -3,6 +3,7 @@ import { planktonVisibility } from './bioluminescence.js'
 import * as T from 'three'
 import { radianceGLSL } from './radiance.js'
 import { smooth } from './coast.js'
+import { forestWeather } from './forest-weather.js'
 import { wrapHour, isNight } from './day.js'
 import { data, shape } from './twilight-data.js'
 export const uniform = (value) => ({ value })
@@ -25,6 +26,8 @@ export function atmosphere(sky) {
     skyMap: uniform(sky),
     air: uniform(0),
     humidity: uniform(0),
+    forestWeather: uniform(new T.Vector4()),
+    mistTravel: uniform(new T.Vector2()),
     warm: uniform(0),
     reflected: uniform(false),
     detailFootprint: uniform(1),
@@ -75,10 +78,8 @@ export function atmosphere(sky) {
     u.plankton.value = planktonVisibility(signed)
     const heat = 1 - smooth(0.02, 0.65, Math.max(0, Math.sin(a)))
     u.warm.value = heat * (1 - dark)
-    const overnight = time < 6 ? time + 24 : time
-    u.humidity.value = night
-      ? 0.77 + 0.65 * smooth(18, 29.6, overnight)
-      : 0.24 + 1.18 * (1 - smooth(7.6, 11.56, time)) + 0.53 * smooth(15.2, 17.93, time)
+    u.humidity.value = forestWeather(time, u.t.value, u.forestWeather.value, u.mistTravel.value)
+    const cloud = u.forestWeather.value.w
     const path = 1 / (y + 0.025) - 1
     if (night) {
       u.direct.value.setRGB(0.076, 0.097, 0.129).multiplyScalar(moon * (0.53 + 0.47 * y))
@@ -87,6 +88,8 @@ export function atmosphere(sky) {
         .setRGB(1, 0.952 * Math.exp(-0.09 * path), 0.868 * Math.exp(-0.246 * path))
         .multiplyScalar(2.74 * Math.exp(-0.082 * path) * smooth(0, 0.025, y))
     }
+    // A passing bank softens the direct source and broadens the diffuse fill.
+    u.direct.value.multiplyScalar(1 - .32 * cloud * cloud)
     const solar = Math.max(0, Math.sin(a))
     const horizonDay = 0.29 + 0.71 * smooth(0, 0.153, signed)
     const skyTint = smooth(-0.18, 0, signed)
@@ -96,6 +99,7 @@ export function atmosphere(sky) {
         (0.32 + 0.68 * smooth(0.01, 0.54, solar)) * (0.57 + 0.43 * smooth(0, 0.13, signed)),
       )
       .lerp(twilight.setRGB(0.016, 0.026, 0.046).multiplyScalar(0.69 + 0.31 * moon), dark)
+    u.ambient.value.multiplyScalar(1 + .08 * cloud * (1 - dark))
     u.horizon.value
       .setRGB(0.58 + 0.47 * heat, 0.86 - 0.15 * heat, 1.15 - 0.76 * heat)
       .multiplyScalar(horizonDay)
@@ -116,10 +120,14 @@ uniform vec3 sun,direct,ambient,horizon;
 uniform mat4 lightVP,fixedVP;
 uniform vec3 solar;
 uniform float darkness;
-uniform vec2 sidereal;
-uniform float twilightSlice;
-uniform highp sampler3D twilightMap;
-uniform vec3 skyGrid;
+// Leaves take sky fill from canopy probes. Keep the unused sky lookup
+// out of their per-draw block to leave room for the plant finish.
+#ifndef FOLIAGE
+ uniform vec2 sidereal;
+ uniform float twilightSlice;
+ uniform highp sampler3D twilightMap;
+ uniform vec3 skyGrid;
+#endif
 uniform highp sampler2DShadow shadowTex,movingTex;
 uniform sampler2D skyMap,grit;
 uniform highp sampler2DArray shoreMap;
@@ -127,6 +135,7 @@ uniform bool reflected,reducedEffects;
 float sat(float k){return clamp(k,0.,1.);}
 float square(float k){return k*k;}
 vec3 linearize(vec3 v){return v*v;}
+uniform vec4 forestWeather;
 #ifdef CELESTIAL_DOME
 // Rotate the faint star layer about a tilted polar axis. Generate only
 // on the sky dome, including its reflection, never on each water fragment.
@@ -145,6 +154,7 @@ float starField(vec3 v){
  return point*pow(flux,16.)*min(.7,.0026/(size*size));
 }
 #endif
+#ifndef FOLIAGE
 // The sea integrates the solar disc on its shadowed facets. Keep the
 // surrounding sky and aureole in the reflection.
 vec3 skyColor(vec3 v,float sunDisc){
@@ -155,6 +165,8 @@ vec3 skyColor(vec3 v,float sunDisc){
  float h=clamp(1.-alt*.63662+.24*(rad-.836)*sin(2.*alt),0.,.999);
  vec3 code=textureLod(skyMap,vec2(.595+u*.159155,h),.46).rgb;
  vec3 cloud=(exp2(code*5.)-1.)/3.875;
+ // Keep cloud cover consistent between the sky and reflected highlights.
+ cloud=mix(cloud,vec3(.62,.66,.71),.30*forestWeather.w*forestWeather.w);
  float d=clamp(dot(solar,v),-1.,1.);
  float facing=max(0.,d);
  float low=exp(-y*3.85);
@@ -222,6 +234,7 @@ vec3 skyColor(vec3 v,float sunDisc){
  return sky;
 }
 vec3 skyColor(vec3 v){return skyColor(v,1.);}
+#endif
 vec3 mist(vec3 c,vec3 p){
  float dist=length(p-cameraPosition);
  float density=.00102+.0029*smoothstep(77.,235.,dist)+.0012*warm;

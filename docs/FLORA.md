@@ -10,6 +10,14 @@ Run `node tools/forest-survey.mjs` to count the planted scene before culling. It
 
 Compared with `64f5af3`, the same 16.57 hectares more than six metres from the trail contain 14,932 understory sites, up from 13,062. Their distribution is patchier, with 82.2% of cells occupied compared with 85.0%. The number of mature eastern trees stays at 4,443. Twenty-four additional coastal colonies bring the total to 34. The living floor thins on exposed slopes and limestone. Interior floor occupancy stays at 98.8%. Nearby plants use 114,189 contact hinges across the island, within the shared 384 × 384 table.
 
+## Shade, leaf water and fog
+
+At `?start=spring&hour=6.4`, compare the low leaves around the creek with exposed palms, then revisit at noon and at 17.8. Enclosure and the local moisture field deepen greens without repainting red spathes, dead litter or silver leaf backs. The [plant finishes](../src/leaf-weather.js) tune colour, retention, beading, film and scale by material and atlas region. These are artistic choices. [Taro wetting measurements](https://pmc.ncbi.nlm.nih.gov/articles/PMC6976613/) informed the round beads on taro. Ferns show more of a film.
+
+[Forest weather](../src/forest-weather.js) uses the island clock, simulated cloud and humidity bands and the island breeze. [Tropical valley fog observations](https://www.sciencedirect.com/science/article/abs/pii/S0168192310002911) informed the overnight build-up in sheltered hollows. Evening cooling starts another cycle. The volume drifts with the breeze and thins with exposure. Condensation includes samples from 32 and 101 seconds earlier so leaves can stay wet as the air clears. A time jump reconstructs the same weather at the same hour and simulation time.
+
+Run `node tools/leaf-water.mjs` to rebuild the repeating water texture. Red and green store the cap normal, blue stores thickness and alpha sets the wetting threshold. The layer follows the moving leaf and fades into the film with distance and pixel size. It leaves the underlying Megascans maps, opacity and shadow cutouts intact. Reachable ginger and taro tips also carry separate droplets that can fall and splash.
+
 ## Original plant survey
 
 The field counts below are from the earlier full planted scene. Counts of meshes differ because the renderer shares geometry across instances and culls groups by cell.
