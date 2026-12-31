@@ -3,12 +3,9 @@
 // are independent of the scatter seed, render profile and trail station IDs.
 export const gumboLimbo = [
   // Crest and windward shoulders. Leave the highest point and tread clear.
-  [733.1, 127.1, 4.3, 1.8],
-  [722.3, 137.8, 4.9, 0.25],
-  [690.3, 140.6, 5.8, -0.9],
-  [661, 78.5, 5.4, -2.3],
-  [673.6, 45.9, 6.1, 0.67],
-  [624.8, 48.7, 5.6, -0.45],
+  [455.5, 166.9, 4.3, 1.8],
+  [473.5, 152.8, 4.9, 0.25],
+  [453.7, 144.6, 5.8, -0.9],
   // Outer banks of the bends, away from the drainage hollows.
   [538.3, 60.6, 7.2, 0.84],
   [500.9, 53.1, 7.6, 2.61],
@@ -24,11 +21,7 @@ export const gumboLimbo = [
 export const trumpetTrees = [
   // Light gaps in the upper forest. Small recruits are offset toward the
   // lit margin of their parent's gap, never directly under the same crown.
-  [627.3, 123.4, 5.5, 2.4],
-  [611.9, 92.9, 6.1, -1.24],
-  [614.5, 91.7, 2.65, -0.37],
-  [588.7, 98.8, 5.8, 2.52],
-  [637.3, 65.7, 4.8, 0.84],
+  [553.7, 70.8, 5.8, 2.52],
   [505.6, 49.5, 3.6, 2.1],
   [480.8, 55.1, 7.7, -0.42],
   [483.2, 52.7, 3.1, 0.06],

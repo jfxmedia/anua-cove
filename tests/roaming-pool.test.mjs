@@ -145,19 +145,20 @@ swellTest(
 )
 
 swellTest('the mountain shore outside the wave chart floods and drains on both profiles', () => {
-  const a = grid(596.25, -223.25)
-  const b = grid(596.25, -223.25, true)
+  const a = grid(436.25, -198)
+  const b = grid(436.25, -198, true)
   for (const p of [a, b]) {
     assert(p.mouth.length > 0)
     p.advance(2)
     const { depth } = p.model
     const wet = () => depth.filter((h) => h > 0.001).length
+    // On the surviving southern beach the first sheet is still arriving.
+    // Follow its high point, the retreat, and the next arrival.
+    for (let i = 1; i <= 45; i++) p.advance(2 + i / 30)
     const start = wet()
-    // Follow the retreat through the next run-up. The initial 200 ms
-    // only contain the outgoing sheet on this section of shore.
-    for (let i = 1; i <= 72; i++) p.advance(2 + i / 30)
+    for (let i = 46; i <= 108; i++) p.advance(2 + i / 30)
     const retreat = wet()
-    for (let i = 73; i <= 90; i++) p.advance(2 + i / 30)
+    for (let i = 109; i <= 126; i++) p.advance(2 + i / 30)
     assert(depth.every((h) => Number.isFinite(h) && h >= 0))
     assert(retreat < start && wet() > retreat)
   }
@@ -168,17 +169,17 @@ swellTest('the mountain shore outside the wave chart floods and drains on both p
 
 swellTest('wet sand and stranded air stay on the same bed cells through scrolling and dry independently', () => {
   for (const compact of [false, true]) {
-    const p = grid(596.25, -223.25, compact)
+    const p = grid(436.25, -198, compact)
     p.advance(2)
     const sand = p.sandHistory
-    const x = 600, z = -219.276, i = p.index(x, z)
+    const x = 440, z = -194, i = p.index(x, z)
     p.model.depth[i] = 0.02
     p.waterline[i] = 0.08
     p.model.c[i] = 0.5
     sand.update(p, 1)
     const start = sand.fields.map(a => a[i])
     assert(start[0] === 1 && start[1] === 1 && start[2] > 0.07 && start[3] >= 0.5)
-    p.move(596.75, -223.75, 2)
+    p.move(436.75, -198.5, 2)
     const j = p.index(x, z)
     assert.notEqual(j, i)
     assert.deepEqual(sand.fields.map(a => a[j]), start)
@@ -197,7 +198,7 @@ swellTest('wet sand and stranded air stay on the same bed cells through scrollin
 
 swellTest('a short shoreline reversal remembers departed wet sand and decays foam without reviving water mass', () => {
   for (const compact of [false, true]) {
-    const p = grid(596.25, -223.25, compact)
+    const p = grid(436.25, -198, compact)
     p.advance(2)
     const sand = p.sandHistory
     // Use a real non-solid bed cell on the strip that will scroll out.
@@ -233,10 +234,10 @@ swellTest('a short shoreline reversal remembers departed wet sand and decays foa
 })
 
 swellTest('a real outer beach sleeps and wakes with its recent optical history, but never stale fluid', () => {
-  const pool = grid(596.25, -223.25)
+  const pool = grid(436.25, -198)
   const s = { w: 0, h: 0, cells: [], pages: 0, roaming: pool, surfOrigin: new Vector2(10000,10000) }
   const motion = shoreWindowMotion(s)
-  const beach = { x: 600, z: -219.276 }
+  const beach = { x: 440, z: -194 }
   assert(motion.advance(beach, 2))
   const sand = pool.sandHistory
   const i = pool.base.findIndex((y,j)=>y>.16 && y<.32 && !pool.solid[j] && pool.weight[j]===1)
@@ -251,7 +252,7 @@ swellTest('a real outer beach sleeps and wakes with its recent optical history, 
   sand.high[i] = .18
   sand.foam[i] = .5
   const at = sand.time
-  assert(!motion.advance({ x: 600, z: 120 }, 2.5))
+  assert(!motion.advance({ x: 458, z: 160 }, 2.5))
   assert(!s.windowActive && sand.recent.size>0)
   assert(sand.fields.every(field=>field.every(value=>value===0)))
   assert(motion.advance(beach, 5))
@@ -262,7 +263,7 @@ swellTest('a real outer beach sleeps and wakes with its recent optical history, 
   assert(Math.abs(sand.film[j]-.7*Math.exp(-dt*1.24))<1e-6)
   assert(Math.abs(sand.foam[j]-.5*Math.exp(-dt/1.17))<1e-6)
   assert(pool.model.c[j]===0)
-  assert(!motion.advance({ x: 600, z: 120 }, 5.1))
+  assert(!motion.advance({ x: 458, z: 160 }, 5.1))
   motion.reset()
   assert.equal(sand.recent.size,0)
   pool.dispose()

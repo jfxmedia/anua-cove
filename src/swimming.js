@@ -1,5 +1,6 @@
 import { catchPhase, drive } from './breaststroke.js'
 import { clamp, smooth } from './coast.js'
+import { cliffX } from './headland.js'
 const { sin, cos, abs, hypot, exp, min, max } = Math
 const cycle = Math.PI * 2
 export function resetSwimming(p) {
@@ -99,10 +100,18 @@ export function propulsion(p, forward, side, fast, dt, time) {
   const angle = wanted - p.heading
   const heading = p.heading + 0.25 * Math.atan2(sin(angle), cos(angle))
   const thrust = hypot(side * multiplier, f)
-  const refuge = smooth(30, 44, -p.z)
+  // The cove's return current would pin a swimmer against the new wall.
+  // Keep the orbital velocity and give this coast its own offshore margin.
+  let edge = 1
+  if (p.x > 474) {
+    const d = p.x - cliffX(p.z)
+    edge -= smooth(0, 4, d) * (1 - smooth(110, 145, d)) *
+      smooth(-210, -176, p.z) * (1 - smooth(261, 300, p.z))
+  }
+  const refuge = edge * smooth(30, 44, -p.z)
   p.returnFlow = refuge
-  const tx = -sin(heading) * thrust + p.currentX - Math.sign(p.x) * 2.38 * smooth(54, 69, abs(p.x))
-  const tz = -cos(heading) * thrust + p.currentZ + 2.41 * (refuge - smooth(79, 94, p.z))
+  const tx = -sin(heading) * thrust + p.currentX - Math.sign(p.x) * 2.38 * edge * smooth(54, 69, abs(p.x))
+  const tz = -cos(heading) * thrust + p.currentZ + 2.41 * (refuge - edge * smooth(79, 94, p.z))
   const drag = 1 - exp(-dt * (1.36 + 1.29 * hypot(p.vx - p.currentX, p.vz - p.currentZ) + 1.3 * effort))
   p.vx += (tx - p.vx) * drag
   p.vz += (tz - p.vz) * drag

@@ -3,6 +3,7 @@ import { settingsTabs } from './settings-tabs.js'
 import { stopsFor, stopSeconds, settle, islandRun, islandStep, finishStop, compareIsland, plotFrames } from './island-test.js'
 import { fallsView } from './jungle-creek.js'
 import { trailStart } from './mountain.js'
+import { cliffStart } from './headland.js'
 import { islandClock, formatTime, isNight, referenceHour, hourMs, maxFrameSeconds } from './day.js'
 import {
   autoResolution,
@@ -1191,11 +1192,12 @@ async function main() {
     ['fig-young', trailStart(205, 2.768, 0.092)],
     ['fig', trailStart(243, -1.58, 0.18)],
     ['fig-roots', trailStart(622, -0.993, 0.406)],
-    ['fig-upper', trailStart(778, 3.138, 0.454)],
+    ['fig-upper', trailStart(720, -2.883, 0.454)],
     ['palmeral', trailStart(588)],
-    ['selva', trailStart(895)],
+    ['selva', trailStart(714)],
     ['dunes', [255.3, -95.8, 2.66, -0.27, 2.22, 0]],
-    ['ridge', trailStart(820)],
+    ['ridge', trailStart(920)],
+    ['cliff', cliffStart],
     ['summit', trailStart(-1)],
     ['cove', [-5.83, 2.27, -0.888, -0.292, 2.22, 30]],
     ['pilings', [-2.54, 0.68, -0.368, -0.068, 2.22, 30]],
@@ -1249,7 +1251,7 @@ async function main() {
       view.water.step(time - j / 15, player)
     }
   }
-  if (start === 'swim') {
+  if (start === 'swim' || start === 'cliff') {
     player.y = player.surface(player.x, player.z, time) + 0.22
     player.move({ forward: 0, side: 0 }, 0.8, time)
   }

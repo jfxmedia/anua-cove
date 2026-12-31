@@ -37,7 +37,7 @@ export function contactOffset(p, x, z, s, c, ground = standingHeight(p), resting
   let heel = -Infinity,
     toe = -Infinity
   for (const o of nearby(p.colliders, x, z)) {
-    if (!o.shape) continue
+    if (!o.shape || o.bottom > ground + STEP_HEIGHT) continue
     // Include the outer reach of the shoe through heel strike and toe-off.
     heel = Math.max(heel, o.shape.height(x + 0.147 * s, z + 0.147 * c))
     toe = Math.max(toe, o.shape.height(x - 0.17 * s, z - 0.17 * c))
@@ -105,9 +105,12 @@ export function trackRock(p, x0, z0, oldFloor, dt) {
   let y = ground,
     support = null,
     overlap = null
+  // Match resolve's head clearance. A projecting slab above the body
+  // must not replace a lower tread or keep us attached to its footprint.
+  const crown = p.swimming || p.airborne ? p.y + 0.14 : Math.max(p.y + 0.14, oldFloor + 1.76)
   const candidates = nearby(p.colliders, p.x, p.z)
   for (const other of candidates) {
-    if (!other.shape) continue
+    if (!other.shape || other.bottom > crown) continue
     if (onFootprint(other, p.x, p.z, 0.29)) overlap = other
     const height = other.shape.height(p.x, p.z)
     if (height > y) {
@@ -130,13 +133,15 @@ export function trackRock(p, x0, z0, oldFloor, dt) {
         support.shape.height(p.x + 0.34 * dx, p.z + 0.34 * dz) > limit ||
         (drop < -0.06 && !tread(support.shape, p.x, p.z, dx, dz, limit))
     }
-    // The filtered eye can still be below a leaning trunk while the
-    // raised stance already intersects it. Check the new headroom first.
+    // The filtered eye can still fit under a leaning trunk or slab
+    // while the raised stance already intersects it.
     for (const o of candidates) {
-      if (!o.shape && o.bottom <= y + 1.76 && o.top > y && onFootprint(o, p.x, p.z)) {
-        blocked = true
-        break
-      }
+      if (o.bottom == null || o.bottom > y + 1.76 || o.top <= y) continue
+      if (o.shape) {
+        if (p.swimming || o.bottom <= crown || o.shape.height(p.x, p.z) <= y) continue
+      } else if (!onFootprint(o, p.x, p.z)) continue
+      blocked = true
+      break
     }
   }
   // Preserve a queued toe-off on the last patch of stone. Otherwise

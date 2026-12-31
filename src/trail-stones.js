@@ -1,7 +1,7 @@
-// Preserve the original step locations and their planting-independent random stream.
+// Keep the original steps through the turn and seed each new climb independently.
 import { rng, land } from './coast.js'
 import { route } from './mountain.js'
-const steps = [127, 245, 273, 379, 413, 543, 629, 678, 772, 869, 929, 946, 1041]
+const steps = [127, 245, 273, 379, 413, 543, 629, 678, 844, 863, 905, 929, 946, 985]
 export const stones = []
 for (const n of steps) {
   const t = rng(n * 319)

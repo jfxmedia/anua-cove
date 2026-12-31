@@ -1,6 +1,7 @@
 import { Float32BufferAttribute, Vector3 } from 'three'
 import { geometry } from './geometry.js'
 import { land, rng, smooth } from './coast.js'
+import { summit } from './headland.js'
 import { canopyIndex } from './grackle-canopy.js'
 import { inCove } from './grackle-flight.js'
 import { inRange } from './grackle-range.js'
@@ -15,7 +16,7 @@ const offset = (p, a, run, rise) => new Vector3(p.x + run * cos(a), p.y + rise, 
 // The crown opens gradually toward the exposed crest. Keep this separate
 // from the scatter decisions so changing proportions never moves any trees.
 export function crestScale(elevation) {
-  return 1 - 0.54 * smooth(133, 153, elevation)
+  return 1 - 0.54 * smooth(summit.y - 20, summit.y, elevation)
 }
 
 // Sea grape (Coccoloba uvifera): one leathery, round-to-transverse blade on

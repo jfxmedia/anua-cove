@@ -13,6 +13,7 @@ import { easternForest } from './eastern-forest.js'
 import { trailFloor } from './trail-floor.js'
 import { moor } from './marisol.js'
 import { indexObstacles } from './collisions.js'
+import { cliffRocks } from './cliff-rocks.js'
 import { prepareCove } from './startup.js'
 import { materialArrays } from './material-arrays.js'
 import { sceneryVisibility, supportsTileBatches, viewVolume } from './visibility.js'
@@ -144,6 +145,7 @@ export function createView(
   const boat = moor(env, u)
   const contacts = geometryContacts(swash, world)
   const perches = riverPerches(env)
+  cliffRocks(env)
   indexObstacles(colliders)
   env.canopy.finish()
   const dome = skyDome(u)

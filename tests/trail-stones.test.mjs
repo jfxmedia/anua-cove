@@ -29,8 +29,8 @@ test('the traveler follows the worn tread, including edge chips and overlapping 
 })
 
 test('fig boulders share the limestone draw and have usable UVs across the cap', () => {
-  const [x, trailZ] = route[946]
-  const z = trailZ + 4
+  const [x, trailZ] = route[626]
+  const z = trailZ + 3
   const objects = []
   const env = {
     colliders: [],

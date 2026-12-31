@@ -6,6 +6,7 @@ import { checkSwashFront } from './swash-front-check.mjs'
 import { checkWaveInput } from './wave-input-check.mjs'
 import { covePose } from './cove-start.mjs'
 import { trailStart } from '../src/mountain.js'
+import { cliffStart, summit } from '../src/headland.js'
 import { checkSpringFluid } from './check-spring-fluid.mjs'
 import { checkBreakers } from './breaker-check.mjs'
 import { checkRefraction } from './refraction-check.mjs'
@@ -999,6 +1000,30 @@ try {
   assert.match(await page.locator('#internal').textContent(), /67%.*Temporal reconstruction/)
   assert.deepEqual(errors, [])
   console.log('Waterfall climb, return and temporal reconstruction passed', ascent.hits.join(' '))
+  const headland = await page.evaluate(async ([top, coast]) => {
+    const { player, renderer, view } = anua
+    view.reset()
+    player.reset()
+    player.third = false
+    anua.frame(...top.slice(0, 4), 2, 12)
+    await renderer.settle()
+    const summitEye = player.y
+    const [x, z, yaw, pitch, time] = coast
+    Object.assign(player, { x, z, yaw, heading: yaw, pitch, y: player.surface(x, z, time) + .22 })
+    player.move({ forward: 0, side: 0 }, .8, time)
+    for (const turn of [0, .54]) {
+      player.yaw = yaw + turn
+      view.render(player, time + turn, 12)
+      await renderer.settle()
+      if (renderer.info.render.triangles < 10000) throw Error('Missing cliff scenery')
+    }
+    const rocks = view.colliders.filter(o => o.shape && o.x > 480 && o.top > 10)
+    return { summitEye, swimming: player.swimming, outcrops: rocks.length }
+  }, [trailStart(-1), cliffStart])
+  assert(Math.abs(headland.summitEye - summit.y - 1.62) < .001)
+  assert(headland.swimming && headland.outcrops > 20, JSON.stringify(headland))
+  assert.deepEqual(errors, [])
+  console.log('Summit and offshore cliff turn passed', headland)
   console.log('WebGPU island passed on', await page.evaluate(() => anua.driver))
 } finally {
   await browser.close()

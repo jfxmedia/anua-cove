@@ -5,11 +5,16 @@ export const clearings = [
   [231, 106, 13],
   [341, 68, 9],
   [491, 52, 18],
+]
+// These last gaps only affect the order of the old forest's seed draws.
+const surveyClearings = [
+  ...clearings,
   [615, 90, 12],
   [680, 138, 8],
 ]
-export function sunlight(x, z) {
-  for (const [e, s, i] of clearings) {
+export const originalSunlight = (x, z) => sunlight(x, z, surveyClearings)
+export function sunlight(x, z, gaps = clearings) {
+  for (const [e, s, i] of gaps) {
     if (Math.abs(x - e) > 2 * i) continue
     const o = (x - e + 0.34 * (z - s)) / i,
       A = (z - s) / (0.71 * i),

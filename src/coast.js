@@ -1,6 +1,6 @@
 import { bankSite } from './creek-site.js'
 import { creekAt, creekBed } from './jungle-creek.js'
-import { mountainHeight, nearestTrail } from './mountain.js'
+import { mountainHeight, nearestTrail, originalMountainHeight, originalNearestTrail } from './mountain.js'
 import { carve, gradeBanks } from './spring-layout.js'
 export const inlandShift = 5.25
 // Metres, Y up. The sea lies towards negative Z. Positions are in tile-local space.
@@ -270,11 +270,20 @@ export function land(x, z) {
 
 // Use the original ridgeline for scatter decisions before grading the creek.
 export function forestSurvey(x, z) {
+  return terrainSurvey(x, z, mountainHeight, nearestTrail)
+}
+
+// Preserve scatter decisions and their random sequence on the retained side.
+export function originalForestSurvey(x, z) {
+  return terrainSurvey(x, z, originalMountainHeight, originalNearestTrail)
+}
+
+function terrainSurvey(x, z, elevation, trail) {
   const foot = smooth(25, 43, z) * smooth(-28, -4, x) * (1 - smooth(46, 58, z) * (1 - smooth(7, 31, x)))
   const blend = Math.max(foot, smooth(49, 69, x), smooth(57, 81, z) * smooth(7, 35, x))
   if (!blend) return coveHeight(x, z)
-  const path = nearestTrail(x, z)
-  let height = mountainHeight(x, z)
+  const path = trail(x, z)
+  let height = elevation(x, z)
   if (blend < 1) {
     const base = coveHeight(x, z)
     height = base + (height - base) * blend
