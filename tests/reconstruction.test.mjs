@@ -140,7 +140,7 @@ test('matched one-sample PC and handheld trials need both switches and respect e
   }
 })
 
-function temporalFixture() {
+function temporalFixture(search = '') {
   globalThis.GPUTextureUsage = {
     RENDER_ATTACHMENT: 1,
     TEXTURE_BINDING: 2,
@@ -188,10 +188,85 @@ function temporalFixture() {
   const hull = new Mesh(),
     stone = new Mesh(),
     copy = new Object3D()
-  const effect = reconstruction(device, images, pending, base, composite, hull, stone, () => {})
+  const previousLocation = globalThis.location
+  globalThis.location = { search }
+  let effect
+  try {
+    effect = reconstruction(device, images, pending, base, composite, hull, stone, () => {})
+  } finally {
+    if (previousLocation === undefined) delete globalThis.location
+    else globalThis.location = previousLocation
+  }
   return { writes, imagesMade, dispatches, images, base, composite, hull, stone, copy, effect,
     get activePipeline() { return activePipeline } }
 }
+
+test('aligned history trial requires an unchanged nominal camera and cannot use rigid object history directly', async () => {
+  const { effect, writes, base, composite, copy, hull, stone } = temporalFixture('?resolveStill=1')
+  const w = 809, h = 1465, ow = 1079, oh = 1953
+  const camera = new PerspectiveCamera(65, ow / oh, .035, 1100)
+  camera.position.set(302, 121, 34)
+  camera.rotation.set(-.23, 1.17, 0, 'YXZ')
+  base.setSize(w, h)
+  composite.setSize(w, h)
+  effect.resize(w, h, ow, oh, copy)
+  assert(effect.stationary)
+  const { translate } = await import('naga-wasm')
+  for (const tiled of [false, true]) for (const spatial of [false, true]) {
+    const control = reconstructionSource(tiled, spatial)
+    const trial = reconstructionSource(tiled, spatial, true)
+    assert(!control.includes('history=previousTap(at,historyTag)'))
+    assert.match(trial,/f.policy.z>1.&&tag!=2u&&tag!=3u&&all\(deltaPx==vec2f\(0.\)\)/)
+    assert.match(trial,/history=previousTap\(at,historyTag\)/)
+    assert.equal(translate({ from: 'wgsl', source: trial, to: 'spirv' })[0], 0x07230203)
+  }
+  const draw = (i, depth = -1) => {
+    camera.updateMatrixWorld()
+    effect.begin(camera, i / 60)
+    effect.draw(i / 60, 12, camera,
+      new Matrix4().multiplyMatrices(camera.matrixWorld,camera.projectionMatrixInverse), depth)
+    effect.finish(camera)
+    return writes.at(-1)[50]
+  }
+  assert.equal(draw(0), 0)
+  assert.equal(draw(1), 2)
+  // On the phone grid, a still eye maps every jittered current sample to
+  // the same nominal output pixel. Check the f32 uploaded matrix and
+  // rounded coordinates at several depths and positions.
+  const data = writes.at(-1)
+  const transform = new Matrix4().fromArray(data)
+  const f = Math.fround
+  for (const d of [.1, .5, .9, .99, .999]) {
+    for (const x of [0, 13, 539, 901, 1078]) for (const y of [0, 7, 977, 1464, 1952]) {
+      const uv = [f((x+.5)/ow), f((y+.5)/oh)]
+      const dims = [w, h]
+      const s = uv.map((u, i) => f((Math.min(dims[i]-1, Math.max(0,
+        Math.floor(f(f(u+data[52+i])*dims[i]))))+.5)/dims[i]))
+      const old = new Vector4(f(2*s[0]-1),f(2*s[1]-1),f(2*d-1),1).applyMatrix4(transform)
+      const projected = [old.x,old.y].map((v, i) =>
+        f(f(f(.5+f(.5*f(v/old.w)))+uv[i])-f(s[i]-data[52+i])))
+      assert(Math.abs(projected[0]-uv[0])*ow < .001)
+      assert(Math.abs(projected[1]-uv[1])*oh < .001)
+    }
+  }
+  hull.matrixWorld.makeTranslation(.01,0,0)
+  stone.matrixWorld.makeTranslation(0,.01,0)
+  assert.equal(draw(2), 2) // Rigid objects still use their own transforms in the shader.
+  camera.position.x += 1e-10
+  assert.equal(draw(3), 1) // Even subpixel eye movement cannot use the aligned case.
+  assert.equal(draw(4), 2)
+  camera.rotation.y += .001
+  assert.equal(draw(5), 1)
+  assert.equal(draw(6), 2)
+  camera.fov = 79
+  camera.updateProjectionMatrix()
+  assert.equal(draw(7), 0)
+  assert.equal(draw(8), 2)
+  assert.equal(draw(9, 1), 0)
+  assert.equal(draw(10), 0)
+  assert.equal(draw(11), 2)
+  effect.dispose()
+})
 
 test('jittered clip history tracks the previous lens and rigid poses away from the origin', () => {
   const { writes, base, composite, hull, stone, copy, effect } = temporalFixture()

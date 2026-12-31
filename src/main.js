@@ -241,6 +241,7 @@ async function main() {
     }
     profileInfo.textContent = effect.phases + '-frame cycle · ' + detail[profile.value]
       + (effect.tiled ? ' · Shared samples' : '')
+      + (effect.stationary ? ' · Aligned history' : '')
   }
   profile.onchange = () => {
     if (profile.disabled) return
@@ -673,6 +674,7 @@ async function main() {
         ...(view.gpuFoliage && { gpuFoliage: true }),
         ...(view.clusterLod && { clusterLod: true }),
         ...(view.reconstruction?.active && view.reconstruction.tiled && { resolveTiles: true }),
+        ...(view.reconstruction?.active && view.reconstruction.stationary && { resolveStill: true }),
         resolutionMode,
         ...(!studySampling && sharpness.valueAsNumber > 0 && { sharpness: sharpness.valueAsNumber }),
         ...(!studySampling && view.reconstruction?.active && {
@@ -772,6 +774,7 @@ async function main() {
       (lastRun.upscale === 'reconstruct' ? ' · Temporal reconstruction' : lastRun.upscale === 'control' ? ' · 1× control' : '') +
       (lastRun.renderPath.superResolution === 'aa' ? ' · Native AA' : '') +
       (lastRun.renderPath.resolveTiles ? ' · Shared samples' : '') +
+      (lastRun.renderPath.resolveStill ? ' · Aligned history' : '') +
       (lastRun.seaProfile ? ' · Sea diagnostic ' + lastRun.seaProfile : '') +
       ' · ' +
       api +

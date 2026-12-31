@@ -1,4 +1,6 @@
-// Loopback numerical comparison. Each production shader feeds its own
+// Loopback numerical comparison. RESOLVE_STILL=1 compares aligned history
+// against the normal four-tap resolve; add RESOLVE_TILES=1 for shared tiles.
+// Each production shader feeds its own
 // rounded output and packed depth/class history into the following frame.
 import assert from 'node:assert/strict'
 import { reconstructionWGSL, reconstructionSource, reconstructionJitter, reconstructionPhases } from '../gpu/reconstruction.js'
@@ -17,8 +19,13 @@ for (const [ow, oh] of [[48, 36], [37, 25]]) for (const scale of [50, 67, 75, 10
   }
 }
 
-const sources = [reconstructionWGSL, reconstructionSource(true),
-  reconstructionSource(false, true), reconstructionSource(true, true)]
+const stationary = process.env.RESOLVE_STILL === '1'
+const tiledStill = process.env.RESOLVE_TILES === '1'
+const sources = stationary
+  ? [reconstructionSource(tiledStill), reconstructionSource(tiledStill, false, true),
+      reconstructionSource(tiledStill, true), reconstructionSource(tiledStill, true, true)]
+  : [reconstructionWGSL, reconstructionSource(true),
+      reconstructionSource(false, true), reconstructionSource(true, true)]
 assert.equal(new Set(sources).size, 4, 'Expected direct and tiled versions of both spatial filters')
 
 // Model the current-frame color loads at a phone-sized output. The first
@@ -38,7 +45,7 @@ try {
   const origin = 'http://127.0.0.1:' + (process.env.PORT || 3000)
   assert.equal(new URL(origin).hostname, '127.0.0.1')
   await page.goto(origin + '/credits.txt')
-  const result = await page.evaluate(async ({ sources, cases }) => {
+  const result = await page.evaluate(async ({ sources, cases, stationary }) => {
     const device = await (await navigator.gpu.requestAdapter()).requestDevice()
     device.pushErrorScope('validation')
     const { queue } = device, U = GPUTextureUsage, B = GPUBufferUsage
@@ -49,6 +56,7 @@ try {
     const data = new Float32Array(60)
     for (let i = 0; i < 48; i += 16) for (let j = 0; j < 16; j += 5) data[i+j] = 1
     let frames = 0, neuralFrames = 0, pixels = 0, classes = 0, partial = 0, moved = 0
+    let stationaryFrames = 0, differentColor = 0, peakDifference = 0, alignedReused = 0
     for (const { ow, oh, w, h, profile, tracking, jitter } of cases) {
       const pipelines = profile === 'neural' ? variants.slice(2) : variants.slice(0, 2)
       const texture = (format, usage = U.COPY_DST, size = [w, h]) =>
@@ -84,7 +92,7 @@ try {
           tags[i] = [1, tracking ? 5 : 4, 1,1,1, 2,3,0,1,1, 2,1,1,1,1][k]
           stencil[i] = k === 9 ? 0 : 6
           leaves[4*i+3] = [216,249,219,241,255][(x+y) % 5]
-          const a = [0,0,114,226,240, 0,0,0,255,239, 226,225,227,251,252][k]
+          const a = [0,0,stationary ? 113 : 114,226,240, 0,0,0,255,239, 226,225,227,251,252][k]
           const edge = (i + frame) % 23 === 0
           pixelsIn.set([32 + (x*3 + frame)%100, edge ? 255 : 80+y, 185-(x+y)%31, edge ? 0 : a], 4*i)
         }
@@ -93,7 +101,19 @@ try {
         put(source, pixelsIn)
         put(scene, leaves)
         const [px, py] = jitter[frame-1] ?? [0, 0]
-        data.set([2/3, 2, +!!frame, 1, jx/w, jy/h, px/w, py/h,
+        const aligned = stationary && frame > 0 && frame % 4 !== 1
+        if (stationary) {
+          const turn = aligned ? 0 : .006
+          // Analytic clip-space transform of an unchanged lens with its
+          // current jitter removed. Include moving frames and independent
+          // rigid hull/stone offsets so those cannot use the fast sample.
+          for (let i = 0; i < 48; i += 16) {
+            data[i+12] = -2*jx/w + turn + (i ? .013 : 0)
+            data[i+13] = -2*jy/h + (i === 32 ? -.009 : 0)
+          }
+          if (aligned) stationaryFrames++
+        }
+        data.set([2/3, 2, aligned ? 2 : +!!frame, 1, jx/w, jy/h, px/w, py/h,
           +tracking, +(profile !== 'classic'), +(profile === 'linear'), 0], 48)
         queue.writeBuffer(uniform, 0, data)
         const cmd = device.createCommandEncoder()
@@ -118,13 +138,25 @@ try {
         const label = [w, h, ow, oh, profile, tracking, frame].join('/')
         for (let y = 0; y < rows; y++) for (let x = 0; x < (y < oh ? ow : w); x++) {
           const i = y*64+x, a = words[i], b = words[i + rows*64]
-          if (a !== b) throw Error(label + ' ' + (y < oh ? 'RGBA' : 'metadata') +
-            ' mismatch at ' + [x, y < oh ? y : y-oh] + ' ' + [a,b])
+          if (a !== b) {
+            if (!stationary || y >= oh || a >>> 24 !== b >>> 24) throw Error(label + ' ' + (y < oh ? 'RGBA' : 'metadata') +
+              ' mismatch at ' + [x, y < oh ? y : y-oh] + ' ' + [a,b])
+            // The exact center removes a fraction-of-a-pixel f32 offset.
+            // Allow a one-byte RGB round-trip difference, but no changed
+            // tags or history acceptance, even in each feedback loop.
+            const difference = Math.max(...[0,8,16].map(shift =>
+              Math.abs((a >>> shift & 255) - (b >>> shift & 255))))
+            if (difference > 1) throw Error(label + ' aligned color differs by ' + difference)
+            differentColor++
+            peakDifference = Math.max(peakDifference,difference)
+          }
           if (y >= oh) continue
           if (!(a & 255)) throw Error(label + ' missing color')
           const code = a >>> 24
           classes |= 1 << (code & 15)
           if (code & 16) reused++
+          if (aligned && (code & 16) && !(code & 32) && (code & 15) !== 2 && (code & 15) !== 3)
+            alignedReused++
           if (code & 32) moved++
           if (code & 64) partial++
         }
@@ -140,13 +172,18 @@ try {
     }
     const error = (await device.popErrorScope())?.message
     device.destroy()
-    return { frames, neuralFrames, pixels, classes, partial, moved, error }
-  }, { sources, cases })
+    return { frames, neuralFrames, pixels, classes, partial, moved, error,
+      stationaryFrames, differentColor, peakDifference, alignedReused }
+  }, { sources, cases, stationary })
   assert.equal(result.error, undefined)
   assert.equal(result.classes, 0x1ff)
   assert(result.partial > 0 && result.moved > 0)
   assert(result.neuralFrames > 0)
-  console.log('Tiled color and metadata matched for', result.frames, 'frames including',
+  if (stationary) {
+    assert(result.stationaryFrames > 0 && result.alignedReused > 0)
+    console.log('Aligned history metadata and classes matched', result)
+    console.log('Minimum skipped history color loads (not GPU timings):', result.alignedReused * 3)
+  } else console.log('Tiled color and metadata matched for', result.frames, 'frames including',
     result.neuralFrames, 'neural frames and', result.pixels, 'total output pixels')
   const ow = 1079, oh = 1953
   for (const scale of [50, 67, 75, 100]) {

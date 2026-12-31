@@ -47,6 +47,14 @@ Each 8×8 workgroup loads its overlapping input footprint once, including a bord
 
 With the loopback build running, `node tools/check-tiled-resolution.mjs` compares both GPU outputs and metadata across modes, sizes and jitter phases. Its phone-sized source loads are analytical estimates. Use `RESOLVE_TILES=1` with the normal super-resolution or WebGPU browser check to run the tiled shader on the island.
 
+## Aligned history trial
+
+Append `?resolveStill=1` to either the beach or PC entry and use the same temporal profile and render scale as the control. The Reconstruction details and benchmark identify **Aligned history**. The nominal camera must be bit-for-bit unchanged (even a small translation or zoom does not qualify), and the tracked surface must have exactly zero decoded relative drift. Hull and stone always use their own reprojections. This path reads the previous color at the same output pixel rather than mixing four neighboring taps. Depth, compatibility and coverage tests use the original reprojection. The exact center also avoids tiny f32 subpixel errors without adding blur.
+
+No extra target, readback, policy persistence or model weights change. Three history color loads per accepted aligned sample are omitted in the shader, but [GPU branching](https://developer.android.com/agi/frame-trace/shader-performance) and texture caching can offset that savings. Measure the same stationary beach/summit and moving camera sequences in A–B–B–A order on the actual phone and PC. Keep the trial opt-in until device timing and numerical quality justify promotion. The four normal resolve programs are unchanged. Offline model review uses the normal shader, not the trial.
+
+`node tools/check-stationary-camera.mjs` measures exact camera alignment in the actual player and camera controllers at 30 and 60 FPS, using the default tide and no colliders. Dry idle held alignment after settling; live currents and obstacle contacts still need in-island evidence. `RESOLVE_STILL=1 node tools/check-tiled-resolution.mjs` compares the independent feedback loops, metadata and history classes at multiple sizes, jitter phases and motion classes, including moving rigid objects. Use the same flag for `tools/check-super-resolution.mjs` to verify the real game controls and optional `RESOLVE_TILES=1` to test the combined trials.
+
 ## Matched trials
 
 Explicit sampling studies hide the new controls and leave tracking and user sharpening off for that visit. Compare these links with each other at the same render scale, effects and reflections. Compare Native separately.

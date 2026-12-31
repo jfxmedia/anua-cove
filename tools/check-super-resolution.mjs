@@ -7,7 +7,8 @@ const origin = 'http://127.0.0.1:' + (process.env.PORT || 3000)
 assert.equal(new URL(origin).hostname, '127.0.0.1')
 const route = pc ? '/pc/' : '/gpu/'
 const tiled = process.env.RESOLVE_TILES === '1'
-const tiles = tiled ? '&resolveTiles=1' : ''
+const stationary = process.env.RESOLVE_STILL === '1'
+const tiles = (tiled ? '&resolveTiles=1' : '') + (stationary ? '&resolveStill=1' : '')
 const browser = await launchGpu()
 const errors = []
 try {
@@ -141,6 +142,7 @@ async function checkModes(page) {
     if (temporal) {
       assert.equal(await profile.inputValue(), 'advanced')
       assert.equal((await profileInfo.textContent()).includes('Shared samples'), tiled)
+      assert.equal((await profileInfo.textContent()).includes('Aligned history'), stationary)
     }
     assert.equal(await tracking.isVisible(), temporal)
     assert.equal(await tracking.isEnabled(), temporal)
@@ -383,7 +385,7 @@ async function checkModes(page) {
       localStorage.setItem('anua.surfaceTracking', 'false')
     })
     async function returnToGame(expected) {
-      await page.goto(origin + route + (tiled ? '?resolveTiles=1' : ''))
+      await page.goto(origin + route + (tiles ? '?' + tiles.slice(1) : ''))
       await page.waitForFunction(() => document.body.dataset.ready || document.querySelector('#state a'),
         null, { polling: 100 })
       assert.equal(await page.getAttribute('body', 'data-ready'), 'true', JSON.stringify(errors))
