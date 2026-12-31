@@ -1,11 +1,19 @@
 import * as T from 'three'
 
+// The low sun can sit behind a hill at the other end of the island.
+// Extend only the fixed map toward the sun, keeping receiver coverage,
+// texel pitch and the moving canopy's short frustum unchanged.
+const near = 0.4, far = 79, extension = 1400
+export const movingBias = .00016
+export const fixedBias = movingBias * (far - near) / (far + extension - near)
+
 // Two projections let the moving canopy use the exact current light
 // direction every frame while the stationary coast reuses a depth map.
 // At 20 m from the centre, 0.00028 rad displaces a point by at most
 // 5.6 mm (under half a 3072-map texel). Never slide a cached texture.
 export function sunShadows(world, u, compact) {
-  const key = new T.OrthographicCamera(-20, 20, 20, -20, 0.4, 79)
+  const key = new T.OrthographicCamera(-20, 20, 20, -20, near, far)
+  const terrainKey = new T.OrthographicCamera(-20, 20, 20, -20, near, far + extension)
   const target = new T.Vector3(0, 2, 6)
   const fixedCenter = target.clone(),
     fixedRight = new T.Vector3(),
@@ -56,13 +64,13 @@ export function sunShadows(world, u, compact) {
       for (const obj of objects) obj.material = obj.litMaterial
     }
   }
-  function draw(renderer, layer, buffer, visibility) {
+  function draw(renderer, camera, layer, buffer, visibility) {
     // All receivers finish fading two metres before the edge. Retain
     // a quarter metre for receiver bias and the widest comparison taps.
-    visibility.prepare(key, layer, layer === 3 ? 1.75 : 0)
-    key.layers.set(layer)
+    visibility.prepare(camera, layer, layer === 3 ? 1.75 : 0)
+    camera.layers.set(layer)
     renderer.setRenderTarget(buffer)
-    withCasters(() => renderer.render(world, key), lists[layer])
+    withCasters(() => renderer.render(world, camera), lists[layer])
   }
   return {
     passes,
@@ -100,12 +108,15 @@ export function sunShadows(world, u, compact) {
         fixedCenter.copy(target)
         fixedRight.copy(right)
         fixedUp.copy(up)
-        u.fixedVP.value.copy(u.lightVP.value)
-        draw(renderer, 1, fixed, visibility)
+        terrainKey.position.copy(key.position).addScaledVector(sun, extension)
+        terrainKey.quaternion.copy(key.quaternion)
+        terrainKey.updateMatrixWorld()
+        u.fixedVP.value.multiplyMatrices(terrainKey.projectionMatrix, terrainKey.matrixWorldInverse)
+        draw(renderer, terrainKey, 1, fixed, visibility)
         passes.static++
         cachedDirection.copy(u.sun.value)
       }
-      draw(renderer, 3, motion, visibility)
+      draw(renderer, key, 3, motion, visibility)
       passes.moving++
     },
     reset() {

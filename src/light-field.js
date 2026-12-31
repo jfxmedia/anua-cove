@@ -136,15 +136,17 @@ void main(){
   }
   // Integrate extinction in metres. Only residual humidity remains at noon.
   float thickness=1.-exp(-suspension*blanket*stepM*(.32+.16*humidity));
-  float beam=inside*garden*smoothstep(.18,1.5,alt)*(1.-smoothstep(6.,13.,alt));
-  if(beam==0. && thickness==0.)continue;
-  float light=1.;
-  if(inside>0.){
-   // Both maps are single-level. Divergent rays cannot use implicit LOD.
-   float stone=textureLod(shadowTex,stoneOrigin+along*stoneRay,0.);
-   light=mix(1.,min(stone,textureLod(movingTex,sampleP,0.)),inside);
+  float beam=garden*smoothstep(.18,1.5,alt)*(1.-smoothstep(6.,13.,alt));
+  // Outside the shared map footprint we know the amount of mist, but
+  // have no evidence of a clear path to the sun. Fade direct light out.
+  if(inside>0. && (beam>0. || thickness>0.)){
+   vec3 fixedP=stoneOrigin+along*stoneRay;
+   float terrain=textureLod(shadowTex,fixedP,0.);
+   if(terrain>0.){
+    float light=inside*min(terrain,textureLod(movingTex,sampleP,0.));
+    lit+=light*phase*(beam*shaft*stepM*.008+thickness*(1.95+.23*phase))*(1.-fog);
+   }
   }
-  lit+=light*phase*(beam*shaft*stepM*.008+thickness*(1.95+.23*phase))*(1.-fog);
   fog+=thickness*(1.-fog);
  }
  gl_FragColor=vec4(ao,sqrt(min(lit,1.)),fieldDepth(z),min(.72,fog));
@@ -159,8 +161,8 @@ uniform bool phoneEffects;
 
 // Resolve the four enclosing texels on phones. Use one contact gather
 // at their shared corner. Match each depth before interpolation, including
-// at clamped borders. A thin silhouette may miss all four samples: only
-// the atmospheric terms may then borrow light from a different depth.
+// at clamped borders. A foreground silhouette may borrow mist density,
+// but must never inherit a sunbeam from a longer ray behind it.
 vec3 gatherPhone(vec2 grid,float logDepth,bool contact,out float detail){
  vec2 cell=floor(grid-.5),f=grid-.5-cell;
  vec2 corner=(cell+1.)*lightPixel;
@@ -180,7 +182,7 @@ vec3 gatherPhone(vec2 grid,float logDepth,bool contact,out float detail){
    vec4 range=max(vec4(.025),1.-3.2*abs(dz));
    vec4 veil=spatial*range*range;
    vec4 paths=veil*clamp(1.+5.2*dz,.025,1.)/dot(veil,vec4(1.));
-   air=mix(vec2(dot(paths,light),dot(paths,fog)),air,smoothstep(0.,.09,total));
+   air=mix(vec2(0.,dot(paths,fog)),air,smoothstep(0.,.09,total));
  }
  detail=0.;
  if(contact)detail=dot(weights,textureGather(extraLight,corner,0).wzxy);
@@ -193,7 +195,7 @@ vec3 gatherLocal(vec2 uv,float logDepth,out float detail){
  vec2 grid=uv/lightPixel;
  vec2 origin=floor(grid)+.5;
  vec3 sum=vec3(0.);
- vec3 veil=vec3(0.);
+ vec2 veil=vec2(0.);
  detail=0.;
  // sunContact reaches 16 m. Beyond that encoded depth, allow half
  // an RGBA8 step and the full depth filter before skipping all nine
@@ -230,15 +232,15 @@ vec3 gatherLocal(vec2 uv,float logDepth,out float detail){
   // from those same taps, attenuating paths cut short by a near leaf.
   float sharedPath=clamp(1.+5.2*dz,.025,1.);
   float range=max(.025,1.-3.2*abs(dz));
-  veil+=vec3(q.ga*sharedPath,1.)*(spatial*range*range);
+  veil+=vec2(q.a*sharedPath,1.)*(spatial*range*range);
   sum+=w*q.rga;
   detail+=w*contacts[i/3][i%3];
   total+=w;
  }
  detail/=total;
  vec3 resolved=sum/total;
- // Keep the strict depth gate for occlusion and contact shadows.
- resolved.yz=mix(veil.xy/max(veil.z,.00001),resolved.yz,smoothstep(.0001,.09,total));
+ // Only diffuse mist can cross a depth discontinuity, as on phones.
+ resolved.yz=mix(vec2(0.,veil.x/max(veil.y,.00001)),resolved.yz,smoothstep(.0001,.09,total));
  return resolved;
 }
 `

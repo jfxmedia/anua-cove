@@ -14,7 +14,7 @@ import { trunk } from './collisions.js'
 import { epiphytes } from './epiphytes.js'
 import { thicket } from './thicket.js'
 import { sedges, floorDetails } from './understory.js'
-import { plantSize } from './fronds.js'
+import { connectedParts, plantSize } from './fronds.js'
 import { onTree } from './lianas.js'
 import { route, nearestTrail, originalNearestTrail } from './mountain.js'
 import { understoryPlant, understorySpecies, monstera, standVigor } from './trail-plants.js'
@@ -65,31 +65,54 @@ function treeSite(x, z, size, mature, growth) {
   return { near, ground, height, sx: scaleX * height, sz: scaleZ * height, cast, value }
 }
 
-function treeVariant(meshes, species, variant) {
+// Bend the scanned limbs around the measured fork. Apply the same bend
+// at each terminal socket, then rotate its whole leaf spray as a unit.
+// Warping every corner separately stretched the atlas across the fork.
+export function treeVariant(meshes, species, variant) {
   const source = species + '-lo'
   if (!variant) return source
   const name = species + '-growth-' + variant
   if (meshes[name]) return name
-  const model = meshes[source].clone(),
-    positions = model.attributes.position,
-    host = {
-      x: 0,
-      y: 0,
-      z: 0,
-      h: 1,
-      a: 0,
+  const model = meshes[source].clone()
+  const positions = model.attributes.position
+  const host = { x: 0, y: 0, z: 0, h: 1, a: 0 }
+  const target = new Vector3()
+  function bend({ x, y, z }) {
+    const fork = onTree(host, y)
+    const distance = Math.hypot(x - fork.x, z - fork.z)
+    const weight = smooth(0.036, 0.2, distance) * smooth(0.13, 0.46, y)
+    const angle = weight * (variant === 1 ? 0.56 : -0.47)
+    const scale = 1 + weight * (variant === 1 ? 0.13 : -0.18)
+    const c = Math.cos(angle), s = Math.sin(angle)
+    target.set(
+      scale * (x * c - z * s) + angle * 0.12,
+      y + angle * (x * 0.32 - 0.04),
+      scale * (z * c + x * s),
+    )
+    return angle
+  }
+  const v = new Vector3()
+  if (species === 'tree') {
+    for (let i = 0; i < positions.count; i++) {
+      bend(v.fromBufferAttribute(positions, i))
+      positions.setXYZ(i, target.x, target.y, target.z)
     }
-  for (let a = 0; a < positions.count; a++) {
-    const Q = positions.getX(a),
-      D = positions.getY(a),
-      P = positions.getZ(a),
-      c = onTree(host, D),
-      l = smooth(0.036, 0.2, Math.hypot(Q - c.x, P - c.z)) * smooth(0.13, 0.46, D),
-      U = l * (variant === 1 ? 0.56 : -0.47),
-      h = 1 + l * (variant === 1 ? 0.13 : -0.18),
-      g = h * (Q * Math.cos(U) - P * Math.sin(U)),
-      f = h * (P * Math.cos(U) + Q * Math.sin(U))
-    positions.setXYZ(a, g + U * 0.12, D + U * (Q * 0.32 - 0.04), f)
+  } else {
+    const up = new Vector3(0, 1, 0), socket = new Vector3(), hinge = new Vector3()
+    for (const spray of connectedParts(model)) {
+      // pachira() builds a square grid. The middle of the first row is
+      // a wood vertex and stays pinned, even on the spreading form.
+      const center = (Math.sqrt(spray.length) - 1) / 2
+      socket.fromBufferAttribute(positions, spray[center])
+      const angle = bend(socket)
+      const tip = v.fromBufferAttribute(positions, spray.at(-1 - center)).sub(socket)
+      hinge.set(tip.z, 0, -tip.x).normalize()
+      for (const i of spray) {
+        v.fromBufferAttribute(positions, i).sub(socket)
+          .applyAxisAngle(hinge, 0.24 * angle).applyAxisAngle(up, -angle).add(target)
+        positions.setXYZ(i, v.x, v.y, v.z)
+      }
+    }
   }
   model.computeVertexNormals()
   model.computeBoundingBox()

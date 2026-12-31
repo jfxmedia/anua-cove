@@ -39,6 +39,11 @@ test('shadow streams retain wind, contact and cutouts without fetching lighting 
 })
 
 test('opaque casters skip UVs while floor cutouts and animated hair keep theirs', () => {
+  for (const flags of [['GROUND', 'LOCAL_COLOR'], ['GROUND', 'LOCAL_COLOR', 'CLIFF'], ['HEADLAND']]) {
+    const slope = surface(flags.includes('HEADLAND') ? 'earth' : 'sand', flags)
+    assert.deepEqual(slope.attributes, ['position'])
+    assert.deepEqual(slope.textures, [])
+  }
   const trunk = surface('tree', ['LOCAL_COLOR', 'BARK'], instanced)
   assert.deepEqual(trunk.attributes, ['position', ...matrix])
   assert.deepEqual(names(trunk.uniforms), ['modelMatrix', 'viewMatrix', 'projectionMatrix'])

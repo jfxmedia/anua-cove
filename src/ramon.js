@@ -13,9 +13,12 @@ function ramonLeaves(variant) {
     colors = [],
     breeze = []
   for (let a = 0; a < 4 + variant; a++) {
+    // A rising leader and staggered side shoots. The two oldest sprays
+    // turn back into the crown to fill the hollow at the fork.
     const Q = Math.floor(4 * random()),
-      D = a * 2.4 + random() * 0.73,
-      P = a === 0 ? 1.2 : -0.23 + 1.2 * random(),
+      side = a % 2 ? 1 : -1,
+      D = side * Math.ceil(a / 2) * 0.99 + (random() - 0.5) * 0.44,
+      P = a === 0 ? 0.77 : -0.18 + 0.98 * random(),
       c = 1.63 * (random() - 0.5),
       l = 1.25 + 0.4 * random(),
       U = 0.48 + 0.19 * random(),
@@ -181,25 +184,20 @@ export function ramones(env, trees) {
           seams.push(W, W + Y)
         }
       },
-      spray = function (R, S) {
-        const Y = Math.floor(random() * 3),
-          J = 'ramon-' + Y
-        env.meshes[J] ??= ramonLeaves(Y)
-        const N = 0.88 + 0.27 * random(),
-          O = S * m * (0.8 + 0.37 * random())
+      spray = function (stem, light) {
+        const tip = stem.at(-1)
+        const branch = stem.at(-2)
+        const variant = Math.floor(random() * 3)
+        const name = 'ramon-' + variant
+        env.meshes[name] ??= ramonLeaves(variant)
+        const size = 0.88 + 0.27 * random()
+        const gain = light * m * (0.8 + 0.37 * random())
+        const dx = tip.x - branch.x, dz = tip.z - branch.z
+        const yaw = -Math.atan2(dz, dx) + 0.63 * (random() - 0.5)
+        const tilt = Math.atan2(tip.y - branch.y, Math.hypot(dx, dz))
         env.batch(
-          J,
-          material,
-          R.x,
-          R.y,
-          R.z,
-          N,
-          N,
-          N,
-          2 * Math.PI * random(),
-          [0.79 * O, O, 0.73 * O],
-          true,
-          false,
+          name, material, tip.x, tip.y, tip.z, size, size, size,
+          yaw, [0.79 * gain, gain, 0.73 * gain], true, false, 0.28 * tilt,
         )
       }
     const random = rng(
@@ -250,38 +248,47 @@ export function ramones(env, trees) {
       radii.map((R) => R * radius),
       18,
     )
-    spray(F.at(-1), 1)
-    for (let R = 0; R < rings; R++) {
-      const S = R / rings,
-        Y = F[7 + R],
-        J = p + 2.4 * R + random() * 0.47,
-        N = d * (0.14 + 0.068 * random()) * (1 - 0.42 * S ** 3),
-        O = d * (0.082 + random() * 0.092) * (1 - 0.53 * S),
-        K = radius * (0.44 - 0.26 * S),
-        V = [Y]
-      for (let W = 1; W <= 4; W++) {
-        const Z = W / 4,
-          X = J + (random() - 0.5) * 0.23
-        V.push(
-          new Vector3(
-            Y.x + Z * N * Math.cos(X),
-            Y.y + O * (0.67 * Z + 0.33 * Math.sqrt(Z)),
-            Y.z + Z * N * Math.sin(X),
-          ),
-        )
+    spray(F, 1)
+    // Ramón has ascending boughs under a rounded, sometimes spreading roof.
+    // Let older arms level out and the upper leaders carry on upwards.
+    // Keep the original ring count, growth draws and attachment points.
+    const broad = 0.5 + 0.5 * Math.sin(p * 3 + u * 0.17)
+    for (let i = 0; i < rings; i++) {
+      const rank = i / rings
+      const start = F[7 + i]
+      const bearing = p + 2.4 * i + random() * 0.47
+      const shoulder = 1 + 0.16 * broad * Math.sin(Math.PI * rank) - 0.55 * rank ** 3
+      const reach = d * (0.14 + 0.068 * random()) * shoulder
+      const rise = d * (0.082 + random() * 0.092) * (1 - 0.43 * rank)
+      const width = radius * (0.44 - 0.26 * rank)
+      const arm = [start]
+      let turn = 0
+      for (let j = 1; j <= 4; j++) {
+        const t = j / 4
+        // Integrate short changes in bearing so growth is continuous
+        // instead of displacing each ring by its entire distance to the trunk.
+        turn = 0.61 * turn + 0.32 * (random() - 0.5)
+        const a = bearing + turn
+        const y = t + (0.59 - 0.89 * rank) * t * (1 - t)
+        arm.push(new Vector3(
+          arm[j - 1].x + 0.25 * reach * Math.cos(a),
+          start.y + rise * y,
+          arm[j - 1].z + 0.25 * reach * Math.sin(a),
+        ))
       }
-      limb(V, [K, 0.8 * K, 0.56 * K, 0.37 * K, 0.014], 7)
-      spray(V[4], 0.86 + 0.14 * S)
-      for (let W = 1; W <= 3; W++) {
-        const Z = V[W],
-          X = J + ((R + W) % 2 ? -1 : 1) * (0.54 + random() * 0.92),
-          $ = d * (0.037 + 0.055 * random()),
-          _ = Math.min(d * (0.015 + random() * 0.099), ground + 0.951 * d - Z.y),
-          tt = new Vector3(Z.x + $ * Math.cos(X), Z.y + _, Z.z + $ * Math.sin(X)),
-          st = Z.clone().lerp(tt, 0.49)
-        st.y += 0.27 * (random() - 0.5)
-        limb([Z, st, tt], [0.38 * K, 0.24 * K, 0.009], 4)
-        spray(tt, 0.79 + 0.19 * S)
+      limb(arm, [width, 0.8 * width, 0.56 * width, 0.37 * width, 0.014], 7)
+      spray(arm, 0.86 + 0.14 * rank)
+      for (let j = 1; j <= 3; j++) {
+        const fork = arm[j]
+        const angle = bearing + ((i + j) % 2 ? -1 : 1) * (0.54 + random() * 0.92)
+        const span = d * (0.037 + 0.055 * random())
+        const lift = Math.min(d * (0.015 + random() * 0.099), ground + 0.951 * d - fork.y)
+        const tip = new Vector3(fork.x + span * Math.cos(angle), fork.y + lift, fork.z + span * Math.sin(angle))
+        const mid = fork.clone().lerp(tip, 0.49)
+        mid.y += Math.min(0.27, 0.6 * lift) * (random() - 0.5)
+        const branch = [fork, mid, tip]
+        limb(branch, [0.38 * width, 0.24 * width, 0.009], 4)
+        spray(branch, 0.79 + 0.19 * rank)
       }
     }
   }

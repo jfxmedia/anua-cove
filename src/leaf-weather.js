@@ -46,8 +46,13 @@ vec4 plantFinish(vec2 uv){
    else response=vec4(.41,.59,.96,.38);
   }
  #elif defined(EPIPHYTE)
-  if(uv.y<.5)response=vec4(.87,1.,.42,.84);
-  else if(uv.x>=.75)response=vec4(0.,.59,.20,.46);
+  // Upper row of herbarium.js, from the rhizome to the creek bank.
+  if(uv.y<.5){
+   if(uv.x<.25)response=vec4(.87,1.,.42,.84);        // mature resurrection fern
+   else if(uv.x<.5)response=vec4(.59,.92,.54,.68);  // emerging frond
+   else if(uv.x<.75)response=vec4(.82,.70,.92,.34); // maidenhair
+   else response=vec4(.72,1.,.24,.88);              // spikemoss
+  }else if(uv.x>=.75)response=vec4(0.,.59,.20,.46);
   else if(uv.x>=.5)response=uv.y<.75?vec4(.88,.97,.86,.65):vec4(.72,1.,.09,.80);
   else if(uv.x>=.25)response=vec4(.72,.93,.89,.67);
   else if(uv.x>=.125)response=vec4(.36,.83,.23,.54);
@@ -56,6 +61,49 @@ vec4 plantFinish(vec2 uv){
  #endif
  return response;
 }
+`
+
+// The banana, heliconia and ginger meshes wind along the rib first.
+// Their front faces point down. The epiphyte bed winds across the rib first.
+export const leafFacesGLSL = `
+ #if defined(MUSA) || defined(BLADE)
+  #ifdef MUSA
+   bool lowerBlade=gl_FrontFacing && coord.x<.5;
+  #else
+   bool lowerBlade=gl_FrontFacing && coord.y<.5;
+  #endif
+  if(lowerBlade){
+   // A pale bloom of wax on the lower surface. Retain the contrast of
+   // the thicker, less transmissive ribs and the scanned dry margins.
+   float bloom=smoothstep(.14,.87,tissue)*(1.-.55*wet);
+   base=mix(base,vec3(.76,1.08,.84)*base.g,.26*bloom);
+   rough=mix(rough,.63,.32*bloom);
+  }
+ #elif defined(EPIPHYTE)
+  if(coord.y<.5 && coord.x<.25){
+   // Use the existing amber rows on mature lobes. The raised sori are
+   // brown on the scaly underside, faint dimples on the upper face.
+   float sori=smoothstep(.70,.84,tex.r/max(.12,tex.g))*
+              smoothstep(.009,.027,abs(coord.x-.125));
+   if(gl_FrontFacing){
+    base*=mix(vec3(1.),vec3(.53,1.32,1.),sori);
+   }else{
+    base=mix(base,vec3(.83,1.04,.72)*base.g,.26);
+    base*=mix(vec3(1.),vec3(1.22,.53,.36),sori);
+    rough=mix(rough,.75,.39+.36*sori);
+    tissue*=1.-.52*sori;
+   }
+  }else if(coord.y>=.5 && coord.x>=.125 && coord.x<.25){
+   // Dry Tillandsia scales scatter silvery light. Wet scales reveal
+   // green tissue. Flowers also use this strip, with distinct tints.
+   float leaf=step(.85*max(tint.r,tint.b),tint.g);
+   float water=smoothstep(.12,.78,dew);
+   vec3 scales=vec3(.91,1.,.97)*dot(base,vec3(.23,.65,.12));
+   vec3 pigment=mix(base,scales,.53*(1.-water));
+   base=mix(base,pigment*mix(vec3(1.),vec3(.56,.92,.54),water),leaf);
+   rough=mix(rough,.78,.61*leaf*(1.-water));
+  }
+ #endif
 `
 
 export const leafWaterGLSL = `
