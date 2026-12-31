@@ -1,5 +1,6 @@
 import { clamp, rng } from './coast.js'
 import { grackleNote } from './grackle-voice.js'
+import { riverNote } from './river-calls.js'
 import { clips } from './sound-clips.js'
 
 // One context, one master. Mono sources use equal-power stereo panners.
@@ -119,7 +120,9 @@ export function soundMixer(ctx, sounds, now = () => ctx.currentTime) {
   // silence between sounds. Never allow playback to run into the next clip.
   function play(key, level, pitch, pan, cutoff, options = {}) {
     const { delay = 0, priority = 1, trim = 0, length = Infinity, point, wet = false } = options
-    const generated = typeof key === 'number' ? pockets[key] : calls[key]
+    // Cache the river phrases on first use, off the startup path.
+    const generated = typeof key === 'number' ? pockets[key]
+      : clips[key] ? null : (calls[key] ??= riverNote(ctx, key, rate))
     const buffer = generated ?? sounds.contacts
     if (!buffer || level < 0.003) return
     const offset = generated ? 0 : clips[key][0] / rate + trim

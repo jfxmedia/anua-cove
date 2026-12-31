@@ -45,7 +45,7 @@ function upperCreek(p, lower, power) {
 // The same interface drives the live context and the offline listening test.
 // Listener location follows the body through camera zoom. Immersion follows
 // the rendered eye, including the third-person boom crossing the surface.
-export function soundScene({ swash, water, colliders, camera, grackle }, p, bus, seed) {
+export function soundScene({ swash, water, colliders, camera, grackle, riverBirds }, p, bus, seed) {
   const random = rng(seed),
     last = {},
     rocks = barriers(colliders)
@@ -254,6 +254,20 @@ export function soundScene({ swash, water, colliders, camera, grackle }, p, bus,
         const v = source(x, z, y + 0.04, 0.08, 3, 11500, 1)
         bus.play('drop3', v.gain, 1.36, v.pan, v.hz, { priority: 0 })
       }
+    }
+    for (const b of riverBirds?.birds ?? []) {
+      const call = b.voice
+      if (!call || call.at <= lastScan || call.at > t || t - call.at >= 0.16) continue
+      const { x, y, z } = call.source
+      const tick = b.species === 'kingfisher'
+      const v = source(x, z, y, tick ? 0.29 : 0.38, tick ? 4 : 7, 13500, 1, 0, y - p.y)
+      if (v.gain) bus.play(call.kind, v.gain, call.pitch, v.pan, v.hz, { priority: 1, point: call.source })
+    }
+    const splash = riverBirds?.splash
+    if (splash && splash.at > lastScan && splash.at <= t && t - splash.at < 0.12) {
+      const { x, y, z, power } = splash
+      const v = source(x, z, y + 0.04, 0.066 + power * 0.52, 3, 11500, 1, 0, y - p.y)
+      if (v.gain) bus.play('drop3', v.gain, 1.5 - power, v.pan, v.hz, { priority: 0, point: splash })
     }
     const eye = camera.position
     const depth = swash.level(eye.x, eye.z, t) - eye.y

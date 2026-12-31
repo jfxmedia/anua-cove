@@ -268,6 +268,22 @@ try {
   await capture('beach')
   await page.evaluate(() => anua.frame(-1.06, -5.6, Math.PI + 0.24, 0.13, 4, 9.7))
   await capture('turn')
+  // Exercise the creek materials in view, including a moving fish batch
+  // during the first strike. Keep the seven optional preview poses intact.
+  const hunt = await page.evaluate(async () => {
+    const { view, player, renderer } = anua
+    const river = view.riverBirds
+    river.reset()
+    const frame = t => anua.frame(5.12, 6.67, 3.055, -0.296, t, 8.5)
+    frame(2.22)
+    for (let i = 1; i < 94; i++) river.step(2.22 + i / 30, player, 8.5)
+    frame(2.22 + 94 / 30)
+    await renderer.settle()
+    return [river.birds.length, river.fish.length, river.birds[0].events.hits, !!river.splash]
+  })
+  assert.deepEqual(hunt, [3, 15, 1, true])
+  assert.deepEqual(errors, [])
+  console.log('Creek hunt reached the water')
   await page.keyboard.press('v')
   await page.keyboard.down('w')
   const moved = await page.evaluate(() => {

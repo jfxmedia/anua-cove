@@ -143,6 +143,7 @@ async function main() {
     view.colliders,
     (...a) => {
       view.water.impact(...a)
+      view.riverBirds.disturb(a[0], a[1], a[3])
       sound.impact(...a)
     },
     (...a) => {
@@ -1202,6 +1203,7 @@ async function main() {
     ['creek', [7.77, 10.4, 0.39, -0.42, 12.1, 22]],
     ['grackles', [-3, 11, -1.695, -0.26, 2.22, 30]],
     ['sanderlings', [-2.3, 5.95, 0, -0.53, 2.22, 30]],
+    ['kingfisher', [5.12, 6.67, 3.055, -0.296, 2.22, 30]],
     ['outlet', [4.86, 1.82, -0.53, -0.46, 17.25, 28]],
     ['runoff', [-11.83, -1.56, -1.093, -0.745, 18.85, 42]],
     ['pools', [-2.65, 2.27, -0.46, -0.7, 21.04, 38]],

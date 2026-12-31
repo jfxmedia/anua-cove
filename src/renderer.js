@@ -1,5 +1,7 @@
 import { createShoreBird } from './grackle.js'
 import { createSanderlings } from './sanderlings.js'
+import { riverPerches } from './river-perches.js'
+import { createRiverBirds } from './river-birds.js'
 import { geometryContacts } from './geometry-contacts.js'
 import { ridgeTrees } from './ridge-trees.js'
 import { easternForest } from './eastern-forest.js'
@@ -134,6 +136,7 @@ export function createView(
   const updateFloor = trailFloor(world, env)
   const boat = moor(env, u)
   const contacts = geometryContacts(swash, world)
+  const perches = riverPerches(env)
   indexObstacles(colliders)
   const dome = skyDome(u)
   dome.layers.enable(2)
@@ -159,6 +162,7 @@ export function createView(
     diagnostic.get('birds'),
   )
   const sanderlings = createSanderlings(world, u, swash, grackle)
+  const riverBirds = createRiverBirds(world, u, perches, swash, grackle.habitat)
   const shadows = sunShadows(world, u, compact)
   const terrainBlocks = handheld && diagnostic.has('verify') &&
     diagnostic.get('terrainBlocks') === '1' && supportsTileBatches(renderer)
@@ -336,6 +340,7 @@ export function createView(
       water.step(time, player, contacts)
       grackle.step(time, player, hour)
       sanderlings.step(time, player)
+      riverBirds.step(time, player, hour)
     }
     const afterEffects = benchmark ? performance.now() : 0
     let show
@@ -606,6 +611,7 @@ export function createView(
     contacts.reset()
     grackle.reset()
     sanderlings.reset()
+    riverBirds.reset()
     grit.reset()
     marks.reset()
     brush.reset()
@@ -644,6 +650,7 @@ export function createView(
     avatar,
     grackle,
     sanderlings,
+    riverBirds,
     shadows,
     colliders,
     water,
