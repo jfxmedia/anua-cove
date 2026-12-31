@@ -42,8 +42,8 @@ def write(name, data, *, quality=91, coverage=False):
     print(name, path.stat().st_size, flush=True)
 
 
-def scan(folder, key):
-    item = SCANS[key]
+def scan(folder, key, catalog=SCANS):
+    item = catalog[key]
     path = folder / item['zip']
     if sha256(path.read_bytes()).hexdigest() != item['sha256']:
         raise ValueError(f'Unexpected archive for {key}')

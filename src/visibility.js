@@ -186,7 +186,7 @@ function diagonalBounds(position) {
     box.expandByPoint(point.fromBufferAttribute(position, i).applyMatrix4(diagonal))
   return box
 }
-function instances(mesh, batches, blockers) {
+function instances(mesh, batches, blockers, track) {
   const selection = batches?.register(mesh)
   const geo = mesh.geometry
   if (!geo.boundingBox) geo.computeBoundingBox()
@@ -211,6 +211,7 @@ function instances(mesh, batches, blockers) {
       // Soft plants retain the old swept box for the entire spring arc.
       if (!flags.SOFT) box.copy(clipped)
     }
+    track?.(box)
     // The stem and its crown use the planted origin for both LODs. The
     // selected box must contain that point even when only the upper leaves
     // are in the scan. The GPU selector receives this same conservative box.
@@ -805,7 +806,7 @@ const understory = new Set([
   'epiphyte',
 ])
 
-export function sceneryVisibility(world, light, multiDraw = false, batches = null, terrainBlocks = false, occlude = false, clusterLod = false) {
+export function sceneryVisibility(world, light, multiDraw = false, batches = null, terrainBlocks = false, occlude = false, clusterLod = false, plants = null) {
   const blockers = occlude && multiDraw && !terrainBlocks ? vegetationOcclusion() : null
   const jobs = [[], [], [], []],
     disposers = []
@@ -865,10 +866,12 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     if (refresh) viewVolume(reflection, mirror)
   }
   world.traverse((mesh) => {
-    if (!mesh.isMesh || mesh.isSkinnedMesh || mesh.userData.moving || !mesh.frustumCulled) return
+    if (!mesh.isMesh || mesh.isSkinnedMesh) return
+    const track = plants?.track(mesh)
+    if (mesh.userData.moving || !mesh.frustumCulled) return
     const flags = mesh.material.defines
     let job
-    if (mesh.isInstancedMesh && mesh.instanceColor) job = instances(mesh, batches, blockers)
+    if (mesh.isInstancedMesh && mesh.instanceColor) job = instances(mesh, batches, blockers, track)
     else if (lenses && (mesh.userData.homeGridSize || mesh.userData.headlandGridSize)) {
       const select = terrainClusters(mesh, mesh.userData.homeGridSize ?? mesh.userData.headlandGridSize)
       const ground = flags.GROUND && blockers?.ground(mesh, maxClusterStep)
@@ -881,8 +884,10 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       const index = tileIndex(
         mesh.geometry,
         mesh.userData.tileSize ?? (flags.HEADLAND ? 8 : flags.GROUND ? 2.6 : 1.85),
-        (b, indices, start, count) =>
-          motionBounds(b, flags, b, mesh.geometry.attributes, indices, start, count),
+        (b, indices, start, count) => {
+          track?.(b)
+          return motionBounds(b, flags, b, mesh.geometry.attributes, indices, start, count)
+        },
         multiDraw ? mesh : null,
         // Separate high and low fronds sharing a ground tile without
         // changing triangle order. Adjacent survivors still draw together.
@@ -958,6 +963,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       if (!g.boundingBox) g.computeBoundingBox()
       const box = motionBounds(g.boundingBox.clone(), flags, undefined, g.attributes, g.index.array, 0, g.index.count)
       mesh.frustumCulled = false
+      track?.(box)
       job = volume => { mesh.visible = volume.intersectsBox(box) }
     } else return
     // The far beach is behind the island. Do not submit its tiny shell,

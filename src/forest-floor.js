@@ -71,18 +71,20 @@ export function forestFloor(env, hosts) {
     // stalk below the first green pinnae on its existing atlas plate.
     const baseTint = low ? tint : [0.32 * tint[0], 0.16 * tint[1], 0.43 * tint[2]]
     for (let j = 0; j < n; j++) {
-      const l = scale * (low ? 0.103 + 0.094 * rand() : 0.23 + 0.18 * rand())
+      const l = scale * (low ? 0.103 + 0.094 * rand() : 0.321 + 0.215 * rand())
       leaf(
         root,
         kind,
         a + j * 2.39996,
         l,
-        l * (low ? 0.17 : 0.211),
-        0.82 + (0.63 * j) / n,
-        0.73 + 0.88 * rand(),
+        l * (low ? 0.17 : 0.166),
+        // Spikemoss creeps over the contour below the arching fern fans.
+        low ? 0.77 + 0.02 * j : 0.82 + (0.63 * j) / n,
+        low ? 0.78 + 0.14 * rand() : 0.73 + 0.88 * rand(),
         tint,
         {
           baseTint,
+          ground: low,
           steps: low ? 3 : 5,
           cols: low ? 1 : 2,
           twist: rand() * 1.25 - 0.64,

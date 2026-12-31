@@ -114,8 +114,9 @@ function instrument() {
     // block extents separately; no claim about driver copies or GPU residency.
     const [w, h, n = 1] = Array.isArray(size) ? size : [size.width, size.height ?? 1, size.depthOrArrayLayers ?? 1]
     const f = texture.format
-    const block = f.startsWith('bc7') || f.startsWith('astc-4x4') ? 16 : f.startsWith('etc2-rgb8') ? 8 : 0
-    const bytes = block ? Math.ceil(w / 4) * Math.ceil(h / 4) * n * block : w * h * n * ({ rgba32float: 16, r8unorm: 1, rg8unorm: 2, rgba16float: 8 }[f] || 4)
+    const edge = f.startsWith('astc-8x8') ? 8 : 4
+    const block = f.startsWith('bc7') || f.startsWith('astc-4x4') || edge === 8 ? 16 : f.startsWith('etc2-rgb8') ? 8 : 0
+    const bytes = block ? Math.ceil(w / edge) * Math.ceil(h / edge) * n * block : w * h * n * ({ rgba32float: 16, r8unorm: 1, rg8unorm: 2, rgba16float: 8 }[f] || 4)
     add('textureWrites')
     add('textureBytes', bytes)
   })

@@ -16,6 +16,7 @@ import { moor } from './marisol.js'
 import { indexObstacles } from './collisions.js'
 import { cliffRocks } from './cliff-rocks.js'
 import { prepareCove } from './startup.js'
+import { plantDetail } from './plant-detail.js'
 import { materialArrays } from './material-arrays.js'
 import { sceneryVisibility, supportsTileBatches, viewVolume } from './visibility.js'
 import { causticProjector } from './caustics.js'
@@ -184,6 +185,7 @@ export function createView(
   const terrainBlocks = handheld && diagnostic.has('verify') &&
     diagnostic.get('terrainBlocks') === '1' && supportsTileBatches(renderer)
   const clusterLod = !terrainBlocks && diagnostic.get('clusterLod') === '1' && supportsTileBatches(renderer)
+  const plants = plantDetail(renderer, loaded.tex, handheld, diagnostic)
   const visibility = sceneryVisibility(
     world,
     u.sun.value,
@@ -192,6 +194,7 @@ export function createView(
     terrainBlocks,
     handheld,
     clusterLod,
+    plants,
   )
   // Install after static visibility indexing so the moving chips keep their transforms.
   const grit = rockGrit(
@@ -454,6 +457,7 @@ export function createView(
     const terrainHeight = clusterLod ? Math.max(base.height, renderer.domElement.height) : base.height
     visibility.cameras(camera, mirrorCam, refresh, brush.active, anchor, effects !== effectScales.full, terrainHeight)
     updateFloor(anchor, visibility.floor)
+    plants?.update(camera.position, visibility.eye, renderer.domElement.height)
     // The world root is identity. Passes change draw lists and uniforms,
     // never transforms. The traveler already updated its contact chains.
     world.matrixWorldAutoUpdate = false
@@ -578,6 +582,7 @@ export function createView(
       m.dispose()
     })
     geometries.forEach((g) => g.dispose())
+    plants?.dispose()
     visibility.dispose()
     layers.dispose()
     u.twilightMap.value.dispose()
@@ -649,6 +654,7 @@ export function createView(
     get spatialUpscale() { return metering.spatial },
     seaProfile: activeSeaProfile,
     clusterLod,
+    get plantDetail() { return plants?.stats() },
     get terrainBlocks() { return terrainBlocks && effects !== effectScales.full },
     get gpuFoliage() { return !!renderer.instanceBatches?.gpuFoliage },
     get gpuFoliageDraws() { return renderer.info.render.gpuFoliageDraws ?? 0 },

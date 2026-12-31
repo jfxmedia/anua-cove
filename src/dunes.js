@@ -87,20 +87,25 @@ export function dunes(env, distant, beds = duneBeds) {
           I = H ? 4 : 2,
           k = m === 0 ? 3 : 4,
           z = H ? heightAt(v.x, v.z) : 0,
-          L = y * ([0.36, 0.54, 0.51][m] + (random() - 0.5) * 0.13),
+          L = y * ([0.334, 0.507, 0.479][m] + (random() - 0.5) * 0.08),
           G = (random() - 0.5) * (H ? 0.27 : 0.94),
           F = 0.23 + random() * 0.48,
           R = 0.68 + 0.36 * random()
         for (let S = 0; S <= k; S++) {
           const Y = S / k,
             J = Math.sqrt(Math.max(0.001, 4 * Y * (1 - Y))),
-            N = L * (H ? 0.035 + Math.sin(2.42 * Y) ** 0.7 * (0.65 + 0.58 * Y) : J)
+            // Sea grape has a heart-shaped base. Cocoplum keeps an
+            // elliptical blade, broadest just beyond the centre.
+            N = L * (H ? 0.035 + Math.sin(2.42 * Y) ** 0.7 * (0.65 + 0.58 * Y)
+              : m === 1 && !S ? 0.44 : m === 0 ? J * (0.86 + 0.24 * Y) : J)
           for (let O = 0; O <= I; O++) {
             const K = (2 * O) / I - 1,
-              V = H ? (0.2 * (1 - Math.abs(K)) ** 4 + 0.12 * K ** 4) * Y ** 4 : 0,
+              V = H ? (0.2 * (1 - Math.abs(K)) ** 4 + 0.12 * K ** 4) * Y ** 4
+                : m === 1 && !S ? 0.084 * Math.abs(K) : 0,
               W = y * (Y - V) * Math.cos(b - (F * Y) / 2),
               Z = N * K * Math.cos(G),
-              X = y * Y * Math.sin(b - (F * Y) / 2) + N * (K * Math.sin(G) + 0.18 * Math.abs(K)),
+              X = y * (H ? Y : Y - V) * Math.sin(b - (F * Y) / 2)
+                + N * (K * Math.sin(G) + 0.18 * Math.abs(K)),
               $ = new Vector3(
                 v.x + W * Math.cos(E) - Z * Math.sin(E),
                 v.y + X,
@@ -138,7 +143,7 @@ export function dunes(env, distant, beds = duneBeds) {
             k.z + 0.042 * Math.sin(z),
           )
         stem(k, L, 0.003, 0.002, true)
-        leaf(L, 2, z, 0.072 + 0.065 * random(), 0.26 + random() * 0.4, [0.91, 1.06, 0.88])
+        leaf(L, 2, z, 0.055 + 0.045 * random(), 0.26 + random() * 0.4, [0.91, 1.06, 0.88])
         E = k
       }
       stats.ipomoea++
@@ -158,10 +163,11 @@ export function dunes(env, distant, beds = duneBeds) {
       }
       for (let M = 0; M < (m ? 3 : 4); M++) {
         const H = b + M * 2.4,
+          // Spreading coastal cocoplum branches diverge close to the sand.
           I = (0.12 + random() * 0.23) * y,
           k = new Vector3(
             E.x + I * Math.cos(H),
-            E.y + y * (0.36 + random() * 0.3),
+            E.y + y * ((m ? 0.36 : 0.23) + random() * 0.3),
             E.z + I * Math.sin(H),
           )
         stem(E, k, y * 0.023, y * 0.012)
@@ -178,9 +184,11 @@ export function dunes(env, distant, beds = duneBeds) {
           stem(F, S, y * 0.009, 0.003)
           const Y = m ? 8 : 6
           for (let J = 1; J <= Y; J++) {
-            const N = F.clone().lerp(S, J / Y),
+            const node = J / Y,
+              N = F.clone().lerp(S, m ? node : 1 - (1 - node) ** 1.45),
               O = G + (J % 2 ? 1 : -1) * (0.6 + random() * 1.15),
-              K = (m ? 0.21 : 0.092) * (0.75 + random() * 0.56),
+              // Keep emerging leaves smaller on the youngest node.
+              K = (m ? 0.159 + 0.088 * random() : 0.05 + 0.032 * random()) * (J === Y ? 0.8 : 1),
               V = J === Y && random() < 0.35,
               W = m ? (V ? [2.69, 0.46, 0.38] : [1.27, 0.92, 0.77]) : [0.72, 0.88, 0.94]
             leaf(N, m ? 1 : 0, O, K, -0.2 + 0.86 * random() + (0.39 * J) / Y, W)

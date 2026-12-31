@@ -5,9 +5,10 @@ from PIL import Image
 
 
 def _resize(data, size):
-    if data.shape[:2] != (size, size):
+    shape = (size, size) if isinstance(size, int) else size
+    if data.shape[:2] != shape:
         image = Image.fromarray(data)
-        data = np.asarray(image.resize((size, size), Image.Resampling.LANCZOS))
+        data = np.asarray(image.resize(shape[::-1], Image.Resampling.LANCZOS))
     return data.astype(np.float32)
 
 
@@ -83,7 +84,7 @@ def _relief(source, size, center):
     return _bytes(np.dstack((127.5 * (normal + 1), 255 * height)))
 
 
-def render(target, source, original):
+def render(target, source, original, size=None):
     """Return (sRGB + roughness, GL normal + height) RGBA byte arrays."""
     if target in ("strata0", "strata1", "strata2", "strata3"):
         # biomeTap addresses the inner 992 texels of each 1024-wide patch.
@@ -101,7 +102,7 @@ def render(target, source, original):
         return out
     if target not in ("sand", "dune", "earth", "clay", "humus", "duff", "bark", "selva", "ficus"):
         raise ValueError(f"Not a tileable island material: {target}")
-    size = original[0].shape[0]
+    size = size or original[0].shape[0]
     center = 0.685 if target in ("selva", "ficus") else 0.52
     return _surface(source, original[0], size), _relief(source, size, center)
 

@@ -121,15 +121,18 @@ export function thicket(env, hosts, shoots, climbers = []) {
     const step = cols + 1
     // A short vascular connection joins the sinus to the shoot. The
     // climber blade curls down from that joint, with two rounded ears.
-    const petiole = heart ? 0.16 : 0
+    // P. hederaceum has a long free petiole. Allocate it from the
+    // original reach so the climbing shoot stays clear of the tread.
+    const petiole = heart ? min(0.5, max(0.38, 0.065 / length)) : 0
+    const jointLift = petiole * length * 0.38
     if (petiole) {
       const k = g.p.length / 3
       for (let end = 0; end <= 1; end++) {
         for (const sign of [-1, 1]) {
-          const side = sign * (0.0016 + length * 0.003)
+          const side = sign * min(0.005, 0.0024 + length * 0.006)
           p.set(
             start.x + end * c * length * petiole - side * s,
-            start.y + end * length * 0.083,
+            start.y + end * jointLift,
             start.z + end * s * length * petiole + side * c,
           )
           vertex(g, p, 0.25 + sign * 0.001, 0.021 + end * 0.12, color, 0.81 * tone, 0, axis)
@@ -140,8 +143,8 @@ export function thicket(env, hosts, shoots, climbers = []) {
     for (let i = 0; i <= sections; i++) {
       const t = (0.54 * i) / sections + 0.46 * (0.5 - 0.5 * cos((PI * i) / sections))
       const l = length * (petiole + (1 - petiole) * t)
-      const alt = start.y + rise * t + length * (petiole ? 0.083 : 0) * (1 - t) + arch * 4 * t * (1 - t)
-      const slope = (rise + arch * 4 * (1 - 2 * t)) / length
+      const alt = start.y + rise * t + jointLift * (1 - t) + arch * 4 * t * (1 - t)
+      const slope = (rise - jointLift + arch * 4 * (1 - 2 * t)) / (length * (1 - petiole))
       const upright = 1 / Math.sqrt(1 + slope * slope)
       const w =
         width *
@@ -210,23 +213,31 @@ export function thicket(env, hosts, shoots, climbers = []) {
     const tone = 0.74 + 0.72 * random()
     if (kind === 3) {
       stats.palms++
-      // The rigid core is the shared base of the six stalks. Their fans
-      // remain soft and keep using the existing brush hinges.
+      // Chamaedorea grows a single slender cane. Keep the wider collision
+      // envelope around the stiff leaf bases and the original root position.
       const radius = min(0.098, 0.033 + 0.031 * height)
       const stem = trunk(x, z, 0, 0, radius, y + min(0.94, height * 0.69), 'palm')
       stem.clearance = 0.115 + 0.14 * smooth(0.68, 1.46, height)
       env.colliders.push(stem)
+      // Taller palms add stem between leaf scars instead of growing
+      // metre-long leaflets. Keep the stationary cane in the woody batch.
+      const cane = min(2, max(0.076, height - min(0.51, height * 0.68)))
+      const top = root.clone()
+      top.y += cane
+      cord(ropes, [root, top], min(0.009, 0.004 + 0.004 * height), [0.93, 1.34, 0.61], null, 0.16)
       for (let i = 0; i < 6; i++) {
         const opening = i / 5,
-          len = height * (0.87 + random() * 0.36)
+          len = min(0.53, height * 0.68) * (0.88 + random() * 0.24)
+        const collar = top.clone()
+        collar.y -= min(0.115, cane * 0.36) * opening
         blade(
-          root,
-          pivot(root, 0.79),
+          collar,
+          pivot(collar, 0.79),
           a + turn * i,
-          len * (0.32 + 0.49 * opening),
-          len * (0.191 + 0.077 * random()),
-          len * (1.1 - 0.86 * opening),
-          len * (0.13 + 0.16 * opening),
+          len * (0.36 + 0.55 * opening),
+          len * (0.22 + 0.07 * random()),
+          len * (0.94 - 1.04 * opening),
+          len * (0.09 + 0.15 * opening),
           3,
           tone * (1.2 - 0.53 * opening),
         )
@@ -236,6 +247,9 @@ export function thicket(env, hosts, shoots, climbers = []) {
     const small = height < 0.44
     if (small) stats.seedlings++
     else stats.saplings++
+    // Ginger shoots carry narrow leaves in two ranks. Keep a longer
+    // blade and spiral arrangement for the broad woodland shoots.
+    if (kind === 0) height = min(height, 2)
     const axis = pivot(root, small ? 1.16 : 0.73)
     const nodes = [root]
     const lean = 0.11 + 0.22 * random()
@@ -256,13 +270,14 @@ export function thicket(env, hosts, shoots, climbers = []) {
       const f = i / (count - 1),
         t = small ? 0 : 1.02 + f * 1.98
       const node = small ? root : nodes[Math.floor(t)].clone().lerp(nodes[Math.ceil(t)], t % 1)
-      const len = (small ? height : min(0.74, height * 0.58)) * (0.75 + 0.44 * random()) * (1 - 0.36 * f)
-      const w = len * (kind === 0 ? 0.13 + 0.08 * random() : 0.19 + 0.09 * random())
+      const size = (small ? height : min(kind === 0 ? 0.37 : 0.74, height * 0.58))
+      const len = size * (0.75 + 0.44 * random()) * (1 - 0.36 * f)
+      const w = kind === 0 ? min(0.041, len * (0.083 + 0.048 * random())) : len * (0.19 + 0.09 * random())
       const up = small ? height * (0.18 + 0.94 * f) : len * (-0.53 + 0.88 * f)
       blade(
         node,
         axis,
-        a + (kind === 0 ? PI + 0.061 : turn) * i + random() * 0.46,
+        a + (kind === 0 ? PI * i + 0.23 * (random() - 0.5) : turn * i + random() * 0.46),
         len,
         w,
         up,

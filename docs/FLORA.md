@@ -32,6 +32,30 @@ The spreading and upright Pachira variants bend the wood first. Each leaf cluste
 
 Look under a [mature resurrection fern](https://plants.ces.ncsu.edu/plants/pleopeltis-michauxiana/) for brown spore clusters. The shader estimates their position from amber markings in the existing texture. The [absorbent scales of air plants](https://plants.ces.ncsu.edu/plants/tillandsia/) inspired the silver dry finish and greener wet tissue. Emerging ferns, maidenhair and spikemoss have separate responses to moisture. The undersides of banana and heliconia blades have a pale waxy bloom. Green banana peels use an opaque strip of the existing sheath texture with darker flower ends.
 
+## Current island survey
+
+Run `node tools/forest-survey.mjs` on the planted world. Within the survey mask there are 4,840 tree origins and 22,715 understory origins. Off the paths, trees occupy 82.7% of the 8 m cells, understory 82.2% and ground cover 90.9%. Each measure counts cells containing roots. A crown can overhang the next cell. The survey includes 114,285 foliage hinges. Placements and contact geometry come from the same seed on both profiles.
+
+| Plant | Scale, attachment and density in the model |
+| --- | --- |
+| [Pachira](https://www.nparks.gov.sg/florafaunaweb/flora/3/0/3045) | The eastern planting includes 4,400 stems with a median nominal height of 13.4 m. Five or seven leaflets open out from each junction. Fresh shoots fold inward. The longest sprays are shorter, with some overscale groups retained on tall crowns to maintain coverage. |
+| [Ramón](https://peim-arbolado.semaqroo.gob.mx/catalogo/oox/) | 43 mature eastern stems, about 18–26 m. Secondary branches follow the bend of the supporting wood, with 33–41 terminal groups. |
+| [Strangler fig](https://www.efloras.org/florataxon.aspx?flora_id=1&taxon_id=233500647) | Nine alternating blades per twig, each about 7–15 cm long on a short petiole. The last leaf is still expanding. |
+| [Trumpet tree](https://biblioteca.semarnat.gob.mx/janium/Documentos/Ciga/libros2018/CD006090.pdf#page=34) | 16 ridge trees, 2.35–7.7 m. Seven to ten nine-lobed leaves fan out at each tip. Median blade span is 39 cm. |
+| [Gumbo limbo](https://www.sev.gob.mx/servicios/publicaciones/colec_veracruzsigloXXI/ArbolesVeracruz100especies.pdf#page=25) | 12 trees, 4.3–7.6 m. Forks emerge at staggered nodes. Mature 20–30 cm leaves have nine leaflets, the shorter new ones seven. |
+| [Sea grape](https://www.nparks.gov.sg/florafaunaweb/flora/2/8/2817) | 20 ridge shrubs, 1.1–2.8 m. Round blades extend behind the stalk and are 16% shorter at exposed sites. |
+| [Parlor palm](https://www.rhs.org.uk/plants/29185/chamaedorea-elegans/details) | A slender cane up to about 2 m supports six independently hinged fronds around 50–65 cm long. Coconut palms, lilies and orchids retain the dimensions and counts above. |
+| [Banana](https://plants.ces.ncsu.edu/plants/musa-acuminata/common-name/banana-plant/) | 31 mats. The 1.4–3.9 m mother stems have 9–10 green blades with uneven shoulders. The hands of each bunch attach along the curved stalk. |
+| [Ginger](https://apps.lucidcentral.org/rainforest/pdf/entities/zingiber_zerumbet.pdf) and heliconia | Ginger bears six or nine narrow blades in two ranks, with ten on the rosette form. Seven broader blades open on taller heliconia shoots. |
+| [Monstera](https://plants.ces.ncsu.edu/plants/monstera-deliciosa/) and heartleaf climbers | Five to ten blades per Monstera vine. Juvenile blades are smaller than the split adult panels. Heartleaf blades extend away from the vine on free stalks. |
+| Taro and [quequeste](https://powo.science.kew.org/taxon/urn%3Alsid%3Aipni.org%3Anames%3A89369-1/general-information) | Seven broad taro blades attach inside the blade. Four to seven arrow-shaped leaves with open basal notches distinguish quequeste. |
+| Anthurium, [Goeppertia](https://plants.ces.ncsu.edu/plants/goeppertia-orbifolia/) and ground fern | Retain 8, 9 and 20 independent blades respectively. Their growth curves level out separately so large clumps keep their proportions. |
+| [Air plants](https://powo.science.kew.org/taxon/urn%3Alsid%3Aipni.org%3Anames%3A286128-2/general-information) and [Guzmania](https://hortflora.rbg.vic.gov.au/taxon/adae2160-5340-11e7-b82b-005056b0018f) | Thirteen narrow blades emerge from overlapping sheaths on air plants. The tank bromeliad uses 21 wider straps that overlap at the base. |
+| [Peperomia](https://powo.science.kew.org/taxon/urn%3Alsid%3Aipni.org%3Anames%3A189588-2/general-information) and resurrection fern | Small alternate leaves at 6–13 nodes on branching runners. Resurrection fern mats carry fronds up to about 30 cm. |
+| [Maidenhair](https://www.worldfloraonline.org/taxon/wfo-0001109474) and [spikemoss](https://pza.sanbi.org/selaginella-kraussiana) | Seven open fronds on long bare stems, compared with five creeping shoots within 10 cm of the soil. |
+| Cocoplum and [morning glory](https://www.nparks.gov.sg/florafaunaweb/flora/1/4/1431) | Cocoplum has 72 close-set leaves around 4–8 cm long. The runner bears two-lobed blades up to 10 cm long. |
+| [Sedge](https://www.efloras.org/florataxon.aspx?flora_id=1&taxon_id=242357682) and grass | Narrow sedge blades stay below 2 cm wide. Grass tufts retain 16–26 finer blades. |
+
 ## Original plant survey
 
 The field counts below are from the earlier full planted scene. Counts of meshes differ because the renderer shares geometry across instances and culls groups by cell.
@@ -111,7 +135,31 @@ node tools/pack-foliage.mjs
 
 Append material names such as `frond pachira` or `sand` to the Python command for a partial bake. Repack changed mobile colours with `node tools/pack-foliage.mjs frond parlor` or omit names for all five. Use `node --test tests/megascans.test.mjs tests/relief.test.mjs tests/leaf-materials.test.mjs tests/foliage-textures.test.mjs` to check the outputs.
 
-On handhelds with ASTC enabled, the non-Full profiles can use native ASTC 4×4 for coconut, parlor, Pachira, banana and epiphyte colour with opacity. Material maps keep the same precision across profiles. Full, desktop and fallback foliage use the original WebPs at the same dimensions. With all mip levels the 15 foliage pairs occupy about 375 MiB in the compressed layout and 503 MiB in RGBA8. Their file sizes total 41.4 MiB and 22.6 MiB respectively. These are format calculations excluding allocation overhead, other assets and render targets. Check loaded formats in the walk summary on the device.
+### Close detail and transfer size
+
+The [4K sources](../tools/megascans/scans-4k.json) contain the ZIP filenames, Fab IDs and checksums for the higher-resolution leaves and bark. Download them alongside the original sets. The [detail bake](../tools/megascans/detail.py) uses the original UVs and registers high-frequency scan data to the palette and opacity at `be3ea01`. Both source commits must be available locally. Run these after the original bake and before rebuilding the light fields.
+
+```sh
+.build/scans/bin/python tools/megascans/detail.py originals/megascans .build/leaves
+.build/scans/bin/python tools/megascans/pack-detail.py .build/leaves
+.build/scans/bin/python tools/megascans/pack-detail.py .build/leaves --startup
+node tools/pack-foliage.mjs
+```
+
+Each atlas keeps its original aspect ratio. Coconut is already 4096². The other 14 plant and three bark pairs have a 4096-pixel long edge up close. The 34 optional files total 80.05 MiB. The atlas holds registered scan patches on the original silhouettes. Individual leaves occupy only part of it. Normal gradients incorporate bump where available. Dry roughness and transmission share the companion map. Bark uses that space for relief.
+
+[The encoder](../tools/megascans/pack-detail.py) selects WebP quality for each texture by comparing 36 native crops against a high-quality encode. It checks colour, normal slopes, finish and alpha separately. Cutout alpha and every startup alpha channel survive WebP encoding exactly. For bark detail only, height and roughness in alpha are rounded within 2/255. Startup files stay unchanged if re-encoding exceeds the error threshold or saves less than 8%.
+
+| Transfer for 18 startup pairs | Before | Current |
+| --- | ---: | ---: |
+| WebP | 25.89 MiB | 17.44 MiB |
+| Five ASTC colours and remaining WebPs | 44.74 MiB | 23.70 MiB |
+
+On supported handhelds outside Full, coconut, banana and epiphyte use ASTC 8×8. Pachira and parlor keep ASTC 4×4 for fine leaflet coverage. Compared with the straight-alpha source mips at threshold 100/255, intersection over union is at least 99.7% at full size and 97% four levels down. This measures cutouts only. Format sizes exclude allocation overhead, other game assets and render targets.
+
+[Plant detail](../src/plant-detail.js) looks up nearby plants before the wind margin is added to the culling bounds. It loads one pair at a time and swaps the two bindings together after upload. Moving away, a failed request or an allocation error leaves the base maps available. The same textures feed the eye, reflections and shadows. No extra shader slots are needed.
+
+A 4096² RGBA8 pair with mips costs about 171 MiB resident even when the download is small. Handhelds reserve **up to** 512 MiB for extra pairs, enough for three square pairs. Desktop has no separate cache cap. Either profile can use `?plantMiB=0` for a base comparison or `?plantMiB=1024` for a larger cache. Inspect `anua.view.plantDetail` for loaded maps, pending work, estimated MiB, failures and memory pressure. These figures do not measure total device memory.
 
 After changes to shape, position or opacity, rebuild **both** sky fields using [the island commands](ISLAND.md) and the [local shelter field](CANOPY.md#rebuilding-the-assets). The light fields are baked offline using Embree. Chrome needs no native installation.
 

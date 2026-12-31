@@ -67,23 +67,30 @@ export function bananas(env) {
     const c = cos(a),
       s = sin(a)
     const at = (d, h) => new V(x + c * d * size, y + h * size, z + s * d * size)
+    const stalk = (t) => at(0.68 * sin(t * 1.67), 0.32 * sin(PI * t) - 1.26 * t * t)
     tube(
-      (t) => at(0.68 * sin(t * 1.67), 0.32 * sin(PI * t) - 1.26 * t * t),
+      stalk,
       (t) => size * (0.038 - 0.023 * t),
       [0.93, 1, 0.58],
       14,
       7,
     )
     for (let tier = 0; tier < 5; tier++) {
+      // Attach each hand directly to the rendered stalk segment. Two
+      // staggered rows emerge together and curve back toward the light.
+      const station = 9.8 + 0.63 * tier
+      const j = Math.floor(station)
+      const base = stalk(j / 14).lerp(stalk((j + 1) / 14), station - j)
       for (let i = 0; i < 10; i++) {
         const az = (i * PI) / 5 + tier * 0.31
-        const base = at(0.66 - 0.022 * (4 - tier), -0.37 - 0.119 * tier)
+        const row = i % 2
+        const reach = size * (1.02 - 0.057 * tier + 0.09 * row)
         tube(
           (t) => {
-            const d = size * (0.046 + 0.15 * sin(1.52 * t))
+            const d = size * 0.009 + reach * 0.177 * sin(1.52 * t)
             return new V(
               base.x + d * cos(az),
-              base.y + size * (0.19 * t * t - 0.04 * t),
+              base.y + size * 0.014 * row + reach * (0.19 * t * t - 0.055 * t),
               base.z + d * sin(az),
             )
           },
@@ -95,8 +102,9 @@ export function bananas(env) {
         )
       }
     }
+    const bud = stalk(1)
     tube(
-      (t) => at(0.68, -1.14 - 0.29 * t),
+      (t) => new V(bud.x, bud.y + size * (0.061 - 0.29 * t), bud.z),
       (t) => size * (0.006 + 0.08 * sin(PI * t) ** 0.65 * (1.38 - t)),
       [1.22, 0.075, 0.41],
       9,
@@ -188,9 +196,11 @@ export function bananas(env) {
         }
         const v = max(0, (t - 0.16) / 0.84)
         const rib = width * (0.013 + 0.073 * (1 - t) ** 2)
+        // An expanded banana leaf has a prolonged parallel-sided body
+        // and a short, blunt apex. A dried blade curls inward instead.
         const half = rolled
           ? rib * (1.4 + 4.1 * t)
-          : rib + width * sin(PI * v ** 0.91) ** 0.39 * smooth(0, 0.14, v)
+          : rib + width * sin(PI * v ** 0.91) ** (spent ? 0.39 : 0.25) * smooth(0, 0.14, v)
         // A mature blade splits inward along a lateral vein. Duplicate
         // just this row so adjacent panels can separate, sharing the rib.
         const split =
@@ -201,9 +211,11 @@ export function bananas(env) {
             const b = (2 * k) / cols - 1
             const flap = split ? smooth(0.14 + 0.27 * (1 - f), 1, rim * b) : 0
             const pleat = sin(24 * t + az + 1.4 * b)
+            // Unequal basal lobes clasp the petiole on opposite sides.
+            const baseLobe = 1 + flip * b * 0.19 * (1 - smooth(0.05, 0.34, v))
             const across = rolled
               ? half * sin(2.65 * b)
-              : b * half * (spent ? 0.31 + 0.18 * pleat : 1 + 0.043 * pleat - 0.08 * flap * bank)
+              : b * half * (spent ? 0.31 + 0.18 * pleat : baseLobe + 0.043 * pleat - 0.08 * flap * bank)
             const fold = rolled
               ? half * (1 - cos(2.65 * b))
               : half *

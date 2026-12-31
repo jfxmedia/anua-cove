@@ -401,6 +401,14 @@ try {
   for (const i of [0, 1]) assert(dawn[i] > dusk[i] && dusk[i] > noon[i] + .1)
   assert.deepEqual(errors, [])
   console.log('Forest leaf water and mist at dawn, noon and dusk', forestCycle.slice(0, 3))
+  await page.waitForFunction(() => {
+    const detail = anua.view.plantDetail
+    return detail.loaded.length > 0 || detail.failures > 0
+  })
+  const detail = await page.evaluate(() => anua.view.plantDetail)
+  assert.equal(detail.failures, 0, JSON.stringify(detail))
+  assert(detail.loaded.length && (!touch || detail.MiB <= 512))
+  console.log('Close forest textures', detail.loaded, detail.MiB, 'MiB')
   assert.match(await page.locator('#internal').textContent(), touch ? /214 × 322/ : /322 × 193/)
   const timer = await page.evaluate(async (mobile) => {
     const { renderer, view, player, t, hour } = anua

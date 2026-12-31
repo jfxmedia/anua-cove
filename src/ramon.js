@@ -26,10 +26,14 @@ function ramonLeaves(variant) {
       g = 0.88 + 0.24 * random()
     for (let f = 0; f <= 2; f++) {
       const u = f / 2
+      // The lateral branchlets bend away from the leader, with the
+      // exposed ends relaxing into a flatter fan.
+      const sweep = a === 0 ? 0 : side * 0.17 * l * u * u
+      const roll = c * (1 - 0.59 * u)
       for (let w = -1; w <= 1; w++) {
         const d = w * U * (0.85 + 0.15 * u),
-          p = d * Math.cos(c),
-          B = d * Math.sin(c) - 0.12 * w * w,
+          p = d * Math.cos(roll) + sweep,
+          B = d * Math.sin(roll) - (0.06 + 0.12 * u) * w * w,
           x = u * l * Math.cos(P) - B * Math.sin(P),
           C = u * l * (Math.sin(P) - u * h) + B * Math.cos(P),
           v = positions.length / 3
@@ -190,7 +194,9 @@ export function ramones(env, trees) {
         const variant = Math.floor(random() * 3)
         const name = 'ramon-' + variant
         env.meshes[name] ??= ramonLeaves(variant)
-        const size = 0.88 + 0.27 * random()
+        // Adult crown tips reach deeper into gaps. Shorter understory
+        // trees retain more compact sprays.
+        const size = (0.88 + 0.27 * random()) * (0.9 + 0.1 * smooth(13, 20, d))
         const gain = light * m * (0.8 + 0.37 * random())
         const dx = tip.x - branch.x, dz = tip.z - branch.z
         const yaw = -Math.atan2(dz, dx) + 0.63 * (random() - 0.5)
@@ -280,11 +286,17 @@ export function ramones(env, trees) {
       spray(arm, 0.86 + 0.14 * rank)
       for (let j = 1; j <= 3; j++) {
         const fork = arm[j]
-        const angle = bearing + ((i + j) % 2 ? -1 : 1) * (0.54 + random() * 0.92)
+        // Open each fork from the local bough direction. The last
+        // branchlet turns less sharply towards its parent's tip.
+        const side = (i + j) % 2 ? -1 : 1
+        const tangent = Math.atan2(arm[j + 1].z - arm[j - 1].z, arm[j + 1].x - arm[j - 1].x)
+        const angle = tangent + side * (0.54 + random() * 0.92) * (1.2 - 0.1 * j)
         const span = d * (0.037 + 0.055 * random())
         const lift = Math.min(d * (0.015 + random() * 0.099), ground + 0.951 * d - fork.y)
         const tip = new Vector3(fork.x + span * Math.cos(angle), fork.y + lift, fork.z + span * Math.sin(angle))
         const mid = fork.clone().lerp(tip, 0.49)
+        mid.x -= Math.sin(angle) * span * side * 0.085
+        mid.z += Math.cos(angle) * span * side * 0.085
         mid.y += Math.min(0.27, 0.6 * lift) * (random() - 0.5)
         const branch = [fork, mid, tip]
         limb(branch, [0.38 * width, 0.24 * width, 0.009], 4)

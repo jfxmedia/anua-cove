@@ -80,8 +80,14 @@ export function foliageBed(env) {
       normal.set(-cos(a) * sin(b), cos(b), -sin(a) * sin(b))
       const rot = roll + twist * t
       const sample = i === Math.ceil(steps * 0.56) || i === steps
-      if (blade && sample)
-        brush.sample(blade, center.x, center.y, center.z, min(0.067, 0.011 + 0.73 * w))
+      if (blade && sample) {
+        const y = center.y + (ground ? land(center.x, center.z) - rootGround : 0)
+        brush.sample(blade, center.x, y, center.z, min(0.067, 0.011 + 0.73 * w))
+      }
+      // Adiantum has a long bare stipe. The pinnae start at 19% of
+      // the drawing, but halfway along the physical frond.
+      const maiden = plate === 'maidenhair'
+      const v = maiden ? (t < 0.5 ? t * 0.38 : 0.19 + (t - 0.5) * 1.62) : t
       for (let j = 0; j <= cols; j++) {
         const u = (2 * j) / cols - 1
         point
@@ -93,7 +99,7 @@ export function foliageBed(env) {
           point,
           plate,
           j / cols,
-          t,
+          v,
           i === 0 ? baseTint : tint,
           0.61 + 0.49 * t + 0.07 * u,
           axis,
