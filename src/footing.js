@@ -74,9 +74,11 @@ export function footholds(world, bed = land) {
 
 // The reference point is 62 mm forward of the ankle, between heel and ball.
 // Fit a bounded plane, then raise it to support the highest sample. Cache
-// world-space contacts, including their angle, throughout the stance.
-export function seat(out, height, x, z, heading) {
-  if (out.x === x && out.z === z && out.heading === heading) return out
+// world-space contacts, including their angle, throughout the stance at
+// the caller. The reference plane can change at fixed XZ/heading when a
+// climb, vault or fall hands a foot over to a different support.
+export function seat(out, height, x, z, heading, reusePlane = false) {
+  if (reusePlane && out.x === x && out.z === z && out.heading === heading) return out
   const c = Math.cos(heading),
     s = Math.sin(heading)
   const heel = height(x + 0.12 * s, z + 0.12 * c),

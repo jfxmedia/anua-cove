@@ -185,8 +185,8 @@ test('temporal resources switch at native size and reject stale input after cuts
   const base = new WebGLRenderTarget(100, 84),
     composite = new WebGLRenderTarget(100, 84)
   base.depthTexture = new DepthTexture(100, 84)
-  const hull = new Object3D(),
-    stone = new Object3D(),
+  const hull = new Mesh(),
+    stone = new Mesh(),
     copy = new Object3D()
   const effect = reconstruction(device, images, pending, base, composite, hull, stone, () => {})
   const camera = new PerspectiveCamera(65, 100 / 84, 0.035, 425)
@@ -313,6 +313,19 @@ test('temporal resources switch at native size and reject stale input after cuts
   assert.equal(effect.active, true)
   assert.equal(effect.tracking, true)
   assert.equal(images.target(base).motionTags(leaf), 5)
+  const skin = new Mesh(), bird = new Mesh(), branch = new Mesh()
+  skin.isSkinnedMesh = true
+  skin.material.defines = { TRAVELER: 1 }
+  bird.userData.moving = branch.userData.movingBranch = true
+  hull.userData.moving = stone.userData.moving = true
+  const classify = images.target(base).motionTags
+  for (const mesh of [skin, bird, branch]) {
+    assert.equal(classify(mesh), 16)
+    assert.equal(classify(mesh) & 15, 0) // Do not introduce a new fitted spatial class.
+  }
+  assert.equal(classify(hull), 2)
+  assert.equal(classify(stone), 3)
+  assert.equal(classify(new Mesh()), 0)
   assert.equal(images.target(composite).motionTags(sea), 6)
   assert.equal(images.target(composite).motionTags(copy), 0)
   assert.equal(images.target(composite).depth.depthStoreOp, 'store')
@@ -334,6 +347,7 @@ test('temporal resources switch at native size and reject stale input after cuts
   aa(null)
   leaf.material.transparent = false
   assert.equal(images.target(base).motionTags(leaf), 0)
+  assert.equal(images.target(base).motionTags(skin), 0)
   assert.equal(waterDepth.destroyed, true)
   assert.equal(images.target(composite).depth.depthStoreOp, 'discard')
   assert.equal(images.target(composite).stencil, undefined)

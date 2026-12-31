@@ -342,6 +342,52 @@ test('Jump lowers onto both hands under the current ring, and the next Jump open
   }
 })
 
+test('a vertical let-go plants the real skinned rig without reusing the suspended height', () => {
+  for (const [index, o] of env.colliders.entries()) {
+    for (const hz of [30, 60, 144]) {
+      for (const swingRelease of [false, true]) {
+        const p = approach(o, index === 1 ? Math.PI : 0)
+        const rig = traveler(new T.Scene(), { material: () => new T.MeshBasicMaterial() },
+          { traveler: model }, { soles: { value: new T.Vector4() } })
+        const joints = ['Hips', 'FootL', 'FootR', 'ToeL', 'ToeR'].map(name => rig.actor.getObjectByName(name))
+        let t = 0
+        const frame = input => {
+          p.move(input, 1 / hz, t += 1 / hz)
+          // Exercise the normal simulation/visibility handoff with the
+          // loaded player GLB, rather than sampling only Walker's eye.
+          rig.contactPose(p, t)
+          rig.update(p, t, true)
+          return joints.map(j => j.getWorldPosition(new T.Vector3()))
+        }
+        frame(idle)
+        assert(p.jump(t))
+        for (let i = 0; i < hz * (0.68 + 1.9 * p.climb.period); i++) frame(up)
+        assert(p.jump(t))
+        const swing = p.climb.hang.duration
+        for (let i = 0; i < hz * (swingRelease ? 0.5 * swing + 0.03 : swing + 0.72); i++) frame(idle)
+        assert(p.jump(t) && p.airborne)
+        let previous, landed = false
+        for (let i = 0; i < 2 * hz; i++) {
+          const points = frame(idle)
+          if (!p.airborne && previous) {
+            for (let j = 0; j < joints.length; j++) {
+              // A fresh support must not snap the whole rig upwards by
+              // the former hang height on impact or during recovery.
+              assert(points[j].y - previous[j].y < 4.5 / hz,
+                `${joints[j].name} jumped on landing: palm ${index}, ${hz}Hz, swing=${swingRelease}`)
+            }
+            landed = true
+          }
+          previous = points
+        }
+        assert(landed && !p.airborne && !p.climb)
+        assert(Math.abs(previous[0].y - standingHeight(p) - 0.92) < 0.1)
+        rig.dispose()
+      }
+    }
+  }
+})
+
 test('low and rapid releases clear the trunk padding and allow walking away', () => {
   for (const o of [straightTree(), ...env.colliders]) {
     for (const delay of [0.02, 2]) {

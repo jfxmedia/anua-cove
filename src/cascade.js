@@ -3,7 +3,7 @@ import { cascadeFluid, slide } from './cascade-fluid.js'
 import { churn, drain, sheetFroth } from './cascade-froth.js'
 import { falls, discharge, creekAt, pool } from './jungle-creek.js'
 import { ledgeBack, ledgeFront, ledgeHeight, sprayHitsRock } from './falls-rock.js'
-import { advect, divert, firstContact, insideBody, receiver, sweepBodies, sweptBounds } from './cascade-contact.js'
+import { advect, divert, firstContact, insideBody, poolContact, receiver, sweepBodies, sweptBounds } from './cascade-contact.js'
 import { rng, land } from './coast.js'
 import { maxFrameSeconds } from './day.js'
 
@@ -449,7 +449,12 @@ export function cascadeFlow(seed = 413993) {
       trajectory(from, p, age - dt)
       if (!run) trajectory(to, p, age)
     }
-    const hit = firstContact(from, s ?? to, obstacles, p.radius, bounds)
+    let hit = bounds && firstContact(from, s ?? to, obstacles, p.radius, bounds)
+    // A submerged obstacle cannot deflect water that reached the pool
+    // earlier in the tick. Keep the endpoint for the post-deflection test.
+    const coupled = fluid && tick !== undefined
+    let fraction = hit && coupled && before === 2 ? poolContact(from, s, level, rate, hit.u) : undefined
+    if (fraction !== undefined) hit = null
     if (!s && !hit) return false
     if (hit) {
       if (!s) {
@@ -470,19 +475,15 @@ export function cascadeFlow(seed = 413993) {
     } else {
       s.touch = null
     }
-    let y = receiver(s, level, fluid && !hit ? from : null)
-    let contactTime = i / rate
-    if (fluid && tick !== undefined) {
-      p.stage = s.stage
-      if (s.stage === 2 && y !== undefined && !hit && from.y > y) {
-        // Intersect this substep with the moving pool. A fast jet can
-        // cross several centimetres between consecutive creek ticks.
-        const f = (from.y - y) / (from.y - s.y)
-        contactTime = (i - 1 + f) / rate
-        s.x = from.x + (s.x - from.x) * f
-        s.z = from.z + (s.z - from.z) * f
-        y = level(s.x, s.z, falls.y)
+    let y
+    if (!coupled || hit || s.stage < 2) y = receiver(s, level, fluid && !hit ? from : null)
+    if (coupled) {
+      if (s.stage === 2 && !hit) {
+        // A fast parcel can also clear the last shelf this tick.
+        fraction ??= poolContact(from, s, level, rate)
+        if (fraction !== undefined) y = s.y
       }
+      p.stage = s.stage
       if (!s.run) {
         const bed = s.stage === 2 ? falls.y : ledgeHeight(s.stage, s.x, s.z)
         s.progress = max(0, -s.vy) / sqrt(max(.01, s.vy ** 2 + 2 * g * max(0, s.y - bed)))
@@ -521,6 +522,7 @@ export function cascadeFlow(seed = 413993) {
           s.vy = .14 * s.vx
         }
       }
+      const contactTime = fraction === undefined ? i / rate : (i - 1 + fraction) / rate
       splash(p, a, i, contactTime, s.x, y, s.z, vy, random)
     }
     s.age = age

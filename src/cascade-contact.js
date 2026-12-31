@@ -211,6 +211,30 @@ export function firstContact(from, to, bodies, radius, bounds) {
   return hit
 }
 
+// Both the curtain and free runoff travel ballistically between ticks.
+// Intersect the arc with the slope of the latest pool solve. A rock can
+// intercept it first, in which case leave the entire trajectory intact.
+export function poolContact(from, p, level, rate, before = Infinity) {
+  const y = level(p.x, p.z, falls.y)
+  // Airborne or just emerging: no descending crossing. Only sample
+  // the start for candidates, including an already covered parcel.
+  if (p.y > y) return
+  const start = level(from.x, from.z, falls.y)
+  const relative = p.vy + gravity / rate - (y - start) * rate
+  const disc = relative ** 2 + 2 * gravity * (from.y - start)
+  // Use the descending root even if the parcel rose and came back
+  // in one tick. If it stayed covered, it arrived at the start.
+  const fraction = disc > 0 ? max(0, min(1, rate * (relative + sqrt(disc)) / gravity)) : 0
+  if (fraction >= before) return
+  if (fraction < 1) {
+    p.x = from.x + (p.x - from.x) * fraction
+    p.z = from.z + (p.z - from.z) * fraction
+    p.vy += gravity / rate * (1 - fraction)
+    p.y = level(p.x, p.z, falls.y)
+  } else p.y = y
+  return fraction
+}
+
 // Resolve relative normal velocity into an outward splash and a sliding
 // film. Near the stagnation point the incoming stream supplies lateral
 // pressure, strongest on the upstream side. A moving body does work too.
