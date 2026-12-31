@@ -58,8 +58,8 @@ export function cascadeFluid(rate, rows, row, film, gpu) {
   function predict(i, pool, intermediate = false) {
     if (!gpu) return
     prepare(i)
-    const result = gpu.submit(pressure, pool, intermediate)
-    const job = pending = { i, result }
+    const job = pending = { i }
+    const result = job.result = gpu.submit(pressure, pool, intermediate, () => pending === job)
     if (!result) return
     stats.submitted++
     result.then(data => {
@@ -119,6 +119,7 @@ export function cascadeFluid(rate, rows, row, film, gpu) {
   }
   return {
     predict, solve, move, reset, dispose, stats, onGPU: !!gpu,
+    canPredict(intermediate) { return !!gpu && (gpu.available?.(intermediate) ?? true) },
     get pending() { return pending?.result },
     get poolResult() { return poolResult },
     // Keep at least half the expected saving (to timer precision).

@@ -7,11 +7,11 @@ import { sampleCascade } from './cascade-packet.js'
 // In this chute both the horizontal run and the vertical drop advance the
 // water. Their sum gives a well-conditioned chart even around a turning lip.
 // Sample it in metres, independent of the camera, render scale and frame rate.
-export const sheetColumns = 99
-const width = sheetColumns, height = 164, middle = (width - 1) / 2
+const width = 99, height = 164, middle = (width - 1) / 2
 export const sheetVertices = width * height
-// The main curtain keeps its regular indices. Compact only the occupied
-// vertices of the thinner water passing behind it.
+// At most two alignment slots at the start of each row. Within a
+// row every group of three dry corners can disappear without padding.
+export const curtainCapacity = sheetVertices + 2 * height
 export const spillVertices = 8190
 const plane = sheetVertices + width + 1
 const filmThreshold = .0016
@@ -25,6 +25,9 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
   const depth = field(), run = field(), slope = field(), stretch = field()
   const birth = field(), load = field(), rough = field(), air = field()
   const wet = new Uint16Array(sheetVertices)
+  // Map chart corners to the packed draw. Dry sites point at the next
+  // free slot so the same map also bounds a contact's half-open span.
+  const curtain = new Uint16Array(sheetVertices + 1)
   const lateral = Float64Array.from({ length: width }, (_, k) => (k - middle - .5) * dz)
   const spillCells = new Uint16Array(sheetVertices), ids = new Uint16Array(sheetVertices)
   const flight = cascadeFlight()
@@ -127,7 +130,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     const right = min(width - 1, middle + ceil((z + b.rz) / dz) + 1)
     for (let j = first; j <= last; j++) {
       if (vertices) {
-        seat(b, j * width + left, j * width + right + 1)
+        seat(b, curtain[j * width + left], curtain[j * width + right + 1])
         continue
       }
       for (let k = left; k <= right; k++) {
@@ -194,16 +197,27 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     flux.setXYZ(id, fill * corners(load, i) / sum, corners(rough, i) / sum, corners(air, i) / sum)
   }
 
-  function surface(t) {
+  function surface(t, v) {
     count = 0
-    for (let i = 0; i < sheetVertices; i++) {
-      if (max(depth[i], depth[i + 1], depth[i + width], depth[i + width + 1]) < threshold) {
-        path.array[4 * i + 1] = 0
-        continue
+    for (let row = 0, i = 0; row < height; row++) {
+      // Preserve (column - row) mod 3 in the index itself. Welded
+      // runoff then keeps all three wireframe labels at every seam.
+      let skip = (3 - (v + row) % 3) % 3
+      for (let col = 0; col < width; col++, i++) {
+        if (max(depth[i], depth[i + 1], depth[i + width], depth[i + width + 1]) < threshold) {
+          curtain[i] = v
+          skip++
+          continue
+        }
+        if (depth[i] >= threshold) wet[count++] = i
+        v += skip % 3
+        skip = 0
+        curtain[i] = v
+        corner(i, v++, t, false)
       }
-      if (depth[i] >= threshold) wet[count++] = i
-      corner(i, i, t, false)
     }
+    curtain[sheetVertices] = v
+    return v
   }
 
   function patch(a, b, c, d, limit) {
@@ -222,29 +236,33 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     return true
   }
 
-  function connect() {
+  function connect(t, first, obstacles) {
+    const end = surface(t, first)
+    for (const b of obstacles) contact(b, true)
     for (let j = 0; j < count; j++) {
       const i = wet[j]
       // An open hole cannot attenuate the runoff behind it.
-      if (!patch(i - width - 1, i - width, i - 1, i, .1)) depth[i] = 0
+      if (!patch(curtain[i - width - 1], curtain[i - width], curtain[i - 1], curtain[i], .1)) depth[i] = 0
     }
+    return end
   }
 
   function spill(t, first, obstacles) {
     let v = first
-    ids.fill(0)
+    ids.fill(65535)
     function visit(i) {
-      if (ids[i]) return
+      if (ids[i] !== 65535) return
       corner(i + plane, v, t, true)
       // Weld a confluence to the actual curtain index, including its
       // moving contour and normal. A jet behind an overhang stays free.
       if (i && max(depth[i], depth[i + 1], depth[i + width], depth[i + width + 1]) >= threshold) {
-        const dx = position.getX(i) - position.getX(v)
-        const dy = position.getY(i) - position.getY(v)
-        const dz = position.getZ(i) - position.getZ(v)
-        const alignment = axis.getX(i) * axis.getX(v) + axis.getY(i) * axis.getY(v)
-        if (dx * dx + dy * dy + dz * dz < .031 ** 2 && alignment > .75 && abs(axis.getZ(i)) < .75) {
-          ids[i] = i
+        const id = curtain[i]
+        const dx = position.getX(id) - position.getX(v)
+        const dy = position.getY(id) - position.getY(v)
+        const dz = position.getZ(id) - position.getZ(v)
+        const alignment = axis.getX(id) * axis.getX(v) + axis.getY(id) * axis.getY(v)
+        if (dx * dx + dy * dy + dz * dz < .031 ** 2 && alignment > .75 && abs(axis.getZ(id)) < .75) {
+          ids[i] = id
           return
         }
       }
@@ -311,8 +329,6 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     inlet()
     flight(flow, lag, deposit, shed)
     for (const b of flow.obstacles) contact(b, false)
-    surface(t)
-    for (const b of flow.obstacles) contact(b, true)
   }
   return { reconstruct, exposure, connect, spill }
 }

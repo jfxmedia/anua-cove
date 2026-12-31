@@ -251,7 +251,9 @@ export function creekWater(atlas, seed) {
     // Remove the mean velocity introduced by spatially varying drag
     // and phase speed. Ripples redistribute the surveyed volume.
     const bias = net / cells.length
-    const submit = fluid?.onGPU && (steps === 1 || submitNext)
+    // A busy slot cannot accept a prediction. Skip packing the six inputs
+    // per cell and let solve() prepare the same pressure graph on demand.
+    const submit = (steps === 1 || submitNext) && fluid?.canPredict(submitNext)
     if (submit) poolData ??= preparePool()
     const input = submit && poolData.input
     // Include the zero deviation of non-moving neighbours. Bound the

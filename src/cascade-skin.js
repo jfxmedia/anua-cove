@@ -1,8 +1,8 @@
 import { bodySection, insideBody } from './cascade-contact.js'
 import * as T from 'three'
-import { rate, maxFans } from './cascade.js'
-import { beadLife, maxBeads, maxLoose, showDrop } from './cascade-packet.js'
-import { cascadeSheet, sheetVertices, spillVertices } from './cascade-sheet.js'
+import { beadLife, rate, maxFans } from './cascade.js'
+import { maxBeads, maxLoose, showDrop } from './cascade-packet.js'
+import { cascadeSheet, curtainCapacity, sheetVertices, spillVertices } from './cascade-sheet.js'
 import { changedItems } from './dynamic-attributes.js'
 import { cascadeCoating, coatingVertices } from './cascade-coating.js'
 import { falls } from './jungle-creek.js'
@@ -42,8 +42,9 @@ export function cascadeSkin() {
   // Keep the combined draw within 16-bit indices even at full occupancy.
   const rings = maxFans * (fanRows + 1)
     + (3 * maxFans + maxBeads + maxLoose) * (beadRows + 1)
+  const capacity = Math.ceil((curtainCapacity + coatingVertices + spillVertices) / columns) * columns
   function attribute(name, size) {
-    const a = new T.BufferAttribute(new Float32Array((sheetVertices + coatingVertices + spillVertices + columns * rings) * size), size)
+    const a = new T.BufferAttribute(new Float32Array((capacity + columns * rings) * size), size)
     geometry.setAttribute(name, a.setUsage(T.DynamicDrawUsage))
     return a
   }
@@ -146,9 +147,14 @@ export function cascadeSkin() {
     // A swept stone can swallow a detached bead before it expires.
     for (const b of obstacles) if (insideBody(b, x, y, z)) return
     // A bead released straight down still needs a horizontal basis.
-    const h = hypot(vx, vz), speed = max(.001, hypot(h, vy))
+    if (!(vx || vy || vz)) vy = -.001
+    const h = hypot(vx, vz), speed = hypot(h, vy)
     const ux = h ? vx / h : 1, uz = h ? vz / h : 0
-    const length = r * (1 + .48 * speed)
+    // Keep the bead's volume as it elongates. Limit deformation so
+    // gravity cannot turn an already detached drop into a long rod.
+    const stretch = 1 + .86 * speed / (1.8 + speed)
+    r /= Math.cbrt(stretch)
+    const length = r * stretch
     for (let k = 0; k < columns; k++) {
       const { a, b } = circle[k]
       ribs[3 * k] = a * uz - b * ux * vy / speed
@@ -205,15 +211,14 @@ export function cascadeSkin() {
 
   function update(t, flow, spray) {
     obstacles = flow.obstacles
-    v = sheetVertices
-    n = loose = 0
+    v = n = loose = 0
     const lag = max(0, min(1 / rate, t - flow.tick / rate))
     reconstruct(t, flow, spray ? detached : null, lag, spray ? shed : null)
     // Validate the curtain before testing for submerged film. Stage its
     // triangles in the reserved tail of this same index allocation.
     const first = n
     n = curtainStart
-    connect()
+    v = connect(t, v, obstacles)
     const curtainEnd = n
     n = first
     v = coat(flow, lag, v, exposure)
@@ -227,7 +232,7 @@ export function cascadeSkin() {
     if (spray) {
       let count = 0
       for (const e of flow.events) {
-        const life = beadLife(t, e)
+        const life = beadLife(t, e, flow)
         if (life === undefined) continue
         // Count candidates before selection to match the worker packet.
         if (count++ === maxBeads) break
