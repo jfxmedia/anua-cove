@@ -665,6 +665,10 @@ export function cascadeFoam(world, waterScene, params, creek) {
       if (last !== undefined) reset()
       return
     }
+    // A paused flyover uses a separate, frozen cascade. Even on the
+    // same tick it cannot supply live foam after resume or a creek reset.
+    const liveFlow = flow === creek.cascade
+    if (last !== undefined && creek.foamSteps && creek.foamSteps.has(intermediate) !== liveFlow) reset()
     if (tick === last) return
     // The cascade retains strikes for the entire live frame. Replaying
     // only the startup window here would discard older foam on a hitch.
@@ -672,8 +676,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
       reset()
       last = tick - warmTicks
     }
-    if (flow === creek.cascade) creek.foamSteps?.add(intermediate)
-    else creek.foamSteps?.delete(intermediate)
+    if (liveFlow) creek.foamSteps?.add(intermediate)
     catchUp(flow)
     publish()
   }

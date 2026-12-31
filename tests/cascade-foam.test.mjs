@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Scene, SphereGeometry } from 'three'
+import { waterfall } from '../src/waterfall.js'
 import { cascadeFoam } from '../src/cascade-foam.js'
 import { cascadeFlow, rate } from '../src/cascade.js'
 import { fallsObstacles, sweepBodies } from '../src/cascade-contact.js'
@@ -146,6 +147,33 @@ test('a rock in the boil displaces foam at each water level, not just the final 
     sameFoam(steady.foam, variable.foam)
   }
   assert(splits > 0)
+})
+
+test('paused flyovers and dormant dives never subscribe foam to a live water step', () => {
+  const image = { width: 516, height: creekRows, data: new Uint8Array(516 * creekRows * 4) }
+  const creek = creekWater({ image, userData: { updateRects: new Map() } })
+  const foam = cascadeFoam(new Scene(), new Scene(), {}, creek)
+  const sheet = waterfall(new Scene(), {}, creek.cascade)
+  const dive = { x: 0, z: 0, y: -4, diving: true }
+  function draw(tick, player, enabled = true) {
+    creek.advance(tick / rate, player)
+    foam.step(tick / rate, player, enabled)
+    return creek.foamSteps.size
+  }
+  assert.equal(draw(0, pool), 1)
+  assert.equal(draw(2, dive), 0)
+  sheet.inspect(2 / rate, pool, true, foam, dive)
+  assert(foam.surface.visible)
+  assert.equal(creek.cascade.tick, undefined)
+  assert.equal(creek.foamSteps.size, 0)
+  assert.equal(draw(2, pool), 1)
+  assert.equal(draw(3, pool, false), 0)
+  assert.equal(draw(4, pool), 1)
+  creek.reset()
+  assert.equal(creek.foamSteps.size, 0)
+  assert.equal(draw(4, pool), 1)
+  foam.reset()
+  assert.equal(creek.foamSteps.size, 0)
 })
 
 test('slow frames retain every jet strike and live patch through eleven water ticks', () => {
