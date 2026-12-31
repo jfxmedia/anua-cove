@@ -70,7 +70,9 @@ test('fruit handling and banked insect grabs follow the bill through a change of
   const rig = canopyBirdModel(new Group(), bark, { species: 'trogon' })
   const caught = new Set()
   let bite = false, aim = false, changed = false
-  for (let i = 0; i < 360 * 60; i++) {
+  // The new upper fig changes the sequence of hunting flights. The first
+  // return to a different grip in this stand occurs after twelve minutes.
+  for (let i = 0; i < 900 * 60; i++) {
     flock.step(i / 60, 1 / 60, observer, 8)
     for (const b of flock.birds) {
       if (b.bite > 0.7) {
