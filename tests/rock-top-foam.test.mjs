@@ -242,3 +242,30 @@ test('a full set of submerged anchors still advances without surveying new compe
   advance(1 / 30, .13, .45)
   assert.equal(sheets.tops.live.length, slots)
 })
+
+test('one held survey drains exposed caps without creating a deposit from an unseen crossing', () => {
+  const { advance, sheets, player, shore, sites } = shoreFixture()
+  const recover = (water, air, seconds = 8 / 30) => {
+    // The game still drew at least one frame against the old committed survey.
+    sheets.step(shore.last + seconds / 2, player)
+    return advance(seconds, water, air, .03, 1 / seconds)
+  }
+  advance(.3, .13, .45)
+  advance(.1, .09, 0)
+  const p = sites.get('a')
+  const air = p.air, liquid = p.liquid
+  assert(recover(.09, 0).length > 0, 'a late commit must not pop every exposed bubble at once')
+  assert(p.air > 0 && p.air < air)
+  assert(Math.abs(p.liquid - liquid / (1 + 8 / 30 * (1.1 + .35 * p.seed) * liquid)) < 1e-9)
+  assert.equal(recover(.13, .45).length, 0)
+  assert.equal(advance(.1, .09, 0).length, 0, 'a missed rising sheet can rinse, not reload')
+  advance(.3, .13, .45)
+  assert.equal(recover(.09, 0).length, 0, 'a skipped retreat cannot uncover an old submerged load')
+  advance(.3, .13, .45)
+  assert(advance(.1, .09, 0).length > 0)
+  assert.equal(advance(8 / 30, .09, 0, .03, 30 / 8).length, 0, 'a seek with no intervening frame resets')
+  advance(.3, .13, .45)
+  assert(advance(.1, .09, 0).length > 0)
+  for (let i = 1; i < 6; i++) sheets.step(shore.last + i / 10, player)
+  assert.equal(advance(.6, .09, 0, .03, 1 / .6).length, 0, 'long stalls still discard stale marks')
+})

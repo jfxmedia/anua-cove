@@ -45,7 +45,13 @@ function path(r, momentum) {
   function hip(t, d, y, x = 0, lean = 0.08, twist = 0, bank = 0, boost = 0) {
     body.push([t, d, y + boost, x, lean + 2.4 * boost, twist, bank])
   }
-  const reach = (keys, t, point) => keys.push([t, ...point])
+  // An arm's last two channels are palm load and the sampled cross
+  // slope; free reaches keep the previous orientation and interpolate
+  // into a flat planted palm before the shoulder takes the weight.
+  const reach = (keys, t, point) => {
+    if (arms.includes(keys)) keys.push([t, ...point.slice(0, 5), point[5] ?? 0, point[6] ?? 0])
+    else keys.push([t, ...point])
+  }
   const hold = (keys, t) => keys.push([t, ...keys.at(-1).slice(1)])
   const stagger = (s) => 0.017 - 0.036 * s
   const stance = (s, d, y) => [d + stagger(s), y + 0.073, 0.123 * s, 0, 1]
@@ -67,6 +73,14 @@ function path(r, momentum) {
       }
     }
     return best
+  }
+  function palmSlope(d, x) {
+    if (r.catchDuration || r.cascade || tall || step) return 0
+    // Fit the sideways palm angle once, when selecting the contact.
+    const a = r.height(d + 0.055, x - 0.04),
+      b = r.height(d + 0.055, x + 0.04)
+    const rise = b - a
+    return Number.isFinite(rise) && abs(rise) < 0.12 ? clamp(Math.atan2(rise, 0.08), -0.55, 0.55) : 0
   }
   // Look toward the far side first so the palm can take body weight
   // as the shoulders move over the ledge. Keep the target on the scan.
@@ -96,7 +110,7 @@ function path(r, momentum) {
       )
       const cost = reach + (x < 0.2 ? 0.015 : 0)
       if (cost < error) {
-        best = [d, top + 0.067, s * x, 0.139, 1]
+        best = [d, top + 0.067, s * x, 0.139, 1, 1, palmSlope(d, s * x)]
         error = cost
       }
       if (error < 0.523) break
@@ -113,7 +127,7 @@ function path(r, momentum) {
       if (abs(y - h) < 0.19) {
         // Pitch the fingers along the next palm length of stone.
         const rise = clamp(r.height(d + 0.135, s * x) - y, 0, 0.125)
-        return [d - 0.031, y + 0.063 + 0.23 * rise, s * x, 0.137 + 4.86 * rise, 1]
+        return [d - 0.031, y + 0.063 + 0.23 * rise, s * x, 0.137 + 4.86 * rise, 1, 1, palmSlope(d - 0.031, s * x)]
       }
     }
     return null

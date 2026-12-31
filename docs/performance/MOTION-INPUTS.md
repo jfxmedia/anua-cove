@@ -64,6 +64,10 @@ A stencil on the scene depth target classifies the visible surface. Ground and s
 
 The temporal pass maps current jittered clip coordinates directly into the previous unjittered view. Combining each transform before uploading it keeps large world positions out of the single-precision shader, especially on the summit. The transformed W is a depth ratio. Multiplying by current view depth restores metres for the rejection tests. Only depth/class lookups add the previous jitter; display history stays unjittered.
 
+Small eased optical zoom steps can retain history through the previous nominal lens. A focal-scale change of more than 8% in a frame, changes of FOV, aspect, near/far or lens shift, and explicit view/setting cuts still start cold. During valid zoom the current display ray uses the selected texel's depth rather than adding an unscaled display offset after projection. Newly revealed edges outside the previous eye reject history. Water and leaf drift already use the previous eye, so that displacement is added once without another focal-scale multiplication. Following [FSR's discontinuous-camera guidance](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/super-resolution-upscaler/), reset on real cuts rather than on every frame of the player's eased optical zoom.
+
+The focused loopback checks are `RESOLVE_ZOOM=1 node tools/check-tiled-resolution.mjs` for zoom-in/out feedback, edge rejection and tracked motion, `RESOLVE_ZOOM_BASELINE=1 node tools/check-tiled-resolution.mjs` for exact ordinary-frame parity with the previous coordinate arithmetic, and `RESOLVE_ZOOM=1 node tools/check-super-resolution.mjs` for the real zoom and profile switch on the island.
+
 With **Track water and foliage** enabled, both shaders estimate where a surface was in the previous frame. They encode the difference from camera-only motion in existing alpha channels. No extra draw or full-screen velocity target is required.
 
 - Palm fronds and broad leaves evaluate the same bend at the previous wind time. Flexible grass and understory use the previous flutter with the same blade seed. Active contact hinges and oversized movements reject history. Leaf codes stay above the contact-light threshold, with four eight-direction speed bands and six additional directions for slow motion near 0.065 input pixels per frame.
@@ -143,6 +147,8 @@ node tools/train-history.mjs captures/combined.ndjson captures/candidate.json --
 For a short follow-up, add `HISTORY_PATHS=palms,backwash` to the first collection command or `HISTORY_PATHS=east-current` to the second. Use a new output name. The collector keeps the scheduled times and resets history at each selected path. Earlier paths can still influence simulation state, so compare candidates on identical rows and repeat the complete sequence before promotion.
 
 The evaluator accepts validation-only rows, so a new holdout can test an existing compatible checkpoint without collecting training paths again. The console includes `heldOut` results per camera from the same bounded sample as the total. Checkpoints omit camera names and retain aggregate statistics and the replay signature. Save the source commit, settings and counts next to private data outside disposable worktrees. The review command points to the local archive when present. Use a new batch directory under `anua-cove/captures/history` in the user state directory. Other machines need their own local data. Only share the code and review marker through Git.
+
+Replay revision 6 distinguishes continuous optical zoom from a cut and maps the current output ray through the prior lens. The fitted spatial classes and water/foliage encoding are unchanged.
 
 Replay revision 5 extends the untracked marker to blended scenery and moving creek litter, so dry leaf outlines cannot reuse a falling drop, bubble or drifting leaf as a stationary background. The fitted spatial classes, water/foam codebook and shader arithmetic are unchanged.
 

@@ -7,7 +7,7 @@ import { sheetAirGLSL } from './cascade-froth.js'
 import { fallsObstacles } from './cascade-contact.js'
 import { cascadeWorker, copyCascade } from './cascade-worker.js'
 import { showDrop } from './cascade-packet.js'
-import { activeCascade, cascadeFlow, rate, startRange } from './cascade.js'
+import { activeCascade, cascadeFlow, rate, rimLaunch, startRange } from './cascade.js'
 import { pool } from './jungle-creek.js'
 import { columns, cascadeSkin } from './cascade-skin.js'
 import { seaDefines, seaMapsGLSL } from './material-arrays.js'
@@ -224,9 +224,41 @@ export function waterfall(scene, params, flow) {
   scene.add(mesh)
 
   // Delay only the draw mesh until the current shoulder camera is known.
-  // The GPU culls against the same sphere. Keep a guard for temporal jitter.
+  // Most frames fit the original curtain. Only extend the draw bound
+  // when a rim knot flies clear. Keep the per-view cull tight on the
+  // other side, where one distant knot must not wake the entire fall.
   const bounds = geometry.boundingSphere.clone()
-  bounds.radius += .15
+  const { center, radius } = bounds
+  const jitter = .15, bead = .02 // full rim radius at maximum stretch
+  bounds.radius += jitter
+  const rim = {}, extra = []
+  let count = 0
+  function fit(t, sample, enabled) {
+    count = 0
+    let far = 0
+    // The fixed tick's mask includes every possible fractional draw.
+    // No second collision pass or scan of the generated mesh is needed.
+    if (enabled) for (const c of sample.crowns) {
+      const age = t - c.t
+      if (!c.knots || age <= 0 || age * 4.905 >= c.lift) continue
+      for (let bit = 1; bit <= c.knots; bit *= 2) if (c.knots & bit) {
+        rimLaunch(c, bit, rim)
+        const x = c.x + age * rim.vx, y = c.y + age * (rim.vy - 4.905 * age), z = c.z + age * rim.vz
+        if (y <= c.y) continue
+        const d2 = (x - center.x) ** 2 + (y - center.y) ** 2 + (z - center.z) ** 2
+        if (d2 <= (radius - bead) ** 2) continue
+        const tip = extra[count++] ??= new T.Sphere(new T.Vector3(), bead + jitter)
+        tip.center.set(x, y, z)
+        far = Math.max(far, d2)
+      }
+    }
+    geometry.boundingSphere.radius = count ? Math.sqrt(far) + bead : radius
+  }
+  function visible(view) {
+    if (view.intersectsSphere(bounds)) return true
+    for (let i = 0; i < count; i++) if (view.intersectsSphere(extra[i])) return true
+    return false
+  }
   let last, pendingTime, spray, builder
   function enableWorker(factory) {
     builder = cascadeWorker(factory)
@@ -242,7 +274,7 @@ export function waterfall(scene, params, flow) {
     builder?.stop()
   }
   function prepare(view, job) {
-    if (pendingTime === undefined || (view && !view.intersectsSphere(bounds))) return
+    if (pendingTime === undefined || (view && !visible(view))) return
     if (job?.result && job.t === pendingTime && job.spray === spray) copyCascade(geometry, job.result)
     else update(pendingTime, flow, spray)
     pendingTime = undefined
@@ -261,6 +293,7 @@ export function waterfall(scene, params, flow) {
     if (!activeCascade(flow, player)) return hide()
     pendingTime = t
     spray = !!emit
+    fit(t, flow, spray)
     geometry.setDrawRange(0, 0)
     if (!defer) prepare()
     // Simulation owns collision timing. Rendering may see several
@@ -291,6 +324,7 @@ export function waterfall(scene, params, flow) {
     const ignore = () => {}
     const bodies = player ? fallsObstacles(player) : []
     for (let i = end - 8; i <= end; i++) sample.advance(i, rest, ignore, bodies)
+    fit(t, sample, enabled)
     update(t, sample, enabled)
     foam.step(t, lens, enabled, sample)
   }

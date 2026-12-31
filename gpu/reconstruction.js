@@ -270,7 +270,12 @@ ${tiled ? `  // Solid footprints share one depth class. Mixed leaves use opaque
       let d=depths[center];
       // Clip-to-clip keeps island-sized world coordinates out of f32.
       // The input has w=1, so restore metres only for the depth test.
-      let clip=vec4f(s*2.-1.,d*2.-1.,1.);
+      // Smooth optical zoom changes the scale of the subpixel offset.
+      // Project the output ray at the selected depth rather than adding
+      // an unscaled offset in the old eye. Ordinary frames keep their
+      // original arithmetic and surface velocity remains in old pixels.
+      let zooming=f.policy.z<1.;
+      let clip=vec4f(select(s,uv+f.jitter.xy,zooming)*2.-1.,d*2.-1.,1.);
       var old=f.oldVP*clip;
       if(tag==2u){old=f.oldHull*clip;}else if(tag==3u){old=f.oldStone*clip;}
       let previousDepth=old.w*viewDepth(d);
@@ -283,7 +288,8 @@ ${tiled ? `  // Solid footprints share one depth class. Mixed leaves use opaque
         let confidence=smoothstep(.54,.84,coverage);
         leafTrust=mix(.08,.72,confidence)*(1.-smoothstep(.5,2.,length(deltaPx)));
       }
-      let prevUV=.5+.5*old.xy/max(old.w,1e-8)+uv-(s-f.jitter.xy)+deltaPx/r;
+      var prevUV=.5+.5*old.xy/max(old.w,1e-8)+uv-(s-f.jitter.xy)+deltaPx/r;
+      if(zooming){prevUV=.5+.5*old.xy/max(old.w,1e-8)+deltaPx/r;}
       // Color history is in unjittered output coordinates. Depth history is
       // in the previous jittered input raster. Test depth before reading color.
       let prevMetaUV=prevUV+f.jitter.zw;
@@ -422,10 +428,23 @@ export function reconstruction(device, images, pending, base, composite, hull, s
   let jittered = false, profile = 'classic'
   const phases = () => reconstructionPhases(width, ow, profile)
   const previousProjection = mat()
-  const sameView = (camera) =>
-    position.distanceToSquared(camera.position) < 1 &&
-    Math.abs(rotation.dot(camera.quaternion)) > 0.98 &&
-    projection.equals(previousProjection)
+  let previousZoom = NaN, previousFov = NaN
+  // 0: cut, 1: ordinary continuation, .5: smooth optical zoom. Zoom
+  // changes must be small, symmetric focal scales only. A projection
+  // change due to aspect, near/far, FOV or lens shift still starts cold.
+  const viewContinuity = (camera) => {
+    if (!(position.distanceToSquared(camera.position) < 1 &&
+          Math.abs(rotation.dot(camera.quaternion)) > 0.98)) return 0
+    if (projection.equals(previousProjection)) return 1
+    const ratio = camera.zoom / previousZoom
+    if (camera.fov !== previousFov || !(ratio > 0) || ratio === 1 ||
+        Math.max(ratio, 1 / ratio) > 1.08) return 0
+    const a = projection.elements, b = previousProjection.elements
+    if (!(Math.abs(a[0] / b[0] - ratio) <= 1e-12 &&
+          Math.abs(a[5] / b[5] - ratio) <= 1e-12)) return 0
+    for (let i = 0; i < 16; i++) if (i !== 0 && i !== 5 && a[i] !== b[i]) return 0
+    return .5
+  }
   const reset = () => {
     previousTime = NaN
     oldStone = null
@@ -564,7 +583,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
       projection.copy(camera.projectionMatrix)
       if (surfaceMaterial) {
         const dt = time - previousTime
-        const advance = dt > 0 && dt <= 0.1 && sameView(camera) ? dt : 0
+        const advance = dt > 0 && dt <= 0.1 && viewContinuity(camera) ? dt : 0
         u.trackFrame.value.set(width, height, time - advance, advance)
         // A cut must seed the new view. Points behind the old eye would
         // otherwise be marked invalid for another frame even at zero drift.
@@ -596,8 +615,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
         Number.isFinite(previousTime) &&
         time > previousTime &&
         time - previousTime <= 0.1 &&
-        Math.abs(hour - previousHour) < 0.02 &&
-        sameView(camera)
+        Math.abs(hour - previousHour) < 0.02 ? viewContinuity(camera) : 0
       // Current jittered clip → previous nominal clip. Compose in JS double
       // precision once, before rounding the relative transforms for WebGPU.
       prev.multiplyMatrices(previousVP, inverseVP).toArray(data, 0)
@@ -633,6 +651,8 @@ export function reconstruction(device, images, pending, base, composite, hull, s
       position.copy(camera.position)
       rotation.copy(camera.quaternion)
       previousProjection.copy(projection)
+      previousZoom = camera.zoom
+      previousFov = camera.fov
       previousJitter[0] = jitter[0]
       previousJitter[1] = jitter[1]
       return output

@@ -19,6 +19,8 @@ import { leafDew } from '../src/dew.js'
 import { cascadeFoam } from '../src/cascade-foam.js'
 import { streamLife } from '../src/stream-life.js'
 import { skyDome } from '../src/atmosphere.js'
+import { followCamera } from '../src/camera.js'
+import { Walker } from '../src/physics.js'
 
 test('8 jitter phases are unique, subpixel bounded and periodically repeat', () => {
   const seq = Array.from({ length: 8 }, (_, i) => reconstructionJitter(i))
@@ -271,6 +273,126 @@ test('real foliage drips, submerged particles and drifting litter cannot support
   for (const overlay of [surface, suds]) {
     assert.equal(overlay.parent, water)
     assert.equal(seaClassify(overlay), 0)
+  }
+  effect.dispose()
+})
+
+test('eased optical zoom preserves valid history and applies prior-lens surface drift only once', () => {
+  assert.match(reconstructionWGSL, /let zooming=f.policy.z<1.;/)
+  assert.match(reconstructionWGSL, /select\(s,uv\+f.jitter.xy,zooming\)/)
+  assert.match(reconstructionWGSL, /if\(zooming\)\{prevUV=\.5\+\.5\*old.xy\/max\(old.w,1e-8\)\+deltaPx\/r;\}/)
+  const w = 809, h = 1465, ow = 1079, oh = 1953
+  for (const fps of [30, 60]) for (const steps of [-1, 1]) {
+    const { effect, writes, base, composite, copy } = temporalFixture()
+    base.setSize(w, h)
+    composite.setSize(w, h)
+    const sea = new Mesh()
+    effect.resize(w, h, ow, oh, copy, true, false, sea.material)
+    effect.setProfile('advanced')
+    const camera = new PerspectiveCamera(65, ow / oh, .035, 1100)
+    const player = new Walker([], () => {})
+    const u = { focus: { value: new Vector4() }, trackVP: { value: new Matrix4() }, trackFrame: { value: new Vector4() } }
+    const follow = followCamera(camera, u)
+    const frame = i => {
+      const time = 1 + i / fps
+      follow.update(player, time)
+      camera.updateMatrixWorld()
+      effect.begin(camera, time, u)
+      effect.draw(time, 12, camera,
+        new Matrix4().multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse), -1)
+      effect.finish(camera)
+      return writes.at(-1)
+    }
+    assert.equal(frame(0)[50], 0)
+    follow.zoom(steps, false)
+    let zoomed = 0, uncovered = 0
+    for (let i = 1; i <= fps; i++) {
+      const oldVP = new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+      const zoom = camera.zoom
+      const data = frame(i)
+      assert.equal(data[50], camera.zoom === zoom ? 1 : .5)
+      assert(Math.abs(u.trackFrame.value.w - 1 / fps) < 1e-12)
+      assert(u.trackVP.value.equals(oldVP))
+      if (data[50] !== .5) continue
+      zoomed++
+      const transform = new Matrix4().fromArray(data)
+      for (const depth of [.04, .12, 1.6, 7, 256, 1089]) {
+        const eyeZ = new Vector4(0, 0, -depth, 1).applyMatrix4(camera.projectionMatrix)
+        const d = eyeZ.z / eyeZ.w
+        for (const [x, y] of [[.01, .5], [.5, .5], [.99, .5], [.28, .07], [.72, .93]]) {
+          const ray = new Vector4(x * 2 - 1, y * 2 - 1, d, 1)
+          const point = ray.clone().applyMatrix4(camera.projectionMatrixInverse)
+          point.divideScalar(point.w).applyMatrix4(camera.matrixWorld)
+          const previous = point.clone().applyMatrix4(oldVP)
+          const projected = new Vector4(ray.x + 2 * data[52], ray.y + 2 * data[53], d, 1).applyMatrix4(transform)
+          const oldUV = [.5 + .5 * projected.x / projected.w, .5 + .5 * projected.y / projected.w]
+          const expectedUV = [.5 + .5 * previous.x / previous.w, .5 + .5 * previous.y / previous.w]
+          assert(Math.abs(oldUV[0] - expectedUV[0]) * ow < .001)
+          assert(Math.abs(oldUV[1] - expectedUV[1]) * oh < .001)
+          assert(Math.abs(projected.w * depth - previous.w) < depth * 1e-5)
+          if (expectedUV[0] < 0 || expectedUV[0] >= 1 || expectedUV[1] < 0 || expectedUV[1] >= 1) {
+            assert(oldUV[0] < 0 || oldUV[0] >= 1 || oldUV[1] < 0 || oldUV[1] >= 1)
+            uncovered++
+          }
+          // A moving water/leaf offset projects in the *previous* camera,
+          // as driftPixels does. Adding it in old input pixels must reach
+          // the same prior point, not apply the zoom scale a second time.
+          const offset = new Vector4(depth * .00015, -depth * .00012, depth * .00009, 0)
+          const dp = offset.clone().applyMatrix4(oldVP)
+          const drift = [w, h].map((size, k) => .5 * size *
+            ((k ? dp.y : dp.x) - (k ? previous.y : previous.x) * dp.w / previous.w) / (previous.w + dp.w))
+          const moved = previous.clone().add(dp)
+          assert(Math.abs(oldUV[0] + drift[0] / w - (.5 + .5 * moved.x / moved.w)) * ow < .001)
+          assert(Math.abs(oldUV[1] + drift[1] / h - (.5 + .5 * moved.y / moved.w)) * oh < .001)
+        }
+      }
+    }
+    assert(zoomed >= Math.floor(.4 * fps))
+    if (steps > 0) assert(uncovered > 0)
+    effect.setProfile('linear')
+    assert.equal(frame(fps + 1)[50], 0)
+    effect.reset()
+    assert.equal(frame(fps + 2)[50], 0)
+    effect.dispose()
+  }
+})
+
+test('optical zoom cannot preserve history across genuine lens, mode or camera cuts', () => {
+  const { effect, writes, copy } = temporalFixture()
+  const camera = new PerspectiveCamera(65, 1.2, .035, 1100)
+  effect.resize(100, 84, 134, 112, copy)
+  let i = 0
+  const draw = () => {
+    const time = i++ / 60
+    camera.updateProjectionMatrix()
+    camera.updateMatrixWorld()
+    effect.begin(camera, time)
+    effect.draw(time, 12, camera,
+        new Matrix4().multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse), -1)
+    effect.finish(camera)
+    return writes.at(-1)[50]
+  }
+  assert.equal(draw(), 0)
+  camera.zoom *= 1.04
+  assert.equal(draw(), .5)
+  camera.zoom *= 1.09
+  assert.equal(draw(), 0)
+  const cuts = [
+    () => { camera.near *= 1.01 },
+    () => { camera.far *= .99 },
+    () => { camera.aspect *= 1.01 },
+    () => { camera.fov -= .1 },
+    () => { camera.filmOffset += .02 },
+    () => { camera.position.x += 2 },
+    () => { camera.rotation.y += .8 },
+    () => { effect.setProfile('advanced') },
+    () => { effect.reset() },
+  ]
+  for (const cut of cuts) {
+    assert.equal(draw(), 1)
+    camera.zoom *= 1.02
+    cut()
+    assert.equal(draw(), 0)
   }
   effect.dispose()
 })

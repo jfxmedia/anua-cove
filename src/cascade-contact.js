@@ -238,6 +238,18 @@ export function poolContact(from, p, level, rate, before = Infinity) {
   return fraction
 }
 
+const transferLimit = 4.3
+
+// A quick pose change can move the wrist or knee by tens of m/s.
+// Launch spray with the same limited transfer as its parent parcel.
+// Preserve the jet's own incoming speed, and leave thrown stones alone.
+export function sprayApproach(hit, speed, rate) {
+  const b = hit?.obstacle
+  if (!b?.limb || speed <= transferLimit) return speed
+  const drive = (b.dx * hit.nx + b.dy * hit.ny + b.dz * hit.nz) * rate
+  return min(speed, max(transferLimit, speed - drive))
+}
+
 // Resolve relative normal velocity into an outward splash and a sliding
 // film. Near the stagnation point the incoming stream supplies lateral
 // pressure, strongest on the upstream side. A moving body does work too.
@@ -247,7 +259,7 @@ export function divert(s, hit, dt, side) {
   const speed = max(0, -approach)
   const sign = abs(nz) > .015 ? Math.sign(nz) : side
   const cross = sign * (.47 * min(4, speed) + .07) * (1 - abs(nz))
-  const impulse = min(4.3, speed) - cross * nz
+  const impulse = min(transferLimit, speed) - cross * nz
   s.vx = min(.45, max(-2.45, s.vx + nx * impulse))
   s.vy = min(1.15, max(-4.7, s.vy + ny * impulse))
   s.vz = min(2.2, max(-2.2, s.vz + nz * impulse + cross))

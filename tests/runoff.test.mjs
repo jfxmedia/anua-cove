@@ -6,6 +6,9 @@ import { ContactHistory } from '../src/rock-contact.js'
 import { surveyLayerIndex } from '../src/shore-pages.js'
 import { wetAssets } from '../src/wet-assets.js'
 import { outlets } from '../src/rock-outlets.js'
+import { Swash } from '../src/swash.js'
+import { tide } from '../src/surf.js'
+import { swellTest } from './swell-fixture.mjs'
 
 test('a rock hollow drains over its lower sill, merging two streams without a cycle', () => {
   function node(x, y, z) {
@@ -82,6 +85,30 @@ test('spray can feed an exposed outlet while a damp stain alone cannot', () => {
   contact.dispose()
 })
 
+swellTest('outlets follow the local creek, the blended mouth and the dry bank rather than a cached sea height', () => {
+  const s = new Swash(true, true)
+  s.flow.bake()
+  s.installPool(true)
+  const player = { x: 8, z: 18 }
+  s.update(1.2, 12, player)
+  // A placed rock by the waterfall is outside the coastal grids but
+  // submerged by the creek. The same chart has exposed rock above it.
+  const lip = { x: 13.4528, y: .44565, z: 20.0547, dx: 1, dz: 0, flow: 1, shade: 1, phase: 0 }
+  assert(s.local(lip.x, lip.z).index(lip.x, lip.z) < 0)
+  assert(tide(lip.x, lip.z, 1.2) < lip.y && s.level(lip.x, lip.z, 1.2) > lip.y + .021)
+  const mouth = { ...lip, x: 5, z: 16.9, y: s.level(5, 16.9, 1.2) }
+  assert(s.local(mouth.x, mouth.z).level(mouth.x, mouth.z, 1.2) > mouth.y + .001)
+  s.rocks.outlets.push(lip, { ...lip, y: .535 }, mouth)
+  const spray = rockSpray(s, true)
+  const drops = []
+  for (const t of [1.1, 1.2]) spray.step(t, player, d => drops.push(d))
+  const [wet, dry, blended] = spray.ledges
+  assert(wet.load > .89)
+  assert.equal(dry.load, 0)
+  assert.equal(blended.load, 0)
+  assert.equal(drops.length, 0)
+})
+
 test('only exposed mouths drip after a retreat, then exhaust the water or reset', () => {
   const mouth = {
     x: 0.375,
@@ -123,6 +150,21 @@ test('only exposed mouths drip after a retreat, then exhaust the water or reset'
   spray.reset()
   assert.equal(spray.drips, 0)
   assert.equal(spray.ledges[0].load, 0)
+  // Replay the same retreat with the receiving water still raised.
+  // The offset exit must not borrow the lip's (now low) waterline.
+  let checked = 0
+  swash.level = x => {
+    if (x === mouth.x) return level
+    checked++
+    return .18
+  }
+  run(0, 60)
+  level = .18
+  run(60, 90)
+  level = .001
+  run(90, 160)
+  assert(checked > 0)
+  assert.equal(drops.length, count)
 })
 
 test('one rock splash coats both wet-film views only inside the shared metre', () => {

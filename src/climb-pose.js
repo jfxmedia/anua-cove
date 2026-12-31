@@ -358,6 +358,14 @@ export function climber(joints, limbs) {
       )
       direction.set(-s * 0.12, grip[3] * 1.02 - 0.14, -1 + 0.73 * grip[3]).normalize()
       end.setFromUnitVectors(rest.fingers, direction)
+      // Align both the forward finger axis and the palm's side axis.
+      // A single-vector quaternion leaves the palm rolled toward its
+      // little finger by roughly 40 degrees while supposedly loaded.
+      // The keyed load fades back to the free-hand orientation on release.
+      if (r.walkBlend && !r.cascade && r.kind === 'mantle' && grip[5]) {
+        guide.set(-s, 0, 0).applyAxisAngle(direction, -grip[6])
+        end.slerp(orient(target, direction, guide).multiply(rest.palm), smooth(0.72, 1, grip[5]))
+      }
       chain(arm, elbow, hand, rest.arm, rest.forearm, rest.a, rest.b, reach, hints[i + 2], rest.axis)
       // Follow a fast regrip without snapping the palm through the joint.
       if (elapsed < 0.1) hand.quaternion.copy(wrist.rotateTowards(hand.quaternion, 17 * elapsed))

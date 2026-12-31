@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Scene } from 'three'
+import { Frustum, Matrix4, PerspectiveCamera, Scene, Vector3 } from 'three'
 import { seaHaze } from '../src/sea-haze.js'
 import { creekRows, creekWater } from '../src/creek-water.js'
 import { waterfall } from '../src/waterfall.js'
-import { cascadeFlow, rate, strands, rows, trajectory } from '../src/cascade.js'
+import { cascadeFlow, rate, rimLaunch, strands, rows, trajectory } from '../src/cascade.js'
 import { discharge, falls, landing } from '../src/jungle-creek.js'
 import { compile } from '../tools/gpu-shaders.mjs'
 
@@ -377,4 +377,54 @@ test('turning away skips only the mesh and a paused turn sees the live fall imme
   const version = geometry.index.version
   b.prepare({ intersectsSphere: () => true })
   assert.equal(geometry.index.version, version)
+})
+
+test('a flying rim knot remains visible past the falls without waking the opposite view', () => {
+  const flow = cascadeFlow(), cascade = waterfall(new Scene(), {}, flow)
+  const { geometry } = cascade.mesh
+  const base = geometry.boundingSphere.clone()
+  flow.advance(rate, still, ignore)
+  // A glancing impact near the far bank. Only the outermost knot
+  // crosses the player's side of the camera plane.
+  const c = { stage: 2, x: 13.5, y: .51, z: 23.53, t: .69, vx: -1.81, vz: 4.65,
+    lift: 1.92, width: .536, bias: .317, knots: 4 }
+  flow.crowns.splice(0, flow.crowns.length, c)
+  const d = {}, age = 1 - c.t
+  rimLaunch(c, 4, d)
+  const knot = new Vector3(d.x + age * d.vx, d.y + age * (d.vy - 4.905 * age), d.z + age * d.vz)
+  function outward(point) {
+    const camera = new PerspectiveCamera(48, .56, .015, 50)
+    camera.position.copy(point).lerp(base.center, .15)
+    camera.lookAt(point)
+    camera.updateMatrixWorld()
+    return new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(
+      camera.projectionMatrix, camera.matrixWorldInverse))
+  }
+  const view = outward(knot)
+  assert(view.containsPoint(knot) && !view.intersectsSphere(base))
+  const step = enabled => cascade.step(1, falls, enabled ? ignore : null, { burst: ignore }, null, true)
+  step(true)
+  cascade.prepare(outward(base.center.clone().multiplyScalar(2).sub(knot)))
+  assert.equal(geometry.drawRange.count, 0)
+  cascade.prepare(view)
+  assert(geometry.drawRange.count > 0 && view.intersectsObject(cascade.mesh))
+  let found = false
+  const vertex = new Vector3()
+  for (let j = 0; j < geometry.drawRange.count; j++) {
+    vertex.fromBufferAttribute(geometry.attributes.position, geometry.index.getX(j))
+    if (knot.distanceTo(vertex) < .025) {
+      assert(geometry.boundingSphere.containsPoint(vertex))
+      found = true
+    }
+  }
+  assert(found)
+  step(false)
+  cascade.prepare(view)
+  assert.equal(geometry.drawRange.count, 0)
+  assert.equal(geometry.boundingSphere.radius, base.radius)
+  flow.crowns.length = 0
+  step(true)
+  cascade.prepare(view)
+  assert.equal(geometry.drawRange.count, 0)
+  assert.equal(geometry.boundingSphere.radius, base.radius)
 })

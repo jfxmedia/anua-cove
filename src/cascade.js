@@ -3,7 +3,7 @@ import { cascadeFluid, slide } from './cascade-fluid.js'
 import { churn, drain, sheetFroth } from './cascade-froth.js'
 import { falls, discharge, creekAt, pool } from './jungle-creek.js'
 import { ledgeBack, ledgeFront, ledgeHeight, sprayHitsRock } from './falls-rock.js'
-import { advect, divert, firstContact, insideBody, poolContact, receiver, sweepBodies, sweptBounds } from './cascade-contact.js'
+import { advect, divert, firstContact, insideBody, poolContact, receiver, sprayApproach, sweepBodies, sweptBounds } from './cascade-contact.js'
 import { rng, land } from './coast.js'
 import { maxFrameSeconds } from './day.js'
 
@@ -390,7 +390,8 @@ export function cascadeFlow(seed = 413993) {
     if (random() >= (pool ? 194 : secondary ? 720 : 156) * energy) return
     const angle = (random() - .5) * 4.75
     const fine = secondary ? .72 : 1
-    const radial = fine * vy * (.19 + .4 * random())
+    const launchSpeed = sprayApproach(hit, vy, rate)
+    const radial = fine * launchSpeed * (.19 + .4 * random())
     let dx = -.37 * vx - radial * cos(angle)
     let dz = vz + radial * sin(angle)
     // A glancing hit on a slope spreads sideways across the stone.
@@ -405,8 +406,11 @@ export function cascadeFlow(seed = 413993) {
     const plume = pool && !secondary && random() < (.081 + .09 * rough) * p.load
     const mist = lift > 1.95 && random() < (plume ? .65 : .052) * (.7 + rough)
     if (hit) {
+      // Keep the full impact energy for selection and the seeded mist
+      // draw above. Only the outgoing velocity uses the transfer limit.
+      if (launchSpeed < vy) lift *= launchSpeed / vy
       // Use the full normal, including beneath a descending stone.
-      const outward = max(0, .31 * vy - dx * hit.nx - dz * hit.nz - lift * hit.ny)
+      const outward = max(0, .31 * launchSpeed - dx * hit.nx - dz * hit.nz - lift * hit.ny)
       dx += hit.nx * outward
       lift += hit.ny * outward
       dz += hit.nz * outward
@@ -433,7 +437,7 @@ export function cascadeFlow(seed = 413993) {
       let sx = (dx - dz * spread) * speed, sz = (dz + dx * spread) * speed
       let sy = lift * (.76 + .31 * random() + .22 * bias * side)
       if (hit) {
-        const outward = max(0, .1 * vy - sx * hit.nx - sy * hit.ny - sz * hit.nz)
+        const outward = max(0, .1 * launchSpeed - sx * hit.nx - sy * hit.ny - sz * hit.nz)
         sx += hit.nx * outward
         sy += hit.ny * outward
         sz += hit.nz * outward

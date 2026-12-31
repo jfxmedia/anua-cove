@@ -17,8 +17,22 @@ for (const [ow, oh] of [[48, 36], [37, 25]]) for (const scale of [50, 67, 75, 10
   }
 }
 
-const sources = [reconstructionWGSL, reconstructionSource(true),
-  reconstructionSource(false, true), reconstructionSource(true, true)]
+const zoom = process.env.RESOLVE_ZOOM === '1'
+const zoomBaseline = process.env.RESOLVE_ZOOM_BASELINE === '1'
+assert(!(zoom && zoomBaseline))
+// Recreate the exact pre-zoom history coordinates. On ordinary frames the
+// new uniform and select must not change even one history color/meta byte.
+function oldZoom(code) {
+  const control = code.replace('let zooming=f.policy.z<1.;','')
+    .replace('select(s,uv+f.jitter.xy,zooming)*2.-1.','s*2.-1.')
+    .replace('var prevUV=','let prevUV=')
+    .replace('if(zooming){prevUV=.5+.5*old.xy/max(old.w,1e-8)+deltaPx/r;}','')
+  assert(!control.includes('zooming') && control !== code)
+  return control
+}
+const neural = reconstructionSource(false, true)
+const sources = zoomBaseline ? [reconstructionWGSL, oldZoom(reconstructionWGSL), neural, oldZoom(neural)] :
+  [reconstructionWGSL, reconstructionSource(true), neural, reconstructionSource(true, true)]
 assert.equal(new Set(sources).size, 4, 'Expected direct and tiled versions of both spatial filters')
 
 // Model the current-frame color loads at a phone-sized output. The first
@@ -38,7 +52,7 @@ try {
   const origin = 'http://127.0.0.1:' + (process.env.PORT || 3000)
   assert.equal(new URL(origin).hostname, '127.0.0.1')
   await page.goto(origin + '/credits.txt')
-  const result = await page.evaluate(async ({ sources, cases }) => {
+  const result = await page.evaluate(async ({ sources, cases, zoom }) => {
     const device = await (await navigator.gpu.requestAdapter()).requestDevice()
     device.pushErrorScope('validation')
     const { queue } = device, U = GPUTextureUsage, B = GPUBufferUsage
@@ -49,6 +63,8 @@ try {
     const data = new Float32Array(60)
     for (let i = 0; i < 48; i += 16) for (let j = 0; j < 16; j += 5) data[i+j] = 1
     let frames = 0, neuralFrames = 0, pixels = 0, classes = 0, partial = 0, moved = 0
+    let zoomFrames = 0, uncovered = 0, zoomReuse = 0
+    const zoomMoved = Array(9).fill(0)
     for (const { ow, oh, w, h, profile, tracking, jitter } of cases) {
       const pipelines = profile === 'neural' ? variants.slice(2) : variants.slice(0, 2)
       const texture = (format, usage = U.COPY_DST, size = [w, h]) =>
@@ -93,7 +109,15 @@ try {
         put(source, pixelsIn)
         put(scene, leaves)
         const [px, py] = jitter[frame-1] ?? [0, 0]
-        data.set([2/3, 2, +!!frame, 1, jx/w, jy/h, px/w, py/h,
+        const ratio = zoom && frame > 0 ? [1.065,.94,1,1.04][frame % 4] : 1
+        const zooming = ratio !== 1
+        if (zoom) for (let base = 0; base < 48; base += 16) {
+          data[base] = data[base+5] = ratio
+          data[base+12] = -2*jx/w*ratio + (base ? .012 : 0)
+          data[base+13] = -2*jy/h*ratio + (base === 32 ? -.015 : 0)
+        }
+        if (zooming) zoomFrames++
+        data.set([2/3, 2, zooming ? .5 : +!!frame, 1, jx/w, jy/h, px/w, py/h,
           +tracking, +(profile !== 'classic'), +(profile === 'linear'), 0], 48)
         queue.writeBuffer(uniform, 0, data)
         const cmd = device.createCommandEncoder()
@@ -127,6 +151,21 @@ try {
           if (code & 16) reused++
           if (code & 32) moved++
           if (code & 64) partial++
+          if (zooming) {
+            const tag = code & 15
+            if (code & 16) {
+              zoomReuse++
+              if (code & 32) zoomMoved[tag]++
+            }
+            // A rigid sand/bed ray newly revealed by zoom-out has no
+            // previous color at all. Surface drift can change that bound;
+            // only enforce it on the two static classes.
+            const prior = [(x+.5)/ow,(y+.5)/oh].map(v => .5+(v-.5)*ratio)
+            if ((tag === 1 || tag === 7) && prior.some(v => v < 0 || v >= 1)) {
+              if (code & 16) throw Error(label + ' reused newly uncovered zoom-out edge')
+              uncovered++
+            }
+          }
         }
         if (!(words[oh*64] & 15)) throw Error(label + ' missing metadata')
         if (!frame && reused) throw Error(label + ' reused a cold frame')
@@ -140,13 +179,18 @@ try {
     }
     const error = (await device.popErrorScope())?.message
     device.destroy()
-    return { frames, neuralFrames, pixels, classes, partial, moved, error }
-  }, { sources, cases })
+    return { frames, neuralFrames, pixels, classes, partial, moved, error, zoomFrames, uncovered, zoomReuse, zoomMoved }
+  }, { sources, cases, zoom })
   assert.equal(result.error, undefined)
   assert.equal(result.classes, 0x1ff)
   assert(result.partial > 0 && result.moved > 0)
   assert(result.neuralFrames > 0)
-  console.log('Tiled color and metadata matched for', result.frames, 'frames including',
+  if (zoom) {
+    assert(result.zoomFrames > 0 && result.uncovered > 0 && result.zoomReuse > 0)
+    assert(result.zoomMoved[5] > 0 && result.zoomMoved[6] > 0)
+    console.log('Zoom feedback matched; newly uncovered edges rejected', result)
+  } else console.log(zoomBaseline ? 'Ordinary color and metadata matched pre-zoom math for' :
+    'Tiled color and metadata matched for', result.frames, 'frames including',
     result.neuralFrames, 'neural frames and', result.pixels, 'total output pixels')
   const ow = 1079, oh = 1953
   for (const scale of [50, 67, 75, 100]) {
