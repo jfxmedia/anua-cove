@@ -97,7 +97,7 @@ const tileTaps = `  let offset=a-first;
   let c01=tileColor[p01];
   let c11=tileColor[p11];`
 
-export function reconstructionSource(tiled = false, spatial = false) {
+export function reconstructionSource(tiled = false, spatial = false, stationary = false) {
   return `
 struct Frame {
   oldVP: mat4x4f, oldHull: mat4x4f, oldStone: mat4x4f,
@@ -291,7 +291,16 @@ ${tiled ? `  // Solid footprints share one depth class. Mixed leaves use opaque
         let m=textureLoad(pastMeta,vec2i(prevMetaUV*r),0).x;
         let tolerance=select(max(.018,.006*previousDepth),max(.026,.012*previousDepth),tag>=5u);
         if((m&15u)==tag&&abs(decodedZ(m)-previousDepth)<=tolerance) {
-          let history=previousColor(prevUV,size,tag+select(0u,64u,partial));
+${stationary ? `          let historyTag=tag+select(0u,64u,partial);
+          var history:vec4f;
+          // An unchanged nominal camera and zero relative surface drift
+          // map to this exact display pixel. Rigid objects still move.
+          // Keep all depth, coverage and motion tests on the normal path.
+          if(f.policy.z>1.&&tag!=2u&&tag!=3u&&all(deltaPx==vec2f(0.))){
+            history=previousTap(at,historyTag);
+          }else{
+            history=previousColor(prevUV,size,historyTag);
+          }` : `          let history=previousColor(prevUV,size,tag+select(0u,64u,partial));`}
           // Require a majority of compatible history. Reduce trust near
           // disocclusions, during quick turns and on moving shadow edges.
           if(history.a>.5) {
@@ -372,7 +381,9 @@ export const reconstructionWGSL = reconstructionSource()
 const mat = () => new Matrix4()
 export function reconstruction(device, images, pending, base, composite, hull, stone, timestampWrites) {
   // An opt-in device trial. Keep ordinary play and saved presets unchanged.
-  const tiled = new URLSearchParams(globalThis.location?.search).get('resolveTiles') === '1'
+  const query = new URLSearchParams(globalThis.location?.search)
+  const tiled = query.get('resolveTiles') === '1'
+  const stationary = query.get('resolveStill') === '1' && query.get('neural') !== '1'
   let surfaceMaterial = null
   const classify = (mesh) => {
     const m = mesh.material
@@ -457,11 +468,12 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     if (groups.length) release(true)
     if (!pipelines[key]) {
       const code = tiled ? reconstructionSource(true) : reconstructionWGSL
+      const trialCode = stationary ? reconstructionSource(tiled, false, true) : code
       pipelines[key] = device.createComputePipeline({
         label: spatial ? 'Cove neural spatial reconstruction' :
           tiled ? 'Cove tiled temporal reconstruction' : 'Cove conservative temporal reconstruction',
         layout: 'auto',
-        compute: { module: device.createShaderModule({ code: spatial ? reconstructionSource(tiled, true) : code }) },
+        compute: { module: device.createShaderModule({ code: spatial ? reconstructionSource(tiled, true, stationary) : trialCode }) },
       })
     }
     pipeline = pipelines[key]
@@ -519,6 +531,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     get phases() { return phases() },
     get profile() { return profile },
     get tiled() { return tiled },
+    get stationary() { return stationary },
     setProfile(value) {
       const next = ['linear', 'advanced', 'neural'].includes(value) ? value : 'classic'
       if (next === profile) return
@@ -597,10 +610,12 @@ export function reconstruction(device, images, pending, base, composite, hull, s
         sameView(camera)
       // Current jittered clip → previous nominal clip. Compose in JS double
       // precision once, before rounding the relative transforms for WebGPU.
+      const aligned = stationary && continuous &&
+        prev.multiplyMatrices(projection, camera.matrixWorldInverse).equals(previousVP)
       prev.multiplyMatrices(previousVP, inverseVP).toArray(data, 0)
       rigidReprojection(prev, previousVP, hullModel, hull.matrixWorld).multiply(inverseVP).toArray(data, 16)
       rigidReprojection(prev, previousVP, stoneModel, stone.matrixWorld).multiply(inverseVP).toArray(data, 32)
-      data.set([camera.near, camera.far, Number(continuous), Number(stone.visible && oldStone === stone.userData.throwSeed)], 48)
+      data.set([camera.near, camera.far, aligned ? 2 : Number(continuous), Number(stone.visible && oldStone === stone.userData.throwSeed)], 48)
       data.set(jitter, 52)
       data.set(previousJitter, 54)
       data[56] = Number(!!surfaceMaterial)
@@ -675,7 +690,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
           leafEdges, edgeReuse,
           count,
           bytes: historyBytes(width, height, ow, oh),
-          profile, tiled, phases: phases(), jitter: [...jitter],
+          profile, tiled, stationary, phases: phases(), jitter: [...jitter],
         }
       } finally {
         buffer.destroy()
