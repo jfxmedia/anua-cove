@@ -5,6 +5,7 @@ import { nearbySources } from './shore-pages.js'
 // Fixed world-space sites, independent of the survey and selected LOD.
 // A centimetre-scale patch describes existing aerated water, not new air.
 const pitch = 0.04
+const range = 7, slack = .5
 const limit = 384
 const siteBudget = 384
 export const rockTopCapacity = 2 * limit
@@ -141,7 +142,10 @@ export function registerRockTop(sites, canonical, displayed, matrix, ground) {
   const visible = canonical === displayed ? top : scanTop(displayed, matrix, top)
   for (const [key, q] of top) {
     const seat = visible.get(key)
-    sites.set(key, { ...q, seat: seat?.y, slopeX: seat?.slopeX ?? 0, slopeZ: seat?.slopeZ ?? 0 })
+    q.seat = seat?.y
+    q.slopeX = seat?.slopeX ?? 0
+    q.slopeZ = seat?.slopeZ ?? 0
+    sites.set(key, q)
   }
 }
 
@@ -153,8 +157,9 @@ export class RockTopFoam {
   constructor(shore) {
     this.shore = shore
     const sites = [...(shore.rocks.topFoamSites?.values() ?? [])]
-    const group = nearbySources(sites, 7)
-    let tileX, tileZ
+    const group = nearbySources(sites, range)
+    const ring = []
+    let tileX, tileZ, centerX, centerZ
     this.near = (player) => {
       const x = Math.floor(player.x / 4) * 4, z = Math.floor(player.z / 4) * 4
       const near = group(player)
@@ -164,8 +169,14 @@ export class RockTopFoam {
         tileX = x; tileZ = z
         const distance = p => (p.x - x - 2) ** 2 + (p.z - z - 2) ** 2
         near.sort((a, b) => distance(a) - distance(b) || a.seed - b.seed || a.x - b.x || a.z - b.z)
-      }
-      return near
+      } else if ((player.x - centerX) ** 2 + (player.z - centerZ) ** 2 < slack * slack) return ring
+      // Keep half a metre of slack as the player moves within this tile.
+      // Preserve the sorted order and the exact seven-metre test below.
+      centerX = player.x; centerZ = player.z
+      ring.length = 0
+      for (const p of near)
+        if ((p.x - centerX) ** 2 + (p.z - centerZ) ** 2 <= (range + slack) ** 2) ring.push(p)
+      return ring
     }
     this.live = []
     this.last = undefined
@@ -192,8 +203,10 @@ export class RockTopFoam {
     if (dt <= 0 || dt > .25) return
     const tick = ++this.tick
     for (const p of this.near(player)) {
-      if ((p.x - player.x) ** 2 + (p.z - player.z) ** 2 > 49) continue
-      p.seen = tick
+      if ((p.x - player.x) ** 2 + (p.z - player.z) ** 2 > range * range) continue
+      // Retirements compact the live list after this pass. Until then
+      // a new site cannot displace a loaded one or use its slot.
+      if (!p.live && live.length >= limit) continue
       const pool = shore.local(p.x, p.z)
       const i = pool?.index(p.x, p.z) ?? -1
       const depth = i >= 0 && pool.weight[i] > 0 ? pool.model.depth[i] : 0
@@ -201,6 +214,7 @@ export class RockTopFoam {
       // The spring uses c for fresh water, and its separate foam field.
       const source = depth >= .0025 ? (pool.surfaceAir?.(i) ?? pool.foam?.[i] ?? 0) : 0
       if (!p.live && source <= .025) continue
+      p.seen = tick
       // The feathered pool boundary also evaluates the analytic tide.
       // Use the committed shore clock for that part, not render time.
       const level = shore.level(p.x, p.z, clock)
@@ -215,7 +229,7 @@ export class RockTopFoam {
       }
       const load = smooth(.025, .29, source) * smooth(.002, .014, gap)
       if (!p.live) {
-        if (load < .015 || live.length >= limit) continue
+        if (load < .015) continue
         p.live = true
         p.covered = false
         live.push(p)

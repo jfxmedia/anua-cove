@@ -585,6 +585,7 @@ swellTest('complete survey snapshots match local rock wetness, impulses and both
       s.contact.deposit(0, 0.25)
       s.bubbles(-1.7, -0.5, 0.71)
       s.contact.splash(-1.7, 0.15, -0.5, 0.019)
+      s.contact.splash(-17.45, 0.25, -9.49, 0.009)
       s.bubbles(-8, -8, 0.31)
       await Promise.resolve()
       await Promise.resolve()

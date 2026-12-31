@@ -5,6 +5,7 @@ import { packCascade, unpackCascade } from '../src/cascade-packet.js'
 import { cascadeSkin } from '../src/cascade-skin.js'
 import { cascadeFlow, rate } from '../src/cascade.js'
 import { falls } from '../src/jungle-creek.js'
+import { ledgeFront } from '../src/falls-rock.js'
 
 test('transferred cascade samples reproduce the full mesh at the same fractional tick', () => {
   const flow = cascadeFlow(), direct = cascadeSkin(), remote = cascadeSkin()
@@ -86,4 +87,20 @@ test('a moving obstruction retires only the rim drop it catches, including on as
     rx: .009, ry: .009, rz: .009 }])
   advance(2)
   assert.equal(c.knots, 5)
+})
+
+test('a rising rim catches the underside of the lip without touching its open-water neighbour', () => {
+  const flow = cascadeFlow(), z = falls.z - 1
+  const advance = i => flow.advance(i, () => falls.y, () => {})
+  advance(0)
+  const c = { stage: 2, x: ledgeFront(1, z) + .09, y: falls.y, z, t: 0,
+    vx: 0, vz: 0, lift: 4, width: .56, bias: 0, knots: 2 }
+  const free = { ...c, x: c.x - .3 }
+  flow.crowns.push(c, free)
+  for (let i = 1; i <= 7; i++) advance(i)
+  assert.equal(flow.rimMask(c, 7.5 / rate), 0)
+  assert.equal(c.knots, 2, 'a fractional draw cannot retire a live tip')
+  for (let i = 8; i <= 16; i++) advance(i)
+  assert.equal(c.knots, 0, 'the tip cannot emerge above the stone')
+  assert.equal(free.knots, 2)
 })

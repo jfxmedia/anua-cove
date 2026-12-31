@@ -137,22 +137,38 @@ export function creekAt(x, z) {
   return { bank, level, depth, vx, vz }
 }
 
+const gravelX = .009, gravelZ = .008, gravelJoint = .005
+const bedWeight = (bank, z) => ramp(14, 16.25, z) * ramp(3.9, .42, bank)
+function cliffFace(run, side) {
+  if (run >= 0 || run <= -2.6 || side >= 5.5) return 0
+  return ramp(-.65 - 1.95 * ramp(1, 4, side), 0, run)
+}
+
+// Only a fully cut channel without a raised bank or cliff is independent
+// of the underlying terrain. Bound all three gravel waves, rounding up.
+const gravelPeak = gravelX + gravelZ + gravelJoint + 1e-6
+export function sprayBedCeiling(x, z) {
+  if (x >= falls.x || cliffFace(x - falls.x, abs(z - falls.z))) return Infinity
+  const c = creekAt(x, z)
+  if (!c || c.bank > 0 || bedWeight(c.bank, z) !== 1) return Infinity
+  return c.level - c.depth + gravelPeak
+}
+
 export function creekBed(x, z, h) {
   const c = creekAt(x, z)
   if (!c) return h
   const { level, bank, depth } = c
   // Even when all three undulations coincide the resting depth stays
   // under a foot, without flattening the low points with a hard clamp.
-  const gravel = .009 * sin(3.62 * x + z) + .008 * cos(4.19 * z - 1.7 * x) + .005 * sin(7.4 * z + 5.7 * x)
+  const gravel = gravelX * sin(3.62 * x + z) + gravelZ * cos(4.19 * z - 1.7 * x) + gravelJoint * sin(7.4 * z + 5.7 * x)
   const rim = max(0, bank)
   const y = level - depth + gravel + rim * (.34 + .058 * sin(x + z * .4))
   const run = x - falls.x
-  const bed = mix(h, y, ramp(14, 16.25, z) * ramp(3.9, .42, bank))
-  if (run >= 0 || run <= -2.6 || abs(z - falls.z) >= 5.5) return bed
+  const bed = mix(h, y, bedWeight(bank, z))
   // Broaden the cliff into the shoulders. At the lip the rock stays
   // under the departing sheet, with room for the impact on the shelf below.
   const side = abs(z - falls.z)
-  const face = ramp(-.65 - 1.95 * ramp(1, 4, side), 0, run)
+  const face = cliffFace(run, side)
   if (!face) return bed
   const rimHeight = creekBed(falls.x, z, h)
   return mix(bed, rimHeight, face * ramp(5.5, 4.65, side))

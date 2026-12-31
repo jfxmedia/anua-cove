@@ -9,6 +9,7 @@ import { footholds, seat } from './footing.js'
 
 const { sin, cos, atan2, min, max, PI, hypot } = Math
 const angle = (a) => atan2(sin(a), cos(a))
+const turnSearch = [0.4, -0.4, 0.95, -0.95, 1.2, -1.2]
 const mix = (a, b, t) => a + (b - a) * t
 function blend(out, a, b, t) {
   out.x = mix(a.x, b.x, t)
@@ -67,7 +68,9 @@ function clearance(leg, t) {
 // through push-off, then aim its swing at the next predicted contact.
 export function strides(world, legs) {
   const base = footholds(world, walkingSurface)
-  let lastTime = -Infinity,
+  let braking = 0,
+    lastGripTime = -Infinity,
+    lastTime = -Infinity,
     lastX,
     lastZ,
     lastStep,
@@ -130,7 +133,20 @@ export function strides(world, legs) {
       s = sin(p.heading)
     // Velocity passes through zero in a reversal. Starting the idle return
     // there drops a raised foot and restarts the swing on the next frame.
-    const stopped = p.stride < 0.09 || (!p.steering && p.stride < 0.82 && hypot(p.vx, p.vz) < 0.33)
+    // Physics returns the distance clock to mid-stance below 0.12
+    // even if blocked velocity is still high. Stop the swing before
+    // that reset can masquerade as half a metre of forward travel.
+    const stopped = p.stride < 0.09 ||
+      (!p.steering && (p.stride < 0.12 || (p.stride < 0.82 && hypot(p.vx, p.vz) < 0.33)))
+    if (reset || p.airborne || p.swimming) braking = 0
+    else if (p.autoGrip) braking = smooth(0, 0.21, p.autoGrip.hold)
+    else braking = braking > 0.001 ? braking * Math.exp(-15 * dt) : 0
+    if (reset || p.airborne || p.swimming) lastGripTime = -Infinity
+    else if (p.autoGrip || (time - lastGripTime < 0.6 && legs.some((leg) => leg.catchUp || leg.lowering)))
+      lastGripTime = time
+    // Leave ordinary steering alone; this guard spans only the short
+    // deceleration and pivot away from the blocked climbing approach.
+    const nearGrip = time - lastGripTime < 0.6
     const cycle = p.gaitDistance / 1.5
     const jog = p.running
     const turning = p.pivot ?? 0
@@ -174,6 +190,7 @@ export function strides(world, legs) {
         leg.active = false
         leg.kick = leg.roll = leg.bend = 0
         leg.catchUp = false
+        leg.lowering = false
         leg.strike = 0
       }
       if (plant && plant !== leg.plant) {
@@ -185,8 +202,12 @@ export function strides(world, legs) {
         leg.returnTime = -1
       }
       const oldX = pose.x,
-        oldZ = pose.z
-      if (p.swimming) leg.catchUp = false
+        oldZ = pose.z,
+        oldY = pose.y,
+        oldHeading = pose.heading,
+        oldPitch = pose.pitch,
+        oldRoll = pose.roll
+      if (p.swimming) leg.catchUp = leg.lowering = false
       leg.progress = 0
       let kick = 0,
         roll = 0,
@@ -255,7 +276,7 @@ export function strides(world, legs) {
         ) {
           if (leg.returnTime < 0) {
             leg.returnTime = time + (f < push && !leg.active ? 0.115 : 0)
-            Object.assign(depart, pose, { kick: leg.kick, footRoll: leg.roll, bend: leg.bend })
+            Object.assign(depart, pose, { kick: leg.kick, footRoll: leg.roll, bend: leg.bend, lift: leg.lift || 0 })
             // Commit the last placement once. Coasting another centimetre
             // must not switch a returning heel to the other side of a lip.
             seat(goal, height, idleX, idleZ, p.heading)
@@ -271,6 +292,8 @@ export function strides(world, legs) {
           const down = gap < 0 ? 0.45 * edge : 0
           blend(pose, depart, goal, smooth(up, 1 - down, t))
           pose.y = mix(depart.y, goal.y, smooth(down, 1 - up, t))
+          // Keep the free ankle coupled to the hip through the stop.
+          lift = depart.lift * (1 - r)
           kick = depart.kick * (1 - r) + 0.049 * sin(t * PI)
           roll = depart.footRoll * (1 - r)
           bend = depart.bend * (1 - r)
@@ -289,6 +312,7 @@ export function strides(world, legs) {
         }
         if (!leg.active && f >= push) {
           leg.active = true
+          leg.settling = false
           // Restart from the actual shoe, not a point a quarter of the way
           // through the swing. Keep any remaining lift from the interrupted
           // return until the new trajectory overtakes it.
@@ -362,6 +386,14 @@ export function strides(world, legs) {
             0.022 * lift,
             clearance(leg, arc) - pose.y + margin * lift,
           )
+          // If the body is blocked, the swing clock is frozen. A
+          // changed prediction can put an entirely different tread
+          // under the swing in one frame. Settle before heel strike.
+          if ((p.autoGrip || leg.settling) && t < 0.85 && dt > 0) {
+            const cap = dt * 2.5
+            leg.settling = Math.abs(kick - leg.kick) > cap
+            kick = leg.kick + clamp(kick - leg.kick, -cap, cap)
+          } else leg.settling = false
           roll = path[2] + (leg.startRoll + 0.64 + 0.2 * jog) * (1 - smooth(0, 0.39, arc))
           leg.touch = strike(target.y)
           roll += (leg.touch - strikeAngle) * smooth(0.55, 1, arc)
@@ -385,7 +417,7 @@ export function strides(world, legs) {
       if (!p.climb && !p.swimming) {
         const turn = angle(pose.heading - p.heading)
         const yaw = clamp(turn, -0.44, 0.44)
-        const turnStep = (turning > 0.04 || leg.catchUp) && !reset && !p.airborne
+        const turnStep = (turning > 0.04 || leg.catchUp || (nearGrip && p.steering && !p.autoGrip && braking > 0.001)) && !reset && !p.airborne
         // A last-moment change of landing must not teleport the ankle.
         // Finish the adjustment even after the turn signal decays.
         leg.catchUp = false
@@ -407,20 +439,65 @@ export function strides(world, legs) {
         // Half width plus the lateral projection of the longer toe end.
         const margin = 0.055 + 0.14 * Math.abs(sin(yaw))
         const side = clamp(across, margin, 0.32)
-        const overreach = !leg.active && !p.airborne && Math.abs(pose.y - ground) < 0.06 &&
+        const overreach = !leg.active && leg.returnTime < 0 && !p.airborne && Math.abs(pose.y - ground) < 0.06 &&
           hypot(dx, dz) > 0.59
         const reach = turnStep || overreach ? clamp(along, -0.49, 0.52) : along
         if (side !== across || yaw !== turn || reach !== along || leg.catchUp) {
-          const x = p.x + sign * side * c + reach * s
-          const z = p.z - sign * side * s + reach * c
+          let x = p.x + sign * side * c + reach * s
+          let z = p.z - sign * side * s + reach * c
+          // The final lateral correction also needs the turn's speed cap.
+          // It follows the first cap above and can otherwise undo it.
+          if (turnStep && nearGrip) {
+            const d = hypot(x - oldX, z - oldZ)
+            const limit = (4.6 + 4.6 * jog) * dt
+            if (d > limit) {
+              leg.catchUp = true
+              x = mix(oldX, x, limit / d)
+              z = mix(oldZ, z, limit / d)
+            }
+          }
           const y = pose.y
           pose.x = NaN // invalidate the cached plane after adjusting a swing
           seat(pose, height, x, z, p.heading + yaw)
           // Preserve clearance over the old tread early in the swing,
           // then settle onto the actual plane before the plant takes over.
           if (p.airborne) pose.y = y
-          else if (leg.active) pose.y += max(0, y - pose.y) * (1 - smooth(0.55, 1, leg.progress))
-          else if (leg.returnTime < 0 && !leg.catchUp) Object.assign(anchor, pose)
+          else if (leg.active) {
+            const clearanceY = turnStep && nearGrip ? min(y, oldY + 2.4 * dt) : y
+            pose.y += max(0, clearanceY - pose.y) * (1 - smooth(0.55, 1, leg.progress))
+          } else if (!nearGrip && leg.returnTime < 0 && !leg.catchUp) Object.assign(anchor, pose)
+        }
+        // When pivoting away from a grip, avoid instant replanting
+        // on a step touched only by the newly rotated shoe. Search
+        // around the proposed retreat for the nearest reachable tread.
+        if (turnStep && nearGrip && pose.y > oldY + 2.4 * dt) {
+          const face = p.heading + yaw
+          const dx = pose.x - oldX,
+            dz = pose.z - oldZ
+          const limit = (4.6 + 4.6 * jog) * dt
+          const phi = atan2(dz, dx)
+          for (const q of turnSearch) {
+            seat(pose, height, oldX + cos(phi + q) * limit, oldZ + sin(phi + q) * limit, face)
+            if (pose.y <= oldY + 2.4 * dt) break
+          }
+          if (pose.y > oldY + 2.4 * dt) {
+            // A sharp shelf can block every route at the old level.
+            // Lift the foot before taking the next short step.
+            seat(pose, height, oldX, oldZ, oldHeading)
+            pose.y = oldY + 2.4 * dt
+            leg.catchUp = true
+          }
+        }
+        if (nearGrip && !p.airborne && !leg.active && leg.returnTime < 0 && !leg.catchUp) Object.assign(anchor, pose)
+        // Pitch and roll cannot change instantaneously at a sharp rim.
+        // Clear the old lip horizontally before lowering the shoe.
+        if (reset || p.airborne) leg.lowering = false
+        else if (((turnStep && nearGrip) || leg.lowering) && dt > 0) {
+          pose.pitch = oldPitch + clamp(pose.pitch - oldPitch, -4 * dt, 4 * dt)
+          pose.roll = oldRoll + clamp(pose.roll - oldRoll, -4 * dt, 4 * dt)
+          const low = oldY - 1.9 * dt
+          leg.lowering = pose.y < low
+          if (leg.lowering) pose.y = low
         }
       }
       if (!p.airborne && !p.swimming && !p.climb) {
@@ -466,6 +543,14 @@ export function strides(world, legs) {
       ankle.sub(pivot)
       ankle.x += sign * 0.083 * leg.kneeOut
       ankle.z += 0.047 * leg.kneeOut + max(0, -leg.avoid) * free * clamp(0.43 - ankle.z, 0, 0.32)
+      // Gather a raised sprint heel during the blocked approach,
+      // not all at once when the hands take hold. Leave the planted
+      // shoe and the first part of toe-off alone.
+      if (braking && leg.active && ankle.z > 0.385) {
+        const w = braking * smooth(0.385, 0.565, ankle.z) * free * smooth(0.15, 0.22, leg.progress)
+        ankle.z -= (ankle.z - 0.385) * w
+        ankle.y -= max(0, ankle.y - 0.15) * 0.5 * w
+      }
       if (p.airborne) {
         const w = leg.flight
         ankle.x = mix(ankle.x, sign * (0.126 + 0.027 * jump.tuck), w)

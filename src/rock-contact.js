@@ -1,4 +1,6 @@
-import { pages, layered, surveyIndex, uploadPage, markRows, shoreLookupGLSL } from './shore-pages.js'
+import {
+  pages, layered, pageIndex, surveyDistance, surveyLayerIndex, uploadPage, markRows, shoreLookupGLSL,
+} from './shore-pages.js'
 // Temporary current and long-lived pore water are separate. Height bands
 // keep a wet ledge above a receding wave without coloring the entire mesh.
 import * as T from 'three'
@@ -110,22 +112,24 @@ export class ContactHistory {
     }
     if (dirty) wet.needsUpdate = true
   }
-  filmIndex(x, y, z) {
-    const i = surveyIndex(x, z, this.w, this.pages)
+  filmIndex(x, y, z, page = this.pages === 1 ? 0 : pageIndex(x, z)) {
+    const i = surveyLayerIndex(x, z, this.w, page)
     const band = Math.max(0, Math.round(y / 0.125))
     if (i < 0 || band >= layers) return -1
     return 2 * (i + band * this.h * this.w) + 1
   }
   splash(x, y, z, radius) {
-    const j = this.filmIndex(x, y, z) - 1
-    if (j < 0) return
+    // One impact, viewed by both surveys only where stoneWater blends
+    // them. A drainage outlet still reads one film via filmIndex.
+    const d = this.pages === 1 ? -1 : surveyDistance(x, z)
     const ratio = clamp(radius * 26)
-    // Impacts arriving after the worker snapshot belong to the next step.
-    if (this.pendingSplashes) {
-      this.pendingSplashes.push(j, ratio)
-      return
+    for (let page = d >= .5 ? 1 : 0; page <= (d > -.5 ? 1 : 0); page++) {
+      const j = this.filmIndex(x, y, z, page) - 1
+      if (j < 0) continue
+      // Impacts arriving after the worker snapshot belong to the next step.
+      if (this.pendingSplashes) this.pendingSplashes.push(j, ratio)
+      else this.deposit(j, ratio)
     }
-    this.deposit(j, ratio)
   }
   deposit(j, ratio) {
     this.changedDoses?.add(j)

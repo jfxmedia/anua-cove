@@ -1,8 +1,8 @@
-import { insideBody } from './cascade-contact.js'
+import { insideBody, poolContact } from './cascade-contact.js'
 import { cascadeFoam } from './cascade-foam.js'
 import { sprayHitsRock } from './falls-rock.js'
 import { waterfall } from './waterfall.js'
-import { creekAt, falls } from './jungle-creek.js'
+import { creekAt, falls, sprayBedCeiling } from './jungle-creek.js'
 import { waterMotionGLSL } from './surface-motion.js'
 import { seaDefines, seaMapsGLSL } from './material-arrays.js'
 import { seaProfileDefines } from './sea-profile.js'
@@ -1566,6 +1566,27 @@ export function seaGrid(xs, zs) {
   return geometry
 }
 
+// A confirmed freshwater return can overshoot the actual ring by several
+// centimetres at 30 Hz. Intersect only the descending part since the last
+// sample, with the same ballistic crossing used by the falling curtain.
+// Leave uncertain, obstructed or marginal returns at the original receiver.
+export function freshPoolImpact(swash, d, age, x, y, z, vy, surface) {
+  const creek = swash.creek
+  const start = Math.max(d.lastAge ?? 0, d.vy / 9.81)
+  if (!(age > start) || !creek.inPool(x, z)) return
+  const a = { x: d.x + start * d.vx, y: d.y + start * (d.vy - 4.905 * start), z: d.z + start * d.vz }
+  if (!creek.inPool(a.x, a.z)) return
+  const hit = { x, y, z, vy }
+  // Reuse the exact endpoint. Only the start and tentative contact need
+  // an extra sample, both on this draw’s solved surface.
+  const level = (u, v, base) => u === x && v === z ? surface : creek.level(u, v, base)
+  const f = poolContact(a, hit, level, 1 / (age - start))
+  if (!(f > 0 && f < 1) || !creek.inPool(hit.x, hit.z) || sprayBedCeiling(hit.x, hit.z) >= hit.y) return
+  if (swash.rocks.at(hit.x, hit.z) || sprayHitsRock(hit.x, hit.y, hit.z)) return
+  if (creek.cascade.obstacles.some(b => insideBody(b, hit.x, hit.y, hit.z))) return
+  return hit
+}
+
 export function ocean(u, compact, world, projection, deposit, swash, renderer, dew, seaProfile = null) {
   const flashes = flashField(swash)
   const surf = surfContact(swash)
@@ -1905,7 +1926,11 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     // Returning spray goes to one receiver. Large drops that re-enter
     // moving water add momentum and bubbles, without spawning more spray.
     if ((d.fresh || d.stone) && swash.creek.cascade.obstacles.some(b => insideBody(b, X, y, Z))) return true
-    if ((d.fresh || d.stone) && vy < 0 && sprayHitsRock(X, y, Z)) return true
+    if (d.fresh || d.stone) {
+      if ((vy < 0 || age > 0) && sprayHitsRock(X, y, Z, d.lastX ?? d.x, d.lastY ?? d.y, d.lastZ ?? d.z)) return true
+      d.lastX = X
+      d.lastZ = Z
+    }
     const stone = swash.rocks.at(X, Z)
     // A falling bead can cross a thin crown in one frame. Test the
     // vertical interval and put the dose on the exposed surface.
@@ -1918,14 +1943,33 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     }
     d.lastY = y
     if (vy < 0) {
-      const floor = land(X, Z),
-        surface = swash.level(X, Z, t)
+      const bound = d.fresh ? sprayBedCeiling(X, Z) : Infinity
+      // A bead above both the gravel and the current crest needs no
+      // outside tide lookup. Keep the exact sample at holes, blends,
+      // a possible zero level (tide fallback) and any uncertain crossing.
+      const range = y > bound && swash.creek.sectionRange
+      if (range) {
+        const rest = swash.creek.sectionRest?.(X, Z)
+        if (rest + range.min > 0 && y > rest + range.max) return false
+      }
+      const surface = swash.level(X, Z, t)
+      // Near a bank or exposed gravel the exact bed can still win.
+      const floor = Math.max(y, surface) > bound ? bound : land(X, Z)
       if (y <= Math.max(floor, surface)) {
         if (floor > surface) deposit(X, Z, d.r, t)
         else if (d.r > 0.0034 && (!stone || surface > stone[1] || surface < stone[0])) {
           const speed = Math.min(1.55, -vy * 0.53)
           const strength = Math.min(1.23, d.r * 93 * speed)
           if (strength > 0.115) {
+            // Keep the count and strength of the confirmed impulse. Move
+            // the ring and its bubbles together, never a throw or surf drop.
+            if (d.fresh && !d.stone && !stone && bound < surface) {
+              const hit = freshPoolImpact(swash, d, age, X, y, Z, vy, surface)
+              if (hit) {
+                X = hit.x
+                Z = hit.z
+              }
+            }
             wavelets.disturb(X, Z, strength, true)
             swash.bubbles(X, Z, strength)
           }
@@ -1955,6 +1999,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       const vy = d.stone ? bead.vy : d.vy - 9.81 * age
       // Pool beads already test their receivers at the fixed water tick.
       if (!d.pool && received(d, X, y, Z, vy, age, t)) continue
+      if (d.fresh) d.lastAge = age
       drops[--first] = d
       // Unresolved waterfall spray still lands, wets rock and excites
       // the pool. Only omit it from the visible point buffer.

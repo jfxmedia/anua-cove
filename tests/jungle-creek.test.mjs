@@ -1,11 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { creekAt, creekPath, discharge, falls, pool, landing, fallsView } from '../src/jungle-creek.js'
+import { creekAt, creekPath, discharge, falls, pool, landing, fallsView, sprayBedCeiling } from '../src/jungle-creek.js'
 import { creekWater, creekRows, creekTop } from '../src/creek-water.js'
 import { entryProfile } from '../src/entry-flow.js'
 import { land } from '../src/coast.js'
 import { Walker } from '../src/physics.js'
-import { seaAxes, waterTile } from '../src/water.js'
+import { freshPoolImpact, seaAxes, waterTile } from '../src/water.js'
 
 function setup() {
   const image = { width: 516, height: creekRows, data: new Uint8Array(516 * creekRows * 4) }
@@ -13,6 +13,51 @@ function setup() {
   const field = creekWater({ image, userData: { updateRects } })
   return { field, image, updateRects }
 }
+
+test('the spray shortcut always bounds the surveyed creek bed, never a cliff or bank', () => {
+  assert.ok(sprayBedCeiling(landing, falls.z) < falls.y)
+  assert.equal(sprayBedCeiling(falls.x - .12, falls.z), Infinity)
+  assert.equal(sprayBedCeiling(falls.x, falls.z), Infinity)
+  assert.equal(sprayBedCeiling(pool.x, pool.z + pool.rz + .4), Infinity)
+  for (let j = 0; j <= 120; j++) for (let i = 0; i <= 150; i++) {
+    const x = 4 + i * .085, z = 14 + j * .1
+    const bound = sprayBedCeiling(x, z)
+    if (bound === Infinity) continue
+    assert.ok(land(x, z) <= bound, `exposed gravel at ${x}, ${z}`)
+  }
+})
+
+test('a fresh ring lands at the same crossing on a sloping pool, not at the end of the frame', () => {
+  const d = { x: pool.x, y: falls.y, z: pool.z, vx: 1.7, vy: .92, vz: .6 }
+  const level = (x, z) => falls.y + .023 * (x - pool.x) + .035 * (z - pool.z)
+  const time = 2 * (d.vy - .023 * d.vx - .035 * d.vz) / 9.81
+  const x = d.x + time * d.vx, z = d.z + time * d.vz
+  const obstacles = [], reads = []
+  const creek = { inPool: () => true, cascade: { obstacles },
+    level(a, b) { reads.push([a, b]); return level(a, b) } }
+  const swash = { creek, rocks: { at: () => null } }
+  function step(age, previous) {
+    reads.length = 0
+    const a = d.x + age * d.vx, b = d.z + age * d.vz
+    return freshPoolImpact(swash, { ...d, lastAge: previous }, age, a,
+      d.y + age * (d.vy - 4.905 * age), b, d.vy - 9.81 * age, level(a, b))
+  }
+  for (const dt of [1 / 60, 1 / 30, 1 / 15, 11 / 60]) {
+    const hit = step(time + .6 * dt, time - .4 * dt)
+    assert.ok(Math.hypot(hit.x - x, hit.z - z) < 1e-9)
+    assert.equal(reads.length, 2, 'an already known endpoint needs no new sample')
+  }
+  assert.equal(step(time + .02, time + .01), undefined, 'no correction through an already submerged segment')
+  assert.equal(step(time - .02, 0), undefined)
+  obstacles.push({ x, y: level(x, z), z, rx: .05, ry: .05, rz: .05 })
+  assert.equal(step(time + .03, time - .01), undefined)
+  obstacles.length = 0
+  swash.rocks.at = () => [.2, .65]
+  assert.equal(step(time + .03, time - .01), undefined)
+  swash.rocks.at = () => null
+  creek.inPool = a => a !== x && Math.abs(a - x) > .001
+  assert.equal(step(time + .03, time - .01), undefined)
+})
 
 test('a continuously wet, winding creek reaches a shallow jungle pool on both meshes', () => {
   const { field } = setup()

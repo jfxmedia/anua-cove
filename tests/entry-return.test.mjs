@@ -6,6 +6,7 @@ import { creekWater, creekRows } from '../src/creek-water.js'
 import { advanceEntry, newEntry, rate, sectors } from '../src/entry-flow.js'
 import { flightAt, poolReturns } from '../src/entry-return.js'
 import { pool } from '../src/jungle-creek.js'
+import { ledgeFront, ledgeHeight } from '../src/falls-rock.js'
 import { entryProfile, stoneEntry } from '../src/stone-entry.js'
 import { motionTag } from '../gpu/motion-inputs.js'
 
@@ -102,6 +103,25 @@ test('fine mist loses speed first and a bead hits between ticks without an extra
   rain.reset()
   rain.advance()
   assert(pending.landed && hits.length === 1)
+})
+
+test('stone rain inside the recess reaches the pool once, but rain from above lands on the lip', () => {
+  const image = { width: 516, height: creekRows, data: new Uint8Array(516 * creekRows * 4) }
+  const creek = creekWater({ image }, 413993), hits = []
+  const rain = poolReturns({ creek }, { disturb() {} }, () => {}, assert.fail)
+  const z = 21, x = ledgeFront(1, z) + .005
+  const inside = { x, y: .62, z, t: 0, vx: 0, vy: -5.4, vz: 0, r: .004, volume: 2.68e-7 }
+  const above = { ...inside, y: ledgeHeight(1, x, z) + .015 }
+  rain.launch(inside)
+  rain.launch(above)
+  for (let i = 1; i <= 10; i++) {
+    rain.begin(i / 60, (...a) => hits.push(a))
+    rain.advance()
+    if (i === 1) assert(above.landed && !inside.landed)
+  }
+  assert(inside.landed)
+  assert.equal(hits.length, 1)
+  assert.deepEqual(hits[0].slice(0, 2), [x, z])
 })
 
 function replay(hz) {

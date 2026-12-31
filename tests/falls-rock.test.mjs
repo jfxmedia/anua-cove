@@ -86,6 +86,29 @@ test('returning spray finds the projecting toe and can fall into the open water 
   assert(!sprayHitsRock(front - .01, falls.y, z))
 })
 
+test('spray clears the undercut but cannot tunnel through its lip or the projecting toe', () => {
+  const z = falls.z - 1, x = ledgeFront(1, z) + .005
+  const top = ledgeHeight(1, x, z), before = top + .015, after = top - .075
+  assert(ledgeWall(1, falls.y, z) - x > .1)
+  assert(!sprayHitsRock(x, falls.y, z))
+  assert(!sprayHitsRock(x, after, z))
+  assert(sprayHitsRock(x, after, z, x, before, z))
+  assert(sprayHitsRock(x, before, z, x, after, z))
+  assert(!sprayHitsRock(x, before, z, x, top, z), 'a rising splash can leave its own crown')
+  assert(!sprayHitsRock(x, after, z, x - .03, before, z))
+
+  const toe = falls.z - .12, wall = ledgeWall(1, falls.y, toe)
+  assert(wall < ledgeFront(1, toe) - .08)
+  assert(!sprayHitsRock(wall - .001, falls.y, toe))
+  assert(sprayHitsRock(wall + .001, falls.y, toe))
+
+  const flow = cascadeFlow()
+  flow.advance(0, (_, __, level) => level, () => {})
+  const bead = { x, y: before, z, vx: 0, vy: -5.4, vz: 0 }
+  assert(flow.landed(bead, 1 / rate))
+  assert(!flow.landed({ ...bead, y: .75 }, 1 / rate))
+})
+
 test('the pool broad phase encloses every lower wall vertex, lip and bin edge', () => {
   for (const b of blocks) {
     if (b.stage !== 1) continue
