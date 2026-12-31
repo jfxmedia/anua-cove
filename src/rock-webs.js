@@ -1,5 +1,6 @@
 import { land, smooth } from './coast.js'
 import { surfaceRise } from './rock-contact.js'
+import { fixedTide } from './surf.js'
 
 // A row samples the flux across a strip of wall during a shore update.
 // Adjacent parcels carry a common film until it tears. These are limits
@@ -66,6 +67,7 @@ export function rockWebs(shore, strips, pitch, index, faceOffset, deposit) {
       const probe = index(bx + 0.23 * nx, bz + 0.23 * nz)
       const level = shore.level(bx, bz, t)
       p.volume = 0
+      p.offshore = null
       p.x = bx
       p.y = level
       p.z = bz
@@ -239,7 +241,16 @@ export function rockWebs(shore, strips, pitch, index, faceOffset, deposit) {
           if (p.hit) {
             // Overtopping water can lift a landed patch off the rock.
             // The original impact dose has already been delivered.
-            if (p.hit === 1 && shore.level(p.x, p.z, time) > p.y + 0.008) p.hit = 2
+            if (p.hit === 1) {
+              // While pinned, only the offshore coefficients are fixed.
+              // Query the live surface height on each 60 Hz step, and
+              // retire the old position before the parcel moves again.
+              p.offshore ??= fixedTide(p.x, p.z)
+              if (shore.level(p.x, p.z, time, p.offshore) > p.y + 0.008) {
+                p.hit = 2
+                p.offshore = null
+              }
+            }
             if (p.hit === 2) {
               const i = index(p.x, p.z)
               if (i >= 0) {
@@ -256,7 +267,10 @@ export function rockWebs(shore, strips, pitch, index, faceOffset, deposit) {
               p.y = Math.max(water, Math.min(p.y + 0.03, floor))
             }
             p.air *= Math.exp(-h * (p.hit === 1 ? 3.7 : 5.2))
-            if (p.air < 0.025) p.volume = 0
+            if (p.air < 0.025) {
+              p.volume = 0
+              p.offshore = null
+            }
           }
           alive ||= p.volume > 0
         }

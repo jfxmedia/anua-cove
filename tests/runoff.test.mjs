@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import { drainage } from '../tools/rock-drainage.mjs'
 import { rockSpray } from '../src/spray.js'
 import { ContactHistory } from '../src/rock-contact.js'
+import { surveyLayerIndex } from '../src/shore-pages.js'
 import { wetAssets } from '../src/wet-assets.js'
 import { outlets } from '../src/rock-outlets.js'
 
@@ -122,4 +123,32 @@ test('only exposed mouths drip after a retreat, then exhaust the water or reset'
   spray.reset()
   assert.equal(spray.drips, 0)
   assert.equal(spray.ledges[0].load, 0)
+})
+
+test('one rock splash coats both wet-film views only inside the shared metre', () => {
+  const contact = new ContactHistory(48, 72, 2)
+  const y = .25
+  const hits = new Set()
+  contact.changedDoses = hits
+  for (const d of [-.5, -.49, 0, .49, .5]) {
+    for (const [x, z] of [[20 + d, 1], [-20 - d, 1], [0, 21 + d], [0, -9.5 - d]]) {
+      hits.clear()
+      contact.dose.fill(0)
+      contact.splash(x, y, z, .01)
+      const home = surveyLayerIndex(x, z, 48, 0), wide = surveyLayerIndex(x, z, 48, 1)
+      const at = i => 2 * (2 * 48 * 72 + i)
+      // The outlet still reads a single owner, never a doubled load.
+      assert.equal(contact.filmIndex(x, y, z), at(d <= 0 ? home : wide) + 1)
+      assert.equal(hits.size, Math.abs(d) < .5 ? 2 : 1)
+      assert.equal(contact.dose[at(home) + 1], d < .5 ? Math.fround(.26) : 0)
+      assert.equal(contact.dose[at(wide) + 1], d > -.5 ? Math.fround(.26) : 0)
+    }
+  }
+  // A one-page survey has no outer copy, even past the island seam.
+  const old = new ContactHistory(48, 36)
+  old.pendingSplashes = []
+  old.splash(-20.2, y, 1, .01)
+  old.splash(-20.2, 1, 1, .01)
+  old.splash(-30, y, 1, .01)
+  assert.deepEqual(old.pendingSplashes, [old.filmIndex(-20.2, y, 1) - 1, .26])
 })

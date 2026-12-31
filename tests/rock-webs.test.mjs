@@ -3,6 +3,8 @@ import test from 'node:test'
 import { BufferAttribute } from 'three'
 import { rockSheets, levels, strips, impactStrips } from '../src/rock-sheets.js'
 import { sheetRows, webLimit } from '../src/rock-webs.js'
+import { tide } from '../src/surf.js'
+import { swellTest } from './swell-fixture.mjs'
 
 function strike({
   speed = 1.24,
@@ -209,4 +211,41 @@ test('the visible froth follows the parcel and can refloat without depositing tw
   assert.equal(wet.length, doses)
   sheets.reset()
   assert.equal(sheets.froth(clouds, 0), 0)
+})
+
+swellTest('landed parcels reuse only the offshore forcing at the current anchor', () => {
+  const { sheets, shore, step } = strike()
+  let water = 0.04
+  let anchored = 0,
+    fresh = 0
+  const anchors = new Set()
+  const seen = new WeakSet()
+  shore.level = (x, z, t, offshore) => {
+    if (offshore) {
+      // Keep sampling the current tide, even when the wet pool changes.
+      assert.equal(offshore(t), tide(x, z, t))
+      const key = x + ':' + z
+      if (seen.has(offshore)) anchored++
+      else fresh++
+      anchors.add(key)
+      seen.add(offshore)
+    }
+    return water
+  }
+  shore.contact.signal.fill(128)
+  for (let j = 1; j <= 12; j++) step(0.07 + j / 16)
+  assert(anchored > fresh && fresh > 0)
+  const p = sheets.webs[0].points.find((p) => p.volume && p.hit === 1)
+  assert(p)
+  const { x, z } = p
+  water = 0.24
+  step(0.9)
+  assert.equal(p.hit, 2)
+  assert(x !== p.x || z !== p.z)
+  anchors.clear()
+  water = 0.04
+  step(0.95)
+  step(1)
+  assert.equal(p.hit, 1)
+  assert(anchors.has(p.x + ':' + p.z))
 })

@@ -571,7 +571,9 @@ export function cascadeFlow(seed = 413993) {
   const bead = {}, ignore = () => {}
   function landed(e, age, descending = true) {
     const x = e.x + age * e.vx, z = e.z + age * e.vz, y = e.y + age * (e.vy - .5 * g * age)
-    if (descending && (sprayHitsRock(x, y, z) || y <= poolLevel(x, z, falls.y))) return true
+    const a = max(0, age - 1 / rate, descending ? min(age, e.vy / g) : 0)
+    if (age > 0 && sprayHitsRock(x, y, z, e.x + a * e.vx, e.y + a * (e.vy - .5 * g * a), e.z + a * e.vz)) return true
+    if (descending && y <= poolLevel(x, z, falls.y)) return true
     for (const b of obstacles) if (insideBody(b, x, y, z)) return true
     return false
   }
@@ -585,9 +587,8 @@ export function cascadeFlow(seed = 413993) {
     for (let bit = 1; bit <= mask; bit *= 2) {
       if (!(mask & bit)) continue
       rimLaunch(c, bit, rim)
-      // A rising crest may emerge from the water, but not through a body.
+      // A crest may rise out of the pool, not through a body or ledge.
       const descending = rim.vy < g * age
-      if (!descending && !obstacles.length) continue
       if (rim.vy <= .5 * g * age || landed(rim, age, descending)) mask &= ~bit
     }
     return mask

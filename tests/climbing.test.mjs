@@ -712,3 +712,56 @@ test('the last stride stays behind the overhanging edge as the hips load', async
     }
   }
 })
+
+test('releasing forward just before a grip puts the raised shoe down without snapping', async () => {
+  for (const hz of [30, 60, 144]) {
+    for (const [x, angle, fast] of [[-4.96, 5, false], [-2.5, 19, true], [-2.5, 20, true]]) {
+      const { p, point, tick } = await graniteApproach(hz, (angle * Math.PI) / 12, x)
+      const joints = ['KneeL', 'KneeR', 'FootL', 'FootR', 'ToeL', 'ToeR']
+      let previous, release
+      for (let i = 0; i < 3 * hz; i++) {
+        if (p.autoGrip?.hold > 0.044) release ??= i
+        tick(release === undefined ? 1 : 0, fast)
+        const row = joints.map(point)
+        if (previous && release !== undefined) {
+          for (const [j, q] of row.entries())
+            assert(q.distanceTo(previous[j]) * hz < 10, joints[j] + ' snapped on release at ' + hz)
+        }
+        previous = row
+        if (i - release > 0.38 * hz) break
+      }
+      assert(release !== undefined && !p.climb && !p.airborne)
+    }
+  }
+})
+
+test('quickly retreating from a blocked granite step does not snap a shoe across the lip', async () => {
+  for (const hz of [30, 60, 144]) {
+    for (const [x, angle, fast, distance] of [
+      [-4.96, 2, true, 1.6],
+      [-4.96, 4, true, 1.6],
+      [-2.5, 22, false, 1.6],
+      [-2.5, 0, false, 1.31],
+      [-2.5, 1, false, 1.6],
+    ]) {
+      const yaw = (angle * Math.PI) / 12
+      const { p, point, tick } = await graniteApproach(hz, yaw, x, distance)
+      const joints = ['KneeL', 'KneeR', 'FootL', 'FootR', 'ToeL', 'ToeR']
+      let previous, release
+      for (let i = 0; i < 4 * hz; i++) {
+        if (p.autoGrip?.hold > 0.044) release ??= i
+        tick(release === undefined ? 1 : -1, fast)
+        const row = joints.map(point)
+        if (previous && release !== undefined) {
+          for (const [j, q] of row.entries()) {
+            assert(q.distanceTo(previous[j]) * hz < (hz === 144 ? 15 : 11), joints[j] + ' snapped on reversal at ' + hz)
+          }
+        }
+        previous = row
+        if (i - release > 1.2 * hz) break
+      }
+      assert(release !== undefined && !p.climb && !p.airborne)
+      assert(Math.cos(p.heading - yaw) < -0.9)
+    }
+  }
+})

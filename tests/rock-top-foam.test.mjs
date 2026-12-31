@@ -213,3 +213,32 @@ test('slope cutoff and signed grid coordinates retain exact visible rock anchors
   assert([...rows].some(row => row < 0) && [...rows].some(row => row >= 0))
   assert([...cols].some(col => col < 0) && [...cols].some(col => col >= 0))
 })
+
+test('the exact seven-metre rim follows small moves, tile changes and a return to the same rocks', () => {
+  const { advance, player, sites, sheets } = shoreFixture(128)
+  for (const x of [-7, -6.9, -6.5, -6.49, -6.2, -5.5, 7.01, 8, -6.5, -7]) {
+    player.x = x
+    advance(1 / 30, .13, .45)
+    const expected = [...sites.values()].filter(p => Math.abs(p.x - x) <= 7)
+    assert.deepEqual(new Set(sheets.tops.live), new Set(expected))
+  }
+})
+
+test('a full set of submerged anchors still advances without surveying new competitors', () => {
+  const { advance, sheets, shore } = shoreFixture(950)
+  let probes = 0
+  const level = shore.level
+  shore.level = (...args) => { probes++; return level(...args) }
+  advance(1 / 30, .13, .45)
+  const slots = sheets.tops.live.length
+  assert.equal(slots * 2, rockTopCapacity)
+  const air = sheets.tops.live[0].air
+  probes = 0
+  advance(1 / 30, .13, .45)
+  assert.equal(probes, slots)
+  assert(sheets.tops.live[0].air > air)
+  advance(1 / 30, .13, 0)
+  assert.equal(sheets.tops.live.length, 0)
+  advance(1 / 30, .13, .45)
+  assert.equal(sheets.tops.live.length, slots)
+})

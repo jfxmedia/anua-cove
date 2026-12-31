@@ -34,11 +34,15 @@ export function poolReturns(swash, wavelets, emit, deposit) {
   }
   function launch(d) {
     d.pool = true
+    d.lastX = d.x
+    d.lastY = d.y
+    d.lastZ = d.z
     drops.push(d)
     emit(d)
   }
-  function blocked(x, y, z) {
-    return sprayHitsRock(x, y, z) || creek.cascade.obstacles.some(b => insideBody(b, x, y, z))
+  function blocked(x, y, z, d) {
+    return sprayHitsRock(x, y, z, d?.lastX, d?.lastY, d?.lastZ) ||
+      creek.cascade.obstacles.some(b => insideBody(b, x, y, z))
   }
   function land(x, z, vx, vy, vz, volume, sheet = false) {
     if (!(vy < 0 && volume > 0) || !creek.inPool(x, z)) return
@@ -72,7 +76,11 @@ export function poolReturns(swash, wavelets, emit, deposit) {
     if (vy >= 0 || gap > 0) {
       d.age = age
       d.clearance = gap
-      return !blocked(x, y, z)
+      if (blocked(x, y, z, d)) return false
+      d.lastX = x
+      d.lastY = y
+      d.lastZ = z
+      return true
     }
     // Solve the first descending crossing within this tick. Even at
     // 60 Hz the endpoint can be several centimetres past the wet edge.
@@ -87,7 +95,7 @@ export function poolReturns(swash, wavelets, emit, deposit) {
     const u = clamp(before / Math.max(1e-8, before - gap))
     flightAt(d, start + u * (age - start), sample)
     const a = sample.x, b = sample.z
-    if (blocked(a, sample.y, b)) return false
+    if (blocked(a, sample.y, b, d)) return false
     if (creek.inPool(a, b)) land(a, b, sample.vx, sample.vy, sample.vz, d.volume)
     else if (terrain(a, b) > creek.level(a, b, falls.y)) deposit(a, b, d.r, time)
     return false

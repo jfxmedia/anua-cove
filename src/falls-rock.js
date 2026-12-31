@@ -59,6 +59,7 @@ export const blocks = outcrop.map(([stage, offset, width, front, skew, length, t
       a.wall.push({ y, x: face(b, a, y) })
     }
   }
+  b.first = min(...b.sections.map(s => min(...s.wall.map(p => p.x))))
   return b
 })
 
@@ -74,10 +75,11 @@ const empty = []
 const binAt = z => floor((z - origin) * binsPerMetre) + mid
 const candidates = (stage, z) => tiers[stage][binAt(z)] ?? empty
 const coordinate = (b, z) => clamp(.5 + (z - b.center) / (2 * b.width)) * b.count
-// Before intersecting the submerged wall, reject patches still downstream
+// Before intersecting the wet wall, reject foam and spray still downstream
 // of every possible triangle and dry lip in their lateral bin. Pad by a
 // section on each side so a rounded bin edge cannot miss a projecting toe.
-const poolBounds = Float64Array.from(tiers[1], (list, i) => {
+const rockBins = tiers[0].map((list, i) => list.concat(tiers[1][i]))
+const poolBounds = Float64Array.from(rockBins, (list, i) => {
   const z = origin + (i - mid) / binsPerMetre
   let x = lipX
   for (const b of list) {
@@ -124,15 +126,34 @@ function face(b, s, y) {
 }
 
 const s = {}
-// Returning spray can land off the main flow, beyond the projecting
-// toe or in a gap at either end. Only a crown directly beneath it counts.
-const firstRock = min(...blocks.map(b => min(...b.sections.map(a => a.x))))
-export function sprayHitsRock(x, y, z) {
-  if (x < firstRock || abs(z - origin) > extent) return false
-  for (const b of blocks) {
-    if (abs(z - b.center) > b.width) continue
-    sample(b, z, s)
-    if (x >= s.x && x <= s.back && y <= crown(s, x)) return true
+// A dry lip is not a vertical wall: let spray reach the water inside
+// a recess, and stop it at the actual projecting toe of a lower block.
+const firstRock = min(...blocks.map(b => b.first))
+function onBlock(b, x, y, z) {
+  sample(b, z, s)
+  if (x > s.back || y < b.base) return false
+  if (y >= s.y) return x >= s.x && y <= crown(s, x)
+  const u = coordinate(b, z), i = min(b.count - 1, floor(u))
+  return x >= wallPoint(b.sections[i].wall, b.sections[i + 1].wall, u - i, (s.y - y) / (s.y - b.base), y)
+}
+export function sprayHitsRock(x, y, z, x0 = x, y0 = y, z0 = z) {
+  const far = max(x, x0)
+  if (far < firstRock || abs(z - origin) > extent) return false
+  const bin = binAt(z), list = rockBins[bin]
+  if (far < poolBounds[bin] && bin === binAt(z0)) return false
+  for (let k = 0; k < list.length; k++) {
+    const b = list[k]
+    if (far < b.first || abs(z - b.center) > b.width) continue
+    if (onBlock(b, x, y, z)) return true
+    // A bead can cross the edge in either direction between frames.
+    // Intersect its last chord with the lip height, then
+    // confirm against the local facet, not an extrapolated cliff.
+    const depth = s.y - y
+    if (depth * (y0 - y) <= 0) continue
+    const above = y0 - sample(b, z0, s).y
+    if (depth > 0 ? above < 0 : above >= 0) continue
+    const t = depth / (depth + above), side = z + (z0 - z) * t
+    if (abs(side - b.center) <= b.width && onBlock(b, x + (x0 - x) * t, y + (y0 - y) * t, side)) return true
   }
   return false
 }
