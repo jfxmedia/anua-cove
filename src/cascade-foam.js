@@ -5,7 +5,7 @@ import { activeCascade, maxLiveTicks, rate, warmTicks } from './cascade.js'
 import { bodySection } from './cascade-contact.js'
 import { rng } from './coast.js'
 import { changedItems } from './dynamic-attributes.js'
-import { ledgeFront, ledgeHeight, ledgeWall } from './falls-rock.js'
+import { ledgeFront, ledgeHeight, ledgeWall, poolWallBound } from './falls-rock.js'
 import { sheetReliefGLSL } from './foam-relief.js'
 import { creekAt, falls, landing } from './jungle-creek.js'
 import { rippleLookups } from './material-arrays.js'
@@ -500,8 +500,9 @@ export function cascadeFoam(world, waterScene, params, creek) {
         p.a += p.spin * dt
         // Pockets swept back towards the foot of the fall slide along
         // the submerged rock instead of disappearing through the wall.
-        const wall = ledgeWall(1, falls.y - p.depth, p.z)
-        p.attached = p.x > wall - (p.attached ? .7 : .45) * p.r
+        const reach = (p.attached ? .7 : .45) * p.r
+        const wall = p.x > poolWallBound(p.z) - reach ? ledgeWall(1, falls.y - p.depth, p.z) : Infinity
+        p.attached = p.x > wall - reach
         if (p.attached) {
           p.x = wall - .45 * p.r
           p.vx = p.depth ? min(0, p.vx) : 0

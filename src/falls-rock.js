@@ -3,7 +3,7 @@
 // possible receivers for a falling parcel, not a pair of continuous steps.
 const { abs, min, max, sin, cos, floor } = Math
 const clamp = x => max(0, min(1, x))
-const origin = 22
+const origin = 22, lipX = 15.5
 const spacing = .0125
 
 // Group, lateral centre and half width, downstream corner, skew, length,
@@ -71,8 +71,30 @@ const tiers = [0, 1].map(stage => Array.from({ length: 2 * mid + 1 }, (_, i) => 
   return blocks.filter(b => b.stage === stage && b.center + b.width >= z && b.center - b.width <= z + 1 / binsPerMetre)
 }))
 const empty = []
-const candidates = (stage, z) => tiers[stage][floor((z - origin) * binsPerMetre) + mid] ?? empty
+const binAt = z => floor((z - origin) * binsPerMetre) + mid
+const candidates = (stage, z) => tiers[stage][binAt(z)] ?? empty
 const coordinate = (b, z) => clamp(.5 + (z - b.center) / (2 * b.width)) * b.count
+// Before intersecting the submerged wall, reject patches still downstream
+// of every possible triangle and dry lip in their lateral bin. Pad by a
+// section on each side so a rounded bin edge cannot miss a projecting toe.
+const poolBounds = Float64Array.from(tiers[1], (list, i) => {
+  const z = origin + (i - mid) / binsPerMetre
+  let x = lipX
+  for (const b of list) {
+    const lo = max(0, floor(coordinate(b, z)) - 1)
+    const hi = min(b.count, Math.ceil(coordinate(b, z + 1 / binsPerMetre)) + 1)
+    for (let j = lo; j <= hi; j++) {
+      const a = b.sections[j]
+      x = min(x, a.x)
+      for (const p of a.wall) x = min(x, p.x)
+    }
+  }
+  return x - 1e-6
+})
+export function poolWallBound(z) {
+  return poolBounds[binAt(z)] ?? lipX
+}
+
 function sample(b, z, out) {
   const u = coordinate(b, z)
   const i = min(b.count - 1, floor(u)), f = u - i
@@ -146,7 +168,7 @@ function survey(stage, z) {
 
 export function ledgeFront(stage, z) {
   survey(stage, z)
-  return min(15.5, probe.front)
+  return min(lipX, probe.front)
 }
 
 // The film mesh also needs the supporting block. The collision queries
@@ -188,7 +210,7 @@ function wallPoint(left, right, f, depth, y) {
 }
 
 export function ledgeWall(stage, y, z, support) {
-  let x = Infinity, closest = Infinity, lip = 15.5
+  let x = Infinity, closest = Infinity, lip = lipX
   if (support) support.block = null
   for (const b of candidates(stage, z)) {
     if (abs(z - b.center) > b.width) continue

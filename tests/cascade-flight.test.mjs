@@ -3,6 +3,7 @@ import test from 'node:test'
 import { rate } from '../src/cascade.js'
 import { cascadeFlight } from '../src/cascade-flight.js'
 import { sampleCascade, showDrop } from '../src/cascade-packet.js'
+import { cascadeSheet } from '../src/cascade-sheet.js'
 import { cascadeSkin } from '../src/cascade-skin.js'
 import { falls } from '../src/jungle-creek.js'
 
@@ -39,6 +40,24 @@ function topology(skin, state, spray = true) {
   }
   return { regions: new Set([...parent.keys()].map(root)).size, beads, welds, width }
 }
+
+test('a deflected curtain covers both shoulders of its narrow tip without masking dry corners', () => {
+  const chart = cascadeSheet()
+  // Align a vertical jet with a cell centre and bend its footprint left
+  // and right. Three rows from the centre only a short chord remains.
+  const ds = .029, dz = falls.width / 50
+  const x = 14.4, z = falls.z + dz / 2
+  const y = falls.y + falls.drop + (falls.x - x) - 62.5 * ds
+  for (const side of [-1, 1]) {
+    const sample = [x, y, z, 0, -3, 1.5 * side, 0, 0, 0, .4, 0, .013, 0]
+    chart.reconstruct(1, flow([], sample))
+    for (const end of [-1, 1]) {
+      const h = y - end * 3 * ds, step = end * side * dz
+      for (const k of [2, 3, 4]) assert(chart.exposure(x, h, z + k * step) < .01)
+      for (const k of [-1, 6]) assert(chart.exposure(x, h, z + k * step) > .99)
+    }
+  }
+})
 
 test('detached drops keep their volume as they accelerate', () => {
   const skin = cascadeSkin(), state = flow([])

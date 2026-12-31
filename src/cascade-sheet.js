@@ -69,8 +69,12 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
       const center = across + drift * along
       const predicted = distance + grade * along
       const kernel = 1 - (along / length) ** 2
-      const left = max(1, ceil((center - span) / dz + middle + .5))
-      const right = min(width - 1, floor((center + span) / dz + middle + .5))
+      if (kernel <= 0) continue
+      // The jet's footprint is elliptical. Walk only the chord at this
+      // row, padded for rounding; the original weight still owns its edge.
+      const reach = span * Math.sqrt(kernel) + 1e-10
+      const left = max(1, ceil((center - reach) / dz + middle + .5))
+      const right = min(width - 1, floor((center + reach) / dz + middle + .5))
       for (let k = left; k <= right; k++) {
         const r = kernel - ((lateral[k] - center) / span) ** 2
         if (r <= 0) continue

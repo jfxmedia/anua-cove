@@ -595,3 +595,24 @@ swellTest('a crossing in the last survey cell lifts once and respects a dry gap 
     assert.equal(lifts.length, 1)
   }
 })
+
+test('a stronger crossing can bridge two earlier probes without ejecting the same seam twice', () => {
+  const s = flatAtlas()
+  const field = surfContact(s)
+  const p = { x: 0, z: 0 }
+  field.advance(p)
+  function meet(x, z, speed) {
+    const i = surveyIndex(x, z, s.w, 1)
+    s.velocityX[i - 2] = speed
+    s.velocityX[i + 2] = -speed
+  }
+  // These two are 35 cm apart but each is 25 cm from the last probe.
+  meet(0.125, 0.125, 0.22)
+  meet(-0.125, 0.375, 0.26)
+  meet(0.125, 0.375, 0.5)
+  meet(1.125, 0.375, 0.5)
+  s.last = 0.05
+  const hits = []
+  for (let e = field.advance(p); e; e = e.next) hits.push([e.x, e.z])
+  assert.deepEqual(hits, [[0.125, 0.375], [1.125, 0.375]])
+})

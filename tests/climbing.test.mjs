@@ -516,3 +516,103 @@ test('a long running swing approaching granite does not kick up a phantom step',
     assert.equal(p.climb?.kind, 'mantle')
   }
 })
+
+test('stepping onto a flared boulder braces the low shoe before the knee drives', async () => {
+  for (const hz of [30, 60, 144]) {
+    for (const angle of [1.35, 2.35]) {
+      const yaw = (angle * Math.PI) / 6
+      const { p, point, tick, until, shape } = await graniteApproach(hz, yaw, -4.96, 1.31)
+      until(() => p.climb, 1)
+      const r = p.climb
+      assert.equal(r.kind, 'step')
+      let plant
+      for (let i = 0; i < hz && r.time < 0.21; i++) {
+        for (const name of ['KneeL', 'KneeR', 'FootL', 'FootR', 'ToeL', 'ToeR']) {
+          const q = point(name)
+          const d = shape.face(q.x - r.dx * 0.7, q.z - r.dz * 0.7, r.dx, r.dz, q.y)
+          assert(d > 0.71, name + ' crossed the flared face at ' + hz)
+        }
+        if (r.time > 0.115) {
+          const q = point('FootR')
+          plant ??= q
+          assert(q.distanceTo(plant) < 0.01, 'the pushing ankle slid before the weight transfer')
+        }
+        tick(1)
+      }
+      assert(plant && r.time >= 0.21)
+    }
+  }
+})
+
+test('the lead shoe takes weight on a steep granite tread without sinking or hovering', async () => {
+  for (const [x, angle] of [[-4.96, 7], [-2.5, 2], [14.1, 22]]) {
+    for (const hz of [30, 60, 144]) {
+      const { p, point, tick, until, shape } = await graniteApproach(hz, (angle * Math.PI) / 12, x)
+      until(() => p.climb, 1)
+      const r = p.climb
+      assert.equal(r.kind, 'mantle')
+      until(() => r.poseTime - r.press > 0.72, 1)
+      const side = r.side < 0 ? 'L' : 'R'
+      const ankle = point('Foot' + side)
+      let samples = 0
+      while (p.climb && r.time < r.duration - 0.14 && samples < hz) {
+        const toe = point('Toe' + side)
+        const clearance = toe.y - shape.height(toe.x, toe.z)
+        // The toe joint sits about 34 mm above the sole on level ground.
+        assert(clearance > 0.02 && clearance < 0.05, 'toe height ' + clearance)
+        assert(point('Foot' + side).distanceTo(ankle) < 0.005, 'support ankle slipped')
+        samples++
+        tick(1)
+      }
+      assert(samples > hz * 0.2)
+    }
+  }
+})
+
+test('a loaded knee turns away from a projecting shoulder on the eastern granite', async () => {
+  for (const [angle, distance, kind] of [[19, 1.6, 'mantle'], [12.7, 1.31, 'wall']]) {
+    const yaw = (angle * Math.PI) / 12
+    for (const hz of [30, 60, 144]) {
+      const { p, tick, point, until, shape } = await graniteApproach(hz, yaw, 14.1, distance)
+      until(() => p.climb, 1)
+      const r = p.climb
+      assert.equal(r.kind, kind)
+      const knee = r.side > 0 ? 'KneeL' : 'KneeR'
+      until(() => r.time > 0.08, 1)
+      let samples = 0
+      while (p.climb && r.poseTime < r.press + 0.2 && samples < hz * 2) {
+        const q = point(knee)
+        const gap = shape.face(q.x - r.dx * 0.75, q.z - r.dz * 0.75, r.dx, r.dz, q.y) - 0.75
+        assert(gap > 0.015, 'knee struck the projecting face at ' + hz)
+        assert(point('KneeL').distanceTo(point('KneeR')) > 0.16, 'the knees crowded together')
+        tick(1)
+        samples++
+      }
+      assert(r.poseTime >= r.press + 0.2 && samples > hz * 0.24)
+    }
+  }
+})
+
+test('the swinging knee clears a changing granite contour without a one-frame kick', async () => {
+  for (const hz of [30, 60, 144]) {
+    const { p, tick, point, until } = await graniteApproach(hz, (22 * Math.PI) / 12, 14.1)
+    until(() => p.climb, 1)
+    const r = p.climb
+    assert.equal(r.kind, 'mantle')
+    const lead = r.side > 0 ? 'KneeR' : 'KneeL'
+    until(() => r.poseTime - r.press >= 0.04, 1)
+    let prior = point(lead), velocity
+    let samples = 0
+    while (p.climb && r.poseTime - r.press < 0.31 && samples < hz) {
+      tick(1)
+      const knee = point(lead)
+      const v = knee.clone().sub(prior).multiplyScalar(hz)
+      if (velocity && r.poseTime - r.press < 0.31)
+        assert(v.distanceTo(velocity) < 3.2, 'sudden lead knee reversal at ' + hz)
+      velocity = v
+      prior = knee
+      samples++
+    }
+    assert(samples >= 4 && r.poseTime - r.press >= 0.31)
+  }
+})

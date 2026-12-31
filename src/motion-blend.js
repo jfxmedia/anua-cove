@@ -19,7 +19,7 @@ export function motionBlend(joints) {
     if (next !== active || cut) {
       // A gravity drop has no kick or positive launch speed. Give the
       // hands the same short release without preserving a climbing grip.
-      const dropping = active?.hang && !next && p.airborne
+      const dropping = (active?.hang || active?.catchDuration) && !next && p.airborne
       active = next
       age = 0
       if (cut) duration = 0

@@ -1,5 +1,5 @@
 import { sandStart } from './wave-layout.js'
-import { meetingDrift, opposedSpeed, pocketSpacing2, shallowBreak } from './beach-flow.js'
+import { meetingDrift, opposedSpeed, pocketLimit, selectPocket, shallowBreak } from './beach-flow.js'
 import { markAtlas } from './shore-atlas.js'
 import { smooth } from './coast.js'
 import { surveyIndex } from './shore-pages.js'
@@ -116,7 +116,8 @@ export function surfContact(s) {
   const shift = { x: 0, z: 0 }
   // Keep the strongest separate patches, as in the basin solver. Reuse
   // these four records across ticks, including when the tile scrolls.
-  const events = Array.from({ length: 4 }, () => ({}))
+  const events = []
+  const spares = Array.from({ length: pocketLimit }, () => ({}))
   const hit = { nx: 0, nz: 0, lift: 0 }
   const indices = new Int32Array(size * size)
   // Queue one tangent per fresh collision. Apply after all cells have
@@ -219,8 +220,8 @@ export function surfContact(s) {
     const settle = fresh ? 0 : Math.exp(-dt / 0.19)
     const w = s.w,
       signal = s.contact.signal
-    let count = 0,
-      fanCount = 0
+    while (events.length) spares.push(events.pop())
+    let fanCount = 0
     if (fresh || dx || dz) mapSurvey(x0, z0, dx, dz, fresh)
     pressure.fill(0)
     canSpread.fill(0)
@@ -332,20 +333,10 @@ export function surfContact(s) {
         const distance2 = (x - p.x) ** 2 + (z - p.z) ** 2
         const power = 0.52 * fold * (1 - smooth(4, 36, distance2))
         if (power <= 0.14) continue
-        let slot = count,
-          weakest = 0
-        for (let j = 0; j < count; j++) {
-          const e = events[j]
-          if ((x - e.x) ** 2 + (z - e.z) ** 2 < pocketSpacing2) {
-            slot = j
-            break
-          }
-          if (e.power < events[weakest].power) weakest = j
-        }
-        if (slot === events.length) slot = weakest
+        const slot = selectPocket(events, x, z, power, spares)
+        if (slot < 0) continue
+        if (slot === events.length) events.push(spares.pop())
         const event = events[slot]
-        if (slot < count && power <= event.power) continue
-        if (slot === count) count++
         event.power = power
         event.x = x
         event.y = local ? window.waterline[i] : s.previousHeight[i]
@@ -379,8 +370,8 @@ export function surfContact(s) {
     scrollZ = dz
     shown = 1
     active = visible
-    for (let j = 0; j < count; j++) events[j].next = j + 1 < count ? events[j + 1] : null
-    if (count) return events[0]
+    for (let j = 0; j < events.length; j++) events[j].next = events[j + 1] ?? null
+    return events[0]
   }
   return { advance, present, reset, uv, shift }
 }
