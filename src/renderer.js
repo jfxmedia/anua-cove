@@ -4,6 +4,8 @@ import { riverPerches } from './river-perches.js'
 import { createRiverBirds } from './river-birds.js'
 import { canopySites } from './canopy-sites.js'
 import { createCanopyBirds } from './canopy-birds.js'
+import { jetty } from './jetty.js'
+import { createSeabirds } from './seabirds.js'
 import { geometryContacts } from './geometry-contacts.js'
 import { ridgeTrees } from './ridge-trees.js'
 import { easternForest } from './eastern-forest.js'
@@ -127,6 +129,7 @@ export function createView(
   const tile = placements()
   terrain(env)
   geology(env, tile.rocks)
+  const posts = jetty(env)
   u.rockFlow = uniform(swash.flow.bake())
   u.poolMap.value = swash.installPool(compact, true, loaded.seaSeed)
   swash.creek.cascade.enableFluid(renderer.springFluid?.())
@@ -168,6 +171,7 @@ export function createView(
   const sanderlings = createSanderlings(world, u, swash, grackle)
   const riverBirds = createRiverBirds(world, u, perches, swash, grackle.habitat, grackle.birds)
   const canopyBirds = createCanopyBirds(world, u, env.canopy)
+  const seabirds = createSeabirds(world, u, posts, swash)
   const shadows = sunShadows(world, u, compact)
   const terrainBlocks = handheld && diagnostic.has('verify') &&
     diagnostic.get('terrainBlocks') === '1' && supportsTileBatches(renderer)
@@ -347,6 +351,7 @@ export function createView(
       sanderlings.step(time, player)
       riverBirds.step(time, player, hour)
       canopyBirds.step(time, player, hour)
+      seabirds.step(time, player, hour)
     }
     const afterEffects = benchmark ? performance.now() : 0
     let show
@@ -619,6 +624,7 @@ export function createView(
     sanderlings.reset()
     riverBirds.reset()
     canopyBirds.reset()
+    seabirds.reset()
     grit.reset()
     marks.reset()
     brush.reset()
@@ -659,6 +665,7 @@ export function createView(
     sanderlings,
     riverBirds,
     canopyBirds,
+    seabirds,
     shadows,
     colliders,
     water,

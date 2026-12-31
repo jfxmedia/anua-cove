@@ -317,6 +317,25 @@ try {
   assert.deepEqual(forest, ['tanager', 'trogon'])
   assert.deepEqual(errors, [])
   console.log('Both forest pairs flew under WebGPU')
+  const visit = await page.evaluate(async () => {
+    const { view, player, renderer } = anua
+    const flock = view.seabirds, [pelican, frigate] = flock.birds
+    const beach = [-2.54, 0.68, -0.368, -0.068], start = 2.22
+    flock.reset()
+    anua.frame(...beach, start, 8.5)
+    for (let i = 1; i <= 245; i++) flock.step(start + i / 20, player, 8.5)
+    const t = start + 12.25
+    anua.frame(...beach, t, 8.5)
+    await renderer.settle()
+    const cap = pelican.site
+    if (!cap || cap.broken || pelican.y !== cap.top) throw Error('Pelican missed its piling')
+    for (const dt of [0.1, 0.85]) anua.frame(cap.x, cap.z + 4.6, 0, 0.08, t + dt, 8.5)
+    await renderer.settle()
+    return [pelican.events.landings, pelican.events.alarms, pelican.air > 0, frigate.y > 10]
+  })
+  assert.deepEqual(visit, [1, 1, true, true])
+  assert.deepEqual(errors, [])
+  console.log('Pelican landed and flushed at the old pilings with a frigatebird offshore')
   await page.keyboard.press('v')
   await page.keyboard.down('w')
   const moved = await page.evaluate(() => {

@@ -144,6 +144,7 @@ async function main() {
     (...a) => {
       view.water.impact(...a)
       view.riverBirds.disturb(a[0], a[1], a[3])
+      view.seabirds.disturb(a[0], a[1], a[3])
       sound.impact(...a)
     },
     (...a) => {
@@ -1194,6 +1195,7 @@ async function main() {
     ['ridge', trailStart(820)],
     ['summit', trailStart(-1)],
     ['cove', [-5.83, 2.27, -0.888, -0.292, 2.22, 30]],
+    ['pilings', [-2.54, 0.68, -0.368, -0.068, 2.22, 30]],
     ['east', [11.58, -0.52, 0.16, -0.82, 16.4, 32]],
     ['beach', [-5.1, 1.51, 0.245, -0.43, 1.3, 18]],
     ['palms', [-0.4, 14.5, -1.22, 0.07, 1.3, 0]],

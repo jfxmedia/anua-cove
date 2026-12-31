@@ -1,0 +1,53 @@
+# The old pilings
+
+Open `/?start=pilings` for the view from the beach. Stay back for about
+12 seconds to see the first landing. Swim toward the bird to flush it.
+The usual cove start stays in place.
+
+## Coastal visitors
+
+Both species occur on [Costa Rica’s Pacific coast](https://www.kerwa.ucr.ac.cr/server/api/core/bitstreams/a9c66d44-8091-44a3-b186-7f92a06d3541/content#page=3).
+The game uses one adult of each species. Distances, timings and counts are
+choices for this cove.
+
+- The [National Park Service](https://www.nps.gov/places/000/brown-pelican.htm)
+  describes Brown Pelicans using dock pilings. The [pelican](../src/pelican-model.js)
+  has a [long bill, pouch and layered gray wings](https://www.allaboutbirds.org/guide/Brown_Pelican/id).
+  It flares, plants both webs, folds its wings and preens. It leaves after
+  21–44 seconds in daylight and rests longer at night. It alternates between
+  two caps, skipping the landing if someone waits there on approach.
+- A [female Magnificent Frigatebird](https://www.allaboutbirds.org/guide/Magnificent_Frigatebird/id)
+  has a dark head and a white breast. The [frigatebird](../src/frigatebird-model.js)
+  steers with its forked tail and circles high above the water with
+  [infrequent deep beats](https://www.allaboutbirds.org/guide/Magnificent_Frigatebird/overview).
+  Its route drifts with the offshore breeze. It stays airborne during visits.
+
+[Flight](../src/seabird-flight.js) advances in fixed steps. The pelican follows
+curved routes out past the headlands, sampling the moving surface under and
+ahead of it on the low legs. Approach speed and nearby splashes can trigger
+an early departure. Both birds share the existing feather, shadow and
+reflection passes.
+
+## Timber
+
+[Five shafts](../src/jetty.js) in two rows reach below the sampled seabed.
+[Split grain, exposed fasteners and broken ends](../src/old-piling.js) draw
+on the [coastal timber manual](https://assets.publishing.service.gov.uk/media/602bf1788fa8f5038238ea21/_Manual_on_the_use_of_timber_in_coastal_and_river_engineering_technical_report.pdf#page=163).
+[Small barnacle colonies](https://oceanservice.noaa.gov/facts/barnacles.html)
+sit around the waterline. The shafts supply the player obstacles and the
+waterline sections for both shore charts. Hardware and shells are decorative.
+The existing contact system emits bubbles in moving water.
+
+## Rebuilding the animation
+
+The indexed meshes and motion are original. The timber uses the existing
+ficus material. No reference images or Blender projects ship. Set `studio`
+to a private directory outside the checkout. Create a fresh take in Blender
+4.3, edit it if needed, then sample the shoulder and wrist cycles.
+
+```sh
+blender -b --factory-startup --offline-mode --disable-autoexec --python-exit-code 1 \
+  -P tools/animation/river-bird.py -- create "$studio/Seabirds.blend" seabirds
+blender -b --offline-mode --disable-autoexec "$studio/Seabirds.blend" --python-exit-code 1 \
+  -P tools/animation/river-bird.py -- bake src/seabird-action.js seabirds
+```
