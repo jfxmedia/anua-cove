@@ -185,3 +185,45 @@ test('hands and feet carry through the first frame of a midair catch', async () 
     })
   }
 })
+
+test('reversing on first rock contact releases the reaching hand into a fall, not an instant reset', async () => {
+  const bytes = await readFile('public/assets/traveler.glb')
+  const model = (await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '')).scene
+  for (const rise of [0.86, 1.56, 2.95]) {
+    for (const hz of [30, 60, 144]) {
+      const { p, tick } = leap(hz, 1.5, rise)
+      const rig = traveler(
+        new T.Scene(),
+        { material: () => new T.MeshBasicMaterial() },
+        { traveler: model },
+        { soles: { value: new T.Vector4() } },
+      )
+      let t = 0
+      function frame(forward) {
+        tick(forward)
+        t += 1 / hz
+        rig.update(p, t, true)
+      }
+      while (p.airborne) frame(1)
+      assert(p.climb?.catchDuration)
+      // A collision on the final substep leaves the rig on the launch pose.
+      if (!p.climb.time) frame(1)
+      const joints = ['HandL', 'HandR', 'FootL', 'FootR', 'KneeL', 'KneeR', 'Hips'].map((name) =>
+        rig.actor.getObjectByName(name),
+      )
+      let before
+      while (p.climb) {
+        before = joints.map((joint) => joint.getWorldPosition(new T.Vector3()))
+        frame(-1)
+      }
+      assert(p.airborne && p.vy < 0)
+      joints.forEach((joint, i) => {
+        const d = joint.getWorldPosition(new T.Vector3()).distanceTo(before[i])
+        assert(d * hz < 4, joint.name + ' jumped ' + d + ' m on release at ' + hz)
+      })
+      while (p.airborne) frame(0)
+      assert(!p.climb && !p.support)
+      assert.equal(standingHeight(p), land(p.x, p.z))
+    }
+  }
+})

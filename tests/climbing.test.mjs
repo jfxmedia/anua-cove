@@ -592,3 +592,27 @@ test('a loaded knee turns away from a projecting shoulder on the eastern granite
     }
   }
 })
+
+test('the swinging knee clears a changing granite contour without a one-frame kick', async () => {
+  for (const hz of [30, 60, 144]) {
+    const { p, tick, point, until } = await graniteApproach(hz, (22 * Math.PI) / 12, 14.1)
+    until(() => p.climb, 1)
+    const r = p.climb
+    assert.equal(r.kind, 'mantle')
+    const lead = r.side > 0 ? 'KneeR' : 'KneeL'
+    until(() => r.poseTime - r.press >= 0.04, 1)
+    let prior = point(lead), velocity
+    let samples = 0
+    while (p.climb && r.poseTime - r.press < 0.31 && samples < hz) {
+      tick(1)
+      const knee = point(lead)
+      const v = knee.clone().sub(prior).multiplyScalar(hz)
+      if (velocity && r.poseTime - r.press < 0.31)
+        assert(v.distanceTo(velocity) < 3.2, 'sudden lead knee reversal at ' + hz)
+      velocity = v
+      prior = knee
+      samples++
+    }
+    assert(samples >= 4 && r.poseTime - r.press >= 0.31)
+  }
+})

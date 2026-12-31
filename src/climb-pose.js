@@ -60,6 +60,9 @@ export function climber(joints, limbs) {
   }
 
   function guideKnee(r, side, along, across) {
+    // Hand back to the authored bend as the trailing foot comes over.
+    const ease = r.kind === 'step' ? 1 : smooth(0.91, 0.63, r.poseTime - r.press)
+    if (!ease) return
     const i = side < 0 ? 0 : 1
     // Reserve 5 cm on this side of the midline for each knee.
     const lateral = side * (origin.x + delta.x * along + pole.x * across)
@@ -71,11 +74,13 @@ export function climber(joints, limbs) {
       const gain = kneeGap(r, direction, along, across) - space
       amount = smooth(0.003, 0.035, gain) * smooth(0.14, 0.04, space)
     }
-    // React sooner than we unwind, so triangle seams do not whip a
-    // loaded knee back and forth across the wall.
-    const rate = amount > relief[i] ? 37 : 13
-    relief[i] += (amount - relief[i]) * (1 - Math.exp(-elapsed * rate))
-    pole.applyAxisAngle(delta, turn * relief[i])
+    // The lead knee swings past the lip in one short arc. Filter
+    // single-frame projections more heavily there than on the brace.
+    const lead = side === r.side
+    const rate = lead ? 12 : 24
+    const response = amount > relief[i] ? rate : rate * 0.7
+    relief[i] += (amount - relief[i]) * (1 - Math.exp(-elapsed * response))
+    pole.applyAxisAngle(delta, turn * relief[i] * ease)
   }
 
   // The elbow and knee describe a circle perpendicular to the contact
