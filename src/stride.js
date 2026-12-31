@@ -92,7 +92,7 @@ export function strides(world, legs) {
       const r = p.climb
       // Fade out to the same sloped stance used on the first walking frame.
       height =
-        r.time > r.duration - 0.14
+        !r.stem && r.time > r.duration - 0.14
           ? (x, z) => clamp(r.rock.shape.height(x, z), ground - 0.17, ground + 0.23)
           : () => ground
     }

@@ -176,7 +176,8 @@ On a phone held upright, tap the gear, then the rotating phone icon. Hold the ph
 | Pause and fly the camera, or resume play | P | Tap the gear and then Pause. Tap Play to resume. |
 | Move the camera while paused | WASD and mouse look, E or Space to rise, Q or C to descend, Shift for speed | Use the stick, drag to look and hold the up or down arrow |
 | Zoom | Roll the mouse wheel forward to zoom in or backward to pull out | A connected wheel works here too |
-| Jump or climb a nearby rock | Space | Tap the up arrow, including while moving and turning |
+| Climb a reachable ledge | Keep pressing forward | Push the stick forward |
+| Jump, grab a trunk or reverse a shimmy | Space | Tap the up arrow |
 | Back down before the final pull-up | S | Pull back on the stick |
 | Dive or return to the surface while afloat | Space | Tap the down arrow, then the up arrow |
 | Toss a stone | F | Tap the stone and ripples icon |
@@ -190,7 +191,9 @@ On a phone held upright, tap the gear, then the rotating phone icon. Hold the ph
 
 The big wave control sends one swell into the regular surf. It takes 12 seconds to complete. Pressing again during that time leaves the wave alone and queues nothing. The island benchmark also uses this control for its Big wave section.
 
-Press **V** or tap the eye to watch the traveler. Face a boulder within arm’s reach and press jump once. He steps onto a low shelf, braces both hands on a taller ledge or climbs a tall face in stages. Let go of forward movement to stop at the top. Turn away to jump normally. [How rock climbing works](docs/TRAVELER.md#rock-climbing)
+Keep walking into a reachable ledge to climb it. The traveler steps onto low shelves, braces both hands on higher ledges and climbs tall faces in stages. You can still press Jump to reach for a ledge. [How rock climbing works](docs/TRAVELER.md#rock-climbing)
+
+Face a coconut palm at its base and press **Space** or tap **Jump** once. The traveler hops onto the trunk, wraps both arms around it and shimmies up to the crown. Press Jump again or pull back to climb down. Push forward to go back up. Press **V** or tap the eye to watch the footwork. [How tree climbing works](docs/TRAVELER.md#tree-climbing)
 
 Walk close enough that the stone will land in the water. Sunrise is at 06:00 and sunset at 18:00. Early morning has the strongest ground mist and most frequent drips. Watch a hanging leaf when you brush past it, then turn back to see it recover. Use `?hour=7.1` for 07:06, or `?hour=17.4` for 17:24. Add `&start=palms&view=first` for a close view under the palms. The camera moves in around obstructions. In first person the standing eye height is 1.62 metres. The original beach is about 30 metres wide. The opposite shore lies about 65 metres inland. Movement slows while wading, then changes to swimming. A return current gradually strengthens offshore. Distant islands are scenery.
 

@@ -103,8 +103,7 @@ export function traveler(world, env, loaded, u) {
   const armTarget = new Q(),
     armAngle = new T.Euler()
   const shoulder = new Q()
-  // Take a single local-space snapshot on the first frame of a catch.
-  // The moving root remains controlled by the rock and gravity.
+  // Preserve a running stride or an airborne tuck when a catch takes over.
   const catchBones = Object.values(joints)
   const flightPose = catchBones.map(() => new Q())
   const flightHip = new V()
@@ -159,7 +158,7 @@ export function traveler(world, env, loaded, u) {
       catching = null
       // A short jump can launch and reach the wall between two frames.
       if (
-        p.climb?.catchDuration &&
+        (p.climb?.catchDuration || p.climb?.walkBlend) &&
         time >= lastTime &&
         time - lastTime < 0.25 &&
         Math.hypot(actor.position.x - p.x, actor.position.z - p.z) < 0.85
@@ -469,8 +468,10 @@ export function traveler(world, env, loaded, u) {
     Head.rotateX(-0.09 * shield)
     if (p.climb) {
       climbPose(p.climb)
-      if (catching && catching.time < catching.catchDuration) {
-        const w = 1 - smooth(0, catching.catchDuration, catching.time)
+      const blend = catching?.catchDuration ?? catching?.walkBlend
+      const elapsed = catching?.age ?? catching?.time
+      if (catching && elapsed < blend) {
+        const w = 1 - smooth(0, blend, elapsed)
         Hips.position.lerp(flightHip, w)
         for (let i = 0; i < catchBones.length; i++) catchBones[i].quaternion.slerp(flightPose[i], w)
       }

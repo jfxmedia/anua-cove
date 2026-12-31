@@ -12,6 +12,7 @@ import { forestFloor } from './forest-floor.js'
 import { epiphytes } from './epiphytes.js'
 import { thicket } from './thicket.js'
 import { trunk } from './collisions.js'
+import { trunkPath } from './trunk-path.js'
 import { leePalms, gap, plantStands } from './island.js'
 import { bananas } from './musa.js'
 import { onTree } from './lianas.js'
@@ -81,6 +82,7 @@ export function palms(env, trees, rand, trunks, limbs, distant) {
     // At head height the strongly leaning coconuts have already
     // curved clear of their chest-height footprint. Follow the bark
     // through the upper reach of a jump, leaving room to walk under it.
+    const firstLimb = limbs.length
     let from = chest
     for (const height of [1.99, 2.35, 2.72]) {
       const t = Math.min(1, height / H)
@@ -95,10 +97,10 @@ export function palms(env, trees, rand, trunks, limbs, distant) {
       limbs.push(trunk(rx, rz, dx, dz, width, base + t * H, 'palm', base + from * H))
       from = t
     }
-    // The walker's ellipse ends at chest height along the lean. Use the
-    // actual bark rings for flights past the upper trunk and crown.
+    // Climbing and bird flight follow the seeded bark rings all the
+    // way up the lean, beyond the walker's chest-height ellipse.
     const flightPath = inRange(x + lx, z + lz, -Math.max(R, Math.hypot(lx, lz) + 1))
-    let previous
+    const rings = []
     for (let j = 0; j <= L; j++) {
       const t = j / L,
         q = curve(t)
@@ -108,21 +110,19 @@ export function palms(env, trees, rand, trunks, limbs, distant) {
         (0.105 + 0.078 * (1 - t) + 0.128 * Math.exp(-t * 20) + 0.042 * sin(t ** 10 * PI)) *
         (0.971 + 0.067 * rand()) *
         (0.72 + H * 0.038)
-      if (flightPath) {
-        const y = base + t * H
-        if (previous) {
-          const { x, z, y: bottom, r } = previous
-          const section = trunk(x, z, cx - x, cz - z, Math.max(radius, r), y, 'palm', bottom)
-          ;(env.birdTrunks ??= []).push(section)
-        }
-        previous = { x: cx, z: cz, y, r: radius }
+      const y = base + t * H
+      rings.push({ x: cx, z: cz, y, r: radius })
+      if (flightPath && j) {
+        const { x, z, y: bottom, r } = rings[j - 1]
+        const section = trunk(x, z, cx - x, cz - z, Math.max(radius, r), y, 'palm', bottom)
+        ;(env.birdTrunks ??= []).push(section)
       }
       // Tie on the actual stem ring, including its seeded bend and taper.
-      if (x === -17.35 && z === -4.2 && j === 3) env.mooring = { x: cx, y: base + t * H, z: cz, radius }
+      if (x === -17.35 && z === -4.2 && j === 3) env.mooring = { x: cx, y, z: cz, radius }
       for (let i = 0; i <= m; i++) {
         const a = (i / m) * 2 * PI,
           k = start + j * (m + 1) + i
-        bark.P.push(cx + sin(a) * radius, base + t * H + 0.021 * cos(a + 2 * t), cz + cos(a) * radius)
+        bark.P.push(cx + sin(a) * radius, y + 0.021 * cos(a + 2 * t), cz + cos(a) * radius)
         bark.U.push(i / m, t * H * 0.48)
         let shade = tone * (0.6 + 0.34 * rand()) * (1 - 0.61 * t ** 6)
         if (i === m) shade = bark.C[3 * (k - m)]
@@ -130,6 +130,8 @@ export function palms(env, trees, rand, trunks, limbs, distant) {
         if (i * j) bark.I.push(k - m - 2, k - m - 1, k, k - m - 2, k, k - 1)
       }
     }
+    collider.stem = trunkPath(rings)
+    for (let i = firstLimb; i < limbs.length; i++) limbs[i].stem = collider.stem
     // A long outer frond can pass through the flight range even when
     // the sturdy middle of its rib is too far away to support a landing.
     const onFrond = inRange(x + lx, z + lz, -1.3 * R - 0.8)

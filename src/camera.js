@@ -1,5 +1,6 @@
 import { standingHeight } from './rock-floor.js'
 import { nearby } from './collisions.js'
+import { trunkAt } from './trunk-path.js'
 import * as T from 'three'
 import { land, clamp, smooth } from './coast.js'
 import { tide } from './surf.js'
@@ -13,6 +14,8 @@ export function clearance(start, end, colliders, time, surface = tide, swim = fa
   const cushion = falling ? 0.2 + 1.69 * smooth(0.4, 2.7, -player.vy) : 0.2
   let safe = 1
   const count = Math.ceil(start.distanceTo(end) / 0.054)
+  const stem = player?.climb?.stem
+  const bark = stem && {}
   for (let i = 1; i <= count; i++) {
     const t = i / count
     const x = start.x + t * (end.x - start.x),
@@ -20,7 +23,12 @@ export function clearance(start, end, colliders, time, surface = tide, swim = fa
       z = start.z + t * (end.z - start.z)
     if (y < land(x, z) + 0.24 || (!swim && y < surface(x, z, time) + 0.24))
       return Math.min(safe, (i - 1) / count)
+    if (stem && y <= stem.top && y >= stem.bottom) {
+      trunkAt(stem, y, bark)
+      if (Math.hypot(x - bark.x, z - bark.z) < bark.r + 0.105) return Math.min(safe, (i - 1) / count)
+    }
     for (const o of nearby(colliders, x, z)) {
+      if (stem && o.stem === stem) continue
       if (y > o.top + cushion || y + 0.14 < o.bottom) continue
       if (o.shape && (o.cascade || falling || player?.climb || player?.support || player?.departed)) {
         const gap = y - o.shape.height(x, z)
@@ -106,6 +114,7 @@ export function followCamera(camera, u) {
     },
     update(player, time) {
       const { x, y, z, yaw, third } = player
+      const eye = player.climb?.eye
       // Look a little farther along the slope. Leave input pitch intact
       // and fade the cue during an orbit or when looking sharply up/down.
       const grade = player.grade || 0
@@ -124,6 +133,10 @@ export function followCamera(camera, u) {
       }
       if (!third) {
         camera.position.set(x, y, z)
+        if (eye) {
+          camera.position.x += eye.x
+          camera.position.z += eye.z
+        }
         camera.rotation.set(pitch, yaw, 0, 'YXZ')
         previous = -1
         u.focus.value.w = 0
@@ -145,13 +158,17 @@ export function followCamera(camera, u) {
       const seat = standing * (1 - swim) + (y - 0.095) * swim
       height = restart ? seat : height + (seat - height) * (1 - Math.exp(-14 * dt))
       anchor.set(x, height, z)
+      if (eye) {
+        anchor.x += eye.x * 0.66
+        anchor.z += eye.z * 0.66
+      }
       const tilt = clamp(pitch - 0.069, -1.36, 0.52)
       const boom = ((camera.aspect < 1 ? 1.78 : 2.14) - 0.31 * swim) * reachScale
       const side = (0.135 + 0.285 * smooth(0.5, 1.6, camera.aspect)) * Math.min(1, reachScale)
       const reach = boom * Math.cos(tilt)
       const c = Math.cos(yaw),
         s = Math.sin(yaw)
-      wanted.set(x + s * reach + c * side, height - boom * Math.sin(tilt), z + c * reach - s * side)
+      wanted.set(anchor.x + s * reach + c * side, height - boom * Math.sin(tilt), anchor.z + c * reach - s * side)
       if (swim > 0.01) {
         const depth = player.waterY - y
         const dive = smooth(-0.03, 0.57, depth)

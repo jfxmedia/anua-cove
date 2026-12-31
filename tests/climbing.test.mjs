@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { followCamera } from '../src/camera.js'
-import { land } from '../src/coast.js'
+import { land, clamp } from '../src/coast.js'
 import { indexObstacles } from '../src/collisions.js'
 import { Walker } from '../src/physics.js'
 import { standingHeight } from '../src/rock-floor.js'
@@ -195,20 +195,23 @@ test('backing down the wall retraces the climb with independently planted hands'
   assert(Math.abs(p.y - base - 1.62) < 0.01)
 })
 
-test('overlapping rock footprints block walking into the next wall and allow a second mantle', () => {
+test('the second wall allows a deliberate mantle or an automatic one from the current support', () => {
   const lower = rock(1.4),
     upper = rock(2.6, 2, 6.88)
-  const { p, until, tick, steps } = setup(60, lower, upper)
-  assert(p.jump(0))
-  until(() => !p.climb)
-  for (let i = 0; i < 60; i++) tick(1)
-  assert(p.support === lower && p.z >= upper.shape.bounds.max.z)
-  assert(steps.length > 0 && steps.every((event) => event.at(-1) === true))
-  assert(p.jump(3))
-  assert.equal(p.climb?.kind, 'mantle')
-  assert(Math.abs(p.climb.rise - 1.2) < 1e-5)
-  until(() => !p.climb)
-  assert(p.support === upper && Math.abs(standingHeight(p) - upper.top) < 1e-5)
+  for (const manual of [false, true]) {
+    const { p, until, steps } = setup(60, lower, upper)
+    assert(p.jump(0))
+    until(() => !p.climb)
+    until(() => p.blockedRock === upper, 1)
+    assert(p.support === lower && p.z >= upper.shape.bounds.max.z)
+    assert(steps.length > 0 && steps.every((event) => event.at(-1) === true))
+    if (manual) assert(p.jump(3))
+    else until(() => p.climb, 1)
+    assert.equal(p.climb?.kind, 'mantle')
+    assert(Math.abs(p.climb.rise - 1.2) < 1e-5)
+    until(() => !p.climb)
+    assert(p.support === upper && Math.abs(standingHeight(p) - upper.top) < 1e-5)
+  }
 })
 
 test('walking and leaping off a high edge preserve world height, gravity and camera continuity', () => {
@@ -263,4 +266,62 @@ test('descending across overlapping stone shelves transfers support without an e
   }
   assert(transfers > 20)
   assert(!p.support && !p.departed && !p.airborne)
+})
+
+test('the next shelf of the same scan can carry a second climb', () => {
+  const lower = rock(1.4)
+  const upper = rock(2.6, 2, 6.88)
+  const stairs = {
+    ...lower, top: upper.top, z: (lower.z + upper.z) / 2, rz: 1.9,
+    shape: {
+      height: (x, z) => Math.max(lower.shape.height(x, z), upper.shape.height(x, z)),
+      face: (...args) => Math.min(lower.shape.face(...args), upper.shape.face(...args)),
+    },
+  }
+  const { p, until } = setup(60, stairs)
+  until(() => p.climb, 1)
+  until(() => !p.climb)
+  assert(Math.abs(standingHeight(p) - lower.top) < 1e-5)
+  until(() => p.climb, 1)
+  assert.equal(p.climb.from, stairs)
+  until(() => !p.climb)
+  assert(Math.abs(standingHeight(p) - upper.top) < 1e-5)
+})
+
+test('the traveler carries the last walking pose into an automatic mantle', () => {
+  for (const hz of [30, 60, 144]) {
+    const { p, tick, point } = setup(hz, rock(1.3))
+    p.z += 1.7
+    const joints = ['HandL', 'HandR', 'FootL', 'FootR', 'Hips']
+    for (let i = 0; !p.climb && i < 2 * hz; i++) {
+      const before = joints.map(point)
+      tick(1)
+      if (p.climb) {
+        for (const [j, name] of joints.entries()) {
+          const movement = point(name).distanceTo(before[j])
+          assert(movement * hz < 7, name + ' jumped ' + movement + ' m at ' + hz + ' Hz')
+        }
+      }
+    }
+    assert.equal(p.climb?.kind, 'mantle')
+  }
+})
+
+test('crossing a deep sloping rim spreads the final transfer across the knee plant and rise', () => {
+  const ledge = rock(1.3)
+  const height = ledge.shape.height
+  // The first half metre pitches across the shoes. The lip offers
+  // handholds but the traveler needs to stand farther back.
+  ledge.shape.height = (x, z) => height(x, z) + x * clamp((z - 9) * 4)
+  for (const hz of [30, 60, 144]) {
+    const { p, tick, until } = setup(hz, ledge)
+    until(() => p.climb, 1)
+    assert(p.climb.end - p.climb.lip > 0.5)
+    for (let i = 0; p.climb && i < 4 * hz; i++) {
+      const { x, z } = p
+      tick()
+      assert(Math.hypot(x - p.x, z - p.z) * hz < 3)
+    }
+    assert.equal(p.support, ledge)
+  }
 })
