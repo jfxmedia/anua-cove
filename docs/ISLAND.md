@@ -1,5 +1,10 @@
 # Crossing Anua
 
+Anua Cove is a fictional Caribbean island. Use the Caribbean coast of
+Central America as the starting point for its shores, humid lowland
+forest and streams. The [wildlife guide](WILDLIFE.md) records which
+species draw on other Caribbean islands.
+
 From the western rocks, turn inland and follow the sand toward the break in the trees. The worn path runs between the spring and the palms. Past the first fruiting banana on the left, the trail bends around the low ridge, then through two openings to the other beach. **Return to trail** puts you partway along this route facing the original cove. Turn around there to reach the new beach. Press **V** to see the traveler's hands and feet as you walk through the verge.
 
 You can leave the trail, go around either side of the island, wade out, swim and come back ashore. Rigid objects still occupy space. The eastern mountain is accessible on foot. The strongest return currents are offshore.

@@ -25,9 +25,8 @@ the game and ecological research behind this approach.
   describes the male's violet-black sheen, yellow-white iris, wedge-shaped
   tail and V-shaped tail carriage in flight. The three females have shorter
   tails, smaller bodies and warmer brown plumage. Each bird varies a little
-  in size and sheen. These are adult Carib grackles. For a Pacific Mexico
-  setting, the [Great-tailed Grackle](https://www.allaboutbirds.org/guide/Great-tailed_Grackle/lifehistory)
-  would need its own larger proportions, voice and field references.
+  in size and sheen. The five residents reflect Caribbean island populations
+  of the Carib Grackle, including those in Barbados and Trinidad.
 - [Lefebvre and colleagues](https://faculty.knox.edu/jtemplet/caribgrackle_imitation97.pdf)
   observed pecking and open-bill food handling. In the game the bird plants
   its feet, crouches, opens its lower bill and closes it at the sand.

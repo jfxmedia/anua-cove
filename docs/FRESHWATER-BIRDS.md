@@ -49,8 +49,9 @@ The camera direction never drives the birds' movements.
   inspired the synthesized phrases. The jaw follows the same timing with
   audio muted.
 - The three feeding patches contain up to five wild-type Mexican mollies
-  each. See [Pacific Mexican populations](https://www.ni.bio.br/1982-0224-2022-0101/)
-  and the [USFWS species summary](https://www.fws.gov/sites/default/files/documents/Ecological-Risk-Screening-Summary-Mexican-Molly.pdf#page=6).
+  each. The [USFWS species summary](https://www.fws.gov/sites/default/files/documents/Ecological-Risk-Screening-Summary-Mexican-Molly.pdf#page=6)
+  covers their Atlantic range. The [Mexican population study](https://www.ni.bio.br/1982-0224-2022-0101/)
+  provides a comparison from a different coast.
   The delayed response of a neighbor draws on observations of a
   [related molly species](https://www.igb-berlin.de/en/news/watch-out-birds-how-fish-evade-their-predators).
   Population sizes, reaction distances and compressed feeding intervals

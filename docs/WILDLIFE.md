@@ -1,5 +1,14 @@
 # Island wildlife reference shelf
 
+Use the Caribbean side of Central America for habitat and range checks.
+The [Tortuguero conservation area](https://www.sinac.go.cr/ES/ac/acto/Paginas/default.aspx)
+on Costa Rica’s Caribbean shore is a useful reference for the wet lowlands.
+Its [park checklist](https://avibase.bsc-eoc.org/checklist.jsp?region=CRli03)
+includes the Sanderling, Brown Pelican, Magnificent Frigatebird, Green
+Kingfisher, Great Kiskadee, Blue-gray Tanager and Gartered Trogon.
+The [Carib Grackles](GRACKLE.md) draw on the Lesser Antilles and Trinidad
+and Tobago. Anua combines these Caribbean habitats on one island.
+
 Start with a question about the animal. Use field evidence to decide what it
 needs and game research to decide how to simulate it. Follow the
 [Carib grackle](GRACKLE.md) for the first working example. These are bookmarks,
@@ -154,10 +163,6 @@ found different morning patterns for birds in the understory and canopy.
 [Rainforest surveys](https://journals.plos.org/plosone/article?id=10.1371%2Fjournal.pone.0128464)
 also distinguish distance, habitat and the type of cue. A check from one
 spot on this island cannot predict a birder’s chances in a real forest.
-The island combines regional references. In particular, its existing
-[Carib Grackles](GRACKLE.md) are a Caribbean influence. The
-[Great-tailed Grackle](https://www.allaboutbirds.org/guide/Great-tailed_Grackle/)
-would fit the Pacific mainland of southern Mexico and Costa Rica.
 
 On a built checkout with the same browser settings as `check:webgpu`, run
 `node tools/bird-profile.mjs`. The offline probe holds the first-person

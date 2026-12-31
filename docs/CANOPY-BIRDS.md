@@ -10,8 +10,8 @@ the whole visit. The camera has no role in where a bird goes.
 
 ## Field basis
 
-Both species appear in the [Selva El Ocote inventory in Chiapas](https://lum.chiapas.gob.mx/lum/publicaciones/Ap%C3%A9ndice_1_Altamirano_etal_Lista_especies_aves_Ocote.pdf)
-and the [Santa Rosa National Park list in Costa Rica](https://avibase.bsc-eoc.org/checklist.jsp?region=CRgu07).
+Both species appear on the [Tortuguero National Park checklist](https://avibase.bsc-eoc.org/checklist.jsp?region=CRli03)
+for Costa Rica’s Caribbean lowlands. The trogon is listed as *Trogon caligatus*.
 The island has humid lowland woods all the way up its 118 m summit.
 One pair per stand is a choice for occasional encounters.
 
