@@ -139,6 +139,8 @@ swellTest('moving the active coast preserves buffer parity, surface height and o
     [0, 64.83],
     [0, 64.83],
     [42.54, 20],
+    [42.54, 20.5],
+    [42.54, 20],
     [18, -12.91],
     [-41.41, 20],
     [0, 1],
@@ -192,18 +194,27 @@ swellTest('moving the active coast preserves buffer parity, surface height and o
 
 swellTest(
   'every outer beach drives the same surf grid from the sea and packs its solved surface',
-  () => {
+  (ctx) => {
     const s = makeShore(true)
     const b = s.roaming
     const { data, width } = s.atlas.image
+    ctx.after(clearWave)
     for (let j = 0; j < stations.length; j++) {
       const [x, z, dx, dz] = stations[j]
       const t = 8 + j / 10
+      if (j === 2) sendWave(t - 2)
       s.update(t, 12, { x, z })
       assert.equal(s.local(x, z), b)
       const levels = b.bulkHeights(t).slice(0, b.mouth.length)
       const batch = b.bulkWaves(t)
-      for (let k = 0; k < levels.length; k++) assert.equal(levels[k], batch[3 * k])
+      for (let k = 0; k < levels.length; k++) {
+        const info = {}
+        const height = seaLevel(b.mouth[k].coeff, t, info)
+        assert.equal(levels[k], batch[3 * k])
+        assert.equal(levels[k], height)
+        assert.equal(batch[3 * k + 1], info.rate)
+        assert.equal(batch[3 * k + 2], info.swell)
+      }
       assert(b.mouth.some((a) => a.nx * dx + a.nz * dz > 0.8))
       assert(b.mouth.every((a) => b.weight[a.i] < 1 && b.model.bed[a.i] < -0.04))
       const i = b.index(x - dx, z - dz)

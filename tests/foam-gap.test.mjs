@@ -91,6 +91,48 @@ swellTest('trails survive pauses and short stalls but expire during a long inlan
   }
 })
 
+swellTest('a sleeping stream drains surface foam at the local fresh fraction and keeps new drops', () => {
+  const shore = new Swash(false, true)
+  shore.flow.bake()
+  shore.installPool(false)
+  const beach = { x: -5, z: -.3 }, inland = { x: 0, z: 30 }
+  const b = shore.spring, { c } = b.model
+  shore.update(18, 8.5, beach)
+  const fresh = b.index(6.6, 7), salt = b.index(6.4, -2)
+  assert(b.model.depth[fresh] > .02 && b.model.depth[salt] > .02)
+  c[fresh] = 1
+  c[salt] = 0
+  b.foam[fresh] = b.foam[salt] = .8
+  const age = (value, seconds, fraction) =>
+    Math.fround(value * (1 - (.78 + .91 * fraction) / 40) ** (seconds * 40))
+  const start = b.time
+  shore.update(18.1, 8.5, inland)
+  shore.update(33, 8.5, inland)
+  const missed = 33 - 1 / 30 - start
+  shore.bubbles(6.6, 7, .5)
+  shore.bubbles(6.6, 7, .5)
+  const mixed = Math.fround(Math.fround(age(Math.fround(.8), missed, 1) + .22) + .22)
+  assert.equal(b.foam[fresh], mixed)
+  assert.equal(b.foam[salt], age(Math.fround(.8), missed, 0))
+  const force = b.force
+  let steps = 0
+  b.force = function (t) {
+    steps++
+    assert.equal(c[fresh], 1)
+    assert.equal(c[salt], 0)
+    assert.equal(this.foam[fresh], age(mixed, .25, 1))
+    assert.equal(this.foam[salt], age(age(Math.fround(.8), missed, 0), .25, 0))
+    force.call(this, t)
+  }
+  shore.update(33.25, 8.5, beach)
+  assert.equal(steps, 1)
+  assert.equal(b.bytes[4 * fresh + 3], Math.round(255 * b.foam[fresh]))
+  b.force = force
+  shore.update(33.4, 8.5, inland)
+  shore.update(49, 8.5, beach)
+  assert(b.foam[fresh] < .001)
+})
+
 swellTest('a sleeping basin loses old tracer before a fresh splash and advances the remaining time once', () => {
   const shore = new Swash(false, true)
   shore.flow.bake()

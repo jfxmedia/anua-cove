@@ -5,7 +5,7 @@ import { cascadeFilm } from '../src/cascade-film.js'
 import { cascadeSkin } from '../src/cascade-skin.js'
 import { fallsGeology } from '../src/falls-geology.js'
 import { ledgeFront, ledgeHeight } from '../src/falls-rock.js'
-import { discharge, falls } from '../src/jungle-creek.js'
+import { discharge, falls, landing } from '../src/jungle-creek.js'
 
 const flat = () => falls.y, ignore = () => {}
 
@@ -19,6 +19,46 @@ function storage(flow) {
   }
   return sum
 }
+
+test('airborne runoff lands on the current pool slope at the crossing speed and time', () => {
+  const flow = cascadeFlow()
+  flow.advance(0, flat, ignore)
+  const live = { stage: 1, x: landing, y: .51, z: falls.z, vx: -1, vy: -2, vz: .6, air: 0, froth: 0 }
+  const volume = .001
+  flow.film.retain({ live, volume, rough: 1 }, 0)
+  const level = (x, z) => falls.y + .003 + .12 * (x - landing) - .05 * (z - falls.z)
+  const impacts = []
+  flow.advance(1, level, (x, z, impulse, rough, air, mx, mz, v) => {
+    if (v === volume) impacts.push({ x, z, impulse })
+  })
+  const hits = flow.strikes.filter(e => e.volume === volume)
+  assert.equal(hits.length, 1)
+  const { x, y, z, t, speed, secondary, stage } = hits[0]
+  assert(secondary && stage === 2 && t > 0 && t < 1 / rate)
+  assert(Math.abs(x - live.x - t * live.vx) < 1e-10)
+  assert(Math.abs(z - live.z - t * live.vz) < 1e-10)
+  assert(Math.abs(y - live.y - t * (live.vy - 4.905 * t)) < 1e-10)
+  assert.equal(y, level(x, z))
+  assert(Math.abs(speed + live.vy - 9.81 * t) < 1e-10)
+  assert.deepEqual(impacts, [{ x, z, impulse: volume * speed }])
+  assert(flow.events.some(e => e.t === t && e.x === x && e.z === z && e.y === y + .014))
+})
+
+test('a runoff drop reaches the first of a stone and the pool in one tick', () => {
+  for (const [y, height] of [[.484, .51], [.496, .51], [.484, .499]]) {
+    const film = cascadeFilm(rate)
+    const live = { stage: 1, x: landing, y: height, z: falls.z, vx: 0, vy: -2, vz: 0, air: 0, froth: 0 }
+    film.retain({ live, volume: .00001, rough: .25 }, 0)
+    const stone = { id: 1, x: landing, y, z: falls.z, rx: .004, ry: .004, rz: .004, dx: 0, dy: 0, dz: 0 }
+    const hits = []
+    film.step(1, flat, [stone], (p, speed, body, fraction) => {
+      if (height < falls.y) assert.equal(fraction, 0)
+      hits.push(body ? 'stone' : p.stage)
+    })
+    // The bead centre meets the stone 6 mm outside its surface.
+    assert.deepEqual(hits, [y + stone.ry + .006 > falls.y ? 'stone' : 2])
+  }
+})
 
 test('slower water wraps around the same edge and a starved groove drains to the last drop', () => {
   const film = cascadeFilm(rate)

@@ -7,6 +7,7 @@ import { impactLoad } from './rock-contact.js'
 import { cachedSample, seaLevel, tide } from './surf.js'
 
 const { max, min, exp, abs } = Math
+const foamRetention = (dt, fresh) => 1 - dt * (0.78 + 0.91 * fresh)
 // A depth-averaged channel driven by a spring head inland and by the same
 // wave field as the sea at the open end. c is a conservative fresh fraction.
 // Surface foam has a much shorter lifetime and its own backtraced transport.
@@ -37,9 +38,11 @@ export class Spring {
       this.dir[i] = (section(z + 0.15) - section(z - 0.15)) / 0.3
       this.solid[i] = +(m.bed[i] > floor + 0.012)
       const mix = (this.weight[i] = channelWeight(x, z))
+      // A set can wet the high end of the inlet. Every foam source must
+      // pass through transport so an old patch cannot alternate buffers.
       if (z < 1.45 && mix < 1 && m.bed[i] < 0.52)
         this.open.push({ i, x, z, wave: cachedSample(x, z), k: 1 - exp(-12 * this.dt * (1 - mix)) })
-      if (floor > max(0.406, rest + 0.12)) continue
+      else if (floor > max(0.406, rest + 0.12)) continue
       this.cells.push(i)
       // Pass the upper reach's discharge through the last two rows.
       const column = rest - m.bed[i]
@@ -76,6 +79,7 @@ export class Spring {
     this.study?.reset()
     const m = this.model
     this.time = null
+    this.sleepUntil = this.foamThrough = -Infinity
     this.stats = { inflow: 0, exchange: 0, skipped: 0, steps: 0 }
     this.foam.fill(0)
     this.nextFoam.fill(0)
@@ -112,12 +116,19 @@ export class Spring {
       // Relax the open boundary to the ocean, exporting outgoing fresh
       // water and admitting seawater. Never inject salt up at the inlet.
       const change = k * (target - d)
-      depth[i] += change
+      const h = (depth[i] += change)
       exchange += change
+      if (h === 0) {
+        u[i] = v[i] = c[i] = 0
+        continue
+      }
+      // Only the incoming k * target metres carry ocean momentum and
+      // zero freshwater. The remaining (1 - k) * d keeps its composition.
+      const mix = (k * target) / h
       const surge = clamp(5.6 * extra.swell + 0.81 * extra.rate + 1.1 * y, -0.85, 1.1)
-      v[i] += k * (surge - v[i])
-      u[i] += k * (-0.12 * surge - u[i])
-      c[i] *= 1 - k * (0.32 + 0.68 * smooth(-0.25, 0.12, surge))
+      v[i] += mix * (surge - v[i])
+      u[i] += mix * (-0.12 * surge - u[i])
+      c[i] *= 1 - mix
       if (target > 0.025)
         this.foam[i] = max(
           this.foam[i],
@@ -208,10 +219,25 @@ export class Spring {
           smooth(0.093, 0.58, power) *
           smooth(0.07, 0.88, abs(vz) + abs(vx) + max(0, crush))
       }
-      next[i] = clamp(advected * (1 - dt * (0.78 + 0.91 * c[i])) + dt * air * 5.4 * (1 - advected))
+      next[i] = clamp(advected * foamRetention(dt, c[i]) + dt * air * 5.4 * (1 - advected))
     }
     this.foam = next
     this.nextFoam = foam
+  }
+  // Apply just the missing 40 Hz loss at the last local salinity. The
+  // hydraulic replay still owns transport and any new breaking waves.
+  drainFoam(until) {
+    const from = max(this.time, this.foamThrough)
+    if (this.time === null || until <= from) return
+    const { foam, dt, model: { c } } = this
+    const steps = (until - from) / dt
+    for (let i = 0; i < foam.length; i++)
+      if (foam[i]) foam[i] *= foamRetention(dt, c[i]) ** steps
+    this.foamThrough = until
+  }
+  wakeFoam(time, catchUp) {
+    if (this.time !== null && time - this.time > catchUp + 0.005) this.drainFoam(time - catchUp)
+    this.sleepUntil = this.foamThrough = -Infinity
   }
   advance(t, catchUp = 0.2) {
     if (this.time !== null && t < this.time - 1e-6) this.reset()
@@ -238,6 +264,7 @@ export class Spring {
   splash(x, z, strength, spray = false) {
     const i = this.index(x, z)
     if (i < 0 || this.model.depth[i] < 0.004) return
+    if (this.sleepUntil > this.foamThrough) this.drainFoam(this.sleepUntil)
     this.foam[i] = clamp(this.foam[i] + 0.44 * strength)
     if (spray) return
     const { u, v, depth } = this.model

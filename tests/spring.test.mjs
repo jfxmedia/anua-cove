@@ -44,6 +44,41 @@ test('the upper banks rise over metres on both bends and around the head of the 
   }
 })
 
+test('the mouth mixes momentum and freshwater in proportion to the two water columns', () => {
+  const stream = new Spring()
+  const { depth, bed, u, v, c } = stream.model
+  const { i } = stream.open[0]
+  const k = 0.25
+  stream.open = [{ i, k }]
+  stream.inlets = []
+  bed[i] = 0
+  for (const [old, incoming] of [[.02, .2], [.2, .02], [.2, 0], [1.2e-6, 0], [0, .2], [0, 0]]) {
+    stream.bulkWaves = () => [incoming, 0, 0]
+    depth[i] = old
+    c[i] = 1
+    u[i] = .2
+    v[i] = -.6
+    stream.force(0)
+    const retained = old * (1 - k), added = k * incoming
+    const surge = 1.1 * incoming
+    assert(Math.abs(depth[i] - retained - added) < 1e-14)
+    assert(Math.abs(depth[i] * c[i] - retained) < 1e-14)
+    assert(Math.abs(depth[i] * u[i] - (.2 * retained - .12 * surge * added)) < 1e-14)
+    assert(Math.abs(depth[i] * v[i] - (-.6 * retained + surge * added)) < 1e-14)
+    if (!depth[i]) assert.equal(c[i] + Math.abs(u[i]) + Math.abs(v[i]), 0)
+  }
+})
+
+test('foam clears from every exposed inlet on both buffer swaps after a high set', () => {
+  const stream = new Spring()
+  stream.model.depth.fill(0)
+  for (const { i } of stream.open) stream.foam[i] = 1
+  for (let step = 0; step < 2; step++) {
+    stream.transport()
+    assert(stream.open.every(({ i }) => stream.foam[i] === 0))
+  }
+})
+
 test('a breaker reverses the outlet without stopping the upper current or losing water', () => {
   const stream = new Spring()
   const m = stream.model

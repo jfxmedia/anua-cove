@@ -245,7 +245,7 @@ export function cascadeFlow(seed = 413993) {
     arcs: [{}, {}, {}],
   })))
   const swirl = new Float32Array(strands), turn = new Float32Array(strands)
-  const events = [], strikes = [], crowns = [], inflow = []
+  const events = [], beads = [], strikes = [], crowns = [], inflow = []
   let tick, poolLevel, pressure = 0, obstacles = [], bounds, fluid, primedUntil
   function sweep(bodies, steps) {
     obstacles = bodies.length ? sweepBodies(obstacles, bodies, steps) : []
@@ -270,7 +270,7 @@ export function cascadeFlow(seed = 413993) {
     bounds = null
     pressure = 0
     film.reset()
-    events.length = crowns.length = inflow.length = strikes.length = 0
+    events.length = beads.length = crowns.length = inflow.length = strikes.length = 0
     swirl.fill(0)
     turn.fill(0)
   }
@@ -394,9 +394,9 @@ export function cascadeFlow(seed = 413993) {
     const width = fine * (.15 + .42 * random()), bias = random() - .5
     if (lift > 0 && crowns.length < maxFans)
       crowns.push({ stage, x: strike.x, y: strike.y, z: strike.z, t, vx: dx, vz: dz, lift: .78 * lift, width, bias })
-    const beads = 2 + Math.floor(4 * random() * (.5 + rough))
-    for (let j = 0; j < beads; j++) {
-      const side = 2 * (j + random()) / beads - 1
+    const count = 2 + Math.floor(4 * random() * (.5 + rough))
+    for (let j = 0; j < count; j++) {
+      const side = 2 * (j + random()) / count - 1
       const spread = side * width
       const speed = .76 + .43 * random()
       let sx = (dx - dz * spread) * speed, sz = (dz + dx * spread) * speed
@@ -619,9 +619,13 @@ export function cascadeFlow(seed = 413993) {
     // ticks. Keep the launch for the spray pass that owns re-entry forces.
     poolLevel = level
     const t = i / rate
-    for (const e of events) {
-      if (beadLife(t, e) !== undefined && landed(e, t - e.t)) e.remaining = 0
+    let flying = 0
+    for (const e of beads) {
+      if (beadLife(t, e) === undefined) continue
+      if (landed(e, t - e.t)) e.remaining = 0
+      else beads[flying++] = e
     }
+    beads.length = flying
     for (let j = crowns.length - 1; j >= 0; j--) {
       const c = crowns[j]
       if (i / rate - c.t > 2 * c.lift / g) crowns.splice(j, 1)
@@ -656,11 +660,11 @@ export function cascadeFlow(seed = 413993) {
       }
     }
     const splashRandom = seedAt(seed ^ 0x145ac9, i)
-    film.step(i, level, obstacles, (p, speed, body) => {
+    film.step(i, level, obstacles, (p, speed, body, fraction = 1) => {
       const { stage, x, y, z, volume, rough, air } = p
       if (stage === 2 && !body)
         impact(x, z, volume * speed, rough, min(.95, air + .04), volume * p.vx, volume * p.vz, volume)
-      splash(p, { stage, vx: -p.vx, vz: p.vz }, i, i / rate, x, y, z, speed, splashRandom, body, true)
+      splash(p, { stage, vx: -p.vx, vz: p.vz }, i, (i - 1 + fraction) / rate, x, y, z, speed, splashRandom, body, true)
     }, bounds)
     if (fluid) {
       for (const p of row(i + 1)) if (p.stage !== 3) {
@@ -680,12 +684,16 @@ export function cascadeFlow(seed = 413993) {
       if (bead.run || bead.progress < .29) continue
       const { x, y, z, stage } = bead
       const remaining = p.live ? .23 : p.arcs[stage].hit - k / rate
-      events.push({ i, stage, x, y, z, t: i / rate, remaining, vx: -bead.vx - random() * .54,
-        vy: bead.vy, vz: bead.vz + (random() - .5) * .96, r: .0014 + random() * .0042 })
+      const drop = { i, stage, x, y, z, t: i / rate, remaining, vx: -bead.vx - random() * .54,
+        vy: bead.vy, vz: bead.vz + (random() - .5) * .96, r: .0014 + random() * .0042 }
+      events.push(drop)
+      // Only these launches can supply mesh beads. Keep the same objects
+      // in launch order so a receiver retires a bead in both mesh paths.
+      beads.push(drop)
     }
   }
   return {
-    seed, row, film, events, crowns, strikes, landed, advance, reset, disturb, enableFluid, prepare,
+    seed, row, film, events, beads, crowns, strikes, landed, advance, reset, disturb, enableFluid, prepare,
     get fluid() { return fluid },
     get obstacles() { return obstacles },
     get tick() { return tick },

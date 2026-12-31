@@ -159,6 +159,35 @@ export function cascadeFilm(rate) {
   }
 
   const from = {}
+  function poolHit(p, level, hit, free, before = Infinity) {
+    if (p.y >= falls.y + .18) return false
+    let y = level(p.x, p.z, falls.y)
+    let fraction = 1
+    if (free) {
+      // The latest pool solve can already cover the start of the arc.
+      // Otherwise intersect uninterrupted flight with the local slope.
+      const start = level(from.x, from.z, falls.y)
+      if (from.y <= start) fraction = 0
+      else {
+        if (p.y > y) return false
+        const relative = p.vy + g * dt - (y - start) * rate
+        fraction = min(1, rate * (relative + Math.sqrt(relative ** 2 + 2 * g * (from.y - start))) / g)
+      }
+    } else if (p.y > y) return false
+    if (fraction >= before) return false
+    if (fraction < 1) {
+      p.x = from.x + (p.x - from.x) * fraction
+      p.z = from.z + (p.z - from.z) * fraction
+      p.vy += g * dt * (1 - fraction)
+      y = level(p.x, p.z, falls.y)
+    }
+    p.stage = 2
+    p.wall = false
+    p.y = y
+    hit(p, max(.1, -p.vy), undefined, fraction)
+    return true
+  }
+
   function move(p, level, bodies, hit, bounds) {
     from.x = p.x
     from.y = p.y
@@ -178,6 +207,8 @@ export function cascadeFilm(rate) {
     }
     const body = bodies.length && firstContact(from, p, bodies, .006, bounds)
     if (body) {
+      // A submerged stone cannot intercept a drop after it landed.
+      if (p.airborne && poolHit(p, level, hit, true, body.u)) return false
       const speed = divert(p, body, dt, Math.sign(p.z - falls.z) || 1)
       if (speed > .28 && body.obstacle.id !== p.touch) {
         p.froth = churn(p.froth, speed, p.rough)
@@ -233,17 +264,7 @@ export function cascadeFilm(rate) {
         p.y += .009
       }
     }
-    if (p.y < falls.y + .18) {
-      const y = level(p.x, p.z, falls.y)
-      if (p.y <= y) {
-        p.stage = 2
-        p.wall = false
-        p.y = y
-        hit(p, max(.1, -p.vy))
-        return false
-      }
-    }
-    return true
+    return !poolHit(p, level, hit, !body && !p.wall && !p.run)
   }
 
   function step(tick, level, bodies, hit, bounds) {
