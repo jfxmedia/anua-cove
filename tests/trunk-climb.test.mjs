@@ -33,6 +33,18 @@ function approach(o, turn = 0) {
   return p
 }
 
+test('walking into a palm waits for Jump and releasing after the grab holds the base', () => {
+  const p = approach(env.colliders[0])
+  p.move(up, 2, 2.52)
+  assert(!p.climb && !p.airborne && !p.jumps)
+  assert(p.jump(2.52) && p.climb?.kind === 'trunk')
+  p.move(idle, 1, 3.52)
+  const { x, y, z } = p
+  p.move(idle, 3, 6.52)
+  assert.deepEqual([p.x, p.y, p.z], [x, y, z])
+  assert.equal(p.climb?.orbit, 0)
+})
+
 test('jump needs a reachable, forward-facing, unobstructed shaft and leaves rosettes alone', () => {
   const o = env.colliders[0]
   for (const mode of ['short', 'rosette', 'behind', 'far', 'blocked']) {

@@ -430,8 +430,47 @@ function path(r) {
   return true
 }
 
+// A brief load against the obstacle distinguishes a forward push from
+// brushing past it. Keep a failed search until the player moves, turns
+// or releases the stick. No scene-wide probes during ordinary walking.
+export function autoClimb(p, forward, side, x0, z0, dt) {
+  if (p.airborne || p.launchIn || p.swimming || p.throwTime <= 0.38 || forward <= 0.05) {
+    p.autoGrip = null
+    return false
+  }
+  const floor = p.support || p.departed
+  if (floor?.cascade && p.vx >= 0.05 && p.vx >= abs(p.vz)) {
+    const heading = Math.atan2(-p.vx, -p.vz)
+    for (const r of shelfRoutes(p, floor, heading)) if (mount(p, r)) return true
+  }
+
+  const rock = p.blockedRock
+  if (
+    !rock || rock.stem || rock.cascade || forward < 0.12 || abs(side) > forward || p.landedAgo < 0.16 ||
+    hypot(p.x - x0, p.z - z0) > dt * 0.58 * hypot(p.vx, p.vz)
+  ) {
+    p.autoGrip = null
+    return false
+  }
+  const heading = p.yaw + Math.atan2(-side, forward)
+  let grip = p.autoGrip
+  if (
+    !grip || grip.rock !== rock || cos(grip.heading - heading) < 0.99 ||
+    hypot(p.x - grip.x, p.z - grip.z) > 0.12
+  ) {
+    grip = p.autoGrip = { rock, heading, x: p.x, z: p.z, hold: 0 }
+  }
+  if (grip.rejected) return false
+  grip.hold += dt
+  if (grip.hold < 0.075) return false
+  for (const r of shelfRoutes(p, rock, heading)) if (mount(p, r)) return true
+  grip.rejected = true
+  return false
+}
+
 export function startClimb(p) {
-  for (const r of shelfRoutes(p)) if (mount(p, r)) return true
+  const floor = p.support || (p.departed?.cascade && p.departed)
+  for (const r of shelfRoutes(p, floor)) if (mount(p, r)) return true
   const r = findRoute(p)
   if (!r) return false
   // Leave space to jump between rocks. A close wall or a deliberate
@@ -476,7 +515,7 @@ function mount(p, r) {
     r.walkBlend = 0.12
     r.age = 0
   }
-  p.footAim = null
+  p.autoGrip = p.footAim = null
   r.heading = p.heading
   r.startY = p.y
   p.climb = r

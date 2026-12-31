@@ -107,23 +107,28 @@ export function clearAscent(r, list) {
   return true
 }
 
-// On Jump a second ledge can belong to the same scan. Its centre may
-// be behind the player, so probe along the view even from a standstill.
-// The waterfall's lower shelf is inside the broad collision footprint.
-export function* shelfRoutes(p) {
-  const rock = p.support || p.departed
+// A blocking face can belong to the current support. Probe along the
+// attempted stride, or along the view for a deliberate Jump at rest.
+export function* shelfRoutes(p, rock, heading) {
   if (!rock?.shape?.face) return
   const base = standingHeight(p)
   const cascade = !!rock.cascade
   const offset = p.z - falls.z
   if (cascade) {
     if (Math.abs(offset) > falls.width / 2 + 0.2) return
-  } else if (!p.support || rock.top <= base + STEP_HEIGHT) return
+    // The waterfall has a single broad footprint. While wading, wait
+    // for a riser under the next stride or the inside foot.
+    if (heading !== undefined) {
+      const x = p.x - 0.4 * Math.sin(heading), z = p.z - 0.4 * Math.cos(heading)
+      if (rock.shape.height(x, z) < base + 0.22 &&
+        (p.support || rock.shape.height(x, z - Math.sign(offset) * 0.13) < base + 0.22)) return
+    }
+  } else if (rock.top <= base + STEP_HEIGHT) return
   // Try straight ahead, then reach to either side. At the falls prefer
   // the open channel when both banks could support the same stride.
   const turns = cascade ? [0, 0.19, -0.19, 0.38, -0.38, 0.57, -0.57] : [0, 0.21, -0.21, 0.41, -0.41]
   for (const turn of turns) {
-    const aim = p.yaw + (cascade && offset <= 0 ? -turn : turn)
+    const aim = (heading ?? p.yaw) + (cascade && offset <= 0 ? -turn : turn)
     const r = {
       rock, from: p.support, x: p.x, z: p.z, base, minRise: cascade ? 0.18 : STEP_HEIGHT,
       cascade, aim, dx: -Math.sin(aim), dz: -Math.cos(aim),
