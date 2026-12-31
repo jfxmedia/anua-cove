@@ -6,7 +6,7 @@ import { checkSwashFront } from './swash-front-check.mjs'
 import { checkWaveInput } from './wave-input-check.mjs'
 import { covePose } from './cove-start.mjs'
 import { trailStart } from '../src/mountain.js'
-import { cliffStart, summit } from '../src/headland.js'
+import { cliffStart, pocketStart, summit } from '../src/headland.js'
 import { checkSpringFluid } from './check-spring-fluid.mjs'
 import { checkBreakers } from './breaker-check.mjs'
 import { checkRefraction } from './refraction-check.mjs'
@@ -1000,7 +1000,7 @@ try {
   assert.match(await page.locator('#internal').textContent(), /67%.*Temporal reconstruction/)
   assert.deepEqual(errors, [])
   console.log('Waterfall climb, return and temporal reconstruction passed', ascent.hits.join(' '))
-  const headland = await page.evaluate(async ([top, coast]) => {
+  const headland = await page.evaluate(async ([top, coast, beach]) => {
     const { player, renderer, view } = anua
     view.reset()
     player.reset()
@@ -1017,13 +1017,25 @@ try {
       await renderer.settle()
       if (renderer.info.render.triangles < 10000) throw Error('Missing cliff scenery')
     }
-    const rocks = view.colliders.filter(o => o.shape && o.x > 480 && o.top > 10)
-    return { summitEye, swimming: player.swimming, outcrops: rocks.length }
-  }, [trailStart(-1), cliffStart])
+    const swimming = player.swimming
+    const rocks = view.colliders.filter(o => o.shape && o.kind === 'rock' && o.x > 480)
+    const topRock = Math.max(...rocks.map(o => o.top))
+    const wet = rocks.find(o => o.bottom < 0 && o.top > .05 && view.swash.rocks.at(o.x, o.z))
+    if (!wet) throw Error('Missing coastal rock survey')
+    player.reset()
+    anua.frame(wet.x, wet.z, yaw, -.42, 3, 12)
+    await renderer.settle()
+    const solid = view.swash.windowActive && view.swash.roaming.rock.length
+    anua.frame(...beach.slice(0, 4), 3.15, 12)
+    await renderer.settle()
+    const sand = view.swash.windowActive && !view.swash.roaming.rock.length && player.y > 1.62
+    return { summitEye, swimming, outcrops: rocks.length, topRock, solid, sand }
+  }, [trailStart(-1), cliffStart, pocketStart])
   assert(Math.abs(headland.summitEye - summit.y - 1.62) < .001)
-  assert(headland.swimming && headland.outcrops > 20, JSON.stringify(headland))
+  assert(headland.swimming && headland.outcrops > 100 && headland.topRock <= 4.572, JSON.stringify(headland))
+  assert(headland.solid > 0 && headland.sand, JSON.stringify(headland))
   assert.deepEqual(errors, [])
-  console.log('Summit and offshore cliff turn passed', headland)
+  console.log('Summit, low bluffs and pocket beach passed', headland)
   console.log('WebGPU island passed on', await page.evaluate(() => anua.driver))
 } finally {
   await browser.close()

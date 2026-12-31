@@ -13,12 +13,12 @@ import { figOrchard } from '../src/figs.js'
 import { cliffX } from '../src/headland.js'
 import { ridgeTrees } from '../src/ridge-trees.js'
 
-// Sampled planted hosts of figs 245, 626 and 719. Rebuild their wood with
+// Sampled planted hosts of figs 245, 626 and 650. Rebuild their wood with
 // the actual generator so the foot check follows changes in branch shape.
 const hosts = [
   { x: 251.08, y: 23.364, z: 107.646, h: 17.731, a: 4.362, sx: 16.117, sz: 14.186 },
   { x: 532.001, y: 70.749, z: 49.717, h: 16.689, a: 1.25, sx: 18.070, sz: 15.368 },
-  { x: 572.827, y: 84.349, z: 75.477, h: 16.107, a: 1.944, sx: 19.206, sz: 16.747 },
+  { x: 512.231, y: 67.554, z: 67.261, h: 16.662, a: 3.541, sx: 19.939, sz: 13.105 },
 ]
 const bark = new MeshBasicMaterial({ side: DoubleSide })
 function feet(site, wood) {
@@ -40,7 +40,8 @@ function orchard() {
       return m
     },
   }
-  figOrchard(env, hosts)
+  const { growth } = figOrchard(env, hosts)
+  assert.deepEqual(growth.map(g => g.i), [245, 626, 650])
   ridgeTrees(env)
   indexObstacles(colliders)
   canopy.finish()
@@ -70,8 +71,7 @@ test('fruit handling and banked insect grabs follow the bill through a change of
   const rig = canopyBirdModel(new Group(), bark, { species: 'trogon' })
   const caught = new Set()
   let bite = false, aim = false, changed = false
-  // The new upper fig changes the sequence of hunting flights. The first
-  // return to a different grip in this stand occurs after twelve minutes.
+  // Follow multiple six-minute crop cycles so birds must change grips.
   for (let i = 0; i < 900 * 60; i++) {
     flock.step(i / 60, 1 / 60, observer, 8)
     for (const b of flock.birds) {

@@ -16,7 +16,7 @@ const v=sceneryVisibility(world,new T.Vector3(0,1,0),true,null,enabled)
 const bytes=world.children.reduce((s,m)=>s+m.geometry.index.array.byteLength,0)
 console.log('Blocks:',enabled,'resident source index MiB:',(bytes/1048576).toFixed(2))
 const eye=new T.PerspectiveCamera(65,809/1465,.05,3000), mirror=eye.clone()
-const poses=[['cove',-5.83,2.27,-.888,-.292], ['shallows',-1.06,-5.03,0,-.48],['sea to island',-1.06,-5.6,Math.PI+.24,.13],['jungle',-.45,19.35,3.12,.03],['ascent',...trailStart(12)],['selva',...trailStart(895)],['summit',...trailStart(-1)],['rock runoff',5.82,1.75,1.25,-.23]]
+const poses=[['cove',-5.83,2.27,-.888,-.292], ['shallows',-1.06,-5.03,0,-.48],['sea to island',-1.06,-5.6,Math.PI+.24,.13],['jungle',-.45,19.35,3.12,.03],['ascent',...trailStart(12)],['selva',...trailStart(761)],['summit',...trailStart(-1)],['rock runoff',5.82,1.75,1.25,-.23]]
 for(const [name,x,z,yaw,pitch] of poses){
  eye.position.set(x,Math.max(land(x,z)+1.6,0.1),z)
  eye.rotation.order='YXZ';eye.rotation.set(pitch,yaw,0);eye.updateMatrixWorld()

@@ -217,8 +217,28 @@ export class StoneProfile {
       })
     }
   }
+  // Keep distant rock columns in small CPU tiles, independent of the
+  // western runoff texture. Four metres divides evenly into the moving
+  // surf grid, so no bed cell straddles the edge of a tile.
+  captureCoast(geometry, matrix) {
+    if (!geometry.boundingBox) geometry.computeBoundingBox()
+    const { min, max } = geometry.boundingBox.clone().applyMatrix4(matrix)
+    if (min.y > .38 || max.y < -.5) return
+    this.coast ??= new Map()
+    const ppm = 16, w = 4 * ppm
+    for (let j = Math.floor(min.z / 4); j <= Math.floor(max.z / 4); j++)
+      for (let i = Math.floor(min.x / 4); i <= Math.floor(max.x / 4); i++) {
+        const key = i + 1024 * j
+        let tile = this.coast.get(key)
+        if (!tile) {
+          tile = { left: 4 * i, south: 4 * j, ppm, w, h: w, bytes: new Uint8Array(2 * w * w) }
+          this.coast.set(key, tile)
+        }
+        this.raster(geometry, matrix, tile)
+      }
+  }
   capture(geometry, matrix) {
-    const { w, h, ppm, bytes } = this
+    const { w, h, ppm } = this
     const m = matrix.elements
     if (
       m[13] > 0.61 ||
@@ -227,15 +247,19 @@ export class StoneProfile {
       Math.abs(m[12]) > -this.left + 3
     )
       return
+    this.raster(geometry, matrix, this)
+  }
+  raster(geometry, matrix, tile) {
+    const { left, south, ppm, w, h, bytes } = tile
     const vertices = geometry.attributes.position,
       ix = geometry.index.array
     const v = new T.Vector3(),
       p = new Float32Array(3 * vertices.count)
     for (let i = 0; i < vertices.count; i++) {
       v.fromBufferAttribute(vertices, i).applyMatrix4(matrix)
-      p[3 * i] = (v.x - this.left) * ppm - 0.5
+      p[3 * i] = (v.x - left) * ppm - 0.5
       p[3 * i + 1] = v.y
-      p[3 * i + 2] = (v.z - this.south) * ppm - 0.5
+      p[3 * i + 2] = (v.z - south) * ppm - 0.5
     }
     for (let i = 0; i < ix.length; i += 3) {
       const ia = ix[i] * 3,
@@ -266,10 +290,19 @@ export class StoneProfile {
         }
     }
   }
+  surveyAt(x, z) {
+    if (x < this.left + this.w / this.ppm) return this
+    return this.coast?.get(Math.floor(x / 4) + 1024 * Math.floor(z / 4))
+  }
   // The moving bed uses the mean displaced column. Both beach grids
   // also need the highest tip for the surface film between cell centres.
   bedAt(x, z, width, ground, peaks, index) {
-    const { left, south, ppm, w, h, bytes } = this
+    const tile = this.surveyAt(x, z)
+    if (!tile) {
+      if (peaks) peaks[index] = 0
+      return ground
+    }
+    const { left, south, ppm, w, h, bytes } = tile
     const size = Math.round(width * ppm)
     const col = Math.round((x - left) * ppm - size / 2)
     const row = Math.round((z - south) * ppm - size / 2)
@@ -290,11 +323,13 @@ export class StoneProfile {
     return ground + average
   }
   at(x, z) {
-    const a = Math.floor((x - this.left) * this.ppm),
-      b = Math.floor((z - this.south) * this.ppm)
-    if (a < 0 || a >= this.w || b < 0 || b >= this.h) return null
-    const j = 2 * (b * this.w + a)
-    return this.bytes[j] ? [(this.bytes[j] - 128) / 254, (this.bytes[j + 1] - 128) / 254] : null
+    const tile = this.surveyAt(x, z)
+    if (!tile) return null
+    const { left, south, ppm, w, h, bytes } = tile
+    const a = Math.floor((x - left) * ppm), b = Math.floor((z - south) * ppm)
+    if (a < 0 || a >= w || b < 0 || b >= h) return null
+    const j = 2 * (b * w + a)
+    return bytes[j] ? [(bytes[j] - 128) / 254, (bytes[j + 1] - 128) / 254] : null
   }
 }
 

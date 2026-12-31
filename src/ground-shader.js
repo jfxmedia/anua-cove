@@ -110,6 +110,12 @@ export const groundShader = `
   // The cove and spring retain the original sand transition.
   float upland=max(smoothstep(25.,38.,pos.z),smoothstep(40.,64.,pos.x))*smoothstep(.85,2.,pos.y);
   float forest=max(smoothstep(28.,36.,pos.z),smoothstep(50.,65.,pos.x))*smoothstep(1.35,2.45,pos.y);
+  #ifdef CLIFF
+   float sandFringe=smoothstep(.08,.93,-tint.g+feather);
+   upland*=1.-sandFringe;
+   forest*=1.-sandFringe;
+   soil*=1.-sandFringe;
+  #endif
   float upperBed=smoothstep(16.4,18.,pos.z)*smoothstep(.14,.32,seaLine)*
     (1.-smoothstep(-.04,.22,pos.y-seaLine+.083*(grain-.5)));
   forest*=1.-upperBed;
@@ -410,11 +416,11 @@ export const groundShader = `
                               texture2D(normalTex,side).a));
    float crack=1.-smoothstep(.2,.53,relief+.29*seam.x);
    float rust=smoothstep(.025,.27,seam.x+.21*seam.y);
-   float wash=1.-smoothstep(.06,1.28,pos.y-.45*seam.y-.32*crack);
-   float moss=smoothstep(.37,.78,geometric.y+.66*seam.y+.23*crack)*(1.-wash);
-   vec3 rock=mix(vec3(.161,.141,.114),vec3(.126,.085,.052),rust);
-   rock=mix(rock,linearize(scan),.57)*(.79+.39*relief+.53*seam.x);
-   rock=mix(rock,vec3(.046,.068,.019),.84*moss);
+   float wash=1.-smoothstep(.015,.62,pos.y-bankLevel-.34*seam.y-.18*crack);
+   float moss=smoothstep(.57,.92,geometric.y+.66*seam.y)*crack*(1.-wash);
+   vec3 rock=mix(vec3(.56,.53,.45),vec3(.32,.267,.196),rust);
+   rock=mix(rock,linearize(scan),.39)*(.77+.42*relief+.55*seam.x);
+   rock=mix(rock,vec3(.046,.068,.019),.65*moss);
    base=mix(base,rock*mix(vec3(1.),vec3(.31,.37,.46),wash),stone);
    vec3 gritSlope=surfaceSlope(geometric,.008*relief+.018*seam.x-.011*crack);
    n=normalize(mix(n,normalize(geometric-gritSlope),stone));

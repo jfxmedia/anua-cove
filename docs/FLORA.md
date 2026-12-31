@@ -23,15 +23,15 @@ Reference photos above informed shape and scale. Only authored content and the [
 
 ## From the summit to the beach
 
-This is a humid tropical American lowland forest. The 118 m summit is still in the lowlands. Wind exposure and shallow soil on the crest are an art direction choice. Above 98 m the original trees gradually shorten, with the same change applied to trunk, crown, collision height, attached plants and distant silhouettes. The eastern canopy survey retains 4,506 mature tree positions.
+This is a humid tropical American lowland forest. The 118 m summit is still in the lowlands. Wind exposure and shallow soil on the crest are an art direction choice. Above 98 m the original trees gradually shorten, with the same change applied to trunk, crown, collision height, attached plants and distant silhouettes. The eastern canopy survey retains 4,443 mature tree positions. Along the low coast, wind-pruned crowns give way to sea grapes on exposed rock and creeping vines behind the sand. The [Tulum National Park management plan](https://www.conanp.gob.mx/programademanejo/PMTulum_2024.pdf#page=31) informed these planting zones.
 
-The 40 additional trees in [tree-sites.js](../src/tree-sites.js) have individual sites, heights and directions toward open ground. Each grows from its own seed, so editing one row leaves the others alone. The sites were selected against the existing trunks, trail, terrain slope and crown coverage. Inspect the fork clearance on bends and keep the central sand fan open.
+The 48 additional trees in [tree-sites.js](../src/tree-sites.js) have individual sites, heights and directions toward open ground. Each grows from its own seed, so editing one row leaves the others alone. The sites were selected against the existing trunks, trail, terrain slope and crown coverage. Inspect the fork clearance on bends and keep the central sand fan open.
 
 | Site | Growth habit | Reference |
 | --- | --- | --- |
 | 12 exposed banks and shoulders | Gumbo limbo has copper-toned bark, low heavy forks, a spreading crown and paired leaflets. Younger shoots carry a warmer flush. | [UF/IFAS, Bursera simaruba](https://edis.ifas.ufl.edu/publication/ST104/pdf) |
 | 16 gaps and clearing margins | Trumpet trees carry broad, deeply lobed leaves in groups at the ends of shoots. Long petioles meet the radiating veins inside the blade. Silver-green undersides show when looking up. | [Cecropia peltata](https://en.wikipedia.org/wiki/Cecropia_peltata) |
-| 12 sheltered backshore sites on both sides of the island | Sea grapes branch low behind the wash. Round leathery leaves show red veins and a bronze flush on new growth. | [Coccoloba uvifera](https://en.wikipedia.org/wiki/Coccoloba_uvifera) |
+| 12 sheltered backshore sites and 8 exposed limestone sites | Sea grapes branch low behind the wash. Round leathery leaves show red veins and a bronze flush on new growth. | [Coccoloba uvifera](https://en.wikipedia.org/wiki/Coccoloba_uvifera) |
 
 The [tree generator](../src/ridge-trees.js) samples the rendered terrain triangles under the stem and its lateral roots. The new stems share the mottled fig bark material. Colour, relief and transmission of the new foliage are original procedural drawings. The four texture panels share a single material. The upper panels contain trumpet tree and sea grape leaves, the lower panels two stages of gumbo limbo growth. Mirrored variants keep the attachment fixed while the edges twist in the breeze.
 

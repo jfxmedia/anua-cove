@@ -113,10 +113,11 @@ test('the slope screens distant notes, overhead pan is narrow and stale events n
   const audio = soundScene(view, p, {
     play: (...args) => cues.push(args), follow() {}, immerse() {}, loop() {},
   }, 1)
-  const low = land(510, 88) + 7
+  // From the shorter trail, the next fold screens only the lower call.
+  const low = land(510, 112) + 7
   for (const [i, source] of [
     { x: x + 1.9, y: h + 14, z }, { x: x + 200, y: h + 7, z },
-    { x: 510, y: low, z: 88 }, { x: 510, y: low + 24, z: 88 },
+    { x: 510, y: low, z: 112 }, { x: 510, y: low + 24, z: 112 },
   ].entries()) {
     flock[i].voice = { at: 0.5, source, pitch: 1, kind: i < 2 ? 'suu' : 'kew' }
   }

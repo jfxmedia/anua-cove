@@ -2,9 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { land, originalForestSurvey } from '../src/coast.js'
 import { creekBed } from '../src/jungle-creek.js'
-import { cliffStart, cliffX, cliffWidth, summit } from '../src/headland.js'
+import { cliffStart, cliffX, cliffWidth, exposure, pocketStart, summit } from '../src/headland.js'
 import { Walker } from '../src/physics.js'
-import { nearestTrail, originalNearestTrail } from '../src/mountain.js'
 import { waterTile } from '../src/water.js'
 
 test('inland-up atlas puts the cliff on the marked bends and open sea on the +X side', () => {
@@ -12,9 +11,11 @@ test('inland-up atlas puts the cliff on the marked bends and open sea on the +X 
     [540,-150], [546,-105], [602,-70], [650,-10], [625,50], [593,90],
     [578,125], [599,185], [576,215], [518,250],
   ]) {
-    const edge = cliffX(z)
-    assert(edge < x && edge >= x - 6, `lip at ${edge},${z}`)
-    assert(land(x - 6, z) > 0 && land(x + 10, z) < 0)
+    const edge = cliffX(z), width = cliffWidth(z)
+    // Bays may retreat inside the trace. The projecting points stay on it.
+    assert(edge < x && edge >= x - 32, `rim at ${edge},${z}`)
+    if (exposure(z) === 1) assert(Math.abs(edge + .76 * width - x) < 3)
+    assert(land(edge, z) > 0 && land(x + 10, z) < 0)
   }
   // Include both termini of the cut, offshore ridges and the former summit.
   for (let z = -240; z <= 408; z += 2) {
@@ -28,22 +29,48 @@ test('inland-up atlas puts the cliff on the marked bends and open sea on the +X 
   assert.equal(land(734,119), -12)
 })
 
-test('exposed wall varies from low shore to high bluffs with a bench between drops', () => {
-  const heights = new Set()
-  for (let z = -140; z <= 240; z += 5) {
-    const x = cliffX(z), width = cliffWidth(z)
+test('low limestone points step down from the terrace and alternate with four shelving bays', () => {
+  let bays = 0, sand = false, tallest = 0
+  for (let z = -150; z <= 240; z += .25) {
+    const x = cliffX(z), width = cliffWidth(z), rock = exposure(z)
     const lip = land(x, z)
-    heights.add(Math.floor(lip / 10))
-    let steepest = 0, shelf = Infinity
-    for (let i = 1; i <= 20; i++) {
-      const a = x + width * (i - 1) / 20
-      const fall = (land(a, z) - land(a + width / 20, z)) / lip
-      steepest = Math.max(steepest, fall)
-      if (i > 4 && i < 16) shelf = Math.min(shelf, fall)
+    assert(lip > .8 && lip <= 4.572)
+    tallest = Math.max(tallest, lip)
+    for (let d = 0; d <= 4; d += .5) assert(land(x - d, z) <= 4.572)
+    if (!rock && !sand) bays++
+    sand = !rock
+    let last = lip, steepest = 0, shelf = Infinity
+    for (let i = 1; i <= 32; i++) {
+      const y = land(x + width * i / 32, z)
+      const slope = (last - y) * 32 / width
+      assert(slope >= -1e-6)
+      steepest = Math.max(steepest, slope)
+      if (i > 9 && i < 21) shelf = Math.min(shelf, slope)
+      last = y
     }
-    assert(steepest > .075 && shelf < .03, `profile at ${z}`)
+    assert(last < -.5)
+    if (rock === 1) assert(steepest > .45 && shelf < .2, `ledge at ${z}`)
+    if (sand) {
+      assert(land(x + 8, z) > 0 && steepest < .21)
+      assert(land(x - 4, z) < 2)
+    }
   }
-  assert(heights.size >= 8)
+  assert.equal(bays, 4)
+  assert(tallest > 4)
+  assert(land(...pocketStart) > .2 && land(...pocketStart) < .6)
+})
+
+test('the old high escarpment descends inland of the beaches and shelves', () => {
+  for (const z of [19, 75, 105, 122, 165, 190]) {
+    const x = cliffX(z)
+    assert(land(x - 10, z) < 5)
+    assert(land(x - 35, z) > 10 && land(x - 35, z) < 48)
+    assert(land(x - 70, z) > 28)
+    // Below the surveyed mountain crags, check the full 35 m transition
+    // from the terrace to the foothills, plus ten metres on the slope.
+    for (let d = 1; d <= 45; d++)
+      assert(Math.abs(land(x - d, z) - land(x - d + 1, z)) < 2.5, `inland grade at ${d},${z}`)
+  }
 })
 
 test('the star is the island high point and the cove and surviving lowlands retain their survey', () => {
@@ -53,15 +80,14 @@ test('the star is the island high point and the cove and surviving lowlands reta
     for (let x = -48; x <= cliffX(z); x += 2) {
       const y = land(x, z)
       if (x !== summit.x || z !== summit.z) assert(y < summit.y)
-      if (x > 385 && x < 535 && z > 90 && z < 235) continue
-      if (x > 385 && (nearestTrail(x, z)?.distance < 2.1 || originalNearestTrail(x, z)?.distance < 2.1)) continue
+      if (x > 385) continue
       assert.equal(y, creekBed(x, z, originalForestSurvey(x, z)), `land at ${x},${z}`)
     }
   }
 })
 
-test('swimmers can tread water and swim away from the wall before reaching the return flow', () => {
-  for (const [x, z] of [cliffStart, [cliffX(-90) + 20, -90], [cliffX(215) + 20, 215]]) {
+test('swimmers can tread water and swim away from the low bluffs before reaching the return flow', () => {
+  for (const [x, z] of [cliffStart, [cliffX(-90) + 30, -90], [cliffX(215) + 30, 215]]) {
     const p = new Walker([], () => {}, undefined, () => 0)
     const yaw = -Math.PI / 2
     Object.assign(p, { x, z, yaw, heading: yaw, y: .22 })

@@ -12,6 +12,32 @@ import { tileIndex } from '../src/visibility.js'
 import { poolWeight } from '../src/tide-pool.js'
 import { shoreWindow } from '../src/wave-layout.js'
 
+test('distant limestone displaces the same moving bed across tile boundaries on both profiles', () => {
+  const geometry = new T.BoxGeometry(.75, .4, .75)
+  const pose = new T.Matrix4().makeTranslation(640, 0, -48)
+  const results = []
+  for (const ppm of [16, 24]) {
+    const rocks = new StoneProfile(ppm)
+    rocks.captureCoast(geometry, pose)
+    assert.equal(rocks.coast.size, 4)
+    assert(!rocks.bytes.some(Boolean))
+    assert.equal(rocks.at(640.5, -48), null)
+    const peaks = new Float32Array(1)
+    for (const x of [639.9375, 640.0625]) {
+      for (const z of [-48.0625, -47.9375]) {
+        const height = rocks.bedAt(x, z, .125, -.1, peaks, 0)
+        assert(Math.abs(height - .2) < .002)
+        assert(Math.abs(peaks[0] - .3) < .002)
+        assert.equal(rocks.at(x, z)[1], height)
+        results.push(height)
+      }
+    }
+    assert.equal(rocks.bedAt(650, -48, .125, -.1, peaks, 0), -.1)
+    assert.equal(peaks[0], 0)
+  }
+  assert.equal(new Set(results).size, 1)
+})
+
 test('sea draw packs active impacts in slot order without moving wakes or plume clocks', () => {
   const ages = [0.8, 0.12, -0.01, 0.58, 2.53, 1.9, 0.21]
   const hits = ages.map((age, i) => new T.Vector4(i, i + 1, 12 - age, 1))
@@ -112,7 +138,12 @@ test('the local solve tracks real water from the berm on opposing shores and sle
     [100, -7.52, 100, -7.52],
     [340, -79.76, 340, -79.76],
     [440, -194, 440, -194],
-    [591.9291, 100, 592, 100],
+    [539.654, -111, 539, -111],
+    [624.78, 19, 624, 19],
+    [609.322, 75, 610, 75],
+    [581.574, 100, 582, 100],
+    [564.982, 122, 564, 122],
+    [574.196, 212, 574, 212],
   ]) {
     assert(Math.abs(land(x, z)) < 0.02)
     assert(window.advance({ x: px, z: pz }, 1))

@@ -4,7 +4,7 @@ import { bankSite } from './creek-site.js'
 import { Vector3 } from 'three'
 import { crestScale } from './ridge-trees.js'
 import { smooth, rng, originalForestSurvey, forestSurvey, land } from './coast.js'
-import { cliffX } from './headland.js'
+import { cliffX, exposure } from './headland.js'
 import { geometry } from './geometry.js'
 import { palms } from './vegetation.js'
 import { foliageBed } from './botany.js'
@@ -46,13 +46,20 @@ function treeSite(x, z, size, mature, growth) {
     scaleZ = vary ? 0.77 + growth() * 0.5 : 1,
     cast = vary ? 0.81 + 0.4 * growth() : 1,
     value = vary ? 0.73 + growth() * 0.65 : 1
-  // Leave room for the buttresses on the lip and for the new uphill tread.
-  if (x > cliffX(z) - (mature ? 5 : 2.5)) return
+  const inland = cliffX(z) - x
+  if (inland < (mature ? 5 : 2.5)) return
   const near = nearestTrail(x, z)
   if (near?.distance < (mature ? 1.05 + 0.06 * size : 2)) return
   const ground = forestSurvey(x, z)
   if (ground < (mature ? 1.3 : 1.1)) return
-  const height = size * crestScale(ground)
+  let height = size * crestScale(ground)
+  // Salt and wind keep growth low over bare limestone. The fringe recovers
+  // sooner in sandy coves. Scale the whole tree, including its distant crown.
+  if (inland < 34) {
+    const rock = exposure(z)
+    const shelter = smooth(4, 22 + 12 * rock, inland)
+    height *= 1 - (0.64 + 0.2 * rock) * (1 - shelter)
+  }
   return { near, ground, height, sx: scaleX * height, sz: scaleZ * height, cast, value }
 }
 
@@ -264,7 +271,7 @@ export function easternForest(env, stampCrown) {
       yaw = detail() * 6.28,
       variant = x > 105 ? Math.floor(4 * growth()) : 0,
       color = tint(x, [0.51, 0.66, 0.47], growth)
-    if (x > cliffX(z) - 1 || (surveyed && nearestTrail(x, z)?.distance < 1.65)) return
+    if (x > cliffX(z) - 4 || (surveyed && nearestTrail(x, z)?.distance < 1.65)) return
     const altitude = forestSurvey(x, z)
     if (altitude < 1) return
     const [X, Z] = bankSite(x, z, 0.55)
