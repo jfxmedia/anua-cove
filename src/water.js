@@ -715,8 +715,14 @@ void main(){
  #else
  if(haze<1.)bottom=mix(bedLight(pixelCoord,baseDepth,direct),bottom,haze);
  #endif
- vec3 trans=exp(-min(optical,45.)*mix(vec3(.96,.479,.441),vec3(.72,.215,.167),fresh));
- trans=mix(trans,exp(-min(optical,45.)*vec3(.285,.087,.058)),upstream);
+ // The upper creek starts at z=16.4. Ordinary shoreline fragments
+ // have zero upper-creek weight, so its three exponentials do not
+ // contribute. At full weight only the creek transmission is needed.
+ // Keep both complete paths and their original blend in the join.
+ float path=-min(optical,45.);
+ vec3 trans=vec3(0.);
+ if(upstream<1.)trans=exp(path*mix(vec3(.96,.479,.441),vec3(.72,.215,.167),fresh));
+ if(upstream>0.)trans=mix(trans,exp(path*vec3(.285,.087,.058)),upstream);
  vec3 lagoon=mix(vec3(.008,.229,.239),vec3(.004,.066,.128),smoothstep(.89,4.7,waterDepth));
  lagoon=mix(lagoon,vec3(.023,.313,.291),fresh);
  lagoon*=air*(.39*skyShare+.61*vis)*vec3(1.+.08*warm,1.-.35*warm,1.-.45*warm);
