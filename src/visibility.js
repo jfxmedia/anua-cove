@@ -817,7 +817,9 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
   const allFine = { intersectsBox: (b) => b.distant === false }
   const origin = new T.Vector3()
   const props = new SceneryFrustum()
-  const lenses = clusterLod && multiDraw ? [{}, null, {}] : null
+  // Cull the fixed shadow pass against the light, without applying
+  // perspective error estimates from the player's view to the sun.
+  const lenses = clusterLod && multiDraw ? [{}, { scale: Infinity }, {}] : null
   const fades = []
   const contact = new T.Box3()
   let epoch = 0, reduced = false,

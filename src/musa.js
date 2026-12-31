@@ -35,7 +35,7 @@ export function bananas(env) {
     index.push(i - cols - 2, i - 1, i - cols - 1, i - 1, i, i - cols - 1)
   }
   // Sweep a tapered tube along a curved midline for sheaths and fruit.
-  function tube(path, radius, color, count, cols, layer = 3) {
+  function tube(path, radius, color, count, cols, peel = null) {
     const line = Array.from({ length: count + 1 }, (_, i) => path(i / count))
     const tangent = new V(),
       axis = new V(1, 0, 0),
@@ -53,7 +53,12 @@ export function bananas(env) {
           .clone()
           .addScaledVector(axis, cos(a) * r)
           .addScaledVector(side, sin(a) * r)
-        point(q.x, q.y, q.z, layer, k / cols, t, color, 0.65 + 0.35 * t)
+        // The upper sheath has fine longitudinal grain and no transmission.
+        // Give each finger its own strip and a dark, spent blossom at the tip.
+        const u = k / cols
+        if (peel === null) point(q.x, q.y, q.z, 3, u, t, color, 0.65 + 0.35 * t)
+        else point(q.x, q.y, q.z, 3, peel + 0.28 * u, 0.65 + 0.27 * t, color,
+          j === count ? 0.29 : 0.68 + 0.32 * t)
         if (j * k) link(cols)
       }
     }
@@ -83,10 +88,10 @@ export function bananas(env) {
             )
           },
           (t) => size * (0.014 + 0.017 * sin(PI * t) ** 0.44) * (1 - 0.85 * t ** 9),
-          [0.92, 1.51, 0.39],
+          [0.57, 1.06, 0.62],
           5,
           5,
-          0,
+          0.06 + 0.59 * ((0.618 * i + 0.347 * tier) % 1),
         )
       }
     }

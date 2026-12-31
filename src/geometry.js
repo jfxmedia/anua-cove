@@ -359,7 +359,9 @@ export function terrain(env) {
     floor.setAttribute('shade', new T.Float32BufferAttribute(paint, 3))
     const flags = ['GROUND', 'LOCAL_COLOR']
     if (headland) flags.push('CLIFF')
-    const mesh = add(floor, material('sand', flags), false, true)
+    // The same survey and transition strips must intercept sunlight on
+    // its way to the mist, including slopes behind the camera.
+    const mesh = add(floor, material('sand', flags), true, true)
     mesh.name = name
     return mesh
   }
@@ -466,7 +468,7 @@ export function terrain(env) {
     const headland = add(
       grid(series(cx - span, cx + span, horizontal), series(cz - depth, cz + depth, vertical), shape),
       ridge,
-      false,
+      true,
       true,
     )
     headland.userData.headlandGridSize = [horizontal + 1, vertical + 1]
