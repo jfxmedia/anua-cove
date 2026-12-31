@@ -46,3 +46,19 @@ test('the flock batches its rig, tracks wing spread in depth and marks motion re
   flock.reset()
   assert(scene.children.every(m => !m.visible))
 })
+
+test('the opening cove can be empty but the same six rigs stay visible at their distant roost', () => {
+  const scene = new Scene()
+  const sand = new TidePool({ at: () => null }, true, sandBounds)
+  const swash = { sand, level: sand.level.bind(sand) }
+  const flock = createSanderlings(scene, {}, swash, { birds: [], habitat: {} })
+  sand.model.depth.fill(0.015, 0, sand.w * sand.h / 2)
+  sand.time = 2.22
+  sand.resolve()
+  flock.step(2.22, { x: -5.83, z: 2.27 })
+  assert.equal(flock.birds.length, 6)
+  assert(flock.birds.every(b => b.roost && (b.x < flock.shore.left || b.x > flock.shore.right)))
+  const wing = scene.children.find(m => m.visible && m.material.defines.WING)
+  assert.equal(wing.count, 6)
+  assert(Math.abs(wing.boundingSphere.center.x) > 7 && wing.boundingSphere.radius < 3)
+})

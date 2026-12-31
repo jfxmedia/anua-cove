@@ -14,9 +14,8 @@ export function createSanderlings(world, u, swash, grackle) {
   const body = sanderlingPlumage(u, false), wing = sanderlingPlumage(u, true)
   const group = new T.Group()
   const rigs = flock.birds.map(({ id }) => sanderlingModel(group, body, id))
-  const bounds = new T.Sphere(new T.Vector3(-2.3, 0.65, 0.35), 6.1)
   const tones = [-0.04, 0.05, -0.086, 0.012, 0.074, -0.015]
-  const { draw, hide } = birdBatches(world, rigs, body, wing, 'Sanderling', tones, bounds)
+  const { draw, hide } = birdBatches(world, rigs, body, wing, 'Sanderling', tones)
   function step(t, player) {
     if (!flock.advance(t, player)) {
       if (!flock.active) hide()

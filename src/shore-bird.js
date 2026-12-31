@@ -17,7 +17,7 @@ import { canSee, observeWalker, inspectFruit } from './grackle-sight.js'
 import { initialHour } from './day.js'
 import { settleBeat } from './grackle-landing.js'
 import { activity, disturbance, landingRoom } from './grackle-day.js'
-import { crossesPlayer, destinations, givingUp, probe } from './grackle-choice.js'
+import { crossesPlayer, destinations, givingUp, probe, screened } from './grackle-choice.js'
 import { inRange, rangeRadius, rangePerches, rangePatches } from './grackle-range.js'
 import { inspectBank, leaveWater, resetWater, visitStream, waterNeeds } from './grackle-stream.js'
 import { resetVoice, vocalize } from './grackle-voice.js'
@@ -207,7 +207,7 @@ export class ShoreBird {
       preens: 0,
       diversions: 0,
     }
-    // Keep the original lookout still at entry while its neighbors
+    // Give the first resident a short pause while its neighbors
     // start looking around and feeding on individual schedules.
     if (this.profile?.id) {
       this.blinkIn += this.gaze() * 1.4
@@ -394,6 +394,9 @@ export class ShoreBird {
       const shelter = to.shade > 0.38 || to.type === 'palm'
       if (shelter && this.day.roost) this.roost = to
       if (!this.day.roost && !Number.isFinite(this.feedAt) && shelter) {
+        // A frightened bird waits in cover before resuming normal trips.
+        if (this.intent === 'escape' && t - this.lastScare < 8)
+          this.decision += 6 + 8 * (1 - (this.profile?.boldness ?? 0.5))
         this.decision += this.day.shade * (7 + this.routes() * 13)
         if (this.wet > 0.2 || this.routes() < 0.27 + 0.56 * this.day.shade) {
           this.groomAt = 1 + this.routes()
@@ -540,7 +543,8 @@ export class ShoreBird {
     for (const p of [...perches, ...patches]) {
       if (p.type && p.type !== 'rock') continue
       if (occupied(p) || !peerClear(this, p) || this.level(p.x, p.z, time) >= p.y - 0.08) continue
-      const score = distance(this.patch, p) + (p.type === 'rock' ? 0 : 1.4)
+      const cover = 4 * (p.shade ?? 0) + (screened(this.habitat, p, player, time) ? 5 : 0)
+      const score = distance(this.patch, p) - cover
       if (score < cost) {
         best = p
         cost = score

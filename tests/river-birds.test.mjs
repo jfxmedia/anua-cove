@@ -11,7 +11,7 @@ import { kingfisher } from '../src/kingfisher.js'
 import { riverPerches } from '../src/river-perches.js'
 import { createRiverBirds } from '../src/river-birds.js'
 
-const player = { x: 5.12, y: 1.67, z: 6.67 }
+const player = { x: 3.4, y: 1.67, z: 2.3 }
 function setup() {
   const world = new Scene(), spring = new Spring(), colliders = [], hits = []
   const perches = riverPerches({
@@ -56,10 +56,11 @@ test('a connected hunt carries the same fish from live water into the bill and t
   assert(contact && gulp > 0 && gulp < 0.005)
   assert.equal(king.events.swallowed, 1)
   assert.equal(hits.filter(a => a[2] === contact.at).length, 1)
-  assert.deepEqual([...states], ['watch', 'focus', 'dive', 'strike', 'rise', 'handle', 'dry'])
+  assert.deepEqual([...states], ['watch', 'focus', 'dive', 'strike', 'rise', 'handle', 'dry', 'fly'])
+  assert(!world.getObjectByName('Creek mollies').layers.isEnabled(2))
+  for (let i = 421; i <= 1200; i += 6) river.step(2.22 + i / 60, player, 8.5)
   assert(river.birds.slice(1).some(b => b.events.replies))
   assert(river.birds.slice(1).some(b => b.events.sallies))
-  assert(!world.getObjectByName('Creek mollies').layers.isEnabled(2))
   for (const mesh of world.children) {
     assert.equal(motionTag(mesh), 0)
     assert(mesh.material.depthWrite && mesh.material.sunPass.depthWrite)
@@ -104,13 +105,89 @@ test('an early escape cancels the plunge and a late dart leaves just a splash', 
         fish.x += 0.42
         escaped = true
       }
-      king.step(i / 60, 1 / 60, player, true, hunt)
+      king.step(i / 60, 1 / 60, { x: -9, y: 1.65, z: -3 }, true, hunt)
     }
     assert(escaped)
     assert.equal(king.bird.events.pulls, early ? 1 : 0)
     assert.equal(impacts, early ? 0 : 1)
-    king.step(5.02, 0.02, { x: 0, z: 0.6 }, true, hunt)
+    // After a miss the bird takes another perch. Walk up to that one.
+    const at = king.bird.site
+    for (let i = 301; i < 341 && !king.bird.events.alarms; i++)
+      king.step(i / 60, 1 / 60, { x: at.x, y: 1.6, z: at.z - 0.6 }, true, hunt)
     assert.equal(king.bird.events.alarms, 1)
     assert.equal(king.bird.voice.kind, 'rattle')
   }
+})
+
+test('a direct walk flushes the kingfisher before a pass at the same distance', () => {
+  const sites = [{ x: 0, y: 1, z: 0, yaw: 0 }, { x: 2, y: 1, z: 9, yaw: 0 },
+    { x: 4, y: 1, z: 11, yaw: 0 }]
+  const hunt = { fish: [] }
+  const visitor = { x: 0, y: 1.7, z: -6.4, vx: 2, vz: 0 }
+  const king = kingfisher(sites, { surface: () => 0 })
+  const b = king.bird
+  king.step(0, 1 / 60, visitor, true, hunt)
+  assert.equal(b.state, 'watch')
+  assert.equal(b.events.alarms, 0)
+  king.step(0.12, 1 / 60, { ...visitor, vx: 0, vz: 2 }, true, hunt)
+  assert.equal(b.voice.kind, 'rattle')
+  assert.equal(b.state, 'fly')
+  for (let i = 8; i <= 180; i++) king.step(i / 60, 1 / 60, visitor, true, hunt)
+  assert(b.z >= 9)
+  assert.equal(b.events.alarms, 1)
+  const screened = kingfisher(sites, { surface: () => 0, blocked: (x, y, z) => z < -2 })
+  screened.step(0, 1 / 60, { ...visitor, vx: 0, vz: 2 }, true, hunt)
+  assert.equal(screened.bird.state, 'watch')
+})
+
+test('a splash interrupts the hunt, vacates the fork and leaves the shoal alive', () => {
+  const { river, hits } = setup()
+  const [king] = river.birds
+  const far = { x: -6, z: 3, y: 1.8 }
+  let startled
+  for (let i = 0; i <= 140; i++) {
+    const t = i / 30
+    river.step(t, far, 8.5)
+    if (!startled && king.state === 'focus') {
+      river.disturb(5.31, 8.88, 1.23)
+      startled = king.site
+    }
+  }
+  assert(startled)
+  assert.equal(king.events.alarms, 1)
+  assert.equal(king.events.dives, 0)
+  assert.equal(hits.length, 0)
+  assert.equal(river.fish.filter(f => f.active).length, 15)
+  assert(river.birds.slice(1).some(b => b.events.alarms))
+  for (let i = 47; i <= 280; i++) {
+    river.step(i / 10, far, 8.5)
+    if (king.state !== 'fly') assert(Math.hypot(king.x - startled.x, king.z - startled.z) > 3)
+    assert.equal(king.events.dives, 0)
+  }
+})
+
+test('a walker arriving during handling sends the same catch to a safe perch', () => {
+  const { river } = setup()
+  const [king] = river.birds
+  let carried, branch, previous
+  for (let i = 0; i < 660; i++) {
+    if (king.state === 'handle' && !branch) {
+      branch = king.site
+      carried = king.catchId
+    }
+    const watcher = branch ? { x: branch.x, z: branch.z - 1, y: 1.7 } : player
+    river.step(2.22 + i / 60, watcher, 8.5)
+    if (!branch) continue
+    if (king.events.swallowed) break
+    assert.equal(king.catchId, carried)
+    assert.equal(river.fish[carried].active, false)
+    const grip = new Vector3().setFromMatrixPosition(king.preyMatrix)
+    if (previous) assert(grip.distanceTo(previous) < 0.19)
+    previous = grip
+  }
+  assert(branch)
+  assert.notEqual(king.site, branch)
+  assert.equal(king.events.alarms, 1)
+  assert.equal(king.events.caught, 1)
+  assert.equal(king.events.swallowed, 1)
 })

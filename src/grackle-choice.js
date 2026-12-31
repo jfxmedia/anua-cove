@@ -58,12 +58,19 @@ function groundSite(b, p, player, t, caution) {
   }
 }
 
+// A crown can give shade without breaking the sightline. Test the
+// approaching animal's view of the bird's breast through the live leaves.
+export function screened(habitat, site, visitor, t) {
+  if (!habitat.canopy?.occluded || visitor.y == null || distance(site, visitor) > 24) return false
+  return habitat.canopy.occluded(visitor, { x: site.x, y: site.y + 0.1, z: site.z }, t)
+}
+
 // Compare different uses of the same landscape on one scale. A familiar
 // feeding patch can still be a poor choice if the walker just flushed it.
 export function destinations(b, player, t, reason) {
   const { roost, shade, dusk, dawn } = b.day
   const panic = reason === 'escape' || reason === 'divert'
-  const caution = panic ? 1 : Math.max(b.alarm, 1 - smooth(4, 23, t - b.lastScare))
+  const caution = panic ? 1 : Math.max(b.alarm, 1 - smooth(9, 36, t - b.lastScare))
   const survey = (1 - smooth(3.8, 8.8, b.offGround)) * (1 - 0.48 * smooth(0.74, 1, b.hunger))
   const options = new Map()
   const from = b.position
@@ -132,7 +139,8 @@ export function destinations(b, player, t, reason) {
     }
     if (panic) {
       const safety = high ? 4.9 : site.type === 'rock' ? 3.5 : 2.3
-      offer(site, 'escape', safety + 0.22 * Math.min(3, q.y) - penalty)
+      const hidden = b.seesPlayer && screened(b.habitat, q, player, eta)
+      offer(site, 'escape', safety + 0.22 * Math.min(3, q.y) + 1.4 * cover + (hidden ? 2.4 : 0) - penalty)
       continue
     }
     const watch = high

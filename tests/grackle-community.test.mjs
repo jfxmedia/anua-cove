@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Scene } from 'three'
 import { createShoreBird } from '../src/grackle.js'
-import { landingRoom, pressure } from '../src/grackle-day.js'
+import { beachDistance, landingRoom, pressure } from '../src/grackle-day.js'
 import { probe } from '../src/grackle-choice.js'
 import {
   flightConflict,
@@ -46,7 +46,7 @@ test('five distinct residents are the default and smaller diagnostic groups keep
   for (const invalid of ['0', '8', '3.5', 'many']) assert.deepEqual(residentProfiles(invalid), profiles)
 
   const [, bold, shy] = group()
-  const player = { x: 0, y: 1.62, z: 7.62, vz: -1.4 }
+  const player = { x: 0, y: 1.62, z: beachDistance, vz: -1.4 }
   bold.position = shy.position = point(0)
   assert(pressure(bold, player, 0) < 0 && pressure(shy, player, 0) > 0)
   assert(landingRoom(bold, bold.position, player, 0) > 0)

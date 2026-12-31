@@ -24,12 +24,10 @@ export function nearestPass(p, player, seconds) {
 }
 
 // Ducatez et al. 2016, Fig. 1. The two plotted Carib grackle means
-// bracket 7.6 m. Treat that as an approach scale on open sand. A landing
-// needs more room than an already occupied perch above a passing walker.
-export const beachDistance = 7.62
+// span roughly 6.7–9.2 m. Start near the wary end on exposed sand.
+// Bolder residents tolerate a closer pass and return a little sooner.
+export const beachDistance = 9.1
 
-// Keep the original walker's threshold for the first resident. Bolder
-// neighbors tolerate a closer pass and return a little sooner after it.
 const caution = (b) => 2.4 * (0.5 - (b.profile?.boldness ?? 0.5))
 
 export function exposed(p, visitor) {
@@ -57,7 +55,7 @@ export function pressure(b, visitor, t) {
   const d = Math.hypot(p.x - visitor.x, p.z - visitor.z)
   const closing =
     ((p.x - visitor.x) * (visitor.vx || 0) + (p.z - visitor.z) * (visitor.vz || 0)) / Math.max(0.01, d)
-  const uneasy = 1 - smooth(3, 28, t - b.lastScare)
+  const uneasy = 1 - smooth(8, 39, t - b.lastScare)
   const pace = Math.hypot(visitor.vx || 0, visitor.vz || 0)
   // A slow stalk can still be aimed straight at the bird even when
   // the walker will not reach it within the prediction window.
@@ -65,8 +63,8 @@ export function pressure(b, visitor, t) {
     closing > 0.15 && (closing > pace * 0.82 || nearestPass(p, visitor, 3.4) < 3.25 + uneasy)
   const speed = Math.min(3.5, Math.max(0, closing))
   const radius = direct
-    ? beachDistance + 0.58 * (speed - 1.4) + 1.2 * uneasy
-    : 4.55 + 0.75 * uneasy + 0.58 * speed
+    ? beachDistance + 0.72 * (speed - 1.4) + 1.6 * uneasy
+    : 5 + 0.9 * uneasy + 0.72 * speed
   return (radius + caution(b)) * exposed(p, visitor) - d
 }
 

@@ -5,6 +5,7 @@ import { landingRoom, beachDistance } from '../src/grackle-day.js'
 import { lowPass, distance } from '../src/grackle-flight.js'
 import { observeWalker } from '../src/grackle-sight.js'
 import { destinations } from '../src/grackle-choice.js'
+import { canopyIndex } from '../src/grackle-canopy.js'
 
 const far = { x: 40, y: 1.62, z: 40 }
 const palm = { x: 9, y: 9, z: 0, yaw: 0, slope: 0, type: 'palm', crown: { x: 10, z: 1 } }
@@ -19,12 +20,12 @@ function resident(perches = [palm]) {
   return b
 }
 
-test('open beach approach speed changes when the grackle leaves, around 25 feet at walking pace', () => {
+test('open beach approach speed changes when the grackle leaves, around nine metres at walking pace', () => {
   function firstFlight(speed) {
     const b = resident()
-    const w = { ...player, z: 9.6, vz: -speed }
+    const w = { ...player, z: 11.6, vz: -speed }
     for (let i = 0; i < 420; i++) {
-      w.z = 9.6 - (i / 60) * speed
+      w.z = 11.6 - (i / 60) * speed
       b.advance(i / 60, w)
       if (b.events.flee) {
         assert.equal(b.flight.to, palm)
@@ -36,8 +37,8 @@ test('open beach approach speed changes when the grackle leaves, around 25 feet 
   const slow = firstFlight(0.55),
     walk = firstFlight(1.4),
     run = firstFlight(3.2)
-  assert(slow > 6.6 && slow < walk && walk < run && run < 9.3)
-  assert(Math.abs(walk - beachDistance) < 0.35)
+  assert(slow > 8 && slow < walk && walk < run && run < 11)
+  assert(Math.abs(walk - 9.1) < 0.35)
 })
 
 test('a brief stop allows inspection while a lingering visitor displaces the bird', () => {
@@ -111,8 +112,9 @@ test('a low shortcut between safe landings is rejected while an overhead crossin
 })
 
 test('world entry moves both birds off an occupied patch and leaves a distant resident alone', () => {
-  const rock = { x: 5.5, z: 0, y: 1, type: 'rock' }
-  const b = resident([rock, palm])
+  const close = { x: 5.5, z: 0, y: 1, type: 'rock' }
+  const rock = { ...close, x: 6.8 }
+  const b = resident([close, rock, palm])
   b.habitat.largeAnimals = new Set()
   b.habitat.patches = [{ x: 9, y: 0, z: 8 }]
   const w = { ...player, x: -3 }
@@ -152,4 +154,43 @@ test('a walker passing below a high rib leaves the perched bird undisturbed', ()
   assert.equal(b.site, palm)
   assert.equal(b.alarm, 0)
   assert.equal(b.events.flee, 0)
+})
+
+test('a screened patch beats a nearer exposed ledge when the beach is occupied', () => {
+  const ledge = { x: 6.8, z: 0, y: 1, type: 'rock' }
+  const cover = { x: 8, z: 0, y: 0, radius: 0.5 }
+  const b = resident([ledge])
+  b.habitat.largeAnimals = new Set()
+  b.habitat.patches = [cover]
+  b.habitat.canopy = canopyIndex([{
+    a: { x: 4, y: 0.3, z: -0.5 },
+    b: { x: 4, y: 0.3, z: 0.5 },
+    c: { x: 4, y: 1, z: 0 },
+  }])
+  b.advance(0, { ...player, x: -3 })
+  assert.equal(b.patch, cover)
+  assert.equal(b.site, null)
+})
+
+test('a startled grackle favors screened foliage and takes time to leave its refuge', () => {
+  const hidden = { ...palm, x: -9, crown: { x: -10, z: 1 } }
+  const b = resident([palm, hidden])
+  const screen = x => canopyIndex([{
+    a: { x, y: 4.8, z: 3.5 },
+    b: { x, y: 6, z: 3.5 },
+    radius: 0.1,
+  }])
+  b.habitat.canopy = screen(-4.5)
+  const walker = { ...player, z: 7, vz: -1.4 }
+  b.routes = () => 0.5
+  assert.equal(destinations(b, walker, 0, 'escape')[0].site, hidden)
+  b.habitat.canopy = screen(4.5)
+  assert.equal(destinations(b, walker, 0, 'escape')[0].site, palm)
+  b.advance(0, walker)
+  for (let i = 1; i <= 660; i++) b.advance(i / 60, i <= 30 ? walker : far)
+  assert.equal(b.events.flee, 1)
+  assert.equal(b.site, palm)
+  assert.equal(b.events.launches, 1)
+  for (let i = 661; i <= 1320; i++) b.advance(i / 60, far)
+  assert(b.events.launches > 1)
 })
