@@ -23,7 +23,8 @@ const browser = await launchGpu()
 const errors = []
 const touch = !!process.env.TOUCH
 const route = touch ? '/' : '/gpu/'
-const url = 'http://127.0.0.1:45872' + route + '?verify&stats=0'
+const url = 'http://127.0.0.1:45872' + route + '?verify&stats=0' +
+  (process.env.RESOLVE_TILES === '1' ? '&resolveTiles=1' : '')
 async function open(supported) {
   const page = await browser.newPage({
     viewport: touch ? { width: 320, height: 480 } : { width: 480, height: 288 },
@@ -947,6 +948,8 @@ try {
     const profile = document.querySelector('#reconstructionProfile')
     if (!view.reconstruction?.active || profile.disabled || !document.querySelector('#surfaceTracking').checked)
       throw Error('Missing temporal controls')
+    if (view.reconstruction.tiled !== (new URLSearchParams(location.search).get('resolveTiles') === '1'))
+      throw Error('Unexpected reconstruction shader')
     profile.value = 'advanced'
     profile.dispatchEvent(new Event('change'))
     view.reset()

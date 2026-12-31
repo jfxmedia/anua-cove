@@ -238,6 +238,7 @@ async function main() {
       classic: 'Original smoothing',
     }
     profileInfo.textContent = effect.phases + '-frame cycle · ' + detail[profile.value]
+      + (effect.tiled ? ' · Shared samples' : '')
   }
   profile.onchange = () => {
     if (profile.disabled) return
@@ -640,6 +641,7 @@ async function main() {
         ...(view.water.adaptive && { adaptiveWater: true }),
         ...(view.gpuFoliage && { gpuFoliage: true }),
         ...(view.clusterLod && { clusterLod: true }),
+        ...(view.reconstruction?.active && view.reconstruction.tiled && { resolveTiles: true }),
         resolutionMode,
         ...(!studySampling && sharpness.valueAsNumber > 0 && { sharpness: sharpness.valueAsNumber }),
         ...(!studySampling && view.reconstruction?.active && {
@@ -738,6 +740,7 @@ async function main() {
       (lastRun.upscale === 'spatial' ? ' · Upscale spatial' : '') +
       (lastRun.upscale === 'reconstruct' ? ' · Temporal reconstruction' : lastRun.upscale === 'control' ? ' · 1× control' : '') +
       (lastRun.renderPath.superResolution === 'aa' ? ' · Native AA' : '') +
+      (lastRun.renderPath.resolveTiles ? ' · Shared samples' : '') +
       (lastRun.seaProfile ? ' · Sea diagnostic ' + lastRun.seaProfile : '') +
       ' · ' +
       api +
