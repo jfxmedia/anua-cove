@@ -87,7 +87,7 @@ test('connected folds stay smooth while the live sheet tears and aerates around 
   const stone = { id: 'rock', x: 14.405, y: 1.247, z: 21.967, rx: .15, ry: .15, rz: .15 }
   const axis = (v) => {
     const x = surfaceAxis.getX(v), y = surfaceAxis.getY(v)
-    const z = -(x + y) * surfaceAxis.getZ(v)
+    const z = (y - x) * surfaceAxis.getZ(v)
     const d = Math.hypot(x, y, z)
     return [x / d, y / d, z / d]
   }
@@ -95,11 +95,31 @@ test('connected folds stay smooth while the live sheet tears and aerates around 
     flow.advance(i, still, ignore, i >= 64 ? [stone] : [])
     if (i !== 48 && i !== 80) continue
     cascade.step(i / rate, falls, ignore, { burst: ignore })
-    const edges = new Set()
+    const edges = new Set(), perimeter = new Set(), wet = new Set()
     for (let j = 0; j < geometry.drawRange.count; j += 3) {
       const a = geometry.index.getX(j), b = geometry.index.getX(j + 2)
       if (a < sheetVertices && b === a + 1) edges.add(a)
+      if (a < 3 * sheetColumns || a >= sheetVertices) continue
+      for (let k = 0; k < 3; k++) {
+        const u = geometry.index.getX(j + k), v = geometry.index.getX(j + (k + 1) % 3)
+        if (u >= sheetVertices || v >= sheetVertices) continue
+        wet.add(u)
+        const edge = Math.min(u, v) * sheetVertices + Math.max(u, v)
+        if (!perimeter.delete(edge)) perimeter.add(edge)
+      }
     }
+    // Unlike a side flag, the unpaired triangle edges also find the
+    // downstream tip of a torn sheet and the clearings around a stone.
+    let thin = 0
+    for (const edge of perimeter) {
+      const a = Math.floor(edge / sheetVertices), b = edge % sheetVertices
+      wet.delete(a)
+      wet.delete(b)
+      if ((flux.getX(a) + flux.getX(b)) / 2 < .6) thin++
+    }
+    let thick = 0
+    for (const v of wet) if (flux.getX(v) > .6) thick++
+    assert(thin > .6 * perimeter.size && thick > .8 * wet.size)
     let sharp = 0, aerated = 0, clear = 0, gaps = 0
     for (const v of edges) {
       const [x, y, z] = axis(v), [u, w, h] = axis(v + 1)

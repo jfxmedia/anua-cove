@@ -30,14 +30,15 @@ void main(){
  gradient=position/max(shape.xyz,vec3(.001));
  float radius=parcel.w;
  #elif defined(SUDS)
- // Turn a hemisphere onto the measured ripple. The base stays seated
- // while the roof rises and collapses. Apply inverse scale to normals.
+ // Pool caps carry positive height, ledge caps negative. Turn the
+ // hemisphere onto the measured ripple or the draining film.
  vec3 up=shape.xyz;
  vec3 tangent=vec3(position.x,0.,position.z);
  tangent-=(up+vec3(0.,1.,0.))*(dot(tangent,up)/(1.+up.y));
  float radius=parcel.w;
- point=parcel.xyz+radius*(tangent+up*(position.y*shape.w));
- gradient=tangent*shape.w+up*position.y;
+ float height=abs(shape.w);
+ point=parcel.xyz+radius*(tangent+up*(position.y*height));
+ gradient=tangent*height+up*position.y;
  #else
  // Two tangent vectors carry a shallow, bowed patch over the surface.
  // Its tail trails upstream. The centreline bends with the strand.
@@ -116,9 +117,11 @@ void main(){
  float layer=abs(wet)*taper*(pool?.16+.45*cells.r+.23*lace:.14+.86*lace);
  visible=visible && layer>.024 && gl_FragCoord.z<=texelFetch(depth,ivec2(gl_FragCoord.xy),0).r;
  float lit=visible?visibility(point,n,access):0.;
- vec3 caps=sheetRelief(point,filmCoord,layer,visible && !pool,lit);
+ // The coarse domes sit on a finer film. Give the small pockets a
+ // round footprint in the patch's moving frame, including on the pool.
+ vec3 caps=sheetRelief(point,filmCoord,layer,visible,lit);
  if(!visible)discard;
- float alpha=layer*(.21+.52*caps.x);
+ float alpha=layer*(.15+.61*caps.x);
  vec3 diffuse=ambient*sprayFill(shelter,n)*(.57+.22*access);
  vec3 beam=direct*lit;
  vec3 color=(diffuse+beam*(.06+.47*sat(dot(n,sun))))*caps.y+.32*beam*caps.z;
@@ -173,7 +176,7 @@ function batch(scene, uniforms, kind, name, base, perPatch = 1) {
 export function cascadeFoam(world, waterScene, params, creek) {
   const foam = batch(waterScene, params, 'FILM', 'Cascade foam', new T.PlaneGeometry(2, 2, 4, 4))
   const air = batch(world, params, 'SUBMERGED', 'Plunge pool air', new T.SphereGeometry(1, 7, 5), 4)
-  const suds = batch(waterScene, params, 'SUDS', 'Plunge pool suds',
+  const suds = batch(waterScene, params, 'SUDS', 'Cascade and pool suds',
     new T.SphereGeometry(1, 9, 3, 0, 2 * Math.PI, 0, Math.PI / 2), capsPerPatch)
   const live = [], jets = []
   const stats = { surface: 0, attached: 0, clinging: 0, submerged: 0, dives: 0, returns: 0 }
@@ -534,6 +537,29 @@ export function cascadeFoam(world, waterScene, params, creek) {
     }
   }
 
+  // Seat a few larger pockets on the same bowed film as the fine foam.
+  // Their local coordinates stay with the patch as it turns over a lip.
+  // Each has a different drainage time. Never grow caps on free spray.
+  function ledgeBubbles(p, width, wet) {
+    const lift = min(.0045, .23 * width) * (.35 + .65 * wet)
+    for (let i = 0; i < 3; i++) {
+      const seed = (p.seed * (7 + 10 * i)) % 1
+      const life = min(1, 5 * (wet - .20 - .29 * seed), 21 * p.age - .52 * i)
+      if (life <= 0) continue
+      const radius = min(.009, width * (.17 + .22 * seed)) * life
+      if (radius < .0014) continue
+      const angle = p.a + 2.4 * i + .52 * seed
+      const u = (.10 + .08 * i) * cos(angle)
+      const v = (.14 + .13 * i) * sin(angle)
+      const side = v * (1 - .39 * u * u + .21 * u) + u * (1 - u) * (.5 - p.seed)
+      const h = .0004 + lift * (1 - v * v) * (1 - .57 * u * u)
+      suds.add(p.x + along.x * u + across.x * side + normal.x * h,
+        p.y + along.y * u + across.y * side + normal.y * h,
+        p.z + along.z * u + across.z * side + normal.z * h,
+        radius, normal.x, normal.y, normal.z, -life * (.43 + .38 * seed))
+    }
+  }
+
   function patch(p, y, r) {
     const { x, z, seed, stage, bend } = p
     if (stage === 2) {
@@ -576,6 +602,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
     const inPool = stage === 2
     foam.add(x, y, z, r, along.x, along.y, along.z, inPool ? -max(.000001, seed) : seed, across, wet)
     if (inPool) surfaceBubbles(p, r, age, retained)
+    else if (!p.fine && (stage >= 0 || p.attached)) ledgeBubbles(p, width, wet)
   }
 
   function publish() {

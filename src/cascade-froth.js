@@ -28,8 +28,11 @@ export function sheetFroth(p, stage, age) {
 export const sheetAirGLSL = `
 vec2 sheetAir(float mass,float froth,float pockets,float amount){
  float core=froth*(.46+.54*mass);
- float scatter=amount*core*(.66+.64*pockets+.36*core);
- return vec2(core,clamp(scatter,0.,1.));
+ // Approximate 1-exp(-tau) through overlapping pockets. A thick
+ // collision builds a white core without clipping every cap to white.
+ float tau=max(0.,amount*core*(.84+1.16*pockets+1.15*core));
+ float scatter=1.-1./(1.+tau*(1.+.5*tau));
+ return vec2(core,scatter);
 }
 // A packed patch has more bubbles behind the clear window of a cap.
 // Lose that backing first as the sheet drains off the stone.
