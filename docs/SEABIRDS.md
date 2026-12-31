@@ -7,13 +7,16 @@ The ordinary beach start catches the bird farther out at sea.
 
 ## Coastal visitors
 
-Both species occur on [Costa Rica’s Pacific coast](https://www.kerwa.ucr.ac.cr/server/api/core/bitstreams/a9c66d44-8091-44a3-b186-7f92a06d3541/content#page=3).
+Both species occur at [Tortuguero on Costa Rica’s Caribbean coast](https://avibase.bsc-eoc.org/checklist.jsp?region=CRli03).
 The game uses one adult of each species. Distances, timings and counts are
 choices for this cove.
 
 - The [National Park Service](https://www.nps.gov/places/000/brown-pelican.htm)
   describes Brown Pelicans using dock pilings. The [pelican](../src/pelican-model.js)
-  has a [long bill, pouch and layered gray wings](https://www.allaboutbirds.org/guide/Brown_Pelican/id).
+  has a yellow crown, chestnut hindneck and a dusky brown pouch that
+  shades into slate toward the bill tip. [Cornell’s identification guide](https://www.allaboutbirds.org/guide/Brown_Pelican/id)
+  shows this brown throat skin on Atlantic adults. [Pouch colour varies](https://sibleyguides.com/red-pouches-and-subspecies-of-brown-pelicans/)
+  among individuals.
   It flares, plants both webs, folds its wings and preens. Sometimes it
   [tosses its bill back to stretch its pouch](https://www.aquariumofpacific.org/onlinelearningcenter/species/california_brown_pelican/).
   It stays for 13–33 seconds in daylight and rests longer at night.

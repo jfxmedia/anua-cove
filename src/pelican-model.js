@@ -3,7 +3,7 @@ import { clamp, smooth } from './coast.js'
 import { perchingBird } from './perching-bird.js'
 import { between, contour, feather, finishWing, section, surface } from './sanderling-model.js'
 
-// Adult Pacific Brown Pelican. Profiles, vane lengths and bill sections in
+// Adult Caribbean Brown Pelican. Profiles, vane lengths and bill sections in
 // millimetres, joint offsets in metres. Positive Z runs toward the bill.
 const { abs, sin, cos, PI } = Math
 const mix = (a, b, t) => a + (b - a) * t
@@ -13,7 +13,7 @@ const ink = [0.009, 0.008, 0.010], umber = [0.065, 0.046, 0.038]
 const slate = [0.125, 0.119, 0.117], ash = [0.278, 0.273, 0.254]
 const silver = [0.46, 0.47, 0.45], bone = [0.81, 0.735, 0.59]
 const straw = [0.90, 0.643, 0.242], chestnut = [0.112, 0.031, 0.017]
-const pouch = [0.59, 0.059, 0.026], horn = [0.55, 0.342, 0.185]
+const pouch = [0.115, 0.081, 0.058], horn = [0.55, 0.342, 0.185]
 const grey = [0.224, 0.246, 0.244], leg = [0.056, 0.055, 0.061]
 
 const spec = { shoulder: [96, 62, 148], arm: 484, hand: 470 }
