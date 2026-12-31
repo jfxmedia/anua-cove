@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { land, originalForestSurvey } from '../src/coast.js'
 import { creekBed } from '../src/jungle-creek.js'
-import { cliffX, cliffWidth, summit } from '../src/headland.js'
+import { cliffStart, cliffX, cliffWidth, summit } from '../src/headland.js'
+import { Walker } from '../src/physics.js'
 import { nearestTrail, originalNearestTrail } from '../src/mountain.js'
 import { waterTile } from '../src/water.js'
 
@@ -56,5 +57,20 @@ test('the star is the island high point and the cove and surviving lowlands reta
       if (x > 385 && (nearestTrail(x, z)?.distance < 2.1 || originalNearestTrail(x, z)?.distance < 2.1)) continue
       assert.equal(y, creekBed(x, z, originalForestSurvey(x, z)), `land at ${x},${z}`)
     }
+  }
+})
+
+test('swimmers can tread water and swim away from the wall before reaching the return flow', () => {
+  for (const [x, z] of [cliffStart, [cliffX(-90) + 20, -90], [cliffX(215) + 20, 215]]) {
+    const p = new Walker([], () => {}, undefined, () => 0)
+    const yaw = -Math.PI / 2
+    Object.assign(p, { x, z, yaw, heading: yaw, y: .22 })
+    p.move({ forward: 0, side: 0 }, .8, 2.22)
+    assert(p.swimming && Math.hypot(p.x - x, p.z - z) < .1)
+    p.move({ forward: 1, side: 0 }, 3, 5.22)
+    assert(p.x > x + 2)
+    p.x = cliffX(z) + 150
+    p.move({ forward: 0, side: 0 }, 2, 7.22)
+    assert(p.x < cliffX(z) + 149)
   }
 })
