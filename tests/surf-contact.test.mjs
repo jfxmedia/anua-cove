@@ -62,6 +62,44 @@ test('a wet rising glancing collision follows relative motion and rejects shear 
   assert.equal(hit.lift, 0)
 })
 
+test('diagonal pressure cannot jump a dry or solid corner on a survey or moving bed', () => {
+  for (const step of [1, 2, 3]) for (const direction of [-1, 1]) {
+    const s = flat(24)
+    const i = 12 + 8 * s.w, stride = 1 + direction * s.w
+    const u = s.velocityX, v = s.velocityZ
+    u[i - step] = 0.11 // compression, but no opposing cardinal pair
+    u[i - step * stride] = 0.4
+    u[i + step * stride] = -0.4
+    v[i - step * stride] = direction * 0.4
+    v[i + step * stride] = -direction * 0.4
+    const hit = {}
+    const meet = () => crossing(s, i, step, 0.04, 0.19, hit)
+    for (const moving of [false, true]) {
+      if (moving) {
+        s.model = { u, v, depth: s.previousHeight }
+        s.solid = new Uint8Array(u.length)
+      }
+      assert.equal(meet(), 1)
+      for (const side of [-1, 1]) for (let k = 0; k < step; k++) {
+        for (const off of [1, direction * s.w]) {
+          const j = i + side * (k * stride + off)
+          s.previousHeight[j] = -0.02
+          assert.equal(meet(), 0)
+          assert.equal(hit.lift, 0)
+          s.previousHeight[j] = 0.04
+          if (moving) s.solid[j] = 1
+          else s.flow.distance[j] = 0
+          assert.equal(meet(), 0)
+          assert.equal(hit.lift, 0)
+          if (moving) s.solid[j] = 0
+          else s.flow.distance[j] = 99
+        }
+      }
+      assert.equal(meet(), 1)
+    }
+  }
+})
+
 test('a calm return lifts clear water before it can throw foam', () => {
   const s = flat(24)
   const i = 12 + 8 * s.w
@@ -132,6 +170,33 @@ function flatAtlas() {
   })
   return s
 }
+
+test('a diagonal fold emits no crest, spray or air until its dry corner floods', () => {
+  const s = flatAtlas()
+  const field = surfContact(s)
+  const p = { x: 0, z: 0 }
+  const i = surveyIndex(0.125, 0.125, s.w, 1)
+  const { width, height, data } = s.atlas.image
+  const [, , ox, oz] = field.uv
+  const foam = 4 * (Math.round(ox * width) + Math.round(oz * height) * width) + 3
+  field.advance(p)
+  const step = 2 * (s.w + 1)
+  s.velocityX[i - 2] = 0.11
+  s.velocityX[i - step] = s.velocityZ[i - step] = 0.4
+  s.velocityX[i + step] = s.velocityZ[i + step] = -0.4
+  let lifts = 0
+  const crest = () => lifts++
+  s.previousHeight[i + 1] = -0.02
+  s.last = 0.05
+  assert.equal(field.advance(p, crest), undefined)
+  assert.equal(lifts, 0)
+  assert.equal(data[foam], 0)
+  s.previousHeight[i + 1] = 0.04
+  s.last = 0.1
+  assert(field.advance(p, crest))
+  assert.equal(lifts, 1)
+  assert.equal(data[foam], 255)
+})
 
 test('fresh impact froth fans along the seam, stays off dry sand and drains without spreading again', () => {
   const s = flatAtlas()

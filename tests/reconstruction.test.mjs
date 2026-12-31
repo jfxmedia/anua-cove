@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Vector3, PerspectiveCamera, Vector4, Matrix4, WebGLRenderTarget, DepthTexture, Object3D, Mesh } from 'three'
+import { Vector2, Vector3, PerspectiveCamera, Vector4, Matrix4, WebGLRenderTarget, DepthTexture, Object3D, Mesh, Scene } from 'three'
 import {
   reconstruction,
   reconstructionJitter,
@@ -15,6 +15,10 @@ import { compile } from '../tools/gpu-shaders.mjs'
 import { textureStore } from '../gpu/textures.js'
 import { reconstructionMode } from '../src/renderer.js'
 import { readResolution } from '../src/resolution.js'
+import { leafDew } from '../src/dew.js'
+import { cascadeFoam } from '../src/cascade-foam.js'
+import { streamLife } from '../src/stream-life.js'
+import { skyDome } from '../src/atmosphere.js'
 
 test('8 jitter phases are unique, subpixel bounded and periodically repeat', () => {
   const seq = Array.from({ length: 8 }, (_, i) => reconstructionJitter(i))
@@ -246,6 +250,31 @@ test('jittered clip history tracks the previous lens and rigid poses away from t
   effect.dispose()
 })
 
+test('real foliage drips, submerged particles and drifting litter cannot support mixed leaf history', () => {
+  const { effect, images, base, composite, copy } = temporalFixture()
+  const world = new Scene(), water = new Scene(), sea = new Mesh()
+  const dew = leafDew(world, {}, { value: new Vector2(720, 360) }, { hinges: [] }, []).points
+  const { surface, bubbles, suds } = cascadeFoam(world, water, {}, {})
+  const life = streamLife(world, {}, { model: {} })
+  const sky = skyDome({})
+  effect.resize(100, 84, 134, 112, copy, true, false, sea.material)
+  const classify = images.target(base).motionTags
+  assert.equal(classify(sky), 0, 'Ordinary sky behind a leaf may still stabilize the silhouette')
+  for (const overlay of [dew, bubbles, life.points, life.leaves]) {
+    assert.equal(overlay.parent, world)
+    assert.equal(classify(overlay), 16, 'Reactive scene overlay: ' + (overlay.name || overlay.type))
+    assert.equal(classify(overlay) & 15, 0)
+  }
+  // Surface foam and suds render later and use the existing separate sea
+  // stencil. They must still reject the underlying surface motion code.
+  const seaClassify = images.target(composite).motionTags
+  for (const overlay of [surface, suds]) {
+    assert.equal(overlay.parent, water)
+    assert.equal(seaClassify(overlay), 0)
+  }
+  effect.dispose()
+})
+
 test('temporal resources switch at native size and reject stale input after cuts, freeze and reset', async () => {
   const fixture = temporalFixture()
   const { writes, imagesMade, dispatches, images, base, composite, hull, stone, copy, effect } = fixture
@@ -391,7 +420,7 @@ test('temporal resources switch at native size and reject stale input after cuts
   assert.equal(images.target(composite).depth.depthStoreOp, 'store')
   assert.equal(images.texture(composite.depthTexture).view.options.aspect, 'depth-only')
   leaf.material.transparent = true
-  assert.equal(images.target(base).motionTags(leaf), 0)
+  assert.equal(images.target(base).motionTags(leaf), 16)
   assert.equal(frame(1, 12, -1, [13, 11]), 0)
   assert.equal(frame(1.03, 12, -1, [13, 11]), 1)
   assert.equal(writes.at(-1)[56], 1)

@@ -1,3 +1,26 @@
+// Transfer the fixed inlet once. Preserve JS precision without cloning
+// thousands of records or dragging their Wasm coefficient views along.
+const inletStride = 4
+export function packInlet(mouth) {
+  const data = new Float64Array(mouth.length * inletStride)
+  let j = 0
+  for (const a of mouth) {
+    data[j++] = a.i
+    data[j++] = a.angle
+    data[j++] = a.relax
+    data[j++] = a.factor
+  }
+  return data
+}
+
+export function unpackInlet(data) {
+  const mouth = []
+  for (let j = 0; j < data.length; j += inletStride) {
+    mouth.push({ i: data[j], angle: data[j + 1], relax: data[j + 2], factor: data[j + 3] })
+  }
+  return mouth
+}
+
 // One transferable packet, never a view into the renderer's Wasm memory.
 // The solver overwrites next, mass and flux scratch on every substep.
 // Input ends with wave phases; output ends with the solver's last head

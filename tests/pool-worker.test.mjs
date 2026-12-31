@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { Swash } from '../src/swash.js'
 import { clearWave, sendWave } from '../src/sets.js'
-import { poolState } from '../src/pool-state.js'
+import { poolState, unpackInlet } from '../src/pool-state.js'
 import { swellTest } from './swell-fixture.mjs'
 
 function digest(s) {
@@ -30,10 +30,16 @@ swellTest('parallel pool retains contacts, clocks and the exact surface across i
   const player = { x: -5.83, z: 2.27 }
   // Hold actual transferred replies to force resets, local fallback and
   // contact before delivery. Keep the survey synchronous for exact comparison.
-  let hold = false, release
+  let hold = false, release, initTransferred, inlet
   const worker = {
     postMessage(data, transfer) {
-      self.onmessage({ data: structuredClone(data, { transfer }) })
+      const packet = structuredClone(data, { transfer })
+      if (data.module) {
+        initTransferred = [data.grid.mouth, data.grid.solid, data.bed, data.coeff, data.train]
+          .every((view) => view.byteLength === 0)
+        inlet = unpackInlet(packet.grid.mouth)
+      }
+      self.onmessage({ data: packet })
     },
     terminate() {},
   }
@@ -51,6 +57,9 @@ swellTest('parallel pool retains contacts, clocks and the exact surface across i
   })
   await import('../src/pool-thread.js')
   s.enableBasins(() => worker)
+  assert(initTransferred)
+  assert.deepEqual(inlet, s.pool.mouth.map(({ i, angle, relax, factor }) => ({ i, angle, relax, factor })))
+  assert(s.pool.weight.byteLength > 0)
   await Promise.resolve()
   s.parallel = { pipeline: true, start: () => null }
   async function replay(s, split) {

@@ -21,10 +21,15 @@ function thickness(s, i) {
   return s.previousHeight[i] - ((s.contact.signal[4 * i + 2] * 1.12) / 255 - 0.66)
 }
 
+function wetFace(s, i) {
+  if (s.model ? s.solid[i] : !s.advected[i] || s.flow.distance[i] === 0) return false
+  return thickness(s, i) >= 0.006
+}
+
 export function crossing(s, i, step, depth, rise, hit) {
   hit.lift = 0
   if (depth <= 0.008 || depth >= 0.56 || rise <= 0.006) return 0
-  const { w, advected, flow, model } = s
+  const { w, flow, model } = s
   const u = model ? model.u : s.velocityX
   const v = model ? model.v : s.velocityZ
   const row = step * w
@@ -47,14 +52,17 @@ export function crossing(s, i, step, depth, rise, hit) {
     for (let k = 1; k <= step; k++) {
       const a = i - k * stride,
         b = i + k * stride
-      if (
-        (model
-          ? s.solid[a] || s.solid[b]
-          : !advected[a] || !advected[b] || flow.distance[a] === 0 || flow.distance[b] === 0) ||
-        thickness(s, a) < 0.006 ||
-        thickness(s, b) < 0.006
-      )
+      if (!wetFace(s, a) || !wetFace(s, b)) {
         wet = false
+        break
+      }
+      // Like the basin roller, require open wet faces across each
+      // diagonal corner. The diagonal directions both step one column.
+      if (axis > 1 && (!wetFace(s, a + 1) || !wetFace(s, a + stride - 1) ||
+          !wetFace(s, b - 1) || !wetFace(s, b - stride + 1))) {
+        wet = false
+        break
+      }
     }
     if (!wet) continue
     best = closing

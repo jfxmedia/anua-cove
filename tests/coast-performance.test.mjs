@@ -407,7 +407,7 @@ swellTest('worker and local swash agree through foam impacts, skipped draws and 
       else queueMicrotask(deliver)
     },
   }
-  let worker
+  let worker, initTransferred
   t.after(() => {
     delete globalThis.self
     delete globalThis.Worker
@@ -419,7 +419,12 @@ swellTest('worker and local swash agree through foam impacts, skipped draws and 
       shoreThread()
     }
     postMessage(data, transfer) {
-      site.onmessage({ data: structuredClone(data, { transfer }) })
+      const packet = structuredClone(data, { transfer })
+      if (data.module) {
+        initTransferred = ['forcing', 'sites', 'coefficients', 'train', 'signal', 'data']
+          .every((key) => !data[key].byteLength && packet[key].byteLength > 0)
+      }
+      site.onmessage({ data: packet })
     }
     terminate() {}
   }
@@ -428,6 +433,7 @@ swellTest('worker and local swash agree through foam impacts, skipped draws and 
   for (const c of s.cells) if (c.x < -12) s.contact.active[c.i] = 1
   s.installPool(true)
   s.enableWorker()
+  assert(initTransferred)
   await Promise.resolve()
   const p = { x: -4.655, z: -0.425 }
   async function run(background) {

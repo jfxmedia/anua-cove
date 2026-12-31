@@ -616,3 +616,50 @@ test('the swinging knee clears a changing granite contour without a one-frame ki
     assert(samples >= 4 && r.poseTime - r.press >= 0.31)
   }
 })
+
+test('rock exits keep the ball of the lead foot above a sloped tread until the gait takes over', async () => {
+  for (const [x, angle] of [[-4.96, 7], [14.1, 22]]) {
+    for (const hz of [30, 60, 144]) {
+      const { p, tick, point, until, shape } = await graniteApproach(hz, (angle * Math.PI) / 12, x)
+      until(() => p.climb, 1)
+      const r = p.climb
+      assert.equal(r.kind, 'mantle')
+      const lead = r.side > 0 ? 'ToeR' : 'ToeL'
+      until(() => r.time >= r.duration - 0.14)
+      let prior = point(lead)
+      let frames = 0
+      while (p.climb && frames++ < hz) {
+        tick()
+        const q = point(lead)
+        assert(q.y - shape.height(q.x, q.z) > 0.015, 'lead toe sank before handoff at ' + hz)
+        assert(q.distanceTo(prior) * hz < 1.8, 'planted toe slid at ' + hz)
+        prior = q
+      }
+      assert(!p.climb && p.support === r.rock)
+    }
+  }
+})
+
+test('the first running stride after a step loads a single tread even at high refresh', async () => {
+  const hz = 144
+  const { p, tick, point } = await graniteApproach(hz, (10 * Math.PI) / 6, -2.5)
+  for (let i = 0; !p.climb && i < hz * 2; i++) tick(1, true)
+  const r = p.climb
+  assert.equal(r.kind, 'step')
+  assert(r.runout)
+  let prior = point('KneeR')
+  const trail = r.side > 0 ? 'ToeL' : 'ToeR'
+  let toe = point(trail)
+  for (let i = 0; p.climb && i < hz; i++) {
+    tick(1, true)
+    const q = point('KneeR')
+    const next = point(trail)
+    if (r.time > r.duration * 0.4)
+      assert(next.distanceTo(toe) * hz < 7, 'trailing shoe whipped across the ledge')
+    toe = next
+    if (r.time >= r.duration - 0.065)
+      assert(q.distanceTo(prior) * hz < 4, 'support knee flicked across the rim')
+    prior = q
+  }
+  assert(!p.climb && p.support === r.rock)
+})

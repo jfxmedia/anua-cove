@@ -988,6 +988,9 @@ try {
       throw Error('Missing temporal controls')
     if (view.reconstruction.tiled !== (new URLSearchParams(location.search).get('resolveTiles') === '1'))
       throw Error('Unexpected reconstruction shader')
+    if (!view.dew.points.material.transparent || !view.water.jetFoam.bubbles.material.transparent ||
+      !view.water.drifting.points.material.transparent || !view.water.drifting.leaves.userData.moving)
+      throw Error('Missing reactive scene-overlay inputs for the waterfall reconstruction')
     profile.value = 'advanced'
     profile.dispatchEvent(new Event('change'))
     view.reset()

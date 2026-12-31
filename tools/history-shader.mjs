@@ -139,7 +139,7 @@ fn score(@builtin(global_invocation_id) gid:vec3u){
 // shaders and jitter schedule together, independent of scenery and paths.
 // Bump the row revision for semantic changes outside these shaders.
 export function historySignature() {
-  const hash = createHash('sha256').update('cove-history-rows-v4')
+  const hash = createHash('sha256').update('cove-history-rows-v5')
   for (const factor of [2, 4]) {
     hash.update(historyShader(factor))
     for (let i = 0; i < 32; i++) hash.update(JSON.stringify(sampleGrid(i, factor)))

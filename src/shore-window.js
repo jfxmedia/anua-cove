@@ -103,8 +103,15 @@ function shoreFocus(x, z, radius, row, sampleHeight) {
 export function shoreWindowMotion(s) {
   const pool = s.roaming
   const origin = s.surfOrigin
-  const ids = new Int32Array(s.w * s.h).fill(-1)
-  for (let id = 0; id < s.cells.length; id++) ids[s.cells[id].i] = id
+  // Desktop has more than 65535 sites, but each survey fits in 16 bits.
+  // Store a one-based index within its page; zero is an unoccupied texel.
+  const split = s.sectors?.firstOuter ?? 0
+  const Index = Math.max(split, s.cells.length - split) <= 65535 ? Uint16Array : Uint32Array
+  const ids = new Index(s.w * s.h)
+  for (let id = 0; id < s.cells.length; id++) {
+    const i = s.cells[id].i
+    ids[i] = 1 + id - (i >= s.pageSize ? split : 0)
+  }
   const linked = []
   const row = new Float64Array(2 * sleepDistance + 1)
   const sampleHeight = shoreHeightCache()
@@ -136,6 +143,7 @@ export function shoreWindowMotion(s) {
     // Both surveys may cross the window at a headland. Project the same
     // metric surface onto each without changing the world cell IDs.
     for (let page = 0; page < s.pages; page++) {
+      const base = page ? split : 0
       const tile = pages[page],
         ppm = s.w / tile.span
       const left = Math.max(0, Math.floor((origin.x - tile.left) * ppm))
@@ -144,8 +152,9 @@ export function shoreWindowMotion(s) {
       const end = Math.min(s.h / s.pages, Math.ceil((origin.y + span - tile.south) * ppm))
       for (let b = start; b < end; b++)
         for (let a = left; a < right; a++) {
-          const id = ids[page * s.pageSize + b * s.w + a]
-          if (id < 0) continue
+          const site = ids[page * s.pageSize + b * s.w + a]
+          if (!site) continue
+          const id = base + site - 1
           const c = s.cells[id]
           const weight = poolWeight(c.x, c.z, pool.bounds)
           if (!weight || c.basin) continue

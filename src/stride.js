@@ -96,12 +96,19 @@ export function strides(world, legs) {
     let height = (x, z) => stepHeight(p, x, z, base, ground)
     const vault = p.climb?.kind === 'vault'
     const rockLanding = p.climb && !vault && !p.climb.stem && p.climb.time > p.climb.duration - 0.14
+    // During the stand, sample the two shoes and the next stride from
+    // the confirmed landing, not from the shifting pelvis. Moving a sole
+    // across a triangle edge here can flip the knee at every redraw.
+    const tread = rockLanding && !p.climb.cascade ? p.climb : null
+    const x0 = tread ? tread.x + tread.dx * tread.end : p.x
+    const z0 = tread ? tread.z + tread.dz * tread.end : p.z
+    const y0 = tread ? tread.base + tread.rise : ground
     if (p.climb) {
       const r = p.climb
       // Fade out to the same sloped stance used on the first walking frame.
       height =
         rockLanding
-          ? (x, z) => clamp(r.rock.shape.height(x, z), ground - 0.17, ground + 0.23)
+          ? (x, z) => clamp(r.rock.shape.height(x, z), y0 - 0.17, y0 + 0.23)
           : () => ground
     }
     // Reuse repeated probes only on the same support plane, not across
@@ -151,8 +158,8 @@ export function strides(world, legs) {
       const f = (cycle + (i === 0 ? 0.5 : 0)) % 1
       const push = 0.514 - 0.199 * jog
       const plant = p.plants[i]
-      let idleX = p.x + sign * 0.123 * c + s * (0.036 * sign - 0.045)
-      let idleZ = p.z - sign * 0.123 * s + c * (0.036 * sign - 0.045)
+      let idleX = x0 + sign * 0.123 * c + s * (0.036 * sign - 0.045)
+      let idleZ = z0 - sign * 0.123 * s + c * (0.036 * sign - 0.045)
       if (stopped && !p.swimming && !p.airborne && !p.climb) {
         const offset = contactOffset(p, idleX, idleZ, s, c, ground, true)
         idleX -= s * offset
@@ -298,8 +305,8 @@ export function strides(world, legs) {
           leg.progress = t
           const travel = leadDistance + stride * (1 - f)
           const aim = p.footAim?.side === sign ? p.footAim : null
-          const x = aim?.x ?? p.x + sign * width * c - s * travel,
-            z = aim?.z ?? p.z - sign * width * s - c * travel
+          const x = aim?.x ?? x0 + sign * width * c - s * travel,
+            z = aim?.z ?? z0 - sign * width * s - c * travel
           const heading = aim?.heading ?? p.heading
           // The same world point can come into reach when the other
           // leg changes supports. Refresh the prediction, never the plant.

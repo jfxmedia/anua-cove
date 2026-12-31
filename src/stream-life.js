@@ -89,6 +89,9 @@ export function streamLife(world, params, spring) {
     leafCount,
   )
   leaves.frustumCulled = false
+  // The opaque cutouts drift and turn with the current. They have no
+  // previous instance transforms for temporal edge reconstruction.
+  leaves.userData.moving = true
   world.add(leaves)
   const obj = new T.Object3D()
   let random, last, active

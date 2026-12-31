@@ -241,9 +241,11 @@ export function shoreKernel(s) {
       else {
         const start = j * waveStride
         coeff.set(params, start)
-        // Only immutable survey slots contain a permanent complete copy.
-        // Fully coupled cells above still need their original wave for spray.
-        if (owner === s) cell.wave = coeff.subarray(start, start + waveStride)
+        // Only immutable slots contain a permanent complete copy. The
+        // moving inlet can change order, and fully coupled spray probes
+        // above still need their original waves, not the skip marker.
+        if (owner === s || owner === s.spring) cell.wave = coeff.subarray(start, start + waveStride)
+        else if (owner !== s.roaming) cell.coeff = coeff.subarray(start, start + waveStride)
       }
     }
     if (owner === s.roaming) {

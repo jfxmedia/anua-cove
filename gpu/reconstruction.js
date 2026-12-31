@@ -377,8 +377,11 @@ export function reconstruction(device, images, pending, base, composite, hull, s
   const classify = (mesh) => {
     const m = mesh.material
     if (surfaceMaterial) {
+      // Blended scenery (dew, submerged air and creek flecks) also
+      // replaces stencil on a surviving fragment, even without a depth
+      // write. It is not the stationary background behind a leaf.
       if (mesh !== hull && mesh !== stone &&
-          (mesh.isSkinnedMesh || mesh.userData.moving || mesh.userData.movingBranch)) return untrackedMotion
+          (m.transparent || mesh.isSkinnedMesh || mesh.userData.moving || mesh.userData.movingBranch)) return untrackedMotion
       if (m.defines?.FOLIAGE && m.depthTest && m.depthWrite && m.colorWrite && !m.transparent) return 5
     }
     return motionTag(mesh, hull, stone)

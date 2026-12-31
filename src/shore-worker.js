@@ -211,24 +211,25 @@ export function coastWorker(s, module, sites, coefficients, stride, train, phase
     return out
   }
   const forcing = pack(coefficients, stride, local, localCount)
-  const transport = transferWorker(shoreThread,
-    {
-      module,
-      forcing,
-      localCount,
-      w: s.w,
-      size,
-      count,
-      spans: remote,
-      frameSize: phaseSize,
-      sites: pack(sites, 9),
-      coefficients: pack(coefficients, stride),
-      train: train.slice(),
-      signal: s.contact.signal.slice(0, 4 * size),
-      data: s.data.slice(0, 4 * size),
-    },
-    [forcing.buffer],
-  )
+  const init = {
+    module,
+    forcing,
+    localCount,
+    w: s.w,
+    size,
+    count,
+    spans: remote,
+    frameSize: phaseSize,
+    sites: pack(sites, 9),
+    coefficients: pack(coefficients, stride),
+    train: train.slice(),
+    signal: s.contact.signal.slice(0, 4 * size),
+    data: s.data.slice(0, 4 * size),
+  }
+  // Every packed or sliced field above is exclusively for this worker.
+  const transport = transferWorker(shoreThread, init, [
+    forcing.buffer, init.sites.buffer, init.coefficients.buffer, init.train.buffer, init.signal.buffer, init.data.buffer,
+  ])
   if (!transport) return
   const channels = [
     s.film,

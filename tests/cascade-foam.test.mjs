@@ -4,9 +4,9 @@ import { Scene, SphereGeometry } from 'three'
 import { waterfall } from '../src/waterfall.js'
 import { cascadeFoam } from '../src/cascade-foam.js'
 import { cascadeFlow, rate } from '../src/cascade.js'
-import { fallsObstacles, sweepBodies } from '../src/cascade-contact.js'
+import { fallsObstacles, firstContact, sweepBodies } from '../src/cascade-contact.js'
 import { motionTag } from '../gpu/motion-inputs.js'
-import { land } from '../src/coast.js'
+import { land, rng } from '../src/coast.js'
 import { creekRows, creekWater } from '../src/creek-water.js'
 import { ledgeFront, ledgeWall, ledgeHeight } from '../src/falls-rock.js'
 import { falls, landing, pool } from '../src/jungle-creek.js'
@@ -448,6 +448,76 @@ test('foam tracks the wet end of an arm and washes away quickly', () => {
     step(i / rate, pool, true)
   }
   assert.equal(stats.surface, 0)
+})
+
+test('clinging foam follows a translating forearm and drains downhill when it lifts', () => {
+  const x = landing, y = .91, z = falls.z, radius = .062
+  function wetArm(speed, tilt, stride, cross = false) {
+    function pose(i) {
+      const angle = tilt * i
+      const end = d => ({ x, y: y + d * Math.sin(angle), z: z + speed * i + d * Math.cos(angle) })
+      return fallsObstacles({}, [{ from: { name: 'arm' }, radius, a: end(-.2), b: end(.2) }])
+    }
+    const obstacle = { id: pose(0)[0].id, limb: 'arm', x, y, z, rx: radius, ry: radius, rz: radius,
+      dx: 0, dy: 0, dz: speed }
+    const hit = { i: 0, t: -.5 / rate, stage: 2, x, y: y + radius, z: z - speed * .5,
+      obstacle, nx: 0, ny: 1, nz: 0, speed: 3, vx: 0, vy: -3, vz: 0, volume: .002, rough: 1 }
+    const cascade = { strikes: [hit] }
+    const { step, stats, surface } = cascadeFoam(new Scene(), new Scene(), {}, { cascade, level: () => falls.y })
+    const { parcel } = surface.geometry.attributes
+    let along
+    for (let i = 0; i <= 10; i += stride) {
+      cascade.tick = i
+      cascade.obstacles = sweepBodies(pose(i - 1), pose(i))
+      if (cross && i >= 4 && i <= 8) {
+        // Another hand can cover the patch but cannot carry it away.
+        const wrist = { x: x + .02, y: y + radius, z }
+        cascade.obstacles.push(...fallsObstacles({}, [{ from: { name: 'hand' }, radius, a: wrist, b: wrist }]))
+      }
+      step(i / rate, pool, true)
+      assert.equal(stats.clinging, 1)
+      const dy = parcel.getY(0) - y, dz = parcel.getZ(0) - z - i * speed
+      along = dy * Math.sin(i * tilt) + dz * Math.cos(i * tilt)
+      assert(Math.abs(along) < .06, 'a small wet patch cannot skate the length of a forearm')
+    }
+    return along
+  }
+  const resting = wetArm(0, 0, 1)
+  assert.equal(wetArm(0, 0, 1, true), resting)
+  for (const speed of [-.018, .018]) for (const stride of [1, 2])
+    assert(Math.abs(wetArm(speed, 0, stride) - resting) < .00001)
+  assert(wetArm(0, .11, 1) < 0, 'drains away from the raised wrist')
+  assert(wetArm(0, -.11, 1) > resting, 'drains towards the lowered wrist')
+})
+
+test('a collapsing limb releases an axial wet patch before reversing through it', () => {
+  const x = landing, y = 1, z = falls.z, radius = .0625
+  const arm = h => fallsObstacles({}, [{ from: { name: 'arm' }, radius,
+    a: { x, y: y - h, z }, b: { x, y: y + h, z } }])
+  const obstacles = sweepBodies(arm(0), arm(0))
+  const hit = firstContact({ x, y: y + .1, z }, { x, y, z }, obstacles, 0)
+  // Cancel the seeded lateral spray so the strike is exactly head-on.
+  const random = rng(0)
+  random()
+  const a = 2 * Math.PI * random(), speed = (.15 + .19) * (1 + random())
+  const strike = { ...hit, i: 0, t: (hit.u - 1) / rate, stage: 2, speed: 3, vy: -3,
+    vx: -speed * Math.cos(a) / .55, vz: -speed * Math.sin(a) / .42, rough: 1, volume: .002 }
+  const cascade = { strikes: [strike], tick: 0, obstacles }
+  const { step, stats, surface } = cascadeFoam(new Scene(), new Scene(), {}, { cascade, level: () => falls.y })
+  step(0, pool, true)
+  assert.equal(stats.clinging, 1)
+  const { attributes } = surface.geometry
+  let last = Infinity
+  for (const h of [.125, -.125, .125]) {
+    cascade.obstacles = sweepBodies(cascade.obstacles, arm(h))
+    step(++cascade.tick / rate, pool, true)
+    assert.equal(stats.clinging, 0)
+    assert.equal(surface.geometry.instanceCount, 1)
+    for (const key of ['parcel', 'shape', 'span'])
+      assert(attributes[key].array.subarray(0, 4).every(Number.isFinite))
+    assert(attributes.parcel.getY(0) < last, 'detached film drains under gravity')
+    last = attributes.parcel.getY(0)
+  }
 })
 
 test('bubble batches share poles and longitude seams without changing any submitted facet', () => {
