@@ -183,13 +183,14 @@ export function easternForest(env, stampCrown) {
           Math.sin(0.31 * S + 0.74 * Y) > -0.76 &&
           byTrail(S, Y),
         X = tree(S, K, Y, height, V, W, true, Z)
-      if (N && X) {
-        hosts.push(X)
-      }
+      if (N && X) hosts.push(X)
+      if (X) env.canopy?.pachira(X, env.meshes[X.model], N)
       locations.push([seedX, seedZ])
       trees++
       const crownHeight = X ? height : 1.25 * height
-      stampCrown?.(S, Y, K + 1.06 * crownHeight, 0.42 * Math.max(X?.sx ?? height, X?.sz ?? height))
+      const radius = 0.42 * Math.max(X?.sx ?? height, X?.sz ?? height)
+      stampCrown?.(S, Y, K + 1.06 * crownHeight, radius)
+      env.canopy?.crown(S, Y, K + 1.06 * crownHeight, radius)
       for (const [$, _] of [
         [V, X?.sx ?? height],
         [V + Math.PI / 2, X?.sz ?? height],

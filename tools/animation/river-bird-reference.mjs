@@ -3,8 +3,12 @@ import { Group, MeshBasicMaterial } from 'three'
 import { riverBirdModel } from '../../src/river-bird-model.js'
 
 const group = new Group()
-for (const species of ['kingfisher', 'kiskadee']) {
-  const bird = riverBirdModel(group, new MeshBasicMaterial(), species)
+const forest = process.argv[2] === 'canopy'
+const { canopyBirdModel } = forest ? await import('../../src/canopy-bird-model.js') : {}
+for (const species of forest ? ['tanager', 'trogon'] : ['kingfisher', 'kiskadee']) {
+  const material = new MeshBasicMaterial()
+  const bird = forest ? canopyBirdModel(group, material, { species, female: false })
+    : riverBirdModel(group, material, species)
   bird.root.name = species
   bird.head.name = 'Skull'
   bird.body.name = 'Body'

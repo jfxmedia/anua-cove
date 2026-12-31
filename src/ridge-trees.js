@@ -464,8 +464,10 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
             yaw: Math.atan2(dz, -dx), slope, radius,
           })
         }
-        if (pioneer) rosette(stem, dir)
-        else
+        if (pioneer) {
+          env.canopy?.cecropia(x, start, mid, width)
+          rosette(stem, dir)
+        } else
           for (let k = -1; k <= 1; k++)
             shoot(tip, dir + 1.55 * k, range(0.35, 0.62) * (grape ? 0.82 : 1.18))
       }
