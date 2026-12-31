@@ -17,6 +17,8 @@ const evaluate =
   `
 uniform sampler2D grit;
 uniform float t,humidity;
+uniform vec4 forestWeather;
+uniform vec2 mistTravel;
 uniform bool phoneEffects;
 uniform vec4 focus;
 uniform vec3 heels[2];
@@ -85,11 +87,14 @@ void main(){
  // opaque surface. The shelter of the trees holds more mist at dawn.
  // Integrate the same distance and optical density at every quality.
  // On handhelds keep the full sample budget in dense morning mist.
- int taps=phoneEffects && humidity<.8?min(20,SUN_TAPS):SUN_TAPS;
+ int taps=phoneEffects && forestWeather.y<.32?min(20,SUN_TAPS):SUN_TAPS;
  float stepM=farT/float(taps);
  float mu=dot(sun,viewRay);
  // Henyey-Greenstein forward scattering, g=.58, with a diffuse floor.
- float dew=smoothstep(.3,1.4,humidity);
+ float mistLoad=forestWeather.y;
+ float dew=forestWeather.x;
+ float ventilation=forestWeather.z;
+ float suspension=.028+.24*mistLoad+.035*dew;
  float phase=.088+.254/pow(max(.15,1.3364-1.16*mu),1.5);
  // Preserve contact shading underwater. Above water use world-space
  // heights so a descending ray can enter the forest partway along its path.
@@ -113,20 +118,24 @@ void main(){
   {
     vec2 offset=w.xz-mix(cameraPosition.xz,focus.xz,focus.w);
     float disturbed=1.-smoothstep(.025,.39,dot(offset,offset));
-    vec2 drift=w.xz-vec2(.296,-.107)*t;
+    vec2 drift=w.xz-mistTravel;
     float curl=textureLod(grit,drift*.066+vec2(.063,.12)*w.y,2.).r;
     vec2 uv=drift*.127+vec2(w.y*.23+curl*.2,alt*.18-.021*t);
     float thread=textureLod(grit,uv,2.).r;
     float density=smoothstep(.355,.689,curl*.58+thread*.42);
-    float heightFalloff=exp(-max(0.,alt-.25)*1.07)*smoothstep(-.21,.16,alt);
+    // Cold humid air collects in hollows first and deepens in calm weather.
+    // The same patch can lift into the lower branches, then break apart.
+    float mixed=ventilation*(1.-.72*climate.r);
+    float depthM=.48+1.32*mistLoad*garden+.39*curl;
+    float heightFalloff=exp(-max(0.,alt-.25)/depthM)*smoothstep(-.21,.16,alt);
     float low=heightFalloff*(.06+1.62*density*density)*(1.-.82*disturbed);
     // Keep shafts in pockets of suspended moisture, strongest near dawn.
-    float veil=(.074+.43*density*density)*(1.-smoothstep(2.4,9.8,alt));
-    blanket=garden*(low+veil)*smoothstep(.48,2.4,along*farT);
-    shaft=mix(1.,mix(.42,1.28+.64*dew,density),garden);
+    float veil=(.063+.39*density*density)*(1.-smoothstep(1.55,5.8+4.*mistLoad,alt));
+    blanket=garden*(low+veil)*smoothstep(.48,2.4,along*farT)*(1.-.49*mixed);
+    shaft=mix(1.,mix(.42,1.28+.64*dew,density),garden)*(.22+.78*mistLoad);
   }
-  // Integrated optical depth. Dense sheltered pockets persist at noon.
-  float thickness=1.-exp(-(.22+humidity)*blanket*stepM*.041);
+  // Integrate extinction in metres. Only residual humidity remains at noon.
+  float thickness=1.-exp(-suspension*blanket*stepM*(.32+.16*humidity));
   float beam=inside*garden*smoothstep(.18,1.5,alt)*(1.-smoothstep(6.,13.,alt));
   if(beam==0. && thickness==0.)continue;
   float light=1.;
@@ -307,6 +316,8 @@ export function lightField(u, projection, compact) {
     sun: u.sun,
     t: u.t,
     humidity: u.humidity,
+    forestWeather: u.forestWeather,
+    mistTravel: u.mistTravel,
     brushMap: u.brushMap,
     ridgeCover: u.ridgeCover,
     depthBelowSurface: u.eyeDepth,

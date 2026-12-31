@@ -132,6 +132,7 @@ Original for Anua Cove
 Cove layout, terrain and mountain meshes, foliage placement, coconut palm
 geometry and frond atlas, understory and fallen leaf geometry, leaf color,
 vein, cuticle and normal maps, sedge geometry, vegetation response, dew,
+drop normals and wetting thresholds (tools/leaf-water.mjs), dynamic forest
 mist, trail and material masks, footprint impressions, moisture retention,
 shore spray, wave and foam fields, packed bubbles (tools/shore-bubbles.mjs),
 shaders, motion, simulation, user interface and mark. No assets from Palm

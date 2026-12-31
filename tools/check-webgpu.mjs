@@ -386,6 +386,20 @@ try {
     anua.frame(0.38, 28.13, -1.97, -0.13, 6, 9.7)
   })
   await capture('forest')
+  const forestCycle = await page.evaluate(async () => {
+    const samples = []
+    for (const hour of [6.4, 12, 17.8, 9.7]) {
+      anua.frame(0.38, 28.13, -1.97, -0.13, 6, hour)
+      await anua.renderer.settle()
+      const state = anua.view.dew.points.material.uniforms.forestWeather.value
+      samples.push([state.x, state.y])
+    }
+    return samples
+  })
+  const [dawn, noon, dusk] = forestCycle
+  for (const i of [0, 1]) assert(dawn[i] > dusk[i] && dusk[i] > noon[i] + .1)
+  assert.deepEqual(errors, [])
+  console.log('Forest leaf water and mist at dawn, noon and dusk', forestCycle.slice(0, 3))
   assert.match(await page.locator('#internal').textContent(), touch ? /214 × 322/ : /322 × 193/)
   const timer = await page.evaluate(async (mobile) => {
     const { renderer, view, player, t, hour } = anua

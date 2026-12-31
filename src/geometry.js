@@ -76,6 +76,7 @@ export async function assets(progress, compressed) {
     'light',
     'island-light',
     'leaf-shelter',
+    'leaf-water',
     'marisol',
     'marisol-n',
     'skin',
@@ -105,7 +106,7 @@ export async function assets(progress, compressed) {
   for (const id of new Set(maps))
     jobs.push(async () => {
       const ext =
-        ['foam', 'capillary', 'light', 'island-light', 'leaf-shelter', 'swell'].includes(id) ||
+        ['foam', 'capillary', 'light', 'island-light', 'leaf-shelter', 'leaf-water', 'swell'].includes(id) ||
         id.endsWith('-runoff')
           ? '.png'
           : '.webp'

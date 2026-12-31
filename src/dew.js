@@ -2,6 +2,7 @@ import { flutter } from './leaf-wind.js'
 import * as T from 'three'
 import { changedItems } from './dynamic-attributes.js'
 import { land, rng, clamp, smooth } from './coast.js'
+import { moistureAt } from './forest-climate.js'
 import { first } from './atmosphere.js'
 
 // Keep this evaluation identical to the FLEX tip in surfaces.js.
@@ -20,6 +21,7 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
   const random = rng(9179)
   const drops = tips.map((tip) => ({
     tip,
+    shelter: moistureAt(tip.x, tip.z, tip.floor),
     wait: 3.4 + random() * 7.7,
     seed: random(),
     radius: 0.0051 + random() * 0.0044,
@@ -97,6 +99,7 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
     geo.setDrawRange(0, 0)
     for (const d of drops) {
       d.phase = d.seed
+      d.wet = 0
       d.age = -1
       d.touch = false
       d.burst = -1
@@ -107,20 +110,34 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
   function step(t, hour) {
     if (t < previous) reset()
     if (t === previous) return
-    const dt = previous < 0 ? 0 : t - previous
+    const initial = previous < 0
+    const dt = initial ? 0 : t - previous
     previous = t
-    const moisture =
+    const weather = u.forestWeather?.value
+    const supply = weather?.x ?? (
       hour >= 18
         ? 0.52 + 0.48 * smooth(18, 24, hour)
         : 0.29 + 0.71 * (1 - smooth(8.7, 13.6, hour)) + 0.23 * smooth(16.1, 17.9, hour)
+    )
+    const soak = 1 - Math.exp(-dt / 2.4)
     count = stats.falling = 0
     for (const d of drops) {
+      // Exposed tips dry first. A change of weather drains the attached
+      // bead over time, without resizing drops already in flight.
+      const wind = weather ? weather.z * (1 - 0.8 * d.shelter) : 0
+      const wet = weather ? clamp(supply * (0.78 + 0.22 * d.shelter) * (1 - 0.23 * wind)) : supply
+      if (initial || !weather) d.wet = wet
+      else d.wet += (wet - d.wet) * soak
+      if (initial && weather) d.phase *= wet
+      const loss = weather ? (0.13 + 0.21 * wind) * (1 - wet) : 0
+      d.phase = Math.max(0, d.phase + (dt * (wet - loss)) / d.wait)
+      const radius = d.radius * Math.sqrt(d.wet)
       const a = attachment(d.tip, brush, t, d.anchor)
       const touch = brush.hinges[d.tip.id]?.angle.lengthSq() > 0.003
-      const shake = touch && !d.touch && d.phase > 0.28
+      const shake = touch && !d.touch && d.phase > 0.28 && d.wet > 0.05
       d.touch = touch
-      d.phase += (dt * moisture) / d.wait
-      if ((shake || d.phase >= 1) && d.age < 0) {
+      if ((shake || d.phase >= 1) && d.age < 0 && d.burst < 0) {
+        d.fallRadius = radius * (shake ? 0.42 + 0.58 * Math.sqrt(Math.min(1, d.phase)) : 1)
         d.phase = shake ? 0 : d.phase % 1
         d.age = 0
         d.fall.copy(a)
@@ -133,8 +150,8 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
         if (shake) stats.shaken++
       }
       d.last.copy(a)
-      if (d.phase > 0.05) {
-        const r = d.radius * (0.42 + 0.58 * Math.sqrt(d.phase)) * Math.sqrt(moisture)
+      if (d.phase > 0.05 && d.wet > 0.01) {
+        const r = radius * (0.42 + 0.58 * Math.sqrt(Math.min(1, d.phase)))
         const stretch = 1.09 + 0.64 * smooth(0.89, 1, d.phase)
         emit(a.x, a.y - r * (stretch - 0.27), a.z, r, stretch, 0.95)
       }
@@ -149,13 +166,13 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
         if (Y <= bed) {
           d.age = -1
           stats.landed++
-          deposit(X, Z, d.radius * Math.sqrt(moisture), t)
+          deposit(X, Z, d.fallRadius, t)
           d.burst = 0
           d.fall.set(X, bed + 0.005, Z)
         } else {
           stats.falling++
-          emit(X, Y, Z, d.radius * 0.88, 1.02 + 0.67 * Math.min(1, k * 3), 0.94)
-          if (k > 0.043) emit(X - 0.001, Y + 0.017 + 0.023 * k, Z, d.radius * 0.41, 1.13, 0.74)
+          emit(X, Y, Z, d.fallRadius * 0.88, 1.02 + 0.67 * Math.min(1, k * 3), 0.94)
+          if (k > 0.043) emit(X - 0.001, Y + 0.017 + 0.023 * k, Z, d.fallRadius * 0.41, 1.13, 0.74)
           d.age += dt
         }
       }
@@ -166,7 +183,7 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
             d.fall.x + s * 0.28 * k,
             d.fall.y + 0.51 * k - 4.905 * k * k,
             d.fall.z + 0.16 * k,
-            d.radius * 0.39,
+            d.fallRadius * 0.39,
             1,
             0.76,
           )

@@ -9,6 +9,7 @@ import * as T from 'three'
 import { first, uniform } from './atmosphere.js'
 import { groundHelpers, groundShader } from './ground-shader.js'
 import { wavesGLSL } from './surf.js'
+import { leafWeather, leafWeatherGLSL, leafWaterGLSL } from './leaf-weather.js'
 import { windGLSL } from './leaf-wind.js'
 import { surfaceMotionGLSL, leafMotionGLSL } from './surface-motion.js'
 import { hingeGLSL } from './brush.js'
@@ -71,6 +72,9 @@ const vert =
 #if defined(FOLIAGE) && !defined(SUN_PASS)
 ${surfaceMotionGLSL}
 varying vec3 leafDrift;
+#ifndef STALK
+ varying vec2 dropOffset;
+#endif
 #endif
 #if defined(FOLIAGE) && defined(FROND)
 vec3 frondBend(vec3 root,float bend,float clock){
@@ -199,6 +203,14 @@ void main(){
  #endif
  #ifdef FOLIAGE
   #ifndef SUN_PASS
+   // Bind each patch of dew to the resting leaf, before contact or wind.
+   #ifndef STALK
+    #ifdef USE_INSTANCING
+     dropOffset=fract(instanceMatrix[3].xz*vec2(.713,.397));
+    #else
+     dropOffset=.32*pos.xz+vec2(.24,-.18)*pos.y;
+    #endif
+   #endif
    bool trackLeaf=trackFrame.x>0.;
    vec3 offset=vec3(0.);
   #endif
@@ -324,6 +336,7 @@ varying float leafMoisture;
 #endif
 #ifdef FOLIAGE
 ${leafMotionGLSL}
+${leafWeatherGLSL}
 #endif
 varying vec3 pos,norm,tint;
 varying vec2 coord;
@@ -359,9 +372,7 @@ vec4 finePigment(vec2 uv){
 }
 #endif
 ${groundHelpers}
-vec3 perturb(vec3 n,vec2 uv,vec3 map){
- vec3 dx=dFdx(pos),dy=dFdy(pos);
- vec2 tx=dFdx(uv),ty=dFdy(uv);
+vec3 perturbGrad(vec3 n,vec2 tx,vec2 ty,vec3 dx,vec3 dy,vec3 map){
  vec3 a=cross(dy,n),b=cross(n,dx);
  vec3 T=a*tx.x+b*ty.x,B=a*tx.y+b*ty.y;
  // The chart gradients of a close-up stone or a large bark atlas
@@ -372,6 +383,9 @@ vec3 perturb(vec3 n,vec2 uv,vec3 map){
   const float floorLength=1.e-10;
  #endif
  return normalize(n*map.z+(T*map.x+B*map.y)*inversesqrt(max(floorLength,max(dot(T,T),dot(B,B)))));
+}
+vec3 perturb(vec3 n,vec2 uv,vec3 map){
+ return perturbGrad(n,dFdx(uv),dFdy(uv),dFdx(pos),dFdy(pos),map);
 }
 void main(){
  #ifdef FLOOR_PATCH
@@ -635,9 +649,13 @@ ${groundShader}
   #endif
   float cavity=.5;
   #ifdef FOLIAGE
-   // Dew persists in humid pockets after exposed leaves have dried.
-   // The daily curve also allows dew on palms outside the forest.
-   float dew=sat(.43*humidity+.61*leafMoisture);
+   vec4 habit=plantFinish(coord);
+   float shelter=sat(.79*leafMoisture+.56*(1.-sat(roomLight.r))+.19*roomLight.a);
+   float supply=forestWeather.x+.15*forestWeather.y+.095*humidity*shelter;
+   float airLoss=forestWeather.z*(1.-.84*shelter);
+   float upward=smoothstep(-.52,.61,geometric.y);
+   float dew=sat(supply*habit.y*(.76+.27*upward)*(1.-.39*airLoss));
+   float waterBead=0.;
   #endif
   #ifdef NORMAL_MAP
    #if defined(FOLIAGE) && defined(LEAF_MASK) && !defined(BLADE)
@@ -994,8 +1012,8 @@ ${groundShader}
     tissue=1.27*sat((sampleN.a*255.-64.)/180.);
     rough=clamp(sampleN.b,.32,.90);
     float wax=1.-smoothstep(.45,.69,rough);
-    wet=dew*wax*mix(.58,1.,smoothstep(-.7,.45,geometric.y));
-    rough=mix(rough,max(.28,.62*rough),wet);
+    wet=dew*wax*habit.w;
+    rough=mix(rough,max(.30,.78*rough),wet);
     spec=mix(.019,.034,wax);
     // Warm thick ribs against greener lamina. The surface film darkens
     // diffuse pigment while the shadowed GGX lobe catches direct sun.
@@ -1075,6 +1093,9 @@ ${groundShader}
    #endif
    spec=.022;
   #endif
+ #endif
+ #ifdef FOLIAGE
+ ${leafWaterGLSL}
  #endif
  // Keep shadow bias on the geometric surface. Filter the sharpest
  // highlights where many normal variations occupy one display pixel.
@@ -1162,6 +1183,9 @@ ${groundShader}
    #ifdef BLADE
     sheen+=bead*(.13+.31*max(.0,leafRay.y));
    #endif
+   // Reflected sky follows the local canopy gap. Only the shadowed GGX
+   // lobe below adds direct sunlight to the curved water surface.
+   sheen+=waterBead*(.062+.29*max(0.,leafRay.y))+.034*wet;
    col+=ambient*gap*sheen*access*(.40+.60*openSky);
  #elif defined(TRAVELER)
    #ifdef PART_SKIN
@@ -1260,6 +1284,7 @@ export function makeSurface(u, textures, id, flags = []) {
   )
     use.LEAF_MASK = 1
   if (textureId === 'selva' || textureId === 'ficus') use.SELVA = 1
+  if (textureId === 'epiphyte' && use.FOLIAGE) use.EPIPHYTE = 1
   if (textureId === 'ridge') use.RIDGE_LEAF = 1
   if (textureId === 'pachira-wood') use.PACHIRA_WOOD = 1
   if (use.SELVA || use.BARK) use.TILED_BARK = 1
@@ -1281,6 +1306,14 @@ export function makeSurface(u, textures, id, flags = []) {
     strataN: uniform(textures['strata-n']),
     earth: uniform(textures.earth),
     earthN: uniform(textures['earth-n']),
+  }
+  if (use.FOLIAGE) {
+    const finish = leafWeather[id] ?? leafWeather.blade
+    uniforms.leafFinish = uniform(new T.Vector4(...finish.slice(0, 4)))
+    if (!use.STALK) {
+      uniforms.dropScale = uniform(new T.Vector2(finish[4], finish[5]))
+      uniforms.leafWater = uniform(textures['leaf-water'])
+    }
   }
   const create = (depth) =>
     new T.ShaderMaterial({

@@ -33,6 +33,7 @@ for (const name of [
   'light.png',
   'island-light.png',
   'leaf-shelter.png',
+  'leaf-water.png',
   'capillary.png',
   'foam.png',
   'shore-bubbles.webp',
