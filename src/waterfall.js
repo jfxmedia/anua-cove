@@ -245,12 +245,18 @@ export function waterfall(scene, params, flow) {
     else update(pendingTime, flow, spray)
     pendingTime = undefined
   }
-  function reset() {
-    last = pendingTime = undefined
+  function hide() {
+    pendingTime = undefined
     geometry.setDrawRange(0, 0)
   }
+  function reset() {
+    last = undefined
+    hide()
+  }
   function step(t, player, emit, haze, air, defer = false) {
-    if (!activeCascade(flow, player)) return reset()
+    // Returning right after the creek parks can seed several ticks that
+    // already emitted spray. Keep the cursor until a reset or time rewind.
+    if (!activeCascade(flow, player)) return hide()
     pendingTime = t
     spray = !!emit
     geometry.setDrawRange(0, 0)

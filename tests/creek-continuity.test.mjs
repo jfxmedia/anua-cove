@@ -119,6 +119,16 @@ test('a short sidestep keeps mature foam and delivers each splash, plume and mis
   assert.equal(flow.tick, undefined)
   assert.equal(crossing.foam.stats.surface, 0)
   assert.equal(crossing.foam.stats.submerged, 0)
+
+  // The new landing history overlaps the last six ticks before parking.
+  const lastEmitted = back + maxLiveTicks, resume = lastEmitted + 2
+  const count = crossing.drops.length
+  water.advance(resume / rate, inside)
+  assert(flow.events.some(e => e.i <= lastEmitted))
+  const fresh = flow.events.filter(e => e.i > lastEmitted)
+  assert(fresh.length > 0)
+  crossing.step(resume / rate, inside)
+  assert.equal(crossing.drops.length - count, fresh.length)
 })
 
 test('idle, retreat and distant frames never run the survey continuously', () => {
