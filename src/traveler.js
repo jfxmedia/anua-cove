@@ -2,6 +2,7 @@ import { capture } from './capture.js'
 import { articulate } from './hands.js'
 import { armTakes } from './arm-takes.js'
 import { foliageGuard } from './foliage-guard.js'
+import { motionBlend } from './motion-blend.js'
 import { climber } from './climb-pose.js'
 import { armAxes, jumpArms, jumpPose } from './jump-pose.js'
 import { strides } from './stride.js'
@@ -103,11 +104,7 @@ export function traveler(world, env, loaded, u) {
   const armTarget = new Q(),
     armAngle = new T.Euler()
   const shoulder = new Q()
-  // Preserve a running stride or an airborne tuck when a catch takes over.
-  const catchBones = Object.values(joints)
-  const flightPose = catchBones.map(() => new Q())
-  const flightHip = new V()
-  let catching = null
+  const transition = motionBlend(joints)
   const climbPose = climber(joints, legs)
   const swimPose = swimmer(actor, joints, legs, root, loaded.strokes)
   const { Spine, Neck, Locks } = joints
@@ -154,20 +151,7 @@ export function traveler(world, env, loaded, u) {
     if (needed.has(bone)) contactBones.push(bone)
   })
   function pose(p, time) {
-    if (p.climb !== catching) {
-      catching = null
-      // A short jump can launch and reach the wall between two frames.
-      if (
-        (p.climb?.catchDuration || p.climb?.walkBlend) &&
-        time >= lastTime &&
-        time - lastTime < 0.25 &&
-        Math.hypot(actor.position.x - p.x, actor.position.z - p.z) < 0.85
-      ) {
-        catching = p.climb
-        flightHip.copy(Hips.position)
-        for (let i = 0; i < catchBones.length; i++) flightPose[i].copy(catchBones[i].quaternion)
-      }
-    }
+    transition.begin(p, time - lastTime, Math.hypot(actor.position.x - p.x, actor.position.z - p.z))
     const soles = u.soles.value
     soles.set(100, 100, 100, 100)
     const y = standingHeight(p)
@@ -467,14 +451,7 @@ export function traveler(world, env, loaded, u) {
     Neck.rotateX(-0.12 * shield)
     Head.rotateX(-0.09 * shield)
     if (p.climb) {
-      climbPose(p.climb)
-      const blend = catching?.catchDuration ?? catching?.walkBlend
-      const elapsed = catching?.age ?? catching?.time
-      if (catching && elapsed < blend) {
-        const w = 1 - smooth(0, blend, elapsed)
-        Hips.position.lerp(flightHip, w)
-        for (let i = 0; i < catchBones.length; i++) catchBones[i].quaternion.slerp(flightPose[i], w)
-      }
+      climbPose(p.climb, p.heading)
       soles.set(100, 100, 100, 100)
     } else if (p.swimBlend > 0) {
       swimPose(p, y, time, turn)
@@ -485,6 +462,7 @@ export function traveler(world, env, loaded, u) {
       for (const leg of legs) leg.poseHand(.034+.157*scoop+.074*(1-p.effort),smooth(0,1,p.swimBlend))
       soles.set(100, 100, 100, 100)
     }
+    transition.apply()
   }
 
   function contacts(show) {

@@ -88,11 +88,12 @@ export function strides(world, legs) {
 
   return function step(p, time, ground, soles, jump) {
     let height = (x, z) => stepHeight(p, x, z, base, ground)
+    const vault = p.climb?.kind === 'vault'
     if (p.climb) {
       const r = p.climb
       // Fade out to the same sloped stance used on the first walking frame.
       height =
-        !r.stem && r.time > r.duration - 0.14
+        !vault && !r.stem && r.time > r.duration - 0.14
           ? (x, z) => clamp(r.rock.shape.height(x, z), ground - 0.17, ground + 0.23)
           : () => ground
     }
@@ -104,7 +105,7 @@ export function strides(world, legs) {
       dt > 0.24 ||
       hypot(lastX - p.x, lastZ - p.z) > 0.76 ||
       p.step < lastStep ||
-      !!p.climb ||
+      (!!p.climb && (!vault || p.climb.time < p.climb.landingTime)) ||
       p.swimBlend > 0.98
     const c = cos(p.heading),
       s = sin(p.heading)

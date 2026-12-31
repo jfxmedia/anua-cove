@@ -75,7 +75,6 @@ test('the exposed base can begin on a boulder above the buried root', () => {
   assert(p.jump(0))
   assert.equal(p.climb?.stem, o.stem)
   p.move(idle, 2, 2)
-  assert(!p.jump(2))
   p.move(down, 0.52, 2.52)
   assert(!p.climb && p.support === rock)
   assert.equal(standingHeight(p), y)
@@ -97,8 +96,7 @@ test('mount, drive, clamp, orbit and recover with the actual skinned joints on t
     const r = p.climb
     assert.equal(r.kind, 'trunk')
     assert(!p.jump(0.01))
-    p.drop()
-    assert(!p.pebble)
+    assert(!p.drop() && !p.climb.push && !p.pebble)
     let low = Infinity, high = -Infinity, prior, braces = 0, presses = 0
     const pins = []
     for (let i = 1; i <= hz * 5; i++) {
@@ -145,7 +143,7 @@ function straightTree() {
   return o
 }
 
-test('Jump only grabs, neutral holds anywhere and vertical input drives both ways', () => {
+test('Jump grabs, neutral holds anywhere and vertical input drives both ways', () => {
   for (const hz of [30, 60, 144]) {
     const o = straightTree(), p = approach(o)
     const { x, z } = p
@@ -162,7 +160,6 @@ test('Jump only grabs, neutral holds anywhere and vertical input drives both way
     function hold() {
       const pose = () => [p.x, p.y, p.z, p.yaw, p.heading, r.time, r.orbit]
       const stop = pose()
-      assert(!p.jump(time))
       move(idle, 3)
       move({ forward: -0.09, side: 0.08 }, 0.6)
       assert.equal(p.climb, r)
@@ -291,4 +288,227 @@ test('a blocked dismount keeps the grip until the player turns to clear ground',
   assert(p.climb && p.y === stopped)
   p.move(down, 0.4, 6.6)
   assert(!p.climb && !p.airborne)
+})
+
+test('Jump lowers onto both hands under the current ring, and the next Jump opens them into a fall', () => {
+  for (const [index, o] of env.colliders.entries()) {
+    const dt = 1 / [30, 60, 144][index]
+    const p = approach(o, index === 1 ? Math.PI : 0)
+    const rig = traveler(new T.Scene(), { material: () => new T.MeshBasicMaterial() },
+      { traveler: model }, { soles: { value: new T.Vector4() } })
+    const point = name => rig.actor.getObjectByName(name).getWorldPosition(new T.Vector3())
+    assert(p.jump(0))
+    assert(!p.jump(0.01)) // still mounting
+    p.move(idle, 1, 1)
+    p.move({ forward: 1, side: 0.3 }, 5.4, 6.4)
+    const r = p.climb, height = r.time
+    rig.update(p, 6.4, true)
+    const oldY = (point('HandL').y + point('HandR').y) / 2
+    p.yaw += 0.46
+    const view = p.yaw - p.heading
+    assert(p.jump(6.4))
+    p.move(up, 2, 8.4)
+    rig.update(p, 8.4, true)
+    assert.equal(r.time, height)
+    assert.equal(r.hang.weight, 1)
+    assert(Math.abs(p.yaw - p.heading - view) < 0.0001)
+    const grip = r.hang.grip, lower = trunkAt(o.stem, grip.y - 0.25)
+    if (index < 2)
+      assert((p.x - grip.x) * (grip.x - lower.x) + (p.z - grip.z) * (grip.z - lower.z) > 0)
+    const hands = [point('HandL'), point('HandR')]
+    for (const h of hands) {
+      assert(Math.abs(h.y - oldY) < 0.17)
+      assert(h.y > point('Head').y + 0.2)
+      assert(Math.abs(Math.hypot(h.x - grip.x, h.z - grip.z) - grip.r - 0.035) < 0.005)
+    }
+    for (const foot of ['FootL', 'FootR']) assert(point(foot).y < point('Hips').y - 0.78)
+    assert(!p.drop() && !p.climb.push && !p.pebble)
+    p.move({ forward: -1, side: 1 }, 1, 9.4)
+    rig.update(p, 9.4, true)
+    assert(point('HandL').distanceTo(hands[0]) < 0.002)
+    assert(point('HandR').distanceTo(hands[1]) < 0.002)
+    const sole = standingHeight(p)
+    assert(p.jump(9.4))
+    assert(!p.climb && p.airborne && !p.launchSpeed && !p.vy)
+    assert(Math.abs(sole - standingHeight(p) - p.lift) < 1e-6)
+    assert(!p.jump(9.4))
+    p.move(idle, dt, 9.4 + dt)
+    rig.update(p, 9.4 + dt, true)
+    assert(point('HandR').distanceTo(hands[1]) < 0.16)
+    assert(p.vy < 0 && standingHeight(p) + p.lift < sole)
+    p.move(idle, 2, 11.5)
+    assert(!p.climb && !p.airborne && !p.lift && !p.jumps)
+    assert(Math.abs(p.y - standingHeight(p) - 1.62) < 0.01)
+  }
+})
+
+test('low and rapid releases clear the trunk padding and allow walking away', () => {
+  for (const o of [straightTree(), ...env.colliders]) {
+    for (const delay of [0.02, 2]) {
+      const p = approach(o, o === env.colliders[1] ? Math.PI : 0)
+      assert(p.jump(0))
+      p.move(idle, 1, 1)
+      assert(p.jump(1))
+      p.move(idle, delay, 1 + delay)
+      assert(p.jump(1 + delay) && !p.jump(1 + delay))
+      p.move(idle, 1, 2 + delay)
+      assert(!p.climb && !p.airborne && !p.lift)
+      const { x, z } = p
+      p.move(down, 1, 3 + delay)
+      assert(Math.hypot(p.x - x, p.z - z) > 0.85)
+    }
+  }
+})
+
+test('let go finds the rock under the new side or transitions into deep water', () => {
+  for (const water of [false, true]) {
+    const o = straightTree(), p = approach(o)
+    assert(p.jump(0))
+    p.move(up, 7, 7)
+    p.move({ forward: 0, side: 1 }, 2.6, 9.6)
+    const orbit = p.climb.orbit
+    assert(p.jump(9.6))
+    p.move(idle, 1, 10.6)
+    assert.equal(p.climb.orbit, orbit)
+    const y = land(p.x, p.z) + 0.41
+    const rock = { ...trunk(p.x, p.z, 0, 0, 0.34, y, 'rock'), shape: { height: () => y } }
+    let impacts = 0
+    if (water) {
+      p.surface = () => y + 1
+      p.impact = () => impacts++
+    } else p.colliders = [o, rock]
+    const sole = standingHeight(p)
+    assert(p.jump(10.6))
+    assert(Math.abs(standingHeight(p) + p.lift - sole) < 1e-6)
+    p.move(idle, 1, 11.6)
+    assert(!p.airborne && !p.climb)
+    if (water) assert(p.swimming && impacts === 1)
+    else assert(p.support === rock && standingHeight(p) === y)
+  }
+})
+
+test('a second trunk blocks the short swing, not the far side of a leaning palm', () => {
+  const o = env.colliders[1]
+  function mount() {
+    const p = approach(o, Math.PI)
+    assert(p.jump(0))
+    p.move(up, 4.5, 4.5)
+    return p
+  }
+  const open = mount()
+  assert(open.jump(4.5))
+  const { turn, duration } = open.climb.hang
+  open.move(idle, duration * 0.5, 5)
+  const block = trunk(open.x, open.z, 0, 0, 0.09, open.y + 1, 'tree')
+  open.move(idle, 2, 7)
+  const p = mount()
+  p.colliders = [o, block]
+  assert(p.jump(4.5))
+  assert(p.climb.hang.turn * turn < 0)
+  for (let i = 1; i <= 180; i++) {
+    p.move(idle, 1 / 60, 4.5 + i / 60)
+    assert(Math.hypot(p.x - block.x, p.z - block.z) >= 0.27)
+  }
+  assert(p.climb.pelvis.distanceTo(open.climb.pelvis) < 0.001)
+})
+
+test('the contextual stone button plants the feet, lets go and launches away from the current side', () => {
+  for (const [index, o] of env.colliders.entries()) {
+    const hz = [30, 60, 144][index]
+    const p = approach(o, index === 1 ? Math.PI : 0)
+    const u = { soles: { value: new T.Vector4() }, focus: { value: new T.Vector4() } }
+    const rig = traveler(new T.Scene(), { material: () => new T.MeshBasicMaterial() }, { traveler: model }, u)
+    const point = name => rig.actor.getObjectByName(name).getWorldPosition(new T.Vector3())
+    const camera = new T.PerspectiveCamera(64, 16 / 9, 0.035, 425)
+    const follow = followCamera(camera, u)
+    assert(p.jump(0))
+    const r = p.climb
+    p.move(up, 0.68 + r.period * 0.61, 2)
+    p.move({ forward: 0, side: 1 }, 1.02, 3.02)
+    // The camera can even be looking away from the tree on takeoff.
+    p.yaw += Math.PI * 0.73
+    const { x, y, z, yaw } = p
+    const bark = trunkAt(o.stem, r.pelvis.y)
+    const out = new T.Vector2(x - bark.x, z - bark.z).normalize()
+    rig.update(p, 3.02, true)
+    follow.update(p, 3.02)
+    const eye = camera.position.clone()
+    assert(p.drop() && !p.pebble && !p.drop())
+    assert(!p.jump(3.02))
+    const pins = []
+    let low = y, legs = 0, frames = 0
+    for (let i = 1; i <= hz && p.climb; i++) {
+      const time = 3.02 + i / hz
+      p.move(up, 1 / hz, time)
+      rig.update(p, time, true)
+      follow.update(p, time)
+      low = Math.min(low, p.y)
+      assert(camera.position.distanceTo(eye) * hz < 6.2)
+      eye.copy(camera.position)
+      if (!p.climb || r.push.age < 0.14) continue
+      for (const [k, side] of ['L', 'R'].entries()) {
+        const ankle = point('Foot' + side)
+        pins[k] ??= ankle
+        assert(ankle.distanceTo(pins[k]) < 0.003)
+        const gap = Math.hypot(ankle.x - trunkAt(o.stem, ankle.y).x, ankle.z - trunkAt(o.stem, ankle.y).z)
+        assert(gap < trunkAt(o.stem, ankle.y).r + 0.12)
+      }
+      const reach = point('ThighL').distanceTo(point('FootL'))
+      if (!frames++) legs = reach
+      if (r.push.age > 0.29) {
+        assert(reach > legs + 0.16)
+        assert(r.limbs[0].open > 0.8 && r.limbs[1].open > 0.8)
+      }
+    }
+    assert(frames >= 4 && low < y - 0.045)
+    assert(!p.climb && p.airborne && p.kickStem === o.stem)
+    assert(p.vy > 2 && p.vx * out.x + p.vz * out.y > 3)
+    assert(p.jumps === 1 && !p.jump(3.4))
+    assert.equal(p.yaw, yaw)
+    p.move(idle, 0.21, 3.57)
+    assert(p.vy < 0.5 && p.y > y + 0.3)
+    assert((p.x - x) * out.x + (p.z - z) * out.y > 0.8)
+    p.move(idle, 2.5, 6.07)
+    assert(!p.climb && !p.airborne && !p.kickStem && p.lift === 0)
+    assert(Math.abs(p.y - standingHeight(p) - 1.62) < 0.015)
+  }
+})
+
+test('an obstructed push keeps the grip and the player can move around to push off', () => {
+  const o = straightTree(), p = approach(o)
+  assert(p.jump(0))
+  p.move(idle, 1, 1)
+  const block = trunk(o.x, o.z + 1.15, 0, 0, 0.14, o.top, 'tree')
+  p.colliders = [o, block]
+  assert(!p.drop() && p.climb.pushBlocked)
+  assert(!p.jumps && !p.airborne)
+  p.move({ forward: 0, side: -1 }, 1.5, 2.5)
+  assert(p.drop() && !p.climb.pushBlocked)
+  p.move(up, 0.7, 3.2)
+  assert(p.airborne && p.vx < -2 && !p.climb)
+  p.reset()
+  assert(!p.kickStem && !p.airborne && !p.climb)
+})
+
+test('pushing from the crown drops onto a rock or into deep water without another grab', () => {
+  for (const water of [false, true]) {
+    const o = straightTree(), p = approach(o)
+    assert(p.jump(0))
+    p.move(up, p.climb.duration + 0.2, 14)
+    assert(p.climb.atTop)
+    const rock = trunk(o.x, o.z + 3.3, 0, 0, 1.6, o.stem.bottom + 1, 'rock')
+    rock.shape = { height: (x, z) => Math.hypot(x - rock.x, z - rock.z) < 1.6 ? rock.top : -Infinity }
+    const splashes = []
+    if (water) {
+      p.surface = () => o.stem.bottom + 2.35
+      p.impact = (...args) => splashes.push(args)
+    } else p.colliders = [o, rock]
+    assert(p.drop())
+    p.move(idle, 0.38, 14.38)
+    assert(p.airborne && p.lift > 1.8 && p.kickStem === o.stem)
+    for (let i = 1; i < 180 && p.airborne; i++) p.move(idle, 1 / 90, 14.38 + i / 90)
+    assert(!p.airborne && !p.kickStem && !p.climb && p.jumps === 1)
+    if (water) assert(p.swimming && splashes.length === 1)
+    else assert(p.support === rock && standingHeight(p) === rock.top && p.landingSpeed > 4)
+  }
 })

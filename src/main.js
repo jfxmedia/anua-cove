@@ -860,6 +860,11 @@ async function main() {
     setTimeout(() => URL.revokeObjectURL(a.href), 2000)
   }
   function drop() {
+    if (player.climb) {
+      if (player.drop()) swimControls()
+      else if (player.climb.pushBlocked) note('Move around the trunk for room to push off')
+      return
+    }
     player.drop()
     if (player.z > 4.6) note('Walk closer to the water for a splash')
   }
@@ -870,19 +875,20 @@ async function main() {
     input.syncRunMode()
     if (player.climb?.noFooting && !noFooting) note('Move around the trunk to find a place to step off')
     noFooting = !!player.climb?.noFooting
-    const action = player.climb
-      ? 'Climb'
-      : player.swimming
-        ? player.diving
-          ? 'Surface'
-          : 'Dive'
-        : 'Jump'
+    let action = 'Jump'
+    if (player.climb?.stem && !player.climb.push) action = player.climb.hang ? 'Let go' : 'Hang'
+    else if (player.climb) action = 'Climb'
+    else if (player.swimming) action = player.diving ? 'Surface' : 'Dive'
     if (action !== lastAction) {
       const button = $('jump')
-      button.hidden = !!player.climb
+      button.hidden = action === 'Climb'
       button.setAttribute('aria-label', action)
-      button.querySelector('use').setAttribute('href', action === 'Dive' ? '#diveIcon' : '#jumpIcon')
-      $('drop').hidden = player.diving || !!player.climb
+      const icon = action === 'Dive' ? '#diveIcon' : action === 'Let go' ? '#releaseIcon' : '#jumpIcon'
+      button.querySelector('use').setAttribute('href', icon)
+      const rock = $('drop'), push = action === 'Hang'
+      rock.hidden = player.diving || (!!player.climb && !push)
+      rock.setAttribute('aria-label', push ? 'Push off' : 'Throw a rock')
+      rock.querySelector('use').setAttribute('href', push ? '#pushIcon' : '#stone')
       lastAction = action
     }
     if (player.returnFlow > 0.22 && !offshore) note('The current turns back toward the cove')
@@ -892,7 +898,10 @@ async function main() {
     view.swash.creek.flush()
     view.swash.basins?.flush()
     if (player.jump(time)) {
-      if (player.climb?.stem) note('Move up, down or around the trunk. Release to hold.')
+      if (player.climb?.hang) note(touch ? 'Tap the down arrow to let go.' : 'Press Space again to let go.')
+      else if (player.climb?.stem) note(touch
+        ? 'Move to climb or circle. Tap ↑ to hang or → to push off.'
+        : 'Move to climb or circle. Space to hang or F to push off.')
       swimControls()
     }
   }

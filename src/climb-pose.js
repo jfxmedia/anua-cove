@@ -49,7 +49,7 @@ export function climber(joints, limbs) {
   // The elbow and knee describe a circle perpendicular to the contact
   // direction. Pick the point closest to the bend hint. Never stretch bone
   // lengths or drive a hinge straight through its singularity.
-  function chain(root, hinge, tip, u, v, a, b, weight, hint, armBasis) {
+  function chain(root, hinge, tip, u, v, a, b, weight, hint, armBasis, sweep = false) {
     delta.subVectors(goal, origin)
     const limit = a + b - 0.002
     let length = clamp(delta.length(), Math.abs(a - b) + 0.065, limit)
@@ -65,7 +65,7 @@ export function climber(joints, limbs) {
     // Form a forward hinge in the leg's sagittal plane. Unlike a fixed
     // world-space pole this continues to lift the knee as the heel passes
     // underneath the hip. The X component carries the sampled turnout.
-    if (!armBasis) {
+    if (!armBasis && !sweep) {
       const norm = Math.max(0.001, Math.hypot(delta.y, delta.z))
       pole.set(pole.x, -delta.z / norm, delta.y / norm)
     }
@@ -139,7 +139,8 @@ export function climber(joints, limbs) {
       chain(l.thigh, l.knee, l.foot, l.upper, l.lower, l.a, l.b, foot.weight, hints[i])
       l.toe.rotation.x *= 1 - foot.weight
       goal.copy(grip.target).add(Hips.position)
-      angle(l.clavicle, 0, s * 0.18, s * (0.091 + 0.135 * grip.open), grip.weight)
+      const hang = r.hang?.weight ?? 0
+      angle(l.clavicle, 0, s * 0.18, s * (0.091 + 0.135 * grip.open + 0.27 * hang), grip.weight)
       shoulder(l.arm, l.clavicle)
       pole.set(s * (1 + grip.open * 0.45), -0.72 + grip.open * 0.48, 0.52)
       const a = grip.angle + 0.18 + s * grip.turn
@@ -151,12 +152,86 @@ export function climber(joints, limbs) {
     }
     Hips.quaternion.premultiply(r.tilt)
   }
-  return function climbPose(r) {
+  // A speed vault banks over the supporting hand. The outside knee
+  // drives first, the inside foot comes through last to land on stride.
+  const yaw = new Q(), guide = new V()
+  function vault(r, heading) {
+    const { flight: f, side, contact, time, landingTime, duration } = r
+    const gather = smooth(0, r.takeoff, time)
+    const settle = smooth(landingTime, duration, time)
+    const w = 1 - settle
+    const roll = smooth(-0.055, 0.39, f) * (1 - smooth(0.57, 0.94, f))
+    const bank = side * roll
+    const lean = 0.24 + 0.16 * gather - 0.23 * roll
+    const twist = side * (0.24 * roll - 0.12 * smooth(0.55, 0.95, f))
+    Hips.position.lerp(goal.set(0, 0.92, 0), w)
+    angle(Hips, -lean * 0.47, twist, 0.84 * bank, w)
+    angle(Spine, -lean * 0.31, -0.64 * twist, 0.19 * bank, w)
+    angle(Chest, -lean * 0.22, -0.63 * twist, 0.11 * bank, w)
+    angle(Neck, 0.38 * lean, 0.12 * bank, -0.31 * bank, w)
+    angle(Head, 0.46 * lean, -0.09 * bank, -0.36 * bank, w)
+    yaw.setFromAxisAngle(up, -heading)
+    for (let i = 0; i < 2; i++) {
+      const l = limbs[i], s = l.sign, rest = bind[i]
+      const outside = side === s
+      const sweep = outside
+        ? smooth(-0.13, 0.31, f) * (1 - smooth(0.65, 1, f))
+        : smooth(-0.09, 0.29, f) * (1 - smooth(0.67, 1, f))
+      // The two heels pass at different heights and fore/aft offsets.
+      // Turn the shins with the pelvis and reach back under the hips
+      // before unlocking the planted foot into the normal gait solver.
+      const through = smooth(0.51, 0.97, f)
+      // On a downhill exit the root descends while the inside heel is
+      // still above the far edge. Hold it up through the tuck; release
+      // the extra clearance with the sweep, not at the contact instant.
+      const heel = 0.04 + Math.max(0, r.drop * (0.5 - f))
+      const height = outside ? 0.19 + 0.28 * through : 0.078 + heel * sweep
+      const along = outside
+        ? 0.22 - 0.48 * smooth(0.11, 0.5, f) + 0.64 * smooth(0.63, 1, f)
+        : 0.25 - 0.52 * through
+      const recovery = Math.max(0, time - landingTime)
+      goal.set(s * 0.064 + side * (outside ? 0.646 : 0.56) * sweep,
+        height + (outside ? 0.84 : 0.77) * sweep,
+        along + (outside ? -0.04 : 0.035) * sweep + (outside ? 0 : recovery * r.speed))
+      origin.copy(l.thigh.position).applyQuaternion(Hips.quaternion).add(Hips.position)
+      parent.copy(Hips.quaternion)
+      pole.set(s * 0.12 + side * 0.62 * sweep, 0.12 + (outside ? 0.32 : 0.04) * sweep, -1)
+      end.setFromEuler(angles.set(-0.48 * sweep - (outside ? 0.52 * through : 0),
+        -s * 0.06 - side * 0.24 * sweep, bank * 0.89))
+      chain(l.thigh, l.knee, l.foot, l.upper, l.lower, l.a, l.b, w, hints[i], null, true)
+      l.toe.rotation.x *= 1 - w
+
+      angle(l.clavicle, 0, s * (0.1 + 0.12 * roll), s * (outside ? 0.18 : -0.11) * roll, w)
+      shoulder(l.arm, l.clavicle)
+      if (outside) {
+        // Carry the free arm ahead for balance, then sweep back into a run.
+        goal.copy(origin).add(direction.set(s * (0.12 + 0.23 * roll),
+          -0.09 + 0.08 * roll - 0.17 * through, -0.25 - 0.17 * roll + 0.5 * through))
+      } else {
+        goal.subVectors(r.hand, r.pelvis).applyQuaternion(yaw)
+        goal.y += 0.92 + 0.052
+        // Approach from above and push up off the palm before recovery.
+        direction.copy(origin)
+        direction.x += s * 0.12
+        direction.y -= 0.15 + 0.16 * through
+        direction.z += 0.14 - 0.36 * smooth(-0.04, 0.28, f) + 0.41 * smooth(0.38, 0.64, f) - 0.55 * smooth(0.64, 1, f)
+        goal.lerp(direction, 1 - contact)
+      }
+      pole.set(s * (0.6 + 0.26 * roll), -0.58, 0.83)
+      direction.set(s * 0.18, -0.18 + (outside ? 0 : 0.04 * contact), -1).normalize()
+      guide.set(-s, 0.06, 0)
+      orient(end, direction, guide).multiply(rest.palm)
+      chain(l.arm, l.elbow, l.hand, rest.arm, rest.forearm, rest.a, rest.b, w, hints[i + 2], rest.axis)
+      l.poseHand(outside ? 0.34 : 0.36 - 0.32 * contact, w)
+    }
+  }
+  return function climbPose(r, heading) {
     const now = r.age ?? r.time
     elapsed = active === r ? Math.abs(now - clock) : 1
     active = r
     clock = now
     if (r.stem) return hug(r)
+    if (r.kind === 'vault') return vault(r, heading)
     const [d, y, lateral, lean, twist, bank] = r.body
     const poseTime = r.poseTime ?? r.time
     // Catches blend from the last rendered jump in the traveler rig.

@@ -8,7 +8,8 @@ import {
   onFootprint,
 } from './rock-floor.js'
 import { startClimb, advanceClimb, catchRock, autoClimb } from './climb.js'
-import { catchTrunk, advanceTrunk } from './trunk-climb.js'
+import { catchTrunk, advanceTrunk, treeJump, pushTrunk } from './trunk-climb.js'
+import { tryVault, advanceVault } from './vault.js'
 import { landingZ } from './jump-pose.js'
 import { nearby } from './collisions.js'
 import { aimCascadeStone, stepCascadeStone } from './cascade-stone.js'
@@ -19,6 +20,7 @@ import { tide } from './surf.js'
 import { readCurrent, pushWater } from './body-current.js'
 const { sin, cos, hypot, exp } = Math
 const radius = 0.255
+export const RUN_SPEED = 3.86
 // Solve a disc against oriented ellipses in the obstacle's local frame.
 // The extended axes provide a conservative walking radius around the scans.
 export function resolve(p, colliders, pad = radius, floor) {
@@ -31,6 +33,9 @@ export function resolve(p, colliders, pad = radius, floor) {
     let candidates = nearby(colliders, p.x, p.z, pad)
     for (let i = 0; i < candidates.length; i++) {
       const o = candidates[i]
+      // Leave the broad walking footprint along the measured push-off
+      // arc. Restore it before the player can steer back into the trunk.
+      if (p.kickStem && o.stem === p.kickStem && p.launchSpeed - p.vy < 3.4) continue
       // Large ellipses overlap even where the scanned ledges are clear.
       // Resolve actual neighbouring surfaces in trackRock while elevated.
       if (o.shape && (p.support || p.departed || (p.airborne && p.launchSpeed > 0))) continue
@@ -134,6 +139,8 @@ export class Walker {
       launchSpeed: 0,
       landingSpeed: 0,
       climb: null,
+      treeClearance: 0,
+      kickStem: null,
       autoGrip: null,
       blockedRock: null,
       support: null,
@@ -178,6 +185,7 @@ export class Walker {
     return contact
   }
   jump(time) {
+    if (this.climb?.stem) return treeJump(this)
     if (this.swimming) return dive(this, time)
     if (this.climb || this.launchIn > 0 || this.airborne || this.landedAgo < 0.16) return false
     this.autoGrip = this.footAim = null
@@ -195,6 +203,7 @@ export class Walker {
     return true
   }
   drop() {
+    if (this.climb?.stem) return pushTrunk(this)
     if (this.climb || this.pebble || this.diving || (this.swimming && this.y < this.waterY + 0.06))
       return
     const speed = 3.58 * Math.max(0.16, cos(this.pitch))
@@ -234,6 +243,7 @@ export class Walker {
       terrainGait(this, 0, 0, 0, 0, dt)
       this.throwTime += dt
       if (this.climb.stem) advanceTrunk(this, dt, forward, side, eta)
+      else if (this.climb.kind === 'vault') advanceVault(this, dt, eta, time)
       else advanceClimb(this, dt, forward, eta)
       this.projectile(dt, time)
       return
@@ -243,6 +253,7 @@ export class Walker {
     flotation(this, dt, time, eta)
     const basin = readCurrent(this, dt, time)
     if (this.swimming) {
+      this.kickStem = null
       this.footAim = null
       this.launchIn = 0
       this.jumpSource = null
@@ -251,17 +262,34 @@ export class Walker {
       // Brake into a cut. Keep steering responsive, but do not accelerate
       // to a full sprint backwards while the hips still face the old way.
       const turnLoad = this.airborne ? 0 : this.pivot
-      const speed = (fast ? 3.54 : 2.32) * (1 - 0.49 * turnLoad)
+      // Build the last bit of speed as the stance changes to a run.
+      const run = RUN_SPEED - 0.32 * (1 - this.running)
+      const speed = (fast ? run : 2.32) * (1 - 0.49 * turnLoad)
       const factor =
           (speed * (1 - (this.airborne ? 0 : 0.28 * caution(this)))) /
           (1 + clamp(this.depth - this.lift) * 0.96) /
           Math.max(1, hypot(forward, side)),
         // Coasting off any support retains horizontal momentum through the
         // gap. Keep some steering, without a mid-air stop on key release.
-        drag = this.airborne ? (forward || side ? 3.8 : 0.38) : 14,
+        drag = this.kickStem ? (this.steering ? 0.82 : 0.18) : this.airborne ? (forward || side ? 3.8 : 0.38) : 14,
         blend = 1 - exp(-drag * dt)
-      this.vx += ((c * side - s * forward) * factor - this.vx) * blend
-      this.vz += ((-s * side - c * forward) * factor - this.vz) * blend
+      let dx = c * side - s * forward, dz = -s * side - c * forward
+      if (this.kickStem) {
+        // The climbing thumb can still be held up at release. Keep the
+        // launch impulse and allow air steering across or away from it.
+        const outX = sin(this.heading), outZ = cos(this.heading)
+        const inward = Math.min(0, dx * outX + dz * outZ)
+        dx -= inward * outX
+        dz -= inward * outZ
+      }
+      this.vx += (dx * factor - this.vx) * blend
+      this.vz += (dz * factor - this.vz) * blend
+      if (fast && !this.airborne && !this.launchIn && tryVault(this, forward, side, fast)) {
+        advanceVault(this, dt, eta, time)
+        this.throwTime += dt
+        this.projectile(dt, time)
+        return
+      }
     }
     this.x += this.vx * dt
     this.z += this.vz * dt
@@ -269,12 +297,17 @@ export class Walker {
     const approach = resolve(this, this.colliders, radius, start)
     // Two solid footprints can form a wedge. If solving one obstacle
     // pushes us through its neighbour, stay at the last reachable point.
-    if (hypot(this.x - x0, this.z - z0) > Math.max(0.016, 1.65 * dt * hypot(this.vx, this.vz))) {
-      this.x = x0
-      this.z = z0
-    }
+    const correction = hypot(this.x - x0, this.z - z0)
+    if (correction > Math.max(0.016, 1.65 * dt * hypot(this.vx, this.vz))) {
+      // A loaded grip can start inside the trunk's padded walking volume.
+      // Ease out of that initial overlap, not through a neighbouring solid.
+      const fraction = this.treeClearance > 0 ? 1.2 * dt / correction : 0
+      this.x = x0 + (this.x - x0) * fraction
+      this.z = z0 + (this.z - z0) * fraction
+      this.treeClearance = Math.max(0, this.treeClearance - dt)
+    } else this.treeClearance = 0
     const leaping = this.airborne && this.launchSpeed > 0
-    if (leaping && this.throwTime > 0.38 && forward >= 0 && catchRock(this, start + this.lift)) {
+    if (leaping && !this.kickStem && this.throwTime > 0.38 && forward >= 0 && catchRock(this, start + this.lift)) {
       this.throwTime += dt
       this.projectile(dt, time)
       return
@@ -294,7 +327,7 @@ export class Walker {
     let direction = this.heading
     if (this.swimming) {
       if (this.steering) direction = this.yaw + Math.atan2(-side, forward)
-    } else if (moving > 0.06) direction = Math.atan2(x0 - this.x, z0 - this.z)
+    } else if (moving > 0.06 && !this.kickStem) direction = Math.atan2(x0 - this.x, z0 - this.z)
     const target = this.throwTime < 0.38 ? this.yaw : direction
     const arc = target - this.heading
     let delta = Math.atan2(sin(arc), cos(arc))
@@ -338,6 +371,7 @@ export class Walker {
         if (this.lift <= 0 && airDt > 0) {
           this.lift = 0
           this.airborne = false
+          this.kickStem = null
           this.jumpSource = null
           this.landingSpeed = -this.vy
           this.vy = 0

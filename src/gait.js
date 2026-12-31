@@ -54,7 +54,8 @@ export function caution(p) {
 // An easy walk, a brisk walk and a run share phase through speed changes.
 export function stepLength(p) {
   const speed = Math.hypot(p.vx, p.vz)
-  const level = 0.48 + 0.38 * smooth(0.12, 2.32, speed) + 0.36 * p.running
+  const extension = 0.04 * smooth(3.35, 3.86, speed)
+  const level = 0.48 + 0.38 * smooth(0.12, 2.32, speed) + (0.36 + extension) * p.running
   return level * (1 - 0.19 * caution(p)) * (1 - 0.2 * (p.pivot ?? 0))
 }
 
