@@ -1,4 +1,4 @@
-import { rate, rows, strands, trajectory } from './cascade.js'
+import { beadLife, rate, rows, strands, trajectory } from './cascade.js'
 import { sheetFroth } from './cascade-froth.js'
 
 export const maxBeads = 64, maxLoose = 265
@@ -11,15 +11,6 @@ const drop = 2 // The other two sample kinds are airborne (0) and running (1).
 export function showDrop(start, seed) {
   const key = Math.round(start * 60000) ^ Math.round(seed * 1e9)
   return Math.imul(key, 0x9e3779b1) < 0
-}
-
-export function beadLife(t, e) {
-  // A splash deflected down by a moving obstacle is still point spray.
-  // Only shed beads have a remaining flight to bound their mesh lifetime.
-  if (e.vy >= 0 || e.r < .0025 || !(e.remaining > 0)) return
-  const age = t - e.t, life = age / min(.23, e.remaining)
-  if (age <= 0 || life >= 1) return
-  return life
 }
 
 // Both paths see the same trajectory at the frame's fractional tick. A
@@ -129,7 +120,7 @@ export function packCascade(t, flow, spray, buffer) {
   }
   if (spray) {
     for (const e of flow.events) {
-      if (beadLife(t, e) === undefined) continue
+      if (beadLife(t, e, flow) === undefined) continue
       motion(e)
       a[i++] = e.t
       a[i++] = e.r

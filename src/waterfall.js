@@ -9,7 +9,6 @@ import { cascadeWorker, copyCascade } from './cascade-worker.js'
 import { showDrop } from './cascade-packet.js'
 import { activeCascade, cascadeFlow, rate, startRange } from './cascade.js'
 import { pool } from './jungle-creek.js'
-import { sheetColumns } from './cascade-sheet.js'
 import { columns, cascadeSkin } from './cascade-skin.js'
 import { seaDefines, seaMapsGLSL } from './material-arrays.js'
 import { cornerGLSL, meshGLSL } from './water-layers.js'
@@ -25,10 +24,10 @@ varying vec4 sheet;
 varying vec4 load;
 varying vec3 radial;
 void main(){
- int stride=path.y>=0. && path.y<2.?${sheetColumns}:${columns};
- // Both sparse surfaces retain the wireframe colors of their grid.
+ // Packed curtain indices retain the chart's three corner labels.
  int label=path.y< -2.5?int(-path.y)-3:int(-2.*path.y)-2;
- corner=path.y<0.?vec3(equal(ivec3(label),ivec3(0,1,2))):cornerLabel(gl_VertexIndex,stride);
+ if(path.y>=0.)label=gl_VertexIndex%3;
+ corner=path.y<2.?vec3(equal(ivec3(label),ivec3(0,1,2))):cornerLabel(gl_VertexIndex,${columns});
  point=position;
  shelter=waterShelter(point);
  sheet=path;

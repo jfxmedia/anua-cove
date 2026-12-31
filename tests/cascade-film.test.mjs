@@ -2,7 +2,6 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { cascadeFlow, rate, rows } from '../src/cascade.js'
 import { cascadeFilm } from '../src/cascade-film.js'
-import { sheetColumns, sheetVertices } from '../src/cascade-sheet.js'
 import { cascadeSkin } from '../src/cascade-skin.js'
 import { fallsGeology } from '../src/falls-geology.js'
 import { ledgeFront, ledgeHeight } from '../src/falls-rock.js'
@@ -107,9 +106,12 @@ test('subframe film stays on its facet, separate from free threads and beneath t
       if (path.getY(a) >= 4) beads++
       if (path.getY(a) >= 2) continue
       const triangle = [a, index.getX(j + 1), index.getX(j + 2)]
-      const main = triangle.filter(v => v < sheetVertices).length
+      const main = triangle.filter(v => path.getY(v) >= 0).length
       if (main) curtain = true
-      if (main === 3) continue
+      if (main === 3) {
+        assert.equal(new Set(triangle.map(v => v % 3)).size, 3)
+        continue
+      }
       if (main) joined++
       film++
       if (path.getY(a) < -2.5) {
@@ -120,9 +122,9 @@ test('subframe film stays on its facet, separate from free threads and beneath t
       for (const b of triangle) {
         const tag = path.getY(b)
         assert.equal(tag < -2.5, path.getY(a) < -2.5)
-        if (b < sheetVertices) {
+        if (tag >= 0) {
           assert(tag >= 0 && tag <= 1 && path.getX(b) === 0, 'a weld has no rolled rim')
-          labels.add(((b % sheetColumns) % 3 + 3 - Math.floor(b / sheetColumns) % 3) % 3)
+          labels.add(b % 3)
         } else {
           const label = tag < -2.5 ? -tag - 3 : -2 * tag - 2
           assert(Number.isInteger(label) && label >= 0 && label <= 2)

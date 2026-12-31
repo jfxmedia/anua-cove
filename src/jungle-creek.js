@@ -59,11 +59,32 @@ for (let j = 1; j < stations.length; j++) {
   }
 }
 
+// Conservative outer edge of the winding channel, including both
+// width variations and the bank blend. Past it, only the pool can win.
+const channelReach = max(...creekPath.map(p => p.x)) + max(...creekPath.map(p => p.width)) + .093 + .047 + .6
+
 // Positive bank distances are dry. Width, depth and current vary together.
 // The same cross-section drives ground, contact, planting and the GPU atlas.
 export function creekAt(x, z) {
   if (z < 14 || z > 30 || x < 1 || x > 22) return null
   const dx = x - pool.x, dz = z - pool.z
+  // At the brink there are two levels in the same vertical section.
+  // Never slope the upper free surface down through the falling sheet.
+  const run = x - falls.x
+  if (run >= 0) {
+    const span = abs(dz - .13 * sin(run * 2.2) * ramp(0, .52, run))
+    // The upstream sheet overlaps the lip by a few centimetres. A shallow
+    // notch across its full width keeps gravel below both outer trickles.
+    const notch = .14 * ramp(.6, .04, run)
+    // Slightly wider under the slab, ending 1.6 m behind the brink.
+    const half = falls.width * .5 + .1 * ramp(.15, 1.25, run)
+    const bank = hypot(max(0, run - 1.09), span) - half - notch
+    const level = falls.y + falls.drop + .058 * min(1.6, run)
+    const depth = (.11 + .097 * ramp(0, 1.1, run)) * ramp(0, .28, -bank)
+    const vx = -falls.speed + .61 * ramp(0, 1.25, run)
+    const vz = -.21 * cos(run * 2.2) * ramp(0, .52, run)
+    return bank >= 3.9 ? null : { bank, level, depth, vx, vz }
+  }
   const radius = hypot(dx / pool.rx, dz / pool.rz)
   const scallop = .18 * sin(1.42 * x + .58 * z) + .12 * cos(2.13 * z - .5 * x)
   let bank = (radius - 1) * pool.rz + scallop
@@ -78,7 +99,7 @@ export function creekAt(x, z) {
   const drift = discharge / (2 * pool.rz - 1.65) / .28
   let vx = -drift - .27 * ramp(landing - 2.5, landing - .35, x) * ramp(1.06, .2, abs(dz))
   let vz = -.85 * drift * ramp(falls.x - 1.6, pool.x - 1, x)
-  const candidates = cells.get(key(x, z))
+  const candidates = x <= channelReach + bank && cells.get(key(x, z))
   if (candidates) {
     let best = 36, edge, along
     for (const e of candidates) {
@@ -112,22 +133,6 @@ export function creekAt(x, z) {
       }
     }
   }
-  // At the brink there are two levels in the same vertical section.
-  // Never slope the upper free surface down through the falling sheet.
-  const run = x - falls.x
-  if (run >= 0) {
-    const span = abs(dz - .13 * sin(run * 2.2) * ramp(0, .52, run))
-    // The upstream sheet overlaps the lip by a few centimetres. A shallow
-    // notch across its full width keeps gravel below both outer trickles.
-    const notch = .14 * ramp(.6, .04, run)
-    // Slightly wider under the slab, ending 1.6 m behind the brink.
-    const half = falls.width * .5 + .1 * ramp(.15, 1.25, run)
-    bank = hypot(max(0, run - 1.09), span) - half - notch
-    level = falls.y + falls.drop + .058 * min(1.6, run)
-    depth = (.11 + .097 * ramp(0, 1.1, run)) * ramp(0, .28, -bank)
-    vx = -falls.speed + .61 * ramp(0, 1.25, run)
-    vz = -.21 * cos(run * 2.2) * ramp(0, .52, run)
-  }
   if (bank >= 3.9) return null
   return { bank, level, depth, vx, vz }
 }
@@ -148,6 +153,7 @@ export function creekBed(x, z, h) {
   // under the departing sheet, with room for the impact on the shelf below.
   const side = abs(z - falls.z)
   const face = ramp(-.65 - 1.95 * ramp(1, 4, side), 0, run)
+  if (!face) return bed
   const rimHeight = creekBed(falls.x, z, h)
   return mix(bed, rimHeight, face * ramp(5.5, 4.65, side))
 }

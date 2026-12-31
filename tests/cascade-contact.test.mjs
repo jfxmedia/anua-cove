@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cascadeFlow, rate, rows, trajectory } from '../src/cascade.js'
+import { beadLife, cascadeFlow, rate, rows, trajectory } from '../src/cascade.js'
 import { fallsObstacles, firstContact, sweepBodies } from '../src/cascade-contact.js'
+import { showDrop } from '../src/cascade-packet.js'
+import { sprayHitsRock } from '../src/falls-rock.js'
 import { cascadeSkin } from '../src/cascade-skin.js'
 import { creekWater, creekRows } from '../src/creek-water.js'
 import { discharge, falls, pool } from '../src/jungle-creek.js'
@@ -16,6 +18,79 @@ test('a swept obstacle intercepts a bead even when both endpoint samples miss', 
   const hit = firstContact(point, point, moving, .01)
   assert(hit && hit.u > 0 && hit.u < .1 && hit.nx > .99)
   assert.equal(firstContact(point, point, sweepBodies([], [{ ...rock, x: 14.6 }]), .01), null)
+})
+
+test('jet and film strikes follow the falling stone at contact and eject spray outwards', () => {
+  const f = cascadeFlow(413993)
+  f.enableFluid()
+  const height = tick => 1.85 - .1 * tick
+  let jets = 0, films = 0, spray = 0
+  for (let i = 0; i <= 11; i++) {
+    f.advance(i, flat, ignore, [{ ...rock, y: height(i) }])
+    for (const e of f.strikes) {
+      if (e.i !== i || !e.obstacle) continue
+      const tick = e.t * rate
+      assert(tick >= i - 1 - 1e-9 && tick <= i + 1e-9)
+      // At the recorded time the parcel centre must be on the same
+      // radial line as the normal, including its finite contact radius.
+      const x = e.x - rock.x, y = e.y - height(tick), z = e.z - rock.z
+      const d = Math.hypot(x, y, z)
+      assert(Math.hypot(x - e.nx * d, y - e.ny * d, z - e.nz * d) < 1e-7)
+      if (e.secondary) assert(Math.abs(d - rock.rx - .006) < 1e-7)
+      else assert(d > rock.rx && d <= rock.rx + .042 + 1e-7)
+      if (tick > i - 1 + 1e-6 && tick < i - 1e-6) {
+        if (e.secondary) films++
+        else jets++
+      }
+      for (const s of f.events) {
+        // Several parcels may hit at the same instant. Match the
+        // launch point 14 mm outside this strike along its own normal.
+        if (s.t !== e.t || Math.hypot(s.x - e.x - .014 * e.nx,
+          s.y - e.y - .014 * e.ny, s.z - e.z - .014 * e.nz) > 1e-7) continue
+        assert(s.vx * e.nx + s.vy * e.ny + s.vz * e.nz > 0, 'spray travels into the stone')
+        spray++
+      }
+    }
+  }
+  assert(jets && films && spray, 'exercise both paths between ticks and their spray')
+})
+
+test('shed mesh drops stay retired after striking a ledge or the moving pool', () => {
+  const image = { width: 516, height: creekRows, data: new Uint8Array(516 * creekRows * 4) }
+  const creek = creekWater({ image, userData: {} }, 413993)
+  creek.cascade.enableFluid()
+  const landed = new Set()
+  let ledge = 0, water = 0, flying = 0, between = 0
+  for (let i = 0; i <= 64; i++) {
+    const t = i / rate
+    creek.advance(t, pool)
+    for (const e of creek.cascade.events) {
+      const age = t - e.t
+      if (e.remaining === undefined || !showDrop(e.t, e.r)) continue
+      const frame = (i + .8) / rate
+      if (beadLife(frame, e) !== undefined) {
+        const dt = frame - e.t, x = e.x + e.vx * dt, z = e.z + e.vz * dt
+        const y = e.y + dt * (e.vy - 4.905 * dt)
+        if (sprayHitsRock(x, y, z) || y <= creek.level(x, z, falls.y)) {
+          assert.equal(beadLife(frame, e, creek.cascade), undefined)
+          between++
+        }
+      }
+      if (age <= 0) continue
+      const x = e.x + e.vx * age, y = e.y + age * (e.vy - 4.905 * age), z = e.z + e.vz * age
+      if (!landed.has(e)) {
+        if (sprayHitsRock(x, y, z)) ledge++
+        else if (y <= creek.level(x, z, falls.y)) water++
+        else {
+          if (beadLife(t, e) !== undefined) flying++
+          continue
+        }
+        landed.add(e)
+      }
+      assert.equal(beadLife(t, e), undefined, 'a landed drop can emerge beyond a ledge')
+    }
+  }
+  assert(ledge && water && flying && between, 'exercise fractional draws, flight and both receivers')
 })
 
 test('a new rock splits existing jets, moves the pool impacts and releases the downstream wake', () => {
