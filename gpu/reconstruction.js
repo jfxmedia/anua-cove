@@ -26,7 +26,73 @@ export function reconstructionJitter(frame, phases = 8) {
 }
 export const historyBytes = (w, h, ow, oh) => 8 * (w * h + ow * oh)
 
-export const reconstructionWGSL = `
+const directLaunch = `@compute @workgroup_size(8,8)
+fn main(@builtin(global_invocation_id) gid:vec3u) {
+  let size=textureDimensions(resolved);
+  if(any(gid.xy>=size)){return;}
+  let at=vec2i(gid.xy);
+  let dim=textureDimensions(source);
+  let r=vec2f(dim);
+  let edge=vec2i(dim)-1;`
+
+// At most seven input pixels separate the first and last output centres.
+// Reserve the second tap and one extra column/row for f32 rounding near a
+// whole texel. Keep virtual neighbours at the edges and clamp only the load.
+const tileLaunch = `var<workgroup> tileColor:array<vec4f,100>;
+var<workgroup> tileCode:array<u32,100>;
+var<workgroup> tileZ:array<f32,100>;
+@compute @workgroup_size(8,8)
+fn main(@builtin(global_invocation_id) gid:vec3u, @builtin(local_invocation_id) lane:vec3u) {
+  let size=textureDimensions(resolved);
+  let dim=textureDimensions(source);
+  let r=vec2f(dim);
+  let edge=vec2i(dim)-1;
+  let origin=gid.xy-lane.xy;
+  let startUV=(vec2f(origin)+.5)/vec2f(size);
+  let endUV=(vec2f(min(origin+7u,size-1u))+.5)/vec2f(size);
+  let first=vec2i(floor((startUV+f.jitter.xy)*r-.5));
+  let last=vec2i(floor((endUV+f.jitter.xy)*r-.5))+1;
+  let span=last-first;
+  for(var y=i32(lane.y);y<=span.y;y+=8){
+    for(var x=i32(lane.x);x<=span.x;x+=8){
+      let i=x+10*y;
+      let p=clamp(first+vec2i(x,y),vec2i(0),edge);
+      let color=textureLoad(source,p,0);
+      let code=surface(p,color.a);
+      let id=code&15u;
+      var z=1.;
+      if(id>0u&&id!=4u){z=surfaceZ(p,id);}
+      tileColor[i]=color;
+      tileCode[i]=code;
+      tileZ[i]=z;
+    }
+  }
+  // Lanes outside a partial output group also help load its input footprint.
+  workgroupBarrier();
+  if(any(gid.xy>=size)){return;}
+  let at=vec2i(gid.xy);`
+
+const directTaps = `  let p00=clamp(a,vec2i(0),edge);
+  let p10=clamp(a+vec2i(1,0),vec2i(0),edge);
+  let p01=clamp(a+vec2i(0,1),vec2i(0),edge);
+  let p11=clamp(a+vec2i(1),vec2i(0),edge);
+  let c00=textureLoad(source,p00,0);
+  let c10=textureLoad(source,p10,0);
+  let c01=textureLoad(source,p01,0);
+  let c11=textureLoad(source,p11,0);`
+
+const tileTaps = `  let offset=a-first;
+  let p00=offset.x+10*offset.y;
+  let p10=p00+1;
+  let p01=p00+10;
+  let p11=p00+11;
+  let c00=tileColor[p00];
+  let c10=tileColor[p10];
+  let c01=tileColor[p01];
+  let c11=tileColor[p11];`
+
+export function reconstructionSource(tiled = false) {
+  return `
 struct Frame {
   invVP: mat4x4f, oldVP: mat4x4f, oldHull: mat4x4f, oldStone: mat4x4f,
   policy: vec4f,
@@ -130,26 +196,12 @@ fn previousColor(uv:vec2f, size:vec2u, tag:u32)->vec4f {
   return mix(mix(previousTap(lo,tag),previousTap(vec2i(hi.x,lo.y),tag),t.x),
              mix(previousTap(vec2i(lo.x,hi.y),tag),previousTap(hi,tag),t.x),t.y);
 }
-@compute @workgroup_size(8,8)
-fn main(@builtin(global_invocation_id) gid:vec3u) {
-  let size=textureDimensions(resolved);
-  if(any(gid.xy>=size)){return;}
-  let at=vec2i(gid.xy);
-  let dim=textureDimensions(source);
-  let r=vec2f(dim);
-  let edge=vec2i(dim)-1;
+${tiled ? tileLaunch : directLaunch}
   let uv=(vec2f(at)+.5)/vec2f(size);
   let px=(uv+f.jitter.xy)*r-.5;
   let a=vec2i(floor(px));
   let frac=fract(px);
-  let p00=clamp(a,vec2i(0),edge);
-  let p10=clamp(a+vec2i(1,0),vec2i(0),edge);
-  let p01=clamp(a+vec2i(0,1),vec2i(0),edge);
-  let p11=clamp(a+vec2i(1),vec2i(0),edge);
-  let c00=textureLoad(source,p00,0);
-  let c10=textureLoad(source,p10,0);
-  let c01=textureLoad(source,p01,0);
-  let c11=textureLoad(source,p11,0);
+${tiled ? tileTaps : directTaps}
   let scale=r.x/f32(size.x);
   var c:vec3f;
   if(linearLight()){
@@ -157,7 +209,8 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
   }else{
     c=reconstructionFilter(c00.rgb,c10.rgb,c01.rgb,c11.rgb,frac,scale);
   }
-  let codes=vec4u(surface(p00,c00.a),surface(p10,c10.a),surface(p01,c01.a),surface(p11,c11.a));
+  let codes=vec4u(${tiled ? 'tileCode[p00],tileCode[p10],tileCode[p01],tileCode[p11]'
+    : 'surface(p00,c00.a),surface(p10,c10.a),surface(p01,c01.a),surface(p11,c11.a)'});
   let ids=codes&vec4u(15u);
   // Assign each input texel to the first display pixel that lands on it
   // before jitter. The step never exceeds 1, and subpixel jitter keeps
@@ -182,10 +235,12 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
   }
   let partial=coverage>.54;
   let eligible=tag>0u&&tag!=4u&&(solid||partial);
-  var depths=vec4f(1.);
+${tiled ? `  // Solid footprints share one depth class. Mixed leaves use opaque
+  // depth and replace the other taps only after writing the owner's depth.
+  var depths=vec4f(tileZ[p00],tileZ[p10],tileZ[p01],tileZ[p11]);` : `  var depths=vec4f(1.);
   if(eligible){
     depths=vec4f(surfaceZ(p00,tag),surfaceZ(p10,tag),surfaceZ(p01,tag),surfaceZ(p11,tag));
-  }
+  }`}
   if(owns){
     let id=ids[tap];
     var packed=0u;
@@ -300,9 +355,14 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
   // Presentation can skip sharpening at reactive edges using this byte.
   textureStore(resolved,at,vec4f(c,f32(tag+select(0u,16u,reused)+select(0u,32u,moved)+select(0u,64u,partial&&tag==5u))/255.));
 }`
+}
+
+export const reconstructionWGSL = reconstructionSource()
 
 const mat = () => new Matrix4()
 export function reconstruction(device, images, pending, base, composite, hull, stone, timestampWrites) {
+  // An opt-in device trial. Keep ordinary play and saved presets unchanged.
+  const tiled = new URLSearchParams(globalThis.location?.search).get('resolveTiles') === '1'
   let surfaceMaterial = null
   const classify = (mesh) => {
     const m = mesh.material
@@ -377,11 +437,14 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     const rt = images.target(base)
     if (oldDepth === rt.stencil && groups.length) return
     if (groups.length) release(true)
-    pipeline ??= device.createComputePipeline({
-      label: 'Cove conservative temporal reconstruction',
-      layout: 'auto',
-      compute: { module: device.createShaderModule({ code: reconstructionWGSL }) },
-    })
+    if (!pipeline) {
+      const code = tiled ? reconstructionSource(true) : reconstructionWGSL
+      pipeline = device.createComputePipeline({
+        label: tiled ? 'Cove tiled temporal reconstruction' : 'Cove conservative temporal reconstruction',
+        layout: 'auto',
+        compute: { module: device.createShaderModule({ code }) },
+      })
+    }
     uniform ??= device.createBuffer({ size: data.byteLength, usage: B.UNIFORM | B.COPY_DST })
     const sea = images.target(composite)
     oldDepth = rt.stencil
@@ -435,6 +498,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     },
     get phases() { return phases() },
     get profile() { return profile },
+    get tiled() { return tiled },
     setProfile(value) {
       const next = value === 'linear' || value === 'advanced' ? value : 'classic'
       if (next === profile) return
@@ -590,7 +654,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
           leafEdges, edgeReuse,
           count,
           bytes: historyBytes(width, height, ow, oh),
-          profile, phases: phases(), jitter: [...jitter],
+          profile, tiled, phases: phases(), jitter: [...jitter],
         }
       } finally {
         buffer.destroy()

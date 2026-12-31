@@ -13,6 +13,9 @@ const paths = [
   ['palms', 'validation', [-.52, 2.38, -.53, .63], 14],
   ['backwash', 'validation', [-8.1, -4.3, 1.12, -.48], 8.5],
   ['waterfall', 'validation', [10.5, 20.8, -1.862, -.143], 9.5],
+  // Fixed close-up includes the eye elevation [x, y, z, yaw, pitch].
+  ['stone-foam', 'validation', [-4.655, .955, -.425, -.65, -.96], 12],
+  ['pool-pan', 'validation', [11.58, -.52, .16, -.82], 16.4],
 ]
 
 // A close view over very clear sand can produce almost exclusively bed
@@ -27,20 +30,21 @@ const waterPaths = [
 // This function runs only in an isolated local verification page. Render one
 // unjittered high-resolution frame and derive both sides of each pair on GPU.
 // Keep the replay history separate from the real Native AA pass.
-function install({ code, factor, candidate, score }) {
+function install({ code, factor, stride, candidates, score }) {
   const effect = anua.view.reconstruction
   if (!effect?.tracking || effect.profile !== 'advanced') throw Error('Expected Advanced + tracking')
   const { width, height } = anua.renderer.domElement
-  const w = width / factor, h = height / factor, stride = factor * 2
-  if (width % stride || height % stride) throw Error('Frame size must be divisible by ' + stride)
+  const w = width / factor, h = height / factor, iw = width / stride, ih = height / stride
+  if (![w, h, iw, ih].every(Number.isInteger))
+    throw Error('Frame size must be divisible by both ' + factor + ' and ' + stride)
   const begin = effect.begin, draw = effect.draw
   const buffers = []
   let resources, sample, previous = [0, 0], index = 0, frames = 0
   function setup(device) {
     const B = GPUBufferUsage, T = GPUTextureUsage
     const keep = obj => (buffers.push(obj), obj)
-    const texture = (format, divisor) => [0, 1].map(() => keep(device.createTexture({
-      size: [w / divisor, h / divisor], format, usage: T.STORAGE_BINDING | T.TEXTURE_BINDING,
+    const texture = (format, size) => [0, 1].map(() => keep(device.createTexture({
+      size, format, usage: T.STORAGE_BINDING | T.TEXTURE_BINDING,
     })).createView())
     const bytes = w * h * (score ? 12 : 16) * 4
     const pipeline = code => device.createComputePipeline({
@@ -50,20 +54,20 @@ function install({ code, factor, candidate, score }) {
     return {
       // Each resolver reads its own previous rounded output. Sharing the
       // baseline history here would conceal accumulating model errors.
-      paths: (score ? [code, candidate] : [code]).map(shader => ({
-        pipeline: pipeline(shader), colors: texture('rgba8unorm', 1), meta: texture('r32uint', 2),
+      paths: (score ? [code, ...candidates] : [code]).map(shader => ({
+        pipeline: pipeline(shader), colors: texture('rgba8unorm', [w, h]), meta: texture('r32uint', [iw, ih]),
       })),
       scorer: score && pipeline(score),
       uniform: buffer(76 * 4, B.UNIFORM | B.COPY_DST),
       records: buffer(bytes, B.STORAGE | B.COPY_SRC | B.COPY_DST),
-      read: buffer(bytes, B.MAP_READ | B.COPY_DST),
+      read: buffer(bytes * (candidates?.length || 1), B.MAP_READ | B.COPY_DST),
     }
   }
   function replay(device, encoder, data, bindings) {
     resources ??= setup(device)
     const { paths, scorer, uniform, records, read } = resources
     const f = data.slice()
-    const jitter = [sample.jitter[0] * 2 / w, sample.jitter[1] * 2 / h]
+    const jitter = [sample.jitter[0] / iw, sample.jitter[1] / ih]
     // Inverse of the jittered projection = inverse nominal * clip translation.
     for (let row = 0; row < 4; row++)
       f[12 + row] -= 2 * (f[row] * jitter[0] + f[4 + row] * jitter[1])
@@ -90,10 +94,15 @@ function install({ code, factor, candidate, score }) {
       if (!score) entries[11] = { binding: 11, resource: { buffer: records } }
       dispatch(pipeline, entries)
     }
-    if (score) dispatch(scorer, [
-      bindings[3].resource, paths[0].colors[index], paths[1].colors[index], { buffer: records },
-    ].map((resource, binding) => ({ binding, resource })))
-    encoder.copyBufferToBuffer(records, 0, read, 0, read.size)
+    // Reuse one scorer and read back all comparisons at once.
+    if (score) {
+      for (let n = 1; n < paths.length; n++) {
+        dispatch(scorer, [
+          bindings[3].resource, paths[0].colors[index], paths[n].colors[index], { buffer: records },
+        ].map((resource, binding) => ({ binding, resource })))
+        encoder.copyBufferToBuffer(records, 0, read, (n - 1) * records.size, records.size)
+      }
+    } else encoder.copyBufferToBuffer(records, 0, read, 0, records.size)
     index = 1 - index
     frames++
   }
@@ -101,16 +110,17 @@ function install({ code, factor, candidate, score }) {
     begin(camera, time, u, [0, 0])
     // Quantize displacement in the replay grid's pixels. Scaling after
     // encoding would overestimate slow-wind precision and reject fast waves.
-    u.trackFrame.value.x = w / 2
-    u.trackFrame.value.y = h / 2
+    u.trackFrame.value.x = iw
+    u.trackFrame.value.y = ih
   }
   effect.draw = (...args) => draw(...args, replay)
-  let previousErrors
-  function measure(data, reset) {
+  const histories = []
+  function measure(data, reset, n) {
     // Include rejected, uncovered and newly visible pixels on both sides.
     // Report the change in screen-space error between consecutive frames
     // separately. A cut has no predecessor.
-    if (reset) previousErrors = new Float32Array(w * h * 6)
+    if (reset) histories[n] = new Float32Array(w * h * 6)
+    const previousErrors = histories[n]
     const groups = {}
     for (let i = 0; i < data.length; i += 12) {
       const flag = Math.round(data[i + 3] * 255)
@@ -151,22 +161,41 @@ function install({ code, factor, candidate, score }) {
     }
     return groups
   }
+  function warmStone([x, y, z, yaw, pitch], hour) {
+    // Match the PC motion check. Build up the transported film before
+    // the cut without feeding any of the warm-up into either history.
+    const { player, view } = anua
+    player.reset()
+    view.reset()
+    Object.assign(player, { x, y, z, yaw, pitch, heading: yaw, third: false })
+    for (let j = 0; j < 57; j++) {
+      const time = 1.3 + j / 30
+      view.swash.update(time, hour, player)
+      view.water.step(time, player)
+    }
+  }
   window.historyPilot = {
-    async step({ pose, t, hour, grid, reset }) {
+    async step({ pose, t, hour, grid, reset, stone }) {
       if (reset) {
         frames = 0
+        if (stone) warmStone(pose, hour)
         effect.reset()
       }
       sample = grid
       const before = frames
-      anua.frame(...pose, t, hour)
+      // anua.frame would replace the fixed eye height with standing height.
+      if (stone) anua.view.render(anua.player, t, hour, null)
+      else anua.frame(...pose, t, hour)
       await anua.renderer.settle()
       if (frames !== before + 1) throw Error('Expected one resolver dispatch')
       const { read } = resources
       await read.mapAsync(GPUMapMode.READ)
       try {
         const data = new Float32Array(read.getMappedRange())
-        if (score) return measure(data, reset)
+        if (score) {
+          const length = w * h * 12
+          return candidates.map((_, n) => measure(data.subarray(n * length, (n + 1) * length), reset, n))
+        }
         const rows = []
         for (let i = 0; i < data.length; i += 16) {
           if (data[i + 9] > 0) rows.push(Array.from(data.subarray(i, i + 16)))
@@ -185,14 +214,30 @@ function install({ code, factor, candidate, score }) {
       delete window.historyPilot
     },
   }
-  return { width, height, input: [w / 2, h / 2], output: [w, h], samplesPerPixel: factor ** 2 }
+  return { width, height, input: [iw, ih], output: [w, h], samplesPerPixel: factor ** 2 }
 }
 
-export async function collectHistory(page, file, waterOnly = false, env = process.env, model = null) {
+export function replayGrid(env, evaluating) {
+  // Only the original half-scale replay is eligible to generate training rows.
+  // Use integer strides on the high-resolution draw to avoid interpolating
+  // depth, motion or classification at the two additional test scales.
+  const scale = env.HISTORY_SCALE || '50'
+  if (scale === '50') {
+    const factor = Number(env.HISTORY_GRID || 2)
+    if (![2, 4].includes(factor)) throw Error('Use 2x2 or 4x4 reference samples')
+    return { factor, stride: factor * 2 }
+  }
+  if (!evaluating || env.HISTORY_GRID) throw Error('Alternate scales require a model and a fixed reference grid')
+  if (scale === '67') return { factor: 2, stride: 3 }
+  if (scale === '75') return { factor: 3, stride: 4 }
+  throw Error('Use HISTORY_SCALE 50, 67 or 75')
+}
+
+export async function collectHistory(page, file, waterOnly = false, env = process.env, model = null, comparison = null) {
   const url = new URL(page.url())
   if (url.hostname !== '127.0.0.1' || !url.searchParams.has('verify'))
     throw Error('Offline verification page required')
-  const factor = Number(env.HISTORY_GRID || 2)
+  const { factor, stride } = replayGrid(env, !!model)
   const frames = Number(env.HISTORY_FRAMES || 5)
   if (!Number.isInteger(frames) || frames < 2 || frames > 100) throw Error('Use 2 to 100 frames')
   const runs = waterOnly ? waterPaths : paths
@@ -200,8 +245,10 @@ export async function collectHistory(page, file, waterOnly = false, env = proces
   if (selected?.some(name => !runs.some(([id]) => id === name)))
     throw Error('Choose HISTORY_PATHS from ' + runs.map(([id]) => id).join(','))
   if (env.HISTORY_MODEL && !model) throw Error('Use check-super-resolution.mjs for neural evaluation')
+  const models = comparison ? [model, comparison] : [model]
   const shaders = model ? {
-    code: replayShader(factor), candidate: replayShader(factor, neuralShader(model)), score: scoreShader(factor),
+    code: replayShader(factor, '', stride),
+    candidates: models.map(m => replayShader(factor, neuralShader(m), stride)), score: scoreShader(factor),
   } : { code: historyShader(factor) }
   if (model && selected && !runs.some(([name, split]) => selected.includes(name) && split === 'validation'))
     throw Error('Choose held-out paths for neural evaluation')
@@ -220,34 +267,42 @@ export async function collectHistory(page, file, waterOnly = false, env = proces
       mode.value = 'aa'
       mode.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    const sizes = await page.evaluate(install, { ...shaders, factor })
+    const sizes = await page.evaluate(install, { ...shaders, factor, stride })
     console.log(model ? 'Offline neural replay' : 'Offline training', sizes)
-    let t = waterOnly ? 9 : 6
+    let clock = waterOnly ? 9 : 6
     for (const [sequence, split, start, hour] of runs) {
       // Preserve the time assigned to each camera even in a targeted run.
       if ((selected && !selected.includes(sequence)) || (model && split !== 'validation')) {
-        for (let i = 0; i < frames; i++) t += .033
+        for (let i = 0; i < frames; i++) clock += .033
         continue
       }
       let count = 0
       const scores = []
+      const stone = sequence === 'stone-foam'
       for (let frame = 0; frame < frames; frame++) {
+        const t = stone ? 3.2 + frame / 20 : clock
         const pose = start.slice()
-        pose[0] += .009 * frame
-        pose[2] += .003 * frame
-        const grid = sampleGrid(frame, factor)
+        if (sequence === 'pool-pan') {
+          // Independent stationary view, followed by a slow turn.
+          pose[2] += .0015 * Math.max(0, frame - Math.floor(frames / 2))
+        } else if (!stone) {
+          pose[0] += .009 * frame
+          pose[2] += .003 * frame
+        }
+        const grid = sampleGrid(frame, factor, stride)
         const samples = await page.evaluate(args => window.historyPilot.step(args),
-          { pose, t, hour, grid, reset: frame === 0 })
+          { pose, t, hour, grid, reset: frame === 0, stone })
         if (model) scores.push(samples)
         else {
           await output.writeFile(JSON.stringify({ signature, sequence, split, frame, pose, t, hour, grid, sizes, samples }) + '\n')
           count += samples.length
         }
-        t += .033
+        clock += .033
       }
       if (model) {
-        const report = summarizeScores(scores, sizes.output)
-        await output.writeFile(JSON.stringify({ signature, sequence, sizes, frames, report }) + '\n')
+        const [report, control] = models.map((_, i) => summarizeScores(scores.map(s => s[i]), sizes.output))
+        await output.writeFile(JSON.stringify({ signature, sequence, sizes, frames, model: model.version, report,
+          controlModel: comparison?.version, control }) + '\n')
         console.log('Neural replay', sequence, JSON.stringify(report.all))
       } else console.log('History samples', sequence, split, count)
     }

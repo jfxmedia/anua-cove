@@ -30,6 +30,14 @@ At reduced temporal scales, sand, terrain, bark and rock pigment use up to half 
 
 Each browser remembers the mode, reconstruction profile, sharpness and tracking preference. A saved mode must agree with the saved render resolution. Choose **Custom** to reveal **Scene scale** and the phone shortcuts **Smooth** and **Max Auto**. These use regular rendering. Custom keeps the current input percentage when leaving Automatic. Changing the reconstruction profile, tracking policy, scale or sampling layout discards previous samples. Old manual percentages alone never opt into temporal rendering.
 
+## Shared samples trial
+
+On either the beach or PC entry, append `?resolveTiles=1`, choose **Balanced** under Super resolution and check for **Shared samples** under Reconstruction. Remove the query to return to the ordinary shader. The trial is per visit. It preserves the selected preset, tracking, sharpening, water and effect sizes. Native and Custom do not run the temporal pass.
+
+Each 8×8 workgroup loads its overlapping input footprint once, including a border. It shares full-precision color, surface code and depth in 2,400 bytes of workgroup memory. Every lane reaches the barrier, including lanes beyond the edge of the output. The history tests and output formats are unchanged. This is similar to [AMD's shared tiles for image filtering](https://gpuopen.com/manuals/fidelityfx_sdk/techniques/blur/). Synchronization, occupancy and texture caches can offset fewer fetch instructions. Compare the same B walk with and without the query at a fixed preset on each target device. Check the local benchmark's `renderPath.resolveTiles` and reconstruction GPU time separately from full frame time.
+
+With the loopback build running, `node tools/check-tiled-resolution.mjs` compares both GPU outputs and metadata across modes, sizes and jitter phases. Its phone-sized source loads are analytical estimates. Use `RESOLVE_TILES=1` with the normal super-resolution or WebGPU browser check to run the tiled shader on the island.
+
 ## Matched trials
 
 Explicit sampling studies hide the new controls and leave tracking and user sharpening off for that visit. Compare these links with each other at the same render scale, effects and reflections. Compare Native separately.
@@ -114,6 +122,12 @@ The first run trains on shoreline, understory and shallows and holds out exposed
 
 Compare per-channel mean absolute and squared errors against Advanced by surface group. These metrics cover eligible samples before output rounding and use the baseline's previous frames. They cannot establish stability over a full sequence driven by the model, visual quality or device performance. A checkpoint stays offline pending those tests.
 
+### Compact fit
+
+To fit a second model to the same data, run `node tools/train-history.mjs captures/combined.ndjson captures/compact.json --compact`. The original 97-parameter fit remains the default. Both models predict a bounded change in history weight. The compact fit packs four hidden units into one vector and uses clamped activations, with 49 parameters total. It minimizes a smooth absolute color error plus a quadratic penalty. It uses the color difference remaining after clipping in place of the constant training scale.
+
+The compact model keeps the normal weight for drifting foam, which lacks training coverage. On static terrain it fades in only the learned correction as jitter-compensated motion rises from 1/32 to 1/4 input pixel. This keeps ordinary accumulation available when the camera stops. The same fade applies during fitting, CPU evaluation and WebGPU inference.
+
 ## Test a private checkpoint
 
 Run the following against the same loopback build. Give each score file a fresh name. With `HISTORY_MODEL`, the verifier runs a numerical comparison in place of the menu checks. Set `PC=1` to use the PC entry. Use one output at a time when filtering by `HISTORY_PATHS`.
@@ -130,4 +144,14 @@ Compare `mae` and `mse` with `temporalMae`, the mean absolute change in signed e
 
 For interactive testing, use a trusted local checkout with the candidate under ignored `captures/` or outside the project. Run `node tools/serve-neural.mjs captures/candidate.json`. Open `http://127.0.0.1:5175/?neural=1` or `/pc/?neural=1` on that server. Choose a temporal mode and **Advanced · Local neural trial**. Omit the query to compare with ordinary Advanced. Classic and Linear Light keep their usual math. The dev server includes the compiled coefficients in its JavaScript, so keep it private and stop it after use. The production build never loads the trial plugin. The experiment has no extra gameplay passes, readbacks or training requests.
 
-The scene review through #304 leaves open coverage for drifting class 8 foam, waterfall spray, thin frond edges and birds in flight. A waterfall view can contain mostly foliage and static bed. Count actual eligible moving-water pixels separately. Collect longer sequences and test real preset scales before considering a release. The offline input always uses half the output width and height. Any public model needs a separate review and sustained timings on both target devices.
+For a matched comparison set `HISTORY_MODEL=captures/compact.json` and `HISTORY_COMPARE=captures/candidate.json`. They run alongside Advanced on the same scene draw with independent histories. Each output record contains the primary `report` and the optional `control` compared against the same Advanced reference. The CLI reports the primary scores. For each additional scale use fresh output paths.
+
+| `HISTORY_SCALE` | Input / output per axis | Reference samples per pixel |
+| --- | --- | --- |
+| 50 (default) | 1/2 | 2×2 or 4×4 |
+| 67 | 2/3 | 2×2 |
+| 75 | 3/4 | 3×3 |
+
+Only 50 generates training rows. Leave `HISTORY_GRID` unset at the two evaluation-only scales. Each uses an integer sampling stride and the Advanced jitter period for that ratio. Compare models within a run because the reference sizes differ. The 2/3 replay approximates Balanced. It cannot reproduce the actual device's rounding, derivatives or mip selection.
+
+The review through #310 added a warmed, fixed-height retreat (`stone-foam`) and a separate stationary view followed by a slow turn (`pool-pan`). The retreat informed the motion fade, so treat it as a regression case. To check scarce class 8 samples, use `PC=1 HISTORY_DENSE=1 HISTORY_SCALE=67 HISTORY_PATHS=stone-foam` with a model and only the land output. Inspect foam pixels and reuse separately. A waterfall view can also contain mostly foliage and static bed. Keep waterfall spray reactive. Gaps remain for foam training, moving birds, thin leaf edges, longer motion sequences and sustained hardware timings. Any public model needs a separate review.

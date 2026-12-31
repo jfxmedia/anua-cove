@@ -48,6 +48,42 @@ test('a serialized neural blend learns opposite trust for foliage and water with
   assert.throws(() => evaluateHistory({ ...model, weights: [] }, held), /Invalid history model/)
 })
 
+test('compact fit learns without scale or target leakage and leaves exposed film alone', () => {
+  const training = Array.from({ length: 512 }, (_, i) => sample(5 + i % 2))
+  const model = trainHistory(training, 'cove-history-v2')
+  assert.equal(model.weights.length, 49)
+  assert.deepEqual(model, trainHistory([...training, sample(8)], model.version))
+  const scores = evaluateHistory(model, [sample(5), sample(6), sample(8)])
+  assert(scores.water.mae < scores.water.baselineMae)
+  assert(scores.foliage.mae < scores.foliage.baselineMae)
+  assert.equal(scores.foam.mae, scores.foam.baselineMae)
+  for (const w of [0, .03, .23, .5, .8, 1]) {
+    const s = sample(6, w), weight = predict(model, s)
+    assert(weight >= w*w - 1e-10 && weight <= w*(2-w) + 1e-10)
+    s.fill(.99, 6, 9)
+    s[13] = 1
+    assert.equal(predict(model, s), weight)
+    assert.equal(predict(model, sample(8, w)), w)
+    assert.equal(predict(model, sample(4, w)), 0)
+  }
+  assert.throws(() => trainHistory([sample(8)], model.version), /eligible/)
+  assert.throws(() => trainHistory(training, 'other'), /model/)
+})
+
+test('only the learned terrain residual fades near a stationary viewpoint', () => {
+  const bias = { version: 'cove-history-v2', weights: [...Array(48).fill(0), 1] }
+  const s = sample(1)
+  for (const [travel, target] of [[0, .5], [.03125, .5], [.140625, .625], [.25, .75], [1, .75]]) {
+    s[11] = travel
+    s[14] = 1
+    assert.equal(predict(bias, s), target)
+    for (const tag of [2, 3, 5, 6, 7]) {
+      s[14] = tag
+      assert.equal(predict(bias, s), .75)
+    }
+  }
+})
+
 test('capture versions cannot mix and evaluation can use held-out paths alone', async () => {
   const training = frame('a', 'train', [sample(1)])
   const held = frame('b', 'validation', [sample(6)])
