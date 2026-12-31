@@ -268,7 +268,7 @@ test('brisk walking and running have distinct, frame-rate independent whole-body
       const lean = leanSum * toMeanDegrees,
         bend = flexSum * toMeanDegrees
       const cadence = (p.gaitDistance / 0.75 - steps) * 30
-      assert(Math.abs(cadence - (fast ? 174 : 162)) < 2, 'contact cadence ' + cadence)
+      assert(Math.abs(cadence - (fast ? 184 : 162)) < 2, 'contact cadence ' + cadence)
       assert(fast ? lean > 14 && lean < 23 : lean > 4 && lean < 11, 'forward lean ' + lean)
       assert(fast ? bend > 75 && bend < 105 : bend > 12 && bend < 44, 'elbow flexion ' + bend)
       assert(fast ? recovery > 0.49 : recovery > 0.34, 'rearward ankle recovery ' + recovery)

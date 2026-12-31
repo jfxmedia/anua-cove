@@ -75,7 +75,6 @@ test('the exposed base can begin on a boulder above the buried root', () => {
   assert(p.jump(0))
   assert.equal(p.climb?.stem, o.stem)
   p.move(idle, 2, 2)
-  assert(!p.jump(2))
   p.move(down, 0.52, 2.52)
   assert(!p.climb && p.support === rock)
   assert.equal(standingHeight(p), y)
@@ -145,7 +144,7 @@ function straightTree() {
   return o
 }
 
-test('Jump only grabs, neutral holds anywhere and vertical input drives both ways', () => {
+test('the first Jump only grabs, neutral holds anywhere and vertical input drives both ways', () => {
   for (const hz of [30, 60, 144]) {
     const o = straightTree(), p = approach(o)
     const { x, z } = p
@@ -162,7 +161,6 @@ test('Jump only grabs, neutral holds anywhere and vertical input drives both way
     function hold() {
       const pose = () => [p.x, p.y, p.z, p.yaw, p.heading, r.time, r.orbit]
       const stop = pose()
-      assert(!p.jump(time))
       move(idle, 3)
       move({ forward: -0.09, side: 0.08 }, 0.6)
       assert.equal(p.climb, r)
@@ -291,4 +289,105 @@ test('a blocked dismount keeps the grip until the player turns to clear ground',
   assert(p.climb && p.y === stopped)
   p.move(down, 0.4, 6.6)
   assert(!p.climb && !p.airborne)
+})
+
+test('a second Jump plants the feet, lets go and launches away from the current side', () => {
+  for (const [index, o] of env.colliders.entries()) {
+    const hz = [30, 60, 144][index]
+    const p = approach(o, index === 1 ? Math.PI : 0)
+    const u = { soles: { value: new T.Vector4() }, focus: { value: new T.Vector4() } }
+    const rig = traveler(new T.Scene(), { material: () => new T.MeshBasicMaterial() }, { traveler: model }, u)
+    const point = name => rig.actor.getObjectByName(name).getWorldPosition(new T.Vector3())
+    const camera = new T.PerspectiveCamera(64, 16 / 9, 0.035, 425)
+    const follow = followCamera(camera, u)
+    assert(p.jump(0))
+    const r = p.climb
+    p.move(up, 0.68 + r.period * 0.61, 2)
+    p.move({ forward: 0, side: 1 }, 1.02, 3.02)
+    // The camera can even be looking away from the tree on takeoff.
+    p.yaw += Math.PI * 0.73
+    const { x, y, z, yaw } = p
+    const bark = trunkAt(o.stem, r.pelvis.y)
+    const out = new T.Vector2(x - bark.x, z - bark.z).normalize()
+    rig.update(p, 3.02, true)
+    follow.update(p, 3.02)
+    const eye = camera.position.clone()
+    assert(p.jump(3.02))
+    assert(!p.jump(3.02))
+    const pins = []
+    let low = y, legs = 0, frames = 0
+    for (let i = 1; i <= hz && p.climb; i++) {
+      const time = 3.02 + i / hz
+      p.move(up, 1 / hz, time)
+      rig.update(p, time, true)
+      follow.update(p, time)
+      low = Math.min(low, p.y)
+      assert(camera.position.distanceTo(eye) * hz < 6.2)
+      eye.copy(camera.position)
+      if (!p.climb || r.push.age < 0.14) continue
+      for (const [k, side] of ['L', 'R'].entries()) {
+        const ankle = point('Foot' + side)
+        pins[k] ??= ankle
+        assert(ankle.distanceTo(pins[k]) < 0.003)
+        const gap = Math.hypot(ankle.x - trunkAt(o.stem, ankle.y).x, ankle.z - trunkAt(o.stem, ankle.y).z)
+        assert(gap < trunkAt(o.stem, ankle.y).r + 0.12)
+      }
+      const reach = point('ThighL').distanceTo(point('FootL'))
+      if (!frames++) legs = reach
+      if (r.push.age > 0.29) {
+        assert(reach > legs + 0.16)
+        assert(r.limbs[0].open > 0.8 && r.limbs[1].open > 0.8)
+      }
+    }
+    assert(frames >= 4 && low < y - 0.045)
+    assert(!p.climb && p.airborne && p.kickStem === o.stem)
+    assert(p.vy > 2 && p.vx * out.x + p.vz * out.y > 3)
+    assert(p.jumps === 1 && !p.jump(3.4))
+    assert.equal(p.yaw, yaw)
+    p.move(idle, 0.21, 3.57)
+    assert(p.vy < 0.5 && p.y > y + 0.3)
+    assert((p.x - x) * out.x + (p.z - z) * out.y > 0.8)
+    p.move(idle, 2.5, 6.07)
+    assert(!p.climb && !p.airborne && !p.kickStem && p.lift === 0)
+    assert(Math.abs(p.y - standingHeight(p) - 1.62) < 0.015)
+  }
+})
+
+test('an obstructed push keeps the grip and the player can move around to jump', () => {
+  const o = straightTree(), p = approach(o)
+  assert(p.jump(0))
+  p.move(idle, 1, 1)
+  const block = trunk(o.x, o.z + 1.15, 0, 0, 0.14, o.top, 'tree')
+  p.colliders = [o, block]
+  assert(!p.jump(1) && p.climb.pushBlocked)
+  assert(!p.jumps && !p.airborne)
+  p.move({ forward: 0, side: -1 }, 1.5, 2.5)
+  assert(p.jump(2.5) && !p.climb.pushBlocked)
+  p.move(up, 0.7, 3.2)
+  assert(p.airborne && p.vx < -2 && !p.climb)
+  p.reset()
+  assert(!p.kickStem && !p.airborne && !p.climb)
+})
+
+test('pushing from the crown drops onto a rock or into deep water without another grab', () => {
+  for (const water of [false, true]) {
+    const o = straightTree(), p = approach(o)
+    assert(p.jump(0))
+    p.move(up, p.climb.duration + 0.2, 14)
+    assert(p.climb.atTop)
+    const rock = trunk(o.x, o.z + 3.3, 0, 0, 1.6, o.stem.bottom + 1, 'rock')
+    rock.shape = { height: (x, z) => Math.hypot(x - rock.x, z - rock.z) < 1.6 ? rock.top : -Infinity }
+    const splashes = []
+    if (water) {
+      p.surface = () => o.stem.bottom + 2.35
+      p.impact = (...args) => splashes.push(args)
+    } else p.colliders = [o, rock]
+    assert(p.jump(14))
+    p.move(idle, 0.38, 14.38)
+    assert(p.airborne && p.lift > 1.8 && p.kickStem === o.stem)
+    for (let i = 1; i < 180 && p.airborne; i++) p.move(idle, 1 / 90, 14.38 + i / 90)
+    assert(!p.airborne && !p.kickStem && !p.climb && p.jumps === 1)
+    if (water) assert(p.swimming && splashes.length === 1)
+    else assert(p.support === rock && standingHeight(p) === rock.top && p.landingSpeed > 4)
+  }
 })

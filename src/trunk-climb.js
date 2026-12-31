@@ -9,6 +9,9 @@ const { sin, cos, hypot, atan2 } = Math
 const up = new Vector3(0, 1, 0)
 const hop = 0.68
 const sideStep = Math.PI / 8
+const loadTime = 0.13, driveTime = 0.19, toeOff = loadTime + driveTime
+const kickSpeed = 3.2, kickRise = 2.4
+const dip = 0.093, draw = 0.027
 const mix = (a, b, t) => a + (b - a) * t
 const pulse = (t) => 16 * t * t * (1 - t) * (1 - t)
 
@@ -60,11 +63,11 @@ function path(stem, aim) {
   return { length, frame, section, place }
 }
 
-function clear(p, stem, pos, floor) {
+function clear(p, stem, pos, floor, pad = 0.18) {
   if (land(pos.x, pos.z) > floor + 0.28) return false
   for (const o of nearby(p.colliders, pos.x, pos.z)) {
     if (o.stem === stem || o.top <= floor || o.bottom > floor + 1.68) continue
-    if (!onFootprint(o, pos.x, pos.z, 0.18)) continue
+    if (!onFootprint(o, pos.x, pos.z, pad)) continue
     if (!o.shape || o.shape.height(pos.x, pos.z) > floor + 0.14) return false
   }
   return true
@@ -144,10 +147,72 @@ export function catchTrunk(p) {
   return true
 }
 
+// Plant both feet before the push, including when Jump interrupts a
+// shimmy. Aim away from this section of bark, independent of the camera.
+export function pushTrunk(p) {
+  const r = p.climb
+  if (r.time < hop || r.push) return false
+  const bark = trunkAt(r.stem, r.pelvis.y)
+  const normal = new Vector3(p.x - bark.x, 0, p.z - bark.z).normalize()
+  // Check the drive and the first part of flight. After that the regular
+  // airborne contact solver handles the descent onto terrain or water.
+  const probe = new Vector3()
+  for (let i = 1; i <= 8; i++) {
+    const d = i * 0.12
+    probe.copy(r.pelvis).addScaledVector(normal, d)
+    const feet = probe.y - 0.92 + Math.min(0.39, d * kickRise / kickSpeed)
+    if (!clear(p, r.stem, probe, feet, 0.255) || walkingSurface(probe.x, probe.z) > feet) {
+      r.pushBlocked = true
+      return false
+    }
+  }
+  // Predict each hip at toe-off. Replant under the bent knee while the
+  // arms carry the load, leaving a little flex in the 87 cm leg at release.
+  const hip = new Vector3()
+  const gather = r.limbs.slice(2).map((foot, i) => {
+    const s = i ? 1 : -1
+    hip.set(s * 0.111, kickRise * driveTime * 0.5 - dip, 0).applyAxisAngle(up, p.heading)
+    hip.add(r.pelvis).addScaledVector(normal, kickSpeed * driveTime * 0.5 - draw)
+    let shift = 0
+    for (let j = 0; j < 3; j++) {
+      r.wood.section(foot.level + shift, r.orbit + foot.turn)
+      r.wood.place(probe, s * foot.angle, 0.082)
+      shift = clamp(shift + 1.4 * (hip.distanceTo(probe) - 0.815), -0.12, 0.34)
+    }
+    return shift
+  })
+  r.pushBlocked = r.noFooting = false
+  r.push = { age: 0, normal, gather }
+  p.jumps++
+  return true
+}
+
+function release(p, r, remaining) {
+  p.kickStem = r.stem
+  p.climb = p.support = p.departed = null
+  p.airborne = true
+  p.jumpSource = r.support
+  p.missedGrips.clear()
+  p.vx = r.push.normal.x * kickSpeed
+  p.vz = r.push.normal.z * kickSpeed
+  // The first free part of a substep can be a fraction of a frame.
+  const rise = remaining * (kickRise - 4.905 * remaining)
+  p.x += p.vx * remaining
+  p.z += p.vz * remaining
+  p.y += rise
+  p.lift = r.pelvis.y + rise - 0.92 - standingHeight(p)
+  p.launchSpeed = kickRise
+  p.vy = kickRise - remaining * 9.81
+  p.pushTime = toeOff
+  p.approach = 0
+  p.lead = p.step % 2 ? -1 : 1
+  p.gaitDistance = p.step * 0.75 + 0.35
+}
+
 // Crouch, spring up, close the arms first, then absorb the load with
 // both feet pinching the bark. Each subsequent stroke starts compressed.
 function sample(p, r) {
-  const { wood, pelvis, launch, time, stride, orbit } = r
+  const { wood, pelvis, launch, time, stride, orbit, push } = r
   const cycle = clamp((time - hop) / r.period, 0, r.steps)
   const step = Math.min(r.steps - 1, Math.floor(cycle))
   const t = cycle - step
@@ -171,21 +236,39 @@ function sample(p, r) {
   pelvis.z = mix(launch.z, pelvis.z, close)
   pelvis.y = mix(launch.y - 0.117 * load, pelvis.y, spring) +
     0.063 * pulse(clamp((time - 0.24) / 0.41))
+  const age = push?.age ?? 0
+  const crouch = smooth(0, loadTime, age)
+  const extend = clamp((age - loadTime) / driveTime)
+  const upright = smooth(0.111, toeOff, age)
+  if (push) {
+    // Integral of smoothstep velocity. At toe-off both derivatives
+    // match the velocity handed to the ballistic solver.
+    const impulse = driveTime * extend ** 3 * (1 - 0.5 * extend)
+    pelvis.addScaledVector(push.normal, kickSpeed * impulse - draw * crouch)
+    pelvis.y += kickRise * impulse - dip * crouch
+  }
   const turn = atan2(sin(r.aim - r.heading), cos(r.aim - r.heading))
   p.heading = r.heading + turn * smooth(0, 0.29, time) + orbit
   r.inverse.setFromAxisAngle(up, -r.aim - orbit).multiply(wood.frame)
-  r.tilt.identity().slerp(r.inverse, close)
+  r.tilt.identity().slerp(r.inverse, close * (1 - upright))
   r.yaw.setFromAxisAngle(up, p.heading)
   r.inverse.multiplyQuaternions(r.yaw, r.tilt)
   // Follow the trunk's incline at eye level, with a small peek past the
   // right shoulder. Leave orbit input independent of the loaded grips.
-  r.eye.set(0.123 * close, 0.7 - close * (0.042 + 0.036 * tuck), 0).applyQuaternion(r.inverse)
+  const peek = close * (1 - smooth(0.03, toeOff, age))
+  r.eye.set(0.123 * peek, 0.7 - peek * (0.042 + 0.036 * tuck), 0).applyQuaternion(r.inverse)
   r.inverse.invert()
   r.body[1] = pelvis.y - r.base
   r.lean = 0.138 + 0.085 * tuck - 0.056 * pulse(drive) + 0.009 * sin(2.56 * r.age)
   r.twist = 0.104 * shift + 0.074 * balance
   r.bank = 0.059 * lead * (pulse(drive) - tuck) - 0.046 * balance
   r.look = 0.19 + 0.12 * pulse(drive) - 0.13 * tuck
+  if (push) {
+    r.lean = mix(r.lean - 0.045 * crouch, -0.087, upright)
+    r.twist *= 1 - upright
+    r.bank *= 1 - upright
+    r.look = mix(r.look, -0.13, crouch)
+  }
   p.x = pelvis.x
   p.z = pelvis.z
   p.y = pelvis.y + r.eye.y + (1 - load) * (r.startY - launch.y - 0.7)
@@ -199,14 +282,17 @@ function sample(p, r) {
     const first = (s > 0) === arm
     const across = smooth(first ? 0 : 0.51, first ? 0.49 : 1, phase)
     const planted = (index + across) * sideStep
-    const open = Math.max(pulse(reach) * r.lifting, pulse(across) * r.circling)
-    const level = seat + (arm ? 0.538 + s * 0.034 : -0.329 + s * 0.014) + stride * reach
+    const gather = push && !arm ? push.gather[i - 2] : 0
+    const open = Math.max(pulse(reach) * r.lifting, pulse(across) * r.circling,
+      smooth(0.015, 0.21, Math.abs(gather)) * pulse(crouch) * 0.56)
+    const level = seat + (arm ? 0.538 + s * 0.034 : -0.329 + s * 0.014) + stride * reach + gather * crouch
     const girth = wood.section(level, planted)
     // Broad stems need a shorter wrap. On narrow stems the wrists pass
     // the centre line and the fingers curl around the far side.
     const angle = arm ? 1.78 - 0.71 * smooth(0.16, 0.35, girth) : 0.95 - 0.13 * smooth(0.2, 0.4, girth)
     wood.place(limb.target, s * angle, (arm ? 0.039 : 0.082) + open * (arm ? 0.067 : 0.091))
     if (!arm) {
+      limb.level = level
       limb.pin = smooth(0.177 + late * 0.018, 0.51 + late * 0.018, time)
       limb.target.lerp(limb.sole, 1 - limb.pin)
     }
@@ -214,6 +300,17 @@ function sample(p, r) {
     limb.open = open
     limb.angle = angle
     limb.turn = planted - orbit
+    if (push && arm) {
+      // Let the hands unroll around the outside before the heels leave.
+      const free = smooth(0.115 + late * 0.018, 0.30 + late * 0.018, age)
+      const v = limb.target
+      v.set(mix(v.x, s * 0.48, free) + s * 0.065 * pulse(free),
+        mix(v.y, 0.41, free), mix(v.z, -0.36, free))
+      limb.open = mix(open, 0.94, free)
+      limb.angle = mix(angle, 1.3, free)
+    } else if (push) {
+      limb.open += 0.37 * smooth(0.255, toeOff, age)
+    }
     limb.weight = arm
       ? smooth(0.019 + late * 0.039, 0.392 + late * 0.039, time)
       : smooth(0, 0.09, time)
@@ -270,7 +367,9 @@ export function advanceTrunk(p, dt, forward, side, level) {
   const mounting = clamp(hop - r.age, 0, dt)
   if (mounting > 0) r.time = Math.min(hop, r.age + dt)
   r.age += dt
-  if (dt > mounting) {
+  if (r.push) {
+    r.push.age += dt
+  } else if (dt > mounting) {
     const vertical = axis(forward), lateral = axis(side)
     const delta = (dt - mounting) / Math.max(1, hypot(vertical, lateral))
     const attached = r.time >= hop
@@ -305,7 +404,9 @@ export function advanceTrunk(p, dt, forward, side, level) {
   p.stride *= Math.exp(-14 * dt)
   p.running *= Math.exp(-14 * dt)
   p.swimBlend *= Math.exp(-17 * dt)
-  if (r.time === 0) {
+  if (r.push?.age >= toeOff) {
+    release(p, r, r.push.age - toeOff)
+  } else if (r.time === 0) {
     p.support = r.landing
     p.supportY = r.launch.y - 0.92
     p.departed = null

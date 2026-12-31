@@ -71,7 +71,9 @@ export function controls(canvas, player, actions, display) {
   let running = false,
     runner = null,
     previousMode
-  const runMode = () => player.climb ? 'climb' : player.diving ? 'dive' : player.swimming ? 'swim' : 'land'
+  // A speed vault is part of the running stride. Keep the touch toggle.
+  const runMode = () => player.climb && player.climb.kind !== 'vault'
+    ? 'climb' : player.diving ? 'dive' : player.swimming ? 'swim' : 'land'
   function stopRun() {
     running = false
     runner = null

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { BoxGeometry, ConeGeometry } from 'three'
 import { land } from '../src/coast.js'
 import { indexObstacles } from '../src/collisions.js'
-import { Walker } from '../src/physics.js'
+import { Walker, RUN_SPEED } from '../src/physics.js'
 import { contactOffset, standingHeight, stepHeight, STEP_HEIGHT } from '../src/rock-floor.js'
 import { rockShape } from '../src/rock-shape.js'
 
@@ -45,7 +45,7 @@ test('walking and running onto a low solid and off its far edge preserve gait wi
       for (let i = 1; i <= 3 * hz && p.x < 1.6; i++) {
         const prev = p.x
         p.move({ forward: 1, side: 0, fast }, 1 / hz, i / hz)
-        assert(p.x > prev && p.x - prev < 3.6 / hz)
+        assert(p.x > prev && p.x - prev <= RUN_SPEED / hz + 1e-8)
         assert(!p.climb && !p.airborne && !p.launchIn && !p.jumps && !p.lift)
         if (p.support) {
           assert.equal(p.support, box)

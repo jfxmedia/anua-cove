@@ -871,7 +871,7 @@ async function main() {
     if (player.climb?.noFooting && !noFooting) note('Move around the trunk to find a place to step off')
     noFooting = !!player.climb?.noFooting
     const action = player.climb
-      ? 'Climb'
+      ? player.climb.stem && !player.climb.push ? 'Jump off' : 'Climb'
       : player.swimming
         ? player.diving
           ? 'Surface'
@@ -879,7 +879,7 @@ async function main() {
         : 'Jump'
     if (action !== lastAction) {
       const button = $('jump')
-      button.hidden = !!player.climb
+      button.hidden = action === 'Climb'
       button.setAttribute('aria-label', action)
       button.querySelector('use').setAttribute('href', action === 'Dive' ? '#diveIcon' : '#jumpIcon')
       $('drop').hidden = player.diving || !!player.climb
@@ -892,9 +892,9 @@ async function main() {
     view.swash.creek.flush()
     view.swash.basins?.flush()
     if (player.jump(time)) {
-      if (player.climb?.stem) note('Move up, down or around the trunk. Release to hold.')
+      if (player.climb?.stem && !player.climb.push) note('Move to climb or circle. Release to hold. Jump to push off.')
       swimControls()
-    }
+    } else if (player.climb?.pushBlocked) note('Move around the trunk for room to jump')
   }
   function pause() {
     if (!ready || benchmark || body.classList.contains('menu')) return

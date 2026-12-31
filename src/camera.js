@@ -14,7 +14,7 @@ export function clearance(start, end, colliders, time, surface = tide, swim = fa
   const cushion = falling ? 0.2 + 1.69 * smooth(0.4, 2.7, -player.vy) : 0.2
   let safe = 1
   const count = Math.ceil(start.distanceTo(end) / 0.054)
-  const stem = player?.climb?.stem
+  const stem = player?.climb?.stem || player?.kickStem
   const bark = stem && {}
   for (let i = 1; i <= count; i++) {
     const t = i / count
