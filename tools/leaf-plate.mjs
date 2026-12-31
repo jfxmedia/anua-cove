@@ -3,7 +3,7 @@
 import sharp from 'sharp'
 import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { sourceMap } from './leaf-materials.mjs'
+import { packLeaf, sourceMap } from './leaf-materials.mjs'
 import { clamp } from '../src/coast.js'
 const { hypot, round } = Math
 export function plate(side) {
@@ -39,11 +39,19 @@ export function plate(side) {
     norm[i + 3] = 64 + 10 * round(18 * clamp(through))
   }
   async function save(name) {
-    if (dir) return writeFile(join(dir, name + '.f32'), frame)
+    if (dir) {
+      await writeFile(join(dir, name + '.f32'), frame)
+      if (name !== 'frond' && name !== 'parlor') return
+      // Newly drawn palms use a larger grid than the archived base plates.
+      // Register scans on uncompressed pixels and keep the source normal.
+      await writeFile(join(dir, name + '.rgba'), color)
+      await writeFile(join(dir, name + '-n.rgba'), packLeaf(name, side, side, color, norm, true))
+    }
     for (const [suffix, pixels] of [
       ['', color],
       ['-n', norm],
     ]) {
+      if (dir && !suffix) continue
       await sharp(Buffer.from(pixels), { raw: { width: side, height: side, channels: 4 } })
         .webp({ quality: 91, alphaQuality: 96, effort: 5 })
         .toFile(sourceMap(name + suffix))

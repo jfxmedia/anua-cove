@@ -1,8 +1,21 @@
 // Cocos nucifera. One material / draw per spatial cell, even for the fruit
 // and the hanging pinnae. Atlas coordinates match tools/palm-maps.mjs.
-import { rng } from './coast.js'
+import { rng, smooth } from './coast.js'
 const { sin, cos, PI, abs, max, floor } = Math
 const turn = 2.399963
+// Keep the bare petiole in step with the atlas and bird flight surfaces.
+export const petiole = 0.17, pinnaEnd = 0.984
+// Fraction along a pinna and side of the midvein. Share the root and tip.
+const pinnaShape = [[0, 0], [0.17, -1], [0.17, 1], [0.63, -1], [0.63, 1], [1, 0]]
+export const pinnaVertices = pinnaShape.length
+
+// The two ranks of pinnae turn with the rachis over its distal half.
+// Preserve a slight asymmetric roll near the stiffer petiole.
+function ribRoll(t, twist, bearing) {
+  const tip = twist < 0 ? -1.47 : 1.47
+  const base = twist * (0.18 + 0.84 * t) + 0.12 * sin(8 * t + bearing)
+  return base + (tip - base) * smooth(0.45, 1, t)
+}
 
 // Stitch two adjacent rows. End points stay distinct at the tapered tips.
 function point(g, x, y, z, u, v, color, gain, bend, row = 0) {
@@ -50,14 +63,18 @@ export function ribRadius(t) {
   return 0.004 + 0.032 * (1 - t) ** 1.35
 }
 
-export function coconut(g, x, y, z, R, near, compact, rand, exposed, onFrond) {
+export function coconut(g, x, y, z, R, near, compact, survey, exposed, onFrond) {
   const count = near ? 23 : compact ? 11 : 16,
-    offset = rand() * 2 * PI
-  // A separate stream for sub-leaf detail keeps the planting survey stable.
+    offset = survey() * 2 * PI
+  // Keep the original survey draws and foreground composition. The larger
+  // outer palms retain more live fronds between spear and skirt. Fill that
+  // gap from a separate seed so no trunk, perch seed or later tree moves.
   const detail = rng(Math.round(offset * 1e7))
+  const extra = near || compact ? 0 : 4 + Math.round(8 * smooth(2.4, 4.6, R))
   const close = near || exposed
-  for (let i = 0; i < count; i++) {
-    const f = i / (count - 1),
+  for (let i = 0; i < count + extra; i++) {
+    const rand = i < count ? survey : detail
+    const f = i < count ? i / (count - 1) : 0.07 + 0.82 * (i - count + 0.5) / extra,
       a = offset + i * turn + rand() * 0.39,
       A = cos(a),
       B = sin(a)
@@ -102,12 +119,15 @@ export function coconut(g, x, y, z, R, near, compact, rand, exposed, onFrond) {
           shade = (0.58 + 0.43 * t + 0.115 * rand()) * (1 - 0.13 * f)
         if (individual) continue
         const [d, h, s] = rib[j]
-        const roll = twist * (0.18 + 0.84 * t) + 0.12 * sin(8 * t + a)
+        const roll = ribRoll(t, twist, a)
+        const tilt = pitch - drop * t ** 1.11
+        const lateral = width * v * (1 - 0.21 * t)
+        const lift = lateral * sin(roll)
         const edge = abs(v) ** 1.58 * (0.18 + 0.64 * t + 0.12 * sin(16 * t + a + v))
         emit(
-          d + v * v * 0.038 * t,
-          h + width * (v * roll - edge),
-          s + width * v * (1 - 0.21 * t),
+          d + v * v * 0.038 * t - lift * sin(tilt),
+          h + lift * cos(tilt) - width * edge,
+          s + lateral * cos(roll),
           (panel + 0.5 + 0.496 * v) * 0.375,
           0.001 + 0.998 * t,
           shade,
@@ -125,12 +145,15 @@ export function coconut(g, x, y, z, R, near, compact, rand, exposed, onFrond) {
     for (let j = 0; j <= N; j++) {
       const t = j / N,
         [d, h, s] = rib[j],
-        r = ribRadius(t)
+        r = ribRadius(t),
+        // Keep the upper perch edge fixed through the shoulder. Turn the
+        // cross section into the bend where a vertical rib would flatten.
+        tilt = (pitch - drop * t ** 1.11) * smooth(0.74, 1, t)
       for (let k = 0; k < 4; k++) {
         const ang = (2 * PI * k) / 3
         emit(
-          d,
-          h + r * cos(ang),
+          d - r * cos(ang) * sin(tilt),
+          h + r * cos(ang) * cos(tilt),
           s + r * sin(ang),
           0.885 + 0.034 * k,
           0.04 + 0.91 * t,
@@ -140,11 +163,11 @@ export function coconut(g, x, y, z, R, near, compact, rand, exposed, onFrond) {
         )
       }
     }
-    const pairs = floor(43 + length * 4)
+    const pairs = 90 + Math.round(8 * smooth(2.5, 5, length))
     for (const side of [-1, 1])
       for (let b = 0; b < pairs; b++) {
         const q = (b + 0.3 + 0.36 * detail()) / pairs,
-          t = 0.126 + q * 0.866
+          t = petiole + q * (pinnaEnd - petiole)
         const j = floor(t * N),
           blend = t * N - j
         const d = rib[j][0] * (1 - blend) + rib[j + 1][0] * blend
@@ -158,30 +181,33 @@ export function coconut(g, x, y, z, R, near, compact, rand, exposed, onFrond) {
           (detail() < 0.04 ? 0.42 : 1)
         const along = size * (0.12 + 0.42 * q + 0.16 * detail())
         const fall = size * (0.47 + 0.4 * detail() + 0.18 * sin(12 * t + side))
-        const roll = twist * t * side + 0.32 * (detail() - 0.5)
+        const roll = ribRoll(t, twist, a) * side + 0.22 * (detail() - 0.5)
         const half = (0.013 + 0.012 * detail()) * (1 - 0.25 * q)
         const value = 0.73 + 0.23 * detail() + 0.07 * t
         const panelU = 0.75 + 0.0625 * floor(detail() * 2)
-        for (let k = 0; k <= 3; k++) {
-          const p = k / 3,
-            l = size * p,
+        const root = g.B.length
+        for (const [p, e] of pinnaShape) {
+          const l = size * p,
             angle = tilt + roll * 0.7 * p
-          for (const e of [-1, 1]) {
-            const w = half * e * (k === 0 ? 0.55 : k === 3 ? 0.045 : 1 - 0.19 * p)
-            emit(
-              d + along * p * cos(tilt) + w * cos(angle),
-              h + along * p * sin(tilt) + l * (roll + 0.14) - fall * p * p + w * sin(angle),
-              s + side * l * (0.99 - 0.32 * p * p),
-              panelU + 0.03125 + 0.028 * e,
-              0.006 + 0.988 * p,
-              value * (1 + 0.08 * e - 0.09 * p),
-              t * t + 0.19 * p * p,
-              k && e > 0 ? 2 : 0,
-            )
-          }
+          // The stiff base turns with the rachis. Gravity bends the
+          // outer third back down. End at one point on the midvein.
+          const lift = l * (sin(roll) * (1 - 0.34 * p) + 0.14)
+          const w = half * e * (1 - 0.19 * p)
+          emit(
+            d + along * p * cos(tilt) - lift * sin(tilt) + w * cos(angle),
+            h + along * p * sin(tilt) + lift * cos(tilt) - fall * p * p + w * sin(angle),
+            s + side * l * cos(roll) * (0.99 - 0.32 * p * p),
+            panelU + 0.03125 + 0.028 * e,
+            0.006 + 0.988 * p,
+            value * (1 + 0.08 * e - 0.09 * p),
+            t * t + 0.19 * p * p,
+          )
         }
+        g.I.push(root, root + 2, root + 1)
+        g.I.push(root + 1, root + 2, root + 4, root + 1, root + 4, root + 3)
+        g.I.push(root + 3, root + 4, root + 5)
       }
-    // The first vertex of each triangular row is on top of the rib.
+    // The first vertex of each triangular row is on the upper face of the rib.
     onFrond?.(g, first, 4, N, i + 1, dry, pairs)
   }
   const sheath = [1.16, 0.96, 0.91]

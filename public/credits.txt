@@ -95,9 +95,10 @@ The upper sky was exposed and compressed from a 4K radiance panorama.
 Some rock and foliage sizes and tones have been changed to suit the setting.
 The compound leaf sprays use individual leaflets and relief from the
 CC0 Pachira aquatica 01 scan credited above. The scanned branches and
-terminal cluster positions guide the new shoots. Coconut and parlor palm
-maps, palm fruit, ginger, taro, beach runners and climbing leaf textures
-were authored procedurally for Anua Cove. Methods and plant references
+terminal cluster positions guide the new shoots. Procedural drawings of
+coconut and parlor palm leaves, ginger, taro, beach runners and climbers
+carry detail from the Quixel scans listed below. Palm fruit, beach lilies
+and cockleshell orchids use original geometry. Methods and plant references
 are listed in docs/FLORA.md in the source repository.
 “Tide-worn” is the art direction. The landmark is a Namaqualand scan with
 a simulated wet line. It was not documented as an intertidal specimen.

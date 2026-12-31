@@ -2,6 +2,7 @@ import { Mesh, Vector3, DoubleSide, Raycaster } from 'three'
 import { onTree } from './lianas.js'
 import { islandSurvey, crossing, rng } from './coast.js'
 import { foliageBed } from './botany.js'
+import { shellOrchid } from './shell-orchid.js'
 const { cos, sin, PI, abs, floor, min, max } = Math
 const turn = 2.399963
 const outward = (a, d) => new Vector3(d * cos(a), 0, d * sin(a))
@@ -55,7 +56,9 @@ export function epiphytes(env, hosts, trunks, inland = false) {
   const stats = { fernMats: 0, fronds: 0, airPlants: 0, bromeliads: 0, flowers: 0, runners: 0 }
   const pick = barkSampler(env.meshes),
     rand = rng(473831)
-  const { leaf, moss, pivot, finish } = foliageBed(env)
+  const bed = foliageBed(env)
+  const { leaf, moss, pivot, finish } = bed
+  stats.orchids = stats.orchidFlowers = 0
   const jitter = (d) => d * (rand() * 2 - 1)
 
   // Pleopeltis sends up fronds from a creeping rhizome. Work up and
@@ -343,6 +346,11 @@ export function epiphytes(env, hosts, trunks, inland = false) {
       if (rand() < 0.48) rosette(h, y + 0.71, b + 0.71, size * 0.59, airPlant, false)
     }
     if (near || rand() < 0.31) fern(h, h.h * 0.47, a + 1.7, 0.78 + rand() * 0.24, false)
+    const flowers = shellOrchid(bed, h, pick, a)
+    if (flowers !== undefined) {
+      stats.orchids++
+      stats.orchidFlowers += flowers
+    }
   }
   finish('Bark gardens', 14, true)
   return stats

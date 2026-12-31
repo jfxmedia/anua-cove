@@ -33,18 +33,18 @@ export function compressedScenery(features, full, foliage = false) {
     async load(id) {
       const source = scenerySource(id, features, foliage)
       if (!source) return
-      let deadline
       try {
-        const t = await Promise.race([
-          loader.loadAsync('./assets/' + source.file),
-          new Promise((resolve) => { deadline = setTimeout(resolve, 8000) }),
-        ])
+        // Give the 4K chain time to arrive on mobile. Cancel stalled
+        // transfers before starting the full-size fallback for this map.
+        const signal = AbortSignal.timeout(foliageMaps.has(id) ? 30000 : 8000)
+        const response = await fetch('./assets/' + source.file, { signal })
+        if (!response.ok) return
+        const buffer = await response.arrayBuffer()
+        const t = await new Promise((resolve, reject) => loader.parse(buffer, resolve, reject))
         if (source.formats.includes(t?.format)) return t
         t?.dispose()
       } catch {
         // The original WebP remains available on fetch or decode failure.
-      } finally {
-        clearTimeout(deadline)
       }
     },
     dispose: () => loader.dispose(),

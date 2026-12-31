@@ -71,8 +71,8 @@ test('New shoots are fixed to real wood vertices at both tree detail levels', as
 
 test('Parlor and coconut fronds resolve distinct pinnae on each atlas half', async () => {
   for (const [id, columns, lo, hi] of [
-    ['frond', [150, 900], 20, 75],
-    ['parlor', [120, 900], 5, 14],
+    ['frond', [300, 1800], 20, 75],
+    ['parlor', [240, 1800], 5, 14],
   ]) {
     const { data, info } = await sharp('public/assets/' + id + '.webp')
       .raw()

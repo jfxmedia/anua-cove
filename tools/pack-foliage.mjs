@@ -8,7 +8,9 @@ import { foliageMaps } from '../src/scenery-maps.js'
 
 const root = '.build/foliage'
 await mkdir(root, { recursive: true })
-for (const id of foliageMaps) {
+const targets = process.argv.slice(2)
+for (const id of targets.length ? targets : foliageMaps) {
+  if (!foliageMaps.has(id)) throw Error('Unknown foliage map ' + id)
   let { data, info: { width, height } } = await sharp('public/assets/' + id + '.webp')
     .ensureAlpha().raw().toBuffer({ resolveWithObject: true })
   const files = []

@@ -64,10 +64,13 @@ def scan(folder, key):
     return read
 
 
-def frames(directory):
-    for name in ('palm', 'pachira'):
+def frames(directory, wanted):
+    for name, plates in [('palm', {'frond', 'parlor'}), ('pachira', {'pachira'})]:
+        if not plates.intersection(wanted):
+            continue
         subprocess.run(['node', f'tools/{name}-maps.mjs'], check=True,
-                       env={**os.environ, 'COVE_LEAF_FRAME_DIR': directory})
+                       env={**os.environ, 'COVE_LEAF_FRAME_DIR': directory,
+                            'COVE_PALM_TARGETS': ','.join(wanted)})
 
 
 def main():
@@ -84,16 +87,20 @@ def main():
 
     @lru_cache(maxsize=3)
     def leaves(key):
-        return foliage.extract(scan(args.folder, key))
+        return foliage.extract(scan(args.folder, key), 1536 if key in ('palm', 'tropical') else 768)
 
     with TemporaryDirectory() as folder:
-        if {'frond', 'parlor', 'pachira'} & set(wanted):
-            frames(folder)
+        frames(folder, wanted)
         for name in wanted:
             if name == 'rock':
                 ground.stone(scan(args.folder, 'rock'), original, write)
                 continue
-            pair = original(name), original(name + '-n')
+            if name in ('frond', 'parlor'):
+                side = 4096 if name == 'frond' else 2048
+                pair = tuple(np.fromfile(Path(folder) / (name + suffix + '.rgba'), dtype=np.uint8)
+                             .reshape(side, side, 4) for suffix in ('', '-n'))
+            else:
+                pair = original(name), original(name + '-n')
             if name in GROUND:
                 sources = GROUND[name]
                 if name == 'strata':

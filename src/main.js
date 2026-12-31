@@ -87,7 +87,7 @@ async function main() {
   try {
     if (!params.has('verify')) storage = window.localStorage
   } catch {}
-  // The verification control changes only the two ASTC foliage maps.
+  // The verification control changes only the ASTC foliage maps.
   const foliage = touch && !pc && !(params.has('verify') && params.get('foliageCompression') === '0')
   const compressed = compressedScenery(startRenderer.features, readEffects(storage, touch) === 'full', foliage)
   const [{ renderer, driver }, loaded] = await Promise.all([

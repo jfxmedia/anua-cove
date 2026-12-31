@@ -2,6 +2,7 @@
 import { Vector3, Float32BufferAttribute } from 'three'
 import { rng, land } from './coast.js'
 import { geometry } from './geometry.js'
+import { beachLilies } from './beach-lily.js'
 import { floorSample } from './trail-floor.js'
 const duneBeds = [
   [254, -93.2, 2.05],
@@ -40,15 +41,17 @@ export function dunes(env, distant, beds = duneBeds) {
       colonies: 0,
       ipomoea: 0,
       icaco: 0,
+      hymenocallis: 0,
+      lilyFlowers: 0,
       uvifera: 0,
     },
     heightAt = (f, u) => floorSample(env.floorPatches ?? [], f, u)?.y ?? land(f, u)
-  function vertex(point, pivot, tile, s, t, color, tone, flex) {
+  function vertex(point, pivot, tile, s, t, color, tone, flex, id = 0) {
     positions.push(point.x, point.y, point.z)
     uv.push(((tile % 2) + 0.02 + 0.96 * s) / 2, ((tile >> 1) + 0.02 + 0.96 * t) / 2)
     colors.push(color[0] * tone, color[1] * tone, color[2] * tone)
-    hinge.push(pivot.x, pivot.y, pivot.z, 0)
-    breeze.push(flex)
+    hinge.push(pivot.x, pivot.y, pivot.z, id)
+    return breeze.push(flex) - 1
   }
   function quad(f, u) {
     indices.push(f - u - 1, f - 1, f, f, f - u, f - u - 1)
@@ -190,6 +193,7 @@ export function dunes(env, distant, beds = duneBeds) {
         stats.icaco++
       }
     }
+    if (scale === 1) beachLilies(f, u, w, heightAt, env.brush, vertex, quad, stats)
     stats.colonies++
   }
   const c = geometry(positions, indices, uv, colors)

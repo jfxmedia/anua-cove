@@ -77,16 +77,27 @@ test('a real moving coconut blade opens and closes a sight line without rebuildi
   const g = { P: [], B: [], I: [], U: [], C: [] }
   const crown = { x: -7, y: 9, z: 8 }
   coconut(g, crown.x, crown.y, crown.z, 4.3, true, false, rng(827), false, palmPerches([], crown, parts))
-  const blade = parts.find((p) => p.c && Math.min(p.a.bend, p.b.bend, p.c.bend) > 0.8)
-  const h = canopyIndex([blade])
-  const tri = new Triangle(...[blade.a, blade.b, blade.c].map((v) => gust(v, 0, new Vector3())))
-  const center = tri.getMidpoint(new Vector3())
-  const normal = tri.getNormal(new Vector3())
-  const a = center.clone().addScaledVector(normal, -0.012)
-  const b = center.clone().addScaledVector(normal, 0.012)
-  assert(h.occluded(a, b, 0))
-  assert(h.clearance(center.x, center.y, center.z, 0) < 1e-6)
-  assert(!h.occluded(a, b, 3))
-  assert(h.clearance(center.x, center.y, center.z, 3) > 0.02)
-  assert(h.occluded(a, b, 0))
+  // A twisted blade can slide in its own plane. Compare the entire set
+  // of flexible tips with their wind-displaced triangles at both times.
+  let opened = 0
+  for (const blade of parts) {
+    if (!blade.c || Math.min(blade.a.bend, blade.b.bend, blade.c.bend) <= 0.8) continue
+    const h = canopyIndex([blade])
+    const at = t => new Triangle(...[blade.a, blade.b, blade.c].map(v => gust(v, t, new Vector3())))
+    const tri = at(0)
+    const center = tri.getMidpoint(new Vector3())
+    const normal = tri.getNormal(new Vector3())
+    const a = center.clone().addScaledVector(normal, -0.012)
+    const b = center.clone().addScaledVector(normal, 0.012)
+    assert(h.occluded(a, b, 0))
+    assert(h.clearance(center.x, center.y, center.z, 0) < 1e-6)
+    const distance = at(3).closestPointToPoint(center, new Vector3()).distanceTo(center)
+    if (distance > 0.02) {
+      assert(!h.occluded(a, b, 3))
+      assert(h.clearance(center.x, center.y, center.z, 3) > 0.02)
+      opened++
+    }
+    assert(h.occluded(a, b, 0))
+  }
+  assert(opened > 0)
 })
