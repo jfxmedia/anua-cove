@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { followCamera } from '../src/camera.js'
-import { land, clamp } from '../src/coast.js'
+import { land, clamp, placements } from '../src/coast.js'
 import { indexObstacles } from '../src/collisions.js'
 import { Walker } from '../src/physics.js'
 import { standingHeight } from '../src/rock-floor.js'
@@ -52,9 +52,9 @@ function setup(hz, ...rocks) {
   const camera = new T.PerspectiveCamera(64, 16 / 9, 0.035, 425)
   const follow = followCamera(camera, u)
   let t = 0
-  function tick(forward = 0) {
+  function tick(forward = 0, fast = false) {
     t += 1 / hz
-    p.move({ forward, side: 0 }, 1 / hz, t)
+    p.move({ forward, side: 0, fast }, 1 / hz, t)
     rig.update(p, t, true)
     follow.update(p, t)
   }
@@ -332,4 +332,90 @@ test('crossing a deep sloping rim spreads the final transfer across the knee pla
     }
     assert.equal(p.support, ledge)
   }
+})
+
+test('approach and rise set scramble time; the lead foot takes weight before the last palm lets go', () => {
+  for (const hz of [30, 60, 144]) {
+    for (const [height, limit] of [[0.8, 1.3], [1.4, 1.6], [3.2, 4]]) {
+      const ledge = rock(height)
+      let previous = limit
+      for (const approach of ['jump', 'walk', 'run']) {
+        const { p, tick, point } = setup(hz, ledge)
+        const forward = approach === 'jump' ? 0 : 1
+        const fast = approach === 'run'
+        if (forward) {
+          p.z += 1.7
+          for (let n = 0; n < 2 * hz && !p.climb; n++) tick(forward, fast)
+        } else assert(p.jump(0))
+        const r = p.climb
+        assert(r && r.kind !== 'vault')
+        const id = r.side > 0 ? 'R' : 'L'
+        let frames = 0, transfer = false
+        while (p.climb && frames < hz * 6) {
+          tick(forward, fast)
+          frames++
+          // Measure the skinned joints, not their planned targets.
+          const wrist = point('Hand' + id), ankle = point('Foot' + id)
+          if (start - wrist.z > 0.45 && start - ankle.z > 0.43 &&
+              Math.abs(wrist.y - ledge.top - 0.067) < 0.015 &&
+              Math.abs(ankle.y - ledge.top - 0.073) < 0.012) transfer = true
+        }
+        assert(transfer, 'unsupported handoff: ' + [hz, height, approach])
+        assert.equal(p.support, ledge)
+        assert(frames / hz < previous, 'slow climb: ' + [hz, height, approach, frames])
+        previous = frames / hz
+        if (forward) assert(-p.vz > 0.65 && p.stride > 0.3)
+        else assert(Math.hypot(p.vx, p.vz) === 0)
+      }
+    }
+  }
+})
+
+test('releasing movement or orbiting away cancels the forward handoff', () => {
+  for (const orbit of [false, true]) {
+    const ledge = rock(1.4)
+    const { p, until } = setup(60, ledge)
+    until(() => p.climb, 1)
+    const r = p.climb
+    until(() => r.time > r.duration - 0.06, 1)
+    if (orbit) p.yaw += Math.PI
+    until(() => !p.climb, orbit ? 1 : 0)
+    assert.equal(p.support, ledge)
+    assert(p.vz >= 0, 'continued over the edge')
+    if (!orbit) assert.equal(p.stride, 0)
+  }
+})
+
+test('the eastern granite corner offers a nearer grip to the hand over its recess', async () => {
+  const [, x, z, size, a, burial, ys = 1] = placements().rocks.find(
+    ([id, x, z]) => id === 'granite' && x === 14.1 && z > 6 && z < 19,
+  )
+  const file = await readFile('public/assets/granite.glb')
+  const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(file).buffer, '')
+  const g = scene.children[0].geometry
+  g.computeBoundingBox()
+  const center = g.boundingBox.getCenter(new T.Vector3())
+  const box = g.boundingBox.getSize(new T.Vector3())
+  const scale = 1 / Math.max(box.x, box.z)
+  g.translate(-center.x, -g.boundingBox.min.y, -center.z).scale(scale, scale, scale)
+  const shape = rockShape(g, x, land(x, z) - burial * size, z, size, a, ys)
+  const rx = box.x * scale * size * 0.483, rz = box.z * scale * size * 0.483
+  const { p, point, tick, until } = setup(60, { x, z, a, rx, rz, shape, top: shape.bounds.max.y, kind: 'rock' })
+  p.x = x
+  p.z = z - Math.max(rx, rz) - 1.6
+  p.y = land(p.x, p.z) + 1.62
+  p.heading = p.yaw = Math.PI
+  until(() => p.climb, 1)
+  const r = p.climb
+  assert.equal(r.kind, 'mantle')
+  until(() => r.time >= r.press - 0.1, 1)
+  for (let frame = 0; frame < 12 && r.time < r.press + 0.06; frame++) {
+    for (const [i, hand] of ['HandL', 'HandR'].entries()) {
+      const [d, y, side] = r.points[i + 1]
+      const target = new T.Vector3(r.x + r.dx * d - r.dz * side, r.base + y, r.z + r.dz * d + r.dx * side)
+      assert(point(hand).distanceTo(target) < 0.005, hand + ' slipped off the lip')
+    }
+    tick(1)
+  }
+  assert(r.time >= r.press + 0.06)
 })

@@ -266,7 +266,17 @@ export class TidePool {
       field.copyWithin(max(0, -offset), max(0, offset))
     this.survey(ax, az, fields)
     this.sandHistory.scroll(this, ax, az, true)
-    this.drift.contacts.length = 0 // Rebuild contact indices on the next bank step.
+    // The bank refreshes at 30 Hz, but up to four transports use its
+    // wet-rock grip. Moving the window must not unpin the surviving film.
+    const { contacts } = this.drift
+    let end = 0
+    for (let k = 0; k < contacts.length; k += 2) {
+      const x = contacts[k] % w - ax, i = contacts[k] - offset
+      if (x < 0 || x >= w || i < 0 || i >= model.n) continue
+      contacts[end++] = i
+      contacts[end++] = contacts[k + 1]
+    }
+    contacts.length = end
     // Count the net volume entering and leaving the moving window once.
     this.stats.exchange = balance + model.volume()
     const live = this.trails.live

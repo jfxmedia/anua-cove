@@ -1,5 +1,5 @@
 import { ledgeFront, ledgeHeight, ledgeWall } from './falls-rock.js'
-import { bodySection, firstContact, divert } from './cascade-contact.js'
+import { bodySection, firstContact, poolContact, divert } from './cascade-contact.js'
 import { churn, drain } from './cascade-froth.js'
 import { falls } from './jungle-creek.js'
 
@@ -161,29 +161,17 @@ export function cascadeFilm(rate) {
   const from = {}
   function poolHit(p, level, hit, free, before = Infinity) {
     if (p.y >= falls.y + .18) return false
-    let y = level(p.x, p.z, falls.y)
     let fraction = 1
     if (free) {
-      // The latest pool solve can already cover the start of the arc.
-      // Otherwise intersect uninterrupted flight with the local slope.
-      const start = level(from.x, from.z, falls.y)
-      if (from.y <= start) fraction = 0
-      else {
-        if (p.y > y) return false
-        const relative = p.vy + g * dt - (y - start) * rate
-        fraction = min(1, rate * (relative + Math.sqrt(relative ** 2 + 2 * g * (from.y - start))) / g)
-      }
-    } else if (p.y > y) return false
-    if (fraction >= before) return false
-    if (fraction < 1) {
-      p.x = from.x + (p.x - from.x) * fraction
-      p.z = from.z + (p.z - from.z) * fraction
-      p.vy += g * dt * (1 - fraction)
-      y = level(p.x, p.z, falls.y)
+      fraction = poolContact(from, p, level, rate, before)
+      if (fraction === undefined) return false
+    } else {
+      const y = level(p.x, p.z, falls.y)
+      if (p.y > y) return false
+      p.y = y
     }
     p.stage = 2
     p.wall = false
-    p.y = y
     hit(p, max(.1, -p.vy), undefined, fraction)
     return true
   }

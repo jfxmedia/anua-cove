@@ -27,6 +27,61 @@ function coupled() {
   return flow
 }
 
+test('a pressure jet delivers motion at the pool crossing, not the end of the tick', () => {
+  const flow = coupled(), p = flow.row(0)[0]
+  // Keep this jet clear of the pressure neighbours so the incoming
+  // velocity is known. The pool slopes away along both components.
+  const launch = { x: 13, y: .51, z: falls.z, vx: -1, vy: -2, vz: .6, stage: 2 }
+  Object.assign(p.live, launch)
+  Object.assign(p, { stage: 2, volume: .001, rough: 1 })
+  const level = (x, z) => falls.y + .003 + .12 * (x - launch.x) - .05 * (z - launch.z)
+  const impulses = []
+  flow.advance(1, level, (x, z, momentum, rough, air, mx, mz, volume) => {
+    if (volume === p.volume) impulses.push({ x, z, momentum })
+  })
+  const strikes = flow.strikes.filter(e => e.volume === p.volume)
+  assert.equal(strikes.length, 1)
+  const { t, x, y, z, vy } = strikes[0]
+  assert(t > 0 && t < 1 / rate)
+  assert.equal(y, level(x, z))
+  assert(Math.abs(x - launch.x - t * launch.vx) < 1e-10)
+  assert(Math.abs(z - launch.z - t * launch.vz) < 1e-10)
+  assert(Math.abs(y - launch.y - t * (launch.vy - 4.905 * t)) < 1e-10)
+  assert(Math.abs(vy - launch.vy + 9.81 * t) < 1e-10)
+  assert.deepEqual(impulses, [{ x, z, momentum: -p.volume * vy }])
+  assert(flow.events.some(e => e.t === t && e.x === x && e.z === z && e.y === y + .014))
+})
+
+test('a jet can hit an exposed rock but not a rock beyond its first contact with water', () => {
+  for (const [y, height] of [[.469, .51], [.483, .51], [.469, .499]]) {
+    const flow = coupled(), p = flow.row(0)[0]
+    const stone = { id: 'rock', x: 13, y, z: falls.z, rx: .008, ry: .008, rz: .008 }
+    Object.assign(p.live, { x: stone.x, y: height, z: stone.z, vx: 0, vy: -2, vz: 0, stage: 2 })
+    Object.assign(p, { stage: 2, volume: .001, radius: .014 })
+    flow.advance(1, flat, ignore, [stone])
+    const hits = flow.strikes.filter(e => e.volume === p.volume)
+    assert.equal(hits.length, 1)
+    assert.equal(!!hits[0].obstacle, y + stone.ry + p.radius > falls.y)
+    if (height <= falls.y) assert.equal(hits[0].t, 0)
+  }
+})
+
+test('a rising jet leaves the surface without a splash and lands once on its return', () => {
+  const flow = coupled()
+  const layer = flow.row(0)
+  for (let j = 0; j < 2; j++) {
+    const p = layer[j]
+    Object.assign(p.live, { x: 13, y: falls.y - .001 * j, z: falls.z + j * .4, vx: 0, vy: .4, vz: 0, stage: 2 })
+    Object.assign(p, { stage: 2, volume: .001 })
+  }
+  const strikes = () => flow.strikes.filter(e => e.volume === .001)
+  flow.advance(1, flat, ignore)
+  assert.equal(strikes().length, 0)
+  for (let i = 2; i <= 7; i++) flow.advance(i, flat, ignore)
+  assert.equal(strikes().length, 2)
+  assert(strikes().every(e => e.vy < 0 && e.t > .07))
+})
+
 test('a lateral impulse changes a neighboring falling parcel before either reaches the rock', () => {
   const still = coupled(), pushed = coupled()
   const middle = Math.floor(strands / 2)

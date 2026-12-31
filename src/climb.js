@@ -33,7 +33,7 @@ function sample(keys, t, out) {
   }
 }
 
-function path(r) {
+function path(r, momentum) {
   const { rise: h, side: lead, end, lip, front } = r
   const step = r.kind === 'step'
   const tall = r.kind === 'wall'
@@ -96,7 +96,7 @@ function path(r) {
   // A jumper is already driving into the face.
   const entry = r.catchDuration
     ? r.catchDuration * (tall ? 0.88 : 0.58)
-    : (step ? 0.112 : tall ? 0.246 : 0.177) + approach * 0.38
+    : (step ? 0.112 : tall ? 0.312 : 0.177 + 0.053 * smooth(1.1, 1.65, h)) + approach * 0.38
   hip(0, 0, 0.92)
   // The scan may bell out above its base. Leave room for the head
   // before the climber commits weight to the first pair of holds.
@@ -118,20 +118,29 @@ function path(r) {
     0.08 * lead,
   )
   const high = max(0.83, h - 0.78)
-  const count = tall ? Math.ceil((high - 0.816) / 0.244) : 0
-  const beat = 0.635
-  const grab = entry + (tall ? 0.34 : r.catchDuration ? 0.132 : 0.219) + beat * count
-  const press = grab + 0.285 + 0.132 * hypot(lip - front, 0.4)
+  const count = tall ? Math.ceil((high - 0.816) / 0.28) : 0
+  // A short scramble does not need the long reach and preload of a
+  // chest-high shelf. On walls let each crossing cover up to 28 cm.
+  const low = 1 - smooth(0.68, 1.35, h)
+  const beat = 0.55
+  const grab = entry + (tall ? 0.3 : r.catchDuration ? 0.132 : 0.21 - 0.08 * low) + beat * count
+  const press = grab + 0.236 - 0.061 * low + 0.132 * hypot(lip - front, 0.4)
   const mount = press + 0.55,
     finish = mount + 0.92
-  const duration = step ? entry + 0.5 + 0.42 * h : finish
+  const duration = step ? entry + 0.436 + 0.38 * h : finish
   // The contact keys use the source clip clock. Speed up travel between
   // holds but reserve the whole jump blend and the loaded two-hand press.
   const settle = r.catchDuration || 0
   const planted = step ? 0 : 0.24
   const free = duration - settle - planted
-  const pace = 1 - ((step ? 0.1 : 0.165) * duration) / free
-  let extra = 0
+  // Preserve the slower airborne catch, short waterfall treads and
+  // deeper shelves. Accelerate only unloaded travel on a clear face.
+  let pace
+  if (r.catchDuration) pace = 1 - ((step ? 0.1 : 0.165) * duration) / free
+  else if (r.cascade) pace = 0.79
+  else if (step) pace = 0.84 - 0.104 * momentum
+  else pace = max(0.68 - 0.12 * low - 0.082 * momentum, 0.78 * smooth(0.31, 0.52, end - lip))
+
   // Settle into the wall and alternate weight between feet. The chest is
   // near the surface while the loaded hip turns in under the reaching arm.
   if (tall) {
@@ -146,10 +155,12 @@ function path(r) {
         // One retimed CMU push. Load the old foot, transfer to the
         // opposite hip and settle slightly when the lifted foot catches.
         for (const frame of [1, 3, 5, 7, 9]) {
-          const f = lift[frame][0]
+          // Keep moving through the change of stance instead of pausing
+          // between every two supports on a long vertical climb.
+          const f = mix(lift[frame][0], frame / 10, 0.43)
           const shift = dir * (2 * f - 1)
           hip(
-            t - beat + beat * 0.84 * (frame / 10),
+            t - beat + beat * 0.955 * (frame / 10),
             mix(d0, d, f),
             mix(y0, y, f),
             shift * 0.046,
@@ -165,42 +176,48 @@ function path(r) {
   if (step) {
     const at = (f) => entry + (duration - entry) * f
     hip(at(0.31), max(approach, lip - 0.235), 0.83 + 0.16 * h, -lead * 0.056, 0.41, 0.16 * lead)
-    hip(at(0.61), lip + 0.015, 0.8 + 0.69 * h, lead * 0.053, 0.32, -0.09 * lead)
+    hip(at(0.61), lip + 0.015 + 0.46 * max(0, end - lip - 0.27), 0.8 + 0.69 * h, lead * 0.053, 0.32, -0.09 * lead)
     hip(at(0.86), end - 0.04, h + 0.886, lead * 0.034, 0.16)
   } else {
     // Re-time the kneel, gather and stand from the reverse ledge
     // transfer. A low lip needs a deeper initial hinge at the waist.
-    const loadY = max(0.72, h - 0.705)
+    const loadY = max(0.72 + 0.062 * low, h - 0.705)
     const close = tall
       ? body.at(-1)[1]
       : max(approach - 0.23, min(front - 0.432, lip - 0.457, setback(loadY)))
-    hip(grab, close, loadY, -lead * 0.028, h < 1.1 ? 0.74 : 0.345, 0.11 * lead)
-    const waist = max(0.728, h - 0.24)
+    hip(grab, close, loadY, -lead * 0.055, 0.345 + 0.4 * low, 0.14 * lead, -0.036 * lead)
+    const waist = max(0.802, h - 0.24)
     const support = (y) => r.face(y, -lead * 0.22)
     const pull = min(lip - 0.438, r.face(waist) - 0.428, support(waist - 0.16) - 0.427)
-    hip(press, pull, waist, -lead * 0.046, h < 1.1 ? 0.84 : lean[0], -0.16 * lead, 0.064 * lead)
+    // Leave time for the reach when a projection forces the hips
+    // back or a broken lip needs a longer traverse at waist height.
+    const push = min(lip - 0.405, r.face(h - 0.12) - 0.411, support(h - 0.214) - 0.413)
+    if (!r.catchDuration) {
+      pace = max(pace, min(1, abs(pull - close) / (3 * (press - grab))), min(1, abs(push - pull) / (3 * 0.19)))
+    }
+    const leanIn = smooth(0.49, 0.79, lip - pull)
+    hip(press, pull, waist, -lead * 0.063, lean[0] + 0.39 * low + 0.24 * leanIn, -0.16 * lead, 0.076 * lead)
     hip(
       press + 0.19,
-      min(lip - 0.405, r.face(h - 0.12) - 0.411, support(h - 0.214) - 0.413),
-      h + 0.066,
+      push,
+      max(waist + 0.042, h + 0.066),
       -lead * 0.039,
       lean[1],
       -0.15 * lead,
       0.105 * lead,
     )
     hip(press + 0.355, lip - 0.304, h + 0.29, -lead * 0.01, lean[2], -0.047 * lead, 0.116 * lead)
-    // A broad scan can jut out below waist height. Limit the mean
-    // horizontal speed as the hips cross this part of the shelf.
-    extra = max(0, abs(body.at(-1)[1] - body.at(-2)[1]) / (3.45 * pace) - 0.165)
-    hip(mount, lip - 0.115, h + 0.413, lead * 0.025, lean[3] * 0.87, 0.11 * lead, 0.085 * lead)
-    hip(mount + 0.15, lip - 0.007, h + 0.467, lead * 0.075, lean[4] * 0.87, 0.223 * lead, -0.057 * lead)
+    // Keep the loaded shoulder low until the leading heel lands. One
+    // palm takes the weight as the pelvis rolls across to that knee.
+    hip(mount, lip - 0.114, h + 0.367, lead * 0.039, lean[3], 0.158 * lead, 0.093 * lead)
+    hip(mount + 0.15, lip - 0.014, h + 0.401, lead * 0.082, lean[4] * 1.06, 0.246 * lead, -0.026 * lead)
     // A broken rim can put the safe stance half a metre behind the lip.
     // Carry the extra travel through the knee plant and rise so it never
     // all lands in the 109 ms between gathering the feet and standing.
     const deep = max(0, end - lip - 0.29)
-    hip(mount + 0.32, lip + 0.079 + 0.18 * deep, h + 0.509, lead * 0.065, lean[5], 0.156 * lead, -0.067 * lead)
-    hip(mount + 0.456, lip + 0.121 + 0.46 * deep, h + 0.54, lead * 0.036, lean[6], 0.098 * lead)
-    hip(mount + 0.565, end - 0.059 - 0.29 * deep, h + 0.63, lead * 0.021, lean[7] * 0.84, 0.064 * lead)
+    hip(mount + 0.32, lip + 0.079 + 0.18 * deep, h + 0.493, lead * 0.077, lean[5], 0.156 * lead, -0.067 * lead)
+    hip(mount + 0.456, lip + 0.121 + 0.46 * deep, h + 0.588, lead * 0.051, lean[6], 0.098 * lead)
+    hip(mount + 0.565, end - 0.059 - 0.29 * deep, h + 0.678, lead * 0.029, lean[7] * 0.75, 0.064 * lead)
     hip(finish - 0.187, end - 0.027 - 0.04 * deep, h + 0.82, lead * 0.012, lean[8] * 0.79, 0.032 * lead)
   }
   hip(duration, end, h + 0.92)
@@ -232,7 +249,15 @@ function path(r) {
       ])
       reach(arm, duration, relaxed(s, end, h))
     } else {
-      const hand = shelf(s, first ? 0.19 : 0.303) || shelf(s, 0.15)
+      let hand = shelf(s, first ? 0.19 : 0.303) || shelf(s, 0.15)
+      // At an eroded corner, bring the hand nearer the centre instead
+      // of reaching over the missing stone and dragging the wrist.
+      if (hand && hand[0] > lip + 0.075) {
+        for (const width of [0.113, 0.062]) {
+          const inset = shelf(s, width)
+          if (inset && inset[0] < hand[0] - 0.03) hand = inset
+        }
+      }
       if (!hand) return false
       if (tall) {
         const initial = entry + (first ? 0 : 0.14)
@@ -335,18 +360,18 @@ function path(r) {
         hold(arm, press + 0.143)
         reach(arm, press + 0.268, [mix(hand[0], brace[0], 0.47), h + 0.184, s * 0.408, 0.217, 1])
         reach(arm, press + 0.415, brace)
-        hold(arm, mount + 0.056)
+        hold(arm, mount + 0.193)
       } else {
-        hold(arm, mount - 0.129)
+        hold(arm, mount - 0.105)
       }
-      reach(arm, mount + (first ? 0.285 : 0.176), [
+      reach(arm, mount + (first ? 0.411 : 0.176), [
         end + (first ? 0.367 : 0.227),
         h + (first ? 0.415 : 0.324),
         s * (first ? 0.456 : 0.396),
         0.11,
         0.84,
       ])
-      reach(arm, mount + (first ? 0.54 : 0.421), [end + 0.297, h + 0.606, s * 0.357, 0.19, 0.55])
+      reach(arm, mount + (first ? 0.624 : 0.421), [end + 0.297, h + 0.606, s * 0.357, 0.19, 0.55])
       reach(arm, finish, relaxed(s, end, h))
       if (first && tall) {
         // Take a final short step before driving up. The last alternating
@@ -391,12 +416,12 @@ function path(r) {
       const last = leg.at(-1)
       hold(leg, max(last[0] + 0.01, up))
       if (first) {
-        reach(leg, press + 0.163, [min(last[1] - 0.176, pass - 0.203), h - 0.522, wide, -0.66, 1])
-        reach(leg, press + 0.31, [pass - 0.138, h - 0.227, wide, -1, 1])
-        reach(leg, press + 0.46, [lip - 0.367, h + 0.062, wide, -0.981, 1])
-        reach(leg, mount + 0.078, [lip - 0.243, h + 0.147, wide, -0.741, 1])
-        reach(leg, mount + 0.256, [end - 0.091, h + 0.138, s * 0.17, -0.117, 1])
-        reach(leg, mount + 0.354, standing)
+        reach(leg, press + 0.112, [min(last[1] - 0.102, pass - 0.135), h - 0.467, wide, -0.58, 1])
+        reach(leg, press + 0.246, [pass - 0.075, h - 0.175, wide, -0.86, 1])
+        reach(leg, press + 0.37, [lip - 0.245, h + 0.105, wide, -0.76, 1])
+        reach(leg, mount - 0.057, [lip - 0.095, h + 0.165, wide, -0.385, 1])
+        reach(leg, mount + 0.068, [end - 0.091, h + 0.128, s * 0.17, -0.076, 1])
+        reach(leg, mount + 0.165, standing)
       } else {
         reach(leg, mount - 0.042, [pass - 0.136, h - 0.33, wide, -0.794, 1])
         reach(leg, mount + 0.131, [lip - 0.31, h - 0.018, wide, -1.037, 1])
@@ -411,6 +436,22 @@ function path(r) {
   r.clipTime = 0
   r.points = tracks.map((keys) => keys[0].slice(1))
   r.body = r.points[0]
+  // An outcrop may make a single sideways or forward move much
+  // longer. Retime only that span, not the entire climb. Target 3 m/s
+  // mean to leave room for the cubic's eased approach (15 cm/frame
+  // at 30 Hz for a zero-slope cubic). Keep the press itself untouched.
+  const delays = []
+  let extra = 0
+  for (let i = 1; i < body.length; i++) {
+    const [t, d, , x] = body[i]
+    const [prev, from, , side] = body[i - 1]
+    if (prev < (step ? settle : press + 0.19)) continue
+    const padding = hypot(d - from, x - side) / (3 * pace) - (t - prev)
+    if (padding > 0) {
+      delays.push([prev, t - prev + padding, padding])
+      extra += padding
+    }
+  }
   r.duration = settle + planted + (free + extra) * pace
   r.time = 0
   r.press = step ? r.duration * 0.52 : settle + 0.15 + (press - settle - 0.15) * pace
@@ -420,8 +461,11 @@ function path(r) {
     const atGrip = t - r.press + 0.15
     const moving =
       (settle ? ramp(t - settle) : t) - (planted ? ramp(atGrip) - ramp(atGrip - planted) : 0)
-    const clip = t + moving * (1 / pace - 1)
-    const pose = clip - extra * clamp((clip - press - 0.19) / (0.165 + extra))
+    let pose = t + moving * (1 / pace - 1)
+    for (const [start, span, padding] of delays) {
+      if (pose <= start) break
+      pose -= padding * clamp((pose - start) / span)
+    }
     // The knee and elbow guides use clip time relative to the press.
     r.poseTime = r.press + (pose - press)
     r.clipTime = pose
@@ -509,12 +553,21 @@ export function catchRock(p, feet) {
 }
 
 function mount(p, r) {
-  if (!path(r)) return false
+  // Use the velocity into this wall, not a sideways scrape or camera turn.
+  const momentum = smooth(0, 3.8, p.vx * r.dx + p.vz * r.dz)
+  if (!path(r, momentum)) return false
   if (!r.catchDuration) {
     if (!clearAscent(r, p.colliders)) return false
-    r.walkBlend = 0.12
+    r.walkBlend = 0.12 + 0.042 * smooth(1.02, 1.7, r.rise)
     r.age = 0
   }
+  // Only accelerate out onto confirmed, nearly level stone. Sample
+  // once per climb, never while walking or while the camera is moving.
+  r.runout =
+    !r.cascade &&
+    !r.catchDuration &&
+    [-0.135, 0, 0.135].every((x) => abs(r.height(r.end + 0.31, x) - r.rise) < 0.085)
+  r.drive = 0
   p.autoGrip = p.footAim = null
   r.heading = p.heading
   r.startY = p.y
@@ -535,6 +588,19 @@ export function advanceClimb(p, dt, forward, level) {
   if (r.time < r.press && forward < -0.48) r.reverse = true
   r.time = clamp(r.time + dt * (r.reverse ? -1 : 1), 0, r.duration)
   r.sample(r.time)
+  // Keep the stance at the same endpoint. A cubic ease on the last
+  // few centimetres leaves the pelvis travelling *through* it when
+  // pushing up; let go, look away, or retreat to finish at rest.
+  const left = r.duration - r.time
+  let carry = 0
+  if (r.runout && !r.reverse && left < 0.14) {
+    const intent = clamp(forward) * smooth(0.75, 0.98, cos(p.yaw - r.aim))
+    r.drive += clamp(intent - r.drive, -dt * 11, dt * 11)
+    const speed = 0.76 * r.drive * (1 - left / 0.14) ** 2
+    r.body[0] -= speed * left
+    if (intent > 0.05) carry = min(speed, 0.76 * intent)
+    p.gaitDistance = p.step * 0.75 + 0.35
+  }
   const [d, y, x, lean] = r.body
   const [X, Z] = locate(r, d, x)
   const align = smooth(0, 0.186, r.time)
@@ -546,7 +612,7 @@ export function advanceClimb(p, dt, forward, level) {
   p.depth = max(0, level - r.base - max(0, y - 0.92))
   p.y = mix(r.startY, r.base + y + 0.7 * cos(lean * 0.88), align)
   p.vx = p.vz = p.vy = 0
-  p.stride *= Math.exp(-18 * dt)
+  p.stride = max(carry * 0.59, p.stride * Math.exp(-18 * dt))
   p.running *= Math.exp(-14 * dt)
   p.swimBlend *= Math.exp(-17 * dt)
   // An immediate change of mind still needs to unload the incoming
@@ -568,6 +634,9 @@ export function advanceClimb(p, dt, forward, level) {
     p.climb = null
     p.gaitDistance = p.step * 0.75 + 0.35
     p.landedAgo = 1
-    p.stride = p.running = 0
+    p.vx = r.dx * carry
+    p.vz = r.dz * carry
+    p.stride = carry * 0.59
+    p.running = 0
   }
 }

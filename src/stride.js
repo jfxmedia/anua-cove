@@ -72,6 +72,11 @@ export function strides(world, legs) {
     lastZ,
     lastStep,
     lastGround,
+    lastSupport,
+    lastClimb,
+    lastRockLanding,
+    lastReset,
+    wasSwimming = false,
     wasFlying = false
   const path = [0, 0, 0]
   const pivot = new T.Vector3(),
@@ -89,14 +94,20 @@ export function strides(world, legs) {
   return function step(p, time, ground, soles, jump) {
     let height = (x, z) => stepHeight(p, x, z, base, ground)
     const vault = p.climb?.kind === 'vault'
+    const rockLanding = p.climb && !vault && !p.climb.stem && p.climb.time > p.climb.duration - 0.14
     if (p.climb) {
       const r = p.climb
       // Fade out to the same sloped stance used on the first walking frame.
       height =
-        !vault && !r.stem && r.time > r.duration - 0.14
+        rockLanding
           ? (x, z) => clamp(r.rock.shape.height(x, z), ground - 0.17, ground + 0.23)
           : () => ground
     }
+    // Reuse repeated probes only on the same support plane, not across
+    // climbing, flight, swimming or a changing physical reference height.
+    const samePlane = ground === lastGround && p.support === lastSupport &&
+      p.climb === lastClimb && rockLanding === lastRockLanding &&
+      p.airborne === wasFlying && p.swimming === wasSwimming
     const dt = time - lastTime
     // Keep the last grounded pose through the handoff to flotation.
     // Once fully buoyant, refresh hidden contacts for the return.
@@ -147,7 +158,7 @@ export function strides(world, legs) {
         idleZ -= c * offset
       }
       if (reset) {
-        seat(anchor, height, idleX, idleZ, p.heading)
+        seat(anchor, height, idleX, idleZ, p.heading, lastReset && samePlane)
         Object.assign(pose, anchor)
         leg.plant = plant
         leg.resting = true
@@ -188,7 +199,7 @@ export function strides(world, legs) {
         }
         const dx = sign * 0.123,
           dz = landingZ(p, sign)
-        seat(landing, height, p.x + c * dx + s * dz, p.z + c * dz - s * dx, p.heading)
+        seat(landing, height, p.x + c * dx + s * dz, p.z + c * dz - s * dx, p.heading, wasFlying && samePlane)
         const lead = sign === p.lead,
           fly = lead ? jump.lift : jump.trail
         const extend = smooth(p.launchSpeed ? -0.36 : 0.45, 1.44, -p.vy)
@@ -241,7 +252,7 @@ export function strides(world, legs) {
             // must not switch a returning heel to the other side of a lip.
             seat(goal, height, idleX, idleZ, p.heading)
           }
-          if (p.swimming) seat(goal, height, idleX, idleZ, p.heading)
+          if (p.swimming) seat(goal, height, idleX, idleZ, p.heading, wasSwimming && samePlane)
           // At a riser, lift before drawing the foot in. When returning
           // to a lower tread, withdraw the whole shoe before lowering it.
           const gap = goal.y - depart.y
@@ -453,6 +464,11 @@ export function strides(world, legs) {
     lastZ = p.z
     lastStep = p.step
     lastGround = ground
+    lastSupport = p.support
+    lastClimb = p.climb
+    lastRockLanding = rockLanding
+    lastReset = reset
+    wasSwimming = p.swimming
     wasFlying = p.airborne
   }
 }

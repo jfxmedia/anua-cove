@@ -27,6 +27,11 @@ export function reconstructionJitter(frame, phases = 8) {
 }
 export const historyBytes = (w, h, ow, oh) => 8 * (w * h + ow * oh)
 
+// Stencil-only marker for motion with no usable vector. Its low nibble
+// stays zero for spatial inference and depth/class history. Resolved alpha
+// uses bit 4 separately to report actual reuse.
+const untrackedMotion = 16
+
 const directLaunch = `@compute @workgroup_size(8,8)
 fn main(@builtin(global_invocation_id) gid:vec3u) {
   let size=textureDimensions(resolved);
@@ -157,7 +162,7 @@ fn surface(p:vec2i, a:f32)->u32 {
   let id=textureLoad(tags,p,0).x;
   if(id==5u) {
     let v=u32(round(textureLoad(scenery,p,0).a*255.));
-    if(v<216u||v>254u){return 0u;}
+    if(v<216u||v>254u){return ${untrackedMotion}u;}
     return 5u|(v<<8u);
   }
   return id;
@@ -227,11 +232,12 @@ ${spatial ? '' : `  var c:vec3f;
   var reused=false;
   var moved=false;
   // Keep edges of thin fronds only where the current pixel is predominantly
-  // leaf. Reject overlap with any fluid, and do not project the background.
+  // leaf. Only allow stationary background (codes 0 and 1) beside leaves.
+  // Test full codes: moving silhouettes and invalid leaf drift also have id 0.
   let matchLeaf=ids==vec4u(5u);
   let solid=all(ids==vec4u(tag));
   var coverage=0.;
-  if(advanced()&&tag==5u&&!solid&&!any(ids==vec4u(4u))&&all(ids<=vec4u(5u))){
+  if(advanced()&&tag==5u&&!solid&&all(matchLeaf|(codes<=vec4u(1u)))){
     let taps=vec4f(1.-frac.x,frac.x,1.-frac.x,frac.x)*vec4f(1.-frac.y,1.-frac.y,frac.y,frac.y);
     coverage=dot(select(vec4f(0.),taps,matchLeaf),vec4f(1.));
   }
@@ -368,8 +374,11 @@ export function reconstruction(device, images, pending, base, composite, hull, s
   let surfaceMaterial = null
   const classify = (mesh) => {
     const m = mesh.material
-    if (surfaceMaterial && m.defines?.FOLIAGE && m.depthTest && m.depthWrite && m.colorWrite &&
-        !m.transparent && !mesh.isSkinnedMesh && !mesh.userData.moving) return 5
+    if (surfaceMaterial) {
+      if (mesh !== hull && mesh !== stone &&
+          (mesh.isSkinnedMesh || mesh.userData.moving || mesh.userData.movingBranch)) return untrackedMotion
+      if (m.defines?.FOLIAGE && m.depthTest && m.depthWrite && m.colorWrite && !m.transparent) return 5
+    }
     return motionTag(mesh, hull, stone)
   }
   const classifySea = (mesh) => mesh.material === surfaceMaterial ? 6 : 0

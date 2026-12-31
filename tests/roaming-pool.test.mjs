@@ -268,3 +268,39 @@ swellTest('a real outer beach sleeps and wakes with its recent optical history, 
   assert.equal(sand.recent.size,0)
   pool.dispose()
 })
+
+swellTest('walking between bank ticks does not release foam from wet rock', () => {
+  for (const compact of [false, true]) {
+    const p = grid(-45, 14, compact)
+    const { drift, model, w, dt } = p
+    p.setParticles(false)
+    p.advance(2)
+    const x = -42.4375, z = 15.4375
+    const i = p.index(x, z)
+    assert(p.solid[i - w] && !p.solid[i])
+    model.bed[i] = 0
+    model.depth[i] = 0.02
+    model.u[i] = 0.18
+    model.v[i] = 0
+    drift.lip[i] = drift.film[i] = 0.25
+    drift.bank(p, 1 / 30)
+    const [site, grip] = drift.contacts
+    assert.equal(site, i)
+    assert(grip > 0 && grip < 1)
+    // One site leaves the left edge; a flat offset alone would wrap it
+    // onto the preceding row. A second one leaves through the top.
+    drift.contacts.push(3 * w + 1, 0.3, w + 12, 0.25)
+    p.move(-44.5, 14.25, 2)
+    const j = p.index(x, z)
+    assert.deepEqual(drift.contacts, [j, grip])
+    for (const path of drift.fields) path.fill(0)
+    p.time += dt
+    drift.advance(p)
+    for (const phase of [0, 2]) {
+      assert(Math.abs(drift.fields[phase][j] - 0.18 * dt * (1 - grip)) < 1e-8)
+    }
+    p.move(-4, 61, p.time)
+    assert.deepEqual(drift.contacts, [])
+    p.dispose()
+  }
+})

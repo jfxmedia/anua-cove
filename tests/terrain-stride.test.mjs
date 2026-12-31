@@ -20,6 +20,19 @@ test('sole fits a ramp but stays level across a sharp tread edge', () => {
   }
 })
 
+test('seating a fresh contact at identical XZ refreshes the support plane', () => {
+  const contact = seat({}, () => 4, 1, 2, 0)
+  const slope = (x, z) => 0.2 * (x - 1) - 0.3 * (z - 2)
+  assert.equal(contact.y, 4)
+  seat(contact, slope, 1, 2, 0)
+  assert(Math.abs(contact.y) < 0.01)
+  assert(Math.abs(contact.pitch - Math.atan(0.3)) < 1e-6)
+  assert(Math.abs(contact.roll - Math.atan(0.2)) < 1e-6)
+  // Repeated predictions can avoid all five terrain probes only when
+  // their caller knows the context is unchanged.
+  seat(contact, () => assert.fail('reprobed a known valid contact'), 1, 2, 0, true)
+})
+
 test('indexed stone probes match the raycast after scaling, translation and rotation', () => {
   const world = new T.Scene()
   const mat = new T.MeshBasicMaterial({ side: T.DoubleSide })
