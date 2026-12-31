@@ -16,7 +16,7 @@ const clamp = (v) => Math.min(1, Math.max(0, v))
 
 // One indexed surface per bone. A row of length one closes the adjacent
 // ring at a true pole. There are no invisible caps between sections.
-function surface() {
+export function surface() {
   const xyz = [], colors = [], sheen = [], uv = [], index = []
   function vertex(p, color, gloss = 0.015, u = 0, v = 0) {
     xyz.push(...p)
@@ -49,10 +49,10 @@ function surface() {
 }
 
 // A section is [distance along the bird, half breadth, keel, back].
-function section([z, w, low, high], a, loft = 0) {
+export function section([z, w, low, high], a, loft = 0) {
   return [(w + loft) * sin(a), (high + low) / 2 + ((high - low) / 2 + loft) * cos(a), z]
 }
-function contour(g, stations, n, paint, gloss = 0.015, project = (p) => p) {
+export function contour(g, stations, n, paint, gloss = 0.015, project = (p) => p) {
   let previous
   for (const row of stations) {
     const ring = []
@@ -64,7 +64,7 @@ function contour(g, stations, n, paint, gloss = 0.015, project = (p) => p) {
     previous = ring
   }
 }
-function between(rows, z) {
+export function between(rows, z) {
   let end = 1
   while (end < rows.length - 1 && rows[end][0] < z) end++
   const a = rows[end - 1], b = rows[end]
@@ -74,7 +74,7 @@ function between(rows, z) {
 
 // The white edge and pigmented centre live on the same cambered vane.
 // Keep shaft coordinates in the range used by the bird feather shader.
-function feather(g, fractions, sample) {
+export function feather(g, fractions, sample) {
   let previous
   for (const t of fractions) {
     const row = []
@@ -245,6 +245,11 @@ function wingPanel(s, hand) {
       })
     }
   }
+  return finishWing(g, closed)
+}
+
+export function finishWing(g, closed) {
+  const p = new T.Vector3()
   const geometry = g.finish()
   const openPosition = geometry.attributes.position, openNormal = geometry.attributes.normal
   const folded = new T.Float32BufferAttribute(closed, 3)
