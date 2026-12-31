@@ -4,7 +4,7 @@ import { definesFor } from '../gpu/layout.js'
 import { textureRequirements } from '../gpu/texture-limits.js'
 import { cascadeFlow, rate, trajectory } from '../src/cascade.js'
 import { fallsGeology } from '../src/falls-geology.js'
-import { blocks, ledgeFront, ledgeHeight, ledgeWall, sprayHitsRock } from '../src/falls-rock.js'
+import { blocks, ledgeFront, ledgeHeight, ledgeWall, poolWallBound, sprayHitsRock } from '../src/falls-rock.js'
 import { falls } from '../src/jungle-creek.js'
 import { tileIndex } from '../src/visibility.js'
 import { makeSurface } from '../src/surfaces.js'
@@ -84,6 +84,27 @@ test('returning spray finds the projecting toe and can fall into the open water 
   assert(sprayHitsRock(x, y - .005, z))
   assert(!sprayHitsRock(x, y + .005, z))
   assert(!sprayHitsRock(front - .01, falls.y, z))
+})
+
+test('the pool broad phase encloses every lower wall vertex, lip and bin edge', () => {
+  for (const b of blocks) {
+    if (b.stage !== 1) continue
+    for (let j = 0; j <= b.count; j++) {
+      const a = b.sections[j]
+      const z = b.center + b.width * (2 * j / b.count - 1)
+      const bound = poolWallBound(z)
+      assert(bound <= a.x)
+      for (const point of a.wall) assert(bound <= point.x)
+    }
+  }
+  for (let i = -64; i <= 64; i++) {
+    for (const d of [-1e-12, 0, 1e-12, 1 / 64]) {
+      const z = falls.z + i / 32 + d
+      const bound = poolWallBound(z)
+      for (let y = -.03; y < 1.8; y += .017) assert(bound <= ledgeWall(1, y, z))
+    }
+  }
+  assert(poolWallBound(falls.z) > 13.7, 'the open boil should not need a triangle query')
 })
 
 test('foam and bubble contact follows individual undercuts down to the submerged toe', () => {

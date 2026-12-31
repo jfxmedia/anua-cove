@@ -20,8 +20,9 @@ import {
   measureSurf,
   meetingDrift,
   opposedSpeed,
-  pocketSpacing2,
+  pocketLimit,
   seaInlet,
+  selectPocket,
   shallowBreak,
   startSea,
 } from './beach-flow.js'
@@ -439,23 +440,9 @@ export class TidePool {
     const { strikes, w, dx, bounds, time } = this
     const x = bounds.left + ((i % w) + 0.5) * dx
     const z = bounds.south + (Math.floor(i / w) + 0.5) * dx
-    // Suppress neighbours along a single seam before retaining the four
-    // strongest independent impacts. A spent seam must not emit again.
-    let slot = -1
-    for (let j = 0; j < strikes.length; j++) {
-      const hit = strikes[j]
-      if ((x - hit.x) ** 2 + (z - hit.z) ** 2 < pocketSpacing2) {
-        if (power <= hit.power) return
-        slot = j
-        break
-      }
-    }
-    if (slot < 0 && strikes.length === 4) {
-      slot = 0
-      for (let j = 1; j < 4; j++) if (strikes[j].power < strikes[slot].power) slot = j
-      if (power <= strikes[slot].power) return
-    }
-    strikes[slot < 0 ? strikes.length : slot] = {
+    const slot = selectPocket(strikes, x, z, power)
+    if (slot < 0) return
+    strikes[slot] = {
       x,
       z,
       nx,
@@ -658,7 +645,7 @@ export class TidePool {
       if (this.trails.enabled) {
         for (const hit of this.strikes) this.trails.strike(this, hit)
       }
-      if (history.length > 16) history.splice(0, history.length - 16)
+      if (history.length > 4 * pocketLimit) history.splice(0, history.length - 4 * pocketLimit)
     }
     previousDepth.set(depth)
     return count

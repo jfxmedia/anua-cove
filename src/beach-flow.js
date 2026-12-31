@@ -137,6 +137,43 @@ export function meetingDrift(a, b, leftDepth, rightDepth) {
 // Adjacent probes may see the same pocket from different simulation grids.
 export const pocketSpacing2 = 0.34 ** 2
 
+export const pocketLimit = 4
+
+function adjacent(x, z, hit) {
+  return (x - hit.x) ** 2 + (z - hit.z) ** 2 < pocketSpacing2
+}
+
+// A stronger probe can bridge two otherwise independent pockets. Check
+// every neighbour before moving any. The survey recycles its markers;
+// basin strikes instead survive for the whole spray catch-up window.
+export function selectPocket(events, x, z, power, spares) {
+  let slot = -1,
+    weakest = 0,
+    bridge = false
+  for (let j = 0; j < events.length; j++) {
+    const e = events[j]
+    if (adjacent(x, z, e)) {
+      if (power <= e.power) return -1
+      if (slot === -1) slot = j
+      else bridge = true
+    }
+    if (e.power < events[weakest].power) weakest = j
+  }
+  if (slot === -1) {
+    if (events.length < pocketLimit) return events.length
+    return power > events[weakest].power ? weakest : -1
+  }
+  if (bridge) {
+    let end = slot + 1
+    for (let j = end; j < events.length; j++) {
+      if (adjacent(x, z, events[j])) spares?.push(events[j])
+      else events[end++] = events[j]
+    }
+    events.length = end
+  }
+  return slot
+}
+
 // Diagnose a spilling bore from a rising, convex surface with a steep
 // forward slope. Scale speed by local gravity-wave speed. An exposed
 // bank may be steep but its dry cells cannot form a crest.

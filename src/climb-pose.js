@@ -46,6 +46,38 @@ export function climber(joints, limbs) {
   function angle(b, rx, ry, rz, w) {
     b.quaternion.slerp(target.setFromEuler(angles.set(rx, ry, rz)), w)
   }
+  // A projecting shoulder can catch the knee while both hands and
+  // the shoe are loaded. Compare two bends on the same IK circle, in
+  // the frame of the scanned wall. Turning around the thigh-to-ankle
+  // axis leaves both the ankle and the length of the chain unchanged.
+  const relief = new Float64Array(2)
+  function kneeGap(r, v, along, across) {
+    const y = r.body[1] - 0.92 + origin.y + delta.y * along + v.y * across
+    if (y >= r.rise + 0.11) return Infinity
+    const x = r.body[2] + origin.x + delta.x * along + v.x * across
+    const d = r.body[0] - origin.z - delta.z * along - v.z * across
+    return r.face(y, x) - d
+  }
+
+  function guideKnee(r, side, along, across) {
+    const i = side < 0 ? 0 : 1
+    // Reserve 5 cm on this side of the midline for each knee.
+    const lateral = side * (origin.x + delta.x * along + pole.x * across)
+    const turn = -side * clamp((lateral - 0.05) / across, 0, 0.41)
+    let amount = 0
+    const space = kneeGap(r, pole, along, across)
+    if (space < 0.14 && turn) {
+      direction.copy(pole).applyAxisAngle(delta, turn)
+      const gain = kneeGap(r, direction, along, across) - space
+      amount = smooth(0.003, 0.035, gain) * smooth(0.14, 0.04, space)
+    }
+    // React sooner than we unwind, so triangle seams do not whip a
+    // loaded knee back and forth across the wall.
+    const rate = amount > relief[i] ? 37 : 13
+    relief[i] += (amount - relief[i]) * (1 - Math.exp(-elapsed * rate))
+    pole.applyAxisAngle(delta, turn * relief[i])
+  }
+
   // The elbow and knee describe a circle perpendicular to the contact
   // direction. Pick the point closest to the bend hint. Never stretch bone
   // lengths or drive a hinge straight through its singularity.
@@ -70,9 +102,11 @@ export function climber(joints, limbs) {
       pole.set(pole.x, -delta.z / norm, delta.y / norm)
     }
     pole.addScaledVector(delta, -pole.dot(delta)).normalize()
+    const across = Math.sqrt(Math.max(0, a * a - along * along))
+    if (!armBasis && !sweep && across > 0 && active.walkBlend && !active.stem && !active.cascade && weight > 0.01)
+      guideKnee(active, root.position.x < 0 ? -1 : 1, along, across)
     if (elapsed < 0.1) limitBend(hint)
     hint.copy(pole)
-    const across = Math.sqrt(Math.max(0, a * a - along * along))
     upper.copy(delta).multiplyScalar(along).addScaledVector(pole, across).normalize()
     lower
       .copy(delta)
@@ -228,6 +262,7 @@ export function climber(joints, limbs) {
   return function climbPose(r, heading) {
     const now = r.age ?? r.time
     elapsed = active === r ? Math.abs(now - clock) : 1
+    if (active !== r) relief.fill(0)
     active = r
     clock = now
     if (r.stem) return hug(r)
@@ -238,8 +273,15 @@ export function climber(joints, limbs) {
     const roll = r.shoulderRoll
       ? r.shoulderRoll * smooth(0.322, 0.668, transfer) * smooth(0.987, 0.741, transfer)
       : 0
-    // Catches blend from the last rendered jump in the traveler rig.
-    const w = (r.catchDuration ? 1 : smooth(0, 0.136, r.time)) * smooth(0, 0.114, r.duration - r.time)
+    // The traveler already blends from the outgoing stride. Mixing in
+    // the idle stance too would slide the braced foot into the wall.
+    // When retreating early, fade back over the time actually climbed.
+    let enter = r.catchDuration ? 1 : smooth(0, 0.136, r.time)
+    if (r.walkBlend && !r.cascade) {
+      const peak = Math.max(0.001, (r.age + r.time) * 0.5)
+      enter = r.reverse ? smooth(0, Math.min(0.136, peak), r.time) : 1
+    }
+    const w = enter * smooth(0, 0.114, r.duration - r.time)
     const brace = r.kind === 'step' ? 0 : smooth(0, 0.3, r.time) * smooth(0, 0.38, r.duration - r.time)
     Hips.position.lerp(goal.set(0, 0.92, 0), w)
     angle(Hips, -lean * 0.42, twist, -bank * 0.75, w)

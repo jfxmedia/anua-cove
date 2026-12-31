@@ -550,3 +550,20 @@ test('a moving crown turns into the faster wet outlet without borrowing air thro
     for (const barrier of ['dry', 'edge', 'stone']) assert.equal(wrap(barrier)[1], 0)
   }
 })
+
+test('a candidate between impact pockets must beat every neighbour before it displaces any', () => {
+  const pool = new TidePool({ at: () => null }, false, sandBounds)
+  const strike = (i, power) => pool.recordStrike(i, power, 1, 0, 0.05, 0, 1, 1)
+  const col = (x) => Math.round(x / pool.dx)
+  strike(col(0), 0.45)
+  strike(col(0.5), 0.75)
+  strike(col(0.25), 0.6)
+  assert.deepEqual(pool.strikes.map((h) => h.power), [0.45, 0.75])
+  strike(col(1), 0.2)
+  strike(col(2), 0.4)
+  strike(col(0.25), 0.9)
+  assert.deepEqual(pool.strikes.map((h) => h.power), [0.9, 0.2, 0.4])
+  strike(col(3), 0.6)
+  strike(col(4), 0.8)
+  assert.deepEqual(pool.strikes.map((h) => h.power).sort(), [0.4, 0.6, 0.8, 0.9])
+})

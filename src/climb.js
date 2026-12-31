@@ -47,7 +47,8 @@ function path(r, momentum) {
   }
   const reach = (keys, t, point) => keys.push([t, ...point])
   const hold = (keys, t) => keys.push([t, ...keys.at(-1).slice(1)])
-  const stance = (s, d, y) => [d + 0.017 - 0.036 * s, y + 0.073, 0.123 * s, 0, 1]
+  const stagger = (s) => 0.017 - 0.036 * s
+  const stance = (s, d, y) => [d + stagger(s), y + 0.073, 0.123 * s, 0, 1]
   const relaxed = (s, d, y) => [d + 0.04, y + 0.89, 0.31 * s, 0, 0]
   // Search a narrow strip for real projecting holds rather than guessing
   // the wall plane from its bounding ellipse.
@@ -262,9 +263,17 @@ function path(r, momentum) {
       first = s === lead,
       arm = arms[i],
       leg = legs[i]
-    // Start a little farther back on the side of a projecting knee-high bulge.
+    // The bottom of a scanned boulder can jut out past the knee-high
+    // face. Brace each shoe behind its own obstacle. About twice the
+    // retreat is needed at the foot for the knee halfway up the leg.
     const near = min(r.face(0.48, s * 0.18), r.face(0.62, s * 0.24))
-    const back = clamp(0.23 - near, 0, 0.16)
+    const braced = !r.catchDuration && !r.cascade
+    let back = clamp(0.23 - near, 0, 0.16)
+    if (braced) {
+      const sole = min(r.face(0.045, s * 0.123), r.face(0.115, s * 0.123))
+      const knee = min(near, r.face(0.4, s * 0.175))
+      back = max(clamp(2 * (0.26 - knee), 0, 0.28), clamp(0.218 + stagger(s) - sole, 0, 0.315))
+    }
     reach(leg, 0, stance(s, -back, 0))
     reach(arm, 0, relaxed(s, 0, 0))
     if (approach > 0.15) {
@@ -272,14 +281,20 @@ function path(r, momentum) {
       reach(leg, entry * (first ? 0.37 : 0.69), [approach * 0.54, 0.175, s * 0.135, -0.16, 1])
       reach(leg, entry * (first ? 0.78 : 0.98), stance(s, approach, 0))
     }
-    const stanceY = clamp(r.height(end + 0.017 - 0.036 * s, s * 0.123), h - 0.128, h + 0.128)
+    const stanceY = clamp(r.height(end + stagger(s), s * 0.123), h - 0.128, h + 0.128)
     const standing = stance(s, end, stanceY)
     const toe = r.height(standing[0] + 0.147, s * 0.123)
     standing[3] = clamp((toe - stanceY) / 0.15, 0, 0.46)
+    // When the grade exceeds the ankle's pitch limit, let the ball
+    // of the foot carry the load instead of burying it in the ridge.
+    if (braced && standing[3] === 0.46)
+      standing[1] += clamp(toe - stanceY - 0.15 * sin(standing[3]), 0, 0.112)
     if (step) {
       const at = (f) => entry + f * (duration - entry)
       hold(leg, at(first ? 0 : 0.38))
-      reach(leg, at(first ? 0.24 : 0.65), [lip - 0.141, h + 0.164, s * 0.153, first ? 0.1 : -0.33, 1])
+      // Lift past the projecting face before advancing over the tread.
+      const liftAt = braced ? clamp(r.face(h * 0.5, s * 0.14) - 0.174, lip - 0.292, lip - 0.141) : lip - 0.141
+      reach(leg, at(first ? 0.24 : 0.65), [liftAt, h + 0.164, s * 0.153, first ? 0.1 : -0.33, 1])
       reach(leg, at(first ? 0.435 : 0.89), standing)
       reach(arm, at(0.4), [
         lip + (first ? -0.38 : 0.178),
@@ -472,7 +487,9 @@ function path(r, momentum) {
         reach(leg, press + 0.246, [pass - 0.075, h - 0.175, wide, -0.86, 1])
         reach(leg, press + 0.37, [lip - 0.245, h + 0.105, wide, -0.76, 1])
         reach(leg, mount - 0.057, [lip - 0.095, h + 0.165, wide, -0.385, 1])
-        reach(leg, mount + 0.068, [end - 0.091, h + 0.128, s * 0.17, -0.076, 1])
+        // Clear that same tread on the way to the plant.
+        const above = braced ? max(h + 0.128, standing[1] + 0.046) : h + 0.128
+        reach(leg, mount + 0.068, [end - 0.091, above, s * 0.17, -0.076, 1])
         reach(leg, mount + 0.165, standing)
       } else {
         reach(leg, mount - 0.042, [pass - 0.136, h - 0.33 + 0.22 * tuck, wide, -0.794 + 0.24 * tuck, 1])
