@@ -840,3 +840,71 @@ test('clear waist-high mantles spend the press on upward drive instead of pausin
     }
   }
 })
+
+test('the last fraction of a running mantle is a real supported stride, not a stopped frame', async () => {
+  for (const hz of [30, 60, 144]) {
+    for (const mode of ['run', 'stop', 'reverse']) {
+      // This real granite runout ends almost immediately into a 144 Hz
+      // tick. Discarding the rest used to drop horizontal speed from
+      // about 0.73 to 0.03 m/s, followed by an abrupt acceleration.
+      const { p, tick, point } = await graniteApproach(hz, (16 * Math.PI) / 12, -2.5, 1.6)
+      for (let i = 0; i < hz * 3 && !p.climb; i++) tick(1, true)
+      const r = p.climb
+      assert(r?.kind === 'mantle' && r.runout)
+      const dt = 1 / hz
+      const projected = (dx, dz) => dx * r.dx + dz * r.dz
+      let x = p.x, z = p.z, hip = point('Hips'), before = 0, speed = 0, hipBefore = 0, hipSpeed = 0
+      let elapsed = 0, times = [], split = false
+      const projectile = p.projectile.bind(p)
+      p.projectile = (step, time) => {
+        assert(step >= 0)
+        elapsed += step
+        times.push(time)
+        projectile(step, time)
+      }
+      const frame = forward => {
+        const clock = p.throwTime
+        elapsed = 0
+        times = []
+        tick(forward, true)
+        assert(Math.abs(elapsed - dt) < 1e-8, 'projectile time duplicated or lost')
+        assert(Math.abs(p.throwTime - clock - dt) < 1e-8, 'event time duplicated or lost')
+        for (let j = 1; j < times.length; j++) assert(times[j] > times[j - 1])
+        if (times.length > Math.ceil(dt * 90)) split = true
+        const next = point('Hips')
+        before = speed
+        speed = projected(p.x - x, p.z - z) * hz
+        hipBefore = hipSpeed
+        hipSpeed = projected(next.x - hip.x, next.z - hip.z) * hz
+        x = p.x
+        z = p.z
+        hip = next
+      }
+      let n = 0
+      while (p.climb === r && n++ < hz * 4) {
+        const late = r.duration - r.time < 0.07
+        frame(!late || mode === 'run' ? 1 : mode === 'stop' ? 0 : -1)
+      }
+      assert(!p.climb && !p.airborne && p.support === r.rock)
+      if (mode === 'run') {
+        assert(split, 'the last supported step did not consume its spare fraction')
+        assert(speed > 0.5, 'dead frame on a clear running exit at ' + hz)
+        assert(Math.abs(speed - before) < 0.19 + 35 / hz, 'root speed jumped at the mantle handoff')
+        assert(Math.abs(hipSpeed - hipBefore) < 0.25 + 38 / hz, 'pelvis speed jumped at the mantle handoff')
+        frame(1)
+        assert(Math.abs(speed - before) < 0.19 + 35 / hz, 'first running stride surged after the mantle')
+        assert(!p.climb && p.support === r.rock)
+      } else if (mode === 'stop') {
+        assert(!split && Math.hypot(p.vx, p.vz) === 0)
+        const X = p.x, Z = p.z
+        for (let i = 0; i < hz * 0.2; i++) frame(0)
+        assert(Math.hypot(p.x - X, p.z - Z) < 1e-8 && !p.climb && !p.airborne)
+      } else {
+        assert(!split)
+        frame(-1)
+        frame(-1)
+        assert(projected(p.vx, p.vz) < 0 && !p.climb)
+      }
+    }
+  }
+})

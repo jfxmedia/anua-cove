@@ -305,7 +305,7 @@ export function waterfall(scene, params, flow) {
       if (e.i <= last) continue
       const { x, y, z, t, vx, vy, vz, r } = e
       emit({ x, y, z, t, vx, vy, vz, r, fresh: true, hidden: !showDrop(t, r) })
-      if (e.plume) air?.burst(x, y - .014, z, t, .26 + .12 * vy, vx, vz)
+      if (e.plume) air?.waterfallBurst(x, y - .014, z, t, .26 + .12 * vy, vx, vz)
       // Only a rough impact that ejected fast beads qualified in the
       // solver. Pass its momentum to the mist without a second surf gate.
       if (e.mist) haze.burst(x, y, z, t, min(1, vy / 3.1), e)

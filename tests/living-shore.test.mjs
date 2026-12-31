@@ -277,3 +277,61 @@ swellTest('the raised branch leaves no pressure source and the wet flank sheds a
   field.step(2)
   assert.deepEqual(field.bytes, field.empty)
 })
+
+test('a waterfall burst retries only births blocked by bubbles reaching the surface in this draw', () => {
+  const launch = { x: .5, z: -2, y: land(.5, -2) + .35 }
+  const oldY = land(-2, -2) + .35
+  const player = { swimming: false }
+  const make = () => {
+    let drain = false, dry = false
+    const shore = {
+      rocks,
+      level: (x) => (x < -1 ? oldY - Number(drain) : launch.y) - Number(dry),
+      w: 4, pages: 1,
+      velocityX: new Float32Array(12), velocityZ: new Float32Array(12),
+      contact: { signal: new Uint8Array(48) },
+    }
+    const air = diveBubbles(new T.Scene(), {}, shore)
+    for (let i = 0; i < 8; i++) air.burst(-2, oldY, -2, 0, 1, 0, 0)
+    air.step(0, player)
+    assert.equal(air.impacts, 128)
+    return { air, drain: () => drain = true, dry: () => dry = true }
+  }
+  const direct = make(), delayed = make()
+  for (const s of [direct, delayed]) s.drain()
+  const emit = (air) => air.waterfallBurst(launch.x, launch.y, launch.z, .03, 1, .6, -.3)
+  emit(delayed.air)
+  assert.equal(delayed.air.impacts, 128)
+  delayed.air.step(.18, player)
+  direct.air.step(.18, player)
+  emit(direct.air)
+  direct.air.step(.18, player)
+  assert.equal(delayed.air.impacts, 146)
+  assert.equal(delayed.air.impacts, direct.air.impacts)
+  const positions = air => {
+    const g = air.particles.geometry
+    assert(air.particles.visible)
+    assert(g.drawRange.count > 0 && g.drawRange.count <= 18)
+    return g.attributes.position.array.slice(0, 3 * g.drawRange.count)
+  }
+  // The burst keeps its original world position, momentum and age rather
+  // than starting again at the stalled draw's time or the old bubble site.
+  assert.deepEqual(positions(delayed.air), positions(direct.air))
+  assert(positions(delayed.air).filter((_, i) => i % 3 === 0).every(x => Math.abs(x - launch.x) < .15))
+
+  for (const mode of ['full', 'reset', 'rewind', 'expired', 'dry']) {
+    const s = make()
+    for (let i = 0; i < 512; i++) emit(s.air)
+    assert.equal(s.air.impacts, 128)
+    if (mode === 'reset') s.air.reset()
+    if (mode === 'expired') s.drain()
+    if (mode === 'dry') s.dry()
+    s.air.step(mode === 'rewind' ? -.01 : mode === 'expired' ? 5 : .04, player)
+    const n = s.air.impacts
+    assert.equal(n, mode === 'dry' ? 256 : mode === 'full' || mode === 'expired' ? 128 : 0)
+    s.drain()
+    s.air.step(5.2, player)
+    assert.equal(s.air.impacts, n)
+    assert.equal(s.air.particles.visible, false)
+  }
+})

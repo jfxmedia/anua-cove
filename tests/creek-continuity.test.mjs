@@ -87,7 +87,7 @@ test('a short sidestep keeps mature foam and delivers each splash, plume and mis
     return {
       drops, mist, air, foam,
       step(t, p) {
-        sheet.step(t, p, e => drops.push(e), { burst: (...a) => mist.push(a) }, { burst: (...a) => air.push(a) }, true)
+        sheet.step(t, p, e => drops.push(e), { burst: (...a) => mist.push(a) }, { waterfallBurst: (...a) => air.push(a) }, true)
         foam.step(t, p, true)
       },
     }

@@ -63,11 +63,11 @@ export function diveBubbles(world, uniforms, swash) {
     under = false,
     next = 0,
     total = 0
-  const live = []
+  const live = [], overflow = []
   const plumes = Array.from({ length: 7 }, () => new T.Vector4())
   let random = rng(8149)
-  let impacts = 0
-  function burst(x, y, z, t, energy, dx, dz, slot = -1, foot = false) {
+  let impacts = 0, queuedBirths = 0
+  function burst(x, y, z, t, energy, dx, dz, slot = -1, foot = false, retry = false, remaining) {
     const bed = land(x, z)
     const rock = swash.rocks.at(x, z)
     const floor = rock && rock[0] < y ? Math.max(rock[1], bed) : bed
@@ -78,8 +78,9 @@ export function diveBubbles(world, uniforms, swash) {
     const sand = slot >= 0 && floor === bed ? power * (1 - smooth(0.11, foot ? 0.38 : 0.53, depth)) : 0
     if (slot >= 0) plumes[slot].set(x, z, depth > 0.01 ? sand : 0, t)
     if (depth < 0.025 || power < 0.18) return
-    const n = Math.floor((foot ? 7 : 18) * power)
-    for (let j = 0; j < n && live.length < max - 36; j++) {
+    const n = remaining ?? Math.floor((foot ? 7 : 18) * power)
+    let j = 0
+    for (; j < n && live.length < max - 36; j++) {
       const dust = random() < 0.45 * sand
       const q = 6.283 * random(),
         spread = 0.019 + random() * 0.078
@@ -104,7 +105,15 @@ export function diveBubbles(world, uniforms, swash) {
       })
       impacts++
     }
+    // Waterfall impacts arrive in a fixed-tick batch before this frame's
+    // bubbles have popped. Retry only rejected births after that update.
+    const queued = retry ? Math.min(n - j, max - 36 - queuedBirths) : 0
+    if (queued > 0) {
+      overflow.push([x, y, z, t, energy, dx, dz, slot, foot, false, queued])
+      queuedBirths += queued
+    }
   }
+  const waterfallBurst = (x, y, z, t, energy, dx, dz) => burst(x, y, z, t, energy, dx, dz, -1, false, true)
   function advect(o, dt, k) {
     const i = surveyIndex(o.x, o.z, swash.w, swash.pages)
     if (i < 0) return
@@ -116,7 +125,7 @@ export function diveBubbles(world, uniforms, swash) {
     under = false
     next = 0
     total = 0
-    live.length = 0
+    live.length = overflow.length = queuedBirths = 0
     particles.visible = false
     seed = rng(4023)
     random = rng(8149)
@@ -167,40 +176,50 @@ export function diveBubbles(world, uniforms, swash) {
     }
     under = immersed
     let kept = 0
-    for (const b of live) {
-      const age = t - b.t,
-        k = 1 - Math.exp(-age * 3)
-      if (b.impact) advect(b, Math.min(age, dt), b.dust ? 0.54 : 0.78)
-      const x = b.x + b.dx * k + 0.029 * age + 0.019 * Math.sin(b.q + age * 12)
-      const z = b.z + b.dz * k + 0.018 * Math.cos(b.q + age * 9)
-      if (age >= 4.7) continue
-      const sink = b.plunge ? b.plunge * (1 - Math.exp(-16 * age)) : 0
-      const y = b.y + (b.dust ? b.vertical * k - age * 0.054 : age * b.vertical - sink)
-      const surface = swash.level(x, z, t)
-      if (y >= surface - (b.dust ? 0.008 : b.r)) {
-        // Only air returning to open water leaves a fleck. A
-        // receding wave exposing the bed must not paint the dry beach.
-        if (wake && b.plunge && b.r >= 0.003 && age > 0.08 && y < surface + 0.024) {
-          const stone = swash.rocks.at(x, z)
-          if ((!stone || stone[0] > surface || stone[1] < y) && surface > land(x, z) + 0.012)
-            wake.surface(x, z, b.r)
+    let start = 0, queued = 0
+    do {
+      for (let i = start; i < live.length; i++) {
+        const b = live[i]
+        const age = t - b.t,
+          k = 1 - Math.exp(-age * 3)
+        if (b.impact) advect(b, Math.min(age, dt), b.dust ? 0.54 : 0.78)
+        const x = b.x + b.dx * k + 0.029 * age + 0.019 * Math.sin(b.q + age * 12)
+        const z = b.z + b.dz * k + 0.018 * Math.cos(b.q + age * 9)
+        if (age >= 4.7) continue
+        const sink = b.plunge ? b.plunge * (1 - Math.exp(-16 * age)) : 0
+        const y = b.y + (b.dust ? b.vertical * k - age * 0.054 : age * b.vertical - sink)
+        const surface = swash.level(x, z, t)
+        if (y >= surface - (b.dust ? 0.008 : b.r)) {
+          // Only air returning to open water leaves a fleck. A
+          // receding wave exposing the bed must not paint the dry beach.
+          if (wake && b.plunge && b.r >= 0.003 && age > 0.08 && y < surface + 0.024) {
+            const stone = swash.rocks.at(x, z)
+            if ((!stone || stone[0] > surface || stone[1] < y) && surface > land(x, z) + 0.012)
+              wake.surface(x, z, b.r)
+          }
+          continue
         }
-        continue
+        if (b.impact) {
+          const stone = swash.rocks.at(x, z)
+          if (stone && stone[0] < y && stone[1] > y) continue
+          const at = surveyIndex(x, z, swash.w, swash.pages)
+          if (at >= 0 && y < (swash.contact.signal[at * 4 + 2] * 1.12) / 255 - 0.66) continue
+        }
+        position.setXYZ(kept, x, y, z)
+        radius.setX(
+          kept,
+          b.dust ? -b.r * (0.52 + k) * (1 - smooth(0.52, 2.64, age)) : b.r * Math.min(1, (4.7 - age) * 2),
+        )
+        live[kept++] = b
       }
-      if (b.impact) {
-        const stone = swash.rocks.at(x, z)
-        if (stone && stone[0] < y && stone[1] > y) continue
-        const at = surveyIndex(x, z, swash.w, swash.pages)
-        if (at >= 0 && y < (swash.contact.signal[at * 4 + 2] * 1.12) / 255 - 0.66) continue
-      }
-      position.setXYZ(kept, x, y, z)
-      radius.setX(
-        kept,
-        b.dust ? -b.r * (0.52 + k) * (1 - smooth(0.52, 2.64, age)) : b.r * Math.min(1, (4.7 - age) * 2),
-      )
-      live[kept++] = b
-    }
-    live.length = kept
+      live.length = start = kept
+      if (queued === overflow.length || kept >= max - 36) break
+      const source = overflow[queued++]
+      const age = t - source[3]
+      // This is a same-display retry, not a backlog of delayed births.
+      if (age >= 0 && age < 4.7) burst(...source)
+    } while (true)
+    overflow.length = queuedBirths = 0
     particles.visible = kept > 0
     if (!kept) return
     geometry.setDrawRange(0, kept)
@@ -211,6 +230,7 @@ export function diveBubbles(world, uniforms, swash) {
     step,
     reset,
     burst,
+    waterfallBurst,
     plumes,
     particles,
     get impacts() {

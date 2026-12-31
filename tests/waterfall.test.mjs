@@ -235,7 +235,7 @@ test('irregular spray, air and light mist share impacts across frame rates and r
   const record = (hz) => {
     const drops = [], mist = [], bubbles = []
     const haze = { burst: (...a) => mist.push(a) }
-    const air = { burst: (...a) => bubbles.push(a) }
+    const air = { waterfallBurst: (...a) => bubbles.push(a) }
     const emit = drop => drops.push(drop)
     let tick = -1
     for (let i = 0; i <= hz; i++) {

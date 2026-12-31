@@ -236,21 +236,41 @@ export class Walker {
     for (let i = 0; i < n; i++) this.stepWorld(input, dt / n, time - dt + ((i + 1) * dt) / n)
   }
   stepWorld({ forward, side, fast }, dt, time) {
-    const x0 = this.x,
+    let x0 = this.x,
       z0 = this.z,
-      c = cos(this.yaw),
+      eta = this.surface(x0, z0, time)
+    const c = cos(this.yaw),
       s = sin(this.yaw)
-    const eta = this.surface(x0, z0, time)
     this.steering = hypot(forward, side) > 0.05
     if (this.climb) {
+      const route = this.climb
+      // The last supported step may end between physics ticks. Only a
+      // confirmed forward runout can use the rest as ordinary movement;
+      // do not skip the final plant on a stopped or reversing climb.
+      const runout =
+        route.kind === 'mantle' &&
+        route.runout &&
+        !route.reverse &&
+        forward > 0.05 &&
+        Math.abs(side) <= 0.15 &&
+        cos(this.yaw - route.aim) > 0.97
+      const climbing = runout ? Math.min(dt, Math.max(0, route.duration - route.time)) : dt
+      const remaining = dt - climbing
       this.currentX = this.currentZ = 0
-      terrainGait(this, 0, 0, 0, 0, dt)
-      this.throwTime += dt
-      if (this.climb.stem) advanceTrunk(this, dt, forward, side, eta)
-      else if (this.climb.kind === 'vault') advanceVault(this, dt, eta, time)
-      else advanceClimb(this, dt, forward, eta)
-      this.projectile(dt, time)
-      return
+      terrainGait(this, 0, 0, 0, 0, climbing)
+      this.throwTime += climbing
+      if (route.stem) advanceTrunk(this, climbing, forward, side, eta)
+      else if (route.kind === 'vault') advanceVault(this, climbing, eta, time)
+      else advanceClimb(this, climbing, forward, eta)
+      this.projectile(climbing, time - remaining)
+      if (remaining <= 1e-8 || this.climb) return
+      // Resolve the spare fraction against the actual terrain below,
+      // exactly as a normal stride. Rebase the movement, floor, water
+      // and event clocks to the supported landing, without recursion.
+      dt = remaining
+      x0 = this.x
+      z0 = this.z
+      eta = this.surface(x0, z0, time)
     }
     const start = standingHeight(this)
     this.depth = Math.max(0, eta - start)
