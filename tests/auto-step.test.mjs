@@ -158,52 +158,31 @@ test('unreachable faces, narrow tips and steep scans block even at tiny substeps
   }
 })
 
-test('a sustained forward push mounts the blocking tread, timber or wall without jump', () => {
+test('pushing into a high tread, timber or wall waits for Jump at every walking speed', () => {
   for (const hz of [30, 60, 144]) {
     for (const [height, kind] of [[STEP_HEIGHT + 0.05, 'step'], [1.3, 'mantle'], [3.2, 'wall']]) {
       const obstacle = platform(height)
       obstacle.kind = kind === 'mantle' ? 'wood' : 'rock'
       const { p } = walker(obstacle)
-      let grip
-      for (let i = 1; i <= hz * 10 && !p.support; i++) {
-        const { x, y, z } = p
-        p.move({ forward: grip ? 0 : hz === 30 ? 0.47 : 1, side: 0, fast: hz === 144 }, 1 / hz, i / hz)
-        assert(Math.hypot(p.x - x, p.z - z) * hz < 6 && Math.abs(p.y - y) * hz < 7)
-        assert(!p.airborne && !p.jumps && !p.launchIn)
-        grip ??= p.climb
+      for (let i = 1; i <= hz * 3; i++) {
+        p.move({ forward: hz === 30 ? 0.47 : 1, side: 0, fast: hz === 144 }, 1 / hz, i / hz)
+        assert(!p.support && !p.climb && !p.airborne && !p.launchIn && p.x <= -0.6)
       }
-      assert.equal(grip?.kind, kind)
-      assert.equal(grip.rock, obstacle)
+      assert(p.jump(3))
+      assert.equal(p.climb?.kind, kind)
+      assert.equal(p.climb.rock, obstacle)
+      for (let i = 1; i <= hz * 10 && p.climb; i++) {
+        const { x, y, z } = p
+        p.move({ forward: 0, side: 0 }, 1 / hz, 3 + i / hz)
+        assert(Math.hypot(p.x - x, p.z - z) * hz < 6 && Math.abs(p.y - y) * hz < 7)
+      }
       assert(p.support === obstacle && !p.climb)
       assert(Math.abs(standingHeight(p) - obstacle.top) < 1e-5)
     }
   }
 })
 
-test('a brush, strafe or turn away never commits a climb, and backing out releases the grip', () => {
-  const obstacle = platform(1.3)
-  const { p } = walker(obstacle)
-  p.x = -obstacle.rx - 0.255
-  let elapsed = 0
-  const tick = (forward, side, dt) => p.move({ forward, side }, dt, (elapsed += dt))
-  tick(1, 0, 0.05)
-  tick(0, 0, 0.3)
-  assert(!p.climb)
-  p.yaw = 0
-  tick(0, 1, 0.6)
-  assert(!p.climb)
-  p.yaw = Math.PI / 2
-  tick(-1, 0, 0.6)
-  assert(!p.climb)
-  p.yaw = -Math.PI / 2
-  const x = p.x
-  tick(1, 0, 0.3)
-  assert.equal(p.climb?.kind, 'mantle')
-  tick(-1, 0, 0.5)
-  assert(!p.climb && !p.airborne && !p.support && p.x < x)
-})
-
-test('automatic climbs require holds and clearance for both the pull and the landing', () => {
+test('jump climbs require holds and clearance for both the pull and the landing', () => {
   const tree = { x: -0.33, z, rx: 0.19, rz: 0.5, a: 0, top: base + 5 }
   const branch = { ...tree, x: -0.97, rx: 0.08, bottom: base + 1.9 }
   const smooth = platform(1.3)
@@ -211,6 +190,7 @@ test('automatic climbs require holds and clearance for both the pull and the lan
   for (const colliders of [[platform(1.3), tree], [platform(1.3), branch], [smooth]]) {
     const { p } = walker(...colliders)
     p.move({ forward: 1, side: 0 }, 2, 2)
-    assert(!p.climb && !p.support && p.x < -0.6)
+    assert(p.jump(2))
+    assert(!p.climb && !p.support && p.x < -0.6 && p.launchIn > 0)
   }
 })

@@ -98,21 +98,6 @@ function landing(r, list) {
   }
 }
 
-// The blocking scan can contain multiple ledges. Its centre need not
-// even be ahead of us. Search along the attempted stride first, then
-// either side of it when one hand cannot find the edge.
-export function* blockedRoutes(p, rock, heading) {
-  const base = standingHeight(p)
-  for (const turn of [0, 0.21, -0.21, 0.41, -0.41]) {
-    const aim = heading + turn
-    const r = {
-      rock, from: p.support, x: p.x, z: p.z, base, minRise: STEP_HEIGHT,
-      aim, dx: -Math.sin(aim), dz: -Math.cos(aim),
-    }
-    if (landing(r, p.colliders)) yield r
-  }
-}
-
 // A clear landing alone can miss a low branch crossing the pull-up or
 // an object behind the hips during the initial load against a tall wall.
 export function clearAscent(r, list) {
@@ -122,28 +107,28 @@ export function clearAscent(r, list) {
   return true
 }
 
-// The ledges and the chute are one scan. Find the next reachable
-// footing in the travel direction, even when already standing on it.
-export function* cascadeRoutes(p, rock) {
-  const offset = p.z - falls.z
-  if (Math.abs(offset) > falls.width / 2 + 0.2) return
+// On Jump a second ledge can belong to the same scan. Its centre may
+// be behind the player, so probe along the view even from a standstill.
+// The waterfall's lower shelf is inside the broad collision footprint.
+export function* shelfRoutes(p) {
+  const rock = p.support || p.departed
+  if (!rock?.shape?.face) return
   const base = standingHeight(p)
-  // At the foot, a projecting toe can meet a knee before the centre
-  // line reaches the stone. Probe the inside foot as well as the hips.
-  const ahead = 0.4 / Math.hypot(p.vx, p.vz)
-  const x = p.x + p.vx * ahead, z = p.z + p.vz * ahead
-  if (rock.shape.height(x, z) < base + 0.22 &&
-    (p.support || rock.shape.height(x, z - Math.sign(offset) * 0.13) < base + 0.22)) return
-  // Try straight ahead first. Prefer a foothold towards the open
-  // channel when either bank would support the same stride.
-  const heading = Math.atan2(-p.vx, -p.vz)
-  for (const turn of [0, 0.19, -0.19, 0.38, -0.38, 0.57, -0.57]) {
-    const aim = heading + (offset > 0 ? turn : -turn)
+  const cascade = !!rock.cascade
+  const offset = p.z - falls.z
+  if (cascade) {
+    if (Math.abs(offset) > falls.width / 2 + 0.2) return
+  } else if (!p.support || rock.top <= base + STEP_HEIGHT) return
+  // Try straight ahead, then reach to either side. At the falls prefer
+  // the open channel when both banks could support the same stride.
+  const turns = cascade ? [0, 0.19, -0.19, 0.38, -0.38, 0.57, -0.57] : [0, 0.21, -0.21, 0.41, -0.41]
+  for (const turn of turns) {
+    const aim = p.yaw + (cascade && offset <= 0 ? -turn : turn)
     const r = {
-      rock, from: p.support, x: p.x, z: p.z, base, minRise: 0.18,
-      cascade: true, aim, dx: -Math.sin(aim), dz: -Math.cos(aim),
+      rock, from: p.support, x: p.x, z: p.z, base, minRise: cascade ? 0.18 : STEP_HEIGHT,
+      cascade, aim, dx: -Math.sin(aim), dz: -Math.cos(aim),
     }
-    if (r.dx > 0.55 && landing(r, p.colliders)) yield r
+    if ((!cascade || r.dx > 0.55) && landing(r, p.colliders)) yield r
   }
 }
 

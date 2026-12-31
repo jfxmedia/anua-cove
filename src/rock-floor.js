@@ -147,9 +147,6 @@ export function trackRock(p, x0, z0, oldFloor, dt) {
   // Preserve a queued toe-off on the last patch of stone. Otherwise
   // the takeoff crouch can cross the edge and turn a jump into a fall.
   if (blocked || (drop > 0.19 && p.launchIn > 0)) {
-    // Above ground the broad ellipses are bypassed. Report the exact
-    // obstructing scan, including a second shelf of the current support.
-    if (blocked && support.shape.face && support.top > oldFloor + STEP_HEIGHT) p.blockedRock = support
     p.x = x0
     p.z = z0
     return

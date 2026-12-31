@@ -15,6 +15,8 @@ import { palms } from '../src/vegetation.js'
 const bytes = await readFile('public/assets/traveler.glb')
 const model = (await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '')).scene
 const idle = { forward: 0, side: 0 }
+const up = { forward: 1, side: 0 }
+const down = { forward: -1, side: 0 }
 const env = { colliders: [], material() {}, add() { return {} }, swash: { brush() {} } }
 const trees = placements().palms
 const sections = []
@@ -61,8 +63,8 @@ test('the exposed base can begin on a boulder above the buried root', () => {
   assert(p.jump(0))
   assert.equal(p.climb?.stem, o.stem)
   p.move(idle, 2, 2)
-  assert(p.jump(2))
-  p.move(idle, 3, 5)
+  assert(!p.jump(2))
+  p.move(down, 0.52, 2.52)
   assert(!p.climb && p.support === rock)
   assert.equal(standingHeight(p), y)
 })
@@ -90,7 +92,7 @@ test('mount, drive, clamp, orbit and recover with the actual skinned joints on t
     for (let i = 1; i <= hz * 5; i++) {
       const t = i / hz
       if (t > 1.4) p.yaw += 0.68 / hz
-      p.move(idle, 1 / hz, t)
+      p.move(up, 1 / hz, t)
       rig.update(p, t, true)
       follow.update(p, t)
       const eye = camera.position
@@ -124,41 +126,157 @@ test('mount, drive, clamp, orbit and recover with the actual skinned joints on t
   }
 })
 
-test('climb a tall tree automatically, rest below its fork and descend onto the original support', () => {
+function straightTree() {
   const y = land(0, 10)
   const o = trunk(0, 10, 0, 0, 0.19, y + 8, 'tree')
-  o.stem = trunkPath([{ x: 0, z: 10, y, r: 0.19 }, { x: 0.39, z: 9.9, y: y + 4, r: 0.13 }])
+  o.stem = trunkPath([{ x: 0, z: 10, y, r: 0.19 }, { x: 0, z: 10, y: y + 4, r: 0.13 }])
+  return o
+}
+
+test('Jump only grabs, neutral holds anywhere and vertical input drives both ways', () => {
   for (const hz of [30, 60, 144]) {
-    const p = approach(o)
+    const o = straightTree(), p = approach(o)
     const { x, z } = p
     const start = standingHeight(p)
     assert(p.jump(0))
     const r = p.climb
     let time = 0
-    const move = (forward, seconds) => {
-      for (let i = 0; i < seconds * hz; i++) p.move({ forward, side: 0 }, 1 / hz, time += 1 / hz)
+    const move = (input, seconds) => {
+      for (let i = 0; i < seconds * hz; i++) {
+        p.move(input, 1 / hz, time += 1 / hz)
+        if (!p.climb) break
+      }
     }
-    move(0, r.duration + 0.5)
-    assert(r.atTop && p.climb === r && p.y < o.stem.top && p.y > y + 3)
-    assert(Math.abs(p.x - x) > 0.14)
+    function hold() {
+      const pose = () => [p.x, p.y, p.z, p.yaw, p.heading, r.time, r.orbit]
+      const stop = pose()
+      assert(!p.jump(time))
+      move(idle, 3)
+      move({ forward: -0.09, side: 0.08 }, 0.6)
+      assert.equal(p.climb, r)
+      assert.deepEqual(pose(), stop)
+      assert(r.limbs.every(l => l.open === 0))
+    }
+    move(idle, r.duration + 0.5)
+    assert(!r.atTop && p.y < start + 2.1)
+    hold()
+    const grip = r.time
+    move({ forward: 0.5, side: 0 }, 1)
+    assert(r.time > grip + 0.25 && r.time < grip + 0.55)
+    hold()
+    move(up, r.duration)
+    assert(r.atTop && p.y < o.stem.top && p.y > start + 3)
+    hold()
     const top = p.y
-    move(-1, 1.6)
+    move(down, 1.6)
     assert(!r.atTop && p.y < top - 0.1)
-    move(1, 2.8)
+    hold()
+    move(up, 2.8)
     assert(r.atTop)
-    assert(p.jump(time))
-    move(1, 0.45)
-    assert(!r.atTop && r.direction < 0)
-    move(-1, 0.12)
-    move(1, 0.12)
-    assert(r.direction > 0)
-    assert(p.jump(time))
-    move(0, r.duration + 1)
+    move(down, r.duration + 1)
     assert(!p.climb && !p.airborne && !p.jumps)
-    assert(Math.hypot(p.x - x, p.z - z, standingHeight(p) - start) < 1e-6)
+    assert(Math.hypot(p.x - x, p.z - z, standingHeight(p) - start) < 0.05)
     assert(p.jump(time))
-    move(0, 0.9)
+    move(idle, 0.9)
     p.reset()
     assert(!p.climb && !p.launchIn)
   }
+})
+
+test('shimmy around the full circumference with alternating pairs planted and independent look', () => {
+  for (const [index, o] of env.colliders.entries()) {
+    const hz = [60, 30, 144][index]
+    const p = approach(o, index === 1 ? Math.PI : 0)
+    const rig = traveler(new T.Scene(), { material: () => new T.MeshBasicMaterial() },
+      { traveler: model }, { soles: { value: new T.Vector4() } })
+    const joints = ['HandL', 'HandR', 'FootL', 'FootR'].map(n => rig.actor.getObjectByName(n))
+    assert(p.jump(0))
+    p.move(idle, 1, 1)
+    const r = p.climb, grip = r.time, facing = p.heading
+    p.yaw += 0.52
+    const look = p.yaw
+    const start = r.pelvis.clone()
+    const pins = []
+    let seconds = 1
+    for (const side of [1, -1]) {
+      for (let i = 0; i < 7 * hz; i++) {
+        p.move({ forward: 0, side }, 1 / hz, seconds += 1 / hz)
+        rig.update(p, seconds, true)
+        assert.equal(r.time, grip)
+        assert(Math.abs(p.yaw - look - r.orbit) < 1e-9)
+        assert(Math.abs(p.heading - facing - r.orbit) < 1e-9)
+        let contacts = 0
+        for (const [k, joint] of joints.entries()) {
+          if (r.limbs[k].open > 0) {
+            pins[k] = null
+            continue
+          }
+          contacts++
+          const pos = joint.getWorldPosition(new T.Vector3())
+          pins[k] ??= pos
+          assert(pins[k].distanceTo(pos) < 0.003, joint.name + ' slipped at ' + seconds)
+          const bark = trunkAt(o.stem, pos.y)
+          const gap = Math.hypot(pos.x - bark.x, pos.z - bark.z) - bark.r
+          assert(gap > 0.01 && gap < 0.15)
+        }
+        assert(contacts >= 2)
+      }
+      if (side > 0) assert(r.orbit > Math.PI * 2)
+    }
+    assert(start.distanceTo(r.pelvis) < 1e-6)
+    assert(Math.abs(r.orbit) < 1e-6)
+  }
+})
+
+test('diagonal input circles and climbs, then steps off on the new side', () => {
+  const o = straightTree(), p = approach(o)
+  assert(p.jump(0))
+  p.move(idle, 1, 1)
+  const { time, aim } = p.climb
+  p.move({ forward: 1, side: 1 }, 2, 3)
+  const { orbit, pelvis } = p.climb
+  assert(orbit > 1.3 && orbit < 1.6)
+  assert(p.climb.time - time > 1.3 && p.climb.time - time < 1.6)
+  const grip = pelvis.clone()
+  p.move(idle, 3, 6)
+  assert(grip.distanceTo(pelvis) < 1e-8)
+  for (let i = 0; i < 240 && p.climb; i++) p.move(down, 1 / 60, 6 + i / 60)
+  assert(!p.climb && !p.airborne)
+  const angle = Math.atan2(p.x - o.x, p.z - o.z)
+  assert(Math.cos(angle - aim - orbit) > 0.999)
+  assert(Math.hypot(p.x - o.x, p.z - o.z) >= o.rx + 0.255)
+  assert(Math.abs(p.y - standingHeight(p) - 1.62) < 0.03)
+})
+
+test('a nearby obstruction stops the side step and allows backing out', () => {
+  const o = straightTree(), p = approach(o)
+  assert(p.jump(0))
+  p.move(idle, 1, 1)
+  const block = trunk(o.x + 0.46, o.z, 0, 0, 0.09, o.top, 'tree')
+  p.colliders = [o, block]
+  p.move({ forward: 0, side: 1 }, 2, 3)
+  const stop = p.climb.orbit
+  assert(stop > 0 && stop < 1.5)
+  assert(Math.hypot(p.x - block.x, p.z - block.z) >= 0.27)
+  p.move({ forward: 0, side: -1 }, 0.4, 3.4)
+  assert(p.climb.orbit < stop - 0.3)
+})
+
+test('a blocked dismount keeps the grip until the player turns to clear ground', () => {
+  const o = straightTree(), p = approach(o)
+  assert(p.jump(0))
+  p.move(idle, 1, 1)
+  const grip = p.climb.time
+  p.move({ forward: 0, side: 1 }, 1.5, 2.5)
+  p.colliders = [o, trunk(o.x + 0.94, o.z, 0, 0, 0.19, o.top, 'tree')]
+  p.move(down, 1, 3.5)
+  assert(p.climb.noFooting && p.climb.time === grip)
+  p.move({ forward: 0, side: -1 }, 1.5, 5)
+  assert(!p.climb.noFooting)
+  p.move(down, 0.2, 5.2)
+  const stopped = p.y
+  p.move(idle, 1, 6.2)
+  assert(p.climb && p.y === stopped)
+  p.move(down, 0.4, 6.6)
+  assert(!p.climb && !p.airborne)
 })

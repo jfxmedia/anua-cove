@@ -1,6 +1,6 @@
 import { clamp, smooth } from './coast.js'
 import { lift, lean } from './climb-motion.js'
-import { findRoute, cascadeRoutes, blockedRoutes, clearAscent, locate } from './climb-route.js'
+import { findRoute, shelfRoutes, clearAscent, locate } from './climb-route.js'
 import { nearby } from './collisions.js'
 
 const { sin, cos, min, max, abs, hypot } = Math
@@ -430,47 +430,8 @@ function path(r) {
   return true
 }
 
-export function climbCascade(p, rock) {
-  if (p.airborne || p.launchIn || p.swimming || p.vx < 0.05 || p.vx < abs(p.vz)) return false
-  // A broad enough landing can still lack a handhold on one side.
-  for (const r of cascadeRoutes(p, rock)) if (mount(p, r)) return true
-  return false
-}
-
-// A brief load against the obstacle distinguishes a forward push from
-// brushing past it. Keep a failed search until the player moves, turns
-// or releases the stick. No scene-wide probes during ordinary walking.
-export function autoClimb(p, forward, side, x0, z0, dt) {
-  const rock = p.blockedRock
-  if (
-    !rock || rock.cascade || forward < 0.12 || abs(side) > forward ||
-    p.airborne || p.launchIn || p.swimming || p.landedAgo < 0.16 || p.throwTime <= 0.38 ||
-    hypot(p.x - x0, p.z - z0) > dt * 0.58 * hypot(p.vx, p.vz)
-  ) {
-    p.autoGrip = null
-    return false
-  }
-  const heading = p.yaw + Math.atan2(-side, forward)
-  let grip = p.autoGrip
-  if (
-    !grip || grip.rock !== rock || cos(grip.heading - heading) < 0.99 ||
-    hypot(p.x - grip.x, p.z - grip.z) > 0.12
-  ) {
-    grip = p.autoGrip = { rock, heading, x: p.x, z: p.z, hold: 0 }
-  }
-  if (grip.rejected) return false
-  grip.hold += dt
-  if (grip.hold < 0.075) return false
-  for (const r of blockedRoutes(p, rock, heading)) {
-    r.walkBlend = 0.12
-    r.age = 0
-    if (mount(p, r)) return true
-  }
-  grip.rejected = true
-  return false
-}
-
 export function startClimb(p) {
+  for (const r of shelfRoutes(p)) if (mount(p, r)) return true
   const r = findRoute(p)
   if (!r) return false
   // Leave space to jump between rocks. A close wall or a deliberate
@@ -509,8 +470,13 @@ export function catchRock(p, feet) {
 }
 
 function mount(p, r) {
-  if (!path(r) || (r.walkBlend && !clearAscent(r, p.colliders))) return false
-  p.autoGrip = p.footAim = null
+  if (!path(r)) return false
+  if (!r.catchDuration) {
+    if (!clearAscent(r, p.colliders)) return false
+    r.walkBlend = 0.12
+    r.age = 0
+  }
+  p.footAim = null
   r.heading = p.heading
   r.startY = p.y
   p.climb = r
