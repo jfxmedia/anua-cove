@@ -386,7 +386,7 @@ body:not(.touch) #quickControls button:not(#nextView) {
   width: 20px;
   height: 20px;
 }
-#quickActions #drop[hidden] {
+#quickActions :is(#drop, #jump)[hidden] {
   display: flex !important;
   visibility: hidden;
   pointer-events: none;

@@ -86,7 +86,7 @@ function wade(x, z, yaw) {
   return Object.assign(player, { x, z, y: land(x, z) + 1.62, yaw, heading: yaw })
 }
 
-test('forward wading climbs the two rock shelves and reaches the feeder on foot', () => {
+test('wading into each shelf waits for Jump before climbing to the feeder', () => {
   for (const [x, z, yaw, hz, forward] of [
     [fallsView[0], fallsView[1], fallsView[2], 60, 1],
     [pool.x, 21.84, -Math.PI / 2, 30, 0.52],
@@ -96,6 +96,7 @@ test('forward wading climbs the two rock shelves and reaches the feeder on foot'
   ]) {
     const p = wade(x, z, yaw)
     const supports = []
+    const grips = [landing, falls.x - 1, falls.x - 0.45]
     let t = 0, entered = false
     while (p.x < falls.x + 0.16 && t < 10) {
       const { x, y, z, climb } = p
@@ -104,8 +105,15 @@ test('forward wading climbs the two rock shelves and reaches the feeder on foot'
       if (Math.abs(p.x - landing) < 0.1 && Math.abs(p.z - falls.z) < 0.4) entered = true
       assert(!p.airborne && !p.swimming)
       assert(Math.hypot(p.x - x, p.z - z) * hz < 3 && Math.abs(p.y - y) * hz < 3)
-      if (climb && climb !== p.climb) {
-        // A display frame can include the first substep of the next climb.
+      if (!climb) {
+        assert(!p.climb)
+        // Request the first hold under the falling water, then each
+        // shelf as it comes into reach or stops forward movement.
+        if (p.x >= grips[supports.length] || (p.x === x && p.z === z)) {
+          assert(p.jump(t))
+          assert(p.climb?.cascade)
+        }
+      } else if (!p.climb) {
         const [u, v] = locate(climb, climb.end)
         const floor = Math.max(land(u, v), ...colliders.map(o => o.shape.height(u, v)))
         assert(Math.abs(climb.base + climb.rise - floor) < 1e-5)
@@ -133,7 +141,11 @@ test('a wader can wait under the falling water or back out of the first grip', (
     t += 1 / 60
     p.move({ forward, side: 0 }, 1 / 60, t)
   }
-  while (!p.climb && t < 3) move(1)
+  // Release a little early to coast to a stop under the falling water.
+  while (p.x < landing - 0.1 && t < 3) move(1)
+  for (let i = 0; i < 45; i++) move(0)
+  assert(!p.climb && !p.airborne)
+  assert(p.jump(t))
   assert.equal(p.climb?.kind, 'mantle')
   const { x, z } = p.climb
   for (let i = 0; i < 8; i++) move(1)
@@ -142,4 +154,14 @@ test('a wader can wait under the falling water or back out of the first grip', (
   for (let i = 0; i < 30; i++) move(0)
   assert(Math.hypot(p.x - x, p.z - z) < 0.02 && Math.abs(p.x - landing) < 0.1)
   assert(!p.climb && !p.airborne)
+})
+
+test('holding forward at the falls never starts a mantle without Jump', () => {
+  const p = wade(pool.x, pool.z, -Math.PI / 2)
+  for (let i = 1; i <= 180; i++) {
+    p.move({ forward: 1, side: 0 }, 1 / 60, i / 60)
+    assert(!p.climb && !p.airborne && !p.support)
+  }
+  assert(p.x > landing && p.x < falls.x - 1)
+  assert(p.jump(3) && p.climb?.cascade)
 })

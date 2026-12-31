@@ -864,12 +864,14 @@ async function main() {
     if (player.z > 4.6) note('Walk closer to the water for a splash')
   }
   let lastAction = 'Jump',
+    noFooting = false,
     offshore = false
   function swimControls() {
     input.syncRunMode()
-    const climbAction = player.climb?.stem && player.climb.direction === 1 ? 'Climb down' : 'Climb'
+    if (player.climb?.noFooting && !noFooting) note('Move around the trunk to find a place to step off')
+    noFooting = !!player.climb?.noFooting
     const action = player.climb
-      ? climbAction
+      ? 'Climb'
       : player.swimming
         ? player.diving
           ? 'Surface'
@@ -877,6 +879,7 @@ async function main() {
         : 'Jump'
     if (action !== lastAction) {
       const button = $('jump')
+      button.hidden = !!player.climb
       button.setAttribute('aria-label', action)
       button.querySelector('use').setAttribute('href', action === 'Dive' ? '#diveIcon' : '#jumpIcon')
       $('drop').hidden = player.diving || !!player.climb
@@ -888,9 +891,8 @@ async function main() {
   function jump() {
     view.swash.creek.flush()
     view.swash.basins?.flush()
-    const mounted = !!player.climb
     if (player.jump(time)) {
-      if (!mounted && player.climb?.stem) note('Jump again or pull back to climb down')
+      if (player.climb?.stem) note('Move up, down or around the trunk. Release to hold.')
       swimControls()
     }
   }

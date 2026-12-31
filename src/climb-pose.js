@@ -133,7 +133,7 @@ export function climber(joints, limbs) {
       // Turn the instep in and point the toes down as the feet let go.
       end.setFromEuler(angles.set(
         (0.18 - 0.46 * foot.open) * foot.pin,
-        -s * (0.07 + (0.19 + 2 * (0.95 - foot.angle)) * foot.pin),
+        -s * (0.07 + (0.19 + 2 * (0.95 - foot.angle)) * foot.pin) + foot.turn * foot.pin,
         -s * (0.64 - 0.34 * foot.open) * foot.pin,
       ))
       chain(l.thigh, l.knee, l.foot, l.upper, l.lower, l.a, l.b, foot.weight, hints[i])
@@ -142,7 +142,7 @@ export function climber(joints, limbs) {
       angle(l.clavicle, 0, s * 0.18, s * (0.091 + 0.135 * grip.open), grip.weight)
       shoulder(l.arm, l.clavicle)
       pole.set(s * (1 + grip.open * 0.45), -0.72 + grip.open * 0.48, 0.52)
-      const a = grip.angle + 0.18
+      const a = grip.angle + 0.18 + s * grip.turn
       direction.set(s * Math.cos(a), 0.14 + grip.open * 0.21, -Math.sin(a)).normalize()
       orient(end, direction, up).multiply(rest.palm)
       chain(l.arm, l.elbow, l.hand, rest.arm, rest.forearm, rest.a, rest.b,
