@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { layout, islandLayout, leafLayout, bounceLayout } from './probe-layout.js'
-import { crownCover, ridge } from './crown-cover.js'
+import { crownCover, climateGLSL } from './crown-cover.js'
 import { wrapHour } from './day.js'
 import { uniform } from './atmosphere.js'
 const { nx, nz, ny, pitch, origin } = layout
@@ -77,6 +77,7 @@ export function irradiance(u, image, islandImage, shelterImage) {
   let enabled = false
   return Object.freeze({
     stampCrown: crowns.stamp,
+    finishCanopy: crowns.finish,
     get mode() {
       return enabled ? 'on' : 'off'
     },
@@ -117,9 +118,12 @@ export function irradiance(u, image, islandImage, shelterImage) {
 export const probeVertex = `
 #ifndef SUN_PASS
 uniform highp sampler3D canopyLight,islandSky;
-uniform sampler2D ridgeCover;
+${climateGLSL}
 #ifdef FOLIAGE
 uniform highp sampler3D leafShelter;
+#endif
+#if defined(FOLIAGE) || defined(WOOD) || defined(BARK) || defined(MOSS) || defined(ROOTS) || defined(GROUND)
+varying float leafMoisture;
 #endif
 varying vec4 roomLight;
 uniform highp sampler3D bounceMap;
@@ -169,10 +173,15 @@ void incidentLight(vec3 p,vec3 n){
   wide=texture(islandSky,border);
   wide.yz-=vec2(128./255.);
  }
+ #if defined(FOLIAGE) || defined(WOOD) || defined(BARK) || defined(MOSS) || defined(ROOTS) || defined(GROUND)
+  vec4 climate=forestClimate(p.xz);
+  leafMoisture=climate.a*mix(.31,1.,climate.r)*smoothstep(-1.2,4.,climate.g-p.y);
+ #endif
  if(valid<1. && fade>0.){
-  vec2 st=(p.xz-vec2(${ridge.x}.,${ridge.z}.))/vec2(${ridge.width * ridge.pitch}.,${ridge.height * ridge.pitch}.);
-  vec2 crown=texture2D(ridgeCover,st).rg;
-  float cover=crown.r*smoothstep(0.,7.,255.*crown.g-p.y);
+  #if !defined(FOLIAGE) && !defined(WOOD) && !defined(BARK) && !defined(MOSS) && !defined(ROOTS) && !defined(GROUND)
+   vec4 climate=forestClimate(p.xz);
+  #endif
+  float cover=climate.r*smoothstep(0.,7.,climate.g-p.y);
   wide=mix(wide,vec4(1.-.72*cover,0.,0.,0.),fade);
  }
  bouncedLight(q,fade);

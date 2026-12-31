@@ -2,9 +2,17 @@
 
 Use the path from the ocean to the lee beach as a scale reference. The player looks up through coconut crowns, walks between broad leaves and can get within centimetres of individual stems. The island combines tropical species from several regions. It is an art-directed setting. The names below identify botanical references and the source scans.
 
-## Plant survey
+## Where to look
 
-The field counts are from the full planted scene. Counts of meshes differ because the renderer shares geometry across instances and culls groups by cell.
+On a quiet morning, walk from the open beach to the creek and then leave the path in the foothills. Look for low ferns and arrowleaf groups under interlocking crowns, heliconias beside brighter gaps, and vines, fern mats and bromeliads on sheltered trunks. The [La Selva herb survey](https://pmc.ncbi.nlm.nih.gov/articles/PMC7597634/) found taller broad-leaved herbs at edges and large gaps, including several abundant heliconias. The [Tulum coastal inventory](https://conanp.gob.mx/conanp/dominios/tulum/biodiversidad.php) describes low, wind-pruned growth on exposed ground and taller plants on dunes. Follow runners across sandy berms and look for scattered cocoplum and sea grape in protected rock pockets. The four glades, cliff faces, path and swash zone should remain open.
+
+Run `node tools/forest-survey.mjs` to count the planted scene before culling. It samples dry ground on a one-metre grid and visits each streaming cell once. The tree column covers mature eastern stems, ridge crowns, taller western trees and palms. Understory counts include soft plant instances and rooted thicket shoots. The floor column covers live plants in the moving grids. Shore colonies and tree attachments are reported separately. Occupancy counts eight-metre cells with at least one surveyed root. A root count alone cannot predict how much sky is visible.
+
+Compared with `64f5af3`, the same 16.57 hectares more than six metres from the trail contain 14,932 understory sites, up from 13,062. Their distribution is patchier, with 82.2% of cells occupied compared with 85.0%. The number of mature eastern trees stays at 4,443. Twenty-four additional coastal colonies bring the total to 34. The living floor thins on exposed slopes and limestone. Interior floor occupancy stays at 98.8%. Nearby plants use 114,189 contact hinges across the island, within the shared 384 × 384 table.
+
+## Original plant survey
+
+The field counts below are from the earlier full planted scene. Counts of meshes differ because the renderer shares geometry across instances and culls groups by cell.
 
 | Plant or layer | What to look for and what changed |
 | --- | --- |
@@ -49,7 +57,12 @@ node tools/palm-maps.mjs
 node tools/pachira-maps.mjs
 node tools/blades.mjs
 node tools/ridge-leaves.mjs
+node tools/leaf-materials.mjs
 ```
+
+The last command alone rebuilds all 14 shipping normal maps from the checked-in colours and `tools/leaf-sources/`. Always run it after editing a source plate or converting a new scan. The inputs are the original artwork and redistributable scans listed in [credits](../public/credits.txt). For future replacements, confirm permission to redistribute the editable inputs in a public repository and match the existing UVs, opacity and species.
+
+Red and green store the tangent normal. The shader reconstructs its third component. Blue stores estimated perceptual roughness and alpha stores transmission. Four scan masks are inferred from colour and relief. The other ten retain their authored masks. The [leaf surface measurements](https://link.springer.com/article/10.1186/s13007-023-01004-2) motivate different responses for wax, hairs and ageing tissue. The specific roughness values are artistic choices. Check the shadowed back of a leaf as well as the sunlit face when adjusting highlights.
 
 After changes to shape, position or opacity, rebuild **both** sky fields using [the island commands](ISLAND.md) and the [local shelter field](CANOPY.md#rebuilding-the-assets). The light fields are baked offline using Embree. Chrome needs no native installation.
 

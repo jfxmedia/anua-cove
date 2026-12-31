@@ -1,3 +1,4 @@
+import { moistureAt } from './forest-climate.js'
 import { creekAt } from './jungle-creek.js'
 // Two moving grids of stable terrain cells. Only upload new instance data when visible membership changes.
 import {
@@ -12,7 +13,7 @@ import {
 import { smooth, rng } from './coast.js'
 import { changedItems } from './dynamic-attributes.js'
 import { nearestTrail } from './mountain.js'
-import { aroid, litter, fernBrake } from './trail-plants.js'
+import { aroid, litter, fernBrake, standVigor } from './trail-plants.js'
 import { sunlight } from './clearings.js'
 function interval(axis, value) {
   let low = 0,
@@ -67,24 +68,35 @@ export function floorCell(patches, col, row, ferns = false) {
     x0 = col * size,
     z0 = row * size
   if ((z0 + size < 30 && x0 + size < 59) || (ferns && x0 + size < 62 && z0 + size < 55)) return items
-  const random = rng(Math.imul(col, 73856093) ^ Math.imul(row, 19349663) ^ 146157),
+  const seed = Math.imul(col, 73856093) ^ Math.imul(row, 19349663) ^ 146157,
+    random = rng(seed),
+    retention = rng(seed ^ 76503239),
     yaw = new Quaternion(),
     tilt = new Quaternion(),
     uphill = new Vector3(),
     anchor = new Vector3(),
     scale = new Vector3()
   for (let h = 0; h < divisions * divisions; h++) {
-    let place = function (L, G, F, R, S, Y, J) {
-      anchor.set(worldX, height - S, worldZ)
-      uphill.set(-Y * slopeX, 1, -Y * slopeZ).normalize()
+    function place(id, width, rise, depth, sink, tiltWeight, color) {
+      anchor.set(worldX, height - sink, worldZ)
+      uphill.set(-tiltWeight * slopeX, 1, -tiltWeight * slopeZ).normalize()
       yaw.setFromAxisAngle(up, random() * 2 * Math.PI)
+      // Consume the original yaw before thinning a patch. This keeps every
+      // later root in the same place as the surveyed stand.
+      if (tiltWeight === 1) {
+        // Litter lodges on gentler slopes, even just beneath an exposed crest.
+        if (hold > (0.56 + 0.44 * vigor) * (1 - 0.78 * smooth(0.48, 1.25, grade))) return
+      } else {
+        const grass = id.startsWith('grass')
+        if (hold > (grass ? 0.36 + 0.64 * vigor : vigor)) return
+        const growth = 0.26 + 0.74 * vigor
+        width *= growth
+        rise *= growth
+        depth *= growth
+      }
       yaw.premultiply(tilt.setFromUnitVectors(up, uphill))
-      scale.set(G, F, R)
-      items.push({
-        id: L,
-        matrix: new Matrix4().compose(anchor, yaw, scale),
-        color: J,
-      })
+      scale.set(width, rise, depth)
+      items.push({ id, matrix: new Matrix4().compose(anchor, yaw, scale), color })
     }
     const worldX = x0 + (((h % divisions) + random()) * size) / divisions,
       worldZ = z0 + ((Math.floor(h / divisions) + random()) * size) / divisions,
@@ -95,7 +107,9 @@ export function floorCell(patches, col, row, ferns = false) {
     const { y: height, slopeX, slopeZ } = sample,
       grade = Math.hypot(slopeX, slopeZ)
     if (grade > 1.6) continue
-    const distance = nearestTrail(worldX, worldZ)?.distance ?? 6,
+    const vigor = standVigor(worldX, worldZ, height, grade),
+      hold = retention(),
+      distance = nearestTrail(worldX, worldZ)?.distance ?? 6,
       edge =
         distance +
         0.09 * Math.sin(1.7 * worldX + 0.68 * worldZ) +
@@ -164,7 +178,7 @@ export function floorCell(patches, col, row, ferns = false) {
       }
       if (distance > 1.01 && random() < (0.13 + 0.25 * (1 - cover)) * (1 - 0.8 * light)) {
         const L = random() < 0.55 ? 'fern' : random() < 0.5 ? 'calathea' : 'arum',
-          G = worldX < 195 || L === 'fern' ? L : cover > 0.48 ? 'quequeste' : 'fern',
+          G = L !== 'fern' && cover > 0.48 && moistureAt(worldX, worldZ) > 0.54 ? 'quequeste' : L,
           F = (0.41 + 0.86 * random()) * smooth(0.7, 1.54, distance)
         place(G, F, F * (0.52 + 0.56 * random()), F * (0.72 + 0.51 * random()), 0.027, 0.17, [
           tone * 0.7,

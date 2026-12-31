@@ -47,6 +47,8 @@ test('the planted trees follow the beach, gaps and crest while leaving the trail
   }
   const { crowns, colliders, world } = plant()
   assert.equal(crowns.length, sites.length)
+  const proxies = world.children.filter(m => m.material.defines.DISTANT)
+  assert.equal(proxies.reduce((n, m) => n + m.count, 0), sites.length)
   for (const o of colliders) {
     assert((nearestTrail(o.x, o.z)?.distance ?? 6) > 1.6 + o.rx)
     assert(o.rx >= o.rz && o.rz > 0 && Number.isFinite(o.top))
@@ -58,7 +60,8 @@ test('the planted trees follow the beach, gaps and crest while leaving the trail
     assert(attributes.normal.array.every(Number.isFinite))
     assert(index.array.every((j) => j < attributes.position.count))
     assert.equal(attributes.position.count, attributes.uv.count)
-    assert(m.layers.isEnabled(1))
+    assert.equal(m.layers.isEnabled(1), !m.material.defines.DISTANT)
+    if (m.material.defines.DISTANT) assert(m.layers.isEnabled(2))
   }
 })
 

@@ -483,3 +483,9 @@ ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 
 SPDX-License-Identifier: BSD-3-Clause
+Foliage material processing | Anua Cove
+Fourteen leaf atlases reuse the credited CC0 scans and original plant artwork
+above. tools/leaf-materials.mjs derives fine vein relief and estimates cuticle
+roughness. It retains authored transmission and estimates transmission on
+the arum, fern, calathea and bloom scans. Dryness and moisture responses
+are artistic estimates. No Megascans source files are included.

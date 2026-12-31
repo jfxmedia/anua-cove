@@ -1,3 +1,4 @@
+import { islandFar } from './view-distance.js'
 // Prepare the same GPU resources used by gameplay, including cullable cells.
 // Nothing here advances the player, the waves, or the temporal light history.
 import * as T from 'three'
@@ -86,7 +87,7 @@ export async function prepareCove(
     main.motionTags = () => 0
   }
   const depth = new T.WebGLRenderTarget(4, 4, { format: T.RedFormat })
-  const camera = new T.PerspectiveCamera(65, 1, 0.035, 425)
+  const camera = new T.PerspectiveCamera(65, 1, 0.035, islandFar)
   camera.position.set(0, 1.6, 0)
   camera.rotation.y = Math.PI
   try {

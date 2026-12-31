@@ -1,6 +1,7 @@
 // Original botanical plates. Draw in growth coordinates, building a relief
 // field alongside the pigment. No external imagery or network inputs.
 import sharp from 'sharp'
+import { sourceMap } from './leaf-materials.mjs'
 import { smooth, clamp, rng } from '../src/coast.js'
 import { atlasSize as N, plates } from '../src/herbarium.js'
 
@@ -182,4 +183,4 @@ for (const [data, channels, suffix] of [
 ])
   await sharp(data, { raw: { width: N, height: N, channels } })
     .webp({ quality: 91, alphaQuality: 100 })
-    .toFile('public/assets/epiphyte' + suffix + '.webp')
+    .toFile(sourceMap('epiphyte' + suffix))

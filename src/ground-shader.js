@@ -307,6 +307,11 @@ export const groundShader = `
   film=exposed*sat(.17*wet*wet+.82*pooling);
   film*=1.-.36*draining*(1.-micro);
   float matte=clamp(surface.a*.91+.025-.07*soil,.43,.98);
+  // Water retained in the low parts of the scanned litter darkens
+  // individual leaves. Keep dry sand and the physical wet line independent.
+  float mulchDamp=forest*litter*leafMoisture*sat(.23+.55*humidity)*(.53+.47*(1.-bumps.a));
+  matte=mix(matte,.36,mulchDamp);
+  base*=1.-.24*mulchDamp;
   rough=mix(matte,.53,.89*wet);
   rough=mix(rough,.195+.147*(1.-pore)+.047*grain,pooling*exposed);
   // Sample the GL maps in image-row order. Tangent +V points toward

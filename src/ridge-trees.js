@@ -1,5 +1,6 @@
 import { Float32BufferAttribute, Vector3 } from 'three'
 import { geometry } from './geometry.js'
+import { distantForest } from './distant-forest.js'
 import { land, rng, smooth } from './coast.js'
 import { summit } from './headland.js'
 import { canopyIndex } from './grackle-canopy.js'
@@ -257,6 +258,7 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
   const ground = (x, z) => floorSample(env.floorPatches, x, z)?.y ?? land(x, z)
   const leaf = env.material('ridge', ['DOUBLE', 'FOLIAGE', 'LOCAL_COLOR', 'RANGE_FADE', 'COMPOUND'])
   const perchSites = (env.birdPerches ??= [])
+  const distant = !coveOnly && distantForest(env)
   const coastal = branches(),
     inland = branches()
 
@@ -270,6 +272,7 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
       pioneer = species === trumpetTrees
     const wood = grape ? coastal : inland
     const base = new Vector3(x, ground(x, z), z)
+    if (distant) distant.ridge(grape ? 'grape' : pioneer ? 'trumpet' : 'gumbo', x, base.y, z, height, aspect)
     const radius = height * (grape ? 0.041 : pioneer ? 0.014 : 0.039)
     const bark = grape ? [0.78, 0.74, 0.69] : pioneer ? [0.83, 0.92, 0.76] : [1.19, 0.58, 0.36]
     const bias = grape ? 0.24 : 0.12
@@ -481,4 +484,5 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
   coastal.finish(env, true)
   inland.finish(env, false)
   env.flush(66, false)
+  if (distant) distant.finish()
 }

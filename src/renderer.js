@@ -1,3 +1,4 @@
+import { islandFar } from './view-distance.js'
 import { createShoreBird } from './grackle.js'
 import { sightCeiling } from './grackle-sight.js'
 import { createSanderlings } from './sanderlings.js'
@@ -70,7 +71,7 @@ export function createView(
   const colliders = [],
     swash = new Swash(compact, true)
   const world = new T.Scene(),
-    camera = new T.PerspectiveCamera(65, 1, 0.035, 425)
+    camera = new T.PerspectiveCamera(65, 1, 0.035, islandFar)
   const { u, clock } = atmosphere(loaded.tex.sky)
   const indirect = irradiance(
     u,
@@ -128,6 +129,7 @@ export function createView(
   const deposit = (...args) => marks.memory.deposit(...args)
   const env = scenery(world, u, loaded, swash, colliders, compact)
   env.brush = brush
+  env.stampCrown = indirect.stampCrown
   const tile = placements()
   terrain(env)
   geology(env, tile.rocks)
@@ -141,6 +143,7 @@ export function createView(
   env.canopy = canopySites(colliders)
   easternForest(env, indirect.stampCrown)
   ridgeTrees(env, indirect.stampCrown)
+  indirect.finishCanopy()
   const updateFloor = trailFloor(world, env)
   const boat = moor(env, u)
   cliffRocks(env)

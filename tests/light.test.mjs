@@ -1,3 +1,5 @@
+import { moistureAt } from '../src/forest-climate.js'
+import { land } from '../src/coast.js'
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
@@ -58,7 +60,7 @@ test('Sky and leaf visibility fields decode within WebGL 2 limits', async () => 
     assert.equal(leaf.data.length, leaf.width * leaf.height * leaf.depth)
     assert(leaf.data.some((a) => a > 100) && leaf.data.some((a) => a === 0))
     for (let i = 0; i < leaf.data.length; i += 997) assert.equal(leaf.data[i], near.data[4 * i])
-    const ridgeBytes = 2 * ridge.width * ridge.height
+    const ridgeBytes = 4 * ridge.width * ridge.height
     assert.equal(u.ridgeCover.value.image.data.length, ridgeBytes)
     assert.equal(field.bytes, nx * ny * nz * 4 + island.data.length + leaf.data.length + ridgeBytes)
     const open = (x, z) => island.data[4 * (x + 50 + island.width * (z + 33 + island.height * 5))]
@@ -133,12 +135,12 @@ test('eastern canopy shade follows overlapping crowns and leaves clearings open'
   const j = Math.floor((95 - ridge.z) / ridge.pitch)
   const x = ridge.x + (i + 0.5) * ridge.pitch
   const z = ridge.z + (j + 0.5) * ridge.pitch
-  const k = 2 * (j * width + i)
+  const k = 4 * (j * width + i)
   assert.equal(data[k], 0)
   stamp(x, z, 137, 6)
   const first = data[k]
-  assert(0 < data[k + 4] && data[k + 4] < data[k + 2] && data[k + 2] < first)
-  assert.equal(data[k + 6], 0)
+  assert(0 < data[k + 8] && data[k + 8] < data[k + 4] && data[k + 4] < first)
+  assert.equal(data[k + 12], 0)
   stamp(x, z, 112, 6)
   assert(data[k] > first)
   assert.equal(data[k + 1], 137)
@@ -147,6 +149,33 @@ test('eastern canopy shade follows overlapping crowns and leaves clearings open'
   for (let n = 0; n < 10; n++) stamp(x, z, 142, 6)
   assert.equal(data[k], 255)
   assert.equal(data[0], 0)
-  assert.equal(data[2 * width * height - 2], 0)
+  assert.equal(data[4 * width * height - 4], 0)
+  texture.dispose()
+})
+
+test('humid air and leaf wetness use the real forest floor and leave exposed terrain clear', () => {
+  const { stamp, finish, texture } = crownCover()
+  const { data, width } = texture.image
+  const address = (x, z) =>
+    4 * (Math.floor((x - ridge.x) / ridge.pitch) + width * Math.floor((z - ridge.z) / ridge.pitch))
+  // All sites at texel centres, spanning spray, a hollow, summit, beach.
+  const sites = [[15, 25], [255, 105], [459, 159], [5, 1]]
+  for (const [x, z] of sites) stamp(x, z, land(x, z) + 12, 1.9)
+  finish()
+  for (const [x, z] of sites) {
+    const k = address(x, z)
+    assert(data[k] > 200)
+    assert(Math.abs(data[k + 1] - land(x, z) - 12) <= 0.5)
+    assert(Math.abs(data[k + 2] / 2 - land(x, z)) <= 0.25)
+    assert(Math.abs(data[k + 3] / 255 - moistureAt(x, z)) < 0.002)
+    assert.equal(data[k + 4], 0)
+    assert.equal(data[k + 7], 0)
+    assert(Math.abs(data[k + 6] / 2 - Math.max(0, land(x + 2, z))) <= 0.25)
+  }
+  assert(data[address(255, 105) + 3] > 210)
+  assert(data[address(459, 159) + 3] < 50)
+  assert.equal(data[address(5, 1) + 3], 0)
+  assert.equal(moistureAt(7, 18), 1)
+  assert.equal(moistureAt(810, 97), 0)
   texture.dispose()
 })

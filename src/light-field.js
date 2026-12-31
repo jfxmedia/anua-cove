@@ -1,4 +1,6 @@
+import { fieldDepthGLSL } from './view-distance.js'
 import * as T from 'three'
+import { climateGLSL } from './crown-cover.js'
 import { brushGLSL } from './brush.js'
 import { uniform } from './atmosphere.js'
 import { radianceGLSL } from './radiance.js'
@@ -10,6 +12,8 @@ import { contactGLSL } from './contact-light.js'
 const evaluate =
   radianceGLSL +
   brushGLSL +
+  climateGLSL +
+  fieldDepthGLSL +
   `
 uniform sampler2D grit;
 uniform float t,humidity;
@@ -24,6 +28,7 @@ uniform vec2 size,clip;
 uniform vec4 tanFov;
 uniform vec3 sun;
 varying vec2 coord;
+uniform float depthBelowSurface;
 float eyeDepth(vec2 at){
  float raw=texture2D(depth,at).x;
  return clip.x*clip.y/(clip.y+raw*(clip.x-clip.y));
@@ -86,23 +91,26 @@ void main(){
  // Henyey-Greenstein forward scattering, g=.58, with a diffuse floor.
  float dew=smoothstep(.3,1.4,humidity);
  float phase=.088+.254/pow(max(.15,1.3364-1.16*mu),1.5);
- for(int i=0;i<taps;i++){
+ // Preserve contact shading underwater. Above water use world-space
+ // heights so a descending ray can enter the forest partway along its path.
+ if(depthBelowSurface<0.)for(int i=0;i<taps;i++){
   float along=(float(i)+dither)/float(taps);
   vec3 sampleP=from+along*ray;
   vec3 w=cameraPosition+along*farT*viewRay;
-  // Both veil and shaft vanish above the canopy. A descending ray can
-  // still enter it. Keep the same sample positions for all remaining taps.
-  if(w.y>=10.){
-    if(viewRay.y>=0.)break;
-    continue;
-  }
+  if(w.y<0. && viewRay.y<=0.)break;
+  vec4 climate=forestClimate(w.xz);
+  float garden=climate.a*smoothstep(.03,.68,climate.r);
+  if(garden<.002 || w.y>=climate.g)continue;
   float inside=1.-smoothstep(.35,.45,max(abs(sampleP.x-.5),abs(sampleP.y-.5)));
-  float garden=smoothstep(3.,10.1,w.z+.27*abs(w.x))*(1.-smoothstep(54.,65.,w.z))*(1.-smoothstep(35.,44.,abs(w.x)));
+  float bed=climate.b;
+  // Retain the quarter-metre cove survey beside the winding creek.
+  float local=1.-smoothstep(.86,.99,max(abs(w.x)/48.,abs(w.z-18.)/52.));
+  if(local>0.)bed=mix(bed,forestFloor(w.xz),local*(1.-smoothstep(4.,5.,bed)));
+  float alt=w.y-bed;
+  garden*=smoothstep(0.,2.8,climate.g-w.y)*smoothstep(-.15,.24,alt);
+  if(garden<.002)continue;
   float blanket=0.,shaft=1.;
-  if(garden>.002){
-    float bed=forestFloor(w.xz);
-    garden*=smoothstep(.28,.69,bed);
-    float alt=w.y-bed;
+  {
     vec2 offset=w.xz-mix(cameraPosition.xz,focus.xz,focus.w);
     float disturbed=1.-smoothstep(.025,.39,dot(offset,offset));
     vec2 drift=w.xz-vec2(.296,-.107)*t;
@@ -113,12 +121,13 @@ void main(){
     float heightFalloff=exp(-max(0.,alt-.25)*1.07)*smoothstep(-.21,.16,alt);
     float low=heightFalloff*(.06+1.62*density*density)*(1.-.82*disturbed);
     // Keep shafts in pockets of suspended moisture, strongest near dawn.
-    float veil=(.018+.34*density*density)*(1.-smoothstep(1.65,6.8,alt));
-    blanket=garden*(low+veil)*smoothstep(.05,1.66,along*farT);
+    float veil=(.074+.43*density*density)*(1.-smoothstep(2.4,9.8,alt));
+    blanket=garden*(low+veil)*smoothstep(.48,2.4,along*farT);
     shaft=mix(1.,mix(.42,1.28+.64*dew,density),garden);
   }
-  float thickness = humidity*blanket*stepM*.028;
-  float beam = inside*smoothstep(.13,1.5,w.y)*(1.-smoothstep(4.9,10.,w.y));
+  // Integrated optical depth. Dense sheltered pockets persist at noon.
+  float thickness=1.-exp(-(.22+humidity)*blanket*stepM*.041);
+  float beam=inside*garden*smoothstep(.18,1.5,alt)*(1.-smoothstep(6.,13.,alt));
   if(beam==0. && thickness==0.)continue;
   float light=1.;
   if(inside>0.){
@@ -126,14 +135,14 @@ void main(){
    float stone=textureLod(shadowTex,stoneOrigin+along*stoneRay,0.);
    light=mix(1.,min(stone,textureLod(movingTex,sampleP,0.)),inside);
   }
-  lit+=light*phase*(beam*shaft*stepM*.004+thickness*(1.95+.23*phase))*(1.-fog);
+  lit+=light*phase*(beam*shaft*stepM*.008+thickness*(1.95+.23*phase))*(1.-fog);
   fog+=thickness*(1.-fog);
  }
- gl_FragColor=vec4(ao,sqrt(min(lit,1.)),log2(1.+z)*.11,min(.72,fog));
+ gl_FragColor=vec4(ao,sqrt(min(lit,1.)),fieldDepth(z),min(.72,fog));
 }`
 
 // The same response is used for the opaque view and the refracted sea floor.
-const fieldFilter = `
+const fieldFilter = fieldDepthGLSL + `
 uniform sampler2D extraLight;
 uniform sampler2D lightField;
 uniform vec2 lightPixel;
@@ -228,7 +237,7 @@ export const resolveLight =
   fieldFilter +
   `
 vec3 localLight(vec4 surface,vec2 uv,float z,vec3 sunlight){
- float logDepth=log2(1.+z)*.11;
+ float logDepth=fieldDepth(z);
  vec3 r;
  vec3 color=readLight(surface.rgb);
   float shadow;
@@ -299,6 +308,8 @@ export function lightField(u, projection, compact) {
     t: u.t,
     humidity: u.humidity,
     brushMap: u.brushMap,
+    ridgeCover: u.ridgeCover,
+    depthBelowSurface: u.eyeDepth,
     focus: u.focus,
     heels: u.heels,
     grit: u.grit,

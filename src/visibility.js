@@ -1,5 +1,6 @@
 // Conservative view culling. All tests are in cove metres. The eye,
 // its reflection and the moving sun each have an independent frustum.
+import { westernReach } from './distant-forest.js'
 import { maxClusterStep, terrainClusters, terrainLens } from './terrain-clusters.js'
 import { blockGrid, distantGrid, surveyFaceError } from './terrain-detail.js'
 import * as T from 'three'
@@ -123,8 +124,11 @@ function forestSelection(boxes, selection, mesh) {
         if (!volume.intersectsBox(region.box)) continue
         for (const cell of region.children) {
           if (!volume.intersectsBox(cell.box)) continue
+          // Far views can include whole stands. Skip the individual
+          // tests only after the complete cell clears both blend limits.
+          const full = volume.containsTiles?.(cell.box)
           for (const id of cell.ids) {
-            if (volume.intersectsBox(boxes[id])) selection[(id >>> 5) * 2 + 1] |= 1 << (id & 31)
+            if (full || volume.intersectsBox(boxes[id])) selection[(id >>> 5) * 2 + 1] |= 1 << (id & 31)
           }
         }
       }
@@ -207,6 +211,10 @@ function instances(mesh, batches, blockers) {
       // Soft plants retain the old swept box for the entire spring arc.
       if (!flags.SOFT) box.copy(clipped)
     }
+    // The stem and its crown use the planted origin for both LODs. The
+    // selected box must contain that point even when only the upper leaves
+    // are in the scan. The GPU selector receives this same conservative box.
+    if (flags.TREE_ORIGIN || flags.DISTANT) box.expandByPoint(travel.setFromMatrixPosition(matrix))
     if (stone && blockers && flags.DOUBLE && !flags.RANGE_FADE) box.core = stoneCore(mesh.name, box, matrix)
     boxes.push(motionBounds(box, flags, fit ? clipped : box))
   }
@@ -215,6 +223,7 @@ function instances(mesh, batches, blockers) {
   const forest = !flags.SOFT && !flags.FLEX &&
     /^(?:inland-)?(?:tree|leaves)-(?:lo|growth-[12])$/.test(mesh.name)
   const inland = blockers && flags.SOFT && boxes.length >= 1024
+  if (selection && flags.DISTANT && boxes.length >= 256) return forestSelection(boxes, selection, mesh)
   if (selection && boxes.length >= 256 && !mesh.layers.isEnabled(2) &&
       flags.RANGE_FADE && (forest || inland)) {
     const select = forestSelection(boxes, selection, mesh)
@@ -531,7 +540,8 @@ function residentTiles(mesh, geometry, src, tiles, groupScenery, size, capacity)
   const bed = groupScenery && flags?.FOLIAGE && tiles.length >= 8
   // A union of both survey resolutions has no single distant flag.
   // Test those patch bounds in the owning pass before filtering cells.
-  const whole = (spatial && !mesh.userData.gridSize) || bed ? new T.Box3() : null
+  const whole = (spatial && !mesh.userData.gridSize && !mesh.userData.homeGridSize &&
+    !mesh.userData.headlandGridSize) || bed ? new T.Box3() : null
   if (whole) for (const tile of tiles) whole.union(tile.box)
   if (spatial && capacity === tiles.length) return spatialTiles(mesh, geometry, src, tiles, size, whole)
   if (grouped) {
@@ -618,7 +628,11 @@ export function tileIndex(
   const full = geometry.index.array
   const p = geometry.attributes.position
   const grid = batchMesh?.userData?.gridSize
-  const coarse = grid && distantGrid(...grid, full.constructor)
+  // The western survey and offshore silhouettes need their full mesh
+  // locally. Use the same stitched edges as the ridge for skyline views.
+  const horizon = !independent && (batchMesh?.userData?.homeGridSize || batchMesh?.userData?.headlandGridSize)
+  const levels = grid || horizon
+  const coarse = levels && distantGrid(...levels, full.constructor)
   const mixedGrid = independent && (grid || batchMesh?.userData?.homeGridSize)
   const local = mixedGrid && blockGrid(...mixedGrid, full.constructor)
   const n = local || coarse ? full.length + (coarse?.length || 0) + (local?.length || 0) : Math.min(geometry.drawRange.count, full.length)
@@ -802,6 +816,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
   const all = { intersectsBox: () => true }
   const allFine = { intersectsBox: (b) => b.distant === false }
   const origin = new T.Vector3()
+  const props = new SceneryFrustum()
   const lenses = clusterLod && multiDraw ? [{}, null, {}] : null
   const fades = []
   const contact = new T.Box3()
@@ -876,7 +891,8 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
         terrainBlocks && flags.GROUND,
       )
       mesh.frustumCulled = false
-      const bounds = multiDraw && mesh.userData.gridSize && mesh.geometry.boundingBox
+      const horizon = !terrainBlocks && (mesh.userData.homeGridSize || mesh.userData.headlandGridSize)
+      const bounds = multiDraw && (mesh.userData.gridSize || horizon) && mesh.geometry.boundingBox
       const mixed = terrainBlocks && multiDraw && (mesh.userData.gridSize || mesh.userData.homeGridSize)
       let far = false
       const terrain = {
@@ -909,7 +925,10 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
           // Keep the original whole-patch distant stream on eligible
           // grids. Within a near patch the optional region selector may
           // still simplify far-away sections for both views.
-          far = !!bounds && reduced && bounds.distanceToPoint(origin) > (far ? 34 : 40)
+          // Even on Full use the edge-matched survey stream for the
+          // newly visible hills beyond the old camera limit.
+          const beyond = horizon ? (far ? 280 : 300) : reduced ? (far ? 34 : 40) : (far ? 405 : 425)
+          far = !!bounds && bounds.distanceToPoint(origin) > beyond
           // Reject against this pass only after advancing whole-patch
           // LOD hysteresis. Only the main view can register a blocker.
           if (!mixed && (volume === eye || volume === mirror) && !volume.intersectsBox(bounds)) {
@@ -920,7 +939,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
           }
           terrain.volume = volume
           volume = terrain
-        } else if (mixed && volume === all) {
+        } else if ((bounds || mixed) && volume === all) {
           // Allocate the maximum drawable survey, never all overlapping
           // levels at once. Coarse rows remain resident in the source.
           volume = allFine
@@ -930,6 +949,14 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
         if (ground && layer === 0 && volume !== all) ground()
       }
       disposers.push(() => index.dispose(mesh.geometry))
+    } else if ((flags.COCONUT || flags.FROND) && mesh.userData.foliageRange) {
+      // Single-stem cells fall below the tile threshold. Retain their
+      // original indices for the coast contact solver.
+      const g = mesh.geometry
+      if (!g.boundingBox) g.computeBoundingBox()
+      const box = motionBounds(g.boundingBox.clone(), flags, undefined, g.attributes, g.index.array, 0, g.index.count)
+      mesh.frustumCulled = false
+      job = volume => { mesh.visible = volume.intersectsBox(box) }
     } else return
     // The far beach is behind the island. Do not submit its tiny shell,
     // litter and herb meshes through several dozen metres of forest.
@@ -940,26 +967,37 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     else if (flags.ROOTS || flags.MOSS || id === 'pebble' || id === 'shell') reach = 24
     else if (flags.MUSA) reach = 42
     else if (flags.FLEX || flags.SOFT) reach = 30
-    reach = mesh.userData.foliageRange ?? reach
+    reach = mesh.userData.foliageRange ?? (flags.TREE_ORIGIN ? westernReach : reach)
     if (mesh.userData.minRange) {
       const activate = job
-      // Test the far corner so a crown tile is never removed while
-      // one of its cards is still contributing to the transition.
-      mesh.userData.fadeSphere = new T.Vector4(0, 0, 0, mesh.userData.minRange)
-      fades.push(mesh.userData.fadeSphere)
+      // Retain each crown until the entire box is inside the near zone.
+      const {
+        minRange, detailRange = minRange, reducedRange = detailRange, canopyEnd = Infinity,
+        mirrorFallback, reducedMirrorFallback,
+      } = mesh.userData
+      const end2 = canopyEnd * canopyEnd
+      let start = minRange
+      const sphere = mesh.userData.fadeSphere = new T.Vector4(0, 0, 0, detailRange)
+      fades.push(sphere)
       const distant = {
         tilePlanes(b) {
           const view = this.volume
           if ((view === eye || view === mirror) && plainFrustum(view) &&
-              b.distanceToPoint(origin) > mesh.userData.minRange) return view.planes
+              b.distanceToPoint(origin) > start && (end2 === Infinity || farthestSquared(b, origin) <= end2))
+            return view.planes
         },
         containsTiles: b => distant.volume === eye && distant.tilePlanes(b) && !crossesEdge(b, eye.planes),
         intersectsBox(box) {
           if (!distant.volume.intersectsBox(box)) return false
-          return farthestSquared(box, origin) > mesh.userData.minRange ** 2
+          return farthestSquared(box, origin) > start * start && (end2 === Infinity || inRange(box, origin, end2))
         },
       }
       job = (volume, layer) => {
+        // The eastern detail batches do not reflect. Keep the proxy at
+        // full coverage in that pass, even directly below the camera.
+        const fallback = layer === 2 && (mirrorFallback || (reduced && reducedMirrorFallback))
+        sphere.w = fallback ? 0 : reduced ? reducedRange : detailRange
+        start = minRange * (sphere.w / detailRange)
         distant.volume = volume
         activate(volume === all ? volume : distant, layer)
       }
@@ -1027,6 +1065,12 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
         activate(layer === 1 || volume === all ? volume : nearby, layer)
       }
     }
+    // Retain the original clipping distance for small coastal props.
+    // The extended projection is for terrain and standing vegetation.
+    if ((flags.STONE || flags.STRANDED || (flags.TUFA && !flags.CLIFF)) && !Number.isFinite(reach)) {
+      const activate = job
+      job = (volume, layer) => activate(volume === eye || volume === mirror ? props : volume, layer)
+    }
     if (understory.has(id)) {
       const activate = job
       const bank = { intersectsBox: (b) => inRange(b, origin, 6 ** 2) && mirror.intersectsBox(b) }
@@ -1038,6 +1082,10 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     const view = viewVolume(camera, layer === 0 ? eye : layer === 2 ? mirror : sun)
     // Orthographic sides only. The fixed cache needs its full guard band.
     if (layer === 3 && inset) for (let i = 0; i < 4; i++) sun.planes[i].constant -= inset
+    if (layer === 0 || layer === 2) {
+      props.copy(view)
+      props.planes[4].constant -= Math.max(0, props.planes[4].distanceToPoint(camera.position) - 425)
+    }
     if (layer === 0) blockers?.begin(camera, reduced)
     for (const activate of jobs[layer]) activate(layer === 3 ? moving : view, layer)
     return view

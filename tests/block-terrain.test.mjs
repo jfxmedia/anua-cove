@@ -130,3 +130,40 @@ test('vertical error bound catches interior peaks even on uneven sample spacing'
   assert(Math.abs(surveyFaceError(p,3,0,6,2)-2)<1e-6)
   assert(Math.abs(surveyFaceError(p,3,6,8,2)-2)<1e-6)
 })
+
+test('horizon survey keeps every western boundary and restores full detail on a return', () => {
+  const { draw, originals } = surface(true, false)
+  for (const reduced of [false, true]) for (const layer of [0, 2]) {
+    const far = draw(510, 155, reduced, layer)
+    assert(far.length < originals.length / 3)
+    assert.deepEqual(edges(far), edges(originals))
+    assert.deepEqual(triangles(draw(50, 22, reduced, layer)), triangles(originals))
+  }
+})
+
+test('coastal rocks keep their old depth limit when the lens sees across the island', () => {
+  const world = new T.Scene()
+  const stones = new T.InstancedMesh(new T.BoxGeometry(), new T.ShaderMaterial({ defines: { STONE: 1 } }), 2)
+  stones.layers.enable(2)
+  for (const [i,z] of [410,560].entries()) {
+    stones.setMatrixAt(i, new T.Matrix4().makeTranslation(0, 0, -z))
+    stones.setColorAt(i, new T.Color())
+  }
+  world.add(stones)
+  const vis = sceneryVisibility(world, new T.Vector3(0, 1, 0))
+  const eye = new T.PerspectiveCamera(65, 1, 0.035, 1100)
+  const mirror = new T.PerspectiveCamera()
+  mirror.projectionMatrix.copy(eye.projectionMatrix)
+  for (const [z, count] of [[0, 1], [-180, 2], [0, 1]]) {
+    for (const lens of [eye, mirror]) {
+      lens.position.z = z
+      lens.updateMatrixWorld()
+    }
+    vis.cameras(eye, mirror, true)
+    for (const [lens, layer] of [[mirror, 2], [eye, 0]]) {
+      vis.prepare(lens, layer)
+      assert.equal(stones.count, count)
+    }
+  }
+  vis.dispose()
+})

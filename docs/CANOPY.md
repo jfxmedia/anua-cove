@@ -13,13 +13,13 @@ The filter uses the current frame only. It is an original WebGL 2 implementation
 ## Light under the canopy
 
 - Plant surfaces use the measured direction and size of nearby sky openings. Wax reflects less sky under dense foliage. The sun can light the far side of thin tissue only when the geometric leaf faces away from it. The moving shadow projection gates both reflected and transmitted sunlight. Its outer edge fades to an estimate from the canopy overhead in the jungle.
-- Banana, blade, coconut, parlor palm, Pachira and epiphyte normal maps carry a transmission mask in alpha. Ribs, veins, dry patches and thick tissues pass less light. The colour map still controls cutout edges. The material uses the normal lookup it already performs. The [GPU Gems vegetation chapter](https://developer.nvidia.com/gpugems/gpugems3/part-iii-rendering/chapter-16-vegetation-procedural-animation-and-shading-crysis) covers backlighting in real-time foliage.
+- All 14 [leaf normal maps](FLORA.md#editing-plants) carry a transmission mask in alpha. Ribs, veins, dry patches and thick tissues pass less light. The colour map still controls cutout edges. The material uses the normal lookup it already performs. The [GPU Gems vegetation chapter](https://developer.nvidia.com/gpugems/gpugems3/part-iii-rendering/chapter-16-vegetation-procedural-animation-and-shading-crysis) covers backlighting in real-time foliage.
 - An offline bake samples 256 × 192 × 24 points at 25 cm spacing. Each above-ground sample traces 48 short directions against alpha-tested plants and solid surfaces. Nearby blockers carry more weight within 86 cm. At runtime a single-channel 3D texture adds 1.125 MiB of probe data. Only foliage vertices inside the field sample it. Existing coarse occlusion counts toward the result. The field describes resting plants. Screen-space contact shading and live shadows follow motion.
 - Thicker pockets of humid air catch light passing through gaps. The effect uses the existing shadow samples. The camera adjusts more slowly when entering shade, limits daytime brightening and retains the extra adaptation range at night.
 
 ## Running under the eastern canopy
 
-The original sky probes end near the cove. As the eastern forest is planted, `crown-cover.js` records overlapping crown coverage and top height on a two-metre grid. The vertex shader blends between the probe field and this grid at the edge of the bake. The trail and vegetation use the same shelter estimate where the detailed shadow projection fades out. This is an approximation of overhead cover. It cannot resolve individual gaps or the direction of a low sun.
+The original sky probes end near the cove. As the island is planted, `crown-cover.js` records overlapping crown coverage, top height, ground height and retained moisture on a two-metre grid. Creek proximity and shallow hollows raise moisture. Salt exposure and the summit reduce it. Volumetric samples follow the terrain below the crown for up to 23 metres along the eye ray. The creek keeps its finer ground survey. Open sea and underwater views skip the forest veil. Moisture also controls the sheen of living leaves and the dampness of bark and litter. The vertex shader blends between the probe field and this grid at the edge of the bake. The trail and vegetation use the same shelter estimate where the detailed shadow projection fades out. This is an approximation of overhead cover. It cannot resolve individual gaps or the direction of a low sun.
 
 In third person the traveler's position controls foliage distance and trail cells. The camera still determines the view. Keep floor plants whose shadows reach the frame even if their leaves are offscreen. Test a run across a cell boundary and a camera retraction against a trunk. Check the trail ahead as well as the plants at the edge of the frame.
 
@@ -31,6 +31,7 @@ The prepared versions ship with the game. To regenerate the original maps, use t
 node tools/blades.mjs
 node tools/musa-maps.mjs
 node tools/epiphyte-maps.mjs
+node tools/leaf-materials.mjs
 mkdir -p captures/shelter
 node tools/bake-scene.mjs captures/shelter --shelter
 g++ -std=c++17 -O3 -fopenmp tools/leaf-shelter.cpp -lembree4 -o captures/shelter/trace

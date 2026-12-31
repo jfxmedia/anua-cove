@@ -2,6 +2,7 @@
 // pigmentation, edge scars and pattern of water retention. Coordinates
 // run up the midrib rather than across the rectangular silhouette.
 import sharp from 'sharp'
+import { sourceMap } from './leaf-materials.mjs'
 import { clamp, rng, smooth } from '../src/coast.js'
 const { cos, sin, exp, sqrt, abs, max, min, floor, hypot, PI } = Math
 const N = 768,
@@ -217,5 +218,5 @@ for (const [name, data, channels] of [
 ]) {
   await sharp(Buffer.from(data), { raw: { width: W, height: W, channels } })
     .webp({ quality: 91, alphaQuality: 98 })
-    .toFile('public/assets/' + name + '.webp')
+    .toFile(sourceMap(name))
 }

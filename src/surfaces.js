@@ -1,3 +1,4 @@
+import { crownBlend, midstoryEnd } from './distant-forest.js'
 import { flashFieldGLSL } from './bioluminescence.js'
 import { wetAssets } from './wet-assets.js'
 import { saturationGLSL } from './rock-contact.js'
@@ -181,11 +182,18 @@ void main(){
   #if defined(SUN_PASS) && defined(FOLIAGE)
    fadeRest=pos;
   #endif
-  vec3 delta=pos-fadeSphere.xyz;
   float end2=fadeSphere.w*fadeSphere.w;
-  #ifdef DISTANT
-   coverage=smoothstep(end2,1.83*end2,dot(delta,delta));
+  #if defined(TREE_ORIGIN) || defined(DISTANT)
+   // Both representations use the same planted origin and the same
+   // near fraction. The proxy discards the other side of the threshold.
+   vec3 delta=instanceMatrix[3].xyz-fadeSphere.xyz;
+   float d2=dot(delta,delta);
+   coverage=end2>0.?1.-smoothstep(${crownBlend ** 2}*end2,end2,d2):0.;
+   #ifdef MIDSTORY
+    coverage=max(coverage,smoothstep(${(midstoryEnd * .75) ** 2}.,${midstoryEnd ** 2}.,d2));
+   #endif
   #else
+   vec3 delta=pos-fadeSphere.xyz;
    coverage=1.-smoothstep(.56*end2,end2,dot(delta,delta));
   #endif
  #endif
@@ -310,6 +318,9 @@ const frag =
   `
 #ifndef FOLIAGE
 varying float seaLine;
+#endif
+#if defined(FOLIAGE) || defined(WOOD) || defined(BARK) || defined(MOSS) || defined(ROOTS) || defined(GROUND)
+varying float leafMoisture;
 #endif
 #ifdef FOLIAGE
 ${leafMotionGLSL}
@@ -485,15 +496,30 @@ ${groundShader}
   spec=.006;
  #elif defined(CANOPY)
   #ifdef DISTANT
-   if(coverage<1. && coverage<=threshold())discard;
+   if(threshold()<coverage)discard;
+   if(!gl_FrontFacing)n=-n;
+   vec2 edge=texture2D(grit,pos.xz*.37+pos.y*vec2(.29,-.23)).rg;
+   if(coord.x>.5){
+    base=vec3(.069,.048,.029)*(.69+.62*edge.r);
+    ao=.61;
+   }else{
+    // Erode the shell most at grazing angles. Pin the clumps to the
+    // world, including on the canopy roof and its darker underside.
+    float clump=.45*edge.r+.34*detail+.21*edge.g;
+    if(clump+.41*abs(dot(n,v))<.435)discard;
+    n=normalize(n+vec3(edge.r-.5,.14+detail-.5,edge.g-.36)*.92);
+    base=vec3(.053,.117,.039)*(.38+1.34*clump)*tint;
+    ao=.42+.49*smoothstep(.08,.82,coord.y);
+   }
+  #else
+   vec2 edge=texture2D(grit,pos.xy*.24+pos.z*.068).rg;
+   float r=dot(coord,coord);
+   if(r>.41+.41*edge.x+.31*edge.y)discard;
+   n=vec3(-n.z*coord.x,coord.y,n.x*coord.x)+n*sqrt(max(.01,1.-r));
+   n=normalize(n+vec3(edge.x-.5,.15,edge.y-.5)*1.6);
+   base=vec3(.06,.116,.041)*(.42+.72*edge.x+.32*edge.y)*tint;
+   ao=.39+.47*smoothstep(-.43,.75,coord.y);
   #endif
-  vec2 edge=texture2D(grit,pos.xy*.24+pos.z*.068).rg;
-  float r=dot(coord,coord);
-  if(r>.41+.41*edge.x+.31*edge.y)discard;
-  n=vec3(-n.z*coord.x,coord.y,n.x*coord.x)+n*sqrt(max(.01,1.-r));
-  n=normalize(n+vec3(edge.x-.5,.15,edge.y-.5)*1.6);
-  base=vec3(.06,.116,.041)*(.42+.72*edge.x+.32*edge.y)*tint;
-  ao=.39+.47*smoothstep(-.43,.75,coord.y);
   spec=.004;
  #else
   #if defined(GRASS) || defined(STALK)
@@ -530,6 +556,13 @@ ${groundShader}
   #if defined(FOLIAGE) && defined(LEAF_MASK) && !defined(BLADE)
    // Preserve the full quad derivatives before the alpha test.
    vec2 leafDx=dFdx(coord),leafDy=dFdy(coord);
+   // The smallest linear mips store area, not a binary cutout. Resolve
+   // their mean alpha directly on both WebP and ASTC. The near edge and
+   // the blade atlas (which stores droplets in alpha) stay untouched.
+   float footprint=max(dot(leafDx,leafDx),dot(leafDy,leafDy));
+   float subpixel=smoothstep(.00038,.009,footprint);
+  #else
+   const float subpixel=0.;
   #endif
   #if defined(FOLIAGE) || defined(SWARD)
    #ifdef BLADE
@@ -545,13 +578,19 @@ ${groundShader}
    }
    if(multisample && !reflected){
     float spread=clamp(fwidth(tex.a),.085,.72);
-    alpha=smoothstep(.395-.5*spread,.395+.5*spread,tex.a);
-    #ifdef RANGE_FADE
+    alpha=mix(smoothstep(.395-.5*spread,.395+.5*spread,tex.a),tex.a,subpixel);
+    #ifdef TREE_ORIGIN
+     // Keep alpha-to-coverage for the leaf cutout. Using alpha for LOD
+     // as well would leave uncovered samples between the two draws.
+     if(coverage<=threshold())discard;
+    #elif defined(RANGE_FADE)
      alpha*=coverage;
     #endif
     if(alpha<.035)discard;
    } else {
-    if(tex.a<.39)discard;
+    // Decorrelate the coverage test from the tree LOD split.
+    float area=fract(52.982*fract(dot(floor(gl_FragCoord.yx),vec2(.06711056,.00583715))+.381));
+    if(tex.a<=mix(.39,area,subpixel))discard;
     #ifdef RANGE_FADE
      if(coverage<1. && coverage<=threshold())discard;
     #endif
@@ -587,6 +626,11 @@ ${groundShader}
    rough=kind==1.?.22:.47;
   #endif
   float cavity=.5;
+  #ifdef FOLIAGE
+   // Dew persists in humid pockets after exposed leaves have dried.
+   // The daily curve also allows dew on palms outside the forest.
+   float dew=sat(.43*humidity+.61*leafMoisture);
+  #endif
   #ifdef NORMAL_MAP
    #if defined(FOLIAGE) && defined(LEAF_MASK) && !defined(BLADE)
     // Tissue shares a sample with the normal. Recover only a quarter of
@@ -599,9 +643,12 @@ ${groundShader}
     vec4 sampleN=texture2D(normalTex,coord);
    #endif
    vec3 bump=sampleN.rgb*2.-1.;
-   #ifdef MARISOL
-    // This atlas stores tangent X/Y and perceptual roughness in RGB.
+   #if defined(LEAF_MASK) || defined(MARISOL)
+    // Packed tangent X/Y leaves blue for perceptual roughness. Account
+    // for small overflows at grazing normals after WebP decoding.
     bump.z=sqrt(max(.01,1.-dot(bump.xy,bump.xy)));
+   #endif
+   #ifdef MARISOL
     wet=1.-smoothstep(.0,.08,pos.y-seaLine);
     rough=mix(clamp(sampleN.b,.28,.9),.24,wet);
     film=.34*wet;
@@ -635,7 +682,7 @@ ${groundShader}
     #endif
    #else
     #ifdef BLADE
-     bump.xy*=1.-.58*bead*(1.-sat(humidity));
+     bump.xy*=1.-.58*bead*(1.-dew);
     #endif
     #ifdef TILED_BARK
      n=perturb(n,barkUV,bump);
@@ -746,7 +793,10 @@ ${groundShader}
     rough=tex.a;
     ao=1.-.24*cavity;
    #endif
-   float shadeDamp=sat(.43*humidity+.32*detail+.26*coast.b);
+   // Moist sheltered bark retains a little film in the scan's grooves
+   // after the sun has dried the high points.
+   float shadeDamp=sat(.28*humidity+.22*detail+.26*coast.b+.52*leafMoisture);
+   rough=clamp(rough+.085*(cavity-.5)-.06*leafMoisture,.29,.95);
    wet=sat((.09+.61*cavity)*shadeDamp);
    #ifdef MOSS
     wet*=.66;
@@ -925,11 +975,22 @@ ${groundShader}
    base*=1.-.12*cavity;
   #endif
   #ifdef FOLIAGE
-   // Scanned leaves have no thickness channel. Hand-grown species store
-   // transmission in normal alpha so cutout coverage remains independent.
    float tissue=.78;
+   rough=.58;
+   spec=.024;
    #ifdef LEAF_MASK
+    // One registered sample carries the vein relief, cuticle and thin
+    // tissue. Albedo alpha is reserved for coverage and existing beads.
     tissue=1.27*sat((sampleN.a*255.-64.)/180.);
+    rough=clamp(sampleN.b,.32,.90);
+    float wax=1.-smoothstep(.45,.69,rough);
+    wet=dew*wax*mix(.58,1.,smoothstep(-.7,.45,geometric.y));
+    rough=mix(rough,max(.28,.62*rough),wet);
+    spec=mix(.019,.034,wax);
+    // Warm thick ribs against greener lamina. The surface film darkens
+    // diffuse pigment while the shadowed GGX lobe catches direct sun.
+    base*=mix(vec3(1.045,.985,.924),vec3(.956,1.024,.99),sat(tissue-.15));
+    base*=1.-.074*wet;
    #endif
    #ifdef RIDGE_LEAF
     // Cecropia has a silvery felt of hairs beneath the blade. Keep the
@@ -939,11 +1000,12 @@ ${groundShader}
      float leafValue=dot(base,vec3(.23,.66,.11));
      base=mix(base,vec3(.77,1.,.81)*(1.64*leafValue+.045),.85);
      tissue*=.81;
+     wet=0.;
+     rough=.73;
+     spec=.015;
     }
    #endif
    base=mix(base,vec3(dot(base,vec3(.22,.63,.15))),.055);
-   rough=.58;
-   spec=.024;
    ao=.62+.32*smoothstep(.035,.63,coord.y);
    #ifdef GRASS
     // A folded sedge blade. Suppress its narrow keel at a distance.
@@ -955,10 +1017,16 @@ ${groundShader}
     base*=mix(vec3(1.),vec3(1.45,.82,.65),smoothstep(.82,.999,coord.y));
     tissue=.86-.37*keel;
     ao=.54+.46*coord.y;
-    rough=.52+.12*keel;
+    rough=.52+.12*keel-.095*dew*(1.-smoothstep(.82,.999,coord.y));
     spec=.021;
    #elif defined(STALK)
+    // Longitudinal stem fibres. Fade ribbing at distance and leave the
+    // narrower petioles, whose UVs have constant X, smooth.
+    float rib=coord.x*20.+.15*coord.y;
+    float visible=smoothstep(.00001,.0001,fwidth(coord.x))*(1.-smoothstep(.12,.42,fwidth(rib)));
+    n=perturb(n,coord,vec3(.13*visible*sin(6.283185*rib),.0,1.));
     tissue=0.;
+    rough=.55-.10*dew;
     base*=vec3(.21,.23,.135);
    #elif defined(BLADE)
     float dead=step(.5,coord.x)*step(.5,coord.y);
@@ -966,34 +1034,27 @@ ${groundShader}
     float runner=(1.-step(.5,coord.x))*step(.5,coord.y);
     base*=mix(vec3(1.),vec3(.67,.79,.89),dead)*mix(vec3(1.),vec3(.73,.8,.89),runner);
     base*=.94+.115*texture2D(grit,pos.xz*1.68+pos.y*.14).r;
-    bead*=sat(.078+.82*humidity);
-    rough=mix(.465-.046*humidity,.142,bead)+.35*dead;
-    spec=.025+.012*bead;
+    bead*=dew*(1.-dead);
+    rough=mix(rough,.18,bead);
+    spec=mix(spec,.026,bead);
     base*=vec3(.9,.93,.84);
-   #elif defined(MUSA)
-    float papery=step(.5,coord.x)*(1.-step(.75,coord.x));
-    rough=mix(.37+.11*(1.-humidity),.82,papery);
-    spec=mix(.032,.013,papery);
    #elif defined(SWARD)
     float tip=fract(3.*coord.y);
     ao=.60+.38*smoothstep(.03,.87,tip);
     tissue=.76-.31*step(.75,coord.x);
    #elif defined(COMPOUND)
     ao=.73+.25*fract(2.*coord.y);
-    rough=.445;
-   #elif defined(SOFT)
-    rough=.46;
    #endif
    #ifdef FROND
     ao=.46+.49*smoothstep(0.,.86,coord.y);
     base*=vec3(.9,.98,.88);
    #endif
-   #ifdef RIDGE_LEAF
-    if(felt)rough=.73;
-   #endif
   #endif
   #if defined(SWARD) && defined(NORMAL_MAP)
    rough=clamp(sampleN.a,.34,.97);
+   #ifdef FOLIAGE
+    rough-=.085*dew*(1.-smoothstep(.49,.69,rough));
+   #endif
    spec=.022;
   #endif
  #endif
@@ -1077,6 +1138,9 @@ ${groundShader}
    vec3 leafRay=reflect(-v,n);
    float gap=sat(.12+.88*openSky+dot(leafRay.xz,roomLight.gb)*1.49);
    float sheen=(.012+.115*pow(grazing,4.))*(.16+.84*max(0.,leafRay.y));
+   #ifdef LEAF_MASK
+    sheen*=mix(.53,1.15,1.-smoothstep(.36,.74,rough))+.48*wet;
+   #endif
    #ifdef BLADE
     sheen+=bead*(.13+.31*max(.0,leafRay.y));
    #endif
@@ -1154,8 +1218,10 @@ export function makeSurface(u, textures, id, flags = []) {
   const textureId = flags.includes('TUFA') || flags.includes('CLIFF') ? 'reef' : asset?.material || id
   const use = Object.fromEntries(flags.map((f) => [f, 1]))
   if (u.mobileMaterial?.value ?? !u.multisample.value) use.MOBILE = 1
-  if (textures[textureId + '-n']) use.NORMAL_MAP = 1
+  // Stems and petioles use their own fibre pattern instead of the leaf atlas.
+  if (textures[textureId + '-n'] && !use.STALK) use.NORMAL_MAP = 1
   if (
+    use.FOLIAGE && use.NORMAL_MAP &&
     [
       'blade',
       'musa',
@@ -1167,6 +1233,10 @@ export function makeSurface(u, textures, id, flags = []) {
       'ridge',
       'monstera',
       'quequeste',
+      'arum',
+      'fern',
+      'calathea',
+      'bloom',
     ].includes(textureId)
   )
     use.LEAF_MASK = 1
