@@ -11,15 +11,22 @@ export function motionBlend(joints) {
   }))
   const prior = new Vector3(), hip = new Vector3(), speed = new Vector3()
   const q = new Quaternion(), v = new Vector3()
-  let interval = 0, active, duration = 0, age = 0
+  let interval = 0, active, duration = 0, age = 0, hangFall = false, wasFloating = false
 
   function begin(p, dt, distance) {
     const next = p.climb || p.kickStem
     const cut = dt < 0 || dt >= 0.25 || distance > 0.85
-    if (next !== active || cut) {
+    // A low hang can enter flotation before any visible free-fall
+    // frame; a high drop may have finished blending before splash.
+    // Carry either outgoing pose into the first swimming frame.
+    if (active?.hang && !next) hangFall = true
+    const splash = hangFall && p.swimming && !wasFloating
+    wasFloating = p.swimming
+    if (next || (!p.airborne && !p.swimming)) hangFall = false
+    if (next !== active || cut || splash) {
       // A gravity drop has no kick or positive launch speed. Give the
       // hands the same short release without preserving a climbing grip.
-      const dropping = (active?.hang || active?.catchDuration) && !next && p.airborne
+      const dropping = splash || ((active?.hang || active?.catchDuration) && !next && p.airborne)
       active = next
       age = 0
       if (cut) duration = 0

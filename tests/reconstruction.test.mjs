@@ -397,6 +397,52 @@ test('optical zoom cannot preserve history across genuine lens, mode or camera c
   effect.dispose()
 })
 
+test('Automatic Neural spatial keeps tracking across dynamic scale, native off and restore', () => {
+  const fixture = temporalFixture()
+  const { effect, writes, base, composite, copy, images } = fixture
+  const camera = new PerspectiveCamera(65, 1079 / 1953, .035, 1100)
+  const sea = new Mesh(), leaf = new Mesh()
+  leaf.material.defines = { FOLIAGE: 1 }
+  const ow = 1079, oh = 1953
+  const resize = percent => {
+    const w = Math.round(ow * percent / 100), h = Math.round(oh * percent / 100)
+    const active = percent !== 100
+    base.setSize(w, h)
+    composite.setSize(w, h)
+    effect.resize(w, h, ow, oh, copy, active, false, active ? sea.material : null)
+    effect.setProfile('neural')
+  }
+  const u = { trackFrame: { value: new Vector4() }, trackVP: { value: new Matrix4() } }
+  let i = 0
+  const frame = () => {
+    const time = (++i) / 60
+    camera.updateMatrixWorld()
+    effect.begin(camera, time, u)
+    effect.draw(time, 12, camera,
+      new Matrix4().multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse), -1)
+    effect.finish(camera)
+    assert.equal(effect.profile, 'neural')
+    assert(effect.tracking)
+    assert(fixture.activePipeline.module.code.includes('var c=neuralSpatial('))
+    assert.equal(images.target(base).motionTags(leaf), 5)
+    assert.equal(writes.at(-1)[56], 1)
+    return writes.at(-1)[50]
+  }
+  for (const percent of [75, 67, 50, 60, 85]) {
+    resize(percent)
+    assert.equal(frame(), 0, 'Changed input grid cannot reuse metadata')
+    assert.equal(frame(), 1)
+  }
+  resize(100) // The quick shortcut disables temporal, but not its saved profile.
+  assert(!effect.active && !effect.tracking)
+  assert.equal(effect.profile, 'neural')
+  assert.equal(images.target(base).stencil, undefined)
+  resize(75) // Automatic starts again at the initial mobile scale.
+  assert.equal(frame(), 0, 'Restored temporal must start cold')
+  assert.equal(frame(), 1)
+  effect.dispose()
+})
+
 test('temporal resources switch at native size and reject stale input after cuts, freeze and reset', async () => {
   const fixture = temporalFixture()
   const { writes, imagesMade, dispatches, images, base, composite, hull, stone, copy, effect } = fixture

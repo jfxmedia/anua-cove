@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { quickResolution } from '../src/mobile-quick.js'
-import { superResolution } from '../src/resolution.js'
+import {
+  superResolution, readResolution, readSuperResolution, startPercent, saveResolution,
+  readReconstructionProfile, saveReconstructionProfile, readReconstruction, saveReconstruction,
+} from '../src/resolution.js'
 
 function fixture(mode = 'native', saved, blocked = false, disabled = []) {
   const values = new Map(saved ? [['anua.lastTemporalMode', saved]] : [])
@@ -56,6 +59,49 @@ test('Graphics changes and reloading while disabled preserve the chosen temporal
   const reload = fixture('native', values.get('anua.lastTemporalMode'))
   reload.quick.toggle()
   assert.deepEqual(reload.calls, [[67, 'balanced']])
+})
+
+test('Automatic with Neural spatial and surface tracking reloads through the native quick switch', () => {
+  const values = new Map([['anua.lastTemporalMode', 'quality']])
+  const storage = { getItem: key => values.get(key), setItem: (key, value) => values.set(key, value) }
+  assert(saveResolution(storage, 'auto', 'automatic'))
+  assert(saveReconstructionProfile(storage, 'neural'))
+  assert(saveReconstruction(storage, 42, true))
+  // Use the real storage readers on every boot; don't feed the menu a
+  // fabricated saved mode. The quick switch only saves resolution.
+  function boot() {
+    const percent = readResolution(storage, true, true)
+    const menu = {
+      value: readSuperResolution(storage, percent),
+      options: [...Object.keys(superResolution), 'custom'].map(value => ({ value })),
+    }
+    const button = { setAttribute(name, value) { this[name] = value } }
+    const quick = quickResolution(button, menu, storage, (scale, name) => {
+      menu.value = name
+      assert(saveResolution(storage, scale, name))
+    }, false)
+    function saved(expected, scale, start) {
+      assert.equal(menu.value, expected)
+      assert.equal(button['aria-pressed'], String(expected !== 'native'))
+      assert.equal(readResolution(storage, true, true), scale)
+      assert.equal(readSuperResolution(storage, scale), expected)
+      assert.equal(startPercent(expected, scale, true), start)
+      assert.equal(readReconstructionProfile(storage), 'neural')
+      assert.deepEqual(readReconstruction(storage), { sharpness: 42, tracking: true })
+      assert.equal(values.get('anua.lastTemporalMode'), 'automatic')
+      assert(!values.has('anua.effectScale'), 'Quick switch may not persist implicit effects')
+    }
+    return { quick, saved }
+  }
+  let visit = boot()
+  visit.saved('automatic', 'auto', 75)
+  visit.quick.toggle()
+  visit.saved('native', 100, 100)
+  visit = boot()
+  visit.saved('native', 100, 100)
+  visit.quick.toggle()
+  visit.saved('automatic', 'auto', 75)
+  boot().saved('automatic', 'auto', 75)
 })
 
 test('an invalid or unavailable saved option falls back to supported Automatic; explicit diagnostics stay locked', () => {

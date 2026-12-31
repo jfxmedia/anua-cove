@@ -36,6 +36,9 @@ export function resolve(p, colliders, pad = radius, floor) {
       // Leave the broad walking footprint along the measured push-off
       // arc. Restore it before the player can steer back into the trunk.
       if (p.kickStem && o.stem === p.kickStem && p.launchSpeed - p.vy < 3.4) continue
+      // Only the released stem's broad envelope is replaced for the
+      // short, measured high-side fall. Other colliders remain solid.
+      if (p.airborne && p.hangSlide && p.hangSlide.stem === o.stem) continue
       // Large ellipses overlap even where the scanned ledges are clear.
       // Resolve actual neighbouring surfaces in trackRock while elevated.
       if (o.shape && (p.support || p.departed || (p.airborne && p.launchSpeed > 0))) continue
@@ -140,6 +143,7 @@ export class Walker {
       landingSpeed: 0,
       climb: null,
       treeClearance: 0,
+      hangSlide: null,
       kickStem: null,
       autoGrip: null,
       blockedRock: null,
@@ -251,6 +255,12 @@ export class Walker {
     const start = standingHeight(this)
     this.depth = Math.max(0, eta - start)
     flotation(this, dt, time, eta)
+    // Restore the ordinary collision path for steering, flotation or
+    // a new ground contact. The slide is not a movement input.
+    if (this.hangSlide && (!this.airborne || this.steering || this.lift < 0.22)) {
+      this.hangSlide = null
+      this.treeClearance = this.steering ? 0.36 : 0.2
+    }
     const basin = readCurrent(this, dt, time)
     if (this.swimming) {
       this.kickStem = null
@@ -293,15 +303,30 @@ export class Walker {
     }
     this.x += this.vx * dt
     this.z += this.vz * dt
+    const slide = this.hangSlide
+    const drift = slide ? Math.min(1.2 * dt, slide.remaining) : 0
+    if (drift > 0) {
+      this.x += slide.x * drift
+      this.z += slide.z * drift
+      slide.remaining -= drift
+    }
+    const targetX = this.x, targetZ = this.z
     this.blockedRock = null
     const approach = resolve(this, this.colliders, radius, start)
+    // Never use the special correction to slip past another obstacle.
+    // If that obstacle changed the planned slide, stay at the previous
+    // reachable point, just as in the ordinary wedge solver.
+    if (slide && hypot(this.x - targetX, this.z - targetZ) > 0.001) {
+      this.x = x0
+      this.z = z0
+    }
     // Two solid footprints can form a wedge. If solving one obstacle
     // pushes us through its neighbour, stay at the last reachable point.
     const correction = hypot(this.x - x0, this.z - z0)
     if (correction > Math.max(0.016, 1.65 * dt * hypot(this.vx, this.vz))) {
       // A loaded grip can start inside the trunk's padded walking volume.
       // Ease out of that initial overlap, not through a neighbouring solid.
-      const fraction = this.treeClearance > 0 ? 1.2 * dt / correction : 0
+      const fraction = slide ? Math.min(1, drift / correction) : this.treeClearance > 0 ? 1.2 * dt / correction : 0
       this.x = x0 + (this.x - x0) * fraction
       this.z = z0 + (this.z - z0) * fraction
       this.treeClearance = Math.max(0, this.treeClearance - dt)
@@ -371,6 +396,9 @@ export class Walker {
         if (this.lift <= 0 && airDt > 0) {
           this.lift = 0
           this.airborne = false
+          this.hangRelease = false
+          if (this.hangSlide) this.treeClearance = 0.2
+          this.hangSlide = null
           this.kickStem = null
           this.jumpSource = null
           this.landingSpeed = -this.vy
