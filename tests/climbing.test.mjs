@@ -386,9 +386,9 @@ test('releasing movement or orbiting away cancels the forward handoff', () => {
   }
 })
 
-async function easternGranite(hz, yaw) {
+async function graniteApproach(hz, yaw, rockX, distance = 1.6) {
   const [, x, z, size, a, burial, ys = 1] = placements().rocks.find(
-    ([id, x, z]) => id === 'granite' && x === 14.1 && z > 6 && z < 19,
+    ([id, x, z]) => id === 'granite' && x === rockX && z > 6 && z < 19,
   )
   const file = await readFile('public/assets/granite.glb')
   const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(file).buffer, '')
@@ -401,15 +401,20 @@ async function easternGranite(hz, yaw) {
   const shape = rockShape(g, x, land(x, z) - burial * size, z, size, a, ys)
   const rx = box.x * scale * size * 0.483, rz = box.z * scale * size * 0.483
   const { p, point, tick, until } = setup(hz, { x, z, a, rx, rz, shape, top: shape.bounds.max.y, kind: 'rock' })
-  const approach = Math.max(rx, rz) + 1.6
+  const approach = Math.max(rx, rz) + distance
   p.x = x + Math.sin(yaw) * approach
   p.z = z + Math.cos(yaw) * approach
   p.y = land(p.x, p.z) + 1.62
   p.heading = p.yaw = yaw
-  until(() => p.climb, 1)
-  const r = p.climb
+  return { p, point, tick, until, shape }
+}
+
+async function easternGranite(hz, yaw) {
+  const approach = await graniteApproach(hz, yaw, 14.1)
+  approach.until(() => approach.p.climb, 1)
+  const r = approach.p.climb
   assert.equal(r.kind, 'mantle')
-  return { p, point, tick, until, r, shape }
+  return { ...approach, r }
 }
 
 test('the eastern granite corner offers a nearer grip to the hand over its recess', async () => {
@@ -449,5 +454,65 @@ test('the trailing knee clears the high granite rim while one palm takes the loa
     assert(overlap, 'palm released before the lead foot planted')
     until(() => !p.climb, 1)
     assert.equal(p.support?.shape, shape)
+  }
+})
+
+test('the last walking and downhill running plants brake before the granite face', async () => {
+  for (const [x, fast, kind] of [[14.1, false, 'mantle'], [-4.96, true, 'step']]) {
+    for (const hz of [30, 60, 144]) {
+      const { p, tick, point, shape } = await graniteApproach(hz, Math.PI / 6, x)
+      let previous
+      for (let i = 0; i < hz * 3; i++) {
+        tick(1, fast)
+        for (const name of ['FootL', 'FootR', 'ToeL', 'ToeR']) {
+          const q = point(name)
+          assert(q.y >= shape.height(q.x, q.z), name + ' crossed the face at ' + hz)
+        }
+        const hip = point('Hips').y
+        if (previous !== undefined)
+          assert(Math.abs(hip - previous) * hz < 3.5, 'losing a tread snapped the pelvis')
+        previous = hip
+        if (p.climb?.time > 0.1) break
+      }
+      assert.equal(p.climb?.kind, kind)
+      assert(p.climb.time > 0.1)
+    }
+  }
+})
+
+test('the free knee swings around a corner and folds before a broad granite bulge', async () => {
+  for (const [x, yaw] of [[14.1, 5 * Math.PI / 3], [-4.96, 3 * Math.PI / 4]]) {
+    const s = Math.sin(yaw), c = Math.cos(yaw)
+    for (const hz of [30, 60, 144]) {
+      const { p, tick, point, shape } = await graniteApproach(hz, yaw, x)
+      let closest = Infinity
+      for (let i = 0; !p.climb && i < hz * 3; i++) {
+        tick(1)
+        const q = point('KneeL')
+        // Ray from behind the knee, at its current height. A cast from
+        // inside the scan would hit the far side and mask penetration.
+        const d = shape.face(q.x + s * 0.7, q.z + c * 0.7, -s, -c, q.y)
+        closest = Math.min(closest, d - 0.7)
+      }
+      assert.equal(p.climb?.kind, 'mantle')
+      assert(closest > 0.095 && closest < 0.3, 'left knee clearance ' + closest + ' at ' + hz)
+    }
+  }
+})
+
+test('a long running swing approaching granite does not kick up a phantom step', async () => {
+  for (const hz of [30, 60, 144]) {
+    const { p, tick, point } = await graniteApproach(hz, (1.35 * Math.PI) / 6, 14.1, 1.31)
+    let previous
+    for (let i = 0; i < hz * 3 && !p.climb; i++) {
+      tick(1, true)
+      const heights = ['FootL', 'FootR', 'ToeL', 'ToeR'].map((name) => point(name).y)
+      if (previous) {
+        for (const [j, y] of heights.entries())
+          assert(Math.abs(y - previous[j]) * hz < 6, 'vertical foot snap at ' + hz)
+      }
+      previous = heights
+    }
+    assert.equal(p.climb?.kind, 'mantle')
   }
 })

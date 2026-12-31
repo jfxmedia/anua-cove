@@ -80,15 +80,17 @@ export function refreshMirror(
 // needed outside the mirror. Use the same metre probes as wet ground,
 // sampled once per vertex on both the base grid and the refined shore.
 const { origin, pitch, nx, nz, ny } = islandLayout
+// Keep local names distinct from mesh attributes. A local 'uv' would
+// make the WebGPU port bind an unused input on every spray and foam draw.
 export const waterShelterGLSL = `
 uniform highp sampler3D islandSky;
 vec3 waterShelter(vec3 p){
  vec3 at=(p.xzy+vec3(0.,0.,.17)-vec3(${origin.join(',')}))/${pitch.toFixed(1)};
- vec3 uv=(at+.5)/vec3(${nx}.,${nz}.,${ny}.);
- vec2 edge=abs(2.*uv.xy-1.);
+ vec3 skyCoord=(at+.5)/vec3(${nx}.,${nz}.,${ny}.);
+ vec2 edge=abs(2.*skyCoord.xy-1.);
  float support=1.-smoothstep(.87,1.,max(edge.x,edge.y));
  if(support<=0.)return vec3(0.);
- vec3 sky=textureLod(islandSky,uv,0.).rgb;
+ vec3 sky=textureLod(islandSky,skyCoord,0.).rgb;
  // Complement of the wet film's directional sky access. Fade out
  // in open water where the missing rays already have a sky horizon.
  float enclosed=1.-smoothstep(.32,.68,sky.r);

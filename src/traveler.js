@@ -77,7 +77,8 @@ export function traveler(world, env, loaded, u) {
     const d = clamp(delta.length(), 0.3, a + b - 0.0005)
     delta.normalize()
     const projection = (a * a - b * b + d * d) / (2 * d)
-    bend.set(sign * 0.057, 0, -1)
+    // Turn the knee with the free shoe; the ankle target stays authoritative.
+    bend.set(sign * (0.057 + leg.kneeOut * 0.68), 0, -1 + leg.kneeOut * 0.34)
     bend
       .addScaledVector(delta, -bend.dot(delta))
       .normalize()

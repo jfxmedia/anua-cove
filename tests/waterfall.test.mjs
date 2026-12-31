@@ -316,7 +316,8 @@ test('both waterfall layouts compile with sky, moving canopy shadows and opaque 
   for (const params of [{}, { foamMap: {} }]) {
     const { material } = waterfall(new Scene(), params, cascadeFlow()).mesh
     const { defines, vertexShader: vert, fragmentShader: frag } = material
-    const { textures } = compile({ defines, vert, frag })
+    const { attributes, textures } = compile({ defines, vert, frag })
+    assert(!attributes.includes('uv'))
     const maps = params.foamMap ? ['foamMap', 'chopMap'] : ['seaMaps']
     assert.deepEqual(textures.map(t => t.name),
       ['islandSky', 'twilightMap', 'shadowTex', 'movingTex', 'skyMap', 'grit', ...maps, 'depth'])

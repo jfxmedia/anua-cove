@@ -4,7 +4,7 @@ import { binary } from '../src/shore-binary.js'
 import { coefficients, waveTrain, waveClock, waveStride, waveFrameLength } from '../src/surf.js'
 import { sendWave, clearWave } from '../src/sets.js'
 
-test('static inlet cache preserves every height, rise and swell bit across ordinary and manual waves', (ctx) => {
+test('static inlet and shore cache preserves every height, rise and swell bit across ordinary and manual waves', (ctx) => {
   ctx.after(clearWave)
   const coeffs = []
   for (let z = -9; z <= 5; z += 0.29)
@@ -22,7 +22,7 @@ test('static inlet cache preserves every height, rise and swell bit across ordin
     trainAt = (coeffAt + n * waveStride * 4 + 7) & ~7,
     frameAt = (trainAt + train.byteLength + 7) & ~7,
     fixedAt = frameAt + waveFrameLength * 8,
-    aAt = fixedAt + n * 8 * 8, bAt = aAt + n * 3 * 8, end = bAt + n * 3 * 8
+    aAt = fixedAt + n * 8 * 8, bAt = aAt + n * 7 * 8, end = bAt + n * 7 * 8
   api.memory.grow(Math.max(0, Math.ceil((end - api.memory.buffer.byteLength) / 65536)))
   const mem = api.memory.buffer, coeff = new Float32Array(mem, coeffAt, n * waveStride),
     frame = new Float64Array(mem, frameAt, waveFrameLength)
@@ -34,7 +34,7 @@ test('static inlet cache preserves every height, rise and swell bit across ordin
     if (manual) sendWave(1.5)
     for (let tick = -12; tick < 105; tick++) {
       waveClock(tick * 0.137, frame)
-      for (const stride of [1, 3]) {
+      for (const stride of [1, 3, 7]) {
         api.waves(n, coeffAt, trainAt, frameAt, aAt, stride)
         // Exercise arbitrary nonzero offsets: fixed basins can be sampled in subsets.
         const cut = Math.floor(n/3)

@@ -5,7 +5,7 @@ import { transferWorker } from './shore-worker.js'
 // a seek, a missed reply, a local update or a visit to the outer shoreline.
 export function surveyThread() {
   self.onmessage = ({ data: init }) => {
-    const { module, w, size, count, sites, coefficients, train, phaseSize, spans, boundary } = init
+    const { module, w, size, count, sites, coefficients, train, phaseSize, spans, boundary, offset: inputOffset } = init
     const api = new WebAssembly.Instance(module).exports
     let end = api.__heap_base.value
     function reserve(bytes) {
@@ -15,6 +15,7 @@ export function surveyThread() {
     }
     const site = reserve(sites.byteLength)
     const coeff = reserve(coefficients.byteLength)
+    const fixed = reserve(count * 8 * 8)
     const sequence = reserve(train.byteLength)
     const clock = reserve(8 * phaseSize)
     const state = reserve(56 * count)
@@ -27,8 +28,14 @@ export function surveyThread() {
     const foam = reserve(4 * size)
     api.memory.grow(Math.max(0, Math.ceil((end - api.memory.buffer.byteLength) / 65536)))
     const buffer = api.memory.buffer
-    new Float64Array(buffer, site, sites.length).set(sites)
+    // The ongoing job only needs the resident weights. Holding init or
+    // sites in its closure would retain the whole staging packet.
+    const weights = new Float64Array(buffer, site, sites.length)
+    weights.set(sites)
     new Float32Array(buffer, coeff, coefficients.length).set(coefficients)
+    // The fixed survey never moves. Keep the same time-invariant wave
+    // terms as the basin inlets, but retain the seven-value cell stride.
+    api.prepareWaveStatic(count, coeff, fixed)
     new Uint8Array(buffer, sequence, train.length).set(train)
     new Uint8Array(buffer, active, size).set(init.active)
     const frame = new Float64Array(buffer, clock, phaseSize)
@@ -62,12 +69,12 @@ export function surveyThread() {
         for (const { id, at, view } of runs)
           if (id !== 8) view.set(new Uint8Array(packet.buffer, at, view.length))
       }
-      api.waves(count, coeff, sequence, clock, state, 7)
-      const input = new Float64Array(packet.buffer, init.offset, boundary.length * 5)
+      api.wavesCached(count, coeff, sequence, clock, state, 7, fixed)
+      const input = new Float64Array(packet.buffer, inputOffset, boundary.length * 5)
       let j = 0
       for (const i of boundary) {
         const k = 7 * i
-        cells[k] += (input[j++] - cells[k]) * sites[9 * i + 7]
+        cells[k] += (input[j++] - cells[k]) * weights[9 * i + 7]
         for (let a = 3; a < 7; a++) cells[k + a] = input[j++]
       }
       boxes.fill(0)
@@ -147,11 +154,16 @@ export function surveyWorker(s, module, site, coeff, stride, train, phaseSize, c
   for (let j = 7; j < sites.length; j += 9) sites[j] = 0
   for (const id of boundary) sites[9 * id + 7] = site[9 * id + 7]
   const offset = Math.ceil(at / 8) * 8
-  const transport = transferWorker(surveyThread, {
+  // Send only private slices. The local solver still needs the live arrays
+  // if the worker stalls or a visit to the outer coast interrupts it.
+  const init = {
     module, size, count, w: s.w, phaseSize, offset, spans, boundary: new Uint32Array(boundary),
     active: contact.active.slice(0, size), sites,
     coefficients: coeff.slice(0, stride * count), train: train.slice(),
-  })
+  }
+  const transport = transferWorker(surveyThread, init, [
+    init.boundary.buffer, init.active.buffer, sites.buffer, init.coefficients.buffer, init.train.buffer,
+  ])
   if (!transport) return
   // Transfer detaches all packet views. Cache the thousands of small
   // views on one reusable block and scatter while the bytes are hot.

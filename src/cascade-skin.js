@@ -15,8 +15,14 @@ const circle = Array.from({ length: columns }, (_, k) => {
   return { a: cos(angle), b: sin(angle) }
 })
 
+// Each pole needs one coincident vertex per wireframe colour, not
+// per longitude. Both fit in row zero; the remaining rings keep their
+// original offsets and the next fan still begins on a whole row.
+const beadVertices = columns * beadRows
 const latitudes = Array.from({ length: beadRows + 1 }, (_, j) => ({
   u: cos(PI * j / beadRows), w: sin(PI * j / beadRows),
+  offset: j === beadRows ? 3 : j * columns,
+  count: j === 0 || j === beadRows ? 3 : columns,
 }))
 // All drops share the same index order, including a single triangle
 // per segment at the poles. Only the vertex offset changes in flight.
@@ -25,13 +31,14 @@ for (let j = 1, n = 0; j <= beadRows; j++) {
   for (let k = j * columns + 1; k < (j + 1) * columns; k++) {
     if (j !== 1) {
       beadIndices[n++] = k - columns - 1
-      beadIndices[n++] = k - 1
+      // Moving the last pole to row zero must preserve (column - row) % 3.
+      beadIndices[n++] = j === beadRows ? 3 + ((k - 1) % columns + 3 - j % 3) % 3 : k - 1
       beadIndices[n++] = k - columns
     }
     if (j !== beadRows) {
       beadIndices[n++] = k - 1
       beadIndices[n++] = k
-      beadIndices[n++] = k - columns
+      beadIndices[n++] = j === 1 ? (k - columns) % 3 : k - columns
     }
   }
 }
@@ -40,18 +47,19 @@ for (let j = 1, n = 0; j <= beadRows; j++) {
 export function cascadeSkin() {
   const geometry = new T.BufferGeometry()
   // Keep the combined draw within 16-bit indices even at full occupancy.
-  const rings = maxFans * (fanRows + 1)
-    + (3 * maxFans + maxBeads + maxLoose) * (beadRows + 1)
+  const beads = 3 * maxFans + maxBeads + maxLoose
   const capacity = Math.ceil((curtainCapacity + coatingVertices + spillVertices) / columns) * columns
+    + maxFans * (fanRows + 1) * columns + beads * beadVertices
   function attribute(name, size) {
-    const a = new T.BufferAttribute(new Float32Array((capacity + columns * rings) * size), size)
+    const a = new T.BufferAttribute(new Float32Array(capacity * size), size)
     geometry.setAttribute(name, a.setUsage(T.DynamicDrawUsage))
     return a
   }
   const position = attribute('position', 3), axis = attribute('surfaceAxis', 3)
   const path = attribute('path', 4), flux = attribute('flux', 3)
   const xyz = position.array, normals = axis.array, st = path.array, loads = flux.array
-  const indices = new Uint16Array(6 * (sheetVertices + coatingVertices + spillVertices + rings * (columns - 1)))
+  const indices = new Uint16Array(6 * (sheetVertices + coatingVertices + spillVertices
+    + maxFans * fanRows * (columns - 1)) + beads * beadIndices.length)
   const curtainStart = indices.length - 6 * sheetVertices
   geometry.setIndex(new T.BufferAttribute(indices, 1).setUsage(T.DynamicDrawUsage))
   geometry.setDrawRange(0, 0)
@@ -162,13 +170,13 @@ export function cascadeSkin() {
     }
     for (let i = 0; i < beadIndices.length; i++) indices[n++] = v + beadIndices[i]
     for (let j = 0; j <= beadRows; j++) {
-      const { u, w } = latitudes[j]
+      const { u, w, offset, count } = latitudes[j]
       const along = u * length / speed, tilt = u * r / (length * speed)
       const px = x + vx * along, py = y + vy * along, pz = z + vz * along
       const nx = vx * tilt, ny = vy * tilt, nz = vz * tilt
-      for (let k = 0; k < columns; k++, v++) {
+      for (let k = 0; k < count; k++) {
         const dx = ribs[3 * k], dy = ribs[3 * k + 1], dz = ribs[3 * k + 2]
-        const i = 3 * v, m = 4 * v, b = circle[k].b
+        const id = v + offset + k, i = 3 * id, m = 4 * id, b = circle[k].b
         xyz[i] = px + dx * w * r
         xyz[i + 1] = py + dy * w * r
         xyz[i + 2] = pz + dz * w * r
@@ -186,8 +194,9 @@ export function cascadeSkin() {
     }
     for (const body of obstacles) {
       if (Math.abs(x - body.x) < body.rx + length && Math.abs(y - body.y) < body.ry + length &&
-          Math.abs(z - body.z) < body.rz + length) seat(body, v - (beadRows + 1) * columns, v)
+          Math.abs(z - body.z) < body.rz + length) seat(body, v, v + beadVertices)
     }
+    v += beadVertices
   }
 
   // Transfer the thinning neck into a moving bead. Keep the same stable

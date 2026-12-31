@@ -30,6 +30,46 @@ export function stepHeight(p, x, z, bed = walkingSurface, ground = standingHeigh
   return y + (ground - 0.17 - y) * smooth(STEP_HEIGHT, STEP_HEIGHT + 0.18, ground - y)
 }
 
+function aboveStep(p, x, z, limit) {
+  for (const o of nearby(p.colliders, x, z)) {
+    if (!o.shape || o.bottom > limit) continue
+    if (o.shape.height(x, z) > limit) return true
+  }
+  return false
+}
+
+// Test the lifted knee, not just the shorter footprint below a bulge.
+// Open the swing around a clear corner (+1), fold the heel back at a
+// broad face (-1), or leave the motion capture alone (0).
+export function kneeSpace(p, s, c, side, ground) {
+  const x = p.x + side * 0.11 * c
+  const z = p.z - side * 0.11 * s
+  const y = ground + 0.45
+  if (!aboveStep(p, x - s * 0.28, z - c * 0.28, y)) return 0
+  if (aboveStep(p, x - s * 0.22 + c * side * 0.22, z - c * 0.22 - s * side * 0.22, y)) return -1
+  return 1
+}
+
+// A vertical ray that ignores a tall face would plant on the ground
+// inside the rock. Shorten the last swing instead, allowing a braced
+// stance just behind the hips. Retain the walking reach on a slow
+// approach, but allow a full stride of retreat at a sprint. Otherwise
+// a prediction two metres ahead can stay inside the wall and send
+// the free foot over an unreachable tread.
+function clearToe(p, x, z, s, c, limit) {
+  let back = Math.min(0.85 + 1.6 * (p.running ?? 0), (p.x - x) * s + (p.z - z) * c + 0.23)
+  const tx = x - 0.17 * s
+  const tz = z - 0.17 * c
+  if (!(back > 0) || aboveStep(p, tx + back * s, tz + back * c, limit)) return 0
+  let front = 0
+  for (let i = 0; i < 4; i++) {
+    const mid = (front + back) / 2
+    if (aboveStep(p, tx + mid * s, tz + mid * c, limit)) front = mid
+    else back = mid
+  }
+  return -back - 0.05
+}
+
 // A heel or toe alone on a rim is unstable. Move the predicted plant
 // towards the upper tread by up to half a shoe. Sample in world space
 // so a constant-speed swing and its eventual physics contact agree.
@@ -44,14 +84,21 @@ export function contactOffset(p, x, z, s, c, ground = standingHeight(p), resting
   }
   const high = Math.max(heel, toe)
   if (high === -Infinity) return 0
-  // When one end of the shoe meets a steeper face, keep the reachable
-  // end on the lower shoulder of the rock instead of reaching through.
-  if (high > ground + STEP_HEIGHT) {
+  // Downhill the last plant can lose a high tread before the body gets
+  // there. Check its rise from the lower bed as well as the current floor.
+  // Never substitute the bed underneath an existing rock support.
+  const bed = walkingSurface(x, z)
+  const limit = (p.support || resting ? ground : Math.min(ground, bed)) + STEP_HEIGHT
+  if (high > limit) {
+    if (toe > limit) {
+      const offset = clearToe(p, x, z, s, c, limit)
+      if (offset) return offset
+    }
+    // If there is no clear retreat, favor the reachable shoulder.
     const low = Math.min(heel, toe)
     if (low > ground + STEP_HEIGHT || low < ground - STEP_HEIGHT) return 0
     return high === toe ? -0.1 : 0.1
   }
-  const bed = walkingSurface(x, z)
   const difference = Math.max(bed, toe) - Math.max(bed, heel)
   const offset = clamp(difference * 0.55, -0.126, 0.126)
   if (resting) {
@@ -60,6 +107,8 @@ export function contactOffset(p, x, z, s, c, ground = standingHeight(p), resting
     if (Math.abs(offset) <= 0.06) return 0
     if (high > Math.max(ground, supportHeight(p, x, z, ground)) + 0.06) return -1.45 * offset
   }
+  // A narrow rim can be reachable but too shallow for the shifted shoe.
+  if (offset > 0 && aboveStep(p, x - s * (offset + 0.17), z - c * (offset + 0.17), limit)) return -0.04
   return offset
 }
 
