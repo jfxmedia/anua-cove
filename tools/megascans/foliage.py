@@ -68,7 +68,7 @@ def sample(a, y, x):
     return nd.map_coordinates(a, [y, x], order=1, mode='nearest', output=np.float32)
 
 
-def extract(source):
+def extract(source, samples=768):
     """Rectify several blades from one archive with one UV transform for all channels."""
     color = source('BaseColor')
     mask = source('Opacity') > 178
@@ -83,10 +83,10 @@ def extract(source):
         dx, dy = axis(region)
         start, center, half = profile(region, dx, dy)
         # Use the interior, excluding cutout fringe, stems and broken tips.
-        v = np.linspace(.09, .93, 768, dtype=np.float32) * (len(center) - 1)
+        v = np.linspace(.09, .93, samples, dtype=np.float32) * (len(center) - 1)
         row = np.arange(len(center))
         u = np.interp(v, row, center)[:, None] + np.interp(v, row, half)[:, None] * \
-            np.linspace(-.93, .93, 192, dtype=np.float32)
+            np.linspace(-.93, .93, samples // 4, dtype=np.float32)
         x = (dy * u + dx * (start + v[:, None])).astype(np.float32)
         y = (-dx * u + dy * (start + v[:, None])).astype(np.float32)
         # Slits and spaces between leaflets must never sample the dark backdrop.
@@ -181,12 +181,13 @@ def paint(name, original, leaves, frame_file):
         mask = (color[:, :, 3] >= 100) & (np.abs(uv[:, :, 2:]).sum(axis=2) > .01)
         bank = leaves(PLANTS[name])
         # A constant scan per leaflet. Palm tangent changes continuously
-        # along its arch, only the side and panel are constant.
+        # along its arch. Absolute horizontal scale identifies the blade.
         if name == 'pachira':
             index = np.floor((uv[:, :, 2] + 1) * 7 + uv[:, :, 3] * 13).astype(int)
         else:
-            panel = np.arange(w) // (768 if name == 'frond' else 512)
-            index = panel * 2 + (uv[:, :, 2] > 0)
+            panel = np.arange(w) // (3 * w // 8 if name == 'frond' else w // 2)
+            index = np.abs(uv[:, :, 2]).astype(np.int8)
+            index += panel * 2 + (uv[:, :, 2] > 0)
         index %= len(bank)
         for i, blade in enumerate(bank):
             keep = mask & (index == i)

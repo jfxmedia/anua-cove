@@ -156,8 +156,10 @@ export function positionAt(f, age, time = f.start + age) {
   // on launch so even a steep descent starts with a push above the blade.
   if (f.canopy) {
     const left = f.air - elapsed
+    // Flare above the raised edge of a twisting coconut blade. Keep
+    // space for the last full stroke before folding onto the grip.
     if (f.to.type === 'palm')
-      p.y += 0.235 * smooth(0, 0.19, left) * (1 - smooth(0.31, 0.6, left)) * smooth(0, 0.18, elapsed)
+      p.y += 0.32 * smooth(0, 0.19, left) * (1 - smooth(0.31, 0.6, left)) * smooth(0, 0.18, elapsed)
     if (f.source?.type === 'palm')
       p.y += 0.18 * smooth(0, 0.13, elapsed) * (1 - smooth(0.19, 0.43, elapsed)) * smooth(0, 0.18, left)
   }

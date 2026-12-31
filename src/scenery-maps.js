@@ -4,4 +4,4 @@ export const sceneryMaps = new Set(['tree', 'granite', 'reef', 'tor', 'marisol']
 
 // Direct ASTC4x4 albedo, individually tested with linear alpha mips.
 // Keep normal, tissue, numerical and terrain-array maps unchanged.
-export const foliageMaps = new Set(['pachira', 'frond'])
+export const foliageMaps = new Set(['pachira', 'frond', 'parlor', 'musa', 'epiphyte'])

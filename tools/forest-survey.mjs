@@ -31,7 +31,7 @@ env.brush = new BrushField()
 const home = placements()
 terrain(env)
 geology(env, home.rocks)
-plant(env, home.palms)
+const westernPlants = plant(env, home.palms)
 groundCover(env)
 env.flush()
 const west = world.children.length
@@ -122,7 +122,10 @@ for (const [name, bin] of rows) {
     }
   }
 }
+const barkGardens = [westernPlants, east, east.habitat].filter(Boolean)
+const total = key => barkGardens.reduce((sum, sample) => sum + (sample[key] ?? 0), 0)
 console.log(JSON.stringify({
+  orchids: total('orchids'), orchidFlowers: total('orchidFlowers'),
   summary, matureEast: east.trees, originalShore: east.shore,
   additions: east.habitat ?? null, hinges: env.brush.hinges.length - 1,
 }, null, 2))

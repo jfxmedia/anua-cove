@@ -1,4 +1,5 @@
 import test from 'node:test'
+import sharp from 'sharp'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { RGBA_ASTC_4x4_Format, RGBA_BPTC_Format, RGB_ETC2_Format } from 'three'
@@ -24,18 +25,47 @@ test('only validated foliage albedo uses native ASTC; normal and physics maps re
   assert.equal(compressedScenery(new Set(),false,true),undefined)
 })
 
-test('native ASTC files are linear full size with all twelve mip levels', async () => {
+test('native ASTC files match the full-resolution WebP and its complete linear mip chain', async () => {
+  assert.deepEqual([...foliageMaps].sort(), ['epiphyte', 'frond', 'musa', 'pachira', 'parlor'])
   for (const id of foliageMaps) {
-    const f = await readFile(new URL('../public/assets/'+id+'-astc.ktx2',import.meta.url))
-    assert.equal(f.readUInt32LE(12),157) // VK_FORMAT_ASTC_4x4_UNORM_BLOCK
-    assert.equal(f.readUInt32LE(20),2048)
-    assert.equal(f.readUInt32LE(24),2048)
-    assert.equal(f.readUInt32LE(40),12)
-    assert.equal(f.readUInt32LE(44),2) // Zstandard
-    let extent=2048
-    for(let mip=0;mip<12;mip++){
-      assert.equal(Number(f.readBigUInt64LE(96+mip*24)), Math.ceil(extent/4)**2*16)
-      extent=Math.max(1,extent/2)
+    const { width, height } = await sharp('public/assets/' + id + '.webp').metadata()
+    assert.equal(width, id === 'frond' ? 4096 : 2048, id)
+    assert.equal(height, width)
+    const levels = Math.log2(width) + 1
+    const f = await readFile('public/assets/' + id + '-astc.ktx2')
+    assert.equal(f.readUInt32LE(12), 157) // VK_FORMAT_ASTC_4x4_UNORM_BLOCK
+    assert.equal(f.readUInt32LE(20), width)
+    assert.equal(f.readUInt32LE(24), height)
+    assert.equal(f.readUInt32LE(40), levels)
+    assert.equal(f.readUInt32LE(44), 2) // Zstandard
+    for (let mip = 0; mip < levels; mip++) {
+      const extent = width >> mip
+      const header = 80 + mip * 24
+      assert.equal(Number(f.readBigUInt64LE(header + 16)), Math.ceil(extent / 4) ** 2 * 16)
+      assert(f.readBigUInt64LE(header) + f.readBigUInt64LE(header + 8) <= f.length)
     }
   }
+})
+
+test('the mobile loader decodes the full palm and falls back after a failed download', async t => {
+  const loader = compressedScenery(astc, false, true)
+  t.after(() => loader.dispose())
+  const nativeFetch = globalThis.fetch
+  const downloads = []
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    if (url.startsWith('data:application/wasm')) return nativeFetch(url, options)
+    downloads.push(url)
+    assert(options.signal instanceof AbortSignal)
+    if (url.endsWith('parlor-astc.ktx2')) return new Response(null, { status: 503 })
+    assert.equal(url, './assets/frond-astc.ktx2')
+    return new Response(await readFile('public/assets/frond-astc.ktx2'))
+  })
+  const crown = await loader.load('frond')
+  assert.equal(crown?.format, RGBA_ASTC_4x4_Format)
+  assert.equal(crown.image.width, 4096)
+  assert.equal(crown.mipmaps.length, 13)
+  crown.dispose()
+  assert.equal(await loader.load('parlor'), undefined)
+  assert.equal(await loader.load('frond-n'), undefined)
+  assert.deepEqual(downloads, ['./assets/frond-astc.ktx2', './assets/parlor-astc.ktx2'])
 })

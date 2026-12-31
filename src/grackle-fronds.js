@@ -1,5 +1,5 @@
 import { inRange } from './grackle-range.js'
-import { ribRadius } from './palms.js'
+import { ribRadius, petiole, pinnaEnd, pinnaVertices } from './palms.js'
 
 // Match the Float32 position and breeze attributes sent to the renderer.
 // Keep no reference to the whole geometry after planting.
@@ -26,17 +26,17 @@ export function captureFrond(canopy, crown, frond, g, first, stride, steps, pair
   }
 
   if (pairs) {
-    // The hanging skirt has separate leaflets, each four rows of two
-    // vertices. Follow a real outer bend and tip every second rib section.
+    // Each hanging leaflet has a root, two pairs of edge vertices and a tip.
+    // Follow a real outer bend and tip every second rib section.
     const start = first + (steps + 1) * stride
     for (let side = 0; side < 2; side++) {
       let bend, tip
       for (let j = 2; j <= steps; j += 2) {
-        const q = (j / steps - 0.126) / 0.866
+        const q = (j / steps - petiole) / (pinnaEnd - petiole)
         const pinna = Math.min(pairs - 1, Math.max(0, Math.floor(q * pairs)))
-        const k = start + 8 * (side * pairs + pinna)
-        const nextBend = frondVertex(g, k + 4)
-        const nextTip = frondVertex(g, k + 6)
+        const k = start + pinnaVertices * (side * pairs + pinna)
+        const nextBend = frondVertex(g, k + 3)
+        const nextTip = frondVertex(g, k + 5)
         if (bend) {
           strip(rib[j - 2], bend, rib[j], nextBend)
           strip(bend, tip, nextBend, nextTip)
@@ -46,9 +46,9 @@ export function captureFrond(canopy, crown, frond, g, first, stride, steps, pair
       }
     }
   } else {
-    // The atlas leaves the petiole bare for the first 15% of a frond.
+    // The atlas leaves the petiole bare for the first 17% of a frond.
     // Taper from the rib to the inner columns before using the full width.
-    const base = Math.round(0.154 * steps)
+    const base = Math.round(petiole * steps)
     let left = rib[base],
       right = rib[base]
     for (let j = base + 1; j <= steps; j++) {
