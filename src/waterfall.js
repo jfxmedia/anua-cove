@@ -38,9 +38,10 @@ void main(){
  if(thin)sheet.y=1.-.78*flux.x;
  load=vec4(flux,thin?1.:0.);
  radial=surfaceAxis;
- // A lateral displacement on the sheet chart moves X and Y equally.
- // Its contribution reverses sign as the surface turns over a lip.
- if(thin || (path.y>=0. && path.y<2.))radial.z*=-(radial.x+radial.y);
+ // At fixed chart distance X + Y is constant. The cross-stream
+ // tangent (dX/dZ, -dX/dZ, 1) must be perpendicular to the normal
+ // even halfway around the bend where the X and Y slopes cancel.
+ if(thin || (path.y>=0. && path.y<2.))radial.z*=radial.y-radial.x;
  gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
 }`
 
@@ -119,7 +120,9 @@ void main(){
      // A continuous core survives texture variation. Taper only the
      // sparse necks and open banks as their volume falls away.
      cover=mix(1.,fray,max(stretch*(1.-mass),rim)*(1.-air.x));
-     cover*=mix(1.,smoothstep(.01,.32,load.x)*(1.-.53*rim),load.w);
+     // Coverage also attenuates reflections and trapped air. A receding
+     // tip should transmit the background before its last quad disappears.
+     cover*=mix(smoothstep(.035,.58,mass),smoothstep(.01,.32,load.x)*(1.-.53*rim),load.w);
    }
  }else if(drop){
    // One front surface represents both interfaces of a clear bead.

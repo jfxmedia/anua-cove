@@ -92,14 +92,47 @@ test('pool disturbances propagate out from the jets, independent of display rate
   assert.ok(peak > .01 && peak < .15)
   assert.ok(remote > .0002 && remote < peak / 2)
   assert.deepEqual(a.image.data, b.image.data)
-  const [patch] = a.updateRects.values()
-  assert.equal(a.updateRects.size, 1)
+  const [patch, plume] = a.updateRects.values()
+  assert.equal(a.updateRects.size, 2)
   assert.ok(patch.y >= creekTop && patch.width * patch.height < 7200)
+  assert.ok(plume.x >= patch.x + patch.width && plume.width * plume.height < 1800)
   a.field.splash(pool.x, pool.z, .9)
   for (const { field } of [a, b]) field.advance(6.025, pool)
   assert.ok(a.field.level(pool.x, pool.z, 0) < b.field.level(pool.x, pool.z, 0) - .002)
   a.field.reset()
   assert.equal(a.field.level(pool.x, pool.z, 0), falls.y)
+})
+
+test('the packed plume vents before the film and preserves the surveyed current through reset', () => {
+  const { field, updateRects, image } = setup()
+  const dry = image.data.slice()
+  field.cascade.advance = (tick, level, strike) => {
+    if (tick === 0) strike(landing, pool.z, .002, .55, .55, 0, 0)
+  }
+  field.advance(0, pool)
+  const [film, plume] = updateRects.values()
+  function total({ source }, channel) {
+    let value = 0
+    for (let j = channel; j < source.length; j += 4) value += source[j]
+    return value
+  }
+  const gas = total(plume, 2), lift = total(plume, 3), white = total(film, 3)
+  assert.ok(gas > lift && lift > 0 && white > 0)
+  for (let j = 0; j < plume.height; j++) {
+    const start = 4 * ((j + plume.y) * image.width + plume.x)
+    for (let i = 0; i < 4 * plume.width; i++) {
+      assert.equal(plume.source[4 * j * plume.width + i], image.data[start + i])
+      if (i % 4 < 2) assert.equal(image.data[start + i], dry[start + i])
+    }
+  }
+  // As the downward pressure lets go the surface rises even though
+  // the cloud below it is already losing air.
+  field.advance(1 / 60, pool)
+  assert.ok(total(plume, 2) < gas && total(plume, 3) > lift)
+  for (let i = 2; i <= 30; i++) field.advance(i / 60, pool)
+  assert.ok(total(plume, 2) < .04 * gas && total(film, 3) > .4 * white)
+  field.reset()
+  assert.deepEqual(image.data, dry)
 })
 
 test('a jet crosses a texel edge continuously and redirects both air and pressure', () => {

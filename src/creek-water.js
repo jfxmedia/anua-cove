@@ -108,14 +108,29 @@ export function creekWater(atlas, seed) {
       wet[k] = cell
     }
   }
-  // Bound a single upload to the exact wet footprint. This keeps the
-  // denser solution under 7200 RGBA texels without trimming any shoals.
+  // Bound the full-resolution height and film upload to the wet footprint.
   const columns = right - left + 1, rows = north - bottom + 1
   const patch = new Uint8Array(columns * rows * 4)
   const lines = Array.from({ length: rows }, (_, j) => {
     const start = 4 * ((top + bottom + j) * stride + left)
     return data.subarray(start, start + 4 * columns)
   })
+  // The current chart samples the even cell centres. Its two spare
+  // channels carry short-lived air and the actual pressure-limited lift.
+  // Include both coarse neighbours of a strike on an odd cell.
+  const xAir = floor(left / 2), zAir = floor(bottom / 2)
+  const airWidth = Math.ceil(right / 2) + 1 - xAir, airHeight = Math.ceil(north / 2) + 1 - zAir
+  const plume = new Uint8Array(4 * airWidth * airHeight)
+  const plumeRows = Array.from({ length: airHeight }, (_, j) => {
+    const start = 4 * ((top + zAir + j) * stride + w + xAir)
+    return data.subarray(start, start + 4 * airWidth)
+  })
+  function filtered(field, k) {
+    // Separable tent over the pool and its dry border. A jet can cross
+    // either axis without skipping a texel or snapping to its neighbour.
+    return (4 * field[k] + 2 * (field[k - 1] + field[k + 1] + field[k - w] + field[k + w])
+      + field[k - w - 1] + field[k - w + 1] + field[k + w - 1] + field[k + w + 1]) / 16
+  }
   const next = new Float32Array(w * h), air = new Float32Array(w * h), film = new Float32Array(w * h)
   const cascade = cascadeFlow(seed)
   const targets = new Array(9), weights = new Float64Array(9)
@@ -288,6 +303,20 @@ export function creekWater(atlas, seed) {
     // Upload contiguous rows without the unused atlas columns between them.
     for (let j = 0; j < rows; j++) patch.set(lines[j], 4 * columns * j)
     markAtlas(atlas, left, top + bottom, columns, rows, patch)
+    for (let j = 0; j < airHeight; j++) {
+      const row = plumeRows[j]
+      for (let i = 0; i < airWidth; i++) {
+        const k = 2 * ((zAir + j) * w + xAir + i)
+        const q = filtered(fresh, k)
+        // Submerged air can still scatter light where a strong jet
+        // presses it down. Only the released fraction raises the film.
+        const lift = filtered(surface, k) - filtered(height, k)
+        row[4 * i + 2] = Math.round(255 * q / (halfLift + q))
+        row[4 * i + 3] = Math.round(255 * clamp(lift / .127))
+      }
+      plume.set(row, 4 * airWidth * j)
+    }
+    markAtlas(atlas, w + xAir, top + zAir, airWidth, airHeight, plume)
   }
   let outstanding, missed = 0, retryAt = -Infinity
   let previousRange = Infinity, previousTick, lastInside
@@ -461,7 +490,7 @@ export function creekWater(atlas, seed) {
 }
 
 // Height is unsigned in eighths of a millimetre. Blue holds the signed
-// resting column for refracted light and wake propagation, alpha holds air.
+// resting column for refracted light and wake propagation, alpha holds film.
 export const creekGLSL = `
 bool inCreekChart(vec2 p){
  return p.y>16.4 && p.y<${z0 + h * dx - dx} && p.x>${x0 + dx} && p.x<${x0 + w * dx - dx};
@@ -478,8 +507,12 @@ float creekHeight(vec4 cell,vec2 p){
  if(abs(run)<.2 && abs(p.y-${falls.z}.)<1.)h=${falls.y}+(run<0.?0.:${falls.drop}+.058*run);
  return h;
 }
-vec2 creekFlow(vec2 p){
+vec4 creekCurrent(vec2 p){
  vec2 at=(p-vec2(${x0}.,${z0}.))*${ppm / 2}+.25;
- return (textureLod(poolMap,(at+vec2(${w}.,${top}.))/vec2(textureSize(poolMap,0)),0.).rg*255.-128.)/80.;
+ vec4 cell=textureLod(poolMap,(at+vec2(${w}.,${top}.))/vec2(textureSize(poolMap,0)),0.);
+ return vec4((cell.rg*255.-128.)/80.,cell.ba);
+}
+vec2 creekFlow(vec2 p){
+ return creekCurrent(p).xy;
 }
 `

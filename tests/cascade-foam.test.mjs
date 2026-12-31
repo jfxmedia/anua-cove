@@ -74,22 +74,37 @@ test('live jets leave foam on both faces, push it below the moving pool and rele
   }
   assert(depth > .05 && depth < .28)
 
-  // Only patches touching the surface of the receiving pool can carry
-  // suds. Each base follows the moving water, even within a cluster.
+  // Pool caps follow the moving water. Caps on the falling side stay
+  // with the bowed patch, including where it turns onto a vertical wall.
   const g = suds.geometry, { parcel, shape: cap } = g.attributes
-  assert(g.instanceCount > emitted + downstream)
-  assert(g.instanceCount <= 7 * (emitted + downstream))
-  let high = 0, fine = 0
+  let high = 0, fine = 0, ledge = 0, wall = 0
   for (let j = 0; j < g.instanceCount; j++) {
+    const length = Math.hypot(cap.getX(j), cap.getY(j), cap.getZ(j))
+    assert(Math.abs(length - 1) < 1e-6)
+    if (cap.getW(j) < 0) {
+      assert(parcel.getW(j) > 0 && parcel.getW(j) <= .00901 && cap.getW(j) >= -1)
+      if (cap.getX(j) < -.6) wall++
+      ledge++
+      let seated = false
+      for (let i = 0; i < stats.surface; i++) {
+        if (shape.getW(i) < 0) continue
+        const gap = Math.hypot(parcel.getX(j) - a.getX(i), parcel.getY(j) - a.getY(i), parcel.getZ(j) - a.getZ(i))
+        if (gap < .78 * a.getW(i)) { seated = true; break }
+      }
+      assert(seated)
+      continue
+    }
     const y = creek.level(parcel.getX(j), parcel.getZ(j), falls.y)
     assert(Math.abs(parcel.getY(j) - y) < .00001)
-    const length = Math.hypot(cap.getX(j), cap.getY(j), cap.getZ(j))
-    assert(Math.abs(length - 1) < 1e-6 && cap.getY(j) > 0)
+    assert(cap.getY(j) > 0)
     const radius = parcel.getW(j), rise = cap.getW(j) * radius
     assert(0 < rise && rise <= radius && radius < .02)
     if (rise > .006) high++
     if (radius < .005) fine++
   }
+  assert(ledge > 0 && wall > 0 && ledge <= 3 * (stats.surface - emitted - downstream))
+  assert(g.instanceCount - ledge > emitted + downstream)
+  assert(g.instanceCount - ledge <= 7 * (emitted + downstream))
   assert(high > 0 && fine > 0)
 
   const slower = run(2)
