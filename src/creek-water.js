@@ -1,7 +1,7 @@
 import { fallsObstacles } from './cascade-contact.js'
 import { creekAt, falls, pool } from './jungle-creek.js'
 import { land, clamp, smooth } from './coast.js'
-import { cascadeFlow, rate, warmTicks, maxLiveTicks } from './cascade.js'
+import { cascadeFlow, rate, warmTicks, maxLiveTicks, startRange, stopRange } from './cascade.js'
 import { markAtlas } from './shore-atlas.js'
 
 // Between the coast surveys and the return films. The second, half-scale
@@ -397,10 +397,10 @@ export function creekWater(atlas, seed) {
     const elapsed = tick - previousTick
     previousRange = range
     previousTick = tick
-    if (range <= 16) lastInside = tick
+    if (range <= startRange) lastInside = tick
     // Coast briefly across the edge to avoid restarting on every footstep.
     // Never keep a full solve running for someone standing outside the bend.
-    else if (lastInside === undefined || tick - lastInside > maxLiveTicks || range > 16.5) {
+    else if (lastInside === undefined || tick - lastInside > maxLiveTicks || range > stopRange) {
       if (last !== undefined) reset()
       // Spread the 153 survey rows over an inbound walk. Even at a run
       // there are at least 40 water ticks in this band. Cap work per draw.

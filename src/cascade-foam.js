@@ -1,12 +1,12 @@
 import * as T from 'three'
 import { first } from './atmosphere.js'
-import { maxLiveTicks, rate, warmTicks } from './cascade.js'
+import { activeCascade, maxLiveTicks, rate, warmTicks } from './cascade.js'
 import { bodySection } from './cascade-contact.js'
 import { rng } from './coast.js'
 import { changedItems } from './dynamic-attributes.js'
 import { ledgeFront, ledgeHeight, ledgeWall } from './falls-rock.js'
 import { sheetReliefGLSL } from './foam-relief.js'
-import { creekAt, falls, landing, pool } from './jungle-creek.js'
+import { creekAt, falls, landing } from './jungle-creek.js'
 import { rippleLookups } from './material-arrays.js'
 import { waterShelterGLSL } from './reflection.js'
 import { sprayLightGLSL } from './spray-light.js'
@@ -638,7 +638,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
 
   function step(t, player, enabled, flow = creek.cascade) {
     const tick = flow.tick
-    if (!enabled || tick === undefined || (player.x - pool.x) ** 2 + (player.z - pool.z) ** 2 > 16 ** 2) {
+    if (!enabled || !activeCascade(flow, player)) {
       if (last !== undefined) reset()
       return
     }

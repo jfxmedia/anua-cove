@@ -1,3 +1,9 @@
+// Each pair uses one slot at each endpoint. Cache only the unprojected
+// separation for this solve, including pairs outside the first support
+// radius. Each pass visits the same pairs and applies its own offsets.
+struct Separation { double x, y, z; };
+static Separation separation[capacity * maxNeighbours / 2];
+
 // Match src/particle-pressure.js. Arithmetic is double until each Float32
 // store, including each separate impulse on a parcel. The two instantiations
 // remove the offset and shear branches from the first projection.
@@ -7,6 +13,7 @@ static void pressureProjection(unsigned count) {
     const auto hi = [](double x, double y) { return x > y ? x : y; };
     const auto lo = [](double x, double y) { return x < y ? x : y; };
     double* a = constraints;
+    unsigned pair = 0;
     for (unsigned i = 0; i < count; ++i) {
         const unsigned p = 8*i, u = 4*i;
         const double wi = a[p+6] = input[p+3]*poly6;
@@ -15,9 +22,13 @@ static void pressureProjection(unsigned count) {
         const unsigned end = neighbors[i+1] + previousCount[i];
         for (unsigned e = neighbors[i+1]; e < end; ++e) {
             const unsigned j = neighbors[e], r = 8*j, v = 4*j;
-            double x = (input[r] - px)/supportRadius;
-            double y = (input[r+1] - py)/supportRadius;
-            double z = (input[r+2] - pz)/supportRadius;
+            auto& delta = separation[pair++];
+            if (!finalPass) delta = {
+                (input[r] - px)/supportRadius,
+                (input[r+1] - py)/supportRadius,
+                (input[r+2] - pz)/supportRadius,
+            };
+            auto [x, y, z] = delta;
             if (finalPass) {
                 x = x + offsets[v] - offsets[u];
                 y = y + offsets[v+1] - offsets[u+1];
@@ -56,9 +67,10 @@ static void pressureProjection(unsigned count) {
     }
 
     float* dst = finalPass ? result : offsets;
+    pair = 0;
     for (unsigned i = 0; i < count; ++i) {
         const unsigned p = 8*i, u = 4*i;
-        const double wi = a[p+6], px = input[p], py = input[p+1], pz = input[p+2];
+        const double wi = a[p+6];
         // Each row touches only earlier parcels. Initialize i exactly once.
         for (unsigned k = 0; k < 3; ++k)
             dst[u+k] = finalPass ? offsets[u+k]*supportRadius*60 : 0;
@@ -66,9 +78,7 @@ static void pressureProjection(unsigned count) {
         const unsigned end = neighbors[i+1] + previousCount[i];
         for (unsigned e = neighbors[i+1]; e < end; ++e) {
             const unsigned j = neighbors[e], r = 8*j, v = 4*j;
-            double x = (input[r] - px)/supportRadius;
-            double y = (input[r+1] - py)/supportRadius;
-            double z = (input[r+2] - pz)/supportRadius;
+            auto [x, y, z] = separation[pair++];
             if (finalPass) {
                 // The reference groups the offset difference here only.
                 x += double(offsets[v]) - offsets[u];
