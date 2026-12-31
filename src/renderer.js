@@ -1,4 +1,5 @@
 import { createShoreBird } from './grackle.js'
+import { sightCeiling } from './grackle-sight.js'
 import { createSanderlings } from './sanderlings.js'
 import { riverPerches } from './river-perches.js'
 import { createRiverBirds } from './river-birds.js'
@@ -168,10 +169,11 @@ export function createView(
     world, u, colliders, env.birdPerches ?? [], swash, env.birdTrunks, env.birdCanopy,
     diagnostic.get('birds'),
   )
+  grackle.habitat.aboveSurface = sightCeiling(env.floorPatches[0], colliders)
   const sanderlings = createSanderlings(world, u, swash, grackle)
   const riverBirds = createRiverBirds(world, u, perches, swash, grackle.habitat, grackle.birds)
   const canopyBirds = createCanopyBirds(world, u, env.canopy)
-  const seabirds = createSeabirds(world, u, posts, swash)
+  const seabirds = createSeabirds(world, u, posts, swash, diagnostic.get('start') === 'pilings')
   const shadows = sunShadows(world, u, compact)
   const terrainBlocks = handheld && diagnostic.has('verify') &&
     diagnostic.get('terrainBlocks') === '1' && supportsTileBatches(renderer)
@@ -348,7 +350,7 @@ export function createView(
       boat.update(time)
       water.step(time, player, contacts)
       grackle.step(time, player, hour)
-      sanderlings.step(time, player)
+      sanderlings.step(time, player, hour)
       riverBirds.step(time, player, hour)
       canopyBirds.step(time, player, hour)
       seabirds.step(time, player, hour)

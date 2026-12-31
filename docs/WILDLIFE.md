@@ -146,6 +146,46 @@ not bundled code, training data or permission to ship media.
 | Feet on rough terrain | [Far Cry 4 wildlife](https://www.gdcvault.com/play/1022027/Grounding-Wildlife-in-the-Mountains) combines sensing, additive poses and IK. [FlyGym](https://github.com/NeLy-EPFL/flygym/blob/main/src/flygym_demo/complex_terrain/hybrid_controller.py#L103) adds insect stumble responses to rhythmic motion. Test a loaded foot on an incline and recovery after a missed step. A crab needs its own gait and leg count. |
 | Changes over a lifetime | [WolfQuest's pup development](https://www.youtube.com/watch?v=ygQKmV2TN1U) illustrates experience-dependent behavior. Compare a fledgling's reach and landing success with an adult's only after checking that species' development. |
 
+## Eye-level encounters
+
+An observer may hear a call well before finding its owner. [Counts in
+wet forest in Costa Rica](https://academic.oup.com/condor/article-abstract/94/1/265/5189423)
+found different morning patterns for birds in the understory and canopy.
+[Rainforest surveys](https://journals.plos.org/plosone/article?id=10.1371%2Fjournal.pone.0128464)
+also distinguish distance, habitat and the type of cue. A check from one
+spot on this island cannot predict a birder’s chances in a real forest.
+The island combines regional references. In particular, its existing
+[Carib Grackles](GRACKLE.md) are a Caribbean influence. The
+[Great-tailed Grackle](https://www.allaboutbirds.org/guide/Great-tailed_Grackle/)
+would fit the Pacific mainland of southern Mexico and Costa Rica.
+
+On a built checkout with the same browser settings as `check:webgpu`, run
+`node tools/bird-profile.mjs`. The offline probe holds the first-person
+camera at six stations for one simulated minute each at 08:30. The posts
+station uses the ordinary arrival schedule. The `?start=pilings` shortcut
+retains the early encounter. All stations use the verification seed.
+
+- Every half second, `nearby` counts samples when at least one bird of
+  that species subtends roughly 0.34° in body length. This is a screening
+  threshold. `inView` also requires its body centre to project inside
+  the lens and clear terrain, solid obstacles and mapped cove foliage.
+  Forest `throughCrowns` adds the inland crown density test. `above` and
+  `below` count individual sightings relative to eye height.
+- Treat these as opportunities. Leaf texture gaps, lighting, orientation,
+  attention and camouflage can all change what a person actually sees.
+  The probe samples geometry without recording images.
+- Mean and P95 are milliseconds of JavaScript per 30 Hz update, excluding
+  five seconds of warmup. Group order is grackles, sanderlings, creek
+  birds with fish, canopy birds, seabirds. The probe runs the sand basin
+  at the beach stations. Its cost and the sight probes are outside the
+  timer. The other sectors retain the initial scene setup. The probe
+  excludes scene traversal, drawing, audio and device frame time.
+- `writes` and `tints` count changed transform and colour attributes
+  per update across instanced birds. WebGPU can skip actual transfers for
+  culled draws. The five grackles use individual skeletons and suspend
+  beyond 124 m from the cove centre, resuming inside 114 m. A return
+  preserves the flock’s perches, feeding memory and pauses between calls.
+
 ## Before adding a species
 
 - Start with a local field account, diet, hours of activity and observed

@@ -49,13 +49,15 @@ export function posePelican(rig, b, t) {
   const beat = open * (1 - clamp(b.glide ?? 0)) * sin(phase)
   const crouch = stand * clamp(b.crouch ?? 0)
   const preen = stand * clamp(b.preen ?? 0)
+  const stretch = stand * clamp(b.stretch ?? 0)
+  const alert = stand * clamp(b.alert ?? 0)
   const breath = sin(2.43 * t) * stand
   root.position.set(b.x, b.y, b.z)
   root.rotation.set(b.pitch ?? 0, b.yaw, bank, 'YXZ')
   const height = mix(0.261, 0.226, air) + 0.004 * breath - 0.050 * crouch + 0.009 * beat
   body.position.set(0, height, -0.008 + 0.042 * crouch)
-  body.rotation.x = -0.21 * stand + 0.14 * crouch + 0.017 * breath + 0.015 * beat
-  tail.rotation.set(0.12 * stand + 0.072 * beat - 0.21 * crouch, -0.43 * bank, 0)
+  body.rotation.x = -0.21 * stand + 0.14 * crouch + 0.017 * breath + 0.015 * beat - 0.063 * stretch
+  tail.rotation.set(0.12 * stand + 0.072 * beat - 0.21 * crouch + 0.14 * stretch, -0.43 * bank, 0)
   tail.scale.x = 0.76 + 0.46 * open + 0.36 * abs(bank)
   legs(rig, b, smooth(0.12, 0.86, air))
   wings(rig, b, open, phase)
@@ -65,15 +67,16 @@ export function posePelican(rig, b, t) {
   const turn = smooth(0, 0.79, preen)
   const comb = smooth(0.68, 1, preen)
   const stroke = comb * sin(7.2 * t)
-  const look = clamp(b.look ?? 0, -1.3, 1.3)
+  const look = clamp(b.look ?? 0, -1.3, 1.3) * (1 - stretch)
   const nod = clamp(b.nod ?? 0, -0.3, 0.51)
-  const pitch = mix(0.52 + nod, 0.046 + 0.34 * nod, air)
+  const pitch = mix(mix(0.52 + nod, -1.89, stretch), 0.046 + 0.34 * nod, air)
   head.rotation.set(mix(pitch, 0.135, turn) + 0.63 * comb + 0.016 * stroke,
     mix(look, 3.19, turn) + 0.014 * stroke, -0.62 * bank, 'YXZ')
   head.position.set(
     mix(0.053 * sin(look), 0.143, turn),
-    height + mix(0.449, 0.212, air) - 0.042 * crouch - 0.099 * comb + 0.003 * breath,
-    mix(0.15 + 0.07 * nod, 0.181, air) - 0.092 * turn + 0.062 * crouch,
+    height + mix(0.449, 0.212, air) - 0.042 * crouch - 0.099 * comb + 0.003 * breath
+      + 0.088 * stretch + 0.036 * alert,
+    mix(0.15 + 0.07 * nod, 0.181, air) - 0.092 * turn + 0.062 * crouch - 0.12 * stretch,
   )
   jaw.rotation.x = 0.36 * clamp(b.gape ?? 0) + 0.043 * (comb + stroke)
   blink.visible = (b.blink ?? 0) > 0.025

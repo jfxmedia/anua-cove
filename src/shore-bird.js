@@ -17,7 +17,7 @@ import { canSee, observeWalker, inspectFruit } from './grackle-sight.js'
 import { initialHour } from './day.js'
 import { settleBeat } from './grackle-landing.js'
 import { activity, disturbance, landingRoom } from './grackle-day.js'
-import { crossesPlayer, destinations, givingUp, probe, screened } from './grackle-choice.js'
+import { crossesPlayer, destinations, givingUp, probe, prySide, screened } from './grackle-choice.js'
 import { inRange, rangeRadius, rangePerches, rangePatches } from './grackle-range.js'
 import { inspectBank, leaveWater, resetWater, visitStream, waterNeeds } from './grackle-stream.js'
 import { resetVoice, vocalize } from './grackle-voice.js'
@@ -153,6 +153,8 @@ export class ShoreBird {
     this.flickIn = 2
     this.sinceLanding = 1
     this.search = rng(this.seed ^ 0x677e)
+    this.handling = rng(this.seed ^ 0x5381)
+    this.pry = this.rake = 0
     this.food = new Map()
     this.effort = this.offGround = 0
     this.intent = 'forage'
@@ -200,6 +202,7 @@ export class ShoreBird {
       palm: 0,
       hops: 0,
       pecks: 0,
+      pries: 0,
       displays: 0,
       fruit: 0,
       finds: 0,
@@ -219,12 +222,15 @@ export class ShoreBird {
 
   setState(state, time) {
     if (state === 'walk' || state === 'hop' || state === 'retreat') this.headTimer = 0
+    if (this.pry) this.pry = this.rake = this.gape = 0
     this.state = state
     this.age = 0
     this.decision = time
     if (state === 'peck') {
       this.events.pecks++
       this.probed = this.found = false
+      this.pry = prySide(this, this.now)
+      if (this.pry) this.decision += 0.19
     }
   }
 
@@ -310,6 +316,7 @@ export class ShoreBird {
     flight.bite = this.bite
     flight.swallow = this.swallow
     flight.gape = this.gape
+    flight.rake = this.rake
     leaveWater(this, this.now ?? 0, flight)
     this.bite = this.swallow = this.gape = 0
     flight.pivot = this.pivot
@@ -601,6 +608,14 @@ export class ShoreBird {
     const flying = this.state === 'flight'
     const peck = this.state === 'peck'
     const resting = this.night && this.site?.type === 'palm'
+    // A recent close approach can leave a bird quietly watching from
+    // overhead. Only extend the pause if the visitor is still visible
+    // near the abandoned patch. Hunger and boldness shorten the wait.
+    const guard = this.intent === 'escape' && this.site?.type === 'palm' && this.seesPlayer &&
+      !this.day.roost && this.scare && this.hunger < 0.9 &&
+      this.now - this.lastScare < 27 - 10 * (this.profile?.boldness ?? 0.5) &&
+      distance(this.scare, player) < 8
+    if (guard) this.decision = Math.max(this.decision, this.age + 1.6)
     if (resting && !Number.isFinite(this.vigilAt)) this.vigilAt = this.age + 28 + random() * 62
     if (!resting) this.vigilAt = Infinity
     const watch = this.age - this.vigilAt
@@ -634,7 +649,8 @@ export class ShoreBird {
       this.lookTilt = 0.15
       this.headTimer = 0
     } else if (this.headTimer <= 0 || (this.alarm > 0 && !this.watching)) {
-      this.watching = threat < 18 && (this.alarm > 0 || (threat < 4 && random() < 0.29))
+      this.watching = (guard && random() < 0.67) ||
+        (threat < 18 && (this.alarm > 0 || (threat < 4 && random() < 0.29)))
       const scanning = this.state === 'scan' || this.state === 'perch'
       const direction = this.watching
         ? heading(this.position, player)
@@ -651,7 +667,7 @@ export class ShoreBird {
       this.lookYaw = look
       this.lookPitch = this.watching
         ? this.site?.type === 'palm'
-          ? 0.44
+          ? clamp(Math.atan2(this.position.y - (player.y ?? 1.62), distance(this.position, player)), 0.1, 0.93)
           : -0.21
         : random() * 0.32 - (scanning ? 0.14 : 0.03)
       this.lookTilt = (random() - 0.5) * (this.watching ? 0.54 : 0.27)
@@ -786,8 +802,16 @@ export class ShoreBird {
     this.pitch = mix(this.pitch, 0, dt * 15)
     const progress = clamp(this.age / this.decision)
     if (!this.target) this.pivot *= 0.55
-    this.headPitch =
-      this.state === 'peck' ? -0.78 * smooth(0, 0.42, progress) * (1 - smooth(0.51, 1, progress)) : 0
+    if (this.pry) {
+      // Spread the jaws only once the tip is low, sweep, then close
+      // around the exposed item before lifting or returning to a scan.
+      this.headPitch = -0.78 * smooth(0, 0.3, progress) * (1 - smooth(0.59, 0.97, progress))
+      this.gape = 0.9 * smooth(0.28, 0.4, progress) * (1 - smooth(0.46, 0.55, progress))
+      this.rake = this.pry * smooth(0.31, 0.52, progress) * (1 - smooth(0.6, 0.87, progress))
+    } else {
+      this.headPitch =
+        this.state === 'peck' ? -0.78 * smooth(0, 0.42, progress) * (1 - smooth(0.51, 1, progress)) : 0
+    }
     const wet = this.site ? this.level(p.x, p.z, t) > p.y - 0.02 : this.water(p.x, p.z, t) > 0.007
     if (flee || social.flee) {
       if (this.escape(player, t, wet)) return
@@ -804,12 +828,13 @@ export class ShoreBird {
         this.setState('retreat', 1.8)
       }
     }
-    if (this.state === 'peck' && !this.probed && progress >= 0.42) {
+    if (this.state === 'peck' && !this.probed && progress >= (this.pry ? 0.55 : 0.42)) {
       this.probed = true
+      if (this.pry) this.events.pries++
       this.found = probe(this, t)
     }
     if (this.state === 'peck' && this.found)
-      this.swallow = 0.57 * smooth(0.55, 0.76, progress) * (1 - smooth(0.78, 0.99, progress))
+      this.swallow = 0.57 * smooth(this.pry ? 0.68 : 0.55, 0.8, progress) * (1 - smooth(0.84, 0.99, progress))
     else if (!this.site) this.swallow = 0
     if (this.site) this.feed(t)
     if (this.target) return this.walk(dt, t, wet, player)

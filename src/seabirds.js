@@ -7,8 +7,8 @@ import { frigatebirdModel } from './frigatebird-model.js'
 import { poseFrigatebird } from './frigatebird-pose.js'
 import { seabirdFlight } from './seabird-flight.js'
 
-export function createSeabirds(world, u, posts, water) {
-  const flock = seabirdFlight(posts, water)
+export function createSeabirds(world, u, posts, water, showcase = true) {
+  const flock = seabirdFlight(posts, water, showcase)
   const { birds } = flock
   const group = new Group()
   const body = sanderlingPlumage(u, false)
@@ -21,9 +21,9 @@ export function createSeabirds(world, u, posts, water) {
     if (drawn) batches.hide()
     drawn = false
   }
-  function reset() {
+  function reset(firstVisit = showcase) {
     hide()
-    flock.reset()
+    flock.reset(firstVisit)
   }
   function step(t, player, hour) {
     if (!flock.step(t, player, hour)) return

@@ -135,6 +135,38 @@ function strand() {
   return shore
 }
 
+test('night roosts keep a lookout, wake on approach and wait for an opening in the surf', () => {
+  const shore = strand(), flock = sanderlingFlock(shore, sand)
+  const { birds } = flock
+  flock.advance(0, observer, 22)
+  const roost = flock.goal
+  assert(roost && birds.every(b => b.roost === roost))
+  let asleep
+  for (let i = 1; i <= 120; i++) {
+    flock.advance(i / 10, observer, 22)
+    assert(birds.some(b => b.sleep === 0))
+    asleep = birds.find(b => b.sleep === 1)
+    if (!asleep) continue
+    assert.equal(asleep.balance, 1)
+    const walker = { x: asleep.x, z: asleep.z + 1.3 }
+    flock.advance(i / 10 + 0.05, walker, 22)
+    assert(asleep.sleep < 1 && asleep.sleep > 0)
+    flock.advance(i / 10 + 0.25, walker, 22)
+    assert.equal(asleep.sleep, 0)
+    assert.equal(asleep.balance, 0)
+    break
+  }
+  assert(asleep && flock.goal !== roost)
+  flock.reset()
+  shore.front = 10
+  for (let i = 0; i <= 800; i++) flock.advance(i / 10, observer, 22)
+  assert(birds.every(b => b.roost && b.events.flights === 0))
+  shore.front = -10
+  for (let i = 801; i <= 870; i++) flock.advance(i / 10, observer, 22)
+  assert(birds.every(b => !b.roost && !b.arc))
+  assert(birds.some(b => b.events.pecks > 0))
+})
+
 test('a purposeful approach clears the fan in stages, then a pursuit dislodges the resting flock', () => {
   const shore = strand(), flock = sanderlingFlock(shore, sand)
   flock.advance(0, observer)
@@ -144,7 +176,8 @@ test('a purposeful approach clears the fan in stages, then a pursuit dislodges t
   const first = flock.goal
   assert(first)
   for (let i = 1; i <= 300; i++) {
-    flock.advance(i / 10, observer)
+    // Even a dusk and dawn between samples cannot erase the scare.
+    flock.advance(i / 10, observer, i <= 15 ? 19 : 7)
     if (i < 40) continue
     for (const b of flock.birds) {
       assert.equal(b.roost, first)

@@ -26,15 +26,26 @@ export function birdBatches(world, rigs, body, wing, label, tones, bounds) {
     if (bounds) mesh.boundingSphere = bounds
     mesh.visible = false
     world.add(mesh)
-    batches.push({ mesh, instances })
+    batches.push({ mesh, instances, wing: material === wing })
   }
   function draw(birds) {
-    for (const { mesh, instances } of batches) {
+    for (const { mesh, instances, wing } of batches) {
+      // WebGPU tracks tint and transforms as separate streams. A moving
+      // head rarely changes its plumage. Compare the packed destination
+      // after compaction so hiding a bird cannot swap colours with a peer.
+      const tint = mesh.instanceColor.array
+      let changed = false
       let count = 0
       for (const { part, id } of instances) {
         if (!part.visible || !rigs[id].root.visible) continue
         mesh.setMatrixAt(count, part.matrixWorld)
-        mesh.instanceColor.setXYZ(count, part.userData.spread ?? 0, tones[id], birds[id].wet)
+        const j = count * 3
+        const spread = wing ? Math.fround(part.userData.spread ?? 0) : 0
+        const tone = Math.fround(tones[id]), wet = Math.fround(birds[id].wet)
+        if (tint[j] !== spread || tint[j + 1] !== tone || tint[j + 2] !== wet) {
+          mesh.instanceColor.setXYZ(count, spread, tone, wet)
+          changed = true
+        }
         count++
       }
       mesh.count = count
@@ -42,7 +53,7 @@ export function birdBatches(world, rigs, body, wing, label, tones, bounds) {
       if (!count) continue
       if (!bounds) mesh.computeBoundingSphere()
       mesh.instanceMatrix.needsUpdate = true
-      mesh.instanceColor.needsUpdate = true
+      if (changed) mesh.instanceColor.needsUpdate = true
     }
   }
   function hide() {

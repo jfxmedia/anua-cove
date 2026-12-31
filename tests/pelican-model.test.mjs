@@ -121,6 +121,17 @@ test('wingbeats clear the post during the flare and reach their lowest point out
   assert(high - low > 0.55)
 })
 
+test('a pouch stretch lifts the bill back over the shoulders with both webs on the cap', () => {
+  const { rig, pose } = bird()
+  pose({})
+  const bill = position(rig.bill)
+  pose({ stretch: 1, gape: 1 })
+  const raised = position(rig.bill)
+  assert(raised.y - bill.y > 0.55 && raised.z < 0)
+  assert(rig.jaw.rotation.x > 0.3)
+  for (const { foot } of rig.legs) assert(Math.abs(position(foot).y) < 1e-6)
+})
+
 test('gaping moves the pouch independently and the hook reaches the folded feathers', () => {
   const { rig, pose } = bird()
   pose({})

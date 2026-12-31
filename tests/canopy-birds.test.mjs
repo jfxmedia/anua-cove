@@ -48,6 +48,28 @@ test('two pairs travel separately, hop, hunt, feed, and leave each other room', 
   assert(flock.crop.ripeness(site, t + 360) > 0.75)
 })
 
+test('a nearby partner inspects another fruit after seeing a pluck through a gap', () => {
+  for (const visible of [false, true]) {
+    const h = habitat()
+    h.visible = () => visible
+    const [a, b, c] = h.tanager
+    b.x = 1.5
+    c.fig = false
+    h.tanager = [a, b, c]
+    const flock = canopyFlock(h)
+    const [finder, mate] = flock.birds
+    Object.assign(finder, a, { site: a, next: 0 })
+    Object.assign(mate, c, { site: c, next: 60 })
+    let target
+    for (let i = 0; i < 2 * 60; i++) {
+      flock.step(i / 60, dt, observer, 8)
+      if (mate.flight) target = mate.flight.to
+    }
+    assert.equal(finder.events.figs, 1)
+    assert.equal(target, visible ? b : undefined)
+  }
+})
+
 test('a closing walker starts a staggered escape and a solid obstruction vetoes the flight', () => {
   const h = habitat()
   const flock = canopyFlock(h)

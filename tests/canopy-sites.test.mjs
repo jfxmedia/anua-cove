@@ -1,9 +1,12 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three'
+import { DoubleSide, Group, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { canopySites } from '../src/canopy-sites.js'
+import { canopyFlock } from '../src/canopy-flock.js'
+import { canopyBirdModel } from '../src/canopy-bird-model.js'
+import { poseCanopyBird } from '../src/canopy-bird-pose.js'
 import { indexObstacles, trunk } from '../src/collisions.js'
 import { land } from '../src/coast.js'
 import { figOrchard } from '../src/figs.js'
@@ -26,7 +29,7 @@ function feet(site, wood) {
   }
 }
 
-test('fig twig hops and trumpet tree landings put both feet on real wood', () => {
+function orchard() {
   const colliders = [], canopy = canopySites(colliders), meshes = []
   const env = {
     colliders, canopy, meshes: {}, floorPatches: [], material() {}, batch() {}, flush() {},
@@ -40,6 +43,11 @@ test('fig twig hops and trumpet tree landings put both feet on real wood', () =>
   ridgeTrees(env)
   indexObstacles(colliders)
   canopy.finish()
+  return { canopy, meshes }
+}
+
+test('fig twig hops and trumpet tree landings put both feet on real wood', () => {
+  const { canopy, meshes } = orchard()
   const wood = meshes.find(m => m.name === 'Strangler figs')
   const pioneer = meshes.find(m => m.name.includes('trumpet tree'))
   for (const species of ['tanager', 'trogon']) {
@@ -53,6 +61,32 @@ test('fig twig hops and trumpet tree landings put both feet on real wood', () =>
     feet(b, wood)
     feet(sites.find(p => p.tree.startsWith('cecropia-')), pioneer)
   }
+})
+
+test('fruit handling and banked insect grabs follow the bill through a change of grip', () => {
+  const { canopy } = orchard()
+  const flock = canopyFlock(canopy), observer = { x: 261, y: 23, z: 103 }
+  const rig = canopyBirdModel(new Group(), bark, { species: 'trogon' })
+  const caught = new Set()
+  let bite = false, aim = false, changed = false
+  for (let i = 0; i < 360 * 60; i++) {
+    flock.step(i / 60, 1 / 60, observer, 8)
+    for (const b of flock.birds) {
+      if (b.bite > 0.7) {
+        assert(b.carry === 'fig' && !b.air && !b.gulp)
+        bite = true
+      }
+      if (!b.flight?.hunt) continue
+      aim ||= b.aim > 0.9 && b.nod < 0 && !b.air
+      if (b.carry !== 'insect' || caught.has(b.flight)) continue
+      caught.add(b.flight)
+      poseCanopyBird(rig, b, i / 60)
+      assert(rig.bill.getWorldPosition(new Vector3()).distanceTo(b.flight.prey) < 1e-6)
+      assert(!b.insect && Math.abs(b.bank) > 0.2)
+      changed ||= b.flight.to !== b.site
+    }
+  }
+  assert(bite && aim && changed && caught.size > 1)
 })
 
 test('a scaled and rotated Pachira grip is rejected when a later trunk blocks it', async () => {

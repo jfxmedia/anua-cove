@@ -56,6 +56,27 @@ test('the standing foot stays planted as the body passes it at feeding and escap
   }
 })
 
+test('a roosting bird transfers weight on a slope, folds one foot and tucks its bill into the mantle', () => {
+  const { rig, pose } = bird()
+  for (const raised of [-1, 1]) {
+    const support = rig.legs.find(l => l.s !== raised).foot
+    const lifted = rig.legs.find(l => l.s === raised).foot
+    let anchor
+    for (let i = 0; i <= 120; i++) {
+      pose({ raised, yaw: 1.21, balance: Math.min(1, i / 60), sleep: Math.max(0, i / 60 - 1) }, slope)
+      anchor ??= at(support)
+      assert(at(support).distanceTo(anchor) < 1e-6)
+      assert(clearance(lifted.children[0], slope) > -0.0002)
+      assert(Math.abs(clearance(support.children[0], slope)) < 0.0002)
+    }
+    assert(Math.abs(rig.body.position.x + 0.011 * raised) < 0.001)
+    assert(clearance(lifted.children[0], slope) > 0.033)
+    const tip = rig.body.worldToLocal(rig.head.localToWorld(new Vector3(0, -0.006, 0.042)))
+    assert(tip.z < 0 && tip.y > 0 && tip.y < 0.022 && Math.abs(tip.x) < 0.021)
+    assert(rig.head.getObjectByName('Eyelids').visible)
+  }
+})
+
 test('toes clear uphill sand through recovery and the head stays steady during a sprint', () => {
   const { rig, pose } = bird()
   for (const speed of [0.105, 0.245, 2.35]) {

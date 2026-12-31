@@ -69,5 +69,5 @@ export function createCanopyBirds(world, u, habitat) {
     } else if (drawn) hide()
     food.draw(last, player)
   }
-  return { birds, step, reset }
+  return { birds, step, reset, visible: habitat.visible }
 }

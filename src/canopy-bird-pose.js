@@ -48,6 +48,8 @@ export function poseCanopyBird(rig, b, t) {
   const open = clamp(b.open ?? 0), phase = b.phase ?? 0
   const bank = b.bank ?? 0, pitch = b.pitch ?? 0
   const feed = clamp(b.feed ?? 0), lean = feed * perched
+  const aim = (b.aim ?? 0) * perched
+  const bite = (b.bite ?? 0) * perched
   const crouch = clamp(b.crouch ?? 0) * perched * (1 - feed)
   const beat = open * Math.sin(phase)
   const breath = Math.sin((large ? 4.1 : 6.7) * t + 2.3 * (b.id ?? 0)) * perched * (1 - feed)
@@ -61,23 +63,26 @@ export function poseCanopyBird(rig, b, t) {
   const brace = large ? 0.007 * smooth(0.21, 0.7, Math.abs(b.site?.slope ?? 0)) * perched : 0
   const height = brace + mix(large ? 0.046 : 0.039, large ? 0.056 : 0.043, air)
     - 0.008 * crouch - 0.007 * lean + 0.00057 * breath + 0.00165 * beat
-  body.position.set(0, height, (large ? 0.014 : 0.009) * lean + 0.004 * crouch)
+  body.position.set(0, height, (large ? 0.014 : 0.009) * lean + 0.004 * crouch + 0.004 * aim)
   const tilt = mix(large ? -0.97 : -0.47, 0.34, feed) * perched
-  body.rotation.x = tilt + 0.24 * crouch + 0.012 * breath + 0.023 * beat
+  body.rotation.x = tilt + 0.24 * crouch + 0.012 * breath + 0.023 * beat + 0.16 * aim + 0.052 * bite
   tail.rotation.set((large ? -0.21 : 0.093) * perched + 0.11 * lean + 0.073 * beat
     - 0.13 * crouch + 0.31 * Math.max(0, -pitch), -0.48 * bank, -0.16 * bank)
-  tail.scale.x = 1 + 0.32 * Math.abs(bank) + 0.52 * open * perched + 0.14 * lean
+  tail.scale.x = 1 + 0.32 * Math.abs(bank) + 0.52 * open * perched + 0.14 * lean + 0.12 * aim
   legs(rig, b, large, smooth(0.1, 0.83, air))
-  wingPose(rig, large ? trogon : tanager, phase, open, bank)
+  // Steady a tanager's reach below a twig with a small shoulder lift.
+  // Keep the planted toes and exact contact point independent of balance.
+  const balance = large ? 0 : lean * (0.11 + 0.13 * Math.abs(b.site?.slope ?? 0))
+  wingPose(rig, large ? trogon : tanager, phase, Math.max(open, balance), bank)
 
   // The upper bill, rather than the moving mandible, defines the contact
   // point for the fig cluster and for an insect taken on the wing.
   const nod = (b.nod ?? 0) * (1 - feed) + 1.28 * lean
   const look = (b.look ?? 0) * (1 - feed)
-  head.rotation.set(nod, look, -0.43 * bank * (1 - feed), 'YXZ')
+  head.rotation.set(nod, look, -0.43 * bank * (1 - feed) + 0.18 * bite, 'YXZ')
   head.position.set(0,
     brace + mix(large ? 0.095 : 0.064, large ? 0.067 : 0.051, air) - 0.018 * crouch + 0.0004 * breath,
-    mix(large ? 0.018 : 0.025, large ? 0.047 : 0.034, air) + 0.012 * crouch)
+    mix(large ? 0.018 : 0.025, large ? 0.047 : 0.034, air) + 0.012 * crouch + 0.011 * aim)
   if (feed) {
     canopyReach(rig.species, air, axis)
     pad.copy(bill.position).applyAxisAngle(right, 1.28 * perched)

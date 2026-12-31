@@ -132,6 +132,8 @@ An unseen approach from behind a rock can still surprise it at close range.
 A startled bird favors high, shaded perches. It checks whether leaves or
 stems will break the sightline to a visible visitor when it lands. In
 shelter it can wait an extra 8–12 seconds before resuming its usual trips.
+From a high palm it can keep glancing down at a visitor still in view
+near the abandoned patch. A cautious, well-fed bird waits longer.
 It remains wary for roughly 40 seconds. The timings are game choices.
 
 The bird can steer toward a high palm over an occupied beach. It checks
@@ -153,9 +155,14 @@ A reset restores the same residents and their starting preferences.
 [Each bird](../src/grackle-social.js) has its own appetite, boldness, tendency
 to seek company, observations and random streams. They deplete the same food.
 A visible find attracts interest, but even a hungry observer has to probe
-for itself. [Barbados experiments](https://faculty.knox.edu/jtemplet/caribgrackle_imitation97.pdf)
-found learning from other birds. The game models attention to the location
-of a find. It does not model learned techniques, family ties or dominance.
+for itself. In [Barbados experiments](https://faculty.knox.edu/jtemplet/caribgrackle_imitation97.pdf)
+birds learned different ways to open a food box by watching a demonstrator.
+The cove adapts that observation to searching for buried food. A miss
+can lead to a slower sideways push with an open bill. A nearby witness
+may copy a successful push on the same patch for up to 14 seconds.
+The game uses shade as a rough indicator of ground litter. The sweep,
+timing and effect on success are approximations. Family ties and dominance
+are outside this model.
 
 Walk toward a bird while its neighbors watch. A close witness may follow
 a startled departure. Hearing an alarm through foliage can prompt a glance
