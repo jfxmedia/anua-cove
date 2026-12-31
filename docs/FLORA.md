@@ -41,7 +41,7 @@ The 48 additional trees in [tree-sites.js](../src/tree-sites.js) have individual
 | 16 gaps and clearing margins | Trumpet trees carry broad, deeply lobed leaves in groups at the ends of shoots. Long petioles meet the radiating veins inside the blade. Silver-green undersides show when looking up. | [Cecropia peltata](https://en.wikipedia.org/wiki/Cecropia_peltata) |
 | 12 sheltered backshore sites and 8 exposed limestone sites | Sea grapes branch low behind the wash. Round leathery leaves show red veins and a bronze flush on new growth. | [Coccoloba uvifera](https://en.wikipedia.org/wiki/Coccoloba_uvifera) |
 
-The [tree generator](../src/ridge-trees.js) samples the rendered terrain triangles under the stem and its lateral roots. The new stems share the mottled fig bark material. Colour, relief and transmission of the new foliage are original procedural drawings. The four texture panels share a single material. The upper panels contain trumpet tree and sea grape leaves, the lower panels two stages of gumbo limbo growth. Mirrored variants keep the attachment fixed while the edges twist in the breeze.
+The [tree generator](../src/ridge-trees.js) samples the rendered terrain triangles under the stem and its lateral roots. The new stems share the mottled fig bark material. Procedural drawings supply the leaf shapes, and scan detail follows the existing UVs. The four texture panels share a single material. The upper panels contain trumpet tree and sea grape leaves, the lower panels two stages of gumbo limbo growth. Mirrored variants keep the attachment fixed while the edges twist in the breeze.
 
 ## Editing plants
 
@@ -50,7 +50,7 @@ The [tree generator](../src/ridge-trees.js) samples the rendered terrain triangl
 - `tools/leaf-plate.mjs` pairs opacity with normal and transmission data. Texture V increases toward the tip. On the coconut plate, the first two 3/8-width panels are complete fronds. The next two 1/16 panels are single pinnae. The last eighth wraps ribs, fruit and leaf bases. Never interpolate a triangle across panels.
 - In `src/surfaces.js` the same vertex motion drives the view and the moving shadow pass. Thin leaves admit light from the opposite hemisphere. In `src/light-field.js` unmatched fine silhouettes can reuse the air along neighbouring rays. Contact shadows and occlusion still require a depth match.
 
-Regenerate the authored maps with Node and the locked dependencies.
+The following commands regenerate the base drawings. Run them in a scratch checkout. They overwrite the corresponding finished materials.
 
 ```sh
 node tools/palm-maps.mjs
@@ -60,9 +60,34 @@ node tools/ridge-leaves.mjs
 node tools/leaf-materials.mjs
 ```
 
-The last command alone rebuilds all 14 shipping normal maps from the checked-in colours and `tools/leaf-sources/`. Always run it after editing a source plate or converting a new scan. The inputs are the original artwork and redistributable scans listed in [credits](../public/credits.txt). For future replacements, confirm permission to redistribute the editable inputs in a public repository and match the existing UVs, opacity and species.
+## Megascans
 
-Red and green store the tangent normal. The shader reconstructs its third component. Blue stores estimated perceptual roughness and alpha stores transmission. Four scan masks are inferred from colour and relief. The other ten retain their authored masks. The [leaf surface measurements](https://link.springer.com/article/10.1186/s13007-023-01004-2) motivate different responses for wax, hairs and ageing tissue. The specific roughness values are artistic choices. Check the shadowed back of a leaf as well as the sunlit face when adjusting highlights.
+The game loads the prepared assets offline. The [source list](../tools/megascans/scans.json) identifies 30 Quixel Megascans sets by Fab listing ID, archive name and SHA-256. [Credits](../public/credits.txt) link to the listings. Use the named texture set or FBX ZIP for each one. Only the high-detail material plates within those archives feed the bake. Models, billboard textures and source archives stay out of the build.
+
+| Island material | Registered scan detail |
+| --- | --- |
+| Coconut, smaller palms and Pachira | Palm Leaves, Tropical Palm and Banana-Leaf Fig follow individual leaflets. The generators record the visible leaflet at overlaps, including bends and snapped tips. Fruit, stems and husks keep their own surfaces. |
+| Ramón and exposed ridges | Weeping Fig, Rubber Fig, Swiss Cheese Plant and Banana-Leaf Fig supply surface detail on the existing tree species. |
+| Forest floor, climbers and gaps | Taro, Ginger Lily, Arrowhead Plant, Swiss Cheese Plant, Indian Shot, Fern, Bird of Paradise and Jungle Vines. The red spathes and the banana sheath retain their original colour. |
+| Banana, sedge, meadow and leaf litter | Banana Leaves, Marram Grass and Dry Leaf Litter. Solid sedges sample the interior of two grass blades so cutout edges cannot puncture the geometry. |
+| Trunks | Palm, kapok and banyan bark. Large mapped trees retain their original fork UVs and use the kapok detail layer. |
+| Beach, interior and trail | Three distinct coral sands, Forest Path, Soil Clay, Mossy Forest Floor, Soil With Leaf Litter, Forest Floor, Soil Mud and Dry Fallen Leaves. The shader applies wetting at runtime. |
+| Exposed stone | Rough Rock contributes fine relief on the shore and ledges. The five mapped rocks retain their native colour and drainage heights. Four also carry fine dry roughness variation. |
+
+The [foliage bake](../tools/megascans/foliage.py) maps each source blade into local length and width coordinates. It rotates the normal and bump gradient together, preserves the island palette and fits dry roughness to each plant. Source opacity limits sampling to live tissue. The original game alpha stays byte-identical, including the dew masks. The tree, understory and climbing leaf maps pack tangent XY, dry roughness and transmission in RGBA. The shader reconstructs Z. The grass and litter atlas stores transmission in blue and roughness in alpha. Translucency is a scalar modulation of the existing tissue profile, with colour supplied by the lit leaf. The [leaf measurements](https://link.springer.com/article/10.1186/s13007-023-01004-2) inform the treatment of wax, hairs and ageing tissue. Species matches and exposure adjustments are artistic choices.
+
+The [ground bake](../tools/megascans/ground.py) combines displacement and bump, aligns normal handedness to measured height gradients and restores the local palette. Colour alpha stores roughness and normal alpha stores height. The four strata panels keep separate 16-pixel gutters. Moisture remains dynamic. [Measurements on beach sand](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0112151) describe the change in visible reflectance with wetting.
+
+Use a checkout with the original atlas commit `30c94d3` available in Git, the locked Node dependencies, Python 3.11 and KTX-Software 4.4.2 (`toktx` and `ktx` on PATH). Download the ZIPs into the ignored `originals/megascans/` directory, retaining their filenames. The bake reads the original plates from Git to avoid compounding WebP compression. If you edit base artwork, review UVs and update the pinned source in `bake.py` to the new base commit.
+
+```sh
+python3.11 -m venv .build/scans
+.build/scans/bin/pip install -r tools/megascans/requirements.txt
+.build/scans/bin/python tools/megascans/bake.py originals/megascans
+node tools/pack-foliage.mjs
+```
+
+Append material names such as `frond pachira` or `sand` to the Python command for a partial bake. Repack ASTC after changing coconut or Pachira. Use `node --test tests/megascans.test.mjs tests/relief.test.mjs tests/leaf-materials.test.mjs tests/foliage-textures.test.mjs` to check the outputs.
 
 After changes to shape, position or opacity, rebuild **both** sky fields using [the island commands](ISLAND.md) and the [local shelter field](CANOPY.md#rebuilding-the-assets). The light fields are baked offline using Embree. Chrome needs no native installation.
 
@@ -70,7 +95,7 @@ After changes to shape, position or opacity, rebuild **both** sky fields using [
 
 ```sh
 npm run check
-npm run check:webgl
+npm run check:webgpu
 W=784 H=474 VIEWS=lee,broad,path,return,walk,crown,strand,strandPalm,parlor,climber,garden,into,flower,bank,arum,cards,fern,sedge,air,grove,cove,east,dawn,dusk,moon node tools/island-check.mjs captures/foliage
 ```
 

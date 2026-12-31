@@ -83,6 +83,7 @@ function feather(map, center, height, width, variant, small) {
             sign * fold * dy,
             -fold,
             0.91 - 0.31 * edge - 0.44 * m - 0.48 * fade - 0.17 * bleach,
+            -sign * u, a, sign, dy,
           )
         }
       }
@@ -164,6 +165,7 @@ for (let j = 0; j < 2048; j++)
         0.33 * Math.tanh(35 * x) + 0.061 * fibers + 0.074 * n,
         0.035 * n,
         0.86 - 0.51 * mid - 0.4 * aging,
+        x, t, 0, 1,
       )
   }
 await crown.save('frond')

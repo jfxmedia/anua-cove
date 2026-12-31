@@ -1,0 +1,182 @@
+{
+  "arrow": {
+    "uid": "8456d717-3c4e-4398-8bb4-95d47dcce345",
+    "title": "Arrowhead Plant",
+    "zip": "arrowhead_plant_sjsmd_mid.zip",
+    "sha256": "bdd2ba255edf25e43b1822cede16a9648291bd6e9c694da1ae6e19f7e8ae119d"
+  },
+  "banana": {
+    "uid": "b3a3aa58-0e76-4833-b685-7218638a8f51",
+    "title": "Banana Leaves",
+    "zip": "banana_leaves_pgfhf2_2k.zip",
+    "sha256": "c74137cf9d42c501ac03e202bdeadd28822c31746380c1f79a2825b5280653cc"
+  },
+  "banyan": {
+    "uid": "7f005254-8cd3-4194-b5ae-dada270235b3",
+    "title": "Banyan Bark",
+    "zip": "banyan_bark_tfhjaeju_2k.zip",
+    "sha256": "4606515aad38da30903d14f6872845d7c7b452cf5be98c3e0c80bf890d3f4726"
+  },
+  "bark": {
+    "uid": "c71b13b4-b2f7-4b3b-a4fd-18001caeb8e1",
+    "title": "Palm Bark",
+    "zip": "palm_bark_th5kbavk_2k.zip",
+    "sha256": "1d9c7c7c72b8bbfb3bc935a0728e7b57ffed293cd16fff2a5cea0d1c94823077"
+  },
+  "bird": {
+    "uid": "0b8e2a41-8e4d-447e-989a-68ddc08256a6",
+    "title": "Bird of Paradise",
+    "zip": "bird_of_paradise_wfypeifha_mid.zip",
+    "sha256": "da0712c86a68a69435de185199274b18543d3737351d444f4edcbe477e3f4f7c"
+  },
+  "canna": {
+    "uid": "7ea626f0-b959-469b-8745-2a12429cc0a9",
+    "title": "Indian Shot",
+    "zip": "indian_shot_sdpdkjh2_2k.zip",
+    "sha256": "2a76e92c3afbb04de703ae8e611d7fe10e284cdb5fb76245353113b7c5616cc8"
+  },
+  "clay": {
+    "uid": "7e4c10dc-6995-4ef7-9afc-4a9b0e7197c8",
+    "title": "Soil Clay",
+    "zip": "soil_clay_pedhn0_2k.zip",
+    "sha256": "90453feabfebd5ae81050066a01a4f75bd3dc9ea43037f18bae472979a5e61ae"
+  },
+  "duff": {
+    "uid": "0423d1d6-f3ec-4da4-962c-c22416a7edb6",
+    "title": "Soil With Leaf Litter",
+    "zip": "soil_with_leaf_litter_tjzocdto_2k.zip",
+    "sha256": "7035e15e1978ba2c4e45ed35a7835f57d90f8ad9e9e157b6e1a777f2343288ca"
+  },
+  "dune": {
+    "uid": "4043122a-9799-4bce-a0a3-546df1b05802",
+    "title": "Coral Beach Sand",
+    "zip": "coral_beach_sand_xdgfegx_2k.zip",
+    "sha256": "ac6a5762cc6f1772a3c3e0896b265a2da84becc36673c22c72babc932be207fb"
+  },
+  "fallen": {
+    "uid": "b7469d4a-5e43-4ac3-8c7c-a653cd32188b",
+    "title": "Dry Leaf Litter",
+    "zip": "dry_leaf_litter_pcjne2_2k.zip",
+    "sha256": "d178dc49b968dc0668660a15b1cc5b9f3ff92250ff2ef1879461f8c70c3c3c83"
+  },
+  "fern": {
+    "uid": "edc17ea3-2f18-41e7-85a1-e97a9f1097f3",
+    "title": "Fern",
+    "zip": "fern_sbsly_mid.zip",
+    "sha256": "d42954b5dce8caaae7b4402dd0332a86879abd673de69cf3a1b919d18f796872"
+  },
+  "forest": {
+    "uid": "cf0e09ac-8e22-42d9-89d2-a991b8cadc0f",
+    "title": "Dry Fallen Leaves",
+    "zip": "dry_fallen_leaves_vetladiaw_2k.zip",
+    "sha256": "e3b935f728797ffc4921568b61420e4b9480e478c60a3c8c2c713af3b5be77ac"
+  },
+  "ginger": {
+    "uid": "4fe8dcca-e9db-4fde-bd4e-575e613d7f4f",
+    "title": "Ginger Lily",
+    "zip": "ginger_lily_ud5fffgja_mid.zip",
+    "sha256": "783a18cd1e90c6023289b03d7fca3bf09d65841abc961544cdc5497410a0e68b"
+  },
+  "grass": {
+    "uid": "963ec97c-0674-422f-b003-a9b4f30c6319",
+    "title": "Marram Grass",
+    "zip": "marram_grass_ujbifdsja_mid.zip",
+    "sha256": "1db5f4f13534be60a9caddc80af0f148aad15183a49b21ab73e54ef2e79fac73"
+  },
+  "kapok": {
+    "uid": "b7fb59b0-9013-41e6-aca4-85aa3c622ff8",
+    "title": "Kapok Bark",
+    "zip": "kapok_bark_thzleddu_2k.zip",
+    "sha256": "f5d1105fb2e3ca5fe23e7e186da5064680bcd10fcabf6cc1aae4af6e613d9980"
+  },
+  "moss": {
+    "uid": "31b154e8-dea5-49c8-9b29-6362fe1a4a8d",
+    "title": "Mossy Forest Floor",
+    "zip": "mossy_forest_floor_vfylbge_2k.zip",
+    "sha256": "510641fdf99661680972e233f048a9b446d15d93b4cc88b303e37868aa689acb"
+  },
+  "mud": {
+    "uid": "01a37c9a-d12d-4ec4-8add-2a2c244efabd",
+    "title": "Soil Mud",
+    "zip": "soil_mud_sgekddoa_2k.zip",
+    "sha256": "56eb71e26ef0edec3e807551b8ff6dbf52208cb43f4534b433581c2e5e2e4090"
+  },
+  "narrow": {
+    "uid": "80bfd083-9d65-42b3-a816-4bb209da068d",
+    "title": "Banana - Leaf Fig",
+    "zip": "banana___leaf_fig_pevkn2_2k.zip",
+    "sha256": "d51b8a635f6e1a1460c6d69f650c95406359c570debc43aff7e88b7db3e1d36b"
+  },
+  "palm": {
+    "uid": "0201e635-74ea-4fa1-af08-1700e811ec67",
+    "title": "Palm Leaves",
+    "zip": "palm_leaves_sdjbtvh2_4k.zip",
+    "sha256": "4d58458f0a0557b6ffc2ba42e1e5895f00059bb94aa8ad8f961d0c34938cbbe0"
+  },
+  "path": {
+    "uid": "6614ed94-d322-48eb-aa7c-658c2d7db47e",
+    "title": "Forest Path",
+    "zip": "forest_path_ugsnfawlw_2k.zip",
+    "sha256": "5f5d24f96a0b2b7c2962e5114f4cd36bbbe052b8776126bcddbb6f052f1a4d97"
+  },
+  "rock": {
+    "uid": "2915a771-db40-4140-a7b3-ecff8ea3d9e1",
+    "title": "Rough Rock",
+    "zip": "rough_rock_xbkgbjq_2k.zip",
+    "sha256": "dcbfcc62ecea39f6038abe64ea30a85e28629c95d0bd280ee44d5296ae58c2c1"
+  },
+  "rubber": {
+    "uid": "45bdd315-f523-4c74-9719-ba84efe603aa",
+    "title": "Rubber Fig Leaves",
+    "zip": "rubber_fig_leaves_seoicggg2_2k.zip",
+    "sha256": "1e1493a1d391cf9ab5987a4a300d9499aa1f2800a8e29de92fc39ca703977f3b"
+  },
+  "sand": {
+    "uid": "4d2eeaef-8b06-4bc3-af4c-f8944a398b79",
+    "title": "Coral Beach Sand",
+    "zip": "coral_beach_sand_tgzleibcw_2k.zip",
+    "sha256": "e3893a6b8cdc384c46e9638ec839e978c0ff2e1379e8ff63f518044ab62b37d0"
+  },
+  "shell": {
+    "uid": "280571b5-d231-4bb9-b660-b3d8f655da0f",
+    "title": "Coral Beach Sand",
+    "zip": "coral_beach_sand_xdggaj1_2k.zip",
+    "sha256": "cf7b5fad7c322ee73bd8acf21924706339673d06107bdcc883fcc4e831553aad"
+  },
+  "swiss": {
+    "uid": "4e20ca34-d514-4ba0-a841-fda057458274",
+    "title": "Swiss Cheese Plant",
+    "zip": "swiss_cheese_plant_ojll32_2k.zip",
+    "sha256": "b1703c6b0faaefc318ce2a9e2a7490032c05859dd7e1f2a9019d4a1c2384cc98"
+  },
+  "taro": {
+    "uid": "77c77f1b-b3ee-4682-9579-91237914d15b",
+    "title": "Taro",
+    "zip": "taro_sjli7_mid.zip",
+    "sha256": "07218c395cffd7c7dbcf3a1ccb7d43af71d106a938e967127113624a6297343a"
+  },
+  "tropical": {
+    "uid": "a14792bb-cc06-4bfc-b657-ea85cca903d7",
+    "title": "Tropical Palm",
+    "zip": "tropical_palm_rkqjj_mid.zip",
+    "sha256": "62e79a0b06acc77cbca2ac3b202ea5f6ffc4bb3b645771a0fd3ad914eb06d2f7"
+  },
+  "vines": {
+    "uid": "2805ba97-9f56-4ff7-8d44-5b5e6874aa2e",
+    "title": "Jungle Vines",
+    "zip": "jungle_vines_sfhcbfwh2_2k.zip",
+    "sha256": "47aa54a66279eb246e56b98b3a3ebeb79e5ffa29669261e80c6e3c45b4dfa2f8"
+  },
+  "weeping": {
+    "uid": "441f1dfc-4ae1-4003-a024-f12dcc30d6e0",
+    "title": "Weeping Fig",
+    "zip": "weeping_fig_pbxka2_2k.zip",
+    "sha256": "4d9ccff87a371a4cc0ab8fe52d552ae40ae9f5ab7e22cecee3caa79d43613983"
+  },
+  "wetleaf": {
+    "uid": "3463d6dc-43fb-4bb2-9d54-9590cf23257e",
+    "title": "Forest Floor",
+    "zip": "forest_floor_wgyhdgy_2k.zip",
+    "sha256": "8649af1af20161e8eb4ec1fd3be7b0d94b48e7c20e8e38de35218f21d226c6b7"
+  }
+}

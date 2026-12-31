@@ -268,9 +268,11 @@ Wildlife, weather beyond time-dependent humidity and streaming are deferred. A f
 
 To prepare the game copy, export the Y-up hull and both oars without the loose gear, bake occlusion into vertex colour and run `gltfpack -noq -si 0.13 -se 0.002`. Combine the primitives, multiply vertex colours by the linear material tints and remap the five UV charts into a 2560-square atlas. Pack colour and tangent X/Y plus roughness as separate WebP files at qualities 86 and 82. The running line uses the cordage patch in the same atlas. The processed GLB and maps are in public/assets.
 
-[Credits and licenses](public/credits.txt) list the CC0 scans, materials, sky and derived work. All processed assets are included. See [the traveler and shadow guide](docs/TRAVELER.md) for the character build and animation. For an optional scenery rebuild, the manifest lists upstream URLs and SHA-256 checksums. The full upstream downloads are omitted. The first command needs network access. The remaining commands replace the processed maps and geometry in this project.
+[Credits and licenses](public/credits.txt) list the Quixel Megascans sets, CC0 scans, materials, sky and derived work. All processed assets are included. See [the traveler and shadow guide](docs/TRAVELER.md) for the character build and animation. For an optional scenery rebuild, the manifest lists upstream URLs and SHA-256 checksums. The full upstream downloads are omitted. The first command needs network access. The remaining commands replace the processed maps and geometry in this project.
 
-Only offline material authoring needs the pinned Python environment. Create it from the repository root before the full bake:
+The [Megascans pass](docs/FLORA.md#megascans) supplies the shipping foliage, bark, mineral and ground maps. The commands below overwrite them with the base materials before the final scan bake. For a full rebuild, first prepare the separate scan environment, source archives and KTX tools linked there. Ordinary builds use the prepared assets directly.
+
+Only offline ripple authoring needs the following Python environment. Create it from the repository root before the full bake.
 
 ```sh
 python3 -m venv .venv-ripples
@@ -286,6 +288,8 @@ COVE_RIPPLE_PYTHON=.venv-ripples/bin/python node tools/materials.mjs
 node tools/wave-field.mjs
 node tools/relief.mjs
 node tools/rock-drainage.mjs
+.build/scans/bin/python tools/megascans/bake.py originals/megascans
+node tools/pack-foliage.mjs
 npm run build
 node tools/standalone.mjs
 ```

@@ -1,6 +1,8 @@
 // Albedo + opacity and tangent-space normal + light transmission
 // share identical coverage in the plant atlas generators.
 import sharp from 'sharp'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { sourceMap } from './leaf-materials.mjs'
 import { clamp } from '../src/coast.js'
 const { hypot, round } = Math
@@ -13,9 +15,19 @@ export function plate(side) {
     norm[i + 3] = 142
   }
   // Gradient normal is in the image frame. The shader inverts Y on upload.
-  function ink(x, y, alpha, r, g, b, nx, ny, through) {
+  // During scan registration record the winning leaflet at overlaps. Store
+  // transverse and longitudinal coordinates and its direction in image space.
+  const dir = process.env.COVE_LEAF_FRAME_DIR
+  const frame = dir && new Float32Array(color.length)
+  function ink(x, y, alpha, r, g, b, nx, ny, through, u, v, dx = 0, dy = 0) {
     const i = (y * side + x) * 4
     if (alpha < 0.01 || (alpha < 0.94 && alpha * 255 < color[i + 3])) return
+    if (frame) {
+      frame[i] = u ?? 0
+      frame[i + 1] = v ?? 0
+      frame[i + 2] = dx
+      frame[i + 3] = dy
+    }
     color[i] = r
     color[i + 1] = g
     color[i + 2] = b
@@ -27,6 +39,7 @@ export function plate(side) {
     norm[i + 3] = 64 + 10 * round(18 * clamp(through))
   }
   async function save(name) {
+    if (dir) return writeFile(join(dir, name + '.f32'), frame)
     for (const [suffix, pixels] of [
       ['', color],
       ['-n', norm],

@@ -13,7 +13,7 @@ The filter uses the current frame only. It is an original WebGL 2 implementation
 ## Light under the canopy
 
 - Plant surfaces use the measured direction and size of nearby sky openings. Wax reflects less sky under dense foliage. The sun can light the far side of thin tissue only when the geometric leaf faces away from it. The moving shadow projection gates both reflected and transmitted sunlight. Its outer edge fades to an estimate from the canopy overhead in the jungle.
-- All 14 [leaf normal maps](FLORA.md#editing-plants) carry a transmission mask in alpha. Ribs, veins, dry patches and thick tissues pass less light. The colour map still controls cutout edges. The material uses the normal lookup it already performs. The [GPU Gems vegetation chapter](https://developer.nvidia.com/gpugems/gpugems3/part-iii-rendering/chapter-16-vegetation-procedural-animation-and-shading-crysis) covers backlighting in real-time foliage.
+- All 14 [leaf normal maps](FLORA.md#editing-plants) carry a transmission mask in alpha. The grass and litter atlas packs transmission in blue and roughness in alpha. Ribs, veins, dry patches and thick tissues pass less light. The colour map still controls cutout edges. The material uses the normal lookup it already performs. The [GPU Gems vegetation chapter](https://developer.nvidia.com/gpugems/gpugems3/part-iii-rendering/chapter-16-vegetation-procedural-animation-and-shading-crysis) covers backlighting in real-time foliage.
 - An offline bake samples 256 × 192 × 24 points at 25 cm spacing. Each above-ground sample traces 48 short directions against alpha-tested plants and solid surfaces. Nearby blockers carry more weight within 86 cm. At runtime a single-channel 3D texture adds 1.125 MiB of probe data. Only foliage vertices inside the field sample it. Existing coarse occlusion counts toward the result. The field describes resting plants. Screen-space contact shading and live shadows follow motion.
 - Thicker pockets of humid air catch light passing through gaps. The effect uses the existing shadow samples. The camera adjusts more slowly when entering shade, limits daytime brightening and retains the extra adaptation range at night.
 
@@ -25,7 +25,7 @@ In third person the traveler's position controls foliage distance and trail cell
 
 ## Rebuilding the assets
 
-The prepared versions ship with the game. To regenerate the original maps, use the repository Node version and dependencies. Rebuilding the shelter field also requires a C++17 compiler with OpenMP and Intel Embree 4 development files. Use a fresh scratch directory.
+The prepared versions ship with the game. For the shipping material bake, see [Megascans](FLORA.md#megascans). To regenerate the original base plates in a scratch checkout, use the repository Node version and dependencies. Rebuilding the shelter field also requires a C++17 compiler with OpenMP and Intel Embree 4 development files. Use a fresh scratch directory.
 
 ```sh
 node tools/blades.mjs

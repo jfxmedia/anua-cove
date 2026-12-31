@@ -77,6 +77,7 @@ for (let panel = 0; panel < 4; panel++) {
           n * ay + ax * along,
           ay * along - n * ax,
           0.69 + 0.11 * u - 0.52 * vein - 0.16 * aged,
+          v / w, u, ax, ay,
         )
       }
   }

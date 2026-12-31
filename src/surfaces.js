@@ -522,7 +522,15 @@ ${groundShader}
   #endif
   spec=.004;
  #else
-  #if defined(GRASS) || defined(STALK)
+  #if defined(GRASS) && defined(NORMAL_MAP)
+   // Sedges have an actual tapered silhouette. Keep it even at coarse
+   // mips by using a central strip of the matching green or dry grass.
+   float dryBlade=step(tint.g,tint.r);
+   vec2 grassUV=(vec2(.40,2.10)+vec2(.20,.80)*coord+vec2(6.*dryBlade,0.))/vec2(8.,3.);
+   vec4 tex=texture2D(albedo,grassUV);
+   float gain=clamp(tex.g/mix(.69,.50,dryBlade),.75,1.17);
+   tex=vec4(vec3(gain),1.);
+  #elif defined(GRASS) || defined(STALK)
    vec4 tex=vec4(1.);
   #else
    #ifdef TILED_BARK
@@ -639,12 +647,14 @@ ${groundShader}
     float slow=step(.999,leafDrift.z)*(1.-smoothstep(.04,1.,dot(leafDrift.xy,leafDrift.xy)));
     float veins=mix(1.,pigmentWidth(),.25*slow*smoothstep(.72,.96,tex.a));
     vec4 sampleN=textureGrad(normalTex,coord,leafDx*veins,leafDy*veins);
+   #elif defined(GRASS)
+    vec4 sampleN=texture2D(normalTex,grassUV);
    #elif !defined(TILED_BARK)
     vec4 sampleN=texture2D(normalTex,coord);
    #endif
    vec3 bump=sampleN.rgb*2.-1.;
-   #if defined(LEAF_MASK) || defined(MARISOL)
-    // Packed tangent X/Y leaves blue for perceptual roughness. Account
+   #if defined(LEAF_MASK) || defined(MARISOL) || defined(SWARD) || defined(GRASS)
+    // Packed XY frees blue for roughness or grass transmission. Account
     // for small overflows at grazing normals after WebP decoding.
     bump.z=sqrt(max(.01,1.-dot(bump.xy,bump.xy)));
    #endif
@@ -1018,6 +1028,10 @@ ${groundShader}
     tissue=.86-.37*keel;
     ao=.54+.46*coord.y;
     rough=.52+.12*keel-.095*dew*(1.-smoothstep(.82,.999,coord.y));
+    #ifdef NORMAL_MAP
+     tissue*=clamp(sampleN.b*1.5,.55,1.23);
+     rough+=.72*(sampleN.a-.50);
+    #endif
     spec=.021;
    #elif defined(STALK)
     // Longitudinal stem fibres. Fade ribbing at distance and leave the
@@ -1041,7 +1055,11 @@ ${groundShader}
    #elif defined(SWARD)
     float tip=fract(3.*coord.y);
     ao=.60+.38*smoothstep(.03,.87,tip);
-    tissue=.76-.31*step(.75,coord.x);
+    // The last two columns contain dry blades. Retain their lower
+    // transmission while picking up the measured variation along each blade.
+    #ifdef NORMAL_MAP
+     tissue=1.20*sat((sampleN.b*255.-64.)/180.)*(1.-.41*step(.75,coord.x));
+    #endif
    #elif defined(COMPOUND)
     ao=.73+.25*fract(2.*coord.y);
    #endif
@@ -1215,7 +1233,8 @@ export function makeSurface(u, textures, id, flags = []) {
   if (asset) flags = [...flags, 'RUNOFF']
   // Project the island's reef scan on the outcrop without the runoff atlas
   // authored for that particular boulder's UVs and drainage outlets.
-  const textureId = flags.includes('TUFA') || flags.includes('CLIFF') ? 'reef' : asset?.material || id
+  const textureId = flags.includes('TUFA') || flags.includes('CLIFF') ? 'reef'
+    : id === 'grass' ? 'sward' : asset?.material || id
   const use = Object.fromEntries(flags.map((f) => [f, 1]))
   if (u.mobileMaterial?.value ?? !u.multisample.value) use.MOBILE = 1
   // Stems and petioles use their own fibre pattern instead of the leaf atlas.
@@ -1240,12 +1259,12 @@ export function makeSurface(u, textures, id, flags = []) {
     ].includes(textureId)
   )
     use.LEAF_MASK = 1
-  if (textureId === 'selva') use.SELVA = 1
+  if (textureId === 'selva' || textureId === 'ficus') use.SELVA = 1
   if (textureId === 'ridge') use.RIDGE_LEAF = 1
   if (textureId === 'pachira-wood') use.PACHIRA_WOOD = 1
-  if (use.SELVA || use.BARK || textureId === 'ficus') use.TILED_BARK = 1
+  if (use.SELVA || use.BARK) use.TILED_BARK = 1
   if (use.PACHIRA_WOOD || textureId === 'tree') use.SCAN_BARK = 1
-  if (textureId === 'sward') use.SWARD = 1
+  if (id === 'sward') use.SWARD = 1
   if (asset?.arm) use.PACKED_ARM = 1
   if (id === 'pebble') use.PEBBLE = 1
   if (use.FLEX || use.SOFT || use.ROOTS || use.MOSS || (use.BARK && !use.COCONUT)) use.RANGE_FADE = 1

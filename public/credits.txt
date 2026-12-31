@@ -483,9 +483,42 @@ ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
 POSSIBILITY OF SUCH DAMAGE.
 
 SPDX-License-Identifier: BSD-3-Clause
-Foliage material processing | Anua Cove
-Fourteen leaf atlases reuse the credited CC0 scans and original plant artwork
-above. tools/leaf-materials.mjs derives fine vein relief and estimates cuticle
-roughness. It retains authored transmission and estimates transmission on
-the arum, fern, calathea and bloom scans. Dryness and moisture responses
-are artistic estimates. No Megascans source files are included.
+
+Island surface materials | Quixel Megascans via Fab | Fab Standard License
+https://www.fab.com/eula
+Plant pigments, tangent normals, bump detail, roughness and translucency
+adapted to Anua's original and CC0 plant charts. Ground, bark and mineral
+detail adapted for the island's layer scales, wet surfaces and lighting.
+The original masks control silhouettes, droplets, wind and contact.
+Source IDs and preparation steps are in tools/megascans and docs/FLORA.md.
+
+Arrowhead Plant | https://www.fab.com/listings/8456d717-3c4e-4398-8bb4-95d47dcce345
+Banana - Leaf Fig | https://www.fab.com/listings/80bfd083-9d65-42b3-a816-4bb209da068d
+Banana Leaves | https://www.fab.com/listings/b3a3aa58-0e76-4833-b685-7218638a8f51
+Banyan Bark | https://www.fab.com/listings/7f005254-8cd3-4194-b5ae-dada270235b3
+Bird of Paradise | https://www.fab.com/listings/0b8e2a41-8e4d-447e-989a-68ddc08256a6
+Coral Beach Sand | https://www.fab.com/listings/4043122a-9799-4bce-a0a3-546df1b05802
+Coral Beach Sand | https://www.fab.com/listings/4d2eeaef-8b06-4bc3-af4c-f8944a398b79
+Coral Beach Sand | https://www.fab.com/listings/280571b5-d231-4bb9-b660-b3d8f655da0f
+Dry Fallen Leaves | https://www.fab.com/listings/cf0e09ac-8e22-42d9-89d2-a991b8cadc0f
+Dry Leaf Litter | https://www.fab.com/listings/b7469d4a-5e43-4ac3-8c7c-a653cd32188b
+Fern | https://www.fab.com/listings/edc17ea3-2f18-41e7-85a1-e97a9f1097f3
+Forest Floor | https://www.fab.com/listings/3463d6dc-43fb-4bb2-9d54-9590cf23257e
+Forest Path | https://www.fab.com/listings/6614ed94-d322-48eb-aa7c-658c2d7db47e
+Ginger Lily | https://www.fab.com/listings/4fe8dcca-e9db-4fde-bd4e-575e613d7f4f
+Indian Shot | https://www.fab.com/listings/7ea626f0-b959-469b-8745-2a12429cc0a9
+Jungle Vines | https://www.fab.com/listings/2805ba97-9f56-4ff7-8d44-5b5e6874aa2e
+Kapok Bark | https://www.fab.com/listings/b7fb59b0-9013-41e6-aca4-85aa3c622ff8
+Marram Grass | https://www.fab.com/listings/963ec97c-0674-422f-b003-a9b4f30c6319
+Mossy Forest Floor | https://www.fab.com/listings/31b154e8-dea5-49c8-9b29-6362fe1a4a8d
+Palm Bark | https://www.fab.com/listings/c71b13b4-b2f7-4b3b-a4fd-18001caeb8e1
+Palm Leaves | https://www.fab.com/listings/0201e635-74ea-4fa1-af08-1700e811ec67
+Rough Rock | https://www.fab.com/listings/2915a771-db40-4140-a7b3-ecff8ea3d9e1
+Rubber Fig Leaves | https://www.fab.com/listings/45bdd315-f523-4c74-9719-ba84efe603aa
+Soil Clay | https://www.fab.com/listings/7e4c10dc-6995-4ef7-9afc-4a9b0e7197c8
+Soil Mud | https://www.fab.com/listings/01a37c9a-d12d-4ec4-8add-2a2c244efabd
+Soil With Leaf Litter | https://www.fab.com/listings/0423d1d6-f3ec-4da4-962c-c22416a7edb6
+Swiss Cheese Plant | https://www.fab.com/listings/4e20ca34-d514-4ba0-a841-fda057458274
+Taro | https://www.fab.com/listings/77c77f1b-b3ee-4682-9579-91237914d15b
+Tropical Palm | https://www.fab.com/listings/a14792bb-cc06-4bfc-b657-ea85cca903d7
+Weeping Fig | https://www.fab.com/listings/441f1dfc-4ae1-4003-a024-f12dcc30d6e0
