@@ -268,22 +268,28 @@ try {
   await capture('beach')
   await page.evaluate(() => anua.frame(-1.06, -5.6, Math.PI + 0.24, 0.13, 4, 9.7))
   await capture('turn')
-  // Exercise the creek materials in view, including a moving fish batch
-  // during the first strike. Keep the seven optional preview poses intact.
+  // Follow a real hunt. The opening no longer places a kingfisher
+  // on the closest fork or guarantees a strike on a particular frame.
   const hunt = await page.evaluate(async () => {
     const { view, player, renderer } = anua
     const river = view.riverBirds
     river.reset()
-    const frame = t => anua.frame(5.12, 6.67, 3.055, -0.296, t, 8.5)
-    frame(2.22)
-    for (let i = 1; i < 94; i++) river.step(2.22 + i / 30, player, 8.5)
-    frame(2.22 + 94 / 30)
+    anua.frame(5.12, 6.67, 3.055, -0.296, 2.22, 8.5)
+    const king = river.birds[0]
+    const start = Math.hypot(king.x - player.x, king.z - player.z)
+    let t = 2.22
+    for (let i = 1; i <= 600 && !king.events.hits; i++) {
+      t = 2.22 + i / 10
+      river.step(t, player, 8.5)
+    }
+    anua.frame(king.x, king.z - 3, Math.PI, -0.42, t, 8.5)
     await renderer.settle()
-    return [river.birds.length, river.fish.length, river.birds[0].events.hits, !!river.splash]
+    return [river.birds.length, river.fish.length, start > 5, king.events.moves > 0,
+      king.events.hits, !!river.splash]
   })
-  assert.deepEqual(hunt, [3, 15, 1, true])
+  assert.deepEqual(hunt, [3, 15, true, true, 1, true])
   assert.deepEqual(errors, [])
-  console.log('Creek hunt reached the water')
+  console.log('Creek hunt reached the water after a change of perch')
   await page.keyboard.press('v')
   await page.keyboard.down('w')
   const moved = await page.evaluate(() => {

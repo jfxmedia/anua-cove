@@ -11,6 +11,14 @@ export const highBeach = sandBounds.south + sandBounds.span + 0.5
 const left = -4.8, right = 0.2, skim = 0.004
 const lead = 0.4
 
+// Dry upper sand behind the reef and beyond the tor. The main sand
+// grid only describes the feeding beach. At a roost check actual depth
+// via swash.level, never the lip extrapolated from the grid boundary.
+const roosts = [
+  { left: -11.8, right: -8.65, front: 0.45, back: 1.6 },
+  { left: 9.1, right: 11.9, front: 0.1, back: 1.15 },
+]
+
 export function sanderlingShore(swash) {
   const sand = swash.sand
   const w = sand?.w ?? 0
@@ -132,5 +140,5 @@ export function sanderlingShore(swash) {
     return out
   }
 
-  return { left, right, reset, update, sample }
+  return { left, right, roosts, reset, update, sample }
 }

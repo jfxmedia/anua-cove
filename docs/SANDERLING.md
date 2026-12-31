@@ -3,7 +3,10 @@
 Open [the feeding beach](/?start=sanderlings) and stand still. Watch the
 birds on either side of a breaking wave. One can still peck while the next
 one turns uphill. Approach at walking speed, then stop to let them settle.
-The usual cove start also has all six birds.
+The opening beach can be empty. The same six birds also rest on the
+higher sand behind the western reef or beyond the tor. Wait back from
+the wet strip. A flock can come in low over the rocks and start searching
+again once the strip is clear.
 
 ## What drives the flock
 
@@ -22,9 +25,19 @@ The usual cove start also has all six birds.
   instead of following a fixed peck rate.
 - [California observations](https://www.sciencedirect.com/science/article/abs/pii/S0006320702001374)
   recorded both running and flying responses to people. Here a bird can
-  pause, run or lift off. A neighboring launch can trigger a delayed flight.
-  The approach distances are compressed for a five-metre beach and an
-  eye-level game camera. The trajectories, social delays, prey recovery,
+  pause, run or lift off. The first bird reacts to proximity and closing
+  speed. A direct walk at 1.5 m/s can start a flush at about four metres.
+  More distant flockmates take longer to launch. A wave can also cause a
+  short local flight.
+- [California's species account](https://nrm.dfg.ca.gov/FileHandler.ashx?DocumentID=1765#page=1)
+  describes movements between intertidal feeding areas and elevated roosts.
+  Here the birds leave for resting bouts even on a deserted beach. A human
+  disturbance keeps them away for at least 34 seconds before they consider
+  returning. Occupying the centre can keep them moving between roosts.
+  Flight paths check the height of the rocks. Landings use local water
+  depth, open ground, separation from people and other birds. The approach
+  distances and timing are compressed for the island. The trajectories,
+  social delays, prey recovery,
   sprint speeds and 9 mm probe depth are animation and gameplay choices.
   The starting wingbeat cadence comes from the [10.2 Hz estimate for
   climbing migrants](https://pure.rug.nl/ws/portalfiles/portal/6809448/1997IbisPiersma.pdf#page=4).

@@ -162,7 +162,7 @@ export function createView(
     diagnostic.get('birds'),
   )
   const sanderlings = createSanderlings(world, u, swash, grackle)
-  const riverBirds = createRiverBirds(world, u, perches, swash, grackle.habitat)
+  const riverBirds = createRiverBirds(world, u, perches, swash, grackle.habitat, grackle.birds)
   const shadows = sunShadows(world, u, compact)
   const terrainBlocks = handheld && diagnostic.has('verify') &&
     diagnostic.get('terrainBlocks') === '1' && supportsTileBatches(renderer)

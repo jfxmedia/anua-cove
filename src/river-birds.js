@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { smooth } from './coast.js'
 import { isNight } from './day.js'
+import { riverLedges } from './river-perches.js'
 import { kingfisher } from './kingfisher.js'
 import { kiskadees, kiskadeeInsects } from './kiskadees.js'
 import { creekFish } from './creek-fish.js'
@@ -10,14 +11,11 @@ import { riverBirdModel } from './river-bird-model.js'
 import { poseRiverBird } from './river-bird-pose.js'
 
 const tick = 1 / 60
-export function createRiverBirds(world, u, perches, swash, habitat) {
-  const { hunting, lookouts } = perches
-  for (const p of habitat.perches) {
-    if (p.x > 3 && p.x < 12 && p.z > 5 && p.z < 18 && p.y < 3 && p.y > 0.68)
-      lookouts.push(p)
-  }
-  const king = kingfisher(hunting, habitat)
-  const pair = kiskadees(lookouts, habitat)
+export function createRiverBirds(world, u, perches, swash, habitat, neighbors = []) {
+  const { hunting, lookouts, rocks } = perches
+  const rests = riverLedges(rocks, habitat)
+  const king = kingfisher([...hunting, ...rests], habitat)
+  const pair = kiskadees([...lookouts, ...habitat.perches], habitat)
   const birds = [king.bird, ...pair.birds]
   const school = creekFish(world, u, swash, habitat)
   const body = sanderlingPlumage(u, false, true)
@@ -29,7 +27,7 @@ export function createRiverBirds(world, u, perches, swash, habitat) {
   const scale = new T.Vector3()
   const onSide = new T.Matrix4().makeRotationX(Math.PI * 0.5)
   const hunt = {
-    fish: school.fish, catchFish: school.catchFish,
+    neighbors, pair: pair.birds, startle: null, fish: school.fish, catchFish: school.catchFish,
     level: (x, z, t) => swash.level(x, z, t),
     impact(x, z, t, power, body) {
       river.splash = { x, y: swash.level(x, z, t), z, at: t, power }
@@ -38,7 +36,15 @@ export function createRiverBirds(world, u, perches, swash, habitat) {
     },
   }
   let last = null
+  // Only a heavy landing or a thrown stone startles the birds from
+  // beyond the bank. Their own small splashes never feed back here.
+  function disturb(x, z, power) {
+    school.disturb(x, z, power)
+    if (power >= 1 && last !== null)
+      hunt.startle = { x, z, y: swash.level(x, z, last) }
+  }
   function reset() {
+    hunt.startle = null
     last = null
     river.splash = null
     king.reset()
@@ -74,7 +80,7 @@ export function createRiverBirds(world, u, perches, swash, habitat) {
     }
     if (last !== null && (t < last - 1e-7 || t - last > 1)) reset()
     if (last === null) {
-      king.reset(t, player)
+      king.reset(t)
       last = t - tick
     }
     if (last + tick > t + 1e-7) return
@@ -86,9 +92,10 @@ export function createRiverBirds(world, u, perches, swash, habitat) {
       school.advance(last, player, birds)
       king.step(last, tick, player, day, hunt)
       pair.step(last, tick, player, king.bird, day, hunt)
+      hunt.startle = null
     }
     pose(last)
   }
-  const river = { birds, fish: school.fish, step, reset, splash: null, disturb: school.disturb }
+  const river = { birds, fish: school.fish, step, reset, splash: null, disturb }
   return river
 }

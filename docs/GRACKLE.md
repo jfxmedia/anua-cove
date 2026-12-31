@@ -1,9 +1,8 @@
 # Carib grackles in the western cove
 
-Five residents share the cove. Look for the first male on the rock on the right side of the starting beach,
-about eight metres away. Turn a little right in portrait. Stand still to watch
-or approach from the beach or the lower trail. A direct walk
-usually triggers a flight sooner than passing alongside. Follow the bird's
+Five residents share the cove. The opening beach can look empty. Listen
+at the forest edge and look across the points from a distance. A direct
+walk usually triggers a flight sooner than passing alongside. Follow the bird's
 turn toward a lookout, then watch for a short flight under power followed by
 a rise and dip with folded wings. Fruit, recent feeding, estimated canopy
 cover, wind and the observer change the next choice. A world reset clears
@@ -69,7 +68,9 @@ simulation seconds.
   It retains up to 32 spaced feeding patches. Each landing samples a new
   point in a patch and checks current water and player motion. On entry,
   each bird looks for a dry ledge or patch farther away if a large animal
-  already occupies the feeding area. The introduction gets no return bonus.
+  already occupies the feeding area. Shade and intervening leaves favor
+  a sheltered opening over a nearby exposed ledge. The introduction gets
+  no return bonus.
 - The same scan inspects real frond ribs, grape branches and stone ledges.
   It compares radius, slope, cover and free approach. Bark rings supply the
   curve of leaning palms above head height. Rebuild the catalogue when
@@ -121,12 +122,17 @@ These are readings from the QL markers. The panel letters in the caption
 and habitat labels disagree, and the authors found no significant difference
 between habitats for this species. Use the scale of the observations.
 
-The [risk model](../src/grackle-day.js) uses 7.62 m (25 feet) as the starting
-point for a direct walk on exposed sand. A faster approach and recent escape
-increase that distance. A bird may watch a passerby for a while before
+The [risk model](../src/grackle-day.js) starts near the wary end of that
+range at 9.1 m for a direct walk on exposed sand. Individual boldness shifts
+that distance. A faster approach and a recent escape increase it. A bird may watch a passerby for a while before
 leaving. High perches allow a closer horizontal pass, consistent with
 [measurements in forest birds](https://pmc.ncbi.nlm.nih.gov/articles/PMC6015756/).
 An unseen approach from behind a rock can still surprise it at close range.
+
+A startled bird favors high, shaded perches. It checks whether leaves or
+stems will break the sightline to a visible visitor when it lands. In
+shelter it can wait an extra 8–12 seconds before resuming its usual trips.
+It remains wary for roughly 40 seconds. The timings are game choices.
 
 The bird can steer toward a high palm over an occupied beach. It checks
 the low portion of the route, the projected landing and its next ground
@@ -164,7 +170,7 @@ a stand of nearby palms and looks for separate grips.
 ## Drinking and bathing
 
 Open `?start=grackles` to face the lower bends from the trail. Keep still
-and leave about eight metres of space. The birds choose when to visit.
+and allow at least ten metres of space. The birds choose when to visit.
 The [bank search](../src/grackle-stream.js) checks both sides
 between Z 7.5 and 15.9 m. A candidate needs a dry landing, clear steps
 and a wet cell at the bill. The [spring solver](../src/spring.js) supplies

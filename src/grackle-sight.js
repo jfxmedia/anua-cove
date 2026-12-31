@@ -45,7 +45,7 @@ export function canSee(b, target, t, height = 0.1) {
   return false
 }
 
-function clearLine(h, start, end, t) {
+export function clearLine(h, start, end, t) {
   const n = Math.ceil(distance(start, end) / 0.16)
   for (let i = 1; i < n; i++) {
     const u = i / n

@@ -1,9 +1,27 @@
 # Freshwater birds
 
-Open [the lower fork](/?start=kingfisher). Stay still and watch the low
-branch just above the water. Follow the Green Kingfisher's gaze down to
-the fish. The Great Kiskadees call from higher branches on opposite
-banks. Walk toward the first fork and watch where the birds move.
+[The lower fork](/?start=kingfisher) can be empty. Back downstream and
+wait for a quick flight between bends. A direct approach can end a hunt
+before the bird dives. Look up for the Great Kiskadees and listen for the
+second bird answering from another crown.
+
+## Leaving and returning
+
+[Audubon](https://www.audubon.org/field-guide/bird/green-kingfisher)
+describes a bird often overlooked in low cover that flies fast along
+the water. The kingfisher uses six low grips at three fishing sites and
+resting ledges surveyed on the actual rock meshes beyond the first bend.
+It can abandon a dive, change bends after a miss or take its catch into
+cover. Active fish, recent visits and a remembered disturbance influence
+the next stop. A nearby heavy landing or stone splash can also send it away.
+
+The kiskadees use higher palm and broadleaf supports. They avoid occupied
+grackle perches, relay alarms, and can turn away from an unsafe landing
+in flight. A walker below a tall palm presents less danger than someone
+closing on a low fishing branch. [Tropical flight-distance research](https://www.nature.com/articles/s41467-023-37936-5)
+informed the distinction. The distances and lengths of quiet intervals
+are tuned for the island, with no guaranteed sighting from any start.
+The camera direction never drives the birds' movements.
 
 ## Field references and interpretation
 
@@ -51,4 +69,4 @@ and reject stale reconstruction history.
 
 [Connected tests](../tests/river-birds.test.mjs) exercise catches, misses,
 a cancelled dive, a walking alarm, replay across display rates and a dark
-stream. The WebGPU check visits the lower fork during a hunt.
+stream. The WebGPU check starts at the lower fork, waits for a change of perch and follows the first strike.

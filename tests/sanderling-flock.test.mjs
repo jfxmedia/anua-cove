@@ -125,3 +125,57 @@ test('sleep, returning players and obstructed ground never leave stale or buried
   shore.wet = 5.5
   assert(!flock.advance(95, player) && !flock.active)
 })
+
+function strand() {
+  const shore = beach()
+  shore.roosts = [
+    { left: -11.8, right: -8.65, front: 0.45, back: 1.6 },
+    { left: 9.1, right: 11.9, front: 0.1, back: 1.15 },
+  ]
+  return shore
+}
+
+test('a purposeful approach clears the fan in stages, then a pursuit dislodges the resting flock', () => {
+  const shore = strand(), flock = sanderlingFlock(shore, sand)
+  flock.advance(0, observer)
+  const walker = { x: -2.3, z: 4.1, vz: -1.7 }
+  flock.advance(1 / 60, walker)
+  assert.equal(flock.birds.filter(b => b.arc).length, 1)
+  const first = flock.goal
+  assert(first)
+  for (let i = 1; i <= 300; i++) {
+    flock.advance(i / 10, observer)
+    if (i < 40) continue
+    for (const b of flock.birds) {
+      assert.equal(b.roost, first)
+      assert.equal(b.state, 'rest')
+      assert(b.x >= first.left && b.x <= first.right)
+      assert.equal(b.y, sand.bed(b.x, b.z))
+      assert.equal(b.events.flights, 1)
+      assert.equal(b.events.pecks, 0)
+    }
+  }
+  const intruder = { x: (first.left + first.right) / 2, z: first.back + 1.2 }
+  for (let i = 1; i <= 60; i++) flock.advance(30 + i / 10, intruder)
+  assert(flock.goal && flock.goal !== first)
+  assert(flock.birds.every(b => b.roost === flock.goal && !b.arc))
+})
+
+test('an undisturbed flock also leaves to rest, clears the reef and returns to feeding', () => {
+  const shore = strand()
+  const surface = (x, z) => Math.abs(x + 6.3) < 0.58 || Math.abs(x - 2.5) < 0.58 ? 1.42 : sand.bed(x, z)
+  const flock = sanderlingFlock(shore, { ...sand, surface })
+  let away = 0, feed = 0
+  const visited = new Set()
+  for (let i = 0; i <= 1100; i++) {
+    flock.advance(i / 10, observer)
+    if (flock.birds.every(b => b.roost && !b.arc)) away++
+    for (const b of flock.birds) {
+      if (b.roost) visited.add(b.roost)
+      if (away && b.feed) feed++
+      assert(Number.isFinite(b.yaw) && b.y >= surface(b.x, b.z) - 1e-8)
+    }
+  }
+  assert(away > 200 && feed > 0)
+  assert.equal(visited.size, 2)
+})
