@@ -12,7 +12,21 @@ test('a torn sheet keeps one lateral coordinate and curls only at a stretched fr
   assert.match(shader, /vec3 across=vec3\(0\.,0\.,1\.\);/)
   assert.match(shader, /float curl=sheet\.x\*rim\*.*stretch;/)
   assert.doesNotMatch(shader, /st\.x\+=.*sheet\.x/)
-  assert.match(shader, /cover\*=mix\(1\.,smoothstep.*load\.w\);/)
+  // Both kinds of sheet thin out before a cell disappears. Only
+  // the sparse runoff gets the extra lateral rim falloff.
+  assert.match(shader, /cover\*=mix\(smoothstep\(\.035,\.58,mass\),smoothstep\(\.01,\.32,load\.x\)\*\(1\.-\.53\*rim\),load\.w\);/)
+})
+
+test('the cross-stream tangent stays perpendicular to the normal around the entire lip', () => {
+  assert.match(mesh.material.vertexShader, /radial\.z\*=radial\.y-radial\.x;/)
+  for (const grade of [0, .25, .5, .75, 1]) {
+    for (const tilt of [-.4, -.05, 0, .05, .4]) {
+      const normal = new Vector3(grade - 1, grade, 0).normalize()
+      normal.z = tilt * (normal.y - normal.x)
+      assert(Math.abs(normal.dot(new Vector3(tilt, -tilt, 1))) < 1e-7)
+      assert(Math.abs(normal.dot(new Vector3(-grade, grade - 1, 0))) < 1e-7)
+    }
+  }
 })
 
 test('free water reflects at both interfaces without an opaque outline at grazing angles', () => {
