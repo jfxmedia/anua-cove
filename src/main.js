@@ -867,8 +867,9 @@ async function main() {
     offshore = false
   function swimControls() {
     input.syncRunMode()
+    const climbAction = player.climb?.stem && player.climb.direction === 1 ? 'Climb down' : 'Climb'
     const action = player.climb
-      ? 'Climb'
+      ? climbAction
       : player.swimming
         ? player.diving
           ? 'Surface'
@@ -887,7 +888,11 @@ async function main() {
   function jump() {
     view.swash.creek.flush()
     view.swash.basins?.flush()
-    if (player.jump(time)) swimControls()
+    const mounted = !!player.climb
+    if (player.jump(time)) {
+      if (!mounted && player.climb?.stem) note('Jump again or pull back to climb down')
+      swimControls()
+    }
   }
   function pause() {
     if (!ready || benchmark || body.classList.contains('menu')) return

@@ -31,14 +31,16 @@ export function climber(joints, limbs) {
   }
   const bind = limbs.map((l) => {
     const arm = l.elbow.position.clone().normalize(),
-      forearm = l.hand.position.clone().normalize()
+      forearm = l.hand.position.clone().normalize(),
+      fingers = l.fingers.position.clone().normalize()
     return {
       arm,
       forearm,
       axis: orient(new Q(), arm, forearm).invert(),
       a: l.elbow.position.length(),
       b: l.hand.position.length(),
-      fingers: l.fingers.position.clone().normalize(),
+      fingers,
+      palm: orient(new Q(), fingers, joints[l.sign < 0 ? 'Thumb1L' : 'Thumb1R'].position).invert(),
     }
   })
   function angle(b, rx, ry, rz, w) {
@@ -102,10 +104,59 @@ export function climber(joints, limbs) {
     const speed = 11 * elapsed
     if (Math.abs(turn) > speed) pole.copy(prior).applyAxisAngle(delta, clamp(turn, -speed, speed))
   }
+  function shoulder(arm, clavicle) {
+    origin.copy(arm.position)
+    parent.identity()
+    for (let b = clavicle; b !== Hips.parent; b = b.parent) {
+      origin.applyQuaternion(b.quaternion).add(b.position)
+      parent.premultiply(b.quaternion)
+    }
+  }
+  const up = new V(0, 1, 0)
+  // Solve in the local tangent frame, then incline the whole articulated
+  // body around the pelvis. This keeps the knees outside a leaning stem.
+  function hug(r) {
+    const w = smooth(0, 0.17, r.time)
+    Hips.position.lerp(goal.set(0, 0.92, 0), w)
+    angle(Hips, -r.lean * 0.48, r.twist, -r.bank, w)
+    angle(Spine, -r.lean * 0.32, -r.twist * 0.91, r.bank * 0.64, w)
+    angle(Chest, -r.lean * 0.2, -r.twist, r.bank * 0.88, w)
+    angle(Neck, r.lean * 0.53 + r.look * 0.4, 0.066, 0, w)
+    angle(Head, r.lean * 0.47 + r.look * 0.6, 0.105 + r.twist, 0, w)
+    for (let i = 0; i < 2; i++) {
+      const l = limbs[i], s = l.sign, rest = bind[i]
+      const grip = r.limbs[i], foot = r.limbs[i + 2]
+      goal.copy(foot.target).add(Hips.position)
+      origin.copy(l.thigh.position).applyQuaternion(Hips.quaternion).add(Hips.position)
+      parent.copy(Hips.quaternion)
+      pole.x = s * (0.14 + 1.69 * foot.pin + 0.48 * foot.open)
+      // Turn the instep in and point the toes down as the feet let go.
+      end.setFromEuler(angles.set(
+        (0.18 - 0.46 * foot.open) * foot.pin,
+        -s * (0.07 + (0.19 + 2 * (0.95 - foot.angle)) * foot.pin),
+        -s * (0.64 - 0.34 * foot.open) * foot.pin,
+      ))
+      chain(l.thigh, l.knee, l.foot, l.upper, l.lower, l.a, l.b, foot.weight, hints[i])
+      l.toe.rotation.x *= 1 - foot.weight
+      goal.copy(grip.target).add(Hips.position)
+      angle(l.clavicle, 0, s * 0.18, s * (0.091 + 0.135 * grip.open), grip.weight)
+      shoulder(l.arm, l.clavicle)
+      pole.set(s * (1 + grip.open * 0.45), -0.72 + grip.open * 0.48, 0.52)
+      const a = grip.angle + 0.18
+      direction.set(s * Math.cos(a), 0.14 + grip.open * 0.21, -Math.sin(a)).normalize()
+      orient(end, direction, up).multiply(rest.palm)
+      chain(l.arm, l.elbow, l.hand, rest.arm, rest.forearm, rest.a, rest.b,
+        grip.weight, hints[i + 2], rest.axis)
+      l.poseHand(0.36 - 0.26 * grip.open, grip.weight)
+    }
+    Hips.quaternion.premultiply(r.tilt)
+  }
   return function climbPose(r) {
-    elapsed = active === r ? Math.abs(r.time - clock) : 1
+    const now = r.age ?? r.time
+    elapsed = active === r ? Math.abs(now - clock) : 1
     active = r
-    clock = r.time
+    clock = now
+    if (r.stem) return hug(r)
     const [d, y, lateral, lean, twist, bank] = r.body
     const poseTime = r.poseTime ?? r.time
     // Catches blend from the last rendered jump in the traveler rig.
@@ -153,12 +204,7 @@ export function climber(joints, limbs) {
       }
       relative(grip)
       angle(clavicle, 0, s * 0.152, s * clamp((goal.y - 1.22) * 0.55, -0.16, 0.314), reach)
-      origin.copy(arm.position)
-      parent.identity()
-      for (let b = clavicle; b !== Hips.parent; b = b.parent) {
-        origin.applyQuaternion(b.quaternion).add(b.position)
-        parent.premultiply(b.quaternion)
-      }
+      shoulder(arm, clavicle)
       const high = smooth(1.26, 1.82, goal.y)
       // Clear the rising knee by opening the elbow of the released hand.
       const free =

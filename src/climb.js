@@ -1,6 +1,6 @@
 import { clamp, smooth } from './coast.js'
 import { lift, lean } from './climb-motion.js'
-import { findRoute, cascadeRoutes, locate } from './climb-route.js'
+import { findRoute, cascadeRoutes, blockedRoutes, clearAscent, locate } from './climb-route.js'
 import { nearby } from './collisions.js'
 
 const { sin, cos, min, max, abs, hypot } = Math
@@ -194,10 +194,14 @@ function path(r) {
     extra = max(0, abs(body.at(-1)[1] - body.at(-2)[1]) / (3.45 * pace) - 0.165)
     hip(mount, lip - 0.115, h + 0.413, lead * 0.025, lean[3] * 0.87, 0.11 * lead, 0.085 * lead)
     hip(mount + 0.15, lip - 0.007, h + 0.467, lead * 0.075, lean[4] * 0.87, 0.223 * lead, -0.057 * lead)
-    hip(mount + 0.32, lip + 0.079, h + 0.509, lead * 0.065, lean[5], 0.156 * lead, -0.067 * lead)
-    hip(mount + 0.456, lip + 0.121, h + 0.54, lead * 0.036, lean[6], 0.098 * lead)
-    hip(mount + 0.565, end - 0.059, h + 0.63, lead * 0.021, lean[7] * 0.84, 0.064 * lead)
-    hip(finish - 0.187, end - 0.027, h + 0.82, lead * 0.012, lean[8] * 0.79, 0.032 * lead)
+    // A broken rim can put the safe stance half a metre behind the lip.
+    // Carry the extra travel through the knee plant and rise so it never
+    // all lands in the 109 ms between gathering the feet and standing.
+    const deep = max(0, end - lip - 0.29)
+    hip(mount + 0.32, lip + 0.079 + 0.18 * deep, h + 0.509, lead * 0.065, lean[5], 0.156 * lead, -0.067 * lead)
+    hip(mount + 0.456, lip + 0.121 + 0.46 * deep, h + 0.54, lead * 0.036, lean[6], 0.098 * lead)
+    hip(mount + 0.565, end - 0.059 - 0.29 * deep, h + 0.63, lead * 0.021, lean[7] * 0.84, 0.064 * lead)
+    hip(finish - 0.187, end - 0.027 - 0.04 * deep, h + 0.82, lead * 0.012, lean[8] * 0.79, 0.032 * lead)
   }
   hip(duration, end, h + 0.92)
   for (let i = 0; i < 2; i++) {
@@ -433,6 +437,39 @@ export function climbCascade(p, rock) {
   return false
 }
 
+// A brief load against the obstacle distinguishes a forward push from
+// brushing past it. Keep a failed search until the player moves, turns
+// or releases the stick. No scene-wide probes during ordinary walking.
+export function autoClimb(p, forward, side, x0, z0, dt) {
+  const rock = p.blockedRock
+  if (
+    !rock || rock.cascade || forward < 0.12 || abs(side) > forward ||
+    p.airborne || p.launchIn || p.swimming || p.landedAgo < 0.16 || p.throwTime <= 0.38 ||
+    hypot(p.x - x0, p.z - z0) > dt * 0.58 * hypot(p.vx, p.vz)
+  ) {
+    p.autoGrip = null
+    return false
+  }
+  const heading = p.yaw + Math.atan2(-side, forward)
+  let grip = p.autoGrip
+  if (
+    !grip || grip.rock !== rock || cos(grip.heading - heading) < 0.99 ||
+    hypot(p.x - grip.x, p.z - grip.z) > 0.12
+  ) {
+    grip = p.autoGrip = { rock, heading, x: p.x, z: p.z, hold: 0 }
+  }
+  if (grip.rejected) return false
+  grip.hold += dt
+  if (grip.hold < 0.075) return false
+  for (const r of blockedRoutes(p, rock, heading)) {
+    r.walkBlend = 0.12
+    r.age = 0
+    if (mount(p, r)) return true
+  }
+  grip.rejected = true
+  return false
+}
+
 export function startClimb(p) {
   const r = findRoute(p)
   if (!r) return false
@@ -472,7 +509,8 @@ export function catchRock(p, feet) {
 }
 
 function mount(p, r) {
-  if (!path(r)) return false
+  if (!path(r) || (r.walkBlend && !clearAscent(r, p.colliders))) return false
+  p.autoGrip = p.footAim = null
   r.heading = p.heading
   r.startY = p.y
   p.climb = r
@@ -488,6 +526,7 @@ function mount(p, r) {
 // the third-person camera orbits.
 export function advanceClimb(p, dt, forward, level) {
   const r = p.climb
+  if (r.walkBlend) r.age += dt
   if (r.time < r.press && forward < -0.48) r.reverse = true
   r.time = clamp(r.time + dt * (r.reverse ? -1 : 1), 0, r.duration)
   r.sample(r.time)
@@ -505,7 +544,9 @@ export function advanceClimb(p, dt, forward, level) {
   p.stride *= Math.exp(-18 * dt)
   p.running *= Math.exp(-14 * dt)
   p.swimBlend *= Math.exp(-17 * dt)
-  if (r.time === r.duration || (r.reverse && r.time === 0)) {
+  // An immediate change of mind still needs to unload the incoming
+  // stride before returning to a neutral stance.
+  if (r.time === r.duration || (r.reverse && r.time === 0 && (!r.walkBlend || r.age >= r.walkBlend))) {
     if (!r.reverse) {
       p.support = r.rock
       p.supportY = r.base + r.rise

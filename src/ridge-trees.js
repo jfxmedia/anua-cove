@@ -7,6 +7,7 @@ import { canopyIndex } from './grackle-canopy.js'
 import { inCove } from './grackle-flight.js'
 import { inRange } from './grackle-range.js'
 import { trunk } from './collisions.js'
+import { trunkPath } from './trunk-path.js'
 import { floorSample } from './trail-floor.js'
 import { gumboLimbo, seaGrapes, trumpetTrees } from './tree-sites.js'
 
@@ -306,7 +307,8 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
     const knee = base.clone().lerp(fork, 0.43)
     knee.x += radius * 0.25
     const phase = random() * 12
-    env.colliders.push(trunk(x, z, fork.x - x, fork.z - z, radius, base.y + height, 'tree'))
+    const collider = trunk(x, z, fork.x - x, fork.z - z, radius, base.y + height, 'tree')
+    env.colliders.push(collider)
 
     // Lateral roots conform to the actual rendered slope. Bury their tips.
     for (let j = 0; j < 5; j++) {
@@ -419,14 +421,13 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
       const grain = random() * 8
       const radii = [0.92 * width, 0.69 * width, 0.44 * width, 0.019]
       if (i === 0) {
-        grow(
-          [foot, base, knee, ...path],
-          [1.53 * radius, 1.33 * radius, radius, 0.89 * radius, ...radii],
-          13,
-          bark,
-          phase,
-          true,
-        )
+        const shaft = [foot, base, knee, ...path]
+        const widths = [1.53 * radius, 1.33 * radius, radius, 0.89 * radius, ...radii]
+        grow(shaft, widths, 13, bark, phase, true)
+        // Only mature trumpet trees have room for a full shimmy below
+        // the first fork. Omit the buried ring and the crown branches.
+        if (pioneer && fork.y - base.y >= 2.9)
+          collider.stem = trunkPath(shaft.slice(1, 4).map((p, j) => ({ ...p, r: widths[j + 1] })))
       } else {
         const socket = fork.clone().lerp(knee, (radius * (0.51 + 0.09 * i)) / knee.distanceTo(fork))
         const collar = fork.clone().lerp(path[1], 0.31)

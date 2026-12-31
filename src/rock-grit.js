@@ -98,7 +98,7 @@ export function rockGrit(world, geometry, material, actor, random = Math.random)
     if (time < last || (time - last > 0.4 && Number.isFinite(last))) reset()
     const dt = Number.isFinite(last) ? time - last : 0
     last = time
-    const r = p.climb
+    const r = p.climb?.stem || p.climb?.rock?.kind === 'wood' ? null : p.climb
     if (route !== r) {
       route = r
       events = r ? contacts(r) : null

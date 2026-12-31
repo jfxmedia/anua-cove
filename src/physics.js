@@ -7,7 +7,8 @@ import {
   contactOffset,
   onFootprint,
 } from './rock-floor.js'
-import { startClimb, climbCascade, advanceClimb, catchRock } from './climb.js'
+import { startClimb, climbCascade, advanceClimb, catchRock, autoClimb } from './climb.js'
+import { catchTrunk, advanceTrunk, turnTrunk } from './trunk-climb.js'
 import { landingZ } from './jump-pose.js'
 import { nearby } from './collisions.js'
 import { aimCascadeStone, stepCascadeStone } from './cascade-stone.js'
@@ -53,6 +54,7 @@ export function resolve(p, colliders, pad = radius, floor) {
         approach = true
         continue
       }
+      if (floor !== undefined && o.shape?.face) p.blockedRock = o
       if (k < 0.0001) {
         x = o.rx + clearance
         z = 0
@@ -132,6 +134,8 @@ export class Walker {
       launchSpeed: 0,
       landingSpeed: 0,
       climb: null,
+      autoGrip: null,
+      blockedRock: null,
       support: null,
       departed: null,
       jumpSource: null,
@@ -175,9 +179,10 @@ export class Walker {
   }
   jump(time) {
     if (this.swimming) return dive(this, time)
+    if (this.climb?.stem) return turnTrunk(this.climb)
     if (this.climb || this.launchIn > 0 || this.airborne || this.landedAgo < 0.16) return false
     this.footAim = null
-    if (this.throwTime > 0.38 && startClimb(this)) return true
+    if (this.throwTime > 0.38 && (catchTrunk(this) || startClimb(this))) return true
     // Take a short countermovement before leaving the ground. A runner
     // pushes off the current support leg and drives the free knee ahead.
     this.approach = clamp(hypot(this.vx, this.vz) / 2.8)
@@ -229,7 +234,8 @@ export class Walker {
       this.currentX = this.currentZ = 0
       terrainGait(this, 0, 0, 0, 0, dt)
       this.throwTime += dt
-      advanceClimb(this, dt, forward, eta)
+      if (this.climb.stem) advanceTrunk(this, dt, forward, eta)
+      else advanceClimb(this, dt, forward, eta)
       this.projectile(dt, time)
       return
     }
@@ -260,6 +266,7 @@ export class Walker {
     }
     this.x += this.vx * dt
     this.z += this.vz * dt
+    this.blockedRock = null
     const approach = resolve(this, this.colliders, radius, start)
     // Two solid footprints can form a wedge. If solving one obstacle
     // pushes us through its neighbour, stay at the last reachable point.
@@ -275,7 +282,10 @@ export class Walker {
     }
     if (approach || this.support || this.departed || leaping) trackRock(this, x0, z0, start, dt)
     const rock = this.support || this.departed
-    if (rock?.cascade && forward > 0.05 && this.throwTime > 0.38 && climbCascade(this, rock)) {
+    if (
+      (rock?.cascade && forward > 0.05 && this.throwTime > 0.38 && climbCascade(this, rock)) ||
+      autoClimb(this, forward, side, x0, z0, dt)
+    ) {
       this.throwTime += dt
       this.projectile(dt, time)
       return

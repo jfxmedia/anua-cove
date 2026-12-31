@@ -2,7 +2,7 @@ import { land } from './coast.js'
 import { falls } from './jungle-creek.js'
 import { walkingSurface } from './trail-stones.js'
 import { nearby } from './collisions.js'
-import { standingHeight, onFootprint } from './rock-floor.js'
+import { standingHeight, onFootprint, STEP_HEIGHT } from './rock-floor.js'
 
 // Climb coordinates in metres: distance into the wall, elevation relative
 // to the starting soles and lateral displacement along the ledge.
@@ -10,8 +10,8 @@ export function locate(route, d, side = 0) {
   return [route.x + route.dx * d - route.dz * side, route.z + route.dz * d + route.dx * side]
 }
 
-function clear(route, list, d, y, pad) {
-  const [x, z] = locate(route, d)
+function clear(route, list, d, y, pad, side = 0) {
+  const [x, z] = locate(route, d, side)
   for (const o of nearby(list, x, z, pad)) {
     if (
       o === route.rock ||
@@ -96,6 +96,30 @@ function landing(r, list) {
     r.kind = y < 0.63 ? 'step' : y < 1.74 ? 'mantle' : 'wall'
     return r
   }
+}
+
+// The blocking scan can contain multiple ledges. Its centre need not
+// even be ahead of us. Search along the attempted stride first, then
+// either side of it when one hand cannot find the edge.
+export function* blockedRoutes(p, rock, heading) {
+  const base = standingHeight(p)
+  for (const turn of [0, 0.21, -0.21, 0.41, -0.41]) {
+    const aim = heading + turn
+    const r = {
+      rock, from: p.support, x: p.x, z: p.z, base, minRise: STEP_HEIGHT,
+      aim, dx: -Math.sin(aim), dz: -Math.cos(aim),
+    }
+    if (landing(r, p.colliders)) yield r
+  }
+}
+
+// A clear landing alone can miss a low branch crossing the pull-up or
+// an object behind the hips during the initial load against a tall wall.
+export function clearAscent(r, list) {
+  for (const [, d, hip, side] of r.tracks[0]) {
+    if (!clear(r, list, d, Math.max(0, hip - 0.92), 0.24, side)) return false
+  }
+  return true
 }
 
 // The ledges and the chute are one scan. Find the next reachable
