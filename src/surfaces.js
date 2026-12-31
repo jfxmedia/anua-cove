@@ -1144,7 +1144,7 @@ export function makeSurface(u, textures, id, flags = []) {
   if (asset) flags = [...flags, 'RUNOFF']
   // Project the island's reef scan on the outcrop without the runoff atlas
   // authored for that particular boulder's UVs and drainage outlets.
-  const textureId = flags.includes('TUFA') ? 'reef' : asset?.material || id
+  const textureId = flags.includes('TUFA') || flags.includes('CLIFF') ? 'reef' : asset?.material || id
   const use = Object.fromEntries(flags.map((f) => [f, 1]))
   if (u.mobileMaterial?.value ?? !u.multisample.value) use.MOBILE = 1
   if (textures[textureId + '-n']) use.NORMAL_MAP = 1

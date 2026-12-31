@@ -389,4 +389,39 @@ export const groundShader = `
   ao*=1.-forest*.38*micro;
   occ=1.-soil*.14;
   spec=mix(.028,.021,pooling);
+  #ifdef CLIFF
+   // Project the same two clean areas of the reef scan as the fallen
+   // blocks. Use the geological normal so the projections also meet on
+   // the shoulders and ledges. XZ alone would stretch down the face.
+   vec3 wall=geometric*geometric;
+   wall*=wall;
+   wall/=dot(wall,vec3(1.));
+   vec2 strike=vec2(.31*pos.x+.73*pos.z,pos.y+.14*pos.z-.08*pos.x);
+   vec2 seam=texture2D(grit,strike*vec2(.084,.37)+.15*macro).ra-.5;
+   float stone=smoothstep(.03,.82,-tint.b+.18*seam.x);
+   vec3 axis=1.42*pos+vec3(.24*pos.y,.18*pos.z-.15*pos.x,-.21*pos.y)+.21*seam.xyx;
+   vec3 crop=abs(fract(.5*axis)-.5)*.444;
+   vec2 face=vec2(.372,.156)+crop.zy;
+   vec2 shelf=vec2(.362,.653)+crop.xz;
+   vec2 side=vec2(.372,.156)+crop.xy;
+   vec3 scan=wall.x*texture2D(albedo,face).rgb+wall.y*texture2D(albedo,shelf).rgb+
+             wall.z*texture2D(albedo,side).rgb;
+   float relief=dot(wall,vec3(texture2D(normalTex,face).a,texture2D(normalTex,shelf).a,
+                              texture2D(normalTex,side).a));
+   float crack=1.-smoothstep(.2,.53,relief+.29*seam.x);
+   float rust=smoothstep(.025,.27,seam.x+.21*seam.y);
+   float wash=1.-smoothstep(.06,1.28,pos.y-.45*seam.y-.32*crack);
+   float moss=smoothstep(.37,.78,geometric.y+.66*seam.y+.23*crack)*(1.-wash);
+   vec3 rock=mix(vec3(.161,.141,.114),vec3(.126,.085,.052),rust);
+   rock=mix(rock,linearize(scan),.57)*(.79+.39*relief+.53*seam.x);
+   rock=mix(rock,vec3(.046,.068,.019),.84*moss);
+   base=mix(base,rock*mix(vec3(1.),vec3(.31,.37,.46),wash),stone);
+   vec3 gritSlope=surfaceSlope(geometric,.008*relief+.018*seam.x-.011*crack);
+   n=normalize(mix(n,normalize(geometric-gritSlope),stone));
+   rough=mix(rough,.78+.1*moss-.52*wash,stone);
+   wet=mix(wet,.16+.21*crack+.61*wash,stone);
+   ao=mix(ao,1.-.48*crack,stone);
+   occ=mix(occ,1.,stone);
+   film=mix(film,wash*(1.-subsurface),stone);
+  #endif
 `

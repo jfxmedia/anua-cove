@@ -3,7 +3,8 @@ import { bankSite } from './creek-site.js'
 // Rebuild the seeded v0.116 mountain forest. Maintain independent streams for layout, growth and detail.
 import { Vector3 } from 'three'
 import { crestScale } from './ridge-trees.js'
-import { smooth, rng, forestSurvey, land } from './coast.js'
+import { smooth, rng, originalForestSurvey, forestSurvey, land } from './coast.js'
+import { cliffX } from './headland.js'
 import { geometry } from './geometry.js'
 import { palms } from './vegetation.js'
 import { foliageBed } from './botany.js'
@@ -13,12 +14,48 @@ import { thicket } from './thicket.js'
 import { sedges, floorDetails } from './understory.js'
 import { plantSize } from './fronds.js'
 import { onTree } from './lianas.js'
-import { route, nearestTrail } from './mountain.js'
+import { route, nearestTrail, originalNearestTrail } from './mountain.js'
 import { understoryPlant, understorySpecies, monstera } from './trail-plants.js'
 import { figOrchard } from './figs.js'
 import { ramones } from './ramon.js'
 import { dunes } from './dunes.js'
-import { clearings, sunlight } from './clearings.js'
+import { clearings, sunlight, originalSunlight } from './clearings.js'
+
+// Keep each candidate and its draws in survey order, including gaps and
+// former shorelines. Only the current terrain can support a live tree.
+export function* matureStands(random, growth, locations) {
+  for (let z = -220; z < 372; z += 6)
+    for (let x = -36; x < 1086; x += 6) {
+      const seedX = x + random() * 5.8, seedZ = z + random() * 5.8
+      if (seedX < 39 && seedZ < 58) continue
+      const y = originalForestSurvey(seedX, seedZ)
+      if (y < 1.3 || random() < originalSunlight(seedX, seedZ)) continue
+      const size = (10 + random() * 9 + 2 * Math.sin(seedZ * 0.14 + seedX * 0.023)) *
+        (0.48 + 0.52 * smooth(1, 8, y))
+      if (originalNearestTrail(seedX, seedZ)?.distance < 1.05 + 0.06 * size) continue
+      locations.push([seedX, seedZ])
+      const yaw = random() * 6.28, light = 0.62 + 0.46 * random()
+      const site = treeSite(seedX, seedZ, size, true, growth)
+      if (site) yield { x: seedX, z: seedZ, size, yaw, light, ...site }
+    }
+}
+
+function treeSite(x, z, size, mature, growth) {
+  const vary = x > 105,
+    scaleX = vary ? 0.75 + growth() * 0.54 : 1,
+    scaleZ = vary ? 0.77 + growth() * 0.5 : 1,
+    cast = vary ? 0.81 + 0.4 * growth() : 1,
+    value = vary ? 0.73 + growth() * 0.65 : 1
+  // Leave room for the buttresses on the lip and for the new uphill tread.
+  if (x > cliffX(z) - (mature ? 5 : 2.5)) return
+  const near = nearestTrail(x, z)
+  if (near?.distance < (mature ? 1.05 + 0.06 * size : 2)) return
+  const ground = forestSurvey(x, z)
+  if (ground < (mature ? 1.3 : 1.1)) return
+  const height = size * crestScale(ground)
+  return { near, ground, height, sx: scaleX * height, sz: scaleZ * height, cast, value }
+}
+
 function treeVariant(meshes, species, variant) {
   const source = species + '-lo'
   if (!variant) return source
@@ -69,24 +106,20 @@ export function easternForest(env, stampCrown) {
     indices = [],
     colors = [],
     uv = [],
-    variation = rng(79251)
-  function tree(x, baseY, z, height, yaw, light, mature, buttressed) {
-    const vary = x > 105,
-      sx = vary ? height * (0.75 + variation() * 0.54) : height,
-      sz = vary ? height * (0.77 + variation() * 0.5) : height,
-      cast = vary ? 0.81 + 0.4 * variation() : 1,
-      value = vary ? 0.73 + variation() * 0.65 : 1,
+    growth = rng(79251)
+  function tree(x, baseY, z, site, yaw, light, mature, buttressed) {
+    const { height, sx, sz, cast, value } = site,
       tone = mature ? [0.64, 0.61, 0.54] : [0.5, 0.48, 0.39],
       leafColor = mature ? [light * 0.83, light, light * 0.75] : [0.54, 0.69, 0.51],
-      variant = vary ? Math.floor(3 * (0.5 + 0.499 * Math.sin(x * 7.31 + z * 3.62))) : 0
+      variant = x > 105 ? Math.floor(3 * (0.5 + 0.499 * Math.sin(x * 7.31 + z * 3.62))) : 0
     if (buttressed) {
-      height *= mature ? 1.25 : 1.94
-      colliders.push(trunk(x, z, 0, 0, 0.024 * height, land(x, z) + height, 'tree'))
+      const h = height * (mature ? 1.25 : 1.94)
+      colliders.push(trunk(x, z, 0, 0, 0.024 * h, land(x, z) + h, 'tree'))
       ramonTrees.push({
         x,
         z,
         a: yaw,
-        h: height,
+        h,
       })
       return null
     }
@@ -149,115 +182,106 @@ export function easternForest(env, stampCrown) {
     quequeste: 0,
     heliconia: 0,
   }
-  function plant(species, x) {
+  function plant(species, variant) {
     if (species in stats) stats[species]++
-    return understoryPlant(env, species, x > 105 ? Math.floor(4 * variation()) : 0)
+    return understoryPlant(env, species, variant)
   }
-  function tint(x, rgb) {
+  function tint(x, rgb, variation) {
     if (x <= 105) return rgb
     const gain = 0.78 + 0.48 * variation(),
       hue = 0.78 + 0.41 * variation()
     return [gain * hue * rgb[0], gain * rgb[1], (gain * rgb[2]) / hue]
   }
   let trees = 0
-  for (let F = -220; F < 372; F += 6)
-    for (let R = -36; R < 1086; R += 6) {
-      const seedX = R + random() * 5.8,
-        seedZ = F + random() * 5.8
-      if (seedX < 39 && seedZ < 58) continue
-      const J = forestSurvey(seedX, seedZ)
-      if (J < 1.3 || random() < sunlight(seedX, seedZ)) continue
-      const N = nearestTrail(seedX, seedZ),
-        O = (10 + random() * 9 + 2 * Math.sin(seedZ * 0.14 + seedX * 0.023)) * (0.48 + 0.52 * smooth(1, 8, J))
-      if (N && N.distance < 1.05 + 0.06 * O) continue
-      const [S, Y] = bankSite(seedX, seedZ, 0.88)
-      const height = O * crestScale(J),
-        K = heightAt(S, Y, J) - 0.059 * height,
-        V = random() * 6.28,
-        W = 0.62 + 0.46 * random(),
-        Z =
-          S >= 195 &&
-          !N &&
-          O >= 14 &&
-          sunlight(S, Y) < 0.24 &&
-          Math.sin(0.31 * S + 0.74 * Y) > -0.76 &&
-          byTrail(S, Y),
-        X = tree(S, K, Y, height, V, W, true, Z)
-      if (N && X) hosts.push(X)
-      if (X) env.canopy?.pachira(X, env.meshes[X.model], N)
-      locations.push([seedX, seedZ])
-      trees++
-      const crownHeight = X ? height : 1.25 * height
-      const radius = 0.42 * Math.max(X?.sx ?? height, X?.sz ?? height)
-      stampCrown?.(S, Y, K + 1.06 * crownHeight, radius)
-      env.canopy?.crown(S, Y, K + 1.06 * crownHeight, radius)
-      for (const [$, _] of [
-        [V, X?.sx ?? height],
-        [V + Math.PI / 2, X?.sz ?? height],
+  for (const site of matureStands(random, growth, locations)) {
+    const { near, height, ground, size, yaw, light } = site
+    const [x, z] = bankSite(site.x, site.z, 0.88)
+    const base = heightAt(x, z, ground) - 0.059 * height,
+      buttressed =
+        x >= 195 &&
+        !near &&
+        size >= 14 &&
+        sunlight(x, z) < 0.24 &&
+        Math.sin(0.31 * x + 0.74 * z) > -0.76 &&
+        byTrail(x, z),
+      host = tree(x, base, z, site, yaw, light, true, buttressed)
+    if (near && host) hosts.push(host)
+    if (host) env.canopy?.pachira(host, env.meshes[host.model], near)
+    trees++
+    const crownHeight = host ? height : 1.25 * height
+    const radius = 0.42 * Math.max(host?.sx ?? height, host?.sz ?? height)
+    stampCrown?.(x, z, base + 1.06 * crownHeight, radius)
+    env.canopy?.crown(x, z, base + 1.06 * crownHeight, radius)
+    for (const [angle, width] of [
+      [yaw, host?.sx ?? height],
+      [yaw + Math.PI / 2, host?.sz ?? height],
+    ]) {
+      const offset = positions.length / 3
+      for (const [side, top] of [
+        [-1, -1],
+        [1, -1],
+        [-1, 1],
+        [1, 1],
       ]) {
-        const tt = positions.length / 3
-        for (const [st, q] of [
-          [-1, -1],
-          [1, -1],
-          [-1, 1],
-          [1, 1],
-        ]) {
-          positions.push(
-            S + st * _ * 0.42 * Math.cos($),
-            K + crownHeight * (0.74 + 0.32 * q),
-            Y + st * _ * 0.42 * Math.sin($),
-          )
-          uv.push(st, q)
-          colors.push(W * 0.78, W, W * 0.72)
-        }
-        indices.push(tt, tt + 1, tt + 2, tt + 2, tt + 1, tt + 3)
+        positions.push(
+          x + side * width * 0.42 * Math.cos(angle),
+          base + crownHeight * (0.74 + 0.32 * top),
+          z + side * width * 0.42 * Math.sin(angle),
+        )
+        uv.push(side, top)
+        colors.push(light * 0.78, light, light * 0.72)
       }
+      indices.push(offset, offset + 1, offset + 2, offset + 2, offset + 1, offset + 3)
     }
+  }
   env.flush(66)
   const shore = dunes(env),
     vines = monstera(env, hosts),
     detail = rng(9046)
   for (const [F, R] of locations) {
     const S = F + detail() * 5 - 2.5,
-      Y = R + detail() * 5 - 2.5,
-      J = nearestTrail(S, Y)
-    if ((J?.distance ?? 6) < 2 || sunlight(S, Y) > 0.3) continue
-    const N = forestSurvey(S, Y)
-    if (N < 1.1) continue
+      Y = R + detail() * 5 - 2.5
+    if (originalNearestTrail(S, Y)?.distance < 2 || originalSunlight(S, Y) > 0.3) continue
+    if (originalForestSurvey(S, Y) < 1.1) continue
     const O = 2.8 + detail() * 5.9,
       K = detail() * 6.28,
+      site = treeSite(S, Y, O, false, growth)
+    if (!site) continue
+    const { near: J, height, ground } = site,
       V = S >= 195 && J && J.distance > 2.9 && O > 7 && Math.hypot(S - F, Y - R) > 2.1
-    const height = O * crestScale(N)
     const [x, z] = bankSite(S, Y, 0.58)
-    tree(x, heightAt(x, z, N) - 0.059 * height, z, height, K, 1, false, V)
+    tree(x, heightAt(x, z, ground) - 0.059 * height, z, site, K, 1, false, V)
   }
   env.flush(38)
   ramones(env, ramonTrees)
-  function scatter(x, z) {
-    if ((x < 39 && z < 58) || sunlight(x, z) > 0.5 || (nearestTrail(x, z)?.distance ?? 6) < 1.65) return
+  function scatter(x, z, surveyed = false) {
+    const light = surveyed ? originalSunlight : sunlight
+    const trail = surveyed ? originalNearestTrail : nearestTrail
+    if ((x < 39 && z < 58) || light(x, z) > 0.5 || trail(x, z)?.distance < 1.65) return
+    if (surveyed && originalForestSurvey(x, z) < 1) return
+    const fallback = detail() < 0.58 ? 'fern' : detail() < 0.5 ? 'calathea' : 'arum',
+      J = 0.85 + detail() * 2.4,
+      yaw = detail() * 6.28,
+      variant = x > 105 ? Math.floor(4 * growth()) : 0,
+      color = tint(x, [0.51, 0.66, 0.47], growth)
+    if (x > cliffX(z) - 1 || (surveyed && nearestTrail(x, z)?.distance < 1.65)) return
     const altitude = forestSurvey(x, z)
     if (altitude < 1) return
     const [X, Z] = bankSite(x, z, 0.55)
-    const species = understorySpecies(
-        x,
-        z,
-        sunlight(x, z),
-        detail() < 0.58 ? 'fern' : detail() < 0.5 ? 'calathea' : 'arum',
-      ),
-      J = 0.85 + detail() * 2.4
+    const species = understorySpecies(x, z, sunlight(x, z), fallback)
     batch(
-      ...plant(species, x),
+      ...plant(species, variant),
       X,
       heightAt(X, Z, altitude) - 0.09,
       Z,
       ...plantSize(species, x, z, J),
-      detail() * 6.28,
-      tint(x, [0.51, 0.66, 0.47]),
+      yaw,
+      color,
       false,
       false,
     )
   }
-  for (const [F, R] of locations) scatter(F + detail() * 4 - 2, R + detail() * 4 - 2)
+  for (const [F, R] of locations) scatter(F + detail() * 4 - 2, R + detail() * 4 - 2, true)
   for (let F = 28; F < route.length; F++) {
     const [R, S] = route[F]
     for (let Y = 0; Y < 12; Y++) scatter(R + detail() * 24 - 12, S + detail() * 24 - 12)
@@ -279,13 +303,15 @@ export function easternForest(env, stampCrown) {
       [119, 66, 23, 0.9, -1, 5],
       [486, 49, 25, -0.8, 1, 5.7],
       [493, 46, 19, 1.5, 0.2, 4.7],
-      [682, 134, 22, -1, -1, 4.9],
     ],
     rng(709),
     [],
     limbs,
   )
   colliders.push(...limbs)
+  // Snapshot the v0.116 RNG states at each pass boundary. Shortening the
+  // upper trail must not reseed lower-trail plants, meadows or exposed roots.
+  const fringe = rng(2014413334), meadow = rng(5655893), root = rng(770996642)
   const shoots = [],
     tufts = [],
     { leaf: leaves, finish } = foliageBed(env)
@@ -312,13 +338,13 @@ export function easternForest(env, stampCrown) {
           st = Math.min(V * 1.43, 0.54 + random() * 1.58),
           q = 0.62 + random() * 0.42
         batch(
-          ...plant(tt, W),
+          ...plant(tt, W > 105 ? Math.floor(4 * fringe()) : 0),
           W,
           land(W, Z) - 0.052,
           Z,
           ...plantSize(tt, W, Z, st),
           random() * 6.28,
-          tint(W, [q * 0.87, q, q * 0.74]),
+          tint(W, [q * 0.87, q, q * 0.74], fringe),
           true,
           false,
         )
@@ -353,25 +379,25 @@ export function easternForest(env, stampCrown) {
   finish('Mountain leaf litter', 16, false)
   for (const [F, R, S] of clearings)
     for (let Y = 0; Y < S * S * 9; Y++) {
-      const J = F + (2 * random() - 1) * S,
-        N = R + (2 * random() - 1) * S
-      if (!(random() > sunlight(J, N) || (nearestTrail(J, N)?.distance ?? 6) < 0.63)) {
-        tufts.push([J, N, 0.51 + random() * 0.96, 0.017 + random() * 0.012, 10])
+      const J = F + (2 * meadow() - 1) * S,
+        N = R + (2 * meadow() - 1) * S
+      if (!(meadow() > sunlight(J, N) || (nearestTrail(J, N)?.distance ?? 6) < 0.63)) {
+        tufts.push([J, N, 0.51 + meadow() * 0.96, 0.017 + meadow() * 0.012, 10])
       }
     }
   sedges(env, tufts)
   const roots = []
-  for (let F = 157; F < route.length; F += 5 + Math.floor(detail() * 13)) {
+  for (let F = 157; F < route.length; F += 5 + Math.floor(root() * 13)) {
     const [R, S] = route[F],
       [Y, J] = route[F - 1]
     if (sunlight(R, S) > 0.3) continue
-    const N = Math.atan2(S - J, R - Y) + ((detail() < 0.5 ? 1 : -1) * Math.PI) / 2
+    const N = Math.atan2(S - J, R - Y) + ((root() < 0.5 ? 1 : -1) * Math.PI) / 2
     roots.push([
       1 + (F % 2),
       R + 0.47 * Math.cos(N),
       S + 0.47 * Math.sin(N),
-      -N + detail() * 0.64,
-      0.56 + detail() * 0.67,
+      -N + root() * 0.64,
+      0.56 + root() * 0.67,
     ])
   }
   floorDetails(env, roots)

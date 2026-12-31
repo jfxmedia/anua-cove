@@ -1,12 +1,13 @@
 import { Vector3 } from 'three'
 import { clamp, land } from './coast.js'
 import { nearby } from './collisions.js'
+import { cliffX } from './headland.js'
 
 // Two stands on the planted eastern slope. Leave the long stretch of trail
 // between the lower clearing and the upper strangler figs undisturbed.
 function range(x, z) {
   if (x > 200 && x < 280 && z > 86 && z < 130) return 'tanager'
-  if (x > 510 && x < 642 && z > 32 && z < 91) return 'trogon'
+  if (x > 510 && z > 32 && z < 91 && x < cliffX(z)) return 'trogon'
 }
 
 // The three growth variants share a scale-free scan. Pick a high, shallow

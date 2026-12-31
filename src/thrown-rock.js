@@ -132,9 +132,10 @@ function projected(b, vx, vy, vz) {
   )
 }
 
-function floorAt(colliders, x, z) {
+function floorAt(colliders, x, z, ceiling) {
   let bed = land(x, z)
   for (const o of nearby(colliders, x, z)) {
+    if (o.bottom > ceiling) continue
     if (o.shape) bed = Math.max(bed, o.shape.height(x, z))
   }
   return bed
@@ -169,7 +170,10 @@ export function sinkStone(b, dt, time, world) {
   b.angleX += .5 * (spin + b.spin) * dt
 
   const height = halfHeight(b)
-  let bed = floorAt(world.colliders, b.x, b.z)
+  // A pebble can sink under an overhanging fin. Only consider rocks
+  // that reach down as far as the swept top of the pebble.
+  const ceiling = Math.max(y + h, b.y + height)
+  let bed = floorAt(world.colliders, b.x, b.z, ceiling)
   if (bed + height <= b.y) return
   if (bed > y) {
     // A steep bank or exposed boulder blocks the path sideways.
@@ -181,12 +185,12 @@ export function sinkStone(b, dt, time, world) {
     if (bed + height <= b.y) return
   } else {
     // Interpolate the final fraction of a step to the bed.
-    const clearance = Math.max(0, y - h - floorAt(world.colliders, x, z))
+    const clearance = Math.max(0, y - h - floorAt(world.colliders, x, z, ceiling))
     const f = clearance / (clearance + bed + height - b.y)
     b.x = x + (b.x - x) * f
     b.z = z + (b.z - z) * f
     b.angleX = angleX + (b.angleX - angleX) * f
-    bed = floorAt(world.colliders, b.x, b.z)
+    bed = floorAt(world.colliders, b.x, b.z, ceiling)
   }
   b.y = bed + halfHeight(b)
   b.vx = b.vy = b.vz = b.spin = 0

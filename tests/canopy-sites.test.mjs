@@ -7,14 +7,15 @@ import { canopySites } from '../src/canopy-sites.js'
 import { indexObstacles, trunk } from '../src/collisions.js'
 import { land } from '../src/coast.js'
 import { figOrchard } from '../src/figs.js'
+import { cliffX } from '../src/headland.js'
 import { ridgeTrees } from '../src/ridge-trees.js'
 
-// Sampled planted hosts of figs 245, 626 and 777. Rebuild their wood with
+// Sampled planted hosts of figs 245, 626 and 719. Rebuild their wood with
 // the actual generator so the foot check follows changes in branch shape.
 const hosts = [
   { x: 251.08, y: 23.364, z: 107.646, h: 17.731, a: 4.362, sx: 16.117, sz: 14.186 },
   { x: 532.001, y: 70.749, z: 49.717, h: 16.689, a: 1.25, sx: 18.070, sz: 15.368 },
-  { x: 613.641, y: 94.015, z: 80.090, h: 16.373, a: 3.160, sx: 17.805, sz: 14.302 },
+  { x: 572.827, y: 84.349, z: 75.477, h: 16.107, a: 1.944, sx: 19.206, sz: 16.747 },
 ]
 const bark = new MeshBasicMaterial({ side: DoubleSide })
 function feet(site, wood) {
@@ -75,6 +76,16 @@ test('a scaled and rotated Pachira grip is rejected when a later trunk blocks it
   indexObstacles(colliders)
   habitat.finish()
   assert.equal(habitat.trogon.length, 0)
+})
+
+test('the outer edge of the trogon stand follows the cliff lip', () => {
+  const habitat = canopySites([])
+  const z = 80, rim = cliffX(z)
+  for (const x of [rim - 5, rim + 5]) {
+    habitat.cecropia(x, new Vector3(x, 110, z), new Vector3(x + 1, 110, z), 0.05)
+  }
+  assert.equal(habitat.trogon.length, 1)
+  assert(habitat.trogon[0].x < rim)
 })
 
 test('a dense crown screens a walker while solid obstacles block both sight and flight', () => {

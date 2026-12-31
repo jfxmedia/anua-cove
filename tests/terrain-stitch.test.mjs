@@ -48,7 +48,7 @@ test('zipper strip preserves each original edge knot and exact sampled floor', (
   assert.equal(strip.sample(.2,-.1),null)
 })
 
-test('actual home and escarpment mesh borders are stitched exactly at either LOD; all other regular joins align', () => {
+test('home and cliff strips match the survey grids at either LOD, including normals', () => {
   const meshes=[]
   const env={compact:false, material:(name,flags)=>({name,flags}), add:(geometry,material)=>{
     const mesh={geometry,material,userData:{}}
@@ -119,15 +119,44 @@ test('actual home and escarpment mesh borders are stitched exactly at either LOD
   assert.deepEqual([...homeEast,...vertical(foothill,true).slice(1)],vertical(ridge[0],false))
   const homeNormals=Array.from({length:J},(_,j)=>j).filter(j=>p.getZ((j+1)*H-1)>=20).map(j=>point(n,(j+1)*H-1))
   assert.deepEqual([...homeNormals,...vertical(foothill,true,'normal').slice(1)],vertical(ridge[0],false,'normal'))
+  let strips=0
+  function checkSeam(left,right){
+    const a=vertical(left,true),b=vertical(right,false)
+    if(a[0][0]===b[0][0]){
+      assert.deepEqual(a,b)
+      assert.deepEqual(vertical(left,true,'normal'),vertical(right,false,'normal'))
+      return
+    }
+    const bridge=meshes.find(m=>m.name===right.name+' transition')
+    const {position,normal}=bridge.geometry.attributes
+    const normals=vertical(left,true,'normal').concat(vertical(right,false,'normal'))
+    assert.equal(position.count,a.length+b.length)
+    assert.equal(edges(bridge.geometry.index.array).size,position.count)
+    a.concat(b).forEach((v,i)=>{
+      assert.deepEqual(point(position,i),v)
+      assert.deepEqual(point(normal,i),normals[i])
+    })
+    strips++
+  }
   for(let i=0;i<south.length;i++){
     if(i>0){
-      assert.deepEqual(vertical(south[i-1],true),vertical(south[i],false))
-      assert.deepEqual(vertical(ridge[i-1],true),vertical(ridge[i],false))
-      assert.deepEqual(vertical(south[i-1],true,'normal'),vertical(south[i],false,'normal'))
-      assert.deepEqual(vertical(ridge[i-1],true,'normal'),vertical(ridge[i],false,'normal'))
+      checkSeam(south[i-1],south[i])
+      checkSeam(ridge[i-1],ridge[i])
     }
     assert.deepEqual(horizontal(south[i],true),horizontal(ridge[i],false).slice(i===0?1:0))
     assert.deepEqual(horizontal(south[i],true,'normal'),horizontal(ridge[i],false,'normal').slice(i===0?1:0))
+  }
+  assert.equal(strips,2)
+  assert.equal(floorSample(env.floorPatches,458,160).y,118)
+  const faces=meshes.filter(m=>m.material.flags.includes('CLIFF'))
+  assert.equal(faces.length,6)
+  for(const {geometry} of faces){
+    const {shade,position}=geometry.attributes
+    let count=0
+    for(let i=0;i<shade.count;i++){
+      if(shade.getZ(i)<-.9 && position.getY(i)>0) count++
+    }
+    assert(count>0)
   }
   assert.deepEqual(point(t,westCount-1),horizontal(ridge[0],false)[0])
   assert.deepEqual(point(t,t.count-1),horizontal(ridge[0],false)[1])

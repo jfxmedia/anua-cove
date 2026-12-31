@@ -13,6 +13,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { outlets } from './rock-outlets.js'
 import { makeSurface } from './surfaces.js'
 import { terrainStrip, weldTerrainNormals } from './terrain-detail.js'
+import { cliffX, cliffWidth, summit } from './headland.js'
 import { land, rng, shore, smooth, pigments } from './coast.js'
 function url(path) {
   return globalThis.anuaFiles?.[path] || './assets/' + path
@@ -331,19 +332,31 @@ export function terrain(env) {
   xs.sort((a, b) => a - b)
   env.floorPatches = []
   const seams = []
-  function surface(floor, name) {
+  function surface(floor, name, headland = false) {
     const points = floor.attributes.position
     const paint = new Float32Array(3 * points.count)
-    for (let i = 0; i < points.count; i++)
-      paint.set(pigments(points.getX(i), points.getZ(i), points.getY(i)), i * 3)
+    for (let i = 0; i < points.count; i++) {
+      const x = points.getX(i), z = points.getZ(i), y = points.getY(i)
+      const color = pigments(x, z, y)
+      if (headland && x > 470 && y > -4) {
+        // Negative blue is exposed bedrock. The beach uses positive
+        // values for shells. Fade the rock into the turf at the lip.
+        const d = x - cliffX(z)
+        const wall = smooth(-1.1, .45, d) * (1 - smooth(0, 3, d - cliffWidth(z)))
+        color[2] += (-1 - color[2]) * wall
+      }
+      paint.set(color, i * 3)
+    }
     floor.setAttribute('shade', new T.Float32BufferAttribute(paint, 3))
-    const mesh = add(floor, material('sand', ['GROUND', 'LOCAL_COLOR']), false, true)
+    const flags = ['GROUND', 'LOCAL_COLOR']
+    if (headland) flags.push('CLIFF')
+    const mesh = add(floor, material('sand', flags), false, true)
     mesh.name = name
     return mesh
   }
   function patch(x, z, name) {
     const floor = grid(x, z, land)
-    const mesh = surface(floor, name)
+    const mesh = surface(floor, name, x[0] > 408 && x[0] < 720)
     env.floorPatches.push({ x, z, points: floor.attributes.position })
     seams.push({ geometry: floor, columns: x.length, rows: z.length })
     if (x === xs && z === zs) mesh.userData.homeGridSize = [x.length, z.length]
@@ -358,8 +371,9 @@ export function terrain(env) {
   patch(xs, north, 'Western foothills')
   const south = [...series(-240, -80, 64), ...series(-80, 20, 50).slice(1)]
   const ridgeZ = [...zs.filter((z) => z >= 20), ...north.slice(1)]
-  for (let start = 48; start < 1104; start += 96) {
-    const x = series(start, start + 96, start < 816 ? 160 : 48)
+  for (let start = 48; start < 408; start += 96) {
+    const end = Math.min(start + 96, 408)
+    const x = series(start, end, Math.round((end - start) / .6))
     if (start === 48) {
       // The home seabed uses a finer longitudinal survey than the east
       // escarpment. A shared X alone leaves non-coincident edge heights
@@ -388,6 +402,30 @@ export function terrain(env) {
     } else patch(x, south, 'Southern escarpment')
     patch(x, ridgeZ, 'Lacandon ridge')
   }
+  // Spend the old eastern grids on the exposed face instead. Join each
+  // original edge to the denser rows without changing the western grids.
+  const shoulder = series(408, 528, 200).slice(1)
+  shoulder.push(summit.x)
+  shoulder.sort((a, b) => a - b)
+  function headlandRows(old, rows, name) {
+    const left = old.map(z => [408, land(408, z), z])
+    const right = rows.map(z => [shoulder[0], land(shoulder[0], z), z])
+    const stitch = terrainStrip(left, right)
+    const strip = geometry(stitch.positions, stitch.indices)
+    surface(strip, name + ' transition')
+    env.floorPatches.push({ sample: stitch.sample })
+    seams.push({ geometry: strip })
+    patch(shoulder, rows, name)
+    patch(series(528, 624, 160), rows, name)
+    patch(series(624, 720, 160), rows, name)
+    patch(series(720, 1104, 8), rows, name)
+  }
+  const southFace = [...series(-240, -180, 24), ...series(-180, 20, 400).slice(1)]
+  const highFace = [
+    ...ridgeZ.filter(z => z < summit.z), ...series(summit.z, 271, 222), ...series(271, 396, 50).slice(1),
+  ]
+  headlandRows(south, southFace, 'Southern escarpment')
+  headlandRows(ridgeZ, highFace, 'Lacandon ridge')
   weldTerrainNormals(seams)
   // Layered eroded silhouettes beyond the mouth. Leave a span of open horizon.
   const ridge = material('earth', ['HEADLAND'])

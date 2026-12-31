@@ -12,7 +12,7 @@ the whole visit. The camera has no role in where a bird goes.
 
 Both species appear in the [Selva El Ocote inventory in Chiapas](https://lum.chiapas.gob.mx/lum/publicaciones/Ap%C3%A9ndice_1_Altamirano_etal_Lista_especies_aves_Ocote.pdf)
 and the [Santa Rosa National Park list in Costa Rica](https://avibase.bsc-eoc.org/checklist.jsp?region=CRgu07).
-The island has humid lowland woods all the way up its 152 m summit.
+The island has humid lowland woods all the way up its 118 m summit.
 One pair per stand is a choice for occasional encounters.
 
 * The [Smithsonian](https://www.nationalzoo.si.edu/animals/tanagers)

@@ -1,7 +1,11 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import * as T from 'three'
-import { land } from '../src/coast.js'
+import { land, rng } from '../src/coast.js'
+import { clearings } from '../src/clearings.js'
+import { dunes } from '../src/dunes.js'
+import { matureStands } from '../src/eastern-forest.js'
+import { cliffX, summit } from '../src/headland.js'
 import { scenery } from '../src/geometry.js'
 import { nearestTrail } from '../src/mountain.js'
 import { crestScale, ridgeLeaf, ridgeTrees } from '../src/ridge-trees.js'
@@ -27,11 +31,12 @@ function plant(coveOnly = false) {
 
 test('the planted trees follow the beach, gaps and crest while leaving the trail open', () => {
   for (const [x, z] of seaGrapes) assert(land(x, z) > 0.6 && land(x, z) < 2)
-  for (const [x, z] of trumpetTrees) assert(land(x, z) > 4 && land(x, z) < 133)
-  assert.equal(crestScale(100), 1)
-  assert(crestScale(141) > crestScale(148))
-  assert(crestScale(152.4) >= 0.45 && crestScale(152.4) < 0.52)
+  for (const [x, z] of trumpetTrees) assert(land(x, z) > 4 && land(x, z) < summit.y - 20)
+  assert.equal(crestScale(summit.y - 20), 1)
+  assert(crestScale(summit.y - 12) > crestScale(summit.y - 5))
+  assert(crestScale(summit.y) >= 0.45 && crestScale(summit.y) < 0.52)
   for (const [i, [x, z]] of sites.entries()) {
+    assert(x < cliffX(z) && land(x, z) > 0.6)
     for (const [u, v] of sites.slice(i + 1)) assert(Math.hypot(x - u, z - v) > 2.3)
   }
   const { crowns, colliders, world } = plant()
@@ -49,6 +54,43 @@ test('the planted trees follow the beach, gaps and crest while leaving the trail
     assert.equal(attributes.position.count, attributes.uv.count)
     assert(m.layers.isEnabled(1))
   }
+})
+
+test('the cut preserves lowland seed draws and keeps the new cliff and trail free of trunks', () => {
+  const lowland = []
+  let exposed = 0
+  for (const tree of matureStands(rng(70427), rng(79251), [])) {
+    const { x, z, size, height, ground } = tree
+    assert(x <= cliffX(z) - 5 && ground >= 1.3)
+    assert((nearestTrail(x, z)?.distance ?? 6) >= 1.05 + 0.06 * size)
+    if (height < size) {
+      assert(ground > summit.y - 20)
+      exposed++
+    }
+    if (x < 335) lowland.push(tree)
+  }
+  assert(exposed > 0)
+  // Last lowland crown in the original survey after all preceding rows,
+  // including the former summit. Keep its dimensions, position and yaw.
+  assert.equal(lowland.length, 1798)
+  const { x, z, sx, sz, yaw } = lowland.at(-1)
+  assert.deepEqual([x, z, sx, sz, yaw].map(v => +v.toFixed(5)),
+    [290.14356, 238.48431, 9.88968, 7.4007, 2.39729])
+})
+
+test('the remaining clearings and dune colonies have dry ground under their roots', () => {
+  for (const [x, z, r] of clearings) assert(x + r < cliffX(z) && land(x, z) > 1)
+  const stats = dunes({
+    material() {},
+    add(g) {
+      const pivots = g.attributes.hinge
+      for (let i = 0; i < pivots.count; i++) {
+        assert(pivots.getX(i) < cliffX(pivots.getZ(i)) && pivots.getY(i) > 0)
+      }
+      return { userData: {} }
+    },
+  })
+  assert.equal(stats.colonies, 4)
 })
 
 test('the cove tracer sees the same coastal branches as the full island', () => {
