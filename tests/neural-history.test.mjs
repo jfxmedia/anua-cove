@@ -66,6 +66,7 @@ test('require a private checkpoint location and a loopback verifier', async () =
 test('the local trial changes only the requested game and keeps the real input grid', () => {
   const plugin = neuralTrial(model)
   assert.equal(plugin.apply, 'serve')
+  assert(plugin.config().optimizeDeps.exclude.includes('three/addons/loaders/KTX2Loader.js'))
   const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
   assert.equal(plugin.transformIndexHtml(html, { originalUrl: '/pc/' }), html)
   assert(plugin.transformIndexHtml(html, { originalUrl: '/pc/?neural=1' }).includes('data-neural'))

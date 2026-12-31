@@ -21,6 +21,11 @@ export function neuralTrial(model) {
     name: 'local-neural-history',
     apply: 'serve',
     enforce: 'pre',
+    // Prebundling moves import.meta.url into the cache. Keep the KTX2
+    // loader next to its relative Basis JS and Wasm worker dependencies.
+    config() {
+      return { optimizeDeps: { exclude: ['three/addons/loaders/KTX2Loader.js'] } }
+    },
     transformIndexHtml(html, context) {
       const url = new URL(context.originalUrl ?? context.path, 'http://127.0.0.1')
       if (url.searchParams.get('neural') !== '1') return html
