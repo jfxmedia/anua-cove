@@ -1,6 +1,6 @@
 import { clamp, rng, smooth } from './coast.js'
 import { isNight } from './day.js'
-import { distance } from './grackle-flight.js'
+import { angle, distance, heading } from './grackle-flight.js'
 import { excursion, fly } from './canopy-flight.js'
 import { canopyCalls } from './canopy-calls.js'
 
@@ -49,7 +49,7 @@ function watch(b, site, t, lull) {
   Object.assign(b, {
     x: site.x, y: site.y, z: site.z, yaw: site.yaw, pitch: 0, bank: 0,
     feed: 0, air: 0, open: 0, flight: null, insect: null, landed: t,
-    scan: t, state: b.carry ? 'handle' : 'watch',
+    scan: t, state: b.carry ? 'handle' : 'watch', aim: 0, bite: 0,
     next: t + (1 + 1.24 * lull) * (b.small ? 2.6 + 5.7 * b.rand() : 16 + 30 * b.rand()),
   })
 }
@@ -73,6 +73,7 @@ function notice(b, mate, t, player, calls) {
   b.events.alarms++
   b.danger = { x: player.x, z: player.z }
   b.avoidUntil = t + 37 + b.rand() * 47
+  b.cue = null
   calls.alarm(b, t)
   if (gap(b, mate) < (b.small ? 20 : 34) && t - mate.alarmAt > 3) {
     mate.alertAt = t + 0.19 + 0.57 * mate.rand()
@@ -95,6 +96,7 @@ function transfer(b, mate, t, player, habitat, crop, escape) {
     const recent = max(0, (b.visited.get(site) ?? -Infinity) + (b.small ? 38 : 96) - t)
     const separation = gap(site, neighbor)
     const fresh = !cautious && t > b.fedUntil && crop.ripeness(site, t) >= 0.76
+    const shared = fresh && b.cue && b.cue.site.tree === site.tree
     const hop = b.small && b.site.twig && site.twig === b.site.twig
     // A whole fruiting crown is one feeding stop. A fig tree has many
     // adjacent grips and would otherwise win almost every new choice.
@@ -107,7 +109,7 @@ function transfer(b, mate, t, player, habitat, crop, escape) {
     const spacing = b.small ? 0.32 * max(0, separation - 5) : 0.13 * abs(separation - 19)
     const cost = recent * (b.small ? 0.17 : 0.06) + abs(span - (b.small ? 6 : 13)) * 0.14
     const score = (escape ? min(18, room) * 0.45 : -spacing) - cost +
-      (cautious ? 3.7 : b.small ? -0.5 : 1.1) * site.cover +
+      (cautious ? 4.2 : b.small ? -0.5 : 2.0) * site.cover + (shared ? 4.5 : 0) +
       (fresh ? b.small ? 2.5 : 1.25 : 0) + (hop && !cautious ? 3.6 : 0) -
       (retreat ? 9 : 0) - 11 * depleted + 4.7 * b.rand()
     options.push({ site, score })
@@ -117,6 +119,7 @@ function transfer(b, mate, t, player, habitat, crop, escape) {
     const flight = excursion(b, site, t, habitat, mate, player)
     if (!flight) continue
     b.flight = flight
+    b.cue = null
     b.insect = null
     b.state = flight.hop ? 'hop' : 'fly'
     b.events.moves++
@@ -129,9 +132,15 @@ function transfer(b, mate, t, player, habitat, crop, escape) {
 }
 
 function scan(b, t, dt) {
-  if (t >= b.scan) {
-    b.scan = t + (b.small ? 0.21 + b.rand() * 0.87 : 0.7 + b.rand() * 3.4)
-    b.targetLook = (b.rand() - 0.5) * 2.27
+  if (b.cue && (b.cue.until < t || t < b.avoidUntil)) b.cue = null
+  if (b.cue) {
+    const p = b.cue.site
+    b.targetLook = clamp(angle(b.yaw, heading(b, p)), -1.17, 1.17)
+    b.targetNod = clamp(Math.atan2(b.y - p.y, distance(b, p)), -0.54, 0.8)
+    b.scan = t
+  } else if (t >= b.scan) {
+    b.scan = t + (b.small ? 0.21 + b.rand() * 0.87 : 2.6 + b.rand() * 6.7)
+    b.targetLook = (b.rand() - 0.5) * (b.small ? 2.27 : 1.3)
     b.targetNod = (b.rand() - 0.26) * (b.small ? 0.81 : 0.54)
   }
   const k = min(1, dt * (b.small ? 27 : 17))
@@ -156,7 +165,7 @@ export function canopyFlock(habitat) {
         rand, visited: new Map(), trees: new Map(), site: null, wet: 0,
         phase: 6 * rand(), crouch: 0, look: 0, nod: 0,
         blink: 0, blinkAt: t + 1 + rand() * 3, alertAt: Infinity, alarmAt: -Infinity,
-        danger: null, avoidUntil: t, fedUntil: t, senseAt: t, carry: null, gulp: 0, hunted: false,
+        danger: null, avoidUntil: t, fedUntil: t, senseAt: t, carry: null, gulp: 0, hunted: false, cue: null,
         events: { alarms: 0, moves: 0, hops: 0, strikes: 0, figs: 0, swallowed: 0 },
       })
       // Independent of viewpoint. Start the second bird of each pair on
@@ -190,6 +199,8 @@ export function canopyFlock(habitat) {
     }
     if (night) {
       b.state = 'sleep'
+      b.cue = null
+      b.bite = 0
       b.look += (1.41 - b.look) * dt * 3
       b.nod = 0.25
       b.feed = 0
@@ -204,15 +215,22 @@ export function canopyFlock(habitat) {
       if (danger(b, player, habitat) || (warned && distance(b, b.danger) < 14)) {
         if (!warned) notice(b, mate, t, player, calls)
         if (transfer(b, mate, t, player, habitat, crop, true)) {
-          b.feed = 0
+          b.bite = 0
           return
         }
         b.senseAt = t + 0.52
       }
     }
     if (b.state === 'handle') {
-      b.gulp = smooth(0.14, 0.48, t - b.landed)
-      b.nod = -0.54 * sin(Math.PI * b.gulp)
+      const age = t - b.landed
+      // A tanager works a fig in the bill before tipping it back.
+      // Trogons take the captured insect straight down.
+      const fruit = b.small && b.carry === 'fig'
+      b.bite = fruit ? smooth(0, 0.05, age) * smooth(0.32, 0.26, age) *
+        (0.5 - 0.5 * Math.cos(12 * Math.PI * age)) : 0
+      b.gulp = fruit ? smooth(0.31, 0.59, age) : smooth(0.14, 0.48, age)
+      b.nod = 0.27 * b.bite - 0.54 * sin(Math.PI * b.gulp)
+      b.look *= 0.76
       if (b.gulp === 1) {
         b.events.swallowed++
         b.carry = null
@@ -227,6 +245,15 @@ export function canopyFlock(habitat) {
       if (u >= 0.48 && !b.carry && crop.pick(b.site, t)) {
         b.carry = 'fig'
         b.events.figs++
+        // A nearby partner can see a successful pluck. Check for
+        // another ripe fruit when it actually chooses a landing.
+        if (b.small && mate.state === 'watch' && t >= mate.avoidUntil && t >= mate.fedUntil) {
+          const span = gap(b, mate)
+          if (span < 11 && habitat.visible(b, mate)) {
+            mate.cue = { site: b.site, until: t + 3 }
+            mate.next = min(mate.next, t + 0.46 + 0.075 * span)
+          }
+        }
       }
       if (u >= 1) watch(b, b.site, t, lull)
       return
@@ -235,6 +262,7 @@ export function canopyFlock(habitat) {
     if (t < b.next) return
     const calm = t >= b.avoidUntil && t >= b.fedUntil
     if (calm && crop.ripeness(b.site, t) > 0.8) {
+      b.cue = null
       b.feeding = t
       b.fedUntil = t + 8 + 8 * b.rand()
       b.state = 'feed'
@@ -244,7 +272,7 @@ export function canopyFlock(habitat) {
       const sally = excursion(b, b.site, t, habitat, mate, player, true)
       if (sally) {
         b.flight = sally
-        b.insect = sally.prey
+        b.insect = { ...sally.prey }
         b.hunted = true
         b.state = 'hunt'
         b.fedUntil = t + 8
@@ -259,7 +287,7 @@ export function canopyFlock(habitat) {
     for (const b of birds) update(b, birds[b.id ^ 1], t, dt, player, night, lull)
     calls.step(t, player, hour)
     for (const b of birds) {
-      b.gape = max(b.gape, 0.38 * b.feed, b.carry ? 0.28 * (1 - b.gulp) : 0)
+      b.gape = max(b.gape, 0.38 * b.feed, b.carry ? (0.28 + 0.27 * b.bite) * (1 - b.gulp) : 0)
     }
   }
   reset()

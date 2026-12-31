@@ -9,6 +9,8 @@ const mix = (a, b, t) => a + (b - a) * t
 export function poseFrigatebird(rig, b, t) {
   const { root, body, head, jaw, blink, tail, fork, wings } = rig
   const bank = b.bank ?? 0, pitch = b.pitch ?? 0
+  // Tail and inside wrist initiate the turn before the body banks.
+  const rudder = (b.steer ?? bank) - bank
   const power = clamp(b.flap ?? 0), unload = 1 - clamp(b.open ?? 1)
   const phase = b.phase ?? 0
   const sample = phase / (2 * PI)
@@ -28,7 +30,7 @@ export function poseFrigatebird(rig, b, t) {
   blink.scale.y = clamp(b.blink ?? 0, 0.03, 1)
 
   for (const { s, shoulder, hand, fold } of wings) {
-    const relief = clamp(unload + 0.13 * s * bank + 0.038 * gust)
+    const relief = clamp(unload + 0.13 * s * bank + 0.08 * s * rudder + 0.038 * gust)
     fold(1 - relief)
     shoulder.rotation.set(angle(0, -0.017 + 0.016 * gust),
       s * angle(1, 0.019 + 0.06 * relief),
@@ -40,9 +42,9 @@ export function poseFrigatebird(rig, b, t) {
 
   // The two banks of rectrices spread into turns and scissor together
   // on a straight run. Rotate about their shared base to keep the vanes rigid.
-  const spread = 0.053 + 0.205 * abs(bank) + 0.038 * gust + 0.086 * power
+  const spread = 0.053 + 0.205 * abs(bank) + 0.114 * abs(rudder) + 0.038 * gust + 0.086 * power
   tail.rotation.set(-0.052 - 0.42 * pitch + 0.055 * power * sin(phase + 0.5),
-    -0.23 * bank, -0.28 * bank, 'YXZ')
+    -0.23 * bank - 0.15 * rudder, -0.28 * bank, 'YXZ')
   for (const { s, vane } of fork) {
     vane.rotation.set(s * bank * 0.099, -s * spread, 0)
   }

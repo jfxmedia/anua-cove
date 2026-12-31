@@ -271,6 +271,17 @@ try {
   await capture('beach')
   await page.evaluate(() => anua.frame(-1.06, -5.6, Math.PI + 0.24, 0.13, 4, 9.7))
   await capture('turn')
+  const sight = await page.evaluate(() => {
+    const { aboveSurface, surface } = anua.view.grackle.habitat
+    let skipped = 0
+    for (let i = 0; i < 5000; i++) {
+      const x = -23.5 + (i * 1.271) % 42.5, z = -13.8 + (i * 1.783) % 31.8
+      if (aboveSurface(x, surface(x, z), z)) throw Error('Sight test missed ground or a rock')
+      if (aboveSurface(x, 5, z)) skipped++
+    }
+    return skipped
+  })
+  assert(sight > 1000)
   // Follow a real hunt. The opening no longer places a kingfisher
   // on the closest fork or guarantees a strike on a particular frame.
   const hunt = await page.evaluate(async () => {
@@ -300,6 +311,7 @@ try {
     for (const [i, [x, z, yaw, pitch, start]] of starts.entries()) {
       flock.reset()
       anua.frame(x, z, yaw, pitch, start, 8.5)
+      if (view.grackle.rigs.some(r => r.root.visible)) throw Error('Beach flock still active inland')
       const pair = flock.birds.slice(2 * i, 2 * i + 2)
       for (let frame = 1; frame <= 1200; frame++) {
         const t = start + frame / 20
@@ -323,8 +335,9 @@ try {
     const { view, player, renderer } = anua
     const flock = view.seabirds, [pelican, frigate] = flock.birds
     const beach = [-2.54, 0.68, -0.368, -0.068], start = 2.22
-    flock.reset()
+    flock.reset(true)
     anua.frame(...beach, start, 8.5)
+    if (!view.grackle.rigs.every(r => r.root.visible)) throw Error('Beach flock failed to resume')
     for (let i = 1; i <= 245; i++) flock.step(start + i / 20, player, 8.5)
     const t = start + 12.25
     anua.frame(...beach, t, 8.5)

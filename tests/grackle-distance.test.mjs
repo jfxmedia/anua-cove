@@ -156,6 +156,31 @@ test('a walker passing below a high rib leaves the perched bird undisturbed', ()
   assert.equal(b.events.flee, 0)
 })
 
+test('an escaped grackle watches a lingering visitor from above until screened', () => {
+  const b = resident()
+  b.site = palm
+  b.position = { ...palm }
+  b.intent = 'escape'
+  b.setState('perch', 11)
+  b.scare = { ...sand }
+  b.lastScare = 1
+  b.age = 10.9
+  b.now = 14
+  b.seesPlayer = true
+  b.gaze = () => 0.2
+  b.look(1 / 60, player, 11)
+  assert(b.decision > 12 && b.watching && b.lookPitch > 0.5)
+  const hold = b.decision
+  b.age += 1
+  b.now += 1
+  b.seesPlayer = false
+  b.look(1 / 60, player, 11)
+  assert.equal(b.decision, hold)
+  b.seesPlayer = true
+  b.look(1 / 60, far, 33)
+  assert.equal(b.decision, hold)
+})
+
 test('a screened patch beats a nearer exposed ledge when the beach is occupied', () => {
   const ledge = { x: 6.8, z: 0, y: 1, type: 'rock' }
   const cover = { x: 8, z: 0, y: 0, radius: 0.5 }

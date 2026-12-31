@@ -111,7 +111,7 @@ export function observePeer(b, t, canSee) {
     if (call) track.heard = voice.at
     if (!attentive || (!find && !startled && !call && scan !== i)) continue
     const d = gap(b.position, peer.position)
-    const visible = d < 15 && canSee(b, peer.position, t)
+    const visible = d < 15 && canSee(b, peer.position, t, find && peer.pry ? 0.04 : 0.1)
     if (visible) {
       track.seen = point(peer.position)
       track.seenAt = t
@@ -147,7 +147,8 @@ export function observePeer(b, t, canSee) {
       if (food || (!s.cue && (contact || (visible && !peer.flight && t >= s.glance)))) {
         s.glance = t + 1.8 + 4.2 * s.random()
         const target = contact && !food ? point(voice.source) : track.seen
-        s.cue = { at: t + 0.14 + 0.2 * s.random(), target, food }
+        const pry = food && !peer.site ? peer.pry : 0
+        s.cue = { at: t + 0.14 + 0.2 * s.random(), target, food, pry }
       }
     }
   }
@@ -171,6 +172,7 @@ export function observePeer(b, t, canSee) {
     } else if (cue.food) {
       s.food = cue.target
       s.fedAt = t
+      s.pry = cue.pry
     }
   }
   return { alert, flee, look: cue.target }

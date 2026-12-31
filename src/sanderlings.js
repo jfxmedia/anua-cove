@@ -16,8 +16,8 @@ export function createSanderlings(world, u, swash, grackle) {
   const rigs = flock.birds.map(({ id }) => sanderlingModel(group, body, id))
   const tones = [-0.04, 0.05, -0.086, 0.012, 0.074, -0.015]
   const { draw, hide } = birdBatches(world, rigs, body, wing, 'Sanderling', tones)
-  function step(t, player) {
-    if (!flock.advance(t, player)) {
+  function step(t, player, hour) {
+    if (!flock.advance(t, player, hour)) {
       if (!flock.active) hide()
       return
     }

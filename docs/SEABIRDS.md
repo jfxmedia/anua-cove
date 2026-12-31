@@ -1,8 +1,9 @@
 # The old pilings
 
 Open `/?start=pilings` for the view from the beach. Stay back for about
-12 seconds to see the first landing. Swim toward the bird to flush it.
-The usual cove start stays in place.
+12 seconds to see the first landing. Approach slowly, pause before reaching
+the timbers and watch the pelican turn to face you. Move closer to flush it.
+The ordinary beach start catches the bird farther out at sea.
 
 ## Coastal visitors
 
@@ -13,14 +14,23 @@ choices for this cove.
 - The [National Park Service](https://www.nps.gov/places/000/brown-pelican.htm)
   describes Brown Pelicans using dock pilings. The [pelican](../src/pelican-model.js)
   has a [long bill, pouch and layered gray wings](https://www.allaboutbirds.org/guide/Brown_Pelican/id).
-  It flares, plants both webs, folds its wings and preens. It leaves after
-  21–44 seconds in daylight and rests longer at night. It alternates between
-  two caps, skipping the landing if someone waits there on approach.
+  It flares, plants both webs, folds its wings and preens. Sometimes it
+  [tosses its bill back to stretch its pouch](https://www.aquariumofpacific.org/onlinelearningcenter/species/california_brown_pelican/).
+  It stays for 13–33 seconds in daylight and rests longer at night.
+  [Observations at East Sand Island](https://journal.westernfieldornithologists.org/index.php/westernbirds/article/download/1672/1585#page=12)
+  inform the longer midday rests and shifts from resting to vigilance when
+  disturbed. The pelican alternates between two caps. A swimmer can cause
+  a missed landing. A flush or repeated misses lead to a longer trip offshore.
 - A [female Magnificent Frigatebird](https://www.allaboutbirds.org/guide/Magnificent_Frigatebird/id)
   has a dark head and a white breast. The [frigatebird](../src/frigatebird-model.js)
   steers with its forked tail and circles high above the water with
   [infrequent deep beats](https://www.allaboutbirds.org/guide/Magnificent_Frigatebird/overview).
-  Its route drifts with the offshore breeze. It stays airborne during visits.
+  It glides between drifting updrafts, banks and gains height while circling,
+  then levels out and loses height on the crossing. The target radius varies
+  from 10 to 15 m around the [12 m mean measured in Panama](https://doi.org/10.1242/jeb.102.1.307).
+  Afternoon winds favor a pass closer to the cove. At night it seeks lift
+  farther out to sea. From the beach it can look like a small silhouette
+  for much of a visit, even while directly offshore.
 
 [Flight](../src/seabird-flight.js) advances in fixed steps. The pelican follows
 curved routes out past the headlands, sampling the moving surface under and

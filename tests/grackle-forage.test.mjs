@@ -4,6 +4,8 @@ import { Scene, Vector3 } from 'three'
 import { ShoreBird } from '../src/shore-bird.js'
 import { grackleRig } from '../src/grackle.js'
 import { angle } from '../src/grackle-flight.js'
+import { probe, prySide } from '../src/grackle-choice.js'
+import { observePeer } from '../src/grackle-social.js'
 
 // Leave the feeding shoot undisturbed until the interruption test approaches.
 const quiet = { x: 2.4, z: 2.27, y: 1.9 }
@@ -21,6 +23,60 @@ const branch = {
 }
 const habitat = (perches) => ({ bed: () => 0, surface: () => 0, clearGround: () => true, perches })
 const bird = (perches) => new ShoreBird(habitat(perches), () => -1)
+
+test('after a miss a grackle can pry sideways, close at contact and keep the motion through an escape', () => {
+  const b = bird([first])
+  const { root, pose } = grackleRig(new Scene(), {})
+  const face = root.getObjectByName('Head and bill')
+  const jaw = root.getObjectByName('Lower bill').parent
+  const tip = () => {
+    pose(b)
+    return face.localToWorld(new Vector3(0, -0.006, 0.05))
+  }
+  const far = { x: 40, z: 44 }
+  b.advance(0, far)
+  b.yaw = 0
+  b.handling = () => 0
+  b.search = () => 0.999
+  assert.equal(probe(b, 0), 0)
+  b.search = () => 0
+  b.setState('peck', 0.31)
+  assert.equal(b.pry, -1)
+  b.advance(0.15, far)
+  const entry = tip()
+  b.advance(0.2, far)
+  assert(Math.abs(tip().y) < 0.002 && jaw.rotation.x > 0.15)
+  assert.equal(b.events.finds, 0)
+  b.advance(0.29, far)
+  const pinch = tip()
+  assert(Math.abs(pinch.y) < 0.002 && entry.x - pinch.x > 0.01)
+  assert(jaw.rotation.x < 0.001)
+  assert.equal(b.events.finds, 1)
+  assert.equal(b.events.pries, 1)
+  assert(b.launch(first))
+  assert(tip().distanceTo(pinch) < 1e-7)
+  b.advance(0.4, far)
+  assert(tip().y > 0.09)
+})
+
+test('only a witnessed find conveys a technique and only near the original patch', () => {
+  for (const visible of [true, false]) {
+    const learner = bird([]), tutor = bird([])
+    learner.peer = tutor
+    tutor.position.x += 1.2
+    observePeer(learner, 0, () => true)
+    tutor.pry = 1
+    tutor.events.finds++
+    observePeer(learner, 0.1, () => visible)
+    tutor.pry = 0
+    observePeer(learner, 0.48, () => true)
+    assert.equal(prySide(learner, 1), visible ? 1 : 0)
+    assert.equal(prySide(learner, 16), 0)
+    learner.position.x -= 3
+    assert.equal(prySide(learner, 1), 0)
+    assert.equal(learner.food.size, 0)
+  }
+})
 
 test('the eyes hold while the breast advances, move ahead briskly, then hold again', () => {
   const b = bird([])

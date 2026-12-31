@@ -11,16 +11,32 @@ function potential(p) {
   return clamp(0.25 + (p.shade ?? 0) * 0.22 + (p.radius ?? 0.8) * 0.18)
 }
 
+// A miss can prompt a slower sideways push with the bill. A bird that
+// saw another expose food can try the same technique nearby. The memory
+// is local and expires, even if the other bird stays at the patch.
+export function prySide(b, t) {
+  if (b.alarm > 0.1 || b.day.roost) return 0
+  const s = b.social
+  if (s?.pry && t - s.fedAt < 14 && distance(b.position, s.food) < 1.8) return s.pry
+  const previous = b.food.get(b.patch)
+  if (!previous || t - previous.time > 12) return 0
+  if (previous.hit) return previous.pry && b.handling() < 0.65 ? previous.pry : 0
+  if (b.handling() > 0.52 + 0.32 * (b.patch.shade ?? 0)) return 0
+  return previous.pry ? -previous.pry : b.handling() > 0.5 ? 1 : -1
+}
+
 export function probe(b, t) {
   const p = b.patch
   const prior = potential(p)
   const previous = (b.stock ?? b.food).get(p)
   const stock = previous ? 1 - (1 - previous.stock) * Math.exp((previous.time - t) / 42) : 1
-  const hit = b.search() < prior * stock ? 1 : 0
+  // Extra handling can expose prey in sheltered litter. A depleted
+  // patch still has to recover, whoever was responsible for the find.
+  const hit = b.search() < (prior + (b.pry ? 0.14 * (p.shade ?? 0) : 0)) * stock ? 1 : 0
   const learned = expectation(b, p, t)
   const quality = learned + 0.19 * (hit - learned)
-  const update = { quality, stock: Math.max(0, stock - 0.37 * hit), time: t }
-  b.food.set(p, update)
+  const update = { stock: Math.max(0, stock - 0.37 * hit), time: t }
+  b.food.set(p, { ...update, quality, hit, pry: b.pry })
   b.stock?.set(p, update)
   if (hit) {
     b.hunger = Math.max(0, b.hunger - 0.085)
