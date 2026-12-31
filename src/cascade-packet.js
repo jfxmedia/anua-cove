@@ -5,13 +5,7 @@ export const maxBeads = 64, maxLoose = 265
 const { min, max } = Math
 const drop = 2 // The other two sample kinds are airborne (0) and running (1).
 
-// Resolve half the ballistic drops. Immutable launch data keeps the same
-// choice for a drop's whole lifetime, including its point and mesh passes.
-// Quantize time because detached beads recover it by subtracting their age.
-export function showDrop(start, seed) {
-  const key = Math.round(start * 60000) ^ Math.round(seed * 1e9)
-  return Math.imul(key, 0x9e3779b1) < 0
-}
+export { showDrop } from './cascade.js'
 
 // Both paths see the same trajectory at the frame's fractional tick. A
 // worker receives only these samples, never the arc history or live solver.
@@ -69,7 +63,7 @@ export function packCascade(t, flow, spray, buffer) {
   // avoid reallocating as the channels grow. Transfer the same buffer back.
   const { channels } = flow.film
   // A pinching sample can supply both a sheet and a partial drop.
-  let size = 13 * rows * strands + 10 * maxLoose + channels.length + 9 * (maxBeads + flow.crowns.length)
+  let size = 13 * rows * strands + 10 * maxLoose + channels.length + 9 * maxBeads + 10 * flow.crowns.length
   for (const c of channels) size += 14 * c.points.length
   const bytes = size * Float64Array.BYTES_PER_ELEMENT
   if (!buffer || buffer.byteLength < bytes) buffer = new ArrayBuffer(Math.ceil(bytes / 65536) * 65536)
@@ -138,6 +132,7 @@ export function packCascade(t, flow, spray, buffer) {
       a[i++] = c.lift
       a[i++] = c.width
       a[i++] = c.bias
+      a[i++] = flow.rimMask(c, t)
       crowns++
     }
   }
@@ -199,6 +194,7 @@ export function unpackCascade(packet, previous) {
     c.lift = a[i++]
     c.width = a[i++]
     c.bias = a[i++]
+    c.knots = a[i++]
   }
   return flow
 }

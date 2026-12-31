@@ -234,6 +234,10 @@ export function climber(joints, limbs) {
     if (r.kind === 'vault') return vault(r, heading)
     const [d, y, lateral, lean, twist, bank] = r.body
     const poseTime = r.poseTime ?? r.time
+    const transfer = poseTime - r.press
+    const roll = r.shoulderRoll
+      ? r.shoulderRoll * smooth(0.322, 0.668, transfer) * smooth(0.987, 0.741, transfer)
+      : 0
     // Catches blend from the last rendered jump in the traveler rig.
     const w = (r.catchDuration ? 1 : smooth(0, 0.136, r.time)) * smooth(0, 0.114, r.duration - r.time)
     const brace = r.kind === 'step' ? 0 : smooth(0, 0.3, r.time) * smooth(0, 0.38, r.duration - r.time)
@@ -267,7 +271,8 @@ export function climber(joints, limbs) {
       const fold = smooth(0.05, 0.45, goal.y)
       const wall = brace * smooth(0.46, 0, phase)
       const out = 0.12 + wall * (0.12 + 0.17 * fold) + swing * fold
-      pole.x = s * out
+      const tuck = lead || !r.tuck ? 0 : r.tuck * smooth(-0.36, 0.12, phase) * smooth(0.9, 0.65, phase)
+      pole.x = s * (out - 0.44 * tuck)
       end.setFromEuler(angles.set(shoe[3], -s * (0.07 + 0.45 * out), -s * 0.055 * wall))
       chain(thigh, knee, foot, limb.upper, limb.lower, limb.a, limb.b, w, hints[i])
       limb.toe.rotation.x *= 1 - w
@@ -278,15 +283,20 @@ export function climber(joints, limbs) {
         continue
       }
       relative(grip)
-      angle(clavicle, 0, s * 0.152, s * clamp((goal.y - 1.22) * 0.55, -0.16, 0.314), reach)
+      angle(clavicle, 0, s * (0.152 + (lead ? roll : 0)), s * clamp((goal.y - 1.22) * 0.55, -0.16, 0.314), reach)
       shoulder(arm, clavicle)
       const high = smooth(1.26, 1.82, goal.y)
       // Clear the rising knee by opening the elbow of the released hand.
       const free =
         s === r.side && r.kind !== 'step'
-          ? smooth(0.128, 0.251, poseTime - r.press) * smooth(0.98, 0.763, poseTime - r.press)
+          ? smooth(0.128, 0.251, transfer) * smooth(0.98, 0.763, transfer)
           : 0
-      pole.set(s * (0.86 - 0.28 * high + 0.36 * free), -0.53 + 1.05 * free, 0.71)
+      const foldElbow = !lead && r.overhang ? r.overhang * smooth(0.4, 0.2, transfer) : 0
+      pole.set(
+        s * (0.86 - 0.28 * high + 0.36 * free - 0.85 * foldElbow),
+        -0.53 + 1.05 * free + 0.46 * foldElbow,
+        0.71 + 0.62 * foldElbow,
+      )
       direction.set(-s * 0.12, grip[3] * 1.02 - 0.14, -1 + 0.73 * grip[3]).normalize()
       end.setFromUnitVectors(rest.fingers, direction)
       chain(arm, elbow, hand, rest.arm, rest.forearm, rest.a, rest.b, reach, hints[i + 2], rest.axis)

@@ -1,7 +1,9 @@
 import { creekWater, creekRows, creekTop } from './creek-water.js'
 import { atlasWriter, markAtlas } from './shore-atlas.js'
 import { ReturnFilm } from './return-film.js'
-import { pages, surveyIndex, layered, sectors, foamDecay, uploadPage, markRows } from './shore-pages.js'
+import {
+  pages, surveyDistance, surveyLayerIndex, layered, sectors, foamDecay, uploadPage, markRows,
+} from './shore-pages.js'
 import { holdRunup, indexRunup } from './runup-edge.js'
 import { shoreKernel } from './shore-kernel.js'
 import { Spring } from './spring.js'
@@ -280,21 +282,41 @@ export class Swash {
     this.front[4 * i + 2] = encodeLevel(this.drain[i])
     this.front[4 * i + 3] = Math.round(255 * clamp(edge))
   }
+  // Footfalls are sparse. Read four CPU texels per page just at contact,
+  // matching the filtered sand the player sees without a GPU readback.
+  poreAt(x, z, layer) {
+    const { left, south, span } = pages[layer]
+    const w = this.w, rows = .75 * w
+    const a = clamp((x - left) * w / span - .5, 0, w - 1)
+    const b = clamp((z - south) * w / span - .5, 0, rows - 1)
+    const ix = Math.min(Math.floor(a), w - 2), iy = Math.min(Math.floor(b), rows - 2)
+    const u = a - ix, v = b - iy, data = this.data
+    const i = 4 * (layer * this.pageSize + iy * w + ix), j = i + 4 * w
+    const near = data[i] * (1 - u) + data[i + 4] * u
+    const far = data[j] * (1 - u) + data[j + 4] * u
+    return (near * (1 - v) + far * v) / 255
+  }
   sample(x, z) {
-    const i = surveyIndex(x, z, this.w, this.pages)
-    const fixed = i < 0 ? 0 : this.data[i * 4] / 255
-    if (!this.windowActive || (i >= 0 && i < this.pageSize)) return fixed
+    if (this.pages === 2) {
+      const d = surveyDistance(x, z)
+      if (d <= -.5) return this.poreAt(x, z, 0)
+      if (d < .5) {
+        const blend = smooth(-.5, .5, d)
+        return this.poreAt(x, z, 0) * (1 - blend) + this.poreAt(x, z, 1) * blend
+      }
+    }
+    // At the chart edge the roaming bed fills only the masked fraction.
+    const layer = this.pages - 1
+    const { left, south, span } = pages[layer]
+    const u = (x - left) / span, v = (z - south) / (0.75 * span)
+    const mask = smooth(0, layer ? .012 : .043, Math.min(u, 1 - u, v, 1 - v))
+    const fixed = mask ? this.poreAt(x, z, layer) * mask : 0
+    if (mask === 1 || !this.windowActive) return fixed
     const pool = this.roaming
     const weight = poolWeight(x, z, pool.bounds)
     if (!weight) return fixed
-    // Match shoreMask and the ground shader's filtered sand history
-    // so footprints and audio don't switch maps in a single step.
-    const { left, south, span } = pages[1]
-    const u = (x - left) / span, v = (z - south) / (0.75 * span)
-    const mask = smooth(0, 0.012, Math.min(u, 1 - u, v, 1 - v))
-    if (mask === 1) return fixed
     const moving = pool.sample(pool.sandHistory.bytes, x, z, 4) / 255
-    return fixed * mask + moving * weight * (1 - mask)
+    return fixed + moving * weight * (1 - mask)
   }
   brush(x, z, rx, rz, angle, strength, stone = false) {
     const c = Math.cos(angle),
@@ -340,13 +362,15 @@ export class Swash {
   bubbles(x, z, power) {
     this.basins?.flush()
     this.local(x, z)?.splash(x, z, power, true)
-    const i = surveyIndex(x, z, this.w, this.pages)
-    if (i < 0) return
-    if (this.survey?.pipeline) {
-      this.survey.bubbles.push(i, power)
-      return
+    // One physical splash above. Where the shader blends two surveys,
+    // both must see the full drop or the blend attenuates it a second time.
+    const d = this.pages === 1 ? -1 : surveyDistance(x, z)
+    for (let layer = d >= .5 ? 1 : 0; layer <= (d > -.5 ? 1 : 0); layer++) {
+      const i = surveyLayerIndex(x, z, this.w, layer)
+      if (i < 0) continue
+      if (this.survey?.pipeline) this.survey.bubbles.push(i, power)
+      else this.depositFoam(i, power)
     }
-    this.depositFoam(i, power)
   }
   depositFoam(i, power) {
     const moving = this.advected[i]

@@ -62,6 +62,8 @@ Both links start at 75% if the browser has no saved render resolution. A saved p
 
 A stencil on the scene depth target classifies the visible surface. Ground and static rock use camera motion. The hull and thrown stone use their own previous transforms. Characters, the mooring line and unknown materials use only the current frame.
 
+The temporal pass maps current jittered clip coordinates directly into the previous unjittered view. Combining each transform before uploading it keeps large world positions out of the single-precision shader, especially on the summit. The transformed W is a depth ratio. Multiplying by current view depth restores metres for the rejection tests. Only depth/class lookups add the previous jitter; display history stays unjittered.
+
 With **Track water and foliage** enabled, both shaders estimate where a surface was in the previous frame. They encode the difference from camera-only motion in existing alpha channels. No extra draw or full-screen velocity target is required.
 
 - Palm fronds and broad leaves evaluate the same bend at the previous wind time. Flexible grass and understory use the previous flutter with the same blade seed. Active contact hinges and oversized movements reject history. Leaf codes stay above the contact-light threshold, with four eight-direction speed bands and six additional directions for slow motion near 0.065 input pixels per frame.
@@ -141,6 +143,8 @@ node tools/train-history.mjs captures/combined.ndjson captures/candidate.json --
 For a short follow-up, add `HISTORY_PATHS=palms,backwash` to the first collection command or `HISTORY_PATHS=east-current` to the second. Use a new output name. The collector keeps the scheduled times and resets history at each selected path. Earlier paths can still influence simulation state, so compare candidates on identical rows and repeat the complete sequence before promotion.
 
 The evaluator accepts validation-only rows, so a new holdout can test an existing compatible checkpoint without collecting training paths again. The console includes `heldOut` results per camera from the same bounded sample as the total. Checkpoints omit camera names and retain aggregate statistics and the replay signature. Save the source commit, settings and counts next to private data outside disposable worktrees. The review command points to the local archive when present. Use a new batch directory under `anua-cove/captures/history` in the user state directory. Other machines need their own local data. Only share the code and review marker through Git.
+
+Replay revision 4 also corrects the moving-water encoder to round to the nearest decoded displacement on each axis. It preserves the byte ranges, reactive threshold, bed and foam codes, and decoder. The corrected input vectors change the offline compatibility signature.
 
 Replay revision 3 keeps foam class 8 from revision 2 and excludes moving silhouettes from mixed-leaf history. The trained spatial weights and their input classes are unchanged. Keep the previous pilot for regression studies with its original code. The new rows require a compatible checkpoint. Include retreat, a new lip, waterfall spray and moving leaf edges in the next coverage review.
 

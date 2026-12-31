@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { cascadeFlow, rate, rows, strands } from '../src/cascade.js'
+import { cascadeFlow, rate, rows, strands, trajectory } from '../src/cascade.js'
 import { creekWater, creekRows } from '../src/creek-water.js'
 import { receiver } from '../src/cascade-contact.js'
 import { ledgeHeight } from '../src/falls-rock.js'
@@ -26,6 +26,25 @@ function coupled() {
   flow.advance(0, flat, ignore)
   return flow
 }
+
+test('the airborne pressure curtain predicts the next isolated tick without moving wet shelves', () => {
+  const flow = coupled(), p = flow.row(0)[0], dt = 1 / rate
+  Object.assign(p.live, { x: 13, y: 1.42, z: falls.z, vx: -1, vy: -2, vz: .6, stage: 2 })
+  p.stage = 2
+  const start = { ...p.live }
+  const mid = trajectory({}, p, dt / 2), end = trajectory({}, p, dt)
+  assert.equal(mid.y, start.y + dt / 2 * (start.vy - 9.81 * dt / 4))
+  assert.equal(mid.vy, start.vy - 9.81 * dt / 2)
+  assert.deepEqual(p.live, start)
+  for (const supported of [{ stage: 1, run: true }, { stage: 3, run: false }]) {
+    const q = { stage: supported.stage, live: { ...start, run: supported.run } }
+    const pose = trajectory({}, q, dt)
+    assert.equal(pose.vy, start.vy)
+    assert.equal(pose.y, start.y + dt * start.vy)
+  }
+  flow.advance(1, flat, ignore)
+  for (const k of ['x', 'y', 'z', 'vy']) assert(Math.abs(end[k] - p.live[k]) < 1e-12, k)
+})
 
 test('a pressure jet delivers motion at the pool crossing, not the end of the tick', () => {
   const flow = coupled(), p = flow.row(0)[0]
@@ -69,17 +88,24 @@ test('a jet can hit an exposed rock but not a rock beyond its first contact with
 test('a rising jet leaves the surface without a splash and lands once on its return', () => {
   const flow = coupled()
   const layer = flow.row(0)
-  for (let j = 0; j < 2; j++) {
+  // The last jet stays covered for a full tick before emerging.
+  const depths = [0, .001, .007]
+  for (const [j, depth] of depths.entries()) {
     const p = layer[j]
-    Object.assign(p.live, { x: 13, y: falls.y - .001 * j, z: falls.z + j * .4, vx: 0, vy: .4, vz: 0, stage: 2 })
+    Object.assign(p.live, { x: 13, y: falls.y - depth, z: falls.z + j * .4, vx: 0, vy: .4, vz: 0, stage: 2 })
     Object.assign(p, { stage: 2, volume: .001 })
   }
   const strikes = () => flow.strikes.filter(e => e.volume === .001)
   flow.advance(1, flat, ignore)
   assert.equal(strikes().length, 0)
   for (let i = 2; i <= 7; i++) flow.advance(i, flat, ignore)
-  assert.equal(strikes().length, 2)
-  assert(strikes().every(e => e.vy < 0 && e.t > .07))
+  assert.equal(strikes().length, depths.length)
+  for (const e of strikes()) {
+    const depth = depths[Math.round((e.z - falls.z) / .4)]
+    const speed = Math.sqrt(.4 ** 2 - 2 * 9.81 * depth)
+    assert(Math.abs(e.vy + speed) < 1e-10)
+    assert(Math.abs(e.t - (.4 + speed) / 9.81) < 1e-10)
+  }
 })
 
 test('a lateral impulse changes a neighboring falling parcel before either reaches the rock', () => {

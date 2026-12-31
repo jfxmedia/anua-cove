@@ -35,14 +35,24 @@ export function surveyThread() {
     const cells = new Float64Array(buffer, state, 7 * count)
     const boxes = new Int32Array(buffer, changed, 48)
     const dose = new Float32Array(buffer, ptr[13], size * 12)
-    const old = new Float32Array(buffer, foam, size)
+    // Unsurveyed cells in the solver foam field stay zero (offshore
+    // deposits live in a separate map). Stage the incoming runs in the
+    // output scratch: swash() writes every surveyed cell before return.
+    const old = new Uint8Array(buffer, foam, 4 * size)
+    const packed = new Uint8Array(buffer, ptr[8], 4 * count)
+    const incoming = spans.filter(([id]) => id === 8)
+    const start = incoming[0]?.[3] ?? 0
+    const foamRuns = incoming.map(([, offset, n, at]) => ({
+      offset, part: packed.subarray(at - start, at - start + n),
+    }))
     const runs = spans.map(([id, offset, n, at]) => ({
       id, at, view: new Uint8Array(buffer, ptr[id] + offset, n),
     }))
     self.onmessage = ({ data: { packet, phase, args, edits } }) => {
       const bytes = new Uint8Array(packet.buffer)
       frame.set(phase)
-      old.set(new Float32Array(packet.buffer, init.offset, size))
+      packed.set(new Uint8Array(packet.buffer, start, packed.length))
+      for (const { offset, part } of foamRuns) old.set(part, offset)
       if (edits) {
         for (let j = 0; j < edits.length; j += 3) {
           dose[edits[j]] = edits[j + 1]
@@ -53,7 +63,7 @@ export function surveyThread() {
           if (id !== 8) view.set(new Uint8Array(packet.buffer, at, view.length))
       }
       api.waves(count, coeff, sequence, clock, state, 7)
-      const input = new Float64Array(packet.buffer, init.offset + 4 * size, boundary.length * 5)
+      const input = new Float64Array(packet.buffer, init.offset, boundary.length * 5)
       let j = 0
       for (const i of boundary) {
         const k = 7 * i
@@ -158,8 +168,14 @@ export function surveyWorker(s, module, site, coeff, stride, train, phaseSize, c
     run.part = stage.subarray(run.at - block.start, end - block.start)
     block.runs.push(run)
   }
-  const inputBytes = size * 4 + boundary.length * 40
-  // The reply reuses the tail of the foam and boundary input for dirty bounds.
+  // Both foam buffers swap at commit. Reuse the return slots for the
+  // current input instead of also sending a complete page every tick.
+  const original = s.foam
+  const foamRuns = runs.filter(run => run.id === 8).map(({ at, offset, view }) => ({
+    at, a: new Uint8Array(original.buffer, original.byteOffset + offset, view.length), b: view,
+  }))
+  const inputBytes = boundary.length * 40
+  // The reply reuses the tail of the boundary input for dirty bounds.
   // A committed tick is already resident on the worker. Only foam, the
   // basin boundary and rock splashes can change between survey solves.
   const impacts = new Set()
@@ -173,6 +189,7 @@ export function surveyWorker(s, module, site, coeff, stride, train, phaseSize, c
     start(phase, args) {
       const packet = transport.acquire(words)
       if (!packet) return
+      const bytes = new Uint8Array(packet.buffer)
       let edits = null
       if (contact.changedDoses && impacts.size < 1024) {
         edits = []
@@ -183,12 +200,12 @@ export function surveyWorker(s, module, site, coeff, stride, train, phaseSize, c
           edits.push(2 * (band * size + i), contact.dose[k], contact.dose[k + 1])
         }
       } else {
-        const bytes = new Uint8Array(packet.buffer)
         for (const run of runs) if (run.id !== 8) bytes.set(run.view, run.at)
       }
       this.invalidate()
-      new Float32Array(packet.buffer, offset, size).set(s.foam.subarray(0, size))
-      const input = new Float64Array(packet.buffer, offset + size * 4, boundary.length * 5)
+      const first = s.foam === original
+      for (const { at, a, b } of foamRuns) bytes.set(first ? a : b, at)
+      const input = new Float64Array(packet.buffer, offset, boundary.length * 5)
       let j = 0
       for (const c of connections) j = c.gather(input, j)
       return transport.send(phase, args, edits)

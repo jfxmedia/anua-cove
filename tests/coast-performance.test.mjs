@@ -522,6 +522,7 @@ swellTest('worker and local swash agree through foam impacts, skipped draws and 
 
 swellTest('complete survey snapshots match local rock wetness, impulses and both foam buffers', async (t) => {
   let release, hold = false
+  let expectedBytes, packetBytes
   const site = {
     postMessage(data, transfer) {
       const packet = structuredClone(data, { transfer })
@@ -541,7 +542,12 @@ swellTest('complete survey snapshots match local rock wetness, impulses and both
       if (data.spans) {
         // The unsurveyed corner never needs a rock dose or coating transfer.
         assert(!data.spans.some(([id, offset]) => id >= 13 && offset === 0))
-      }
+        // The previous foam travels in the next foam's exact output runs,
+        // leaving only boundary input or dirty boxes beyond the snapshot.
+        const foam = data.spans.filter(([id]) => id === 8)
+        assert.equal(foam.reduce((total, [, , n]) => total + n, 0), 4 * data.count)
+        expectedBytes = data.offset + Math.max(48 * 4, 40 * data.boundary.length)
+      } else packetBytes = data.packet.byteLength
       site.onmessage({ data: structuredClone(data, { transfer }) })
     }
     terminate() {}
@@ -586,6 +592,7 @@ swellTest('complete survey snapshots match local rock wetness, impulses and both
   }
   const baseline = await run(false)
   const complete = await run('pipeline')
+  assert.equal(packetBytes, expectedBytes)
   baseline.forEach((a, i) => assert(a.every((x, j) => x === complete[i][j]), 'channel ' + i))
   hold = true
   s.update(1.4, 12, p, 'pipeline')

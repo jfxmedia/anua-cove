@@ -386,7 +386,7 @@ test('releasing movement or orbiting away cancels the forward handoff', () => {
   }
 })
 
-test('the eastern granite corner offers a nearer grip to the hand over its recess', async () => {
+async function easternGranite(hz, yaw) {
   const [, x, z, size, a, burial, ys = 1] = placements().rocks.find(
     ([id, x, z]) => id === 'granite' && x === 14.1 && z > 6 && z < 19,
   )
@@ -400,14 +400,20 @@ test('the eastern granite corner offers a nearer grip to the hand over its reces
   g.translate(-center.x, -g.boundingBox.min.y, -center.z).scale(scale, scale, scale)
   const shape = rockShape(g, x, land(x, z) - burial * size, z, size, a, ys)
   const rx = box.x * scale * size * 0.483, rz = box.z * scale * size * 0.483
-  const { p, point, tick, until } = setup(60, { x, z, a, rx, rz, shape, top: shape.bounds.max.y, kind: 'rock' })
-  p.x = x
-  p.z = z - Math.max(rx, rz) - 1.6
+  const { p, point, tick, until } = setup(hz, { x, z, a, rx, rz, shape, top: shape.bounds.max.y, kind: 'rock' })
+  const approach = Math.max(rx, rz) + 1.6
+  p.x = x + Math.sin(yaw) * approach
+  p.z = z + Math.cos(yaw) * approach
   p.y = land(p.x, p.z) + 1.62
-  p.heading = p.yaw = Math.PI
+  p.heading = p.yaw = yaw
   until(() => p.climb, 1)
   const r = p.climb
   assert.equal(r.kind, 'mantle')
+  return { p, point, tick, until, r, shape }
+}
+
+test('the eastern granite corner offers a nearer grip to the hand over its recess', async () => {
+  const { point, tick, until, r } = await easternGranite(60, Math.PI)
   until(() => r.time >= r.press - 0.1, 1)
   for (let frame = 0; frame < 12 && r.time < r.press + 0.06; frame++) {
     for (const [i, hand] of ['HandL', 'HandR'].entries()) {
@@ -418,4 +424,30 @@ test('the eastern granite corner offers a nearer grip to the hand over its reces
     tick(1)
   }
   assert(r.time >= r.press + 0.06)
+})
+
+test('the trailing knee clears the high granite rim while one palm takes the load', async () => {
+  for (const hz of [30, 60, 144]) {
+    const { p, point, tick, until, r, shape } = await easternGranite(hz, Math.PI / 2)
+    const lead = r.side < 0 ? 'L' : 'R'
+    const trail = r.side < 0 ? 'R' : 'L'
+    const clearance = (q) => q.y - shape.height(q.x, q.z)
+    until(() => r.poseTime - r.press >= 0.615, 1)
+    let overlap = false
+    const palm = point('Hand' + lead)
+    assert(Math.abs(clearance(palm) - 0.067) < 0.005)
+    for (let i = 0; p.climb && i < hz && r.poseTime - r.press < 1.05; i++) {
+      for (const joint of ['Knee', 'Foot', 'Toe']) {
+        assert(clearance(point(joint + trail)) >= 0, joint + ' sank through the high rim at ' + hz)
+      }
+      if (r.poseTime - r.press < 0.743) {
+        assert(point('Hand' + lead).distanceTo(palm) < 0.005, 'support wrist slipped')
+        if (Math.abs(clearance(point('Foot' + lead)) - 0.073) < 0.012) overlap = true
+      }
+      tick(1)
+    }
+    assert(overlap, 'palm released before the lead foot planted')
+    until(() => !p.climb, 1)
+    assert.equal(p.support?.shape, shape)
+  }
 })

@@ -527,10 +527,8 @@ swellTest('footstep wetness fades into the moving sand across both outer survey 
     // the two neighbouring moving cells contribute equally.
     const at = (d) => s.sample(x + dx * d, z + dz * d)
     const width = 0.012 * (dx ? 136 : 102)
-    for (const d of [-width, -width / 2, -0.000001]) {
-      const i = surveyIndex(x + dx * d, z + dz * d, s.w, s.pages)
-      s.data[4 * i] = 204
-    }
+    // Seed the full bilinear footprint of each fixed-map probe.
+    for (let i = s.pageSize; i < 2 * s.pageSize; i++) s.data[4 * i] = 204
     b.sandHistory.bytes.fill(0)
     for (let i = 0; i < b.model.n; i++) b.sandHistory.bytes[4 * i] = 51
     assert(Math.abs(at(-width) - 0.8) < 1e-6)

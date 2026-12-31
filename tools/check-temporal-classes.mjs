@@ -28,12 +28,12 @@ try {
       view: depth.createView(), depthClearValue: .5, depthLoadOp: 'clear', depthStoreOp: 'store',
     } }).end()
     queue.submit([command.finish()])
-    const uniform = device.createBuffer({ size: 304, usage: B.UNIFORM | B.COPY_DST })
-    const data = new Float32Array(76)
-    for (let i = 0; i < 64; i += 16)
+    const uniform = device.createBuffer({ size: 240, usage: B.UNIFORM | B.COPY_DST })
+    const data = new Float32Array(60)
+    for (let i = 0; i < 48; i += 16)
       for (let j = 0; j < 16; j += 5) data[i + j] = 1
     // At depth .5 the view distance is one, matching the identity projection.
-    data.set([2/3, 2, 1, 1, .35/9, -.46/7, 0, 0, 1, 1, 0, 0], 64)
+    data.set([2/3, 2, 1, 1, .35/9, -.46/7, 0, 0, 1, 1, 0, 0], 48)
     const flags = texture('r8uint'), sea = texture('r8uint')
     const source = texture('rgba8unorm'), scene = texture('rgba8unorm')
     const history = [0, 1].map(() => [
@@ -51,7 +51,7 @@ try {
       if (crossing) pixels[4*(3*9+5)] = 91
       put(source, pixels)
       put(sea, new Uint8Array(63).fill(stencil))
-      data[73] = advanced
+      data[57] = advanced
       queue.writeBuffer(uniform, 0, data)
       const [color, meta] = history[index]
       const bindings = [null, depth, flags, source, ...history[1-index], color, meta, scene, depth, sea]
@@ -85,9 +85,9 @@ try {
     const mixed = await frame(Array.from({ length: 63 }, (_, i) => pattern[i%5]))
     // The center is 76% leaf with one non-leaf tap at (5,3). Cancel
     // the jitter in the inverse lens so both frames visit the same pixel.
-    data.set([.25/9, -.03/7, .25/9, -.03/7], 68)
-    data[12] = -2*data[68]
-    data[13] = -2*data[69]
+    data.set([.25/9, -.03/7, .25/9, -.03/7], 52)
+    data[12] = -2*data[52]
+    data[13] = -2*data[53]
     const edges = []
     for (const [i, shader] of sources.entries()) {
       if (i) pipeline = await compile(shader)
@@ -98,11 +98,11 @@ try {
         leaves[4*neighbor+3] = drift
         put(flags, tags)
         put(scene, leaves)
-        data[66] = 0
+        data[50] = 0
         await frame(0)
-        data[66] = 1
+        data[50] = 1
         const warm = await frame(0, 6, 1, true)
-        data[66] = 0
+        data[50] = 0
         const cold = await frame(0, 6, 1, true)
         edges.push({ i, tag, drift, center: warm.center, owner: warm.ids[neighbor], delta: warm.red-cold.red })
       }

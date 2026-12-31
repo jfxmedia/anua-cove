@@ -1,6 +1,6 @@
 import { bodySection, insideBody } from './cascade-contact.js'
 import * as T from 'three'
-import { beadLife, rate, maxFans } from './cascade.js'
+import { beadLife, rimLaunch, rate, maxFans } from './cascade.js'
 import { maxBeads, maxLoose, showDrop } from './cascade-packet.js'
 import { cascadeSheet, curtainCapacity, sheetVertices, spillVertices } from './cascade-sheet.js'
 import { changedItems } from './dynamic-attributes.js'
@@ -127,11 +127,10 @@ export function cascadeSkin() {
 
   // The thickest knots separate from the thinning rim of a splash fan.
   // Give each a rounded silhouette that stretches along its velocity.
-  function knot(c, age, side, life) {
-    if (!showDrop(c.t, side)) return
-    const s = side * c.width
-    const vx = c.vx - c.vz * s, vz = c.vz + c.vx * s
-    const lift = c.lift * (1.14 - .24 * side * side + .26 * c.bias * side)
+  const rim = {}
+  function knot(c, age, bit, life) {
+    rimLaunch(c, bit, rim)
+    const { vx, vz, vy: lift } = rim
     const vy = lift - 9.81 * age
     const x = c.x + vx * age, y = c.y + age * (lift - 4.905 * age), z = c.z + vz * age
     if (y <= c.y) return
@@ -195,8 +194,8 @@ export function cascadeSkin() {
   // spray selection for its lifetime and place a satellite in its wake.
   function shed(a, fraction) {
     if (loose >= maxLoose) return
-    const { x, y, z, p, speed } = a
-    const { vx, vy, vz, volume } = p
+    const { x, y, z, p, speed, vy } = a
+    const { vx, vz, volume } = p
     const start = p.born / rate
     const r = min(.0105, .005 + .24 * a.radius) * Math.cbrt(fraction)
     loose++
@@ -272,9 +271,9 @@ export function cascadeSkin() {
         }
         section(j)
       }
-      knot(c, age, -.72 + .31 * c.bias, life)
-      knot(c, age, c.bias, life)
-      knot(c, age, .72 + .31 * c.bias, life)
+      // The worker receives a mask already filtered at the render time.
+      const mask = flow.rimMask ? flow.rimMask(c, t) : c.knots
+      for (let bit = 1; bit <= mask; bit *= 2) if (mask & bit) knot(c, age, bit, life)
     }
     geometry.setDrawRange(0, n)
     changedItems(geometry.index, n)

@@ -80,6 +80,8 @@ The design draws on Guerrilla’s [traversal presentation](https://gdcvault.com/
 
 Run `node --test tests/{traveler,jump,rock-shape,climbing,rock-jumps,rock-grit,trunk-collisions}.test.mjs` in Bash. Run `node tools/climb-check.mjs` to sweep twelve approach angles around the island’s solid rock placements at 30 Hz. This offline test keeps the water below ground, uses actual rock and vegetation collision data and checks the climb, handoff and next 3.1 seconds of forward movement. It counts reachable approaches. Several may lead to the same shelf. Check the actual landmark in third person from the sand just inland of the large slanted boulder. Orbit during the press, release movement at the top and then jump off. Repeat with a high rock at the edge of the cove. On a phone check the stick and camera together.
 
+For a slanted lip, approach the eastern granite at (14.1, 8.86) at yaw π/2 and then π. The trailing knee should fold inward as the heel rises over the higher side. The supporting shoulder should roll over the planted palm until the lead foot settles. `tests/climbing.test.mjs` checks the posed wrist and lower-leg joints against this scan, not just animation targets. These are joint checks, not a guarantee that the entire skin or clothing clears every projection.
+
 ### Climbing motion sources and checks
 
 `src/climb-motion.js` stores three small sets of samples. The game stretches them over each route and mirrors the lead side as needed. The rock sets the height, contact points and number of steps. The source skeletons and their root translations stay offline.

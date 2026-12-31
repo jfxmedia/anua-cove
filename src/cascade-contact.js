@@ -222,6 +222,9 @@ export function poolContact(from, p, level, rate, before = Infinity) {
   const start = level(from.x, from.z, falls.y)
   const relative = p.vy + gravity / rate - (y - start) * rate
   const disc = relative ** 2 + 2 * gravity * (from.y - start)
+  // A rising parcel may need more than one tick to emerge. The
+  // descending root is still ahead; don't clamp it to this endpoint.
+  if (disc > 0 && relative > gravity / rate) return
   // Use the descending root even if the parcel rose and came back
   // in one tick. If it stayed covered, it arrived at the start.
   const fraction = disc > 0 ? max(0, min(1, rate * (relative + sqrt(disc)) / gravity)) : 0

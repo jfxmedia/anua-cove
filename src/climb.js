@@ -41,8 +41,9 @@ function path(r, momentum) {
     legs = [[], []]
   const body = []
   // Pelvis position, trunk lean, axial rotation and side bend.
-  function hip(t, d, y, x = 0, lean = 0.08, twist = 0, bank = 0) {
-    body.push([t, d, y, x, lean, twist, bank])
+  // Hinge forward as the hips rise to keep the loaded shoulder low.
+  function hip(t, d, y, x = 0, lean = 0.08, twist = 0, bank = 0, boost = 0) {
+    body.push([t, d, y + boost, x, lean + 2.4 * boost, twist, bank])
   }
   const reach = (keys, t, point) => keys.push([t, ...point])
   const hold = (keys, t) => keys.push([t, ...keys.at(-1).slice(1)])
@@ -69,19 +70,43 @@ function path(r, momentum) {
   // Look toward the far side first so the palm can take body weight
   // as the shoulders move over the ledge. Keep the target on the scan.
   function replant(s, hand) {
+    // Score both ends of the shoulder sweep in the ledge frame. Leave
+    // a shoe width around the arriving foot, even on a broken corner.
+    const ankle = end + 0.017 - 0.036 * s
+    let best = hand, error = Infinity
     for (const [d, x] of [
       [lip + 0.399, 0.354],
+      [lip + 0.38, 0.28],
+      [lip + 0.44, 0.245],
+      [lip + 0.49, 0.315],
+      [lip + 0.29, 0.278],
       [end + 0.111, 0.316],
       [end + 0.066, 0.258],
-      [end, 0.193],
+      [lip + 0.30, -0.01],
+      [lip + 0.39, -0.01],
+      [lip + 0.21, -0.01],
     ]) {
       const top = r.height(d, s * x)
-      if (abs(top - h) < 0.12) return [d, top + 0.067, s * x, 0.139, 1]
+      if (abs(top - h) > 0.15) continue
+      if (hypot(ankle - d, x - 0.123) < 0.13 || hypot(ankle + 0.15 - d, x - 0.123) < 0.13) continue
+      const reach = max(
+        hypot(d - lip - 0.185, x - 0.178, h + 0.423 - top),
+        hypot(d - lip - 0.419, x - 0.242, h + 0.519 - top),
+      )
+      const cost = reach + (x < 0.2 ? 0.015 : 0)
+      if (cost < error) {
+        best = [d, top + 0.067, s * x, 0.139, 1]
+        error = cost
+      }
+      if (error < 0.523) break
     }
-    return hand
+    // Let the clavicle roll forward when the wrist would be at full
+    // extension. Neither bone in the arm stretches to satisfy a hold.
+    r.shoulderRoll = clamp((error - 0.475) * 5.4, 0, 0.59)
+    return best
   }
-  const shelf = (s, x) => {
-    for (const u of [0.03, 0.08, 0.135, 0.19, 0.24]) {
+  const shelf = (s, x, offsets = [0.03, 0.08, 0.135, 0.19, 0.24]) => {
+    for (const u of offsets) {
       const d = lip + u
       const y = r.height(d, s * x)
       if (abs(y - h) < 0.19) {
@@ -173,6 +198,17 @@ function path(r, momentum) {
       hip(t, d, y, dir * 0.046, 0.41, -dir * 0.214, dir * 0.076)
     }
   }
+  // The trailing knee passes the high side of a slanted rim. Measure
+  // that shoulder once, then tuck the heel and lift the pelvis over it.
+  let hump = 0
+  if (!step) {
+    for (const u of [-0.19, -0.09, 0, 0.11, 0.2]) {
+      hump = max(hump, min(0.19, r.height(lip + u, -lead * 0.151) - h))
+    }
+  }
+  const tuck = smooth(0.04, 0.12, hump)
+  r.tuck = tuck
+  const room = 0.051 + 0.31 * hump
   if (step) {
     const at = (f) => entry + (duration - entry) * f
     hip(at(0.31), max(approach, lip - 0.235), 0.83 + 0.16 * h, -lead * 0.056, 0.41, 0.16 * lead)
@@ -206,18 +242,18 @@ function path(r, momentum) {
       -0.15 * lead,
       0.105 * lead,
     )
-    hip(press + 0.355, lip - 0.304, h + 0.29, -lead * 0.01, lean[2], -0.047 * lead, 0.116 * lead)
+    hip(press + 0.355, lip - 0.304, h + 0.29, -lead * 0.01, lean[2], -0.047 * lead, 0.116 * lead, room * 0.4)
     // Keep the loaded shoulder low until the leading heel lands. One
     // palm takes the weight as the pelvis rolls across to that knee.
-    hip(mount, lip - 0.114, h + 0.367, lead * 0.039, lean[3], 0.158 * lead, 0.093 * lead)
-    hip(mount + 0.15, lip - 0.014, h + 0.401, lead * 0.082, lean[4] * 1.06, 0.246 * lead, -0.026 * lead)
+    hip(mount, lip - 0.114, h + 0.367, lead * 0.039, lean[3], 0.158 * lead, 0.093 * lead, room * 0.95)
+    hip(mount + 0.15, lip - 0.014, h + 0.401, lead * 0.082, lean[4] * 1.06, 0.246 * lead, -0.026 * lead, room)
     // A broken rim can put the safe stance half a metre behind the lip.
     // Carry the extra travel through the knee plant and rise so it never
     // all lands in the 109 ms between gathering the feet and standing.
     const deep = max(0, end - lip - 0.29)
-    hip(mount + 0.32, lip + 0.079 + 0.18 * deep, h + 0.493, lead * 0.077, lean[5], 0.156 * lead, -0.067 * lead)
-    hip(mount + 0.456, lip + 0.121 + 0.46 * deep, h + 0.588, lead * 0.051, lean[6], 0.098 * lead)
-    hip(mount + 0.565, end - 0.059 - 0.29 * deep, h + 0.678, lead * 0.029, lean[7] * 0.75, 0.064 * lead)
+    hip(mount + 0.32, lip + 0.079 + 0.18 * deep, h + 0.493, lead * 0.077, lean[5], 0.156 * lead, -0.067 * lead, room * 0.62)
+    hip(mount + 0.456, lip + 0.121 + 0.46 * deep, h + 0.588, lead * 0.051, lean[6], 0.098 * lead, 0, room * 0.25)
+    hip(mount + 0.565, end - 0.059 - 0.29 * deep, h + 0.678, lead * 0.029, lean[7] * 0.75, 0.064 * lead, 0, room * 0.06)
     hip(finish - 0.187, end - 0.027 - 0.04 * deep, h + 0.82, lead * 0.012, lean[8] * 0.79, 0.032 * lead)
   }
   hip(duration, end, h + 0.92)
@@ -226,15 +262,20 @@ function path(r, momentum) {
       first = s === lead,
       arm = arms[i],
       leg = legs[i]
-    reach(leg, 0, stance(s, 0, 0))
+    // Start a little farther back on the side of a projecting knee-high bulge.
+    const near = min(r.face(0.48, s * 0.18), r.face(0.62, s * 0.24))
+    const back = clamp(0.23 - near, 0, 0.16)
+    reach(leg, 0, stance(s, -back, 0))
     reach(arm, 0, relaxed(s, 0, 0))
     if (approach > 0.15) {
       hold(leg, first ? 0.012 : entry * 0.34)
       reach(leg, entry * (first ? 0.37 : 0.69), [approach * 0.54, 0.175, s * 0.135, -0.16, 1])
       reach(leg, entry * (first ? 0.78 : 0.98), stance(s, approach, 0))
     }
-    const stanceY = r.height(end + 0.017 - 0.036 * s, s * 0.123)
-    const standing = stance(s, end, clamp(stanceY, h - 0.128, h + 0.128))
+    const stanceY = clamp(r.height(end + 0.017 - 0.036 * s, s * 0.123), h - 0.128, h + 0.128)
+    const standing = stance(s, end, stanceY)
+    const toe = r.height(standing[0] + 0.147, s * 0.123)
+    standing[3] = clamp((toe - stanceY) / 0.15, 0, 0.46)
     if (step) {
       const at = (f) => entry + f * (duration - entry)
       hold(leg, at(first ? 0 : 0.38))
@@ -256,6 +297,17 @@ function path(r, momentum) {
         for (const width of [0.113, 0.062]) {
           const inset = shelf(s, width)
           if (inset && inset[0] < hand[0] - 0.03) hand = inset
+        }
+      }
+      // A projecting corner can fill the entire path to the outer
+      // grip. Reach up from outside and hook the nearer edge instead.
+      const overhang = !first && !tall ? smooth(0.125, 0.46, lip - r.face(h - 0.1, s * 0.303)) : 0
+      if (overhang) {
+        r.overhang = overhang
+        const f = r.face(h - 0.08, s * 0.163)
+        if (f < lip - 0.1) {
+          const d = max(f - lip + 0.07, -0.28)
+          hand = shelf(s, 0.163, [d, d + 0.055]) || hand
         }
       }
       if (!hand) return false
@@ -338,11 +390,11 @@ function path(r, momentum) {
       } else {
         const at = grab - (first ? 0.068 : 0)
         reach(arm, at * 0.48, [
-          min(hand[0] - 0.125, approach + 0.195),
-          max(0.878, h - 0.218),
-          s * 0.329,
+          min(hand[0] - 0.125, approach + 0.195) - 0.24 * overhang,
+          max(0.878, h - 0.218) + 0.29 * overhang,
+          s * (0.329 - 0.145 * overhang),
           0.71,
-          0.66,
+          0.66 + 0.34 * overhang,
         ])
         reach(arm, at, hand)
         if (h > 1.09 && first) {
@@ -423,9 +475,9 @@ function path(r, momentum) {
         reach(leg, mount + 0.068, [end - 0.091, h + 0.128, s * 0.17, -0.076, 1])
         reach(leg, mount + 0.165, standing)
       } else {
-        reach(leg, mount - 0.042, [pass - 0.136, h - 0.33, wide, -0.794, 1])
-        reach(leg, mount + 0.131, [lip - 0.31, h - 0.018, wide, -1.037, 1])
-        reach(leg, mount + 0.287, [lip - 0.118, h + 0.167, wide, -0.525, 1])
+        reach(leg, mount - 0.042, [pass - 0.136, h - 0.33 + 0.22 * tuck, wide, -0.794 + 0.24 * tuck, 1])
+        reach(leg, mount + 0.131 - 0.026 * tuck, [lip - 0.34, h - 0.018 + 0.143 * tuck + hump, wide, -1.037 + 1.07 * tuck, 1])
+        reach(leg, mount + 0.287, [lip - 0.095, h + 0.167 + 0.7 * hump, wide, -0.525 + 0.51 * tuck, 1])
         reach(leg, mount + 0.472, standing)
       }
       if (first) reach(leg, finish, standing)

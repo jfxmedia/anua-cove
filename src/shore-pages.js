@@ -8,8 +8,13 @@ export const pages = [
   { left: -68, south: -30, span: 136 },
 ]
 
+// Signed distance used by shoreLookup in the surface shader below.
+export function surveyDistance(x, z) {
+  return Math.max(Math.abs(x) - 20, -9.5 - z, z - 21)
+}
+
 export function pageIndex(x, z) {
-  return Math.abs(x) > 20 || z < -9.5 || z > 21 ? 1 : 0
+  return +(surveyDistance(x, z) > 0)
 }
 
 function extend(box, x, y, width, height) {
@@ -34,7 +39,10 @@ export function shoreRows(cells, width, rows, pages) {
 }
 
 export function surveyIndex(x, z, w, pageCount) {
-  const layer = pageCount === 1 ? 0 : pageIndex(x, z)
+  return surveyLayerIndex(x, z, w, pageCount === 1 ? 0 : pageIndex(x, z))
+}
+
+export function surveyLayerIndex(x, z, w, layer) {
   const { left, south, span } = pages[layer]
   const a = Math.floor(((x - left) * w) / span),
     b = Math.floor(((z - south) * w) / span)
