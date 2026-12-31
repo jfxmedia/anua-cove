@@ -77,7 +77,16 @@ test('both capture grids share a replay version and evaluation refuses mismatche
   const write = records => writeFileSync(file, records.map(row => JSON.stringify(row)).join('\n'))
   write(rows)
   const fit = run()
-  assert.equal(fit.heldOut.length, 5)
+  assert.equal(fit.heldOut.length, 7)
+  assert(fit.heldOut.some(run => run.sequence === 'pool-pan'))
+  const stone = rows.filter(row => row.sequence === 'stone-foam')
+  assert.equal(stone.length, 2)
+  for (const row of stone) {
+    assert.equal(row.split, 'validation')
+    assert.equal(row.hour, 12)
+    assert.equal(row.t, 3.2 + row.frame / 20)
+    assert.deepEqual(row.pose, [-4.655, .955, -.425, -.65, -.96])
+  }
   assert(fit.heldOut.some(run => run.sequence === 'waterfall'))
   assert(!readFileSync(model, 'utf8').includes('backwash'))
   const held = rows.filter(row => row.split === 'validation')

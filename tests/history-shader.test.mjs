@@ -5,11 +5,10 @@ import { historyShader, sampleGrid } from '../tools/history-shader.mjs'
 import { reconstructionWGSL } from '../gpu/reconstruction.js'
 
 test('offline sample positions project to exactly the selected high-resolution pixel centers', () => {
-  for (const factor of [2, 4]) {
-    const stride = 2 * factor
+  for (const [factor, stride] of [[2, 4], [4, 8], [2, 3], [3, 4]]) {
     const phases = new Set()
     for (let i = 0; i < 32; ++i) {
-      const { jitter, code } = sampleGrid(i, factor)
+      const { jitter, code } = sampleGrid(i, factor, stride)
       phases.add(code)
       assert(code >= 0 && code < stride ** 2)
       const offset = [code % stride, Math.floor(code / stride)]
@@ -17,7 +16,7 @@ test('offline sample positions project to exactly the selected high-resolution p
         assert.equal((11.5 - jitter[k]) * stride, 11 * stride + offset[k] + .5)
       }
     }
-    assert(phases.size >= 12)
+    assert(phases.size >= (stride === 2 * factor ? 12 : 7))
   }
 })
 

@@ -8,6 +8,7 @@ import { summarizeScores } from '../tools/history-scores.mjs'
 import { neuralShader } from '../tools/neural-history.mjs'
 import { checkLocation, neuralTrial } from '../tools/serve-neural.mjs'
 import { checkNeuralHistory } from '../tools/check-neural-history.mjs'
+import { replayGrid } from '../tools/collect-history.mjs'
 import { reconstructionWGSL } from '../gpu/reconstruction.js'
 
 const model = {
@@ -55,6 +56,25 @@ test('neural correction compiles inside both replay grids without extra bindings
   }
 })
 
+test('compact shader uses four clamped units at each evaluation scale', () => {
+  const compact = { ...model, version: 'cove-history-v2', weights: model.weights.slice(0, 49) }
+  const shader = neuralShader(compact)
+  assert(!shader.includes('tanh('))
+  assert.equal(shader.match(/dot\(/g).length, 1)
+  assert.throws(() => neuralShader({ ...compact, weights: model.weights }), /model/)
+  for (const [scale, factor, stride] of [['50', 2, 4], ['67', 2, 3], ['75', 3, 4]]) {
+    assert.deepEqual(replayGrid({ HISTORY_SCALE: scale }, true), { factor, stride })
+    const code = replayShader(factor, shader, stride)
+    assert(code.includes('textureDimensions(source)/' + stride + 'u'))
+    for (const source of [code, scoreShader(factor)])
+      assert.equal(translate({ from: 'wgsl', source, to: 'spirv' })[0], 0x07230203)
+  }
+  assert.throws(() => replayGrid({ HISTORY_SCALE: '67' }, false), /model/)
+  assert.throws(() => replayGrid({ HISTORY_SCALE: '75', HISTORY_GRID: '2' }, true), /grid/)
+  assert.throws(() => replayGrid({ HISTORY_SCALE: '80' }, true), /HISTORY_SCALE/)
+  assert.throws(() => replayShader(2, shader, 5), /Unsupported/)
+})
+
 test('require a private checkpoint location and a loopback verifier', async () => {
   for (const path of ['public/model.json', 'src/model.json', 'captures-web/model.json'])
     assert.throws(() => checkLocation('.', path), /private checkpoint/)
@@ -75,10 +95,13 @@ test('the local trial changes only the requested game and keeps the real input g
   assert.equal(plugin.transform(original, 'different.js'), undefined)
   const trial = plugin.transform(original, path)
   assert(!reconstructionWGSL.includes('neuralWeight'))
-  const code = JSON.parse(trial.match(/\? (".*") : reconstructionWGSL/)[1])
-  assert(!code.includes('sensor(') && !code.includes('records['))
-  assert(code.includes('advanced()&&!linearLight()&&weight>0.'))
-  assert.equal(translate({ from: 'wgsl', source: code, to: 'spirv' })[0], 0x07230203)
+  const programs = JSON.parse(trial.match(/\? (\[.*\])\[Number\(tiled\)\]/)[1])
+  assert.deepEqual(programs.map(code => code.includes('workgroupBarrier()')), [false, true])
+  for (const code of programs) {
+    assert(!code.includes('sensor(') && !code.includes('records['))
+    assert(code.includes('advanced()&&!linearLight()&&weight>0.'))
+    assert.equal(translate({ from: 'wgsl', source: code, to: 'spirv' })[0], 0x07230203)
+  }
 })
 
 test('closed-loop scores include rejected pixels, exclude cuts from temporal error and weight by area', () => {

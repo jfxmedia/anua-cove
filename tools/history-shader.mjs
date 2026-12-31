@@ -2,11 +2,11 @@
 // sensor inputs, including depth, classifications and motion, come from
 // the same high-resolution draw as the target. The game has no data sink.
 import { createHash } from 'node:crypto'
-import { reconstructionWGSL, reconstructionJitter } from '../gpu/reconstruction.js'
+import { reconstructionWGSL, reconstructionJitter, reconstructionPhases } from '../gpu/reconstruction.js'
 
-export function sampleGrid(frame, factor) {
-  const stride = factor * 2
-  const offset = reconstructionJitter(frame, 32).map(v => Math.floor((.5 - v) * stride))
+export function sampleGrid(frame, factor, stride = factor * 2) {
+  const phases = reconstructionPhases(factor, stride, 'advanced')
+  const offset = reconstructionJitter(frame, phases).map(v => Math.floor((.5 - v) * stride))
   return {
     code: offset[0] + stride * offset[1],
     jitter: offset.map(i => .5 - (i + .5) / stride),
@@ -28,9 +28,9 @@ export function withNeuralWeight(code, neural) {
 
 // The training tap and both independent feedback loops must see precisely
 // the same camera, input raster, jitter schedule and motion encoding.
-export function replayShader(factor, neural = '') {
-  if (factor !== 2 && factor !== 4) throw Error('Use 2x2 or 4x4 reference samples')
-  const stride = 2 * factor
+export function replayShader(factor, neural = '', stride = factor * 2) {
+  if (![[2,4], [4,8], [2,3], [3,4]].some(([f,s]) => f === factor && s === stride))
+    throw Error('Unsupported replay grid')
   // Only remap source reads. The replay has its own full output color and
   // half-size metadata history, both in the original resolve coordinates.
   const code = reconstructionWGSL
@@ -50,6 +50,7 @@ fn sensor(p:vec2i)->vec2i {
 }
 
 export function historyShader(factor) {
+  if (factor !== 2 && factor !== 4) throw Error('Use 2x2 or 4x4 reference samples')
   return `@group(0) @binding(11) var<storage,read_write> records:array<vec4f>;
 ` + replayShader(factor).replace('// Offline training tap', `
             if(weight>0.){
@@ -72,7 +73,7 @@ export function historyShader(factor) {
 // Score both *stored* RGBA8 histories against the same reference. This
 // pass runs after both resolves. Neither network nor baseline sees truth.
 export function scoreShader(factor) {
-  if (factor !== 2 && factor !== 4) throw Error('Use 2x2 or 4x4 reference samples')
+  if (![2, 3, 4].includes(factor)) throw Error('Unsupported reference grid')
   const begin = reconstructionWGSL.indexOf('fn light(')
   const end = reconstructionWGSL.indexOf('fn linearLight(')
   if (begin < 0 || end <= begin) throw Error('Check the reference color encoding')

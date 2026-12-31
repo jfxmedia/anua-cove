@@ -6,13 +6,16 @@ const pc = process.env.PC === '1'
 const origin = 'http://127.0.0.1:' + (process.env.PORT || 3000)
 assert.equal(new URL(origin).hostname, '127.0.0.1')
 const route = pc ? '/pc/' : '/gpu/'
+const tiled = process.env.RESOLVE_TILES === '1'
+const tiles = tiled ? '&resolveTiles=1' : ''
 const browser = await launchGpu()
 const errors = []
 try {
   const page = await browser.newPage({
-    // Exercise the full menu layout while keeping software rendering at 192 × 288.
+    // Normal checks use 192 × 288. A denser reference can resolve small
+    // patches of exposed foam on a targeted offline history replay.
     viewport: { width: 320, height: 480 },
-    deviceScaleFactor: 0.6,
+    deviceScaleFactor: process.env.HISTORY_MODEL && process.env.HISTORY_DENSE === '1' ? 1.8 : 0.6,
     isMobile: !pc,
     hasTouch: !pc,
   })
@@ -35,7 +38,7 @@ try {
       }
     }).observe(document, { subtree: true, attributes: true, attributeFilter: ['data-ready'] }),
   )
-  await page.goto(origin + route + '?verify&stats=0')
+  await page.goto(origin + route + '?verify&stats=0' + tiles)
   await page.waitForFunction(
     () => document.body.dataset.ready === 'true' || document.querySelector('#state a'),
     null, { polling: 100 },
@@ -125,7 +128,10 @@ async function checkModes(page) {
     assert.equal(await profile.isVisible(), temporal)
     assert.equal(await profileInfo.isVisible(), temporal)
     assert.equal(await profile.isEnabled(), temporal)
-    if (temporal) assert.equal(await profile.inputValue(), 'advanced')
+    if (temporal) {
+      assert.equal(await profile.inputValue(), 'advanced')
+      assert.equal((await profileInfo.textContent()).includes('Shared samples'), tiled)
+    }
     assert.equal(await tracking.isVisible(), temporal)
     assert.equal(await tracking.isEnabled(), temporal)
     if (temporal) assert(await tracking.isChecked())
@@ -200,6 +206,7 @@ async function checkModes(page) {
   assert(changed.reuse[1] > 0, 'secondary effect resize discarded the terrain history')
   await effects.selectOption('auto')
   assert.equal(first.profile, 'advanced')
+  assert.equal(first.tiled, tiled)
   assert.equal(first.phases, 14)
   await profile.selectOption('linear')
   const linear = await step(turn)
@@ -348,7 +355,7 @@ async function checkModes(page) {
       localStorage.setItem('anua.reconstructionProfile', 'linear')
       localStorage.setItem('anua.surfaceTracking', 'false')
     })
-    await page.goto(origin + route)
+    await page.goto(origin + route + (tiled ? '?resolveTiles=1' : ''))
     await page.waitForFunction(() => document.body.dataset.ready || document.querySelector('#state a'),
       null, { polling: 100 })
     assert.equal(await page.getAttribute('body', 'data-ready'), 'true', JSON.stringify(errors))
