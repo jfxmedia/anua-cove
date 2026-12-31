@@ -8,7 +8,7 @@ test('native upload graph and missed-frame corrections match the JavaScript solv
   assert.throws(() => wasm.prepare(wasm.capacity + 1), RangeError)
   let seed = 4552
   const random = () => (seed = (Math.imul(1664525, seed) + 1013904223) >>> 0) / 2 ** 32
-  for (const [count, width] of [[80, 0], [174, .23], [3072, 1.3], [1, 1], [0, 0], [315, .49]]) {
+  for (const [count, width] of [[3072, 0], [174, .23], [3072, 1.3], [1, 1], [0, 0], [315, .49]]) {
     for (let i = 0; i < count; i++) {
       wasm.input.set([(random() - .5) * width, random() * width, (random() - .5) * width,
         .000005 + .00029 * random(), random(), -4 * random(), random(), 0], 8 * i)

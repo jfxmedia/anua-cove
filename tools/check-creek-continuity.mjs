@@ -97,12 +97,16 @@ try {
     for (let i = 0; i < 8; i++) await frame(inside, .18, i === 0 || i === 7)
     const slow = { ticks: flow.tick - start, steps, resets }
     await frame(inside, 1 / 30, true)
+    // At z=6.9 the return step takes us just outside the 16 m boundary.
+    // The solver is coasting and its foam must still be present.
     await frame(path[98], 1 / 30, true, 0)
+    const retreatFoam = water.jetFoam.stats.surface
+    if (!retreatFoam || flow.tick === undefined) throw Error('Short retreat cleared live waterfall foam')
     await frame(inside, 1 / 30, true)
     const gpuErrors = flow.fluid.stats.errors
     view.reset()
     if (flow.tick !== undefined) throw Error('Reset left live waterfall state')
-    return { driver: anua.driver, draws, slow, gpuErrors }
+    return { driver: anua.driver, draws, slow, retreatFoam, gpuErrors }
   }, path)
   assert.deepEqual(errors, [])
   assert.equal(result.gpuErrors, 0)
