@@ -140,6 +140,25 @@ test('a direct walk flushes the kingfisher before a pass at the same distance', 
   assert.equal(screened.bird.state, 'watch')
 })
 
+test('a disturbed kingfisher holds its low refuge through the alarm, with brief paired flicks', () => {
+  const sites = [
+    { x: 0, y: 1, z: 0, yaw: 0, refuge: true },
+    { x: -9, y: 1.2, z: 1, yaw: 0, refuge: true },
+    { x: 3.8, y: 1, z: 7, yaw: 1 },
+  ]
+  const king = kingfisher(sites, { surface: () => 0 })
+  const hunt = { fish: [] }, far = { x: 18, y: 1.62, z: 1 }
+  let raised = 0
+  for (let i = 0; i <= 30 * 60; i++) {
+    king.step(i / 60, 1 / 60, i === 0 ? { ...far, x: 1 } : far, true, hunt)
+    if (i <= 180) continue
+    assert.equal(king.bird.site, sites[1])
+    assert.equal(king.bird.state, 'watch')
+    if (king.bird.flick > 0.5) raised++
+  }
+  assert(raised > 0 && raised < 2 * 60)
+})
+
 test('a splash interrupts the hunt, vacates the fork and leaves the shoal alive', () => {
   const { river, hits } = setup()
   const [king] = river.birds

@@ -14,6 +14,9 @@ resting ledges surveyed on the actual rock meshes beyond the first bend.
 It can abandon a dive, change bends after a miss or take its catch into
 cover. Active fish, recent visits and a remembered disturbance influence
 the next stop. A nearby heavy landing or stone splash can also send it away.
+Once settled on a safe ledge, it can wait out the disturbance there.
+Through a gap, look for [a quick upward jerk of both head and tail](https://www.allaboutbirds.org/guide/Green_Kingfisher/id)
+between longer periods of stillness.
 
 The kiskadees use higher palm and broadleaf supports. They avoid occupied
 grackle perches, relay alarms, and can turn away from an unsafe landing
@@ -36,6 +39,11 @@ The camera direction never drives the birds' movements.
   often fly out for insects and sometimes take small fish. Watch for
   a short hover and dip. The [Costa Rica photograph](https://commons.wikimedia.org/wiki/File:Great_kiskadee_(Pitangus_sulphuratus),_Costa_Rica.jpg)
   informed the mask, white brow, yellow breast and rufous wings.
+  Cornell also describes wings-up and fluttering displays. In the game
+  one partner can answer the other with raised wings, an extended neck
+  and a lowered bill. The timing of the display during a reply is an
+  animation choice. When one goes low to hunt, the other tends to stay
+  higher and can follow the chase with its gaze.
   The [three-part call](https://www.allaboutbirds.org/guide/Great_Kiskadee/sounds)
   and [kingfisher ticks](https://www.allaboutbirds.org/guide/Green_Kingfisher/sounds)
   inspired the synthesized phrases. The jaw follows the same timing with

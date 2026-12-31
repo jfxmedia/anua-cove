@@ -8,6 +8,25 @@ higher sand behind the western reef or beyond the tor. Wait back from
 the wet strip. A flock can come in low over the rocks and start searching
 again once the strip is clear.
 
+## Quiet spells on high sand
+
+[Grond et al.](https://pmc.ncbi.nlm.nih.gov/articles/PMC4540009/) found
+large differences in daytime feeding between two nonbreeding sites. Their
+Ghana birds spent 38% of the day feeding, compared with 79% in the
+Netherlands. Neither figure measures how often a walker in the cove would
+see a bird. Here, success shortens the feeding visit. Before returning from
+a roost, the flock checks five positions on the feeding strip and waits if
+an incoming surge leaves fewer than two openings. Night starts favor longer
+rests on high sand, with feeding visits still possible.
+
+[BirdWeb](https://insects.birdweb.org/birdweb/bird/sanderling) describes
+the one-legged roost. The birds shift their weight over a planted foot,
+fold the other leg up and sometimes turn their heads over a shoulder. The
+bill tuck borrows from the [Smithsonian’s description of sleep during
+incubation](https://nationalzoo.si.edu/animals/sanderling). The game keeps
+at least one head up in a settled group. An approach interrupts those
+individual rest cycles. Timing and the lookout rule are gameplay choices.
+
 ## What drives the flock
 
 - [MassWildlife](https://www.mass.gov/info-details/sanderling) describes

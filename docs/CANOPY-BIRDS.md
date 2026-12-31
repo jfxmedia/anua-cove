@@ -19,14 +19,23 @@ One pair per stand is a choice for occasional encounters.
   describes pairing, fruit and insect feeding. A [Costa Rican observation](https://projectnoah.org/spottings/blue-gray-tanager-12)
   describes Blue-gray Tanagers inspecting the underside of branches.
   Here the pair hops along shoots, reaches down to pick figs and follows
-  between trees with a delay. Each bird remembers an entire feeding tree
-  as well as individual perches.
+  between trees with a delay. The [University of the West Indies guide](https://sta.uwi.edu/fst/lifesciences/sites/default/files/lifesciences/documents/ogatt/Thraupis_episcopus%20-%20Blue-grey%20Tanager.pdf#page=2)
+  describes pairs foraging and eating fruit on a branch. The game models
+  that association by letting a nearby partner notice a pluck through a
+  gap, turn toward it and check the same crown for another ripe fig.
+  Watch for the slight wing lift during the reach, then two movements
+  of the bill before the bird tips its head back.
 * The [Guanacaste field account](https://www.acguanacaste.ac.cr/paginas-de-especies/insectos-2/6154-i-trogon-caligatus-i-trogonidae)
   describes prolonged stillness and sudden pursuits of insects including
   katydids. The male has a violet breast and green back. The female has
   gray upperparts. Both have yellow bellies, hanging barred tails and
   [two rear-facing inner toes](https://pmc.ncbi.nlm.nih.gov/articles/PMC4083792/).
-  Each makes at most one insect loop before switching supports.
+  The [La Iguana field guide](https://www.golflaiguana.com/wp-content/uploads/sites/9272/2023/10/Wildlife_page.pdf#page=13)
+  describes birds sitting quietly in the lower and middle forest and
+  flying to a new perch to eat. In the game, look for a forward lean
+  after a long pause. The bird can land under cover on the far side
+  of its turn if a clear approach exists. The bank and bill angle
+  determine the insect's position at the interception tick.
 * Individual [fig crops can be out of phase across trees](https://doi.org/10.2307/1936796).
   The game compresses the cycle to six minutes. The same fig cannot be
   taken twice in a crop. The stem remains while the fruit follows the

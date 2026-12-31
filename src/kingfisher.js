@@ -78,7 +78,7 @@ export function kingfisher(sites, habitat) {
   const refuges = sites.filter(p => p.refuge).sort((a, b) => a.y - b.y)
   const visited = new Map()
   let danger, quietUntil, senseAt, wary, threat
-  let random, since, until, scanAt, glance, nextCall, nextMove, blinkAt
+  let random, since, until, scanAt, glance, tilt, flickAt, nextCall, nextMove, blinkAt
   let flight, target, dive, handle, lastAttempt, nextAlarm, fedUntil
 
   function state(name, t, duration = 0) {
@@ -95,7 +95,7 @@ export function kingfisher(sites, habitat) {
   function reset(t = 0) {
     random = rng(23881)
     Object.assign(b, {
-      phase: 0, look: 0, nod: 0, shake: 0, blink: 0, wet: 0, gape: 0,
+      phase: 0, look: 0, nod: 0, shake: 0, blink: 0, wet: 0, gape: 0, flick: 0,
       strike: 0, swallow: 0, catchId: null, callAt: -Infinity, voice: null,
       events: { dives: 0, pulls: 0, hits: 0, caught: 0, swallowed: 0, moves: 0, alarms: 0 },
     })
@@ -111,7 +111,8 @@ export function kingfisher(sites, habitat) {
     nextMove = t + (first.refuge ? 9 + 8 * random() : 12)
     nextCall = t + 4 + 8 * random()
     blinkAt = t + 1.03
-    glance = 0
+    flickAt = -Infinity
+    glance = tilt = 0
     flight = target = dive = handle = null
   }
 
@@ -151,8 +152,8 @@ export function kingfisher(sites, habitat) {
       const food = !site.refuge && hunt.fish.some(f => f.active && distance(site, f) < 1.85)
       const cost = abs(span - (alarm ? 10 : 6)) * 0.22 + recent * 0.12 +
         (exposed ? 10 : 0) + (span < 2.2 ? 3 : 0)
-      const value = (seekRest ? (site.refuge ? 3 : 0) : (food ? 3.8 : 0)) +
-        (alarm ? min(room, 13) * 0.47 : 0) + (screened ? 2.6 : 0) + random() * 3.5 - cost
+      const value = (seekRest ? (site.refuge ? 4.5 : 0) : (food ? 3.8 : 0)) +
+        (alarm ? min(room, 13) * 0.47 : 0) + (screened ? 4 : 0) + random() * 3.5 - cost
       options.push({ site, value })
     }
     options.sort((a, b) => b.value - a.value)
@@ -201,6 +202,9 @@ export function kingfisher(sites, habitat) {
     perch(f.to, t, 1.7 + 3 * random())
     senseAt = t
     nextMove = t + (f.to.refuge ? 13 + random() * 18 : 7 + random() * 7)
+    // A safe retreat lasts through the alarm. Avoid repeatedly crossing
+    // the open creek while the same stretch is still disturbed.
+    if (f.to.refuge) nextMove = max(nextMove, quietUntil, fedUntil)
     if (b.catchId != null) state('handle', t, handle.large ? 1.87 : 0.83)
     else if (f.rising && b.wet > 0.36) state('dry', t, 0.66)
   }
@@ -290,6 +294,10 @@ export function kingfisher(sites, habitat) {
   function step(t, dt, player, day, hunt) {
     const elapsed = t - since
     const u = until > since ? clamp(elapsed / (until - since)) : 1
+    // The upward head and tail jerk is brief, then the gaze holds.
+    // The final ease-out can continue as attention shifts to a fish.
+    const age = t - flickAt
+    b.flick = smooth(0, 0.07, age) * smooth(0.31, 0.095, age)
     b.gape = b.catchId != null ? 0.41 : callGape(b, t)
     b.wet = max(0, b.wet - dt * 0.079)
     if (t > blinkAt + 0.1) blinkAt = t + 1.66 + 2.9 * random()
@@ -353,11 +361,14 @@ export function kingfisher(sites, habitat) {
     }
     if (t >= scanAt) {
       glance = (random() - 0.5) * 1.4
-      scanAt = t + 0.4 + random() * 1.4
+      const linger = random()
+      tilt = 0.24 + 0.26 * linger
+      scanAt = t + (b.site.refuge ? 1.5 + 3.1 * linger : 0.4 + 1.4 * linger)
+      if (!wary && abs(glance - b.look) > 0.44) flickAt = t
     }
     const look = wary ? clamp(angle(b.yaw, heading(b, player)), -1.21, 1.21) : glance
     b.look = mix(b.look, look, 0.31)
-    b.nod = mix(b.nod, wary ? -0.17 : 0.37 + 0.12 * sin(t * 3) - 0.34 * b.gape, 0.17)
+    b.nod = mix(b.nod, wary ? -0.17 : tilt - 0.34 * b.gape, 0.17)
     b.crouch *= 0.85
     if (!wary && t >= nextCall && t >= quietUntil) {
       riverCall(b, t)

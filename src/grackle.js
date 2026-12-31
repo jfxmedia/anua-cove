@@ -757,6 +757,7 @@ export function grackleRig(world, u, perches = [], shareCrop = false, profile = 
     // feather wetness persists through the climb.
     const source = release ? b.flight : b
     const weight = flying ? release : 1
+    const rake = (source.rake ?? 0) * weight
     const drink = (source.drink ?? 0) * weight
     const bathe = (source.bathe ?? 0) * weight
     const flutter = (source.flutter ?? 0) * weight
@@ -830,7 +831,8 @@ export function grackleRig(world, u, perches = [], shareCrop = false, profile = 
     // Crouch into the strike and close the lower bill just before contact.
     const slope = dip
       ? clamp(
-          (b.habitat.bed(position.x + size * 0.068 * sin, position.z + size * 0.068 * cos) -
+          (b.habitat.bed(position.x + size * (0.068 * sin + 0.012 * rake * cos),
+            position.z + size * (0.068 * cos - 0.012 * rake * sin)) -
             position.y) / size,
           -0.014,
           0.014,
@@ -891,7 +893,7 @@ export function grackleRig(world, u, perches = [], shareCrop = false, profile = 
     const glance = b.headYaw * (1 - dip)
     const cock = Math.sin(glance) * inspect
     head.position.set(
-      0.004 * cock,
+      0.004 * cock + 0.01 * rake,
       0.055 - 0.004 * dip + 0.006 * puff + 0.004 * steady - 0.88 * bob,
       0.052 + 0.014 * dip + advance * steady + 0.004 * opening - 0.003 * cock * cock,
     )
@@ -899,8 +901,8 @@ export function grackleRig(world, u, perches = [], shareCrop = false, profile = 
     // neck rotation. A turned head can stay level even through a hard bank.
     gaze.set(
       1.7 * dip + 0.35 * b.pitch + b.aim * (1 - dip) - 0.31 * puff + 0.14 * load + 0.02 * vigor,
-      glance,
-      b.tilt * (1 - dip) + 0.22 * b.bank,
+      glance - 0.1 * rake,
+      b.tilt * (1 - dip) + 0.22 * b.bank + 0.27 * rake,
     )
     const feeding = bite + swallow
     gaze.x = mixAngle(gaze.x, 0.55, bite) - 0.54 * swallow
@@ -1095,10 +1097,25 @@ export function createShoreBird(world, u, colliders, branches, swash, trunks, ca
   const rigs = birds.map((b, i) => grackleRig(world, u, habitat.perches, i > 0, b.profile))
   const [brain, peer = null] = birds
   const [rig, companion = null] = rigs
+  // Keep a 100 m buffer outside every possible flight path. Once the
+  // player is deep inland the cove flock is beyond sight and hearing.
+  // Retain the actual perches, depleted fruit and learned food patches.
+  let distant = false
+  function suspend(value) {
+    distant = value
+    for (const r of rigs) r.root.visible = !value
+    for (const b of birds) {
+      b.voice = null
+      b.call = 0
+      b.answerAt = Infinity
+      b.splashAt = -Infinity
+    }
+  }
   function pose() {
     for (let i = 0; i < birds.length; i++) rigs[i].pose(birds[i])
   }
   function reset() {
+    if (distant) suspend(false)
     for (const b of birds) b.reset()
     settleFlock(birds)
     pose()
@@ -1118,6 +1135,22 @@ export function createShoreBird(world, u, colliders, branches, swash, trunks, ca
     reset,
     step(time, player, hour) {
       if (brain.time !== null && time < brain.time - 1e-9) reset()
+      const limit = habitat.range + (distant ? 90 : 100)
+      if ((player.x + 4.25) ** 2 + (player.z - 2.25) ** 2 > limit ** 2) {
+        if (!distant) suspend(true)
+        return
+      }
+      if (distant) {
+        suspend(false)
+        // Resume at the island clock without replaying old wingbeats,
+        // calls or water impacts. Fresh arrivals still choose their roost.
+        if (brain.time !== null) {
+          // Preserve each resident's remaining silence across a long absence.
+          const elapsed = time - brain.time
+          for (const b of birds) b.nextCall += elapsed
+          brain.time = time
+        }
+      }
       brain.advance(time, player, u.solar?.value.y < 0, hour)
       pose()
     },

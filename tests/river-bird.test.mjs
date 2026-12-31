@@ -130,6 +130,25 @@ test('low flycatcher plucks keep both wings and feet clear as the bill crosses t
   assert(Math.abs(heights[0] - heights.at(-1)) < 1e-7)
 })
 
+test('head and tail jerks and wings-up replies preserve both grips through the blend', () => {
+  const king = bird('kingfisher'), caller = bird('kiskadee')
+  king.pose()
+  const bill = at(king.rig.bill), tip = king.rig.tail.localToWorld(v(0, 0, -0.05))
+  king.pose({ flick: 1 })
+  assert(at(king.rig.bill).y > bill.y + 0.02)
+  assert(king.rig.tail.localToWorld(v(0, 0, -0.05)).y > tip.y + 0.015)
+  caller.pose()
+  const feet = caller.rig.legs.map(({ foot }) => at(foot))
+  for (let i = 0; i <= 20; i++) {
+    const display = i / 20
+    caller.pose({ display, gape: 0.6 })
+    const bounds = wingBounds(caller.rig)
+    assert(bounds.min.y > 0)
+    caller.rig.legs.forEach(({ foot }, i) => assert(at(foot).distanceTo(feet[i]) < 1e-7))
+    if (display === 1) assert(bounds.max.y > at(caller.rig.head).y)
+  }
+})
+
 test('the long kiskadee tail rides clear of the twig on landing and during a turn', () => {
   const { rig, pose } = bird('kiskadee')
   const perch = { yaw: 0, radius: 0.012, tx: 1 }

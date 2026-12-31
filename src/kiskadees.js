@@ -26,6 +26,7 @@ function resident(id, perch) {
     preen: false, fleeAt: -Infinity, next: 0, singAt: 0, phase: id * 3.1, pitch: 0, bank: 0, air: 0, open: 0, nod: 0, look: 0,
     crouch: 0, gape: 0, shake: 0, blink: 0, wet: 0, swallow: 0, catchId: null,
     callAt: -Infinity, voice: null, answerAt: Infinity, threatAt: -Infinity,
+    displayAt: -Infinity, display: 0,
     moveAt: 0, previous: null, warned: Infinity, followAt: Infinity, danger: null,
     glance: 0, tilt: 0, scanAt: -Infinity, blinkAt: -Infinity, landed: -Infinity,
     insect: null, events: { calls: 0, replies: 0, sallies: 0, strikes: 0, fish: 0, flights: 0, alarms: 0, diversions: 0 },
@@ -319,6 +320,11 @@ function watch(b, mate, player, t, dt, awake, alert) {
     const at = attention ? player : mate
     look = clamp(angle(b.yaw, heading(b, at)), -1.23, 1.23)
     nod = attention ? 0.02 : -0.21 - 0.17 * mouth
+  } else if (mate.route?.target && gap(b, mate) < 15) {
+    // One lookout follows the other's sortie, even through the turn
+    // back to its grip. A warning always takes priority.
+    look = clamp(angle(b.yaw, heading(b, mate)), -1.23, 1.23)
+    nod = clamp(Math.atan2(b.y - mate.y, distance(b, mate)), -0.62, 0.88)
   }
   const rate = 1 - Math.exp(-19 * dt)
   b.look += (look - b.look) * rate
@@ -380,7 +386,8 @@ export function kiskadees(perches, habitat) {
   // Reserve a partner's outward and return grips during its entire flight.
   function move(b, mate, player, king, t, hunting, escape) {
     const candidates = []
-    const high = escape || !!b.danger || !refuges.has(b.perch)
+    const lowMate = mate && !refuges.has(mate.route?.to ?? mate.perch)
+    const high = escape || !!b.danger || !refuges.has(b.perch) || lowMate
     for (const site of sites) {
       const p = supportAt(site, t)
       const d = gap(b, p), space = room(p, player)
@@ -430,6 +437,9 @@ export function kiskadees(perches, habitat) {
     last = t
     for (const b of birds) {
       const mate = birds[1 - b.id]
+      if (b.route || !day) b.displayAt = -Infinity
+      const age = t - b.displayAt
+      b.display = Math.max(0, b.display - dt * 10, smooth(0, 0.17, age) * smooth(0.68, 0.45, age))
       if (t > b.blinkAt + 0.08) b.blinkAt = t + 1.38 + b.rand() * 2.2
       b.blink = !day && !b.route ? 1 : clamp(1 - Math.abs(t - b.blinkAt) / 0.052)
       b.wet = Math.max(0, b.wet - dt * (b.shake ? 0.24 : 0.015))
@@ -481,8 +491,10 @@ export function kiskadees(perches, habitat) {
         b.singAt = t + 16 + b.rand() * 24
         b.answerAt = Infinity
         b.events.calls++
-        if (reply) b.events.replies++
-        else if (mate && t - mate.callAt > 4 && gap(b, mate) < 16) {
+        if (reply) {
+          b.events.replies++
+          if (mate && !mate.route?.escape && gap(b, mate) < 12) b.displayAt = t
+        } else if (mate && t - mate.callAt > 4 && gap(b, mate) < 16) {
           mate.answerAt = t + 0.39 + 0.52 * b.rand()
           mate.singAt = Math.max(mate.singAt, t + 2)
         }

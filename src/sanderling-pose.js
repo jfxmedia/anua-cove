@@ -13,7 +13,7 @@ const neckAxis = new Vector3()
 // backwards in body space by exactly the distance travelled. The stance
 // becomes shorter in a dash. The toe rolls back before the foot passes
 // under the belly, then reaches forward just above the sand.
-function legPose(leg, b, bed, sin, cos, phase, move, hip, ground) {
+function legPose(leg, b, bed, sin, cos, phase, move, hip, ground, balance) {
   const { s, thigh, shin, foot } = leg
   const step = cycle(phase + (s > 0 ? 0.5 : 0))
   const stride = strideLength(b.speed)
@@ -29,7 +29,7 @@ function legPose(leg, b, bed, sin, cos, phase, move, hip, ground) {
     pitch = mix(a[2], c[2], w) * 0.001 * move
   }
   reach = mix(0.004 * s, reach, move)
-  const z = 0.004 + reach, x = thigh.position.x
+  const z = 0.004 + reach, x = 0.011 * s
   let height = 0, roll = 0
   const tuck = smooth(0.06, 0.85, b.flight)
   if (tuck < 1) {
@@ -48,8 +48,12 @@ function legPose(leg, b, bed, sin, cos, phase, move, hip, ground) {
   // The thigh pivots inside the feathers. Solve the backwards hock at
   // the measured segment lengths. Keep the foot level through the bend.
   const upper = 0.031, lower = 0.026
-  const dz = mix(reach * 0.78, -0.053, tuck)
-  const goal = mix(height + 0.002 + lift, hip - 0.008, tuck)
+  // Fold the lifted foot into the belly, toes angled up. Solve
+  // the bearing foot on its original slope through the entire transfer.
+  const fold = s === b.raised ? smooth(0.27, 1, balance) * (1 - tuck) : 0
+  thigh.position.x = x - 0.009 * s * fold
+  const dz = mix(mix(reach * 0.78, -0.016, fold), -0.053, tuck)
+  const goal = mix(mix(height + 0.002 + lift, hip, fold), hip - 0.008, tuck)
   const drop = Math.min(hip - goal, Math.sqrt((upper + lower) ** 2 - dz * dz))
   thigh.position.y = goal + drop
   thigh.position.z = 0.004 + reach * 0.22
@@ -58,7 +62,7 @@ function legPose(leg, b, bed, sin, cos, phase, move, hip, ground) {
   const bend = -Math.acos(clamp((r ** 2 - upper ** 2 - lower ** 2) / (2 * upper * lower), -1, 1))
   thigh.rotation.x = a
   shin.rotation.x = bend
-  foot.rotation.set(mix(pitch, 2.95, tuck) - a - bend, 0, roll)
+  foot.rotation.set(mix(mix(pitch, -0.68, fold), 2.95, tuck) - a - bend, 0, roll)
 }
 
 function wingPose(wings, phase, open, bank, air) {
@@ -93,13 +97,17 @@ export function poseSanderling(rig, b, t, bed) {
   const step = cycle(phase * 2)
   const sin = Math.sin(b.yaw), cos = Math.cos(b.yaw)
   const breath = Math.sin(t * 5.2 + 2.7 * b.id) * (1 - move) * (1 - air)
+  const balance = (b.balance ?? 0) * (1 - air)
+  const rest = smooth(0, 0.88, balance)
+  const shift = -0.0105 * (b.raised ?? 1) * rest
+  const sleep = smooth(0, 1, b.sleep ?? 0) * (1 - air)
   const bob = Math.sin(step * tau) * move
   const duck = 0.013 * reach + 0.004 * move - 0.0018 * b.alert * (1 - air)
   const bank = air * b.bank
   root.position.set(b.x, b.y, b.z)
   root.rotation.y = b.yaw
   body.position.set(
-    0, 0.070 - duck - 0.0024 * bob + 0.00065 * breath + 0.002 * air * Math.sin(b.wingPhase),
+    shift, 0.070 - 0.004 * rest - duck - 0.0024 * bob + 0.00065 * breath + 0.002 * air * Math.sin(b.wingPhase),
     0.006 * reach + 0.002 * move,
   )
   body.rotation.set(
@@ -109,7 +117,7 @@ export function poseSanderling(rig, b, t, bed) {
   tail.rotation.set(0.095 + 0.015 * breath + 0.055 * bob + 0.12 * reach, -0.42 * bank, 0)
   const hip = body.position.y - 0.021
   const ground = air ? bed(b.x, b.z) : b.y
-  for (const leg of rig.legs) legPose(leg, b, bed, sin, cos, phase, move, hip, ground)
+  for (const leg of rig.legs) legPose(leg, b, bed, sin, cos, phase, move, hip, ground, balance)
   wingPose(rig.wings, b.wingPhase, air, bank, b.y - ground)
 
   // Hold and thrust as the body passes under the head. Flatten this
@@ -119,10 +127,21 @@ export function poseSanderling(rig, b, t, bed) {
   const pitch = mix(0.21 - 0.13 * b.alert - 0.45 * b.swallow + 0.04 * move, b.deep ? 1.42 : 1.19, reach)
   head.rotation.set(pitch, turn, -0.16 * turn + 0.2 * bank, 'YXZ')
   head.position.set(
-    0.008 * Math.sin(turn),
-    0.102 - 0.009 * move + 0.009 * b.alert + 0.003 * b.swallow + 0.0004 * breath - 0.015 * air,
+    shift + 0.008 * Math.sin(turn),
+    0.102 - 0.004 * rest - 0.009 * move + 0.009 * b.alert + 0.003 * b.swallow + 0.0004 * breath - 0.015 * air,
     0.045 + hold + 0.009 * move + 0.016 * air,
   )
+  if (sleep > 0) {
+    // Lift and turn over the shoulder before settling the bill into
+    // the scapular feathers. Keep the neck attached through the turn.
+    const side = b.raised ?? 1
+    const arc = Math.sin(Math.PI * sleep)
+    head.rotation.set(mix(pitch, 0.5, sleep) - 0.34 * arc,
+      mix(turn, side * 2.9, sleep), mix(-0.16 * turn, -0.14 * side, sleep), 'YXZ')
+    head.position.set(mix(head.position.x, shift + side * 0.005, sleep) + side * 0.009 * arc,
+      mix(head.position.y, 0.105 + 0.00065 * breath, sleep) + 0.009 * arc,
+      mix(head.position.z, 0.016, sleep))
+  }
   if (reach > 0) {
     // Upper bill tip is (0, -6, 42) mm from the skull pivot. A peck
     // touches the surface, a probe enters nine millimetres of sediment.
@@ -135,5 +154,5 @@ export function poseSanderling(rig, b, t, bed) {
   neckAxis.subVectors(head.position, neck.position)
   neck.scale.y = neckAxis.length() / 0.04
   neck.quaternion.setFromUnitVectors(up, neckAxis.normalize())
-  rig.blink(b.blink)
+  rig.blink(Math.max(b.blink, smooth(0.48, 0.94, sleep)))
 }

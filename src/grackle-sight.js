@@ -45,6 +45,47 @@ export function canSee(b, target, t, height = 0.1) {
   return false
 }
 
+// Sight rays often pass metres above the beach. Bound each 0.5 m square
+// by every overlapping floor triangle and by the entire height of any
+// solid rock or log.
+// Near the ground, retain the continuous bed and exact rock tread query.
+// This is a sight test only. Feet, flight clearance and water never use it.
+export function sightCeiling(floor, colliders) {
+  const { x, z, points } = floor
+  const n = 128, heights = new Float32Array(n * n).fill(-Infinity)
+  const bin = a => Math.floor(2 * a) + n / 2
+  function add(x0, z0, x1, z1, y) {
+    const left = Math.max(0, bin(x0)), right = Math.min(n - 1, bin(x1))
+    const last = Math.min(n - 1, bin(z1))
+    for (let r = Math.max(0, bin(z0)); r <= last; r++)
+      for (let k = r * n + left; k <= r * n + right; k++)
+        heights[k] = Math.max(heights[k], y)
+  }
+  const w = x.length
+  for (let j = 1; j < z.length; j++) {
+    if (z[j] < -32 || z[j - 1] > 32) continue
+    for (let i = 1; i < w; i++) {
+      if (x[i] < -32 || x[i - 1] > 32) continue
+      const k = j * w + i
+      const top = Math.max(points.getY(k), points.getY(k - 1), points.getY(k - w), points.getY(k - w - 1))
+      add(x[i - 1], z[j - 1], x[i], z[j], top)
+    }
+  }
+  for (const o of colliders) {
+    if (!o.shape) continue
+    if (!o.shape.bounds) return null
+    const { min, max } = o.shape.bounds
+    add(min.x, min.z, max.x, max.z, max.y)
+  }
+  return (x, y, z) => {
+    const i = bin(x), j = bin(z)
+    if (i < 0 || j < 0 || i >= n || j >= n) return false
+    const top = heights[j * n + i]
+    // Allow for the analytic bed curving between surveyed vertices.
+    return top !== -Infinity && y > top + 0.18
+  }
+}
+
 export function clearLine(h, start, end, t) {
   const n = Math.ceil(distance(start, end) / 0.16)
   for (let i = 1; i < n; i++) {
@@ -52,7 +93,7 @@ export function clearLine(h, start, end, t) {
     const x = start.x + (end.x - start.x) * u,
       z = start.z + (end.z - start.z) * u
     const y = start.y + (end.y - start.y) * u
-    if (h.surface(x, z) > y || h.blocked?.(x, y, z)) return false
+    if (h.blocked?.(x, y, z) || (!h.aboveSurface?.(x, y, z) && h.surface(x, z) > y)) return false
   }
   return !h.canopy?.occluded(start, end, t)
 }

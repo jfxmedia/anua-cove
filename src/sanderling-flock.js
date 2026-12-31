@@ -1,4 +1,5 @@
 import { clamp, land, rng, smooth } from './coast.js'
+import { initialHour, isNight } from './day.js'
 import { angle } from './grackle-flight.js'
 import { highBeach } from './sanderling-shore.js'
 import { strideLength } from './sanderling-gait.js'
@@ -20,6 +21,8 @@ function resident(id) {
     probe: 0, swallow: 0, deep: false, feed: null, nextPeck: 0, resume: 0,
     follow: Infinity, nextFlight: 0, callAt: -Infinity, findAt: -Infinity,
     state: 'watch', roost: null, edge: {}, ahead: {},
+    comfort: rng(7409 + 2143 * id), restAt: Infinity, wakeAt: Infinity,
+    balance: 0, sleep: 0, raised: 1,
     events: { pecks: 0, probes: 0, finds: 0, aborts: 0, flights: 0, retreats: 0 },
   }
 }
@@ -62,6 +65,8 @@ function strike(b, flock, shore, t) {
       b.findZ = z
       b.findAt = t
       b.events.finds++
+      // A flock finding plenty on this visit can leave to digest sooner.
+      if (!flock.goal && t + 12 < flock.moveAt) flock.moveAt -= 0.26
       f.found = true
     }
   }
@@ -96,7 +101,9 @@ function changeBeach(flock, shore, player, t, first) {
     }
   }
   flock.goal = next
+  if (first) flock.avoidUntil = t + 34
   flock.moveAt = t + (first ? 34 : next ? 23 : 17) + random() * 18
+  if (flock.dark) flock.moveAt += next ? 24 : -6
   const leader = first ?? birds[Math.floor(random() * birds.length)]
   for (const b of birds) {
     b.follow = b.roost === next ? Infinity : b === leader ? t
@@ -107,13 +114,49 @@ function changeBeach(flock, shore, player, t, first) {
 function rest(b, player, t) {
   b.state = 'rest'
   b.vx = b.vz = b.speed = 0
-  if (t < b.resume) return
+  // Lower the other foot before pivoting toward a disturbance.
+  if (t < b.resume || b.balance > 0.05) return
   if (t >= b.searchAt) {
     b.facing = Math.PI + (b.random() - 0.5) * 2.8
     b.searchAt = t + 1.5 + b.random() * 4
   }
   const yaw = b.alert > 0.42 ? Math.atan2(player.x - b.x, player.z - b.z) : b.facing
   turn(b, yaw, step * 5)
+}
+
+// Each bird transfers weight before pulling a foot up. A snooze is a
+// second, shorter gesture nested inside that stance. Let the rush of
+// water, an approaching walker or a neighbor's departure break either.
+function settlePosture(b, flock, t) {
+  const quiet = b.roost && !b.arc && b.alert < 0.19 && b.roost === flock.goal &&
+    t > b.resume && t < flock.moveAt - 0.85
+  if (!quiet || t >= b.wakeAt) b.restAt = b.wakeAt = Infinity
+  if (quiet && b.restAt === Infinity && b.balance === 0) {
+    b.restAt = t + 1.1 + 3.6 * b.comfort()
+    b.wakeAt = b.restAt + 4.8 + (flock.dark ? 13 : 7) * b.comfort()
+    b.raised = b.comfort() < 0.5 ? -1 : 1
+    b.doze = b.comfort() < (flock.dark ? 0.84 : 0.44)
+  }
+  const standing = t >= b.restAt
+  // Keep a head up. Watchfulness passes between neighbors as birds
+  // finish their own rest bouts, without assigning a permanent lookout.
+  const dozing = standing && b.doze && t >= b.restAt + 1.1 && t < b.wakeAt - 1 &&
+    (b.sleep > 0 || flock.birds.some(q => q !== b && q.roost === b.roost && q.sleep === 0 && !q.arc))
+  const speed = quiet ? 1.45 : 6.5
+  b.balance = clamp(b.balance + step * (standing ? 1.28 : -speed))
+  b.sleep = clamp(b.sleep + step * (dozing ? 1.25 : -speed))
+}
+
+// Probe the destination before committing the whole flock to crossing
+// the point. On a rising sheet wait for the next opening in the surf.
+function openStrip(shore, survey) {
+  let openings = 0
+  for (let i = 0; i < 5; i++) {
+    const x = shore.left + (i + 0.5) * (shore.right - shore.left) / 5
+    const s = shore.sample(x, 0, survey)
+    if (s.hazard < highBeach - 0.65 && s.incoming < 0.4 && ++openings >= 2) return true
+  }
+  return false
 }
 
 // Near neighbors influence direction, spacing and patch choice. Steering
@@ -274,6 +317,7 @@ function walk(b, flock, shore) {
 export function sanderlingFlock(shore, habitat = {}, grackles = []) {
   const bed = habitat.bed ?? land
   const birds = []
+  const survey = {}
   const picked = new Float64Array(Math.ceil((shore.right - shore.left) / 0.3))
   const clear = (x, z, y = bed(x, z)) => (!habitat.surface || habitat.surface(x, z) <= y + 0.012)
     && !habitat.blocked?.(x, y + 0.08, z)
@@ -287,6 +331,7 @@ export function sanderlingFlock(shore, habitat = {}, grackles = []) {
     last = null
     carry = 0
     flock.goal = null
+    flock.avoidUntil = -Infinity
     flock.random = rng(5384)
     shore.reset()
     picked.fill(-Infinity)
@@ -294,7 +339,7 @@ export function sanderlingFlock(shore, habitat = {}, grackles = []) {
   }
   function settle(t, player) {
     flock.moveAt = t + 17 + flock.random() * 18
-    if (shore.roosts && Math.hypot(player.x - (shore.left + shore.right) / 2, player.z) < 4.45)
+    if (shore.roosts && (flock.dark || Math.hypot(player.x - (shore.left + shore.right) / 2, player.z) < 4.45))
       changeBeach(flock, shore, player, t)
     const roost = flock.goal
     const { left, right } = roost ?? shore
@@ -331,13 +376,19 @@ export function sanderlingFlock(shore, habitat = {}, grackles = []) {
     }
     return true
   }
-  function advance(t, player) {
+  function advance(t, player, hour = initialHour) {
     if (last !== null && (t < last - 1e-8 || t - last > 1)) reset()
     if (t === last) return false
     if (!shore.update(t)) {
       if (last !== null) reset()
       return false
     }
+    const dark = isNight(hour)
+    if (dark !== flock.dark && last !== null) {
+      if (dark && !flock.goal) flock.moveAt = Math.min(flock.moveAt, t + 4)
+      if (!dark && flock.goal) flock.moveAt = Math.min(flock.moveAt, Math.max(t + 11, flock.avoidUntil))
+    }
+    flock.dark = dark
     if (last !== null) carry += t - last
     else if (!settle(t, player)) {
       reset()
@@ -347,7 +398,10 @@ export function sanderlingFlock(shore, habitat = {}, grackles = []) {
     while (carry + 1e-9 >= step) {
       carry -= step
       const time = t - carry
-      if (shore.roosts && time >= flock.moveAt) changeBeach(flock, shore, player, time)
+      if (shore.roosts && time >= flock.moveAt) {
+        if (flock.goal && !openStrip(shore, survey)) flock.moveAt = time + 0.55
+        else changeBeach(flock, shore, player, time)
+      }
       for (const b of birds) {
         b.lastVx = b.vx
         b.lastVz = b.vz
@@ -356,6 +410,7 @@ export function sanderlingFlock(shore, habitat = {}, grackles = []) {
       for (const b of birds) {
         scan(b, time)
         if (!b.arc) steer(b, flock, shore, player, time)
+        if (b.roost || b.balance > 0) settlePosture(b, flock, time)
       }
       for (const b of birds) {
         if (b.arc) crossBeach(b, flock, shore, time, step)

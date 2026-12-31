@@ -34,7 +34,7 @@ test('two sentinels trade calls, take turns hawking and bring real prey back to 
   const draw = kiskadeeInsects(world, new T.MeshBasicMaterial(), pair.birds)
   assert.equal(world.children.length, 1)
   const mesh = world.children[0]
-  let wings, moved, swallowed, drying, caught
+  let wings, moved, swallowed, drying, caught, displayed
   for (let i = 0; i < 2400; i++) {
     const before = hits.length
     tick(i)
@@ -62,9 +62,14 @@ test('two sentinels trade calls, take turns hawking and bring real prey back to 
         swallowed ||= bird.swallow > 0.95 && bird.state === 'perch'
       }
       drying ||= bird.shake > 0.9 && bird.wet > 0
+      if (bird.display > 0.8) {
+        assert(bird.events.replies > 0 && bird.displayAt === bird.callAt)
+        assert(!bird.route && !bird.air && bird.catchId == null)
+        displayed = true
+      }
     }
   }
-  assert(moved && caught && swallowed && drying)
+  assert(moved && caught && swallowed && drying && displayed)
   assert(a.events.sallies && b.events.sallies && a.events.calls && (a.events.replies || b.events.replies))
   pair.reset()
   draw(0)

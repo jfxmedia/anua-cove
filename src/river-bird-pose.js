@@ -54,6 +54,8 @@ export function poseRiverBird(rig, b, t) {
   const open = clamp(b.open ?? 0), phase = b.phase ?? 0
   const bank = b.bank ?? 0
   const crouch = clamp(b.crouch ?? 0) * perch
+  const flick = (b.flick ?? 0) * perch * (1 - crouch)
+  const display = (b.display ?? 0) * perch * (1 - open)
   const breathe = Math.sin(t * (king ? 5.5 : 4.9) + 1.8 * (b.id ?? 0))
   const shake = clamp(b.shake ?? 0)
   const shiver = shake * Math.sin(t * 74)
@@ -64,7 +66,7 @@ export function poseRiverBird(rig, b, t) {
   // through a branch. Settle the rump before releasing the shoulders.
   const brake = clamp(-(b.pitch ?? 0), 0, 0.4) * perch
   const height = mix(king ? 0.038 : 0.052, king ? 0.048 : 0.058, air)
-    - 0.010 * crouch + 0.00065 * breathe * perch + 0.0017 * beat + brake * 0.022
+    - 0.010 * crouch + 0.00065 * breathe * perch + 0.0017 * beat + brake * 0.022 + 0.004 * display
   body.position.set(0, height, (0.003 + 0.006 * crouch) * perch)
   const tilt = (king ? -0.51 : -0.59) * perch + 0.32 * crouch + brake + 0.22 * shake
   body.rotation.set(tilt + 0.016 * breathe * perch + 0.02 * beat, 0, 0.17 * shiver)
@@ -73,19 +75,28 @@ export function poseRiverBird(rig, b, t) {
   const perchSite = b.site ?? b.perch
   const along = perchSite?.tx != null ? Math.cos((perchSite.yaw ?? b.yaw) - b.yaw) : 0
   const raiseTail = king ? 0.15 : 0.075 + 0.34 * along * along
-  tail.rotation.set(raiseTail * perch + 0.062 * beat - 0.15 * crouch
+  tail.rotation.set(raiseTail * perch + 0.062 * beat - 0.15 * crouch + 0.41 * flick
     + 0.075 * Math.cos(t * 57) * shake, -0.53 * bank - 0.13 * shiver, 0)
   for (const leg of rig.legs) legPose(leg, king, height, tuck, b)
-  wingPose(rig, king ? kingfisher : kiskadee, phase, open, bank)
+  // Only the raised portion of the baked kiskadee stroke participates
+  // in a reply. Reopen the shoulders on each syllable, feet still planted.
+  const spread = display * (0.44 + 0.23 * (b.gape ?? 0))
+  wingPose(rig, king ? kingfisher : kiskadee, spread > open ? 0.36 : phase, Math.max(open, spread), bank)
+  if (display) {
+    axis.set(1, 0, 0)
+    for (const { shoulder } of rig.wings) shoulder.rotateOnWorldAxis(axis, 0.57 * display)
+  }
 
   const strike = clamp(b.strike ?? 0) * perch
   const look = b.look ?? 0
   head.position.set(
     0,
-    mix(king ? 0.074 : 0.090, king ? 0.054 : 0.067, air) - 0.025 * crouch - 0.012 * strike,
+    mix(king ? 0.074 : 0.090, king ? 0.054 : 0.067, air) - 0.025 * crouch - 0.012 * strike
+      + 0.009 * flick + 0.012 * display,
     mix(king ? 0.030 : 0.034, king ? 0.042 : 0.052, air) + 0.014 * crouch,
   )
-  head.rotation.set(b.nod ?? 0, look + 0.25 * shiver, 0.38 * shake * Math.cos(t * 74), 'YXZ')
+  head.rotation.set((b.nod ?? 0) - 0.32 * flick + 0.43 * display,
+    look + 0.25 * shiver, 0.38 * shake * Math.cos(t * 74), 'YXZ')
   jaw.rotation.x = clamp(b.gape ?? 0) * (king ? 0.32 : 0.68)
   const close = clamp(b.blink ?? 0)
   blink.visible = close > 0.04

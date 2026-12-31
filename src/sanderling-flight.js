@@ -88,7 +88,7 @@ export function flush(b, flock, shore, player, t, copied) {
   b.arc = landing
   b.feed = null
   b.state = 'flush'
-  b.look = 0
+  b.glance = 0
   b.vx = b.vz = b.speed = 0
   b.events.flights++
   b.resume = t + landing.duration + 0.65 + b.random()

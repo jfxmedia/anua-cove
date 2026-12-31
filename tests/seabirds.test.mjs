@@ -22,7 +22,7 @@ swellTest('three visits cross the actual swell, clear both reefs and touch down 
   const [b, f] = flock.birds
   const rocks = placements().rocks.filter(([, , z]) => z < 0)
   const visits = []
-  let previous, preen = 0, far = 0, beats = 0
+  let previous, altitude, preen = 0, far = 0, beats = 0, circles = 0, ascent = 0
   for (let i = 0; i <= 60 * 240; i++) {
     const t = i / 60
     flock.step(t, beach, 12)
@@ -33,7 +33,7 @@ swellTest('three visits cross the actual swell, clear both reefs and touch down 
       if (b.preen > 0.9) preen++
     }
     if (previous) {
-      assert(distance(b, previous) < 0.26 && Math.abs(previous.y - b.y) < 0.1)
+      assert(distance(b, previous) < 0.22 && Math.abs(previous.y - b.y) < 0.1)
       assert(Math.abs(angle(previous.yaw, b.yaw)) < 0.08)
       assert(Math.abs(b.pitch - previous.pitch) < 0.025)
     }
@@ -47,11 +47,69 @@ swellTest('three visits cross the actual swell, clear both reefs and touch down 
     }
     assert(f.y > 10 && f.open >= 0.8)
     if (f.flap > 0.2) beats++
+    const radius = Math.hypot(f.x - f.cx, f.z - f.cz)
+    if (f.state === 'climb' && f.pitch < 0 && radius > 9 && radius < 16) {
+      circles++
+      ascent += f.y - altitude
+      assert(f.flap < 0.11)
+    }
+    altitude = f.y
     if (distance(b, beach) > 90 && distance(f, beach) > 90) far++
   }
   assert.deepEqual(visits.slice(0, 3), [caps[0], caps[1], caps[0]])
   assert(preen > 60 && far > 60 * 30)
   assert(beats > 0 && beats < 60 * 40)
+  assert(circles > 60 * 30 && ascent > 25)
+})
+
+test('ordinary visits begin offshore and the pilings override lasts one reset', () => {
+  const flock = seabirdFlight(posts, water, false)
+  for (const firstVisit of [undefined, true, undefined]) {
+    flock.reset(firstVisit)
+    for (let i = 0; i <= 48; i++) flock.step(i / 4, beach, 8.5)
+    const [b] = flock.birds
+    if (firstVisit) assert.equal(b.site, caps[0])
+    else assert(!b.site && distance(beach, b) > 90)
+  }
+})
+
+test('a cautious pelican monitors a swimmer, then breaks off its pouch stretch and takes a longer route', () => {
+  const flock = seabirdFlight(posts, water), [b] = flock.birds
+  const watch = { x: caps[0].x, z: caps[0].z + 8 }
+  for (let i = 0; i <= 13 * 60; i++) flock.step(i / 60, i > 12 * 60 ? watch : beach, 12)
+  assert.equal(b.state, 'watch')
+  assert(b.alert > 0.9 && Math.abs(b.look) > 1)
+  let i = 13 * 60
+  while (i < 40 * 60 && b.gape < 0.94) {
+    i++
+    flock.step(i / 60, beach, 12)
+  }
+  assert(b.gape > 0.9 && b.stretch > 0.9)
+  flock.disturb(watch.x, watch.z, 1.1)
+  for (let j = 0; j < 33; j++) {
+    const stretch = b.stretch
+    i++
+    flock.step(i / 60, beach, 12)
+    assert(Math.abs(stretch - b.stretch) < 0.07)
+  }
+  assert.equal(b.stretch + b.gape, 0)
+  assert.equal(b.events.alarms, 1)
+  for (let j = 1; j <= 200; j++) flock.step(i / 60 + j / 2, beach, 12)
+  assert.equal(b.events.landings, 1)
+})
+
+test('evening thermals remain offshore while daytime lift sometimes brings the bird inshore', () => {
+  const closest = hour => {
+    const flock = seabirdFlight(posts, water), [, f] = flock.birds
+    let d = Infinity
+    for (let i = 0; i < 420; i++) {
+      flock.step(i / 4, beach, hour)
+      d = Math.min(d, distance(f, beach))
+    }
+    return d
+  }
+  assert(closest(15) < 70)
+  assert(closest(21) > 100)
 })
 
 test('a swimmer under the approach sends the pelican past without landing', () => {
