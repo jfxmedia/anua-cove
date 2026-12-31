@@ -110,6 +110,24 @@ Only the offline tool installs the second resolve and reads numerical training r
 
 Following [Arm's paired-sample method](https://github.com/arm/neural-graphics-model-gym/blob/main/docs/nss/nss_data_capture_guide.md), the tool derives a jittered half-scale input and a supersampled reference from the same unjittered scene draw. It samples depth, motion and color together and encodes motion in input pixel units. It averages light over 2×2 samples per target pixel by default. Set `HISTORY_GRID=4` for 4×4 samples and `HISTORY_FRAMES=32` to exercise a full cycle per path. The small verification viewport is for a pipeline pilot. Filtering the same high-resolution raster cannot reproduce every low-resolution material choice.
 
-The first run trains on shoreline, understory and shallows and holds out exposed palms and backwash. The second run adds two deeper-water tracks to each split so shallow sand cannot dominate the moving-water measurement. Check sample counts for each group before interpreting scores. Each sequence starts with empty history. A row includes the filtered current color, clipped past color, target, baseline weight, color change, motion distance, contrast, scale, material class and history coverage. The target is excluded from the network inputs. The trainer fits a bounded correction to the history weight with eight hidden units and exports a local JSON checkpoint. Rejected history remains off.
+The first run trains on shoreline, understory and shallows and holds out exposed palms, backwash and the waterfall. The second run adds two deeper-water tracks to each split so shallow sand cannot dominate the moving-water measurement. Check sample counts for each group before interpreting scores. Each sequence starts with empty history. A row includes the filtered current color, clipped past color, target, baseline weight, color change, motion distance, contrast, scale, material class and history coverage. The target is excluded from the network inputs. The trainer fits a bounded correction to the history weight with eight hidden units and exports a local JSON checkpoint. Rejected history remains off.
 
 Compare per-channel mean absolute and squared errors against Advanced by surface group. These metrics cover eligible samples before output rounding and use the baseline's previous frames. They cannot establish stability over a full sequence driven by the model, visual quality or device performance. A checkpoint stays offline pending those tests.
+
+## Test a private checkpoint
+
+Run the following against the same loopback build. Give each score file a fresh name. With `HISTORY_MODEL`, the verifier runs a numerical comparison in place of the menu checks. Set `PC=1` to use the PC entry. Use one output at a time when filtering by `HISTORY_PATHS`.
+
+```sh
+HISTORY_MODEL=captures/candidate.json HISTORY_FRAMES=8 \
+  HISTORY_DATA=captures/land-scores.ndjson WATER_HISTORY_DATA=captures/water-scores.ndjson \
+  node tools/check-super-resolution.mjs
+```
+
+The verifier checks packed WebGPU inference against the CPU predictor. It then draws each held-out view once per frame. Advanced and the candidate each read their own previous RGBA8 output and depth history. A separate pass scores both stored images against the same supersampled reference, including pixels that cannot use history. Each camera starts with a cut. The first reuse decision must agree. Later decisions may diverge as the stored colors change. Check `decisionsChanged`, `reused` (Advanced), `neuralReused` and actual RGB changes by material. Both runs must agree on material, motion and partial leaf flags.
+
+Compare `mae` and `mse` with `temporalMae`, the mean absolute change in signed error at each screen pixel between adjacent frames. This excludes cuts. Camera movement affects the measure, so use matching paths and also check for trails in motion. It cannot establish perceived sharpness or stability by itself.
+
+For interactive testing, use a trusted local checkout with the candidate under ignored `captures/` or outside the project. Run `node tools/serve-neural.mjs captures/candidate.json`. Open `http://127.0.0.1:5175/?neural=1` or `/pc/?neural=1` on that server. Choose a temporal mode and **Advanced · Local neural trial**. Omit the query to compare with ordinary Advanced. Classic and Linear Light keep their usual math. The dev server includes the compiled coefficients in its JavaScript, so keep it private and stop it after use. The production build never loads the trial plugin. The experiment has no extra gameplay passes, readbacks or training requests.
+
+The scene review through #304 leaves open coverage for drifting class 8 foam, waterfall spray, thin frond edges and birds in flight. A waterfall view can contain mostly foliage and static bed. Count actual eligible moving-water pixels separately. Collect longer sequences and test real preset scales before considering a release. The offline input always uses half the output width and height. Any public model needs a separate review and sustained timings on both target devices.
