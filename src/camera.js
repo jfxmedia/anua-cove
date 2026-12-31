@@ -96,6 +96,10 @@ export function followCamera(camera, u) {
       if (third) desiredReach = clamp(desiredReach * ratio, 0.62, 2.8)
       else desiredLens = clamp(desiredLens / ratio, 0.77, 2.35)
     },
+    cut() {
+      // Snap the follow height and clearance at the next pose, retaining zoom.
+      previous = -1
+    },
     reset() {
       lastFrame = previous = -1
       fraction = lens = desiredLens = reachScale = desiredReach = 1

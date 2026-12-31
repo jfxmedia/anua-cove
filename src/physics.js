@@ -110,15 +110,20 @@ export class Walker {
     this.reset()
   }
   reset() {
+    this.pebble = this.lodgedStone = this.sunkStone = null
+    this.relocate([...cove.start, -0.027, -0.146])
+  }
+  // Start with both feet on the new ground. Thrown stones stay in the
+  // world, even if the player leaves mid-throw or returns to the falls.
+  relocate([x, z, yaw, pitch]) {
     resetSwimming(this)
-    const [x, z] = cove.start
     Object.assign(this, {
       x,
       z,
       y: land(x, z) + 1.62,
-      yaw: -0.027,
-      pitch: -0.146,
-      heading: -0.027,
+      yaw,
+      pitch,
+      heading: yaw,
       pivot: 0,
       steering: false,
       airborne: false,
@@ -155,9 +160,6 @@ export class Walker {
       vz: 0,
       distance: 0,
       step: 0,
-      pebble: null,
-      lodgedStone: null,
-      sunkStone: null,
       wetSteps: 0,
       splashes: 0,
       depth: 0,

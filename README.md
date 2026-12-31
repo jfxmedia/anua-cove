@@ -172,6 +172,7 @@ On a phone held upright, tap the gear, then the rotating phone icon. Hold the ph
 | Run and steer | Hold Shift while moving | Hold the runner above the rock to run forward. Slide left or right to turn, return to center to straighten up, and release to stop running. |
 | Orbit or look | Drag, or click for mouse capture and Esc to release | Drag anywhere on the scene outside the stick, including while walking |
 | Switch between third and first person | V or the framed person / eye icon | Tap the framed person / eye icon |
+| Cycle through Cove → Falls → Mid-trail → Summit → Cove | N or the map pin | Tap the map pin below the resolution button |
 | Pause and fly the camera, or resume play | P | Tap the gear and then Pause. Tap Play to resume. |
 | Move the camera while paused | WASD and mouse look, E or Space to rise, Q or C to descend, Shift for speed | Use the stick, drag to look and hold the up or down arrow |
 | Zoom | Roll the mouse wheel forward to zoom in or backward to pull out | A connected wheel works here too |

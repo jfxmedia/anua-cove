@@ -525,10 +525,39 @@ async function main() {
     if (!ready || benchmark || flight || loaded.study.running || body.classList.contains('menu')) return
     note(sendWave(time) ? 'Big wave incoming' : 'Swell already in motion')
   }
-  function reset() {
+  const viewpoints = [
+    { key: 'cove', label: 'Cove' },
+    { key: 'falls', label: 'Falls' },
+    { key: 'mid-trail', label: 'Mid-trail' },
+    { key: 'summit', label: 'Summit' },
+  ]
+  let destination
+  function syncView(current) {
+    const index = viewpoints.findIndex(view => view.key === current)
+    destination = viewpoints[(index + 1) % viewpoints.length]
+    const button = $('nextView')
+    button.setAttribute('aria-label', 'Next view, ' + destination.label)
+    button.title = 'Next view · ' + destination.label + ' (N)'
+  }
+  function nextView() {
+    if (!ready || benchmark || flight || loaded.study.running || body.classList.contains('menu')) return
+    const { key, label } = destination
+    // A pending water update may finish after the move. Skip that draw
+    // and let the next frame sample the new spot on the same island clock.
+    manualEpoch++
+    showQuick(false)
+    input.clear()
+    player.relocate(starts.get(key))
+    view.cameraCut()
+    swimControls()
+    note(label)
+    syncView(key)
+  }
+  function reset(location = 'trail') {
     if (benchmark) endTest(false)
     close()
     player.reset()
+    syncView(location)
     time = 1.3
     view.reset()
     sound.reset()
@@ -901,6 +930,7 @@ async function main() {
       bigWave,
       reset,
       toggleView,
+      nextView,
       toggleGI,
       metrics: showMetrics,
       test: beginTest,
@@ -922,7 +952,7 @@ async function main() {
         $('hour').focus({ preventScroll: true })
       }
     },
-    reset,
+    reset: () => reset(),
     benchmark: () => {
       const mode = $('testMode').value
       if (mode === 'water') loaded.study.compare()
@@ -953,6 +983,7 @@ async function main() {
     bigWave,
     swapView: toggleView,
     quickView: toggleView,
+    nextView,
     quickResolution: () => {
       if (!ready || benchmark || flight || loaded.study.running || body.classList.contains('menu')) return
       quickUpscale.toggle()
@@ -1190,6 +1221,7 @@ async function main() {
   const start = params.get('start') || defaultStart
   const starts = new Map([
     ['ascent', trailStart(12)],
+    ['mid-trail', trailStart(437)],
     ['fig-young', trailStart(205, 2.768, 0.092)],
     ['fig', trailStart(243, -1.58, 0.18)],
     ['fig-roots', trailStart(622, -0.993, 0.406)],
@@ -1243,9 +1275,12 @@ async function main() {
       time = t
     },
   })
-  if (start !== 'trail') {
-    const [x, z, yaw, pitch, t, steps] = starts.get(start) ?? starts.get(defaultStart)
-    Object.assign(player, { x, z, y: land(x, z) + 1.62, yaw, heading: yaw, pitch })
+  const initial = start === 'trail' || starts.has(start) ? start : defaultStart
+  syncView(initial)
+  if (initial !== 'trail') {
+    const pose = starts.get(initial)
+    const [, , , , t, steps] = pose
+    player.relocate(pose)
     time = t
     // Start with some swash history even when a link opens at the beach.
     for (let j = steps; j > 0; j--) {

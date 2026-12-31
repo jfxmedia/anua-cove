@@ -195,6 +195,7 @@ try {
     return [x, z, yaw, pitch, third]
   })
   assert.deepEqual(pose, [...covePose, false])
+  assert.equal(await page.getAttribute('#nextView', 'aria-label'), 'Next view, Falls')
   await capture('opening-cove')
   const reference = touch ? 'balanced' : 'full'
   assert.equal(await page.locator('#effectScale').inputValue(), reference)
@@ -1036,6 +1037,43 @@ try {
   assert(headland.solid > 0 && headland.sand, JSON.stringify(headland))
   assert.deepEqual(errors, [])
   console.log('Summit, low bluffs and pocket beach passed', headland)
+  const next = page.locator('#nextView')
+  const location = () => page.evaluate(() => {
+    const { x, z, yaw, pitch, heading, third } = anua.player
+    return [x, z, yaw, pitch, heading, third, anua.t, anua.hour]
+  })
+  await page.keyboard.press('r')
+  await page.keyboard.press('n')
+  await page.keyboard.press('v')
+  const beforePause = await location()
+  assert.deepEqual(beforePause.slice(0, 4), covePose)
+  await page.keyboard.press('p')
+  assert(await next.isHidden())
+  await page.keyboard.press('n')
+  await page.waitForFunction(() => anua.audio.context !== 'running')
+  await page.keyboard.press('p')
+  assert.deepEqual(await location(), beforePause)
+  for (const [name, pose] of [
+    ['Falls', fallsView], ['Mid-trail', trailStart(437)], ['Summit', trailStart(-1)], ['Cove', covePose],
+  ]) {
+    assert.equal(await next.getAttribute('aria-label'), 'Next view, ' + name)
+    const before = await location()
+    if (touch) await next.tap()
+    else await next.click()
+    assert.deepEqual(await location(), [...pose.slice(0, 4), pose[2], true, ...before.slice(6)])
+    assert.equal(await page.textContent('#note'), name)
+    const gap = await page.evaluate(async () => {
+      anua.advance(1 / 60)
+      await anua.renderer.settle()
+      return Math.abs(anua.view.camera.position.y - anua.player.y)
+    })
+    assert(gap < 2, `Camera lagged at ${name} by ${gap} m`)
+  }
+  await page.keyboard.press('v')
+  await page.keyboard.press('n')
+  assert.deepEqual((await location()).slice(0, 6), [...fallsView, fallsView[2], false])
+  assert.deepEqual(errors, [])
+  console.log('Quick views, pause, perspective and return to the falls passed')
   console.log('WebGPU island passed on', await page.evaluate(() => anua.driver))
 } finally {
   await browser.close()

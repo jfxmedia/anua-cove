@@ -167,6 +167,7 @@ export function controls(canvas, player, actions, display) {
     else if (e.code === 'KeyL' && actions.active()) actions.bigWave()
     else if (e.code === 'KeyG' && actions.active()) actions.toggleGI()
     else if (e.code === 'KeyV' && actions.active()) actions.toggleView()
+    else if (e.code === 'KeyN' && actions.active()) actions.nextView()
     else if (e.code === 'KeyR') actions.reset()
     else if (e.code === 'KeyH') actions.toggleUI()
     else if (e.code === 'KeyI') actions.metrics()
