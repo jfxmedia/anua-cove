@@ -94,7 +94,7 @@ export function readSuperResolution(storage, resolution) {
 
 // A profile only tunes an explicitly selected temporal mode. Keep it when
 // switching to manual resolution or changing sharpness at native resolution.
-const profiles = ['classic', 'advanced', 'linear']
+const profiles = ['classic', 'advanced', 'linear', 'neural']
 
 export function readReconstructionProfile(storage) {
   try {

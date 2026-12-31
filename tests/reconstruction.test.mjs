@@ -25,7 +25,7 @@ test('8 jitter phases are unique, subpixel bounded and periodically repeat', () 
 
 test('scale-dependent sampling covers each cycle and stays bounded after rounding', () => {
   for (const [width, count] of [[100, 8], [85, 11], [75, 14], [67, 18], [50, 32], [49, 32]]) {
-    for (const mode of ['advanced', 'linear']) {
+    for (const mode of ['advanced', 'linear', 'neural']) {
       assert.equal(reconstructionPhases(width, 100, mode), count)
       const cycle = Array.from({ length: count }, (_, i) => reconstructionJitter(i, count))
       assert.equal(new Set(cycle.map(pair => pair.join(','))).size, count)
@@ -70,7 +70,10 @@ test('direct and tiled resolves compile with the same bindings and synchronize b
   assert(!direct.includes('workgroupBarrier'))
   assert(tiled.includes('workgroupBarrier();'))
   assert(tiled.indexOf('workgroupBarrier();') < tiled.indexOf('if(any(gid.xy>=size))'))
-  for (const source of [direct, tiled]) {
+  for (const source of [direct, tiled, reconstructionSource(false, true), reconstructionSource(true, true)]) {
+    assert.deepEqual(bindings(source), bindings(direct))
+    assert.equal(source.includes('fn neuralSpatial('), !source.includes('fn reconstructionFilter('))
+    assert(!source.includes('records['))
     const words = translate({ from: 'wgsl', source, to: 'spirv' })
     assert.equal(words[0], 0x07230203)
   }
@@ -148,6 +151,7 @@ test('temporal resources switch at native size and reject stale input after cuts
   const writes = [],
     imagesMade = [],
     dispatches = []
+  let activePipeline
   const device = {
     createTexture(options) {
       const t = {
@@ -162,8 +166,8 @@ test('temporal resources switch at native size and reject stale input after cuts
       imagesMade.push(t)
       return t
     },
-    createShaderModule: () => ({}),
-    createComputePipeline: () => ({ getBindGroupLayout: () => ({}) }),
+    createShaderModule: ({ code }) => ({ code }),
+    createComputePipeline: ({ compute }) => ({ module: compute.module, getBindGroupLayout: () => ({}) }),
     createSampler: (options) => options,
     createBuffer: () => ({ destroy() {} }),
     createBindGroup: (options) => options,
@@ -171,7 +175,7 @@ test('temporal resources switch at native size and reject stale input after cuts
   }
   const pending = () => ({
     beginComputePass: () => ({
-      setPipeline() {},
+      setPipeline(pipeline) { activePipeline = pipeline },
       setBindGroup() {},
       dispatchWorkgroups: (x, y) => dispatches.push([x, y]),
       end() {},
@@ -338,6 +342,27 @@ test('temporal resources switch at native size and reject stale input after cuts
   assert.equal(frame(1.56, 12, -1, [13, 11]), 1)
   aa(sea.material)
   assert.equal(frame(1.59, 12, -1, [13, 11]), 0)
+
+  // Check the shader bound to the pass, independently of the saved profile.
+  const standard = activePipeline
+  assert.equal(standard.module.code, reconstructionWGSL)
+  effect.resize(100, 84, 134, 112, copy, true, false, sea.material)
+  effect.setProfile('neural')
+  assert.equal(frame(1.62), 0)
+  const neural = activePipeline
+  assert(neural.module.code.includes('var c=neuralSpatial('))
+  assert.deepEqual([...writes.at(-1).slice(72, 75)], [1, 1, 0])
+  effect.setProfile('advanced')
+  assert.equal(frame(1.65), 0)
+  assert.equal(activePipeline, standard)
+  effect.setProfile('neural')
+  assert.equal(frame(1.68), 0)
+  assert.equal(activePipeline, neural)
+  aa(sea.material)
+  assert.equal(frame(1.71, 12, -1, [13, 11]), 0)
+  assert.equal(effect.profile, 'neural')
+  assert.equal(activePipeline, standard)
+  assert.deepEqual([...writes.at(-1).slice(72, 75)], [1, 1, 0])
   resize(100, 84)
   assert.equal(effect.active, false)
   assert.equal(effect.bytes, 0)

@@ -7,7 +7,8 @@ import { launchGpu } from './browser.mjs'
 const cases = []
 for (const [ow, oh] of [[48, 36], [37, 25]]) for (const scale of [50, 67, 75, 100]) {
   const w = Math.round(ow * scale / 100), h = Math.round(oh * scale / 100)
-  for (const profile of ['advanced', 'classic', 'linear']) {
+  for (const profile of ['advanced', 'classic', 'linear', 'neural']) {
+    if (profile === 'neural' && scale === 100) continue // Native AA keeps the standard filter.
     const phases = reconstructionPhases(w, ow, profile)
     const jitter = Array.from({ length: phases }, (_, i) => reconstructionJitter(i, phases))
     // Aligned texel centers, quarter steps and both sides of the tile seam.
@@ -16,8 +17,9 @@ for (const [ow, oh] of [[48, 36], [37, 25]]) for (const scale of [50, 67, 75, 10
   }
 }
 
-const sources = [reconstructionWGSL, reconstructionSource(true)]
-assert.notEqual(...sources)
+const sources = [reconstructionWGSL, reconstructionSource(true),
+  reconstructionSource(false, true), reconstructionSource(true, true)]
+assert.equal(new Set(sources).size, 4, 'Expected direct and tiled versions of both spatial filters')
 
 // Model the current-frame color loads at a phone-sized output. The first
 // and last taps span a virtual tile including clamped border duplicates.
@@ -40,14 +42,15 @@ try {
     const device = await (await navigator.gpu.requestAdapter()).requestDevice()
     device.pushErrorScope('validation')
     const { queue } = device, U = GPUTextureUsage, B = GPUBufferUsage
-    const pipelines = await Promise.all(sources.map(code => device.createComputePipelineAsync({
+    const variants = await Promise.all(sources.map(code => device.createComputePipelineAsync({
       layout: 'auto', compute: { module: device.createShaderModule({ code }) },
     })))
     const uniform = device.createBuffer({ size: 304, usage: B.UNIFORM | B.COPY_DST })
     const data = new Float32Array(76)
     for (let i = 0; i < 64; i += 16) for (let j = 0; j < 16; j += 5) data[i+j] = 1
-    let frames = 0, pixels = 0, classes = 0, partial = 0, moved = 0
+    let frames = 0, neuralFrames = 0, pixels = 0, classes = 0, partial = 0, moved = 0
     for (const { ow, oh, w, h, profile, tracking, jitter } of cases) {
+      const pipelines = profile === 'neural' ? variants.slice(2) : variants.slice(0, 2)
       const texture = (format, usage = U.COPY_DST, size = [w, h]) =>
         device.createTexture({ format, size, usage: usage | U.TEXTURE_BINDING })
       const depth = texture('depth32float', U.RENDER_ATTACHMENT)
@@ -129,6 +132,7 @@ try {
         if (!frame && reused) throw Error(label + ' reused a cold frame')
         read.unmap()
         frames++
+        if (profile === 'neural') neuralFrames++
         pixels += ow*oh
       }
       if (!reused) throw Error('Never reused history in ' + [w,h,profile,tracking])
@@ -136,12 +140,14 @@ try {
     }
     const error = (await device.popErrorScope())?.message
     device.destroy()
-    return { frames, pixels, classes, partial, moved, error }
+    return { frames, neuralFrames, pixels, classes, partial, moved, error }
   }, { sources, cases })
   assert.equal(result.error, undefined)
   assert.equal(result.classes, 0x1ff)
   assert(result.partial > 0 && result.moved > 0)
-  console.log('Tiled color and metadata matched for', result.frames, 'frames and', result.pixels, 'output pixels')
+  assert(result.neuralFrames > 0)
+  console.log('Tiled color and metadata matched for', result.frames, 'frames including',
+    result.neuralFrames, 'neural frames and', result.pixels, 'total output pixels')
   const ow = 1079, oh = 1953
   for (const scale of [50, 67, 75, 100]) {
     const w = Math.round(ow*scale/100), h = Math.round(oh*scale/100)

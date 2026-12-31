@@ -235,6 +235,7 @@ async function main() {
     if (!active) return
     const detail = {
       advanced: 'Protects fine edges',
+      neural: sampling() === 'aa' ? 'Advanced at native size' : 'Rebuilds fine detail',
       linear: 'Experimental highlight blending',
       classic: 'Original smoothing',
     }

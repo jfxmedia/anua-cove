@@ -115,6 +115,12 @@ test('closed-loop scores include rejected pixels, exclude cuts from temporal err
   }
   const drift = { water: { ...water, neuralReused: 1, decisionsChanged: 1 }, reactive }
   assert.throws(() => summarizeScores([frames[0], drift], [3, 1]), /coverage/)
+  // A new spatial estimate changes even the first frame. The next
+  // frame can then take a different reuse decision. Cuts still start cold.
+  const cut = { rigid: { ...cold, changed: 3 } }
+  assert.equal(summarizeScores([cut, drift], [3, 1], true).all.changed, 4)
+  assert.throws(() => summarizeScores([cut, drift], [3, 1]), /coverage/)
+  assert.throws(() => summarizeScores([{ rigid: { ...cold, reused: 2 } }, drift], [3, 1], true), /coverage/)
   assert.equal(summarizeScores([...frames, drift], [3, 1]).all.decisionsChanged, 1)
   const score = summarizeScores(frames, [3, 1])
   assert.equal(score.all.pixels, 6)

@@ -4,6 +4,7 @@ import { Matrix4, Vector3, Quaternion, Texture, DepthTexture, UnsignedIntType } 
 import { leafDriftWGSL, foamDriftWGSL } from '../src/surface-motion.js'
 import { motionTag, rigidReprojection } from './motion-inputs.js'
 import { reconstructionFilterWGSL } from './reconstruction-filter.js'
+import { spatialWGSL } from './spatial.js'
 
 // Keep roughly the same subpixel density at each internal resolution.
 export function reconstructionPhases(width, output, profile) {
@@ -91,7 +92,7 @@ const tileTaps = `  let offset=a-first;
   let c01=tileColor[p01];
   let c11=tileColor[p11];`
 
-export function reconstructionSource(tiled = false) {
+export function reconstructionSource(tiled = false, spatial = false) {
   return `
 struct Frame {
   invVP: mat4x4f, oldVP: mat4x4f, oldHull: mat4x4f, oldStone: mat4x4f,
@@ -111,7 +112,7 @@ struct Frame {
 @group(0) @binding(9) var seaDepth: texture_depth_2d;
 @group(0) @binding(10) var seaTags: texture_2d<u32>;
 
-${reconstructionFilterWGSL}
+${spatial ? spatialWGSL : reconstructionFilterWGSL}
 ${leafDriftWGSL}
 ${foamDriftWGSL}
 // Keep temporal variance and rejection tests in the bounded encoding.
@@ -203,15 +204,16 @@ ${tiled ? tileLaunch : directLaunch}
   let frac=fract(px);
 ${tiled ? tileTaps : directTaps}
   let scale=r.x/f32(size.x);
-  var c:vec3f;
+${spatial ? '' : `  var c:vec3f;
   if(linearLight()){
     c=encode(reconstructionFilter(light(c00.rgb),light(c10.rgb),light(c01.rgb),light(c11.rgb),frac,scale));
   }else{
     c=reconstructionFilter(c00.rgb,c10.rgb,c01.rgb,c11.rgb,frac,scale);
   }
-  let codes=vec4u(${tiled ? 'tileCode[p00],tileCode[p10],tileCode[p01],tileCode[p11]'
+`}  let codes=vec4u(${tiled ? 'tileCode[p00],tileCode[p10],tileCode[p01],tileCode[p11]'
     : 'surface(p00,c00.a),surface(p10,c10.a),surface(p01,c01.a),surface(p11,c11.a)'});
-  let ids=codes&vec4u(15u);
+  let ids=codes&vec4u(15u);${spatial ? `
+  var c=neuralSpatial(c00.rgb,c10.rgb,c01.rgb,c11.rgb,frac,scale,ids);` : ''}
   // Assign each input texel to the first display pixel that lands on it
   // before jitter. The step never exceeds 1, and subpixel jitter keeps
   // this owner inside the four taps, including the clamped image edges.
@@ -372,6 +374,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
   }
   const classifySea = (mesh) => mesh.material === surfaceMaterial ? 6 : 0
   let pipeline, uniform
+  const pipelines = []
   const U = GPUTextureUsage,
     B = GPUBufferUsage
   const data = new Float32Array(76)
@@ -435,16 +438,22 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     enabled && width > 0 && height > 0 && width <= ow && height <= oh && (nativeAA || width < ow || height < oh)
   function setup() {
     const rt = images.target(base)
-    if (oldDepth === rt.stencil && groups.length) return
+    // Compile the learned kernel only when requested for upscaling. The
+    // default resolver and Native AA keep the original program and cost.
+    const spatial = profile === 'neural' && !nativeAA
+    const key = Number(spatial)
+    if (oldDepth === rt.stencil && groups.length && pipeline === pipelines[key]) return
     if (groups.length) release(true)
-    if (!pipeline) {
+    if (!pipelines[key]) {
       const code = tiled ? reconstructionSource(true) : reconstructionWGSL
-      pipeline = device.createComputePipeline({
-        label: tiled ? 'Cove tiled temporal reconstruction' : 'Cove conservative temporal reconstruction',
+      pipelines[key] = device.createComputePipeline({
+        label: spatial ? 'Cove neural spatial reconstruction' :
+          tiled ? 'Cove tiled temporal reconstruction' : 'Cove conservative temporal reconstruction',
         layout: 'auto',
-        compute: { module: device.createShaderModule({ code }) },
+        compute: { module: device.createShaderModule({ code: spatial ? reconstructionSource(tiled, true) : code }) },
       })
     }
+    pipeline = pipelines[key]
     uniform ??= device.createBuffer({ size: data.byteLength, usage: B.UNIFORM | B.COPY_DST })
     const sea = images.target(composite)
     oldDepth = rt.stencil
@@ -500,7 +509,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     get profile() { return profile },
     get tiled() { return tiled },
     setProfile(value) {
-      const next = value === 'linear' || value === 'advanced' ? value : 'classic'
+      const next = ['linear', 'advanced', 'neural'].includes(value) ? value : 'classic'
       if (next === profile) return
       profile = next
       reset()

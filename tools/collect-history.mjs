@@ -1,7 +1,8 @@
 // Offline numeric pilot for tools/check-super-resolution.mjs. No screenshots,
 // game saves, player inputs, user IDs or network requests are involved.
 import { open } from 'node:fs/promises'
-import { historyShader, historySignature, sampleGrid, replayShader, scoreShader } from './history-shader.mjs'
+import { createHash } from 'node:crypto'
+import { historyShader, historySignature, sampleGrid, replayShader, scoreShader, spatialShader, spatialReplay } from './history-shader.mjs'
 import { neuralShader } from './neural-history.mjs'
 import { summarizeScores } from './history-scores.mjs'
 
@@ -30,7 +31,7 @@ const waterPaths = [
 // This function runs only in an isolated local verification page. Render one
 // unjittered high-resolution frame and derive both sides of each pair on GPU.
 // Keep the replay history separate from the real Native AA pass.
-function install({ code, factor, stride, candidates, score }) {
+function install({ code, factor, stride, candidates, score, spatial }) {
   const effect = anua.view.reconstruction
   if (!effect?.tracking || effect.profile !== 'advanced') throw Error('Expected Advanced + tracking')
   const { width, height } = anua.renderer.domElement
@@ -46,7 +47,7 @@ function install({ code, factor, stride, candidates, score }) {
     const texture = (format, size) => [0, 1].map(() => keep(device.createTexture({
       size, format, usage: T.STORAGE_BINDING | T.TEXTURE_BINDING,
     })).createView())
-    const bytes = w * h * (score ? 12 : 16) * 4
+    const bytes = w * h * (score ? 12 : spatial ? 24 : 16) * 4
     const pipeline = code => device.createComputePipeline({
       layout: 'auto', compute: { module: device.createShaderModule({ code }) },
     })
@@ -127,11 +128,13 @@ function install({ code, factor, stride, candidates, score }) {
       const other = Math.round(data[i + 7] * 255)
       // A different rounded history changes the next frame's color delta.
       // Only the reuse bit may then differ. Material, motion, edges and
-      // the first decision after a cut must still agree.
-      if (((flag ^ other) & ~16) || (frames <= 2 && flag !== other) || data[i + 11] !== 1)
+      // the first decision after a cut must still agree for weight-only
+      // models. Spatial kernels can change RGB starting on the cut itself.
+      if (((flag ^ other) & ~16) || (!spatial && frames <= 2 && flag !== other) || data[i + 11] !== 1)
         throw Error('Invalid resolve coverage at frame ' + frames + ': ' + [flag, other, data[i + 11]])
       const tag = flag & 15
-      const key = ['unknown', 'rigid', 'rigid', 'rigid', 'reactive', 'foliage', 'water', 'bed', 'foam'][tag]
+      const key = spatial && (flag & 128) && tag !== 8 ? 'foamEdge' :
+        ['unknown', 'rigid', 'rigid', 'rigid', 'reactive', 'foliage', 'water', 'bed', 'foam'][tag]
       if (!key) throw Error('Unknown reconstruction class')
       const row = groups[key] ??= {
         pixels: 0, reused: 0, neuralReused: 0, decisionsChanged: 0, changed: 0, pairs: 0,
@@ -155,7 +158,7 @@ function install({ code, factor, stride, candidates, score }) {
         }
       }
       if (changed) {
-        if (reset || !((flag | other) & 16)) throw Error('Correction leaked into rejected history')
+        if (!spatial && (reset || !((flag | other) & 16))) throw Error('Correction leaked into rejected history')
         row.changed++
       }
     }
@@ -197,6 +200,18 @@ function install({ code, factor, stride, candidates, score }) {
           return candidates.map((_, n) => measure(data.subarray(n * length, (n + 1) * length), reset, n))
         }
         const rows = []
+        if (spatial) {
+          // Deterministic uniform sample plus every scarce foam footprint.
+          // Held-out comparisons above always use every pixel.
+          let seed = frames
+          for (let i = 0; i < data.length; i += 24) {
+            seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+            if (seed / 2 ** 32 * w * h < 4096 ||
+                data[i+3] === 8 || data[i+7] === 8 || data[i+11] === 8 || data[i+15] === 8)
+              rows.push(Array.from(data.subarray(i, i + 24)))
+          }
+          return rows
+        }
         for (let i = 0; i < data.length; i += 16) {
           if (data[i + 9] > 0) rows.push(Array.from(data.subarray(i, i + 16)))
         }
@@ -218,7 +233,7 @@ function install({ code, factor, stride, candidates, score }) {
 }
 
 export function replayGrid(env, evaluating) {
-  // Only the original half-scale replay is eligible to generate training rows.
+  // Only the original half-scale replay generates temporal training rows.
   // Use integer strides on the high-resolution draw to avoid interpolating
   // depth, motion or classification at the two additional test scales.
   const scale = env.HISTORY_SCALE || '50'
@@ -237,22 +252,30 @@ export async function collectHistory(page, file, waterOnly = false, env = proces
   const url = new URL(page.url())
   if (url.hostname !== '127.0.0.1' || !url.searchParams.has('verify'))
     throw Error('Offline verification page required')
-  const { factor, stride } = replayGrid(env, !!model)
+  const spatial = !!env.SPATIAL_RUN
+  if (spatial && (comparison || env.HISTORY_MODEL || waterOnly || (model && model.version !== 'spatial-v1')))
+    throw Error('Keep spatial and temporal experiments separate')
+  const { factor, stride } = replayGrid(env, !!model || !!spatial)
   const frames = Number(env.HISTORY_FRAMES || 5)
   if (!Number.isInteger(frames) || frames < 2 || frames > 100) throw Error('Use 2 to 100 frames')
-  const runs = waterOnly ? waterPaths : paths
+  const runs = spatial ? [...paths, ...waterPaths,
+    ['wash-fit', 'train', [-3.53, .48, -.52, -1.27, -.27], 12],
+  ].filter(([, split]) => split === (model ? 'validation' : 'train')) : waterOnly ? waterPaths : paths
   const selected = env.HISTORY_PATHS?.split(',').map(name => name.trim())
   if (selected?.some(name => !runs.some(([id]) => id === name)))
     throw Error('Choose HISTORY_PATHS from ' + runs.map(([id]) => id).join(','))
   if (env.HISTORY_MODEL && !model) throw Error('Use check-super-resolution.mjs for neural evaluation')
   const models = comparison ? [model, comparison] : [model]
   const shaders = model ? {
-    code: replayShader(factor, '', stride),
-    candidates: models.map(m => replayShader(factor, neuralShader(m), stride)), score: scoreShader(factor),
-  } : { code: historyShader(factor) }
+    code: spatial ? spatialReplay(factor, stride, false) : replayShader(factor, '', stride),
+    candidates: spatial ? [spatialReplay(factor, stride, true)] :
+      models.map(m => replayShader(factor, neuralShader(m), stride)),
+    score: scoreShader(factor),
+  } : { code: spatial ? spatialShader(factor, stride) : historyShader(factor) }
   if (model && selected && !runs.some(([name, split]) => selected.includes(name) && split === 'validation'))
     throw Error('Choose held-out paths for neural evaluation')
-  const signature = historySignature()
+  const signature = spatial ? 'cove-spatial-v1' : historySignature()
+  const shaderHash = spatial ? createHash('sha256').update(JSON.stringify(shaders)).digest('hex') : undefined
   const output = await open(file, 'wx', 0o600)
   try {
     await page.evaluate(() => {
@@ -267,7 +290,7 @@ export async function collectHistory(page, file, waterOnly = false, env = proces
       mode.value = 'aa'
       mode.dispatchEvent(new Event('change', { bubbles: true }))
     })
-    const sizes = await page.evaluate(install, { ...shaders, factor, stride })
+    const sizes = await page.evaluate(install, { ...shaders, factor, stride, spatial })
     console.log(model ? 'Offline neural replay' : 'Offline training', sizes)
     let clock = waterOnly ? 9 : 6
     for (const [sequence, split, start, hour] of runs) {
@@ -278,7 +301,7 @@ export async function collectHistory(page, file, waterOnly = false, env = proces
       }
       let count = 0
       const scores = []
-      const stone = sequence === 'stone-foam'
+      const stone = start.length === 5
       for (let frame = 0; frame < frames; frame++) {
         const t = stone ? 3.2 + frame / 20 : clock
         const pose = start.slice()
@@ -294,14 +317,14 @@ export async function collectHistory(page, file, waterOnly = false, env = proces
           { pose, t, hour, grid, reset: frame === 0, stone })
         if (model) scores.push(samples)
         else {
-          await output.writeFile(JSON.stringify({ signature, sequence, split, frame, pose, t, hour, grid, sizes, samples }) + '\n')
+          await output.writeFile(JSON.stringify({ signature, shaderHash, sequence, split, frame, pose, t, hour, grid, sizes, samples }) + '\n')
           count += samples.length
         }
         clock += .033
       }
       if (model) {
-        const [report, control] = models.map((_, i) => summarizeScores(scores.map(s => s[i]), sizes.output))
-        await output.writeFile(JSON.stringify({ signature, sequence, sizes, frames, model: model.version, report,
+        const [report, control] = models.map((_, i) => summarizeScores(scores.map(s => s[i]), sizes.output, spatial))
+        await output.writeFile(JSON.stringify({ signature, shaderHash, sequence, sizes, frames, model: model.version, report,
           controlModel: comparison?.version, control }) + '\n')
         console.log('Neural replay', sequence, JSON.stringify(report.all))
       } else console.log('History samples', sequence, split, count)

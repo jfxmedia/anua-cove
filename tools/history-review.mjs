@@ -14,6 +14,7 @@ const reviewed = '429858bfd643e750a2f9fd8e075adee065772c6d'
 const spatial = new Set([
   ...materialMaps.map(([name]) => 'public/assets/' + name),
   'tools/train-reconstruction.mjs', 'gpu/reconstruction-filter.js',
+  'tools/train-spatial.py', 'gpu/spatial.js', 'gpu/spatial-weights.js', 'tools/check-spatial-kernel.mjs',
 ])
 const history = new Set([
   'gpu/reconstruction.js', 'gpu/reconstruction-filter.js', 'gpu/reconstruction-weights.js',
