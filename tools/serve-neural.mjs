@@ -4,7 +4,7 @@ import { readFile, realpath } from 'node:fs/promises'
 import { isAbsolute, relative, sep } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { normalizePath } from 'vite'
-import { reconstructionWGSL } from '../gpu/reconstruction.js'
+import { reconstructionSource } from '../gpu/reconstruction.js'
 import { withNeuralWeight } from './history-shader.mjs'
 import { neuralShader } from './neural-history.mjs'
 
@@ -15,7 +15,8 @@ export function checkLocation(root, path) {
 }
 
 export function neuralTrial(model) {
-  const shader = withNeuralWeight(reconstructionWGSL, neuralShader(model))
+  const network = neuralShader(model)
+  const programs = [false, true].map(tiled => withNeuralWeight(reconstructionSource(tiled), network))
   const file = normalizePath(fileURLToPath(new URL('../gpu/reconstruction.js', import.meta.url)))
   return {
     name: 'local-neural-history',
@@ -35,11 +36,11 @@ export function neuralTrial(model) {
     },
     transform(code, id) {
       if (id.split('?')[0] !== file) return
-      const slot = 'code: reconstructionWGSL'
+      const slot = 'const code = tiled ? reconstructionSource(true) : reconstructionWGSL'
       if (code.split(slot).length !== 2) throw Error('Check the reconstruction shader binding')
       return code.replace(slot, () =>
-        'code: document.querySelector("#reconstructionProfile [data-neural]") ? ' +
-        JSON.stringify(shader) + ' : reconstructionWGSL')
+        'const code = document.querySelector("#reconstructionProfile [data-neural]") ? ' +
+        JSON.stringify(programs) + '[Number(tiled)] : tiled ? reconstructionSource(true) : reconstructionWGSL')
     },
   }
 }

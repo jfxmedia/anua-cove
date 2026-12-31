@@ -6,6 +6,7 @@ import {
   reconstructionJitter,
   reconstructionPhases,
   historyBytes,
+  reconstructionSource,
   reconstructionWGSL,
 } from '../gpu/reconstruction.js'
 
@@ -59,10 +60,45 @@ test('color at output and depth/class at input avoid an extra motion field', () 
   assert(historyBytes(809, 1465, 1079, 1953) < old)
 })
 
-test('compute reconstruction WGSL validates', async () => {
+test('direct and tiled resolves compile with the same bindings and synchronize before leaving edge groups', async () => {
   const { translate } = await import('naga-wasm')
-  const words = translate({ from: 'wgsl', source: reconstructionWGSL, to: 'spirv' })
-  assert.equal(words[0], 0x07230203)
+  const direct = reconstructionSource()
+  const tiled = reconstructionSource(true)
+  assert.equal(direct, reconstructionWGSL)
+  const bindings = source => source.split('\n').filter(line => line.includes('@binding('))
+  assert.deepEqual(bindings(tiled), bindings(direct))
+  assert(!direct.includes('workgroupBarrier'))
+  assert(tiled.includes('workgroupBarrier();'))
+  assert(tiled.indexOf('workgroupBarrier();') < tiled.indexOf('if(any(gid.xy>=size))'))
+  for (const source of [direct, tiled]) {
+    const words = translate({ from: 'wgsl', source, to: 'spirv' })
+    assert.equal(words[0], 0x07230203)
+  }
+})
+
+test('cooperative input tiles cover both taps at every jitter phase and partial workgroup', () => {
+  const f = Math.fround
+  // Check each axis independently, including upscaling a single texel and
+  // the native AA case where a rounded whole-pixel crossing needs ten slots.
+  let widest = 0
+  const axes = [[1, 1], [1, 2], [7, 9], [9, 13], [723, 1079], [1309, 1953], [1920, 3840], [1953, 1953], [3840, 3840]]
+  for (const [dim, size] of axes) {
+    const phases = reconstructionPhases(dim, size, 'advanced')
+    for (let i = 0; i < phases; i++) for (const jitter of reconstructionJitter(i, phases)) {
+      const shift = f(jitter / dim)
+      const base = at => Math.floor(f(f(f(f((at + .5) / size) + shift) * dim) - .5))
+      for (let start = 0; start < size; start += 8) {
+        const end = Math.min(start + 7, size - 1)
+        const first = base(start), last = base(end) + 1
+        widest = Math.max(widest, last - first + 1)
+        for (let at = start; at <= end; at++) {
+          const tap = base(at)
+          assert(tap >= first && tap + 1 <= last)
+        }
+      }
+    }
+  }
+  assert.equal(widest, 10)
 })
 
 test('matched one-sample PC and handheld trials need both switches and respect existing profiles', () => {

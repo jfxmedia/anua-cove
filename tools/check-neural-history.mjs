@@ -10,9 +10,17 @@ export async function checkNeuralHistory(page) {
   const url = new URL(page.url())
   if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || !url.searchParams.has('verify'))
     throw Error('Offline verification page required')
-  const { HISTORY_MODEL, HISTORY_DATA, WATER_HISTORY_DATA } = process.env
+  const { HISTORY_MODEL, HISTORY_COMPARE, HISTORY_DATA, WATER_HISTORY_DATA } = process.env
   if (!HISTORY_DATA && !WATER_HISTORY_DATA) throw Error('Choose an output for held-out scores')
   const model = JSON.parse(await readFile(HISTORY_MODEL, 'utf8'))
+  const comparison = HISTORY_COMPARE ? JSON.parse(await readFile(HISTORY_COMPARE, 'utf8')) : null
+  await verifyPrediction(page, model)
+  if (comparison) await verifyPrediction(page, comparison)
+  if (HISTORY_DATA) await collectHistory(page, HISTORY_DATA, false, process.env, model, comparison)
+  if (WATER_HISTORY_DATA) await collectHistory(page, WATER_HISTORY_DATA, true, process.env, model, comparison)
+}
+
+async function verifyPrediction(page, model) {
   const code = neuralShader(model) + `
 @group(0) @binding(0) var<storage,read> rows:array<vec4f>;
 @group(0) @binding(1) var<storage,read_write> predictions:array<f32>;
@@ -29,6 +37,8 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
   for (const tag of [0,1,2,3,4,5,6,7,8]) for (const w of [0,.06,.53,.81,1]) {
     rows.push([.12,.25,.3,.27,.21,.42,0,0,0,w,.024,1.5,.4,.5,tag,.88])
     rows.push([.86,.7,.63,.52,.4,.61,0,0,0,w,.09,23,.07,.85,tag,1])
+    for (const travel of [0, .03125, .12, .25, .6])
+      rows.push([.12,.25,.30,.12,.27,.30,0,0,0,w,.02,travel,.04,.67,tag,.97])
   }
   const predicted = await page.evaluate(async ({ code, rows }) => {
     const device = await (await navigator.gpu.requestAdapter()).requestDevice()
@@ -62,7 +72,5 @@ fn main(@builtin(global_invocation_id) id:vec3u) {
   }, { code, rows })
   const error = Math.max(...rows.map((row, i) => Math.abs(predict(model, row) - predicted[i])))
   assert(error < .00002, 'GPU history prediction diverged by ' + error)
-  console.log('Neural history GPU/CPU max error', error)
-  if (HISTORY_DATA) await collectHistory(page, HISTORY_DATA, false, process.env, model)
-  if (WATER_HISTORY_DATA) await collectHistory(page, WATER_HISTORY_DATA, true, process.env, model)
+  console.log(model.version, 'GPU/CPU max error', error)
 }

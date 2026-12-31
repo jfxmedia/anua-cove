@@ -7,9 +7,9 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { materialMaps } from './train-reconstruction.mjs'
 
-// Last covered scene batch, including waterfall and bird changes through #304.
+// Last reviewed scene batch, including waterfall and bird changes through #310.
 // Remaining motion gaps are recorded in MOTION-INPUTS.md.
-const reviewed = 'dd55fdc9a24dbd26bb768d911c12a6a41074c925'
+const reviewed = '429858bfd643e750a2f9fd8e075adee065772c6d'
 
 const spatial = new Set([
   ...materialMaps.map(([name]) => 'public/assets/' + name),
