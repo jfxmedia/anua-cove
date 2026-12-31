@@ -391,7 +391,12 @@ void main(){
  float breaking=max(transported.b*validFlow,liveBreak);
  float channel=channelMix(p);
  float upstream=channel*smoothstep(16.4,17.5,p.y);
- if(upstream>0.)velocity=mix(velocity,creekFlow(p),upstream);
+ vec2 poolAir=vec2(0.);
+ if(upstream>0.){
+   vec4 current=creekCurrent(p);
+   velocity=mix(velocity,current.xy,upstream);
+   poolAir=current.zw;
+ }
  // Only nearby shallows need the two transported fields. Filter the last
  // metre well inside the tile, including when a camera follows from behind.
  vec2 load=vec2(0.);
@@ -552,7 +557,7 @@ void main(){
    }
    // At the spring, falling packets and disturbances supply the broad
    // slope. Corrugate those facets where air and shear disturb the film.
-   float broken=sat(.74*stream.a+1.7*length(rebound)+.38*speed);
+   float broken=sat(.24*stream.a+1.1*poolAir.x+1.7*length(rebound)+.38*speed);
    vec2 drape=localGradient+rebound+(.019+.094*broken)*windlet+
      (.016+.082*broken)*small+roughWater*(.013+.117*broken)*speedMask;
    slope=mix(slope,drape,upstream);
@@ -787,11 +792,12 @@ void main(){
  float faceWindow=smoothstep(.038,.14,pulse.x)*smoothstep(-.12,.13,pulse.y)*rolling
                   *smoothstep(.08,.22,column);
  aerated*=1.-.64*faceWindow;
- // Light in the submerged bubble cloud is distinct from the film above
- // it. Both are confined to actual entrained air in the creek atlas.
+ // Large pockets vent well before the surface film has drained. Light
+ // the submerged cloud from the gas still carried by the jet.
  float plunge=upstream*stream.a*sat(foamAmount);
+ float cloud=upstream*poolAir.x*sat(foamAmount);
  vec3 froth=(ambient*(.76*skyShare)+vis*direct*.31)*vec3(.29,.62,.57);
- water=mix(water,froth,.21*plunge);
+ water=mix(water,froth,.43*cloud);
  water=mix(water,froth,aerated*smoothstep(-.18,.41,a.y+b.x+.46*microFilm.r));
  float silt=sat(sediment*(.64+2.6*b.x+1.4*a.y))*smoothstep(.017,.16,column)*(1.-smoothstep(.52,1.4,waterDepth));
  water=mix(water,air*vec3(.35,.306,.183)*(.43+.57*vis),.56*silt);
@@ -827,7 +833,7 @@ void main(){
  // local sky and headland colours even at grazing angles.
  float mean=.0204+.42*square(square(1.-sat(view.y)));
  reflectance=mix(reflectance*escape,mean,.74*unresolved);
- float brokenLight=sat(.63*aerated+.64*churn+.48*entrained+.82*plunge);
+ float brokenLight=sat(.63*aerated+.64*churn+.48*entrained+.82*cloud);
  reflectance*=1.-.39*brokenLight;
  vec3 transmitted=water*(1.-reflectance);
  water=transmitted+refl*reflectance;
@@ -1366,16 +1372,16 @@ void main(){
  // and opacity belong in this layer. Let the disturbed slopes break
  // up a soft bed of fine air as it leaves the jets.
  if(plunge>0.){
-   // The same lifted vertices support the bubble caps. Open the
-   // descending throat and catch more sky on the exposed shoulders.
-   float rise=smoothstep(.002,.046,crest-${falls.y});
+   // A ripple alone cannot release bubbles. Light the shoulders where
+   // the pressure has actually let the air lift the surface. A descending
+   // jet can still be full of bubbles under a comparatively open throat.
+   float rise=smoothstep(.015,.30,poolAir.y);
    float boil=smoothstep(.023,.24,length(localGradient+rebound));
-   // The foam is white on the rising side of a boil. Thin the quieter
-   // pockets between those shoulders so the moving caps stand out.
-   float fold=smoothstep(.23,.68,.56*f.r+.44*microFilm.r+.11*boil);
-   float film=plunge*mix(.045+.32*fold,.17+.16*boil+.32*fold+.16*rise,smoothstep(.12,.84,plunge));
+   float fold=smoothstep(.24,.66,.56*f.r+.44*microFilm.r+.09*boil);
+   float pack=smoothstep(.12,.84,plunge);
+   float film=plunge*mix(.025+.29*fold,.08+.43*fold+rise*(.26+.17*boil),pack);
    float share=max(0.,film-foam)/max(.001,film);
-   wallLight=mix(wallLight,vec2(.84+.15*rise,.71+.12*rise),share);
+   wallLight=mix(wallLight,vec2(.88+.22*rise,.72+.21*rise),share);
    foam=max(foam,film);
  }
  // Keep detail in the sunlit top and give the lee side a cool fill.

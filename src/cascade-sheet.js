@@ -161,8 +161,17 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     const col = site % width, row = floor(site / width)
     const left = max(a, c), right = max(b, d)
     const edge = left < cutoff ? -1 : right < cutoff ? 1 : 0
-    const z = (col - middle + (row > 2 ? offset(left, right, cutoff) : 0)) * dz
-    const shift = offset(max(a, b), max(c, d), cutoff)
+    let side = row > 2 ? offset(left, right, cutoff) : 0
+    let shift = offset(max(a, b), max(c, d), cutoff)
+    // The intersection of two independent maxima makes a square tip.
+    // For a single wet corner, follow the chord between its two density
+    // crossings. Keep a little of the original tip on a very narrow neck.
+    // Never move the creek seam or connect diagonally separated streams.
+    if (row > 2 && edge && (max(a, b) < cutoff || max(c, d) < cutoff)) {
+      side = .6 * side - .2 * edge
+      shift = .6 * shift + (max(a, b) < cutoff ? .2 : -.2)
+    }
+    const z = (col - middle + side) * dz
     const s = (row + shift) * ds
     const sum = a + b + c + d
     const grade = corners(slope, i) / sum
@@ -176,7 +185,12 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     axis.setXYZ(id, (grade - 1) * scale, grade * scale, 0)
     const tag = secondary ? -1 - .5 * ((col % 3 + 3 - row % 3) % 3) : row ? min(1, corners(stretch, i) / sum) : 0
     path.setXYZW(id, edge, tag, z, row ? t - corners(birth, i) / sum : t)
-    const fill = secondary ? min(1, sum / .023) : 1
+    // The mean discharge of the contributing parcels can still be high
+    // where only a sliver of their footprints remains. Use the projected
+    // water depth as optical support, including at downstream tears.
+    // The inlet is backed by the upstream creek even between emissions.
+    const u = min(1, max(0, (sum - 2 * threshold) / (6 * threshold)))
+    const fill = secondary ? min(1, sum / .023) : row <= 2 ? 1 : .12 + .88 * u * u * (3 - 2 * u)
     flux.setXYZ(id, fill * corners(load, i) / sum, corners(rough, i) / sum, corners(air, i) / sum)
   }
 
@@ -200,7 +214,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     // One vertex can collect four quarters of the slope. Roll off
     // steep folds gradually so a depth jump cannot turn the reflection
     // sideways in a single cell. Leave the actual contour untouched.
-    const tilt = max(-limit, min(limit, dx / (8 * dz + 3.2 * abs(dx))))
+    const tilt = max(-limit, min(limit, dx / (8 * dz + 8 * abs(dx))))
     axis.array[3 * a + 2] += tilt
     axis.array[3 * b + 2] += tilt
     axis.array[3 * c + 2] += tilt
@@ -212,7 +226,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     for (let j = 0; j < count; j++) {
       const i = wet[j]
       // An open hole cannot attenuate the runoff behind it.
-      if (!patch(i - width - 1, i - width, i - 1, i, .21)) depth[i] = 0
+      if (!patch(i - width - 1, i - width, i - 1, i, .1)) depth[i] = 0
     }
   }
 
