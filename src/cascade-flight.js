@@ -3,7 +3,7 @@ import { drain } from './cascade-froth.js'
 import { falls } from './jungle-creek.js'
 
 const { floor, min, max, sqrt, PI } = Math
-const top = falls.y + falls.drop
+const top = falls.y + falls.drop, gravity = 9.81
 // Index by downstream travel and lateral position. The longest reach is
 // 72 mm in space, hence at most sqrt(2) times that in the travel chart.
 const bin = .11, width = 25, rows = 49
@@ -17,7 +17,10 @@ export function cascadeFlight() {
   function gather(p, lag, survival, i) {
     const a = samples[i] ??= {}
     a.x = p.x + p.vx * lag
-    a.y = p.y + p.vy * lag
+    // Match the film solver between ticks. Position, neck thickness
+    // and the orientation of any shed drop share this free-fall arc.
+    const dv = gravity * lag
+    a.y = p.y + lag * (p.vy - .5 * dv)
     a.z = p.z + p.vz * lag
     const col = floor((a.z - falls.z) / bin) + 12
     const row = floor((falls.x - a.x + top - a.y) / bin) + 1
@@ -28,12 +31,12 @@ export function cascadeFlight() {
     a.p = p
     // Positive vx in the curtain chart is downstream, toward -X.
     a.vx = -p.vx
-    a.vy = p.vy
+    a.vy = p.vy - dv
     a.vz = p.vz
     a.speed = max(.28, sqrt(a.vx ** 2 + a.vy ** 2 + a.vz ** 2))
     a.radius = sqrt(p.volume * rate / (PI * a.speed))
     a.flight = p.airborne + lag
-    a.progress = min(1, 9.81 * a.flight / a.speed)
+    a.progress = min(1, gravity * a.flight / a.speed)
     a.froth = p.froth * survival
     // Constant discharge through an accelerating section reduces its
     // cross-section. A rough, stretched neck breaks earlier.

@@ -66,7 +66,9 @@ float waterByte(bool bed,vec3 point,vec2 velocity,float rise,vec2 slope){
  float vertical=rise+dot(slope,velocity);
  vec2 v=driftPixels(point,-trackFrame.w*vec3(velocity.x,vertical,velocity.y));
  if(max(abs(v.x),abs(v.y))>4.9)return 1.;
- vec2 q=7.+sign(v)*floor(sqrt(abs(v)*10.)+.5);
+ // Round to the nearest decoded displacement, not to the nearest
+ // square root. The boundary from k² to (k+1)² is k²+k+.5.
+ vec2 q=7.+sign(v)*floor(sqrt(max(vec2(0.),abs(v)*10.-.25))+.5);
  return (1.+q.x+15.*q.y)/255.;
 }
 float foamByte(vec3 point,vec2 velocity,float rise,vec2 slope,float depth){

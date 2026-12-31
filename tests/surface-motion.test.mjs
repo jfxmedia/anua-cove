@@ -53,6 +53,42 @@ test('clear windows use a distinct bed code and strong glints stay reactive', as
   assert.equal(sea.match(/waterByte\(trackBed,/g).length, 3)
 })
 
+test('water motion rounds to the nearest decoded displacement on both axes', () => {
+  // The codebook stores q²*.1, so adjacent codes are separated by unequal
+  // distances. Check the actual encoder expression rather than rounding the
+  // square root, which assigns some slow water to the wrong displacement.
+  assert.match(waterMotionGLSL, /sqrt\(max\(vec2\(0\.\),abs\(v\)\*10\.-\.25\)\)\+\.5/)
+  assert.match(waterMotionGLSL, /if\(max\(abs\(v.x\),abs\(v.y\)\)>4\.9\)return 1\.;/)
+  const offset = q => q * Math.abs(q) * .1
+  const levels = Array.from({ length: 15 }, (_, k) => offset(k - 7))
+  const q = v => Math.sign(v) * Math.floor(Math.sqrt(Math.max(0, Math.abs(v) * 10 - .25)) + .5)
+  // All 225 codes must continue to round trip.
+  for (let x = -7; x <= 7; x++) for (let y = -7; y <= 7; y++) {
+    const code = 1 + (q(offset(x)) + 7) + 15 * (q(offset(y)) + 7)
+    assert.equal(code, 1 + (x + 7) + 15 * (y + 7))
+  }
+  let oldError = 0, newError = 0, slowOld = 0, slowNew = 0
+  const oldQ = v => Math.sign(v) * Math.floor(Math.sqrt(Math.abs(v) * 10) + .5)
+  const check = v => {
+    const a = Math.abs(v - offset(oldQ(v))), b = Math.abs(v - offset(q(v)))
+    assert(b <= Math.min(...levels.map(k => Math.abs(v - k))) + 1e-12)
+    assert(b <= a + 1e-12)
+    return [a, b]
+  }
+  for (let i = -49000; i <= 49000; i++) {
+    const [a, b] = check(i / 10000)
+    oldError += a
+    newError += b
+    if (Math.abs(i) <= 1000) { slowOld += a; slowNew += b }
+  }
+  for (let k = 0; k < 7; k++) for (const sign of [-1,1]) {
+    const mid = (k * k + k + .5) * .1
+    for (const delta of [-1e-6,0,1e-6]) check(sign * (mid + delta))
+  }
+  assert(newError < oldError)
+  assert(slowNew < slowOld * .81)
+})
+
 test('only exposed solved foam can transport its colour between frames', async () => {
   const sea = await readFile(new URL('../src/water.js', import.meta.url), 'utf8')
   assert.equal(sea.match(/foamByte\(/g).length, 1)

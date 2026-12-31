@@ -45,9 +45,9 @@ try {
     const variants = await Promise.all(sources.map(code => device.createComputePipelineAsync({
       layout: 'auto', compute: { module: device.createShaderModule({ code }) },
     })))
-    const uniform = device.createBuffer({ size: 304, usage: B.UNIFORM | B.COPY_DST })
-    const data = new Float32Array(76)
-    for (let i = 0; i < 64; i += 16) for (let j = 0; j < 16; j += 5) data[i+j] = 1
+    const uniform = device.createBuffer({ size: 240, usage: B.UNIFORM | B.COPY_DST })
+    const data = new Float32Array(60)
+    for (let i = 0; i < 48; i += 16) for (let j = 0; j < 16; j += 5) data[i+j] = 1
     let frames = 0, neuralFrames = 0, pixels = 0, classes = 0, partial = 0, moved = 0
     for (const { ow, oh, w, h, profile, tracking, jitter } of cases) {
       const pipelines = profile === 'neural' ? variants.slice(2) : variants.slice(0, 2)
@@ -94,7 +94,7 @@ try {
         put(scene, leaves)
         const [px, py] = jitter[frame-1] ?? [0, 0]
         data.set([2/3, 2, +!!frame, 1, jx/w, jy/h, px/w, py/h,
-          +tracking, +(profile !== 'classic'), +(profile === 'linear'), 0], 64)
+          +tracking, +(profile !== 'classic'), +(profile === 'linear'), 0], 48)
         queue.writeBuffer(uniform, 0, data)
         const cmd = device.createCommandEncoder()
         for (const [lane, pipeline] of pipelines.entries()) {

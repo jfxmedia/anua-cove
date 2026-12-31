@@ -187,11 +187,14 @@ export function trajectory(out, p, age) {
   if (p.live) {
     const s = p.live
     const dt = clamp(age - s.age, 0, 1 / rate)
+    // A live jet still falls between corrections. Leave supported
+    // films and the brief submerged tail on their existing paths.
+    const dv = s.run || p.stage === 3 ? 0 : g * dt
     out.x = s.x + s.vx * dt
-    out.y = s.y + s.vy * dt
+    out.y = s.y + dt * (s.vy - .5 * dv)
     out.z = s.z + s.vz * dt
     out.vx = -s.vx
-    out.vy = s.vy
+    out.vy = s.vy - dv
     out.vz = s.vz
     out.stage = s.stage
     out.progress = s.progress
@@ -224,6 +227,30 @@ export function trajectory(out, p, age) {
     out.progress = dt / (a.hit - a.start)
   }
   return out
+}
+
+// Resolve half the ballistic drops. Immutable launch data keeps the same
+// choice for a drop's whole lifetime, including its point and mesh passes.
+// Quantize time because detached beads recover it by subtracting their age.
+export function showDrop(start, seed) {
+  const key = Math.round(start * 60000) ^ Math.round(seed * 1e9)
+  return Math.imul(key, 0x9e3779b1) < 0
+}
+
+// Bits 1, 2, 4 are the same three positions on the moving rim in the
+// solver and the mesh. A knot follows its own arc, not the fan centre.
+function rimSide(c, bit) {
+  return bit === 2 ? c.bias : (bit === 1 ? -.72 : .72) + .31 * c.bias
+}
+
+export function rimLaunch(c, bit, out) {
+  const side = rimSide(c, bit), s = side * c.width
+  out.x = c.x
+  out.y = c.y
+  out.z = c.z
+  out.vx = c.vx - c.vz * s
+  out.vz = c.vz + c.vx * s
+  out.vy = c.lift * (1.14 - .24 * side * side + .26 * c.bias * side)
 }
 
 export function beadLife(t, e, flow) {
@@ -392,8 +419,12 @@ export function cascadeFlow(seed = 413993) {
     const fan = random() < .26 + .36 * rough
     if (!fan) return
     const width = fine * (.15 + .42 * random()), bias = random() - .5
-    if (lift > 0 && crowns.length < maxFans)
-      crowns.push({ stage, x: strike.x, y: strike.y, z: strike.z, t, vx: dx, vz: dz, lift: .78 * lift, width, bias })
+    if (lift > 0 && crowns.length < maxFans) {
+      const c = { stage, x: strike.x, y: strike.y, z: strike.z, t,
+        vx: dx, vz: dz, lift: .78 * lift, width, bias, knots: 0 }
+      for (let bit = 1; bit <= 4; bit *= 2) if (showDrop(t, rimSide(c, bit))) c.knots |= bit
+      crowns.push(c)
+    }
     const count = 2 + Math.floor(4 * random() * (.5 + rough))
     for (let j = 0; j < count; j++) {
       const side = 2 * (j + random()) / count - 1
@@ -538,11 +569,28 @@ export function cascadeFlow(seed = 413993) {
   }
 
   const bead = {}, ignore = () => {}
-  function landed(e, age) {
+  function landed(e, age, descending = true) {
     const x = e.x + age * e.vx, z = e.z + age * e.vz, y = e.y + age * (e.vy - .5 * g * age)
-    if (sprayHitsRock(x, y, z) || y <= poolLevel(x, z, falls.y)) return true
+    if (descending && (sprayHitsRock(x, y, z) || y <= poolLevel(x, z, falls.y))) return true
     for (const b of obstacles) if (insideBody(b, x, y, z)) return true
     return false
+  }
+
+  // Retire each returning drop even on skipped display ticks. Between
+  // solves, only filter the draw: a camera frame must not mutate history.
+  const rim = {}
+  function rimMask(c, t) {
+    const age = t - c.t
+    let mask = c.knots
+    for (let bit = 1; bit <= mask; bit *= 2) {
+      if (!(mask & bit)) continue
+      rimLaunch(c, bit, rim)
+      // A rising crest may emerge from the water, but not through a body.
+      const descending = rim.vy < g * age
+      if (!descending && !obstacles.length) continue
+      if (rim.vy <= .5 * g * age || landed(rim, age, descending)) mask &= ~bit
+    }
+    return mask
   }
 
   // Archive incoming paths and their runoff in chronological order. A release
@@ -676,6 +724,7 @@ export function cascadeFlow(seed = 413993) {
       }
       if (!withPool && steps === 1) fluid.predict(i + 1)
     }
+    for (const c of crowns) c.knots = rimMask(c, t)
     // Necking at low discharge sheds a moving bead in the same
     // trajectory as its parent, including on the two lower falls.
     for (let j = 0; j < strands; j++) {
@@ -695,7 +744,7 @@ export function cascadeFlow(seed = 413993) {
     }
   }
   return {
-    seed, row, film, events, beads, crowns, strikes, landed, advance, reset, disturb, enableFluid, prepare,
+    seed, row, film, events, beads, crowns, strikes, landed, rimMask, advance, reset, disturb, enableFluid, prepare,
     get fluid() { return fluid },
     get obstacles() { return obstacles },
     get tick() { return tick },

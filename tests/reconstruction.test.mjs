@@ -140,7 +140,7 @@ test('matched one-sample PC and handheld trials need both switches and respect e
   }
 })
 
-test('temporal resources switch at native size and reject stale input after cuts, freeze and reset', async () => {
+function temporalFixture() {
   globalThis.GPUTextureUsage = {
     RENDER_ATTACHMENT: 1,
     TEXTURE_BINDING: 2,
@@ -189,6 +189,66 @@ test('temporal resources switch at native size and reject stale input after cuts
     stone = new Mesh(),
     copy = new Object3D()
   const effect = reconstruction(device, images, pending, base, composite, hull, stone, () => {})
+  return { writes, imagesMade, dispatches, images, base, composite, hull, stone, copy, effect,
+    get activePipeline() { return activePipeline } }
+}
+
+test('jittered clip history tracks the previous lens and rigid poses away from the origin', () => {
+  const { writes, base, composite, hull, stone, copy, effect } = temporalFixture()
+  const w = 809, h = 1465, ow = 1079, oh = 1953
+  base.setSize(w, h)
+  composite.setSize(w, h)
+  effect.resize(w, h, ow, oh, copy)
+  effect.setProfile('advanced')
+  const camera = new PerspectiveCamera(65, ow / oh, .035, 1100)
+  camera.position.set(302, 121, 34)
+  camera.rotation.set(-.23, 1.17, 0, 'YXZ')
+  const draw = (i) => {
+    camera.updateMatrixWorld()
+    effect.begin(camera, i / 60)
+    const inverse = new Matrix4().multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
+    effect.draw(i / 60, 12, camera, inverse, -1)
+    effect.finish(camera)
+    return writes.at(-1)
+  }
+  stone.userData.throwSeed = 7
+  assert.equal(draw(0)[50], 0)
+  for (let i = 1; i <= 14; ++i) {
+    const lens = camera.projectionMatrix.clone().multiply(camera.matrixWorldInverse)
+    const oldModels = [new Matrix4(), hull.matrixWorld.clone(), stone.matrixWorld.clone()]
+    camera.position.x += .03
+    camera.rotation.y += .015
+    hull.matrixWorld.makeTranslation(.01 * i, 0, 0)
+    stone.matrixWorld.makeTranslation(0, -.02 * i, .005 * i)
+    const data = draw(i)
+    assert.equal(data.length, 60)
+    assert.deepEqual([...data.slice(50, 52)], [1, 1])
+    for (const [id, model] of [new Matrix4(), hull.matrixWorld, stone.matrixWorld].entries()) {
+      const transform = new Matrix4().fromArray(data, id * 16)
+      for (const depth of [.3, 1.5, 7, 42, 256, 925]) {
+        const eye = new Vector4(.07 * depth, -.1 * depth, -depth, 1)
+        const expected = eye.clone().applyMatrix4(camera.matrixWorld)
+          .applyMatrix4(model.clone().invert()).applyMatrix4(oldModels[id]).applyMatrix4(lens)
+        const clip = eye.applyMatrix4(camera.projectionMatrix).divideScalar(depth)
+        clip.x += 2 * data[52]
+        clip.y += 2 * data[53]
+        const actual = clip.applyMatrix4(transform)
+        assert(Math.abs(actual.w * depth - expected.w) < depth * 1e-5)
+        assert(Math.abs(actual.x / actual.w - expected.x / expected.w) * ow / 2 < .002)
+        assert(Math.abs(actual.y / actual.w - expected.y / expected.w) * oh / 2 < .002)
+      }
+    }
+  }
+  camera.fov = 79
+  camera.updateProjectionMatrix()
+  assert.equal(draw(15)[50], 0)
+  assert.equal(draw(16)[50], 1)
+  effect.dispose()
+})
+
+test('temporal resources switch at native size and reject stale input after cuts, freeze and reset', async () => {
+  const fixture = temporalFixture()
+  const { writes, imagesMade, dispatches, images, base, composite, hull, stone, copy, effect } = fixture
   const camera = new PerspectiveCamera(65, 100 / 84, 0.035, 425)
   const resize = (w, h) => effect.resize(100, 84, w, h, copy)
   resize(100, 84)
@@ -225,21 +285,21 @@ test('temporal resources switch at native size and reject stale input after cuts
     assert(camera.projectionMatrix.equals(saved) && camera.projectionMatrixInverse.equals(inverse))
     assert(resolved?.isTexture)
     assert.deepEqual(dispatches.at(-1), dispatchSize)
-    return writes.at(-1)[66]
+    return writes.at(-1)[50]
   }
   // A stone can be picked up again without an invisible frame. The new
   // throw cannot inherit the previous stone's motion from the pool bed.
   stone.userData.throwSeed = 0
   assert.equal(frame(0), 0)
-  assert.equal(writes.at(-1)[67], 0)
+  assert.equal(writes.at(-1)[51], 0)
   assert.equal(frame(0.03), 1)
-  assert.equal(writes.at(-1)[67], 1)
+  assert.equal(writes.at(-1)[51], 1)
   stone.userData.throwSeed = 19
   assert.equal(frame(0.045), 1)
-  assert.equal(writes.at(-1)[67], 0)
+  assert.equal(writes.at(-1)[51], 0)
   assert.equal(frame(0.045), 0)
   assert.equal(frame(0.06), 1)
-  assert.equal(writes.at(-1)[67], 1)
+  assert.equal(writes.at(-1)[51], 1)
   camera.zoom = 1.1
   camera.updateProjectionMatrix()
   assert.equal(frame(0.09), 0)
@@ -262,15 +322,15 @@ test('temporal resources switch at native size and reject stale input after cuts
   effect.setProfile('advanced')
   assert.equal(effect.phases, 14)
   assert.equal(frame(.61, 18), 0)
-  assert.deepEqual([...writes.at(-1).slice(73,75)], [1, 0])
+  assert.deepEqual([...writes.at(-1).slice(57,59)], [1, 0])
   effect.setProfile('advanced')
   assert.equal(frame(.64, 18), 1)
   effect.setProfile('linear')
   assert.equal(frame(.67, 18), 0)
-  assert.deepEqual([...writes.at(-1).slice(73,75)], [1, 1])
+  assert.deepEqual([...writes.at(-1).slice(57,59)], [1, 1])
   effect.setProfile('classic')
   assert.equal(frame(.7, 18), 0)
-  assert.deepEqual([...writes.at(-1).slice(73,75)], [0, 0])
+  assert.deepEqual([...writes.at(-1).slice(57,59)], [0, 0])
   const histories = imagesMade.filter((image) => image.label?.includes('history'))
   assert.equal(histories.length, 4)
   effect.resize(100, 84, 134, 112, copy, true, false, null, true)
@@ -334,7 +394,7 @@ test('temporal resources switch at native size and reject stale input after cuts
   assert.equal(images.target(base).motionTags(leaf), 0)
   assert.equal(frame(1, 12, -1, [13, 11]), 0)
   assert.equal(frame(1.03, 12, -1, [13, 11]), 1)
-  assert.equal(writes.at(-1)[72], 1)
+  assert.equal(writes.at(-1)[56], 1)
   assert.deepEqual(u.trackFrame.value.toArray().slice(0, 3), [100, 84, 1])
   assert(Math.abs(u.trackFrame.value.w - .03) < 1e-8)
   assert.equal(frame(1.5, 12, -1, [13, 11]), 0)
@@ -352,31 +412,31 @@ test('temporal resources switch at native size and reject stale input after cuts
   assert.equal(images.target(composite).depth.depthStoreOp, 'discard')
   assert.equal(images.target(composite).stencil, undefined)
   assert.equal(frame(1.53, 12, -1, [13, 11]), 0)
-  assert.equal(writes.at(-1)[72], 0)
+  assert.equal(writes.at(-1)[56], 0)
   assert.equal(frame(1.56, 12, -1, [13, 11]), 1)
   aa(sea.material)
   assert.equal(frame(1.59, 12, -1, [13, 11]), 0)
 
   // Check the shader bound to the pass, independently of the saved profile.
-  const standard = activePipeline
+  const standard = fixture.activePipeline
   assert.equal(standard.module.code, reconstructionWGSL)
   effect.resize(100, 84, 134, 112, copy, true, false, sea.material)
   effect.setProfile('neural')
   assert.equal(frame(1.62), 0)
-  const neural = activePipeline
+  const neural = fixture.activePipeline
   assert(neural.module.code.includes('var c=neuralSpatial('))
-  assert.deepEqual([...writes.at(-1).slice(72, 75)], [1, 1, 0])
+  assert.deepEqual([...writes.at(-1).slice(56, 59)], [1, 1, 0])
   effect.setProfile('advanced')
   assert.equal(frame(1.65), 0)
-  assert.equal(activePipeline, standard)
+  assert.equal(fixture.activePipeline, standard)
   effect.setProfile('neural')
   assert.equal(frame(1.68), 0)
-  assert.equal(activePipeline, neural)
+  assert.equal(fixture.activePipeline, neural)
   aa(sea.material)
   assert.equal(frame(1.71, 12, -1, [13, 11]), 0)
   assert.equal(effect.profile, 'neural')
-  assert.equal(activePipeline, standard)
-  assert.deepEqual([...writes.at(-1).slice(72, 75)], [1, 1, 0])
+  assert.equal(fixture.activePipeline, standard)
+  assert.deepEqual([...writes.at(-1).slice(56, 59)], [1, 1, 0])
   resize(100, 84)
   assert.equal(effect.active, false)
   assert.equal(effect.bytes, 0)

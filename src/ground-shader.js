@@ -1,4 +1,5 @@
 import { maxRimWidth } from './runup-edge.js'
+import { shoreLookupGLSL } from './shore-pages.js'
 import { bubblePatchGLSL } from './foam-relief.js'
 import { bubbleLayer } from './material-arrays.js'
 
@@ -9,14 +10,12 @@ export const groundHelpers = `
 uniform bool showSurface;
 uniform highp sampler2DArray shoreBubbles;
 ${bubblePatchGLSL}
+${shoreLookupGLSL}
 // Read across the slope at texel centres. Filtering along the beach
 // keeps the scallops continuous. One guard sample on each side covers
 // a lip straddling the next cell, even after the water has drained.
-float rimFootprint(vec2 p,vec3 bed,float pixel){
- vec3 st=shoreUV(p);
+float rimOnPage(vec3 st,vec2 axis,float side,float pixel){
  vec2 size=vec2(textureSize(shoreMap,0).xy);
- vec2 axis=abs(bed.x)>abs(bed.z)?vec2(1.,0.):vec2(0.,1.);
- float side=-sign(dot(bed.xz,axis));
  float fraction=dot(fract(st.xy*size-.5),axis);
  vec2 stepUV=axis/size;
  vec3 at=vec3(st.xy-fraction*stepUV,st.z+2.);
@@ -32,6 +31,16 @@ float rimFootprint(vec2 p,vec3 bed,float pixel){
  // contrast instead of growing to the size of a screen pixel.
  float inset=min(behind,width-behind);
  return smoothstep(0.,max(.44*width,pixel),inset);
+}
+// The two pages use different cell sizes. Reconstruct the pinned rim in
+// metres on each before blending, just where tidalFront reads both pages.
+float rimFootprint(vec2 p,vec3 bed,float pixel){
+ ShoreLookup survey=shoreLookup(p);
+ vec2 axis=abs(bed.x)>abs(bed.z)?vec2(1.,0.):vec2(0.,1.);
+ float side=-sign(dot(bed.xz,axis));
+ float value=rimOnPage(survey.primary,axis,side,pixel);
+ if(!survey.overlap)return value;
+ return mix(rimOnPage(vec3(survey.home,0.),axis,side,pixel),value,survey.weight);
 }
 uniform sampler2D printMap;
 uniform highp sampler2DArray terrainMaps;

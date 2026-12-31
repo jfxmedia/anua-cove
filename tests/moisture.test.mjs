@@ -453,3 +453,38 @@ test('a new wave must reach stranded bubbles before clearing them after a dry in
   assert.deepEqual(step(0.091), [0, 0])
   assert.deepEqual(step(0.04), [0, 0])
 })
+
+test('overlapping sand retains the same optical drainage but releases just one raft', () => {
+  const lifted = []
+  const basin = {
+    porous: true, permeability: [1, 1], solid: [0, 0], weight: [1, 1],
+    trails: { pickup(pool, cell) { lifted.push(cell.i); return .5 } },
+  }
+  const s = {
+    w: 8, pageSize: 16, pages: 2, spring: {},
+    sectors: { ranges: [{ start: 0, count: 2 }, { start: 2, count: 2 }] },
+    // Both pages describe the same patch just inside the home survey.
+    cells: [0, 1, 16, 17].map(i => ({
+      i, x: 17 + .1 * (i % 2), z: -9.4, y: .05 + .01 * (i % 2), basin, poolIndex: i % 2,
+    })),
+    flow: {}, data: new Uint8Array(72), front: new Uint8Array(72),
+    wet: new Float32Array(18).fill(.9), film: new Float32Array(18).fill(.5),
+    previousHeight: new Float64Array(18), foam: new Float32Array(18).fill(.2),
+  }
+  indexRunup(s)
+  let tick = 0
+  const step = h => {
+    s.previousHeight.fill(h)
+    holdRunup(s, (tick + 1) / 10, tick / 10)
+    tick++
+  }
+  step(.03)
+  assert(s.front[0] > 0 && s.data[0] > 0)
+  assert.equal(s.front[0], s.front[64])
+  assert.equal(s.data[0], s.data[64])
+  step(.055)
+  const [home, outer] = s.sectors.ranges
+  assert.equal(home.tips[0].hold, outer.tips[0].hold)
+  step(.052)
+  assert.deepEqual(lifted, [0])
+})

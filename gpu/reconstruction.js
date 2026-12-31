@@ -100,7 +100,7 @@ const tileTaps = `  let offset=a-first;
 export function reconstructionSource(tiled = false, spatial = false) {
   return `
 struct Frame {
-  invVP: mat4x4f, oldVP: mat4x4f, oldHull: mat4x4f, oldStone: mat4x4f,
+  oldVP: mat4x4f, oldHull: mat4x4f, oldStone: mat4x4f,
   policy: vec4f,
   jitter: vec4f,
   tracking: vec4f,
@@ -268,10 +268,12 @@ ${tiled ? `  // Solid footprints share one depth class. Mixed leaves use opaque
     else if(f.policy.z>0.&&(tag!=3u||f.policy.w>0.)) {
       let s=(vec2f(p)+.5)/r;
       let d=depths[center];
-      let h=f.invVP*vec4f(s*2.-1.,d*2.-1.,1.);
-      let world=h/h.w;
-      var old=f.oldVP*world;
-      if(tag==2u){old=f.oldHull*world;}else if(tag==3u){old=f.oldStone*world;}
+      // Clip-to-clip keeps island-sized world coordinates out of f32.
+      // The input has w=1, so restore metres only for the depth test.
+      let clip=vec4f(s*2.-1.,d*2.-1.,1.);
+      var old=f.oldVP*clip;
+      if(tag==2u){old=f.oldHull*clip;}else if(tag==3u){old=f.oldStone*clip;}
+      let previousDepth=old.w*viewDepth(d);
       let deltaPx=drift(codes[center]>>8u,tag);
       moved=any(abs(deltaPx)>vec2f(.001));
       // A fast partial leaf has no history contribution. Linear light still
@@ -287,8 +289,8 @@ ${tiled ? `  // Solid footprints share one depth class. Mixed leaves use opaque
       let prevMetaUV=prevUV+f.jitter.zw;
       if((leafTrust>0.||linearLight())&&old.w>0.&&abs(old.z)<=old.w&&inside(prevUV)&&inside(prevMetaUV)) {
         let m=textureLoad(pastMeta,vec2i(prevMetaUV*r),0).x;
-        let tolerance=select(max(.018,.006*old.w),max(.026,.012*old.w),tag>=5u);
-        if((m&15u)==tag&&abs(decodedZ(m)-old.w)<=tolerance) {
+        let tolerance=select(max(.018,.006*previousDepth),max(.026,.012*previousDepth),tag>=5u);
+        if((m&15u)==tag&&abs(decodedZ(m)-previousDepth)<=tolerance) {
           let history=previousColor(prevUV,size,tag+select(0u,64u,partial));
           // Require a majority of compatible history. Reduce trust near
           // disocclusions, during quick turns and on moving shadow edges.
@@ -309,7 +311,7 @@ ${tiled ? `  // Solid footprints share one depth class. Mixed leaves use opaque
             if(advanced()&&weight>0.){
               // Disocclusions often span just one display pixel. Fade near
               // the depth limit and reject footprints straddling old edges.
-              weight*=1.-smoothstep(.35,1.,abs(decodedZ(m)-old.w)/tolerance);
+              weight*=1.-smoothstep(.35,1.,abs(decodedZ(m)-previousDepth)/tolerance);
               let metaPos=prevMetaUV*r-.5;
               let boundary=abs(fract(metaPos)-.5);
               let extent=max(boundary.x,boundary.y);
@@ -318,7 +320,7 @@ ${tiled ? `  // Solid footprints share one depth class. Mixed leaves use opaque
                 let loc=vec2i(floor(metaPos));
                 let opposite=clamp(loc+vec2i(1)-vec2i(fract(metaPos)>=vec2f(.5)),vec2i(0),edge);
                 let other=textureLoad(pastMeta,opposite,0).x;
-                if((other&15u)!=tag||abs(decodedZ(other)-old.w)>tolerance){
+                if((other&15u)!=tag||abs(decodedZ(other)-previousDepth)>tolerance){
                   weight*=smoothstep(.04,.42,extent);
                 }
               }
@@ -386,7 +388,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
   const pipelines = []
   const U = GPUTextureUsage,
     B = GPUBufferUsage
-  const data = new Float32Array(76)
+  const data = new Float32Array(60)
   const projection = mat(),
     invProjection = mat(),
     previousVP = mat(),
@@ -593,16 +595,17 @@ export function reconstruction(device, images, pending, base, composite, hull, s
         time - previousTime <= 0.1 &&
         Math.abs(hour - previousHour) < 0.02 &&
         sameView(camera)
-      inverseVP.toArray(data, 0)
-      previousVP.toArray(data, 16)
-      rigidReprojection(prev, previousVP, hullModel, hull.matrixWorld).toArray(data, 32)
-      rigidReprojection(prev, previousVP, stoneModel, stone.matrixWorld).toArray(data, 48)
-      data.set([camera.near, camera.far, Number(continuous), Number(stone.visible && oldStone === stone.userData.throwSeed)], 64)
-      data.set(jitter, 68)
-      data.set(previousJitter, 70)
-      data[72] = Number(!!surfaceMaterial)
-      data[73] = Number(profile !== 'classic')
-      data[74] = Number(profile === 'linear')
+      // Current jittered clip → previous nominal clip. Compose in JS double
+      // precision once, before rounding the relative transforms for WebGPU.
+      prev.multiplyMatrices(previousVP, inverseVP).toArray(data, 0)
+      rigidReprojection(prev, previousVP, hullModel, hull.matrixWorld).multiply(inverseVP).toArray(data, 16)
+      rigidReprojection(prev, previousVP, stoneModel, stone.matrixWorld).multiply(inverseVP).toArray(data, 32)
+      data.set([camera.near, camera.far, Number(continuous), Number(stone.visible && oldStone === stone.userData.throwSeed)], 48)
+      data.set(jitter, 52)
+      data.set(previousJitter, 54)
+      data[56] = Number(!!surfaceMaterial)
+      data[57] = Number(profile !== 'classic')
+      data[58] = Number(profile === 'linear')
       device.queue.writeBuffer(uniform, 0, data)
       const pass = pending().beginComputePass({
         label: 'Cove temporal reconstruction (opt in)',

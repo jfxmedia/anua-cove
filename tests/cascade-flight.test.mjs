@@ -62,6 +62,40 @@ test('detached drops keep their volume as they accelerate', () => {
   }
 })
 
+test('runoff keeps the same ballistic neck and bead pose across the next tick', () => {
+  const flight = cascadeFlight(), dt = 1 / rate
+  for (const age of [.012, .18]) {
+    const p = packet(0, age)
+    while (!showDrop(p.born / rate, p.volume)) p.born++
+    const state = flow([p]), skin = cascadeSkin()
+    const t = (tick + 1) / rate
+    function sample(lag) {
+      let result
+      function read(a) {
+        result = [a.x, a.y, a.z, a.vy, a.speed, a.radius, a.reach]
+      }
+      flight(state, lag, read, read)
+      assert(result)
+      return result
+    }
+    const projected = sample(dt)
+    skin.update(t, state, true)
+    const { attributes, index, drawRange } = skin.geometry
+    const end = Math.max(...index.array.subarray(0, drawRange.count)) + 1
+    assert(end > 0)
+    const pose = () => ['position', 'surfaceAxis'].map(k => attributes[k].array.slice(0, end * 3))
+    const before = pose()
+    state.tick++
+    p.x += p.vx * dt
+    p.y += dt * (p.vy - .5 * 9.81 * dt)
+    p.vy -= 9.81 * dt
+    p.airborne += dt
+    assert.deepEqual(projected, sample(0))
+    skin.update(t, state, true)
+    assert.deepEqual(pose(), before)
+  }
+})
+
 test('one free sheet draws across channels, narrows in flight and separates at an opening', () => {
   const skin = cascadeSkin()
   const near = topology(skin, flow([-.022, .022].map(z => packet(z, .018))))

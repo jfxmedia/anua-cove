@@ -59,7 +59,7 @@ function install({ code, factor, stride, candidates, score, spatial }) {
         pipeline: pipeline(shader), colors: texture('rgba8unorm', [w, h]), meta: texture('r32uint', [iw, ih]),
       })),
       scorer: score && pipeline(score),
-      uniform: buffer(76 * 4, B.UNIFORM | B.COPY_DST),
+      uniform: buffer(60 * 4, B.UNIFORM | B.COPY_DST),
       records: buffer(bytes, B.STORAGE | B.COPY_SRC | B.COPY_DST),
       read: buffer(bytes * (candidates?.length || 1), B.MAP_READ | B.COPY_DST),
     }
@@ -69,14 +69,16 @@ function install({ code, factor, stride, candidates, score, spatial }) {
     const { paths, scorer, uniform, records, read } = resources
     const f = data.slice()
     const jitter = [sample.jitter[0] / iw, sample.jitter[1] / ih]
-    // Inverse of the jittered projection = inverse nominal * clip translation.
-    for (let row = 0; row < 4; row++)
-      f[12 + row] -= 2 * (f[row] * jitter[0] + f[4 + row] * jitter[1])
-    f.set(jitter, 68)
-    f.set(previous, 70)
-    f[75] = sample.code
+    // Undo the replay jitter in each current-to-previous clip transform
+    // (static, hull and thrown stone). The original draw was unjittered.
+    for (let base = 0; base < 48; base += 16)
+      for (let row = base; row < base + 4; row++)
+        f[12 + row] -= 2 * (f[row] * jitter[0] + f[4 + row] * jitter[1])
+    f.set(jitter, 52)
+    f.set(previous, 54)
+    f[59] = sample.code
     previous = jitter
-    if (!frames) f[66] = 0
+    if (!frames) f[50] = 0
     device.queue.writeBuffer(uniform, 0, f)
     function dispatch(pipeline, entries) {
       const pass = encoder.beginComputePass()

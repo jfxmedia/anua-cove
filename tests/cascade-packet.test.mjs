@@ -39,3 +39,51 @@ test('transferred cascade samples reproduce the full mesh at the same fractional
   }
   assert(sawSpray)
 })
+
+test('a returning rim drop disappears in a rising pool and stays retired after it recedes', () => {
+  const flow = cascadeFlow(), skin = cascadeSkin()
+  let y = falls.y + .06
+  const step = i => flow.advance(i, () => y, () => {})
+  step(0)
+  // At this launch time the middle drop is selected. Its centre starts
+  // 1.6 mm above the raised water and crosses before tick 1.
+  const crown = { stage: 2, x: 13, y: falls.y, z: falls.z, t: -.147,
+    vx: -1, vz: 0, lift: 1, width: .27, bias: 0, knots: 2 }
+  flow.crowns.push(crown)
+  function visible(t, source) {
+    skin.update(t, source, true)
+    const { drawRange, index, attributes: { path } } = skin.geometry
+    for (let j = 0; j < drawRange.count; j++) {
+      const i = index.getX(j)
+      if (path.getY(i) === 4 && path.getW(i) === Math.fround(crown.t)) return true
+    }
+    return false
+  }
+  function check(t, expected) {
+    const remote = unpackCascade(packCascade(t, flow, true))
+    assert.equal(visible(t, flow), expected)
+    assert.equal(visible(t, remote), expected)
+  }
+  check(0, true)
+  check(.8 / rate, false)
+  check(0, true) // a fractional draw never advances the simulation
+  step(1)
+  y = falls.y
+  step(2)
+  assert(flow.crowns.includes(crown), 'the parent fan is still alive')
+  check(2 / rate, false)
+})
+
+test('a moving obstruction retires only the rim drop it catches, including on ascent', () => {
+  const flow = cascadeFlow()
+  const advance = (i, bodies) => flow.advance(i, () => falls.y, () => {}, bodies)
+  advance(0)
+  const c = { stage: 2, x: 13, y: falls.y, z: falls.z, t: -.025,
+    vx: -1, vz: 0, lift: 1, width: .56, bias: 0, knots: 7 }
+  flow.crowns.push(c)
+  const t = 1 / rate - c.t
+  advance(1, [{ id: 1, x: c.x - t, y: c.y + t * (1.14 - 4.905 * t), z: c.z,
+    rx: .009, ry: .009, rz: .009 }])
+  advance(2)
+  assert.equal(c.knots, 5)
+})

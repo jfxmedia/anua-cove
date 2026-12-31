@@ -32,11 +32,11 @@ export function indexRunup(s) {
       }
       if (up) {
         const step = Math.abs(up.x - x) || Math.abs(up.z - z)
-        // Both surveys overlap at the headlands. Only the active page
-        // may transfer a given strip to the shared moving water.
+        // Both surveys render drainage through the overlap. Only the
+        // owning page may lift a raft into the shared moving water.
         const owner = s.pages !== 2 || pageIndex(x, z) === +(i >= s.pageSize)
         block.tips.push({
-          i, y, up, step, cell: owner ? s.cells[k] : null,
+          i, y, up, step, cell: s.cells[k], owner,
           wet: false, detached: false, peak: 0, width: 0, air: 0, advanced: 0, fed: 0, hold: 0, released: 0, pickup: 0,
         })
       }
@@ -127,7 +127,7 @@ export function holdRunup(s, time, previous) {
           // Release once, while the wet sheet still touches the strip.
           // Evaporation or infiltration without return flow cannot lift it.
           const cell = tip.cell
-          if (!tip.released && retreat > 0.35 * tip.width && cell?.basin?.porous) {
+          if (tip.owner && !tip.released && retreat > 0.35 * tip.width && cell.basin?.porous) {
             const pool = cell.basin
             const width = tip.width * remaining(tip, time)
             if (width) tip.released = pool.trails.pickup(pool, cell, up, tip.step, width, tip.peak, tip.air, reach)

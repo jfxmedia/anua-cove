@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { pageIndex, pages, shoreLookupGLSL, shorePagesGLSL } from '../src/shore-pages.js'
 import { compile } from '../tools/gpu-shaders.mjs'
+import { makeSurface } from '../src/surfaces.js'
 
 // The prepared path chooses the outer page throughout the overlap.
 // The old mask changes page halfway across. Check both masks including
@@ -43,4 +44,14 @@ test('prepared shore reads share one blend and reserve the second tap for the ov
   assert.equal(fragment.match(/textureSampleLevel\(/g).length, 2)
   assert.match(shoreLookupGLSL, /abs\(d\)<\.5/)
   assert.match(shoreLookupGLSL, /if\(!lookup.overlap\)return value;/)
+})
+
+test('ground reconstructs a second stationary foam rim only inside the survey overlap', () => {
+  const m = makeSurface({ multisample: { value: true } }, { 'sand-n': {} }, 'sand', ['GROUND', 'LOCAL_COLOR'])
+  const { fragment } = compile({ defines: m.defines, vert: m.vertexShader, frag: m.fragmentShader })
+  const fn = name => fragment.split('fn ' + name)[1].split('\n}')[0]
+  assert.equal(fn('rimOnPage').match(/textureSampleLevel\(img_shoreMap,/g).length, 4)
+  const rim = fn('rimFootprint')
+  assert.match(rim, /shoreLookup[\s\S]*\.primary[\s\S]*rimOnPage[\s\S]*\.overlap[\s\S]*return/)
+  assert.match(rim, /return[^;]*;[\s\S]*\.home[\s\S]*rimOnPage[\s\S]*\.weight[\s\S]*return mix/)
 })
