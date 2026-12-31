@@ -9,13 +9,15 @@ From the western rocks, turn inland and follow the sand toward the break in the 
 
 You can leave the trail, go around either side of the island, wade out, swim and come back ashore. Rigid objects still occupy space. The eastern mountain is accessible on foot. The strongest return currents are offshore.
 
-## Cliff and summit
+## Low limestone coast and summit
 
-The field atlas looks inland with +Z up and +X to the left. The five-metre stations in `src/headland.js` follow the marked shore. The lower rocks stand just offshore, and the former eastern summit is submerged. Open `?start=cliff` to swim facing the wall or `?start=summit` to start on the new crest.
+The atlas looks inland with +Z up and +X left. On the left, four sandy bays interrupt the low limestone points. Start on the sand with `?start=pocket`, swim facing the rocks with `?start=cliff` or look out from `?start=summit`. The western cove remains the default.
 
-The [jointing and differential erosion of sea cliffs](https://www.nps.gov/articles/high-relief-erosional-shorelines.htm) informed the stepped profile. The ledges vary along the face and a shallow bench leads into deeper water. [Rockfall deposits](https://www.usgs.gov/media/images/unstable-sea-cliff) informed the uneven fans of boulders below the ribs. The large slabs share their tilted mesh with the contact solver. The terrain and blocks use the existing reef scan.
+The [Quintana Roo coastal guide](https://www.crc.uri.edu/download/Normas_Eng_FullDocument.pdf#page=20) describes small bays between rocky points. In this [Tulum beach photograph](https://commons.wikimedia.org/wiki/File:Beach_and_Ruins_at_Tulum.jpg), pale broken limestone steps down to darker wet blocks beside the sand. The original five-metre trace in `src/headland.js` locates the points. A smoother version of that trace guides the descent from the ridge. The terrain rolls onto a low terrace before it meets the stepped shore. The maximum permitted shore lip and boulder elevation is 4.572 m above sea level. The beaches recede into the terrace, with about 10–15 m of dry sand at their centres at still water.
 
-The ascent follows the first 682 original stations, then doubles back and climbs the new shoulder in switchbacks. It runs about 1.52 km. The original survey still determines random draws for forest placement. Final heights, obstacles, ground cover and the visible trail use the current island.
+The same tilted limestone meshes feed collision, the moving surf grid and near-water contacts. Four-metre survey tiles store the submerged and exposed portions of each rock at 16 samples per metre on both profiles. Only tiles touched by coastal rock near water are allocated. The local solver reads the displaced bed as the player walks along the shore. The western runoff texture keeps its original bounds.
+
+The ascent follows the first 627 original stations, then turns at the fig grove and climbs the shoulder in switchbacks. It runs about 1.32 km to the 118 m summit. The original survey still determines random draws for forest placement. Final heights, obstacles, ground cover and the visible trail use the current island.
 
 ## Eastern forest
 
@@ -28,14 +30,14 @@ The v0.116 Worker identified its source as `3df85fa`. The commit was missing fro
 
 ## Descending the ridge
 
-Start at `?start=summit` and follow the path downhill. [Planted trees](FLORA.md#from-the-summit-to-the-beach) frame the crest, light gaps and shore. The treads near station 985 show the change from smooth centres to chipped stone shoulders. The 145 steps share their surface triangles with the walking solver in `src/trail-stones.js`. A spatial index limits the foot check to nearby triangles. Strangler fig roots follow the eroded profiles of the boulders. The limestone material projects mineral grain across the top and sides of each stone.
+Start at `?start=summit` and follow the path downhill. [Planted trees](FLORA.md#from-the-summit-to-the-beach) frame the crest, light gaps and shore. The treads near station 851 show the change from smooth centres to chipped stone shoulders. The 157 steps share their surface triangles with the walking solver in `src/trail-stones.js`. A spatial index limits the foot check to nearby triangles. Strangler fig roots follow the eroded profiles of the boulders. The limestone material projects mineral grain across the top and sides of each stone.
 
 The worn path exposes rotated soil patches through the broken fringe of leaf litter. Fully inland areas skip the sand and dune samples. Scanned wood keeps the original texture coordinates and adds fine bark relief in world space. On repeating bark materials, the renderer blends offset samples of the original scan using the same coordinates for colour and relief.
 
 ## Ground and planting
 
 - The original western survey spans about 88 m. Its northern crossing meets the rising ground of the eastern forest. The summit trail ends at (458, 160), 118 m above sea level.
-- `land(x,z)` is the common elevation for walking, planting, the seabed, the camera and the lighting exporter. The western beach rises from sea level to about 0.47 m at Z = 4 m and 1.11 m at Z = 10 m along X = 0. The spring cuts through the graded ground. `coveSurvey` and `islandSurvey` preserve the original planting decisions while roots follow `land`. The shallow-water grids remain local to the cove and spring. The outer beaches use the shared ocean and moving wake patch.
+- `land(x,z)` is the common elevation for walking, planting, the seabed, the camera and the lighting exporter. The western beach rises from sea level to about 0.47 m at Z = 4 m and 1.11 m at Z = 10 m along X = 0. The spring cuts through the graded ground. `coveSurvey` and `islandSurvey` preserve the original planting decisions while roots follow `land`. The cove and spring keep their fixed grids. The outer beaches use the shared ocean and a moving 7.5 m shallow-water grid.
 - `src/island.js` gives the 29 forest patches a center, two radii, orientation and densities. They overlap along the flanks of the ridges. Trees give way to lower plants and grasses at openings. Seeds vary the local spacing, scale, color and azimuth within these hand-placed beds. The central path, 28 new palms, 31 banana clumps, side clearings, root flares and windfalls have individual locations. `src/garden.js` and `src/understory.js` lay the litter and roots against the ground.
 - Each banana clump has a mother, a daughter and up to three suckers. Twelve newer colonies occupy bright gaps sampled from the earlier island sky field two metres above ground. They do not change the original tree exclusion zones. The three artistic forms are a short broad-leaved plant, a tall green cooking type and a red-sheathed form. A rolled central leaf opens into an arching fan. Older leaves split at the lateral veins. Some mature plants have one or two dry, pleated blades hanging against the sheaths. Twelve clumps carry green fruit and a pendant flower. Growth stages are visible together and stay fixed over time.
 - `tools/musa-maps.mjs` writes the 2048 × 2048 color and normal atlases used by `src/musa.js`. The maps share the midrib, veins, pleats, small blemishes, tears and sheath fibers. Original ground and foliage scans retain their source textures. See [asset credits](../public/credits.txt).

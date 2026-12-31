@@ -4,7 +4,6 @@ import * as T from 'three'
 import { land } from '../src/coast.js'
 import { figOrchard } from '../src/figs.js'
 import { geometry } from '../src/geometry.js'
-import { route } from '../src/mountain.js'
 import { prepareRock } from '../src/rock-shape.js'
 import { limestoneSteps, stones, walkingSurface } from '../src/trail-stones.js'
 
@@ -29,8 +28,8 @@ test('the traveler follows the worn tread, including edge chips and overlapping 
 })
 
 test('fig boulders share the limestone draw and have usable UVs across the cap', () => {
-  const [x, trailZ] = route[626]
-  const z = trailZ + 3
+  // Actual host below the turn at station 626, clear of both trail segments.
+  const x = 532.001, z = 49.717
   const objects = []
   const env = {
     colliders: [],

@@ -447,7 +447,14 @@ ${groundShader}
    float moss=root*(1.-smoothstep(.13,.76,wash))*smoothstep(-.84,-.22,n.y);
    float algae=smoothstep(.02,.32,fleck+.36*wet)*wash*(1.-.82*coat);
    vec3 rock=mix(vec3(.161,.141,.114),vec3(.126,.085,.052),oxide);
+   #ifdef CLIFF
+    // Sun-bleached limestone with growth limited to protected joints.
+    rock=mix(vec3(.56,.53,.45),vec3(.32,.267,.196),oxide);
+    moss*=.7*fissure;
+    base=mix(rock,linearize(scan),.39)*(.78+.47*grain+.46*field.x);
+   #else
    base=mix(rock,linearize(scan),.57)*(.78+.47*grain+.46*field.x);
+   #endif
    base=mix(base,vec3(.043,.056,.023),.66*algae);
    vec3 mat=mix(vec3(.021,.032,.009),vec3(.094,.124,.026),sat(grain+field.y));
    base=mix(base,mat,.9*moss);

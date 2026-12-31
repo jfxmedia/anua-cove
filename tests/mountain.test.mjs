@@ -16,29 +16,35 @@ import { stones, walkingSurface } from '../src/trail-stones.js'
 import { floorSample, floorCell } from '../src/trail-floor.js'
 import { sceneryVisibility } from '../src/visibility.js'
 
-test('the ascent keeps the old approach and turns inland before the cliff', () => {
-  assert.deepEqual(route.slice(0, 682), originalRoute.slice(0, 682))
+test('the ascent turns inland at the fig grove without lifting the new coastal slope', () => {
+  assert.deepEqual(route.slice(0, 627), originalRoute.slice(0, 627))
+  const [footX, footZ] = originalRoute[680]
+  assert.equal(nearestTrail(footX, footZ), null)
+  assert.equal(land(footX, footZ), mountainHeight(footX, footZ))
+  assert(land(footX, footZ) < 5)
   const [oldX, oldZ, oldHeight] = originalRoute.at(-1)
   assert.equal(originalNearestTrail(oldX, oldZ).height, oldHeight)
   assert.equal(nearestTrail(oldX, oldZ), null)
   assert(land(oldX, oldZ) < 0)
   assert.deepEqual(route.at(-1), [summit.x, summit.z, summit.y])
   assert.deepEqual(trailStart(-1).slice(0, 2), [summit.x, summit.z])
-  for (let i = 682; i < route.length; i++) {
+  for (let i = 627; i < route.length; i++) {
     const [x, z, y] = route[i]
     const [lastX, lastZ, lastY] = route[i - 1]
     const run = Math.hypot(x - lastX, z - lastZ)
-    assert(x < cliffX(z) - 3)
+    assert(x < cliffX(z) - 60)
     assert(Math.abs(y - lastY) < 0.26 * run, `grade at station ${i}`)
     assert(Math.abs(y - mountainHeight(x, z)) < 1, `cut or fill at station ${i}`)
-    const mid = walkingSurface((lastX + x) / 2, (lastZ + z) / 2)
+    const midX = (lastX + x) / 2, midZ = (lastZ + z) / 2
+    assert(Math.abs((lastY + y) / 2 - mountainHeight(midX, midZ)) < 1, `cut or fill before station ${i}`)
+    const mid = walkingSurface(midX, midZ)
     assert(Math.abs(mid - walkingSurface(lastX, lastZ)) < STEP_HEIGHT)
     assert(Math.abs(mid - walkingSurface(x, z)) < STEP_HEIGHT)
   }
 })
 test('the worn route and limestone steps are supported from the cove to the summit', () => {
   assert(land(48, 43) > 6)
-  assert.equal(stones.length, 143)
+  assert.equal(stones.length, 157)
   for (const [x, z, h] of route) {
     const sample = nearestTrail(x, z)
     assert(sample.distance < 1e-5)

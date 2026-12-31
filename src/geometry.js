@@ -13,7 +13,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { outlets } from './rock-outlets.js'
 import { makeSurface } from './surfaces.js'
 import { terrainStrip, weldTerrainNormals } from './terrain-detail.js'
-import { cliffX, cliffWidth, summit } from './headland.js'
+import { cliffX, cliffWidth, exposure, summit } from './headland.js'
 import { land, rng, shore, smooth, pigments } from './coast.js'
 function url(path) {
   return globalThis.anuaFiles?.[path] || './assets/' + path
@@ -262,6 +262,7 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
     v.rotation.set(0, a, rz, 'YXZ')
     v.updateMatrix()
     const keyId = id.replace(/-lo$/, '')
+    if (m.defines.CLIFF) swash.rocks?.captureCoast(meshes[id], v.matrix)
     if (swash.rocks?.impacts && m.defines.RUNOFF) rockSites(swash.rocks.impacts, meshes[id], v.matrix)
     if (swash.rocks && (m.defines.STONE || m.defines.PEBBLE) && sx > 0.105) {
       swash.rocks.topFoamSites ??= new Map()
@@ -342,8 +343,14 @@ export function terrain(env) {
         // Negative blue is exposed bedrock. The beach uses positive
         // values for shells. Fade the rock into the turf at the lip.
         const d = x - cliffX(z)
-        const wall = smooth(-1.1, .45, d) * (1 - smooth(0, 3, d - cliffWidth(z)))
+        const rock = exposure(z)
+        const wall = rock * smooth(-2.1, .25, d) * (1 - smooth(0, 3, d - cliffWidth(z)))
         color[2] += (-1 - color[2]) * wall
+        // A windblown fringe reaches behind the high-water mark. Negative
+        // green keeps the berm sandy above the normal forest threshold.
+        const sand = (1 - rock) * smooth(-5, -.4, d + .8 * Math.sin(.71 * z + .25 * x))
+        color[0] *= 1 - sand
+        color[1] += (-1 - color[1]) * sand
       }
       paint.set(color, i * 3)
     }

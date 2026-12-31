@@ -27,19 +27,15 @@ export function mountainHeight(x, z) {
   return shapeTerrain(x, z, originalMountainHeight(x, z))
 }
 
-// Keep the surveyed approach, then double back before the drop. These
-// bends (x, z, tread elevation in metres) follow the saddle and wrap around
-// the steep crown. Resample at the survey's 1.5 m spacing for the walk.
-const approach = originalRoute.slice(0, 682)
+// Turn above the fig grove and follow the saddle inland, keeping the
+// steep climb on the ridge. These bends (x, z, tread elevation in metres) are
+// resampled at the survey's 1.5 m spacing for the walk.
+const approach = originalRoute.slice(0, 627)
 const bends = [
   approach.at(-1),
-  [613.74, 44.6, 83.338], [612.43, 49.61, 83.618], [609.26, 54.13, 83.922],
-  [605.82, 59.06, 83.991], [599.01, 62.41, 84.308], [591.44, 66.18, 84.71],
-  [582.46, 67.18, 84.315], [573.94, 71.18, 83.92], [565.8, 74.74, 83.044],
-  [557.4, 79.99, 81.331], [548.53, 78.33, 80.254], [540.92, 82.22, 79.019],
-  [532.02, 83.48, 78.736], [534.15, 97.19, 75.373], [532.36, 99.83, 74.765],
-  [525.67, 94.06, 73.282], [517.3, 89.46, 71.222], [509.25, 83.65, 68.845],
-  [506, 73.3, 66.997], [498.07, 77.2, 66.514], [492.1, 82.44, 66.691],
+  [536, 56, 72.35], [533.03, 60.8, 72.47], [526.1, 62.4, 71.12],
+  [522.81, 62.26, 71.18], [517.8, 61.7, 70.54], [512.82, 62.86, 69.43],
+  [508.9, 66.45, 68.18], [506, 73.3, 66.997], [498.07, 77.2, 66.514], [492.1, 82.44, 66.691],
   [490.75, 89.59, 67.216], [486.49, 96.55, 68.091], [479.34, 102.97, 69.091],
   [471.87, 107.64, 70.353], [465.93, 112.09, 71.303], [461.27, 115.94, 71.762],
   [458.28, 120.96, 72.195], [454.98, 123.77, 72.459], [452.33, 127.38, 73.416],

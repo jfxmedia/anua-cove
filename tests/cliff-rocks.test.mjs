@@ -5,11 +5,13 @@ import { cliffRocks } from '../src/cliff-rocks.js'
 import { land } from '../src/coast.js'
 import { indexObstacles, nearby } from '../src/collisions.js'
 import { grid, scenery, series } from '../src/geometry.js'
-import { cliffWidth, cliffX, summit } from '../src/headland.js'
+import { geometryContacts } from '../src/geometry-contacts.js'
+import { cliffWidth, cliffX, exposure } from '../src/headland.js'
 import { contactOffset, trackRock } from '../src/rock-floor.js'
 import { sinkStone } from '../src/thrown-rock.js'
 import { rockShape } from '../src/rock-shape.js'
 import { floorSample } from '../src/trail-floor.js'
+import { WakeInput } from '../src/wake-input.js'
 
 // A piece of the southern escarpment at the game's native grid spacing.
 const x = series(630, 660, 50), z = series(-30, 20, 100)
@@ -21,7 +23,7 @@ function coast(compact) {
   env.floorPatches = patches
   cliffRocks(env)
   indexObstacles(colliders)
-  return { batches: scene.children, colliders }
+  return { scene, batches: scene.children, colliders }
 }
 
 test('the same fractured shoreline is instanced and distance culled on both profiles', () => {
@@ -35,25 +37,64 @@ test('the same fractured shoreline is instanced and distance culled on both prof
   let seatedOnMesh = false
   for (const [index, mesh] of batches.entries()) {
     assert.ok(mesh.isInstancedMesh && mesh.material.defines.RANGE_FADE)
+    assert.ok(mesh.material.defines.CLIFF && mesh.material.defines.TUFA)
     assert.deepEqual(mesh.instanceMatrix.array, mobile.batches[index].instanceMatrix.array)
     levels.add(mesh.userData.foliageRange)
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, matrix)
       const { x, y, z } = position.setFromMatrixPosition(matrix)
       assert.ok(z >= -174 && z <= 257)
+      assert.ok(exposure(z) > 0)
       assert.ok(x >= cliffX(z) && x <= cliffX(z) + cliffWidth(z) + 3)
       const bed = floorSample(patches, x, z)?.y ?? land(x, z)
-      if (Math.abs(bed - land(x, z)) > .1) seatedOnMesh = true
-      // The GPU stores metre coordinates as floats on a very steep slope.
-      assert.ok(Math.abs(bed - y) < .01)
+      if (Math.abs(bed - land(x, z)) > .03) seatedOnMesh = true
+      assert.ok(Math.abs(bed - y) < .001)
+      assert.ok(y + matrix.elements[5] * mesh.geometry.boundingBox.max.y <= 4.572)
     }
   }
   assert.ok(levels.size >= 3)
   assert.ok(seatedOnMesh)
-  assert.ok(colliders.some(o => o.bottom > 40))
-  assert.ok(colliders.some(o => o.bottom < 0 && o.top > 0))
-  assert.ok(colliders.every(o => o.top < summit.y))
+  assert.ok(colliders.some(o => o.bottom > 1 && o.rz > 1 && o.top - o.bottom < o.rz))
+  assert.ok(colliders.some(o => o.top < 0))
+  assert.ok(colliders.some(o => o.top > 0 && o.x > cliffX(o.z) + cliffWidth(o.z)))
+  for (const { shape, top } of colliders) {
+    assert.ok(top <= 4.572)
+    const { min, max } = shape.bounds
+    assert.ok(exposure(min.z) > 0 && exposure(max.z) > 0)
+  }
   assert.equal(nearby(colliders, 0, 0).length, 0)
+})
+
+test('a rising onshore pulse diverts around the offshore blocks and releases bubbles', () => {
+  const { scene, colliders } = coast(false)
+  const block = colliders.find(o => o.x > cliffX(o.z) + cliffWidth(o.z) && o.top > .3)
+  assert.ok(block)
+  const n = 32, dx = .125
+  const field = value => new Float32Array(n * n).fill(value)
+  const model = { u: field(0), v: field(0), depth: field(.5) }
+  const pool = {
+    time: 0, dx, model, weight: field(1), solid: field(0),
+    index(x, z) {
+      const i = Math.floor((x - block.x) / dx) + n / 2
+      const j = Math.floor((z - block.z) / dx) + n / 2
+      return i < 0 || i >= n || j < 0 || j >= n ? -1 : i + n * j
+    },
+  }
+  let level = 0, bubbles = 0
+  const wake = new WakeInput()
+  const contacts = geometryContacts({
+    w: 512, pages: 2, local: () => pool, level: () => level,
+    bubbles: (x, z) => { if (pool.index(x, z) >= 0) bubbles++ },
+  }, scene)
+  contacts.step(0, block, wake)
+  contacts.step(1 / 30, block, wake)
+  assert.equal(bubbles, 0)
+  level = .018
+  model.u.fill(-1)
+  contacts.step(2 / 30, block, wake)
+  assert.ok(bubbles > 0 && wake.plumes.length > 0)
+  assert.ok(model.u.some(v => v > -.99) && model.v.some(v => Math.abs(v) > .01))
+  contacts.dispose()
 })
 
 test('ledge tops and handholds use the rendered fracture, including its tilt', () => {

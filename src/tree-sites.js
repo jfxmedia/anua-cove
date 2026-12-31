@@ -7,7 +7,7 @@ export const gumboLimbo = [
   [473.5, 152.8, 4.9, 0.25],
   [453.7, 144.6, 5.8, -0.9],
   // Outer banks of the bends, away from the drainage hollows.
-  [538.3, 60.6, 7.2, 0.84],
+  [528.5, 56.7, 7.2, 0.84],
   [500.9, 53.1, 7.6, 2.61],
   [410.4, 70.6, 5.7, 1.48],
   [382.8, 112.3, 6.8, -0.6],
@@ -21,7 +21,7 @@ export const gumboLimbo = [
 export const trumpetTrees = [
   // Light gaps in the upper forest. Small recruits are offset toward the
   // lit margin of their parent's gap, never directly under the same crown.
-  [553.7, 70.8, 5.8, 2.52],
+  [518, 65.5, 5.8, 2.52],
   [505.6, 49.5, 3.6, 2.1],
   [480.8, 55.1, 7.7, -0.42],
   [483.2, 52.7, 3.1, 0.06],
@@ -55,4 +55,13 @@ export const seaGrapes = [
   [72, 9, 1.58, 0.68],
   [75, 8.7, 2.84, 1.77],
   [79.8, 8.4, 1.84, 1.21],
+  // Wind-pruned shrubs on limestone, leaning inland into the lee of each point.
+  [531.7, -142, 1.34, 2.47],
+  [636, -40, 1.53, 2.85],
+  [638.2, -34, 1.16, 2.38],
+  [607.6, 68, 1.65, -2.67],
+  [602.9, 74, 1.08, -2.37],
+  [583.1, 163, 1.7, 2.65],
+  [585, 171, 1.19, -2.86],
+  [591.1, 188, 1.4, -2.29],
 ]

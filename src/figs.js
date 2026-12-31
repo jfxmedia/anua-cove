@@ -466,7 +466,7 @@ const figSites = [
   [413, 0.89, true],
   [530, 0.36, true],
   [626, 0.81, true],
-  [719, 0.62, true],
+  [650, 0.62, true],
 ]
 export function figOrchard(env, hosts) {
   const mesh = limestoneSteps(),

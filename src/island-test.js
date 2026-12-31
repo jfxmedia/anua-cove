@@ -9,7 +9,7 @@ import { walkTotals, summarize } from './telemetry.js'
 export const stops = [
   ['Beach', beachStart],
   ['Brush', [-0.7, 20.66, 0, -0.3]],
-  ['Jungle sprint', trailStart(714)],
+  ['Jungle sprint', trailStart(641)],
   ['Fast turns', [5.82, 1.75, 1.25, -0.23]],
   ['Dive', [-2.27, -17.5, 0, -0.17]],
   ['Climb', [17.6045945, -0.1478432, (11 * Math.PI) / 6, -0.23]],

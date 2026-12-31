@@ -8,6 +8,14 @@ const duneBeds = [
   [342, -78, 0.96],
   [370, 253, -1.05],
   [218, 204.4, -0.96],
+  // Follow the dry berm of each pocket beach. Runners spread across the
+  // margin and woody stems root farther inland along the last bearing.
+  [528, -113, 3.09],
+  [613, 12, -2.4],
+  [606, 29, 3.02],
+  [552, 116, -2.47],
+  [549, 129, 2.87],
+  [557, 217, -2.32],
 ]
 export function dunes(env) {
   const positions = [],
