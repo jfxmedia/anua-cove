@@ -3,12 +3,21 @@ import { Group, MeshBasicMaterial } from 'three'
 import { riverBirdModel } from '../../src/river-bird-model.js'
 
 const group = new Group()
-const forest = process.argv[2] === 'canopy'
-const { canopyBirdModel } = forest ? await import('../../src/canopy-bird-model.js') : {}
-for (const species of forest ? ['tanager', 'trogon'] : ['kingfisher', 'kiskadee']) {
-  const material = new MeshBasicMaterial()
-  const bird = forest ? canopyBirdModel(group, material, { species, female: false })
-    : riverBirdModel(group, material, species)
+const material = new MeshBasicMaterial()
+let take
+if (process.argv[2] === 'seabirds') {
+  const { pelicanModel } = await import('../../src/pelican-model.js')
+  const { frigatebirdModel } = await import('../../src/frigatebird-model.js')
+  take = { pelican: pelicanModel(group, material), frigatebird: frigatebirdModel(group, material) }
+} else if (process.argv[2] === 'canopy') {
+  const { canopyBirdModel } = await import('../../src/canopy-bird-model.js')
+  const model = species => canopyBirdModel(group, material, { species, female: false })
+  take = { tanager: model('tanager'), trogon: model('trogon') }
+} else {
+  const model = species => riverBirdModel(group, material, species)
+  take = { kingfisher: model('kingfisher'), kiskadee: model('kiskadee') }
+}
+for (const [species, bird] of Object.entries(take)) {
   bird.root.name = species
   bird.head.name = 'Skull'
   bird.body.name = 'Body'

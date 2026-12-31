@@ -9,6 +9,8 @@ blender -b --offline-mode --disable-autoexec "$studio/RiverBirds.blend" --python
 
 For a forest take, append "canopy" after each output path. Use a new
 Canopy.blend and bake it to src/canopy-bird-action.js.
+For a sea take append "seabirds" after each output path, using a fresh
+Seabirds.blend and src/seabird-action.js.
 """
 import json
 from math import pi, radians
@@ -74,6 +76,34 @@ CANOPY = {
         18: (11, 18, 15, 14, 32, -29),
         21: (-3, 14, 43, 12, 24, -20),
         24: (-9, 8, 52, 7, 13, -9),
+    },
+}
+
+
+# The pelican drives a much deeper downstroke on departure. The
+# frigatebird flexes its long outer primaries on the recovery stroke.
+SEABIRDS = {
+    'pelican': {
+        0: (-7, 8, 47, 8, 18, -12),
+        3: (-9, 4, 35, 4, 9, -3),
+        6: (-5, -2, 4, 0, 1, 5),
+        10: (2, -5, -29, 1, 2, 11),
+        12: (6, -3, -36, 3, 5, 9),
+        15: (13, 3, -23, 8, 16, -10),
+        18: (16, 11, 7, 12, 25, -27),
+        21: (3, 12, 36, 13, 24, -23),
+        24: (-7, 8, 47, 8, 18, -12),
+    },
+    'frigatebird': {
+        0: (-6, 5, 32, 4, 10, -11),
+        3: (-8, 1, 23, 0, 5, 0),
+        6: (-5, -3, 4, -3, 2, 6),
+        10: (1, -4, -24, 0, 3, 9),
+        12: (5, -2, -29, 2, 6, 7),
+        15: (8, 3, -17, 7, 13, -11),
+        18: (8, 8, 6, 10, 20, -25),
+        21: (-1, 9, 25, 8, 17, -19),
+        24: (-6, 5, 32, 4, 10, -11),
     },
 }
 
@@ -148,6 +178,8 @@ def bake(path):
 mode, output, *family = sys.argv[sys.argv.index('--') + 1:]
 if family == ['canopy']:
     ACTIONS = CANOPY
+elif family == ['seabirds']:
+    ACTIONS = SEABIRDS
 elif family:
-    raise ValueError('Expected canopy or no family')
+    raise ValueError('Expected canopy, seabirds or no family')
 {'create': create, 'bake': bake}[mode](Path(output).resolve())
