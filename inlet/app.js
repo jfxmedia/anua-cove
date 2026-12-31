@@ -117,8 +117,7 @@ async function start() {
     lastPanel = 0
   const panel = el('panel')
   const clock = () => performance.now()
-  let hintUntil = 0,
-    lastHud = 0
+  let lastHud = 0
   function resize() {
     const display = { width: canvas.clientWidth, height: canvas.clientHeight }
     const limits =
@@ -342,23 +341,6 @@ async function start() {
     const ongoing = age < 18
     const count = model.leaves.filter((l) => l.stuck).length
     const catches = count === 1 ? '1 leaf caught' : count + ' leaves caught'
-    const hint = el('hint')
-    hint.style.opacity = comparing || paused || ongoing || now < hintUntil ? '1' : '0'
-    hint.textContent = comparing
-      ? 'Comparison  ·  ' + model.time.toFixed(1) + ' / 20 s'
-      : paused
-        ? 'Paused'
-        : ongoing
-          ? (age < 3.5
-              ? 'Rain building'
-              : age < 4.45
-                ? 'Storm surge'
-                : age < 11
-                  ? 'High water'
-                  : 'Water receding') +
-            '  ·  ' +
-            (innerWidth <= 1040 ? catches : Math.ceil(18 - age) + ' s left')
-          : 'Drag to look  ·  Tap the water'
     el('storm').querySelector('span').textContent = ongoing ? 'Restart storm' : 'Start storm'
     el('branch').querySelector('span').textContent = model.down ? 'Lift branch' : 'Drop branch'
     el('depth').textContent = model.flow.depth[index(0, 1.5)].toFixed(2) + ' m'
@@ -428,7 +410,6 @@ async function start() {
   }
   if (failed) return
   el('loading').hidden = true
-  hintUntil = clock() + 8500
   if (verify) {
     window.inlet = {
       api,

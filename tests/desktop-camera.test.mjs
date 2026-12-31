@@ -156,7 +156,7 @@ test('all gameplay buttons are icon only and named for accessibility', async () 
     assert.match(body, /<svg/)
     assert.equal(body.replace(/<[^>]*>/g, '').trim(), '')
   }
-  assert.doesNotMatch(html, /<kbd|id="(?:tip|touchTip)"/)
+  assert.doesNotMatch(html, /<kbd|id="(?:tip|touchTip|note|hint)"/)
 })
 test('installed game opens the canonical production root with complete, legible manifest icons', async () => {
   const manifest = JSON.parse(await readFile('public/app.webmanifest', 'utf8'))

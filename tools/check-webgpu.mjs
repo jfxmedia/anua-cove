@@ -647,8 +647,9 @@ try {
     }
     assert(await page.locator('#running').isVisible())
     await page.click('#stopWalk')
-    const category = mode === 'walk' ? 'Walk' : mode === 'motion' || mode === 'cove' ? 'Beach test' : 'Island test'
-    assert.equal(await page.locator('#note').textContent(), category + ' stopped')
+    assert(await page.locator('#running').isHidden())
+    assert.equal(await page.locator('#note').count(), 0)
+    assert(await page.locator('#swapView').isEnabled())
     await page.keyboard.press('m')
   }
   if (process.env.WATER_DETAIL === '1') {
@@ -1088,7 +1089,7 @@ try {
     if (touch) await next.tap()
     else await next.click()
     assert.deepEqual(await location(), [...pose.slice(0, 4), pose[2], true, ...before.slice(6)])
-    assert.equal(await page.textContent('#note'), name)
+    assert.equal(await page.locator('#note, #hud button[title]').count(), 0)
     const gap = await page.evaluate(async () => {
       anua.advance(1 / 60)
       await anua.renderer.settle()
@@ -1101,6 +1102,37 @@ try {
   assert.deepEqual((await location()).slice(0, 6), [...fallsView, fallsView[2], false])
   assert.deepEqual(errors, [])
   console.log('Quick views, pause, perspective and return to the falls passed')
+  // Exercise the real Jump control at a reachable palm. Hanging still
+  // changes its icon and accessible name, without a banner over the view.
+  const treeActions = await page.evaluate(() => {
+    const { player, t } = anua
+    const jump = document.getElementById('jump')
+    const labels = []
+    const press = () => {
+      jump.click()
+      if (document.querySelector('#note, #hint, #hud button[title]')) throw Error('Unexpected helper text')
+      labels.push(jump.getAttribute('aria-label'))
+    }
+    for (const trunk of player.colliders) {
+      if (!trunk.stem || trunk.bottom !== undefined) continue
+      for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) {
+        player.relocate([trunk.x + .5 * Math.sin(yaw), trunk.z + .5 * Math.cos(yaw), yaw, 0])
+        if (!player.jump(t) || !player.climb?.stem) continue
+        // Reset to the same approach, then use only the live button.
+        player.relocate([trunk.x + .5 * Math.sin(yaw), trunk.z + .5 * Math.cos(yaw), yaw, 0])
+        press()
+        player.move({ forward: 1, side: 0 }, 1.25, t + 1.25)
+        press()
+        if (!player.climb?.hang) throw Error('Missing hanging grip')
+        press()
+        return { labels, falling: player.airborne && !player.climb }
+      }
+    }
+    throw Error('No reachable palm found')
+  })
+  assert.deepEqual(treeActions, { labels: ['Hang', 'Let go', 'Jump'], falling: true })
+  assert.deepEqual(errors, [])
+  console.log('Palm grab, hang and drop passed without helper banners')
   console.log('WebGPU island passed on', await page.evaluate(() => anua.driver))
 } finally {
   await browser.close()

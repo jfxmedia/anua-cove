@@ -544,10 +544,22 @@ function path(r, momentum) {
   r.duration = settle + planted + (free + extra) * pace
   r.time = 0
   r.press = step ? r.duration * 0.52 : settle + 0.15 + (press - settle - 0.15) * pace
+  // Reserve the same full duration and leave the player's reversal
+  // cutoff at r.press. On a clear waist-high scramble, however, use
+  // the slow 240 ms portion when the lead knee clears the lip and the
+  // hips actually rise, rather than leaving the pelvis parked behind
+  // the planted hands for nearly a quarter second. Keep the original
+  // press timing for reaches near full extension and difficult lips.
+  const driveBeat = !r.catchDuration && !r.cascade && !step && !tall
+    ? smooth(1.48, 1.25, h) * smooth(0.35, 0.14, r.overhang || 0) * smooth(0.5, 0.25, r.shoulderRoll || 0)
+    : 0
+  const prep = mix(0.15, -0.10, driveBeat)
+  const beforePress = max(0, prep)
+  const plantClock = driveBeat ? settle + beforePress + (press - settle - beforePress) * pace : r.press
   r.sample = (t) => {
     // Keep r.time, press and duration in seconds. Every limb samples the
     // same clip instant in both directions, including during a retreat.
-    const atGrip = t - r.press + 0.15
+    const atGrip = t - plantClock + prep
     const moving =
       (settle ? ramp(t - settle) : t) - (planted ? ramp(atGrip) - ramp(atGrip - planted) : 0)
     let pose = t + moving * (1 / pace - 1)

@@ -92,12 +92,26 @@ void main(){
  gl_FragColor=vec4(mix(c,limited,weight),code);
 }`
 
+// The eye target is a single nearest-filtered texel. Evaluate its gain and
+// night desaturation once per full-screen vertex, not per displayed pixel.
+// A flat varying keeps the exact same value throughout each triangle.
+const finishVertex = `
+uniform sampler2D exposureMap;
+varying vec2 coord;
+flat varying vec2 adaptation;
+void main(){
+ coord=uv;
+ gl_Position=vec4(position.xy,0.,1.);
+ float stops=dot(textureLod(exposureMap,vec2(.5),0.).rg,vec2(5.,5./255.))-1.;
+ adaptation=vec2(exp2(stops),.20*smoothstep(.92,3.,stops));
+}`
 const finish = `
-uniform sampler2D source,exposureMap,smallHalo,wideHalo;
+uniform sampler2D source,smallHalo,wideHalo;
 uniform vec2 texelStep,displayStep;
 uniform float sharpen,sharpness;
 uniform bool temporal;
 varying vec2 coord;
+flat varying vec2 adaptation;
 vec3 srgb(vec3 c){
  return mix(c*12.92,1.055*pow(max(vec3(0.),c),vec3(1./2.4))-.055,step(.0031308,c));
 }
@@ -152,14 +166,13 @@ vec3 displayDetail(vec3 c,float flags){
 void main(){
  vec4 tap=texture2D(source,coord);
  vec3 c=displayDetail(readLight(reconstruct(tap.rgb)),tap.a);
- float stops=dot(texture2D(exposureMap,vec2(.5)).rg,vec2(5.,5./255.))-1.;
  vec3 tight=readLight(texture2D(smallHalo,coord).rgb);
  vec3 wide=readLight(texture2D(wideHalo,coord).rgb);
- c=(c*.985+tight*.036+wide*.017)*exp2(stops);
+ c=(c*.985+tight*.036+wide*.017)*adaptation.x;
  // Soft toe, steeper middle grey and a long shoulder. The small
  // cross-channel component keeps bright highlights from going neon.
  float l=dot(c,vec3(.2126,.7152,.0722));
- c=mix(c,vec3(l),.14*smoothstep(1.35,5.5,l)+.20*smoothstep(.92,3.,stops)*(1.-smoothstep(.035,.18,l)));
+ c=mix(c,vec3(l),.14*smoothstep(1.35,5.5,l)+adaptation.y*(1.-smoothstep(.035,.18,l)));
  vec3 film=(c*(1.34*c+.161))/(c*(1.34*c+.622)+.22);
  vec3 encoded=srgb(film);
  float dither=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))-.5;
@@ -172,13 +185,13 @@ export function exposure(compact, darkness = uniform(0), projection = null, spat
     quad = new T.PlaneGeometry(2, 2)
   const materials = [],
     targets = []
-  function pass(shader, uniforms, defines = {}) {
+  function pass(shader, uniforms, defines = {}, vertexShader = 'varying vec2 coord; void main(){coord=uv; gl_Position=vec4(position.xy,0.,1.);}') {
     const mat = new T.ShaderMaterial({
       defines,
       uniforms,
       depthTest: false,
       depthWrite: false,
-      vertexShader: 'varying vec2 coord; void main(){coord=uv; gl_Position=vec4(position.xy,0.,1.);}',
+      vertexShader,
       fragmentShader: radianceGLSL + shader,
     })
     materials.push(mat)
@@ -219,7 +232,7 @@ export function exposure(compact, darkness = uniform(0), projection = null, spat
     smallHalo: uniform(targets[1].out.texture),
     wideHalo: uniform(targets[3].out.texture),
   }
-  const develop = pass(finish, screen, spatial ? { SPATIAL_UPSCALE: 1 } : {})
+  const develop = pass(finish, screen, spatial ? { SPATIAL_UPSCALE: 1 } : {}, finishVertex)
   const history = projection && {
     source,
     depth: projection.depth,

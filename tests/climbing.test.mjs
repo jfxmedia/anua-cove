@@ -802,3 +802,41 @@ test('loaded rock mantles place the palm, not its little-finger edge, on the sca
     }
   }
 })
+
+test('clear waist-high mantles spend the press on upward drive instead of pausing before a jerk', async () => {
+  for (const hz of [30, 60, 144]) {
+    for (const fast of [false, true]) {
+      for (const [x, yaw, duration] of [
+        [14.1, Math.PI / 6, fast ? 1.097 : 1.148],
+        [-4.96, Math.PI, fast ? 1.226 : 1.288],
+      ]) {
+        const { p, point, tick } = await graniteApproach(hz, yaw, x)
+        for (let i = 0; i < hz * 3 && !p.climb; i++) tick(1, fast)
+        const r = p.climb
+        assert.equal(r?.kind, 'mantle')
+        assert(Math.abs(r.duration - duration) < 0.01)
+        let prior, palms, keys, slow = 0
+        for (let i = 0; p.climb === r && i < hz * 3; i++) {
+          tick(1, fast)
+          const pelvis = point('Hips')
+          const hands = ['HandL', 'HandR'].map(point)
+          const grips = r.points.slice(1, 3).map(v => [...v])
+          if (p.climb === r && prior && r.time > 0.1 && r.time < r.duration - 0.12) {
+            const speed = pelvis.distanceTo(prior) * hz
+            assert(speed < 3.6, 'pelvis lurched out of the press')
+            if (speed < 0.35) slow++
+            for (const [j, hand] of hands.entries()) {
+              if (grips[j][4] > 0.995 && grips[j].every((v, k) => Math.abs(v - keys[j][k]) < 1e-7))
+                assert(hand.distanceTo(palms[j]) < 0.006, 'retiming moved a planted wrist')
+            }
+          }
+          prior = pelvis
+          palms = hands
+          keys = grips
+        }
+        assert(slow / hz < 0.13, 'spent the loaded press almost stationary')
+        assert(!p.climb && !p.airborne && p.support)
+      }
+    }
+  }
+})

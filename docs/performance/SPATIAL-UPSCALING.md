@@ -20,3 +20,9 @@ VIEW_WIDTH=1079 VIEW_HEIGHT=1953 MSAA=1 SCALE=67 EFFECTS=balanced REFLECTIONS=ad
 ```
 
 Use `COMPARE_UPSCALE=1 node tools/compare-mobile-loop.mjs BASELINE_DIR CANDIDATE_DIR` for an intentional reconstruction or render-scale trial. Other settings, output dimensions, camera inputs, and sample counts must match unless `COMPARE_MSAA=1` is explicitly selected too. Each measured frame must use stable internal and effect dimensions; note that smaller internal resolutions also reduce the mirror, lighting, and sometimes caustic targets.
+
+## Presentation eye arithmetic
+
+The shared native, spatial and temporal finish pass reads the same single nearest-filtered exposure texel across the display. Move its decode, exponential gain and constant night desaturation term to the existing four-vertex indexed quad; pass both factors with [flat interpolation](https://www.w3.org/TR/WGSL/#interpolation) rather than recomputing them for every fragment. This follows [Android GPU shader guidance](https://developer.android.com/agi/frame-trace/shader-performance) for fragment-invariant work. The scene, halos, tone curve, dithering and both sharpening controls still use their existing formulas and textures. At a 1079×1953 output this changes 2,107,287 exposure sample/exp2/constant smoothstep evaluations to at most six vertex evaluations per frame. These are shader invocation counts, not texture-cache misses, throughput or timings.
+
+With a loopback build running, `node tools/check-presentation-exposure.mjs` compares the original fragment math against the vertex path byte-for-byte across native, low-resolution spatial and temporal inputs, multiple eye levels, sharpening strengths, halos and reactive flags. Run both normal island presentation checks and physical-device exposure pass A–B timings before claiming savings; a 1×1 sampler may already hit a cache.

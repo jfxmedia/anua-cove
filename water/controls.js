@@ -155,7 +155,7 @@ export function controls(study, game) {
       const stats = measurement(run.samples)
       if (!stats) {
         stop()
-        game.note('Too few frames for comparison')
+        console.warn('Too few frames for comparison')
         return
       }
       run.passes.push(stats)

@@ -173,17 +173,6 @@ select:focus-visible {
   left: 50%;
   transform: translateX(-50%);
 }
-#hint {
-  text-align: center;
-  margin-bottom: 16px;
-  font-size: 13px;
-  font-weight: 530;
-  letter-spacing: 0.018em;
-  text-shadow:
-    0 1px 4px #001313,
-    0 1px 10px #001313;
-  transition: opacity 0.45s;
-}
 #tray {
   padding: 7px;
   border-radius: 40px;
@@ -339,13 +328,6 @@ h1 {
   #gauge {
     display: none;
   }
-  #hint {
-    position: absolute;
-    bottom: calc(100% + 12px);
-    left: 0;
-    right: 0;
-    margin: 0;
-  }
 }
 @media (max-width: 550px), (max-height: 550px) {
   :root {
@@ -399,9 +381,6 @@ h1 {
     top: 67px;
     max-height: calc(100dvh - 80px);
   }
-  #hint {
-    font-size: 12px;
-  }
 }
 @media (max-width: 365px) {
   .brand svg,
@@ -441,10 +420,6 @@ h1 {
   }
   #angle {
     font-size: 18px;
-  }
-  #hint {
-    bottom: calc(100% + 5px);
-    text-align: right;
   }
   #gauge {
     display: none;

@@ -68,7 +68,7 @@ test('native lock follows fullscreen, physical rotation cancels fallback, Back r
         return this
       },
     }
-  const display = createDisplay({ mobile: true, landscape, fullscreen, resize() { redraws++ }, note: assert.fail })
+  const display = createDisplay({ mobile: true, landscape, fullscreen, resize() { redraws++ } })
   assert.equal(landscape.hidden, false)
   w.dispatchEvent(new Event('resize'))
   d.dispatchEvent(new Event('fullscreenchange'))

@@ -12,7 +12,7 @@ export function isHandheld() {
   )
 }
 
-export function createDisplay({ mobile, landscape, fullscreen, resize, note }) {
+export function createDisplay({ mobile, landscape, fullscreen, resize }) {
   let requested = false
   let turned = false
   let lockRequested = false
@@ -99,7 +99,7 @@ export function createDisplay({ mobile, landscape, fullscreen, resize, note }) {
       if (document.fullscreenElement) await document.exitFullscreen()
       else if (!leave) await document.documentElement.requestFullscreen()
     } catch {
-      note('Fullscreen is unavailable in this window')
+      sync()
     }
   }
   document.addEventListener('fullscreenchange', () => {

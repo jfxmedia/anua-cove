@@ -158,24 +158,29 @@ export class RockTopFoam {
   constructor(shore) {
     this.shore = shore
     const sites = [...(shore.rocks.topFoamSites?.values() ?? [])]
-    const group = nearbySources(sites, range)
+    // Keep a separate ordering for each tile meeting at a corner. Distant moves
+    // replace slots. Only the candidate order is cached, not water or foam.
+    const tiles = Array.from({ length: 4 }, () => ({ select: nearbySources(sites, range) }))
     const ring = []
-    let tileX, tileZ, centerX, centerZ
+    let active, centerX, centerZ
     this.near = (player) => {
-      const x = Math.floor(player.x / 4) * 4, z = Math.floor(player.z / 4) * 4
-      const near = group(player)
-      // Favor the nearer rocks if the fixed live budget fills. Sorting
-      // at a player tile transition does not depend on camera or FPS.
-      if (x !== tileX || z !== tileZ) {
-        tileX = x; tileZ = z
-        const distance = p => (p.x - x - 2) ** 2 + (p.z - z - 2) ** 2
-        near.sort((a, b) => distance(a) - distance(b) || a.seed - b.seed || a.x - b.x || a.z - b.z)
-      } else if ((player.x - centerX) ** 2 + (player.z - centerZ) ** 2 < slack * slack) return ring
+      const x = Math.floor(player.x / 4), z = Math.floor(player.z / 4)
+      const tile = tiles[(x & 1) + 2 * (z & 1)]
+      if (x !== tile.x || z !== tile.z) {
+        tile.x = x; tile.z = z
+        tile.near = tile.select(player)
+        // Rank is scratch only during this sort. The retained arrays
+        // depend on the order of the references, not their later ranks.
+        for (const p of tile.near)
+          p.tileRank = (p.x - 4 * x - 2) ** 2 + (p.z - 4 * z - 2) ** 2
+        tile.near.sort((a, b) => a.tileRank - b.tileRank || a.seed - b.seed || a.x - b.x || a.z - b.z)
+      } else if (active === tile && (player.x - centerX) ** 2 + (player.z - centerZ) ** 2 < slack * slack) return ring
+      active = tile
       // Keep half a metre of slack as the player moves within this tile.
       // Preserve the sorted order and the exact seven-metre test below.
       centerX = player.x; centerZ = player.z
       ring.length = 0
-      for (const p of near)
+      for (const p of tile.near)
         if ((p.x - centerX) ** 2 + (p.z - centerZ) ** 2 <= (range + slack) ** 2) ring.push(p)
       return ring
     }

@@ -269,3 +269,32 @@ test('one held survey drains exposed caps without creating a deposit from an uns
   for (let i = 1; i < 6; i++) sheets.step(shore.last + i / 10, player)
   assert.equal(advance(.6, .09, 0, .03, 1 / .6).length, 0, 'long stalls still discard stale marks')
 })
+
+test('backtracking at a four-tile corner reuses nearby rocks in exact per-tile order', () => {
+  const { shore, sites } = shoreFixture()
+  const rocks = []
+  for (let z = -8; z <= 8; z++)
+    for (let x = -8; x <= 8; x++) rocks.push({ x, z, seed: (x + z) % 3 })
+  let scans = 0
+  sites.clear()
+  for (const p of rocks) sites.set(p, p)
+  sites.set('distant', { get x() { scans++; return 70 }, z: 0 })
+  const { tops } = rockSheets(shore)
+  function check(x, z) {
+    const x0 = Math.floor(x / 4) * 4, z0 = Math.floor(z / 4) * 4
+    const rank = p => (p.x - x0 - 2) ** 2 + (p.z - z0 - 2) ** 2
+    const inside = p => (p.x - x) ** 2 + (p.z - z) ** 2 <= 49
+    const exact = rocks.filter(inside).sort((a, b) => rank(a) - rank(b) || a.seed - b.seed || a.x - b.x || a.z - b.z)
+    assert.deepEqual(tops.near({ x, z }).filter(inside), exact)
+  }
+  const corner = () => {
+    for (const z of [-.01, .01]) for (const x of [-.01, .01]) check(x, z)
+  }
+  corner()
+  scans = 0
+  corner()
+  assert.equal(scans, 0)
+  check(8, 8)
+  check(-8, -8)
+  corner()
+})

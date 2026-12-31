@@ -104,6 +104,7 @@ export function compile(program, debug = () => {}) {
   const daylightVariant = frag.includes('#ifdef SEA_PROFILE_FOAM_TAIL') && !isSeaProfileVariant(defines)
   if (daylightVariant) defines.SEA_DAYLIGHT = 1
   const varyings = new Map(),
+    flatVaryings = new Set(),
     images = new Map(),
     fields = new Map(),
     inputs = new Map()
@@ -118,7 +119,8 @@ export function compile(program, debug = () => {}) {
     f = 'varying vec2 pointUV;\n' + f.replaceAll('gl_PointCoord', 'pointUV')
   }
   const parse = (body) =>
-    body.replace(/\b(uniform|attribute|varying)\s+(\w+)\s+([^;]+);/g, (_, kind, type, names) => {
+    body.replace(/\b(?:(flat)\s+)?(uniform|attribute|varying)\s+(\w+)\s+([^;]+);/g, (_, flat, kind, type, names) => {
+      if (flat && kind !== 'varying') throw Error('Flat qualifier requires a varying')
       for (const name of names.split(',').map((n) => n.trim())) {
         const map =
           kind === 'attribute'
@@ -129,6 +131,11 @@ export function compile(program, debug = () => {}) {
                 ? images
                 : fields
         if (map.has(name) && map.get(name) !== type) throw Error('Inconsistent field ' + name)
+        if (kind === 'varying') {
+          if (map.has(name) && flatVaryings.has(name) !== !!flat)
+            throw Error('Inconsistent interpolation ' + name)
+          if (flat) flatVaryings.add(name)
+        }
         map.set(name, type)
       }
       return ''
@@ -256,7 +263,8 @@ export function compile(program, debug = () => {}) {
     for (const [name, type] of varyings) {
       if (uses(f, name))
         header +=
-          'layout(location=' + location++ + ') ' + (vertex ? 'out ' : 'in ') + type + ' ' + name + ';\n'
+          'layout(location=' + location++ + ') ' + (flatVaryings.has(name) ? 'flat ' : '') +
+          (vertex ? 'out ' : 'in ') + type + ' ' + name + ';\n'
       else if (vertex) header += type + ' ' + name + ';\n'
     }
     body = separate(body, images).replace(/\bvoid\s+main\s*\(/, 'void islandMain(')

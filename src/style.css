@@ -289,8 +289,7 @@ svg {
   cursor: default;
 }
 .actions,
-#running,
-#note {
+#running {
   position: absolute;
   bottom: var(--b);
 }
@@ -394,17 +393,13 @@ body:not(.touch) #quickControls button:not(#nextView) {
 .touch #quick #swapView {
   display: none;
 }
-#note,
 #running {
   left: 50%;
   transform: translateX(-50%);
   white-space: nowrap;
   overflow: hidden;
   font-size: 13px;
-  padding: 12px 19px;
   z-index: 2;
-}
-#running {
   display: flex;
   align-items: center;
   padding: 2px 3px 2px 19px;
@@ -824,9 +819,6 @@ progress::-webkit-progress-value {
   }
   section {
     padding: 12px 17px 17px;
-  }
-  .touch #note {
-    bottom: calc(var(--b) + 132px);
   }
 }
 .turned section {
