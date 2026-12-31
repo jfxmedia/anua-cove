@@ -45,7 +45,8 @@ function upperCreek(p, lower, power) {
 // The same interface drives the live context and the offline listening test.
 // Listener location follows the body through camera zoom. Immersion follows
 // the rendered eye, including the third-person boom crossing the surface.
-export function soundScene({ swash, water, colliders, camera, grackle, riverBirds }, p, bus, seed) {
+export function soundScene(view, p, bus, seed) {
+  const { swash, water, colliders, camera, grackle, riverBirds, canopyBirds } = view
   const random = rng(seed),
     last = {},
     rocks = barriers(colliders)
@@ -262,6 +263,29 @@ export function soundScene({ swash, water, colliders, camera, grackle, riverBird
       const tick = b.species === 'kingfisher'
       const v = source(x, z, y, tick ? 0.29 : 0.38, tick ? 4 : 7, 13500, 1, 0, y - p.y)
       if (v.gain) bus.play(call.kind, v.gain, call.pitch, v.pan, v.hz, { priority: 1, point: call.source })
+    }
+    for (const b of canopyBirds?.birds ?? []) {
+      const call = b.voice
+      if (!call || call.at <= lastScan || call.at > t || t - call.at >= 0.16) continue
+      const { x, y, z } = call.source
+      const d = hypot(x - p.x, y - p.y, z - p.z)
+      const trogon = b.species === 'trogon'
+      const level = (trogon ? 0.36 : 0.32) * smooth(84, 55, d)
+      const width = max(1.65, hypot(x - p.x, z - p.z)) / max(1.65, d)
+      const v = source(x, z, y, level, trogon ? 14 : 10, 14500, width, 0, y - p.y)
+      if (!v.gain) continue
+      // The listener can be on the far side of a fold in the hillside.
+      // Muffle each note using the trail and ridge between its endpoints.
+      let ridge = 0
+      const steps = Math.ceil(d / 4)
+      for (let i = 1; i < steps; i++) {
+        const u = i / steps
+        const h = land(p.x + (x - p.x) * u, p.z + (z - p.z) * u)
+        ridge = max(ridge, smooth(-0.4, 1.4, h - p.y - u * (y - p.y)))
+      }
+      bus.play(call.kind, v.gain * (1 - 0.54 * ridge), call.pitch, v.pan, v.hz * (1 - 0.67 * ridge), {
+        priority: 1, point: call.source, elevated: true, delay: max(0, d / 343 - (t - call.at)),
+      })
     }
     const splash = riverBirds?.splash
     if (splash && splash.at > lastScan && splash.at <= t && t - splash.at < 0.12) {

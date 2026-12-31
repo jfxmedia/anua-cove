@@ -233,6 +233,7 @@ function strangler(env, strand, bed, host, rock, station, age) {
           9,
         )
       wood(R, 0.026, (S) => 1 - 0.91 * S)
+      if (L === 1 || L === 4) env.canopy?.fig(station, R)
       for (let S = 2; S <= 9; S++) {
         const Y = range(0.14, 0.265)
         bed.leaf(

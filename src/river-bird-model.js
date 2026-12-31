@@ -1,3 +1,4 @@
+import { perchingBird } from './perching-bird.js'
 import * as T from 'three'
 import { between, contour, feather, finishWing, section, surface } from './sanderling-model.js'
 
@@ -294,55 +295,12 @@ const shared = {}
 export function riverBirdModel(world, material, species) {
   const spec = speciesData[species]
   const shape = (shared[species] ??= surfaces(spec))
-  function joint(parent, x = 0, y = 0, z = 0) {
-    const node = new T.Group()
-    node.position.set(x, y, z)
-    parent.add(node)
-    return node
-  }
-  function mesh(parent, geometry, name) {
-    const part = new T.Mesh(geometry, material)
-    part.name = name
-    part.layers.enable(1)
-    part.layers.enable(2)
-    part.userData.moving = true
-    parent.add(part)
-    return part
-  }
   const king = spec.king
-  const root = joint(world)
-  const body = joint(root, 0, king ? 0.043 : 0.053)
-  const head = joint(root, 0, king ? 0.074 : 0.09, king ? 0.03 : 0.034)
-  const neck = joint(root, 0, 0.048, 0.016)
-  const tail = joint(body, 0, 0.005, king ? -0.036 : -0.052)
-  const jaw = joint(head, 0, -0.004, 0.015)
-  const bill = joint(head, 0, -0.004, king ? 0.058 : 0.042)
-  mesh(body, shape.body, 'Mantle')
-  mesh(head, shape.head, 'Head and bill')
-  mesh(jaw, shape.lower, 'Mandible')
-  mesh(neck, shape.neck, 'Throat')
-  mesh(tail, shape.tail, 'Tail')
-  const blink = mesh(head, shape.lids, 'Eyelids')
-  blink.position.set(0, 0.0018, 0.006)
-  blink.visible = false
-  const legs = [-1, 1].map(s => {
-    const shin = joint(root)
-    const foot = joint(root, s * 0.0105)
-    mesh(shin, shape.shin, 'Tarsus')
-    mesh(foot, shape.toes, 'Claws')
-    return { s, shin, foot }
+  const rig = perchingBird(world, material, shape, spec, {
+    body: [0, king ? 0.043 : 0.053], head: [0, king ? 0.074 : 0.09, king ? 0.03 : 0.034],
+    neck: [0, 0.048, 0.016], tail: [0, 0.005, king ? -0.036 : -0.052],
+    jaw: [0, -0.004, 0.015], bill: [0, -0.004, king ? 0.058 : 0.042],
+    eye: [0, 0.0018, 0.006], stance: 0.0105,
   })
-  const wings = shape.wings.map(({ s, arm, hand: primaries }) => {
-    const [x, y, z] = spec.shoulder
-    const shoulder = joint(body, s * x / 1000, y / 1000, z / 1000)
-    const hand = joint(shoulder, s * spec.arm / 1000)
-    const inner = mesh(shoulder, arm, 'Secondaries')
-    const outer = mesh(hand, primaries, 'Primaries')
-    function fold(value) {
-      inner.userData.spread = outer.userData.spread = clamp(value)
-    }
-    fold(1)
-    return { s, shoulder, hand, fold }
-  })
-  return { root, species, king, body, head, neck, jaw, bill, tail, blink, legs, wings }
+  return { ...rig, species, king }
 }
