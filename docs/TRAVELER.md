@@ -25,7 +25,7 @@ For a reversal check, run along the sand, tap backward mid-stride, switch forwar
 
 ## Walking over obstacles and through vegetation
 
-Keep walking to take a low step. `STEP_HEIGHT` in `rock-floor.js` defaults to **0.40 m** up or down, measured from the current support. A low shelf on a larger rock can qualify. The solver checks tread depth, width, height variation and overhead clearance. A greater drop starts a fall. The height is a gameplay setting. A higher ledge needs a Jump input and room for a safe landing.
+Keep walking to take a low step. `STEP_HEIGHT` in `rock-floor.js` defaults to **0.40 m** up or down, measured from the current support. A low shelf on a larger rock can qualify. The solver checks tread depth, width, height variation and overhead clearance. A greater drop starts a fall. The height is a gameplay setting. Keep pushing forward against a higher ledge to climb automatically when there are reachable holds and a safe landing. Trees still require Jump to grab the trunk.
 
 For a new static solid, register its oriented footprint and a `shape.height(x, z)` function returning the highest surface in world metres or `-Infinity` outside. Supply a `shape.face` probe only for climbable holds. The geometry loader builds these queries from upright meshes. Trunk and canopy collision volumes alone have no supporting surface.
 
@@ -52,7 +52,7 @@ Run `node --test --test-concurrency=1 tests/{trunk-path,trunk-climb}.test.mjs` f
 
 ## Rock climbing
 
-Face the ledge and tap the jump arrow or press **Space** once. At the waterfall, do this for each shelf. The camera can move independently after the approach starts. Pull back on the stick or press **S** before the final press to return to the start. Keep moving forward to continue across the top, or release to stand. If the approach is blocked, too steep at the landing or too narrow for both feet, try a different side. An unavailable climb leaves the normal jump or dive in place.
+Keep moving forward into the obstacle to climb. This also works on successive shelves at the waterfall. From a standstill you can tap the jump arrow or press **Space** to reach for a ledge. The camera can move independently after the approach starts. Pull back on the stick or press **S** before the final press to return to the start. Keep moving forward to continue across the top, or release to stand. If the approach is blocked, too steep at the landing or too narrow for both feet, try a different side. An unavailable climb leaves the normal jump or dive in place.
 
 | Measured rise | Movement |
 | --- | --- |
@@ -64,7 +64,7 @@ The height is relative to the current support. The first stable shelf can be low
 
 To jump between rocks, move toward the next shelf and press jump before leaving the edge. Releasing forward lets the traveler coast. A clear arc lands on the scanned surface. When the arc falls short, the traveler can automatically catch an approaching face, then step, pull up or climb. The catch needs reachable holds and a clear landing. Pulling back during the first part of the catch releases it and gravity resumes.
 
-On Jump the traveler checks for a reachable shelf, including a higher tread on the current rock. A clear landing and enough room to pull up are both required. The first 120 ms carry the incoming stride into the reach. In flight a short probe tests nearby faces against the predicted height of the feet. A rejected face is skipped for the rest of the jump. The pose blends from the last airborne frame over 148–198 ms. A faster approach shortens the initial plant. Travel between holds speeds up enough to shorten typical wall climbs and mantles by another 16.5% and low steps by 10%. The catch and the 240 ms loaded transfer keep their timing. Broad shelves can take longer to cross.
+After 75 ms of blocked forward movement the traveler checks the obstacle for a reachable shelf, including a higher tread on the current rock. A brief brush or sideways step leaves the traveler walking. At the waterfall the next stride triggers the reach when a foot meets the riser. A clear landing and enough room to pull up are both required. The first 120 ms carry the incoming stride into the reach. In flight a short probe tests nearby faces against the predicted height of the feet. A rejected face is skipped for the rest of the jump. The pose blends from the last airborne frame over 148–198 ms. A faster approach shortens the initial plant. Travel between holds speeds up enough to shorten typical wall climbs and mantles by another 16.5% and low steps by 10%. The catch and the 240 ms loaded transfer keep their timing. Broad shelves can take longer to cross.
 
 `rock-grit.js` follows locked holds on the same clip clock. After the rig updates, it checks the solved wrist or ankle against the rock face or shelf. A contact can dislodge one to three chips, and a stationary hold cannot fire again. Supported steps and landings use the physics prints. A pool of 16 small instances shares the existing pebble geometry and material in the main view. They tumble, bounce against the rock or ground and disappear on water contact. Randomness is cosmetic and independent of placement and player physics.
 
