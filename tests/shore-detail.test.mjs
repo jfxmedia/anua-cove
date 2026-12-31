@@ -111,8 +111,8 @@ test('the local solve tracks real water from the berm on opposing shores and sle
     [22, 81.77, 22, 81.77],
     [100, -7.52, 100, -7.52],
     [340, -79.76, 340, -79.76],
-    [600, -219.276, 600, -219.276],
-    [1070, 60.365, 1070, 60.365],
+    [440, -194, 440, -194],
+    [591.9291, 100, 592, 100],
   ]) {
     assert(Math.abs(land(x, z)) < 0.02)
     assert(window.advance({ x: px, z: pz }, 1))
@@ -130,7 +130,7 @@ test('the local solve tracks real water from the berm on opposing shores and sle
     pool, // The submerged bed crosses zero only within fresh water.
     { x: 0, z: 0 },
     { x: 60, z: 50 },
-    { x: 600, z: 120 },
+    { x: 458, z: 160 },
     { x: 900, z: -300 },
   ]) {
     window.advance(p, 2)

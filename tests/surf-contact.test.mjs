@@ -485,13 +485,14 @@ swellTest('a mountain beach beyond both surveys stirs sand and carries a backwas
   const s = new Swash(true, true)
   s.flow.bake()
   s.installPool(true)
-  const p = { x: 600, z: -219.276 }
+  const p = { x: 440, z: -194 }
   assert.equal(surveyIndex(p.x, p.z, s.w, s.pages), -1)
   const field = surfContact(s)
   const { data, width, height } = s.atlas.image
   const b = s.roaming
   let sand = 0, seam = 0, damp = 0
-  for (let j = 0; j < 35; j++) {
+  // Include the next arrival over the previous sheet on this beach.
+  for (let j = 0; j < 51; j++) {
     s.update(2 + j / 15, 12, p)
     field.advance(p)
     assert.equal(s.local(p.x, p.z), b)
@@ -510,7 +511,7 @@ swellTest('a mountain beach beyond both surveys stirs sand and carries a backwas
     assert.deepEqual(data.subarray(at, at + 4 * b.w),
       b.sandHistory.bytes.subarray(4 * row * b.w, 4 * (row + 1) * b.w))
   }
-  s.update(5, 12, { x: 0, z: 0 })
+  s.update(6, 12, { x: 0, z: 0 })
   assert.equal(s.sample(p.x, p.z), 0)
 })
 
