@@ -1,7 +1,7 @@
 import { cascadeFilm } from './cascade-film.js'
 import { cascadeFluid, slide } from './cascade-fluid.js'
 import { churn, drain, sheetFroth } from './cascade-froth.js'
-import { falls, discharge, creekAt } from './jungle-creek.js'
+import { falls, discharge, creekAt, pool } from './jungle-creek.js'
 import { ledgeBack, ledgeFront, ledgeHeight } from './falls-rock.js'
 import { advect, divert, firstContact, receiver, sweepBodies, sweptBounds } from './cascade-contact.js'
 import { rng, land } from './coast.js'
@@ -13,6 +13,14 @@ export const rate = 60, strands = 16, rows = 154, maxFans = 64
 // A display interval capped at 180 ms can cross eleven 60 Hz boundaries.
 // The initial landing history is shorter and is not a live frame limit.
 export const warmTicks = 8, maxLiveTicks = Math.ceil(maxFrameSeconds * rate)
+export const startRange = 16, stopRange = startRange + .5
+
+// During a short step back the solver still owns a live tick. Keep the
+// same event cursor and bubble ages until it parks, even outside startRange.
+export function activeCascade(flow, player) {
+  return flow.tick !== undefined && Math.hypot(player.x - pool.x, player.z - pool.z) <= stopRange
+}
+
 const g = 9.81, span = falls.width / strands
 const { min, max, abs, cos, sin, sqrt, hypot } = Math
 const clamp = (v, a, b) => max(a, min(b, v))
