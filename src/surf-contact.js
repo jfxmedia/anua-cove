@@ -136,6 +136,10 @@ export function surfContact(s) {
     previous = new Float32Array(indices.length)
   let old = new Float32Array(2 * size * size),
     next = new Float32Array(old.length)
+  // Contact usually occupies a small part of the tile. The old patch
+  // can still fade over a now-empty cell, so retain both footprints.
+  let box = { left: size, top: size, right: 0, bottom: 0 },
+    prior = { ...box }
   let last,
     prevX,
     prevZ,
@@ -155,10 +159,10 @@ export function surfContact(s) {
     shown = blend
     const { data, width } = atlas
     const offset = 2 * (scrollX + size * scrollZ)
-    const x0 = Math.max(0, -scrollX),
-      x1 = Math.min(size, size - scrollX)
-    const z0 = Math.max(0, -scrollZ),
-      z1 = Math.min(size, size - scrollZ)
+    const x0 = Math.max(0, -scrollX, Math.min(box.left, prior.left - scrollX)),
+      x1 = Math.min(size, size - scrollX, Math.max(box.right, prior.right - scrollX))
+    const z0 = Math.max(0, -scrollZ, Math.min(box.top, prior.top - scrollZ)),
+      z1 = Math.min(size, size - scrollZ, Math.max(box.bottom, prior.bottom - scrollZ))
     let changed = false
     for (let b = z0; b < z1; b++) {
       let out = 4 * (left + x0 + (top + b) * width) + 2
@@ -173,7 +177,9 @@ export function surfContact(s) {
         changed = true
       }
     }
-    if (changed) markAtlas(s.atlas, left, top, size, size)
+    // Trim only the trailing edges so a skipped draw still merges
+    // under the shared flash/contact origin without another write.
+    if (changed) markAtlas(s.atlas, left, top, x1, z1)
   }
   function spread(cell, amount) {
     const k = 2 * cell + 1
@@ -234,7 +240,7 @@ export function surfContact(s) {
     pressure.fill(0)
     canSpread.fill(0)
     const window = s.windowActive && s.roaming
-    let visible = false
+    let minX = size, minZ = size, endX = 0, endZ = 0
     for (let b = 0; b < size; b++) {
       const z = (z0 + b + 0.5) / scale - 7.5
       let out = 4 * (left + (top + b) * atlas.width) + 2
@@ -322,7 +328,10 @@ export function surfContact(s) {
         }
         const seam = Math.max(remnant, fold)
         if (sand < 0.002 && seam < 0.002) continue
-        visible = true
+        if (a < minX) minX = a
+        if (a >= endX) endX = a + 1
+        if (b < minZ) minZ = b
+        endZ = b + 1
         next[k] = sand
         next[k + 1] = seam
         atlas.data[out] = Math.round(255 * sand)
@@ -366,6 +375,16 @@ export function surfContact(s) {
       if (cell >= size) spread(cell - size, fans[j + 2])
       if (cell < indices.length - size) spread(cell + size, fans[j + 2])
     }
+    // A new fold can spread one cell beyond the primary patch.
+    const fringe = fanCount ? 1 : 0
+    const swap = prior
+    prior = box
+    box = swap
+    box.left = minX - fringe
+    box.right = endX + fringe
+    box.top = minZ - fringe
+    box.bottom = endZ + fringe
+    const visible = endX > 0
     const saved = previous
     previous = pressure
     pressure = saved

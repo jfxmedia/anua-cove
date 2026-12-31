@@ -224,6 +224,46 @@ test('fresh impact froth fans along the seam, stays off dry sand and drains with
   assert.equal(foam(2 * width), 0)
 })
 
+test('the moving blend keeps the one-cell fringe when only the fading solve contains air', () => {
+  const s = flatAtlas()
+  const pending = new Map()
+  s.atlas.userData = { updateRects: pending }
+  const field = surfContact(s)
+  const { width, height, data } = s.atlas.image
+  const [, , ox, oz] = field.uv
+  const center = Math.round(ox * width) + Math.round(oz * height) * width
+  const i = surveyIndex(0.125, 0.125, s.w, 1)
+  const foam = (dx, dz) => data[4 * (center + dx + dz * width) + 3]
+  field.advance({ x: 0, z: 0 })
+  s.velocityX[i - 2] = 0.5
+  s.velocityX[i + 2] = -0.5
+  s.last = 0.05
+  field.advance({ x: 0, z: 0 })
+  const fringe = foam(0, 1)
+  assert(fringe > 0)
+  pending.clear()
+  field.present(0)
+  assert.equal(foam(0, 1), 0)
+  const [patch] = pending.values()
+  assert(patch.width < 60 && patch.height < 60)
+  field.present(1)
+  assert.equal(foam(0, 1), fringe)
+
+  s.previousHeight.fill(-0.02)
+  s.last = 0.10
+  field.advance({ x: -0.5, z: 0.75 })
+  assert.equal(foam(2, -2), 0)
+  // The missed blend and new solve must coalesce and cover the old footprint.
+  assert.equal(pending.size, 1)
+  assert.equal(patch.width, 60)
+  assert.equal(patch.height, 60)
+  field.present(0)
+  assert.equal(foam(2, -2), fringe)
+  assert.equal(foam(2, -3), 255)
+  field.present(1)
+  assert.equal(foam(2, -2) + foam(2, -3), 0)
+})
+
 test('separate folds can break together and carry their shared tangential drift', () => {
   const s = flatAtlas()
   const field = surfContact(s)

@@ -123,17 +123,22 @@ export function textureStore(device, timer) {
   const mipmaps = downsample(device, timer),
     resolve = depthResolver(device, timer)
   const empty = new Map()
-  // Shore surveys share one 64 KiB strip. writeTexture copies its input
+  // Shore surveys and atlases share one 64 KiB strip. writeTexture copies its input
   // at the call, so the next band can reuse it even on a different layer.
   const stripPixels = 16384
   let strip
-  function writeBand(rec, data, width, height, z, band) {
+  // Pack narrow RGBA8 strips only. Broad water, a single row and
+  // two-byte rock history keep the source pitch.
+  function canPack(data, pixel, width, columns, count) {
+    return count > 1 && columns * 2 <= width && columns * count <= stripPixels &&
+      pixel === 4 && data instanceof Uint8Array && data.byteOffset % 4 === 0
+  }
+  function writeBand(rec, data, width, height, z, x, start, columns, count) {
     if (rec.wordSource !== data) {
       rec.words = new Uint32Array(data.buffer, data.byteOffset, data.byteLength / 4)
       rec.wordSource = data
     }
     strip ??= new Uint32Array(stripPixels)
-    const { x, start, count, width: columns } = band
     const pixels = rec.words
     let src = (z * height + start) * width + x
     for (let row = 0, dst = 0; row < count; row++, src += width)
@@ -332,6 +337,10 @@ export function textureStore(device, timer) {
               { offset: 0, bytesPerRow: r.width * pixel },
               [r.width, r.height, 1],
             )
+          } else if (canPack(data, pixel, width, r.width, r.height)) {
+            // Merged contact/flash and skipped draws need the latest
+            // atlas bytes, not an individual simulation's source.
+            writeBand(rec, data, width, height, 0, r.x, r.y, r.width, r.height)
           } else write(0, 1, r.y, r.height, r.x, r.width)
         }
       } else if (rec.version !== -1 && t.layerUpdates?.size) {
@@ -340,11 +349,8 @@ export function textureStore(device, timer) {
           if (bands) {
             for (const b of bands) {
               if (!b.count) continue
-              // Pack narrow RGBA8 strips only. Broad water, a single
-              // row and two-byte rock history keep the source pitch.
-              if (b.count > 1 && b.width * 2 <= width && b.width * b.count <= stripPixels &&
-                  pixel === 4 && data instanceof Uint8Array && data.byteOffset % 4 === 0)
-                writeBand(rec, data, width, height, z, b)
+              if (canPack(data, pixel, width, b.width, b.count))
+                writeBand(rec, data, width, height, z, b.x, b.start, b.width, b.count)
               else write(z, 1, b.start, b.count, b.x, b.width)
             }
           } else write(z, 1)

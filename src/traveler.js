@@ -151,8 +151,64 @@ export function traveler(world, env, loaded, u) {
   actor.traverse(bone => {
     if (needed.has(bone)) contactBones.push(bone)
   })
+  // A long running stride can leave the rear foot over half a metre
+  // behind the brace. Blending joint rotations alone cuts through the
+  // ground as the hips sink. Bring each shoe in on its own short arc.
+  const entry = legs.map(() => ({ from: new V(), start: new Q(), duration: 0 }))
+  const local = new Q(), shoeQ = new Q(), thighQ = new Q(), kneeQ = new Q(), footQ = new Q()
+  const arcDuration = 0.183
+  let approach
+  function braceFeet(r, dt, distance) {
+    if (r !== approach) {
+      approach = r
+      for (let i = 0; i < 2; i++) {
+        const shoe = r.points[3 + i], e = entry[i]
+        e.duration = 0
+        if (!(dt > 0 && dt < 0.15 && distance < 0.85)) continue
+        // The previous contact frame is still in world space until
+        // contacts() propagates this pose, even in first person.
+        legs[i].foot.matrixWorld.decompose(e.from, e.start, delta)
+        delta.set(r.x + r.dx * shoe[0] - r.dz * shoe[2], r.base + shoe[1], r.z + r.dz * shoe[0] + r.dx * shoe[2])
+        const gap = e.from.distanceTo(delta)
+        e.duration = clamp(gap * 0.24, 0.099, arcDuration)
+        e.lift = 0.06 * smooth(0.11, 0.53, gap)
+      }
+    }
+    // A quick retreat ends when the stride has settled and the rock
+    // animation has unwound. Finish the arc within that shorter window.
+    const start = (r.age + r.time) * 0.5
+    const finish = max(r.walkBlend, 2 * start)
+    const retreat = r.reverse ? clamp((r.age - start) / (finish - start)) : 0
+    const [d, y, x] = r.body
+    // The scanned knee guide takes precedence at an undercut face.
+    const free = smooth(0.02, 0.18, r.front) * smooth(0, 0.047, r.age)
+    local.copy(actor.quaternion).invert()
+    for (let i = 0; i < 2; i++) {
+      const e = entry[i]
+      if (r.age >= e.duration) continue
+      const v = r.age / e.duration
+      const w = free * smooth(1, 0.68, v) * smooth(1, 0.64, retreat)
+      if (!w) continue
+      const leg = legs[i], shoe = r.points[3 + i]
+      const u = smooth(0, 1, v + retreat * max(0, 1 - finish / e.duration))
+      leg.ankle.copy(e.from).sub(actor.position).applyQuaternion(local)
+      leg.ankle.lerp(delta.set(shoe[2] - x, 0.92 + shoe[1] - y, d - shoe[0]), u)
+      leg.ankle.y += e.lift * 4 * u * (1 - u)
+      leg.angles.set(shoe[3], -leg.sign * 0.12, 0)
+      shoeQ.copy(e.start).premultiply(local).slerp(rot.setFromEuler(leg.angles), u)
+      leg.angles.setFromQuaternion(shoeQ)
+      thighQ.copy(leg.thigh.quaternion)
+      kneeQ.copy(leg.knee.quaternion)
+      footQ.copy(leg.foot.quaternion)
+      solve(leg)
+      leg.thigh.quaternion.slerp(thighQ, 1 - w)
+      leg.knee.quaternion.slerp(kneeQ, 1 - w)
+      leg.foot.quaternion.slerp(footQ, 1 - w)
+    }
+  }
   function pose(p, time) {
-    transition.begin(p, time - lastTime, Math.hypot(actor.position.x - p.x, actor.position.z - p.z))
+    const distance = Math.hypot(actor.position.x - p.x, actor.position.z - p.z)
+    transition.begin(p, time - lastTime, distance)
     const soles = u.soles.value
     soles.set(100, 100, 100, 100)
     const y = standingHeight(p)
@@ -464,6 +520,10 @@ export function traveler(world, env, loaded, u) {
       soles.set(100, 100, 100, 100)
     }
     transition.apply()
+    const r = p.climb
+    if (r?.walkBlend && !r.cascade && r.age < arcDuration && (r.kind === 'mantle' || r.kind === 'wall'))
+      braceFeet(r, dt, distance)
+    else approach = null
   }
 
   function contacts(show) {
