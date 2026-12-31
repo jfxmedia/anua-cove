@@ -1,6 +1,7 @@
 // Original seamless-inset 2K atlas. Two live blade ages, a dry blade and a fibrous sheath.
 // Texture +V is the growth direction. Store the GL normal with green up.
 import sharp from 'sharp'
+import { sourceMap } from './leaf-materials.mjs'
 import { rng, smooth, clamp } from '../src/coast.js'
 const N = 2048,
   stripe = N / 4
@@ -136,4 +137,4 @@ for (const [data, channels, suffix] of [
 ])
   await sharp(data, { raw: { width: N, height: N, channels } })
     .webp({ quality: 92, alphaQuality: 100 })
-    .toFile('public/assets/musa' + suffix + '.webp')
+    .toFile(sourceMap('musa' + suffix))

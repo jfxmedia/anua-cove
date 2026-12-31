@@ -1,3 +1,4 @@
+import { fieldDepthGLSL } from './view-distance.js'
 import * as T from 'three'
 import { uniform } from './atmosphere.js'
 import { radianceGLSL } from './radiance.js'
@@ -54,14 +55,14 @@ void main(){
 // Optional camera reprojection at display resolution. Store logarithmic
 // scene distance in alpha. The opaque depth buffer does not track moving
 // water or blades, so limit history to matching, locally plausible colors.
-export const resolveHistory = `
+export const resolveHistory = fieldDepthGLSL + `
 uniform sampler2D source,depth,history;
 uniform vec2 texelStep,clip;
 uniform mat4 reprojection;
 uniform float blend;
 varying vec2 coord;
 float distanceCode(float d){
- return log2(1.+clip.x*clip.y/(clip.y+clamp(d,0.,1.)*(clip.x-clip.y)))/9.;
+ return fieldDepth(clip.x*clip.y/(clip.y+clamp(d,0.,1.)*(clip.x-clip.y)));
 }
 void main(){
  vec3 c=texture2D(source,coord).rgb;

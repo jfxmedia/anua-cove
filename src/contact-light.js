@@ -136,7 +136,7 @@ float stabilize(float now,vec2 uv,vec3 p){
  float speed=length(here-uv);
  float confidence=retention*(1.-smoothstep(.003,.048,speed));
  vec4 past=texture2D(lastField,here);
- float err=abs(past.b-.11*log2(1.+q.w));
+ float err=abs(past.b-fieldDepth(q.w));
  confidence*=1.-smoothstep(.0021,.0059,err);
  if(confidence<=0.)return now;
  float delta=past.r-now;

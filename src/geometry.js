@@ -292,6 +292,7 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
       mesh.name = id
       if (m.defines.RUNOFF) mesh.userData.surveyedWater = true
       if (range) mesh.userData.foliageRange = range
+      if (geo.userData.distant) Object.assign(mesh.userData, geo.userData.distant)
       if (cast) mesh.layers.enable(1)
       if (reflect) mesh.layers.enable(2)
       scene.add(mesh)

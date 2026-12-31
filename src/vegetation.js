@@ -1,3 +1,5 @@
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { distantForest, westernReach } from './distant-forest.js'
 import { creekPlants } from './creek-banks.js'
 import { bankSite } from './creek-site.js'
 import { plantSize } from './fronds.js'
@@ -16,12 +18,42 @@ import { onTree } from './lianas.js'
 import { setback, inlandShift, coveSurvey, land, trail, rng } from './coast.js'
 import { geometry } from './geometry.js'
 const { PI, sin, cos, abs } = Math
+// Submit the western palms as one tiled skin and one tiled canopy.
+// Keep the original small trunk cells for exact waterline contacts and
+// the original vertex order for frond perches and attached epiphytes.
+export function batchPalms(world, env) {
+  const groups = new Map()
+  for (const mesh of world.children) {
+    const flags = mesh.material?.defines
+    if (!mesh.userData.foliageRange || !(flags?.COCONUT || flags?.FROND)) continue
+    if (!groups.has(mesh.material)) groups.set(mesh.material, [])
+    groups.get(mesh.material).push(mesh)
+  }
+  for (const [material, cells] of groups) {
+    if (cells.length < 2) continue
+    const g = mergeGeometries(cells.map(m => m.geometry))
+    const batch = env.add(g, material)
+    batch.name = cells[0].name
+    batch.userData.foliageRange = cells[0].userData.foliageRange
+    batch.userData.waterContact = false
+    for (const mesh of cells) {
+      if (material.defines.FROND) world.remove(mesh)
+      else {
+        // The section solver uses each cell's original span and indices.
+        mesh.layers.disableAll()
+        mesh.visible = mesh.frustumCulled = false
+      }
+    }
+  }
+}
+
 // Arch each blade along its rib and fold the two sides independently.
 // Geometry holds up when looking straight into a crown from below.
-export function palms(env, trees, rand, trunks, limbs) {
+export function palms(env, trees, rand, trunks, limbs, distant) {
   const { add, material, colliders, swash, compact } = env
-  const stem = material('bark', ['LOCAL_COLOR', 'DOUBLE', 'BARK', 'COCONUT'])
-  const leaf = material('frond', ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'FROND'])
+  const range = distant ? ['RANGE_FADE'] : []
+  const stem = material('bark', ['LOCAL_COLOR', 'DOUBLE', 'BARK', 'COCONUT', ...range])
+  const leaf = material('frond', ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'FROND', ...range])
   const chunks = new Map()
   for (const palm of trees) {
     const [x, z, H, lx, lz, R] = palm
@@ -38,6 +70,7 @@ export function palms(env, trees, rand, trunks, limbs) {
     const start = bark.P.length / 3
     if (z >= 14 && z < 57) trunks.push({ x, y: base, z, h: H, bark: bark.P, start, sides: m, rings: L })
     const drift = (rand() - 0.5) * 1.02
+    distant?.palm(x, base, z, H, lx, lz, R, drift, tone)
     const chest = Math.min(1, 1.57 / H)
     const curve = (t) => t * t * (2.32 - 1.32 * t)
     const lean = curve(chest)
@@ -106,13 +139,17 @@ export function palms(env, trees, rand, trunks, limbs) {
           (env.birdCanopy ??= []),
         )
       : undefined
+    env.stampCrown?.(x + lx, z + lz, base + H + R * 0.33, R)
     coconut(crown, x + lx, base + H, z + lz, R, near, compact, rand, trees === leePalms && H < 7.6, onFrond)
   }
   for (const [b, c] of chunks.values()) {
-    add(geometry(b.P, b.I, b.U, b.C), stem).name = 'Coconut trunks'
+    const shaft = add(geometry(b.P, b.I, b.U, b.C), stem)
+    shaft.name = 'Coconut trunks'
     const geo = geometry(c.P, c.I, c.U, c.C)
     geo.setAttribute('breeze', new Float32BufferAttribute(c.B, 1))
-    add(geo, leaf).name = 'Coconut crowns'
+    const fan = add(geo, leaf)
+    fan.name = 'Coconut crowns'
+    if (distant) shaft.userData.foliageRange = fan.userData.foliageRange = westernReach
   }
 }
 export function plant(env, trees) {
@@ -120,10 +157,11 @@ export function plant(env, trees) {
     rand = rng(778)
   const trunks = [],
     limbs = []
-  palms(env, trees, rand, trunks, limbs)
-  palms(env, leePalms, rng(7083), trunks, limbs)
-  const leaves = material('pachira', ['FOLIAGE', 'LOCAL_COLOR', 'COMPOUND', 'DOUBLE']),
-    wood = material('tree', ['DOUBLE', 'WOOD'])
+  const distant = distantForest(env)
+  palms(env, trees, rand, trunks, limbs, distant)
+  palms(env, leePalms, rng(7083), trunks, limbs, distant)
+  const leaves = material('pachira', ['FOLIAGE', 'LOCAL_COLOR', 'COMPOUND', 'DOUBLE', 'RANGE_FADE', 'TREE_ORIGIN']),
+    wood = material('tree', ['DOUBLE', 'WOOD', 'RANGE_FADE', 'TREE_ORIGIN'])
   const hosts = []
   function broadleaf(seedX, seedZ, s, near = false, yaw) {
     const [x, z] = bankSite(seedX, seedZ, 0.51 + 0.04 * s)
@@ -134,7 +172,10 @@ export function plant(env, trees) {
     const id = near ? '' : '-lo'
     if (s >= 5 && (z > 13 || abs(x) > 19)) hosts.push({ x, y, z, h: s, a, model: 'tree' + id })
     batch('tree' + id, wood, x, y, z, s, s, s, a, [0.66, 0.62, 0.57])
-    batch('leaves' + id, leaves, x, y, z, s, s, s, a, [tone * 0.87, tone, tone * 0.82])
+    const tint = [tone * 0.87, tone, tone * 0.82]
+    batch('leaves' + id, leaves, x, y, z, s, s, s, a, tint)
+    distant.western('leaves' + id, x, y, z, s, a, tint)
+    env.stampCrown?.(x, z, y + 1.06 * s, 0.42 * s)
     broadleafCanopy(env, id, x, y, z, s, a)
     // The scanned tree forks towards local -Z above the root flare.
     const lean = 0.042 * s,
@@ -244,5 +285,7 @@ export function plant(env, trees) {
   colliders.push(...limbs)
   bananas(env)
   creekPlants(env)
+  // The existing scenery flush still owns all of the near batches.
+  distant.finish(false)
   return { ...thicket(env, hosts), ...epiphytes(env, hosts, trunks), ...forestFloor(env, hosts) }
 }

@@ -17,7 +17,19 @@ const duneBeds = [
   [549, 129, 2.87],
   [557, 217, -2.32],
 ]
-export function dunes(env) {
+// Additional stands on the dry berms of the outer island. Bearings follow
+// the uphill normal of each shore. At exposed points only salt-pruned
+// shrubs root in the limestone pockets. Runners stay on the sand.
+export const outerBeds = [
+  [117, -10, 1.27], [181, -43, 1.73], [214, -75, 0.66], [284, -78, 1.9],
+  [363, -95, 0.87], [393, -136, 0.67], [456, -192, 1.47], [488, -175, 2.36],
+  [474, 252, -1.42], [418, 267, -1.99], [328, 230, -1.77], [266, 239, -1.16],
+  [170, 182, -1.06], [137, 171, -1.33], [89, 116, -0.85],
+  [526, -156, 2.95, 0.54], [566, -86, 2.5, 0.46], [615, -58, 2.46, 0.56],
+  [641, -16, -2.8, 0.42], [614, 54, 3.12, 0.53], [595, 82, -2.61, 0.49],
+  [583, 166, 2.7, 0.57], [588, 180, 2.9, 0.46], [540, 236, -2.3, 0.54],
+]
+export function dunes(env, distant, beds = duneBeds) {
   const positions = [],
     indices = [],
     uv = [],
@@ -61,7 +73,7 @@ export function dunes(env) {
         vertex(H, f, cosA ? 2 : 3, 0.17 + (0.26 * y) / v, 0.2 + 0.58 * E, m, 0.85 + 0.13 * E, 0)
       }
   }
-  for (const [f, u, w] of duneBeds) {
+  for (const [f, u, w, scale = 1] of beds) {
     let anchor = function (v, m) {
         const E = f + v * cosA - m * sinA,
           y = u + v * sinA + m * cosA
@@ -104,7 +116,7 @@ export function dunes(env) {
     const random = rng(48213 + f),
       cosA = Math.cos(w),
       sinA = Math.sin(w)
-    for (let v = 0; v < 3 + (f % 3); v++) {
+    for (let v = 0; scale === 1 && v < 3 + (f % 3); v++) {
       const m = v % 2 ? -1 : 1
       let E = anchor(0.12 + random() * 0.88, (random() - 0.5) * 4)
       E.y += 0.009
@@ -134,8 +146,13 @@ export function dunes(env) {
           ? anchor(3.6 + random(), random() * 2 - 1)
           : anchor(1.35 + random() * 0.86, (v ? 1 : -1) * (0.66 + random() * 0.7))
       E.y -= 0.048
-      const y = m ? 1.96 + random() * 1.1 : 0.64 + random() * 0.44,
+      const y = (m ? 1.96 + random() * 1.1 : 0.64 + random() * 0.44) * scale,
         b = random() * Math.PI * 2
+      env.habitatSite?.(m ? 'uvifera' : 'icaco', E.x, E.y, E.z, y)
+      if (y >= 1) {
+        const tint = m ? [0.77, 0.75, 0.5] : [0.53, 0.7, 0.56]
+        distant?.scrub(E.x, E.y, E.z, 1.26 * y, y, b, tint)
+      }
       for (let M = 0; M < (m ? 3 : 4); M++) {
         const H = b + M * 2.4,
           I = (0.12 + random() * 0.23) * y,
@@ -180,7 +197,7 @@ export function dunes(env) {
   c.setAttribute('hinge', new Float32BufferAttribute(hinge, 4))
   const l = env.material('blade', ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'BLADE', 'FLEX']),
     U = env.add(c, l, true, true)
-  U.name = 'Dune vines, cocoplum and seagrape'
+  U.name = beds === duneBeds ? 'Dune vines, cocoplum and seagrape' : 'Outer berm and limestone scrub'
   U.userData.foliageRange = 46
   U.userData.tileSize = 5
   return stats

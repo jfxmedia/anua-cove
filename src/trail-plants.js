@@ -1,6 +1,8 @@
 // The arrowleaf, split-leaf climber, heliconia and low sward share the same planted world.
 import { Float32BufferAttribute } from 'three'
-import { smooth, rng, land } from './coast.js'
+import { smooth, rng } from './coast.js'
+import { moistureAt } from './forest-climate.js'
+import { cliffX, exposure } from './headland.js'
 import { geometry } from './geometry.js'
 import { onTree } from './lianas.js'
 import { nearestTrail } from './mountain.js'
@@ -290,35 +292,46 @@ export function heliconia(variant) {
   model.userData.frondStarts = starts
   return model
 }
-export function understorySpecies(x, z, light, fallback) {
-  if (x < 195) return fallback
-  const patch = 0.5 + 0.26 * Math.sin(x * 0.37 - z * 0.51) + 0.24 * Math.cos(x * 0.63 + z * 0.17),
-    basin = (land(x + 2, z) + land(x - 2, z) + land(x, z + 2) + land(x, z - 2)) * 0.25 - land(x, z),
-    wet = smooth(-0.27, 0.32, basin)
-  return light > 0.09 && patch > 0.23
-    ? 'heliconia'
-    : patch + 0.33 * wet > 0.88
-      ? 'quequeste'
-      : fallback === 'fern'
-        ? 'fern'
-        : wet > 0.6 && patch > 0.31
-          ? 'quequeste'
-          : 'fern'
+// Salt, wind and poor footing shorten both resident and close growth.
+export function standVigor(x, z, height, slope) {
+  // The western grids are well beyond the longest headland spray reach.
+  const shelter = x < 408 ? 1 : smooth(3, 13 + 9 * exposure(z), cliffX(z) - x)
+  const soil = shelter * smooth(0.9, 3.2, height) * (1 - 0.71 * smooth(0.51, 1.42, slope))
+  return soil * (1 - 0.69 * smooth(94, 116, height))
 }
-export function monstera(env, hosts) {
+
+export function understorySpecies(x, z, light, fallback) {
+  // Keep the cove's scans. Transition in broken colonies across the
+  // foothills, without advancing the trail or growth random streams.
+  const inland = smooth(105, 195, x)
+  if (!inland) return fallback
+  const margin = 0.5 + 0.28 * Math.sin(x * 0.21 + z * 0.16) + 0.22 * Math.cos(z * 0.43 - x * 0.11)
+  if (inland < margin) return fallback
+  const patch = 0.5 + 0.26 * Math.sin(x * 0.37 - z * 0.51) + 0.24 * Math.cos(x * 0.63 + z * 0.17)
+  const wet = moistureAt(x, z)
+  if (wet > 0.37 && light > 0.09 && patch > 0.23) return 'heliconia'
+  const moistPatch = patch + 0.33 * wet > 0.88 || (fallback !== 'fern' && wet > 0.6 && patch > 0.31)
+  if (wet > 0.45 && moistPatch) return 'quequeste'
+  return 'fern'
+}
+
+export function monstera(env, hosts, woodland = false) {
   const random = rng(668810),
     material = env.material('monstera', ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'RANGE_FADE', 'COMPOUND']),
     vines = []
   for (const o of hosts) {
-    if (o.x < 195 || o.h < 11) continue
-    const A = nearestTrail(o.x, o.z).distance
-    if (
-      (A > 3.65 && o.h >= 14 && Math.sin(0.31 * o.x + 0.74 * o.z) > -0.76) ||
-      random() > 0.41 ||
-      A < 1.97 ||
-      A > 5.1
-    )
-      continue
+    // A separate population is selected for moisture and trunk height.
+    // Keep the original draw sequence for authored trail attachments.
+    if (!woodland) {
+      if (o.x < 195 || o.h < 11) continue
+      const A = nearestTrail(o.x, o.z)?.distance ?? Infinity
+      if (
+        (A > 3.65 && o.h >= 14 && Math.sin(0.31 * o.x + 0.74 * o.z) > -0.76) ||
+        random() > 0.41 ||
+        A < 1.97 ||
+        A > 5.1
+      ) continue
+    }
     const r = random() * 2 * Math.PI,
       a = 5 + Math.floor(6 * random()),
       Q = [onTree(o, 0.043, r, 1.04)]

@@ -5,7 +5,9 @@ import { Vector3 } from 'three'
 import { crestScale } from './ridge-trees.js'
 import { smooth, rng, originalForestSurvey, forestSurvey, land } from './coast.js'
 import { cliffX, exposure } from './headland.js'
-import { geometry } from './geometry.js'
+import { distantForest } from './distant-forest.js'
+import { forestHabitat, shrubSize } from './forest-habitat.js'
+import { floorSample } from './trail-floor.js'
 import { palms } from './vegetation.js'
 import { foliageBed } from './botany.js'
 import { trunk } from './collisions.js'
@@ -15,7 +17,7 @@ import { sedges, floorDetails } from './understory.js'
 import { plantSize } from './fronds.js'
 import { onTree } from './lianas.js'
 import { route, nearestTrail, originalNearestTrail } from './mountain.js'
-import { understoryPlant, understorySpecies, monstera } from './trail-plants.js'
+import { understoryPlant, understorySpecies, monstera, standVigor } from './trail-plants.js'
 import { figOrchard } from './figs.js'
 import { ramones } from './ramon.js'
 import { dunes } from './dunes.js'
@@ -99,20 +101,18 @@ export function easternForest(env, stampCrown) {
   const heightAt = (x, z, survey) => creekAt(x, z) ? land(x, z) : survey
   const { batch, material, colliders } = env,
     random = rng(70427),
-    wood = material('tree', ['DOUBLE', 'WOOD', 'RANGE_FADE']),
-    inlandWood = material('pachira-wood', ['DOUBLE', 'WOOD', 'RANGE_FADE']),
+    distant = distantForest(env),
+    wood = material('tree', ['DOUBLE', 'WOOD', 'RANGE_FADE', 'TREE_ORIGIN']),
+    inlandWood = material('pachira-wood', ['DOUBLE', 'WOOD', 'RANGE_FADE', 'TREE_ORIGIN']),
     ramonTrees = [],
     stations = route.filter((F, R) => R % 4 === 0)
   function byTrail(x, z) {
     return stations.some(([S, Y]) => (x - S) ** 2 + (z - Y) ** 2 < 8.5 ** 2)
   }
-  const canopy = material('pachira', ['FOLIAGE', 'LOCAL_COLOR', 'RANGE_FADE', 'COMPOUND', 'DOUBLE']),
+  const canopy = material('pachira', ['FOLIAGE', 'LOCAL_COLOR', 'RANGE_FADE', 'TREE_ORIGIN', 'COMPOUND', 'DOUBLE']),
     locations = [],
     hosts = [],
-    positions = [],
-    indices = [],
-    colors = [],
-    uv = [],
+    wildHosts = [],
     growth = rng(79251)
   function tree(x, baseY, z, site, yaw, light, mature, buttressed) {
     const { height, sx, sz, cast, value } = site,
@@ -121,7 +121,9 @@ export function easternForest(env, stampCrown) {
       variant = x > 105 ? Math.floor(3 * (0.5 + 0.499 * Math.sin(x * 7.31 + z * 3.62))) : 0
     if (buttressed) {
       const h = height * (mature ? 1.25 : 1.94)
-      colliders.push(trunk(x, z, 0, 0, 0.024 * h, land(x, z) + h, 'tree'))
+      const ground = land(x, z)
+      distant.ramon(x, ground, z, h, yaw, leafColor)
+      colliders.push(trunk(x, z, 0, 0, 0.024 * h, ground + h, 'tree'))
       ramonTrees.push({
         x,
         z,
@@ -149,8 +151,10 @@ export function easternForest(env, stampCrown) {
     )
     leafColor[0] *= cast
     leafColor[2] /= cast
+    const leaves = treeVariant(env.meshes, 'leaves', variant)
+    distant.tree(leaves, x, baseY, z, sx, height, sz, yaw, leafColor, mature)
     batch(
-      treeVariant(env.meshes, 'leaves', variant),
+      leaves,
       canopy,
       x,
       baseY,
@@ -212,37 +216,16 @@ export function easternForest(env, stampCrown) {
         Math.sin(0.31 * x + 0.74 * z) > -0.76 &&
         byTrail(x, z),
       host = tree(x, base, z, site, yaw, light, true, buttressed)
-    if (near && host) hosts.push(host)
+    if (host) (near ? hosts : wildHosts).push(host)
     if (host) env.canopy?.pachira(host, env.meshes[host.model], near)
     trees++
     const crownHeight = host ? height : 1.25 * height
     const radius = 0.42 * Math.max(host?.sx ?? height, host?.sz ?? height)
     stampCrown?.(x, z, base + 1.06 * crownHeight, radius)
     env.canopy?.crown(x, z, base + 1.06 * crownHeight, radius)
-    for (const [angle, width] of [
-      [yaw, host?.sx ?? height],
-      [yaw + Math.PI / 2, host?.sz ?? height],
-    ]) {
-      const offset = positions.length / 3
-      for (const [side, top] of [
-        [-1, -1],
-        [1, -1],
-        [-1, 1],
-        [1, 1],
-      ]) {
-        positions.push(
-          x + side * width * 0.42 * Math.cos(angle),
-          base + crownHeight * (0.74 + 0.32 * top),
-          z + side * width * 0.42 * Math.sin(angle),
-        )
-        uv.push(side, top)
-        colors.push(light * 0.78, light, light * 0.72)
-      }
-      indices.push(offset, offset + 1, offset + 2, offset + 2, offset + 1, offset + 3)
-    }
   }
   env.flush(66)
-  const shore = dunes(env),
+  const shore = dunes(env, distant),
     vines = monstera(env, hosts),
     detail = rng(9046)
   for (const [F, R] of locations) {
@@ -275,18 +258,18 @@ export function easternForest(env, stampCrown) {
     const altitude = forestSurvey(x, z)
     if (altitude < 1) return
     const [X, Z] = bankSite(x, z, 0.55)
-    const species = understorySpecies(x, z, sunlight(x, z), fallback)
-    batch(
-      ...plant(species, variant),
-      X,
-      heightAt(X, Z, altitude) - 0.09,
-      Z,
-      ...plantSize(species, x, z, J),
-      yaw,
-      color,
-      false,
-      false,
-    )
+    const soil = floorSample(env.floorPatches, X, Z)
+    const y = soil?.y ?? heightAt(X, Z, altitude)
+    const grade = soil ? Math.hypot(soil.slopeX, soil.slopeZ) : 0
+    const vigor = standVigor(X, Z, y, grade)
+    if (grade > 1.55 || vigor < 0.11) return
+    const species = understorySpecies(X, Z, sunlight(X, Z), fallback)
+    const [id, surface] = plant(species, variant)
+    const dimensions = plantSize(species, X, Z, J * (0.23 + 0.77 * vigor))
+    const [width, height] = shrubSize(env.meshes[id], dimensions)
+    const base = y - Math.min(0.09, height * 0.06)
+    if (height > 1) distant.shrub(X, base, Z, width, height, yaw, color)
+    batch(id, surface, X, base, Z, ...dimensions, yaw, color, false, false)
   }
   for (const [F, R] of locations) scatter(F + detail() * 4 - 2, R + detail() * 4 - 2, true)
   for (let F = 28; F < route.length; F++) {
@@ -294,15 +277,6 @@ export function easternForest(env, stampCrown) {
     for (let Y = 0; Y < 12; Y++) scatter(R + detail() * 24 - 12, S + detail() * 24 - 12)
   }
   env.flush(26, false)
-  const crowns = env.add(
-    geometry(positions, indices, uv, colors),
-    material('earth', ['CANOPY', 'DISTANT', 'RANGE_FADE', 'LOCAL_COLOR', 'DOUBLE']),
-    false,
-    true,
-  )
-  crowns.name = 'Distant rainforest crowns'
-  crowns.userData.minRange = 48
-  crowns.userData.tileSize = 14
   const limbs = []
   palms(
     env,
@@ -414,16 +388,21 @@ export function easternForest(env, stampCrown) {
     [],
     true,
   )
+  const figs = figOrchard(env, hosts)
+  const verge = thicket(env, hosts, shoots, vines)
+  const habitat = forestHabitat(env, wildHosts, hosts, distant)
+  distant.finish()
   return {
     ramones: ramonTrees.length,
     monstera: vines.length,
     shore,
     ...stats,
-    ...figOrchard(env, hosts),
+    ...figs,
     trees,
     scans,
     tufts: tufts.length,
-    ...thicket(env, hosts, shoots, vines),
+    ...verge,
+    habitat,
     ...airPlants,
   }
 }

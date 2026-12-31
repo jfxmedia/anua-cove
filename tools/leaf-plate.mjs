@@ -1,6 +1,7 @@
 // Albedo + opacity and tangent-space normal + light transmission
 // share identical coverage in the plant atlas generators.
 import sharp from 'sharp'
+import { sourceMap } from './leaf-materials.mjs'
 import { clamp } from '../src/coast.js'
 const { hypot, round } = Math
 export function plate(side) {
@@ -32,7 +33,7 @@ export function plate(side) {
     ]) {
       await sharp(Buffer.from(pixels), { raw: { width: side, height: side, channels: 4 } })
         .webp({ quality: 91, alphaQuality: 96, effort: 5 })
-        .toFile('public/assets/' + name + suffix + '.webp')
+        .toFile(sourceMap(name + suffix))
     }
   }
   return { ink, save }

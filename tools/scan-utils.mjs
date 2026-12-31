@@ -3,6 +3,7 @@
 import { readFileSync as read, writeFileSync as save, existsSync, mkdirSync } from 'node:fs'
 import { MeshoptSimplifier as opt } from 'meshoptimizer'
 import sharp from 'sharp'
+import { sourceMap } from './leaf-materials.mjs'
 export const src = process.argv[2] || 'originals',
   out = 'public/assets/'
 mkdirSync(out, { recursive: true })
@@ -13,7 +14,7 @@ export async function map(file, target, size = 1024, alpha = null, quality = 86)
     const a = await sharp(alpha).greyscale().resize(size).raw().toBuffer()
     t = t.joinChannel(a, { raw: { width: size, height: size, channels: 1 } })
   }
-  await t.webp({ quality, effort: 4, alphaQuality: 90 }).toFile(out + target + '.webp')
+  await t.webp({ quality, effort: 4, alphaQuality: 90 }).toFile(sourceMap(target))
 }
 export function mesh(folder, id, num, budget) {
   const d = JSON.parse(read(folder + '/model.gltf')),
