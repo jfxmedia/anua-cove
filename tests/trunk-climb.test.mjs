@@ -558,3 +558,147 @@ test('pushing from the crown drops onto a rock or into deep water without anothe
     else assert(p.support === rock && standingHeight(p) === rock.top && p.landingSpeed > 4)
   }
 })
+
+test('releasing a hanging palm into deep water preserves the whole skinned pose through flotation', () => {
+  for (const o of [env.colliders[0], env.colliders[1]]) {
+    for (const hz of [30, 60, 144]) {
+      for (const release of ['now', 'swing', 'settled']) {
+        const p = approach(o, o === env.colliders[1] ? Math.PI : 0)
+        const rig = traveler(new T.Scene(), { material: () => new T.MeshBasicMaterial() },
+          { traveler: model }, { soles: { value: new T.Vector4() } })
+        const joints = ['Hips', 'Head', 'HandL', 'HandR', 'KneeL', 'KneeR', 'FootL', 'FootR', 'ToeL', 'ToeR']
+        let t = 0, impacts = 0
+        const frame = input => {
+          p.move(input, 1 / hz, t += 1 / hz)
+          rig.contactPose(p, t)
+          rig.update(p, t, true)
+          return joints.map(n => rig.actor.getObjectByName(n).getWorldPosition(new T.Vector3()))
+        }
+        let previous = frame(idle)
+        assert(p.jump(t))
+        for (let i = 0; i < hz * (release === 'settled' ? 2.1 : 5.4); i++)
+          previous = frame({ forward: 1, side: 0.3, fast: true })
+        assert(p.jump(t))
+        const duration = p.climb.hang.duration
+        const wait = release === 'now' ? 0 : release === 'swing' ? duration * 0.5 + 0.03 : duration + 0.64
+        for (let i = 0; i < hz * wait; i++) previous = frame(idle)
+        // Exercise a fixed deep pool below this release point rather
+        // than depending on the tide at any particular palm location.
+        const level = land(p.x, p.z) + 1.8
+        p.surface = () => level
+        p.impact = () => impacts++
+        assert(p.jump(t) && !p.jump(t))
+        let floated = false
+        for (let i = 0; i < hz * 2.5; i++) {
+          const row = frame(idle)
+          assert(!p.climb)
+          floated ||= p.swimming
+          assert(row[0].distanceTo(previous[0]) * hz < 7, 'pelvis popped on pool entry: ' + hz)
+          for (let j = 1; j < row.length; j++)
+            assert(row[j].distanceTo(previous[j]) * hz < 17, joints[j] + ' snapped on pool entry: ' + hz)
+          previous = row
+        }
+        assert(floated && p.swimming && !p.airborne && impacts >= 1 && impacts <= 2)
+        rig.dispose()
+      }
+    }
+  }
+})
+
+
+function steepPalm() {
+  const selected = [
+    ...trees.slice().sort((a,b) => b[2]-a[2]).slice(0,4),
+    ...trees.slice().sort((a,b) => Math.hypot(b[3],b[4])/b[2]-Math.hypot(a[3],a[4])/a[2]).slice(0,4),
+  ]
+  const fixture = { colliders: [], material() {}, add() { return {} }, swash: { brush() {} } }
+  palms(fixture, selected, rng(778), [], sections)
+  return fixture.colliders.at(-1)
+}
+
+test('a high-side instant palm release slides clear without a kick or a stuck landing', () => {
+  const o = steepPalm()
+  const names = ['Hips', 'Chest', 'Head', 'KneeL', 'KneeR', 'FootL', 'FootR', 'HandL', 'HandR']
+  for (const hz of [30, 60, 144]) {
+    for (const delay of [0, 0.03]) {
+      for (const mode of ['sand', 'rock', 'water']) {
+        const p = approach(o, Math.PI)
+        const rig = traveler(new T.Scene(), { material: () => new T.MeshBasicMaterial() },
+          { traveler: model }, { soles: { value: new T.Vector4() } })
+        const point = n => rig.actor.getObjectByName(n).getWorldPosition(new T.Vector3())
+        let t = 0, impacts = 0
+        const frame = input => {
+          p.move(input, 1 / hz, t += 1 / hz)
+          rig.contactPose(p, t)
+          rig.update(p, t, true)
+          return names.map(point)
+        }
+        let last = frame(idle)
+        assert(p.jump(t))
+        for (let i = 0; i < 5.4 * hz; i++)
+          last = frame({ forward: 1, side: 0.3, fast: true })
+        assert(p.jump(t) && p.climb.hang.duration > 1)
+        for (let i = 0; i < hz * delay; i++) last = frame(idle)
+        const x = p.x, z = p.z
+        if (mode === 'rock') {
+          const y = Math.min(land(x,z)+0.36, standingHeight(p)-0.2)
+          const rock = trunk(x,z,0.16,0.22,0.75,y+0.3,'rock')
+          rock.bottom = y-0.5
+          rock.shape = { height: (u,v) => Math.hypot(u-x,v-z)<0.75 ? y + 0.18*(u-x)/0.75 : -Infinity }
+          p.colliders = [...p.colliders,rock]
+          indexObstacles(p.colliders)
+        } else if (mode === 'water') {
+          const level = land(x,z)+1.8
+          p.surface = () => level
+          p.impact = () => impacts++
+        }
+        assert(p.jump(t) && !p.jump(t) && p.airborne && p.hangSlide)
+        assert.equal(p.x,x)
+        assert.equal(p.z,z)
+        assert.equal(p.launchSpeed,0)
+        assert.equal(p.vy,0)
+        let near = Infinity
+        for (let i = 0; i < hz * 2.8; i++) {
+          const row = frame(idle)
+          assert(!p.climb && !p.kickStem)
+          assert(Math.hypot(p.x-x,p.z-z) < 0.48, 'release should not turn into a leap')
+          for (let j = 0; j < row.length; j++) {
+            const q = row[j]
+            if (j < 3 && q.y >= o.stem.bottom && q.y <= o.stem.top) {
+              const bark = trunkAt(o.stem, q.y)
+              near = Math.min(near, Math.hypot(q.x-bark.x,q.z-bark.z)-bark.r)
+            }
+            assert(q.distanceTo(last[j])*hz < (j < 3 ? 8 : 14), names[j]+' snapped')
+          }
+          last = row
+        }
+        assert(near > 0.07, 'body crossed lower bark during release')
+        assert(!p.airborne && !p.hangSlide && p.swimming === (mode === 'water'))
+        assert.equal(impacts, mode === 'water' ? 1 : 0)
+        // Restoring the ordinary broad collision envelope must not trap
+        // the player against it after a valid, measured release.
+        const bark = trunkAt(o.stem,p.y-0.8)
+        const fromX = p.x, fromZ = p.z
+        p.yaw = Math.atan2(bark.x-p.x,bark.z-p.z)
+        for (let i = 0; i < hz*0.65; i++) frame(up)
+        assert(Math.hypot(p.x-fromX,p.z-fromZ) > (mode==='water' ? 0.25 : 0.6), 'could not move away from landing')
+        assert(!p.climb)
+        rig.dispose()
+      }
+    }
+  }
+})
+
+
+test('steering on a high-side drop restores the ordinary airborne collider immediately', () => {
+  const p = approach(steepPalm(), Math.PI)
+  let t = 0
+  assert(p.jump(t))
+  for (let i = 0; i < 324; i++) p.move({ forward: 1, side: 0.3, fast: true }, 1/60, t += 1/60)
+  assert(p.jump(t) && p.jump(t) && p.hangSlide)
+  p.move({ forward: 0, side: 1 }, 1/60, t += 1/60)
+  assert(!p.hangSlide && p.airborne && !p.climb && !p.kickStem && p.launchSpeed === 0)
+  assert(!p.jump(t))
+  p.reset()
+  assert(!p.hangSlide && !p.airborne && !p.climb)
+})

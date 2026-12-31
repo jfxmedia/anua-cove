@@ -355,6 +355,33 @@ function dismount(p, r) {
   return true
 }
 
+// In the rare high-side drop nearly along a steep stem's centreline,
+// the broad walking ellipse can drive the falling pelvis through the
+// lower bark. Choose a short glancing slide off that line, rather than
+// delaying release or launching sideways. Both samples are from the
+// measured trunk, not its decorative canopy or oversized footprint.
+function releaseSlide(p, r) {
+  const high = trunkAt(r.stem, r.pelvis.y)
+  const low = trunkAt(r.stem, r.pelvis.y - 1.2)
+  const dx = high.x - low.x, dz = high.z - low.z
+  const span = hypot(dx, dz)
+  if (span < 0.4) return null
+  const rx = p.x - high.x, rz = p.z - high.z
+  const along = (rx * dx + rz * dz) / span
+  const cross = (rx * dz - rz * dx) / span
+  if (along >= 0 || along < -span || Math.abs(cross) > high.r * 0.65) return null
+  const side = Math.sign(cross) || Math.sign(r.hang.turn) || 1
+  // Keep part of the correction directed away from the lower rings
+  // so the dropping feet do not sweep through as the pelvis turns.
+  const scale = span * hypot(1, 0.6)
+  const x = (side * dz + 0.6 * dx) / scale
+  const z = (-side * dx + 0.6 * dz) / scale
+  const remaining = Math.max(0, 0.34 - Math.abs(cross))
+  const end = new Vector3(p.x + x * remaining, r.pelvis.y, p.z + z * remaining)
+  if (!remaining || !clear(p, r.stem, end, r.pelvis.y - 0.92, 0.255)) return null
+  return { stem: r.stem, x, z, remaining }
+}
+
 // Jump changes the support, not the climb height. Rotate around the same
 // ring toward its low side using the ordinary alternating grips. A vertical
 // trunk has no underside, so keep the side chosen with the stick.
@@ -397,6 +424,8 @@ export function treeJump(p) {
   // Reacquire the actual stone or terrain under the current body and let
   // the usual gravity, impact and buoyancy paths take over without a hop.
   const sole = standingHeight(p)
+  p.hangRelease = true
+  p.hangSlide = releaseSlide(p, r)
   p.climb = p.support = p.departed = null
   p.airborne = true
   p.treeClearance = 0.36

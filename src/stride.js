@@ -80,7 +80,8 @@ export function strides(world, legs) {
     lastRockLanding,
     lastReset,
     wasSwimming = false,
-    wasFlying = false
+    wasFlying = false,
+    droppedFromHang = false
   const path = [0, 0, 0]
   const pivot = new T.Vector3(),
     orient = new T.Quaternion()
@@ -120,9 +121,16 @@ export function strides(world, legs) {
       p.climb === lastClimb && rockLanding === lastRockLanding &&
       p.airborne === wasFlying && p.swimming === wasSwimming
     const dt = time - lastTime
+    // A water landing has no planted-ground event to replace the
+    // elevated anchor from the tree. Reset that hidden stance once,
+    // while swimPose independently blends the real entry height.
+    if (lastClimb?.hang && !p.climb) droppedFromHang = true
+    const hangSplash = droppedFromHang && p.swimming && !wasSwimming
+    if (p.climb || (!p.swimming && !p.airborne)) droppedFromHang = false
     // Keep the last grounded pose through the handoff to flotation.
     // Once fully buoyant, refresh hidden contacts for the return.
     const reset =
+      hangSplash ||
       dt < 0 ||
       dt > 0.24 ||
       hypot(lastX - p.x, lastZ - p.z) > 0.76 ||

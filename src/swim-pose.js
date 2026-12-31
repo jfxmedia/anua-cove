@@ -131,7 +131,10 @@ export function swimmer(actor, joints, limbs, root, clips) {
       pivot.applyQuaternion(actor.quaternion).add(actor.position)
       const clearance = p.surface(pivot.x, pivot.z, time) + 0.033 - pivot.y
       const k = clamp((clearance + 0.02) / 0.04)
-      actor.position.y += (clearance > 0.02 ? clearance : 0.02 * k * k) * breathe
+      // Gradually introduce freeboard as the suspended pose becomes
+      // a swimmer. Correcting it at full strength on frame one pops
+      // the hips and all the limbs above their actual water entry.
+      actor.position.y += (clearance > 0.02 ? clearance : 0.02 * k * k) * breathe * (p.hangRelease ? weight : 1)
     }
 
     // Cruise uses only the Blender limb tracks. Keep the analytic solve for

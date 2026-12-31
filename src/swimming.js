@@ -15,6 +15,7 @@ export function resetSwimming(p) {
     swimTilt: 0,
     surge: 0,
     entryLift: 0,
+    hangRelease: false,
     dwell: 0,
     diveAge: 0,
     diveDepth: 0,
@@ -53,6 +54,11 @@ export function flotation(p, dt, time, level) {
     // Keep the hips at the airborne height until buoyancy takes the
     // load. Clearing lift here used to pop a leaper down to the bed.
     p.entryLift = p.lift
+    // On a low branch the eyes can already be at or below the water
+    // line. Let that submerged head rise under buoyancy, not the
+    // dry-eye constraint intended for settled surface swimming.
+    if (p.hangRelease && p.y < level + 0.092)
+      p.submersion = Math.max(0.0001, smooth(-0.11, 0.38, level - p.y))
     const entry = p.airborne ? smooth(1.2, 5.5, -p.vy) : 0
     p.swimming = true
     p.airborne = false
@@ -61,6 +67,7 @@ export function flotation(p, dt, time, level) {
     p.impact(p.x, p.z, time, 0.58 + 0.42 * entry)
   } else if (p.swimming && p.depth < 1.05) {
     p.swimming = p.diving = false
+    p.hangRelease = false
     p.entryLift = 0
     p.vy = 0
     p.landedAgo = 1
@@ -74,6 +81,7 @@ export function flotation(p, dt, time, level) {
   p.surge += (brace - p.surge) * (1 - exp(-dt * (brace > p.surge ? 12 : 4)))
   if (!p.swimming) p.submersion = max(0, p.submersion - 4 * dt)
   p.swimBlend += ((p.swimming ? 1 : 0) - p.swimBlend) * (1 - exp(-dt * 6.2))
+  if (p.swimming && p.swimBlend > 0.98) p.hangRelease = false
   if (p.swimBlend < 0.0001) {
     p.entryLift = 0
     p.swimBlend = p.swimTilt = p.effort = p.strokeRate = 0
