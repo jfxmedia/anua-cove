@@ -8,6 +8,7 @@ import { covePose } from './cove-start.mjs'
 import { trailStart } from '../src/mountain.js'
 import { cliffStart, pocketStart, summit } from '../src/headland.js'
 import { checkSpringFluid } from './check-spring-fluid.mjs'
+import { checkTerrainShadows } from './terrain-shadow-check.mjs'
 import { checkBreakers } from './breaker-check.mjs'
 import { checkRefraction } from './refraction-check.mjs'
 import { checkAdaptiveWater } from './adaptive-water-check.mjs'
@@ -1015,6 +1016,7 @@ try {
   assert.match(await page.locator('#internal').textContent(), /67%.*Temporal reconstruction/)
   assert.deepEqual(errors, [])
   console.log('Waterfall climb, return and temporal reconstruction passed', ascent.hits.join(' '))
+  await checkTerrainShadows(page)
   const headland = await page.evaluate(async ([top, coast, beach]) => {
     const { player, renderer, view } = anua
     view.reset()

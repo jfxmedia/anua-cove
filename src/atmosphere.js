@@ -3,6 +3,7 @@ import { planktonVisibility } from './bioluminescence.js'
 import * as T from 'three'
 import { radianceGLSL } from './radiance.js'
 import { smooth } from './coast.js'
+import { fixedBias, movingBias } from './shadows.js'
 import { forestWeather } from './forest-weather.js'
 import { wrapHour, isNight } from './day.js'
 import { data, shape } from './twilight-data.js'
@@ -311,8 +312,9 @@ float visibility(vec3 p,vec3 n,float outside){
  float edge=max(abs(sp.x-.5),abs(sp.y-.5));
  if(edge>=.45||sp.z>1.)return outside;
  vec3 rockP=(fixedVP*receiver).xyz*.5+.5;
- sp.z-=.00016;
- rockP.z-=.00016;
+ // Each depth offset represents the same distance along the light ray.
+ sp.z-=${movingBias};
+ rockP.z-=${fixedBias};
  #ifdef FOLIAGE
   // Both maps cost four filtered reads here. Under the canopy the moving
   // map more often reaches zero, which already fixes the minimum. Keep

@@ -50,12 +50,15 @@ test('zipper strip preserves each original edge knot and exact sampled floor', (
 
 test('home and cliff strips match the survey grids at either LOD, including normals', () => {
   const meshes=[]
-  const env={compact:false, material:(name,flags)=>({name,flags}), add:(geometry,material)=>{
-    const mesh={geometry,material,userData:{}}
+  const env={compact:false, material:(name,flags)=>({name,flags}), add:(geometry,material,cast=true,reflect=true)=>{
+    const mesh={geometry,material,cast,reflect,userData:{}}
     meshes.push(mesh)
     return mesh
   }}
   terrain(env)
+  const blockers=meshes.filter(m=>m.material.flags.some(f=>f==='GROUND'||f==='HEADLAND'))
+  assert.equal(blockers.length,env.floorPatches.length+5)
+  for(const m of blockers)assert(m.cast&&m.reflect,m.name)
   const home=meshes.find(m=>m.name==='Forest floor, sand fan and seabed'),
     foothill=meshes.find(m=>m.name==='Western foothills'),
     south=meshes.filter(m=>m.name==='Southern escarpment'),

@@ -9,7 +9,7 @@ import * as T from 'three'
 import { first, uniform } from './atmosphere.js'
 import { groundHelpers, groundShader } from './ground-shader.js'
 import { wavesGLSL } from './surf.js'
-import { leafWeather, leafWeatherGLSL, leafWaterGLSL } from './leaf-weather.js'
+import { leafWeather, leafWeatherGLSL, leafFacesGLSL, leafWaterGLSL } from './leaf-weather.js'
 import { windGLSL } from './leaf-wind.js'
 import { surfaceMotionGLSL, leafMotionGLSL } from './surface-motion.js'
 import { hingeGLSL } from './brush.js'
@@ -1020,6 +1020,7 @@ ${groundShader}
     base*=mix(vec3(1.045,.985,.924),vec3(.956,1.024,.99),sat(tissue-.15));
     base*=1.-.074*wet;
    #endif
+   ${leafFacesGLSL}
    #ifdef RIDGE_LEAF
     // Cecropia has a silvery felt of hairs beneath the blade. Keep the
     // contrast of its veins and the local colour of the individual tree.
@@ -1065,7 +1066,8 @@ ${groundShader}
     ao=.65+.32*fract(coord.y*2.);
     float runner=(1.-step(.5,coord.x))*step(.5,coord.y);
     base*=mix(vec3(1.),vec3(.67,.79,.89),dead)*mix(vec3(1.),vec3(.73,.8,.89),runner);
-    base*=.94+.115*texture2D(grit,pos.xz*1.68+pos.y*.14).r;
+    // Keep mottling on the blade through wind and contact.
+    base*=.94+.115*texture2D(grit,5.25*dropOffset).r;
     bead*=dew*(1.-dead);
     rough=mix(rough,.18,bead);
     spec=mix(spec,.026,bead);

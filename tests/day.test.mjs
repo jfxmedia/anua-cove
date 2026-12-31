@@ -95,7 +95,14 @@ test('one continuous solar arc, a moon opposite the sun, calm twilight handover 
 test('the sun and moving shadow matrix advance on every frame with a stable fixed-depth cache', () => {
   const { clock, u } = atmosphere(null)
   const maps = sunShadows(new T.Scene(), u, false)
-  const renderer = { render() {}, setRenderTarget() {} }
+  const fixed = new T.Matrix4(), moving = new T.Matrix4()
+  const renderer = {
+    setRenderTarget() {},
+    render(scene, camera) {
+      const matrix = camera.layers.isEnabled(1) ? fixed : moving
+      matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
+    },
+  }
   const vis = { prepare() {} }
   let prev, stamp
   for (let i = 0; i < 240; i++) {
@@ -105,7 +112,9 @@ test('the sun and moving shadow matrix advance on every frame with a stable fixe
     maps.render(renderer, h, vis)
     if (prev) assert(!u.lightVP.value.equals(prev))
     if (before === maps.passes.static) assert(u.fixedVP.value.equals(stamp))
-    else assert(u.fixedVP.value.equals(u.lightVP.value))
+    else if (stamp) assert(!u.fixedVP.value.equals(stamp))
+    assert(u.fixedVP.value.equals(fixed))
+    assert(u.lightVP.value.equals(moving))
     prev = u.lightVP.value.clone()
     stamp = u.fixedVP.value.clone()
   }
@@ -115,7 +124,8 @@ test('the sun and moving shadow matrix advance on every frame with a stable fixe
   clock(0)
   maps.render(renderer, 0, vis)
   assert.equal(maps.passes.static, before + 1)
-  assert(u.fixedVP.value.equals(u.lightVP.value))
+  assert(u.fixedVP.value.equals(fixed))
+  assert(u.lightVP.value.equals(moving))
   maps.dispose()
   u.twilightMap.value.dispose()
 })

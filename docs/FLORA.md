@@ -18,6 +18,12 @@ At `?start=spring&hour=6.4`, compare the low leaves around the creek with expose
 
 Run `node tools/leaf-water.mjs` to rebuild the repeating water texture. Red and green store the cap normal, blue stores thickness and alpha sets the wetting threshold. The layer follows the moving leaf and fades into the film with distance and pixel size. It leaves the underlying Megascans maps, opacity and shadow cutouts intact. Reachable ginger and taro tips also carry separate droplets that can fall and splash.
 
+## Branches and leaf surfaces
+
+The spreading and upright Pachira variants bend the wood first. Each leaf cluster turns as a unit around its original attachment so the bend preserves the vein spacing. Ramón boughs rise from the trunk and spread into a rounded crown, following the [silviculture guide, p. 144](https://www.fao.org/fileadmin/user_upload/training_material/docs/Guias%20silviculturales%20de%2023%20especies.pdf#page=144). A terminal cluster follows the last section of wood on its own branch.
+
+Look under a [mature resurrection fern](https://plants.ces.ncsu.edu/plants/pleopeltis-michauxiana/) for brown spore clusters. The shader estimates their position from amber markings in the existing texture. The [absorbent scales of air plants](https://plants.ces.ncsu.edu/plants/tillandsia/) inspired the silver dry finish and greener wet tissue. Emerging ferns, maidenhair and spikemoss have separate responses to moisture. The undersides of banana and heliconia blades have a pale waxy bloom. Green banana peels use an opaque strip of the existing sheath texture with darker flower ends.
+
 ## Original plant survey
 
 The field counts below are from the earlier full planted scene. Counts of meshes differ because the renderer shares geometry across instances and culls groups by cell.
