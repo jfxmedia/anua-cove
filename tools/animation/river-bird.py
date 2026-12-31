@@ -6,6 +6,9 @@ blender -b --factory-startup --offline-mode --disable-autoexec --python-exit-cod
   -P tools/animation/river-bird.py -- create "$studio/RiverBirds.blend"
 blender -b --offline-mode --disable-autoexec "$studio/RiverBirds.blend" --python-exit-code 1 \
   -P tools/animation/river-bird.py -- bake src/river-bird-action.js
+
+For a forest take, append "canopy" after each output path. Use a new
+Canopy.blend and bake it to src/canopy-bird-action.js.
 """
 import json
 from math import pi, radians
@@ -46,6 +49,35 @@ ACTIONS = {
 }
 
 
+# Smaller tanagers flex their wrists late on recovery. The trogon carries
+# a broader surface through a steadier, less folded return. Degrees per
+# joint, at the same 24 sample positions as the two creek birds.
+CANOPY = {
+    'tanager': {
+        0: (-13, 10, 58, 8, 17, -11),
+        3: (-15, 1, 46, 3, 4, 6),
+        7: (-8, -7, 5, 0, -2, 13),
+        11: (3, -6, -43, 1, 5, 9),
+        13: (14, 0, -54, 8, 15, -4),
+        16: (22, 17, -17, 19, 44, -39),
+        18: (14, 23, 16, 22, 50, -46),
+        21: (-3, 16, 50, 14, 38, -31),
+        24: (-13, 10, 58, 8, 17, -11),
+    },
+    'trogon': {
+        0: (-9, 8, 52, 7, 13, -9),
+        3: (-11, 1, 42, 3, 4, 1),
+        6: (-8, -5, 12, 1, 0, 9),
+        10: (2, -6, -36, 0, 2, 8),
+        12: (8, -1, -45, 3, 10, -1),
+        15: (16, 11, -25, 11, 25, -21),
+        18: (11, 18, 15, 14, 32, -29),
+        21: (-3, 14, 43, 12, 24, -20),
+        24: (-9, 8, 52, 7, 13, -9),
+    },
+}
+
+
 def joint(item, parent, prefix):
     mesh = None
     if 'vertices' in item:
@@ -66,7 +98,7 @@ def joint(item, parent, prefix):
 def create(path):
     if path.suffix != '.blend' or path.exists() or path.is_relative_to(Path.cwd()):
         raise ValueError('Use a new private .blend path outside this checkout')
-    birds = json.loads(subprocess.check_output(['node', 'tools/animation/river-bird-reference.mjs']))
+    birds = json.loads(subprocess.check_output(['node', 'tools/animation/river-bird-reference.mjs', *family]))
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
     scene.frame_start, scene.frame_end, scene.render.fps = 1, 24, 240
@@ -113,5 +145,9 @@ def bake(path):
     path.write_text(source)
 
 
-mode, output = sys.argv[sys.argv.index('--') + 1:]
+mode, output, *family = sys.argv[sys.argv.index('--') + 1:]
+if family == ['canopy']:
+    ACTIONS = CANOPY
+elif family:
+    raise ValueError('Expected canopy or no family')
 {'create': create, 'bake': bake}[mode](Path(output).resolve())

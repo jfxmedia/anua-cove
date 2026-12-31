@@ -1,0 +1,93 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { canopySites } from '../src/canopy-sites.js'
+import { indexObstacles, trunk } from '../src/collisions.js'
+import { land } from '../src/coast.js'
+import { figOrchard } from '../src/figs.js'
+import { ridgeTrees } from '../src/ridge-trees.js'
+
+// Sampled planted hosts of figs 245, 626 and 777. Rebuild their wood with
+// the actual generator so the foot check follows changes in branch shape.
+const hosts = [
+  { x: 251.08, y: 23.364, z: 107.646, h: 17.731, a: 4.362, sx: 16.117, sz: 14.186 },
+  { x: 532.001, y: 70.749, z: 49.717, h: 16.689, a: 1.25, sx: 18.070, sz: 15.368 },
+  { x: 613.641, y: 94.015, z: 80.090, h: 16.373, a: 3.160, sx: 17.805, sz: 14.302 },
+]
+const bark = new MeshBasicMaterial({ side: DoubleSide })
+function feet(site, wood) {
+  const { x, y, z, yaw, slope } = site
+  for (const d of [-0.014, 0.014]) {
+    const foot = new Vector3(x + d * Math.cos(yaw), y - d * slope + 0.012, z - d * Math.sin(yaw))
+    const ray = new Raycaster(foot, new Vector3(0, -1, 0), 0, 0.024)
+    assert(ray.intersectObject(wood).some(hit => Math.abs(hit.distance - 0.012) < 0.005), site.tree)
+  }
+}
+
+test('fig twig hops and trumpet tree landings put both feet on real wood', () => {
+  const colliders = [], canopy = canopySites(colliders), meshes = []
+  const env = {
+    colliders, canopy, meshes: {}, floorPatches: [], material() {}, batch() {}, flush() {},
+    add(g) {
+      const m = new Mesh(g, bark)
+      meshes.push(m)
+      return m
+    },
+  }
+  figOrchard(env, hosts)
+  ridgeTrees(env)
+  indexObstacles(colliders)
+  canopy.finish()
+  const wood = meshes.find(m => m.name === 'Strangler figs')
+  const pioneer = meshes.find(m => m.name.includes('trumpet tree'))
+  for (const species of ['tanager', 'trogon']) {
+    const sites = canopy[species]
+    assert(sites.every(p => p.species === species && canopy.clear(p.x, p.y, p.z)))
+    const a = sites.find(p => p.fig && sites.some(q => q !== p && p.twig === q.twig))
+    const b = sites.find(p => p !== a && p.twig === a.twig)
+    assert(a.twig && b.tree === a.tree)
+    assert(Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 0.36)
+    feet(a, wood)
+    feet(b, wood)
+    feet(sites.find(p => p.tree.startsWith('cecropia-')), pioneer)
+  }
+})
+
+test('a scaled and rotated Pachira grip is rejected when a later trunk blocks it', async () => {
+  const data = await readFile('public/assets/tree-lo.glb')
+  const glb = await new GLTFLoader().parseAsync(
+    data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength), '',
+  )
+  const g = glb.scene.children[0].geometry
+  const { x, y, z, h, sx, sz, a } = hosts[1]
+  const tree = new Mesh(g, bark)
+  tree.position.set(x, y, z)
+  tree.scale.set(sx, h, sz)
+  tree.rotation.y = a
+  tree.updateMatrixWorld()
+  const colliders = [], habitat = canopySites(colliders)
+  habitat.pachira(hosts[1], g, true)
+  const [site] = habitat.trogon
+  feet(site, tree)
+  colliders.push(trunk(site.x, site.z, 0, 0, 0.26, site.y + 1, 'tree'))
+  indexObstacles(colliders)
+  habitat.finish()
+  assert.equal(habitat.trogon.length, 0)
+})
+
+test('a dense crown screens a walker while solid obstacles block both sight and flight', () => {
+  const x = 250, z = 108, y = land(x, z) + 9
+  const a = { x: x - 4, y, z }, b = { x: x + 4, y, z }
+  const habitat = canopySites([])
+  assert(habitat.visible(a, b))
+  habitat.crown(x, z, y + 2.12, 4)
+  assert(!habitat.visible(a, b))
+  assert(habitat.clear(x, y, z))
+  assert(!habitat.clear(x, land(x, z), z))
+  const blocked = canopySites([trunk(x, z, 0, 0, 0.25, y + 2, 'tree')])
+  assert(!blocked.visible(a, b))
+  assert(!blocked.clear(x, y, z))
+  assert(blocked.clear(x, y + 3, z))
+})

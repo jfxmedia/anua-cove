@@ -32,7 +32,7 @@ export function birdBatches(world, rigs, body, wing, label, tones, bounds) {
     for (const { mesh, instances } of batches) {
       let count = 0
       for (const { part, id } of instances) {
-        if (!part.visible) continue
+        if (!part.visible || !rigs[id].root.visible) continue
         mesh.setMatrixAt(count, part.matrixWorld)
         mesh.instanceColor.setXYZ(count, part.userData.spread ?? 0, tones[id], birds[id].wet)
         count++
