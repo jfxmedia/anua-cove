@@ -7,8 +7,9 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { materialMaps } from './train-reconstruction.mjs'
 
-// Last reviewed batch (Stage 3, #265). Advance only after a coverage review.
-const reviewed = '8dc0fa4c09bef0bd861643ed2b856102d94401e2'
+// Last covered scene batch, including waterfall and bird changes through #304.
+// Remaining motion gaps are recorded in MOTION-INPUTS.md.
+const reviewed = 'dd55fdc9a24dbd26bb768d911c12a6a41074c925'
 
 const spatial = new Set([
   ...materialMaps.map(([name]) => 'public/assets/' + name),
@@ -18,6 +19,7 @@ const history = new Set([
   'gpu/reconstruction.js', 'gpu/reconstruction-filter.js', 'gpu/reconstruction-weights.js',
   'gpu/motion-inputs.js', 'src/surface-motion.js', 'src/resolution.js',
   'tools/history-shader.mjs', 'tools/collect-history.mjs', 'tools/train-history.mjs',
+  'tools/neural-history.mjs', 'tools/history-scores.mjs', 'tools/check-neural-history.mjs', 'tools/serve-neural.mjs',
 ])
 
 export function classify(files) {

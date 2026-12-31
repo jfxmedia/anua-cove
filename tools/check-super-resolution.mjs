@@ -48,6 +48,16 @@ try {
   assert.equal(new URL(page.url()).pathname, route)
   assert.match(await page.locator('#resolution').textContent(), /WebGPU/)
   page.setDefaultTimeout(30000)
+  if (process.env.HISTORY_MODEL) {
+    const { checkNeuralHistory } = await import('./check-neural-history.mjs')
+    await checkNeuralHistory(page)
+    assert.deepEqual(errors, [])
+  } else await checkModes(page)
+} finally {
+  await browser.close()
+}
+
+async function checkModes(page) {
   if (!pc) {
     const quick = page.locator('#quickResolution')
     const value = (id) => page.locator('#' + id).inputValue()
@@ -366,6 +376,4 @@ try {
     assert.deepEqual(errors, [])
     console.log('Saved Balanced loaded. Native, sharpness and tracking persisted.')
   }
-} finally {
-  await browser.close()
 }

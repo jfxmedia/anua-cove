@@ -174,11 +174,13 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
   // Keep edges of thin fronds only where the current pixel is predominantly
   // leaf. Reject overlap with any fluid, and do not project the background.
   let matchLeaf=ids==vec4u(5u);
-  let taps=vec4f(1.-frac.x,frac.x,1.-frac.x,frac.x)*vec4f(1.-frac.y,1.-frac.y,frac.y,frac.y);
-  let coverage=dot(select(vec4f(0.),taps,matchLeaf),vec4f(1.));
   let solid=all(ids==vec4u(tag));
-  let partial=advanced()&&tag==5u&&!solid&&coverage>.54&&
-              !any(ids==vec4u(4u))&&all(ids<=vec4u(5u));
+  var coverage=0.;
+  if(advanced()&&tag==5u&&!solid&&!any(ids==vec4u(4u))&&all(ids<=vec4u(5u))){
+    let taps=vec4f(1.-frac.x,frac.x,1.-frac.x,frac.x)*vec4f(1.-frac.y,1.-frac.y,frac.y,frac.y);
+    coverage=dot(select(vec4f(0.),taps,matchLeaf),vec4f(1.));
+  }
+  let partial=coverage>.54;
   let eligible=tag>0u&&tag!=4u&&(solid||partial);
   var depths=vec4f(1.);
   if(eligible){
@@ -209,11 +211,18 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
       if(tag==2u){old=f.oldHull*world;}else if(tag==3u){old=f.oldStone*world;}
       let deltaPx=drift(codes[center]>>8u,tag);
       moved=any(abs(deltaPx)>vec2f(.001));
+      // A fast partial leaf has no history contribution. Linear light still
+      // needs the compatibility test to select the same radiance round trip.
+      var leafTrust=1.;
+      if(partial){
+        let confidence=smoothstep(.54,.84,coverage);
+        leafTrust=mix(.08,.72,confidence)*(1.-smoothstep(.5,2.,length(deltaPx)));
+      }
       let prevUV=.5+.5*old.xy/max(old.w,1e-8)+uv-(s-f.jitter.xy)+deltaPx/r;
       // Color history is in unjittered output coordinates. Depth history is
       // in the previous jittered input raster. Test depth before reading color.
       let prevMetaUV=prevUV+f.jitter.zw;
-      if(old.w>0.&&abs(old.z)<=old.w&&inside(prevUV)&&inside(prevMetaUV)) {
+      if((leafTrust>0.||linearLight())&&old.w>0.&&abs(old.z)<=old.w&&inside(prevUV)&&inside(prevMetaUV)) {
         let m=textureLoad(pastMeta,vec2i(prevMetaUV*r),0).x;
         let tolerance=select(max(.018,.006*old.w),max(.026,.012*old.w),tag>=5u);
         if((m&15u)==tag&&abs(decodedZ(m)-old.w)<=tolerance) {
@@ -233,31 +242,24 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
             if(tag>=5u){
               weight*=select(.78,.55,tag>=6u)*(1.-smoothstep(.012,.065,change));
             }
-            // Limit the reprojected color to the local range and variance.
-            // At half scale a single bright texel may span four output pixels.
-            let lo=min(min(c00.rgb,c10.rgb),min(c01.rgb,c11.rgb));
             let hi=max(max(c00.rgb,c10.rgb),max(c01.rgb,c11.rgb));
-            let mean=.25*(c00.rgb+c10.rgb+c01.rgb+c11.rgb);
-            let square=.25*(c00.rgb*c00.rgb+c10.rgb*c10.rgb+c01.rgb*c01.rgb+c11.rgb*c11.rgb);
-            let radius=1.35*sqrt(max(vec3f(0.),square-mean*mean))+.002;
-            if(advanced()){
+            if(advanced()&&weight>0.){
               // Disocclusions often span just one display pixel. Fade near
               // the depth limit and reject footprints straddling old edges.
               weight*=1.-smoothstep(.35,1.,abs(decodedZ(m)-old.w)/tolerance);
               let metaPos=prevMetaUV*r-.5;
-              let loc=vec2i(floor(metaPos));
-              let opposite=clamp(loc+vec2i(1)-vec2i(fract(metaPos)>=vec2f(.5)),vec2i(0),edge);
-              let other=textureLoad(pastMeta,opposite,0).x;
-              if((other&15u)!=tag||abs(decodedZ(other)-old.w)>tolerance){
-                let boundary=abs(fract(metaPos)-.5);
-                weight*=smoothstep(.04,.42,max(boundary.x,boundary.y));
+              let boundary=abs(fract(metaPos)-.5);
+              let extent=max(boundary.x,boundary.y);
+              // Beyond the fade the opposite tap would multiply by one.
+              if(extent<.42&&weight>0.){
+                let loc=vec2i(floor(metaPos));
+                let opposite=clamp(loc+vec2i(1)-vec2i(fract(metaPos)>=vec2f(.5)),vec2i(0),edge);
+                let other=textureLoad(pastMeta,opposite,0).x;
+                if((other&15u)!=tag||abs(decodedZ(other)-old.w)>tolerance){
+                  weight*=smoothstep(.04,.42,extent);
+                }
               }
-              if(partial){
-                // A thin leaf and the background can move independently.
-                // Fade continuously at the coverage limit and on fast bends.
-                let confidence=smoothstep(.54,.84,coverage);
-                weight*=mix(.08,.72,confidence)*(1.-smoothstep(.5,2.,length(deltaPx)));
-              }
+              if(partial){weight*=leafTrust;}
               if(tag==8u){
                 // Foam can stretch or break even while the water under it
                 // moves smoothly. Reject brightening, fast drift and turns.
@@ -270,16 +272,25 @@ fn main(@builtin(global_invocation_id) gid:vec3u) {
                 weight*=1.-smoothstep(.83,.975,peak)*smoothstep(.004,.03,change);
               }
             }
-            var limited=clamp(past,max(lo,mean-radius),min(hi,mean+radius));
-            if(partial){
-              // Never borrow a bright sky or dark background across a frond.
-              let limit=mix(.009,.038,coverage);
-              limited=clamp(limited,c-limit,c+limit);
+            if(weight>0.){
+              // Limit accepted history to the local range and variance.
+              let lo=min(min(c00.rgb,c10.rgb),min(c01.rgb,c11.rgb));
+              let mean=.25*(c00.rgb+c10.rgb+c01.rgb+c11.rgb);
+              let square=.25*(c00.rgb*c00.rgb+c10.rgb*c10.rgb+c01.rgb*c01.rgb+c11.rgb*c11.rgb);
+              let radius=1.35*sqrt(max(vec3f(0.),square-mean*mean))+.002;
+              var limited=clamp(past,max(lo,mean-radius),min(hi,mean+radius));
+              if(partial){
+                // Never borrow a bright sky or dark background across a frond.
+                let limit=mix(.009,.038,coverage);
+                limited=clamp(limited,c-limit,c+limit);
+              }
+              // Offline training tap
+              if(linearLight()){c=encode(mix(light(c),light(limited),weight));}
+              else {c=mix(c,limited,weight);}
+              reused=weight>0.;
+            }else if(linearLight()){
+              c=encode(light(c));
             }
-            // Offline training tap
-            if(linearLight()){c=encode(mix(light(c),light(limited),weight));}
-            else {c=mix(c,limited,weight);}
-            reused=weight>0.;
           }
         }
       }
