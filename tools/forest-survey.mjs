@@ -98,7 +98,7 @@ for (const [index, mesh] of world.children.entries()) {
   for (let i = 0; i < h.count; i++) {
     const x = h.getX(i), z = h.getZ(i)
     if (i && x === h.getX(i - 1) && z === h.getZ(i - 1)) continue
-    if (h.getY(i) < land(x, z) + 0.5) record('understory', x, z)
+    if (name === 'Understory palms' || h.getY(i) < land(x, z) + 0.5) record('understory', x, z)
   }
 }
 

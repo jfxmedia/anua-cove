@@ -2,16 +2,16 @@ import test from 'node:test'
 import sharp from 'sharp'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
-import { RGBA_ASTC_4x4_Format, RGBA_BPTC_Format, RGB_ETC2_Format } from 'three'
+import { RGBA_ASTC_4x4_Format, RGBA_ASTC_8x8_Format, RGBA_BPTC_Format, RGB_ETC2_Format } from 'three'
 import { scenerySource, compressedScenery } from '../gpu/scenery-textures.js'
-import { foliageMaps } from '../src/scenery-maps.js'
+import { foliageMaps, foliageBlock } from '../src/scenery-maps.js'
 
 const astc = new Set(['texture-compression-astc'])
 const etc = new Set(['texture-compression-etc2'])
 const bc = new Set(['texture-compression-bc'])
 test('only validated foliage albedo uses native ASTC; normal and physics maps remain exact', () => {
   for (const id of foliageMaps) {
-    assert.deepEqual(scenerySource(id, astc, true), {file:id+'-astc.ktx2',formats:[RGBA_ASTC_4x4_Format]})
+    assert.deepEqual(scenerySource(id, astc, true), {file:id+'-astc.ktx2',formats:[foliageBlock(id) === 8 ? RGBA_ASTC_8x8_Format : RGBA_ASTC_4x4_Format]})
     assert.equal(scenerySource(id, astc, false), undefined)
     assert.equal(scenerySource(id, bc, true), undefined)
     assert.equal(scenerySource(id+'-n', astc, true), undefined)
@@ -33,7 +33,8 @@ test('native ASTC files match the full-resolution WebP and its complete linear m
     assert.equal(height, width)
     const levels = Math.log2(width) + 1
     const f = await readFile('public/assets/' + id + '-astc.ktx2')
-    assert.equal(f.readUInt32LE(12), 157) // VK_FORMAT_ASTC_4x4_UNORM_BLOCK
+    const edge = foliageBlock(id)
+    assert.equal(f.readUInt32LE(12), edge === 8 ? 171 : 157)
     assert.equal(f.readUInt32LE(20), width)
     assert.equal(f.readUInt32LE(24), height)
     assert.equal(f.readUInt32LE(40), levels)
@@ -41,7 +42,7 @@ test('native ASTC files match the full-resolution WebP and its complete linear m
     for (let mip = 0; mip < levels; mip++) {
       const extent = width >> mip
       const header = 80 + mip * 24
-      assert.equal(Number(f.readBigUInt64LE(header + 16)), Math.ceil(extent / 4) ** 2 * 16)
+      assert.equal(Number(f.readBigUInt64LE(header + 16)), Math.ceil(extent / edge) ** 2 * 16)
       assert(f.readBigUInt64LE(header) + f.readBigUInt64LE(header + 8) <= f.length)
     }
   }
@@ -57,15 +58,19 @@ test('the mobile loader decodes the full palm and falls back after a failed down
     downloads.push(url)
     assert(options.signal instanceof AbortSignal)
     if (url.endsWith('parlor-astc.ktx2')) return new Response(null, { status: 503 })
-    assert.equal(url, './assets/frond-astc.ktx2')
-    return new Response(await readFile('public/assets/frond-astc.ktx2'))
+    return new Response(await readFile('public/' + url.slice(2)))
   })
   const crown = await loader.load('frond')
-  assert.equal(crown?.format, RGBA_ASTC_4x4_Format)
+  assert.equal(crown?.format, RGBA_ASTC_8x8_Format)
   assert.equal(crown.image.width, 4096)
   assert.equal(crown.mipmaps.length, 13)
+  assert.equal(crown.mipmaps[0].data.byteLength, 4096 ** 2 / 4)
+  assert.equal(crown.mipmaps.at(-1).data.byteLength, 16)
   crown.dispose()
+  const pachira = await loader.load('pachira')
+  assert.equal(pachira?.format, RGBA_ASTC_4x4_Format)
+  pachira.dispose()
   assert.equal(await loader.load('parlor'), undefined)
   assert.equal(await loader.load('frond-n'), undefined)
-  assert.deepEqual(downloads, ['./assets/frond-astc.ktx2', './assets/parlor-astc.ktx2'])
+  assert.deepEqual(downloads, ['./assets/frond-astc.ktx2', './assets/pachira-astc.ktx2', './assets/parlor-astc.ktx2'])
 })

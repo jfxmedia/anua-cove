@@ -1,0 +1,110 @@
+{
+  "arrow": {
+    "uid": "8456d717-3c4e-4398-8bb4-95d47dcce345",
+    "title": "Arrowhead Plant",
+    "zip": "arrowhead_plant_sjsmd_high.zip",
+    "sha256": "05b8683ef12b177958b1c1fb3ae5252d6e98bc5e020ba58259f54eb2e7136415"
+  },
+  "banana": {
+    "uid": "b3a3aa58-0e76-4833-b685-7218638a8f51",
+    "title": "Banana Leaves",
+    "zip": "banana_leaves_pgfhf2_4k.zip",
+    "sha256": "08e50402613c299220ca368bde898de0465811c7bf825c51927f23b02675d152"
+  },
+  "banyan": {
+    "uid": "7f005254-8cd3-4194-b5ae-dada270235b3",
+    "title": "Banyan Bark",
+    "zip": "banyan_bark_tfhjaeju_4k.zip",
+    "sha256": "57c7cc35f9f87804cb63310a98cb00a4659e871d8da447a45ec1c70862f338fe"
+  },
+  "bark": {
+    "uid": "c71b13b4-b2f7-4b3b-a4fd-18001caeb8e1",
+    "title": "Palm Bark",
+    "zip": "palm_bark_th5kbavk_4k.zip",
+    "sha256": "c9957b41d2f80827e949d36683e1c8e9375d1779e13be903bb1a942f5ad7aaef"
+  },
+  "bird": {
+    "uid": "0b8e2a41-8e4d-447e-989a-68ddc08256a6",
+    "title": "Bird of Paradise",
+    "zip": "bird_of_paradise_wfypeifha_high.zip",
+    "sha256": "0af86544de41f30811f0e7935bed4aa5827459818961b5840886009a6667cdcd"
+  },
+  "canna": {
+    "uid": "7ea626f0-b959-469b-8745-2a12429cc0a9",
+    "title": "Indian Shot",
+    "zip": "indian_shot_sdpdkjh2_4k.zip",
+    "sha256": "2120f77bb7068bbe8569f610663e4891563e324c3efd59a8e91c45581d866f99"
+  },
+  "fallen": {
+    "uid": "b7469d4a-5e43-4ac3-8c7c-a653cd32188b",
+    "title": "Dry Leaf Litter",
+    "zip": "dry_leaf_litter_pcjne2_4k.zip",
+    "sha256": "89747745a5db975483adf849f28c48f15c8bea3fc576138e9673b26f2b0cfb6c"
+  },
+  "fern": {
+    "uid": "edc17ea3-2f18-41e7-85a1-e97a9f1097f3",
+    "title": "Fern",
+    "zip": "fern_sbsly_high.zip",
+    "sha256": "97d8c9676b54f61c2ac0fd05d2ecbe7bd076396238310f980cda579f3291ee57"
+  },
+  "ginger": {
+    "uid": "4fe8dcca-e9db-4fde-bd4e-575e613d7f4f",
+    "title": "Ginger Lily",
+    "zip": "ginger_lily_ud5fffgja_high.zip",
+    "sha256": "e1a802d55fb45ffc9a1f42512633ff5b8252c77cbcb754d1f8f31d2a3b698454"
+  },
+  "grass": {
+    "uid": "963ec97c-0674-422f-b003-a9b4f30c6319",
+    "title": "Marram Grass",
+    "zip": "marram_grass_ujbifdsja_high.zip",
+    "sha256": "e946cec9dc1cab1ffc56afb08cf2cbff5db27540e8a9569d42c5a8920cac08e2"
+  },
+  "kapok": {
+    "uid": "b7fb59b0-9013-41e6-aca4-85aa3c622ff8",
+    "title": "Kapok Bark",
+    "zip": "kapok_bark_thzleddu_4k.zip",
+    "sha256": "8149e43e32afbbe9d49790cc188ecc20b63039d87286b36585e8984af1fb0e1f"
+  },
+  "narrow": {
+    "uid": "80bfd083-9d65-42b3-a816-4bb209da068d",
+    "title": "Banana - Leaf Fig",
+    "zip": "banana___leaf_fig_pevkn2_4k.zip",
+    "sha256": "093647479fd7b48c8243cb887987d17a81375aab9b1d1923af53e0ccff365fa1"
+  },
+  "rubber": {
+    "uid": "45bdd315-f523-4c74-9719-ba84efe603aa",
+    "title": "Rubber Fig Leaves",
+    "zip": "rubber_fig_leaves_seoicggg2_4k.zip",
+    "sha256": "162c61e6d1bb3ee52aeec2e6ab20796daf59473c83f55b15efef3f5de173eff4"
+  },
+  "swiss": {
+    "uid": "4e20ca34-d514-4ba0-a841-fda057458274",
+    "title": "Swiss Cheese Plant",
+    "zip": "swiss_cheese_plant_ojll32_4k.zip",
+    "sha256": "40e805b8f3d2ba5e5b6eb88b4922e2d424029956177585ee475e1bc84d88fbe2"
+  },
+  "taro": {
+    "uid": "77c77f1b-b3ee-4682-9579-91237914d15b",
+    "title": "Taro",
+    "zip": "taro_sjli7_high.zip",
+    "sha256": "a10688bd58c454c1cb2cd3eca2a0d424c2dfbf595159b04b78ee08bd24e022bf"
+  },
+  "tropical": {
+    "uid": "a14792bb-cc06-4bfc-b657-ea85cca903d7",
+    "title": "Tropical Palm",
+    "zip": "tropical_palm_rkqjj_high.zip",
+    "sha256": "17dd939ca1d99fa45ca028f23d3b241726866a84358f21c85fcae35bafe781f2"
+  },
+  "vines": {
+    "uid": "2805ba97-9f56-4ff7-8d44-5b5e6874aa2e",
+    "title": "Jungle Vines",
+    "zip": "jungle_vines_sfhcbfwh2_4k.zip",
+    "sha256": "04b496460bbe44845ddf924a8b4dd9fd2206b92cc56a56f84d161d6c9b92b4ab"
+  },
+  "weeping": {
+    "uid": "441f1dfc-4ae1-4003-a024-f12dcc30d6e0",
+    "title": "Weeping Fig",
+    "zip": "weeping_fig_pbxka2_4k.zip",
+    "sha256": "5124df91cc2c4ba0da62a16e78a64d531e4bbf2a4419000d96898d6ce925176b"
+  }
+}

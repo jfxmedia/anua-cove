@@ -219,7 +219,7 @@ export function heliconia(variant) {
     const age = i / 6
     const rise = 0.72 - 0.47 * age
     const length = 0.66 + 0.34 * random()
-    const width = 0.083 + 0.05 * random()
+    const width = (0.083 + 0.05 * random()) * (0.83 + 0.17 * Math.sin(age * 2.6))
     const drift = 0.13 * (random() - 0.5)
     const reach = 0.024 + 0.083 * age
     const start = positions.length / 3
@@ -263,20 +263,22 @@ export function heliconia(variant) {
         for (let k = tip - 5; k < tip - 1; k++) indices.push(k, tip, k + 1)
         break
       }
-      const half = 0.012 * (1 - t) + width * Math.sin(Math.PI * t ** 0.85) ** 0.67
+      // Overlapping expanded blades have a broad shoulder below a
+      // tapering drip tip. The inner spear stays folded along its midrib.
+      const half = 0.012 * (1 - t) + width * Math.sin(Math.PI * t ** 0.85) ** 0.53
       for (let k = 0; k <= 4; k++) {
         const side = k * 0.5 - 1
         const pleat = Math.sin(15 * t + angle + side + variant)
         const fold =
           half *
-          (0.28 * Math.abs(side) -
+          ((0.28 + 0.49 * (1 - age) ** 6) * Math.abs(side) -
             (0.23 + 0.45 * age) * side * side +
             0.22 * side * Math.sin(6 * t + angle) +
             0.07 * side * side * pleat)
         vertex(
           x - fold * Math.sin(pitch),
           y + fold * Math.cos(pitch),
-          half * side * (1 + 0.04 * pleat) + drift * t * t,
+          half * side * (1 - 0.31 * (1 - age) ** 6 + 0.04 * pleat) + drift * t * t,
           mid + side * 0.1175,
           v,
           0.64 + 0.16 * t + 0.1 * side,
@@ -345,7 +347,9 @@ export function monstera(env, hosts, woodland = false) {
       const h = Math.floor(2 * random()) * 2 + (P > 0.43 ? 1 : 0),
         g = 'monstera-' + h
       env.meshes[g] ??= aroid(true, h)
-      const f = (0.55 + 0.76 * P) * (0.83 + 0.4 * random())
+      // Shaded lower leaves stay small. As the shoot climbs, successive
+      // blades expand and the upper petioles reach farther from the fork.
+      const f = (0.37 + 0.92 * P ** 0.9) * (0.88 + 0.29 * random())
       env.batch(
         g,
         material,
@@ -406,7 +410,9 @@ export function litter(kind, variant) {
         p = range(0.51, 1.08) * (f ? 0.71 : 1),
         B = range(0.36, 2.56) + (f ? 0.65 : 0) + (variant === 2 ? 0.36 : 0),
         x = range(-1.6, 1.6),
-        C = range(0.009, 0.023) * (variant === 2 ? 1.72 : 1),
+        // Older ribbons curl inward. The broad variant keeps the same
+        // midrib length and its extra bend without the oversized width.
+        C = range(0.006, 0.014) * (variant === 2 ? 1.2 : 1) * (f ? 0.74 : 1),
         v = U * random(),
         m = range(0.69, 1.12),
         E = grassTile(f, random()),
@@ -417,7 +423,7 @@ export function litter(kind, variant) {
           I = u + x * H + 0.25,
           k = v + (p * (1 - Math.cos(B * H))) / B,
           z = (p * Math.sin(B * H)) / B - 0.036,
-          L = C * (0.015 + 1 - H ** 1.65)
+          L = C * (0.015 + 1 - H ** 2.24)
         // Spend the last triangle of each grass blade on a true point.
         // The saved vertices pay for the extra bend on the nearby ferns.
         if (M === b) {

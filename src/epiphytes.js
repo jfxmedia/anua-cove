@@ -75,7 +75,8 @@ export function epiphytes(env, hosts, trunks, inland = false) {
       if (i % 4 === 0) moss(p, b, 0.054 * size, [0.71, 0.83, 0.57])
       const small = rand() < 0.21 || i === 0 || i === n - 1
       const dry = height > 2.2 && rand() < 0.19
-      const l = size * (small ? 0.108 + rand() * 0.084 : 0.215 + rand() * 0.154)
+      // Keep fertile fronds within the roughly 30 cm reach of the mat.
+      const l = Math.sqrt(size) * (small ? 0.085 + rand() * 0.065 : 0.162 + rand() * 0.104)
       const tint = dry
         ? [1.09, 0.44, 0.19]
         : small
@@ -86,7 +87,7 @@ export function epiphytes(env, hosts, trunks, inland = false) {
         small ? 'young' : 'mature',
         b + jitter(1.31),
         l,
-        l * (0.177 + rand() * 0.052),
+        l * (0.142 + rand() * 0.039),
         0.51 + f * 0.67 + jitter(0.43),
         dry ? 3.64 : 0.42 + rand() * 1.46,
         tint,
@@ -106,26 +107,29 @@ export function epiphytes(env, hosts, trunks, inland = false) {
     stats.fronds += planted
   }
 
-  // Peperomia. Trailing pairs of coin-sized blades grow from successive
-  // nodes. The stem and all its leaves pivot together at the bark.
+  // Peperomia rotundifolia. Alternate little round leaves on a threadlike
+  // stem. Longer shoots spend the last few nodes on a shorter side branch.
   function runner(root, a, size) {
     const axis = pivot(root, 0.6)
-    let node = root
+    let node = root, fork
     const n = 6 + floor(rand() * 8)
     for (let i = 0; i < n; i++) {
-      const b = a + 0.32 * sin(0.8 * i)
+      const lateral = n >= 9 && i >= n - 3
+      if (i === 3) fork = node
+      if (lateral && i === n - 3) node = fork
+      const b = a + 0.32 * sin(0.8 * i) + (lateral ? 1.05 : 0)
       node = leaf(
         node,
         'strap',
         b,
-        0.038 * size,
-        0.0022 * size,
-        -0.54 - min(1.04, 0.29 * i),
+        0.015 * size,
+        0.00058 * size,
+        lateral ? -0.39 - 0.24 * (i - n + 3) : -0.54 - min(1.04, 0.29 * i),
         0,
         [0.58, 0.64, 0.26],
         { steps: 1, cols: 1, axis, wind: 0 },
       )
-      const l = 0.048 * size * (1 - (0.49 * i) / n + rand() * 0.18)
+      const l = 0.0096 * Math.sqrt(size) * (1 - (0.42 * i) / n + rand() * 0.13)
       leaf(
         node,
         'coin',
@@ -144,7 +148,10 @@ export function epiphytes(env, hosts, trunks, inland = false) {
   // A swollen sheath narrows into a winding, nearly tubular blade.
   function air(root, a, size, bloom) {
     stats.airPlants++
-    const lean = outward(a, 0.119 * size)
+    // The overlapping sheaths form the bulb in the first 2–5 cm.
+    // Above it the edges roll together around a 2–7 mm blade.
+    const scale = Math.sqrt(size)
+    const lean = outward(a, 0.056 * scale)
     for (let i = 0; i < 13; i++) {
       const f = i / 12
       const tint =
@@ -153,13 +160,13 @@ export function epiphytes(env, hosts, trunks, inland = false) {
         root,
         'air',
         a + i * turn,
-        size * (0.36 - 0.14 * f + jitter(0.05)),
-        0.027 * size,
+        scale * (0.213 - 0.076 * f + jitter(0.022)),
+        0.014 * scale,
         0.94 + f * 0.69,
         2.64 - 2.18 * f + jitter(0.76),
         tint,
         {
-          shape: (t) => (0.26 + 0.81 * Math.exp(-((t - 0.1) ** 2) / 0.012)) * (1 - t ** 3),
+          shape: (t) => (0.204 + 0.8 * Math.exp(-((t - 0.1) ** 2) / 0.006)) * (1 - t ** 3),
           steps: 10,
           fold: 0.91,
           swerve: jitter(1.37),
@@ -172,7 +179,7 @@ export function epiphytes(env, hosts, trunks, inland = false) {
     }
     if (bloom) {
       const axis = pivot(root, 0.42)
-      const neck = leaf(root, 'air', a, 0.104 * size, 0.007 * size, 1.47, 0.08, [1.86, 0.37, 0.34], {
+      const neck = leaf(root, 'air', a, 0.087 * scale, 0.004 * scale, 1.47, 0.08, [1.86, 0.37, 0.34], {
         axis,
         lean,
         steps: 4,
@@ -184,8 +191,8 @@ export function epiphytes(env, hosts, trunks, inland = false) {
           neck,
           'bract',
           a + i * turn,
-          (0.093 + 0.027 * f) * size,
-          0.013 * size,
+          (0.037 + 0.009 * f) * scale,
+          0.007 * scale,
           1.28 + 0.19 * f,
           0.93 - 0.78 * f,
           [1.48, 0.73, 0.84],
@@ -227,10 +234,13 @@ export function epiphytes(env, hosts, trunks, inland = false) {
   // Scarlet bracts wrap a separate spike of small pale flowers.
   function tank(root, a, size, bloom) {
     stats.bromeliads++
-    const lean = outward(a, 0.145 * size)
+    // Guzmania lingulata. Broad overlapping sheaths give way to nearly
+    // parallel margins, with the tip narrowing only in the final rows.
+    const scale = Math.sqrt(size)
+    const lean = outward(a, 0.077 * scale)
     for (let i = 0; i < 21; i++) {
       const f = i / 20,
-        l = (0.52 - 0.21 * f + jitter(0.071)) * size
+        l = (0.387 - 0.108 * f + jitter(0.036)) * scale
       const tint =
         i < 3 ? [1.24, 0.74, 0.39] : [0.88 + rand() * 0.48, 1.01 + rand() * 0.54, 0.76 + rand() * 0.3]
       leaf(
@@ -238,13 +248,13 @@ export function epiphytes(env, hosts, trunks, inland = false) {
         'strap',
         a + i * turn + jitter(0.19),
         l,
-        size * (0.033 + jitter(0.008)),
+        scale * (0.021 + jitter(0.003)),
         1.14 + 0.46 * f,
         3.14 - 2.47 * f + jitter(0.33),
         tint,
         {
           steps: 9,
-          shape: (t) => (1 - 0.22 * t) * (1 - t ** 6),
+          shape: (t) => (1 + 0.54 * (1 - t) ** 7) * (1 - t ** 8),
           lean,
           fold: 0.46,
           swerve: jitter(0.22),
@@ -257,7 +267,7 @@ export function epiphytes(env, hosts, trunks, inland = false) {
     if (!bloom) return
     stats.flowers++
     const axis = pivot(root, 0.35)
-    const tip = leaf(root, 'strap', a, 0.281 * size, 0.023 * size, 1.53, 0.08, [1.92, 0.78, 0.32], {
+    const tip = leaf(root, 'strap', a, 0.226 * scale, 0.012 * scale, 1.53, 0.08, [1.92, 0.78, 0.32], {
       axis,
       lean,
       wind: 0,
@@ -265,13 +275,13 @@ export function epiphytes(env, hosts, trunks, inland = false) {
     for (let i = 0; i < 16; i++) {
       const f = i / 15
       const base = tip.clone()
-      base.y -= 0.071 * size * (1 - f)
+      base.y -= 0.053 * scale * (1 - f)
       leaf(
         base,
         'bract',
         a + i * turn,
-        (0.171 - 0.107 * f) * size,
-        0.032 * size,
+        (0.128 - 0.086 * f) * scale,
+        0.023 * scale,
         0.88 + 0.38 * f,
         1.87 - 1.01 * f,
         [2.02, 1.15 + 1.91 * f, 0.59],
@@ -289,8 +299,8 @@ export function epiphytes(env, hosts, trunks, inland = false) {
         tip,
         'air',
         a + i * turn,
-        size * (0.075 + jitter(0.021)),
-        0.009 * size,
+        scale * (0.047 + jitter(0.012)),
+        0.005 * scale,
         1.27 + jitter(0.26),
         0.27,
         [4, 2.1, 1.03],

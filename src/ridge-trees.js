@@ -2,7 +2,7 @@ import { Float32BufferAttribute, Vector3 } from 'three'
 import { geometry } from './geometry.js'
 import { distantForest } from './distant-forest.js'
 import { land, rng, smooth } from './coast.js'
-import { summit } from './headland.js'
+import { summit, cliffX, exposure } from './headland.js'
 import { canopyIndex } from './grackle-canopy.js'
 import { inCove } from './grackle-flight.js'
 import { inRange } from './grackle-range.js'
@@ -102,8 +102,14 @@ export function ridgeLeaf(tile, reverse) {
       const x = v - foot,
         z = u - 0.5
       const tip = x * x + z * z
-      const rib = (blade ? -0.29 : -0.19) * x * x
-      const fold = -0.19 * Math.abs(z)
+      // Nine radiating lobes on Cecropia. Let the outer lobes hang
+      // below their central insertion while their veins stay ridged.
+      // Bursera opens its paired leaflets as the flush matures.
+      const lobe = cos(9 * Math.atan2(z, x))
+      const rib = (blade ? -0.32 : -0.18) * x * x
+      const fold = blade
+        ? (-0.22 + 0.085 * lobe) * tip
+        : (tile === 3 ? 0.29 : -0.16) * Math.abs(z)
       const twist = (reverse ? -0.26 : 0.21) * x * z
       const i = positions.length / 3
       positions.push(x, rib + fold + twist, z)
@@ -271,6 +277,7 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
     const range = (a, b) => a + random() * (b - a)
     const grape = species === seaGrapes,
       pioneer = species === trumpetTrees
+    const exposed = grape && cliffX(z) - x < 34 && exposure(z) > 0.5
     const wood = grape ? coastal : inland
     const base = new Vector3(x, ground(x, z), z)
     if (distant) distant.ridge(grape ? 'grape' : pioneer ? 'trumpet' : 'gumbo', x, base.y, z, height, aspect)
@@ -355,13 +362,16 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
           .at(-1)
           .clone()
           .lerp(stem.at(-2), 0.43 * (1 - t))
-        const length = range(0.32, 0.5),
+        // The emerging spear is still on a short petiole. Mature
+        // blades measure about 30–40 cm across the painted lobes.
+        const bud = t ** 5
+        const length = range(0.32, 0.5) * (1 - 0.27 * bud),
           pitch = -0.4 + t * 1.57
         const tip = offset(p, a, length * cos(pitch), length * sin(pitch))
         const elbow = p.clone().lerp(tip, 0.58)
         elbow.y += 0.042
         grow([p, elbow, tip], [0.012, 0.009, 0.006], 4, [0.74, 0.96, 0.49], random() * 8)
-        blade(tip, a, pitch * 0.69 - 0.1, range(0.39, 0.6) * (1 - 0.31 * t ** 5), false)
+        blade(tip, a, pitch * 0.69 - 0.1, range(0.36, 0.46) * (1 - 0.24 * bud), false)
       }
     }
 
@@ -392,14 +402,14 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
         const p = t < 0.5 ? origin.clone().lerp(middle, 2 * t) : middle.clone().lerp(tip, 2 * t - 1)
         if (coastalGrape && i >= count - 3) axils.push(p)
         const a = angle + (i % 2 ? 1 : -1) * range(0.46, 1.58) * (1.24 - 0.58 * t)
-        blade(
-          p,
-          a,
-          range(-0.66, 0.33) + 0.68 * t,
-          range(0.16, 0.26) * (grape ? 1 : 1.37),
-          flushing && i >= count - 2,
-          frond,
-        )
+        const pitch = range(-0.66, 0.33) + 0.68 * t
+        const fresh = flushing && i >= count - 2
+        // Shorter sea-grape blades on the wind-pruned limestone.
+        // The seven-leaflet flush of Bursera is still expanding.
+        const length = grape
+          ? range(0.16, 0.26) * (exposed ? 0.84 : 1)
+          : range(0.2, 0.3) * (fresh ? 0.74 : 1)
+        blade(p, a, pitch, length, fresh, frond)
       }
     }
 
@@ -450,7 +460,13 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
       else shoot(end, a, range(0.37, 0.64))
       const laterals = pioneer ? (limbs === 1 ? 0 : 2) : 4
       for (let j = 0; j < laterals; j++) {
-        const start = path[1 + Math.floor((j * 3) / laterals)]
+        // Stagger the four Bursera forks along the arm. The first
+        // two used to leave the wood at exactly the same point.
+        const node = 1 + (j * 3) / laterals
+        const joint = Math.floor(node)
+        const start = grape || pioneer
+          ? path[joint]
+          : path[joint].clone().lerp(path[joint + 1], node - joint)
         const dir = a + (j % 2 ? 1 : -1) * range(0.57, 1.65)
         const reach = spread * range(0.34, 0.72)
         const tip = offset(start, dir, reach, reach * range(0.45, 1.31))

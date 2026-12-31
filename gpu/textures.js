@@ -70,6 +70,7 @@ function downsample(device, timer) {
   }
 }
 function formatOf(t) {
+  if (t.format === T.RGBA_ASTC_8x8_Format) return 'astc-8x8-unorm'
   if (t.format === T.RGBA_ASTC_4x4_Format) return 'astc-4x4-unorm'
   if (t.format === T.RGBA_BPTC_Format) return 'bc7-rgba-unorm'
   if (t.format === T.RGB_ETC2_Format) return 'etc2-rgb8unorm'
@@ -258,6 +259,8 @@ export function textureStore(device, timer) {
     }
   }
   function texture(t, kind) {
+    // A promoted pair shares the original slots across all passes.
+    t = t?.userData?.plantDetail ?? t
     if (!t) {
       if (!empty.has(kind)) {
         const data =
@@ -294,16 +297,17 @@ export function textureStore(device, timer) {
       })
     }
     if (t.isCompressedTexture) {
-      // WebGPU copies the physical block extent, including sub-4px mips.
+      // WebGPU copies the physical block extent, including sub-block mips.
+      const edge = t.format === T.RGBA_ASTC_8x8_Format ? 8 : 4
       const block = t.format === T.RGB_ETC2_Format ? 8 : 16
       t.mipmaps.forEach((mip, mipLevel) => {
-        const cols = Math.ceil(mip.width / 4),
-          rows = Math.ceil(mip.height / 4)
+        const cols = Math.ceil(mip.width / edge),
+          rows = Math.ceil(mip.height / edge)
         device.queue.writeTexture(
           { texture: rec.image, mipLevel },
           mip.data,
           { bytesPerRow: cols * block },
-          [cols * 4, rows * 4, 1],
+          [cols * edge, rows * edge, 1],
         )
       })
     } else if (data) {
