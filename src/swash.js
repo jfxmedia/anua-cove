@@ -15,7 +15,7 @@ import { shoreWindowMotion } from './shore-window.js'
 import { pathWidth, sandBounds, sandStart, shoreWindow } from './wave-layout.js'
 import { TidePool, poolWeight } from './tide-pool.js'
 import { RockFlow } from './rock-flow.js'
-import { tide, fixedTide, cachedSample, seaLevel, breakerStrength, waveStride, waveArrival } from './surf.js'
+import { tide, fixedTide, coefficients, seaLevel, breakerStrength, waveStride, waveArrival, waveTrain } from './surf.js'
 // Lower half of the texture stores pore water, foam, baked contact and rock mask.
 // Upper half stores free surface film, wet rock high-water line, draining front
 // and either rock surge or the furthest foamy lip on open sand.
@@ -65,6 +65,11 @@ export class Swash {
     this.last = -100
     const auxX = new Float32Array(waveStride),
       auxZ = new Float32Array(waveStride)
+    // Batch adjacent survey samples instead of allocating a buffer per
+    // cell. Only fully coupled spray probes keep these views after Wasm
+    // starts; short batches bound how many unused neighbours they retain.
+    const waves = waveTrain(), batchSize = 8
+    let batch
     for (let i = 0; i < n; i++) {
       const outer = i >= this.pageSize
       const { left, south, span } = pages[+outer]
@@ -83,7 +88,12 @@ export class Swash {
           : Math.abs(x) > 21.6 || (z > 6 && !channelWeight(x, z)))
       )
         continue
-      const wave = cachedSample(x, z)
+      let wave = null
+      if (waves) {
+        const start = (this.cells.length % batchSize) * waveStride
+        if (!start) batch = new Float32Array(batchSize * waveStride)
+        wave = coefficients(x, z, batch.subarray(start, start + waveStride))
+      }
       // The gradient of arrival time points in the roller's direction,
       // even in a trough. The weaker reflected trains perturb that path.
       let fx = 0.012,

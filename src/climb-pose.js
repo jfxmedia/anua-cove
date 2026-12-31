@@ -86,15 +86,24 @@ export function climber(joints, limbs) {
   // The elbow and knee describe a circle perpendicular to the contact
   // direction. Pick the point closest to the bend hint. Never stretch bone
   // lengths or drive a hinge straight through its singularity.
-  function chain(root, hinge, tip, u, v, a, b, weight, hint, armBasis, sweep = false) {
+  function chain(root, hinge, tip, u, v, a, b, weight, hint, armBasis, sweep = false, landing) {
+    // Blending rotations cuts a chord below the stone as the knee
+    // straightens. Blend the sole target first and solve the whole leg.
+    const release = landing ? 1 - weight : 0
+    if (landing) {
+      goal.lerp(landing.ankle, release)
+      end.slerp(target.setFromEuler(landing.angles), release)
+      weight = 1
+    }
     delta.subVectors(goal, origin)
-    const limit = a + b - 0.002
+    // Match the walking solver's extension reserve on the last frame.
+    const limit = a + b - (0.002 - 0.0015 * release)
     let length = clamp(delta.length(), Math.abs(a - b) + 0.065, limit)
     // Ease into the last few centimetres of leg extension. Otherwise a
     // small change of reach produces a large knee rotation at lockout.
     if (!armBasis) {
       const slack = limit - delta.length()
-      const band = 0.043
+      const band = 0.043 * (1 - release)
       if (Math.abs(slack) < band) length = limit - (slack + band) ** 2 / (4 * band)
     }
     delta.normalize()
@@ -105,6 +114,7 @@ export function climber(joints, limbs) {
     if (!armBasis && !sweep) {
       const norm = Math.max(0.001, Math.hypot(delta.y, delta.z))
       pole.set(pole.x, -delta.z / norm, delta.y / norm)
+      if (landing) pole.lerp(direction.set(landing.sign * 0.057, 0, -1), release)
     }
     pole.addScaledVector(delta, -pole.dot(delta)).normalize()
     const across = Math.sqrt(Math.max(0, a * a - along * along))
@@ -286,7 +296,8 @@ export function climber(joints, limbs) {
       const peak = Math.max(0.001, (r.age + r.time) * 0.5)
       enter = r.reverse ? smooth(0, Math.min(0.136, peak), r.time) : 1
     }
-    const w = enter * smooth(0, 0.114, r.duration - r.time)
+    const exit = smooth(0, 0.114, r.duration - r.time)
+    const w = enter * exit
     const brace = r.kind === 'step' ? 0 : smooth(0, 0.3, r.time) * smooth(0, 0.38, r.duration - r.time)
     Hips.position.lerp(goal.set(0, 0.92, 0), w)
     angle(Hips, -lean * 0.42, twist, -bank * 0.75, w)
@@ -321,7 +332,8 @@ export function climber(joints, limbs) {
       const tuck = lead || !r.tuck ? 0 : r.tuck * smooth(-0.36, 0.12, phase) * smooth(0.9, 0.65, phase)
       pole.x = s * (out - 0.44 * tuck)
       end.setFromEuler(angles.set(shoe[3], -s * (0.07 + 0.45 * out), -s * 0.055 * wall))
-      chain(thigh, knee, foot, limb.upper, limb.lower, limb.a, limb.b, w, hints[i])
+      const landing = exit < 1 && !r.cascade ? limb : null
+      chain(thigh, knee, foot, limb.upper, limb.lower, limb.a, limb.b, w, hints[i], null, false, landing)
       limb.toe.rotation.x *= 1 - w
       const reach = grip[4] * w
       const wrist = wrists[i]

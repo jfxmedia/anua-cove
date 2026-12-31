@@ -1,14 +1,15 @@
 import { TidePool } from './tide-pool.js'
 import { ShallowWater, bindIntegration, modelKeys } from './shallow-water.js'
-import { poolInput, poolResult, poolState } from './pool-state.js'
+import { poolInput, poolResult, poolState, unpackInlet } from './pool-state.js'
 
 // Only the fixed rock grid. The spring study, moving sand, particle banks,
 // contacts and GPU resources remain with their original owners.
 function createSolver({ module, grid, bed, coeff, train, frameSize }) {
-  const { w, h, dx, mouth } = grid
+  const { w, h, dx } = grid
+  const mouth = unpackInlet(grid.mouth)
   const model = new ShallowWater(w, h, dx)
   const pool = Object.assign(Object.create(TidePool.prototype), grid, {
-    model, porous: false, trails: { enabled: false },
+    model, mouth, porous: false, trails: { enabled: false },
   })
   for (const key of ['previousDepth', 'front', 'shear', 'curl']) pool[key] = new Float32Array(model.n)
 

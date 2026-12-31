@@ -6,6 +6,7 @@ import { clearWave, sendWave } from '../src/sets.js'
 import { land } from '../src/coast.js'
 import { coefficients, seaLevel } from '../src/surf.js'
 import { Swash } from '../src/swash.js'
+import { poolWeight } from '../src/tide-pool.js'
 import { shoreSensors, sampleBand } from '../src/sound-field.js'
 import { nearbySources, pageIndex, surveyIndex, layered, uploadPage } from '../src/shore-pages.js'
 import { drawSamples } from '../src/startup.js'
@@ -122,6 +123,30 @@ swellTest('an observer on the east berm sees the break, run-up and draining shee
   }
   assert(incoming > 0.3 && outgoing > 0.1)
   assert(foam > 0.1 && runup > 0.01)
+})
+
+swellTest('desktop roaming links high global site IDs and both surveys at a headland', () => {
+  const s = new Swash(false, true)
+  s.flow.bake()
+  s.installPool(false)
+  const pool = s.roaming
+  let time = 5
+  for (const [x, z] of [[0, 64.83], [-18, -4]]) {
+    s.update(time += 0.05, 12, { x, z })
+    assert(s.windowActive)
+    let high = false, home = false, outer = false
+    for (const [id, c] of s.cells.entries()) {
+      if (c.basin && c.basin !== pool) continue
+      const weight = poolWeight(c.x, c.z, pool.bounds)
+      assert.equal(c.basin === pool, weight > 0)
+      if (!weight) continue
+      assert.equal(c.poolIndex, pool.index(c.x, c.z))
+      if (id > 65535) high = true
+      if (c.i < s.pageSize) home = true
+      else outer = true
+    }
+    assert(x === 0 ? high : home && outer)
+  }
 })
 
 swellTest('moving the active coast preserves buffer parity, surface height and offshore wetting', () => {

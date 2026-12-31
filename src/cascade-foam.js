@@ -242,6 +242,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
       // its translation. Water loses most of its speed at the boundary.
       p.stage = -1
       p.obstacle = obstacle
+      if (obstacle.limb) p.contactLag = e.t == null ? 0 : max(0, min(1, e.i - e.t * rate))
       p.attached = true
       // Thin strands wash off the swimmer before the next full stroke.
       p.life = obstacle.limb ? .18 + .19 * seed : p.life + .72
@@ -259,24 +260,50 @@ export function cascadeFoam(world, waterScene, params, creek) {
 
   // Project the draining velocity onto the tangent plane of the wet
   // ellipsoid. The inverse radii convert its local point to a world normal.
-  function slide(p, body, lag) {
+  function slide(p, body, lag, limb) {
     const { rx, ry, rz } = body
     const x = p.u / rx, y = p.v / ry, z = p.w / rz
     const inv = 1 / hypot(x, y, z)
-    const nx = x * inv, ny = y * inv, nz = z * inv
+    let nx = x * inv, ny = y * inv, nz = z * inv
     p.down += 9.81 * dt
     const normal = p.vx * nx - p.down * ny + p.vz * nz
     const drag = .71 + .12 * p.seed
     p.vx = (p.vx - normal * nx) * drag
     p.vz = (p.vz - normal * nz) * drag
     p.down = (p.down + normal * ny) * drag
-    const u = p.u + dt * p.vx / rx
-    const v = p.v - dt * p.down / ry
-    const w = p.w + dt * p.vz / rz
-    const scale = 1 / hypot(u, v, w)
+    let u = p.u + dt * p.vx / rx
+    let v = p.v - dt * p.down / ry
+    let w = p.w + dt * p.vz / rz
+    if (limb) {
+      // A strike records the section at the end of its own tick. Move
+      // the patch along the shaft before projecting onto the capsule:
+      // axial travel is not part of the new wet normal.
+      const back = p.age === dt ? 0 : lag
+      const px = body.x - (body.dx ?? 0) * back + rx * u
+      const py = body.y - (body.dy ?? 0) * back + ry * v
+      const pz = body.z - (body.dz ?? 0) * back + rz * w
+      body = bodySection(limb, px, py, pz, lag)
+      u = (px - body.x + body.dx * lag) / rx
+      v = (py - body.y + body.dy * lag) / ry
+      w = (pz - body.z + body.dz * lag) / rz
+    }
+    // A reversing segment can collapse to a point and then extend
+    // through the old patch. On its axis there is no contact normal;
+    // release the water for ordinary displacement instead of pinning it.
+    const length = hypot(u, v, w)
+    if (!(length > .00001)) {
+      p.attached = false
+      return
+    }
+    const scale = 1 / length
     p.u = u * scale
     p.v = v * scale
     p.w = w * scale
+    if (limb) {
+      nx = p.u
+      ny = p.v
+      nz = p.w
+    }
     const offset = min(.09 * p.r, .04 * min(rx, ry, rz))
     p.x = body.x - (body.dx ?? 0) * lag + rx * p.u + offset * nx
     p.y = body.y - (body.dy ?? 0) * lag + ry * p.v + offset * ny
@@ -287,17 +314,41 @@ export function cascadeFoam(world, waterScene, params, creek) {
     p.attached = ny > -.14 - .26 * p.seed
   }
 
+  // At the previous pose the nearest bone section is the material
+  // point carrying the water. Match it before moving the limb: finding
+  // the nearest section in the next pose would leave foam behind.
+  const radial = new T.Vector3(), before = new T.Vector3(), after = new T.Vector3()
+  const rotation = new T.Quaternion()
+  function carry(p, limb, lag) {
+    const fresh = p.age === dt
+    const previous = lag + (fresh ? p.contactLag : 1)
+    const body = fresh ? p.obstacle : bodySection(limb, p.x, p.y, p.z, previous)
+    radial.set(p.u, p.v, p.w)
+    if (limb.dhx || limb.dhy || limb.dhz) {
+      const { hx, hy, hz, dhx, dhy, dhz } = limb
+      before.set(hx - previous * dhx, hy - previous * dhy, hz - previous * dhz)
+      after.set(hx - lag * dhx, hy - lag * dhy, hz - lag * dhz)
+      if (before.lengthSq() && after.lengthSq())
+        radial.applyQuaternion(rotation.setFromUnitVectors(before.normalize(), after.normalize()))
+    }
+    p.u = radial.x
+    p.v = radial.y
+    p.w = radial.z
+    slide(p, body, lag, limb)
+  }
+
   function drain(p, obstacles, lag) {
     let body
     if (p.attached) {
       for (const candidate of obstacles) {
         if (candidate === p.obstacle || (candidate.id != null && candidate.id === p.obstacle.id)) {
-          body = bodySection(candidate, p.x, p.y, p.z, lag)
+          body = candidate
           break
         }
       }
     }
-    if (body) slide(p, body, lag)
+    if (body?.limb) carry(p, body, lag)
+    else if (body) slide(p, body, lag)
     else {
       p.attached = false
       p.bend *= .8
@@ -486,7 +537,9 @@ export function cascadeFoam(world, waterScene, params, creek) {
       if (p.age >= p.life) continue
       if (p.stage < 0) {
         drain(p, obstacles, lag)
-        if (obstacles.length) displace(p, obstacles, lag)
+        // An arm crossing a wet patch hides it in the depth test.
+        // Don't eject it sideways onto a different bone, then snap back.
+        if (obstacles.length && !(p.attached && p.obstacle?.limb)) displace(p, obstacles, lag)
         live[n++] = p
         continue
       }

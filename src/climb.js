@@ -291,11 +291,14 @@ function path(r, momentum) {
       standing[1] += clamp(toe - stanceY - 0.15 * sin(standing[3]), 0, 0.112)
     if (step) {
       const at = (f) => entry + f * (duration - entry)
-      hold(leg, at(first ? 0 : 0.38))
+      // Ease the bracing heel up with the hip drive. Let the free
+      // shoe sweep for the rest of the step instead of racing to the
+      // idle key while the gait solver is already taking its weight.
+      hold(leg, at(first ? 0 : braced ? 0.34 : 0.38))
       // Lift past the projecting face before advancing over the tread.
       const liftAt = braced ? clamp(r.face(h * 0.5, s * 0.14) - 0.174, lip - 0.292, lip - 0.141) : lip - 0.141
       reach(leg, at(first ? 0.24 : 0.65), [liftAt, h + 0.164, s * 0.153, first ? 0.1 : -0.33, 1])
-      reach(leg, at(first ? 0.435 : 0.89), standing)
+      reach(leg, at(first ? 0.435 : braced ? 1 : 0.89), standing)
       reach(arm, at(0.4), [
         lip + (first ? -0.38 : 0.178),
         0.96 + h * 0.43,

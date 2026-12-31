@@ -1,5 +1,5 @@
 import { waveClock, waveFrameLength } from './surf.js'
-import { applyPoolState, poolInput, poolPacketSize, poolResult, poolState } from './pool-state.js'
+import { applyPoolState, packInlet, poolInput, poolPacketSize, poolResult, poolState } from './pool-state.js'
 
 export function poolWorker(pool, factory, module, coeff, train) {
   let worker, packet, busy, pending, ready = false, sequence = 0
@@ -26,12 +26,13 @@ export function poolWorker(pool, factory, module, coeff, train) {
       // request. In that case reclaim only the transferred storage.
       if (pending?.id === data.id) pending.finish(data.state)
     }
-    // Copy the immutable inlet once. Never structured-clone a Wasm subarray.
-    const mouth = pool.mouth.map(({ i, angle, relax, factor }) => ({ i, angle, relax, factor }))
-    worker.postMessage({
+    const mouth = packInlet(pool.mouth)
+    const init = {
       module, grid: { w, h, dx, dt, stride, axes, bounds, weight, mouth, solid: pool.solid.slice() },
       bed: pool.model.bed.slice(), coeff: coeff.slice(), train: train.slice(), frameSize: waveFrameLength,
-    })
+    }
+    // Move only the worker's new copies. The main pool still owns weight.
+    worker.postMessage(init, [mouth.buffer, init.grid.solid.buffer, init.bed.buffer, init.coeff.buffer, init.train.buffer])
   } catch {
     stop()
     return
