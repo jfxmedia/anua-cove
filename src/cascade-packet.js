@@ -119,7 +119,7 @@ export function packCascade(t, flow, spray, buffer) {
     }
   }
   if (spray) {
-    for (const e of flow.events) {
+    for (const e of flow.beads ?? flow.events) {
       if (beadLife(t, e, flow) === undefined) continue
       motion(e)
       a[i++] = e.t

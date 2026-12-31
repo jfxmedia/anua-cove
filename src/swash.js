@@ -497,7 +497,7 @@ export class Swash {
       // Only record the missed interval here. A fresh splash may need
       // the old air drained before the player returns.
       if ((this.inland || shortReplay) && gap > wakeInterval + 0.005)
-        this.pool.sleepUntil = this.sand.sleepUntil = time - wakeInterval
+        this.pool.sleepUntil = this.sand.sleepUntil = this.spring.sleepUntil = time - wakeInterval
     } else if (this.pool) {
       // Advance each fixed clock independently. Faster displays can present
       // multiple frames before any of the packed water surfaces change.
@@ -513,6 +513,7 @@ export class Swash {
       if (fixedSleeping) this.sand.wakeAir(time, catchUp)
       const sand = this.sand.advance(time, catchUp)
       const sandEnd = profile ? performance.now() : 0
+      if (fixedSleeping) this.spring.wakeFoam(time, catchUp)
       const stream = this.spring.advance(time, catchUp)
       const solved = profile ? performance.now() : 0
       if (profile) {

@@ -114,12 +114,9 @@ export function shoreKernel(s) {
     if (owner !== s) {
       batch.output = new Float64Array(capacity * 3)
       plan(batch, ['output'])
-      // Fixed inlet coefficients do not change between substeps. The
-      // roaming window and spring retain the uncached sampler.
-      if (owner === s.pool || owner === s.sand) {
-        batch.fixed = new Float64Array(capacity * 8)
-        plan(batch, ['fixed'])
-      }
+      // Inlet shape and bed terms are constant until the next survey.
+      batch.fixed = new Float64Array(capacity * 8)
+      plan(batch, ['fixed'])
     }
     return batch
   })
@@ -232,7 +229,8 @@ export function shoreKernel(s) {
     if (!b.porous) pointers.push(0, 0, 0, 0, 0, 0)
     b.packSurface = () => api.packSurface(b.w, b.h, ...pointers)
   }
-  let mobile = []
+  const mobile = new Map()
+  const sector = id => s.advected[cells[id].i]
   for (const { owner, list, coeff, output, fixed } of batches) {
     for (let j = 0; j < list.length; j++) {
       const cell = list[j]
@@ -250,10 +248,18 @@ export function shoreKernel(s) {
       // Only the inlet and the coastal cells inside this window move.
       // Reset the weights of departed cells before mapping the new ones.
       owner.linkSites = (ids) => {
-        for (const id of mobile) site[9 * id + 7] = 0
-        mobile = ids.slice()
-        for (const id of mobile) site[9 * id + 7] = cells[id].blend
+        for (const linked of mobile.values()) for (const id of linked) site[9 * id + 7] = 0
+        mobile.clear()
+        // Each survey range owns one sector. Partition links here so a
+        // wave tick visits each active link just once across both pages.
+        for (const id of ids) {
+          site[9 * id + 7] = cells[id].blend
+          const key = sector(id)
+          if (!mobile.has(key)) mobile.set(key, [])
+          mobile.get(key).push(id)
+        }
         for (let j = 0; j < list.length; j++) coeff.set(list[j].coeff, j * waveStride)
+        api.prepareWaveStatic(list.length, coeff.byteOffset, fixed.byteOffset)
       }
     }
     const destination = output || state
@@ -323,10 +329,10 @@ export function shoreKernel(s) {
       if (packet && home && s.parallel.pipeline) continue
       if (!packet || !home) s.bulkWaves(t, start, count)
       if (home) for (const c of connections) c.gather()
-      if (mobile.length) {
+      const linked = mobile.size && count && mobile.get(sector(start))
+      if (linked) {
         const pool = s.roaming
-        for (const id of mobile) {
-          if (id < start || id >= start + count) continue
+        for (const id of linked) {
           const { poolIndex: at, x, z, blend } = cells[id]
           const k = id * 7
           state[k] += (pool.sample(pool.waterline, x, z) - state[k]) * blend

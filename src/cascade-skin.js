@@ -231,7 +231,7 @@ export function cascadeSkin() {
     // The same event supplies a fine glint in the spray pass.
     if (spray) {
       let count = 0
-      for (const e of flow.events) {
+      for (const e of flow.beads ?? flow.events) {
         const life = beadLife(t, e, flow)
         if (life === undefined) continue
         // Count candidates before selection to match the worker packet.

@@ -64,10 +64,13 @@ test('shed mesh drops stay retired after striking a ledge or the moving pool', (
   for (let i = 0; i <= 64; i++) {
     const t = i / rate
     creek.advance(t, pool)
-    for (const e of creek.cascade.events) {
+    const frame = (i + .8) / rate
+    const { events, beads } = creek.cascade
+    const eligible = e => beadLife(frame, e, creek.cascade) !== undefined
+    assert.deepEqual(beads.filter(eligible), events.filter(eligible))
+    for (const e of events) {
       const age = t - e.t
       if (e.remaining === undefined || !showDrop(e.t, e.r)) continue
-      const frame = (i + .8) / rate
       if (beadLife(frame, e) !== undefined) {
         const dt = frame - e.t, x = e.x + e.vx * dt, z = e.z + e.vz * dt
         const y = e.y + dt * (e.vy - 4.905 * dt)
@@ -91,6 +94,8 @@ test('shed mesh drops stay retired after striking a ledge or the moving pool', (
     }
   }
   assert(ledge && water && flying && between, 'exercise fractional draws, flight and both receivers')
+  creek.reset()
+  assert.equal(creek.cascade.beads.length, 0)
 })
 
 test('a new rock splits existing jets, moves the pool impacts and releases the downstream wake', () => {
