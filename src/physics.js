@@ -7,7 +7,7 @@ import {
   contactOffset,
   onFootprint,
 } from './rock-floor.js'
-import { startClimb, advanceClimb, catchRock } from './climb.js'
+import { startClimb, advanceClimb, catchRock, autoClimb } from './climb.js'
 import { catchTrunk, advanceTrunk } from './trunk-climb.js'
 import { landingZ } from './jump-pose.js'
 import { nearby } from './collisions.js'
@@ -54,6 +54,7 @@ export function resolve(p, colliders, pad = radius, floor) {
         approach = true
         continue
       }
+      if (floor !== undefined && o.shape?.face) p.blockedRock = o
       if (k < 0.0001) {
         x = o.rx + clearance
         z = 0
@@ -133,6 +134,8 @@ export class Walker {
       launchSpeed: 0,
       landingSpeed: 0,
       climb: null,
+      autoGrip: null,
+      blockedRock: null,
       support: null,
       departed: null,
       jumpSource: null,
@@ -177,7 +180,7 @@ export class Walker {
   jump(time) {
     if (this.swimming) return dive(this, time)
     if (this.climb || this.launchIn > 0 || this.airborne || this.landedAgo < 0.16) return false
-    this.footAim = null
+    this.autoGrip = this.footAim = null
     if (this.throwTime > 0.38 && (catchTrunk(this) || startClimb(this))) return true
     // Take a short countermovement before leaving the ground. A runner
     // pushes off the current support leg and drives the free knee ahead.
@@ -262,6 +265,7 @@ export class Walker {
     }
     this.x += this.vx * dt
     this.z += this.vz * dt
+    this.blockedRock = null
     const approach = resolve(this, this.colliders, radius, start)
     // Two solid footprints can form a wedge. If solving one obstacle
     // pushes us through its neighbour, stay at the last reachable point.
@@ -276,6 +280,11 @@ export class Walker {
       return
     }
     if (approach || this.support || this.departed || leaping) trackRock(this, x0, z0, start, dt)
+    if (autoClimb(this, forward, side, x0, z0, dt)) {
+      this.throwTime += dt
+      this.projectile(dt, time)
+      return
+    }
     const travelled = hypot(this.x - x0, this.z - z0)
     const moving = travelled / dt
     if (basin && moving <= 5.8) pushWater(this, basin, (this.x - x0) / dt, (this.z - z0) / dt, dt)

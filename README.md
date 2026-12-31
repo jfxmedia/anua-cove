@@ -54,7 +54,7 @@ Set the clock to **21:00** and look past the western rocks. Watch for small blue
 
 From the regular start, turn right along the beach and go past the large boulder. Follow the creek inland. The stream bends left into a shallow gravel pool just beyond the old spring. From that bend it’s 50 feet to the underground source above the [jungle falls](https://anua-cove.jesf777.workers.dev/?start=falls&hour=12). A short spring run spills six feet over a narrow lip. Wade across the pool. The water deepens gradually to about one foot under the falls. Use **Water tests → Jump to → Jungle falls** to start in the shallows. At the outlet, watch foam turn back toward the sea as the larger waves retreat. Use **Water tests → Jump to → Cove** to return to the starting view.
 
-To climb the waterfall, wade to the middle of the falling water. Face each ledge and press **Space** or tap **Jump** to pull up. Walk forward to the next shelf and repeat until you reach the spring. Pull back during the first reach to stay in the falling water, or back down from the top to return to the pool. Press **V** or use the camera button to watch the flow split around the traveler.
+To climb the waterfall, face the middle of the falling water and keep moving forward with **W** or the left stick. The traveler climbs each shelf on the way to the spring. Pull back during the first reach to stay in the falling water, or back down from the top to return to the pool. Press **V** or use the camera button to watch the flow split around the traveler.
 
 ![Two bends across the beach with the sea beyond](docs/spring/creek.png)
 
@@ -176,7 +176,8 @@ On a phone held upright, tap the gear, then the rotating phone icon. Hold the ph
 | Pause and fly the camera, or resume play | P | Tap the gear and then Pause. Tap Play to resume. |
 | Move the camera while paused | WASD and mouse look, E or Space to rise, Q or C to descend, Shift for speed | Use the stick, drag to look and hold the up or down arrow |
 | Zoom | Roll the mouse wheel forward to zoom in or backward to pull out | A connected wheel works here too |
-| Jump, grab a trunk or climb a ledge | Space | Tap the up arrow |
+| Climb a reachable ledge | Keep walking forward | Keep pushing the stick forward |
+| Jump, grab a trunk or reach for a ledge from rest | Space | Tap the up arrow |
 | Climb up or down a tree | W or S, or ↑ or ↓ | Push the left stick up or down |
 | Shimmy around a tree | A or D, or ← or → | Push the left stick left or right |
 | Back down before the final pull-up | S | Pull back on the stick |
@@ -192,7 +193,7 @@ On a phone held upright, tap the gear, then the rotating phone icon. Hold the ph
 
 The big wave control sends one swell into the regular surf. It takes 12 seconds to complete. Pressing again during that time leaves the wave alone and queues nothing. The island benchmark also uses this control for its Big wave section.
 
-Walk over low steps. For a higher ledge, face it and press **Space** or tap **Jump** to reach for a hold. [How rock climbing works](docs/TRAVELER.md#rock-climbing)
+Keep walking into a rock or log to climb it automatically when there is room to stand on top. Low steps stay part of the walking stride. You can also press **Space** or tap **Jump** to reach for a hold. [How rock climbing works](docs/TRAVELER.md#rock-climbing)
 
 Face a coconut palm at its base and press **Space** or tap **Jump** once. The traveler hops onto the trunk and holds on with both arms. Use the left stick or **WASD** to move up, down or around the trunk. Release to hold your position. Keep pressing down at the base to step off on that side. Press **V** or tap the eye to watch the footwork. [How tree climbing works](docs/TRAVELER.md#tree-climbing)
 
