@@ -108,12 +108,15 @@ export function tryVault(p, forward, side, fast) {
   return false
 }
 
-function sample(p, r) {
+function sample(p, r, runout = 0) {
   const { time, takeoff, landingTime, duration, dx, dz, speed, lift, drop } = r
   const air = landingTime - takeoff
   const f = r.flight = clamp((time - takeoff) / air)
   r.phase = time / duration
-  const d = time * speed
+  // Keep the fraction of the last physics substep beyond the clip.
+  // This stride was already swept by clear(); truncating it can leave
+  // a frame nearly motionless when landing on a high-refresh display.
+  const d = (time + runout) * speed
   const reach = d - r.plant
   r.contact = smooth(-0.69, -0.3, reach) * (1 - smooth(0.025, 0.42, reach))
   const shift = 0.085 * r.side * sin(PI * f) ** 2
@@ -134,14 +137,14 @@ function sample(p, r) {
     (r.startY - r.base - 1.62) * (1 - smooth(0, takeoff, time))
   p.gaitDistance = time < landingTime
     ? r.gait + (r.strike * 0.75 - r.gait) * time / landingTime
-    : 0.75 * (r.strike + (time - landingTime) * speed / r.step)
+    : 0.75 * (r.strike + (time + runout - landingTime) * speed / r.step)
 }
 
 export function advanceVault(p, dt, level, time) {
   const r = p.climb
   const prior = r.time, x = p.x, z = p.z
   r.time = Math.min(r.duration, prior + dt)
-  sample(p, r)
+  sample(p, r, prior + dt - r.time)
   p.distance += hypot(p.x - x, p.z - z)
   p.waterY = level
   p.depth = max(0, level - standingHeight(p))

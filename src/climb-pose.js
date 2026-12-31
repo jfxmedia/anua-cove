@@ -139,7 +139,8 @@ export function climber(joints, limbs) {
       chain(l.thigh, l.knee, l.foot, l.upper, l.lower, l.a, l.b, foot.weight, hints[i])
       l.toe.rotation.x *= 1 - foot.weight
       goal.copy(grip.target).add(Hips.position)
-      angle(l.clavicle, 0, s * 0.18, s * (0.091 + 0.135 * grip.open), grip.weight)
+      const hang = r.hang?.weight ?? 0
+      angle(l.clavicle, 0, s * 0.18, s * (0.091 + 0.135 * grip.open + 0.27 * hang), grip.weight)
       shoulder(l.arm, l.clavicle)
       pole.set(s * (1 + grip.open * 0.45), -0.72 + grip.open * 0.48, 0.52)
       const a = grip.angle + 0.18 + s * grip.turn
@@ -180,7 +181,11 @@ export function climber(joints, limbs) {
       // Turn the shins with the pelvis and reach back under the hips
       // before unlocking the planted foot into the normal gait solver.
       const through = smooth(0.51, 0.97, f)
-      const height = outside ? 0.19 + 0.28 * through : 0.078
+      // On a downhill exit the root descends while the inside heel is
+      // still above the far edge. Hold it up through the tuck; release
+      // the extra clearance with the sweep, not at the contact instant.
+      const heel = 0.04 + Math.max(0, r.drop * (0.5 - f))
+      const height = outside ? 0.19 + 0.28 * through : 0.078 + heel * sweep
       const along = outside
         ? 0.22 - 0.48 * smooth(0.11, 0.5, f) + 0.64 * smooth(0.63, 1, f)
         : 0.25 - 0.52 * through

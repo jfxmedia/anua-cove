@@ -8,7 +8,7 @@ import {
   onFootprint,
 } from './rock-floor.js'
 import { startClimb, advanceClimb, catchRock, autoClimb } from './climb.js'
-import { catchTrunk, advanceTrunk, pushTrunk } from './trunk-climb.js'
+import { catchTrunk, advanceTrunk, treeJump, pushTrunk } from './trunk-climb.js'
 import { tryVault, advanceVault } from './vault.js'
 import { landingZ } from './jump-pose.js'
 import { nearby } from './collisions.js'
@@ -139,6 +139,7 @@ export class Walker {
       launchSpeed: 0,
       landingSpeed: 0,
       climb: null,
+      treeClearance: 0,
       kickStem: null,
       autoGrip: null,
       blockedRock: null,
@@ -184,8 +185,8 @@ export class Walker {
     return contact
   }
   jump(time) {
+    if (this.climb?.stem) return treeJump(this)
     if (this.swimming) return dive(this, time)
-    if (this.climb?.stem) return pushTrunk(this)
     if (this.climb || this.launchIn > 0 || this.airborne || this.landedAgo < 0.16) return false
     this.autoGrip = this.footAim = null
     if (this.throwTime > 0.38 && (catchTrunk(this) || startClimb(this))) return true
@@ -202,6 +203,7 @@ export class Walker {
     return true
   }
   drop() {
+    if (this.climb?.stem) return pushTrunk(this)
     if (this.climb || this.pebble || this.diving || (this.swimming && this.y < this.waterY + 0.06))
       return
     const speed = 3.58 * Math.max(0.16, cos(this.pitch))
@@ -295,10 +297,15 @@ export class Walker {
     const approach = resolve(this, this.colliders, radius, start)
     // Two solid footprints can form a wedge. If solving one obstacle
     // pushes us through its neighbour, stay at the last reachable point.
-    if (hypot(this.x - x0, this.z - z0) > Math.max(0.016, 1.65 * dt * hypot(this.vx, this.vz))) {
-      this.x = x0
-      this.z = z0
-    }
+    const correction = hypot(this.x - x0, this.z - z0)
+    if (correction > Math.max(0.016, 1.65 * dt * hypot(this.vx, this.vz))) {
+      // A loaded grip can start inside the trunk's padded walking volume.
+      // Ease out of that initial overlap, not through a neighbouring solid.
+      const fraction = this.treeClearance > 0 ? 1.2 * dt / correction : 0
+      this.x = x0 + (this.x - x0) * fraction
+      this.z = z0 + (this.z - z0) * fraction
+      this.treeClearance = Math.max(0, this.treeClearance - dt)
+    } else this.treeClearance = 0
     const leaping = this.airborne && this.launchSpeed > 0
     if (leaping && !this.kickStem && this.throwTime > 0.38 && forward >= 0 && catchRock(this, start + this.lift)) {
       this.throwTime += dt

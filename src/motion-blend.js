@@ -17,9 +17,15 @@ export function motionBlend(joints) {
     const next = p.climb || p.kickStem
     const cut = dt < 0 || dt >= 0.25 || distance > 0.85
     if (next !== active || cut) {
+      // A gravity drop has no kick or positive launch speed. Give the
+      // hands the same short release without preserving a climbing grip.
+      const dropping = active?.hang && !next && p.airborne
       active = next
-      duration = cut || !next ? 0 : p.kickStem ? 0.185 :
-        next.kind === 'vault' ? 0.125 : next.catchDuration || next.walkBlend || 0
+      age = 0
+      if (cut) duration = 0
+      else if (dropping || p.kickStem) duration = 0.185
+      else if (next?.kind === 'vault') duration = 0.125
+      else duration = next?.catchDuration || next?.walkBlend || 0
       if (duration) {
         hip.copy(joints.Hips.position)
         const rate = interval > 0 && interval < 0.1 ? 1 / interval : 0
@@ -39,7 +45,8 @@ export function motionBlend(joints) {
       for (const t of tracks) t.previous.copy(t.bone.quaternion)
     }
     if (!duration) return
-    age = p.kickStem ? (p.launchSpeed - p.vy) / 9.81 : active.age ?? active.time
+    if (!active) age += dt
+    else age = p.kickStem ? (p.launchSpeed - p.vy) / 9.81 : active.age ?? active.time
     if (age >= duration) duration = 0
   }
 

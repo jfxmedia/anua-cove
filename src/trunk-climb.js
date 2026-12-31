@@ -1,7 +1,7 @@
 import { Quaternion, Vector3 } from 'three'
 import { clamp, smooth, land } from './coast.js'
 import { nearby } from './collisions.js'
-import { standingHeight, onFootprint } from './rock-floor.js'
+import { standingHeight, onFootprint, trackRock, supportHeight } from './rock-floor.js'
 import { walkingSurface } from './trail-stones.js'
 import { trunkAt } from './trunk-path.js'
 
@@ -60,7 +60,7 @@ function path(stem, aim) {
     out.x += centre.x
     out.z += centre.z
   }
-  return { length, frame, section, place }
+  return { length, frame, section, place, centre, tangent }
 }
 
 function clear(p, stem, pos, floor, pad = 0.18) {
@@ -147,11 +147,11 @@ export function catchTrunk(p) {
   return true
 }
 
-// Plant both feet before the push, including when Jump interrupts a
+// Plant both feet before the push, including when pushing out of a
 // shimmy. Aim away from this section of bark, independent of the camera.
 export function pushTrunk(p) {
   const r = p.climb
-  if (r.time < hop || r.push) return false
+  if (r.time < hop || r.push || r.hang) return false
   const bark = trunkAt(r.stem, r.pelvis.y)
   const normal = new Vector3(p.x - bark.x, 0, p.z - bark.z).normalize()
   // Check the drive and the first part of flight. After that the regular
@@ -355,6 +355,98 @@ function dismount(p, r) {
   return true
 }
 
+// Jump changes the support, not the climb height. Rotate around the same
+// ring toward its low side using the ordinary alternating grips. A vertical
+// trunk has no underside, so keep the side chosen with the stick.
+export function treeJump(p) {
+  const r = p.climb
+  if (r.time < hop || r.push) return false
+  if (!r.hang) {
+    r.pushBlocked = false
+    const { wood, orbit } = r
+    const station = r.start + (r.time - hop) / r.period * r.stride + 0.54
+    wood.section(station)
+    const { x, z } = wood.tangent
+    const delta = atan2(x, z) - r.aim - orbit
+    const grip = { ...wood.centre }, target = new Vector3()
+    let turn = hypot(x, z) > 0.09 ? atan2(sin(delta), cos(delta)) : 0
+    // Test a shoulder-width arc once. If the short way is blocked by
+    // another trunk, take the clear side instead of swinging through it.
+    if (turn) {
+      const arc = angle => {
+        const count = Math.ceil(Math.abs(angle) / 0.12)
+        for (let i = 1; i <= count; i++) {
+          wood.section(station - 0.54, orbit + angle * i / count)
+          wood.place(target, 0, 0.268)
+          if (!clear(p, r.stem, target, target.y - 0.67, 0.24)) return false
+        }
+        return true
+      }
+      const around = turn - Math.sign(turn) * Math.PI * 2
+      if (!arc(turn) && arc(around)) turn = around
+    }
+    r.hang = {
+      grip, from: orbit, turn, duration: Math.abs(turn) * 0.36,
+      age: 0, weight: 0, target,
+    }
+    r.noFooting = false
+    return true
+  }
+
+  // The original launch ledge may be well behind us after an orbit.
+  // Reacquire the actual stone or terrain under the current body and let
+  // the usual gravity, impact and buoyancy paths take over without a hop.
+  const sole = standingHeight(p)
+  p.climb = p.support = p.departed = null
+  p.airborne = true
+  p.treeClearance = 0.36
+  p.launchSpeed = p.vy = p.approach = p.eyeOffset = 0
+  trackRock(p, p.x, p.z, sole, 0)
+  p.lift = Math.max(0, sole - standingHeight(p))
+  return true
+}
+
+function suspend(p, r) {
+  const { hang, pelvis, limbs } = r
+  const { grip, target } = hang
+  const t = hang.age - hang.duration
+  if (t <= 0) return
+  const w = hang.weight = smooth(0, 0.38, t)
+  const angle = Math.asin(Math.min(0.88, 0.155 / (grip.r + 0.035)))
+  const reach = grip.r + 0.28
+  const x = grip.x + sin(p.heading) * reach, z = grip.z + cos(p.heading) * reach
+  // Keep the legs clear at the very first grip, just above the ground.
+  hang.floor ??= supportHeight(p, x, z, pelvis.y - 0.67)
+  const y = Math.max(hang.floor + 0.96, grip.y - 0.94)
+  pelvis.lerp(target.set(x, y, z), w)
+  r.tilt.slerp(r.inverse.identity(), w)
+  r.eye.lerp(target.set(0, 0.7, 0), w)
+  r.body[1] = pelvis.y - r.base
+  p.x = pelvis.x
+  p.z = pelvis.z
+  p.y = pelvis.y + r.eye.y
+  r.lean = mix(r.lean, 0.064, w)
+  r.twist *= 1 - w
+  r.bank *= 1 - w
+  r.look = mix(r.look, 0.32, w)
+  // Settle both wrists onto one pair of fixed bark contacts. Below
+  // those contacts the legs trail freely instead of gripping the tree.
+  const swing = 0.103 * sin(6 * t) * Math.exp(-1.35 * t) + 0.019 * sin(2.4 * t)
+  for (let i = 0; i < 4; i++) {
+    const l = limbs[i], s = i % 2 ? 1 : -1
+    if (i < 2) {
+      target.set(s * sin(angle) * (grip.r + 0.035), grip.y - y, cos(angle) * (grip.r + 0.035) - reach)
+      l.angle = mix(l.angle, angle, w)
+    } else {
+      l.pin *= 1 - w
+      target.set(s * 0.125, -0.838 + s * 0.013, 0.12 + swing + s * 0.036)
+    }
+    l.open *= 1 - w
+    l.turn *= 1 - w
+    l.target.lerp(target, w)
+  }
+}
+
 function axis(input) {
   return Math.sign(input) * clamp((Math.abs(input) - 0.14) / 0.86)
 }
@@ -367,7 +459,11 @@ export function advanceTrunk(p, dt, forward, side, level) {
   const mounting = clamp(hop - r.age, 0, dt)
   if (mounting > 0) r.time = Math.min(hop, r.age + dt)
   r.age += dt
-  if (r.push) {
+  const hang = r.hang
+  if (hang) {
+    hang.age += dt
+    if (hang.duration > 0) r.orbit = hang.from + hang.turn * smooth(0, hang.duration, hang.age)
+  } else if (r.push) {
     r.push.age += dt
   } else if (dt > mounting) {
     const vertical = axis(forward), lateral = axis(side)
@@ -390,11 +486,18 @@ export function advanceTrunk(p, dt, forward, side, level) {
   r.circling = clamp(r.circling + (orbit !== r.orbit ? 1 : -1) * dt * 9)
   sample(p, r)
   if ((time !== r.time || orbit !== r.orbit) && r.time >= hop &&
-    !clear(p, r.stem, r.pelvis, r.pelvis.y - 0.67)) {
+    !clear(p, r.stem, r.pelvis, r.pelvis.y - 0.67, hang ? 0.24 : 0.18)) {
     r.time = Math.max(hop, time)
     r.orbit = orbit
+    // A neighbouring tree can block the swing. Lower on this side
+    // instead of forcing the character through the obstruction.
+    if (hang) {
+      hang.duration = hang.age
+      hang.turn = orbit - hang.from
+    }
     sample(p, r)
   }
+  if (hang) suspend(p, r)
   p.yaw += r.orbit - orbit
   r.atTop = r.time === r.duration
   p.distance += hypot(p.x - x, p.z - z)

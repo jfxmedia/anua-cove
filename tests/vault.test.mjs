@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import test from 'node:test'
-import { BoxGeometry, Vector3 } from 'three'
+import { BoxGeometry, MeshBasicMaterial, Scene, Vector3, Vector4 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { land, placements } from '../src/coast.js'
 import { indexObstacles, trunk } from '../src/collisions.js'
 import { Walker } from '../src/physics.js'
 import { standingHeight } from '../src/rock-floor.js'
 import { rockShape } from '../src/rock-shape.js'
+import { traveler } from '../src/traveler.js'
 
 const run = { forward: 1, side: 0, fast: true }
 
@@ -106,4 +107,59 @@ test('the planted granite near the western cove has a running vault across its n
   const rx = box.x * scale * size * 0.483, rz = box.z * scale * size * 0.483
   const rock = { x, z, a, rx, rz, top: shape.bounds.max.y, shape, kind: 'rock' }
   cross(rock, [0.75, 26.55, 0, 0], 60)
+})
+
+test('the posed toes and ankles clear wide rails and downhill exits while the wrist bears weight', async () => {
+  const bytes = await readFile('public/assets/traveler.glb')
+  const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '')
+  const u = { soles: { value: new Vector4() }, focus: { value: new Vector4() } }
+  const material = new MeshBasicMaterial()
+  const rig = traveler(new Scene(), { material: () => material }, { traveler: scene }, u)
+  const point = new Vector3()
+  const feet = ['FootL', 'FootR', 'ToeL', 'ToeR'].map((name) => rig.actor.getObjectByName(name))
+  const target = new Vector3()
+  // Two approach lengths mirror the support side. The longest z=10
+  // route drops more than half a metre from its start to its exit.
+  for (const hz of [30, 60, 90, 144]) {
+    for (const [height, depth, z] of [
+      [0.95, 0.8, 14],
+      [1.05, 1.4, 14],
+      [0.95, 1.2, 10],
+      [1.15, 1.4, 10],
+    ]) {
+      for (const start of [3.1, 4]) {
+        const rock = rail(height, depth, z)
+        const { p } = runner(rock, [0, z + start, 0, 0])
+        let planted = 0, over = 0
+        for (let i = 1; i < 3 * hz; i++) {
+          const prevZ = p.z
+          p.move(run, 1 / hz, i / hz)
+          rig.update(p, i / hz, true)
+          const r = p.climb
+          if (!r && planted) {
+            assert((prevZ - p.z) * hz > 2.7, 'lost motion in the exit substep')
+            break
+          }
+          if (!r) continue
+          assert.equal(r.kind, 'vault')
+          for (const joint of feet) {
+            point.setFromMatrixPosition(joint.matrixWorld)
+            const top = rock.shape.height(point.x, point.z)
+            if (!Number.isFinite(top)) continue
+            assert(point.y - top >= 0.05, joint.name + ' clearance ' + (point.y - top))
+            over++
+          }
+          if (r.contact === 1) {
+            const wrist = rig.actor.getObjectByName(r.side > 0 ? 'HandL' : 'HandR')
+            point.setFromMatrixPosition(wrist.matrixWorld)
+            target.copy(r.hand)
+            target.y += 0.052
+            assert(point.distanceTo(target) < 0.001, 'loaded wrist drift')
+            planted++
+          }
+        }
+        assert(!p.climb && over > 0 && planted >= 0.045 * hz)
+      }
+    }
+  }
 })

@@ -108,6 +108,12 @@ test('Run selects sprint speed without issuing movement or rewriting the joystic
   event(canvas, 'pointerdown', 2)
   event(canvas, 'pointermove', 2, 104, 52)
   assert.deepEqual(input.read(), { side: 1, forward: 0, fast: true })
+  for (const climb of [{ kind: 'vault' }, null]) {
+    player.climb = climb
+    input.syncRunMode()
+    assert.equal(run.getAttribute('aria-pressed'), 'true')
+    assert.deepEqual(input.read(), { side: 1, forward: 0, fast: true })
+  }
   event(canvas, 'pointermove', 2, 52, 104)
   assert.deepEqual(input.read(), { side: 0, forward: -1, fast: true })
   event(canvas, 'pointermove', 2)
