@@ -235,10 +235,9 @@ export function controls(canvas, player, actions, display) {
     right = null
     if (e.type === 'pointerup' && e.pointerType === 'mouse' && drag < 5 && canvas.requestPointerLock) {
       try {
-        canvas.requestPointerLock()?.catch(() => actions.note('Drag to look around'))
-      } catch {
-        actions.note('Drag to look around')
-      }
+        // Drag-look remains available if the browser refuses pointer lock.
+        canvas.requestPointerLock()?.catch(() => {})
+      } catch {}
     }
   }
   for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'])

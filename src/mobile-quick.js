@@ -20,9 +20,6 @@ export function quickResolution(button, menu, storage, choose, locked) {
   function sync() {
     const active = !locked && supported(menu.value)
     button.setAttribute('aria-pressed', String(active))
-    button.title = locked
-      ? 'Super resolution is locked by this renderer study'
-      : active ? 'Super resolution on · Tap for Native' : 'Super resolution off · Tap to restore'
     if (!active || menu.value === last) return
     last = menu.value
     try {

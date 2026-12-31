@@ -25,9 +25,11 @@ function fixture(mode = 'native', saved, blocked = false, disabled = []) {
 test('the mobile quick switch restores Automatic by default and switches off to native, not a manual guess', () => {
   const { quick, button, menu, calls } = fixture('custom')
   assert.equal(button['aria-pressed'], 'false')
+  assert.equal(button.title, undefined)
   quick.toggle()
   assert.equal(menu.value, 'automatic')
   assert.equal(button['aria-pressed'], 'true')
+  assert.equal(button.title, undefined)
   quick.toggle()
   assert.equal(button['aria-pressed'], 'false')
   assert.deepEqual(calls, [['auto', 'automatic'], [100, 'native']])

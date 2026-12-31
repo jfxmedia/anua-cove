@@ -200,7 +200,6 @@
         </button>
       </div>
       <div id="crosshair"></div>
-      <div id="note" class="glass" role="status" hidden></div>
       <div id="running" class="glass" hidden>
         <span id="timer" role="timer"></span>
         <button id="stopWalk" aria-label="Stop performance test">
@@ -276,7 +275,7 @@
               <div class="effectPair">
                 <div class="row pixels">
                   <label for="effectScale">Effects</label>
-                  <select id="effectScale" title="Reflections, contact lighting and underwater sunlight">
+                  <select id="effectScale">
                     <option value="auto">Auto</option>
                     <option value="full">Full</option>
                     <option value="balanced">Balanced</option>
@@ -371,9 +370,9 @@
                 </div>
                 <div class="row">
                   <span>Water mode</span>
-                  <button id="waterMode" title="Switch water (K)" aria-keyshortcuts="K"></button>
+                  <button id="waterMode" aria-keyshortcuts="K"></button>
                 </div>
-                <button class="action" id="branch" title="Drop or lift the branch (J)" aria-keyshortcuts="J"></button>
+                <button class="action" id="branch" aria-keyshortcuts="J"></button>
               </details>
               <details id="data">
                 <summary>Renderer details</summary>

@@ -164,7 +164,6 @@ async function main() {
     sampled = 0,
     foregroundMs = 0,
     completedWalks = 0,
-    notice,
     benchmark = null,
     lastRun = null,
     ready = false,
@@ -174,7 +173,6 @@ async function main() {
     mobile: touch,
     landscape: $('landscape'),
     fullscreen: $('fullscreen'),
-    note,
     resize() {
       input.clear()
       if (benchmark) endTest(false)
@@ -249,7 +247,7 @@ async function main() {
     applyProfile()
     pauseAuto()
     if (!saveReconstructionProfile(storage, profile.value) && !params.has('verify'))
-      note('Reconstruction set for this visit')
+      console.warn('Reconstruction set for this visit')
   }
   sharpness.oninput = () => {
     if (benchmark) endTest(false)
@@ -261,7 +259,7 @@ async function main() {
     applyTracking()
     pauseAuto()
     if (!saveReconstruction(storage, sharpness.valueAsNumber, tracking.checked) && !params.has('verify'))
-      note('Image settings set for this visit')
+      console.warn('Image settings set for this visit')
   }
   const effects = $('effectScale')
   const autoEffects = effects.querySelector('option[value="auto"]')
@@ -280,7 +278,7 @@ async function main() {
     if (benchmark) endTest(false)
     resize()
     if (!saveEffects(storage, effects.value) && !params.has('verify'))
-      note('Effect resolution set for this visit')
+      console.warn('Effect resolution set for this visit')
   }
   const reflections = $('reflections')
   reflections.value = readReflections(storage, touch)
@@ -291,7 +289,7 @@ async function main() {
     view.setAdaptiveReflections(reflections.value === 'adaptive')
     showPreset()
     if (!saveReflections(storage, reflections.value) && !params.has('verify'))
-      note('Reflections set for this visit')
+      console.warn('Reflections set for this visit')
   }
   for (const value of percentages) {
     const label = value === 100 ? '100% · Native' : value + '%'
@@ -305,7 +303,7 @@ async function main() {
     percent = startPercent(mode, value, touch)
     resize()
     if (!saveResolution(storage, value, mode) && !params.has('verify'))
-      note('Resolution set for this visit')
+      console.warn('Resolution set for this visit')
   }
   selector.onchange = () => {
     const value = selector.value === 'auto' ? 'auto' : Number(selector.value)
@@ -347,7 +345,7 @@ async function main() {
           saveEffects(storage, effects.value),
           saveReflections(storage, reflections.value),
         ]
-        if (!saved.every(Boolean) && !params.has('verify')) note('Graphics set for this visit')
+        if (!saved.every(Boolean) && !params.has('verify')) console.warn('Graphics set for this visit')
       }
     }
   }
@@ -447,7 +445,7 @@ async function main() {
       try {
         await view.indirect.prepareBounce()
       } catch {
-        note('GI failed to load. Tap the bulb to retry.')
+        console.warn('GI failed to load.')
         return
       } finally {
         giButton.setAttribute('aria-busy', 'false')
@@ -473,12 +471,6 @@ async function main() {
       .querySelector('use')
       .setAttribute('href', isNight(h) ? '#moon' : '#sun')
     $('clock').setAttribute('aria-label', 'Island time ' + stamp + ', change time of day')
-  }
-  function note(text) {
-    $('note').textContent = text
-    $('note').hidden = false
-    clearTimeout(notice)
-    notice = setTimeout(() => ($('note').hidden = true), 2700)
   }
   const gear = $('gear'),
     quick = $('quick')
@@ -523,7 +515,7 @@ async function main() {
   }
   function bigWave() {
     if (!ready || benchmark || flight || loaded.study.running || body.classList.contains('menu')) return
-    note(sendWave(time) ? 'Big wave incoming' : 'Swell already in motion')
+    sendWave(time)
   }
   const viewpoints = [
     { key: 'cove', label: 'Cove' },
@@ -537,11 +529,10 @@ async function main() {
     destination = viewpoints[(index + 1) % viewpoints.length]
     const button = $('nextView')
     button.setAttribute('aria-label', 'Next view, ' + destination.label)
-    button.title = 'Next view · ' + destination.label + ' (N)'
   }
   function nextView() {
     if (!ready || benchmark || flight || loaded.study.running || body.classList.contains('menu')) return
-    const { key, label } = destination
+    const { key } = destination
     // A pending water update may finish after the move. Skip that draw
     // and let the next frame sample the new spot on the same island clock.
     manualEpoch++
@@ -550,7 +541,6 @@ async function main() {
     player.relocate(starts.get(key))
     view.cameraCut()
     swimControls()
-    note(label)
     syncView(key)
   }
   function reset(location = 'trail') {
@@ -577,7 +567,6 @@ async function main() {
     if (cove || island) setPerspective(false)
     clock(cove ? 12 : referenceHour)
     if (!cove && !island) $('telemetry').hidden = false
-    $('note').hidden = true
     $('running').hidden = false
     $('swapView').disabled = true
     giButton.disabled = true
@@ -619,10 +608,7 @@ async function main() {
     $('running').hidden = true
     $('swapView').disabled = false
     giButton.disabled = giButton.getAttribute('aria-busy') === 'true'
-    if (!success) {
-      note(run.island ? 'Island test stopped' : run.cove ? 'Beach test stopped' : run.ticket ? 'Walk stopped. Nothing sent.' : 'Walk stopped')
-      return
-    }
+    if (!success) return
     const { island } = run
     if (island) {
       run.frames = island.intervals
@@ -630,7 +616,7 @@ async function main() {
     }
     const beach = run.cove && coveProfile(run.frames, run.workload)
     if (run.cove && !beach) {
-      note('Incomplete beach test. Try again.')
+      console.warn('Incomplete beach test. Try again.')
       return
     }
     if (beach) {
@@ -640,7 +626,7 @@ async function main() {
     }
     const data = summarize(run.frames)
     if (!data) {
-      note('No frame samples')
+      console.warn('No frame samples')
       return
     }
     const counts = island?.counters ?? sceneCounters()
@@ -862,19 +848,13 @@ async function main() {
   function drop() {
     if (player.climb) {
       if (player.drop()) swimControls()
-      else if (player.climb.pushBlocked) note('Move around the trunk for room to push off')
       return
     }
     player.drop()
-    if (player.z > 4.6) note('Walk closer to the water for a splash')
   }
-  let lastAction = 'Jump',
-    noFooting = false,
-    offshore = false
+  let lastAction = 'Jump'
   function swimControls() {
     input.syncRunMode()
-    if (player.climb?.noFooting && !noFooting) note('Move around the trunk to find a place to step off')
-    noFooting = !!player.climb?.noFooting
     let action = 'Jump'
     if (player.climb?.stem && !player.climb.push) action = player.climb.hang ? 'Let go' : 'Hang'
     else if (player.climb) action = 'Climb'
@@ -891,19 +871,11 @@ async function main() {
       rock.querySelector('use').setAttribute('href', push ? '#pushIcon' : '#stone')
       lastAction = action
     }
-    if (player.returnFlow > 0.22 && !offshore) note('The current turns back toward the cove')
-    offshore = player.returnFlow > 0.22
   }
   function jump() {
     view.swash.creek.flush()
     view.swash.basins?.flush()
-    if (player.jump(time)) {
-      if (player.climb?.hang) note(touch ? 'Tap the down arrow to let go.' : 'Press Space again to let go.')
-      else if (player.climb?.stem) note(touch
-        ? 'Move to climb or circle. Tap ↑ to hang or → to push off.'
-        : 'Move to climb or circle. Space to hang or F to push off.')
-      swimControls()
-    }
+    if (player.jump(time)) swimControls()
   }
   function pause() {
     if (!ready || benchmark || body.classList.contains('menu')) return
@@ -941,7 +913,6 @@ async function main() {
         body.classList.remove('clean')
       },
       settings,
-      note,
       drop,
       bigWave,
       reset,
@@ -1147,7 +1118,7 @@ async function main() {
         if (b.repeat < 0 || progress >= (b.repeat + 1) * stopSeconds) {
           if (b.repeat >= 0 && !finishStop(b, performance.memory?.usedJSHeapSize, sceneCounters())) {
             endTest(false)
-            note('Incomplete island test. Try again.')
+            console.warn('Incomplete island test. Try again.')
             nextFrame()
             return
           }
@@ -1283,7 +1254,6 @@ async function main() {
     setPerspective,
     closeSettings: close,
     lockOff,
-    note,
     busy: () => !ready || flight || benchmark || body.classList.contains('menu'),
     resolution,
     clock,
