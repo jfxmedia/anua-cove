@@ -7,7 +7,7 @@ import { sheetAirGLSL } from './cascade-froth.js'
 import { fallsObstacles } from './cascade-contact.js'
 import { cascadeWorker, copyCascade } from './cascade-worker.js'
 import { showDrop } from './cascade-packet.js'
-import { cascadeFlow, rate } from './cascade.js'
+import { activeCascade, cascadeFlow, rate, startRange } from './cascade.js'
 import { pool } from './jungle-creek.js'
 import { sheetColumns } from './cascade-sheet.js'
 import { columns, cascadeSkin } from './cascade-skin.js'
@@ -232,7 +232,7 @@ export function waterfall(scene, params, flow) {
       // Prior visibility is only a scheduling hint. Newly exposed water
       // is reconstructed locally in prepare() using the exact current view.
       if (!spray || !material.visible || !geometry.drawRange.count || !player ||
-          (player.x - pool.x) ** 2 + (player.z - pool.z) ** 2 > 16 ** 2) return
+          !activeCascade(flow, player)) return
       return builder.start(t, flow, spray)
     }
   }
@@ -250,8 +250,7 @@ export function waterfall(scene, params, flow) {
     geometry.setDrawRange(0, 0)
   }
   function step(t, player, emit, haze, air, defer = false) {
-    if (flow.tick === undefined || (player.x - pool.x) ** 2 + (player.z - pool.z) ** 2 > 16 ** 2)
-      return reset()
+    if (!activeCascade(flow, player)) return reset()
     pendingTime = t
     spray = !!emit
     geometry.setDrawRange(0, 0)
@@ -276,7 +275,8 @@ export function waterfall(scene, params, flow) {
   // on the beach. Build one frozen sample without advancing the live flow
   // or injecting any impacts into the player's water, spray or audio.
   function inspect(t, lens, enabled, foam, player) {
-    if (pendingTime !== undefined || geometry.drawRange.count || (lens.x - pool.x) ** 2 + (lens.z - pool.z) ** 2 > 16 ** 2) return
+    if (pendingTime !== undefined || geometry.drawRange.count ||
+        (lens.x - pool.x) ** 2 + (lens.z - pool.z) ** 2 > startRange ** 2) return
     const sample = cascadeFlow(flow.seed)
     const end = Math.floor(t * rate)
     const rest = (x, z, y) => y

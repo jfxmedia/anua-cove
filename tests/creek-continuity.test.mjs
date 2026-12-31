@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { Scene } from 'three'
 import { rate, rows, warmTicks, maxLiveTicks } from '../src/cascade.js'
+import { cascadeFoam } from '../src/cascade-foam.js'
+import { waterfall } from '../src/waterfall.js'
 import { creekWater, creekRows } from '../src/creek-water.js'
 import { maxFrameSeconds } from '../src/day.js'
 import { pool } from '../src/jungle-creek.js'
@@ -73,6 +76,49 @@ test('inbound survey is bounded and silent and matches at 30 and 60 Hz, includin
     return s
   }
   compare(approach(1), approach(2))
+})
+
+test('a short sidestep keeps mature foam and delivers each splash, plume and mist burst once', () => {
+  const { flow, water } = setup()
+  function effects() {
+    const sheet = waterfall(new Scene(), {}, flow)
+    const foam = cascadeFoam(new Scene(), new Scene(), {}, water)
+    const drops = [], mist = [], air = []
+    return {
+      drops, mist, air, foam,
+      step(t, p) {
+        sheet.step(t, p, e => drops.push(e), { burst: (...a) => mist.push(a) }, { burst: (...a) => air.push(a) }, true)
+        foam.step(t, p, true)
+      },
+    }
+  }
+  const inside = at(15.99), outside = at(16.01)
+  const steady = effects(), crossing = effects()
+  const back = rate + maxLiveTicks
+  for (let i = 0; i <= back; i++) {
+    const p = i < rate || i === back ? inside : outside
+    water.advance(i / rate, p)
+    steady.step(i / rate, inside)
+    crossing.step(i / rate, p)
+    assert.deepEqual(crossing.foam.stats, steady.foam.stats)
+  }
+  for (const key of ['drops', 'mist', 'air']) {
+    assert(steady[key].length > 0)
+    assert.equal(crossing[key].length, steady[key].length)
+    assert.deepEqual(crossing[key], steady[key])
+  }
+  for (const key of ['surface', 'suds', 'bubbles']) {
+    const parcels = fx => fx.foam[key].geometry.attributes.parcel.array
+    assert.deepEqual(parcels(crossing), parcels(steady))
+  }
+  assert(crossing.foam.stats.surface > 0)
+  for (let i = back + 1; i <= back + maxLiveTicks + 1; i++) {
+    water.advance(i / rate, outside)
+    crossing.step(i / rate, outside)
+  }
+  assert.equal(flow.tick, undefined)
+  assert.equal(crossing.foam.stats.surface, 0)
+  assert.equal(crossing.foam.stats.submerged, 0)
 })
 
 test('idle, retreat and distant frames never run the survey continuously', () => {
