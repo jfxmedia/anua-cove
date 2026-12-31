@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { first } from './atmosphere.js'
 import { activeCascade, maxLiveTicks, rate, warmTicks } from './cascade.js'
 import { bodySection } from './cascade-contact.js'
@@ -134,7 +135,6 @@ void main(){
 function batch(scene, uniforms, kind, name, base, perPatch = 1) {
   const g = new T.InstancedBufferGeometry()
   g.setAttribute('position', base.attributes.position)
-  g.setAttribute('uv', base.attributes.uv)
   g.setIndex(base.index)
   function attribute(name) {
     const a = new T.InstancedBufferAttribute(new Float32Array(capacity * perPatch * 4), 4)
@@ -173,16 +173,24 @@ function batch(scene, uniforms, kind, name, base, perPatch = 1) {
   return { mesh, add, publish }
 }
 
+// The shader derives both the cap gradient and film coordinates from
+// position. UV seams and per-wedge poles need no separate vertex work.
+function bubbleGeometry(sides, rings, arc = Math.PI) {
+  const g = new T.SphereGeometry(1, sides, rings, 0, 2 * Math.PI, 0, arc)
+  return mergeVertices(g.deleteAttribute('uv').deleteAttribute('normal'))
+}
+
 export function cascadeFoam(world, waterScene, params, creek) {
   const foam = batch(waterScene, params, 'FILM', 'Cascade foam', new T.PlaneGeometry(2, 2, 4, 4))
-  const air = batch(world, params, 'SUBMERGED', 'Plunge pool air', new T.SphereGeometry(1, 7, 5), 4)
+  const air = batch(world, params, 'SUBMERGED', 'Plunge pool air', bubbleGeometry(7, 5), 4)
   const suds = batch(waterScene, params, 'SUDS', 'Cascade and pool suds',
-    new T.SphereGeometry(1, 9, 3, 0, 2 * Math.PI, 0, Math.PI / 2), capsPerPatch)
+    bubbleGeometry(9, 3, Math.PI / 2), capsPerPatch)
   const live = [], jets = []
   const stats = { surface: 0, attached: 0, clinging: 0, submerged: 0, dives: 0, returns: 0 }
   let last
 
   function reset() {
+    creek.foamSteps?.delete(intermediate)
     last = undefined
     live.length = jets.length = 0
     stats.surface = stats.attached = stats.clinging = stats.submerged = stats.dives = stats.returns = 0
@@ -331,11 +339,13 @@ export function cascadeFoam(world, waterScene, params, creek) {
   // A stone entering the flow can cover foam emitted a few ticks ago.
   // Push these patches out to its wet perimeter at their present height.
   function displace(p, obstacles, lag) {
-    const y = p.stage === 2 ? creek.level(p.x, p.z, falls.y) - p.depth : p.y
+    let y
     for (const solid of obstacles) {
       // Cull on the swept extent before finding the local arm or leg
       // section. A rotating limb may have been wider a few ticks ago.
       if (abs(p.x - solid.x + (solid.dx ?? 0) * lag) >= solid.rx + abs(solid.dhx ?? 0) * lag) continue
+      if (abs(p.z - solid.z + (solid.dz ?? 0) * lag) >= solid.rz + abs(solid.dhz ?? 0) * lag) continue
+      y ??= p.stage === 2 ? creek.level(p.x, p.z, falls.y) - p.depth : p.y
       const b = bodySection(solid, p.x, y, p.z, lag)
       const dx = p.x - b.x + (b.dx ?? 0) * lag
       if (abs(dx) >= b.rx) continue
@@ -636,6 +646,19 @@ export function cascadeFoam(world, waterScene, params, creek) {
     suds.publish()
   }
 
+  function catchUp(flow) {
+    // The strike archive holds fifteen ticks. Usually only the newest
+    // one is needed, even when the display spans multiple water steps.
+    const { strikes, tick } = flow
+    let start = strikes.length
+    while (start && strikes[start - 1].i > last) start--
+    while (last < tick) start = advance(++last, start, flow)
+  }
+
+  function intermediate(flow) {
+    if (last + 1 === flow.tick) catchUp(flow)
+  }
+
   function step(t, player, enabled, flow = creek.cascade) {
     const tick = flow.tick
     if (!enabled || !activeCascade(flow, player)) {
@@ -649,8 +672,9 @@ export function cascadeFoam(world, waterScene, params, creek) {
       reset()
       last = tick - warmTicks
     }
-    let start = 0
-    while (last < tick) start = advance(++last, start, flow)
+    if (flow === creek.cascade) creek.foamSteps?.add(intermediate)
+    else creek.foamSteps?.delete(intermediate)
+    catchUp(flow)
     publish()
   }
 

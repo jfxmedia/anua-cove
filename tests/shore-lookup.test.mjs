@@ -55,3 +55,22 @@ test('ground reconstructs a second stationary foam rim only inside the survey ov
   assert.match(rim, /shoreLookup[\s\S]*\.primary[\s\S]*rimOnPage[\s\S]*\.overlap[\s\S]*return/)
   assert.match(rim, /return[^;]*;[\s\S]*\.home[\s\S]*rimOnPage[\s\S]*\.weight[\s\S]*return mix/)
 })
+
+test('rock runoff and wet bands follow the same overlap without doubling ordinary stone reads', () => {
+  for (const mobile of [false, true]) {
+    const m = makeSurface({ multisample: { value: !mobile } }, { 'granite-n': {} }, 'granite', ['STONE', 'DOUBLE'])
+    const { fragment } = compile({ defines: m.defines, vert: m.vertexShader, frag: m.fragmentShader })
+    const fn = name => fragment.split('fn ' + name)[1].split('\n}')[0]
+    assert.equal(fn('smoothFilm').match(/textureSampleLevel\(img_grid,/g).length, 4)
+    assert.match(fn('stoneFilm'), /smoothFilm[^;]+img_rockWet[\s\S]*if [\s\S]*smoothFilm[^;]+img_rockWet/)
+    for (const [name, sample] of [['runoffFront', 'smoothFilm'], ['stoneWater', 'stoneFilm']]) {
+      const body = fn(name)
+      const [primary, overlap] = body.split('.overlap;')
+      assert.match(primary, /shoreLookup[\s\S]*\.primary/)
+      assert.equal(primary.split(sample).length, 2)
+      assert.match(overlap, /if [\s\S]*\.home[\s\S]*\.weight[\s\S]*mix\(/)
+      assert.equal(overlap.split(sample).length, 2)
+      assert.match(overlap, /shoreMask/)
+    }
+  }
+})

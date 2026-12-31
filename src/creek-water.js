@@ -300,6 +300,9 @@ export function creekWater(atlas, seed) {
       dirty.fill(0)
       fluid.predict(tick + 1, poolData, submitNext)
     }
+    // Give live contact foam the actual waterline before the next tick
+    // replaces it. The last tick still belongs to the normal draw step.
+    if (steps > 1) for (const step of creek.foamSteps) step(cascade)
   }
   function publish() {
     // Upload contiguous rows without the unused atlas columns between them.
@@ -329,6 +332,7 @@ export function creekWater(atlas, seed) {
     previousRange = Infinity
     previousTick = lastInside = undefined
     cascade.reset()
+    creek.foamSteps.clear()
     if (last === undefined) return
     for (const c of cells) {
       const { k, offset } = c
@@ -487,7 +491,7 @@ export function creekWater(atlas, seed) {
     return inside(x, z) && !!wet[pixel(x, z)]
   }
   const creek = { advance, reset, flush, level, boil, inPool, sectionRest, sectionRange, splash, cascade, poolStats,
-    contactPose: null, entryStep: null }
+    contactPose: null, entryStep: null, foamSteps: new Set() }
   return creek
 }
 

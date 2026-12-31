@@ -84,8 +84,11 @@ export function shoreKernel(s) {
   if (s.roaming) basins.push(s.roaming)
   const models = basins.map((b) => b.model)
   const tables = []
+  function reserve(target, key, Type, length) {
+    tables.push({ target, key, Type, length })
+  }
   function plan(target, keys) {
-    for (const key of keys) tables.push({ target, key, source: target[key] })
+    for (const key of keys) reserve(target, key, target[key].constructor, target[key].length)
   }
   plan(s, shoreKeys)
   plan(contact, surveyKeys)
@@ -103,20 +106,21 @@ export function shoreKernel(s) {
       plan(b.drift.next, [0, 1, 2, 3])
     }
   }
-  const bands = { train: waveTrain(), frame: new Float64Array(waveFrameLength) }
+  const bands = { train: waveTrain() }
   if (!bands.train) return null
-  plan(bands, ['train', 'frame'])
+  plan(bands, ['train'])
+  // Scratch lives above __heap_base in a fresh, zero-filled instance. Reserve
+  // it directly instead of allocating empty JS arrays and copying them in.
+  reserve(bands, 'frame', Float64Array, waveFrameLength)
   const batches = [s, ...basins].map((owner) => {
     const list = owner === s ? s.cells : owner.mouth || owner.open
     const capacity = owner === s.roaming ? owner.model.n : list.length
-    const batch = { owner, list, coeff: new Float32Array(capacity * waveStride) }
-    plan(batch, ['coeff'])
+    const batch = { owner, list }
+    reserve(batch, 'coeff', Float32Array, capacity * waveStride)
     if (owner !== s) {
-      batch.output = new Float64Array(capacity * 3)
-      plan(batch, ['output'])
+      reserve(batch, 'output', Float64Array, capacity * 3)
       // Inlet shape and bed terms are constant until the next survey.
-      batch.fixed = new Float64Array(capacity * 8)
-      plan(batch, ['fixed'])
+      reserve(batch, 'fixed', Float64Array, capacity * 8)
     }
     return batch
   })
@@ -128,7 +132,7 @@ export function shoreKernel(s) {
     let end = base + cells.length * 16 * 8
     for (const entry of tables) {
       entry.offset = end
-      end += (entry.source.byteLength + 7) & ~7
+      end += (entry.length * entry.Type.BYTES_PER_ELEMENT + 7) & ~7
     }
     // All basins advance synchronously, so they can share one scratch buffer.
     parcelOffset = end
@@ -151,26 +155,24 @@ export function shoreKernel(s) {
     const { i, y, fx, fz, blend, basin } = cells[id]
     const j = 4 * i,
       prox = 1 - smooth(0, 1.15, q[j + 2] / 127.5)
-    site.set(
-      [
-        i,
-        y,
-        fx,
-        fz,
-        prox,
-        prox ? (q[j] - 128) / 127 : 0,
-        prox ? (q[j + 1] - 128) / 127 : 0,
-        blend || 0,
-        basin === s.spring ? 1 : 0,
-      ],
-      id * 9,
-    )
+    const k = id * 9
+    site[k] = i
+    site[k + 1] = y
+    site[k + 2] = fx
+    site[k + 3] = fz
+    site[k + 4] = prox
+    site[k + 5] = prox ? (q[j] - 128) / 127 : 0
+    site[k + 6] = prox ? (q[j + 1] - 128) / 127 : 0
+    site[k + 7] = blend || 0
+    site[k + 8] = basin === s.spring ? 1 : 0
   }
-  for (const { target, key, source, offset } of tables) {
-    const a = new source.constructor(buffer, offset, source.length)
-    a.set(source)
+  for (const { target, key, Type, length, offset } of tables) {
+    const a = new Type(buffer, offset, length)
+    if (target[key]) a.set(target[key])
     target[key] = a
   }
+  // Don't keep the loading plan on the live step closure.
+  tables.length = 0
   s.front = s.data.subarray(4 * s.w * s.h)
   s.map.image.data = s.data
   s.current = s.currentFrames.subarray(0, 4 * s.w * s.h)

@@ -16,7 +16,8 @@ test('stone splashes keep optical coverage separate from tearing under both sea 
     assert.match(frag, /float fres=\.0204\+\.9796\*pow\(1\.-sat\(abs\(dot\(n,eye\)\)\),5\.\);/)
     assert.match(frag, /skyAccess\(shelter,ray\.xz\)/)
     assert.match(frag, /alpha\*opacity\);/)
-    const { textures } = compile({ defines, vert, frag })
+    const { attributes, textures } = compile({ defines, vert, frag })
+    assert(attributes.includes('uv'))
     const maps = uniforms.foamMap ? ['foamMap', 'chopMap'] : ['seaMaps']
     assert.deepEqual(textures.map(t => t.name),
       ['islandSky', 'twilightMap', 'shadowTex', 'movingTex', 'skyMap', 'grit', ...maps, 'depth'])

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Scene } from 'three'
+import { Scene, SphereGeometry } from 'three'
 import { cascadeFoam } from '../src/cascade-foam.js'
 import { cascadeFlow, rate } from '../src/cascade.js'
 import { fallsObstacles, sweepBodies } from '../src/cascade-contact.js'
@@ -110,6 +110,42 @@ test('live jets leave foam on both faces, push it below the moving pool and rele
   const slower = run(2)
   slower.step(3, pool, true)
   sameFoam({ stats, surface, bubbles, suds }, slower)
+})
+
+test('a rock in the boil displaces foam at each water level, not just the final level of a hitch', async () => {
+  const player = { ...pool, lodgedStone: { id: 'rock', x: landing, y: falls.y, z: falls.z - .033, radius: .15 } }
+  function setup(driver) {
+    const image = { width: 516, height: creekRows, data: new Uint8Array(516 * creekRows * 4) }
+    const creek = creekWater({ image, userData: { updateRects: new Map() } }, 413993)
+    creek.cascade.enableFluid(driver)
+    const foam = cascadeFoam(new Scene(), new Scene(), {}, creek)
+    return {
+      foam,
+      async draw(tick) {
+        const time = tick / rate
+        const parcel = foam.surface.geometry.attributes.parcel
+        const version = parcel.version
+        await creek.advance(time, player, !!driver)
+        assert.equal(parcel.version, version, 'intermediate contacts do not upload geometry')
+        foam.step(time, player, true)
+        await creek.cascade.fluid.pending
+      },
+    }
+  }
+  let splits = 0
+  const steady = setup(), variable = setup({
+    submit(pressure, _, intermediate) {
+      if (intermediate) splits++
+      return Promise.resolve(pressure.solve().slice())
+    },
+  })
+  let tick = 0
+  for (const end of [0, 2, 4, 6, 9, 14, 25, 26, 28, 38]) {
+    for (; tick <= end; tick++) await steady.draw(tick)
+    await variable.draw(end)
+    sameFoam(steady.foam, variable.foam)
+  }
+  assert(splits > 0)
 })
 
 test('slow frames retain every jet strike and live patch through eleven water ticks', () => {
@@ -386,6 +422,25 @@ test('foam tracks the wet end of an arm and washes away quickly', () => {
   assert.equal(stats.surface, 0)
 })
 
+test('bubble batches share poles and longitude seams without changing any submitted facet', () => {
+  const { bubbles, suds } = cascadeFoam(new Scene(), new Scene(), {}, {})
+  for (const [mesh, source, count] of [
+    [bubbles, new SphereGeometry(1, 7, 5), 30],
+    [suds, new SphereGeometry(1, 9, 3, 0, 2 * Math.PI, 0, Math.PI / 2), 28],
+  ]) {
+    const geometry = mesh.geometry
+    assert.equal(geometry.attributes.position.count, count)
+    assert.equal(geometry.index.count, source.index.count)
+    for (let i = 0; i < source.index.count; i++) {
+      const a = 3 * source.index.getX(i), b = 3 * geometry.index.getX(i)
+      for (let k = 0; k < 3; k++) {
+        // The second longitude seam used sin(2π) rather than sin(0).
+        assert(Math.abs(source.attributes.position.array[a + k] - geometry.attributes.position.array[b + k]) < 1e-15)
+      }
+    }
+  }
+})
+
 test('instanced films blend in the water pass and submerged air samples no attached depth', () => {
   const world = new Scene(), water = new Scene()
   const { surface, bubbles, suds } = cascadeFoam(world, water, {}, {})
@@ -400,6 +455,7 @@ test('instanced films blend in the water pass and submerged air samples no attac
     assert(material.transparent && material.depthTest && !material.depthWrite)
     const { defines, vertexShader: vert, fragmentShader: frag } = material
     const { attributes, textures } = compile({ defines, vert, frag })
+    assert(!attributes.includes('uv'))
     for (const name of attributes) assert(geometry.attributes[name])
     const maps = textures.map(t => t.name)
     for (const key of ['islandSky', 'shadowTex', 'movingTex']) assert(maps.includes(key))

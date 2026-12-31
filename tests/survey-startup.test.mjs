@@ -40,7 +40,11 @@ test('survey worker starts with fixed boundary weights only', () => {
   const originalWorker = globalThis.Worker
   let init
   globalThis.Worker = class {
-    postMessage(data) { init = data }
+    postMessage(data, transfer) {
+      init = structuredClone(data, { transfer })
+      for (const field of ['boundary', 'active', 'sites', 'coefficients', 'train'])
+        assert.equal(data[field].buffer.byteLength, 0, 'transfer ' + field)
+    }
     terminate() {}
   }
   try {
@@ -52,11 +56,18 @@ test('survey worker starts with fixed boundary weights only', () => {
         site[9 * 8 + 7] = 0.91
       }
       const live = site.slice()
-      const worker = surveyWorker(s, null, site, new Float32Array(3 * cells.length),
-        3, new Uint8Array(4), 4, connections)
+      const coeff = new Float32Array(3 * cells.length).fill(7)
+      const train = new Uint8Array(4).fill(2)
+      const worker = surveyWorker(s, null, site, coeff, 3, train, 4, connections)
       assert(worker)
       try {
         assert.deepEqual(Array.from(init.boundary), fixed)
+        assert.equal(contact.active[3], 1)
+        assert.equal(init.active[3], 1)
+        assert.equal(coeff[0], 7)
+        assert.deepEqual(init.coefficients, coeff.slice(0, 3 * count))
+        assert.equal(train[0], 2)
+        assert.deepEqual(init.train, train)
         assert.deepEqual(init.sites, staticSites)
         assert.deepEqual(site, live, 'never change the live local solver weights')
         // The moving grid can scroll, unbind and bind again after init.

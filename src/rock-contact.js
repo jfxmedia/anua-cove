@@ -1,4 +1,4 @@
-import { pages, layered, surveyIndex, uploadPage, markRows } from './shore-pages.js'
+import { pages, layered, surveyIndex, uploadPage, markRows, shoreLookupGLSL } from './shore-pages.js'
 // Temporary current and long-lived pore water are separate. Height bands
 // keep a wet ledge above a receding wave without coloring the entire mesh.
 import * as T from 'three'
@@ -335,6 +335,7 @@ export class StoneProfile {
 
 export const saturationGLSL = `
 #ifdef RUNOFF
+${shoreLookupGLSL}
 uniform highp sampler2DArray rockWet;
 uniform sampler2D drainageMap;
 // R stores local storage, GB is the travel phase weighted by the amount
@@ -371,22 +372,30 @@ vec4 smoothFilm(highp sampler2DArray grid, vec3 uv){
  vec4 high=mix(textureLod(grid,vec3(hi,uv.z),0.),textureLod(grid,vec3(vec2(lo.x,hi.y),uv.z),0.),pair.x);
  return mix(high,low,pair.y);
 }
+// Reconstruct each survey at its own texel scale, then blend in world
+// space. Both offsets on the stone inherit the water's one-metre overlap.
 vec4 runoffFront(vec2 p){
- vec3 uv=shoreUV(p);
- vec4 f=smoothFilm(shoreMap,uv+vec3(0.,0.,2.))*shoreMask(uv);
+ ShoreLookup q=shoreLookup(p);
+ vec4 f=smoothFilm(shoreMap,q.primary+vec3(0.,0.,2.));
+ if(q.overlap)f=mix(smoothFilm(shoreMap,vec3(q.home,2.)),f,q.weight);
+ f*=shoreMask(q.primary);
  f.gb-=.34;
  return f;
 }
-vec2 stoneWater(vec2 p, float y){
-  // The film fades to zero at 70 cm. Avoid two cubic reconstructions
-  // on dry cliffs and the upper band below the lowest contact layer.
-  if(y>=.7)return vec2(0.);
-  vec3 uv=shoreUV(p);
-  float z=clamp(8.*y,0.,4.9999);
-  vec3 at=uv+vec3(0.,0.,floor(z)*2.);
-  vec2 film=smoothFilm(rockWet,at).rg;
-  if(z>0.)film=mix(film,smoothFilm(rockWet,at+vec3(0.,0.,2.)).rg,fract(z));
-  return film*shoreMask(uv)*(1.-smoothstep(.54,.7,y));
+vec2 stoneFilm(vec3 uv,float z){
+ vec3 at=uv+vec3(0.,0.,floor(z)*2.);
+ vec2 film=smoothFilm(rockWet,at).rg;
+ if(z>0.)film=mix(film,smoothFilm(rockWet,at+vec3(0.,0.,2.)).rg,fract(z));
+ return film;
+}
+vec2 stoneWater(vec2 p,float y){
+ // Skip dry cliffs before either survey, and the upper band below water.
+ if(y>=.7)return vec2(0.);
+ ShoreLookup q=shoreLookup(p);
+ float z=clamp(8.*y,0.,4.9999);
+ vec2 film=stoneFilm(q.primary,z);
+ if(q.overlap)film=mix(stoneFilm(vec3(q.home,0.),z),film,q.weight);
+ return film*shoreMask(q.primary)*(1.-smoothstep(.54,.7,y));
 }
 #endif
 `

@@ -2,7 +2,7 @@ import { capture } from './capture.js'
 import { recovery, projectedStep, footLead, footWidth } from './gait.js'
 import * as T from 'three'
 import { clamp, smooth } from './coast.js'
-import { contactOffset, stepHeight } from './rock-floor.js'
+import { contactOffset, kneeSpace, stepHeight } from './rock-floor.js'
 import { walkingSurface } from './trail-stones.js'
 import { landingZ } from './jump-pose.js'
 import { footholds, seat } from './footing.js'
@@ -82,6 +82,7 @@ export function strides(world, legs) {
   const pivot = new T.Vector3(),
     orient = new T.Quaternion()
   for (const leg of legs) {
+    leg.avoid = 0
     leg.anchor = {}
     leg.goal = {}
     leg.target = {}
@@ -420,6 +421,16 @@ export function strides(world, legs) {
         roll *= 1 - 0.62 * turning
         bend *= 1 - 0.62 * turning
       }
+      // Start braking before the climb request. Only redirect the free
+      // leg in mid-swing; let the planted heel keep its exact world point.
+      const steer =
+        leg.active && kick > 0.012 && !p.climb && !p.swimming && !p.airborne && leg.progress < 0.85
+          ? kneeSpace(p, s, c, sign, ground)
+          : 0
+      if (reset || p.airborne || p.swimming) leg.avoid = 0
+      else if (leg.avoid !== steer) leg.avoid = mix(leg.avoid, steer, 1 - Math.exp(-dt * 24))
+      const free = smooth(0.012, 0.085, kick)
+      leg.kneeOut = max(0, leg.avoid) * free
       leg.lift = lift
       leg.kick = kick
       // Save the gait roll before adding heel release. Otherwise the
@@ -432,7 +443,7 @@ export function strides(world, legs) {
       }
       // Roll around the heel or ball, including the ground slope. The toe
       // counter-rotates at push-off so it stays flat while the heel rises.
-      const yaw = angle(pose.heading - p.heading) - sign * 0.069
+      const yaw = angle(pose.heading - p.heading) - sign * (0.069 + 0.38 * leg.kneeOut)
       const axis = roll < 0 ? -0.084 : 0.101
       const px = pose.x - p.x,
         pz = pose.z - p.z
@@ -446,6 +457,8 @@ export function strides(world, legs) {
       orient.setFromEuler(angles)
       pivot.set(0, -0.073, axis - 0.062).applyQuaternion(orient)
       ankle.sub(pivot)
+      ankle.x += sign * 0.083 * leg.kneeOut
+      ankle.z += 0.047 * leg.kneeOut + max(0, -leg.avoid) * free * clamp(0.43 - ankle.z, 0, 0.32)
       if (p.airborne) {
         const w = leg.flight
         ankle.x = mix(ankle.x, sign * (0.126 + 0.027 * jump.tuck), w)
