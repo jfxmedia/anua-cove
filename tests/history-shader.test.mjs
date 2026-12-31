@@ -1,7 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { translate } from 'naga-wasm'
-import { historyShader, sampleGrid } from '../tools/history-shader.mjs'
+import { historyShader, sampleGrid, spatialShader, spatialReplay } from '../tools/history-shader.mjs'
+import { spatialWeights } from '../gpu/spatial-weights.js'
 import { reconstructionWGSL } from '../gpu/reconstruction.js'
 
 test('offline sample positions project to exactly the selected high-resolution pixel centers', () => {
@@ -29,5 +30,21 @@ test('training instrumentation validates and never adds a storage buffer to game
       assert(source.includes('textureLoad(' + id + ',sensor('))
     assert(source.includes('textureLoad(pastMeta,vec2i(prevMetaUV*r),0)'))
     assert.equal(translate({ from: 'wgsl', source, to: 'spirv' })[0], 0x07230203)
+  }
+})
+
+test('the spatial kernel only sees the four decimated taps and never the reference', () => {
+  assert.equal(spatialWeights.length, 13)
+  assert(spatialWeights.every(row => row.length === 4 && row.every(Number.isFinite)))
+  for (const [factor, stride] of [[2, 4], [2, 3], [3, 4]]) {
+    const train = spatialShader(factor, stride)
+    assert(train.includes('textureLoad(source,at*' + factor))
+    assert(train.indexOf('records[k]') < train.indexOf('let eligible='))
+    const replay = spatialReplay(factor, stride, true)
+    assert(replay.includes('var c=neuralSpatial('))
+    assert.equal(replay.match(/textureLoad\(source,sensor\(/g).length, 4)
+    assert(!replay.includes('records[') && !replay.includes('textureLoad(source,at'))
+    for (const source of [train, replay, spatialReplay(factor, stride, false)])
+      assert.equal(translate({ from: 'wgsl', source, to: 'spirv' })[0], 0x07230203)
   }
 })

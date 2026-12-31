@@ -15,7 +15,7 @@ try {
     // Normal checks use 192 × 288. A denser reference can resolve small
     // patches of exposed foam on a targeted offline history replay.
     viewport: { width: 320, height: 480 },
-    deviceScaleFactor: process.env.HISTORY_MODEL && process.env.HISTORY_DENSE === '1' ? 1.8 : 0.6,
+    deviceScaleFactor: (process.env.HISTORY_MODEL || process.env.SPATIAL_RUN) && process.env.HISTORY_DENSE === '1' ? 1.8 : 0.6,
     isMobile: !pc,
     hasTouch: !pc,
   })
@@ -51,7 +51,17 @@ try {
   assert.equal(new URL(page.url()).pathname, route)
   assert.match(await page.locator('#resolution').textContent(), /WebGPU/)
   page.setDefaultTimeout(30000)
-  if (process.env.HISTORY_MODEL) {
+  if (process.env.SPATIAL_RUN) {
+    const { SPATIAL_RUN, SPATIAL_OUT } = process.env
+    assert.ok(['train', 'score'].includes(SPATIAL_RUN) && SPATIAL_OUT)
+    const { collectHistory } = await import('./collect-history.mjs')
+    const model = SPATIAL_RUN === 'score' ? { version: 'spatial-v1' } : null
+    for (const scale of (process.env.HISTORY_SCALE || '67,75,50').split(',')) {
+      const env = { ...process.env, HISTORY_SCALE: scale }
+      await collectHistory(page, SPATIAL_OUT + '-' + scale + '.jsonl', false, env, model)
+      assert.deepEqual(errors, [])
+    }
+  } else if (process.env.HISTORY_MODEL) {
     const { checkNeuralHistory } = await import('./check-neural-history.mjs')
     await checkNeuralHistory(page)
     assert.deepEqual(errors, [])
@@ -161,8 +171,8 @@ async function checkModes(page) {
     assert.deepEqual(errors, [])
     return frame
   }
-  function report(motion, { tags, reuse, moved, leafEdges, edgeReuse }) {
-    console.log(JSON.stringify({ motion, tags, reuse, moved, leafEdges, edgeReuse }))
+  function report(motion, { profile, tiled, input, phases, tags, reuse, moved, leafEdges, edgeReuse }) {
+    console.log(JSON.stringify({ motion, profile, tiled, input, phases, tags, reuse, moved, leafEdges, edgeReuse }))
     for (const counts of [tags, reuse, moved]) assert.equal(counts.length, 9)
     assert.equal(tags.reduce((sum, n) => sum + n, 0), output[0] * output[1])
     assert.equal(reuse[4], 0, 'reactive surfaces must use current samples')
@@ -224,6 +234,23 @@ async function checkModes(page) {
   await profile.selectOption('advanced')
   await step(turn)
   assert((await step(turn)).reuse[1] > 0)
+
+  // Switch spatial filters without changing the camera, scale or tracking.
+  // Both directions must restart jitter and drop the other filter's history.
+  for (const name of ['neural', 'advanced']) {
+    await profile.selectOption(name)
+    const cold = await step(turn)
+    assert.equal(cold.profile, name)
+    assert.equal(cold.tiled, tiled)
+    assert.deepEqual(cold.input, first.input)
+    assert.deepEqual(cold.jitter, first.jitter)
+    assert.equal(cold.bytes, first.bytes)
+    assert(cold.reuse.every(n => n === 0), name + ' retained old pixels')
+    const warm = await step(turn)
+    report('shore filter switch', warm)
+    assert(warm.reuse[1] > 0, name + ' failed to rebuild history')
+    assert(warm.tags[6] + warm.tags[7] + warm.tags[8] > 0, name + ' lost tracked water')
+  }
 
   // Hold the camera still so the resets cannot be attributed to a camera cut.
   await tracking.evaluate(input => input.click())
@@ -355,19 +382,25 @@ async function checkModes(page) {
       localStorage.setItem('anua.reconstructionProfile', 'linear')
       localStorage.setItem('anua.surfaceTracking', 'false')
     })
-    await page.goto(origin + route + (tiled ? '?resolveTiles=1' : ''))
-    await page.waitForFunction(() => document.body.dataset.ready || document.querySelector('#state a'),
-      null, { polling: 100 })
-    assert.equal(await page.getAttribute('body', 'data-ready'), 'true', JSON.stringify(errors))
-    assert.equal(await mode.inputValue(), 'balanced')
-    assert.equal(await scale.inputValue(), '67')
-    assert.match(await internal.textContent(), /Temporal reconstruction/)
-    assert.equal(await sharpness.inputValue(), '42')
-    assert.equal(await strength.textContent(), '42%')
-    assert.equal(await tracking.isChecked(), false)
-    assert.equal(await profile.inputValue(), 'linear')
-    await page.locator('#gear').evaluate(button => button.click())
-    await page.locator('#settings').evaluate(button => button.click())
+    async function returnToGame(expected) {
+      await page.goto(origin + route + (tiled ? '?resolveTiles=1' : ''))
+      await page.waitForFunction(() => document.body.dataset.ready || document.querySelector('#state a'),
+        null, { polling: 100 })
+      assert.equal(await page.getAttribute('body', 'data-ready'), 'true', JSON.stringify(errors))
+      assert.equal(await mode.inputValue(), 'balanced')
+      assert.equal(await scale.inputValue(), '67')
+      assert.match(await internal.textContent(), /Temporal reconstruction/)
+      assert.equal(await sharpness.inputValue(), '42')
+      assert.equal(await strength.textContent(), '42%')
+      assert.equal(await tracking.isChecked(), false)
+      assert.equal(await profile.inputValue(), expected)
+      await page.locator('#gear').evaluate(button => button.click())
+      await page.locator('#settings').evaluate(button => button.click())
+    }
+    await returnToGame('linear')
+    await profile.selectOption({ label: 'Neural spatial' })
+    assert.equal(await page.evaluate(() => localStorage.getItem('anua.reconstructionProfile')), 'neural')
+    await returnToGame('neural')
     await profile.selectOption('classic')
     await setSharpness(58)
     await tracking.evaluate(input => input.click())
@@ -381,6 +414,6 @@ async function checkModes(page) {
       localStorage.getItem('anua.sharpness'), localStorage.getItem('anua.surfaceTracking'),
     ]), ['100', 'native', 'classic', '58', 'true'])
     assert.deepEqual(errors, [])
-    console.log('Saved Balanced loaded. Native, sharpness and tracking persisted.')
+    console.log('Balanced restored Linear light and Neural spatial. Native, sharpness and tracking persisted.')
   }
 }

@@ -333,21 +333,21 @@ test('reconstruction profiles tune existing modes without opting manual or nativ
   assert(saveResolution(storage, 75, 'quality'))
   assert(saveReconstruction(storage, 42, false))
   assert.equal(readReconstructionProfile(storage), 'advanced')
-  for (const profile of ['classic', 'advanced', 'linear']) {
+  for (const profile of ['classic', 'advanced', 'linear', 'neural']) {
     assert(saveReconstructionProfile(storage, profile))
     assert.equal(readReconstructionProfile(storage), profile)
     assert.deepEqual(readReconstruction(storage), { sharpness: 42, tracking: false })
     assert.equal(readSuperResolution(storage, 75), 'quality')
   }
-  for (const bad of [null, '', 'constructor', 'LINEAR', ['linear']]) {
+  for (const bad of [null, '', 'constructor', 'LINEAR', ['linear'], 'NEURAL', ['neural']]) {
     assert(!saveReconstructionProfile(storage, bad))
-    assert.equal(readReconstructionProfile(storage), 'linear')
+    assert.equal(readReconstructionProfile(storage), 'neural')
   }
   for (const percent of [75, 100]) {
     assert(saveResolution(storage, percent))
     assert(saveReconstruction(storage, 58, true))
     assert.equal(readSuperResolution(storage, percent), percent === 100 ? 'native' : 'custom')
-    assert.equal(readReconstructionProfile(storage), 'linear')
+    assert.equal(readReconstructionProfile(storage), 'neural')
   }
   items.set('anua.reconstructionProfile', 'bad')
   assert.equal(readReconstructionProfile(storage), 'advanced')

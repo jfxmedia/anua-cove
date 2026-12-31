@@ -1,15 +1,15 @@
 // Compare both histories over the entire output, weighted by samples,
 // including classes with zero reuse. Screen-space deltas omit camera cuts.
-export function summarizeScores(frames, [width, height]) {
+export function summarizeScores(frames, [width, height], spatial = false) {
   const totals = {}
   const area = width * height
   for (const [i, groups] of frames.entries()) {
     let pixels = 0
     for (const [group, row] of Object.entries(groups)) {
       const union = (row.reused + row.neuralReused + row.decisionsChanged) / 2
-      if (row.pairs !== (i ? row.pixels : 0) || row.changed > union || union > row.pixels ||
+      if (row.pairs !== (i ? row.pixels : 0) || row.changed > (spatial ? row.pixels : union) || union > row.pixels ||
           !Number.isInteger(union) || union < Math.max(row.reused, row.neuralReused, row.decisionsChanged) ||
-          (!i && union) || (i < 2 && row.decisionsChanged)) throw Error('Inconsistent history coverage')
+          (!i && union) || (!spatial && i < 2 && row.decisionsChanged)) throw Error('Inconsistent history coverage')
       pixels += row.pixels
       for (const key of ['all', group]) {
         const sum = totals[key] ??= {
