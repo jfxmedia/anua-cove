@@ -663,3 +663,52 @@ test('the first running stride after a step loads a single tread even at high re
   }
   assert(!p.climb && p.support === r.rock)
 })
+
+test('a long stride lands at the foot of the wall without cutting through the sand', () => {
+  for (const hz of [30, 60, 144]) {
+    for (const fast of [false, true]) {
+      const { p, tick, point } = setup(hz, rock(0.95))
+      p.z += fast ? 1.7 : 1.55
+      let previous
+      for (let i = 0; i < hz * 2; i++) {
+        tick(1, fast)
+        const feet = ['FootL', 'FootR', 'ToeL', 'ToeR'].map(point)
+        if (p.climb) {
+          for (const [j, q] of feet.entries()) {
+            assert(q.y > land(q.x, q.z), 'shoe under the approach at ' + hz)
+            assert(q.distanceTo(previous[j]) * hz < 9, 'foot snapped onto the brace at ' + hz)
+          }
+          if (p.climb.time > 0.2) break
+        }
+        previous = feet
+      }
+      assert.equal(p.climb?.kind, 'mantle')
+      assert(p.climb.time > 0.2)
+    }
+  }
+})
+
+test('the last stride stays behind the overhanging edge as the hips load', async () => {
+  for (const hz of [30, 60, 144]) {
+    for (const fast of [false, true]) {
+      const yaw = (13 * Math.PI) / 8
+      const { p, tick, point, shape } = await graniteApproach(hz, yaw, 14.1, 1.31)
+      const s = Math.sin(yaw), c = Math.cos(yaw)
+      let prior
+      for (let i = 0; i < hz * 3; i++) {
+        tick(1, fast)
+        const foot = point('FootR')
+        if (prior && (p.autoGrip || p.climb)) {
+          assert(foot.distanceTo(prior) * hz < 8, 'heel jumped through the projecting stone')
+          const q = point('KneeR')
+          const gap = shape.face(q.x + 0.7 * s, q.z + 0.7 * c, -s, -c, q.y) - 0.7
+          assert(gap > 0.035, 'outside knee hit the overhang at ' + hz)
+        }
+        prior = foot
+        if (p.climb?.time > 0.32) break
+      }
+      assert.equal(p.climb?.kind, 'mantle')
+      assert(p.climb.time > 0.32)
+    }
+  }
+})

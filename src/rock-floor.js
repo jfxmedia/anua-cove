@@ -57,10 +57,18 @@ export function kneeSpace(p, s, c, side, ground) {
 // a prediction two metres ahead can stay inside the wall and send
 // the free foot over an unreachable tread.
 function clearToe(p, x, z, s, c, limit) {
-  let back = Math.min(0.85 + 1.6 * (p.running ?? 0), (p.x - x) * s + (p.z - z) * c + 0.23)
+  const reach = 0.85 + 1.6 * (p.running ?? 0)
+  let back = Math.min(reach, (p.x - x) * s + (p.z - z) * c + 0.23)
   const tx = x - 0.17 * s
   const tz = z - 0.17 * c
-  if (!(back > 0) || aboveStep(p, tx + back * s, tz + back * c, limit)) return 0
+  if (!(back > 0)) return 0
+  if (aboveStep(p, tx + back * s, tz + back * c, limit)) {
+    // An overhang can cover the first retreat even behind the hips.
+    // Try one shoe farther back instead of abandoning the entire brake.
+    if (back === reach) return 0
+    back = Math.min(reach, back + 0.24)
+    if (aboveStep(p, tx + back * s, tz + back * c, limit)) return 0
+  }
   let front = 0
   for (let i = 0; i < 4; i++) {
     const mid = (front + back) / 2

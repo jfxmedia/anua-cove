@@ -272,7 +272,10 @@ function path(r, momentum) {
     if (braced) {
       const sole = min(r.face(0.045, s * 0.123), r.face(0.115, s * 0.123))
       const knee = min(near, r.face(0.4, s * 0.175))
-      back = max(clamp(2 * (0.26 - knee), 0, 0.28), clamp(0.218 + stagger(s) - sole, 0, 0.315))
+      // On a flared lip the bent knee can sit behind the base of
+      // the rock. Keep the extra heel clearance as the hips lower.
+      const retreat = 0.28 + 0.17 * smooth(0.04, -0.07, knee)
+      back = max(clamp(2 * (0.26 - knee), 0, retreat), clamp(0.218 + stagger(s) - sole, 0, 0.315))
     }
     reach(leg, 0, stance(s, -back, 0))
     reach(arm, 0, relaxed(s, 0, 0))

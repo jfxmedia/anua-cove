@@ -221,6 +221,65 @@ test('a single pool strike raises staggered domes that burst while the film drif
   assert(!suds.visible && surface.visible)
 })
 
+test('orbiting caps gather against the wet wall without jumping into the rock at a fracture', () => {
+  // Exaggerate the ripple to force the bounded correction to its last pass.
+  const level = (x, z) => falls.y + .086 * Math.sin(46 * x + 8 * z)
+  const { step, reset, suds, surface } = cascadeFoam(new Scene(), new Scene(), {}, { level })
+  const support = {}, { parcel } = suds.geometry.attributes, film = surface.geometry.attributes.parcel
+  let caps = 0, touches = 0
+  for (let i = 0; i < 20; i++) {
+    const z = falls.z - .55 + .06 * i, x = ledgeWall(1, falls.y, z) - .021
+    const hit = { i: 0, stage: 2, x, y: falls.y, z, vx: -.15, vy: -3, vz: 0, volume: .002, rough: 1 }
+    const flow = { tick: 0, strikes: [hit] }
+    reset()
+    for (; flow.tick <= 20; flow.tick++) {
+      step(flow.tick / rate, pool, true, flow)
+      for (let j = 0; j < suds.geometry.instanceCount; j++) {
+        const u = parcel.getX(j), y = parcel.getY(j), v = parcel.getZ(j)
+        assert(Math.abs(y - level(u, v)) < .00001)
+        assert(Math.abs(u - film.getX(0)) <= 1.3 * film.getW(0) + .00001)
+        const gap = ledgeWall(1, y, v, support) - u
+        if (support.block) {
+          assert(gap >= -.00001)
+          if (gap <= parcel.getW(j)) touches++
+        }
+        caps++
+      }
+    }
+  }
+  assert(caps > 2400 && touches > 250)
+})
+
+test('pool caps wrap around an entering stone and a wading limb at the actual ripple height', () => {
+  const level = (x, z) => falls.y + .012 * Math.sin(16 * x + 6 * z)
+  const { step, reset, suds } = cascadeFoam(new Scene(), new Scene(), {}, { level })
+  for (const limb of [false, true]) {
+    reset()
+    const z = falls.z, y = falls.y, radius = .085
+    const body = (x) => limb ? fallsObstacles({}, [{ from: { name: 'shin' }, radius,
+      a: { x, y: y - .15, z }, b: { x, y: y + .2, z },
+    }]) : fallsObstacles({ lodgedStone: { id: 'rock', x, y, z, radius } })
+    const hit = { i: 0, stage: 2, x: landing, y, z: z - .085, vx: -.15, vy: -3, vz: 0, volume: .002, rough: 1 }
+    const flow = { tick: 0, strikes: [hit] }
+    let caps = 0, touches = 0
+    for (; flow.tick <= 30; flow.tick++) {
+      const x = landing - .14 + flow.tick * .01
+      flow.obstacles = sweepBodies(body(x - .01), body(x))
+      step(flow.tick / rate, pool, true, flow)
+      const { parcel } = suds.geometry.attributes
+      for (let i = 0; i < suds.geometry.instanceCount; i++) {
+        const u = parcel.getX(i), h = parcel.getY(i), v = parcel.getZ(i)
+        const gap = Math.hypot(u - x, limb ? 0 : h - y, v - z) - radius
+        assert(Math.abs(h - level(u, v)) < .00001)
+        assert(gap >= -.00001)
+        if (gap < parcel.getW(i)) touches++
+        caps++
+      }
+    }
+    assert(caps > 185 && touches > 40)
+  }
+})
+
 test('a drifting pool film follows the ripple slope and drains before its footprint collapses', () => {
   const hit = { i: 0, stage: 2, x: landing, y: falls.y, z: falls.z, vx: -4, vy: -3, vz: 1, volume: .002, rough: 1 }
   const cascade = { tick: 0, strikes: [hit] }

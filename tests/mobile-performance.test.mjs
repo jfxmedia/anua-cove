@@ -374,6 +374,36 @@ test('narrow survey bands preserve distinct rows and layers when sharing upload 
   map.dispose()
 })
 
+test('shared atlas packing respects the byte offset, alignment, strip budget and wide rows', (t) => {
+  const width = 400, height = 230
+  const strides = []
+  const copy = checkUploads(t, (_, source, offset, stride) => strides.push(stride))
+  for (const head of [8, 3]) {
+    const data = new Uint8Array(head + width * height * 4).subarray(head)
+    const map = new T.DataTexture(data, width, height)
+    map.userData.updateRects = new Map()
+    copy(map)
+    strides.length = 0
+    for (const [x, y, w, h] of [
+      [12, 5, 128, 128],    // exact strip capacity
+      [150, 3, 60, 60],     // must not change the first write
+      [230, 1, 128, 129],   // taller than the available strip
+      [8, 150, 220, 20],    // broad
+      [21, 201, 29, 1],     // one row
+    ]) {
+      for (let row = 0; row < h; row++) {
+        const start = 4 * (x + (y + row) * width)
+        for (let i = 0; i < 4 * w; i++) data[start + i] = i + x + row
+      }
+      markAtlas(map, x, y, w, h)
+    }
+    copy(map)
+    const pitch = width * 4
+    assert.deepEqual(strides, head === 8 ? [512, 240, pitch, pitch, pitch] : Array(5).fill(pitch))
+    map.dispose()
+  }
+})
+
 test('foam copies clear the old footprint once, including when the water retreats between draws', (t) => {
   const copy = checkUploads(t)
   const width = 24
@@ -752,7 +782,14 @@ test('a distant second impact clears the first after quiet and skipped wake tick
 })
 
 swellTest('shared basin rectangles retain both flash and contact channels and clear silt', (t) => {
-  const copy = checkUploads(t)
+  let combined = 0
+  const copy = checkUploads(t, (_, source, offset, pitch, width, height) => {
+    // Flash is 27 m wide, contact 15 m tall; both use four cells per metre.
+    if (width !== 27 * 4 || height !== 15 * 4) return
+    assert.equal(pitch, width * 4)
+    assert.equal(offset, 0)
+    combined++
+  })
   const s = new Swash(true, true)
   s.flow.bake()
   const map = s.installPool(true)
@@ -771,6 +808,7 @@ swellTest('shared basin rectangles retain both flash and contact channels and cl
     glow.advance(time, 1, p)
   }
   assert(copy(map) < total)
+  assert.equal(combined, 1)
   branch.silt.fill(1)
   branch.pack(map)
   const silt = s.spring.w * s.spring.h * 4

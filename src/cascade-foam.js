@@ -2,7 +2,7 @@ import * as T from 'three'
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js'
 import { first } from './atmosphere.js'
 import { activeCascade, maxLiveTicks, rate, warmTicks } from './cascade.js'
-import { bodySection } from './cascade-contact.js'
+import { bodySection, insideBody } from './cascade-contact.js'
 import { rng } from './coast.js'
 import { changedItems } from './dynamic-attributes.js'
 import { ledgeFront, ledgeHeight, ledgeWall, poolWallBound } from './falls-rock.js'
@@ -185,14 +185,14 @@ export function cascadeFoam(world, waterScene, params, creek) {
   const air = batch(world, params, 'SUBMERGED', 'Plunge pool air', bubbleGeometry(7, 5), 4)
   const suds = batch(waterScene, params, 'SUDS', 'Cascade and pool suds',
     bubbleGeometry(9, 3, Math.PI / 2), capsPerPatch)
-  const live = [], jets = []
+  const live = [], jets = [], near = []
   const stats = { surface: 0, attached: 0, clinging: 0, submerged: 0, dives: 0, returns: 0 }
   let last
 
   function reset() {
     creek.foamSteps?.delete(intermediate)
     last = undefined
-    live.length = jets.length = 0
+    live.length = jets.length = near.length = 0
     stats.surface = stats.attached = stats.clinging = stats.submerged = stats.dives = stats.returns = 0
     foam.publish()
     air.publish()
@@ -570,11 +570,24 @@ export function cascadeFoam(world, waterScene, params, creek) {
     return start
   }
 
+  const support = {}, pocket = { x: 0, y: 0, z: 0 }
+  function covered(x, y, z) {
+    for (const b of near) if (insideBody(b, x, y, z)) return true
+    return false
+  }
   const normal = new T.Vector3(), along = new T.Vector3(), across = new T.Vector3()
   // A patch carries a mixture of pockets up to the free surface. Keep
   // their sizes, positions and rupture times stable across display rates
   // without consuming random numbers from either impact stream.
-  function surfaceBubbles(p, r, age, retained) {
+  function surfaceBubbles(p, r, age, retained, obstacles) {
+    // Filter the full pose once for the footprint of all seven caps.
+    let n = 0
+    if (obstacles?.length) {
+      for (const b of obstacles) {
+        if (abs(b.x - p.x) <= b.rx + 1.3 * r && abs(b.z - p.z) <= b.rz + 1.3 * r) near[n++] = b
+      }
+    }
+    if (n !== near.length) near.length = n
     const random = rng(p.seed * 4294967296)
     // Sample the completed solve only at publication. A display frame
     // can consume several ticks of impacts, each with a different jet.
@@ -594,8 +607,46 @@ export function cascadeFoam(world, waterScene, params, creek) {
       // Rotation from near misses pulls the smaller caps around the
       // larger one. Resample height at each foot across steep ripples.
       const offset = r * (i ? .51 + .54 * spacing + .22 * (1 - retained) : .15 * spacing)
-      const x = p.x + offset * cos(angle), z = p.z + offset * sin(angle)
-      const y = creek.level(x, z, falls.y)
+      let z = p.z + offset * sin(angle)
+      let x = p.x + offset * cos(angle), y = creek.level(x, z, falls.y)
+      if (n && covered(x, y, z)) {
+        // Follow the same wet perimeter as the parent film. A small
+        // setback keeps the cap clear after resampling the ripple.
+        pocket.x = x
+        pocket.y = y
+        pocket.z = z
+        displace(pocket, near, 0)
+        if (pocket.x !== x || pocket.z !== z) {
+          const dx = pocket.x - x, dz = pocket.z - z
+          const skin = min(1, .45 * radius / hypot(dx, dz))
+          x = pocket.x + dx * skin
+          z = pocket.z + dz * skin
+          if ((x - p.x) ** 2 + (z - p.z) ** 2 > (1.3 * r) ** 2) continue
+          y = creek.level(x, z, falls.y)
+        }
+      }
+      // A patch can be clear of the wall while one of its orbiting
+      // pockets enters a projecting toe. Seat that cap on the wet edge,
+      // never the dry lip, and don't drag it across a deep fracture.
+      if (x + .45 * radius > poolWallBound(z)) {
+        const limit = max(x, p.x) - 1.3 * r
+        // A steep ripple can change the local wall at the new height.
+        let pass = 0
+        for (; pass < 3; pass++) {
+          const edge = ledgeWall(1, y, z, support) - .45 * radius
+          if (!support.block || x <= edge) break
+          x = edge
+          if (x < limit) break
+          y = creek.level(x, z, falls.y)
+        }
+        if (x < limit) continue
+        // A third correction can cross another triangle. If the cap
+        // still has no water beneath it, stop rather than oscillate.
+        if (pass === 3 && x > ledgeWall(1, y, z, support) && support.block) continue
+      }
+      // At a pinched gap (e.g. between a hand and the toe), no free
+      // surface remains to hold the cap, even after projection.
+      if (n && covered(x, y, z)) continue
       const height = rise * min(.98, .52 + .39 * timing + .42 * boil) * (.48 + .52 * retained) * squeeze
       suds.add(x, y, z, radius, normal.x, normal.y, normal.z, height)
     }
@@ -624,7 +675,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
     }
   }
 
-  function patch(p, y, r) {
+  function patch(p, y, r, obstacles) {
     const { x, z, seed, stage, bend } = p
     if (stage === 2) {
       // Tilt into the disturbed pool instead of floating over its ripples.
@@ -665,11 +716,11 @@ export function cascadeFoam(world, waterScene, params, creek) {
     // The seed's sign selects the softer film under explicit domes.
     const inPool = stage === 2
     foam.add(x, y, z, r, along.x, along.y, along.z, inPool ? -max(.000001, seed) : seed, across, wet)
-    if (inPool) surfaceBubbles(p, r, age, retained)
+    if (inPool) surfaceBubbles(p, r, age, retained, obstacles)
     else if (!p.fine && (stage >= 0 || p.attached)) ledgeBubbles(p, width, wet)
   }
 
-  function publish() {
+  function publish(obstacles) {
     stats.surface = stats.attached = stats.clinging = stats.submerged = 0
     for (const p of live) {
       const { x, z, a, depth } = p
@@ -692,7 +743,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
           stats.attached++
           if (p.obstacle) stats.clinging++
         }
-        patch(p, y, r)
+        patch(p, y, r, obstacles)
       }
     }
     foam.publish()
@@ -732,7 +783,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
     }
     if (liveFlow) creek.foamSteps?.add(intermediate)
     catchUp(flow)
-    publish()
+    publish(flow.obstacles)
   }
 
   reset()
