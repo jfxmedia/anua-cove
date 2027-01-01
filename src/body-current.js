@@ -1,3 +1,4 @@
+import { flowFraction } from './rain-cycle.js'
 import { creekAt } from './jungle-creek.js'
 import { clamp, smooth } from './coast.js'
 
@@ -32,9 +33,10 @@ export function readCurrent(p, dt, t) {
   const response = 1 - exp(-dt * 6)
   const creek = z >= 16.4 && creekAt(x, z)
   if (creek && creek.bank <= .12) {
+    const scale = flowFraction(t)
     const blend = smooth(16.4, 17.5, z)
-    vx += (creek.vx - vx) * blend
-    vz += (creek.vz - vz) * blend
+    vx += (creek.vx * scale - vx) * blend
+    vz += (creek.vz * scale - vz) * blend
   } else if (weight < 1 && p.swimming) {
     const s = p.surface
     const gain = (1 - weight) * 9.81 * exp(-max(0, p.waterY - p.y)) / (6 * 0.6)

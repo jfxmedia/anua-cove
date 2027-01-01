@@ -3,6 +3,7 @@ import { createShoreBird } from './grackle.js'
 import { birdSenses } from './bird-senses.js'
 import { canSee, clearLine, sightCeiling } from './grackle-sight.js'
 import { createSanderlings } from './sanderlings.js'
+import { createGhostCrabs } from './ghost-crabs.js'
 import { riverPerches } from './river-perches.js'
 import { createRiverBirds } from './river-birds.js'
 import { canopySites } from './canopy-sites.js'
@@ -30,6 +31,7 @@ import { placements } from './coast.js'
 import { impressions } from './impressions.js'
 import { Swash } from './swash.js'
 import { scenery, terrain, geology } from './geometry.js'
+import { rainShower } from './rain-shower.js'
 import { leafDew } from './dew.js'
 import { BrushField } from './brush.js'
 import { groundCover } from './understory.js'
@@ -181,6 +183,7 @@ export function createView(
   )
   grackle.habitat.aboveSurface = sightCeiling(env.floorPatches[0], colliders)
   const sanderlings = createSanderlings(world, u, swash, grackle)
+  const ghostCrabs = createGhostCrabs(world, u, swash, grackle.habitat, env.floorPatches)
   const riverBirds = createRiverBirds(world, u, perches, swash, grackle.habitat, grackle.birds)
   const canopyBirds = createCanopyBirds(world, u, env.canopy)
   const seabirds = createSeabirds(world, u, posts, swash, diagnostic.get('start') === 'pilings')
@@ -245,6 +248,7 @@ export function createView(
   const metering = exposure(compact, u.darkness, legacy ? projection : null, spatialEnabled)
   const activeSeaProfile = handheld ? seaProfile : null
   const water = ocean(u, compact, world, projection, deposit, swash, renderer, dew, activeSeaProfile)
+  const shower = rainShower(water.waterScene, water.surfaceMaterial.uniforms)
   grackle.habitat.impact = water.impact
   // Only the background copy leaves composite alpha clear. Water and
   // spray must not inherit the motion of the bed beneath them.
@@ -377,6 +381,7 @@ export function createView(
       senses.step(time)
       grackle.step(time, player, hour)
       sanderlings.step(time, player, hour)
+      ghostCrabs.step(time, player, hour)
       riverBirds.step(time, player, hour)
       canopyBirds.step(time, player, hour)
       seabirds.step(time, player, hour)
@@ -409,6 +414,7 @@ export function createView(
     camera.updateMatrixWorld()
     projection.eyeToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
     u.eyeDepth.value = swash.level(camera.position.x, camera.position.z, time) - camera.position.y
+    shower.step(time)
     // Reflections reproject the last mirrored view between updates.
     const shoreStep = priorShore !== swash.last
     // Only stagger secondary passes on reduced presets. Full remains the
@@ -664,11 +670,13 @@ export function createView(
     metering.reset()
     water.reset()
     dew.reset()
+    shower.reset()
     boat.reset()
     contacts.reset()
     senses.reset()
     grackle.reset()
     sanderlings.reset()
+    ghostCrabs.reset()
     riverBirds.reset()
     canopyBirds.reset()
     seabirds.reset()
@@ -713,6 +721,7 @@ export function createView(
     senses,
     grackle,
     sanderlings,
+    ghostCrabs,
     riverBirds,
     canopyBirds,
     seabirds,

@@ -3,6 +3,7 @@ import { cascadeFoam } from './cascade-foam.js'
 import { sprayHitsRock } from './falls-rock.js'
 import { waterfall } from './waterfall.js'
 import { creekAt, falls, sprayBedCeiling } from './jungle-creek.js'
+import { flowFraction } from './rain-cycle.js'
 import { waterMotionGLSL } from './surface-motion.js'
 import { seaDefines, seaMapsGLSL } from './material-arrays.js'
 import { seaProfileDefines } from './sea-profile.js'
@@ -188,7 +189,7 @@ const waveFrag =
   planktonGLSL +
   `
 uniform int mirrorDetail;
-uniform float foamAmount,currentBlend;
+uniform float foamAmount,currentBlend,creekScale;
 uniform vec4 surfUV;
 uniform vec2 surfShift;
 uniform vec4 clouds[7];
@@ -394,7 +395,7 @@ void main(){
  vec2 poolAir=vec2(0.);
  if(upstream>0.){
    vec4 current=creekCurrent(p);
-   velocity=mix(velocity,current.xy,upstream);
+   velocity=mix(velocity,current.xy*creekScale,upstream);
    poolAir=current.zw;
  }
  // Only nearby shallows need the two transported fields. Filter the last
@@ -797,7 +798,14 @@ void main(){
  float plunge=upstream*stream.a*sat(foamAmount);
  float cloud=upstream*poolAir.x*sat(foamAmount);
  vec3 froth=(ambient*(.76*skyShare)+vis*direct*.31)*vec3(.29,.62,.57);
- water=mix(water,froth,.43*cloud);
+ // Dense fresh air shortens the optical path through tinted water.
+ // Keep the loose, submerged edge blue-green. The core scatters the
+ // local light, rather than going to constant white in deep shade.
+ if(cloud>0.){
+   float packedCloud=cloud*smoothstep(.16,.76,cloud);
+   vec3 milk=(ambient*(.91*skyShare)+vis*direct*.36)*vec3(.83,.92,.91);
+   water=mix(water,mix(froth,milk,packedCloud),cloud*(.43+.30*packedCloud));
+ }
  water=mix(water,froth,aerated*smoothstep(-.18,.41,a.y+b.x+.46*microFilm.r));
  float silt=sat(sediment*(.64+2.6*b.x+1.4*a.y))*smoothstep(.017,.16,column)*(1.-smoothstep(.52,1.4,waterDepth));
  water=mix(water,air*vec3(.35,.306,.183)*(.43+.57*vis),.56*silt);
@@ -1394,6 +1402,10 @@ void main(){
    float liftedAir=rise*smoothstep(.045,.44,cloud);
    float vented=liftedAir*plunge*(.60+.40*fold);
    film+=(1.-film)*.64*vented;
+   // Resolve small bubble walls in the upwelling fringe even without
+   // the optional 3D suds. The advected atlas already has filtered caps.
+   float capsHere=smoothstep(.31,.68,.64*microFilm.g+.36*bubbles);
+   film+=(1.-film)*vented*(.16+.46*capsHere);
    float share=max(0.,film-foam)/max(.001,film);
    wallLight=mix(wallLight,vec2(.88+.22*rise,.72+.21*rise),share);
    foam=max(foam,film);
@@ -1618,6 +1630,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     showMesh: uniform(defaultLayers.mesh),
     currentMap: uniform(swash.currentMap),
     currentBlend: uniform(1),
+    creekScale: uniform(1),
     surfUV: uniform(new T.Vector4(...surf.uv)),
     surfShift: uniform(new T.Vector2()),
   }
@@ -1710,7 +1723,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
   const impacts = seaImpacts(events, air.plumes)
   params.events = uniform(impacts.active)
   params.clouds = uniform(impacts.clouds)
-  const drifting = streamLife(world, params, swash.spring)
+  const drifting = streamLife(world, params, swash.spring, swash.creek)
   const count = compact ? 576 : 1024
   const haze = seaHaze(waterScene, params, compact)
   const spray = new Float32Array(count * 3),
@@ -1912,6 +1925,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
   function step(t, p, contacts) {
     const crossing = surf.advance(p, wavelets.crest)
     params.currentBlend.value = swash.currentBlend(t)
+    params.creekScale.value = flowFraction(t)
     surf.present(params.currentBlend.value)
     params.surfShift.value.set(surf.shift.x, surf.shift.z)
     u.flashBlend.value = flashes.advance(t, u.plankton.value, p)
@@ -1932,7 +1946,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       haze.step(t)
       air.step(t, p, wavelets.wake)
     }
-    drifting.step(t, simulate)
+    drifting.step(t, simulate, p)
     contacts?.step(t, p, wavelets.wake, simulate ? emit : null)
     if (simulate) stepSpray(t)
     wavelets.advance(t, p)

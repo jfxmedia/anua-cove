@@ -6,6 +6,7 @@ import { cascadeSheet, curtainCapacity, sheetVertices, spillVertices } from './c
 import { changedItems } from './dynamic-attributes.js'
 import { cascadeCoating, coatingVertices } from './cascade-coating.js'
 import { falls } from './jungle-creek.js'
+import { drain } from './cascade-froth.js'
 
 export const columns = 9
 const fanRows = 4, beadRows = 4
@@ -125,12 +126,12 @@ export function cascadeSkin() {
       quad(k - columns - 1, k - 1, k - columns, k)
   }
 
-  function detached(point, start, radius, fraction) {
+  function detached(point, start, radius, fraction, froth) {
     if (loose >= maxLoose) return
     loose++
     if (!showDrop(start, radius)) return
     const { x, y, z, vx, vy, vz } = point
-    bead(x, y, z, -vx, vy, vz, min(.011, .0045 + .18 * radius) * Math.cbrt(fraction), 0, start)
+    bead(x, y, z, -vx, vy, vz, min(.011, .0045 + .18 * radius) * Math.cbrt(fraction), 0, start, froth)
   }
 
   // The thickest knots separate from the thinning rim of a splash fan.
@@ -143,13 +144,13 @@ export function cascadeSkin() {
     const x = c.x + vx * age, y = c.y + age * (lift - 4.905 * age), z = c.z + vz * age
     if (y <= c.y) return
     const r = (.007 + .009 * c.width) * min(1, age * 28, (1 - life) * 6)
-    bead(x, y, z, vx, vy, vz, r, life, c.t)
+    bead(x, y, z, vx, vy, vz, r, life, c.t, drain(c.froth ?? 0, age, false))
   }
 
   // Resolve the spin basis once per longitude and longitudinal
   // displacement once per ring, retaining doubles until the vertex write.
   const ribs = new Float64Array(columns * 3)
-  function bead(x, y, z, vx, vy, vz, r, life, start) {
+  function bead(x, y, z, vx, vy, vz, r, life, start, froth = 0) {
     if (r < .0001) return
     // A swept stone can swallow a detached bead before it expires.
     for (const b of obstacles) if (insideBody(b, x, y, z)) return
@@ -160,6 +161,9 @@ export function cascadeSkin() {
     // Keep the bead's volume as it elongates. Limit deformation so
     // gravity cannot turn an already detached drop into a long rod.
     const stretch = 1 + .86 * speed / (1.8 + speed)
+    // A tiny bead has a short optical path even if the parent sheet
+    // was strongly aerated. Keep its trapped air, attenuate scattering.
+    froth *= min(1, r / .009)
     r /= Math.cbrt(stretch)
     const length = r * stretch
     for (let k = 0; k < columns; k++) {
@@ -189,7 +193,7 @@ export function cascadeSkin() {
         st[m + 3] = start
         loads[i] = 1 - life
         loads[i + 1] = .44
-        loads[i + 2] = 0
+        loads[i + 2] = froth
       }
     }
     for (const body of obstacles) {
@@ -208,12 +212,12 @@ export function cascadeSkin() {
     const start = p.born / rate
     const r = min(.0105, .005 + .24 * a.radius) * Math.cbrt(fraction)
     loose++
-    if (showDrop(start, volume)) bead(x, y, z, vx, vy, vz, r, 0, start)
+    if (showDrop(start, volume)) bead(x, y, z, vx, vy, vz, r, 0, start, a.froth)
     if (p.rough > .37 && loose < maxLoose) {
       loose++
       const dt = 3.8 * r / speed
       if (showDrop(start, -volume))
-        bead(x - vx * dt, y - vy * dt, z - vz * dt, vx, vy, vz, .57 * r, 0, start)
+        bead(x - vx * dt, y - vy * dt, z - vz * dt, vx, vy, vz, .57 * r, 0, start, a.froth)
     }
   }
 
@@ -248,7 +252,7 @@ export function cascadeSkin() {
         const age = t - e.t
         const r = e.r * 2.46 * min(1, age * 50, (1 - life) * 6)
         bead(e.x + e.vx * age, e.y + age * (e.vy - 4.905 * age), e.z + e.vz * age,
-          e.vx, e.vy - 9.81 * age, e.vz, r, life, e.t)
+          e.vx, e.vy - 9.81 * age, e.vz, r, life, e.t, drain(e.froth ?? 0, age, false))
       }
     }
     const fans = spray ? flow.crowns.length : 0
@@ -266,6 +270,7 @@ export function cascadeSkin() {
         const u = j / fanRows
         const trail = min(age, .078, .14 * age / max(.001, reach))
         const out = age - (1 - u) * trail * .91
+        const froth = drain(c.froth ?? 0, out, false)
         for (let k = 0; k < columns; k++) {
           const side = 2 * k / (columns - 1) - 1
           const bend = c.width * side * (.36 + .51 * u)
@@ -276,7 +281,7 @@ export function cascadeSkin() {
             c.y + up, c.z + flight * (c.vz + c.vx * bend))
           axis.setXYZ(v, 0, 1, 0)
           path.setXYZW(v, side, 2 + u, c.z + .11 * side, t - flight)
-          flux.setXYZ(v++, film * (1 - life) * (1 - .64 * side * side), .5 + .5 * u, 0)
+          flux.setXYZ(v++, film * (1 - life) * (1 - .64 * side * side), .5 + .5 * u, froth)
         }
         section(j)
       }

@@ -95,3 +95,19 @@ test('the pool can brighten only where the film, fresh air and upward relief coi
       else if (old < 1) assert(next > old && next < 1)
     }
 })
+
+test('fresh air scatters locally and the last upwelling caps cannot brighten dry stone', () => {
+  const sea = readFileSync(new URL('../src/water.js', import.meta.url), 'utf8')
+  const core = sea.slice(sea.indexOf('if(cloud>0.)'), sea.indexOf('water=mix(water,froth,aerated'))
+  const caps = sea.slice(sea.indexOf('float capsHere='), sea.indexOf('float share=max(0.,film-foam)'))
+  assert.match(core, /mix\(froth,milk,packedCloud\),cloud\*\(\.43\+\.30\*packedCloud\)/)
+  assert.match(caps, /film\+=\(1\.-film\)\*vented\*\(\.16\+\.46\*capsHere\)/)
+  assert.doesNotMatch(core + caps, /texture|particleEffects/)
+  for (const old of [0, .25, .9, 1]) for (const vents of [0, .2, 1]) {
+    const filled = old + (1 - old) * .64 * vents
+    const cap = x => filled + (1 - filled) * vents * (.16 + .46 * x)
+    assert(cap(0) >= old && cap(1) <= 1)
+    if (!vents || old === 1) assert.equal(cap(1), old)
+    else assert(cap(1) > cap(0))
+  }
+})

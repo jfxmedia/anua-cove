@@ -3,6 +3,7 @@ import { creekAt, falls, pool } from './jungle-creek.js'
 import { land, clamp, smooth } from './coast.js'
 import { cascadeFlow, rate, warmTicks, maxLiveTicks, startRange, stopRange } from './cascade.js'
 import { markAtlas } from './shore-atlas.js'
+import { flowFraction } from './rain-cycle.js'
 
 // Between the coast surveys and the return films. The second, half-scale
 // chart keeps the steady current distinct from particle and wave velocity.
@@ -211,6 +212,11 @@ export function creekWater(atlas, seed) {
     // Land the returning crown and rain on the same water tick as the
     // waterfall. A slow display can span several different receivers.
     creek.entryStep?.(tick * dt, strike)
+    // The atlas stores the full reference velocity. Scale the throughflow,
+    // never the impulse from an actual arrival. Predict with the next tick's
+    // factor so a late GPU result and a local solve see the same current.
+    const fraction = flowFraction(tick * dt)
+    const forecast = flowFraction((tick + 1) * dt)
     if (prediction) {
       poolStats.applied++
       poolStats.cells += cells.length
@@ -239,7 +245,7 @@ export function creekWater(atlas, seed) {
       net += next[k]
       // Transport both populations with the local jet and the creek.
       // Limit travel to reserve the rest of the stencil for diffusion.
-      const vx = c.vx + c.jetX, vz = c.vz + c.jetZ
+      const vx = c.vx * fraction + c.jetX, vz = c.vz * fraction + c.jetZ
       const travel = min(dt * ppm, .68 / (abs(vx) + abs(vz)))
       const ax = abs(vx) * travel, az = abs(vz) * travel
       const fromX = vx < 0 ? r : l, fromZ = vz < 0 ? t : b
@@ -280,8 +286,8 @@ export function creekWater(atlas, seed) {
         input[6 * i + 1] = speed[k]
         input[6 * i + 2] = foam[k]
         input[6 * i + 3] = fresh[k]
-        input[6 * i + 4] = c.vx + c.jetX
-        input[6 * i + 5] = c.vz + c.jetZ
+        input[6 * i + 4] = c.vx * forecast + c.jetX
+        input[6 * i + 5] = c.vz * forecast + c.jetZ
       }
       if (steps === 1) {
         low = min(low, surface[k])

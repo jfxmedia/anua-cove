@@ -38,6 +38,6 @@ vec2 sheetAir(float mass,float froth,float pockets,float amount){
 // Lose that backing first as the sheet drains off the stone.
 vec2 sheetBacking(float air,float wall,float mass){
  float stack=smoothstep(.10,.55,air)*mass;
- return vec2(stack,air*mix(wall,1.,.54*stack));
+ return vec2(stack,air*mix(wall,1.,.82*stack));
 }
 `

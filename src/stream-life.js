@@ -6,10 +6,12 @@ import * as T from 'three'
 import { changedItems } from './dynamic-attributes.js'
 import { first } from './atmosphere.js'
 import { rng, clamp, smooth } from './coast.js'
+import { creekLeaves, creekLeafCount } from './creek-leaves.js'
 import { section } from './spring-layout.js'
 const { sin, cos, PI } = Math
 
-export function streamLife(world, params, spring) {
+export function streamLife(world, params, spring, creek) {
+  const litter = creek && creekLeaves(creek, spring)
   const m = spring.model
   const count = 330,
     leafCount = 8
@@ -86,7 +88,7 @@ export function streamLife(world, params, spring) {
     gl_FragColor=vec4(storeLight(mist(col,p)),1.);
    }`,
     }),
-    leafCount,
+    leafCount + (litter ? creekLeafCount : 0),
   )
   leaves.frustumCulled = false
   // The opaque cutouts drift and turn with the current. They have no
@@ -117,13 +119,21 @@ export function streamLife(world, params, spring) {
     if (warm) a.age = random() * 0.64 * a.life
   }
   function reset() {
+    litter?.reset()
     random = rng(31044)
     last = -1
     active = true
     for (const a of pieces) spawn(a, true)
   }
   reset()
-  function step(t, particles = true) {
+  function drawLeaf(a, y, fade, t, k) {
+    obj.position.set(a.x, y + 0.004, a.z)
+    obj.rotation.set(0.035 * sin(t * 3 + a.i), a.spin, 0.044 * cos(t * 4 + a.i))
+    obj.scale.set(0.43, 1, 1).multiplyScalar(a.size * fade)
+    obj.updateMatrix()
+    leaves.setMatrixAt(k, obj.matrix)
+  }
+  function step(t, particles = true, player) {
     if (t < last) reset()
     const dt = last < 0 ? 0 : clamp(t - last, 0, 0.1)
     last = t
@@ -158,11 +168,7 @@ export function streamLife(world, params, spring) {
       if (a.leaf) {
         const twist = (m.v[i + 1] - m.v[i - 1] - m.u[i + spring.w] + m.u[i - spring.w]) / (2 * spring.dx)
         a.spin += dt * (clamp(twist * 0.6, -1.35, 1.35) + 0.12 * cos(a.i + t))
-        obj.position.set(a.x, y + 0.004, a.z)
-        obj.rotation.set(0.035 * sin(t * 3 + a.i), a.spin, 0.044 * cos(t * 4 + a.i))
-        obj.scale.set(0.43, 1, 1).multiplyScalar(a.size * fade)
-        obj.updateMatrix()
-        leaves.setMatrixAt(k++, obj.matrix)
+        drawLeaf(a, y, fade, t, k++)
       } else {
         grains[3 * j] = a.x
         grains[3 * j + 1] = y + .002
@@ -171,6 +177,9 @@ export function streamLife(world, params, spring) {
         sizes[2 * j + 1] = fade * strength
         j++
       }
+    }
+    if (litter) {
+      for (const a of litter.step(t, dt, player)) if (a.fade > 0) drawLeaf(a, a.y, a.fade, t, k++)
     }
     active = particles
     g.setDrawRange(0, j)

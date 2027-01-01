@@ -1,3 +1,4 @@
+import { flowFraction } from './rain-cycle.js'
 import { clamp, land, rng, smooth } from './coast.js'
 import { nearby } from './collisions.js'
 import { creekAt } from './jungle-creek.js'
@@ -29,7 +30,7 @@ function halfHeight(b, lag = 0) {
 
 // The shore solver stores horizontal velocity separately from surface
 // height. Blend into the same surveyed creek flow used by the walker.
-function current(basin, x, z) {
+function current(basin, x, z, t) {
   const i = basin?.index?.(x, z) ?? -1
   const weight = i < 0 || basin.time === null ? 0 : basin.weight?.[i]
   let waterVx = 0, waterVz = 0
@@ -39,9 +40,10 @@ function current(basin, x, z) {
   }
   const creek = z >= 16.4 && creekAt(x, z)
   if (creek && creek.bank <= .12) {
+    const scale = flowFraction(t)
     const mix = smooth(16.4, 17.5, z)
-    waterVx += (creek.vx - waterVx) * mix
-    waterVz += (creek.vz - waterVz) * mix
+    waterVx += (creek.vx * scale - waterVx) * mix
+    waterVz += (creek.vz * scale - waterVz) * mix
   }
   return { waterVx, waterVz }
 }
@@ -112,7 +114,7 @@ export function stoneContact(b, dt, time, surface, basinAt, bounce) {
       kind: 'stone', vx: b.vx, vy, vz: b.vz, depth, seed: b.seed,
       radius: r, halfHeight: halfHeight(b), spin: b.spin, sunkStone: b,
       angle: PI / 2 - b.angleY, // Horizontal long-axis azimuth from +X towards +Z.
-      slopeX, slopeZ, waterVy, ...current(basinAt?.(x, z), x, z),
+      slopeX, slopeZ, waterVy, ...current(basinAt?.(x, z), x, z, t),
       relativeVy: vy - waterVy - b.vx * slopeX - b.vz * slopeZ,
     },
   }
@@ -153,7 +155,7 @@ export function sinkStone(b, dt, time, world) {
   const inertia = stoneDensity + .5 * fill
   const gain = Math.min(1, (stoneDensity + .5 * b.immersed) / inertia)
   b.immersed = fill
-  const { waterVx, waterVz } = current(world.basinAt?.(x, z), x, z)
+  const { waterVx, waterVz } = current(world.basinAt?.(x, z), x, z, time)
   const ux = vx - waterVx, uz = vz - waterVz
   const area = projected(b, ux, vy, uz)
   const resistance = .375 * drag * fill * area / inertia

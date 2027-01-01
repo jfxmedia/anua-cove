@@ -1,3 +1,4 @@
+import { flowFraction } from './rain-cycle.js'
 import { clamp, land, rng, smooth } from './coast.js'
 import { creekAt } from './jungle-creek.js'
 import { drawMollies } from './creek-fish-model.js'
@@ -97,8 +98,9 @@ export function creekFish(world, u, swash, habitat) {
     // shallow-water solution. Above it we use the creek's base current.
     if (b.z > 18) {
       const current = creekAt(b.x, b.z)
-      b.flowX = current?.vx ?? 0
-      b.flowZ = current?.vz ?? 0
+      const scale = flowFraction(t)
+      b.flowX = (current?.vx ?? 0) * scale
+      b.flowZ = (current?.vz ?? 0) * scale
     } else if (spring?.model) {
       b.flowX = spring.sample(spring.model.u, b.x, b.z)
       b.flowZ = spring.sample(spring.model.v, b.x, b.z)

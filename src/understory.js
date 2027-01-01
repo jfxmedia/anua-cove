@@ -1,6 +1,7 @@
 import { bankSite } from './creek-site.js'
 import { grassTile, swardUV } from './trail-plants.js'
 import { rockShape } from './rock-shape.js'
+import { seaGrapes } from './tree-sites.js'
 import { section, head, channelWeight } from './spring-layout.js'
 import * as T from 'three'
 import { geometry } from './geometry.js'
@@ -329,30 +330,32 @@ function rosettes(env, tips) {
     }
   }
   // Trailing vines follow the relief. Each alternating leaf turns outwards.
-  for (const [cx, cz, rx, rz, count] of vineBeds)
+  function runners(cx, cz, rx, rz, count, random, strand = false) {
     for (let i = 0; i < count; i++) {
-      let a = rand() * tau,
-        d = sqrt(rand()),
+      let a = random() * tau,
+        d = sqrt(random()),
         x = cx + cos(a) * rx * d,
         z = cz + sin(a) * rz * d
       if (env.compact && i > 13) continue
-      const scale = 0.53 + 0.72 * rand()
+      const scale = 0.53 + 0.72 * random()
       for (let n = 0; n < 5; n++) {
-        a += (rand() - 0.5) * 1.28
-        if (verge(x, z) < -0.24 || land(x, z) < 0.33) break
+        a += (random() - 0.5) * 1.28
+        if (verge(x, z) < -0.24 || land(x, z) < (strand ? 0.48 : 0.33)) break
         const y = land(x, z) + 0.013,
-          l = scale * (0.09 + rand() * 0.092),
+          l = scale * (0.09 + random() * 0.092),
           b = a + (n % 2 ? 1 : -1) * 1.02
-        const h = land(x + l * cos(b), z + l * sin(b)) - y + scale * (0.06 + 0.06 * rand())
-        leaf(2, x, y, z, b, l, l * 0.49, h, 0.039, 0.9 + 0.49 * rand(), false)
+        const h = land(x + l * cos(b), z + l * sin(b)) - y + scale * (0.06 + 0.06 * random())
+        leaf(2, x, y, z, b, l, l * 0.49, h, 0.039, 0.9 + 0.49 * random(), false)
         const X = x + 0.085 * cos(a),
           Z = z + 0.085 * sin(a)
         stalk(x, y - 0.012, z, X, land(X, Z) + 0.013, Z, 0.0029, 0)
-        if (n % 3 === 0) env.swash.brush(x, z, 0.152, 0.144, a, 0.51)
+        if (!strand && n % 3 === 0) env.swash.brush(x, z, 0.152, 0.144, a, 0.51)
         x = X
         z = Z
       }
     }
+  }
+  for (const bed of vineBeds) runners(...bed, rand)
   // Curl individual fallen blades up from the soil. Accumulate them
   // against banks and around roots, leaving the tread comparatively bare.
   for (let i = 0; i < 1450; i++) {
@@ -453,6 +456,13 @@ function rosettes(env, tips) {
         leaf(3, X, land(X, Z), Z, dir + floorRand() * 4, len, 0.2 * len, 0.008, 0.013, 0.86, false)
       }
     }
+  }
+  // On the dry shoulders only, beach morning glory spreads seaward
+  // from the low sea grapes. Run last, after the existing scatter draws.
+  const strand = rng(45897)
+  for (const [x, z] of seaGrapes) {
+    if (abs(x) > 13 || z > 8) continue
+    runners(x, z - .69, .82, .31, 4, strand, true)
   }
   place(
     env,

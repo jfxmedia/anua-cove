@@ -262,3 +262,15 @@ test('a nearby call is panned at its origin once and an old call is silent on re
   audio.update(3, 9)
   assert(!cues.some(([kind]) => kind === 'alarm'))
 })
+
+test('the jet quiets at low flow and returns after the shower without moving the source', () => {
+  const { audio, loops, pans, p } = scene()
+  Object.assign(p, { x: landing, z: falls.z, y: falls.y + .2 })
+  audio.update(8.2, 12)
+  const full = loops.stream1, pan = pans.stream1
+  audio.update(150, 12)
+  assert(loops.stream1 > 0 && loops.stream1 < .5 * full)
+  assert.equal(pans.stream1, pan)
+  audio.update(345, 12)
+  assert.equal(loops.stream1, full)
+})

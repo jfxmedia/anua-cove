@@ -130,13 +130,16 @@ void main(){
    visible=visible && dot(axis,eye)>0.;
    n=axis;
    cover=sat(load.x*5.);
+   // A large rounded bead from aerated water scatters; a fine clear
+   // droplet stays refractive. The passed tracer already includes size.
+   airFill=sheetAir(mass,load.z,.5,foamAmount).y;
  }else{
    // A spreading fan thins toward its free edge. Leave clear openings
    // between the pockets of air lifted at the foot of the splash.
    float height=sheet.y-2.;
    vec3 ripple=vec3(fold.x,.36*fold.y,pores.g-.5);
    n=normalize(n+(ripple-n*dot(ripple,n))*(.49+.22*load.y));
-   airFill=sat(foamAmount*(.14+.52*thread)*(1.-.74*height));
+   airFill=sheetAir(mass,load.z,thread,foamAmount).y;
    cover=fray*sat(load.x*2.8)*(1.-smoothstep(.48,1.,height+.23*(1.-thread)));
  }
  if(dot(n,eye)<0.)n=-n;
@@ -214,7 +217,7 @@ void main(){
  // Distinguish the broad sky opening from a direct patch of sunlight.
  float incident=abs(dot(n,sun));
  float shadow=1.-.24*mass*stretch;
- vec2 backing=sheetBacking(airFill,caps.x,splash?0.:mass);
+ vec2 backing=sheetBacking(airFill,caps.x,mass);
  vec3 skylight=mix(fill,vec3(dot(fill,vec3(.21,.72,.07))),.26*backing.x);
  vec3 white=(skylight*(.88+.18*backing.x)+beam*(.065+.58*incident+.14*back))*caps.y*shadow+beam*caps.z;
  float bubbles=backing.y;

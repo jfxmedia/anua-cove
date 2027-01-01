@@ -80,3 +80,59 @@ test('the same loose drop survives fractional tick sampling at every display cad
     }
   }
 })
+
+test('the real waterfall mesh carries clear water and entrained impact bubbles with effects disabled', async () => {
+  const { cascadeSkin } = await import('../src/cascade-skin.js')
+  const flow = cascadeFlow(), skin = cascadeSkin()
+  flow.enableFluid()
+  const stone = { id: 'stone', x: 14.405, y: 1.247, z: 21.967, rx: .15, ry: .15, rz: .15 }
+  flow.advance(90, flat, ignore)
+  flow.advance(91, flat, ignore, [stone])
+  skin.update(91.37 / rate, flow, false)
+  const { index, drawRange, attributes: { path, flux } } = skin.geometry
+  let clear = 0, white = 0
+  for (let j = 0; j < drawRange.count; j++) {
+    const id = index.getX(j)
+    assert(path.getY(id) < 2, 'cosmetic spray must not be rendered')
+    const air = flux.getZ(id)
+    assert(air >= 0 && air <= 1)
+    if (air <= .001) clear++
+    if (air >= .4) white++
+  }
+  assert(clear > 0 && white > 0)
+})
+
+test('moving fans and drops inherit the physical tracer, clear in flight and retain identical geometry', async () => {
+  const { cascadeSkin } = await import('../src/cascade-skin.js')
+  const { packCascade, unpackCascade } = await import('../src/cascade-packet.js')
+  const flow = cascadeFlow(), skin = cascadeSkin()
+  flow.advance(73, flat, ignore)
+  flow.advance(74, flat, ignore)
+  assert(flow.crowns.some(c => c.froth > .25))
+  assert(flow.beads.some(e => e.froth > 0))
+  const t = 74.37 / rate
+  const remote = unpackCascade(packCascade(t, flow, true))
+  skin.update(t, remote, true)
+  const { drawRange, index, attributes: { path, flux } } = skin.geometry
+  const count = drawRange.count
+  const mesh = index.array.slice(0, count)
+  let whiteFan = 0, whiteBead = 0, clearBead = 0
+  for (let i = 0; i < count; i++) {
+    const id = mesh[i], y = path.getY(id), air = flux.getZ(id)
+    if (y >= 2 && y <= 3 && air > .15) whiteFan++
+    if (y === 4 && air > .005) whiteBead++
+    if (y === 4 && air <= .001) clearBead++
+  }
+  assert(whiteFan && whiteBead && clearBead)
+  for (const c of remote.crowns) c.froth = 0
+  for (const e of remote.events) e.froth = 0
+  // Isolate only the optical quantity; geometry and number of facets
+  // stay fixed for the very same snapshot and launch identities.
+  skin.update(t, remote, true)
+  assert.equal(drawRange.count, count)
+  assert.deepEqual(index.array.subarray(0, count), mesh)
+  for (let i = 0; i < count; i++) {
+    const id = mesh[i], y = path.getY(id)
+    if (y >= 2 && y <= 3) assert.equal(flux.getZ(id), 0)
+  }
+})
