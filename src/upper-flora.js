@@ -4,6 +4,7 @@ import { land, rng } from './coast.js'
 import { shrubSize } from './forest-habitat.js'
 import { plantSize } from './fronds.js'
 import { nearestTrail } from './mountain.js'
+import { springThicket } from './spring-thicket.js'
 import { floorSample } from './trail-floor.js'
 import { understoryPlant } from './trail-plants.js'
 import { course, stationAt, upperAt } from './upper-course.js'
@@ -83,4 +84,5 @@ export function upperFlora(env, lightAt, distant) {
     }
   }
   for (const bed of beds.values()) bed.finish('Upper creek banks', 14, false)
+  if (!west) springThicket(env, lightAt, obstacles)
 }

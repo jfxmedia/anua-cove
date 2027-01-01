@@ -21,14 +21,14 @@ function vertex(g, p, u, v, color, shade, strength, axis) {
     g.hinge.push(axis.x, axis.y, axis.z, axis.id)
   }
 }
-function finish(env, g, name, id, flags, cast = true, reach = 23) {
+function finish(env, g, name, id, flags, cast = true, reach = 23, reflect = false) {
   if (!g.indices.length) return
   const geo = geometry(g.p, g.indices, g.uv, g.tone)
   if (g.wind.length) {
     geo.setAttribute('breeze', new T.Float32BufferAttribute(g.wind, 1))
     geo.setAttribute('hinge', new T.Float32BufferAttribute(g.hinge, 4))
   }
-  const mesh = env.add(geo, env.material(id, flags), cast, false)
+  const mesh = env.add(geo, env.material(id, flags), cast, reflect)
   mesh.name = name
   mesh.userData.foliageRange = reach
 }
@@ -78,13 +78,11 @@ function cord(g, points, radius, color, axis, taper = 0.5) {
   }
 }
 
-export function thicket(env, hosts, shoots, climbers = []) {
-  const random = rng(482102)
+export function thicketLayer(env, random) {
   const understory = batch(),
     palms = batch(),
     sprouts = batch(),
-    stems = batch(),
-    ropes = batch()
+    stems = batch()
   const brush = env.brush
   function pivot(p, softness = 1) {
     return { x: p.x, y: p.y, z: p.z, id: brush?.register(p.x, p.y, p.z, softness) ?? 0 }
@@ -198,6 +196,25 @@ export function thicket(env, hosts, shoots, climbers = []) {
       }
     }
   }
+  return {
+    blade, pivot, site,
+    stem: (points, radius, color, axis, taper) => cord(stems, points, radius, color, axis, taper),
+    finish({ name, reflect = false } = {}) {
+      const flags = ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'BLADE', 'FLEX']
+      finish(env, understory, name ? name + ' leaves' : 'Understory and climbing leaves',
+        'blade', flags, true, 23, reflect)
+      finish(env, sprouts, 'Forest seedlings', 'blade', flags, false, 13)
+      const flex = ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'FLEX']
+      finish(env, palms, 'Understory palms', 'parlor', flex, true, 27)
+      finish(env, stems, (name ?? 'Sapling') + ' stems', 'blade', [...flex, 'STALK'], false)
+    },
+  }
+}
+
+export function thicket(env, hosts, shoots, climbers = []) {
+  const random = rng(482102)
+  const { blade, pivot, site, stem, finish: finishLayer } = thicketLayer(env, random)
+  const ropes = batch()
   const stats = { saplings: 0, seedlings: 0, palms: 0 }
   function shoot(seedX, seedZ, height, kind, soil) {
     const bed = shoots ? land(seedX, seedZ) : islandSurvey(seedX, seedZ),
@@ -264,7 +281,7 @@ export function thicket(env, hosts, shoots, climbers = []) {
         nodes.push(node)
         site(axis, node, 0.043)
       }
-      cord(stems, nodes, 0.007 + 0.006 * height, [0.62, 0.78, 0.37], axis, 0.57)
+      stem(nodes, 0.007 + 0.006 * height, [0.62, 0.78, 0.37], axis, 0.57)
     }
     for (let i = 0; i < count; i++) {
       const f = i / (count - 1),
@@ -294,30 +311,11 @@ export function thicket(env, hosts, shoots, climbers = []) {
     pivot,
     shoot(line, axis) {
       for (const p of line.slice(1)) site(axis, p, 0.045)
-      cord(stems, line, 0.012, [0.72, 0.85, 0.38], axis, 0.77)
+      stem(line, 0.012, [0.72, 0.85, 0.38], axis, 0.77)
     },
     wood: (points, radius, color, taper) => cord(ropes, points, radius, color, null, taper),
   })
-  const flags = ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'BLADE', 'FLEX']
-  finish(env, understory, 'Understory and climbing leaves', 'blade', flags)
-  finish(env, sprouts, 'Forest seedlings', 'blade', flags, false, 13)
-  finish(
-    env,
-    palms,
-    'Understory palms',
-    'parlor',
-    ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'FLEX'],
-    true,
-    27,
-  )
-  finish(
-    env,
-    stems,
-    'Sapling stems',
-    'blade',
-    ['FOLIAGE', 'LOCAL_COLOR', 'DOUBLE', 'FLEX', 'STALK'],
-    false,
-  )
+  finishLayer()
   finish(env, ropes, 'Woody lianas', 'bark', ['LOCAL_COLOR', 'DOUBLE', 'BARK'])
   if (climbers.length) {
     const vines = batch()

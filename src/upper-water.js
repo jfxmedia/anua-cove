@@ -14,6 +14,7 @@ import { seaDefines, seaMapsGLSL } from './material-arrays.js'
 import { bubblePatchGLSL } from './foam-relief.js'
 import { cornerGLSL, meshGLSL } from './water-layers.js'
 import { waterMotionGLSL } from './surface-motion.js'
+import { riverBedGLSL, streamLensGLSL } from './upper-optics.js'
 import { wakeSample } from './wake-field.js'
 
 // Separate narrow strips follow the survey in metres. The existing atlas
@@ -32,6 +33,7 @@ export function upperGrid(firstRow, lastRow) {
   const count = (lastRow - firstRow + 1) * columns
   const xyz = new Float32Array(count * 3)
   const flow = new Float32Array(count * 4)
+  const channel = new Float32Array(count * 4)
   const profile = new Float32Array(count * 4)
   const indices = new Uint16Array((lastRow - firstRow) * (columns - 1) * 6)
   let k = 0, index = 0
@@ -49,6 +51,7 @@ export function upperGrid(firstRow, lastRow) {
       const c = creekAt(x, z)
       xyz.set([x, c.level, z], 3 * k)
       flow.set([c.vx, c.vz, j ? c.lift : land(Math.fround(x), Math.fround(z)), c.depth], 4 * k)
+      channel.set([c.tx * c.slope, c.tz * c.slope, c.swirl ?? 0, -c.bank], 4 * k)
       profile.set([c.foam, c.air, s, (i + 3 - j % 3) % 3], 4 * k)
       if (i && j > firstRow) {
         indices.set([k - columns - 1, k - columns, k - 1, k - 1, k - columns, k], index)
@@ -58,6 +61,7 @@ export function upperGrid(firstRow, lastRow) {
   }
   const grid = new T.BufferGeometry()
   grid.setAttribute('position', new T.BufferAttribute(xyz, 3))
+  grid.setAttribute('channel', new T.BufferAttribute(channel, 4))
   grid.setAttribute('stream', new T.BufferAttribute(flow, 4))
   grid.setAttribute('section', new T.BufferAttribute(profile, 4))
   grid.setIndex(new T.BufferAttribute(indices, 1))
@@ -70,20 +74,26 @@ export const upperVertex = cornerGLSL + cloudVertex + rainFieldGLSL + climateGLS
 uniform sampler2D poolMap;
 ${creekGLSL}
 uniform float t;
-attribute vec4 stream,section;
+attribute vec4 stream,section,channel;
 varying vec3 pos;
-varying vec4 current,white,weather;
+varying vec4 current,white,weather,reach;
 void main(){
  corner=vec3(equal(ivec3(int(section.w)),ivec3(0,1,2)));
  pos=position;
  vec4 wave=rippleAt(pos.xz);
  vec4 wake=wakeMotion(pos.xz);
  float wet=smoothstep(.004,.067,stream.w);
- float breaking=section.y*creekScale*creekScale;
+ float supply=creekScale*smoothstep(.22,1.,creekScale);
+ float breaking=section.y*supply;
+ reach=vec4(channel.xy,channel.z*creekScale,channel.w);
  // The upstream bow retains a pressure head. Breaking water on the
  // shoulders heaves in shorter packets that run down the local slope.
  float phase=section.z*15.1+t*13.2;
- float chop=breaking*wet*(.009*sin(phase)+.006*sin(1.63*phase+pos.z*13.));
+ float packet=.68+.32*sin(3.61*t+section.z*.81+pos.x*.74);
+ float heave=breaking*packet*(.009*sin(phase)+.006*sin(1.63*phase+pos.z*13.));
+ // Pressure at the lee shoulder fluctuates more slowly than the crest.
+ float pulse=.006*abs(reach.z)*sin(5.39*t+section.z*6.37+reach.z);
+ float chop=wet*(heave+pulse);
  if(pos.x<17.101){
    // The first row shares the animated shelf height and wet mask.
    // Its third stream component stores the sampled bed at that vertex.
@@ -93,7 +103,7 @@ void main(){
          wave.z*smoothstep(.006,mix(.084,.031,lift),level-stream.z);
  }else pos.y+=stream.z*creekScale+wave.z*wet+chop;
  current=vec4(stream.xy*creekScale+wake.xy*wet,stream.w,section.z);
- white=vec4(section.x*creekScale*creekScale,breaking,wave.xy*wet);
+ white=vec4(section.x*supply,breaking,wave.xy*wet);
  float canopy=max(waterShelter(pos).x,forestClimate(pos.xz).r*.92);
  weather=vec4(canopy,siteWeather(pos.xz).x,max(wave.w,max(wake.z,wake.w))*wet,wet);
  cloudBeam=cloudLight(pos);
@@ -105,14 +115,15 @@ export const upperFragment = first + resolveLight + reflectionGLSL + seaMapsGLSL
 uniform vec2 size,clip;
 uniform vec3 clearSun;
 uniform sampler2D mirror,under,depth;
-uniform mat4 reflectionVP;
+uniform mat4 reflectionVP,projectionMatrix;
+uniform float causticQuality;
 uniform float mirrorHeight,foamAmount;
 uniform int mirrorDetail;
 uniform bool particleEffects;
 varying vec3 pos;
 varying float cloudBeam;
-varying vec4 current,white,weather;
-` + refractionGLSL + `
+varying vec4 current,white,weather,reach;
+` + refractionGLSL + streamLensGLSL + riverBedGLSL + `
 void main(){
  ivec2 pixel=ivec2(gl_FragCoord.xy);
  float base=bedDepth(pixel);
@@ -121,12 +132,23 @@ void main(){
  float ink=meshLine();
  vec3 dx=dFdx(pos),dy=dFdy(pos);
  vec2 gapSlope=vec2(dFdx(gap),dFdy(gap));
+ // Estimate the submerged receiver plane before either side of a
+ // silhouette can discard the neighbouring fragment.
+ vec3 sight=(pos-cameraPosition)/here;
+ vec3 original=cameraPosition+sight*base;
+ vec3 bedX=dFdx(original),bedZ=dFdy(original);
+ vec3 plane=cross(bedX,bedZ);
+ plane*=sign(plane.y)/max(1.e-10,length(plane));
  if(gap<=0.)discard;
  if(!showSurface){gl_FragColor=wireOnly(ink);return;}
  vec3 view=normalize(cameraPosition-pos);
  vec3 face=normalize(cross(dx,dy));
  if(face.y<0.)face=-face;
  float footprint=max(length(dx),length(dy));
+ vec3 grade=normalize(vec3(-reach.x,1.,-reach.y));
+ // Suppress the normals of individual grid triangles on glides without
+ // losing the face of a steep bow or the drop behind a sill.
+ face=normalize(mix(grade,face,.22+.63*smoothstep(.018,.23,length(face-grade))));
  float canopy=weather.x;
  float rain=weather.y*(1.-.75*canopy);
  float column=current.z;
@@ -138,11 +160,20 @@ void main(){
  float clock=t*1.87+.085*current.w;
  float a=fract(clock),b=fract(clock+.5);
  float blend=smoothstep(0.,1.,abs(2.*a-1.));
- vec2 pa=pos.xz-velocity*((a-.5)/1.87);
- vec2 pb=pos.xz-velocity*((b-.5)/1.87)+vec2(.41,.27);
+ float spin=4.65*reach.z;
+ vec2 driftA=riverTrace(velocity,spin,(a-.5)/1.87);
+ vec2 driftB=riverTrace(velocity,spin,(b-.5)/1.87);
+ vec2 pa=pos.xz-driftA;
+ vec2 pb=pos.xz-driftB+vec2(.41,.27);
  float lod=log2(max(1.,footprint*foamWidth()));
  vec2 folds=mix(chopAt(pa*.93,lod).rg,chopAt(pb*.93,lod).rg,blend)-.5;
- vec2 tilt=folds*(.043+.13*min(1.6,speed)+.43*turbulence)+white.zw;
+ // Short waves fade in shallow margins. The slower, rotating water
+ // behind a stone can still hold a packet after the jet has passed.
+ float energy=smoothstep(.003,.084,column)*(.21+.45*min(1.2,speed)+.47*turbulence+.19*abs(reach.z));
+ vec2 ripple;
+ vec3 curvature;
+ riverLens(pos.xz,driftA,driftB,blend,t,footprint,energy,ripple,curvature);
+ vec2 tilt=folds*(.019+.069*min(1.6,speed)+.29*turbulence)+white.zw-ripple;
  if(rain>.005)tilt+=rainRipples(pos.xz,rain);
  tilt+=rockMeniscus(dx.xz,dy.xz,gapSlope,gap,column,column);
  vec3 n=normalize(face+vec3(tilt.x,0.,tilt.y));
@@ -152,20 +183,82 @@ void main(){
  float lit=visibility(pos,vec3(0.,1.,0.),1.-canopy)*cloudBeam;
  vec3 sky=ambient*(1.-.78*canopy);
  vec3 sunlit=clearSun*lit;
- // Preserve individual dark stones, wet foreground leaves and shallow
- // gravel at exactly the opaque pixel. Limit attenuation by the local bed.
- float path=min(gap*length(cameraPosition-pos)/here,column/max(.36,ct));
+ // Follow Snell's ray to the tangent of the visible bed. Only carry
+ // colour to the new point if its own depth supports the intersection.
+ vec3 through=refract(-view,n,1./1.333);
+ float travel=max(0.,dot(pos-original,plane))/max(.14,-dot(through,plane));
+ vec2 st=gl_FragCoord.xy/size;
+ vec4 surface=texelFetch(under,pixel,0);
+ float confidence=0.;
+ float path=min(gap*length(sight),column/max(.36,ct));
+ vec3 hitPoint=original;
+ float span=max(length(bedX),length(bedZ));
+ if(travel>.006 && travel<.81 && gap>.005 && footprint<.075 && column>.006 && dot(n,view)>.06){
+   vec2 hit;
+   vec3 eye=(viewMatrix*vec4(pos,1.)).xyz;
+   vec3 direction=(viewMatrix*vec4(through,0.)).xyz;
+   confidence=riverHit(eye,direction,here,footprint,travel,hit);
+   confidence*=1.-smoothstep(.022,.09,span);
+   confidence*=1.-smoothstep(.032,.075,footprint);
+   confidence*=smoothstep(.006,.038,column);
+   if(confidence>0.){
+     surface=mix(surface,textureLod(under,hit,0.),confidence);
+     hitPoint=mix(original,pos+travel*through,confidence);
+     st=mix(st,hit,confidence);
+     base=mix(base,here-direction.z*travel,confidence);
+     path=mix(path,travel,confidence);
+   }
+ }
+ vec3 bed=localLight(surface,st,base,clearSun*(1.-smoothstep(9.,22.,here)));
+ // Project back from the actual submerged receiver to the patch of
+ // sunlit surface above it. This can lie on the other side of a shadow
+ // boundary from the eye's entry point. No added light in diffuse shade.
+ float focus=0.;
+ float directShare=1.-sat(1.25*surface.a);
+ float depthBelow=dot(pos-hitPoint,grade);
+ float beam=smoothstep(.08,.23,solar.y)*cloudBeam*directShare;
+ beam*=smoothstep(.008,.045,depthBelow)*(1.-smoothstep(.32,.52,depthBelow));
+ beam*=smoothstep(.006,.055,reach.w)*(1.-smoothstep(.04,.56,turbulence));
+ beam*=1.-smoothstep(.012,.038,footprint);
+ if(causticQuality>.5 && beam>.002){
+   float incidence=sat(dot(grade,sun));
+   vec3 refracted=refract(-sun,grade,1./1.333);
+   float cosine=max(.2,-dot(grade,refracted));
+   float range=depthBelow/cosine;
+   float arm=range*(cosine-incidence/1.333);
+   vec3 entry=hitPoint-refracted*range;
+   // Solve at the sun entry rather than using the eye's ripple as
+   // a displacement. A larger footprint absorbs unresolved ridges.
+   vec2 sampleAt=entry.xz;
+   vec2 sunSlope;
+   vec3 bend;
+   riverLens(sampleAt,driftA,driftB,blend,t,footprint,energy,sunSlope,bend);
+   // One inverse iteration locates the concentrating wave crest.
+   // The reduced profile retains the first-order solution.
+   if(!reducedEffects){
+     sampleAt-=arm*sunSlope;
+     riverLens(sampleAt,driftA,driftB,blend,t,footprint,energy,sunSlope,bend);
+   }
+   float sunAccess=visibility(entry,grade,1.-canopy);
+   float facing=sat(dot(plane,-refracted));
+   focus=riverFocus(bend,arm,footprint)*beam*sunAccess*sqrt(facing)*smoothstep(.05,.45,incidence);
+   bed*=1.+focus;
+ }
  vec3 transmission=exp(-path*vec3(.91,.36,.27));
- vec3 bed=bedLight(pixel,base,clearSun*(1.-smoothstep(9.,22.,here)));
  vec3 water=mix((sky+sunlit*.39)*vec3(.037,.32,.255),bed,transmission);
  vec4 reflectedWater=vec4(0.);
  float matchPlane=1.-smoothstep(.12,.52,abs(mirrorHeight-pos.y));
+ float rough=clamp(.16*speed+.72*turbulence+.26*abs(reach.z)+.32*rain,0.,1.);
  if(mirrorDetail>0 && matchPlane>0.){
-   reflectedWater=coastReflection(mirror,reflectionVP,pos,ray,.48+1.82*turbulence,.95);
+   reflectedWater=coastReflection(mirror,reflectionVP,pos,ray,.16+1.97*rough,.84);
    reflectedWater.a*=matchPlane;
  }
- vec3 reflection=mix(sky*mix(vec3(.32,.46,.23),vec3(.85,1.,1.15),smoothstep(.02,.8,ray.y)),
-                     reflectedWater.rgb,reflectedWater.a);
+ // Outside the cached mirror, the reflected ray can still see the
+ // horizon through a clearing. Low rays mostly see bank and leaf litter.
+ vec3 opening=mix(horizon*.73,ambient*vec3(.81,1.03,1.26),smoothstep(.03,.67,ray.y));
+ float skyGap=smoothstep(-.06,.52,ray.y)*(1.-.93*canopy);
+ vec3 fallback=mix(sky*vec3(.29,.44,.22),opening,skyGap);
+ vec3 reflection=mix(fallback,reflectedWater.rgb,reflectedWater.a);
  float gloss=mix(380.,61.,min(1.,turbulence+.2*speed));
  float highlight=pow(sat(dot(ray,sun)),gloss)*(.026*gloss);
  water=mix(water,reflection,fresnel)+sunlit*highlight;
@@ -192,7 +285,7 @@ void main(){
  // Keep fast foam, glints and changing silhouettes reactive. Reproject
  // only the clear bed or a resolved slow ripple with the actual current.
  float tag=1.;
- if(trackFrame.x>0. && ink==0. && highlight<.018 && rain<.03 && froth<.02 &&
+ if(confidence<.04 && abs(focus)<.025 && abs(reach.z)<.09 && trackFrame.x>0. && ink==0. && highlight<.018 && rain<.03 && froth<.02 &&
     turbulence<.08 && gap>.04 && column>.032 && fresnel<.39 && weather.z<.08)
    tag=waterByte(fresnel<.065,pos,velocity,0.,-face.xz/max(.25,face.y));
  gl_FragColor=vec4(meshTint(storeLight(water),ink),tag);
