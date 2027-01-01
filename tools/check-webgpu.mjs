@@ -12,6 +12,7 @@ import { checkTerrainShadows } from './terrain-shadow-check.mjs'
 import { checkBreakers } from './breaker-check.mjs'
 import { checkRefraction } from './refraction-check.mjs'
 import { checkAdaptiveWater } from './adaptive-water-check.mjs'
+import { checkFallsMirror } from './check-falls-mirror.mjs'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -1133,6 +1134,8 @@ try {
   assert.deepEqual(treeActions, { labels: ['Hang', 'Let go', 'Jump'], falling: true })
   assert.deepEqual(errors, [])
   console.log('Palm grab, hang and drop passed without helper banners')
+  await checkFallsMirror(page)
+  assert.deepEqual(errors, [])
   console.log('WebGPU island passed on', await page.evaluate(() => anua.driver))
 } finally {
   await browser.close()

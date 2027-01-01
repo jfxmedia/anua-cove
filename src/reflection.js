@@ -99,6 +99,7 @@ vec3 waterShelter(vec3 p){
 `
 
 export const reflectionGLSL = `
+uniform float mirrorConfidence;
 // The mirror's otherwise unused alpha stores z / (z + 8). Sky has a=1.
 // Start at the actual surface and project the reflected world ray in
 // the same camera that rendered the cached mirror. A near rock moves
@@ -133,7 +134,7 @@ vec4 coastReflection(sampler2D source,mat4 vp,vec3 p,vec3 ray,float lod,float gu
    float uncertain=smoothstep(.02,.12,abs(hitSample.a-a));
    rgb=mix(rgb,readLight(originSample.rgb),guard*uncertain*originValid);
  }
- return vec4(rgb,valid);
+ return vec4(rgb,valid*mirrorConfidence);
 }
 
 // Air to water. Share the transmitted cosine between Snell and both
