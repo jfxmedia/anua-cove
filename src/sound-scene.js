@@ -55,7 +55,8 @@ export function soundScene(view, p, bus, seed) {
   // Keep the original source order and true distance tests. The fixed
   // sites only need to be gathered again when the listener crosses a tile.
   const nearbyOuter = nearbySources(outer, 17)
-  const nearbyRunoff = nearbySources(water.wash.ledges, 4)
+  // Footstep-only listeners have shore data but no waterfall renderer.
+  const nearbyRunoff = nearbySources(water?.wash?.ledges ?? [], 4)
   const bands = []
   const stats = { steps: 0, wet: 0, stones: 0, crests: 0, slaps: 0, drips: 0, dives: 0, scans: 0 }
   let scan = -Infinity,
