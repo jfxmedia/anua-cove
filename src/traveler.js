@@ -156,9 +156,10 @@ export function traveler(world, env, loaded, u) {
   // ground as the hips sink. Bring each shoe in on its own short arc.
   const entry = legs.map(() => ({ from: new V(), start: new Q(), duration: 0 }))
   const local = new Q(), shoeQ = new Q(), thighQ = new Q(), kneeQ = new Q(), footQ = new Q()
+  const up = new V(0, 1, 0), wallToActor = new Q()
   const arcDuration = 0.183
   let approach
-  function braceFeet(r, dt, distance) {
+  function braceFeet(r, heading, dt, distance) {
     if (r !== approach) {
       approach = r
       for (let i = 0; i < 2; i++) {
@@ -183,6 +184,7 @@ export function traveler(world, env, loaded, u) {
     // The scanned knee guide takes precedence at an undercut face.
     const free = smooth(0.02, 0.18, r.front) * smooth(0, 0.047, r.age)
     local.copy(actor.quaternion).invert()
+    wallToActor.setFromAxisAngle(up, r.aim - heading)
     for (let i = 0; i < 2; i++) {
       const e = entry[i]
       if (r.age >= e.duration) continue
@@ -192,10 +194,11 @@ export function traveler(world, env, loaded, u) {
       const leg = legs[i], shoe = r.points[3 + i]
       const u = smooth(0, 1, v + retreat * max(0, 1 - finish / e.duration))
       leg.ankle.copy(e.from).sub(actor.position).applyQuaternion(local)
-      leg.ankle.lerp(delta.set(shoe[2] - x, 0.92 + shoe[1] - y, d - shoe[0]), u)
+      leg.ankle.lerp(delta.set(shoe[2] - x, 0.92 + shoe[1] - y, d - shoe[0]).applyQuaternion(wallToActor), u)
       leg.ankle.y += e.lift * 4 * u * (1 - u)
       leg.angles.set(shoe[3], -leg.sign * 0.12, 0)
-      shoeQ.copy(e.start).premultiply(local).slerp(rot.setFromEuler(leg.angles), u)
+      rot.setFromEuler(leg.angles).premultiply(wallToActor)
+      shoeQ.copy(e.start).premultiply(local).slerp(rot, u)
       leg.angles.setFromQuaternion(shoeQ)
       thighQ.copy(leg.thigh.quaternion)
       kneeQ.copy(leg.knee.quaternion)
@@ -522,7 +525,7 @@ export function traveler(world, env, loaded, u) {
     transition.apply()
     const r = p.climb
     if (r?.walkBlend && !r.cascade && r.age < arcDuration && (r.kind === 'mantle' || r.kind === 'wall'))
-      braceFeet(r, dt, distance)
+      braceFeet(r, heading, dt, distance)
     else approach = null
   }
 
