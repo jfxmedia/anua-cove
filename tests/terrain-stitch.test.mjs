@@ -63,6 +63,9 @@ test('home and cliff strips match the survey grids at either LOD, including norm
     foothill=meshes.find(m=>m.name==='Western foothills'),
     south=meshes.filter(m=>m.name==='Southern escarpment'),
     ridge=meshes.filter(m=>m.name==='Lacandon ridge'),
+    lower=meshes.filter(m=>m.name==='Lower escarpment'),
+    valley=meshes.filter(m=>m.name==='Creek valley'),
+    frames=meshes.filter(m=>m.name==='Creek valley transition'),
     transition=meshes.find(m=>m.name==='Eastern seabed transition')
   const homeGrid=env.floorPatches[0], H=homeGrid.x.length, J=homeGrid.z.length
   const first=south[0], [W,R]=first.userData.gridSize
@@ -111,9 +114,56 @@ test('home and cliff strips match the survey grids at either LOD, including norm
     const [w,h]=mesh.userData.gridSize
     return Array.from({length:w},(_,i)=>point(mesh.geometry.attributes[attribute],(which?h-1:0)*w+i))
   }
+  const fullSides=new Map()
   const vertical=(mesh,which,attribute='position') => {
+    if(fullSides.has(mesh))return fullSides.get(mesh)[attribute][Number(which)]
     const [w,h]=mesh.userData.gridSize
     return Array.from({length:h},(_,j)=>point(mesh.geometry.attributes[attribute],j*w+(which?w-1:0)))
+  }
+  // Validate each zipper on all four sides of each refined patch before
+  // composing the original full-height ridge borders for the seam tests.
+  assert.equal(valley.length,3)
+  assert.equal(lower.length,valley.length)
+  assert.equal(frames.length,4*valley.length)
+  for(const frame of frames){
+    const a=frame.geometry.attributes.position, ids=frame.geometry.index.array
+    assert.equal(ids.length/3,a.count-2)
+    assert.equal(edges(ids).size,a.count)
+    for(let j=0;j<ids.length;j+=3){
+      const [x,y,z]=point(a,ids[j])
+      const u=point(a,ids[j+1]), w=point(a,ids[j+2])
+      const dx=u[0]-x,dz=u[2]-z,ex=w[0]-x,ez=w[2]-z
+      assert(dz*ex-dx*ez>0,'upward valley face')
+      const hit=floorSample(env.floorPatches,x+(dx+ex)/3,z+(dz+ez)/3)
+      assert(Math.abs(hit.y-(y+u[1]+w[1])/3)<1e-5)
+      assert(Math.abs(hit.slopeX*dx+hit.slopeZ*dz-(u[1]-y))<1e-5)
+      assert(Math.abs(hit.slopeX*ex+hit.slopeZ*ez-(w[1]-y))<1e-5)
+    }
+  }
+  for(const [i,centre] of valley.entries()){
+    const sides={}, frame=frames.slice(4*i,4*i+4)
+    for(const attr of ['position','normal']){
+      const lines=frame.map(m=>{
+        const a=m.geometry.attributes[attr]
+        return Array.from({length:a.count},(_,j)=>point(a,j))
+      })
+      const lo=horizontal(lower[i],true,attr), hi=horizontal(ridge[i],false,attr)
+      assert.deepEqual(lines[2],[...horizontal(centre,false,attr),...lo.slice(1,-1)])
+      assert.deepEqual(lines[3],[...hi.slice(1,-1),...horizontal(centre,true,attr)])
+      sides[attr]=[false,true].map(east=>{
+        // Each end of the finer chain joins one short edge of a rotated strip.
+        const k=east?lo.length-2:1
+        const inner=[lo[k],...vertical(centre,east,attr),hi[k]]
+        const wall=lines[Number(east)]
+        assert.deepEqual(east?wall.slice(0,inner.length):wall.slice(-inner.length),inner)
+        const outer=east?wall.slice(inner.length):wall.slice(0,-inner.length)
+        const base=vertical(lower[i],east,attr), top=vertical(ridge[i],east,attr)
+        assert.deepEqual(outer[0],base.at(-1))
+        assert.deepEqual(outer.at(-1),top[0])
+        return [...base,...outer.slice(1,-1),...top]
+      })
+    }
+    fullSides.set(ridge[i],sides)
   }
   const northHome=Array.from({length:H},(_,i)=>point(p,(J-1)*H+i))
   assert.deepEqual(northHome,horizontal(foothill,false))
@@ -141,14 +191,22 @@ test('home and cliff strips match the survey grids at either LOD, including norm
     })
     strips++
   }
-  for(let i=0;i<south.length;i++){
-    if(i>0){
-      checkSeam(south[i-1],south[i])
-      checkSeam(ridge[i-1],ridge[i])
-    }
-    assert.deepEqual(horizontal(south[i],true),horizontal(ridge[i],false).slice(i===0?1:0))
-    assert.deepEqual(horizontal(south[i],true,'normal'),horizontal(ridge[i],false,'normal').slice(i===0?1:0))
+  for(const row of [south,ridge])
+    for(let i=1;i<row.length;i++)checkSeam(row[i-1],row[i])
+  // The final valley ends inside a southern tile. Compare the entire
+  // polyline, counting each shared endpoint only once on either side.
+  const bottom=lower.concat(ridge.slice(lower.length))
+  function row(tiles,north,attr){
+    let end
+    return tiles.flatMap(mesh=>{
+      const p=mesh.geometry.attributes.position
+      const skip=p.getX(0)===end
+      end=p.getX(p.count-1)
+      return horizontal(mesh,north,attr).slice(skip?1:0)
+    })
   }
+  for(const attr of ['position','normal'])
+    assert.deepEqual(row(south,true,attr),row(bottom,false,attr).slice(1))
   assert.equal(strips,2)
   assert.equal(floorSample(env.floorPatches,458,160).y,118)
   const faces=meshes.filter(m=>m.material.flags.includes('CLIFF'))
@@ -161,10 +219,10 @@ test('home and cliff strips match the survey grids at either LOD, including norm
     }
     assert(count>0)
   }
-  assert.deepEqual(point(t,westCount-1),horizontal(ridge[0],false)[0])
-  assert.deepEqual(point(t,t.count-1),horizontal(ridge[0],false)[1])
-  assert.deepEqual(point(v,westCount-1),horizontal(ridge[0],false,'normal')[0])
-  assert.deepEqual(point(v,t.count-1),horizontal(ridge[0],false,'normal')[1])
+  assert.deepEqual(point(t,westCount-1),horizontal(bottom[0],false)[0])
+  assert.deepEqual(point(t,t.count-1),horizontal(bottom[0],false)[1])
+  assert.deepEqual(point(v,westCount-1),horizontal(bottom[0],false,'normal')[0])
+  assert.deepEqual(point(v,t.count-1),horizontal(bottom[0],false,'normal')[1])
   console.log('Eastern seabed strip:', { triangles:idx.length/3, addedTriangles:extra, watertightArea:area })
 })
 

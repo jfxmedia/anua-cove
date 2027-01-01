@@ -458,7 +458,12 @@ export function creekWater(atlas, seed) {
     if (!(min(l, r, s, t) > 0 && Math.max(l, r, s, t) <= falls.y)) return NaN
     return interpolate(l, r, s, t, a - floor(a), b - floor(b))
   }
-  function level(x, z, base) {
+  function level(x, z, base, time = 0) {
+    if (x > 17.1) {
+      const site = creekAt(x, z)
+      if (!site || site.bank >= .18) return base
+      return site.level + flowFraction(time) * site.lift
+    }
     if (!inside(x, z)) return base
     const a = (x - x0) * ppm - .5, b = (z - z0) * ppm - .5
     const i = floor(a) + w * floor(b), u = a - floor(a), v = b - floor(b)
@@ -495,6 +500,7 @@ export function creekWater(atlas, seed) {
     return q / (halfLift + q)
   }
   function splash(x, z, power, entry) {
+    if (x > 17.1) return
     if (x >= falls.x) return cascade.disturb(x, z, power)
     if (x < x0 || z < z0 || z >= z0 + h * dx) return
     const i = pixel(x, z)

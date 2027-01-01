@@ -1,3 +1,5 @@
+import { upperWater } from './upper-water.js'
+import { rapidSpray } from './rapid-spray.js'
 import { rainFieldGLSL } from './shower-field.js'
 import { cloudVertex } from './cloud-shadow.js'
 import { insideBody, poolContact } from './cascade-contact.js'
@@ -1750,6 +1752,7 @@ export function waterTile(x, z) {
   if (x === falls.x && Math.abs(z - falls.z) < 1) return false
   if (z <= 5 || (z <= 19 && x > 1.8 && x < 12.9) || inset(x, z) < 8) return true
   if (z <= 19) return false
+  if (x > 17.1) return false
   const section = creekAt(x, z)
   return section && section.bank < .8
 }
@@ -1914,6 +1917,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     true,
   )
   const waterScene = new T.Scene()
+  const upperMaterial = upperWater(waterScene, params)
   const cascade = waterfall(waterScene, params, swash.creek.cascade)
   const jetFoam = cascadeFoam(world, waterScene, params, swash.creek)
   const rafts = raftSurface(waterScene, params, swash.creek)
@@ -2112,7 +2116,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     showMarkers = particles && particleEffects
     for (const draw of natural) draw.material.visible = surface && particleEffects
     rafts.mesh.material.visible = surface
-    plane.material.visible = entry.mesh.material.visible = cascade.mesh.material.visible = surface || mesh
+    upperMaterial.visible = plane.material.visible = entry.mesh.material.visible = cascade.mesh.material.visible = surface || mesh
     // Rock rims and GPU breaker sheets share a particle-driven material.
     films.material.visible = (surface || mesh) && particleEffects
     if (simulate === params.particleEffects.value) return
@@ -2219,7 +2223,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     }
     drifting.step(t, simulate, p)
     contacts?.step(t, p, wavelets.wake, simulate ? emit : null)
-    if (simulate) stepSpray(t)
+    if (simulate) stepSpray(t, p)
     wavelets.advance(t, p)
   }
   const bead = {}
@@ -2280,7 +2284,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     }
     return false
   }
-  function stepSpray(t) {
+  function stepSpray(t, p) {
     let n = 0, fresh = false
     // Pack survivors backwards so impacts still land newest first and
     // overflow still discards the oldest. Avoid a splice per returning drop.
@@ -2325,6 +2329,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       drops.length -= first
     }
     if (fresh) n = sprayGlints(t, drops, swash.creek.cascade.obstacles, spray, radii, flight, n)
+    n = rapidSpray(t, p, spray, radii, flight, n)
     particles.visible = n > 0
     g.setDrawRange(0, n)
     changedItems(g.attributes.position, n)

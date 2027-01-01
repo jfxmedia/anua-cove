@@ -1,3 +1,4 @@
+import { upperStones } from './upper-stones.js'
 import { falls } from './jungle-creek.js'
 import { creekStones } from './creek-banks.js'
 import { pachira } from './pachira.js'
@@ -265,7 +266,7 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
     v.rotation.set(0, a, rz, 'YXZ')
     v.updateMatrix()
     const keyId = id.replace(/-lo$/, '')
-    if (m.defines.CLIFF) swash.rocks?.captureCoast(meshes[id], v.matrix)
+    if (m.defines.CLIFF && !id.startsWith('upper-')) swash.rocks?.captureCoast(meshes[id], v.matrix)
     if (swash.rocks?.impacts && m.defines.RUNOFF) rockSites(swash.rocks.impacts, meshes[id], v.matrix)
     if (swash.rocks && (m.defines.STONE || m.defines.PEBBLE) && sx > 0.105) {
       swash.rocks.topFoamSites ??= new Map()
@@ -386,6 +387,46 @@ export function terrain(env) {
   patch(xs, north, 'Western foothills')
   const south = [...series(-240, -80, 64), ...series(-80, 20, 50).slice(1)]
   const ridgeZ = [...zs.filter((z) => z >= 20), ...north.slice(1)]
+  // Keep the regular coarse surveys on either side of the valley. At
+  // 60 cm a single diagonal could fill most of a shallow, oblique jet.
+  // These four transition strips retain the original perimeter vertices
+  // exactly, including the shared edge against the western home grid.
+  function valley(x) {
+    const south = ridgeZ.indexOf(26), north = ridgeZ.findIndex(z => z >= 61)
+    const outerZ = ridgeZ.slice(south, north + 1)
+    const innerX = x.slice(1, -1)
+    const fineX = series(x[1], x.at(-2), (x.length - 3) * 3)
+    const fineZ = series(outerZ[1], outerZ.at(-2), (outerZ.length - 3) * 2)
+    const sides = [outerZ[0], ...fineZ, outerZ.at(-1)]
+    patch(x, ridgeZ.slice(0, south + 1), 'Lower escarpment')
+    patch(fineX, fineZ, 'Creek valley')
+    patch(x, ridgeZ.slice(north), 'Lacandon ridge')
+    function join(a, b, rotate = false) {
+      // For east-west edges use (-Z, Y, X), a quarter turn around Y.
+      const line = ([fixed, axis]) => axis.map(v => [fixed, rotate ? land(v, -fixed) : land(fixed, v), v])
+      const strip = terrainStrip(line(a), line(b))
+      const { indices } = strip
+      const positions = rotate ? strip.positions.slice() : strip.positions
+      if (rotate) {
+        for (let i = 0; i < positions.length; i += 3) {
+          const x = positions[i + 2]
+          positions[i + 2] = -positions[i]
+          positions[i] = x
+        }
+      }
+      const floor = geometry(positions, indices)
+      surface(floor, 'Creek valley transition')
+      seams.push({ geometry: floor })
+      env.floorPatches.push({ sample: rotate ? (x, z) => {
+        const hit = strip.sample(-z, x)
+        return hit && { y: hit.y, slopeX: hit.slopeZ, slopeZ: -hit.slopeX }
+      } : strip.sample })
+    }
+    join([x[0], outerZ], [x[1], sides])
+    join([x.at(-2), sides], [x.at(-1), outerZ])
+    join([-fineZ[0], fineX], [-outerZ[0], innerX], true)
+    join([-outerZ.at(-1), innerX], [-fineZ.at(-1), fineX], true)
+  }
   for (let start = 48; start < 408; start += 96) {
     const end = Math.min(start + 96, 408)
     const x = series(start, end, Math.round((end - start) / .6))
@@ -415,7 +456,11 @@ export function terrain(env) {
       env.floorPatches.push({ sample: stitch.sample })
       seams.push({ geometry: floor })
     } else patch(x, south, 'Southern escarpment')
-    patch(x, ridgeZ, 'Lacandon ridge')
+    if (start < 240) valley(x)
+    else if (start === 240) {
+      valley(x.slice(0, 41))
+      patch(x.slice(40), ridgeZ, 'Lacandon ridge')
+    } else patch(x, ridgeZ, 'Lacandon ridge')
   }
   // Spend the old eastern grids on the exposed face instead. Join each
   // original edge to the denser rows without changing the western grids.
@@ -607,6 +652,7 @@ export function geology(env, rocks) {
     )
   }
   creekStones(env)
+  upperStones(env)
   swash.contact?.survey(swash.rocks)
   const valves = env.add(
     geometry(...shellBed(swash.rocks)),

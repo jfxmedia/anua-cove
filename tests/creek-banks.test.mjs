@@ -37,7 +37,7 @@ const env = {
 creekStones(env)
 indexObstacles(colliders)
 
-test('the scree meets the bed and the spring emerges from a fissure behind the open lip', () => {
+test('the scree meets the bed and an open channel feeds the waterfall lip', () => {
   let blocks = 0, fragments = 0
   for (const [id, , x, y, z, sx, sy, sz, yaw] of batches) {
     if (x < falls.x - 3.3 || Math.abs(z - falls.z) > 2.85) continue
@@ -58,9 +58,15 @@ test('the scree meets the bed and the spring emerges from a fissure behind the o
     assert(buried && exposed, id + ' at ' + [x, z])
   }
   assert(blocks > 8 && fragments > 20)
-  const source = falls.x + Math.min(...colliders.map(o =>
-    o.shape.face(falls.x, falls.z, 1, 0, falls.y + falls.drop + .1)))
-  assert(source > falls.x + 1 && source < falls.x + 1.6)
+  // A single forward ray used to terminate on the source plug. Check
+  // a swath of the actual moving surface from the lip past that block.
+  for (let x = falls.x + .1; x < falls.x + 2.9; x += .05) {
+    for (const z of [falls.z - .18, falls.z, falls.z + .18]) {
+      const c = creekAt(x, z)
+      assert(c && c.depth > .025)
+      assert(colliders.every(o => o.shape.height(x, z) < c.level))
+    }
+  }
 })
 
 test('the trailing ferns anchor on exposed rock faces and leave the flow open', () => {

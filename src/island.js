@@ -49,7 +49,8 @@ const trailMats = [
   [2, 3.9, 51.2, 2.3, -2.91, 0.45, false],
   [0, 12.8, 23.2, 1.8, 1.37, 0.31, true],
   [1, 14.9, 24.55, 3.37, 2.52, 0.65, false],
-  [2, 23, 32, 2.7, 1.16, 0.51, true],
+  // This mat needs the upper shoulder to clear the next mat's daughter.
+  [2, 23, 32, 2.7, 1.16, 0.51, true, 3.2],
   [0, 22.1, 33.7, 1.53, -1, 0.24, false],
   [1, 26, 44.8, 3.72, -2.7, 0.35, true],
   [0, -21, 19, 1.44, 1, 0.72, false],
@@ -64,7 +65,8 @@ const trailMats = [
 // The last column counts young suckers in addition to mother and daughter.
 export const mats = [
   // Leave room for the daughter stem beside each relocated mother.
-  ...trailMats.map(([id, x, z, ...rest]) => [id, ...bankSite(x, z, 1.5), ...rest]),
+  ...trailMats.map(([id, x, z, h, a, age, fruit, room = 1.5]) =>
+    [id, ...bankSite(x, z, room), h, a, age, fruit]),
   [1, -31, 51, 3.26, -0.57, 0.58, true, 3],
   [1, -27, 47, 2.93, 1.77, 0.42, false, 1],
   [0, -34, 24, 2.08, 2.84, 0.34, false, 2],
@@ -72,8 +74,8 @@ export const mats = [
   [0, -14, 45, 1.76, 0.64, 0.69, true, 3],
   [1, -3, 52, 3.23, 0.36, 0.51, false, 2],
   [2, 1, 41, 2.71, 0.25, 0.31, false, 2],
-  [0, 28, 34, 2.05, -0.53, 0.38, false, 0],
-  [1, 33, 37, 3.18, 0.54, 0.62, true, 2],
+  [0, ...bankSite(28, 34, 1.5), 2.05, -0.53, 0.38, false, 0],
+  [1, ...bankSite(33, 37, 1.5), 3.18, 0.54, 0.62, true, 2],
   [0, 34, 13, 1.84, -1.03, 0.72, false, 3],
   [2, 34, 19, 2.43, -0.27, 0.35, false, 0],
   [1, 33, 52, 3.46, 1.05, 0.49, false, 1],
@@ -135,7 +137,7 @@ export function plantStands(env, broadleaf) {
       if (islandSurvey(x, z) < 0.48 || (z > 20 && Math.abs(x - crossing(z)) < 0.72)) continue
       if (i < trees) {
         if (gap(x, z) || env.colliders.some(o => {
-          if (o.creek) return false
+          if (o.creek || o.upper) return false
           const site = o.survey ?? o
           return (site.x - x) ** 2 + (site.z - z) ** 2 < 2.2
         })) continue

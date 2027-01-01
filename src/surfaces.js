@@ -462,6 +462,15 @@ void main(){
     seaLine=creekHeight(chart,pos.xz);
     creekColumn=chart.b;
    #else
+    #if defined(TUFA) && defined(CLIFF) && defined(USE_INSTANCING_COLOR)
+     // Inland limestone shares this instanced material. Its waterline
+     // tilts along the stream, including on opposite faces of one stone.
+     if(instanceColor.r<0.){
+      vec2 centre=instanceMatrix[3].xz;
+      seaLine=dot(pos.xz-centre,instanceColor.gb)-instanceColor.r;
+      tint=vec3(-1.,shade.g,fract(dot(centre,vec2(.731,1.341))));
+     }else
+    #endif
     if(pos.y<.68)seaLine=seaHeight(pos.xz,t);
     else if(pos.y<6.6 && inCreekChart(pos.xz))seaLine=creekHeight(creekCell(pos.xz),pos.xz);
    #endif
@@ -679,6 +688,8 @@ ${groundShader}
    float fleck=field.x+.34*field.y+.35*(grain-.46)+.24*(relief-.55);
    float root=smoothstep(-.03,.23,fleck+.15*cleft+.13*crown-.044*oxide);
    #ifdef CLIFF
+    bool forestRock=path<0.;
+    path=max(path,0.);
     float wash=max(smoothstep(.13,.86,path+.36*rivulet+.16*field.x),
                    smoothstep(-.125,.012,depth+.043*rivulet+.034*fissure));
     float coat=smoothstep(.25,1.,wash+.14*pit+.31*rivulet);
@@ -725,9 +736,14 @@ ${groundShader}
    subsurface=smoothstep(.003,.066,depth);
    vec3 rock=mix(vec3(.161,.141,.114),vec3(.126,.085,.052),oxide);
    #ifdef CLIFF
-    // Sun-bleached limestone with growth limited to protected joints.
-    rock=mix(vec3(.56,.53,.45),vec3(.32,.267,.196),oxide);
-    moss*=.7*fissure;
+    // Shaded stream banks retain the darker tufa colour and moss
+    // above the scour line. Coastal faces bleach except inside joints.
+    if(forestRock){
+     moss*=smoothstep(-.04,.16,-depth)*(.46+.54*humidity);
+    }else{
+     rock=mix(vec3(.56,.53,.45),vec3(.32,.267,.196),oxide);
+     moss*=.7*fissure;
+    }
     base=mix(rock,linearize(scan),.39)*(.78+.47*grain+.46*field.x);
    #else
    base=mix(rock,linearize(scan),.57)*(.78+.47*grain+.46*field.x);
