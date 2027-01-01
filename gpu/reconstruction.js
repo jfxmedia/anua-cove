@@ -130,6 +130,10 @@ fn encode(c:vec3f)->vec3f {
   let l=clamp(c,vec3f(0.),vec3f(64.));
   return sqrt(l/(1.+l));
 }
+fn linearLight()->bool {return f.tracking.z>0.;}
+fn seaOwns(probe:vec2i)->bool {
+  return textureLoad(seaTags,probe,0).x==6u;
+}
 // A single sun point is valid. Only integrate a repeating two-texel
 // pattern in BOTH axes. The normal path reuses the existing four taps;
 // the confirmation reads are behind the isolated-highlight test.
@@ -148,27 +152,36 @@ fn filterSunGrid(c:vec3f, a:vec2i, edge:vec2i, scale:f32,
   let corner=vec2i(select(0,1,columns.y>columns.x),select(0,1,max(g.z,g.w)==peak));
   if(!sunPoint(alpha[u32(corner.x+2*corner.y)])){return c;}
   let p=a+corner;
-  let q=p+vec2i(2)-4*corner;
-  if(any(q<vec2i(0))||any(q>edge)){return c;}
-  let x=textureLoad(source,vec2i(q.x,p.y),0);
-  let y=textureLoad(source,vec2i(p.x,q.y),0);
-  if(!sunPoint(x.a)||!sunPoint(y.a)||
-     textureLoad(seaTags,vec2i(q.x,p.y),0).x!=6u ||
-     textureLoad(seaTags,vec2i(p.x,q.y),0).x!=6u){return c;}
-  // Three unrelated flashes can form an L. Require the far corner too,
-  // and reject a foreground spray layer even over otherwise valid water.
-  let diagonal=textureLoad(source,q,0);
-  if(!sunPoint(diagonal.a)||textureLoad(seaTags,q,0).x!=6u){return c;}
-  let strength=smoothstep(.045,.16,min(min(peak,diagonal.g),min(x.g,y.g))-other);
-  if(strength<=0. || textureLoad(seaTags,a,0).x!=6u ||
-     textureLoad(seaTags,a+vec2i(1,0),0).x!=6u || textureLoad(seaTags,a+vec2i(0,1),0).x!=6u ||
-     textureLoad(seaTags,a+vec2i(1),0).x!=6u){return c;}
+  // A real lattice can have gaps. Count phase-aligned support around
+  // the peak, not just in one chosen quadrant. Stop as soon as three
+  // additional bright samples span two directions. A line or an L of
+  // only three glints cannot qualify. Never blend the support samples.
+  if(any(p<vec2i(4))||any(p>edge-4)){return c;}
+  var votes=0u;
+  var axes=0u;
+  for(var i=0u;i<12u;i++){
+    let offset=array<vec2i,12>(
+      vec2i(2,0),vec2i(0,2),vec2i(2,2),vec2i(-2,0),
+      vec2i(0,-2),vec2i(-2,-2),vec2i(2,-2),vec2i(-2,2),
+      vec2i(4,0),vec2i(0,4),vec2i(-4,0),vec2i(0,-4))[i];
+    let samplePoint=p+offset;
+    let hit=textureLoad(source,samplePoint,0);
+    if(sunPoint(hit.a) && hit.g>other+.045 && seaOwns(samplePoint)){
+      votes++;
+      let direction=select(select(4u,8u,offset.x==offset.y),select(1u,2u,offset.x==0),offset.x*offset.y==0);
+      axes|=direction;
+      if(votes>=3u && countOneBits(axes)>1u){break;}
+    }
+  }
+  if(votes<3u || countOneBits(axes)<2u || !seaOwns(a) ||
+     !seaOwns(a+vec2i(1,0)) || !seaOwns(a+vec2i(0,1)) ||
+     !seaOwns(a+vec2i(1))){return c;}
+  let strength=smoothstep(.045,.16,peak-other);
   // Distribute energy, don't just dim the peak. Use only current water
   // colors. Do not alter the motion class, previous depth or history.
   let mean=encode(.25*(light(c00.rgb)+light(c10.rgb)+light(c01.rgb)+light(c11.rgb)));
   return mix(c,mean,.95*strength*(1.-smoothstep(.52,.65,scale)));
 }
-fn linearLight()->bool {return f.tracking.z>0.;}
 fn advanced()->bool {return f.tracking.y>0.;}
 fn viewDepth(d:f32)->f32 {
   return f.policy.x*f.policy.y/(f.policy.y+d*(f.policy.x-f.policy.y));

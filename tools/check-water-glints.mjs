@@ -41,7 +41,7 @@ try {
       const pipeline=await device.createComputePipelineAsync({
         layout:'auto',compute:{module:device.createShaderModule({code})},
       })
-      let tests=0, before=0, after=0, maxResidual=0, middle=0, middleBase=0
+      let tests=0, before=0, after=0, maxResidual=0, middle=0, middleBase=0, gaps=0, gapsBase=0
       for(const [ow,oh] of [[48,40],[40,33],[36,30]]){
         const out=tex('rgba8unorm',U.STORAGE_BINDING|U.COPY_SRC,[ow,oh])
         const past=tex('rgba8unorm',U.COPY_DST,[ow,oh])
@@ -63,6 +63,8 @@ try {
             if(kind==='mixed' && (x+phase)%2)flags[i]=0
             const lit=kind==='three'?(x===10&&y===10||x===10&&y===12||x===12&&y===10):
               kind==='single'?x===10&&y===10:kind==='line'?x===10:
+              kind==='diagonal'?x===y&&x%2===0:
+              kind==='gaps'?(x+phase)%4===0&&(y+(phase>>1))%2===0:
               kind==='band'?x>=8&&x<15:((x+phase)%2===0&&(y+(phase>>1))%2===0)
             const value=lit?213:121
             const base=kind==='tracked'&&!lit?(x%2?226:113):255
@@ -81,8 +83,8 @@ try {
           read.unmap()
           return bytes
         }
-        for(const kind of ['grid','single','line','band','spray','disabled','mixed','three','tracked']){
-          const target=ow>=40&&(kind==='grid'||kind==='tracked')
+        for(const kind of ['grid','single','line','band','spray','disabled','mixed','three','tracked','gaps','diagonal']){
+          const target=ow>=40&&(kind==='grid'||kind==='tracked'||kind==='gaps')
           for(let phase=0;phase<(target?32:4);phase++){
             const a=await frame(kind,false,phase),b=await frame(kind,true,phase)
             let lo=255,hi=0,loB=255,hiB=0
@@ -91,13 +93,15 @@ try {
               if(a[i+3]!==b[i+3]||(!target||y>=oh)&&
                   (a[i]!==b[i]||a[i+1]!==b[i+1]||a[i+2]!==b[i+2]))
                 throw Error('Changed control or metadata: '+[id,ow,kind,phase,x,y])
-              if(target&&x>=8&&y>=8&&x<ow-8&&y<oh-8){
+              if(target&&x>=11&&y>=11&&x<ow-11&&y<oh-11){
                 lo=Math.min(lo,a[i]);hi=Math.max(hi,a[i])
                 loB=Math.min(loB,b[i]);hiB=Math.max(hiB,b[i])
               }
             }
             if(target){
-              if(ow===48){
+              if(kind==='gaps'){
+                if(ow===48){gapsBase+=hi-lo;gaps+=hiB-loB}
+              }else if(ow===48){
                 before+=hi-lo;after+=hiB-loB;maxResidual=Math.max(maxResidual,hiB-loB)
               }else{
                 middleBase+=hi-lo;middle+=hiB-loB
@@ -108,7 +112,7 @@ try {
         }
         out.destroy();past.destroy();read.destroy()
       }
-      results.push({id,tests,before,after,maxResidual,middleBase,middle})
+      results.push({id,tests,before,after,maxResidual,middleBase,middle,gapsBase,gaps})
     }
     const error=await device.popErrorScope()
     device.destroy()
@@ -117,6 +121,7 @@ try {
   },{sources,jitter})
   console.log(report)
   for(const row of report){
+    assert(row.gapsBase>0 && row.gaps<row.gapsBase*.85)
     assert(row.middle<row.middleBase && row.middle>.4*row.middleBase)
     assert(row.before>0 && row.after<row.before*.1 && row.maxResidual<7)
   }

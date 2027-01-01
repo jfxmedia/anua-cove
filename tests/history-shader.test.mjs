@@ -42,7 +42,14 @@ test('the spatial kernel only sees the four decimated taps and never the referen
     assert(train.indexOf('records[k]') < train.indexOf('let eligible='))
     const replay = spatialReplay(factor, stride, true)
     assert(replay.includes('var c=neuralSpatial('))
-    assert.equal(replay.match(/textureLoad\(source,sensor\(/g).length, 4)
+    // Four decimated colors enter the model. The later water-only
+    // correction may confirm a peak, also on the decimated grid.
+    assert.equal(replay.match(/textureLoad\(source,/g).length, 5)
+    const main = replay.slice(replay.indexOf('fn main('))
+    assert.equal(main.match(/textureLoad\(source,sensor\(/g).length, 4)
+    assert.equal(replay.match(/textureLoad\(source,sensor\(samplePoint\),0\)/g).length, 1)
+    assert.match(replay, /textureLoad\(seaTags,sensor\(probe\),0\)/)
+    assert(main.indexOf('c=filterSunGrid(')>main.indexOf('var c=neuralSpatial('))
     assert(!replay.includes('records[') && !replay.includes('textureLoad(source,at'))
     for (const source of [train, replay, spatialReplay(factor, stride, false)])
       assert.equal(translate({ from: 'wgsl', source, to: 'spirv' })[0], 0x07230203)
