@@ -5,6 +5,7 @@ import { saturationGLSL } from './rock-contact.js'
 import { waveletGLSL } from './wavelets.js'
 import { shoreLightGLSL } from './shore-light.js'
 import { receiveGLSL } from './caustics.js'
+import { falls } from './jungle-creek.js'
 import * as T from 'three'
 import { first, uniform } from './atmosphere.js'
 import { groundHelpers, groundShader } from './ground-shader.js'
@@ -282,8 +283,14 @@ void main(){
   incidentLight(pos,norm);
   #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)||defined(TUFA)
    seaLine=0.;
-   if(pos.y<.68)seaLine=seaHeight(pos.xz,t);
-   else if(pos.y<6.6 && inCreekChart(pos.xz))seaLine=creekHeight(creekCell(pos.xz),pos.xz);
+   #if defined(TUFA) && !defined(CLIFF)
+    // The Spring boulders lie wholly inside the populated upper chart.
+    // Even at the toe, no ocean wave or coastal-window lookup is needed.
+    seaLine=creekHeight(creekCell(pos.xz),pos.xz);
+   #else
+    if(pos.y<.68)seaLine=seaHeight(pos.xz,t);
+    else if(pos.y<6.6 && inCreekChart(pos.xz))seaLine=creekHeight(creekCell(pos.xz),pos.xz);
+   #endif
    #if defined(STONE)||defined(STRANDED)||defined(TRAVELER)||defined(GROUND)||defined(MARISOL)||defined(TUFA)
     if(pos.y<seaLine+.39 && pos.y>seaLine-.42)seaLine+=rippleAt(pos.xz).z;
    #endif
@@ -439,7 +446,7 @@ ${groundShader}
   float crown=smoothstep(.34,.94,n.y);
   float oxide=smoothstep(.50,.72,bed+.24*(detail-.5))*(1.-.83*crown);
   #ifdef TUFA
-   // LOCAL_COLOR carries exposure, recess depth and a stable block seed.
+   // LOCAL_COLOR carries surveyed runoff, recess depth and a stable block seed.
    // The same face stays weathered when the water moves away from it.
    float path=tint.r,cleft=tint.g,block=tint.b;
    vec3 local=pos-vec3(14.,.5,22.);
@@ -465,18 +472,43 @@ ${groundShader}
    // and sheltered cracks stay damp beyond the continuous reflecting film.
    float rivulet=texture2D(grit,vec2(wall.x*1.09+.089*field.y,local.y*.18)).r-.5;
    float depth=seaLine-pos.y;
-   float wash=max(smoothstep(.13,.86,path+.36*rivulet+.16*field.x),
-                  smoothstep(-.125,.012,depth+.043*rivulet+.034*fissure));
-   float coat=smoothstep(.25,1.,wash+.14*pit+.31*rivulet);
-   wet=sat(.09+.14*humidity+.28*fissure+.26*path+.69*wash);
-   subsurface=smoothstep(.003,.066,depth);
-   film=(1.-subsurface)*coat;
-   // A dull olive mat roots in damp clefts and runs over the shoulders.
-   // Keep a thin darker biofilm at the edge of the scoured stone.
    float fleck=field.x+.34*field.y+.35*(grain-.46)+.24*(relief-.55);
    float root=smoothstep(-.03,.23,fleck+.15*cleft+.13*crown-.044*oxide);
-   float moss=root*(1.-smoothstep(.13,.76,wash))*smoothstep(-.84,-.22,n.y);
-   float algae=smoothstep(.02,.32,fleck+.36*wet)*wash*(1.-.82*coat);
+   #ifdef CLIFF
+    float wash=max(smoothstep(.13,.86,path+.36*rivulet+.16*field.x),
+                   smoothstep(-.125,.012,depth+.043*rivulet+.034*fissure));
+    float coat=smoothstep(.25,1.,wash+.14*pit+.31*rivulet);
+    wet=sat(.09+.14*humidity+.28*fissure+.26*path+.69*wash);
+    float moss=root*(1.-smoothstep(.13,.76,wash))*smoothstep(-.84,-.22,n.y);
+    float algae=smoothstep(.02,.32,fleck+.36*wet)*wash*(1.-.82*coat);
+   #else
+    // Pores retain moisture after a wave retreats. A shiny film needs
+    // actual nearby water or a runoff track (wet-rock optics: Lekner &
+    // Dorf, Applied Optics 27(7), 1988). Its moving edge breaks on
+    // the scanned fractures without a bright horizontal trim or decal.
+    // Blend the persistent moisture near the source fissure only; the
+    // actual two free-water levels in seaLine remain distinct.
+    float upper=smoothstep(${falls.x - .14},${falls.x + .14},pos.x);
+    float restDepth=${falls.y}+upper*(${falls.drop}+.058*max(0.,pos.x-${falls.x}))-pos.y;
+    float retained=smoothstep(-.29,-.036,restDepth+.094*rivulet+.085*fissure);
+    float track=smoothstep(.13,.86,path+.36*rivulet+.16*field.x);
+    float wash=max(track,smoothstep(-.072,.012,depth+.029*rivulet+.017*fissure));
+    float coat=smoothstep(.25,1.,wash+.11*pit+.20*rivulet);
+    wet=sat(.09+.14*humidity+.23*fissure+.21*path+.36*retained+.56*wash);
+    // A colony does not grow and disappear with each oscillation. The
+    // exposed jet channels and the central impact toe are frequently
+    // scoured; weathered pockets and protected side faces retain mats
+    // (field study of bed-cluster refugia, 10.1080/00288330.1998.9516831).
+    float impact=(1.-smoothstep(.43,.98,abs(local.z)))*
+       smoothstep(-.30,-.07,restDepth)*(1.-.55*smoothstep(.52,.90,fissure));
+    float scour=max(smoothstep(.12,.58,path),impact);
+    float refuge=(1.-scour)*smoothstep(.10,.58,fissure);
+    float moss=root*refuge*smoothstep(-.84,-.22,n.y)*
+       (1.-smoothstep(-.035,.06,restDepth))*(.48+.52*retained);
+    float algae=.72*smoothstep(.02,.32,fleck+.36*retained)*retained*refuge;
+   #endif
+   subsurface=smoothstep(.003,.066,depth);
+   film=(1.-subsurface)*coat;
    vec3 rock=mix(vec3(.161,.141,.114),vec3(.126,.085,.052),oxide);
    #ifdef CLIFF
     // Sun-bleached limestone with growth limited to protected joints.

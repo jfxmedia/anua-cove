@@ -327,7 +327,7 @@ test('both waterfall layouts compile with sky, moving canopy shadows and opaque 
     assert.match(fragment, /let (\w+) = lit;\s*if \(\1 > 0f\) \{[\s\S]*?glint_1 = [^;]+pow\(/)
     const maps = params.foamMap ? ['foamMap', 'chopMap'] : ['seaMaps']
     assert.deepEqual(textures.map(t => t.name),
-      ['islandSky', 'twilightMap', 'shadowTex', 'movingTex', 'skyMap', 'grit', ...maps, 'depth'])
+      ['islandSky', 'twilightMap', 'shadowTex', 'movingTex', 'skyMap', 'grit', ...maps, 'depth', 'under', 'lightField', 'extraLight'])
   }
 })
 

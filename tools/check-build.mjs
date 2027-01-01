@@ -120,8 +120,24 @@ for (const p of [...daylight, ...diagnosticPrograms]) {
 const portable = textureRequirements(all.filter((p) => !p.separateSea))
 assert(portable.maxSampledTexturesPerShaderStage <= 16 && portable.maxSamplersPerShaderStage <= 16)
 assert(all.some((p) => p.separateSea && p.textures.some((t) => t.name === 'chopMap')))
-// Check the translated shader for both sea layouts and the scenery resolve.
-const contactPrograms = all.filter((p) => p.textures.some((t) => t.name === 'extraLight'))
+// The clear falls use a single lighting texel only after validating all
+// four depth neighbors. Keep that distinct from the sea and scenery gathers.
+const litPrograms = all.filter((p) => p.textures.some((t) => t.name === 'extraLight'))
+const folds = litPrograms.filter((p) => p.textures.some((t) => t.name === 'grit'))
+assert.equal(folds.length, 2)
+assert.equal(folds.filter((p) => p.separateSea).length, 1)
+for (const p of folds) {
+  const fragment = modules[p.fragment]
+  const scene = fragment.match(/^fn fallScene\w*\(.*?^}/ms)?.[0]
+  assert(scene)
+  assert.equal(scene.match(/textureGather\(0, img_depth,/g)?.length, 1)
+  for (const name of ['lightField', 'under', 'extraLight'])
+    assert.equal(scene.split('textureSampleLevel(img_' + name + ',').length - 1, 1)
+  assert(!fragment.includes('textureGather(0, img_extraLight,'))
+}
+// Check both sea layouts and the scenery resolve independently.
+const contactPrograms = litPrograms.filter((p) => !folds.includes(p))
+assert.equal(contactPrograms.length, 3)
 assert(contactPrograms.some((p) => p.separateSea))
 assert(contactPrograms.some((p) => !p.separateSea))
 for (const p of contactPrograms) {

@@ -8,6 +8,8 @@ This is a public project. Keep all credentials, account information and device r
 
 Read [AGENTS.md](AGENTS.md) at the start of every request and resume. Follow its pull and push steps each time you work on a change. If an older checkout has different instructions, fetch origin and read `git show origin/main:AGENTS.md` before continuing.
 
+When planning or reviewing any island system, follow the [living island direction](AGENTS.md#living-island-standing-direction-for-every-session). Describe the local cause, the response it can produce and one condition that should change or suppress it. Look for interactions you did not explicitly stage. Include current sources and relevant open-source alternatives, what you adopted or rejected, and how you checked realism and cost. Keep this in the existing task or PR rather than a separate report.
+
 Open **jfxmedia/anua-cove** in a new Codex task for each feature. Each task needs access to the repository, its own checkout and the Node version in `.nvmrc`. Start a fresh branch from current main for every new task. Only resume your own unmerged branch on that same task. In a fresh clone on main, fetch origin and use `git switch --no-track -c astra/issue-42-waves origin/main` to start from the current remote commit. Choose a unique name. Keep a clean main checkout for integration.
 
 ### Pi development

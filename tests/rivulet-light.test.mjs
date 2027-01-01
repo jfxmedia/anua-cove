@@ -59,7 +59,8 @@ test('free water reflects at both interfaces without an opaque outline at grazin
 test('a clear bead transmits an inverted view through its two interfaces with one depth-tested blend', () => {
   assert.equal(motionTag(mesh), 0)
   assert(mesh.material.transparent && !mesh.material.depthWrite && mesh.material.forceSinglePass)
-  assert.match(shader, /gl_FragCoord\.z<=textureLod\(depth/)
+  assert.match(shader, /float opaqueDepth=textureLod\(depth,gl_FragCoord\.xy\/size,0\.\)\.r;/)
+  assert.match(shader, /gl_FragCoord\.z<=opaqueDepth/)
   assert.match(shader, /dot\(axis,eye\)>0\./)
   assert.match(shader, /refract\(-eye,n,\.75\)/)
   assert.match(shader, /refract\(inside,-exitAxis,1\.\/\.75\)/)
