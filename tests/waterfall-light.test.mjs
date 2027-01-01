@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { Scene } from 'three'
+import { Scene, PerspectiveCamera, Vector3 } from 'three'
 import { waterfall } from '../src/waterfall.js'
 import { sheetAirGLSL } from '../src/cascade-froth.js'
 import { cascadeFlow } from '../src/cascade.js'
 import { compile } from '../tools/gpu-shaders.mjs'
+import { textureRequirements } from '../gpu/texture-limits.js'
 
 const shader = waterfall(new Scene(), {}, cascadeFlow()).mesh.material.fragmentShader
 
@@ -62,20 +63,111 @@ test('thin films transmit the underlying scene while thicker folds increase exti
   }
 })
 
-test('bank reflections use directional shelter, retain Fresnel and add no binding in either layout', () => {
+test('bank reflections use directional shelter, retain Fresnel and re-use scene buffers in either layout', () => {
   assert.match(shader, /float reflectedOpening=skyAccess\(shelter,ray\.xz\);/)
   assert.match(shader, /float canopy=smoothstep\(-\.65,\.40,ray\.y\);/)
   assert.match(shader, /vec3 bank=fill\*mix\(.*canopy\)\*\(\.68\+\.32\*reflectedOpening\);/)
   assert.match(shader, /float window=reflectedOpening\*smoothstep\(\.0,\.46,ray\.y\);/)
   assert.match(shader, /float fres=waterFresnel\(cosine,ct\);/)
   assert.match(shader, /if\(!attached\)fres=2\.\*fres\/\(1\.\+fres\);/)
-  for (const params of [{}, {foamMap: {}}]) {
+  for (const params of [{}, {foamMap: {}}]) for (const compact of [false,true]) {
     const { material: { defines, vertexShader:vert, fragmentShader:frag } } = waterfall(new Scene(), params, cascadeFlow()).mesh
-    const { textures, fragment, attributes } = compile({defines,vert,frag})
+    const program = compile({defines: {...defines,...(compact ? {MOBILE:1}: {})},vert,frag})
+    const { textures, fragment, attributes } = program
+    const budget = textureRequirements([program])
+    assert(budget.maxSampledTexturesPerShaderStage <= 16)
+    assert(budget.maxSamplersPerShaderStage <= 16)
+    assert.match(fragment, /textureGather\(.*img_depth/)
+    assert(textures.some(t => t.name === 'under' && t.visibility === 2))
+    assert(!textures.some(t => t.name === 'mirror'))
     const maps = params.foamMap ? ['foamMap','chopMap'] : ['seaMaps']
     assert.deepEqual(textures.map(t => t.name),
-      ['islandSky','twilightMap','shadowTex','movingTex','skyMap','grit',...maps,'depth'])
+      ['islandSky','twilightMap','shadowTex','movingTex','skyMap','grit',...maps,'depth','under','lightField','extraLight'])
     assert(!attributes.includes('uv'))
     assert.match(fragment,/textureSampleLevel/)
+  }
+})
+
+
+test('parallel interfaces shift only a local receiver and vanish at face-on incidence or distance', () => {
+  assert.match(shader,/vec3 offset=thickness\*\(inside\/max\(\.5,ct\)\+eye\/max\(\.19,cosine\)\);/)
+  assert.match(shader,/vec3 target=p\*\(bed\/here\)\+\(viewMatrix\*vec4\(offset,0\.\)\)\.xyz;/)
+  assert.match(shader,/clear\*=smoothstep\(\.36,1\.45,span\);/)
+  assert.match(shader,/pixels\*min\(1\.,5\.\/max\(\.001,span\)\)\/size/)
+  assert.match(shader,/if\(cameraPosition.y.*<=abovePool\)return vec4\(0\.\);/)
+  for (const aspect of [809/1465,16/9]) {
+    const camera = new PerspectiveCamera(65,aspect,.035,1100)
+    camera.updateMatrixWorld()
+    const project = v => v.clone().project(camera)
+    for (const angle of [0,.5,.8,1]) {
+      const eye = new Vector3(0,0,1), n = new Vector3(Math.sin(angle),0,Math.cos(angle))
+      const c = eye.dot(n), ct = Math.sqrt(1-.75**2*(1-c*c))
+      const inside = eye.clone().multiplyScalar(-.75).addScaledVector(n,.75*c-ct)
+      const offset = inside.clone().multiplyScalar(1/ct).addScaledVector(eye,1/c).multiplyScalar(.033)
+      assert(Math.abs(offset.dot(n))<1e-14,'entry and exit face separation')
+      const p = new Vector3(0,0,-2)
+      let displacement = Infinity
+      for (const bed of [2.2,4,8,16,100]) {
+        const target = p.clone().multiplyScalar(bed/2).add(offset)
+        const uv = project(target), center = project(p)
+        const shift = Math.hypot((uv.x-center.x)*809/2,(uv.y-center.y)*1465/2)
+        assert(shift <= displacement)
+        if (!angle) assert(shift < 1e-10)
+        displacement=shift
+      }
+      assert(displacement < .36,'a far receiver is not shifted')
+    }
+  }
+})
+
+test('screen lookup rejects an occluder, depth edge, wrong lighting or offscreen sample', () => {
+  assert.match(shader,/vec4 d=textureGather\(depth,st,0\.??\);/)
+  assert.match(shader,/smoothstep\(\.016,\.055,lo-here\)/)
+  assert.match(shader,/abs\(field\.b-fieldDepth\(\.5\*\(lo\+hi\)\)\)/)
+  const sat = x => Math.min(1,Math.max(0,x))
+  const smooth = (a,b,x) => {const k=sat((x-a)/(b-a));return k*k*(3-2*k)}
+  const confidence = (expected, here, depths, edge=10, lightError=0) => {
+    const lo=Math.min(...depths),hi=Math.max(...depths),tol=.023+.022*expected
+    return smooth(1.5,4,edge)*(1-smooth(.38*tol,tol,Math.max(Math.abs(lo-expected),Math.abs(hi-expected))))*
+      smooth(.016,.055,lo-here)*(1-smooth(.42*tol,tol,hi-lo))*(1-smooth(.0022,.010,Math.abs(lightError)))
+  }
+  const background=[2.3,2.301,2.302,2.301]
+  assert.equal(confidence(2.3,2,background),1)
+  assert.equal(confidence(2.3,2,[1.6,...background.slice(1)]),0)
+  assert.equal(confidence(2.3,2,[2.1,...background.slice(1)]),0)
+  assert.equal(confidence(2.3,2,background,1.4),0)
+  assert.equal(confidence(2.3,2,background,10,.014),0)
+  assert.equal(confidence(2.3,2.295,background),0)
+  assert.match(shader,/if\(dir.z>=-\.035\)return vec4\(0\.\);/)
+  assert.match(shader,/for\(int i=0;i<4;i\+\+\)/)
+  assert.match(shader,/if\(next<=0\.\)/)
+  assert.match(shader,/if\(point.y\+ray.y\*hit<=abovePool \|\| hit<\.045\)return vec4\(0\.\);/)
+  assert.match(shader,/bool local=curtain && point.y>abovePool.*\n +airFill<\.5 && mass>\.055 && cover>\.13 && here<12\./)
+  // A straight line moving away from the eye enters a receiver only
+  // once successive samples bracket it; the refined point meets depth.
+  const receiver=2.30, zDir=-.6
+  let last=0, gap=receiver-2, hit=0
+  for(const t of [.10,.25,.52,1.02]){
+    const next=receiver-2+zDir*t
+    if(next<=0){hit=last+(t-last)*gap/(gap-next);break}
+    last=t;gap=next
+  }
+  assert(Math.abs(hit-.5)<1e-12)
+  assert.equal(confidence(2-zDir*hit,2,background),1)
+})
+
+test('captured radiance only replaces a bounded part of transmitted light in the blend', () => {
+  assert.match(shader,/result.a\*=\.72\*clear;/)
+  assert.match(shader,/float w=\(1\.-alpha\)\*behind.a;/)
+  assert.match(shader,/alpha\*encoded\+w\*storeLight\(behind.rgb\)/)
+  assert.match(shader,/cover\*alpha\);/)
+  for (const a of [0,.1,.5,.89,1]) for(const cover of [.031,.4,1]) for(const confidence of [0,.1,.72]){
+    const w=(1-a)*confidence
+    if(a+w<=0)continue
+    const lit=.72, opaque=.28, dst=.15
+    const composite=(a*lit+w*opaque)/(a+w)*cover*(a+w)+dst*(1-cover*(a+w))
+    const expected=lit*cover*a+opaque*cover*w+dst*(1-cover*a-cover*w)
+    assert(Math.abs(composite-expected)<1e-12)
+    assert(a+w<=1)
   }
 })
