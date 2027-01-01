@@ -71,6 +71,10 @@ function landing(r, list) {
     ]
     if (Math.max(...span) - Math.min(...span) > 0.215 || Math.abs(left - right) > 0.148) continue
     const [x, z] = locate(r, d)
+    // From the pool the incline of the scoured bed alone isn't a grip.
+    // Wait for a real tread on the rock. The final step into the feeder
+    // above the falls can still straddle rock and gravel.
+    if (cascade && r.base < falls.y && shape.height(x, z) < r.base + y - .001) continue
     // The last step out of the chute can straddle rock and stream bed.
     if (!cascade && y + r.base < land(x, z) + 0.06) continue
     if (!clear(r, list, d, y, 0.267)) continue

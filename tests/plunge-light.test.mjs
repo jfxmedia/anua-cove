@@ -84,7 +84,9 @@ test('distant cap highlights spread without adding light or changing their geome
 
 test('the pool can brighten only where the film, fresh air and upward relief coincide', () => {
   const sea = readFileSync(new URL('../src/water.js', import.meta.url), 'utf8')
-  assert.match(sea, /aerated<\.055 && cloud<\.055;/)
+  assert.match(sea, /aerated<\.055 && cloud<\.055 && submergedOpacity<\.055;/)
+  assert.match(sea, /submergedOpacity=opacity;/)
+  assert.doesNotMatch(sea, /cloud=max\(cloud,opacity\)/)
   assert.match(sea, /float liftedAir=rise\*smoothstep\(\.045,\.44,cloud\);/)
   assert.match(sea, /float vented=liftedAir\*plunge\*\(\.60\+\.40\*fold\);/)
   assert.match(sea, /film\+=\(1\.-film\)\*\.64\*vented;/)

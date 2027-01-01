@@ -52,6 +52,36 @@ float solarFlux(vec3 n,vec3 light,float cover,float churn,float path){
  return facing*(1.-.76*max(cover,.79*churn))*(1.-.12*min(1.,path));
 }
 `
+// The lower pool's blue chart channel is the surveyed column below
+// still water. Keep its floor fixed as the strike and wake pass above.
+// Fade out before the winding outlet and the separate upper shelf.
+export const poolBedGLSL = `
+float poolDatum(vec2 p){
+ vec2 q=(p-vec2(${pool.x},${pool.z}.))/vec2(${pool.rx},${pool.rz});
+ float basin=1.-smoothstep(1.,1.32,dot(q,q));
+ return basin*smoothstep(19.7,20.9,p.y)*(1.-smoothstep(${falls.x}-.2,${falls.x},p.x));
+}
+float poolBed(float column){
+ return ${falls.y}-(3.2*column-.52);
+}
+`
+
+// The atlas records the convergence of rays on the bed. Continue the
+// mean transmitted ray from an elevated receiver down to that plane.
+// This preserves the resolved folds without painting a vertical strip
+// up every side of a stone. The horizontal irradiance of a flat surface
+// is unchanged when the beam bends toward the vertical.
+export const poolReceiverGLSL = `
+vec3 poolLightDir(vec3 light){
+ return -refract(-light,vec3(0.,1.,0.),1./1.333);
+}
+vec2 poolRayOffset(vec3 toward,float height){
+ return -toward.xz*(max(0.,height)/toward.y);
+}
+float poolIncidence(vec3 n,vec3 toward,float sunY){
+ return max(0.,dot(n,toward))*max(0.,sunY)/toward.y;
+}
+`
 // The offshore bathymetry saturates at +1 m. For the inland strip
 // recover the real bed from its own chart instead of projecting through
 // several metres of imaginary water.
@@ -60,6 +90,7 @@ const vertex =
   projectorWavesGLSL +
   facetsGLSL +
   solarFluxGLSL +
+  poolBedGLSL +
   `
 uniform vec3 sun;
 uniform float t;
@@ -73,7 +104,10 @@ varying vec3 fineTravel;
 float rayBed(vec2 p){
  if(inCreekChart(p)){
    vec4 chart=creekCell(p);
-   if(chart.r>0.)return creekHeight(chart,p)-(chart.b*3.2-.52);
+   if(chart.r>0.){
+     float bed=creekHeight(chart,p)-(chart.b*3.2-.52);
+     return mix(bed,poolBed(chart.b),poolDatum(p));
+   }
  }
  return islandPath(p).a*7.-6.;
 }

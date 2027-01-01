@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
-import { beachScanGLSL, sandMoistureGLSL } from '../src/ground-shader.js'
-import { shoalLensGLSL, solarFluxGLSL } from '../src/caustics.js'
+import { beachScanGLSL, plungeSandGLSL, sandMoistureGLSL } from '../src/ground-shader.js'
+import { falls, landing, pool } from '../src/jungle-creek.js'
+import { poolBedGLSL, poolReceiverGLSL, shoalLensGLSL, solarFluxGLSL } from '../src/caustics.js'
 import { rippleLensGLSL } from '../src/caustic-spectrum.js'
 import { readProfiles } from './gpu-profile.mjs'
 
@@ -16,10 +17,13 @@ export async function checkBeachOptics(page) {
 // Cross the edge of a dry solve, then let a sheet drain on the same
 // ground. Neither the buried mesh nor interpolation error is a wetting event.
 async function checkSandMoisture(page) {
-  const [dry, retreat, flood] = await readProfiles(page, `#version 450
+  const [dry, retreat, flood, bed, sorting, fill, rays, floor] = await readProfiles(page, `#version 450
     layout(local_size_x=64) in;
     layout(set=0,binding=0,std430) buffer Profile { vec4 samples[]; };
     ${sandMoistureGLSL}
+    ${plungeSandGLSL}
+    ${poolBedGLSL}
+    ${poolReceiverGLSL}
     void main(){
       int x=int(gl_GlobalInvocationID.x),y=int(gl_GlobalInvocationID.y);
       float a=float(x)/127.;
@@ -28,7 +32,30 @@ async function checkSandMoisture(page) {
       if(y==0)samples[x]=vec4(sandMoisture(gap,a,empty),sandMoisture(mix(-.016,.003,a),1.,empty));
       if(y==1)samples[128+x]=vec4(sandMoisture(gap,a,left),sandMoisture(-.012,1.,a*left));
       if(y==2)samples[256+x]=vec4(sandMoisture(.02*a,1.,empty),sandMoisture(-.0045,0.,empty));
-    }`, 3)
+      vec2 toe=vec2(${landing},${pool.z}.);
+      if(y==3)samples[384+x]=vec4(plungeSand(toe,.14*a,1.),plungeSand(toe,1.,a),
+        plungeSand(vec2(${falls.x}+a,${falls.z}.),.15,1.),plungeSand(vec2(a,0.),1.,1.));
+      if(y==4)samples[512+x]=vec4(coarseFraction(.4*a,.22,0.),coarseFraction(.1,.22-a,0.),
+        coarseFraction(.12,.22,-.15),coarseFraction(.12,.22,.15));
+      if(y==5){
+        vec3 up=vec3(0.,1.,0.),light=vec3(.6,.8,0.);
+        float flux=4.*a;
+        samples[640+x]=vec4(plungeFill(up,light,flux,1.),plungeFill(-up,light,flux,1.),
+                            plungeFill(up,light,flux,0.),plungeFill(up,light,1.,1.));
+      }
+      if(y==6){
+        vec3 up=vec3(0.,1.,0.),toward=poolLightDir(vec3(.6,.8,0.));
+        vec3 opposite=poolLightDir(vec3(-.6,.8,0.));
+        samples[768+x]=vec4(poolRayOffset(toward,a).x,poolRayOffset(opposite,a).x,
+                            poolIncidence(up,toward,.8),poolIncidence(-up,toward,.8));
+      }
+      if(y==7){
+        float moving=.5+.1*sin(6.28*a);
+        samples[896+x]=vec4(mix(moving-.8,poolBed((.8+.52)/3.2),poolDatum(toe)),
+                            poolDatum(vec2(${falls.x}+a,${falls.z}.)),poolDatum(vec2(7.,17.+a)),
+                            poolRayOffset(poolLightDir(vec3(0.,1.,0.)),a).x);
+      }
+    }`, 8)
   assert(dry.every(v => v === 0))
   for (let i = 0; i < 128; i++) {
     const j = 4 * i
@@ -42,6 +69,31 @@ async function checkSandMoisture(page) {
   }
   assert.equal(flood[0], 0)
   assert.equal(flood[4 * 127], 1)
+  // A deeper, faster chute exposes coarser grains. Keep the upstream
+  // shelf, dry lip, vertical wall and original beach out of the blend.
+  assert.equal(bed[0] + bed[1], 0)
+  assert.equal(bed[508] + bed[509], 2)
+  assert(sorting[508] - sorting[0] > .6 && sorting[509] - sorting[1] > .3)
+  // Ripple focus can light upward-facing grains. A hidden beam or an
+  // overturned stone leaves only the steady part of that sky return.
+  assert(fill[0] < fill[3] && fill[508] > fill[3] && fill[508] < 1)
+  for (let i = 0; i < 512; i += 4) {
+    // Continue a ray past a stone of varying height. Reverse the
+    // light and the shift must reverse, while the floor stays fixed.
+    const shift = i / 508 * Math.tan(Math.asin(.6 / 1.333))
+    assert(Math.abs(rays[i] + shift) < 1e-6 && Math.abs(rays[i + 1] - shift) < 1e-6)
+    assert(Math.abs(rays[i + 2] - .8) < 1e-6 && rays[i + 3] === 0)
+    assert(Math.abs(floor[i] + .3) < 1e-6)
+    assert.equal(floor[i + 1] + floor[i + 2] + floor[i + 3], 0)
+    assert.equal(bed[i + 2] + bed[i + 3], 0)
+    assert(sorting[i + 2] < sorting[i + 3])
+    assert(fill[i] > fill[i + 1] && fill[i + 1] === fill[1])
+    assert(Math.abs(fill[i + 2] - fill[i + 3]) < 1e-6)
+    if (i) for (const row of [bed, sorting]) {
+      assert(row[i] >= row[i - 4] && row[i + 1] >= row[i - 3])
+      assert(row[i] - row[i - 4] < .05 && row[i + 1] - row[i - 3] < .05)
+    }
+  }
 }
 
 // Independent reference for the added band. Refract through the actual

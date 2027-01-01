@@ -1,6 +1,6 @@
 import { Vector3 } from 'three'
 import { foliageBed } from './botany.js'
-import { creekAt, creekPath, falls, pool } from './jungle-creek.js'
+import { creekAt, creekPath, falls, landing, plungeCut, pool } from './jungle-creek.js'
 import { section, head } from './spring-layout.js'
 import { moistureAt } from './forest-climate.js'
 import { nearestTrail } from './mountain.js'
@@ -114,6 +114,60 @@ export function creekStones(env) {
         ground(env, X, Z) - size * (rock ? 0.23 : 0.11), 0.61 + random() * 0.53)
     }
   })
+  plungeGravel(env)
+}
+
+// Survey both shoulders from the open chute. Coarse chips lodge against
+// submerged blocks and smaller, rounder gravel fans onto the scoured bed.
+// Use a separate seed so gaps in the shelf cannot move the bank survey.
+function plungeGravel(env) {
+  const random = rng(94817)
+  const walls = env.colliders.filter(o => o.creek)
+  const placed = []
+  const cobble = env.material('shard', ['STONE', 'DOUBLE'])
+  const pebble = env.material('pebble', ['STRANDED', 'DOUBLE'])
+  for (const side of [-1, 1]) {
+    for (let station = landing + .12; station > pool.x - .35; station -= .18 + .26 * random()) {
+      let edge = Infinity
+      for (const { shape } of walls)
+        edge = Math.min(edge, shape.face(station, falls.z, 0, side, falls.y - .21))
+      // Gaps in the wall expose the lip of the cut. Follow its contour
+      // into the shallows, leaving unscoured stretches bare.
+      if (edge > 1.5) {
+        edge = 1.5
+        while (edge > 0 && plungeCut(station, falls.z + side * edge) < .045) edge -= .06
+        if (edge < .3) continue
+      }
+      const reach = .32 + random() * .47
+      const count = 9 + Math.floor(random() * 11)
+      for (let i = 0; i < count; i++) {
+        const run = i / count
+        const size = .037 + (.12 + random() * .19) * (1 - run) ** 2
+        const x = station + (.32 + run * .7) * (random() - .5) - run * .19
+        const z = falls.z + side * (edge - size * .32 - run * reach)
+        if (Math.abs(z - falls.z) < .18 + size ||
+          hypot(x - landing, z - falls.z) < .6 + .52 * size) continue
+        if (placed.some(p => (x - p.x) ** 2 + (z - p.z) ** 2 < (.36 * (size + p.size)) ** 2)) continue
+        const y = land(x, z)
+        if (y > falls.y - .08 - .35 * size || walls.some(o => o.shape.height(x, z) > y)) continue
+        const chip = size > .18
+        const stretch = chip ? .68 + random() * .37 : 1.16 + random() * .92
+        const burial = .11 + random() * .065
+        // Roll the narrow axis into the local grade. The flat underside
+        // should touch the sloping bed even on the steep inner shoulder.
+        const dx = land(x + .04, z) - land(x - .04, z)
+        const dz = land(x, z + .04) - land(x, z - .04)
+        const slope = hypot(dx, dz) / .08
+        const yaw = Math.atan2(-dz, dx) + (random() - .5) * (slope > .25 ? .67 : Math.PI)
+        const tone = .65 + random() * .58
+        env.batch(chip ? 'shard-lo' : 'pebble-lo', chip ? cobble : pebble,
+          x, ground(env, x, z) - size * burial, z,
+          size * (.74 + .73 * random()), size * stretch, size, yaw,
+          [tone, tone * 1.03, tone * .95], chip, chip, Math.atan(slope))
+        placed.push({ x, z, size })
+      }
+    }
+  }
 }
 
 export function creekPlants(env) {

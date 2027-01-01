@@ -72,19 +72,19 @@ test('aerated impact scatters more than a clear thin sheet, without clipping the
 })
 
 test('thin films transmit the underlying scene while thicker folds increase extinction', () => {
-  assert.match(shader, /float tau=\(\.012\+mass\*\(\.067\+\.047\*ridge\)\)\/ct/)
-  assert.match(shader, /float tau=\(\.008\+\.076\*load\.x\)\/ct/)
+  assert.match(shader, /float tau=\(\.002\+mass\*\(\.008\+\.011\*ridge\)\)\/ct/)
+  assert.match(shader, /float tau=\(\.001\+\.008\*load\.x\)\/ct/)
   assert.equal([...shader.matchAll(/density=tau\/\(1\.\+tau\)/g)].length, 2)
   const ct = c => Math.sqrt(1 - (1-c*c)/(1.333*1.333))
   for (const angle of [0, .25, .5, .75, 1]) {
     for (const ridge of [0, .5, 1]) {
       const extinction = mass => {
-        const tau = (.012+mass*(.067+.047*ridge))/ct(angle)
+        const tau = (.002+mass*(.008+.011*ridge))/ct(angle)
         return tau/(1+tau)
       }
-      assert(extinction(.1) < .04)
+      assert(extinction(.1) < .006)
       assert(extinction(1) > extinction(.1))
-      assert(extinction(1) < .17)
+      assert(extinction(1) < .032)
     }
   }
 })
@@ -104,6 +104,8 @@ test('bank reflections use directional shelter, retain Fresnel and re-use scene 
     assert(budget.maxSampledTexturesPerShaderStage <= 16)
     assert(budget.maxSamplersPerShaderStage <= 16)
     assert.match(fragment, /textureGather\(.*img_depth/)
+    assert(program.uniforms.some(u => u.name === 'fallSpray' && u.count === 3))
+    assert.match(fragment, /reflectedFall_/)
     assert(textures.some(t => t.name === 'under' && t.visibility === 2))
     assert(!textures.some(t => t.name === 'mirror'))
     const maps = params.foamMap ? ['foamMap','chopMap'] : ['seaMaps']
@@ -118,7 +120,7 @@ test('bank reflections use directional shelter, retain Fresnel and re-use scene 
 test('parallel interfaces shift only a local receiver and vanish at face-on incidence or distance', () => {
   assert.match(shader,/vec3 offset=thickness\*\(inside\/max\(\.5,ct\)\+eye\/max\(\.19,cosine\)\);/)
   assert.match(shader,/vec3 target=p\*\(bed\/here\)\+\(viewMatrix\*vec4\(offset,0\.\)\)\.xyz;/)
-  assert.match(shader,/clear\*=smoothstep\(\.36,1\.45,span\);/)
+  assert.match(shader,/clear\*=max\(smoothstep\(\.36,1\.45,span\),smoothstep\(\.03,\.33,abs\(focus\)\)\);/)
   assert.match(shader,/pixels\*min\(1\.,5\.\/max\(\.001,span\)\)\/size/)
   assert.match(shader,/if\(cameraPosition.y.*<=abovePool\)return vec4\(0\.\);/)
   for (const aspect of [809/1465,16/9]) {
@@ -168,7 +170,7 @@ test('screen lookup rejects an occluder, depth edge, wrong lighting or offscreen
   assert.match(shader,/for\(int i=0;i<4;i\+\+\)/)
   assert.match(shader,/if\(next<=0\.\)/)
   assert.match(shader,/if\(point.y\+ray.y\*hit<=abovePool \|\| hit<\.045\)return vec4\(0\.\);/)
-  assert.match(shader,/bool local=curtain && point.y>abovePool.*\n +airFill<\.5 && mass>\.055 && cover>\.13 && here<12\./)
+  assert.match(shader,/bool local=\(curtain \|\| attached\) && point.y>abovePool.*\n +airFill<\.5 && mass>\.055 && cover>\.13 && here<12\./)
   // A straight line moving away from the eye enters a receiver only
   // once successive samples bracket it; the refined point meets depth.
   const receiver=2.30, zDir=-.6
@@ -183,11 +185,11 @@ test('screen lookup rejects an occluder, depth edge, wrong lighting or offscreen
 })
 
 test('captured radiance only replaces a bounded part of transmitted light in the blend', () => {
-  assert.match(shader,/result.a\*=\.72\*clear;/)
+  assert.match(shader,/result.a\*=\.84\*clear;/)
   assert.match(shader,/float w=\(1\.-alpha\)\*behind.a;/)
   assert.match(shader,/alpha\*encoded\+w\*storeLight\(behind.rgb\)/)
   assert.match(shader,/cover\*alpha\);/)
-  for (const a of [0,.1,.5,.89,1]) for(const cover of [.031,.4,1]) for(const confidence of [0,.1,.72]){
+  for (const a of [0,.1,.5,.89,1]) for(const cover of [.031,.4,1]) for(const confidence of [0,.1,.84]){
     const w=(1-a)*confidence
     if(a+w<=0)continue
     const lit=.72, opaque=.28, dst=.15
@@ -196,4 +198,67 @@ test('captured radiance only replaces a bounded part of transmitted light in the
     assert(Math.abs(composite-expected)<1e-12)
     assert(a+w<=1)
   }
+})
+
+test('a stretched sheet opens between ribs, keeping its air-free and packed limits', () => {
+  assert.match(shader, /vec2 ribs=vec2\(5\.6\*st\.x.*\.53\*st\.y/)
+  assert.match(shader, /float neck=draw\*\(1\.-smoothstep\(\.19,\.86,mass\)\)/)
+  assert.match(shader, /cover\*=1\.-neck\*\(\.83-\.62\*rib-\.18\*fleck\)/)
+  assert.match(shader, /airFill\+=airFill\*\(1\.-airFill\)\*overlap/)
+  for (const neck of [0, .25, .75, 1]) {
+    for (const fleck of [0, .5, 1]) {
+      const gap = 1 - neck * (.83 - .18 * fleck)
+      const rib = gap + neck * .62
+      assert(gap > 0 && rib <= 1)
+      if (neck) assert(gap < rib)
+      else assert.equal(gap, 1)
+    }
+  }
+  // Scattering through the second fold can only intercept light
+  // that survived the first. No tracer means no new whitewater.
+  for (const overlap of [0, .54, .87]) {
+    const scatter = air => air + air * (1 - air) * overlap
+    assert.equal(scatter(0), 0)
+    assert.equal(scatter(1), 1)
+    for (let i = 1; i <= 100; i++) assert(scatter(i / 100) > scatter((i - 1) / 100))
+  }
+})
+
+test('an unlit clear spray bead transmits a bright receiver through its centre and rim', () => {
+  assert.match(shader, /cover\*=smoothstep\(\.01,\.32\+\.43\*footprint,chord\)/)
+  assert.match(shader, /density=\.014\+\.47\*focus;/)
+  assert.match(shader, /fres\*=\.23\+\.77\*flash;/)
+  // With neither sky nor direct light in the lens, use the strongest
+  // possible two-interface reflection (before masking) as an upper bound.
+  for (let i = 0; i <= 100; i++) {
+    const cosine = i / 100, ct = Math.sqrt(1 - .75 ** 2 * (1 - cosine ** 2))
+    const rs = (.75 * cosine - ct) / (.75 * cosine + ct)
+    const rp = (cosine - .75 * ct) / (cosine + .75 * ct)
+    const f = .5 * (rs * rs + rp * rp)
+    for (const footprint of [0, .5, 1]) {
+      const u = Math.min(1, Math.max(0, (cosine - .01) / (.31 + .43 * footprint)))
+      const coverage = u * u * (3 - 2 * u)
+      const reflection = .23 * 2 * f / (1 + f)
+      const transmitted = 1 - coverage * (reflection + .014 * (1 - reflection))
+      assert(transmitted >= .85 && transmitted <= 1)
+      if (!i) assert.equal(transmitted, 1)
+    }
+  }
+})
+
+test('only converging sun rays through clear folds brighten a nearby receiver', () => {
+  assert.match(shader, /vec3 sunRay=refract\(-sun,dot\(n,sun\)>0\.\?n:-n,\.75\)/)
+  assert.match(shader, /gain=area\/max\(1\.e-11,length\(cross\(landingX,landingY\)\)\)/)
+  assert.match(shader, /clamp\(gain-1\.,-\.60,1\.65\)\*lit\*sat\(direct.g\)\*abs\(dot\(n,sun\)\)\*\(1\.-airFill\)/)
+  assert.match(shader, /concentration\*nearRock/)
+  const ratio = (delta, lit = 1, air = 0) => {
+    const size = .01, width = size + .033 * delta
+    const gain = size ** 2 / Math.max(1e-11, Math.abs(size * width))
+    return 1 + Math.min(1.65, Math.max(-.6, gain - 1)) * lit * (1 - air)
+  }
+  assert.equal(ratio(0), 1)
+  assert(ratio(-.1) > 1 && ratio(.1) < 1)
+  assert.equal(ratio(-.1, 0), 1)
+  assert.equal(ratio(-.1, 1, 1), 1)
+  assert.equal(ratio(-.01 / .033), 2.65)
 })

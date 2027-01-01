@@ -6,13 +6,13 @@ import { wetAssets } from './wet-assets.js'
 import { saturationGLSL } from './rock-contact.js'
 import { waveletGLSL } from './wavelets.js'
 import { shoreLightGLSL } from './shore-light.js'
-import { receiveGLSL } from './caustics.js'
+import { poolBedGLSL, poolReceiverGLSL, receiveGLSL } from './caustics.js'
 import { falls } from './jungle-creek.js'
 import { fallsLightGLSL } from './falls-light.js'
 import * as T from 'three'
 import { first, uniform } from './atmosphere.js'
 import { rainBedVertex } from './rain-bed.js'
-import { groundHelpers, groundShader } from './ground-shader.js'
+import { groundHelpers, groundShader, plungeReceiver } from './ground-shader.js'
 import { wavesGLSL } from './surf.js'
 import { leafWeather, leafWeatherGLSL, leafFacesGLSL, leafWaterGLSL } from './leaf-weather.js'
 import { windGLSL } from './leaf-wind.js'
@@ -32,6 +32,7 @@ export function materialFootprint(width, height, outputWidth, outputHeight, temp
 }
 
 const fallsFilm = '(defined(TUFA) && !defined(CLIFF)) || (defined(STONE) && defined(RUNOFF))'
+const poolReceiver = `(${plungeReceiver}) || (defined(TUFA) && !defined(CLIFF))`
 const rangeFade = 'defined(RANGE_FADE) && (!defined(SUN_PASS) || defined(FOLIAGE))'
 // A moving shadow camera snaps by whole texels. Pin the dither to
 // resting geometry so the same leaf keeps its pattern during a run.
@@ -128,6 +129,9 @@ uniform float t;
 #ifndef SUN_PASS
 #ifndef FOLIAGE
 varying float seaLine;
+#if defined(TUFA) && !defined(CLIFF)
+varying float creekColumn;
+#endif
 #endif
 uniform bool reflected;
 #endif
@@ -405,7 +409,9 @@ void main(){
    #if defined(TUFA) && !defined(CLIFF)
     // The Spring boulders lie wholly inside the populated upper chart.
     // Even at the toe, no ocean wave or coastal-window lookup is needed.
-    seaLine=creekHeight(creekCell(pos.xz),pos.xz);
+    vec4 chart=creekCell(pos.xz);
+    seaLine=creekHeight(chart,pos.xz);
+    creekColumn=chart.b;
    #else
     if(pos.y<.68)seaLine=seaHeight(pos.xz,t);
     else if(pos.y<6.6 && inCreekChart(pos.xz))seaLine=creekHeight(creekCell(pos.xz),pos.xz);
@@ -460,6 +466,13 @@ ${cloudReceiver}
 uniform vec3 clearSun;
 varying float cloudBeam;
 varying float seaLine;
+#if defined(TUFA) && !defined(CLIFF)
+varying float creekColumn;
+#endif
+#if ${poolReceiver}
+${poolBedGLSL}
+${poolReceiverGLSL}
+#endif
 #endif
 #if ${weatherSurface}
 varying vec3 siteRain;
@@ -1160,6 +1173,7 @@ ${groundShader}
     }
    #endif
    #if defined(STONE) || defined(PEBBLE)
+    float sediment=depth>.014?plungeBasin(pos.xz,depth):0.;
     // Project at a fixed scale across the scans, including steep faces.
     // The stain is tied to long-term exposure. Only the water film moves.
     vec3 tri=geometric*geometric;
@@ -1202,6 +1216,19 @@ ${groundShader}
    #endif
    base*=mix(vec3(1.),vec3(.39,.414,.398),wet);
    base*=1.-.12*cavity-.19*stream;
+   #if defined(STONE) || defined(PEBBLE)
+    // Below the waterfall, scoured mineral faces replace the intertidal
+    // stain and dark draining coat. Hold sediment in the measured pits
+    // and leave the exposed shoulders bright enough to catch sky fill.
+    if(sediment>0.){
+      float shoulder=smoothstep(.06,.91,1.-cavity+.61*grain);
+      vec3 mineral=linearize(tex.rgb)*vec3(.78,.79,.76);
+      mineral+=vec3(.148,.124,.092)*(.15+.85*shoulder);
+      mineral*=tint*clamp(.74+.51*shoulder+.83*grain,.45,1.48);
+      base=mix(base,mineral,sediment);
+      ao*=1.-.22*sediment*(1.-shoulder);
+    }
+   #endif
    film=skin*sat(.17*wet+.91*coat);
    glaze=skin*sat(.11*wet+.90*coat);
    rough=mix(rough,.405,wet);
@@ -1421,7 +1448,39 @@ ${groundShader}
   #else
    float lightDepth=seaLine-pos.y;
   #endif
-  sunFlux=solarFocus(pos,lightDepth,nl*sh);
+  vec3 focusPoint=pos;
+  #if ${poolReceiver}
+   if(lightDepth>.003 && pos.z>19.7 && sh>.001){
+     float poolWeight=poolDatum(pos.xz)*smoothstep(.003,.052,lightDepth);
+     if(poolWeight>0.){
+       vec3 toward=poolLightDir(sun);
+       nl=mix(nl,poolIncidence(n,toward,sun.y),poolWeight);
+       #ifndef GROUND
+        if(causticQuality>.5 && nl*sh>.001){
+          #ifdef TUFA
+           float floorY=poolBed(creekColumn);
+          #else
+           float floorY=poolBed(creekCell(pos.xz).b);
+          #endif
+          focusPoint.xz+=poolWeight*poolRayOffset(toward,pos.y-floorY);
+        }
+       #endif
+     }
+   }
+  #endif
+  sunFlux=solarFocus(focusPoint,lightDepth,nl*sh);
+  #if ${plungeReceiver}
+   if(sediment>0.){
+     // A shadow retains sky fill, but cannot carry a focused sunbeam.
+     float beam=sat(.55*direct.g)*sh;
+     float skyReturn=plungeFill(n,sun,sunFlux,beam);
+     #ifndef GROUND
+      skyReturn*=1.64;
+     #endif
+     float opening=(.64+.36*openSky)*(.48+.52*access);
+     fill+=ambient*vec3(1.12,1.,.84)*(sediment*opening*ao*skyReturn);
+   }
+  #endif
  #endif
  #ifdef FOLIAGE
   float leafY=dot(base,vec3(.2126,.7152,.0722));

@@ -241,7 +241,11 @@ test('every spring boulder vertex can sample the creek directly, including the c
   assert.match(source, /float algae=\.72\*smoothstep\(\.02,\.32,fleck\+\.36\*retained\)\*retained\*refuge;/)
   assert.match(source, /wet=sat\(\.09\+\.14\*humidity\+\.23\*fissure\+\.21\*path\+\.36\*retained\+\.56\*wash\);/)
   assert.match(source, /film=\(1\.-subsurface\)\*coat;/)
-  assert.match(mesh.material.vertexShader, /seaLine=creekHeight\(creekCell\(pos.xz\),pos.xz\);/)
+  assert.match(mesh.material.vertexShader,
+    /vec4 chart=creekCell\(pos.xz\);\s*seaLine=creekHeight\(chart,pos.xz\);\s*creekColumn=chart.b;/)
+  assert.match(source, /float floorY=poolBed\(creekColumn\);/)
+  assert.match(source, /focusPoint.xz\+=poolWeight\*poolRayOffset\(toward,pos.y-floorY\);/)
+  assert.match(source, /solarFocus\(focusPoint,lightDepth,nl\*sh\)/)
 })
 
 test('turning away from the outcrop cannot move the stone contacts under a thrown rock', () => {

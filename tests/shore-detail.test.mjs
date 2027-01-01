@@ -4,7 +4,7 @@ import * as T from 'three'
 import { grid as seaGrid } from '../src/geometry.js'
 import { seaAxes, waterTile, seaColumn, seaGrid as directSeaGrid, seaImpacts } from '../src/water.js'
 import { land, inset } from '../src/coast.js'
-import { pool } from '../src/jungle-creek.js'
+import { falls, pool } from '../src/jungle-creek.js'
 import { shoreHeightCache, shoreWindowMotion } from '../src/shore-window.js'
 import { shoreMesh } from '../src/shore-mesh.js'
 import { StoneProfile } from '../src/rock-contact.js'
@@ -84,6 +84,24 @@ test('sea impact expiry uses the same rounded clock and strict limits as the sha
   draw.select(36000, 0, false)
   assert.equal(draw.clouds[0].w, 1)
   assert.equal(draw.active[0], hits[2])
+})
+
+test('the feeder ends at the brink without a vertical pane over the falling strands', () => {
+  for (const compact of [false, true]) {
+    const axes = seaAxes(compact)
+    const i = axes.xs.indexOf(falls.x)
+    const xs = axes.xs.slice(i - 2, i + 2)
+    const zs = axes.zs.filter(z => Math.abs(z - falls.z) < falls.width / 2)
+    assert(xs.length === 4 && zs.length > 2)
+    const { index } = directSeaGrid(xs, zs)
+    const triangles = [0, 0, 0]
+    for (let t = 0; t < index.count; t += 3) {
+      const a = index.getX(t) % 4, b = index.getX(t + 1) % 4, c = index.getX(t + 2) % 4
+      triangles[Math.min(a, b, c)]++
+    }
+    const full = 2 * (zs.length - 1)
+    assert.deepEqual(triangles, [full, 0, full])
+  }
 })
 
 test('direct ocean buffers match the reference mesh with the extended stream in both full and compact islands', () => {

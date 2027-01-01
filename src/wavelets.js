@@ -1,4 +1,6 @@
 import { creekGLSL } from './creek-water.js'
+import { activeCascade } from './cascade.js'
+import { plungeRipples } from './plunge-ripples.js'
 import { flowFraction } from './rain-cycle.js'
 import { shorePagesGLSL } from './shore-pages.js'
 import { minRise, fullRise } from './rock-contact.js'
@@ -233,6 +235,8 @@ export function waveletField(renderer, swash, u, adaptive = false) {
   const resolved = new T.WebGLRenderTarget(w + wake.n, h, { depthBuffer: false })
   u.wavelets.value = resolved.texture
   const kicks = new Uint8Array(w * h).fill(128)
+  const plunge = swash.creek?.cascade && plungeRipples(swash.creek, kicks, ppm, w, h)
+  let atFalls = false
   const impulses = new T.DataTexture(kicks, w, h, T.RedFormat)
   const uniforms = {
     state: uniform(src.texture),
@@ -346,10 +350,16 @@ export function waveletField(renderer, swash, u, adaptive = false) {
       const active = wake.step(time)
       u.wakeRegion.value.set(wake.x / wake.ppm, wake.z / wake.ppm, wake.n, +active)
       uniforms.scroll.value.set(wake.dx, wake.dz)
+      if (atFalls) {
+        const rows = plunge(time, u.rippleOrigin.value, uniforms.shift.value)
+        firstHit = Math.min(firstHit, rows.first)
+        endHit = Math.max(endHit, rows.end)
+      }
+      // Finish earlier readers before either shared texture is replaced.
+      if (bottom || wake.bottom || endHit) split?.()
       // Clear the previous footprint and write the new one in a single
       // transfer, including the first empty tick after a disturbance.
       if (bottom || wake.bottom) {
-        split?.()
         const x = Math.min(left, wake.left),
           y = Math.min(top, wake.top)
         markAtlas(forcing, x, y, Math.max(right, wake.right) - x, Math.max(bottom, wake.bottom) - y)
@@ -388,6 +398,7 @@ export function waveletField(renderer, swash, u, adaptive = false) {
   function advance(time, player) {
     if (time === frameTime) return
     if (time < frameTime) reset()
+    atFalls = plunge && player && activeCascade(swash.creek.cascade, player)
     wake.follow(player, time)
     // Scroll by whole cells only on solver ticks. The old state is read
     // at its original world coordinates, including across a page crossing.
@@ -415,8 +426,8 @@ export function waveletField(renderer, swash, u, adaptive = false) {
   }
   function solveFrame(split) {
     // Each pass has its own uniforms and reads the last ping-pong target.
-    // Only the first tick consumes kicks. Later ticks must submit preceding
-    // readers if they replace or clear the shared wake input texture.
+    // Display-frame kicks belong to the first tick. The cascade retains
+    // its own time-stamped impacts for each intervening solver tick.
     let beforeUpload
     while (clock + dt <= frameTime + 1e-7) {
       clock += dt

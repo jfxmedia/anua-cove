@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { creekAt, creekPath, discharge, falls, pool, landing, fallsView, sprayBedCeiling } from '../src/jungle-creek.js'
+import { creekAt, creekPath, discharge, falls, pool, landing, fallsView, plungeCut, sprayBedCeiling } from '../src/jungle-creek.js'
+import { blocks } from '../src/falls-rock.js'
 import { creekWater, creekRows, creekTop } from '../src/creek-water.js'
 import { entryProfile } from '../src/entry-flow.js'
 import { land } from '../src/coast.js'
@@ -109,7 +110,7 @@ test('a continuously wet, winding creek reaches a shallow jungle pool on both me
   assert.equal(field.level(-4, 3, .23), .23)
 })
 
-test('the entire pool stays within one foot at rest, including the landing', () => {
+test('jets share a scoured hollow, leaving the approach shallow and rock foundations buried', () => {
   const { field } = setup()
   let deepest = 0
   for (let i = -45; i <= 40; i++) {
@@ -117,11 +118,24 @@ test('the entire pool stays within one foot at rest, including the landing', () 
       const x = pool.x + i * .1, z = pool.z + j * .1
       const depth = field.level(x, z, 0) - land(x, z)
       deepest = Math.max(deepest, depth)
-      assert.ok(depth <= .3048)
+      assert.ok(depth <= 1.14)
+      if (x < pool.x || Math.abs(z - falls.z) > 1.4) assert.ok(depth <= .3048)
+      if (plungeCut(x, z) > 0) {
+        assert.ok(Math.abs(depth - creekAt(x, z).depth) < .023)
+        assert.ok(Math.abs(depth - (falls.y - field.poolBed(x, z))) < .07)
+      }
     }
   }
-  assert.ok(deepest > .29)
-  for (const x of [pool.x, landing]) assert.ok(falls.y - land(x, pool.z) > .25)
+  assert.ok(deepest > 1.05)
+  assert.ok(falls.y - land(landing, pool.z) > .55)
+  assert.ok(falls.y - land(landing - .4, pool.z) > 1)
+  assert.ok(falls.y - land(landing + .19, pool.z + .22) > .55)
+  for (const b of blocks.filter(b => b.stage === 1)) {
+    for (const [j, s] of b.sections.entries()) {
+      const z = b.center + b.width * (2 * j / b.count - 1)
+      assert.ok(land(s.wall[0].x, z) > b.base)
+    }
+  }
 })
 
 test('pool disturbances propagate out from the jets, independent of display rate', () => {
@@ -301,13 +315,16 @@ test('walk into the pool, wade to the falls and walk out without swimming', () =
   Object.assign(p, { x: start, z, y: land(start, z) + 1.62, yaw })
   assert.ok(land(start, z) > field.level(start, z, 0))
   let frame = 0
+  let deepest = 0
   function walk(n) {
     for (let i = 0; i < n; i++) {
       p.move({ forward: 1, side: 0 }, 1 / 60, ++frame / 60)
-      assert.ok(!p.swimming && !p.airborne && p.depth <= .3048)
+      assert.ok(!p.swimming && !p.airborne && p.depth <= 1.14)
+      deepest = Math.max(deepest, p.depth)
     }
   }
   walk(260)
+  assert.ok(deepest > 1)
   assert.ok(p.x > landing - .6 && p.depth > .24 && p.currentX < 0)
   p.yaw = Math.PI / 2
   walk(280)

@@ -2,6 +2,7 @@ import { rainFieldGLSL } from './shower-field.js'
 import { cloudVertex } from './cloud-shadow.js'
 import { insideBody, poolContact } from './cascade-contact.js'
 import { cascadeFoam } from './cascade-foam.js'
+import { creekPlungeGLSL } from './creek-water.js'
 import { raftSurface } from './raft-surface.js'
 import { sprayHitsRock } from './falls-rock.js'
 import { waterfall } from './waterfall.js'
@@ -325,6 +326,7 @@ vec4 surfaceWake(vec2 p,out vec4 motion){
  return r;
 }
 ${waterMotionGLSL}
+${creekPlungeGLSL}
 vec4 finishWater(vec3 water,float here){
  // Raindrops break up the mirror beyond the resolved ripple range.
  if(eyeDepth<0.)water=mix(water,.32*horizon,.34*localRain*smoothstep(8.,36.,here));
@@ -593,7 +595,7 @@ void main(){
    // At the spring, falling packets and disturbances supply the broad
    // slope. Corrugate those facets where air and shear disturb the film.
    float broken=sat(.24*stream.a+1.1*poolAir.x+1.7*length(rebound)+.38*speed);
-   vec2 drape=localGradient+rebound+(.019+.094*broken)*windlet+
+   vec2 drape=localGradient+1.42*rebound+(.019+.094*broken)*windlet+
      (.016+.082*broken)*small+roughWater*(.013+.117*broken)*speedMask;
    slope=mix(slope,drape,upstream);
  }
@@ -725,7 +727,14 @@ void main(){
    excitation=plankton*marine*volume*min(1.72,moving+.73*current+strike+splash+wake);
  }
  if(!gl_FrontFacing){
+    // The back of the feeder is visible through gaps in the falling
+    // strands. A ray from dry air there sees the channel bed, not the
+    // underwater view of the sky. Keep refraction for swimmers.
+    if(eyeDepth<=0. && cameraPosition.x<${falls.x} && pos.x>=${falls.x} &&
+       pos.y>${falls.y + falls.drop - .2} && abs(pos.z-${falls.z}.)<1.)discard;
     vec3 below=towardAir(n,-view,pos,length(cameraPosition-pos),sat(history.g*.7+.35*breaking));
+    if(particleEffects && upstream>0. && eyeDepth>0.)
+      below=throughPlunge(below,-view,length(cameraPosition-pos),cameraPosition.y+eyeDepth,sat(foamAmount));
     if(excitation>.001){
       vec3 lit=radiate(excitation,p,velocity,warp,pixel,history.g,cap);
       below+=lit*exp(-length(cameraPosition-pos)*vec3(.311,.116,.084))*.8;
@@ -817,6 +826,13 @@ void main(){
  vec3 trans=exp(-min(optical,45.)*mix(vec3(.96,.479,.441),vec3(.72,.215,.167),fresh));
  trans=mix(trans,exp(-min(optical,45.)*vec3(.285,.087,.058)),upstream);
  vec3 water=bottom*trans+lagoon*(1.-trans);
+ // Diffuse return through the clear spring. Preserve the opaque pixel
+ // at wet rocks and leaves, including the short path at the waterline.
+ if(creekOptics>0.){
+   vec3 poolLight=(ambient*(.44+.56*skyShare)+vis*direct*.41)*vec3(.028,.47,.39);
+   vec3 path=exp(-optical*vec3(.79,.37,.29)*creekOptics);
+   water=water*path+poolLight*(1.-path);
+ }
  // The rolling shoulder still filters the bed in full shadow. Only
  // direct scattering and the later sun glints vanish at zero visibility.
  float thin=max(ridge,surge)*smoothstep(.022,.19,length(localGradient))*smoothstep(.032,.21,column);
@@ -895,6 +911,11 @@ void main(){
  // the submerged cloud from the gas still carried by the jet.
  float plunge=upstream*stream.a*sat(foamAmount);
  float cloud=upstream*poolAir.x*sat(foamAmount);
+ float submergedOpacity=0.;
+ // Only the short-lived supply and wet film mark the entry. A dense
+ // return far below the surface cannot renew this patch or damp a wave.
+ float entry=smoothstep(.025,.32,cloud)*smoothstep(.04,.56,plunge);
+ bool seePockets=creekOptics>0. && particleEffects && foamAmount>0. && inPlunge(p);
  vec3 froth=(ambient*(.76*skyShare)+vis*direct*.31)*vec3(.29,.62,.57);
  // Dense fresh air shortens the optical path through tinted water.
  // Keep the loose, submerged edge blue-green. The core scatters the
@@ -903,6 +924,46 @@ void main(){
    float packedCloud=cloud*smoothstep(.16,.76,cloud);
    vec3 milk=(ambient*(.91*skyShare)+vis*direct*.36)*vec3(.83,.92,.91);
    water=mix(water,mix(froth,milk,packedCloud),cloud*(.43+.30*packedCloud));
+   vec3 throat=(ambient*(1.43+.95*skyShare)+vis*direct*.47)*vec3(1.17,1.15,1.05);
+   water=mix(water,throat,entry*(.54+.23*microFilm.r));
+ }
+ // Each channel contains the optical contribution of a different
+ // depth. Accumulate front to back so shallow air masks deeper swarms
+ // and the far side moves with refraction across the wave fronts.
+ if(seePockets){
+   vec2 bendRay=underRay.xz*perMetre;
+   float path=min(waterDepth,optical/perMetre);
+   vec4 pockets=plungeLayers(p,bendRay,path,0.);
+   vec4 deep=vec4(0.);
+   if(path>plungeSplit)deep=plungeLayers(p,bendRay,path,1.);
+   // Integrate extinction once per layer. A distant packet can tint
+   // clear water without producing a second white splash downstream.
+   float fine=smoothstep(.18,.75,.7*microFilm.r+.3*microFilm.b);
+   float extinction=(1.23+.48*entry)*perMetre*sat(foamAmount);
+   vec4 scatterAir=1.-exp(-pockets*extinction);
+   vec3 pass=1.-scatterAir.xyz;
+   vec4 weight=scatterAir*vec4(1.,pass.x,pass.x*pass.y,pass.x*pass.y*pass.z);
+   float opacity=dot(weight,vec4(1.));
+   float distant=(1.-opacity)*(1.-exp(-dot(deep,vec4(1.))*extinction));
+   vec3 glow=ambient*(.79+.92*skyShare+.73*entry)+vis*direct*.49;
+   vec3 color=weight.x*vec3(1.06,1.08,1.)*(.94+.13*fine)+weight.y*vec3(.73,.96,.86)
+             +weight.z*vec3(.51,.82,.74)+weight.w*vec3(.37,.71,.63)
+             +distant*vec3(.23,.54,.47);
+   opacity+=distant;
+   color=mix(color,opacity*vec3(1.25,1.20,1.09),entry);
+   water=water*(1.-opacity)+glow*color;
+   // Only the shallow part of the swarm reaches the rough interface.
+   // Resolve the interstices between the independent geometric domes.
+   float surfaceAir=smoothstep(.07,.64,pockets.r+.52*entry)*sat(foamAmount);
+   if(surfaceAir>.001){
+     vec4 film=surfaceCells(p+.017*sparkle,vec4(0.),0.,0.,velocity,0.,sqrt(.5*span2),surfaceAir);
+     float walls=bubbleWall(film);
+     float opening=smoothstep(.16,.81,film.a);
+     float crown=surfaceAir*(.14+.66*walls+.20*opening);
+     vec3 pearl=glow*vec3(1.08,1.,.92)*(.62+.73*fine+.49*walls);
+     water=mix(water,pearl,crown);
+   }
+   submergedOpacity=opacity;
  }
  water=mix(water,froth,aerated*smoothstep(-.18,.41,a.y+b.x+.46*microFilm.r));
  float silt=sat(sediment*(.64+2.6*b.x+1.4*a.y))*smoothstep(.017,.16,column)*(1.-smoothstep(.52,1.4,waterDepth));
@@ -953,6 +1014,31 @@ void main(){
  reflectance*=1.-.39*brokenLight;
  vec3 transmitted=water*(1.-reflectance);
  water=transmitted+refl*reflectance;
+ // Let an approaching wave catch a narrow streak of the canopy opening.
+ // Distinguish its lit and sheltered slopes with the actual curvature
+ // and view direction. A steady river tilt cannot make this highlight.
+ if(creekOptics>0.){
+   // Both the short outgoing fronts and the moving pressure slope
+   // turn the sky reflection. Leave the upper feeder undisturbed.
+   float basinSlope=1.-smoothstep(.14,.35,abs(pos.y-${falls.y}));
+   vec2 swell=basinSlope*localGradient;
+   float wave=dot(rebound+.34*swell,.67*view.xz+vec2(-.33,.16));
+   float crestLight=smoothstep(.014,.22,scatter.w+.59*length(swell));
+   float rim=smoothstep(.001,.041,wave+.006*crestLight);
+   float lee=smoothstep(.003,.045,-wave);
+   // A narrow reflection falls away on both sides of the aligned
+   // facet. Broaden the lobe as its footprint drops below a pixel.
+   float width=.006+.64*min(.035,sqrt(span2));
+   float tilt=wave-.024+.023*sparkle.x+.012*c.y;
+   float glint=.006*width/(width*width+tilt*tilt);
+   float openWater=creekOptics*(1.-.69*cloud)*smoothstep(.016,.14,column);
+   // Air seen through clear water gives moving facets a bright
+   // background. Keep the dark backs of waves visible over it.
+   float windowAir=submergedOpacity*(1.-entry);
+   water*=1.-(.29+.24*windowAir)*lee*openWater;
+   water+=openWater*ambient*vec3(.76,1.,.97)*(.58+.68*skyShare)*
+          (.024*rim+(.174+.091*basinSlope+.48*windowAir)*crestLight*glint);
+ }
  // Carry the fine glints with the same moving cells along the rock.
  vec3 sunGlint=vec3(0.);
  if(vis>0.){
@@ -1009,7 +1095,7 @@ void main(){
                 history.g>.025 && exposure>.98 && impact<.04 && layers<.02;
  // Fresh, submerged air rolls independently of the surveyed current.
  // Even a gap in the surface film cannot reproject the plume as a bed.
- trackWater=trackWater && thickness>.035 && column>.025 && aerated<.055 && cloud<.055;
+ trackWater=trackWater && thickness>.035 && column>.025 && aerated<.055 && cloud<.055 && submergedOpacity<.055;
  // Skip the drifting films outside the widest rim, contact and collar
  // when no current, wake or impact can supply surface air.
  // A clear swell still shades the water directly below its face.
@@ -1522,6 +1608,7 @@ void main(){
    film+=(1.-film)*vented*(.16+.46*capsHere);
    float share=max(0.,film-foam)/max(.001,film);
    wallLight=mix(wallLight,vec2(.88+.22*rise,.72+.21*rise),share);
+   wallLight.x+=.55*cloud*pack+.74*entry;
    foam=max(foam,film);
  }
  // Keep detail in the sunlit top and give the lee side a cool fill.
@@ -1646,8 +1733,8 @@ export function seaAxes(compact) {
     const z = zs[j-1], dz = (zs[j] - z) * .25
     zs.splice(j, 0, z + dz, z + 2 * dz, z + 3 * dz)
   }
-  // Put vertices on each side of the discontinuity. The water between
-  // those columns stays inside the cliff, behind the free-falling sheet.
+  // Terminate the two levels separately at the brink. The moving
+  // sheet starts just upstream of the last high column.
   xs.push(falls.x - .035, falls.x, falls.x + .14, falls.x + 1.6)
   xs.sort((a, b) => a - b)
   return { xs, zs }
@@ -1658,6 +1745,9 @@ export function seaAxes(compact) {
 // The original flat mesh allocated JS arrays, converted them, computed
 // normals across every triangle, then overwrote all those normals.
 export function waterTile(x, z) {
+  // The indexer supplies the high-X corner. Connecting the two levels
+  // here exposes a vertical pane above the surveyed notch.
+  if (x === falls.x && Math.abs(z - falls.z) < 1) return false
   if (z <= 5 || (z <= 19 && x > 1.8 && x < 12.9) || inset(x, z) < 8) return true
   if (z <= 19) return false
   const section = creekAt(x, z)
@@ -1727,6 +1817,44 @@ export function freshPoolImpact(swash, d, age, x, y, z, vy, surface) {
   if (swash.rocks.at(hit.x, hit.z) || sprayHitsRock(hit.x, hit.y, hit.z)) return
   if (creek.cascade.obstacles.some(b => insideBody(b, hit.x, hit.y, hit.z))) return
   return hit
+}
+
+// An unresolved splash covers more than its main drop. Split the highlight
+// across the two sides of a fast, rising launch, only in spare draw slots.
+// These samples never enter the simulation or generate a second impact.
+export function sprayGlints(t, drops, obstacles, spray, radii, flight, n) {
+  const limit = Math.min(radii.length, n + 128)
+  for (let i = drops.length - 1; i >= 0 && n < limit; i--) {
+    const d = drops[i]
+    if (!d.fresh || d.hidden || d.stone || d.vy < .65 || d.r < .0023) continue
+    const age = t - d.t
+    if (age <= 0 || age >= .24) continue
+    // A stable spread across the horizontal momentum of this particular
+    // launch. The smaller drops peak sooner and fade before falling back.
+    const seed = (d.r * 4157) % 1
+    for (let side = -1; side <= 1 && n < limit; side += 2) {
+      const u = side < 0 ? seed : 1 - seed
+      const lift = d.vy * (.74 + .23 * u)
+      const life = age / Math.min(.14 + .10 * u, .185 * lift)
+      if (life >= 1) continue
+      const spread = side * (.09 + .22 * u), along = .91 - .14 * u
+      const vx = d.vx * along - spread * d.vz, vz = d.vz * along + spread * d.vx
+      const x = d.x + age * vx, y = d.y + age * (lift - 4.905 * age), z = d.z + age * vz
+      if (sprayHitsRock(x, y, z, d.x, d.y, d.z)) continue
+      if (obstacles.length && obstacles.some(b => insideBody(b, x, y, z))) continue
+      spray[3 * n] = x
+      spray[3 * n + 1] = y
+      spray[3 * n + 2] = z
+      flight[4 * n] = vx
+      flight[4 * n + 1] = lift - 9.81 * age
+      flight[4 * n + 2] = vz
+      // [-2,-1] is reserved for the original jet and its marine flash.
+      const fade = Math.min(1, life * 6, (1 - life) * 1.8)
+      flight[4 * n + 3] = -3 - fade * fade * (3 - 2 * fade)
+      radii[n++] = d.r * (.16 + .13 * u)
+    }
+  }
+  return n
 }
 
 export function ocean(u, compact, world, projection, deposit, swash, renderer, dew, seaProfile = null) {
@@ -1800,6 +1928,9 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       vertexShader: 'varying vec2 coord;void main(){coord=uv;gl_Position=vec4(position.xy,1.,1.);}',
       fragmentShader:
         first +
+        'uniform sampler2D poolMap;\n' +
+        'vec4 foamAt(vec2 p,float level){return textureLod(grit,p,level);}\n' +
+        creekPlungeGLSL +
         volumeGLSL +
         resolveLight +
         `
@@ -1807,6 +1938,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
   uniform sampler2D under,depth;
   uniform vec3 sunlight;
   uniform bool showSurface;
+  uniform float foamAmount;
   uniform vec2 size,clip;
   void main(){
    vec4 centerPixel=texture2D(under,coord);
@@ -1819,7 +1951,14 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
    float d=texture2D(depth,coord).x;
    float z=clip.x*clip.y/(clip.y+d*(clip.x-clip.y));
    vec3 lit=localLight(vec4(mix(c,avg,.29*smoothstep(.28,1.1,contrast)),centerPixel.a),coord,z,sunlight);
-   gl_FragColor=vec4(storeLight(showSurface?submergedScene(lit,coord,z):lit),1.);
+   vec3 scene=showSurface?submergedScene(lit,coord,z):lit;
+   if(showSurface && eyeDepth>0. && foamAmount>0.){
+     vec4 farPoint=eyeToWorld*vec4(2.*coord-1.,1.,1.);
+     vec3 ray=normalize(farPoint.xyz/farPoint.w-cameraPosition);
+     float path=z/max(.1,-(mat3(viewMatrix)*ray).z);
+     scene=throughPlunge(scene,ray,path,cameraPosition.y+eyeDepth,sat(foamAmount));
+   }
+   gl_FragColor=vec4(storeLight(scene),1.);
   }`,
     }),
   )
@@ -1869,7 +2008,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
         gl_Position=p;
         point=position;
         bool jet=flight.w<0.;
-        sparkle=jet?-1.-flight.w:flight.w;
+        bool fine=flight.w<=-3.;
+        sparkle=fine?-1.:jet?-1.-flight.w:flight.w;
         shelter=jet?waterShelter(point):vec3(0.);
         float projected=size.y*radius*projectionMatrix[1][1]/max(.02,p.w);
         if(!jet && projected<=.21){
@@ -1886,7 +2026,13 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
         // the old size ceiling and minimum radius for subpixel drops.
         float shutter=mix(.0018,.0025,smoothstep(.55,1.8,speed));
         stretch=vec3(motion/max(.001,speed),min(1.35,shutter*speed/max(radius,.002)));
-        if(jet){
+        if(fine){
+          // Integrate a small, short-lived glint over the pixel. Its
+          // shutter follows the same changing tangent as the main drop.
+          stretch.z=min(1.9,.0014*speed/max(radius,.001));
+          gl_PointSize=min(11.,max(1.55,projected)*(1.+stretch.z));
+          coverage=(-3.-flight.w)*smoothstep(.05,.56,projected);
+        }else if(jet){
           vec3 footprint=splashFootprint(radius,projected,stretch.z,p.w);
           gl_PointSize=footprint.x;
           stretch.z=footprint.y;
@@ -1920,7 +2066,13 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
          float shade=visibility(point,up,skyAccess(shelter,vec2(0.)));
          vec3 color=ambient*sprayFill(shelter,up)*(.63+.34*r+.31*max(0.,norm.y));
          color+=direct*shade*(.17+.23*r+.46*max(0.,dot(norm,sun))+(3.1-1.2*blur)*pow(max(.0,dot(ray,sun)),15.));
-         color+=vec3(.009,.38,.73)*sparkle*(1.-r*.56);
+         if(sparkle<0.){
+           // A narrow reflected opening remains visible in the shade.
+           // Direct glints still disappear behind the overhanging rock.
+           float opening=skyAccess(shelter,ray.xz)*smoothstep(-.12,.6,ray.y);
+           color+=ambient*(.45+1.83*opening)+direct*shade*.46;
+           taper*=1.-smoothstep(.18,.94,r);
+         }else color+=vec3(.009,.38,.73)*sparkle*(1.-r*.56);
          gl_FragColor=vec4(storeLight(color),coverage*taper*(.62+.21*r)/(1.+.32*stretch.z)*(1.-smoothstep(.74,1.,r)));
        }`,
     }),
@@ -1948,7 +2100,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     breakers,
   })
   const natural = [
-    jetFoam.surface, jetFoam.suds, jetFoam.bubbles, particles, front.mesh, haze.mesh, air.particles, drifting.points, dew.points,
+    jetFoam.surface, jetFoam.suds, jetFoam.bubbles, jetFoam.fine, jetFoam.immersed,
+    particles, front.mesh, haze.mesh, air.particles, drifting.points, dew.points,
   ]
   let showMarkers = false
   let simulate = true
@@ -2128,7 +2281,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     return false
   }
   function stepSpray(t) {
-    let n = 0
+    let n = 0, fresh = false
     // Pack survivors backwards so impacts still land newest first and
     // overflow still discards the oldest. Avoid a splice per returning drop.
     let first = drops.length
@@ -2164,12 +2317,14 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       // Preserve any marine flash carried by a thrown stone's spray.
       const light = d.fresh ? 0 : sprayLight(d, age, u.plankton.value, swash.spring)
       flight[n * 4 + 3] = d.fresh || d.stone ? -1 - light : light
-      radii[n++] = d.r
+      if (d.fresh) fresh = true
+      radii[n++] = d.fresh ? .63 * d.r : d.r
     }
     if (first) {
       for (let j = first; j < drops.length; j++) drops[j - first] = drops[j]
       drops.length -= first
     }
+    if (fresh) n = sprayGlints(t, drops, swash.creek.cascade.obstacles, spray, radii, flight, n)
     particles.visible = n > 0
     g.setDrawRange(0, n)
     changedItems(g.attributes.position, n)
@@ -2222,6 +2377,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       markers(showMarkers, view)
     },
     cull(view, camera, waterView = view, job) {
+      jetFoam.setUnderwater(u.eyeDepth.value > 0)
       if (plane.material.visible) {
         cascade.prepare(view, job)
         impacts.select(u.t.value, u.plankton.value, params.particleEffects.value)

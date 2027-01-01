@@ -36,10 +36,15 @@ function sameFoam(reference, batched) {
 }
 
 test('live jets leave foam on both faces, push it below the moving pool and release bubbles', () => {
-  const { creek, stats, surface, bubbles, suds } = run(1)
+  const { creek, stats, surface, bubbles, suds, fine: micro } = run(1)
   assert(stats.attached > 0 && stats.dives > stats.returns && stats.returns > 0)
   assert.equal(surface.geometry.instanceCount, stats.surface)
-  assert.equal(bubbles.geometry.instanceCount, 4 * stats.submerged)
+  assert(stats.entrained > 0 && stats.surfaced > 0)
+  assert.equal(bubbles.geometry.instanceCount, 4 * stats.submerged + stats.entrained)
+  assert(micro.visible && micro.geometry.instanceCount === bubbles.geometry.instanceCount)
+  for (const field of ['parcel', 'shape']) assert.equal(micro.geometry.attributes[field], bubbles.geometry.attributes[field])
+  for (let i = 0; i < micro.geometry.instanceCount; i++)
+    assert.equal(micro.geometry.attributes.shape.getW(i) > 0, i >= 4 * stats.submerged)
   const { parcel: a, shape, span } = surface.geometry.attributes
   const faces = [0, 0]
   let emitted = 0, downstream = 0
@@ -71,7 +76,8 @@ test('live jets leave foam on both faces, push it below the moving pool and rele
     const x = b.getX(j), y = b.getY(j), z = b.getZ(j)
     const h = creek.level(x, z, falls.y) - y
     assert(h > 0 && y > land(x, z))
-    depth = Math.max(depth, h)
+    if (j < 4 * stats.submerged) depth = Math.max(depth, h)
+    else assert(h + b.getW(j) <= creek.level(x, z, falls.y) - creek.poolBed(x, z))
   }
   assert(depth > .05 && depth < .28)
 
@@ -105,7 +111,7 @@ test('live jets leave foam on both faces, push it below the moving pool and rele
   }
   assert(ledge > 0 && wall > 0 && ledge <= 3 * (stats.surface - emitted - downstream))
   assert(g.instanceCount - ledge > emitted + downstream)
-  assert(g.instanceCount - ledge <= 7 * (emitted + downstream))
+  assert(g.instanceCount - ledge - stats.surfaced <= 7 * (emitted + downstream))
   assert(high > 0 && fine > 0)
 
   const slower = run(2)
@@ -598,9 +604,37 @@ test('bubble batches share poles and longitude seams without changing any submit
   }
 })
 
+test('crossing the waterline draws each fine bubble once without re-seeding the swarm', () => {
+  const { setUnderwater, fine, immersed, stats, reset } = run(1)
+  const count = fine.geometry.instanceCount
+  assert(count > 0 && stats.entrained > 0)
+  assert.equal(immersed.geometry, fine.geometry)
+  for (const below of [false, true, true, false, true]) {
+    setUnderwater(below)
+    assert.equal(fine.visible, !below)
+    assert.equal(immersed.visible, below)
+    assert.equal(fine.geometry.instanceCount, count)
+  }
+  reset()
+  setUnderwater(true)
+  assert(!fine.visible && !immersed.visible && !fine.geometry.instanceCount)
+})
+
 test('instanced films blend in the water pass and submerged air samples no attached depth', () => {
   const world = new Scene(), water = new Scene()
-  const { surface, bubbles, suds } = cascadeFoam(world, water, {}, {})
+  const { surface, bubbles, suds, fine, immersed } = cascadeFoam(world, water, {}, {})
+  assert.equal(immersed.parent, water)
+  assert.equal(motionTag(immersed), 0)
+  assert(immersed.material.transparent && immersed.material.depthTest && !immersed.material.depthWrite)
+  assert.equal(fine.parent, world)
+  assert.equal(motionTag(fine), 0)
+  assert(!fine.visible && !fine.geometry.instanceCount)
+  const { vertexShader: vert, fragmentShader: frag } = fine.material
+  const shader = compile({ vert, frag })
+  assert(!shader.textures.length)
+  const under = compile({ vert, frag, defines: immersed.material.defines })
+  assert.deepEqual(under.textures.map(t => t.name).sort(), ['depth', 'poolMap'])
+  for (const name of shader.attributes) assert(fine.geometry.attributes[name])
   assert.equal(surface.parent, water)
   assert.equal(suds.parent, water)
   assert.equal(bubbles.parent, world)

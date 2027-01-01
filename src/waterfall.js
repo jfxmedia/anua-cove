@@ -1,6 +1,7 @@
 import * as T from 'three'
 import { reflectionGLSL, waterShelterGLSL } from './reflection.js'
 import { sprayLightGLSL } from './spray-light.js'
+import { fallsLightGLSL } from './falls-light.js'
 import { first } from './atmosphere.js'
 import { sheetReliefGLSL } from './foam-relief.js'
 import { sheetAirGLSL } from './cascade-froth.js'
@@ -24,6 +25,7 @@ varying vec3 point,shelter;
 varying vec4 sheet;
 varying vec4 load;
 varying vec3 radial;
+varying float fringe;
 void main(){
  // Packed curtain indices retain the chart's three corner labels.
  int label=path.y< -2.5?int(-path.y)-3:int(-2.*path.y)-2;
@@ -37,11 +39,13 @@ void main(){
  bool thin=path.y<0. && path.y>= -2.5;
  if(thin)sheet.y=1.-.78*flux.x;
  load=vec4(flux,thin?1.:0.);
+ fringe=step(1.5,flux.y);
+ load.y-=2.*fringe;
  radial=surfaceAxis;
  // At fixed chart distance X + Y is constant. The cross-stream
  // tangent (dX/dZ, -dX/dZ, 1) must be perpendicular to the normal
  // even halfway around the bend where the X and Y slopes cancel.
- if(thin || (path.y>=0. && path.y<2.))radial.z*=radial.y-radial.x;
+ if(thin || (path.y>=0. && path.y<=1.))radial.z*=radial.y-radial.x;
  gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
 }`
 
@@ -101,7 +105,7 @@ vec4 fallScene(vec2 st,float expected,float here){
 // ray out parallel to its original direction. Reject background depth
 // jumps, silhouettes, the unresolved pool surface and grazing angles.
 vec4 fallTransmission(vec3 point,vec3 eye,vec3 n,vec3 p,float mass,
-                      float cosine,float ct,float bed,float here,float air){
+                      float cosine,float ct,float bed,float here,float air,float focus){
  float clear=(1.-smoothstep(.12,.50,air))*smoothstep(.19,.43,cosine);
  clear*=smoothstep(.055,.25,mass);
  if(clear<=0. || bed>=clip.y*.98 || bed-here<.025)return vec4(0.);
@@ -115,12 +119,14 @@ vec4 fallTransmission(vec3 point,vec3 eye,vec3 n,vec3 p,float mass,
  vec2 origin=gl_FragCoord.xy/size;
  vec2 pixels=(fallScreen(target)-origin)*size;
  float span=length(pixels);
- clear*=smoothstep(.36,1.45,span);
+ clear*=max(smoothstep(.36,1.45,span),smoothstep(.03,.33,abs(focus)));
  if(clear<=0.)return vec4(0.);
  // Bound displacement to an ordinary fold at the current resolution.
  vec2 st=origin+pixels*min(1.,5./max(.001,span))/size;
  vec4 result=fallScene(st,-target.z,here);
- result.a*=.72*clear;
+ // Only modulate the nearby receiver seen through this fold.
+ result.rgb*=1.+focus;
+ result.a*=.84*clear;
  return result;
 }
 // A bounded local ray trace only for reflected directions moving away
@@ -159,16 +165,20 @@ uniform sampler2D depth;
 uniform vec2 size;
 uniform float foamAmount;
 uniform bool particleEffects;
+uniform vec4 fallSpray[3];
 varying vec3 point,shelter;
 varying vec4 sheet;
 varying vec4 load;
 varying vec3 radial;
+varying float fringe;
 ${sheetScreenGLSL}
+${fallsLightGLSL}
 void main(){
  float ink=meshLine();
  bool attached=sheet.y< -2.5;
  bool drop=sheet.y>3.5;
  bool splash=sheet.y>=2.;
+ bool jet=sheet.y>1.25 && !splash;
  float opaqueDepth=textureLod(depth,gl_FragCoord.xy/size,0.).r;
  bool visible=(!splash || particleEffects) && gl_FragCoord.z<=opaqueDepth;
  if(!showSurface){
@@ -179,18 +189,32 @@ void main(){
  bool curtain=!splash && !attached;
  // Both sides of a weld use the same downstream distance. Translate
  // after interpolation so the size of a bubble survives a confluence.
- // A detached fan or drop still travels with its own launch identity.
+ // A detached ligament or drop travels with its own launch identity.
  vec2 st=vec2(sheet.z,splash?-1.35*sheet.w:sheet.w-(attached?.72:2.42)*t);
  vec4 slopes=chopAt(st*(curtain?vec2(1.28,.59):attached?vec2(1.36,.67):vec2(1.87,.55)))-.5;
  vec2 fold=slopes.rg;
  vec2 poresUV=splash?st*vec2(2.74,.89)+.069*fold:mat2(1.42,.86,-.86,1.42)*st;
  vec4 pores=foamAt(poresUV);
+ // Stretch ripples along the fall. Two independent, filtered scales
+ // resolve the broken highlights between the slower, heavier folds.
+ vec4 riffle=chopAt(vec2(3.68*st.x,1.03*st.y)-vec2(0.,.36*t))-.5;
+ float crest=smoothstep(-.09,.29,slopes.b+.54*fold.y+.64*riffle.r);
+ float lace=smoothstep(.41,.69,pores.a+.32*riffle.g+.24*slopes.a);
+ // In free fall the thin film stretches along the flow. Resolve long
+ // moving ridges with clear intervals between them. Keep the rounded
+ // impact pockets on their own, unstretched chart below.
+ vec2 ribs=vec2(5.6*st.x+.037*fold.x,.53*st.y+.029*fold.y);
+ vec4 fine=foamAt(curtain?ribs:st*vec2(5.6,2.17)+vec2(.13,.81*t));
+ float fleck=smoothstep(.38,.74,fine.a+.27*riffle.b);
+ float vein=smoothstep(.095,.36,.78*riffle.b+.52*slopes.r+.26*(fine.r-.5));
  float rim=smoothstep(.57,1.,abs(sheet.x));
  float stretch=smoothstep(.12,1.,sheet.y);
+ float rib=smoothstep(.48,.94,fine.g+.47*(fine.r-.5)+.25*fold.x);
+ float draw=curtain?stretch*(1.-smoothstep(.08,.47,load.z)):0.;
  float thread=smoothstep(.18,.84,pores.g+.28*pores.b+.24*fold.x);
  float ridge=splash?smoothstep(-.14,.14,slopes.b+.68*(pores.r-.5)):smoothstep(-.27,.27,slopes.b+.34*fold.x);
  // The interpolated volume controls transmission across the sheet.
- // Keep strong texture breakup only on the tips of a splash fan.
+ // Free spray carries the thickness of its own cross-section.
  float mass=sat(load.x*(splash?.63+.54*ridge+.19*thread:1.));
  float fray=smoothstep(.06,.45,mass+.36*thread-.31*rim);
  float cover=1.;
@@ -216,7 +240,21 @@ void main(){
  vec2 side=vec2(dFdx(sheet.x),dFdy(sheet.x));
  vec3 ax=dFdx(axis),ay=dFdy(axis);
  vec3 n=normal;
- if(!splash){
+ if(jet){
+   // The far side of the same cross-section must not blend a second
+   // time. Leave clear gaps when a thin tongue starts to neck down.
+   visible=visible && dot(axis,eye)>0.;
+   vec3 ripple=vec3(riffle.r,slopes.a,fold.x+riffle.g);
+   n=normalize(axis+.62*(ripple-axis*dot(ripple,axis)));
+   float facing=sat(dot(axis,eye));
+   cover=smoothstep(.045,.55,mass)*(.74+.26*fleck)*smoothstep(.015,.54,facing);
+   if(sheet.y>1.625){
+     // Integrate the loose volume's chord. The wide support of a
+     // subpixel tip should never reveal the ring that contains it.
+     cover*=.74*smoothstep(.04,.72,facing*facing-sheet.x*sheet.x);
+   }
+   airFill=sheetAir(mass,load.z,thread,foamAmount).y;
+ }else if(!splash){
    // Keep one continuous reflection across the sheet. The lateral
    // and downstream coordinates are shared through every confluence.
    n=dot(axis,axis)>.5?axis:normal;
@@ -235,7 +273,9 @@ void main(){
      // perturbation where aerated water obscures the interface.
      float shear=sat(.36*load.y+stretch*(.36+.32*load.y)+.28*rim);
      float curl=sheet.x*rim*(.04+.11*ridge)*stretch;
-     vec2 slope=(slopes.ba+.48*fold)*vec2(.68,.54)*(.6+.7*shear)*(1.-.45*load.z);
+     vec2 slope=(slopes.ba+.68*fold+.59*riffle.ba)*vec2(1.46,1.13)*(.69+.83*shear)*(1.-.45*load.z);
+     // A transverse fold turns its reflection along a narrow strand.
+     slope.x+=draw*(.39*(fine.r-.5)+.26*(rib-.5));
      n=normalize(n+across*(slope.x+curl)+along*slope.y);
      // Several layers of entrained air scatter together at an impact.
      // The last, isolated bubbles drain with the parcel's own tracer.
@@ -247,30 +287,47 @@ void main(){
      // Coverage also attenuates reflections and trapped air. A receding
      // tip should transmit the background before its last quad disappears.
      cover*=mix(smoothstep(.035,.58,mass),smoothstep(.01,.32,load.x)*(1.-.53*rim),load.w);
+     // A real cut can run across the middle of an otherwise full
+     // bank. Thin its last cell from the inside, including the ends.
+     cover*=1.-smoothstep(.14+.30*lace,.93,fringe);
+     // When two paths diverge the last few triangles can turn
+     // edge-on or run straight into a receiver. Fade the stretched
+     // connection and let the free, rounded volumes carry the flow.
+     float aligned=abs(dot(normal,axis));
+     cover*=.24+.76*smoothstep(.05,.53,aligned);
+     cover*=smoothstep(.0,.019,fallDepth(opaqueDepth)-1./gl_FragCoord.w);
+     // Thin areas between moving ribs open first. The same load in
+     // a compressed, aerated impact stays connected.
+     float neck=draw*(1.-smoothstep(.19,.86,mass));
+     cover*=1.-neck*(.83-.62*rib-.18*fleck);
    }
- }else if(drop){
-   // One front surface represents both interfaces of a clear bead.
-   // Reject its far side so a small drop never blends over itself.
+ }else{
+   // Resolve a closed neck or bead once. Lighting with the swept
+   // normals keeps a narrow reflection turning around its axis.
    visible=visible && dot(axis,eye)>0.;
    n=axis;
-   cover=sat(load.x*5.);
-   // A large rounded bead from aerated water scatters; a fine clear
-   // droplet stays refractive. The passed tracer already includes size.
-   airFill=sheetAir(mass,load.z,.5,foamAmount).y;
- }else{
-   // A spreading fan thins toward its free edge. Leave clear openings
-   // between the pockets of air lifted at the foot of the splash.
-   float height=sheet.y-2.;
-   vec3 ripple=vec3(fold.x,.36*fold.y,pores.g-.5);
-   n=normalize(n+(ripple-n*dot(ripple,n))*(.49+.22*load.y));
-   airFill=sheetAir(mass,load.z,thread,foamAmount).y;
-   cover=fray*sat(load.x*2.8)*(1.-smoothstep(.48,1.,height+.23*(1.-thread)));
+   // Integrate a fading chord across the silhouette. Angular spread
+   // widens the edge filter as a bead shrinks to a few pixels.
+   float chord=sat(dot(axis,eye));
+   float footprint=min(1.,length(ax)+length(ay));
+   cover=drop?sat(load.x*5.):smoothstep(.015,.38,load.x);
+   cover*=smoothstep(.01,.32+.43*footprint,chord);
+   airFill=sheetAir(mass,load.z,drop?.5:thread,foamAmount).y*chord;
  }
  if(dot(n,eye)<0.)n=-n;
+ // An isolated trace of air in a moving runnel still transmits
+ // the stone behind it. Dense collisions build a scattering bank.
+ if(!splash)airFill*=smoothstep(.038,.31,load.z)*mix(.42,1.,smoothstep(.06,.44,mass));
  visible=visible && cover>=.025 && dot(face,face)>1.e-20;
  vec2 impact=impactFoam(airFill,mass,load.z,mound);
  float bankDepth=splash?0.:impact.y;
  if(!splash)airFill=impact.x;
+ if(curtain){
+   // The projecting folds gather a longer path through the entrained
+   // bubbles. Only a real tracer can turn one white.
+   float overlap=mass*(jet?.68:.42)*(.42+.58*mound)*smoothstep(.17,.43,load.z);
+   airFill+=airFill*(1.-airFill)*overlap;
+ }
  // Lift the light-facing side of each centimetre-scale mound, including
  // in canopy shade. Limit the slope at silhouettes and thin contacts.
  float rise=.014*mound;
@@ -279,6 +336,16 @@ void main(){
  vec3 crown=normalize(n-bankDepth*gradient*inversesqrt(1.+dot(gradient,gradient)));
  float openSky=skyAccess(shelter,vec2(0.));
  float lit=visible?visibility(point,n,openSky):0.;
+ // Project sunlight through the actual animated facets onto a nearby
+ // film receiver. The ratio of differential areas is unity for parallel
+ // rays. Only the bright, clear part of a close fold can focus light.
+ vec3 sunRay=refract(-sun,dot(n,sun)>0.?n:-n,.75);
+ float travel=.006+.027*mass;
+ vec3 landingX=dx+travel*dFdx(sunRay);
+ vec3 landingY=dy+travel*dFdy(sunRay);
+ float area=length(face);
+ float gain=area/max(1.e-11,length(cross(landingX,landingY)));
+ float concentration=clamp(gain-1.,-.60,1.65)*lit*sat(direct.g)*abs(dot(n,sun))*(1.-airFill);
  // Blend fixed bubble sizes, never varying the UV scale across a bank.
  // Each tap filters its own footprint before the fragment can discard.
  float group=bubbleGroup(bankDepth,airFill,mound);
@@ -322,18 +389,49 @@ void main(){
  // implicit screen-space derivatives across the reflection boundary.
  vec3 reflected=bank;
  if(window>0.)reflected=mix(bank,skyColor(ray,0.),window);
- // Only a resolved, coherent free water sheet can use a scene lookup.
- // Spray, backed rock films, opaque air, low pool edges and tiny torn
- // fragments retain the original optics and transmittance.
+ // Only a narrow band of capillary facets can turn the upper
+ // opening into view. Preserve the signed reflection underneath.
+ float roll=jet?1.:curtain?smoothstep(.02,.47,stretch+.22*load.y):0.;
+ float facets=roll*(.09+.91*crest)*(.13+.87*lace)*(1.-airFill);
+ // On clear facets, keep the dark reflected bank between narrow
+ // ribbons of sky. The rounded jet has two turning shoulders.
+ float shoulder=jet?smoothstep(.17,.65,cosine)*(1.-smoothstep(.74,1.,cosine)):0.;
+ float filament=roll*(.64*vein+.48*rib*(.33+.67*crest)+.52*shoulder*lace);
+ float alignedSky=smoothstep(-.18,.72,ray.y)*(.34+.66*reflectedOpening);
+ float sheen=smoothstep(.19,.83,facets*(jet?.61:.31)+filament)*alignedSky*(1.-airFill);
+ vec3 skyFill=mix(fill,ambient,.6)*vec3(3.35,3.44,3.52);
+ reflected=mix(reflected,skyFill,sheen/max(.001,fres+sheen));
+ fres+=sheen*(1.-fres);
+ // The opaque scene lacks the moving water reflected in a clear
+ // strand. Use the same finite, strike-driven sources as the wet rock.
+ // A downward facet can see the bright pool through a dark canopy.
+ if(!splash && airFill<.67 && foamAmount>0.){
+   float width=rough*rough;
+   float upper=reflectedFall(point,ray,width,fallSpray[0],fallSpray[1]);
+   float lower=reflectedFall(point,ray,width,fallSpray[1],fallSpray[2]);
+   float reflectedFoam=max(upper,lower)*sat(foamAmount)*(1.-airFill);
+   vec3 whitewater=ambient*(1.31+.77*openSky)+beam*.36;
+   reflected=mix(reflected,whitewater,reflectedFoam);
+   // The curved edge of a stretched rib spans a wider range of
+   // directions than its centre. A sliver can catch either the
+   // canopy opening or the impact reflected up from below.
+   float edgeLight=max(alignedSky,reflectedFoam);
+   float line=smoothstep(.42,.92,rib+.21*vein)*roll*(1.-airFill);
+   float arc=line*(.19+.67*edgeLight)*smoothstep(.04,.43,cosine);
+   reflected=mix(reflected,mix(whitewater,skyFill,alignedSky),arc/max(.001,fres+arc));
+   fres+=arc*(1.-fres);
+ }
+ // Trace the actual surroundings on coherent sloping rock films
+ // as well as the clear sheet. Thin spray keeps the sky probe.
  float here=1./gl_FragCoord.w,bed=here;
- bool local=curtain && point.y>abovePool && abs(n.y)<.78 &&
+ bool local=(curtain || attached) && point.y>abovePool &&
             airFill<.5 && mass>.055 && cover>.13 && here<12.;
  vec3 viewPoint=vec3(0.);
- if(local){
+ if(local && !jet){
    viewPoint=(viewMatrix*vec4(point,1.)).xyz;
    bed=fallDepth(opaqueDepth);
-   float confidence=(1.-smoothstep(.14,.27,rough))*(1.-smoothstep(.12,.5,airFill));
-   if(confidence*fres*cover>.055 && cosine>.12){
+   float confidence=(1.-smoothstep(.16,.32,rough))*(1.-smoothstep(.12,.5,airFill));
+   if(confidence*fres*cover>.028 && cosine>.12){
      vec4 real=fallReflection(point,ray,viewPoint,here,bed);
      reflected=mix(reflected,real.rgb,confidence*real.a);
    }
@@ -348,22 +446,30 @@ void main(){
  // body scattering in the thicker folds, not in low-volume tails.
  // Rational Beer-Lambert approximation retains the far-side rock.
  if(curtain){
-   float tau=(.012+mass*(.067+.047*ridge))/ct;
+   float tau=(.002+mass*(.008+.011*ridge))/ct;
    density=tau/(1.+tau);
  }
  if(attached){
-   float tau=(.008+.076*load.x)/ct;
+   float tau=(.001+.008*load.x)/ct;
    density=tau/(1.+tau);
- }else if(drop){
+ }else if(splash){
    // Approximate the path through the curved bead with its local sphere.
    // A low, inverted sliver of canopy light comes through the far side.
    vec3 inside=refract(-eye,n,.75);
    vec3 exitAxis=n-2.*dot(n,inside)*inside;
    vec3 through=refract(inside,-exitAxis,1./.75);
    float gap=skyAccess(shelter,through.xz)*smoothstep(.0,.39,through.y);
-   film=mix(bank,fill*1.18,.2+.8*gap);
+   // The unlit part transmits the actual background, especially
+   // over a bright plunge. The lower lens gathers the inverted sky.
+   float focus=gap*smoothstep(.08,.54,cosine);
+   film=mix(fill,skyFill,.38+.62*focus);
    film+=beam*pow(sat(dot(through,sun)),30.);
-   density=.068+.27*gap+.11*abs(through.y);
+   density=.014+.47*focus;
+   // An unresolved glint spans both shoulders. Retain its energy
+   // without a dark, opaque polygon over the pool.
+   float flash=smoothstep(.12,.66,ray.y)*(.24+.76*reflectedOpening);
+   reflected=mix(reflected,skyFill,flash);
+   fres*=.23+.77*flash;
  }
  // Multiple scattering gives the frothy portions a softly lit core.
  // Distinguish the broad sky opening from a direct patch of sunlight.
@@ -374,7 +480,20 @@ void main(){
  vec3 skylight=mix(fill,vec3(dot(fill,vec3(.21,.72,.07))),.26*backing.x+.44*bankDepth);
  skylight*=1.+cushion;
  vec3 white=(skylight*(.88+.18*backing.x)+beam*(.065+.58*incident+.14*back))*caps.y*shadow+beam*caps.z;
+ // Deep froth receives light through neighbouring bubbles as well
+ // as the local surface. Hung drops keep their own tighter lighting.
+ if(curtain){
+   float foldLight=.16+.29*crest+.13*lace+.42*fleck;
+   white*=1.12+.29*fleck+(.34+.83*foldLight)*airFill;
+   white+=skyFill*bankDepth*(.035+.24*foldLight+.17*vein);
+ }else if(splash){
+   // Narrow, aerated necks are lit from all sides.
+   white=mix(white,skyFill,.46+.21*airFill);
+ }
  float bubbles=mix(backing.y,airFill,.74*bankDepth);
+ // Fine windows across a tumbling lip, with a continuous white
+ // backing only where several depths of bubbles overlap.
+ if(curtain)bubbles*=.62+.38*mix(fleck,1.,.87*bankDepth);
  // Composite each contribution once. The uncovered fraction transmits
  // the actual lit rock or pool behind the sheet at this exact pixel.
  float sunCover=(1.-bubbles)*glint;
@@ -386,8 +505,9 @@ void main(){
  // Alpha remains the physical interface plus the chosen fraction of
  // transmitted light. Blend the captured colour in the same encoding
  // as the compositor, never draw the background as an opaque rectangle.
- if(local && alpha<.90){
-   vec4 behind=fallTransmission(point,eye,n,viewPoint,mass,cosine,ct,bed,here,airFill);
+ if(local && !jet && alpha<.90){
+   float nearRock=1.-smoothstep(.075,.24,bed-here);
+   vec4 behind=fallTransmission(point,eye,n,viewPoint,mass,cosine,ct,bed,here,airFill,concentration*nearRock);
    float w=(1.-alpha)*behind.a;
    if(w>0.){
      encoded=(alpha*encoded+w*storeLight(behind.rgb))/max(.001,alpha+w);
