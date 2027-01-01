@@ -135,6 +135,7 @@ export class Walker {
       pitch,
       heading: yaw,
       pivot: 0,
+      turnRemaining: 0,
       steering: false,
       airborne: false,
       launchIn: 0,
@@ -386,6 +387,7 @@ export class Walker {
     const limit = (this.swimming ? 5.4 : 10) * dt
     const yawStep = clamp(rotation, -limit, limit)
     this.heading += yawStep
+    this.turnRemaining = delta - yawStep
     const pivot = this.swimming ? 0 : clamp((Math.abs(yawStep) / dt - 2) / 7)
     this.pivot += (pivot - this.pivot) * (1 - exp(-dt * (pivot > this.pivot ? 24 : 9)))
     this.stride += (clamp(moving * 1.34) - this.stride) * (1 - exp(-dt * 14))

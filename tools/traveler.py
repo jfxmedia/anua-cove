@@ -148,8 +148,17 @@ def piece(name, data):
                 faces.append(index[key])
     pos,tex = np.array(verts).T
     n/=np.maximum(np.linalg.norm(n,axis=1,keepdims=True),1e-8)
-    joints=np.argsort(-w[pos],axis=1)[:,:4]
-    amp=np.take_along_axis(w[pos], joints,axis=1)
+    influence = w[pos]
+    if name == 'skin':
+        # The exposed legs are separate below the shorts. A few stray
+        # source weights otherwise pull a knee or toe with the other foot.
+        for side, sign in [('L', -1), ('R', 1)]:
+            opposite = (p[pos, 1] < .70) & (p[pos, 0] * sign < 0)
+            indices = [i for i, bone in enumerate(bones) if bone.endswith(side)]
+            influence[np.ix_(opposite, indices)] = 0
+    # Resolve equal weights in skeleton order on every NumPy version.
+    joints = np.argsort(-influence, axis=1, kind='stable')[:, :4]
+    amp = np.take_along_axis(influence, joints, axis=1)
     assert amp.sum(axis=1).min()>0, name
     amp/=amp.sum(axis=1,keepdims=True)
     attrs={'POSITION':attr(p[pos],'<f4','VEC3'), 'NORMAL':attr(n[pos],'<f4','VEC3'),

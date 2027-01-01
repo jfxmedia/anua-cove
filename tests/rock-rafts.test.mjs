@@ -3,6 +3,7 @@ import { readFile } from 'node:fs/promises'
 import test from 'node:test'
 import { Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { ledgeWall, sprayHitsRock } from '../src/falls-rock.js'
 import { land } from '../src/coast.js'
 import { creekStones } from '../src/creek-banks.js'
 import { creekRows, creekWater } from '../src/creek-water.js'
@@ -37,7 +38,10 @@ creekStones({
 const player = { x: fallsView[0], z: fallsView[1], colliders }
 const rocks = colliders.filter((o) => o.creek && o.shape)
 
-function touches(a) {
+const toe = rocks.filter((o) => o.cascade)
+const banks = rocks.filter((o) => !o.cascade)
+
+function touches(a, targets) {
   // Sample the conservative 85% footprint in 12 directions. Require an
   // actual ray hit at the moving pool's waterline, not its anchor or bbox.
   for (let i = 0; i < 12; i++) {
@@ -45,7 +49,7 @@ function touches(a) {
     const dx = Math.cos(theta),
       dz = Math.sin(theta)
     const reach = 0.85 * a.radius
-    for (const o of rocks) {
+    for (const o of targets) {
       const { min, max } = o.shape.bounds
       if (a.x + reach < min.x || a.x - reach > max.x || a.z + reach < min.z || a.z - reach > max.z)
         continue
@@ -60,7 +64,7 @@ function realCreek() {
   return creekWater({ image, userData: { updateRects: new Map() } }, 413993)
 }
 
-test('falls and ribbon entry points yield connected bubble groups against real boulder triangles', (ctx) => {
+test('falls and ribbon entry points yield connected bubble groups against the waterfall ledge only, never the outer boulders', (ctx) => {
   const creek = realCreek()
   const rafts = rockRafts(creek)
   rafts.prepare(colliders)
@@ -68,6 +72,7 @@ test('falls and ribbon entry points yield connected bubble groups against real b
   for (const start of [8.2, 150]) {
     let count = 0,
       touchFrames = 0,
+      triangleChecks = 0,
       area = 0,
       maxTravel = 0,
       peak = 0,
@@ -90,7 +95,15 @@ test('falls and ribbon entry points yield connected bubble groups against real b
         assert(a.alpha > 0 && a.alpha <= 1 && a.pack >= 0 && a.pack <= 1)
         assert(a.radius > 0 && a.radius <= 0.0092)
         assert(a.y > land(a.x, a.z) && Math.abs(a.y - creek.level(a.x, a.z, falls.y)) < 1e-7)
-        assert(!rocks.some((o) => o.shape.height(a.x, a.z) >= a.y))
+        // An overhead lip may be higher than the bubble without
+        // enclosing it. Check the actual cross section at bubble height.
+        assert(!sprayHitsRock(a.x, a.y, a.z))
+        assert(!banks.some((o) => o.shape.height(a.x, a.z) >= a.y))
+        assert(!touches(a, banks), 'no contact with the other pool boulders')
+        const support = {}
+        const gap = ledgeWall(1, a.y, a.z, support) - a.x
+        assert(support.block && gap >= 0 && gap <= 0.32)
+        if (!a.released) assert(gap < 0.055, 'held cap must stay at the waterfall toe')
         assert(a.x < falls.x && creekAt(a.x, a.z).level === falls.y)
         assert(a.seed >= 0 && a.seed <= 1)
         const prior = earlier.get(a.seed)
@@ -99,7 +112,10 @@ test('falls and ribbon entry points yield connected bubble groups against real b
           maxTravel = Math.max(maxTravel, travel)
           if (travel > 0.0004) moves++
         }
-        const onStone = !a.released && touches(a)
+        const onStone = !a.released && gap <= 0.85 * a.radius
+        // Independently cross-check the analytic face against the large
+        // triangle mesh without casting twelve expensive rays for every cap.
+        if (onStone && count % 173 === 0 && touches(a, toe)) triangleChecks++
         if (onStone) {
           const hold = 1 + (contact.get(a.seed) ?? 0)
           touchFrames++
@@ -120,6 +136,7 @@ test('falls and ribbon entry points yield connected bubble groups against real b
       maxTravel,
       moves,
       sustainedSeconds: sustained / 60,
+      triangleChecks,
       contacts: touchFrames,
       samples: count,
       contactFraction: touchFrames / count,
@@ -128,6 +145,7 @@ test('falls and ribbon entry points yield connected bubble groups against real b
     }
     ctx.diagnostic(JSON.stringify(summary))
     assert(rafts.stats.sites >= 4)
+    assert(triangleChecks > 8)
     assert(touchFrames > count * 0.12 && sustained / 60 > 0.35)
     assert(maxTravel < 0.045, 'no teleport when a parcel splits, drifts or joins')
     assert(moves > 300 && rafts.stats.released > 0)
@@ -143,6 +161,9 @@ test('geometry selection, repeated calls, remote sleeping and resetting are dete
   creek.advance(8.2, player)
   const snap = (arr) => arr.map((a) => [a.x, a.y, a.z, a.alpha, a.radius, a.pack])
   assert.deepEqual(rafts.step(8.2, { ...player, colliders: [] }), [])
+  const withoutFalls = { ...player, colliders: player.colliders.filter((o) => !o.cascade) }
+  assert.deepEqual(rafts.step(8.2, withoutFalls), [])
+  assert.equal(rafts.stats.sites, 0)
   rafts.prepare(colliders)
   assert(rafts.stats.sites >= 4)
   const a = snap(rafts.step(8.2, player))
@@ -180,6 +201,11 @@ test('only nearby entries shear trapped foam, without spawning more', () => {
 test('no jet, no foam, and neighboring caps deform rather than spin as a textured unit', () => {
   const creek = realCreek()
   creek.advance(8.2, player)
+  const remote = rockRafts({
+    ...creek,
+    cascade: { strikes: creek.cascade.strikes.map((e) => ({ ...e, x: pool.x })) },
+  })
+  assert.equal(remote.step(8.2, player).length, 0)
   const absent = rockRafts({ ...creek, cascade: { strikes: [] } })
   assert.equal(absent.step(8.2, player).length, 0)
   assert.equal(absent.step(8.35, player).length, 0)

@@ -472,7 +472,18 @@ export function strides(world, legs) {
           else if (leg.active) {
             const clearanceY = turnStep && nearGrip ? min(y, oldY + 2.4 * dt) : y
             pose.y += max(0, clearanceY - pose.y) * (1 - smooth(0.55, 1, leg.progress))
-          } else if (!nearGrip && leg.returnTime < 0 && !leg.catchUp) Object.assign(anchor, pose)
+          } else if (!nearGrip && leg.returnTime < 0) {
+            // Once the sole has swivelled, the old anchor lies outside
+            // its permitted turn. Plant the corrected position as soon
+            // as it clears the other leg, even during catch-up.
+            if (leg.catchUp && turn !== yaw) {
+              const lateral = sign * ((x - p.x) * c - (z - p.z) * s)
+              const forward = (x - p.x) * s + (z - p.z) * c
+              if (lateral >= margin - 1e-6 && lateral <= 0.32 && forward >= -0.49 && forward <= 0.52)
+                leg.catchUp = false
+            }
+            if (!leg.catchUp) Object.assign(anchor, pose)
+          }
         }
         // When pivoting away from a grip, avoid instant replanting
         // on a step touched only by the newly rotated shoe. Search
@@ -510,6 +521,14 @@ export function strides(world, legs) {
         kick += 0.1 * turning * lift
         roll *= 1 - 0.62 * turning
         bend *= 1 - 0.62 * turning
+        // A rear shoe can still carry weight after the hips turn away.
+        // Roll onto its ball before an extended leg drags the pelvis down.
+        if (turning > 0.001 && roll <= 0) {
+          const behind = (pose.x - p.x) * s + (pose.z - p.z) * c
+          const heel = 0.68 * turning * smooth(0.18, 0.46, behind) * (1 - lift)
+          roll = min(roll, -heel)
+          bend = max(bend, heel)
+        }
       }
       // Start braking before the climb request. Only redirect the free
       // leg in mid-swing; let the planted heel keep its exact world point.

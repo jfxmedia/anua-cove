@@ -37,6 +37,7 @@ export function climber(joints, limbs) {
       arm,
       forearm,
       axis: orient(new Q(), arm, forearm).invert(),
+      kneeAxis: new V().crossVectors(l.upper, l.lower).normalize(),
       a: l.elbow.position.length(),
       b: l.hand.position.length(),
       fingers,
@@ -86,6 +87,17 @@ export function climber(joints, limbs) {
     pole.applyAxisAngle(delta, turn * relief[i] * ease)
   }
 
+  // Independent shortest rotations can make a tucked knee bend sideways
+  // under the skin. Roll each bone about its own solved direction toward
+  // the common bend axis. The ankle and shoe keep their world targets.
+  const bendAxis = new V()
+  function alignKnee(rest, axis, rotation, amount) {
+    direction.copy(rest).applyQuaternion(rotation)
+    // The signed sine softens large corrections and is continuous at ±π.
+    const error = x.crossVectors(direction, bendAxis).dot(axis)
+    rotation.premultiply(target.setFromAxisAngle(axis, error * amount))
+  }
+
   // The elbow and knee describe a circle perpendicular to the contact
   // direction. Pick the point closest to the bend hint. Never stretch bone
   // lengths or drive a hinge straight through its singularity.
@@ -121,7 +133,8 @@ export function climber(joints, limbs) {
     }
     pole.addScaledVector(delta, -pole.dot(delta)).normalize()
     const across = Math.sqrt(Math.max(0, a * a - along * along))
-    if (!armBasis && !sweep && across > 0 && active.walkBlend && !active.stem && !active.cascade && weight > 0.01)
+    const rockLeg = !armBasis && !sweep && active.walkBlend && !active.stem && !active.cascade
+    if (rockLeg && across > 0 && weight > 0.01)
       guideKnee(active, root.position.x < 0 ? -1 : 1, along, across)
     if (elapsed < 0.1) limitBend(hint)
     hint.copy(pole)
@@ -138,6 +151,18 @@ export function climber(joints, limbs) {
     } else {
       aQ.setFromUnitVectors(u, upper)
       bQ.setFromUnitVectors(v, lower)
+      if (rockLeg) {
+        const rest = bind[root.position.x < 0 ? 0 : 1].kneeAxis
+        // Leave some twist in a deep fold and fade with sin²(flexion)
+        // near extension, where the bend plane becomes ill-defined.
+        bendAxis.crossVectors(upper, lower)
+        const flex = upper.dot(lower) > 0 ? bendAxis.lengthSq() : 1
+        const brace = smooth(active.walkBlend, 2 * active.walkBlend, active.time)
+        const amount = 0.82 * flex * brace * (1 - release)
+        bendAxis.normalize()
+        alignKnee(rest, upper, aQ, amount)
+        alignKnee(rest, lower, bQ, amount)
+      }
     }
     root.quaternion.slerp(target.copy(parent).invert().multiply(aQ), weight)
     hinge.quaternion.slerp(target.copy(aQ).invert().multiply(bQ), weight)
