@@ -538,7 +538,7 @@ swellTest('wading updates only active rows across coast changes, missed draws an
   s.update(1.09, 9.7, { x: -2, z: 2 })
   s.bubbles(0, -26, 0.8)
   s.update(1.1, 9.7, { x: 0, z: 65 })
-  s.update(1.15, 9.7, { x: 42, z: 21 })
+  s.update(1.15, 9.7, { x: 44, z: -18 })
   assert(!s.sectors.cove)
   uploads()
   assert(packed.has(paths))

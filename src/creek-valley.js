@@ -11,7 +11,7 @@ function fade(a, b, x) {
 // seaward face continuous all the way down to the submerged toe. Lengths
 // follow the coastline, independent of the inland bends and their widths.
 function headland(x, z, h) {
-  if (x < 25 || x > 84 || z <= -35 || z >= 44) return h
+  if (x < 25 || x > 84 || z <= -35 || z >= 38) return h
   const shoulder = fade(25, 41, x) * fade(84, 62, x)
   const shore = -22 + 24 * fade(33, 83, x) - 2.2 * cos(.24 * x) + .53 * sin(.57 * x)
   const d = z - shore
@@ -20,7 +20,7 @@ function headland(x, z, h) {
   const swale = .34 * cos(.24 * x + .12 * z) + .19 * sin(.32 * z - .16 * x)
   const point = mix(toe, inland + swale, fade(.1, 12, d)) +
     .057 * sin(.74 * x + .4 * z) + .038 * sin(1.37 * z - .32 * x)
-  return mix(h, max(h, point), shoulder * fade(-35, -23, z) * fade(44, 26, z))
+  return mix(h, max(h, point), shoulder * fade(-35, -23, z) * fade(38, 26, z))
 }
 
 // Reconstruct a broad valley around the line of flow. A straight extrusion
