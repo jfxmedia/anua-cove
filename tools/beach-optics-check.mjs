@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { beachScanGLSL } from '../src/ground-shader.js'
-import { shoalLensGLSL } from '../src/caustics.js'
+import { shoalLensGLSL, solarFluxGLSL } from '../src/caustics.js'
 import { readProfiles } from './gpu-profile.mjs'
 
 // Test the actual patch placement with a reduced mip of both shipped
@@ -34,6 +34,7 @@ async function checkMip(page, size) {
     vec4 groundColor(float layer,BiomeTap tap){return groundMap(layer,tap);}
     ${beachScanGLSL}
     ${shoalLensGLSL}
+    ${solarFluxGLSL}
     vec2 bed(vec2 p){
       float pixel=1./(.59*${size}.);
       float fade=1.-smoothstep(.0016,.0256,pixel*pixel);
@@ -51,8 +52,15 @@ async function checkMip(page, size) {
                          surgeFace(v,g.yx,d,1.),shoalLens(.5*g,g,d,1.).x);
         return;
       }
-      int band=(y-${offset + 1})/32;
-      vec2 p=vec2(x-64,(y-${offset + 1})%32-16)*vec2(.183,.371);
+      if(y==${offset + 1}){
+        vec3 up=vec3(0.,1.,0.),low=vec3(.8,.6,0.);
+        float air=float(x)/127.;
+        samples[at]=vec4(solarFlux(up,up,air,0.,0.),solarFlux(low,up,air,0.,0.),
+                         solarFlux(low,low,air,0.,0.),solarFlux(low*vec3(-1.,1.,1.),low,air,0.,0.));
+        return;
+      }
+      int band=(y-${offset + 2})/32;
+      vec2 p=vec2(x-64,(y-${offset + 2})%32-16)*vec2(.183,.371);
       float pitch=band<2?1./.47:1./(.47*.87);
       vec2 shift=band%2==0?vec2(pitch,0.):vec2(0.,pitch);
       // Also check the two basis vectors of the new triangular grid.
@@ -60,16 +68,21 @@ async function checkMip(page, size) {
       if(band==5)shift=vec2(.5,.8660254)/1.23;
       samples[at]=vec4(bed(p),bed(p+shift));
     }`
-  const rows = await readProfiles(page, shader, offset + 1 + 6 * 32, initial)
+  const rows = await readProfiles(page, shader, offset + 2 + 6 * 32, initial)
   assert.equal(rows[offset][0], 0)
   assert.equal(rows[offset][4 * 32], 1)
   assert(rows[offset][4 * 32 + 3] < -.15)
   for (let i = 0; i < 128; i++) {
     assert.equal(rows[offset][4 * i + 1], 0)
     assert.equal(rows[offset][4 * i + 2], 0)
+    const [flat, tilted, toward, away] = rows[offset + 1].slice(4 * i, 4 * i + 4)
+    assert(Math.abs(flat - (1 - .76 * i / 127)) < .00001)
+    assert(Math.abs(tilted / flat - (1 - .4 ** 5)) < .00001)
+    assert(toward > flat && toward <= 1.651)
+    assert.equal(away, 0)
   }
   let worst = 0
-  for (let start = offset + 1; start < rows.length; start += 32) {
+  for (let start = offset + 2; start < rows.length; start += 32) {
     const data = rows.slice(start, start + 32).flat()
     for (const channel of [0, 1]) {
       let x = 0, y = 0, xx = 0, yy = 0, xy = 0

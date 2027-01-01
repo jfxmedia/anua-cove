@@ -40,6 +40,17 @@ vec2 lensSlope(vec2 p,vec2 slope,float depth,float tm){
 }
 ${shoalLensGLSL}
 `
+export const solarFluxGLSL = `
+float solarFlux(vec3 n,vec3 light,float cover,float churn,float path){
+ // Sources span horizontal area. Project sunlight onto the tilted
+ // facet and allow for glancing rays reflected back into the air.
+ float cosI=max(0.,dot(n,light));
+ float facing=clamp(cosI/max(.12,n.y*max(.20,light.y)),0.,1.65);
+ float graze=1.-min(1.,cosI);
+ facing*=1.-graze*graze*graze*graze*graze;
+ return facing*(1.-.76*max(cover,.79*churn))*(1.-.12*min(1.,path));
+}
+`
 // The offshore bathymetry saturates at +1 m. For the inland strip
 // recover the real bed from its own chart instead of projecting through
 // several metres of imaginary water.
@@ -47,6 +58,7 @@ const vertex =
   shorePagesGLSL +
   projectorWavesGLSL +
   facetsGLSL +
+  solarFluxGLSL +
   `
 uniform vec3 sun;
 uniform float t;
@@ -112,13 +124,7 @@ void main(){
  if(film.z<1.)foam+=shoreRead(shoreMap,p,0.).g*shoreMask(st)*(1.-film.z);
  float broken=max(breakerStrength(wave,column,bed),film.y);
  float cover=max(foam,broken)*(1.-resolved);
- // Sources span horizontal area, not tilted facet area. Project sunlight
- // onto that facet and reject glancing rays reflected back into the air.
- float cosI=max(0.,dot(n,sun));
- float facing=clamp(cosI/max(.12,n.y*max(.20,sun.y)),0.,1.65);
- float graze=1.-min(1.,cosI);
- facing*=1.-graze*graze*graze*graze*graze;
- flux=facing*(1.-.76*max(cover,.79*churn))*(1.-.12*min(1.,path));
+ flux=solarFlux(n,sun,cover,churn,path);
  source=p;
  gl_Position=vec4((hit-causticCenter+vec2(0.,1.))/vec2(16.,20.),0.,1.);
 }`
@@ -148,8 +154,9 @@ float solarFocus(vec3 p,float d,float facing){
  if(amount==0.)return 1.;
  // Broaden the footprint with optical path and viewing distance.
  // Roll off peak brightness across overlapping, unresolved ray folds.
- float spread=mix(-.12,.18,smoothstep(1.5,5.,length(p-cameraPosition)))+.94*smoothstep(.35,2.75,d);
- float lod=clamp(log2(max(1.,length(p-cameraPosition)*.21))+spread,0.,3.5);
+ float range=length(p-cameraPosition);
+ float spread=mix(-.12,.18,smoothstep(1.5,5.,range))+.94*smoothstep(.35,2.75,d);
+ float lod=clamp(log2(max(1.,range*.21))+spread,0.,3.5);
  float radiance=textureLod(causticMap,uv,lod+.32+causticBias).r*6.;
  float excess=max(.0,radiance-1.);
  return mix(1.,max(.24,radiance-.29*excess*excess/(.59+excess)),amount*.83);
