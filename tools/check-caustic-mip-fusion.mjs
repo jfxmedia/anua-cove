@@ -44,7 +44,7 @@ function shader(path, policy) {
     let x=lid.x*4u;
     let i=lid.y*${w}u+x;
     let at=vec2u(group.x*${w}u+x,group.y*${h}u+lid.y);
-    let word=mip${n}[i] | mip${n}[i+1u]<<8u | mip${n}[i+2u]<<16u | mip${n}[i+3u]<<24u;
+    let word=mip${n}[i] | (mip${n}[i+1u]<<8u) | (mip${n}[i+2u]<<16u) | (mip${n}[i+3u]<<24u);
     output[offset(${n}u,base)+at.y*pitch(base.x>>${n}u)+at.x/4u]=word;
   }` : `
   if (lid.x<${w}u && lid.y<${h}u) {
@@ -161,8 +161,11 @@ try {
     for(const variant of variants) {
       if(variant.path==='storage-r8'&&!direct) continue
       try {
-        const pipeline=await device.createComputePipelineAsync({layout:'auto',compute:{
-          module:device.createShaderModule({code:variant.code})}})
+        const module=device.createShaderModule({code:variant.code})
+        const report=await module.getCompilationInfo()
+        const errors=report.messages.filter(m=>m.type==='error')
+        if(errors.length) throw Error(errors.map(m=>m.lineNum+':'+m.linePos+' '+m.message).join('; '))
+        const pipeline=await device.createComputePipelineAsync({layout:'auto',compute:{module}})
         active.push({...variant,pipeline})
       } catch(e) { throw Error(variant.path+' '+variant.policy+' pipeline failed: '+e.message) }
     }
