@@ -63,12 +63,12 @@ vec4 brinkLight(vec3 p,vec3 eye,vec3 shade){
  // The small rounded ribs catch skylight even when their centre
  // points into the canopy. As the sheet turns, their highlights
  // narrow and stretch along the current into the waterfall.
- float ridge=smoothstep(-.10,.27,a.b+.54*a.g+.64*b.r);
- float turn=1.-smoothstep(.035,.27,run);
- float shoulder=1.-smoothstep(.016,.185,abs(dot(n,eye)-.54-.19*b.a));
- float glint=(.035+.32*shoulder+.12*abs(slope.y))*(.09+.91*ridge);
- glint*=(.22+.78*turn)*smoothstep(-.12,.59,ray.y)*(.55+.45*sky);
- float added=(1.-f)*glint;
+ float ridge=smoothstep(-.13,.26,b.b+.48*a.g+.64*b.r);
+ float turn=1.-smoothstep(.06,.30,run);
+ float shoulder=1.-smoothstep(.018,.18,abs(dot(n,eye)-.61-.25*b.a));
+ float skyStreak=(.065+.25*shoulder+.22*abs(slope.y))*(.14+.86*ridge);
+ skyStreak*=(.21+.79*turn)*smoothstep(-.14,.47,ray.y)*(.64+.36*sky);
+ float added=(1.-f)*skyStreak;
  vec3 source=ambient*vec3(2.19,2.23,2.28);
  return vec4((reflected*f+added*source)/(f+added),f+added);
 }

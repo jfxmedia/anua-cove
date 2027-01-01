@@ -362,7 +362,9 @@ void main(){
      if(sheet.w<.21 && load.w<.5){
        float issue=(1.-smoothstep(.025,.21,sheet.w))*(1.-.74*rim);
        cover=mix(cover,1.,issue*smoothstep(.04,.36,mass));
-       cover*=smoothstep(-.004,.006,sheet.w);
+       // The overhanging sheet starts 26 mm behind the brink. Its
+       // depth-tested overlap must already carry light at release.
+       cover*=smoothstep(-.026,-.004,sheet.w);
      }
    }
  }else{
@@ -601,7 +603,7 @@ void main(){
  }
  if(curtain && !jet && load.w<.5 && sheet.w<.21){
    vec4 joint=brinkLight(point,eye,shelter);
-   float k=(1.-smoothstep(.012,.21,sheet.w))*(1.-.68*rim);
+   float k=(1.-smoothstep(.038,.18,sheet.w))*(1.-.68*rim);
    float opacity=mix(alpha,joint.a,k);
    encoded=mix(alpha*encoded,joint.a*storeLight(mist(joint.rgb,point)),k)/max(opacity,.0001);
    alpha=opacity;
