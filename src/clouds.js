@@ -19,7 +19,7 @@ export function cloudField(seed) {
     // Larger humid regions can hold a ceiling even outside the local shower.
     const region = sampleCloudNoise(phase[0] - travel.x / 18500,
       phase[1] - travel.y / 18500, phase[6] - t / 74000, 3)
-    const bank = Math.max(smooth(.756, .864, region), smooth(.55, .82, storm))
+    const bank = Math.max(smooth(.756, .864, region), smooth(.52, .785, storm))
     const threshold = .781 - .064 * moisture - .04 * (region - .5) - .42 * bank
     // Tilt the slice through the large lobes. Crossing a whole tile along
     // either horizontal axis now reaches a different part of its depth.

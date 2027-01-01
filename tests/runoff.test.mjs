@@ -1,8 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFile } from 'node:fs/promises'
+import { Matrix4, Vector3 } from 'three'
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { drainage } from '../tools/rock-drainage.mjs'
 import { rockSpray } from '../src/spray.js'
-import { ContactHistory } from '../src/rock-contact.js'
+import { ContactHistory, StoneProfile } from '../src/rock-contact.js'
+import { prepareRock } from '../src/rock-shape.js'
+import { crownCover } from '../src/crown-cover.js'
+import { land, placements } from '../src/coast.js'
 import { surveyLayerIndex } from '../src/shore-pages.js'
 import { wetAssets } from '../src/wet-assets.js'
 import { outlets } from '../src/rock-outlets.js'
@@ -56,6 +62,58 @@ test('each baked scan supplies distinct outlets with finite paths', () => {
       assert(flow > 0 && flow <= 1 && distance > 0)
     }
   }
+})
+
+test('rain drains from clear high outlets on the creek bank, then leaves the stone damp but still', async () => {
+  const [id, x, z, size, angle, burial, stretch = 1] = placements().rocks.find(
+    ([name, x, z]) => name === 'reef' && x === 4.85 && z > 18,
+  )
+  const bytes = await readFile('public/assets/reef-lo.glb')
+  const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '')
+  const g = scene.children[0].geometry
+  g.computeBoundingBox()
+  const center = g.boundingBox.getCenter(new Vector3())
+  const box = g.boundingBox.getSize(new Vector3())
+  const scale = 1 / Math.max(box.x, box.z)
+  g.translate(-center.x, -g.boundingBox.min.y, -center.z).scale(scale, scale, scale)
+  const scan = prepareRock(g)
+  const pose = new Matrix4().makeRotationY(angle).scale(new Vector3(size, size * stretch, size))
+    .setPosition(x, land(x, z) - size * burial, z)
+  const rocks = new StoneProfile(4, true)
+  rocks.register(outlets[id], pose, .9, land, id, scan)
+  const lips = rocks.outlets.filter(a => a.rainOnly)
+  assert(lips.length > 1 && lips.length <= 8)
+  const inverse = pose.clone().invert()
+  for (const a of lips) {
+    assert(a.catchesRain && a.y > .56 && a.y > land(a.x, a.z))
+    const at = new Vector3(a.x + .026 * a.dx, a.y, a.z + .026 * a.dz).applyMatrix4(inverse)
+    assert(scan.height(at.x, at.z) < at.y - .059 / (size * stretch))
+  }
+  let level = 0
+  const shore = { cells: [], flow: { map: { image: {} } }, rocks, level: () => level }
+  const crowns = crownCover()
+  crowns.stamp(x, z, 12, 8)
+  const open = rockSpray(shore, false)
+  const sheltered = rockSpray(shore, false, crowns.texture)
+  const drops = (spray, start) => {
+    spray.reset()
+    const result = []
+    for (let i = 0; i <= 60; i++) spray.step(start + i / 30, { x, z }, d => result.push(d))
+    return result
+  }
+  assert.equal(drops(open, 275).length, 0)
+  const medium = drops(open, 288)
+  const peak = drops(open, 300)
+  assert(medium.length && peak.length > medium.length)
+  assert(peak.every(d => d.y > .56 && d.vy < 0 && d.r < .0034))
+  assert(drops(sheltered, 300).length < peak.length)
+  assert.deepEqual(drops(open, 300), peak)
+  assert.equal(drops(open, 355).length, 0)
+  level = 8
+  assert.equal(drops(open, 300).length, 0)
+  crowns.texture.dispose()
+  rocks.texture.dispose()
+  g.dispose()
 })
 
 test('spray can feed an exposed outlet while a damp stain alone cannot', () => {

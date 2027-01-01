@@ -49,6 +49,8 @@ test('clear windows use a distinct bed code and strong glints stay reactive', as
   assert.match(sea, /trackWater=specular<\.09\*total && reflectedLight<\.52\*total/)
   assert.match(sea, /trackBed=optical<\.65 && bedLightShare>\.68\*total/)
   assert.match(sea, /trackWater && foam<\.025 && bridge<\.02 && cover<\.02 && sheet>\.98/)
+  assert.match(sea, /bool trackWater=!rainHit && trackFrame/)
+  assert(sea.indexOf('rainHit=dot(rings,rings)') < sea.indexOf('bool trackWater='))
   // Offshore, certified open columns and the full shore path.
   assert.equal(sea.match(/waterByte\(trackBed,/g).length, 3)
 })

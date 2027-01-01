@@ -192,24 +192,38 @@ export class StoneProfile {
     this.texture = new T.DataTexture(this.bytes, this.w, this.h, T.RGFormat)
     this.texture.needsUpdate = true
   }
-  register(paths, matrix, shade, ground, asset) {
+  register(paths, matrix, shade, ground, asset, scan) {
     const v = new T.Vector3(),
       n = new T.Vector3(),
       normal = new T.Matrix3().getNormalMatrix(matrix)
+    const m = matrix.elements
+    const width = Math.hypot(m[0], m[2])
+    const limit = scan ? Math.min(8, Math.ceil(width * 2)) : 0
+    const mouths = []
     for (const [x, y, z, angle, flow, distance] of paths) {
+      if (m[13] >= .55 && mouths.length >= limit) break
       v.set(x, y, z).applyMatrix4(matrix)
-      if (
-        v.y < 0.015 ||
-        v.y > 0.56 ||
+      const rainOnly = v.y > .56 || m[13] >= .55
+      if (!rainOnly && (
+        v.y < .015 ||
         Math.abs(v.x) > -this.left - 0.1 ||
         v.z > this.south + this.h / this.ppm - 0.1 ||
-        v.z < this.south + 0.1 ||
-        v.y < ground(v.x, v.z) + 0.025
-      )
-        continue
-      n.set(Math.cos(angle), 0, Math.sin(angle)).applyNormalMatrix(normal)
-      this.outlets.push({
+        v.z < this.south + 0.1
+      )) continue
+      // The byte-height shore survey stops below the high shoulders.
+      // Pick a few separated, convergent channels in bake order and
+      // check clearance on the upright scan at the actual drop offset.
+      const dx = Math.cos(angle), dz = Math.sin(angle)
+      const catchesRain = mouths.length < limit && flow > .68 &&
+        !mouths.some(a => (a.x - v.x) ** 2 + (a.z - v.z) ** 2 < .18 ** 2) &&
+        scan.height(x + .026 * dx / width, z + .026 * dz / width) < y - .06 / m[5]
+      if (rainOnly && !catchesRain) continue
+      if (v.y < ground(v.x, v.z) + .025) continue
+      n.set(dx, 0, dz).applyNormalMatrix(normal)
+      const lip = {
         asset,
+        rainOnly,
+        catchesRain,
         x: v.x,
         y: v.y,
         z: v.z,
@@ -218,7 +232,9 @@ export class StoneProfile {
         flow,
         shade,
         phase: (2 * Math.PI * distance) / 0.164,
-      })
+      }
+      if (catchesRain) mouths.push(lip)
+      this.outlets.push(lip)
     }
   }
   // Keep distant rock columns in small CPU tiles, independent of the
@@ -338,6 +354,21 @@ export class StoneProfile {
 }
 
 export const saturationGLSL = `
+#if defined(RUNOFF) || defined(LIMESTONE)
+// Direct rain strikes upward faces first. Even a shaded rock receives
+// throughfall. A wall can drain water collected higher on the same scan.
+// Return wetting, mobile supply and the slower loss from sheltered pits.
+vec3 stoneRain(float sky,float up){
+ float caught=.42+.58*sat(sky);
+ float exposed=smoothstep(-.38,.06,up)*caught;
+ float directRain=rainState.x*exposed*(.24+.76*max(0.,up));
+ float retained=rainState.z*exposed;
+ // Match the delayed feed to the falling drops in spray.js.
+ float flow=max(rainState.x,.24*smoothstep(.32,1.,rainState.y))
+           *smoothstep(.04,.42,rainState.z+.28*rainState.x);
+ return vec3(sat(.86*directRain+.67*retained),flow*exposed,retained);
+}
+#endif
 #ifdef RUNOFF
 ${shoreLookupGLSL}
 uniform highp sampler2DArray rockWet;

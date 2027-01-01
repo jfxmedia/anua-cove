@@ -1,5 +1,7 @@
 import { rng, clamp, smooth } from './coast.js'
 import { minRise, surfaceRise } from './rock-contact.js'
+import { showerAt, groundLoad, leafLoad } from './rain-cycle.js'
+import { crownClosure } from './crown-cover.js'
 import { pocketSpacing2 } from './beach-flow.js'
 import { pageIndex, nearbySources } from './shore-pages.js'
 import { fixedTide, seaLevel, tide } from './surf.js'
@@ -7,7 +9,7 @@ import { fixedTide, seaLevel, tide } from './surf.js'
 // Water impacts and gravity-driven drainage share a survey of the rock cut.
 // Trigger only while the wave rises into the face. Shared shore levels
 // determine whether the sampled cell is actually submerged.
-export function rockSpray(swash, compact) {
+export function rockSpray(swash, compact, crowns) {
   const selected = (c) => !swash.pageSize || pageIndex(c.x, c.z) === +(c.i >= swash.pageSize)
   const sites = []
   const { w, cells, flow } = swash
@@ -47,9 +49,10 @@ export function rockSpray(swash, compact) {
     if (edge && edge[1] > y - 0.01) continue
     // The outlet is fixed, not its water source. Cache only the offshore
     // coefficients; the creek can cover a lip beyond the coastal grids.
-    const offshore = fixedTide(x, z)
-    const film = swash.contact?.filmIndex?.(x, y, z) ?? -1
-    ledges.push({ ...lip, load: 0, offshore, film })
+    const offshore = lip.rainOnly ? null : fixedTide(x, z)
+    const film = lip.rainOnly ? -1 : swash.contact?.filmIndex?.(x, y, z) ?? -1
+    const catchment = lip.catchesRain ? 1 - .58 * crownClosure(crowns, x, y, z) : 0
+    ledges.push({ ...lip, load: 0, offshore, film, catchment })
   }
   const nearbySites = nearbySources(sites, 10)
   const nearbyLedges = nearbySources(ledges, 12, (a) => {
@@ -79,17 +82,29 @@ export function rockSpray(swash, compact) {
     const dt = previous < 0 ? 0 : Math.min(0.125, t - previous)
     previous = t
     if (!dt) return
+    // Match stoneRain's film in the material. A brief tail drains from
+    // saturated channels, while moisture in the pits alone cannot drip.
+    const rain = showerAt(t)
+    const draining = Math.max(rain, .24 * smooth(.32, 1, leafLoad(t))) *
+      smooth(.04, .42, groundLoad(t) + .28 * rain)
     for (const a of nearbyLedges(p)) {
+      if (a.rainOnly && !draining && !a.load) continue
       if (Math.abs(a.x - p.x) > 12 || Math.abs(a.z - p.z) > 12) {
         a.load = 0
         continue
       }
       const thickness = swash.level(a.x, a.z, t, a.offshore) - a.y
       if (thickness > 0.001) {
-        a.load = Math.min(1, a.load + dt * 9 * smooth(0, 0.021, thickness))
+        a.load = a.rainOnly ? 0 : Math.min(1, a.load + dt * 9 * smooth(0, 0.021, thickness))
         continue
       }
       a.load *= Math.exp(-dt * (2.85 - 0.94 * a.flow + 0.42 * a.shade))
+      if (a.catchment && draining) {
+        const distance2 = (a.x - p.x) ** 2 + (a.z - p.z) ** 2
+        const feed = .34 * draining * a.catchment * (1 - smooth(9, 36, distance2))
+        a.load = Math.max(a.load, feed)
+      }
+      if (a.rainOnly && a.load < .055) a.load = 0
       // Climbing sheets also wet exposed outlets. Sample only transient
       // film, above the whole contact band, never the permanent stain.
       if (a.film >= 0 && thickness < -0.13) {

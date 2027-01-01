@@ -73,7 +73,8 @@ test('the wet scan and crown paths use one surface lookup and keep shadow cutout
     assert(p.uniforms.some(u => u.name === 'humidity'))
     const shadow = program(m.sunPass)
     assert(shadow.textures.some(t => t.name === 'albedo'))
-    assert(!shadow.textures.some(t => t.name === 'normalTex' || t.name === 'ridgeCover'))
+    assert(!shadow.textures.some(t => t.name === 'normalTex' || t.name === 'leafWater'))
+    assert.equal(shadow.textures.find(t => t.name === 'ridgeCover').visibility, 1)
   }
 })
 

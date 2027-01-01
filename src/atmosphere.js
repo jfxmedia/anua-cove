@@ -6,7 +6,8 @@ import { smooth } from './coast.js'
 import { fixedBias, movingBias } from './shadows.js'
 import { cloudNoise } from './cloud-noise.js'
 import { cloudField, cloudsGLSL, cloudTransmission } from './clouds.js'
-import { showerAt } from './rain-cycle.js'
+import { showerAt, leafLoad, groundLoad, stormCloud } from './rain-cycle.js'
+import { rainRipplesGLSL } from './rain-ripples.js'
 import { forestWeather } from './forest-weather.js'
 import { wrapHour, isNight } from './day.js'
 import { data, shape } from './twilight-data.js'
@@ -34,6 +35,7 @@ export function atmosphere(seed) {
     air: uniform(0),
     humidity: uniform(0),
     forestWeather: uniform(new T.Vector4()),
+    rainState: uniform(new T.Vector4()),
     mistTravel: uniform(new T.Vector2()),
     warm: uniform(0),
     reflected: uniform(false),
@@ -86,12 +88,14 @@ export function atmosphere(seed) {
     const heat = 1 - smooth(0.02, 0.65, Math.max(0, Math.sin(a)))
     u.warm.value = heat * (1 - dark)
     u.humidity.value = forestWeather(time, u.t.value, u.forestWeather.value, u.mistTravel.value)
+    const t = u.t.value
+    const front = stormCloud(t), rain = showerAt(t)
+    u.rainState.value.set(rain, leafLoad(t), groundLoad(t), front)
     // The cloud footprint extends beyond individual bursts of rain.
     // Smooth across the short lull without keeping a per-frame history.
-    const t = u.t.value
-    const storm = (showerAt(t - 9) + showerAt(t) + showerAt(t + 9)) / 3
+    const storm = (showerAt(t - 9) + rain + showerAt(t + 9)) / 3
     clouds.update(t, u.mistTravel.value, u.forestWeather.value.w, storm, observer)
-    const transmission = cloudTransmission(clouds, u.sun.value)
+    const transmission = cloudTransmission(clouds, u.sun.value) * (1 - .22 * front)
     const bank = clouds.edge.w
     const path = 1 / (y + 0.025) - 1
     if (night) {
@@ -119,7 +123,8 @@ export function atmosphere(seed) {
       .multiplyScalar(horizonDay)
       .lerp(twilight.setRGB(0.122, 0.171, 0.26), 1 - smooth(-0.066, 0.086, signed))
       .lerp(twilight.setRGB(0.023, 0.042, 0.074), dark)
-    u.horizon.value.lerp(twilight.copy(u.ambient.value).multiplyScalar(1.52), .78 * bank + .12 * haze)
+    const veil = .74 * bank + .12 * haze + .14 * front
+    u.horizon.value.lerp(twilight.copy(u.ambient.value).multiplyScalar(1.52), veil)
     u.air.value =
       (0.36 + 0.64 * smooth(0, 0.49, solar)) * (0.59 + 0.41 * smooth(0, 0.13, signed)) * skyTint +
       0.027 * (1 - skyTint)
@@ -134,10 +139,11 @@ uniform float t,air,warm,texel,humidity;
 uniform vec3 sun,direct,ambient,horizon;
 uniform mat4 lightVP,fixedVP;
 uniform vec3 solar;
-uniform float darkness;
+uniform vec4 rainState;
 // Leaves take sky fill from canopy probes. Keep the unused sky lookup
 // out of their per-draw block to leave room for the plant finish.
 #ifndef FOLIAGE
+ uniform float darkness;
  uniform vec2 sidereal;
  uniform float twilightSlice;
  uniform highp sampler3D twilightMap;
@@ -171,6 +177,7 @@ float starField(vec3 v){
 }
 #endif
 #ifndef FOLIAGE
+${rainRipplesGLSL}
 ${cloudsGLSL}
 // The sea integrates the solar disc on its shadowed facets. Keep the
 // surrounding sky and aureole in the reflection.
@@ -180,7 +187,7 @@ vec3 skyColor(vec3 v,float sunDisc){
  float d=clamp(dot(solar,v),-1.,1.);
  float facing=max(0.,d);
  float low=exp(-y*3.85);
- float disk=sunDisc*(1.-smoothstep(.00364,.00584,length(solar-v)));
+ float disk=sunDisc*(1.-smoothstep(.00364,.00584,length(solar-v)))*smoothstep(.001,.03,layer.a);
  vec3 day=vec3(.0);
  if(
  #ifdef SEA_DAYLIGHT
@@ -196,6 +203,7 @@ vec3 skyColor(vec3 v,float sunDisc){
  glow+=vec3(1.3,.36,.079)*amber*(.27+2.1*pow(facing,9.));
  vec3 rim=horizon*(.60+.23*facing);
  c=mix(rim,c,smoothstep(-.023,.155,y));
+ c=mix(c,horizon*.84,.37*rainState.w);
  // The beam already includes the integrated optical depth toward the disc.
  day=layer.rgb+layer.a*(c+glow)+direct*(24.*disk);
  if(
@@ -242,21 +250,28 @@ vec3 skyColor(vec3 v,float sunDisc){
 }
 vec3 skyColor(vec3 v){return skyColor(v,1.);}
 #endif
+float rainExtinction(float dist){
+ return rainState.x*(.006+.013*rainState.x)*max(0.,dist-1.);
+}
 vec3 mist(vec3 c,vec3 p){
  float dist=length(p-cameraPosition);
  float density=.00102+.0029*smoothstep(77.,235.,dist)+.0012*warm;
- float fog=1.-exp(-max(.0,dist-5.)*density);
+ // Optical depth grows along the sight line. The short near field
+ // stays clear enough to see individual streaks across a dark leaf.
+ float fog=1.-exp(-max(.0,dist-5.)*density-rainExtinction(dist));
  float humid=smoothstep(22.,100.,dist)*(1.-smoothstep(.0,16.,p.y));
  vec3 tint=mix(horizon*vec3(.59,.74,.83),horizon*.81,warm);
  if(solar.y<.22 && solar.y>-.195){
    float toward=sat(dot((p-cameraPosition)/max(dist,.02),solar));
-   float glow=square(square(toward))*(1.-smoothstep(.0,.22,solar.y))*(1.-darkness);
+   float glow=square(square(toward))*(1.-smoothstep(.0,.22,solar.y))*
+              smoothstep(-.195,.018,solar.y)*(1.-rainState.w);
    tint+=vec3(.34,.082,.02)*glow;
  }
  // A moving shelf of humid air drifts between the offshore ridges.
  float low=smoothstep(17.,69.,dist)*(1.-smoothstep(3.,25.,p.y));
  float bank=texture2D(grit,p.xz*.0043+vec2(.0029,-.0012)*t+p.y*vec2(.002,.008)).r;
  float coastal=low*humidity*(.012+.15*smoothstep(.23,.82,bank));
+ tint=mix(tint,.84*horizon,rainState.w);
  return mix(c,tint,sat(fog+humid*.028+coastal));
 }
 vec4 beach(vec2 p){
