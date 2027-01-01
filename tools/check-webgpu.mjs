@@ -15,6 +15,7 @@ import { checkBeachOptics } from './beach-optics-check.mjs'
 import { checkAdaptiveWater } from './adaptive-water-check.mjs'
 import { checkRain } from './rain-check.mjs'
 import { checkFallsMirror } from './check-falls-mirror.mjs'
+import { checkClouds } from './check-clouds.mjs'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -1152,6 +1153,7 @@ async function verifyIsland() {
   assert.deepEqual(treeActions, { labels: ['Hang', 'Let go', 'Jump'], falling: true })
   assert.deepEqual(errors, [])
   console.log('Palm grab, hang and drop passed without helper banners')
+  await checkClouds(page)
   await checkFallsMirror(page)
   await checkRain(page)
   assert.deepEqual(errors, [])
