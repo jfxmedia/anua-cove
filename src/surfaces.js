@@ -145,6 +145,9 @@ uniform float t;
 #ifndef SUN_PASS
 #ifndef FOLIAGE
 varying float seaLine;
+#ifdef RIVER_WOOD
+attribute vec3 woodWater;
+#endif
 #if defined(TUFA) && !defined(CLIFF)
 varying float creekColumn;
 #endif
@@ -475,7 +478,12 @@ void main(){
   #endif
   #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)||defined(TUFA)
    seaLine=0.;
-   #if defined(TUFA) && !defined(CLIFF)
+   #ifdef RIVER_WOOD
+    // The wood crosses several sections. Follow pressure and the same
+    // shallow-water attenuation of ripples as the moving creek below.
+    seaLine=woodWater.x+woodWater.y*creekScale+
+            rippleAt(pos.xz).z*smoothstep(.004,.067,woodWater.z);
+   #elif defined(TUFA) && !defined(CLIFF)
     // The Spring boulders lie wholly inside the populated upper chart.
     // Even at the toe, no ocean wave or coastal-window lookup is needed.
     vec4 chart=creekCell(pos.xz);
@@ -1374,6 +1382,18 @@ ${groundShader}
      rough=mix(rough,.114,pool);
    }
    spec=mix(spec,.0204,glaze);
+  #elif defined(RIVER_WOOD)
+   // Capillary rise in the grain leaves a damp shoulder above the film.
+   // Keep the wick soft through short ripples and small rapid crests.
+   float depth=seaLine-pos.y;
+   float wick=.024+.058*cavity+.029*(detail-.5);
+   float rim=smoothstep(-.06,.025,depth+wick);
+   float sheet=smoothstep(-.022,.012,depth);
+   base*=mix(vec3(1.),vec3(.45,.47,.42),rim*(1.-wet));
+   wet=max(wet,rim);
+   subsurface=smoothstep(.006,.058,depth);
+   film=(1.-subsurface)*(.19*rim+.81*sheet);
+   rough=mix(rough,mix(.42,.21,sheet),rim);
   #elif defined(STRANDED) || defined(WOOD)
    // The encoded front peaks at .66 m. Leave room for the wick,
    // draining fingers and spray, then skip the tidal work up the tree.

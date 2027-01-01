@@ -2,6 +2,7 @@ import { DataTexture } from 'three'
 import { creekAt, creekGravel } from './jungle-creek.js'
 import { course } from './upper-course.js'
 import { obstacles } from './upper-obstacles.js'
+import { touchesWood } from './upper-rapids.js'
 
 // The pressure grid travels well beyond the falls atlas. Store only each
 // occupied column's narrow Z interval, including a dry sample at both ends.
@@ -44,9 +45,11 @@ function survey() {
       data[a + 1] = max(0, min(255, round(128 + 30 * p.vz)))
       data[a + 2] = max(0, min(254, round(500 * (p.depth - creekGravel(x, z, p)))))
       data[a + 3] = round(128 + 1400 * p.lift)
+      // Ripples encounter only the bark crossing the waterline.
+      if (data[a + 2] && touchesWood(x, p.level, z)) data[a + 2] = 255
     }
   }
-  // Reserve the last depth code for a reflecting boulder. Its hydraulic
+  // Reserve the last depth code for reflecting solids. Its hydraulic
   // footprint is the same one that splits the mean current and spray.
   for (const b of obstacles) {
     const x = (b.x - left) * ppm, z = (b.z - south) * ppm, r = b.r * ppm

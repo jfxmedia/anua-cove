@@ -1,4 +1,5 @@
 import { upperStones } from './upper-stones.js'
+import { deadfall } from './upper-deadfall.js'
 import { creekAt, falls } from './jungle-creek.js'
 import { creekStones } from './creek-banks.js'
 import { pachira } from './pachira.js'
@@ -672,6 +673,7 @@ export function geology(env, rocks) {
   }
   creekStones(env)
   upperStones(env)
+  deadfall(env)
   swash.contact?.survey(swash.rocks)
   const valves = env.add(
     geometry(...shellBed(swash.rocks)),

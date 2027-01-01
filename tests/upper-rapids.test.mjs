@@ -2,19 +2,24 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { columnFraction, course, stationAt, upperAt, upperDischarge } from '../src/upper-course.js'
 import { obstacles } from '../src/upper-obstacles.js'
-import { rapidField, rapids } from '../src/upper-rapids.js'
+import { wood } from '../src/upper-wood.js'
+import { rapidField, rapids, touchesWood } from '../src/upper-rapids.js'
 import { rapidSpray } from '../src/rapid-spray.js'
 
 function section(p, side) {
   return { ...p, side, centerDepth: p.depth, depth: p.depth * columnFraction(side / p.width, p.skew) }
 }
 
-test('the same discharge crosses glides, bends and rock constrictions', () => {
+test('the same discharge crosses glides, bends, rocks and grounded trunks', () => {
   // Use an independent sample spacing through the central and flanking jets.
   const samples = 47
   const points = course.filter((_, i) => i % 15 === 0)
   for (const b of obstacles)
     for (const d of [-1.5, -.6, 0, .6, 1.5]) points.push(stationAt(b.s + d * b.r))
+  for (const b of wood) {
+    const a = upperAt(b.ax, b.az), end = upperAt(b.bx, b.bz)
+    for (let i = 0; i <= 16; i++) points.push(stationAt(a.s + (end.s - a.s) * i / 16))
+  }
   for (const p of points) {
     let discharge = 0
     for (let i = 0; i < samples; i++) {
@@ -24,9 +29,28 @@ test('the same discharge crosses glides, bends and rock constrictions', () => {
       assert.ok(Math.hypot(a.vx, a.vz) < 4.7)
       assert.ok(Math.abs(a.lift) <= .56 * q.depth)
       assert.ok(a.air >= 0 && a.air <= 1 && a.foam >= 0 && a.foam <= 1)
+      assert.ok(Math.abs(a.swirl) <= 1)
+      assert.ok(Math.max(Math.abs(a.vx), Math.abs(a.vz)) < 127 / 30, 'wake chart velocity range')
       if (p.width > .95) assert.equal(a.foam, 0)
     }
     assert.ok(Math.abs(discharge - upperDischarge) < .003, `${discharge} at ${p.s}m`)
+  }
+})
+
+test('gravel slows both margins and the surface turns with each changing bank', () => {
+  const open = rapidField([])
+  for (const s of [50, 54]) {
+    const p = stationAt(s)
+    const widening = stationAt(s - .15).width - stationAt(s + .15).width
+    const center = open(section(p, 0))
+    for (const sign of [-1, 1]) {
+      const edge = open(section(p, sign * p.width * .96))
+      const shear = open(section(p, sign * p.width * .88))
+      assert.ok(Math.hypot(edge.vx, edge.vz) < .2 * Math.hypot(center.vx, center.vz))
+      assert.ok(shear.swirl * sign < -.2)
+      assert.ok((edge.vz * p.tx - edge.vx * p.tz) * sign * widening > 0)
+      assert.equal(open(section(p, sign * p.width * 1.05)).swirl, 0)
+    }
   }
 })
 
@@ -46,12 +70,38 @@ test('a raised stone splits a rapid, lifts the bow and leaves distinct, convergi
   assert.deepEqual(sample(-1.2, 0, buried), unbroken)
   assert.deepEqual(sample(-1.2, 0), nose)
   const wake = sample(1.9, 0)
+  assert.ok(wake.along < 0)
   for (const sign of [-1, 1]) {
     const flank = sample(-.85, sign * .9), trail = sample(1.9, sign * .83)
     assert.ok(flank.cross * sign > .2 && flank.along > nose.along)
     assert.ok(trail.cross * sign < 0 && trail.along > wake.along && trail.foam > wake.foam + .25)
+    assert.ok(trail.swirl * sign > .5)
     assert.deepEqual(sample(5.1, sign * .8), sample(5.1, sign * .8, open))
   }
+})
+
+function wetLog() {
+  const b = wood.find(log => Math.abs(upperAt(log.bx, log.bz).s - 102) < 1)
+  const x = b.ax + .78 * (b.bx - b.ax), z = b.az + .78 * (b.bz - b.az)
+  const p = upperAt(x, z), length = Math.hypot(b.bx - b.ax, b.bz - b.az)
+  const sign = Math.sign((b.bx - b.ax) * p.tz - (b.bz - b.az) * p.tx)
+  return { b, p, x, z, nx: sign * (b.az - b.bz) / length, nz: sign * (b.bx - b.ax) / length }
+}
+
+test('an oblique trunk builds head on the upstream face and restores flow as the gap opens', () => {
+  const { b, p, x, z, nx, nz } = wetLog()
+  const face = upperAt(x + 1.17 * b.r * nx, z + 1.17 * b.r * nz)
+  const raised = h => rapidField([], [{ ...b, ay: b.ay + h, by: b.by + h }])
+  const seated = raised(0), gap = raised(.09), high = raised(.4), open = rapidField([])
+  assert.equal(touchesWood(x, p.level, z), true)
+  assert.equal(touchesWood(x, p.level + .25, z), false)
+  const speed = f => Math.hypot(f.vx, f.vz)
+  assert.ok(speed(seated(p)) < .01 && speed(gap(p)) > .4 && speed(gap(p)) < speed(open(p)))
+  assert.deepEqual(high(p), open(p))
+  const hit = seated(face), clear = open(face)
+  assert.ok(hit.lift > .015 && hit.air > gap(face).air + .25)
+  assert.ok((hit.vx - clear.vx) * nx + (hit.vz - clear.vz) * nz > .2)
+  assert.deepEqual(high(face), clear)
 })
 
 test('spray follows gravity, returns to moving caps and replays independently of draw history', () => {
@@ -79,6 +129,16 @@ test('spray follows gravity, returns to moving caps and replays independently of
   }
   assert.ok(arcs > 3 && caps > 3)
   assert.equal(frame(200).n, 0, 'low discharge')
+  const { x, z } = wetLog()
+  for (const time of [8, 200, 368]) {
+    const { pos, n } = frame(time, { x, z })
+    let near = 0
+    for (let i = 0; i < 3 * n; i += 3) {
+      assert.equal(touchesWood(pos[i], pos[i + 1], pos[i + 2]), false)
+      if (Math.hypot(pos[i] - x, pos[i + 2] - z) < .25) near++
+    }
+    assert.equal(near > 0, time !== 200, 'wet wood spray recovers with runoff')
+  }
   assert.equal(frame(8, { x: -4, z: 2 }).n, 0, 'distant beach')
   const full = frame(12, eye, 13, 10)
   assert.equal(full.n, 13)

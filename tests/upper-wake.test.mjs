@@ -6,10 +6,11 @@ import { land } from '../src/coast.js'
 import { creekAt } from '../src/jungle-creek.js'
 import { course, stationAt } from '../src/upper-course.js'
 import { obstacles } from '../src/upper-obstacles.js'
+import { wood } from '../src/upper-wood.js'
 import { upperWakeChart } from '../src/upper-wake.js'
 import { waveletField } from '../src/wavelets.js'
 
-test('the narrow wake chart matches the bed, pressure head, velocities and boulder masks', () => {
+test('the narrow wake chart matches the bed, pressure head, velocities and solid masks', () => {
   const chart = upperWakeChart()
   const { width, height, data } = chart.image
   assert.equal(width, 256)
@@ -34,6 +35,12 @@ test('the narrow wake chart matches the bed, pressure head, velocities and bould
     return 1
   }
   for (const b of obstacles) assert.equal(sample(b.x, b.z), -1)
+  for (const b of wood) {
+    // Check the wet trunk clear of the boulder that caught its end.
+    const x = b.ax + .75 * (b.bx - b.ax), z = b.az + .75 * (b.bz - b.az)
+    assert.equal(sample(x, z), -1)
+    assert.equal(sample(b.ax, b.az), 0, 'dry root end')
+  }
   let wet = 0
   for (const [i, p] of course.entries()) {
     if (i % 5 || p.x < 18) continue

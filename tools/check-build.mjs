@@ -145,6 +145,9 @@ const upper = litPrograms.filter(p => p.attributes.includes('stream') && p.attri
 assert.equal(upper.length, 2)
 assert.equal(upper.filter(p => p.separateSea).length, 1)
 for (const p of upper) {
+  assert(p.attributes.includes('channel'))
+  for (const fn of ['riverHit', 'riverBeam', 'riverFocus', 'riverLens', 'riverTrace'])
+    assert.match(modules[p.fragment], new RegExp(`^fn ${fn}\\w*\\(`, 'm'))
   for (const name of ['wavelets', 'under', 'depth', 'lightField', 'mirror'])
     assert(p.textures.some(t => t.name === name))
   assert.match(modules[p.vertex], /^fn wakeMotion\w*\(/m)

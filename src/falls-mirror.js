@@ -139,7 +139,9 @@ export function fallsMirror(obstacles, clear) {
     },
     update(camera, observer, time, enabled = true) {
       const eye = camera.position
-      const base = mirrorHeight(observer.x, observer.z)
+      const look = observer.x > 20 && observer.x < 252 && observer.z > 19 && observer.z < 63
+        ? camera.getWorldDirection(dir) : null
+      const base = mirrorHeight(observer.x, observer.z, look)
       if (!enabled || eye.z < 18 || eye.z > 28 || eye.x < 6 || eye.x > 20 || eye.y <= falls.y) {
         const leaving = last !== -Infinity
         if (leaving) this.reset()

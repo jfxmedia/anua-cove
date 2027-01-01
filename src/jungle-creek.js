@@ -98,6 +98,7 @@ export function creekAt(x, z) {
     p.lift = flow.lift
     p.air = flow.air
     p.foam = flow.foam
+    p.swirl = flow.swirl
     return p
   }
   if (z < 14 || z > 30 || x < 1) return null

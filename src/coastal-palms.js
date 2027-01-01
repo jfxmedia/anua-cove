@@ -330,15 +330,34 @@ function frond(g, species, root, scale, age, angle, random, brush) {
   }
 }
 
+// A clump can share a single draw while keeping one contact pivot per frond.
+export function palmFronds(env, species) {
+  const crown = buffer()
+  return {
+    leaf(root, scale, age, bearing, random) {
+      frond(crown, species, root, scale, age, bearing, random, env.brush)
+    },
+    finish(range) {
+      if (!crown.i.length) return
+      const g = geometry(crown.p, crown.i, crown.uv, crown.color)
+      g.setAttribute('hinge', new Float32BufferAttribute(crown.hinge, 4))
+      g.setAttribute('palmFlex', new Float32BufferAttribute(crown.flex, 2))
+      const leaves = env.material('coastal-leaf', ['FOLIAGE', 'DOUBLE', 'LOCAL_COLOR', 'FLEX', 'COAST_PALM'])
+      const canopy = env.add(g, leaves)
+      canopy.name = species.name + ' fronds'
+      canopy.userData.foliageRange = range
+    },
+  }
+}
+
 export function plantCoastalPalms(env) {
-  const { add, material, colliders, brush } = env
-  const leaves = material('coastal-leaf', ['FOLIAGE', 'DOUBLE', 'LOCAL_COLOR', 'FLEX', 'COAST_PALM'])
+  const { add, material, colliders } = env
   const fiber = material('bark', ['BARK', 'DOUBLE', 'LOCAL_COLOR'])
   const cane = material('bark', ['BARK', 'DOUBLE', 'LOCAL_COLOR', 'PALM_CANE'])
   for (const [index, species] of Object.values(coastalPalms).entries()) {
     for (const [site, [x, z, h]] of species.sites.entries()) {
       const seed = 514203 + index * 389 + site * 997, random = rng(seed)
-      const crown = buffer(), wood = buffer(), offset = random() * 2 * PI
+      const crown = palmFronds(env, species), wood = buffer(), offset = random() * 2 * PI
       for (const [i, growth] of species.canes.entries()) {
         const angle = offset + i * goldenAngle, radius = i === 0 ? 0 : .24 + .105 * i
         const X = x + radius * cos(angle), Z = z + radius * sin(angle)
@@ -365,7 +384,7 @@ export function plantCoastalPalms(env) {
             top[1] - age * (1.68 * r + .053),
             top[2] + collar * sin(bearing),
           ]
-          frond(crown, species, root, .71 + .29 * growth, age, bearing, leaf, brush)
+          crown.leaf(root, .71 + .29 * growth, age, bearing, leaf)
         }
       }
       env.stampCrown?.(x, z, land(x, z) + h + .37, species.petiole + .66 * species.blade)
@@ -373,12 +392,7 @@ export function plantCoastalPalms(env) {
       stem.name = species.name + ' stems'
       stem.userData.foliageRange = 52
       stem.userData.waterContact = false
-      const g = geometry(crown.p, crown.i, crown.uv, crown.color)
-      g.setAttribute('hinge', new Float32BufferAttribute(crown.hinge, 4))
-      g.setAttribute('palmFlex', new Float32BufferAttribute(crown.flex, 2))
-      const canopy = add(g, leaves)
-      canopy.name = species.name + ' fronds'
-      canopy.userData.foliageRange = 52
+      crown.finish(52)
     }
   }
 }
