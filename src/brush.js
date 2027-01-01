@@ -20,6 +20,18 @@ attribute float firstBlade;
 #endif
 uniform sampler2D rotations;
 uniform vec2 activeHinges;
+#if defined(SOFT) || defined(EPIPHYTE)
+uniform vec4 spraySlots;
+vec4 sprayBend(float slot){
+ if(slot<spraySlots.x || slot>spraySlots.y)return vec4(0.);
+ int index=int(slot-spraySlots.x);
+ int entry=index/4;
+ vec4 group=texelFetch(rotations,ivec2(entry%${side},int(spraySlots.z)+entry/${side}),0);
+ index=int(group[index%4])-1;
+ if(index<0)return vec4(0.);
+ return texelFetch(rotations,ivec2(index%${side},int(spraySlots.w)+index/${side}),0);
+}
+#endif
 #if defined(BLADE) || defined(STALK) || defined(MUSA)
 uniform vec4 rainSlots;
 // Direct index for consecutive IDs. A sparse group first reads the
@@ -85,6 +97,7 @@ export class BrushField {
       this.ready = true
       this.dirty.clear()
       this.leafRain.dirty = false
+      if (this.spray) this.spray.dirty = false
     }
     const w = 384,
       h = 416
@@ -188,6 +201,7 @@ export class BrushField {
     }
     this.active.clear()
     this.leafRain.reset()
+    this.spray?.reset()
     this.upload()
     this.time = -1
   }
@@ -243,7 +257,7 @@ export class BrushField {
     this.upload()
   }
   upload() {
-    if (!this.dirty.size && !this.leafRain.dirty) return
+    if (!this.dirty.size && !this.leafRain.dirty && !this.spray?.dirty) return
     // Include springs settling after the last contact. A gap inside
     // the range just costs a normal lookup. No active slot can be lost.
     let first = side * side, last = 0
@@ -258,6 +272,7 @@ export class BrushField {
       this.rotations.clearUpdateRanges()
       for (const id of this.dirty) this.rotations.addUpdateRange(id * 4, 4)
       if (this.leafRain.dirty) this.rotations.addUpdateRange(this.leafRain.start, this.leafRain.count)
+      if (this.spray?.dirty) this.rotations.addUpdateRange(this.spray.start, this.spray.count)
     }
     this.rotations.needsUpdate = true
   }

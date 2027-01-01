@@ -181,7 +181,8 @@ test('effects persist independently of the view and only choose integral project
     assert.equal(readEffects(storage, false), choice)
     assert.equal(readResolution(storage), 80)
     assert.equal(preset.caustics % 8, 0)
-    assert.equal(preset.caustics / 2, { full: 640, balanced: 512, economy: 400 }[choice])
+    assert.equal(preset.caustics / 2, { full: 768, balanced: 512, economy: 400 }[choice])
+    assert.equal(preset.mirror, { full: .75, balanced: .5, economy: .34 }[choice])
   }
   for (const bad of ['__proto__', 'constructor', 'toString', '', null]) {
     assert.equal(saveEffects(storage, bad), false)
@@ -241,7 +242,7 @@ test('sunlight follows internal pixels, keeps the reference and never changes on
     [1000, 1000, 896, 704],
     [1920, 1080, balanced.caustics, economy.caustics],
   ]) {
-    for (const [preset, expected] of [[full, 1280], [balanced, b], [economy, e]]) {
+    for (const [preset, expected] of [[full, 1536], [balanced, b], [economy, e]]) {
       assert.equal(projectorWidth(preset, width, height), expected)
       assert.equal(projectorWidth(preset, height, width), expected)
       assert.equal(expected % 8, 0)

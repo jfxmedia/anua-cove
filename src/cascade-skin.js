@@ -127,7 +127,9 @@ export function cascadeSkin() {
     loose++
     if (!showDrop(start, radius)) return
     const { x, y, z, vx, vy, vz } = point
-    bead(x, y, z, -vx, vy, vz, min(.011, .0045 + .18 * radius) * Math.cbrt(fraction), 0, start, froth)
+    // A starved neck sheds fine spray. A fixed minimum here can make
+    // an isolated drop visibly wider than the stream that released it.
+    bead(x, y, z, -vx, vy, vz, min(.008, .48 * radius) * Math.cbrt(fraction), 0, start, froth)
   }
 
   // Follow the three independently launched rim tips. A short, thick
@@ -280,7 +282,7 @@ export function cascadeSkin() {
     const { x, y, z, p, speed, vy } = a
     const { vx, vz, volume } = p
     const start = p.born / rate
-    const r = min(.0105, .005 + .24 * a.radius) * Math.cbrt(fraction)
+    const r = min(.0075, .54 * a.radius) * Math.cbrt(fraction)
     loose++
     if (showDrop(start, volume)) bead(x, y, z, vx, vy, vz, r, 0, start, a.froth)
     if (p.rough > .37 && loose < maxLoose) {

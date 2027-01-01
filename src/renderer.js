@@ -36,6 +36,7 @@ import { rainCurtain } from './rain-curtain.js'
 import { rainShower } from './rain-shower.js'
 import { leafDew } from './dew.js'
 import { BrushField } from './brush.js'
+import { SprayFronds } from './spray-fronds.js'
 import { groundCover } from './understory.js'
 import { batchPalms, plant } from './vegetation.js'
 import { lightField } from './light-field.js'
@@ -113,8 +114,11 @@ export function createView(
   u.mirrorDetail = uniform(waterSettings.reflections)
   u.seaMist = uniform(waterSettings.mist)
   u.foamAmount = uniform(waterSettings.foam)
+  u.creekScale = uniform(1)
   u.events = uniform(Array.from({ length: 7 }, () => new T.Vector4(0, 0, -10, 0)))
   const brush = new BrushField()
+  brush.spray = new SprayFronds(brush)
+  u.spraySlots = uniform(brush.spray.range)
   u.brushMap = uniform(brush.texture)
   u.rotations = uniform(brush.rotations)
   u.activeHinges = uniform(brush.activeHinges)
@@ -253,6 +257,7 @@ export function createView(
     sunlight: u.clearSun,
   }
   const dew = leafDew(world, u, projection.size, brush, garden.tips, deposit, garden.leaves)
+  brush.spray.setup(colliders)
   const lighting = lightField(u, projection, compact)
   const spatialEnabled = handheld && spatial
   const legacy = temporal && !spatialEnabled && !initialSampling && !motionStudy
@@ -420,6 +425,7 @@ export function createView(
       avatar.update(player, time, show)
       grit.update(player, time)
       brush.step(avatar.body, time)
+      brush.spray.step(swash.creek.cascade)
       if (u.particleEffects.value) dew.step(time, hour, player)
     }
     if (pebble) avatar.followGrip(player, stone.position)

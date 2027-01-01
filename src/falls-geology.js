@@ -1,7 +1,8 @@
 import { BufferGeometry, ShapeUtils, Vector2 } from 'three'
 import { geometry } from './geometry.js'
-import { land } from './coast.js'
+import { land, smooth } from './coast.js'
 import { wetTracks } from './cascade.js'
+import { falls } from './jungle-creek.js'
 import { rockShape } from './rock-shape.js'
 import { blocks, crown, ledgeBack, ledgeHeight } from './falls-rock.js'
 
@@ -66,21 +67,45 @@ export function tufaGeometry() {
       }
     }
   }
-  // A short recessed chute seals the spring to the top rocks. Keep the
-  // gravel behind the water, including between two neighbouring blocks.
+  // Two grooves worn into the sill carry the last of the flow. The
+  // intervening saddle emerges in dry weather. The high cheeks return
+  // into the banks on both sides, above the full creek level.
+  const top = falls.y + falls.drop
+  function sill(run, side) {
+    const d = side + run * (.12 * sin(19 * side + 9 * run) - .06)
+    const groove = max(smooth(-.21, -.16, d) * smooth(.083, .03, d),
+      smooth(.226, .265, d) * smooth(.355, .32, d))
+    const cheek = smooth(.385, .41, abs(side) + run * .11 * cos(side * 7 + run * 23))
+    const ridge = sin(31 * d + 6 * run) + .48 * cos(67 * d - 18 * run)
+    const rib = .0037 * ridge + .002 * sin(102 * d + 21 * run)
+    const lip = top - .025 - .044 * groove + rib + cheek * (.068 + .016 * ridge + .009 * sin(7 * d))
+    // Roll the nose away under the free jet. Skew the edge by a
+    // different amount at each rib instead of finishing on a plane.
+    const x = run - .008 * ridge - .006 * cos(12 * side)
+    return lip - (x < 0 ? 12.4 : 1.7) * x * x
+  }
   for (let j = 0; j <= 112; j++) {
-    const z = 20.74 + .0225 * j, back = ledgeBack(z)
+    const side = .0225 * (j - 56), z = falls.z + side, back = ledgeBack(z)
     const first = p.length / 3
     const point = band(z, !j, .73, .08)
     const base = min(1.74, ledgeHeight(0, back, z))
-    const crest = land(15.5, z)
+    const crest = land(falls.x, z)
     point(back, .08, .74)
     for (let i = 0; i <= 20; i++) {
-      const t = i / 20, x = back + (15.5 - back) * t
+      const t = i / 20, x = back + (falls.x - back) * t
       const rib = .029 * sin(25 * z + 2 * t) + .015 * cos(32 * z - 7 * t)
-      point(x, max(land(x, z) + .009, base + (crest - base) * t ** .81 + rib * sin(Math.PI * t)), .42)
+      const chute = max(land(x, z) + .009, base + (crest - base) * t ** .81 + rib * sin(Math.PI * t))
+      const rise = max(0, sill(x - falls.x, side) - chute)
+      point(x, chute + rise * smooth(-.18, -.105, x - falls.x), .42 - .24 * smooth(0, .07, rise))
     }
-    point(15.56, crest - .13, .4)
+    // Close the back below the gravel. Keep the same vertices for
+    // lighting and footing all the way out of the chute.
+    for (let i = 1; i <= 10; i++) {
+      const run = .023 * i, x = falls.x + run
+      const bed = land(x, z), apron = smooth(.095, .23, run)
+      const rock = max(bed + .009, sill(run, side))
+      point(x, rock + (bed - .035 - rock) * apron, .18 + .26 * apron)
+    }
     stride = p.length / 3 - first
   }
   return geometry(p, indices, uv, shade)

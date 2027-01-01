@@ -38,6 +38,7 @@ Build a Caribbean island that can surprise us for believable reasons. This appli
 
 ## Design priorities
 
+- Treat project budgets for visual detail as adjustable across the island. Raise them where a matched comparison shows better fidelity, including shader data, geometry, particles and offscreen resolution. Keep a usable lower-cost path, respect the device's actual binding and allocation limits, and report the tradeoff. Preserve simulation parity and the device performance targets.
 - For every water simulation, rendering or optimization task, check current primary sources before choosing a method and revisit them as findings change the design. Follow the [mobile water research workflow](docs/performance/PLATFORMS.md#mobile-water-research). Compare recent research with established physics, real surf and current Android WebGPU guidance. Cite the sources that informed the decision, explain how they apply to Cove and distinguish experiments from measured device results.
 - Do not make HTML analysis pages or extra review artifacts unless explicitly requested. Summarize findings briefly in chat.
 - Build on the existing island and preserve the western cove composition. Water realism is the main visual priority. Start environmental changes with a specific observation from accessible footage, field references or research. Say when a source was unavailable. Test the result in the existing world.

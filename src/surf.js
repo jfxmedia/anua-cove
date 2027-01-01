@@ -673,9 +673,11 @@ vec3 seaPulse(vec2 p,float tm){
 vec2 surfaceGradient(vec2 p,float tm,float center,float forward){
  const vec2 dx=vec2(${gradientStep},0.);
  vec2 plus=vec2(seaHeight(p+dx,tm),seaHeight(p+dx.yx,tm));
+ plus.x=brinkTap(p,p.x+dx.x,plus.x);
  vec2 slope=(plus-center)/${gradientStep};
  if(forward>=1.)return slope;
  vec2 minus=vec2(seaHeight(p-dx,tm),seaHeight(p-dx.yx,tm));
+ minus.x=brinkTap(p,p.x-dx.x,minus.x);
  vec2 centered=(plus-minus)/${2 * gradientStep};
  return forward>0.?mix(centered,slope,forward):centered;
 }
@@ -734,6 +736,8 @@ vec2 projectorGradient(vec2 p,float tm){
  const vec2 dx=vec2(${gradientStep},0.);
  vec2 plus=vec2(projectorHeight(p+dx,tm),projectorHeight(p+dx.yx,tm));
  vec2 minus=vec2(projectorHeight(p-dx,tm),projectorHeight(p-dx.yx,tm));
+ plus.x=brinkTap(p,p.x+dx.x,plus.x);
+ minus.x=brinkTap(p,p.x-dx.x,minus.x);
  return (plus-minus)/${2 * gradientStep};
 }` + breakerGLSL
 
@@ -797,6 +801,8 @@ vec2 surfaceGradient(vec2 p,float tm,bool interior){
      offset=vec2(-offset.y,offset.x);
    }
  }
+ heights.x=brinkTap(p,p.x+dx.x,heights.x);
+ heights.z=brinkTap(p,p.x-dx.x,heights.z);
  return (heights.xy-heights.zw)/${2 * gradientStep};
 }` + breakerGLSL
 

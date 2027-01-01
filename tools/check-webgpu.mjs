@@ -217,7 +217,7 @@ async function verifyIsland() {
   assert.equal(await page.locator('#effectScale').inputValue(), reference)
   const original = await page.evaluate(() => anua.view.effects)
   assert.equal(await page.evaluate(() => anua.view.phoneEffects), touch)
-  assert.equal(original.caustics, touch ? '640 × 800' : '1280 × 1600')
+  assert.equal(original.caustics, touch ? '640 × 800' : '1536 × 1920')
   if (touch) {
     const apply = (id) => page.evaluate(async (id) => {
       document.getElementById(id).click()
@@ -226,7 +226,7 @@ async function verifyIsland() {
       return ['renderScale', 'effectScale', 'reflections'].map((key) => document.getElementById(key).value)
     }, id)
     assert.deepEqual(await apply('maxGraphics'), ['auto', 'auto', 'adaptive'])
-    assert.equal((await page.evaluate(() => anua.view.effects)).caustics, '1280 × 1600')
+    assert.equal((await page.evaluate(() => anua.view.effects)).caustics, '1536 × 1920')
     assert.equal(await page.evaluate(() => anua.view.phoneEffects), false)
     assert.match(await page.locator('#internal').textContent(), /full · 100%/)
     assert.deepEqual(await apply('smoothGraphics'), ['75', 'balanced', 'adaptive'])

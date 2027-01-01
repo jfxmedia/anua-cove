@@ -442,6 +442,26 @@ void main(){
     }
    #endif
   }
+  #if defined(SOFT) || defined(EPIPHYTE)
+   // A spray impulse bends the free end, including on the shadow pass.
+   // Use the same wet cuticle, dew beads and sky reflection as rainfall.
+   vec4 spray=sprayBend(slot);
+   if(spray.z>0. || spray.x!=0. || spray.y!=0.){
+    #ifdef SOFT
+     vec3 pivot=(instanceMatrix*vec4(hinge.xyz,1.)).xyz;
+    #else
+     vec3 pivot=hinge.xyz;
+    #endif
+    float reach=min(1.,length(restPoint-pivot)*spray.w);
+    float shift=reach*reach*spray.x;
+    pos.y-=shift;
+    #ifndef SUN_PASS
+     caughtRain+=vec2((1.-caughtRain.x)*spray.z*reach,shift);
+     if(trackLeaf && floor(60.*trackFrame.z)<floor(60.*t))
+      offset.y+=shift-reach*reach*spray.y;
+    #endif
+   }
+  #endif
   #ifndef SUN_PASS
    leafDrift=vec3(0.);
    if(trackLeaf)leafDrift=vec3(driftPixels(pos,offset),1.);
@@ -461,6 +481,9 @@ void main(){
     vec4 chart=creekCell(pos.xz);
     seaLine=creekHeight(chart,pos.xz);
     creekColumn=chart.b;
+    // Continue the wet stone under the rolling nose of the free sheet.
+    if(pos.y>2.1 && pos.x<${falls.x} && abs(pos.z-${falls.z}.)<.65)
+      seaLine=mix(seaLine,brinkLevel(pos.x,true),smoothstep(-.16,-.03,pos.x-${falls.x}));
    #else
     if(pos.y<.68)seaLine=seaHeight(pos.xz,t);
     else if(pos.y<6.6 && inCreekChart(pos.xz))seaLine=creekHeight(creekCell(pos.xz),pos.xz);
@@ -556,7 +579,7 @@ uniform vec4 focus;
 uniform vec4 soles;
 #endif
 uniform sampler2D albedo,normalTex,armTex,earth,earthN,strata,strataN;
-#if ${fallsFilm}
+#if ${fallsFilm} || defined(SOFT) || defined(EPIPHYTE)
 uniform vec4 fallSpray[3];
 uniform float foamAmount;
 uniform bool showSurface;
@@ -952,6 +975,17 @@ ${groundShader}
    // moving cuticle follows the gradient of its actual downward travel.
    float rainFilm=caughtRain.x*(.18+.82*upward)*(.60+.4*habit.w);
    dew=max(dew,caughtRain.x*(.24+.76*upward));
+   #if defined(SOFT) || defined(EPIPHYTE)
+    // Unresolved mist leaves a thin film on exposed fronds between
+    // direct hits. Back-facing leaflets stay drier. Only hits bend them.
+    vec3 toPool=pos-fallSpray[2].xyz;
+    bool nearSpray=showSurface && dot(toPool,toPool)<6.25 && fallSpray[2].w>0.;
+    if(nearSpray){
+      float damp=bankMist(pos,geometric,fallSpray[0],fallSpray[1],fallSpray[2]);
+      dew=max(dew,damp*(.35+.48*upward));
+      rainFilm=max(rainFilm,damp*(.19+.37*upward)*habit.w);
+    }
+   #endif
    #if defined(FLEX) && (defined(BLADE) || defined(STALK) || defined(MUSA))
     if(caughtRain.x+rainSlots.w>0.)
    #else
@@ -1600,6 +1634,20 @@ ${groundShader}
     float fresnel=.0204+.9796*square(square(grazing))*grazing;
     vec3 skyReturn=mix(horizon,ambient*1.67,smoothstep(.0,.54,leafRay.y));
     vec3 reflectedLeaf=mix(fill*.22,skyReturn,gap*access*smoothstep(-.12,.16,leafRay.y));
+    #if defined(SOFT) || defined(EPIPHYTE)
+     // A droplet can reflect the white plunge even when the frond
+     // itself is shaded. Its reflection turns with the bending blade.
+     if(nearSpray){
+       float cone=.06+.14*rough;
+       float litFall=max(reflectedFall(pos,leafRay,cone,fallSpray[0],fallSpray[1]),
+                         reflectedFall(pos,leafRay,cone,fallSpray[1],fallSpray[2]));
+       litFall*=sat(foamAmount);
+       reflectedLeaf=mix(reflectedLeaf,ambient*2.17,litFall);
+       float glimmer=smoothstep(.18,.77,leafRay.y)*(.18+.82*gap);
+       fresnel+=min(.54,.42*waterBead+.14*rainFilm)*(1.-fresnel)*max(litFall,glimmer);
+       reflectedLeaf+=ambient*(.62*glimmer+.58*waterBead);
+     }
+    #endif
     col=mix(col,reflectedLeaf,rainFilm*fresnel);
    }
  #elif defined(TRAVELER)

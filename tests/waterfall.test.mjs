@@ -317,6 +317,10 @@ test('both waterfall layouts compile with sky, moving canopy shadows and opaque 
   for (const params of [{}, { foamMap: {} }]) {
     const { material } = waterfall(new Scene(), params, cascadeFlow()).mesh
     const { defines, vertexShader: vert, fragmentShader: frag } = material
+    // The curved inlet overlaps the creek. Bias only projected z for
+    // the creek depth buffer. A foreground rock still uses true depth.
+    assert.match(vert, /gl_Position\.z\+=projectionMatrix\[3\]\[2\]\*bias\/\(w-bias\)/)
+    assert.match(frag, /visible=visible && 1\.\/gl_FragCoord\.w<=fallDepth\(opaqueDepth\)/)
     const { attributes, textures, fragment } = compile({ defines, vert, frag })
     assert(!attributes.includes('uv'))
     // The sky lookup is in a per-fragment branch. The waterfall must
