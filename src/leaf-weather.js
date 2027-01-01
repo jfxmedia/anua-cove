@@ -3,6 +3,7 @@
 // spanning 30 cm needs about three repeats for millimetre-sized droplets.
 export const leafWeather = {
   frond:     [.42, .62, .73, .48, 34, 32],
+  'coastal-leaf': [.51, .77, .78, .52, 4, 5],
   parlor:    [.84, .92, .74, .62,  6,  7],
   pachira:   [.63, .77, .64, .54, 10, 10],
   ramon:     [.72, .78, .58, .57,  8,  8],
@@ -38,7 +39,7 @@ vec4 plantFinish(vec2 uv){
   else if(uv.x>=.5)response=vec4(.94,.85,1.,.26);
  #elif defined(MUSA)
   if(uv.x>=.5)response=vec4(.09,.56,.24,.44);
- #elif defined(FROND)
+ #elif defined(FROND) || defined(COAST_PALM)
   if(uv.x>=.875)response=vec4(.08,.54,.30,.38);
  #elif defined(RIDGE_LEAF)
   if(uv.y<.5){

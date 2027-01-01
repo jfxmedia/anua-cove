@@ -399,7 +399,8 @@ void main(){
      // different phases on free segments beyond the stiffer petiole.
      phase=.17*dot(restPoint-hinge.xyz,vec3(1.6,2.2,-1.4));
      compliance=vec2(.033,.034);
-     lever*=uv.x<.875?1.:.34;
+     // Match both sides of the attachment before adding tip travel.
+     lever*=uv.x<.875?mix(.34,1.,smoothstep(.012,.72,uv.y)):.34;
     #endif
     #ifdef BLADE
      // A strike to one side twists the lamina. Keep the centre line
@@ -1716,6 +1717,7 @@ export function makeSurface(u, textures, id, flags = []) {
       'epiphyte',
       'parlor',
       'frond',
+      'coastal-leaf',
       'pachira',
       'ramon',
       'ridge',
