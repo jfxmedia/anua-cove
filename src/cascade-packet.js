@@ -65,7 +65,8 @@ export function packCascade(t, flow, spray, buffer) {
   // avoid reallocating as the channels grow. Transfer the same buffer back.
   const { channels } = flow.film
   // A pinching sample can supply both a sheet and a partial drop.
-  let size = 13 * rows * strands + 11 * maxLoose + channels.length + 10 * maxBeads + 11 * flow.crowns.length
+  const drips = spray ? flow.drips?.drops.length ?? 0 : 0
+  let size = 13 * rows * strands + 11 * maxLoose + channels.length + 10 * maxBeads + 11 * flow.crowns.length + 9 * drips
   for (const c of channels) size += 14 * c.points.length
   const bytes = size * Float64Array.BYTES_PER_ELEMENT
   if (!buffer || buffer.byteLength < bytes) buffer = new ArrayBuffer(Math.ceil(bytes / 65536) * 65536)
@@ -141,16 +142,25 @@ export function packCascade(t, flow, spray, buffer) {
       crowns++
     }
   }
+  // Send only the render state. Wall contacts and retained water stay
+  // with the solver even while an earlier mesh is being reconstructed.
+  for (let j = 0; j < drips; j++) {
+    const d = flow.drips.drops[j]
+    motion(d)
+    a[i++] = d.radius
+    a[i++] = d.born
+    a[i++] = +d.released
+  }
   // IDs can reference entire scene objects, including collider functions.
   const obstacles = flow.obstacles.map(({ id, ...body }) => body)
   // A mesh worker has no page weather schedule. Send the same inlet
   // strength as the synchronous reconstruction at this solver tick.
   const inlet = flowFraction(flow.tick / rate)
-  return { t, spray, tick: flow.tick, inlet, buffer, samples, channels: channels.length, events, crowns, obstacles }
+  return { t, spray, tick: flow.tick, inlet, buffer, samples, channels: channels.length, events, crowns, drips, obstacles }
 }
 
 export function unpackCascade(packet, previous) {
-  const flow = previous ?? { film: { channels: [] }, events: [], crowns: [] }
+  const flow = previous ?? { film: { channels: [] }, events: [], crowns: [], drips: { drops: [] } }
   const a = new Float64Array(packet.buffer)
   flow.tick = packet.tick
   flow.inlet = packet.inlet
@@ -206,6 +216,15 @@ export function unpackCascade(packet, previous) {
     c.bias = a[i++]
     c.knots = a[i++]
     c.froth = a[i++]
+  }
+  const { drops } = flow.drips
+  drops.length = packet.drips
+  for (let j = 0; j < drops.length; j++) {
+    const d = drops[j] ??= {}
+    motion(d)
+    d.radius = a[i++]
+    d.born = a[i++]
+    d.released = !!a[i++]
   }
   return flow
 }

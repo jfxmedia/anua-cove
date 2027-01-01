@@ -5,6 +5,7 @@ import { maxBeads, maxLoose, showDrop } from './cascade-packet.js'
 import { cascadeSheet, curtainCapacity, sheetVertices, spillVertices } from './cascade-sheet.js'
 import { changedItems } from './dynamic-attributes.js'
 import { cascadeCoating, coatingVertices } from './cascade-coating.js'
+import { maxWallDrops } from './falls-drips.js'
 import { falls } from './jungle-creek.js'
 import { drain } from './cascade-froth.js'
 
@@ -48,7 +49,7 @@ for (let j = 1, n = 0; j <= beadRows; j++) {
 export function cascadeSkin() {
   const geometry = new T.BufferGeometry()
   // Keep the combined draw within 16-bit indices even at full occupancy.
-  const beads = 3 * maxFans + maxBeads + maxLoose
+  const beads = 3 * maxFans + maxBeads + maxLoose + maxWallDrops
   const capacity = Math.ceil((curtainCapacity + coatingVertices + spillVertices) / columns) * columns
     + maxFans * (fanRows + 1) * columns + beads * beadVertices
   function attribute(name, size) {
@@ -150,7 +151,7 @@ export function cascadeSkin() {
   // Resolve the spin basis once per longitude and longitudinal
   // displacement once per ring, retaining doubles until the vertex write.
   const ribs = new Float64Array(columns * 3)
-  function bead(x, y, z, vx, vy, vz, r, life, start, froth = 0) {
+  function bead(x, y, z, vx, vy, vz, r, life, start, froth = 0, wall = false) {
     if (r < .0001) return
     // A swept stone can swallow a detached bead before it expires.
     for (const b of obstacles) if (insideBody(b, x, y, z)) return
@@ -160,11 +161,15 @@ export function cascadeSkin() {
     const ux = h ? vx / h : 1, uz = h ? vz / h : 0
     // Keep the bead's volume as it elongates. Limit deformation so
     // gravity cannot turn an already detached drop into a long rod.
-    const stretch = 1 + .86 * speed / (1.8 + speed)
+    // A pinned trailing edge draws out a sliding bead. Bias its volume
+    // toward the downhill end, with matching normals on the narrow tail.
+    const draw = wall ? min(1, speed / .11) : 0
+    const stretch = wall ? 1 + .74 * draw : 1 + .86 * speed / (1.8 + speed)
+    const taper = .31 * draw
     // A tiny bead has a short optical path even if the parent sheet
     // was strongly aerated. Keep its trapped air, attenuate scattering.
     froth *= min(1, r / .009)
-    r /= Math.cbrt(stretch)
+    r /= Math.cbrt(stretch * (1 + .2 * taper * taper))
     const length = r * stretch
     for (let k = 0; k < columns; k++) {
       const { a, b } = circle[k]
@@ -175,15 +180,16 @@ export function cascadeSkin() {
     for (let i = 0; i < beadIndices.length; i++) indices[n++] = v + beadIndices[i]
     for (let j = 0; j <= beadRows; j++) {
       const { u, w, offset, count } = latitudes[j]
-      const along = u * length / speed, tilt = u * r / (length * speed)
+      const ring = w * (1 + taper * u)
+      const along = u * length / speed, tilt = (u + taper * (u * u - w * w)) * r / (length * speed)
       const px = x + vx * along, py = y + vy * along, pz = z + vz * along
       const nx = vx * tilt, ny = vy * tilt, nz = vz * tilt
       for (let k = 0; k < count; k++) {
         const dx = ribs[3 * k], dy = ribs[3 * k + 1], dz = ribs[3 * k + 2]
         const id = v + offset + k, i = 3 * id, m = 4 * id, b = circle[k].b
-        xyz[i] = px + dx * w * r
-        xyz[i + 1] = py + dy * w * r
-        xyz[i + 2] = pz + dz * w * r
+        xyz[i] = px + dx * ring * r
+        xyz[i + 1] = py + dy * ring * r
+        xyz[i + 2] = pz + dz * ring * r
         normals[i] = nx + dx * w
         normals[i + 1] = ny + dy * w
         normals[i + 2] = nz + dz * w
@@ -192,7 +198,7 @@ export function cascadeSkin() {
         st[m + 2] = z + b * r
         st[m + 3] = start
         loads[i] = 1 - life
-        loads[i + 1] = .44
+        loads[i + 1] = wall ? .14 : .44
         loads[i + 2] = froth
       }
     }
@@ -236,6 +242,14 @@ export function cascadeSkin() {
     v = coat(flow, lag, v, exposure)
     // Pad only after both sparse surfaces for the nine-column fan labels.
     v = Math.ceil(spill(t, v, obstacles) / columns) * columns
+    // Seat the cap partly in the surface. Its far side is cut by the
+    // actual opaque rock depth. The curtain must composite over it.
+    if (spray && flow.drips) for (const d of flow.drips.drops) {
+      const dt = d.released ? lag : 0
+      bead(d.x + d.vx * dt - (d.released ? 0 : .24 * d.radius),
+        d.y + dt * (d.vy - 4.905 * dt), d.z + d.vz * dt, d.vx, d.vy - 9.81 * dt, d.vz,
+        d.radius, 0, d.born, 0, !d.released)
+    }
     // Composite the translucent curtain over the runoff behind it.
     indices.copyWithin(n, curtainStart, curtainEnd)
     n += curtainEnd - curtainStart

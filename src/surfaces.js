@@ -6,6 +6,7 @@ import { waveletGLSL } from './wavelets.js'
 import { shoreLightGLSL } from './shore-light.js'
 import { receiveGLSL } from './caustics.js'
 import { falls } from './jungle-creek.js'
+import { fallsLightGLSL } from './falls-light.js'
 import * as T from 'three'
 import { first, uniform } from './atmosphere.js'
 import { rainBedVertex } from './rain-bed.js'
@@ -462,6 +463,10 @@ uniform vec4 focus;
 uniform vec4 soles;
 #endif
 uniform sampler2D albedo,normalTex,armTex,earth,earthN,strata,strataN;
+#if defined(TUFA) && !defined(CLIFF)
+uniform vec4 fallSpray[3];
+${fallsLightGLSL}
+#endif
 #if defined(STONE) || defined(PEBBLE) || defined(LIMESTONE)
 uniform sampler2D intertidal;
 #endif
@@ -565,9 +570,9 @@ ${groundShader}
    vec2 sideUV=origin+tile.xy*.222;
    vec3 scan=weight.x*finePigment(faceUV).rgb+weight.y*finePigment(topUV).rgb+
              weight.z*finePigment(sideUV).rgb;
-   float relief=dot(weight,vec3(texture2D(normalTex,faceUV).a,
-                                texture2D(normalTex,topUV).a,
-                                texture2D(normalTex,sideUV).a));
+   vec4 faceRock=texture2D(normalTex,faceUV),topRock=texture2D(normalTex,topUV),
+        sideRock=texture2D(normalTex,sideUV);
+   float relief=dot(weight,vec3(faceRock.a,topRock.a,sideRock.a));
    float fissure=sat(.82*cleft+.42*pit+.49*smoothstep(.44,.71,1.-relief));
    // Gravity streaks break up the edge of each surveyed rivulet. Pores
    // and sheltered cracks stay damp beyond the continuous reflecting film.
@@ -596,6 +601,15 @@ ${groundShader}
     float wash=max(track,smoothstep(-.072,.012,depth+.029*rivulet+.017*fissure));
     float coat=smoothstep(.25,1.,wash+.11*pit+.20*rivulet);
     wet=sat(.09+.14*humidity+.23*fissure+.21*path+.36*retained+.56*wash);
+    // Spray persists between hits. Fine grain stays damp farther out
+    // than the connected film that reflects the falling water.
+    float spray=max(wallSpray(pos,geometric,fallSpray[0]),
+                max(wallSpray(pos,geometric,fallSpray[1]),wallSpray(pos,geometric,fallSpray[2])));
+    spray=max(spray,max(wallRunoff(pos,fallSpray[0]),wallRunoff(pos,fallSpray[1])));
+    float soaked=smoothstep(.055,.72,spray*(1.+.29*fissure+.22*fleck));
+    wet=max(wet,.98*soaked);
+    float skin=smoothstep(.16,.74,spray*(1.+.68*rivulet+.34*fissure+.22*(relief-.52)));
+    coat=max(coat,skin);
     // A colony does not grow and disappear with each oscillation. The
     // exposed jet channels and the central impact toe are frequently
     // scoured; weathered pockets and protected side faces retain mats
@@ -636,7 +650,30 @@ ${groundShader}
    // Smooth the substrate's high frequencies where a continuous layer
    // of water catches directional highlights from the canopy openings.
    float ridges=.0062*relief+.0021*grain+.0034*moss+.0006*bed+.0022*trickle;
-   n=normalize(n-surfaceSlope(geometric,ridges)*(1.-.59*coat));
+   #ifdef CLIFF
+    n=normalize(n-surfaceSlope(geometric,ridges)*(1.-.59*coat));
+   #else
+    // The same three relief taps hold the measured tangent normals.
+    // Reserve the finer pore relief for the first few metres. Its
+    // height is submillimetre, independent of the larger rock folds.
+    vec3 mineral=wallGrain(geometric,weight,axis,1.44+.46*block,faceRock.rgb,topRock.rgb,sideRock.rgb);
+    vec3 dx=dFdx(pos),dy=dFdy(pos);
+    float footprint=max(dot(dx,dx),dot(dy,dy));
+    float closeGrain=1.-smoothstep(.000001,.000036,footprint);
+    vec2 micro=vec2(.56*local.x+.82*local.z,local.y-.53*local.x+.13*local.z)*6.31+block;
+    vec2 microUV=origin+.222*abs(2.*fract(.5*micro)-1.);
+    vec2 du=dFdx(micro)*.222,dv=dFdy(micro)*.222;
+    float pores=0.;
+    if(closeGrain>0.)pores=textureGrad(normalTex,microUV,du,dv).a-.54;
+    base*=1.+.38*pores*closeGrain;
+    vec3 reliefSlope=surfaceSlope(geometric,ridges+.00083*pores*closeGrain);
+    vec3 stone=geometric-.74*reliefSlope+(.53+.52*closeGrain)*mineral;
+    // Water bridges the deepest pores but still follows the stone.
+    // Broaden the highlight when a pixel covers many small facets.
+    vec3 glazeN=geometric-.33*reliefSlope+(.19+.26*closeGrain)*mineral;
+    n=normalize(mix(stone,glazeN,film));
+    rough=mix(rough,.152+.098*pit+.11*(1.-closeGrain),skin*film);
+   #endif
   #else
    wet=max(rain.x,sat(.12+.44*humidity+.36*pit-.24*crown));
    film=sat(.46*rain.x+.64*pit*crown*rain.z);
@@ -1416,6 +1453,17 @@ ${groundShader}
    float stoneGap=skyAccess*smoothstep(-.08,.19,refl.y);
    vec3 reflectedColor=fill*.36;
    if(stoneGap>0.)reflectedColor=mix(reflectedColor,skyColor(refl,0.),stoneGap);
+   // Side-facing facets can reflect the bright water beside them
+   // even in canopy shadow. Use a broad return from the nearest
+   // height of the sheet, lit by the same sky and shadowed sun.
+   if(skin>0.){
+     vec4 target=mix(fallSpray[2],fallSpray[1],smoothstep(.50,1.18,pos.y));
+     target=mix(target,fallSpray[0],smoothstep(1.18,1.76,pos.y));
+     vec3 delta=target.xyz-pos;
+     float facing=sat(dot(refl,delta)*inversesqrt(max(.01,dot(delta,delta))));
+     vec3 whitewater=ambient*(.42+.58*openSky)+direct*(.27*sh);
+     reflectedColor=mix(reflectedColor,whitewater,skin*target.w*pow(facing,4.));
+   }
   #else
    float fres=pow(1.-sat(dot(n,v)),4.);
    float fresnel=(.0204+.73*fres)*film*(.47+.53*sh);

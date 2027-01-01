@@ -170,6 +170,9 @@ test('wet stone projects the reef scan, samples the pool and casts shadows in th
     ['DOUBLE', 'LIMESTONE', 'TUFA', 'LOCAL_COLOR'])
   for (const shader of [lit, program(desktop)]) {
     assert.deepEqual(shader.textures.map(t => t.name), bindings)
+    assert(shader.uniforms.some(u => u.name === 'fallSpray' && u.count === 3))
+    assert.match(shader.fragment, /wallGrain_/)
+    assert.match(shader.fragment, /wallSpray_/)
     assert.match(shader.fragment, /waterFresnel_/)
     assert.match(shader.fragment,
       /let (\w+) = stoneGap;\s*if \(\1 > 0f\) \{[^{}]*?(\w+) = 0f;\s*let \w+ = skyColor_\w+\(\(&\w+\), \(&\2\)\)/)
@@ -178,6 +181,8 @@ test('wet stone projects the reef scan, samples the pool and casts shadows in th
     ['LIMESTONE', 'TUFA', 'CLIFF', 'LOCAL_COLOR', 'RANGE_FADE'])
   const coastal = program(cliff)
   assert.doesNotMatch(coastal.fragment, /stoneGap/)
+  assert.doesNotMatch(coastal.fragment, /wallGrain_|wallSpray_/)
+  assert(!coastal.uniforms.some(u => u.name === 'fallSpray'))
   assert(coastal.textures.some(t => t.name === 'waveMap'), 'shore limestone retains its original optics')
   const limits = textureRequirements([lit])
   assert(limits.maxSampledTexturesPerShaderStage <= 16 && limits.maxSamplersPerShaderStage <= 16)
