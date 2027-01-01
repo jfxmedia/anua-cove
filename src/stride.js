@@ -426,16 +426,16 @@ export function strides(world, legs) {
         const turn = angle(pose.heading - p.heading)
         const yaw = clamp(turn, -0.44, 0.44)
         const turnStep = (turning > 0.04 || leg.catchUp || (nearGrip && p.steering && !p.autoGrip && braking > 0.001)) && !reset && !p.airborne
+        const turnLimit = (4.6 + 4.6 * jog) * dt
         // A last-moment change of landing must not teleport the ankle.
         // Finish the adjustment even after the turn signal decays.
         leg.catchUp = false
         if (turnStep) {
           const distance = hypot(pose.x - oldX, pose.z - oldZ)
-          const limit = (4.6 + 4.6 * jog) * dt
-          if (distance > limit) {
+          if (distance > turnLimit) {
             leg.catchUp = true
-            pose.x = mix(oldX, pose.x, limit / distance)
-            pose.z = mix(oldZ, pose.z, limit / distance)
+            pose.x = mix(oldX, pose.x, turnLimit / distance)
+            pose.z = mix(oldZ, pose.z, turnLimit / distance)
           }
         }
         // With a loaded heel, change shoe direction about the ball.
@@ -455,13 +455,12 @@ export function strides(world, legs) {
           let z = p.z - sign * side * s + reach * c
           // The final lateral correction also needs the turn's speed cap.
           // It follows the first cap above and can otherwise undo it.
-          if (turnStep && nearGrip) {
+          if (turnStep) {
             const d = hypot(x - oldX, z - oldZ)
-            const limit = (4.6 + 4.6 * jog) * dt
-            if (d > limit) {
+            if (d > turnLimit) {
               leg.catchUp = true
-              x = mix(oldX, x, limit / d)
-              z = mix(oldZ, z, limit / d)
+              x = mix(oldX, x, turnLimit / d)
+              z = mix(oldZ, z, turnLimit / d)
             }
           }
           const y = pose.y
@@ -482,10 +481,9 @@ export function strides(world, legs) {
           const face = p.heading + yaw
           const dx = pose.x - oldX,
             dz = pose.z - oldZ
-          const limit = (4.6 + 4.6 * jog) * dt
           const phi = atan2(dz, dx)
           for (const q of turnSearch) {
-            seat(pose, height, oldX + cos(phi + q) * limit, oldZ + sin(phi + q) * limit, face)
+            seat(pose, height, oldX + cos(phi + q) * turnLimit, oldZ + sin(phi + q) * turnLimit, face)
             if (pose.y <= oldY + 2.4 * dt) break
           }
           if (pose.y > oldY + 2.4 * dt) {

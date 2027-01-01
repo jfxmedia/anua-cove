@@ -51,11 +51,14 @@ export function climber(joints, limbs) {
   // the frame of the scanned wall. Turning around the thigh-to-ankle
   // axis leaves both the ankle and the length of the chain unchanged.
   const relief = new Float64Array(2)
+  const wallToActor = new Q(), actorToWall = new Q()
+  const wallPoint = new V()
   function kneeGap(r, v, along, across) {
     const y = r.body[1] - 0.92 + origin.y + delta.y * along + v.y * across
     if (y >= r.rise + 0.11) return Infinity
-    const x = r.body[2] + origin.x + delta.x * along + v.x * across
-    const d = r.body[0] - origin.z - delta.z * along - v.z * across
+    wallPoint.copy(origin).addScaledVector(delta, along).addScaledVector(v, across).applyQuaternion(actorToWall)
+    const x = r.body[2] + wallPoint.x
+    const d = r.body[0] - wallPoint.z
     return r.face(y, x) - d
   }
 
@@ -306,8 +309,11 @@ export function climber(joints, limbs) {
     const look = lean * 0.58 + brace * (0.28 - 0.45 * smooth(r.press - 0.15, r.press + 0.32, r.time))
     angle(Neck, look * 0.43, twist * 0.23, 0, w)
     angle(Head, look * 0.57, twist * 0.28, bank * 0.21, w)
+    // The body keeps turning after the route has fixed the holds.
+    wallToActor.setFromAxisAngle(up, r.aim - heading)
+    actorToWall.copy(wallToActor).invert()
     function relative(point) {
-      goal.set(point[2] - lateral, 0.92 + point[1] - y, d - point[0])
+      goal.set(point[2] - lateral, 0.92 + point[1] - y, d - point[0]).applyQuaternion(wallToActor)
     }
     for (let i = 0; i < 2; i++) {
       const limb = limbs[i],
@@ -331,7 +337,7 @@ export function climber(joints, limbs) {
       const out = 0.12 + wall * (0.12 + 0.17 * fold) + swing * fold
       const tuck = lead || !r.tuck ? 0 : r.tuck * smooth(-0.36, 0.12, phase) * smooth(0.9, 0.65, phase)
       pole.x = s * (out - 0.44 * tuck)
-      end.setFromEuler(angles.set(shoe[3], -s * (0.07 + 0.45 * out), -s * 0.055 * wall))
+      end.setFromEuler(angles.set(shoe[3], -s * (0.07 + 0.45 * out), -s * 0.055 * wall)).premultiply(wallToActor)
       const landing = exit < 1 && !r.cascade ? limb : null
       chain(thigh, knee, foot, limb.upper, limb.lower, limb.a, limb.b, w, hints[i], null, false, landing)
       limb.toe.rotation.x *= 1 - w
@@ -366,6 +372,7 @@ export function climber(joints, limbs) {
         guide.set(-s, 0, 0).applyAxisAngle(direction, -grip[6])
         end.slerp(orient(target, direction, guide).multiply(rest.palm), smooth(0.72, 1, grip[5]))
       }
+      end.premultiply(wallToActor)
       chain(arm, elbow, hand, rest.arm, rest.forearm, rest.a, rest.b, reach, hints[i + 2], rest.axis)
       // Follow a fast regrip without snapping the palm through the joint.
       if (elapsed < 0.1) hand.quaternion.copy(wrist.rotateTowards(hand.quaternion, 17 * elapsed))
