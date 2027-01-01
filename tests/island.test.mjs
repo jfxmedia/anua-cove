@@ -218,7 +218,8 @@ test('walk both ways between beaches through the planted scene', async (t) => {
   assert.equal(beach.geometry.attributes.shade.count, beach.geometry.attributes.position.count)
   assert.equal(beach.material.uniforms.armTex.value, loaded.tex['strand-arm'])
   assert(beach.userData.surveyedWater && beach.layers.isEnabled(1) && beach.layers.isEnabled(2))
-  const debris = world.children.filter(m => ['driftwood', 'shell', 'whelk', 'coral'].includes(m.name))
+  const debris = world.children.filter(m =>
+    ['driftwood', 'shell', 'whelk', 'coral', 'pebble-lo'].includes(m.name))
   const casters = debris.filter(m => m.layers.isEnabled(1))
   const shadowIndices = casters.reduce((n, m) => n + m.geometry.index.count *
     (m.userData.sunCasters?.filter(Boolean).length ?? m.count), 0)

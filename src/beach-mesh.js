@@ -52,14 +52,14 @@ export function batchBeachRocks(world, env) {
 }
 
 // Shells, washed-up wood and coral use different surface shaders, but their
-// fixed, opaque silhouettes need only positions. Leave the much larger beds
-// of pebbles instanced. Retain the original per-fragment size cutoff.
+// fixed, opaque silhouettes need only positions. Leave the much denser full
+// pebble mesh instanced. Retain the original per-fragment size cutoff.
 export function batchBeachShadows(world, env) {
   const parts = []
   const matrix = new Matrix4()
   for (const mesh of world.children) {
-    if (!mesh.isInstancedMesh || !mesh.layers.isEnabled(1) ||
-        !['driftwood', 'shell', 'whelk', 'coral'].includes(mesh.name)) continue
+    if (!mesh.isInstancedMesh || !mesh.layers.isEnabled(1)) continue
+    if (!['driftwood', 'shell', 'whelk', 'coral', 'pebble-lo'].includes(mesh.name)) continue
     const casters = mesh.userData.sunCasters
     for (let i = 0; i < mesh.count; i++) {
       if (casters && !casters[i]) continue
