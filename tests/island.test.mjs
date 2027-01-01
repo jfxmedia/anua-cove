@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { assets, geology, scenery } from '../src/geometry.js'
+import { batchBeachRocks, batchBeachShadows, batchCoastCells } from '../src/beach-mesh.js'
 import { plant } from '../src/vegetation.js'
 import { groundCover } from '../src/understory.js'
 import { land, crossing, placements, islandSurvey, forestSurvey } from '../src/coast.js'
@@ -200,6 +201,53 @@ test('walk both ways between beaches through the planted scene', async (t) => {
   brush.reset()
   groundCover(env)
   env.flush()
+  for (const id of ['limpet', 'shelf', 'shelf-lo', 'limpet-lo', 'whelk', 'coral', 'driftwood']) {
+    const mesh = world.getObjectByName(id)
+    assert(mesh?.count > 0, id)
+    const { albedo, normalTex, drainageMap } = mesh.material.uniforms
+    assert.equal(albedo.value, loaded.tex.strand)
+    assert.equal(normalTex.value, loaded.tex['strand-n'])
+    assert.equal(drainageMap.value, loaded.tex['strand-runoff'])
+    assert(mesh.material.defines.RUNOFF)
+  }
+  const stones = world.children.filter(m => ['limpet', 'shelf'].includes(m.material?.name))
+  const indices = stones.reduce((n, m) => n + m.count * m.geometry.index.count, 0)
+  const beach = batchBeachRocks(world, env)
+  assert(stones.every(m => !m.parent))
+  assert.equal(beach.geometry.index.count, indices)
+  assert.equal(beach.geometry.attributes.shade.count, beach.geometry.attributes.position.count)
+  assert.equal(beach.material.uniforms.armTex.value, loaded.tex['strand-arm'])
+  assert(beach.userData.surveyedWater && beach.layers.isEnabled(1) && beach.layers.isEnabled(2))
+  const debris = world.children.filter(m =>
+    ['driftwood', 'shell', 'whelk', 'coral', 'pebble-lo'].includes(m.name))
+  const casters = debris.filter(m => m.layers.isEnabled(1))
+  const shadowIndices = casters.reduce((n, m) => n + m.geometry.index.count *
+    (m.userData.sunCasters?.filter(Boolean).length ?? m.count), 0)
+  const shadow = batchBeachShadows(world, env)
+  assert.equal(shadow.geometry.index.count, shadowIndices)
+  assert.equal(shadow.layers.mask, 2)
+  assert(debris.every(m => !m.layers.isEnabled(1) && m.layers.isEnabled(0)))
+  const cells = new Map()
+  for (const name of ['Stranded wood', 'Exposed roots', 'Petioles'])
+    cells.set(name, world.children.filter(m => m.name === name))
+  batchCoastCells(world, env)
+  for (const [name, sources] of cells) {
+    assert(sources.length > 1)
+    const visible = world.children.filter(m => m.name === name && m.visible)
+    assert.equal(visible.length, 1)
+    const [batch] = visible
+    assert.equal(batch.userData.waterContact, false)
+    assert(batch.layers.isEnabled(1) && !batch.layers.isEnabled(2))
+    assert.equal(batch.geometry.index.count, sources.reduce((n, m) => n + m.geometry.index.count, 0))
+    if (name === 'Petioles') {
+      let i = 0
+      for (const m of sources) {
+        const hinges = m.geometry.attributes.hinge.array
+        assert.deepEqual(batch.geometry.attributes.hinge.array.subarray(i, i + hinges.length), hinges)
+        i += hinges.length
+      }
+    } else assert(sources.every(m => m.parent === world && !m.visible && !m.layers.mask))
+  }
   indexObstacles(colliders)
   // Each connected frond stays rigid under contact, including paired
   // calathea stalks and blades, even in the reduced geometry batches.

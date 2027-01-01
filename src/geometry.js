@@ -4,6 +4,7 @@ import { creekAt, falls } from './jungle-creek.js'
 import { creekStones } from './creek-banks.js'
 import { pachira } from './pachira.js'
 import { fronds } from './fronds.js'
+import { beachMesh } from './beach-mesh.js'
 import { wetAssets } from './wet-assets.js'
 import { rockSites } from './rock-sheets.js'
 import { registerRockTop } from './rock-top-foam.js'
@@ -65,7 +66,7 @@ export async function assets(progress, compressed) {
     'epiphyte-n',
     'roots-arm',
     ...Object.entries(wetAssets).flatMap(([id, a]) => [
-      id + '-runoff',
+      (a.material || id) + '-runoff',
       ...(a.arm ? [(a.material || id) + '-arm'] : []),
       ...(a.normal ? [(a.material || id) + '-n'] : []),
     ]),
@@ -146,6 +147,7 @@ export async function assets(progress, compressed) {
         'tor',
         'granite',
         'shard',
+        'strand',
         'roots',
         'blade',
         'strata',
@@ -184,9 +186,9 @@ export async function assets(progress, compressed) {
     ...models.flatMap((id) => (wetAssets[id] && !wetAssets[id].low ? [id] : [id, id + '-lo'])),
   ])
     jobs.push(async () => {
-      const gltf = await loader.loadAsync(url((wetAssets[id]?.model || id) + '.glb'))
-      const g = gltf.scene.children[0].geometry
       const wet = wetAssets[id.replace(/-lo$/, '')]
+      const g = wet?.beach ? beachMesh(id)
+        : (await loader.loadAsync(url((wetAssets[id]?.model || id) + '.glb'))).scene.children[0].geometry
       if (wet) {
         g.computeBoundingBox()
         const box = g.boundingBox,
@@ -260,7 +262,10 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
     return o
   }
   function batch(id, m, x, y, z, sx, sy, sz, a, color, cast = true, reflect = true, rz = 0) {
-    const key = [id, cast, reflect].join('/')
+    // Sand fragments share a colour draw across sizes. Only the larger
+    // pieces enter the fixed shadow map, selected per instance below.
+    const mixed = m.defines.STRANDED && m.defines.RUNOFF
+    const key = [id, mixed ? 'strand' : cast, reflect].join('/')
     if (!batches.has(key)) batches.set(key, { id, m, cast, reflect, items: [] })
     v.position.set(x, y, z)
     v.scale.set(sx, sy, sz)
@@ -282,7 +287,9 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
         swash.rocks.register(outlets[keyId], v.matrix, color[0], land, keyId, scan)
       }
     }
-    batches.get(key).items.push([v.matrix.clone(), color])
+    const group = batches.get(key)
+    group.cast ||= cast
+    group.items.push([v.matrix.clone(), color, cast])
   }
   function flush(range, interactive = true) {
     for (const { id, m, cast, reflect, items } of batches.values()) {
@@ -296,6 +303,8 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
         mesh.setColorAt(i, shade.setRGB(...col))
       })
       mesh.name = id
+      if (cast && m.defines.STRANDED && items.some(item => !item[2]))
+        mesh.userData.sunCasters = Uint8Array.from(items, item => item[2])
       if (m.defines.RUNOFF) mesh.userData.surveyedWater = true
       if (range) mesh.userData.foliageRange = range
       if (geo.userData.distant) Object.assign(mesh.userData, geo.userData.distant)
@@ -614,16 +623,20 @@ export function geology(env, rocks) {
       z = ring ? k[2] + (rand() - 0.5) * (k[3] + 2.3) : shore(x) + rand() * 10 - 4
     const shell = i % 18 === 1,
       sz = shell ? 0.065 + rand() * 0.1 : 0.032 + rand() ** 3 * (ring ? 0.43 : 0.17)
-    const id = shell ? 'shell' : 'pebble'
+    // Reserve coarse coral for rock pockets near the wash. Use the existing
+    // grain sites and random stream so vegetation and the creek keep their seed.
+    const bed = land(x, z)
     const tone = 0.57 + rand() * 1.27
+    const coral = !shell && ring && sz > .087 && sz < .174 && bed > -.04 && bed < .25 && tone > 1
+    const id = shell ? (tone > 1.13 ? 'whelk' : 'shell') : coral ? 'coral' : 'pebble'
     batch(
-      shell ? id : id + (sz < 0.19 ? '-lo' : ''),
+      id === 'pebble' && sz < .19 ? 'pebble-lo' : id,
       material(id, ['DOUBLE', 'STRANDED']),
       x,
-      land(x, z) - sz * (shell ? 0.053 : 0.075),
+      bed - sz * (shell ? 0.053 : 0.075),
       z,
       sz,
-      sz * (shell ? 1 : 1.46),
+      sz * (id === 'pebble' ? 1.46 : 1),
       sz,
       rand() * 6.28,
       [tone, tone, tone],

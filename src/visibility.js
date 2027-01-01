@@ -285,6 +285,7 @@ function instances(mesh, batches, blockers, track) {
       return
     }
     const bounds = boxes
+    const casters = layer === 1 && mesh.userData.sunCasters
     const sides = stone && layer === 0 && mesh.matrixWorld.equals(identity) && frustum.planes
     let count = 0,
       first = bounds.length,
@@ -331,6 +332,7 @@ function instances(mesh, batches, blockers, track) {
           }
         }
       }
+      if (casters && !casters[j]) continue
       if ((layer === 2 && box.max.y < -0.046) || !frustum.intersectsBox(box)) continue
       if (sides && outsideStone(sides, box, transforms, j * 16, geo)) continue
       if (sides && box.core && mesh.material.visible && mesh.material.depthTest && mesh.material.depthWrite)
@@ -1007,7 +1009,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     let reach = Infinity
     const id = mesh.material.name
     if (flags.GRASS || flags.BLOOM || id === 'chip') reach = 20
-    else if (flags.ROOTS || flags.MOSS || id === 'pebble' || id === 'shell') reach = 24
+    else if (flags.ROOTS || flags.MOSS || id === 'pebble' || id === 'shell' || id === 'whelk' || id === 'coral') reach = 24
     else if (flags.MUSA) reach = 42
     else if (flags.FLEX || flags.SOFT) reach = 30
     reach = mesh.userData.foliageRange ?? (flags.TREE_ORIGIN ? westernReach : reach)

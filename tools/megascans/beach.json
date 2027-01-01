@@ -1,0 +1,44 @@
+{
+  "barnacles": {
+    "uid": "4873ce8f-846b-4411-974d-d72073a6427d",
+    "title": "Barnacles",
+    "zip": "barnacles_teljdhes_2k.zip",
+    "sha256": "9282a417714e5249b572bc732eb02be1fcfa73f0d50d5cd03ecfc14a3c708f62"
+  },
+  "cracks": {
+    "uid": "fcdf1395-b58d-4097-874b-38cf54e0e6a6",
+    "title": "Cracked Beach Rock",
+    "zip": "cracked_beach_rock_udejbf1ya_2k.zip",
+    "sha256": "995e0a4be631d4f0b7daf1fc69f8c929b23d468c85b779ad42eef649fcf72a09"
+  },
+  "boulder": {
+    "uid": "d21bf963-10e7-4784-b634-f8a3d57728a3",
+    "title": "Beach Boulder",
+    "zip": "beach_boulder_wdkibav_gltf_mid.zip",
+    "sha256": "11d1135660148c3dec6f8701eb94969cb487b9c8bef7fd2a662a19f534335731"
+  },
+  "rock": {
+    "uid": "3ad3a5df-bffb-4170-9e7a-fd498b8193e7",
+    "title": "Beach Rock",
+    "zip": "beach_rock_ukmiagbba_gltf_mid.zip",
+    "sha256": "cc1fbffdad93b136c717d5e37c1f0cffd8edd4e4d267b3a7f4b657a4bb7ad10a"
+  },
+  "wood": {
+    "uid": "9d4e87d9-11ab-409a-a2bc-1825ee2b2087",
+    "title": "Coast African Debris Driftwood S 02",
+    "zip": "coast_african_debris_driftwood_s_02_xlnnden_gltf_mid.zip",
+    "sha256": "cbb07080e3c9987d86e4cd19db93dcd4a1c4b2038b21505a683a1796d82f5d76"
+  },
+  "shell": {
+    "uid": "0bc787e1-f923-444c-bae8-13b50bf1576f",
+    "title": "Coast African Seashell Set 01",
+    "zip": "coast_african_seashell_set_01_yluiajq_gltf_mid.zip",
+    "sha256": "dde72559f18e07ce0110fcb86f96e9efc67a2238ea3a86cd1dc7062602215ce9"
+  },
+  "coral": {
+    "uid": "51987811-fc98-44da-87f7-548e1c7305e0",
+    "title": "Coral Stone",
+    "zip": "coral_stone_wfbmej3r_gltf_mid.zip",
+    "sha256": "91c3bfd1c3d2c60f3ecf4b751484ba00ab43106b2c7542906a5305177ad653fd"
+  }
+}

@@ -1,5 +1,6 @@
-// Original, tileable 0.64 m relief. R is eroded grain, G is shell height,
-// B is the shell and occlusion mask (128 is uncolonised). No source photos.
+// Tileable 0.64 m relief. R is eroded grain, G is shell height,
+// B is the shell and occlusion mask (128 is uncolonised).
+import { source } from './megascans/beach-source.mjs'
 import sharp from 'sharp'
 import { rng, clamp, smooth } from '../src/coast.js'
 import { fileURLToPath } from 'node:url'
@@ -32,48 +33,30 @@ for (let y = 0, k = 0; y < n; y++)
     bytes[k] = Math.round(255 * clamp(h - 0.26 * pits - 0.18 * (1 - smooth(0, 0.057, ridge))))
     bytes[k + 2] = 128
   }
-// Irregular crowded cones, fluted plates, a weathered rim and the
-// dark opening between opercular plates. Keep the highest overlapping lip.
-const wrap = (i) => (i + n) % n
-for (let k = 0; k < 37; k++) {
-  const cx = n * random(),
-    cy = n * random(),
-    spread = 18 + 54 * random()
-  const count = 6 + Math.floor(0.45 * spread * random())
-  for (let j = 0; j < count; j++) {
-    const angle = random() * Math.PI * 2,
-      d = spread * Math.sqrt(random())
-    const x = cx + d * Math.cos(angle),
-      y = cy + d * Math.sin(angle)
-    const r = 3.4 + random() ** 1.6 * 8.2,
-      pad = 1.35 * r
-    const phase = random() * 6.28,
-      a = Math.sin(phase),
-      b = Math.cos(phase)
-    const flutes = 9 + Math.floor(8 * random())
-    const value = 0.66 + 0.34 * random()
-    for (let i = Math.floor(y - pad); i < y + pad; i++)
-      for (let h = Math.floor(x - pad); h < x + pad; h++) {
-        const u = ((h - x) * b + (i - y) * a) / r,
-          v = ((i - y) * b - (h - x) * a) / r
-        const theta = Math.atan2(v, u)
-        const ribs = Math.cos(theta * flutes + phase)
-        const radius = Math.hypot(u, 1.09 * v) + 0.035 * ribs + 0.08 * Math.sin(5 * theta + phase)
-        if (radius >= 1.22) continue
-        const at = 3 * (wrap(h) + n * wrap(i))
-        const opening = 1 - smooth(0.16, 0.39, Math.abs(u) + 1.72 * Math.abs(v))
-        const cone = smooth(0, 0.79, 1.14 - radius)
-        const height = Math.round(
-          255 * clamp(cone * (0.84 + 0.09 * ribs + 0.1 * random()) - 0.59 * opening),
-        )
-        if (height < bytes[at + 1]) continue
-        const edge = smooth(0.81, 1.18, radius)
-        const plate = value * (0.67 + 0.33 * cone + 0.11 * ribs)
-        const light = plate * (1 - edge) - 1.42 * opening - 0.57 * edge
-        bytes[at + 1] = height
-        bytes[at + 2] = Math.round(255 * clamp(0.5 + 0.5 * light))
-      }
-  }
+// Isolate the colonies from their backing rock. Use displacement for the
+// raised lips and AO to shade the operculum. Bare areas stay neutral.
+const reef = source('barnacles'), stone = source('cracks')
+const plate = (read, name) => sharp(read('_' + name + '.jpg')).resize(n).extractChannel(0).raw().toBuffer()
+const mask = await plate(reef, 'Opacity')
+const height = await plate(reef, 'Displacement')
+const relief = await plate(reef, 'Bump')
+const shadow = await plate(reef, 'AO')
+const color = await plate(reef, 'BaseColor')
+const cracks = await plate(stone, 'Displacement')
+const chips = await plate(stone, 'Bump')
+const pits = await plate(stone, 'AO')
+// Six bits per scalar limit download size while keeping neutral 128 exact.
+const byte = value => 4 * Math.round(clamp(value, 0, 252) / 4)
+for (let i = 0; i < n * n; i++) {
+  const k = i * 3
+  // Keep the old reference level and fine pores under the scanned fractures.
+  const mineral = 117 + .82 * (cracks[i] - 116) + 2.7 * (chips[i] - 128) + .46 * (pits[i] - 252)
+  bytes[k] = byte(.48 * bytes[k] + .52 * mineral)
+  const coverage = smooth(.08, .90, mask[i] / 255)
+  const lip = 53 + 2.1 * (height[i] - 79) + 2.8 * (relief[i] - 128)
+  const light = 41 + 2 * (color[i] - 103) + 1.45 * (shadow[i] - 215) + .62 * (height[i] - 79)
+  bytes[k + 1] = byte(coverage * clamp(lip, 0, 255))
+  bytes[k + 2] = byte(128 + coverage * light)
 }
 await sharp(bytes, { raw: { width: n, height: n, channels: 3 } })
   .webp({ lossless: true, effort: 6 })

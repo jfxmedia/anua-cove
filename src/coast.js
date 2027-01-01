@@ -13,7 +13,7 @@ export const cove = {
   rocks: [
     ['tor', 2.15, -0.1, 3.66, -1.16, 0.176, 0.896],
     ['shard', 3.85, 0.28, 1.45, 0.8, 0.1],
-    ['granite', 3.45, -1.4, 1.78, -1.5, 0.13],
+    ['limpet', 3.45, -1.4, 1.78, -1.5, 0.19],
     ['reef', 4.3, 0.03, 0.65, 0.45, 0.15],
     ['shard', 1.94, 1.66, 0.53, 0.7, 0.12],
     ['granite', -6.35, -1.73, 2.73, 1.16, 0.11],
@@ -30,7 +30,7 @@ export const cove = {
     ['shard', 2.63, 12.6, 2.5, 0.82, 0.14],
     ['reef', -2.17, 16.8, 2.75, -0.44, 0.19],
     ['granite', 1.25, 18.3, 2.25, 1.2, 0.12],
-    ['reef', 9, -5.05, 3.3, 1.5, 0.08],
+    ['shelf', 9, -5.05, 3.3, 1.5, 0.08],
     ['shard', 7.3, -5.25, 2.76, 0.81, 0.11],
     ['granite', 9.65, -4.3, 3.05, -0.7, 0.08],
     ['shard', 7.4, -4.6, 1.4, 1.2, 0.08],
@@ -404,6 +404,14 @@ function nativeBed(x, z) {
   h += 8 * bell((x + 32) / 8, (z + 17) / 11) + 6 * bell((x - 29) / 7, (z + 11) / 10)
   return h - 0.041 * max(0, abs(x) - 34) ** 2 + Math.min(0, z + 18) * 0.48
 }
+// Low, wave-worn faces alternate with the higher, broken headland blocks.
+// Preserve tall silhouettes above the splash zone and avoid scaling the
+// small limpet colonies to the size of the largest outcrops.
+export function beachStone(original, bed, span) {
+  if (bed < -.56 || bed > .31 || span > 4.6) return original
+  return span < 2.45 ? 'limpet' : 'shelf'
+}
+
 export function placements() {
   const random = rng(165),
     rocks = cove.rocks.map((v) => v.slice()),
@@ -414,13 +422,15 @@ export function placements() {
     const side = i % 2 ? 1 : -1,
       x = side * (15 + random() * 20),
       z = shore(x) - 2 + random() * 8
+    const span = 1.1 + random() * 6.7
+    const id = beachStone(['granite', 'reef', 'shard'][i % 3], land(x, z), span)
     rocks.push([
-      ['granite', 'reef', 'shard'][i % 3],
+      id,
       x,
       z,
-      1.1 + random() * 6.7,
+      span,
       random() * 6,
-      0.18 + random() * 0.09,
+      (id === 'shelf' ? .075 : .18) + random() * .09,
       1 + random() * 0.46,
     ])
   }
@@ -461,13 +471,15 @@ export function placements() {
       while (z < 0 && survey(x, z) < 0) z += 0.12
       z += random() * 3.7 - 1.27
       const span = 2.1 + random() ** 1.6 * 5.2
+      const original = ['granite', 'tor', 'reef', 'shard'][i % 4]
+      const id = original === 'tor' || original === 'reef' ? beachStone(original, land(x, z), span) : original
       rocks.push([
-        ['granite', 'tor', 'reef', 'shard'][i % 4],
+        id,
         x,
         z,
         span,
         random() * 6.28,
-        0.19 + random() * 0.1,
+        (id === 'shelf' ? .075 : .19) + random() * .1,
         0.86 + random() * 0.77,
       ])
       if (i % 5 === 0)
@@ -499,8 +511,8 @@ export function placements() {
     ['reef', 4.26, 8.39, 0.46, 0.71, 0.21],
     ['shard', 9.19, 3.63, 0.45, -0.65, 0.2],
     ['reef', 5.06, -0.35, 0.42, -0.55, 0.2],
-    ['driftwood', 6.81, 5.17, 0.91, 1.21, 0.13, 1],
-    ['driftwood', 5.42, 1.0, 0.71, 3.97935, 0.082, 1],
+    ['driftwood', 6.81, 5.17, 0.91, 1.21, 0.025, 1],
+    ['driftwood', 5.42, 1.0, 0.71, 3.97935, 0.022, 1],
   )
   palms.push(
     [4.05, 15.6, 6.73, 1.46, -2.08, 3.62],
