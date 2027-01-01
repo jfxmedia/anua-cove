@@ -55,7 +55,7 @@ function setup(hz, ...rocks) {
   function tick(forward = 0, fast = false) {
     t += 1 / hz
     p.move({ forward, side: 0, fast }, 1 / hz, t)
-    rig.update(p, t, true)
+    rig.update(p, t, p.third)
     follow.update(p, t)
   }
   function until(done, forward = 0) {
@@ -63,7 +63,7 @@ function setup(hz, ...rocks) {
     while (!done() && t < limit) tick(forward)
     assert(done(), 'movement timed out')
   }
-  return { p, steps, point, tick, until, camera, u }
+  return { p, steps, point, tick, until, camera, u, actor: rig.actor }
 }
 
 test('jump at a rock selects a step, mantle or sustained climb and finishes with both feet planted', () => {
@@ -426,13 +426,13 @@ async function graniteApproach(hz, yaw, rockX, distance = 1.6) {
   g.translate(-center.x, -g.boundingBox.min.y, -center.z).scale(scale, scale, scale)
   const shape = rockShape(g, x, land(x, z) - burial * size, z, size, a, ys)
   const rx = box.x * scale * size * 0.483, rz = box.z * scale * size * 0.483
-  const { p, point, tick, until } = setup(hz, { x, z, a, rx, rz, shape, top: shape.bounds.max.y, kind: 'rock' })
+  const { p, point, tick, until, actor } = setup(hz, { x, z, a, rx, rz, shape, top: shape.bounds.max.y, kind: 'rock' })
   const approach = Math.max(rx, rz) + distance
   p.x = x + Math.sin(yaw) * approach
   p.z = z + Math.cos(yaw) * approach
   p.y = land(p.x, p.z) + 1.62
   p.heading = p.yaw = yaw
-  return { p, point, tick, until, shape }
+  return { p, point, tick, until, shape, actor }
 }
 
 async function easternGranite(hz, yaw) {
@@ -442,6 +442,81 @@ async function easternGranite(hz, yaw) {
   assert.equal(r.kind, 'mantle')
   return { ...approach, r }
 }
+
+test('a missing granite foothold gives the lead knee time to fold and withdraw', async () => {
+  for (const hz of [30, 60, 144]) {
+    for (const retreat of [false, true]) {
+      const { p, point, tick, until, r, shape } = await easternGranite(hz, Math.PI)
+      const side = r.side > 0 ? 'R' : 'L'
+      until(() => r.time >= 0.21, 1)
+      assert(Math.abs(point('Foot' + side).y - r.base - 0.073) < 0.002)
+      until(() => r.time > r.press - 0.19, 1)
+      const palms = ['HandL', 'HandR'].map(point)
+      let knee = point('Knee' + side)
+      for (let i = 0; i < hz && r.time > r.press - 0.19 && r.time < r.press + 0.14; i++) {
+        tick(retreat && (r.reverse || r.time >= r.press - 0.05) ? -1 : 1)
+        const next = point('Knee' + side)
+        assert(knee.distanceTo(next) * hz < 5, 'knee snapped through the press at ' + hz)
+        knee = next
+        if (r.time < r.press + 0.06) {
+          assert(point('HandL').distanceTo(palms[0]) < 0.005)
+          assert(point('HandR').distanceTo(palms[1]) < 0.005)
+        }
+      }
+      until(() => !p.climb, retreat ? -1 : 1)
+      assert(!p.airborne && (retreat ? r.time === 0 && !p.support : p.support?.shape === shape))
+    }
+  }
+})
+
+test('both knees fold on their own axes as the traveler clears the granite rim', async () => {
+  for (const hz of [30, 60, 144]) {
+    // Opposite lead legs on the same scan, with and without the visible rig.
+    for (const yaw of [Math.PI / 6, Math.PI / 2]) {
+      const { p, point, tick, until, actor } = await graniteApproach(hz, yaw, 14.1)
+      p.third = hz !== 60
+      until(() => p.climb, 1)
+      const r = p.climb
+      assert.equal(r.kind, 'mantle')
+      const legs = ['L', 'R'].map((id) => {
+        const knee = actor.getObjectByName('Knee' + id)
+        const foot = actor.getObjectByName('Foot' + id)
+        const axis = new T.Vector3().crossVectors(knee.position, foot.position).normalize()
+        return { knee, foot, axis, folds: 0 }
+      })
+      const prior = new Map()
+      for (let frame = 0; frame < hz * 3; frame++) {
+        if (frame) tick(1)
+        // The final supported stance settles before the first free stride.
+        const settling = p.climb && r.duration - r.time < 0.14
+        for (const [i, leg] of legs.entries()) {
+          const { knee, foot, axis } = leg
+          for (const joint of [knee.parent, knee, foot]) {
+            const last = prior.get(joint)
+            if (last) {
+              const rate = last.angleTo(joint.quaternion) * hz
+              assert(rate < (settling ? 16 : 30), joint.name + ' snapped at ' + hz)
+            }
+            prior.set(joint, joint.quaternion.clone())
+          }
+          if (r.time < 0.3 || r.duration - r.time < 0.14) continue
+          const shin = foot.position.clone().applyQuaternion(knee.quaternion)
+          if (knee.position.dot(shin) >= 0) continue
+          // Over 90° of flexion, isolated shortest rotations used to
+          // swing the hinge axis by up to 51° under the skinned cuff.
+          assert(axis.angleTo(axis.clone().applyQuaternion(knee.quaternion)) < 0.24, 'knee twisted sideways')
+          const [d, y, x] = r.points[3 + i]
+          const target = new T.Vector3(r.x + r.dx * d - r.dz * x, r.base + y, r.z + r.dz * d + r.dx * x)
+          assert(point(foot.name).distanceTo(target) < 0.001, 'tuck moved the ankle off its target')
+          leg.folds++
+        }
+        if (!p.climb) break
+      }
+      assert(legs.every((leg) => leg.folds > 0.15 * hz))
+      assert(!p.climb && p.support === r.rock)
+    }
+  }
+})
 
 test('the eastern granite corner offers a nearer grip to the hand over its recess', async () => {
   const { point, tick, until, r } = await easternGranite(60, Math.PI)

@@ -5,6 +5,7 @@ import { foliageGuard } from './foliage-guard.js'
 import { motionBlend } from './motion-blend.js'
 import { climber } from './climb-pose.js'
 import { armAxes, jumpArms, jumpPose } from './jump-pose.js'
+import { turnPose } from './turn-pose.js'
 import { strides } from './stride.js'
 import { swimmer } from './swim-pose.js'
 import * as T from 'three'
@@ -97,6 +98,7 @@ export function traveler(world, env, loaded, u) {
     foot.quaternion.copy(rot).invert().multiply(inv.setFromEuler(angles))
   }
   const place = strides(world, legs)
+  const followTurn = turnPose()
   const jump = {}
   const axes = armAxes(legs)
   const guard = foliageGuard(env.brush, joints, legs, axes)
@@ -231,6 +233,8 @@ export function traveler(world, env, loaded, u) {
     actor.rotation.set(0, heading, 0, 'YXZ')
     jumpPose(p, jump)
     place(p, time, y, soles, jump)
+    const pivot = followTurn(p, dt, distance, legs[0], legs[1], pace)
+    const freeLook = 1 - pivot.weight
     const landWeight = 1 - p.swimBlend
     const { load, drive: thrust, reach, tuck } = jump
     const brace = jump.brace
@@ -312,22 +316,22 @@ export function traveler(world, env, loaded, u) {
     )
     Spine.rotation.set(
       -0.42 * lean + 0.012 * breath,
-      -0.89 * twist + 0.097 * view,
+      (-0.89 * twist + 0.097 * view) * freeLook + 0.47 * pivot.chest,
       0.084 * sway + 0.020 * bank + 0.041 * weight,
     )
     Chest.rotation.set(
       -0.3 * lean + 0.017 * breath,
-      -twist + 0.062 * view,
+      (-twist + 0.062 * view) * freeLook + 0.53 * pivot.chest,
       0.014 * sway + 0.016 * bank - 0.09 * p.lead * push,
     )
     Neck.rotation.set(
       0.28 * lean + 0.055 * pitch - 0.047 * brace - 0.068 * brake - 0.044 * stepUp,
-      0.21 * view + 0.047 * swing,
+      (0.21 * view + 0.047 * swing) * freeLook + 0.37 * pivot.neck,
       -0.009 * bank - 0.014 * sway,
     )
     Head.rotation.set(
       0.028 + 0.44 * lean + 0.22 * pitch + 0.009 * sin(time * 1.54) - 0.072 * tuck - 0.16 * jump.prepare,
-      0.36 * view + 0.052 * swing + 0.032 * turn + .009 * lag,
+      (0.36 * view + 0.052 * swing + 0.032 * turn + .009 * lag) * freeLook + 0.63 * pivot.neck,
       -0.033 * bank - 0.027 * sway - .013 * weight,
     )
     // The ends carry a little momentum while the roots stay on the head.
@@ -365,7 +369,7 @@ export function traveler(world, env, loaded, u) {
       0.042 * tuck +
       0.046 * jump.roll -
       0.022 * jump.catch - 0.042 * jump.prepare +
-      bed - 0.032 * climbLoad - 0.067 * brake
+      bed - 0.032 * climbLoad - 0.067 * brake - pivot.drop
     // Reach down progressively while the upper foot is still loaded.
     // Work in world heights so crossing a triangle edge doesn't instantly
     // move the pelvis. The trailing leg is free to fold after toe-off.
