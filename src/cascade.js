@@ -1,4 +1,5 @@
 import { cascadeFilm } from './cascade-film.js'
+import { fallsDrips } from './falls-drips.js'
 import { cascadeFluid, slide } from './cascade-fluid.js'
 import { churn, drain, sheetFroth } from './cascade-froth.js'
 import { falls, discharge, creekAt, pool } from './jungle-creek.js'
@@ -269,6 +270,7 @@ export function beadLife(t, e, flow) {
 export function cascadeFlow(seed = 413993) {
   const nozzle = surveyLip()
   const film = cascadeFilm(rate)
+  const drips = fallsDrips(seed, rate)
   const history = Array.from({ length: rows }, () => nozzle.map(() => ({
     arcs: [{}, {}, {}],
   })))
@@ -298,6 +300,7 @@ export function cascadeFlow(seed = 413993) {
     bounds = null
     pressure = 0
     film.reset()
+    drips.reset()
     events.length = beads.length = crowns.length = inflow.length = strikes.length = 0
     swirl.fill(0)
     turn.fill(0)
@@ -408,6 +411,7 @@ export function cascadeFlow(seed = 413993) {
     // At each collision, incoming energy ejects a fan. The strongest
     // jets split at the rim while slower ones feed the clinging film.
     const energy = .5 * volume * vy * vy * (1 + 1.7 * rough)
+    if (!hit) drips.strike(stage, x, y, z, energy)
     const pool = stage === 2 && !hit
     if (random() >= (pool ? 194 : secondary ? 720 : 156) * energy) return
     const angle = (random() - .5) * 4.75
@@ -758,6 +762,7 @@ export function cascadeFlow(seed = 413993) {
       }
       if (!withPool && steps === 1) fluid.predict(i + 1)
     }
+    drips.step(t, level)
     for (const c of crowns) c.knots = rimMask(c, t)
     // Necking at low discharge sheds a moving bead in the same
     // trajectory as its parent, including on the two lower falls.
@@ -778,7 +783,7 @@ export function cascadeFlow(seed = 413993) {
     }
   }
   return {
-    seed, row, film, events, beads, crowns, strikes, landed, rimMask, advance, reset, disturb, enableFluid, prepare,
+    seed, row, film, drips, events, beads, crowns, strikes, landed, rimMask, advance, reset, disturb, enableFluid, prepare,
     get fluid() { return fluid },
     get obstacles() { return obstacles },
     get tick() { return tick },

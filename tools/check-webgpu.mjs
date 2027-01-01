@@ -808,6 +808,10 @@ async function verifyIsland() {
       samples.push(swash.level(strike, centerZ, time))
       if (!sheet?.material.visible || !sheet.geometry.drawRange.count)
         throw Error('Missing spring waterfall')
+      const sources = sheet.material.uniforms.fallSpray.value
+      if (sources !== swash.creek.cascade.drips.sources ||
+          !sources.every(p => p.w > 0 && p.w <= 1 && Math.abs(p.z - centerZ) < 1))
+        throw Error('Missing live spray on the waterfall rocks')
       // Free drops can precede the packed curtain. Only sample drawn
       // curtain vertices, never padding or a disconnected splash.
       const { index, drawRange, attributes: { position, path } } = sheet.geometry

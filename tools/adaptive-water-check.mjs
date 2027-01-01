@@ -5,9 +5,11 @@ import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { splashFootprintGLSL, sprayLightGLSL } from '../src/spray-light.js'
 import { sheetAirGLSL } from '../src/cascade-froth.js'
+import { fallsLightGLSL } from '../src/falls-light.js'
 import { readProfiles } from './gpu-profile.mjs'
 
 export async function checkAdaptiveWater(page) {
+  await checkWetStone(page)
   const source = (name) => readFile(new URL('../src/' + name + '.js', import.meta.url), 'utf8')
   const clear = (await source('water')).match(/bool clearColumn=([^;]+);/)[1]
   const stationary = (await source('wavelets')).match(/if\((adaptiveWater && !emit[^{}]+)\)\s*\{/)[1]
@@ -80,4 +82,50 @@ export async function checkAdaptiveWater(page) {
   console.log('WebGPU passed 96 waterfall bubble and drainage samples')
   console.log('WebGPU passed spray coverage and canopy light checks')
   console.log('WebGPU passed 28 stationary wave and clear water cases')
+}
+
+// Sweep away from a strike on the actual wet-rock shader. Check both
+// directions of the folded normal crop, including its neutral seam.
+async function checkWetStone(page) {
+  const [spray, grain, runoff] = await readProfiles(page, `#version 450
+    ${fallsLightGLSL}
+    layout(local_size_x=64) in;
+    layout(set=0,binding=0,std430) buffer Profile { vec4 samples[]; };
+    void main(){
+      int i=int(gl_GlobalInvocationID.x), row=int(gl_GlobalInvocationID.y);
+      vec4 source=vec4(14.4,1.15,22.,.92);
+      vec3 p=source.xyz+vec3(.25,0.,float(i)*.01),n=vec3(-1.,0.,0.);
+      if(row==0){
+        samples[i]=vec4(wallSpray(p,n,source),wallSpray(p,-n,source),
+                        wallSpray(p,n,vec4(source.xyz,0.)),wallSpray(p+vec3(0.,.75,0.),n,source));
+        return;
+      }
+      if(row==2){
+        vec3 lip=p-vec3(.70,0.,0.);
+        samples[256+i]=vec4(wallRunoff(lip-vec3(0.,.2,0.),source),
+          wallRunoff(lip+vec3(0.,.3,0.),source),wallRunoff(lip+vec3(1.,0.,0.),source),
+          wallRunoff(lip,vec4(source.xyz,0.)));
+        return;
+      }
+      vec3 flatN=vec3(.5,.5,1.),mapN=vec3(.5+float(i)/640.,.4,1.);
+      vec3 a=wallGrain(n,-n,vec3(1.5),1.5,mapN,flatN,flatN);
+      vec3 b=wallGrain(n,-n,vec3(.5),1.5,mapN,flatN,flatN);
+      vec3 c=wallGrain(n,-n,vec3(1.),1.5,mapN,flatN,flatN);
+      samples[128+i]=vec4(a.z,length(a+b),dot(n,a),length(c));
+    }`, 3)
+  for (let i = 0; i < 128; i++) {
+    const [face, lee, dry, above] = spray.slice(4 * i, 4 * i + 4)
+    if (i <= 47) assert(face > .8)
+    if (i >= 101) assert.equal(face, 0)
+    if (i) assert(face <= spray[4 * i - 4])
+    assert(lee < .4 * face + .00001 && !dry && !above)
+    const [tilt, reversal, normal, seam] = grain.slice(4 * i, 4 * i + 4)
+    assert(Math.abs(tilt - (i / 320 + .28 * .2 / 1.5)) < .00001)
+    assert(reversal === 0 && normal === 0 && seam === 0)
+    const [below, uphill, upstream, drained] = runoff.slice(4 * i, 4 * i + 4)
+    if (i <= 50) assert(below > .8)
+    if (i >= 95) assert.equal(below, 0)
+    assert.equal(uphill + upstream + drained, 0)
+  }
+  console.log('WebGPU passed 128 wet stone exposure and mirrored normal samples')
 }

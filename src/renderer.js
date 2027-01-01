@@ -90,6 +90,7 @@ export function createView(
   u.trackFrame = uniform(new T.Vector4(0, 0, 0, 0))
   u.trackVP = uniform(new T.Matrix4())
   u.poolMap = uniform(null)
+  u.fallSpray = uniform(null)
   u.surfOrigin = uniform(swash.surfOrigin)
   u.wavelets = uniform(null)
   u.rippleOrigin = uniform(new T.Vector2(-16, -11))
@@ -144,6 +145,7 @@ export function createView(
   const posts = jetty(env)
   u.rockFlow = uniform(swash.flow.bake())
   u.poolMap.value = swash.installPool(compact, true, loaded.seaSeed)
+  u.fallSpray.value = swash.creek.cascade.drips.sources
   swash.creek.cascade.enableFluid(renderer.springFluid?.())
   env.canopy = canopySites(colliders, env.birdPerches ??= [])
   plant(env, tile.palms)
