@@ -28,14 +28,14 @@ function stoneChart(stage, wall) {
 export function cascadeCoating(position, axis, path, flux, quad, seat) {
   const charts = [stoneChart(0, true), stoneChart(1, true), stoneChart(0, false), stoneChart(1, false)]
   const field = () => new Float32Array(size)
-  const depth = field(), rough = field(), froth = field(), age = field(), skin = field(), thickness = field()
+  const depth = field(), rough = field(), froth = field(), skin = field(), thickness = field()
   const active = new Uint16Array(size), vertex = new Uint16Array(size)
   const links = new Uint8Array(size)
   const left = 1, right = 2, up = 4, down = 8
   const neighbours = [-1, 1, -width, width]
   let count, v, limit
 
-  function deposit(p, chart, lag, tick) {
+  function deposit(p, chart, lag) {
     const { wall, bed, face, origin, survey } = chart
     const forward = wall ? -p.vy : -p.vx
     const s = origin - (wall ? p.y : p.x) + forward * lag
@@ -76,7 +76,6 @@ export function cascadeCoating(position, axis, path, flux, quad, seat) {
         depth[i] += d
         rough[i] += d * p.rough
         froth[i] += d * p.froth
-        age[i] += d * (tick - p.born)
       }
     }
   }
@@ -121,7 +120,7 @@ export function cascadeCoating(position, axis, path, flux, quad, seat) {
     }
   }
 
-  function surface(chart, lag, tick, obstacles, exposure) {
+  function surface(chart, lag, obstacles, exposure) {
     const { wall, origin } = chart
     const start = v
     filter(chart, obstacles)
@@ -145,7 +144,8 @@ export function cascadeCoating(position, axis, path, flux, quad, seat) {
       const edge = !l || !r ? 1 : !u || !b ? .86 : 0
       const color = (col % 3 + 3 - row % 3) % 3
       const d = depth[i]
-      path.setXYZW(id, edge, -3 - color, z - falls.z, (tick - age[i] / d) / rate)
+      // Follow the supporting chart even where a wall undercuts its crown.
+      path.setXYZW(id, edge, -3 - color, z - falls.z, row * ds)
       flux.setXYZ(id, thickness[i] * exposure(x, y, z), rough[i] / d, survival * froth[i] / d)
     }
     for (const body of obstacles) seat(body, start, v)
@@ -157,7 +157,7 @@ export function cascadeCoating(position, axis, path, flux, quad, seat) {
     }
     for (let n = 0; n < count; n++) {
       const i = active[n]
-      links[i] = vertex[i] = depth[i] = rough[i] = froth[i] = age[i] = 0
+      links[i] = vertex[i] = depth[i] = rough[i] = froth[i] = 0
     }
   }
 
@@ -167,9 +167,9 @@ export function cascadeCoating(position, axis, path, flux, quad, seat) {
     for (const chart of charts) {
       count = 0
       for (const { points } of flow.film.channels) for (const p of points) {
-        if (p.stage === chart.stage && (chart.wall ? p.wall : p.run)) deposit(p, chart, lag, flow.tick)
+        if (p.stage === chart.stage && (chart.wall ? p.wall : p.run)) deposit(p, chart, lag)
       }
-      if (count) surface(chart, lag, flow.tick, flow.obstacles, exposure)
+      if (count) surface(chart, lag, flow.obstacles, exposure)
     }
     return v
   }

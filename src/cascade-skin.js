@@ -236,12 +236,12 @@ export function cascadeSkin() {
     // triangles in the reserved tail of this same index allocation.
     const first = n
     n = curtainStart
-    v = connect(t, v, obstacles)
+    v = connect(v, obstacles)
     const curtainEnd = n
     n = first
     v = coat(flow, lag, v, exposure)
     // Pad only after both sparse surfaces for the nine-column fan labels.
-    v = Math.ceil(spill(t, v, obstacles) / columns) * columns
+    v = Math.ceil(spill(v, obstacles) / columns) * columns
     // Seat the cap partly in the surface. Its far side is cut by the
     // actual opaque rock depth. The curtain must composite over it.
     if (spray && flow.drips) for (const d of flow.drips.drops) {

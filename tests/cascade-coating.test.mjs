@@ -29,6 +29,7 @@ function sampleWall() {
     const result = new Map()
     for (const i of ids) {
       const y = position.getY(i), z = position.getZ(i)
+      assert(Math.abs(path.getW(i) - (falls.y + falls.drop + .06 - y)) < 2e-6)
       const key = [y.toFixed(3), z.toFixed(3)].join('/')
       assert(!result.has(key), 'one shared vertex per wet site')
       result.set(key, { x: position.getX(i), edge: path.getX(i), mass: flux.getX(i) })
@@ -71,6 +72,6 @@ test('a rejected curtain cell leaves the rock fully exposed', () => {
   sheet.reconstruct(1, flow, null)
   const probe = () => sheet.exposure(falls.x - .032, falls.y + falls.drop, falls.z)
   assert(probe() < .8)
-  sheet.connect(1, 0, [])
+  sheet.connect(0, [])
   assert.equal(probe(), 1)
 })

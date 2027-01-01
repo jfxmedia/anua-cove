@@ -177,15 +177,14 @@ void main(){
    return;
  }
  bool curtain=!splash && !attached;
- // Launch time already stretches the pattern as a jet accelerates.
- // Vary the broad folds faster across the current than along it.
- // Keep fine bubbles on their rotated moving chart; no
- // texture or procedural stripe is locked to the waterfall in space.
- vec2 st=vec2(sheet.z,-sheet.w*(curtain?2.55:1.35));
+ // Both sides of a weld use the same downstream distance. Translate
+ // after interpolation so the size of a bubble survives a confluence.
+ // A detached fan or drop still travels with its own launch identity.
+ vec2 st=vec2(sheet.z,splash?-1.35*sheet.w:sheet.w-(attached?.72:2.42)*t);
  vec4 slopes=chopAt(st*(curtain?vec2(1.28,.59):attached?vec2(1.36,.67):vec2(1.87,.55)))-.5;
  vec2 fold=slopes.rg;
- vec2 poresUV=splash?st*vec2(2.74,.89):mat2(1.42,.86,-.86,1.42)*st;
- vec3 pores=foamAt(poresUV+fold*(splash?.069:.024)).rgb;
+ vec2 poresUV=splash?st*vec2(2.74,.89)+.069*fold:mat2(1.42,.86,-.86,1.42)*st;
+ vec4 pores=foamAt(poresUV);
  float rim=smoothstep(.57,1.,abs(sheet.x));
  float stretch=smoothstep(.12,1.,sheet.y);
  float thread=smoothstep(.18,.84,pores.g+.28*pores.b+.24*fold.x);
@@ -201,12 +200,25 @@ void main(){
  vec3 normal=face/max(length(face),1.e-10);
  vec3 axis=radial/max(1.e-7,length(radial));
  vec3 eye=normalize(cameraPosition-point);
+ // The low ranks of the drainage field are rounded hollows. Invert
+ // them for billows. Let slower shelf water roll under the falling
+ // sheet, weighting the two sizes by the actual supporting slope.
+ vec2 shelf=vec2(sheet.z,sheet.w-(attached?.51:1.28)*t);
+ vec2 patchUV=mat2(2.63,-1.17,1.17,2.63)*shelf;
+ vec2 px=dFdx(patchUV),py=dFdy(patchUV);
+ float mound=.5;
+ if(!splash && visible && load.z*foamAmount>.001){
+   float lod=log2(max(1.,foamWidth()*max(length(px),length(py))));
+   float tuft=foamAt(patchUV,lod).a;
+   mound=1.-smoothstep(.25,.76,mix(pores.a,tuft,.31+.35*abs(axis.y)));
+   thread=mound;
+ }
  vec2 side=vec2(dFdx(sheet.x),dFdy(sheet.x));
  vec3 ax=dFdx(axis),ay=dFdy(axis);
  vec3 n=normal;
  if(!splash){
    // Keep one continuous reflection across the sheet. The lateral
-   // coordinate and launch time are shared through every confluence.
+   // and downstream coordinates are shared through every confluence.
    n=dot(axis,axis)>.5?axis:normal;
    vec3 across=vec3(0.,0.,1.);
    across-=n*dot(across,n);
@@ -256,11 +268,23 @@ void main(){
  }
  if(dot(n,eye)<0.)n=-n;
  visible=visible && cover>=.025 && dot(face,face)>1.e-20;
+ vec2 impact=impactFoam(airFill,mass,load.z,mound);
+ float bankDepth=splash?0.:impact.y;
+ if(!splash)airFill=impact.x;
+ // Lift the light-facing side of each centimetre-scale mound, including
+ // in canopy shade. Limit the slope at silhouettes and thin contacts.
+ float rise=.014*mound;
+ vec3 gradient=cross(dy,normal)*dFdx(rise)+cross(normal,dx)*dFdy(rise);
+ gradient/=max(1.e-10,length(face));
+ vec3 crown=normalize(n-bankDepth*gradient*inversesqrt(1.+dot(gradient,gradient)));
  float openSky=skyAccess(shelter,vec2(0.));
  float lit=visible?visibility(point,n,openSky):0.;
- // Resolve the wider pockets on a churning sheet. The atlas mip and
- // screen footprint still integrate small bubbles into the white core.
- vec3 caps=sheetRelief(point,curtain?.78*st:st,airFill,visible,lit);
+ // Blend fixed bubble sizes, never varying the UV scale across a bank.
+ // Each tap filters its own footprint before the fragment can discard.
+ float group=bubbleGroup(bankDepth,airFill,mound);
+ vec3 caps=sheetRelief(point,splash?st:1.18*st,airFill,visible,lit);
+ vec3 broad=sheetRelief(point,.54*st,airFill,visible && group>.002,lit);
+ caps=mix(caps,broad,group);
  if(!visible)discard;
  vec3 ray=reflect(-eye,n);
  // Both sides of a free sheet reflect. The thin film against stone
@@ -343,12 +367,14 @@ void main(){
  }
  // Multiple scattering gives the frothy portions a softly lit core.
  // Distinguish the broad sky opening from a direct patch of sunlight.
- float incident=abs(dot(n,sun));
- float shadow=1.-.24*mass*stretch;
+ float incident=abs(dot(crown,sun));
+ float shadow=1.-.24*mass*stretch*(1.-bankDepth);
  vec2 backing=sheetBacking(airFill,caps.x,mass);
- vec3 skylight=mix(fill,vec3(dot(fill,vec3(.21,.72,.07))),.26*backing.x);
+ float cushion=bankDepth*(.065+.43*mound+.29*(crown.y-n.y));
+ vec3 skylight=mix(fill,vec3(dot(fill,vec3(.21,.72,.07))),.26*backing.x+.44*bankDepth);
+ skylight*=1.+cushion;
  vec3 white=(skylight*(.88+.18*backing.x)+beam*(.065+.58*incident+.14*back))*caps.y*shadow+beam*caps.z;
- float bubbles=backing.y;
+ float bubbles=mix(backing.y,airFill,.74*bankDepth);
  // Composite each contribution once. The uncovered fraction transmits
  // the actual lit rock or pool behind the sheet at this exact pixel.
  float sunCover=(1.-bubbles)*glint;

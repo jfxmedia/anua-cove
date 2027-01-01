@@ -87,14 +87,40 @@ export async function checkAdaptiveWater(page) {
 // Sweep away from a strike on the actual wet-rock shader. Check both
 // directions of the folded normal crop, including its neutral seam.
 async function checkWetStone(page) {
-  const [spray, grain, runoff] = await readProfiles(page, `#version 450
+  const [spray, grain, runoff, reflection, foam, banks] = await readProfiles(page, `#version 450
     ${fallsLightGLSL}
+    ${sheetAirGLSL}
     layout(local_size_x=64) in;
     layout(set=0,binding=0,std430) buffer Profile { vec4 samples[]; };
     void main(){
       int i=int(gl_GlobalInvocationID.x), row=int(gl_GlobalInvocationID.y);
       vec4 source=vec4(14.4,1.15,22.,.92);
       vec3 p=source.xyz+vec3(.25,0.,float(i)*.01),n=vec3(-1.,0.,0.);
+      if(row==3){
+        vec4 lower=source-vec4(.65,.65,0.,0.);
+        vec3 wall=.5*(source.xyz+lower.xyz)+vec3(0.,0.,.8);
+        vec3 ray=normalize(vec3(float(i)*.01,-float(i)*.01,-1.));
+        samples[384+i]=vec4(reflectedFall(wall,ray,.04,source,lower),
+          reflectedFall(wall,ray,.24,source,lower),reflectedFall(wall,-ray,.04,source,lower),
+          reflectedFall(wall,ray,.04,source,vec4(lower.xyz,0.)));
+        return;
+      }
+      if(row==4){
+        float f=float(i)/127.,air=sheetAir(.8,f,.5,1.5).y;
+        samples[512+i]=vec4(air,impactFoam(air,.8,f,.95).x,impactFoam(air,.8,f,.05).x,
+                            impactFoam(0.,.8,f,.95).x);
+        return;
+      }
+      if(row==5){
+        vec4 dry=vec4(0.),lower=source-vec4(.65,.65,0.,0.);
+        vec3 wall=.5*(source.xyz+lower.xyz)+vec3(0.,0.,.04);
+        vec3 ray=normalize(lower.xyz-source.xyz);
+        p.z+=.36;
+        samples[640+i]=vec4(reflectedFall(wall,ray,.04,source,lower),
+          reflectedFall(wall,-ray,.04,source,lower),bankMist(p,n,dry,source,dry),
+          bankMist(p,n,dry,dry,dry));
+        return;
+      }
       if(row==0){
         samples[i]=vec4(wallSpray(p,n,source),wallSpray(p,-n,source),
                         wallSpray(p,n,vec4(source.xyz,0.)),wallSpray(p+vec3(0.,.75,0.),n,source));
@@ -112,7 +138,7 @@ async function checkWetStone(page) {
       vec3 b=wallGrain(n,-n,vec3(.5),1.5,mapN,flatN,flatN);
       vec3 c=wallGrain(n,-n,vec3(1.),1.5,mapN,flatN,flatN);
       samples[128+i]=vec4(a.z,length(a+b),dot(n,a),length(c));
-    }`, 3)
+    }`, 6)
   for (let i = 0; i < 128; i++) {
     const [face, lee, dry, above] = spray.slice(4 * i, 4 * i + 4)
     if (i <= 47) assert(face > .8)
@@ -126,6 +152,19 @@ async function checkWetStone(page) {
     if (i <= 50) assert(below > .8)
     if (i >= 95) assert.equal(below, 0)
     assert.equal(uphill + upstream + drained, 0)
+    const [polished, rough, back, absent] = reflection.slice(4 * i, 4 * i + 4)
+    assert.equal(back + absent, 0)
+    if (!i) assert(polished > rough && rough > 0)
+    if (i === 32) assert(rough > polished && polished === 0)
+    if (i > 90) assert.equal(polished + rough, 0)
+    const [air, crest, hollow, off] = foam.slice(4 * i, 4 * i + 4)
+    assert(air <= hollow && hollow <= crest && crest <= 1 && off === 0)
+    if (i < 10) assert.equal(crest, air)
+    if (i === 52) assert(crest > .73 && crest > hollow + .08)
+    const [down, up, mist, inactive] = banks.slice(4 * i, 4 * i + 4)
+    assert(down > .7 && up > .7 && inactive === 0)
+    if (i === 67) assert(mist > .2 && face > 0)
+    if (i >= 110) assert.equal(mist, 0)
   }
-  console.log('WebGPU passed 128 wet stone exposure and mirrored normal samples')
+  console.log('WebGPU passed wet stone, reflection angle and impact foam sweeps')
 }

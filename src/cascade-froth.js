@@ -34,6 +34,14 @@ vec2 sheetAir(float mass,float froth,float pockets,float amount){
  float scatter=1.-1./(1.+tau*(1.+.5*tau));
  return vec2(core,scatter);
 }
+// Several layers of bubbles overlap at a strike. Intercept a share of
+// the remaining light in the second layer, never more than is left.
+// The fine rim drains away before the deep part of the patch.
+vec2 impactFoam(float air,float mass,float froth,float mound){
+ float packing=smoothstep(.065,.36,mass*froth)*smoothstep(.14,.59,air);
+ float bank=packing*(.46+.54*mound);
+ return vec2(air+(1.-air)*air*bank,bank);
+}
 // A packed patch has more bubbles behind the clear window of a cap.
 // Lose that backing first as the sheet drains off the stone.
 vec2 sheetBacking(float air,float wall,float mass){
