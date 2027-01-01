@@ -45,6 +45,22 @@ rises from 300 to 345, stays high through second 45 of the next cycle,
 then recedes to second 120. It follows wave time, not the sun slider.
 The full flow would exceed rainfall on this small island if maintained all year.
 The sky, damp foliage and camera-local rain use the same weather pulse.
+
+[Trade cumulus](../src/clouds.js) forms in a layer starting at 725 m,
+informed by [aircraft measurements near Barbados](https://acp.copernicus.org/articles/25/17331/2025/).
+Two scales of [volume noise](../src/cloud-noise.js) rise and drift at
+different rates in the island breeze. Each visit seeds their starting
+positions. Slowly changing moisture can sustain overcast between showers.
+The storm core thickens the layer as the rain intensifies. Try
+`?hour=12&rain=downpour` and look up as the sky clears.
+
+The sky and mirror sample up to 18 points through the layer. The other
+reflections use four. The observer's ray to the sun or moon sets one
+direct light level across the island. Thin edges scatter light and dense
+cores can leave only diffuse illumination. Separate cloud shadows on
+distant hills are outside this approximation. The tuning target is about
+90% of daylight with at least half the unobstructed direct beam.
+
 Crowns thin the streaks rather than cancelling all rain beneath them
 ([La Selva throughfall](https://doi.org/10.1017/S0266467402002274)).
 Fine streaks fall more slowly than the larger drops in the core. The

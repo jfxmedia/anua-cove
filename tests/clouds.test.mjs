@@ -68,6 +68,19 @@ test('the storm removes the directional beam, keeps diffuse light and clears wit
   assert(sample(300).fill < clear.fill)
 })
 
+test('unequal cloud cover on opposite horizons cannot flash the fill at sunset', () => {
+  const { u, clock } = atmosphere(0)
+  u.t.value = 17
+  const sample = h => {
+    clock(h, beach)
+    return [...u.ambient.value.toArray(), ...u.horizon.value.toArray()]
+  }
+  for (const hour of [6, 18]) {
+    const before = sample(hour - .000001), after = sample(hour + .000001)
+    assert(before.every((v, i) => Math.abs(v - after[i]) < .00001))
+  }
+})
+
 test('sun dominates daylight across seeds while dry clouds can still cross the whole disc', () => {
   const random = rng(1393)
   let sunny = 0, samples = 0, shadow = 0, haze = 0
@@ -79,7 +92,7 @@ test('sun dominates daylight across seeds while dry clouds can still cross the w
       u.t.value = t
       clock(6 + t / 900, beach)
       if (!t) visits.add(field.body.toArray().join(','))
-      const beam = cloudTransmission(field, u.sun.value)
+      const beam = cloudTransmission(field, u.sun.value) * (1 - .22 * u.rainState.value.w)
       assert(beam >= 0 && beam <= 1)
       samples++
       if (beam >= .5) sunny++

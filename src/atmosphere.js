@@ -116,7 +116,9 @@ export function atmosphere(seed) {
         (0.32 + 0.68 * smooth(0.01, 0.54, solar)) * (0.57 + 0.43 * smooth(0, 0.13, signed)),
       )
       .lerp(twilight.setRGB(0.016, 0.026, 0.046).multiplyScalar(0.69 + 0.31 * moon), dark)
-    const haze = (1 - transmission) * (1 - dark)
+    // Fade the directional response before the sun hands over to the
+    // opposite moon. The two horizon rays can see very different clouds.
+    const haze = (1 - transmission) * (1 - dark) * smooth(0, .08, y)
     u.ambient.value.multiplyScalar((1 + .23 * haze) * (1 - .32 * bank))
     u.horizon.value
       .setRGB(0.58 + 0.47 * heat, 0.86 - 0.15 * heat, 1.15 - 0.76 * heat)

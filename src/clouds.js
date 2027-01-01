@@ -106,7 +106,9 @@ vec4 cloudRay(vec3 v){
  }
  float cover=1.-through;
  float forward=sat(dot(v,sun));
- float rim=pow(forward,32.)+.86*pow(forward,260.);
+ float elevation=smoothstep(0.,.08,sun.y);
+ lit=mix(.24*cover,lit,elevation);
+ float rim=elevation*(pow(forward,32.)+.86*pow(forward,260.));
  float bank=cloudEdge.w;
  vec3 tint=mix(vec3(1.,.965,.92),vec3(1.,.52,.235),warm);
  tint=mix(tint,vec3(.37,.57,.9),darkness);
