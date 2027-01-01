@@ -82,7 +82,7 @@ vec4 cloudRay(vec3 v){
  #else
  const int taps=4;
  #endif
- float through=1.,lit=0.,height=0.;
+ float through=1.,sunlitCloud=0.,height=0.;
  float path=15./(float(taps)*rise);
  for(int i=0;i<taps;i++){
    float h=(float(i)+.5)/float(taps);
@@ -98,7 +98,7 @@ vec4 cloudRay(vec3 v){
      shade=.25*density+.95*cloudDensity(p+light*49.,h+sun.y*49./${depth}.)+
             .75*cloudDensity(p+light*128.,h+sun.y*128./${depth}.);
      #endif
-     lit+=contribution*exp(-2.4*shade);
+     sunlitCloud+=contribution*exp(-2.4*shade);
      height+=contribution*h;
      through-=contribution;
      if(through<.001)break;
@@ -107,13 +107,13 @@ vec4 cloudRay(vec3 v){
  float cover=1.-through;
  float forward=sat(dot(v,sun));
  float elevation=smoothstep(0.,.08,sun.y);
- lit=mix(.24*cover,lit,elevation);
+ sunlitCloud=mix(.24*cover,sunlitCloud,elevation);
  float rim=elevation*(pow(forward,32.)+.86*pow(forward,260.));
  float bank=cloudEdge.w;
  vec3 tint=mix(vec3(1.,.965,.92),vec3(1.,.52,.235),warm);
  tint=mix(tint,vec3(.37,.57,.9),darkness);
  vec3 fill=ambient*(cover*(1.19-.32*bank)+.77*height);
- vec3 beam=tint*air*(1.-.82*bank)*(.42*cover+1.76*lit+1.35*height+rim*(1.9*lit+.58*cover*through));
+ vec3 beam=tint*air*(1.-.82*bank)*(.42*cover+1.76*sunlitCloud+1.35*height+rim*(1.9*sunlitCloud+.58*cover*through));
  float distanceFade=smoothstep(.012,.17,v.y);
  vec3 light=mix(horizon*.84*cover,fill+beam,distanceFade);
  return mix(vec4(0.,0.,0.,1.),vec4(light,through),smoothstep(0.,.045,v.y));
