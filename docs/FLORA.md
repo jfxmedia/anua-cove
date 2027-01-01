@@ -14,6 +14,19 @@ Compared with `64f5af3`, the same 16.57 hectares more than six metres from the t
 
 The 132 coconut palms measure 6.0–14.8 m from soil to the highest blade. These are a mix of smaller trees. We kept the existing trunks, collision points and western skyline. Expanded green fronds have a median rib length of 3.72 m and reach 5.70 m. [Kew’s coconut descriptions](https://powo.science.kew.org/taxon/666160-1/general-information) and [NParks](https://www.nparks.gov.sg/florafaunaweb/flora/5/6/5618) informed the bare leaf stalk, leaflet widths, pointed tips and the quarter turn along the outer half of the rib. At `?start=palms` look up at the lower skirt. Each of the 107 individually modelled fronds carries 90–98 pairs of leaflets. Crown size now ranges from 20 to 28 fronds, with the original 23 in the foreground.
 
+Three short palms grow below those crowns. Their models represent small or young individuals on Anua.
+
+| Species | Placement and identifying form |
+| --- | --- |
+| [Silver thatch (*Coccothrinax argentata*)](https://levypreserve.org/plant-listings/coccothrinax-argentata/) | Dry coastal scrub above the west and lee beaches. A thin single cane carries deeply split, drooping fans with dark upper surfaces and silvery undersides. |
+| [Buccaneer palm (*Pseudophoenix sargentii*)](https://efloras.org/florataxon.aspx?flora_id=1&taxon_id=222000315) | Sheltered coastal woodland. The young trunk is swollen and ringed. Stiff blue-green leaflets leave the twisting rachis in groups of three to five. |
+| [Paurotis (*Acoelorraphe wrightii*)](https://ucanr.edu/sites/default/files/2025-03/Acoelorrhaphe%20wrightii%20Nomenclature%20and%20Typification%20317874.pdf) | Damp creek shoulders. Short clumps carry green fans with broader joined centers and toothed petioles. |
+
+These palms share the coconut atlas's single-leaflet and fiber strips. The [Poly Haven Palm Bark scan](https://polyhaven.com/a/palm_bark) (Charlotte Baglioni, CC0) supplies the fibrous stems. To rebuild the two 512 × 512 WebPs, download the 1K Diffuse, OpenGL Normal and Roughness JPGs and the Displacement PNG into a scratch directory as `diff.jpg`, `normal.jpg`, `rough.jpg` and `height.png`. Run `node tools/coastal-palm-maps.mjs <scratch-directory>`. Roughness goes in color alpha and displacement in normal alpha. Buccaneer cane reuses the existing bark maps with reduced relief and modeled leaf scars.
+
+Each frond has a contact spring at its base, collision samples along its stalk and blade, and stronger motion toward the tips. Shelter, wind direction and the passing shower field control the canopy motion. The site rain rate drives seeded impacts and retained water drives sag. Exposed fronds turn with the gust while sheltered ones move less. The [palm petiole measurements](https://iieta.org/download/file/fid/48304#page=1) and [leaf impact study](https://journals.aps.org/prapplied/abstract/10.1103/PhysRevApplied.3.044019) inform the motion. Compliance and displacement are visual tuning choices. Placement, contact geometry and animation are shared by the desktop and handheld paths.
+
+
 At `?start=pocket` look along the sandy berm for [beach spider lilies](https://plantdatabase.kpu.ca/Plant/hyla). They occur on gentle slopes above the wash, clear of paths. Two ranks of arching strap leaves surround a bare flower stem. The six white segments curl back around a cup with yellow anthers. The planted scene includes 47 bulbs with 37 flowers.
 
 Look around two metres up damp trunks for [cockleshell orchids](https://powo.science.kew.org/taxon/urn%3Alsid%3Aipni.org%3Anames%3A1001247-1/general-information). A short, swollen stem supports two or three leathery leaves. Five narrow ribbons hang below the dark upper lip of each flower. The survey finds 49 plants with 57 open flowers. Each orchid and each lily has one contact pivot and shares the existing bark garden or dune material.

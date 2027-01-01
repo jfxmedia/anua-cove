@@ -93,6 +93,9 @@ varying vec3 siteRain;
 #if defined(FOLIAGE) && !defined(SUN_PASS)
 ${surfaceMotionGLSL}
 varying vec3 leafDrift;
+#ifdef COAST_PALM
+ varying float palmSilver;
+#endif
 #ifndef STALK
  varying vec2 dropOffset;
 #endif
@@ -104,7 +107,20 @@ vec3 frondBend(vec3 root,float bend,float clock){
  return bend*gust*(vec3(.138,.18,.082)*wave+vec3(.0,.056,.009)*sin(clock*4.6+root.x*3.8+root.y));
 }
 #endif
-#if defined(FLEX) || defined(FROND) || defined(COMPOUND)
+#ifdef COAST_PALM
+attribute vec2 palmFlex;
+vec3 coastalPalmWind(vec3 pivot,vec3 tip,float flexibility,float shelter,float storm,float clock){
+ vec2 heading=vec2(.43,.90);
+ if(storm>.001)heading=normalize(mix(heading,normalize(rainTrack.xy),.77*storm));
+ float carrier=clock-dot(pivot.xz,heading)*.25;
+ float gust=smoothstep(-.40,.78,.60*sin(.55*carrier)+.40*sin(1.11*carrier+.31*pivot.x));
+ float load=(1.-.77*shelter)*(.025+.072*gust+storm*(.070+.131*gust));
+ float wave=sin(2.1*carrier+.43*pivot.z);
+ float twist=(.009+.019*storm)*sin(4.7*carrier+dot(tip-pivot,vec3(2.1,3.1,-2.4)));
+ return flexibility*vec3(heading.x*(load+.026*wave)+heading.y*twist,
+  -.28*load+.029*wave+twist,heading.y*(load+.026*wave)-heading.x*twist);
+}
+#elif defined(FLEX) || defined(FROND) || defined(COMPOUND)
 attribute float breeze;
 #endif
 #include <skinning_pars_vertex>
@@ -244,6 +260,11 @@ void main(){
    bool trackLeaf=trackFrame.x>0.;
    vec3 offset=vec3(0.);
   #endif
+  #ifdef COAST_PALM
+   vec4 palmWeather=siteWeather(hinge.xz);
+   vec2 canopy=forestClimate(hinge.xz).rg;
+   float shelter=canopy.x*smoothstep(.25,2.1,canopy.y-hinge.y);
+  #endif
   #ifdef FROND
    // Exposed crowns catch passing gusts. Keep the base tied to the trunk.
    vec3 bend=frondBend(pos,breeze,t);
@@ -258,7 +279,9 @@ void main(){
     vec3 norm=vec3(0.);
    #endif
    float slot=flexPlant(pos,norm);
-   #ifdef FLEX
+   #ifdef COAST_PALM
+    float wind=palmFlex.x;
+   #elif defined(FLEX)
     float wind=breeze;
    #else
     float wind=smoothstep(0.,.62,length(instanceMatrix[1].xyz)*position.y);
@@ -266,14 +289,27 @@ void main(){
      wind*=.43;
     #endif
    #endif
+   #ifndef SUN_PASS
+    // A bent contact hinge lacks a reliable previous rotation.
+    trackLeaf=trackLeaf && !(slot>=activeHinges.x && slot<=activeHinges.y);
+   #endif
+   #ifdef COAST_PALM
+    vec3 gust=coastalPalmWind(hinge.xyz,restPoint,wind,shelter,palmWeather.w,t);
+    pos+=gust;
+    #ifndef SUN_PASS
+     palmSilver=palmFlex.y;
+     norm=normalize(norm+vec3(gust.x,.3*gust.y,gust.z)*.78);
+     // As the front enters or leaves, the previous storm load is unknown.
+     trackLeaf=trackLeaf && palmWeather.w<.015;
+     if(trackLeaf)offset+=coastalPalmWind(hinge.xyz,restPoint,wind,shelter,palmWeather.w,trackFrame.z)-gust;
+    #endif
+   #else
    float pulse=wind*flutter(slot,rest,t);
    #ifdef MUSA
     // The petiole stays fixed. Gusts travel down the rib to the torn edges.
     pulse*=1.8+.65*sin(6.*coord.y-4.2*t+slot);
    #endif
    #ifndef SUN_PASS
-    // A bent contact hinge lacks a reliable previous rotation.
-    trackLeaf=trackLeaf && !(slot>=activeHinges.x && slot<=activeHinges.y);
     if(trackLeaf){
      float oldPulse=wind*flutter(slot,rest,trackFrame.z);
      #ifdef MUSA
@@ -285,6 +321,7 @@ void main(){
    pos+=vec3(.76,.63,.27)*pulse;
    #ifndef SUN_PASS
     norm=normalize(norm+vec3(.6,1.6,.4)*pulse);
+   #endif
    #endif
   #else
    // Each broadleaf crown has its own lulls. The scanned wood stays still.
@@ -305,7 +342,11 @@ void main(){
   #ifndef SUN_PASS
    caughtRain=vec2(0.);
   #endif
-  vec2 wet=siteWeather(restPoint.xz).xy;
+  #ifdef COAST_PALM
+   vec2 wet=palmWeather.xy;
+  #else
+   vec2 wet=siteWeather(restPoint.xz).xy;
+  #endif
   bool ambientRain=wet.x+wet.y>0.;
   #if defined(FLEX) && (defined(BLADE) || defined(STALK) || defined(MUSA))
    // Only a resolved contact supersedes the ambient impact. Keep the
@@ -353,6 +394,13 @@ void main(){
    #if !defined(FROND) && (defined(FLEX) || defined(SOFT))
     key=mod(slot,4096.);
     float lever=wind;
+    #ifdef COAST_PALM
+     // A loaded rachis sags together. Drop impacts run at slightly
+     // different phases on free segments beyond the stiffer petiole.
+     phase=.17*dot(restPoint-hinge.xyz,vec3(1.6,2.2,-1.4));
+     compliance=vec2(.033,.034);
+     lever*=uv.x<.875?1.:.34;
+    #endif
     #ifdef BLADE
      // A strike to one side twists the lamina. Keep the centre line
      // locked to the tip and stalk used by the falling beads.
@@ -502,6 +550,9 @@ varying float leafMoisture;
 #endif
 #ifdef FOLIAGE
 ${leafMotionGLSL}
+#ifdef COAST_PALM
+ varying float palmSilver;
+#endif
 ${leafWeatherGLSL}
 #if defined(FLEX) && (defined(BLADE) || defined(STALK) || defined(MUSA))
 uniform vec4 rainSlots;
@@ -971,7 +1022,11 @@ ${groundShader}
     cavity=sat(.5+1.64*(.52-sampleN.a));
     float height=(sampleN.a-.52);
     #ifdef BARK
-     bump.xy*=1.17;
+     #ifdef PALM_CANE
+      bump.xy*=.26;
+     #else
+      bump.xy*=1.17;
+     #endif
      vec3 ridge=surfaceSlope(n,height*.0055);
     #else
      vec3 ridge=surfaceSlope(n,height*.0017);
@@ -1100,7 +1155,11 @@ ${groundShader}
   #endif
   #if defined(ROOTS) || defined(MOSS) || defined(BARK) || defined(WOOD)
    #ifdef BARK
-    rough=tex.a;
+    #ifdef PALM_CANE
+     rough=mix(.60,tex.a,.24);
+    #else
+     rough=tex.a;
+    #endif
     ao=1.-.24*cavity;
    #endif
    // Moist sheltered bark retains a little film in the scan's grooves
@@ -1343,6 +1402,16 @@ ${groundShader}
     base*=1.-.074*wet;
    #endif
    ${leafFacesGLSL}
+   #ifdef COAST_PALM
+    if(!gl_FrontFacing && palmSilver>0.){
+     float value=dot(base,vec3(.22,.65,.13));
+     float bloom=palmSilver*(1.-.31*wet);
+     base=mix(base,vec3(.82,.94,.90)*(1.45*value+.055),bloom);
+     tissue*=1.-.43*bloom;
+     rough=mix(rough,.73,bloom);
+     spec=mix(spec,.018,bloom);
+    }
+   #endif
    #ifdef RIDGE_LEAF
     // Cecropia has a silvery felt of hairs beneath the blade. Keep the
     // contrast of its veins and the local colour of the individual tree.
