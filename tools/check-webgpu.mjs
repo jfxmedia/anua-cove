@@ -787,6 +787,37 @@ async function verifyIsland() {
   assert.deepEqual(walk, { resting: true, bending: true })
   console.log('Spring approach and live foliage contact passed')
   await checkSpringFluid(page)
+  await page.evaluate(async () => {
+    const { view, renderer, player } = anua
+    view.reset()
+    player.reset()
+    const scene = view.water.waterScene
+    const reach = scene.getObjectByName('Upper creek')
+    if (!reach?.userData.flowSurface || !reach.material.visible || !reach.material.depthWrite)
+      throw Error('Missing upper water or depth and motion classification')
+    const spray = scene.getObjectByName('Water spray').geometry
+    async function run(time) {
+      anua.frame(165.486, 44.8, -1.14, -.44, time, 12)
+      await renderer.settle()
+      const wet = view.swash.level(165.486, 44.8, time)
+      if (!(wet > player.y - 1.62 && wet < player.y)) throw Error('Player lost the upper bed')
+      const points = []
+      for (let i = 0; i < spray.drawRange.count; i++)
+        if (spray.attributes.position.getX(i) > 150 && spray.attributes.flight.getW(i) <= -3)
+          points.push(spray.attributes.position.getY(i))
+      return points
+    }
+    const a = await run(8.2), b = await run(8.3), quiet = await run(200)
+    anua.frame(240.19, 55.12, -1.35, -.34, 8.2, 12)
+    await renderer.settle()
+    const back = await run(8.2)
+    if (!a.length || !b.length || a[0] === b[0] || quiet.length ||
+        a.length !== back.length || a.some((y, i) => y !== back[i]))
+      throw Error('Unstable rapid spray after recession or re-entry')
+    view.reset()
+    player.reset()
+  })
+  console.log('Upper rapids, recession, headwaters and return passed')
   const falls = await page.evaluate(async ({ pose, strike, centerZ }) => {
     const { view, renderer } = anua
     const { water, swash } = view

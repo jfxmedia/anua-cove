@@ -1,4 +1,5 @@
 import { creekGLSL } from './creek-water.js'
+import { upperWakeChart, upperWakeGLSL } from './upper-wake.js'
 import { activeCascade } from './cascade.js'
 import { plungeRipples } from './plunge-ripples.js'
 import { flowFraction } from './rain-cycle.js'
@@ -51,7 +52,17 @@ const propagate =
 ${shorePagesGLSL}
 uniform sampler2D survey,kicks,poolMap;
 ${creekGLSL}
-bool upperColumn(vec2 p,inout float level,inout float depth){
+${upperWakeGLSL}
+uniform float creekScale;
+bool upperColumn(vec2 p,inout float level,inout float depth,out bool reach,out vec2 velocity){
+ reach=inUpperReach(p);
+ velocity=vec2(0.);
+ if(reach){
+   vec3 cell=upperWakeCell(p,creekScale);
+   velocity=cell.xy;
+   depth=cell.z;
+   return true;
+ }
  if(!inCreekChart(p))return false;
  vec4 cell=creekCell(p);
  if(cell.r<=0.)return false;
@@ -98,7 +109,13 @@ void main(){
  // On the creek the coastal survey is only needed beside a wall.
  // Elsewhere keep its blended depth and reuse the same contact sample.
  float level=0.,column=0.;
- bool forest=upperColumn(p,level,column);
+ bool reach;
+ vec2 drift;
+ bool forest=upperColumn(p,level,column,reach,drift);
+ if(reach && column<.004){
+   gl_FragColor=vec4(0.,0.,column<0.?1.:0.,0.);
+   return;
+ }
  vec2 wallLoad=vec2(0.);
  if(!forest){
    vec3 uv=shoreUV(p);
@@ -109,7 +126,7 @@ void main(){
  }
  ivec2 stone=ivec2(floor((p-surveyOrigin)*density));
  vec2 interval=vec2(-.51);
- if(all(greaterThanEqual(stone,ivec2(0)))&&all(lessThan(stone,textureSize(survey,0))))
+ if(!reach && all(greaterThanEqual(stone,ivec2(0)))&&all(lessThan(stone,textureSize(survey,0))))
    interval=(texelFetch(survey,stone,0).rg*255.-128.)/254.;
  float hit=step(interval.x,level)*step(level,interval.y);
  if(border<1./density||column<.004||hit>.5){
@@ -143,7 +160,8 @@ void main(){
  float velocity=rippleStep(h-previous,losses,curvature,courant2,density);
  // An advancing contact line drives the exposed face. Unforced
  // boundaries just reflect waves arriving from either side.
- if(area>0.){
+ // The upper survey already supplies the mean stagnation head.
+ if(area>0. && !reach){
   // Sample outside the cells that already turn the current along the wall.
   // Only the incoming normal component can generate stagnation head.
   vec2 inward=normalize(vec2(side,front));
@@ -238,7 +256,9 @@ export function waveletField(renderer, swash, u, adaptive = false) {
   const plunge = swash.creek?.cascade && plungeRipples(swash.creek, kicks, ppm, w, h)
   let atFalls = false
   const impulses = new T.DataTexture(kicks, w, h, T.RedFormat)
+  const upperWake = upperWakeChart()
   const uniforms = {
+    upperWake: uniform(upperWake),
     state: uniform(src.texture),
     survey: uniform(swash.rocks.texture),
     surveyOrigin: uniform(new T.Vector2(swash.rocks.left, swash.rocks.south)),
@@ -455,7 +475,7 @@ export function waveletField(renderer, swash, u, adaptive = false) {
       return src
     },
     dispose() {
-      for (const o of [src, dst, resolved, impulses, forcing, mesh.geometry, solve, normals]) o.dispose()
+      for (const o of [src, dst, resolved, impulses, forcing, upperWake, mesh.geometry, solve, normals]) o.dispose()
     },
   }
 }

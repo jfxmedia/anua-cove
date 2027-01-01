@@ -23,6 +23,7 @@ import { facetsGLSL } from './caustics.js'
 import { sprayLightGLSL, splashFootprintGLSL } from './spray-light.js'
 import { seaHaze } from './sea-haze.js'
 import * as T from 'three'
+import { climateGLSL } from './crown-cover.js'
 import { changedItems } from './dynamic-attributes.js'
 import { resolveLight } from './light-field.js'
 import { refractionGLSL } from './refraction.js'
@@ -1998,7 +1999,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       uniforms: params,
       transparent: true,
       depthWrite: false,
-      vertexShader: waterShelterGLSL + splashFootprintGLSL + `
+      vertexShader: waterShelterGLSL + climateGLSL + splashFootprintGLSL + `
       attribute float radius;
       attribute vec4 flight;
       varying vec3 stretch,shelter;
@@ -2015,6 +2016,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
         bool fine=flight.w<=-3.;
         sparkle=fine?-1.:jet?-1.-flight.w:flight.w;
         shelter=jet?waterShelter(point):vec3(0.);
+        if(fine && point.x>17.1) shelter.x=max(shelter.x,forestClimate(point.xz).r*.92);
         float projected=size.y*radius*projectionMatrix[1][1]/max(.02,p.w);
         if(!jet && projected<=.21){
           gl_PointSize=0.;

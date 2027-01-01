@@ -1,5 +1,7 @@
 import * as T from 'three'
 import { course, stationAt } from './upper-course.js'
+import { creekGLSL } from './creek-water.js'
+import { land } from './coast.js'
 import { creekAt } from './jungle-creek.js'
 import { first } from './atmosphere.js'
 import { climateGLSL } from './crown-cover.js'
@@ -20,6 +22,9 @@ import { wakeSample } from './wake-field.js'
 const columns = 33
 const end = course.at(-1).s
 const joinX = 17.1
+// The falls grid divides [19,78] into 175 intervals, quartered at
+// the shelf. Share its vertices exactly, then fan into the bend.
+const seamStep = (78 - 19) / (175 * 4)
 const start = course.find(p => p.x > joinX).s
 const rows = Math.ceil((end - start) / .078)
 const chunk = 160
@@ -39,10 +44,11 @@ export function upperGrid(firstRow, lastRow) {
     for (let i = 0; i < columns; i++, k++) {
       const d = (2 * i / (columns - 1) - 1) * (p.width + .13)
       const x = j ? p.x + p.tx * tip - p.tz * d * Math.min(1, j / 5) : joinX
-      const z = p.z + p.tz * tip + p.tx * d
+      const seamZ = 19 + (20 + i) * seamStep
+      const z = seamZ + Math.min(1, j / 10) * (p.z + p.tz * tip + p.tx * d - seamZ)
       const c = creekAt(x, z)
       xyz.set([x, c.level, z], 3 * k)
-      flow.set([c.vx, c.vz, c.lift, c.depth], 4 * k)
+      flow.set([c.vx, c.vz, j ? c.lift : land(Math.fround(x), Math.fround(z)), c.depth], 4 * k)
       profile.set([c.foam, c.air, s, (i + 3 - j % 3) % 3], 4 * k)
       if (i && j > firstRow) {
         indices.set([k - columns - 1, k - columns, k - 1, k - 1, k - columns, k], index)
@@ -61,6 +67,8 @@ export function upperGrid(firstRow, lastRow) {
 }
 
 export const upperVertex = cornerGLSL + cloudVertex + rainFieldGLSL + climateGLSL + waterShelterGLSL + wakeSample + `
+uniform sampler2D poolMap;
+${creekGLSL}
 uniform float t,creekScale;
 attribute vec4 stream,section;
 varying vec3 pos;
@@ -69,17 +77,25 @@ void main(){
  corner=vec3(equal(ivec3(int(section.w)),ivec3(0,1,2)));
  pos=position;
  vec4 wave=rippleAt(pos.xz);
+ vec4 wake=wakeMotion(pos.xz);
  float wet=smoothstep(.004,.067,stream.w);
  float breaking=section.y*creekScale*creekScale;
  // The upstream bow retains a pressure head. Breaking water on the
  // shoulders heaves in shorter packets that run down the local slope.
- float phase=section.z*15.1+t*(5.6+9.1*creekScale);
+ float phase=section.z*15.1+t*13.2;
  float chop=breaking*wet*(.009*sin(phase)+.006*sin(1.63*phase+pos.z*13.));
- pos.y+=stream.z*creekScale+wave.z*wet+chop;
- current=vec4(stream.xy*creekScale,stream.w,section.z);
+ if(pos.x<17.101){
+   // The first row shares the animated shelf height and wet mask.
+   // Its third stream component stores the sampled bed at that vertex.
+   float level=creekHeight(creekCell(pos.xz),pos.xz);
+   float lift=wave.w*smoothstep(.001,.013,wave.z);
+   pos.y=level*(1.-smoothstep(107.,230.,length(pos.xz-cameraPosition.xz)))+
+         wave.z*smoothstep(.006,mix(.084,.031,lift),level-stream.z);
+ }else pos.y+=stream.z*creekScale+wave.z*wet+chop;
+ current=vec4(stream.xy*creekScale+wake.xy*wet,stream.w,section.z);
  white=vec4(section.x*creekScale*creekScale,breaking,wave.xy*wet);
  float canopy=max(waterShelter(pos).x,forestClimate(pos.xz).r*.92);
- weather=vec4(canopy,siteWeather(pos.xz).x,wave.w*wet,wet);
+ weather=vec4(canopy,siteWeather(pos.xz).x,max(wave.w,max(wake.z,wake.w))*wet,wet);
  cloudBeam=cloudLight(pos);
  gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
 }`
@@ -87,6 +103,7 @@ void main(){
 export const upperFragment = first + resolveLight + reflectionGLSL + seaMapsGLSL + bubblePatchGLSL +
   waterMotionGLSL + meshGLSL + `
 uniform vec2 size,clip;
+uniform vec3 clearSun;
 uniform sampler2D mirror,under,depth;
 uniform mat4 reflectionVP;
 uniform float mirrorHeight,foamAmount;
@@ -134,12 +151,12 @@ void main(){
  float fresnel=waterFresnel(sat(dot(n,view)),ct);
  float lit=visibility(pos,vec3(0.,1.,0.),1.-canopy)*cloudBeam;
  vec3 sky=ambient*(1.-.78*canopy);
- vec3 sunlit=direct*lit;
+ vec3 sunlit=clearSun*lit;
  // Preserve individual dark stones, wet foreground leaves and shallow
  // gravel at exactly the opaque pixel. Limit attenuation by the local bed.
  float path=min(gap*length(cameraPosition-pos)/here,column/max(.36,ct));
  vec3 transmission=exp(-path*vec3(.91,.36,.27));
- vec3 bed=bedLight(pixel,base,direct);
+ vec3 bed=bedLight(pixel,base,clearSun*(1.-smoothstep(9.,22.,here)));
  vec3 water=mix((sky+sunlit*.39)*vec3(.037,.32,.255),bed,transmission);
  vec4 reflectedWater=vec4(0.);
  float matchPlane=1.-smoothstep(.12,.52,abs(mirrorHeight-pos.y));

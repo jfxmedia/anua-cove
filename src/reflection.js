@@ -1,3 +1,4 @@
+import { course } from './upper-course.js'
 import { creekAt, falls } from './jungle-creek.js'
 import * as T from 'three'
 import { channelWeight, ease, head, hollow } from './spring-layout.js'
@@ -162,10 +163,20 @@ export function mirrorVisibility(create) {
     new T.Vector3(falls.x - 1, 1.45, falls.z - 2),
     new T.Vector3(falls.x + 2, falls.y + falls.drop + .5, falls.z + 2),
   )
+  const valley = []
+  for (let i = 0; i < course.length; i += 80) {
+    const box = new T.Box3()
+    for (const p of course.slice(i, i + 81)) {
+      box.expandByPoint(new T.Vector3(p.x, p.level, p.z))
+    }
+    valley.push(box.expandByVector(new T.Vector3(1.5, .18, 1.5)))
+  }
   const frustum = new T.Frustum(), matrix = new T.Matrix4()
-  function aboveCreek(camera) {
+  function aboveCreek(camera, height) {
     matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse)
-    return frustum.setFromProjectionMatrix(matrix).intersectsBox(upper)
+    frustum.setFromProjectionMatrix(matrix)
+    return frustum.intersectsBox(upper) || valley.some(box =>
+      (height == null || (height >= box.min.y - .52 && height <= box.max.y + .52)) && frustum.intersectsBox(box))
   }
   // A second scan can still be in flight while the first hint is valid.
   // Keep that hint tied to the lens that actually produced it.
@@ -191,8 +202,8 @@ export function mirrorVisibility(create) {
   }
   return {
     reset,
-    hidden(camera, time, enabled) {
-      if (!enabled || camera.position.y < 2.6 || !create || (pose && aboveCreek(camera))) {
+    hidden(camera, time, enabled, height) {
+      if (!enabled || camera.position.y < 2.6 || !create || (pose && aboveCreek(camera, height))) {
         if (pose) reset()
         return false
       }
@@ -207,8 +218,8 @@ export function mirrorVisibility(create) {
       }
       return time < until
     },
-    sample(camera, time, depth, inverse) {
-      if (!create || camera.position.y < 2.6 || time < next || aboveCreek(camera)) return
+    sample(camera, time, depth, inverse, height) {
+      if (!create || camera.position.y < 2.6 || time < next || aboveCreek(camera, height)) return
       probe ??= create()
       // A busy asynchronous probe has not accepted a new lens or job.
       // Leave the real in-flight answer eligible until its normal expiry.

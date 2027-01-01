@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { Matrix4, Scene } from 'three'
+import { Walker } from '../src/physics.js'
+import { creekRows, creekWater } from '../src/creek-water.js'
 import { land } from '../src/coast.js'
 import { scenery } from '../src/geometry.js'
 import { course, stationAt } from '../src/upper-course.js'
@@ -77,4 +79,18 @@ test('water emerges from under the limestone roof and the last cross-section sta
     const x = end.x - end.tz * d, z = end.z + end.tx * d
     assert(colliders.some(o => o.bottom < end.level && o.shape.height(x, z) > end.level))
   }
+})
+
+test('wading off the bank into the boulder run picks up downstream momentum', () => {
+  const image = { width: 516, height: creekRows, data: new Uint8Array(516 * creekRows * 4) }
+  const field = creekWater({ image, userData: { updateRects: new Map() } })
+  const p = new Walker(colliders, () => {}, () => {}, (x, z, t) => field.level(x, z, 0, t))
+  const x = 163.37, z = 45.76
+  Object.assign(p, { x, z, y: land(x, z) + 1.62, yaw: -1.14 })
+  assert(land(x, z) > field.level(x, z, 0, 8.2))
+  for (let i = 1; i <= 165; i++) {
+    p.move({ forward: 1, side: 0 }, 1 / 60, 8.2 + i / 60)
+    assert(!p.swimming && !p.airborne)
+  }
+  assert(p.x > x + 1.4 && p.depth > .09 && p.currentX < -.3)
 })

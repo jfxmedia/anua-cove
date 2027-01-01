@@ -111,8 +111,16 @@ export function creekAt(x, z) {
     // Match the first section of the upper survey across the shelf.
     const half = falls.width * .5 + .1 * ramp(.15, 1.25, run)
     const bank = span - half - notch
-    const level = falls.y + falls.drop + .058 * run
-    const depth = (.11 + .097 * ramp(0, 1.1, run)) * ramp(0, .28, -bank)
+    let level = falls.y + falls.drop + .058 * run
+    let depth = (.11 + .097 * ramp(0, 1.1, run)) * ramp(0, .28, -bank)
+    // The survey enters obliquely. Match the entire transverse cut,
+    // including its higher outer edge, without flattening the lip.
+    if (run > .6 && span < .85) {
+      const end = upperAt(16.6, z)
+      const join = ramp(.6, 1.1, run) * ramp(.85, .6, span)
+      level += (end.level - 2.3938) * join
+      depth = mix(depth, end.depth, join)
+    }
     const vx = -falls.speed + .61 * ramp(0, 1.25, run)
     const vz = -.21 * cos(run * 2.2) * ramp(0, .52, run)
     return bank >= 3.9 ? null : { bank, level, depth, vx, vz }
@@ -185,18 +193,23 @@ export function sprayBedCeiling(x, z) {
   return c.level - c.depth + gravelPeak
 }
 
+// Bed relief is also sampled by the local wake boundary. Reduce the
+// gravel height where it would otherwise close a shallow wet margin.
+export function creekGravel(x, z, c) {
+  const gravel = gravelX * sin(3.62 * x + z) + gravelZ * cos(4.19 * z - 1.7 * x) + gravelJoint * sin(7.4 * z + 5.7 * x)
+  return c.s == null ? gravel : gravel * (1 - .6 * ramp(0, 3, c.s) * ramp(-.14, 0, c.bank))
+}
+
 export function creekBed(x, z, h) {
   // Ground is fixed. The pressure bow and transient aeration ride over
   // this bed and must never lift a stone, the player or a tree root.
   const c = x >= 16.6 ? upperAt(x, z) : creekAt(x, z)
   if (!c) return h
   const { level, bank, depth } = c
-  // Keep the same gravel relief through the scoured bed and shallow shelf.
-  const gravel = gravelX * sin(3.62 * x + z) + gravelZ * cos(4.19 * z - 1.7 * x) + gravelJoint * sin(7.4 * z + 5.7 * x)
-  const rim = max(0, bank)
-  const cut = c.s == null ? 0 : ramp(0, 3, c.s)
-  const wall = .34 + .058 * sin(x + z * .4) - cut * .13 * Math.tanh(7 * c.bend * Math.sign(c.side) || 0)
-  const y = level - depth + gravel * (1 - .6 * cut * ramp(-.14, 0, bank)) + rim * wall
+  // Erosion steepens the outer bank and leaves a low inside bar.
+  const turn = c.s == null ? 0 : ramp(0, 3, c.s) * Math.tanh(7 * c.bend * Math.sign(c.side))
+  const wall = .34 + .058 * sin(x + z * .4) - .13 * turn
+  const y = level - depth + creekGravel(x, z, c) + max(0, bank) * wall
   const run = x - falls.x
   const bed = mix(h, y, bedWeight(bank, z))
   // Broaden the cliff into the shoulders. At the lip the rock stays
