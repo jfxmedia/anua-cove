@@ -274,3 +274,21 @@ test('the jet quiets at low flow and returns after the shower without moving the
   audio.update(345, 12)
   assert.equal(loops.stream1, full)
 })
+
+test('rain grows in stereo, yields to immersion and releases both voices after the shower', () => {
+  const { audio, loops, pans, p } = scene()
+  audio.update(275, 12)
+  const fine = loops.rainLeft
+  assert(fine > 0 && pans.rainLeft < 0 && pans.rainRight > 0)
+  audio.update(300, 12)
+  assert(loops.rainLeft > fine * 4)
+  assert.equal(loops.rainRight, loops.rainLeft)
+  p.y = -.1
+  audio.update(301, 12)
+  assert.equal(loops.rainLeft + loops.rainRight, 0)
+  p.y = 1.62
+  audio.update(302, 12)
+  assert(loops.rainRight > 0)
+  audio.update(340, 12)
+  assert.equal(loops.rainLeft + loops.rainRight, 0)
+})

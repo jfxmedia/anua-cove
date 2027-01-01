@@ -1,4 +1,4 @@
-import { showerAt } from './rain-cycle.js'
+import { showerAt, stormCloud, groundLoad } from './rain-cycle.js'
 import { clamp, smooth } from './coast.js'
 import { hourMs, wrapHour } from './day.js'
 import { offshoreWind } from './sea-wind.js'
@@ -10,7 +10,7 @@ function airMass(hour, t, state) {
   // The cloud bank precedes the shower, then leaves before the creek
   // empties. Use the same history for wet leaves when seeking or resuming.
   const rain = showerAt(t)
-  const cloud = Math.max(showerAt(t + 12), rain)
+  const cloud = stormCloud(t)
   const fair = clamp(.48 + .31 * Math.sin(.0093 * t + .38) + .21 * Math.sin(.0227 * t - .8))
   const overcast = fair + (1 - fair) * cloud
   const vapour = clamp(.55 + .30 * Math.sin(.0061 * t + .84) + .15 * Math.sin(.016 * t - .39))
@@ -25,7 +25,11 @@ function airMass(hour, t, state) {
   const mixing = ventilation * (1 - .41 * overcast)
   // Leaves can collect condensation in air that is still visibly clear.
   const supply = smooth(.275, .90, humidity - .15 * mixing)
-  const fog = smooth(.50, .95, humidity - .21 * mixing) * (1 - .47 * mixing)
+  // A wet floor continues to supply vapour as the storm clears. Solar
+  // heating disperses it sooner at midday than in the two cool shoulders.
+  const residual = groundLoad(t) * (.045 + .09 * cooling)
+  const fog = smooth(.50, .95, humidity + residual * (1 - humidity) - .21 * mixing) *
+    (1 - .47 * mixing) * (.63 + .37 * Math.max(cooling, cloud))
   state.set(supply, fog, ventilation, overcast)
   return .19 + 1.23 * smooth(.15, 1, humidity)
 }

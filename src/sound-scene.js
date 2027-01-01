@@ -1,4 +1,5 @@
-import { flowFraction, showerAt } from './rain-cycle.js'
+import { crownClosure } from './crown-cover.js'
+import { flowFraction, showerAt, leafLoad } from './rain-cycle.js'
 import { clamp, land, pigments, smooth, trail, rng } from './coast.js'
 import { creekAt, creekPath, falls, landing } from './jungle-creek.js'
 import { entryProfile } from './entry-flow.js'
@@ -49,6 +50,7 @@ function upperCreek(p, lower, power, strength) {
 // the rendered eye, including the third-person boom crossing the surface.
 export function soundScene(view, p, bus, seed) {
   const { swash, water, colliders, camera, grackle, riverBirds, canopyBirds } = view
+  const rainRandom = rng(16111)
   const random = rng(seed),
     last = {},
     rocks = barriers(colliders)
@@ -65,6 +67,8 @@ export function soundScene(view, p, bus, seed) {
     second = -Infinity,
     nextDrip = 0,
     nextBubble = 0,
+    nextTap = 0,
+    raining = false,
     lastLanding = -Infinity,
     immersed = false,
     wake = 0
@@ -432,7 +436,28 @@ export function soundScene(view, p, bus, seed) {
       }
       bus.loop('stream' + i, 'creek', voice.gain, voice.pan, voice.hz, 0.88 + i * 0.063, i * 7.3)
     }
-    const gust = 0.9 + 0.1 * sin(0.93 * p.x + 0.49 * p.z - 1.87 * t) + .38 * showerAt(t)
+    // Local stereo rain and sparser, heavier taps under a loaded crown.
+    // Keep the stream of random footsteps and animal calls independent.
+    const rain = showerAt(t)
+    const retained = leafLoad(t)
+    if (rain || retained || raining) {
+      const crown = crownClosure(water.surfaceMaterial?.uniforms?.ridgeCover?.value, p.x, p.y, p.z)
+      const level = under ? 0 : rain ** .78 * (.40 - .15 * crown)
+      const cutoff = 10600 - 3500 * crown
+      if (rain || raining) {
+        const left = bus.loop('rainLeft', 'rain', level, -.64, cutoff, .94, .4)
+        const right = bus.loop('rainRight', 'rain', level, .64, cutoff, 1.07, 2.7)
+        // Keep sending zero during the mixer's retirement delay.
+        raining = left || right || rain > 0
+      }
+      const taps = .37 * rain + .63 * crown * retained
+      if (!under && taps > .012 && (t >= nextTap || dt < 0)) {
+        bus.play(rainRandom() < .5 ? 'drop5' : 'drop14', .025 + .052 * taps,
+          1.14 + .55 * rainRandom(), 1.7 * rainRandom() - .85, cutoff, { priority: 0 })
+        nextTap = t + (.045 + .25 * rainRandom()) / (.13 + taps)
+      }
+    }
+    const gust = 0.9 + 0.1 * sin(0.93 * p.x + 0.49 * p.z - 1.87 * t) + .38 * rain
     const day = smooth(5.4, 6.7, hour) * smooth(18.75, 17.45, hour)
     bed('palms', 'leaves', -4, 17, 4, gust * (0.08 + 0.33 * forest), 18, 9900, 0.6, 0.96, 5)
     bed('grove', 'leaves', 9, 19, 6, 0.086 + 0.26 * forest, 18, 9800, 0.65, 1.07, 19)

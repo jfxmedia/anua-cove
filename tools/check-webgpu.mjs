@@ -13,6 +13,7 @@ import { checkBreakers } from './breaker-check.mjs'
 import { checkRefraction } from './refraction-check.mjs'
 import { checkBeachOptics } from './beach-optics-check.mjs'
 import { checkAdaptiveWater } from './adaptive-water-check.mjs'
+import { checkRain } from './rain-check.mjs'
 import { checkFallsMirror } from './check-falls-mirror.mjs'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
@@ -95,7 +96,7 @@ async function open(supported) {
   assert.equal(assets, supported)
   return page
 }
-try {
+async function verifyIsland() {
   const unsupported = await open(false)
   assert.match(await unsupported.locator('#state').textContent(), /needs WebGPU/)
   assert.equal(await unsupported.locator('#state a').getAttribute('href'), url)
@@ -151,6 +152,13 @@ try {
   assert(!(await page.locator('#waterMesh').isChecked()))
   assert(!(await page.locator('#waterParticles').isChecked()))
   assert(await page.locator('#waterParticleEffects').isChecked())
+  if (process.env.RAIN_ONLY === '1') {
+    await page.keyboard.press('Escape')
+    await checkRain(page)
+    assert.deepEqual(errors, [])
+    console.log('WebGPU rain passed on', route, await page.evaluate(() => anua.driver))
+    return
+  }
   // Hold a single pose for every layer combination. End with just the shaded
   // surface for the optical checks below.
   const layers = ['#waterSurface', '#waterMesh', '#waterParticles']
@@ -1145,8 +1153,12 @@ try {
   assert.deepEqual(errors, [])
   console.log('Palm grab, hang and drop passed without helper banners')
   await checkFallsMirror(page)
+  await checkRain(page)
   assert.deepEqual(errors, [])
   console.log('WebGPU island passed on', await page.evaluate(() => anua.driver))
+}
+try {
+  await verifyIsland()
 } finally {
   await browser.close()
 }

@@ -54,7 +54,8 @@ function motionBounds(box, flags, rest = box, attributes, indices, start, count)
     let bend = 0
     for (let j = start; j < start + count; j++)
       bend = Math.max(bend, Math.abs(breeze.getX(indices[j])))
-    return box.expandByVector(travel.set(0.187, 0.295, 0.12).multiplyScalar(bend).addScalar(0.005))
+    // Wet pinnae add up to .043 m of load and .024 m of impulse per bend.
+    return box.expandByVector(travel.set(0.187, 0.362, 0.12).multiplyScalar(bend).addScalar(0.005))
   }
   const soft = flags.SOFT || flags.FLEX
   if (soft) {
@@ -76,11 +77,12 @@ function motionBounds(box, flags, rest = box, attributes, indices, start, count)
     // Only tighten the idle box. Keep the full bounds below for contact.
     const pulse = 0.036 * amount * (flags.MUSA ? 2.45 : 1)
     travel.set(0.76, 0.63, 0.27).multiplyScalar(pulse).addScalar(0.005)
+    travel.y += .043 * amount
     box.wind = rest.clone().expandByVector(travel)
   }
   const pad = soft ? 0.96 : flags.FROND ? 0.26 : 0.09
-  box.min.y -= soft ? 1.1 : flags.FROND ? 0.36 : 0.025
-  box.max.y += soft ? 0.74 : flags.FROND ? 0.36 : 0.025
+  box.min.y -= soft ? 1.1 : flags.FROND ? 0.44 : 0.068
+  box.max.y += soft ? 0.74 : flags.FROND ? 0.44 : 0.068
   return expanded(box, pad)
 }
 // The large eastern forest batches alternate species along kilometre-long

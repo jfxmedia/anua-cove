@@ -45,6 +45,30 @@ function bubbles(ctx, seed) {
   return out
 }
 
+// One repeatable bed for the unresolved impacts. Short noise bursts
+// overlap a softer hiss. Wrap each decay so the loop has no seam.
+function rainNoise(ctx) {
+  const random = rng(43523)
+  const out = ctx.createBuffer(1, rate * 4, rate)
+  const samples = out.getChannelData(0)
+  let low = 0
+  for (let i = 0; i < samples.length; i++) {
+    const white = random() - .5
+    low += .18 * (white - low)
+    samples[i] = .044 * white + .25 * low
+  }
+  for (let i = 0; i < 1550; i++) {
+    const at = Math.floor(random() * samples.length)
+    const decay = .978 + .015 * random()
+    let gain = .05 + .26 * random() ** 4
+    for (let j = 0; j < 450; j++) {
+      samples[(at + j) % samples.length] += gain * (random() - .5)
+      gain *= decay
+    }
+  }
+  return out
+}
+
 export function soundMixer(ctx, sounds, now = () => ctx.currentTime) {
   const mix = ctx.createGain(),
     air = ctx.createBiquadFilter(),
@@ -92,8 +116,11 @@ export function soundMixer(ctx, sounds, now = () => ctx.currentTime) {
     v.src.stop(time + 0.035)
   }
 
+  // Keep synthesis out of the asset count used to resume interrupted decoding.
+  let patter
   function loop(id, bank, level, pan, cutoff, pitch, offset, wet = false) {
-    const buffer = sounds[bank]
+    if (bank === 'rain' && !patter && level >= .008) patter = rainNoise(ctx)
+    const buffer = bank === 'rain' ? patter : sounds[bank]
     if (!buffer) return
     const time = now()
     let v = tracks.get(id)
@@ -115,6 +142,7 @@ export function soundMixer(ctx, sounds, now = () => ctx.currentTime) {
     v.gain.setTargetAtTime(level, time, 0.11)
     v.pan.setTargetAtTime(clamp(pan, -1, 1), time, 0.044)
     v.cutoff.setTargetAtTime(cutoff, time, 0.085)
+    return true
   }
 
   // Start now or shortly after a real contact. The shared sprite contains

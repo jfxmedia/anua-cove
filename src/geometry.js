@@ -12,6 +12,7 @@ import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { outlets } from './rock-outlets.js'
 import { makeSurface } from './surfaces.js'
+import { rainBed } from './rain-bed.js'
 import { terrainStrip, weldTerrainNormals } from './terrain-detail.js'
 import { cliffX, cliffWidth, exposure, summit } from './headland.js'
 import { land, rng, shore, smooth, pigments } from './coast.js'
@@ -273,8 +274,9 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
       swash.rocks.capture(meshes[id], v.matrix)
       // Use the actual instance transform, including non-uniform scale.
       // Very small cobbles share the wet layer but don't spawn subpixel drops.
-      if (sx > 0.27 && y < 0.55) {
-        swash.rocks.register(outlets[keyId], v.matrix, color[0], land, keyId)
+      const scan = m.defines.STONE && sx > .61 ? prepareRock(meshes[id]) : null
+      if (sx > 0.27 && (y < 0.55 || scan)) {
+        swash.rocks.register(outlets[keyId], v.matrix, color[0], land, keyId, scan)
       }
     }
     batches.get(key).items.push([v.matrix.clone(), color])
@@ -335,7 +337,7 @@ export function terrain(env) {
   xs.sort((a, b) => a - b)
   env.floorPatches = []
   const seams = []
-  function surface(floor, name, headland = false) {
+  function surface(floor, name, headland = false, columns = 0) {
     const points = floor.attributes.position
     const paint = new Float32Array(3 * points.count)
     for (let i = 0; i < points.count; i++) {
@@ -357,6 +359,7 @@ export function terrain(env) {
       paint.set(color, i * 3)
     }
     floor.setAttribute('shade', new T.Float32BufferAttribute(paint, 3))
+    if (columns) floor.setAttribute('uv', new T.BufferAttribute(rainBed(points, columns, paint), 2))
     const flags = ['GROUND', 'LOCAL_COLOR']
     if (headland) flags.push('CLIFF')
     // The same survey and transition strips must intercept sunlight on
@@ -367,7 +370,7 @@ export function terrain(env) {
   }
   function patch(x, z, name) {
     const floor = grid(x, z, land)
-    const mesh = surface(floor, name, x[0] > 408 && x[0] < 720)
+    const mesh = surface(floor, name, x[0] > 408 && x[0] < 720, x.length)
     env.floorPatches.push({ x, z, points: floor.attributes.position })
     seams.push({ geometry: floor, columns: x.length, rows: z.length })
     if (x === xs && z === zs) mesh.userData.homeGridSize = [x.length, z.length]
