@@ -1,3 +1,4 @@
+import { cloudReceiver, cloudVertex } from './cloud-shadow.js'
 import { crownBlend, midstoryEnd } from './distant-forest.js'
 import { flashFieldGLSL } from './bioluminescence.js'
 import { wetAssets } from './wet-assets.js'
@@ -65,6 +66,10 @@ const cutout =
   '(defined(FOLIAGE) && !defined(GRASS) && !defined(STALK)) || defined(SWARD) || defined(PART_HAIR) || defined(PART_BROWS)'
 const needsUV = `!defined(SUN_PASS) || ${cutout} || defined(MUSA)`
 const vert =
+  `#if !defined(FOLIAGE) && !defined(SUN_PASS)
+${cloudVertex}
+#endif
+` +
   probeVertex +
   rainBedVertex +
   '\n#if !defined(SUN_PASS) && !defined(FOLIAGE)\n' +
@@ -379,6 +384,9 @@ void main(){
  #ifndef SUN_PASS
   // Even a faded vertex contributes light to the visible part of its triangle.
   incidentLight(pos,norm);
+  #ifndef FOLIAGE
+   cloudBeam=cloudLight(pos);
+  #endif
   #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)||defined(TUFA)
    seaLine=0.;
    #if defined(TUFA) && !defined(CLIFF)
@@ -433,7 +441,11 @@ const frag =
   flashFieldGLSL +
   '\n#endif\n' +
   `
-#ifndef FOLIAGE
+#ifdef FOLIAGE
+${cloudReceiver}
+#else
+uniform vec3 clearSun;
+varying float cloudBeam;
 varying float seaLine;
 #endif
 #if defined(FOLIAGE) || defined(WOOD) || defined(BARK) || defined(MOSS) || defined(ROOTS) || defined(GROUND)
@@ -1315,6 +1327,11 @@ ${groundShader}
  float inland=smoothstep(9.,17.,max(pos.z,pos.x-28.));
  float outside=mix(1.,.10+.90*smoothstep(.18,.95,roomLight.r),inland);
  float sh=visibility(pos,geometric,outside);
+ #ifdef FOLIAGE
+  sh*=cloudLight(pos);
+ #else
+  vec3 direct=clearSun*cloudBeam;
+ #endif
  #if defined(GROUND) || defined(STONE) || defined(LIMESTONE) || defined(LEAF_MASK) || defined(TILED_BARK) || defined(SCAN_BARK)
   vec3 dxN=dFdx(n),dyN=dFdy(n);
   float variance=min(.062,.036*(dot(dxN,dxN)+dot(dyN,dyN)));
@@ -1557,6 +1574,8 @@ export function makeSurface(u, textures, id, flags = []) {
     earthN: uniform(textures['earth-n']),
   }
   if (use.FOLIAGE) {
+    // No sky disc on leaves. Reuse the directional slot for the clear beam.
+    uniforms.direct = u.clearSun
     const finish = leafWeather[id] ?? leafWeather.blade
     uniforms.leafFinish = uniform(new T.Vector4(...finish.slice(0, 4)))
     if (!use.STALK) {
