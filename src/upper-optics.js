@@ -42,6 +42,13 @@ float riverFocus(vec3 curve,float arm,float pixel){
  return clamp(gain-1.,-.55,1.95);
 }
 
+float riverBeam(float sunHeight,float cloud,float share,float column,float bank,float air,float pixel){
+ float power=smoothstep(.08,.23,sunHeight)*cloud*share;
+ power*=smoothstep(.008,.045,column)*(1.-smoothstep(.32,.52,column));
+ power*=smoothstep(.006,.055,bank)*(1.-smoothstep(.04,.56,air));
+ return power*(1.-smoothstep(.012,.038,pixel));
+}
+
 float riverContact(float low,float high,float expected,float here,float pixel){
  // Inspect every texel the bilinear radiance read will use. Reject a
  // branch above water, an unrelated deeper bed or an occluding bank.

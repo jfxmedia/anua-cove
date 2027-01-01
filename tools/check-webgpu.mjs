@@ -11,6 +11,7 @@ import { checkSpringFluid } from './check-spring-fluid.mjs'
 import { checkTerrainShadows } from './terrain-shadow-check.mjs'
 import { checkBreakers } from './breaker-check.mjs'
 import { checkRefraction } from './refraction-check.mjs'
+import { checkStreamOptics } from './stream-optics-check.mjs'
 import { checkBeachOptics } from './beach-optics-check.mjs'
 import { checkAdaptiveWater } from './adaptive-water-check.mjs'
 import { checkRain } from './rain-check.mjs'
@@ -113,6 +114,7 @@ async function verifyIsland() {
   await checkSwashFront(compute)
   await checkBreakers(compute)
   await checkRefraction(compute)
+  await checkStreamOptics(compute)
   await checkBeachOptics(compute)
   await checkCloudProbe(compute)
   await checkAdaptiveWater(compute)
@@ -808,6 +810,18 @@ async function verifyIsland() {
       return points
     }
     const a = await run(8.2), b = await run(8.3), quiet = await run(200)
+    const { solar, mirrorDetail, mirrorHeight } = reach.material.uniforms
+    for (const [hour, yaw] of [[12, 2.29], [1, 1.72]]) {
+      anua.frame(186.8, 44.68, yaw, -.78, 8.2, hour)
+      await renderer.settle()
+      if (hour === 12 ? !(solar.value.y > 0) : !(solar.value.y < 0))
+        throw Error('Deadfall lost the day/night solar direction')
+      const level = view.swash.level(186.8, 44.68, 8.2)
+      if (mirrorDetail.value > 0 && !(Math.abs(mirrorHeight.value - level) < .52))
+        throw Error('Mirror lost the reach beside the log')
+    }
+    anua.frame(242.3, 54.96, -1.35, -.25, 8.2, 12)
+    await renderer.settle()
     anua.frame(240.19, 55.12, -1.35, -.34, 8.2, 12)
     await renderer.settle()
     const back = await run(8.2)
@@ -817,7 +831,7 @@ async function verifyIsland() {
     view.reset()
     player.reset()
   })
-  console.log('Upper rapids, recession, headwaters and return passed')
+  console.log('Upper rapids, recession, deadfall lighting, headwaters and return passed')
   const falls = await page.evaluate(async ({ pose, strike, centerZ }) => {
     const { view, renderer } = anua
     const { water, swash } = view

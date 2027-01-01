@@ -189,6 +189,9 @@ uniform vec2 causticCenter;
 uniform float causticQuality,causticBias;
 float solarFocus(vec3 p,float d,float facing){
  if(causticQuality<.5||d<=.003||facing<=.001)return 1.;
+ // Beyond the waterfall shelf the projector only knows the marine
+ // bathymetry. The upper water pass focuses sunlight at its own bed.
+ if(p.x>17.1 && p.z>19. && p.y>1.5)return 1.;
  vec2 uv=(p.xz-causticCenter+vec2(16.,21.))/vec2(32.,40.);
  vec2 edge=min(uv,1.-uv)*vec2(32.,40.);
  // Let disturbed water defocus the sun in a centimetre-deep sheet.

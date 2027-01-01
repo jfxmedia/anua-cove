@@ -216,10 +216,7 @@ void main(){
  float focus=0.;
  float directShare=1.-sat(1.25*surface.a);
  float depthBelow=dot(pos-hitPoint,grade);
- float beam=smoothstep(.08,.23,solar.y)*cloudBeam*directShare;
- beam*=smoothstep(.008,.045,depthBelow)*(1.-smoothstep(.32,.52,depthBelow));
- beam*=smoothstep(.006,.055,reach.w)*(1.-smoothstep(.04,.56,turbulence));
- beam*=1.-smoothstep(.012,.038,footprint);
+ float beam=riverBeam(solar.y,cloudBeam,directShare,depthBelow,reach.w,turbulence,footprint);
  if(causticQuality>.5 && beam>.002){
    float incidence=sat(dot(grade,sun));
    vec3 refracted=refract(-sun,grade,1./1.333);

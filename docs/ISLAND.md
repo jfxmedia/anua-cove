@@ -28,7 +28,9 @@ time and pose, not a locked weather preset.
   the canopy field and dynamic shadows update separately.
 - `?start=rapids` puts you ankle-deep between two boulder groups. Follow
   the current down to the falls or walk upstream past the wider pools.
+  At `?start=deadfall` a trunk lodged against a rock splits the current.
   At `?start=headwaters` the creek emerges under a limestone ledge.
+  Low cascade palms and hoja santa arch over the first ten feet of water.
   The channel winds 268 m up the lower slope. It gains about 20 m in
   elevation and ends halfway to the summit in horizontal distance.
 - `?start=ribbons`: look between the two low-water ribbons at the wet rocks.
