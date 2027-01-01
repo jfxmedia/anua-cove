@@ -43,7 +43,8 @@ import { rockGrit } from './rock-grit.js'
 import { traveler } from './traveler.js'
 import { followCamera } from './camera.js'
 import { sunShadows } from './shadows.js'
-import { mirrorHeight, refreshMirror, mirrorVisibility, reflectedLens, boatNeedsMirror } from './reflection.js'
+import { fallsMirror } from './falls-mirror.js'
+import { refreshMirror, mirrorVisibility, reflectedLens, boatNeedsMirror } from './reflection.js'
 import { ocean } from './water.js'
 import { passWorkCounter } from './telemetry.js'
 // Requiring both switches keeps legacy bookmarks (including PC ?msaa=1)
@@ -99,6 +100,7 @@ export function createView(
   u.causticMap = uniform(null)
   u.causticBias = uniform(0)
   u.causticQuality = uniform(waterSettings.caustics)
+  u.mirrorConfidence = uniform(1)
   u.mirrorDetail = uniform(waterSettings.reflections)
   u.seaMist = uniform(waterSettings.mist)
   u.foamAmount = uniform(waterSettings.foam)
@@ -259,6 +261,7 @@ export function createView(
   contacts.watch()
   const placeMirror = reflectedLens()
   const candidateLens = new T.PerspectiveCamera(), candidateFrustum = new T.Frustum()
+  const plane = fallsMirror(colliders, grackle.habitat.aboveSurface)
   const receivers = mirrorVisibility(renderer.receiverProbe)
   let adaptive = false,
     oldReflection = -10,
@@ -309,6 +312,7 @@ export function createView(
     reflection.setSize(Math.max(1, Math.ceil(width * sc)), Math.max(1, Math.ceil(height * sc)))
     oldReflection = -10
     receivers.reset()
+    plane.reset()
     caustics.invalidate()
   }
   let inspecting = false
@@ -400,13 +404,20 @@ export function createView(
     const stagger = reducedAdaptive && shoreStep
     const phoneReuse = reducedAdaptive && projection.phoneEffects.value
     const canSkip = adaptive && !flight && !show && !pebble && oldReflection >= 0
-    const hidden = receivers.hidden(camera, time, canSkip)
     const observer = flight || player
+    // Use the unjittered eye. Free flight freezes simulation time; never
+    // leave a timed exchange half complete during inspection.
+    plane.update(camera, observer, time, !flight && u.mirrorDetail.value > 0)
+    if (plane.force) {
+      receivers.reset()
+      caustics.invalidate()
+    }
+    const hidden = !plane.force && receivers.hidden(camera, time, canSkip)
     const nearBoat = boat.near(camera.position)
     const boatGuard = phoneReuse && !hidden && u.mirrorDetail.value > 0 && nearBoat
     let inLens = false
     if (boatGuard) {
-      placeMirror(camera, candidateLens, mirrorHeight(observer.x, observer.z))
+      placeMirror(camera, candidateLens, plane.height)
       inLens = boat.inMirror(viewVolume(candidateLens, candidateFrustum), u.sun.value)
     }
     const boatRefresh = boatNeedsMirror(nearBoat, phoneReuse, reflectedBoat, inLens)
@@ -419,7 +430,8 @@ export function createView(
     const refresh =
       !hidden &&
       u.mirrorDetail.value > 0 &&
-      (!!flight ||
+      (plane.force ||
+        !!flight ||
         inspecting ||
         camera.projectionMatrix.elements[5] !== mirrorCam.projectionMatrix.elements[5] ||
         Math.abs(hour - lastHour) > 0.001 ||
@@ -443,11 +455,7 @@ export function createView(
       // When out of range, retain the conservative default. The first
       // newly-near frame then clears/refreshes any previously drawn hull.
       reflectedBoat = !boatGuard || inLens
-      placeMirror(camera, mirrorCam, mirrorHeight(observer.x, observer.z))
-      projection.reflectionVP.value.multiplyMatrices(
-        mirrorCam.projectionMatrix,
-        mirrorCam.matrixWorldInverse,
-      )
+      placeMirror(camera, mirrorCam, plane.height)
     }
     // A trunk can retract the third-person boom by metres in one frame.
     // Follow the traveler for range fades and cell residency, but always
@@ -484,11 +492,18 @@ export function createView(
       renderer.setRenderTarget(reflection)
       renderer.render(world, mirrorCam)
       u.reflected.value = false
+      // Publish the matrix and level together with their matching pixels.
+      projection.reflectionVP.value.multiplyMatrices(
+        mirrorCam.projectionMatrix,
+        mirrorCam.matrixWorldInverse,
+      )
+      plane.drawn()
       u.sandReflection.value = reflection.texture
       oldReflection = time
       lastPos.copy(camera.position)
       lastRot.copy(camera.quaternion)
     }
+    u.mirrorConfidence.value = plane.alpha
     passWork?.mark('scenery')
     sample?.mark('scenery')
     lastHour = hour
@@ -624,6 +639,7 @@ export function createView(
     resetHistory()
     oldReflection = -10
     receivers.reset()
+    plane.reset()
     caustics.invalidate()
   }
   function reset() {
@@ -697,6 +713,7 @@ export function createView(
       adaptive = enabled
       oldReflection = -10
       receivers.reset()
+      plane.reset()
       caustics.invalidate()
     },
     prepare(hour, progress) {
