@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import sharp from 'sharp'
 import { Vector3 } from 'three'
+import { land } from '../src/coast.js'
 import { BrushField } from '../src/brush.js'
 import { coastalPalms, plantCoastalPalms } from '../src/coastal-palms.js'
 import { creekAt } from '../src/jungle-creek.js'
@@ -29,6 +31,10 @@ test('the three short palms keep the same crown geometry and stem collisions acr
     const { position, normal } = mesh.geometry.attributes
     assert.deepEqual(compact.meshes[i].geometry.attributes.position.array, position.array)
     assert(normal.array.every(Number.isFinite))
+    if (mesh.name.endsWith(' fronds')) {
+      for (let j = 0; j < position.count; j++)
+        assert(position.getY(j) > land(position.getX(j), position.getZ(j)), mesh.name + ' clears the bank')
+    }
     assert(mesh.geometry.index.array.every(j => j < position.count))
     triangles += mesh.geometry.index.count / 3
   }
@@ -65,4 +71,41 @@ test('a passing body bends sampled fronds from each species and releases them', 
     assert.equal(point.hinge.angle.lengthSq(), 0)
   }
   brush.dispose()
+})
+
+test('articulated fans, pinnae and ribs keep separate registered scan strips', async () => {
+  const { meshes } = survey()
+  const lanes = new Set()
+  for (const mesh of meshes) {
+    if (mesh.name.endsWith(' stems')) {
+      assert.equal(mesh.material, 'bark')
+      continue
+    }
+    assert.equal(mesh.material, 'coastal-leaf')
+    const { index, attributes: { uv } } = mesh.geometry
+    const lane = i => Math.floor(uv.getX(index.getX(i)) * 8)
+    for (let i = 0; i < index.count; i += 3) {
+      const strip = lane(i)
+      assert.equal(lane(i + 1), strip)
+      assert.equal(lane(i + 2), strip)
+      lanes.add(strip)
+      if (strip < 6) assert.equal(strip >= 3, mesh.name.startsWith('Buccaneer'))
+    }
+  }
+  assert.equal(lanes.size, 8)
+  const color = sharp('public/assets/coastal-leaf.webp')
+  const finish = sharp('public/assets/coastal-leaf-n.webp')
+  for (const map of [color, finish]) {
+    const { width, height, channels } = await map.metadata()
+    assert.deepEqual([width, height, channels], [512, 1024, 4])
+  }
+  const alpha = await color.extractChannel(3).raw().toBuffer()
+  const at = (x, y) => alpha[y * 512 + x]
+  for (let strip = 0; strip < 3; strip++) {
+    const x = strip * 64
+    assert(at(x + 32, 978) < 100 && at(x + 18, 978) > 200 && at(x + 46, 978) > 200)
+  }
+  assert(alpha.every((a, i) => i % 512 < 448 || a === 255), 'solid petiole')
+  const tissue = await finish.extractChannel(3).raw().toBuffer()
+  assert(new Set(tissue).size > 20)
 })
