@@ -16,6 +16,7 @@ export async function checkClouds(page) {
         throw Error('Missing cloud volume or island draw')
       return {
         body: u.cloudBody.value.toArray(), edge: u.cloudEdge.value.toArray(),
+        lift: u.cloudLift.value.toArray(), deck: u.cloudDeck.value.toArray(),
         direct: u.direct.value.r, diffuse: u.ambient.value.g,
       }
     }
@@ -25,6 +26,8 @@ export async function checkClouds(page) {
   const [clear, moving, storm, turned, recovered, replay] = samples
   assert.notDeepEqual(clear.body, moving.body)
   assert.notDeepEqual(clear.edge, moving.edge)
+  assert.notDeepEqual(clear.deck, moving.deck)
+  assert(storm.lift[0] >= clear.lift[0] && storm.lift[2] > .9)
   assert(clear.direct > 2 && storm.direct === 0 && storm.diffuse > 0 && recovered.direct > 2)
   assert.deepEqual(turned, storm)
   assert.deepEqual(replay, clear)
