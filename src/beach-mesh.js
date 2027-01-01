@@ -50,3 +50,33 @@ export function batchBeachRocks(world, env) {
   batch.userData.surveyedWater = true
   return batch
 }
+
+// Shells, washed-up wood and coral use different surface shaders, but their
+// fixed, opaque silhouettes need only positions. Leave the much larger beds
+// of pebbles instanced. Retain the original per-fragment size cutoff.
+export function batchBeachShadows(world, env) {
+  const parts = []
+  const matrix = new Matrix4()
+  for (const mesh of world.children) {
+    if (!mesh.isInstancedMesh || !mesh.layers.isEnabled(1) ||
+        !['driftwood', 'shell', 'whelk', 'coral'].includes(mesh.name)) continue
+    const casters = mesh.userData.sunCasters
+    for (let i = 0; i < mesh.count; i++) {
+      if (casters && !casters[i]) continue
+      mesh.getMatrixAt(i, matrix)
+      const g = new BufferGeometry()
+      g.setAttribute('position', mesh.geometry.attributes.position.clone().applyMatrix4(matrix))
+      g.setIndex(mesh.geometry.index)
+      parts.push(g)
+    }
+    mesh.layers.disable(1)
+  }
+  if (!parts.length) return
+  // Reuse the tiled rocks' depth program. This mesh never draws in colour.
+  const surface = env.material('shelf', ['STONE', 'DOUBLE', 'LOCAL_COLOR'])
+  const batch = env.add(mergeGeometries(parts), surface)
+  batch.name = 'Strand shadows'
+  batch.layers.set(1)
+  batch.userData.surveyedWater = true
+  return batch
+}

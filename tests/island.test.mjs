@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { assets, geology, scenery } from '../src/geometry.js'
-import { batchBeachRocks } from '../src/beach-mesh.js'
+import { batchBeachRocks, batchBeachShadows } from '../src/beach-mesh.js'
 import { plant } from '../src/vegetation.js'
 import { groundCover } from '../src/understory.js'
 import { land, crossing, placements, islandSurvey, forestSurvey } from '../src/coast.js'
@@ -218,6 +218,14 @@ test('walk both ways between beaches through the planted scene', async (t) => {
   assert.equal(beach.geometry.attributes.shade.count, beach.geometry.attributes.position.count)
   assert.equal(beach.material.uniforms.armTex.value, loaded.tex['strand-arm'])
   assert(beach.userData.surveyedWater && beach.layers.isEnabled(1) && beach.layers.isEnabled(2))
+  const debris = world.children.filter(m => ['driftwood', 'shell', 'whelk', 'coral'].includes(m.name))
+  const casters = debris.filter(m => m.layers.isEnabled(1))
+  const shadowIndices = casters.reduce((n, m) => n + m.geometry.index.count *
+    (m.userData.sunCasters?.filter(Boolean).length ?? m.count), 0)
+  const shadow = batchBeachShadows(world, env)
+  assert.equal(shadow.geometry.index.count, shadowIndices)
+  assert.equal(shadow.layers.mask, 2)
+  assert(debris.every(m => !m.layers.isEnabled(1) && m.layers.isEnabled(0)))
   indexObstacles(colliders)
   // Each connected frond stays rigid under contact, including paired
   // calathea stalks and blades, even in the reduced geometry batches.
