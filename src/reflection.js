@@ -209,6 +209,9 @@ export function mirrorVisibility(create) {
     sample(camera, time, depth, inverse) {
       if (!create || camera.position.y < 2.6 || time < next || aboveCreek(camera)) return
       probe ??= create()
+      // A busy asynchronous probe has not accepted a new lens or job.
+      // Leave the real in-flight answer eligible until its normal expiry.
+      if (probe.available === false) return
       remember(camera, time)
       const id = ++generation
       next = time + 0.16

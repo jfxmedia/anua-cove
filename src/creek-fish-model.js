@@ -143,7 +143,10 @@ function scales(u) {
   vec3 N=normalize(n),v=normalize(cameraPosition-p);
   if(dot(N,v)<0.)N=-N;
   float diffuse=max(0.,dot(N,sun));
-  float light=visibility(p,N)*solarFocus(p,depth,diffuse);
+  float light=visibility(p,N);
+  // No incident sun in a closed palm shadow. The caustic map uses
+  // an explicit LOD; keep the original multiplier for partial light.
+  if(light>0.)light*=solarFocus(p,depth,diffuse);
   // Discrete spots under a thin scattering surface. Filter both the
   // lateral flecks and fin rays before they slip below a screen pixel.
   vec2 tile=mark*vec2(23.,3.5);
@@ -155,7 +158,8 @@ function scales(u) {
   float side=step(-.6,mark.y)*(1.-step(.46,mark.y))*(1.-step(.28,mark.x));
   float rays=step(1.5,mark.y)*(1.-smoothstep(.22,.6,fwidth(mark.x)));
   float albedo=1.-.63*scale*spot*detail*side-.16*rays*(.5+.5*cos(mark.x*6.283));
-  float glint=pow(sat(dot(normalize(v+sun),N)),42.);
+  float glint=0.;
+  if(light>0.)glint=pow(sat(dot(normalize(v+sun),N)),42.);
   vec3 col=c*albedo*(ambient*(.53+.18*N.y)+direct*light*diffuse);
   col+=direct*light*diffuse*glint*vec3(.26,.29,.31);
   col+=ambient*vec3(.014,.038,.044)*pow(1.-sat(dot(v,N)),3.);

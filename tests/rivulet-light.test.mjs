@@ -33,7 +33,7 @@ test('free water reflects at both interfaces without an opaque outline at grazin
   assert.match(shader, /float fres=waterFresnel\(cosine,ct\);/)
   assert.match(shader, /if\(!attached\)fres=2\.\*fres\/\(1\.\+fres\);/)
   assert.match(shader, /fres\*=masking;/)
-  assert.match(shader, /float glint=lit\*masking\*/)
+  assert.match(shader, /if\(lit>0\.\)\{[\s\S]*?glint=lit\*masking\*/)
   // Sweep incidence from the silhouette to face-on, including the
   // smoothest lip and roughest unresolved splash. Even the thickest
   // unaerated fold should show the stone clearly when viewed face-on.

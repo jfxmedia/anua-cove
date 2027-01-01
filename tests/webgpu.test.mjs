@@ -271,6 +271,9 @@ test('leaves retain cutouts, lighting and contact without binding wet surface in
   }
   const sand = surface('sand', ['GROUND', 'LOCAL_COLOR'], true)
   for (const name of wet) assert(sand.textures.some(t => t.name === name), name)
+  assert.doesNotMatch(sand.fragment, /textureSampleCompare\(img_(shadowTex|movingTex),/)
+  for (const name of ['shadowTex', 'movingTex'])
+    assert(sand.fragment.includes('textureSampleCompareLevel(img_' + name + ','))
 })
 
 test('GPU timestamp collection stays disabled on unsupported adapters', () => {

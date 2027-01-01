@@ -6,6 +6,7 @@ import { land } from '../src/coast.js'
 import { creekFish } from '../src/creek-fish.js'
 import { creekAt } from '../src/jungle-creek.js'
 import { Spring } from '../src/spring.js'
+import { compile } from '../tools/gpu-shaders.mjs'
 
 const visitor = { x: -4, z: 2 }
 function setup() {
@@ -112,4 +113,18 @@ test('single moving batch keeps a caught fish at the bill until swallowed and re
   advance(0, visitor)
   draw(0)
   assert.deepEqual(mesh.instanceMatrix.array, start)
+})
+
+test('molly direct caustic and specular terms use the moving shadow in both compiled views', () => {
+  const { mesh } = setup()
+  const { defines, vertexShader: vert, fragmentShader: frag } = mesh.material
+  const { textures, fragment, mirrorVariant } = compile({ defines: { ...defines, USE_INSTANCING: 1 }, vert, frag })
+  assert(textures.some(t => t.name === 'causticMap'))
+  assert(textures.some(t => t.name === 'movingTex'))
+  assert(textures.some(t => t.name === 'shadowTex'))
+  assert(mirrorVariant)
+  const focus = fragment.match(/fn solarFocus[^\n]*\{([\s\S]*?)\n\}/)?.[1]
+  assert(focus && focus.includes('textureSampleLevel'))
+  assert.doesNotMatch(focus, /\b(?:dpdx|dpdy|fwidth|textureSample)\(/)
+  assert.match(fragment, /let (\w+) = light;\s*if \(\1 > 0f\) \{[\s\S]*?solarFocus_[\s\S]*?light = \([^;]+\*/ )
 })

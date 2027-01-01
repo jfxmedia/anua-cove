@@ -130,6 +130,44 @@ fn encode(c:vec3f)->vec3f {
   let l=clamp(c,vec3f(0.),vec3f(64.));
   return sqrt(l/(1.+l));
 }
+// A single sun point is valid. Only integrate a repeating two-texel
+// pattern in BOTH axes. The normal path reuses the existing four taps;
+// the confirmation reads are behind the isolated-highlight test.
+// The footprint follows the jitter, not a fixed even/odd screen phase.
+fn sunPoint(alpha:f32)->bool {
+  return abs(alpha-254./255.) < .5/255.;
+}
+fn filterSunGrid(c:vec3f, a:vec2i, edge:vec2i, scale:f32,
+                 c00:vec4f,c10:vec4f,c01:vec4f,c11:vec4f)->vec3f {
+  let g=vec4f(c00.g,c10.g,c01.g,c11.g);
+  let alpha=vec4f(c00.a,c10.a,c01.a,c11.a);
+  let columns=max(g.xy,g.zw);
+  let peak=max(columns.x,columns.y);
+  let other=max(min(columns.x,columns.y),max(min(g.x,g.z),min(g.y,g.w)));
+  if(peak<.5 || peak-other<=.045 || any(a<vec2i(0)) || any(a>=edge)){return c;}
+  let corner=vec2i(select(0,1,columns.y>columns.x),select(0,1,max(g.z,g.w)==peak));
+  if(!sunPoint(alpha[u32(corner.x+2*corner.y)])){return c;}
+  let p=a+corner;
+  let q=p+vec2i(2)-4*corner;
+  if(any(q<vec2i(0))||any(q>edge)){return c;}
+  let x=textureLoad(source,vec2i(q.x,p.y),0);
+  let y=textureLoad(source,vec2i(p.x,q.y),0);
+  if(!sunPoint(x.a)||!sunPoint(y.a)||
+     textureLoad(seaTags,vec2i(q.x,p.y),0).x!=6u ||
+     textureLoad(seaTags,vec2i(p.x,q.y),0).x!=6u){return c;}
+  // Three unrelated flashes can form an L. Require the far corner too,
+  // and reject a foreground spray layer even over otherwise valid water.
+  let diagonal=textureLoad(source,q,0);
+  if(!sunPoint(diagonal.a)||textureLoad(seaTags,q,0).x!=6u){return c;}
+  let strength=smoothstep(.045,.16,min(min(peak,diagonal.g),min(x.g,y.g))-other);
+  if(strength<=0. || textureLoad(seaTags,a,0).x!=6u ||
+     textureLoad(seaTags,a+vec2i(1,0),0).x!=6u || textureLoad(seaTags,a+vec2i(0,1),0).x!=6u ||
+     textureLoad(seaTags,a+vec2i(1),0).x!=6u){return c;}
+  // Distribute energy, don't just dim the peak. Use only current water
+  // colors. Do not alter the motion class, previous depth or history.
+  let mean=encode(.25*(light(c00.rgb)+light(c10.rgb)+light(c01.rgb)+light(c11.rgb)));
+  return mix(c,mean,.95*strength*(1.-smoothstep(.52,.65,scale)));
+}
 fn linearLight()->bool {return f.tracking.z>0.;}
 fn advanced()->bool {return f.tracking.y>0.;}
 fn viewDepth(d:f32)->f32 {
@@ -367,6 +405,11 @@ ${tiled ? `  // Solid footprints share one depth class. Mixed leaves use opaque
       }
     }
   } else if(tag!=4u) {tag=0u;}
+  if(scale<.65 && f.tracking.x>0. && any(ids==vec4u(4u)) &&
+     all((ids==vec4u(4u))|(ids==vec4u(6u))|(ids==vec4u(7u))) &&
+     any(abs(vec4f(c00.a,c10.a,c01.a,c11.a)-254./255.)<vec4f(.5/255.))){
+    c=filterSunGrid(c,a,edge,scale,c00,c10,c01,c11);
+  }
   // Alpha packs the surface class, reuse, motion and partial coverage.
   // Presentation can skip sharpening at reactive edges using this byte.
   textureStore(resolved,at,vec4f(c,f32(tag+select(0u,16u,reused)+select(0u,32u,moved)+select(0u,64u,partial&&tag==5u))/255.));

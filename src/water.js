@@ -866,10 +866,14 @@ void main(){
     stirred<.025 && rings<.02 && excitation<.001 &&
     lifted<.045 && silt<.045;
  bool trackBed=false;
+ // 254 is still reactive (never reprojected). Identify direct solar
+ // highlights independently of the bed, foam and reflected scenery.
+ bool sunPeak=false;
  if(trackWater){
    vec3 luma=vec3(.2126,.7152,.0722);
    float total=max(.0001,dot(water,luma));
    float specular=dot(sunGlint,luma);
+   sunPeak=specular>.16*total;
    float reflectedLight=specular+reflectance*dot(refl,luma);
    trackWater=specular<.09*total && reflectedLight<.52*total;
    float bedLightShare=dot(bottom*trans,luma)*(1.-reflectance)*(1.-haze);
@@ -890,6 +894,7 @@ void main(){
     cap==0. && stirred==0. && rings==0. && (live==0. || scatter.z<=.001) && excitation<=.001){
    gl_FragColor=finishWater(water*(1.-.42*faceWindow),here);
    if(trackWater)gl_FragColor.a=waterByte(trackBed,pos,velocity,pulse.y,gradient);
+   else if(sunPeak)gl_FragColor.a=254./255.;
    gl_FragColor.rgb=meshTint(gl_FragColor.rgb,ink);
    return;
  }
@@ -1227,6 +1232,7 @@ void main(){
    water*=1.-(.42-.21*intact)*faceWindow;
    gl_FragColor=finishWater(water,here);
    if(trackWater)gl_FragColor.a=waterByte(trackBed,pos,velocity,pulse.y,gradient);
+   else if(sunPeak)gl_FragColor.a=254./255.;
    gl_FragColor.rgb=meshTint(gl_FragColor.rgb,ink);
    return;
  }
@@ -1452,6 +1458,8 @@ void main(){
  // swash front can travel in opposite directions over the very same bed.
  if(trackWater && foam<.025 && bridge<.02 && cover<.02 && sheet>.98)
    gl_FragColor.a=waterByte(trackBed,pos,velocity,pulse.y,gradient);
+ else if(sunPeak && foam<.025 && bridge<.02 && cover<.02 && sheet>.98)
+   gl_FragColor.a=254./255.;
  // Only an exposed, transported beach film has a known surface velocity.
  // Require its actual visible wall, away from advancing stacks, folding
  // seams, pinned bubbles and spray. A newly uncovered window uses the
