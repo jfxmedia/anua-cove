@@ -506,6 +506,8 @@ void main(){
  vec2 rebound=scatter.xy*local;
  float cap=scatter.w*local;
  float speedMask=smoothstep(.09,.95,length(velocity));
+ // Follow the surge through a gap even after the offshore pulse fades.
+ float surge=surgeFace(velocity,localGradient,column,pool*(1.-channel));
  // A narrow jet carries the fine film nearly at current speed. Keep
  // wind chop and the slower, trapped water in the lee independent.
  float jet=max(pool,eddy)*speedMask*(1.-channel)*live;
@@ -514,7 +516,11 @@ void main(){
  // normal. Keep the original gradients and both fields through the bend.
  if(upstream<1.){
    float offshore=smoothstep(5.,21.,here);
-   if(offshore<1.)slope=lensSlope(p,localGradient,waterDepth,t)+(.083+.12*shore)*(aSlope+.76*bSlope+.53*cSlope+.36*sparkleSlope);
+   if(offshore<1.){
+     vec2 lens=lensSlope(p,localGradient,waterDepth,t);
+     slope=shoalLens(lens,localGradient,waterDepth,pool*(1.-channel))
+           +(.083+.12*shore)*(aSlope+.76*bSlope+.53*cSlope+.36*sparkleSlope);
+   }
    if(offshore>0.){
      // A grazing pixel covers more wavelets than a downward one.
      float texels=.173*foamWidth();
@@ -531,7 +537,7 @@ void main(){
    slope=mix(slope,localGradient*.84,.41*sheltered);
    slope+=rebound+.048*eddy*bSlope;
    // Give the traveling face more relief than the quieter water behind it.
-   slope=mix(slope,localGradient*1.19+rebound+.045*(aSlope+.82*bSlope),.60*ridge*(1.-offshore));
+   slope=mix(slope,localGradient*1.19+rebound+.045*(aSlope+.82*bSlope),.60*max(ridge,surge)*(1.-offshore));
    slope+=(.153*collision+.28*breaking)*(aSlope+.77*cSlope);
    vec2 across=vec2(-velocity.y,velocity.x);
    slope+=.092*jet*across*dot(across,cSlope+.61*sparkleSlope)/(.45+dot(across,across));
@@ -751,6 +757,20 @@ void main(){
        haze*=1.-recover;
      }
    }
+ }else if(pool>.45 && channel==0. && haze>.005 && thickness<2.8){
+   // At low angles the eye can see a submerged stone beyond the top
+   // of a bore. Keep the original opaque pixel and its caustic lighting.
+   float span=thickness*length(cameraPosition-pos)/here;
+   vec3 hit=pos-view*span;
+   float overlap=min(pool,poolMix(hit.xz));
+   if(overlap>.45 && span<2.8 && channelMix(hit.xz)==0.){
+     float level=dot(basin(hit.xz).rg,vec2(65280.,255.))/32768.-1.;
+     float wetDepth=level-hit.y;
+     float recover=coastalBedConfidence(wetDepth,waterDepth,level-pos.y,span)
+                   *smoothstep(.45,1.,overlap)*smoothstep(.005,.055,haze);
+     optical=mix(optical,max(0.,wetDepth)*perMetre,recover);
+     haze*=1.-recover;
+   }
  }
  vec3 lagoon=mix(vec3(.008,.229,.239),vec3(.004,.066,.128),smoothstep(.89,4.7,waterDepth));
  lagoon=mix(lagoon,vec3(.023,.313,.291),fresh);
@@ -768,8 +788,11 @@ void main(){
  vec3 water=bottom*trans+lagoon*(1.-trans);
  // The rolling shoulder still filters the bed in full shadow. Only
  // direct scattering and the later sun glints vanish at zero visibility.
- float thin=ridge*smoothstep(.022,.19,length(localGradient))*smoothstep(.032,.21,column);
- float glass=intact*thin*(.6+.34*smoothstep(-.4,.55,a.x+b.y));
+ float thin=max(ridge,surge)*smoothstep(.022,.19,length(localGradient))*smoothstep(.032,.21,column);
+ // Keep the body translucent below the moving shoulder. A spilling
+ // patch loses the clear face as its own local air concentration rises.
+ float clarity=1.-smoothstep(.04,.49,max(impact,history.g));
+ float glass=max(intact,surge*clarity)*thin*(.6+.34*smoothstep(-.4,.55,a.x+b.y));
  water*=1.-glass*vec3(.36,.065,.04);
  if(vis>0.){
    float backlight=smoothstep(.06,.89,-dot(view.xz,sun.xz))*(1.-darkness);
@@ -928,7 +951,7 @@ void main(){
  bool trackWater=!rainHit && trackFrame.x>0. && ink==0. && reflectance<.55 &&
     thickness>.01 && column>.008 && breaking<.045 && collision<.04 &&
     stirred<.025 && rings<.02 && excitation<.001 &&
-    lifted<.045 && silt<.045;
+    lifted<.045 && silt<.045 && surge<.06;
  bool trackBed=false;
  // 254 is still reactive (never reprojected). Identify direct solar
  // highlights independently of the bed, foam and reflected scenery.

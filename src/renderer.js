@@ -77,7 +77,7 @@ export function createView(
     swash = new Swash(compact, true)
   const world = new T.Scene(),
     camera = new T.PerspectiveCamera(65, 1, 0.035, islandFar)
-  const { u, clock } = atmosphere(loaded.tex.sky)
+  const { u, clock } = atmosphere(loaded.seaSeed)
   const indirect = irradiance(
     u,
     loaded.tex.light.image,
@@ -330,10 +330,10 @@ export function createView(
     plane.reset()
     caustics.invalidate()
   }
-  function updateAtmosphere(time, hour) {
+  function updateAtmosphere(time, hour, observer) {
     u.t.value = time
     offshoreWind(time, u.seaWind.value)
-    clock(hour)
+    clock(hour, observer)
   }
   let inspecting = false
   function render(
@@ -363,7 +363,7 @@ export function createView(
       } else stone.scale.copy(pebbleScale)
       stone.position.sub(offset.copy(rockCenter).multiply(stone.scale).applyQuaternion(stone.quaternion))
     }
-    updateAtmosphere(time, hour)
+    updateAtmosphere(time, hour, flight || player)
     const wave = manualWave(time)
     u.bigWave.value.set(wave.origin, wave.amplitude)
     if (indirect.update(hour)) oldReflection = -10
@@ -623,6 +623,7 @@ export function createView(
     visibility.dispose()
     layers.dispose()
     u.twilightMap.value.dispose()
+    u.skyMap.value.dispose()
     lighting.dispose()
     motion?.dispose()
     reconstruction?.dispose()

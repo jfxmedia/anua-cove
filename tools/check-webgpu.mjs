@@ -11,9 +11,11 @@ import { checkSpringFluid } from './check-spring-fluid.mjs'
 import { checkTerrainShadows } from './terrain-shadow-check.mjs'
 import { checkBreakers } from './breaker-check.mjs'
 import { checkRefraction } from './refraction-check.mjs'
+import { checkBeachOptics } from './beach-optics-check.mjs'
 import { checkAdaptiveWater } from './adaptive-water-check.mjs'
 import { checkRain } from './rain-check.mjs'
 import { checkFallsMirror } from './check-falls-mirror.mjs'
+import { checkClouds } from './check-clouds.mjs'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -109,6 +111,7 @@ async function verifyIsland() {
   await checkSwashFront(compute)
   await checkBreakers(compute)
   await checkRefraction(compute)
+  await checkBeachOptics(compute)
   await checkAdaptiveWater(compute)
   await compute.close()
   const page = await open(true)
@@ -1150,6 +1153,7 @@ async function verifyIsland() {
   assert.deepEqual(treeActions, { labels: ['Hang', 'Let go', 'Jump'], falling: true })
   assert.deepEqual(errors, [])
   console.log('Palm grab, hang and drop passed without helper banners')
+  await checkClouds(page)
   await checkFallsMirror(page)
   await checkRain(page)
   assert.deepEqual(errors, [])

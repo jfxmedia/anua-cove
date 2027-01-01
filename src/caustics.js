@@ -10,6 +10,23 @@ import { land } from './coast.js'
 import { rayGrid, rayTiles } from './ray-grid.js'
 import { causticSpectrumGLSL } from './caustic-spectrum.js'
 
+export const shoalLensGLSL = `
+// The component running down a free-surface gradient gains kinetic
+// energy. A cross-current, a level pool and a dry lip give zero.
+float surgeFace(vec2 velocity,vec2 grade,float column,float solved){
+ float pressureRun=max(0.,-dot(velocity,grade));
+ return solved*smoothstep(.009,.098,pressureRun)*
+        smoothstep(.012,.079,column)*(1.-smoothstep(.42,.95,column));
+}
+// The wind lens attenuates short waves on a shallow bed. Restore the
+// resolved face of a bore in both views of the interface (sun and eye).
+// Avoid the artificial slope down to a dry cell at the last few mm.
+vec2 shoalLens(vec2 lens,vec2 grade,float column,float solved){
+ float face=solved*smoothstep(.012,.079,column)*smoothstep(.0016,.036,dot(grade,grade));
+ return mix(lens,grade,.87*face);
+}
+`
+
 // The same short gravity waves tilt the visible surface and bend the sun.
 // The two solved ripple fields carry disturbances across both passes.
 export const facetsGLSL =
@@ -21,6 +38,18 @@ vec2 lensSlope(vec2 p,vec2 slope,float depth,float tm){
  float s=smoothstep(0.,.38,depth);
  return slope*mix(.42,.94,s)+windSlope(p,tm)*mix(.17,.91,s);
 }
+${shoalLensGLSL}
+`
+export const solarFluxGLSL = `
+float solarFlux(vec3 n,vec3 light,float cover,float churn,float path){
+ // Sources span horizontal area. Project sunlight onto the tilted
+ // facet and allow for glancing rays reflected back into the air.
+ float cosI=max(0.,dot(n,light));
+ float facing=clamp(cosI/max(.12,n.y*max(.20,light.y)),0.,1.65);
+ float graze=1.-min(1.,cosI);
+ facing*=1.-graze*graze*graze*graze*graze;
+ return facing*(1.-.76*max(cover,.79*churn))*(1.-.12*min(1.,path));
+}
 `
 // The offshore bathymetry saturates at +1 m. For the inland strip
 // recover the real bed from its own chart instead of projecting through
@@ -29,6 +58,7 @@ const vertex =
   shorePagesGLSL +
   projectorWavesGLSL +
   facetsGLSL +
+  solarFluxGLSL +
   `
 uniform vec3 sun;
 uniform float t;
@@ -71,7 +101,7 @@ void main(){
  float churn=clamp(max(secondary.w,wake.z+.66*wake.w)*surface,0.,1.);
  vec2 windPoint=p-.076*wake.xy;
  vec2 wind=windSlope(windPoint,t);
- vec2 slope=lensSlopeFromWind(wind,gradient,column);
+ vec2 slope=shoalLens(lensSlopeFromWind(wind,gradient,column),gradient,column,film.z);
  if(creek>.0){
    float chop=mix(.48,.13,smoothstep(16.4,17.5,p.y));
    // A resting wake has identical coordinates in both light fields.
@@ -88,13 +118,13 @@ void main(){
  vec3 st=shoreUV(p);
  // Sand resolves the moving foam at much finer resolution than this
  // grid. Hand off gradually, retaining clear-water refraction and wakes.
- float resolved=film.z*(1.-smoothstep(.14,.42,column));
+ float resolved=sandy(p)?film.z*(1.-smoothstep(.14,.42,column)):0.;
  float foam=film.x;
- if(film.z<1.)foam=mix(shoreRead(shoreMap,p,0.).g*shoreMask(st),film.x,film.z);
+ // The atlas contribution already includes its join weight.
+ if(film.z<1.)foam+=shoreRead(shoreMap,p,0.).g*shoreMask(st)*(1.-film.z);
  float broken=max(breakerStrength(wave,column,bed),film.y);
  float cover=max(foam,broken)*(1.-resolved);
- float facing=clamp(dot(n,sun)/max(.20,sun.y),0.,1.35);
- flux=facing*(1.-.76*max(cover,.79*churn))*(1.-.12*min(1.,path));
+ flux=solarFlux(n,sun,cover,churn,path);
  source=p;
  gl_Position=vec4((hit-causticCenter+vec2(0.,1.))/vec2(16.,20.),0.,1.);
 }`
@@ -124,8 +154,9 @@ float solarFocus(vec3 p,float d,float facing){
  if(amount==0.)return 1.;
  // Broaden the footprint with optical path and viewing distance.
  // Roll off peak brightness across overlapping, unresolved ray folds.
- float spread=.18+.94*smoothstep(.35,2.75,d);
- float lod=clamp(log2(max(1.,length(p-cameraPosition)*.21))+spread,0.,3.5);
+ float range=length(p-cameraPosition);
+ float spread=mix(-.12,.18,smoothstep(1.5,5.,range))+.94*smoothstep(.35,2.75,d);
+ float lod=clamp(log2(max(1.,range*.21))+spread,0.,3.5);
  float radiance=textureLod(causticMap,uv,lod+.32+causticBias).r*6.;
  float excess=max(.0,radiance-1.);
  return mix(1.,max(.24,radiance-.29*excess*excess/(.59+excess)),amount*.83);
