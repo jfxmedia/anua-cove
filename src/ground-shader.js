@@ -398,16 +398,16 @@ export const groundShader = `
   // Rain first darkens porous material. Throughfall increases as the
   // overhead leaves fill. Let the existing water mesh own flooded pixels.
   float rainPool=0.,rainRun=0.,throughfall=0.;
-  if(rainState.x+rainState.z>0. && depth<0.){
+  if(siteRain.x+siteRain.z>0. && depth<0.){
     float opening=sat(roomLight.r);
-    float soaked=mix(rainState.z*rainState.z,rainState.z,soil);
-    float cover=mix(.27+.47*rainState.y,1.,opening);
-    throughfall=rainState.x*cover;
+    float soaked=mix(siteRain.z*siteRain.z,siteRain.z,soil);
+    float cover=mix(.27+.47*siteRain.y,1.,opening);
+    throughfall=siteRain.x*cover;
     float bare=smoothstep(.001,.011,-depth);
     wet=max(wet,bare*sat(.56*soaked+.69*throughfall+.17*micro*soaked));
     // The interpolated plane meets the scan's low points first. The
     // displaced rim of a fresh footprint holds a separate shallow lens.
-    float load=bare*smoothstep(0.,.065,rainState.z);
+    float load=bare*smoothstep(0.,.065,siteRain.z);
     float pressed=min(-printHeight,.014*soaked)*smoothstep(.96,.998,geometric.y);
     float column=max(coord.x-printHeight,pressed);
     rainPool=load*smoothstep(.00005,.0017,min(column-reliefHeight,2.*column));
@@ -416,7 +416,7 @@ export const groundShader = `
     if(coord.y>.06 && nearDetail>0.){
       float surge=sin(218.*pos.y+6.7*t+4.3*dapple+1.8*grain);
       float thread=smoothstep(.28,.92,coord.y+.38*(micro-.5)+.12*surge);
-      rainRun=bare*nearDetail*thread*(.84*throughfall+.16*rainState.y)*(.82+.18*surge);
+      rainRun=bare*nearDetail*thread*(.84*throughfall+.16*siteRain.y)*(.82+.18*surge);
     }
     free=max(free,max(rainPool,.93*rainRun));
     wet=max(wet,max(rainPool,rainRun));
@@ -559,7 +559,7 @@ export const groundShader = `
    float rainCoat=max(rainPool,rainRun);
    float drainingWall=throughfall*crack*(1.-wall.y)*(.68+.26*sin(70.*pos.y+9.*t+5.*seam.y));
    rainCoat=max(rainCoat,drainingWall);
-   float dampWall=max(wash,max(rainCoat,.57*throughfall+.26*rainState.z));
+   float dampWall=max(wash,max(rainCoat,.57*throughfall+.26*siteRain.z));
    base=mix(base,rock*mix(vec3(1.),vec3(.31,.37,.46),dampWall),stone);
    vec3 gritSlope=surfaceSlope(geometric,.008*relief+.018*seam.x-.011*crack);
    n=normalize(mix(n,normalize(geometric-gritSlope*(1.-.64*rainCoat)),stone*(1.-rainPool)));

@@ -1,3 +1,5 @@
+import { rainBeam } from '../src/shower-field.js'
+import { showerAt } from '../src/rain-cycle.js'
 import assert from 'node:assert/strict'
 import { Vector3, Vector4 } from 'three'
 import { cloudTransmission } from '../src/clouds.js'
@@ -49,7 +51,7 @@ export async function checkClouds(page) {
       if (!u.skyMap.value.isData3DTexture || renderer.info.render.calls < 10)
         throw Error('Missing cloud volume or island draw')
       return {
-        body: u.cloudBody.value.toArray(), edge: u.cloudEdge.value.toArray(),
+        t, stormCell: u.stormCell.value.toArray(), body: u.cloudBody.value.toArray(), edge: u.cloudEdge.value.toArray(),
         lift: u.cloudLift.value.toArray(), deck: u.cloudDeck.value.toArray(),
         direct: u.direct.value.r, diffuse: u.ambient.value.g,
         sun: u.sun.value.toArray(), origin: u.cloudOrigin.value.toArray(), beam: await survey(),
@@ -65,7 +67,7 @@ export async function checkClouds(page) {
   assert.notDeepEqual(clear.body, moving.body)
   assert.notDeepEqual(clear.edge, moving.edge)
   assert.notDeepEqual(clear.deck, moving.deck)
-  assert(storm.lift[0] >= clear.lift[0] && storm.lift[2] > .9)
+  assert(storm.stormCell[3] > .9 && clear.stormCell[3] === 0)
   assert(clear.direct > 2 && storm.direct === 0 && storm.diffuse > 0 && recovered.direct > 2)
   assert.deepEqual(turned, storm)
   assert.deepEqual(replay, clear)
@@ -75,13 +77,14 @@ export async function checkClouds(page) {
   assert(morning.beam.some((b, i) => Math.abs(b - evening.beam[i]) > .8))
   let worst = 0
   for (const frame of samples) {
-    const field = Object.fromEntries(['body', 'edge', 'lift', 'deck'].map(k =>
+    const field = Object.fromEntries(['body', 'edge', 'lift', 'deck', 'stormCell'].map(k =>
       [k, new Vector4(...frame[k])]))
     const sun = new Vector3(...frame.sun)
     for (const [i, value] of frame.beam.entries()) {
       const x = 256 + 8 * (14 + 28 * (i % 8) - 111.5)
       const z = 64 + 8 * (12 + 24 * Math.floor(i / 8) - 95.5)
-      const expected = cloudTransmission(field, sun, null, x - frame.origin[0], z - frame.origin[2])
+      const expected = cloudTransmission(field, sun, null, x - frame.origin[0], z - frame.origin[2]) *
+        rainBeam(showerAt(frame.t, x, z))
       worst = Math.max(worst, Math.abs(value - expected))
     }
   }

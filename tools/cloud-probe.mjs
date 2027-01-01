@@ -15,7 +15,8 @@ export async function checkCloudProbe(page) {
   ]) {
     const field = cloudField(seed)
     field.update(t, { x: .21 * t, y: -.075 * t }, moisture, storm, { x: -14, z: 9 }, hour)
-    const state = [field.body, field.edge, field.lift, field.deck].flatMap(v => v.toArray())
+    if (storm === .45) field.stormCell.set(-230, 108, 345, .9)
+    const state = [field.body, field.edge, field.lift, field.deck, field.stormCell].flatMap(v => v.toArray())
     // Sweep from low angles to overhead without entering the horizon fade.
     for (let i = 0; i < 128; i++) {
       const y = .15 + .85 * i / 127, r = Math.sqrt(1 - y * y)
@@ -27,7 +28,7 @@ export async function checkCloudProbe(page) {
   const source = glslang().compileGLSL(`#version 450
     #define CELESTIAL_DOME 1
     layout(local_size_x=64) in;
-    struct Sample { vec4 body,edge,lift,deck,ray; };
+    struct Sample { vec4 body,edge,lift,deck,cell,ray; };
     layout(std430,set=0,binding=0) buffer Batch { Sample probes[]; };
     layout(set=0,binding=1) uniform texture3D volume;
     layout(set=0,binding=2) uniform sampler linearWrap;
@@ -42,7 +43,7 @@ export async function checkCloudProbe(page) {
     void main(){
       uint i=gl_GlobalInvocationID.x;
       Sample s=probes[i];
-      cloudBody=s.body; cloudEdge=s.edge; cloudLift=s.lift; cloudDeck=s.deck;
+      stormCell=s.cell; cloudBody=s.body; cloudEdge=s.edge; cloudLift=s.lift; cloudDeck=s.deck;
       sun=normalize(vec3(.4,.8,-.3)); solar=sun; t=s.ray.w;
       probes[i].ray=cloudRay(s.ray.xyz);
     }`, 'compute', true)
@@ -77,14 +78,14 @@ export async function checkCloudProbe(page) {
       const pass = encoder.beginComputePass()
       pass.setPipeline(pipeline)
       pass.setBindGroup(0, group)
-      pass.dispatchWorkgroups(input.length / (20 * 64))
+      pass.dispatchWorkgroups(input.length / (24 * 64))
       pass.end()
       encoder.copyBufferToBuffer(buffer, 0, read, 0, size)
       queue.submit([encoder.finish()])
       await read.mapAsync(GPUMapMode.READ)
       const values = new Float32Array(read.getMappedRange())
-      return Array.from({ length: input.length / 20 }, (_, i) =>
-        Array.from(values.subarray(20 * i + 16, 20 * i + 20)))
+      return Array.from({ length: input.length / 24 }, (_, i) =>
+        Array.from(values.subarray(24 * i + 20, 24 * i + 24)))
     } finally {
       device.destroy()
     }

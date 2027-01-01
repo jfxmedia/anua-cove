@@ -102,10 +102,10 @@ void main(){
  float rain=rainState.x;
  float suspension=.028+.24*mistLoad+.035*dew;
  // Hygroscopic haze thickens in humid air. Wet ground sustains the
- // low veil while a passing bank breaks up. Match rainExtinction's
+ // low veil while a passing bank breaks up. Match the rain curtain's
  // optical depth per metre so heavy rain shortens the visible path.
  float aerosol=.00032+.00115*humidity+.0014*mistLoad+.00065*rainState.z;
- float rainLoss=rain*(.006+.013*rain);
+ float rainLoss=rain*(.0035+.006*rain);
  float extinction=aerosol+rainLoss;
  float daylight=smoothstep(.0,.085,solar.y);
  vec2 start=cloudChart(cameraPosition);

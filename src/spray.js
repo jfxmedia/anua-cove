@@ -84,15 +84,15 @@ export function rockSpray(swash, compact, crowns) {
     if (!dt) return
     // Match stoneRain's film in the material. A brief tail drains from
     // saturated channels, while moisture in the pits alone cannot drip.
-    const rain = showerAt(t)
-    const draining = Math.max(rain, .24 * smooth(.32, 1, leafLoad(t))) *
-      smooth(.04, .42, groundLoad(t) + .28 * rain)
     for (const a of nearbyLedges(p)) {
-      if (a.rainOnly && !draining && !a.load) continue
       if (Math.abs(a.x - p.x) > 12 || Math.abs(a.z - p.z) > 12) {
         a.load = 0
         continue
       }
+      const rain = showerAt(t, a.x, a.z)
+      const draining = Math.max(rain, .24 * smooth(.32, 1, leafLoad(t, a.x, a.z))) *
+        smooth(.04, .42, groundLoad(t, a.x, a.z) + .28 * rain)
+      if (a.rainOnly && !draining && !a.load) continue
       const thickness = swash.level(a.x, a.z, t, a.offshore) - a.y
       if (thickness > 0.001) {
         a.load = a.rainOnly ? 0 : Math.min(1, a.load + dt * 9 * smooth(0, 0.021, thickness))

@@ -21,21 +21,21 @@ test('shadow streams retain wind, rain, contact and cutouts without fetching lig
   const flags = ['FOLIAGE', 'LOCAL_COLOR', 'COMPOUND', 'DOUBLE']
   const crown = surface('pachira', flags, instanced)
   assert.deepEqual(crown.attributes, ['breeze', 'position', 'uv', ...matrix])
-  assert.deepEqual(names(crown.textures), ['ridgeCover', 'albedo'])
+  assert.deepEqual(names(crown.textures), ['rainCurve', 'ridgeCover', 'albedo'])
   assert.equal(crown.textures[0].visibility, 1)
-  assert.deepEqual(names(crown.uniforms), ['rainState', 't', 'modelMatrix', 'viewMatrix', 'projectionMatrix'])
+  assert.deepEqual(names(crown.uniforms), ['rainTrack', 't', 'modelMatrix', 'viewMatrix', 'projectionMatrix'])
   const lit = surface('pachira', flags, instanced, false)
   for (const input of ['normal', 'shade', 'instanceColor']) assert(lit.attributes.includes(input))
 
   const leaf = surface('arum', ['DOUBLE', 'FOLIAGE', 'SOFT'], instanced)
   assert.deepEqual(leaf.attributes, ['hinge', 'firstBlade', 'position', 'uv', ...matrix])
-  assert.deepEqual(names(leaf.textures), ['rotations', 'ridgeCover', 'albedo'])
+  assert.deepEqual(names(leaf.textures), ['rainCurve', 'rotations', 'ridgeCover', 'albedo'])
   for (const name of ['fadeSphere', 'activeHinges', 't']) assert(names(leaf.uniforms).includes(name))
   assert.match(leaf.fragment, /discard/)
 
   const grass = surface('grass', ['FOLIAGE', 'LOCAL_COLOR', 'GRASS', 'FLEX'])
   assert.deepEqual(grass.attributes, ['hinge', 'breeze', 'position'])
-  assert.deepEqual(names(grass.textures), ['rotations', 'ridgeCover'])
+  assert.deepEqual(names(grass.textures), ['rainCurve', 'rotations', 'ridgeCover'])
   assert.match(grass.fragment, /discard/)
 })
 

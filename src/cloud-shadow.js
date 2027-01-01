@@ -1,3 +1,4 @@
+import { rainFieldGLSL, rainBeamGLSL } from './shower-field.js'
 import * as T from 'three'
 import { cloudsGLSL } from './clouds.js'
 
@@ -54,9 +55,11 @@ uniform vec3 sun,cloudOrigin;
 varying vec2 chart;
 float square(float x){return x*x;}
 ${cloudsGLSL}
+${rainFieldGLSL}
+${rainBeamGLSL}
 void main(){
  vec2 offset=chart*${extent}+${centre}-cloudOrigin.xz;
- gl_FragColor=projectedCloud(sun,offset);
+ gl_FragColor=projectedCloud(sun,offset)*rainBeam(siteWeather(chart*${extent}+${centre}).x);
 }`,
   })
   const mesh = new T.Mesh(geometry, material)

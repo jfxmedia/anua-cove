@@ -1,3 +1,5 @@
+import { rainBeam } from '../src/shower-field.js'
+import { showerAt, visitWeather, replayWeather } from '../src/rain-cycle.js'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { LinearFilter, RepeatWrapping, Vector3 } from 'three'
@@ -53,7 +55,7 @@ test('the storm removes the directional beam, keeps diffuse light and clears wit
   function sample(t, hour = 12) {
     u.t.value = t
     clock(hour, beach)
-    return { direct: u.direct.value.r, fill: u.ambient.value.g, body: u.cloudBody.value.toArray() }
+    return { direct: u.direct.value.r, fill: u.ambient.value.g, t, stormCell: u.stormCell.value.toArray(), body: u.cloudBody.value.toArray() }
   }
   for (const h of [0, 8.5, 12, 17.8]) {
     const sun = sample(150, h), storm = sample(300, h)
@@ -64,8 +66,8 @@ test('the storm removes the directional beam, keeps diffuse light and clears wit
   }
   const clear = sample(150), dim = sample(314)
   assert(dim.direct > 0 && dim.direct < clear.direct)
-  assert(dim.fill > clear.fill)
-  assert(sample(300).fill < clear.fill)
+  assert.equal(dim.fill, clear.fill)
+  assert.equal(sample(300).fill, clear.fill)
 })
 
 test('unequal cloud cover on opposite horizons cannot flash the fill at sunset', () => {
@@ -81,23 +83,27 @@ test('unequal cloud cover on opposite horizons cannot flash the fill at sunset',
   }
 })
 
-test('sun dominates daylight across seeds while dry clouds can still cross the whole disc', () => {
+test('sun dominates daylight across seeds while dry clouds can still cross the whole disc', test => {
+  test.after(replayWeather)
   const random = rng(1393)
   let sunny = 0, samples = 0, shadow = 0, haze = 0
   const visits = new Set()
   for (let i = 0; i < 32; i++) {
-    const { u, clock } = atmosphere(Math.floor(random() * 2 ** 32))
+    const seed = Math.floor(random() * 2 ** 32)
+    const { u, clock } = atmosphere(seed)
+    const visit = visitWeather(seed)
     const field = { body: u.cloudBody.value, edge: u.cloudEdge.value,
-      lift: u.cloudLift.value, deck: u.cloudDeck.value }
+      lift: u.cloudLift.value, deck: u.cloudDeck.value, stormCell: u.stormCell.value }
     for (let t = 0; t < 10800; t += 17) {
       u.t.value = t
+      visit(t, 6 + t / 900)
       clock(6 + t / 900, beach)
       if (!t) visits.add(field.body.toArray().join(','))
-      const beam = cloudTransmission(field, u.sun.value) * (1 - .22 * u.rainState.value.w)
+      const beam = cloudTransmission(field, u.sun.value) * rainBeam(showerAt(t, beach.x, beach.z))
       assert(beam >= 0 && beam <= 1)
       samples++
       if (beam >= .5) sunny++
-      if (t % 360 < 250 && field.edge.w === 0) {
+      if (!u.rainState.value.x && field.edge.w === 0) {
         if (beam === 0) shadow++
         if (beam > .1 && beam < .8) haze++
       }
@@ -105,7 +111,7 @@ test('sun dominates daylight across seeds while dry clouds can still cross the w
   }
   assert.equal(visits.size, 32)
   assert(shadow && haze)
-  assert(sunny / samples > .86 && sunny / samples < .94, sunny / samples)
+  assert(sunny / samples > .90 && sunny / samples < .96, sunny / samples)
 })
 
 test('the dome and mirror use a single volume binding and keep the sky at far depth', () => {
