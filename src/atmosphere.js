@@ -32,6 +32,8 @@ export function atmosphere(seed) {
     skyMap: uniform(cloudNoise()),
     cloudBody: uniform(clouds.body),
     cloudEdge: uniform(clouds.edge),
+    cloudLift: uniform(clouds.lift),
+    cloudDeck: uniform(clouds.deck),
     air: uniform(0),
     humidity: uniform(0),
     forestWeather: uniform(new T.Vector4()),
@@ -94,7 +96,10 @@ export function atmosphere(seed) {
     // The cloud footprint extends beyond individual bursts of rain.
     // Smooth across the short lull without keeping a per-frame history.
     const storm = (showerAt(t - 9) + rain + showerAt(t + 9)) / 3
-    clouds.update(t, u.mistTravel.value, u.forestWeather.value.w, storm, observer)
+    // Reconstruct the preceding convective supply even on a late
+    // arrival. Broken outflow can outlive the short rain pulse.
+    const remnants = .34 * stormCloud(t - 32) + .46 * stormCloud(t - 70) + .20 * stormCloud(t - 112)
+    clouds.update(t, u.mistTravel.value, u.forestWeather.value.w, storm, observer, time, remnants)
     const transmission = cloudTransmission(clouds, u.sun.value) * (1 - .22 * front)
     const bank = clouds.edge.w
     const path = 1 / (y + 0.025) - 1

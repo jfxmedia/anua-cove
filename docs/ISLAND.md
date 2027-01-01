@@ -54,20 +54,27 @@ after 405. Only repeatable verification and benchmarks loop this six-minute
 example of [delayed streamflow](https://www.usgs.gov/water-science-school/science/streamflow-and-water-cycle).
 A fresh visit begins with a draining creek even under clear skies.
 
-[Trade cumulus](../src/clouds.js) forms in a layer starting at 725 m,
-informed by [aircraft measurements near Barbados](https://acp.copernicus.org/articles/25/17331/2025/).
-Two scales of [volume noise](../src/cloud-noise.js) rise and drift at
-different rates in the island breeze. Each visit seeds their starting
-positions. Slowly changing moisture can sustain overcast between showers.
-The storm core thickens the layer as the rain intensifies. Try
-`?hour=12&rain=downpour` and look up as the sky clears.
+[Trade cumulus](../src/clouds.js) grows from a 725 m base. Rising lobes
+lean downwind and lose their fine edges where drier air mixes in. Broader,
+moister clusters can rise higher. The scale and tendency to cluster draw on
+[Barbados flight observations](https://acp.copernicus.org/articles/25/17331/2025/).
+Shallow clouds favor the evening. Deeper growth and broken sheets near
+1.81 km favor the hours before sunrise, following the [observed daily cycle](https://doi.org/10.1029/2019MS001746).
+Try `?hour=5.9` or `?hour=17.8` and look up from the beach.
 
-The sky and mirror sample up to 18 points through the layer. The other
-reflections use four. The observer's ray to the sun or moon sets one
-direct light level across the island. Thin edges scatter light and dense
-cores can leave only diffuse illumination. Separate cloud shadows on
-distant hills are outside this approximation. The tuning target is about
-90% of daylight with at least half the unobstructed direct beam.
+Sheets spread from an earlier sample of the lifted air downwind. Recent
+showers can leave water aloft while gaps reopen below. Thin [ice filaments](https://cloudatlas.wmo.int/en/species-cirrus-ci.html)
+near 10.2 km drift across the lower wind, staying lit a little longer at
+dusk. Heights, growth rates and simulated cloud water are approximations.
+The sky and directional beam share one field. The island still receives
+the sun or moon sampled at the observer, without local cloud shadow maps.
+
+The sky and mirror integrate 14 intervals, concentrated near cloud base,
+plus two thin upper crossings. Smaller reflections use three coarse
+intervals and the same upper layers. The [packed volume](../src/cloud-noise.js)
+fits in a single 64³ RGBA8 texture. A conservative density bound skips
+edge samples in clear air and dense cores. The tuning target remains about
+90% of daylight with at least half of the clear direct beam.
 
 A two-metre crown map estimates [throughfall under cover](https://doi.org/10.1017/S0266467402002274).
 Fine streaks fall more slowly than the larger drops in the core. On ginger,

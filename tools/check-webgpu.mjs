@@ -16,6 +16,7 @@ import { checkAdaptiveWater } from './adaptive-water-check.mjs'
 import { checkRain } from './rain-check.mjs'
 import { checkFallsMirror } from './check-falls-mirror.mjs'
 import { checkClouds } from './check-clouds.mjs'
+import { checkCloudProbe } from './cloud-probe.mjs'
 import assert from 'node:assert/strict'
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
@@ -112,6 +113,7 @@ async function verifyIsland() {
   await checkBreakers(compute)
   await checkRefraction(compute)
   await checkBeachOptics(compute)
+  await checkCloudProbe(compute)
   await checkAdaptiveWater(compute)
   await compute.close()
   const page = await open(true)
