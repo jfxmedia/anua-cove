@@ -6,6 +6,7 @@ import { blockGrid, distantGrid, surveyFaceError } from './terrain-detail.js'
 import * as T from 'three'
 import { stoneCore, vegetationOcclusion } from './occlusion.js'
 import { changedItems } from './dynamic-attributes.js'
+import { facingEnvelope, behindEnvelope, firstRetained, afterLastRetained } from './terrain-facing.js'
 const matrix = new T.Matrix4()
 
 // A moving shadow, reflection and eye pass can each visit thousands of
@@ -408,7 +409,7 @@ function crossingPlanes({ min, max }, planes) {
   return mask
 }
 
-function markCell(cell, planes, mask, selected, reflected) {
+function markCell(cell, planes, mask, selected, reflected, back, removed) {
   const { ids, bounds } = cell
   for (let j = 0; j < ids.length; j++) {
     const k = j * 6
@@ -424,6 +425,7 @@ function markCell(cell, planes, mask, selected, reflected) {
     if (!remaining) {
       const i = ids[j]
       selected[i >>> 5] |= 1 << (i & 31)
+      if (back && back(i)) removed[i >>> 5] |= 1 << (i & 31)
     }
   }
 }
@@ -434,6 +436,7 @@ function spatialTiles(mesh, geometry, src, tiles, size, whole) {
   const starts = new Uint32Array(tiles.length + 1)
   // One trailing zero bit closes the last run, even for a multiple of 32.
   const selected = new Uint32Array((tiles.length >>> 5) + 1)
+  const removed = tiles.some(tile => tile.box.facing) ? new Uint32Array(selected.length) : null
   for (let i = 0; i < tiles.length; i++) {
     const { box, start } = tiles[i]
     starts[i] = start
@@ -473,7 +476,9 @@ function spatialTiles(mesh, geometry, src, tiles, size, whole) {
     }
     const simple = !extra && plainFrustum(frustum)
     const nested = layer === 0 && !extra && frustum?.containsTiles
+    const back = removed && layer === 0 && !extra && frustum?.backFacing ? i => frustum.backFacing(tiles[i].box) : null
     selected.fill(0)
+    if (back) removed.fill(0)
     for (const cell of blocks) {
       const { box, ids } = cell
       if (!visible(box, frustum, layer, extra)) continue
@@ -481,12 +486,15 @@ function spatialTiles(mesh, geometry, src, tiles, size, whole) {
       // child clears the transition. Otherwise keep the exact tile test.
       const planes = simple ? frustum.planes : !extra && frustum?.tilePlanes?.(box)
       if (planes) {
-        markCell(cell, planes, crossingPlanes(box, planes), selected, layer === 2)
+        markCell(cell, planes, crossingPlanes(box, planes), selected, layer === 2, back, removed)
       } else {
         const full = nested && frustum.containsTiles(box)
         for (let j = 0; j < ids.length; j++) {
           const i = ids[j]
-          if (full || visible(tiles[i].box, frustum, layer, extra)) selected[i >>> 5] |= 1 << (i & 31)
+          if (full || visible(tiles[i].box, frustum, layer, extra)) {
+            selected[i >>> 5] |= 1 << (i & 31)
+            if (back && back(i)) removed[i >>> 5] |= 1 << (i & 31)
+          }
         }
       }
     }
@@ -498,12 +506,17 @@ function spatialTiles(mesh, geometry, src, tiles, size, whole) {
       let changes = word ^ ((word << 1) | carry)
       carry = word >>> 31
       while (changes) {
-        const at = starts[w * 32 + 31 - Math.clz32(changes & -changes)]
-        if (start < 0) start = at
+        const tile = w * 32 + 31 - Math.clz32(changes & -changes)
+        if (start < 0) start = tile
         else {
-          offsets[runs] = start * src.BYTES_PER_ELEMENT
-          counts[runs++] = at - start
-          total += at - start
+          const lo = back ? firstRetained(removed, start, tile) : start
+          const hi = back ? afterLastRetained(removed, lo, tile) : tile
+          if (lo < hi) {
+            const at = starts[lo], end = starts[hi]
+            offsets[runs] = at * src.BYTES_PER_ELEMENT
+            counts[runs++] = end - at
+            total += end - at
+          }
           start = -1
         }
         changes &= changes - 1
@@ -623,11 +636,14 @@ export function tileIndex(
   groupScenery = false,
   cell = null,
   independent = false,
+  staticFacing = false,
 ) {
   if (maxTriangles !== Infinity && !(Number.isInteger(maxTriangles) && maxTriangles > 0))
     throw new RangeError('Tile spans must contain a positive, whole number of triangles')
   const full = geometry.index.array
   const p = geometry.attributes.position
+  const staticSurvey = staticFacing && !p.isInterleavedBufferAttribute && p.itemSize === 3 &&
+    p.array instanceof Float32Array
   const grid = batchMesh?.userData?.gridSize
   // The western survey and offshore silhouettes need their full mesh
   // locally. Use the same stitched edges as the ridge for skyline views.
@@ -695,6 +711,7 @@ export function tileIndex(
   }
   const tiles = [],
     v = new T.Vector3()
+  const buildFacing = staticSurvey && groupScenery && clusters.length >= 32
   // Keep the original tile order and range tests. Child boxes only
   // refine the main camera, never the sun or mirrored view.
   const flags = groupScenery && batchMesh?.material?.defines
@@ -707,13 +724,15 @@ export function tileIndex(
     while (start < end) {
       const count = Math.min(end - start, 3 * maxTriangles)
       const box = new T.Box3()
-      for (let j = start; j < start + count; j++) box.expandByPoint(v.fromBufferAttribute(p, src[j]))
+      const facing = buildFacing ? facingEnvelope(p, src, start, count, box) : null
+      if (!buildFacing) for (let j = start; j < start + count; j++) box.expandByPoint(v.fromBufferAttribute(p, src[j]))
       if (coarse || local) box.distant = distant
       if (region) {
         box.region = region
         if (!distant) region.box.union(box)
       }
       const tile = { start, count, box: expand(box, src, start, count) }
+      if (facing) tile.box.facing = facing
       if (count > 3 * detail) {
         tile.parts = []
         for (let first = start; first < start + count; first += 3 * detail) {
@@ -817,6 +836,9 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
   const all = { intersectsBox: () => true }
   const allFine = { intersectsBox: (b) => b.distant === false }
   const origin = new T.Vector3()
+  const mainLens = new T.Vector3()
+  let perspective = false
+  const backFacing = box => behindEnvelope(box.facing, mainLens)
   const props = new SceneryFrustum()
   // Cull the fixed shadow pass against the light, without applying
   // perspective error estimates from the player's view to the sun.
@@ -881,6 +903,11 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       }
     } else if ((flags.LOCAL_COLOR || flags.HEADLAND) && mesh.geometry.index && mesh.geometry.index.count > 2800) {
       const ground = flags.GROUND && blockers?.ground(mesh)
+      const facingMaterial = mesh.material
+      const staticFacing = multiDraw && flags.GROUND && !terrainBlocks &&
+        !flags.FOLIAGE && !flags.FLOOR_PATCH && !flags.FLEX && !flags.SOFT &&
+        facingMaterial.side === T.FrontSide &&
+        (mesh.userData.gridSize || mesh.userData.homeGridSize || mesh.userData.headlandGridSize)
       const index = tileIndex(
         mesh.geometry,
         mesh.userData.tileSize ?? (flags.HEADLAND ? 8 : flags.GROUND ? 2.6 : 1.85),
@@ -896,6 +923,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
         true,
         flags.GROUND && !mesh.userData.gridSize ? homeTerrainTile : null,
         terrainBlocks && flags.GROUND,
+        staticFacing,
       )
       mesh.frustumCulled = false
       const horizon = !terrainBlocks && (mesh.userData.homeGridSize || mesh.userData.headlandGridSize)
@@ -903,6 +931,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
       const mixed = terrainBlocks && multiDraw && (mesh.userData.gridSize || mesh.userData.homeGridSize)
       let far = false
       const terrain = {
+        backFacing: null,
         tilePlanes() {
           const view = this.volume
           if (!mixed && (view === eye || view === mirror) && plainFrustum(view)) return view.planes
@@ -945,6 +974,9 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
             return
           }
           terrain.volume = volume
+          terrain.backFacing = staticFacing && layer === 0 && volume === eye &&
+            mesh.material === facingMaterial && mesh.material.side === T.FrontSide && mesh.matrixWorld.equals(identity) &&
+            perspective ? backFacing : null
           volume = terrain
         } else if ((bounds || mixed) && volume === all) {
           // Allocate the maximum drawable survey, never all overlapping
@@ -1087,6 +1119,10 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     for (let i = 0; i < 4; i++) if (mesh.layers.isEnabled(i)) jobs[i].push(job)
   })
   function prepare(camera, layer, inset = 0) {
+    if (layer === 0) {
+      perspective = camera.isPerspectiveCamera
+      if (perspective) mainLens.setFromMatrixPosition(camera.matrixWorld)
+    }
     const view = viewVolume(camera, layer === 0 ? eye : layer === 2 ? mirror : sun)
     // Orthographic sides only. The fixed cache needs its full guard band.
     if (layer === 3 && inset) for (let i = 0; i < 4; i++) sun.planes[i].constant -= inset

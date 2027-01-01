@@ -4,6 +4,7 @@ import { BoxGeometry, Group, Mesh, MeshBasicMaterial, Scene } from 'three'
 import { clearLine, sightCeiling } from '../src/grackle-sight.js'
 import { birdBatches } from '../src/bird-batches.js'
 import { createShoreBird } from '../src/grackle.js'
+import { canopyIndex } from '../src/grackle-canopy.js'
 import { grid } from '../src/geometry.js'
 
 test('only clear air skips the surface test, including at cell boundaries', () => {
@@ -87,4 +88,18 @@ test('matrix motion leaves unchanged plumage alone and compaction preserves indi
   birds[1].wet = 0
   batches.draw(birds)
   assert.equal(tint.getZ(0), 0)
+})
+
+test('one sight ray tests a leaf only once even in many overlapping sample cells', () => {
+  let reads = 0
+  const leaf = { a: { get x() { reads++; return 0 }, y: 0, z: 0 },
+    b: { x: 8, y: 0, z: 0 }, c: { x: 0, y: 0, z: 8 } }
+  const canopy = canopyIndex([leaf])
+  reads = 0
+  // Close enough to enumerate the same large leaf along the whole ray,
+  // but parallel to its face: no actual intersection.
+  assert.equal(canopy.occluded({ x: .5, y: .05, z: .5 }, { x: 5.5, y: .05, z: .5 }, 1), false)
+  assert.equal(reads, 1)
+  assert(canopy.occluded({ x: 1, y: .5, z: 1 }, { x: 1, y: -.5, z: 1 }, 1))
+  assert(canopy.occluded({ x: 1, y: .5, z: 1 }, { x: 1, y: -.5, z: 1 }, 2))
 })

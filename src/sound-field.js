@@ -6,10 +6,18 @@ import { section } from './spring-layout.js'
 
 const { abs, cos, sin, hypot, max, sqrt } = Math
 
+const barrierIndices = new WeakMap()
+
 export function barriers(colliders) {
-  return colliders
+  const list = colliders
     .filter((b) => b.kind !== 'tree' && b.kind !== 'palm' && b.top > 0.18 && b.rx > 0.45)
-    .map((b) => ({ ...b, c: cos(b.a), s: sin(b.a) }))
+    .map((b) => ({ ...b, c: cos(b.a), s: sin(b.a), radius: 1.1 * max(b.rx, b.rz) + 1e-6 }))
+  // This is a snapshot of static sound obstacles, mostly distant cliffs.
+  // An ellipse can attenuate sound only within 1.1 scaled radii of its
+  // centre. Include a small numerical margin and binary-search along X.
+  const sorted = list.slice().sort((a, b) => a.x - b.x)
+  barrierIndices.set(list, { sorted, reach: sorted.reduce((r, o) => max(r, o.radius), 0) })
+  return list
 }
 
 // A large obstacle screens a fraction of the high frequencies. Test its
@@ -21,7 +29,28 @@ export function bearing(p, x, z, h, obstacles = []) {
     right = cos(p.yaw) * dx - sin(p.yaw) * dz,
     ahead = -sin(p.yaw) * dx - cos(p.yaw) * dz
   let block = 0
-  for (const b of obstacles) {
+  const index = barrierIndices.get(obstacles)
+  const left = Math.min(x, p.x), rightEdge = Math.max(x, p.x)
+  const south = Math.min(z, p.z), north = Math.max(z, p.z)
+  const candidates = index?.sorted ?? obstacles
+  let first = 0, last = candidates.length
+  if (index) {
+    // Binary-search the earliest possible centre, then consider only
+    // the segments whose conservative world bounds actually overlap.
+    let hi = last
+    while (first < hi) {
+      const mid = (first + hi) >>> 1
+      if (candidates[mid].x < left - index.reach) first = mid + 1
+      else hi = mid
+    }
+  }
+  for (let i = first; i < last; i++) {
+    const b = candidates[i]
+    if (index) {
+      if (b.x > rightEdge + index.reach) break
+      const r = b.radius
+      if (b.x < left - r || b.x > rightEdge + r || b.z < south - r || b.z > north + r) continue
+    }
     const ox = p.x - b.x,
       oz = p.z - b.z
     if (b.top < Math.min(h, p.y) || max(abs(ox), abs(oz)) > d + b.rx + b.rz) continue
@@ -119,13 +148,14 @@ export function sampleBand(band, swash) {
     bx = 0,
     bz = 0
   const a = band.cells
+  const fx = band.fx ?? 0, fz = band.fz ?? 1
   for (let j = 0; j < a.length; j += 4) {
     const i = a[j],
       x = a[j + 1],
       z = a[j + 2]
     if (previousHeight[i] - a[j + 3] < 0.004) continue
     const k = 4 * i,
-      v = ((current[k] - 128) * (band.fx ?? 0) + (current[k + 1] - 128) * (band.fz ?? 1)) / 80,
+      v = ((current[k] - 128) * fx + (current[k + 1] - 128) * fz) / 80,
       foam = data[k + 1] / 255,
       b = (current[k + 2] / 255) ** 2,
       hit = (current[k + 3] / 255) * surge[i]
