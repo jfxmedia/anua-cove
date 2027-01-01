@@ -5,6 +5,7 @@ import { bankSite } from './creek-site.js'
 import { plantSize } from './fronds.js'
 import { Float32BufferAttribute } from 'three'
 import { coconut } from './palms.js'
+import { plantCoastalPalms } from './coastal-palms.js'
 import { broadleafCanopy } from './grackle-broadleaf.js'
 import { inRange } from './grackle-range.js'
 import { palmPerches } from './palm-perch.js'
@@ -289,6 +290,7 @@ export function plant(env, trees) {
   colliders.push(...limbs)
   bananas(env)
   creekPlants(env)
+  plantCoastalPalms(env)
   // The existing scenery flush still owns all of the near batches.
   distant.finish(false)
   return { ...thicket(env, hosts), ...epiphytes(env, hosts, trunks), ...forestFloor(env, hosts) }
