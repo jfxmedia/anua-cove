@@ -104,6 +104,7 @@ export function createView(
   u.causticBias = uniform(0)
   u.causticQuality = uniform(waterSettings.caustics)
   u.mirrorConfidence = uniform(1)
+  u.mirrorHeight = uniform(0)
   u.mirrorDetail = uniform(waterSettings.reflections)
   u.seaMist = uniform(waterSettings.mist)
   u.foamAmount = uniform(waterSettings.foam)
@@ -248,6 +249,7 @@ export function createView(
   const metering = exposure(compact, u.darkness, legacy ? projection : null, spatialEnabled)
   const activeSeaProfile = handheld ? seaProfile : null
   const water = ocean(u, compact, world, projection, deposit, swash, renderer, dew, activeSeaProfile)
+  water.rafts.prepare(colliders)
   const shower = rainShower(water.waterScene, water.surfaceMaterial.uniforms)
   grackle.habitat.impact = water.impact
   // Only the background copy leaves composite alpha clear. Water and
@@ -516,6 +518,7 @@ export function createView(
         mirrorCam.projectionMatrix,
         mirrorCam.matrixWorldInverse,
       )
+      u.mirrorHeight.value = plane.height
       plane.drawn()
       u.sandReflection.value = reflection.texture
       oldReflection = time

@@ -3,6 +3,7 @@ import test from 'node:test'
 import { definesFor } from '../gpu/layout.js'
 import { textureRequirements } from '../gpu/texture-limits.js'
 import { cascadeFlow, rate, trajectory } from '../src/cascade.js'
+import { creekWater, creekRows, creekTop } from '../src/creek-water.js'
 import { fallsGeology } from '../src/falls-geology.js'
 import { blocks, ledgeFront, ledgeHeight, ledgeWall, poolWallBound, sprayHitsRock } from '../src/falls-rock.js'
 import { falls } from '../src/jungle-creek.js'
@@ -159,6 +160,9 @@ test('wet stone projects the reef scan, samples the pool and casts shadows in th
   const lit = program(mesh.material)
   assert(lit.attributes.includes('shade'))
   const bindings = lit.textures.map((t) => t.name)
+  assert(!bindings.includes('waveMap'), 'this outcrop uses only the freshwater chart')
+  assert.doesNotMatch(lit.vertex, /seaHeight_/)
+  assert.match(lit.vertex, /creekHeight_/)
   for (const key of ['poolMap', 'albedo', 'normalTex', 'intertidal']) assert(bindings.includes(key))
   // Wet grooves see the sky even in a leaf shadow. The solar disc is
   // represented by the shadowed direct lobe, never by a second sky glint.
@@ -172,10 +176,66 @@ test('wet stone projects the reef scan, samples the pool and casts shadows in th
   }
   const cliff = makeSurface({ multisample: { value: false } }, textures, 'strata',
     ['LIMESTONE', 'TUFA', 'CLIFF', 'LOCAL_COLOR', 'RANGE_FADE'])
-  assert.doesNotMatch(program(cliff).fragment, /stoneGap/)
+  const coastal = program(cliff)
+  assert.doesNotMatch(coastal.fragment, /stoneGap/)
+  assert(coastal.textures.some(t => t.name === 'waveMap'), 'shore limestone retains its original optics')
   const limits = textureRequirements([lit])
   assert(limits.maxSampledTexturesPerShaderStage <= 16 && limits.maxSamplersPerShaderStage <= 16)
   assert.deepEqual(program(mesh.material.sunPass).attributes, ['position'])
+})
+
+test('every spring boulder vertex can sample the creek directly, including the changing lower toe', () => {
+  // Same packed height source as the live water, including the bilinear
+  // footprint on both sides of the lip. No ocean fallback on this mesh.
+  const image = { width: 516, height: creekRows, data: new Uint8Array(516 * creekRows * 4) }
+  const creek = creekWater({ image, userData: { updateRects: new Map() } })
+  const { position, shade } = mesh.geometry.attributes
+  const ramp = (a, b, c) => {
+    const u = Math.min(1, Math.max(0, (c - a) / (b - a)))
+    return u * u * (3 - 2 * u)
+  }
+  const blend = (a, b, c, d, u, v) => (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v
+  function verifyChart(initial) {
+    let clear = 0, response = 0, changing = 0
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), y = position.getY(i), z = position.getZ(i)
+      const a = (x - 3) * 11.25 - .5, b = (z - 16) * 11.25 - .5
+      const j = Math.floor(a), k = Math.floor(b)
+      assert(j >= 0 && j + 1 < 192 && k >= 0 && k + 1 < creekRows - creekTop)
+      const offsets = [0, 1, image.width, image.width + 1].map(d => 4 * (j + (k + creekTop) * image.width + d))
+      assert(offsets.every(index => image.data[index] > 0), 'missing boulder chart neighbour')
+      const heights = offsets.map(index => (image.data[index] * 256 + image.data[index + 1]) / 8192)
+      let surface = blend(...heights, a - j, b - k)
+      const run = x - falls.x
+      if (Math.abs(run) < .2 && Math.abs(z - falls.z) < 1) surface = falls.y + (run < 0 ? 0 : falls.drop + .058 * run)
+      assert(Math.abs(surface - creek.level(x, z, 0)) <= .5 / 8192 + 1e-6, 'wet edge should follow water height')
+      // The baked tracks must leave a genuine clean strip in which the
+      // moving film can recede. Estimate the continuous coat response
+      // on actual lower wall vertices with a representative clean grain.
+      if (x >= 14.7 || Math.abs(y - falls.y) > .1 || shade.getX(i) >= .15) continue
+      clear++
+      const film = level => {
+        const depth = level - y
+        const wash = Math.max(ramp(.13, .86, shade.getX(i)), ramp(-.072, .012, depth + .017 * .3))
+        return (1 - ramp(.003, .066, depth)) * ramp(.25, 1, wash + .11 * .5)
+      }
+      if (Math.abs(film(falls.y + .02) - film(falls.y - .02)) > .10) response++
+      if (!initial && Math.abs(surface - falls.y) > .001) changing++
+    }
+    assert(clear > 1000 && response > 400)
+    if (!initial) assert(changing > 0, 'the packed chart must contain the actual moving level')
+  }
+  verifyChart(true)
+  creek.advance(.1, { x: 10.5, z: 20.8 })
+  verifyChart(false)
+  const source = mesh.material.fragmentShader
+  // By construction biomass depends on stable rock, retained moisture
+  // and surveyed tracks, not the instantaneous wash or shining coat.
+  assert.match(source, /float moss=root\*refuge\*smoothstep/)
+  assert.match(source, /float algae=\.72\*smoothstep\(\.02,\.32,fleck\+\.36\*retained\)\*retained\*refuge;/)
+  assert.match(source, /wet=sat\(\.09\+\.14\*humidity\+\.23\*fissure\+\.21\*path\+\.36\*retained\+\.56\*wash\);/)
+  assert.match(source, /film=\(1\.-subsurface\)\*coat;/)
+  assert.match(mesh.material.vertexShader, /seaLine=creekHeight\(creekCell\(pos.xz\),pos.xz\);/)
 })
 
 test('turning away from the outcrop cannot move the stone contacts under a thrown rock', () => {
