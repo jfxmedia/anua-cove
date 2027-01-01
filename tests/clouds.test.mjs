@@ -87,7 +87,8 @@ test('sun dominates daylight across seeds while dry clouds can still cross the w
   const visits = new Set()
   for (let i = 0; i < 32; i++) {
     const { u, clock } = atmosphere(Math.floor(random() * 2 ** 32))
-    const field = { body: u.cloudBody.value, edge: u.cloudEdge.value }
+    const field = { body: u.cloudBody.value, edge: u.cloudEdge.value,
+      lift: u.cloudLift.value, deck: u.cloudDeck.value }
     for (let t = 0; t < 10800; t += 17) {
       u.t.value = t
       clock(6 + t / 900, beach)
@@ -117,4 +118,76 @@ test('the dome and mirror use a single volume binding and keep the sky at far de
     ['twilightMap', 'sampler3D'], ['skyMap', 'sampler3D'],
   ])
   assert.match(shader.fragment, /textureSampleLevel\(img_skyMap/)
+})
+
+test('the same moist columns deepen before dawn and leave separate sheets above clear air', () => {
+  const random = rng(1197), layers = new Vector3()
+  const samples = Array.from({ length: 20 }, () => cloudField(Math.floor(random() * 2 ** 32)))
+  const directions = Array.from({ length: 256 }, (_, i) => {
+    const y = .15 + .85 * i / 255, r = Math.sqrt(1 - y * y)
+    return new Vector3(r * Math.cos(2.4 * i), y, r * Math.sin(2.4 * i))
+  })
+  function observe(hour, moisture) {
+    let detached = 0, overlapping = 0, cirrus = 0, clear = 0, depth = 0, base = 0
+    for (const field of samples) {
+      field.update(70, { x: 14, y: -5 }, moisture, 0, beach, hour)
+      depth += field.lift.x
+      assert(field.lift.x >= 495 && field.lift.x <= 1085)
+      for (const v of directions) {
+        const beam = cloudTransmission(field, v, layers)
+        assert(beam >= 0 && beam <= 1)
+        if (layers.x > .1) base++
+        if (layers.y > .08 && layers.x < .01) detached++
+        if (layers.y > .08 && layers.x > .1) overlapping++
+        if (layers.z > .02 && layers.x + layers.y === 0) cirrus++
+        if (beam === 1) clear++
+        if (beam > .025) assert(Math.abs(beam - Math.exp(-layers.x - layers.y - layers.z)) < 1e-10)
+      }
+    }
+    return { detached, overlapping, cirrus, clear, depth, base }
+  }
+  const dawn = observe(4, .72), noon = observe(12, .72), dry = observe(4, 0)
+  assert(dawn.depth > noon.depth && dawn.depth > dry.depth)
+  assert(dawn.detached > noon.detached && dawn.detached > dry.detached)
+  assert(dawn.overlapping && dawn.cirrus && dawn.clear && dawn.base > dry.base)
+  assert.deepEqual(observe(4, .72), dawn)
+})
+
+test('cloud motion stays continuous across tile seams and the long-visit day boundary', () => {
+  const field = cloudField(3701), ray = new Vector3(), layers = new Vector3()
+  const read = t => {
+    field.update(t, { x: .21 * t, y: -.075 * t }, .8, 0, beach, t / 900 % 24)
+    return Array.from({ length: 72 }, (_, i) => {
+      ray.set(Math.cos(i * 2.4), .12 + i / 40, Math.sin(i * 2.4)).normalize()
+      cloudTransmission(field, ray, layers)
+      return layers.toArray()
+    }).flat()
+  }
+  const start = read(21600)
+  const seam = 21600 + field.body.x * 2039 / (35 * .21)
+  for (const t of [21600, seam]) {
+    const before = read(t - .001), after = read(t + .001)
+    assert(before.some((x, i) => x !== after[i]))
+    assert(before.every((x, i) => Math.abs(Math.exp(-x) - Math.exp(-after[i])) < .005))
+  }
+  assert.deepEqual(read(21600), start)
+})
+
+test('water left aloft can drift past a new gap without restarting rain or lowering the base', () => {
+  const field = cloudField(73), ray = new Vector3(), layers = new Vector3()
+  const sample = remnants => {
+    field.update(400, { x: 84, y: -30 }, .35, 0, beach, 15, remnants)
+    const depth = []
+    for (let i = 0; i < 384; i++) {
+      ray.set(Math.cos(i * 2.4), .12 + i / 220, Math.sin(i * 2.4)).normalize()
+      cloudTransmission(field, ray, layers)
+      depth.push(layers.toArray())
+    }
+    return depth
+  }
+  const dry = sample(0), after = sample(.89)
+  assert.equal(field.edge.w, 0)
+  assert(after.some(([low, sheet], i) => low === 0 && sheet > dry[i][1] + .2))
+  assert(after.every(([low, , ice], i) => low === dry[i][0] && ice === dry[i][2]))
+  assert.deepEqual(sample(0), dry)
 })

@@ -92,6 +92,15 @@ function volume() {
   field.fill(.5)
   octave(field, 4, .85, random)
   store(3)
+  // Fold the linear parts of the condensation and erosion tests into
+  // the existing texture. Linear filtering commutes with these sums.
+  // B and A retain fine turbulence and the much broader moist cells.
+  for (let k = 0; k < bytes.length; k += 4) {
+    const r = bytes[k], g = bytes[k + 1], b = bytes[k + 2], a = bytes[k + 3]
+    const mass = .60 * r + .24 * g + .16 * a + .09 * (b - 127.5)
+    bytes[k] = Math.min(255, Math.max(0, Math.round(mass)))
+    bytes[k + 1] = Math.round((19 * g + 11 * b) / 30)
+  }
   return bytes
 }
 
