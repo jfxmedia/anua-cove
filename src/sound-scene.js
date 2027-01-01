@@ -1,3 +1,4 @@
+import { course } from './upper-course.js'
 import { crownClosure } from './crown-cover.js'
 import { flowFraction, showerAt, leafLoad } from './rain-cycle.js'
 import { clamp, land, pigments, smooth, trail, rng } from './coast.js'
@@ -12,20 +13,20 @@ const falloff = (d, reach) => 1 / (1 + (d / reach) ** 1.85)
 
 // Sample the steady upper current about once per metre. Blend adjacent
 // bends so a listener between two arms never hears the stream jump sides.
-const bends = creekPath
-  .filter((_, i) => i % 4 === 0)
+const bends = creekPath.filter((_, i) => i % 4 === 0)
+  .concat(course.filter((_, i) => i % 7 === 0))
   .map(({ x, z, level }) => {
     const { vx, vz } = creekAt(x, z)
     return { x, z, level, gain: 0.19 * hypot(vx, vz) }
   })
 
-function upperCreek(p, lower, power, strength) {
+function upperCreek(p, lower, power, strength, sites) {
   let x = 0,
     z = 0,
     h = 0,
     gain = 0,
     sum = 0
-  for (const b of bends) {
+  for (const b of sites) {
     const d2 = (b.x - p.x) ** 2 + (b.z - p.z) ** 2
     if (d2 >= 49) continue
     const w = (1 / (1 + d2) - 1 / 50) ** 2
@@ -58,6 +59,7 @@ export function soundScene(view, p, bus, seed) {
   // Keep the original source order and true distance tests. The fixed
   // sites only need to be gathered again when the listener crosses a tile.
   const nearbyOuter = nearbySources(outer, 17)
+  const nearbyBends = nearbySources(bends, 7)
   // Footstep-only listeners have shore data but no waterfall renderer.
   const nearbyRunoff = nearbySources(water?.wash?.ledges ?? [], 4)
   const bands = []
@@ -412,7 +414,7 @@ export function soundScene(view, p, bus, seed) {
     const creekGain = Math.sqrt(flowFraction(t))
     for (const [i, s] of streams.entries()) {
       const power = streamPower(swash.spring, s)
-      const upstream = i === 0 && p.z > s.z ? upperCreek(p, s, power, creekGain) : null
+      const upstream = i === 0 && p.z > s.z ? upperCreek(p, s, power, creekGain, nearbyBends(p)) : null
       const voice = source(
         upstream?.x ?? s.x,
         upstream?.z ?? s.z,

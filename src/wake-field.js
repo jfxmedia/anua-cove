@@ -24,7 +24,10 @@ vec4 localWater(ivec2 tile,int width){
  // The creek chart supplies both depth and current. Only its gaps need
  // the coastal fields, with the same survey blend for both quantities.
  float level=0.,depth=0.;
- bool forest=upperColumn(p,level,depth);
+ bool reach;
+ vec2 drift;
+ bool forest=upperColumn(p,level,depth,reach,drift);
+ if(reach && depth<0.)return upper?still:vec4(0.,0.,1.,0.);
  ShoreLookup lookup=shoreLookup(p);
  bool offshore=shoreMask(lookup.primary)<.001;
  if(!forest){
@@ -36,7 +39,7 @@ vec4 localWater(ivec2 tile,int width){
  // The same survey covers the sea, channel and elevated spring. Let a
  // submerged ledge pass the pulse, but reflect it at an exposed wall.
  ivec2 stone=ivec2(floor((p-surveyOrigin)*density));
- if(all(greaterThanEqual(stone,ivec2(0)))&&all(lessThan(stone,textureSize(survey,0)))){
+ if(!reach && all(greaterThanEqual(stone,ivec2(0)))&&all(lessThan(stone,textureSize(survey,0)))){
    vec2 span=(texelFetch(survey,stone,0).rg*255.-128.)/254.;
    if(span.y>=level && span.x<=level)return upper?still:vec4(0.,0.,1.,0.);
  }
@@ -53,7 +56,8 @@ vec4 localWater(ivec2 tile,int width){
    vec4 flow=fresh?still:texelFetch(state,q,0);
    vec2 v=(flow.rg*255.-128.)/94.;
    vec2 stream;
-   if(forest)stream=creekFlow(p)*creekScale;
+   if(reach)stream=drift;
+   else if(forest)stream=creekFlow(p)*creekScale;
    else stream=offshore?vec2(0.):(shoreRead(currents,lookup,0.).rg*255.-128.)/80.;
    // At an exposed survey face, turn incoming momentum along the
    // tangent. A receding or submerged obstacle cannot seed whitewater.

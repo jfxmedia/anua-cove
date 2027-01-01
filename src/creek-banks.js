@@ -69,10 +69,10 @@ export function creekStones(env) {
     ['shard', -1.89, 1.96, 1.53, 1.17, .91, -.28, .8],
     ['reef', -2.21, 1.21, .93, -1.26, 1.26, -.37, .74],
     ['shard', -2.73, 1.43, .83, -.84, .95, -.31, .76],
-    // The spring exits a diagonal crack between buried blocks.
+    // Buried blocks frame the feeder without plugging its upstream bend.
     ['granite', .92, -1.13, 1.94, 1.17, 1.42, 1.54, .7],
-    ['tor', 1.98, 1.24, 1.82, .76, 1.16, 1.16, .73],
-    ['reef', 1.94, -.48, 2.28, 1.03, 1.19, 1.78, .63],
+    ['tor', 1.98, 1.51, 1.82, .76, 1.16, 1.16, .73],
+    ['reef', 2.22, -1.43, 1.95, 1.03, 1.19, 1.78, .63],
     ['shard', 1.77, -1.29, 1.57, -.48, 1.47, 1.81, .67],
   ]) stone(id, falls.x + dx, falls.z + dz, size, angle, stretch, falls.y + base, shade)
 

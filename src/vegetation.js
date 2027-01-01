@@ -1,6 +1,8 @@
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { distantForest, westernReach } from './distant-forest.js'
 import { creekPlants } from './creek-banks.js'
+import { upperFlora } from './upper-flora.js'
+import { canopySurvey } from './forest-habitat.js'
 import { bankSite } from './creek-site.js'
 import { plantSize } from './fronds.js'
 import { Float32BufferAttribute } from 'three'
@@ -166,8 +168,9 @@ export function plant(env, trees) {
   const leaves = material('pachira', ['FOLIAGE', 'LOCAL_COLOR', 'COMPOUND', 'DOUBLE', 'RANGE_FADE', 'TREE_ORIGIN']),
     wood = material('tree', ['DOUBLE', 'WOOD', 'RANGE_FADE', 'TREE_ORIGIN'])
   const hosts = []
+  const rocks = colliders.filter(o => o.upper)
   function broadleaf(seedX, seedZ, s, near = false, yaw) {
-    const [x, z] = bankSite(seedX, seedZ, 0.51 + 0.04 * s)
+    const [x, z] = bankSite(seedX, seedZ, 0.51 + 0.04 * s, 0.42 * s, rocks)
     const y = land(x, z) - s * 0.059,
       a = yaw ?? rand() * 6.28,
       tone = 0.68 + 0.48 * rand()
@@ -291,6 +294,7 @@ export function plant(env, trees) {
   bananas(env)
   creekPlants(env)
   plantCoastalPalms(env)
+  upperFlora(env, canopySurvey(hosts))
   // The existing scenery flush still owns all of the near batches.
   distant.finish(false)
   return { ...thicket(env, hosts), ...epiphytes(env, hosts, trunks), ...forestFloor(env, hosts) }

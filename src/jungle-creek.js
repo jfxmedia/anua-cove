@@ -1,3 +1,5 @@
+import { upperAt, upperDischarge } from './upper-course.js'
+import { rapids } from './upper-rapids.js'
 import { ledgeFront, ledgeHeight } from './falls-rock.js'
 
 // Looking inland (+Z), the summit is to the left (+X). Follow distance
@@ -6,7 +8,7 @@ export const falls = { x: 15.5, z: 22, y: .5, drop: 1.83, speed: 1.35, width: .8
 export const pool = { x: 11.4, z: falls.z, rx: 4.35, rz: 3.15 }
 // The named start looks obliquely across the three drops from the shallows.
 export const fallsView = [10.5, 20.8, -1.862, -.143]
-export const discharge = .12
+export const discharge = upperDischarge
 // The landing reference for audio and probes follows the last rock edge.
 // The moving pressure footprint itself comes from individual impacts.
 const toe = ledgeFront(1, falls.z)
@@ -20,7 +22,7 @@ function ramp(a, b, v) {
 }
 
 // Centre, rest elevation, half width, thalweg depth. The full route
-// includes the pool crossing and the last 1.6 m under the source slab.
+// crosses the pool. The upper survey continues from the brink shelf.
 const stations = [
   [6.9, 14.47, .234, 1.29, .22],
   [6.72, 16.55, .265, 1.2, .22],
@@ -85,7 +87,20 @@ export function plungeCut(x, z) {
 // Positive bank distances are dry. Width, depth and current vary together.
 // The same cross-section drives ground, contact, planting and the GPU atlas.
 export function creekAt(x, z) {
-  if (z < 14 || z > 30 || x < 1 || x > 22) return null
+  if (x >= 16.6) {
+    const p = upperAt(x, z)
+    if (!p) return null
+    const flow = rapids(p)
+    // The last metre of the upper run feeds the existing pressure chart.
+    const blend = ramp(0, 1.5, p.s)
+    p.vx = mix(-.75, flow.vx, blend)
+    p.vz = mix(.158, flow.vz, blend)
+    p.lift = flow.lift
+    p.air = flow.air
+    p.foam = flow.foam
+    return p
+  }
+  if (z < 14 || z > 30 || x < 1) return null
   const dx = x - pool.x, dz = z - pool.z
   // At the brink there are two levels in the same vertical section.
   // Never slope the upper free surface down through the falling sheet.
@@ -95,11 +110,19 @@ export function creekAt(x, z) {
     // The upstream sheet overlaps the lip by a few centimetres. A shallow
     // notch across its full width keeps gravel below both outer trickles.
     const notch = .14 * ramp(.6, .04, run)
-    // Slightly wider under the slab, ending 1.6 m behind the brink.
+    // Match the first section of the upper survey across the shelf.
     const half = falls.width * .5 + .1 * ramp(.15, 1.25, run)
-    const bank = hypot(max(0, run - 1.09), span) - half - notch
-    const level = falls.y + falls.drop + .058 * min(1.6, run)
-    const depth = (.11 + .097 * ramp(0, 1.1, run)) * ramp(0, .28, -bank)
+    const bank = span - half - notch
+    let level = falls.y + falls.drop + .058 * run
+    let depth = (.11 + .097 * ramp(0, 1.1, run)) * ramp(0, .28, -bank)
+    // The survey enters obliquely. Match the entire transverse cut,
+    // including its higher outer edge, without flattening the lip.
+    if (run > .6 && span < .85) {
+      const end = upperAt(16.6, z)
+      const join = ramp(.6, 1.1, run) * ramp(.85, .6, span)
+      level += (end.level - 2.3938) * join
+      depth = mix(depth, end.depth, join)
+    }
     const vx = -falls.speed + .61 * ramp(0, 1.25, run)
     const vz = -.21 * cos(run * 2.2) * ramp(0, .52, run)
     return bank >= 3.9 ? null : { bank, level, depth, vx, vz }
@@ -172,14 +195,23 @@ export function sprayBedCeiling(x, z) {
   return c.level - c.depth + gravelPeak
 }
 
+// Bed relief is also sampled by the local wake boundary. Reduce the
+// gravel height where it would otherwise close a shallow wet margin.
+export function creekGravel(x, z, c) {
+  const gravel = gravelX * sin(3.62 * x + z) + gravelZ * cos(4.19 * z - 1.7 * x) + gravelJoint * sin(7.4 * z + 5.7 * x)
+  return c.s == null ? gravel : gravel * (1 - .6 * ramp(0, 3, c.s) * ramp(-.14, 0, c.bank))
+}
+
 export function creekBed(x, z, h) {
-  const c = creekAt(x, z)
+  // Ground is fixed. The pressure bow and transient aeration ride over
+  // this bed and must never lift a stone, the player or a tree root.
+  const c = x >= 16.6 ? upperAt(x, z) : creekAt(x, z)
   if (!c) return h
   const { level, bank, depth } = c
-  // Keep the same gravel relief through the scoured bed and shallow shelf.
-  const gravel = gravelX * sin(3.62 * x + z) + gravelZ * cos(4.19 * z - 1.7 * x) + gravelJoint * sin(7.4 * z + 5.7 * x)
-  const rim = max(0, bank)
-  const y = level - depth + gravel + rim * (.34 + .058 * sin(x + z * .4))
+  // Erosion steepens the outer bank and leaves a low inside bar.
+  const turn = c.s == null ? 0 : ramp(0, 3, c.s) * Math.tanh(7 * c.bend * Math.sign(c.side))
+  const wall = .34 + .058 * sin(x + z * .4) - .13 * turn
+  const y = level - depth + creekGravel(x, z, c) + max(0, bank) * wall
   const run = x - falls.x
   const bed = mix(h, y, bedWeight(bank, z))
   // Broaden the cliff into the shoulders. At the lip the rock stays

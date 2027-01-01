@@ -1,3 +1,5 @@
+import { upperWater } from './upper-water.js'
+import { rapidSpray } from './rapid-spray.js'
 import { brinkFoldGLSL, brinkLightGLSL } from './brink.js'
 import { rainFieldGLSL } from './shower-field.js'
 import { cloudVertex } from './cloud-shadow.js'
@@ -23,6 +25,7 @@ import { facetsGLSL } from './caustics.js'
 import { sprayLightGLSL, splashFootprintGLSL } from './spray-light.js'
 import { seaHaze } from './sea-haze.js'
 import * as T from 'three'
+import { climateGLSL } from './crown-cover.js'
 import { changedItems } from './dynamic-attributes.js'
 import { resolveLight } from './light-field.js'
 import { poolLensGLSL, refractionGLSL } from './refraction.js'
@@ -1859,6 +1862,7 @@ export function waterTile(x, z) {
   if (x === falls.x && Math.abs(z - falls.z) < 1) return false
   if (z <= 5 || (z <= 19 && x > 1.8 && x < 12.9) || inset(x, z) < 8) return true
   if (z <= 19) return false
+  if (x > 17.1) return false
   const section = creekAt(x, z)
   return section && section.bank < .8
 }
@@ -2023,6 +2027,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     true,
   )
   const waterScene = new T.Scene()
+  const upperMaterial = upperWater(waterScene, params)
   const cascade = waterfall(waterScene, params, swash.creek.cascade)
   const jetFoam = cascadeFoam(world, waterScene, params, swash.creek)
   const rafts = raftSurface(waterScene, params, swash.creek)
@@ -2103,7 +2108,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       uniforms: params,
       transparent: true,
       depthWrite: false,
-      vertexShader: waterShelterGLSL + splashFootprintGLSL + `
+      vertexShader: waterShelterGLSL + climateGLSL + splashFootprintGLSL + `
       attribute float radius;
       attribute vec4 flight;
       varying vec3 stretch,shelter;
@@ -2120,6 +2125,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
         bool fine=flight.w<=-3.;
         sparkle=fine?-1.:jet?-1.-flight.w:flight.w;
         shelter=jet?waterShelter(point):vec3(0.);
+        if(fine && point.x>17.1) shelter.x=max(shelter.x,forestClimate(point.xz).r*.92);
         float projected=size.y*radius*projectionMatrix[1][1]/max(.02,p.w);
         if(!jet && projected<=.21){
           gl_PointSize=0.;
@@ -2221,7 +2227,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     showMarkers = particles && particleEffects
     for (const draw of natural) draw.material.visible = surface && particleEffects
     rafts.mesh.material.visible = surface
-    plane.material.visible = entry.mesh.material.visible = cascade.mesh.material.visible = surface || mesh
+    upperMaterial.visible = plane.material.visible = entry.mesh.material.visible = cascade.mesh.material.visible = surface || mesh
     // Rock rims and GPU breaker sheets share a particle-driven material.
     films.material.visible = (surface || mesh) && particleEffects
     if (simulate === params.particleEffects.value) return
@@ -2328,7 +2334,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     }
     drifting.step(t, simulate, p)
     contacts?.step(t, p, wavelets.wake, simulate ? emit : null)
-    if (simulate) stepSpray(t)
+    if (simulate) stepSpray(t, p)
     wavelets.advance(t, p)
   }
   const bead = {}
@@ -2389,7 +2395,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     }
     return false
   }
-  function stepSpray(t) {
+  function stepSpray(t, p) {
     let n = 0, fresh = false
     // Pack survivors backwards so impacts still land newest first and
     // overflow still discards the oldest. Avoid a splice per returning drop.
@@ -2434,6 +2440,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       drops.length -= first
     }
     if (fresh) n = sprayGlints(t, drops, swash.creek.cascade.obstacles, spray, radii, flight, n)
+    n = rapidSpray(t, p, spray, radii, flight, n)
     particles.visible = n > 0
     g.setDrawRange(0, n)
     changedItems(g.attributes.position, n)
