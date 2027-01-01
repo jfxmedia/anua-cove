@@ -1,5 +1,6 @@
 import { Float32BufferAttribute } from 'three'
-import { land, rng, smooth } from './coast.js'
+import { land, pigments, rng, smooth } from './coast.js'
+import { creekAt } from './jungle-creek.js'
 import { trunk } from './collisions.js'
 import { geometry } from './geometry.js'
 
@@ -10,7 +11,8 @@ const goldenAngle = PI * (3 - Math.sqrt(5))
 export const coastalPalms = {
   silver: {
     name: 'Silver thatch',
-    sites: [[-9.3, 7.2, 1.46], [10.6, 10.1, 1.22], [-21.4, -2, 1.78], [22.4, 3.2, 1.44]],
+    // Backshore, a younger neighbour on the sand side of a pair, and the lee strand.
+    sites: [[-5.8, 9.4, 1.46], [8.8, 8.8, 1.08], [10.8, 10.8, 1.78], [-4.6, 60.2, 1.31]],
     canes: [1],
     fronds: 22,
     radius: .067,
@@ -27,7 +29,8 @@ export const coastalPalms = {
   },
   buccaneer: {
     name: 'Buccaneer palm',
-    sites: [[-5.6, 17.8, 2.07], [-17.6, 5.9, 1.90], [17, 13, 2.35]],
+    // Separate gaps in dry woodland above both headlands and behind the lee beach.
+    sites: [[-12, 57.6, 1.69], [-19.6, 8.6, 2.12], [21.2, 3.6, 2.35]],
     canes: [1],
     fronds: 20,
     radius: .125,
@@ -42,7 +45,8 @@ export const coastalPalms = {
   },
   paurotis: {
     name: 'Paurotis palm',
-    sites: [[11.6, 17.9, 1.42], [6.3, 24.6, 1.55], [13.5, 26.2, 1.28]],
+    // The pool shoulder and two flood benches above the falls.
+    sites: [[6, 22.6, 1.42], [23.6, 29.6, 1.65], [32, 33.6, 1.23]],
     canes: [1, .78, .58, .33],
     fronds: 15,
     radius: .059,
@@ -86,12 +90,11 @@ function tube(g, rows, sides, emit) {
   }
 }
 
-function buildStem(g, species, x, y, z, height, radius, lean, a, random) {
+function buildStem(g, species, x, y, z, height, radius, dx, dz, a, random) {
   const smoothBark = species === coastalPalms.buccaneer
   const rings = smoothBark ? Math.ceil(height / .15) * 3 : Math.ceil(height / .16) * 2
   const ringPeriod = smoothBark ? 3 : 2
   const sides = smoothBark ? 12 : 9
-  const dx = cos(a) * lean, dz = sin(a) * lean
   const phase = random() * .55
   tube(g, rings, sides, (j, k, u) => {
     // A narrow irregular rim sits above each old leaf scar. The upper
@@ -350,6 +353,21 @@ export function palmFronds(env, species) {
   }
 }
 
+// A stand edge or open channel admits more side light. Approximate that
+// opening over the crown's reach without sampling render-time shadows.
+function palmOpening(species, x, z) {
+  function obstruction(X, Z) {
+    if (species === coastalPalms.paurotis) return Math.min(2, creekAt(X, Z)?.bank ?? 2)
+    const y = land(X, Z)
+    return y + pigments(X, Z, y)[0]
+  }
+  const reach = species.petiole + species.blade
+  const dx = obstruction(x - reach, z) - obstruction(x + reach, z)
+  const dz = obstruction(x, z - reach) - obstruction(x, z + reach)
+  const strength = smooth(.08, 1.5, Math.hypot(dx, dz))
+  return { angle: Math.atan2(dz, dx), strength }
+}
+
 export function plantCoastalPalms(env) {
   const { add, material, colliders } = env
   const fiber = material('bark', ['BARK', 'DOUBLE', 'LOCAL_COLOR'])
@@ -357,6 +375,7 @@ export function plantCoastalPalms(env) {
   for (const [index, species] of Object.values(coastalPalms).entries()) {
     for (const [site, [x, z, h]] of species.sites.entries()) {
       const seed = 514203 + index * 389 + site * 997, random = rng(seed)
+      const gap = palmOpening(species, x, z)
       const crown = palmFronds(env, species), wood = buffer(), offset = random() * 2 * PI
       for (const [i, growth] of species.canes.entries()) {
         const angle = offset + i * goldenAngle, radius = i === 0 ? 0 : .24 + .105 * i
@@ -364,7 +383,12 @@ export function plantCoastalPalms(env) {
         const y = land(X, Z) - .065
         const height = h * growth, lean = .025 + i * .057 + .034 * random()
         const r = species.radius * (.7 + .3 * growth)
-        const top = buildStem(wood, species, X, y, Z, height, r, lean, angle, random)
+        // Keep basal shoots spreading outwards. Older stems curve a little
+        // further towards the opening, with the same bend in their colliders.
+        const bend = .075 * height * gap.strength
+        const dx = lean * cos(angle) + bend * cos(gap.angle)
+        const dz = lean * sin(angle) + bend * sin(gap.angle)
+        const top = buildStem(wood, species, X, y, Z, height, r, dx, dz, angle, random)
         colliders.push(trunk(X, Z, top[0] - X, top[2] - Z, r * 1.15, top[1], 'palm', y))
         // Keep placement and subsequent cane collisions independent of
         // the number of leaves retained by this crown.
@@ -378,6 +402,7 @@ export function plantCoastalPalms(env) {
           const age = f / (count - 1)
           const spiral = angle + f * goldenAngle
           const bearing = spiral + .48 * (leaf() - .5) + bias * sin(opening - spiral)
+            + .16 * gap.strength * sin(gap.angle - spiral)
           const collar = r * (.14 + .58 * age)
           const root = [
             top[0] + collar * cos(bearing),
