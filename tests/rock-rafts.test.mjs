@@ -11,7 +11,9 @@ import { rockRafts, raftCapacity } from '../src/rock-rafts.js'
 
 // Match the real creekStones registration in geometry.js, including the
 // normalized GLB transforms and the lower-detail contact meshes.
-const colliders = [], meshes = {}, loader = new GLTFLoader()
+const colliders = [],
+  meshes = {},
+  loader = new GLTFLoader()
 for (const name of ['tor', 'granite', 'shard', 'reef', 'pebble']) {
   for (const id of [name, name + '-lo']) {
     const bytes = await readFile('public/assets/' + id + '.glb')
@@ -25,22 +27,28 @@ for (const name of ['tor', 'granite', 'shard', 'reef', 'pebble']) {
     meshes[id] = g
   }
 }
-creekStones({ meshes, colliders, material: id => id, batch() {},
-  add: geometry => ({ geometry, userData: {} }) })
+creekStones({
+  meshes,
+  colliders,
+  material: (id) => id,
+  batch() {},
+  add: (geometry) => ({ geometry, userData: {} }),
+})
 const player = { x: fallsView[0], z: fallsView[1], colliders }
-const rocks = colliders.filter(o => o.creek && o.shape)
+const rocks = colliders.filter((o) => o.creek && o.shape)
 
 function touches(a) {
   // Sample the conservative 85% footprint in 12 directions. Require an
   // actual ray hit at the moving pool's waterline, not its anchor or bbox.
   for (let i = 0; i < 12; i++) {
-    const theta = a.angle + i * Math.PI / 6
-    const dx = Math.cos(theta), dz = Math.sin(theta)
-    const reach = .85 * a.radius / Math.sqrt(Math.cos(theta - a.angle) ** 2 / a.aspect +
-      Math.sin(theta - a.angle) ** 2 * a.aspect)
+    const theta = (i * Math.PI) / 6
+    const dx = Math.cos(theta),
+      dz = Math.sin(theta)
+    const reach = 0.85 * a.radius
     for (const o of rocks) {
       const { min, max } = o.shape.bounds
-      if (a.x + reach < min.x || a.x - reach > max.x || a.z + reach < min.z || a.z - reach > max.z) continue
+      if (a.x + reach < min.x || a.x - reach > max.x || a.z + reach < min.z || a.z - reach > max.z)
+        continue
       if (o.shape.face(a.x, a.z, dx, dz, a.y, reach) <= reach) return true
     }
   }
@@ -52,14 +60,21 @@ function realCreek() {
   return creekWater({ image, userData: { updateRects: new Map() } }, 413993)
 }
 
-test('falls and ribbon entry points yield connected bubble groups against real boulder triangles', ctx => {
+test('falls and ribbon entry points yield connected bubble groups against real boulder triangles', (ctx) => {
   const creek = realCreek()
   const rafts = rockRafts(creek)
   rafts.prepare(colliders)
   const summaries = []
   for (const start of [8.2, 150]) {
-    let count = 0, touchFrames = 0, area = 0, maxTravel = 0, peak = 0, sustained = 0
-    let earlier = new Map(), contact = new Map(), moves = 0
+    let count = 0,
+      touchFrames = 0,
+      area = 0,
+      maxTravel = 0,
+      peak = 0,
+      sustained = 0
+    let earlier = new Map(),
+      contact = new Map(),
+      moves = 0
     const timings = []
     for (let frame = 0; frame < 7 * 60; frame++) {
       const t = start + frame / 60
@@ -67,23 +82,24 @@ test('falls and ribbon entry points yield connected bubble groups against real b
       const before = performance.now()
       const active = rafts.step(t, player)
       timings.push(performance.now() - before)
-      const next = new Map(), touched = new Map()
+      const next = new Map(),
+        touched = new Map()
       assert(active.length <= raftCapacity)
       peak = Math.max(peak, active.length)
       for (const a of active) {
-        assert(a.alpha > 0 && a.alpha <= 1 && a.air > 0 && a.air <= 1)
-        assert(a.radius > 0 && a.radius <= .13 + .001)
+        assert(a.alpha > 0 && a.alpha <= 1 && a.pack >= 0 && a.pack <= 1)
+        assert(a.radius > 0 && a.radius <= 0.0092)
         assert(a.y > land(a.x, a.z) && Math.abs(a.y - creek.level(a.x, a.z, falls.y)) < 1e-7)
-        assert(!rocks.some(o => o.shape.height(a.x, a.z) >= a.y))
+        assert(!rocks.some((o) => o.shape.height(a.x, a.z) >= a.y))
         assert(a.x < falls.x && creekAt(a.x, a.z).level === falls.y)
         assert(a.seed >= 0 && a.seed <= 1)
         const prior = earlier.get(a.seed)
         if (prior) {
           const travel = Math.hypot(a.x - prior.x, a.z - prior.z)
           maxTravel = Math.max(maxTravel, travel)
-          if (travel > .0004) moves++
+          if (travel > 0.0004) moves++
         }
-        const onStone = touches(a)
+        const onStone = !a.released && touches(a)
         if (onStone) {
           const hold = 1 + (contact.get(a.seed) ?? 0)
           touchFrames++
@@ -91,30 +107,41 @@ test('falls and ribbon entry points yield connected bubble groups against real b
           sustained = Math.max(sustained, hold)
         }
         next.set(a.seed, { x: a.x, z: a.z })
-        area += a.area
+        area += a.radius ** 2
         count++
       }
       earlier = next
       contact = touched
     }
     timings.sort((a, b) => a - b)
-    const summary = { ...rafts.stats, peak, maxTravel, moves, sustainedSeconds: sustained / 60,
-      contacts: touchFrames, samples: count, contactFraction: touchFrames / count, area,
-      p95Ms: timings[Math.floor(.95 * timings.length)] }
+    const summary = {
+      ...rafts.stats,
+      peak,
+      maxTravel,
+      moves,
+      sustainedSeconds: sustained / 60,
+      contacts: touchFrames,
+      samples: count,
+      contactFraction: touchFrames / count,
+      area,
+      p95Ms: timings[Math.floor(0.95 * timings.length)],
+    }
     ctx.diagnostic(JSON.stringify(summary))
     assert(rafts.stats.sites >= 4)
-    assert(touchFrames > count * .12 && sustained / 60 > .35)
-    assert(maxTravel < .045, 'no teleport when a parcel splits, drifts or joins')
+    assert(touchFrames > count * 0.12 && sustained / 60 > 0.35)
+    assert(maxTravel < 0.045, 'no teleport when a parcel splits, drifts or joins')
     assert(moves > 300 && rafts.stats.released > 0)
     summaries.push(summary)
   }
-  assert(summaries[0].split > 0 && summaries[0].merged > 0)
+  assert(summaries[0].paired > 0 && summaries[0].burst > 0)
   assert(summaries[0].area > summaries[1].area * 1.5)
 })
 
 test('geometry selection, repeated calls, remote sleeping and resetting are deterministic', () => {
-  const creek = realCreek(), rafts = rockRafts(creek)
-  const snap = arr => arr.map(a => [a.x, a.y, a.z, a.alpha, a.radius, a.air])
+  const creek = realCreek(),
+    rafts = rockRafts(creek)
+  creek.advance(8.2, player)
+  const snap = (arr) => arr.map((a) => [a.x, a.y, a.z, a.alpha, a.radius, a.pack])
   assert.deepEqual(rafts.step(8.2, { ...player, colliders: [] }), [])
   rafts.prepare(colliders)
   assert(rafts.stats.sites >= 4)
@@ -136,14 +163,50 @@ test('geometry selection, repeated calls, remote sleeping and resetting are dete
 })
 
 test('only nearby entries shear trapped foam, without spawning more', () => {
-  const creek = realCreek(), rafts = rockRafts(creek)
-  const [a] = rafts.step(8.2, player)
+  const creek = realCreek(),
+    rafts = rockRafts(creek)
+  creek.advance(8.2, player)
+  const a = rafts.step(8.2, player).find((b) => !b.released)
   const before = { ...rafts.stats }
   rafts.splash(a.x - 1, a.z, 1)
   assert.deepEqual(rafts.stats, before)
-  rafts.splash(a.x - .03, a.z, 1)
+  rafts.splash(a.x - 0.03, a.z, 1)
   assert(rafts.stats.released > 0)
   assert.equal(rafts.stats.emitted, before.emitted)
-  const next = rafts.step(8.3, player).find(b => b.seed === a.seed)
+  const next = rafts.step(8.3, player).find((b) => b.seed === a.seed)
   assert(next?.released)
+})
+
+test('no jet, no foam, and neighboring caps deform rather than spin as a textured unit', () => {
+  const creek = realCreek()
+  creek.advance(8.2, player)
+  const absent = rockRafts({ ...creek, cascade: { strikes: [] } })
+  assert.equal(absent.step(8.2, player).length, 0)
+  assert.equal(absent.step(8.35, player).length, 0)
+  const rafts = rockRafts(creek)
+  const a = rafts.step(8.2, player).map((q) => ({ ...q }))
+  const nearPairs = []
+  const distance = (p, q) => Math.hypot(p.x - q.x, p.z - q.z)
+  for (let i = 0; i < a.length; i++) {
+    const p = a[i]
+    for (let j = 0; j < i; j++) {
+      const q = a[j],
+        d = distance(p, q)
+      if (d < 0.014) nearPairs.push([p.seed, q.seed, d])
+    }
+  }
+  for (let i = 1; i <= 6; i++) rafts.step(8.2 + i * 0.05, player)
+  const later = new Map(rafts.step(8.5, player).map((q) => [q.seed, q]))
+  let compared = 0,
+    changed = 0
+  for (const [i, j, d] of nearPairs) {
+    const p = later.get(i),
+      q = later.get(j)
+    if (!p || !q) continue
+    compared++
+    if (Math.abs(distance(p, q) - d) > 0.001) changed++
+  }
+  assert(compared > 25 && changed > compared * 0.3)
+  for (let i = 1; i <= 160; i++) rafts.step(8.5 + i * 0.05, player)
+  assert.equal(rafts.stats.live, 0, 'no perpetual bubble loop after supply stops')
 })
