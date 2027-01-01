@@ -236,3 +236,30 @@ test('no jet, no foam, and neighboring caps deform rather than spin as a texture
   for (let i = 1; i <= 160; i++) rafts.step(8.5 + i * 0.05, player)
   assert.equal(rafts.stats.live, 0, 'no perpetual bubble loop after supply stops')
 })
+
+test('moving a plunge strike changes the receiving face; projecting rock screens the recess', () => {
+  const creek = realCreek()
+  creek.advance(8.2, player)
+  function at(x, z) {
+    const strike = { x, z, i: 492, stage: 2, speed: 3, rough: 0.3, volume: 0.01 }
+    assert(!sprayHitsRock(x, falls.y, z))
+    const rafts = rockRafts({ ...creek, cascade: { strikes: [strike] } })
+    const active = rafts.step(8.2, player)
+    assert(active.length > 20)
+    for (const p of active) {
+      const wall = (offset) => ledgeWall(1, falls.y, p.z + offset)
+      const slope = (wall(0.004) - wall(-0.004)) / 0.008
+      assert(wall(0) - x + slope * (z - p.z) > 0, 'new bubble was born on a back-facing wall')
+      for (let k = 1; k < 10; k++) {
+        assert(
+          !sprayHitsRock(p.x + ((x - p.x) * k) / 10, falls.y, p.z + ((z - p.z) * k) / 10),
+          'a ridge blocked this path',
+        )
+      }
+    }
+    return active
+  }
+  assert(at(13.64, 21.75).every((p) => p.z < falls.z))
+  assert(at(13.64, 22.25).every((p) => p.z > falls.z))
+  assert(at(14.36, 22.35).every((p) => p.z > 22.29 && p.z < 22.41))
+})
