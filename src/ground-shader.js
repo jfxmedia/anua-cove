@@ -3,6 +3,20 @@ import { shoreLookupGLSL } from './shore-pages.js'
 import { bubblePatchGLSL } from './foam-relief.js'
 import { bubbleLayer } from './material-arrays.js'
 
+export const sandMoistureGLSL = `
+// X is moisture in the grains, Y is free water on top. Outside the sand
+// solve the incident wave is our only estimate of new contact. Hand off
+// to the measured bed before the local height correction starts at .45.
+vec2 sandMoisture(float depth,float sandWeight,vec2 history){
+ vec2 incident=smoothstep(vec2(-.023,-.009),vec2(0.),vec2(depth));
+ // Dry cells park the mesh 12 mm below the bed. Even that gap can
+ // vanish over coarse ground triangles. Trust the bed through the
+ // solver's 4 mm transition, then allow submersion to saturate both.
+ float covered=smoothstep(.004,.014,depth);
+ return max(history,mix(incident,vec2(covered),smoothstep(0.,.45,sandWeight)));
+}
+`
+
 export const beachScanGLSL = `
 // Each corner of an equilateral triangle owns one patch of beach. The
 // neighbouring triangle reuses the same two patches along their edge.
@@ -63,6 +77,7 @@ uniform bool showSurface;
 uniform highp sampler2DArray shoreBubbles;
 ${bubblePatchGLSL}
 ${shoreLookupGLSL}
+${sandMoistureGLSL}
 // Read across the slope at texel centres. Filtering along the beach
 // keeps the scallops continuous. One guard sample on each side covers
 // a lip straddling the next cell, even after the water has drained.
@@ -199,6 +214,7 @@ export const groundShader = `
   // nearby water surface as the sea mesh instead of stretching a wet
   // vertex over the entire triangle. Fade with the solver at its rim.
   float bankLevel=seaLine;
+  float sandWeight=0.;
   vec4 front=tidalFront(location);
   bool roaming=inWindow(location);
   if(abs(pos.y)<.68 && (roaming ||
@@ -208,6 +224,7 @@ export const groundShader = `
     // incident sea, so taper the correction inside the overlap.
     float solved=poolMix(location)*(1.-channelMix(location));
     if(solved>0.){
+      if(sandy(location))sandWeight=solved;
       float level=dot(basin(location).rg,vec2(65280.,255.))/32768.-1.;
       bankLevel=mix(bankLevel,level,smoothstep(.45,1.,solved));
     }
@@ -374,8 +391,9 @@ export const groundShader = `
   if(retreat*front.r>.001)rill=sandRill(pos.xz);
   float draining=retreat*(1.-streamBank);
   float retained=front.r*(1.-draining*(.84-.78*rill));
-  float free=max(retained,smoothstep(-.009,.0,depth));
-  wet=max(soilWater,max(poreWater,smoothstep(-.023,.0,depth)));
+  vec2 moisture=sandMoisture(depth,sandWeight,vec2(poreWater,retained));
+  float free=moisture.y;
+  wet=max(soilWater,moisture.x);
   wet=sat(wet+(.62*micro-.16)*wet*(1.-wet)+print.b*(1.-wet)*.96+print.r*.19);
   // Rain first darkens porous material. Throughfall increases as the
   // overhead leaves fill. Let the existing water mesh own flooded pixels.
