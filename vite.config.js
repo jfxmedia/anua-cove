@@ -21,7 +21,7 @@ function entry(html, route) {
     .replace(/<link rel="manifest"[^>]+>/, '')
 }
 
-export default defineConfig(() => {
+export default defineConfig(async () => {
   execFileSync(process.execPath, ['tools/gpu-build.mjs'], { stdio: 'inherit' })
   const library = readFileSync('.build/island.json')
   const hash = createHash('sha256').update(library).digest('hex').slice(0, 16)
@@ -30,8 +30,11 @@ export default defineConfig(() => {
   const diagnosticHash = createHash('sha256').update(diagnostics).digest('hex').slice(0, 16)
   const diagnosticShaders = 'gpu/island-diag-' + diagnosticHash + '.json'
   const routes = ['/gpu/', '/pc/', '/water/']
+  const rockOrders = process.env.ANUA_ROCK_ORDER === '1'
+    ? await (await import('./tools/rock-draw-orders.mjs')).buildRockOrders() : null
   return {
     define: {
+      ANUA_ROCK_DRAW_ORDERS: JSON.stringify(rockOrders),
       ANUA_SHADERS: JSON.stringify('/' + shaders),
       ANUA_SHADER_HASH: JSON.stringify(hash),
       ANUA_SEA_DIAGNOSTICS: JSON.stringify('/' + diagnosticShaders),

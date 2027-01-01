@@ -87,7 +87,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
     vp = new T.Matrix4(),
     frustum = new T.Frustum()
   const builtins = { cameraPosition: new T.Vector3() }
-  const stats = { calls: 0, triangles: 0, gpuFoliageDraws: 0 }
+  const stats = { calls: 0, triangles: 0, gpuFoliageDraws: 0, rockIndexDraws: 0 }
   let target = null,
     alpha = 1,
     pending = null
@@ -198,7 +198,7 @@ async function makeGpuRenderer(canvas, onError, { device, adapter, separateSea, 
       render: stats,
       reset() {
         materials.beginFrame()
-        stats.calls = stats.triangles = stats.gpuFoliageDraws = 0
+        stats.calls = stats.triangles = stats.gpuFoliageDraws = stats.rockIndexDraws = 0
       },
     },
     setSize(width, height) {

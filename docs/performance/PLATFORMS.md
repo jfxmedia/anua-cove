@@ -71,6 +71,28 @@ The water path adapts [Epic’s water classification](https://dev.epicgames.com/
 
 `npm run check:webgpu` includes the water guard cases. Use `PREVIEWS=1` only for an explicitly requested visual check. Run `node tools/check-gpu-foliage.mjs` for compute parity and the [combined numeric test](MOTION-INPUTS.md#verification) to verify the switches together.
 
+### Optional rock index-order diagnostic
+
+The standard build does not embed any alternate rock indices. The experimental build
+runs the already locked meshoptimizer offline and embeds only a triangle-ordinal
+permutation, verified against the source scan and the reconstructed oriented indices.
+Nothing changes collision, drainage, vertices, LOD, materials, or a multi-range draw.
+
+```sh
+ANUA_ROCK_ORDER=1 npm run build
+ISLAND_GATES=1 SCENES=cove-first,foam-lip,rock-runoff,east-pools,clear-shallows FRAMES=2 ROCK_ORDER=0 node tools/mobile-loop.mjs captures/rock-order-control
+ISLAND_GATES=1 SCENES=cove-first,foam-lip,rock-runoff,east-pools,clear-shallows FRAMES=2 ROCK_ORDER=1 node tools/mobile-loop.mjs captures/rock-order-trial
+```
+
+The second run adds `?rockIndexOrder=1` and fails unless an alternate index is
+actually drawn. The first must not draw one. Keep the compiled entry hash,
+camera, render sizes and shader settings identical. The cache miss estimates
+are a workload proxy, not actual device performance. Compare frozen color
+and depth (especially coincident or nearly coplanar scan faces) before timing
+on the real phone and PC or considering any default. Verify shadows and mirror
+as well as the eye. Exact geometry parity alone does not guarantee raster
+tie-color parity. No production default changes.
+
 ## 4. Trace the limiting stage
 
 | Observation | Next experiment |
