@@ -101,7 +101,8 @@ for (const [id, { f, objects }] of byMat) {
   // address a palette of diffuse responses, also on the lee beach.
   const palette = bounce && f.GROUND
   if (palette) {
-    const sand = [0.51, 0.435, 0.31],
+    // Average dry shell sand in linear light, including the pore shading.
+    const sand = [0.64, 0.59, 0.5],
       floor = [0.047, 0.106, 0.101],
       soil = [0.105, 0.069, 0.037]
     for (let z = 0; z < 256; z++)

@@ -406,7 +406,13 @@ void main(){
  // of their bind groups, including for the mirrored scenery pass.
  #ifndef FOLIAGE
   vec4 coast=beach(pos.xz);
-  float detail=texture2D(grit,pos.xz*.157).r;
+  #ifdef GROUND
+   // Bend the broad colour fields too, before individual grains mip away.
+   vec2 driftUV=pos.xz+.48*(1.-smoothstep(.8,1.5,pos.y))*sin(mat2(.29,.17,-.21,.37)*pos.xz);
+   float detail=texture2D(grit,driftUV*.157).r;
+  #else
+   float detail=texture2D(grit,pos.xz*.157).r;
+  #endif
  #endif
  #ifdef GROUND
 ${groundShader}
@@ -1145,7 +1151,14 @@ ${groundShader}
  }
  float sunFlux=1.;
  #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)||defined(TUFA)
-  sunFlux=solarFocus(pos,seaLine-pos.y,nl*sh);
+  // Use the same moving waterline for the wet edge, focused sunlight
+  // and absorption. A vertex interpolation can straddle a whole surge.
+  #if defined(GROUND)||defined(RUNOFF)
+   float lightDepth=depth;
+  #else
+   float lightDepth=seaLine-pos.y;
+  #endif
+  sunFlux=solarFocus(pos,lightDepth,nl*sh);
  #endif
  #ifdef FOLIAGE
   float leafY=dot(base,vec3(.2126,.7152,.0722));
@@ -1156,7 +1169,7 @@ ${groundShader}
  #endif
  vec3 col=base*(fill+direct*(nl*sh*occ*sunFlux));
  #if defined(GROUND)||defined(TRAVELER)||defined(RUNOFF)||defined(STRANDED)||defined(WOOD)||defined(MARISOL)||defined(TUFA)
-  col*=exp(-max(.0,seaLine-pos.y)*vec3(.255,.094,.061)*mix(1.,.52,smoothstep(.32,1.,seaLine)));
+  col*=exp(-max(.0,lightDepth)*vec3(.255,.094,.061)*mix(1.,.52,smoothstep(.32,1.,seaLine)));
  #endif
  #ifndef FOLIAGE
   vec3 indirectPart=base*fill;

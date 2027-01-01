@@ -106,9 +106,15 @@ node tools/ridge-leaves.mjs
 node tools/leaf-materials.mjs
 ```
 
+## Beach sand
+
+Download the 4K-JPG archives for [Ground 057](https://ambientcg.com/view?id=Ground057) and [Ground 060](https://ambientcg.com/view?id=Ground060) from ambientCG ([CC0](https://docs.ambientcg.com/license/)). Keep their names and run `node tools/beach-sand.mjs originals` with `unzip` available after any older terrain bake. The smooth grain and scattered shell scans share a warm white dry palette. The two 1024² colour and relief pairs match the rest of the terrain array. Each colour alpha stores roughness. The normal alpha stores height. The smooth layer keeps fine normal detail and the shell layer takes its slopes from the filtered displacement. Regenerate the [optional indirect light](ARCHITECTURE.md#temporary-gi-comparison) when changing the dry palette.
+
+The [ground shader](../src/ground-shader.js) blends patches across shared triangle corners following [Mikkelsen’s hex tiling](https://jcgt.org/published/0011/03/05/). A corner fixes one scan, crop, turn and scale in world space. Gradients and tangent normals rotate with it. At a large pixel footprint the scans fade to the common mean and leave broad colour variation and the wet line visible. The [inlet](../inlet/landscape.js) uses just the smooth scan with a different crop per corner.
+
 ## Megascans
 
-The game loads the prepared assets offline. The [source list](../tools/megascans/scans.json) identifies 30 Quixel Megascans sets by Fab listing ID, archive name and SHA-256. [Credits](../public/credits.txt) link to the listings. Use the named texture set or FBX ZIP for each one. Only the high-detail material plates within those archives feed the bake. Models, billboard textures and source archives stay out of the build.
+The game loads the prepared assets offline. The [source list](../tools/megascans/scans.json) identifies 30 Quixel Megascans sets by Fab listing ID, archive name and SHA-256. This includes the two former beach layers, `sand` and `dune`. The current bake skips those two. [Credits](../public/credits.txt) link to the active listings. Use the named texture set or FBX ZIP for each one. Only the high-detail material plates within those archives feed the bake. Models, billboard textures and source archives stay out of the build.
 
 | Island material | Registered scan detail |
 | --- | --- |
@@ -117,7 +123,7 @@ The game loads the prepared assets offline. The [source list](../tools/megascans
 | Forest floor, climbers and gaps | Taro, Ginger Lily, Arrowhead Plant, Swiss Cheese Plant, Indian Shot, Fern, Bird of Paradise and Jungle Vines. The red spathes and the banana sheath retain their original colour. |
 | Banana, sedge, meadow and leaf litter | Banana Leaves, Marram Grass and Dry Leaf Litter. Solid sedges sample the interior of two grass blades so cutout edges cannot puncture the geometry. |
 | Trunks | Palm, kapok and banyan bark. Large mapped trees retain their original fork UVs and use the kapok detail layer. |
-| Beach, interior and trail | Three distinct coral sands, Forest Path, Soil Clay, Mossy Forest Floor, Soil With Leaf Litter, Forest Floor, Soil Mud and Dry Fallen Leaves. The shader applies wetting at runtime. |
+| Beach, interior and trail | Coral Beach Sand on the shell patches, Forest Path, Soil Clay, Mossy Forest Floor, Soil With Leaf Litter, Forest Floor, Soil Mud and Dry Fallen Leaves. The shader applies wetting at runtime. |
 | Exposed stone | Rough Rock contributes fine relief on the shore and ledges. The five mapped rocks retain their native colour and drainage heights. Four also carry fine dry roughness variation. |
 
 The [foliage bake](../tools/megascans/foliage.py) maps each source blade into local length and width coordinates. It rotates the normal and bump gradient together, preserves the island palette and fits dry roughness to each plant. Source opacity limits sampling to live tissue. The bake retains the input drawing’s alpha, including the dew masks. The tree, understory and climbing leaf maps pack tangent XY, dry roughness and transmission in RGBA. The shader reconstructs Z. The grass and litter atlas stores transmission in blue and roughness in alpha. Translucency is a scalar modulation of the existing tissue profile, with colour supplied by the lit leaf. The [leaf measurements](https://link.springer.com/article/10.1186/s13007-023-01004-2) inform the treatment of wax, hairs and ageing tissue. Species matches and exposure adjustments are artistic choices.
@@ -133,7 +139,7 @@ python3.11 -m venv .build/scans
 node tools/pack-foliage.mjs
 ```
 
-Append material names such as `frond pachira` or `sand` to the Python command for a partial bake. Repack changed mobile colours with `node tools/pack-foliage.mjs frond parlor` or omit names for all five. Use `node --test tests/megascans.test.mjs tests/relief.test.mjs tests/leaf-materials.test.mjs tests/foliage-textures.test.mjs` to check the outputs.
+Append material names such as `frond pachira` or `strata` to the Python command for a partial bake. Repack changed mobile colours with `node tools/pack-foliage.mjs frond parlor` or omit names for all five. Use `node --test tests/megascans.test.mjs tests/relief.test.mjs tests/leaf-materials.test.mjs tests/foliage-textures.test.mjs` to check the outputs.
 
 ### Close detail and transfer size
 

@@ -5,6 +5,12 @@ import {
   texture,
   vec2,
   vec3,
+  dFdx,
+  dFdy,
+  dot,
+  floor,
+  fract,
+  step,
   sin,
   attribute,
   normalMap,
@@ -67,10 +73,33 @@ export function patch(height, water = false) {
   return geo
 }
 
+// The stand-alone inlet loads only the smooth scan. Give each shared
+// triangle corner a different crop, with identical gradients on both maps.
+function inletSand(maps, p) {
+  const grid = vec2(p.x.sub(p.y.mul(.57735027)), p.y.mul(1.15470054)).mul(1.23)
+  const f = fract(grid), side = step(1, f.x.add(f.y))
+  const corner = floor(grid).add(side)
+  const pair = mix(f, f.oneMinus(), side)
+  const w = smoothstep(.185, .78, vec3(pair.x.add(pair.y).oneMinus(), pair))
+  const weights = w.div(w.x.add(w.y).add(w.z))
+  const delta = vec2(side.mul(-2).add(1), 0)
+  const uv = p.mul(.59), dx = dFdx(uv), dy = dFdy(uv)
+  const taps = [corner, corner.add(delta), corner.add(delta.yx)].map(id => {
+    const seed = fract(id.xyx.mul(vec3(.1031, .11369, .13787)))
+    const key = seed.add(dot(seed, seed.yzx.add(19.19)))
+    return uv.add(fract(key.xx.add(key.yz).mul(key.zy)))
+  })
+  const sample = map => {
+    const read = at => texture(map, at).grad(dx, dy).rgb
+    return read(taps[0]).mul(weights.x).add(read(taps[1]).mul(weights.y)).add(read(taps[2]).mul(weights.z))
+  }
+  return { color: sample(maps.sand), normal: sample(maps['sand-n']) }
+}
+
 function shore(scene, maps, { t, rain, field, current }) {
   const bed = new T.MeshStandardNodeMaterial()
   const p = positionWorld
-  const beach = texture(maps.sand),
+  const beach = inletSand(maps, p.xz),
     soil = texture(maps.earth)
   const inland = smoothstep(0.16, 0.56, p.y.add(soil.r.mul(0.42)).sub(0.09)).mul(
     smoothstep(-3.5, 0.9, p.z),
@@ -80,12 +109,16 @@ function shore(scene, maps, { t, rain, field, current }) {
   const light = texture(maps.caustic, p.xz.mul(0.47).add(t.mul(vec2(0.034, 0.021)))).r
   const lens = texture(maps.caustic, p.zx.mul(0.41).sub(t.mul(0.042))).g
   const pool = field(p.xz)
+  // Wet sand keeps its stain after drainage, but only a water column
+  // can focus light. A fresh foam cap screens the bed beneath it.
+  const depth = smoothstep(.008, .17, pool.r.sub(p.y))
   const sun = light.add(lens).pow(3).mul(0.33).mul(rain.oneMinus()).mul(pool.b.oneMinus())
-  bed.colorNode = mix(beach.rgb, soil.rgb, inland)
+    .mul(depth).mul(pool.a.oneMinus())
+  bed.colorNode = mix(beach.color, soil.rgb, inland)
     .mul(wet.mul(0.33).add(rain.mul(0.21)).oneMinus())
-    .mul(sun.mul(wet).add(1))
+    .mul(sun.add(1))
   bed.normalNode = normalMap(
-    mix(texture(maps['sand-n']).rgb, texture(maps['earth-n']).rgb, inland),
+    mix(beach.normal, texture(maps['earth-n']).rgb, inland),
     vec2(0.74),
   )
   bed.roughnessNode = wet.mul(-0.48).add(0.94)

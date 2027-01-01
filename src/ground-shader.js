@@ -3,6 +3,58 @@ import { shoreLookupGLSL } from './shore-pages.js'
 import { bubblePatchGLSL } from './foam-relief.js'
 import { bubbleLayer } from './material-arrays.js'
 
+export const beachScanGLSL = `
+// Each corner of an equilateral triangle owns one patch of beach. The
+// neighbouring triangle reuses the same two patches along their edge.
+// Derivatives come from continuous metres, before changing the UV frame.
+TerrainSample beachScan(vec2 at,vec2 dx,vec2 dy,vec2 eye,float detailWeight){
+ vec4 mean=vec4(214.,205.,190.,227.)/255.;
+ vec4 flatBed=vec4(.5,.5,1.,.52);
+ if(detailWeight<=0.)return TerrainSample(mean,flatBed);
+ vec2 grid=vec2(at.x-.57735027*at.y,1.15470054*at.y)*1.23;
+ vec2 cell=floor(grid),f=fract(grid);
+ float side=step(1.,f.x+f.y);
+ vec2 corner=cell+side;
+ vec2 pair=mix(f,1.-f,side);
+ // At most three contributions, averaging 3 * (1 - .185)^2 over a cell.
+ vec3 weights=smoothstep(vec3(.185),vec3(.78),vec3(1.-pair.x-pair.y,pair));
+ weights/=dot(weights,vec3(1.));
+ vec2 delta=vec2(1.-2.*side,0.);
+ vec4 color=vec4(0.),relief=vec4(0.);
+ for(int i=0;i<3;i++){
+   float weight=weights[i];
+   if(weight<=0.)continue;
+   vec2 id=corner+(i==0?vec2(0.):(i==1?delta:delta.yx));
+   vec3 key=fract(vec3(id.xyx)*vec3(.1031,.11369,.13787));
+   key+=dot(key,key.yzx+19.19);
+   key=fract((key.xxy+key.yzz)*key.zyx);
+   float layer=key.z<.52?SAND_COLOR:DUNE_COLOR;
+   // Independent quarter turns keep the footprint and grain size intact.
+   vec2 u=key.x<.5?vec2(1.,0.):vec2(0.,1.);
+   u*=key.y<.5?-1.:1.;
+   mat2 axis=mat2(u,vec2(-u.y,u.x));
+   float scale=.53+.12*fract(13.*key.z);
+   BiomeTap tap=BiomeTap(axis*at*scale+key.xy,axis*dx*scale,axis*dy*scale);
+   vec4 bump=groundMap(layer+1.,tap);
+   #ifndef MOBILE
+    if(dot(eye,eye)>.00001){
+      tap.uv+=axis*eye*(scale*.007*(bump.a-.52));
+      bump=groundMap(layer+1.,tap);
+    }
+   #endif
+   vec2 slope=transpose(axis)*((bump.rg-.5)*vec2(1.,-1.));
+   bump.rg=.5+slope*vec2(1.,-1.);
+   color+=weight*groundColor(layer,tap);
+   relief+=weight*bump;
+ }
+ // A weighted average loses grain contrast where several patches meet.
+ // Restore variance about the common palette, then let the mips settle.
+ float gain=detailWeight*min(1.48,inversesqrt(dot(weights,weights)));
+ return TerrainSample(clamp(mean+(color-mean)*gain,0.,1.),
+                     clamp(flatBed+(relief-flatBed)*gain,0.,1.));
+}
+`
+
 // Source swatches contain diffuse RGB + roughness and GL normals + height.
 // All samples, including the mirror, address the same world-space trail.
 export const groundHelpers = `
@@ -44,12 +96,12 @@ float rimFootprint(vec2 p,vec3 bed,float pixel){
 }
 uniform sampler2D printMap;
 uniform highp sampler2DArray terrainMaps;
-const float SAND_COLOR=0., SAND_RELIEF=1., DUNE_COLOR=2., DUNE_RELIEF=3., SOIL_COLOR=4., SOIL_RELIEF=5.;
+const float SAND_COLOR=0., SAND_RELIEF=1., DUNE_COLOR=2., SOIL_COLOR=4., SOIL_RELIEF=5.;
 const float CLAY=6., HUMUS=8., LEAVES=10.;
 // These three scans share the terrain array with sand. The full mip chains
 // and pre-branch gradients keep the fine ridges stable at grazing angles.
-struct ForestSample { vec4 surface; vec4 relief; };
-ForestSample forestScan(float layer, mat2 axis, float scale, vec2 at, vec2 dx, vec2 dy, vec2 eye, float height){
+struct TerrainSample { vec4 surface; vec4 relief; };
+TerrainSample forestScan(float layer, mat2 axis, float scale, vec2 at, vec2 dx, vec2 dy, vec2 eye, float height){
  vec2 uv=axis*at*scale;
  vec2 u=axis*dx*scale, w=axis*dy*scale;
  vec4 bump=textureGrad(terrainMaps,vec3(uv,layer+1.),u,w);
@@ -62,7 +114,7 @@ ForestSample forestScan(float layer, mat2 axis, float scale, vec2 at, vec2 dx, v
  vec2 slope=transpose(axis)*((bump.xy-.5)*vec2(1.,-1.));
  bump.xy=.5+slope*vec2(1.,-1.);
  float pigmentScale=pigmentWidth();
- return ForestSample(textureGrad(terrainMaps,vec3(uv,layer),u*pigmentScale,w*pigmentScale),bump);
+ return TerrainSample(textureGrad(terrainMaps,vec3(uv,layer),u*pigmentScale,w*pigmentScale),bump);
 }
 // Take derivatives before wrapping atlas UVs or branching on material.
 struct BiomeTap { vec2 uv; vec2 dx; vec2 dy; };
@@ -78,6 +130,7 @@ vec4 groundColor(float layer, BiomeTap tap){
  float pigmentScale=pigmentWidth();
  return textureGrad(terrainMaps,vec3(tap.uv,layer),tap.dx*pigmentScale,tap.dy*pigmentScale);
 }
+${beachScanGLSL}
 uniform vec2 printCenter;
 uniform vec3 heels[2];
 // A short heel-to-ball capsule follows each planted foot. Keep the
@@ -110,9 +163,9 @@ vec3 surfaceSlope(vec3 n,float h){
 `
 export const groundShader = `
   vec2 location=pos.xz;
-  float macro=texture2D(grit,location*.046).r;
-  float grain=texture2D(grit,location*1.43).b;
-  float dapple=texture2D(grit,location*.39).r;
+  float macro=texture2D(grit,driftUV*.046).r;
+  float grain=texture2D(grit,driftUV*1.43).b;
+  float dapple=texture2D(grit,driftUV*.39).r;
   float feather=(macro-.5)*.32+(detail-.5)*.58+(dapple-.5)*.32+.114*(grain-.5);
   float soil=smoothstep(.015,.87,tint.r+feather)*smoothstep(.17,.73,pos.y);
   // Damp mineral earth shows through litter along the inland tread.
@@ -139,14 +192,21 @@ export const groundShader = `
   // vertex over the entire triangle. Fade with the solver at its rim.
   float bankLevel=seaLine;
   vec4 front=tidalFront(location);
-  if(inWindow(location) && abs(pos.y)<.68){
-    float level=dot(basin(location).rg,vec2(65280.,255.))/32768.-1.;
-    float solved=poolMix(location);
-    bankLevel=mix(bankLevel,level,solved);
+  bool roaming=inWindow(location);
+  if(abs(pos.y)<.68 && (roaming ||
+     all(lessThan(abs(location+poolOffset-.5*poolSize),.5*poolSize)) ||
+     all(lessThan(abs(location+sandOffset-.5*sandSize),.5*sandSize)))){
+    // Match the solved interior. The vertex already blends into the
+    // incident sea, so taper the correction inside the overlap.
+    float solved=poolMix(location)*(1.-channelMix(location));
+    if(solved>0.){
+      float level=dot(basin(location).rg,vec2(65280.,255.))/32768.-1.;
+      bankLevel=mix(bankLevel,level,smoothstep(.45,1.,solved));
+    }
     // Fill the missing part of the fixed survey with the moving bed.
     // Both survey channels already include their edge fade.
     float outside=solved*(1.-shoreMask(shoreUV(location)));
-    if(outside>0.){
+    if(roaming && outside>0.){
       vec2 dims=vec2(textureSize(poolMap,0));
       vec2 start=dims-vec2(pathWidth,sandSize.y*basinScale(dims)+16.*windowSize.y);
       vec4 history=textureLod(poolMap,(start+8.*(location-surfOrigin))/dims,0.);
@@ -164,46 +224,44 @@ export const groundShader = `
   float nearDetail=1.-smoothstep(3.,8.,length(pos-cameraPosition));
   vec2 shift=v.xz*nearDetail/max(.42,dot(n,v));
   location+=shift*printHeight;
-  vec2 uv=location*.47;
-  vec2 sandUV=uv*.87+detail*.032;
-  vec2 soilUV=uv*.78;
+  vec2 soilUV=location*(.47*.78);
   vec2 duv=location*.48+vec2(.71,.14)*macro;
-  vec2 shellUV=location*.76+detail*.047;
+  vec2 shellUV=driftUV*.76+vec2(.13*detail,.23*macro);
   vec2 muv=location*.65+detail*.064;
+  vec2 sandDx=dFdx(location),sandDy=dFdy(location);
+  float sandPixel=max(dot(sandDx,sandDx),dot(sandDy,sandDy));
+  float grains=1.-smoothstep(.0016,.0256,sandPixel);
+  vec2 moveUV=shift*(1.-smoothstep(-.03,.24,depth));
   #ifndef MOBILE
    // Close to the eye, use the measured variation in relief to shift
    // the albedo and normal together. Keep UVs continuous at atlas seams.
-   BiomeTap sandBed=terrainTap(uv),duneBed=terrainTap(sandUV),soilBed=terrainTap(soilUV);
+   BiomeTap soilBed=terrainTap(soilUV);
    BiomeTap mulchBed=biomeTap(duv,vec2(0.)),shellBed=biomeTap(shellUV,vec2(1.));
    if(forest<1. && nearDetail>0.){
-    vec2 moveUV=shift*(1.-smoothstep(-.03,.24,depth));
-    uv+=moveUV*.0053*(groundMap(SAND_RELIEF,sandBed).a-.52);
-    sandUV+=moveUV*.0034*(groundMap(DUNE_RELIEF,duneBed).a-.52);
-    soilUV+=moveUV*.007*(groundMap(SOIL_RELIEF,soilBed).a-.52);
-    duv+=moveUV*.011*(biomeTex(strataN,mulchBed).a-.52);
-    shellUV+=moveUV*.009*(biomeTex(strataN,shellBed).a-.52);
+    if(soil>0.){
+      soilUV+=moveUV*.007*(groundMap(SOIL_RELIEF,soilBed).a-.52);
+      duv+=moveUV*.011*(biomeTex(strataN,mulchBed).a-.52);
+    }
+    if(shelly>0.)shellUV+=moveUV*.009*(biomeTex(strataN,shellBed).a-.52);
    }
   #endif
   // Inland, the forest scans completely replace the beach layers.
   // Keep the original coast samples through the entire transition.
   vec4 surface=vec4(0.),bumps=vec4(0.);
-  BiomeTap sandTap=terrainTap(uv),duneTap=terrainTap(sandUV);
-  if(forest<1.){
-    vec4 a=groundColor(SAND_COLOR,sandTap), b=groundColor(DUNE_COLOR,duneTap);
-    a.rgb*=vec3(1.49,1.55,1.63);
-    b.rgb*=vec3(1.04,1.104,1.21);
-    surface=mix(a,b,.27+.51*dry);
-    surface.rgb*=.87+.23*macro;
-    bumps=mix(groundMap(SAND_RELIEF,sandTap),groundMap(DUNE_RELIEF,duneTap),dry*.58);
+  if(forest<1. && soil<1.){
+    TerrainSample beach=beachScan(location,sandDx,sandDy,moveUV,grains);
+    surface=beach.surface;
+    surface.rgb*=.91+.13*macro+.033*dry;
+    bumps=beach.relief;
   }
   BiomeTap shellTap=biomeTap(shellUV,vec2(1.));
-  if(shelly>0. && soil<1. && forest<1.){
+  if(shelly*grains>0. && soil<1. && forest<1.){
     vec4 gritColor=biomeTex(strata,shellTap);
     gritColor.rgb*=vec3(1.24,1.29,1.31);
     vec4 gritNormal=biomeTex(strataN,shellTap);
-    float shellMix=shelly*smoothstep(.04,.8,.51+gritNormal.a-bumps.a*.83);
-    surface=mix(surface,gritColor,.69*shellMix);
-    bumps=mix(bumps,gritNormal,shellMix*.78);
+    float shellMix=shelly*grains*smoothstep(.19,.86,.51+gritNormal.a-bumps.a*.83);
+    surface=mix(surface,gritColor,.38*shellMix);
+    bumps=mix(bumps,gritNormal,shellMix*.54);
   }
   // Eight forest-floor reads have exactly zero contribution on bare sand.
   BiomeTap mulchTap=biomeTap(duv,vec2(0.));
@@ -240,13 +298,13 @@ export const groundShader = `
   if(forest>0.){
     vec2 parallax=shift*(1.-smoothstep(3.,6.,length(pos-cameraPosition)));
     float edge=tint.r+.35*(grain-.5)+.32*(detail-.5)+.29*(dapple-.5);
-    ForestSample clay=forestScan(CLAY,mat2(.8,.6,-.6,.8),.77,drift,across,along,parallax,.011);
-    ForestSample peat=forestScan(HUMUS,mat2(.6,-.8,.8,.6),.425,drift,across,along,parallax,.019);
+    TerrainSample clay=forestScan(CLAY,mat2(.8,.6,-.6,.8),.77,drift,across,along,parallax,.011);
+    TerrainSample peat=forestScan(HUMUS,mat2(.6,-.8,.8,.6),.425,drift,across,along,parallax,.019);
     // On the trodden strip, stony soil breaks through the finer clay.
     // Vary the footprint and orientation while keeping each normal aligned.
     float gravel=smoothstep(.397,.607,.51*detail+.29*macro+.20*dapple)*(1.-smoothstep(.32,.73,edge));
     if(gravel>0.){
-      ForestSample patchSoil=forestScan(SOIL_COLOR,mat2(.28,-.96,.96,.28),.56,drift,across,along,parallax,.013);
+      TerrainSample patchSoil=forestScan(SOIL_COLOR,mat2(.28,-.96,.96,.28),.56,drift,across,along,parallax,.013);
       gravel=sat(gravel+3.2*gravel*(1.-gravel)*(patchSoil.relief.a-clay.relief.a));
       patchSoil.surface.rgb*=vec3(.77,.79,.85);
       clay.surface=mix(clay.surface,patchSoil.surface,gravel);
@@ -259,10 +317,10 @@ export const groundShader = `
     // The highest leaf only adds .42 to the lip. Below .64-.42 even
     // the highest possible fragment cannot reach the centre of the path.
     if(edge>.22){
-      ForestSample shed=forestScan(LEAVES,mat2(1.),.435,drift,across,along,parallax,.026);
+      TerrainSample shed=forestScan(LEAVES,mat2(1.),.435,drift,across,along,parallax,.026);
       float patchMix=smoothstep(.34,.65,dapple*.38+detail*.62);
       if(patchMix>0.){
-        ForestSample fold=forestScan(LEAVES,mat2(-.6,.8,-.8,-.6),.514,drift,across,along,parallax,.024);
+        TerrainSample fold=forestScan(LEAVES,mat2(-.6,.8,-.8,-.6),.514,drift,across,along,parallax,.024);
         patchMix=sat(patchMix+3.2*patchMix*(1.-patchMix)*(fold.relief.a-shed.relief.a));
         shed.surface=mix(shed.surface,fold.surface,patchMix);
         shed.relief=mix(shed.relief,fold.relief,patchMix);
@@ -329,7 +387,7 @@ export const groundShader = `
   slope.y=-slope.y;
   slope.xy*=1.+.09*soil;
   #ifndef MOBILE
-   BiomeTap fineTap=terrainTap(location*2.68);
+   BiomeTap fineTap=terrainTap(driftUV*2.68+vec2(.29*macro,.11*detail));
    if(nearDetail>0. && soil<1.){
     vec2 sandFine=groundMap(SAND_RELIEF,fineTap).rg*2.-1.;
     slope.xy+=vec2(sandFine.x,-sandFine.y)*.22*nearDetail*(1.-soil);
@@ -349,7 +407,7 @@ export const groundShader = `
   base*=1.-.082*coast.g*wet;
   base*=mix(vec3(1.),vec3(.89,1.057,1.101)*(.97+.05*ruffle),bedMark);
   base*=1.-.107*seep*(1.-bedMark);
-  base*=mix(vec3(1.),mix(vec3(.461,.417,.377),vec3(.55,.59,.56),soil),wet);
+  base*=mix(vec3(1.),mix(vec3(.47,.454,.428),vec3(.55,.59,.56),soil),wet);
   base*=1.-.13*micro-.39*print.r+.13*print.g;
   base*=1.-.14*soil*damp;
   subsurface=smoothstep(.014,.127,depth);

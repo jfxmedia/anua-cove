@@ -54,6 +54,10 @@ The extra mirror-depth lookup uses the existing colour texture. There is no new 
 
 ## Beach optics around the island
 
+When a crest passes through the rock gap, the offshore wave gives way to the local pool solve. Both the eye and the sunlight use the resolved water slope in that region. The product `-dot(velocity, surfaceGradient)` estimates the rate at which water moves downhill on that surface. It brings out a translucent leading face in moving shallows. A flat pool, a cross-current and the last 12 mm over the bed give no extra tint. The moving face rejects old image history. This optical cue leaves the water level, forces and air transport unchanged.
+
+The sun projector accounts for the area of a tilted surface over its horizontal footprint and reduces transmission at grazing incidence. The rock pool's own foam screens the sun. On sand and wet rocks the local water column controls both the focused light and the absorption on its way down. The ray still intersects a tangent plane on the surveyed bed, so a submerged ledge can receive only an approximation of the focus.
+
 The cove and the outer survey use the same surface shader. In [clear shallows](https://mixkit.co/free-stock-video/crystal-clear-water-flowing-over-the-sand-51667/) the bed stays visible while its edges bend. [Low sunlight](https://mixkit.co/free-stock-video/sunrise-over-ocean-waves-7491/) breaks into glints over waves and stretches across the draining film. [Soft light in Thailand](https://www.pexels.com/video/beach-in-thailand-7356537/) still reflects off the sand behind the foam.
 
 - Reuse the transmitted cosine for [Snell and Fresnel](https://pbr-book.org/4ed/Reflection_Models/Specular_Reflection_and_Transmission). The vertical distance to the opaque surface and the transmitted angle estimate the return path. Keep [bed lighting and return attenuation](https://pubmed.ncbi.nlm.nih.gov/18286131/) separate. Nearly horizontal views use a bounded path length.
