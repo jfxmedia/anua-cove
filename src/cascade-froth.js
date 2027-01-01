@@ -27,10 +27,10 @@ export function sheetFroth(p, stage, age) {
 // can concentrate bubbles, but cannot create them in clear water.
 export const sheetAirGLSL = `
 vec2 sheetAir(float mass,float froth,float pockets,float amount){
- float core=froth*(.46+.54*mass);
+ float core=froth*(.28+.72*mass);
  // Approximate 1-exp(-tau) through overlapping pockets. A thick
  // collision builds a white core without clipping every cap to white.
- float tau=max(0.,amount*core*(.84+1.16*pockets+1.15*core));
+ float tau=max(0.,amount*core*(.65+1.15*pockets+1.60*core));
  float scatter=1.-1./(1.+tau*(1.+.5*tau));
  return vec2(core,scatter);
 }
