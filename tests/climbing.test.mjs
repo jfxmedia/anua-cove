@@ -325,7 +325,7 @@ test('a glancing mantle keeps both shoes on their rock targets while the body tu
       const r = p.climb
       assert.equal(r?.kind, 'mantle')
       let braced = false
-      while (r.time < 0.16) {
+      for (let frame = 0; frame < 0.16 * hz && p.climb === r; frame++) {
         tick()
         if (r.time < r.walkBlend || Math.abs(p.heading - r.aim) < 0.06) continue
         braced = true
@@ -336,6 +336,7 @@ test('a glancing mantle keeps both shoes on their rock targets while the body tu
         }
       }
       assert(braced, 'missed the oblique brace at ' + hz + ' Hz')
+      assert(r.time >= 0.16, 'the climb did not reach the end of the brace')
     }
   }
 })
