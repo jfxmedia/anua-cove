@@ -19,7 +19,7 @@ const vertex = waterShelterGLSL + `
 attribute vec4 parcel,shape;
 uniform vec2 size;
 varying vec3 point,gradient,shelter;
-varying float coverage;
+varying vec2 capPixel;
 #ifdef FILM
 attribute vec4 span;
 varying vec2 filmCoord,patchCoord;
@@ -60,7 +60,19 @@ void main(){
  shelter=waterShelter(parcel.xyz);
  gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
  float pixels=size.y*projectionMatrix[1][1]*radius/max(.02,gl_Position.w);
- coverage=smoothstep(.12,1.24,pixels);
+ capPixel=vec2(smoothstep(.12,1.24,pixels),0.);
+ #ifndef FILM
+ // The reflected direction of a round cap turns roughly twice as
+ // fast as the normal. Add the pixel's box variance to the lobe in
+ // angle space. Do this on the little mesh, not across the whole pool.
+ #ifdef SUDS
+ const float power=74.;
+ #else
+ const float power=55.;
+ #endif
+ float area=3.*pixels*pixels;
+ capPixel.y=max(3.,power*area/(area+power));
+ #endif
 }`
 
 // Detached air keeps a clear centre and curved perimeter. Surface foam
@@ -68,7 +80,14 @@ void main(){
 const fragment = first + sprayLightGLSL + `
 uniform float foamAmount;
 varying vec3 point,gradient,shelter;
-varying float coverage;
+varying vec2 capPixel;
+#ifndef FILM
+// Keep the cosine-power integral constant as the highlight widens.
+float capFlash(float alignment,float power){
+ float lobe=capPixel.y;
+ return pow(sat(alignment),lobe)*((lobe+1.)/(power+1.));
+}
+#endif
 #ifdef FILM
 uniform highp sampler2DArray shoreBubbles;
 ` + rippleLookups('shoreBubbles') + sheetReliefGLSL + `
@@ -81,12 +100,13 @@ uniform sampler2D depth;
 void main(){
  vec3 n=normalize(gradient);
  float access=skyAccess(shelter,vec2(0.));
+ float coverage=capPixel.x;
  bool visible=coverage>.005 && foamAmount>0.;
  #ifdef SUBMERGED
  vec3 eye=normalize(cameraPosition-point);
  float lit=visible?visibility(point,vec3(0.,1.,0.),access):0.;
  vec3 diffuse=ambient*sprayFill(shelter,n)+direct*lit*(.13+.66*sat(dot(n,sun)));
- float glint=pow(sat(dot(reflect(-eye,n),sun)),55.);
+ float glint=capFlash(dot(reflect(-eye,n),sun),55.);
  float rim=1.-smoothstep(.06,.78,sat(dot(n,eye)));
  float alpha=.09+.72*rim+.54*glint*lit;
  vec3 color=diffuse*(.44+.52*rim)+direct*lit*glint;
@@ -97,7 +117,7 @@ void main(){
  float rim=1.-smoothstep(.05,.73,sat(dot(n,eye)));
  vec3 ray=reflect(-eye,n);
  float sky=smoothstep(.08,.88,ray.y)*skyAccess(shelter,ray.xz);
- float glint=pow(sat(dot(ray,sun)),74.)*lit;
+ float glint=capFlash(dot(ray,sun),74.)*lit;
  // A thin clear window, a shaded shoulder and a narrow reflected
  // sky arc. Keep overlapping bubbles in the shade of the canopy.
  // Neighbouring caps share thicker white walls. A shallow cap keeps
@@ -520,9 +540,14 @@ export function cascadeFoam(world, waterScene, params, creek) {
     }
   }
 
-  function advance(tick, start, { strikes: hits, obstacles = [], tick: end }) {
+  const drift = { x: 0, z: 0, spin: 0 }
+  function advance(tick, start, flow) {
+    const { strikes: hits, obstacles = [], tick: end } = flow
     // A display frame can contain several swept obstacle positions.
     const lag = end - tick
+    // Live intermediate steps receive their own completed pool field.
+    // Never replay a later current on a startup archive or paused survey.
+    const current = !lag && flow === creek.cascade && creek.jetDrift
     jets.length = 0
     const random = rng(Math.imul(tick, 0x9e3779b1))
     // Secondary events must not resample the main jets.
@@ -544,13 +569,22 @@ export function cascadeFoam(world, waterScene, params, creek) {
         continue
       }
       if (p.stage === 2) {
-        p.vx += (p.currentX - p.vx) * .035
-        p.vz += (p.currentZ - p.vz) * .035
+        let vx = p.currentX, vz = p.currentZ, turn = 0
+        if (current && current(p.x, p.z, drift)) {
+          // Relax toward the flow rather than adding its momentum each
+          // tick. Limit entrainment from a concentrated, shallow strike.
+          const gain = 1 / Math.sqrt(1 + 4 * (drift.x * drift.x + drift.z * drift.z))
+          vx += gain * drift.x
+          vz += gain * drift.z
+          turn = max(-3, min(3, gain * drift.spin))
+        }
+        p.vx += (vx - p.vx) * .035
+        p.vz += (vz - p.vz) * .035
         p.x += p.vx * dt
         p.z += p.vz * dt
         plunge(p)
         p.spin *= .95
-        p.a += p.spin * dt
+        p.a += (p.spin + turn) * dt
         // Pockets swept back towards the foot of the fall slide along
         // the submerged rock instead of disappearing through the wall.
         const reach = (p.attached ? .7 : .45) * p.r

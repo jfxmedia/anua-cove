@@ -459,6 +459,23 @@ export function creekWater(atlas, seed) {
       y = falls.y + (x < falls.x ? 0 : falls.drop + .058 * (x - falls.x))
     return base + (y - base) * smooth(16.4, 17.5, z)
   }
+  // The published current map is the steady survey (also used by wakes).
+  // Let visible pockets drift with the same short-lived impact momentum
+  // as the pool film without repacking it. Fade to zero at a dry neighbour.
+  function jetDrift(x, z, out) {
+    if (!inside(x, z) || !wet[pixel(x, z)]) return false
+    const a = (x - x0) * ppm - .5, b = (z - z0) * ppm - .5
+    const i = floor(a) + w * floor(b), u = a - floor(a), v = b - floor(b)
+    const l = wet[i], r = wet[i + 1], s = wet[i + w], t = wet[i + w + 1]
+    const lx = l?.jetX ?? 0, rx = r?.jetX ?? 0, sx = s?.jetX ?? 0, tx = t?.jetX ?? 0
+    const lz = l?.jetZ ?? 0, rz = r?.jetZ ?? 0, sz = s?.jetZ ?? 0, tz = t?.jetZ ?? 0
+    out.x = interpolate(lx, rx, sx, tx, u, v)
+    out.z = interpolate(lz, rz, sz, tz, u, v)
+    // Half the local curl turns the satellite caps with the swirl.
+    out.spin = .5 * ppm * ((rz - lz) * (1 - v) + (tz - sz) * v -
+      (sx - lx) * (1 - u) - (tx - rx) * u)
+    return true
+  }
   function boil(x, z) {
     if (!inside(x, z)) return 0
     const a = (x - x0) * ppm - .5, b = (z - z0) * ppm - .5
@@ -490,7 +507,7 @@ export function creekWater(atlas, seed) {
   function inPool(x, z) {
     return inside(x, z) && !!wet[pixel(x, z)]
   }
-  const creek = { advance, reset, flush, level, boil, inPool, sectionRest, sectionRange, splash, cascade, poolStats,
+  const creek = { advance, reset, flush, level, boil, jetDrift, inPool, sectionRest, sectionRange, splash, cascade, poolStats,
     contactPose: null, entryStep: null, foamSteps: new Set() }
   return creek
 }
