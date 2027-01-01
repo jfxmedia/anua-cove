@@ -25,7 +25,7 @@ import { seaHaze } from './sea-haze.js'
 import * as T from 'three'
 import { changedItems } from './dynamic-attributes.js'
 import { resolveLight } from './light-field.js'
-import { refractionGLSL } from './refraction.js'
+import { poolLensGLSL, refractionGLSL } from './refraction.js'
 import { reflectionGLSL, waterShelterGLSL } from './reflection.js'
 import { series } from './geometry.js'
 import { shoreMesh } from './shore-mesh.js'
@@ -243,6 +243,7 @@ varying vec2 lipPacking;
 varying vec2 pulse;
 varying vec3 mirrorShelter;
 ${refractionGLSL}
+${poolLensGLSL}
 float distanceToEye(vec2 uv){
  return eyeDistance(textureLod(depth,uv,0.).r);
 }

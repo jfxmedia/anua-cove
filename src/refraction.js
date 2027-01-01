@@ -40,6 +40,25 @@ vec3 bedLight(ivec2 pixel,float baseDepth,vec3 direct){
  vec2 uv=(vec2(pixel)+.5)/size;
  return localLight(texelFetch(under,pixel,0),uv,baseDepth,direct);
 }
+#ifdef SEA_PROFILE_BED_LIGHT
+// Diagnostic only: bypass the lighting reconstruction, never the shared pixel.
+vec3 rawBedLight(ivec2 pixel){
+ return readLight(texelFetch(under,pixel,0).rgb);
+}
+#endif
+`
+
+// The depth test is shared with the compute probe. Only the surface
+// fragment needs the camera transform and filtered scene samples.
+export const poolVisibilityGLSL = `
+float poolVisibility(float gap,float bedZ,float travel,float lo,float hi,float mid){
+ float error=max(abs(mid-bedZ),max(abs(hi-bedZ),abs(lo-bedZ)));
+ float tolerance=min(.42*gap,.052+1.6*travel);
+ return (1.-smoothstep(.37*tolerance,tolerance,error))*(1.-smoothstep(.03,.095,hi-lo));
+}
+`
+
+export const poolLensGLSL = poolVisibilityGLSL + `
 // For the plunge only, project the difference between the tilted and
 // flat Snell rays at the submerged receiver. Remove the static offset
 // so the undisturbed water still agrees with the collision survey.
@@ -63,9 +82,7 @@ vec4 poolLens(vec3 eye,vec3 ray,float gap,float waterColumn,float bedZ,float str
  float lo=eyeDistance(min(min(d.x,d.y),min(d.z,d.w)));
  float hi=eyeDistance(max(max(d.x,d.y),max(d.z,d.w)));
  float mid=eyeDistance(textureLod(depth,uv+.5*offset,0.).r);
- float error=max(abs(mid-bedZ),max(abs(hi-bedZ),abs(lo-bedZ)));
- float tolerance=min(.42*gap,.052+1.6*length(move));
- float valid=(1.-smoothstep(.37*tolerance,tolerance,error))*(1.-smoothstep(.03,.095,hi-lo));
+ float valid=poolVisibility(gap,bedZ,length(move),lo,hi,mid);
  valid*=smoothstep(.10,.32,eye.y)*(1.-smoothstep(.64,1.52,wet));
  return vec4(st,.5*(lo+hi),valid);
 }
@@ -74,10 +91,4 @@ vec3 poolBedLight(ivec2 pixel,float baseDepth,vec3 direct,vec4 lens){
  vec2 uv=mix(gl_FragCoord.xy/size,lens.xy,lens.a);
  return localLight(scene,uv,mix(baseDepth,lens.z,lens.a),direct);
 }
-#ifdef SEA_PROFILE_BED_LIGHT
-// Diagnostic only: bypass the lighting reconstruction, never the shared pixel.
-vec3 rawBedLight(ivec2 pixel){
- return readLight(texelFetch(under,pixel,0).rgb);
-}
-#endif
 `
