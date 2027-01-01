@@ -236,10 +236,10 @@ test('home and cliff strips match the survey grids at either LOD, including norm
   assert.deepEqual(point(t,t.count-1),horizontal(bottom[0],false)[1])
   assert.deepEqual(point(v,westCount-1),horizontal(bottom[0],false,'normal')[0])
   assert.deepEqual(point(v,t.count-1),horizontal(bottom[0],false,'normal')[1])
-  const strips=meshes.filter(m=>m.name.endsWith(' transition'))
+  const cellsToBatch=meshes.filter(m=>m.name.endsWith(' transition'))
   const material={defines:{GROUND:1,LOCAL_COLOR:1}}
   const world={
-    children:strips.map(m=>({...m,isMesh:true,material,layers:{mask:7,isEnabled:()=>true}})),
+    children:cellsToBatch.map(m=>({...m,isMesh:true,material,layers:{mask:7,isEnabled:()=>true}})),
     remove(m){this.children.splice(this.children.indexOf(m),1)},
   }
   batchCoastCells(world,env)
@@ -248,7 +248,7 @@ test('home and cliff strips match the survey grids at either LOD, including norm
   assert.equal(world.children.length,0)
   assert(batch.cast && batch.reflect)
   let vertex=0, index=0
-  for (const {geometry:g} of strips) {
+  for (const {geometry:g} of cellsToBatch) {
     for (const key of ['position','normal','shade']) {
       const a=g.attributes[key].array
       assert.deepEqual(batch.geometry.attributes[key].array.subarray(3*vertex,3*vertex+a.length),a)
