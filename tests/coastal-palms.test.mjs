@@ -2,7 +2,8 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import sharp from 'sharp'
 import { Triangle, Vector3 } from 'three'
-import { land } from '../src/coast.js'
+import { inset, land, pigments, shore, verge } from '../src/coast.js'
+import { nearestTrail } from '../src/mountain.js'
 import { BrushField } from '../src/brush.js'
 import { coastalPalms, plantCoastalPalms } from '../src/coastal-palms.js'
 import { creekAt } from '../src/jungle-creek.js'
@@ -44,6 +45,39 @@ test('the three short palms keep the same crown geometry and stem collisions acr
   for (const [x, z] of coastalPalms.paurotis.sites) {
     const bank = creekAt(x, z)?.bank
     assert(bank > .6 && bank < 2, 'place paurotis on dry roots alongside freshwater')
+  }
+})
+
+test('short palms occupy sandy edges, dry woodland gaps and unflooded creek banks', () => {
+  const { silver, buccaneer, paurotis } = coastalPalms
+  for (const [x, z] of silver.sites) {
+    const y = land(x, z)
+    assert(y > .4 && Math.min(z - shore(x), inset(x, z)) > 3.5)
+    assert(pigments(x, z, y)[0] < .5, 'sand still dominates at the edge of the scrub')
+  }
+  for (const [x, z] of buccaneer.sites) {
+    const y = land(x, z)
+    const [forest, damp] = pigments(x, z, y)
+    assert(y > .8 && forest > .65 && damp < .45 && !creekAt(x, z))
+  }
+  const { colliders } = survey()
+  const roots = colliders.map(stem => {
+    // The trunk footprint spans the root and the top of the curved cane.
+    const dx = (stem.rx - stem.rz) * Math.cos(stem.a)
+    const dz = -(stem.rx - stem.rz) * Math.sin(stem.a)
+    const x = stem.x - dx, z = stem.z - dz
+    assert(verge(x, z) > 1 && (nearestTrail(x, z)?.distance ?? Infinity) > 1.5)
+    return { x, z, topX: stem.x + dx, topZ: stem.z + dz }
+  })
+  for (const [X, Z] of paurotis.sites) {
+    const clump = roots.filter(({ x, z }) => Math.hypot(X - x, Z - z) < .6)
+    assert.equal(clump.length, paurotis.canes.length)
+    for (const { x, z } of clump) {
+      const { bank, level } = creekAt(x, z)
+      assert(bank > .25 && bank < 2 && land(x, z) > level)
+    }
+    const lead = clump.find(({ x, z }) => Math.hypot(X - x, Z - z) < .01)
+    assert(creekAt(lead.topX, lead.topZ).bank < creekAt(X, Z).bank, 'lead cane leans into the opening')
   }
 })
 
