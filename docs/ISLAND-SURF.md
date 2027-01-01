@@ -46,7 +46,22 @@ For a repeatable comparison, start the island at 0 s and step at 30 Hz to 23.33 
 
 Use `ROCK_REPLAY=ledge npm run check:pc` for the western granite or `ROCK_REPLAY=1 npm run check:pc` after a build to reuse the open browser for four fixed inlet views in `captures/pc/rock-*.png`. The simulation advances at 60 Hz between views. This checks the shape and sequence of the impact. Use the coast walk on hardware for frame timing.
 
-Regenerate the tile with `node tools/intertidal.mjs`. Keep the shell relief at a fixed world scale, with broken [barnacle](https://oceanservice.noaa.gov/facts/barnacles.html) clusters on fixed marine rock and green turf lower in sheltered hollows. [Intertidal zones](https://www.nps.gov/cabr/learn/nature/tidepools.htm) and [shell close-ups](https://commons.wikimedia.org/wiki/File:Chthamalus_stellatus.jpg) informed the material. Weathering is a surface treatment. It leaves the rock geometry and collision profile intact.
+## Beach scans
+
+The western landmark keeps its original silhouette. Two Quixel rocks break up the low shore and the talus around both points. The two logs use scanned driftwood. Some of the existing strand sites now hold a coiled shell or a coral fragment. [Caribbean reef rubble in the USGS survey](https://pubs.usgs.gov/of/2006/1293/of2006-1293.pdf#page=19) informed the clusters. The height cutoffs and the choice of scans from other coasts are artistic approximations.
+
+Use the [source manifest](../tools/megascans/beach.json) and the Fab links in [credits](../public/credits.txt). Keep the seven ZIPs private under `originals/megascans/`. With Node, the locked dependencies and `unzip`, run these from the repository root.
+
+```sh
+node tools/megascans/beach.mjs
+node tools/intertidal.mjs
+node tools/rock-drainage.mjs
+node tools/wave-field.mjs
+```
+
+The bake uses meshoptimizer with UV error weighting, quantizes the vertex streams and fits the five objects into a shared colour, relief and occlusion/roughness layout. The normal alpha uses occlusion as an estimate of pore storage. Each mesh drains separately into its own region of a shared 1024² texture. Only the small shell needs extra offline samples to connect its surface graph. The game loads the prepared data without contacting Fab. After changing geometry or placement, rebuild [sky visibility](ISLAND.md#reproduction), [leaf shelter](CANOPY.md#rebuilding-the-assets) and [optional bounce lighting](ARCHITECTURE.md#temporary-gi-comparison).
+
+Keep the shell relief at a fixed world scale, with broken [barnacle](https://oceanservice.noaa.gov/facts/barnacles.html) clusters on fixed marine rock and green turf lower in sheltered hollows. [Intertidal zones](https://www.nps.gov/cabr/learn/nature/tidepools.htm) and [shell close-ups](https://commons.wikimedia.org/wiki/File:Chthamalus_stellatus.jpg) informed the material. Weathering is a surface treatment. It leaves the rock geometry and collision profile intact.
 
 ## Where work happens
 

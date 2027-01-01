@@ -4,44 +4,44 @@
     "size": 896,
     "points": 34899,
     "texels": 412126,
-    "paths": 39052,
-    "sinks": 8987,
-    "joins": 74,
-    "lips": 155,
-    "bytes": 423740
+    "paths": 39316,
+    "sinks": 8976,
+    "joins": 72,
+    "lips": 157,
+    "bytes": 425969
   },
   {
     "name": "granite",
     "size": 640,
     "points": 31797,
     "texels": 307562,
-    "paths": 20578,
-    "sinks": 18785,
-    "joins": 66,
-    "lips": 132,
-    "bytes": 291397
+    "paths": 20641,
+    "sinks": 18761,
+    "joins": 65,
+    "lips": 130,
+    "bytes": 291058
   },
   {
     "name": "tor",
     "size": 768,
     "points": 63028,
     "texels": 359182,
-    "paths": 45138,
-    "sinks": 17268,
-    "joins": 124,
-    "lips": 404,
-    "bytes": 444290
+    "paths": 45199,
+    "sinks": 17264,
+    "joins": 121,
+    "lips": 406,
+    "bytes": 445461
   },
   {
     "name": "reef",
     "size": 640,
     "points": 38665,
     "texels": 263475,
-    "paths": 22323,
-    "sinks": 16406,
+    "paths": 22268,
+    "sinks": 16385,
     "joins": 92,
-    "lips": 180,
-    "bytes": 271313
+    "lips": 181,
+    "bytes": 271513
   },
   {
     "name": "pebble",
@@ -67,13 +67,62 @@
   },
   {
     "name": "driftwood",
-    "size": 512,
-    "points": 2447,
-    "texels": 71696,
-    "paths": 692,
-    "sinks": 3407,
+    "size": 1024,
+    "points": 4359,
+    "texels": 168972,
+    "paths": 926,
+    "sinks": 2424,
     "joins": 1,
-    "lips": 3,
-    "bytes": 47091
+    "lips": 4,
+    "atlas": "strand"
+  },
+  {
+    "name": "shelf",
+    "size": 1024,
+    "points": 34360,
+    "texels": 185519,
+    "paths": 20833,
+    "sinks": 1673,
+    "joins": 88,
+    "lips": 87,
+    "atlas": "strand"
+  },
+  {
+    "name": "limpet",
+    "size": 1024,
+    "points": 45556,
+    "texels": 174797,
+    "paths": 17683,
+    "sinks": 6962,
+    "joins": 107,
+    "lips": 273,
+    "atlas": "strand"
+  },
+  {
+    "name": "whelk",
+    "size": 2048,
+    "points": 44809,
+    "texels": 45116,
+    "paths": 3328,
+    "sinks": 2507,
+    "joins": 151,
+    "lips": 199,
+    "atlas": "strand"
+  },
+  {
+    "name": "coral",
+    "size": 1024,
+    "points": 39173,
+    "texels": 40954,
+    "paths": 3081,
+    "sinks": 1724,
+    "joins": 122,
+    "lips": 101,
+    "atlas": "strand"
+  },
+  {
+    "name": "strand",
+    "size": 1024,
+    "bytes": 549607
   }
 ]

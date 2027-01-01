@@ -1007,7 +1007,7 @@ export function sceneryVisibility(world, light, multiDraw = false, batches = nul
     let reach = Infinity
     const id = mesh.material.name
     if (flags.GRASS || flags.BLOOM || id === 'chip') reach = 20
-    else if (flags.ROOTS || flags.MOSS || id === 'pebble' || id === 'shell') reach = 24
+    else if (flags.ROOTS || flags.MOSS || id === 'pebble' || id === 'shell' || id === 'whelk' || id === 'coral') reach = 24
     else if (flags.MUSA) reach = 42
     else if (flags.FLEX || flags.SOFT) reach = 30
     reach = mesh.userData.foliageRange ?? (flags.TREE_ORIGIN ? westernReach : reach)

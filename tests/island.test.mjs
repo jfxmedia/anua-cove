@@ -200,6 +200,15 @@ test('walk both ways between beaches through the planted scene', async (t) => {
   brush.reset()
   groundCover(env)
   env.flush()
+  for (const id of ['limpet', 'shelf', 'shelf-lo', 'limpet-lo', 'whelk', 'coral', 'driftwood']) {
+    const mesh = world.getObjectByName(id)
+    assert(mesh?.count > 0, id)
+    const { albedo, normalTex, drainageMap } = mesh.material.uniforms
+    assert.equal(albedo.value, loaded.tex.strand)
+    assert.equal(normalTex.value, loaded.tex['strand-n'])
+    assert.equal(drainageMap.value, loaded.tex['strand-runoff'])
+    assert(mesh.material.defines.RUNOFF)
+  }
   indexObstacles(colliders)
   // Each connected frond stays rigid under contact, including paired
   // calathea stalks and blades, even in the reduced geometry batches.
