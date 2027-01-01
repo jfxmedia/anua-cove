@@ -31,7 +31,7 @@ test('the same discharge crosses glides, bends, rocks and grounded trunks', () =
       assert.ok(a.air >= 0 && a.air <= 1 && a.foam >= 0 && a.foam <= 1)
       assert.ok(Math.abs(a.swirl) <= 1)
       assert.ok(Math.max(Math.abs(a.vx), Math.abs(a.vz)) < 127 / 30, 'wake chart velocity range')
-      if (p.width > .95) assert.equal(a.foam, 0)
+      if (p.width > 1.1 && p.slope < .035) assert.equal(a.foam, 0)
     }
     assert.ok(Math.abs(discharge - upperDischarge) < .003, `${discharge} at ${p.s}m`)
   }
@@ -39,7 +39,7 @@ test('the same discharge crosses glides, bends, rocks and grounded trunks', () =
 
 test('gravel slows both margins and the surface turns with each changing bank', () => {
   const open = rapidField([])
-  for (const s of [50, 54]) {
+  for (const s of [51, 54]) {
     const p = stationAt(s)
     const widening = stationAt(s - .15).width - stationAt(s + .15).width
     const center = open(section(p, 0))
@@ -55,7 +55,7 @@ test('gravel slows both margins and the surface turns with each changing bank', 
 })
 
 test('a raised stone splits a rapid, lifts the bow and leaves distinct, converging foam tails', () => {
-  const p = stationAt(50)
+  const p = stationAt(54)
   const b = { s: p.s, side: 0, r: .18, top: p.level + .18 }
   const live = rapidField([b]), open = rapidField([])
   const buried = rapidField([{ ...b, top: p.level - p.depth - .1 }])

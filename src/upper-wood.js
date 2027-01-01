@@ -1,11 +1,10 @@
 import { stationAt, upperAt } from './upper-course.js'
-import { obstacles } from './upper-obstacles.js'
+import { seats } from './upper-obstacles.js'
 
 // Ramps retained at the bank and by a boulder, as at La Selva. The root
 // end A is embedded in the bar. B is the broken end in the current. Keep
 // the centreline independent of the flow it displaces and of land().
-function ramp(station, run, bank, height, offset, draft, r) {
-  const stone = obstacles.find(b => Math.abs(b.s - station) < .05)
+function ramp(stone, run, bank, height, offset, draft, r) {
   const a = stationAt(stone.s + run), b = stationAt(stone.s)
   const d = Math.sign(stone.side) * (a.width + bank)
   const ax = a.x - a.tz * d, az = a.z + a.tx * d
@@ -18,9 +17,9 @@ function ramp(station, run, bank, height, offset, draft, r) {
 }
 
 export const wood = [
-  ramp(32.22, 2.3, .25, .211, .1, .055, .153),
-  ramp(102.23, 1.48, .28, .164, .025, .045, .112),
-  ramp(155.29, -1.63, .25, .197, .018, .05, .165),
-  ramp(196.01, .48, .59, .293, -.09, .048, .111),
-  ramp(240.32, 1.75, .15, .139, .06, .07, .17),
+  ramp(seats[0], 2.3, .25, .222, .1, .004, .153),
+  ramp(seats[1], 1.48, .28, .164, .025, .045, .112),
+  ramp(seats[2], -1.63, .25, .197, .018, .05, .165),
+  ramp(seats[3], .48, .59, .293, -.09, .048, .111),
+  ramp(seats[4], 1.75, .15, .139, .06, .07, .17),
 ]

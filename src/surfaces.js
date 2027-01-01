@@ -1,3 +1,4 @@
+import { upperStageGLSL } from './upper-grade.js'
 import { rainFieldGLSL } from './shower-field.js'
 import { cloudReceiver, cloudVertex } from './cloud-shadow.js'
 import { crownBlend, midstoryEnd } from './distant-forest.js'
@@ -123,6 +124,7 @@ vec3 coastalPalmWind(vec3 pivot,vec3 tip,float flexibility,float shelter,float s
 #elif defined(FLEX) || defined(FROND) || defined(COMPOUND)
 attribute float breeze;
 #endif
+${upperStageGLSL}
 #include <skinning_pars_vertex>
 #ifdef FLOOR_PATCH
 uniform vec3 floorEye;
@@ -481,8 +483,9 @@ void main(){
    #ifdef RIVER_WOOD
     // The wood crosses several sections. Follow pressure and the same
     // shallow-water attenuation of ripples as the moving creek below.
-    seaLine=woodWater.x+woodWater.y*creekScale+
-            rippleAt(pos.xz).z*smoothstep(.004,.067,woodWater.z);
+    float drop=upperDrop(woodWater.x,creekScale);
+    seaLine=woodWater.x-drop+woodWater.y*creekScale+
+            rippleAt(pos.xz).z*smoothstep(.004,.067,woodWater.z-drop);
    #elif defined(TUFA) && !defined(CLIFF)
     // The Spring boulders lie wholly inside the populated upper chart.
     // Even at the toe, no ocean wave or coastal-window lookup is needed.
@@ -499,6 +502,7 @@ void main(){
      if(instanceColor.r<0.){
       vec2 centre=instanceMatrix[3].xz;
       seaLine=dot(pos.xz-centre,instanceColor.gb)-instanceColor.r;
+      seaLine-=upperDrop(seaLine,creekScale);
       tint=vec3(-1.,shade.g,fract(dot(centre,vec2(.731,1.341))));
      }else
     #endif
@@ -506,7 +510,10 @@ void main(){
      if(shade.b>=2.){
       float height=floor(.5*shade.b);
       seaLine=height/512.;
-      tint.b=shade.b-2.*height;
+      seaLine-=upperDrop(seaLine,creekScale);
+      // Negative blue distinguishes a creek deposit from coastal shell.
+      // Leave room for a fine bar (zero aggregate) before interpolation.
+      tint.b=2.*height-shade.b-.35;
      }else
     #endif
     if(pos.y<.68)seaLine=seaHeight(pos.xz,t);
@@ -1792,9 +1799,9 @@ ${groundShader}
 export function makeSurface(u, textures, id, flags = []) {
   const asset = wetAssets[id]
   if (asset) flags = [...flags, 'RUNOFF']
-  // Project the island's reef scan on the outcrop without the runoff atlas
-  // authored for that particular boulder's UVs and drainage outlets.
-  const textureId = flags.includes('TUFA') || flags.includes('CLIFF') ? 'reef'
+  // Project the island's reef scan on outcrops and scoured terrain without
+  // the runoff atlas authored for that particular boulder's UVs and outlets.
+  const textureId = flags.includes('TUFA') || flags.includes('CLIFF') || flags.includes('GROUND') ? 'reef'
     : id === 'grass' ? 'sward' : asset?.material || id
   const use = Object.fromEntries(flags.map((f) => [f, 1]))
   if (u.mobileMaterial?.value ?? !u.multisample.value) use.MOBILE = 1

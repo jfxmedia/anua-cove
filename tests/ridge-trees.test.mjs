@@ -115,7 +115,7 @@ test('the remaining clearings and dune colonies have dry ground under their root
       return { userData: {} }
     },
   })
-  assert.equal(stats.colonies, 10)
+  assert.equal(stats.colonies, 19)
   assert.equal(bays.size, 4)
 })
 

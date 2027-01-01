@@ -167,6 +167,25 @@ TerrainSample forestScan(float layer, mat2 axis, float scale, vec2 at, vec2 dx, 
  float pigmentScale=pigmentWidth();
  return TerrainSample(textureGrad(terrainMaps,vec3(uv,layer),u*pigmentScale,w*pigmentScale),bump);
 }
+#ifndef CLIFF
+// The same clean limestone crop as the tufa boulders. Reflect the crop
+// at its edges and turn the slope back to the world with the same signs.
+// Take gradients before the fold so a seam never selects a coarser mip.
+TerrainSample riverStone(vec2 p,vec2 dx,vec2 dy){
+ mat2 frame=mat2(.96,.28,-.28,.96);
+ vec2 crop=fract(.93*(frame*p))-.5;
+ vec2 uv=vec2(.362,.653)+.444*abs(crop);
+ vec2 scale=sign(crop)*(.444*.93);
+ vec2 u=scale*(frame*dx),w=scale*(frame*dy);
+ vec4 relief=textureGrad(normalTex,uv,u,w);
+ vec2 slope=transpose(frame)*(sign(crop)*(relief.xy-.5)*vec2(1.,-1.));
+ relief.xy=.5+slope*vec2(1.,-1.);
+ float width=pigmentWidth();
+ vec3 scan=textureGrad(albedo,uv,width*u,width*w).rgb;
+ vec3 stone=mix(vec3(.41,.37,.32),scan,.57);
+ return TerrainSample(vec4(stone,.78),relief);
+}
+#endif
 // Take derivatives before wrapping atlas UVs or branching on material.
 struct BiomeTap { vec2 uv; vec2 dx; vec2 dy; };
 BiomeTap terrainTap(vec2 uv){
@@ -231,15 +250,24 @@ export const groundShader = `
   // The cove and spring retain the original sand transition.
   float upland=max(smoothstep(25.,38.,pos.z),smoothstep(40.,64.,pos.x))*smoothstep(.85,2.,pos.y);
   float forest=max(smoothstep(28.,36.,pos.z),smoothstep(50.,65.,pos.x))*smoothstep(1.35,2.45,pos.y);
+  float river=0.;
   #ifdef CLIFF
    float sandFringe=smoothstep(.08,.93,-tint.g+feather);
    upland*=1.-sandFringe;
    forest*=1.-sandFringe;
    soil*=1.-sandFringe;
+  #else
+   // The old inlet is forest above the new coastal fringe. Keep the
+   // surveyed valley distinct from beach sand even at the lower bends.
+   float spur=smoothstep(25.,32.,pos.x)*(1.-smoothstep(75.,84.,pos.x))*
+              smoothstep(-23.,-14.,pos.z)*(1.-smoothstep(34.,44.,pos.z))*smoothstep(.34,.88,pos.y);
+   upland=max(upland,spur);
+   forest=max(forest,spur);
+   river=smoothstep(.02,.35,-tint.b)*smoothstep(17.1,19.,pos.x);
   #endif
   float upperBed=smoothstep(16.4,18.,pos.z)*smoothstep(.14,.32,seaLine)*
     (1.-smoothstep(-.04,.22,pos.y-seaLine+.083*(grain-.5)));
-  forest*=1.-upperBed;
+  forest=max(forest*(1.-upperBed),river);
   soil=mix(mix(soil,1.,upland),.11,upperBed);
   float dry=smoothstep(-.16,.73,pos.y+macro*.37+detail*.27-.33);
   float shelly=smoothstep(.21,.9,tint.b+feather+.18*(dapple-.5))*smoothstep(.05,.32,pos.y);
@@ -373,21 +401,62 @@ export const groundShader = `
   // relief so individual leaves survive the transition without ghosting.
   vec2 drift=location+.095*vec2(detail-.5,macro-.5);
   vec2 across=dFdx(drift), along=dFdy(drift);
-  float litter=0.;
+  float litter=0.,scour=0.;
   if(forest>0.){
     vec2 parallax=shift*(1.-smoothstep(3.,6.,length(pos-cameraPosition)));
     float edge=tint.r+.35*(grain-.5)+.32*(detail-.5)+.29*(dapple-.5);
     TerrainSample clay=forestScan(CLAY,mat2(.8,.6,-.6,.8),.77,drift,across,along,parallax,.011);
-    TerrainSample peat=forestScan(HUMUS,mat2(.6,-.8,.8,.6),.425,drift,across,along,parallax,.019);
     // On the trodden strip, stony soil breaks through the finer clay.
     // Vary the footprint and orientation while keeping each normal aligned.
     float gravel=smoothstep(.397,.607,.51*detail+.29*macro+.20*dapple)*(1.-smoothstep(.32,.73,edge));
+    #ifndef CLIFF
+     if(river>0.){
+       // Widening inside bars can retain fine sand in the clay. The
+       // fixed coarseness survey follows speed, grade and bend. Ripples
+       // move the wet line below, leaving sediment and litter in place.
+       float cut=sat(-tint.b-.35+.49*(dapple-.5)+.35*(detail-.5)+.26*(grain-.5));
+       float apron=river*(1.-smoothstep(.26,.86,edge));
+       float sandbar=apron*(1.-smoothstep(.09,.39,cut));
+       if(sandbar>0.){
+         TerrainSample barSand=forestScan(SAND_COLOR,mat2(.28,.96,-.96,.28),1.16,
+                                         drift,across,along,parallax,.005);
+         sandbar=sat(sandbar+3.*sandbar*(1.-sandbar)*(barSand.relief.a-clay.relief.a));
+         barSand.surface.rgb*=vec3(.64,.69,.72);
+         clay.surface=mix(clay.surface,barSand.surface,sandbar);
+         clay.relief=mix(clay.relief,barSand.relief,sandbar);
+       }
+       float face=1.-smoothstep(.82,.985,geometric.y);
+       scour=apron*smoothstep(.56,.91,cut+.24*face+.38*(macro-.5));
+       gravel=mix(gravel,smoothstep(.17,.54,cut)*(1.-scour),river);
+       edge-=river*.23*cut;
+     }
+    #endif
     if(gravel>0.){
       TerrainSample patchSoil=forestScan(SOIL_COLOR,mat2(.28,-.96,.96,.28),.56,drift,across,along,parallax,.013);
       gravel=sat(gravel+3.2*gravel*(1.-gravel)*(patchSoil.relief.a-clay.relief.a));
       patchSoil.surface.rgb*=vec3(.77,.79,.85);
       clay.surface=mix(clay.surface,patchSoil.surface,gravel);
       clay.relief=mix(clay.relief,patchSoil.relief,gravel);
+    }
+    #ifndef CLIFF
+     if(scour>0.){
+       TerrainSample slab=riverStone(drift,across,along);
+       scour=sat(scour+3.*scour*(1.-scour)*(slab.relief.a-clay.relief.a));
+       // Keep the high frequencies of the clay scan as mineral grain
+       // even where the 640-pixel outcrop supplies the larger fractures.
+       slab.surface.rgb*=vec3(.79,.91,1.02)*(1.+.36*(clay.relief.a-.52));
+       slab.relief.xy+=.34*(clay.relief.xy-.5);
+       clay.surface=mix(clay.surface,slab.surface,scour);
+       clay.relief=mix(clay.relief,slab.relief,scour);
+     }
+    #endif
+    TerrainSample peat=forestScan(HUMUS,mat2(.6,-.8,.8,.6),.425,drift,across,along,parallax,.019);
+    // Dark alluvium in low pockets, moss on sheltered benches. Use
+    // the scanned mud and forest floor from the bank of terrain swatches.
+    float mud=river*smoothstep(.41,.76,tint.g+.39*(macro-.5))*(1.-smoothstep(.52,.91,edge));
+    if(mud>0.){
+      peat.surface=mix(peat.surface,biomeTex(strata,shootsTap),mud);
+      peat.relief=mix(peat.relief,biomeTex(strataN,shootsTap),mud);
     }
     float pocket=smoothstep(.39,.78,edge+.35*(macro-.5)+.45*(peat.relief.a-clay.relief.a));
     vec4 bank=mix(clay.surface,peat.surface,pocket);
@@ -397,12 +466,17 @@ export const groundShader = `
     // the highest possible fragment cannot reach the centre of the path.
     if(edge>.22){
       TerrainSample shed=forestScan(LEAVES,mat2(1.),.435,drift,across,along,parallax,.026);
-      float patchMix=smoothstep(.34,.65,dapple*.38+detail*.62);
+      float patchMix=smoothstep(.34,.65,dapple*.38+detail*.62)*(1.-river);
       if(patchMix>0.){
         TerrainSample fold=forestScan(LEAVES,mat2(-.6,.8,-.8,-.6),.514,drift,across,along,parallax,.024);
         patchMix=sat(patchMix+3.2*patchMix*(1.-patchMix)*(fold.relief.a-shed.relief.a));
         shed.surface=mix(shed.surface,fold.surface,patchMix);
         shed.relief=mix(shed.relief,fold.relief,patchMix);
+      }
+      if(river>0.){
+        float fallen=river*smoothstep(.31,.73,dapple+.52*(macro-.5));
+        shed.surface=mix(shed.surface,biomeTex(strata,mulchTap),fallen);
+        shed.relief=mix(shed.relief,biomeTex(strataN,mulchTap),fallen);
       }
       litter=smoothstep(.64,.94,edge+.42*(shed.relief.a-bankN.a));
       shed.surface.rgb*=vec3(1.22,1.28,1.24);
@@ -523,7 +597,8 @@ export const groundShader = `
   float bedMark=streamBank*smoothstep(.013,.148,depth);
   // Crossbeds from successive small shifts of the sandy channel bed.
   float ruffle=sin(29.*pos.z+3.7*pos.x+1.7*sin(2.8*pos.x+.73*pos.z)+2.4*dapple+1.56*macro);
-  float bedRelief=mix(.0018*ruffle*bedMark*(.18+.82*dapple),.009*bar,sediment);
+  float bedRelief=mix(.0018*ruffle*bedMark*(.18+.82*dapple)*(1.-river),.009*bar,sediment);
+  reliefHeight*=1.+1.2*scour;
   reliefHeight*=1.+sediment*(.48+1.39*coarse);
   float lift=bedRelief+reliefHeight;
   vec3 shortSlope=surfaceSlope(n,lift);

@@ -1,9 +1,11 @@
 import { columnFraction, course, stationAt, upperAt, upperDischarge } from './upper-course.js'
 import { obstacles } from './upper-obstacles.js'
 import { wood } from './upper-wood.js'
+import { meanDepth, stageDrop } from './upper-grade.js'
 
 const { abs, floor, max, min, sqrt } = Math
 const gravity = 9.81
+const maxJet = 4.18 // keep every direction representable in the packed wake chart
 function ramp(a, b, v) {
   const u = max(0, min(1, (v - a) / (b - a)))
   return u * u * (3 - 2 * u)
@@ -62,8 +64,8 @@ function current(solids, p, side, depth, out) {
     const lee = block * ramp(.45, 1.2, d) * ramp(4.2, 1.5, d) * ramp(1, 0, abs(c))
     open *= 1 - block * ramp(1.06, .84, r)
     along *= (1 + (tip * c * c - d * d) * dipole) * (1 - 1.17 * lee)
-    if (!out) continue
     across -= (1 + tip) * c * d * dipole
+    if (out.integrating) continue
     // A pair of short return currents closes behind the pressure shadow.
     // Positive rotation is from +X toward +Z in the horizontal plane.
     out.swirl += 2.3 * c * block * ramp(1.38, .36, abs(c)) *
@@ -88,7 +90,7 @@ function current(solids, p, side, depth, out) {
   // Preserve direction when limiting the shoulder speed. Keep the
   // transverse component in local coordinates until the final rotation.
   const gain = along > 1.62 ? open * 1.62 / along : open
-  if (out) out.vz = gain * max(-1, min(1, across))
+  out.vz = gain * max(-1, min(1, across))
   return gain * along
 }
 
@@ -119,33 +121,84 @@ export function rapidField(stones, logs = []) {
   // Integrate depth × downstream velocity across each surveyed section.
   // Redistribute the same discharge through open lanes, including between
   // paired rocks. Cache the speed and bank gradient, never a second stage.
-  const ppm = 32, samples = 56
+  const ppm = 40, samples = 64
+  const lane = { integrating: true, vz: 0 }
+  const transport = new Float32Array(samples), lowFlow = new Float32Array(samples)
+  const limits = new Float32Array(samples)
   const length = course.at(-1).s
   const speeds = new Float32Array(Math.ceil(length * ppm) + 1)
   const bankSlope = new Float32Array(speeds.length)
+  const rollers = new Float32Array(speeds.length)
+  const hydraulic = new Float32Array(speeds.length)
   function scale(i) {
     if (speeds[i]) return speeds[i]
     const p = stationAt(min(length, i / ppm)), solids = bins[floor(p.s)]
     bankSlope[i] = (stationAt(p.s + .15).width - stationAt(p.s - .15).width) / .3
-    let area = 0
+    // A supercritical tongue can still be shedding energy just below a
+    // step. Measure kinetic head lost into the next half-metre of deeper
+    // water. A flat pool with no incoming jet cannot make its own roller.
+    const up = stationAt(p.s + .55)
+    const incoming = upperDischarge / (2 * up.width * meanDepth(up))
+    const outgoing = upperDischarge / (2 * p.width * meanDepth(p))
+    const loss = (incoming * incoming - outgoing * outgoing) / (2 * gravity)
+    rollers[i] = ramp(.012, .067, loss) * ramp(1.06, 1.75, incoming / sqrt(gravity * meanDepth(up)))
+    const target = upperDischarge * samples / (2 * p.width * p.depth)
+    const drop = stageDrop(p.level, .16)
+    const drawdown = drop / p.depth
+    let area = 0, lowArea = 0, fastest = 0
     for (let j = 0; j < samples; j++) {
       const u = (2 * j + 1) / samples - 1
       const shape = columnFraction(u, p.skew)
-      const through = solids ? current(solids, p, u * p.width, p.depth * shape) : 1
-      area += shape * profile(shape) * through
+      const along = solids ? current(solids, p, u * p.width, p.depth * shape, lane) : 1
+      const gain = profile(shape)
+      area += transport[j] = shape * gain * along
+      lowArea += lowFlow[j] = max(0, shape - drawdown) * gain * along
+      if (solids) {
+        const across = lane.vz * ramp(0, .32, shape) - along * bankSlope[i] * u
+        const norm = gain * sqrt(along * along + across * across)
+        fastest = max(fastest, norm)
+        limits[j] = maxJet / max(.001, norm)
+      }
     }
-    // A near-dry spring tip must not launch a high-speed jet.
-    area *= 2 * p.width * p.depth / samples
-    speeds[i] = min(3.1, upperDischarge / max(.001, area))
+    // Strongly converging shoulders can otherwise exceed the pressure
+    // chart. Keep their direction, sharing excess discharge between the
+    // remaining open lanes. Most sections need no redistribution.
+    let v = target / max(.001, area)
+    if (fastest * v > maxJet) {
+      for (let k = 0; k < 3; k++) {
+        let held = 0, free = 0
+        for (let j = 0; j < samples; j++) {
+          if (v > limits[j]) held += limits[j] * transport[j]
+          else free += transport[j]
+        }
+        v = (target - held) / max(.001, free)
+      }
+    }
+    speeds[i] = min(maxJet, v)
+    if (fastest * v > maxJet) {
+      for (let j = 0; j < samples; j++) {
+        const excess = max(0, 1 - limits[j] / speeds[i])
+        area -= excess * transport[j]
+        lowArea -= excess * lowFlow[j]
+      }
+    }
+    // Fit one equivalent parabolic depth to the actual flow left in
+    // the wet lanes at low water. Integrate *after* diverting around
+    // rocks so the reduced stage cannot drain a jet into an obstacle.
+    // This rating drives the speed only. Bed and stage stay unchanged.
+    hydraulic[i] = drop > .0001
+      ? min(.9, drop / max(.001, 1 - (max(.001, lowArea) / area) ** (2 / 3)))
+      : p.depth
     return speeds[i]
   }
 
   return function rapids(p) {
-    const out = { vx: 0, vz: 0, lift: 0, foam: 0, air: 0, swirl: 0 }
+    const out = { vx: 0, vz: 0, lift: 0, foam: 0, air: 0, swirl: 0, hydraulicDepth: p.centerDepth ?? p.depth }
     if (p.depth <= 0) return out
     const t = min(speeds.length - 1, max(0, p.s * ppm)), i = floor(t)
     const j = min(i + 1, speeds.length - 1), left = scale(i), right = scale(j)
     const through = left + (right - left) * (t - i)
+    out.hydraulicDepth = hydraulic[i] + (hydraulic[j] - hydraulic[i]) * (t - i)
     const side = p.side ?? 0, shape = min(1, p.depth / (p.centerDepth ?? p.depth))
     const speed = through * profile(shape)
     const solids = bins[floor(p.s)]
@@ -156,17 +209,20 @@ export function rapidField(stones, logs = []) {
     const across = out.vz * ramp(0, .32, shape) - along * slope * side / p.width
     const shear = -.55 * Math.sign(side) * ramp(.46, .1, shape)
     out.swirl = max(-1, min(1, out.swirl + shear)) * ramp(.035, .62, speed)
-    out.vx = -speed * (p.tx * along + p.tz * across)
-    out.vz = -speed * (p.tz * along - p.tx * across)
+    const normSq = speed * speed * (along * along + across * across)
+    const limited = normSq > maxJet * maxJet ? speed * maxJet / sqrt(normSq) : speed
+    out.vx = -limited * (p.tx * along + p.tz * across)
+    out.vz = -limited * (p.tz * along - p.tx * across)
 
     // Available head bounds the swash. Air needs both approach energy
     // and a near-critical shallow tongue. Clear, deep pools stay quiet.
     const fr = speed / sqrt(gravity * max(.055, p.depth))
-    const onset = ramp(.36, 1.04, speed) * ramp(.39, 1.08, fr) * ramp(.012, .057, p.depth)
-    const riffle = ramp(.08, .38, p.slope) * ramp(.84, 1.58, fr)
+    const onset = ramp(.44, 1.04, speed) * ramp(.39, 1.08, fr) * ramp(.012, .057, p.depth)
+    const riffle = ramp(.08, .36, p.slope) * ramp(.84, 1.58, fr)
+    const roller = (rollers[i] + (rollers[j] - rollers[i]) * (t - i)) * ramp(.18, .86, shape)
     out.lift = min(.078, .56 * p.depth, speed * speed / (2 * gravity)) * max(-.55, min(1, out.lift))
-    out.air = onset * min(1, out.air + .23 * riffle)
-    out.foam = onset * min(1, out.foam + .18 * riffle)
+    out.air = min(1, onset * (out.air + .36 * riffle) + .52 * roller)
+    out.foam = min(1, onset * (out.foam + .24 * riffle) + .66 * roller)
     return out
   }
 }
