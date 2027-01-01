@@ -30,17 +30,24 @@ export async function checkRain(page) {
     const dawn = await draw(150, 6.4, ...forest)
     const noon = await draw(150, 12, ...forest)
     // Compare the actual sea composite with the curtain toggled at a
-    // fixed pose. Read just the average channel sums, never a frame.
+    // fixed pose. Sum the absolute change so a bright rim cannot cancel
+    // a dark core. Read three numbers, never a frame.
     const device = islandContext.getConfiguration().device, B = GPUBufferUsage
     const sums = device.createBuffer({ size: 12, usage: B.STORAGE | B.COPY_SRC | B.COPY_DST })
     const read = device.createBuffer({ size: 12, usage: B.MAP_READ | B.COPY_DST })
+    const baseline = device.createBuffer({ size: 32 * 32 * 4, usage: B.STORAGE | B.COPY_DST })
     const pipeline = await device.createComputePipelineAsync({
       layout: 'auto', compute: { module: device.createShaderModule({ code: `
         @group(0) @binding(0) var sea: texture_2d<f32>;
         @group(0) @binding(1) var<storage,read_write> sums: array<atomic<u32>,3>;
+        @group(0) @binding(2) var<storage,read_write> prior: array<u32>;
         @compute @workgroup_size(8,8) fn main(@builtin(global_invocation_id) i: vec3u) {
           let p = ((2u*i.xy+1u)*textureDimensions(sea))/64u;
-          let rgb = vec3u(round(textureLoad(sea,p,0).rgb*255.));
+          let k = i.x + i.y*32u;
+          let rgba = textureLoad(sea,p,0);
+          let before = unpack4x8unorm(prior[k]);
+          prior[k] = pack4x8unorm(rgba);
+          let rgb = vec3u(round(abs(rgba.rgb - before.rgb)*255.));
           atomicAdd(&sums[0],rgb.r);
           atomicAdd(&sums[1],rgb.g);
           atomicAdd(&sums[2],rgb.b);
@@ -56,7 +63,7 @@ export async function checkRain(page) {
       await renderer.settle()
       const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0),
         entries: [{ binding: 0, resource: renderer.initTexture(target.texture).view },
-          { binding: 1, resource: { buffer: sums } }] })
+          { binding: 1, resource: { buffer: sums } }, { binding: 2, resource: { buffer: baseline } }] })
       const encoder = device.createCommandEncoder()
       encoder.clearBuffer(sums)
       const pass = encoder.beginComputePass()
@@ -64,8 +71,9 @@ export async function checkRain(page) {
       pass.setBindGroup(0, bind)
       pass.dispatchWorkgroups(4, 4)
       pass.end()
-      encoder.copyBufferToBuffer(sums, 0, read, 0, 12)
+      if (visible) encoder.copyBufferToBuffer(sums, 0, read, 0, 12)
       device.queue.submit([encoder.finish()])
+      if (!visible) return
       await read.mapAsync(GPUMapMode.READ)
       const channels = Array.from(new Uint32Array(read.getMappedRange()))
       read.unmap()
@@ -79,16 +87,20 @@ export async function checkRain(page) {
       async function difference(yaw) {
         const frame = await draw(241, 8.5, -5.83, 2.27, yaw, .22)
         const previous = renderer.getRenderTarget()
-        const off = await probe(false), on = await probe(true)
-        renderer.setRenderTarget(previous)
-        const delta = on.map((v, i) => Math.abs(v - off[i]) / 1024)
-        return { ...frame, change: Math.max(...delta) }
+        try {
+          await probe(false)
+          const delta = await probe(true)
+          return { ...frame, change: Math.max(...delta) / 1024 }
+        } finally {
+          renderer.setRenderTarget(previous)
+        }
       }
       approach = await difference(-.21)
       approach.away = (await difference(-.21 + Math.PI)).change
     } finally {
       renderer.render = render
       curtain.material.visible = true
+      baseline.destroy()
       sums.destroy()
       read.destroy()
     }
@@ -122,7 +134,9 @@ export async function checkRain(page) {
   assert(approach.change > 1 && approach.away < .1)
   assert(!noon.curtain && approach.curtain && near.curtain && core.curtain)
   assert(approach.count === 0 && near.count === 0 && approach.sun > 0)
-  assert(approach.cell[0] < near.cell[0] && near.cell[0] < core.cell[0])
+  const distance = ({ cell }) => Math.hypot(cell[0], cell[1])
+  assert(Math.abs(distance(approach) - 590) < .01)
+  assert(Math.abs(distance(near) - 350) < .01 && distance(core) < .01)
   assert(shore.state[0] > .9 && core.state[0] > .9)
   assert.notDeepEqual(shore.state, core.state)
   assert(after.count === 0 && after.state[2] > after.state[1] && after.state[1] > 0)
