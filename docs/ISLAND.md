@@ -66,8 +66,20 @@ Sheets spread from an earlier sample of the lifted air downwind. Recent
 showers can leave water aloft while gaps reopen below. Thin [ice filaments](https://cloudatlas.wmo.int/en/species-cirrus-ci.html)
 near 10.2 km drift across the lower wind, staying lit a little longer at
 dusk. Heights, growth rates and simulated cloud water are approximations.
-The sky and directional beam share one field. The island still receives
-the sun or moon sampled at the observer, without local cloud shadow maps.
+The sky and [moving shadows](../src/cloud-shadow.js) share one field.
+A fixed 224 × 192 map stores direct transmission at 8 m intervals over
+the island and nearby sea. Each sample follows the sun or moon through
+the same layers as the visible disc, skipping cloud colour and scattering.
+The survey updates when simulation time or the day clock changes. A
+camera turn, mirror pass or paused flight reuses it.
+
+Elevated receivers project back to sea level along the light direction,
+with the same grazing-angle limit as the sky. Cutout leaves sample the
+map after coverage. Ground, rock and ocean vertices interpolate the
+filtered beam to preserve the 16-texture fragment layout. This softens
+detail over coarse offshore triangles. The outer band fades to clear
+direct light at sea. Diffuse fill follows the broad weather front so
+walking into shade leaves distant sunlit surfaces lit.
 
 The sky and mirror integrate 14 intervals, concentrated near cloud base,
 plus two thin upper crossings. Smaller reflections use three coarse

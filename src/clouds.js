@@ -94,9 +94,9 @@ function filaments({ deck }, x, z) {
   return deck.w * smooth(.57, .81, fibre)
 }
 
-// The exact dome quadrature, once per frame for the scene's shared
-// directional light. Optional diagnostics separate the optical depths.
-export function cloudTransmission(field, ray, layers) {
+// The exact dome quadrature, once per frame for the observer's
+// view of the disc. Optional diagnostics separate the optical depths.
+export function cloudTransmission(field, ray, layers, dx = 0, dz = 0) {
   const rise = Math.sqrt(ray.y * ray.y + .012)
   // Grazing rays quickly disappear into marine haze. Limit their
   // resolved span, and filter away curls smaller than a march interval.
@@ -110,15 +110,15 @@ export function cloudTransmission(field, ray, layers) {
     const u = (i + .5) / steps
     const h = u * (.58 + .42 * u)
     const range = bottom + h * span
-    const density = low(field, ray.x * range, ray.z * range, h, blur)
+    const density = low(field, dx + ray.x * range, dz + ray.z * range, h, blur)
     optical += density * (.58 + .84 * u)
   }
   optical *= 19 / (steps * rise)
   const sheet = field.lift.w > 0 ? 1.18 * outflow(field,
-    ray.x * inversion / rise, ray.z * inversion / rise) / rise : 0
+    dx + ray.x * inversion / rise, dz + ray.z * inversion / rise) / rise : 0
   const icePath = ice / Math.sqrt(ray.y * ray.y + .024)
   const high = field.deck.w > 0 ? .205 * filaments(field,
-    ray.x * icePath, ray.z * icePath) / (rise + .15) : 0
+    dx + ray.x * icePath, dz + ray.z * icePath) / (rise + .15) : 0
   if (layers) layers.set(optical, sheet, high)
   const beam = Math.exp(-optical - sheet - high)
   return beam * smooth(.002, .025, beam)
@@ -165,7 +165,7 @@ float iceDepth(vec2 p){
 }
 // Accumulate front to back. The nonlinear spacing puts most of the
 // samples near the cloud base, weighted by the step's actual length.
-vec4 cloudRay(vec3 v){
+vec4 projectedCloud(vec3 v,vec2 offset){
  if(v.y<=0.)return vec4(0.,0.,0.,1.);
  float rise=sqrt(v.y*v.y+.012);
  float span=cloudLift.x/sqrt(v.y*v.y+square(cloudLift.x/1500.));
@@ -186,11 +186,12 @@ vec4 cloudRay(vec3 v){
  for(int i=0;i<taps;i++){
    float u=(float(i)+.5)/float(taps);
    float h=u*(.58+.42*u);
-   vec3 p=vec3(v.xz*(${base}./rise+h*span),h*cloudLift.x);
+   vec3 p=vec3(offset+v.xz*(${base}./rise+h*span),h*cloudLift.x);
    float density=cloudDensity(p,h,blur,detail);
    if(density>0.){
      float opacity=1.-exp(-path*density*(.58+.84*u));
      float contribution=through*opacity;
+     #ifndef CLOUD_SHADOW
      float shade=density;
      #ifdef CELESTIAL_DOME
      float dh=sun.y/cloudLift.x;
@@ -201,10 +202,12 @@ vec4 cloudRay(vec3 v){
      // back into the darker parts of a cloud.
      sunlitCloud+=contribution*(.79*exp(-2.65*shade)+.21*exp(-.72*shade));
      height+=contribution*h;
+     #endif
      through-=contribution;
      if(through<.001)break;
    }
  }
+ #ifndef CLOUD_SHADOW
  float cover=1.-through;
  float forward=sat(dot(v,sun));
  float elevation=smoothstep(0.,.08,sun.y);
@@ -216,31 +219,41 @@ vec4 cloudRay(vec3 v){
  vec3 fill=ambient*(cover*(1.15-.32*bank)+.79*height);
  vec3 beam=tint*air*(1.-.82*bank)*(.34*cover+1.71*sunlitCloud+1.23*height+rim*(1.9*sunlitCloud+.58*cover*through));
  vec3 radiance=fill+beam;
+ #endif
 
  // Upper layers only show through gaps. Thin ice can still catch the
  // last direct sunlight when the low deck is in the Earth's shadow.
  if(through>=.001){
    float shelf=0.,iceCloud=0.;
    if(cloudLift.w>0.){
-     float tau=1.18*outflowDepth(v.xz*(${inversion}./rise))/rise;
+     float tau=1.18*outflowDepth(offset+v.xz*(${inversion}./rise))/rise;
      shelf=through*(1.-exp(-tau));
      through-=shelf;
    }
    if(cloudDeck.w>0. && through>=.001){
-     vec2 farPoint=v.xz*(${ice}./sqrt(v.y*v.y+.024));
+     vec2 farPoint=offset+v.xz*(${ice}./sqrt(v.y*v.y+.024));
      float tau=.205*iceDepth(farPoint)/(rise+.15);
      iceCloud=through*(1.-exp(-tau));
      through-=iceCloud;
    }
+   #ifndef CLOUD_SHADOW
    vec3 lightTint=tint*air*(1.-.65*bank);
    radiance+=shelf*(ambient*1.38+lightTint*(.91+.6*rim));
    radiance+=iceCloud*(ambient*1.55+lightTint*(1.35+rim));
    float dusk=1.-smoothstep(-.005,.07,solar.y);
    float upperSun=shelf*smoothstep(-.026,-.012,solar.y)+iceCloud*smoothstep(-.061,-.038,solar.y);
    radiance+=vec3(1.,.36,.16)*upperSun*dusk*(.26+.69*sat(dot(v,solar)));
+   #endif
  }
+ #ifdef CLOUD_SHADOW
+ return vec4(through*smoothstep(.002,.025,through));
+ #else
  float distanceFade=smoothstep(.012,.17,v.y);
  radiance=mix(horizon*.84*(1.-through),radiance,distanceFade);
  return mix(vec4(0.,0.,0.,1.),vec4(radiance,through),smoothstep(0.,.045,v.y));
+ #endif
+}
+vec4 cloudRay(vec3 v){
+ return projectedCloud(v,vec2(0.));
 }
 `

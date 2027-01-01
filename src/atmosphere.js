@@ -26,6 +26,8 @@ export function atmosphere(seed) {
     skyGrid: uniform(new T.Vector3(...shape)),
     t: uniform(0),
     sun: uniform(new T.Vector3()),
+    cloudOrigin: uniform(new T.Vector3()),
+    clearSun: uniform(new T.Color()),
     direct: uniform(new T.Color()),
     ambient: uniform(new T.Color()),
     horizon: uniform(new T.Color()),
@@ -99,7 +101,10 @@ export function atmosphere(seed) {
     // Reconstruct the preceding convective supply even on a late
     // arrival. Broken outflow can outlive the short rain pulse.
     const remnants = .34 * stormCloud(t - 32) + .46 * stormCloud(t - 70) + .20 * stormCloud(t - 112)
-    clouds.update(t, u.mistTravel.value, u.forestWeather.value.w, storm, observer, time, remnants)
+    const origin = u.cloudOrigin.value
+    const distance = (observer?.y ?? 0) / Math.sqrt(y * y + .012)
+    origin.set(observer?.x ?? 0, 0, observer?.z ?? 0).addScaledVector(u.sun.value, -distance)
+    clouds.update(t, u.mistTravel.value, u.forestWeather.value.w, storm, origin, time, remnants)
     const transmission = cloudTransmission(clouds, u.sun.value) * (1 - .22 * front)
     const bank = clouds.edge.w
     const path = 1 / (y + 0.025) - 1
@@ -111,6 +116,9 @@ export function atmosphere(seed) {
         .multiplyScalar(2.74 * Math.exp(-0.082 * path) * smooth(0, 0.025, y))
     }
     // A passing bank softens the direct source and broadens the diffuse fill.
+    // The disc sees the observer's column. Surface receivers apply their
+    // own column once, retaining the same broad rain-front attenuation.
+    u.clearSun.value.copy(u.direct.value).multiplyScalar(1 - .22 * front)
     u.direct.value.multiplyScalar(transmission)
     const solar = Math.max(0, Math.sin(a))
     const horizonDay = 0.29 + 0.71 * smooth(0, 0.153, signed)
@@ -123,7 +131,9 @@ export function atmosphere(seed) {
       .lerp(twilight.setRGB(0.016, 0.026, 0.046).multiplyScalar(0.69 + 0.31 * moon), dark)
     // Fade the directional response before the sun hands over to the
     // opposite moon. The two horizon rays can see very different clouds.
-    const haze = (1 - transmission) * (1 - dark) * smooth(0, .08, y)
+    // Diffuse light arrives from the whole vault. Crossing one narrow
+    // shadow must not brighten every other surface or the horizon.
+    const haze = (.78 * front + .22 * bank) * (1 - dark) * smooth(0, .08, y)
     u.ambient.value.multiplyScalar((1 + .23 * haze) * (1 - .32 * bank))
     u.horizon.value
       .setRGB(0.58 + 0.47 * heat, 0.86 - 0.15 * heat, 1.15 - 0.76 * heat)

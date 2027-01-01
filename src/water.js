@@ -1,3 +1,4 @@
+import { cloudVertex } from './cloud-shadow.js'
 import { insideBody, poolContact } from './cascade-contact.js'
 import { cascadeFoam } from './cascade-foam.js'
 import { raftSurface } from './raft-surface.js'
@@ -43,6 +44,7 @@ import { rockSpray } from './spray.js'
 import { rockSheets } from './rock-sheets.js'
 import { rng, land, inset } from './coast.js'
 export const waveVert =
+  cloudVertex +
   cornerGLSL +
   wavesGLSL +
   waveletGLSL +
@@ -143,6 +145,7 @@ void main(){
    faceOffset=near*support*shift*min(1.,foamAmount);
    pos.y+=frothHeight+faceOffset;
  }
+ cloudBeam=cloudLight(pos);
  gl_Position=projectionMatrix*viewMatrix*vec4(pos,1.);
 }`
 
@@ -189,6 +192,8 @@ export const waveFrag =
   seaMapsGLSL +
   planktonGLSL +
   `
+uniform vec3 clearSun;
+varying float cloudBeam;
 uniform int mirrorDetail;
 uniform float foamAmount,currentBlend,creekScale,mirrorHeight,causticQuality;
 uniform vec4 surfUV;
@@ -729,6 +734,7 @@ void main(){
    daylightSea ||
  #endif
    sun.y>0.)vis=mix(.66,visibility(pos,vec3(0.,1.,0.),1.-enclosure),smoothstep(.0,.058,sun.y));
+ vis*=cloudBeam;
  // Refraction changes the light path through water, never the scene lookup.
  vec3 underRay=(ndv*n-view)/1.333-ct*n;
  float perMetre=1./max(.43,-underRay.y);
@@ -793,6 +799,9 @@ void main(){
  #else
  if(haze<1.)bottom=mix(bedLight(pixelCoord,baseDepth,direct),bottom,haze);
  #endif
+ // The bed already contains its own shadow. Light the column and foam
+ // using the surface footprint folded into vis above.
+ vec3 direct=clearSun;
  vec3 trans=exp(-min(optical,45.)*mix(vec3(.96,.479,.441),vec3(.72,.215,.167),fresh));
  trans=mix(trans,exp(-min(optical,45.)*vec3(.285,.087,.058)),upstream);
  vec3 water=bottom*trans+lagoon*(1.-trans);

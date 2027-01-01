@@ -45,6 +45,7 @@ import { exposure } from './exposure.js'
 import { rockGrit } from './rock-grit.js'
 import { traveler } from './traveler.js'
 import { followCamera } from './camera.js'
+import { cloudShadows } from './cloud-shadow.js'
 import { sunShadows } from './shadows.js'
 import { fallsMirror } from './falls-mirror.js'
 import { refreshMirror, mirrorVisibility, reflectedLens, boatNeedsMirror } from './reflection.js'
@@ -78,6 +79,7 @@ export function createView(
   const world = new T.Scene(),
     camera = new T.PerspectiveCamera(65, 1, 0.035, islandFar)
   const { u, clock } = atmosphere(loaded.seaSeed)
+  const shade = cloudShadows(u)
   const indirect = irradiance(
     u,
     loaded.tex.light.image,
@@ -499,6 +501,7 @@ export function createView(
     const priorLight = benchmark && caustics.passes
     passWork?.mark('shadows')
     sample?.mark('shadows')
+    shade.render(renderer, hour)
     shadows.render(renderer, hour, visibility, observer)
     passWork?.mark('caustics')
     sample?.mark('caustics')
@@ -653,6 +656,7 @@ export function createView(
     water.breakers?.dispose()
     swash.currentMap.dispose()
     swash.flow.map.dispose()
+    shade.dispose()
     shadows.dispose()
     avatar.dispose()
     base.dispose()
@@ -672,6 +676,7 @@ export function createView(
     clearWave()
     cameraCut()
     lighting.reset()
+    shade.reset()
     shadows.reset()
     chase.reset()
     metering.reset()
