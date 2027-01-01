@@ -29,7 +29,6 @@ export function tipRain(id, t, shelter, rain, out) {
 
 export const leafRainGLSL = `
 #ifdef FOLIAGE
-uniform vec4 rainState;
 #ifdef SUN_PASS
 ${climateGLSL}
 #else
@@ -37,7 +36,7 @@ varying vec2 caughtRain;
 #endif
 // The closure field is fixed at planting. Sample before wind or contact,
 // so the lit leaf, moving shadow and reconstructed motion agree.
-vec2 interceptedRain(vec3 restPoint){
+vec2 interceptedRain(vec3 restPoint,vec2 rainState){
  vec2 crown=forestClimate(restPoint.xz).rg;
  float cover=crown.x*smoothstep(0.,1.5,crown.y-restPoint.y);
  return vec2(rainState.x*(1.-.84*cover)+.14*cover*rainState.y,

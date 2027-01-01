@@ -29,6 +29,9 @@ time and pose, not a locked weather preset.
 - `?start=ribbons`: look between the two low-water ribbons at the wet rocks.
   Leaves turn in the lee of stones. [Stream retention experiments](https://hess.copernicus.org/articles/8/560/2004/)
   inform this behavior, not a calibrated leaf lifetime.
+- Use `?start=approach&hour=8.5` to face the incoming shower from the
+  western cove. Watch the sea under the cloud for about 30 seconds before
+  the first drops reach the beach. Turn inland to follow the clearing edge.
 - `?start=shower`: enter in the rain. The water rises over the next 49
   simulation seconds and releases trapped leaves. `?start=falls` opens at
   the high-flow reference after the rain.
@@ -38,7 +41,7 @@ time and pose, not a locked weather preset.
 - `?start=rainforest` and `?start=rainpool` look into a jungle hollow and
   a sandy depression. Stay for 15 seconds to watch water reach the low edge.
   Use `?start=palms&rain=downpour` for the canopy or `?start=creek&rain=after`
-  for the last drips. Any island start accepts `rain=drizzle`, `medium`,
+  for the last drips. Any island start accepts `rain=approach`, `drizzle`, `medium`,
   `heavy`, `downpour` or `after`. The storm keeps moving after entry.
 
 [Ordinary weather](../src/rain-cycle.js) favors sunshine. Short showers can
@@ -48,8 +51,17 @@ found that the timing of Caribbean rainfall varies with easterly waves.
 The island's 20–45 second showers and dry midday are gameplay choices.
 Changing the sun during a burst lets the storm finish and the leaves dry.
 
-Rain links enter one longer reference shower. The rain starts at simulation
-second 270 and ends at 336. Flow rises between 300 and 345, then recedes
+Each [shower](../src/shower-field.js) moves inland from the western sea.
+The cloud grows above a tilted [curtain of rain](../src/rain-curtain.js).
+Its faint margins can evaporate before reaching the sea, inspired by
+[Barbados observations of rain below cloud base](https://doi.org/10.1029/2025GL114885).
+The shear and taper are visual approximations. A seeded heading, speed
+and width determine when rain arrives at each site. Droplets, sea ripples,
+leaf film and ground storage follow that local timing. Direct light still
+passes through dry gaps while the creek responds to its reference gauge.
+
+Rain links enter one longer reference shower. Rain at the gauge starts at
+simulation second 270 and ends at 336. Flow rises between 300 and 345, then recedes
 after 405. Only repeatable verification and benchmarks loop this six-minute
 example of [delayed streamflow](https://www.usgs.gov/water-science-school/science/streamflow-and-water-cycle).
 A fresh visit begins with a draining creek even under clear skies.

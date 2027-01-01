@@ -25,7 +25,7 @@ function reservoir(rain, capacity, loss) {
   }
 }
 
-function front(offset, duration, intensity) {
+function front(offset, duration, intensity, angle = 1.78, speed = 10, width = 185) {
   // Keep the same reference landmarks for direct study links. Natural
   // fronts advance at different speeds, but water still drains in real
   // simulation seconds after the cloud has passed.
@@ -46,12 +46,13 @@ function front(offset, duration, intensity) {
     const lag = t - (253 + 47 * duration)
     return intensity * duration * smooth(0, 45, lag) * (1 - smooth(105, 180, lag))
   }
-  return { offset, rain, cloud, runoff, leaf: reservoir(rain, 5.5, .031), ground: reservoir(rain, 14, .0085) }
+  const dx = Math.cos(angle), dz = Math.sin(angle)
+  return { offset, duration, intensity, dx, dz, speed, width, rain, cloud, runoff, leaf: reservoir(rain, 5.5, .031), ground: reservoir(rain, 14, .0085) }
 }
 
 // Offline solvers, matched benchmarks and explicit verification retain
 // the reference hydrograph on their seekable six-minute clock.
-const reference = front(0, 1, 1)
+const reference = { ...front(0, 1, 1), preset: true }
 let active = reference, draining = false
 export function replayWeather() {
   active = reference
@@ -60,8 +61,31 @@ export function replayWeather() {
 function local(t) {
   return active === reference ? t - 360 * Math.floor((t - 180) / 360) : t - active.offset
 }
-export const showerAt = t => active ? active.rain(local(t)) : 0
-export const stormCloud = t => active ? active.cloud(local(t)) : 0
+// Each site sees the same finite pulse at its own arrival time. The
+// creek gauge remains at the origin. Delayed storage travels with the
+// footprint so a dry site never inherits the observer's leaf film.
+export function rainFront(t) {
+  if (!active) return null
+  const age = local(t)
+  if (age < 180 || age >= 540) return null
+  return active
+}
+export function frontTime(t) { return active ? local(t) : 0 }
+function sample(t, x, z, channel) {
+  if (!active) return 0
+  const { dx, dz, speed, width } = active
+  const across = (z * dx - x * dz) / width
+  if (Math.abs(across) >= 1) return 0
+  const age = local(t)
+  const phase = age - (x * dx + z * dz) / speed
+  return active[channel](phase) * (1 - smooth(.26, 1, Math.abs(across))) * life(age)
+}
+function life(age) {
+  return smooth(active.preset ? 187 : 253, active.preset ? 213 : 258, age) *
+    (1 - smooth(active.preset ? 450 : 491, active.preset ? 480 : 532, age))
+}
+export const showerAt = (t, x = 0, z = 0) => sample(t, x, z, 'rain')
+export const stormCloud = (t, x = 0, z = 0) => sample(t, x, z, 'cloud')
 export function runoffAt(t) {
   const fresh = active ? active.runoff(local(t)) : 0
   // The headwaters already hold water when a normal visit opens. Keep
@@ -69,13 +93,14 @@ export function runoffAt(t) {
   // fill only the spare capacity as the old supply recedes.
   return draining && t < 120 ? fresh + (1 - fresh) * reference.runoff(t + 360) : fresh
 }
-export const leafLoad = t => active ? active.leaf(local(t)) : 0
-export const groundLoad = t => active ? active.ground(local(t)) : 0
+export const leafLoad = (t, x = 0, z = 0) => sample(t, x, z, 'leaf')
+export const groundLoad = (t, x = 0, z = 0) => sample(t, x, z, 'ground')
 export const flowFraction = t => .16 + .84 * runoffAt(t)
 
 // Entry links select one instant in a passing storm. No saved override.
 export function rainStart(name, fallback) {
   switch (name) {
+    case 'approach': return 241
     case 'drizzle': return 275
     case 'medium': return 288
     case 'heavy': return 295
@@ -99,14 +124,17 @@ function develop({ at, random }, hour) {
   if (random() >= (dawn + dusk) * (.07 + .29 * supply)) return null
   const duration = .31 + .37 * random()
   const intensity = clamp(.16 + .66 * random() + .24 * (supply - .35))
-  return front(at - 253, duration, intensity)
+  // Onshore component through the open mouth of the cove, with seeded variation
+  // in heading, translation speed and the breadth of the rain core.
+  return front(at - 253, duration, intensity, 1.03 + .96 * random(),
+    7.5 + 4 * random(), 100 + 90 * random() + 55 * intensity)
 }
 
 // One visit owns the weather shared by the walker, water, sound and
 // rendering. Decide only when a new cloud arrives. Moving the sky slider
 // cannot restart a passing shower, or dry a puddle in a single frame.
 export function visitWeather(seed, start, rain) {
-  const preset = rainStart(rain, null) !== null || ['shower', 'rainforest', 'rainpool', 'leafdrip'].includes(start)
+  const preset = rainStart(rain, null) !== null || ['approach', 'shower', 'rainforest', 'rainpool', 'leafdrip'].includes(start)
   let opening = preset ? { ...reference } : null
   let slot, cloud, current, last
   return (t, hour, reset = false) => {

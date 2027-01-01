@@ -107,7 +107,7 @@ test('a clear visit retains the preceding creek recession, with no six-minute no
 })
 
 test('rain starts play through one shower, then return to local weather', () => {
-  for (const name of ['drizzle', 'medium', 'heavy', 'downpour', 'after', 'rainforest', 'rainpool', 'leafdrip', 'shower']) {
+  for (const name of ['approach', 'drizzle', 'medium', 'heavy', 'downpour', 'after', 'rainforest', 'rainpool', 'leafdrip', 'shower']) {
     const t = rainStart(name, 298)
     replayWeather()
     const reference = sample(t)

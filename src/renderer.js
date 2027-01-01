@@ -31,6 +31,7 @@ import { placements } from './coast.js'
 import { impressions } from './impressions.js'
 import { Swash } from './swash.js'
 import { scenery, terrain, geology } from './geometry.js'
+import { rainCurtain } from './rain-curtain.js'
 import { rainShower } from './rain-shower.js'
 import { leafDew } from './dew.js'
 import { BrushField } from './brush.js'
@@ -256,6 +257,7 @@ export function createView(
   const activeSeaProfile = handheld ? seaProfile : null
   const water = ocean(u, compact, world, projection, deposit, swash, renderer, dew, activeSeaProfile)
   water.rafts.prepare(colliders)
+  const curtain = rainCurtain(water.waterScene, water.surfaceMaterial.uniforms)
   const shower = rainShower(water.waterScene, water.surfaceMaterial.uniforms)
   grackle.habitat.impact = water.impact
   // Only the background copy leaves composite alpha clear. Water and
@@ -422,7 +424,8 @@ export function createView(
     camera.updateMatrixWorld()
     projection.eyeToWorld.value.multiplyMatrices(camera.matrixWorld, camera.projectionMatrixInverse)
     u.eyeDepth.value = swash.level(camera.position.x, camera.position.z, time) - camera.position.y
-    shower.step(time)
+    shower.step()
+    curtain.visible = u.rainCell.value.w > 0 && u.eyeDepth.value < -.028
     // Reflections reproject the last mirrored view between updates.
     const shoreStep = priorShore !== swash.last
     // Only stagger secondary passes on reduced presets. Full remains the
@@ -631,6 +634,7 @@ export function createView(
     layers.dispose()
     u.twilightMap.value.dispose()
     u.skyMap.value.dispose()
+    u.rainCurve.value.dispose()
     lighting.dispose()
     motion?.dispose()
     reconstruction?.dispose()
@@ -684,6 +688,7 @@ export function createView(
     water.reset()
     dew.reset()
     shower.reset()
+    curtain.visible = false
     boat.reset()
     contacts.reset()
     senses.reset()

@@ -438,8 +438,8 @@ export function soundScene(view, p, bus, seed) {
     }
     // Local stereo rain and sparser, heavier taps under a loaded crown.
     // Keep the stream of random footsteps and animal calls independent.
-    const rain = showerAt(t)
-    const retained = leafLoad(t)
+    const rain = showerAt(t, p.x, p.z)
+    const retained = leafLoad(t, p.x, p.z)
     if (rain || retained || raining) {
       const crown = crownClosure(water.surfaceMaterial?.uniforms?.ridgeCover?.value, p.x, p.y, p.z)
       const level = under ? 0 : rain ** .78 * (.40 - .15 * crown)

@@ -1234,6 +1234,7 @@ async function main() {
     ['falls', [...fallsView, 8.2, 0]],
     ['rockfoam', [12.7, 22.0, -Math.PI / 2, -.73, 8.2, 0]],
     ['ribbons', [...fallsView, 150, 0]],
+    ['approach', [-5.83, 2.27, -.21, .22, 241, 0]],
     ['shower', [...fallsView, 296, 0]],
     ['leafdrip', [-1.909, 19.2, 1.963, -.526, 298, 0]],
     ['rainforest', [-14, 14.65, -.05, -.86, 288, 0]],

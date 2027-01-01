@@ -34,7 +34,7 @@ test('broken cloud can light distant air with the observer in shade and the reve
   for (const seed of [0, 73, 2447]) {
     const { u, clock } = atmosphere(seed)
     const field = { body: u.cloudBody.value, edge: u.cloudEdge.value,
-      lift: u.cloudLift.value, deck: u.cloudDeck.value }
+      lift: u.cloudLift.value, deck: u.cloudDeck.value, stormCell: u.stormCell.value }
     for (const hour of [8.5, 12, 16.5]) for (const t of [6, 70, 150, 278, 300, 314, 340]) {
       u.t.value = t
       clock(hour)

@@ -1,3 +1,4 @@
+import { rainFieldGLSL } from './shower-field.js'
 import { cloudReceiver, cloudVertex } from './cloud-shadow.js'
 import { crownBlend, midstoryEnd } from './distant-forest.js'
 import { flashFieldGLSL } from './bioluminescence.js'
@@ -66,9 +67,16 @@ float threshold(){
 const cutout =
   '(defined(FOLIAGE) && !defined(GRASS) && !defined(STALK)) || defined(SWARD) || defined(PART_HAIR) || defined(PART_BROWS)'
 const needsUV = `!defined(SUN_PASS) || ${cutout} || defined(MUSA)`
+const weatherSurface = 'defined(GROUND) || defined(LIMESTONE) || defined(RUNOFF)'
 const vert =
   `#if !defined(FOLIAGE) && !defined(SUN_PASS)
 ${cloudVertex}
+#endif
+#if defined(FOLIAGE) || (!defined(SUN_PASS) && (${weatherSurface}))
+${rainFieldGLSL}
+#endif
+#if !defined(SUN_PASS) && (${weatherSurface})
+varying vec3 siteRain;
 #endif
 ` +
   probeVertex +
@@ -182,8 +190,11 @@ void main(){
  #ifndef SUN_PASS
   norm=normalize(mat3(modelMatrix)*n);
  #endif
+ #if !defined(SUN_PASS) && (${weatherSurface})
+  siteRain=siteWeather(pos.xz).xyz;
+ #endif
  #if defined(GROUND) && !defined(SUN_PASS)
-  coord=rainWater(uv);
+  coord=rainWater(uv,siteRain.z);
  #elif ${needsUV}
   coord=uv;
  #endif
@@ -290,7 +301,8 @@ void main(){
   #ifndef SUN_PASS
    caughtRain=vec2(0.);
   #endif
-  bool ambientRain=rainState.x+rainState.y>0.;
+  vec2 wet=siteWeather(restPoint.xz).xy;
+  bool ambientRain=wet.x+wet.y>0.;
   #if defined(FLEX) && (defined(BLADE) || defined(STALK) || defined(MUSA))
    // Only a resolved contact supersedes the ambient impact. Keep the
    // light background film continuous as a falling bead arrives or leaves.
@@ -306,7 +318,7 @@ void main(){
     #endif
     if(live){
      ambientRain=false;
-     float film=interceptedRain(restPoint).y;
+     float film=interceptedRain(restPoint,wet).y;
      float arm=0.;
      #if defined(BLADE) || defined(MUSA)
       #ifdef MUSA
@@ -329,7 +341,7 @@ void main(){
    }
   #endif
   if(ambientRain){
-   vec2 hit=interceptedRain(restPoint);
+   vec2 hit=interceptedRain(restPoint,wet);
    // Unhinged leaves and shared clusters use a spatial phase along the
    // blade. A numbered hinge instead moves as one, even after compaction.
    float key=0.,phase=0.;
@@ -449,6 +461,9 @@ uniform vec3 clearSun;
 varying float cloudBeam;
 varying float seaLine;
 #endif
+#if ${weatherSurface}
+varying vec3 siteRain;
+#endif
 #if defined(FOLIAGE) || defined(WOOD) || defined(BARK) || defined(MOSS) || defined(ROOTS) || defined(GROUND)
 varying float leafMoisture;
 #endif
@@ -567,7 +582,7 @@ ${groundShader}
          .57*pos.y+.067*pos.z+.04*pos.x)+.093*detail).r;
   float pit=1.-smoothstep(.16,.44,grain);
   float crown=smoothstep(.34,.94,n.y);
-  vec3 rain=stoneRain(roomLight.r,geometric.y);
+  vec3 rain=stoneRain(roomLight.r,geometric.y,siteRain);
   float oxide=smoothstep(.50,.72,bed+.24*(detail-.5))*(1.-.83*crown);
   #ifdef TUFA
    // LOCAL_COLOR carries surveyed runoff, recess depth and a stable block seed.
@@ -873,9 +888,9 @@ ${groundShader}
    float rainFilm=caughtRain.x*(.18+.82*upward)*(.60+.4*habit.w);
    dew=max(dew,caughtRain.x*(.24+.76*upward));
    #if defined(FLEX) && (defined(BLADE) || defined(STALK) || defined(MUSA))
-    if(rainState.x+rainState.y+rainSlots.w>0.)
+    if(caughtRain.x+rainSlots.w>0.)
    #else
-    if(rainState.x+rainState.y>0.)
+    if(caughtRain.x>0.)
    #endif
     n=normalize(n+n.y*surfaceSlope(n,caughtRain.y));
    float waterBead=0.;
@@ -1100,7 +1115,7 @@ ${groundShader}
    float moving=retreat*recent*(.53+.47*smoothstep(.0,.078,high-level));
    // The scan's first channel ranks hollows by depth below their spill
    // points. As rain accumulates a level film spreads onto their margins.
-   vec3 rain=stoneRain(roomLight.r,geometric.y);
+   vec3 rain=stoneRain(roomLight.r,geometric.y,siteRain);
    float pool=retreat*smoothstep(.65,.96,geometric.y)*smoothstep(.07,.56,rain.z)
              *smoothstep(.065,.34,route.r-.46*(1.-rain.z));
    moving=max(moving,retreat*rain.y);
@@ -1210,7 +1225,7 @@ ${groundShader}
    if(pool>.001){
      vec2 rings=vec2(0.);
      float nearPool=1.-smoothstep(3.,5.,length(cameraPosition-pos));
-     if(nearPool>0. && rainState.x>0.)rings=nearPool*rainRipples(pos.xz,rainState.x);
+     if(nearPool>0. && siteRain.x>0.)rings=nearPool*rainRipples(pos.xz,siteRain.x);
      n=normalize(mix(n,vec3(rings.x,1.,rings.y),pool));
      rough=mix(rough,.114,pool);
    }
