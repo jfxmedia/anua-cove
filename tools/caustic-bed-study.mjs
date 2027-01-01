@@ -1,8 +1,9 @@
 // Controlled numeric refraction study, not a runtime shader or device benchmark.
-// Run: node tools/caustic-bed-study.mjs [--grid] [--alternate] [--motion]
+// Run: node tools/caustic-bed-study.mjs [--grid] [--alternate] [--motion] [--evening | --noon]
 // --grid snaps probes to the 768 px Balanced projector lattice (12 vertices/m).
 // --alternate changes the wave times and solar angles without tuning the gates.
 // --motion follows a fixed set of vertices for 45 samples at 30 Hz.
+// --evening or --noon: denser 12×10 motion study at fixed low/high sun.
 // Mayer, Assarsson & Sintorn, JCGT 15(1), 2026
 // https://jcgt.org/published/0015/01/03/paper-lowres.pdf
 // The paper repeats intersections with a local tangent plane. Here the
@@ -149,6 +150,33 @@ function firstHit(gap, step, max) {
   return NaN
 }
 const limits = { relative: 0.25, absResidual: 0.018 }
+// Replace four axis-aligned slope lookups with two probes along the
+// refracted ray. Keep the original reach bound and fall back at home,
+// on the freshwater chart, near the lip, or close to chart saturation.
+// This is a geometry test, not a complete shader: crossing a chart edge,
+// spatial seams and flux discontinuities still need explicit tests.
+function alongRay({ x, z, bed, codec, d, r, base, home }) {
+  if (home || codec !== 0 || z >= 14 || channelWeight(x, z) !== 0 || d <= 0.28 || bed <= -5.5)
+    return { directional: base, accelerated: base, along: false }
+  const flat = d / Math.max(0.36, -r[1])
+  function next(t) {
+    const sample = chartBed(x + t * r[0], z + t * r[2])
+    if (sample.codec !== codec) return NaN
+    return d / Math.max(0.36, -r[1] + (sample.bed - bed) / t)
+  }
+  const first = next(flat)
+  const directional = Number.isFinite(first) ? next(first) : NaN
+  if (!Number.isFinite(directional)) return { directional: base, accelerated: base, along: false }
+  // Bounded Aitken acceleration of the two secant updates. Limit the
+  // extrapolation ratio; a near-parallel segment must never escape its tile.
+  const a = first - flat,
+    b = directional - first
+  const ratio = Math.abs(a) > 0.0001 ? Math.max(-0.7, Math.min(0.45, b / a)) : 0
+  const accelerated = Math.max(0, Math.min(d / 0.36, flat + a / (1 - ratio)))
+  assert([directional, accelerated].every((t) => Number.isFinite(t) && t >= 0 && t <= d / 0.36 + 1e-9))
+  return { directional, accelerated, along: true }
+}
+
 function candidates({ x, z, y, bed, codec, d, r, base, denom, home, tx, tz }) {
   // The shader cannot resample analytic land() at the corrected point.
   // Even when the initial home mesh has the exact surveyed bed, only
@@ -233,6 +261,7 @@ function candidates({ x, z, y, bed, codec, d, r, base, denom, home, tx, tz }) {
   if (coastal !== base) assert(!home && coastal >= 0 && coastal <= d / 0.36)
   return {
     base,
+    ...alongRay({ x, z, bed, codec, d, r, base, home }),
     naive,
     step,
     checked,
@@ -251,8 +280,24 @@ function candidates({ x, z, y, bed, codec, d, r, base, denom, home, tx, tz }) {
 }
 const pct = (n, d) => +((100 * n) / (d || 1)).toFixed(1)
 const mm = (n) => +(n * 1000).toFixed(2)
-const models = ['base', 'naive', 'step', 'checked', 'gated', 'coastal', 'shallow', 'weighted', 'single']
-const motion = process.argv.includes('--motion')
+const models = [
+  'base',
+  'naive',
+  'step',
+  'checked',
+  'gated',
+  'coastal',
+  'shallow',
+  'weighted',
+  'single',
+  'directional',
+  'accelerated',
+]
+const evening = process.argv.includes('--evening'),
+  noon = process.argv.includes('--noon')
+assert(!(evening && noon), 'Pick one sun angle at a time')
+const dense = evening || noon
+const motion = dense || process.argv.includes('--motion')
 const suns = process.argv.includes('--alternate')
   ? [
       [1.2, 7.5],
@@ -317,14 +362,14 @@ for (const region of regions) {
     unstable = 0,
     chartUnstable = 0,
     landMissHalf = 0
-  const n = motion ? 9 : 30,
-    m = motion ? 7 : 24
+  const n = dense ? 12 : motion ? 9 : 30,
+    m = dense ? 10 : motion ? 7 : 24
   swash.reset()
-  const sequence = motion
-    ? Array.from({ length: 45 }, (_, i) => [suns[0][0] + i / 30, suns[0][1]])
-    : suns
+  const [startTime, hourOfDay] = evening ? [6.5, 16.75] : noon ? [3.5, 11.5] : suns[0]
+  const sequence = motion ? Array.from({ length: 45 }, (_, i) => [startTime + i / 30, hourOfDay]) : suns
   const previous = new Map(),
-    jumps = { base: [], weighted: [], single: [] }
+    jumps = { base: [], weighted: [], single: [], directional: [], accelerated: [] },
+    newJumps = {}
   for (const [frame, [time, hour]] of sequence.entries()) {
     const sun = solar(hour)
     const cz = region.z + region.h * 0.5,
@@ -405,7 +450,15 @@ for (const region of regions) {
           const current = { frame }
           for (const k of Object.keys(jumps)) {
             const [ex, ez] = (current[k] = error(k))
-            if (prior?.frame === frame - 1) jumps[k].push(Math.hypot(ex - prior[k][0], ez - prior[k][1]))
+            if (prior?.frame === frame - 1) {
+              const change = Math.hypot(ex - prior[k][0], ez - prior[k][1])
+              jumps[k].push(change)
+              const baseDelta = Math.hypot(
+                current.base[0] - prior.base[0],
+                current.base[1] - prior.base[1],
+              )
+              if (change > 0.05 && baseDelta <= 0.05) newJumps[k] = (newJumps[k] ?? 0) + 1
+            }
           }
           previous.set(key, current)
         }
@@ -427,6 +480,7 @@ for (const region of regions) {
                 count: list.length,
                 p95: mm(list[Math.floor(0.95 * (list.length - 1))] ?? 0),
                 max: mm(list.at(-1) ?? 0),
+                newOver50: newJumps[k] ?? 0,
                 over50: list.filter((x) => x > 0.05).length,
               },
             ]
@@ -445,6 +499,10 @@ for (const region of regions) {
   })
 }
 report('combined', all, {})
+const selected = all.filter((q) => q.along)
+report('directional candidates', selected, {
+  movedWetSamples: all.filter((q) => q.region.endsWith('/moved')).length,
+})
 report(
   'steep slope L1 >1.2',
   all.filter((q) => q.steep),
