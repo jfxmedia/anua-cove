@@ -1,4 +1,4 @@
-import { surveyWorker } from './survey-worker.js'
+import { surveyScratchBytes, surveyWorker } from './survey-worker.js'
 import { poolWorker } from './pool-worker.js'
 import { bindIntegration, modelKeys } from './shallow-water.js'
 import { coastWorker } from './shore-worker.js'
@@ -124,7 +124,7 @@ export function shoreKernel(s) {
     }
     return batch
   })
-  let api, base, parcelOffset, pathOffset
+  let api, base, parcelOffset, pathOffset, surveyOffset
   try {
     module ??= new WebAssembly.Module(Uint8Array.from(atob(binary), (x) => x.charCodeAt(0)))
     api = new WebAssembly.Instance(module).exports
@@ -141,6 +141,10 @@ export function shoreKernel(s) {
     // it valid through later parcel work and a moving-window update.
     pathOffset = end
     end += 8 * s.sand.model.n
+    // Do not grow live Wasm memory when a worker starts: that would
+    // detach the texture and solver views shared with the renderer.
+    surveyOffset = end
+    if (s.pages === 2) end += surveyScratchBytes
     api.memory.grow(Math.max(0, Math.ceil((end - api.memory.buffer.byteLength) / 65536)))
   } catch {
     return null
@@ -308,6 +312,7 @@ export function shoreKernel(s) {
       bands.train,
       waveFrameLength,
       connections,
+      s.pages === 2 ? { api, surveyOffset } : null,
     )
     if (!worker) return
     const phase = new Float64Array(waveFrameLength)

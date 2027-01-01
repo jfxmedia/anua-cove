@@ -1,5 +1,9 @@
 import { transferWorker } from './shore-worker.js'
 
+const blockBytes = 32 * 1024, maxSpans = 16 * 1024
+// One reusable byte block plus two u32 words per local destination.
+export const surveyScratchBytes = blockBytes + 8 * maxSpans
+
 // Self-contained blob entry. The worker owns a private, one-page copy of
 // the solver. Consecutive jobs retain history there. Resynchronise after
 // a seek, a missed reply, a local update or a visit to the outer shoreline.
@@ -91,7 +95,7 @@ export function surveyThread() {
 // Build contiguous copy ranges once. Never overwrite gaps between solver
 // cells (offshore foam), or the second survey page. The only shared object
 // crossing the thread boundary each tick is a recycled transfer buffer.
-export function surveyWorker(s, module, site, coeff, stride, train, phaseSize, connections) {
+export function surveyWorker(s, module, site, coeff, stride, train, phaseSize, connections, scratch) {
   const size = s.pageSize
   const count = s.sectors.firstOuter
   const { contact } = s
@@ -165,19 +169,31 @@ export function surveyWorker(s, module, site, coeff, stride, train, phaseSize, c
     init.boundary.buffer, init.active.buffer, sites.buffer, init.coefficients.buffer, init.train.buffer,
   ])
   if (!transport) return
-  // Transfer detaches all packet views. Cache the thousands of small
-  // views on one reusable block and scatter while the bytes are hot.
-  const stage = new Uint8Array(runs.reduce((max, run) => Math.max(max, run.view.length), 32768))
+  // Transfer detaches all packet views. Stage one block at a time and
+  // scatter its consecutive spans in one Wasm call. Keep the typed-view
+  // path for unusual surveys and arrays outside this instance's memory.
+  const capacity = runs.reduce((max, run) => Math.max(max, run.view.length), blockBytes)
+  const native = scratch && capacity <= blockBytes && runs.length <= maxSpans &&
+    s.foam.buffer === scratch.api.memory.buffer && s.foam.buffer.byteLength < 0x80000000 &&
+    runs.every(run => run.view.buffer === s.foam.buffer)
+  const stage = native ? new Uint8Array(s.foam.buffer, scratch.surveyOffset, capacity) : new Uint8Array(capacity)
+  const plan = native ? new Uint32Array(stage.buffer, stage.byteOffset + capacity, 2 * runs.length) : null
+  let cursor = 0
   const blocks = []
   for (const run of runs) {
     let block = blocks.at(-1)
     const end = run.at + run.view.length
     if (!block || end - block.start > stage.length) {
-      block = { start: run.at, runs: [] }
+      block = { start: run.at, runs: [], address: native ? plan.byteOffset + cursor * 4 : 0 }
       blocks.push(block)
     }
     block.end = end
-    run.part = stage.subarray(run.at - block.start, end - block.start)
+    if (native) {
+      // Only the next-foam base can change between replies. Addresses
+      // and sizes come from the local views, never from the worker.
+      plan[cursor++] = run.id === 8 ? 0x80000000 + run.offset : run.view.byteOffset
+      plan[cursor++] = run.view.length
+    } else run.part = stage.subarray(run.at - block.start, end - block.start)
     block.runs.push(run)
   }
   // Both foam buffers swap at commit. Reuse the return slots for the
@@ -235,6 +251,10 @@ export function surveyWorker(s, module, site, coeff, stride, train, phaseSize, c
           continue
         }
         stage.set(bytes)
+        if (native) {
+          scratch.api.unpackSurvey(stage.byteOffset, block.address, block.runs.length, next.byteOffset)
+          continue
+        }
         for (const { id, part, view, offset } of block.runs) {
           if (id === 8) next.set(part, offset)
           else view.set(part)

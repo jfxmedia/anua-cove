@@ -35,6 +35,62 @@ shore.installPool(false, !process.env.REFERENCE)
 const particles = process.env.PARTICLE_SIM !== '0'
 if (!particles) shore.setParticles(false)
 console.log('wasm', !!shore.kernel)
+if (process.env.SURVEY_COPY === '1') {
+  // Isolate commit cost. This consumes a synthetic reply over the real
+  // island scatter layout and never advances the solver on those bytes.
+  const { surveyWorker } = await import('../src/survey-worker.js')
+  const { default: assert } = await import('node:assert/strict')
+  let init
+  globalThis.Worker = class {
+    postMessage(data) { init = data }
+    terminate() {}
+  }
+  assert(island && shore.kernel, 'Requires the island and Wasm')
+  shore.enableWorker('pipeline')
+  const { module, sites, coefficients, count, train, phaseSize, boundary, offset, spans } = init
+  const reference = surveyWorker(shore, module, sites, coefficients, coefficients.length / count,
+    train, phaseSize, [{ indices: boundary }])
+  delete globalThis.Worker
+  const packet = new Uint32Array(offset / 4 + Math.max(48, boundary.length * 10))
+  for (let i = 0; i < packet.length; i++) packet[i] = Math.imul(i + 1, 0x9e3779b1)
+  const fields = [shore.film, shore.wet, shore.velocityX, shore.velocityZ, shore.previousHeight,
+    shore.runup, shore.drain, shore.surge, shore.foam, shore.nextFoam, shore.data, shore.currentFrames,
+    shore.contact.signal, shore.contact.dose, shore.contact.bytes, shore.contact.changed]
+    .map(a => Buffer.from(a.buffer, a.byteOffset, a.byteLength))
+  for (let i = 0; i < 2; i++) {
+    for (const f of fields) f.fill(0x69)
+    reference.apply(packet)
+    const expected = fields.map(f => Buffer.from(f))
+    for (const f of fields) f.fill(0x69)
+    shore.parallel.apply(packet)
+    fields.forEach((f, k) => assert(f.equals(expected[k]), 'Mismatch in field ' + k))
+    ;[shore.foam, shore.nextFoam] = [shore.nextFoam, shore.foam]
+    packet.reverse()
+  }
+  const paths = [reference.apply, shore.parallel.apply]
+  const times = [[], []], ratios = []
+  const ordered = a => a.slice().sort((a, b) => a - b)
+  const middle = a => (ordered(a)[11] + ordered(a)[12]) / 2
+  for (let i = -4; i < 24; i++) {
+    const pair = []
+    for (const j of i % 2 ? [1, 0] : [0, 1]) {
+      const apply = paths[j], start = performance.now()
+      for (let k = 0; k < 60; k++) apply(packet)
+      pair[j] = (performance.now() - start) / 60
+    }
+    if (i >= 0) {
+      times[0].push(pair[0])
+      times[1].push(pair[1])
+      ratios.push(pair[1] / pair[0] - 1)
+    }
+  }
+  console.log({ cells: count, spans: spans.length, bytes: packet.byteLength, medianMs: times.map(middle),
+    batchP95Ms: times.map(a => ordered(a)[22]), medianPercent: 100 * middle(ratios),
+    fasterPairs: ratios.filter(r => r < 0).length, pairs: ratios.length })
+  reference.stop()
+  shore.parallel.stop()
+  process.exit(0)
+}
 const pipeline = process.env.SHORE_WORKER === '3'
 const deferred = pipeline || process.env.SHORE_WORKER === '2'
 const parallel = deferred || process.env.SHORE_WORKER === '1'

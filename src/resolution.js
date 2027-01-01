@@ -172,11 +172,13 @@ export function autoResolution() {
   let elapsed, count, late, fastWindows, strainedWindows, warmup
   let cappedWindows, recoveryDelay
   let trial, blocked, blockedPace, blockedEffects, blockedEffectsPace
+  let priorLowGpu
   const gpu = []
   function pause() {
     elapsed = count = late = fastWindows = strainedWindows = cappedWindows = 0
     warmup = 600
     gpu.length = 0
+    priorLowGpu = null
   }
   function reset(preset = null, scene = true, target = 1000 / 30, temporal = false) {
     quality = ceiling = levels.indexOf(preset)
@@ -216,9 +218,27 @@ export function autoResolution() {
     const index = steps.indexOf(percent)
     const times = gpu.filter((s) => s.totalMs > 0 && Number.isFinite(s.totalMs))
     gpu.length = 0
-    // A single timestamp might cover an atypical mirror refresh. Use the
-    // median of at least three completed samples or fall back to cadence.
-    const median = times.length >= 3 ? times.sort((a, b) => a.totalMs - b.totalMs)[times.length >> 1] : null
+    // A single timestamp might cover an atypical mirror refresh. Require a
+    // median of at least three completed samples. In temporal Automatic,
+    // one adjacent incomplete window can retain reliable low-GPU evidence
+    // at the same pixel/effect budget. Otherwise alternating ready/late
+    // queries reset both recovery counters, or trigger CPU-bound cuts.
+    // Never carry an overload, reuse a borrowed estimate again, or bridge
+    // a pause/resize or sharp cadence change. Any sparse contrary GPU
+    // sample restores the usual cadence fallback immediately.
+    const measured = times.length >= 3 ? times.sort((a, b) => a.totalMs - b.totalMs)[times.length >> 1] : null
+    const low = budget * .75
+    let median = measured
+    if (!median && steps === temporalSteps && priorLowGpu && priorLowGpu.percent === percent &&
+        priorLowGpu.quality === quality && mean <= priorLowGpu.mean * 1.2 &&
+        times.every(s => s.totalMs < low)) {
+      // Use the more expensive estimate even when a sparse query exists.
+      median = times.reduce((a, b) => a.totalMs >= b.totalMs ? a : b, priorLowGpu)
+    }
+    priorLowGpu = steps === temporalSteps && measured?.totalMs < low
+      ? { totalMs: measured.totalMs, values: { reconstruction: measured.values?.reconstruction }, percent, quality, mean }
+      : null
+    const borrowed = !measured && median !== null
     const gpuMs = median?.totalMs ?? null
     // Recovery probes used to scale even display-sized work by the scene
     // pixel ratio. Keep the measured reconstruction dispatch in the budget
@@ -230,7 +250,9 @@ export function autoResolution() {
       gpuMs === null
         ? mean < budget * 0.78
         : mean <= budget * 1.05 && projected(steps[index - 1] ?? percent) < budget * 0.75
-    fastWindows = room && late < count / 10 ? fastWindows + 1 : 0
+    // An incomplete but consistent window can preserve a recovery streak,
+    // not count as another measured headroom window or trigger a raise.
+    fastWindows = room && late < count / 10 ? fastWindows + Number(!borrowed) : 0
     // Chrome may cap presentation at 60 Hz without exposing GPU timestamps.
     // Probe a higher temporal scale after sustained on-time frames, backing
     // off for another twelve windows after any reduction to avoid oscillation.
@@ -309,7 +331,7 @@ export function autoResolution() {
         recoveryDelay = 12
         trial = { kind: 'scene', percent, quality, mean, misses: 0 }
       }
-    } else if (fastWindows >= 4 || cappedWindows >= 8) {
+    } else if ((fastWindows >= 4 && !borrowed) || cappedWindows >= 8) {
       if (!effectsOnly && index > 0) {
         // Bypass the intermediate allocation if Balanced already fits.
         const skip = steps === temporalSteps && percent === 50 &&

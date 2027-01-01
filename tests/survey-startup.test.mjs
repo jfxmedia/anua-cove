@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { surveyWorker } from '../src/survey-worker.js'
+import { binary } from '../src/shore-binary.js'
+import { surveyScratchBytes, surveyWorker } from '../src/survey-worker.js'
 
 // The first rendered frame can bind a roaming window before workers start.
 // Observe the actual initialization packet sent to the persistent worker.
@@ -86,3 +87,64 @@ test('survey worker starts with fixed boundary weights only', () => {
   }
 })
 
+
+test('native reply scatter matches JS across block seams, both foam sides and unsurveyed gaps', t => {
+  const module = new WebAssembly.Module(Buffer.from(binary, 'base64'))
+  const wasm = new WebAssembly.Instance(module).exports
+  const surveyOffset = wasm.__heap_base.value
+  const size = 16384, n = 2 * size
+  let end = surveyOffset + surveyScratchBytes, calls = 0, packetSize
+  wasm.memory.grow(72)
+  const { buffer } = wasm.memory
+  const take = (Type, length) => {
+    const view = new Type(buffer, end, length)
+    end += view.byteLength
+    return view
+  }
+  const contact = {
+    signal: take(Uint8Array, 4*n), active: take(Uint8Array, n),
+    dose: take(Float32Array, 12*n), bytes: take(Uint8Array, 12*n), changed: take(Int32Array, 96),
+  }
+  const cells = []
+  for (let i = 1; i < size - 16; i += 131) {
+    for (let j = 0; j < 16; j++) cells.push({ i: i + j })
+    contact.active[i] = 1
+  }
+  const s = {
+    w: 128, h: 256, pages: 2, pageSize: size, cells, sectors: { firstOuter: cells.length },
+    contact, advected: new Uint8Array(n).fill(1), data: take(Uint8Array, 8*n), current: take(Uint8Array, 4*n),
+  }
+  s.front = s.data.subarray(4*n)
+  for (const key of ['film','wet','velocityX','velocityZ','previousHeight','runup','drain','surge','foam','nextFoam'])
+    s[key] = take(Float32Array, n)
+  const previous = globalThis.Worker
+  t.after(() => {
+    if (previous === undefined) delete globalThis.Worker
+    else globalThis.Worker = previous
+  })
+  globalThis.Worker = class {
+    postMessage(init) { packetSize = init.offset / 4 + 48 }
+    terminate() {}
+  }
+  const api = {
+    memory: wasm.memory,
+    unpackSurvey(...args) { calls++; wasm.unpackSurvey(...args) },
+  }
+  const create = scratch => surveyWorker(s, module, new Float64Array(9*cells.length),
+    new Float32Array(cells.length), 1, new Uint8Array(4), 4, [], scratch)
+  const ref = create(), fast = create({ api, surveyOffset })
+  t.after(() => { ref.stop(); fast.stop() })
+  const fields = new Uint8Array(buffer, surveyOffset + surveyScratchBytes, end - surveyOffset - surveyScratchBytes)
+  const packet = Uint32Array.from({ length: packetSize }, (_, i) => Math.imul(i+1, 0x9e3779b1))
+  for (let i = 0; i < 2; i++) {
+    fields.fill(0x69)
+    ref.apply(packet)
+    const expected = fields.slice()
+    fields.fill(0x69)
+    fast.apply(packet)
+    assert(Buffer.from(fields).equals(Buffer.from(expected)), 'entire field memory including gaps')
+    ;[s.foam, s.nextFoam] = [s.nextFoam, s.foam]
+    packet.reverse()
+  }
+  assert(calls > 2, 'multiple native calls across blocks')
+})

@@ -25,6 +25,7 @@ try {
       '-fno-rtti',
       '-Wl,--no-entry',
       '-Wl,--export=swash',
+      '-Wl,--export=unpackSurvey',
       '-Wl,--export=integrate',
       '-Wl,--export=transport',
       '-Wl,--export=shapePaths',
