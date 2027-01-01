@@ -4,11 +4,15 @@ import * as T from 'three'
 import { radianceGLSL } from './radiance.js'
 import { smooth } from './coast.js'
 import { fixedBias, movingBias } from './shadows.js'
+import { cloudNoise } from './cloud-noise.js'
+import { cloudField, cloudsGLSL, cloudTransmission } from './clouds.js'
+import { showerAt } from './rain-cycle.js'
 import { forestWeather } from './forest-weather.js'
 import { wrapHour, isNight } from './day.js'
 import { data, shape } from './twilight-data.js'
 export const uniform = (value) => ({ value })
-export function atmosphere(sky) {
+export function atmosphere(seed) {
+  const clouds = cloudField(seed)
   const twilightMap = new T.Data3DTexture(
     Uint8Array.from(atob(data), (c) => c.charCodeAt(0)),
     ...shape,
@@ -24,7 +28,9 @@ export function atmosphere(sky) {
     direct: uniform(new T.Color()),
     ambient: uniform(new T.Color()),
     horizon: uniform(new T.Color()),
-    skyMap: uniform(sky),
+    skyMap: uniform(cloudNoise()),
+    cloudBody: uniform(clouds.body),
+    cloudEdge: uniform(clouds.edge),
     air: uniform(0),
     humidity: uniform(0),
     forestWeather: uniform(new T.Vector4()),
@@ -49,7 +55,7 @@ export function atmosphere(sky) {
     grit: uniform(null),
   }
   const twilight = new T.Color()
-  function clock(hour) {
+  function clock(hour, observer) {
     const time = wrapHour(hour)
     const a = ((time - 6) * Math.PI) / 12
     const night = isNight(time)
@@ -80,7 +86,13 @@ export function atmosphere(sky) {
     const heat = 1 - smooth(0.02, 0.65, Math.max(0, Math.sin(a)))
     u.warm.value = heat * (1 - dark)
     u.humidity.value = forestWeather(time, u.t.value, u.forestWeather.value, u.mistTravel.value)
-    const cloud = u.forestWeather.value.w
+    // The cloud footprint extends beyond individual bursts of rain.
+    // Smooth across the short lull without keeping a per-frame history.
+    const t = u.t.value
+    const storm = (showerAt(t - 9) + showerAt(t) + showerAt(t + 9)) / 3
+    clouds.update(t, u.mistTravel.value, u.forestWeather.value.w, storm, observer)
+    const transmission = cloudTransmission(clouds, u.sun.value)
+    const bank = clouds.edge.w
     const path = 1 / (y + 0.025) - 1
     if (night) {
       u.direct.value.setRGB(0.076, 0.097, 0.129).multiplyScalar(moon * (0.53 + 0.47 * y))
@@ -90,7 +102,7 @@ export function atmosphere(sky) {
         .multiplyScalar(2.74 * Math.exp(-0.082 * path) * smooth(0, 0.025, y))
     }
     // A passing bank softens the direct source and broadens the diffuse fill.
-    u.direct.value.multiplyScalar(1 - .32 * cloud * cloud)
+    u.direct.value.multiplyScalar(transmission)
     const solar = Math.max(0, Math.sin(a))
     const horizonDay = 0.29 + 0.71 * smooth(0, 0.153, signed)
     const skyTint = smooth(-0.18, 0, signed)
@@ -100,12 +112,14 @@ export function atmosphere(sky) {
         (0.32 + 0.68 * smooth(0.01, 0.54, solar)) * (0.57 + 0.43 * smooth(0, 0.13, signed)),
       )
       .lerp(twilight.setRGB(0.016, 0.026, 0.046).multiplyScalar(0.69 + 0.31 * moon), dark)
-    u.ambient.value.multiplyScalar(1 + .08 * cloud * (1 - dark))
+    const haze = (1 - transmission) * (1 - dark)
+    u.ambient.value.multiplyScalar((1 + .23 * haze) * (1 - .32 * bank))
     u.horizon.value
       .setRGB(0.58 + 0.47 * heat, 0.86 - 0.15 * heat, 1.15 - 0.76 * heat)
       .multiplyScalar(horizonDay)
       .lerp(twilight.setRGB(0.122, 0.171, 0.26), 1 - smooth(-0.066, 0.086, signed))
       .lerp(twilight.setRGB(0.023, 0.042, 0.074), dark)
+    u.horizon.value.lerp(twilight.copy(u.ambient.value).multiplyScalar(1.52), .78 * bank + .12 * haze)
     u.air.value =
       (0.36 + 0.64 * smooth(0, 0.49, solar)) * (0.59 + 0.41 * smooth(0, 0.13, signed)) * skyTint +
       0.027 * (1 - skyTint)
@@ -130,7 +144,8 @@ uniform float darkness;
  uniform vec3 skyGrid;
 #endif
 uniform highp sampler2DShadow shadowTex,movingTex;
-uniform sampler2D skyMap,grit;
+uniform highp sampler3D skyMap;
+uniform sampler2D grit;
 uniform highp sampler2DArray shoreMap;
 uniform bool reflected,reducedEffects;
 float sat(float k){return clamp(k,0.,1.);}
@@ -156,18 +171,12 @@ float starField(vec3 v){
 }
 #endif
 #ifndef FOLIAGE
+${cloudsGLSL}
 // The sea integrates the solar disc on its shadowed facets. Keep the
 // surrounding sky and aureole in the reflection.
 vec3 skyColor(vec3 v,float sunDisc){
  float y=max(0.,v.y);
- float alt=asin(min(y,1.));
- float u=atan(v.x,v.z)-atan(solar.x,solar.z);
- float rad=max(0.,asin(solar.y));
- float h=clamp(1.-alt*.63662+.24*(rad-.836)*sin(2.*alt),0.,.999);
- vec3 code=textureLod(skyMap,vec2(.595+u*.159155,h),.46).rgb;
- vec3 cloud=(exp2(code*5.)-1.)/3.875;
- // Keep cloud cover consistent between the sky and reflected highlights.
- cloud=mix(cloud,vec3(.62,.66,.71),.30*forestWeather.w*forestWeather.w);
+ vec4 layer=cloudRay(v);
  float d=clamp(dot(solar,v),-1.,1.);
  float facing=max(0.,d);
  float low=exp(-y*3.85);
@@ -179,15 +188,16 @@ vec3 skyColor(vec3 v,float sunDisc){
  #endif
    solar.y>.078){
  float amber=warm*low;
- vec3 skylight=mix(vec3(1.51,1.65,1.76),vec3(2.39,1.25,.80),amber);
- vec3 c=cloud*skylight*air;
- c*=mix(vec3(.61,.88,1.09),vec3(1.),smoothstep(.45,1.42,cloud.g)+.15*amber);
+ // Clear-air gradient in linear radiance, from marine haze to deep blue.
+ vec3 c=mix(vec3(.095,.225,.545),vec3(.35,.59,.92),exp(-3.15*y))*air;
+ c=mix(c,vec3(.82,.37,.16)*air,amber*.76);
  vec3 glow=direct*(.088*pow(facing,8.)+.42*pow(facing,90.)+
                     1.26*pow(facing,890.)+3.1*pow(facing,9400.));
  glow+=vec3(1.3,.36,.079)*amber*(.27+2.1*pow(facing,9.));
  vec3 rim=horizon*(.60+.23*facing);
  c=mix(rim,c,smoothstep(-.023,.155,y));
- day=c+glow+direct*(24.*disk);
+ // The beam already includes the integrated optical depth toward the disc.
+ day=layer.rgb+layer.a*(c+glow)+direct*(24.*disk);
  if(
  #ifdef SEA_DAYLIGHT
    daylightSea ||
@@ -195,13 +205,10 @@ vec3 skyColor(vec3 v,float sunDisc){
    solar.y>.27564)return day;
  }
 
- // Curved Earth casts a rising shadow through the atmosphere. Tabulate
- // the single-scatter term and retain cloud structure in the diffuse sky.
- float cover=smoothstep(.26,.85,cloud.g);
- float lowCloud=cover*smoothstep(.0,.15,y);
- vec3 cloudLight=clamp(cloud,vec3(0.),vec3(1.25));
+ // Twilight scatter, moon and stars sit behind the same moving layer.
  vec3 sky=vec3(0.);
  if(solar.y>-.21){
+ float u=atan(v.x,v.z)-atan(solar.x,solar.z);
  vec3 grad=vec3(sqrt(max(0.,.5-.5*cos(u))),sqrt(y),twilightSlice);
  vec3 coordinate=(grad*(skyGrid-1.)+.5)/skyGrid;
  vec3 scatter=readLight(textureLod(twilightMap,coordinate,0.).rgb);
@@ -209,30 +216,29 @@ vec3 skyColor(vec3 v,float sunDisc){
  float west=pow(facing,3.);
  vec3 fill=mix(vec3(.09,.174,.33),vec3(.024,.042,.086),smoothstep(.03,.76,y));
  fill+=vec3(.49,.111,.061)*belt*(.13+west*.87);
- vec3 dusk=scatter*(1.24-.72*lowCloud)+fill*(1.-darkness);
- dusk+=(1.-darkness)*cloudLight*vec3(.124,.1,.14);
- dusk+=vec3(1.,.39,.102)*west*low*(.52*lowCloud+.158)*(1.-darkness);
- if(solar.y>0.)dusk+=direct*(.23*pow(facing,110.)+1.8*pow(facing,1500.)+24.*disk);
- sky=mix(dusk,day,smoothstep(.078,.27564,solar.y))*smoothstep(-.21,-.18,solar.y);
+ vec3 dusk=scatter*1.24+fill*(1.-darkness);
+ dusk+=vec3(1.,.39,.102)*west*low*.158*(1.-darkness);
+ if(solar.y>0.)dusk+=direct*(.23*pow(facing,110.)+1.8*pow(facing,1500.));
+ sky=dusk*smoothstep(-.21,-.18,solar.y);
  }
  if(solar.y<.018){
    // The moon uses the same direction as the specular light on the sea.
    float r=length(v+solar);
-   float clearSky=1.-.84*lowCloud;
    float rise=smoothstep(.0,.062,-solar.y);
    float moon=1.-smoothstep(.0037,.00525,r);
    float halo=.17*exp(-8.*r)+.36*exp(-64.*r);
    vec3 nocturne=mix(vec3(.038,.062,.101),vec3(.005,.013,.034),smoothstep(.0,.61,y));
-   nocturne+=cloudLight*vec3(.039,.052,.071);
    nocturne+=vec3(.081,.109,.158)*halo*rise;
    sky+=nocturne*darkness;
-   sky+=vec3(4.32,4.58,4.84)*moon*rise*clearSky;
+   sky+=vec3(4.32,4.58,4.84)*moon*rise;
    #ifdef CELESTIAL_DOME
-    float visible=starField(v)*smoothstep(.048,.38,y)*(1.-lowCloud);
+    float visible=starField(v)*smoothstep(.048,.38,y);
     sky+=vec3(.86,.905,1.)*visible*smoothstep(.085,.24,-solar.y);
    #endif
  }
- return sky;
+ sky=layer.rgb+layer.a*sky;
+ if(solar.y>0.)sky+=direct*(24.*disk);
+ return mix(sky,day,smoothstep(.078,.27564,solar.y));
 }
 vec3 skyColor(vec3 v){return skyColor(v,1.);}
 #endif
@@ -368,6 +374,6 @@ export function skyDome(u) {
   )
   mesh.frustumCulled = false
   mesh.renderOrder = 2000
-  mesh.name = 'Kloofendal sky'
+  mesh.name = 'Trade wind sky'
   return mesh
 }

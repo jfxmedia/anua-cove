@@ -58,7 +58,6 @@ export async function assets(progress, compressed) {
     'musa-n',
     'epiphyte',
     'epiphyte-n',
-    'sky',
     'roots-arm',
     ...Object.entries(wetAssets).flatMap(([id, a]) => [
       id + '-runoff',
@@ -112,7 +111,6 @@ export async function assets(progress, compressed) {
           : '.webp'
       const map = (await compressed?.load(id)) ?? await images.loadAsync(url(id + ext))
       map.wrapS = map.wrapT = T.RepeatWrapping
-      if (id === 'sky') map.wrapT = T.ClampToEdgeWrapping
       map.flipY = false
       map.anisotropy = [
         'selva',
