@@ -163,7 +163,15 @@ vec3 surfaceSlope(vec3 n,float h){
 `
 export const groundShader = `
   vec2 location=pos.xz;
-  float macro=texture2D(grit,driftUV*.046).r;
+  // The broad colour layer outlives all the sand mips. Break its
+  // 21.74 m repeat on both axes without another texture read.
+  vec2 broad=driftUV;
+  if(pos.y<1.5){
+    broad+=(1.-smoothstep(.8,1.5,pos.y))*(
+       6.3*sin(mat2(.078,.104,-.093,.065)*location)+
+       2.61*sin(mat2(.152,-.084,.107,.181)*location));
+  }
+  float macro=texture2D(grit,broad*.046).r;
   float grain=texture2D(grit,driftUV*1.43).b;
   float dapple=texture2D(grit,driftUV*.39).r;
   float feather=(macro-.5)*.32+(detail-.5)*.58+(dapple-.5)*.32+.114*(grain-.5);
