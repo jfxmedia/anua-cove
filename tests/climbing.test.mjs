@@ -315,6 +315,32 @@ test('the traveler carries the last walking pose into both automatic and Jump ma
   }
 })
 
+test('a glancing mantle keeps both shoes on their rock targets while the body turns', () => {
+  for (const hz of [30, 60, 144]) {
+    for (const yaw of [-0.9, 0.9]) {
+      const { p, tick, point } = setup(hz, rock(0.95))
+      p.yaw = p.heading = yaw
+      tick()
+      assert(p.jump(1 / hz))
+      const r = p.climb
+      assert.equal(r?.kind, 'mantle')
+      let braced = false
+      for (let frame = 0; frame < 0.16 * hz && p.climb === r; frame++) {
+        tick()
+        if (r.time < r.walkBlend || Math.abs(p.heading - r.aim) < 0.06) continue
+        braced = true
+        for (const [i, name] of ['FootL', 'FootR'].entries()) {
+          const [d, y, side] = r.points[i + 3]
+          const target = new T.Vector3(r.x + r.dx * d - r.dz * side, r.base + y, r.z + r.dz * d + r.dx * side)
+          assert(point(name).distanceTo(target) < 0.002, name + ' drifted during the brace at ' + hz + ' Hz')
+        }
+      }
+      assert(braced, 'missed the oblique brace at ' + hz + ' Hz')
+      assert(r.time >= 0.16, 'the climb did not reach the end of the brace')
+    }
+  }
+})
+
 test('crossing a deep sloping rim spreads the final transfer across the knee plant and rise', () => {
   const ledge = rock(1.3)
   const height = ledge.shape.height
