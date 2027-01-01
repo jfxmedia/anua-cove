@@ -103,6 +103,21 @@ test('the short optical waves travel outwards at gravity-capillary phase speeds'
   assert.match(waveFrag, /reach=fallSpray\[2\]\.w\*/)
 })
 
+test('the two longer wave trains steer a guarded Snell ray only in the active pool', () => {
+  const [, k1, k2] = waveFrag.match(/vec2 waveNumber=vec2\(([\d.]+),([\d.]+)\);/)
+  for (const k of [+k1, +k2]) {
+    const wavelength = 2 * Math.PI / k
+    assert(wavelength > .16 && wavelength < .28)
+  }
+  assert.match(waveFrag, /packet=waveNumber\*path-omega\*t/)
+  assert.match(waveFrag, /poolChop>\.001 && eyeDepth<=0\.[\s\S]*?poolLens\(view,underRay/)
+  assert.match(waveFrag, /flatRay=refract\(-eye,vec3\(0\.,1\.,0\.\),1\.\/1\.333\)/)
+  assert.match(waveFrag, /textureGather\(depth,st,0\)/)
+  assert.match(waveFrag, /textureLod\(depth,uv\+\.5\*offset,0\.\)/)
+  assert.match(waveFrag, /textureLod\(under,lens\.xy,0\.\)/)
+  assert.match(waveFrag, /if\(lens\.a>0\.\)bottom=mix\(poolBedLight/)
+})
+
 test('the production sea shader still compiles on both WebGPU texture layouts',() => {
   for(const defines of [{},{SEPARATE_SEA:1}]){
     const shader=compile({defines,vert:waveVert,frag:waveFrag})
