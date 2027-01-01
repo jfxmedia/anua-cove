@@ -48,7 +48,8 @@ function deposits(compact) {
         const offset = v.y - floorSample(floorPatches, v.x, v.z).y
         low = Math.min(low, offset)
         high = Math.max(high, offset)
-        assert(v.y < falls.y - .04 && Math.hypot(v.x - landing, v.z - falls.z) > .4)
+        if (sz <= .046 && roll === 0) assert(v.y < falls.y - .245)
+        else assert(v.y < falls.y - .04 && Math.hypot(v.x - landing, v.z - falls.z) > .4)
       }
       assert(low < 0 && high > 0 && high < .18, id + ' at ' + [x, z])
       assert(!colliders.some(o => o.x === x && o.z === z))
@@ -61,8 +62,15 @@ function deposits(compact) {
 test('the plunge shoulders hold graded, partly buried stones on both terrain grids', () => {
   const stones = deposits(false)
   assert.deepEqual(deposits(true), stones)
+  const gravel = stones.filter(p => p.sz <= .046 && p.roll === 0)
+  const core = gravel.filter(p => plungeCut(p.x, p.z) > .20)
+  const fringe = gravel.filter(p => plungeCut(p.x, p.z) < .10)
+  const mean = group => group.reduce((s, p) => s + p.sz, 0) / group.length
+  assert(gravel.length > 600 && core.length > fringe.length && fringe.length >= 30)
+  assert(mean(core) > mean(fringe))
+  assert(core.some(p => Math.hypot(p.x - landing, p.z - falls.z) < .32))
   for (const side of [-1, 1]) {
-    const shoulder = stones.filter(p => (p.z - falls.z) * side > 0)
+    const shoulder = stones.filter(p => p.roll !== 0 && (p.z - falls.z) * side > 0)
     const chips = shoulder.filter(p => p.sz > .18)
     const pebbles = shoulder.filter(p => p.sz < .08)
     const depth = group => group.reduce((s, p) => s + plungeCut(p.x, p.z), 0) / group.length

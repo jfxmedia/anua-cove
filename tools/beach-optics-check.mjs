@@ -35,7 +35,7 @@ async function checkSandMoisture(page) {
       vec2 toe=vec2(${landing},${pool.z}.);
       if(y==3)samples[384+x]=vec4(plungeSand(toe,.14*a,1.),plungeSand(toe,1.,a),
         plungeSand(vec2(${falls.x}+a,${falls.z}.),.15,1.),plungeSand(vec2(a,0.),1.,1.));
-      if(y==4)samples[512+x]=vec4(coarseFraction(.4*a,.22,0.),coarseFraction(.1,.22-a,0.),
+      if(y==4)samples[512+x]=vec4(coarseFraction(.4*a,.22,0.),coarseFraction(.1,.22-.27*a,0.),
         coarseFraction(.12,.22,-.15),coarseFraction(.12,.22,.15));
       if(y==5){
         vec3 up=vec3(0.,1.,0.),light=vec3(.6,.8,0.);
@@ -73,7 +73,10 @@ async function checkSandMoisture(page) {
   // shelf, dry lip, vertical wall and original beach out of the blend.
   assert.equal(bed[0] + bed[1], 0)
   assert.equal(bed[508] + bed[509], 2)
-  assert(sorting[508] - sorting[0] > .6 && sorting[509] - sorting[1] > .3)
+  // Even the fastest current on the 28 cm shelf leaves mostly sand.
+  // Across the grade to 55 cm, gravel dominates even at low flow.
+  assert(sorting[508] - sorting[0] > .10 && sorting[508] < .2)
+  assert(sorting[509] - sorting[1] > .85 && sorting[1] < .05)
   // Ripple focus can light upward-facing grains. A hidden beam or an
   // overturned stone leaves only the steady part of that sky return.
   assert(fill[0] < fill[3] && fill[508] > fill[3] && fill[508] < 1)

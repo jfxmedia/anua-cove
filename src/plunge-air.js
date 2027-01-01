@@ -14,7 +14,7 @@ export const pocketCapacity = 3072
 // Two adjacent RGBA tiles below the current chart. The eight layers
 // follow the waterline down to the gravel. Channels 3 and 4 meet
 // continuously across the tile boundary.
-const w = 96, h = 64, ppm = 25, layer = .14
+const w = 96, h = 64, ppm = 25, layer = .07
 export const plumeWidth = 2 * w
 const x0 = landing - 2.56, z0 = falls.z - h / (2 * ppm)
 export function plungeVolume(atlas, left, top) {
