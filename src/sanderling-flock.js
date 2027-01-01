@@ -1,6 +1,7 @@
 import { clamp, land, rng, smooth } from './coast.js'
 import { initialHour, isNight } from './day.js'
 import { angle } from './grackle-flight.js'
+import { clearLine } from './grackle-sight.js'
 import { highBeach } from './sanderling-shore.js'
 import { strideLength } from './sanderling-gait.js'
 import { crossBeach, flush } from './sanderling-flight.js'
@@ -15,8 +16,9 @@ function resident(id) {
   const random = rng(14609 + 13121 * id)
   const tempo = random()
   return {
-    id, random, tempo, shy: random(), stridePhase: id * 0.371, travel: 0, speed: 0,
+    id, species: 'sanderling', random, tempo, shy: random(), stridePhase: id * 0.371, travel: 0, speed: 0,
     x: 0, y: 0, z: 0, vx: 0, vz: 0, yaw: Math.PI, look: 0, glance: 0, alert: 0,
+    searchAt: undefined, evading: false, screened: false, sightAt: -Infinity,
     flight: 0, bank: 0, arc: null, wingPhase: random() * 6.28, wet: 0, blink: 0,
     probe: 0, swallow: 0, deep: false, feed: null, nextPeck: 0, resume: 0,
     follow: Infinity, nextFlight: 0, callAt: -Infinity, findAt: -Infinity,
@@ -65,6 +67,7 @@ function strike(b, flock, shore, t) {
       b.findZ = z
       b.findAt = t
       b.events.finds++
+      b.senses?.feed({ x, y: flock.bed(x, z), z })
       // A flock finding plenty on this visit can leave to digest sooner.
       if (!flock.goal && t + 12 < flock.moveAt) flock.moveAt -= 0.26
       f.found = true
@@ -79,21 +82,26 @@ function strike(b, flock, shore, t) {
   return true
 }
 
-// Keep the two resting sites separate from the actively feeding strip.
+// Compare dry openings, favoring wind shelter in gusts and unobstructed
+// views in calm weather. A flooded site is never a safe night roost.
 // The first launch is immediate. Birds farther along the line take
 // longer to respond. A disturbance buys the beach a longer quiet spell.
 function changeBeach(flock, shore, player, t, first) {
   const { goal, birds, random } = flock
   const feedX = (shore.left + shore.right) / 2
   const occupied = Math.hypot(player.x - feedX, player.z) < 3.75
+  const senses = (first ?? birds[0]).senses
   let next = null
   if (!goal || first || occupied) {
     let best = -Infinity
     for (const site of shore.roosts) {
       if (site === goal) continue
-      const d = Math.hypot(player.x - (site.left + site.right) / 2, player.z - site.front)
-      if (d < 4.4) continue
-      const merit = Math.min(7, d) + random() * 2
+      const x = (site.left + site.right) / 2, z = (site.front + site.back) / 2
+      const d = Math.hypot(player.x - x, player.z - site.front)
+      if (d < 4.4 || shore.sample(x, z, flock.survey).depth > 0.004) continue
+      const shelter = (site.shelter ?? 0) * ((senses?.wind ?? 0.5) * 3 - 0.9)
+      const pressure = senses?.crowding(x, site.y ?? flock.bed(x, z), z, 1.8) ?? 0
+      const merit = Math.min(7, d) + random() * 2 + shelter - pressure * 2
       if (merit > best) {
         best = merit
         next = site
@@ -104,6 +112,7 @@ function changeBeach(flock, shore, player, t, first) {
   if (first) flock.avoidUntil = t + 34
   flock.moveAt = t + (first ? 34 : next ? 23 : 17) + random() * 18
   if (flock.dark) flock.moveAt += next ? 24 : -6
+  if (next) flock.moveAt += 8 * smooth(0.55, 1, senses?.wind ?? 0)
   const leader = first ?? birds[Math.floor(random() * birds.length)]
   for (const b of birds) {
     b.follow = b.roost === next ? Infinity : b === leader ? t
@@ -111,7 +120,7 @@ function changeBeach(flock, shore, player, t, first) {
   }
 }
 
-function rest(b, player, t) {
+function rest(b, player, t, watching) {
   b.state = 'rest'
   b.vx = b.vz = b.speed = 0
   // Lower the other foot before pivoting toward a disturbance.
@@ -120,7 +129,7 @@ function rest(b, player, t) {
     b.facing = Math.PI + (b.random() - 0.5) * 2.8
     b.searchAt = t + 1.5 + b.random() * 4
   }
-  const yaw = b.alert > 0.42 ? Math.atan2(player.x - b.x, player.z - b.z) : b.facing
+  const yaw = watching ? Math.atan2(player.x - b.x, player.z - b.z) : b.facing
   turn(b, yaw, step * 5)
 }
 
@@ -167,7 +176,15 @@ function steer(b, flock, shore, player, t) {
   const px = b.x - player.x, pz = b.z - player.z
   const d = Math.max(0.001, Math.hypot(px, pz))
   const closing = clamp(((player.vx || 0) * px + (player.vz || 0) * pz) / d, 0, 3)
-  const unease = 1 - smooth(2.65, 4.1 + b.shy * 0.49 + closing * 0.88, d)
+  // Nearby footsteps still carry around a stone. Beyond that, stagger
+  // occasional sight checks and don't react to a walker hidden by the tor.
+  if (d > 1.7 && d < 7.3 && t >= b.sightAt && flock.habitat.surface && Number.isFinite(player.y)) {
+    b.screened = !clearLine(flock.habitat, { x: b.x, y: b.y + 0.13, z: b.z }, player, t)
+    b.sightAt = t + 0.14 + 0.06 * b.tempo
+  }
+  const alarm = b.senses?.alarm ?? 0
+  const notice = (!b.screened && b.sleep < 0.6) || d < 2.3 + 0.55 * closing
+  const unease = notice ? 1 - smooth(2.65, 4.1 + b.shy * 0.49 + closing * 0.88, d) : 0
   const wet = s.depth
   const margin = b.z - s.hazard
   // Keep running until clear of the lip. A millimetre of jitter at the
@@ -175,19 +192,22 @@ function steer(b, flock, shore, player, t) {
   const risk = wet > 0.012 || (!b.roost && margin < (b.evading ? 0.15 : 0.05) + 0.19 * s.incoming)
   if (risk && !b.evading) b.events.retreats++
   b.evading = risk
-  const startled = d < 2.55 + 0.89 * closing + b.shy * 0.55
+  const startled = notice && d < 2.55 + 0.89 * closing + b.shy * 0.55
   const flood = wet > 0.055 && (b.roost || s.incoming > 0.1)
-  if (shore.roosts && b.roost === flock.goal && (startled || (flood && b.roost)) && t >= b.nextFlight)
-    changeBeach(flock, shore, player, t, b)
+  const leader = shore.roosts && b.roost === flock.goal && (startled || (flood && b.roost)) && t >= b.nextFlight
+  if (leader) changeBeach(flock, shore, player, t, b)
   const copied = b.follow <= t
-  b.alert = Math.max(unease, risk ? 0.75 : 0, b.alert - step * 0.93)
+  b.alert = Math.max(unease, alarm, risk ? 0.75 : 0, b.alert - step * 0.93)
   b.wet = clamp(b.wet + step * (wet > 0.006 ? 0.91 : -0.048), 0, 0.68)
   const leaving = b.roost !== flock.goal
   if ((copied || (startled && (!leaving || d < 1.6)) || flood) && b.nextFlight <= t) {
-    if (flush(b, flock, shore, player, t, copied)) return
+    if (flush(b, flock, shore, player, t, copied)) {
+      if (startled && (leader || !copied)) b.senses?.flush()
+      return
+    }
     b.nextFlight = t + 0.25
   }
-  if (b.roost) return rest(b, player, t)
+  if (b.roost) return rest(b, player, t, unease > 0.42)
   let sx = 0, sz = 0, lead = 0, nearby = 0, attraction = 0, pressure = 0
   for (const q of flock.birds) {
     if (b === q) continue
@@ -213,9 +233,14 @@ function steer(b, flock, shore, player, t) {
         sz += 0.24 * q.lastVz * (1 - r / 1.65)
     }
     if (r > 1.1) sx += 0.09 * dx
-    if (t - q.findAt < 1.8 && r < 1.5 && Math.abs(q.findZ - s.edge) < 0.42)
+    if (!b.senses && t - q.findAt < 1.8 && r < 1.5 && Math.abs(q.findZ - s.edge) < 0.42)
       attraction += (q.findX - b.x) * 0.52
   }
+  // A known find farther along the exposed strand can redirect a search,
+  // but don't turn back into surf or crowd the bird that found the patch.
+  const patch = b.senses?.food
+  if (patch && !risk && Math.abs(patch.z - s.edge) < 0.55 && Math.abs(patch.x - b.x) > 0.65)
+    attraction += clamp(patch.x - b.x, -1, 1) * 0.32 * patch.strength
   for (const other of flock.grackles) {
     const q = other.position
     if (Math.abs(q.y - b.y) > 0.38) continue
@@ -226,7 +251,7 @@ function steer(b, flock, shore, player, t) {
     sz += avoid * 1.9 * (b.z - q.z) / r
   }
   if (b.feed) {
-    if (!risk && unease < 0.32 && pressure < 0.86 && strike(b, flock, shore, t)) return
+    if (!risk && alarm < 0.36 && unease < 0.32 && pressure < 0.86 && strike(b, flock, shore, t)) return
     if (!b.feed.hit) b.events.aborts++
     b.feed = null
     b.nextPeck = t + 0.21 + b.random() * 0.38
@@ -240,7 +265,7 @@ function steer(b, flock, shore, player, t) {
   }
   const zone = b.z - s.edge
   const feedable = zone > 0.036 && zone < 0.46 && (s.fresh > 0.05 || zone < 0.16)
-  if (!risk && feedable && wet < 0.006 && s.incoming < 0.25 && unease < 0.18 &&
+  if (!risk && feedable && wet < 0.006 && s.incoming < 0.25 && alarm < 0.26 && unease < 0.18 &&
       pressure < 0.62 && t > b.resume && t >= b.nextPeck && b.speed < 0.67) {
     // Probe down the beach or obliquely along the exposed strip. Check
     // the actual bill target again at contact, even in the same bout.
@@ -262,7 +287,7 @@ function steer(b, flock, shore, player, t) {
     b.state = 'retreat'
     dz = Math.max(0.7 + s.incoming, -margin * 4 + 0.56, wet * 65) + Math.max(0, sz)
     dx *= 0.75
-  } else if (t < b.resume || unease > 0.45) {
+  } else if (t < b.resume || alarm > 0.45 || unease > 0.45) {
     b.state = 'watch'
     dx = sx
     dz = sz
@@ -322,7 +347,7 @@ export function sanderlingFlock(shore, habitat = {}, grackles = []) {
   const clear = (x, z, y = bed(x, z)) => (!habitat.surface || habitat.surface(x, z) <= y + 0.012)
     && !habitat.blocked?.(x, y + 0.08, z)
   const flock = {
-    birds, bed, clear, surface: habitat.surface ?? bed, grackles, picked, reset, advance,
+    birds, bed, clear, habitat, survey, surface: habitat.surface ?? bed, grackles, picked, reset, advance,
     get active() { return last !== null },
   }
   let last, carry
@@ -335,7 +360,11 @@ export function sanderlingFlock(shore, habitat = {}, grackles = []) {
     flock.random = rng(5384)
     shore.reset()
     picked.fill(-Infinity)
-    for (let i = 0; i < 6; i++) birds[i] = resident(i)
+    // Keep the island's sensory bindings through a sleeping basin or seek.
+    for (let i = 0; i < 6; i++) {
+      if (!birds[i]) birds[i] = resident(i)
+      else Object.assign(birds[i], resident(i))
+    }
   }
   function settle(t, player) {
     flock.moveAt = t + 17 + flock.random() * 18

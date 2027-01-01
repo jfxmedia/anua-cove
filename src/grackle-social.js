@@ -54,12 +54,16 @@ export function settleFlock(birds) {
     // Start on separate surveyed patches around the cove, its points and
     // the trail entrance. A blocked point can yield to another opening.
     const { id, zone } = b.profile
+    // One forest-edge resident can start out on the lee shore when
+    // its palms and clearings actually exist. The rest stay near the fan.
+    const explore = zone === 'edge' && perches.some((p) => p.type === 'palm' && p.z > 35)
     let patch = null,
       best = Infinity
     for (const p of patches) {
       if (b.peers.some((q) => gap(p, q.position) < 1.6)) continue
       const opposite = zone === 'point' && (id === 2 ? p.x > 0 : p.x < 0)
-      const score = gap(first.position, p) + (p.zone === zone ? 0 : 40) + (opposite ? 35 : 0)
+      const spread = explore ? -0.6 * gap(first.position, p) : gap(first.position, p)
+      const score = spread + (p.zone === zone ? 0 : 40) + (opposite ? 35 : 0)
       if (score < best) {
         best = score
         patch = p
@@ -210,13 +214,18 @@ export function socialScore(b, site, t) {
     s.food && !b.day.roost && b.alarm < 0.1
       ? 1.45 * b.hunger * (1 - smooth(0.8, 4, gap(site, s.food))) * (1 - smooth(2, 14, t - s.fedAt))
       : 0
+  // A witnessed meal beyond close imitation range draws a weaker look,
+  // not knowledge of the patch stock. Never count the same meal twice.
+  const memory = b.senses?.food
+  const clue = memory && !b.day.roost && b.alarm < 0.1
+    ? b.hunger * memory.strength * (1 - smooth(0.8, 3, gap(site, memory))) : 0
   const affinity = b.profile?.sociability ?? 0.5
   // Only score banks the bird has already checked for water and safe
   // footing. A remembered bath cannot make a flooded site available.
   const bank = site.edge && s.bank && b.alarm < 0.1
     ? 1.8 * affinity * (1 - smooth(1.25, 3.8, gap(site, s.bank))) * (1 - smooth(3, 16, t - s.bankAt))
     : 0
-  return stand + company * (0.5 + affinity) * nearby - 2 * crowded + interest + bank
+  return stand + company * (0.5 + affinity) * nearby - 2 * crowded + Math.max(interest, clue) + bank
 }
 
 // Compare simultaneous positions through the last touchdown. Sample the

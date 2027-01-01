@@ -35,7 +35,7 @@ export function createRiverBirds(world, u, perches, swash, habitat, neighbors = 
       school.disturb(x, z, power)
     },
   }
-  let last = null
+  let last = null, leftAt = null
   // Only a heavy landing or a thrown stone startles the birds from
   // beyond the bank. Their own small splashes never feed back here.
   function disturb(x, z, power) {
@@ -44,6 +44,8 @@ export function createRiverBirds(world, u, perches, swash, habitat, neighbors = 
       hunt.startle = { x, z, y: swash.level(x, z, last) }
   }
   function reset() {
+    leftAt = null
+    river.active = false
     hunt.startle = null
     last = null
     river.splash = null
@@ -74,17 +76,31 @@ export function createRiverBirds(world, u, perches, swash, habitat, neighbors = 
     school.draw(t, birds)
   }
   function step(t, player, hour) {
-    if (Math.hypot(player.x - 8, player.z - 15) > 34) {
-      if (last !== null) reset()
+    // A kiskadee can travel beyond the creek's update radius. Do not
+    // reset its trip at the old boundary with the player still beside it.
+    if (Math.hypot(player.x - 8, player.z - 15) > 34 &&
+        !pair.birds.some(b => Math.hypot(player.x - b.x, player.z - b.z) < 30)) {
+      if (last !== null) {
+        // Leaving render range must not replenish a recently eaten shoal.
+        // Keep just the return deadlines; a deliberate reset clears them.
+        const arrivals = school.fish.map(f => f.active ? -Infinity : f.returnAt)
+        reset()
+        leftAt = t
+        for (const fish of school.fish) fish.returnAt = arrivals[fish.id]
+      }
       return
     }
     if (last !== null && (t < last - 1e-7 || t - last > 1)) reset()
+    if (leftAt !== null && t < leftAt) reset()
+    leftAt = null
     if (last === null) {
       king.reset(t)
       last = t - tick
     }
+    river.active = true
     if (last + tick > t + 1e-7) return
     const day = !isNight(hour)
+    hunt.dusk = day && hour >= 17.7
     // Decisions, fish escapes and contact share a clock. Upload poses just
     // once, even when a slower display needs several advances per frame.
     while (last + tick <= t + 1e-7) {
@@ -96,6 +112,6 @@ export function createRiverBirds(world, u, perches, swash, habitat, neighbors = 
     }
     pose(last)
   }
-  const river = { birds, fish: school.fish, step, reset, splash: null, disturb }
+  const river = { active: false, birds, fish: school.fish, step, reset, splash: null, disturb }
   return river
 }

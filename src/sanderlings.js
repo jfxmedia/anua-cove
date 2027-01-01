@@ -9,7 +9,7 @@ import { poseSanderling } from './sanderling-pose.js'
 // Pose the individual skeletons off scene. A single draw per distinct
 // geometry covers the flock, including both sides of each pair of legs.
 export function createSanderlings(world, u, swash, grackle) {
-  const shore = sanderlingShore(swash)
+  const shore = sanderlingShore(swash, grackle.habitat)
   const flock = sanderlingFlock(shore, grackle.habitat, grackle.birds)
   const body = sanderlingPlumage(u, false), wing = sanderlingPlumage(u, true)
   const group = new T.Group()
@@ -32,5 +32,5 @@ export function createSanderlings(world, u, swash, grackle) {
     flock.reset()
     hide()
   }
-  return { step, reset, birds: flock.birds, shore }
+  return { step, reset, birds: flock.birds, shore, get active() { return flock.active } }
 }

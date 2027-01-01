@@ -2,6 +2,7 @@ import * as T from 'three'
 import { contour, surface } from './sanderling-model.js'
 import { clamp, rng, smooth } from './coast.js'
 import { angle, distance, heading, supportAt } from './grackle-flight.js'
+import { clearLine } from './grackle-sight.js'
 import { section } from './spring-layout.js'
 import { callGape, riverCall } from './river-calls.js'
 
@@ -27,6 +28,8 @@ function resident(id, perch) {
     crouch: 0, gape: 0, shake: 0, blink: 0, wet: 0, swallow: 0, catchId: null,
     callAt: -Infinity, voice: null, answerAt: Infinity, threatAt: -Infinity,
     displayAt: -Infinity, display: 0,
+    sightAt: -Infinity, visible: false, vigilAt: Infinity, wakeUntil: -Infinity,
+    visits: new Map(), roostAttempt: -Infinity, hunger: 0.48,
     moveAt: 0, previous: null, warned: Infinity, followAt: Infinity, danger: null,
     glance: 0, tilt: 0, scanAt: -Infinity, blinkAt: -Infinity, landed: -Infinity,
     insect: null, events: { calls: 0, replies: 0, sallies: 0, strikes: 0, fish: 0, flights: 0, alarms: 0, diversions: 0 },
@@ -47,6 +50,18 @@ function approach(p, player, d = room(p, player)) {
   const speed = ((player.vx || 0) * (p.x - player.x) + (player.vz || 0) * (p.z - player.z)) /
     (d || 1)
   return clamp(speed, 0, 3.5)
+}
+
+// Never follow a person through a rock or tree. Footfalls very close to
+// a low branch are enough to startle a bird even out of sight.
+function seesWalker(b, h, player, d, t) {
+  if (d < 2.35) return true
+  if (t >= b.sightAt) {
+    b.sightAt = t + 0.13
+    b.visible = clearLine(h, { x: b.x, y: b.y + 0.09, z: b.z },
+      { x: player.x, y: player.y ?? 1.6, z: player.z }, t)
+  }
+  return b.visible
 }
 
 function reserved(site, neighbors) {
@@ -71,7 +86,8 @@ function clear(h, a, to, start, duration, bend, rise, support, dest, player, kin
   const margin = player ? Math.min(1.95, room(a, player) - 0.02) : 0
   for (let i = 1; i <= n; i++) {
     const p = arc(a, to, i / n, bend, rise)
-    if (h.surface(p.x, p.z) > p.y + 0.005 || h.blocked?.(p.x, p.y + 0.07, p.z)) return false
+    if (h.blocked?.(p.x, p.y + 0.07, p.z) ||
+        (!h.aboveSurface?.(p.x, p.y, p.z) && h.surface(p.x, p.z) > p.y + 0.005)) return false
     if (king && gap(p, king) < 0.4) return false
     if (player && room(p, player) < margin) return false
     const perch = gap(p, a) < 0.23 ? support : gap(p, to) < 0.23 ? dest : null
@@ -97,14 +113,15 @@ function aim(f, target, level) {
 
 // Select only live fish close to the surface. The other bird can take
 // the target first. A fish is never removed when a route is planned.
-function nearSurface(b, king, hunting, t) {
+function nearSurface(b, king, hunting, t, habitat) {
   let best = 3.9, choice
   for (const fish of hunting.fish) {
     if (!fish.active || (king && distance(fish, king) < 0.94)) continue
     const d = distance(b, fish)
     if (d < 0.65 || d > best) continue
     const depth = hunting.level(fish.x, fish.z, t) - fish.y
-    if (depth < 0 || depth > 0.043) continue
+    if (depth < 0 || depth > 0.043 ||
+        !clearLine(habitat, { x: b.x, y: b.y + 0.09, z: b.z }, fish, t)) continue
     best = d
     choice = fish
   }
@@ -139,7 +156,7 @@ function depart(b, to, t, h, player, king, hunting, target, escape = false) {
     rise: target ? 0.24 : 0.53 + 0.4 * Math.abs(from.y - dest.y), bend: 0.33 * (b.id ? -1 : 1),
   }
   if (target) {
-    aim(f, target, hunting.level(target.x, target.z, t))
+    aim(f, target, fish ? hunting.level(target.x, target.z, t) : 0)
     if (gap(f.goal, from) < 0.65) return false
   } else position(f.goal, dest)
   const out = 0.18 + (gap(from, f.goal) + (target ? 0 : 0.75 * f.rise)) / 5.95
@@ -200,7 +217,11 @@ function sally(b, f, hunting, t, u) {
   f.hit = true
   b.insect = null
   b.gape = 0.08
-  if (!fish) return
+  if (!fish) {
+    b.hunger = Math.max(0, b.hunger - 0.18)
+    b.senses?.feed?.(f.target)
+    return
+  }
   const r = 0.094 * Math.cos(f.pitch) + 0.063 * Math.sin(f.pitch)
   const x = f.goal.x + r * Math.sin(f.yaw), z = f.goal.z + r * Math.cos(f.yaw)
   const y = f.goal.y + 0.063 * Math.cos(f.pitch) - 0.094 * Math.sin(f.pitch)
@@ -213,6 +234,8 @@ function sally(b, f, hunting, t, u) {
     b.catchId = fish.id
     b.gape = 0.35
     b.events.fish++
+    b.hunger = Math.max(0, b.hunger - 0.45)
+    b.senses?.feed?.(fish)
   }
 }
 
@@ -273,7 +296,10 @@ function flight(b, t, dt, hunting) {
   b.state = returning ? 'return' : !f.target ? 'fly' : f.fish ? 'strike' : 'sally'
   if (t >= f.end) {
     b.route = null
-    if (b.perch !== f.to) b.previous = b.perch
+    if (b.perch !== f.to) {
+      b.previous = b.perch
+      b.visits.set(b.perch, t)
+    }
     b.perch = f.to
     grip(b, t)
     b.state = 'perch'
@@ -341,7 +367,10 @@ function territory(perches, h) {
     const at = clamp(z, 4, 22)
     const bank = at > 18 ? 7 + (at - 18) * 1.08 : section(at)
     const offset = Math.hypot(at - z, x - bank)
-    if (site.tx == null && (offset > 13 || (site.type === 'rock' && offset > 3.6))) continue
+    // The pair can hawk insects from trees anywhere on the surveyed
+    // lowland. Keep bare stone tied to actual water and avoid the ridge.
+    if (site.type === 'rock' && offset > 3.6) continue
+    if (site.tx == null && h.bed?.(x, z) > 4) continue
     if (h.blocked?.(x, y + 0.08, z) || h.canopy?.clearance(x, y + 0.1, z, 0, site) < 0.085) continue
     if (site.tx == null && (y > 4 || offset > 3.6)) refuges.add(site)
     sites.push(site)
@@ -387,18 +416,31 @@ export function kiskadees(perches, habitat) {
   function move(b, mate, player, king, t, hunting, escape) {
     const candidates = []
     const lowMate = mate && !refuges.has(mate.route?.to ?? mate.perch)
-    const high = escape || !!b.danger || !refuges.has(b.perch) || lowMate
+    const shelter = hunting?.dusk || (b.senses?.wind ?? 0.5) > 0.82
+    // After a successful bout the pair can move on to the next clearing
+    // instead of always being pulled back to the same three creek forks.
+    const explore = !escape && !shelter && !b.danger && b.hunger < 0.42 && refuges.has(b.perch)
+    const high = escape || shelter || explore || !!b.danger || !refuges.has(b.perch) || lowMate
+    const memory = b.senses?.food
     for (const site of sites) {
+      if (Math.abs(b.x - site.x) > 20 || Math.abs(b.z - site.z) > 20) continue
       const p = supportAt(site, t)
       const d = gap(b, p), space = room(p, player)
       if (d < 0.75 || d > 19 || space < 4.4 + 0.52 * approach(p, player, space)) continue
       if ((king && gap(p, king) < 0.59) || reserved(site, hunting?.neighbors)) continue
       if (mate && (mate.perch === site || mate.route?.to === site || gap(p, mate) < 0.62)) continue
       if (b.danger && room(p, b.danger) < 5.8) continue
+      const crowd = b.senses?.crowding?.(p.x, p.y, p.z, 1.5) ?? 0
+      if (crowd > 0.62 || (hunting?.dusk && !refuges.has(site))) continue
+      const known = memory && !shelter ? memory.strength * Math.max(0, 1 - gap(p, memory) / 8) : 0
+      const cover = shelter ? 2.4 * (site.shade ?? 0) - 0.18 * Math.abs(site.y - 5) : 0
+      const recent = Math.max(0, 1 - (t - (b.visits.get(site) ?? -Infinity)) / 65)
       const far = mate ? Math.max(0, gap(p, mate.route?.to ?? mate) - 9) : 0
-      const score = quality(site) + b.rand() * 2.8 - 0.078 * d - 0.16 * far
+      const travel = explore ? 0.16 * Math.min(d, 13) - 0.12 * far : -0.078 * d - 0.16 * far
+      const score = quality(site) + b.rand() * 2.8 + travel
         + (refuges.has(site) === high ? 4.6 : 0) - (site === b.previous ? 1.4 : 0)
         + (escape ? 0.2 * Math.min(space, 11) : 0)
+        + cover + 2.1 * known * b.hunger - 1.6 * crowd - 2.8 * recent
       candidates.push({ site, score })
     }
     candidates.sort((a, b) => b.score - a.score)
@@ -413,6 +455,7 @@ export function kiskadees(perches, habitat) {
     if (b.danger && t - b.danger.at < 3) return
     b.danger = { x: player.x, y: player.y, z: player.z, at: t, until: t + 23 + 19 * b.rand() }
     b.events.alarms++
+    b.senses?.flush?.()
     if (b.catchId == null && t - b.callAt > 1) {
       riverCall(b, t, 'alarm')
       b.events.calls++
@@ -437,11 +480,13 @@ export function kiskadees(perches, habitat) {
     last = t
     for (const b of birds) {
       const mate = birds[1 - b.id]
-      if (b.route || !day) b.displayAt = -Infinity
+      const social = (b.senses?.alarm ?? 0) > 0.2
+      if (day) b.hunger = Math.min(1, b.hunger + dt * (b.route ? 0.027 : 0.016))
+      if (b.route || !day || social) b.displayAt = -Infinity
       const age = t - b.displayAt
       b.display = Math.max(0, b.display - dt * 10, smooth(0, 0.17, age) * smooth(0.68, 0.45, age))
       if (t > b.blinkAt + 0.08) b.blinkAt = t + 1.38 + b.rand() * 2.2
-      b.blink = !day && !b.route ? 1 : clamp(1 - Math.abs(t - b.blinkAt) / 0.052)
+      b.blink = clamp(1 - Math.abs(t - b.blinkAt) / 0.052)
       b.wet = Math.max(0, b.wet - dt * (b.shake ? 0.24 : 0.015))
       if (b.danger && t >= b.danger.until) {
         b.danger = null
@@ -449,7 +494,7 @@ export function kiskadees(perches, habitat) {
       }
       if (!b.route) grip(b, t)
       const d = room(b, player), speed = approach(b, player, d)
-      const alert = day && d < 4.5 + 0.79 * speed
+      const alert = d < (day ? 4.5 + 0.79 * speed : 1.8) && seesWalker(b, habitat, player, d, t)
       b.warned = alert ? Math.min(t, b.warned) : Infinity
       const flush = alert && (d < 2.95 + 0.82 * speed || (d < 3.85 && t - b.warned > 1.35))
       const f = b.route
@@ -460,7 +505,7 @@ export function kiskadees(perches, habitat) {
       const splash = hunting?.startle
       const startled = splash && (gap(b, splash) < 5.4 || gap(dest, splash) < 4.5)
       const withdraw = startled || (f ? unsafe || (!f.escape && (flush || approachRisk)) : flush)
-      if (day && !b.swallow && t >= b.fleeAt && (withdraw || t >= b.followAt || conflict)) {
+      if (!b.swallow && t >= b.fleeAt && (withdraw || t >= b.followAt || (day && conflict))) {
         if (withdraw) alarm(b, mate, t, startled ? splash : player)
         b.fleeAt = t + 0.52
         if (move(b, mate, player, king, t, hunting, true)) {
@@ -482,8 +527,26 @@ export function kiskadees(perches, habitat) {
         if (!b.route && !f.target) settle(b, t)
         continue
       }
-      watch(b, mate ?? b, player, t, dt, day, alert)
-      if (!day || b.catchId != null || b.shake > 0) continue
+      // Sleep is interrupted by nearby calls or a brief individual watch,
+      // not by a shared alarm that makes the entire canopy start calling.
+      if (!day) {
+        if (b.vigilAt === Infinity) b.vigilAt = t + 29 + 51 * b.rand()
+        if (t >= b.vigilAt || social || alert || startled) {
+          if (t >= b.vigilAt || t > b.wakeUntil) b.vigilAt = t + 29 + 51 * b.rand()
+          b.wakeUntil = t + 1.25
+        }
+      } else b.vigilAt = Infinity
+      const asleep = !day && t > b.wakeUntil && b.catchId == null
+      if (asleep) b.blink = 1
+      watch(b, mate ?? b, player, t, dt, !asleep, alert)
+      if (!day || b.catchId != null || b.shake > 0 || social) continue
+      if (hunting?.dusk) {
+        if (!refuges.has(b.perch) && !mate?.route && t >= b.roostAttempt) {
+          b.roostAttempt = t + 5
+          move(b, mate, player, king, t, hunting, false)
+        }
+        continue
+      }
       if (t - b.landed < 1.45 || t - b.threatAt < 3 || t - b.callAt < 0.71) continue
       const reply = t >= b.answerAt && t - b.answerAt < 0.67
       if (!alert && (reply || t >= b.singAt)) {
@@ -507,8 +570,12 @@ export function kiskadees(perches, habitat) {
       }
       if (t < b.next || alert || !hunting) continue
       const high = refuges.has(b.perch)
-      b.next = t + 3 + 4 * b.rand()
-      const fish = !high && b.rand() < 0.43 ? nearSurface(b, king, hunting, t) : null
+      // A sheltered, hungry bird can try again sooner than one that
+      // just fed, or one watching a gusty, dim clearing.
+      const wind = Math.max(0, (b.senses?.wind ?? 0.5) - 0.5)
+      const dim = 1 - (b.senses?.daylight ?? 1) + (b.senses?.mist ?? 0)
+      b.next = t + 3 + 4 * b.rand() + 8 * wind + 3 * dim + 4 * Math.max(0, 0.4 - b.hunger)
+      const fish = !high && b.rand() < 0.43 ? nearSurface(b, king, hunting, t, habitat) : null
       if (fish && depart(b, b.perch, t, habitat, player, king, hunting, fish)) continue
       for (let i = 0; i < 3; i++) {
         const bug = insect(b, t, hunting.level, high)

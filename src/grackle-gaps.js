@@ -7,7 +7,7 @@ const spread = 0.214,
   folded = 0.105
 function room(h, p, t, support, checkBed = true) {
   if (!inRange(p.x, p.z) || h.blocked?.(p.x, p.y + 0.09, p.z)) return 0
-  if (checkBed && h.surface(p.x, p.z) > p.y + 0.004) return 0
+  if (checkBed && !h.aboveSurface?.(p.x, p.y - 1.25, p.z) && h.surface(p.x, p.z) > p.y + 0.004) return 0
   return h.canopy.clearance(p.x, p.y + 0.09, p.z, t, support?.type === 'branch' ? support : null)
 }
 

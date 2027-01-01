@@ -24,7 +24,8 @@ export function canSee(b, target, t, height = 0.1) {
     p.y + base * (1 - drink - dunk) + (waterDepth + 0.044 * scale) * drink + (waterDepth + 0.01) * dunk
   const pitch =
     Math.atan2(end.y - eyeY, flat) + (b.aim + b.pitch * 0.35) * (1 - drink) + sipPitch * drink
-  if (Math.abs(bearing) > 2.83 || Math.abs(pitch) > 1.43 || flat > (b.night ? 6 : 27)) return false
+  const visibility = (b.night ? 6 : 27) * (1 - 0.4 * (b.senses?.mist ?? 0))
+  if (Math.abs(bearing) > 2.83 || Math.abs(pitch) > 1.43 || flat > visibility) return false
   // Start at the nearer eye when looking sideways. Straight ahead, either
   // eye can pick up a target at the edge of a leaf.
   const side = bearing > 0 ? 1 : -1
@@ -49,10 +50,11 @@ export function canSee(b, target, t, height = 0.1) {
 // by every overlapping floor triangle and by the entire height of any
 // solid rock or log.
 // Near the ground, retain the continuous bed and exact rock tread query.
-// This is a sight test only. Feet, flight clearance and water never use it.
+// For flight planning only use clear air >1.4 m above this envelope;
+// ground contact, rock edges and all low passes still test exact heights.
 export function sightCeiling(floor, colliders) {
   const { x, z, points } = floor
-  const n = 128, heights = new Float32Array(n * n).fill(-Infinity)
+  const n = 288, heights = new Float32Array(n * n).fill(-Infinity)
   const bin = a => Math.floor(2 * a) + n / 2
   function add(x0, z0, x1, z1, y) {
     const left = Math.max(0, bin(x0)), right = Math.min(n - 1, bin(x1))
@@ -63,9 +65,9 @@ export function sightCeiling(floor, colliders) {
   }
   const w = x.length
   for (let j = 1; j < z.length; j++) {
-    if (z[j] < -32 || z[j - 1] > 32) continue
+    if (z[j] < -72 || z[j - 1] > 72) continue
     for (let i = 1; i < w; i++) {
-      if (x[i] < -32 || x[i - 1] > 32) continue
+      if (x[i] < -72 || x[i - 1] > 72) continue
       const k = j * w + i
       const top = Math.max(points.getY(k), points.getY(k - 1), points.getY(k - w), points.getY(k - w - 1))
       add(x[i - 1], z[j - 1], x[i], z[j], top)

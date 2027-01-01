@@ -43,11 +43,19 @@ function fork(mesh) {
 
 const cell = n => Math.floor(n / 6)
 
-export function canopySites(colliders) {
+// The western shelf ends at the rise to the eastern trail. Use ground
+// elevation, not the height of a grip: a tall tree is still lowland habitat.
+// Ignore isolated patches beyond the ridge on the far side of the island.
+function low(x, ground) {
+  return x < 200 && ground >= 0.3 && ground <= 8.5
+}
+
+export function canopySites(colliders, branches) {
+  const lowland = []
   const tanager = [], trogon = [], crowns = new Map(), forks = new Map()
   let twig = 0
-  function add(p, dx, dy, dz, tree, fig, radius = 0) {
-    const species = range(p.x, p.z)
+  function add(p, dx, dy, dz, tree, fig, radius = 0, western = false) {
+    const species = western ? 'lowland' : range(p.x, p.z)
     const slope = dy / Math.hypot(dx, dz)
     if (!species || !Number.isFinite(slope) || Math.abs(slope) > 0.72) return
     // Project to an average face of the five-sided shoots on figs and
@@ -55,16 +63,17 @@ export function canopySites(colliders) {
     const y = p.y + 0.91 * radius * Math.sqrt(1 + slope * slope)
     const site = { x: p.x, y, z: p.z, yaw: Math.atan2(dz, -dx), slope, species, tree, fig }
     if (fig) site.twig = twig
-    const sites = species === 'tanager' ? tanager : trogon
+    const sites = western ? lowland : species === 'tanager' ? tanager : trogon
     sites.push(site)
   }
 
   function pachira(host, mesh, trail) {
     const { x, y, z, h, a, sx, sz } = host
-    if (!range(x, z)) return
+    const western = branches && low(x, y + 0.059 * h)
+    if (!mesh || (!western && !range(x, z))) return
     // Keep most perches by the trail, with occasional screened refuges
     // deeper in the stand. No random draws from the planting streams.
-    if (!trail && Math.sin(x * 2.37 + z * 1.92) < 0.81) return
+    if (!western && !trail && Math.sin(x * 2.37 + z * 1.92) < 0.81) return
     if (!forks.has(mesh)) forks.set(mesh, fork(mesh))
     const pick = forks.get(mesh)
     if (!pick) return
@@ -73,7 +82,12 @@ export function canopySites(colliders) {
     const v = world(pick.along)
     const p = world(pick.centre).add(new Vector3(x, y, z))
     const tree = 'pachira-' + Math.round(x * 100) + '-' + Math.round(z * 100)
-    add(p, v.x, v.y, v.z, tree, false)
+    add(p, v.x, v.y, v.z, tree, false, 0, western)
+  }
+  function western(x, y, z, h, a, mesh) {
+    if (!branches || !mesh) return
+    pachira({ x, y, z, h, a, sx: h, sz: h }, mesh, true)
+    crown(x, z, y + 1.06 * h, 0.42 * h)
   }
   function fig(station, path) {
     if (!range(path[0].x, path[0].z)) return
@@ -85,14 +99,15 @@ export function canopySites(colliders) {
     }
   }
   function cecropia(x, a, b, width) {
-    if (!range(a.x, a.z)) return
-    add(a.clone().lerp(b, 0.6), b.x - a.x, b.y - a.y, b.z - a.z, 'cecropia-' + x, false, width * 0.318)
+    const western = branches && low(x, land(a.x, a.z))
+    if (!western && !range(a.x, a.z)) return
+    add(a.clone().lerp(b, 0.6), b.x - a.x, b.y - a.y, b.z - a.z, 'cecropia-' + x, false, width * 0.318, western)
   }
 
   // Broad envelopes based on the same mature crowns as the sky field.
   // Leaves screen a sight line but only terrain and solid stems veto flight.
   function crown(x, z, y, radius) {
-    if (!range(x, z)) return
+    if (!range(x, z) && !(branches && x < 207 && y < 37)) return
     const volume = { x, z, y: y - 0.53 * radius, r: radius * 0.68 }
     for (let i = cell(x - radius); i <= cell(x + radius); i++)
       for (let j = cell(z - radius); j <= cell(z + radius); j++) {
@@ -134,7 +149,14 @@ export function canopySites(colliders) {
   // Use the completed obstacle grid, including trees planted after these
   // branches. Keep one clearance margin around the landing and its wings.
   function finish() {
-    for (const sites of [tanager, trogon]) {
+    // The sea-grape collector runs after the broadleaf pass. Keep its
+    // measured woody grips but not moving palm ribs or grackle food state.
+    for (const p of branches ?? []) {
+      if (p.type !== 'branch' || p.species !== 'sea-grape' || Math.abs(p.slope) > 0.72) continue
+      const { x, y, z, yaw, slope } = p
+      lowland.push({ x, y, z, yaw, slope, tree: p.crown, scrub: true, species: 'lowland', fig: false })
+    }
+    for (const sites of [tanager, trogon, lowland]) {
       let count = 0
       for (const p of sites) {
         if (!clear(p.x, p.y, p.z, 0.24)) continue
@@ -144,5 +166,5 @@ export function canopySites(colliders) {
       sites.length = count
     }
   }
-  return { tanager, trogon, pachira, fig, cecropia, crown, finish, clear, visible }
+  return { tanager, trogon, lowland, western, pachira, fig, cecropia, crown, finish, clear, visible }
 }

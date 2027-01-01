@@ -14,7 +14,7 @@ The game is a Vite-built JavaScript application with Three.js r187 and custom sh
 - The [Carib grackle](GRACKLE.md) uses the island clock, live water, player and planted geometry. [Habitat discovery](../src/grackle-range.js) finds ground, rock and tree supports. [Behavior](../src/grackle-choice.js) selects a destination and [flight](../src/grackle-flight.js) checks the route. See the [wildlife research shelf](WILDLIFE.md) for other species.
 - A [Green Kingfisher and two Great Kiskadees](FRESHWATER-BIRDS.md) hunt over the creek. The [shared clock](../src/river-birds.js) advances their prey and tests bill contact before drawing the rigs.
 - Six [Sanderlings](SANDERLING.md) feed along the western sand. The [shore sensor](../src/sanderling-shore.js) follows the live swash grid and the [flock](../src/sanderling-flock.js) steers each bird independently.
-- Two [Blue-gray Tanagers and two Gartered Trogons](CANOPY-BIRDS.md) move through separate stands of the eastern forest. Branch supports come from the planted geometry in [canopy-sites.js](../src/canopy-sites.js).
+- Two [Blue-gray Tanagers and two Gartered Trogons](CANOPY-BIRDS.md) use the eastern stands, with additional pairs in the lowland woods. Branch supports come from the planted geometry in [canopy-sites.js](../src/canopy-sites.js).
 - A [Brown Pelican and Magnificent Frigatebird](SEABIRDS.md) visit the western cove. The pelican lands on the same timber caps that [jetty.js](../src/jetty.js) positions above the seabed.
 - [Bird encounters and update cost](WILDLIFE.md#eye-level-encounters) describes how to sample all five groups on the built island.
 - src/resolution.js reads a local percentage and reflection policy per browser profile. Handhelds default to Adaptive and desktops to Standard. See the [mobile audit](performance/MOBILE.md) for refresh bounds and upload rules. src/main.js sizes the scene and output separately. The main camera uses the display aspect ratio. Depth reconstruction, the water surface and refraction follow the scene resolution. The [effect resolution](performance/MOBILE.md#effect-resolution) preset chooses reflection and lighting scale factors plus the world-space sunlight grid resolution. The final pass in src/exposure.js reconstructs the image at the output size. See [canopy lighting and resolution](CANOPY.md).
@@ -56,6 +56,14 @@ The game caps a live frame at 180 ms. That spans up to 11 water ticks at 60 Hz, 
 The GPU predicts the next tick in the same submission as the pool. For parcels already sliding on a rock, `gpu/spring-rock.js` projects the corrected velocity onto the local slope using the same cross sections as `falls-rock.js`. The CPU sweeps the current stone and body positions, resolves new contacts and delivers each arrival once. It can evaluate the full step locally during a seek or when the GPU is busy.
 
 `native/pressure.cpp` builds the ordered pairs in the upload buffer. The local solver can use that same graph for late steps. Within a single solve it computes each pair's initial separation once. Both projections reuse it in the original pair order and apply their own offsets. It uses double precision for accumulation and rounds the correction arrays to Float32 like the JavaScript fallback. Regenerate `src/pressure-binary.js` with `node tools/compile-pressure.mjs` using the same Zig toolchain as the shore kernel. Run `node --test tests/particle-pressure.test.mjs` to check the graph and both pressure passes against JavaScript.
+
+Around the plunge pool, the island parks the distant fixed beach survey,
+sand and tide pool as on the ridge. The creek, lower spring, moving window
+and nearby exterior sectors keep their clocks. At the falls, the curtain is
+built only when visible, without a speculative mesh worker wait. A 75 cm
+margin prevents repeated restarts near the bend. On exit the beach resumes
+with bounded catch-up, not a replay of the entire visit. The beach can
+therefore have a different distant foam history after a waterfall trip.
 
 At 30 Hz, the first tick can dispatch a second prediction while the coastal grids run. An independent readback slot keeps late results out of the following frame. The fallback timer targets half the cost of recent local pressure solves, rounded up to 1–2 ms. Three consecutive misses suspend the extra dispatch for two seconds while the usual prediction and both physics ticks continue. The mesh worker receives the final tick. Pausing flushes the outstanding step and resetting cancels it.
 

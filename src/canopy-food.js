@@ -58,8 +58,7 @@ export function canopyFood(world, body, crop, birds, rigs) {
   function hide() {
     for (const part of parts) part.visible = false
   }
-  function draw(t, player) {
-    for (const part of parts) part.count = 0
+  function drawFigs(t, player) {
     for (const site of crop.fruit.keys()) {
       if (Math.hypot(site.x - player.x, site.z - player.z) > 29) continue
       canopyReach(site.species, 0, reach).applyAxisAngle(up, site.yaw)
@@ -75,6 +74,12 @@ export function canopyFood(world, body, crop, birds, rigs) {
       pose.updateMatrix()
       figs.setMatrixAt(figs.count++, pose.matrix)
     }
+  }
+  function draw(t, player) {
+    for (const part of parts) part.count = 0
+    // Only the eastern trees bear modelled figs. Avoid traversing all
+    // their stems from the western lowlands, including at the falls.
+    if (birds[0].active || birds[2].active) drawFigs(t, player)
     for (const b of birds) {
       const rig = rigs[b.id]
       if (!rig.root.visible) continue

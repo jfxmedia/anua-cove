@@ -35,6 +35,7 @@ function clearance(route, flock, p) {
   for (let i = 1; i < n; i++) {
     const u = i / n
     position(route, route.start + route.duration * u, p)
+    if (flock.habitat?.blocked?.(p.x, p.y + 0.08, p.z)) return false
     const ground = flock.surface(p.x, p.z)
     const extra = ground + 0.15 * smooth(0, 0.1, Math.min(u, 1 - u)) - p.y
     if (extra > 0) route.lift += extra / (4 * u * (1 - u))
@@ -69,7 +70,7 @@ export function flush(b, flock, shore, player, t, copied) {
       const p = other.arc ?? other
       space = Math.min(space, Math.hypot(p.x - x, p.z - z))
     }
-    if (space < 0.39) continue
+    if (space < 0.39 || b.senses?.crowding(x, toY, z, 0.46) > 0.25) continue
     const merit = crossing ? Math.min(4.5, room) + space + b.random() * 0.45
       : Math.min(3.7, room) + space - Math.abs(d - 2.75) * 0.5 + 0.3 * Math.sign(x - b.x) * sign
     if (merit <= best) continue

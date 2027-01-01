@@ -49,11 +49,11 @@ const ready = b => b && b.state === 'watch' && !b.air && !b.feed && !b.carry
 // Livezey's Pipeline Road key describes high rising/falling tanager pairs
 // and a steady 2–3 whistles/s for the trogon, with slower, sharper calls.
 // Reply probability and the longer quiet intervals at noon are game choices.
-function duet(pair, trogon) {
+function duet(pair, trogon, seed) {
   let random, next, lastAlarm, singer, reply, count, index, period
 
   function reset(t) {
-    random = rng((trogon ? 51771 : 83136) + Math.floor(t))
+    random = rng((trogon ? 51771 : 83136) + seed + Math.floor(t))
     next = t + 6 + 15 * random()
     singer = null
     lastAlarm = -Infinity
@@ -120,22 +120,21 @@ function duet(pair, trogon) {
 }
 
 export function canopyCalls(birds) {
-  const pairs = {
-    tanager: duet(birds.filter(b => b.species === 'tanager'), false),
-    trogon: duet(birds.filter(b => b.species === 'trogon'), true),
+  const pairs = []
+  for (let i = 0; i < birds.length; i += 2) {
+    pairs.push(duet(birds.slice(i, i + 2), birds[i].species === 'trogon', i < 4 ? 0 : i * 7919))
   }
-  function reset(t = 0) {
-    for (const b of birds) {
-      b.voice = null
-      b.gape = 0
+  function reset(t = 0, first = 0, end = birds.length) {
+    for (let i = first; i < end; i++) {
+      birds[i].voice = null
+      birds[i].gape = 0
+      if (!(i % 2)) pairs[i >> 1].reset(t)
     }
-    pairs.tanager.reset(t)
-    pairs.trogon.reset(t)
   }
   function step(t, player, hour) {
     const night = isNight(hour)
-    pairs.tanager.step(t, hour, night)
-    pairs.trogon.step(t, hour, night)
+    for (let i = 0; i < pairs.length; i++)
+      if (birds[2 * i].active !== false) pairs[i].step(t, hour, night)
     for (const b of birds) {
       b.gape = 0
       if (!b.voice) continue
@@ -147,5 +146,5 @@ export function canopyCalls(birds) {
     }
   }
   reset()
-  return { reset, step, alarm: (b, t) => pairs[b.species].alarm(b, t) }
+  return { reset, step, alarm: (b, t) => pairs[b.id >> 1].alarm(b, t) }
 }

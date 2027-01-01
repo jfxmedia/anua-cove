@@ -1,6 +1,7 @@
 import { islandFar } from './view-distance.js'
 import { createShoreBird } from './grackle.js'
-import { sightCeiling } from './grackle-sight.js'
+import { birdSenses } from './bird-senses.js'
+import { canSee, clearLine, sightCeiling } from './grackle-sight.js'
 import { createSanderlings } from './sanderlings.js'
 import { riverPerches } from './river-perches.js'
 import { createRiverBirds } from './river-birds.js'
@@ -140,10 +141,10 @@ export function createView(
   u.rockFlow = uniform(swash.flow.bake())
   u.poolMap.value = swash.installPool(compact, true, loaded.seaSeed)
   swash.creek.cascade.enableFluid(renderer.springFluid?.())
+  env.canopy = canopySites(colliders, env.birdPerches ??= [])
   plant(env, tile.palms)
   const garden = groundCover(env)
   env.flush()
-  env.canopy = canopySites(colliders)
   easternForest(env, indirect.stampCrown)
   ridgeTrees(env, indirect.stampCrown)
   batchPalms(world, env)
@@ -183,6 +184,14 @@ export function createView(
   const riverBirds = createRiverBirds(world, u, perches, swash, grackle.habitat, grackle.birds)
   const canopyBirds = createCanopyBirds(world, u, env.canopy)
   const seabirds = createSeabirds(world, u, posts, swash, diagnostic.get('start') === 'pilings')
+  const senses = birdSenses({ grackle, sanderlings, riverBirds, canopyBirds, seabirds }, u, (a, b, t) => {
+    if (a.group === grackle) return canSee(a.bird, b, t, 0.06)
+    const sand = a.group === sanderlings
+    const eye = { x: a.x, y: a.y + (sand ? 0.13 : 0.12), z: a.z }
+    const bill = { x: b.x, y: b.y + (sand ? 0.025 : 0.06), z: b.z }
+    return clearLine(grackle.habitat, eye, bill, t) &&
+      (a.group !== canopyBirds || canopyBirds.visible(eye, bill))
+  })
   const shadows = sunShadows(world, u, compact)
   const terrainBlocks = handheld && diagnostic.has('verify') &&
     diagnostic.get('terrainBlocks') === '1' && supportsTileBatches(renderer)
@@ -315,6 +324,11 @@ export function createView(
     plane.reset()
     caustics.invalidate()
   }
+  function updateAtmosphere(time, hour) {
+    u.t.value = time
+    offshoreWind(time, u.seaWind.value)
+    clock(hour)
+  }
   let inspecting = false
   function render(
     player,
@@ -343,11 +357,9 @@ export function createView(
       } else stone.scale.copy(pebbleScale)
       stone.position.sub(offset.copy(rockCenter).multiply(stone.scale).applyQuaternion(stone.quaternion))
     }
-    u.t.value = time
+    updateAtmosphere(time, hour)
     const wave = manualWave(time)
-    offshoreWind(time, u.seaWind.value)
     u.bigWave.value.set(wave.origin, wave.amplitude)
-    clock(hour)
     if (indirect.update(hour)) oldReflection = -10
     const beforeShore = prepared?.start ?? (benchmark ? performance.now() : 0)
     const priorShore = prepared?.previous ?? swash.last
@@ -362,6 +374,7 @@ export function createView(
     if (!flight) {
       boat.update(time)
       water.step(time, player, contacts)
+      senses.step(time)
       grackle.step(time, player, hour)
       sanderlings.step(time, player, hour)
       riverBirds.step(time, player, hour)
@@ -653,6 +666,7 @@ export function createView(
     dew.reset()
     boat.reset()
     contacts.reset()
+    senses.reset()
     grackle.reset()
     sanderlings.reset()
     riverBirds.reset()
@@ -695,6 +709,8 @@ export function createView(
     brush,
     garden,
     avatar,
+    updateAtmosphere,
+    senses,
     grackle,
     sanderlings,
     riverBirds,
