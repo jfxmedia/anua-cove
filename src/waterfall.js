@@ -195,6 +195,11 @@ void main(){
  vec4 riffle=chopAt(vec2(3.68*st.x,1.03*st.y)-vec2(0.,.36*t))-.5;
  float crest=smoothstep(-.09,.29,slopes.b+.54*fold.y+.64*riffle.r);
  float lace=smoothstep(.41,.69,pores.a+.32*riffle.g+.24*slopes.a);
+ // Capillary corrugations narrow across the flow. Separate their
+ // travel from the patch below without warping the upstream chart.
+ vec4 fine=foamAt(st*vec2(5.6,2.17)+vec2(.13,.81*t));
+ float fleck=smoothstep(.38,.74,fine.a+.27*riffle.b);
+ float vein=smoothstep(.095,.36,.78*riffle.b+.52*slopes.r+.26*(fine.r-.5));
  float rim=smoothstep(.57,1.,abs(sheet.x));
  float stretch=smoothstep(.12,1.,sheet.y);
  float thread=smoothstep(.18,.84,pores.g+.28*pores.b+.24*fold.x);
@@ -232,7 +237,13 @@ void main(){
    visible=visible && dot(axis,eye)>0.;
    vec3 ripple=vec3(riffle.r,slopes.a,fold.x+riffle.g);
    n=normalize(axis+.62*(ripple-axis*dot(ripple,axis)));
-   cover=smoothstep(.045,.47,mass)*(.54+.46*crest);
+   float facing=sat(dot(axis,eye));
+   cover=smoothstep(.06,.63,mass)*(.49+.51*fleck)*smoothstep(.025,.62,facing);
+   if(sheet.y>1.625){
+     // Integrate the loose volume's chord. The wide support of a
+     // subpixel tip should never reveal the ring that contains it.
+     cover*=.74*smoothstep(.04,.72,facing*facing-sheet.x*sheet.x);
+   }
    airFill=sheetAir(mass,load.z,thread,foamAmount).y;
  }else if(!splash){
    // Keep one continuous reflection across the sheet. The lateral
@@ -268,6 +279,13 @@ void main(){
      // A real cut can run across the middle of an otherwise full
      // bank. Thin its last cell from the inside, including the ends.
      cover*=1.-smoothstep(.14+.30*lace,.93,fringe);
+     // When two paths diverge the last few triangles can turn
+     // edge-on or run straight into a receiver. Fade the stretched
+     // connection and let the free, rounded volumes carry the flow.
+     float aligned=abs(dot(normal,axis));
+     cover*=.24+.76*smoothstep(.05,.53,aligned);
+     cover*=smoothstep(.0,.019,fallDepth(opaqueDepth)-1./gl_FragCoord.w);
+     cover*=1.-(.50-.35*fleck)*stretch*(1.-mass);
    }
  }else{
    // Resolve a closed neck or bead once. Lighting with the swept
@@ -338,9 +356,10 @@ void main(){
  // Small turning facets reflect a broken strip of the overhead
  // opening. Integrate these alongside the resolved mirror direction.
  float roll=jet?1.:curtain?smoothstep(.02,.47,stretch+.22*load.y):0.;
- float facets=roll*(.12+.88*crest)*(.16+.84*lace)*(1.-airFill);
- float sheen=facets*(jet?.75:.46)*(.50+.50*openSky);
- vec3 skyFill=mix(fill,ambient,.6)*vec3(1.78,1.85,1.92);
+ float facets=roll*(.09+.91*crest)*(.13+.87*lace)*(1.-airFill);
+ float filament=(jet?.68:.26*roll)*(vein+.34*fleck);
+ float sheen=sat(facets*(jet?.81:.51)+filament)*(.63+.37*openSky);
+ vec3 skyFill=mix(fill,ambient,.6)*vec3(2.28,2.32,2.36);
  reflected=mix(reflected,skyFill,sheen/max(.001,fres+sheen));
  fres+=sheen*(1.-fres);
  // Only a resolved, coherent free water sheet can use a scene lookup.
@@ -398,11 +417,14 @@ void main(){
  // Deep froth receives light through neighbouring bubbles as well
  // as the local surface. Hung drops keep their own tighter lighting.
  if(curtain){
-   float foldLight=.42+.39*crest+.19*lace;
-   white*=1.+(.32+.59*foldLight)*airFill;
-   white+=skyFill*bankDepth*(.07+.18*foldLight);
+   float foldLight=.16+.29*crest+.13*lace+.42*fleck;
+   white*=.81+.38*fleck+(.25+.84*foldLight)*airFill;
+   white+=skyFill*bankDepth*(.035+.24*foldLight+.17*vein);
  }
  float bubbles=mix(backing.y,airFill,.74*bankDepth);
+ // Fine windows across a tumbling lip, with a continuous white
+ // backing only where several depths of bubbles overlap.
+ if(curtain)bubbles*=.54+.46*mix(fleck,1.,.80*bankDepth);
  // Composite each contribution once. The uncovered fraction transmits
  // the actual lit rock or pool behind the sheet at this exact pixel.
  float sunCover=(1.-bubbles)*glint;

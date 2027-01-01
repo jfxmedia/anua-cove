@@ -46,7 +46,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat, jet) {
     const { x, y, z, vx, vy, vz, progress } = point
     const distance = falls.x - x, s = distance + (top - y), across = z - falls.z
     const secondary = point.span !== undefined
-    if (!secondary && !point.run) jet?.(point, age, amount, noise, volume, froth)
+    if (!secondary) jet?.(point, age, amount, noise, volume, froth)
     const forward = max(.45, vx - vy)
     const grade = min(1, max(0, vx / forward))
     const drift = min(.5, max(-.5, vz / forward))
