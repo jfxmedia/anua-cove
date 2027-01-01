@@ -43,7 +43,8 @@ swellTest('roaming shore depth, wake current and wet steps stay continuous at th
   const player = { x: 17, z: -8, y: 1 }
   for (let i = 0; i <= 7; i++) s.update(i / 15, 12, player)
   assert(s.kernel && s.windowActive)
-  const x = 17.05, z = -9.5, eps = .00001
+  // With the coastal shelves in the swell field the dry margin lies 2 cm farther east.
+  const x = 17.07, z = -9.5, eps = .00001
   // The two independently solved and sampled pages disagree at this
   // real shoreline point. A hard selection abruptly dries the wave cell.
   const before = depth(s, x, z + eps, 0), after = depth(s, x, z - eps, 1)
@@ -68,7 +69,7 @@ swellTest('roaming shore depth, wake current and wet steps stay continuous at th
   // The receding lip reaches this east-facing strip in only the outer
   // survey. Reconstruct its two physical footprints across the slope.
   for (let i = 8; i <= 14; i++) s.update(i / 15, 12, player)
-  const toe = 17.468
+  const toe = 17.47
   assert(s.level(toe, z, 14 / 15) < land(toe, z))
   function rim(layer, at) {
     const { left, span } = pages[layer]
