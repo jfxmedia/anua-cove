@@ -1,79 +1,58 @@
 import { clamp, rng, smooth } from './coast.js'
 import { creekAt, falls, pool } from './jungle-creek.js'
+import { ledgeWall, sprayHitsRock } from './falls-rock.js'
 import { flowFraction } from './rain-cycle.js'
 
 const { sqrt, min, max, abs, floor } = Math
 export const raftCapacity = 352
 const rate = 20,
   dt = 1 / rate,
-  dz = 0.004,
-  stepY = 0.008
-const first = 0.71,
-  count = 265,
+  dz = 0.004
+const first = 0.028,
+  count = Math.floor((falls.width * 0.84 - first) / dz) + 1,
   bucket = 0.025
 const offsets = [-129, -128, -127, -1, 0, 1, 127, 128, 129]
 
-// Trace the actual emerged waterline. Keep discontinuities: the two
-// sides of a deep cleft are not one smooth surface. Cache just the rock
-// cross sections, NOT the height or motion of the water next to them.
+// Only the lower, fractured waterfall ledge can catch impact foam.
+// The other creek boulders may occlude a section but cannot source it.
+// A projecting crown is not the waterline: test the face at pool height.
 function survey(colliders) {
-  const rocks = (colliders ?? []).filter(
-    (o) =>
-      o.creek &&
-      o.shape?.face &&
-      o.shape?.height &&
-      o.shape.bounds.max.y >= falls.y - 0.05 &&
-      o.shape.bounds.min.x < falls.x &&
-      o.shape.bounds.max.x > pool.x &&
-      abs(o.z - falls.z) < 2.7,
-  )
-  function edge(z, y) {
-    let distance = Infinity
-    for (const { shape } of rocks) {
-      if (z >= shape.bounds.min.z && z <= shape.bounds.max.z)
-        distance = min(distance, shape.face(pool.x, z, 1, 0, y))
-    }
-    return pool.x + distance
-  }
+  const cascade = colliders?.find((o) => o.cascade && o.shape?.face)
+  const others = colliders?.filter((o) => o.creek && !o.cascade && o.shape?.face) ?? []
+  const support = {}
   return [-1, 1].map((side) => {
     const line = [],
       sources = []
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; cascade && i < count; i++) {
       const z = falls.z + side * (first + i * dz)
-      const x = edge(z, falls.y)
-      const slope = (edge(z, falls.y + stepY) - edge(z, falls.y - stepY)) / (2 * stepY)
-      const c = x > pool.x + 0.65 && x < falls.x && creekAt(x - 0.01, z)
+      const x = ledgeWall(1, falls.y, z, support)
+      const block = support.block
+      const c = creekAt(x - 0.01, z)
       if (
+        !block ||
         !c ||
         c.level !== falls.y ||
         c.depth < 0.06 ||
-        !(abs(slope) < 1.45) ||
-        rocks.some((o) => o.shape.height(x - 0.009, z) > falls.y - 0.003)
+        abs(pool.x + cascade.shape.face(pool.x, z, 1, 0, falls.y) - x) > 0.004 ||
+        others.some((o) => pool.x + o.shape.face(pool.x, z, 1, 0, falls.y) < x + 0.03)
       ) {
         line.push(null)
         continue
       }
-      line.push({ x, z, slope, vx: c.vx, vz: c.vz, tangent: 0 })
+      line.push({ x, z, block, vx: c.vx, vz: c.vz, tangent: 0 })
     }
-    for (let i = 1; i < count - 1; i++) {
+    for (let i = 1; i < line.length - 1; i++) {
       const a = line[i - 1],
         b = line[i],
         c = line[i + 1]
-      if (!b) continue
-      if (a && c && abs(c.x - a.x) < 0.024) b.tangent = (c.x - a.x) / (2 * dz * side)
-      // Leave the impact core to cascade-foam. Only seed continuous
-      // sections where a train of small bubbles can reach the toe.
+      if (!b || a?.block !== b.block || c?.block !== b.block) continue
+      b.tangent = clamp((c.x - a.x) / (2 * dz * side), -2, 2)
       const l = line[i - 5],
         r = line[i + 5]
-      if (b.x < pool.x + 2.1 && l && r && abs(l.x - b.x) + abs(r.x - b.x) < 0.058) sources.push(i)
+      if (l?.block === b.block && r?.block === b.block && abs(l.x - b.x) + abs(r.x - b.x) < 0.058)
+        sources.push(i)
     }
-    const nearby = rocks.filter(
-      ({ shape: { bounds: b } }) =>
-        b.min.x < pool.x + 2.43 &&
-        b.max.x > pool.x + 0.3 &&
-        (side > 0 ? b.max.z > falls.z + 0.5 : b.min.z < falls.z - 0.5),
-    )
-    return { side, line, sources, nearby, credit: 0, load: 0 }
+    return { side, line, sources, credit: 0, load: 0 }
   })
 }
 
@@ -84,7 +63,8 @@ export function rockRafts(creek) {
   const particles = Array.from({ length: raftCapacity }, () => ({ life: 0, sample: {} }))
   const visible = [],
     heads = new Int16Array(128 * 256),
-    jet = {}
+    jet = {},
+    support = {}
   const stats = { sites: 0, emitted: 0, released: 0, retained: 0, live: 0, paired: 0, burst: 0 }
   let banks, source, tick, random, cursor
   function reset() {
@@ -114,6 +94,8 @@ export function rockRafts(creek) {
       const e = hits[i]
       if (e.i <= end - 6) break
       if (e.i > end || e.stage !== 2 || e.obstacle) continue
+      // A remote disturbance in the pool cannot refill the toe.
+      if (abs(e.z - falls.z) > falls.width || abs(e.x - ledgeWall(1, falls.y, e.z)) > 0.98) continue
       const impulse = e.volume * max(0, (e.speed ?? -e.vy) - 0.35) * (0.45 + e.rough)
       const share = smooth(-0.2, 0.2, e.z - falls.z)
       left += impulse * (1 - share)
@@ -133,10 +115,14 @@ export function rockRafts(creek) {
         for (let h = 0; h < n; h++) {
           const i = j + Math.round((random() - random()) * 11)
           const cell = bank.line[i]
-          if (!cell || cell.x > pool.x + 2.1 || abs(cell.x - bank.line[j].x) > 0.048) continue
+          if (!cell || cell.block !== bank.line[j].block || abs(cell.x - bank.line[j].x) > 0.048)
+            continue
           const radius = 0.0022 + 0.007 * random() ** 2
           const z = cell.z + (random() - 0.5) * dz
-          const x = cell.x - radius * (0.72 + random() ** 2 * 4.5)
+          const y = creek.level(cell.x - 0.008, z, falls.y)
+          const wall = ledgeWall(1, y, z, support)
+          if (support.block !== cell.block || abs(wall - cell.x) > 0.055) continue
+          const x = wall - radius * (0.63 + random() ** 2 * 2.9)
           if (!creek.inPool(x, z)) continue
           let k = 0
           while (particles[cursor].life && k++ < raftCapacity) cursor = (cursor + 1) % raftCapacity
@@ -146,6 +132,7 @@ export function rockRafts(creek) {
           }
           const p = particles[cursor]
           p.bank = bank
+          p.block = cell.block
           p.x = p.lastX = x
           p.z = p.lastZ = z
           p.radius = radius
@@ -214,30 +201,37 @@ export function rockRafts(creek) {
         continue
       }
       const { x, z, bank, radius } = p
-      const cell = bank.line[Math.round((abs(z - falls.z) - first) / dz)]
+      const cell = bank.line[Math.round(((z - falls.z) * bank.side - first) / dz)]
       const y = creek.level(x, z, falls.y)
       const slope = cell?.tangent ?? 0
-      const wall = cell
-        ? cell.x + cell.slope * clamp(y - falls.y, -stepY, stepY) + slope * (z - cell.z)
-        : Infinity
+      const wall = ledgeWall(1, y, z, support)
+      if (!support.block || abs(z - falls.z) > falls.width || wall - x > 0.32) {
+        p.life = 0
+        continue
+      }
+      if (support.block !== p.block) release(p)
       const gap = wall - x
       if (gap < -0.012 || !creek.inPool(x, z)) {
         p.life = 0
         continue
       }
-      const near = 1 - smooth(radius, 0.045, gap)
+      const near = 1 - smooth(1.8 * radius, 0.039, gap)
       const pinned = p.held && near > 0
       const wave = (creek.level(x - 0.028, z, y) - y) / 0.028
       const cross = (creek.level(x, z - 0.018, y) - creek.level(x, z + 0.018, y)) / 0.036
       const impact = creek.jetDrift(x, z, jet)
-      const drift = flow * (cell?.vx ?? -0.1)
+      // The surveyed bulk outflow is rapid here; it is not the
+      // velocity of the boundary layer in contact with the rock.
+      // Attenuate that component only. Incoming jet and slope still
+      // strip a pressured group off its ledge.
+      const drift = flow * (cell?.vx ?? -0.1) * (1 - 0.83 * near)
       const u = drift + 0.62 * wave + (impact ? jet.x : 0)
       const v = flow * (cell?.vz ?? -0.01) + 0.62 * cross + (impact ? jet.z : 0)
       const pull = (slope * v - u) / sqrt(1 + slope * slope)
       if (!pinned || pull > 0.11 + 0.13 * p.seed || p.age / p.life > 0.54 + 0.43 * p.seed) release(p)
       const stick = p.held ? near : 0
       const slide = (u * slope + v) / (1 + slope * slope)
-      const grip = clamp((gap - 0.78 * radius) * 5, -0.07, 0.06)
+      const grip = clamp((gap - 0.69 * radius) * 8, -0.07, 0.06)
       // Drag along the true tangent. No rotational or clock force.
       const vx = (1 - stick) * u + stick * (grip + 0.16 * slide * slope)
       const vz = (1 - stick) * v + stick * (0.16 * slide)
@@ -247,16 +241,6 @@ export function rockRafts(creek) {
       p.z = z + p.vz * dt
       p.pack += (initial ? 1 : 0.32) * (min(1, p.contacts * 0.24) - p.pack)
     }
-  }
-  // The impact may lift a cap above a sloping triangle or carry it
-  // underneath an overhang. Only publish the part exposed to the sky.
-  function covered(bank, x, y, z) {
-    for (const { shape } of bank.nearby) {
-      const b = shape.bounds
-      if (x >= b.min.x && x <= b.max.x && z >= b.min.z && z <= b.max.z && shape.height(x, z) >= y)
-        return true
-    }
-    return false
   }
   function step(t, player) {
     const distance = player ? Math.hypot(player.x - pool.x, player.z - pool.z) : Infinity
@@ -282,11 +266,17 @@ export function rockRafts(creek) {
       a.x = p.lastX + f * (p.x - p.lastX)
       a.z = p.lastZ + f * (p.z - p.lastZ)
       a.y = creek.level(a.x, a.z, falls.y)
-      if (covered(p.bank, a.x, a.y, a.z)) continue
+      // Clip against the actual undercut, not its overhead crown.
+      const gap = ledgeWall(1, a.y, a.z, support) - a.x
+      if (!support.block || gap < 0 || gap >= 0.32 || sprayHitsRock(a.x, a.y, a.z)) continue
       a.radius = p.radius
       a.seed = p.seed
       a.pack = p.pack
-      a.alpha = fade * smooth(0, 0.13, p.age) * (1 - smooth(p.life - 0.11, p.life, p.age))
+      a.alpha =
+        fade *
+        (1 - smooth(0.13, 0.32, gap)) *
+        smooth(0, 0.13, p.age) *
+        (1 - smooth(p.life - 0.11, p.life, p.age))
       if (a.alpha <= 0.002) continue
       a.released = !p.held
       if (p.held) stats.retained++
