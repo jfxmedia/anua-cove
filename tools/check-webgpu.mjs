@@ -894,8 +894,13 @@ async function verifyIsland() {
     const { player, view: { water, swash }, renderer } = anua
     const { creek } = swash
     anua.frame(x, z, yaw, pitch, 13.3, 12)
-    player.drop()
+    // Finish the approach draw and its pressure prediction before the
+    // synthetic loop. Otherwise a slow setup frame can occupy the only
+    // readback slot for the entire throw on a software adapter.
+    await renderer.settle()
     const { fluid } = creek.cascade
+    await fluid.pending
+    player.drop()
     const start = { ...fluid.stats }
     let contacts = 0, clinging = 0, left = 0, right = 0, bubbling = 0
     for (let i = 1; i <= 120; i++) {
