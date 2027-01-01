@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import sharp from 'sharp'
-import { Vector3 } from 'three'
+import { Triangle, Vector3 } from 'three'
 import { land } from '../src/coast.js'
 import { BrushField } from '../src/brush.js'
 import { coastalPalms, plantCoastalPalms } from '../src/coastal-palms.js'
@@ -40,11 +40,41 @@ test('the three short palms keep the same crown geometry and stem collisions acr
   }
   assert.equal(meshes.length, 20)
   assert.equal(colliders.length, 19)
-  assert(triangles < 55_000, `keep the complete planting within the mesh budget (got ${triangles})`)
+  assert(triangles < 100_000, `keep the complete planting within the mesh budget (got ${triangles})`)
   for (const [x, z] of coastalPalms.paurotis.sites) {
     const bank = creekAt(x, z)?.bank
     assert(bank > .6 && bank < 2, 'place paurotis on dry roots alongside freshwater')
   }
+})
+
+test('overlapping leaf blades fill the inner crown at every site and retain separate springs', () => {
+  const brush = new BrushField()
+  const { meshes } = survey(brush)
+  const face = new Triangle(), center = new Vector3(), pivot = new Vector3()
+  const sampled = new Set()
+  for (const cell of brush.cells.values())
+    for (const point of cell) sampled.add(point.hinge.id)
+  for (const mesh of meshes.filter(m => m.name.endsWith(' fronds'))) {
+    const { index, attributes: { position, uv, hinge } } = mesh.geometry
+    const fronds = new Set()
+    let inner = 0
+    for (let i = 0; i < index.count; i += 3) {
+      const a = index.getX(i)
+      if (uv.getX(a) >= .875) continue // exclude ribs and unopened spears
+      fronds.add(hinge.getW(a))
+      face.setFromAttributeAndIndices(position, a, index.getX(i + 1), index.getX(i + 2))
+      face.getMidpoint(center)
+      pivot.fromBufferAttribute(hinge, a)
+      if (center.distanceToSquared(pivot) < .75 ** 2) inner += face.getArea()
+    }
+    // One-sided blade area within 75 cm of the individual attachments.
+    // The sparse crowns had under 1.6 square metres even in the clumps.
+    assert(inner > 4, mesh.name)
+    const minimum = mesh.name.startsWith('Paurotis') ? 40 : 18
+    assert(fronds.size >= minimum)
+    for (const slot of fronds) assert(sampled.has(slot), 'each leaf responds to contact')
+  }
+  brush.dispose()
 })
 
 test('a passing body bends sampled fronds from each species and releases them', () => {
