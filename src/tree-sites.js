@@ -38,6 +38,12 @@ export const trumpetTrees = [
   [118.6, 57.5, 7.1, 2.15],
   [68.4, 52.7, 5.5, 0.71],
   [38, 55, 6.5, 1.72],
+  // Pioneers on firm, lit shoulders above three of the wider pools.
+  // Angle the young crowns toward the openings, leaving the water clear.
+  [92, 36.7, 4.4, 1.76],
+  [176, 44.7, 5.7, -0.86],
+  [175.2, 38.9, 2.6, 1.83],
+  [200.7, 49.4, 4.9, -1.96],
 ]
 
 // Low salt-pruned crowns behind the wash line. Keep the sand fan and

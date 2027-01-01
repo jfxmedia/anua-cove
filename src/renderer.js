@@ -448,7 +448,7 @@ export function createView(
       receivers.reset()
       caustics.invalidate()
     }
-    const hidden = !plane.force && receivers.hidden(camera, time, canSkip)
+    const hidden = !plane.force && receivers.hidden(camera, time, canSkip, plane.height)
     const nearBoat = boat.near(camera.position)
     const boatGuard = phoneReuse && !hidden && u.mirrorDetail.value > 0 && nearBoat
     let inLens = false
@@ -565,7 +565,7 @@ export function createView(
         sample?.mark('lighting')
         lighting.render(renderer, camera)
       })
-      if (canSkip) receivers.sample(camera, time, base.depthTexture, projection.eyeToWorld.value)
+      if (canSkip) receivers.sample(camera, time, base.depthTexture, projection.eyeToWorld.value, plane.height)
       passWork?.mark('sea')
       sample?.mark('sea')
       renderer.batch(() => {

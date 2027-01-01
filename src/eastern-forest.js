@@ -1,12 +1,13 @@
 import { creekAt } from './jungle-creek.js'
 import { bankSite } from './creek-site.js'
+import { upperFlora } from './upper-flora.js'
 // Rebuild the seeded v0.116 mountain forest. Maintain independent streams for layout, growth and detail.
 import { Vector3 } from 'three'
 import { crestScale } from './ridge-trees.js'
 import { smooth, rng, originalForestSurvey, forestSurvey, land } from './coast.js'
 import { cliffX, exposure } from './headland.js'
 import { distantForest } from './distant-forest.js'
-import { forestHabitat, shrubSize } from './forest-habitat.js'
+import { canopySurvey, forestHabitat, shrubSize } from './forest-habitat.js'
 import { floorSample } from './trail-floor.js'
 import { palms } from './vegetation.js'
 import { foliageBed } from './botany.js'
@@ -121,8 +122,9 @@ export function treeVariant(meshes, species, variant) {
   return name
 }
 export function easternForest(env, stampCrown) {
-  const heightAt = (x, z, survey) => creekAt(x, z) ? land(x, z) : survey
+  const heightAt = (x, z, survey, u, v) => x !== u || z !== v || creekAt(x, z) ? land(x, z) : survey
   const { batch, material, colliders } = env,
+    rocks = colliders.filter(o => o.upper),
     random = rng(70427),
     distant = distantForest(env),
     wood = material('tree', ['DOUBLE', 'WOOD', 'RANGE_FADE', 'TREE_ORIGIN']),
@@ -229,8 +231,8 @@ export function easternForest(env, stampCrown) {
   let trees = 0
   for (const site of matureStands(random, growth, locations)) {
     const { near, height, ground, size, yaw, light } = site
-    const [x, z] = bankSite(site.x, site.z, 0.88)
-    const base = heightAt(x, z, ground) - 0.059 * height,
+    const [x, z] = bankSite(site.x, site.z, 0.88, 0.42 * Math.max(site.sx, site.sz), rocks)
+    const base = heightAt(x, z, ground, site.x, site.z) - 0.059 * height,
       buttressed =
         x >= 195 &&
         !near &&
@@ -262,8 +264,8 @@ export function easternForest(env, stampCrown) {
     if (!site) continue
     const { near: J, height, ground } = site,
       V = S >= 195 && J && J.distance > 2.9 && O > 7 && Math.hypot(S - F, Y - R) > 2.1
-    const [x, z] = bankSite(S, Y, 0.58)
-    tree(x, heightAt(x, z, ground) - 0.059 * height, z, site, K, 1, false, V)
+    const [x, z] = bankSite(S, Y, 0.58, 0.42 * Math.max(site.sx, site.sz), rocks)
+    tree(x, heightAt(x, z, ground, S, Y) - 0.059 * height, z, site, K, 1, false, V)
   }
   env.flush(38)
   ramones(env, ramonTrees)
@@ -282,7 +284,7 @@ export function easternForest(env, stampCrown) {
     if (altitude < 1) return
     const [X, Z] = bankSite(x, z, 0.55)
     const soil = floorSample(env.floorPatches, X, Z)
-    const y = soil?.y ?? heightAt(X, Z, altitude)
+    const y = soil?.y ?? heightAt(X, Z, altitude, x, z)
     const grade = soil ? Math.hypot(soil.slopeX, soil.slopeZ) : 0
     const vigor = standVigor(X, Z, y, grade)
     if (grade > 1.55 || vigor < 0.11) return
@@ -413,7 +415,9 @@ export function easternForest(env, stampCrown) {
   )
   const figs = figOrchard(env, hosts)
   const verge = thicket(env, hosts, shoots, vines)
-  const habitat = forestHabitat(env, wildHosts, hosts, distant)
+  const lightAt = canopySurvey([...wildHosts, ...hosts])
+  upperFlora(env, lightAt, distant)
+  const habitat = forestHabitat(env, wildHosts, hosts, distant, lightAt)
   distant.finish()
   return {
     ramones: ramonTrees.length,

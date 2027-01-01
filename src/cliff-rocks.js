@@ -7,7 +7,7 @@ import { floorSample } from './trail-floor.js'
 // A long split along the bedding, two transverse breaks and a chipped lip.
 // Bake the tilt into the mesh so the render and the upright collision index
 // use exactly the same vertices, even where a slab hangs over the shore.
-function fracture(seed, depth, dip, tilt, worn = false) {
+export function fracture(seed, depth, dip, tilt, worn = false) {
   const random = rng(seed)
   const positions = [], uv = [], shades = [], indices = []
   function point(x, y, z, cleft) {

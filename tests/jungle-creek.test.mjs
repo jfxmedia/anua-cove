@@ -63,8 +63,8 @@ test('a fresh ring lands at the same crossing on a sloping pool, not at the end 
 test('a continuously wet, winding creek reaches a shallow jungle pool on both meshes', () => {
   const { field } = setup()
   const end = creekPath.at(-1)
-  // Measure to the spring beneath the slab, including the crossing of
-  // the pool. The old highland sites should be dry forest again.
+  // Preserve the original lower reach through the waterfall shelf.
+  // The retired highland sites to the north still stay dry.
   const length = end.s + Math.hypot(falls.x - end.x, falls.z - end.z) + 1.6
   assert.ok(Math.abs(length - 50 * .3048) < .03)
   assert.ok(end.x > creekPath[0].x && end.s > Math.hypot(end.x - creekPath[0].x, end.z - creekPath[0].z))
@@ -105,7 +105,7 @@ test('a continuously wet, winding creek reaches a shallow jungle pool on both me
     const upstream = x + .05 * i
     assert.ok(land(upstream, z) < field.level(upstream, z, 0))
   }
-  assert.ok(land(x + 1.75, z) > field.level(x + 1.75, z, 0))
+  assert.ok(land(x + 1.75, z) < field.level(x + 1.75, z, 0))
   assert.ok(creekAt(x + .2, z).vx < -1)
   assert.equal(field.level(-4, 3, .23), .23)
 })

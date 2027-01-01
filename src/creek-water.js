@@ -464,6 +464,11 @@ export function creekWater(atlas, seed) {
     return interpolate(l, r, s, t, a - floor(a), b - floor(b))
   }
   function level(x, z, base, time) {
+    if (x > 17.1) {
+      const site = creekAt(x, z)
+      if (!site || site.bank >= .18) return base
+      return site.level + flowFraction(time ?? (previousTick ?? 0) * dt) * site.lift
+    }
     if (!inside(x, z)) return base
     const a = (x - x0) * ppm - .5, b = (z - z0) * ppm - .5
     const i = floor(a) + w * floor(b), u = a - floor(a), v = b - floor(b)
@@ -472,9 +477,12 @@ export function creekWater(atlas, seed) {
     if (!y) return base
     // Keep the two water levels separate even within one filter footprint.
     const run = x - falls.x
-    if (run >= 0 && run < .64 && abs(z - falls.z) < 1) {
+    // Keep both gradient taps on the straight release grade. Beyond
+    // the drawdown, ease into the oblique section of the new bend.
+    if (run >= 0 && run < .95 && abs(z - falls.z) < 1) {
       const discharge = flowFraction(time ?? (previousTick ?? 0) * dt)
-      y = falls.y + falls.drop + .058 * run + brinkLift(run, discharge)
+      const grade = falls.y + falls.drop + .058 * run + brinkLift(run, discharge)
+      y = grade + (y - grade) * smooth(.72, .95, run)
     } else if (lip(x, z)) y = falls.y
     return base + (y - base) * smooth(16.4, 17.5, z)
   }
@@ -503,6 +511,7 @@ export function creekWater(atlas, seed) {
     return q / (halfLift + q)
   }
   function splash(x, z, power, entry) {
+    if (x > 17.1) return
     if (x >= falls.x) return cascade.disturb(x, z, power)
     if (x < x0 || z < z0 || z >= z0 + h * dx) return
     const i = pixel(x, z)
@@ -560,7 +569,8 @@ float brinkLevel(float x,bool upper){
 float creekHeight(vec4 cell,vec2 p){
  float h=dot(cell.rg,vec2(65280.,255.))/8192.;
  float run=p.x-${falls.x};
- if(run>-.2 && run<.64 && abs(p.y-${falls.z}.)<1.)h=brinkLevel(p.x,run>=0.);
+ if(run>-.2 && run<.95 && abs(p.y-${falls.z}.)<1.)
+   h=mix(brinkLevel(p.x,run>=0.),h,smoothstep(.72,.95,run));
  return h;
 }
 // The two levels do not form one tilted surface. Continue the centre's
