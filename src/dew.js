@@ -1,4 +1,6 @@
 import { flutter } from './leaf-wind.js'
+import { tipRain } from './leaf-rain.js'
+import { crownClosure } from './crown-cover.js'
 import * as T from 'three'
 import { changedItems } from './dynamic-attributes.js'
 import { land, rng, clamp, smooth } from './coast.js'
@@ -6,14 +8,14 @@ import { moistureAt } from './forest-climate.js'
 import { first } from './atmosphere.js'
 
 // Keep this evaluation identical to the FLEX tip in surfaces.js.
-function attachment(tip, brush, t, out) {
+function attachment(tip, brush, t, out, bend) {
   const { x, y, z, wind, id } = tip
   const pulse = wind * flutter(id, x, z, t)
   const leaf = brush.hinges[id]
   out.set(x, y, z)
   if (leaf) out.sub(leaf.pivot).applyQuaternion(leaf.rotation).add(leaf.pivot)
   out.x += 0.76 * pulse
-  out.y += 0.63 * pulse
+  out.y += 0.63 * pulse - wind * bend
   out.z += 0.27 * pulse
   return out
 }
@@ -21,6 +23,7 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
   const random = rng(9179)
   const drops = tips.map((tip) => ({
     tip,
+    cover: crownClosure(u.ridgeCover?.value, tip.x, tip.y, tip.z),
     shelter: moistureAt(tip.x, tip.z, tip.floor),
     wait: 3.4 + random() * 7.7,
     seed: random(),
@@ -31,7 +34,8 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
     velocity: new T.Vector3(),
   }))
   const geo = new T.BufferGeometry()
-  const xyz = new Float32Array(drops.length * 3 * 4),
+  // Attached bead, falling bead and tail (or landing pair), two splash beads.
+  const xyz = new Float32Array(drops.length * 3 * 5),
     attrs = new Float32Array(xyz.length)
   for (const [key, array] of [
     ['position', xyz],
@@ -85,6 +89,7 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
   let previous = -1,
     count = 0
   const stats = { anchors: tips.length, released: 0, shaken: 0, falling: 0, landed: 0 }
+  const hit = { flow: 0, age: 0, strike: 0, load: 0, bend: 0 }
   function emit(x, y, z, r, aspect, a) {
     const i = count++ * 3
     xyz[i] = x
@@ -114,6 +119,10 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
     const dt = initial ? 0 : t - previous
     previous = t
     const weather = u.forestWeather?.value
+    const rain = u.rainState?.value
+    const breeze = u.seaWind?.value
+    const raining = rain && rain.x + rain.y > 0
+    if (!raining) hit.flow = hit.strike = hit.load = hit.bend = 0
     const supply = weather?.x ?? (
       hour >= 18
         ? 0.52 + 0.48 * smooth(18, 24, hour)
@@ -122,23 +131,42 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
     const soak = 1 - Math.exp(-dt / 2.4)
     count = stats.falling = 0
     for (const d of drops) {
+      if (raining) tipRain(d.tip.id, t, d.cover, rain, hit)
       // Exposed tips dry first. A change of weather drains the attached
       // bead over time, without resizing drops already in flight.
       const wind = weather ? weather.z * (1 - 0.8 * d.shelter) : 0
-      const wet = weather ? clamp(supply * (0.78 + 0.22 * d.shelter) * (1 - 0.23 * wind)) : supply
+      const dew = weather ? clamp(supply * (0.78 + 0.22 * d.shelter) * (1 - 0.23 * wind)) : supply
+      const wet = Math.max(dew, hit.load, .65 * hit.flow)
       if (initial || !weather) d.wet = wet
       else d.wet += (wet - d.wet) * soak
       if (initial && weather) d.phase *= wet
       const loss = weather ? (0.13 + 0.21 * wind) * (1 - wet) : 0
-      d.phase = Math.max(0, d.phase + (dt * (wet - loss)) / d.wait)
+      d.phase = Math.max(0, d.phase + (dt * (wet - loss + 6 * hit.flow + 1.5 * hit.load)) / d.wait)
       const radius = d.radius * Math.sqrt(d.wet)
-      const a = attachment(d.tip, brush, t, d.anchor)
+      const a = attachment(d.tip, brush, t, d.anchor, hit.bend)
+      // Tie the last few centimetres of the incoming drop to this blade's
+      // strike. The two small ejecta follow short ballistic paths.
+      if (hit.strike > .08 && hit.age > -.042 && hit.age < .11) {
+        const k = hit.age
+        if (k < 0) {
+          const along = breeze?.x ?? 1, across = breeze?.y ?? 0
+          const speed = 1.8 + 5.6 * hit.strike
+          emit(a.x + (.84 * along + .30 * across) * k, a.y - speed * k,
+            a.z + (.84 * across - .30 * along) * k, .0026, 2.5, hit.strike)
+        } else {
+          const y = a.y + (.69 - 4.905 * k) * k
+          const opacity = hit.strike * (1 - smooth(.05, .11, k))
+          emit(a.x + .39 * k, y, a.z + .17 * k, .0021, 1.2, opacity)
+          emit(a.x - .26 * k, y - .12 * k, a.z - .21 * k, .0018, 1.1, opacity)
+        }
+      }
       const touch = brush.hinges[d.tip.id]?.angle.lengthSq() > 0.003
       const shake = touch && !d.touch && d.phase > 0.28 && d.wet > 0.05
+      const struck = hit.strike > .62 && hit.age >= 0 && hit.age < dt && d.phase > .47 && d.wet > .05
       d.touch = touch
-      if ((shake || d.phase >= 1) && d.age < 0 && d.burst < 0) {
-        d.fallRadius = radius * (shake ? 0.42 + 0.58 * Math.sqrt(Math.min(1, d.phase)) : 1)
-        d.phase = shake ? 0 : d.phase % 1
+      if ((shake || struck || d.phase >= 1) && d.age < 0 && d.burst < 0) {
+        d.fallRadius = radius * (0.42 + 0.58 * Math.sqrt(Math.min(1, d.phase)))
+        d.phase = shake || struck ? 0 : d.phase % 1
         d.age = 0
         d.fall.copy(a)
         d.velocity

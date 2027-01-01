@@ -1,3 +1,4 @@
+import { rainStart } from './rain-cycle.js'
 import { autoTrace } from './auto-trace.js'
 import { settingsTabs } from './settings-tabs.js'
 import { stopsFor, stopSeconds, settle, islandRun, islandStep, finishStop, compareIsland, plotFrames } from './island-test.js'
@@ -1230,6 +1231,8 @@ async function main() {
     ['falls', [...fallsView, 8.2, 0]],
     ['ribbons', [...fallsView, 150, 0]],
     ['shower', [...fallsView, 296, 0]],
+    ['rainforest', [-14, 14.65, -.05, -.86, 288, 0]],
+    ['rainpool', [17.02, 1.25, 0, -.86, 288, 0]],
     ['creek', [7.77, 10.4, 0.39, -0.42, 12.1, 22]],
     ['grackles', [-3, 11, -1.695, -0.26, 2.22, 30]],
     ['crabs', [-3.36, 2.28, 1.263, -0.51, 2.22, 30]],
@@ -1266,11 +1269,12 @@ async function main() {
   })
   const initial = start === 'trail' || starts.has(start) ? start : defaultStart
   syncView(initial)
-  if (initial !== 'trail') {
+  if (initial === 'trail') time = rainStart(params.get('rain'), time)
+  else {
     const pose = starts.get(initial)
     const [, , , , t, steps] = pose
     player.relocate(pose)
-    time = t
+    time = rainStart(params.get('rain'), t)
     // Start with some swash history even when a link opens at the beach.
     for (let j = steps; j > 0; j--) {
       view.swash.update(time - j / 15, hour)

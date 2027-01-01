@@ -4,6 +4,8 @@ import * as T from 'three'
 import { radianceGLSL } from './radiance.js'
 import { smooth } from './coast.js'
 import { fixedBias, movingBias } from './shadows.js'
+import { showerAt, leafLoad, groundLoad, stormCloud } from './rain-cycle.js'
+import { rainRipplesGLSL } from './rain-ripples.js'
 import { forestWeather } from './forest-weather.js'
 import { wrapHour, isNight } from './day.js'
 import { data, shape } from './twilight-data.js'
@@ -28,6 +30,7 @@ export function atmosphere(sky) {
     air: uniform(0),
     humidity: uniform(0),
     forestWeather: uniform(new T.Vector4()),
+    rainState: uniform(new T.Vector4()),
     mistTravel: uniform(new T.Vector2()),
     warm: uniform(0),
     reflected: uniform(false),
@@ -81,6 +84,9 @@ export function atmosphere(sky) {
     u.warm.value = heat * (1 - dark)
     u.humidity.value = forestWeather(time, u.t.value, u.forestWeather.value, u.mistTravel.value)
     const cloud = u.forestWeather.value.w
+    const seconds = u.t.value
+    const storm = stormCloud(seconds)
+    u.rainState.value.set(showerAt(seconds), leafLoad(seconds), groundLoad(seconds), storm)
     const path = 1 / (y + 0.025) - 1
     if (night) {
       u.direct.value.setRGB(0.076, 0.097, 0.129).multiplyScalar(moon * (0.53 + 0.47 * y))
@@ -90,7 +96,7 @@ export function atmosphere(sky) {
         .multiplyScalar(2.74 * Math.exp(-0.082 * path) * smooth(0, 0.025, y))
     }
     // A passing bank softens the direct source and broadens the diffuse fill.
-    u.direct.value.multiplyScalar(1 - .32 * cloud * cloud)
+    u.direct.value.multiplyScalar((1 - .32 * cloud * cloud) * (1 - .935 * storm))
     const solar = Math.max(0, Math.sin(a))
     const horizonDay = 0.29 + 0.71 * smooth(0, 0.153, signed)
     const skyTint = smooth(-0.18, 0, signed)
@@ -106,6 +112,11 @@ export function atmosphere(sky) {
       .multiplyScalar(horizonDay)
       .lerp(twilight.setRGB(0.122, 0.171, 0.26), 1 - smooth(-0.066, 0.086, signed))
       .lerp(twilight.setRGB(0.023, 0.042, 0.074), dark)
+    // A deep rain cloud obscures the disk and replaces warm directional
+    // light with a cooler sky fill. Apply it to the moon and mirror too.
+    const fill = u.ambient.value
+    fill.multiplyScalar(1 - storm * (.19 + .26 * dark))
+    u.horizon.value.lerp(twilight.copy(fill).multiplyScalar(1.52), .84 * storm)
     u.air.value =
       (0.36 + 0.64 * smooth(0, 0.49, solar)) * (0.59 + 0.41 * smooth(0, 0.13, signed)) * skyTint +
       0.027 * (1 - skyTint)
@@ -120,7 +131,10 @@ uniform float t,air,warm,texel,humidity;
 uniform vec3 sun,direct,ambient,horizon;
 uniform mat4 lightVP,fixedVP;
 uniform vec3 solar;
-uniform float darkness;
+uniform vec4 rainState;
+#ifndef FOLIAGE
+ uniform float darkness;
+#endif
 // Leaves take sky fill from canopy probes. Keep the unused sky lookup
 // out of their per-draw block to leave room for the plant finish.
 #ifndef FOLIAGE
@@ -156,6 +170,13 @@ float starField(vec3 v){
 }
 #endif
 #ifndef FOLIAGE
+${rainRipplesGLSL}
+vec3 rainSky(vec3 clear,vec3 cloud,float y){
+ // Diffuse under-cloud radiance retains variations in the existing sky.
+ vec3 ceiling=ambient*(.95+.56*min(cloud.g,1.25)+.24*y);
+ vec3 overcast=mix(.84*horizon,ceiling,smoothstep(0.,.34,y));
+ return mix(clear,overcast,rainState.w);
+}
 // The sea integrates the solar disc on its shadowed facets. Keep the
 // surrounding sky and aureole in the reflection.
 vec3 skyColor(vec3 v,float sunDisc){
@@ -192,7 +213,7 @@ vec3 skyColor(vec3 v,float sunDisc){
  #ifdef SEA_DAYLIGHT
    daylightSea ||
  #endif
-   solar.y>.27564)return day;
+   solar.y>.27564)return rainSky(day,cloud,y);
  }
 
  // Curved Earth casts a rising shadow through the atmosphere. Tabulate
@@ -232,25 +253,32 @@ vec3 skyColor(vec3 v,float sunDisc){
     sky+=vec3(.86,.905,1.)*visible*smoothstep(.085,.24,-solar.y);
    #endif
  }
- return sky;
+ return rainSky(sky,cloud,y);
 }
 vec3 skyColor(vec3 v){return skyColor(v,1.);}
 #endif
+float rainExtinction(float dist){
+ return rainState.x*(.006+.013*rainState.x)*max(0.,dist-1.);
+}
 vec3 mist(vec3 c,vec3 p){
  float dist=length(p-cameraPosition);
  float density=.00102+.0029*smoothstep(77.,235.,dist)+.0012*warm;
- float fog=1.-exp(-max(.0,dist-5.)*density);
+ // Optical depth grows along the sight line. The short near field
+ // stays clear enough to see individual streaks across a dark leaf.
+ float fog=1.-exp(-max(.0,dist-5.)*density-rainExtinction(dist));
  float humid=smoothstep(22.,100.,dist)*(1.-smoothstep(.0,16.,p.y));
  vec3 tint=mix(horizon*vec3(.59,.74,.83),horizon*.81,warm);
  if(solar.y<.22 && solar.y>-.195){
    float toward=sat(dot((p-cameraPosition)/max(dist,.02),solar));
-   float glow=square(square(toward))*(1.-smoothstep(.0,.22,solar.y))*(1.-darkness);
+   float glow=square(square(toward))*(1.-smoothstep(.0,.22,solar.y))*
+              smoothstep(-.195,.018,solar.y)*(1.-rainState.w);
    tint+=vec3(.34,.082,.02)*glow;
  }
  // A moving shelf of humid air drifts between the offshore ridges.
  float low=smoothstep(17.,69.,dist)*(1.-smoothstep(3.,25.,p.y));
  float bank=texture2D(grit,p.xz*.0043+vec2(.0029,-.0012)*t+p.y*vec2(.002,.008)).r;
  float coastal=low*humidity*(.012+.15*smoothstep(.23,.82,bank));
+ tint=mix(tint,.84*horizon,rainState.w);
  return mix(c,tint,sat(fog+humid*.028+coastal));
 }
 vec4 beach(vec2 p){

@@ -317,6 +317,7 @@ vec4 surfaceWake(vec2 p,out vec4 motion){
 ${waterMotionGLSL}
 vec4 finishWater(vec3 water,float here){
  water=mix(water,horizon*.62,.78*(1.-exp(-here*.0033)));
+ if(rainState.x>0.)water=mix(water,.84*horizon,1.-exp(-rainExtinction(here)));
  return vec4(storeLight(water),1.);
 }
 void main(){
@@ -656,6 +657,20 @@ void main(){
  // A pixel can cover several short wind waves along a grazing ray.
  // Move their unresolved tilt into the reflected cone and sun lobe.
  float span2=dot(bedX.xy,bedX.xy)+dot(bedY.xy,bedY.xy);
+ // Keep rain on the clear interfaces, including the creek and pools.
+ // Fade sub-pixel rings and leave the foam, swell and body forces intact.
+ bool rainHit=false;
+ if(rainState.x>0. && gl_FrontFacing && span2<.0009){
+   float nearRain=1.-smoothstep(3.,7.,length(cameraPosition-pos));
+   float clearRain=nearRain*(1.-smoothstep(.00004,.0009,span2))*
+                   (1.-smoothstep(.001,.012,frothHeight))*smoothstep(.0005,.004,column);
+   if(clearRain>.001){
+     float rainRate=rainState.x*(1.-.72*headwater*sat(mirrorShelter.x));
+     vec2 rings=clearRain*rainRipples(p,rainRate);
+     slope+=rings;
+     rainHit=dot(rings,rings)>.000064;
+   }
+ }
  float unresolved=span2/(.0484+span2);
  slope*=1.-.44*unresolved;
  vec3 n=normalize(vec3(-slope.x,1.,-slope.y));
@@ -1476,7 +1491,9 @@ void main(){
  gl_FragColor=finishWater(water,here);
  // Only a stable, wet column can carry history. The old film and the new
  // swash front can travel in opposite directions over the very same bed.
- if(trackWater && foam<.025 && bridge<.02 && cover<.02 && sheet>.98)
+ // Expanding rain rings move independently of the water beneath them.
+ if(rainHit)gl_FragColor.a=1.;
+ else if(trackWater && foam<.025 && bridge<.02 && cover<.02 && sheet>.98)
    gl_FragColor.a=waterByte(trackBed,pos,velocity,pulse.y,gradient);
  else if(sunPeak && foam<.025 && bridge<.02 && cover<.02 && sheet>.98)
    gl_FragColor.a=254./255.;
@@ -1713,7 +1730,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
   waterScene.add(copy, plane)
   swash.spring?.study?.shade(plane.material, copy.material)
   let random = rng(1234)
-  const wash = rockSpray(swash, compact)
+  const wash = rockSpray(swash, compact, u.ridgeCover?.value)
   const sheets = rockSheets(swash, deposit)
   const films = impactSheets(waterScene, params, sheets)
   const front = breakingFront(waterScene, swash, params, sheets)

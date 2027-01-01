@@ -32,6 +32,11 @@ time and pose, not a locked weather preset.
 - `?start=shower`: enter in the rain. The water rises over the next 49
   simulation seconds and releases trapped leaves. `?start=falls` opens at
   the high-flow reference after the rain.
+- `?start=rainforest` and `?start=rainpool` look into a jungle hollow and
+  a sandy depression. Stay for 15 seconds to watch water reach the low edge.
+  Use `?start=palms&rain=downpour` for the canopy or `?start=creek&rain=after`
+  for the last drips. Any island start accepts `rain=drizzle`, `medium`,
+  `heavy`, `downpour` or `after`. The storm keeps moving after entry.
 
 The six-minute cycle in `src/rain-cycle.js` is an accelerated example of
 [lagged stream response](https://www.usgs.gov/water-science-school/science/streamflow-and-water-cycle),
@@ -42,7 +47,27 @@ The full flow would exceed rainfall on this small island if maintained all year.
 The sky, damp foliage and camera-local rain use the same weather pulse.
 Crowns thin the streaks rather than cancelling all rain beneath them
 ([La Selva throughfall](https://doi.org/10.1017/S0266467402002274)).
-Individual streaks are visual only. They do not spawn impacts or fill the pool.
+Fine streaks fall more slowly than the larger drops in the core. The
+same storm drives separate events on leaf blades and water. Leaves bend
+and rebound locally. Ginger and taro tips also shed individual droplets.
+A two-metre crown map estimates shelter. Individual streaks have no
+collision geometry.
+
+Compare `?start=rainforest&hour=6.4`, `hour=12` and `hour=17.8` at the
+same point in the cycle. [Costa Rican tower observations](https://www.sciencedirect.com/science/article/abs/pii/S016819232400368X)
+inform the morning and late-afternoon mist peaks. Cool hollows retain
+moisture, while the overhead cloud bank dims the sun and its reflection
+before the heaviest rain. [Rainfall measurements over the ocean](https://doi.org/10.1029/2020GL087287)
+inform the short ring waves on clear water.
+
+The [terrain survey](../src/rain-bed.js) follows downhill triangle edges
+to local minima and finds each hollow’s lowest exit. Water darkens the
+soil, gathers in depressions and seeps over full notches. Sand loses
+water faster. [Fill and spill](https://esurf.copernicus.org/articles/9/105/2021/)
+informs this shallow film approximation. Each terrain patch drains
+independently. Scanned rock hollows and grooves use the rock drainage
+maps. Films change the lighting and apparent waterline on the fixed bed.
+They leave walking heights and the surf solver unchanged.
 
 The source apportions water between the existing grooves, keeping the
 volume of parcels already airborne. Local impacts still drive foam and

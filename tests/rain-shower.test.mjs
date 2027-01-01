@@ -41,7 +41,12 @@ test('one fixed drop buffer survives warmup, pauses, dives and a return to dry w
   }
   assert.equal(count(0), 0)
   assert.equal(count(270), 0)
+  const fine = count(275)
   const incoming = count(284)
+  const diameter = i => drops.getW(i)
+  assert(fine > 0 && fine < incoming)
+  assert(Array.from({ length: fine }, (_, i) => diameter(i)).every(mm => mm > .3 && mm < .8))
+  assert(Array.from({ length: drops.count }, (_, i) => diameter(i)).some(mm => mm > 2.8))
   const peak = count(300)
   assert(incoming > 0 && incoming < peak)
   assert.equal(peak, drops.count)
