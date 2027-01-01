@@ -24,6 +24,7 @@ varying vec3 point,shelter;
 varying vec4 sheet;
 varying vec4 load;
 varying vec3 radial;
+varying float fringe;
 void main(){
  // Packed curtain indices retain the chart's three corner labels.
  int label=path.y< -2.5?int(-path.y)-3:int(-2.*path.y)-2;
@@ -37,11 +38,13 @@ void main(){
  bool thin=path.y<0. && path.y>= -2.5;
  if(thin)sheet.y=1.-.78*flux.x;
  load=vec4(flux,thin?1.:0.);
+ fringe=step(1.5,flux.y);
+ load.y-=2.*fringe;
  radial=surfaceAxis;
  // At fixed chart distance X + Y is constant. The cross-stream
  // tangent (dX/dZ, -dX/dZ, 1) must be perpendicular to the normal
  // even halfway around the bend where the X and Y slopes cancel.
- if(thin || (path.y>=0. && path.y<2.))radial.z*=radial.y-radial.x;
+ if(thin || (path.y>=0. && path.y<=1.))radial.z*=radial.y-radial.x;
  gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
 }`
 
@@ -163,12 +166,14 @@ varying vec3 point,shelter;
 varying vec4 sheet;
 varying vec4 load;
 varying vec3 radial;
+varying float fringe;
 ${sheetScreenGLSL}
 void main(){
  float ink=meshLine();
  bool attached=sheet.y< -2.5;
  bool drop=sheet.y>3.5;
  bool splash=sheet.y>=2.;
+ bool jet=sheet.y>1.25 && !splash;
  float opaqueDepth=textureLod(depth,gl_FragCoord.xy/size,0.).r;
  bool visible=(!splash || particleEffects) && gl_FragCoord.z<=opaqueDepth;
  if(!showSurface){
@@ -179,18 +184,23 @@ void main(){
  bool curtain=!splash && !attached;
  // Both sides of a weld use the same downstream distance. Translate
  // after interpolation so the size of a bubble survives a confluence.
- // A detached fan or drop still travels with its own launch identity.
+ // A detached ligament or drop travels with its own launch identity.
  vec2 st=vec2(sheet.z,splash?-1.35*sheet.w:sheet.w-(attached?.72:2.42)*t);
  vec4 slopes=chopAt(st*(curtain?vec2(1.28,.59):attached?vec2(1.36,.67):vec2(1.87,.55)))-.5;
  vec2 fold=slopes.rg;
  vec2 poresUV=splash?st*vec2(2.74,.89)+.069*fold:mat2(1.42,.86,-.86,1.42)*st;
  vec4 pores=foamAt(poresUV);
+ // Stretch ripples along the fall. Two independent, filtered scales
+ // resolve the broken highlights between the slower, heavier folds.
+ vec4 riffle=chopAt(vec2(3.68*st.x,1.03*st.y)-vec2(0.,.36*t))-.5;
+ float crest=smoothstep(-.09,.29,slopes.b+.54*fold.y+.64*riffle.r);
+ float lace=smoothstep(.41,.69,pores.a+.32*riffle.g+.24*slopes.a);
  float rim=smoothstep(.57,1.,abs(sheet.x));
  float stretch=smoothstep(.12,1.,sheet.y);
  float thread=smoothstep(.18,.84,pores.g+.28*pores.b+.24*fold.x);
  float ridge=splash?smoothstep(-.14,.14,slopes.b+.68*(pores.r-.5)):smoothstep(-.27,.27,slopes.b+.34*fold.x);
  // The interpolated volume controls transmission across the sheet.
- // Keep strong texture breakup only on the tips of a splash fan.
+ // Free spray carries the thickness of its own cross-section.
  float mass=sat(load.x*(splash?.63+.54*ridge+.19*thread:1.));
  float fray=smoothstep(.06,.45,mass+.36*thread-.31*rim);
  float cover=1.;
@@ -216,7 +226,15 @@ void main(){
  vec2 side=vec2(dFdx(sheet.x),dFdy(sheet.x));
  vec3 ax=dFdx(axis),ay=dFdy(axis);
  vec3 n=normal;
- if(!splash){
+ if(jet){
+   // The far side of the same cross-section must not blend a second
+   // time. Leave clear gaps when a thin tongue starts to neck down.
+   visible=visible && dot(axis,eye)>0.;
+   vec3 ripple=vec3(riffle.r,slopes.a,fold.x+riffle.g);
+   n=normalize(axis+.62*(ripple-axis*dot(ripple,axis)));
+   cover=smoothstep(.045,.47,mass)*(.54+.46*crest);
+   airFill=sheetAir(mass,load.z,thread,foamAmount).y;
+ }else if(!splash){
    // Keep one continuous reflection across the sheet. The lateral
    // and downstream coordinates are shared through every confluence.
    n=dot(axis,axis)>.5?axis:normal;
@@ -235,7 +253,7 @@ void main(){
      // perturbation where aerated water obscures the interface.
      float shear=sat(.36*load.y+stretch*(.36+.32*load.y)+.28*rim);
      float curl=sheet.x*rim*(.04+.11*ridge)*stretch;
-     vec2 slope=(slopes.ba+.48*fold)*vec2(.68,.54)*(.6+.7*shear)*(1.-.45*load.z);
+     vec2 slope=(slopes.ba+.68*fold+.59*riffle.ba)*vec2(1.46,1.13)*(.69+.83*shear)*(1.-.45*load.z);
      n=normalize(n+across*(slope.x+curl)+along*slope.y);
      // Several layers of entrained air scatter together at an impact.
      // The last, isolated bubbles drain with the parcel's own tracer.
@@ -247,24 +265,19 @@ void main(){
      // Coverage also attenuates reflections and trapped air. A receding
      // tip should transmit the background before its last quad disappears.
      cover*=mix(smoothstep(.035,.58,mass),smoothstep(.01,.32,load.x)*(1.-.53*rim),load.w);
+     // A real cut can run across the middle of an otherwise full
+     // bank. Thin its last cell from the inside, including the ends.
+     cover*=1.-smoothstep(.14+.30*lace,.93,fringe);
    }
- }else if(drop){
-   // One front surface represents both interfaces of a clear bead.
-   // Reject its far side so a small drop never blends over itself.
+ }else{
+   // Resolve a closed neck or bead once. Lighting with the swept
+   // normals keeps a narrow reflection turning around its axis.
    visible=visible && dot(axis,eye)>0.;
    n=axis;
-   cover=sat(load.x*5.);
+   cover=drop?sat(load.x*5.):smoothstep(.015,.38,load.x);
    // A large rounded bead from aerated water scatters; a fine clear
    // droplet stays refractive. The passed tracer already includes size.
-   airFill=sheetAir(mass,load.z,.5,foamAmount).y;
- }else{
-   // A spreading fan thins toward its free edge. Leave clear openings
-   // between the pockets of air lifted at the foot of the splash.
-   float height=sheet.y-2.;
-   vec3 ripple=vec3(fold.x,.36*fold.y,pores.g-.5);
-   n=normalize(n+(ripple-n*dot(ripple,n))*(.49+.22*load.y));
-   airFill=sheetAir(mass,load.z,thread,foamAmount).y;
-   cover=fray*sat(load.x*2.8)*(1.-smoothstep(.48,1.,height+.23*(1.-thread)));
+   airFill=sheetAir(mass,load.z,drop?.5:thread,foamAmount).y;
  }
  if(dot(n,eye)<0.)n=-n;
  visible=visible && cover>=.025 && dot(face,face)>1.e-20;
@@ -322,6 +335,14 @@ void main(){
  // implicit screen-space derivatives across the reflection boundary.
  vec3 reflected=bank;
  if(window>0.)reflected=mix(bank,skyColor(ray,0.),window);
+ // Small turning facets reflect a broken strip of the overhead
+ // opening. Integrate these alongside the resolved mirror direction.
+ float roll=jet?1.:curtain?smoothstep(.02,.47,stretch+.22*load.y):0.;
+ float facets=roll*(.12+.88*crest)*(.16+.84*lace)*(1.-airFill);
+ float sheen=facets*(jet?.75:.46)*(.50+.50*openSky);
+ vec3 skyFill=mix(fill,ambient,.6)*vec3(1.78,1.85,1.92);
+ reflected=mix(reflected,skyFill,sheen/max(.001,fres+sheen));
+ fres+=sheen*(1.-fres);
  // Only a resolved, coherent free water sheet can use a scene lookup.
  // Spray, backed rock films, opaque air, low pool edges and tiny torn
  // fragments retain the original optics and transmittance.
@@ -329,7 +350,7 @@ void main(){
  bool local=curtain && point.y>abovePool && abs(n.y)<.78 &&
             airFill<.5 && mass>.055 && cover>.13 && here<12.;
  vec3 viewPoint=vec3(0.);
- if(local){
+ if(local && !jet){
    viewPoint=(viewMatrix*vec4(point,1.)).xyz;
    bed=fallDepth(opaqueDepth);
    float confidence=(1.-smoothstep(.14,.27,rough))*(1.-smoothstep(.12,.5,airFill));
@@ -354,7 +375,7 @@ void main(){
  if(attached){
    float tau=(.008+.076*load.x)/ct;
    density=tau/(1.+tau);
- }else if(drop){
+ }else if(splash){
    // Approximate the path through the curved bead with its local sphere.
    // A low, inverted sliver of canopy light comes through the far side.
    vec3 inside=refract(-eye,n,.75);
@@ -374,6 +395,13 @@ void main(){
  vec3 skylight=mix(fill,vec3(dot(fill,vec3(.21,.72,.07))),.26*backing.x+.44*bankDepth);
  skylight*=1.+cushion;
  vec3 white=(skylight*(.88+.18*backing.x)+beam*(.065+.58*incident+.14*back))*caps.y*shadow+beam*caps.z;
+ // Deep froth receives light through neighbouring bubbles as well
+ // as the local surface. Hung drops keep their own tighter lighting.
+ if(curtain){
+   float foldLight=.42+.39*crest+.19*lace;
+   white*=1.+(.32+.59*foldLight)*airFill;
+   white+=skyFill*bankDepth*(.07+.18*foldLight);
+ }
  float bubbles=mix(backing.y,airFill,.74*bankDepth);
  // Composite each contribution once. The uncovered fraction transmits
  // the actual lit rock or pool behind the sheet at this exact pixel.
@@ -386,7 +414,7 @@ void main(){
  // Alpha remains the physical interface plus the chosen fraction of
  // transmitted light. Blend the captured colour in the same encoding
  // as the compositor, never draw the background as an opaque rectangle.
- if(local && alpha<.90){
+ if(local && !jet && alpha<.90){
    vec4 behind=fallTransmission(point,eye,n,viewPoint,mass,cosine,ct,bed,here,airFill);
    float w=(1.-alpha)*behind.a;
    if(w>0.){

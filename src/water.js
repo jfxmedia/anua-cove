@@ -1724,6 +1724,44 @@ export function freshPoolImpact(swash, d, age, x, y, z, vy, surface) {
   return hit
 }
 
+// An unresolved splash covers more than its main drop. Split the highlight
+// across the two sides of a fast, rising launch, only in spare draw slots.
+// These samples never enter the simulation or generate a second impact.
+export function sprayGlints(t, drops, obstacles, spray, radii, flight, n) {
+  const limit = Math.min(radii.length, n + 128)
+  for (let i = drops.length - 1; i >= 0 && n < limit; i--) {
+    const d = drops[i]
+    if (!d.fresh || d.hidden || d.stone || d.vy < .65 || d.r < .0023) continue
+    const age = t - d.t
+    if (age <= 0 || age >= .24) continue
+    // A stable spread across the horizontal momentum of this particular
+    // launch. The smaller drops peak sooner and fade before falling back.
+    const seed = (d.r * 4157) % 1
+    for (let side = -1; side <= 1 && n < limit; side += 2) {
+      const u = side < 0 ? seed : 1 - seed
+      const lift = d.vy * (.74 + .23 * u)
+      const life = age / Math.min(.14 + .10 * u, .185 * lift)
+      if (life >= 1) continue
+      const spread = side * (.09 + .22 * u), along = .91 - .14 * u
+      const vx = d.vx * along - spread * d.vz, vz = d.vz * along + spread * d.vx
+      const x = d.x + age * vx, y = d.y + age * (lift - 4.905 * age), z = d.z + age * vz
+      if (sprayHitsRock(x, y, z, d.x, d.y, d.z)) continue
+      if (obstacles.length && obstacles.some(b => insideBody(b, x, y, z))) continue
+      spray[3 * n] = x
+      spray[3 * n + 1] = y
+      spray[3 * n + 2] = z
+      flight[4 * n] = vx
+      flight[4 * n + 1] = lift - 9.81 * age
+      flight[4 * n + 2] = vz
+      // [-2,-1] is reserved for the original jet and its marine flash.
+      const fade = Math.min(1, life * 6, (1 - life) * 1.8)
+      flight[4 * n + 3] = -3 - fade * fade * (3 - 2 * fade)
+      radii[n++] = d.r * (.16 + .13 * u)
+    }
+  }
+  return n
+}
+
 export function ocean(u, compact, world, projection, deposit, swash, renderer, dew, seaProfile = null) {
   const flashes = flashField(swash)
   const surf = surfContact(swash)
@@ -1864,7 +1902,8 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
         gl_Position=p;
         point=position;
         bool jet=flight.w<0.;
-        sparkle=jet?-1.-flight.w:flight.w;
+        bool fine=flight.w<=-3.;
+        sparkle=fine?-1.:jet?-1.-flight.w:flight.w;
         shelter=jet?waterShelter(point):vec3(0.);
         float projected=size.y*radius*projectionMatrix[1][1]/max(.02,p.w);
         if(!jet && projected<=.21){
@@ -1881,7 +1920,13 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
         // the old size ceiling and minimum radius for subpixel drops.
         float shutter=mix(.0018,.0025,smoothstep(.55,1.8,speed));
         stretch=vec3(motion/max(.001,speed),min(1.35,shutter*speed/max(radius,.002)));
-        if(jet){
+        if(fine){
+          // Integrate a small, short-lived glint over the pixel. Its
+          // shutter follows the same changing tangent as the main drop.
+          stretch.z=min(1.9,.0014*speed/max(radius,.001));
+          gl_PointSize=min(11.,max(1.55,projected)*(1.+stretch.z));
+          coverage=(-3.-flight.w)*smoothstep(.05,.56,projected);
+        }else if(jet){
           vec3 footprint=splashFootprint(radius,projected,stretch.z,p.w);
           gl_PointSize=footprint.x;
           stretch.z=footprint.y;
@@ -1915,7 +1960,13 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
          float shade=visibility(point,up,skyAccess(shelter,vec2(0.)));
          vec3 color=ambient*sprayFill(shelter,up)*(.63+.34*r+.31*max(0.,norm.y));
          color+=direct*shade*(.17+.23*r+.46*max(0.,dot(norm,sun))+(3.1-1.2*blur)*pow(max(.0,dot(ray,sun)),15.));
-         color+=vec3(.009,.38,.73)*sparkle*(1.-r*.56);
+         if(sparkle<0.){
+           // A narrow reflected opening remains visible in the shade.
+           // Direct glints still disappear behind the overhanging rock.
+           float opening=skyAccess(shelter,ray.xz)*smoothstep(-.12,.6,ray.y);
+           color+=ambient*(.45+1.83*opening)+direct*shade*.46;
+           taper*=1.-smoothstep(.18,.94,r);
+         }else color+=vec3(.009,.38,.73)*sparkle*(1.-r*.56);
          gl_FragColor=vec4(storeLight(color),coverage*taper*(.62+.21*r)/(1.+.32*stretch.z)*(1.-smoothstep(.74,1.,r)));
        }`,
     }),
@@ -2123,7 +2174,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     return false
   }
   function stepSpray(t) {
-    let n = 0
+    let n = 0, fresh = false
     // Pack survivors backwards so impacts still land newest first and
     // overflow still discards the oldest. Avoid a splice per returning drop.
     let first = drops.length
@@ -2159,12 +2210,14 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       // Preserve any marine flash carried by a thrown stone's spray.
       const light = d.fresh ? 0 : sprayLight(d, age, u.plankton.value, swash.spring)
       flight[n * 4 + 3] = d.fresh || d.stone ? -1 - light : light
-      radii[n++] = d.r
+      if (d.fresh) fresh = true
+      radii[n++] = d.fresh ? .63 * d.r : d.r
     }
     if (first) {
       for (let j = first; j < drops.length; j++) drops[j - first] = drops[j]
       drops.length -= first
     }
+    if (fresh) n = sprayGlints(t, drops, swash.creek.cascade.obstacles, spray, radii, flight, n)
     particles.visible = n > 0
     g.setDrawRange(0, n)
     changedItems(g.attributes.position, n)

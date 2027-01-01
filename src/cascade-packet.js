@@ -4,7 +4,9 @@ import { sheetFroth } from './cascade-froth.js'
 
 export const maxBeads = 64, maxLoose = 265
 const { min, max } = Math
-const drop = 2 // The other two sample kinds are airborne (0) and running (1).
+// Keep the source groove through the transfer. Airborne samples use
+// nonpositive lane numbers, leaving running (1) and detached (2) intact.
+const drop = 2
 
 export { showDrop } from './cascade.js'
 
@@ -27,6 +29,7 @@ export function sampleCascade(t, flow, deposit, detached) {
         detached?.(point, start, radius, fraction, froth)
       } else {
         point.run = kind === 1
+        point.lane = -kind
         point.progress = a[i++]
         const age = a[i++], load = a[i++], rough = a[i++], volume = a[i++], froth = a[i++]
         deposit(point, age, load, rough, volume, froth)
@@ -54,6 +57,7 @@ export function sampleCascade(t, flow, deposit, detached) {
       }
       const froth = sheetFroth(p, point.stage, age)
       if (fraction) detached?.(point, t - age, p.radius, fraction, froth)
+      point.lane = k
       if (fraction < 1)
         deposit(point, age, p.load, p.rough, p.volume * (1 - fraction), froth)
     }
@@ -82,7 +86,7 @@ export function packCascade(t, flow, spray, buffer) {
   }
   function deposit(p, age, load, rough, volume, froth) {
     motion(p)
-    a[i++] = +p.run
+    a[i++] = p.run ? 1 : -p.lane
     a[i++] = p.progress
     a[i++] = age
     a[i++] = load

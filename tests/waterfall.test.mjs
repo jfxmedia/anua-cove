@@ -88,7 +88,8 @@ test('connected folds stay smooth while the live sheet tears and aerates around 
   const cascade = waterfall(new Scene(), {}, flow)
   const { geometry } = cascade.mesh
   const { surfaceAxis, flux, path, position } = geometry.attributes
-  const curtain = v => path.getY(v) >= 0 && path.getY(v) < 2
+  // Check the continuous sheet separately from the swept jet sections.
+  const curtain = v => path.getY(v) >= 0 && path.getY(v) <= 1
   const stride = position.count
   const stone = { id: 'rock', x: 14.405, y: 1.247, z: 21.967, rx: .15, ry: .15, rz: .15 }
   const axis = (v) => {

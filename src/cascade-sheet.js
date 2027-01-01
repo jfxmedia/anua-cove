@@ -20,7 +20,7 @@ const ds = .029, dz = falls.width / 50, top = falls.y + falls.drop
 const { min, max, abs, ceil, floor } = Math
 const threshold = .013 // metres of water per unit projected area
 
-export function cascadeSheet(position, axis, path, flux, quad, seat) {
+export function cascadeSheet(position, axis, path, flux, quad, seat, jet) {
   // One empty border around the cell centres. Reuse all fields across frames.
   const field = () => new Float32Array(2 * plane)
   const depth = field(), run = field(), slope = field(), stretch = field()
@@ -29,6 +29,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
   // Map chart corners to the packed draw. Dry sites point at the next
   // free slot so the same map also bounds a contact's half-open span.
   const curtain = new Uint16Array(sheetVertices + 1)
+  const support = new Uint8Array(position?.count)
   const lateral = Float64Array.from({ length: width }, (_, k) => (k - middle - .5) * dz)
   const spillCells = new Uint16Array(sheetVertices), ids = new Uint16Array(sheetVertices)
   const flight = cascadeFlight()
@@ -41,10 +42,11 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     load[i] = rough[i] = air[i] = 0
   }
 
-  function deposit(point, _age, amount, noise, volume, froth) {
+  function deposit(point, age, amount, noise, volume, froth) {
     const { x, y, z, vx, vy, vz, progress } = point
     const distance = falls.x - x, s = distance + (top - y), across = z - falls.z
     const secondary = point.span !== undefined
+    if (!secondary && !point.run) jet?.(point, age, amount, noise, volume, froth)
     const forward = max(.45, vx - vy)
     const grade = min(1, max(0, vx / forward))
     const drift = min(.5, max(-.5, vz / forward))
@@ -229,6 +231,10 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
 
   function patch(a, b, c, d, limit) {
     if (!quad(a, c, b, d)) return false
+    support[a]++
+    support[b]++
+    support[c]++
+    support[d]++
     // Average the transverse tilt of connected facets only. The velocity
     // fit supplies a smooth longitudinal tangent even at the contour.
     const dx = position.getX(b) + position.getX(d) - position.getX(a) - position.getX(c)
@@ -243,8 +249,12 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     return true
   }
 
+  let sheetStart, sheetEnd
   function connect(first, obstacles) {
     const end = surface(first)
+    sheetStart = first
+    sheetEnd = end
+    support.fill(0, first, end)
     for (const b of obstacles) contact(b, true)
     for (let j = 0; j < count; j++) {
       const i = wet[j]
@@ -287,6 +297,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
       spillCells[cells++] = i
     }
     for (const body of obstacles) seat(body, first, v)
+    support.fill(0, first, v)
     for (let j = 0; j < cells; j++) {
       const i = spillCells[j]
       const a = ids[i - width - 1], b = ids[i - width], c = ids[i - 1], d = ids[i]
@@ -299,7 +310,18 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
       if (c < first) path.setX(c, 0)
       if (d < first) path.setX(d, 0)
     }
+    // Count *accepted* neighbours across both surfaces. A cut at a
+    // depth jump exposes an edge even if all four cells contain water.
+    // Pack it above roughness [0,1] and decode before interpolation.
+    fringe(sheetStart, sheetEnd)
+    fringe(first, v)
     return v
+  }
+
+  function fringe(start, end) {
+    for (let i = start; i < end; i++) {
+      if (support[i] && support[i] < 4 && path.getW(i) > .08) flux.array[3 * i + 1] += 2
+    }
   }
 
   // Attenuate a second air interface only where the curtain occupies
