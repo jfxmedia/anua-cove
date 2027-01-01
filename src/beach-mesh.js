@@ -80,3 +80,36 @@ export function batchBeachShadows(world, env) {
   batch.userData.surveyedWater = true
   return batch
 }
+
+// The long valley seams, stranded wood, roots and leaf stalks each share
+// one shader and one set of layers per group. Let the existing tile index
+// select the visible triangles for each pass. Run before the eastern forest
+// so its distant root cells keep their independent bounds.
+export function batchCoastCells(world, env) {
+  const groups = new Map()
+  for (const mesh of world.children) {
+    const { material, name } = mesh
+    if (!mesh.isMesh || mesh.isInstancedMesh || !material?.defines.LOCAL_COLOR) continue
+    const strip = material.defines.GROUND && name.endsWith(' transition')
+    if (!strip && !['Stranded wood', 'Exposed roots', 'Bark curls', 'Petioles'].includes(name)) continue
+    if (!groups.has(material)) groups.set(material, [])
+    groups.get(material).push(mesh)
+  }
+  for (const [material, cells] of groups) {
+    const first = cells[0]
+    if (cells.length < 2 || cells.some(m => m.layers.mask !== first.layers.mask)) continue
+    const g = mergeGeometries(cells.map(m => m.geometry))
+    const batch = env.add(g, material, first.layers.isEnabled(1), first.layers.isEnabled(2))
+    batch.name = material.defines.GROUND ? 'Terrain transitions' : first.name
+    batch.userData.waterContact = false
+    for (const mesh of cells) {
+      if (material.defines.GROUND || material.defines.FOLIAGE) world.remove(mesh)
+      else {
+        // Preserve local bounds, topology and original traversal order for
+        // the waterline solver. Never sample the combined render mesh.
+        mesh.layers.disableAll()
+        mesh.visible = mesh.frustumCulled = false
+      }
+    }
+  }
+}

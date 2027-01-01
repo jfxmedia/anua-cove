@@ -31,7 +31,7 @@ import { placements } from './coast.js'
 import { impressions } from './impressions.js'
 import { Swash } from './swash.js'
 import { scenery, terrain, geology } from './geometry.js'
-import { batchBeachRocks, batchBeachShadows } from './beach-mesh.js'
+import { batchBeachRocks, batchBeachShadows, batchCoastCells } from './beach-mesh.js'
 import { rainCurtain } from './rain-curtain.js'
 import { rainShower } from './rain-shower.js'
 import { leafDew } from './dew.js'
@@ -161,6 +161,7 @@ export function createView(
   env.flush()
   batchBeachRocks(world, env)
   batchBeachShadows(world, env)
+  batchCoastCells(world, env)
   easternForest(env, indirect.stampCrown)
   ridgeTrees(env, indirect.stampCrown)
   batchPalms(world, env)
