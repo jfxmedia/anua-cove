@@ -7,7 +7,6 @@ export const wakeSolve = `
 ${shoreLookupGLSL}
 uniform sampler2D wakeInput;
 uniform highp sampler2DArray currents;
-uniform float creekScale;
 uniform vec4 wakeRegion; // lower world corner, tile width in texels, active
 uniform ivec2 scroll;
 const vec4 still=vec4(128./255.,128./255.,0.,0.);

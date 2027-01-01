@@ -480,6 +480,9 @@ void main(){
     vec4 chart=creekCell(pos.xz);
     seaLine=creekHeight(chart,pos.xz);
     creekColumn=chart.b;
+    // Continue the wet stone under the rolling nose of the free sheet.
+    if(pos.y>2.1 && pos.x<${falls.x} && abs(pos.z-${falls.z}.)<.65)
+      seaLine=mix(seaLine,brinkLevel(pos.x,true),smoothstep(-.16,-.03,pos.x-${falls.x}));
    #else
     if(pos.y<.68)seaLine=seaHeight(pos.xz,t);
     else if(pos.y<6.6 && inCreekChart(pos.xz))seaLine=creekHeight(creekCell(pos.xz),pos.xz);

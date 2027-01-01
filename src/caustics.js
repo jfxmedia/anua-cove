@@ -107,6 +107,9 @@ float rayBed(vec2 p){
    vec4 chart=creekCell(p);
    if(chart.r>0.){
      float bed=creekHeight(chart,p)-(chart.b*3.2-.52);
+     // The survey column is relative to the undisturbed spring level.
+     float run=p.x-${falls.x};
+     if(run>=0. && run<.64 && abs(p.y-${falls.z}.)<1.)bed-=brinkLift(run);
      return mix(bed,poolBed(chart.b),poolDatum(p));
    }
  }

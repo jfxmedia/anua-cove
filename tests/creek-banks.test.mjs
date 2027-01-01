@@ -67,6 +67,31 @@ test('the scree meets the bed and the spring emerges from a fissure behind the o
   assert(source > falls.x + 1 && source < falls.x + 1.6)
 })
 
+test('broken rock frames the upper feeder with wet faces and submerged gravel on both banks', () => {
+  const sides = [-1, 1].map(() => ({ crest: false, wet: false, gravel: false }))
+  for (const [id, , x, y, z, sx, sy, sz, yaw] of batches) {
+    if (x <= falls.x || x > falls.x + 1 || Math.abs(z - falls.z) > .82) continue
+    assert(!colliders.some(o => o.x === x && o.z === z))
+    const bank = sides[Number(z > falls.z)]
+    const p = meshes[id].attributes.position, c = Math.cos(yaw), s = Math.sin(yaw)
+    let low = Infinity, high = -Infinity
+    for (let i = 0; i < p.count; i++) {
+      const X = x + sx * p.getX(i) * c + sz * p.getZ(i) * s
+      const Y = y + sy * p.getY(i)
+      const Z = z + sz * p.getZ(i) * c - sx * p.getX(i) * s
+      assert(X > falls.x && Math.abs(Z - falls.z) > .24)
+      if (Y <= land(X, Z)) continue
+      const height = Y - creekAt(X, Z).level
+      low = Math.min(low, height)
+      high = Math.max(high, height)
+    }
+    if (high > .12) bank.crest = true
+    if (low < -.01 && high > .025) bank.wet = true
+    if (id === 'pebble-lo' && Number.isFinite(high) && high < 0) bank.gravel = true
+  }
+  for (const bank of sides) assert(bank.crest && bank.wet && bank.gravel)
+})
+
 test('the trailing ferns anchor on exposed rock faces and leave the flow open', () => {
   creekPlants(env)
   const mesh = objects.find(o => o.name === 'Ferns in spring fractures')

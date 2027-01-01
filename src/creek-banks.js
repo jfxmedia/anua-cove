@@ -76,6 +76,41 @@ export function creekStones(env) {
     ['shard', 1.77, -1.29, 1.57, -.48, 1.47, 1.81, .67],
   ]) stone(id, falls.x + dx, falls.z + dz, size, angle, stretch, falls.y + base, shade)
 
+  // Low, broken shoulders follow the bend just upstream of the notch.
+  // The larger faces emerge beside the current. Gravel settles under
+  // the clear margins. Bury each scan in the rendered bed by a fraction
+  // of its width, keeping the player route and the launch edge open.
+  for (const [id, dx, dz, size, yaw, stretch, burial, tone] of [
+    ['shard', .154, -.55, .28, 1.41, 1.39, .19, .56],
+    ['tor', .36, -.68, .48, -.37, .96, .29, .62],
+    ['granite', .594, -.442, .36, .86, 1.16, .20, .53],
+    ['reef', .813, -.582, .44, 1.83, .94, .16, .71],
+    ['shard', .978, -.386, .245, -.93, 1.15, .15, .56],
+    ['shard', .329, -.396, .166, -.38, 1.08, .19, .69],
+    ['pebble', .106, -.433, .133, 1.13, 1.82, .14, .7],
+    ['pebble', .219, -.402, .083, -.56, 1.49, .12, .58],
+    ['pebble', .452, -.365, .116, .74, 1.69, .18, .64],
+    ['pebble', .671, -.284, .107, 1.27, 1.97, .13, .76],
+    ['pebble', .808, -.338, .16, -.31, 1.58, .12, .57],
+    ['pebble', .91, -.295, .097, 2.18, 1.6, .09, .62],
+    ['reef', .245, .68, .43, -1.28, 1.16, .17, .52],
+    ['granite', .18, .483, .261, -1.06, 1.22, .17, .66],
+    ['tor', .562, .648, .341, .56, .92, .28, .58],
+    ['shard', .845, .766, .514, 1.38, 1.23, .22, .67],
+    ['reef', .964, .559, .262, -.24, 1.06, .2, .51],
+    ['shard', .421, .483, .203, .78, 1.31, .18, .58],
+    ['pebble', .045, .52, .072, -.39, 1.57, .1, .67],
+    ['pebble', .155, .36, .101, 1.51, 1.48, .11, .73],
+    ['pebble', .28, .402, .158, 2.52, 1.66, .13, .56],
+    ['pebble', .612, .474, .162, .93, 1.91, .12, .68],
+    ['pebble', .728, .519, .11, 1.28, 1.38, .14, .62],
+    ['pebble', .803, .474, .082, -1.08, 1.61, .11, .78],
+    ['pebble', .997, .394, .158, .61, 1.39, .12, .68],
+  ]) {
+    const x = falls.x + dx, z = falls.z + dz
+    stone(id, x, z, size, yaw, stretch, ground(env, x, z) - size * burial, tone)
+  }
+
   // Tumbled fragments collect at the feet of the largest blocks. Keep
   // this random sequence independent of the older waterline survey.
   const debris = rng(172954)

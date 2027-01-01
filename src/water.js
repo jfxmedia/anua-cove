@@ -1,3 +1,4 @@
+import { brinkFoldGLSL, brinkLightGLSL } from './brink.js'
 import { rainFieldGLSL } from './shower-field.js'
 import { cloudVertex } from './cloud-shadow.js'
 import { insideBody, poolContact } from './cascade-contact.js'
@@ -55,6 +56,7 @@ export const waveVert =
   faceAtlasGLSL +
   lipLiftGLSL +
   `
+${brinkFoldGLSL}
 varying float localRain;
 attribute vec3 bedProfile;
 uniform float t,foamAmount;
@@ -108,6 +110,8 @@ void main(){
  }
  float lift=perturbation.w*smoothstep(.001,.013,perturbation.z);
  pos.y=wave.x*fade+perturbation.z*smoothstep(.006,mix(.084,.031,lift),wetDepth);
+ if(pos.x>=${falls.x} && pos.x<${falls.x + 1.24} && abs(pos.z-${falls.z}.)<.65)
+   pos.y+=brinkFold(pos.xz,t).x;
  mirrorShelter=waterShelter(pos);
  waterDepth=max(.0,pos.y-bedProfile.y);
  // Keep the centred slope at the waterline and near the camera. Far
@@ -201,7 +205,9 @@ export const waveFrag =
 uniform vec3 clearSun;
 varying float cloudBeam,localRain;
 uniform int mirrorDetail;
-uniform float foamAmount,currentBlend,creekScale,mirrorHeight,causticQuality;
+${brinkFoldGLSL}
+${brinkLightGLSL}
+uniform float foamAmount,currentBlend,mirrorHeight,causticQuality;
 uniform vec4 surfUV;
 uniform vec2 surfShift;
 uniform vec4 clouds[7];
@@ -624,6 +630,13 @@ void main(){
      vec2 slopeBand=vec2(.079,.045)*resolved*cos(phase)/radius;
      drape+=rippleFront*reach*(left*slopeBand.x+right*slopeBand.y);
    }
+   // Follow the moving corrugations into the throat. The cross-current
+   // turns short ripples into lengthwise ribs as the bed falls away.
+   if(p.x>=${falls.x} && p.x<${falls.x + 1.24} && abs(p.y-${falls.z}.)<.65){
+     vec3 riffle=brinkFold(p,t);
+     float throat=(1.-smoothstep(.03,.85,p.x-${falls.x}))*(1.-smoothstep(.35,.6,abs(p.y-${falls.z}.)));
+     drape+=riffle.yz+throat*(vec2(.084,.18)*small+vec2(.071,.16)*textureFlow);
+   }
    slope=mix(slope,drape,upstream);
  }
  float rings=0.,sediment=0.,strike=0.;
@@ -760,6 +773,11 @@ void main(){
     if(eyeDepth<=0. && cameraPosition.x<${falls.x} && pos.x>=${falls.x} &&
        pos.y>${falls.y + falls.drop - .2} && abs(pos.z-${falls.z}.)<1.)discard;
     vec3 below=towardAir(n,-view,pos,length(cameraPosition-pos),sat(history.g*.7+.35*breaking));
+    // A swimmer looking along the feeder sees through the curved
+    // edge as the horizontal ceiling ends above the exposed sill.
+    if(eyeDepth>0. && p.x>=${falls.x} && p.x<${falls.x + .12} && abs(p.y-${falls.z}.)<.56){
+      below=mix(openEdgeLight(pixelCoord,baseDepth,-view),below,smoothstep(.0,.12,p.x-${falls.x}));
+    }
     if(particleEffects && upstream>0. && eyeDepth>0.)
       below=throughPlunge(below,-view,length(cameraPosition-pos),cameraPosition.y+eyeDepth,sat(foamAmount));
     if(excitation>.001){
@@ -841,6 +859,12 @@ void main(){
  // When the real bed is unavailable the deep limit is scattered light,
  // not a bright fictitious sand floor inside the fern-shaded canyon.
  vec3 bottom=mix(vec3(.41,.385,.292)*air*skyShare,lagoon,creekOptics);
+ // The thin launch film turns clear over its actual stone receiver.
+ float lipTurn=0.;
+ if(p.x>=${falls.x} && p.x<${falls.x + .32} && abs(p.y-${falls.z}.)<.54){
+   lipTurn=(1.-smoothstep(.0,.32,p.x-${falls.x}))*(1.-smoothstep(.36,.54,abs(p.y-${falls.z}.)));
+   haze*=1.-lipTurn;
+ }
  #ifdef SEA_PROFILE_BED_LIGHT
  if(haze<1.)bottom=mix(rawBedLight(pixelCoord),bottom,haze);
  #else
@@ -1103,6 +1127,13 @@ void main(){
    pin*=smoothstep(.015,.24,dot(facets,sun))*smoothstep(.008,.092,column);
    sunGlint=direct*vis*(.48*glint+.64*pin)*(1.-.62*breaking)*(1.-.67*brokenLight);
    water+=sunGlint;
+ }
+ // The fast surface bends away from its bed before the first jet.
+ // Match the transparent sheet and stop reusing stationary bed history.
+ if(lipTurn>0.){
+   vec4 foldLight=brinkLight(pos,view,mirrorShelter);
+   water=mix(water,mix(bottom,foldLight.rgb,foldLight.a)+sunGlint,lipTurn);
+   movingGlint=true;
  }
  // A reflected cloud and the sun disc can move independently of the
  // current. Reject dominant reflected light using the actual linear
@@ -1783,7 +1814,8 @@ export function seaAxes(compact) {
   }
   // Terminate the two levels separately at the brink. The moving
   // sheet starts just upstream of the last high column.
-  xs.push(falls.x - .035, falls.x, falls.x + .14, falls.x + 1.6)
+  xs.push(falls.x - .035, falls.x, falls.x + .032, falls.x + .079,
+    falls.x + .14, falls.x + .23, falls.x + .365, falls.x + 1.6)
   xs.sort((a, b) => a - b)
   return { xs, zs }
 }
@@ -1920,7 +1952,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     showMesh: uniform(defaultLayers.mesh),
     currentMap: uniform(swash.currentMap),
     currentBlend: uniform(1),
-    creekScale: uniform(1),
+    creekScale: u.creekScale ?? uniform(1),
     surfUV: uniform(new T.Vector4(...surf.uv)),
     surfShift: uniform(new T.Vector2()),
   }

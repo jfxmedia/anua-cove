@@ -1,4 +1,5 @@
 import * as T from 'three'
+import { brinkFoldGLSL, brinkGLSL, brinkLightGLSL } from './brink.js'
 import { reflectionGLSL, waterShelterGLSL } from './reflection.js'
 import { sprayLightGLSL } from './spray-light.js'
 import { fallsLightGLSL } from './falls-light.js'
@@ -18,6 +19,9 @@ import { cornerGLSL, meshGLSL } from './water-layers.js'
 const { min } = Math
 
 const vertex = cornerGLSL + waterShelterGLSL + `
+${brinkGLSL}
+${brinkFoldGLSL}
+uniform float t;
 attribute vec4 path;
 attribute vec3 flux;
 attribute vec3 surfaceAxis;
@@ -32,6 +36,15 @@ void main(){
  if(path.y>=0.)label=gl_VertexIndex%3;
  corner=path.y<2.?vec3(equal(ivec3(label),ivec3(0,1,2))):cornerLabel(gl_VertexIndex,${columns});
  point=position;
+ // The solver releases at the surveyed datum. Continue the rolling
+ // free surface through the unsupported arc, easing back onto the
+ // actual trajectory before the first contact. Apply the same head to
+ // the rounded cores, so they cannot poke through a low-flow sheet.
+ if(path.y>=0. && path.y<2. && path.w<.44){
+   float run=point.x-${falls.x};
+   float blend=1.-smoothstep(.045,.44,path.w);
+   point.y+=blend*(brinkLift(run)+.058*run+brinkFold(point.xz,t).x);
+ }
  shelter=waterShelter(point);
  sheet=path;
  // Decode before interpolation. Thin runoff can now share vertices
@@ -179,6 +192,9 @@ vec4 fallReflection(vec3 point,vec3 ray,vec3 p,float here,float bed){
 `
 
 const fragment = meshGLSL + first + reflectionGLSL + sprayLightGLSL + seaMapsGLSL + sheetReliefGLSL + sheetAirGLSL + `
+${brinkGLSL}
+${brinkFoldGLSL}
+${brinkLightGLSL}
 uniform sampler2D depth;
 uniform vec2 size;
 uniform float foamAmount;
@@ -310,6 +326,15 @@ void main(){
      slope.x+=fluting*(.65*flute+.25*(fine.r-.5)+.18*(rib-.5));
      slope.y+=fluting*.11*rolls.y;
      n=normalize(n+across*(slope.x+curl)+along*slope.y);
+     // Water rolls past the rock before it stretches into narrow jets.
+     // Continue the upstream facets into the first falling folds.
+     if(sheet.w<.24 && load.w<.5){
+       float run=point.x-${falls.x};
+       float grade=.058+.002268/square(.108+abs(run));
+       vec2 foldSlope=brinkFold(point.xz,t).yz;
+       vec3 crestAxis=normalize(axis-vec3(grade+foldSlope.x,0.,foldSlope.y));
+       n=normalize(mix(n,crestAxis,.84*(1.-smoothstep(.0,.24,sheet.w))));
+     }
      wedge=fluting*(across*(.18*flute+.13*riffle.x)+along*.11*fold.y);
      // Several layers of entrained air scatter together at an impact.
      // The last, isolated bubbles drain with the parcel's own tracer.
@@ -334,6 +359,11 @@ void main(){
      // a compressed, aerated impact stays connected.
      float neck=draw*(1.-smoothstep(.19,.86,mass));
      cover*=1.-neck*(.83-.62*rib-.18*fleck);
+     if(sheet.w<.21 && load.w<.5){
+       float issue=(1.-smoothstep(.025,.21,sheet.w))*(1.-.74*rim);
+       cover=mix(cover,1.,issue*smoothstep(.04,.36,mass));
+       cover*=smoothstep(-.004,.006,sheet.w);
+     }
    }
  }else{
    // Resolve a closed neck or bead once. Lighting with the swept
@@ -568,6 +598,13 @@ void main(){
      encoded=(alpha*encoded+w*storeLight(behind.rgb))/max(.001,alpha+w);
      alpha+=w;
    }
+ }
+ if(curtain && !jet && load.w<.5 && sheet.w<.21){
+   vec4 joint=brinkLight(point,eye,shelter);
+   float k=(1.-smoothstep(.012,.21,sheet.w))*(1.-.68*rim);
+   float opacity=mix(alpha,joint.a,k);
+   encoded=mix(alpha*encoded,joint.a*storeLight(mist(joint.rgb,point)),k)/max(opacity,.0001);
+   alpha=opacity;
  }
  gl_FragColor=vec4(meshTint(encoded,ink),cover*alpha);
 }`

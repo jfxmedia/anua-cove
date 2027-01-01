@@ -113,6 +113,7 @@ export function createView(
   u.mirrorDetail = uniform(waterSettings.reflections)
   u.seaMist = uniform(waterSettings.mist)
   u.foamAmount = uniform(waterSettings.foam)
+  u.creekScale = uniform(1)
   u.events = uniform(Array.from({ length: 7 }, () => new T.Vector4(0, 0, -10, 0)))
   const brush = new BrushField()
   brush.spray = new SprayFronds(brush)
