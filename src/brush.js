@@ -21,8 +21,7 @@ attribute float firstBlade;
 uniform sampler2D rotations;
 uniform vec2 activeHinges;
 #if defined(SOFT) || defined(EPIPHYTE)
-uniform vec4 spraySlots;
-vec4 sprayBend(float slot){
+vec4 sprayBend(float slot,vec4 spraySlots){
  if(slot<spraySlots.x || slot>spraySlots.y)return vec4(0.);
  int index=int(slot-spraySlots.x);
  int entry=index/4;

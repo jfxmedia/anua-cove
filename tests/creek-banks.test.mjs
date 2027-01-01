@@ -103,6 +103,21 @@ test('the real fracture planting intercepts intermittent spray on a few separate
   }
   assert(seen.size > 2 && seen.size < spray.blades.size / 4)
   assert(peak > .004 && peak <= .024)
+  // Shader lookup and reflected sources share a four-texel trailer.
+  // Changing the display setting must never consume a second impact.
+  const data = brush.data, at = data.length - 16
+  assert(spray.start + 4 * spray.blades.size <= at)
+  assert.deepEqual([...data.slice(at, at + 4)], spray.range.toArray())
+  const state = data.slice(spray.start, at)
+  for (const amount of [0, .5, 1]) {
+    spray.step(flow, amount)
+    assert.deepEqual(data.slice(spray.start, at), state)
+    for (const [i, region] of flow.drips.sources.entries()) {
+      const texel = at + 4 * (i + 1)
+      assert.deepEqual([...data.slice(texel, texel + 3)], region.toArray().slice(0, 3).map(Math.fround))
+      assert.equal(data[texel + 3], Math.fround(region.w * amount))
+    }
+  }
   flow.reset()
   spray.step(flow)
   assert.equal(spray.air.length + spray.active.size, 0)

@@ -55,12 +55,15 @@ export class SprayFronds {
     const { width, height } = brush.rotations.image
     const first = Math.min(...blades.keys()), last = Math.max(...blades.keys())
     const row = height + Math.ceil((last - first + 1) / (4 * width))
-    const rows = row + Math.ceil(blades.size / width)
+    // The final four texels are shared by every local blade. Store the
+    // lookup bounds and the three strike regions once per water tick.
+    const rows = row + Math.ceil((blades.size + 4) / width)
     const data = new Float32Array(4 * width * rows)
     data.set(brush.data)
     this.range.set(first, 0, height, row)
     this.start = row * width * 4
-    this.count = blades.size * 4
+    this.count = data.length - this.start
+    this.header = data.length - 16
     let index = 0
     for (const [id, blade] of blades) {
       blade.at = this.start + 4 * index
@@ -132,9 +135,9 @@ export class SprayFronds {
     this.active.add(a)
     return false
   }
-  step(flow) {
+  step(flow, foam = 1) {
     const { tick, events } = flow
-    if (!this.blades.size || tick === this.tick) return
+    if (!this.blades.size || (tick === this.tick && foam === this.foam)) return
     if (tick === undefined || tick < this.tick || tick - this.tick > maxLiveTicks) this.reset()
     if (tick === undefined) return
     const { data } = this.brush
@@ -166,17 +169,26 @@ export class SprayFronds {
       }
     }
     this.tick = tick
-    if (this.active.size || this.range.y) {
+    this.foam = foam
+    const sources = flow.drips?.sources
+    if (this.active.size || this.range.y || sources) {
       this.range.y = 0
       for (const a of this.active) this.range.y = Math.max(this.range.y, a.hinge.id)
+      this.range.toArray(data, this.header)
+      if (sources) for (let i = 0; i < 3; i++) {
+        const offset = this.header + 4 * (1 + i)
+        sources[i].toArray(data, offset)
+        data[offset + 3] *= clamp(foam, 0, 1)
+      }
       this.dirty = true
       this.brush.upload()
     }
   }
   reset() {
+    const initialized = this.tick !== undefined
     this.tick = undefined
     this.air.length = 0
-    if (!this.active.size) return
+    if (!initialized) return
     for (const a of this.active) {
       a.frame = undefined
       a.load = a.rib.x = a.rib.v = 0

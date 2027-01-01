@@ -116,7 +116,6 @@ export function createView(
   u.events = uniform(Array.from({ length: 7 }, () => new T.Vector4(0, 0, -10, 0)))
   const brush = new BrushField()
   brush.spray = new SprayFronds(brush)
-  u.spraySlots = uniform(brush.spray.range)
   u.brushMap = uniform(brush.texture)
   u.rotations = uniform(brush.rotations)
   u.activeHinges = uniform(brush.activeHinges)
@@ -421,7 +420,7 @@ export function createView(
       avatar.update(player, time, show)
       grit.update(player, time)
       brush.step(avatar.body, time)
-      brush.spray.step(swash.creek.cascade)
+      brush.spray.step(swash.creek.cascade, u.showSurface.value ? u.foamAmount.value : 0)
       if (u.particleEffects.value) dew.step(time, hour, player)
     }
     if (pebble) avatar.followGrip(player, stone.position)

@@ -96,6 +96,9 @@ varying vec3 leafDrift;
 #ifndef STALK
  varying vec2 dropOffset;
 #endif
+#if defined(SOFT) || defined(EPIPHYTE)
+ flat varying vec4 sprayHigh,sprayMid,sprayLow;
+#endif
 #endif
 #if defined(FOLIAGE) && defined(FROND)
 vec3 frondBend(vec3 root,float bend,float clock){
@@ -396,7 +399,23 @@ void main(){
   #if defined(SOFT) || defined(EPIPHYTE)
    // A spray impulse bends the free end, including on the shadow pass.
    // Use the same wet cuticle, dew beads and sky reflection as rainfall.
-   vec4 spray=sprayBend(slot);
+   vec4 spray=vec4(0.);
+   #ifndef SUN_PASS
+    sprayHigh=sprayMid=sprayLow=vec4(0.);
+   #endif
+   // Restrict plant-table reads to the banks. The lookup header and
+   // light sources occupy the final four texels, after the blade rows.
+   vec3 reachFall=restPoint-vec3(${falls.x-1.75},${falls.y+1},${falls.z}.);
+   if(slot>0. && dot(reachFall,reachFall)<16.){
+    ivec2 header=textureSize(rotations,0)-ivec2(4,1);
+    vec4 bounds=texelFetch(rotations,header,0);
+    spray=sprayBend(slot,bounds);
+    #ifndef SUN_PASS
+     sprayHigh=texelFetch(rotations,header+ivec2(1,0),0);
+     sprayMid=texelFetch(rotations,header+ivec2(2,0),0);
+     sprayLow=texelFetch(rotations,header+ivec2(3,0),0);
+    #endif
+   }
    if(spray.z>0. || spray.x!=0. || spray.y!=0.){
     #ifdef SOFT
      vec3 pivot=(instanceMatrix*vec4(hinge.xyz,1.)).xyz;
@@ -524,10 +543,13 @@ uniform vec4 focus;
 uniform vec4 soles;
 #endif
 uniform sampler2D albedo,normalTex,armTex,earth,earthN,strata,strataN;
-#if ${fallsFilm} || defined(SOFT) || defined(EPIPHYTE)
+#if ${fallsFilm}
 uniform vec4 fallSpray[3];
 uniform float foamAmount;
 uniform bool showSurface;
+${fallsLightGLSL}
+#elif defined(SOFT) || defined(EPIPHYTE)
+flat varying vec4 sprayHigh,sprayMid,sprayLow;
 ${fallsLightGLSL}
 #endif
 #if defined(STONE) || defined(PEBBLE) || defined(LIMESTONE)
@@ -923,10 +945,10 @@ ${groundShader}
    #if defined(SOFT) || defined(EPIPHYTE)
     // Unresolved mist leaves a thin film on exposed fronds between
     // direct hits. Back-facing leaflets stay drier. Only hits bend them.
-    vec3 toPool=pos-fallSpray[2].xyz;
-    bool nearSpray=showSurface && dot(toPool,toPool)<6.25 && fallSpray[2].w>0.;
+    vec3 toPool=pos-sprayLow.xyz;
+    bool nearSpray=dot(toPool,toPool)<6.25 && sprayLow.w>0.;
     if(nearSpray){
-      float damp=bankMist(pos,geometric,fallSpray[0],fallSpray[1],fallSpray[2]);
+      float damp=bankMist(pos,geometric,sprayHigh,sprayMid,sprayLow);
       dew=max(dew,damp*(.35+.48*upward));
       rainFilm=max(rainFilm,damp*(.19+.37*upward)*habit.w);
     }
@@ -1566,9 +1588,9 @@ ${groundShader}
      // itself is shaded. Its reflection turns with the bending blade.
      if(nearSpray){
        float cone=.06+.14*rough;
-       float litFall=max(reflectedFall(pos,leafRay,cone,fallSpray[0],fallSpray[1]),
-                         reflectedFall(pos,leafRay,cone,fallSpray[1],fallSpray[2]));
-       reflectedLeaf=mix(reflectedLeaf,ambient*2.17,litFall*sat(foamAmount));
+       float litFall=max(reflectedFall(pos,leafRay,cone,sprayHigh,sprayMid),
+                         reflectedFall(pos,leafRay,cone,sprayMid,sprayLow));
+       reflectedLeaf=mix(reflectedLeaf,ambient*2.17,litFall);
        float glimmer=smoothstep(.18,.77,leafRay.y)*(.18+.82*gap);
        fresnel+=min(.54,.42*waterBead+.14*rainFilm)*(1.-fresnel)*max(litFall,glimmer);
        reflectedLeaf+=ambient*(.62*glimmer+.58*waterBead);
