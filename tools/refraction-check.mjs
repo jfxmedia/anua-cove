@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { readProfiles } from './gpu-profile.mjs'
-import { refractionGLSL } from '../src/refraction.js'
+import { poolVisibilityGLSL, refractionGLSL } from '../src/refraction.js'
 
 // Give each scene texel a unique colour. The sloping bed, cut bank, post
 // and moving silhouette must all preserve that ID and its lighting ray.
@@ -21,8 +21,19 @@ export async function checkRefraction(page) {
       return vec3(surface.x,uv*size);
     }
     ${refractionGLSL}
+    ${poolVisibilityGLSL}
     void main(){
       ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+      if(p.y==11){
+        // Clear bed, foreground at the midpoint, one foreground texel,
+        // and a near-contact where even a small step is unsafe.
+        float travel=float(p.x)*.082/127.;
+        samples[1408+p.x]=vec4(poolVisibility(.4,2.,travel,1.99,2.01,2.),
+          poolVisibility(.4,2.,travel,1.99,2.01,1.5),
+          poolVisibility(.4,2.,travel,1.55,2.01,2.),
+          poolVisibility(.04,2.,travel,1.98,1.99,2.));
+        return;
+      }
       if(p.y==10){
         float d=float(p.x-16)*.005;
         samples[1280+p.x]=vec4(coastalBedConfidence(d,.16,.06,.85),
@@ -33,7 +44,10 @@ export async function checkRefraction(page) {
       float z=bedDepth(p);
       samples[p.y*128+p.x]=vec4(bedLight(p,z,vec3(1.)),z);
     }`
-  const rows = await readProfiles(page, shader, 11)
+  const rows = await readProfiles(page, shader, 12)
+  const lens = rows.pop()
+  for (let x = 0; x < 128; x++)
+    assert.deepEqual([...lens.slice(4 * x, 4 * x + 4)], [1, 0, 0, 0])
   const wet = rows.pop()
   for (let x = 0; x < 128; x++) {
     const [near, otherLevel, distant, fade] = wet.slice(4 * x, 4 * x + 4)

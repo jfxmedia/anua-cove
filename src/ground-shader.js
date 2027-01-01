@@ -22,8 +22,8 @@ float plungeSand(vec2 p,float depth,float up){
 // shuffle individual grains or repaint the margins of the scour.
 float coarseFraction(float speed,float bedY,float pocket){
  float jet=smoothstep(.11,.34,speed);
- float cut=smoothstep(.31,.79,${falls.y}-bedY);
- return smoothstep(.12,.87,.31+.41*jet+.23*cut+pocket);
+ float cut=smoothstep(.305,.53,${falls.y}-bedY);
+ return smoothstep(.13,.88,.08+.22*jet+.65*cut+.81*pocket);
 }
 // The water bends the bright part of the sky toward the zenith.
 // Let the existing surface projection modulate that lobe gently in
@@ -307,7 +307,7 @@ export const groundShader = `
       // Keep coarse particles even below the original tidal datum.
       // The sand replaces all eight dry soil and litter samples here.
       soil*=1.-sediment;
-      shelly=mix(shelly,.16+.84*coarse,sediment);
+      shelly=mix(shelly,.055+.945*coarse,sediment);
       moveUV=mix(moveUV,.52*shift,sediment);
     }
   }
@@ -428,6 +428,9 @@ export const groundShader = `
       mineral=clamp(mineral+fine*facets,.08,1.);
       bumps.xy+=.73*fine*sediment*(gritBed.relief.xy-.5);
     }
+    // Pale carbonate sand gives way to darker wet aggregate. Preserve
+    // the mineral flecks and the scan's relief through the transition.
+    mineral=mix(mineral,mineral*.78+vec3(.214,.216,.214),1.-coarse);
     base=mix(base,linearize(mineral)*(.87+.24*detail)*(.87+.24*grain),sediment);
   }
   base*=mix(vec3(1.),mix(vec3(.69,.49,.32),vec3(.36,.53,.39),mat),upland*(1.-forest));
@@ -541,7 +544,7 @@ export const groundShader = `
   vec3 bedTone=vec3(.89,1.057,1.101)*(.97+.05*ruffle);
   // Preserve warm mineral tones under the common wetting, sunlight,
   // caustic and absorption model. Darken the interstices of coarse beds.
-  vec3 sandTone=mix(vec3(1.68,1.44,1.12),vec3(1.58,1.34,1.05),coarse);
+  vec3 sandTone=mix(vec3(1.85,1.78,1.63),vec3(1.28,1.18,1.05),coarse);
   sandTone*=1.+.49*bar-.24*coarse*micro;
   base*=mix(vec3(1.),mix(bedTone,sandTone,sediment),bedMark);
   base*=1.-.107*seep*(1.-bedMark);
