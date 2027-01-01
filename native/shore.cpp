@@ -4,6 +4,18 @@
 // reference path and are exercised against these equations in Node.
 #include <wasm_simd128.h>
 using Byte = unsigned char;
+// A survey reply contains consecutive byte spans going to disjoint
+// slices of the original fields. The high bit selects the rotating
+// next-foam page; all other destinations are fixed Wasm byte offsets.
+struct SurveySpan { unsigned destination, bytes; };
+extern "C" void unpackSurvey(const Byte* source, const SurveySpan* spans, int n, Byte* foam) {
+    for (int i=0; i<n; ++i) {
+        unsigned dest=spans[i].destination, bytes=spans[i].bytes;
+        Byte* out = dest & 0x80000000u ? foam + (dest & 0x7fffffffu) : reinterpret_cast<Byte*>(dest);
+        __builtin_memcpy(out, source, bytes);
+        source += bytes;
+    }
+}
 static inline double lo(double a, double b) { return a < b ? a : b; }
 static inline double hi(double a, double b) { return a > b ? a : b; }
 static inline double sat(double x) { return lo(1, hi(0,x)); }

@@ -475,3 +475,167 @@ test('Automatic projects display-size reconstruction cost once when probing a hi
     assert.equal(recover(.5), 60, 'invalid timing exceeding the total')
   }
 })
+
+test('Automatic recovers through alternating completed and incomplete GPU windows', () => {
+  // Reproduce the real 1.2s cadence windows with sparse async timestamp
+  // handles. A missing window used to reset both recovery counters even
+  // though every other window had ample GPU headroom.
+  for (const budget of [1000 / 30, 1000 / 60]) {
+    const scale = autoResolution()
+    scale.reset('balanced', true, budget, true)
+    const ms = Math.floor(budget), warm = Math.ceil(600 / ms), length = Math.ceil(1200 / ms)
+    let percent = 50, frame = 0
+    const changes = [percent]
+    const timer = { sample: () => {
+      const k = Math.max(0, frame - warm)
+      if (k % 6) return null
+      const ready = Math.floor(k / length) % 2 === 0
+      return { totalMs: ready ? budget * .25 : undefined, values: { reconstruction: budget * .12 } }
+    } }
+    for (frame = 0; frame < Math.ceil(40000 / ms); frame++) {
+      const next = scale.sample(ms, percent)
+      if (next !== percent) changes.push(next)
+      percent = next
+      scale.profile(timer, frame * ms / 1000)
+    }
+    assert.deepEqual(changes, [50, 67, 75, 85])
+    assert.equal(scale.effects, 'balanced')
+  }
+})
+
+test('Automatic does not cut a CPU-limited scene on isolated missing timestamp windows', () => {
+  for (const budget of [1000 / 30, 1000 / 60]) {
+    const scale = autoResolution()
+    scale.reset('balanced', true, budget, true)
+    const ms = Math.ceil(budget * 1.6), warm = Math.ceil(600 / ms), length = Math.ceil(1200 / ms)
+    let percent = 75, frame = 0
+    const timer = { sample: () => {
+      const k = Math.max(0, frame - warm)
+      if (k % 6) return null
+      return { totalMs: Math.floor(k / length) % 2 === 0 ? budget * .25 : undefined }
+    } }
+    for (frame = 0; frame < Math.ceil(40000 / ms); frame++) {
+      percent = scale.sample(ms, percent)
+      assert.equal(percent, 75)
+      assert.equal(scale.effects, 'balanced')
+      scale.profile(timer, frame * ms / 1000)
+    }
+  }
+})
+
+// The application calls sample before profile on every frame. Warm-up
+// completes before the first measurement window. Insert exactly one stamp
+// per requested sparse/completed sample, then close the 1.2s window.
+function automaticTrace(budget, initial = 75) {
+  const scale = autoResolution()
+  scale.reset(null, true, budget, true)
+  let percent = initial, at = 0
+  const step = ms => {
+    at += ms
+    percent = scale.sample(ms, percent)
+  }
+  const warm = ms => {
+    for (let i = 0; i < Math.ceil(600 / Math.min(ms, 100)); i++) step(ms)
+  }
+  const window = (ms, records, nextPercent) => {
+    if (nextPercent !== undefined) percent = nextPercent
+    for (const record of records) scale.profile({ sample: () => record }, at / 1000)
+    for (let i = 0; i < Math.max(12, Math.ceil(1200 / ms)); i++) step(ms)
+    return percent
+  }
+  return { scale, warm, window }
+}
+
+test('Automatic can borrow one low-GPU window only; late or empty gaps cannot extend it', () => {
+  for (const budget of [1000 / 30, 1000 / 60]) {
+    const ms = Math.ceil(budget * 1.6)
+    const low = { totalMs: budget * .25 }
+    for (const gap of [[], [{ totalMs: undefined }, { totalMs: NaN }], [low, low]]) {
+      const trace = automaticTrace(budget)
+      trace.warm(ms)
+      assert.equal(trace.window(ms, [low, low, low]), 75)
+      assert.equal(trace.window(ms, gap), 75)
+      assert.equal(trace.window(ms, []), 67, 'A second gap must fall back to cadence')
+    }
+  }
+})
+
+test('Automatic responds to contrary GPU evidence and does not borrow through a foreground or grid cut', () => {
+  for (const budget of [1000 / 30, 1000 / 60]) {
+    const ms = Math.ceil(budget * 1.6)
+    const low = { totalMs: budget * .25 }, high = { totalMs: budget * 1.5 }
+    for (const reason of ['sparse high', 'new expensive median', 'pause', 'stall', 'new grid', 'abrupt load step']) {
+      const trace = automaticTrace(budget)
+      trace.warm(ms)
+      assert.equal(trace.window(ms, [low, low, low]), 75)
+      if (reason === 'pause') {
+        trace.scale.pause() // foreground, profile switch, or paused inspection
+        trace.warm(ms)
+        assert.equal(trace.window(ms, []), 67)
+      } else if (reason === 'stall') {
+        assert.equal(trace.scale.sample(800, 75), 75)
+        trace.warm(ms)
+        assert.equal(trace.window(ms, []), 67)
+      } else if (reason === 'new grid') {
+        assert.equal(trace.window(ms, [], 67), 50, 'Prior evidence belongs to its original render size')
+      } else if (reason === 'abrupt load step') {
+        assert.equal(trace.window(Math.ceil(ms * 1.35), []), 67, 'A sharp change cannot borrow the previous view cost')
+      } else {
+        const records = reason === 'sparse high' ? [low, high] : [high, high, high]
+        assert.equal(trace.window(ms, records), 67, 'Do not delay real GPU pressure')
+      }
+    }
+  }
+})
+
+test('Automatic uses the more expensive sparse sample rather than probing from stale headroom', () => {
+  for (const budget of [1000 / 30, 1000 / 60]) {
+    const cadence = Math.floor(budget)
+    const trace = automaticTrace(budget, 50)
+    const low = { totalMs: budget * .2 }
+    trace.warm(cadence)
+    for (let i = 0; i < 3; i++) assert.equal(trace.window(cadence, [low,low,low]), 50)
+    assert.equal(trace.window(cadence, [{ totalMs: budget * .7 }]), 50)
+    // The expensive sparse estimate stopped the fourth on-time window
+    // from using earlier headroom to raise the scene quality.
+    for (let i = 0; i < 3; i++) assert.equal(trace.window(cadence, [low,low,low]), 50)
+    assert.equal(trace.window(cadence, [low,low,low]), 67)
+  }
+})
+
+test('Automatic preserves measured recovery progress without raising from a borrowed window', () => {
+  for (const budget of [1000 / 30, 1000 / 60]) {
+    const cadence = Math.floor(budget), low = { totalMs: budget * .2 }
+    const trace = automaticTrace(budget, 50)
+    trace.warm(cadence)
+    for (let i = 0; i < 3; i++) {
+      assert.equal(trace.window(cadence, [low, low, low]), 50)
+      assert.equal(trace.window(cadence, []), 50, 'A gap cannot authorize a higher scale')
+    }
+    assert.equal(trace.window(cadence, [low, low, low]), 67)
+    // Complete timestamp loss is still supported; the ordinary capped
+    // cadence recovery takes over rather than waiting forever for a query.
+    const absent = automaticTrace(budget, 50)
+    absent.warm(cadence)
+    assert.equal(absent.window(cadence, [low, low, low]), 50)
+    for (let i = 0; i < 8; i++) assert.equal(absent.window(cadence, []), 50)
+    assert.equal(absent.window(cadence, []), 60)
+  }
+})
+
+test('Automatic ignores a delayed low readback from before a resolution reduction', () => {
+  for (const budget of [1000 / 30, 1000 / 60]) {
+    const slow = Math.ceil(budget * 1.7), faster = Math.ceil(budget * 1.3)
+    const high = { totalMs: budget * 1.65 }
+    let done = false
+    const stale = { get totalMs() { return done ? budget * .1 : undefined } }
+    const trace = automaticTrace(budget)
+    trace.warm(slow)
+    assert.equal(trace.window(slow, [high, high, high, stale]), 67)
+    // The old map completes while the new targets warm up. The lower
+    // resolution actually helped; a still-slow new window may cut again.
+    done = true
+    trace.warm(faster)
+    assert.equal(trace.window(faster, []), 50)
+  }
+})
