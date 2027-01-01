@@ -17,7 +17,7 @@ const cell = (x, z) => floor(x / 12) + 256 * floor(z / 12)
 
 // Only consider neighbours whose crowns can reach the sample. The same
 // radius and radial falloff drive the eastern diffuse light estimate.
-function canopySurvey(hosts) {
+export function canopySurvey(hosts) {
   const cells = new Map()
   for (const host of hosts) {
     const key = cell(host.x, host.z)
@@ -31,7 +31,7 @@ function canopySurvey(hosts) {
       const trees = cells.get(center + i + j)
       if (!trees) continue
       for (const tree of trees) {
-        const radius = 0.42 * max(tree.sx, tree.sz)
+        const radius = 0.42 * max(tree.sx ?? tree.h, tree.sz ?? tree.h)
         const d2 = (x - tree.x) ** 2 + (z - tree.z) ** 2
         if (d2 < radius * radius) light *= 1 - 0.86 * smooth(0, 1, 1 - d2 / (radius * radius))
       }
@@ -54,8 +54,7 @@ export function shrubSize(model, scale) {
   return [((max.x - min.x) * scale[0] + (max.z - min.z) * scale[2]) / 2, max.y * scale[1]]
 }
 
-export function forestHabitat(env, wild, trail, distant) {
-  const lightAt = canopySurvey([...wild, ...trail])
+export function forestHabitat(env, wild, trail, distant, lightAt = canopySurvey([...wild, ...trail])) {
   const gardens = [], climbers = [], vines = [], shoots = []
   const herbs = {}
   const occupied = new Set()

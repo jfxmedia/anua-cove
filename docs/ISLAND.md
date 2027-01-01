@@ -26,6 +26,11 @@ time and pose, not a locked weather preset.
   The moisture field blends both surveys and fades toward salt exposure. It is
   not a groundwater simulation. New ground details use the existing light bake;
   the canopy field and dynamic shadows update separately.
+- `?start=rapids` puts you ankle-deep between two boulder groups. Follow
+  the current down to the falls or walk upstream past the wider pools.
+  At `?start=headwaters` the creek emerges under a limestone ledge.
+  The channel winds 268 m up the lower slope. It gains about 20 m in
+  elevation and ends halfway to the summit in horizontal distance.
 - `?start=ribbons`: look between the two low-water ribbons at the wet rocks.
   Leaves turn in the lee of stones. [Stream retention experiments](https://hess.copernicus.org/articles/8/560/2004/)
   inform this behavior, not a calibrated leaf lifetime.

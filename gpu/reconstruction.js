@@ -448,7 +448,7 @@ export function reconstruction(device, images, pending, base, composite, hull, s
     }
     return motionTag(mesh, hull, stone)
   }
-  const classifySea = (mesh) => mesh.material === surfaceMaterial ? 6 : 0
+  const classifySea = (mesh) => mesh.material === surfaceMaterial || mesh.userData.flowSurface ? 6 : 0
   let pipeline, uniform
   const pipelines = []
   const U = GPUTextureUsage,

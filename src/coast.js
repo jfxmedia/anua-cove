@@ -115,8 +115,7 @@ export function station(z, channel = 1) {
 export const verge = (x, z) => abs(x - station(z)) - station(z, 2)
 // Interpolated painting masks. Red is soil, green is the wet understory,
 // blue is the narrow ridge of washed-up fragments above the swash.
-export function pigments(x, z, y) {
-  const creek = creekAt(x, z)
+export function pigments(x, z, y, creek = creekAt(x, z)) {
   if (creek && creek.bank < .7) {
     const wet = smooth(.7, -.15, creek.bank) * smooth(14, 17, z)
     const base = forestPaint(x, z, y)
