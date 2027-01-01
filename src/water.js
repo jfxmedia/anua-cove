@@ -885,7 +885,9 @@ void main(){
  // transmission and refraction, including both clear-column shortcuts.
  bool trackFilm=trackWater && beachFlow>.98 && channel==0. &&
                 history.g>.025 && exposure>.98 && impact<.04 && layers<.02;
- trackWater=trackWater && thickness>.035 && column>.025 && aerated<.055;
+ // Fresh, submerged air rolls independently of the surveyed current.
+ // Even a gap in the surface film cannot reproject the plume as a bed.
+ trackWater=trackWater && thickness>.035 && column>.025 && aerated<.055 && cloud<.055;
  // Skip the drifting films outside the widest rim, contact and collar
  // when no current, wake or impact can supply surface air.
  // A clear swell still shades the water directly below its face.
@@ -1386,6 +1388,12 @@ void main(){
    float fold=smoothstep(.24,.66,.56*f.r+.44*microFilm.r+.09*boil);
    float pack=smoothstep(.12,.84,plunge);
    float film=plunge*mix(.025+.29*fold,.08+.43*fold+rise*(.26+.17*boil),pack);
+   // Dense pockets emerge in broken shoulders beside the jet. Use the
+   // actual lift and short-lived gas together: neither a ripple nor an
+   // old drifting patch can keep a bright ring around the landing.
+   float liftedAir=rise*smoothstep(.045,.44,cloud);
+   float vented=liftedAir*plunge*(.60+.40*fold);
+   film+=(1.-film)*.64*vented;
    float share=max(0.,film-foam)/max(.001,film);
    wallLight=mix(wallLight,vec2(.88+.22*rise,.72+.21*rise),share);
    foam=max(foam,film);
