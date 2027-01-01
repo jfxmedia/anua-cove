@@ -48,9 +48,12 @@ export async function checkRain(page) {
     })
     const render = renderer.render
     let target, approach
-    async function probe(yaw, visible) {
+    async function probe(visible) {
       curtain.material.visible = visible
-      const frame = await draw(241, 8.5, -5.83, 2.27, yaw, .22)
+      renderer.info.reset()
+      renderer.setRenderTarget(target)
+      render(view.water.waterScene, view.camera)
+      await renderer.settle()
       const bind = device.createBindGroup({ layout: pipeline.getBindGroupLayout(0),
         entries: [{ binding: 0, resource: renderer.initTexture(target.texture).view },
           { binding: 1, resource: { buffer: sums } }] })
@@ -66,7 +69,7 @@ export async function checkRain(page) {
       await read.mapAsync(GPUMapMode.READ)
       const channels = Array.from(new Uint32Array(read.getMappedRange()))
       read.unmap()
-      return { frame, channels }
+      return channels
     }
     try {
       renderer.render = (scene, camera, detail) => {
@@ -74,19 +77,22 @@ export async function checkRain(page) {
         return render(scene, camera, detail)
       }
       async function difference(yaw) {
-        const off = await probe(yaw, false), on = await probe(yaw, true)
-        const delta = on.channels.map((v, i) => Math.abs(v - off.channels[i]) / 1024)
-        return { ...on.frame, change: Math.max(...delta) }
+        const frame = await draw(241, 8.5, -5.83, 2.27, yaw, .22)
+        const previous = renderer.getRenderTarget()
+        const off = await probe(false), on = await probe(true)
+        renderer.setRenderTarget(previous)
+        const delta = on.map((v, i) => Math.abs(v - off[i]) / 1024)
+        return { ...frame, change: Math.max(...delta) }
       }
-      approach = await difference(1.012)
-      approach.away = (await difference(1.012 + Math.PI)).change
+      approach = await difference(-.21)
+      approach.away = (await difference(-.21 + Math.PI)).change
     } finally {
       renderer.render = render
       curtain.material.visible = true
       sums.destroy()
       read.destroy()
     }
-    const near = await draw(265, 8.5, -5.83, 2.27, 1.012, .22)
+    const near = await draw(265, 8.5, -5.83, 2.27, -.21, .22)
     const fine = await draw(275, 12, ...forest)
     const middle = await draw(288, 12, 17.02, 1.25, 0, -.86)
     const core = await draw(300, 12, -.4, 14.5, -1.22, .07)

@@ -25,7 +25,7 @@ function reservoir(rain, capacity, loss) {
   }
 }
 
-function front(offset, duration, intensity, angle = .56, speed = 10, width = 185) {
+function front(offset, duration, intensity, angle = 1.78, speed = 10, width = 185) {
   // Keep the same reference landmarks for direct study links. Natural
   // fronts advance at different speeds, but water still drains in real
   // simulation seconds after the cloud has passed.
@@ -124,9 +124,9 @@ function develop({ at, random }, hour) {
   if (random() >= (dawn + dusk) * (.07 + .29 * supply)) return null
   const duration = .31 + .37 * random()
   const intensity = clamp(.16 + .66 * random() + .24 * (supply - .35))
-  // Onshore component across the western ocean, with seeded variation
+  // Onshore component through the open mouth of the cove, with seeded variation
   // in heading, translation speed and the breadth of the rain core.
-  return front(at - 253, duration, intensity, -.18 + .94 * random(),
+  return front(at - 253, duration, intensity, 1.03 + .96 * random(),
     7.5 + 4 * random(), 100 + 90 * random() + 55 * intensity)
 }
 
