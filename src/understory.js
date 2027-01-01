@@ -5,6 +5,7 @@ import { seaGrapes } from './tree-sites.js'
 import { section, head, channelWeight } from './spring-layout.js'
 import * as T from 'three'
 import { geometry } from './geometry.js'
+import { bindLeaves } from './leaf-surface.js'
 import { crossing, inlandShift, forestSurvey, land, rng, clamp, smooth, trail, verge, station } from './coast.js'
 import { rootBeds, wrack, hummocks, specimens, vineBeds, flowers } from './garden.js'
 const { sin, cos, PI, max, min, abs, exp, sqrt } = Math,
@@ -22,6 +23,7 @@ function place(env, table, id, label, flags, cast = true, mirror = false) {
     if (b.F.length) {
       geo.setAttribute('breeze', new T.Float32BufferAttribute(b.F, 1))
       geo.setAttribute('hinge', new T.Float32BufferAttribute(b.H, 4))
+      if (b.leaves) bindLeaves(env, geo, b.leaves)
     }
     const mesh = env.add(geo, material, cast, mirror)
     mesh.name = label
@@ -138,7 +140,7 @@ export function floorDetails(env, roots) {
     }
   }
 }
-function rosettes(env, tips) {
+export function rosettes(env, tips) {
   const batches = new Map(),
     stalks = new Map()
   const rand = rng(1504)
@@ -195,6 +197,10 @@ function rosettes(env, tips) {
     const spans = light ? (runner || type === 1 ? 4 : 2) : originalSpans
     const steps = light ? (dying ? 4 : 5) : originalSteps
     const begin = g.P.length / 3
+    if (id) {
+      const blades = g.leaves ??= []
+      blades.push({ id, type, begin, steps, spans })
+    }
     const lift = dying ? 0.006 : 0,
       wind = dying ? 0.026 : runner ? 0.19 : 1
     const hue = dying
@@ -599,5 +605,5 @@ export function groundCover(env) {
   floorDetails(env)
   rosettes(env, tips)
   const tufts = sedges(env)
-  return { tufts, tips }
+  return { tufts, tips, leaves: env.leaves ?? [] }
 }

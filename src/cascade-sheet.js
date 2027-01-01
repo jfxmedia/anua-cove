@@ -105,8 +105,8 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     }
   }
 
-  function inlet(tick) {
-    const backing = threshold * 1.01 * flowFraction(tick / rate)
+  function inlet(fraction) {
+    const backing = threshold * 1.01 * fraction
     for (let i = width; i < 3 * width; i++) {
       if (!depth[i] && i >= 2 * width) continue
       const s = (floor(i / width) - .5) * ds
@@ -332,7 +332,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     rough.fill(0)
     air.fill(0)
     sampleCascade(t, flow, deposit, detached)
-    inlet(flow.tick)
+    inlet(flow.inlet ?? flowFraction(flow.tick / rate))
     flight(flow, lag, deposit, shed)
     for (const b of flow.obstacles) contact(b, false)
   }

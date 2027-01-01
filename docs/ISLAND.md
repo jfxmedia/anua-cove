@@ -32,19 +32,27 @@ time and pose, not a locked weather preset.
 - `?start=shower`: enter in the rain. The water rises over the next 49
   simulation seconds and releases trapped leaves. `?start=falls` opens at
   the high-flow reference after the rain.
+- `?start=leafdrip` looks at a taro leaf above smaller ginger blades.
+  Follow a bead past the tapered end and watch the blade below it.
+  Changing the viewing direction leaves the drop on its original path.
 - `?start=rainforest` and `?start=rainpool` look into a jungle hollow and
   a sandy depression. Stay for 15 seconds to watch water reach the low edge.
   Use `?start=palms&rain=downpour` for the canopy or `?start=creek&rain=after`
   for the last drips. Any island start accepts `rain=drizzle`, `medium`,
   `heavy`, `downpour` or `after`. The storm keeps moving after entry.
 
-The six-minute cycle in `src/rain-cycle.js` is an accelerated example of
-[lagged stream response](https://www.usgs.gov/water-science-school/science/streamflow-and-water-cycle),
-not an annual water balance. Rain appears from seconds 270 to 336. Flow
-rises from 300 to 345, stays high through second 45 of the next cycle,
-then recedes to second 120. It follows wave time, not the sun slider.
-The full flow would exceed rainfall on this small island if maintained all year.
-The sky, damp foliage and camera-local rain use the same weather pulse.
+[Ordinary weather](../src/rain-cycle.js) favors sunshine. Short showers can
+develop in moist air around dawn and evening. Some windows stay clear.
+The [2025 Costa Rica OTREC study](https://journals.ametsoc.org/abstract/journals/clim/38/22/JCLI-D-25-0067.1.xml)
+found that the timing of Caribbean rainfall varies with easterly waves.
+The island's 20–45 second showers and dry midday are gameplay choices.
+Changing the sun during a burst lets the storm finish and the leaves dry.
+
+Rain links enter one longer reference shower. The rain starts at simulation
+second 270 and ends at 336. Flow rises between 300 and 345, then recedes
+after 405. Only repeatable verification and benchmarks loop this six-minute
+example of [delayed streamflow](https://www.usgs.gov/water-science-school/science/streamflow-and-water-cycle).
+A fresh visit begins with a draining creek even under clear skies.
 
 [Trade cumulus](../src/clouds.js) forms in a layer starting at 725 m,
 informed by [aircraft measurements near Barbados](https://acp.copernicus.org/articles/25/17331/2025/).
@@ -61,13 +69,23 @@ cores can leave only diffuse illumination. Separate cloud shadows on
 distant hills are outside this approximation. The tuning target is about
 90% of daylight with at least half the unobstructed direct beam.
 
-Crowns thin the streaks rather than cancelling all rain beneath them
-([La Selva throughfall](https://doi.org/10.1017/S0266467402002274)).
-Fine streaks fall more slowly than the larger drops in the core. The
-same storm drives separate events on leaf blades and water. Leaves bend
-and rebound locally. Ginger and taro tips also shed individual droplets.
-A two-metre crown map estimates shelter. Individual streaks have no
-collision geometry.
+A two-metre crown map estimates [throughfall under cover](https://doi.org/10.1017/S0266467402002274).
+Fine streaks fall more slowly than the larger drops in the core. On ginger,
+taro and open banana blades, [individual drops](../src/leaf-flow.js) trace a
+short wind-driven path to the first moving triangle they cross. Resolved
+rain thins between three and six metres from the player. Drops already in
+flight finish their paths. Other foliage and distant rain retain the
+procedural response. Graphics settings do not change those distances.
+
+The [blade shape](../src/leaf-surface.js) determines the slope under a bead.
+Small beads pin, nearby water joins them, and heavier beads run toward
+low tips, edges or torn banana folds. [Apex experiments](https://pmc.ncbi.nlm.nih.gov/articles/PMC6995007/)
+inform the lower release threshold at tips. A falling drop can strike
+several lower leaves in turn. Impact position, speed, mass and blade size
+drive [bending and twisting](../src/leaf-bend.js). These responses are
+tuned approximations inspired by [drop impact experiments](https://journals.aps.org/prfluids/abstract/10.1103/PhysRevFluids.10.053601).
+The solver tracks up to five beads per leaf at 30 Hz. Finer water remains
+a reflective surface film.
 
 Compare `?start=rainforest&hour=6.4`, `hour=12` and `hour=17.8` at the
 same point in the cycle. [Costa Rican tower observations](https://www.sciencedirect.com/science/article/abs/pii/S016819232400368X)

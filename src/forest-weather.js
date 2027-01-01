@@ -1,4 +1,4 @@
-import { showerAt, stormCloud, groundLoad } from './rain-cycle.js'
+import { showerAt, stormCloud, groundLoad, cloudBand, vapourBand } from './rain-cycle.js'
 import { clamp, smooth } from './coast.js'
 import { hourMs, wrapHour } from './day.js'
 import { offshoreWind } from './sea-wind.js'
@@ -11,9 +11,9 @@ function airMass(hour, t, state) {
   // empties. Use the same history for wet leaves when seeking or resuming.
   const rain = showerAt(t)
   const cloud = stormCloud(t)
-  const fair = clamp(.48 + .31 * Math.sin(.0093 * t + .38) + .21 * Math.sin(.0227 * t - .8))
+  const fair = cloudBand(t)
   const overcast = fair + (1 - fair) * cloud
-  const vapour = clamp(.55 + .30 * Math.sin(.0061 * t + .84) + .15 * Math.sin(.016 * t - .39))
+  const vapour = vapourBand(t)
   // Average the short gusts out of the mixing rate, but retain their lateral drift.
   const ventilation = smooth(.73, 1.27, offshoreWind(t, state).x + .06 * Math.sin(.109 * t))
   // Evening cooling starts near the floor. Persistent shelter makes dawn wetter.

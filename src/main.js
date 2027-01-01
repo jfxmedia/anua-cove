@@ -1,4 +1,4 @@
-import { rainStart } from './rain-cycle.js'
+import { rainStart, replayWeather, visitWeather } from './rain-cycle.js'
 import { autoTrace } from './auto-trace.js'
 import { settingsTabs } from './settings-tabs.js'
 import { stopsFor, stopSeconds, settle, islandRun, islandStep, finishStop, compareIsland, plotFrames } from './island-test.js'
@@ -550,6 +550,7 @@ async function main() {
     player.reset()
     syncView(location)
     time = 1.3
+    weather(time, hour, true)
     view.reset()
     sound.reset()
     input.clear()
@@ -1086,6 +1087,7 @@ async function main() {
       frames.length = 0
       sampled = now
     }
+    if (benchmark || loaded.study.running) replayWeather()
     if (loaded.study.running) {
       loaded.study.frame(now)
     } else if (benchmark) {
@@ -1175,6 +1177,7 @@ async function main() {
       if (ready) clock(timeline.read(Date.now()))
       const dt = Math.min(maxFrameSeconds, ms * 0.001)
       time += dt
+      weather(time, hour)
       player.move(input.read(dt), dt, time)
     }
     swimControls()
@@ -1232,6 +1235,7 @@ async function main() {
     ['rockfoam', [12.7, 22.0, -Math.PI / 2, -.73, 8.2, 0]],
     ['ribbons', [...fallsView, 150, 0]],
     ['shower', [...fallsView, 296, 0]],
+    ['leafdrip', [-1.909, 19.2, 1.963, -.526, 298, 0]],
     ['rainforest', [-14, 14.65, -.05, -.86, 288, 0]],
     ['rainpool', [17.02, 1.25, 0, -.86, 288, 0]],
     ['creek', [7.77, 10.4, 0.39, -0.42, 12.1, 22]],
@@ -1270,12 +1274,18 @@ async function main() {
   })
   const initial = start === 'trail' || starts.has(start) ? start : defaultStart
   syncView(initial)
-  if (initial === 'trail') time = rainStart(params.get('rain'), time)
-  else {
-    const pose = starts.get(initial)
-    const [, , , , t, steps] = pose
+  // Normal visits share the sea seed. Verification can explicitly try
+  // a seeded forecast, otherwise keep the seekable reference weather.
+  const verify = params.has('verify')
+  const rain = params.get('rain')
+  const weather = verify && !params.has('weatherSeed') ? replayWeather :
+    visitWeather(verify ? +params.get('weatherSeed') : loaded.seaSeed, initial, rain)
+  const pose = starts.get(initial)
+  time = rainStart(rain, pose?.[4] ?? time)
+  weather(time, hour)
+  if (pose) {
+    const steps = pose[5]
     player.relocate(pose)
-    time = rainStart(params.get('rain'), t)
     // Start with some swash history even when a link opens at the beach.
     for (let j = steps; j > 0; j--) {
       view.swash.update(time - j / 15, hour)
@@ -1336,6 +1346,7 @@ async function main() {
         clock(h)
         Object.assign(player, { x, z, y: land(x, z) + 1.62, yaw, pitch })
         time = t
+        weather(time, hour)
         swimControls()
         draw()
       },
@@ -1344,6 +1355,7 @@ async function main() {
         view.swash.creek.flush()
         view.swash.basins?.flush()
         time += dt
+        weather(time, hour)
         player.move(input.read(dt), dt, time)
         swimControls()
         draw()
@@ -1352,6 +1364,7 @@ async function main() {
         manualEpoch++
         view.swash.creek.flush()
         view.swash.basins?.flush()
+        weather(time + to - from, hour)
         runStep(player, from, to, time + to - from)
         time += to - from
         swimControls()
