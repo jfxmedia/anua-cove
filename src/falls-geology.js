@@ -21,7 +21,10 @@ export function tufaGeometry() {
       uv.push(z, x + y)
       // Water stains the receiving grooves and dribbles beneath their
       // overhangs. Leave high dry facets between neighbouring branches.
-      let wet = max(0, min(1, (.69 - y) / .21))
+      // Record only the path of the water over these blocks. Damp stone at
+      // the pool's edge is a separate material property. Baking a full
+      // coat here hid the moving contact line in the shader.
+      let wet = 0
       for (const q of local) {
         const fall = q.y - y
         const drip = q.lip && fall > 0

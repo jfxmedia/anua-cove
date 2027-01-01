@@ -8,7 +8,8 @@ import { fallsObstacles } from './cascade-contact.js'
 import { cascadeWorker, copyCascade } from './cascade-worker.js'
 import { showDrop } from './cascade-packet.js'
 import { activeCascade, cascadeFlow, rate, rimLaunch, startRange } from './cascade.js'
-import { pool } from './jungle-creek.js'
+import { pool, falls } from './jungle-creek.js'
+import { fieldDepthGLSL } from './view-distance.js'
 import { columns, cascadeSkin } from './cascade-skin.js'
 import { seaDefines, seaMapsGLSL } from './material-arrays.js'
 import { cornerGLSL, meshGLSL } from './water-layers.js'
@@ -44,6 +45,115 @@ void main(){
  gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
 }`
 
+// The curtain is not horizontal. The pool mirror cannot represent a ray
+// reflected by this interface. Re-use the current opaque pass instead,
+// accepting only a short, coherent on-screen intersection.
+const sheetScreenGLSL = fieldDepthGLSL + `
+uniform sampler2D under, lightField, extraLight;
+uniform vec2 lightPixel,clip;
+uniform vec3 sunlight;
+const float abovePool=${(falls.y+.12).toFixed(2)};
+float fallDepth(float d){return clip.x*clip.y/(clip.y+(clip.x-clip.y)*d);}
+vec2 fallScreen(vec3 p){
+ vec4 h=projectionMatrix*vec4(p,1.);
+ return .5+.5*h.xy/max(.01,h.w);
+}
+float fallScreenEdge(vec2 st){
+ vec2 edge=min(st,1.-st)*size;
+ return smoothstep(1.5,4.,min(edge.x,edge.y));
+}
+// Match all texels that the bilinear radiance fetch can touch. Do not
+// smear a nearer leaf, body, or a silhouette through the waterfall.
+vec4 fallScene(vec2 st,float expected,float here){
+ float edge=fallScreenEdge(st);
+ if(edge<=0.)return vec4(0.);
+ vec4 d=textureGather(depth,st,0);
+ float lo=fallDepth(min(min(d.x,d.y),min(d.z,d.w)));
+ float hi=fallDepth(max(max(d.x,d.y),max(d.z,d.w)));
+ float tol=.023+.022*expected;
+ float error=max(abs(lo-expected),abs(hi-expected));
+ float certainty=edge*(1.-smoothstep(.38*tol,tol,error));
+ certainty*=smoothstep(.016,.055,lo-here)*(1.-smoothstep(.42*tol,tol,hi-lo));
+ if(certainty<=0.)return vec4(0.);
+ // Use just the coincident low-resolution lighting texel, never filter
+ // it across a depth edge. This applies the same contact/air response as
+ // the opaque composite, without another 4- or 9-tap lighting solve.
+ vec2 p=(floor(st/lightPixel)+.5)*lightPixel;
+ vec4 field=textureLod(lightField,p,0.);
+ certainty*=1.-smoothstep(.0022,.010,abs(field.b-fieldDepth(.5*(lo+hi))));
+ if(certainty<=0.)return vec4(0.);
+ vec4 surface=textureLod(under,st,0.);
+ vec3 color=readLight(surface.rgb);
+ float lum=dot(color,vec3(.2126,.7152,.0722));
+ float share=surface.a>.84?mix(.84,.19,smoothstep(.014,.19,lum)):min(1.,surface.a*1.25);
+ float ao=field.r;
+ if(surface.a>.84)ao+=.29*ao*(1.-ao)*share;
+ vec3 albedo=clamp(color*(.59+2.66*share),vec3(0.),vec3(.88));
+ float shadow=textureLod(extraLight,p,0.).r;
+ vec3 loss=vec3(ao)*(1.-albedo*.46)*share;
+ color*=max(vec3(.065),1.-loss-(1.-share)*shadow*.86);
+ vec3 diffuse=mix(vec3(.074,.107,.132),vec3(.109,.086,.066),sat((sunlight.r-sunlight.b)*.89-.26));
+ vec3 scatter=diffuse*(1.-.938*darkness)*field.a+sunlight*field.g*field.g*.218;
+ return vec4(color*(1.-field.a)+scatter,certainty);
+}
+// Refraction through two almost parallel interfaces: a lateral shift
+// rather than an infinite angular bend. A finite fold sends the shifted
+// ray out parallel to its original direction. Reject background depth
+// jumps, silhouettes, the unresolved pool surface and grazing angles.
+vec4 fallTransmission(vec3 point,vec3 eye,vec3 n,vec3 p,float mass,
+                      float cosine,float ct,float bed,float here,float air){
+ float clear=(1.-smoothstep(.12,.50,air))*smoothstep(.19,.43,cosine);
+ clear*=smoothstep(.055,.25,mass);
+ if(clear<=0. || bed>=clip.y*.98 || bed-here<.025)return vec4(0.);
+ vec3 inside=refract(-eye,n,.75);
+ float thickness=.006+.027*mass;
+ vec3 offset=thickness*(inside/max(.5,ct)+eye/max(.19,cosine));
+ // The projected endpoint is at the actual opaque receiver depth,
+ // not an arbitrary screen offset increasing with camera distance.
+ vec3 target=p*(bed/here)+(viewMatrix*vec4(offset,0.)).xyz;
+ if(cameraPosition.y+(point.y-cameraPosition.y)*(bed/here)+offset.y<=abovePool)return vec4(0.);
+ vec2 origin=gl_FragCoord.xy/size;
+ vec2 pixels=(fallScreen(target)-origin)*size;
+ float span=length(pixels);
+ clear*=smoothstep(.36,1.45,span);
+ if(clear<=0.)return vec4(0.);
+ // Bound displacement to an ordinary fold at the current resolution.
+ vec2 st=origin+pixels*min(1.,5./max(.001,span))/size;
+ vec4 result=fallScene(st,-target.z,here);
+ result.a*=.72*clear;
+ return result;
+}
+// A bounded local ray trace only for reflected directions moving away
+// from the eye. Cross the observed opaque depth, refine once and accept
+// only a consistent hit above the pool. No hit means the existing sky
+// and directional canopy remain the physically plausible fallback.
+vec4 fallReflection(vec3 point,vec3 ray,vec3 p,float here,float bed){
+ vec3 dir=(viewMatrix*vec4(ray,0.)).xyz;
+ if(dir.z>=-.035)return vec4(0.);
+ float previous=0.,gap=bed-here;
+ if(gap<.018)return vec4(0.);
+ for(int i=0;i<4;i++){
+   float travel=(i==0?.10:i==1?.25:i==2?.52:1.02);
+   vec3 q=p+dir*travel;
+   vec2 st=fallScreen(q);
+   if(-q.z<=.01 || fallScreenEdge(st)<=0.)return vec4(0.);
+   float z=fallDepth(textureLod(depth,st,0.).r);
+   float next=z+q.z;
+   if(next<=0.){
+     float hit=mix(previous,travel,gap/max(.00001,gap-next));
+     q=p+dir*hit;
+     if(point.y+ray.y*hit<=abovePool || hit<.045)return vec4(0.);
+     vec4 sampleColor=fallScene(fallScreen(q),-q.z,here);
+     sampleColor.a*=1.-smoothstep(.63,1.02,hit);
+     return sampleColor;
+   }
+   previous=travel;
+   gap=next;
+ }
+ return vec4(0.);
+}
+`
+
 const fragment = meshGLSL + first + reflectionGLSL + sprayLightGLSL + seaMapsGLSL + sheetReliefGLSL + sheetAirGLSL + `
 uniform sampler2D depth;
 uniform vec2 size;
@@ -53,12 +163,14 @@ varying vec3 point,shelter;
 varying vec4 sheet;
 varying vec4 load;
 varying vec3 radial;
+${sheetScreenGLSL}
 void main(){
  float ink=meshLine();
  bool attached=sheet.y< -2.5;
  bool drop=sheet.y>3.5;
  bool splash=sheet.y>=2.;
- bool visible=(!splash || particleEffects) && gl_FragCoord.z<=textureLod(depth,gl_FragCoord.xy/size,0.).r;
+ float opaqueDepth=textureLod(depth,gl_FragCoord.xy/size,0.).r;
+ bool visible=(!splash || particleEffects) && gl_FragCoord.z<=opaqueDepth;
  if(!showSurface){
    if(!visible)discard;
    gl_FragColor=wireOnly(ink);
@@ -186,6 +298,22 @@ void main(){
  // implicit screen-space derivatives across the reflection boundary.
  vec3 reflected=bank;
  if(window>0.)reflected=mix(bank,skyColor(ray,0.),window);
+ // Only a resolved, coherent free water sheet can use a scene lookup.
+ // Spray, backed rock films, opaque air, low pool edges and tiny torn
+ // fragments retain the original optics and transmittance.
+ float here=1./gl_FragCoord.w,bed=here;
+ bool local=curtain && point.y>abovePool && abs(n.y)<.78 &&
+            airFill<.5 && mass>.055 && cover>.13 && here<12.;
+ vec3 viewPoint=vec3(0.);
+ if(local){
+   viewPoint=(viewMatrix*vec4(point,1.)).xyz;
+   bed=fallDepth(opaqueDepth);
+   float confidence=(1.-smoothstep(.14,.27,rough))*(1.-smoothstep(.12,.5,airFill));
+   if(confidence*fres*cover>.055 && cosine>.12){
+     vec4 real=fallReflection(point,ray,viewPoint,here,bed);
+     reflected=mix(reflected,real.rgb,confidence*real.a);
+   }
+ }
  float back=pow(sat(dot(-eye,sun)),4.);
  // Centimetres of clear water have little intrinsic colour. A thick
  // fold gathers diffuse light from both sides and catches backlighting.
@@ -228,7 +356,19 @@ void main(){
  float body=(1.-bubbles-sunCover-specular)*density;
  float alpha=bubbles+sunCover+specular+body;
  vec3 color=(white*bubbles+film*body+reflected*specular+direct*sunCover)/max(.001,alpha);
- gl_FragColor=vec4(meshTint(storeLight(mist(color,point)),ink),cover*alpha);
+ vec3 encoded=storeLight(mist(color,point));
+ // Alpha remains the physical interface plus the chosen fraction of
+ // transmitted light. Blend the captured colour in the same encoding
+ // as the compositor, never draw the background as an opaque rectangle.
+ if(local && alpha<.90){
+   vec4 behind=fallTransmission(point,eye,n,viewPoint,mass,cosine,ct,bed,here,airFill);
+   float w=(1.-alpha)*behind.a;
+   if(w>0.){
+     encoded=(alpha*encoded+w*storeLight(behind.rgb))/max(.001,alpha+w);
+     alpha+=w;
+   }
+ }
+ gl_FragColor=vec4(meshTint(encoded,ink),cover*alpha);
 }`
 
 export function waterfall(scene, params, flow) {

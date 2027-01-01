@@ -1,5 +1,6 @@
 import { insideBody, poolContact } from './cascade-contact.js'
 import { cascadeFoam } from './cascade-foam.js'
+import { raftSurface } from './raft-surface.js'
 import { sprayHitsRock } from './falls-rock.js'
 import { waterfall } from './waterfall.js'
 import { creekAt, falls, sprayBedCeiling } from './jungle-creek.js'
@@ -41,7 +42,7 @@ import { surfContact } from './surf-contact.js'
 import { rockSpray } from './spray.js'
 import { rockSheets } from './rock-sheets.js'
 import { rng, land, inset } from './coast.js'
-const waveVert =
+export const waveVert =
   cornerGLSL +
   wavesGLSL +
   waveletGLSL +
@@ -176,7 +177,7 @@ export function seaImpacts(events, plumes) {
   return { active, clouds, select }
 }
 
-const waveFrag =
+export const waveFrag =
   meshGLSL +
   first +
   shoreLookupGLSL +
@@ -189,7 +190,7 @@ const waveFrag =
   planktonGLSL +
   `
 uniform int mirrorDetail;
-uniform float foamAmount,currentBlend,creekScale;
+uniform float foamAmount,currentBlend,creekScale,mirrorHeight;
 uniform vec4 surfUV;
 uniform vec2 surfShift;
 uniform vec4 clouds[7];
@@ -710,7 +711,38 @@ void main(){
  // On long, grazing paths the optical model replaces the entire bed.
  // Only reconstruct its nine-tap lighting while the bed contributes.
  float haze=smoothstep(1.18,5.,thickness/max(.01,bentPath))*smoothstep(.04,.65,column);
- vec3 bottom=vec3(.41,.385,.292)*air*skyShare;
+ // A grazing view of the shallow plunge pool can hit submerged gravel
+ // or the face of a stone much farther along the eye ray than the
+ // refraction path through the local vertical column. The beach haze
+ // must not paint that receiver sand-coloured. Recover its real world
+ // position from the shared scene depth and check the existing creek
+ // chart. No shifted scene samples: foreground silhouettes stay exact.
+ float creekOptics=upstream*smoothstep(17.5,18.5,p.y);
+ if(creekOptics>0. && haze>.005){
+   vec3 receiver=pos-view*(thickness*length(cameraPosition-pos)/here);
+   if(inCreekChart(receiver.xz)){
+     vec4 cell=creekCell(receiver.xz);
+     if(cell.r>0.){
+       float level=creekHeight(cell,receiver.xz);
+       float wetColumn=3.2*cell.b-.52;
+       float receiverDepth=level-receiver.y;
+       float confidence=smoothstep(-.015,.035,wetColumn)*smoothstep(.0,.04,receiverDepth)
+          *(1.-smoothstep(.04,.16,receiverDepth-wetColumn))
+          *(1.-smoothstep(.13,.50,abs(level-pos.y)));
+       float recover=creekOptics*confidence*smoothstep(.005,.055,haze);
+       // Snell shortens the return path. Use the actual submerged
+       // receiver depth when this is a plausible hit in the same reach.
+       optical=mix(optical,clamp(receiverDepth*perMetre,0.,8.),recover);
+       haze*=1.-recover;
+     }
+   }
+ }
+ vec3 lagoon=mix(vec3(.008,.229,.239),vec3(.004,.066,.128),smoothstep(.89,4.7,waterDepth));
+ lagoon=mix(lagoon,vec3(.023,.313,.291),fresh);
+ lagoon*=air*(.39*skyShare+.61*vis)*vec3(1.+.08*warm,1.-.35*warm,1.-.45*warm);
+ // When the real bed is unavailable the deep limit is scattered light,
+ // not a bright fictitious sand floor inside the fern-shaded canyon.
+ vec3 bottom=mix(vec3(.41,.385,.292)*air*skyShare,lagoon,creekOptics);
  #ifdef SEA_PROFILE_BED_LIGHT
  if(haze<1.)bottom=mix(rawBedLight(pixelCoord),bottom,haze);
  #else
@@ -718,9 +750,6 @@ void main(){
  #endif
  vec3 trans=exp(-min(optical,45.)*mix(vec3(.96,.479,.441),vec3(.72,.215,.167),fresh));
  trans=mix(trans,exp(-min(optical,45.)*vec3(.285,.087,.058)),upstream);
- vec3 lagoon=mix(vec3(.008,.229,.239),vec3(.004,.066,.128),smoothstep(.89,4.7,waterDepth));
- lagoon=mix(lagoon,vec3(.023,.313,.291),fresh);
- lagoon*=air*(.39*skyShare+.61*vis)*vec3(1.+.08*warm,1.-.35*warm,1.-.45*warm);
  vec3 water=bottom*trans+lagoon*(1.-trans);
  // The rolling shoulder still filters the bed in full shadow. Only
  // direct scattering and the later sun glints vanish at zero visibility.
@@ -824,9 +853,19 @@ void main(){
  // Most of the mirror already contains the sky. Only evaluate the
  // atmospheric shader again outside its coverage or with it disabled.
  vec4 coast=vec4(0.);
- if(mirrorDetail>0){
+ // There is only one mirror. The upper shelf and lower plunge pool
+ // cannot share its datum. Use the datum of the *rendered* texture,
+ // not the scheduler's requested plane, and tolerate small ripples
+ // and the slope through the bends before fading to directional sky.
+ float planeCoverage=1.-creekOptics*smoothstep(.16,.58,abs(mirrorHeight-pos.y));
+ if(mirrorDetail>0 && planeCoverage>0.){
    float guard=phoneEffects?(1.-smoothstep(.06,.23,column)):0.;
+   // Deep silhouettes (dark cliffs, bright gaps in the canopy) have
+   // more parallax than the open beach. On both profiles retain the
+   // unshifted mirror sample when the perturbed ray crosses a cliff.
+   guard=max(guard,creekOptics*(1.-smoothstep(.12,.42,waterDepth)));
    coast=coastReflection(mirror,reflectionVP,pos,ray,reflectionLod,guard);
+   coast.a*=planeCoverage;
  }
  vec3 refl=coast.rgb;
  if(coast.a<1.){
@@ -1674,6 +1713,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
   const waterScene = new T.Scene()
   const cascade = waterfall(waterScene, params, swash.creek.cascade)
   const jetFoam = cascadeFoam(world, waterScene, params, swash.creek)
+  const rafts = raftSurface(waterScene, params, swash.creek)
   const copy = new T.Mesh(
     new T.PlaneGeometry(2, 2),
     new T.ShaderMaterial({
@@ -1843,6 +1883,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     params.particleEffects.value = particleEffects
     showMarkers = particles && particleEffects
     for (const draw of natural) draw.material.visible = surface && particleEffects
+    rafts.mesh.material.visible = surface
     plane.material.visible = entry.mesh.material.visible = cascade.mesh.material.visible = surface || mesh
     // Rock rims and GPU breaker sheets share a particle-driven material.
     films.material.visible = (surface || mesh) && particleEffects
@@ -1875,6 +1916,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     swash.spring?.study?.fish.disturb(x, z, amplitude)
     swash.local(x, z).splash(x, z, amplitude)
     swash.creek?.splash(x, z, amplitude, profile)
+    rafts.splash(x, z, amplitude)
     wavelets.disturb(x, z, amplitude)
     const slot = index++ % 7
     events[slot].set(x, z, t, amplitude)
@@ -1942,6 +1984,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     swash.spring?.study?.step(t, p, impact, wavelets.wake)
     cascade.step(t, p, simulate ? emit : null, haze, air, true)
     jetFoam.step(t, p, simulate)
+    rafts.step(t, p)
     if (simulate) {
       haze.step(t)
       air.step(t, p, wavelets.wake)
@@ -2067,6 +2110,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     front.reset()
     entry.reset()
     drifting.reset()
+    rafts.reset()
     clearParticles()
     events.forEach((e) => e.set(0, 0, -10, 0))
   }
@@ -2085,6 +2129,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
   }
   return {
     waterScene,
+    rafts,
     jetFoam,
     enableFallsWorker(factory) {
       swash.startFalls = cascade.enableWorker(factory)
