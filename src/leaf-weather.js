@@ -24,6 +24,7 @@ export const leafWeather = {
 // depth or the transmission channels in the registered Quixel charts.
 export const leafWeatherGLSL = `
 uniform vec4 leafFinish;
+varying vec2 caughtRain;
 #ifndef STALK
  uniform vec2 dropScale;
  uniform sampler2D leafWater;
@@ -112,14 +113,17 @@ export const leafWaterGLSL = `
  float chlorophyll=smoothstep(.015,.43,(base.g-max(base.r,base.b))/(base.g+.016));
  float shadeLeaf=chlorophyll*habit.x*shelter;
  base*=mix(vec3(1.),vec3(.47,.71,.76),shadeLeaf);
+ base*=1.-.14*rainFilm;
+ rough=mix(rough,.16,rainFilm);
+ spec=mix(spec,.0204,rainFilm);
  #ifndef STALK
   // A surface film smooths the cuticle between the raised, optically
   // distinct droplets. The scan still controls the dry finish and veins.
   float layer=dew*habit.w*(1.-.49*smoothstep(.52,.85,rough));
   wet=max(wet,layer);
   base*=1.-.13*layer;
-  rough=mix(rough,max(.235,.58*rough),layer);
-  spec=mix(spec,.029,layer);
+  rough=mix(rough,max(.235,.58*rough),layer*(1.-rainFilm));
+  spec=mix(spec,.029,layer*(1.-rainFilm));
   vec2 liquidUV=coord*dropScale+dropOffset;
   vec2 dxDrop=dFdx(liquidUV),dyDrop=dFdy(liquidUV);
   vec3 dxPos=dFdx(pos),dyPos=dFdy(pos);

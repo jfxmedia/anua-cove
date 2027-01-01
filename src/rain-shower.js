@@ -17,8 +17,10 @@ uniform vec3 ambient,direct;
 varying vec2 q;
 varying vec4 light;
 void main(){
-  float speed=mix(5.1,8.2,drop.w);
-  float drift=mix(6.,4.,drop.w);
+  // Diameter is fixed per trail in millimetres. Activating larger
+  // drops must not accelerate or teleport ones already in the air.
+  float speed=max(.85,9.65-10.3*exp(-.6*drop.w));
+  float drift=mix(6.7,3.8,smoothstep(.35,3.,drop.w));
   // mistTravel is already the integral of the island breeze. Its derivative
   // controls the direction of the streak during a short exposure.
   vec2 travel=mistTravel*drift;
@@ -38,16 +40,16 @@ void main(){
   vec2 along=trail.xy+p.xy*(trail.z/eye);
   vec2 side=vec2(along.y,-along.x)/max(.001,length(along));
   float pixel=2.*eye/(size.y*projectionMatrix[1][1]);
-  float diameter=mix(.0014,.0032,drop.w);
+  float diameter=drop.w*.001;
   float width=max(diameter,1.6*pixel);
   q=position.xy;
-  p+=trail*(.008*q.y);
+  p+=trail*((.006+.003*smoothstep(.5,2.5,drop.w))*q.y);
   p.xy+=side*(.5*width*q.x);
   gl_Position=projectionMatrix*vec4(p,1.);
   float fade=smoothstep(.35,.95,eye)*(1.-smoothstep(15.,36.,distance2));
   // Gaps in the canopy pass more direct rain. Leave some throughfall in
   // cover; water collected and released at leaf tips is handled by dew.
-  float strength=.50*smoothstep(.028,.145,-eyeDepth)*fade*(1.-.64*shelter)*diameter/width;
+  float strength=.64*smoothstep(.028,.145,-eyeDepth)*fade*(1.-.84*shelter)*diameter/width;
   light=vec4(storeLight(ambient*1.24+direct*(.38-.30*shelter)),strength);
 }`
 
@@ -70,8 +72,13 @@ export function rainShower(scene, params) {
   geometry.setAttribute('position', corners.attributes.position)
   const random = rng(24367)
   const drops = new T.InstancedBufferAttribute(new Float32Array(capacity * 4), 4)
-  for (let i = 0; i < capacity; i++)
-    drops.setXYZW(i, random() * 12, random() * 12, random() * 12, random())
+  // Draw a nested population. Drizzle is fine and slow, while the
+  // strongest showers contain fast millimetre drops as well as fine mist.
+  for (let i = 0; i < capacity; i++) {
+    const rank = i / capacity
+    const diameter = .32 + .21 * random() + 2.84 * rank ** 1.8 * (.37 + .63 * random())
+    drops.setXYZW(i, random() * 12, random() * 12, random() * 12, diameter)
+  }
   geometry.setAttribute('drop', drops)
   const mesh = new T.Mesh(geometry, new T.ShaderMaterial({
     uniforms: params,
@@ -89,7 +96,7 @@ export function rainShower(scene, params) {
     geometry.instanceCount = 0
   }
   function step(t) {
-    const count = params.eyeDepth.value >= -.028 ? 0 : Math.round(capacity * showerAt(t))
+    const count = params.eyeDepth.value >= -.028 ? 0 : Math.round(capacity * Math.sqrt(showerAt(t)))
     geometry.instanceCount = count
     mesh.visible = count > 0
   }
