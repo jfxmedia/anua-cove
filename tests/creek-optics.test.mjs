@@ -40,7 +40,8 @@ test('the real creek gravel and submerged stones can survive a grazing haze fall
   assert.match(waveFrag,/haze\*=1\.-recover/)
   assert.match(waveFrag,/bottom=mix\(vec3\(\.41,\.385,\.292\)\*air\*skyShare,lagoon,creekOptics\)/)
   const shading=waveFrag.slice(waveFrag.indexOf('void main()'))
-  assert.deepEqual([...shading.matchAll(/\bbedLight\(([^)]*)\)/g)].map(m=>m[1]),['pixelCoord,baseDepth,direct'])
+  assert.deepEqual([...shading.matchAll(/\bbedLight\(([^)]*)\)/g)].map(m=>m[1]),['pixelCoord,baseDepth,bedSun'])
+  assert(shading.includes('bedSun=clearSun*(1.-smoothstep(9.,22.,here))'))
 })
 
 test('geometrical grazing rays from the low bank regain visible gravel rather than a generic sand veil', () => {

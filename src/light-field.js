@@ -4,6 +4,7 @@ import { climateGLSL } from './crown-cover.js'
 import { brushGLSL } from './brush.js'
 import { uniform } from './atmosphere.js'
 import { radianceGLSL } from './radiance.js'
+import { shaftsGLSL } from './sun-shafts.js'
 import { contactGLSL } from './contact-light.js'
 
 // Reconstruct view-space geometry from the actual eye depth. Shade intersections
@@ -29,6 +30,7 @@ uniform vec2 size,clip;
 // Inverse projected extents and the current off-axis lens shift.
 uniform vec4 tanFov;
 uniform vec3 sun;
+${shaftsGLSL}
 varying vec2 coord;
 uniform float depthBelowSurface;
 float eyeDepth(vec2 at){
@@ -77,7 +79,11 @@ void main(){
   }
  #endif
  vec3 viewRay=normalize(transpose(mat3(viewMatrix))*p);
- float farT=min(23.,length(p));
+ // The opaque depth can be a reef or sky behind the sea. End the air
+ // path at mean sea level even where the sea mesh has yet to be drawn.
+ float limit=length(p);
+ if(viewRay.y<0.)limit=min(limit,max(0.,cameraPosition.y)/(-viewRay.y));
+ float farT=min(23.,limit);
  float lit=0.,fog=0.;
  vec3 from=(lightVP*vec4(cameraPosition,1.)).xyz*.5+.5;
  vec3 ray=mat3(lightVP)*viewRay*.5*farT;
@@ -90,12 +96,37 @@ void main(){
  int taps=phoneEffects && forestWeather.y<.32?min(20,SUN_TAPS):SUN_TAPS;
  float stepM=farT/float(taps);
  float mu=dot(sun,viewRay);
- // Henyey-Greenstein forward scattering, g=.58, with a diffuse floor.
  float mistLoad=forestWeather.y;
  float dew=forestWeather.x;
  float ventilation=forestWeather.z;
+ float rain=rainState.x;
  float suspension=.028+.24*mistLoad+.035*dew;
- float phase=.088+.254/pow(max(.15,1.3364-1.16*mu),1.5);
+ // Hygroscopic haze thickens in humid air. Wet ground sustains the
+ // low veil while a passing bank breaks up. Match rainExtinction's
+ // optical depth per metre so heavy rain shortens the visible path.
+ float aerosol=.00032+.00115*humidity+.0014*mistLoad+.00065*rainState.z;
+ float rainLoss=rain*(.006+.013*rain);
+ float extinction=aerosol+rainLoss;
+ float daylight=smoothstep(.0,.085,solar.y);
+ vec2 start=cloudChart(cameraPosition);
+ vec2 slope=cloudChart(cameraPosition+viewRay)-start;
+ vec3 gaps=vec3(0.);
+ if(daylight>0. && depthBelowSurface<0.){
+   gaps=vec3(shaftGap(start),shaftGap(start+slope*(.5*farT)),shaftGap(start+slope*farT));
+ }
+ // Henyey-Greenstein forward scattering, g=.58, with a diffuse floor.
+ // A low sun has a longer path through the rain curtain. The effective
+ // 45 m wet depth is a local shower approximation, separate from cloud.
+ float incident=daylight*exp(-45.*rainLoss/max(.22,sun.y));
+ float phase=incident*(.088+.254/pow(max(.15,1.3364-1.16*mu),1.5));
+ // Open air varies more slowly than the sheltered eddies. Only consult
+ // the caster maps once per group in clearings. Keep the dense march
+ // and its full temporal resolution wherever the canopy holds mist.
+ int stride=SUN_TAPS==14?2:5;
+ float groupM=stepM*float(stride);
+ float groupThrough=exp(-groupM*extinction);
+ float airGain=.58*phase*(1.-groupThrough);
+ float airThrough=1.;
  // Preserve contact shading underwater. Above water use world-space
  // heights so a descending ray can enter the forest partway along its path.
  if(depthBelowSurface<0.)for(int i=0;i<taps;i++){
@@ -105,6 +136,18 @@ void main(){
   if(w.y<0. && viewRay.y<=0.)break;
   vec4 climate=forestClimate(w.xz);
   float garden=climate.a*smoothstep(.03,.68,climate.r);
+  if(i%stride==0 && airGain>.00001){
+    float u=(float(i)+dither*float(stride))/float(taps);
+    vec3 mp=from+u*ray;
+    float edge=max(abs(mp.x-.5),abs(mp.y-.5));
+    float gap=nearGap(gaps,u);
+    if(gap>.0){
+     float shadow=1.;
+     if(edge<.45)shadow=mix(shaftVisibility(stoneOrigin+u*stoneRay,mp),1.,smoothstep(.35,.45,edge));
+     lit+=airGain*airThrough*(1.-fog)*shadow*gap;
+    }
+    airThrough*=groupThrough;
+  }
   if(garden<.002 || w.y>=climate.g)continue;
   float inside=1.-smoothstep(.35,.45,max(abs(sampleP.x-.5),abs(sampleP.y-.5)));
   float bed=climate.b;
@@ -132,22 +175,29 @@ void main(){
     // Keep shafts in pockets of suspended moisture, strongest near dawn.
     float veil=(.063+.39*density*density)*(1.-smoothstep(1.55,5.8+4.*mistLoad,alt));
     blanket=garden*(low+veil)*smoothstep(.48,2.4,along*farT)*(1.-.49*mixed);
-    shaft=mix(1.,mix(.42,1.28+.64*dew,density),garden)*(.22+.78*mistLoad);
+    shaft=mix(1.,mix(.42,1.28+.64*dew,density),garden)*
+      (.17+.12*humidity+.71*mistLoad+.25*rainState.z+.35*rain);
   }
   // Integrate extinction in metres. Only residual humidity remains at noon.
   float thickness=1.-exp(-suspension*blanket*stepM*(.32+.16*humidity));
   float beam=garden*smoothstep(.18,1.5,alt)*(1.-smoothstep(6.,13.,alt));
   // Outside the shared map footprint we know the amount of mist, but
   // have no evidence of a clear path to the sun. Fade direct light out.
-  if(inside>0. && (beam>0. || thickness>0.)){
-   vec3 fixedP=stoneOrigin+along*stoneRay;
-   float terrain=textureLod(shadowTex,fixedP,0.);
-   if(terrain>0.){
-    float light=inside*min(terrain,textureLod(movingTex,sampleP,0.));
-    lit+=light*phase*(beam*shaft*stepM*.008+thickness*(1.95+.23*phase))*(1.-fog);
-   }
+  float gap=nearGap(gaps,along);
+  if(inside*gap>0. && (beam>0. || thickness>0.)){
+   float light=inside*gap*shaftVisibility(stoneOrigin+along*stoneRay,sampleP);
+   lit+=light*phase*(beam*shaft*stepM*.011+thickness*(1.95+.23*phase))*(1.-fog)*airThrough;
   }
   fog+=thickness*(1.-fog);
+ }
+ // Beyond the local shadows only the broader cloud openings remain
+ // resolved. Keep the scatter below the cloud base, shorten steep paths
+ // as they leave the humid boundary layer, and stop at three optical depths.
+ if(limit>23. && phase>0. && depthBelowSurface<0.){
+   float reach=min(480./(1.+2.2*max(0.,viewRay.y)),3./extinction);
+   float span=min(limit,reach)-23.;
+   float tail=coastalShaft(start+23.*slope,slope,span,extinction,dither);
+   lit+=.58*phase*airThrough*(1.-fog)*tail;
  }
  gl_FragColor=vec4(ao,sqrt(min(lit,1.)),fieldDepth(z),min(.72,fog));
 }`
@@ -266,7 +316,7 @@ vec3 localLight(vec4 surface,vec2 uv,float z,vec3 sunlight){
   // humus. Do not multiply direct sun or its sharp reflections by AO.
   vec3 loss=vec3(ao)*(1.-albedo*.46)*share;
   color*=max(vec3(.065),1.-loss-(1.-share)*shadow*.86);
- // A small forward-scattered component in humid air. Keep open sand clear.
+ // The green channel already includes cloud and caster transmission.
  vec3 diffuse=mix(vec3(.074,.107,.132),vec3(.109,.086,.066),clamp((sunlight.r-sunlight.b)*.89-.26,.0,1.));
  vec3 scatter=diffuse*(1.-.938*darkness)*r.z+sunlight*r.y*r.y*.218;
  return color*(1.-r.z)+scatter;
@@ -316,6 +366,9 @@ export function lightField(u, projection, compact) {
     lightVP: u.lightVP,
     fixedVP: u.fixedVP,
     sun: u.sun,
+    solar: u.solar,
+    cloudShade: u.cloudShade,
+    rainState: u.rainState,
     t: u.t,
     humidity: u.humidity,
     forestWeather: u.forestWeather,

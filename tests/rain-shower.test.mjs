@@ -75,7 +75,8 @@ test('WebGPU trails borrow crown and scenery depth, without inheriting bed motio
   assert.equal(motionTag(mesh), 0)
   const shader = compile({ defines: definesFor(mesh), vert: m.vertexShader, frag: m.fragmentShader })
   assert.deepEqual(shader.textures.map(t => [t.name, t.visibility, t.samplerVisibility]), [
-    ['ridgeCover', 1, 1], ['depth', 2, 0],
+    ['ridgeCover', 1, 1], ['shadowTex', 1, 1], ['movingTex', 1, 1],
+    ['cloudShade', 1, 1], ['depth', 2, 0],
   ])
   assert.match(shader.fragment, /textureLoad\(img_depth,/)
   for (const name of shader.attributes) assert(mesh.geometry.hasAttribute(name))

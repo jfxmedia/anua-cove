@@ -9,11 +9,14 @@ const centre = 'vec2(256.,64.)'
 
 export const cloudReceiver = `
 uniform sampler2D cloudShade;
-float cloudLight(vec3 p){
+vec2 cloudChart(vec3 p){
  // Trace back to the same sea-level point along the light ray. Match
  // the dome's grazing-angle limit so the footprint stays finite at dusk.
  vec2 foot=p.xz-sun.xz*(p.y*inversesqrt(sun.y*sun.y+.012));
- vec2 q=(foot-${centre})/${extent};
+ return (foot-${centre})/${extent};
+}
+float cloudLight(vec3 p){
+ vec2 q=cloudChart(p);
  float farSea=smoothstep(.40,.50,max(abs(q.x),abs(q.y)));
  return mix(textureLod(cloudShade,q+.5,0.).r,1.,farSea);
 }

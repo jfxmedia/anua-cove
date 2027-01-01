@@ -12,7 +12,7 @@ test('above-water transmission uses one scene pixel for depth and colour in both
   // The haze blend may skip a hidden bed. Require the sole remaining
   // colour lookup to use the exact coordinates and depth sampled above.
   const calls = [...surface.matchAll(/\bbedLight\(([^)]*)\)/g)]
-  assert.deepEqual(calls.map((call) => call[1]), ['pixelCoord,baseDepth,direct'])
+  assert.deepEqual(calls.map((call) => call[1]), ['pixelCoord,baseDepth,bedSun'])
   assert.doesNotMatch(surface.replace(/\/\/.*/g, ''), /\b(?:under|depth|travelerLow|travelerHigh)\b/)
   assert.match(refractionGLSL, /texelFetch\(depth,pixel,0\)/)
   assert.match(refractionGLSL, /texelFetch\(under,pixel,0\)/)
