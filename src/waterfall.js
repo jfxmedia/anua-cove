@@ -453,6 +453,7 @@ export function waterfall(scene, params, flow) {
     hide()
   }
   function step(t, player, emit, haze, air, defer = false) {
+    if (params.fallSpray) params.fallSpray.value = flow.drips.sources
     // Returning right after the creek parks can seed several ticks that
     // already emitted spray. Keep the cursor until a reset or time rewind.
     if (!activeCascade(flow, player)) return hide()
@@ -489,6 +490,7 @@ export function waterfall(scene, params, flow) {
     const ignore = () => {}
     const bodies = player ? fallsObstacles(player) : []
     for (let i = end - 8; i <= end; i++) sample.advance(i, rest, ignore, bodies)
+    if (params.fallSpray) params.fallSpray.value = sample.drips.sources
     fit(t, sample, enabled)
     update(t, sample, enabled)
     foam.step(t, lens, enabled, sample)
