@@ -1004,14 +1004,18 @@ void main(){
  // and view direction. A steady river tilt cannot make this highlight.
  if(creekOptics>0.){
    float wave=dot(rebound,.67*view.xz+vec2(-.33,.16));
-   float crestLight=smoothstep(.014,.18,scatter.w);
-   float rim=smoothstep(.002,.025,wave+.006*crestLight);
+   float crestLight=smoothstep(.014,.22,scatter.w);
+   float rim=smoothstep(.001,.041,wave+.006*crestLight);
    float lee=smoothstep(.003,.045,-wave);
-   float facet=smoothstep(.003,.023,wave-.018*sparkle.x);
+   // A narrow reflection falls away on both sides of the aligned
+   // facet. Broaden the lobe as its footprint drops below a pixel.
+   float width=.006+.64*min(.035,sqrt(span2));
+   float tilt=wave-.024+.023*sparkle.x+.012*c.y;
+   float glint=.006*width/(width*width+tilt*tilt);
    float openWater=creekOptics*(1.-.69*cloud)*smoothstep(.016,.14,column);
-   water*=1.-.34*lee*openWater;
-   water+=openWater*ambient*vec3(.76,1.,.97)*rim*
-          (.032+.16*crestLight*facet)*(.58+.68*skyShare);
+   water*=1.-.29*lee*openWater;
+   water+=openWater*ambient*vec3(.76,1.,.97)*(.58+.68*skyShare)*
+          (.024*rim+.174*crestLight*glint);
  }
  // Carry the fine glints with the same moving cells along the rock.
  vec3 sunGlint=vec3(0.);
