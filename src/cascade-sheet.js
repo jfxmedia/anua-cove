@@ -48,7 +48,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat, jet) {
     const { x, y, z, vx, vy, vz, progress } = point
     const distance = falls.x - x, s = distance + (top - y), across = z - falls.z
     const secondary = point.span !== undefined
-    if (!secondary) jet?.(point, age, amount, noise, volume, froth)
+    if (!secondary || point.feed > 0) jet?.(point, age, amount, noise, volume, froth)
     // A tumbling parcel has its own rounded cross section even
     // while sliding down a steep face. Measure its share of the
     // sheet continuously as it accelerates past the lip.

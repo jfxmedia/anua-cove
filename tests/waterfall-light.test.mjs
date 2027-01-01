@@ -121,7 +121,7 @@ test('parallel interfaces shift only a local receiver and vanish at face-on inci
   assert.match(shader,/vec3 offset=thickness\*\(inside\/max\(\.5,ct\)\+eye\/max\(\.19,cosine\)\);/)
   assert.match(shader,/vec3 target=p\*\(bed\/here\)\+\(viewMatrix\*vec4\(offset,0\.\)\)\.xyz;/)
   assert.match(shader,/clear\*=max\(smoothstep\(\.36,1\.45,span\),smoothstep\(\.03,\.33,abs\(focus\)\)\);/)
-  assert.match(shader,/pixels\*min\(1\.,5\.\/max\(\.001,span\)\)\/size/)
+  assert.match(shader,/pixels\*inversesqrt\(1\.\+span\*span\/\(limit\*limit\)\)\/size/)
   assert.match(shader,/if\(cameraPosition.y.*<=abovePool\)return vec4\(0\.\);/)
   for (const aspect of [809/1465,16/9]) {
     const camera = new PerspectiveCamera(65,aspect,.035,1100)
@@ -145,6 +145,28 @@ test('parallel interfaces shift only a local receiver and vanish at face-on inci
       }
       assert(displacement < .36,'a far receiver is not shifted')
     }
+  }
+})
+
+test('a tilted exit face refracts both ways, remains bounded and fades before distant scenery', () => {
+  assert.match(shader, /refract\(inside,normalize\(n\+wedge\),1\.\/\.75\)/)
+  assert.match(shader, /gap\*\(1\.-smoothstep\(\.28,1\.,gap\)\)\*smoothstep\(\.61,\.97,onward\)/)
+  assert.match(shader, /if\(local && alpha<\.90\)/) // includes rounded jets
+  const bend = (tilt, gap, height) => {
+    const theta = Math.asin(Math.sin(tilt)/.75) - tilt
+    const u = Math.max(0,Math.min(1,(gap-.28)/.72))
+    const slope = Math.tan(theta)*gap*(1-u*u*(3-2*u))
+    const px = height*slope/(2*(1+gap)*Math.tan(65*Math.PI/360))
+    return px/Math.hypot(1,px/(.017*height))
+  }
+  for (const height of [360, 768, 1440]) {
+    assert.equal(bend(0,.24,height),0)
+    assert(bend(.22,.24,height) > 0)
+    assert.equal(bend(.22,.24,height),-bend(-.22,.24,height))
+    assert(bend(.22,.24,height) > bend(.22,.02,height))
+    assert(bend(.44,.40,height) < .017*height)
+    assert.equal(bend(.22,1,height),0)
+    assert.equal(bend(.22,.24,height)/height,bend(.22,.24,height*2)/(2*height))
   }
 })
 

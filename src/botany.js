@@ -80,6 +80,8 @@ export function foliageBed(env) {
       normal.set(-cos(a) * sin(b), cos(b), -sin(a) * sin(b))
       const rot = roll + twist * t
       const sample = i === Math.ceil(steps * 0.56) || i === steps
+      if (blade && brush.spray && !ground && t >= .5)
+        brush.spray.sample(blade, center.x, center.y, center.z, min(.065, .006 + .8 * w))
       if (blade && sample) {
         const y = center.y + (ground ? land(center.x, center.z) - rootGround : 0)
         brush.sample(blade, center.x, y, center.z, min(0.067, 0.011 + 0.73 * w))

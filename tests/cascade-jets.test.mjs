@@ -10,11 +10,11 @@ const { index, drawRange } = skin.geometry
 
 // A single groove issuing three samples through the air. The middle
 // section has both neighbours and can reach its full cross-section.
-function section({ speed = 1.8, volume = .00006, lane = 1, offset = 0, skip = 0 } = {}) {
+function section({ height = 1.7, speed = 1.8, volume = .00006, lane = 1, offset = 0, skip = 0 } = {}) {
   const samples = []
   for (let j = 0; j < 3; j++) {
     const age = .3 + (j + (j ? skip : 0)) / rate
-    samples.push(14.6 - j * .01, 1.7 - j * speed / rate, falls.z + (j === 1 ? offset : 0),
+    samples.push(14.6 - j * .01, height - j * speed / rate, falls.z + (j === 1 ? offset : 0),
       .6, -speed, 0, j === 1 ? -lane : -1, .65, age, .75, .4, volume, .34)
   }
   skin.update(1, { tick: rate, inlet: 0, samples, film: { channels: [] }, events: [], obstacles: [], crowns: [] }, false)
@@ -105,4 +105,23 @@ test('separated lanes, dry intervals and a diverted stream do not grow a bridge'
   assert.deepEqual(section({ volume: .00002, lane: 2 }).groups, [])
   assert.equal(section({ volume: 0 }).rings.length, 0)
   assert.deepEqual(section().groups, [18])
+})
+
+test('a fast fall reaches the pool through short connected facets without spanning a diversion', () => {
+  const speed = 5.4, height = falls.y + 2 * speed / rate
+  const { groups, rings } = section({ height, speed })
+  assert.deepEqual(groups, [30], 'three samples with two intermediate rings')
+  for (let i = 0; i < drawRange.count; i += 3) {
+    if (path.getY(index.getX(i)) !== 1.5) continue
+    for (let k = 0; k < 3; k++) {
+      const a = index.getX(i + k), b = index.getX(i + (k + 1) % 3)
+      assert.notEqual(a % 3, b % 3, 'wire edges keep distinct corner labels')
+      assert(Math.hypot(position.getX(a) - position.getX(b), position.getY(a) - position.getY(b),
+        position.getZ(a) - position.getZ(b)) <= .085)
+    }
+  }
+  const landing = rings.slice(-6)
+  assert(Math.min(...landing.map(i => position.getY(i))) <= falls.y + .001)
+  assert(landing.every(i => flux.getX(i) > .7), 'the pool intercepts the full jet')
+  assert.deepEqual(section({ height, speed, offset: .072, volume: .00002 }).groups, [])
 })

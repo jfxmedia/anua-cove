@@ -115,6 +115,26 @@ test('runoff keeps the same ballistic neck and bead pose across the next tick', 
   }
 })
 
+test('consecutive runoff feeds a round jet beyond the local neck diameter only on the same arc', () => {
+  const skin = cascadeSkin(), state = flow([]), dt = 1 / rate
+  const young = packet(0, .35)
+  const old = { ...young, x: young.x + young.vx * dt, y: young.y + dt * (young.vy - 4.905 * dt),
+    vy: young.vy - 9.81 * dt, born: young.born - 1, airborne: young.airborne + dt }
+  function connected(change) {
+    state.film.channels = [{ points: [{ ...old, ...change }, young] }]
+    skin.update((tick + .4) / rate, state, false)
+    const { drawRange, index, attributes: { path } } = skin.geometry
+    for (let j = 0; j < drawRange.count; j++)
+      if (path.getY(index.getX(j)) === 1.5) return true
+    return false
+  }
+  assert(connected())
+  assert(!connected({ born: old.born - 1 }))
+  assert(!connected({ stage: 1 }))
+  assert(!connected({ vz: 1.5 }))
+  assert(connected())
+})
+
 test('one free sheet draws across channels, narrows in flight and separates at an opening', () => {
   const skin = cascadeSkin()
   const near = topology(skin, flow([-.022, .022].map(z => packet(z, .018))))

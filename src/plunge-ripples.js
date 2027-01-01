@@ -54,17 +54,39 @@ export function plungeRipples(creek, kicks, ppm, width, height) {
       const cx = (e.x - left + e.vx / (2 * rate)) * ppm - 0.5
       const cz = (e.z - south + e.vz / (2 * rate)) * ppm - 0.5
       if (cx < x0 || cx >= x1 || cz < z0 || cz >= z1) continue
-      // Distribute the arriving normal momentum across the wet stencil.
-      const gain = 0.5 * e.volume * -e.vy / 0.0001
+      // The steep lip of the cavity drives shorter waves than the broad
+      // depression. A rougher, faster stream opens a wider mouth. Scale
+      // by radius so the narrow lip still displaces water on either grid.
+      const speed = -e.vy
+      const mouth = ppm * (.096 + .035 * speed / (speed + 2) + .022 * (e.rough ?? 0))
+      const core = 1 / (mouth * mouth)
+      const strength = radius / mouth
+      // An inclined stream sends more of the displaced water downstream.
+      // Bias the opposing faces, retaining one equal/opposite transfer
+      // per wet face even when a wall clips the high side of the rim.
+      const tilt = .84 / (mouth * Math.hypot(e.vx, speed, e.vz))
+      const dx = e.vx * tilt, dz = e.vz * tilt
+      // Split the load between both scales before quantization. Very
+      // small strands can excite a ripple together but not in isolation.
+      const gain = .4 * e.volume * speed / .0001
       for (let j = Math.ceil(cz - r); j <= cz + r; j++) {
         const z = j - cz
         for (let i = Math.ceil(cx - r); i <= cx + r; i++) {
           const x = i - cx
           const key = 2 * (i + j * width)
-          const u = 1 - ((x + 0.5) ** 2 + z * z) * inverse
-          const v = 1 - (x * x + (z + 0.5) ** 2) * inverse
-          if (u > 0) flux.set(key, (flux.get(key) ?? 0) + gain * (x + 0.5) * u * u * u)
-          if (v > 0) flux.set(key + 1, (flux.get(key + 1) ?? 0) + gain * (z + 0.5) * v * v * v)
+          const a = (x + .5) ** 2 + z * z, b = x * x + (z + .5) ** 2
+          const u = 1 - a * inverse, v = 1 - b * inverse
+          const bias = 1 + x * dx + z * dz
+          if (u > 0) {
+            const lip = Math.max(0, 1 - a * core)
+            const load = .34 * u ** 3 + strength * lip ** 3 * (bias + .5 * dx)
+            flux.set(key, (flux.get(key) ?? 0) + gain * (x + .5) * load)
+          }
+          if (v > 0) {
+            const lip = Math.max(0, 1 - b * core)
+            const load = .34 * v ** 3 + strength * lip ** 3 * (bias + .5 * dz)
+            flux.set(key + 1, (flux.get(key + 1) ?? 0) + gain * (z + .5) * load)
+          }
         }
       }
     }

@@ -132,6 +132,7 @@ export function fronds(source, mesh, id, brush) {
       for (const sample of samples) {
         p.copy(sample).applyMatrix4(matrix)
         brush.sample(slot, p.x, p.y, p.z, r)
+        brush.spray?.sample(slot, p.x, p.y, p.z, r)
       }
     }
   }

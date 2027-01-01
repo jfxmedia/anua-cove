@@ -4,6 +4,9 @@ import test from 'node:test'
 import { Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { land } from '../src/coast.js'
+import { BrushField } from '../src/brush.js'
+import { cascadeFlow } from '../src/cascade.js'
+import { SprayFronds } from '../src/spray-fronds.js'
 import { creekPlants, creekStones } from '../src/creek-banks.js'
 import { locate } from '../src/climb-route.js'
 import { indexObstacles } from '../src/collisions.js'
@@ -79,6 +82,33 @@ test('the trailing ferns anchor on exposed rock faces and leave the flow open', 
     assert(Math.abs(12 + first - x) < .009)
   }
   assert(roots > 24)
+})
+
+test('the real fracture planting intercepts intermittent spray on a few separate hinges', () => {
+  const brush = new BrushField()
+  const spray = brush.spray = new SprayFronds(brush)
+  creekPlants({ ...env, brush, batch() {}, add: geometry => ({ geometry, userData: {} }) })
+  spray.setup(colliders)
+  const flow = cascadeFlow()
+  flow.enableFluid()
+  const seen = new Set()
+  let peak = 0
+  for (let i = 0; i < 60; i++) {
+    flow.advance(i, (x, z, base) => base, () => {})
+    spray.step(flow)
+    for (const blade of spray.active) {
+      seen.add(blade.hinge.id)
+      peak = Math.max(peak, Math.abs(blade.rib.x))
+    }
+  }
+  assert(seen.size > 2 && seen.size < spray.blades.size / 4)
+  assert(peak > .004 && peak <= .024)
+  flow.reset()
+  spray.step(flow)
+  assert.equal(spray.air.length + spray.active.size, 0)
+  assert(brush.data.slice(spray.start, spray.start + spray.count).every(v => !v))
+  flow.fluid.dispose()
+  brush.dispose()
 })
 
 function wade(x, z, yaw) {

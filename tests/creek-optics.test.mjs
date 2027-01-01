@@ -89,10 +89,26 @@ test('wrong reflecting planes fall back smoothly while matching lower or upper l
   assert.match(waveFrag,/coast\.a\*=planeCoverage/)
 })
 
+test('the short optical waves travel outwards at gravity-capillary phase speeds', () => {
+  const [, k1, k2] = waveFrag.match(/vec2 k=vec2\(([\d.]+),([\d.]+)\);/)
+  const [, w1, w2] = waveFrag.match(/k\*radius-vec2\(([\d.]+),([\d.]+)\)\*t/)
+  const speeds = []
+  for (const [k, omega] of [[+k1, +w1], [+k2, +w2]]) {
+    assert(Math.abs(omega - Math.sqrt(9.81*k + .0000728*k**3)) < .005)
+    assert(omega / 30 < Math.PI)
+    speeds.push(omega / k)
+  }
+  assert(speeds[0] > speeds[1] && speeds[1] > 0)
+  assert.match(waveFrag, /drape\+=rippleFront\*reach\*/)
+  assert.match(waveFrag, /reach=fallSpray\[2\]\.w\*/)
+})
+
 test('the production sea shader still compiles on both WebGPU texture layouts',() => {
   for(const defines of [{},{SEPARATE_SEA:1}]){
     const shader=compile({defines,vert:waveVert,frag:waveFrag})
     assert(shader.uniforms.some(u=>u.name==='mirrorHeight'))
+    assert(shader.uniforms.some(u=>u.name==='fallSpray' && u.count===3))
+    assert.match(shader.fragment, /reflectedFall_/)
     const limits=textureRequirements([shader])
     assert(limits.maxSamplersPerShaderStage<=16)
     if(!defines.SEPARATE_SEA)assert(limits.maxSampledTexturesPerShaderStage<=16)
