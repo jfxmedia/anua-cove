@@ -23,10 +23,27 @@ export async function checkRefraction(page) {
     ${refractionGLSL}
     void main(){
       ivec2 p=ivec2(gl_GlobalInvocationID.xy);
+      if(p.y==10){
+        float d=float(p.x-16)*.005;
+        samples[1280+p.x]=vec4(coastalBedConfidence(d,.16,.06,.85),
+          coastalBedConfidence(d,.16,.3,.85),coastalBedConfidence(d,.16,.06,2.8),
+          coastalBedConfidence(d,.16,.06,1.9));
+        return;
+      }
       float z=bedDepth(p);
       samples[p.y*128+p.x]=vec4(bedLight(p,z,vec3(1.)),z);
     }`
-  const rows = await readProfiles(page, shader, 10)
+  const rows = await readProfiles(page, shader, 11)
+  const wet = rows.pop()
+  for (let x = 0; x < 128; x++) {
+    const [near, otherLevel, distant, fade] = wet.slice(4 * x, 4 * x + 4)
+    assert.equal(otherLevel, 0)
+    assert.equal(distant, 0)
+    if (x <= 16 || x >= 105) assert.equal(near, 0)
+    if (x >= 27 && x <= 58) assert.equal(near, 1)
+    assert(fade >= 0 && fade <= near && near <= 1)
+    if (near > 0) assert(fade < near)
+  }
   for (const [y, row] of rows.entries()) {
     for (let x = 0; x < 128; x++) {
       const [id, u, v, z] = row.slice(4 * x, 4 * x + 4)

@@ -4,14 +4,14 @@ import glslang from '@webgpu/glslang'
 import { translate } from 'naga-wasm'
 
 // Each row has two workgroups of 64 vec4 samples.
-export async function readProfiles(page, shader, count) {
+export async function readProfiles(page, shader, count, initial) {
   const source = glslang().compileGLSL(shader, 'compute', true)
   const code = translate({ from: 'spirv', to: 'wgsl', source })
-  return readComputeRows(page, code, count)
+  return readComputeRows(page, code, count, { initial })
 }
 
-export function readComputeRows(page, code, count, { entryPoint, binding = 0, groups = 2 } = {}) {
-  return page.evaluate(async ({ code, count, entryPoint, binding, groups }) => {
+export function readComputeRows(page, code, count, { entryPoint, binding = 0, groups = 2, initial } = {}) {
+  return page.evaluate(async ({ code, count, entryPoint, binding, groups, initial }) => {
     const device = await (await navigator.gpu.requestAdapter()).requestDevice()
     try {
       const pipeline = await device.createComputePipelineAsync({
@@ -19,7 +19,9 @@ export function readComputeRows(page, code, count, { entryPoint, binding = 0, gr
         compute: { module: device.createShaderModule({ code }), entryPoint },
       })
       const size = 128 * count * 16
-      const buffer = device.createBuffer({ size, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC })
+      const usage = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
+      const buffer = device.createBuffer({ size, usage: initial ? usage | GPUBufferUsage.COPY_DST : usage })
+      if (initial) device.queue.writeBuffer(buffer, 0, new Float32Array(initial))
       const read = device.createBuffer({ size, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ })
       const group = device.createBindGroup({
         layout: pipeline.getBindGroupLayout(0),
@@ -39,5 +41,5 @@ export function readComputeRows(page, code, count, { entryPoint, binding = 0, gr
     } finally {
       device.destroy()
     }
-  }, { code, count, entryPoint, binding, groups })
+  }, { code, count, entryPoint, binding, groups, initial })
 }

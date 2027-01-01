@@ -714,8 +714,10 @@ vec3 projectorWave(vec2 p,float tm,bool motion,out vec3 foam,out float channel,o
      local.x=channelLevel(p,cell,local.x);
      salinity=cell.b;
    }
-   if(motion && channel==0. && sandy(p)){
-     local.yz=surfMotion(p).xy;
+   // The rock basin has the same two air channels as the beach. Only
+   // the extra rise/crest tile is sand-specific. Never read past the pool.
+   if(motion && channel==0.){
+     if(sandy(p))local.yz=surfMotion(p).xy;
      foam=vec3(cell.ba,1.)*weight;
    }
    if(weight==1.)return local;
