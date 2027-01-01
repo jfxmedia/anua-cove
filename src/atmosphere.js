@@ -132,12 +132,10 @@ uniform vec3 sun,direct,ambient,horizon;
 uniform mat4 lightVP,fixedVP;
 uniform vec3 solar;
 uniform vec4 rainState;
-#ifndef FOLIAGE
- uniform float darkness;
-#endif
 // Leaves take sky fill from canopy probes. Keep the unused sky lookup
 // out of their per-draw block to leave room for the plant finish.
 #ifndef FOLIAGE
+ uniform float darkness;
  uniform vec2 sidereal;
  uniform float twilightSlice;
  uniform highp sampler3D twilightMap;

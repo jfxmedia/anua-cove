@@ -116,9 +116,11 @@ export function soundMixer(ctx, sounds, now = () => ctx.currentTime) {
     v.src.stop(time + 0.035)
   }
 
+  // Keep synthesis out of the asset count used to resume interrupted decoding.
+  let patter
   function loop(id, bank, level, pan, cutoff, pitch, offset, wet = false) {
-    if (bank === 'rain' && !sounds.rain && level >= .008) sounds.rain = rainNoise(ctx)
-    const buffer = sounds[bank]
+    if (bank === 'rain' && !patter && level >= .008) patter = rainNoise(ctx)
+    const buffer = bank === 'rain' ? patter : sounds[bank]
     if (!buffer) return
     const time = now()
     let v = tracks.get(id)

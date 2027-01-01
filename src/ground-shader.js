@@ -470,13 +470,19 @@ export const groundShader = `
    vec3 rock=mix(vec3(.56,.53,.45),vec3(.32,.267,.196),rust);
    rock=mix(rock,linearize(scan),.39)*(.77+.42*relief+.55*seam.x);
    rock=mix(rock,vec3(.046,.068,.019),.65*moss);
-   base=mix(base,rock*mix(vec3(1.),vec3(.31,.37,.46),wash),stone);
+   // The upper bluff sits beyond tidal reach. Carry water from the
+   // same terrain catchment over its ledges and down exposed cracks.
+   float rainCoat=max(rainPool,rainRun);
+   float drainingWall=throughfall*crack*(1.-wall.y)*(.68+.26*sin(70.*pos.y+9.*t+5.*seam.y));
+   rainCoat=max(rainCoat,drainingWall);
+   float dampWall=max(wash,max(rainCoat,.57*throughfall+.26*rainState.z));
+   base=mix(base,rock*mix(vec3(1.),vec3(.31,.37,.46),dampWall),stone);
    vec3 gritSlope=surfaceSlope(geometric,.008*relief+.018*seam.x-.011*crack);
-   n=normalize(mix(n,normalize(geometric-gritSlope),stone));
-   rough=mix(rough,.78+.1*moss-.52*wash,stone);
-   wet=mix(wet,.16+.21*crack+.61*wash,stone);
+   n=normalize(mix(n,normalize(geometric-gritSlope*(1.-.64*rainCoat)),stone*(1.-rainPool)));
+   rough=mix(rough,mix(.78+.1*moss-.52*wash,.16,rainCoat),stone);
+   wet=mix(wet,.16+.21*crack+.61*dampWall,stone);
    ao=mix(ao,1.-.48*crack,stone);
    occ=mix(occ,1.,stone);
-   film=mix(film,wash*(1.-subsurface),stone);
+   film=mix(film,max(wash,rainCoat)*(1.-subsurface),stone);
   #endif
 `

@@ -884,7 +884,9 @@ void main(){
  // contributions, including bright glints at low Fresnel reflectance.
  // In shallow clear windows the scene lookup follows the stationary bed.
  // The resolver separately verifies the underlying geometry and its depth.
- bool trackWater=trackFrame.x>0. && ink==0. && reflectance<.55 &&
+ // Expanding rain rings move independently of the column. Reject
+ // their history before either clear-water shortcut can tag the bed.
+ bool trackWater=!rainHit && trackFrame.x>0. && ink==0. && reflectance<.55 &&
     thickness>.01 && column>.008 && breaking<.045 && collision<.04 &&
     stirred<.025 && rings<.02 && excitation<.001 &&
     lifted<.045 && silt<.045;
@@ -1491,9 +1493,7 @@ void main(){
  gl_FragColor=finishWater(water,here);
  // Only a stable, wet column can carry history. The old film and the new
  // swash front can travel in opposite directions over the very same bed.
- // Expanding rain rings move independently of the water beneath them.
- if(rainHit)gl_FragColor.a=1.;
- else if(trackWater && foam<.025 && bridge<.02 && cover<.02 && sheet>.98)
+ if(trackWater && foam<.025 && bridge<.02 && cover<.02 && sheet>.98)
    gl_FragColor.a=waterByte(trackBed,pos,velocity,pulse.y,gradient);
  else if(sunPeak && foam<.025 && bridge<.02 && cover<.02 && sheet>.98)
    gl_FragColor.a=254./255.;
