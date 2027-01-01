@@ -2,12 +2,76 @@ import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { beachScanGLSL } from '../src/ground-shader.js'
 import { shoalLensGLSL, solarFluxGLSL } from '../src/caustics.js'
+import { rippleLensGLSL } from '../src/caustic-spectrum.js'
 import { readProfiles } from './gpu-profile.mjs'
 
 // Test the actual patch placement with a reduced mip of both shipped
 // pigments and heights. Repeating either one can expose a grid in motion.
 export async function checkBeachOptics(page) {
+  await checkRippleLens(page)
   for (const size of [128, 64, 16]) await checkMip(page, size)
+}
+
+// Independent reference for the added band. Refract through the actual
+// eye slopes at four neighbours and measure the area they cover on a
+// flat bed 12 cm below. Hold the much longer waves and the wake fixed.
+async function checkRippleLens(page) {
+  const rows = await readProfiles(page, `#version 450
+    layout(local_size_x=64) in;
+    layout(set=0,binding=0,std430) buffer Profile { vec4 samples[]; };
+    ${rippleLensGLSL}
+    vec2 hit(vec2 p,float t,vec3 sun){
+      vec2 s=rippleSlope(p,t,rippleA);
+      vec3 r=refract(-sun,normalize(vec3(-s.x,1.,-s.y)),1./1.333);
+      return .12*r.xz/(-r.y);
+    }
+    void main(){
+      int x=int(gl_GlobalInvocationID.x),y=int(gl_GlobalInvocationID.y),at=128*y+x;
+      if(y==96){
+        float a=float(x)/127.;
+        samples[at]=vec4(rippleStrength(.12,a,1.,0.),rippleStrength(a,0.,1.,0.),
+                         rippleStrength(.12,0.,0.,0.),rippleStrength(.12,0.,1.,1.));
+        return;
+      }
+      float t=float(y%48)*.119;
+      vec2 p=vec2(x-64,y%48)*vec2(.059,.121);
+      vec3 up=vec3(0.,1.,0.),sun=y<48?up:vec3(sin(.96),cos(.96),0.);
+      vec2 h=vec2(.0005,0.);
+      vec2 u=vec2(1.,0.)+(hit(p+h,t,sun)-hit(p-h,t,sun))/.001;
+      vec2 v=vec2(0.,1.)+(hit(p+h.yx,t,sun)-hit(p-h.yx,t,sun))/.001;
+      vec3 ray=refract(-sun,up,1./1.333);
+      vec3 travel=rippleTravel(up,sun,ray,.12/(-ray.y),rippleStrength(.12,0.,1.,0.));
+      vec2 px=vec2(.025,0.);
+      samples[at]=vec4(1./(u.x*v.y-u.y*v.x),
+        rippleFocus(p,t,rippleWeights(px,px.yx),travel),
+        rippleFocus(p,t,rippleWeights(2.*px,2.*px.yx),travel),
+        rippleFocus(p,t,rippleWeights(6.*px,6.*px.yx),travel));
+    }`, 97)
+  let error = 0, mean = 0, count = 0
+  for (const row of rows.slice(0, 96)) {
+    for (let i = 0; i < row.length; i += 4) {
+      const [reference, full, portable, distant] = row.slice(i, i + 4)
+      assert.equal(distant, 1)
+      assert(full > .4 && full < 1.95 && Math.abs(full - portable) < .035)
+      error += (full - reference) ** 2
+      mean += full
+      count++
+    }
+  }
+  const rmse = Math.sqrt(error / count)
+  assert(rmse < .032 && Math.abs(mean / count - 1) < .005)
+  const gates = rows[96]
+  assert.equal(gates[0], 1)
+  assert.equal(gates[1], 0)
+  assert.equal(gates[4 * 16 + 1], 1)
+  for (let i = 0; i < 128; i++) {
+    const [air, depth, still, creek] = gates.slice(4 * i, 4 * i + 4)
+    if (i > 0) assert(air <= gates[4 * (i - 1)])
+    if (i > 60) assert.equal(air, 0)
+    if (i > 92) assert.equal(depth, 0)
+    assert.equal(still + creek, 0)
+  }
+  console.log('WebGPU shallow lenses, mean gain', (mean / count).toFixed(4), 'ray RMSE', rmse.toFixed(4))
 }
 
 async function checkMip(page, size) {

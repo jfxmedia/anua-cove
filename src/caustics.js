@@ -8,7 +8,7 @@ import { uniform } from './atmosphere.js'
 import { projectorWavesGLSL } from './surf.js'
 import { land } from './coast.js'
 import { rayGrid, rayTiles } from './ray-grid.js'
-import { causticSpectrumGLSL } from './caustic-spectrum.js'
+import { causticSpectrumGLSL, rippleLensGLSL } from './caustic-spectrum.js'
 
 export const shoalLensGLSL = `
 // The component running down a free-surface gradient gains kinetic
@@ -34,9 +34,10 @@ export const facetsGLSL =
   `
 uniform vec4 events[7];
 ${causticSpectrumGLSL}
-vec2 lensSlope(vec2 p,vec2 slope,float depth,float tm){
+${rippleLensGLSL}
+vec2 lensSlope(vec2 wind,vec2 slope,float depth){
  float s=smoothstep(0.,.38,depth);
- return slope*mix(.42,.94,s)+windSlope(p,tm)*mix(.17,.91,s);
+ return slope*mix(.42,.94,s)+wind*mix(.17,.91,s);
 }
 ${shoalLensGLSL}
 `
@@ -67,12 +68,8 @@ uniform vec2 causticCenter;
 attribute vec2 bedSlope;
 varying vec2 source;
 varying float flux;
-// The optical slope is identical to lensSlope; the projector needs to
-// share its already sampled wind with the creek-specific blend.
-vec2 lensSlopeFromWind(vec2 wind,vec2 slope,float depth){
- float s=smoothstep(0.,.38,depth);
- return slope*mix(.42,.94,s)+wind*mix(.17,.91,s);
-}
+varying vec2 ripplePoint;
+varying vec3 fineTravel;
 float rayBed(vec2 p){
  if(inCreekChart(p)){
    vec4 chart=creekCell(p);
@@ -99,14 +96,15 @@ void main(){
  vec4 wake=wakeMotion(p);
  float surface=smoothstep(.002,.032,column);
  float churn=clamp(max(secondary.w,wake.z+.66*wake.w)*surface,0.,1.);
- vec2 windPoint=p-.076*wake.xy;
- vec2 wind=windSlope(windPoint,t);
- vec2 slope=shoalLens(lensSlopeFromWind(wind,gradient,column),gradient,column,film.z);
+ vec2 windPoint=windPointAt(p,wake.xy);
+ vec2 wind=windSlope(windPoint,t,ripplePoint);
+ vec2 slope=shoalLens(lensSlope(wind,gradient,column),gradient,column,film.z);
  if(creek>.0){
    float chop=mix(.48,.13,smoothstep(16.4,17.5,p.y));
    // A resting wake has identical coordinates in both light fields.
    // Keep the exact two slopes when a current has displaced the pattern.
-   vec2 creekWind=all(equal(floatBitsToUint(windPoint),floatBitsToUint(p)))?wind:windSlope(p,t);
+   vec2 unused;
+   vec2 creekWind=all(equal(floatBitsToUint(windPoint),floatBitsToUint(p)))?wind:windSlope(p,t,unused);
    slope=mix(slope,gradient+chop*creekWind,creek*salinity*.81);
  }
  slope+=secondary.xy*surface;
@@ -123,19 +121,28 @@ void main(){
  // The atlas contribution already includes its join weight.
  if(film.z<1.)foam+=shoreRead(shoreMap,p,0.).g*shoreMask(st)*(1.-film.z);
  float broken=max(breakerStrength(wave,column,bed),film.y);
- float cover=max(foam,broken)*(1.-resolved);
+ float air=max(foam,broken);
+ float cover=air*(1.-resolved);
  flux=solarFlux(n,sun,cover,churn,path);
+ // Even where the finer sand pass owns the shadow, air disperses light.
+ float strength=rippleStrength(column,max(air,churn),seaWind.x,creek);
+ fineTravel=rippleTravel(n,sun,ray,path,strength);
  source=p;
  gl_Position=vec4((hit-causticCenter+vec2(0.,1.))/vec2(16.,20.),0.,1.);
 }`
 const fragment = `
+${rippleLensGLSL}
 varying vec2 source;
 varying float flux;
-uniform float pixelsPerMetre;
+varying vec2 ripplePoint;
+varying vec3 fineTravel;
+uniform float pixelsPerMetre,t;
 void main(){
  vec2 x=dFdx(source)*pixelsPerMetre,y=dFdy(source)*pixelsPerMetre;
+ vec2 dx=dFdx(ripplePoint),dy=dFdy(ripplePoint);
  // Inverse Jacobian of the ray mapping, including focus, shear and folds.
  float density=abs(x.x*y.y-x.y*y.x);
+ if(fineTravel.x>0.)density*=rippleFocus(ripplePoint,t,rippleWeights(dx,dy),fineTravel);
  gl_FragColor=vec4(min(5.8,density)*flux/6.,0.,0.,1.);
 }`
 export const receiveGLSL = `
