@@ -462,7 +462,7 @@ void main(){
    // Let it brighten through the final few centimetres, where a
    // narrow reflected ray would otherwise draw a dark tip on white.
    vec3 poolGap=point-fallSpray[2].xyz;
-   float foot=fallSpray[2].w*sat(foamAmount)*(1.-smoothstep(.015,.15,poolGap.y));
+   float foot=jet?fallSpray[2].w*sat(foamAmount)*(1.-smoothstep(.01,.12,poolGap.y)):0.;
    foot*=1.-smoothstep(.16,.53,dot(poolGap.xz,poolGap.xz));
    source=mix(source,whitewater*1.38,foot);
    reflected=mix(reflected,whitewater,foot);

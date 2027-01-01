@@ -69,7 +69,10 @@ test('fern and air plant detail shares a lit pass with one scan and no additiona
     const sample = new RegExp('textureSample\\w*\\(img_' + name + ',', 'g')
     assert.equal(lit.fragment.match(sample)?.length, 1, name)
   }
-  assert(lit.slots * 16 <= 768)
+  // The fourth aligned block lets fern glints follow the water even
+  // when the paused camera inspects a different part of the island.
+  assert(lit.slots * 16 <= 1024)
+  assert(lit.uniforms.some(u => u.name === 'fallSpray' && u.count === 3))
   assert.match(lit.fragment, /sori/)
   assert.match(lit.fragment, /scales/)
 })

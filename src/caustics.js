@@ -8,6 +8,7 @@ import { uniform } from './atmosphere.js'
 import { projectorWavesGLSL } from './surf.js'
 import { land } from './coast.js'
 import { rayGrid, rayTiles } from './ray-grid.js'
+import { effectScales } from './resolution.js'
 import { causticSpectrumGLSL, rippleLensGLSL } from './caustic-spectrum.js'
 
 export const shoalLensGLSL = `
@@ -398,7 +399,7 @@ export function causticProjector(u) {
       )
     },
   }
-  function render(renderer, visibility, player, projectorWidth = 1280, stagger = false, reserve = null) {
+  function render(renderer, visibility, player, projectorWidth = effectScales.full.caustics, stagger = false, reserve = null) {
     const x = player?.x || 0,
       z = player?.z || 0
     if (Math.abs(x) < 10 && z >= -13 && z < 15) center.set(0, 0)

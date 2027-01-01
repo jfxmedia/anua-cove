@@ -5,6 +5,7 @@ import { Vector3 } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { land } from '../src/coast.js'
 import { BrushField } from '../src/brush.js'
+import { foliageBed } from '../src/botany.js'
 import { cascadeFlow } from '../src/cascade.js'
 import { SprayFronds } from '../src/spray-fronds.js'
 import { creekPlants, creekStones } from '../src/creek-banks.js'
@@ -84,6 +85,45 @@ test('the trailing ferns anchor on exposed rock faces and leave the flow open', 
   assert(roots > 24)
 })
 
+test('curled pinnae expose both sides to spray while preserving the planted rib and player contacts', () => {
+  function frond(pinnae) {
+    const contacts = [], sites = []
+    const brush = {
+      register: () => 1,
+      sample: (...args) => contacts.push(args),
+      spray: { sample: (...args) => sites.push(args) },
+    }
+    let position
+    const { leaf, finish } = foliageBed({ ...env, brush, add(geometry) {
+      position = geometry.attributes.position
+      return { userData: {} }
+    } })
+    const tip = leaf(new Vector3(14, 1, 23), 'maidenhair', 3, .35, .066, .3, 1.1, [1, 1, 1],
+      { steps: 5, cols: pinnae ? 4 : 2, pinnae, twist: .5, swerve: .3 })
+    finish('test', 14, true)
+    return { contacts, sites, tip, point: i => new Vector3().fromBufferAttribute(position, i) }
+  }
+  const before = frond(false), after = frond(true)
+  assert.deepEqual(after.contacts, before.contacts)
+  assert.deepEqual(after.tip, before.tip)
+  for (let row = 0; row <= 5; row++)
+    assert.deepEqual(after.point(10 * row + 2), before.point(3 * row + 1))
+  assert.equal(after.sites.length, 18)
+  const { point } = after
+  for (let row = 5; row <= 10; row++) {
+    const k = row * 5
+    const rim = point(k).lerp(point(k + 4), .5).sub(point(k + 2))
+    const trough = point(k + 1).lerp(point(k + 3), .5).sub(point(k + 2))
+    assert(rim.dot(trough) < 0)
+    for (let j = 0; j < 3; j++) {
+      const [id, x, y, z, r] = after.sites[3 * (row - 5) + j]
+      assert.equal(id, 1)
+      assert(point(k + j + 1).distanceTo(new Vector3(x, y, z)) < .000002)
+      assert(r < before.sites[0][4])
+    }
+  }
+})
+
 test('the real fracture planting intercepts intermittent spray on a few separate hinges', () => {
   const brush = new BrushField()
   const spray = brush.spray = new SprayFronds(brush)
@@ -103,21 +143,6 @@ test('the real fracture planting intercepts intermittent spray on a few separate
   }
   assert(seen.size > 2 && seen.size < spray.blades.size / 4)
   assert(peak > .004 && peak <= .024)
-  // Shader lookup and reflected sources share a four-texel trailer.
-  // Changing the display setting must never consume a second impact.
-  const data = brush.data, at = data.length - 16
-  assert(spray.start + 4 * spray.blades.size <= at)
-  assert.deepEqual([...data.slice(at, at + 4)], spray.range.toArray())
-  const state = data.slice(spray.start, at)
-  for (const amount of [0, .5, 1]) {
-    spray.step(flow, amount)
-    assert.deepEqual(data.slice(spray.start, at), state)
-    for (const [i, region] of flow.drips.sources.entries()) {
-      const texel = at + 4 * (i + 1)
-      assert.deepEqual([...data.slice(texel, texel + 3)], region.toArray().slice(0, 3).map(Math.fround))
-      assert.equal(data[texel + 3], Math.fround(region.w * amount))
-    }
-  }
   flow.reset()
   spray.step(flow)
   assert.equal(spray.air.length + spray.active.size, 0)

@@ -61,13 +61,16 @@ test('both foliage passes use the rotation texture for spring ferns and scanned 
       ['FOLIAGE', 'DOUBLE', ...flags])
     for (const f of [m, m.sunPass]) {
       const p = compile({ defines: f.defines, vert: f.vertexShader, frag: f.fragmentShader })
-      assert(p.slots * 16 <= 768)
+      assert(p.uniforms.some(u => u.name === 'spraySlots'))
+      assert(p.slots * 16 <= (f === m ? 1024 : 768))
       assert(p.textures.some(t => t.name === 'rotations' && t.visibility === 1))
       assert.match(p.vertex, /sprayBend/)
       if (f === m) {
-        assert(!p.uniforms.some(u => u.name === 'fallSpray'))
+        assert(p.uniforms.some(u => u.name === 'fallSpray' && u.count === 3))
+        assert(p.uniforms.some(u => u.name === 'showSurface'))
+        assert(p.uniforms.some(u => u.name === 'foamAmount'))
         assert.match(p.fragment, /reflectedFall_/)
-      }
+      } else assert(!p.uniforms.some(u => u.name === 'fallSpray'))
       const limits = textureRequirements([p])
       assert(limits.maxSampledTexturesPerShaderStage <= 16 && limits.maxSamplersPerShaderStage <= 16)
     }

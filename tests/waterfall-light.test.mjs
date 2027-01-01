@@ -152,6 +152,9 @@ test('a tilted exit face refracts both ways, remains bounded and fades before di
   assert.match(shader, /refract\(inside,normalize\(n\+wedge\),1\.\/\.75\)/)
   assert.match(shader, /gap\*\(1\.-smoothstep\(\.28,1\.,gap\)\)\*smoothstep\(\.61,\.97,onward\)/)
   assert.match(shader, /if\(local && alpha<\.90\)/) // includes rounded jets
+  // The bright return at the foot of a jet cannot paint an entire
+  // stationary patch of rock film up to the waterline.
+  assert.match(shader, /float foot=jet\?fallSpray\[2\]\.w.*:0\.;/)
   const bend = (tilt, gap, height) => {
     const theta = Math.asin(Math.sin(tilt)/.75) - tilt
     const u = Math.max(0,Math.min(1,(gap-.28)/.72))

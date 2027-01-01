@@ -291,7 +291,7 @@ function fallGardens(env) {
         const length = size * (.27 + .69 * random())
         leaf(root, j < 2 ? 'maidenhair' : 'spike', Math.PI + jitter(1.45), length,
           length * .19, .26 + jitter(.72), .97 + .86 * random(), [.68, 1.06, .66],
-          { steps: 5, twist: jitter(.7), swerve: jitter(.44), wind: .08 })
+          { steps: 5, cols: 4, pinnae: true, twist: jitter(.7), swerve: jitter(.44), wind: .08 })
       }
     }
   }
