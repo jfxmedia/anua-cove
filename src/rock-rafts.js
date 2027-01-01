@@ -1,338 +1,313 @@
 import { clamp, rng, smooth } from './coast.js'
-import { creekAt, falls, landing, pool } from './jungle-creek.js'
+import { creekAt, falls, pool } from './jungle-creek.js'
 import { flowFraction } from './rain-cycle.js'
 
-const { sqrt, hypot, sin, cos, min, max, atan2, PI } = Math
-export const raftCapacity = 48
-const rate = 20, dt = 1 / rate, minArea = .024 ** 2, maxArea = .13 ** 2
-const near = 9.5, far = near + 1.5
+const { sqrt, min, max, abs, floor } = Math
+export const raftCapacity = 352
+const rate = 20,
+  dt = 1 / rate,
+  dz = 0.004,
+  stepY = 0.008
+const first = 0.71,
+  count = 265,
+  bucket = 0.025
+const offsets = [-129, -128, -127, -1, 0, 1, 127, 128, 129]
 
-// Wet foam is a surface transport problem, not a new bulk-water solver.
-// See Wretborn, Flynn & Stomakhin (SIGGRAPH 2022), section 5 on separation
-// of wet bubbles. Approximate a group by its area, age and local drift.
-// No secondary feedback to pressure, water volume or player collisions.
-
-function upperFloor(rocks, x, z) {
-  let height = -Infinity
-  for (const rock of rocks) height = max(height, rock.shape.height(x, z))
-  return height
-}
-
-// The downstream-facing contact line on the REAL emerged rocks gives
-// sheltered seeds; do not sample or draw an authored ring around a stone.
-// A horizontal face hit has to be reachable from the open surface with
-// room for a small packet, including beneath a wide overhang.
+// Trace the actual emerged waterline. Keep discontinuities: the two
+// sides of a deep cleft are not one smooth surface. Cache just the rock
+// cross sections, NOT the height or motion of the water next to them.
 function survey(colliders) {
-  const rocks = (colliders ?? []).filter(o => o.creek && o.shape?.face && o.shape?.height &&
-    o.shape.bounds.max.y >= falls.y - .08 && o.shape.bounds.min.x < falls.x &&
-    o.shape.bounds.max.x > pool.x && Math.abs(o.z - falls.z) < 3.4)
-  const sites = []
-  for (const side of [-1, 1]) {
-    const candidates = []
-    for (let d = .76; d <= 2.25; d += .13) {
-      const z = falls.z + side * d
-      let reach = Infinity
-      for (const o of rocks) reach = min(reach, o.shape.face(pool.x, z, 1, 0, falls.y))
-      const edge = pool.x + reach
-      if (!(reach > .65 && edge < landing + .35)) continue
-      const x = edge - .075, c = creekAt(x, z)
-      if (!c || c.depth < .09 || c.level !== falls.y) continue
-      if (upperFloor(rocks, x, z) > falls.y - .012 ||
-          upperFloor(rocks, x - .14, z) > falls.y - .012) continue
-      candidates.push({ x, z, edge, side, score: d + .24 * Math.abs(x - landing) })
+  const rocks = (colliders ?? []).filter(
+    (o) =>
+      o.creek &&
+      o.shape?.face &&
+      o.shape?.height &&
+      o.shape.bounds.max.y >= falls.y - 0.05 &&
+      o.shape.bounds.min.x < falls.x &&
+      o.shape.bounds.max.x > pool.x &&
+      abs(o.z - falls.z) < 2.7,
+  )
+  function edge(z, y) {
+    let distance = Infinity
+    for (const { shape } of rocks) {
+      if (z >= shape.bounds.min.z && z <= shape.bounds.max.z)
+        distance = min(distance, shape.face(pool.x, z, 1, 0, y))
     }
-    candidates.sort((a, b) => a.score - b.score)
-    for (let count = 0; count < 3 && candidates.length;) {
-      const a = candidates.shift()
-      if (sites.some(b => hypot(b.x - a.x, b.z - a.z) < .28)) continue
-      sites.push(a)
-      count++
-    }
+    return pool.x + distance
   }
-  return { rocks, sites }
+  return [-1, 1].map((side) => {
+    const line = [],
+      sources = []
+    for (let i = 0; i < count; i++) {
+      const z = falls.z + side * (first + i * dz)
+      const x = edge(z, falls.y)
+      const slope = (edge(z, falls.y + stepY) - edge(z, falls.y - stepY)) / (2 * stepY)
+      const c = x > pool.x + 0.65 && x < falls.x && creekAt(x - 0.01, z)
+      if (
+        !c ||
+        c.level !== falls.y ||
+        c.depth < 0.06 ||
+        !(abs(slope) < 1.45) ||
+        rocks.some((o) => o.shape.height(x - 0.009, z) > falls.y - 0.003)
+      ) {
+        line.push(null)
+        continue
+      }
+      line.push({ x, z, slope, vx: c.vx, vz: c.vz, tangent: 0 })
+    }
+    for (let i = 1; i < count - 1; i++) {
+      const a = line[i - 1],
+        b = line[i],
+        c = line[i + 1]
+      if (!b) continue
+      if (a && c && abs(c.x - a.x) < 0.024) b.tangent = (c.x - a.x) / (2 * dz * side)
+      // Leave the impact core to cascade-foam. Only seed continuous
+      // sections where a train of small bubbles can reach the toe.
+      const l = line[i - 5],
+        r = line[i + 5]
+      if (b.x < pool.x + 2.1 && l && r && abs(l.x - b.x) + abs(r.x - b.x) < 0.058) sources.push(i)
+    }
+    const nearby = rocks.filter(
+      ({ shape: { bounds: b } }) =>
+        b.min.x < pool.x + 2.43 &&
+        b.max.x > pool.x + 0.3 &&
+        (side > 0 ? b.max.z > falls.z + 0.5 : b.min.z < falls.z - 0.5),
+    )
+    return { side, line, sources, nearby, credit: 0, load: 0 }
+  })
 }
 
+// One element per visible bubble. A raft is an outcome of nearby caps
+// packing, separating and losing air, never an object with an angle,
+// a centre of rotation, a UV footprint or a path to follow.
 export function rockRafts(creek) {
-  const parcels = Array.from({ length: raftCapacity }, () => ({ area: 0, displayArea: 0, previous: {}, sample: {} }))
-  const visible = [], jet = {}, stats = { sites: 0, emitted: 0, split: 0, merged: 0, released: 0, retained: 0, live: 0 }
-  let rocks, sites, source, tick, random, inputCredit = 0
-
+  const particles = Array.from({ length: raftCapacity }, () => ({ life: 0, sample: {} }))
+  const visible = [],
+    heads = new Int16Array(128 * 256),
+    jet = {}
+  const stats = { sites: 0, emitted: 0, released: 0, retained: 0, live: 0, paired: 0, burst: 0 }
+  let banks, source, tick, random, cursor
   function reset() {
-    for (const p of parcels) { p.area = p.displayArea = 0; p.merging = null }
-    visible.length = 0
     tick = undefined
-    inputCredit = 0
-    for (const key in stats) if (key !== 'sites') stats[key] = 0
+    cursor = 0
+    visible.length = 0
+    for (const p of particles) p.life = 0
+    for (const k in stats) if (k !== 'sites') stats[k] = 0
+    for (const b of banks ?? []) b.credit = b.load = 0
   }
-
-  function position(x, z) {
-    const c = creekAt(x, z)
-    if (!c || c.level !== falls.y || c.depth <= .035 || !creek.inPool(x, z)) return NaN
-    const y = creek.level(x, z, falls.y)
-    return upperFloor(rocks, x, z) < y - .004 ? y : NaN
-  }
-
-  function put(site, t, initial, q) {
-    const p = parcels.find(p => p.area === 0 && !p.merging)
-    if (!p) return null
-    const seed = random(), theta = random() * 2 * PI, radius = .039 + .055 * random()
-    let x, z, y
-    if (q) {
-      x = q.x; z = q.z; y = position(x, z)
-    } else {
-      // Bubbles rise into the wake and are captured by the low-velocity
-      // boundary; births need a clear receiving surface, not a rock.
-      x = site.x - .005 - .075 * random()
-      z = site.z + .15 * sin(theta)
-      y = position(x, z)
-      if (!Number.isFinite(y)) {
-        x = site.x; z = site.z
-        y = position(x, z)
-      }
-    }
-    if (!Number.isFinite(y)) return null
-    p.x = x; p.y = y; p.z = z
-    p.radius = radius
-    p.aspect = 1.05 + .35 * random()
-    p.angle = theta
-    p.seed = seed
-    p.alpha = 0; p.air = .72 + .27 * random()
-    p.area = radius * radius
-    p.displayArea = q ? 0 : p.area
-    p.merging = null
-    p.birth = t - (initial ? .45 + 1.5 * random() : 0)
-    p.life = 3.8 + 5 * random()
-    p.hold = .65 + .32 * random()
-    p.orbit = .065 + .08 * random()
-    p.site = site; p.vx = p.vz = p.shear = 0
-    p.released = false
-    p.splitAfter = t + .6 + .55 * random()
-    remember(p)
-    stats.emitted++
-    return p
-  }
-
-  function start(t) {
-    random = rng(978724 + Math.floor(t / 360) * 43)
-    const flow = flowFraction(t)
-    const n = 1 + Math.floor(flow * 3)
-    for (let j = 0; j < n; j++)
-      for (const site of sites) put(site, t, true)
-  }
-
-  function remember(p) {
-    const a = p.previous
-    a.x = p.x; a.z = p.z; a.angle = p.angle; a.aspect = p.aspect; a.area = p.displayArea
-  }
-
-  function advance(t) {
-    for (const p of parcels) if (p.area || p.merging) remember(p)
-    const flow = flowFraction(t)
-    // Guide newly risen foam into both flanks of the actual plunge.
-    // The base input follows discharge; the impact field adds only a
-    // local pulse, not a second simulated source. Sparse under low flow.
-    inputCredit += dt * (.42 + 2.6 * flow) * min(1, sites.length / 2)
-    if (inputCredit >= 1) {
-      inputCredit -= 1
-      put(sites[Math.floor(random() * sites.length)], t, false)
-    }
-    for (const p of parcels) {
-      if (!p.area) continue
-      const age = t - p.birth, c = creekAt(p.x, p.z)
-      if (!c || age > p.life) { p.area = 0; continue }
-      const { site } = p
-      const lifted = creek.jetDrift(p.x, p.z, jet)
-      const jx = lifted ? jet.x : 0, jz = lifted ? jet.z : 0, spin = lifted ? jet.spin : 0
-      const strength = hypot(jx, jz), gain = 1 / sqrt(1 + 4 * strength * strength)
-      const u = c.vx * flow + jx * gain, v = c.vz * flow + jz * gain
-      let targetX = u, targetZ = v
-      const rx = p.x - site.x + .035 * sin(2.9 * t + p.seed * 6),
-        rz = p.z - site.z + .031 * cos(1.7 * t + p.seed * 3)
-      const r = hypot(rx, rz)
-      // A recirculating lee cell slows the current, but packs arriving
-      // at its margins slip away under the jet's fluctuating shear.
-      const strain = Math.abs(spin * gain) + .65 * strength +
-        flow * (.72 + .62 * smooth(.07, .20, r))
-      if (!p.released && (r > .4 || age > p.life * (.53 + .2 * p.seed) ||
-          strain * (.34 + .20 * p.seed) > p.hold)) {
-        stats.released++
-        p.released = true
-      }
-      const eddy = p.released ? 0 : (1 - smooth(.16, .38, r)) * p.hold
-      const omega = site.side * (.85 + .48 * flow + .25 * sin(t * 2 + p.seed * 6))
-      const spring = 3.6 * (p.orbit - r) / max(.06, r)
-      targetX = u * (1 - eddy) + eddy * (rx * spring - rz * omega)
-      targetZ = v * (1 - eddy) + eddy * (rz * spring + rx * omega)
-      // Gradual response limits displacements at a wild impact.
-      p.vx += .38 * (clamp(targetX, -.65, .65) - p.vx)
-      p.vz += .38 * (clamp(targetZ, -.65, .65) - p.vz)
-      let x = p.x + p.vx * dt, z = p.z + p.vz * dt
-      let y = position(x, z)
-      if (!Number.isFinite(y)) {
-        // Slip around a rock rather than crossing a submerged triangle
-        // or teleporting back to the spawn. Check both tangents.
-        x = p.x
-        y = position(x, z)
-        if (!Number.isFinite(y)) {
-          x += p.vx * dt
-          z = p.z
-          y = position(x, z)
-          p.vz *= -.22
-        } else p.vx *= -.22
-      }
-      if (Number.isFinite(y)) { p.x = x; p.z = z; p.y = y }
-      else {
-        // If the water level drops below a trapped centre, give up the
-        // packet there instead of flashing a dry mark.
-        y = position(p.x, p.z)
-        if (!Number.isFinite(y)) { p.area = 0; continue }
-        p.y = y
-        p.vx *= -.22; p.vz *= -.22
-      }
-      p.shear += .22 * (strain - p.shear)
-      p.air *= Math.exp(-dt * (.067 + .055 * flow + (p.released ? .18 : 0)))
-      p.area *= 1 - dt * (.035 + .04 * flow + (p.released ? .16 : 0))
-      if (p.area < minArea) { p.area = 0; continue }
-      const speed = hypot(p.vx, p.vz), targetAngle = speed > .02 ? atan2(p.vz, p.vx) : p.angle
-      // An ellipse is invariant under a half-turn, so interpolate its
-      // axis across the short arc. Preserve area as the mat neck extends.
-      p.angle += .15 * atan2(sin(2 * (targetAngle - p.angle)), cos(2 * (targetAngle - p.angle))) * .5
-      p.aspect += .19 * ((1.05 + .95 * smooth(.18, 1.5, p.shear) + .75 * smooth(.02, .4, speed)) - p.aspect)
-      if (p.area > .071 ** 2 && t > p.splitAfter && p.shear > .62 + .40 * p.seed) {
-        // A sheared neck becomes two rafts with complementary area.
-        // Put the child ahead of the parent, following the actual flow.
-        const theta = p.angle + (p.seed < .5 ? PI : 0)
-        const distance = 1.08 * sqrt(p.area)
-        const child = put(site, t, false, { x: p.x + distance * cos(theta), z: p.z + distance * sin(theta) })
-        if (child) {
-          child.area = p.area * (.29 + .22 * p.seed)
-          p.area -= child.area
-          child.vx = p.vx + .06 * cos(theta); child.vz = p.vz + .06 * sin(theta)
-          child.air = p.air; child.life = max(.8, p.life - age)
-          child.hold = p.hold; child.released = p.released
-          p.splitAfter = child.splitAfter = t + 1.2
-          stats.split++
-        }
-      }
-    }
-    // Same lee, relaxed local shear, gentle relative motion and actual
-    // overlap: neighboring bubble groups can connect again. No all-pairs
-    // water pressure work. The maximum here is only 1,128 cheap checks.
-    for (let i = 0; i < parcels.length; i++) {
-      const a = parcels[i]
-      if (!a.area || a.released || a.shear > 1.6 || t - a.birth < .45 || t < a.splitAfter) continue
-      for (let j = i + 1; j < parcels.length; j++) {
-        const b = parcels[j]
-        if (!b.area || b.released || t - b.birth < .45 || t < b.splitAfter || a.site !== b.site) continue
-        if (a.area + b.area > maxArea || hypot(a.vx - b.vx, a.vz - b.vz) > .12) continue
-        const dx = b.x - a.x, dz = b.z - a.z, reach = .83 * (sqrt(a.area) + sqrt(b.area))
-        if (dx * dx + dz * dz >= reach * reach) continue
-        const m = a.area + b.area, w = b.area / m
-        const x = a.x + w * dx, z = a.z + w * dz, y = position(x, z)
-        if (!Number.isFinite(y)) continue
-        a.x = x; a.y = y; a.z = z
-        a.air += w * (b.air - a.air)
-        a.area = m
-        a.splitAfter = t + .43
-        b.area = 0
-        b.merging = a
-        b.mergeSeed = a.seed
-        stats.merged++
-        break
-      }
-    }
-    // Keep both silhouettes through a breakup/reconnection. Their area
-    // transfers at the same rate, so no frame gains a second full raft.
-    for (const p of parcels) {
-      if (!(p.area || p.merging)) { p.displayArea = 0; continue }
-      p.displayArea += .2 * (p.area - p.displayArea)
-      if (p.merging) {
-        const a = p.merging
-        if (a.seed === p.mergeSeed && a.area) {
-          const x = p.x + .18 * (a.x - p.x), z = p.z + .18 * (a.z - p.z)
-          if (Number.isFinite(position(x, z))) { p.x = x; p.z = z }
-        }
-        if (p.displayArea < minArea * .08) {
-          p.displayArea = 0
-          p.merging = null
-        }
-      }
-    }
-  }
-
-  // Called once after scenery registration, before presenting the
-  // first view. A matching Walker.colliders reference reuses this survey.
   function prepare(colliders) {
-    if (source === colliders && sites) return
-    reset()
+    if (banks && source === colliders) return
     source = colliders
-    ;({ rocks, sites } = survey(source))
-    stats.sites = sites.length
+    banks = survey(colliders)
+    stats.sites = banks[0].sources.length + banks[1].sources.length
+    reset()
   }
-
+  // Integrate real entraining strikes separately on the two sides.
+  // This is an unresolved supply to the sheltered edges, not a claim
+  // that we tracked every underwater bubble from the point of impact.
+  function feed(t, initial) {
+    const hits = creek.cascade?.strikes ?? []
+    const end = Math.round(t * 60)
+    let left = 0,
+      right = 0
+    for (let i = hits.length - 1; i >= 0; i--) {
+      const e = hits[i]
+      if (e.i <= end - 6) break
+      if (e.i > end || e.stage !== 2 || e.obstacle) continue
+      const impulse = e.volume * max(0, (e.speed ?? -e.vy) - 0.35) * (0.45 + e.rough)
+      const share = smooth(-0.2, 0.2, e.z - falls.z)
+      left += impulse * (1 - share)
+      right += impulse * share
+    }
+    for (const bank of banks) {
+      if (!bank.sources.length) continue
+      const dose = min(1.2, (bank.side < 0 ? left : right) * 69)
+      bank.load += (initial ? 1 : 0.18) * (dose - bank.load)
+      bank.credit += bank.load * (initial ? 118 : 2.05)
+      // An irregular string arrives together, but every cap has its
+      // own drag, size and drainage time from the moment it surfaces.
+      while (bank.credit >= 6) {
+        const n = min(floor(bank.credit), 6 + floor(random() * 14))
+        bank.credit -= n
+        const j = bank.sources[floor(random() * bank.sources.length)]
+        for (let h = 0; h < n; h++) {
+          const i = j + Math.round((random() - random()) * 11)
+          const cell = bank.line[i]
+          if (!cell || cell.x > pool.x + 2.1 || abs(cell.x - bank.line[j].x) > 0.048) continue
+          const radius = 0.0022 + 0.007 * random() ** 2
+          const z = cell.z + (random() - 0.5) * dz
+          const x = cell.x - radius * (0.72 + random() ** 2 * 4.5)
+          if (!creek.inPool(x, z)) continue
+          let k = 0
+          while (particles[cursor].life && k++ < raftCapacity) cursor = (cursor + 1) % raftCapacity
+          if (particles[cursor].life) {
+            bank.credit = 0
+            break
+          }
+          const p = particles[cursor]
+          p.bank = bank
+          p.x = p.lastX = x
+          p.z = p.lastZ = z
+          p.radius = radius
+          p.seed = random()
+          p.life = 1.6 + 4.5 * random() - radius * 64
+          p.age = initial ? p.life * (0.08 + 0.72 * random()) : 0
+          p.vx = p.vz = p.contacts = p.pack = 0
+          p.held = true
+          stats.emitted++
+        }
+      }
+    }
+  }
+  function link() {
+    heads.fill(-1)
+    stats.paired = 0
+    for (let i = 0; i < raftCapacity; i++) {
+      const a = particles[i]
+      if (!a.life) continue
+      a.fx = a.fz = a.contacts = 0
+      const key =
+        clamp(floor((a.z - falls.z) / bucket) + 128, 1, 254) * 128 +
+        clamp(floor((a.x - pool.x) / bucket), 1, 126)
+      for (const offset of offsets) {
+        for (let j = heads[key + offset]; j >= 0; j = particles[j].next) {
+          const b = particles[j]
+          const dx = b.x - a.x,
+            dz = b.z - a.z,
+            d2 = dx * dx + dz * dz
+          const span = a.radius + b.radius
+          if (d2 >= (1.29 * span) ** 2 || d2 < 1e-14) continue
+          const d = sqrt(d2)
+          // Short range attraction in the meniscus; pressure at
+          // contact. Limit corrections instead of snapping caps together.
+          const force = clamp((d - 0.91 * span) * 6, -0.029, 0.009) / d
+          a.fx += dx * force
+          a.fz += dz * force
+          b.fx -= dx * force
+          b.fz -= dz * force
+          a.contacts++
+          b.contacts++
+          stats.paired++
+        }
+      }
+      a.next = heads[key]
+      heads[key] = i
+    }
+  }
+  function release(p) {
+    if (!p.held) return
+    p.held = false
+    stats.released++
+  }
+  function advance(t, initial = false) {
+    feed(t, initial)
+    link()
+    const flow = flowFraction(t)
+    for (const p of particles) {
+      if (!p.life) continue
+      p.lastX = p.x
+      p.lastZ = p.z
+      if (!initial) p.age += dt
+      if (p.age >= p.life) {
+        p.life = 0
+        stats.burst++
+        continue
+      }
+      const { x, z, bank, radius } = p
+      const cell = bank.line[Math.round((abs(z - falls.z) - first) / dz)]
+      const y = creek.level(x, z, falls.y)
+      const slope = cell?.tangent ?? 0
+      const wall = cell
+        ? cell.x + cell.slope * clamp(y - falls.y, -stepY, stepY) + slope * (z - cell.z)
+        : Infinity
+      const gap = wall - x
+      if (gap < -0.012 || !creek.inPool(x, z)) {
+        p.life = 0
+        continue
+      }
+      const near = 1 - smooth(radius, 0.045, gap)
+      const pinned = p.held && near > 0
+      const wave = (creek.level(x - 0.028, z, y) - y) / 0.028
+      const cross = (creek.level(x, z - 0.018, y) - creek.level(x, z + 0.018, y)) / 0.036
+      const impact = creek.jetDrift(x, z, jet)
+      const drift = flow * (cell?.vx ?? -0.1)
+      const u = drift + 0.62 * wave + (impact ? jet.x : 0)
+      const v = flow * (cell?.vz ?? -0.01) + 0.62 * cross + (impact ? jet.z : 0)
+      const pull = (slope * v - u) / sqrt(1 + slope * slope)
+      if (!pinned || pull > 0.11 + 0.13 * p.seed || p.age / p.life > 0.54 + 0.43 * p.seed) release(p)
+      const stick = p.held ? near : 0
+      const slide = (u * slope + v) / (1 + slope * slope)
+      const grip = clamp((gap - 0.78 * radius) * 5, -0.07, 0.06)
+      // Drag along the true tangent. No rotational or clock force.
+      const vx = (1 - stick) * u + stick * (grip + 0.16 * slide * slope)
+      const vz = (1 - stick) * v + stick * (0.16 * slide)
+      p.vx += 0.5 * (clamp(vx + p.fx, -0.32, 0.32) - p.vx)
+      p.vz += 0.5 * (clamp(vz + p.fz, -0.32, 0.32) - p.vz)
+      p.x = min(wall - 0.49 * radius, x + p.vx * dt)
+      p.z = z + p.vz * dt
+      p.pack += (initial ? 1 : 0.32) * (min(1, p.contacts * 0.24) - p.pack)
+    }
+  }
+  // The impact may lift a cap above a sloping triangle or carry it
+  // underneath an overhang. Only publish the part exposed to the sky.
+  function covered(bank, x, y, z) {
+    for (const { shape } of bank.nearby) {
+      const b = shape.bounds
+      if (x >= b.min.x && x <= b.max.x && z >= b.min.z && z <= b.max.z && shape.height(x, z) >= y)
+        return true
+    }
+    return false
+  }
   function step(t, player) {
-    const distance = player ? hypot(player.x - pool.x, player.z - pool.z) : Infinity
-    if (distance > far) {
+    const distance = player ? Math.hypot(player.x - pool.x, player.z - pool.z) : Infinity
+    if (distance >= 11) {
       if (tick !== undefined) reset()
       return visible
     }
     prepare(player.colliders)
-    if (!sites.length) return visible
-    const i = Math.floor(t * rate + 1e-6)
-    // A seek or wide hitch resets only this cosmetic surface population,
-    // never the waterfall or creek. Up to four ticks of work per frame.
+    const i = floor(t * rate + 1e-6)
     if (tick === undefined || i < tick || i - tick > 4) {
       reset()
+      random = rng(978724 + Math.floor(t / 360) * 43)
       tick = i
-      start(tick / rate)
+      advance(i / rate, true)
     } else while (tick < i) advance(++tick / rate)
-    visible.length = 0
-    stats.retained = 0; stats.live = 0
-    for (const p of parcels) {
-      if (!(p.area || p.merging)) continue
-      if (p.area) stats.live++
-      const a = p.previous, b = p.sample
-      const f = clamp(t * rate - tick, 0, 1)
-      b.x = a.x + f * (p.x - a.x)
-      b.z = a.z + f * (p.z - a.z)
-      b.y = position(b.x, b.z)
-      if (!Number.isFinite(b.y)) continue
-      b.area = max(0, a.area + f * (p.displayArea - a.area))
-      b.radius = sqrt(b.area)
-      if (b.radius < .009) continue
-      b.aspect = a.aspect + f * (p.aspect - a.aspect)
-      b.angle = a.angle + f * (p.angle - a.angle)
-      b.seed = p.seed; b.air = p.air; b.site = p.site; b.released = p.released
-      const age = max(0, t - p.birth)
-      b.alpha = smooth(0, .36, age) * (1 - smooth(.7 * p.life, p.life, age)) *
-        (1 - smooth(near, far, distance))
-      if (b.alpha <= .002) continue
-      // Count actual forward overlap of the ellipse with rock only in
-      // integrated tests; the renderer uses depth to clip it.
-      if (!p.released && hypot(b.x - p.site.x, b.z - p.site.z) < .14) stats.retained++
-      visible.push(b)
+    const f = clamp(t * rate - tick, 0, 1),
+      fade = 1 - smooth(7, 11, distance)
+    visible.length = stats.live = stats.retained = 0
+    for (const p of particles) {
+      if (!p.life) continue
+      stats.live++
+      const a = p.sample
+      a.x = p.lastX + f * (p.x - p.lastX)
+      a.z = p.lastZ + f * (p.z - p.lastZ)
+      a.y = creek.level(a.x, a.z, falls.y)
+      if (covered(p.bank, a.x, a.y, a.z)) continue
+      a.radius = p.radius
+      a.seed = p.seed
+      a.pack = p.pack
+      a.alpha = fade * smooth(0, 0.13, p.age) * (1 - smooth(p.life - 0.11, p.life, p.age))
+      if (a.alpha <= 0.002) continue
+      a.released = !p.held
+      if (p.held) stats.retained++
+      visible.push(a)
     }
     return visible
   }
-  // Impulses from a foot or stone open a local gap in the patch.
-  // Keep the velocity bounded even for two impacts in one tick. The
-  // normal drift integrator damps it; no extra bubbles are created.
   function splash(x, z, power) {
     if (tick === undefined || !(power > 0) || !creek.inPool(x, z)) return
-    for (const p of parcels) {
-      if (!p.area) continue
-      const dx = p.x - x, dz = p.z - z, d = hypot(dx, dz)
-      if (d >= .4) continue
-      const impulse = min(1, power) * (1 - smooth(.03, .4, d))
-      const gain = .48 * impulse / max(.012, d)
-      p.vx = clamp(p.vx + dx * gain, -.65, .65)
-      p.vz = clamp(p.vz + dz * gain, -.65, .65)
-      p.shear = max(p.shear, 1.8 * impulse)
-      if (!p.released && impulse > p.hold * .85) {
-        p.released = true
-        stats.released++
-      }
+    for (const p of particles) {
+      if (!p.life) continue
+      const dx = p.x - x,
+        dz = p.z - z,
+        d = sqrt(dx * dx + dz * dz)
+      if (d >= 0.4) continue
+      const impulse = min(1, power) * (1 - smooth(0.03, 0.4, d))
+      if (impulse > 0.26 + 0.34 * p.seed) release(p)
+      const gain = (0.54 * impulse) / max(0.004, d)
+      p.vx = clamp(p.vx + dx * gain, -0.58, 0.58)
+      p.vz = clamp(p.vz + dz * gain, -0.58, 0.58)
     }
   }
-  return { prepare, step, splash, reset, stats }
+  return { prepare, step, reset, splash, stats }
 }

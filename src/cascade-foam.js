@@ -42,6 +42,16 @@ void main(){
  point=parcel.xyz+radius*(tangent+up*(position.y*height));
  gradient=tangent*height+up*position.y;
  #else
+ // Keep the parent's metadata for timing/contact inspection, but never
+ // render a moving textured card on the pool. Individual cap geometry
+ // is the complete visible free-surface foam; ledge runoff still has
+ // an adhering thin film with no second copy below the pool cap.
+ if(shape.w<0.){
+   gl_Position=vec4(2.,2.,2.,1.);
+   point=parcel.xyz; gradient=vec3(0.,1.,0.); shelter=vec3(0.);
+   capPixel=vec2(0.); filmCoord=patchCoord=vec2(0.); wet=0.;
+   return;
+ }
  // Two tangent vectors carry a shallow, bowed patch over the surface.
  // Its tail trails upstream. The centreline bends with the strand.
  vec3 along=shape.xyz,across=span.xyz;
@@ -56,7 +66,7 @@ void main(){
  gradient=outward+.31*v*normalize(across)+.08*u*normalize(along);
  patchCoord=position.xy;
  filmCoord=vec2(u*length(along),v*radius)+abs(shape.w)*vec2(.62,1.17);
- wet=shape.w<0.?-span.w:span.w;
+ wet=span.w;
  #endif
  shelter=waterShelter(parcel.xyz);
  gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
@@ -134,9 +144,8 @@ void main(){
  vec4 cells=texture2D(grit,filmCoord*vec2(1.63,3.28));
  vec2 edge=abs(patchCoord);
  float taper=(1.-smoothstep(.34,1.,edge.x))*(1.-smoothstep(.21,1.,edge.y));
- bool pool=wet<0.;
- float lace=smoothstep(.49,.82,cells.a+.22*cells.g+.19*abs(wet));
- float layer=abs(wet)*taper*(pool?.16+.45*cells.r+.23*lace:.14+.86*lace);
+ float lace=smoothstep(.49,.82,cells.a+.22*cells.g+.19*wet);
+ float layer=wet*taper*(.14+.86*lace);
  visible=visible && layer>.024 && gl_FragCoord.z<=texelFetch(depth,ivec2(gl_FragCoord.xy),0).r;
  float lit=visible?visibility(point,n,access):0.;
  // The coarse domes sit on a finer film. Give the small pockets a
@@ -397,9 +406,77 @@ export function cascadeFoam(world, waterScene, params, creek) {
     if (p.stage < 2) shelf(p, 0)
   }
 
+  // Births have independent positions and lifetimes. The old seven
+  // caps lay on a ring and all rotated with a parent texture, so a
+  // stalled patch looked like a patterned wheel pinned to the rock.
+  // Local air pockets instead follow the surface parcel plus transient
+  // relative current, packing and drainage. Offsets are in parent
+  // radii, so they follow the returning column's actual smaller volume.
+  function seedCaps(p) {
+    const random = rng(p.seed * 4294967296)
+    p.caps = []
+    for (let i = 0; i < capsPerPatch; i++) {
+      const size = random(), timing = random(), spacing = random()
+      const angle = 2 * Math.PI * random()
+      const start = i ? .19 * timing * timing : 0
+      const end = start + (.24 + .86 * random()) * (p.fine ? .44 : 1)
+      const scale = i ? .14 + .23 * size : .36 + .23 * size
+      const offset = i ? .20 + .72 * Math.sqrt(spacing) : .38 * spacing
+      const x = offset * cos(angle), z = offset * sin(angle)
+      p.caps.push({ size, timing, start, end, scale, x, z, vx: .35*x, vz: .35*z })
+    }
+  }
+
+  function moveCaps(p, turn) {
+    const age = p.age - p.emerged
+    if (p.depth > 0) return
+    const speed = hypot(p.vx, p.vz)
+    const ux = speed > .01 ? p.vx / speed : 0, uz = speed > .01 ? p.vz / speed : 0
+    const strain = min(1.4, speed + .35 * p.pressure)
+    // Local shear distorts the pockets; it never rotates an entire
+    // rigid texture. Unlike a static UV transform, neighbouring caps
+    // also push apart and drift at slightly different speeds.
+    const shear = max(-1.5, min(1.5, .4 * turn + .12 * p.spin))
+    for (const c of p.caps) {
+      if (age < c.start || age >= c.end) continue
+      const along = c.x * ux + c.z * uz
+      const lateral = -c.x * uz + c.z * ux
+      const scatter = (.21+.35*c.timing)*min(1, age*6)
+      c.vx = .91 * c.vx + dt * (strain * (.8*along*ux + .32*lateral*uz) + shear*lateral*ux + scatter*c.x)
+      c.vz = .91 * c.vz + dt * (strain * (.8*along*uz - .32*lateral*ux) + shear*lateral*uz + scatter*c.z)
+    }
+    // Small overlapping pockets press one another apart along their
+    // shared meniscus. A bounded local solve, with no global neighbour
+    // graph or additional draw, keeps the little groups deformable.
+    for (let i = 0; i < p.caps.length; i++) {
+      const a=p.caps[i]
+      if (age < a.start || age >= a.end) continue
+      for (let j = i+1; j < p.caps.length; j++) {
+        const b=p.caps[j]
+        if (age < b.start || age >= b.end) continue
+        const x=b.x-a.x, z=b.z-a.z, d2=x*x+z*z
+        const reach=.82*(a.scale+b.scale)
+        if (d2>=reach*reach || d2<1e-8) continue
+        const d=Math.sqrt(d2), push=min(.18,(reach-d)*.6)/d
+        a.vx-=x*push; a.vz-=z*push
+        b.vx+=x*push; b.vz+=z*push
+      }
+    }
+    for (const c of p.caps) {
+      if (age < c.start || age >= c.end) continue
+      c.x+=dt*c.vx; c.z+=dt*c.vz
+      const d2=c.x*c.x+c.z*c.z
+      if (d2>1.15**2) {
+        const bound=1.15/Math.sqrt(d2)
+        c.x*=bound; c.z*=bound; c.vx*=.3; c.vz*=.3
+      }
+    }
+  }
+
   function enterPool(p) {
     const current = creekAt(p.x, p.z)
     p.stage = 2
+    seedCaps(p)
     // Runoff can reach the pool long after the initial shelf impact.
     p.emerged = p.age
     p.currentX = current.vx
@@ -510,6 +587,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
         p.depth = 0
         p.r *= .68
         p.emerged = p.age
+        seedCaps(p)
         stats.returns++
       }
       return
@@ -587,6 +665,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
         plunge(p)
         p.spin *= .95
         p.a += (p.spin + turn) * dt
+        moveCaps(p, turn)
         // Pockets swept back towards the foot of the fall slide along
         // the submerged rock instead of disappearing through the wall.
         const reach = (p.attached ? .7 : .45) * p.r
@@ -624,27 +703,16 @@ export function cascadeFoam(world, waterScene, params, creek) {
       }
     }
     if (n !== near.length) near.length = n
-    const random = rng(p.seed * 4294967296)
-    // Sample the completed solve only at publication. A display frame
-    // can consume several ticks of impacts, each with a different jet.
     const boil = creek.boil?.(p.x, p.z) ?? 0
     const squeeze = 1 / (1 + .8 * p.pressure)
-    let angle = p.a
-    for (let i = 0; i < capsPerPatch; i++) {
-      const size = random(), timing = random(), spacing = random()
-      angle += .58 + .96 * random()
-      const start = i ? .19 * timing * timing : 0
-      const end = start + (.24 + .86 * random()) * (p.fine ? .44 : 1)
+    for (const cap of p.caps) {
+      const {size,timing,start,end,scale}=cap
       const rise = min(1, (age - start) * (13 + 16 * size), (end - age) * 26)
       if (rise <= 0) continue
-      const scale = i ? .14 + .23 * size : .36 + .23 * size
       const radius = min(.019, r * scale * (1 + .72 * boil)) * (.52 + .48 * rise)
       if (radius < .0014) continue
-      // Rotation from near misses pulls the smaller caps around the
-      // larger one. Resample height at each foot across steep ripples.
-      const offset = r * (i ? .51 + .54 * spacing + .22 * (1 - retained) : .15 * spacing)
-      let z = p.z + offset * sin(angle)
-      let x = p.x + offset * cos(angle), y = creek.level(x, z, falls.y)
+      let z = p.z + r * cap.z
+      let x = p.x + r * cap.x, y = creek.level(x, z, falls.y)
       if (n && covered(x, y, z)) {
         // Follow the same wet perimeter as the parent film. A small
         // setback keeps the cap clear after resampling the ripple.
@@ -661,16 +729,22 @@ export function cascadeFoam(world, waterScene, params, creek) {
           y = creek.level(x, z, falls.y)
         }
       }
-      // A patch can be clear of the wall while one of its orbiting
+      // A patch can be clear of the wall while one of its drifting
       // pockets enters a projecting toe. Seat that cap on the wet edge,
       // never the dry lip, and don't drag it across a deep fracture.
-      if (x + .45 * radius > poolWallBound(z)) {
+      if (x + radius + .0027 > poolWallBound(z)) {
         const limit = max(x, p.x) - 1.3 * r
         // A steep ripple can change the local wall at the new height.
         let pass = 0
         for (; pass < 3; pass++) {
           const edge = ledgeWall(1, y, z, support) - .45 * radius
-          if (!support.block || x <= edge) break
+          if (!support.block) break
+          if (x <= edge) {
+            // A meniscus already close to the rock can bridge the
+            // capillary-scale gap and pin temporarily, not jump to
+            // the opposite side of a large fracture.
+            if ((!p.attached && p.vx+r*cap.vx<=0) || edge-x > radius+.0027 || pass) break
+          }
           x = edge
           if (x < limit) break
           y = creek.level(x, z, falls.y)
@@ -749,7 +823,8 @@ export function cascadeFoam(world, waterScene, params, creek) {
     const width = r * (.53 + .2 * seed + min(.18, .16 * p.pressure)) * (.64 + .36 * retained)
     along.setLength(r * (1.37 + .9 * stretch))
     across.crossVectors(normal, along).setLength(width)
-    // The seed's sign selects the softer film under explicit domes.
+    // Negative seed retains parent metadata for the inspector; the
+    // vertex stage clips the pool film before rasterizing it.
     const inPool = stage === 2
     foam.add(x, y, z, r, along.x, along.y, along.z, inPool ? -max(.000001, seed) : seed, across, wet)
     if (inPool) surfaceBubbles(p, r, age, retained, obstacles)
