@@ -1,4 +1,5 @@
 import { beadLife, rate, rows, strands, trajectory } from './cascade.js'
+import { flowFraction } from './rain-cycle.js'
 import { sheetFroth } from './cascade-froth.js'
 
 export const maxBeads = 64, maxLoose = 265
@@ -142,13 +143,17 @@ export function packCascade(t, flow, spray, buffer) {
   }
   // IDs can reference entire scene objects, including collider functions.
   const obstacles = flow.obstacles.map(({ id, ...body }) => body)
-  return { t, spray, tick: flow.tick, buffer, samples, channels: channels.length, events, crowns, obstacles }
+  // A mesh worker has no page weather schedule. Send the same inlet
+  // strength as the synchronous reconstruction at this solver tick.
+  const inlet = flowFraction(flow.tick / rate)
+  return { t, spray, tick: flow.tick, inlet, buffer, samples, channels: channels.length, events, crowns, obstacles }
 }
 
 export function unpackCascade(packet, previous) {
   const flow = previous ?? { film: { channels: [] }, events: [], crowns: [] }
   const a = new Float64Array(packet.buffer)
   flow.tick = packet.tick
+  flow.inlet = packet.inlet
   flow.obstacles = packet.obstacles
   flow.samples = a.subarray(0, packet.samples)
   let i = packet.samples

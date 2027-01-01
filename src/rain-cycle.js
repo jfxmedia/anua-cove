@@ -1,64 +1,79 @@
-// An accelerated storm hydrograph, in simulation seconds. The visit starts
-// in the draining phase of an earlier downpour. Independent of render rate,
-// sky slider, player position and whether the pool solver was asleep.
-const cycle = 360
-const phase = t => t - cycle * Math.floor(t / cycle)
-function ramp(a, b, t) {
-  const x = Math.min(1, Math.max(0, (t - a) / (b - a)))
-  return x * x * (3 - 2 * x)
-}
+import { hourMs, wrapHour } from './day.js'
+import { clamp, smooth, rng } from './coast.js'
 
-export function showerAt(t) {
-  const u = phase(t)
-  if (u <= 270 || u >= 336) return 0
-  // A fine leading fringe, a short convective core and a thinning tail.
-  const rise = .16 * ramp(270, 282, u) + .84 * ramp(280, 298, u)
-  const burst = rise * (1 - ramp(306, 336, u))
-  const lull = ramp(303, 311, u) * (1 - ramp(311, 320, u))
-  return burst * (1 - .42 * lull)
-}
+// The slowly arriving marine air mass also feeds the forest's humidity
+// and cloud cover. Dry air may pass at a favourable hour without rain.
+export const cloudBand = t => clamp(.48 + .31 * Math.sin(.0093 * t + .38) + .21 * Math.sin(.0227 * t - .8))
+export const vapourBand = t => clamp(.55 + .30 * Math.sin(.0061 * t + .84) + .15 * Math.sin(.016 * t - .39))
 
-export function runoffAt(t) {
-  const u = phase(t)
-  // Catchment storage delays and smooths the rain pulse. The source
-  // remains full across the loop boundary, then recedes more slowly.
-  return u < 200 ? 1 - ramp(45, 120, u) : ramp(300, 345, u)
-}
-
-export function flowFraction(t) {
-  return .16 + .84 * runoffAt(t)
-}
-
-// Optical cover leads the first drops and closes over the short lull.
-// Keep this separate from a humid but bright day with scattered clouds.
-export function stormCloud(t) {
-  const u = phase(t)
-  return ramp(253, 294, u) * (1 - ramp(317, 357, u))
-}
-
-// Integrate intercepted water on the same accelerated clock as the creek.
-// Both reservoirs dry completely before the next pulse. Starting at the
-// dry point gives an exact periodic replay even when seeking across t=0.
-// The soil index drives storage in local depressions, not a uniform depth.
-function reservoir(capacity, loss) {
-  const samples = new Float32Array(cycle * 4 + 1)
+// Integrate the actual pulse at quarter-second intervals, once per
+// passing shower. The two reservoirs dry at different rates. Sampling
+// the same history for a late creek visit never depends on frame rate.
+function reservoir(rain, capacity, loss) {
+  const samples = new Float32Array(360 * 4 + 1)
   for (let i = 1; i < samples.length; i++) {
-    const supply = showerAt(180 + (i - .5) / 4) / capacity
+    const supply = rain(180 + (i - .5) / 4) / capacity
     const previous = samples[i - 1]
-    const drain = loss * (.15 + .85 * ramp(0, .14, previous))
-    samples[i] = Math.min(1, Math.max(0, previous + .25 * (supply - drain)))
+    const drain = loss * (.15 + .85 * smooth(0, .14, previous))
+    samples[i] = clamp(previous + .25 * (supply - drain))
   }
   return t => {
-    const index = phase(t - 180) * 4
+    if (t <= 180 || t >= 540) return 0
+    const index = (t - 180) * 4
     const i = Math.floor(index)
     return samples[i] + (samples[i + 1] - samples[i]) * (index - i)
   }
 }
-export const leafLoad = reservoir(5.5, .031)
-export const groundLoad = reservoir(14, .0085)
 
-// Entry links select one instant in the live cycle. No separate storm
-// timer or persistent weather override when returning to the island.
+function front(offset, duration, intensity) {
+  // Keep the same reference landmarks for direct study links. Natural
+  // fronts advance at different speeds, but water still drains in real
+  // simulation seconds after the cloud has passed.
+  const phase = t => 253 + (t - 253) / duration
+  function rain(t) {
+    const u = phase(t)
+    if (u <= 270 || u >= 336) return 0
+    const rise = .16 * smooth(270, 282, u) + .84 * smooth(280, 298, u)
+    const burst = rise * (1 - smooth(306, 336, u))
+    const lull = smooth(303, 311, u) * (1 - smooth(311, 320, u))
+    return intensity * burst * (1 - .42 * lull)
+  }
+  function cloud(t) {
+    const u = phase(t)
+    return Math.sqrt(intensity) * smooth(253, 294, u) * (1 - smooth(317, 357, u))
+  }
+  function runoff(t) {
+    const lag = t - (253 + 47 * duration)
+    return intensity * duration * smooth(0, 45, lag) * (1 - smooth(105, 180, lag))
+  }
+  return { offset, rain, cloud, runoff, leaf: reservoir(rain, 5.5, .031), ground: reservoir(rain, 14, .0085) }
+}
+
+// Offline solvers, matched benchmarks and explicit verification retain
+// the reference hydrograph on their seekable six-minute clock.
+const reference = front(0, 1, 1)
+let active = reference, draining = false
+export function replayWeather() {
+  active = reference
+  draining = false
+}
+function local(t) {
+  return active === reference ? t - 360 * Math.floor((t - 180) / 360) : t - active.offset
+}
+export const showerAt = t => active ? active.rain(local(t)) : 0
+export const stormCloud = t => active ? active.cloud(local(t)) : 0
+export function runoffAt(t) {
+  const fresh = active ? active.runoff(local(t)) : 0
+  // The headwaters already hold water when a normal visit opens. Keep
+  // the original recession under a clear sky. If an early shower arrives,
+  // fill only the spare capacity as the old supply recedes.
+  return draining && t < 120 ? fresh + (1 - fresh) * reference.runoff(t + 360) : fresh
+}
+export const leafLoad = t => active ? active.leaf(local(t)) : 0
+export const groundLoad = t => active ? active.ground(local(t)) : 0
+export const flowFraction = t => .16 + .84 * runoffAt(t)
+
+// Entry links select one instant in a passing storm. No saved override.
 export function rainStart(name, fallback) {
   switch (name) {
     case 'drizzle': return 275
@@ -67,5 +82,54 @@ export function rainStart(name, fallback) {
     case 'downpour': return 300
     case 'after': return 340
     default: return fallback
+  }
+}
+
+function passingCloud(seed, index) {
+  const random = rng(Math.imul(index + 1, 0x9e3779b1) ^ Math.imul(seed, 0x85ebca6b))
+  const at = index * 480 + 18 + 102 * random()
+  return { at, random }
+}
+
+function develop({ at, random }, hour) {
+  const dawn = smooth(4.5, 5.8, hour) * (1 - smooth(7, 8.2, hour))
+  const dusk = smooth(16, 17.1, hour) * (1 - smooth(18.8, 20, hour))
+  const supply = .65 * vapourBand(at) + .35 * cloudBand(at)
+  // Favor sunshine. Many windows pass with no shower, even by the sea.
+  if (random() >= (dawn + dusk) * (.07 + .29 * supply)) return null
+  const duration = .31 + .37 * random()
+  const intensity = clamp(.16 + .66 * random() + .24 * (supply - .35))
+  return front(at - 253, duration, intensity)
+}
+
+// One visit owns the weather shared by the walker, water, sound and
+// rendering. Decide only when a new cloud arrives. Moving the sky slider
+// cannot restart a passing shower, or dry a puddle in a single frame.
+export function visitWeather(seed, start, rain) {
+  const preset = rainStart(rain, null) !== null || ['shower', 'rainforest', 'rainpool', 'leafdrip'].includes(start)
+  let opening = preset ? { ...reference } : null
+  let slot, cloud, current, last
+  return (t, hour, reset = false) => {
+    // A game reset (including a new benchmark) leaves the launch pose.
+    // Retire its requested weather too, even if both times share a slot.
+    if (reset) {
+      opening = start = slot = null
+    }
+    const next = Math.floor(t / 480)
+    if (slot !== next || t < last) {
+      slot = next
+      cloud = passingCloud(seed, slot)
+      current = slot === 0 ? opening : null
+      if (current || (slot === 0 && start === 'ribbons')) cloud = null
+    }
+    if (cloud && t >= cloud.at) {
+      // A frame or seek can cross the arrival. Evaluate the solar hour
+      // at the crossing, independently of the renderer's tick cadence.
+      current = develop(cloud, wrapHour(hour - (t - cloud.at) * 1000 / hourMs))
+      cloud = null
+    }
+    last = t
+    draining = !opening
+    active = current
   }
 }

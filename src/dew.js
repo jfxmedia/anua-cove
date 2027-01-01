@@ -1,4 +1,5 @@
 import { flutter } from './leaf-wind.js'
+import { leafFlow } from './leaf-flow.js'
 import { tipRain } from './leaf-rain.js'
 import { crownClosure } from './crown-cover.js'
 import * as T from 'three'
@@ -19,7 +20,8 @@ function attachment(tip, brush, t, out, bend) {
   out.z += 0.27 * pulse
   return out
 }
-export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
+export function leafDew(world, u, size, brush, tips, deposit = () => {}, leaves = []) {
+  const flow = leaves.length ? leafFlow(leaves, brush, u.ridgeCover.value, deposit) : null
   const random = rng(9179)
   const drops = tips.map((tip) => ({
     tip,
@@ -35,7 +37,7 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
   }))
   const geo = new T.BufferGeometry()
   // Attached bead, falling bead and tail (or landing pair), two splash beads.
-  const xyz = new Float32Array(drops.length * 3 * 5),
+  const xyz = new Float32Array(3 * (drops.length * 5 + (flow?.capacity ?? 0))),
     attrs = new Float32Array(xyz.length)
   for (const [key, array] of [
     ['position', xyz],
@@ -101,6 +103,7 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
   }
   function reset() {
     previous = -1
+    flow?.reset()
     geo.setDrawRange(0, 0)
     for (const d of drops) {
       d.phase = d.seed
@@ -112,7 +115,7 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
     Object.assign(stats, { released: 0, shaken: 0, falling: 0, landed: 0 })
   }
   reset()
-  function step(t, hour) {
+  function step(t, hour, player) {
     if (t < previous) reset()
     if (t === previous) return
     const initial = previous < 0
@@ -121,7 +124,10 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
     const weather = u.forestWeather?.value
     const rain = u.rainState?.value
     const breeze = u.seaWind?.value
-    const raining = rain && rain.x + rain.y > 0
+    // Physical laminae receive their only rain from swept drops. Keep
+    // the point-tip approximation for isolated tips without a surface.
+    const raining = !flow && rain && rain.x + rain.y > 0
+    flow?.step(t, rain, breeze, player)
     if (!raining) hit.flow = hit.strike = hit.load = hit.bend = 0
     const supply = weather?.x ?? (
       hour >= 18
@@ -136,14 +142,17 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
       // bead over time, without resizing drops already in flight.
       const wind = weather ? weather.z * (1 - 0.8 * d.shelter) : 0
       const dew = weather ? clamp(supply * (0.78 + 0.22 * d.shelter) * (1 - 0.23 * wind)) : supply
-      const wet = Math.max(dew, hit.load, .65 * hit.flow)
+      const wet = flow ? dew * (1 - smooth(.005, .12, rain.x + rain.y)) :
+        Math.max(dew, hit.load, .65 * hit.flow)
       if (initial || !weather) d.wet = wet
       else d.wet += (wet - d.wet) * soak
       if (initial && weather) d.phase *= wet
       const loss = weather ? (0.13 + 0.21 * wind) * (1 - wet) : 0
       d.phase = Math.max(0, d.phase + (dt * (wet - loss + 6 * hit.flow + 1.5 * hit.load)) / d.wait)
       const radius = d.radius * Math.sqrt(d.wet)
-      const a = attachment(d.tip, brush, t, d.anchor, hit.bend)
+      const a = flow && (rain.x || rain.y || brush.leafRain.live(d.tip.id))
+        ? flow.anchor(d.tip.id, t, rain, d.anchor)
+        : attachment(d.tip, brush, t, d.anchor, hit.bend)
       // Tie the last few centimetres of the incoming drop to this blade's
       // strike. The two small ejecta follow short ballistic paths.
       if (hit.strike > .08 && hit.age > -.042 && hit.age < .11) {
@@ -174,6 +183,7 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
           .multiplyScalar(dt > 0 && dt < 0.17 ? 0.58 / dt : 0)
           .clampLength(0, 1.63)
         d.velocity.y -= 0.15
+        if (flow?.shed(d.tip.id, d.fall, d.velocity, d.fallRadius)) d.age = -1
         stats.released++
         if (shake) stats.shaken++
       }
@@ -218,9 +228,10 @@ export function leafDew(world, u, size, brush, tips, deposit = () => {}) {
         d.burst = k > 0.085 ? -1 : k + dt
       }
     }
+    flow?.draw(t, emit, rain)
     geo.setDrawRange(0, count)
     changedItems(geo.attributes.position, count)
     changedItems(geo.attributes.bead, count)
   }
-  return { points, stats, step, reset }
+  return { points, stats, step, reset, flow: flow?.stats }
 }

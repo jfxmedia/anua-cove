@@ -2,6 +2,7 @@ import { trunk } from './collisions.js'
 import * as T from 'three'
 import { land, rng, smooth } from './coast.js'
 import { geometry } from './geometry.js'
+import { bindLeaves } from './leaf-surface.js'
 import { bankSite } from './creek-site.js'
 import { mats } from './island.js'
 
@@ -15,6 +16,7 @@ const forms = [
   [0.31, 2.02, 0.28, [0.74, 0.79, 0.87], [0.96, 0.54, 0.41]],
 ]
 export function bananas(env) {
+  const blades = []
   const rand = rng(103957)
   const colony = rng(70149)
   const p = [],
@@ -183,6 +185,11 @@ export function bananas(env) {
       const cols = rolled || age < 0.79 || spent ? 4 : 6
       const flip = rand() < 0.5 ? 1 : -1
       const crop = 0.08 * rand()
+      // A strip joins the last bank of one row to the first bank of
+      // the next. Retain its actual vertex offsets across torn margins.
+      const begin = wind.length
+      const rows = !spent && !rolled && id ? new Uint8Array(steps) : null
+      if (rows) blades.push({ id, type: 4, begin, steps, spans: cols, rows, flip })
       let d = 0,
         rise = 0
       for (let i = 0; i <= steps; i++) {
@@ -206,6 +213,7 @@ export function bananas(env) {
         const split =
           age > 0.35 && !rolled && t > 0.32 && t < 0.94 && rand() < (spent ? 0.59 : 0.035 + 0.32 * f * f)
         const rim = sin(i * 3 + az) > 0 ? 1 : -1
+        if (rows && i < steps) rows[i] = (wind.length - begin) / (cols + 1) + Number(split)
         for (let bank = 0; bank <= (split ? 1 : 0); bank++) {
           for (let k = 0; k <= cols; k++) {
             const b = (2 * k) / cols - 1
@@ -278,6 +286,7 @@ export function bananas(env) {
   const g = geometry(p, index, uv, shades)
   g.setAttribute('breeze', new T.Float32BufferAttribute(wind, 1))
   g.setAttribute('hinge', new T.Float32BufferAttribute(hinges, 4))
+  bindLeaves(env, g, blades)
   env.add(g, env.material('musa', ['DOUBLE', 'FOLIAGE', 'LOCAL_COLOR', 'FLEX', 'MUSA'])).name =
     'Banana mats'
 }

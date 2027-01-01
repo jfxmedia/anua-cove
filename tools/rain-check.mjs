@@ -34,7 +34,18 @@ export async function checkRain(page) {
     const still = await draw(300 + 1/30, 12, -.4, 14.5, -.68, .16)
     const shore = await draw(300, 17.8, -11.83, -1.56, -1.093, -.745)
     const after = await draw(340, 17.8, 17.02, 1.25, 0, -.86)
-    return { dawn, noon, fine, middle, core, turn, still, shore, after }
+    // Turn toward the taro above the ginger. Step the actual water and
+    // brush clocks between draws, including a held pose and a seek away.
+    const bank = [-1.909, 19.2, 1.963, -.526]
+    await draw(298, 17.5, ...bank)
+    for (let k = 1; k <= 6; k++) await draw(298 + k * .25, 17.5, ...bank)
+    const drops = { ...view.dew.flow }
+    const moving = u.rainSlots.value.w > 0 && view.brush.leafRain.active.size > 0
+    await draw(299.5, 17.5, ...bank)
+    const paused = { ...view.dew.flow }
+    await draw(150, 12, ...forest)
+    const clear = view.dew.flow.held === 0 && u.rainSlots.value.w === 0
+    return { dawn, noon, fine, middle, core, turn, still, shore, after, drops, moving, paused, clear }
   })
   const { dawn, noon, fine, middle, core, turn, still, shore, after } = weather
   assert(dawn.fog > noon.fog && core.sun < noon.sun * .1)
@@ -43,5 +54,10 @@ export async function checkRain(page) {
   assert.deepEqual(turn, still)
   assert.deepEqual(shore.state, core.state)
   assert(after.count === 0 && after.state[2] > after.state[1] && after.state[1] > 0)
+  const { drops, moving, paused, clear } = weather
+  assert(moving && clear && drops.sliding > 0 && drops.tipDrips > 0 && drops.smaller > 0)
+  assert.deepEqual(drops, paused)
+  assert(Math.abs(drops.supplied - drops.held - drops.drained - drops.dried) < .00001)
+  console.log('Leaf strikes, tip releases and smaller receivers', drops.rainHits, drops.tipDrips, drops.smaller)
   console.log('Rain, canopy, shoreline, wet ground and paused redraw passed', fine.count, middle.count, core.count)
 }

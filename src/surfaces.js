@@ -283,7 +283,45 @@ void main(){
   #ifndef SUN_PASS
    caughtRain=vec2(0.);
   #endif
-  if(rainState.x+rainState.y>0.){
+  bool ambientRain=rainState.x+rainState.y>0.;
+  #if defined(FLEX) && (defined(BLADE) || defined(STALK) || defined(MUSA))
+   // Only a resolved contact supersedes the ambient impact. Keep the
+   // light background film continuous as a falling bead arrives or leaves.
+   if(rainSlots.w>0.){
+    vec4 response=bladeWater(slot);
+    float load=mod(response.w,4096.)/4095.;
+    bool live=response.x!=0. || response.y!=0. || load>0.;
+    #ifndef SUN_PASS
+     float priorTwist=floor(response.w/4096.)*.00001;
+     // Reject history at the switch between procedural and actual impacts.
+     if(rainSlots.w>1. && trackFrame.z<t && live!=(response.z!=0. || priorTwist!=0.))
+      trackLeaf=false;
+    #endif
+    if(live){
+     ambientRain=false;
+     float film=interceptedRain(restPoint).y;
+     float arm=0.;
+     #if defined(BLADE) || defined(MUSA)
+      #ifdef MUSA
+       float across=(fract(4.*uv.x)-.016)/.968;
+       float along=(uv.y-.008)/.984;
+      #else
+       float across=(fract(2.*uv.x)-.019)/.962;
+       float along=(2.*uv.y-.019)/.962;
+      #endif
+      arm=(2.*across-1.)*(4.*along*(1.-along));
+     #endif
+     float shift=wind*clamp(.017*film+response.x+arm*response.y,-.043,.043);
+     pos.y-=shift;
+     #ifndef SUN_PASS
+      caughtRain=vec2(max(film,load),shift);
+      if(trackLeaf && rainSlots.w>1. && trackFrame.z<t)
+       offset.y+=shift-wind*clamp(.017*film+response.z+arm*priorTwist,-.043,.043);
+     #endif
+    }
+   }
+  #endif
+  if(ambientRain){
    vec2 hit=interceptedRain(restPoint);
    // Unhinged leaves and shared clusters use a spatial phase along the
    // blade. A numbered hinge instead moves as one, even after compaction.
@@ -403,6 +441,9 @@ varying float leafMoisture;
 #ifdef FOLIAGE
 ${leafMotionGLSL}
 ${leafWeatherGLSL}
+#if defined(FLEX) && (defined(BLADE) || defined(STALK) || defined(MUSA))
+uniform vec4 rainSlots;
+#endif
 #endif
 varying vec3 pos,norm,tint;
 varying vec2 coord;
@@ -765,7 +806,11 @@ ${groundShader}
    // moving cuticle follows the gradient of its actual downward travel.
    float rainFilm=caughtRain.x*(.18+.82*upward)*(.60+.4*habit.w);
    dew=max(dew,caughtRain.x*(.24+.76*upward));
-   if(rainState.x+rainState.y>0.)
+   #if defined(FLEX) && (defined(BLADE) || defined(STALK) || defined(MUSA))
+    if(rainState.x+rainState.y+rainSlots.w>0.)
+   #else
+    if(rainState.x+rainState.y>0.)
+   #endif
     n=normalize(n+n.y*surfaceSlope(n,caughtRain.y));
    float waterBead=0.;
   #endif

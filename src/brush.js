@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { clamp, land, smooth } from './coast.js'
+import { LeafBend } from './leaf-bend.js'
 
 // Static height for the morning ground mist. Leaf motion has its own sparse
 // table, so it needn't upload a survey of the whole island on every frame.
@@ -19,6 +20,22 @@ attribute float firstBlade;
 #endif
 uniform sampler2D rotations;
 uniform vec2 activeHinges;
+#if defined(BLADE) || defined(STALK) || defined(MUSA)
+uniform vec4 rainSlots;
+// Direct index for consecutive IDs. A sparse group first reads the
+// immutable slot map. Zero in that map means use the ambient shower.
+vec4 bladeWater(float slot){
+ if(slot<rainSlots.x || slot>rainSlots.y || slot==0.)return vec4(0.);
+ int index=int(slot-rainSlots.x);
+ if(rainSlots.z>${side}.){
+  int entry=index/4;
+  vec4 group=texelFetch(rotations,ivec2(entry%${side},${side}+entry/${side}),0);
+  index=int(group[index%4])-1;
+  if(index<0)return vec4(0.);
+ }
+ return texelFetch(rotations,ivec2(index%${side},int(rainSlots.z)+index/${side}),0);
+}
+#endif
 vec3 turnBlade(vec3 v, vec4 q) {
  return v+2.*cross(q.xyz,cross(q.xyz,v)+q.w*v);
 }
@@ -62,10 +79,12 @@ export class BrushField {
     this.data = new Float32Array(side * side * 4)
     this.rotations = new T.DataTexture(this.data, side, side, T.RGBAFormat, T.FloatType)
     this.rotations.needsUpdate = true
+    this.leafRain = new LeafBend(this, side)
     this.dirty = new Set()
     this.rotations.onUpdate = () => {
       this.ready = true
       this.dirty.clear()
+      this.leafRain.dirty = false
     }
     const w = 384,
       h = 416
@@ -168,6 +187,7 @@ export class BrushField {
       b.weight = 0
     }
     this.active.clear()
+    this.leafRain.reset()
     this.upload()
     this.time = -1
   }
@@ -176,6 +196,7 @@ export class BrushField {
   step(body, time) {
     if (time === this.time) return
     if (time < this.time || time - this.time > 0.28) this.reset()
+    this.leafRain.beginFrame()
     const first = this.time < 0
     const dt = first ? 1 / 60 : time - this.time
     this.time = time
@@ -222,7 +243,7 @@ export class BrushField {
     this.upload()
   }
   upload() {
-    if (!this.dirty.size) return
+    if (!this.dirty.size && !this.leafRain.dirty) return
     // Include springs settling after the last contact. A gap inside
     // the range just costs a normal lookup. No active slot can be lost.
     let first = side * side, last = 0
@@ -236,6 +257,7 @@ export class BrushField {
     if (this.ready) {
       this.rotations.clearUpdateRanges()
       for (const id of this.dirty) this.rotations.addUpdateRange(id * 4, 4)
+      if (this.leafRain.dirty) this.rotations.addUpdateRange(this.leafRain.start, this.leafRain.count)
     }
     this.rotations.needsUpdate = true
   }

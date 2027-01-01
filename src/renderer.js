@@ -113,6 +113,7 @@ export function createView(
   u.brushMap = uniform(brush.texture)
   u.rotations = uniform(brush.rotations)
   u.activeHinges = uniform(brush.activeHinges)
+  u.rainSlots = uniform(brush.leafRain.range)
   u.shoreMap.value = swash.map
   u.grit.value = loaded.tex.foam
   u.bladeAtlas = uniform(loaded.tex.blade)
@@ -242,7 +243,7 @@ export function createView(
     reflectionVP: u.mirrorVP,
     sunlight: u.direct,
   }
-  const dew = leafDew(world, u, projection.size, brush, garden.tips, deposit)
+  const dew = leafDew(world, u, projection.size, brush, garden.tips, deposit, garden.leaves)
   const lighting = lightField(u, projection, compact)
   const spatialEnabled = handheld && spatial
   const legacy = temporal && !spatialEnabled && !initialSampling && !motionStudy
@@ -409,7 +410,7 @@ export function createView(
       avatar.update(player, time, show)
       grit.update(player, time)
       brush.step(avatar.body, time)
-      if (u.particleEffects.value) dew.step(time, hour)
+      if (u.particleEffects.value) dew.step(time, hour, player)
     }
     if (pebble) avatar.followGrip(player, stone.position)
     const afterActor = benchmark?.island ? performance.now() : 0
