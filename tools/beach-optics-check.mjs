@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import sharp from 'sharp'
 import { beachScanGLSL, plungeSandGLSL, sandMoistureGLSL } from '../src/ground-shader.js'
 import { falls, landing, pool } from '../src/jungle-creek.js'
-import { shoalLensGLSL, solarFluxGLSL } from '../src/caustics.js'
+import { poolBedGLSL, poolReceiverGLSL, shoalLensGLSL, solarFluxGLSL } from '../src/caustics.js'
 import { rippleLensGLSL } from '../src/caustic-spectrum.js'
 import { readProfiles } from './gpu-profile.mjs'
 
@@ -17,11 +17,13 @@ export async function checkBeachOptics(page) {
 // Cross the edge of a dry solve, then let a sheet drain on the same
 // ground. Neither the buried mesh nor interpolation error is a wetting event.
 async function checkSandMoisture(page) {
-  const [dry, retreat, flood, bed, sorting, fill] = await readProfiles(page, `#version 450
+  const [dry, retreat, flood, bed, sorting, fill, rays, floor] = await readProfiles(page, `#version 450
     layout(local_size_x=64) in;
     layout(set=0,binding=0,std430) buffer Profile { vec4 samples[]; };
     ${sandMoistureGLSL}
     ${plungeSandGLSL}
+    ${poolBedGLSL}
+    ${poolReceiverGLSL}
     void main(){
       int x=int(gl_GlobalInvocationID.x),y=int(gl_GlobalInvocationID.y);
       float a=float(x)/127.;
@@ -41,7 +43,19 @@ async function checkSandMoisture(page) {
         samples[640+x]=vec4(plungeFill(up,light,flux,1.),plungeFill(-up,light,flux,1.),
                             plungeFill(up,light,flux,0.),plungeFill(up,light,1.,1.));
       }
-    }`, 6)
+      if(y==6){
+        vec3 up=vec3(0.,1.,0.),toward=poolLightDir(vec3(.6,.8,0.));
+        vec3 opposite=poolLightDir(vec3(-.6,.8,0.));
+        samples[768+x]=vec4(poolRayOffset(toward,a).x,poolRayOffset(opposite,a).x,
+                            poolIncidence(up,toward,.8),poolIncidence(-up,toward,.8));
+      }
+      if(y==7){
+        float moving=.5+.1*sin(6.28*a);
+        samples[896+x]=vec4(mix(moving-.8,poolBed((.8+.52)/3.2),poolDatum(toe)),
+                            poolDatum(vec2(${falls.x}+a,${falls.z}.)),poolDatum(vec2(7.,17.+a)),
+                            poolRayOffset(poolLightDir(vec3(0.,1.,0.)),a).x);
+      }
+    }`, 8)
   assert(dry.every(v => v === 0))
   for (let i = 0; i < 128; i++) {
     const j = 4 * i
@@ -64,6 +78,13 @@ async function checkSandMoisture(page) {
   // overturned stone leaves only the steady part of that sky return.
   assert(fill[0] < fill[3] && fill[508] > fill[3] && fill[508] < 1)
   for (let i = 0; i < 512; i += 4) {
+    // Continue a ray past a stone of varying height. Reverse the
+    // light and the shift must reverse, while the floor stays fixed.
+    const shift = i / 508 * Math.tan(Math.asin(.6 / 1.333))
+    assert(Math.abs(rays[i] + shift) < 1e-6 && Math.abs(rays[i + 1] - shift) < 1e-6)
+    assert(Math.abs(rays[i + 2] - .8) < 1e-6 && rays[i + 3] === 0)
+    assert(Math.abs(floor[i] + .3) < 1e-6)
+    assert.equal(floor[i + 1] + floor[i + 2] + floor[i + 3], 0)
     assert.equal(bed[i + 2] + bed[i + 3], 0)
     assert(sorting[i + 2] < sorting[i + 3])
     assert(fill[i] > fill[i + 1] && fill[i + 1] === fill[1])

@@ -51,6 +51,27 @@ function section({ speed = 1.8, volume = .00006, lane = 1, offset = 0, skip = 0 
   return { rings: [...rings].sort((a, b) => a - b), cut, solid, groups }
 }
 
+test('a loose jet thins its sheet without draining a confluence or the film on stone', () => {
+  function sheetLoad(count, supported, vy = -1.8) {
+    const samples = []
+    for (let j = 0; j < count; j++)
+      samples.push(14.6, 1.7, falls.z, .6, vy, 0, supported ? j + 1 : -j, .65, .3, .75, .4, .00018 / count, .34)
+    skin.update(1, { tick: rate, inlet: 0, samples, film: { channels: [] }, events: [], obstacles: [], crowns: [] }, false)
+    let peak = 0, jet = false
+    for (let j = 0; j < drawRange.count; j++) {
+      const v = index.getX(j)
+      if (path.getY(v) <= 1) peak = Math.max(peak, flux.getX(v))
+      else if (path.getY(v) === 1.75) jet = true
+    }
+    if (!supported) assert(jet)
+    return peak
+  }
+  const single = sheetLoad(1, false), paired = sheetLoad(2, false)
+  assert(single > 0 && paired > 3 * single)
+  assert(sheetLoad(1, true, -.68) < .4 * sheetLoad(2, true, -.68))
+  assert.equal(sheetLoad(1, true, -.1), sheetLoad(2, true, -.1))
+})
+
 test('a jet keeps depth and radial lighting as the camera turns, then contracts with speed and supply', () => {
   function radius(settings) {
     const { rings, cut, solid } = section(settings)

@@ -4,6 +4,7 @@ import { first } from './atmosphere.js'
 import { activeCascade, maxLiveTicks, rate, warmTicks } from './cascade.js'
 import { bodySection, insideBody } from './cascade-contact.js'
 import { rng } from './coast.js'
+import { creekDensityGLSL } from './creek-water.js'
 import { changedItems } from './dynamic-attributes.js'
 import { ledgeFront, ledgeHeight, ledgeWall, poolWallBound } from './falls-rock.js'
 import { sheetReliefGLSL } from './foam-relief.js'
@@ -136,12 +137,16 @@ void main(){
  float lit=visible?visibility(point,vec3(0.,1.,0.),access):0.;
  vec3 diffuse=ambient*sprayFill(shelter,n)+direct*lit*(.13+.66*sat(dot(n,sun)));
  float glint=capFlash(dot(reflect(-eye,n),sun),55.);
- float rim=1.-smoothstep(.06,.78,sat(dot(n,eye)));
- float sky=smoothstep(.53,.96,reflect(-eye,n).y);
- float alpha=.09+.72*rim+.54*glint*lit+.28*sky;
- vec3 color=diffuse*(.44+.52*rim)+direct*lit*glint;
- color+=ambient*rim*(.74+1.53*sat(n.y))*vec3(.78,1.,.96);
- color+=ambient*sky*(.56+access);
+ // Looking from water into air, reflection becomes total beyond
+ // the critical angle. A bright broken arc faces the surface while
+ // the lower rim reflects the darker gravel.
+ float cosine=sat(dot(n,eye));
+ float rim=1.-smoothstep(.51,.76,cosine);
+ float sky=smoothstep(.21,.94,reflect(-eye,n).y);
+ float alpha=.065+.76*rim+.48*glint*lit+.34*sky;
+ vec3 color=diffuse*(.34+.43*rim)+direct*lit*glint;
+ color+=ambient*rim*(.18+1.44*sat(n.y))*vec3(.79,1.,.93);
+ color+=ambient*sky*(1.26+access);
  #elif defined(SUDS)
  if(!visible || gl_FragCoord.z>texelFetch(depth,ivec2(gl_FragCoord.xy),0).r)discard;
  vec3 eye=normalize(cameraPosition-point);
@@ -237,10 +242,10 @@ function bubbleGeometry(sides, rings, arc = Math.PI) {
 // Each entrained parcel carries smaller pockets below the resolution
 // of the gas grid. Share the centre buffers with the resolved spheres.
 // The children spread in 3D and keep their identity across compaction.
-function fineAir(world, uniforms, air) {
+function fineAir(world, waterScene, uniforms, air) {
   const g = new T.InstancedBufferGeometry()
   const positions = [], indices = []
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 30; i++) {
     const a = 4 * i
     positions.push(-1,-1,i, 1,-1,i, 1,1,i, -1,1,i)
     indices.push(a, a + 1, a + 2, a, a + 2, a + 3)
@@ -249,57 +254,96 @@ function fineAir(world, uniforms, air) {
   g.setIndex(indices)
   for (const name of ['parcel', 'shape']) g.setAttribute(name, air.geometry.attributes[name])
   g.boundingSphere = air.geometry.boundingSphere
-  const mesh = new T.Mesh(g, new T.ShaderMaterial({
+  const optics = {
     uniforms, transparent: true, depthWrite: false,
     vertexShader: `
       attribute vec4 parcel,shape;
       uniform vec2 size;
+      #ifdef SUBMERGED
+      uniform sampler2D poolMap;
+      uniform float eyeDepth,foamAmount;
+      ${creekDensityGLSL}
+      #endif
       varying vec2 corner;
       varying float coverage;
       void main(){
-        float seed=parcel.w*1273.+position.z;
+        float seed=parcel.w*4917.+position.z;
         vec3 key=fract(vec3(.1031,.11369,.13787)*seed);
         key+=dot(key,key.yzx+19.19);
         vec3 q=fract((key.xxy+key.yzz)*key.zyx);
-        float radius=.00043+.00118*q.y*q.y;
+        float radius=.00046+.00107*fract(dot(q,vec3(13.1,7.8,3.7)));
         vec3 delta=q-.5;
-        float spread=min(.139,.6*shape.w+.013);
-        vec3 p=parcel.xyz+delta*vec3(1.,1.27,1.)*spread;
+        // The packet fans out and shears with submergence. Use its
+        // depth, so children freeze with the particle on pause.
+        float spread=min(.11+.18*shape.w,.76*shape.w+.012);
+        delta.xz+=shape.w*.39*vec2(delta.y,-delta.x);
+        vec3 p=parcel.xyz+delta*vec3(1.,1.21,1.)*spread;
         vec4 clip=projectionMatrix*viewMatrix*vec4(p,1.);
         float pixels=radius*size.y*projectionMatrix[1][1]/max(.01,clip.w);
         coverage=min(1.,pixels*pixels*.51)*smoothstep(.009,.055,shape.w);
+        #ifdef SUBMERGED
+        // Stop extinction at this bead. The full ray to the gravel
+        // would hide even the nearest glints in a dense column.
+        if(coverage>.008){
+          float level=cameraPosition.y+eyeDepth;
+          vec3 stepRay=(p-cameraPosition)/3.;
+          float air=0.;
+          for(int i=0;i<3;i++)
+            air+=plungeDensity(cameraPosition+(float(i)+.5)*stepRay,level);
+          coverage*=exp(-length(stepRay)*(.65+10.*air*min(1.,foamAmount)));
+        }
+        #endif
         corner=position.xy;
         clip.xy+=corner*max(1.42,pixels)*clip.w/size;
         gl_Position=coverage>.008?clip:vec4(2.,2.,2.,1.);
       }`,
     fragmentShader: first + `
       uniform float foamAmount;
+      #ifdef SUBMERGED
+      uniform sampler2D depth;
+      #endif
       varying vec2 corner;
       varying float coverage;
       void main(){
         float rr=dot(corner,corner);
         float alpha=coverage*sat(foamAmount)*(1.-smoothstep(.55,1.,rr));
         if(alpha<.018)discard;
-        float light=.71+1.22*rr+1.77*smoothstep(.28,.67,corner.y);
-        gl_FragColor=vec4(storeLight(ambient*light),alpha*(.33+.51*rr));
+        #ifdef SUBMERGED
+        if(gl_FragCoord.z>texelFetch(depth,ivec2(gl_FragCoord.xy),0).r)discard;
+        #endif
+        float light=.12+.68*rr+5.3*smoothstep(-.24,.42,corner.y);
+        gl_FragColor=vec4(storeLight(ambient*light),alpha*(.68+.28*rr));
       }`,
-  }))
-  mesh.name = 'Entrained fine bubbles'
-  mesh.renderOrder = 1
-  world.add(mesh)
-  return mesh
+  }
+  // Above water the interface must refract the bubbles. Below water
+  // composite them over the volume, still depth-tested against rock.
+  // One draw per eye, sharing both instance and vertex buffers.
+  const fine = new T.Mesh(g, new T.ShaderMaterial(optics))
+  const immersed = new T.Mesh(g, new T.ShaderMaterial({ ...optics, defines: { SUBMERGED: 1 } }))
+  fine.name = 'Entrained fine bubbles'
+  immersed.name = 'Fine bubbles seen underwater'
+  fine.renderOrder = immersed.renderOrder = 1
+  world.add(fine)
+  waterScene.add(immersed)
+  return { fine, immersed }
 }
 
 export function cascadeFoam(world, waterScene, params, creek) {
   const foam = batch(waterScene, params, 'FILM', 'Cascade foam', new T.PlaneGeometry(2, 2, 4, 4))
   const air = batch(world, params, 'SUBMERGED', 'Plunge pool air', bubbleGeometry(7, 5), 4)
-  const fine = fineAir(world, params, air.mesh)
+  const { fine, immersed } = fineAir(world, waterScene, params, air.mesh)
   const suds = batch(waterScene, params, 'SUDS', 'Cascade and pool suds',
     bubbleGeometry(9, 3, Math.PI / 2), capsPerPatch)
   const live = [], jets = [], near = []
   const pockets = plungeAir(creek)
   const stats = { surface: 0, attached: 0, clinging: 0, submerged: 0, dives: 0, returns: 0 }
-  let last
+  let last, underwater = false
+
+  function setUnderwater(value) {
+    underwater = value
+    fine.visible = stats.entrained > 0 && !underwater
+    immersed.visible = stats.entrained > 0 && underwater
+  }
 
   function reset() {
     creek.foamSteps?.delete(intermediate)
@@ -308,7 +352,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
     stats.surface = stats.attached = stats.clinging = stats.submerged = stats.dives = stats.returns = 0
     stats.entrained = stats.surfaced = 0
     pockets.reset()
-    fine.visible = false
+    setUnderwater(false)
     fine.geometry.instanceCount = 0
     foam.publish()
     air.publish()
@@ -947,7 +991,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
     pockets.publish(air, suds, stats)
     foam.publish()
     air.publish()
-    fine.visible = stats.entrained > 0
+    setUnderwater(underwater)
     fine.geometry.instanceCount = air.mesh.geometry.instanceCount
     suds.publish()
   }
@@ -988,5 +1032,5 @@ export function cascadeFoam(world, waterScene, params, creek) {
   }
 
   reset()
-  return { step, reset, surface: foam.mesh, bubbles: air.mesh, fine, suds: suds.mesh, stats }
+  return { step, reset, setUnderwater, surface: foam.mesh, bubbles: air.mesh, fine, immersed, suds: suds.mesh, stats }
 }

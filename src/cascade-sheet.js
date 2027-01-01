@@ -25,6 +25,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat, jet) {
   const field = () => new Float32Array(2 * plane)
   const depth = field(), run = field(), slope = field(), stretch = field()
   const load = field(), rough = field(), air = field()
+  const strongest = new Float32Array(plane)
   const wet = new Uint16Array(sheetVertices)
   // Map chart corners to the packed draw. Dry sites point at the next
   // free slot so the same map also bounds a contact's half-open span.
@@ -40,6 +41,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat, jet) {
   function clear(i) {
     depth[i] = run[i] = slope[i] = stretch[i] = 0
     load[i] = rough[i] = air[i] = 0
+    if (i < plane) strongest[i] = 0
   }
 
   function deposit(point, age, amount, noise, volume, froth) {
@@ -47,6 +49,10 @@ export function cascadeSheet(position, axis, path, flux, quad, seat, jet) {
     const distance = falls.x - x, s = distance + (top - y), across = z - falls.z
     const secondary = point.span !== undefined
     if (!secondary) jet?.(point, age, amount, noise, volume, froth)
+    // A tumbling parcel has its own rounded cross section even
+    // while sliding down a steep face. Measure its share of the
+    // sheet continuously as it accelerates past the lip.
+    const roll = secondary ? 0 : min(1, max(0, (-vy - .14) * 2.3)) * min(1, 4 * froth)
     const forward = max(.45, vx - vy)
     const grade = min(1, max(0, vx / forward))
     const drift = min(.5, max(-.5, vz / forward))
@@ -96,6 +102,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat, jet) {
           clear(i)
         }
         depth[i] += w
+        if (roll) strongest[i] = max(strongest[i], roll * w)
         run[i] += w * predicted
         slope[i] += w * grade
         stretch[i] += w * progress
@@ -203,7 +210,12 @@ export function cascadeSheet(position, axis, path, flux, quad, seat, jet) {
     // The inlet is backed by the upstream creek even between emissions.
     const u = min(1, max(0, (sum - 2 * threshold) / (6 * threshold)))
     const fill = secondary ? min(1, sum / .023) : row <= 2 ? 1 : .12 + .88 * u * u * (3 - 2 * u)
-    flux.setXYZ(id, fill * corners(load, i) / sum, corners(rough, i) / sum, corners(air, i) / sum)
+    // A single flying packet can fill several cells at the edge.
+    // Let the rounded jet carry its core. Keep the full sheet when
+    // comparable streams overlap, on flat rock and at the source.
+    const single = secondary || row <= 2 ? 0 : max(0, 2 * corners(strongest, i) / sum - 1)
+    const sheet = fill * (1 - .82 * single)
+    flux.setXYZ(id, sheet * corners(load, i) / sum, corners(rough, i) / sum, corners(air, i) / sum)
   }
 
   function surface(v) {
@@ -353,6 +365,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat, jet) {
     load.fill(0)
     rough.fill(0)
     air.fill(0)
+    strongest.fill(0)
     sampleCascade(t, flow, deposit, detached)
     inlet(flow.inlet ?? flowFraction(flow.tick / rate))
     flight(flow, lag, deposit, shed)

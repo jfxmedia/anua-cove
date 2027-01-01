@@ -27,10 +27,12 @@ export function plungeVolume(atlas, left, top) {
     const t = min(7, max(0, d / layer - .5)), k = min(6, floor(t)), f = t - k
     const lower = k < 4 ? k : k + 4 * (w - 1)
     const step = k === 3 ? 4 * w - 3 : 1
-    const reach = ppm * (.065 + .063 * d)
+    // Turbulent diffusion broadens the two shear layers until they
+    // overlap at depth. A single fresh entry stays narrow.
+    const reach = ppm * (.071 + .098 * d)
     const inverse = 1 / (reach * reach)
     // Conserve the integral as the entrained fine air disperses.
-    const mass = air * (.27 + 52 * r) * min(1, d / r) * inverse
+    const mass = air * (.36 + 98 * r) * min(1, d / r) * inverse
     const right = min(w - 2, floor(a + reach)), end = min(h - 2, floor(b + reach))
     for (let j = max(1, Math.ceil(b - reach)); j <= end; j++) {
       const row = 1 - (j - b) ** 2 * inverse
@@ -58,7 +60,7 @@ export function plungeVolume(atlas, left, top) {
 
 // Use the same refracted ray and optical end point as the bed. The
 // half-texel clamp lands on the empty border, never the current map.
-export function plungeGLSL(left, top) {
+export function plungeDensityGLSL(left, top) {
   return `
 const float plungeSplit=${4 * layer};
 bool inPlunge(vec2 p){
@@ -69,6 +71,23 @@ vec4 plungeSample(vec2 p,float tile){
  uv=clamp(uv,vec2(.5),vec2(${w - .5},${h - .5}));
  return textureLod(poolMap,(uv+vec2(${left}.+tile*${w}.,${top}.))/vec2(textureSize(poolMap,0)),0.);
 }
+float plungeDensity(vec3 pt,float level){
+ float depth=(level-pt.y)/${layer};
+ float tile=step(4.,depth);
+ vec4 weights=depth-vec4(.5,1.5,2.5,3.5)-4.*tile;
+ float density=dot(plungeSample(pt.xz,tile),max(vec4(0.),1.-abs(weights)));
+ // Interpolate the two neighbouring samples at the seam too.
+ if(abs(depth-4.)<.5){
+   vec4 neighbour=plungeSample(pt.xz,1.-tile);
+   density+=(.5-abs(depth-4.))*mix(neighbour.r,neighbour.a,tile);
+ }
+ return density;
+}
+`
+}
+
+export function plungeGLSL(left, top) {
+  return plungeDensityGLSL(left, top) + `
 vec4 plungeLayers(vec2 p,vec2 drift,float path,float tile){
  vec4 d=(vec4(.5,1.5,2.5,3.5)+4.*tile)*${layer};
  vec4 a=vec4(plungeSample(p+drift*d.x,tile).r,plungeSample(p+drift*d.y,tile).g,
@@ -93,15 +112,7 @@ vec3 throughPlunge(vec3 light,vec3 ray,float path,float level,float amount){
  vec3 radiance=vec3(0.);
  for(int i=0;i<20;i++){
    vec3 pt=cameraPosition+ray*(start+(float(i)+.5)*stepSize);
-   float depth=(level-pt.y)/${layer};
-   float tile=step(4.,depth);
-   vec4 weights=depth-vec4(.5,1.5,2.5,3.5)-4.*tile;
-   float density=dot(plungeSample(pt.xz,tile),max(vec4(0.),1.-abs(weights)));
-   // Interpolate the two neighbouring samples at the seam too.
-   if(abs(depth-4.)<.5){
-     vec4 neighbour=plungeSample(pt.xz,1.-tile);
-     density+=(.5-abs(depth-4.))*mix(neighbour.r,neighbour.a,tile);
-   }
+   float density=plungeDensity(pt,level);
    if(density<=.002)continue;
    // Resolve the rolling boundary inside each cell. Two oblique
    // projections carry detail with the downward jet and slower return.
@@ -110,17 +121,17 @@ vec3 throughPlunge(vec3 light,vec3 ray,float path,float level,float amount){
    vec2 b=pt.xy+pt.z*vec2(-.71,.53)+t*vec2(.22,-.24);
    vec4 core=foamAt(a*.83,1.);
    vec4 fringe=foamAt(b*1.28+.054*core.rb,1.);
-   float packedAir=smoothstep(.075,.37,density);
-   vec4 detail=mix(fringe,core,.30+.47*packedAir);
+   float packedAir=smoothstep(.06,.34,density);
+   vec4 detail=mix(fringe,core,.24+.51*packedAir);
    float froth=smoothstep(.19,.77,dot(detail.rgb,vec3(.41,.34,.25)));
-   float thickness=density*stepSize*amount*(.45+1.32*froth);
-   float opacity=1.-exp(-thickness*(3.8+10.7*packedAir));
+   float thickness=density*stepSize*amount*(.56+.97*froth);
+   float opacity=1.-exp(-thickness*(5.1+8.4*packedAir));
    // Fine air scatters light back before it can take on the colour
    // of the entire pool. Only the near water tints that return.
-   float white=smoothstep(.032,.28,density);
-   vec3 glow=mix(vec3(.42,.97,.91),vec3(2.73,2.57,2.28),white);
+   float white=smoothstep(.035,.25,density);
+   vec3 glow=mix(vec3(.39,.91,.77),vec3(2.92,2.57,2.11),white);
    glow*=exp(-vec3(.29,.126,.098)*(length(pt-cameraPosition)+max(0.,level-pt.y)));
-   radiance+=transmission*opacity*glow*(.69+.74*froth);
+   radiance+=transmission*opacity*glow*(.75+.55*froth);
    transmission*=1.-opacity;
  }
  return light*transmission+ambient*radiance;
@@ -150,8 +161,10 @@ export function plungeAir(creek) {
     p.outX = dx * speed * .49
     p.outZ = dz * speed * .49
     p.air = .88 + core * .64
-    p.radius = .002 + .0105 * random() ** 2.4
-    p.slip = .105 + 1.67 * sqrt(p.radius)
+    // Most of the resolved pockets are millimetric. The occasional
+    // larger pocket rises faster and flattens on the return path.
+    p.radius = .00092 + .0058 * random() ** 4.3
+    p.slip = .11 + 2.31 * sqrt(p.radius)
     p.life = .09 + .36 * random()
     p.age = p.depth = 0
     live.push(p)
@@ -238,7 +251,9 @@ export function plungeAir(creek) {
       const y = creek.level(x, z, falls.y)
       if (depth > 0) {
         // Flatten against the interface until the dome breaks through.
-        air.add(x, y - depth, z, radius, 1, min(1.04 - 16 * radius, depth / radius), 1, min(depth, p.air))
+        const flatten = radius * min(48, 12 + 11 / (p.down + .25))
+        const wide = 1 / sqrt(1 - flatten)
+        air.add(x, y - depth, z, radius, wide, min(1 - flatten, depth / radius), wide, min(depth, p.air))
         // Fast parcels spend the least time in the entry layers. Their
         // turbulent wake carries much more fine air than the slow return.
         volume.scatter(x, z, depth, radius, p.air * (.72 + 1.65 * p.down))

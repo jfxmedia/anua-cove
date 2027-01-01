@@ -5,7 +5,7 @@ import { cascadeFoam } from '../src/cascade-foam.js'
 import { land } from '../src/coast.js'
 import { creekWater, creekRows, creekTop } from '../src/creek-water.js'
 import { falls, landing, pool } from '../src/jungle-creek.js'
-import { plumeWidth, pocketCapacity } from '../src/plunge-air.js'
+import { plumeWidth, plungeVolume, pocketCapacity } from '../src/plunge-air.js'
 
 function setup() {
   const image = { width: 384, height: creekRows, data: new Uint8Array(384 * creekRows * 4) }
@@ -23,6 +23,28 @@ function setup() {
 
 const jet = { i: 0, stage: 2, x: landing, y: falls.y, z: falls.z,
   vx: -1.1, vy: -3.4, vz: .05, volume: .0018, rough: .8 }
+
+test('the same fine air spreads into a wider, less opaque cloud at depth', () => {
+  const width = plumeWidth, height = 64, updates = new Map()
+  const atlas = { image: { width, height, data: new Uint8Array(4 * width * height) },
+    userData: { updateRects: updates } }
+  const volume = plungeVolume(atlas, 0, 0)
+  function sample(depth) {
+    volume.scatter(landing, falls.z, depth, .002, 1)
+    volume.publish(true)
+    let area = 0, peak = 0, mass = 0
+    for (const byte of updates.get(0).source) {
+      if (!byte) continue
+      area++
+      peak = Math.max(peak, byte)
+      mass += byte / (255 - byte)
+    }
+    return { area, peak, mass }
+  }
+  const shallow = sample(.07), deep = sample(.91)
+  assert(deep.area > 2 * shallow.area && shallow.peak > 2 * deep.peak)
+  assert(Math.abs(deep.mass / shallow.mass - 1) < .06)
+})
 
 test('a single strike carries air through eight layers and back to the surface above the gravel', () => {
   const { flow, foam, step, strip, creek } = setup()
@@ -96,7 +118,7 @@ test('clearing and replaying the column preserves the current map and atlas boun
 test('the real hydrograph thins the plume and its returning caps without exhausting the batch', () => {
   function measure(end, stride) {
     const { creek, foam, strip } = setup()
-    let submerged = 0, surfaced = 0, deep = 0
+    let submerged = 0, surfaced = 0, deep = 0, large = 0
     for (let i = -180; i <= 0; i += stride) {
       const t = end + i / 60
       creek.advance(t, pool)
@@ -108,13 +130,22 @@ test('the real hydrograph thins the plume and its returning caps without exhaust
       submerged += entrained
       surfaced += caps
       const { attributes, instanceCount } = foam.bubbles.geometry
-      const { parcel } = attributes
+      const { parcel, shape } = attributes
       for (let j = instanceCount - entrained; j < instanceCount; j++) {
         const level = creek.level(parcel.getX(j), parcel.getZ(j), falls.y)
-        if (level - parcel.getY(j) > .56) deep++
+        const depth = level - parcel.getY(j)
+        if (depth > .56) deep++
+        if (parcel.getW(j) > .005) large++
+        // Rising bubbles flatten without losing volume until the
+        // surface intersects them. The mesh axes are radius multiples.
+        if (depth > parcel.getW(j)) {
+          const ratio = shape.getX(j) * shape.getY(j) * shape.getZ(j)
+          assert(Math.abs(ratio - 1) < 1e-6)
+        }
       }
     }
-    return { submerged, surfaced, deep, volume: strip().slice() }
+    assert(large > .01 * submerged && large < .15 * submerged)
+    return { submerged, surfaced, deep, large, volume: strip().slice() }
   }
   const full = measure(8.3, 1), mid = measure(87.2, 1), low = measure(150, 1)
   assert(full.submerged > mid.submerged && mid.submerged > low.submerged && low.submerged > 0)

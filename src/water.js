@@ -727,6 +727,11 @@ void main(){
    excitation=plankton*marine*volume*min(1.72,moving+.73*current+strike+splash+wake);
  }
  if(!gl_FrontFacing){
+    // The back of the feeder is visible through gaps in the falling
+    // strands. A ray from dry air there sees the channel bed, not the
+    // underwater view of the sky. Keep refraction for swimmers.
+    if(eyeDepth<=0. && cameraPosition.x<${falls.x} && pos.x>=${falls.x} &&
+       pos.y>${falls.y + falls.drop - .2} && abs(pos.z-${falls.z}.)<1.)discard;
     vec3 below=towardAir(n,-view,pos,length(cameraPosition-pos),sat(history.g*.7+.35*breaking));
     if(particleEffects && upstream>0. && eyeDepth>0.)
       below=throughPlunge(below,-view,length(cameraPosition-pos),cameraPosition.y+eyeDepth,sat(foamAmount));
@@ -906,6 +911,10 @@ void main(){
  // the submerged cloud from the gas still carried by the jet.
  float plunge=upstream*stream.a*sat(foamAmount);
  float cloud=upstream*poolAir.x*sat(foamAmount);
+ float submergedOpacity=0.;
+ // Only the short-lived supply and wet film mark the entry. A dense
+ // return far below the surface cannot renew this patch or damp a wave.
+ float entry=smoothstep(.025,.32,cloud)*smoothstep(.04,.56,plunge);
  bool seePockets=creekOptics>0. && particleEffects && foamAmount>0. && inPlunge(p);
  vec3 froth=(ambient*(.76*skyShare)+vis*direct*.31)*vec3(.29,.62,.57);
  // Dense fresh air shortens the optical path through tinted water.
@@ -915,6 +924,8 @@ void main(){
    float packedCloud=cloud*smoothstep(.16,.76,cloud);
    vec3 milk=(ambient*(.91*skyShare)+vis*direct*.36)*vec3(.83,.92,.91);
    water=mix(water,mix(froth,milk,packedCloud),cloud*(.43+.30*packedCloud));
+   vec3 throat=(ambient*(1.43+.95*skyShare)+vis*direct*.47)*vec3(1.17,1.15,1.05);
+   water=mix(water,throat,entry*(.54+.23*microFilm.r));
  }
  // Each channel contains the optical contribution of a different
  // depth. Accumulate front to back so shallow air masks deeper swarms
@@ -925,29 +936,25 @@ void main(){
    vec4 pockets=plungeLayers(p,bendRay,path,0.);
    vec4 deep=vec4(0.);
    if(path>plungeSplit)deep=plungeLayers(p,bendRay,path,1.);
-   // Loose clusters transmit the gravel. Packed air at the entry
-   // scatters light many times, whitening the surface of the jet.
-   float density=dot(pockets+deep,vec4(1.));
-   float entry=smoothstep(.045,.49,poolAir.x);
-   float packing=smoothstep(.10,.93,density+.59*entry);
+   // Integrate extinction once per layer. A distant packet can tint
+   // clear water without producing a second white splash downstream.
    float fine=smoothstep(.18,.75,.7*microFilm.r+.3*microFilm.b);
-   float churnLight=.84+.19*fine+.21*microFilm.g;
-   float extinction=(.14+1.56*packing)*churnLight*perMetre*sat(foamAmount);
+   float extinction=(1.23+.48*entry)*perMetre*sat(foamAmount);
    vec4 scatterAir=1.-exp(-pockets*extinction);
    vec3 pass=1.-scatterAir.xyz;
    vec4 weight=scatterAir*vec4(1.,pass.x,pass.x*pass.y,pass.x*pass.y*pass.z);
    float opacity=dot(weight,vec4(1.));
    float distant=(1.-opacity)*(1.-exp(-dot(deep,vec4(1.))*extinction));
-   vec3 glow=ambient*(.61+.87*skyShare+.37*packing+.61*entry)+vis*direct*.59;
-   vec3 color=weight.x*vec3(.96,1.,.97)+weight.y*vec3(.76,.95,.89)
-             +weight.z*vec3(.57,.88,.79)+weight.w*vec3(.35,.73,.65)
-             +distant*vec3(.35,.74,.68);
+   vec3 glow=ambient*(.79+.92*skyShare+.73*entry)+vis*direct*.49;
+   vec3 color=weight.x*vec3(1.06,1.08,1.)*(.94+.13*fine)+weight.y*vec3(.73,.96,.86)
+             +weight.z*vec3(.51,.82,.74)+weight.w*vec3(.37,.71,.63)
+             +distant*vec3(.23,.54,.47);
    opacity+=distant;
-   color=mix(color,opacity*vec3(1.32,1.26,1.12),max(entry,.28*packing));
-   water=water*(1.-opacity)+glow*color*churnLight;
+   color=mix(color,opacity*vec3(1.25,1.20,1.09),entry);
+   water=water*(1.-opacity)+glow*color;
    // Only the shallow part of the swarm reaches the rough interface.
    // Resolve the interstices between the independent geometric domes.
-   float surfaceAir=smoothstep(.09,.66,pockets.r+.46*entry)*sat(foamAmount);
+   float surfaceAir=smoothstep(.07,.64,pockets.r+.52*entry)*sat(foamAmount);
    if(surfaceAir>.001){
      vec4 film=surfaceCells(p+.017*sparkle,vec4(0.),0.,0.,velocity,0.,sqrt(.5*span2),surfaceAir);
      float walls=bubbleWall(film);
@@ -956,7 +963,7 @@ void main(){
      vec3 pearl=glow*vec3(1.08,1.,.92)*(.62+.73*fine+.49*walls);
      water=mix(water,pearl,crown);
    }
-   cloud=max(cloud,opacity);
+   submergedOpacity=opacity;
  }
  water=mix(water,froth,aerated*smoothstep(-.18,.41,a.y+b.x+.46*microFilm.r));
  float silt=sat(sediment*(.64+2.6*b.x+1.4*a.y))*smoothstep(.017,.16,column)*(1.-smoothstep(.52,1.4,waterDepth));
@@ -1011,8 +1018,12 @@ void main(){
  // Distinguish its lit and sheltered slopes with the actual curvature
  // and view direction. A steady river tilt cannot make this highlight.
  if(creekOptics>0.){
-   float wave=dot(rebound,.67*view.xz+vec2(-.33,.16));
-   float crestLight=smoothstep(.014,.22,scatter.w);
+   // Both the short outgoing fronts and the moving pressure slope
+   // turn the sky reflection. Leave the upper feeder undisturbed.
+   float basinSlope=1.-smoothstep(.14,.35,abs(pos.y-${falls.y}));
+   vec2 swell=basinSlope*localGradient;
+   float wave=dot(rebound+.34*swell,.67*view.xz+vec2(-.33,.16));
+   float crestLight=smoothstep(.014,.22,scatter.w+.59*length(swell));
    float rim=smoothstep(.001,.041,wave+.006*crestLight);
    float lee=smoothstep(.003,.045,-wave);
    // A narrow reflection falls away on both sides of the aligned
@@ -1021,9 +1032,12 @@ void main(){
    float tilt=wave-.024+.023*sparkle.x+.012*c.y;
    float glint=.006*width/(width*width+tilt*tilt);
    float openWater=creekOptics*(1.-.69*cloud)*smoothstep(.016,.14,column);
-   water*=1.-.29*lee*openWater;
+   // Air seen through clear water gives moving facets a bright
+   // background. Keep the dark backs of waves visible over it.
+   float windowAir=submergedOpacity*(1.-entry);
+   water*=1.-(.29+.24*windowAir)*lee*openWater;
    water+=openWater*ambient*vec3(.76,1.,.97)*(.58+.68*skyShare)*
-          (.024*rim+.174*crestLight*glint);
+          (.024*rim+(.174+.091*basinSlope+.48*windowAir)*crestLight*glint);
  }
  // Carry the fine glints with the same moving cells along the rock.
  vec3 sunGlint=vec3(0.);
@@ -1081,7 +1095,7 @@ void main(){
                 history.g>.025 && exposure>.98 && impact<.04 && layers<.02;
  // Fresh, submerged air rolls independently of the surveyed current.
  // Even a gap in the surface film cannot reproject the plume as a bed.
- trackWater=trackWater && thickness>.035 && column>.025 && aerated<.055 && cloud<.055;
+ trackWater=trackWater && thickness>.035 && column>.025 && aerated<.055 && cloud<.055 && submergedOpacity<.055;
  // Skip the drifting films outside the widest rim, contact and collar
  // when no current, wake or impact can supply surface air.
  // A clear swell still shades the water directly below its face.
@@ -1594,7 +1608,7 @@ void main(){
    film+=(1.-film)*vented*(.16+.46*capsHere);
    float share=max(0.,film-foam)/max(.001,film);
    wallLight=mix(wallLight,vec2(.88+.22*rise,.72+.21*rise),share);
-   wallLight.x+=.55*cloud*pack;
+   wallLight.x+=.55*cloud*pack+.74*entry;
    foam=max(foam,film);
  }
  // Keep detail in the sunlit top and give the lee side a cool fill.
@@ -1719,8 +1733,8 @@ export function seaAxes(compact) {
     const z = zs[j-1], dz = (zs[j] - z) * .25
     zs.splice(j, 0, z + dz, z + 2 * dz, z + 3 * dz)
   }
-  // Put vertices on each side of the discontinuity. The water between
-  // those columns stays inside the cliff, behind the free-falling sheet.
+  // Terminate the two levels separately at the brink. The moving
+  // sheet starts just upstream of the last high column.
   xs.push(falls.x - .035, falls.x, falls.x + .14, falls.x + 1.6)
   xs.sort((a, b) => a - b)
   return { xs, zs }
@@ -1731,6 +1745,9 @@ export function seaAxes(compact) {
 // The original flat mesh allocated JS arrays, converted them, computed
 // normals across every triangle, then overwrote all those normals.
 export function waterTile(x, z) {
+  // The indexer supplies the high-X corner. Connecting the two levels
+  // here exposes a vertical pane above the surveyed notch.
+  if (x === falls.x && Math.abs(z - falls.z) < 1) return false
   if (z <= 5 || (z <= 19 && x > 1.8 && x < 12.9) || inset(x, z) < 8) return true
   if (z <= 19) return false
   const section = creekAt(x, z)
@@ -2083,7 +2100,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
     breakers,
   })
   const natural = [
-    jetFoam.surface, jetFoam.suds, jetFoam.bubbles, jetFoam.fine,
+    jetFoam.surface, jetFoam.suds, jetFoam.bubbles, jetFoam.fine, jetFoam.immersed,
     particles, front.mesh, haze.mesh, air.particles, drifting.points, dew.points,
   ]
   let showMarkers = false
@@ -2360,6 +2377,7 @@ export function ocean(u, compact, world, projection, deposit, swash, renderer, d
       markers(showMarkers, view)
     },
     cull(view, camera, waterView = view, job) {
+      jetFoam.setUnderwater(u.eyeDepth.value > 0)
       if (plane.material.visible) {
         cascade.prepare(view, job)
         impacts.select(u.t.value, u.plankton.value, params.particleEffects.value)

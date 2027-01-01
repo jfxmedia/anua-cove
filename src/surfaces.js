@@ -6,7 +6,7 @@ import { wetAssets } from './wet-assets.js'
 import { saturationGLSL } from './rock-contact.js'
 import { waveletGLSL } from './wavelets.js'
 import { shoreLightGLSL } from './shore-light.js'
-import { receiveGLSL } from './caustics.js'
+import { poolBedGLSL, poolReceiverGLSL, receiveGLSL } from './caustics.js'
 import { falls } from './jungle-creek.js'
 import { fallsLightGLSL } from './falls-light.js'
 import * as T from 'three'
@@ -32,6 +32,7 @@ export function materialFootprint(width, height, outputWidth, outputHeight, temp
 }
 
 const fallsFilm = '(defined(TUFA) && !defined(CLIFF)) || (defined(STONE) && defined(RUNOFF))'
+const poolReceiver = `(${plungeReceiver}) || (defined(TUFA) && !defined(CLIFF))`
 const rangeFade = 'defined(RANGE_FADE) && (!defined(SUN_PASS) || defined(FOLIAGE))'
 // A moving shadow camera snaps by whole texels. Pin the dither to
 // resting geometry so the same leaf keeps its pattern during a run.
@@ -128,6 +129,9 @@ uniform float t;
 #ifndef SUN_PASS
 #ifndef FOLIAGE
 varying float seaLine;
+#if defined(TUFA) && !defined(CLIFF)
+varying float creekColumn;
+#endif
 #endif
 uniform bool reflected;
 #endif
@@ -405,7 +409,9 @@ void main(){
    #if defined(TUFA) && !defined(CLIFF)
     // The Spring boulders lie wholly inside the populated upper chart.
     // Even at the toe, no ocean wave or coastal-window lookup is needed.
-    seaLine=creekHeight(creekCell(pos.xz),pos.xz);
+    vec4 chart=creekCell(pos.xz);
+    seaLine=creekHeight(chart,pos.xz);
+    creekColumn=chart.b;
    #else
     if(pos.y<.68)seaLine=seaHeight(pos.xz,t);
     else if(pos.y<6.6 && inCreekChart(pos.xz))seaLine=creekHeight(creekCell(pos.xz),pos.xz);
@@ -460,6 +466,13 @@ ${cloudReceiver}
 uniform vec3 clearSun;
 varying float cloudBeam;
 varying float seaLine;
+#if defined(TUFA) && !defined(CLIFF)
+varying float creekColumn;
+#endif
+#if ${poolReceiver}
+${poolBedGLSL}
+${poolReceiverGLSL}
+#endif
 #endif
 #if ${weatherSurface}
 varying vec3 siteRain;
@@ -1435,16 +1448,31 @@ ${groundShader}
   #else
    float lightDepth=seaLine-pos.y;
   #endif
-  float receiver=nl*sh;
-  #if ${plungeReceiver}
-   // A partly shaded bed can still see the moving surface overhead.
-   // Share one projection with the direct sun and keep its shadow.
-   receiver=max(receiver,sediment);
+  vec3 focusPoint=pos;
+  #if ${poolReceiver}
+   if(lightDepth>.003 && pos.z>19.7 && sh>.001){
+     float poolWeight=poolDatum(pos.xz)*smoothstep(.003,.052,lightDepth);
+     if(poolWeight>0.){
+       vec3 toward=poolLightDir(sun);
+       nl=mix(nl,poolIncidence(n,toward,sun.y),poolWeight);
+       #ifndef GROUND
+        if(causticQuality>.5 && nl*sh>.001){
+          #ifdef TUFA
+           float floorY=poolBed(creekColumn);
+          #else
+           float floorY=poolBed(creekCell(pos.xz).b);
+          #endif
+          focusPoint.xz+=poolWeight*poolRayOffset(toward,pos.y-floorY);
+        }
+       #endif
+     }
+   }
   #endif
-  sunFlux=solarFocus(pos,lightDepth,receiver);
+  sunFlux=solarFocus(focusPoint,lightDepth,nl*sh);
   #if ${plungeReceiver}
    if(sediment>0.){
-     float beam=sat(.55*direct.g);
+     // A shadow retains sky fill, but cannot carry a focused sunbeam.
+     float beam=sat(.55*direct.g)*sh;
      float skyReturn=plungeFill(n,sun,sunFlux,beam);
      #ifndef GROUND
       skyReturn*=1.64;

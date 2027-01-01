@@ -3,7 +3,7 @@ import { creekAt, falls, pool } from './jungle-creek.js'
 import { land, clamp, smooth } from './coast.js'
 import { cascadeFlow, rate, warmTicks, maxLiveTicks, startRange, stopRange } from './cascade.js'
 import { markAtlas } from './shore-atlas.js'
-import { plungeVolume, plungeGLSL, plumeWidth } from './plunge-air.js'
+import { plungeVolume, plungeGLSL, plungeDensityGLSL, plumeWidth } from './plunge-air.js'
 import { flowFraction } from './rain-cycle.js'
 
 // Between the coast surveys and the return films. The second, half-scale
@@ -13,6 +13,7 @@ const x0 = 3, z0 = 16, ppm = 11.25, top = creekTop, w = 192, h = 132
 export const creekRows = top + h
 // The spare half below the steady current chart holds the plunge volume.
 export const creekPlungeGLSL = plungeGLSL(w, top + h / 2)
+export const creekDensityGLSL = plungeDensityGLSL(w, top + h / 2)
 const dx = 1 / ppm
 const sectionPad = 1e-6
 const { min, max, floor, abs } = Math

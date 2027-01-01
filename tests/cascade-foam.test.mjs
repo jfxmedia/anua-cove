@@ -604,15 +604,36 @@ test('bubble batches share poles and longitude seams without changing any submit
   }
 })
 
+test('crossing the waterline draws each fine bubble once without re-seeding the swarm', () => {
+  const { setUnderwater, fine, immersed, stats, reset } = run(1)
+  const count = fine.geometry.instanceCount
+  assert(count > 0 && stats.entrained > 0)
+  assert.equal(immersed.geometry, fine.geometry)
+  for (const below of [false, true, true, false, true]) {
+    setUnderwater(below)
+    assert.equal(fine.visible, !below)
+    assert.equal(immersed.visible, below)
+    assert.equal(fine.geometry.instanceCount, count)
+  }
+  reset()
+  setUnderwater(true)
+  assert(!fine.visible && !immersed.visible && !fine.geometry.instanceCount)
+})
+
 test('instanced films blend in the water pass and submerged air samples no attached depth', () => {
   const world = new Scene(), water = new Scene()
-  const { surface, bubbles, suds, fine } = cascadeFoam(world, water, {}, {})
+  const { surface, bubbles, suds, fine, immersed } = cascadeFoam(world, water, {}, {})
+  assert.equal(immersed.parent, water)
+  assert.equal(motionTag(immersed), 0)
+  assert(immersed.material.transparent && immersed.material.depthTest && !immersed.material.depthWrite)
   assert.equal(fine.parent, world)
   assert.equal(motionTag(fine), 0)
   assert(!fine.visible && !fine.geometry.instanceCount)
   const { vertexShader: vert, fragmentShader: frag } = fine.material
   const shader = compile({ vert, frag })
   assert(!shader.textures.length)
+  const under = compile({ vert, frag, defines: immersed.material.defines })
+  assert.deepEqual(under.textures.map(t => t.name).sort(), ['depth', 'poolMap'])
   for (const name of shader.attributes) assert(fine.geometry.attributes[name])
   assert.equal(surface.parent, water)
   assert.equal(suds.parent, water)
