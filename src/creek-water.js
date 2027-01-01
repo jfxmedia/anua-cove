@@ -477,9 +477,12 @@ export function creekWater(atlas, seed) {
     if (!y) return base
     // Keep the two water levels separate even within one filter footprint.
     const run = x - falls.x
-    if (run >= 0 && run < .64 && abs(z - falls.z) < 1) {
+    // Keep both gradient taps on the straight release grade. Beyond
+    // the drawdown, ease into the oblique section of the new bend.
+    if (run >= 0 && run < .95 && abs(z - falls.z) < 1) {
       const discharge = flowFraction(time ?? (previousTick ?? 0) * dt)
-      y = falls.y + falls.drop + .058 * run + brinkLift(run, discharge)
+      const grade = falls.y + falls.drop + .058 * run + brinkLift(run, discharge)
+      y = grade + (y - grade) * smooth(.72, .95, run)
     } else if (lip(x, z)) y = falls.y
     return base + (y - base) * smooth(16.4, 17.5, z)
   }
@@ -566,7 +569,8 @@ float brinkLevel(float x,bool upper){
 float creekHeight(vec4 cell,vec2 p){
  float h=dot(cell.rg,vec2(65280.,255.))/8192.;
  float run=p.x-${falls.x};
- if(run>-.2 && run<.64 && abs(p.y-${falls.z}.)<1.)h=brinkLevel(p.x,run>=0.);
+ if(run>-.2 && run<.95 && abs(p.y-${falls.z}.)<1.)
+   h=mix(brinkLevel(p.x,run>=0.),h,smoothstep(.72,.95,run));
  return h;
 }
 // The two levels do not form one tilted surface. Continue the centre's
