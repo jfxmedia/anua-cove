@@ -316,8 +316,15 @@ test('both waterfall layouts compile with sky, moving canopy shadows and opaque 
   for (const params of [{}, { foamMap: {} }]) {
     const { material } = waterfall(new Scene(), params, cascadeFlow()).mesh
     const { defines, vertexShader: vert, fragmentShader: frag } = material
-    const { attributes, textures } = compile({ defines, vert, frag })
+    const { attributes, textures, fragment } = compile({ defines, vert, frag })
     assert(!attributes.includes('uv'))
+    // The sky lookup is in a per-fragment branch. The waterfall must
+    // not accidentally inherit the derivative-based celestial dome.
+    const sky = fragment.match(/fn skyColor[^\n]*\{([\s\S]*?)\n\}/)?.[1]
+    assert(sky && sky.includes('textureSampleLevel'))
+    assert.doesNotMatch(sky, /\b(?:dpdx|dpdy|fwidth|textureSample)\(/)
+    assert.match(fragment, /let (\w+) = window;\s*if \(\1 > 0f\) \{[\s\S]*?skyColor_/)
+    assert.match(fragment, /let (\w+) = lit;\s*if \(\1 > 0f\) \{[\s\S]*?glint_1 = [^;]+pow\(/)
     const maps = params.foamMap ? ['foamMap', 'chopMap'] : ['seaMaps']
     assert.deepEqual(textures.map(t => t.name),
       ['islandSky', 'twilightMap', 'shadowTex', 'movingTex', 'skyMap', 'grit', ...maps, 'depth'])

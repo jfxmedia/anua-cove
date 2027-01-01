@@ -277,11 +277,10 @@ export function compile(program, debug = () => {}) {
     debug(type, glsl)
     const spv = compiler.compileGLSL(glsl, type, true)
     let code = translate({ from: 'spirv', to: 'wgsl', source: spv })
-    // Leaf cutouts and fully shadowed receivers can take different paths
-    // within a quad. Both depth maps have one mip. Explicit level zero
-    // keeps the bilinear comparisons defined without implicit derivatives.
-    if (defines.FOLIAGE)
-      code = code.replace(/\btextureSampleCompare\((img_(?:shadowTex|movingTex),)/g, 'textureSampleCompareLevel($1')
+    // Waterline discards, cutouts and fully shadowed receivers can all
+    // diverge inside a quad. Both sun maps have only level zero. Keep
+    // their bilinear comparisons independent of implicit derivatives.
+    code = code.replace(/\btextureSampleCompare\((img_(?:shadowTex|movingTex),)/g, 'textureSampleCompareLevel($1')
     // Keep only referenced bindings. Uniform names are retained by glslang.
     for (const t of textures) {
       // textureLoad and textureDimensions don't need a sampler either.

@@ -683,6 +683,58 @@ vec2 seaGradient(vec2 p,float tm){
  return surfaceGradient(p,tm,0.,0.);
 }` + breakerGLSL
 
+// The caustic projector also needs the spring's salinity at its centre.
+// In the upper creek the channel mask and height come from one chart
+// texel, and the existing spring codec defines its salinity as one.
+// Keep the same local/incident blend outside that chart, including a
+// dry chart cell and the 16.4–17.5 m lower join. The other consumers
+// retain their existing wave path.
+export const projectorWavesGLSL = waveInputs(false) + `
+vec3 projectorWave(vec2 p,float tm,bool motion,out vec3 foam,out float channel,out float salinity){
+ foam=vec3(0.);
+ channel=0.;
+ salinity=0.;
+ float arrival=${arrivalTime};
+ if(p.y>=17.5){
+   if(inCreekChart(p)){
+     vec4 chart=creekCell(p);
+     if(chart.r>0.){
+       channel=1.;
+       salinity=1.;
+       return vec3(creekHeight(chart,p),0.,0.);
+     }
+   }
+ }else channel=channelMix(p);
+ float weight=${localWeight};
+ vec3 local=vec3(0.);
+ if(weight>0.){
+   vec4 cell=${localCell};
+   local.x=${localElevation};
+   if(channel>0.){
+     local.x=channelLevel(p,cell,local.x);
+     salinity=cell.b;
+   }
+   if(motion && channel==0. && sandy(p)){
+     local.yz=surfMotion(p).xy;
+     foam=vec3(cell.ba,1.)*weight;
+   }
+   if(weight==1.)return local;
+ }
+ vec2 st=${waveUV};
+ ${incidentSample(false)}
+}
+float projectorHeight(vec2 p,float tm){
+ vec3 foam;
+ float channel,salinity;
+ return projectorWave(p,tm,false,foam,channel,salinity).x;
+}
+vec2 projectorGradient(vec2 p,float tm){
+ const vec2 dx=vec2(${gradientStep},0.);
+ vec2 plus=vec2(projectorHeight(p+dx,tm),projectorHeight(p+dx.yx,tm));
+ vec2 minus=vec2(projectorHeight(p-dx,tm),projectorHeight(p-dx.yx,tm));
+ return (plus-minus)/${2 * gradientStep};
+}` + breakerGLSL
+
 // Only the ocean fragment needs four centred heights every time. Keep
 // the original four local taps and a single call site for the incident
 // wave train. A partial weight still evaluates both models at that tap.

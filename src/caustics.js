@@ -5,7 +5,7 @@ import { supportsTileBatches } from './visibility.js'
 import * as T from 'three'
 import { waveletGLSL } from './wavelets.js'
 import { uniform } from './atmosphere.js'
-import { wavesGLSL } from './surf.js'
+import { projectorWavesGLSL } from './surf.js'
 import { land } from './coast.js'
 import { rayGrid, rayTiles } from './ray-grid.js'
 import { causticSpectrumGLSL } from './caustic-spectrum.js'
@@ -27,7 +27,7 @@ vec2 lensSlope(vec2 p,vec2 slope,float depth,float tm){
 // several metres of imaginary water.
 const vertex =
   shorePagesGLSL +
-  wavesGLSL +
+  projectorWavesGLSL +
   facetsGLSL +
   `
 uniform vec3 sun;
@@ -37,6 +37,12 @@ uniform vec2 causticCenter;
 attribute vec2 bedSlope;
 varying vec2 source;
 varying float flux;
+// The optical slope is identical to lensSlope; the projector needs to
+// share its already sampled wind with the creek-specific blend.
+vec2 lensSlopeFromWind(vec2 wind,vec2 slope,float depth){
+ float s=smoothstep(0.,.38,depth);
+ return slope*mix(.42,.94,s)+wind*mix(.17,.91,s);
+}
 float rayBed(vec2 p){
  if(inCreekChart(p)){
    vec4 chart=creekCell(p);
@@ -53,21 +59,25 @@ void main(){
    bed=rayBed(p);
    tilt=(vec2(rayBed(p+dx),rayBed(p+dx.yx))-vec2(rayBed(p-dx),rayBed(p-dx.yx)))*1.5;
  }
- float arrival;
+ float creek,salinity;
  vec3 film;
- vec3 wave=waveSample(p,t,arrival,true,film);
+ vec3 wave=projectorWave(p,t,true,film,creek,salinity);
  vec4 secondary=rippleAt(p);
  float local=smoothstep(.006,.084,wave.x-bed);
  float column=max(0.,wave.x-bed+secondary.z*local);
- vec2 gradient=seaGradient(p,t);
+ vec2 gradient=projectorGradient(p,t);
  vec4 wake=wakeMotion(p);
  float surface=smoothstep(.002,.032,column);
  float churn=clamp(max(secondary.w,wake.z+.66*wake.w)*surface,0.,1.);
- vec2 slope=lensSlope(p-.076*wake.xy,gradient,column,t);
- float creek=channelMix(p);
+ vec2 windPoint=p-.076*wake.xy;
+ vec2 wind=windSlope(windPoint,t);
+ vec2 slope=lensSlopeFromWind(wind,gradient,column);
  if(creek>.0){
    float chop=mix(.48,.13,smoothstep(16.4,17.5,p.y));
-   slope=mix(slope,gradient+chop*windSlope(p,t),creek*springAt(p).b*.81);
+   // A resting wake has identical coordinates in both light fields.
+   // Keep the exact two slopes when a current has displaced the pattern.
+   vec2 creekWind=all(equal(floatBitsToUint(windPoint),floatBitsToUint(p)))?wind:windSlope(p,t);
+   slope=mix(slope,gradient+chop*creekWind,creek*salinity*.81);
  }
  slope+=secondary.xy*surface;
  vec3 n=normalize(vec3(-slope.x,1.,-slope.y));

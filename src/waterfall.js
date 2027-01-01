@@ -154,20 +154,29 @@ void main(){
  if(!attached)fres=2.*fres/(1.+fres);
  // Integrate narrow glints across a pixel as the neck turns or a bead
  // shrinks. A wider lobe returns less light at its centre.
- float power=mix(drop?390.:attached?310.:228.,72.,airFill);
  float spread=dot(ax,ax)+dot(ay,ay)+(curtain?.12*dot(side,side):0.);
- float sharp=1./(1.+power*.14*min(.24,spread));
  // At grazing angles waves conceal each other's crests. Account for
  // this loss before the sky or sunlight can trace a solid silhouette.
  float rough=.048+.11*load.y+.16*airFill+.34*min(.5,sqrt(spread));
  float masking=2.*cosine/(cosine+sqrt(mix(rough*rough,1.,cosine*cosine)));
  fres*=masking;
- float glint=lit*masking*(drop?sharp:sqrt(sharp))*pow(sat(dot(ray,sun)),power*sharp);
+ // A completely occluded direct beam carries no glint. Preserve
+ // the same lobe for every partially lit sample.
+ float glint=0.;
+ if(lit>0.){
+   float power=mix(drop?390.:attached?310.:228.,72.,airFill);
+   float sharp=1./(1.+power*.14*min(.24,spread));
+   glint=lit*masking*(drop?sharp:sqrt(sharp))*pow(sat(dot(ray,sun)),power*sharp);
+ }
  vec3 beam=direct*lit;
  vec3 fill=ambient*sprayFill(shelter,vec3(0.,1.,0.));
  vec3 bank=fill*vec3(.19,.22,.135);
  float window=skyAccess(shelter,ray.xz)*smoothstep(.0,.46,ray.y);
- vec3 reflected=mix(bank,skyColor(ray,0.),window);
+ // A downward ray or closed canopy has exactly zero sky weight.
+ // skyColor samples explicit LODs, so the conditional needs no
+ // implicit screen-space derivatives across the reflection boundary.
+ vec3 reflected=bank;
+ if(window>0.)reflected=mix(bank,skyColor(ray,0.),window);
  float back=pow(sat(dot(-eye,sun)),4.);
  // Centimetres of clear water have little intrinsic colour. A thick
  // fold gathers diffuse light from both sides and catches backlighting.

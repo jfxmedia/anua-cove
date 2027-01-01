@@ -85,7 +85,6 @@ vec3 towardAir(vec3 n,vec3 incident,vec3 p,float distanceWet,float foam){
  float mu=clamp(-dot(incident,normal),0.,1.);
  float s2=1.333*1.333*(1.-mu*mu);
  float ct=sqrt(max(0.,1.-s2));
- vec3 escape=normalize(incident*1.333+normal*(1.333*mu-ct));
  float rs=(1.333*mu-ct)/max(.001,1.333*mu+ct);
  float rp=(mu-1.333*ct)/max(.001,mu+1.333*ct);
  float reflectance=mix(.5*(rs*rs+rp*rp),1.,smoothstep(.985,1.,s2));
@@ -97,10 +96,16 @@ vec3 towardAir(vec3 n,vec3 incident,vec3 p,float distanceWet,float foam){
  vec2 uv=.5+.5*projected.xy/max(.001,projected.w);
  float valid=1.-smoothstep(.37,.497,max(abs(uv.x-.5),abs(uv.y-.5)));
  if(valid>0. && distanceToEye(uv)<24.){
-   vec3 returnLight=readLight(texture2D(under,uv).rgb);
+   vec3 returnLight=readLight(textureLod(under,uv,0.).rgb);
    internal=mix(internal,liquidPath(returnLight,ray,waterDepth,0.),valid*.71);
  }
- vec3 outLight=mix(skyColor(escape),internal,reflectance);
+ // Beyond the critical angle no sky is transmitted. Keep the complete
+ // blend through the narrow transition, without shading a fictitious ray.
+ vec3 outLight=internal;
+ if(s2<1.){
+   vec3 escape=normalize(incident*1.333+normal*(1.333*mu-ct));
+   outLight=mix(skyColor(escape),internal,reflectance);
+ }
  outLight=mix(outLight,(ambient+.14*direct)*vec3(.64,.8,.78),.75*foam);
  return liquidPath(outLight,incident,distanceWet,eyeDepth);
 }

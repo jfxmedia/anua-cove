@@ -1,3 +1,31 @@
+// Every invocation proves the same boolean over its 2x2 tile of depth
+// pixels. Stop at the first possible receiver rather than contending on
+// the global result for four neighbouring pixels. Check odd image edges
+// explicitly: no subsampling, no missed thin receivers.
+export const receiverWGSL = `
+@group(0) @binding(0) var terrain: texture_2d<f32>;
+@group(0) @binding(1) var<uniform> limit: vec4f;
+@group(0) @binding(2) var<storage,read_write> possible: atomic<u32>;
+@compute @workgroup_size(8,8)
+fn main(@builtin(global_invocation_id) id:vec3u) {
+  let size = textureDimensions(terrain);
+  let first = id.xy*2u;
+  if (any(first >= size)) { return; }
+  for (var dy=0u; dy<2u; dy++) {
+    for (var dx=0u; dx<2u; dx++) {
+      let pixel = first+vec2u(dx,dy);
+      if (all(pixel < size)) {
+        let xy = (vec2f(pixel)+0.5)*2.0/vec2f(size)-1.0;
+        let z = textureLoad(terrain, vec2i(pixel), 0).r*2.0-1.0;
+        if (dot(limit,vec4f(xy,z,1.0)) <= 0.0) {
+          atomicStore(&possible,1u);
+          return;
+        }
+      }
+    }
+  }
+}`
+
 // Query the resolved depth only on elevated views. With the eye above
 // the highest receiver, every visible ray must end above it to skip work.
 // The four-byte result is asynchronous. Never stall a frame for this hint.
@@ -17,18 +45,7 @@ export function receiverProbe(device, images) {
     layout: device.createPipelineLayout({ bindGroupLayouts: [layout] }),
     compute: {
       module: device.createShaderModule({
-        code: `
-        @group(0) @binding(0) var terrain: texture_2d<f32>;
-        @group(0) @binding(1) var<uniform> limit: vec4f;
-        @group(0) @binding(2) var<storage,read_write> possible: atomic<u32>;
-        @compute @workgroup_size(8,8)
-        fn main(@builtin(global_invocation_id) id:vec3u) {
-          let size = textureDimensions(terrain);
-          if (any(id.xy >= size)) { return; }
-          let xy = (vec2f(id.xy)+0.5)*2.0/vec2f(size)-1.0;
-          let z = textureLoad(terrain, vec2i(id.xy), 0).r*2.0-1.0;
-          if (dot(limit,vec4f(xy,z,1.0)) <= 0.0) { atomicStore(&possible,1u); }
-        }`,
+        code: receiverWGSL,
       }),
     },
   })
@@ -36,6 +53,7 @@ export function receiverProbe(device, images) {
   let busy = false,
     failed = false
   return {
+    get available() { return !busy && !failed },
     sample(depth, inverse, report) {
       if (busy || failed) return
       busy = true
@@ -58,7 +76,7 @@ export function receiverProbe(device, images) {
       const pass = encoder.beginComputePass()
       pass.setPipeline(pipeline)
       pass.setBindGroup(0, group)
-      pass.dispatchWorkgroups(Math.ceil(image.width / 8), Math.ceil(image.height / 8))
+      pass.dispatchWorkgroups(Math.ceil(image.width / 16), Math.ceil(image.height / 16))
       pass.end()
       encoder.copyBufferToBuffer(flag, 0, result, 0, 4)
       device.queue.submit([encoder.finish()])

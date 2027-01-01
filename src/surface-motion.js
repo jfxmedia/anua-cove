@@ -58,8 +58,8 @@ fn leafDrift(k:u32)->vec2f {
 // The sea writes opaque color. 1..225 encode a pair of signed square-root
 // offsets. Code 226 requests static bed depth and zero surface drift.
 // 227..251 describe the slower exposed film. Zero belongs to dry scenery,
-// 255 to reactive fluid. A separate stencil keeps a spray blend from
-// forging a code.
+// 254 marks a reactive sun glint; 255 is other reactive fluid.
+// A separate stencil keeps a spray blend from forging a code.
 export const waterMotionGLSL = surfaceMotionGLSL + `
 float waterByte(bool bed,vec3 point,vec2 velocity,float rise,vec2 slope){
  if(bed)return 226./255.;
