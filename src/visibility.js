@@ -47,7 +47,7 @@ const travel = new T.Vector3()
 function motionBounds(box, flags, rest = box, attributes, indices, start, count) {
   // Keep room for angular deflection and wind in every pass.
   if (!flags.FOLIAGE) return box
-  const breeze = attributes?.breeze
+  const breeze = attributes?.palmFlex ?? attributes?.breeze
   if (flags.FROND && breeze) {
     // Palm tips can have bend > 1. Bound both oscillations in surfaces.js
     // with gust <= .92 and |wave| <= 1.47, plus 5 mm for float rounding.
@@ -78,6 +78,7 @@ function motionBounds(box, flags, rest = box, attributes, indices, start, count)
     const pulse = 0.036 * amount * (flags.MUSA ? 2.45 : 1)
     travel.set(0.76, 0.63, 0.27).multiplyScalar(pulse).addScalar(0.005)
     travel.y += .043 * amount
+    if (flags.COAST_PALM) travel.set(.35, .24, .35).multiplyScalar(amount).addScalar(.005)
     box.wind = rest.clone().expandByVector(travel)
   }
   const pad = soft ? 0.96 : flags.FROND ? 0.26 : 0.09
