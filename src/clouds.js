@@ -236,8 +236,8 @@ vec4 cloudRay(vec3 v){
    radiance+=shelf*(ambient*1.38+lightTint*(.91+.6*rim));
    radiance+=iceCloud*(ambient*1.55+lightTint*(1.35+rim));
    float dusk=1.-smoothstep(-.005,.07,solar.y);
-   float lit=shelf*smoothstep(-.026,-.012,solar.y)+iceCloud*smoothstep(-.061,-.038,solar.y);
-   radiance+=vec3(1.,.36,.16)*lit*dusk*(.26+.69*sat(dot(v,solar)));
+   float upperSun=shelf*smoothstep(-.026,-.012,solar.y)+iceCloud*smoothstep(-.061,-.038,solar.y);
+   radiance+=vec3(1.,.36,.16)*upperSun*dusk*(.26+.69*sat(dot(v,solar)));
  }
  float distanceFade=smoothstep(.012,.17,v.y);
  radiance=mix(horizon*.84*(1.-through),radiance,distanceFade);
