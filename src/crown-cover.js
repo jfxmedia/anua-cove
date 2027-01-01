@@ -1,5 +1,5 @@
 import { DataTexture, RGBAFormat, LinearFilter } from 'three'
-import { land } from './coast.js'
+import { land, smooth } from './coast.js'
 import { moistureAt } from './forest-climate.js'
 
 // Two metres per texel. Leave an empty border around the eastern tree
@@ -63,4 +63,23 @@ export function crownCover() {
     texture.needsUpdate = true
   }
   return { texture, stamp, finish }
+}
+
+// CPU equivalent of the filtered crown sample in the rain vertex shader.
+// No GPU readback. R is fractional cover, G is the top in metres.
+export function crownClosure(texture, x, y, z) {
+  const data = texture?.image?.data
+  if (!data) return 0
+  const u = (x - ridge.x) / ridge.pitch - .5
+  const v = (z - ridge.z) / ridge.pitch - .5
+  const i = Math.floor(u), j = Math.floor(v)
+  if (i < 0 || j < 0 || i >= ridge.width - 1 || j >= ridge.height - 1) return 0
+  const k = 4 * (j * ridge.width + i), stride = 4 * ridge.width
+  const fx = u - i, fz = v - j
+  function sample(a) {
+    const b = a + stride
+    return (data[a] + fx * (data[a + 4] - data[a])) * (1 - fz) +
+      (data[b] + fx * (data[b + 4] - data[b])) * fz
+  }
+  return sample(k) / 255 * smooth(0, 1.5, sample(k + 1) - y)
 }

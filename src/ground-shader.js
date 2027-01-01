@@ -286,6 +286,7 @@ export const groundShader = `
   base*=mix(vec3(1.),mix(vec3(.22,.47,.25),vec3(.48,.93,.34),sat(.74*macro+.66*dapple-.18)),thicket);
   float pore=sat(.5+1.56*(.52-bumps.a)+.31*(.5-grain)+.23*print.r);
   float micro=smoothstep(.33,.95,pore);
+  float reliefHeight=(bumps.a-.52)*(.0022+.0031*soil+forest*(.0027+.005*litter));
   // Capillary darkening lasts beyond the glossy water film. Soil
   // moisture follows the mapped hollows and morning humidity.
   float soilWater=soil*sat((.12+.46*damp+.39*tint.g)*(.65+.49*humidity)+.12*(dapple-.5));
@@ -310,6 +311,32 @@ export const groundShader = `
   float free=max(retained,smoothstep(-.009,.0,depth));
   wet=max(soilWater,max(poreWater,smoothstep(-.023,.0,depth)));
   wet=sat(wet+(.62*micro-.16)*wet*(1.-wet)+print.b*(1.-wet)*.96+print.r*.19);
+  // Rain first darkens porous material. Throughfall increases as the
+  // overhead leaves fill. Let the existing water mesh own flooded pixels.
+  float rainPool=0.,rainRun=0.,throughfall=0.;
+  if(rainState.x+rainState.z>0. && depth<0.){
+    float opening=sat(roomLight.r);
+    float soaked=mix(rainState.z*rainState.z,rainState.z,soil);
+    float cover=mix(.27+.47*rainState.y,1.,opening);
+    throughfall=rainState.x*cover;
+    float bare=smoothstep(.001,.011,-depth);
+    wet=max(wet,bare*sat(.56*soaked+.69*throughfall+.17*micro*soaked));
+    // The interpolated plane meets the scan's low points first. The
+    // displaced rim of a fresh footprint holds a separate shallow lens.
+    float load=bare*smoothstep(0.,.065,rainState.z);
+    float pressed=min(-printHeight,.014*soaked)*smoothstep(.96,.998,geometric.y);
+    float column=max(coord.x-printHeight,pressed);
+    rainPool=load*smoothstep(.00005,.0017,min(column-reliefHeight,2.*column));
+    // Flow comes from mapped confluences and full sills. Elevation
+    // gives the phase a consistent direction down each changing slope.
+    if(coord.y>.06 && nearDetail>0.){
+      float surge=sin(218.*pos.y+6.7*t+4.3*dapple+1.8*grain);
+      float thread=smoothstep(.28,.92,coord.y+.38*(micro-.5)+.12*surge);
+      rainRun=bare*nearDetail*thread*(.84*throughfall+.16*rainState.y)*(.82+.18*surge);
+    }
+    free=max(free,max(rainPool,.93*rainRun));
+    wet=max(wet,max(rainPool,rainRun));
+  }
   float liquid=sat(max(max(free,print.a),seep*seep*.53)+.22*soilWater*micro+.29*wet*wet*micro);
   float pooling=smoothstep(.09,.91,liquid+(.68*micro-.25)*liquid*(1.-liquid));
   float exposed=1.-smoothstep(-.003,.019,depth);
@@ -339,13 +366,21 @@ export const groundShader = `
   // Crossbeds from successive small shifts of the sandy channel bed.
   float ruffle=sin(29.*pos.z+3.7*pos.x+1.7*sin(2.8*pos.x+.73*pos.z)+2.4*dapple+1.56*macro);
   float bedRelief=.0018*ruffle*bedMark*(.18+.82*dapple);
-  float lift=bedRelief+(bumps.a-.52)*(.0022+.0031*soil+forest*(.0027+.005*litter));
+  float lift=bedRelief+reliefHeight;
   vec3 shortSlope=surfaceSlope(n,lift);
   vec3 trackSlope=surfaceSlope(n,printHeight);
   vec3 tangent=vec3(slope.x,0.,slope.y);
   tangent-=n*dot(n,tangent);
   float flatten=1.-.57*pooling*exposed-.18*print.r;
   n=normalize(n+(tangent-shortSlope)*max(.16,flatten)-trackSlope);
+  if(rainPool+rainRun>.001){
+    vec2 rings=vec2(0.);
+    if(throughfall>0. && nearDetail*rainPool>.01)
+      rings=nearDetail*rainRipples(pos.xz,throughfall);
+    n=normalize(mix(mix(n,geometric,.43*rainRun),vec3(rings.x,1.,rings.y),rainPool));
+    rough=mix(rough,.132,max(.77*rainRun,rainPool));
+    film=max(film,max(.79*rainRun,rainPool));
+  }
   base*=1.-.082*coast.g*wet;
   base*=mix(vec3(1.),vec3(.89,1.057,1.101)*(.97+.05*ruffle),bedMark);
   base*=1.-.107*seep*(1.-bedMark);
@@ -435,13 +470,19 @@ export const groundShader = `
    vec3 rock=mix(vec3(.56,.53,.45),vec3(.32,.267,.196),rust);
    rock=mix(rock,linearize(scan),.39)*(.77+.42*relief+.55*seam.x);
    rock=mix(rock,vec3(.046,.068,.019),.65*moss);
-   base=mix(base,rock*mix(vec3(1.),vec3(.31,.37,.46),wash),stone);
+   // The upper bluff sits beyond tidal reach. Carry water from the
+   // same terrain catchment over its ledges and down exposed cracks.
+   float rainCoat=max(rainPool,rainRun);
+   float drainingWall=throughfall*crack*(1.-wall.y)*(.68+.26*sin(70.*pos.y+9.*t+5.*seam.y));
+   rainCoat=max(rainCoat,drainingWall);
+   float dampWall=max(wash,max(rainCoat,.57*throughfall+.26*rainState.z));
+   base=mix(base,rock*mix(vec3(1.),vec3(.31,.37,.46),dampWall),stone);
    vec3 gritSlope=surfaceSlope(geometric,.008*relief+.018*seam.x-.011*crack);
-   n=normalize(mix(n,normalize(geometric-gritSlope),stone));
-   rough=mix(rough,.78+.1*moss-.52*wash,stone);
-   wet=mix(wet,.16+.21*crack+.61*wash,stone);
+   n=normalize(mix(n,normalize(geometric-gritSlope*(1.-.64*rainCoat)),stone*(1.-rainPool)));
+   rough=mix(rough,mix(.78+.1*moss-.52*wash,.16,rainCoat),stone);
+   wet=mix(wet,.16+.21*crack+.61*dampWall,stone);
    ao=mix(ao,1.-.48*crack,stone);
    occ=mix(occ,1.,stone);
-   film=mix(film,wash*(1.-subsurface),stone);
+   film=mix(film,max(wash,rainCoat)*(1.-subsurface),stone);
   #endif
 `

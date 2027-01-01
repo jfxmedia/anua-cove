@@ -8,10 +8,12 @@ import { receiveGLSL } from './caustics.js'
 import { falls } from './jungle-creek.js'
 import * as T from 'three'
 import { first, uniform } from './atmosphere.js'
+import { rainBedVertex } from './rain-bed.js'
 import { groundHelpers, groundShader } from './ground-shader.js'
 import { wavesGLSL } from './surf.js'
 import { leafWeather, leafWeatherGLSL, leafFacesGLSL, leafWaterGLSL } from './leaf-weather.js'
 import { windGLSL } from './leaf-wind.js'
+import { leafRainGLSL } from './leaf-rain.js'
 import { surfaceMotionGLSL, leafMotionGLSL } from './surface-motion.js'
 import { hingeGLSL } from './brush.js'
 import { materialLightGLSL } from './contact-light.js'
@@ -63,12 +65,14 @@ const cutout =
 const needsUV = `!defined(SUN_PASS) || ${cutout} || defined(MUSA)`
 const vert =
   probeVertex +
+  rainBedVertex +
   '\n#if !defined(SUN_PASS) && !defined(FOLIAGE)\n' +
   wavesGLSL +
   waveletGLSL +
   '\n#endif\n' +
   hingeGLSL +
   windGLSL +
+  leafRainGLSL +
   `
 #if defined(FOLIAGE) && !defined(SUN_PASS)
 ${surfaceMotionGLSL}
@@ -171,7 +175,9 @@ void main(){
  #ifndef SUN_PASS
   norm=normalize(mat3(modelMatrix)*n);
  #endif
- #if ${needsUV}
+ #if defined(GROUND) && !defined(SUN_PASS)
+  coord=rainWater(uv);
+ #elif ${needsUV}
   coord=uv;
  #endif
  #if defined(SWARD) && defined(USE_INSTANCING) && !defined(FOLIAGE)
@@ -203,6 +209,7 @@ void main(){
   #endif
  #endif
  #ifdef FOLIAGE
+  vec3 restPoint=pos;
   #ifndef SUN_PASS
    // Bind each patch of dew to the resting leaf, before contact or wind.
    #ifndef STALK
@@ -273,6 +280,58 @@ void main(){
    #endif
    pos+=vec3(.71,.52,.28)*flutterNow*amount;
   #endif
+  #ifndef SUN_PASS
+   caughtRain=vec2(0.);
+  #endif
+  if(rainState.x+rainState.y>0.){
+   vec2 hit=interceptedRain(restPoint);
+   // Unhinged leaves and shared clusters use a spatial phase along the
+   // blade. A numbered hinge instead moves as one, even after compaction.
+   float key=0.,phase=0.;
+   vec2 compliance=vec2(.017,.026);
+   #if !defined(FROND) && (defined(FLEX) || defined(SOFT))
+    key=mod(slot,4096.);
+    float lever=wind;
+    #ifdef BLADE
+     // A strike to one side twists the lamina. Keep the centre line
+     // locked to the tip and stalk used by the falling beads.
+     float side=2.*fract(uv.x*2.)-1.;
+     if(uv.y<.5)lever*=1.-.23*max(0.,side*(2.*fract(key*.375)-1.));
+    #endif
+    #if defined(SWARD) || defined(GRASS) || defined(EPIPHYTE)
+     phase=dot(restPoint,vec3(1.32,1.77,-1.11));
+    #else
+     if(slot==0.)phase=dot(restPoint,vec3(.73,1.21,-.89));
+    #endif
+   #elif defined(FROND)
+    // Leave the perched bird's central rib, stalk and fruit on the gust
+    // path. Give separate palm pinnae a free outer tip.
+    float edge=uv.x<.75?smoothstep(.01,.5,abs(fract(uv.x*(8./3.))-.5)):
+                         (uv.x<.875?smoothstep(.006,.994,uv.y):0.);
+    float lever=breeze*edge;
+    compliance=vec2(.043,.024);
+    phase=dot(restPoint,vec3(.47,.61,-.35));
+   #else
+    key=seed;
+    #ifdef COMPOUND
+     float lever=min(1.,amount);
+    #else
+     // Newly unfolded blades below the wind threshold can still flick.
+     float lever=max(amount,.42*smoothstep(.01,.26,position.y));
+    #endif
+    phase=dot(restPoint,vec3(.75,.51,-.83));
+   #endif
+   float impact=rainImpulse(key,phase,t,hit.x);
+   float sag=lever*dot(compliance,vec2(hit.y,impact));
+   pos.y-=sag;
+   #ifndef SUN_PASS
+    caughtRain=vec2(max(.65*hit.x,hit.y),sag);
+    if(trackLeaf){
+     float lastImpact=rainImpulse(key,phase,trackFrame.z,hit.x);
+     offset.y+=lever*compliance.y*(impact-lastImpact);
+    }
+   #endif
+  }
   #ifndef SUN_PASS
    leafDrift=vec3(0.);
    if(trackLeaf)leafDrift=vec3(driftPixels(pos,offset),1.);
@@ -438,6 +497,7 @@ ${groundShader}
          .57*pos.y+.067*pos.z+.04*pos.x)+.093*detail).r;
   float pit=1.-smoothstep(.16,.44,grain);
   float crown=smoothstep(.34,.94,n.y);
+  vec3 rain=stoneRain(roomLight.r,geometric.y);
   float oxide=smoothstep(.50,.72,bed+.24*(detail-.5))*(1.-.83*crown);
   #ifdef TUFA
    // LOCAL_COLOR carries surveyed runoff, recess depth and a stable block seed.
@@ -502,7 +562,6 @@ ${groundShader}
     float algae=.72*smoothstep(.02,.32,fleck+.36*retained)*retained*refuge;
    #endif
    subsurface=smoothstep(.003,.066,depth);
-   film=(1.-subsurface)*coat;
    vec3 rock=mix(vec3(.161,.141,.114),vec3(.126,.085,.052),oxide);
    #ifdef CLIFF
     // Sun-bleached limestone with growth limited to protected joints.
@@ -515,20 +574,29 @@ ${groundShader}
    base=mix(base,vec3(.043,.056,.023),.66*algae);
    vec3 mat=mix(vec3(.021,.032,.009),vec3(.094,.124,.026),sat(grain+field.y));
    base=mix(base,mat,.9*moss);
+   // Rain follows the fractured joints. Keep the mineral stains and
+   // vegetation tied to the surveyed falls, even during a downpour.
+   float trace=rain.y*(1.-crown)*smoothstep(.21,.57,rivulet+.34*fissure);
+   float pulse=max(0.,cos(69.*pos.y+11.7*t+8.*rivulet+5.*block));
+   float trickle=trace*(.43+.57*pulse*pulse);
+   wet=max(wet,sat(rain.x+.64*trace));
+   coat=max(coat,sat(.34*rain.x+trickle));
+   film=(1.-subsurface)*coat;
    base*=mix(vec3(1.),vec3(.31,.37,.46),wet)*(.74+.43*relief);
    ao=(1.-.56*fissure)*(.8+.2*smoothstep(.23,.56,relief));
    rough=mix(.77+.12*moss,.19+.16*pit,coat);
    spec=mix(.035,.0204,coat);
    // Smooth the substrate's high frequencies where a continuous layer
    // of water catches directional highlights from the canopy openings.
-   float ridges=.0062*relief+.0021*grain+.0034*moss+.0006*bed;
+   float ridges=.0062*relief+.0021*grain+.0034*moss+.0006*bed+.0022*trickle;
    n=normalize(n-surfaceSlope(geometric,ridges)*(1.-.59*coat));
   #else
-   wet=sat(.12+.44*humidity+.36*pit-.24*crown);
+   wet=max(rain.x,sat(.12+.44*humidity+.36*pit-.24*crown));
+   film=sat(.46*rain.x+.64*pit*crown*rain.z);
    base=mix(vec3(.176,.161,.138),vec3(.131,.082,.048),oxide)*tint;
-   base*=(.66+.67*grain+.48*(bed-.5)+.13*crown)*(1.-.25*pit-.28*wet);
+   base*=(.66+.67*grain+.48*(bed-.5)+.13*crown)*(1.-.25*pit-.28*wet-.17*film);
    n=normalize(n-surfaceSlope(geometric,.0022*grain+.0012*bed));
-   rough=mix(.81,.56,wet)-.052*crown;
+   rough=mix(mix(.81,.56,wet)-.052*crown,.17,film);
    ao=1.-.27*pit;
   #endif
  #elif defined(HEADLAND)
@@ -687,6 +755,12 @@ ${groundShader}
    float airLoss=forestWeather.z*(1.-.84*shelter);
    float upward=smoothstep(-.52,.61,geometric.y);
    float dew=sat(supply*habit.y*(.76+.27*upward)*(1.-.39*airLoss));
+   // Catch the most water on the skyward face. Light sliding over the
+   // moving cuticle follows the gradient of its actual downward travel.
+   float rainFilm=caughtRain.x*(.18+.82*upward)*(.60+.4*habit.w);
+   dew=max(dew,caughtRain.x*(.24+.76*upward));
+   if(rainState.x+rainState.y>0.)
+    n=normalize(n+n.y*surfaceSlope(n,caughtRain.y));
    float waterBead=0.;
   #endif
   #ifdef NORMAL_MAP
@@ -907,11 +981,17 @@ ${groundShader}
    float recent=smoothstep(.005,.34,supply);
    float retreat=smoothstep(.003,.052,-depth);
    float moving=retreat*recent*(.53+.47*smoothstep(.0,.078,high-level));
+   // The scan's first channel ranks hollows by depth below their spill
+   // points. As rain accumulates a level film spreads onto their margins.
+   vec3 rain=stoneRain(roomLight.r,geometric.y);
+   float pool=retreat*smoothstep(.65,.96,geometric.y)*smoothstep(.07,.56,rain.z)
+             *smoothstep(.065,.34,route.r-.46*(1.-rain.z));
+   moving=max(moving,retreat*rain.y);
    float sheet=max(contact,1.-smoothstep(-.016-width,.016+width,
                     pos.y-max(level,front.b)-.32*wick-.014*route.g*recent));
    // Low spots hold water after the crown has cleared. The trailing
    // stain is diffuse and cannot continue feeding a moving rivulet.
-   float storage=route.r*smoothstep(.002,.24,supply);
+   float storage=max(pool,route.r*smoothstep(.002,.24,supply));
    // Resolve narrow wet paths inside the scan's drainage channels.
    // World-space XZ keeps them vertical on a wall and the same physical
    // size on every instance. A bead moves down each irregular path.
@@ -932,8 +1012,10 @@ ${groundShader}
    float receding=retreat*smoothstep(.004,.083,high-level);
    sheet*=1.-receding*(1.-supply)*(.96-.72*route.r);
    float coat=sat(max(sheet*(1.-.87*clearRidge),.19*supply)+stream+.56*storage+.08*spray);
+   coat=max(coat,max(pool,rain.x*(.23+.29*cavityTrace)));
    float pore=smoothstep(.016,.64,damp.x*(.78+.34*cavityTrace+.21*arm.g+.23*route.r));
    wet=sat(max(max(contact,.92*rim),.92*pore)+.22*spray);
+   wet=max(wet,sat(rain.x+.52*rain.y*route.g+pool));
    #if defined(STONE) || defined(PEBBLE)
     // Project at a fixed scale across the scans, including steep faces.
     // The stain is tied to long-term exposure. Only the water film moves.
@@ -986,7 +1068,7 @@ ${groundShader}
    // Thicknesses in metres. Convert the chart gradient to a surface
    // gradient using the local scale and orientation, even on mirrored UVs.
    vec2 slope=vec2(0.);
-   if(skin>.001 && (moving>.001 || supply>.002)){
+   if(skin>.001 && (moving*route.g>.001 || supply>.002)){
      vec2 stepUV=.88*exp2(lod)/sizeUV;
      vec3 weight=vec3(.00077*smoothstep(.002,.24,supply),.00091*moving,.00175*moving);
      slope=filmSlope(coord,stepUV,lod,clock,weight);
@@ -997,6 +1079,13 @@ ${groundShader}
              *sign(area)/max(abs(area),1.e-10);
    grad+=beadSlope*(moving*route.g*closeFilm);
    n=normalize(coatN-grad*skin*inversesqrt(1.+12.*dot(grad,grad)));
+   if(pool>.001){
+     vec2 rings=vec2(0.);
+     float nearPool=1.-smoothstep(3.,5.,length(cameraPosition-pos));
+     if(nearPool>0. && rainState.x>0.)rings=nearPool*rainRipples(pos.xz,rainState.x);
+     n=normalize(mix(n,vec3(rings.x,1.,rings.y),pool));
+     rough=mix(rough,.114,pool);
+   }
    spec=mix(spec,.0204,glaze);
   #elif defined(STRANDED) || defined(WOOD)
    // The encoded front peaks at .66 m. Leave room for the wick,
@@ -1220,7 +1309,15 @@ ${groundShader}
    // Reflected sky follows the local canopy gap. Only the shadowed GGX
    // lobe below adds direct sunlight to the curved water surface.
    sheen+=waterBead*(.062+.29*max(0.,leafRay.y))+.034*wet;
-   col+=ambient*gap*sheen*access*(.40+.60*openSky);
+   col+=ambient*gap*sheen*access*(.40+.60*openSky)*(1.-rainFilm);
+   if(rainFilm>.001){
+    // A water film mirrors bright openings at low angles, with a dark
+    // return from the forest floor. Keep the direct sun in the GGX lobe.
+    float fresnel=.0204+.9796*square(square(grazing))*grazing;
+    vec3 skyReturn=mix(horizon,ambient*1.67,smoothstep(.0,.54,leafRay.y));
+    vec3 reflectedLeaf=mix(fill*.22,skyReturn,gap*access*smoothstep(-.12,.16,leafRay.y));
+    col=mix(col,reflectedLeaf,rainFilm*fresnel);
+   }
  #elif defined(TRAVELER)
    #ifdef PART_SKIN
     col+=vec3(.82,.274,.112)*base*direct*sh*.31*max(0.,.45-dot(n,sun))*pow(grazing,2.);
@@ -1277,7 +1374,8 @@ ${groundShader}
      seaLight+=vec3(.004,.19,.37)*local;
      col+=base*vec3(.001,.046,.081)*local*wet;
    }
-   reflectedColor=mix(reflectedColor,seaLight,.72*glaze*openSky*(1.-smoothstep(-.55,.02,refl.y)));
+   float lagoon=1.-smoothstep(.4,1.2,pos.y-seaLine);
+   reflectedColor=mix(reflectedColor,seaLight,.72*glaze*openSky*lagoon*(1.-smoothstep(-.55,.02,refl.y)));
    col+=direct*sh*glaze*ggx(n,v,mix(.33,.172,glaze)+.04*cavity,.0204)*.52;
   #endif
   col=mix(col,reflectedColor,fresnel);
