@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import sharp from 'sharp'
-import { beachScanGLSL } from '../src/ground-shader.js'
+import { beachScanGLSL, sandMoistureGLSL } from '../src/ground-shader.js'
 import { shoalLensGLSL, solarFluxGLSL } from '../src/caustics.js'
 import { rippleLensGLSL } from '../src/caustic-spectrum.js'
 import { readProfiles } from './gpu-profile.mjs'
@@ -8,8 +8,40 @@ import { readProfiles } from './gpu-profile.mjs'
 // Test the actual patch placement with a reduced mip of both shipped
 // pigments and heights. Repeating either one can expose a grid in motion.
 export async function checkBeachOptics(page) {
+  await checkSandMoisture(page)
   await checkRippleLens(page)
   for (const size of [128, 64, 16]) await checkMip(page, size)
+}
+
+// Cross the edge of a dry solve, then let a sheet drain on the same
+// ground. Neither the buried mesh nor interpolation error is a wetting event.
+async function checkSandMoisture(page) {
+  const [dry, retreat, flood] = await readProfiles(page, `#version 450
+    layout(local_size_x=64) in;
+    layout(set=0,binding=0,std430) buffer Profile { vec4 samples[]; };
+    ${sandMoistureGLSL}
+    void main(){
+      int x=int(gl_GlobalInvocationID.x),y=int(gl_GlobalInvocationID.y);
+      float a=float(x)/127.;
+      float gap=mix(-.12,-.012,a);
+      vec2 empty=vec2(0.),left=vec2(.75,.125);
+      if(y==0)samples[x]=vec4(sandMoisture(gap,a,empty),sandMoisture(mix(-.016,.003,a),1.,empty));
+      if(y==1)samples[128+x]=vec4(sandMoisture(gap,a,left),sandMoisture(-.012,1.,a*left));
+      if(y==2)samples[256+x]=vec4(sandMoisture(.02*a,1.,empty),sandMoisture(-.0045,0.,empty));
+    }`, 3)
+  assert(dry.every(v => v === 0))
+  for (let i = 0; i < 128; i++) {
+    const j = 4 * i
+    assert.equal(retreat[j], .75)
+    assert.equal(retreat[j + 1], .125)
+    assert(Math.abs(retreat[j + 2] - .75 * i / 127) < 1e-6)
+    assert(Math.abs(retreat[j + 3] - .125 * i / 127) < 1e-6)
+    assert.equal(flood[j], flood[j + 1])
+    if (i > 0) assert(flood[j] >= flood[j - 4])
+    assert(flood[j + 2] > .89 && Math.abs(flood[j + 3] - .5) < 1e-6)
+  }
+  assert.equal(flood[0], 0)
+  assert.equal(flood[4 * 127], 1)
 }
 
 // Independent reference for the added band. Refract through the actual
