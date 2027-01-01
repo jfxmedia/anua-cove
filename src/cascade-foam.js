@@ -22,6 +22,9 @@ attribute vec4 parcel,shape;
 uniform vec2 size;
 varying vec3 point,gradient,shelter;
 varying vec2 capPixel;
+#ifdef SUBMERGED
+varying vec3 bubbleEye,bubbleAxes;
+#endif
 #ifdef FILM
 attribute vec4 span;
 varying vec2 filmCoord,patchCoord;
@@ -29,8 +32,12 @@ varying float wet;
 #endif
 void main(){
  #ifdef SUBMERGED
- point=parcel.xyz+shape.xyz*position*parcel.w;
- gradient=position/max(shape.xyz,vec3(.001));
+ // Enclose a unit ellipsoid. The pixel shader intersects it exactly
+ // so a pocket by the lens has a round contour even on the coarse mesh.
+ bubbleAxes=max(shape.xyz,vec3(.001));
+ bubbleEye=(cameraPosition-parcel.xyz)/(max(.00001,parcel.w)*bubbleAxes);
+ gradient=1.18*position;
+ point=parcel.xyz+bubbleAxes*gradient*parcel.w;
  float radius=parcel.w;
  #elif defined(SUDS)
  // Pool caps carry positive height, ledge caps negative. Turn the
@@ -93,6 +100,9 @@ const fragment = first + sprayLightGLSL + `
 uniform float foamAmount;
 varying vec3 point,gradient,shelter;
 varying vec2 capPixel;
+#ifdef SUBMERGED
+varying vec3 bubbleEye,bubbleAxes;
+#endif
 #ifndef FILM
 // Keep the cosine-power integral constant as the highlight widens.
 float capFlash(float alignment,float power){
@@ -115,14 +125,23 @@ void main(){
  float coverage=capPixel.x;
  bool visible=coverage>.005 && foamAmount>0.;
  #ifdef SUBMERGED
+ vec3 direction=normalize(gradient-bubbleEye);
+ vec3 closest=gradient-direction*dot(gradient,direction);
+ float span=1.-dot(closest,closest);
+ float edge=max(.0001,fwidth(span));
+ if(span<-.5*edge)discard;
+ coverage*=smoothstep(-.5*edge,.5*edge,span);
+ n=normalize((closest-direction*sqrt(max(0.,span)))/bubbleAxes);
  vec3 eye=normalize(cameraPosition-point);
  float lit=visible?visibility(point,vec3(0.,1.,0.),access):0.;
  vec3 diffuse=ambient*sprayFill(shelter,n)+direct*lit*(.13+.66*sat(dot(n,sun)));
  float glint=capFlash(dot(reflect(-eye,n),sun),55.);
  float rim=1.-smoothstep(.06,.78,sat(dot(n,eye)));
- float alpha=.09+.72*rim+.54*glint*lit;
+ float sky=smoothstep(.53,.96,reflect(-eye,n).y);
+ float alpha=.09+.72*rim+.54*glint*lit+.28*sky;
  vec3 color=diffuse*(.44+.52*rim)+direct*lit*glint;
- color+=ambient*rim*(.29+.56*sat(n.y))*vec3(.72,.97,.94);
+ color+=ambient*rim*(.74+1.53*sat(n.y))*vec3(.78,1.,.96);
+ color+=ambient*sky*(.56+access);
  #elif defined(SUDS)
  if(!visible || gl_FragCoord.z>texelFetch(depth,ivec2(gl_FragCoord.xy),0).r)discard;
  vec3 eye=normalize(cameraPosition-point);
@@ -140,6 +159,8 @@ void main(){
  vec3 scatter=sprayFill(shelter,mix(n,vec3(0.,1.,0.),rim));
  vec3 color=ambient*(scatter*(.51+.49*rim)+.76*sky)
            +direct*(lit*(.41*sat(dot(n,sun))+.15*wall)+glint);
+ // The underside of a curved wall sees the pale upwelling beneath it.
+ color+=ambient*wall*(.83+1.2*sky);
  #else
  // Gaps open between the finer walls as the film drains. Keep this
  // envelope when the individual dome relief becomes subpixel.

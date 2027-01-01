@@ -11,9 +11,10 @@ export function plungeRipples(creek, kicks, ppm, width, height) {
   const inverse = 1 / (radius * radius)
   let left, south
   function transfer(sum, key) {
-    // One quantum is 0.32 mm. Limit the unresolved transfer to two
-    // quanta per face (2.56 mm per cell), even under a sustained jet.
-    const amount = Math.round(2 * Math.tanh(sum * 0.5))
+    // Five 0.32 mm quanta per face keep short waves above the encoded
+    // slope resolution downstream. Even a converging jet moves at most
+    // 6.4 mm per cell on one tick. Opposite faces cancel in a broad load.
+    const amount = Math.round(5 * Math.tanh(sum * 0.5))
     if (!amount) return
     const a = key >> 1
     const vertical = key & 1
@@ -53,7 +54,7 @@ export function plungeRipples(creek, kicks, ppm, width, height) {
       const cx = (e.x - left + e.vx / (2 * rate)) * ppm - 0.5
       const cz = (e.z - south + e.vz / (2 * rate)) * ppm - 0.5
       if (cx < x0 || cx >= x1 || cz < z0 || cz >= z1) continue
-      // A 125 mL parcel at 4 m/s drives a nominal five-quanta depression.
+      // Distribute the arriving normal momentum across the wet stencil.
       const gain = 0.5 * e.volume * -e.vy / 0.0001
       for (let j = Math.ceil(cz - r); j <= cz + r; j++) {
         const z = j - cz

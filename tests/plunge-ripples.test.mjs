@@ -40,7 +40,7 @@ function replay(ppm, interval, strikes, inPool = () => true) {
         cells.push([px, pz, q])
       }
       assert.equal(net, 0)
-      assert(peak >= 2 && peak <= 8)
+      assert(peak >= 2 && peak <= 20)
       events.push({ tick: Math.round(u.t.value * 60), cells })
     },
   }

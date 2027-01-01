@@ -74,3 +74,25 @@ test('clearing and replaying the column preserves the current map and atlas boun
   creek.reset()
   assert(strip().every(q => q === 0))
 })
+
+test('the real hydrograph thins the plume and its returning caps without exhausting the batch', () => {
+  function measure(end, stride) {
+    const { creek, foam, strip } = setup()
+    let submerged = 0, surfaced = 0
+    for (let i = -180; i <= 0; i += stride) {
+      const t = end + i / 60
+      creek.advance(t, pool)
+      foam.step(t, pool, true)
+      const { entrained, surfaced: caps } = foam.stats
+      assert(entrained + caps < pocketCapacity)
+      if (i <= -60) continue
+      submerged += entrained * stride / 60
+      surfaced += caps * stride / 60
+    }
+    return { submerged, surfaced, volume: strip().slice() }
+  }
+  const full = measure(8.3, 1), mid = measure(87.2, 1), low = measure(150, 1)
+  assert(full.submerged > mid.submerged && mid.submerged > low.submerged && low.submerged > 0)
+  assert(full.surfaced > mid.surfaced && mid.surfaced > low.surfaced && low.surfaced > 0)
+  assert.deepEqual(mid.volume, measure(87.2, 2).volume)
+})

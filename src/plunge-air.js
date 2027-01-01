@@ -24,10 +24,10 @@ export function plungeVolume(atlas, left, top) {
   function scatter(x, z, d, r) {
     const a = (x - x0) * ppm - .5, b = (z - z0) * ppm - .5
     const t = min(3, max(0, d / layer - .5)), k = min(2, floor(t)), f = t - k
-    const reach = ppm * (.064 + .22 * d)
+    const reach = ppm * (.061 + .16 * d)
     const inverse = 1 / (reach * reach)
     // Conserve the integral as the entrained fine air disperses.
-    const mass = (.24 + 68 * r) * min(1, d / r) * inverse
+    const mass = (.22 + 52 * r) * min(1, d / r) * inverse
     const right = min(w - 2, floor(a + reach)), end = min(h - 2, floor(b + reach))
     for (let j = max(1, Math.ceil(b - reach)); j <= end; j++) {
       const row = 1 - (j - b) ** 2 * inverse
@@ -70,6 +70,30 @@ vec4 plungeLayers(vec2 p,vec2 drift,float path){
  vec4 a=vec4(plungeSample(p+drift*d.x).r,plungeSample(p+drift*d.y).g,
              plungeSample(p+drift*d.z).b,plungeSample(p+drift*d.w).a);
  return a*clamp((path-d)/${layer}+.5,0.,1.);
+}
+// A submerged eye can look sideways along a layer. Integrate only
+// the ray segment inside the cloud's world bounds and in front of
+// the first opaque receiver (or the underside of the surface).
+vec3 throughPlunge(vec3 light,vec3 ray,float path,float level,float amount){
+ const vec3 center=vec3(${x0 + w / (2 * ppm)},${falls.y - 2 * layer},${falls.z}.);
+ const vec3 extent=vec3(${w / (2 * ppm)},${2 * layer + .08},${h / (2 * ppm)});
+ vec3 inv=1./mix(ray,vec3(.00001),lessThan(abs(ray),vec3(.00001)));
+ vec3 t0=(center-cameraPosition)*inv;
+ vec3 spread=extent*abs(inv);
+ vec3 lo=t0-spread,hi=t0+spread;
+ float start=max(0.,max(lo.x,max(lo.y,lo.z)));
+ float end=min(path,min(hi.x,min(hi.y,hi.z)));
+ if(end<=start || amount<=0.)return light;
+ float stepSize=(end-start)/12.;
+ float density=0.;
+ for(int i=0;i<12;i++){
+   vec3 pt=cameraPosition+ray*(start+(float(i)+.5)*stepSize);
+   vec4 weights=max(vec4(0.),1.-abs((level-pt.y)/${layer}-vec4(.5,1.5,2.5,3.5)));
+   density+=dot(plungeSample(pt.xz),weights);
+ }
+ float thickness=density*stepSize*amount;
+ vec3 glow=ambient*mix(vec3(.29,.78,.68),vec3(.86,.97,.91),smoothstep(.02,.38,thickness));
+ return mix(light,glow,.86*(1.-exp(-5.2*thickness)));
 }
 `
 }
