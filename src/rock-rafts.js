@@ -52,7 +52,7 @@ function survey(colliders) {
       if (l?.block === b.block && r?.block === b.block && abs(l.x - b.x) + abs(r.x - b.x) < 0.058)
         sources.push(i)
     }
-    return { side, line, sources, credit: 0, load: 0 }
+    return { side, line, sources, credit: 0, load: 0, impulse: 0, hit: null }
   })
 }
 
@@ -82,14 +82,72 @@ export function rockRafts(creek) {
     stats.sites = banks[0].sources.length + banks[1].sources.length
     reset()
   }
+  // Choose a real recent strike in proportion to its normal impulse.
+  // Sampling a source rather than averaging positions keeps separate jets
+  // from painting the undisturbed water between them.
+  function supply(bank, hit, weight) {
+    if (!(weight > 0)) return
+    bank.impulse += weight
+    if (random() * bank.impulse < weight) bank.hit = hit
+  }
+
+  // In plan view the front is x=wall(z), with waterward normal
+  // (-1, dx/dz). Only faces open to this particular patch of churn
+  // can trap new caps. Reject the lee of projecting blocks even
+  // when the local normal of the recessed facet happens to point out.
+  function exposure(cell, hit) {
+    const dx = cell.x - hit.x,
+      dz = hit.z - cell.z
+    const d2 = dx * dx + dz * dz
+    const facing = dx + cell.tangent * dz
+    if (facing <= 0 || d2 > 0.76 ** 2 || abs(dz) > 0.38) return 0
+    const alignment = facing / sqrt(max(0.0001, d2) * (1 + cell.tangent ** 2))
+    return (
+      smooth(0.06, 0.78, alignment) *
+      (1 - smooth(0.08, 0.38, abs(dz))) *
+      (1 - smooth(0.38, 0.76, sqrt(d2)))
+    )
+  }
+  function clearPath(cell, hit) {
+    // Only test the selected string, not every candidate on each tick.
+    const steps = max(2, Math.ceil(abs(hit.z - cell.z) / 0.025))
+    for (let k = 1; k < steps; k++) {
+      const f = k / steps
+      const x = cell.x + f * (hit.x - cell.x),
+        z = cell.z + f * (hit.z - cell.z)
+      if (sprayHitsRock(x, falls.y, z)) return false
+    }
+    return true
+  }
+  function receiver(bank, hit) {
+    let total = 0
+    for (const i of bank.sources) {
+      const c = bank.line[i]
+      total += exposure(c, hit)
+      c.cumulative = total
+    }
+    if (!total) return -1
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const pick = random() * total
+      for (const i of bank.sources) {
+        const c = bank.line[i]
+        if (c.cumulative <= pick) continue
+        if (clearPath(c, hit)) return i
+        break
+      }
+    }
+    return -1
+  }
   // Integrate real entraining strikes separately on the two sides.
   // This is an unresolved supply to the sheltered edges, not a claim
   // that we tracked every underwater bubble from the point of impact.
   function feed(t, initial) {
     const hits = creek.cascade?.strikes ?? []
     const end = Math.round(t * 60)
-    let left = 0,
-      right = 0
+    for (const bank of banks) {
+      bank.impulse = 0
+      bank.hit = null
+    }
     for (let i = hits.length - 1; i >= 0; i--) {
       const e = hits[i]
       if (e.i <= end - 6) break
@@ -98,24 +156,32 @@ export function rockRafts(creek) {
       if (abs(e.z - falls.z) > falls.width || abs(e.x - ledgeWall(1, falls.y, e.z)) > 0.98) continue
       const impulse = e.volume * max(0, (e.speed ?? -e.vy) - 0.35) * (0.45 + e.rough)
       const share = smooth(-0.2, 0.2, e.z - falls.z)
-      left += impulse * (1 - share)
-      right += impulse * share
+      supply(banks[0], e, impulse * (1 - share))
+      supply(banks[1], e, impulse * share)
     }
     for (const bank of banks) {
       if (!bank.sources.length) continue
-      const dose = min(1.2, (bank.side < 0 ? left : right) * 69)
+      const dose = min(1.2, bank.impulse * 69)
       bank.load += (initial ? 1 : 0.18) * (dose - bank.load)
+      if (!bank.hit) continue
       bank.credit += bank.load * (initial ? 118 : 2.05)
       // An irregular string arrives together, but every cap has its
       // own drag, size and drainage time from the moment it surfaces.
       while (bank.credit >= 6) {
         const n = min(floor(bank.credit), 6 + floor(random() * 14))
         bank.credit -= n
-        const j = bank.sources[floor(random() * bank.sources.length)]
+        const j = receiver(bank, bank.hit)
+        if (j < 0) continue
         for (let h = 0; h < n; h++) {
           const i = j + Math.round((random() - random()) * 11)
           const cell = bank.line[i]
-          if (!cell || cell.block !== bank.line[j].block || abs(cell.x - bank.line[j].x) > 0.048)
+          if (
+            !cell ||
+            cell.block !== bank.line[j].block ||
+            abs(cell.x - bank.line[j].x) > 0.048 ||
+            !exposure(cell, bank.hit) ||
+            !clearPath(cell, bank.hit)
+          )
             continue
           const radius = 0.0022 + 0.007 * random() ** 2
           const z = cell.z + (random() - 0.5) * dz
