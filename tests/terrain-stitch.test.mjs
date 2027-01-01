@@ -236,7 +236,7 @@ test('home and cliff strips match the survey grids at either LOD, including norm
   assert.deepEqual(point(t,t.count-1),horizontal(bottom[0],false)[1])
   assert.deepEqual(point(v,westCount-1),horizontal(bottom[0],false,'normal')[0])
   assert.deepEqual(point(v,t.count-1),horizontal(bottom[0],false,'normal')[1])
-  const cellsToBatch=meshes.filter(m=>m.name.endsWith(' transition'))
+  const cellsToBatch=meshes.filter(m=>m.name?.endsWith(' transition'))
   const material={defines:{GROUND:1,LOCAL_COLOR:1}}
   const world={
     children:cellsToBatch.map(m=>({...m,isMesh:true,material,layers:{mask:7,isEnabled:()=>true}})),
