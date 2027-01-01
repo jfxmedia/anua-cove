@@ -1,5 +1,7 @@
 import * as T from 'three'
 import { rng } from './coast.js'
+import { cloudReceiver } from './cloud-shadow.js'
+import { shaftVisibility } from './sun-shafts.js'
 import { climateGLSL } from './crown-cover.js'
 import { radianceGLSL } from './radiance.js'
 import { showerAt } from './rain-cycle.js'
@@ -13,7 +15,11 @@ attribute vec4 drop;
 uniform float t,eyeDepth;
 uniform vec2 mistTravel,size;
 uniform vec4 seaWind;
-uniform vec3 ambient,direct;
+uniform vec3 ambient,clearSun,sun;
+uniform highp sampler2DShadow shadowTex,movingTex;
+uniform mat4 lightVP,fixedVP;
+${cloudReceiver}
+${shaftVisibility}
 varying vec2 q;
 varying vec4 light;
 void main(){
@@ -50,7 +56,12 @@ void main(){
   // Gaps in the canopy pass more direct rain. Leave some throughfall in
   // cover; water collected and released at leaf tips is handled by dew.
   float strength=.64*smoothstep(.028,.145,-eyeDepth)*fade*(1.-.84*shelter)*diameter/width;
-  light=vec4(storeLight(ambient*1.24+direct*(.38-.30*shelter)),strength);
+  // A drop in a shaft can catch the sun even with the eye in shade.
+  // The visible trails all lie within the overlapping shadow maps.
+  float beam=cloudLight(point);
+  if(beam>0.)beam*=shaftVisibility((fixedVP*vec4(point,1.)).xyz*.5+.5,
+                                  (lightVP*vec4(point,1.)).xyz*.5+.5);
+  light=vec4(storeLight(ambient*1.24+clearSun*(.38*beam)),strength);
 }`
 
 const fragment = `

@@ -81,6 +81,22 @@ detail over coarse offshore triangles. The outer band fades to clear
 direct light at sea. Diffuse fill follows the broad weather front so
 walking into shade leaves distant sunlit surfaces lit.
 
+[Sun shafts](../src/sun-shafts.js) use the existing reduced-resolution
+[lighting pass](../src/light-field.js). In the first 23 m, moving foliage
+and fixed terrain shadow the suspended mist. Three samples of the broader
+cloud pattern span that path. Beyond it, seven handheld or ten desktop
+samples follow the projected gaps for up to 480 m, stopping sooner at
+opaque geometry, mean sea level or high optical depth. This longer path
+resolves cloud shade only. A depth-aware filter keeps distant shafts
+behind nearby leaves. The scattering term has no separate frame history.
+
+Try `?start=rainforest&hour=7.3` and
+compare noon and late afternoon. Light is strongest looking toward the
+sun through an opening. Humidity and retained water increase scattering,
+while a dense shower shortens the path. The effective 45 m rain depth and
+haze coefficients are tuning choices. [Puerto Rico field observations](https://www.usgs.gov/publications/drought-stress-and-hurricane-defoliation-influence-mountain-clouds-and-moisture)
+support the link between recent rain and persistent cloud moisture.
+
 The sky and mirror integrate 14 intervals, concentrated near cloud base,
 plus two thin upper crossings. Smaller reflections use three coarse
 intervals and the same upper layers. The [packed volume](../src/cloud-noise.js)

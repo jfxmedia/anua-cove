@@ -245,7 +245,8 @@ export function createView(
     clip: uniform(new T.Vector2(camera.near, camera.far)),
     size: uniform(new T.Vector2()),
     reflectionVP: u.mirrorVP,
-    sunlight: u.direct,
+    // The scattering integral already includes the local cloud path.
+    sunlight: u.clearSun,
   }
   const dew = leafDew(world, u, projection.size, brush, garden.tips, deposit, garden.leaves)
   const lighting = lightField(u, projection, compact)

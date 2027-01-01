@@ -324,6 +324,12 @@ ${waterMotionGLSL}
 vec4 finishWater(vec3 water,float here){
  water=mix(water,horizon*.62,.78*(1.-exp(-here*.0033)));
  if(rainState.x>0.)water=mix(water,.84*horizon,1.-exp(-rainExtinction(here)));
+ // In the distance the column hides the bed. Carry the light in front
+ // of it over foam and glints too. The field ray ends at sea level.
+ if(here>9. && eyeDepth<0.){
+   vec4 rays=textureGather(lightField,gl_FragCoord.xy/size,1);
+   water+=clearSun*(.218*.25*dot(rays,rays)*smoothstep(9.,22.,here));
+ }
  return vec4(storeLight(water),1.);
 }
 void main(){
@@ -797,7 +803,8 @@ void main(){
  #ifdef SEA_PROFILE_BED_LIGHT
  if(haze<1.)bottom=mix(rawBedLight(pixelCoord),bottom,haze);
  #else
- if(haze<1.)bottom=mix(bedLight(pixelCoord,baseDepth,direct),bottom,haze);
+ vec3 bedSun=clearSun*(1.-smoothstep(9.,22.,here));
+ if(haze<1.)bottom=mix(bedLight(pixelCoord,baseDepth,bedSun),bottom,haze);
  #endif
  // The bed already contains its own shadow. Light the column and foam
  // using the surface footprint folded into vis above.

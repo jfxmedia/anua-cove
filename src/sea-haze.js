@@ -1,6 +1,7 @@
 // Light carried by airborne water droplets, separate from the forest fog.
 // Emit small expanding wind-blown volumes only at a source of churn.
 import * as T from 'three'
+import { cloudReceiver } from './cloud-shadow.js'
 import { changedItems } from './dynamic-attributes.js'
 import { rng, clamp } from './coast.js'
 import { waterShelterGLSL } from './reflection.js'
@@ -26,8 +27,9 @@ void main(){
  gl_Position=projectionMatrix*pos;
 }`
 const fragment =
-  first + sprayLightGLSL +
+  first + sprayLightGLSL + cloudReceiver +
   `
+uniform vec3 clearSun;
 uniform sampler2D depth;
 uniform vec2 size,clip;
 varying vec3 airPoint,info,shelter;
@@ -49,7 +51,7 @@ void main(){
  float phase=pow(max(.0,dot(eyeDir,sun)),5.);
  vec3 up=vec3(0.,1.,0.);
  float beam=visibility(airPoint,up,skyAccess(shelter,vec2(0.)));
- vec3 light=ambient*sprayFill(shelter,up)*.88+direct*(.43+1.67*phase)*beam;
+ vec3 light=ambient*sprayFill(shelter,up)*.88+clearSun*(.43+1.67*phase)*beam*cloudLight(airPoint);
  gl_FragColor=vec4(storeLight(light),min(.36,opacity*(1.+.52*phase)));
 }`
 export function seaHaze(scene, params, compact) {
