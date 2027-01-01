@@ -169,7 +169,7 @@ test('a local splash changes foam and momentum without creating volume', () => {
 })
 test('every registered wet prop has a baked drainage texture of the requested size', async () => {
   for (const [id, asset] of Object.entries(wetAssets)) {
-    const map = await sharp('public/assets/' + id + '-runoff.png').metadata()
+    const map = await sharp('public/assets/' + (asset.material || id) + '-runoff.png').metadata()
     assert.equal(map.width, asset.size)
     assert.equal(map.height, asset.size)
     assert.equal(map.channels, 3)

@@ -20,7 +20,8 @@ assert(page.includes(await readFile('public/credits.txt', 'utf8')), 'missing emb
 const manifest = JSON.parse(await readFile('dist/app.webmanifest'))
 for (const icon of manifest.icons) assert(assets.includes(icon.src.replace(/^\//, '')), icon.src)
 for (const [name, a] of Object.entries(wetAssets)) {
-  for (const path of [(a.model || name) + '.glb', name + '-runoff.png', (a.material || name) + '.webp'])
+  if (!a.beach) assert(assets.includes('assets/' + (a.model || name) + '.glb'))
+  for (const path of [(a.material || name) + '-runoff.png', (a.material || name) + '.webp'])
     assert(assets.includes('assets/' + path), path)
 }
 for (const name of [

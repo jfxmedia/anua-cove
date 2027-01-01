@@ -1,5 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { batchCoastCells } from '../src/beach-mesh.js'
 import { terrain, series, grid } from '../src/geometry.js'
 import { land, pigments } from '../src/coast.js'
 import { creekAt } from '../src/jungle-creek.js'
@@ -235,6 +236,27 @@ test('home and cliff strips match the survey grids at either LOD, including norm
   assert.deepEqual(point(t,t.count-1),horizontal(bottom[0],false)[1])
   assert.deepEqual(point(v,westCount-1),horizontal(bottom[0],false,'normal')[0])
   assert.deepEqual(point(v,t.count-1),horizontal(bottom[0],false,'normal')[1])
+  const cellsToBatch=meshes.filter(m=>m.name?.endsWith(' transition'))
+  const material={defines:{GROUND:1,LOCAL_COLOR:1}}
+  const world={
+    children:cellsToBatch.map(m=>({...m,isMesh:true,material,layers:{mask:7,isEnabled:()=>true}})),
+    remove(m){this.children.splice(this.children.indexOf(m),1)},
+  }
+  batchCoastCells(world,env)
+  const batch=meshes.at(-1)
+  assert.equal(batch.name,'Terrain transitions')
+  assert.equal(world.children.length,0)
+  assert(batch.cast && batch.reflect)
+  let vertex=0, index=0
+  for (const {geometry:g} of cellsToBatch) {
+    for (const key of ['position','normal','shade']) {
+      const a=g.attributes[key].array
+      assert.deepEqual(batch.geometry.attributes[key].array.subarray(3*vertex,3*vertex+a.length),a)
+    }
+    for(const i of g.index.array)assert.equal(batch.geometry.index.array[index++],i+vertex)
+    vertex+=g.attributes.position.count
+  }
+  assert.equal(batch.geometry.index.count,index)
   console.log('Eastern seabed strip:', { triangles:idx.length/3, addedTriangles:extra, watertightArea:area })
 })
 

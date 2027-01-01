@@ -195,17 +195,18 @@ recordedSwell('successive rollers collapse in different places and leave moving 
   const sample = (f) => beach.advance(1.3 + f / 30)
   // The first front meets the return several cells seaward of the next.
   // Resolve the brief overlap as the column loads and releases.
+  // The scanned shore shifts this crossing one 30 Hz sample later.
   let firstBreak = false
-  for (let frame = 0; frame <= 60; frame++) {
+  for (let frame = 0; frame <= 61; frame++) {
     sample(frame)
     // Follow the front through the transect, within one cell of the mark.
-    if (frame >= 55) {
+    if (frame >= 56) {
       for (const j of [at(-0.7) - beach.w, at(-0.7), at(-0.7) + beach.w])
         if (beach.front[j] > 0.6 && c[j] > 0.55) firstBreak = true
     }
   }
   assert(firstBreak)
-  for (let frame = 61; frame <= 120; frame++) sample(frame)
+  for (let frame = 62; frame <= 120; frame++) sample(frame)
   const face = at(-1.45)
   assert(beach.crest[face] > 0.04 && beach.rise[face] > 0.3)
   assert(c[face] < 0.04 && beach.breaking[face] < 0.05)

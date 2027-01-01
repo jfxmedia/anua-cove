@@ -4,34 +4,34 @@
   "dx": 0.125,
   "x": -24,
   "z": -12,
-  "solid": 10436,
+  "solid": 10582,
   "frequencies": [
     {
       "omega": 0.554,
       "steps": 568,
       "courant": 0.5907896981018338,
-      "wetCells": 9991,
-      "maxGain": 1.5696136900806557,
-      "rmsGain": 1.3720060617040402,
-      "relativeRockEffect": 0.260876278232784
+      "wetCells": 9890,
+      "maxGain": 1.5699348315037327,
+      "rmsGain": 1.3723474436499778,
+      "relativeRockEffect": 0.2537589275951325
     },
     {
       "omega": 0.879,
       "steps": 358,
       "courant": 0.5840910188501024,
-      "wetCells": 9991,
-      "maxGain": 1.5699991462686456,
-      "rmsGain": 1.1691387296024787,
-      "relativeRockEffect": 0.4787763880226036
+      "wetCells": 9890,
+      "maxGain": 1.5699974650693147,
+      "rmsGain": 1.1637977550560112,
+      "relativeRockEffect": 0.47381168620681263
     },
     {
       "omega": 1.386,
       "steps": 227,
       "courant": 0.5676887800230284,
-      "wetCells": 9991,
-      "maxGain": 1.5699933453686958,
-      "rmsGain": 1.1201298471286094,
-      "relativeRockEffect": 0.6933917288545928
+      "wetCells": 9890,
+      "maxGain": 1.5699991232078734,
+      "rmsGain": 1.1297351272326839,
+      "relativeRockEffect": 0.7341539863459552
     }
   ],
   "propagation": {
