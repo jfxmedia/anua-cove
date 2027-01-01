@@ -7,6 +7,7 @@ export const wakeSolve = `
 ${shoreLookupGLSL}
 uniform sampler2D wakeInput;
 uniform highp sampler2DArray currents;
+uniform float creekScale;
 uniform vec4 wakeRegion; // lower world corner, tile width in texels, active
 uniform ivec2 scroll;
 const vec4 still=vec4(128./255.,128./255.,0.,0.);
@@ -53,7 +54,7 @@ vec4 localWater(ivec2 tile,int width){
    vec4 flow=fresh?still:texelFetch(state,q,0);
    vec2 v=(flow.rg*255.-128.)/94.;
    vec2 stream;
-   if(forest)stream=creekFlow(p);
+   if(forest)stream=creekFlow(p)*creekScale;
    else stream=offshore?vec2(0.):(shoreRead(currents,lookup,0.).rg*255.-128.)/80.;
    // At an exposed survey face, turn incoming momentum along the
    // tangent. A receding or submerged obstacle cannot seed whitewater.

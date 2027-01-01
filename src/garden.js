@@ -22,7 +22,9 @@ export const rootBeds = [
   [2, -0.72, 9.35, 1.35, 0.86],
   [1, 1.35, 8.94, 0.34, 0.96],
   [0, -4.92, 6.7, 0.82, 1.07],
-  [0, 6.82, 6.29, 0.2, 1.1],
+  // Retain the stamp's slot but move the drowned flare out of the
+  // thalweg to the Pachira on the near lip. This survey predates setback.
+  [1, 12.22, 18.3 - setback(12.22), -0.13, 0.78],
   [0, 5.04, 7.33, -1.28, 1.06],
   [2, -2.84, 7.22, -1.17, 0.88],
   [1, -1.5, 16.31, 0.52, 1.29],
@@ -152,7 +154,7 @@ for (const bed of [rootBeds, specimens, wrack, hummocks, vineBeds, flowers]) {
   const col = bed === rootBeds || bed === specimens || bed === wrack ? 1 : 0
   for (const row of bed) if (bed !== wrack || row[2] > 4.6) row[col + 1] += setback(row[col])
 }
-rootBeds.push([1, 4.01, 15.48, 0.8, 1.05], [2, 10.51, 13.64, 0.92, 1.12], [0, 5.71, 17.27, -0.24, 1.34])
+rootBeds.push([1, 4.01, 15.48, 0.8, 1.05], [2, 10.51, 13.64, 0.92, 1.12], [2, 6.45, 20.26, 1.27, 0.86])
 specimens.push(
   [1, 3.81, 14.93, 1.17, 1.82, 0.74],
   [0, 10.47, 14.4, 1.1, 1.2, 0.76],

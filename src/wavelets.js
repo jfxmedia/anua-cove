@@ -1,4 +1,5 @@
 import { creekGLSL } from './creek-water.js'
+import { flowFraction } from './rain-cycle.js'
 import { shorePagesGLSL } from './shore-pages.js'
 import { minRise, fullRise } from './rock-contact.js'
 // Local wave propagation over the scanned shore. The two most recent
@@ -248,6 +249,7 @@ export function waveletField(renderer, swash, u, adaptive = false) {
     kicks: uniform(impulses),
     density: uniform(ppm),
     t: uniform(0),
+    creekScale: uniform(1),
     dt: uniform(dt),
     firstStep: uniform(false),
     emit: uniform(false),
@@ -355,6 +357,7 @@ export function waveletField(renderer, swash, u, adaptive = false) {
     }
     uniforms.state.value = src.texture
     uniforms.t.value = time
+    uniforms.creekScale.value = flowFraction(time)
     uniforms.firstStep.value = first
     uniforms.emit.value = endHit > 0 && !first
     if (uniforms.emit.value) {

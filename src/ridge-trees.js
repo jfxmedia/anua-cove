@@ -10,6 +10,7 @@ import { trunk } from './collisions.js'
 import { trunkPath } from './trunk-path.js'
 import { floorSample } from './trail-floor.js'
 import { gumboLimbo, seaGrapes, trumpetTrees } from './tree-sites.js'
+import { sangrilloStand } from './sangrillo.js'
 
 const { PI, cos, sin } = Math
 const turn = PI * (3 - Math.sqrt(5))
@@ -187,11 +188,11 @@ function branches() {
     }
     const wood = env.material('ficus', ['WOOD', 'DOUBLE', 'LOCAL_COLOR', 'RANGE_FADE'])
     const mesh = env.add(g, wood, true, coastal)
-    mesh.name = coastal ? 'Sea grape stems' : 'Gumbo limbo and trumpet tree forks'
+    mesh.name = coastal ? 'Sea grape stems' : 'Gumbo limbo, sangrillo and trumpet tree forks'
     mesh.userData.foliageRange = 66
     mesh.userData.tileSize = 4
   }
-  return { grow, finish }
+  return { grow, finish, skin: { positions, indices, colors, uv } }
 }
 
 // A sea-grape raceme hangs from a leaf axil. Pair a sturdy shoot with a
@@ -498,6 +499,7 @@ export function ridgeTrees(env, stampCrown, coveOnly = false) {
   }
 
   for (const group of [seaGrapes, trumpetTrees, gumboLimbo]) for (const site of group) tree(site, group)
+  sangrilloStand(env, inland, leaf, ground, stampCrown, distant)
   coastal.finish(env, true)
   inland.finish(env, false)
   env.flush(66, false)

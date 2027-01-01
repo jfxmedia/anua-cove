@@ -1,6 +1,8 @@
 import { Vector3 } from 'three'
 import { foliageBed } from './botany.js'
 import { creekAt, creekPath, falls, pool } from './jungle-creek.js'
+import { section, head } from './spring-layout.js'
+import { moistureAt } from './forest-climate.js'
 import { nearestTrail } from './mountain.js'
 import { land, rng } from './coast.js'
 import { understoryPlant } from './trail-plants.js'
@@ -136,6 +138,56 @@ export function creekPlants(env) {
     }
   })
   fallGardens(env)
+  bankPockets(env)
+}
+
+// Low, broken lines of trapped litter, with young Adiantum fans on
+// sheltered shoulders. Keep the exposed mouth and the walk-in bank open.
+function bankPockets(env) {
+  const { leaf, finish } = foliageBed(env)
+  function drift(x, z, nx, nz, sheltered) {
+    const random = rng(28173 + Math.round(z * 100) + Math.round(x * 100) * 1901)
+    const obstacles = env.colliders.filter(o =>
+      (o.shape || o.bottom == null) && Math.abs(o.x - x) < 1 + Math.max(o.rx, o.rz) &&
+      Math.abs(o.z - z) < 1 + Math.max(o.rx, o.rz))
+    for (let i = 0; i < 10; i++) {
+      const fern = sheltered && i < 2
+      const across = (fern ? .32 : .19) + .28 * random()
+      const along = (random() - .5) * 1.18
+      const X = x + nx * across - nz * along, Z = z + nz * across + nx * along
+      const site = creekAt(X, Z)
+      const level = site?.level ?? head(Z)
+      const y = ground(env, X, Z)
+      if (y < level + .04 || y > level + .41 || moistureAt(X, Z, y) < .69) continue
+      if ((nearestTrail(X, Z)?.distance ?? 6) < 1.25) continue
+      if (obstacles.some(o => o.shape ? o.shape.height(X, Z) > y :
+        hypot(X - o.x, Z - o.z) < o.rx + .06)) continue
+      const root = new Vector3(X, y + (fern ? -.013 : .008), Z)
+      const a = random() * 6.28
+      if (!fern) {
+        const l = .078 + .139 * random()
+        // Most leaves settle lengthwise along the high-water mark.
+        const angle = Math.atan2(nx, -nz) + (i % 2 ? Math.PI : 0) + .29 * (a - Math.PI)
+        leaf(root, 'fallen', angle, l, .23 * l, .11, .19, [.68, .54, .39],
+          { steps: 3, fold: .1 + random() * .27, ground: true, flex: 0, wind: 0 })
+        continue
+      }
+      for (let j = 0; j < 5; j++) {
+        const l = .18 + .18 * random()
+        leaf(root, 'maidenhair', a + j * 2.4, l, .166 * l, .95 + .12 * j, .74 + random() * .65,
+          [.76, 1.14, .73], { baseTint: [.26, .17, .35], steps: 4, fold: -.17,
+            twist: random() - .5, swerve: .35 * random() - .17, wind: .1 })
+      }
+    }
+  }
+  // Follow the surveyed left/right radii downstream, then the pool rim.
+  for (const [z, side] of [[6.2, 1], [8.4, -1], [10.8, 1], [12.6, 1], [14.7, -1], [16, 1]]) {
+    drift(section(z) + side * section(z, side < 0 ? 2 : 3), z, side, 0, z >= 10)
+  }
+  for (const a of [1.42, 2.14, 4.85]) {
+    drift(pool.x + pool.rx * cos(a), pool.z + pool.rz * sin(a), cos(a), sin(a), true)
+  }
+  finish('Creek bank pockets', 11, false)
 }
 
 // A vertical ray finds shelves that collect litter. A horizontal ray

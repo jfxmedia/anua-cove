@@ -6,6 +6,7 @@ import { ledgeBack, ledgeFront, ledgeHeight, sprayHitsRock } from './falls-rock.
 import { advect, divert, firstContact, insideBody, poolContact, receiver, sprayApproach, sweepBodies, sweptBounds } from './cascade-contact.js'
 import { rng, land } from './coast.js'
 import { maxFrameSeconds } from './day.js'
+import { flowFraction } from './rain-cycle.js'
 
 // Follow each parcel from the spring to the pool so even a free jet
 // across a gap delivers the right volume and momentum.
@@ -306,16 +307,24 @@ export function cascadeFlow(seed = 413993) {
     if (tick === undefined || x < falls.x || x > falls.x + 1.6) return
     const source = creekAt(x, z)
     if (!source || source.bank >= 0) return
-    const delay = (x - falls.x) / -source.vx
-    inflow.push({ arrival: tick + 1 + Math.round(rate * delay), z, power: min(1, power) })
+    // Remaining travel in full-current ticks. A disturbance upstream
+    // slows down or speeds up with the water carrying it to the brink.
+    const remaining = rate * ((x - falls.x) / -source.vx)
+    inflow.push({ remaining, z, power: min(1, power) })
   }
 
   function launch(i, random) {
     const layer = row(i)
+    // Relative head at an ideal broad crest (unit flow ~ head^1.5).
+    // Use the surveyed grooves to partition that flow, not as a measured
+    // rating curve. The two low notches outlast the shoulders and saddle.
+    const fraction = flowFraction(i / rate)
+    const drawdown = 1 - fraction ** (2 / 3)
     pressure = .94 * pressure + .19 * (random() - .5)
     for (let k = inflow.length - 1; k >= 0; k--) {
       const d = inflow[k]
-      if (d.arrival > i) continue
+      d.remaining -= fraction
+      if (d.remaining >= -.5 * fraction) continue
       for (let j = 0; j < strands; j++) {
         const offset = nozzle[j].z - d.z
         const push = Math.exp(-18 * offset * offset) * d.power
@@ -330,6 +339,16 @@ export function cascadeFlow(seed = 413993) {
       const s = swirl[j] = .94 * swirl[j] + .32 * (random() - .5)
       const c = turn[j] = .96 * turn[j] + .19 * (random() - .5)
       const grain = random() - .5
+      // Keep the noise sequence and fixed row layout even when a lane
+      // dries. Retire the slot before any pressure, film or spray work.
+      const head = 1 - drawdown / (.36 + .64 * a.channel)
+      p.live = null
+      if (head < .01) {
+        p.volume = p.load = p.radius = 0
+        p.stage = 3
+        p.end = -Infinity
+        continue
+      }
       p.vx = clamp(a.speed * (1 + .052 * pressure + .068 * s), .89, 1.48)
       p.vy = .075 * s + .028 * grain
       p.vz = lateralSpeed(a) + .087 * c
@@ -339,13 +358,12 @@ export function cascadeFlow(seed = 413993) {
       const limit = ledgeBack(endZ) - .018
       const time = dropTime(falls.y + falls.drop - ledgeHeight(0, limit, endZ), p.vy)
       p.vx = max(p.vx, (falls.x - limit) / time)
-      p.load = clamp(.29 + .76 * a.channel + .58 * s + .15 * grain, .028, 1.54)
+      p.load = clamp(.29 + .76 * a.channel + .58 * s + .15 * grain, .028, 1.54) * sqrt(head)
       p.rough = min(1, abs(s) + .56 * abs(c) + .26 * abs(grain))
-      p.volume = a.area * p.vx * p.load
+      p.volume = a.area * p.vx * p.load * head
       total += p.volume
       p.stage = 0
       p.released = 0
-      p.live = null
       p.side = Math.sign(a.across)
       if (fluid && tick !== undefined) {
         p.live = { x: falls.x, y: falls.y + falls.drop, z: a.z, vx: -p.vx, vy: p.vy, vz: p.vz,
@@ -357,8 +375,12 @@ export function cascadeFlow(seed = 413993) {
         p.end = p.arcs[2].hit
       }
     }
+    // Normalize only at birth. Parcels already in flight, clinging to
+    // stone or landing in the pool keep the volume they left with.
+    const scale = discharge * fraction / (rate * total)
     for (const p of layer) {
-      p.volume *= discharge / (rate * total)
+      if (!p.volume) continue
+      p.volume *= scale
       p.radius = clamp(sqrt(p.volume * rate / (Math.PI * 2.6)), .01, .042)
     }
   }
@@ -391,6 +413,12 @@ export function cascadeFlow(seed = 413993) {
     const angle = (random() - .5) * 4.75
     const fine = secondary ? .72 : 1
     const launchSpeed = sprayApproach(hit, vy, rate)
+    // The ejected volume inherits its parent air and gains a separate
+    // optical tracer from the resolved normal impact. A slow graze
+    // cannot make white spray merely by passing the stochastic gate.
+    const incoming = secondary ? p.froth : p.live?.froth ??
+      (a.churn || drain(a.froth ?? 0, max(0, a.hit - a.start), false))
+    const froth = churn(incoming, launchSpeed, rough)
     const radial = fine * launchSpeed * (.19 + .4 * random())
     let dx = -.37 * vx - radial * cos(angle)
     let dz = vz + radial * sin(angle)
@@ -425,7 +453,7 @@ export function cascadeFlow(seed = 413993) {
     const width = fine * (.15 + .42 * random()), bias = random() - .5
     if (lift > 0 && crowns.length < maxFans) {
       const c = { stage, x: strike.x, y: strike.y, z: strike.z, t,
-        vx: dx, vz: dz, lift: .78 * lift, width, bias, knots: 0 }
+        vx: dx, vz: dz, lift: .78 * lift, width, bias, knots: 0, froth }
       for (let bit = 1; bit <= 4; bit *= 2) if (showDrop(t, rimSide(c, bit))) c.knots |= bit
       crowns.push(c)
     }
@@ -604,6 +632,7 @@ export function cascadeFlow(seed = 413993) {
   function surveyRow(n, level, first) {
     launch(n, seedAt(seed, n))
     for (const p of row(n)) {
+      if (p.stage === 3) continue
       if (obstacles.length) {
         // A stone left on a shelf must have its wake on the first visible tick.
         for (let j = 1; j < first - n && p.stage < 3; j++) {
@@ -740,7 +769,7 @@ export function cascadeFlow(seed = 413993) {
       if (bead.run || bead.progress < .29) continue
       const { x, y, z, stage } = bead
       const remaining = p.live ? .23 : p.arcs[stage].hit - k / rate
-      const drop = { i, stage, x, y, z, t: i / rate, remaining, vx: -bead.vx - random() * .54,
+      const drop = { i, stage, x, y, z, t: i / rate, froth: sheetFroth(p, stage, k / rate), remaining, vx: -bead.vx - random() * .54,
         vy: bead.vy, vz: bead.vz + (random() - .5) * .96, r: .0014 + random() * .0042 }
       events.push(drop)
       // Only these launches can supply mesh beads. Keep the same objects

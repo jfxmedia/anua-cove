@@ -3,6 +3,7 @@ import { falls } from './jungle-creek.js'
 import { rate } from './cascade.js'
 import { cascadeFlight } from './cascade-flight.js'
 import { sampleCascade } from './cascade-packet.js'
+import { flowFraction } from './rain-cycle.js'
 
 // In this chute both the horizontal run and the vertical drop advance the
 // water. Their sum gives a well-conditioned chart even around a turning lip.
@@ -104,16 +105,17 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     }
   }
 
-  function inlet() {
+  function inlet(tick) {
+    const backing = threshold * 1.01 * flowFraction(tick / rate)
     for (let i = width; i < 3 * width; i++) {
       if (!depth[i] && i >= 2 * width) continue
       const s = (floor(i / width) - .5) * ds
       const z = (i % width - middle - .5) * dz
-      // The creek still supports the whole lip between emission ticks.
-      // Complete the first half-cell with horizontal water from the inlet.
+      // Only a full creek supports the whole lip between emissions.
+      // As it falls, complete the half-cell at flowing notches only.
       if (s < .06 && abs(z) > falls.width / 2) clear(i)
       else if (s < ds && depth[i] < threshold) {
-        const w = threshold * 1.01 - depth[i]
+        const w = min(backing, threshold * 1.01 - depth[i])
         depth[i] += w
         run[i] += w * s
         slope[i] += w
@@ -330,7 +332,7 @@ export function cascadeSheet(position, axis, path, flux, quad, seat) {
     rough.fill(0)
     air.fill(0)
     sampleCascade(t, flow, deposit, detached)
-    inlet()
+    inlet(flow.tick)
     flight(flow, lag, deposit, shed)
     for (const b of flow.obstacles) contact(b, false)
   }

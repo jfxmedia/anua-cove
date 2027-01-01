@@ -1,3 +1,4 @@
+import { flowFraction, showerAt } from './rain-cycle.js'
 import { clamp, land, pigments, smooth, trail, rng } from './coast.js'
 import { creekAt, creekPath, falls, landing } from './jungle-creek.js'
 import { entryProfile } from './entry-flow.js'
@@ -17,7 +18,7 @@ const bends = creekPath
     return { x, z, level, gain: 0.19 * hypot(vx, vz) }
   })
 
-function upperCreek(p, lower, power) {
+function upperCreek(p, lower, power, strength) {
   let x = 0,
     z = 0,
     h = 0,
@@ -39,7 +40,7 @@ function upperCreek(p, lower, power) {
     x: lower.x + u * x,
     z: lower.z + u * z,
     h: 0.28 + u * h,
-    gain: (1 - blend) * power + u * gain * smooth(0, 0.02, sum),
+    gain: (1 - blend) * power + u * gain * strength * smooth(0, 0.02, sum),
   }
 }
 
@@ -404,9 +405,10 @@ export function soundScene(view, p, bus, seed) {
         7 + 17 * j,
       )
     }
+    const creekGain = Math.sqrt(flowFraction(t))
     for (const [i, s] of streams.entries()) {
       const power = streamPower(swash.spring, s)
-      const upstream = i === 0 && p.z > s.z ? upperCreek(p, s, power) : null
+      const upstream = i === 0 && p.z > s.z ? upperCreek(p, s, power, creekGain) : null
       const voice = source(
         upstream?.x ?? s.x,
         upstream?.z ?? s.z,
@@ -420,7 +422,7 @@ export function soundScene(view, p, bus, seed) {
         // The falls and the lower bend now overlap. Screen each position
         // separately, then share a loop in proportion to received power.
         const d = hypot(p.x - landing, p.z - falls.z)
-        const jets = source(landing, falls.z, falls.y, 0.33 * smooth(21, 13, d), 3.75, 11600, 0.74)
+        const jets = source(landing, falls.z, falls.y, 0.33 * creekGain * smooth(21, 13, d), 3.75, 11600, 0.74)
         if (jets.gain > 0) {
           voice.gain = hypot(voice.gain, jets.gain)
           const share = (jets.gain / voice.gain) ** 2
@@ -430,7 +432,7 @@ export function soundScene(view, p, bus, seed) {
       }
       bus.loop('stream' + i, 'creek', voice.gain, voice.pan, voice.hz, 0.88 + i * 0.063, i * 7.3)
     }
-    const gust = 0.9 + 0.1 * sin(0.93 * p.x + 0.49 * p.z - 1.87 * t)
+    const gust = 0.9 + 0.1 * sin(0.93 * p.x + 0.49 * p.z - 1.87 * t) + .38 * showerAt(t)
     const day = smooth(5.4, 6.7, hour) * smooth(18.75, 17.45, hour)
     bed('palms', 'leaves', -4, 17, 4, gust * (0.08 + 0.33 * forest), 18, 9900, 0.6, 0.96, 5)
     bed('grove', 'leaves', 9, 19, 6, 0.086 + 0.26 * forest, 18, 9800, 0.65, 1.07, 19)

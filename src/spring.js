@@ -1,3 +1,4 @@
+import { flowFraction } from './rain-cycle.js'
 import { discharge } from './jungle-creek.js'
 import { channelBounds, channelWeight, head, section } from './spring-layout.js'
 import { land, clamp, smooth } from './coast.js'
@@ -138,9 +139,12 @@ export class Spring {
     this.stats.exchange += exchange * this.dx ** 2
     // The inland reach supplies fresh momentum and volume. Ease the
     // inflow when the tailwater backs up during a strong ocean surge.
+    // Modulate the inlet, not the downstream water: a wave can still
+    // reverse the mouth, and the tracer follows the actual volume added.
+    const source = discharge * flowFraction(t)
     for (const { i, column } of this.inlets) {
       const d = depth[i]
-      const amount = column * dt / this.area * clamp(discharge + 2 * (column - d), 0, .43)
+      const amount = column * dt / this.area * clamp(source + 2 * (column - d), 0, .43)
       if (amount > 0) {
         c[i] = (c[i] * d + amount) / (d + amount)
         v[i] = (v[i] * d - .69 * amount) / (d + amount)

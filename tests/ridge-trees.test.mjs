@@ -10,6 +10,7 @@ import { scenery } from '../src/geometry.js'
 import { nearestTrail } from '../src/mountain.js'
 import { crestScale, ridgeLeaf, ridgeTrees } from '../src/ridge-trees.js'
 import { seaGrapes, trumpetTrees, gumboLimbo } from '../src/tree-sites.js'
+import { sangrillos } from '../src/sangrillo.js'
 
 const sites = [...seaGrapes, ...trumpetTrees, ...gumboLimbo]
 function plant(coveOnly = false) {
@@ -46,9 +47,9 @@ test('the planted trees follow the beach, gaps and crest while leaving the trail
     for (const [u, v] of sites.slice(i + 1)) assert(Math.hypot(x - u, z - v) > 2.3)
   }
   const { crowns, colliders, world } = plant()
-  assert.equal(crowns.length, sites.length)
+  assert.equal(crowns.length, sites.length + sangrillos.length)
   const proxies = world.children.filter(m => m.material.defines.DISTANT)
-  assert.equal(proxies.reduce((n, m) => n + m.count, 0), sites.length)
+  assert.equal(proxies.reduce((n, m) => n + m.count, 0), sites.length + sangrillos.length)
   for (const o of colliders) {
     assert((nearestTrail(o.x, o.z)?.distance ?? 6) > 1.6 + o.rx)
     assert(o.rx >= o.rz && o.rz > 0 && Number.isFinite(o.top))
@@ -122,7 +123,7 @@ test('the cove tracer sees the same coastal branches as the full island', () => 
   const cove = plant(true),
     full = plant()
   assert(cove.crowns.length > 0 && cove.crowns.length < full.crowns.length)
-  assert.deepEqual(cove.crowns, full.crowns.slice(0, cove.crowns.length))
+  assert.deepEqual(cove.crowns, full.crowns.filter(([x, z]) => Math.abs(x) <= 28 && z <= 31))
   const stems = (scene) => scene.getObjectByName('Sea grape stems').geometry.attributes.position.array
   assert.deepEqual(stems(cove.world), stems(full.world).subarray(0, stems(cove.world).length))
 })

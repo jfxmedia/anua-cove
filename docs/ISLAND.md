@@ -9,6 +9,49 @@ From the western rocks, turn inland and follow the sand toward the break in the 
 
 You can leave the trail, go around either side of the island, wade out, swim and come back ashore. Rigid objects still occupy space. The eastern mountain is accessible on foot. The strongest return currents are offshore.
 
+## Following the creek after rain
+
+Try these starting views on the same island. They set the initial simulation
+time and pose, not a locked weather preset.
+
+- `?start=crabs`: look down the western beach flank. Stop before approaching
+  an Atlantic ghost crab; compare the first pause with the run back to shelter.
+  The [Puerto Vargas study](https://revistas.uned.ac.cr/index.php/biocenosis/en/article/view/6662)
+  places the species on this coast. [Field video observations](https://doi.org/10.1093/jcbiol/rux114)
+  support activity both day and night. Local wash is a danger cue, not an astronomical tide.
+- `?start=creek`: follow the lower bends to the wet hollow and the
+  buttressed sangrillo. [Cahuita flora](https://www.museocostarica.go.cr/nuestro-trabajo/investigaciones/historia-natural/cahuita/plantas/)
+  and a [coastal vegetation survey](https://revistas.unal.edu.co/index.php/actabiol/article/view/110919)
+  inform the species and the distinction between exposed strand and wet forest.
+  The moisture field blends both surveys and fades toward salt exposure. It is
+  not a groundwater simulation. New ground details use the existing light bake;
+  the canopy field and dynamic shadows update separately.
+- `?start=ribbons`: look between the two low-water ribbons at the wet rocks.
+  Leaves turn in the lee of stones. [Stream retention experiments](https://hess.copernicus.org/articles/8/560/2004/)
+  inform this behavior, not a calibrated leaf lifetime.
+- `?start=shower`: enter in the rain. The water rises over the next 49
+  simulation seconds and releases trapped leaves. `?start=falls` opens at
+  the high-flow reference after the rain.
+
+The six-minute cycle in `src/rain-cycle.js` is an accelerated example of
+[lagged stream response](https://www.usgs.gov/water-science-school/science/streamflow-and-water-cycle),
+not an annual water balance. Rain appears from seconds 270 to 336. Flow
+rises from 300 to 345, stays high through second 45 of the next cycle,
+then recedes to second 120. It follows wave time, not the sun slider.
+The full flow would exceed rainfall on this small island if maintained all year.
+The sky, damp foliage and camera-local rain use the same weather pulse.
+Crowns thin the streaks rather than cancelling all rain beneath them
+([La Selva throughfall](https://doi.org/10.1017/S0266467402002274)).
+Individual streaks are visual only. They do not spawn impacts or fill the pool.
+
+The source apportions water between the existing grooves, keeping the
+volume of parcels already airborne. Local impacts still drive foam and
+waves. The upper creek scales the current on a fixed surveyed bed and
+rest level; the lower channel solves depth with a variable inlet and
+tailwater correction. This is not a watershed or floodplain solver.
+No additional full-screen pass is required. Use actual phone timings to
+judge frame pacing; triangle counts alone cannot establish frame rate.
+
 ## Low limestone coast and summit
 
 The atlas looks inland with +Z up and +X left. On the left, four sandy bays interrupt the low limestone points. Start on the sand with `?start=pocket`, swim facing the rocks with `?start=cliff` or look out from `?start=summit`. The western cove remains the default.

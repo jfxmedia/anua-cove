@@ -8,6 +8,7 @@ import { changedItems } from './dynamic-attributes.js'
 import { ledgeFront, ledgeHeight, ledgeWall, poolWallBound } from './falls-rock.js'
 import { sheetReliefGLSL } from './foam-relief.js'
 import { creekAt, falls, landing } from './jungle-creek.js'
+import { flowFraction } from './rain-cycle.js'
 import { rippleLookups } from './material-arrays.js'
 import { waterShelterGLSL } from './reflection.js'
 import { sprayLightGLSL } from './spray-light.js'
@@ -548,6 +549,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
     // Live intermediate steps receive their own completed pool field.
     // Never replay a later current on a startup archive or paused survey.
     const current = !lag && flow === creek.cascade && creek.jetDrift
+    const fraction = flowFraction(tick / rate)
     jets.length = 0
     const random = rng(Math.imul(tick, 0x9e3779b1))
     // Secondary events must not resample the main jets.
@@ -569,7 +571,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
         continue
       }
       if (p.stage === 2) {
-        let vx = p.currentX, vz = p.currentZ, turn = 0
+        let vx = p.currentX * fraction, vz = p.currentZ * fraction, turn = 0
         if (current && current(p.x, p.z, drift)) {
           // Relax toward the flow rather than adding its momentum each
           // tick. Limit entrainment from a concentrated, shallow strike.
