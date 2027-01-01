@@ -39,7 +39,8 @@ test('live jets leave foam on both faces, push it below the moving pool and rele
   const { creek, stats, surface, bubbles, suds } = run(1)
   assert(stats.attached > 0 && stats.dives > stats.returns && stats.returns > 0)
   assert.equal(surface.geometry.instanceCount, stats.surface)
-  assert.equal(bubbles.geometry.instanceCount, 4 * stats.submerged)
+  assert(stats.entrained > 0 && stats.surfaced > 0)
+  assert.equal(bubbles.geometry.instanceCount, 4 * stats.submerged + stats.entrained)
   const { parcel: a, shape, span } = surface.geometry.attributes
   const faces = [0, 0]
   let emitted = 0, downstream = 0
@@ -71,7 +72,8 @@ test('live jets leave foam on both faces, push it below the moving pool and rele
     const x = b.getX(j), y = b.getY(j), z = b.getZ(j)
     const h = creek.level(x, z, falls.y) - y
     assert(h > 0 && y > land(x, z))
-    depth = Math.max(depth, h)
+    if (j < 4 * stats.submerged) depth = Math.max(depth, h)
+    else assert(h + b.getW(j) <= creek.level(x, z, falls.y) - creek.poolBed(x, z))
   }
   assert(depth > .05 && depth < .28)
 
@@ -105,7 +107,7 @@ test('live jets leave foam on both faces, push it below the moving pool and rele
   }
   assert(ledge > 0 && wall > 0 && ledge <= 3 * (stats.surface - emitted - downstream))
   assert(g.instanceCount - ledge > emitted + downstream)
-  assert(g.instanceCount - ledge <= 7 * (emitted + downstream))
+  assert(g.instanceCount - ledge - stats.surfaced <= 7 * (emitted + downstream))
   assert(high > 0 && fine > 0)
 
   const slower = run(2)

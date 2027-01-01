@@ -1,6 +1,7 @@
 import { cloudVertex } from './cloud-shadow.js'
 import { insideBody, poolContact } from './cascade-contact.js'
 import { cascadeFoam } from './cascade-foam.js'
+import { creekPlungeGLSL } from './creek-water.js'
 import { raftSurface } from './raft-surface.js'
 import { sprayHitsRock } from './falls-rock.js'
 import { waterfall } from './waterfall.js'
@@ -321,6 +322,7 @@ vec4 surfaceWake(vec2 p,out vec4 motion){
  return r;
 }
 ${waterMotionGLSL}
+${creekPlungeGLSL}
 vec4 finishWater(vec3 water,float here){
  water=mix(water,horizon*.62,.78*(1.-exp(-here*.0033)));
  if(rainState.x>0.)water=mix(water,.84*horizon,1.-exp(-rainExtinction(here)));
@@ -588,7 +590,7 @@ void main(){
    // At the spring, falling packets and disturbances supply the broad
    // slope. Corrugate those facets where air and shear disturb the film.
    float broken=sat(.24*stream.a+1.1*poolAir.x+1.7*length(rebound)+.38*speed);
-   vec2 drape=localGradient+rebound+(.019+.094*broken)*windlet+
+   vec2 drape=localGradient+1.42*rebound+(.019+.094*broken)*windlet+
      (.016+.082*broken)*small+roughWater*(.013+.117*broken)*speedMask;
    slope=mix(slope,drape,upstream);
  }
@@ -812,6 +814,13 @@ void main(){
  vec3 trans=exp(-min(optical,45.)*mix(vec3(.96,.479,.441),vec3(.72,.215,.167),fresh));
  trans=mix(trans,exp(-min(optical,45.)*vec3(.285,.087,.058)),upstream);
  vec3 water=bottom*trans+lagoon*(1.-trans);
+ // Diffuse return through the clear spring. Preserve the opaque pixel
+ // at wet rocks and leaves, including the short path at the waterline.
+ if(creekOptics>0.){
+   vec3 poolLight=(ambient*(.44+.56*skyShare)+vis*direct*.41)*vec3(.025,.46,.36);
+   vec3 path=exp(-optical*vec3(1.34,.74,.55)*creekOptics);
+   water=water*path+poolLight*(1.-path);
+ }
  // The rolling shoulder still filters the bed in full shadow. Only
  // direct scattering and the later sun glints vanish at zero visibility.
  float thin=max(ridge,surge)*smoothstep(.022,.19,length(localGradient))*smoothstep(.032,.21,column);
@@ -890,6 +899,7 @@ void main(){
  // the submerged cloud from the gas still carried by the jet.
  float plunge=upstream*stream.a*sat(foamAmount);
  float cloud=upstream*poolAir.x*sat(foamAmount);
+ bool seePockets=creekOptics>0. && particleEffects && foamAmount>0. && inPlunge(p);
  vec3 froth=(ambient*(.76*skyShare)+vis*direct*.31)*vec3(.29,.62,.57);
  // Dense fresh air shortens the optical path through tinted water.
  // Keep the loose, submerged edge blue-green. The core scatters the
@@ -898,6 +908,21 @@ void main(){
    float packedCloud=cloud*smoothstep(.16,.76,cloud);
    vec3 milk=(ambient*(.91*skyShare)+vis*direct*.36)*vec3(.83,.92,.91);
    water=mix(water,mix(froth,milk,packedCloud),cloud*(.43+.30*packedCloud));
+ }
+ // Each channel contains the optical contribution of a different
+ // depth. Accumulate front to back so shallow air masks deeper swarms
+ // and the far side moves with refraction across the wave fronts.
+ if(seePockets){
+   vec4 pockets=plungeLayers(p,underRay.xz*perMetre,min(waterDepth,optical/perMetre));
+   vec4 scatterAir=1.-exp(-pockets*(1.65*perMetre*sat(foamAmount)));
+   vec3 pass=1.-scatterAir.xyz;
+   vec4 weight=scatterAir*vec4(1.,pass.x,pass.x*pass.y,pass.x*pass.y*pass.z);
+   float opacity=dot(weight,vec4(1.));
+   vec3 glow=ambient*(.53+.73*skyShare)+vis*direct*.59;
+   vec3 color=weight.x*vec3(1.,1.,.98)+weight.y*vec3(.77,.96,.89)
+             +weight.z*vec3(.49,.86,.79)+weight.w*vec3(.27,.70,.65);
+   water=water*(1.-opacity)+glow*color;
+   cloud=max(cloud,opacity);
  }
  water=mix(water,froth,aerated*smoothstep(-.18,.41,a.y+b.x+.46*microFilm.r));
  float silt=sat(sediment*(.64+2.6*b.x+1.4*a.y))*smoothstep(.017,.16,column)*(1.-smoothstep(.52,1.4,waterDepth));

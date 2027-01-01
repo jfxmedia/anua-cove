@@ -3,6 +3,7 @@ import { creekAt, falls, pool } from './jungle-creek.js'
 import { land, clamp, smooth } from './coast.js'
 import { cascadeFlow, rate, warmTicks, maxLiveTicks, startRange, stopRange } from './cascade.js'
 import { markAtlas } from './shore-atlas.js'
+import { plungeVolume, plungeGLSL } from './plunge-air.js'
 import { flowFraction } from './rain-cycle.js'
 
 // Between the coast surveys and the return films. The second, half-scale
@@ -10,6 +11,8 @@ import { flowFraction } from './rain-cycle.js'
 export const creekTop = 576
 const x0 = 3, z0 = 16, ppm = 11.25, top = creekTop, w = 192, h = 132
 export const creekRows = top + h
+// The spare half below the steady current chart holds the plunge volume.
+export const creekPlungeGLSL = plungeGLSL(w, top + h / 2)
 const dx = 1 / ppm
 const sectionPad = 1e-6
 const { min, max, floor, abs } = Math
@@ -339,6 +342,7 @@ export function creekWater(atlas, seed) {
     previousTick = lastInside = undefined
     cascade.reset()
     creek.foamSteps.clear()
+    creek.plume.publish(false)
     if (last === undefined) return
     for (const c of cells) {
       const { k, offset } = c
@@ -513,7 +517,17 @@ export function creekWater(atlas, seed) {
   function inPool(x, z) {
     return inside(x, z) && !!wet[pixel(x, z)]
   }
+  function poolCell(x, z) {
+    return inside(x, z) && wet[pixel(x, z)]
+  }
+  function poolBed(x, z) {
+    if (!inPool(x, z)) return Infinity
+    const a = (x - x0) * ppm - .5, b = (z - z0) * ppm - .5
+    const i = floor(a) + w * floor(b)
+    return falls.y - interpolate(column[i], column[i + 1], column[i + w], column[i + w + 1], a - floor(a), b - floor(b))
+  }
   const creek = { advance, reset, flush, level, boil, jetDrift, inPool, sectionRest, sectionRange, splash, cascade, poolStats,
+    poolCell, poolBed, plume: plungeVolume(atlas, w, top + h / 2),
     contactPose: null, entryStep: null, foamSteps: new Set() }
   return creek
 }

@@ -9,6 +9,7 @@ import { ledgeFront, ledgeHeight, ledgeWall, poolWallBound } from './falls-rock.
 import { sheetReliefGLSL } from './foam-relief.js'
 import { creekAt, falls, landing } from './jungle-creek.js'
 import { flowFraction } from './rain-cycle.js'
+import { plungeAir, pocketCapacity } from './plunge-air.js'
 import { rippleLookups } from './material-arrays.js'
 import { waterShelterGLSL } from './reflection.js'
 import { sprayLightGLSL } from './spray-light.js'
@@ -121,6 +122,7 @@ void main(){
  float rim=1.-smoothstep(.06,.78,sat(dot(n,eye)));
  float alpha=.09+.72*rim+.54*glint*lit;
  vec3 color=diffuse*(.44+.52*rim)+direct*lit*glint;
+ color+=ambient*rim*(.29+.56*sat(n.y))*vec3(.72,.97,.94);
  #elif defined(SUDS)
  if(!visible || gl_FragCoord.z>texelFetch(depth,ivec2(gl_FragCoord.xy),0).r)discard;
  vec3 eye=normalize(cameraPosition-point);
@@ -167,7 +169,8 @@ function batch(scene, uniforms, kind, name, base, perPatch = 1) {
   g.setAttribute('position', base.attributes.position)
   g.setIndex(base.index)
   function attribute(name) {
-    const a = new T.InstancedBufferAttribute(new Float32Array(capacity * perPatch * 4), 4)
+    const count = capacity * perPatch + (kind === 'FILM' ? 0 : pocketCapacity)
+    const a = new T.InstancedBufferAttribute(new Float32Array(count * 4), 4)
     g.setAttribute(name, a.setUsage(T.DynamicDrawUsage))
     return a
   }
@@ -216,6 +219,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
   const suds = batch(waterScene, params, 'SUDS', 'Cascade and pool suds',
     bubbleGeometry(9, 3, Math.PI / 2), capsPerPatch)
   const live = [], jets = [], near = []
+  const pockets = plungeAir(creek)
   const stats = { surface: 0, attached: 0, clinging: 0, submerged: 0, dives: 0, returns: 0 }
   let last
 
@@ -224,6 +228,8 @@ export function cascadeFoam(world, waterScene, params, creek) {
     last = undefined
     live.length = jets.length = near.length = 0
     stats.surface = stats.attached = stats.clinging = stats.submerged = stats.dives = stats.returns = 0
+    stats.entrained = stats.surfaced = 0
+    pockets.reset()
     foam.publish()
     air.publish()
     suds.publish()
@@ -636,6 +642,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
       const e = hits[start++]
       if (e.i === tick) strike(e, e.secondary ? drops : random)
     }
+    pockets.advance(tick, jets, fraction, current, obstacles)
     let n = 0
     for (const p of live) {
       p.age += dt
@@ -857,6 +864,7 @@ export function cascadeFoam(world, waterScene, params, creek) {
         patch(p, y, r, obstacles)
       }
     }
+    pockets.publish(air, suds, stats)
     foam.publish()
     air.publish()
     suds.publish()
