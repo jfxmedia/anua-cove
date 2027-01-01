@@ -30,6 +30,7 @@ export function materialFootprint(width, height, outputWidth, outputHeight, temp
   return Math.sqrt(Math.max(.5, width / outputWidth, height / outputHeight))
 }
 
+const fallsFilm = '(defined(TUFA) && !defined(CLIFF)) || (defined(STONE) && defined(RUNOFF))'
 const rangeFade = 'defined(RANGE_FADE) && (!defined(SUN_PASS) || defined(FOLIAGE))'
 // A moving shadow camera snaps by whole texels. Pin the dither to
 // resting geometry so the same leaf keeps its pattern during a run.
@@ -475,8 +476,10 @@ uniform vec4 focus;
 uniform vec4 soles;
 #endif
 uniform sampler2D albedo,normalTex,armTex,earth,earthN,strata,strataN;
-#if defined(TUFA) && !defined(CLIFF)
+#if ${fallsFilm}
 uniform vec4 fallSpray[3];
+uniform float foamAmount;
+uniform bool showSurface;
 ${fallsLightGLSL}
 #endif
 #if defined(STONE) || defined(PEBBLE) || defined(LIMESTONE)
@@ -525,6 +528,9 @@ void main(){
  vec3 v=normalize(cameraPosition-pos);
  vec3 base;
  float film=0.,subsurface=0.,glaze=0.;
+ #if ${fallsFilm}
+  float mistCoat=0.;
+ #endif
  float alpha=1.,rough=.74,ao=1.,wet=0.,occ=1.,spec=.036;
  // Leaves have no coastal film. Keep the shore and sky textures out
  // of their bind groups, including for the mirrored scenery pass.
@@ -618,10 +624,12 @@ ${groundShader}
     float spray=max(wallSpray(pos,geometric,fallSpray[0]),
                 max(wallSpray(pos,geometric,fallSpray[1]),wallSpray(pos,geometric,fallSpray[2])));
     spray=max(spray,max(wallRunoff(pos,fallSpray[0]),wallRunoff(pos,fallSpray[1])));
+    float driftMist=bankMist(pos,geometric,fallSpray[0],fallSpray[1],fallSpray[2]);
+    spray=max(spray,.67*driftMist);
     float soaked=smoothstep(.055,.72,spray*(1.+.29*fissure+.22*fleck));
     wet=max(wet,.98*soaked);
-    float skin=smoothstep(.16,.74,spray*(1.+.68*rivulet+.34*fissure+.22*(relief-.52)));
-    coat=max(coat,skin);
+    mistCoat=smoothstep(.16,.74,spray*(1.+.68*rivulet+.34*fissure+.22*(relief-.52)));
+    coat=max(coat,mistCoat);
     // A colony does not grow and disappear with each oscillation. The
     // exposed jet channels and the central impact toe are frequently
     // scoured; weathered pockets and protected side faces retain mats
@@ -675,16 +683,25 @@ ${groundShader}
     vec2 micro=vec2(.56*local.x+.82*local.z,local.y-.53*local.x+.13*local.z)*6.31+block;
     vec2 microUV=origin+.222*abs(2.*fract(.5*micro)-1.);
     vec2 du=dFdx(micro)*.222,dv=dFdy(micro)*.222;
-    float pores=0.;
-    if(closeGrain>0.)pores=textureGrad(normalTex,microUV,du,dv).a-.54;
+    vec4 poreMap=vec4(.5,.5,1.,.54);
+    if(closeGrain>0.)poreMap=textureGrad(normalTex,microUV,du,dv);
+    float pores=poreMap.a-.54;
+    // Use the normal channels of the same close-up tap. Reverse each
+    // mirrored tangent and project the crop onto the stone surface.
+    vec2 d=fract(.5*micro)-.5;
+    vec2 fine=mineralSlope(poreMap.rgb)*clamp(90.*d,-1.,1.)*min(vec2(1.),90.*(.5-abs(d)));
+    vec3 facets=vec3(.56*fine.x-.53*fine.y,fine.y,.82*fine.x+.13*fine.y);
+    facets-=geometric*dot(geometric,facets);
     base*=1.+.38*pores*closeGrain;
     vec3 reliefSlope=surfaceSlope(geometric,ridges+.00083*pores*closeGrain);
     vec3 stone=geometric-.74*reliefSlope+(.53+.52*closeGrain)*mineral;
     // Water bridges the deepest pores but still follows the stone.
     // Broaden the highlight when a pixel covers many small facets.
-    vec3 glazeN=geometric-.33*reliefSlope+(.19+.26*closeGrain)*mineral;
+    vec3 glazeN=geometric-.31*reliefSlope+(.18+.19*closeGrain)*mineral+
+                .24*facets*closeGrain*mistCoat;
     n=normalize(mix(stone,glazeN,film));
-    rough=mix(rough,.152+.098*pit+.11*(1.-closeGrain),skin*film);
+    float broken=sat(.69*pit+.52*fissure-.58*pores*closeGrain-.29*rivulet);
+    rough=mix(rough,.15+.19*broken+.105*(1.-closeGrain),mistCoat*film);
    #endif
   #else
    wet=max(rain.x,sat(.12+.44*humidity+.36*pit-.24*crown));
@@ -1116,6 +1133,17 @@ ${groundShader}
    float pore=smoothstep(.016,.64,damp.x*(.78+.34*cavityTrace+.21*arm.g+.23*route.r));
    wet=sat(max(max(contact,.92*rim),.92*pore)+.22*spray);
    wet=max(wet,sat(rain.x+.52*rain.y*route.g+pool));
+   #if ${fallsFilm}
+    // Large bank scans share a material with the shore. Only evaluate
+    // waterfall spray inside the reach of the three impact regions.
+    vec3 offset=pos-vec3(${falls.x - 1.1},${falls.y + .7},${falls.z}.);
+    if(dot(offset,offset)<9.){
+     float driftMist=bankMist(pos,geometric,fallSpray[0],fallSpray[1],fallSpray[2]);
+     wet=max(wet,.91*smoothstep(.04,.61,driftMist*(1.+.31*cavityTrace)));
+     mistCoat=smoothstep(.13,.68,driftMist*(.73+.56*thread+.24*cavityTrace));
+     coat=max(coat,mistCoat);
+    }
+   #endif
    #if defined(STONE) || defined(PEBBLE)
     // Project at a fixed scale across the scans, including steep faces.
     // The stain is tied to long-term exposure. Only the water film moves.
@@ -1442,7 +1470,11 @@ ${groundShader}
     col+=base*(fill+direct*sh*max(.0,dot(v,-sun)))*.38*pow(grazing,3.);
    #endif
  #endif
- col+=direct*sh*ggx(n,v,rough,spec)*(.74-.32*film)*(1.-.93*subsurface);
+ float specScale=.74-.32*film;
+ #if ${fallsFilm}
+  specScale=mix(specScale,.93,mistCoat*film);
+ #endif
+ col+=direct*sh*ggx(n,v,rough,spec)*specScale*(1.-.93*subsurface);
  #ifndef FOLIAGE
  if(film>.014){
   vec3 refl=reflect(-v,n);
@@ -1470,21 +1502,14 @@ ${groundShader}
    float stoneGap=skyAccess*smoothstep(-.08,.19,refl.y);
    vec3 reflectedColor=fill*.36;
    if(stoneGap>0.)reflectedColor=mix(reflectedColor,skyColor(refl,0.),stoneGap);
-   // Side-facing facets can reflect the bright water beside them
-   // even in canopy shadow. Use a broad return from the nearest
-   // height of the sheet, lit by the same sky and shadowed sun.
-   if(skin>0.){
-     vec4 target=mix(fallSpray[2],fallSpray[1],smoothstep(.50,1.18,pos.y));
-     target=mix(target,fallSpray[0],smoothstep(1.18,1.76,pos.y));
-     vec3 delta=target.xyz-pos;
-     float facing=sat(dot(refl,delta)*inversesqrt(max(.01,dot(delta,delta))));
-     vec3 whitewater=ambient*(.42+.58*openSky)+direct*(.27*sh);
-     reflectedColor=mix(reflectedColor,whitewater,skin*target.w*pow(facing,4.));
-   }
   #else
    float fres=pow(1.-sat(dot(n,v)),4.);
    float fresnel=(.0204+.73*fres)*film*(.47+.53*sh);
-   vec3 reflectedColor=mix(fill*.36,skyColor(refl),skyAccess*smoothstep(-.08,.19,refl.y));
+   float disc=1.;
+   #if ${fallsFilm}
+    disc-=mistCoat;
+   #endif
+   vec3 reflectedColor=mix(fill*.36,skyColor(refl,disc),skyAccess*smoothstep(-.08,.19,refl.y));
   #endif
   #ifdef RUNOFF
    // Water coating reflects the bright sky and the lagoon, including
@@ -1499,7 +1524,18 @@ ${groundShader}
    }
    float lagoon=1.-smoothstep(.4,1.2,pos.y-seaLine);
    reflectedColor=mix(reflectedColor,seaLight,.72*glaze*openSky*lagoon*(1.-smoothstep(-.55,.02,refl.y)));
-   col+=direct*sh*glaze*ggx(n,v,mix(.33,.172,glaze)+.04*cavity,.0204)*.52;
+   col+=direct*sh*glaze*ggx(n,v,mix(.33,.172,glaze)+.04*cavity,.0204)*(.52*disc);
+  #endif
+  #if ${fallsFilm}
+   // The opaque pass precedes the waterfall. Approximate its extent
+   // from this frame's strikes instead of sampling last frame's colour.
+   if(mistCoat>0. && showSurface && foamAmount>0.){
+    float spread=rough*rough;
+    float upper=reflectedFall(pos,refl,spread,fallSpray[0],fallSpray[1]);
+    float lower=reflectedFall(pos,refl,spread,fallSpray[1],fallSpray[2]);
+    vec3 whitewater=ambient*(.66+.68*openSky)+direct*(.31*sh);
+    reflectedColor=mix(reflectedColor,whitewater,mistCoat*sat(foamAmount)*max(upper,lower));
+   }
   #endif
   col=mix(col,reflectedColor,fresnel);
   indirectPart*=1.-fresnel;

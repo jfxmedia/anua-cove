@@ -3,16 +3,42 @@ import test from 'node:test'
 import { Scene, PerspectiveCamera, Vector3 } from 'three'
 import { waterfall } from '../src/waterfall.js'
 import { sheetAirGLSL } from '../src/cascade-froth.js'
-import { cascadeFlow } from '../src/cascade.js'
+import { cascadeFlow, rate } from '../src/cascade.js'
+import { cascadeSkin } from '../src/cascade-skin.js'
+import { falls } from '../src/jungle-creek.js'
 import { compile } from '../tools/gpu-shaders.mjs'
 import { textureRequirements } from '../gpu/texture-limits.js'
 
 const shader = waterfall(new Scene(), {}, cascadeFlow()).mesh.material.fragmentShader
 
-test('the free sheet has a continuous moving chart with longer folds along the flow', () => {
-  assert.match(shader, /vec2 st=vec2\(sheet\.z,-sheet\.w\*\(curtain\?2\.55:1\.35\)\)/)
+test('converging streams keep a metric foam chart across the ledges and welded runoff', () => {
+  const flow = cascadeFlow(721), skin = cascadeSkin()
+  flow.enableFluid()
+  const { index, drawRange, attributes: { position, path, flux } } = skin.geometry
+  for (const time of [8.2, 8.3, 150]) {
+    const tick = Math.round(time * rate)
+    flow.advance(tick, () => falls.y, () => {})
+    skin.update((tick + .37) / rate, flow, false)
+    let white = 0, clear = 0
+    for (let j = 0; j < drawRange.count; j++) {
+      const i = index.getX(j)
+      if (path.getY(i) < -2.5) continue
+      const s = falls.x - position.getX(i) + falls.y + falls.drop - position.getY(i)
+      assert(Math.abs(path.getW(i) - s) < 2e-6)
+      assert(Math.abs(path.getZ(i) - (position.getZ(i) - falls.z)) < 2e-6)
+      if (flux.getZ(i) > .27) white++
+      if (!flux.getZ(i)) clear++
+    }
+    assert(white && clear)
+  }
+})
+
+test('the folds and two filtered bubble sizes move on the continuous chart', () => {
+  assert.match(shader, /sheet\.w-\(attached\?\.72:2\.42\)\*t/)
   assert.match(shader, /chopAt\(st\*\(curtain\?vec2\(1\.28,\.59\):attached\?vec2\(1\.36,\.67\)/)
   assert.match(shader, /mat2\(1\.42,\.86,-\.86,1\.42\)\*st/)
+  assert.match(shader, /sheetRelief\(point,\.54\*st,airFill,visible && group>/)
+  assert.match(shader, /caps=mix\(caps,broad,group\)/)
   // Aeration uses the interpolated physical tracer; the chart only
   // modulates real pockets, never invents an opaque white stripe.
   assert.match(shader, /sheetAir\(mass,load\.z,thread,foamAmount\)/)
