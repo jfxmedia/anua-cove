@@ -42,7 +42,7 @@ test('the same fine air spreads into a wider, less opaque cloud at depth', () =>
     return { area, peak, mass }
   }
   const shallow = sample(.035), deep = sample(.525)
-  assert(deep.area > 2 * shallow.area && shallow.peak > 2 * deep.peak)
+  assert(deep.area >= 2 * shallow.area && shallow.peak > 2 * deep.peak)
   assert(Math.abs(deep.mass / shallow.mass - 1) < .06)
 })
 

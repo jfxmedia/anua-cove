@@ -235,7 +235,10 @@ test('a wader can wait under the falling water or back out of the first grip', (
   while (p.climb && t < 4) move(-1)
   assert(!p.climb && !p.support)
   for (let i = 0; i < 30; i++) move(0)
-  assert(Math.hypot(p.x - x, p.z - z) < 0.02 && Math.abs(p.x - landing) < 0.1)
+  // The shallower floor brings the first grip within reach sooner.
+  // Backing out should still leave the body within the jet footprint.
+  assert(Math.hypot(p.x - x, p.z - z) < 0.02)
+  assert(Math.hypot(p.x - landing, p.z - falls.z) < 0.16 && p.depth > .44)
   assert(!p.climb && !p.airborne)
 })
 

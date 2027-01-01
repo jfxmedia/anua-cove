@@ -29,7 +29,9 @@ test('low runoff turns litter behind emergent rocks; the delayed storm pulse flu
   const initial = held.map(a => a.spin)
   const arrivals = new Set()
   let released = 0
-  for (let tick = 1; tick <= 125 * 20; tick++) {
+  // The wider gravel apron slows the last leaf near the outlet.
+  // It crosses into the lower chart 126.05 s after this start.
+  for (let tick = 1; tick <= 127 * 20; tick++) {
     const t = 260 + tick / 20
     const previous = held.map(a => ({ x: a.x, z: a.z, y: a.y }))
     litter.step(t, .05, player)

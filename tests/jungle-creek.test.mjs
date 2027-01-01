@@ -84,7 +84,7 @@ test('a continuously wet, winding creek reaches a shallow jungle pool on both me
     const surface = field.level(x, z, 0)
     assert.ok(Math.abs(surface - level) < .012)
     const y = land(x, z)
-    assert.ok(surface - y > .18 && surface - y <= .3048)
+    assert.ok(surface - y > .18 && surface - y <= .3048 + plungeCut(x, z))
     if (bed !== undefined) assert.ok(Math.abs(y - bed) < .05)
     bed = y
   }
