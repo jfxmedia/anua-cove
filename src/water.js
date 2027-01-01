@@ -1134,8 +1134,9 @@ void main(){
    vec4 foldLight=brinkLight(pos,view,mirrorShelter);
    // Match the blend unit on the free sheet. Mixing linear light on
    // just one side turns each highlight into a step at the last row.
-   vec3 joint=mix(storeLight(bottom),storeLight(foldLight.rgb),foldLight.a);
-   water=mix(water,readLight(joint)+sunGlint,lipTurn);
+   float film=1.-inletWeight(p.x-${falls.x});
+   vec3 joint=mix(storeLight(bottom),storeLight(foldLight.rgb),foldLight.a*film);
+   water=mix(water,readLight(joint)+sunGlint*film,lipTurn);
    movingGlint=true;
  }
  // A reflected cloud and the sun disc can move independently of the

@@ -45,6 +45,11 @@ vec3 brinkFold(vec2 p,float clock){
 // The creek draws over an opaque depth sample. The sheet composites
 // over the same pixel. Carry a single moving interface across both draws.
 export const brinkLightGLSL = `
+// The inlet strip owns the whole bend. Use world metres so the
+// reflection transfers while the two surfaces still overlap.
+float inletWeight(float run){
+ return 1.-smoothstep(.022,.118,run);
+}
 vec4 brinkLight(vec3 p,vec3 eye,vec3 shade){
  float run=p.x-${falls.x},side=p.z-${falls.z}.;
  float lod=clamp(log2(max(1.,1.1*length(cameraPosition-p))),0.,4.);
@@ -66,7 +71,7 @@ vec4 brinkLight(vec3 p,vec3 eye,vec3 shade){
  float ridge=smoothstep(-.13,.26,b.b+.48*a.g+.64*b.r);
  float turn=1.-smoothstep(.06,.30,run);
  float shoulder=1.-smoothstep(.018,.18,abs(dot(n,eye)-.61-.25*b.a));
- float skyStreak=(.065+.25*shoulder+.22*abs(slope.y))*(.14+.86*ridge);
+ float skyStreak=(.086+.31*shoulder+.24*abs(slope.y))*(.14+.86*ridge);
  skyStreak*=(.21+.79*turn)*smoothstep(-.14,.47,ray.y)*(.64+.36*sky);
  float added=(1.-f)*skyStreak;
  vec3 source=ambient*vec3(2.19,2.23,2.28);

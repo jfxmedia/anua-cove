@@ -41,12 +41,20 @@ void main(){
  // actual trajectory before the first contact. Apply the same head to
  // the rounded cores, so they cannot poke through a low-flow sheet.
  if(path.y>=0. && path.y<2. && path.w<.44){
+   // Extend only the backed inlet vertices. The next row still
+   // follows the free parcels. Clear the small approaching ripples
+   // throughout the blend, then meet the ballistic head.
+   if(path.y==0. && path.w<0.){
+     point.x=${falls.x}+.128;
+     point.y+=.008;
+   }
    float run=point.x-${falls.x};
    float blend=1.-smoothstep(.045,.44,path.w);
    point.y+=blend*(brinkLift(run)+.058*run+brinkFold(point.xz,t).x);
  }
  shelter=waterShelter(point);
  sheet=path;
+ if(path.y==0. && path.w<0.)sheet.w=${falls.x}-point.x;
  // Decode before interpolation. Thin runoff can now share vertices
  // directly with the curtain, including both ends of a tear.
  bool thin=path.y<0. && path.y>= -2.5;
@@ -362,9 +370,7 @@ void main(){
      if(sheet.w<.21 && load.w<.5){
        float issue=(1.-smoothstep(.025,.21,sheet.w))*(1.-.74*rim);
        cover=mix(cover,1.,issue*smoothstep(.04,.36,mass));
-       // The overhanging sheet starts 26 mm behind the brink. Its
-       // depth-tested overlap must already carry light at release.
-       cover*=smoothstep(-.026,-.004,sheet.w);
+       cover*=inletWeight(point.x-${falls.x});
      }
    }
  }else{
