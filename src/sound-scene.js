@@ -3,6 +3,7 @@ import { creekAt, creekPath, falls, landing } from './jungle-creek.js'
 import { entryProfile } from './entry-flow.js'
 import { clips } from './sound-clips.js'
 import { barriers, bearing, sampleBand, shoreSensors, streamPower } from './sound-field.js'
+import { nearbySources } from './shore-pages.js'
 
 const { sin, max, min, hypot } = Math
 const falloff = (d, reach) => 1 / (1 + (d / reach) ** 1.85)
@@ -51,6 +52,10 @@ export function soundScene(view, p, bus, seed) {
     last = {},
     rocks = barriers(colliders)
   const { bands: coveBands, streams, outer } = shoreSensors(swash)
+  // Keep the original source order and true distance tests. The fixed
+  // sites only need to be gathered again when the listener crosses a tile.
+  const nearbyOuter = nearbySources(outer, 17)
+  const nearbyRunoff = nearbySources(water.wash.ledges, 4)
   const bands = []
   const stats = { steps: 0, wet: 0, stones: 0, crests: 0, slaps: 0, drips: 0, dives: 0, scans: 0 }
   let scan = -Infinity,
@@ -176,8 +181,8 @@ export function soundScene(view, p, bus, seed) {
   }
 
   function breaker(t, x, z, slap, power) {
+    if (t - second < 0.45 || hypot(x - p.x, z - p.z) > (slap ? 8.6 : 15)) return
     const r = bearing(p, x, z, 0.2, rocks)
-    if (t - second < 0.45 || r.d > (slap ? 8.6 : 15)) return
     second = first
     first = t
     const group = slap ? 'slap' : 'crest',
@@ -199,7 +204,7 @@ export function soundScene(view, p, bus, seed) {
     if (t < nextDrip) return
     let best = 0,
       outlet
-    for (const a of water.wash.ledges) {
+    for (const a of nearbyRunoff(p)) {
       if (a.load < 0.08 || Math.abs(a.x - p.x) > 4 || Math.abs(a.z - p.z) > 4) continue
       const weight = (a.load * a.flow) / (1 + (a.x - p.x) ** 2 + (a.z - p.z) ** 2)
       if (weight <= best || swash.level(a.x, a.z, t) >= a.y - 0.012) continue
@@ -323,7 +328,7 @@ export function soundScene(view, p, bus, seed) {
     let nearest = null,
       range = Infinity
     if (swash.sectors?.outer)
-      for (const b of outer) {
+      for (const b of nearbyOuter(p)) {
         const d = (p.x - b.x) ** 2 + (p.z - b.z) ** 2
         if (d > 17 ** 2) continue
         if (d < range) {

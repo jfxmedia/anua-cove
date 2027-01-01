@@ -35,6 +35,8 @@ const height = Number(process.env.VIEW_HEIGHT || 560)
 const dpr = Number(process.env.DPR || 1)
 const reference = process.env.SEA_REFERENCE
 const capture = process.env.CAPTURE === '1'
+const parity = process.env.FRAME_PARITY === '1'
+assert(!parity || (!capture && !reference), 'Use a separate run for pixel checks')
 const msaa = Number(process.env.MSAA || 4)
 const spatial = process.env.UPSCALE === 'spatial'
 const seaProfile = process.env.SEA_PROFILE || null
@@ -83,6 +85,39 @@ const selected = requested.map(n => poses.find(p => p[0] === n))
 await mkdir(out, { recursive: true })
 await new Promise((ok,fail) => server.on('error',fail).listen(0,'127.0.0.1',ok))
 const origin = 'http://127.0.0.1:' + server.address().port
+
+// Offline only. Copy the *same* canvas texture immediately after its last
+// draw, before yielding to presentation. Never store images, padded rows,
+// or timings from this instrumented pass in a performance report.
+function frameDigestProbe() {
+  const configure = GPUCanvasContext.prototype.configure
+  GPUCanvasContext.prototype.configure = function (config) {
+    const { device, format } = config
+    const usage = (config.usage ?? GPUTextureUsage.RENDER_ATTACHMENT) | GPUTextureUsage.COPY_SRC
+    configure.call(this, { ...config, usage })
+    window.frameDigest = async () => {
+      if (!['bgra8unorm','rgba8unorm'].includes(format)) throw Error('Expected a four-byte display format')
+      const texture = this.getCurrentTexture()
+      const { width, height } = texture
+      const pitch = Math.ceil(width * 4 / 256) * 256
+      const read = device.createBuffer({ size: pitch * height, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST })
+      try {
+        const encoder = device.createCommandEncoder()
+        encoder.copyTextureToBuffer({ texture }, { buffer: read, bytesPerRow: pitch }, [width, height])
+        device.queue.submit([encoder.finish()])
+        await read.mapAsync(GPUMapMode.READ)
+        const padded = new Uint8Array(read.getMappedRange())
+        const pixels = new Uint8Array(width * height * 4)
+        for (let y = 0; y < height; y++)
+          pixels.set(padded.subarray(y * pitch, y * pitch + width * 4), y * width * 4)
+        const words = new Uint32Array(pixels.buffer)
+        if (words.every(v => v === words[0])) throw Error('Uniform or unrendered frame')
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', pixels))
+        return { width, height, format, hash: Array.from(digest, v => v.toString(16).padStart(2,'0')).join('') }
+      } finally { read.destroy() }
+    }
+  }
+}
 
 function instrument() {
   window.counts = {}
@@ -139,6 +174,7 @@ try {
   page.on('pageerror', e => errors.push(e.message))
   page.on('console', m => { if (m.type() === 'error') errors.push(m.text().slice(0, 300)) })
   await page.addInitScript(instrument)
+  if (parity) await page.addInitScript(frameDigestProbe)
   if (reference) await page.addInitScript(recordSea)
   await page.route('**/*', async r => {
     const url = new URL(r.request().url())
@@ -254,9 +290,13 @@ try {
         })
         try { anua.frame(x, z, yaw, pitch, t, hour) } finally { view.render = original }
         const submittedMs = performance.now() - start
+        const proof = window.frameDigest?.()
         await renderer.settle()
         const completedMs = performance.now() - start
         const row = workload[0]
+        if (proof) return { output:[renderer.domElement.width,renderer.domElement.height],
+          internal:document.querySelector('#internal').textContent, digest:await proof,
+          draws:row.draws, triangles:row.triangles, passWork:row.passWork, renderPasses:counts.renderPasses }
         // Mapping is asynchronous. Do not imply a timestamp when unsupported.
         if (row.gpu) for (let j = 0; j < 100 && row.gpu.exposure === undefined; j++) await new Promise(r => setTimeout(r, 10))
         return { ...row, submittedMs, completedMs, output:[renderer.domElement.width,renderer.domElement.height], internal:document.querySelector('#internal').textContent, effectTargets:view.effects, leaves: view.brush.active.size, ...counts }
@@ -265,6 +305,12 @@ try {
       assert.deepEqual(work.output, config.output)
       assert.equal(work.internal, config.internal)
       assert(work.draws > 0 && work.triangles > 0 && work.renderPasses > 0)
+      if (parity) {
+        assert.deepEqual([work.digest.width,work.digest.height], config.output)
+        results.push({ name, frame, input, ...work })
+        console.log('Frame proof', name, frame, work.digest.hash, work.triangles)
+        continue
+      }
       // Read after the measured queue settles so diagnostics don't become
       // part of the workload being tested. Never assume the query was honored.
       let effective
@@ -301,7 +347,27 @@ try {
   config.endTime = Date.now()
   // Frozen replays deliberately add GPU work between frames. Keep them
   // out of the complete-frame comparator and device workload gates.
-  await writeFile(resolve(out, reference ? 'sea.json' : 'work.json'), JSON.stringify({ config, results }, null, 2))
+  if (parity) {
+    config.protocol = 'frame-parity/1'
+    delete config.startupMs
+    assert(new Set(results.map(r => r.digest.hash)).size > 1, 'Every frame is identical')
+  }
+  await writeFile(resolve(out, parity ? 'parity.json' : reference ? 'sea.json' : 'work.json'), JSON.stringify({ config, results }, null, 2))
+  if (parity && process.env.PARITY_BASE) {
+    const prior = JSON.parse(await readFile(resolve(process.env.PARITY_BASE, 'parity.json'), 'utf8'))
+    for (const key of ['protocol','driver','devicePath','output','scale','samples','effects','reflections','layers','scenes','framesPerScene'])
+      assert.deepEqual(config[key], prior.config[key], 'Different ' + key)
+    assert.equal(results.length, prior.results.length)
+    let before = 0, after = 0
+    for (const [i, row] of results.entries()) {
+      const old = prior.results[i]
+      assert.deepEqual(row.input, old.input)
+      assert.deepEqual(row.digest, old.digest, 'Display changed at ' + row.name + ' ' + row.frame)
+      before += old.triangles
+      after += row.triangles
+    }
+    console.log('FRAME_PARITY_PASS', results.length, 'matched frames. Total submitted triangles:', before, 'to', after)
+  }
   if (reference) assert(results.every(r => !r.sea.changed), 'Sea composite changed')
 } finally {
   await browser.close()

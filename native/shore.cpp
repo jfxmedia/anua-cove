@@ -30,11 +30,20 @@ static inline Byte pack(double x) { return (int) (lo(255, hi(0,x)) + .5); }
 // These fields are already bounded fractions. Avoid saturating them
 // again on every store. Heights and velocities still use pack().
 static inline Byte fractionByte(double x) { return (int) (255*x + .5); }
+// Shore contact samples regularly sit beyond these narrow transition
+// intervals. Saturation is exactly 0 or 1 there; avoid evaluating the
+// otherwise unused cubic. Keep the same double operations in the join.
+static inline double boundedSmooth(double a, double b, double x) {
+    if(x<=a)return 0;
+    if(x>=b)return 1;
+    double t=(x-a)/(b-a);
+    return t*t*(3-2*t);
+}
 static inline double breaking(double swell, double rise, double depth, double y) {
     if (swell <= .014 || rise <= -.105 || depth <= .014) return 0;
     const double h = lo(.15, swell) + .75*hi(0,swell-.27);
-    return smooth(.014, .065, swell) * smooth(-.105, .14, rise) * smooth(.014, .072, depth)
-        * (1 - smooth(.01 + .85*h, .034 + 1.46*h, hi(0,-y)));
+    return boundedSmooth(.014, .065, swell) * boundedSmooth(-.105, .14, rise) * boundedSmooth(.014, .072, depth)
+        * (1 - boundedSmooth(.01 + .85*h, .034 + 1.46*h, hi(0,-y)));
 }
 
 // Immutable coefficients and the time-varying boundary samples, in
@@ -73,9 +82,9 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
         const bool outer = i >= pageSize;
         const double k=scale/(outer ? 136 : 48);
         const double level=s.level, depth=level-b.y, prox=b.prox;
-        const double contact=smooth(-.003,.005,depth), shelter=data[j+2]/255.;
+        const double contact=boundedSmooth(-.003,.005,depth), shelter=data[j+2]/255.;
         film[i]=hi(contact,film[i]*drainFilm);
-        wet[i]=hi(smooth(-.011,.003,depth),wet[i]*(decay+(1-decay)*.37*shelter));
+        wet[i]=hi(boundedSmooth(-.011,.003,depth),wet[i]*(decay+(1-decay)*.37*shelter));
         const double a=b.weight, ocean=1-a;
         // Only the coupling strip needs both sources. Open water has
         // no local history derivative and a basin has no incident wave.
@@ -89,13 +98,13 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
         const double br=(ocean ? ocean*breaking(swell,rise,depth,b.y) : 0)+turbulence*.85;
         const double speed=lo(1.42,hi(-.77,.98*rise+4.9*swell+.34*br));
         const double incoming=prox ? speed*(b.fx*b.nx+b.fz*b.nz)*ocean+a*(s.u*b.nx+s.v*b.nz) : 0;
-        const double flow=smooth(-.031,.081,depth);
+        const double flow=boundedSmooth(-.031,.081,depth);
         // A fully coupled basin has no ocean contribution. Its own
         // velocity already accounts for the bed and contact boundaries.
         double tx=s.u, tz=s.v;
         if(ocean) {
             const double push=prox*(lo(0,incoming)*1.36+hi(0,incoming)*.46);
-            const double out=(1-smooth(-.07,.095,rise))*(1-smooth(0,.25,depth))*.29;
+            const double out=(1-boundedSmooth(-.07,.095,rise))*(1-boundedSmooth(0,.25,depth))*.29;
             tx=flow*(speed*b.fx-push*b.nx-(outer?out*b.fx:0))*ocean+a*s.u;
             tz=flow*(speed*b.fz-push*b.nz-(outer?out*b.fz:out))*ocean+a*s.v;
         }
@@ -107,7 +116,7 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
         current[j+1]=pack(128.+80.*vz[i]);
         current[j+2]=fractionByte(br);
         current[j+3]=fractionByte(sat(meet+.83*prox*hi(0,-incoming)));
-        const double attack=prox ? sat(.44*speed+.86*hi(0,-incoming))*prox*smooth(-.105,.139,level)*(.63+.37*flow) : 0;
+        const double attack=prox ? sat(.44*speed+.86*hi(0,-incoming))*prox*boundedSmooth(-.105,.139,level)*(.63+.37*flow) : 0;
         const double power=sat(.94*absd(rise)+.35*absd(speed)*ocean+.33*turbulence+.29*br+.28*meet);
         signal[j]=pack(128+level*312);
         signal[j+1]=fractionByte(power);
@@ -115,8 +124,8 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
         if(active[i]){
             const int local=i-(outer?pageSize:0), row=local/w, col=local-row*w;
             Rect* boxes = changed + 2*int(outer) + (row >= (outer ? (rows+1)/2 : homeSplit));
-            const double drive=sat((1.12*attack+.24*power*flow)*(.72+.28*smooth(-.12,.14,rise)));
-            const double reach=level+drive*(.225+.14*smooth(0,.42,rise));
+            const double drive=sat((1.12*attack+.24*power*flow)*(.72+.28*boundedSmooth(-.12,.14,rise)));
+            const double reach=level+drive*(.225+.14*boundedSmooth(0,.42,rise));
             double down=0;
             for(int band=5;band>=0;--band){
                 const int z=2*(i+n*band);
@@ -124,8 +133,8 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
                 // No immersion or spray can reach this band. With no stored
                 // or incoming film, its dose and packed bytes stay zero.
                 if(reach-y<=-.14 && !down && !dose[z] && !dose[z+1])continue;
-                const double immersed=smooth(-.046,.04,level-y)*contact;
-                const double touch=hi(immersed,smooth(-.14,.085,reach-y)*drive);
+                const double immersed=boundedSmooth(-.046,.04,level-y)*contact;
+                const double touch=hi(immersed,boundedSmooth(-.14,.085,reach-y)*drive);
                 const double run=dose[z+1]*skinDecay+down;
                 const double skin=lo(1,run+(1-run)*touch*load);
                 const double held=dose[z]*retention, fraction=step*(1.59*touch+.38*skin);
@@ -164,9 +173,9 @@ extern "C" void swash(int count, int w, int n, int pageSize, const Site* sites, 
         const int m=i+int(x)+int(y)*w;
         const double advected=(m<(outer?pageSize:0)||m+w+1>=(outer?n:pageSize))?0:
             (foam[m]*(1-u)+foam[m+1]*u)*(1-v)+(foam[m+w]*(1-u)+foam[m+w+1]*u)*v;
-        const double lead=(1-smooth(.004,.064,absd(depth)))*(.16+.73*smooth(-.13,.57,speed));
-        const double ejected=prox*smooth(-.035,.105,depth)*sat(attack*1.85+hi(0,-incoming)*.58);
-        const double src=hi(hi(lead,ejected),hi(.8*br,hi(meet*.9,.63*prox*flow*smooth(0,.12,level))));
+        const double lead=(1-boundedSmooth(.004,.064,absd(depth)))*(.16+.73*boundedSmooth(-.13,.57,speed));
+        const double ejected=prox*boundedSmooth(-.035,.105,depth)*sat(attack*1.85+hi(0,-incoming)*.58);
+        const double src=hi(hi(lead,ejected),hi(.8*br,hi(meet*.9,.63*prox*flow*boundedSmooth(0,.12,level))));
         const double aged=hi(advected,foam[i]*(.48+.32*prox))*foamDecay;
         const double base=sat(hi(src,aged)+.17*src*aged*(1-aged));
         next[i]=base*ocean+a*s.foam;
@@ -446,6 +455,15 @@ static void sampleWaves(int count,const float* coeff,const Byte* train,const dou
     // Packed by waveClock in surf.js and writeSetClock in sets.js.
     constexpr int manual=21+4*windBands+9;
     const double amplitude=f[manual+2];
+    // The clock is shared by every survey cell. Arrange independent
+    // height/rise lanes once, preserving the original carrier order and
+    // each scalar product. Height-only inlets keep their scalar path.
+    Pair sineClock[windBands], cosineClock[windBands];
+    if(full)for(int i=0;i<windBands;i++){
+        const double* wind=f+21+4*i;
+        sineClock[i]=Pair{wind[0],wind[2]};
+        cosineClock[i]=Pair{-wind[1],wind[3]};
+    }
     for(int j=0;j<count;++j,coeff+=waveStride,dst+=stride){
         const double shape=coeff[11];
         const double* fixed=cached ? pre+8*j : nullptr;
@@ -533,12 +551,21 @@ static void sampleWaves(int count,const float* coeff,const Byte* train,const dou
         rate+=gain*(slope-128)*trainWeight/140+roll*trainRate;
         const double swell=roll*trainWeight+surge;
         double level=base+swell;
-        for(int i=0;i<windBands;i++){
+        if(full){
+            // Independent height and rise lanes, preserving the order
+            // of accumulation across all eight directional carriers.
+            Pair wave={level,rate};
+            for(int i=0;i<windBands;i++){
+                const int k=(i<2?6:14)+2*i;
+                const double s=coeff[k],c=coeff[k+1];
+                wave+=sineClock[i]*s+cosineClock[i]*c;
+            }
+            level=wave[0];rate=wave[1];
+        }else for(int i=0;i<windBands;i++){
             const int k=(i<2?6:14)+2*i;
             const double s=coeff[k],c=coeff[k+1];
             const double* wind=f+21+4*i;
             level+=s*wind[0]-c*wind[1];
-            rate+=s*wind[2]+c*wind[3];
         }
         dst[0]=level;
         if(full){dst[1]=rate;dst[2]=swell;}

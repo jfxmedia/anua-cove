@@ -5,6 +5,7 @@ import { barriers, bearing, gate, sampleBand, streamPower } from '../src/sound-f
 import { soundScene } from '../src/sound-scene.js'
 import { creekPath, falls, landing, pool } from '../src/jungle-creek.js'
 import { section } from '../src/spring-layout.js'
+import { rng } from '../src/coast.js'
 import { soundSettings } from '../src/sound.js'
 import { banks } from '../src/sound-mixer.js'
 import { clips } from '../src/sound-clips.js'
@@ -19,6 +20,23 @@ test('stereo turns with the listener and tall rocks screen just the intervening 
   assert.equal(bearing(p, 0, 4, 0, wall(2)).block, 0)
   assert.equal(bearing(p, 0, 0, 0).pan, 0)
   assert.equal(bearing({ ...p, yaw: Math.PI }, 5, 0, 0).pan, -1)
+})
+
+test('the static sound index is exactly the full ellipse scan across shoreline and cliff', () => {
+  const random = rng(1531)
+  const rocks = barriers(Array.from({ length: 420 }, (_,i) => ({
+    x: i < 320 ? 380 + 220 * random() : -20 + 40 * random(),
+    z: i < 320 ? -120 + 350 * random() : -20 + 40 * random(),
+    rx: .46 + 9 * random(), rz: .07 + 5 * random(), a: 6.28 * random(),
+    top: .3 + 8 * random(), kind: 'rock',
+  })))
+  const reference = [...rocks] // ordinary caller, without the prepared index
+  for (let i = 0; i < 512; i++) {
+    const east = i % 3 === 0 ? 470 : 0
+    const p = { x: east + (random()-.5)*50, z: (random()-.5)*50, y: .2+8*random(), yaw: 6.28*random() }
+    const x = p.x + (random()-.5)*65, z = p.z + (random()-.5)*65, h = .2+8*random()
+    assert.deepEqual(bearing(p,x,z,h,rocks), bearing(p,x,z,h,reference), 'same unrounded attenuation')
+  }
 })
 
 test('a breaker requires a new rising edge after a quiet interval', () => {
@@ -61,7 +79,7 @@ test('creek mouth quiets under reversed flow and dry probes go silent', () => {
   assert.equal(streamPower(water, point), 0)
 })
 
-function scene(spring = { index: () => -1 }, birds = []) {
+function scene(spring = { index: () => -1 }, birds = [], ledges = []) {
   const cues = [],
     loops = {},
     pans = {},
@@ -72,7 +90,7 @@ function scene(spring = { index: () => -1 }, birds = []) {
     grackle: { birds },
     colliders: [],
     swash: { cells: [], spring, level: () => 0, sample: () => 1 },
-    water: { wash: { ledges: [] }, wavelets: { wake: { pose: { strength: 0.7 } } } },
+    water: { wash: { ledges }, wavelets: { wake: { pose: { strength: 0.7 } } } },
   }
   const bus = {
     play: (...args) => cues.push(args),
@@ -133,6 +151,28 @@ test('creek voices follow the short reach and falls without extra loops or spill
   audio.update(6, 12)
   assert.equal(loops.stream0 + loops.stream1, 0)
   assert.deepEqual(Object.keys(loops), ids)
+})
+
+test('runoff keeps the same tied source and refreshes it across listener tiles', () => {
+  const left = { x: -2, z: -5, y: .2, load: .7, flow: .8 }
+  const right = { ...left, x: 2 }
+  const far = { ...left, x: 100 }
+  const { p, audio, cues } = scene(undefined, [], [left, right, far])
+  audio.update(0, 12)
+  assert.equal(audio.stats.drips, 1)
+  assert(cues.find(c => c[0].startsWith('drop'))[3] < 0)
+  p.x = 5
+  audio.update(2, 12)
+  assert.equal(audio.stats.drips, 2)
+  // Preserve the existing world geometry and live load, not a stale
+  // copy of the neighboring ledge after crossing into another tile.
+  right.load = 0
+  audio.update(4, 12)
+  assert.equal(audio.stats.drips, 2)
+  p.x = 98
+  audio.update(6, 12)
+  assert.equal(audio.stats.drips, 3)
+  assert(cues.at(-1)[3] > 0)
 })
 
 test('one wet foot and one two-footed landing have exactly two sound attacks', () => {

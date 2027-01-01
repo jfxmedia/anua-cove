@@ -34,6 +34,7 @@ test('static inlet and shore cache preserves every height, rise and swell bit ac
     if (manual) sendWave(1.5)
     for (let tick = -12; tick < 105; tick++) {
       waveClock(tick * 0.137, frame)
+      let height
       for (const stride of [1, 3, 7]) {
         api.waves(n, coeffAt, trainAt, frameAt, aAt, stride)
         // Exercise arbitrary nonzero offsets: fixed basins can be sampled in subsets.
@@ -43,6 +44,13 @@ test('static inlet and shore cache preserves every height, rise and swell bit ac
           bAt + cut*stride*8, stride, fixedAt + cut*8*8)
         assert(Buffer.from(mem, aAt, n*stride*8).equals(Buffer.from(mem, bAt, n*stride*8)),
           'inlet bytes at tick ' + tick + ', stride ' + stride)
+        // The height-only inlet keeps the scalar accumulation. Full
+        // survey output may evaluate height and rise in separate SIMD
+        // lanes, but must preserve those exact stored height bits.
+        const samples = new Float64Array(mem, aAt, n * stride)
+        if (stride === 1) height = samples.slice()
+        else for (let i = 0; i < n; i++)
+          assert.equal(samples[i * stride], height[i], 'height lane at tick ' + tick + ', site ' + i)
       }
     }
   }
