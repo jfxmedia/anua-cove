@@ -60,3 +60,28 @@ test('intertidal grain continues through bare areas between shell colonies', asy
   assert(bare > .55 * 768 ** 2 && lips > .01 * 768 ** 2)
   assert(Math.abs(grain / 768 ** 2 - 117) < 10)
 })
+
+test('small pieces share a draw but only larger shells cast fixed shadows', async () => {
+  const T = await import('three')
+  const { scenery } = await import('../src/geometry.js')
+  const { sceneryVisibility } = await import('../src/visibility.js')
+  const world = new T.Scene()
+  const loaded = { meshes: { whelk: beachMesh('whelk') }, tex: {} }
+  const env = scenery(world, { multisample: { value: true } }, loaded, {}, [], false)
+  const m = env.material('whelk', ['DOUBLE', 'STRANDED'])
+  for (let i = 0; i < 34; i++)
+    env.batch('whelk', m, i, 0, 0, 1, 1, 1, 0, [1, 1, 1], i % 2 === 1, false)
+  env.flush()
+  assert.equal(world.children.length, 1)
+  const [mesh] = world.children
+  const masks = new Uint32Array(4)
+  const visibility = sceneryVisibility(world, new T.Vector3(0, 1, 0), true, {
+    register: () => masks, dispose() {},
+  })
+  for (const layer of [0, 1, 0]) {
+    visibility.prepareAll(layer)
+    assert.equal(mesh.count, layer ? 17 : 34)
+    assert.deepEqual([...masks], layer ? [0, 0xaaaaaaaa, 16, 2] : [0, 0xffffffff, 32, 3])
+  }
+  visibility.dispose()
+})

@@ -285,6 +285,7 @@ function instances(mesh, batches, blockers, track) {
       return
     }
     const bounds = boxes
+    const casters = layer === 1 && mesh.userData.sunCasters
     const sides = stone && layer === 0 && mesh.matrixWorld.equals(identity) && frustum.planes
     let count = 0,
       first = bounds.length,
@@ -331,6 +332,7 @@ function instances(mesh, batches, blockers, track) {
           }
         }
       }
+      if (casters && !casters[j]) continue
       if ((layer === 2 && box.max.y < -0.046) || !frustum.intersectsBox(box)) continue
       if (sides && outsideStone(sides, box, transforms, j * 16, geo)) continue
       if (sides && box.core && mesh.material.visible && mesh.material.depthTest && mesh.material.depthWrite)

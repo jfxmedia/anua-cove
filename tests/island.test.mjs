@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { assets, geology, scenery } from '../src/geometry.js'
+import { batchBeachRocks } from '../src/beach-mesh.js'
 import { plant } from '../src/vegetation.js'
 import { groundCover } from '../src/understory.js'
 import { land, crossing, placements, islandSurvey, forestSurvey } from '../src/coast.js'
@@ -209,6 +210,14 @@ test('walk both ways between beaches through the planted scene', async (t) => {
     assert.equal(drainageMap.value, loaded.tex['strand-runoff'])
     assert(mesh.material.defines.RUNOFF)
   }
+  const stones = world.children.filter(m => ['limpet', 'shelf'].includes(m.material?.name))
+  const indices = stones.reduce((n, m) => n + m.count * m.geometry.index.count, 0)
+  const beach = batchBeachRocks(world, env)
+  assert(stones.every(m => !m.parent))
+  assert.equal(beach.geometry.index.count, indices)
+  assert.equal(beach.geometry.attributes.shade.count, beach.geometry.attributes.position.count)
+  assert.equal(beach.material.uniforms.armTex.value, loaded.tex['strand-arm'])
+  assert(beach.userData.surveyedWater && beach.layers.isEnabled(1) && beach.layers.isEnabled(2))
   indexObstacles(colliders)
   // Each connected frond stays rigid under contact, including paired
   // calathea stalks and blades, even in the reduced geometry batches.

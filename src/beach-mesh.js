@@ -1,8 +1,8 @@
-// The beach bake shares one UV layout across all the island's strand assets.
-// Coordinates, normals and atlas addresses are quantized together before bundling.
-import { BufferGeometry, Float32BufferAttribute, Uint16BufferAttribute } from 'three'
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { Matrix4, BufferGeometry, Float32BufferAttribute, Uint16BufferAttribute } from 'three'
 import { shoreParts } from './beach-data.js'
 
+// Coordinates, normals and atlas addresses are quantized together before bundling.
 export function beachMesh(id) {
   const bytes = Uint8Array.from(atob(shoreParts[id]), c => c.charCodeAt(0))
   const data = new Uint16Array(bytes.buffer)
@@ -21,4 +21,32 @@ export function beachMesh(id) {
   g.setAttribute('uv', new Float32BufferAttribute(uv, 2))
   g.setIndex(new Uint16BufferAttribute(data.subarray(1 + count * 8), 1))
   return g
+}
+
+// Only combine the static render copies. Keep the surveys, individual contact
+// meshes and runoff outlets in local space. Visibility tiles this one index
+// independently for the camera, reflection and fixed sunlight.
+export function batchBeachRocks(world, env) {
+  const parts = []
+  const matrix = new Matrix4()
+  for (const mesh of world.children.slice()) {
+    if (!mesh.isInstancedMesh || !mesh.material.defines.STONE ||
+        !['shelf', 'limpet'].includes(mesh.material.name)) continue
+    for (let i = 0; i < mesh.count; i++) {
+      mesh.getMatrixAt(i, matrix)
+      const g = mesh.geometry.clone().applyMatrix4(matrix)
+      const shade = new Float32Array(g.attributes.position.count * 3)
+      const tint = mesh.instanceColor.array.subarray(i * 3, i * 3 + 3)
+      for (let k = 0; k < shade.length; k += 3) shade.set(tint, k)
+      g.setAttribute('shade', new Float32BufferAttribute(shade, 3))
+      parts.push(g)
+    }
+    world.remove(mesh)
+  }
+  if (!parts.length) return
+  const surface = env.material('shelf', ['STONE', 'DOUBLE', 'LOCAL_COLOR'])
+  const batch = env.add(mergeGeometries(parts), surface)
+  batch.name = 'Beach rocks'
+  batch.userData.surveyedWater = true
+  return batch
 }

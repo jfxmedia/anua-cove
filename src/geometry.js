@@ -260,7 +260,10 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
     return o
   }
   function batch(id, m, x, y, z, sx, sy, sz, a, color, cast = true, reflect = true, rz = 0) {
-    const key = [id, cast, reflect].join('/')
+    // Sand fragments share a colour draw across sizes. Only the larger
+    // pieces enter the fixed shadow map, selected per instance below.
+    const mixed = m.defines.STRANDED && m.defines.RUNOFF
+    const key = [id, mixed ? 'strand' : cast, reflect].join('/')
     if (!batches.has(key)) batches.set(key, { id, m, cast, reflect, items: [] })
     v.position.set(x, y, z)
     v.scale.set(sx, sy, sz)
@@ -282,7 +285,9 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
         swash.rocks.register(outlets[keyId], v.matrix, color[0], land, keyId, scan)
       }
     }
-    batches.get(key).items.push([v.matrix.clone(), color])
+    const group = batches.get(key)
+    group.cast ||= cast
+    group.items.push([v.matrix.clone(), color, cast])
   }
   function flush(range, interactive = true) {
     for (const { id, m, cast, reflect, items } of batches.values()) {
@@ -296,6 +301,8 @@ export function scenery(scene, u, loaded, swash, colliders, compact) {
         mesh.setColorAt(i, shade.setRGB(...col))
       })
       mesh.name = id
+      if (cast && m.defines.STRANDED && items.some(item => !item[2]))
+        mesh.userData.sunCasters = Uint8Array.from(items, item => item[2])
       if (m.defines.RUNOFF) mesh.userData.surveyedWater = true
       if (range) mesh.userData.foliageRange = range
       if (geo.userData.distant) Object.assign(mesh.userData, geo.userData.distant)
