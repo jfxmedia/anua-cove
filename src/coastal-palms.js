@@ -12,10 +12,10 @@ export const coastalPalms = {
     name: 'Silver thatch',
     sites: [[-9.3, 7.2, 1.46], [10.6, 10.1, 1.22], [-21.4, -2, 1.78], [22.4, 3.2, 1.44]],
     canes: [1],
-    fronds: 10,
+    fronds: 22,
     radius: .067,
-    petiole: .64,
-    blade: .59,
+    petiole: .55,
+    blade: .665,
     segments: 34,
     sweep: 2.28,
     split: .21,
@@ -29,28 +29,28 @@ export const coastalPalms = {
     name: 'Buccaneer palm',
     sites: [[-5.6, 17.8, 2.07], [-17.6, 5.9, 1.90], [17, 13, 2.35]],
     canes: [1],
-    fronds: 11,
+    fronds: 20,
     radius: .125,
-    petiole: .43,
-    blade: 1.60,
-    segments: 46,
-    droop: .32,
+    petiole: .25,
+    blade: 1.76,
+    segments: 52,
+    droop: .26,
     silver: .23,
     flex: 1,
-    tint: [.75, .96, 1.36],
+    tint: [.62, .92, 1.48],
     bark: [1.14, 1.19, 1.12],
   },
   paurotis: {
     name: 'Paurotis palm',
     sites: [[11.6, 17.9, 1.42], [6.3, 24.6, 1.55], [13.5, 26.2, 1.28]],
     canes: [1, .78, .58, .33],
-    fronds: 7,
+    fronds: 15,
     radius: .059,
-    petiole: .68,
-    blade: .52,
+    petiole: .62,
+    blade: .59,
     segments: 27,
-    sweep: 1.82,
-    split: .57,
+    sweep: 2.04,
+    split: .46,
     droop: .11,
     silver: .31,
     flex: 1.17,
@@ -137,23 +137,37 @@ function buildStem(g, species, x, y, z, height, radius, lean, a, random) {
 function frond(g, species, root, scale, age, angle, random, brush) {
   const A = cos(angle), B = sin(angle)
   const fan = species.sweep !== undefined
-  const dry = age > .85 && random() < (fan ? .69 : .37)
-  let pitch = 1.35 - 1.52 * age + .28 * (random() - .5) - (dry ? .43 : 0)
-  const arch = (fan ? .18 : .46) + .49 * age, skew = .32 * (random() - .5)
-  const size = scale * (.85 + .28 * sin(PI * age) + .18 * random())
-  const stalk = size * species.petiole, blade = size * species.blade
+  // New leaves emerge together near the axis. The lower tier spreads
+  // outward, then folds under its own weight as the petiole ages.
+  const mature = smooth(.06, .55, age), old = smooth(.63, 1, age)
+  const dry = age > .90 && random() < (fan ? .72 : .21)
+  const opening = smooth(0, .27, age)
+  let pitch = 1.46 - (fan ? 1.14 : .84) * age - (fan ? .68 : .56) * old
+    + (.15 + .27 * mature) * (random() - .5) - (dry ? .38 : 0)
+  const arch = (fan ? .14 : .24) + .39 * mature + .19 * old + .29 * random()
+  const skew = (fan ? .38 : .67) * (random() - .5)
+  const size = scale * (.86 + .19 * opening + .21 * random() - .17 * old)
+  const stalk = size * species.petiole * (.75 + .41 * random())
+  const blade = size * species.blade * (.88 + .19 * random())
   // Low canes on steep banks spread up the slope. Check the distal
   // midrib and the sides of the blade against the actual creek bed.
   if (age > .46) {
     const reach = stalk + (fan ? .91 : 1) * blade
-    const clearance = fan ? .14 + species.droop * (blade + .31) : .21
+    const clearance = fan ? .21 + species.droop * (blade + .31) + .64 * (1 - scale) : .30
     const level = Math.max(...[-.42, 0, .42].map(offset => {
       const x = root[0] + A * reach - B * offset, z = root[2] + B * reach + A * offset
       return land(x, z) + clearance - root[1]
     }))
     pitch = Math.max(pitch, (fan ? .71 : .50) * arch + Math.asin(Math.max(-1, Math.min(.75, level / reach))))
   }
-  const tint = dry ? [.68, .74, .77] : species.tint
+  // Fresh lime tissue darkens as the fan opens. Chlorosis starts
+  // before the oldest leaves turn completely to straw.
+  const yellow = (1 - opening) * .47 + old * random() * .79
+  const tint = dry ? [.68, .74, .77] : [
+    species.tint[0] * (1 + yellow),
+    species.tint[1] * (1.12 - .24 * age),
+    species.tint[2] * (1 - .49 * yellow),
+  ]
   const lane = () => dry ? 6 : (fan ? 0 : 3) + Math.floor(3 * random())
   const leafU = (strip, edge) => (strip + .5 + .42 * edge) / 8
   const tone = .83 + .34 * random()
@@ -203,32 +217,38 @@ function frond(g, species, root, scale, age, angle, random, brush) {
   if (fan) {
     const [d, h, s, p] = profile(1, stalk)
     const tilt = (random() - .5) * 1.27
-    const sweep = species.sweep * (.74 + .35 * smooth(0, .55, age) + .12 * random())
+    const sweep = species.sweep * (.59 + .45 * opening + .15 * random() - (dry ? .29 : 0))
     const silver = species === coastalPalms.silver
     const segments = Math.round(species.segments * (silver ? 1 : scale ** 2) * (dry ? .75 : 1))
-    const levels = silver ? [0, .39, .74, 1] : [0, .54, 1]
+    const levels = silver && !dry ? [0, .39, .74, 1] : [0, .54, 1]
     const span = 2 * sweep / segments
     const split = species.split * (.88 + .24 * random())
-    const cup = .29 * (1 - age) + .12 * random()
-    const twist = .36 * (random() - .5)
+    const cup = .42 * (1 - opening) + .11 + .13 * random()
+    const twist = .63 * (random() - .5)
+    const wave = random() * 2 * PI
+    const hanging = species.droop * (.49 + .41 * mature + .39 * old + .21 * random())
     // Build in a frame that rolls around the petiole. The pair of edge
     // points at the sinus coincide exactly between adjacent segments.
     for (let k = 0; k < segments; k++) {
       const strip = lane(), center = -sweep + (k + .5) * span
-      const reach = .94 + .12 * random() - (random() < .11 * age ? .24 : 0)
-      const curl = species.droop * (.46 + .92 * random()) * (.53 + .77 * age)
-      const wander = (random() - .5) * span * 1.4
+      // Neighbouring fingers bend in small groups. Wind damage
+      // can leave a shorter end among the intact outer segments.
+      const drift = sin(wave + center * 3.7)
+      const reach = .93 + .12 * random() + .067 * drift - (random() < .13 * age ? .29 : 0)
+      const curl = hanging * (.70 + .53 * random() - .23 * drift)
+      const wander = span * (.66 * drift + .92 * (random() - .5))
       const light = .87 + .22 * random()
       const hub = put(at(d, h, s), leafU(strip, 0), .012, .52, .62)
       for (const [row, free] of levels.entries()) {
         const t = split + free * (1 - split)
         for (const side of row ? [-1, 1] : [-1, 0, 1]) {
-          const a = center + side * span * (.50 - .40 * free ** 1.65) + wander * free ** 2
-          const broad = 1 - .39 * (Math.abs(a) / sweep) ** 1.65
+          const a = center + side * span * (.50 - .34 * free ** 1.7) + wander * free ** 2
+          const broad = 1 - .32 * (Math.abs(a) / sweep) ** 1.65
           const r = blade * broad * t * (1 + free * (reach - 1))
-          const f = r * cos(a), lateral = r * sin(a)
-          const fold = r * (.056 * (1 - Math.abs(side)) + cup * sin(a) ** 2)
-          const roll = tilt + twist * t
+          const radius = r * (1 - .45 * curl * free ** 2)
+          const f = radius * cos(a), lateral = radius * sin(a)
+          const fold = r * (-.052 * (1 - Math.abs(side)) + cup * sin(a) ** 2)
+          const roll = tilt + twist * t + .08 * sin(3 * a + wave) * free
           const lift = lateral * sin(roll) + fold * cos(roll)
           const point = at(d + f * cos(p) - lift * sin(p),
             h + f * sin(p) + lift * cos(p) - curl * blade * free ** 2,
@@ -261,21 +281,28 @@ function frond(g, species, root, scale, age, angle, random, brush) {
     return
   }
 
-  // Buccaneer pinnae grow in groups of three to five at divergent angles.
-  // The rachis twists and the pinnate blade stays fairly stiff at its base.
+  // Stiff pinnae crowd the rachis in staggered groups. The whole
+  // feather rolls gradually, with the inner foliage held in a steep V.
+  const twist = .91 * (random() - .5)
+  const pairs = Math.round(species.segments * (.80 + .20 * opening - .12 * old))
   for (const side of [-1, 1]) {
-    let groupEnd = 0, groupTilt = 0
-    for (let k = 0; k < species.segments; k++) {
-      if (k === groupEnd) {
-        groupEnd += 3 + Math.floor(3 * random())
-        groupTilt = (random() - .5) * .62
+    let first = 0, count = 0, groupTilt = 0, groupLength = 1
+    for (let k = 0; k < pairs; k++) {
+      if (k === first + count) {
+        first = k
+        count = 3 + Math.floor(3 * random())
+        groupTilt = (random() - .5) * .63
+        groupLength = .91 + random() * .17
       }
-      const q = (k + .22 + .47 * random()) / species.segments
+      const rank = (k - first) / (count - 1) - .5
+      const q = (k + .47 - .49 * rank + .21 * (random() - .5)) / pairs
       const t = (stalk + blade * q) / ribLength
       const [d, h, s, p] = anchor(t)
-      const length = size * (.083 + .45 * sin(PI * q ** .72) ** .64) * (.84 + .25 * random())
-      const width = size * (.014 + .010 * sin(PI * q))
-      const roll = groupTilt + .29 + side * .41 * (q - .4) + .86 * (random() - .5)
+      const belly = sin(PI * q ** .71)
+      const length = size * (.19 + .445 * belly ** .69) * groupLength * (.91 + .16 * random())
+      const width = size * (.018 + .009 * belly)
+      const roll = .65 + .51 * (1 - opening) - .31 * age + groupTilt
+        + side * twist * (q - .36) + .46 * rank + .17 * (random() - .5)
       const strip = lane(), light = .83 + random() * .28
       const base = put(at(d, h, s), leafU(strip, 0), .012, .97 * t * t, .70)
       // Splay in the rachis frame even on the nearly vertical new leaf.
@@ -283,12 +310,12 @@ function frond(g, species, root, scale, age, angle, random, brush) {
       for (const along of [.19, .62, 1]) {
         for (const edge of [-1, 1]) {
           const run = length * along
-          const w = width * edge * (1 - .87 * along ** 2)
-          const f = run * (.12 + .73 * q) + w
-          const l = run * (1 - .44 * q) * (1 - .14 * along)
-          const lift = l * sin(roll) + w * (.58 - along)
+          const w = width * edge * (1 - .86 * along ** 3)
+          const f = run * (.27 + .62 * q + .11 * rank) + w
+          const l = run * (1 - .43 * q) * (1 - .1 * along)
+          const lift = l * sin(roll) + w * (.74 - along + groupTilt)
           const point = at(d + f * cos(p) - lift * sin(p),
-            h + f * sin(p) + lift * cos(p) - run * species.droop * along,
+            h + f * sin(p) + lift * cos(p) - run * species.droop * (.65 + age) * along ** 2,
             s + side * l * cos(roll))
           const v = put(point, leafU(strip, edge), .012 + .975 * along,
             .97 * t * t + .31 * along * along, light * (.81 + .19 * along))
@@ -320,14 +347,22 @@ export function plantCoastalPalms(env) {
         const r = species.radius * (.7 + .3 * growth)
         const top = buildStem(wood, species, X, y, Z, height, r, lean, angle, random)
         colliders.push(trunk(X, Z, top[0] - X, top[2] - Z, r * 1.15, top[1], 'palm', y))
-        const count = species.fronds - Math.floor((1 - growth) * 3)
+        // Keep placement and subsequent cane collisions independent of
+        // the number of leaves retained by this crown.
+        const crownSeed = seed + 32831 * (i + 1)
+        const form = rng(crownSeed)
+        const count = species.fronds - Math.floor((1 - growth) * 8 + form() * 3)
+        const opening = 2 * PI * form()
+        const bias = .08 + .18 * form()
         for (let f = 0; f < count; f++) {
-          const leaf = rng(seed + 72131 * (1 + f + i * 16))
-          const age = f / (count - 1), bearing = angle + f * goldenAngle + .31 * leaf()
+          const leaf = rng(crownSeed + 72131 * (1 + f))
+          const age = f / (count - 1)
+          const spiral = angle + f * goldenAngle
+          const bearing = spiral + .48 * (leaf() - .5) + bias * sin(opening - spiral)
           const collar = r * (.14 + .58 * age)
           const root = [
             top[0] + collar * cos(bearing),
-            top[1] - age * (r + .022),
+            top[1] - age * (1.68 * r + .053),
             top[2] + collar * sin(bearing),
           ]
           frond(crown, species, root, .71 + .29 * growth, age, bearing, leaf, brush)
